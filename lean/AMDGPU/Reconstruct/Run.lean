@@ -20,7 +20,7 @@ theorem Moves.unique {x y z : Point} (first : P.Moves .none program access g i x
       cases effect.symm.trans effect' <;> rfl
 
 theorem next_unique_expected : NextUniqueExpected :=
-  fun _ _ _ _ _ _ _ _ _ _ first second => first.moves.unique second.moves
+  fun _ _ _ _ _ _ _ _ _ _ first second => first.moves_none.unique second.moves_none
 
 theorem conditional_expected : ConditionalExpected := by
   intro Group waves P program access g i x y cond offset size active fetch clear taken falls
@@ -59,7 +59,7 @@ theorem Reaches.issued {x y : Point} (run : P.Reaches program access g i x y) :
   | tail _ next ih =>
     intro op member
     have := ih op member
-    cases next.moves (C := .none) with
+    cases next.moves_none with
     | @memory _ _ queue => cases queue <;> simp [push, this]
     | _ => simp [this]
 

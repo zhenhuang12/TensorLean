@@ -21,14 +21,17 @@ def capturedDescriptor : Target → List ℕ
   | .gfx942 =>
     [0x0, 0x0, 0x50, 0x0, 0x1100, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x7, 0xaf0315, 0x3a0, 0xe0008, 0x0]
 
+/-- A descriptor's 64 bytes as one little-endian number. -/
+def descriptorBits (words : List ℕ) : ℕ := words.foldr (fun word rest => word + 2 ^ 32 * rest) 0
+
 /-- The ELF flags, wave size, addresses, sizes and arguments. -/
 def capturedObject : Target → Launch.Descriptor
   | .gfx950 =>
     { flags := 0x54f, wave := 64, address := 0x700, entryOffset := 0x1100, entryPC := 0x1800
-      codeBytes := 1128, kernargBytes := 80, args := capturedArgs .gfx950 }
+      codeBytes := 1128, kernargBytes := 80, bits := descriptorBits (capturedDescriptor .gfx950), args := capturedArgs .gfx950 }
   | .gfx942 =>
     { flags := 0x54c, wave := 64, address := 0x700, entryOffset := 0x1100, entryPC := 0x1800
-      codeBytes := 1076, kernargBytes := 80, args := capturedArgs .gfx942 }
+      codeBytes := 1076, kernargBytes := 80, bits := descriptorBits (capturedDescriptor .gfx942), args := capturedArgs .gfx942 }
 
 /-- Each code object is accepted for its own target and for no other. -/
 def CapturedObjectExpected : Prop :=

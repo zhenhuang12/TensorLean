@@ -92,8 +92,16 @@ theorem certified_expected : CertifiedExpected :=
   fun _ _ _ _ _ _ _ _ _ _ _ inside checked valid =>
     ⟨_, spaced_expected _ _ _ _ _ _ inside checked, valid.correct⟩
 
-/-- A test program whose DPP move follows the write of its source too soon. Its position is reported,
-and the program passes with the wait states. -/
+theorem correct_certified_expected : CorrectCertifiedExpected :=
+  fun _ _ _ _ _ _ _ _ _ inside checked ⟨final, bound, correct, holds⟩ =>
+    ⟨final, bound, ⟨spaced_expected _ _ _ _ _ _ inside checked, correct⟩, holds⟩
+
+theorem shared_certified_expected : SharedCertifiedExpected :=
+  fun _ _ _ _ _ _ _ _ _ _ _ _ inside checked single valid =>
+    ⟨_, spaced_expected _ _ _ _ _ _ inside checked, valid.correct single⟩
+
+/-- A test program whose DPP move follows the write of its source too soon. Its position is
+reported, and the program passes with the wait states. -/
 example :
     let code (list : List Instr) : Program := fun pc => list[pc]?.map (·, 1)
     let write : Instr := .pk2 .gfx950 .add 2 2 4

@@ -11,24 +11,27 @@ namespace AMDGPU.Frontend
 open Lowering (Abi Dispatch SrcType SrcVar)
 
 /-- The interface has the sizes of the file, the user SGPRs are as many as its fields take, and the
-preloaded words are inside the kernarg segment. The first instruction is one of the entry points. -/
+preloaded words are inside the kernarg segment. Firmware without preloading passes the pointers alone and
+starts at the first instruction. Every first instruction is one of the entry points. -/
 def AbiExpected : Prop :=
   ∀ (file : File) (name : String) (k : Kernel) (addedLds : Nat) (abi : Abi),
     file.kernel name = .ok k → k.abi addedLds = .ok abi →
     abi.kernargBytes = k.metadata.kernargBytes ∧ abi.ldsBytes = k.metadata.groupBytes + addedLds ∧
-    (∀ L : Dispatch, (abi.userWords L).length = abi.userSgprCount) ∧ abi.userSgprCount ≤ 16 ∧
+    abi.kernargAlign = k.metadata.kernargAlign ∧
+    (∀ L : Dispatch, (abi.userWords L .preloading).length = abi.userSgprCount) ∧ abi.userSgprCount ≤ 16 ∧
     4 * (abi.preloadOffset + abi.preloadLength) ≤ abi.kernargBytes ∧
-    abi.firstPc 0 = k.preloadedEntry ∧ abi.firstPc 0 ∈ k.entryPoints
+    abi.firstPc 0 .plain = 0 ∧ abi.firstPc 0 .preloading = k.preloadedEntry ∧
+    ∀ firmware, abi.firstPc 0 firmware ∈ k.entryPoints
 
 /-- The interface of the captured kernels: the kernarg pointer in `s0` and `s1`, then 14 preloaded
 words, then the workgroup ids. Only the kernarg size differs. -/
 def capturedAbi (kernargBytes ldsBytes : Nat) : Abi :=
-  { userSgprCount := 16, preloadLength := 14, kernargBytes, ldsBytes }
+  { userSgprCount := 16, preloadLength := 14, kernargBytes, kernargAlign := 8, ldsBytes }
 
 /-- What `Abi` holds, as values that can be compared. -/
 def abiFields (abi : Abi) : List Nat × List Bool × Option (BitVec 32) × Nat :=
   ([abi.userSgprCount, abi.preloadLength, abi.preloadOffset, abi.workItemId, abi.kernargBytes,
-      abi.ldsBytes],
+      abi.kernargAlign, abi.ldsBytes],
     [abi.dispatchPtr, abi.queuePtr, abi.kernargPtr, abi.dispatchId, abi.groupIdX, abi.groupIdY,
       abi.groupIdZ], abi.privateSegmentSize, abi.hidden.length)
 

@@ -176,6 +176,7 @@ def approx : ApproxOp → Exact → Exact
   | .rcp, x => div (.finite 1) x
   | .sqrt, x => sqrt x
   | .rsq, x => div (.finite 1) (sqrt x)
+  | .rcpIflag, x => div (.finite 1) x
 
 /-- The sum of products and an addend. -/
 def dot (pairs : List (Exact × Exact)) (addend : Exact) : Exact :=
@@ -319,10 +320,10 @@ def Op.exact (env : Env) (op : Op) (args : List Reading) : Fin 64 → ExactWord 
     | some word => { bits with word }
     | none => bits
   | .dpp select, [low, high, a] =>
-    if (maskOf (low.bits lane) (high.bits lane))[select.source lane] then
+    if select.inRange lane && (maskOf (low.bits lane) (high.bits lane))[select.source lane] then
       a.exact (select.source lane)
     else bits
-  | .permute select, [a] => a.exact (select.source lane)
+  | .permute select, [a] => if select.inRange lane then a.exact (select.source lane) else bits
   | .firstLane, [low, high, a] => a.exact (firstActive (maskOf (low.bits lane) (high.bits lane)))
   | .atLane k, [a] => a.exact k
   | .swapHalves, [a] => a.exact (Fin.ofNat 64 (lane.val + 32))

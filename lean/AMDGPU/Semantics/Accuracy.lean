@@ -83,6 +83,12 @@ structure ApproximateRoot (device : Device) : Prop where
     device.reciprocalSquareRoot 0 = 0x7f800000 ∧
     device.reciprocalSquareRoot 0x40800000 = 0x3f000000 ∧ device.reciprocalSquareRoot 0x7f800000 = 0
 
+/-- The accuracy of `V_RCP_IFLAG_F32` that compiled integer division relies on. The manual only calls the
+instruction suitable for integer division, so this rests on measurement. -/
+structure ApproximateInteger (device : Device) : Prop where
+  normal : ∀ bits value, NormalValue bits value →
+    WithinUlp (1 / ((value : ℚ) : ℝ)) (device.recipInteger bits)
+
 /-! ### Accumulation in aligned groups
 
 What gfx942 and gfx950 do, found by measurement. The manual does not describe it. No order of fused

@@ -22,7 +22,7 @@ inductive MatrixFormat | f32 | f16 | bf16 | fp8 (a b : Fp8Kind)
 /-- The operations whose NaN results `Device.nan` chooses. -/
 inductive FloatOp
   | add | mul | fma | negate | max | min | max3 | ldexp | divScale | divFmas (scale : Bool) | divFixup
-  | floor | ceil | trunc | rndne | cvtF32F16 | dsAdd
+  | floor | ceil | trunc | rndne | cvtF32F16 | dsAdd | subrev | maximum3
   deriving DecidableEq, Repr
 
 /-- Whether a binary16 code is a NaN. -/
@@ -41,6 +41,10 @@ structure Device where
   recip : Word → Word
   squareRoot : Word → Word
   reciprocalSquareRoot : Word → Word
+  /-- `V_RCP_IFLAG_F32`, for integer division. The manual gives no accuracy. -/
+  recipInteger : Word → Word
+  /-- The upper half of the register that `V_BITOP3_B16` writes. The manual only describes the lower one. -/
+  bitop3Other : Word → Word → Word → Half
   /-- `V_DIV_SCALE_F32` of a value, denominator and numerator where the pseudocode is unclear or a
   device does something else. -/
   divScale : Word → Word → Word → Word × Bool
@@ -52,6 +56,13 @@ structure Device where
   /-- `V_DIV_FIXUP_F32` of a NaN and an ordinary denominator and numerator. The pseudocode keeps the
   NaN, both devices return an infinity. -/
   divFixupNaN : Word → Word → Word → Word
+  /-- Whether an operation whose binary32 denormals are flushed returns zero although the result with denormals
+  is the smallest normal number. The manual does not say on which side of rounding it tests. Both devices
+  return zero if rounding to 24 bits with an unbounded exponent stays below that number. -/
+  tiny : FloatOp → List Word → Bool
+  /-- `V_DIV_SCALE_F32`, `V_DIV_FMAS_F32` and `V_DIV_FIXUP_F32` with binary32 denormals flushed, where an
+  operand or the result is denormal. -/
+  divFlushed : FloatOp → List Word → Word × Bool
   /-- One element of a BF16 matrix product: the factor pairs in order of `k`, and the addend. The
   manual promises fused multiply-add, but not the order in which the matrix core adds. -/
   dot : List (Half × Half) → Word → Word
@@ -67,6 +78,8 @@ structure Device where
   /-- `ADD_F32` as an atomic operation outside LDS. Section 10.3.1 says that it flushes denormals, but
   not whether that covers operands and what sign remains. Both devices keep denormals. -/
   atomicAdd : Word → Word → Word
+  /-- `SCC` after `S_MAX_I32` or `S_MAX_U32` of equal operands. The manual sets it, both devices clear it. -/
+  maxTie : Bool
   /-- The upper halves of the addresses in the shared and the private aperture of flat memory. -/
   sharedBase : Word
   privateBase : Word
@@ -76,12 +89,13 @@ instance : Inhabited Device where
     { nan := fun _ _ => ⟨F32.canonicalNaN, by simp [F32.decode, F32.canonicalNaN]⟩
       nanBf16 := fun _ => ⟨0x7fc0, by simp [F32.decode]⟩
       nanF16 := fun _ => ⟨0x7e00, by decide⟩
-      exp2 := id, log2 := id, recip := id, squareRoot := id, reciprocalSquareRoot := id, divScale := fun value _ _ => (value, false)
+      exp2 := id, log2 := id, recip := id, squareRoot := id, reciprocalSquareRoot := id
+      recipInteger := id, bitop3Other := fun _ _ _ => 0, divScale := fun value _ _ => (value, false)
       divFmas := fun _ value _ _ => value, divUnderflow := fun _ => 0
-      divFixupNaN := fun value _ _ => value
+      divFixupNaN := fun value _ _ => value, tiny := fun _ _ => false, divFlushed := fun _ _ => (0, false)
       dot := fun _ addend => addend, matrix := fun _ _ addend => addend
       transpose16 := fun lane item => (lane, item)
-      d16Other := id, atomicAdd := fun _ data => data, sharedBase := 1, privateBase := 2 }
+      d16Other := id, atomicAdd := fun _ data => data, maxTie := false, sharedBase := 1, privateBase := 2 }
 
 opaque device : Target → Device
 

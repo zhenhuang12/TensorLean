@@ -268,11 +268,11 @@ macro_rules
   | `(tactic| straight_line) => `(tactic| straight_line [ite_true])
   | `(tactic| straight_line [$facts,*]) => `(tactic| simp only [$facts,*, valueS, valueQ, valueC,
     valueV, Instr.scalarValue, Instr.pairValue, Instr.sccValue, Instr.laneValue,
-    Reads.ssrc, Reads.ssrc64, Reads.vsrc, Reads.buffer?,
+    Reads.ssrc, Reads.ssrc64, Reads.vsrc, Reads.fsrc, Reads.buffer?,
     Trace.reads_s, Trace.reads_q, Trace.reads_c, Trace.reads_v, Trace.reads_global,
-    SOp2.eval, SOp2.carry, VOp1.eval, VOp2.eval, VOp3.eval, PkOp2.eval,
+    SOp2.eval, SOp2.carry, VOp1.eval, VOp2.eval, VOp3.eval, PkOp2.eval, FOp2.eval,
     Nat.reduceAdd, Nat.reduceSub, Nat.reduceMul, Nat.reduceEqDiff, Nat.reduceMod,
-    ite_true, ite_false, Nat.add_zero, Nat.zero_add, Nat.sub_self, Nat.mul_zero,
+    Bool.false_eq_true, ite_true, ite_false, Nat.add_zero, Nat.zero_add, Nat.sub_self, Nat.mul_zero,
     BitVec.reduceToNat])
 
 /-- Move register reads of a `Trace` to the point after their last write. -/

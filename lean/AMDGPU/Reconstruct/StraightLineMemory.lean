@@ -32,22 +32,25 @@ def WritableWord (i : Fin waves) (interval : Nat) (space : Space) (address : Nat
 variable {P access g} {i : Fin waves} {interval : Nat}
 
 theorem opValid_of_reads {op : Pending} (load : ∀ space, op.stores space = [])
-    (words : ∀ entry ∈ op.reads, P.ReadableWord access g interval entry.1 entry.2) :
-    P.OpValid access g i interval op where
+    (words : ∀ entry ∈ op.reads, P.ReadableWord access g interval entry.1 entry.2)
+    (written : ∀ space, op.written space = [] := by intro _; rfl) (size : op.size = 4 := by rfl)
+    (plain : op.isAtomic = false := by rfl) : P.OpValid access g i interval op where
   allowed := by
-    refine ⟨fun entry member => ?_, by simp [load], by simp [load]⟩
+    refine ⟨fun entry member => ?_, by simp [written], by simp [written]⟩
     have := (words entry member).1
+    rw [size]
     generalize entry.1 = space at this ⊢
     cases space <;> exact this
-  reads entry member := (words entry member).2
+  reads entry member := size ▸ (words entry member).2
   stores := by simp [load]
+  plain := plain
 
 theorem opValid_of_stores {space : Space} {writes : List (Nat × Word)}
     (words : ∀ entry ∈ writes, P.WritableWord access g i interval space entry.1 entry.2) :
     P.OpValid access g i interval (.store space writes) where
   allowed := by
     refine ⟨by simp [Pending.reads], fun entry member => ?_, fun entry member => ?_⟩ <;>
-    · simp only [Pending.stores] at member
+    · simp only [Pending.written, Pending.stores] at member
       split at member
       · rename_i same; subst same; exact (words entry member).1
       · cases member
@@ -201,7 +204,42 @@ theorem dsWrite64_covers {addr data offset size m : Nat}
   by_cases first : byte < (T.v n addr lane).toNat + offset + 4
   · exact ⟨_, member, _, by simpa [Pending.stores] using (all _).mpr ⟨lane, .inl rfl⟩, low, first⟩
   · exact ⟨_, member, _, by simpa [Pending.stores] using (all _).mpr ⟨lane, .inr rfl⟩,
-      Nat.le_of_not_lt first, by simpa [Nat.add_assoc] using high⟩
+      Nat.le_of_not_lt first,
+      show byte < (T.v n addr lane).toNat + offset + 4 + 4 by omega⟩
+
+/-- The words an aligned LDS store writes. -/
+theorem dsWrite_effect {align addr size : Nat} {words : List (VReg × Nat)}
+    (aligned : ∀ lane, ∀ word ∈ words.head?, ((T.v n addr lane).toNat + word.2) % align = 0) :
+    ∃ writes, (Instr.dsWrite align addr words).effect (T.point n).regs
+        ((T.point n).pc + size) = .memory .lgkm (.store .lds writes) ∧
+      ∀ entry, entry ∈ writes ↔ ∃ lane, ∃ word ∈ words,
+        entry = ((T.v n addr lane).toNat + word.2, T.v n word.1 lane) := by
+  refine ⟨_, by simp only [Instr.effect]; exact ite_eq_left fun lane _ => aligned lane, fun entry => ?_⟩
+  simp only [List.mem_flatMap, List.mem_finRange, true_and, (T.full_at n).exec, ite_true,
+    List.mem_map, eq_comm (a := entry)]
+  rfl
+
+theorem dsWrite_valid {align addr size : Nat} {words : List (VReg × Nat)}
+    (aligned : ∀ lane, ∀ word ∈ words.head?, ((T.v n addr lane).toNat + word.2) % align = 0)
+    (stored : ∀ lane, ∀ word ∈ words, T.plan.WritableWord access T.group i (T.point n).interval .lds
+      ((T.v n addr lane).toNat + word.2) (T.v n word.1 lane)) :
+    MemoryValid T.plan access T.group i (T.point n) (.dsWrite align addr words, size) := by
+  obtain ⟨writes, effect, all⟩ := T.dsWrite_effect (size := size) aligned
+  refine fun _ => ⟨_, _, effect, Plan.opValid_of_stores fun entry member => ?_⟩
+  obtain ⟨lane, word, listed, rfl⟩ := (all entry).mp member
+  exact stored lane word listed
+
+theorem dsWrite_covers {align addr size m : Nat} {words : List (VReg × Nat)}
+    (step : T.steps[n]? = some (.dsWrite align addr words, size)) (lt : n < m)
+    (same : ((T.steps.take m).drop n).all (fun step => decide (step.1 ≠ .barrier)) = true)
+    (aligned : ∀ lane, ∀ word ∈ words.head?, ((T.v n addr lane).toNat + word.2) % align = 0)
+    (lane : Fin 64) {word : VReg × Nat} (listed : word ∈ words) {byte : Nat}
+    (low : (T.v n addr lane).toNat + word.2 ≤ byte)
+    (high : byte < (T.v n addr lane).toNat + word.2 + 4) :
+    Plan.Covers (T.point m).recent .lds byte := by
+  obtain ⟨writes, effect, all⟩ := T.dsWrite_effect (size := size) aligned
+  exact ⟨_, mem_recent step lt same effect, _,
+    by simpa [Pending.stores] using (all _).mpr ⟨lane, word, listed, rfl⟩, low, high⟩
 
 end StraightLine.Trace
 

@@ -72,13 +72,18 @@ def laneSource (G : Graph) (k : Nat) : (fuel : Nat) → Id → Id
       | _ => id
     | _ => id
 
+/-- Whether every lane has a source. -/
+def everyLane : Dpp → Bool
+  | .rowShr _ => false
+  | _ => true
+
 def acrossLanes : Rule
   | G, .laneBit, [low, high] => maskBit G low high
   | G, .dpp select, [low, high, a] =>
     bif allLanes G low high then some (.app1 (.permute select) (.ref a)) else none
   | G, .firstLane, [low, high, a] =>
     bif allLanes G low high then some (.app1 (.atLane 0) (.ref a)) else none
-  | G, .permute _, [a] => bif uniform G 3 a then some (.ref a) else none
+  | G, .permute select, [a] => bif everyLane select && uniform G 3 a then some (.ref a) else none
   | G, .pickLane, [index, a] =>
     match G.const? index with
     | some value => some (.app1 (.atLane (Fin.ofNat 64 (value % 2 ^ 32))) (.ref a))
