@@ -312,6 +312,6 @@ theorem min_float_expected : MinFloatExpected := by
   · have nan : isNaN 0x7f800001 = true := by simp [isNaN, F32.decode]
     have signaling : isSignalingNaN 0x7f800001 = true := by rw [isSignalingNaN, nan]; rfl
     rw [minF32, signaling]
-    rfl
+    simp [isNaN, F32.decode]
 
 end AMDGPU.Lowering.Ops

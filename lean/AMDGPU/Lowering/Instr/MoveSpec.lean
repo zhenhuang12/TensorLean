@@ -59,16 +59,23 @@ def BrevExpected : Prop :=
         (value lane).getLsbD i = (r.vsrc lane a).getLsbD (31 - i)) ∧
       Keeps r r' [dst] [] ∧ r'.scc = r.scc
 
-/-- `brev.b64`: bit `i` of the result is bit `63 - i`. -/
+/-- The sequence for `brev.b64`. The result's low word waits in `temp`, so the sources may be the
+destination registers in either order. -/
+def brevWide (dst temp : Nat) (low high : VSrc) : List Instr :=
+  [.vop1 .bfrev temp high, .vop1 .bfrev (dst + 1) low, .vop1 .mov dst (.vgpr temp)]
+
+/-- `brev.b64`: bit `i` of the result is bit `63 - i`. Only the temporary has to be a separate
+register, so `brev.b64 %rd1, %rd1` is `low = v[dst]` and `high = v[dst + 1]`. -/
 def BrevWideExpected : Prop :=
-  ∀ (dst : Nat) (low high : VSrc) (r : Regs), low ≠ .vgpr dst →
+  ∀ (dst temp : Nat) (low high : VSrc) (r : Regs),
+    temp ≠ dst → temp ≠ dst + 1 → low ≠ .vgpr temp →
     ∃ (r' : Regs) (value : Fin 64 → BitVec 64),
-      Run [.vop1 .bfrev dst high, .vop1 .bfrev (dst + 1) low] r r' ∧
+      Run (brevWide dst temp low high) r r' ∧
       Writes r r' dst (fun lane => (value lane).extractLsb' 0 32) ∧
       Writes r r' (dst + 1) (fun lane => (value lane).extractLsb' 32 32) ∧
       (∀ (lane : Fin 64) (i : Nat), i < 64 →
         (value lane).getLsbD i = (r.vsrc lane high ++ r.vsrc lane low).getLsbD (63 - i)) ∧
-      Keeps r r' [dst, dst + 1] [] ∧ r'.scc = r.scc
+      Keeps r r' [dst, dst + 1, temp] [] ∧ r'.scc = r.scc
 
 /-- The sequence for `mov.b32 dst, {low, high}` from two halves. -/
 def packHalves (dst temp : Nat) (low high : VSrc) : List Instr :=
@@ -93,16 +100,19 @@ def UnpackExpected : Prop :=
       Writes r r' high (fun lane => ((r.vsrc lane src).extractLsb' 16 16).setWidth 32) ∧
       Keeps r r' [low, high] [] ∧ r'.scc = r.scc
 
-/-- `cvta.to.shared`: the LDS aperture is 4 GiB at a multiple of 4 GiB, so inside it the low word of a
-flat address is its distance from the base. Outside it PTX leaves the result undefined. -/
+/-- `cvta.to.shared`: the LDS aperture is 4 GiB at a multiple of 4 GiB. For a flat address inside it,
+the 64-bit result is the distance from the base, whose high word is 0. Outside it PTX leaves the result
+undefined, and the sequence still writes only the two destination words. -/
 def CvtaToSharedExpected : Prop :=
   ∀ (dst : Nat) (low high : VSrc) (aperture : Word) (r : Regs),
-    ∃ r', Run [.vop1 .mov dst low] r r' ∧
-      (∀ lane : Fin 64, r.exec[lane] = true →
-        (aperture ++ (0 : Word)).toNat ≤ (r.vsrc lane high ++ r.vsrc lane low).toNat →
-        (r.vsrc lane high ++ r.vsrc lane low).toNat < (aperture ++ (0 : Word)).toNat + 2 ^ 32 →
-        (r'.vgpr dst)[lane].toNat =
-          (r.vsrc lane high ++ r.vsrc lane low).toNat - (aperture ++ (0 : Word)).toNat) ∧
-      Keeps r r' [dst] [] ∧ r'.scc = r.scc
+    ∃ (r' : Regs) (value : Fin 64 → BitVec 64),
+      Run [.vop1 .mov dst low, .vop1 .mov (dst + 1) (.scalar (.lit 0))] r r' ∧
+      Writes r r' dst (fun lane => (value lane).extractLsb' 0 32) ∧
+      Writes r r' (dst + 1) (fun lane => (value lane).extractLsb' 32 32) ∧
+      (∀ lane : Fin 64,
+        let address := (r.vsrc lane high ++ r.vsrc lane low).toNat
+        let base := (aperture ++ (0 : Word)).toNat
+        base ≤ address → address < base + 2 ^ 32 → (value lane).toNat = address - base) ∧
+      Keeps r r' [dst, dst + 1] [] ∧ r'.scc = r.scc
 
 end AMDGPU.Lowering
