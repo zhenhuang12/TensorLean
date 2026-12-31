@@ -12,11 +12,12 @@ Interleaved execution of a grid of workgroups. Every wave issues in program orde
   global memory, any value the byte held since launch. Each lane and word is loaded independently.
 * The words of one store land in any order, so lanes that store to one address leave any of their
   values.
-* `s_barrier` waits for no counter. It opens when every wave that has not ended is waiting.
+* `s_barrier` waits for no counter. It opens when every wave that has not ended is waiting (CDNA3
+  and CDNA4 ISA, section 4.3 and `S_BARRIER`).
 * `s_endpgm` waits for all counters (CDNA4 ISA, `S_ENDPGM`).
 
-Outside the model: the wait states of `AMDGPU.Semantics.WaitStates`, trap handlers, context
-switches, tgsplit mode, and writes to the same memory by the host or another dispatch.
+Outside the model: programs that break the wait states of `AMDGPU.Semantics.WaitStates`, which
+`AMDGPU.Reconstruct.SpacingSpec` reduces to a check of each path, trap handlers, context switches, tgsplit mode, and writes to the same memory by the host or another dispatch.
 -/
 
 namespace AMDGPU

@@ -1,5 +1,6 @@
 import AMDGPU.Reconstruct.Loads
 import AMDGPU.Reconstruct.Plan
+import AMDGPU.Semantics.MachineBehaviour
 
 /-!
 Every interleaving of a valid plan is free of faults, races and deadlocks, ends after boundedly
@@ -197,6 +198,9 @@ structure Inv (P : Plan Group waves) (path : Path Group waves) (interval : Group
 def weight (path : Path Group waves) (g : Group) (i : Fin waves) (n : Nat) (w : Wave) : Nat :=
   3 * (path.length g i - n) + w.outstanding.length + if w.status = .running then 1 else 0
 
+/-- Instructions a wave at point `n` has issued. A wave at a barrier has issued it. -/
+def passed (n : Nat) (w : Wave) : Nat := n + if w.status = .barrier then 1 else 0
+
 theorem WaveInv.mono {g i interval n global lds global' lds'} {w : Wave}
     (inv : WaveInv P path g i interval n global lds w)
     (hg : ∀ byte, global byte = P.globalEnd byte → global' byte = P.globalEnd byte)
@@ -261,7 +265,7 @@ theorem running_lt {g i interval n global lds} {w : Wave}
 theorem WaveInv.issue {g i interval n global lds} {w w' : Wave}
     (inv : WaveInv P path g i interval n global lds w) (step : Machine.Issue program w w') :
     ∃ n', WaveInv P path g i interval n' global lds w' ∧
-      weight path g i n' w' < weight path g i n w := by
+      weight path g i n' w' < weight path g i n w ∧ passed n' w' = passed n w + 1 := by
   have running : w.status = .running := by cases step <;> assumption
   have lt := running_lt V inv running
   have next := V.next g i n lt
@@ -287,7 +291,8 @@ theorem WaveInv.issue {g i interval n global lds} {w w' : Wave}
     | regs _ f e =>
       rw [key f] at e
       cases e
-      refine ⟨n + 1, ?_, by simp only [weight, Wave.outstanding, running]; omega⟩
+      refine ⟨n + 1, ?_, by simp only [weight, Wave.outstanding, running]; omega,
+        by simp [passed, running]⟩
       refine { bound := lt, interval_eq := ?_, vm := ?_, lgkm := ?_, regs := ?_, global_landed := ?_, lds_landed := ?_, status := ?_ }
         <;> simp only [hy, running]
       · exact eq
@@ -313,7 +318,8 @@ theorem WaveInv.issue {g i interval n global lds} {w w' : Wave}
       obtain ⟨rfl, k⟩ := key f
       rw [k] at e
       cases e
-      refine ⟨n + 1, ?_, by simp [weight, Wave.enqueue, Wave.outstanding, running]; omega⟩
+      refine ⟨n + 1, ?_, by simp [weight, Wave.enqueue, Wave.outstanding, running]; omega,
+        by simp [passed, Wave.enqueue, running]⟩
       refine { bound := lt, interval_eq := ?_, vm := ?_, lgkm := ?_, regs := ?_, global_landed := ?_, lds_landed := ?_, status := ?_ }
         <;> simp only [hy, running, Wave.enqueue]
       · exact eq
@@ -354,7 +360,8 @@ theorem WaveInv.issue {g i interval n global lds} {w w' : Wave}
       obtain ⟨rfl, k⟩ := key f
       rw [k] at e
       cases e
-      refine ⟨n + 1, ?_, by simp [weight, Wave.enqueue, Wave.outstanding, running]; omega⟩
+      refine ⟨n + 1, ?_, by simp [weight, Wave.enqueue, Wave.outstanding, running]; omega,
+        by simp [passed, Wave.enqueue, running]⟩
       refine { bound := lt, interval_eq := ?_, vm := ?_, lgkm := ?_, regs := ?_, global_landed := ?_, lds_landed := ?_, status := ?_ }
         <;> simp only [hy, running, Wave.enqueue]
       · exact eq
@@ -388,7 +395,8 @@ theorem WaveInv.issue {g i interval n global lds} {w w' : Wave}
       obtain ⟨rfl, k⟩ := key f
       rw [k] at e
       cases e
-      refine ⟨n + 1, ?_, by simp only [weight, Wave.outstanding, running]; omega⟩
+      refine ⟨n + 1, ?_, by simp only [weight, Wave.outstanding, running]; omega,
+        by simp [passed, running]⟩
       refine { bound := lt, interval_eq := ?_, vm := ?_, lgkm := ?_, regs := ?_, global_landed := ?_, lds_landed := ?_, status := ?_ }
         <;> simp only [hy, running]
       · exact eq
@@ -421,7 +429,7 @@ theorem WaveInv.issue {g i interval n global lds} {w w' : Wave}
     | barrier _ f e =>
       obtain ⟨rfl, k⟩ := key f
       refine ⟨n, { inv with status := ⟨lt, none_left, carried, ?_⟩ }, by
-        simp only [weight, Wave.outstanding, running]; simp⟩
+        simp only [weight, Wave.outstanding, running]; simp, by simp [passed, running]⟩
       rw [hy, ← eq, pc_eq]
       simp only [settled, active]
     | regs _ f e | memory _ f e | wait _ f e | exit _ f e => rw [(key f).2] at e; cases e
@@ -441,7 +449,8 @@ theorem WaveInv.issue {g i interval n global lds} {w w' : Wave}
         · omega
       have vm_nil : w.vm = [] := (List.append_eq_nil_iff.mp idle).1
       have lgkm_nil : w.lgkm = [] := (List.append_eq_nil_iff.mp idle).2
-      refine ⟨n + 1, ?_, by simp only [weight, Wave.outstanding, running]; simp; omega⟩
+      refine ⟨n + 1, ?_, by simp only [weight, Wave.outstanding, running]; simp; omega,
+        by simp [passed, running]⟩
       refine { bound := lt, interval_eq := ?_, vm := ?_, lgkm := ?_, regs := ?_, global_landed := ?_, lds_landed := ?_, status := ?_ }
         <;> simp only [hy]
       · exact eq
@@ -677,18 +686,46 @@ theorem Inv.landing {interval n} {m : Machine Group waves} (inv : Inv P path int
         (valid.stores .lds entry ((allowed.order _).subset stored) k bound).2) (m.lds g) byte
     exact ⟨this.1, this.2.1⟩
 
-theorem Inv.step [Fintype Group] {interval n} {m m' : Machine Group waves}
-    (positive : 0 < waves) (inv : Inv P path interval n m) (step : m.Step program m') :
-    ∃ interval' n', Inv P path interval' n' m' ∧ total path n' m' < total path n m := by
-  cases step with
-  | issue g i issue =>
-    obtain ⟨n', new, less⟩ := (inv.wave g i).issue V issue
-    refine ⟨interval, _, ?_, total_setWave_lt g i rfl less⟩
+omit V in
+theorem passed_setWave {n : Group → Fin waves → Nat} {m m' : Machine Group waves} (g : Group)
+    (i : Fin waves) {w : Wave} {n' : Nat}
+    (wave : m'.wave = Function.update m.wave g (Function.update (m.wave g) i w)) (h : Group)
+    (j : Fin waves) :
+    passed (Function.update n g (Function.update (n g) i n') h j) (m'.wave h j) =
+      if (h, j) = (g, i) then passed n' w else passed (n h j) (m.wave h j) := by
+  rw [wave]
+  by_cases group : h = g
+  · subst group
+    by_cases index : j = i
+    · subst index; simp
+    · simp [index]
+  · simp [group]
+
+/-- A step of the machine keeps the invariant, and only issuing passes an instruction. -/
+theorem Inv.act [Fintype Group] {interval n} {m m' : Machine Group waves}
+    {agent : Machine.Agent Group waves} (positive : 0 < waves) (inv : Inv P path interval n m)
+    (acts : agent.Acts program m m') :
+    ∃ interval' n', Inv P path interval' n' m' ∧ total path n' m' < total path n m ∧
+      ∀ h j, (agent = .issue h j →
+          passed (n' h j) (m'.wave h j) = passed (n h j) (m.wave h j) + 1) ∧
+        (agent ≠ .issue h j → passed (n' h j) (m'.wave h j) = passed (n h j) (m.wave h j)) := by
+  cases agent with
+  | issue g i =>
+    obtain ⟨w, issue, rfl⟩ := acts
+    obtain ⟨n', new, less, count⟩ := (inv.wave g i).issue V issue
+    refine ⟨interval, _, ?_, total_setWave_lt g i rfl less, fun h j => ?_⟩
+    rotate_left
+    · rw [passed_setWave g i rfl]
+      constructor
+      · rintro ⟨⟩
+        rw [ite_eq_left rfl, count]
+      · intro other
+        rw [ite_eq_right fun same => other (by cases same; rfl)]
     have := inv.setWave g i new (fun _ => ⟨.inl rfl, id⟩) (fun _ => ⟨.inl rfl, id⟩)
       (stale' := m.stale) fun _ _ => .inl
     simpa only [Function.update_eq_self] using this
-  | completeVm g i head allowed =>
-    rename_i op rest result
+  | vm g i =>
+    obtain ⟨op, rest, result, head, allowed, rfl⟩ := acts
     have member : op ∈ (m.wave g i).outstanding := by simp [Wave.outstanding, head]
     obtain ⟨new, less⟩ := (inv.wave g i).complete V
       (op := op) (rest := { m.wave g i with vm := rest }) (before := [])
@@ -696,9 +733,14 @@ theorem Inv.step [Fintype Group] {interval n} {m m' : Machine Group waves}
       (by simp [Wave.outstanding]) (by rw [head]; exact List.suffix_cons _ _)
       (List.Sublist.refl _) (inv.views_eq V member allowed) allowed.order rfl rfl rfl
     obtain ⟨hg, hl⟩ := inv.landing V member allowed
-    exact ⟨interval, _, inv.setWave g i new hg hl fun _ _ => id, total_setWave_lt g i rfl less⟩
-  | completeLgkm g i split allowed =>
-    rename_i before op after result
+    refine ⟨interval, _, inv.setWave g i new hg hl fun _ _ => id,
+      total_setWave_lt g i rfl less, fun h j => ⟨fun same => (by cases same), fun _ => ?_⟩⟩
+    rw [passed_setWave g i rfl]
+    split
+    · rename_i same; cases same; rfl
+    · rfl
+  | lgkm g i position =>
+    obtain ⟨before, op, after, result, -, split, allowed, rfl⟩ := acts
     have member : op ∈ (m.wave g i).outstanding := by simp [Wave.outstanding, split]
     obtain ⟨new, less⟩ := (inv.wave g i).complete V
       (op := op) (rest := { m.wave g i with lgkm := before ++ after })
@@ -707,8 +749,14 @@ theorem Inv.step [Fintype Group] {interval n} {m m' : Machine Group waves}
       (by rw [split]; exact (List.Sublist.refl _).append (List.sublist_cons_self _ _))
       (inv.views_eq V member allowed) allowed.order rfl rfl rfl
     obtain ⟨hg, hl⟩ := inv.landing V member allowed
-    exact ⟨interval, _, inv.setWave g i new hg hl fun _ _ => id, total_setWave_lt g i rfl less⟩
-  | release g waiting stopped =>
+    refine ⟨interval, _, inv.setWave g i new hg hl fun _ _ => id,
+      total_setWave_lt g i rfl less, fun h j => ⟨fun same => (by cases same), fun _ => ?_⟩⟩
+    rw [passed_setWave g i rfl]
+    split
+    · rename_i same; cases same; rfl
+    · rfl
+  | barrier g =>
+    obtain ⟨waiting, stopped, rfl⟩ := acts
     -- Waves that ended passed every barrier, so nobody has ended while one wave waits.
     have arrived : ∀ i, (m.wave g i).status = .barrier := by
       obtain ⟨j, waits⟩ := waiting
@@ -757,7 +805,8 @@ theorem Inv.step [Fintype Group] {interval n} {m m' : Machine Group waves}
           simp at stored
         · exact h entry stored byte low high
     refine ⟨Function.update interval g (interval g + 1),
-      Function.update n g fun i => n g i + 1, ⟨fun h i => ?_, inv.global, fun h byte => ?_, inv.stale⟩, ?_⟩
+      Function.update n g fun i => n g i + 1, ⟨fun h i => ?_, inv.global, fun h byte => ?_, inv.stale⟩, ?_,
+      fun h j => ⟨fun same => (by cases same), fun _ => ?_⟩⟩
     · by_cases hh : h = g
       · subst hh
         simp only [Function.update_self]
@@ -798,6 +847,17 @@ theorem Inv.step [Fintype Group] {interval n} {m m' : Machine Group waves}
         simp only [weight, arrived i, Wave.outstanding]
         simp
         omega
+    · by_cases hh : h = g
+      · subst hh
+        simp [passed, arrived j]
+      · simp [hh]
+
+theorem Inv.step [Fintype Group] {interval n} {m m' : Machine Group waves}
+    (positive : 0 < waves) (inv : Inv P path interval n m) (step : m.Step program m') :
+    ∃ interval' n', Inv P path interval' n' m' ∧ total path n' m' < total path n m := by
+  obtain ⟨agent, acts⟩ := (Machine.agent_expected _ _ _ _ _).mp step
+  obtain ⟨interval', n', inv, less, -⟩ := inv.act V positive acts
+  exact ⟨interval', n', inv, less⟩
 
 theorem Inv.reachable [Fintype Group] (positive : 0 < waves) {m : Machine Group waves}
     (reachable : Machine.Reachable program start m) : ∃ interval n, Inv P path interval n m := by
