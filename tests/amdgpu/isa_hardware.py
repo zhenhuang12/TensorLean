@@ -419,6 +419,107 @@ def vector_cases():
                    "v_mov_b32 v49, s41; v_cndmask_b32 v50, v42, v43, s[40:41]", outputs=3)  # fmt: skip
 
 
+def wide_cases():
+    """64-bit integer operations, comparisons with modifiers, and sub-word operands."""
+    flags = "; s_nop 1; v_mov_b32 v48, s40; v_mov_b32 v49, s41"
+    scalars = "v_readfirstlane_b32 s42, v42; v_readfirstlane_b32 s43, v43; s_nop 1; "
+    yield Case("v_mov_b64", f"{scalars}v_mov_b64 v[48:49], v[40:41]; v_mov_b64 v[50:51], s[42:43]; "
+               "v_mov_b64 v[52:53], -3; v_mov_b64 v[54:55], 0x7ffffffe", outputs=8)  # fmt: skip
+    for shift in range(5):
+        yield Case(f"v_lshl_add_u64_{shift}", f"v_lshl_add_u64 v[48:49], v[40:41], {shift}, v[42:43]",
+                   outputs=2)  # fmt: skip
+    yield Case("v_lshl_add_u64_scalar", f"{scalars}v_lshl_add_u64 v[48:49], s[42:43], 3, v[40:41]; "
+               "v_lshl_add_u64 v[50:51], v[40:41], 2, -5", outputs=4)  # fmt: skip
+    for kind in ["i64", "u64"]:
+        for name in ["lt", "eq", "le", "gt", "ne", "ge"]:
+            # Half of the lanes compare equal upper words.
+            yield Case(f"v_cmp_{name}_{kind}", f"v_and_b32 v50, 1, v44; v_cmp_eq_u32 vcc, 0, v50; "
+                       f"v_cndmask_b32 v43, v43, v41, vcc; v_cmp_{name}_{kind} s[40:41], v[40:41], v[42:43]"
+                       f"{flags}; v_cmp_{name}_{kind} vcc, 0, v[40:41]; s_nop 1; v_mov_b32 v50, vcc_lo; "
+                       "v_mov_b32 v51, vcc_hi", outputs=4)  # fmt: skip
+    for name in ["lt", "le", "ge", "lg", "nge", "nlg", "ngt", "nle", "nlt"]:
+        yield Case(
+            f"v_cmp_{name}_f32",
+            f"v_cmp_{name}_f32 s[40:41], v40, v41{flags}",
+            outputs=2,
+        )
+        yield Case(f"v_cmp_{name}_f32_sign", f"v_cmp_{name}_f32 s[40:41], |v40|, -v41{flags}; "
+                   f"v_cmp_{name}_f32 s[40:41], -|v40|, v42; s_nop 1; v_mov_b32 v50, s40; "
+                   "v_mov_b32 v51, s41", outputs=4)  # fmt: skip
+    for name in ["u64_u32", "i64_i32"]:
+        yield Case(f"v_mad_{name}_constant", f"v_mad_{name} v[50:51], s[40:41], v40, v41, 0; "
+                   f"v_mad_{name} v[52:53], vcc, v40, v41, -7{flags}; s_nop 1; v_mov_b32 v54, vcc_lo; "
+                   "v_mov_b32 v55, vcc_hi", outputs=8)  # fmt: skip
+    for low, high in [("subrev", "subbrev")]:
+        yield Case(f"v_{high}_co_u32", f"v_{low}_co_u32 v50, vcc, v40, v42; "
+                   f"v_{high}_co_u32 v51, s[40:41], v41, v43, vcc{flags}", outputs=4)  # fmt: skip
+    for name in ["v_mul_i32_i24", "v_subrev_u32", "v_lshlrev_b16", "v_lshrrev_b16", "v_add_u16",
+                 "v_sub_u16"]:  # fmt: skip
+        yield Case(name, f"{name} v48, v40, v41")
+    yield Case("v_sub_u32_clamp", "v_sub_u32_e64 v48, v40, v41 clamp; v_sub_u32_e64 v49, v41, 3 clamp",
+               outputs=2)  # fmt: skip
+    for name in ["v_min3_i32", "v_med3_i32", "v_mad_u32_u24"]:
+        yield Case(name, f"{name} v48, v40, v41, v42; {name} v49, v40, v40, v41; {name} v50, v41, v40, v40",
+                   outputs=3)  # fmt: skip
+    yield Case("v_accvgpr_mov", "v_accvgpr_write_b32 a2, v40; s_nop 3; v_accvgpr_mov_b32 a3, a2; s_nop 3; "
+               "v_accvgpr_read_b32 v48, a3")  # fmt: skip
+    yield Case("v_subrev_f32", "v_subrev_f32 v48, v40, v41", is_float=True)
+    yield Case("v_maximum3_f32", "v_maximum3_f32 v48, v40, v41, v42; v_maximum3_f32 v49, v40, 0, 0",
+               outputs=2, is_float=True, only="gfx950")  # fmt: skip
+    for name in ["add", "mul"]:
+        yield Case(f"v_pk_{name}_f32_constant", f"v_pk_{name}_f32 v[48:49], v[40:41], 1.0 op_sel_hi:[1,0]",
+                   outputs=2, is_float=True)  # fmt: skip
+    yield Case("v_pk_fma_f32_constant", "v_pk_fma_f32 v[48:49], v[40:41], v[42:43], 2.0 op_sel_hi:[1,1,0]",
+               outputs=2, is_float=True)  # fmt: skip
+    yield Case("v_bitop3_b16", "v_bitop3_b16 v48, v40, v41, v42 bitop3:0x28; v_mov_b32 v49, v43; "
+               "v_bitop3_b16 v49, v40, v41, 1 bitop3:0xe4", outputs=2, only="gfx950",
+               measure=bitop3_half)  # fmt: skip
+    parts = ["DWORD", "WORD_0", "WORD_1", "BYTE_0", "BYTE_1", "BYTE_2", "BYTE_3"]
+    for index, part in enumerate(parts):
+        other = parts[(index + 3) % len(parts)]
+        operands = f"dst_unused:UNUSED_PAD src0_sel:{part} src1_sel:{other}"
+        lines = [
+            f"{name} v{48 + k}, v40, v41 dst_sel:DWORD {operands}"
+            for k, name in enumerate(["v_add_u32_sdwa", "v_sub_u32_sdwa", "v_and_b32_sdwa",
+                                      "v_or_b32_sdwa", "v_lshrrev_b32_sdwa"])
+        ]  # fmt: skip
+        first, second = (
+            ("v40" if part == "DWORD" else "sext(v40)"),
+            ("v41" if other == "DWORD" else "sext(v41)"),
+        )
+        lines += [
+            f"v_xor_b32_sdwa v53, {first}, {second} dst_sel:DWORD {operands}",
+            f"v_lshlrev_b32_sdwa v54, v42, v41 dst_sel:{part} dst_unused:UNUSED_PAD src0_sel:DWORD src1_sel:DWORD",
+            f"v_subrev_u32_sdwa v55, v40, v41 dst_sel:{part} {operands}",
+        ]
+        yield Case(f"sdwa_{part.lower()}", "; ".join(lines), outputs=8)
+    yield Case("v_cndmask_sdwa", "v_cmp_gt_i32 vcc, v42, v43; v_cndmask_b32_sdwa v48, v40, v41, vcc "
+               "dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:DWORD src1_sel:WORD_1; "
+               "v_cndmask_b32_sdwa v49, v40, v41, vcc dst_sel:DWORD dst_unused:UNUSED_PAD "
+               "src0_sel:BYTE_2 src1_sel:WORD_0", outputs=2)  # fmt: skip
+
+
+def bitop3_half(inputs, outputs):
+    """The truth table on the lower halves. The manual does not mention the upper one."""
+    failures, uppers = [], Counter()
+    for lane, results in zip(inputs, outputs, strict=True):
+        for table, third, before, result in [
+            (0x28, lane[2], 0, results[0]),
+            (0xE4, 1, lane[3], results[1]),
+        ]:
+            wanted = sum(
+                (table >> (4 * (lane[0] >> k & 1) + 2 * (lane[1] >> k & 1) + (third >> k & 1)) & 1) << k
+                for k in range(16)
+            )  # fmt: skip
+            if result & 0xFFFF != wanted:
+                failures.append(f"{lane[:3]}: {result:#010x}")
+            kept = result >> 16 == before >> 16
+            uppers[
+                "zero" if result < 1 << 16 else "preserved" if kept else "other"
+            ] += 1
+    return failures, {"upper_half": dict(uppers)}
+
+
 def convert_cases():
     names = [
         "v_cvt_f32_i32", "v_cvt_f32_u32", "v_cvt_u32_f32", "v_cvt_i32_f32", "v_floor_f32", "v_ceil_f32",
@@ -567,6 +668,7 @@ def open_cases():
     yield Case("v_exp_f32_bits", "v_exp_f32 v48, v40", measure=EXP)
     yield Case("v_log_f32", "v_log_f32 v48, v40", measure=LOG)
     yield Case("v_rcp_f32", "v_rcp_f32 v48, v40", measure=RCP)
+    yield Case("v_rcp_iflag_f32", "v_rcp_iflag_f32 v48, v40", measure=RCP)
     yield Case("v_sqrt_f32", "v_sqrt_f32 v48, v40", measure=SQRT)
     yield Case("v_rsq_f32", "v_rsq_f32 v48, v40", measure=RSQ)
     scale = "v_div_scale_f32 v48, s[40:41], v40, v41, v42; s_nop 1; v_mov_b32 v49, s40; v_mov_b32 v50, s41"
@@ -591,13 +693,20 @@ def open_cases():
 
 def lane_cases():
     for control in ["quad_perm:[1,2,3,0]", "quad_perm:[2,2,0,3]", "row_ror:1", "row_ror:8", "row_ror:12",
-                    "row_half_mirror"]:  # fmt: skip
+                    "row_half_mirror", "row_shr:1", "row_shr:7", "row_shr:15", "row_bcast:15",
+                    "row_bcast:31"]:  # fmt: skip
         name = re.sub(r"\W+", "_", control).strip("_")
         masks = "row_mask:0xf bank_mask:0xf bound_ctrl:1"
         yield Case(f"v_mov_dpp_{name}", f"v_mov_b32_dpp v48, v40 {control} {masks}")
         yield Case(f"v_mov_dpp_{name}_exec",
                    f"s_mov_b32 exec_lo, 0x5a3c0ff1; s_nop 4; v_mov_b32_dpp v48, v40 {control} {masks}; "
                    "s_mov_b64 exec, -1")  # fmt: skip
+    for rows in ("0xa", "0xc", "0x1"):
+        yield Case(f"v_mov_dpp_rows_{rows}", f"v_mov_b32 v48, v41; s_nop 1; v_mov_b32_dpp v48, v40 "
+                   f"row_bcast:15 row_mask:{rows} bank_mask:0xf bound_ctrl:1")  # fmt: skip
+    yield Case("v_permlane16_swap",
+               "v_mov_b32 v48, v40; v_mov_b32 v49, v41; s_nop 1; v_permlane16_swap_b32 v48, v49",
+               outputs=2, only="gfx950")  # fmt: skip
     yield Case("v_add_dpp", "v_add_f32_dpp v48, v40, v41 row_ror:8 row_mask:0xf bank_mask:0xf bound_ctrl:1",
                is_float=True)  # fmt: skip
     yield Case("v_readlane", "v_readlane_b32 s40, v40, 37; s_nop 1; v_mov_b32 v48, s40")
@@ -612,6 +721,25 @@ def lane_cases():
                outputs=2, only="gfx950")  # fmt: skip
 
 
+def maximum_flag(signed):
+    """The maximum, and SCC where the operands differ."""
+
+    def measure(inputs, outputs):
+        failures, ties = [], Counter()
+        for start in range(0, len(inputs), LANES):
+            a, b = (
+                word - (word >> 31 << 32 if signed else 0) for word in inputs[start][:2]
+            )
+            for value, _, flag in outputs[start : start + LANES]:
+                if a == b:
+                    ties[f"SCC = {flag}"] += 1
+                if value != max(a, b) & 0xFFFFFFFF or (a != b and flag != (a > b)):
+                    failures.append(f"max({a}, {b}) = {value:#x}, SCC = {flag}")
+        return failures, {"equal_operands": dict(ties)}
+
+    return measure
+
+
 def scalar_cases():
     """Scalar operations on the first lane's inputs."""
     load = "v_readfirstlane_b32 s40, v40; v_readfirstlane_b32 s41, v41; " \
@@ -619,11 +747,15 @@ def scalar_cases():
     flag = "; s_cselect_b32 s52, 1, 0"
     result = "; s_nop 1; v_mov_b32 v48, s50; v_mov_b32 v49, s51; v_mov_b32 v50, s52"
     for name in ["s_add_i32", "s_sub_i32", "s_and_b32", "s_lshl_b32", "s_lshr_b32", "s_ashr_i32",
-                 "s_mul_i32", "s_add_u32", "s_sub_u32", "s_min_i32", "s_min_u32", "s_max_i32", "s_max_u32",
+                 "s_mul_i32", "s_add_u32", "s_sub_u32", "s_min_i32", "s_min_u32",
                  "s_or_b32", "s_xor_b32", "s_andn2_b32", "s_mul_hi_u32", "s_mul_hi_i32", "s_lshl1_add_u32",
                  "s_lshl2_add_u32", "s_lshl3_add_u32", "s_lshl4_add_u32"]:  # fmt: skip
         clear = "s_mov_b32 s51, 0; s_cmp_eq_u32 s51, 0; "
         yield Case(name, f"{load}{clear}{name} s50, s40, s41{flag}{result}", outputs=3)
+    for name in ["s_max_i32", "s_max_u32"]:
+        # SCC for equal operands is open.
+        yield Case(name, f"{load}s_mov_b32 s51, 0; {name} s50, s40, s41{flag}{result}", outputs=3,
+                   measure=maximum_flag(name == "s_max_i32"))  # fmt: skip
     for name in ["s_addc_u32", "s_subb_u32"]:
         for carry in (0, 1):
             yield Case(f"{name}_{carry}", f"{load}s_mov_b32 s51, 0; s_cmp_eq_u32 s51, {1 - carry}; "
@@ -645,7 +777,14 @@ def scalar_cases():
     for constant in ("0x7fff", "0x8000", "0xffff"):
         yield Case(f"s_mulk_i32_{constant}", f"{load}s_mov_b64 s[50:51], s[40:41]; s_mov_b32 s52, 0; "
                    f"s_mulk_i32 s50, {constant}{result}", outputs=3)  # fmt: skip
-    for name in ["s_and_b64", "s_or_b64", "s_andn2_b64", "s_xor_b64", "s_nor_b64", "s_orn2_b64"]:
+    for name in [
+        "s_and_b64",
+        "s_or_b64",
+        "s_andn2_b64",
+        "s_xor_b64",
+        "s_nor_b64",
+        "s_orn2_b64",
+    ]:
         yield Case(
             name, f"{load}{name} s[50:51], s[40:41], s[42:43]{flag}{result}", outputs=3
         )
@@ -966,6 +1105,7 @@ def nan_cases():
         "v_fma_f32_nega_b_negc": "v_fma_f32 v48, -v40, v41, -v42",
         "v_fmac_f32_a_b_c": "v_mov_b32 v48, v42; v_fmac_f32 v48, v40, v41",
         "v_max3_f32_a_b_c": "v_max3_f32 v48, v40, v41, v42",
+        "v_subrev_f32_a_b": "v_subrev_f32 v48, v40, v41",
         "v_ldexp_f32_a": "v_ldexp_f32 v48, v40, 3",
         "v_pk_add_f32_a_b": "v_mov_b32 v50, v40; v_mov_b32 v52, v41; s_nop 1; "
         "v_pk_add_f32 v[48:49], v[50:51], v[52:53]",
@@ -988,6 +1128,7 @@ def cases(target):
         nan_cases,
         vector_cases,
         convert_cases,
+        wide_cases,
         integer_cases,
         open_cases,
         lane_cases,

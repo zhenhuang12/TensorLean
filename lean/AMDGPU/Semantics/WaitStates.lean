@@ -34,7 +34,8 @@ def isValu : Instr → Bool
   | .fop1 .. | .fclamp2 .. | .fclamp3 .. | .fop3 .. | .vcmpGtI32 .. | .vcmp .. | .vcndmask .. | .movDpp .. | .addDpp .. | .pk2 ..
   | .pkFma .. | .pkSel2 .. | .pkSelFma .. | .pkMov .. | .approx .. | .divScale .. | .divFmas ..
   | .divFixup .. | .madU64 .. | .madI64 .. | .mbcnt .. | .addCarry .. | .shift64 ..
-  | .permlane32Swap .. | .mfma .. | .matrix .. => true
+  | .permlane32Swap .. | .permlane16Swap .. | .vmov64 .. | .lshlAdd64 .. | .vcmp64 .. | .vcmpSign ..
+  | .sdwa .. | .cndmaskSdwa .. | .movDppRows .. | .madConst .. | .mfma .. | .matrix .. => true
   | _ => false
 
 def isTrans : Instr → Bool
@@ -52,15 +53,19 @@ def wideStoreData : Instr → List VReg
     if 3 ≤ count then block src count else []
   | _ => []
 
-/-- Table 11. Its rule for SDWA and OP_SEL covers results whose bit position changes. The decoder only
-accepts SDWA that writes the whole register, so the rule never applies. -/
+/-- Results that SDWA or OP_SEL moves within the register. -/
+def movesResult : Instr → Bool
+  | .sdwa _ _ _ _ place => place != .word
+  | _ => false
+
+/-- Table 11. -/
 def scalarRules (first second : Instr) : Nat :=
   let sgprs := if first.isValu then first.swrites else []
   let vgprs := if first.isValu then first.vwrites else []
   let exec := [execReg, execReg + 1]
   let vcc := [vccReg, vccReg + 1]
   let bySecond := match second with
-    | .movDpp .. | .addDpp .. =>
+    | .movDpp .. | .movDppRows .. | .addDpp .. =>
       max (when (meets vgprs second.vreads) 2) (when (meets sgprs exec) 5)
     | .readfirstlane _ src => when (vgprs.contains src) 1
     | .readlane _ src lane =>
@@ -69,12 +74,13 @@ def scalarRules (first second : Instr) : Nat :=
     | .divFmas .. => when (meets sgprs vcc) 4
     | .bufferLoad .. | .bufferStore .. | .bufferStores .. | .load .. | .store .. | .narrowLoad ..
     | .narrowStore .. | .atomic .. => when (meets sgprs second.soperands) 5
-    | .permlane32Swap .. => when (meets vgprs second.vreads) 2
+    | .permlane32Swap .. | .permlane16Swap .. => when (meets vgprs second.vreads) 2
     | _ => 0
   let constant := when (second.isValu && meets sgprs second.soperands) 2
   let trans := when (first.isTrans && second.isValu && !second.isTrans && meets vgprs second.vreads) 1
+  let moved := when (first.movesResult && second.isValu && meets vgprs second.vreads) 1
   let storeData := when (meets first.wideStoreData second.vwrites) (if second.isValu then 2 else 1)
-  [bySecond, constant, trans, storeData].foldl max 0
+  [bySecond, constant, trans, moved, storeData].foldl max 0
 
 /-- States before another instruction may use a result. -/
 def matrixResultStates (target : Target) (first : MatrixUse) : Nat :=
@@ -140,7 +146,8 @@ theorem requiredStates_le (target : Target) (first second : Instr) :
       cases format <;> cases large <;> simp [MatrixForm.passes]
   refine Nat.max_le.mpr ⟨?_, ?_⟩
   · simp only [scalarRules, List.foldl_cons, List.foldl_nil, Nat.max_le, maxStates]
-    refine ⟨⟨⟨⟨by omega, ?_⟩, (choose _ _).trans (by omega)⟩, (choose _ _).trans (by omega)⟩,
+    refine ⟨⟨⟨⟨⟨by omega, ?_⟩, (choose _ _).trans (by omega)⟩, (choose _ _).trans (by omega)⟩,
+      (choose _ _).trans (by omega)⟩,
       (choose _ _).trans (by split <;> omega)⟩
     split <;>
       first

@@ -82,17 +82,19 @@ def FloatSignExpected : Prop :=
       FloatResult [.vop2 .and dst (.scalar (.lit 0x7fffffff)) a] r dst []
         fun lane value => decode value = magnitudeValue (decode (r.vsrc lane a))
 
-/-- `ex2`, `lg2`, `rcp.approx.f32`, `sqrt` and `rsqrt.approx.f32` for normal operands, under the accuracy that the ISA documents. -/
+/-- `ex2`, `lg2`, `rcp.approx.f32`, `sqrt` and `rsqrt.approx.f32` for normal operands, under the accuracy that the ISA documents.
+Only the square roots and the reciprocal for integers need the premises about them. -/
 def FloatApproxExpected : Prop :=
-  ∀ (target : Target), Approximate (device target) → ApproximateRoot (device target) →
+  ∀ (target : Target), Approximate (device target) →
     ∀ (op : ApproxOp) (dst : Nat) (a : VSrc) (r : Regs),
     FloatResult [.approx target op dst a] r dst [] fun lane value =>
       ∀ x, NormalValue (r.vsrc lane a) x → match op with
         | .exp => WithinUlp ((2 : ℝ) ^ (x : ℝ)) value
         | .log => 0 < x → x ≠ 1 → WithinUlp (Real.logb 2 x) value
         | .rcp => WithinUlp (1 / (x : ℝ)) value
-        | .sqrt => 0 < x → WithinUlp (Real.sqrt (x : ℝ)) value
-        | .rsq => 0 < x → WithinUlp (1 / Real.sqrt (x : ℝ)) value
+        | .sqrt => ApproximateRoot (device target) → 0 < x → WithinUlp (Real.sqrt (x : ℝ)) value
+        | .rsq => ApproximateRoot (device target) → 0 < x → WithinUlp (1 / Real.sqrt (x : ℝ)) value
+        | .rcpIflag => ApproximateInteger (device target) → WithinUlp (1 / (x : ℝ)) value
 
 /-! ### bf16 -/
 

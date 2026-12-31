@@ -46,6 +46,15 @@ def max (target : Target) (a b : Word) : Word := withNaN target .max [a, b] (max
 def max3 (target : Target) (a b c : Word) : Word :=
   withNaN target .max3 [a, b, c] (maxValue (maxValue a b) c)
 
+/-- `V_MAXIMUM3_F32`: a NaN operand gives a NaN. -/
+def maximum3 (target : Target) (a b c : Word) : Word :=
+  withNaN target .maximum3 [a, b, c] <|
+    if isNaN a || isNaN b || isNaN c then canonicalNaN else maxValue (maxValue a b) c
+
+/-- `V_SUBREV_F32`: `b - a`. -/
+def subrev (target : Target) (a b : Word) : Word :=
+  withNaN target .subrev [a, b] (addValue (decode b) (decode (a ^^^ 0x80000000)))
+
 /-- `a * 2 ^ power`, rounded once, up to the bits of a NaN. -/
 def scale (a : Word) (power : Int) : Word :=
   match decode a with

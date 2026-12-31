@@ -235,7 +235,7 @@ theorem vote_expected : VoteExpected := by
 
 theorem butterfly_expected : ButterflyExpected := by
   intro dst src r entry member
-  have partner : ∀ lane : Fin 64,
+  have partner : ∀ lane : Fin 64, entry.2.inRange lane = true ∧
       entry.2.source lane = Fin.ofNat 64 (lane.val ^^^ entry.1) := by
     revert entry
     decide
@@ -243,9 +243,10 @@ theorem butterfly_expected : ButterflyExpected := by
     single_vector (instr := .movDpp dst src entry.2) (r := r) fun _ => rfl
   refine ⟨r', run, fun lane => ?_, rest⟩
   rw [writes lane]
-  simp only [partner]
+  simp only [Regs.fetch, partner, Bool.true_and]
 
-theorem stage_run (op : VOp2) (reg temp : Nat) (select : Dpp) (r : Regs) (distinct : temp ≠ reg)
+theorem stage_run (op : VOp2) (reg temp : Nat) (select : Dpp) (r : Regs)
+    (ranged : ∀ lane, select.inRange lane = true) (distinct : temp ≠ reg)
     (full : ∀ lane : Fin 64, r.exec[lane] = true) :
     ∃ r', Run (reduceStage op reg temp select) r r' ∧
       (∀ lane : Fin 64, (r'.vgpr reg)[lane] =
@@ -255,7 +256,7 @@ theorem stage_run (op : VOp2) (reg temp : Nat) (select : Dpp) (r : Regs) (distin
     ⟨fun index outside => ?_, fun _ _ => rfl⟩, rfl⟩
   · intro lane
     have active : ∀ (i : Nat) (bound : i < 64), r.exec[i] = true := fun i bound => full ⟨i, bound⟩
-    simp [active, distinct.symm]
+    simp [Regs.fetch, ranged, active, distinct.symm]
   · simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at outside
     simp [outside]
 
@@ -308,12 +309,12 @@ theorem reduce_row (op : VOp2) (unit : Word)
         ((List.finRange 16).map fun position => (r.vgpr reg)[rowLane lane position]).foldr
           op.eval unit) ∧
       Keeps r r' [reg, temp] [] ∧ r'.scc = r.scc := by
-  obtain ⟨r₁, run₁, value₁, keeps₁, scc₁⟩ := stage_run op reg temp (.quadPerm 1 0 3 2) r distinct full
-  obtain ⟨r₂, run₂, value₂, keeps₂, scc₂⟩ := stage_run op reg temp (.quadPerm 2 3 0 1) r₁ distinct
+  obtain ⟨r₁, run₁, value₁, keeps₁, scc₁⟩ := stage_run op reg temp (.quadPerm 1 0 3 2) r (fun _ => rfl) distinct full
+  obtain ⟨r₂, run₂, value₂, keeps₂, scc₂⟩ := stage_run op reg temp (.quadPerm 2 3 0 1) r₁ (fun _ => rfl) distinct
     (by rw [keeps₁.exec]; exact full)
-  obtain ⟨r₃, run₃, value₃, keeps₃, scc₃⟩ := stage_run op reg temp .rowHalfMirror r₂ distinct
+  obtain ⟨r₃, run₃, value₃, keeps₃, scc₃⟩ := stage_run op reg temp .rowHalfMirror r₂ (fun _ => rfl) distinct
     (by rw [keeps₂.exec, keeps₁.exec]; exact full)
-  obtain ⟨r₄, run₄, value₄, keeps₄, scc₄⟩ := stage_run op reg temp (.rowRor 8) r₃ distinct
+  obtain ⟨r₄, run₄, value₄, keeps₄, scc₄⟩ := stage_run op reg temp (.rowRor 8) r₃ (fun _ => rfl) distinct
     (by rw [keeps₃.exec, keeps₂.exec, keeps₁.exec]; exact full)
   refine ⟨r₄, ((run₁.append run₂).append run₃).append run₄, fun lane => ?_,
     ((keeps₁.trans keeps₂).trans keeps₃).trans keeps₄,

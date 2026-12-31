@@ -56,6 +56,27 @@ structure PkSrc where
   high : FSrc
   deriving DecidableEq, Repr
 
+/-- A float operand of a comparison, whose modifiers only change the sign bit. -/
+structure SignSrc where
+  source : VSrc
+  absolute : Bool
+  negative : Bool
+  deriving DecidableEq, Repr
+
+/-- The part of a register that SDWA selects. -/
+inductive Select
+  | word
+  | half (upper : Bool)
+  | byte (index : Fin 4)
+  deriving DecidableEq, Repr
+
+/-- An SDWA operand: the selected part, extended to 32 bits. -/
+structure SubSrc where
+  source : VSrc
+  select : Select := .word
+  signed : Bool := false
+  deriving DecidableEq, Repr
+
 inductive Cond | scc0 | scc1 | vccz | vccnz | execz | execnz
   deriving DecidableEq, Repr
 
@@ -63,8 +84,9 @@ inductive Cond | scc0 | scc1 | vccz | vccnz | execz | execnz
 to 4 and the width from bits 16 to 22 of the second operand. -/
 inductive SOp2
   | addI32 | subI32 | mulI32 | andB32 | lshlB32 | lshrB32 | ashrI32
-  | addU32 | subU32 | minI32 | minU32 | maxI32 | maxU32 | orB32 | xorB32 | andn2B32
+  | addU32 | subU32 | minI32 | minU32 | orB32 | xorB32 | andn2B32
   | bfeU32 | bfeI32 | mulHiU32 | mulHiI32 | lshlAddU32 (shift : Nat)
+  | maxI32 (target : Target) | maxU32 (target : Target)
   deriving DecidableEq, Repr
 
 inductive SOp1 | not | abs
@@ -92,16 +114,18 @@ inductive VOp2
   | and | or | xor | lshlrev | lshrrev | addU32 | mulLoU32 | mulU24 | andWord1
   | cvtPkBf16 (target : Target)
   | minI32 | maxI32 | minU32 | maxU32 | ashrrev | subU32 | mulHiU32 | mulHiI32 | bcnt | bfm
-  | pkAddU16 | pkSubU16
+  | pkAddU16 | pkSubU16 | mulI24 | lshlrevB16 | lshrrevB16 | addU16 | subU16
+  /-- `V_SUB_U32` with `CLAMP`: zero in place of a negative difference. -/
+  | subClampU32
   deriving DecidableEq, Repr
 
 inductive VOp3
   | addLshl | add3 | xad | lshlAdd | lshlOr | andOr | or3 | bfeI32 | perm | bfeU32 | bfi | alignbit
-  | bitop3 (table : BitVec 8)
+  | bitop3 (table : BitVec 8) | min3I32 | med3I32 | madU24 | bitop3Half (target : Target) (table : BitVec 8)
   deriving DecidableEq, Repr
 
 /-- `ldexp` takes an integer second operand. -/
-inductive FOp2 | add | mul | max | min | ldexp
+inductive FOp2 | add | mul | max | min | ldexp | subrev
   deriving DecidableEq, Repr
 
 /-- One-operand operations with an exact definition. Integer and binary16 operands have no `NEG`. -/
@@ -109,17 +133,18 @@ inductive FOp1
   | floor | ceil | trunc | rndne | cvtF32I32 | cvtF32U32 | cvtI32F32 | cvtU32F32 | cvtF16F32 | cvtF32F16
   deriving DecidableEq, Repr
 
-inductive FOp3 | fma | max3
+inductive FOp3 | fma | max3 | maximum3
   deriving DecidableEq, Repr
 
 /-- `V_CMP_GT_I32` is the separate instruction `vcmpGtI32`. -/
 inductive VCmp
   | eqF32 | gtF32 | neqF32 | ordF32 | unordF32
+  | ltF32 | leF32 | geF32 | lgF32 | ngeF32 | nlgF32 | ngtF32 | nleF32 | nltF32
   | i32 (compare : Lowering.Ops.Compare) | u32 (compare : Lowering.Ops.Compare)
   deriving DecidableEq, Repr
 
 /-- Approximate operations ("trans" operations in table 12). -/
-inductive ApproxOp | exp | log | rcp | sqrt | rsq
+inductive ApproxOp | exp | log | rcp | sqrt | rsq | rcpIflag
   deriving DecidableEq, Repr
 
 inductive PkOp2 | add | mul
@@ -130,6 +155,10 @@ inductive Dpp where
   | quadPerm (s0 s1 s2 s3 : Fin 4)
   | rowRor (count : Fin 16)
   | rowHalfMirror
+  /-- Lanes without a source in their row read zero, as with every other selection under bound control 1. -/
+  | rowShr (count : Fin 16)
+  /-- The last lane of the previous row, or of the first two rows. -/
+  | rowBcast15 | rowBcast31
   deriving DecidableEq, Repr
 
 /-- Where a vector memory instruction finds the data of a lane. -/
@@ -231,6 +260,19 @@ inductive Instr where
   | pkSelFma (target : Target) (dst : VReg) (a b c : PkSrc)
   | pkMov (dst : VReg) (low high : VSrc)
   | permlane32Swap (a b : VReg)
+  | permlane16Swap (a b : VReg)
+  | vmov64 (dst : VReg) (src : VSrc64)
+  | lshlAdd64 (dst : VReg) (a : VSrc64) (shift : Nat) (b : VSrc64)
+  | vcmp64 (signed : Bool) (compare : Lowering.Ops.Compare) (dst : SReg) (a b : VSrc64)
+  /-- A float comparison with `ABS` or `NEG`. -/
+  | vcmpSign (op : VCmp) (dst : SReg) (a b : SignSrc)
+  /-- The result goes to `place`, with zeros around it. -/
+  | sdwa (op : VOp2) (dst : VReg) (a b : SubSrc) (place : Select)
+  | cndmaskSdwa (dst : VReg) (a b : SubSrc) (mask : SReg)
+  /-- `movDpp` that only writes the rows of 16 lanes in `rows`. -/
+  | movDppRows (rows : BitVec 4) (dst src : VReg) (select : Dpp)
+  /-- `V_MAD_U64_U32` and, with `signed`, `V_MAD_I64_I32` with a constant addend. -/
+  | madConst (signed : Bool) (dst : VReg) (carry : SReg) (a b : VSrc) (c : BitVec 64)
   /-- `D = A * B + C`. Without a register, `C` is a constant. -/
   | mfma (target : Target) (shape : MfmaShape) (dst a b : VReg) (c : VReg ⊕ Word)
   | matrix (target : Target) (form : MatrixForm) (dst a b : VReg) (c : VReg ⊕ Word)
@@ -308,6 +350,9 @@ def keptRegs (form : NarrowLoad) (dst : VReg) : List VReg :=
 def atomicRegs (op : AtomicOp) (data compare : VReg) : List VReg :=
   if op = .cmpswap then [data, compare] else [data]
 
+def subRegs (operand : SubSrc) : List VReg := srcRegs operand.source
+def subScalarRegs (operand : SubSrc) : List SReg := scalarRegs operand.source
+
 def carryRegs : Option SReg → List SReg
   | some mask => [mask, mask + 1]
   | none => []
@@ -333,12 +378,12 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
   | .writelane dst _ _ | .fop2 _ _ dst _ _ | .fop3 _ _ dst _ _ _ | .addDpp _ dst _ _ _
   | .approx _ _ dst _ | .divScale _ dst _ _ _ _ | .divFmas _ dst _ _ _ | .divFixup _ dst _ _ _
   | .dsRead32 dst _ _ | .dsBpermute dst _ _ _ | .mbcnt _ dst _ _ | .addCarry _ dst _ _ _ _
-  | .narrowLoad _ dst _ => [dst]
+  | .narrowLoad _ dst _ | .sdwa _ dst _ _ _ | .cndmaskSdwa dst _ _ _ | .movDppRows _ dst _ _ => [dst]
   | .atomic _ result _ _ _ => result.toList
   | .pk2 _ _ dst _ _ | .pkFma _ dst _ _ _ | .madU64 dst _ _ _ _ | .pkSel2 _ _ dst _ _
   | .pkSelFma _ dst _ _ _ | .pkMov dst _ _ | .dsReadTr16 _ dst _ _ | .shift64 _ dst _ _
-  | .madI64 dst _ _ _ _ => [dst, dst + 1]
-  | .permlane32Swap a b => [a, b]
+  | .madI64 dst _ _ _ _ | .vmov64 dst _ | .lshlAdd64 dst _ _ _ | .madConst _ dst _ _ _ _ => [dst, dst + 1]
+  | .permlane32Swap a b | .permlane16Swap a b => [a, b]
   | .mfma _ shape dst _ _ _ => block dst shape.outputRegs
   | .matrix _ form dst _ _ _ => block dst form.outputRegs
   | .bufferLoad count dst _ _ _ | .scratchLoad count dst _ | .load count dst _ => block dst count
@@ -351,7 +396,11 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
   | .readfirstlane _ src | .readlane _ src _ => [src]
   | .vop1 _ _ a | .approx _ _ _ a => srcRegs a
   | .vop2 _ _ a b | .vcmpGtI32 _ a b | .vcndmask _ a b _ | .vcmp _ _ a b | .pkMov _ a b
-  | .mbcnt _ _ a b | .addCarry _ _ _ a b _ => srcRegs a ++ srcRegs b
+  | .mbcnt _ _ a b | .addCarry _ _ _ a b _ | .madConst _ _ _ a b _ => srcRegs a ++ srcRegs b
+  | .vmov64 _ src => srcRegs64 src
+  | .lshlAdd64 _ a _ b | .vcmp64 _ _ _ a b => srcRegs64 a ++ srcRegs64 b
+  | .vcmpSign _ _ a b => srcRegs a.source ++ srcRegs b.source
+  | .sdwa _ _ a b _ | .cndmaskSdwa _ a b _ => subRegs a ++ subRegs b
   | .shift64 _ _ amount value => srcRegs amount ++ srcRegs64 value
   | .vop3 _ _ a b c | .divScale _ _ _ a b c | .divFmas _ _ a b c | .divFixup _ _ a b c =>
     srcRegs a ++ srcRegs b ++ srcRegs c
@@ -359,7 +408,9 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
   | .fop2 _ _ _ a b | .fclamp2 _ _ _ a b => srcRegs a.source ++ srcRegs b.source
   | .fop3 _ _ _ a b c | .fclamp3 _ _ _ a b c => srcRegs a.source ++ srcRegs b.source ++ srcRegs c.source
   | .movDpp _ src _ => [src]
-  | .addDpp _ _ a b _ | .permlane32Swap a b => [a, b]
+  -- Lanes outside the rows keep their value.
+  | .movDppRows _ dst src _ => [dst, src]
+  | .addDpp _ _ a b _ | .permlane32Swap a b | .permlane16Swap a b => [a, b]
   | .madU64 _ _ a b c | .madI64 _ _ a b c => c :: (c + 1) :: (srcRegs a ++ srcRegs b)
   | .pk2 _ _ _ a b => [a, a + 1, b, b + 1]
   | .pkFma _ _ a b c => [a, a + 1, b, b + 1, c, c + 1]
@@ -390,7 +441,7 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
   | .smov dst _ | .sop2 _ dst _ _ | .scselect32 dst _ _ | .readfirstlane dst _
   | .readlane dst _ _ | .sff1 dst _ | .sop1 _ dst _ | .saddCarry _ dst _ _ => [dst]
   | .smov64 dst _ | .sand64 dst _ _ | .sop64 _ dst _ _ | .scselect64 dst _ _ | .vcmpGtI32 dst _ _
-  | .vcmp _ dst _ _ | .divScale _ _ dst _ _ _ | .madU64 _ dst _ _ _ | .madI64 _ dst _ _ _
+  | .vcmp _ dst _ _ | .vcmp64 _ _ dst _ _ | .vcmpSign _ dst _ _ | .madConst _ _ dst _ _ _ | .divScale _ _ dst _ _ _ | .madU64 _ dst _ _ _ | .madI64 _ dst _ _ _
   | .snot64 dst _ | .smovSharedBase _ dst | .sshift64 _ dst _ _ | .addCarry _ _ dst _ _ _ => [dst, dst + 1]
   | .saveexec _ dst _ => [dst, dst + 1, execReg, execReg + 1]
   | .sload count dst _ _ => block dst count
@@ -409,8 +460,12 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
   | .readlane _ _ lane => ssrcRegs lane
   | .vop1 _ _ a | .approx _ _ _ a => scalarRegs a
   | .vop2 _ _ a b | .vcmpGtI32 _ a b | .vcndmask _ a b _ | .vcmp _ _ a b | .pkMov _ a b
-  | .madU64 _ _ a b _ | .madI64 _ _ a b _ | .mbcnt _ _ a b | .addCarry _ _ _ a b _ =>
-    scalarRegs a ++ scalarRegs b
+  | .madU64 _ _ a b _ | .madI64 _ _ a b _ | .mbcnt _ _ a b | .addCarry _ _ _ a b _
+  | .madConst _ _ _ a b _ => scalarRegs a ++ scalarRegs b
+  | .vmov64 _ src => scalarRegs64 src
+  | .lshlAdd64 _ a _ b | .vcmp64 _ _ _ a b => scalarRegs64 a ++ scalarRegs64 b
+  | .vcmpSign _ _ a b => scalarRegs a.source ++ scalarRegs b.source
+  | .sdwa _ _ a b _ | .cndmaskSdwa _ a b _ => subScalarRegs a ++ subScalarRegs b
   | .shift64 _ _ amount value => scalarRegs amount ++ scalarRegs64 value
   | .vop3 _ _ a b c | .divScale _ _ _ a b c | .divFmas _ _ a b c | .divFixup _ _ a b c =>
     scalarRegs a ++ scalarRegs b ++ scalarRegs c
@@ -427,7 +482,7 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
 
 /-- Scalar registers an instruction reads as lane masks or branch conditions. -/
 @[simp] def smasks : Instr → List SReg
-  | .vcndmask _ _ _ mask => [mask, mask + 1, execReg, execReg + 1]
+  | .vcndmask _ _ _ mask | .cndmaskSdwa _ _ _ mask => [mask, mask + 1, execReg, execReg + 1]
   | .addCarry _ _ _ _ _ carryIn => carryRegs carryIn ++ [execReg, execReg + 1]
   | .divFmas .. => [vccReg, vccReg + 1, execReg, execReg + 1]
   | .cbranch cond _ => match cond with
