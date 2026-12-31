@@ -15,6 +15,8 @@ import AMDGPU.Lowering.Instr.Copy
 import AMDGPU.Lowering.Instr.CopyGroups
 import AMDGPU.Lowering.Instr.Diverge
 import AMDGPU.Lowering.Instr.Divide
+import AMDGPU.Lowering.Instr.Double
+import AMDGPU.Lowering.Instr.DoubleRows
 import AMDGPU.Lowering.Instr.ElementRows
 import AMDGPU.Lowering.Instr.FieldRows
 import AMDGPU.Lowering.Instr.FloatRows
@@ -24,6 +26,7 @@ import AMDGPU.Lowering.Instr.Integer
 import AMDGPU.Lowering.Instr.Layout
 import AMDGPU.Lowering.Instr.Memory
 import AMDGPU.Lowering.Instr.MemoryRows
+import AMDGPU.Lowering.Instr.MixedFma
 import AMDGPU.Lowering.Instr.Move
 import AMDGPU.Lowering.Instr.Narrow
 import AMDGPU.Lowering.Instr.Ops
