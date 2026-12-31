@@ -210,12 +210,14 @@ def Event.Holds (P : Plan Group waves) (access : Access) (g : Group) (i : Fin wa
         ReadableFrom P g i env G interval (op.denote env G) stores entry.1 (entry.2 + k)
   | .check required => required.Holds env G
   | .decided condition taken => (G.value env condition 0 != 0) = taken
+  | .unwaited _ => False
 
 def Event.ids : Event → List Id
   | .access _ op | .update _ op => op.ids
   | .readback _ op stores => op.ids ++ stores.flatMap (·.2.ids)
   | .check required => required.ids
   | .decided condition _ => [condition]
+  | .unwaited _ => []
 
 /-- The nodes of the events are in the graph. -/
 def Bounded (G : Graph) (events : List Event) : Prop := ∀ event ∈ events, ∀ id ∈ event.ids, id < G.size

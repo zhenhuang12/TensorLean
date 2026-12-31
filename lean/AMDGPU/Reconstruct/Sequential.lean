@@ -20,8 +20,10 @@ theorem Holds.land_order {g i interval op} (holds : P.Holds .none access g i int
   funext byte
   by_cases writes : op.WritesAt space byte
   swap
-  · rw [Pending.land_apart one memory writes, Pending.land_apart two memory writes]
-  cases atomic : op.isAtomic with
+  · rw [Pending.land_apart (views := fun _ _ => memory) (one.trans (.of_eq (holds.arrived _ _).symm))
+        memory writes, Pending.land_apart (views := fun _ _ => memory)
+        (two.trans (.of_eq (holds.arrived _ _).symm)) memory writes]
+  cases atomic : op.isLate with
   | false =>
     have stores : op.StoresAt space byte := by
       obtain ⟨entry, member, inside⟩ := writes
@@ -40,13 +42,13 @@ theorem Holds.land_order {g i interval op} (holds : P.Holds .none access g i int
     obtain ⟨known, words⟩ := holds.updates atomic
     obtain ⟨rfl, sum⟩ := words space entry member
     have aligned := (holds.allowed.2.1 entry member).1
-    rw [Pending.size_atomic atomic] at aligned high
+    rw [Pending.size_late atomic] at aligned high
     obtain ⟨kind, found⟩ := Option.ne_none_iff_exists'.mp known
     rw [found] at sum
     have apart : ∀ k < 4, ¬op.StoresAt .global (entry.1 + k) := by
       rintro k - ⟨stored, inside, -⟩
       cases op with
-      | rmw | lanewise => simp [Pending.stores] at inside
+      | rmw | lanewise | fill => simp [Pending.stores] at inside
       | _ => cases atomic
     have words := (holds.land_read aligned sum apart one memory).trans
       (holds.land_read aligned sum apart two memory).symm
@@ -65,10 +67,12 @@ theorem read_unique_expected : ReadUniqueExpected := by
   let result : Completion :=
     { m.coherent g op with
       views := fun _ _ byte => if byte = address + k then value else m.memory g op.space byte }
-  have together := ((inv.wave g i).holds valid.toWith member).together
+  have holds := (inv.wave g i).holds valid.toWith member
+  have together := holds.together
   have allowed : m.Allows g op result := by
     refine ⟨fun _ _ _ byte => ?_, fun atomic same => absurd same (together atomic),
-      (m.allows_coherent g op).order⟩
+      fun space => ((holds.arrived _ space).trans (holds.arrived _ space).symm) ▸
+        (m.allows_coherent g op).order space⟩
     by_cases same : byte = address + k
     · subst same; simpa only [result, ite_true] using visible
     · simp only [result, ite_eq_right same]; exact .inl rfl
@@ -96,8 +100,9 @@ theorem Inv.sequential (valid : P.Valid program access start path) {interval n}
     fun byte stores => valid.sums_apart g i op
       ((valid.toWith.issued_suffix g i wave.bound (Nat.le_refl _)).subset issued) byte (.inr stores)
   have coherent := m.allows_coherent g op
-  have global := holds.land_order plain (allowed.order .global) (coherent.order .global) m.global
-  have lds := holds.land_order plain (allowed.order .lds) (coherent.order .lds) (m.lds g)
+  have global := holds.land_order plain (holds.lands allowed .global)
+    (holds.lands coherent .global) m.global
+  have lds := holds.land_order plain (holds.lands allowed .lds) (holds.lands coherent .lds) (m.lds g)
   have regs : rest.regs.setAll (op.loaded result.views) =
       rest.regs.setAll (op.loaded (m.coherent g op).views) := by
     rw [Pending.loaded_congr op _ _ holds.together (inv.loads valid.toWith member allowed),

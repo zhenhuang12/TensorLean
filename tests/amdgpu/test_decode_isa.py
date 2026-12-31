@@ -1,10 +1,11 @@
 """Check the decoder on one instance of every instruction form in the captured kernels.
 
 `decode_isa_forms.txt` comes from `decode_isa.py --forms` on the gfx950 and gfx942 captures. Every
-single-bit change must be rejected or decode to another instruction, so no bit is ignored. On gfx942,
-which the installed LLVM knows, an accepted change must also agree with its disassembly.
+single-bit change must be rejected or decode to another instruction, so no bit is ignored. An accepted
+change must also agree with the disassembly of the installed LLVM, on the targets that it supports.
 """
 
+import functools
 import os
 import pathlib
 import re
@@ -19,6 +20,11 @@ GFX950_OPCODES = OPCODES.with_name("decode_isa_opcodes_gfx950.s")
 FORMS = pathlib.Path(__file__).with_name("decode_isa_forms.txt")
 LLVM_MC = pathlib.Path(os.environ.get("ROCM_PATH", "/opt/rocm")) / "llvm/bin/llvm-mc"
 NOP = 0xBF800000
+# S_TTRACEDATA, which the decoder rejects.
+MARKER = 0xBF960000
+TARGETS = ("gfx942", "gfx950")
+# v_mfma_scale_f32_16x16x128_f8f6f4 with op_sel:[1,1,0] op_sel_hi:[1,0,0].
+SELECTED_SCALES = (0xD3AC1800, 0x08035BAF, 0xD3AD0820, 0x1C823178)
 
 
 def read_forms(path=FORMS):
@@ -30,15 +36,31 @@ def read_forms(path=FORMS):
     return rows
 
 
-def known_targets():
-    """The targets that the installed LLVM assembles. ROCM_PATH selects another one."""
+@functools.cache
+def llvm_problem(target):
+    """Why the installed LLVM cannot check this target, or None. ROCM_PATH selects another one."""
     if not LLVM_MC.exists():
-        return []
+        return f"needs {LLVM_MC}"
+    version = subprocess.run(
+        [LLVM_MC, "--version"], capture_output=True, text=True, check=True
+    ).stdout.splitlines()[0]  # fmt: skip
     processors = subprocess.run(
         [LLVM_MC, "-triple=amdgcn-amd-amdhsa", "-mcpu=help"],
         input="", capture_output=True, text=True, check=False,
     ).stderr  # fmt: skip
-    return [target for target in ("gfx942", "gfx950") if f" {target} " in processors]
+    if f" {target} " not in processors:
+        return f"{version} does not know {target}"
+    if target == "gfx950":
+        # CDNA4 section 7.2.1 selects the scales with {OP_SEL_HI, OP_SEL}. LLVM 19 encodes them but
+        # prints op_sel_hi:[0,0,0] for every selection.
+        [text] = disassemble(target, [SELECTED_SCALES])
+        if not text.endswith("op_sel:[1,1,0] op_sel_hi:[1,0,0]"):
+            return f"{version} prints wrong scale selections of v_mfma_scale"
+    return None
+
+
+def known_targets():
+    return [target for target in TARGETS if not llvm_problem(target)]
 
 
 def assemble_opcodes(target):
@@ -62,25 +84,43 @@ def assemble_opcodes(target):
 
 
 def disassemble(target, codes):
-    """Text by code bytes, for the codes LLVM decodes to one instruction of the same encoding."""
+    """The text of each code, or None if LLVM does not decode all of it to one instruction."""
 
     def octets(words):
-        return tuple(word >> 8 * k & 255 for word in words for k in range(4))
+        return [word >> 8 * k & 255 for word in words for k in range(4)]
 
+    # A block in brackets ends the search for the next instruction after an invalid code, and a marker
+    # follows each block.
     lines = "\n".join(
-        " ".join(f"{octet:#04x}" for octet in octets(words)) for words in codes
+        "[" + " ".join(f"{octet:#04x}" for octet in octets(code)) + "]"
+        for words in codes
+        for code in (words, [MARKER])
     )
     output = subprocess.run(
         [LLVM_MC, "-triple=amdgcn-amd-amdhsa", f"-mcpu={target}", "--disassemble", "--show-encoding"],
         input=lines, capture_output=True, text=True, check=False,
     ).stdout  # fmt: skip
-    texts = {}
+    blocks = [[]]
     for line in output.splitlines():
         if match := re.match(r"\s*(.*?)\s*[;/]+ encoding: \[(.*)\]", line):
-            texts[tuple(int(octet, 16) for octet in match[2].split(","))] = match[1]
-    return {
-        tuple(words): texts[octets(words)] for words in codes if octets(words) in texts
-    }
+            encoding = [int(octet, 16) for octet in match[2].split(",")]
+            if encoding == octets([MARKER]):
+                blocks.append([])
+            else:
+                blocks[-1].append((match[1], encoding))
+    texts = []
+    for words, block in zip(codes, blocks[:-1], strict=True):
+        # LLVM 18 writes a literal that has an inline form as that form, which is one word shorter.
+        # Later versions print `lit(value)` and keep the encoding.
+        literal = 0xFF in (words[0] & 0xFF, words[0] >> 8 & 0xFF)
+        whole = len(block) == 1 and (
+            block[0][1] == octets(words)
+            or literal
+            and len(words) == 2
+            and len(block[0][1]) == 4
+        )
+        texts.append(block[0][0] if whole else None)
+    return texts
 
 
 def cache_controls(text):
@@ -115,14 +155,17 @@ class DecodeTests(unittest.TestCase):
             with self.subTest(target=target, text=text):
                 self.expect(target, words, text, line)
 
-    @unittest.skipUnless(LLVM_MC.exists(), "needs llvm-mc")
     def test_opcodes(self):
         """Opcodes outside the captured kernels, assembled by LLVM."""
-        rows = [row for target in known_targets() for row in assemble_opcodes(target)]
-        lines = decode_isa.decode_cases([(target, words) for target, words, _ in rows])
-        for (target, words, text), line in zip(rows, lines, strict=True):
-            with self.subTest(target=target, text=text):
-                self.expect(target, words, text, line)
+        for target in TARGETS:
+            with self.subTest(target=target):
+                if problem := llvm_problem(target):
+                    self.skipTest(problem)
+                rows = assemble_opcodes(target)
+                lines = decode_isa.decode_cases([row[:2] for row in rows])
+                for (_, words, text), line in zip(rows, lines, strict=True):
+                    with self.subTest(text=text):
+                        self.expect(target, words, text, line)
 
     def test_no_bit_is_ignored(self):
         forms = self.forms + [
@@ -147,10 +190,11 @@ class DecodeTests(unittest.TestCase):
         self.assertEqual(len(lines), len(cases))
         for (row, bit), line in zip(sources, lines, strict=True):
             self.assertNotEqual(line, originals[row], f"bit {bit} of {forms[row]}")
-        if not LLVM_MC.exists():
-            self.skipTest("needs llvm-mc for the comparison with LLVM")
-        for known in known_targets():
-            self.compare_changed(known, cases, lines)
+        for target in TARGETS:
+            with self.subTest(target=target):
+                if problem := llvm_problem(target):
+                    self.skipTest(problem)
+                self.compare_changed(target, cases, lines)
 
     def compare_changed(self, known, cases, lines):
         """The changed codes that the decoder accepts have the meaning LLVM prints."""
@@ -160,15 +204,12 @@ class DecodeTests(unittest.TestCase):
             if target == known and not line.startswith("error") and "; " not in line
         ]
         texts = disassemble(known, [words for words, _ in accepted])
-        # LLVM prints a literal that has an inline form with that shorter encoding, and "none" for the
-        # waits that wait for nothing.
-        missing = [words for words, _ in accepted if tuple(words) not in texts]
-        self.assertLess(len(missing), 5, missing)
-        for words, line in accepted:
-            text = texts.get(tuple(words))
-            if text:
-                with self.subTest(text=text):
-                    self.expect(known, words, text, line)
+        for (words, line), text in zip(accepted, texts, strict=True):
+            with self.subTest(words=[f"{word:#x}" for word in words], text=text):
+                self.assertIsNotNone(
+                    text, f"LLVM rejects what the decoder reads as {line}"
+                )
+                self.expect(known, words, text, line)
 
     def test_only_gfx950(self):
         names = ("v_bitop3_b32", "v_cvt_pk_bf16_f32", "v_permlane32_swap_b32",
@@ -213,6 +254,8 @@ class DecodeTests(unittest.TestCase):
             "value of a register write": [0xBA000901, 4],
             "literal wider than its 16-bit operand": [0x56854AFF, 0x3FB8AA3B],
             "VOP3 modifiers": [0xD1FF8000, 0],
+            "negated third operand": [0xD2800004, 0x80021106],
+            "third operand": [0xD2810006, 0x0005E506],
             "MFMA broadcast controls": [0xD3E00100, 0x00000000],
             "constant as a binary16 operand": [0x7E0216F2],
             "encoding of": [0xC4000000, 0],

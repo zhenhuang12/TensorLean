@@ -87,6 +87,9 @@ def UnsupportedFormsExpected : Prop := Rejected .gfx950 [
   ([0x7e0802fa, 0xf7092802], "word 1: DPP bank or row mask"),
   ([0x2607d8f9, 0x06050d1e], "word 1: SDWA padding or output modifiers"),
   ([0xd1ff8000, 0x00000000], "word 1: VOP3 modifiers"),
+  -- V_ADD_F64 and V_MUL_F64 have no third operand to negate.
+  ([0xd2800004, 0x80021106], "word 1: negated third operand"),
+  ([0xd2810004, 0x8001e506], "word 1: negated third operand"),
   ([0xd3e00100, 0x00000000], "word 1: MFMA broadcast controls"),
   ([0xc4000000, 0x00000000], "word 1: encoding of 3288334336")]
 

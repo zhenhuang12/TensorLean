@@ -105,7 +105,7 @@ structure ShareValid (C : Cells Group waves) (access : Access) (g : Group) (i : 
     P.target g interval space (entry.1 + k) = wordByte entry.2 k) ∨
     (space = .global ∧ C.Takes (g, i) op.size entry) ∨
     space = .lds ∧ P.Mixes C g i interval op.size entry
-  plain : op.isAtomic = false := by rfl
+  plain : op.isLate = false := by rfl
 
 /-- An LDS store of whole words by the waves that own them, where lanes may meet with different
 values. This is what a certificate shows of each lane. -/

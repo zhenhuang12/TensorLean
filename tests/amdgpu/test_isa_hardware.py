@@ -155,9 +155,7 @@ class Reports(unittest.TestCase):
                 with self.subTest(section=section, key=key):
                     before = holder[key]
                     holder[key] = value
-                    self.assertNotEqual(
-                        hardware.SECTIONS[section](report[section]), []
-                    )
+                    self.assertNotEqual(hardware.SECTIONS[section](report[section]), [])
                     holder[key] = before
 
 
@@ -171,8 +169,7 @@ class LaunchProbe(unittest.TestCase):
             directory = Path(directory)
             for name, text in (("kept", source), ("flushing", flushing)):
                 (directory / f"{name}.s").write_text(text)
-                subprocess.run([CLANG, "-x", "assembler", "-target", "amdgcn-amd-amdhsa", "-mcpu=gfx942",
-                                directory / f"{name}.s", "-o", directory / f"{name}.hsaco"], check=True)  # fmt: skip
+                isa_launch.assemble(CLANG, "gfx942", directory / f"{name}.s", directory / f"{name}.hsaco")  # fmt: skip
             program = directory / "Probe.lean"
             program.write_text(PROBE)
             output = subprocess.run(

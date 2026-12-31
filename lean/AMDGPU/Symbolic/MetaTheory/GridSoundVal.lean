@@ -169,7 +169,7 @@ theorem Stores.opValid {stores : Stores Group waves} {global : Memory} {lds : Gr
     (reads : ∀ entry ∈ op.reads, stores.Unwritten g interval entry.2 op.size entry.1)
     (toGlobal : ∀ entry ∈ entriesOf op .global, entry ∈ stores.global (g, i))
     (toLds : ∀ entry ∈ entriesOf op .lds, entry ∈ stores.lds g interval i)
-    (plain : op.isAtomic = false) :
+    (plain : op.isLate = false) :
     (stores.plan global lds).OpValid access g i interval op where
   allowed := allowed
   plain := plain

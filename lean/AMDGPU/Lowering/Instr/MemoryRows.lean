@@ -148,7 +148,7 @@ theorem complete_only (m : Machine Group waves) (g : Group) (i : Fin waves) (op 
     (∀ other, other ≠ space → (m.complete g i op rest result).memory g other = m.memory g other) ∧
       ∀ h, h ≠ g → (m.complete g i op rest result).lds h = m.lds h := by
   refine ⟨fun other apart => ?_, fun h other => Function.update_of_ne other ..⟩
-  rw [complete_memory, List.perm_nil.mp ((allowed.order other).trans (.of_eq (none other apart))), same]
+  rw [complete_memory, List.perm_nil.mp ((allowed.order other).trans (.of_eq (Pending.arrived_nil (none other apart) _))), same]
 
 theorem store_words_expected : StoreWordsExpected Group waves := by
   intro r address location queue count src next located queued place stores target apart
@@ -188,7 +188,7 @@ theorem store_words_expected : StoreWordsExpected Group waves := by
   refine ⟨?_, others, groups, by rw [complete_wave]; rfl⟩
   rw [complete_memory]
   exact bytes_land 4 _ (result.order location.space) stores target _ (fun entry =>
-    ((allowed.order location.space).mem_iff.trans (by rw [written])).trans (entries entry)) apart
+    ((allowed.order location.space).mem_iff.trans (by change _ ∈ op.written _ ↔ _; rw [written])).trans (entries entry)) apart
 
 theorem store_narrow_expected : StoreNarrowExpected Group waves := by
   intro r address location queue short src next located queued size stores target apart
@@ -210,7 +210,7 @@ theorem store_narrow_expected : StoreNarrowExpected Group waves := by
   refine ⟨?_, others, groups, by rw [complete_wave]; rfl⟩
   rw [complete_memory]
   exact bytes_land size _ (result.order location.space) stores target _ (fun entry =>
-    ((allowed.order location.space).mem_iff.trans (by rw [written])).trans (entries entry)) apart
+    ((allowed.order location.space).mem_iff.trans (by change _ ∈ op.written _ ↔ _; rw [written])).trans (entries entry)) apart
 
 /-! ### Atomics -/
 

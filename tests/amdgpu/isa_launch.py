@@ -201,13 +201,21 @@ def examine(grid, items, words):
         if fields["kernarg"][0] % 16:
             failures.append(f"kernarg address {fields['kernarg']}")
         if fields["mode"] != [MODE]:
-            failures.append(f"MODE {fields['mode'][0]:#010x} at entry, not {MODE:#010x}")
+            failures.append(
+                f"MODE {fields['mode'][0]:#010x} at entry, not {MODE:#010x}"
+            )
         seen.add((group, wave))
         modes.add(fields["mode"][0])
         entries.add(fields["entry"][0])
     if len(seen) != count:
         failures.append(f"{len(seen)} distinct waves instead of {count}")
     return failures, count, modes, entries
+
+
+def assemble(clang, target, source, output):
+    """Assemble to the code object version of the captured kernels, whatever the default of `clang` is."""
+    subprocess.run([clang, "-x", "assembler", "-target", "amdgcn-amd-amdhsa", f"-mcpu={target}",
+                    "-mcode-object-version=5", source, "-o", output], check=True)  # fmt: skip
 
 
 def main():
@@ -224,9 +232,7 @@ def main():
         compiler = subprocess.run(
             ["hipconfig", "--hipclangpath"], stdout=subprocess.PIPE, text=True, check=True
         ).stdout.strip()  # fmt: skip
-        subprocess.run([Path(compiler) / "clang", "-x", "assembler", "-target", "amdgcn-amd-amdhsa",
-                        f"-mcpu={arguments.target}", directory / "launch.s", "-o", directory / "launch.hsaco"],
-                       check=True)  # fmt: skip
+        assemble(Path(compiler) / "clang", arguments.target, directory / "launch.s", directory / "launch.hsaco")  # fmt: skip
         subprocess.run(["hipcc", "-O1", directory / "launch.cpp", "-o", directory / "launch"], check=True)  # fmt: skip
         shapes = "\n".join(" ".join(map(str, grid + items)) for grid, items in SHAPES)
         output = subprocess.run(

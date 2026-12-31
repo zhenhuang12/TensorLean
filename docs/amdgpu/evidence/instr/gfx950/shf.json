@@ -1,0 +1,15 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "shf"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "FunnelShiftExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.FunnelShiftExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Shf.funnel_shift_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx950.json"
+}
