@@ -1,0 +1,628 @@
+target	form	count	kernels	decoded
+gfx942	s_getpc_b64	11	2	no
+gfx942	s_swappc_b64	3	2	no
+gfx950	s_getpc_b64	11	2	no
+gfx950	s_swappc_b64	3	2	no
+gfx950	s_add_i32	2247	53	yes
+gfx950	s_endpgm	59	53	yes
+gfx950	s_load_dwordx2	196	53	yes
+gfx950	s_lshr_b32	366	53	yes
+gfx950	s_mov_b32	2049	53	yes
+gfx950	s_mul_i32	3413	53	yes
+gfx950	s_waitcnt	4221	53	yes
+gfx950	v_mov_b32_e32	6880	53	yes
+gfx950	s_ashr_i32	708	52	yes
+gfx950	s_branch	331	52	yes
+gfx950	s_mov_b64	461	52	yes
+gfx950	s_nop	4106	52	yes
+gfx950	s_sub_i32	1207	52	yes
+gfx950	v_or_b32_e32	2375	52	yes
+gfx950	v_readfirstlane_b32	610	52	yes
+gfx942	s_add_i32	1698	51	yes
+gfx942	s_endpgm	54	51	yes
+gfx942	s_load_dwordx2	184	51	yes
+gfx942	s_lshr_b32	305	51	yes
+gfx942	s_mov_b32	1795	51	yes
+gfx942	s_mul_i32	2692	51	yes
+gfx942	s_waitcnt	3653	51	yes
+gfx942	v_mov_b32_e32	5634	51	yes
+gfx950	s_load_dwordx4	127	51	yes
+gfx950	v_and_b32_e32	1044	51	yes
+gfx950	v_lshlrev_b32_e32	1816	51	yes
+gfx942	s_ashr_i32	582	50	yes
+gfx942	s_branch	288	50	yes
+gfx942	s_load_dwordx4	118	50	yes
+gfx942	s_mov_b64	321	50	yes
+gfx942	s_nop	3696	50	yes
+gfx942	v_readfirstlane_b32	525	50	yes
+gfx950	s_and_b64	2245	50	yes
+gfx950	s_lshl_b32	582	50	yes
+gfx950	v_add_u32_e32	4743	50	yes
+gfx950	v_cndmask_b32_e64	3985	50	yes
+gfx950	v_lshrrev_b32_e32	391	50	yes
+gfx942	s_sub_i32	1038	49	yes
+gfx942	v_or_b32_e32	1835	49	yes
+gfx950	s_and_b32	784	49	yes
+gfx950	s_load_dword	161	49	yes
+gfx950	v_add_lshl_u32	1087	49	yes
+gfx942	s_lshl_b32	411	48	yes
+gfx942	v_add_u32_e32	4259	48	yes
+gfx942	v_and_b32_e32	669	48	yes
+gfx942	v_lshlrev_b32_e32	1161	48	yes
+gfx950	s_barrier	638	48	yes
+gfx942	s_and_b32	436	47	yes
+gfx942	v_add_lshl_u32	946	47	yes
+gfx942	v_cndmask_b32_e64	3372	47	yes
+gfx942	v_lshrrev_b32_e32	3057	47	yes
+gfx950	s_cbranch_scc1	382	47	yes
+gfx950	v_bfrev_b32_e32	207	47	yes
+gfx950	v_mul_lo_u32	668	47	yes
+gfx942	s_cselect_b32	1289	46	yes
+gfx942	s_load_dword	156	46	yes
+gfx950	s_cselect_b64	634	46	yes
+gfx950	s_load_dwordx8	71	46	yes
+gfx942	s_and_b64	886	45	yes
+gfx942	s_barrier	534	45	yes
+gfx942	s_cbranch_scc1	191	45	yes
+gfx942	s_load_dwordx8	66	45	yes
+gfx942	v_mul_lo_u32	511	45	yes
+gfx950	s_cselect_b32	1783	45	yes
+gfx942	s_cselect_b64	420	44	yes
+gfx942	v_add3_u32	2942	43	yes
+gfx942	v_bfrev_b32_e32	140	43	yes
+gfx950	s_movk_i32	593	43	yes
+gfx950	v_cmp_gt_i32_e32	486	43	yes
+gfx950	v_mul_f32_e32	2234	43	yes
+gfx942	s_movk_i32	247	42	yes
+gfx942	v_mul_f32_e32	1416	42	yes
+gfx942	v_lshl_or_b32	297	41	yes
+gfx950	s_cmp_lt_i32	125	41	yes
+gfx942	v_cmp_gt_i32_e32	489	40	yes
+gfx950	s_cbranch_scc0	270	40	yes
+gfx950	v_cndmask_b32_e32	1765	40	yes
+gfx950	v_cvt_pk_bf16_f32	2124	40	yes
+gfx950	v_mad_u64_u32	473	40	yes
+gfx942	s_addc_u32	1600	39	yes
+gfx942	s_cmp_lt_i32	90	39	yes
+gfx950	s_andn2_b64	93	39	yes
+gfx950	v_and_or_b32	105	39	yes
+gfx942	buffer_load_dwordx4 offen	725	38	yes
+gfx942	s_cbranch_scc0	150	38	yes
+gfx942	s_lshl_b64	261	38	yes
+gfx942	v_and_or_b32	89	38	yes
+gfx942	v_cndmask_b32_e32	3213	38	yes
+gfx950	s_addc_u32	2179	38	yes
+gfx950	v_lshl_or_b32	258	38	yes
+gfx942	s_add_u32	1410	37	yes
+gfx942	v_mad_u64_u32	364	37	yes
+gfx950	s_lshl_b64	259	37	yes
+gfx950	v_rcp_f32_e32	202	37	yes
+gfx942	s_cbranch_execz	293	36	yes
+gfx942	v_exp_f32_e32	1299	36	yes
+gfx950	ds_read_b128	1888	36	yes
+gfx950	ds_write_b128	674	36	yes
+gfx950	s_add_u32	1862	36	yes
+gfx950	s_cmp_gt_i32	106	36	yes
+gfx950	s_cmp_lg_u32	463	36	yes
+gfx950	v_cmp_gt_i32_e64	924	36	yes
+gfx942	s_cmp_lg_u32	264	35	yes
+gfx942	v_rcp_f32_e32	163	35	yes
+gfx950	buffer_load_dwordx4 offen	894	35	yes
+gfx950	v_exp_f32_e32	1724	35	yes
+gfx942	s_cmp_gt_i32	97	34	yes
+gfx942	v_add_f32_e32	534	34	yes
+gfx950	v_lshl_add_u32	294	34	yes
+gfx942	v_fma_f32	439	33	yes
+gfx942	v_lshl_add_u32	231	32	yes
+gfx942	v_xor_b32_e32	2005	32	yes
+gfx950	s_cbranch_execz	637	32	yes
+gfx950	s_cbranch_vccnz	92	32	yes
+gfx950	v_add_f32_e32	533	32	yes
+gfx950	v_bitop3_b32	836	32	yes
+gfx950	v_fma_f32	306	32	yes
+gfx942	s_andn2_b64	74	31	yes
+gfx942	s_or_b64	775	31	yes
+gfx942	v_perm_b32	3316	31	yes
+gfx950	s_or_b64	877	31	yes
+gfx950	v_add3_u32	153	31	yes
+gfx950	v_xor_b32_e32	514	31	yes
+gfx942	ds_bpermute_b32	212	30	yes
+gfx942	s_cmp_eq_u32	202	30	yes
+gfx942	v_cmp_gt_i32_e64	650	30	yes
+gfx950	s_cmp_eq_u32	294	30	yes
+gfx942	v_fmac_f32_e32	250	29	yes
+gfx942	v_pk_mul_f32 op_sel_hi	1498	29	yes
+gfx942	buffer_store_dword offen	61	28	yes
+gfx942	ds_read_b64	952	28	yes
+gfx942	v_max_f32_e32	181	28	yes
+gfx950	buffer_store_dword offen	65	28	yes
+gfx950	s_addk_i32	51	28	yes
+gfx950	v_fmac_f32_e32	344	28	yes
+gfx950	buffer_store_dwordx4 offen	353	27	yes
+gfx950	v_pk_mul_f32 op_sel_hi	1415	27	yes
+gfx942	s_mul_hi_u32	1470	26	yes
+gfx942	v_sub_f32_e32	957	26	yes
+gfx950	s_mul_hi_u32	2037	26	yes
+gfx950	v_max_f32_e32	160	26	yes
+gfx950	v_permlane32_swap_b32_e32	583	26	yes
+gfx950	v_sub_u32_e32	479	26	yes
+gfx942	ds_read_b32	276	25	yes
+gfx942	ds_write_b32	161	25	yes
+gfx942	s_cbranch_vccnz	85	25	yes
+gfx942	s_cmp_ge_u32	671	25	yes
+gfx942	v_sub_u32_e32	427	25	yes
+gfx950	ds_read_b32	174	25	yes
+gfx950	s_cmp_ge_u32	837	25	yes
+gfx950	v_cmp_eq_u32_e32	93	25	yes
+gfx950	v_cvt_f32_u32_e32	292	25	yes
+gfx950	v_cvt_u32_f32_e32	397	25	yes
+gfx942	ds_write_b64	314	24	yes
+gfx942	v_bfe_i32	49	24	yes
+gfx942	v_log_f32_e32	24	24	yes
+gfx950	ds_write_b32	156	24	yes
+gfx950	s_xor_b32	229	24	yes
+gfx942	ds_read2st64_b64	128	23	yes
+gfx942	v_and_b32_sdwa dst_sel:DWORD src0_sel:WORD_1 src1_sel:DWORD	2352	23	yes
+gfx942	v_cmp_o_f32_e32	1434	23	yes
+gfx942	v_cvt_f32_u32_e32	216	23	yes
+gfx942	v_cvt_u32_f32_e32	285	23	yes
+gfx942	v_max3_f32	503	23	yes
+gfx942	v_mov_b64_e32	207	23	yes
+gfx942	v_mul_u32_u24_e32	56	23	yes
+gfx942	v_xad_u32	80	23	yes
+gfx950	buffer_load_dword offen	741	23	yes
+gfx950	s_abs_i32	121	23	yes
+gfx950	s_cmp_ge_i32	82	23	yes
+gfx950	s_min_i32	40	23	yes
+gfx950	v_mov_b64_e32	288	23	yes
+gfx950	v_pk_add_f32	708	23	yes
+gfx950	v_sub_f32_e32	1123	23	yes
+gfx950	v_xad_u32	67	23	yes
+gfx942	buffer_store_dwordx2 offen	388	22	yes
+gfx942	ds_read2_b64	1276	22	yes
+gfx942	s_abs_i32	113	22	yes
+gfx942	s_and_saveexec_b64	417	22	yes
+gfx942	s_xor_b32	247	22	yes
+gfx942	v_mul_f32_e64	315	22	yes
+gfx942	v_pk_add_f32	412	22	yes
+gfx950	s_cbranch_execnz	261	22	yes
+gfx950	v_log_f32_e32	22	22	yes
+gfx950	v_max3_f32	564	22	yes
+gfx942	buffer_load_dword offen	314	21	yes
+gfx942	ds_write2st64_b64	372	21	yes
+gfx942	s_cbranch_execnz	182	21	yes
+gfx950	s_and_saveexec_b64	689	21	yes
+gfx950	v_add_f32_e64	372	21	yes
+gfx950	v_mul_f32_e64	368	21	yes
+gfx942	ds_write_b128	154	20	yes
+gfx942	v_or3_b32	60	20	yes
+gfx950	ds_read_b64_tr_b16	1268	20	yes
+gfx950	ds_write2st64_b64	155	20	yes
+gfx942	s_cmp_ge_i32	51	19	yes
+gfx942	s_min_i32	34	19	yes
+gfx942	s_mul_hi_i32	190	19	yes
+gfx942	v_bfe_u32	453	19	yes
+gfx942	v_fmamk_f32	193	19	yes
+gfx942	v_ldexp_f32	93	19	yes
+gfx950	s_mul_hi_i32	191	19	yes
+gfx950	v_mfma_f32_32x32x16_bf16	1708	19	yes
+gfx950	s_bitcmp1_b32	150	18	yes
+gfx950	s_max_i32	59	18	yes
+gfx950	v_bfe_i32	60	18	yes
+gfx950	v_fmamk_f32	256	18	yes
+gfx950	v_ldexp_f32	90	18	yes
+gfx950	v_or3_b32	46	18	yes
+gfx942	s_bitcmp1_b32	54	17	yes
+gfx942	v_add_f32_e64	286	17	yes
+gfx942	v_cmp_o_f32_e64	1039	17	yes
+gfx942	v_div_fixup_f32	30	17	yes
+gfx942	v_div_fmas_f32	30	17	yes
+gfx942	v_div_scale_f32	60	17	yes
+gfx950	v_cmp_neq_f32_e64	224	17	yes
+gfx950	v_mbcnt_hi_u32_b32	19	17	yes
+gfx950	v_mbcnt_lo_u32_b32	19	17	yes
+gfx950	v_pk_mul_f32	963	17	yes
+gfx950	v_readlane_b32	1329	17	yes
+gfx942	buffer_store_dwordx4 offen	153	16	yes
+gfx942	s_addk_i32	31	16	yes
+gfx942	s_max_i32	52	16	yes
+gfx942	v_cmp_neq_f32_e64	102	16	yes
+gfx942	v_mbcnt_hi_u32_b32	18	16	yes
+gfx942	v_mbcnt_lo_u32_b32	18	16	yes
+gfx942	v_pk_mul_f32	499	16	yes
+gfx950	v_div_fixup_f32	29	16	yes
+gfx950	v_div_fmas_f32	29	16	yes
+gfx950	v_div_scale_f32	58	16	yes
+gfx942	s_cmp_eq_u64	86	15	yes
+gfx950	ds_write_b64	145	15	yes
+gfx950	s_cmp_eq_u64	83	15	yes
+gfx950	s_xor_b64	493	15	yes
+gfx950	v_subrev_u32_e32	154	15	yes
+gfx950	v_writelane_b32	1202	15	yes
+gfx942	s_cmp_lt_u32	26	14	yes
+gfx942	s_or_b32	216	14	yes
+gfx942	v_cmp_lt_f32_e64	14	14	yes
+gfx942	v_mfma_f32_16x16x16_bf16	2352	14	yes
+gfx950	s_bfe_i32	49	14	yes
+gfx950	s_cmp_lt_u32	25	14	yes
+gfx950	s_or_b32	197	14	yes
+gfx950	v_cmp_eq_u32_e64	75	14	yes
+gfx950	v_perm_b32	1565	14	yes
+gfx942	s_cbranch_vccz	26	13	yes
+gfx942	s_subb_u32	417	13	yes
+gfx942	s_xor_b64	238	13	yes
+gfx942	v_cmp_eq_u32_e32	22	13	yes
+gfx942	v_cmp_gt_f32_e32	13	13	yes
+gfx942	v_mfma_f32_32x32x8_bf16	1456	13	yes
+gfx942	v_readlane_b32	670	13	yes
+gfx950	ds_bpermute_b32	104	13	yes
+gfx950	s_subb_u32	613	13	yes
+gfx950	v_bfe_u32	29	13	yes
+gfx950	v_cmp_eq_f32_e64	36	13	yes
+gfx950	v_mad_u32_u24	83	13	yes
+gfx942	ds_read_b128	285	12	yes
+gfx942	v_cmp_eq_f32_e64	13	12	yes
+gfx942	v_cmp_lt_i32_e32	43	12	yes
+gfx942	v_pk_fma_f32 op_sel_hi	186	12	yes
+gfx950	ds_write_b16	688	12	yes
+gfx950	s_bitcmp0_b32	91	12	yes
+gfx950	v_accvgpr_read_b32	1054	12	yes
+gfx950	v_accvgpr_write_b32	1035	12	yes
+gfx950	v_cmp_gt_f32_e32	12	12	yes
+gfx950	v_cmp_lt_f32_e64	12	12	yes
+gfx942	buffer_store_short offen	105	11	yes
+gfx942	s_cmp_lg_u64	144	11	yes
+gfx942	v_cmp_eq_f32_e32	20	11	yes
+gfx942	v_pk_mov_b32 op_sel	99	11	yes
+gfx942	v_subrev_u32_e32	119	11	yes
+gfx942	v_writelane_b32	539	11	yes
+gfx950	buffer_store_short offen	89	11	yes
+gfx950	ds_read2_b64	368	11	yes
+gfx950	s_bfe_u32	12	11	yes
+gfx950	s_cbranch_vccz	25	11	yes
+gfx950	s_cmp_lg_u64	208	11	yes
+gfx950	v_cmp_ge_i32_e64	470	11	yes
+gfx950	v_cmp_gt_u32_e64	261	11	yes
+gfx950	v_pk_fma_f32 neg_hi neg_lo op_sel_hi	237	11	yes
+gfx942	ds_write2_b32	86	10	yes
+gfx942	ds_write_b16	272	10	yes
+gfx942	global_load_dword	104	10	yes
+gfx942	global_store_dword	83	10	yes
+gfx942	s_bitcmp0_b32	25	10	yes
+gfx942	scratch_load_dword	518	10	yes
+gfx942	scratch_load_dwordx2	127	10	yes
+gfx942	scratch_store_dword	452	10	yes
+gfx942	scratch_store_dwordx2	121	10	yes
+gfx942	v_cmp_gt_u32_e32	90	10	yes
+gfx942	v_mad_u32_u24	77	10	yes
+gfx950	global_load_dword	36	10	yes
+gfx950	scratch_load_dword	394	10	yes
+gfx950	scratch_store_dword	317	10	yes
+gfx950	v_mul_u32_u24_e32	18	10	yes
+gfx950	v_pk_fma_f32 op_sel_hi	185	10	yes
+gfx950	v_pk_mov_b32 op_sel	93	10	yes
+gfx942	s_cmp_le_i32	12	9	yes
+gfx942	s_sub_u32	348	9	yes
+gfx942	v_accvgpr_read_b32	676	9	yes
+gfx942	v_accvgpr_write_b32	660	9	yes
+gfx942	v_rcp_iflag_f32_e32	76	9	yes
+gfx942	v_trunc_f32_e32	76	9	yes
+gfx950	global_store_dword	84	9	yes
+gfx950	s_cmp_le_i32	12	9	yes
+gfx950	s_sub_u32	512	9	yes
+gfx950	v_cmp_le_i32_e64	374	9	yes
+gfx950	v_cmp_lt_i32_e32	48	9	yes
+gfx950	v_cmp_lt_i32_e64	210	9	yes
+gfx950	v_mul_hi_u32	69	9	yes
+gfx950	v_pk_add_f32 neg_hi neg_lo	224	9	yes
+gfx950	v_rcp_iflag_f32_e32	112	9	yes
+gfx950	v_trunc_f32_e32	112	9	yes
+gfx942	ds_read2_b32	76	8	yes
+gfx942	v_cmp_lt_i32_e64	342	8	yes
+gfx942	v_lshl_add_u64	88	8	yes
+gfx942	v_mul_hi_u32	57	8	yes
+gfx950	buffer_load_dwordx4 lds offen	230	8	yes
+gfx950	ds_write_b16_d16_hi	224	8	yes
+gfx950	s_andn2_saveexec_b64	96	8	yes
+gfx950	s_cmpk_gt_i32	8	8	yes
+gfx942	ds_read_u16	226	7	yes
+gfx942	s_andn2_saveexec_b64	16	7	yes
+gfx942	s_setreg_imm32_b32	23	7	yes
+gfx942	v_ashrrev_i32_e32	129	7	yes
+gfx942	v_cmp_eq_u32_e64	16	7	yes
+gfx942	v_cmp_ge_i32_e32	26	7	yes
+gfx942	v_cmp_nlt_f32_e64	79	7	yes
+gfx942	v_cmp_u_f32_e64	322	7	yes
+gfx942	v_cvt_i32_f32_e32	81	7	yes
+gfx942	v_pk_add_f32 neg_hi neg_lo	88	7	yes
+gfx942	v_pk_add_f32 neg_hi neg_lo op_sel_hi	16	7	yes
+gfx942	v_pk_fma_f32 neg_hi neg_lo op_sel_hi	106	7	yes
+gfx942	v_rndne_f32_e32	81	7	yes
+gfx950	v_ashrrev_i32_e32	196	7	yes
+gfx950	v_cmp_gt_u32_e32	8	7	yes
+gfx950	v_cmp_lt_u32_e64	72	7	yes
+gfx950	v_mfma_f32_16x16x32_bf16	424	7	yes
+gfx950	v_pk_add_f32 neg_hi neg_lo op_sel_hi	16	7	yes
+gfx942	buffer_load_dwordx2 offen	58	6	yes
+gfx942	s_bfe_u32	6	6	yes
+gfx942	v_cmp_ge_i32_e64	106	6	yes
+gfx942	v_cmp_le_i32_e64	52	6	yes
+gfx942	v_cmp_lt_i64_e32	23	6	yes
+gfx942	v_cmp_ngt_f32_e64	78	6	yes
+gfx942	v_pk_fma_f32	74	6	yes
+gfx950	buffer_store_dwordx2 offen	68	6	yes
+gfx950	ds_read2_b32	12	6	yes
+gfx950	s_cmp_gt_u32	8	6	yes
+gfx950	s_setreg_imm32_b32	21	6	yes
+gfx950	v_cmp_eq_f32_e32	6	6	yes
+gfx950	v_cmp_le_i32_e32	16	6	yes
+gfx950	v_cmp_ne_u32_e64	36	6	yes
+gfx950	v_cmp_ngt_f32_e64	78	6	yes
+gfx950	v_cmp_nlt_f32_e64	78	6	yes
+gfx950	v_cvt_i32_f32_e32	78	6	yes
+gfx950	v_rndne_f32_e32	78	6	yes
+gfx942	s_bfe_i32	7	5	yes
+gfx942	s_cmpk_gt_i32	5	5	yes
+gfx942	s_cmpk_lt_u32	20	5	yes
+gfx942	s_min_u32	5	5	yes
+gfx942	v_cmp_lg_f32_e32	10	5	yes
+gfx942	v_cmp_lt_u32_e32	34	5	yes
+gfx942	v_cmp_neq_f32_e32	12	5	yes
+gfx942	v_cvt_f32_f64_e32	9	5	yes
+gfx942	v_cvt_f64_f32_e32	13	5	yes
+gfx942	v_fmac_f64_e32	9	5	yes
+gfx950	buffer_load_dwordx2 offen	184	5	yes
+gfx950	ds_write2_b32	120	5	yes
+gfx950	s_cmpk_lt_u32	5	5	yes
+gfx950	s_lshl2_add_u32	11	5	yes
+gfx950	s_min_u32	5	5	yes
+gfx950	scratch_load_dwordx2	151	5	yes
+gfx950	scratch_load_dwordx4	150	5	yes
+gfx950	scratch_store_dwordx2	147	5	yes
+gfx950	scratch_store_dwordx4	101	5	yes
+gfx950	v_cmp_ge_i32_e32	8	5	yes
+gfx950	v_cmp_gt_i64_e32	8	5	yes
+gfx950	v_cmp_lg_f32_e32	10	5	yes
+gfx950	v_cmp_neq_f32_e32	5	5	yes
+gfx950	v_lshl_add_u64	169	5	yes
+gfx950	v_permlane16_swap_b32_e32	32	5	yes
+gfx950	v_pk_fma_f32	30	5	yes
+gfx950	v_pk_fma_f32 neg_hi neg_lo	87	5	yes
+gfx942	ds_write_b16_d16_hi	32	4	yes
+gfx942	global_load_dwordx2	8	4	yes
+gfx942	scratch_load_dwordx4	191	4	yes
+gfx942	scratch_store_dwordx4	127	4	yes
+gfx942	v_add_f64	5	4	yes
+gfx942	v_cmp_gt_i64_e32	5	4	yes
+gfx942	v_cmp_lg_f32_e64	4	4	yes
+gfx942	v_cmp_lt_u32_e64	16	4	yes
+gfx942	v_cmp_ne_u32_e64	4	4	yes
+gfx942	v_div_fixup_f64	4	4	yes
+gfx942	v_div_fmas_f64	4	4	yes
+gfx942	v_div_scale_f64	8	4	yes
+gfx942	v_fma_f64	12	4	yes
+gfx942	v_mfma_f32_16x16x32_fp8_fp8	320	4	yes
+gfx942	v_mov_b32_dpp bound_ctrl	14	4	yes
+gfx942	v_mov_b32_dpp bound_ctrl quad_perm	29	4	yes
+gfx942	v_mul_f64	7	4	yes
+gfx942	v_rcp_f64_e32	4	4	yes
+gfx950	buffer_load_ushort offen	508	4	yes
+gfx950	ds_read_b64	129	4	yes
+gfx950	ds_read_b64_tr_b8	532	4	yes
+gfx950	global_load_dwordx2	8	4	yes
+gfx950	s_andn2_b32	5	4	yes
+gfx950	v_cmp_lg_f32_e64	4	4	yes
+gfx950	v_cmp_lt_i64_e32	10	4	yes
+gfx950	v_cmp_ne_u32_e32	61	4	yes
+gfx950	v_cvt_f32_f64_e32	7	4	yes
+gfx950	v_cvt_f64_f32_e32	11	4	yes
+gfx950	v_fmac_f64_e32	7	4	yes
+gfx950	v_mfma_f32_16x16x16_bf16	448	4	yes
+gfx950	v_mov_b32_dpp bound_ctrl quad_perm	239	4	yes
+gfx942	buffer_load_dword lds offen	84	3	yes
+gfx942	buffer_load_ushort offen	160	3	yes
+gfx942	global_store_dwordx4	34	3	yes
+gfx942	s_cmp_gt_u32	5	3	yes
+gfx942	s_not_b32	3	3	yes
+gfx942	s_or_saveexec_b64	3	3	yes
+gfx942	v_add_f32_dpp bound_ctrl quad_perm	13	3	yes
+gfx942	v_cmp_gt_i64_e64	31	3	yes
+gfx942	v_cmp_gt_u32_e64	19	3	yes
+gfx942	v_cmp_le_i32_e32	6	3	yes
+gfx942	v_cndmask_b32_sdwa dst_sel:DWORD src0_sel:DWORD src1_sel:WORD_1	34	3	yes
+gfx942	v_min3_i32	3	3	yes
+gfx942	v_pk_fma_f32 neg_hi neg_lo	20	3	yes
+gfx950	ds_read2st64_b32	80	3	yes
+gfx950	global_store_dwordx4	9	3	yes
+gfx950	s_lshl1_add_u32	8	3	yes
+gfx950	s_mulk_i32	11	3	yes
+gfx950	s_not_b32	3	3	yes
+gfx950	s_or_saveexec_b64	34	3	yes
+gfx950	v_accvgpr_mov_b32	158	3	yes
+gfx950	v_add_f64	3	3	yes
+gfx950	v_cmp_gt_i64_e64	28	3	yes
+gfx950	v_cmp_le_u32_e32	120	3	yes
+gfx950	v_div_fixup_f64	3	3	yes
+gfx950	v_div_fmas_f64	3	3	yes
+gfx950	v_div_scale_f64	6	3	yes
+gfx950	v_fma_f64	9	3	yes
+gfx950	v_lshrrev_b16_e32	6	3	yes
+gfx950	v_max_i32_e32	110	3	yes
+gfx950	v_mfma_f32_32x32x64_f8f6f4	40	3	yes
+gfx950	v_mov_b32_dpp bound_ctrl	6	3	yes
+gfx950	v_mov_b32_dpp bound_ctrl row_ror	6	3	yes
+gfx950	v_mul_f64	6	3	yes
+gfx950	v_pk_add_f32 op_sel_hi	37	3	yes
+gfx950	v_rcp_f64_e32	3	3	yes
+gfx942	buffer_load_dwordx4 nt offen sc0	9	2	yes
+gfx942	ds_read_u8	34	2	yes
+gfx942	ds_write2_b64	6	2	yes
+gfx942	ds_write_b8	25	2	yes
+gfx942	global_atomic_pk_add_bf16	8	2	yes
+gfx942	global_load_dwordx4	48	2	yes
+gfx942	s_ashr_i64	3	2	yes
+gfx942	s_lshl1_add_u32	3	2	yes
+gfx942	s_lshl2_add_u32	4	2	yes
+gfx942	s_lshl4_add_u32	2	2	yes
+gfx942	s_max_u32	3	2	yes
+gfx942	s_nor_b64	2	2	yes
+gfx942	v_add_f32_dpp bound_ctrl row_ror	4	2	yes
+gfx942	v_cmp_eq_u64_e64	23	2	yes
+gfx942	v_cmp_le_u32_e32	76	2	yes
+gfx942	v_cmp_lt_i64_e64	28	2	yes
+gfx942	v_cmp_ne_u32_e32	11	2	yes
+gfx942	v_cvt_pk_fp8_f32	32	2	yes
+gfx942	v_cvt_pk_fp8_f32 op_sel	32	2	yes
+gfx942	v_lshlrev_b16_e32	9	2	yes
+gfx942	v_lshlrev_b64	4	2	yes
+gfx942	v_max_i32_e32	108	2	yes
+gfx942	v_mfma_f32_32x32x16_fp8_fp8	88	2	yes
+gfx942	v_min_i32_e32	4	2	yes
+gfx942	v_mov_b32_dpp bound_ctrl row_ror	10	2	yes
+gfx942	v_sub_u32_e64 clamp	2	2	yes
+gfx950	buffer_atomic_pk_add_bf16 offen	8	2	yes
+gfx950	ds_read_u16	2	2	yes
+gfx950	global_store_dwordx2	7	2	yes
+gfx950	global_store_dwordx3	12	2	yes
+gfx950	s_ashr_i64	3	2	yes
+gfx950	s_cmpk_lt_i32	2	2	yes
+gfx950	s_load_dwordx16	3	2	yes
+gfx950	s_nor_b64	2	2	yes
+gfx950	v_add_u16_e32	4	2	yes
+gfx950	v_cmp_eq_u64_e64	23	2	yes
+gfx950	v_cmp_le_u32_e64	20	2	yes
+gfx950	v_cmp_lt_u32_e32	3	2	yes
+gfx950	v_cvt_scalef32_pk_fp8_f32	43	2	yes
+gfx950	v_cvt_scalef32_pk_fp8_f32 op_sel	43	2	yes
+gfx950	v_lshlrev_b64	121	2	yes
+gfx950	v_mfma_f32_16x16x32_fp8_fp8	176	2	yes
+gfx950	v_min3_i32	2	2	yes
+gfx950	v_subrev_co_u32_e64	28	2	yes
+gfx942	buffer_atomic_add_f32 offen	16	1	yes
+gfx942	buffer_load_dword nt offen sc0	2	1	yes
+gfx942	buffer_load_dwordx3 offen	2	1	yes
+gfx942	buffer_load_dwordx4 nt offen sc0 sc1	4	1	yes
+gfx942	buffer_load_ushort nt offen sc0	32	1	yes
+gfx942	ds_read2st64_b32	14	1	yes
+gfx942	ds_write_b8_d16_hi	8	1	yes
+gfx942	global_atomic_add_f32	1	1	yes
+gfx942	global_store_dwordx2	5	1	yes
+gfx942	global_store_dwordx3	6	1	yes
+gfx942	s_andn2_b32	1	1	yes
+gfx942	s_cmpk_lt_i32	1	1	yes
+gfx942	s_ff1_i32_b64	1	1	yes
+gfx942	s_load_dwordx16	2	1	yes
+gfx942	s_lshl3_add_u32	2	1	yes
+gfx942	s_lshr_b64	1	1	yes
+gfx942	s_mulk_i32	3	1	yes
+gfx942	v_add_co_u32_e32	5	1	yes
+gfx942	v_add_co_u32_e64	1	1	yes
+gfx942	v_add_f32_dpp bound_ctrl row_bcast	1	1	yes
+gfx942	v_add_f32_dpp bound_ctrl row_shr	3	1	yes
+gfx942	v_add_u16_e32	6	1	yes
+gfx942	v_add_u32_sdwa dst_sel:DWORD src0_sel:DWORD src1_sel:WORD_0	1	1	yes
+gfx942	v_addc_co_u32_e32	10	1	yes
+gfx942	v_cmp_eq_u64_e32	1	1	yes
+gfx942	v_cmp_gt_f32_e64	1	1	yes
+gfx942	v_cmp_le_i64_e32	1	1	yes
+gfx942	v_cmp_le_u32_e64	10	1	yes
+gfx942	v_cmp_lt_f32_e32	1	1	yes
+gfx942	v_cmp_lt_f64_e32	1	1	yes
+gfx942	v_cmp_ngt_f32_e32	3	1	yes
+gfx942	v_cmp_nlt_f32_e32	2	1	yes
+gfx942	v_cvt_f32_i32_e32	96	1	yes
+gfx942	v_cvt_pk_f32_fp8_e32	8	1	yes
+gfx942	v_cvt_pk_f32_fp8_sdwa src0_sel:WORD_1	8	1	yes
+gfx942	v_lshlrev_b32_sdwa dst_sel:DWORD src0_sel:DWORD src1_sel:WORD_0	3	1	yes
+gfx942	v_lshrrev_b16_e32	2	1	yes
+gfx942	v_lshrrev_b32_sdwa dst_sel:BYTE_1 src0_sel:DWORD src1_sel:DWORD	8	1	yes
+gfx942	v_mad_i64_i32	4	1	yes
+gfx942	v_med3_i32	1	1	yes
+gfx942	v_mfma_f32_16x16x4_f32	160	1	yes
+gfx942	v_mov_b32_dpp bound_ctrl row_bcast	3	1	yes
+gfx942	v_mov_b32_dpp bound_ctrl row_shr	5	1	yes
+gfx942	v_or_b32_sdwa dst_sel:DWORD src0_sel:BYTE_0 src1_sel:DWORD	8	1	yes
+gfx942	v_pk_add_f32 op_sel_hi	2	1	yes
+gfx942	v_sub_co_u32_e32	18	1	yes
+gfx942	v_sub_f32_e64	1	1	yes
+gfx942	v_sub_u16_e32	10	1	yes
+gfx942	v_sub_u32_sdwa dst_sel:DWORD src0_sel:WORD_0 src1_sel:DWORD	1	1	yes
+gfx942	v_subb_co_u32_e32	5	1	yes
+gfx942	v_subb_co_u32_e64	5	1	yes
+gfx942	v_subbrev_co_u32_e32	8	1	yes
+gfx942	v_subbrev_co_u32_e64	5	1	yes
+gfx942	v_subrev_co_u32_e64	10	1	yes
+gfx942	v_subrev_f32_e32	1	1	yes
+gfx942	v_xor_b32_sdwa dst_sel:DWORD src0_sel:DWORD src1_sel:BYTE_0	6	1	yes
+gfx942	v_xor_b32_sdwa dst_sel:DWORD src0_sel:DWORD src1_sel:WORD_0	1	1	yes
+gfx950	buffer_atomic_add_f32 offen	32	1	yes
+gfx950	buffer_inv sc1	1	1	yes
+gfx950	buffer_load_dword lds offen	4	1	yes
+gfx950	buffer_load_dwordx4 lds nt offen sc0	8	1	yes
+gfx950	buffer_load_dwordx4 nt offen sc0	6	1	yes
+gfx950	buffer_load_dwordx4 nt offen sc0 sc1	4	1	yes
+gfx950	buffer_load_ubyte offen	60	1	yes
+gfx950	buffer_load_ushort nt offen sc0	48	1	yes
+gfx950	buffer_store_dword nt offen	64	1	yes
+gfx950	buffer_store_dwordx2 nt offen	64	1	yes
+gfx950	buffer_store_dwordx4 nt offen	64	1	yes
+gfx950	buffer_wbl2 sc1	1	1	yes
+gfx950	ds_read2st64_b64	1	1	yes
+gfx950	ds_write_b8	24	1	yes
+gfx950	ds_write_b8_d16_hi	8	1	yes
+gfx950	flat_load_dword sc0 sc1	6	1	yes
+gfx950	flat_load_dword sc1	2	1	yes
+gfx950	flat_load_dwordx2 sc0 sc1	3	1	yes
+gfx950	flat_store_dword sc0 sc1	6	1	yes
+gfx950	flat_store_dword sc1	1	1	yes
+gfx950	flat_store_dwordx2 sc0 sc1	3	1	yes
+gfx950	global_atomic_add_f32	1	1	yes
+gfx950	global_load_dwordx4	16	1	yes
+gfx950	s_cmpk_gt_u32	2	1	yes
+gfx950	s_ff1_i32_b64	1	1	yes
+gfx950	s_lshl3_add_u32	2	1	yes
+gfx950	s_lshl4_add_u32	1	1	yes
+gfx950	s_lshr_b64	1	1	yes
+gfx950	s_max_u32	2	1	yes
+gfx950	s_orn2_b64	8	1	yes
+gfx950	s_sleep	1	1	yes
+gfx950	s_trap	1	1	yes
+gfx950	v_add_co_u32_e32	9	1	yes
+gfx950	v_add_co_u32_e64	1	1	yes
+gfx950	v_add_f32_dpp bound_ctrl quad_perm	3	1	yes
+gfx950	v_add_f32_dpp bound_ctrl row_bcast	1	1	yes
+gfx950	v_add_f32_dpp bound_ctrl row_shr	3	1	yes
+gfx950	v_addc_co_u32_e32	18	1	yes
+gfx950	v_addc_co_u32_e64	1	1	yes
+gfx950	v_bitop3_b16	1	1	yes
+gfx950	v_cmp_eq_u64_e32	1	1	yes
+gfx950	v_cmp_ge_i64_e64	3	1	yes
+gfx950	v_cmp_gt_f32_e64	1	1	yes
+gfx950	v_cmp_le_i64_e32	1	1	yes
+gfx950	v_cmp_lt_f32_e32	1	1	yes
+gfx950	v_cmp_lt_i64_e64	11	1	yes
+gfx950	v_cvt_f32_i32_e32	96	1	yes
+gfx950	v_cvt_scalef32_pk_f32_fp8	8	1	yes
+gfx950	v_cvt_scalef32_pk_f32_fp8 op_sel	8	1	yes
+gfx950	v_lshlrev_b32_sdwa dst_sel:DWORD src0_sel:DWORD src1_sel:WORD_0	1	1	yes
+gfx950	v_maximum3_f32	96	1	yes
+gfx950	v_med3_i32	1	1	yes
+gfx950	v_mfma_f32_16x16x128_f8f6f4	64	1	yes
+gfx950	v_mfma_f32_16x16x4_f32	160	1	yes
+gfx950	v_mfma_scale_f32_16x16x128_f8f6f4 op_sel op_sel_hi	336	1	yes
+gfx950	v_mfma_scale_f32_16x16x128_f8f6f4 op_sel_hi	112	1	yes
+gfx950	v_mfma_scale_f32_32x32x64_f8f6f4 op_sel_hi	12	1	yes
+gfx950	v_min_i32_e32	2	1	yes
+gfx950	v_mov_b32_dpp bound_ctrl row_bcast	3	1	yes
+gfx950	v_mov_b32_dpp bound_ctrl row_shr	5	1	yes
+gfx950	v_mul_i32_i24_e32	3	1	yes
+gfx950	v_sub_co_u32_e32	30	1	yes
+gfx950	v_sub_f32_e64	1	1	yes
+gfx950	v_sub_u32_e64 clamp	1	1	yes
+gfx950	v_sub_u32_sdwa dst_sel:DWORD src0_sel:DWORD src1_sel:WORD_0	1	1	yes
+gfx950	v_sub_u32_sdwa dst_sel:DWORD src0_sel:WORD_0 src1_sel:DWORD	1	1	yes
+gfx950	v_subb_co_u32_e32	9	1	yes
+gfx950	v_subb_co_u32_e64	9	1	yes
+gfx950	v_subbrev_co_u32_e32	12	1	yes
+gfx950	v_subbrev_co_u32_e64	9	1	yes
+gfx950	v_subrev_f32_e32	1	1	yes

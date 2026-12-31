@@ -1,5 +1,9 @@
 // Opcodes the decoder supports beyond the captured kernels. Input of test_decode_isa.py.
 s_trap 2
+s_waitcnt 0
+s_waitcnt expcnt(0)
+s_waitcnt vmcnt(1) expcnt(3)
+s_waitcnt vmcnt(0) lgkmcnt(0) expcnt(6)
 s_not_b64 s[2:3], vcc
 s_not_b64 s[2:3], -1
 s_ff1_i32_b64 s4, exec

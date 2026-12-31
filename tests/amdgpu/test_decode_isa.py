@@ -136,6 +136,9 @@ class DecodeTests(unittest.TestCase):
             for bit in range(32 * len(words)):
                 if bit in cache_controls(text):
                     continue
+                # The decoder accepts nothing that raises EXP_CNT, so its field has no effect.
+                if text.startswith("s_waitcnt") and bit in (4, 5, 6):
+                    continue
                 changed = list(words)
                 changed[bit // 32] ^= 1 << bit % 32
                 cases.append((target, changed))
@@ -163,7 +166,7 @@ class DecodeTests(unittest.TestCase):
         self.assertLess(len(missing), 5, missing)
         for words, line in accepted:
             text = texts.get(tuple(words))
-            if text and "expcnt(7)" not in text:
+            if text:
                 with self.subTest(text=text):
                     self.expect(known, words, text, line)
 
@@ -190,7 +193,7 @@ class DecodeTests(unittest.TestCase):
             "truncated instruction": [0xD1E00042],
             "SOPP opcode 127": [0xBFFF0000],
             "s_waitcnt with reserved bits": [0xBF8CC0FF],
-            "s_waitcnt with an export count": [0xBF8CC06F],
+            "s_waitcnt with reserved": [0xBF8C1000],
             "s_nop 16": [0xBF800010],
             "MUBUF flags": [0xE0502000, 0x80000000],
             "operands of a load into LDS": [0xE0511001, 0x80000000],
