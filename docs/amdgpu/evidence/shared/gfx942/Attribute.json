@@ -1,0 +1,24 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "lean/Spec/Attribute.lean"
+  ],
+  "certificate": "AMDGPU/Lowering/Shared/Attribute.lean",
+  "declarations": {
+    "CompiledFromExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.CompiledFromExpected",
+      "theorem": "AMDGPU.Shared.compiled_from_expected"
+    },
+    "SrcKernelTextExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.SrcKernelTextExpected",
+      "theorem": "AMDGPU.Shared.src_kernel_text_expected"
+    },
+    "KernelAttributeExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.KernelAttributeExpected",
+      "theorem": "AMDGPU.Shared.kernel_attribute_expected"
+    }
+  }
+}
