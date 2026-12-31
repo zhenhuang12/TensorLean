@@ -54,7 +54,7 @@ theorem Inv.writes [Fintype Group] (V : P.ValidWith C program access start path)
         C.Takes (g, i) op.size entry := by
   have w := inv.wave g i
   have holds := w.holds V member
-  cases atomic : op.isAtomic with
+  cases atomic : op.isLate with
   | false =>
     obtain ⟨entry, stored, low, high⟩ := writes
     rw [(Pending.plain_land atomic).2] at stored
@@ -63,7 +63,12 @@ theorem Inv.writes [Fintype Group] (V : P.ValidWith C program access start path)
       own | ⟨rfl, takes⟩
     · exact .inl own
     · exact .inr (.inr ⟨rfl, entry, stored, low, high, takes⟩)
-  | true => exact .inr (.inl ⟨holds.not_plain atomic writes, rfl⟩)
+  | true =>
+    refine .inr (.inl ⟨holds.not_plain atomic writes, ?_⟩)
+    cases op with
+    | rmw | lanewise => rfl
+    | fill => exact absurd rfl (holds.updates rfl).1
+    | _ => cases atomic
 
 /-- Conflicting operations of two waves store to one shared cell. -/
 theorem Inv.races [Fintype Group] (V : P.ValidWith C program access start path) {interval n}

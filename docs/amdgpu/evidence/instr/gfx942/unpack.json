@@ -1,0 +1,20 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "unpack"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "UnpackExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.UnpackExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Unpack.unpack_expected"
+    },
+    "MovExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.MovExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Unpack.mov_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx942.json"
+}

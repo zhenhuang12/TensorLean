@@ -95,6 +95,9 @@ inductive Event where
   | check (check : Check)
   /-- The run assumed that the condition is not 0 (`taken`) or 0. -/
   | decided (condition : Id) (taken : Bool)
+  /-- The barrier at `pc` was passed with an LDS or scalar memory operation outstanding. The machine allows
+  this. `Plan.Next.barrier` does not, so nothing satisfies the event and the run proves no plan. -/
+  | unwaited (pc : Nat)
   deriving DecidableEq, Repr
 
 /-- Whether evaluation shows that these words describe a raw buffer. -/
@@ -119,8 +122,6 @@ inductive Failure where
   | undefined (pc : Nat)
   | hazard (pc : Nat)
   | unsupported (pc : Nat)
-  /-- An LDS or scalar memory operation is outstanding at a barrier. -/
-  | barrier (pc : Nat)
   /-- A load is to read stores of its wave before a wait has covered them. -/
   | unsettled (pc : Nat)
   /-- A branch needs a decision that was not given. -/
@@ -207,9 +208,8 @@ def step (code : Code) (readbacks : List Nat) (decisions : List Bool) (p : SymPo
       | (vm, olderVm), (lgkm, olderLgkm) =>
         .ok ({ p with regs, pc := pc + size, vm, olderVm, lgkm, olderLgkm }, decisions, [])
     | (regs, .barrier) =>
-      bif p.lgkm.isEmpty && !p.olderLgkm then
-        .ok ({ p with regs, pc := pc + size, interval := p.interval + 1 }, decisions, [])
-      else .error (.barrier p.pc)
+      .ok ({ p with regs, pc := pc + size, interval := p.interval + 1 }, decisions,
+        bif p.lgkm.isEmpty && !p.olderLgkm then [] else [.unwaited pc])
     | (regs, .exit) => .ok ({ p with
         regs, vm := [], lgkm := [], olderVm := false, olderLgkm := false, finished := true },
         decisions, [])

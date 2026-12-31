@@ -27,7 +27,9 @@ words of one store land in any order, so lanes that store to one address leave a
 L2 cache (CDNA4 ISA, section 9.2) and bypass the L1 cache (LLVM, same section), so completing one
 does not refresh what vector loads of its workgroup may return. An operation that returns nothing
 and does not depend on the order of its lanes is `Pending.rmw`. The others are `Pending.lanewise`,
-whose lanes take turns in any order. * An 8- or 16-bit access reads or writes only its own bytes. *
+whose lanes take turns in any order. * A buffer load into LDS
+counts in `VM_CNT`. Its words, read from global memory, land in LDS when it completes, in any order.
+Until then the LDS bytes it writes have any value. * An 8- or 16-bit access reads or writes only its own bytes. *
 A flat operation counts in both counters, which drop separately, and is done when both have. It
 completes in any order relative to every other operation, so "the only sensible S_WAITCNT value to
 use after FLAT instructions is zero" (CDNA3 and CDNA4 ISA, section 10.2). A single wait for zero on
@@ -83,11 +85,11 @@ structure Machine (Group : Type) (waves : Nat) where
   /-- Earlier values of a global byte that a cache serving a workgroup may still return. -/
   stale : Cache → Group → Nat → BitVec 8 → Prop := fun _ _ _ _ => False
 
-/-- The memory an operation accesses. `deliver` accesses none. -/
+/-- The memory an operation accesses, or reads if it moves words. `deliver` accesses none. -/
 def Pending.space : Pending → Space
-  | .sload .. | .deliver .. => .global
+  | .sload .. | .deliver .. | .fill _ => .global
   | .vload space .. | .nload space .. | .store space _ | .nstore space .. | .rmw space .. => space
-  | .tload .. => .lds
+  | .tload .. | .bload _ => .lds
   | .lanewise op => op.space
 
 def Pending.cache : Pending → Cache
@@ -103,13 +105,31 @@ def Pending.isAtomic : Pending → Bool
   | .rmw .. | .lanewise _ => true
   | _ => false
 
-/-- Values an operation writes, by address: the stored value, the operand, or the lane whose turn it
-is when an atomic runs lane by lane. -/
+/-- What the operation writes depends on memory when it completes. -/
+def Pending.isLate : Pending → Bool
+  | .rmw .. | .lanewise _ | .fill _ => true
+  | _ => false
+
+/-- Values an operation writes, by address: the stored value, the operand, the lane whose turn it
+is when an atomic runs lane by lane, or zero in place of a word that is not loaded yet. -/
 def Pending.written (space : Space) : Pending → List (Nat × Word)
   | .rmw target _ writes => if target = space then writes else []
   | .lanewise op => if op.space = space then (List.finRange 64).filterMap fun lane =>
       (op.address? lane).map (·, BitVec.ofNat 32 lane) else []
+  | .fill transfer => if space = .lds then transfer.words.flatMap fun word =>
+      (List.finRange 64).filterMap fun lane =>
+        if transfer.mask[lane] then some (word.2[lane], 0) else none
+    else []
   | op => op.stores space
+
+/-- `written` once word `k` of a lane has been read from `views k lane`. -/
+def Pending.arrived (views : Nat → Fin 64 → Memory) (space : Space) :
+    Pending → List (Nat × Word)
+  | .fill transfer => if space = .lds then transfer.words.zipIdx.flatMap fun word =>
+      (List.finRange 64).filterMap fun lane => if transfer.mask[lane] then
+        some (word.1.2[lane], (word.1.1[lane].map (views word.2 lane).read).getD 0) else none
+    else []
+  | op => op.written space
 
 /-- The lanes that `written` lists. -/
 def lanesOf (order : List (Nat × Word)) : List (Fin 64) :=
@@ -129,10 +149,11 @@ def Pending.StoresAt (op : Pending) (space : Space) (byte : Nat) : Prop :=
 def Pending.WritesAt (op : Pending) (space : Space) (byte : Nat) : Prop :=
   ∃ entry ∈ op.written space, entry.1 ≤ byte ∧ byte < entry.1 + op.size
 
-/-- A value that an outstanding operation may already show. For an atomic it can be anything. -/
+/-- A value that an outstanding operation may already show. If it depends on memory it can be
+anything. -/
 def Pending.Early (op : Pending) (space : Space) (byte : Nat) (value : BitVec 8) : Prop :=
   (∃ entry ∈ op.stores space, ∃ k < op.size, byte = entry.1 + k ∧ value = wordByte entry.2 k) ∨
-    op.isAtomic ∧ op.WritesAt space byte
+    op.isLate ∧ op.WritesAt space byte
 
 def Pending.ReadsAt (op : Pending) (space : Space) (byte : Nat) : Prop :=
   ∃ entry ∈ op.reads, entry.1 = space ∧ entry.2 ≤ byte ∧ byte < entry.2 + op.size
@@ -146,6 +167,15 @@ def Pending.transposedFrom (views : Nat → Fin 64 → Memory) (addresses : Lane
         addresses[(source lane index).1] (source lane index).2
     if upperWord then half 3 ++ half 2 else half 1 ++ half 0
 
+/-- A register of a transposed byte load when word `k` of a lane is read from `views k lane`. -/
+def _root_.AMDGPU.ByteLoad.registerFrom (load : ByteLoad) (views : Nat → Fin 64 → Memory)
+    (upper : Bool) : Lanes Word :=
+  Vector.ofFn fun lane =>
+    let byte (index : Nat) : BitVec 8 :=
+      let source := load.source lane (Fin.ofNat 8 (4 * upper.toNat + index))
+      views (source.2.val / 4) source.1 (load.addresses[source.1] + source.2.val)
+    byte 3 ++ byte 2 ++ byte 1 ++ byte 0
+
 /-- Register writes of a completed load when word `k` of a lane is read from `views k lane`. A lane
 of an atomic takes its turn on `views 0 lane`. -/
 def Pending.loaded (views : Nat → Fin 64 → Memory) : Pending → List RegWrite
@@ -157,12 +187,14 @@ def Pending.loaded (views : Nat → Fin 64 → Memory) : Pending → List RegWri
   | .nload _ load dst mask addresses old =>
     [.v dst mask (Vector.ofFn fun lane =>
       load.value ((addresses[lane].map (views 0 lane).read).getD 0) old[lane])]
-  | .store .. | .nstore .. | .rmw .. => []
+  | .store .. | .nstore .. | .rmw .. | .fill _ => []
   | .lanewise op => op.result.toList.map fun dst =>
     .v dst op.mask (Vector.ofFn fun lane => (op.step (views 0 lane) lane).2)
   | .tload dst addresses source =>
     [.v dst allLanes (transposedFrom views addresses source false),
       .v (dst + 1) allLanes (transposedFrom views addresses source true)]
+  | .bload load => [.v load.dst allLanes (load.registerFrom views false),
+      .v (load.dst + 1) allLanes (load.registerFrom views true)]
   | .deliver dst mask values => values.zipIdx.map fun entry => .v (dst + entry.2) mask entry.1
 
 /-- What the memory system chooses when an operation completes. -/
@@ -193,7 +225,7 @@ structure Allows (m : Machine Group waves) (g : Group) (op : Pending) (result : 
   /-- The lanes of an atomic take turns on the current memory, in the order in which they write. -/
   turns : ∀ atomic, op = .lanewise atomic → ∀ k lane, result.views k lane =
     atomic.run (m.memory g op.space) ((lanesOf (result.order op.space)).takeWhile (· ≠ lane))
-  order : ∀ space, (result.order space).Perm (op.written space)
+  order : ∀ space, (result.order space).Perm (op.arrived result.views space)
 
 /-- The completion that reads the current memory and stores in lane order. -/
 def coherent (m : Machine Group waves) (g : Group) (op : Pending) : Completion where
@@ -201,7 +233,7 @@ def coherent (m : Machine Group waves) (g : Group) (op : Pending) : Completion w
     | .lanewise atomic => atomic.run (m.memory g op.space)
       ((lanesOf (op.written op.space)).takeWhile (· ≠ lane))
     | _ => m.memory g op.space
-  order := op.written
+  order space := op.arrived (fun _ _ => m.global) space
 
 theorem allows_coherent (m : Machine Group waves) (g : Group) (op : Pending) :
     m.Allows g op (m.coherent g op) :=
@@ -210,7 +242,7 @@ theorem allows_coherent (m : Machine Group waves) (g : Group) (op : Pending) :
       | lanewise atomic => exact absurd rfl (plain atomic)
       | _ => exact .inl rfl
     turns := by rintro atomic rfl _ _; rfl
-    order := fun _ => .refl _ }
+    order := fun _ => by cases op <;> exact .refl _ }
 
 variable [DecidableEq Group]
 

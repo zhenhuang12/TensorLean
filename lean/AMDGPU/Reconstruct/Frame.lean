@@ -8,10 +8,13 @@ namespace AMDGPU
 
 /-- An operation leaves the bytes it does not write. -/
 theorem Pending.land_apart {op : Pending} {space : Space} {order : List (Nat × Word)}
-    (perm : order.Perm (op.written space)) (memory : Memory) {byte : Nat}
+    {views : Nat → Fin 64 → Memory} (perm : order.Perm (op.arrived views space)) (memory : Memory)
+    {byte : Nat}
     (apart : ¬op.WritesAt space byte) : op.land memory order byte = memory byte := by
   have outside : ∀ entry ∈ order, ¬(entry.1 ≤ byte ∧ byte < entry.1 + op.size) :=
-    fun entry member inside => apart ⟨entry, perm.subset member, inside⟩
+    fun entry member inside =>
+      have ⟨value, writes⟩ := Pending.arrived_written (perm.subset member)
+      apart ⟨(entry.1, value), writes, inside⟩
   cases op with
   | rmw => exact Memory.updates_apart _ _ _ _ outside
   | store => exact Memory.writes_apart _ _ _ outside
@@ -21,7 +24,7 @@ theorem Pending.land_apart {op : Pending} {space : Space} {order : List (Nat × 
       refine apart ⟨(address, BitVec.ofNat 32 lane), ?_, inside⟩
       simp only [written, here, ite_true, List.mem_filterMap]
       exact ⟨lane, List.mem_finRange _, by simp [found]⟩
-    · simp only [written, here, ite_false, List.perm_nil] at perm
+    · simp only [arrived, written, here, ite_false, List.perm_nil] at perm
       rw [perm]
       rfl
   | _ => exact Memory.put_apart _ _ _ _ outside

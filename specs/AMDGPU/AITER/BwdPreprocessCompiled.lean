@@ -163,8 +163,7 @@ theorem valid (compiled : Compiled target words descriptor entries main rowOf)
           w.vm = [] → w.lgkm = [] → w.flat = [] →
           w = { regs := w.regs, pc := capturedAbi.firstPc 0 firmware } := by
         rintro ⟨_, _, _, _, _, _⟩ rfl rfl rfl rfl rfl; rfl
-      exact wave _ launch.pc launch.running launch.idle.1 launch.idle.2.1
-        launch.idle.2.2
+      exact wave _ launch.pc launch.running launch.idle.1 launch.idle.2.1 launch.idle.2.2
     points_start := fun _ _ => rfl
     global_start := rfl
     lds_start := fun _ => rfl

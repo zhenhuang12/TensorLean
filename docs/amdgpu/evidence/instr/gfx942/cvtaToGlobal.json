@@ -1,0 +1,15 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "cvtaToGlobal"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "MovExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.MovExpected",
+      "theorem": "AMDGPU.Lowering.Rows.CvtaToGlobal.mov_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx942.json"
+}
