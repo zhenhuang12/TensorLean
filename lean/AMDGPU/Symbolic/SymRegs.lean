@@ -434,7 +434,8 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
   | .flushScale .. | .flushFmas .. | .sdwa .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
   | .madConst .. | .permlane16Swap ..
   | .f64 .. | .f64Scale .. | .f64Fmas .. | .cvtF32F64 .. | .cvtF64F32 .. | .vcmpLtF64 .. | .ldsLoad ..
-  | .matrixScaled .. | .packFp8 .. | .unpackFp8 .. | .dsReadTr8 .. => return .unsupported
+  | .matrixScaled .. | .packFp8 .. | .unpackFp8 .. | .dsReadTr8 .. | .wideAtomic .. =>
+    return .unsupported
   | .cbranch cond offset => do
     let target := (next + offset).toNat
     match cond with

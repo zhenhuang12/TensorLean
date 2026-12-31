@@ -442,6 +442,16 @@ def flat_memory(name, target, operands, found):
 
 
 def atomic(operation, target, result, location, data):
+    if operation.endswith("_x2"):
+        operation = operation.removesuffix("_x2")
+        return app(
+            "Instr.wideAtomic",
+            f"AMDGPU.WideAtomicOp.{operation}",
+            result,
+            location,
+            data,
+            data + 2 * (operation == "cmpswap"),
+        )
     constructor = MEMORY_ATOMICS[operation]
     if constructor in ("addF32Global", "pkAddBf16"):
         constructor += f" (AMDGPU.Target.{target})"
@@ -681,6 +691,9 @@ def expected(text, target):
     if re.match(r"(buffer|flat|global)_(load|store)", name):
         # The cache controls of loads and stores have no meaning in the model.
         rest = re.sub(r" (sc0|sc1|nt)\b", "", rest)
+    if re.match(r"(buffer|flat|global)_atomic_", name):
+        # The scope of an atomic operation has none either.
+        rest = re.sub(r" sc1\b", "", rest)
     rest = rest.strip()
     encoding = re.search(r"_(e32|e64|dpp|sdwa)$", name)
     base = name[: encoding.start()] if encoding else name
