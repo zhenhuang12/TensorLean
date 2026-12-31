@@ -13,7 +13,7 @@
 - `mha.py` 为 `aiter/ops/mha.py`，`tmha.py` 为 `aiter/ops/triton/attention/mha.py`
 - `ck/` 为 `3rdparty/composable_kernel/`，`fmha/` 为 `ck/example/ck_tile/01_fmha/`
 
-结论用语：**候选** 表示官方路径存在且从公开入口可达，合同仍需证明。**有差异** 表示路径存在，但已知与原规格不一致，需要负责人决定命题写法。**建议跳过** 仅为提案，[coverage.tsv](../coverage.tsv) 未改。
+采集结果和命令见 [capture-paths.md](capture-paths.md)。结论用语：**候选** 表示官方路径存在且从公开入口可达，合同仍需证明。**有差异** 表示路径存在，但已知与原规格不一致，需要负责人决定命题写法。**建议跳过** 仅为提案，[coverage.tsv](../coverage.tsv) 未改。
 
 ## 影响证明的结论
 
@@ -34,7 +34,7 @@
 | F2-2 | 同上，仅反证，因果加 ALiBi 与局部窗口 | 同 F2-1，窗口和 `alibi_slopes` 直接传入 | 候选 | 候选 |
 | F2-3 | `flash_fwd_splitkv_kernel`，8 G + 1 D | FlashAttention CK 后端的 `fmha_fwd_splitkv`，或 Triton `flash_attn_with_kvcache` | 见下节 | 见下节 |
 | F2-4 | 局部窗口加追加 KV，仅反证 | 同 F2-3，AITER 的 KV 追加由 PyTorch 索引完成 | 候选 | 候选 |
-| F2-5 | `flash_fwd_splitkv_combine_kernel`，14 G + 1 D | FlashAttention CK 后端的 `fmha_fwd_splitkv_combine` | n ≤ 3 候选，n ≥ 4 有差异 | 同左 |
+| F2-5 | `flash_fwd_splitkv_combine_kernel`，14 G + 1 D | FlashAttention CK 后端的 `fmha_fwd_splitkv_combine` | n ≤ 3 候选，n ≥ 4 有差异，已采集 | 同左 |
 | F2-6 | `dot_do_o`，`Clear=true`，4 G + 1 D | `mha.py` ASM 反向的首个 kernel，清零由宿主 `workspace_alloc(…, zero_init=true)` 完成 | 候选，需组合证明 | 候选，需组合证明 |
 | F2-7 | `dot_do_o`，`Clear=false`，4 G | 同一 ASM kernel，或 Triton `_bwd_preprocess`，两者都不接收累加区 | 候选 | 候选 |
 | F2-8 | `convert_dq`，4 G | ASM `dq_convert` | 候选 | 候选 |
@@ -59,7 +59,7 @@
 | 路径 | 对应情况 |
 | --- | --- |
 | Triton `tmha.py` `flash_attn_with_kvcache` 1675/1474 → `fwd_kvcache` 698/697 → `_fwd_kernel_splitK`、`_splitK_reduce`（`amd/fwd_decode.py` 273、709） | 公开入口直接可达，两架构已采集。分片数由 `get_split_k` 922 决定，调用方不能指定，`num_splits > 1` 被 727/726 拒绝：`"num_splits > 1 not supported in AMD Triton FA2 fwd_kvcache."`。中间结果是未归一化的累加值和 (max, sum)，原规格的 `oaccum`、`softmax_lseaccum` 是归一化结果和对数。一个分片时仍运行 reduce |
-| FlashAttention CK 后端 `flash_attn_with_kvcache` → `csrc/flash_attn_ck/mha_fwd_kvcache.cpp` → `fmha_fwd_splitkv`（555） | 中间结果为 FP32 的归一化 O 和自然对数 LSE，与原规格一致。分片数由调用方给出，1 到 8。一个分片时也走这条路径（526）。KV 追加由独立的 `fmha_fwd_appendkv` kernel 完成（516） |
+| FlashAttention CK 后端 `flash_attn_with_kvcache` → `csrc/flash_attn_ck/mha_fwd_kvcache.cpp` → `fmha_fwd_splitkv`（555） | 中间结果为 FP32 的归一化 O 和自然对数 LSE，与原规格一致，两架构已采集。分片数由调用方给出，1 到 8。一个分片时也走这条路径（526）。KV 追加由独立的 `fmha_fwd_appendkv` kernel 完成（516） |
 | AITER `mha_varlen_fwd(block_table=…)`，调用点 `csrc/py_itfs_ck/mha_varlen_fwd_kernels.cu` 582-628 | 不可调用，见结论 4 |
 
 `aiter.ops.mha.flash_attn_varlen_func(block_table=…)` 在 D128 BF16 且无局部窗口时先满足 ASM 门槛（3312/2973），该门槛没有检查 `block_table`。ASM 绑定 `asm_mha_varlen_fwd.cu` 只检查这张表的形状，之后没有再使用。**推断**：此时分页信息被忽略，未用实测确认。
@@ -117,7 +117,7 @@ CK 路径与原规格有三处差异。
 
 - 原规格的 `numSplits b` 逐序列取值，CK 整次启动只有一个 `num_splits`。
 - `numSplits b ≤ 1` 时原规格保留 O 和 LSE 的旧值。CK 对任何分片数都写输出。
-- FlashAttention 入口限制分片数不超过 8（结论 3），54 个 Goal 的 `kLogMaxSplits` 都不小于 4，允许 16 到 256 个分片。因此没有一个 Goal 能在官方支持的整个输入域上成立。
+- FlashAttention 入口限制分片数不超过 8（结论 3），54 个 Goal 的 `kLogMaxSplits` 都不小于 4，允许 16 到 256 个分片。每个 Goal 的输入域都超出官方支持范围。
 
 gfx942 的原生 combine 在一个分片时复制第 0 片，同样会写 O。gfx950 的 FlyDSL combine（`aiter/ops/flydsl/kernels/fmha_gfx950/op_combine.py`）读取 BF16 局部结果、行最大值和归一化因子，只接受 FP8 输入，局部结果类型与原规格的 FP32 不符。`interface_v3.fwd_combine` 595 直接抛出 `NotImplementedError`（615），`fwd` 142 拒绝 `num_splits != 1`。
 
@@ -165,6 +165,7 @@ gfx942 的原生 combine 在一个分片时复制第 0 片，同样会写 O。gf
 | F3-3 | 两者 | CK 生成脚本只为 BF16、FP16、FP8 生成 combine（`fmha_fwd_splitkv.py` 791-829），原生路径只写 BF16，v3 `fwd_combine` 未实现，FlyDSL 只写 BF16 | CK 增加 `fp32` combine |
 | F3-8 | 两者 | v3 拒绝变长 decode，CK `appendkv` 限定定长 | v3 217 行的拒绝取消 |
 | DG-5、DG-7、DG-8 | 两者 | 未找到 FP8 且累加的官方入口 | AITER 或 CK 增加累加参数 |
+| F2-5 的 n ≥ 4（8 G）、F3-1、F3-2 | 两者 | 官方入口拒绝 8 个以上分片（结论 3）。请负责人在跳过、反证和缩小规格之间裁定，缩小规格需改动原命题 | FlashAttention 或 CK 修复 8 个以上分片的合并 |
 | DG-2 | gfx942 | 本提交没有 `accumulate` | gfx942 改用 581579ab 或更新的提交，此时应改为候选 |
 
 DG-2 的缺口来自镜像版本。gfx942 若换用较新的 AITER，两个目标可以共用同一条命题。

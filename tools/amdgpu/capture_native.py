@@ -286,11 +286,26 @@ def llvm(tool, *arguments, **options):
 
 
 def object_symbols(path):
-    """{demangled name: symbol} of the kernels in one code object."""
+    """{demangled name: symbol} of the kernels in one code object.
+
+    The demanglers of LLVM and binutils place parentheses differently, and the
+    HIP runtime agrees with one or the other. Both spellings are listed.
+    """
     table = llvm("llvm-readelf", "--dyn-symbols", "-W", path)
     symbols = re.findall(r"\s(\S+)\.kd$", table, re.MULTILINE)
-    names = llvm("llvm-cxxfilt", input="\n".join(symbols)).splitlines()
-    return dict(zip(names, symbols, strict=True))
+    text = "\n".join(symbols)
+    spellings = [llvm("llvm-cxxfilt", input=text)]
+    if binutils := shutil.which("c++filt"):
+        spellings.append(
+            subprocess.run(
+                [binutils], input=text, capture_output=True, check=True, text=True
+            ).stdout
+        )
+    return {
+        name: symbol
+        for names in spellings
+        for name, symbol in zip(names.splitlines(), symbols, strict=True)
+    }
 
 
 def find_objects(names, dump):
