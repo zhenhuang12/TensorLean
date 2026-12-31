@@ -311,8 +311,8 @@ def mfmaValue (target : AMDGPU.Target) (shape : MfmaShape) (reg : Nat) (args : L
 
 def matrixValue (target : AMDGPU.Target) (form : MatrixForm) (reg : Nat) (args : List LaneWord) :
     Lanes Word :=
-  form.result ((device target).matrix form.format) (factorRegs args 0 form.inputRegs)
-    (factorRegs args form.inputRegs form.inputRegs)
+  form.result ((if form.clamp then (device target).clampedMatrix else (device target).matrix) form.format)
+    (factorRegs args 0 form.inputRegs) (factorRegs args form.inputRegs form.inputRegs)
     (fun _ => operand args (2 * form.inputRegs)) reg
 
 /-- Global memory before or after the program. -/

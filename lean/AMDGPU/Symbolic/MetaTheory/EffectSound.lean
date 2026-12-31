@@ -138,7 +138,8 @@ theorem effect_sound (instr : Instr) (next : Nat) :
   | sshift64 op dst value amount => exact sshift64_effect _ _ _ _ next
   | movDppRows rows dst src select => exact movDppRows_effect _ _ _ _ next
   | scmp64 | saveexec | setMode | flush | flushCompare | flushPacked | flushScale | flushFmas | sdwa
-  | cndmaskSdwa | vcmp64 | vcmpSign | madConst | permlane16Swap | vmov64 =>
+  | cndmaskSdwa | vcmp64 | vcmpSign | madConst | permlane16Swap | vmov64 | f64 | f64Scale | f64Fmas
+  | cvtF32F64 | cvtF64F32 | vcmpLtF64 | ldsLoad | matrixScaled | packFp8 | unpackFp8 | dsReadTr8 =>
     exact .pure fun _ _ => .unsupported
   | cbranch cond offset => exact cbranch_effect _ _ next
   | smov dst src => exact smov_effect _ _ next

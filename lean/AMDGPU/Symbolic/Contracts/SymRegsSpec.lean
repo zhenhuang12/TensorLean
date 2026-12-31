@@ -31,24 +31,27 @@ def RegisterWritesExpected : Prop := ∀ (env : Env) (r : Regs) (S : SymRegs) (w
 def RegisterValuesExpected : Prop := ∀ (env : Env) (r : Regs) (S : SymRegs), S.Describes env r →
   r = S.values env
 
-def Flat : AMDGPU.Address → Prop
-  | .flat .. => True
+/-- Addresses without a symbolic place. The machine has a rule for `bufferBase`, the symbolic run does not yet. -/
+def Unplaced : AMDGPU.Address → Prop
+  | .flat .. | .bufferBase .. => True
   | _ => False
 
-/-- The instructions without a symbolic effect: traps, flat addresses, a swap of a register with itself,
+/-- The instructions without a symbolic effect: traps, unplaced addresses, a swap of a register with itself,
 and atomics that return a value or whose lanes do not commute. No rule of `Plan.Next` covers them
 either, apart from the swap. -/
 def Rejected : Instr → Prop
   | .trap _ => True
   | .permlane32Swap a b => a = b
   | .load _ _ address | .store _ _ address | .narrowLoad _ _ address | .narrowStore _ _ _ address =>
-    Flat address
-  | .atomic op result address _ _ => result ≠ none ∨ op.rmw? = none ∨ Flat address
+    Unplaced address
+  | .atomic op result address _ _ => result ≠ none ∨ op.rmw? = none ∨ Unplaced address
   | .lshlAdd64 _ _ shift _ => 64 ≤ shift
   -- The machine has these, the symbolic run does not yet.
   | .scmp64 .. | .saveexec .. | .setMode .. | .flush .. | .flushCompare .. | .flushPacked ..
   | .flushScale .. | .flushFmas .. | .sdwa .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
-  | .madConst .. | .permlane16Swap .. | .vmov64 .. => True
+  | .madConst .. | .permlane16Swap .. | .vmov64 ..
+  | .f64 .. | .f64Scale .. | .f64Fmas .. | .cvtF32F64 .. | .cvtF64F32 .. | .vcmpLtF64 .. | .ldsLoad ..
+  | .matrixScaled .. | .packFp8 .. | .unpackFp8 .. | .dsReadTr8 .. => True
   | _ => False
 
 /-- Every other instruction has a symbolic effect. -/

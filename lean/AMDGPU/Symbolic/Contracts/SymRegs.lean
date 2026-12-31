@@ -36,15 +36,15 @@ theorem bind {α : Type} {m : SymM α} {next : α → SymM SymEffect} (h : ∀ v
     OnlyIf P (m >>= next) := fun S => h (m S).2 (m S).1
 
 theorem located {address : AMDGPU.Address} {next : Option Place → SymM SymEffect}
-    (flat : Flat address → P) (h : ∀ place, OnlyIf P (next (some place))) :
+    (unplaced : Unplaced address → P) (h : ∀ place, OnlyIf P (next (some place))) :
     OnlyIf P (locate address >>= next) := by
   intro S same
   change (next (locate address S).2 (locate address S).1).2 = _ at same
   cases found : (locate address S).2 with
   | none =>
-    refine flat ?_
+    refine unplaced ?_
     cases address with
-    | flat => trivial
+    | flat | bufferBase => trivial
     | _ => cases found
   | some place => rw [found] at same; exact h place _ same
 
@@ -63,7 +63,8 @@ theorem instructions_expected : InstructionsExpected := by
   change OnlyIf (Rejected instr) (effect instr next)
   cases instr with
   | trap | scmp64 | saveexec | setMode | flush | flushCompare | flushPacked | flushScale | flushFmas
-  | sdwa | cndmaskSdwa | vcmp64 | vcmpSign | madConst | permlane16Swap | vmov64 =>
+  | sdwa | cndmaskSdwa | vcmp64 | vcmpSign | madConst | permlane16Swap | vmov64 | f64 | f64Scale | f64Fmas
+  | cvtF32F64 | cvtF64F32 | vcmpLtF64 | ldsLoad | matrixScaled | packFp8 | unpackFp8 | dsReadTr8 =>
     exact OnlyIf.rejected trivial
   | lshlAdd64 dst value shift addend =>
     dsimp only [effect]
@@ -85,7 +86,7 @@ theorem instructions_expected : InstructionsExpected := by
       cases kind : op.rmw? with
       | none => exact OnlyIf.bind fun _ => OnlyIf.rejected (.inr (.inl kind))
       | some pair =>
-        refine OnlyIf.located (fun flat => .inr (.inr flat)) fun _ => ?_
+        refine OnlyIf.located (fun unplaced => .inr (.inr unplaced)) fun _ => ?_
         effects
   | _ => dsimp only [effect]; effects
 

@@ -9,9 +9,9 @@ and sizes. A lane leaves the loop when its bytes are written, by its bit of `EXE
 namespace AMDGPU.Lowering.Rows
 
 /-- Four VGPRs from `v`: the address, the bytes left, and two zeros. Four SGPRs from `s`: the lanes that
-entered and a comparison. -/
-def bulkStart (v s : Nat) (addr size : VSrc) : List Instr :=
-  [.vop1 .mov v addr, .vop1 .mov (v + 1) size, .vop1 .mov (v + 2) (.scalar (.lit 0)),
+entered and a comparison. A size of 8 or 16 bits is the low part of `size`, whose other bits can be anything. -/
+def bulkStart (v s bits : Nat) (addr size : VSrc) : List Instr :=
+  [.vop1 .mov v addr, .vop2 .and (v + 1) (.scalar (.lit (BitVec.ofNat 32 (2 ^ min bits 32 - 1)))) size, .vop1 .mov (v + 2) (.scalar (.lit 0)),
     .vop1 .mov (v + 3) (.scalar (.lit 0)), .smov64 s (.reg execReg),
     .vcmp (.u32 .ne) (s + 2) (.vgpr (v + 1)) (.scalar (.lit 0)), .sand64 execReg (.reg execReg) (.reg (s + 2))]
 
@@ -28,17 +28,19 @@ def landAll (memory : Memory) (orders : List (List (Nat × Word))) : Memory := o
 
 /-- The loop ends and issues stores to LDS only. When they are complete, in every order that the machine
 allows, the bytes of each active lane are 0 and all others are unchanged. PTX leaves a size that is not a
-multiple of 8 undefined, and shared addresses do not wrap. -/
+multiple of 8 undefined, and shared addresses do not wrap. `given` is the operand of the size, of which `size`
+is the low word. A size of 64 or 128 bits fits in that word, because PTX allows at most 16777216. -/
 def StoreBulkExpected : Prop :=
-  ∀ (program : Program) (target : Target) (v s start top bottom stop : Nat) (addr size : VSrc),
-    s + 4 ≤ execReg →
+  ∀ (program : Program) (target : Target) (v s bits start top bottom stop : Nat) (addr size : VSrc)
+    (given : Fin 64 → Nat), s + 4 ≤ execReg → bits ∈ [8, 16, 32, 64, 128] →
     (∀ index : Nat, VSrc.vgpr index ∈ [addr, size] → index < v ∨ v + 4 ≤ index) →
-    Placed program start (padded target (bulkStart v s addr size) ++ idle Instr.maxStates) top →
+    Placed program start (padded target (bulkStart v s bits addr size) ++ idle Instr.maxStates) top →
     LoopAt program top (idle Instr.maxStates ++ padded target (bulkTurn v s) ++ idle Instr.maxStates) bottom →
     Placed program bottom (idle Instr.maxStates ++ bulkEnd s) stop →
     ∀ w : Wave, w.status = .running → w.pc = start →
       let from' (lane : Fin 64) := (w.regs.vsrc lane addr).toNat
-      let count (lane : Fin 64) := (w.regs.vsrc lane size).toNat
+      let count (lane : Fin 64) := given lane % 2 ^ bits
+      (∀ lane : Fin 64, (w.regs.vsrc lane size).toNat = given lane % 2 ^ 32) →
       (∀ lane : Fin 64, w.regs.exec[lane] = true → count lane % 8 = 0 ∧ from' lane + count lane < 2 ^ 32) →
       ∃ (list : List Instr) (w' : Wave) (ops : List Pending), Walk program w list w' ∧
         Instr.wellSpaced target list = true ∧ w'.status = .running ∧ w'.pc = stop ∧ w'.vm = w.vm ∧
