@@ -1,0 +1,39 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "lean/PtxSem/Semantics/FloatBits.lean"
+  ],
+  "certificate": "AMDGPU/Reconstruct/Numerics/TargetFormats.lean",
+  "declarations": {
+    "RegisterFormatsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.FloatCode.RegisterFormatsExpected",
+      "theorem": "AMDGPU.FloatCode.register_formats_expected"
+    },
+    "RoundTripExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.FloatCode.RoundTripExpected",
+      "theorem": "AMDGPU.FloatCode.round_trip_expected"
+    },
+    "RoundedHasCodeExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.FloatCode.RoundedHasCodeExpected",
+      "theorem": "AMDGPU.FloatCode.rounded_has_code_expected"
+    },
+    "NonFiniteCodesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.FloatCode.NonFiniteCodesExpected",
+      "theorem": "AMDGPU.FloatCode.non_finite_codes_expected"
+    },
+    "TargetsDifferExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.TargetsDifferExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.targets_differ_expected"
+    },
+    "Bf8NonFiniteExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.Bf8NonFiniteExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.bf8_non_finite_expected"
+    }
+  }
+}

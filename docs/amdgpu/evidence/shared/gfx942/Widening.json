@@ -1,0 +1,29 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "lean/Reconstruct/Numerics/Widening.lean"
+  ],
+  "certificate": "AMDGPU/Reconstruct/Numerics/Widening.lean",
+  "declarations": {
+    "HighHalfExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.HighHalfExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.high_half_expected"
+    },
+    "WidenInstructionsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.WidenInstructionsExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.widen_instructions_expected"
+    },
+    "WidenPairExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.WidenPairExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.widen_pair_expected"
+    },
+    "WidenRoundedExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.WidenRoundedExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.widen_rounded_expected"
+    }
+  }
+}
