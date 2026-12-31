@@ -48,33 +48,51 @@ def group (axis : Nat) : Nat := 100 + axis
 def qStart : Nat := 110
 def qEnd : Nat := 111
 
-/-- An atom for the product of two atoms. -/
-def product (a b : Nat) : Option Nat := some (1000 + 200 * min a b + max a b)
-
-/-- Preloaded arguments follow the kernarg pointer in the user SGPRs. The workgroup ids follow. -/
-def sgpr (index : Nat) : Option Affine :=
-  if index < 2 then none
-  else if index < 2 + s.preloaded then some ⟨0, [(index - 2, 1)]⟩
-  else if index < 5 + s.preloaded then some ⟨0, [(group (index - 2 - s.preloaded), 1)]⟩
-  else none
+/-- An atom for the product of two atoms that are no products themselves. -/
+def product (a b : Nat) : Option Nat :=
+  if a < 200 ∧ b < 200 then some (1000 + 200 * min a b + max a b) else none
 
 /-- The dword of the kernarg segment that a node reads. -/
 def argument (G : Graph) (id : Id) : Option Nat :=
   match G.get id with
   | some ⟨.sgpr index, []⟩ => if 2 ≤ index ∧ index < 2 + s.preloaded then some (index - 2) else none
   | some ⟨.readGlobal false delta, [low, high, offset]⟩ =>
-    if G.isSgpr 0 low && G.isSgpr 1 high && G.const? offset == some 0 then some (delta / 4) else none
+    if G.isSgpr 0 low && G.isSgpr 1 high && G.const? offset == some 0 && delta % 4 == 0 && delta < 400 then
+      some (delta / 4) else none
   | _ => none
 
+/-- Whether a pointer is `cu_seqlens_q + 4 * batch`, as 64-bit addition with a carry. -/
+def rowPointer (G : Graph) (low high : Id) : Bool :=
+  match G.get low, G.get high with
+  | some ⟨.lanes (.sop2 .addU32), [pointer, shifted]⟩,
+      some ⟨.lanes (.addCarry false false), [upper, shiftedUpper, carry]⟩ =>
+    s.argument G pointer == some s.offsets && s.argument G upper == some (s.offsets + 1) &&
+    match G.get shifted, G.get shiftedUpper, G.get carry with
+    | some ⟨.lanes (.bin .shl), [batch, two]⟩,
+        some ⟨.lanes (.wide .shl true), [batch', sign, two', zero]⟩,
+        some ⟨.lanes (.carry .addU32), [pointer', shifted', _]⟩ =>
+      G.isSgpr (3 + s.preloaded) batch && batch' == batch && pointer' == pointer &&
+      shifted' == shifted && G.const? two == some 2 && G.const? two' == some 2 &&
+      G.const? zero == some 0 &&
+      match G.get sign with
+      | some ⟨.lanes (.bin .sar), [batch'', bits]⟩ => batch'' == batch && G.const? bits == some 31
+      | _ => false
+    | _, _, _ => false
+  | _, _ => false
+
 def node (G : Graph) (id : Id) : Option Affine :=
-  match G.get id with
-  | some ⟨.sgpr index, []⟩ => s.sgpr index
-  | some ⟨.readGlobal false delta, [low, high, offset]⟩ =>
-    if G.isSgpr 0 low && G.isSgpr 1 high && G.const? offset == some 0 then some ⟨0, [(delta / 4, 1)]⟩
-    else if s.varlen && G.const? offset == some 0 then
-      if delta = 0 then some ⟨0, [(qStart, 1)]⟩ else if delta = 4 then some ⟨0, [(qEnd, 1)]⟩ else none
-    else none
-  | _ => none
+  match s.argument G id with
+  | some index => some ⟨0, [(index, 1)]⟩
+  | none =>
+    match G.get id with
+    | some ⟨.sgpr index, []⟩ =>
+      if 2 + s.preloaded ≤ index ∧ index < 5 + s.preloaded then
+        some ⟨0, [(group (index - 2 - s.preloaded), 1)]⟩ else none
+    | some ⟨.readGlobal false delta, [low, high, offset]⟩ =>
+      if s.varlen && s.rowPointer G low high && G.const? offset == some 0 then
+        if delta = 0 then some ⟨0, [(qStart, 1)]⟩ else if delta = 4 then some ⟨0, [(qEnd, 1)]⟩ else none
+      else none
+    | _ => none
 
 def uniform (G : Graph) (wave : Nat) : Uniform where
   item := 64 * wave
@@ -107,6 +125,9 @@ def delta (m : Nat) : Affine :=
   ((((times ⟨0, [(group 1, 1)]⟩ s.deltaB).add (times ⟨0, [(group 2, 1)]⟩ s.deltaH)).add
     (s.packedRow m)).scale 4).tidy
 
+/-- Bytes of the raw buffers that the kernel makes. An access from there on does nothing. -/
+def records : Nat := 0x7ffffffe
+
 /-- An access of `size` bytes `extra` bytes after a masked offset, as row and first element. The row is
 the coefficient of the row stride, and the element what is left of the offset. A lane that never
 accesses memory has none. -/
@@ -121,22 +142,22 @@ def Access.isRow : Access → Bool
 
 def readInput (first : Nat) (masked : Masked) (extra size : Nat) : Option Access :=
   match masked.guard with
-  | .const false => some .never
+  | .const false => if records ≤ masked.outside.toNat then some .never else none
   | .less .. =>
     let m := ((masked.offset.terms.find? (·.1 == first + 2)).map (·.2)).getD 0 / 2
     let start := s.input first m 0
     let d := (masked.offset.constant + 2 ^ 32 - start.constant) % 2 ^ 32 / 2 + extra / 2
     if m < s.preBlock ∧ 2 * d + size ≤ 2 * s.headDim ∧ s.guards masked.guard m ∧
-        2 ^ 31 - 2 ≤ masked.outside.toNat ∧
+        records ≤ masked.outside.toNat ∧
         (masked.offset.add ⟨extra, []⟩).tidy = s.input first m d then some (.row m d) else none
   | _ => none
 
 def readDelta (masked : Masked) : Option Access :=
   match masked.guard with
-  | .const false => some .never
+  | .const false => if records ≤ masked.outside.toNat then some .never else none
   | .less .. =>
     let m := (masked.offset.constant + 2 ^ 32 - (s.delta 0).constant) % 2 ^ 32 / 4
-    if m < s.preBlock ∧ s.guards masked.guard m ∧ 2 ^ 31 - 2 ≤ masked.outside.toNat ∧
+    if m < s.preBlock ∧ s.guards masked.guard m ∧ records ≤ masked.outside.toNat ∧
         masked.offset.tidy = s.delta m then some (.row m 0) else none
   | _ => none
 
@@ -154,8 +175,8 @@ def accesses (G : Graph) (event : Event) : Option (List (Nat × Access)) :=
   let lanes := (List.range s.waves).flatMap fun wave => (List.finRange 64).map (wave, ·)
   let inputs (address : Symbolic.Address) (deltas : List Nat) (size : Nat) : Option (List (Nat × Access)) :=
     match address with
-    | .buffer low high offset _ => do
-      let first ← s.pointer G low high
+    | .buffer low high offset size' => do
+      let first ← if G.const? size' = some records then s.pointer G low high else none
       let strides ← if first = 0 then some 6 else if first = 2 then some 9 else none
       let found ← lanes.mapM fun lane => do
         let masked ← G.masked (s.uniform G lane.1) depth lane.2 offset
@@ -170,8 +191,8 @@ def accesses (G : Graph) (event : Event) : Option (List (Nat × Access)) :=
   | .access _ (.sload ..) => some []
   | .access _ (.vload _ _ _ address deltas) => inputs address deltas 4
   | .access _ (.nload _ _ _ _ address delta _) => inputs address [delta] 2
-  | .access _ (.store _ _ (.buffer low high offset _) [(0, _)]) => do
-    let first ← s.pointer G low high
+  | .access _ (.store _ _ (.buffer low high offset size) [(0, _)]) => do
+    let first ← if G.const? size = some records then s.pointer G low high else none
     if first = 4 then lanes.mapM fun lane => do
       let masked ← G.masked (s.uniform G lane.1) depth lane.2 offset
       (s.readDelta masked).map (4, ·)
@@ -185,6 +206,7 @@ def check (target : Target) (words : List Nat) : Bool :=
   | none => false
   | some (last, events) =>
     let G := last.regs.graph
+    s.preloaded ≤ 16 &&
     match events.mapM (s.accesses G) with
     | none => false
     | some all =>
