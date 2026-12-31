@@ -46,6 +46,15 @@ def max (target : Target) (a b : Word) : Word := withNaN target .max [a, b] (max
 def max3 (target : Target) (a b c : Word) : Word :=
   withNaN target .max3 [a, b, c] (maxValue (maxValue a b) c)
 
+/-- `V_MAXIMUM3_F32`: a NaN operand gives a NaN. -/
+def maximum3 (target : Target) (a b c : Word) : Word :=
+  withNaN target .maximum3 [a, b, c] <|
+    if isNaN a || isNaN b || isNaN c then canonicalNaN else maxValue (maxValue a b) c
+
+/-- `V_SUBREV_F32`: `b - a`. -/
+def subrev (target : Target) (a b : Word) : Word :=
+  withNaN target .subrev [a, b] (addValue (decode b) (decode (a ^^^ 0x80000000)))
+
 /-- `a * 2 ^ power`, rounded once, up to the bits of a NaN. -/
 def scale (a : Word) (power : Int) : Word :=
   match decode a with
@@ -129,6 +138,25 @@ def divFixupValue (target : Target) (value denominator numerator : Word) : Word 
 def divFixup (target : Target) (value denominator numerator : Word) : Word :=
   withNaN target .divFixup [value, denominator, numerator]
     (divFixupValue target value denominator numerator)
+
+/-! ### Flushed denormals
+
+`FP_DENORM` 0 of `MODE` (section 6.4) flushes binary32 operands and results to zeros of the same sign. -/
+
+def flush (bits : Word) : Word := if isDenormal bits then bits &&& 0x80000000 else bits
+
+/-- Flush the result of an operation that rounds. -/
+def flushRounded (target : Target) (op : FloatOp) (operands : List Word) (value : Word) : Word :=
+  if value &&& 0x7fffffff = 0x00800000 ∧ (device target).tiny op operands then value &&& 0x80000000
+  else flush value
+
+/-- An operation of the division sequence. Only values without denormals have the meaning they have in the
+other mode. -/
+def flushDivision (target : Target) (op : FloatOp) (operands : List Word) (value : Word × Bool) :
+    Word × Bool :=
+  if operands.any isDenormal || isDenormal value.1 || value.1 &&& 0x7fffffff == 0x00800000 then
+    (device target).divFlushed op operands
+  else value
 
 end F32
 

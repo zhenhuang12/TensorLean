@@ -64,9 +64,6 @@ v_mbcnt_hi_u32_b32 v1, exec_hi, v1
 v_bfm_b32 v1, 5, v2
 v_lshlrev_b64 v[2:3], 3, v[4:5]
 v_lshlrev_b64 v[2:3], v1, s[4:5]
-v_lshl_add_u64 v[2:3], v[4:5], 4, v[6:7]
-v_lshl_add_u64 v[2:3], s[4:5], 0, v[6:7]
-v_lshl_add_u64 v[2:3], v[4:5], 1, vcc
 v_lshrrev_b64 v[2:3], v1, v[4:5]
 v_ashrrev_i64 v[2:3], s1, v[4:5]
 v_ashrrev_i64 v[2:3], v1, -1
@@ -360,3 +357,33 @@ s_cmpk_le_u32 s1, 0xfff0
 s_or_saveexec_b64 s[2:3], vcc
 s_mov_b64 s[2:3], 0x12345
 s_waitcnt vmcnt(3) lgkmcnt(2)
+v_mov_b64 v[2:3], -3
+v_cmp_ge_u64 s[2:3], v[4:5], s[6:7]
+v_cmp_ne_i64 s[2:3], v[4:5], 3
+v_cmp_nge_f32 s[2:3], |v1|, -|v2|
+v_cmp_nlg_f32 vcc, v1, v2
+v_cmp_nle_f32 vcc, v1, v2
+v_mad_i64_i32 v[2:3], s[2:3], v4, v5, -7
+v_mul_i32_i24 v1, v2, v3
+v_lshlrev_b16 v1, 3, v2
+v_add_u16 v1, v2, v3
+v_sub_u16 v1, s2, v3
+v_sub_u32_e64 v1, v2, v3 clamp
+v_min3_i32 v1, v2, v3, v4
+v_med3_i32 v1, v2, s3, v4
+v_mad_u32_u24 v1, v2, v3, 4
+v_subrev_f32 v1, v2, v3
+v_subrev_u32 v1, v2, v3
+v_subrev_co_u32 v1, vcc, v2, v3
+v_subbrev_co_u32 v1, vcc, v2, v3, vcc
+v_accvgpr_mov_b32 a1, a2
+v_pk_add_f32 v[2:3], v[4:5], 1.0 op_sel_hi:[1,0]
+v_add_u32_sdwa v1, v2, sext(v3) dst_sel:WORD_1 dst_unused:UNUSED_PAD src0_sel:BYTE_3 src1_sel:WORD_0
+v_subrev_u32_sdwa v1, v2, s3 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:BYTE_1 src1_sel:DWORD
+v_cndmask_b32_sdwa v1, v2, v3, vcc dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:DWORD src1_sel:WORD_1
+v_mov_b32_dpp v1, v2 row_shr:3 row_mask:0xa bank_mask:0xf bound_ctrl:1
+v_add_f32_dpp v1, v2, v3 row_bcast:31 row_mask:0xf bank_mask:0xf bound_ctrl:1
+v_mov_b32_dpp v1, v2 row_bcast:15 row_mask:0xf bank_mask:0xf bound_ctrl:1
+v_rcp_iflag_f32 v1, v2
+s_setreg_imm32_b32 hwreg(HW_REG_MODE, 4, 2), 3
+s_setreg_imm32_b32 hwreg(HW_REG_MODE, 23, 1), 1

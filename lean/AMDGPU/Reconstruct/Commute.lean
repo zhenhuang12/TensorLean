@@ -206,6 +206,37 @@ theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
     simp only [Instr.effect, pair, exec fun i hi => sm i (by simp_all),
       vsrc x _ (fun i hi => vw i (.inl hi)) fun i hi => so i (.inl hi),
       vsrc y _ (fun i hi => vw i (.inr hi)) fun i hi => so i (.inr hi)]
+  case movDpp dst src select =>
+    have fetch : a.fetch select src = b.fetch select src := by
+      funext lane
+      simp only [Regs.fetch, exec sm, vw src (by simp)]
+    simp only [Instr.effect, exec sm, fetch]
+  case movDppRows rows dst src select =>
+    simp only [Instr.effect, Regs.fetch, exec sm, vw src (by simp), vw dst (by simp)]
+  case addDpp target dst x y select =>
+    simp only [Instr.effect, Regs.fetch, exec sm, vw x (by simp), vw y (by simp)]
+  case vcmpSign op dst x y =>
+    simp only [soperands, vreads, List.mem_append] at so vw
+    simp only [Instr.effect, Regs.signSrc, exec sm,
+      vsrc x.source _ (fun i hi => vw i (.inl hi)) fun i hi => so i (.inl hi),
+      vsrc y.source _ (fun i hi => vw i (.inr hi)) fun i hi => so i (.inr hi)]
+  case flushCompare op dst x y =>
+    simp only [soperands, vreads, List.mem_append] at so vw
+    simp only [Instr.effect, Regs.signSrc, exec sm,
+      vsrc x.source _ (fun i hi => vw i (.inl hi)) fun i hi => so i (.inl hi),
+      vsrc y.source _ (fun i hi => vw i (.inr hi)) fun i hi => so i (.inr hi)]
+  case sdwa op dst x y place =>
+    simp only [soperands, vreads, List.mem_append] at so vw
+    simp only [Instr.effect, Regs.sub, exec sm,
+      vsrc x.source _ (fun i hi => vw i (.inl hi)) fun i hi => so i (.inl hi),
+      vsrc y.source _ (fun i hi => vw i (.inr hi)) fun i hi => so i (.inr hi)]
+  case cndmaskSdwa dst x y mask =>
+    have pair : a.pair mask = b.pair mask := by
+      simp only [Regs.pair, sm mask (by simp), sm (mask + 1) (by simp)]
+    simp only [soperands, vreads, List.mem_append] at so vw
+    simp only [Instr.effect, pair, Regs.sub, exec fun i hi => sm i (by simp_all),
+      vsrc x.source _ (fun i hi => vw i (.inl hi)) fun i hi => so i (.inl hi),
+      vsrc y.source _ (fun i hi => vw i (.inr hi)) fun i hi => so i (.inr hi)]
   case saveexec op dst src =>
     simp only [soperands] at so
     simp only [Instr.effect, ssrc64 src so, Regs.pair, sm execReg (by simp), sm (execReg + 1) (by simp)]
