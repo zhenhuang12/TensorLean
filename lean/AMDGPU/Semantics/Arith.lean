@@ -77,7 +77,7 @@ scaling back.
 
 The manual requires the value to be the denominator or the numerator. It tests
 `1.0 / 64'F(S1.f32) == DENORM.f64`, which no binary32 denominator satisfies, and it does not say whether
-`S2.f32 / S1.f32 == DENORM.f32` rounds first. gfx942 decides by the exponent fields alone and differs
+`S2.f32 / S1.f32 == DENORM.f32` rounds first. Both devices decide by the exponent fields alone and differ
 from the pseudocode for a denominator exponent from 253 on, a numerator exponent of 24, and
 exponents 96 or more apart whose quotient is not denormal. `device` decides all these cases. -/
 def divScaleValue (target : Target) (value denominator numerator : Word) : Word × Bool :=

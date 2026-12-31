@@ -11,11 +11,11 @@ private def source (reg : VReg) (negative : Bool := false) : FSrc := ⟨.vgpr re
 theorem code_eq : code = [
     .divScale .gfx950 66 0 (.vgpr 0) (.vgpr 0) one, .approx .gfx950 .rcp 67 (.vgpr 66),
     .divScale .gfx950 68 106 one (.vgpr 0) one, .smov 0 (.lit 0x80), .waitcnt none true,
-    .sop2 .mulI32 1 (.reg 7) (.reg 19), .fop3 .fma 69 (source 66 true) (source 67) ⟨one, false⟩,
-    .fop3 .fma 67 (source 69) (source 67) (source 67), .fop2 .mul 69 (source 68) (source 67),
-    .fop3 .fma 70 (source 66 true) (source 69) (source 68),
-    .fop3 .fma 69 (source 70) (source 67) (source 69),
-    .fop3 .fma 66 (source 66 true) (source 69) (source 68),
+    .sop2 .mulI32 1 (.reg 7) (.reg 19), .fop3 .gfx950 .fma 69 (source 66 true) (source 67) ⟨one, false⟩,
+    .fop3 .gfx950 .fma 67 (source 69) (source 67) (source 67), .fop2 .gfx950 .mul 69 (source 68) (source 67),
+    .fop3 .gfx950 .fma 70 (source 66 true) (source 69) (source 68),
+    .fop3 .gfx950 .fma 69 (source 70) (source 67) (source 69),
+    .fop3 .gfx950 .fma 66 (source 66 true) (source 69) (source 68),
     .divFmas .gfx950 66 (.vgpr 66) (.vgpr 67) (.vgpr 69),
     .divFixup .gfx950 0 (.vgpr 66) (.vgpr 0) one] := by decide +kernel
 
@@ -73,7 +73,7 @@ theorem LaneState.step {instr : Instr} {rest : List Instr} {regs after : Regs} {
 
 theorem LaneState.vgpr {regs : Regs} {lane : Fin 64} {mask scaled : Bool} {state : VReg → Word}
     (h : LaneState regs lane mask scaled state) (reg : VReg) (negative : Bool) :
-    regs.fsrc lane (source reg negative) = if negative then F32.negate (state reg) else state reg := by
+    regs.fsrc .gfx950 lane (source reg negative) = if negative then F32.negate .gfx950 (state reg) else state reg := by
   rw [← h.regs]; rfl
 
 theorem LaneState.vector_source {regs : Regs} {lane : Fin 64} {mask scaled : Bool}
@@ -111,7 +111,7 @@ theorem LaneState.divScale {rest : List Instr} {regs after : Regs} {lane : Fin 6
     exact written
 
 theorem vsrc_one (regs : Regs) (lane : Fin 64) : regs.vsrc lane one = 0x3f800000 := rfl
-theorem fsrc_one (regs : Regs) (lane : Fin 64) : regs.fsrc lane ⟨one, false⟩ = 0x3f800000 := rfl
+theorem fsrc_one (regs : Regs) (lane : Fin 64) : regs.fsrc .gfx950 lane ⟨one, false⟩ = 0x3f800000 := rfl
 
 /-- The scalar instructions scheduled into the block. -/
 theorem LaneState.scalars {rest : List Instr} {regs after : Regs} {lane : Fin 64} {scaled : Bool}

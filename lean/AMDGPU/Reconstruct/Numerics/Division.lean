@@ -18,24 +18,24 @@ theorem round_relative {x : ℚ} (h : 2 ^ (-126 : ℤ) ≤ |x|) :
   rw [fp32_round, unit32_eq]
   exact abs_roundTo_sub_le_normal 24 (-126) x h
 
-theorem fma_error {a b c : Word} {x y z : ℚ} (ha : number? a = some x) (hb : number? b = some y)
+theorem fma_error (target : Target) {a b c : Word} {x y z : ℚ} (ha : number? a = some x) (hb : number? b = some y)
     (hc : number? c = some z) (size : |x * y + z| ≤ 2 ^ (127 : ℤ)) :
-    ∃ r, number? (fma a b c) = some r ∧ |r - (x * y + z)| ≤ unit32 * |x * y + z| + eta32 ∧
+    ∃ r, number? (fma target a b c) = some r ∧ |r - (x * y + z)| ≤ unit32 * |x * y + z| + eta32 ∧
       (2 ^ (-126 : ℤ) ≤ |x * y + z| → |r - (x * y + z)| ≤ unit32 * |x * y + z|) :=
-  ⟨_, (finite_results_expected a b c x y z ha hb hc).2.2 (noOverflow_of_le size), round_error _,
+  ⟨_, (finite_results_expected target a b c x y z ha hb hc).2.2 (noOverflow_of_le size), round_error _,
     round_relative⟩
 
 /-! ### One refinement -/
 
 /-- `quotient + (n - d * quotient) * reciprocal`: a relative error `c` of the quotient becomes one
 rounding plus terms of second order. -/
-theorem refinement {n d quotient reciprocal : Word} {x y b c : ℚ}
+theorem refinement (target : Target) {n d quotient reciprocal : Word} {x y b c : ℚ}
     (hn : number? n = some x) (hd : number? d = some y)
     (hq : number? quotient = some (x / y * (1 + c))) (hr : number? reciprocal = some ((1 + b) / y))
     (hb : |b| ≤ 2 ^ (-22 : ℤ)) (hc : |c| ≤ 2 ^ (-22 : ℤ))
     (xLow : 2 ^ (-103 : ℤ) ≤ |x|) (xHigh : |x| ≤ 2 ^ (128 : ℤ)) (yNonzero : y ≠ 0)
     (low : 2 ^ (-125 : ℤ) ≤ |x / y|) (high : |x / y| ≤ 2 ^ (125 : ℤ)) :
-    ∃ c', number? (fma (fma (negate d) quotient n) reciprocal quotient) = some (x / y * (1 + c')) ∧
+    ∃ c', number? (fma target (fma target (negate target d) quotient n) reciprocal quotient) = some (x / y * (1 + c')) ∧
       |c'| ≤ divisionUnit := by
   have xPos : 0 < |x| := lt_of_lt_of_le (by positivity) xLow
   have xNonzero : x ≠ 0 := abs_pos.mp xPos
@@ -45,7 +45,7 @@ theorem refinement {n d quotient reciprocal : Word} {x y b c : ℚ}
   have exact₁ : -y * (x / y * (1 + c)) + x = -(x * c) := by field_simp; ring
   have size₁ : |x * c| ≤ |x| * 2 ^ (-22 : ℤ) := by
     rw [abs_mul]; exact mul_le_mul_of_nonneg_left hc xPos.le
-  obtain ⟨e, he, error₁, _⟩ := fma_error (negate_expected.2.1 d y hd) hq hn (by
+  obtain ⟨e, he, error₁, _⟩ := fma_error target (negate_expected.2.1 target d y hd) hq hn (by
     rw [exact₁, abs_neg]
     calc _ ≤ |x| * 2 ^ (-22 : ℤ) := size₁
       _ ≤ (2 : ℚ) ^ (128 : ℤ) * 2 ^ (-22 : ℤ) := by gcongr
@@ -85,7 +85,7 @@ theorem refinement {n d quotient reciprocal : Word} {x y b c : ℚ}
     have := abs_add_le 1 v
     rw [abs_one] at this
     linarith
-  obtain ⟨r, value, _, error₂⟩ := fma_error he hr hq (by
+  obtain ⟨r, value, _, error₂⟩ := fma_error target he hr hq (by
     rw [exact₂, abs_mul]
     calc _ ≤ (2 : ℚ) ^ (125 : ℤ) * (1 + 2 ^ (-43 : ℤ)) := by gcongr
       _ ≤ _ := by norm_num)
@@ -136,17 +136,18 @@ theorem quotient_exponent {n d : Word} {x y : ℚ} (hn : number? n = some x) (hd
         rw [← zpow_add₀ two_ne_zero]; congr 1; ring
       _ ≤ _ := by gcongr
 
-theorem divScale_identity (target : Target) (value : Word) {n d : Word} {x y : ℚ}
-    (hn : number? n = some x) (hd : number? d = some y) (xLow : 2 ^ (-103 : ℤ) ≤ |x|)
+theorem divScale_identity (target : Target) {value : Word} {n d : Word} {x y : ℚ}
+    (operand : value = d ∨ value = n) (hn : number? n = some x) (hd : number? d = some y)
+    (xLow : 2 ^ (-102 : ℤ) ≤ |x|)
     (yLow : 2 ^ (-125 : ℤ) ≤ |y|) (yHigh : |y| ≤ 2 ^ (125 : ℤ))
-    (low : 2 ^ (-125 : ℤ) ≤ |x / y|) (high : |x / y| < 2 ^ (95 : ℤ)) :
+    (low : 2 ^ (-95 : ℤ) ≤ |x / y|) (high : |x / y| < 2 ^ (95 : ℤ)) :
     divScale target value d n = (value, false) := by
   have xNormal : 2 ^ (-126 : ℤ) ≤ |x| := le_trans (by norm_num) xLow
   have yNormal : 2 ^ (-126 : ℤ) ≤ |y| := le_trans (by norm_num) yLow
   have xPos : 0 < |x| := lt_of_lt_of_le (by positivity) xLow
   have yPos : 0 < |y| := lt_of_lt_of_le (by positivity) yLow
   have bounds := quotient_exponent hn hd xNormal yNormal
-  have nExponent : 24 ≤ exponent n := by
+  have nExponent : 25 ≤ exponent n := by
     have := (Rounding.two_zpow_le_iff xPos _).mp xLow
     rw [exponent_of_number hn xNormal] at this
     omega
@@ -155,7 +156,27 @@ theorem divScale_identity (target : Target) (value : Word) {n d : Word} {x y : �
     have : (2 : ℚ) ^ (95 : ℤ) ≤ 2 ^ ((exponent n : ℤ) - exponent d - 1) :=
       zpow_le_zpow_right₀ (by norm_num) (by omega)
     linarith [bounds.1]
-  obtain ⟨s, m, vn, rfl⟩ := number?_eq_some hn
+  -- the quotient is not far below, and the denominator is below the largest exponents
+  have notFar : exponent d < exponent n + 96 := by
+    by_contra far
+    have : (2 : ℚ) ^ ((exponent n : ℤ) - exponent d + 1) ≤ 2 ^ (-95 : ℤ) :=
+      zpow_le_zpow_right₀ (by norm_num) (by omega)
+    exact absurd (low.trans_lt bounds.2) (not_lt.mpr this)
+  have dExponent : exponent d ≤ 252 := by
+    have log := exponent_of_number hd yNormal
+    have := (Rounding.two_zpow_le_iff yPos _).mpr log.ge
+    by_contra large
+    have : (2 : ℚ) ^ (126 : ℤ) ≤ 2 ^ ((exponent d : ℤ) - 127) :=
+      zpow_le_zpow_right₀ (by norm_num) (by omega)
+    have : (2 : ℚ) ^ (125 : ℤ) < 2 ^ (126 : ℤ) := by norm_num
+    linarith
+  obtain ⟨s, m, vn, vx⟩ := number?_eq_some hn
+  have valueNumber : decode value ≠ .nan := by
+    rcases operand with rfl | rfl
+    · obtain ⟨_, _, vd, _⟩ := number?_eq_some hd
+      rw [vd]; simp
+    · rw [vn]; simp
+  subst vx
   obtain ⟨t, k, vd, rfl⟩ := number?_eq_some hd
   have mNonneg := (finite_nonneg vn).1
   have kNonneg := (finite_nonneg vd).1
@@ -169,29 +190,31 @@ theorem divScale_identity (target : Target) (value : Word) {n d : Word} {x y : �
     rintro ⟨_, _, eq, _, small⟩
     cases eq
     linarith
-  have reciprocal : ¬ 1 / k < 2 ^ (-126 : ℤ) := by
-    rw [not_lt, le_div_iff₀ yPos]
-    calc (2 : ℚ) ^ (-126 : ℤ) * k ≤ 2 ^ (-126 : ℤ) * 2 ^ (125 : ℤ) := by gcongr
-      _ ≤ 1 := by norm_num
   have quotient : ¬ m / k < 2 ^ (-126 : ℤ) := by
     rw [not_lt]
     exact le_trans (by norm_num) low
-  simp only [divScale, nNonzero, dNonzero, dNormal, vd, quotient?, vn, Option.any_some, reciprocal,
-    quotient, decide_false, Bool.false_and, Bool.or_self, Bool.false_eq_true, ite_false,
-    not_le.mpr difference, show ¬ exponent n ≤ 23 by omega]
+  have known : ¬ (value ≠ d ∧ value ≠ n) := by tauto
+  have result : divScaleValue target value d n = (value, false) := by
+    simp only [divScaleValue, known, nNonzero, dNonzero, dNormal, vd, quotient?, vn, Option.any_some,
+      quotient, decide_false, Bool.false_and, Bool.or_self, Bool.false_eq_true, ite_false,
+      not_le.mpr difference, not_le.mpr notFar, show ¬ exponent n ≤ 23 by omega,
+      show ¬ 253 ≤ exponent d by omega, show exponent n ≠ 24 by omega, bne_self_eq_false]
+  rw [divScale, result]
+  simp only [withNaN_number valueNumber]
 
 /-! ### The sequence -/
 
-theorem divFmas_unscaled (target : Target) {a b c : Word} {r : ℚ} (h : number? (fma a b c) = some r)
-    (normal : 2 ^ (-126 : ℤ) ≤ |r|) : divFmas target false a b c = fma a b c := by
+theorem divFmas_unscaled (target : Target) {a b c : Word} {r : ℚ} (h : number? (fma target a b c) = some r)
+    (normal : 2 ^ (-126 : ℤ) ≤ |r|) : divFmas target false a b c = fma target a b c := by
   obtain ⟨s, m, value, rfl⟩ := number?_eq_some h
   rw [abs_signed (finite_nonneg value).1] at normal
-  have notDenormal : isDenormal (fma a b c) = false := by
+  have notDenormal : isDenormal (fma target a b c) = false := by
     rw [← Bool.not_eq_true, (classes_expected _).2.2.2, value]
     rintro ⟨_, _, eq, _, small⟩
     cases eq
     linarith
-  simp [divFmas, notDenormal]
+  simp only [divFmas, notDenormal, Bool.or_self, Bool.false_eq_true, ite_false]
+  exact withNaN_number (by rw [value]; simp)
 
 theorem division_error_expected : DivisionErrorExpected := by
   intro target accurate n d x y hn hd xLow yLow yHigh low high
@@ -201,6 +224,8 @@ theorem division_error_expected : DivisionErrorExpected := by
   have yNormal : 2 ^ (-126 : ℤ) ≤ |y| := le_trans (by norm_num) yLow
   have xHigh := (number?_lt hn xNormal).le
   have high' : |x / y| ≤ 2 ^ (125 : ℤ) := high.le.trans (by norm_num)
+  have low' : 2 ^ (-125 : ℤ) ≤ |x / y| := le_trans (by norm_num) low
+  have xLow' : 2 ^ (-103 : ℤ) ≤ |x| := le_trans (by norm_num) xLow
   have invLow : (2 : ℚ) ^ (-125 : ℤ) ≤ |1 / y| := by
     rw [abs_div, abs_one, le_div_iff₀ yPos]
     calc (2 : ℚ) ^ (-125 : ℤ) * |y| ≤ 2 ^ (-125 : ℤ) * 2 ^ (125 : ℤ) := by gcongr
@@ -210,7 +235,8 @@ theorem division_error_expected : DivisionErrorExpected := by
     calc (1 : ℚ) = 2 ^ (125 : ℤ) * 2 ^ (-125 : ℤ) := by norm_num
       _ ≤ _ := by gcongr
   have unitLe : divisionUnit ≤ 2 ^ (-22 : ℤ) := by norm_num [divisionUnit]
-  simp only [divisionSequence, divScale_identity target _ hn hd xLow yLow yHigh low high]
+  simp only [divisionSequence, divScale_identity target (.inl rfl) hn hd xLow yLow yHigh low high,
+    divScale_identity target (.inr rfl) hn hd xLow yLow yHigh low high]
   -- the estimate of the hardware
   obtain ⟨r, hr, _, error⟩ := (rcp_expected (device target) accurate d y hd).1 yNormal
   have error := error (yHigh.trans (by norm_num))
@@ -230,14 +256,14 @@ theorem division_error_expected : DivisionErrorExpected := by
       _ = 2 ^ (-23 : ℤ) := by rw [mul_assoc, one, mul_one]
       _ ≤ _ := by norm_num
   -- the refined reciprocal
-  obtain ⟨b, hb, bSize⟩ := refinement number?_one hd estimate
+  obtain ⟨b, hb, bSize⟩ := refinement target number?_one hd estimate
     (by rw [estimate]; congr 1; ring) estimateError estimateError (by norm_num) (by norm_num)
     yNonzero invLow invHigh
   have bSize' := bSize.trans unitLe
-  have hb' : number? (fma (fma (negate d) ((device target).recip d) 0x3f800000)
+  have hb' : number? (fma target (fma target (negate target d) ((device target).recip d) 0x3f800000)
       ((device target).recip d) ((device target).recip d)) = some ((1 + b) / y) := by
     rw [hb]; congr 1; ring
-  generalize fma (fma (negate d) ((device target).recip d) 0x3f800000)
+  generalize fma target (fma target (negate target d) ((device target).recip d) 0x3f800000)
       ((device target).recip d) ((device target).recip d) = reciprocal at hb hb' ⊢
   -- the first quotient
   have gPos : 0 < |x / y| := lt_of_lt_of_le (by positivity) low
@@ -247,7 +273,7 @@ theorem division_error_expected : DivisionErrorExpected := by
   have near := abs_le.mp (bSize'.trans (by norm_num : (2 : ℚ) ^ (-22 : ℤ) ≤ 1 / 2))
   have factor : |1 + b| ≤ 3 / 2 := by rw [abs_of_nonneg (by linarith)]; linarith
   have factorLow : 1 / 2 ≤ |1 + b| := by rw [abs_of_nonneg (by linarith)]; linarith
-  have qValue := (finite_results_expected n reciprocal n x _ x hn hb' hn).2.1 (noOverflow_of_le (by
+  have qValue := (finite_results_expected target n reciprocal n x _ x hn hb' hn).2.1 (noOverflow_of_le (by
     rw [product, abs_mul]
     calc _ ≤ (2 : ℚ) ^ (125 : ℤ) * (3 / 2) := by gcongr
       _ ≤ _ := by norm_num))
@@ -256,7 +282,7 @@ theorem division_error_expected : DivisionErrorExpected := by
     calc (2 : ℚ) ^ (-126 : ℤ) = 2 ^ (-125 : ℤ) * (1 / 2) := by norm_num
       _ ≤ _ := by gcongr)
   set q₀ := FloatFormat.fp32.round (x * ((1 + b) / y))
-  have hq₀ : number? (mul n reciprocal) = some (x / y * (1 + (q₀ / (x / y) - 1))) := by
+  have hq₀ : number? (mul target n reciprocal) = some (x / y * (1 + (q₀ / (x / y) - 1))) := by
     rw [qValue]; congr 1; field_simp; ring
   have q₀Error : |q₀ / (x / y) - 1| ≤ 2 ^ (-22 : ℤ) := by
     have split : q₀ / (x / y) - 1 = (q₀ - x / y * (1 + b)) / (x / y) + b := by field_simp; ring
@@ -270,23 +296,23 @@ theorem division_error_expected : DivisionErrorExpected := by
     refine (abs_add_le _ _).trans ((add_le_add first bSize).trans ?_)
     norm_num [divisionUnit, unit32]
   -- the two refinements of the quotient
-  obtain ⟨c₁, h₁, size₁⟩ := refinement hn hd hq₀ hb' bSize' q₀Error xLow xHigh yNonzero low high'
-  obtain ⟨c₂, h₂, size₂⟩ := refinement hn hd h₁ hb' bSize' (size₁.trans unitLe) xLow xHigh yNonzero
-    low high'
+  obtain ⟨c₁, h₁, size₁⟩ := refinement target hn hd hq₀ hb' bSize' q₀Error xLow' xHigh yNonzero low' high'
+  obtain ⟨c₂, h₂, size₂⟩ := refinement target hn hd h₁ hb' bSize' (size₁.trans unitLe) xLow' xHigh yNonzero
+    low' high'
   have c₂Near := abs_le.mp ((size₂.trans unitLe).trans (by norm_num : (2 : ℚ) ^ (-22 : ℤ) ≤ 1 / 2))
   have c₂Pos : 0 < 1 + c₂ := by linarith
   rw [divFmas_unscaled target h₂ (by
     rw [abs_mul, abs_of_pos c₂Pos]
     calc (2 : ℚ) ^ (-126 : ℤ) = 2 ^ (-125 : ℤ) * (1 / 2) := by norm_num
       _ ≤ _ := by gcongr; linarith)]
-  generalize fma _ reciprocal _ = result at h₂ ⊢
+  generalize fma target _ reciprocal _ = result at h₂ ⊢
   refine ⟨x / y * (1 + c₂), ?_, ?_⟩
   · -- the sign is already that of the quotient
     have exponents : exponent d ≤ exponent n + 150 := by
       by_contra far
       have : (2 : ℚ) ^ ((exponent n : ℤ) - exponent d + 1) ≤ 2 ^ (-125 : ℤ) :=
         zpow_le_zpow_right₀ (by norm_num) (by omega)
-      exact lt_irrefl _ ((quotient_exponent hn hd xNormal yNormal).2.trans_le (this.trans low))
+      exact lt_irrefl _ ((quotient_exponent hn hd xNormal yNormal).2.trans_le (this.trans low'))
     obtain ⟨s, m, vn, hx⟩ := number?_eq_some hn
     obtain ⟨t, k, vd, hy⟩ := number?_eq_some hd
     obtain ⟨u, w, vr, hw⟩ := number?_eq_some h₂
@@ -319,9 +345,9 @@ theorem reciprocal_error_expected : ReciprocalErrorExpected := by
   have yPos : 0 < |y| := lt_of_lt_of_le (by positivity) low
   have inverse : |1 / y| = 1 / |y| := by rw [abs_div, abs_one]
   refine division_error_expected target accurate _ d 1 y number?_one hd (by norm_num)
-    (le_trans (by norm_num) low) high ?_ ?_
+    (le_trans (by norm_num) low) (high.trans (by norm_num)) ?_ ?_
   · rw [inverse, le_div_iff₀ yPos]
-    calc (2 : ℚ) ^ (-125 : ℤ) * |y| ≤ 2 ^ (-125 : ℤ) * 2 ^ (125 : ℤ) := by gcongr
+    calc (2 : ℚ) ^ (-95 : ℤ) * |y| ≤ 2 ^ (-95 : ℤ) * 2 ^ (95 : ℤ) := by gcongr
       _ = 1 := by norm_num
   · rw [inverse, div_lt_iff₀ yPos]
     calc (1 : ℚ) < 2 ^ (95 : ℤ) * 2 ^ (-94 : ℤ) := by norm_num
