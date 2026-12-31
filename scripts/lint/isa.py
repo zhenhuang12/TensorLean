@@ -18,6 +18,11 @@ MANUALS = {
 }
 
 
+# The first two dwords of a VOP3PX2 instruction hold this constant in bits 16-31,
+# CDNA 4 ISA manual, section 7.2.1.
+VOP3PX2_PREFIX = 0xD3AC << 16
+
+
 def number(element):
     return int(element.text, int(element.attrib["Radix"]))
 
@@ -43,15 +48,21 @@ class InstructionIndex:
             if len(ranges) != 1:
                 continue
             field = ranges[0]
-            self.formats[encoding.findtext("EncodingName")] = (
+            name = encoding.findtext("EncodingName")
+            mask = number(encoding.find("EncodingIdentifierMask"))
+            identifiers = {
+                number(node)
+                for node in encoding.findall("EncodingIdentifiers/EncodingIdentifier")
+            }
+            if name == "ENC_VOP3PX2":
+                # The XML masks bits 16-31 but lists what bits 80-95 hold, the
+                # ENCODING and OP of the second half. Check both halves.
+                identifiers = {VOP3PX2_PREFIX | value << 64 for value in identifiers}
+                mask |= mask << 64
+            self.formats[name] = (
                 int(encoding.findtext("BitCount")),
-                number(encoding.find("EncodingIdentifierMask")),
-                {
-                    number(node)
-                    for node in encoding.findall(
-                        "EncodingIdentifiers/EncodingIdentifier"
-                    )
-                },
+                mask,
+                identifiers,
                 int(field.findtext("BitOffset")),
                 (1 << int(field.findtext("BitCount"))) - 1,
             )

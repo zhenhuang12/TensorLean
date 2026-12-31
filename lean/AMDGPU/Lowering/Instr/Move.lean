@@ -129,28 +129,29 @@ theorem append_high (high low : Word) : (high ++ low).extractLsb' 32 32 = high :
   rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append]
   simp [bound]
 
+theorem reverse_append (high low : Word) (i : Nat) (bound : i < 64) :
+    (low.reverse ++ high.reverse).getLsbD i = (high ++ low).getLsbD (63 - i) := by
+  rw [BitVec.getLsbD_append, BitVec.getLsbD_append]
+  by_cases small : i < 32
+  · rw [ite_eq_left small, ite_eq_right (by omega), getLsbD_reverse_word _ _ small]
+    congr 1
+    omega
+  · rw [ite_eq_right small, ite_eq_left (by omega), getLsbD_reverse_word _ _ (by omega)]
+    congr 1
+    omega
+
 theorem brev_wide_expected : BrevWideExpected := by
-  intro dst low high r safe
-  obtain ⟨r', run, writesLow, writesHigh, rest⟩ :=
-    double_vector (first := .vop1 .bfrev dst high) (second := .vop1 .bfrev (dst + 1) low) (r := r)
-      (dst := dst) (dst' := dst + 1) (value := fun lane => (r.vsrc lane high).reverse)
-      (value' := fun lane => (r.vsrc lane low).reverse) (Nat.lt_succ_self dst).ne (fun _ => rfl)
-      (fun _ => by simp only [Instr.effect, VOp1.eval, exec_set_v, vsrc_set_v _ _ _ _ _ _ safe])
-  refine ⟨r', fun lane => (r.vsrc lane low).reverse ++ (r.vsrc lane high).reverse, run,
-    ?_, ?_, ?_, rest⟩
+  intro dst temp low high r notLow notHigh safe
+  refine ⟨_, fun lane => (r.vsrc lane low).reverse ++ (r.vsrc lane high).reverse,
+    .cons (fun _ => rfl) (.cons (fun _ => rfl) (.cons (fun _ => rfl) (.nil _))), ?_, ?_,
+    fun lane i bound => reverse_append _ _ i bound, ⟨fun index outside => ?_, fun _ _ => rfl⟩, rfl⟩
   · intro lane
-    simp only [writesLow lane, append_low]
+    by_cases active : r.exec[lane.val] <;> simp [active, notLow.symm, notHigh, VOp1.eval, append_low]
   · intro lane
-    simp only [writesHigh lane, append_high]
-  · intro lane i bound
-    rw [BitVec.getLsbD_append, BitVec.getLsbD_append]
-    by_cases small : i < 32
-    · rw [ite_eq_left small, ite_eq_right (by omega), getLsbD_reverse_word _ _ small]
-      congr 1
-      omega
-    · rw [ite_eq_right small, ite_eq_left (by omega), getLsbD_reverse_word _ _ (by omega)]
-      congr 1
-      omega
+    by_cases active : r.exec[lane.val] <;>
+      simp [active, notHigh.symm, VOp1.eval, append_high, vsrc_set_v _ _ _ _ _ _ safe]
+  · simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at outside
+    simp [outside]
 
 theorem pack_word (low high : Word) :
     ((0xffff : Word) &&& low) ||| (high <<< ((16 : Word).toNat % 32)) =
@@ -205,18 +206,25 @@ theorem unpack_expected : UnpackExpected := by
   · simp only [Instr.effect, VOp2.eval, exec_set_v, vsrc_set_v _ _ _ _ _ _ safe, vsrc_scalar,
       ssrc_lit, high_half]
 
+theorem append_toNat (high low : Word) :
+    (high ++ low).toNat = high.toNat * 2 ^ 32 + low.toNat := by
+  rw [BitVec.toNat_append, ← Nat.shiftLeft_add_eq_or_of_lt low.isLt, Nat.shiftLeft_eq]
+
 theorem cvta_to_shared_expected : CvtaToSharedExpected := by
   intro dst low high aperture r
-  obtain ⟨r', run, writes, rest⟩ := single_vector (instr := .vop1 .mov dst low) (r := r) fun _ => rfl
-  refine ⟨r', run, fun lane active above below => ?_, rest⟩
-  rw [writes lane, ite_eq_left active]
-  have split : ∀ high low : Word, (high ++ low).toNat = high.toNat * 2 ^ 32 + low.toNat := by
-    intro high low
-    rw [BitVec.toNat_append, ← Nat.shiftLeft_add_eq_or_of_lt low.isLt, Nat.shiftLeft_eq]
-  rw [split, split] at *
-  have := (r.vsrc lane low).isLt
-  have zero : (0 : Word).toNat = 0 := rfl
-  simp only [VOp1.eval, zero] at *
-  omega
+  obtain ⟨r', run, writesLow, writesHigh, rest⟩ :=
+    double_vector (first := .vop1 .mov dst low) (second := .vop1 .mov (dst + 1) (.scalar (.lit 0)))
+      (r := r) (value := fun lane => r.vsrc lane low) (value' := fun _ => 0)
+      (Nat.lt_succ_self dst).ne (fun _ => rfl) (fun _ => rfl)
+  refine ⟨r', fun lane => (0 : Word) ++ r.vsrc lane low, run, ?_, ?_, ?_, rest⟩
+  · intro lane
+    simp only [writesLow lane, append_low]
+  · intro lane
+    simp only [writesHigh lane, append_high]
+  · intro lane address base above below
+    have := (r.vsrc lane low).isLt
+    have zero : (0 : Word).toNat = 0 := rfl
+    simp only [address, base, append_toNat, zero] at *
+    omega
 
 end AMDGPU.Lowering
