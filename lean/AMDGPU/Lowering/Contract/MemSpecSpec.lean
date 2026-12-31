@@ -28,7 +28,7 @@ def copyKernel : MemSpec where
   spec := copySpec
   binding := .ofVars [("Y", .kernarg 0 (.pointer (.int .w32 true))),
     ("X", .kernarg 8 (.pointer (.int .w32 true))), ("n", .kernarg 16 (.int .w32 true))]
-  abi := { userSgprCount := 2, kernargBytes := 24, kernargAlign := 8 }
+  abi := { userSgprCount := 2, kernargBytes := 24, kernargAlign := 8, mode := .standard }
   groupSize := ⟨64, 1, 1⟩
   divisibleBy := [("n", 4)]
 
@@ -86,7 +86,7 @@ def incrementKernel (stateViews : StateViews) : MemSpec where
   Out _ := Unit
   spec _ := incrementSpec
   binding := .ofVars [("Y", .kernarg 0 (.pointer (.int .w32 true)))]
-  abi := { userSgprCount := 2, kernargBytes := 8, kernargAlign := 8 }
+  abi := { userSgprCount := 2, kernargBytes := 8, kernargAlign := 8, mode := .standard }
   groupSize := ⟨64, 1, 1⟩
   stateViews
 
@@ -151,7 +151,7 @@ def emptyKernel : MemSpec where
   Out _ := Unit
   spec _ := { Layout := some {} }
   binding := .ofVars []
-  abi := { userSgprCount := 2, kernargBytes := 8, kernargAlign := 8 }
+  abi := { userSgprCount := 2, kernargBytes := 8, kernargAlign := 8, mode := .standard }
   groupSize := ⟨64, 1, 1⟩
 
 /-- Ending at once is right for a kernel with no result and wrong for the copy. -/

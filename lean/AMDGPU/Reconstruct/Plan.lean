@@ -225,13 +225,15 @@ inductive Next (program : Program) (access : Access) (g : Group) (i : Fin waves)
       Next program access g i x { x with
         regs := x.regs.setAll (op.writes (P.view g x.interval)), pc := x.pc + size
         lgkm := x.lgkm ++ [op], issued := op :: x.issued, recent := op :: x.recent }
-  /-- A scratch load may write registers that outstanding scratch loads will write. Vector memory operations
-  complete in order, so its values remain. -/
-  | reload {count dst slot size op} (active : x.finished = false)
-      (fetch : program x.pc = some (.scratchLoad count dst slot, size))
-      (clear : ∀ op ∈ x.vm, op.blocks (.scratchLoad count dst slot) = false)
-      (apart : ∀ op ∈ x.lgkm, op.hazard (.scratchLoad count dst slot) = false)
-      (effect : (Instr.scratchLoad count dst slot).effect x.regs (x.pc + size) = .memory .vm op) :
+  /-- A load may write registers that outstanding loads of its kind will write (`Pending.blocks`). Vector
+  memory operations complete in order, so its values remain. -/
+  | replace {instr size op} (active : x.finished = false)
+      (fetch : program x.pc = some (instr, size))
+      (clear : ∀ op ∈ x.vm, op.blocks instr = false) (apart : ∀ op ∈ x.lgkm, op.hazard instr = false)
+      (effect : instr.effect x.regs (x.pc + size) = .memory .vm op)
+      (allowed : op.Allowed access) (load : ∀ space, op.written space = [])
+      (reads : ∀ entry ∈ op.reads, ∀ k < op.size, P.Readable g i x op entry.1 (entry.2 + k))
+      (plain : op.isLate = false := by rfl) :
       Next program access g i x (P.push g x .vm op (x.pc + size))
   /-- A load that may also read bytes the wave stored itself. -/
   | readback {instr size queue op} (active : x.finished = false)
@@ -279,6 +281,19 @@ inductive Next (program : Program) (access : Access) (g : Group) (i : Fin waves)
       (clear : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false)
       (effect : instr.effect x.regs (x.pc + size) = .exit) :
       Next program access g i x { x with vm := [], lgkm := [], finished := true }
+
+/-- `Next.replace` for a scratch load, which reads no memory of the plan. -/
+theorem Next.reload {P : Plan Group waves} {program : Program} {access : Access} {g : Group}
+    {i : Fin waves} {x : Point} {count : Nat} {dst : VReg} {slot size : Nat} {op : Pending} (active : x.finished = false)
+    (fetch : program x.pc = some (.scratchLoad count dst slot, size))
+    (clear : ∀ op ∈ x.vm, op.blocks (.scratchLoad count dst slot) = false)
+    (apart : ∀ op ∈ x.lgkm, op.hazard (.scratchLoad count dst slot) = false)
+    (effect : (Instr.scratchLoad count dst slot).effect x.regs (x.pc + size) = .memory .vm op) :
+    P.Next program access g i x (P.push g x .vm op (x.pc + size)) := by
+  have found := effect
+  simp only [Instr.effect, Effect.memory.injEq] at found
+  obtain ⟨-, rfl⟩ := found
+  exact .replace active fetch clear apart effect ⟨nofun, nofun, nofun⟩ (fun _ => rfl) nofun
 
 /-- A byte that at most one wave writes, by plain stores. -/
 def Single (C : Cells Group waves) : Space → Nat → Prop

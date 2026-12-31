@@ -32,13 +32,20 @@ inductive Score where
   | seen (raw : Id)
   /-- Some lanes or rows do not see the key. `condition` is 0 there. -/
   | gated (raw condition : Id)
+  /-- The matrix products start at `-∞` in the lanes that do not see the key. -/
+  | started (raw : Id)
   | hidden
+
+/-- The matrix product that the score comes from. -/
+def Score.raw? : Score → Option Id
+  | .seen raw | .gated raw _ | .started raw => some raw
+  | .hidden => none
 
 def scaledTerms (target : AMDGPU.Target) (raw : Id) : List Term :=
   [.app2 (.lanes (.fmul target)) (.ref raw) scaleTerm, .app2 (.lanes (.fmul target)) scaleTerm (.ref raw)]
 
 def Score.terms (target : AMDGPU.Target) : Score → List Term
-  | .seen raw => scaledTerms target raw
+  | .seen raw | .started raw => scaledTerms target raw
   | .gated raw condition => (scaledTerms target raw).map fun scaled =>
       .app3 (.lanes .select) (.ref condition) scaled negInfTerm
   | .hidden => [negInfTerm]
@@ -50,7 +57,7 @@ def isOne (G : Graph) (terms : List Term) (id : Id) : Bool := terms.any fun term
 def differenceTerms (target : AMDGPU.Target) (score : Score) (entry top : Id) : List Term :=
   let less : Term := .app1 (.lanes (.neg target)) (.ref top)
   .app2 (.lanes (.fadd target)) (.ref entry) less :: match score with
-    | .seen raw => [.app3 (.lanes (.ffma target)) (.ref raw) scaleTerm less,
+    | .seen raw | .started raw => [.app3 (.lanes (.ffma target)) (.ref raw) scaleTerm less,
         .app3 (.lanes (.ffma target)) scaleTerm (.ref raw) less]
     | _ => []
 
@@ -138,45 +145,70 @@ def rawOk (block : Block) (target : AMDGPU.Target) (G : Graph) (shared : Shared)
   G.chainOk target (a % 16)
     (fun s => (four (nth block.kRegs (8 * (a / 16) + s)), four (nth shared.qRegs s))) (nth block.zeros a) 8 raw
 
-def scoreOk (block : Block) (target : AMDGPU.Target) (G : Graph) (shared : Shared) (a : ℕ) : Bool :=
+/-- The matrix product of every score that is not hidden passes `check`. -/
+def rawsOk (block : Block) (check : ℕ → Id → Bool) : Bool :=
+  (List.range 32).all fun a => match (block.score a).raw? with
+    | some raw => check a raw
+    | none => true
+
+/-- No matrix product of the scores `from_` to `from_ + count` starts at `-∞`. -/
+def noneStarted (block : Block) (from_ count : ℕ) : Bool :=
+  (List.range count).all fun j => match block.score (from_ + j) with
+    | .started _ => false
+    | _ => true
+
+def scoreOk (block : Block) (target : AMDGPU.Target) (G : Graph) (a : ℕ) : Bool :=
   isOne G ((block.score a).terms target) (nth block.entries a) &&
     match block.score a with
-    | .seen raw => block.rawOk target G shared a raw && (keyOf a 1).blt block.keys
-    | .gated raw _ => block.rawOk target G shared a raw
+    | .seen _ => (keyOf a 1).blt block.keys
+    | .gated .. | .started _ => true
     | .hidden => block.keys.ble (keyOf a 0)
 
-def topOk (block : Block) (target : AMDGPU.Target) (G : Graph) : Bool :=
+def leavesOk (block : Block) (target : AMDGPU.Target) (G : Graph) : Bool :=
   let leaves := G.maxLeaves target 6 block.own
   (leaves.all fun leaf => (List.range 32).any fun a => isOne G ((block.score a).terms target) leaf) &&
     (((List.range 32).all fun a => block.keys.ble (keyOf a 0) ||
       leaves.any fun leaf => isOne G ((block.score a).terms target) leaf) &&
-      (isOne G [.app3 (.lanes (.fop3 target .max3)) (.ref block.before) (lowerTerm block.own) (upperTerm block.own),
-        .app3 (.lanes (.fop3 target .max3)) (lowerTerm block.own) (upperTerm block.own) (.ref block.before)]
-        block.top && isOne G (maskTerms block.top) block.mask))
+      isOne G (maskTerms block.top) block.mask)
 
-def massOk (block : Block) (target : AMDGPU.Target) (G : Graph) : Bool :=
+def weightsOk (block : Block) (target : AMDGPU.Target) (G : Graph) : Bool :=
   ((List.range 32).all fun a => isOne G ((differenceTerms target (block.score a) (nth block.entries a)
       block.top).map (powerTerm target block.mask)) (nth block.weights a)) &&
     ((G.addends target 8 block.ownMass).isPerm block.weights &&
-      (G.matches (powerTerm target block.mask (.app2 (.lanes (.fadd target)) (.ref block.before)
-          (.app1 (.lanes (.neg target)) (.ref block.top)))) block.decay &&
-        G.matches (.app3 (.lanes (.ffma target)) (.ref block.massBefore) (.ref block.decay)
-          (.app2 (.lanes (.fadd target)) (lowerTerm block.ownMass) (upperTerm block.ownMass))) block.mass))
+      G.matches (powerTerm target block.mask (.app2 (.lanes (.fadd target)) (.ref block.before)
+        (.app1 (.lanes (.neg target)) (.ref block.top)))) block.decay)
+
+def decayedOk (block : Block) (target : AMDGPU.Target) (G : Graph) : Bool :=
+  (List.range 4).all fun n => (List.range 16).all fun g =>
+    G.matches (.app2 (.lanes (.fmul target)) (.ref (nth block.sumsBefore (16 * n + g))) (.ref block.decay))
+      (nth block.decayed (16 * n + g))
+
+/-- What a block computes from its matrix products and from the lanes of a row. No instruction shape occurs. -/
+def valuesOk (block : Block) (target : AMDGPU.Target) (G : Graph) : Bool :=
+  block.weights.length.beq 32 && (block.keys.ble 64 && ((List.range 32).all (block.scoreOk target G) &&
+    (block.leavesOk target G && (block.weightsOk target G && block.decayedOk target G))))
+
+/-! ### The shape `32 x 32 x 16` and lanes that are exchanged with `V_PERMLANE` -/
+
+def topOk (block : Block) (target : AMDGPU.Target) (G : Graph) : Bool :=
+  isOne G [.app3 (.lanes (.fop3 target .max3)) (.ref block.before) (lowerTerm block.own) (upperTerm block.own),
+    .app3 (.lanes (.fop3 target .max3)) (lowerTerm block.own) (upperTerm block.own) (.ref block.before)] block.top
+
+def massOk (block : Block) (target : AMDGPU.Target) (G : Graph) : Bool :=
+  G.matches (.app3 (.lanes (.ffma target)) (.ref block.massBefore) (.ref block.decay)
+    (.app2 (.lanes (.fadd target)) (lowerTerm block.ownMass) (upperTerm block.ownMass))) block.mass
 
 def sumsOk (block : Block) (target : AMDGPU.Target) (G : Graph) : Bool :=
   ((List.range 4).all fun s => (List.range 4).all fun r =>
     decide (G.get ((block.packed.getD s []).getD r 0) = some ⟨.lanes (.vop2 (.cvtPkBf16 target)),
       [nth block.weights (8 * s + 2 * r), nth block.weights (8 * s + 2 * r + 1)]⟩)) &&
   (List.range 4).all fun n => (List.range 16).all fun g =>
-    G.matches (.app2 (.lanes (.fmul target)) (.ref (nth block.sumsBefore (16 * n + g))) (.ref block.decay))
-        (nth block.decayed (16 * n + g)) &&
-      G.chainOk target g (fun s => (block.vRegs.getD (4 * n + s) [], block.packed.getD s []))
-        (nth block.decayed (16 * n + g)) 4 (nth block.sums (16 * n + g))
+    G.chainOk target g (fun s => (block.vRegs.getD (4 * n + s) [], block.packed.getD s []))
+      (nth block.decayed (16 * n + g)) 4 (nth block.sums (16 * n + g))
 
 def ok (block : Block) (target : AMDGPU.Target) (G : Graph) (shared : Shared) : Bool :=
-  block.weights.length.beq 32 && (block.keys.ble 64 && (block.readsOk target G shared &&
-    ((List.range 32).all (block.scoreOk target G shared) && (block.topOk target G &&
-      (block.massOk target G && block.sumsOk target G)))))
+  block.valuesOk target G && (block.readsOk target G shared && (block.rawsOk (block.rawOk target G shared) &&
+    (block.topOk target G && (block.massOk target G && (block.sumsOk target G && block.noneStarted 0 32)))))
 
 end Block
 

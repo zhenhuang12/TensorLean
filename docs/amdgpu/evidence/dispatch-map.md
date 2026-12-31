@@ -40,7 +40,7 @@
 | F2-5 | `flash_fwd_splitkv_combine_kernel`，14 G + 1 D | FlashAttention CK 后端的 `fmha_fwd_splitkv_combine` | 候选，已采集 | 同左 |
 | F2-6 | `dot_do_o`，`Clear=true`，4 G + 1 D | `mha.py` ASM 反向的首个 kernel，清零在宿主完成。CK 变长确定性反向由 `DqAccPrezeroKernel` 清零 | 候选，需组合证明 | 候选，需组合证明 |
 | F2-7 | `dot_do_o`，`Clear=false`，4 G | 同一 ASM kernel，或 Triton `_bwd_preprocess`，两者都不接收累加区 | 候选 | 候选 |
-| F2-8 | `convert_dq`，4 G | ASM `dq_convert` | 候选 | 候选 |
+| F2-8 | `convert_dq`，4 G | ASM `dq_convert`，确定性调用为 CK `FmhaBwdConvertQGradKernel` | 候选，见 [dq-convert.md](dq-convert.md) | 候选，见 [dq-convert.md](dq-convert.md) |
 | F2-9 | `dq_dk_dv_loop_seqk_parallel`，8 G + 1 D | ASM `dqdkdv`，或 Triton `bwd_kernel_fused_noncausal` | 候选 | 候选 |
 
 ### 前向 F2-1、F2-2
@@ -83,15 +83,15 @@ CK combine 的类型在 `fmha/fmha_fwd.hpp` 97-110：局部结果和 LSE 为 FP3
 `aiter.ops.mha.flash_attn_func` 的反向在 D128 BF16、无 dropout、无 bias、`deterministic=False` 时启动三个独立的 ASM kernel，划分与 PTX 相同。gfx942 门槛 `can_impl_fmha_v3_bwd` 2520/2234，gfx950 门槛 2803/2516。
 
 - 首个 kernel 计算 `rowsum(dO * O)`，不接收 `dq_accum`。`Clear=false` 的保留性质是它的框架条件。`Clear=true` 的清零由 `csrc/cpp_itfs/mha_bwd.cu` 595/628 的 `workspace_alloc(dq_acc_bytes, /*zero_init=*/true)` 完成，宿主清零按负责人裁定不计作 kernel。CK 的 `DqAccPrezeroKernel`（结论 7）与 `FmhaBwdOGradDotOKernel` 组合可以给出这两项效果，组合证明完成前该行保持 `todo`。原实例为定长，CK 的清零 kernel 只在变长模式启动，绑定时取等长序列。
-- `dqdkdv` 以 FP32 或 16 位原子加写入累加区，直接写 dK、dV。FP32 原子加的变体与原规格 `dq_accum += dQ / c` 最接近，比例因子的位置需核对。
-- `cfg_fmha_bwd_dq_convert`（`mha_bwd.cu` 332-350/450-468）把 FP32 累加区转换为 BF16。gfx950 在 16 位原子加时改用 `dq_shuffle`。
+- `dqdkdv` 以 FP32 或 16 位原子加写入累加区，直接写 dK、dV。FP32 原子加的变体与原规格 `dq_accum += dQ / c` 最接近，比例因子由该 kernel 在写入累加区之前乘上，见 [dq-convert.md](dq-convert.md)。
+- `cfg_fmha_bwd_dq_convert`（`mha_bwd.cu` 332-350/450-468）把 FP32 累加区转换为 BF16。gfx950 在 16 位原子加时改用 `dq_shuffle`。`mha.py`（`581579ab`）2795 和 2867 在 `64 < d ≤ 128` 且 `seqlen_k ≤ 256` 时对定长调用选择 16 位原子加，与两个长度是否相等无关，确定性调用也走这条路径（2811）。变长入口没有这个条件。
 
-已采集的实际分派如下。F2-8 需要 FP32 累加区，gfx950 上应选长度不等或变长的调用。
+已采集的实际分派如下。F2-8 需要 FP32 累加区，gfx950 上应选 `seqlen_k > 256` 的定长调用或变长调用。
 
 | 调用 | gfx950 | gfx942 |
 | --- | --- | --- |
-| 定长，长度相等且为 64 的倍数 | `bf16_a16_psskddv`、`dq_shuffle` | `bf16_a32_rtna_psskddv`、`dq_convert_bf16_rtna` |
-| 定长，长度不等 | `bf16_a32_psskddv`、`dq_convert_bf16` | 同上 |
+| 定长，`seqlen_k ≤ 256`（采集 256×256） | `bf16_a16_psskddv`、`dq_shuffle` | `bf16_a32_rtna_psskddv`、`dq_convert_bf16_rtna` |
+| 定长，`seqlen_k > 256`（采集 201×330） | `bf16_a32_psskddv`、`dq_convert_bf16` | 同上 |
 | 变长 | `bf16_a32_psskddv_group`、`dq_convert_bf16_group` | `bf16_a32_rtna_pssk_group`、`dq_convert_bf16_rtna_group` |
 
 Triton 路径 `interface_v2.bwd` 221/220、`varlen_bwd` 552/551 启动 `_bwd_preprocess` 和融合 kernel，dQ 直接以 BF16 写出，没有累加区，适合合并表述的 F2-7 与 F2-9，不能对应 F2-8。CK 另有 `fmha_bwd_dot_do_o`、`fmha_bwd_convert_dq`（`fmha/fmha_bwd.hpp` 505-540）。

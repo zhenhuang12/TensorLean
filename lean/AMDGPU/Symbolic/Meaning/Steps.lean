@@ -98,6 +98,8 @@ def SymOp.denote (env : Env) (G : Graph) : SymOp → Pending
   | .tload target dst offset delta =>
     .tload dst (Vector.ofFn fun lane => (G.value env offset lane).toNat + delta)
       (device target).transpose16
+  | .bload target dst offset delta =>
+    .bload ⟨dst, Vector.ofFn fun lane => (G.value env offset lane).toNat + delta, (device target).transpose8⟩
   | .deliver dst low high values => .deliver dst (laneMask env G low high)
       (values.map fun id => Vector.ofFn (G.value env id))
 
@@ -106,7 +108,7 @@ def SymOp.scalars : SymOp → List Id
   | .sload _ low high _ _ | .vload _ low high _ _ | .store low high _ _
   | .nload _ _ low high _ _ _ | .nstore _ low high _ _ _ | .rmw _ low high _ _ _
   | .deliver _ low high _ => [low, high]
-  | .tload .. => []
+  | .tload .. | .bload .. => []
 
 def SymOp.ids : SymOp → List Id
   | .sload _ low high _ _ => [low, high]
@@ -114,7 +116,7 @@ def SymOp.ids : SymOp → List Id
   | .store low high address data => low :: high :: (address.ids ++ data.map Prod.snd)
   | .nload _ _ low high address _ data | .nstore _ low high address _ data
   | .rmw _ low high address _ data => low :: high :: data :: address.ids
-  | .tload _ _ offset _ => [offset]
+  | .tload _ _ offset _ | .bload _ _ offset _ => [offset]
   | .deliver _ low high values => low :: high :: values
 
 /-- A symbolic operation describes a memory operation. -/
@@ -124,7 +126,7 @@ structure OpIs (env : Env) (G : Graph) (op : SymOp) (pending : Pending) : Prop w
   eq : op.denote env G = pending
 
 /-- These are the second and fourth words of a raw buffer resource. -/
-def RawWords (word1 word3 : Word) : Prop := word1.extractLsb' 16 16 = 0 ∧ rawFormat word3 = true
+abbrev RawWords (word1 word3 : Word) : Prop := RawResource word1 word3
 
 def Check.ids : Check → List Id
   | .raw word1 word3 => [word1, word3]
@@ -166,6 +168,7 @@ structure DestIs (env : Env) (G : Graph) (dest : Dest) (op : Pending) : Prop whe
     | .none => op.usesLds = false
     | .known known => (∀ id ∈ known.ids, id < G.size) ∧ known.denote env G = op
     | .forgotten => True
+  scratch : dest.scratch = true → ∃ first mask values, op = .deliver first mask values
 
 /-- The outstanding operations are those listed, after older ones without destination registers. -/
 def Outstanding (env : Env) (G : Graph) (older : Bool) (dests : List Dest) (ops : List Pending) : Prop :=

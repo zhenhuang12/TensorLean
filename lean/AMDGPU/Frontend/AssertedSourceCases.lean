@@ -13,6 +13,69 @@ theorem recoverSource_ok {name : String} {annotated source : List Line} {marked 
   cases found
   exact ⟨marking, rfl⟩
 
+theorem marks_expected : MarksExpected := by
+  intro name number
+  refine ⟨rfl, fun depth inside => ?_, fun line rest => ⟨fun plain => ?_, fun depth inside => ?_⟩⟩
+  · obtain ⟨depth, rfl⟩ := Nat.exists_eq_add_of_lt inside
+    rw [Nat.zero_add]; rfl
+  · simp only [marks, plain]
+    cases marks name (number + 1) 0 rest <;> rfl
+  · have assertion : (decide (depth = 0) && !startsAssert line) = false := by
+      rcases inside with starts | inside
+      · simp [starts]
+      · simp [show depth ≠ 0 by omega]
+    have whole : marks name number depth (line :: rest) = (do
+        if decide (depth = 0) && !startsAssert line then
+          return .source :: (← marks name (number + 1) 0 rest)
+        require (isComment line) s!"{name}:{number}: an assertion continues on comment lines only"
+        let text := if depth = 0 then (trimLeft (commentText line)).drop assertStart.length
+          else commentText line
+        require (depth != 0 || (trimLeft text).head? == some '(')
+          s!"{name}:{number}: TENSORLEAN_ASSERT without its arguments"
+        let (after, behind) := closing depth text
+        require ((trim behind).isEmpty) s!"{name}:{number}: text behind the assertion"
+        return (if depth = 0 then .first else .more) :: (← marks name (number + 1) after rest)) := by
+      cases depth <;> rfl
+    rw [whole, assertion]
+    dsimp only
+    rw [show "TENSORLEAN_ASSERT".length = assertStart.length from rfl]
+    generalize (if depth = 0 then (trimLeft (commentText line)).drop assertStart.length
+      else commentText line) = text
+    refine ⟨fun code => ?_, fun comment => ⟨fun first other => ?_, fun opened => ⟨fun more => ?_,
+      fun closed => ?_⟩⟩⟩
+    · rw [code]; rfl
+    · have bad : (depth != 0 || (trimLeft text).head? == some '(') = false := by simp [first, other]
+      rw [comment, bad]; rfl
+    all_goals
+      have good : (depth != 0 || (trimLeft text).head? == some '(') = true := by
+        rcases opened with inside | opened
+        · simp [show depth ≠ 0 by omega]
+        · simp [opened]
+      rw [comment, good]
+    · have bad : (trim (closing depth text).2).isEmpty = false := by
+        cases same : trim (closing depth text).2
+        · exact absurd same more
+        · rfl
+      change (require (trim (closing depth text).2).isEmpty _ >>= _) = _
+      rw [bad]; rfl
+    · change (require (trim (closing depth text).2).isEmpty _ >>= _) = _
+      rw [closed]
+      change (marks _ _ (closing depth text).1 rest >>= _) = _
+      cases marks name (number + 1) (closing depth text).1 rest <;> rfl
+
+theorem recover_complete_expected : RecoverCompleteExpected := by
+  intro name annotated
+  have whole : recoverSource name annotated =
+      (marks name 1 0 annotated).map (fun marked => (unannotated annotated marked, marked)) := by
+    unfold recoverSource
+    cases marks name 1 0 annotated <;> rfl
+  refine ⟨whole, fun message failed source => ?_⟩
+  rw [whole] at failed
+  unfold readSourceAsserts
+  cases made : marks name 1 0 annotated with
+  | error => rw [made] at failed; cases failed; rfl
+  | ok => rw [made] at failed; cases failed
+
 theorem unannotated_cons (line : Line) (mark : Mark) (lines : List Line) (marked : List Mark) :
     unannotated (line :: lines) (mark :: marked) =
       if mark = .source then line :: unannotated lines marked else unannotated lines marked := by
@@ -149,6 +212,9 @@ theorem source_line_expected : SourceLineExpected := by
 
 theorem example_lines_expected : ExampleLinesExpected := by
   unfold ExampleLinesExpected; decide +kernel
+
+theorem wrong_recovers_expected : WrongRecoversExpected := by
+  unfold WrongRecoversExpected; decide +kernel
 
 theorem wrong_copies_expected : WrongCopiesExpected := by
   unfold WrongCopiesExpected; decide +kernel

@@ -67,7 +67,7 @@ structure Applies (limit : Launch → Prop) (variant : Variant) (abi : Lowering.
 def Compiled (target : Target) (words descriptor : List Nat) (num_warps shared : Nat)
     (claim : Variant → Config → List (Option (Instr × Nat)) → Lowering.Abi → Firmware → Prop) : Prop :=
   ∃ variant ∈ reachable, ∃ config ∈ allConfigs target, config.numWarps = num_warps ∧
-  ∃ entries abi, Decode.code target words = .ok entries ∧ launchAbi descriptor shared = .ok abi ∧
+  ∃ entries abi, Decode.codeInMode target abi.mode words = .ok entries ∧ launchAbi descriptor shared = .ok abi ∧
     ∀ firmware : Firmware, claim variant config entries abi firmware
 
 /-- `property` holds of every launch that selects the code object and meets `limit`, on either

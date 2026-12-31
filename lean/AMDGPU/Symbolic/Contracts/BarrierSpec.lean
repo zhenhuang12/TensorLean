@@ -1,4 +1,4 @@
-import AMDGPU.Frontend.Decode
+import AMDGPU.Frontend.DecodeMode
 import AMDGPU.Semantics.Machine
 import AMDGPU.Symbolic.Meaning.Grids
 import AMDGPU.Symbolic.Meaning.Steps
@@ -17,17 +17,18 @@ def BarrierIssuesExpected : Prop := ∀ (program : Program) (w : Wave) (size : N
     Machine.Issue program w { w with pc := w.pc + size, status := .barrier }
 
 /-- An instruction faults if it uses a register that an outstanding operation will write. The one exception is a
-scratch load that writes registers of an earlier scratch load (`Pending.blocks`), see `MachineScratchSpec`. -/
+load that writes registers of an earlier load of its kind (`Pending.blocks`), see `RegisterUseExpected`. -/
 def UnfinishedUseFaultsExpected : Prop := ∀ (program : Program) (access : Access) (w : Wave)
     (op : Pending) (instr : Instr) (size : Nat),
   w.status = .running → program w.pc = some (instr, size) → op ∈ w.outstanding →
     op.hazard instr = true → (op ∈ w.vm → op.blocks instr = true) → w.Faulty program access
 
-/-- The symbolic step refuses such an instruction, whatever was passed since the load. -/
+/-- The symbolic step refuses such an instruction, whatever was passed since the load. It has the same
+exception. -/
 def UnfinishedUseRefusedExpected : Prop := ∀ (code : Code) (readbacks : List Nat) (decisions : List Bool)
     (p : SymPoint) (dest : Dest) (instr : Instr) (size : Nat),
   code.get p.pc = some (some (instr, size)) → dest ∈ p.vm ++ p.lgkm → dest.hazard instr = true →
-    step code readbacks decisions p = .error (.hazard p.pc)
+    (dest ∈ p.vm → dest.blocks instr = true) → step code readbacks decisions p = .error (.hazard p.pc)
 
 /-- The symbolic step passes a barrier with any operations outstanding and keeps them outstanding. It reports
 those that access LDS, and whether there may be others whose addresses are not known. -/
@@ -64,9 +65,9 @@ def LoadCrossesExpected : Prop := ∀ (Group : Type) (waves : Nat) (stores : Sto
 
 /-- The symbolic run of these words from the first one: whether the program ended, and the barriers that
 were passed with LDS operations outstanding, with their number. -/
-def runWords (target : AMDGPU.Target) (words : List Nat) (steps : Nat := 100) : 
+def runWords (target : AMDGPU.Target) (words : List Nat) (steps : Nat := 100) :
     Except Failure (Bool × List (Nat × Nat)) :=
-  match Decode.code target words with
+  match Decode.codeInMode target .standard words with
   | .error _ => .error (.undefined 0)
   | .ok entries =>
     (run (Code.ofEntries entries) [] steps [] { regs := .launch [], pc := 0 }).map fun result =>

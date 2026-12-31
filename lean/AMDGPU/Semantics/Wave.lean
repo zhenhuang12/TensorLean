@@ -387,8 +387,7 @@ source `EXEC` disables read zero. -/
 def Regs.fetch (r : Regs) (select : Dpp) (src : VReg) (lane : Fin 64) : Word :=
   if select.inRange lane && r.exec[select.source lane] then (r.vgpr src)[select.source lane] else 0
 
-/-- A raw buffer resource with byte records. The remaining fields must hold the values for which
-the ISA's raw range check applies: no stride, swizzle or thread index. -/
+/-- A raw buffer resource with byte records. -/
 structure Buffer where
   base : Nat
   records : Nat
@@ -400,10 +399,20 @@ resource. No field above them is set (CDNA3 and CDNA4 ISA, sections 9.1.4 and 9.
 def rawFormat (word3 : Word) : Bool :=
   Nat.blt 0 (word3.toNat / 2 ^ 15) && Nat.blt (word3.toNat / 2 ^ 15) 16
 
+/-- The second and fourth words of a resource for which the ISA's raw range check applies (section
+9.1.5.1) when an instruction has no index: no swizzle and no thread index. The stride, in bits 16 to
+29 of the second word, then counts neither for the address nor for the range. -/
+def RawResource (word1 word3 : Word) : Prop :=
+  word1.extractLsb' 30 2 = 0 ∧ rawFormat word3 = true
+
+instance (word1 word3 : Word) : Decidable (RawResource word1 word3) := by
+  unfold RawResource
+  infer_instance
+
 def Regs.buffer? (r : Regs) (resource : SReg) : Option Buffer :=
   let word1 := r.sgpr (resource + 1)
   let word3 := r.sgpr (resource + 3)
-  if word1.extractLsb' 16 16 = 0 ∧ rawFormat word3 = true then
+  if RawResource word1 word3 then
     some ⟨(word1.extractLsb' 0 16 ++ r.sgpr resource).toNat, (r.sgpr (resource + 2)).toNat⟩
   else none
 

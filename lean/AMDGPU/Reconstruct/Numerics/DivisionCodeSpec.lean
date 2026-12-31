@@ -15,14 +15,14 @@ def words : List Nat := [
   0x25128B42, 0xD1E20042, 0x05168742, 0xD1DE0000, 0x03CA0142]
 
 def code : List Instr :=
-  match Decode.code .gfx950 words with
+  match Decode.codeInMode .gfx950 .standard words with
   | .ok entries => entries.filterMap fun entry => entry.map Prod.fst
   | .error _ => []
 
 /-- The block decodes, and in every active lane `v0` becomes the division sequence of `1.0` by the
 old `v0`. So `ReciprocalErrorExpected` and `DivisionSpecialExpected` apply to the captured code. -/
 def CodeExpected : Prop :=
-  (Decode.code .gfx950 words).toOption.isSome ∧ code.length = 14 ∧
+  (Decode.codeInMode .gfx950 .standard words).toOption.isSome ∧ code.length = 14 ∧
   ∀ regs : Regs, ∃ after, BwdPreprocess.run code regs = some after ∧ after.exec = regs.exec ∧
     ∀ lane : Fin 64, regs.exec[lane] = true →
       (after.vgpr 0)[lane] = divisionSequence .gfx950 0x3f800000 (regs.vgpr 0)[lane]

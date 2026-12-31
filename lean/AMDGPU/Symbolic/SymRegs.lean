@@ -183,6 +183,8 @@ inductive SymOp where
   | rmw (kind : Rmw) (low high : Id) (address : Address) (delta : Nat) (data : Id)
   /-- `DS_READ_B64_TR_B16` -/
   | tload (target : AMDGPU.Target) (dst : VReg) (offset : Id) (delta : Nat)
+  /-- `DS_READ_B64_TR_B8`. -/
+  | bload (target : AMDGPU.Target) (dst : VReg) (offset : Id) (delta : Nat)
   /-- Values that are known when the operation is issued. -/
   | deliver (dst : VReg) (low high : Id) (values : List Id)
   deriving DecidableEq, Repr
@@ -430,11 +432,11 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     let shifted1 ← node (.lanes (.wide (shift64Op op) true)) [low, high, amount, zero]
     let scc ← nonzero64 shifted0 shifted1
     return .regs [.s dst shifted0, .s (dst + 1) shifted1, .scc scc] (.pc next)
-  | .saveexec .. | .flush .. | .flushCompare .. | .flushPacked ..
+  | .saveexec .. | .flush .. | .flushPacked ..
   | .flushScale .. | .flushFmas .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
-  | .madConst .. | .permlane16Swap ..
+  | .madConst ..
   | .f64 .. | .f64Scale .. | .f64Fmas .. | .cvtF32F64 .. | .cvtF64F32 .. | .vcmpLtF64 .. | .ldsLoad ..
-  | .matrixScaled .. | .unpackFp8 .. | .dsReadTr8 .. | .wideAtomic .. =>
+  | .matrixScaled .. | .unpackFp8 .. | .wideAtomic .. =>
     return .unsupported
   | .setMode _ _ _ resolved => return bif resolved then .regs [] (.pc next) else .unsupported
   | .sdwa op dst a b place => do
@@ -630,6 +632,15 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     let b ← vsrc b
     let holds ← vcmpNode op a b
     return .regs (← writeActiveMask dst mask holds) (.pc next)
+  -- A flushed denormal is no NaN, so the flush does not change this comparison.
+  | .flushCompare op dst a b => do
+    if op ≠ .unordF32 ∨ a.absolute ∨ a.negative ∨ b.absolute ∨ b.negative then return .unsupported
+    else
+      let mask ← active
+      let a ← vsrc a.source
+      let b ← vsrc b.source
+      let holds ← vcmpNode .unordF32 a b
+      return .regs (← writeActiveMask dst mask holds) (.pc next)
   | .vcndmask dst a b mask => do
     let enabled ← active
     let a ← vsrc a
@@ -718,6 +729,24 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
       let newA ← node (.lanes .select) [lower, movedB, oldA]
       let newB ← node (.lanes .select) [lower, oldB, movedA]
       return .regs [.v a mask newA, .v b mask newB] (.pc next) [.full low high]
+  | .permlane16Swap a b => do
+    if a = b then return .unsupported
+    else
+      let mask ← active
+      let (low, high) ← execMask
+      let oldA ← readV a
+      let oldB ← readV b
+      let here ← node .lane []
+      let row ← lit 16
+      let other ← node (.lanes (.bin .xor)) [here, row]
+      let movedA ← node .pickLane [other, oldA]
+      let movedB ← node .pickLane [other, oldB]
+      let rows ← lit 31
+      let position ← node (.lanes (.bin .and)) [here, rows]
+      let lower ← node (.lanes .slt) [position, row]
+      let newA ← node (.lanes .select) [lower, movedB, oldA]
+      let newB ← node (.lanes .select) [lower, oldB, movedA]
+      return .regs [.v a mask newA, .v b mask newB] (.pc next) [.full low high]
   | .mfma target shape dst a b c => do
     let (low, high) ← execMask
     let writes ← matrixWrites (.mfma target shape) shape.inputRegs shape.outputRegs dst a b c
@@ -766,6 +795,11 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     let (low, high) ← execMask
     let addr ← readV addr
     return .memory .lgkm (.tload target dst addr offset)
+      [.full low high, .aligned low high addr offset 8]
+  | .dsReadTr8 target dst addr offset => do
+    let (low, high) ← execMask
+    let addr ← readV addr
+    return .memory .lgkm (.bload target dst addr offset)
       [.full low high, .aligned low high addr offset 8]
   | .dsBpermute dst addr src offset => do
     let (low, high) ← execMask
@@ -991,6 +1025,11 @@ def SymOp.complete (view : View) : SymOp → SymM Unit
     let all ← lit 1
     let lower ← node (.readTransposed target view.lds delta false) [offset]
     let upper ← node (.readTransposed target view.lds delta true) [offset]
+    applyAll [.v dst all lower, .v (dst + 1) all upper]
+  | .bload target dst offset delta => do
+    let all ← lit 1
+    let lower ← node (.readBytes target view.lds delta false) [offset]
+    let upper ← node (.readBytes target view.lds delta true) [offset]
     applyAll [.v dst all lower, .v (dst + 1) all upper]
   | .nload form dst low high address delta old => do
     let mask ← node .laneBit [low, high]

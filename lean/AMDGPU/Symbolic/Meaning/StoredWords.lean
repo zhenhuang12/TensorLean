@@ -119,7 +119,7 @@ def ldsEventOk (G : Graph) (places : Places) (waves bytes : Nat) (storing : List
         match places.at_ offset wave lane with
         | some start => deltas.all fun delta => ((start + delta) % 4).beq 0 && (start + delta + 4).ble bytes
         | none => false
-  | .access interval (.tload _ _ offset delta) => !storing.contains interval &&
+  | .access interval (.tload _ _ offset delta) | .access interval (.bload _ _ offset delta) => !storing.contains interval &&
       (List.range waves).all fun wave => (List.range 64).all fun lane =>
         match places.at_ offset wave lane with
         | some start => ((start + delta) % 8).beq 0 && (start + delta + 8).ble bytes

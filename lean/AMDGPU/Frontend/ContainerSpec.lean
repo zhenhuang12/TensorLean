@@ -69,11 +69,12 @@ def TwoKernelMetadataExpected : Prop :=
       return all.map fun m : Metadata => (m.name, m.symbol, m.kernargBytes, m.params.length)) =
     .ok [(flushCache, flushCache ++ ".kd", 0, 0), (p.second, p.second ++ ".kd", 128, 1)]
 
-/-- The second kernel starts in a mode that flushes binary32 denormals, which the descriptor check does not
-accept. This is said at the descriptor of the kernel that was asked for. -/
+/-- Each kernel is read with its own code and descriptor. Both start in the mode that flushes binary32
+denormals. The code of the first one ends where the second one begins, 256 bytes further on. -/
 def TwoKernelReadsExpected : Prop :=
-  ∀ p ∈ twoKernels, errorOf (p.file.kernel p.second) =
-    some "byte 3436: descriptor field FLOAT_DENORM_MODE_32 is 0, expected 3"
+  ∀ p ∈ twoKernels, ∀ entry ∈ [(flushCache, 0x1e00, 64), (p.second, 0x1f00, p.words)],
+    (p.file.kernel entry.1).map (fun k => (k.name, k.address, k.words.length, k.descriptor.mode)) =
+      .ok (entry.1, entry.2.1, entry.2.2, 0x3c0)
 
 /-! ### Wrong edits -/
 
@@ -129,10 +130,12 @@ def UnsupportedSectionsExpected : Prop :=
 
 def WrongSegmentsExpected : Prop :=
   ∀ p ∈ oneKernels,
-    containerMessage p.file (programHeader 2 + 4) 4 7 = some s!"byte {p.header 7}: section .text: byte {
-      programHeader 2}: segment of address 6144 has flags 7" ∧
+    containerMessage p.file (programHeader 2 + 4) 4 4 = some s!"byte {p.header 7}: section .text: byte {
+      programHeader 2}: segment of address 6144 has flags 4" ∧
+    containerMessage p.file (programHeader 2 + 4) 4 7 =
+      some s!"byte {programHeader 2}: segment of type 1 with flags 7" ∧
     containerMessage p.file (programHeader 2) 4 3 =
-      some s!"byte {programHeader 2}: segment of type 3" ∧
+      some s!"byte {programHeader 2}: segment of type 3 with flags 5" ∧
     containerMessage p.file (programHeader 2 + 16) 8 0 =
       some s!"byte {programHeader 2}: loaded segments overlap or are out of order" ∧
     containerMessage p.file (programHeader 4 + 16) 8 (p.dynamic + 0x2010) =

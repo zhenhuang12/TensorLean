@@ -1,4 +1,10 @@
 import AMDGPU.Frontend.InstrSpec
+import AMDGPU.Frontend.Programs.AttnFwd942
+import AMDGPU.Frontend.Programs.AttnFwd950
+import AMDGPU.Frontend.Programs.BwdNoncausal942
+import AMDGPU.Frontend.Programs.BwdNoncausal950
+import AMDGPU.Frontend.Programs.BwdPreprocess942
+import AMDGPU.Frontend.Programs.BwdPreprocess950
 
 /-! The instruction table of a kernel is the decoding of its words. -/
 
@@ -105,7 +111,9 @@ theorem table_entries {target : Target} : ∀ {words : List Nat} {offset skip : 
           · rw [Nat.add_right_comm, shift]; simpa [Nat.add_right_comm] using follows
 
 theorem table_expected : TableExpected := by
-  intro target words table decoded
+  intro target words table read
+  obtain ⟨entries, decoded, read⟩ := Result.bind_ok read
+  cases read
   obtain ⟨length, _, _, first, entries⟩ := table_entries decoded
   refine ⟨length, first.imp (fun none => ?_) id, entries⟩
   exact List.length_eq_zero_iff.1 none.symm
@@ -126,19 +134,33 @@ theorem code_expected : CodeExpected := by
     List.getElem?_append_left (List.getElem?_eq_some_iff.1 found).1, found]
   rfl
 
+/-- The tally of a loaded file is that of its literal table. -/
+theorem captured_tally {file : File} {program : Loaded} (loaded : file.load = .ok program) :
+    capturedTally file = .ok (tally program.table) := by
+  unfold capturedTally
+  rw [loaded_kernel loaded]
+  change (program.kernel.code >>= _) = _
+  rw [loaded_code loaded]
+  rfl
+
+set_option Elab.async false
+set_option maxHeartbeats 8000000
+
 -- Decoding recurses once for each word, and the longest kernel has 5392.
 set_option maxRecDepth 100000
 
-set_option maxHeartbeats 4000000 in
-theorem captured_instructions_expected : CapturedInstructionsExpected := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
+theorem captured_instructions_expected : CapturedInstructionsExpected :=
+  ⟨(captured_tally Captures.attnFwd950_loaded).trans (by decide +kernel),
+    (captured_tally Captures.bwdPreprocess950_loaded).trans (by decide +kernel),
+    (captured_tally Captures.bwdNoncausal950_loaded).trans (by decide +kernel),
+    (captured_tally Captures.attnFwd942_loaded).trans (by decide +kernel),
+    (captured_tally Captures.bwdPreprocess942_loaded).trans (by decide +kernel),
+    (captured_tally Captures.bwdNoncausal942_loaded).trans (by decide +kernel)⟩
 
 theorem wrong_instructions_expected : WrongInstructionsExpected := by
-  unfold WrongInstructionsExpected capturedCode
-  simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
-  decide +kernel
+  decide_each [WrongInstructionsExpected, capturedCode]
 
 theorem wrong_target_expected : WrongTargetExpected := by
-  unfold WrongTargetExpected; decide +kernel
+  unfold WrongTargetExpected; decide_parts
 
 end AMDGPU.Frontend

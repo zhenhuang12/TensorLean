@@ -1,4 +1,5 @@
 import AMDGPU.Frontend.Decode
+import AMDGPU.Frontend.Mode
 
 /-!
 Decoding for a given `MODE` register (section 6.4). `Decode.code` gives float instructions the meaning they
@@ -9,19 +10,7 @@ every instruction, checks that all branches agree with it, and replaces the inst
 
 namespace AMDGPU.Decode
 
-/-- The `MODE` register. -/
-abbrev Mode := Nat
-
 namespace Mode
-
-/-- The mode that `Decode.code` assumes. -/
-def standard : Mode := 0x3f0
-
-/-- `COMPUTE_PGM_RSRC1` of a kernel descriptor (LLVM AMDGPU usage): `FLOAT_ROUND_MODE_32`, `_16_64`,
-`FLOAT_DENORM_MODE_32` and `_16_64` from bit 12, `ENABLE_DX10_CLAMP` in 21, `ENABLE_IEEE_MODE` in 23 and
-`FP16_OVFL` in 26. -/
-def ofDescriptor (rsrc1 : Nat) : Mode :=
-  field rsrc1 12 8 + 2 ^ 8 * field rsrc1 21 1 + 2 ^ 9 * field rsrc1 23 1 + 2 ^ 23 * field rsrc1 26 1
 
 def set (mode : Mode) (offset width value : Nat) : Mode :=
   mode - 2 ^ offset * field mode offset width + 2 ^ offset * value
@@ -56,6 +45,11 @@ def flushed : Instr → Result Instr
   | .packFp8 .. | .unpackFp8 .. => .error "FP8 conversion with flushed denormals"
   | .addDpp .. => .error "DPP addition with flushed denormals"
   | .atomic (.addF32 _) .. => .error "LDS float addition with flushed denormals"
+  -- Section 7.3 (CDNA4: 7.4): products of binary32 factors honor the mode for the factors, all others and the
+  -- addend ignore it.
+  | .matrix target form dst a b c => return match form.format with
+    | .f32 => .matrix target { form with format := .f32Flush } dst a b c
+    | _ => .matrix target form dst a b c
   | instr => return instr
 where
   zero : VSrc := .scalar (.lit 0)
@@ -103,18 +97,20 @@ def modes (mode : Mode) : List (Option (Instr × Nat)) → List Mode
   | some (.setMode offset width value _, _) :: rest => mode :: modes (mode.set offset width value) rest
   | _ :: rest => mode :: modes mode rest
 
-/-- Decode a program that starts in `mode`. Straight code has the modes of `modes` by construction, and every
-branch must reach an instruction with the mode it leaves. -/
+/-- Decode a program that starts in `mode` at word 0 or 64. Straight code has the modes of `modes` by construction, and
+every branch inside the code must reach the mode it leaves. `Kernel.checkedCode` rejects the other branches. -/
 def codeInMode (target : Target) (mode : Mode) (words : List Nat) :
     Result (List (Option (Instr × Nat))) := do
-  let entries ← code target words
+  let entries := (← code target words).entries
   let modes := modes mode entries
   let table := modes.toArray
+  -- Firmware that preloads arguments starts a wave at word 64.
+  require (table[64]?.all (· == mode)) "word 64: entered in the mode of the descriptor and in another one"
   (entries.zip modes).zipIdx.mapM fun ((entry, mode), offset) => do
     let some (instr, size) := entry | pure none
     if let some distance := distance? instr then
       let next : Int := offset + size + distance
-      require (table[next.toNat]? == some mode) s!"word {offset}: branch into another mode"
+      require (table[next.toNat]?.all (· == mode)) s!"word {offset}: branch into another mode"
     match inMode mode instr with
     | .error message => .error s!"word {offset}: {message}"
     | .ok instr => return some (instr, size)

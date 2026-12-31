@@ -90,7 +90,7 @@ theorem factor_load_deep (form : MatrixForm) (regs : Nat → Lanes Word) (rows :
   obtain ⟨format, large, _, clamp⟩ := form
   obtain ⟨rfl, bits⟩ := special
   cases format with
-  | f32 | f16 | bf16 => simp [MatrixForm.itemBits] at bits
+  | f32 | f32Flush | f16 | bf16 => simp [MatrixForm.itemBits] at bits
   | fp8 first second =>
     simp only [MatrixForm.depth, MatrixForm.perLane, MatrixForm.side, MatrixForm.inputRegs, MatrixForm.factor,
       MatrixForm.place, MatrixForm.itemBits, factorOffset, ite_true] at *
@@ -123,6 +123,7 @@ theorem factor_load_expected : FactorLoadExpected := by
     unfold MatrixForm.itemBits
     split
     · exact ⟨4, rfl, by omega⟩
+    · exact ⟨4, rfl, by omega⟩
     · exact ⟨2, rfl, by omega⟩
     · exact ⟨2, rfl, by omega⟩
     · exact ⟨1, rfl, by omega⟩
@@ -130,6 +131,7 @@ theorem factor_load_expected : FactorLoadExpected := by
     unfold MatrixForm.perLane
     unfold MatrixForm.itemBits at bits
     split at bits <;> rename_i format <;> simp only [format] at *
+    · exact ⟨1, by omega, by omega⟩
     · exact ⟨1, by omega, by omega⟩
     · obtain rfl : size = 2 := by omega
       cases form.deep

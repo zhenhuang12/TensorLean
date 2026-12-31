@@ -41,7 +41,8 @@ and atomics that return a value or whose lanes do not commute. No rule of `Plan.
 either, apart from the swap. -/
 def Rejected : Instr → Prop
   | .trap _ => True
-  | .permlane32Swap a b => a = b
+  | .permlane32Swap a b | .permlane16Swap a b => a = b
+  | .flushCompare op _ a b => op ≠ .unordF32 ∨ a.absolute ∨ a.negative ∨ b.absolute ∨ b.negative
   | .load _ _ address | .store _ _ address | .narrowLoad _ _ address | .narrowStore _ _ _ address =>
     Unplaced address
   | .atomic op result address _ _ => result ≠ none ∨ op.rmw? = none ∨ Unplaced address
@@ -49,11 +50,11 @@ def Rejected : Instr → Prop
   -- The decoder has not found the mode of the instructions that follow, and the machine faults.
   | .setMode _ _ _ resolved => resolved = false
   -- The machine has these, the symbolic run does not yet.
-  | .saveexec .. | .flush .. | .flushCompare .. | .flushPacked ..
+  | .saveexec .. | .flush .. | .flushPacked ..
   | .flushScale .. | .flushFmas .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
-  | .madConst .. | .permlane16Swap ..
+  | .madConst ..
   | .f64 .. | .f64Scale .. | .f64Fmas .. | .cvtF32F64 .. | .cvtF64F32 .. | .vcmpLtF64 .. | .ldsLoad ..
-  | .matrixScaled .. | .unpackFp8 .. | .dsReadTr8 .. | .wideAtomic .. => True
+  | .matrixScaled .. | .unpackFp8 .. | .wideAtomic .. => True
   | _ => False
 
 /-- Every other instruction has a symbolic effect. -/

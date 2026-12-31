@@ -11,8 +11,9 @@ which needs no assumption about its position. The checks are those of `Dispatch.
 * lane k of wave i runs the work-item with flat index 64 * i + k, `x` fastest,
 * EXEC holds exactly the lanes with a work-item,
 * s[0:1] is the kernarg address, preloaded arguments follow, then the workgroup position,
-* MODE holds the descriptor's values. They are those that `File.load` in `AMDGPU/Frontend` accepts: round to
-  nearest even, all denormals kept, IEEE and DX10_CLAMP.
+* MODE holds the descriptor's values: round to nearest even, all denormals kept, IEEE and DX10_CLAMP.
+  `AMDGPU/Frontend` also accepts flushed binary32 denormals and cleared IEEE and DX10_CLAMP, which this probe
+  does not start a wave with.
 
 A second kernel has a private segment. Its other registers must start as those of the first, and
 FLAT_SCRATCH must hold the base of its private words: a word stored with scratch_store_dword comes back

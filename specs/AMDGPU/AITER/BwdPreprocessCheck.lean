@@ -125,7 +125,7 @@ macro "check_program " name:ident waves:num shape:term:max target:term:max words
     each ← `(List.forall_mem_cons.mpr ⟨$(reduced wave), $each⟩)
   commands := commands ++ #[
     ← `(theorem $(part "code") : Shape.codeOk $target $words = true := by kernel_rfl),
-    ← `(theorem $(part "prologue") : prologueOk $target $words 64 (Shape.preloaded $shape) $kernargBytes = true := by
+    ← `(theorem $(part "prologue") : prologueOk $target .standard $words 64 (Shape.preloaded $shape) $kernargBytes = true := by
       kernel_rfl),
     ← `(theorem $(part "scalar") : ($events).all (Shape.scalarOk $shape $G $kernargBytes) = true := by kernel_rfl),
     ← `(theorem $name : Shape.Checks $shape $target $words $descriptor $kernargs

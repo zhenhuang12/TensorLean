@@ -139,7 +139,8 @@ theorem _root_.AMDGPU.Pending.scratch_blocks {count dst slot first : Nat} {mask 
     (fits : dst + count ≤ scratchReg) (scratch : first + values.length ≤ scratchReg ∨ scratchReg ≤ first) :
     (Pending.deliver first mask values).blocks (.scratchLoad count dst slot) = false := by
   rcases scratch with small | store
-  · simp only [Pending.blocks, fits, ite_true, List.any_eq_false, List.contains_iff_mem, Pending.vregs,
+  · simp only [Pending.blocks, Pending.loadKind?, Instr.loadKind?, fits, ite_true, Option.isSome_some, and_self,
+      List.any_eq_false, List.contains_iff_mem, Pending.vregs,
       Instr.vreads, Instr.block]
     intro reg writes reads
     obtain ⟨k, -, rfl⟩ := List.mem_map.mp reads
@@ -150,7 +151,7 @@ theorem _root_.AMDGPU.Pending.scratch_blocks {count dst slot first : Nat} {mask 
       have same : first + n = scratchReg + slot + k := same
       exact absurd (Nat.lt_of_lt_of_le (Nat.add_lt_add_left less first) small)
         (Nat.not_lt.mpr (same ▸ Nat.le_trans (Nat.le_add_right ..) (Nat.le_add_right ..)))
-  · simp [Pending.blocks, fits, Pending.vregs, store]
+  · simp [Pending.blocks, Pending.loadKind?, Instr.loadKind?, fits, Pending.vregs, store]
 
 theorem scratch_reload_expected : ScratchReloadExpected := by
   rintro program access w count dst slot size fits fetch older lgkm flat ⟨-, fault⟩
@@ -170,19 +171,5 @@ theorem scratch_overwrite_expected : ScratchOverwriteExpected := by
     scratch_load_expected program w₁ w₂ count' dst' slot' size' fits' fetch' issue'
   refine ⟨first, second, by rw [queue', queue, empty]; rfl, fun r views views' reg lane => ?_⟩
   rw [loaded', loaded, regs]
-
-theorem scratch_reload_limits_expected : ScratchReloadLimitsExpected := by
-  intro program access w instr size op running fetch hazard kind
-  refine ⟨running, ?_⟩
-  rw [fetch]
-  refine .inl ?_
-  rcases kind with ⟨member, other⟩ | member | member
-  · refine .inl ⟨op, member, ?_⟩
-    unfold Pending.blocks
-    split
-    · exact (other.elim (fun other => other _ _ _ rfl) fun other => other _ _ _ rfl).elim
-    · exact hazard
-  · exact .inr ⟨op, List.mem_append_left _ member, hazard⟩
-  · exact .inr ⟨op, List.mem_append_right _ member, hazard⟩
 
 end AMDGPU.Machine

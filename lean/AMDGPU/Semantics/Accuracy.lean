@@ -240,13 +240,18 @@ def matrixDot (target : Target) (small : Fp8Kind → FloatFormat) (format : Matr
   match format with
   | .f32 => pairs.foldl (fun sum pair => F32.addValue
       (F32.exactMul (F32.decode pair.1) (F32.decode pair.2)) (F32.decode sum)) addend
+  -- CDNA3 section 7.3 and CDNA4 section 7.4: only the factors are flushed.
+  | .f32Flush => pairs.foldl (fun sum pair => F32.addValue
+      (F32.exactMul (F32.decode (F32.flush pair.1)) (F32.decode (F32.flush pair.2))) (F32.decode sum)) addend
   | .f16 => alignedGroups .whole (products .fp16 .fp16) addend
   | .bf16 => alignedGroups .whole (products .bf16 .bf16) addend
   | .fp8 a b => alignedGroups (smallGrouping target) (products (small a) (small b)) addend
 
-/-- Matrix products of `target` follow `matrixDot`, up to the bits of a NaN. -/
+/-- Matrix products of `target` follow `matrixDot`, up to the bits of a NaN. Nothing is said of binary32 factors
+in a mode that flushes them, because no denormal factor was measured there. -/
 def AlignedMatrix (target : Target) (small : Fp8Kind → FloatFormat) : Prop :=
   ∀ (form : MatrixForm) (pairs : List (Word × Word)) (addend : Word), pairs.length = form.depth →
+    form.format ≠ .f32Flush →
     F32.decode ((device target).matrix form.format pairs addend) =
       F32.decode (matrixDot target small form.format pairs addend)
 
@@ -254,6 +259,7 @@ def AlignedMatrix (target : Target) (small : Fp8Kind → FloatFormat) : Prop :=
 of products does not become finite again. -/
 def ClampedMatrix (target : Target) (small : Fp8Kind → FloatFormat) : Prop :=
   ∀ (form : MatrixForm) (pairs : List (Word × Word)) (addend : Word), pairs.length = form.depth →
+    form.format ≠ .f32Flush →
     (F32.decode (matrixDot target small form.format pairs addend)).number?.isSome →
     F32.decode ((device target).clampedMatrix form.format pairs addend) =
       F32.decode (matrixDot target small form.format pairs addend)

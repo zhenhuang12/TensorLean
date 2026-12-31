@@ -92,7 +92,7 @@ theorem lds_shape {op : SymOp} (h : op.isGlobal = false) {touched : Touched}
       (op.denote env G).isLate = false := by
   cases op with
   | sload | deliver => cases h
-  | tload target dst offset delta =>
+  | tload target dst offset delta | bload target dst offset delta =>
     refine ⟨fun entry member => ?_, rfl, rfl, rfl, rfl⟩
     obtain ⟨lane, -, member⟩ := List.mem_flatMap.mp member
     rcases List.mem_cons.mp member with rfl | member
@@ -156,7 +156,10 @@ theorem closed_check (correct : Correct log env G) {check : Check}
       rw [← correct word3 inside.2 b found3, show (0 : Nat) = ((0 : Fin 64) : Nat) from rfl,
         read_expected, BitVec.ofNat_toNat, BitVec.setWidth_eq] at three
       refine ⟨BitVec.eq_of_toNat_eq ?_, three⟩
-      rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow, one]; rfl
+      rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow]
+      change _ / 2 ^ 30 % 2 ^ 2 = 0
+      change _ / 2 ^ 16 = 0 at one
+      omega
     · cases h
   | aligned low high offset delta align =>
     simp only [Check.ids, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp,

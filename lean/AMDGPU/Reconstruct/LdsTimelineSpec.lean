@@ -35,6 +35,14 @@ def scan : List (Use waves) → (written read : Nat) → Bool
 def check (intervals : Nat) (uses : List (Use waves)) : Bool :=
   (List.range intervals).all fun interval => scan (uses.filter (·.live interval)) 0 0
 
+/-- What the check decides, in both directions. It accepts exactly the lists in which no two entries of a common
+interval have a common byte that one of them writes. -/
+def DecisionExpected : Prop := ∀ (waves intervals : Nat) (uses : List (Use waves)),
+  check intervals uses = true ↔
+    ∀ (m n : Nat) (a b : Use waves), m < n → uses[m]? = some a → uses[n]? = some b →
+      ∀ interval < intervals, a.first ≤ interval → interval ≤ a.last → b.first ≤ interval → interval ≤ b.last →
+        a.writes = true ∨ b.writes = true → ∀ byte, ¬(a.bytes.testBit byte = true ∧ b.bytes.testBit byte = true)
+
 /-- The write to a byte in an interval. -/
 def writer (uses : List (Use waves)) (interval byte : Nat) : Option (Use waves) :=
   uses.find? fun use => use.live interval && (use.writes && use.bytes.testBit byte)
