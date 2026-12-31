@@ -4,7 +4,8 @@
 The expected instruction is built from the disassembly text alone. The Lean decoder only sees the
 code words, so an error in one of them shows as a difference. A `disassembly.txt` beside the code
 object, as in the captures, is used if there is one, because the installed LLVM may not know the
-target. Its code words must match .text. Wait states are checked as well. `--inventory` lists the opcodes and modifiers instead.
+target. Its code words must match .text. Wait states are checked as well. `--inventory` lists the
+opcodes and modifiers instead.
 """
 
 import argparse
@@ -144,6 +145,8 @@ def vsrc(text):
 
 def fsrc(text, flip=False):
     text = text.strip()
+    if wrapped := re.fullmatch(r"neg\((.*)\)", text):
+        return record(source=vsrc(wrapped[1]), negative=boolean(not flip))
     negative = bool(re.match(r"-[vs]", text))
     return record(source=vsrc(text[negative:]), negative=boolean(negative != flip))
 
@@ -219,7 +222,7 @@ VECTOR_COMPARE = {
 APPROXIMATE = {"v_exp_f32": "exp", "v_log_f32": "log", "v_rcp_f32": "rcp"}
 SHAPES = {"32x32x16": 16, "32x32x8": 16, "16x16x16": 4}
 LDS_READS = {"ds_read_b64": 2, "ds_read_b128": 4}
-LDS_WRITES = {"ds_write_b32": 1, "ds_write_b64": 2, "ds_write_b128": 4}
+LDS_WRITES = {"ds_write_b32": 1, "ds_write_b128": 4}
 # Dwords of each part and the byte stride of its offset.
 LDS_READ_PAIRS = {"ds_read2_b64": (2, 8), "ds_read2st64_b64": (2, 512)}
 LDS_WRITE_PAIRS = {"ds_write2_b32": (1, 4), "ds_write2st64_b64": (2, 512)}
@@ -231,6 +234,13 @@ def words_of(first, count, offset):
 
 def listing(items):
     return "[" + ", ".join(map(str, items)) + "]"
+
+
+def pair_half(text, upper):
+    kind, index = register(text)
+    if kind == "s":
+        return sub("VSrc.scalar", sub("SSrc.reg", index + upper))
+    return sub("VSrc.vgpr", vector(text) + upper)
 
 
 def packed(operation, operands, found):
@@ -247,7 +257,7 @@ def packed(operation, operands, found):
         if select["op_sel_hi"] != [1, 1] or any(select["neg_lo"] + select["neg_hi"]):
             raise ValueError("modifier of v_pk_mov_b32")
         halves = [
-            sub("VSrc.vgpr", vector(text) + upper)
+            pair_half(text, upper)
             for text, upper in zip(operands[1:], select["op_sel"], strict=True)
         ]
         return app("Instr.pkMov", dst, *halves)
@@ -258,12 +268,7 @@ def packed(operation, operands, found):
         return app("Instr.pk2", f"(AMDGPU.PkOp2.{operation})", dst, *sources)
 
     def half(text, upper, negative):
-        kind, index = register(text)
-        source = f"{'SSrc.reg' if kind == 's' else 'VSrc.vgpr'}"
-        value = sub(source, index + upper)
-        if kind == "s":
-            value = f"(AMDGPU.VSrc.scalar {value})"
-        return record(source=value, negative=boolean(negative))
+        return record(source=pair_half(text, upper), negative=boolean(negative))
 
     sources = [
         record(
@@ -300,7 +305,7 @@ def lds(name, target, operands, found):
     if name in ("ds_write_b16", "ds_write_b16_d16_hi"):
         upper = boolean(name.endswith("hi"))
         return app("Instr.dsWrite16", first, vector(operands[1]), upper, offset)
-    if name == "ds_write_b64" and operands[1][0] == "v":
+    if name == "ds_write_b64":
         return app("Instr.dsWrite64", first, vector(operands[1]), offset)
     if name in LDS_WRITES:
         count = LDS_WRITES[name]
@@ -489,18 +494,28 @@ def translate(name, base, encoding, this_target, target, operands, found):
     raise ValueError(f"no translation for {name}")
 
 
-def decode(target, words):
-    """Exit status and output lines of the Lean decoder."""
+def run_lean(*arguments, text):
+    """Exit status and output lines of DecodeDump.lean, with `text` in a file as last argument."""
     with tempfile.NamedTemporaryFile("w", suffix=".words") as file:
-        file.write("\n".join(f"{word:08x}" for word in words))
+        file.write(text)
         file.flush()
         command = ["lake", "env", "lean", "--run", ROOT / "tests/amdgpu/DecodeDump.lean"]
         result = subprocess.run(
-            [*command, target, file.name], cwd=ROOT / "lean", capture_output=True, text=True
+            [*command, *arguments, file.name], cwd=ROOT / "lean", capture_output=True, text=True
         )
     if result.stderr or result.returncode not in (0, 1):
         raise RuntimeError(result.stderr or result.stdout)
     return result.returncode, result.stdout.splitlines()
+
+
+def decode(target, words):
+    return run_lean("program", target, text="\n".join(f"{word:08x}" for word in words))
+
+
+def decode_cases(cases):
+    """Decoder output for each (target, words), in one run of Lean."""
+    lines = [f"{target} " + " ".join(f"{word:08x}" for word in words) for target, words in cases]
+    return run_lean("cases", text="\n".join(lines) + "\n")[1]
 
 
 def compare(code_object):
@@ -530,27 +545,47 @@ def normal(text):
     return text.replace("(", "").replace(")", "")
 
 
-def inventory(code_objects):
-    counts = collections.Counter()
+def form(text):
+    """An instruction without register numbers, constants and offsets."""
+    name, _, rest = text.partition(" ")
+    rest = re.sub(
+        r"\b([vsa])\[(\d+):(\d+)\]", lambda m: f"{m[1]}[{int(m[3]) - int(m[2]) + 1}]", rest
+    )
+    rest = re.sub(r"\b([vsa])\d+\b", r"\1", rest)
+    rest = re.sub(r"(offset\d?|bitop3):\w+", r"\1:N", rest)
+    if not name.startswith(("s_waitcnt", "s_nop")):
+        rest = re.sub(r"(?<![\w:\[.])-?(0x[0-9a-f]+|\d+(\.\d+)?)(?![\w\].])", "const", rest)
+    return f"{name} {re.sub(r'<.*>', '', rest).strip()}".strip()
+
+
+def forms(code_objects):
+    """One instruction of each form as `target words | text`, the input of test_decode_isa.py."""
+    found = {}
     for code_object in code_objects:
-        for _, _, text in disassemble(code_object):
-            name, _, rest = text.partition(" ")
-            rest = re.sub(r"\b([vsa])\[(\d+):(\d+)\]", lambda m: m[1] + f"[{int(m[3]) - int(m[2]) + 1}]", rest)
-            rest = re.sub(r"\b([vsa])\d+\b", r"\1", rest)
-            rest = re.sub(r"(offset\d?|bitop3):\w+", r"\1:N", rest)
-            if not name.startswith(("s_waitcnt", "s_nop")):
-                rest = re.sub(r"(?<![\w:\[.])-?(0x[0-9a-f]+|\d+(\.\d+)?)(?![\w\].])", "const", rest)
-            rest = re.sub(r"<.*>", "", rest)
-            counts[f"{name} {rest.strip()}"] += 1
-    for form, count in sorted(counts.items()):
-        print(f"{count:6} {form}")
+        target = target_of(code_object)
+        for _, words, text in disassemble(code_object):
+            line = f"{target} {' '.join(f'{word:08x}' for word in words)} | {text}"
+            found.setdefault((target, form(text)), re.sub(r"\s*<.*>", "", line))
+    print("\n".join(found[key] for key in sorted(found)))
+
+
+def inventory(code_objects):
+    counts = collections.Counter(
+        form(text) for code_object in code_objects for _, _, text in disassemble(code_object)
+    )
+    for name, count in sorted(counts.items()):
+        print(f"{count:6} {name}")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("code_objects", nargs="+", type=pathlib.Path)
     parser.add_argument("--inventory", action="store_true")
+    parser.add_argument("--forms", action="store_true", help="print one instance of each form")
     arguments = parser.parse_args()
+    if arguments.forms:
+        forms(arguments.code_objects)
+        return 0
     if arguments.inventory:
         inventory(arguments.code_objects)
         return 0

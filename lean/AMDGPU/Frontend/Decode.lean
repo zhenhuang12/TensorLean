@@ -116,7 +116,7 @@ def sopp (word : Nat) : Result Instr :=
     let vm := field imm 0 4 + 16 * field imm 14 2
     let lgkm := field imm 8 4
     require (field imm 4 3 == 7) "s_waitcnt with an export count"
-    require (field imm 12 2 == 0) "s_waitcnt with reserved bits"
+    require (field imm 7 1 == 0 && field imm 12 2 == 0) "s_waitcnt with reserved bits"
     if lgkm == 0 || lgkm == 15 then
       return .waitcnt (if vm = 63 then none else some vm) (lgkm == 0)
     require (vm == 63) s!"s_waitcnt vmcnt({vm}) lgkmcnt({lgkm})"
