@@ -34,6 +34,49 @@ theorem combine_keep_expected : CombineKeepExpected := by
   intro B H Dv seqlen_q numSplits state input b h i after one
   exact ⟨fun e => ite_eq_right (not_lt.mpr one), ite_eq_right (not_lt.mpr one)⟩
 
+theorem combine_magnitude_expected : CombineMagnitudeExpected := by
+  intro B H Dv seqlen_q numSplits input b i h e
+  have row := maskedRow_of_logSums (b := seqlen_q b) (n := numSplits b)
+    (fun i s => input.softmax_lseaccum b s h i) i
+  by_cases several : 1 < numSplits b
+  · refine (ite_eq_left several).trans (Eq.trans ?_ (ite_eq_left several).symm)
+    by_cases some_present : ∃ s, input.softmax_lseaccum b s h i ≠ ⊥
+    · refine (ite_eq_left ?_).trans ?_
+      · obtain ⟨s, finite⟩ := some_present
+        exact ⟨s, Finset.mem_filter.mpr ⟨Finset.mem_univ _, finite⟩⟩
+      · exact Finset.sum_congr (s₁ := Finset.univ) rfl fun s _ =>
+          congrArg (· * |input.oaccum b s h i e|) (row.softmax_eq s)
+    · refine (ite_eq_right ?_).trans ?_
+      · rintro ⟨s, member⟩
+        exact some_present ⟨s, (Finset.mem_filter.mp member).2⟩
+      · refine (Finset.sum_eq_zero fun s _ => ?_).symm
+        have absent : input.softmax_lseaccum b s h i = ⊥ :=
+          by_contra fun finite => some_present ⟨s, finite⟩
+        simp [attentionWeight, visibleMass, absent]
+  · exact (ite_eq_right several).trans (ite_eq_right several).symm
+
+theorem combine_pre_expected : CombinePreExpected := by
+  intro B H Dv seqlen_q numSplits state input
+  dsimp only [FlashAttnFwdCombine_spec]
+  compare_ranges
+
+/-- Unfolds the shared conditions of the forward launches. -/
+macro "forward_launch_conditions" : tactic =>
+  `(tactic| (
+    simp only [batchIndex, CopiesAligned, CombineSchedule, usedLength, problemLengthOf, splitCount,
+      loop, size, problemCount, cacheRows, headRatio, keyTile, tiledHeads, queryTiles, CacheShapes,
+      PageTablePlaced, SomeKeys, LoopMap, OutputMap, PlainWhenUnpacked, WindowOfBuild, buildHead,
+      LongestFirst, ForwardSchedule, ScheduleDivisors, positionProblem, positionTiles]
+    read_conditions
+    try compare_conditions))
+
+theorem combine_launch_expected : CombineLaunchExpected := by
+  intro B H Dv seqlen_q numSplits
+  refine ⟨_, rfl, rfl, fun env state input => ?_⟩
+  expand_launch
+  forward_launch_conditions
+  exact imp_iff_not_or.symm
+
 theorem combine_layout_expected : CombineLayoutExpected := by
   intro B H Dv seqlen_q numSplits
   refine ⟨_, rfl, rfl, ?_⟩
@@ -43,7 +86,7 @@ theorem combine_layout_expected : CombineLayoutExpected := by
   · reads_at 1; simp only [combineStart, batchIndex, mul_one]; rfl
   · reads_at 31; rfl
   · reads_at 32; simp only [combineStart, batchIndex, mul_one]; rfl
-  · writes_at 0; rfl
+  · writes_at 0 scaled by combine_magnitude_expected _ _ _ _ _ input b i h e; rfl
   · writes_at 1; simp only [combineStart, batchIndex, mul_one]; rfl
 
 /-! ### Forward -/
@@ -217,13 +260,34 @@ macro "partial_or_whole " env:ident b:ident : tactic =>
     · rw [ite_eq_right apart, ite_eq_right apart]
       try rfl))
 
+theorem forward_pre_expected : ForwardPreExpected := by
+  intro B Hk G D Dv Ro R2 seqlen_q seqlen_k seqlen_knew numSplits state input
+  dsimp only [FlashAttnFwdSm90_spec]
+  simp only [Nat.zero_le, true_and]
+  compare_ranges
+
+theorem forward_launch_expected : ForwardLaunchExpected := by
+  intro B Hk G D Dv Ro R2 seqlen_q seqlen_k seqlen_knew numSplits
+  refine ⟨_, rfl, rfl, fun env blockM blockN queriesPerKey chunk rowsM rowsN heads chunks state input => ?_⟩
+  expand_launch
+  iterate 9 refine and_congr (by forward_launch_conditions) ?_
+  refine and_congr ?_ (by forward_launch_conditions)
+  refine forall_congr' fun b => forall_congr' fun h => forall_congr' fun i => forall_congr' fun j =>
+    Iff.of_eq (congrArg (· = (input.keySplit b h i j : ℤ)) ?_)
+  change (if env.value "Split" ≠ 0 then _ else (0 : ℤ)) = _
+  split
+  · exact keySplit_value env (by simp [splitBlocks, exprValue]) (by simp [splitBlocks, exprValue])
+      (by simp [splitBlocks, exprValue]) rowsM rowsN heads rfl rfl chunks rfl (Nat.cast_add _ _).symm rfl
+      rfl rfl rfl
+  · rfl
+
 theorem forward_layout_expected : ForwardLayoutExpected := by
   intro B Hk G D Dv Ro R2 seqlen_q seqlen_k seqlen_knew numSplits
   refine ⟨_, rfl, rfl, ?_⟩
   intro env blockM blockN queriesPerKey chunk rowsM rowsN heads chunks state input b s h g i j r d e p c
   refine ⟨by derives_at 2; rfl, by derives_at 3; rfl, by derives_at 4; rfl, by derives_at 5; rfl,
     by passes_at 6, by passes_at 7, by passes_at 9, by passes_at 10, by passes_at 11, by passes_at 12,
-    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · derives_at 0; rfl
   · refine reads_of 1 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
     · exact rows_first_entries _ b i h e
@@ -244,14 +308,16 @@ theorem forward_layout_expected : ForwardLayoutExpected := by
   · derives_at 20; rfl
   · stores_at 1; rfl
   · stores_at 2; rfl
-  · refine reads_of 21 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ ?_) <;>
+  · refine reads_of 21 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl rfl rfl ?_ ?_) <;>
       evaluate_layout <;> partial_or_whole env b
-  · refine reads_of 22 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ ?_) <;>
+  · refine reads_of 22 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl rfl rfl ?_ ?_) <;>
       evaluate_layout <;> partial_or_whole env b
-  · refine writes_of 3 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ ?_) <;>
+  · refine writes_of 3 rfl (places_scaled_of rfl rfl (by read_entry) (by read_entry) (by read_entry) (by read_entry)
+      rfl rfl rfl ((batch_forward_magnitude_expected _ _ _ _ _ _ _ _ _ _ _ input state).1 b s h i e) ?_ ?_) <;>
       evaluate_layout <;> partial_or_whole env b
-  · refine writes_of 4 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ ?_) <;>
+  · refine writes_of 4 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl rfl rfl ?_ ?_) <;>
       evaluate_layout <;> partial_or_whole env b
+  · exact ⟨_, List.mem_of_getElem? (i := 0) rfl, rfl, rfl, rfl⟩
   · refine derives_of 23 rfl rfl (by read_entry) (by read_entry) rfl rfl ?_
     change (if env.value "Split" ≠ 0 then _ else (0 : ℤ)) = _
     split
