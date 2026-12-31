@@ -16,6 +16,7 @@ import AMDGPU.Lowering.Instr.ConversionRows
 import AMDGPU.Lowering.Instr.ConvertFloat
 import AMDGPU.Lowering.Instr.ConvertFloatSpec
 import AMDGPU.Lowering.Instr.ConvertOnce
+import AMDGPU.Lowering.Instr.ConvertSat
 import AMDGPU.Lowering.Instr.Copy
 import AMDGPU.Lowering.Instr.CopyGroups
 import AMDGPU.Lowering.Instr.Diverge
@@ -29,6 +30,7 @@ import AMDGPU.Lowering.Instr.DoubleRows
 import AMDGPU.Lowering.Instr.ElementArithmetic
 import AMDGPU.Lowering.Instr.ElementRows
 import AMDGPU.Lowering.Instr.Encodable
+import AMDGPU.Lowering.Instr.FairRow
 import AMDGPU.Lowering.Instr.FieldRows
 import AMDGPU.Lowering.Instr.FloatRows
 import AMDGPU.Lowering.Instr.Gather
@@ -76,6 +78,8 @@ import AMDGPU.Lowering.Instr.Sites
 import AMDGPU.Lowering.Instr.Spaced
 import AMDGPU.Lowering.Instr.SpacedMemory
 import AMDGPU.Lowering.Instr.Straight
+import AMDGPU.Lowering.Instr.SwapField
+import AMDGPU.Lowering.Instr.SwapLoop
 import AMDGPU.Lowering.Instr.Sync
 import AMDGPU.Lowering.Instr.TensorReduce
 import AMDGPU.Lowering.Instr.TensorRow
@@ -84,6 +88,7 @@ import AMDGPU.Lowering.Instr.Transfer
 import AMDGPU.Lowering.Instr.UnaryRows
 import AMDGPU.Lowering.Instr.VoteRows
 import AMDGPU.Lowering.Instr.Walk
+import AMDGPU.Lowering.Instr.WarpBarrier
 import AMDGPU.Lowering.Instr.WarpProduct
 import AMDGPU.Lowering.Instr.WarpProductHalf
 import AMDGPU.Lowering.Instr.WarpWords
