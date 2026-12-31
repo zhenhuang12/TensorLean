@@ -42,7 +42,7 @@ scripts/lint/                    目录、依赖、基线、清单和 ISA 静态
 - 证书的 provider 按 [官方实现](library-support.md) 命名，例如 AITER。跨库对应关系放在清单和证据里。使用原版官方构建与分派，记录主机调用产生的全部相关 kernel。中间阶段被融合时，给出真实程序中该性质的对应证明。禁止自行拆写或补写 kernel 来凑齐原阶段。
 - 依赖方向为「证书 → AMDGPU.ProofCore → 回放、符号、前端与 lowering → 具体语义 → 目标规则和共享定义」。`AMDGPU.Semantics` 只能依赖目标规则、共享数学定义和必要基础库。具体语义禁止反向依赖符号层、证书、搜索器或 SMT。目标规则间不得互相导入。共用能力提到各目标之上，通过显式参数传入。
 - 对**传递 import 闭包**做自动检查，包含 `public import` 和 umbrella。AMD 生产路径禁止引入 `PtxSem.*`、`PtxSemSemantics`、`Frontend.*`、`Reconstruct.*`、`ProofCore` 及这些根模块。PTX 禁止反向依赖 AMD。共享层禁止依赖任一后端。双端比较只在独立测试中做。CI 用故意跨界的样例验证检查器能报出依赖链。
-- 中立的 `Spec` 模块由 AMD 直接导入。预期命题写在 [Lowering/Shared](../../lean/AMDGPU/Lowering/Shared) 的 `*Spec.lean`，证明写在同名模块。gfx942 与 gfx950 的 FP8、BF8 格式及绑定名见 [FloatFormat](../../lean/AMDGPU/Lowering/FloatFormat.lean)。原 `FloatFormat.name` 对 gfx942 的 BF8 与 OCP E5M2 都返回 `e5m2`，AMD 绑定使用 `formatName`。
+- 中立的 `Spec` 模块由 AMD 直接导入。预期命题写在 [Lowering/Shared](../../lean/AMDGPU/Lowering/Shared) 的 `*Spec.lean`，证明写在同名模块。gfx942 与 gfx950 的 FP8、BF8 格式及绑定名见 [FloatFormat](../../lean/AMDGPU/Semantics/FloatFormat.lean)。原 `FloatFormat.name` 对 gfx942 的 BF8 与 OCP E5M2 都返回 `e5m2`，AMD 绑定使用 `formatName`。
 - 首先审查并复用 [KernelSpec](../../lean/Spec/SpecDefinition.lean)、[Layout](../../lean/Spec/Lowering/Layout.lean)、TensorOps 和 Numerics。现有 [Binding](../../lean/Spec/Lowering/Binding.lean)、[Lower](../../lean/Spec/Lowering/Lower.lean)、[MemSpec](../../lean/Spec/Lowering/MemSpec.lean) 绑定了 PTX 类型。抽取中立部分时保留旧 import 和定理名，并用原证书重放验证兼容。共享定义须说明其假设为何在两端都成立。
 
 允许 AMD 证书复用 `CUDA`、`CuTe` 中经传递闭包检查的中立规格。指向 PTX 执行层的间接路径仍由 lint 拒绝。证书仓 `AMDGPU.gfx942` 与 `AMDGPU.gfx950` 之间禁止互相导入，也禁止导入另一个目标的规则。把可共享的证明抽到公共模块，分别实例化。

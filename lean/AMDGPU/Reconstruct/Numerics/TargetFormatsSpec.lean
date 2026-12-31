@@ -1,4 +1,4 @@
-import AMDGPU.Lowering.FloatFormat
+import AMDGPU.Semantics.FloatFormat
 import AMDGPU.Semantics.FloatCodeSpec
 
 /-! What one byte means in the FP8 and BF8 formats of each target. -/

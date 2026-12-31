@@ -1,7 +1,6 @@
 import AMDGPU.Frontend
 import AMDGPU.Lowering.Binding
 import AMDGPU.Lowering.Descriptor
-import AMDGPU.Lowering.FloatFormat
 import AMDGPU.Lowering.Instr.Access
 import AMDGPU.Lowering.Instr.Among
 import AMDGPU.Lowering.Instr.ArithmeticRows

@@ -1,4 +1,4 @@
-import AMDGPU.Lowering.FloatFormat
+import AMDGPU.Semantics.FloatFormat
 import Spec.Numerics.FloatFormat
 import Spec.Numerics.Quant
 import Spec.Numerics.InputRange
