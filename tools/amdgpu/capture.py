@@ -331,7 +331,9 @@ def save_kernel(group, symbol, target, output):
     directory = output / digest
     if not directory.exists():
         directory.mkdir()
-        for suffix in (".hsaco", ".amdgcn", ".json", ".ttir"):
+        # Gluon kernels start from TTGIR and have no TTIR.
+        ir = ".ttir" if ".ttir" in paths else ".ttgir"
+        for suffix in (".hsaco", ".amdgcn", ".json", ir):
             shutil.copyfile(paths[suffix], directory / ("kernel" + suffix))
         llvm = Path(os.getenv("ROCM_PATH", "/opt/rocm")) / "llvm/bin"
         for command, name in [

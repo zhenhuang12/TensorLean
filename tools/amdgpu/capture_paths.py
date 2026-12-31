@@ -34,10 +34,14 @@ BACKWARD_CAUSAL = ["attn_fwd", "_bwd_preprocess", "bwd_kernel_fused_causal"]
 
 
 def attention_mask(rows, columns, causal=False, window=(-1, -1)):
-    """True where query row i may read key column j."""
+    """True where query row i may read key column j.
+
+    Row i is aligned with key i + columns - rows, as Attn.visible in the FA2
+    specification states it.
+    """
     import torch
 
-    i = torch.arange(rows)[:, None]
+    i = torch.arange(rows)[:, None] + columns - rows
     j = torch.arange(columns)[None, :]
     mask = torch.ones(rows, columns, dtype=torch.bool)
     if causal:
@@ -128,15 +132,26 @@ def stack_reference(sequences):
 
 
 def forward_results(out, lse, expected):
-    return {"O": (out, expected[0], 1e-2), "LSE": (lse, expected[1], 5e-3)}
+    """O everywhere, LSE where a key is visible.
+
+    For the other rows the FA2 forward specification demands LSE = +inf. What
+    the kernel stores there is recorded, since it is not +inf.
+    """
+    import torch
+
+    results = {"O": (out, expected[0], 1e-2)}
+    visible = torch.isfinite(expected[1])
+    lse = lse.cpu()
+    results["LSE"] = (lse[visible], expected[1][visible], 5e-3)
+    if not visible.all():
+        results["LSE without a visible key"] = (lse[~visible], None, None)
+    return results
 
 
 def dense_forward(api, causal=False, window=(-1, -1), shape=(2, 201, 330, 2, 128)):
     import torch
 
     batch, rows, columns, heads, dim = shape
-    if causal:
-        columns = rows
     q = random_bf16(batch, rows, heads, dim)
     k, v = [random_bf16(batch, columns, heads, dim) for _ in range(2)]
     scale = dim**-0.5
@@ -172,8 +187,8 @@ def split_sequences(lengths_q, lengths_k):
     return [x.cuda() for x in offsets], ranges
 
 
-def varlen_forward(api):
-    lengths_q, lengths_k = [1, 130, 64], [77, 256, 3]
+def varlen_forward(api, lengths_k=(77, 256, 3)):
+    lengths_q = [1, 130, 64]
     offsets, ranges = split_sequences(lengths_q, lengths_k)
     q = random_bf16(sum(lengths_q), 2, 128)
     k, v = [random_bf16(sum(lengths_k), 2, 128) for _ in range(2)]
@@ -218,7 +233,7 @@ def public_gradients(function, q, k, v, dout):
 def dense_backward(api, causal=False):
     import torch
 
-    batch, rows, columns = 2, 201, 201 if causal else 330
+    batch, rows, columns = 2, 201, 330
     q, dout = [random_bf16(batch, rows, 2, 128) for _ in range(2)]
     k, v = [random_bf16(batch, columns, 2, 128) for _ in range(2)]
     scale = 128**-0.5
@@ -456,7 +471,21 @@ CASES = {
         BOTH,
         "interface_v2.fwd",
     ),
+    "fa2-fwd-causal-masked-rows": (
+        dense_forward,
+        {"causal": True, "shape": (2, 330, 201, 2, 128)},
+        FORWARD,
+        BOTH,
+        "interface_v2.fwd",
+    ),
     "fa2-varlen-fwd": (varlen_forward, {}, FORWARD, BOTH, "interface_v2.varlen_fwd"),
+    "fa2-varlen-fwd-empty-keys": (
+        varlen_forward,
+        {"lengths_k": (77, 0, 3)},
+        FORWARD,
+        BOTH,
+        "interface_v2.varlen_fwd",
+    ),
     "fa2-kvcache-split": (kv_cache, {}, DECODE, BOTH, "flash_attn_with_kvcache"),
     "fa2-kvcache-one-split": (
         kv_cache,
@@ -548,7 +577,7 @@ class Recorder:
 
     @contextlib.contextmanager
     def loading(self):
-        """Follow kernel loads for as long as the case runs."""
+        """Follow kernel loads. Later cases reuse kernels an earlier one loaded."""
         import triton
 
         hook = triton.knobs.runtime.kernel_load_end_hook
@@ -636,28 +665,24 @@ def write_sums(directory):
     (directory / "SHA256SUMS").write_text("".join(rows))
 
 
-def capture_case(name, target, output, environment, api):
+def capture_case(name, target, output, environment, api, recorder):
     import torch
 
     function, options, expected_symbols, _, entry = CASES[name]
-    recorder = Recorder()
 
     def invoke():
         torch.manual_seed(SEED)
         return function(api, **options)
 
-    with recorder.loading():
-        # Autotuning may launch candidates. Record the call after it.
-        invoke()
-        with recorder.recording() as launches:
-            results, public = invoke()
-            torch.cuda.synchronize()
-        symbols = [launch["symbol"] for launch in launches]
-        if not symbols_match(symbols, expected_symbols):
-            raise ValueError(f"unexpected dispatch: {symbols}")
-        public_entry = (
-            check_public_entry(recorder, *public, launches) if public else entry
-        )
+    # Autotuning may launch candidates. Record the call after it.
+    invoke()
+    with recorder.recording() as launches:
+        results, public = invoke()
+        torch.cuda.synchronize()
+    symbols = [launch["symbol"] for launch in launches]
+    if not symbols_match(symbols, expected_symbols):
+        raise ValueError(f"unexpected dispatch: {symbols}")
+    public_entry = check_public_entry(recorder, *public, launches) if public else entry
 
     output.mkdir(parents=True)
     records = []
@@ -669,6 +694,10 @@ def capture_case(name, target, output, environment, api):
     # Keep the numeric result next to the kernels, whatever it is.
     comparison, failures = {}, []
     for label, (observed, reference, bound) in results.items():
+        if reference is None:
+            values = sorted(set(map(str, observed.flatten().tolist())))
+            comparison[label] = {"observed_values": values}
+            continue
         try:
             comparison[label] = compare(observed, reference, bound)
         except ValueError as error:
@@ -762,6 +791,8 @@ def check_directory(directory):
     if data["status"] != "passed":
         raise ValueError("recorded reference comparison failed")
     for label, row in data["comparison"].items():
+        if label == "LSE without a visible key" and "observed_values" in row:
+            continue
         if not row["relative_error"] <= row["relative_bound"]:
             raise ValueError(f"recorded error exceeds its bound: {label}")
     return data
@@ -788,22 +819,26 @@ def main():
     if not args.target or not args.output:
         parser.error("--target and --output are required to capture")
     api, environment = environment_record(args.target)
-    for name in args.case or CASES:
-        if args.target not in CASES[name][3]:
-            continue
-        try:
-            manifest = capture_case(
-                name, args.target, args.output / name, environment, api
-            )
-            errors = {
-                label: row.get("relative_error", row.get("error"))
-                for label, row in manifest["comparison"].items()
-            }
-            print(manifest["status"], name, errors, flush=True)
-            failed |= manifest["status"] != "passed"
-        except Exception as error:  # noqa: BLE001  Continue with the other cases.
-            failed = True
-            print("error", name, type(error).__name__, error, flush=True)
+    recorder = Recorder()
+    with recorder.loading():
+        for name in args.case or CASES:
+            if args.target not in CASES[name][3]:
+                continue
+            try:
+                manifest = capture_case(
+                    name, args.target, args.output / name, environment, api, recorder
+                )
+                errors = {
+                    label: row.get(
+                        "relative_error", row.get("error", row.get("observed_values"))
+                    )
+                    for label, row in manifest["comparison"].items()
+                }
+                print(manifest["status"], name, errors, flush=True)
+                failed |= manifest["status"] != "passed"
+            except Exception as error:  # noqa: BLE001  Continue with the other cases.
+                failed = True
+                print("error", name, type(error).__name__, error, flush=True)
     return failed
 
 

@@ -49,10 +49,19 @@ class ReferenceTests(unittest.TestCase):
         self.assertEqual(out[2].abs().max(), 0)
         self.assertTrue((lse[:, 2] == -self.torch.inf).all())
 
+    def test_rows_without_a_visible_key_are_reported_apart(self):
+        torch = self.torch
+        lse = torch.tensor([[1.0, 0.0]])
+        expected = [torch.ones(2, 1, 1), torch.tensor([[1.0, -torch.inf]])]
+        results = capture_paths.forward_results(expected[0], lse, expected)
+        self.assertEqual(results["LSE"][0].tolist(), [1.0])
+        apart = results["LSE without a visible key"]
+        self.assertEqual((apart[0].tolist(), apart[1]), ([0.0], None))
+
     def test_window_mask(self):
         mask = capture_paths.attention_mask(4, 6, window=(1, 0))
         rows = [[j for j in range(6) if mask[i, j]] for i in range(4)]
-        self.assertEqual(rows, [[0], [0, 1], [1, 2], [2, 3]])
+        self.assertEqual(rows, [[1, 2], [2, 3], [3, 4], [4, 5]])
 
     def test_comparison_rejects_wrong_results(self):
         torch = self.torch
