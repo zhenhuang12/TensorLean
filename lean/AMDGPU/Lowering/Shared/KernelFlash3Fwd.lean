@@ -10,19 +10,10 @@ open flash_fwd_kernel_sm90 flash_fwd_combine_kernel
 
 /-! ### Combine -/
 
-theorem combine_row {B H : ℕ} {seqlen_q numSplits : Fin B → ℕ}
-    (logSums : (b : Fin B) → Fin (numSplits b) → Tensor (WithBot ℝ) [H, seqlen_q b]) (b : Fin B)
-    (h : Fin H) (i : Fin (seqlen_q b)) :
-    MaskedRow (b := seqlen_q b) (n := numSplits b) (fun i s => logSums b s h i) i
-      (fun s => logSums b s h i ≠ ⊥) (fun s => WithBot.unbotD 0 (logSums b s h i)) := by
-  intro s
-  refine ⟨fun present => ?_, fun absent => not_not.mp absent⟩
-  obtain ⟨value, finite⟩ := WithBot.ne_bot_iff_exists.mp present
-  simp [← finite]
-
 theorem combine_expected : CombineExpected := by
   intro B H Dv seqlen_q numSplits state input b h i after present logSum several
-  have row := combine_row input.softmax_lseaccum b h i
+  have row := maskedRow_of_logSums (b := seqlen_q b) (n := numSplits b)
+    (fun i s => input.softmax_lseaccum b s h i) i
   constructor
   · intro e
     by_cases some_present : ∃ s, input.softmax_lseaccum b s h i ≠ ⊥
@@ -56,16 +47,6 @@ theorem combine_layout_expected : CombineLayoutExpected := by
   · writes_at 1; simp only [combineStart, batchIndex, mul_one]; rfl
 
 /-! ### Forward -/
-
-/-- One field of an optional record, entry by entry. -/
-theorem field_entries {α : Type} {m n : ℕ} (given : Option α) (field : α → Tensor ℝ [m, n])
-    (i : Fin m) (j : Fin n) :
-    (given.map field).entries i j = given.map fun record => field record i j := by
-  cases given <;> rfl
-
-theorem field_entries₁ {α : Type} {n : ℕ} (given : Option α) (field : α → Tensor ℕ [n]) (i : Fin n) :
-    (given.map field).entries i = given.map fun record => field record i := by
-  cases given <;> rfl
 
 theorem forward_state_expected : ForwardStateExpected := fun _ _ _ _ _ _ _ _ _ _ _ _ _ => rfl
 
@@ -224,15 +205,6 @@ theorem keySplit_value {causal isLocal packed blockM blockN perKey left right ch
   · simp only [visits, not_lt.mp visits, ite_true, false_and, ite_false, lt_irrefl]
 
 end KeySplit
-
-theorem flag_iff (p : Prop) [Decidable p] : (if p then (1 : ℤ) else 0) ≠ 0 ↔ p := by
-  split <;> simp [*]
-
-theorem ite_iff_congr {α : Type} {p q : Prop} [Decidable p] [Decidable q] (same : p ↔ q) (x y : α) :
-    (if p then x else y) = if q then x else y := by
-  by_cases holds : q
-  · rw [ite_eq_left (same.mpr holds), ite_eq_left holds]
-  · rw [ite_eq_right (mt same.mp holds), ite_eq_right holds]
 
 /-- Replaces the source's test for splits stored apart by `StoresPartial`, and decides it. -/
 macro "partial_or_whole " env:ident b:ident : tactic =>

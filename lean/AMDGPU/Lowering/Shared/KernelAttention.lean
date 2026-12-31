@@ -52,6 +52,16 @@ theorem MaskedRow.logsumexp_eq (row : MaskedRow x i sees score) :
   · rw [ite_eq_right some_seen]
     exact bottom fun j => (row j).2 fun seen => some_seen ⟨j, seen⟩
 
+theorem MaskedRow.logsumexp_top (row : MaskedRow x i sees score) {keys : Finset (Fin n)}
+    (same : keys.Nonempty ↔ ∃ j, sees j) :
+    (if keys.Nonempty then
+      ((WithBot.unbotD 0 ((Tensor.logsumexp x : Tensor (WithBot ℝ) [b]) i) : ℝ) : WithTop ℝ)
+    else ⊤) = attentionLogSumTop sees score := by
+  rw [row.logsumexp_eq, attentionLogSum, attentionLogSumTop]
+  by_cases some_seen : ∃ j, sees j
+  · rw [ite_eq_left (same.mpr some_seen), ite_eq_left some_seen, ite_eq_left some_seen, WithBot.unbotD_coe]
+  · rw [ite_eq_right (mt same.mp some_seen), ite_eq_right some_seen]
+
 theorem MaskedRow.nonempty_iff (row : MaskedRow x i sees score) :
     (∃ j, x i j ≠ ⊥) ↔ ∃ j, sees j := by
   refine exists_congr fun j => ?_
@@ -60,6 +70,14 @@ theorem MaskedRow.nonempty_iff (row : MaskedRow x i sees score) :
   · simp [(row j).2 seen, seen]
 
 end MaskedRow
+
+/-- A row of log-sum-exps masks its entries at `-∞`. -/
+theorem maskedRow_of_logSums {b n : ℕ} (x : Tensor (WithBot ℝ) [b, n]) (i : Fin b) :
+    MaskedRow x i (fun j => x i j ≠ ⊥) (fun j => WithBot.unbotD 0 (x i j)) := by
+  intro j
+  refine ⟨fun present => ?_, fun absent => not_not.mp absent⟩
+  obtain ⟨value, finite⟩ := WithBot.ne_bot_iff_exists.mp present
+  simp [← finite]
 
 /-- The query heads that read one key-value head, in either numbering. -/
 theorem sum_heads {Hk G : ℕ} (g : Fin Hk) (f : Fin (Hk * G) → ℝ) :
@@ -89,5 +107,15 @@ theorem optional_entries {m n : ℕ} (tensor : Option (Tensor ℝ [m, n])) (i : 
 theorem optional_entries₃ {α : Type} {l m n : ℕ} (tensor : Option (Tensor α [l, m, n])) (i : Fin l)
     (j : Fin m) (k : Fin n) : tensor.entries i j k = tensor.map fun given => given i j k := by
   cases tensor <;> rfl
+
+/-- One field of an optional record, entry by entry. -/
+theorem field_entries {α : Type} {m n : ℕ} (given : Option α) (field : α → Tensor ℝ [m, n])
+    (i : Fin m) (j : Fin n) :
+    (given.map field).entries i j = given.map fun record => field record i j := by
+  cases given <;> rfl
+
+theorem field_entries₁ {α : Type} {n : ℕ} (given : Option α) (field : α → Tensor ℕ [n]) (i : Fin n) :
+    (given.map field).entries i = given.map fun record => field record i := by
+  cases given <;> rfl
 
 end AMDGPU.Shared

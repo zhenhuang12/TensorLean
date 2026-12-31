@@ -28,4 +28,9 @@ open Classical in
 def attentionLogSum {n : ℕ} (sees : Fin n → Prop) (score : Fin n → ℝ) : WithBot ℝ :=
   if ∃ j, sees j then ((Real.log (∑ j, visibleMass sees score j) : ℝ) : WithBot ℝ) else ⊥
 
+open Classical in
+/-- The same log-sum-exp, with `+∞` for a row that sees nothing, as some kernels store it. -/
+def attentionLogSumTop {n : ℕ} (sees : Fin n → Prop) (score : Fin n → ℝ) : WithTop ℝ :=
+  if ∃ j, sees j then ((Real.log (∑ j, visibleMass sees score j) : ℝ) : WithTop ℝ) else ⊤
+
 end AMDGPU.Shared

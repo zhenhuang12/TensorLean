@@ -11,6 +11,16 @@ namespace AMDGPU.Shared
 
 open Spec Spec.Layout
 
+/-- A condition of the source, stored as `1` or `0`, tested again. -/
+theorem flag_iff (p : Prop) [Decidable p] : (if p then (1 : ℤ) else 0) ≠ 0 ↔ p := by
+  split <;> simp [*]
+
+theorem ite_iff_congr {α : Type} {p q : Prop} [Decidable p] [Decidable q] (same : p ↔ q) (x y : α) :
+    (if p then x else y) = if q then x else y := by
+  by_cases holds : q
+  · rw [ite_eq_left (same.mpr holds), ite_eq_left holds]
+  · rw [ite_eq_right (mt same.mp holds), ite_eq_right holds]
+
 theorem entryAt?_dim {α : Type} {size : ℕ} {rest : Fin size → Shape}
     (x : (Shape.dim size rest).Tensor α) (i : Fin size) (index : List ℕ) :
     entryAt? (.dim size rest) x (i.val :: index) = entryAt? (rest i) (x i) index := by
