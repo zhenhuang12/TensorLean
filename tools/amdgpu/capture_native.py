@@ -1,8 +1,12 @@
-"""Capture official AITER kernels that are launched outside Triton.
+"""Capture official AMD kernels that are launched outside Triton.
 
-These are the assembly attention kernels and the HIP kernels of AITER. Each case
-runs in its own process, so that the HIP runtime writes its code objects and its
-launch log to a fresh directory. The kernels and their hosts stay unmodified.
+These are the assembly attention kernels and the HIP kernels of AITER, and the
+Composable Kernel (CK) backend of FlashAttention. Each case runs in its own
+process, so that the HIP runtime writes its code objects and its launch log to a
+fresh directory. The kernels and their hosts stay unmodified.
+
+The ck-* cases need the CK build of the pinned FlashAttention in the environment.
+They run only when named with --case.
 
     capture_native.py --target gfx950 --output DIR [--case NAME ...]
     capture_native.py --check DIR
@@ -39,6 +43,9 @@ BACKWARD = [
     "aiter::fmha_bwd_hd128_bf16",
     "aiter::fmha_bwd_hd128_dq_",
 ]
+
+
+FLASH_ATTENTION = "928cdea0aaa96ea99a366109cc64d4207a69b84d"
 
 
 # Cases. Each function returns {output: (observed, expected, relative bound)}.
@@ -124,7 +131,16 @@ def hyper_connection_norm():
     }
 
 
-# name: (function, options, expected symbol prefixes, entry point)
+def ck_kv_cache(**options):
+    """Decode through FlashAttention, where the caller chooses the split count."""
+    function = importlib.import_module("flash_attn").flash_attn_with_kvcache
+    results, _ = capture_paths.kv_cache(None, function=function, **options)
+    return results
+
+
+CK_DECODE = ["ck_tile::FmhaFwdSplitKVKernel<", "ck_tile::FmhaFwdSplitKVCombineKernel<"]
+CK_ENTRY = "flash_attn.flash_attn_with_kvcache"
+# name: (function, options, part of each expected kernel name, entry point)
 CASES = {
     "asm-bwd": (
         dense_attention,
@@ -162,6 +178,30 @@ CASES = {
         ["void aiter::mhc_pre_gemm_sqrsum_kernel<"],
         "aiter.ops.mhc.mhc_pre_gemm_sqrsum",
     ),
+    "ck-splitkv": (
+        ck_kv_cache,
+        {"batch": 2, "columns": 1024, "num_splits": 4},
+        CK_DECODE,
+        CK_ENTRY,
+    ),
+    "ck-splitkv-one-split": (
+        ck_kv_cache,
+        {"batch": 2, "columns": 1024, "num_splits": 1},
+        CK_DECODE,
+        CK_ENTRY,
+    ),
+    "ck-splitkv-empty-keys": (
+        ck_kv_cache,
+        {"batch": 2, "columns": 1024, "num_splits": 8, "used": [1000, 0]},
+        CK_DECODE,
+        CK_ENTRY,
+    ),
+    "ck-splitkv-append": (
+        ck_kv_cache,
+        {"batch": 2, "columns": 1024, "append": 3, "num_splits": 8},
+        ["ck_tile::FmhaFwdAppendKVKernel<", *CK_DECODE],
+        CK_ENTRY,
+    ),
 }
 
 
@@ -169,11 +209,18 @@ CASES = {
 
 
 def is_official(name):
-    return name.removeprefix("void ").startswith("aiter::")
+    # CK kernel names start with a templated return type.
+    return "aiter::" in name or "ck_tile::" in name
+
+
+def dispatch_matches(names, expected):
+    return len(names) == len(expected) and all(
+        part in name for name, part in zip(names, expected)
+    )
 
 
 def parse_launches(log):
-    """AITER launches with their sizes and arguments, in order.
+    """AITER and CK launches with their sizes and arguments, in order.
 
     AMD_LOG_LEVEL=4 prints the launch call, one line per argument, then the
     kernel name. Launches by PyTorch or the runtime itself are left out.
@@ -340,11 +387,9 @@ def inspect_object(folder, launch, target, isa):
 # Capture.
 
 
-def checkout_record(revision):
+def checkout_record(package, ck_path, revision):
     """Host code, HIP sources and assembly objects must equal the revision."""
-    import aiter
-
-    root = Path(aiter.__file__).resolve().parents[1]
+    root = Path(importlib.import_module(package).__file__).resolve().parents[1]
 
     def git(folder, *arguments):
         return subprocess.check_output(
@@ -352,13 +397,13 @@ def checkout_record(revision):
         ).strip()
 
     if git(root, "rev-parse", "HEAD") != revision:
-        raise ValueError("unexpected AITER checkout")
-    ck = root / "3rdparty/composable_kernel"
+        raise ValueError(f"unexpected {package} checkout")
+    ck = root / ck_path
     changes = git(
         root, "status", "--porcelain", "-uno", "--", ".", f":!{ck.relative_to(root)}"
     )
     if changes:
-        raise ValueError(f"modified AITER checkout: {changes}")
+        raise ValueError(f"modified {package} checkout: {changes}")
     return {
         "composable_kernel_revision": git(ck, "rev-parse", "HEAD"),
         "composable_kernel_changes": git(ck, "status", "--porcelain", "-uno"),
@@ -391,7 +436,21 @@ def run_case(name, target, result_path):
     function, options, _, entry = CASES[name]
     _, environment = capture_paths.environment_record(target)
     environment.pop("triton")
-    checkout = checkout_record(environment["revision"])
+    if entry == CK_ENTRY:
+        for field in ("source_sha256", "source_trees"):
+            environment.pop(field)
+        environment["repository"] = "Dao-AILab/flash-attention"
+        environment["revision"] = FLASH_ATTENTION
+        environment["revision_method"] = "git-head"
+        checkout = checkout_record(
+            "flash_attn", "csrc/composable_kernel", FLASH_ATTENTION
+        )
+        extension = importlib.import_module("flash_attn_2_cuda").__file__
+        checkout["extension_sha256"] = sha256(Path(extension))
+    else:
+        checkout = checkout_record(
+            "aiter", "3rdparty/composable_kernel", environment["revision"]
+        )
 
     def invoke():
         torch.manual_seed(SEED)
@@ -419,7 +478,7 @@ def run_case(name, target, result_path):
     manifest = {
         **environment,
         **checkout,
-        "backend": "assembly or HIP",
+        "backend": "CK" if entry == CK_ENTRY else "assembly or HIP",
         "utc": datetime.now(timezone.utc).isoformat(),
         "case": name,
         "entry": entry,
@@ -454,7 +513,7 @@ def capture_case(name, target, output):
             raise ValueError(f"expected one marked launch log, found {len(marked)}")
         launches = parse_launches(recorded_log(marked[0]))
         names = [launch["name"] for launch in launches]
-        if not capture_paths.symbols_match(names, CASES[name][2]):
+        if not dispatch_matches(names, CASES[name][2]):
             raise ValueError(f"unexpected dispatch: {names}")
 
         output.mkdir(parents=True)
@@ -486,12 +545,12 @@ def check_directory(directory):
 
     capture_paths.check_sums(directory)
     data = json.loads((directory / "capture.json").read_text())
-    _, _, prefixes, entry = CASES[data["case"]]
+    _, _, expected, entry = CASES[data["case"]]
     if data["entry"] != entry or data["target_id"].split(":")[0] != data["target"]:
         raise ValueError("unexpected target or entry")
     if data["revision_method"] != "git-head":
         raise ValueError("AITER revision is not verified")
-    if not capture_paths.symbols_match([x["name"] for x in data["launches"]], prefixes):
+    if not dispatch_matches([x["name"] for x in data["launches"]], expected):
         raise ValueError("missing or unexpected dispatch")
     isa = InstructionIndex(data["target"])
     for launch in data["launches"]:
@@ -518,7 +577,8 @@ def main():
     if args.run:
         return run_case(args.run, args.target, args.output)
     failed = False
-    for name in args.case or CASES:
+    default = [name for name in CASES if CASES[name][3] != CK_ENTRY]
+    for name in args.case or default:
         try:
             failed |= capture_case(name, args.target, args.output / name)
         except (OSError, ValueError, subprocess.CalledProcessError) as error:

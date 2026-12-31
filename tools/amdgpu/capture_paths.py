@@ -290,12 +290,25 @@ def varlen_backward(api):
     return results, (public, [out, *grads])
 
 
-def kv_cache(api, batch=1, heads=2, columns=4096, append=0):
-    """Decode through the public function, which picks the split count itself."""
+def kv_cache(
+    api,
+    batch=1,
+    heads=2,
+    columns=4096,
+    append=0,
+    used=None,
+    function=None,
+    **arguments,
+):
+    """Decode through a public function with the interface of FlashAttention.
+
+    AITER picks the split count itself. used overrides the filled cache lengths.
+    """
     import torch
 
     rows = 5
-    used = [columns - append - 7 * b for b in range(batch)]
+    used = used or [columns - append - 7 * b for b in range(batch)]
+    function = function or aiter("attention.mha").flash_attn_with_kvcache
     q = random_bf16(batch, rows, heads, 128)
     k_cache, v_cache = [random_bf16(batch, columns, heads, 128) for _ in range(2)]
     k = random_bf16(batch, append, heads, 128) if append else None
@@ -311,11 +324,12 @@ def kv_cache(api, batch=1, heads=2, columns=4096, append=0):
         expected.append(
             attention_reference(q[b], keys[b, :stop], values[b, :stop], mask, scale)
         )
-    out, lse = aiter("attention.mha").flash_attn_with_kvcache(
+    out, lse = function(
         *(q, k_cache, v_cache, k, v),
         cache_seqlens=torch.tensor(used, device="cuda", dtype=torch.int32),
         causal=False,
         return_softmax_lse=True,
+        **arguments,
     )
     results = forward_results(out, lse, [torch.stack(p) for p in zip(*expected)])
     results["K cache"] = (k_cache, keys, 0.0)

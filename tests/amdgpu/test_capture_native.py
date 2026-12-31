@@ -51,6 +51,17 @@ class LaunchLogTests(unittest.TestCase):
             [("dQ_acc", 0), ("ptr_seqstart_q", None)],
         )
 
+    def test_official_names_and_dispatch_order(self):
+        split = (
+            "std::enable_if<true, void>::type ck_tile::kentry<ck_tile::Split<1>>(int)"
+        )
+        self.assertTrue(capture_native.is_official(split))
+        self.assertFalse(capture_native.is_official("void at::native::reduce(int)"))
+        matches = capture_native.dispatch_matches
+        self.assertTrue(matches([split], ["ck_tile::Split<"]))
+        self.assertFalse(matches([split, split], ["ck_tile::Split<"]))
+        self.assertFalse(matches([split], ["ck_tile::Combine<"]))
+
     def test_only_the_marked_part_of_the_log_counts(self):
         mark = ":3:hip_memory.cpp :1 : 1 us: [pid:1 tid: 0x2] hipMemGetInfo ( 0x7f ) \n"
         self.assertEqual(
