@@ -14,9 +14,7 @@ def LdsFree (issued : Fin 4 → List (Nat × Pending)) : Prop :=
   (∀ i j, i ≠ j → ∀ a ∈ issued i, ∀ b ∈ issued j, a.1 = b.1 → Meet a.2 b.2 →
     a.2 = b.2 ∧ i.val % 2 = j.val % 2 ∧ a.2.reads = []) ∧
   (∀ i, (issued i).Pairwise fun a b => a.1 = b.1 → ¬Meet a.2 b.2) ∧
-  ∀ i, ∀ entry ∈ issued i,
-    (∀ read ∈ entry.2.reads, read.1 = .lds → read.2 % entry.2.size = 0 ∧ read.2 + entry.2.size ≤ ldsSize) ∧
-    ∀ store ∈ entry.2.stores .lds, store.1 % entry.2.size = 0 ∧ store.1 + entry.2.size ≤ ldsSize
+  ∀ i, ∀ entry ∈ issued i, Tidy ldsSize entry.2
 
 variable {env : Fin 4 → Env}
 

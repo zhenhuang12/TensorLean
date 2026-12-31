@@ -55,25 +55,23 @@ theorem queriesExit_ends : queriesExit.1.continuesAt (fresh 3474) = true := by k
 
 /-! ### The waves -/
 
-variable {Group : Type} {waves : Nat} {P : Plan Group waves} {access : Access} {g : Group} {i : Fin waves} {env : Env}
-
-theorem of_entries : code.Of (Decode.program entries) := code_eq ▸ Code.of_entries entries
+variable {next : Point → Point → Prop} {holds : Env → Graph → Event → Prop} {fits : Env → Prop} {env : Env}
 
 /-- A run from the first instruction to the program end. -/
 theorem straight {decisions : List Bool} {stops : List Nat} {last : SymPoint × List Event}
-    (memory : env.Matches P g) (ran : run code stops 10000 decisions (fresh 64) = .ok last)
-    (holds : ∀ event ∈ last.2, event.Holds P access g i env last.1.regs.graph) :
-    Reaches P (Decode.program entries) access g i (fresh 64) env (operations env last.1.regs.graph last.2) last.1
+    (sound : RunsBy code next holds fits) (memory : fits env) (ran : run code stops 10000 decisions (fresh 64) = .ok last)
+    (valid : ∀ event ∈ last.2, holds env last.1.regs.graph event) :
+    ReachesBy next (fresh 64) env (operations env last.1.regs.graph last.2) last.1
       env :=
-  Reaches.of_run of_entries memory ran rfl holds
+  ReachesBy.of_run sound memory ran rfl valid
 
 /-- What a wave with keys and without queries leaves to prove. -/
-structure KeysObligations (P : Plan Group waves) (access : Access) (g : Group) (i : Fin waves) (env : Env) : Prop where
-  enter : ∀ event ∈ enter.2, event.Holds P access g i env enter.1.regs.graph
+structure KeysObligations (holds : Env → Graph → Event → Prop) (env : Env) : Prop where
+  enter : ∀ event ∈ enter.2, holds env enter.1.regs.graph event
   again₁ : ∀ k < trips (head₁ env) 91 9, ∀ event ∈ again₁.2, event.isDecision = false →
-    event.Holds P access g i (again₁.1.iterate (head₁ env) k) again₁.1.regs.graph
-  exit₁ : ∀ event ∈ exit₁.2, event.isDecision = false → event.Holds P access g i (last₁ env) exit₁.1.regs.graph
-  leave : ∀ event ∈ keysOnly.2, event.Holds P access g i (middle env) keysOnly.1.regs.graph
+    holds (again₁.1.iterate (head₁ env) k) again₁.1.regs.graph event
+  exit₁ : ∀ event ∈ exit₁.2, event.isDecision = false → holds (last₁ env) exit₁.1.regs.graph event
+  leave : ∀ event ∈ keysOnly.2, holds (middle env) keysOnly.1.regs.graph event
 
 def keysIssued (env : Env) : List (Nat × Pending) :=
   operations env enter.1.regs.graph enter.2 ++
@@ -82,18 +80,18 @@ def keysIssued (env : Env) : List (Nat × Pending) :=
     operations (last₁ env) exit₁.1.regs.graph exit₁.2) ++
   operations (middle env) keysOnly.1.regs.graph keysOnly.2)
 
-theorem keysWave (memory : env.Matches P g) (holds : KeysObligations P access g i env) :
-    Reaches P (Decode.program entries) access g i (fresh 64) env (keysIssued env) keysOnly.1
+theorem keysWave (sound : RunsBy code next holds fits) (memory : fits env) (obligations : KeysObligations holds env) :
+    ReachesBy next (fresh 64) env (keysIssued env) keysOnly.1
       (middle env) := by
-  have memory₁ : (head₁ env).Matches P g := memory.after _
-  have memory₂ : (last₁ env).Matches P g := memory₁.iterate _ _
-  have memory₃ : (middle env).Matches P g := memory₂.after _
-  have run₁ := Reaches.segment (head := entry₁) of_entries memory enter_ran rfl holds.enter enter_ends
+  have memory₁ : fits (head₁ env) := sound.after _ memory
+  have memory₂ : fits (last₁ env) := sound.iterate _ _ memory₁
+  have memory₃ : fits (middle env) := sound.after _ memory₂
+  have run₁ := ReachesBy.segment (head := entry₁) sound memory enter_ran rfl obligations.enter enter_ends
     (launch_values _)
-  have loop₁ := Reaches.counted (next := fresh 1917) (counter := 91) (bound := 9) of_entries memory₁ rfl rfl
+  have loop₁ := ReachesBy.counted (after := fresh 1917) (counter := 91) (bound := 9) sound memory₁ rfl rfl
     again₁_ran exit₁_ran firstAgain₁_ran firstExit₁_ran firstAgain₁_same firstExit₁_same again₁_ends
-    firstAgain₁_ends rfl exit₁_ends firstExit₁_ends counts₁ again₁_test exit₁_test holds.again₁ holds.exit₁
-  exact run₁.trans (loop₁.trans (Reaches.of_run of_entries memory₃ keysOnly_ran rfl holds.leave))
+    firstAgain₁_ends rfl exit₁_ends firstExit₁_ends counts₁ again₁_test exit₁_test obligations.again₁ obligations.exit₁
+  exact run₁.trans (loop₁.trans (ReachesBy.of_run sound memory₃ keysOnly_ran rfl obligations.leave))
 
 /-- The environments of a wave with queries and without keys. -/
 def queriesHead (env : Env) : Env := queriesOnly.1.after env
@@ -101,14 +99,13 @@ def queriesLast (env : Env) : Env := again₂.1.iterate (queriesHead env) (trips
 def queriesFinal (env : Env) : Env := exit₂.1.after (queriesLast env)
 
 /-- What a wave with queries and without keys leaves to prove. -/
-structure QueriesObligations (P : Plan Group waves) (access : Access) (g : Group) (i : Fin waves) (env : Env) :
-    Prop where
-  enter : ∀ event ∈ queriesOnly.2, event.Holds P access g i env queriesOnly.1.regs.graph
+structure QueriesObligations (holds : Env → Graph → Event → Prop) (env : Env) : Prop where
+  enter : ∀ event ∈ queriesOnly.2, holds env queriesOnly.1.regs.graph event
   again₂ : ∀ k < trips (queriesHead env) 28 13, ∀ event ∈ again₂.2, event.isDecision = false →
-    event.Holds P access g i (again₂.1.iterate (queriesHead env) k) again₂.1.regs.graph
+    holds (again₂.1.iterate (queriesHead env) k) again₂.1.regs.graph event
   exit₂ : ∀ event ∈ exit₂.2, event.isDecision = false →
-    event.Holds P access g i (queriesLast env) exit₂.1.regs.graph
-  leave : ∀ event ∈ leave.2, event.Holds P access g i (queriesFinal env) leave.1.regs.graph
+    holds (queriesLast env) exit₂.1.regs.graph event
+  leave : ∀ event ∈ leave.2, holds (queriesFinal env) leave.1.regs.graph event
 
 def queriesIssued (env : Env) : List (Nat × Pending) :=
   operations env queriesOnly.1.regs.graph queriesOnly.2 ++
@@ -117,16 +114,17 @@ def queriesIssued (env : Env) : List (Nat × Pending) :=
     operations (queriesLast env) exit₂.1.regs.graph exit₂.2) ++
   operations (queriesFinal env) leave.1.regs.graph leave.2)
 
-theorem queriesWave (memory : env.Matches P g) (holds : QueriesObligations P access g i env) :
-    Reaches P (Decode.program entries) access g i (fresh 64) env (queriesIssued env) leave.1 (queriesFinal env) := by
-  have memory₁ : (queriesHead env).Matches P g := memory.after _
-  have memory₂ : (queriesLast env).Matches P g := memory₁.iterate _ _
-  have memory₃ : (queriesFinal env).Matches P g := memory₂.after _
-  have run₁ := Reaches.segment (head := entryQueries) of_entries memory queriesOnly_ran rfl holds.enter
+theorem queriesWave (sound : RunsBy code next holds fits) (memory : fits env)
+    (obligations : QueriesObligations holds env) :
+    ReachesBy next (fresh 64) env (queriesIssued env) leave.1 (queriesFinal env) := by
+  have memory₁ : fits (queriesHead env) := sound.after _ memory
+  have memory₂ : fits (queriesLast env) := sound.iterate _ _ memory₁
+  have memory₃ : fits (queriesFinal env) := sound.after _ memory₂
+  have run₁ := ReachesBy.segment (head := entryQueries) sound memory queriesOnly_ran rfl obligations.enter
     queriesOnly_ends (launch_values _)
-  have loop₂ := Reaches.counted (next := fresh 3474) (counter := 28) (bound := 13) of_entries memory₁ rfl rfl
+  have loop₂ := ReachesBy.counted (after := fresh 3474) (counter := 28) (bound := 13) sound memory₁ rfl rfl
     again₂_ran exit₂_ran queriesAgain_ran queriesExit_ran queriesAgain_same queriesExit_same again₂_ends
-    queriesAgain_ends rfl exit₂_ends queriesExit_ends counts₂ again₂_test exit₂_test holds.again₂ holds.exit₂
-  exact run₁.trans (loop₂.trans (Reaches.of_run of_entries memory₃ leave_ran rfl holds.leave))
+    queriesAgain_ends rfl exit₂_ends queriesExit_ends counts₂ again₂_test exit₂_test obligations.again₂ obligations.exit₂
+  exact run₁.trans (loop₂.trans (ReachesBy.of_run sound memory₃ leave_ran rfl obligations.leave))
 
 end AMDGPU.Symbolic.Replay.Loops950

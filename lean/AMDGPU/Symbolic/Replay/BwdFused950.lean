@@ -103,20 +103,21 @@ def head₂ (env : Env) : Env := between.1.after (middle env)
 def last₂ (env : Env) : Env := again₂.1.iterate (head₂ env) (trips (head₂ env) 28 13)
 def final (env : Env) : Env := exit₂.1.after (last₂ env)
 
+theorem of_entries : code.Of (Decode.program entries) := code_eq ▸ Code.of_entries entries
+
 /-- What the runs leave to prove. The tests of both loops are proved. -/
-structure Obligations {Group : Type} {waves : Nat} (P : Plan Group waves) (access : Access) (g : Group)
-    (i : Fin waves) (env : Env) : Prop where
-  enter : ∀ event ∈ enter.2, event.Holds P access g i env enter.1.regs.graph
+structure Obligations (holds : Env → Graph → Event → Prop) (env : Env) : Prop where
+  enter : ∀ event ∈ enter.2, holds env enter.1.regs.graph event
   again₁ : ∀ k < trips (head₁ env) 91 9, ∀ event ∈ again₁.2, event.isDecision = false →
-    event.Holds P access g i (again₁.1.iterate (head₁ env) k) again₁.1.regs.graph
+    holds (again₁.1.iterate (head₁ env) k) again₁.1.regs.graph event
   exit₁ : ∀ event ∈ exit₁.2, event.isDecision = false →
-    event.Holds P access g i (last₁ env) exit₁.1.regs.graph
-  between : ∀ event ∈ between.2, event.Holds P access g i (middle env) between.1.regs.graph
+    holds (last₁ env) exit₁.1.regs.graph event
+  between : ∀ event ∈ between.2, holds (middle env) between.1.regs.graph event
   again₂ : ∀ k < trips (head₂ env) 28 13, ∀ event ∈ again₂.2, event.isDecision = false →
-    event.Holds P access g i (again₂.1.iterate (head₂ env) k) again₂.1.regs.graph
+    holds (again₂.1.iterate (head₂ env) k) again₂.1.regs.graph event
   exit₂ : ∀ event ∈ exit₂.2, event.isDecision = false →
-    event.Holds P access g i (last₂ env) exit₂.1.regs.graph
-  leave : ∀ event ∈ leave.2, event.Holds P access g i (final env) leave.1.regs.graph
+    holds (last₂ env) exit₂.1.regs.graph event
+  leave : ∀ event ∈ leave.2, holds (final env) leave.1.regs.graph event
 
 /-- The memory operations of a wave, for any number of passes through each loop. -/
 def issued (env : Env) : List (Nat × Pending) :=
@@ -131,40 +132,39 @@ def issued (env : Env) : List (Nat × Pending) :=
   operations (final env) leave.1.regs.graph leave.2)))
 
 /-- A wave that starts at the first instruction reaches the program end. -/
-theorem wave {Group : Type} {waves : Nat} {P : Plan Group waves} {access : Access} {g : Group}
-    {i : Fin waves} {env : Env} (memory : env.Matches P g) (holds : Obligations P access g i env) :
-    Reaches P (Decode.program entries) access g i (fresh 64) env (issued env) leave.1 (final env) := by
-  have of : code.Of (Decode.program entries) := code_eq ▸ Code.of_entries entries
-  have memory₁ : (head₁ env).Matches P g := memory.after _
-  have memory₂ : (last₁ env).Matches P g := memory₁.iterate _ _
-  have memory₃ : (middle env).Matches P g := memory₂.after _
-  have memory₄ : (head₂ env).Matches P g := memory₃.after _
-  have memory₅ : (last₂ env).Matches P g := memory₄.iterate _ _
-  have memory₆ : (final env).Matches P g := memory₅.after _
-  have run₁ := Reaches.segment (head := entry₁) of memory enter_ran rfl holds.enter
+theorem wave {next : Point → Point → Prop} {holds : Env → Graph → Event → Prop} {fits : Env → Prop} {env : Env}
+    (sound : RunsBy code next holds fits) (memory : fits env) (obligations : Obligations holds env) :
+    ReachesBy next (fresh 64) env (issued env) leave.1 (final env) := by
+  have memory₁ : fits (head₁ env) := sound.after _ memory
+  have memory₂ : fits (last₁ env) := sound.iterate _ _ memory₁
+  have memory₃ : fits (middle env) := sound.after _ memory₂
+  have memory₄ : fits (head₂ env) := sound.after _ memory₃
+  have memory₅ : fits (last₂ env) := sound.iterate _ _ memory₄
+  have memory₆ : fits (final env) := sound.after _ memory₅
+  have run₁ := ReachesBy.segment (head := entry₁) sound memory enter_ran rfl obligations.enter
     enter_ends (launch_values _)
-  have loop₁ := Reaches.counted (next := fresh 1917) (counter := 91) (bound := 9) of
+  have loop₁ := ReachesBy.counted (after := fresh 1917) (counter := 91) (bound := 9) sound
     memory₁ rfl rfl again₁_ran exit₁_ran firstAgain₁_ran firstExit₁_ran firstAgain₁_same
     firstExit₁_same again₁_ends firstAgain₁_ends rfl exit₁_ends firstExit₁_ends counts₁
-    again₁_test exit₁_test holds.again₁ holds.exit₁
-  have run₂ := Reaches.segment (head := entry₂) of memory₃ between_ran rfl holds.between
+    again₁_test exit₁_test obligations.again₁ obligations.exit₁
+  have run₂ := ReachesBy.segment (head := entry₂) sound memory₃ between_ran rfl obligations.between
     between_ends (launch_values _)
-  have loop₂ := Reaches.counted (next := fresh 3474) (counter := 28) (bound := 13) of
+  have loop₂ := ReachesBy.counted (after := fresh 3474) (counter := 28) (bound := 13) sound
     memory₄ rfl rfl again₂_ran exit₂_ran firstAgain₂_ran firstExit₂_ran firstAgain₂_same
     firstExit₂_same again₂_ends firstAgain₂_ends rfl exit₂_ends firstExit₂_ends counts₂
-    again₂_test exit₂_test holds.again₂ holds.exit₂
-  have run₃ := Reaches.of_run of memory₆ leave_ran rfl holds.leave
+    again₂_test exit₂_test obligations.again₂ obligations.exit₂
+  have run₃ := ReachesBy.of_run sound memory₆ leave_ran rfl obligations.leave
   exact run₁.trans (loop₁.trans (run₂.trans (loop₂.trans run₃)))
 
 /-- One wave for every wave of the grid gives the correctness of the grid, in every interleaving. -/
 theorem grid {Group : Type} [Fintype Group] [DecidableEq Group] {waves : Nat} {P : Plan Group waves}
     {access : Access} {machine : Machine Group waves} {barriers : Group → Nat}
     (launch : Launched P machine 64 [])
-    (holds : ∀ g i, Machine.Runs machine g i → Obligations P access g i (launchEnv P machine g i))
+    (holds : ∀ g i, Machine.Runs machine g i → Obligations (fun env G event => event.Holds P access g i env G) (launchEnv P machine g i))
     (within : ∀ g i, Machine.Runs machine g i →
       (final (launchEnv P machine g i)).start + leave.1.interval ≤ barriers g)
     (covered : Covered P (issuedByWave P machine issued) barriers) :
     ∃ bound, machine.Correct (Decode.program entries) access P.globalEnd bound :=
-  grid_of_waves launch finished (fun g i runs => wave ⟨rfl, rfl, rfl⟩ (holds g i runs)) within covered
+  grid_of_waves launch finished (fun g i runs => wave (of_entries.runs P access g i) ⟨rfl, rfl, rfl⟩ (holds g i runs)) within covered
 
 end AMDGPU.Symbolic.Replay.Loops950
