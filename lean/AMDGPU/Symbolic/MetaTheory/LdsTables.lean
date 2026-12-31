@@ -89,39 +89,39 @@ theorem covers_safe {waves : Nat} {stores stores' : Stores Group waves} {access 
   | check => exact safe
   | _ => cases covered
 
-/-- The facts about one launch. -/
+/-- The facts about one workgroup of a launch. -/
 structure Facts (tables : LdsTables) (G : Graph) (events : List Event) (launch : Launch Group tables.waves)
-    (access : Access) : Prop where
+    (access : Access) (g : Group) : Prop where
   /-- Every operation on LDS and every check of an address is safe. -/
-  safe : ∀ g i, ∀ event ∈ events, covers event = true →
+  safe : ∀ i, ∀ event ∈ events, covers event = true →
     event.Safe (runStores launch G events) access g (storedEnv launch G events g i) G
   /-- In every interval a word has one writer. -/
-  oneWriter : ∀ g interval, OneWriter ((runStores launch G events).lds g interval)
+  oneWriter : ∀ interval, OneWriter ((runStores launch G events).lds g interval)
   /-- What LDS holds at the end of an interval that stores in it. -/
-  stored : ∀ g, ∀ interval ∈ tables.storing, ∀ word < tables.words interval,
+  stored : ∀ interval ∈ tables.storing, ∀ word < tables.words interval,
     (ldsAt launch.global G events (launch.regs g) (launch.lds g) (interval + 1)).read (4 * word) =
       (tables.writer interval word).value G (storedEnv launch G events g)
-  places : ∀ g, tables.places.Hold G (storedEnv launch G events g)
+  places : tables.places.Hold G (storedEnv launch G events g)
 
 theorem check_sound (wf : G.Wf) (time : timely G bounds events = true) (ok : tables.check G events = true)
-    (launch : Launch Group tables.waves) {access : Access} (size : access.ldsBytes = tables.bytes)
-    {atoms : Group → Nat → Word}
-    (known : ∀ g (i : Fin tables.waves), (tables.known i).Holds (atoms g) (storedEnv launch G events g i)) :
-    Facts tables G events launch access := by
+    (launch : Launch Group tables.waves) {access : Access} (size : access.ldsBytes = tables.bytes) {g : Group}
+    {atoms : Nat → Word}
+    (known : ∀ i : Fin tables.waves, (tables.known i).Holds atoms (storedEnv launch G events g i)) :
+    Facts tables G events launch access g := by
   unfold check at ok
   simp only [Bool.and_eq_true] at ok
   obtain ⟨⟨⟨numbers, spares⟩, rest⟩, intervals⟩ := ok
-  have hold (g) : tables.places.Hold G (storedEnv launch G events g) := Places.hold wf numbers (known g)
+  have hold : tables.places.Hold G (storedEnv launch G events g) := Places.hold wf numbers known
   have each {interval} (listed : interval ∈ tables.storing) := List.all_eq_true.mp intervals interval listed
   unfold checkInterval at each
   simp only [Bool.and_eq_true] at each
-  refine ⟨fun g i event member covered => ?_, fun g interval => ?_, fun g interval listed word small => ?_, hold⟩
-  · refine lds_event_safe launch wf time spares size g i (hold g) ?_
+  refine ⟨fun i event member covered => ?_, fun interval => ?_, fun interval listed word small => ?_, hold⟩
+  · refine lds_event_safe launch wf time spares size g i hold ?_
     have := List.all_eq_true.mp rest event member
     rwa [covered, Bool.not_true, Bool.false_or] at this
   · by_cases listed : interval ∈ tables.storing
     · obtain ⟨⟨⟨sites, -⟩, -⟩, canonical⟩ := each listed
-      exact stores_oneWriter wf time (fun _ => rfl) (hold g) sites (canon_sound wf canonical _)
+      exact stores_oneWriter wf time (fun _ => rfl) hold sites (canon_sound wf canonical _)
     · intro i _ entry member
       obtain ⟨op, there, stored⟩ := (mem_ldsStoresIn rfl time).mp member
       have := List.all_eq_true.mp spares _ there
@@ -131,6 +131,6 @@ theorem check_sound (wf : G.Wf) (time : timely G bounds events = true) (ok : tab
       cases stored
   · obtain ⟨⟨⟨sites, written⟩, listed'⟩, canonical⟩ := each listed
     rw [ldsAt_succ wf time]
-    exact stored_word wf time (fun _ => rfl) (hold g) sites (canon_sound wf canonical _) listed' written _ small
+    exact stored_word wf time (fun _ => rfl) hold sites (canon_sound wf canonical _) listed' written _ small
 
 end AMDGPU.Symbolic.LdsTables
