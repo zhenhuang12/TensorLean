@@ -17,7 +17,7 @@
 
 `Machine.Certified` 同时要求 `Machine.Correct` 与 `Machine.Spaced`。前者包含无出错、无竞争、可推进、步数有界和唯一终态，后者要求每次执行中每个 wave 发出的指令满足目标架构的等待状态。`CertifiedExpected` 由有效的 `Plan` 和一次程序检查得到两者。`CertificateRefutationExpected` 说明违反任一项的具体调度会推翻证书。
 
-`Lowering/MemSpec.lean` 的 `MemSpec.Verified` 目前只使用 `Machine.Correct`，经它陈述的证书仍可遗漏等待状态，须增加 `target` 参数并改用 `Machine.Meets`。
+`Lowering/MemSpec.lean` 的 `MemSpec.Verified` 以 `target` 为参数，用 `Machine.Meets` 陈述，因此包含等待状态，并对每个可能的终态要求 `post` 和 `frame`。`UnspacedRejected` 给出一个结果正确但缺等待状态的程序，它不满足 `Verified`。`BwdPreprocess.Correct` 用 `Machine.Certified` 陈述。
 
 `FootprintCertSpec` 从符号执行得到的程序推导 LDS 的读写范围。`check` 只计算一次，成立时直接给出整个网格的 `Machine.Correct`，指针、长度、步长和内存内容都任意。它检查每个屏障区间内的越界、两个 wave 写同一字节、读到本区间写入的字节。同一 wave 在一个区间内两次写入的字节列在 `twice`，须另证两次的值相等。全局访问、分支和缓冲区描述符的条件留给调用者。gfx950 实际 `attn_fwd` 的回放见 [AttnFwd950.lean](../../../lean/AMDGPU/Reconstruct/Replay/AttnFwd950.lean)，内核检查 4 个 wave 约 64 秒，LDS 改为 30000 字节或漏列第 8 区间时被拒绝。
 

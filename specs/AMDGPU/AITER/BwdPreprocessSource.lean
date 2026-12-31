@@ -158,7 +158,7 @@ def Verified (target : Target) (words descriptor : List ℕ) (kernargs : List (�
     (num_warps shared : ℕ) : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [IsStrictOrderedRing 𝕜],
     ∃ entries abi, Decode.code target words = .ok entries ∧ launchAbi descriptor shared = .ok abi ∧
-      (memSpecAt 𝕜 kernargs abi num_warps).Verified 𝕜 (Decode.program entries) 0
+      (memSpecAt 𝕜 kernargs abi num_warps).Verified 𝕜 target (Decode.program entries) 0
 
 /-- Every variable lies in one argument of either target's code object. -/
 def VarsFit : Prop :=
