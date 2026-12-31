@@ -1,6 +1,7 @@
 import AMDGPU.Reconstruct.Separation
 import AMDGPU.Symbolic.Heads
 import AMDGPU.Symbolic.Meaning.Steps
+import AMDGPU.Symbolic.MetaTheory.LaneRules
 import AMDGPU.Symbolic.MetaTheory.Wide
 
 /-! The forms of the registers at the head of a loop hold in every pass. -/
@@ -11,7 +12,7 @@ open Lanes Separation Wide
 
 attribute [local irreducible] ones full ofWords pack
 
-variable {atoms next : Nat → Word} {G : Graph} {env : Env} {heads after : Heads} {uniform : Uniform} {pass : Nat}
+variable {atoms next : Nat → Word} {G : Graph} {env : Env} {heads after : Heads} {names : Heads.Names} {pass : Nat}
 
 /-- `next` gives the atoms one pass later. -/
 structure Advances (pass : Nat) (atoms next : Nat → Word) : Prop where
@@ -189,47 +190,184 @@ theorem initial_stands (zero : atoms pass = 0)
 
 end Wide
 
+theorem launch_product {scalars : SReg → Word} {global : Memory} {named : Nat → Word} (a b c : Nat)
+    (found : launchProduct a b = some c) :
+    launchAtoms scalars global named a * launchAtoms scalars global named b = launchAtoms scalars global named c := by
+  unfold launchProduct at found
+  split at found
+  swap
+  · cases found
+  rename_i small
+  cases found
+  have bounds : max a b < 256 ∧ min a b < 256 := by omega
+  have parts : (2 ^ 16 + 256 * min a b + max a b) / 256 % 256 = min a b ∧
+      (2 ^ 16 + 256 * min a b + max a b) % 256 = max a b := by omega
+  have large : ¬2 ^ 16 + 256 * min a b + max a b < 2 ^ 16 := by omega
+  unfold launchAtoms
+  dsimp only
+  rw [ite_eq_right large, parts.1, parts.2, ite_eq_left (show a < 2 ^ 16 by omega),
+    ite_eq_left (show b < 2 ^ 16 by omega)]
+  rcases Nat.le_total a b with h | h
+  · rw [Nat.min_eq_left h, Nat.max_eq_right h]
+  · rw [Nat.min_eq_right h, Nat.max_eq_left h, mul_comm]
+
+/-- The atoms of the next pass, if atom `240 + slot` counts passes. -/
+theorem launch_advances {scalars : SReg → Word} {global : Memory} {named next : Nat → Word} {slot : Nat}
+    (small : slot < 16) (same : ∀ index, next index = named index + if index = slot then 1 else 0) :
+    Advances (240 + slot) (launchAtoms scalars global named) (launchAtoms scalars global next) where
+  single atom inside := by
+    unfold launchAtoms
+    dsimp only
+    rw [ite_eq_left inside, ite_eq_left inside]
+    split_ifs with h1 h2 h3 h4 h5 <;> first | omega | simp
+    · rw [same, ite_eq_left (by omega)]; rfl
+    · rw [same, ite_eq_right (by omega), add_zero]
+  both atom outside := by
+    unfold launchAtoms
+    dsimp only
+    have outside : ¬atom < 2 ^ 16 := by omega
+    have first : atom / 256 % 256 < 2 ^ 16 := (Nat.mod_lt _ (by decide)).trans (by decide)
+    have second : atom % 256 < 2 ^ 16 := (Nat.mod_lt _ (by decide)).trans (by decide)
+    simp only [outside, first, second, ite_true, ite_false, and_self]
+
 namespace Heads
 
 /-- The registers of an environment have these forms. -/
 structure Hold (heads : Heads) (atoms : Nat → Word) (env : Env) : Prop where
   sgpr : ∀ index x, heads.sgprs.lookup index = some x → Stands atoms x fun _ => env.regs.sgpr index
   vgpr : ∀ index x, heads.vgprs.lookup index = some x → Stands atoms x fun lane => (env.regs.vgpr index)[lane]
+  lane : ∀ (index : Nat) (lane : Fin 64) x, heads.lanes.lookup (index, lane) = some x →
+    Stands atoms x fun _ => (env.regs.vgpr index)[lane]
 
-theorem forms_known (wf : G.Wf) (hold : heads.Hold atoms env)
-    (nodes : ∀ id x, uniform.node id = some x → ∀ lane, G.value env id lane = x.value atoms)
-    (product : ∀ a b c, uniform.product a b = some c → atoms a * atoms b = atoms c) :
-    Known? atoms env G (heads.forms uniform G) :=
-  tabulate_known fun id node args found each => by
-    intro x h
-    unfold Heads.node at h
+/-- The names of the nodes are right. -/
+structure Names.Hold (names : Names) (atoms : Nat → Word) (env : Env) (G : Graph) : Prop where
+  nodes : ∀ id atom, names.nodes.lookup id = some atom → ∀ lane, G.value env id lane = atoms atom
+  short : ∀ atom ∈ names.short, (atoms atom).toNat < 2 ^ 16
+
+theorem atom_value (atom : Nat) : (⟨0, [(atom, 1)]⟩ : Affine).value atoms = atoms atom := by simp [Affine.value]
+
+/-- The atoms of `launchAtoms` with these registers and names. -/
+theorem forms_known {scalars : SReg → Word} {named : Nat → Word} (wf : G.Wf)
+    (atoms_eq : launchAtoms scalars env.global named = atoms) (hold : heads.Hold atoms env)
+    (first : env.regs.sgpr 0 = scalars 0) (second : env.regs.sgpr 1 = scalars 1)
+    (known : names.Hold atoms env G) : Known? atoms env G (heads.forms names G) := by
+  have nodes : ∀ id x, (uniform names G).node id = some x → ∀ lane, G.value env id lane = x.value atoms := by
+    intro id x h lane
+    unfold uniform at h
+    dsimp only at h
     split at h
-    · rename_i index operation
-      rw [Graph.value_of_get env wf found, operation]
-      generalize node.args.map (G.value env) = values at each
-      cases each
-      exact hold.sgpr index x h
-    · rename_i index operation
-      rw [Graph.value_of_get env wf found, operation]
-      generalize node.args.map (G.value env) = values at each
-      cases each
-      exact hold.vgpr index x h
+    · rename_i atom found
+      cases h
+      rw [atom_value]; exact known.nodes id atom found lane
+    · split at h
+      · rename_i delta low high offset here
+        split at h
+        · rename_i test
+          cases h
+          simp only [Bool.and_eq_true, beq_iff_eq, Nat.blt_eq] at test
+          obtain ⟨⟨⟨⟨isFirst, isSecond⟩, zero⟩, aligned⟩, small⟩ := test
+          rw [Graph.value_of_get env wf here, atom_value, ← atoms_eq]
+          have word : launchAtoms scalars env.global named (128 + delta / 4) =
+              env.global.read ((pair (scalars 0) (scalars 1)).toNat + 4 * (delta / 4)) := by
+            unfold launchAtoms
+            dsimp only
+            rw [ite_eq_left (by omega), ite_eq_right (by omega), ite_eq_left (by omega), Nat.add_sub_cancel_left]
+          rw [word]
+          change env.global.read ((pair (G.value env low lane) (G.value env high lane)).toNat +
+            (G.value env offset lane).toNat + delta) = _
+          rw [Graph.isSgpr_value env wf isFirst, Graph.isSgpr_value env wf isSecond, (wf.consistent env).const zero,
+            first, second]
+          refine congrArg env.global.read ?_
+          rw [show (BitVec.ofNat 32 0).toNat = 0 from rfl]
+          omega
+        · cases h
+      · cases h
+  have product : ∀ a b c, (uniform names G).product a b = some c → atoms a * atoms b = atoms c :=
+    atoms_eq ▸ launch_product
+  refine tabulate_known fun id node args found each => ?_
+  intro x h
+  unfold Heads.node at h
+  split at h
+  · rename_i index operation
+    rw [Graph.value_of_get env wf found, operation]
+    generalize node.args.map (G.value env) = values at each
+    cases each
+    exact hold.sgpr index x h
+  · rename_i index operation
+    rw [Graph.value_of_get env wf found, operation]
+    generalize node.args.map (G.value env) = values at each
+    cases each
+    exact hold.vgpr index x h
+  · cases h
+  · rename_i lane operation
+    split at h
+    · rename_i source operands
+      split at h
+      · rename_i index register
+        rw [Graph.value_of_get env wf found, operation, operands]
+        change Stands atoms x fun _ => G.value env source lane
+        rw [Graph.value_of_get env wf register]
+        exact hold.lane index lane x h
+      · exact node_knows wf nodes product found (fun same => by rw [operation] at same; cases same) each x h
     · cases h
-    · rename_i other
-      have other (same : node.op = .vgpr 0) : False := by
-        rename_i notVgpr _
-        exact notVgpr 0 same
-      exact node_knows wf nodes product found (fun same => (other same).elim) each x h
+  · rename_i u v operation
+    split at h
+    · rename_i form mask half
+      cases h
+      unfold lowHalf at half
+      cases short : names.short.any fun atom => u == Wide.same ⟨0, [(atom, 1)]⟩ with
+      | false => rw [short] at half; cases half
+      | true =>
+        rw [short] at half
+        cases half
+        obtain ⟨atom, member, same⟩ := List.any_eq_true.mp short
+        generalize operands : node.args.map (G.value env) = values at each
+        obtain _ | ⟨one, _ | ⟨two, _ | _⟩⟩ := each
+        have one := one _ rfl
+        have two := two _ rfl
+        rw [beq_iff_eq] at same mask
+        have low := two.unique (mask ▸ same_stands _)
+        have high := one.unique (same ▸ same_stands _)
+        refine one.congr fun lane => ?_
+        rw [Graph.value_of_get env wf found, operands, operation]
+        subst low high
+        change _ = (⟨0, [(atom, 1)]⟩ : Affine).value atoms &&& (⟨0xffff, []⟩ : Affine).value atoms
+        rw [atom_value]
+        apply BitVec.eq_of_toNat_eq
+        rw [BitVec.toNat_and]
+        exact (Nat.and_two_pow_sub_one_of_lt_two_pow (n := 16) (known.short atom member)).symm
+    · exact node_knows wf nodes product found (fun same => by rw [operation] at same; cases same) each x h
+  · rename_i other
+    have other (same : node.op = .vgpr 0) : False := by
+      rename_i notVgpr _ _ _
+      exact notVgpr 0 same
+    exact node_knows wf nodes product found (fun same => (other same).elim) each x h
+
+theorem laneForm_sound (wf : G.Wf) (hold : heads.Hold atoms env) {forms : Log (Option Wide)}
+    (known : Known? atoms env G forms) {lane : Fin 64} {id : Id} {x : Wide}
+    (h : heads.laneForm G forms lane id = some x) : Stands atoms x fun _ => G.value env id lane := by
+  unfold Heads.laneForm at h
+  dsimp only at h
+  rw [← Simplify.laneSource_eval (wf.consistent env) lane Simplify.laneWrites id]
+  split at h
+  · rename_i form found
+    cases h
+    exact broadcast_stands lane (known _ _ found)
+  · split at h
+    · rename_i index register
+      rw [Graph.value_of_get env wf register]
+      exact hold.lane index lane x h
+    · cases h
 
 /-- The registers at the end of a run have the forms that `change` gives. -/
 theorem reached_sound {regs : SymRegs} {forms : Log (Option Wide)} {before : Heads} {change : Wide → Option Wide}
-    (hold : before.Hold atoms env) (known : Known? atoms env regs.graph forms)
+    (wf : regs.graph.Wf) (hold : before.Hold atoms env) (known : Known? atoms env regs.graph forms)
     (sound : ∀ x y value, x.packed = true → change x = some y → Stands atoms y value → Stands next x value)
     (h : after.reached forms regs before change = true) {later : Env} (same : later.regs = regs.values env) :
     after.Hold next later := by
   unfold reached at h
   simp only [Bool.and_eq_true, List.all_eq_true] at h
-  have member {list : List (Nat × Wide)} {index : Nat} {x : Wide} (found : list.lookup index = some x) :
+  have member {Key : Type} [BEq Key] [LawfulBEq Key] {list : List (Key × Wide)} {index : Key} {x : Wide} (found : list.lookup index = some x) :
       (index, x) ∈ list := by
     obtain ⟨front, back, rfl, -⟩ := List.lookup_eq_some_iff.mp found
     simp
@@ -251,7 +389,7 @@ theorem reached_sound {regs : SymRegs} {forms : Log (Option Wide)} {before : Hea
       have := broadcast_stands 0 (known id y test.1)
       rwa [show (0 : Fin 64).val = 0 from rfl, test.2] at this
   · intro index x found
-    obtain ⟨packed, test⟩ := h.2 _ (member found)
+    obtain ⟨packed, test⟩ := h.2.1 _ (member found)
     obtain ⟨y, changed, test⟩ := Option.any_eq_true _ _ |>.mp test
     simp only [beq_iff_eq] at test
     refine sound x y _ packed changed ?_
@@ -265,6 +403,21 @@ theorem reached_sound {regs : SymRegs} {forms : Log (Option Wide)} {before : Hea
     | some id =>
       rw [register] at test
       exact (known id y test).congr fun lane => by simp
+  · intro index lane x found
+    obtain ⟨packed, test⟩ := h.2.2 _ (member found)
+    obtain ⟨y, changed, test⟩ := Option.any_eq_true _ _ |>.mp test
+    simp only [beq_iff_eq] at test
+    refine sound x y _ packed changed ?_
+    rw [same]
+    unfold SymRegs.values
+    dsimp only at test ⊢
+    cases register : regs.vgpr.get index with
+    | none =>
+      rw [register] at test
+      exact hold.lane index lane y test
+    | some id =>
+      rw [register] at test
+      exact (laneForm_sound wf hold known test).congr fun _ => by simp
 
 end Heads
 

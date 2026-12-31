@@ -357,8 +357,7 @@ theorem orConstant_stands {x z : Wide} {a c : LaneWord} (first : Stands atoms x 
   dsimp only at h
   cases fits : (List.range 32).any fun bits =>
       (ofWords c &&& (full - (2 ^ bits - 1) * ones)).beq 0 &&
-        ((x.constant &&& (full - (2 ^ bits - 1) * ones)).beq 0 &&
-          x.terms.all fun term => (term.2 &&& (2 ^ bits - 1) * ones).beq 0) with
+        x.terms.all fun term => (term.2 &&& (2 ^ bits - 1) * ones).beq 0 with
   | false => rw [fits] at h; cases h
   | true =>
   rw [fits] at h
@@ -366,7 +365,7 @@ theorem orConstant_stands {x z : Wide} {a c : LaneWord} (first : Stands atoms x 
   obtain ⟨bits, member, fits⟩ := List.any_eq_true.mp fits
   have within := List.mem_range.mp member
   simp only [Bool.and_eq_true] at fits
-  obtain ⟨smallC, smallK, aligned⟩ := fits
+  obtain ⟨smallC, aligned⟩ := fits
   have bound : 2 ^ bits ≤ 2 ^ 31 := Nat.pow_le_pow_right two_pos (by omega)
   have positive := Nat.two_pow_pos bits
   have lowWords : (2 ^ bits - 1) * ones = ofWords fun _ => BitVec.ofNat 32 (2 ^ bits - 1) :=
@@ -432,14 +431,21 @@ theorem orConstant_stands {x z : Wide} {a c : LaneWord} (first : Stands atoms x 
   obtain ⟨word, same⟩ := multiple
   have number (value : Word) : value = BitVec.ofNat 32 value.toNat := by
     rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
-  have join : k lane ||| c lane = BitVec.ofNat 32 ((k lane).toNat ||| (c lane).toNat) := by
-    rw [BitVec.ofNat_or, ← number, ← number]
-  have smallK' := small (word := k) (by rw [← sameC]; exact smallK) lane
-  rw [same, join, ← Affine.or_eq_add (Nat.or_lt_two_pow smallK' (small smallC lane)), BitVec.ofNat_or,
-    ← number, ← number, ← BitVec.or_assoc]
-  congr 1
-  conv_lhs => rw [number (k lane)]
-  rw [← Affine.or_eq_add smallK', ← number]
+  have parts : k lane = BitVec.ofNat 32 (2 ^ bits) * BitVec.ofNat 32 ((k lane).toNat / 2 ^ bits) +
+      BitVec.ofNat 32 ((k lane).toNat % 2 ^ bits) := by
+    rw [← BitVec.ofNat_mul, ← BitVec.ofNat_add, Nat.div_add_mod, ← number]
+  -- below the lowest bit of the multiples, `|||` is the one of the small numbers
+  have joined (multiple : Word) : (BitVec.ofNat 32 (2 ^ bits) * multiple +
+      BitVec.ofNat 32 ((k lane).toNat % 2 ^ bits)) ||| c lane =
+        BitVec.ofNat 32 (2 ^ bits) * multiple +
+          BitVec.ofNat 32 ((k lane).toNat % 2 ^ bits ||| (c lane).toNat) := by
+    have below := Nat.mod_lt (k lane).toNat positive
+    rw [← Affine.or_eq_add below, ← Affine.or_eq_add (Nat.or_lt_two_pow below (small smallC lane)),
+      BitVec.ofNat_or, ← number (c lane), BitVec.or_assoc]
+  rw [same]
+  conv_lhs => rw [parts, ← add_assoc, ← mul_add, joined]
+  conv_rhs => rw [parts, joined]
+  rw [mul_add, add_assoc]
 
 theorem disjointOr_stands {x y z : Wide} {a b : LaneWord} (first : Stands atoms x a)
     (second : Stands atoms y b) (h : x.disjointOr y = some z) :
@@ -595,10 +601,18 @@ theorem node_knows (wf : G.Wf)
     rw [Graph.value_of_get env wf found, operands, operation]
     obtain rfl := constant_of_stands (first _ rfl)
     exact choose_knows second third x h
+  · rename_i u v w _ operation
+    generalize operands : node.args.map (G.value env) = values at each
+    obtain _ | ⟨first, _ | ⟨second, _ | ⟨third, _ | ⟨_, _ | _⟩⟩⟩⟩ := each
+    rw [Graph.value_of_get env wf found, operands, operation]
+    obtain ⟨both, expanded, rfl⟩ := Option.map_eq_some_iff.mp h
+    refine Eq.mp (congrArg (Stands atoms _) (funext fun lane => ?_))
+      (add_stands (expand_stands product (first _ rfl) (second _ rfl) expanded) (third _ rfl))
+    exact (mad_low _ _ _ _).symm
   split at h
   · cases h
-  rename_i different _ forms all
-  clear different
+  rename_i different other _ forms all
+  clear different other
   have each : List.Forall₂ (Stands atoms) forms (node.args.map (G.value env)) := by
     generalize node.args.map (G.value env) = values at each
     clear h found
