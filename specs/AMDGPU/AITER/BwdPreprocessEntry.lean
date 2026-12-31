@@ -139,17 +139,17 @@ theorem prepared {target : Target} {words : List Nat} {entries : List (Option (I
     (ok : prologueOk target words 64 s.preloaded kernargBytes = true) (pre : l.Pre kernargs kernargBytes)
     (seen : ∀ g : grid.Group, Seen s l ⟨g.1, g.2.1, g.2.2⟩) (global : start.global = l.memory)
     (starts : Starts (s.abi kernargBytes shared) firmware l.kernarg start) :
-    ∃ launch, Prepared s l start launch ∧ ∀ P : Plan grid.Group num_warps, P.globalStart = start.global →
+    ∃ launch, Prepared s l start launch ∧ ∀ (P : Plan grid.Group num_warps) (C : Cells grid.Group num_warps), P.globalStart = start.global →
       (∀ g, P.ldsAt g 0 = start.lds g) → (∀ g, ∀ byte, l.Readable kernargBytes byte →
         P.Free g 0 .global byte ∧ P.target g 0 .global byte = P.view g 0 .global byte) →
-      EnteredWith P (Decode.program entries) (l.access kernargBytes shared) start launch 64 fullExec
+      EnteredWith P C (Decode.program entries) (l.access kernargBytes shared) start launch 64 fullExec
         (words.length + 1) := by
   have fresh := fresh_of starts
   have wave := fresh_wave starts
   cases firmware with
   | preloading =>
     refine ⟨⟨start.global, start.lds, fun g i => (start.wave g i).regs⟩, ⟨rfl, rfl, fun g i env same memory =>
-      (fresh g i).atEntry (seen g) (preloaded_words starts global g i) same memory⟩, fun P _ _ _ =>
+      (fresh g i).atEntry (seen g) (preloaded_words starts global g i) same memory⟩, fun P _ _ _ _ =>
         preloaded_enters (fun g i => ?_) (fun g i => (fresh g i).exec) _⟩
     have pc : (s.abi kernargBytes shared).firstPc 0 .preloading = 64 := by
       unfold Lowering.Abi.firstPc
@@ -168,7 +168,7 @@ theorem prepared {target : Target} {words : List Nat} {entries : List (Option (I
       ⟨congrArg BitVec.toNat (fresh g i).kernarg, by have := pre.kernarg_aligned; omega,
         fun byte small => .inl (by omega)⟩
     refine ⟨⟨start.global, start.lds, loadedRegs last start⟩, ⟨rfl, rfl, fun g i env same memory => ?_⟩,
-      fun P first lds free => loaded_enters (Code.of_entries entries) ran ok wave segment
+      fun P _ first lds free => loaded_enters (Code.of_entries entries) ran ok wave segment
         (fun g i => (fresh g i).exec) first lds fun g byte small => free g _ (.inl (by omega))⟩
     have loads := loads_of ok (segment g i)
     refine Fresh.atEntry (regs := loadedRegs last start g i) ⟨?_, fun axis small => ?_, fun lane => ?_,

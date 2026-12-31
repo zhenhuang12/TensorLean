@@ -24,12 +24,6 @@ def call (variant : Variant) : Call :=
     delta := ⟨2 ^ 34, call.delta.storageBytes⟩
     packed := call.packed.map fun packed => (packed.1, ⟨2 ^ 40, packed.2.storageBytes⟩) }
 
-/-- Byte `k` of the arguments, given by size and value with their offsets. -/
-def argumentByte (arguments : List ((Nat × Nat) × (Nat × Nat))) (k : Nat) : BitVec 8 :=
-  match arguments.find? fun entry => decide (entry.2.1 ≤ k ∧ k < entry.2.1 + entry.1.1) with
-  | some entry => BitVec.ofNat 8 (entry.1.2 / 2 ^ (8 * (k - entry.2.1)))
-  | none => 0
-
 /-- The arguments from `0x1000` on, and one row for the sequence of a varlen batch. -/
 def memory (call : Call) (kernargs : List (Nat × Nat)) : Memory := fun byte =>
   if 2 ^ 40 ≤ byte then (if byte = 2 ^ 40 + 4 then 1 else 0)

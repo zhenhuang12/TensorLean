@@ -4,6 +4,7 @@ import AMDGPU.Symbolic.Meaning.StoredWords
 The plans of a symbolic run whose lanes may store different words to one LDS address. Memory decides which
 word remains, and later intervals read it. A history gives LDS at the start of every interval, and `Lands`
 says that each stored address holds one of the words stored there. There is one plan for each history.
+Several waves may store to the words that `joint` lists by interval and address, if they store one number.
 `MetaTheory.MixedRuns` proves that they are a family of `Plan.Choices`.
 -/
 
@@ -49,18 +50,25 @@ abbrev History : Type := { lds : Group → Nat → Memory // ∀ g, Lands launch
 def historyGlobal (lds : Group → Nat → Memory) (w : Group × Fin waves) : List Stored :=
   globalStoresIn (operations (historyEnv launch w.1 w.2 (lds w.1)) G events)
 
-/-- The plan of an execution with this history. -/
-noncomputable def historyPlan (lds : Group → Nat → Memory) : Plan Group waves where
+open Classical in
+/-- The plan of an execution with this history. Nobody owns a joint word. -/
+noncomputable def historyPlan (joint : Nat → Nat → Prop) (lds : Group → Nat → Memory) : Plan Group waves where
   globalStart := launch.global
   globalEnd := landed (historyGlobal launch G events lds) launch.global
   ldsAt := lds
   globalOwner := writer (historyGlobal launch G events lds)
-  ldsOwner g interval := writer (historyStores launch G events g (lds g) interval)
+  ldsOwner g interval byte := if joint interval (byte / 4 * 4) then none else
+    writer (historyStores launch G events g (lds g) interval) byte
+
+open Classical in
+/-- Every LDS store may meet lanes with other values, and stores to joint words other waves too. -/
+noncomputable def historyCells (joint : Nat → Nat → Prop) (lds : Group → Nat → Memory) : Cells Group waves where
+  mixed _ _ _ := True
+  joint _ interval byte := if joint interval (byte / 4 * 4) then some (byte / 4 * 4) else none
+  joined g interval address value := joint interval address ∧
+    ∃ i, ∃ entry ∈ historyStores launch G events g (lds g) interval i, entry.address = address ∧ entry.value = value
 
 end
-
-/-- Every LDS store may meet lanes with other values. -/
-def mixedCells : Cells Group waves := { mixed := fun _ _ _ => True }
 
 /-- LDS is only stored to in whole words. -/
 def SymOp.storesWords : SymOp → Bool

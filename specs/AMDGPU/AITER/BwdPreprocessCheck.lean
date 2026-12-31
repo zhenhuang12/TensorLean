@@ -54,7 +54,7 @@ theorem Shape.waveReduces_of_tables {s : Shape} {last : SymPoint} {target : Targ
     (found : s.factors last.regs.graph (last.regs.graph.wides (s.uniform last.regs.graph wave)) = factors)
     (trees : s.treesOk last.regs.graph factors target tree rows table.places (ldsStores 0 events) wave = true)
     (deltas : events.all (s.deltaOk last.regs.graph (last.regs.graph.wides (s.uniform last.regs.graph wave))
-      bytes rows table.places wave) = true) :
+      bytes rows table.places wave 1) = true) :
     s.waveReduces last.regs.graph target bytes tree rows events wave = true := by
   unfold waveReduces
   dsimp only
@@ -114,7 +114,7 @@ macro "check_program " name:ident waves:num shape:term:max target:term:max words
       ← `(theorem $(part s!"trees{wave}") : Shape.treesOk $shape $G $(factors wave) $target $tree $rows
         (NumberTable.places $table) (ldsStores 0 $events) $number = true := by kernel_rfl),
       ← `(theorem $(part s!"deltas{wave}") : ($events).all (Shape.deltaOk $shape $G $log $shared $rows
-        (NumberTable.places $table) $number) = true := by kernel_rfl),
+        (NumberTable.places $table) $number 1) = true := by kernel_rfl),
       ← `(theorem $(reduced wave) :
         Shape.waveReduces $shape $G $target $shared $tree $rows $events $number = true :=
           Shape.waveReduces_of_tables $(part "numbered") $(part s!"found{wave}") $(part s!"trees{wave}")

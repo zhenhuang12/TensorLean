@@ -176,12 +176,12 @@ theorem Part.of_serves {variant : Variant} {config : Config} {target : Target} {
       ∃ (l : Launch) (start : Machine (l.grid config.preBlock).Group config.numWarps),
         Applies Launch.Within2GB variant abi firmware kernargs l start) :
     Part Launch.Within2GB target words descriptor kernargs config.numWarps shared := by
-  obtain ⟨-, entries, abi, tree, decoded, launchable, reduces, runs⟩ := serves
+  obtain ⟨-, entries, abi, trees, decoded, launchable, reduces, runs⟩ := serves
   have every (property : Property)
       (implied : ∀ (firmware : Firmware) (l : Launch) (start : Machine (l.grid config.preBlock).Group config.numWarps)
         (bound : Nat), Applies Launch.Within2GB variant abi firmware kernargs l start → start.Launched →
         start.CorrectWith (Decode.program entries) (l.access abi.kernargBytes shared) (fun _ => False)
-          (l.IsResult target tree) bound (fun _ _ => True) →
+          (l.IsResult target trees) bound (fun _ _ => True) →
         property ⟨target, Decode.program entries, l, l.access abi.kernargBytes shared, _, start⟩) :
       EveryLaunch Launch.Within2GB property target words descriptor kernargs config.numWarps shared :=
     ⟨variant, List.mem_of_mem_filter member, config, listed, rfl, entries, abi, decoded, launchable,
@@ -216,10 +216,10 @@ theorem Part.of_serves {variant : Variant} {config : Config} {target : Target} {
       have byte (j : Nat) (lt : j < 4) := kept (accumulator + 4 * k + j) (apart _ (by omega) (by omega))
       simp only [Memory.read, byte 3 (by omega), byte 2 (by omega), byte 1 (by omega),
         show m.global (accumulator + 4 * k) = _ from byte 0 (by omega), Nat.add_zero]
-    final_values := ⟨tree, reduces, every (HoldsTree tree) fun _ _ _ _ _ _ correct m reachable done =>
+    final_values := ⟨trees, reduces, every (HoldsTree trees) fun _ _ _ _ _ _ correct m reachable done =>
       (correct.result m reachable done).1⟩
     write_fits := every WriteErrorsFit fun _ l _ _ applies _ correct m reachable done t active p q left right
         small => Goal.fits_of_eq ((correct.result m reachable done).1 t active)
-      (l.entry_error applies.pre.domain.headDim.2.1 reduces target t p q left right small) }
+      (l.entry_error applies.pre.domain.headDim.2.1 (reduces _) target t p q left right small) }
 
 end AMDGPU.AITER.BwdPreprocess.Shared

@@ -132,17 +132,18 @@ def FrameAndFootprint : Property := fun s =>
       ∀ k < count, m.global.read (accumulator + 4 * k) = s.start.global.read (accumulator + 4 * k)
 
 /-- An entry holds the rounded evaluation of a sum that has each product of the row once. The bits of
-a NaN are left open. The tree is the same for all launches (`FinalValues`). -/
-def HoldsTree (tree : DotTree) : Property := fun s =>
+a NaN are left open. The order may depend on the query, since the compiler does not treat all rows of a block
+alike, and is the same for all launches (`FinalValues`). -/
+def HoldsTree (trees : Nat → DotTree) : Property := fun s =>
   ∀ m, Machine.Reachable s.program s.start m → m.Finished →
     ∀ t, s.launch.Active t → F32.SameNumber (m.global.read (s.launch.deltaAddress t))
-      (tree.eval s.target (s.launch.element (s.launch.outAddress t))
+      ((trees t.query).eval s.target (s.launch.element (s.launch.outAddress t))
         (s.launch.element (s.launch.dOutAddress t)))
 
 def FinalValues (limit : Launch → Prop) (target : Target) (words descriptor : List Nat)
     (kernargs : List (Nat × Nat)) (num_warps shared : Nat) : Prop :=
-  ∃ tree, Reduces tree ∧
-    EveryLaunch limit (HoldsTree tree) target words descriptor kernargs num_warps shared
+  ∃ trees, (∀ query, Reduces (trees query)) ∧
+    EveryLaunch limit (HoldsTree trees) target words descriptor kernargs num_warps shared
 
 /-- The estimate `d_21` of the stores in the four PTX certificates' `Internal/Numerics/WriteFits.lean`,
 after the scaling by `p_dropout = 1`. -/

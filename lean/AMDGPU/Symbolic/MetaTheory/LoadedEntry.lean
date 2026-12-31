@@ -116,10 +116,10 @@ theorem loaded_enters {program : Program} {access : Access} {code : Code} (of : 
     (fresh : ∀ g i, start.wave g i = { regs := (start.wave g i).regs, pc := 0 })
     (segment : ∀ g i, Segment access base bytes (start.wave g i).regs)
     (exec : ∀ g i, ∀ entry ∈ fullExec, (start.wave g i).regs.sgpr entry.1 = entry.2)
-    {P : Plan Group waves} (global : P.globalStart = start.global) (lds : ∀ g, P.ldsAt g 0 = start.lds g)
+    {P : Plan Group waves} {C : Cells Group waves} (global : P.globalStart = start.global) (lds : ∀ g, P.ldsAt g 0 = start.lds g)
     (free : ∀ g, ∀ byte < bytes, P.Free g 0 .global (base + byte) ∧
       P.target g 0 .global (base + byte) = P.view g 0 .global (base + byte)) :
-    EnteredWith P program access start ⟨start.global, start.lds, loadedRegs last start⟩ entry fullExec steps := by
+    EnteredWith P C program access start ⟨start.global, start.lds, loadedRegs last start⟩ entry fullExec steps := by
   refine ⟨fun g i => by rw [fresh g i], fun g i => ?_⟩
   have loads := loads_of ok (segment g i)
   unfold loadsArguments at ok
@@ -141,7 +141,7 @@ theorem loaded_enters {program : Program} {access : Access} {code : Code} (of : 
     · simp only [Bool.and_eq_true] at here
       exact ⟨_, _, _, _, _, rfl, here.1, here.2.1, Nat.eq_of_beq_eq_true here.2.2.1, Nat.ble_eq.mp here.2.2.2⟩
     · cases here
-  have holds : ∀ event ∈ events, event.HoldsWith P mixedCells access g i env last.regs.graph := by
+  have holds : ∀ event ∈ events, event.HoldsWith P C access g i env last.regs.graph := by
     intro event member
     obtain ⟨dst, low, high, delta, count, rfl, isLow, isHigh, multiple, below⟩ := inside event member
     left
@@ -171,7 +171,7 @@ theorem loaded_enters {program : Program} {access : Access} {code : Code} (of : 
       rw [Nat.add_assoc]
       exact free g _ (by omega)
     · intro space entry member; cases space <;> cases member
-  obtain ⟨count, few, y, steps, final⟩ := run_sound_with (C := mixedCells) (i := i) of matched _ first rfl ran holds
+  obtain ⟨count, few, y, steps, final⟩ := run_sound_with (C := C) (i := i) of matched _ first rfl ran holds
   have value : last.regs.values env = loadedRegs last start g i := by
     refine values_same rfl (settled_same wf settled ⟨rfl, rfl, rfl, global, ⟨rfl, rfl⟩, fun k zero => ?_⟩)
     cases Nat.le_zero.mp zero
@@ -184,11 +184,14 @@ theorem loaded_enters {program : Program} {access : Access} {code : Code} (of : 
     · exact (loads.same _ (by simp)).trans value
     · exact (loads.same _ (by simp)).trans value
   refine ⟨count, few, _, y, ?_, steps, ?_⟩
-  · intro entry listed space
+  · intro entry listed
     obtain ⟨event, member, eq⟩ := List.mem_filterMap.mp listed
     obtain ⟨dst, low, high, delta, count, rfl, -⟩ := inside event member
     cases Option.some.inj eq
-    cases space <;> rfl
+    refine ⟨fun space => by cases space <;> rfl, fun read inside => ?_⟩
+    simp only [SymOp.denote, Pending.reads, List.mem_map] at inside
+    obtain ⟨_, -, rfl⟩ := inside
+    simp
   · unfold Checked.start at continues
     simp only [SymPoint.continuesAt, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at continues
     obtain ⟨⟨⟨⟨⟨pc, interval⟩, finished⟩, stores⟩, vm⟩, lgkm⟩ := continues
@@ -202,9 +205,9 @@ theorem loaded_enters {program : Program} {access : Access} {code : Code} (of : 
 /-- **With preloading** every wave starts at the main entry. -/
 theorem preloaded_enters {program : Program} {access : Access}
     (fresh : ∀ g i, start.wave g i = { regs := (start.wave g i).regs, pc := entry })
-    (exec : ∀ g i, ∀ entry ∈ fullExec, (start.wave g i).regs.sgpr entry.1 = entry.2) {P : Plan Group waves}
+    (exec : ∀ g i, ∀ entry ∈ fullExec, (start.wave g i).regs.sgpr entry.1 = entry.2) {P : Plan Group waves} {C : Cells Group waves}
     (steps : Nat) :
-    EnteredWith P program access start ⟨start.global, start.lds, fun g i => (start.wave g i).regs⟩ entry fullExec
+    EnteredWith P C program access start ⟨start.global, start.lds, fun g i => (start.wave g i).regs⟩ entry fullExec
       steps :=
   ⟨fun g i => by rw [fresh g i], fun g i => ⟨0, Nat.zero_le _, [], _, by simp, .nil,
     ⟨launch_describes (env := planEnv P _ g i) fullExec (exec g i), by rw [fresh g i], rfl, .nil, .nil, by simp, rfl,

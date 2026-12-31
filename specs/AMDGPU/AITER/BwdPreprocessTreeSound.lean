@@ -35,7 +35,9 @@ def FactorIs (s : Shape) (l : Launch) (g : Ids) (value : LaneWord) (factor : Fac
     (Lanes.lane factor.on lane ≠ 0 → ∀ m offset base, m = Lanes.lane factor.m lane → m < s.preBlock →
       Active s l g m → InputRow s l g factor.pointer m offset base →
       Lanes.lane factor.d lane + factor.skip + extra < s.headDim →
-        value lane = word l.memory (base + 2 * (Lanes.lane factor.d lane + factor.skip)))
+        value lane = word l.memory (base + 2 * (Lanes.lane factor.d lane + factor.skip))) ∧
+    (Lanes.lane factor.on lane ≠ 0 → Lanes.lane factor.m lane < s.preBlock →
+      ¬Active s l g (Lanes.lane factor.m lane) → value lane = 0)
 
 theorem wordPlaces_sound (wf : G.Wf) (small : s.preloaded ≤ 16) (entry : s.AtEntry l g env wave)
     (rows : Rows s l g) {log : Log (Option Wide)} (known : Known? (s.atoms l g) env G log) {id : Id}
@@ -75,7 +77,7 @@ theorem wordPlaces_sound (wf : G.Wf) (small : s.preloaded ≤ 16) (entry : s.AtE
     have place := inputPlace_sound rows stride stands placed lane
     unfold lanePlace at place
     dsimp only
-    refine ⟨fun off => ?_, fun on row first base same inside active input fits => ?_⟩
+    refine ⟨fun off => ?_, fun on row first base same inside active input fits => ?_, fun on inside none => ?_⟩
     · rw [ite_eq_left off] at place
       change records ≤ _ at place
       rw [value, ite_eq_right (by omega)]
@@ -86,6 +88,9 @@ theorem wordPlaces_sound (wf : G.Wf) (small : s.preloaded ≤ 16) (entry : s.AtE
       have := input.start
       rw [ite_eq_left (by unfold records; omega)]
       exact congrArg l.memory.read (by omega)
+    · rw [ite_eq_right on] at place
+      have := (place inside).2 none
+      rw [value, ite_eq_right (by omega)]
   · cases h
 
 theorem halfOf_shift (wf : G.Wf) (id : Id) (lane : Fin 64) :
@@ -122,11 +127,12 @@ theorem factor_sound (wf : G.Wf) (small : s.preloaded ≤ 16) (entry : s.AtEntry
       rw [const_value wf mask, BitVec.and_comm]
     intro lane
     have whole := wordPlaces_sound wf small entry rows known placed lane
-    refine ⟨fun off => ?_, fun on m offset base same inside active input fits => ?_⟩
+    refine ⟨fun off => ?_, fun on m offset base same inside active input fits => ?_, fun on inside none => ?_⟩
     · rw [value, whole.1 off]; rfl
     · dsimp only at fits ⊢
-      rw [value, whole.2 on m offset base same inside active input (by omega), high_half]
+      rw [value, whole.2.1 on m offset base same inside active input (by omega), high_half]
       congr 1
+    · rw [value, whole.2.2 on inside none]; rfl
   · rename_i word bits found
     cases mask : G.const? bits == some 16 with
     | false => rw [mask] at h; cases h
@@ -140,9 +146,10 @@ theorem factor_sound (wf : G.Wf) (small : s.preloaded ≤ 16) (entry : s.AtEntry
       rfl
     intro lane
     have whole := wordPlaces_sound wf small entry rows known h lane
-    refine ⟨fun off => ?_, fun on m offset base same inside active input fits => ?_⟩
+    refine ⟨fun off => ?_, fun on m offset base same inside active input fits => ?_, fun on inside none => ?_⟩
     · rw [value, whole.1 off]; rfl
-    · rw [value, whole.2 on m offset base same inside active input fits, low_half]
+    · rw [value, whole.2.1 on m offset base same inside active input fits, low_half]
+    · rw [value, whole.2.2 on inside none]; rfl
   · cases h
 
 /-- An entry after the last one stays absent. -/
@@ -225,11 +232,74 @@ theorem isElement_sound (wf : G.Wf) (small : s.preloaded ≤ 16) (entry : s.AtEn
       have row := Nat.eq_of_beq_eq_true row
       have element := Nat.eq_of_beq_eq_true element
       have fits : d < s.headDim := Nat.blt_eq.mp fits
-      rw [ite_eq_left fits, holds.2 (fun zero => by rw [zero] at off; cases off) m offset base row.symm inside
+      rw [ite_eq_left fits, holds.2.1 (fun zero => by rw [zero] at off; cases off) m offset base row.symm inside
         active input (by omega), element]
+
+/-- The lanes of a row that is not active read zeros. -/
+theorem isElement_zero (wf : G.Wf) (small : s.preloaded ≤ 16) (entry : s.AtEntry l g env wave)
+    (rows : Rows s l g) {log : Log (Option Wide)} (known : Known? (s.atoms l g) env G log)
+    {pointer m : Nat} (inside : m < s.preBlock) (none : ¬Active s l g m) {id d : Nat} {lane : Fin 64}
+    (h : s.isElement G (s.factors G log) pointer id lane m d = true) : G.value env id lane = 0 := by
+  unfold isElement at h
+  rw [Bool.and_eq_true] at h
+  obtain ⟨small', h⟩ := h
+  split at h
+  · cases h
+  · rename_i factor found
+    have holds := factor_sound wf small entry rows known (factors_get (Nat.blt_eq.mp small') found) lane
+    rw [Bool.and_eq_true] at h
+    obtain ⟨-, h⟩ := h
+    cases off : (Lanes.lane factor.on lane).beq 0 with
+    | true => exact holds.1 (Nat.eq_of_beq_eq_true off)
+    | false =>
+      rw [off, Bool.cond_false, Bool.and_eq_true] at h
+      have row := Nat.eq_of_beq_eq_true h.1
+      exact holds.2.2 (fun zero => by rw [zero] at off; cases off) (row ▸ inside) (row ▸ none)
 
 theorem exactMul_comm (a b : Value) : F32.exactMul a b = F32.exactMul b a := by
   cases a <;> cases b <;> simp only [F32.exactMul, Bool.xor_comm, mul_comm]
+
+/-- A node that moves values has the value of its source. -/
+theorem source_sound (wf : G.Wf) {id a : Id} {lane : Fin 64} {lane' : Nat}
+    (h : source G id lane = some (a, lane')) :
+    ∃ small : lane' < 64, G.value env id lane = G.value env a ⟨lane', small⟩ := by
+  have same : Fin.ofNat 64 lane.val = lane := Fin.ext (Nat.mod_eq_of_lt lane.isLt)
+  unfold source at h
+  split at h
+  · rename_i select a found
+    dsimp only at h
+    rw [same, force_eq] at h
+    cases inside : select.inRange lane with
+    | false => rw [inside] at h; cases h
+    | true =>
+      rw [inside] at h
+      cases h
+      refine ⟨(select.source lane).isLt, ?_⟩
+      rw [Graph.value_of_get env wf found]
+      exact if_pos inside
+  · rename_i from' a found
+    cases h
+    exact ⟨from'.isLt, by rw [Graph.value_of_get env wf found]; rfl⟩
+  · rename_i condition a b found
+    split at h
+    · rename_i low high mask
+      split at h
+      · rename_i low' high' first second
+        cases h
+        refine ⟨lane.isLt, ?_⟩
+        rw [Graph.value_of_get env wf found]
+        change (if G.value env condition lane = 0 then G.value env b lane else G.value env a lane) = _
+        have bit : G.value env condition lane =
+            flag ((pair (BitVec.ofNat 32 low') (BitVec.ofNat 32 high')).getLsbD lane) := by
+          rw [Graph.value_of_get env wf mask]
+          change flag (maskOf (G.value env low lane) (G.value env high lane))[lane] = _
+          rw [(wf.consistent env).const first, (wf.consistent env).const second]
+          simp [maskOf]
+        rw [bit]
+        cases (pair (BitVec.ofNat 32 low') (BitVec.ofNat 32 high')).getLsbD lane <;> rfl
+      · cases h
+    · cases h
+  · cases h
 
 /-- A word with the value of the tree. -/
 theorem agrees_sound (wf : G.Wf) {target : Target} {factors : Log Factor} {m : Nat}
@@ -255,15 +325,6 @@ theorem agrees_sound (wf : G.Wf) {target : Target} {factors : Log Factor} {m : N
     intro tree id lane h
     unfold agrees at h
     split at h
-    · rename_i select a found
-      dsimp only at h
-      rw [force_eq, Bool.and_eq_true] at h
-      have same : Fin.ofNat 64 lane.val = lane := Fin.ext (Nat.mod_eq_of_lt lane.isLt)
-      rw [same] at h
-      rw [Graph.value_of_get env wf found]
-      change F32.decode (if select.inRange lane then G.value env a (select.source lane) else 0) = _
-      rw [if_pos h.1]
-      exact step tree a _ h.2
     · rename_i target' a b found
       rw [Graph.value_of_get env wf found]
       change F32.decode (F32.add target' (G.value env a lane) (G.value env b lane)) = _
@@ -293,7 +354,12 @@ theorem agrees_sound (wf : G.Wf) {target : Target} {factors : Log Factor} {m : N
         obtain ⟨rfl, one, two⟩ := h
         rw [F32.decode_fma, DotTree.eval, F32.decode_fma, product _ _ _ _ one, step _ _ _ two]
       · cases h
-    · cases h
+    · split at h
+      · rename_i a lane' moves
+        obtain ⟨small, same⟩ := source_sound (env := env) wf moves
+        rw [same]
+        exact step tree a ⟨lane', small⟩ h
+      · cases h
 
 /-- **Stored rows.** Each word that a wave stores to LDS is the reduced sum of its row, if the row is active. -/
 theorem treesOk_sound (wf : G.Wf) (small : s.preloaded ≤ 16) (entry : s.AtEntry l g env wave)
