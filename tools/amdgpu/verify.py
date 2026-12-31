@@ -2,9 +2,11 @@
 
 import argparse
 import csv
+import hashlib
 import json
 import os
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -19,7 +21,10 @@ from capture import (
     SOURCE_TREES,
     SOURCES,
     capture,
+    check_elf,
+    embedded_metadata,
     inspect_kernel,
+    kernel_symbols,
     sha256,
 )
 
@@ -29,6 +34,8 @@ sys.path.insert(0, str(LINT))
 from baseline import identities
 from contracts import Skip, capture_digest, proof_records
 from isa import InstructionIndex
+
+from lean import code_only, imported_modules
 
 DOCS = ROOT / "docs/amdgpu"
 CASES = ROOT / "tests/amdgpu"
@@ -284,42 +291,325 @@ def module_name(path):
     return ".".join(Path(path).with_suffix("").parts)
 
 
-def audit_module(contract, cwd):
-    # Use only names in the reviewed main-repo contract. Never interpolate
-    # evidence fields into the generated Lean source.
+def local_modules(entry, packages):
+    """Map every repository module that the entry imports to its only owner."""
+    owners = {}
+    pending = [entry]
+    while pending:
+        module = pending.pop()
+        if module in owners:
+            continue
+        path = Path(*module.split(".")).with_suffix(".lean")
+        found = [package for package in packages if (package / path).is_file()]
+        if len(found) > 1:
+            raise ValueError(
+                f"module {module} is defined by several packages: {list(map(str, found))}"
+            )
+        if not found:
+            root = module.split(".")[0]
+            if module == entry or any(
+                (package / root).is_dir() or (package / f"{root}.lean").is_file()
+                for package in packages
+            ):
+                raise ValueError(f"missing module {module}")
+            continue
+        owners[module] = found[0]
+        pending.extend(imported_modules(code_only((found[0] / path).read_text())))
+    return owners
+
+
+def compiled(package):
+    return package / ".lake/build/lib/lean"
+
+
+def collect_modules(owners, temp, packages, cwd):
+    """Collect the compiled modules under one search path entry.
+
+    Lean resolves a module in the first entry that contains its root directory,
+    so AMDGPU modules of three packages need a common directory. Only the given
+    modules are copied, because leanchecker resolves links. Any other repository
+    module fails to import.
+    """
+    for module, package in owners.items():
+        path = Path(*module.split("."))
+        source = compiled(package) / path
+        if not source.with_name(source.name + ".olean").is_file():
+            raise ValueError(f"missing compiled module {module} in {package}")
+        target = temp / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        for file in source.parent.glob(source.name + ".*"):
+            shutil.copyfile(file, target.parent / file.name)
+    local = {compiled(package).resolve() for package in packages}
+    search = run(["lake", "env", "printenv", "LEAN_PATH"], cwd).strip().split(":")
+    dependencies = [entry for entry in search if Path(entry).resolve() not in local]
+    return ":".join([str(temp), *dependencies])
+
+
+# Runs outside the certificate's environment, so its syntax and initializers
+# stay inactive. Without extensions collectAxioms walks every proof term.
+AUDIT = """import Lean
+open Lean
+
+def programValue (values : Json) (name : Name) (type : Expr) : Except String Expr := do
+  if type == mkConst ``String then
+    return toExpr (← values.getObjValAs? String "capture_sha256")
+  let key := name.toString
+  if type == toTypeExpr Nat then return toExpr (← values.getObjValAs? Nat key)
+  if type == toTypeExpr (List Nat) then return toExpr (← values.getObjValAs? (List Nat) key)
+  if type == toTypeExpr (List (Nat × Nat)) then
+    return toExpr (← values.getObjValAs? (List (Nat × Nat)) key)
+  if type == mkConst `AMDGPU.Target then
+    return mkConst (`AMDGPU.Target ++ (← values.getObjValAs? Name key))
+  throw s!"unsupported type {type}"
+
+def auditCheck (env : Environment) (values : Json) (module : Name) (check : Json) : IO Unit := do
+  let get (key : String) := IO.ofExcept (check.getObjValAs? Name key)
+  let thm ← get "theorem"
+  let stmt ← get "statement"
+  for (name, owner) in [(thm, module), (stmt, ← get "module")] do
+    let some index := env.getModuleIdxFor? name | throw <| .userError s!"unknown constant {name}"
+    unless env.header.moduleNames[index.toNat]! == owner do
+      throw <| .userError s!"wrong declaration owner for {name}"
+  let some (.thmInfo proof) := env.find? thm | throw <| .userError s!"expected theorem {thm}"
+  let some (.defnInfo definition) := env.find? stmt
+    | throw <| .userError s!"expected definition {stmt}"
+  unless proof.levelParams.isEmpty && definition.levelParams.isEmpty do
+    throw <| .userError s!"unexpected universe parameters of {thm} or {stmt}"
+  let mut type := definition.type
+  let mut parameters : Array (Name × Expr) := #[]
+  while type.isForall do
+    let name := type.bindingName!
+    match programValue values name type.bindingDomain! with
+    | .ok value => parameters := parameters.push (name, value)
+    | .error message =>
+      throw <| .userError s!"cannot bind parameter {name} of {stmt} to the captured program: {message}"
+    type := type.bindingBody!
+  unless type == mkSort .zero do throw <| .userError s!"{stmt} is not a proposition"
+  let actual := proof.type.getAppArgs
+  if proof.type.isAppOf stmt && actual.size == parameters.size then
+    for (name, value) in parameters, argument in actual do
+      unless Kernel.isDefEqGuarded env {} argument value do
+        throw <| .userError s!"type mismatch: {name} in {thm} differs from the captured program"
+  let expected := mkAppN (mkConst stmt) (parameters.map (·.2))
+  let declaration := Declaration.thmDecl {
+    name := `registeredStatement, levelParams := [], type := expected, value := mkConst thm }
+  if let .error _ := env.addDeclCore 0 0 declaration none then
+    throw <| .userError s!"type mismatch: {thm} does not prove the registered {stmt}"
+  let core : CoreM (Array Name) := collectAxioms thm
+  let (axioms, _) ← core.toIO { fileName := "", fileMap := default } { env }
+  IO.println <| (Json.mkObj [("theorem", toJson thm), ("axioms", toJson axioms),
+    ("parameters", toJson (parameters.map (·.1)))]).compress
+
+def main (args : List String) : IO Unit := do
+  initSearchPath (← findSysroot)
+  let request ← IO.ofExcept <| Json.parse (← IO.FS.readFile args.head!)
+  let module ← IO.ofExcept <| request.getObjValAs? Name "module"
+  let values ← IO.ofExcept <| request.getObjVal? "values"
+  let checks ← IO.ofExcept <| request.getObjValAs? (Array Json) "checks"
+  let env ← importModules #[{ module }] {}
+  for check in checks do auditCheck env values module check
+"""
+
+
+def check_axioms(output, theorems):
+    records = [json.loads(line) for line in output.splitlines()]
+    if [record["theorem"] for record in records] != theorems:
+        raise ValueError("incomplete axiom report")
+    for record in records:
+        unexpected = set(record["axioms"]) - TRUSTED
+        if unexpected:
+            raise ValueError(
+                f"{record['theorem']} has unexpected axioms: {sorted(unexpected)}"
+            )
+    return records
+
+
+def audit_module(contract, cwd, values=None):
+    """Check the registered statements against the compiled certificate.
+
+    Only names in the reviewed main-repo contract select declarations. The
+    values were read from the captured code object, or are the contract digest.
+    """
     module = module_name(contract.module)
+    packages = list(dict.fromkeys((ROOT / "lean", ROOT / "specs", cwd)))
+    owners = local_modules(module, packages)
     checks = [c for c in contract.checks.values() if not isinstance(c, Skip)]
-    declarations = [f"import {module}", "import Lean", "open Lean"]
-    for check in checks:
-        statement_module = module_name(check.statement_module)
-        declarations.extend(
-            [
-                "run_cmd do",
-                "  let env ← getEnv",
-                f"  let thm := ``{check.theorem}",
-                f"  let stmt := ``{check.statement}",
-                '  unless (← getConstInfo thm).isTheorem do throwError "expected theorem"',
-                "  for (n, owner) in [(thm, `"
-                + module
-                + "), (stmt, `"
-                + statement_module
-                + ")] do",
-                '    let some idx := env.getModuleIdxFor? n | throwError "missing declaration owner"',
-                '    unless env.header.moduleNames[idx.toNat]! == owner do throwError "wrong declaration owner"',
-            ]
+    if values is None:
+        values = (
+            {"capture_sha256": contract.capture_sha256}
+            if contract.capture_sha256
+            else {}
         )
-        statement = check.statement
-        if contract.capture_sha256:
-            statement += f' "{contract.capture_sha256}"'
-        declarations.append(f"example : {statement} := @{check.theorem}")
-        declarations.append(f"#print axioms {check.theorem}")
+    request = {
+        "module": module,
+        "values": values,
+        "checks": [
+            {
+                "theorem": check.theorem,
+                "statement": check.statement,
+                "module": module_name(check.statement_module),
+            }
+            for check in checks
+        ],
+    }
     run(["lake", "build", "+" + module], cwd)
-    with tempfile.TemporaryDirectory(prefix="tensorlean-audit-", dir="/tmp") as temp:
-        script = Path(temp) / "Audit.lean"
-        script.write_text("\n".join(declarations) + "\n")
-        result = run(["lake", "env", "lean", script], cwd)
-        audit(result, [c.theorem for c in checks])
-    return result
+    with tempfile.TemporaryDirectory(prefix="tensorlean-audit-", dir="/tmp") as name:
+        temp = Path(name)
+        search = collect_modules(owners, temp / "modules", packages, cwd)
+        (temp / "Audit.lean").write_text(AUDIT)
+        (temp / "request.json").write_text(json.dumps(request))
+        output = run(
+            ["lean", "--run", temp / "Audit.lean", temp / "request.json"],
+            cwd,
+            dict(os.environ, LEAN_PATH=search),
+        )
+    records = check_axioms(output, [check.theorem for check in checks])
+    if contract.capture_sha256:
+        bound = [set(record["parameters"]) for record in records]
+        if "capture_sha256" in values:
+            valid = all(bound)
+        else:
+            valid = any({"words", "descriptor"} <= names for names in bound)
+        if not valid:
+            raise ValueError(f"no statement of {module} binds the captured program")
+    return records, owners
+
+
+def replay_modules(owners, cwd):
+    """Recheck the needed core, spec and certificate modules with the kernel."""
+    packages = list(dict.fromkeys((ROOT / "lean", ROOT / "specs", cwd)))
+    with tempfile.TemporaryDirectory(prefix="tensorlean-replay-", dir="/tmp") as temp:
+        search = collect_modules(owners, Path(temp), packages, cwd)
+        command = ["env", f"LEAN_PATH={search}", "leanchecker", "-v", *sorted(owners)]
+        output = run(["lake", "env", *command], cwd)
+    checked = set(re.findall(r"^replaying (\S+)$", output, re.MULTILINE))
+    if checked != owners.keys():
+        raise ValueError(f"modules not replayed: {sorted(owners.keys() - checked)}")
+    return sorted(checked)
+
+
+def file_bytes(binary, address, size):
+    """Read a loaded range through the program headers, as the loader does."""
+    table = struct.unpack_from("<Q", binary, 32)[0]
+    stride, count = struct.unpack_from("<HH", binary, 54)
+    if stride != 56:
+        raise ValueError("invalid ELF program headers")
+    for index in range(count):
+        kind, _, offset, base, _, length = struct.unpack_from(
+            "<IIQQQQ", binary, table + index * stride
+        )
+        if kind == 1 and base <= address and address + size <= base + length:
+            start = offset + address - base
+            return binary[start : start + size]
+    raise ValueError(f"no loaded segment contains {address:#x}")
+
+
+def executable_code(binary, pc):
+    """Return .text, which must be the only code and start at the kernel."""
+    table = struct.unpack_from("<Q", binary, 40)[0]
+    stride, count = struct.unpack_from("<HH", binary, 58)
+    sections = list(
+        struct.iter_unpack("<IIQQQQIIQQ", binary[table : table + stride * count])
+    )
+    if any(section[1] in {4, 9} for section in sections):  # SHT_RELA, SHT_REL
+        raise ValueError("relocations could change the captured program")
+    code = [section for section in sections if section[2] & 4]
+    if len(code) != 1 or code[0][3] != pc or not code[0][5] or code[0][5] % 4:
+        raise ValueError("expected one code section that starts at the kernel")
+    offset, size = code[0][4:6]
+    return binary[offset : offset + size]
+
+
+def read_program(folder, symbol, target):
+    """Read what a launch executes from the HSACO and its Triton launch file."""
+    binary = (folder / "kernel.hsaco").read_bytes()
+    check_elf(binary, target)
+    (pc, _), (descriptor_pc, descriptor) = kernel_symbols(binary, symbol)
+    code = executable_code(binary, pc)
+    if (
+        file_bytes(binary, pc, len(code)) != code
+        or file_bytes(binary, descriptor_pc, 64) != descriptor
+    ):
+        raise ValueError("ELF sections and loaded segments differ")
+    entry_offset = struct.unpack_from("<q", descriptor, 16)[0]
+    if descriptor_pc + entry_offset != pc:
+        raise ValueError("descriptor entry point mismatch")
+    note = embedded_metadata(binary)
+
+    def field(name):
+        found = re.findall(
+            rf"^\s*(?:- )?{re.escape(name)}:\s+(\S+)\s*$", note, re.MULTILINE
+        )
+        if len(found) != 1:
+            raise ValueError(f"expected one {name} in the AMDHSA metadata")
+        return found[0]
+
+    arguments = re.findall(
+        r"\.offset:\s+(\d+)\s+\.size:\s+(\d+)\s+\.value_kind:\s+(\S+)", note
+    )
+    if len(arguments) != note.count(".value_kind:"):
+        raise ValueError("incomplete kernarg metadata")
+    config = json.loads((folder / "kernel.json").read_text())
+    program = {
+        "symbol": symbol,
+        "target": target,
+        "text_sha256": hashlib.sha256(code).hexdigest(),
+        "descriptor": list(struct.unpack("<16I", descriptor)),
+        "kernargs": [[int(offset), int(size)] for offset, size, _ in arguments],
+        "kernarg_kinds": [kind for _, _, kind in arguments],
+        "kernarg_bytes": int(field(".kernarg_segment_size")),
+        "group_bytes": int(field(".group_segment_fixed_size")),
+        "private_bytes": int(field(".private_segment_fixed_size")),
+        "wavefront_size": int(field(".wavefront_size")),
+        "num_warps": config["num_warps"],
+        "shared": config["shared"],
+    }
+    if (
+        field(".symbol") != symbol + ".kd"
+        or field("amdhsa.target") != "amdgcn-amd-amdhsa--" + target
+        or program["wavefront_size"] != 64
+        or program["num_warps"] * 64 != int(field(".max_flat_workgroup_size"))
+        or program["descriptor"][:3]
+        != [program[f"{name}_bytes"] for name in ("group", "private", "kernarg")]
+    ):
+        raise ValueError(f"inconsistent launch metadata for {symbol}")
+    return program, list(struct.unpack(f"<{len(code) // 4}I", code))
+
+
+def program_digest(program):
+    """Identify a program by content. Whole code objects differ between builds."""
+    text = json.dumps(program, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(text.encode()).hexdigest()
+
+
+def bound_program(contract, record, proofs):
+    """Match the captured code object to the contract and return its values.
+
+    The evidence describes the program for the reader. The contract digest, which
+    belongs to the main repo, decides whether that program is the reviewed one.
+    """
+    expected = record["program"]
+    folder = proofs / Path(contract.module).parent
+    target = Path(contract.module).parts[1]
+    program, words = read_program(folder, expected["symbol"], target)
+    code_object = sha256(folder / "kernel.hsaco")
+    launched = [
+        row["code_object_sha256"]
+        for row in record["launches"]
+        if row["symbol"] == program["symbol"]
+    ]
+    if launched != [code_object]:
+        raise ValueError("kernel.hsaco is not the code object recorded in the evidence")
+    changed = [
+        key
+        for key in sorted(program.keys() | expected.keys())
+        if program.get(key) != expected.get(key)
+    ]
+    if changed:
+        raise ValueError(f"captured program differs from the evidence: {changed}")
+    if program_digest(program) != contract.capture_sha256:
+        raise ValueError("captured program differs from the contract")
+    return {**program, "words": words}
 
 
 def require_verified_revision(data):
@@ -332,49 +622,61 @@ def require_verified_revision(data):
 
 
 def match_capture(contract, record, data):
-    if not data or capture_digest(data) != contract.capture_sha256:
-        raise ValueError("program or launch configuration differs from contract")
+    keys = ["repository", "revision", "entry", "backend", "symbol"]
+    # A content-bound program has already been compared by select_dispatch.
+    if "program" not in record:
+        if not data or capture_digest(data) != contract.capture_sha256:
+            raise ValueError("program or launch configuration differs from contract")
+        keys.append("code_object_sha256")
     require_verified_revision(data)
-    keys = (
-        "repository",
-        "revision",
-        "entry",
-        "backend",
-        "symbol",
-        "code_object_sha256",
-    )
     expected = [tuple(row[k] for k in keys) for row in record["launches"]]
     actual = [tuple({**data, **row}[k] for k in keys) for row in data["launches"]]
     if expected != actual:
         raise ValueError("incomplete or mismatched production launches")
 
 
-def audit_bindings(bindings, package, theorems):
+def select_dispatch(bindings, source, data, programs):
+    """Return the bindings of this run and reject any unregistered program."""
+    registered = {rule.capture_sha256 for rule, _ in bindings}
+    symbols = {item["program"]["symbol"] for _, item in bindings if "program" in item}
+    launched = {program_digest(p) for p in programs if p["symbol"] in symbols}
+    if not symbols:
+        launched = {capture_digest(data)} if data else set()
+    if not launched or not launched <= registered:
+        raise ValueError(f"{source}: unregistered dispatch {sorted(launched)}")
+    return [item for item in bindings if item[0].capture_sha256 in launched]
+
+
+def audit_bindings(bindings, package, theorems, modules):
     """Replay every registered variant, including those not chosen by this run."""
     audits = []
-    for contract, _ in bindings:
+    for contract, record in bindings:
         for check in contract.checks.values():
             if isinstance(check, Skip):
                 continue
             if check.theorem in theorems:
                 raise ValueError(f"duplicate proof binding: {check.theorem}")
             theorems.add(check.theorem)
-        audits.append(
-            {
-                "contract": asdict(contract),
-                "axioms": audit_module(contract, package),
-            }
-        )
+        audit = {"contract": asdict(contract)}
+        values = None
+        if "program" in record:
+            values = bound_program(contract, record, package)
+            audit["program"] = record["program"]
+            audit["launches"] = record["launches"]
+        audit["axioms"], owners = audit_module(contract, package, values)
+        modules.update(owners)
+        audits.append(audit)
     return audits[0] if len(audits) == 1 else {"variants": audits}
 
 
-def verify_certificates(proofs, target, hardware, full=False, *, report=None):
+def verify_certificates(
+    proofs, target, hardware, full=False, *, programs=(), report=None
+):
     completed = set()
     blocked = set()
     reports = {} if report is None else report.setdefault("audits", {})
-    packages = set()
+    packages = {}
     theorems = set()
-    digest = capture_digest(hardware) if full and hardware else None
     with (DOCS / "coverage.tsv").open() as ledger:
         for row in csv.DictReader(ledger, delimiter="\t"):
             state, _, ref = row[target].partition("@")
@@ -395,21 +697,23 @@ def verify_certificates(proofs, target, hardware, full=False, *, report=None):
             bindings = proof_records(record, target, source)
             if production:
                 cwd = proofs
+                if (proofs.parent / "lean").resolve() != (ROOT / "lean").resolve():
+                    raise ValueError(
+                        "production certificates need the proof fork at <TensorLean>/proofs"
+                    )
                 completed.update(Path(rule.module) for rule, _ in bindings)
                 if full:
-                    by_digest = {
-                        rule.capture_sha256: (rule, item) for rule, item in bindings
-                    }
-                    if digest not in by_digest:
-                        raise ValueError(f"{source}: unregistered dispatch {digest}")
-                    match_capture(*by_digest[digest], hardware)
+                    for item in select_dispatch(bindings, source, hardware, programs):
+                        match_capture(*item, hardware)
             else:
                 module = bindings[0][0].module
                 cwd = ROOT / ("lean" if (ROOT / "lean" / module).is_file() else "specs")
-            reports[source] = audit_bindings(bindings, cwd, theorems)
-            packages.add(cwd)
-    for package in sorted(packages):
-        run(["lake", "env", "leanchecker", "AMDGPU"], package)
+            modules = packages.setdefault(cwd, {})
+            reports[source] = audit_bindings(bindings, cwd, theorems, modules)
+    replayed = {
+        str(package): replay_modules(modules, package)
+        for package, modules in sorted(packages.items())
+    }
     actual = {
         p.relative_to(proofs)
         for p in (proofs / "AMDGPU" / target).rglob("*.lean")
@@ -428,6 +732,7 @@ def verify_certificates(proofs, target, hardware, full=False, *, report=None):
         "pending": sorted(map(str, pending)),
         "declarations": len(theorems),
         "audits": reports,
+        "kernel_replay": replayed,
     }
 
 
@@ -508,6 +813,7 @@ def main():
                     report["fixture"] = offline(target, args.full, report)
                 report["inputs"] = identities(ROOT, proofs, clean=args.full)
             captures = None
+            programs = ()
             if args.hardware or args.full:
                 if args.hardware:
                     report["scope"] = "FA2 Delta hardware sample"
@@ -525,10 +831,21 @@ def main():
                 if args.full:
                     require_verified_revision(captures)
                     report["hardware_abi"] = launch_checks(target, output)
+                    programs = [
+                        read_program(
+                            output / row["code_object_sha256"], row["symbol"], target
+                        )[0]
+                        for row in captures["launches"]
+                    ]
             if replay:
                 report.update(
                     verify_certificates(
-                        proofs, target, captures, args.full, report=report
+                        proofs,
+                        target,
+                        captures,
+                        args.full,
+                        programs=programs,
+                        report=report,
                     )
                 )
                 if len(report["audits"]) != report["coverage"]["rows"]["pass"]:
