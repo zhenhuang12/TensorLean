@@ -288,6 +288,30 @@ def VarsFit : Prop :=
       | .kernarg offset type => type.width?.map fun width => (⟨offset, width.bytes⟩ : Launch.Arg)
       | _ => none) = arguments.take 44
 
+open AttnFwd (pointers floats integers BoundInOrder Fixed)
+
+/-- The function of `kernel.ttir`, the same for both targets. -/
+def parameters : List (String × SrcType) :=
+  pointers .bf16 ["Q", "K", "V"] ++ floats ["sm_scale"] ++ pointers .bf16 ["DO", "DQ", "DK", "DV"] ++
+    pointers .fp32 ["M", "Delta"] ++ integers ["stride_qb", "stride_qh", "stride_qm", "stride_kb",
+    "stride_kh", "stride_kn", "stride_vb", "stride_vh", "stride_vn", "stride_dqb", "stride_dqh",
+    "stride_dqm", "stride_dkb", "stride_dkh", "stride_dkn", "stride_dvb", "stride_dvh", "stride_dvn",
+    "stride_lse_b", "stride_lse_h", "stride_delta_b", "stride_delta_h", "stride_dob", "stride_doh",
+    "stride_dom", "stride_dropoutb", "stride_dropouth", "stride_dropoutm", "stride_dropoutn",
+    "stride_az", "stride_ah", "max_seqlen_q", "max_seqlen_k"] ++ floats ["dropout_p"]
+
+def BindingExpected : Prop := BoundInOrder vars parameters arguments
+
+/-- The rows of every tensor are contiguous, there are 2 heads of 128 numbers and blocks of 64 keys, and
+no window, mask or option. The kernel is launched as `num_warps = 4` waves of 64 work-items. -/
+def BuildExpected : Prop :=
+  Fixed vars ["stride_qd", "stride_kd", "stride_vd", "stride_dqd", "stride_dkd", "stride_dvd",
+      "stride_lse_m", "stride_delta_m", "stride_dod"] 1 ∧
+    Fixed vars ["HQ", "HK"] 2 ∧ Fixed vars ["ACTUAL_HEAD_DIM_QK", "ACTUAL_HEAD_DIM_V"] 128 ∧
+    Fixed vars ["WINDOW_SIZE_LEFT", "WINDOW_SIZE_RIGHT"] (-1) ∧
+    Fixed vars ["USE_SLIDING_WINDOW", "IS_VARLEN", "IS_FP8", "USE_ALIBI", "ENABLE_DROPOUT"] 0 ∧
+    Fixed vars ["BLOCK_N1"] 64 ∧ (memSpec ℝ).groupSize = ⟨4 * 64, 1, 1⟩
+
 /-- No entry of the layout lacks an AMDGPU counterpart. -/
 def SupportedExpected : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜] (sizes : AttnFwd.Sizes),

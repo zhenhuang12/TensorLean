@@ -21,6 +21,13 @@ theorem descriptor_expected : DescriptorExpected := by
 
 theorem vars_fit : VarsFit := ⟨by decide, rfl⟩
 
+theorem binding_expected : BindingExpected := ⟨rfl, by decide⟩
+
+theorem build_expected : BuildExpected := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, rfl⟩ <;>
+    · unfold AttnFwd.Fixed
+      decide
+
 theorem supported_expected : SupportedExpected := by
   intro 𝕜 _ _ _ sizes
   refine check_ok rfl ?_ ?_ <;> repeat' refine List.forall_mem_cons.mpr ⟨?_, ?_⟩

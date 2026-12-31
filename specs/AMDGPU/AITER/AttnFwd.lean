@@ -225,6 +225,52 @@ def VarsFit : Prop :=
       | .kernarg offset type => type.width?.map fun width => (⟨offset, width.bytes⟩ : Launch.Arg)
       | _ => none) = arguments.take 32
 
+/-- Parameters of one type, in order. -/
+def pointers (format : FloatFormat) (names : List String) : List (String × SrcType) :=
+  names.map (·, .pointer (.float format))
+
+def floats (names : List String) : List (String × SrcType) := names.map (·, .float .fp32)
+
+def integers (names : List String) : List (String × SrcType) := names.map (·, .int .w32 true)
+
+/-- The parameters of the compiled function, in the order of `kernel.ttir`, are at the offsets of the
+metadata note one after another, and no name is bound twice. -/
+def BoundInOrder (vars : List (String × SrcVar)) (parameters : List (String × SrcType))
+    (arguments : List Launch.Arg) : Prop :=
+  vars.take parameters.length = List.zipWith (fun parameter argument =>
+      (parameter.1, .kernarg argument.offset parameter.2)) parameters arguments ∧
+    (vars.map Prod.fst).Nodup
+
+/-- The build fixes each of `names` to `value`. -/
+def Fixed (vars : List (String × SrcVar)) (names : List String) (value : ℤ) : Prop :=
+  ∀ name ∈ names, Binding.ofVars vars name = some (.compileTime value)
+
+/-- The function of `kernel.ttir`, the same for both targets. -/
+def parameters : List (String × SrcType) :=
+  pointers .bf16 ["Q", "K", "V"] ++ pointers .fp32 ["LSE"] ++ pointers .bf16 ["Out"] ++ integers
+    ["stride_qz", "stride_qh", "stride_qm", "stride_kz", "stride_kh", "stride_kn", "stride_vz",
+    "stride_vh", "stride_vk", "stride_oz", "stride_oh", "stride_om", "stride_bz", "stride_bh",
+    "stride_bm", "stride_bn", "stride_az", "stride_ah", "stride_sz", "stride_sh", "stride_sm",
+    "stride_sn", "stride_lse_z", "stride_lse_h"] ++ floats ["dropout_p"] ++ integers ["philox_seed",
+    "philox_offset_base"]
+
+def BindingExpected : Prop := BoundInOrder vars parameters arguments
+
+/-- The rows of every tensor are contiguous, there are 2 heads of 128 numbers and 128 queries and keys,
+no window, mask or option, and the scale is the fp32 number nearest to `128 ^ (-1 / 2)`. The kernel is
+launched as `num_warps = 4` waves of 64 work-items, with one tile of 128 queries each. -/
+def BuildExpected : Prop :=
+  Fixed vars ["stride_qk", "stride_kk", "stride_vn", "stride_on", "stride_lse_m"] 1 ∧
+    Fixed vars ["HQ", "HK"] 2 ∧
+    Fixed vars ["ACTUAL_BLOCK_DMODEL_QK", "ACTUAL_BLOCK_DMODEL_V", "MAX_SEQLENS_Q", "MAX_SEQLENS_K",
+      "BLOCK_M"] 128 ∧
+    Fixed vars ["WINDOW_SIZE_LEFT", "WINDOW_SIZE_RIGHT"] (-1) ∧
+    Fixed vars ["IS_CAUSAL", "USE_SLIDING_WINDOW", "IS_VARLEN", "IS_FP8", "USE_ALIBI", "USE_BIAS",
+      "ENABLE_DROPOUT", "RETURN_SCORES"] 0 ∧
+    (∃ scale : ℚ, Binding.ofVars vars "SM_SCALE" = some (.compileTimeReal scale) ∧
+      (scale * 2 ^ 27).den = 1 ∧ (scale - 1 / 2 ^ 28) ^ 2 < 1 / 128 ∧ 1 / 128 < (scale + 1 / 2 ^ 28) ^ 2) ∧
+    (memSpec ℝ).groupSize = ⟨4 * 64, 1, 1⟩
+
 /-- No entry of the layout lacks an AMDGPU counterpart. -/
 def SupportedExpected : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜] (sizes : Sizes),

@@ -16,6 +16,13 @@ theorem descriptor_expected : DescriptorExpected := ⟨rfl, rfl⟩
 
 theorem vars_fit : VarsFit := ⟨by decide, rfl⟩
 
+theorem binding_expected : BindingExpected := ⟨rfl, by decide⟩
+
+theorem build_expected : BuildExpected := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ⟨_, rfl, by norm_num, by norm_num, by norm_num⟩, rfl⟩ <;>
+    · unfold Fixed
+      decide
+
 /-- An entry of plain memory or a scalar whose expressions read no cluster has nothing to reject. -/
 theorem unsupported_eq_nil {T : Type} {view : TensorLayout T} (box : view.box = none)
     (extent : view.extent = none) (swizzle : view.swizzle = none) (allocated : view.allocated = none)
