@@ -30,19 +30,20 @@ def ExecExpected : Prop :=
 /-- The identifiers a kernel reads name its workgroup and work-item. -/
 def IdentifierExpected : Prop :=
   ∀ (d : Dispatch), d.Supported → ∀ rest g i,
-    ((d.regs rest g i).sgpr (2 + d.preloadWords)).toNat = (d.grid.position g).x ∧
-    ((d.regs rest g i).sgpr (2 + d.preloadWords + 1)).toNat = (d.grid.position g).y ∧
-    ((d.regs rest g i).sgpr (2 + d.preloadWords + 2)).toNat = (d.grid.position g).z ∧
+    ((d.regs rest g i).sgpr (d.userCount)).toNat = (d.grid.position g).x ∧
+    ((d.regs rest g i).sgpr (d.userCount + 1)).toNat = (d.grid.position g).y ∧
+    ((d.regs rest g i).sgpr (d.userCount + 2)).toNat = (d.grid.position g).z ∧
     ∀ lane, d.Active i lane →
       let position := d.workgroup.position (d.item i lane)
       let id := (((d.regs rest g i).vgpr 0)[lane]).toNat
       id % 2 ^ 10 = position.x ∧ (0 < d.itemDims → id / 2 ^ 10 % 2 ^ 10 = position.y) ∧
         (1 < d.itemDims → id / 2 ^ 20 = position.z)
 
-/-- The kernarg pointer is exact and preloaded registers hold the words of the kernarg segment. -/
+/-- The kernarg pointer and an enabled dispatch ID are exact, and preloaded registers hold the words of the kernarg segment. -/
 def KernargExpected : Prop :=
   ∀ (d : Dispatch), d.Supported → ∀ rest g i, (d.regs rest g i).pair 0 = d.kernarg ∧
-    (d.preloads = true → ∀ k < d.preloadWords, (d.regs rest g i).sgpr (2 + k) =
+    (∀ id, d.dispatchId = some id → (d.regs rest g i).pair 2 = id) ∧
+    (d.preloads = true → ∀ k < d.preloadWords, (d.regs rest g i).sgpr (d.preloadStart + k) =
       d.memory.read (d.kernarg.toNat + 4 * (d.preloadOffset + k)))
 
 /-- The dispatch starts as a launch of the machine. -/

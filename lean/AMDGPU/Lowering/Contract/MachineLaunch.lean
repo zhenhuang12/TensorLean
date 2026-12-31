@@ -3,6 +3,62 @@ import AMDGPU.Semantics.MachineLaunchProofs
 
 namespace AMDGPU.Lowering.Contract
 
+theorem pointer_words (d : AMDGPU.Dispatch) :
+    ((sharedAbi d).pointerWords (sharedDispatch d)).length = d.preloadStart ∧
+    ∀ rest g i k word, ((sharedAbi d).pointerWords (sharedDispatch d))[k]? = some word →
+      (d.regs rest g i).sgpr k = word := by
+  have pointer : (BitVec.ofNat 64 d.kernarg.toNat) = d.kernarg := by simp
+  cases id : d.dispatchId with
+  | none =>
+    have words : (sharedAbi d).pointerWords (sharedDispatch d) =
+        [d.kernarg.extractLsb' 0 32, d.kernarg.extractLsb' 32 32] := by
+      simp [Abi.pointerWords, sharedAbi, sharedDispatch, halves, id]
+    refine ⟨by simp [words, AMDGPU.Dispatch.preloadStart, id], fun rest g i k word found => ?_⟩
+    rw [words] at found
+    rcases k with _ | _ | k
+    · exact Option.some.inj found
+    · exact Option.some.inj found
+    · simp at found
+  | some value =>
+    have words : (sharedAbi d).pointerWords (sharedDispatch d) =
+        [d.kernarg.extractLsb' 0 32, d.kernarg.extractLsb' 32 32, value.extractLsb' 0 32,
+          value.extractLsb' 32 32] := by
+      simp [Abi.pointerWords, sharedAbi, sharedDispatch, halves, id]
+    have start : d.preloadStart = 4 := by simp [AMDGPU.Dispatch.preloadStart, id]
+    refine ⟨by simp [words, start], fun rest g i k word found => ?_⟩
+    rw [words] at found
+    rcases k with _ | _ | _ | _ | k
+    · exact Option.some.inj found
+    · exact Option.some.inj found
+    · simp only [AMDGPU.Dispatch.regs, start, id, Option.getD_some]
+      exact Option.some.inj found
+    · simp only [AMDGPU.Dispatch.regs, start, id, Option.getD_some]
+      exact Option.some.inj found
+    · simp at found
+
+theorem user_words (d : AMDGPU.Dispatch) (rest : d.Group → Fin d.waves → Regs) (g : d.Group)
+    (i : Fin d.waves) (k : ℕ) (word : Word)
+    (found : ((sharedAbi d).userWords (sharedDispatch d)
+      (if d.preloads then .preloading else .plain))[k]? = some word) :
+    (d.regs (rest g i) g i).sgpr k = word := by
+  obtain ⟨length, pointers⟩ := pointer_words d
+  cases on : d.preloads
+  · exact pointers _ _ _ _ _ (by simpa [on, Abi.userWords] using found)
+  · simp only [on, ite_true, Abi.userWords] at found
+    by_cases early : k < d.preloadStart
+    · exact pointers _ _ _ _ _ (by rwa [List.getElem?_append_left (by omega)] at found)
+    · rw [List.getElem?_append_right (by omega), length] at found
+      simp only [Abi.preloadWords, List.getElem?_map] at found
+      obtain ⟨j, inside, rfl⟩ := Option.map_eq_some_iff.mp found
+      obtain ⟨bound, rfl⟩ := List.getElem?_eq_some_iff.mp inside
+      simp only [List.length_range, sharedAbi] at bound
+      have := d.two_le_start
+      have : k < d.userCount := by unfold AMDGPU.Dispatch.userCount; omega
+      simp only [AMDGPU.Dispatch.regs, on]
+      rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega),
+        ite_eq_left (by omega)]
+      simp only [ite_true, List.getElem_range, sharedDispatch, sharedAbi, Memory.read, Nat.add_assoc]
+
 theorem machine_start_shared : MachineStartShared := by
   intro d supported rest lds
   refine ⟨rfl, fun _ _ _ _ h => h, rfl, fun g i => ?_⟩
@@ -16,41 +72,26 @@ theorem machine_start_shared : MachineStartShared := by
       have some : (sharedAbi d).preloadLength ≠ 0 := Nat.pos_iff_ne_zero.mp this
       simp only [ite_true, Abi.firstPc, some, ite_false, Nat.zero_add]
   · intro (k : ℕ) word found
-    have pointer : (BitVec.ofNat 64 d.kernarg.toNat) = d.kernarg := by simp
-    have pointers : (sharedAbi d).pointerWords (sharedDispatch d) =
-        [d.kernarg.extractLsb' 0 32, d.kernarg.extractLsb' 32 32] := by
-      simp [Abi.pointerWords, sharedAbi, sharedDispatch, halves]
-    change (d.regs (rest g i) g i).sgpr k = word
-    simp only [AMDGPU.Dispatch.regs]
-    rcases k with _ | _ | k
-    · cases on : d.preloads <;> simp_all [Abi.userWords]
-    · cases on : d.preloads <;> simp_all [Abi.userWords]
-    · cases on : d.preloads
-      · simp [on, Abi.userWords, pointers] at found
-      · simp only [on, ite_true, Abi.userWords, pointers, List.cons_append, List.nil_append,
-          List.getElem?_cons_succ, Abi.preloadWords, List.getElem?_map] at found
-        obtain ⟨j, inside, rfl⟩ := Option.map_eq_some_iff.mp found
-        obtain ⟨bound, rfl⟩ := List.getElem?_eq_some_iff.mp inside
-        simp only [List.length_range, sharedAbi] at bound
-        rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_left (by omega)]
-        simp only [ite_true, List.getElem_range, sharedDispatch, sharedAbi, Memory.read, Nat.add_assoc]
-        rfl
+    exact user_words d rest g i k word found
   · intro (k : ℕ) word found
-    change (d.regs (rest g i) g i).sgpr (2 + d.preloadWords + k) = word
+    change (d.regs (rest g i) g i).sgpr (d.userCount + k) = word
+    have start := d.two_le_start
+    have count := d.start_le_count
     simp only [Abi.groupWords, sharedAbi, ite_true, List.cons_append, List.nil_append] at found
     simp only [AMDGPU.Dispatch.regs]
     rcases k with _ | _ | _ | k
     · simp only [List.getElem?_cons_zero, Option.some.injEq] at found
-      rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega),
-        ite_eq_left (by omega)]
-      exact found
-    · simp only [List.getElem?_cons_succ, List.getElem?_cons_zero, Option.some.injEq] at found
       rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega),
         ite_eq_right (by omega), ite_eq_left (by omega)]
       exact found
     · simp only [List.getElem?_cons_succ, List.getElem?_cons_zero, Option.some.injEq] at found
       rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega),
         ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_left (by omega)]
+      exact found
+    · simp only [List.getElem?_cons_succ, List.getElem?_cons_zero, Option.some.injEq] at found
+      rw [ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega),
+        ite_eq_right (by omega), ite_eq_right (by omega), ite_eq_right (by omega),
+        ite_eq_left (by omega)]
       exact found
     · simp at found
   · intro lane

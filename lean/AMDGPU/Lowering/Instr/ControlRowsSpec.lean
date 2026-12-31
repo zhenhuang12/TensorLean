@@ -29,7 +29,7 @@ def threadNumber (axis : GridAxis) (dst : Nat) (packed : VSrc) : Instr :=
 
 /-- `mov.u32 dst, %ctaid`. -/
 def groupNumber (d : Dispatch) (axis : GridAxis) (dst : Nat) : Instr :=
-  .vop1 .mov dst (.scalar (.reg (2 + d.preloadWords + match axis with | .x => 0 | .y => 1 | .z => 2)))
+  .vop1 .mov dst (.scalar (.reg (d.userCount + match axis with | .x => 0 | .y => 1 | .z => 2)))
 
 /-- `code` leaves `value` in the active lanes. -/
 def Gives (code : List Instr) (r : Regs) (dst : Nat) (value : Fin 64 → Nat) : Prop :=
@@ -42,7 +42,7 @@ lanes with a work-item are active. `%tid.y` and `%tid.z` need the launch to supp
 def SpecialRegisterExpected : Prop :=
   ∀ (d : Dispatch), d.Supported → ∀ (rest : Regs) (g : d.Group) (i : Fin d.waves) (r : Regs) (dst packed : Nat),
     let launch := d.regs rest g i
-    r.vgpr packed = launch.vgpr 0 → (∀ k < 3, r.sgpr (2 + d.preloadWords + k) = launch.sgpr (2 + d.preloadWords + k)) →
+    r.vgpr packed = launch.vgpr 0 → (∀ k < 3, r.sgpr (d.userCount + k) = launch.sgpr (d.userCount + k)) →
     (∀ lane : Fin 64, r.exec[lane] = true → d.Active i lane) →
     (∀ axis : GridAxis, (axis = .y → 0 < d.itemDims) → (axis = .z → 1 < d.itemDims) →
       Gives [threadNumber axis dst (.vgpr packed)] r dst fun lane =>
