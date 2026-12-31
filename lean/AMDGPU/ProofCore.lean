@@ -5,6 +5,7 @@ import AMDGPU.Lowering.Instr.Access
 import AMDGPU.Lowering.Instr.Among
 import AMDGPU.Lowering.Instr.ArithmeticRows
 import AMDGPU.Lowering.Instr.AsyncCopy
+import AMDGPU.Lowering.Instr.BarRow
 import AMDGPU.Lowering.Instr.BitRows
 import AMDGPU.Lowering.Instr.Bulk
 import AMDGPU.Lowering.Instr.Collective
@@ -20,11 +21,13 @@ import AMDGPU.Lowering.Instr.DoubleRows
 import AMDGPU.Lowering.Instr.ElementRows
 import AMDGPU.Lowering.Instr.FieldRows
 import AMDGPU.Lowering.Instr.FloatRows
+import AMDGPU.Lowering.Instr.Gather
 import AMDGPU.Lowering.Instr.Groups
 import AMDGPU.Lowering.Instr.GuardLoop
 import AMDGPU.Lowering.Instr.Half
 import AMDGPU.Lowering.Instr.Integer
 import AMDGPU.Lowering.Instr.Layout
+import AMDGPU.Lowering.Instr.MatrixRows
 import AMDGPU.Lowering.Instr.Memory
 import AMDGPU.Lowering.Instr.MemoryRows
 import AMDGPU.Lowering.Instr.MixedFma
@@ -53,9 +56,13 @@ import AMDGPU.Lowering.Instr.Spaced
 import AMDGPU.Lowering.Instr.SpacedMemory
 import AMDGPU.Lowering.Instr.Straight
 import AMDGPU.Lowering.Instr.Sync
+import AMDGPU.Lowering.Instr.TensorReduce
+import AMDGPU.Lowering.Instr.TensorRow
+import AMDGPU.Lowering.Instr.TileMove
 import AMDGPU.Lowering.Instr.Transfer
 import AMDGPU.Lowering.Instr.VoteRows
 import AMDGPU.Lowering.Instr.Walk
+import AMDGPU.Lowering.Instr.WarpProduct
 import AMDGPU.Lowering.Instr.WarpWords
 import AMDGPU.Lowering.Launch
 import AMDGPU.Lowering.Lower
