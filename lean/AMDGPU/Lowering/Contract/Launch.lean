@@ -31,6 +31,14 @@ theorem descriptor_rejects : DescriptorRejects := by
   intro target
   cases target <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+theorem private_descriptor_expected : PrivateDescriptorExpected := by
+  intro target
+  cases target <;> rfl
+
+theorem scratch_registers_expected : ScratchRegistersExpected := fun _ _ _ _ _ _ _ positive starts =>
+  ⟨starts.scratch positive, ⟨starts.fresh, starts.user, fun none => absurd none (by decide), starts.group,
+    starts.exec, starts.item⟩⟩
+
 /-- `EXEC` as one number. -/
 theorem exec_all {regs : Regs} (all : ∀ lane : Fin 64, regs.exec[lane] = true) :
     regs.pair execReg = BitVec.allOnes 64 := by
@@ -214,6 +222,9 @@ theorem hidden_args_expected : HiddenArgsExpected := fun _ _ legal _ _ =>
 theorem below_exec {n : ℕ} (small : n < 20) : ¬n = execReg ∧ ¬n = execReg + 1 := by
   constructor <;> rintro rfl <;> exact absurd small (by decide)
 
+theorem below_scratch {n : ℕ} (small : n < 20) : ¬n = flatScratchReg ∧ ¬n = flatScratchReg + 1 := by
+  constructor <;> rintro rfl <;> exact absurd small (by decide)
+
 /-- The registers of a launched wave, with `rest` where the ABI says nothing. -/
 def launchRegs (abi : Abi) (firmware : Firmware) (L : Dispatch) (rest : ℕ → Word) (group : L.Group)
     (index : ℕ) : Regs :=
@@ -222,6 +233,10 @@ def launchRegs (abi : Abi) (firmware : Firmware) (L : Dispatch) (rest : ℕ → 
   { sgpr := fun (k : ℕ) =>
       if k = execReg then exec.extractLsb' 0 32
       else if k = execReg + 1 then exec.extractLsb' 32 32
+      else if k = flatScratchReg then
+        (L.scratchBase group.1 group.2.1 group.2.2 index).extractLsb' 0 32
+      else if k = flatScratchReg + 1 then
+        (L.scratchBase group.1 group.2.1 group.2.2 index).extractLsb' 32 32
       else if k < abi.userSgprCount then (abi.userWords L firmware)[k]?.getD (rest k)
       else (abi.groupWords group.1 group.2.1 group.2.2)[k - abi.userSgprCount]?.getD (rest k)
     vgpr := fun _ => Vector.ofFn fun lane =>
@@ -239,7 +254,7 @@ def launchState (abi : Abi) (firmware : Firmware) (L : Dispatch) (entry : ℕ) (
 theorem starts_launchState {abi : Abi} {firmware : Firmware} {L : Dispatch} (entry : ℕ)
     (memory : Memory) (rest : ℕ → Word) (legal : L.Legal abi) :
     L.Starts abi firmware entry memory (launchState abi firmware L entry memory rest) := by
-  refine ⟨rfl, rfl, fun _ _ _ _ stale => stale, fun group index => ⟨⟨rfl, rfl, rfl, rfl, rfl⟩, ?_, ?_, ?_, ?_⟩⟩
+  refine ⟨rfl, rfl, fun _ _ _ _ stale => stale, fun group index => ⟨⟨rfl, rfl, rfl, rfl, rfl⟩, ?_, ?_, ?_, ?_, ?_⟩⟩
   · intro (k : ℕ) word found
     obtain ⟨bound, value⟩ := List.getElem?_eq_some_iff.mp found
     obtain ⟨count, small⟩ := legal.userSgprs
@@ -248,7 +263,10 @@ theorem starts_launchState {abi : Abi} {firmware : Firmware} {L : Dispatch} (ent
     have : k < abi.userSgprCount := by omega
     simp only [launchState, launchRegs]
     rw [ite_eq_right (below_exec (n := k) (by omega)).1,
-      ite_eq_right (below_exec (n := k) (by omega)).2, ite_eq_left this, found, Option.getD_some]
+      ite_eq_right (below_exec (n := k) (by omega)).2, ite_eq_right (below_scratch (n := k) (by omega)).1,
+      ite_eq_right (below_scratch (n := k) (by omega)).2, ite_eq_left this, found, Option.getD_some]
+  · intro _
+    exact append_halves _
   · intro (k : ℕ) word found
     obtain ⟨bound, value⟩ := List.getElem?_eq_some_iff.mp found
     have count := legal.userSgprs.2
@@ -258,6 +276,8 @@ theorem starts_launchState {abi : Abi} {firmware : Firmware} {L : Dispatch} (ent
     simp only [launchState, launchRegs]
     rw [ite_eq_right (below_exec (n := abi.userSgprCount + k) (by omega)).1,
       ite_eq_right (below_exec (n := abi.userSgprCount + k) (by omega)).2,
+      ite_eq_right (below_scratch (n := abi.userSgprCount + k) (by omega)).1,
+      ite_eq_right (below_scratch (n := abi.userSgprCount + k) (by omega)).2,
       ite_eq_right (show ¬abi.userSgprCount + k < abi.userSgprCount by omega),
       Nat.add_sub_cancel_left, found, Option.getD_some]
   · intro lane
@@ -281,10 +301,38 @@ theorem plain_registers_free : PlainRegistersFree := by
   simp only [launchState, launchRegs]
   rw [ite_eq_right (below_exec (n := 2 + k) (by omega)).1,
     ite_eq_right (below_exec (n := 2 + k) (by omega)).2,
+    ite_eq_right (below_scratch (n := 2 + k) (by omega)).1,
+    ite_eq_right (below_scratch (n := 2 + k) (by omega)).2,
     ite_eq_left (show 2 + k < capturedAbi.userSgprCount by simp only [capturedAbi]; omega)]
   have : (capturedAbi.userWords L .plain)[2 + k]? = none :=
     List.getElem?_eq_none (show 2 ≤ 2 + k by omega)
   rw [this, Option.getD_none, Nat.add_sub_cancel_left]
+
+/-- Vector registers other than `v0` are free. -/
+theorem starts_refill {abi : Abi} {firmware : Firmware} {L : Dispatch} {entry index : ℕ} {group : L.Group}
+    {wave : Wave} (starts : L.WaveStarts abi firmware entry group index wave) (vgpr : VReg → Lanes Word)
+    (same : vgpr 0 = wave.regs.vgpr 0) :
+    L.WaveStarts abi firmware entry group index { wave with regs := { wave.regs with vgpr } } where
+  fresh := starts.fresh
+  user := starts.user
+  scratch := starts.scratch
+  group := starts.group
+  exec := starts.exec
+  item lane active := by
+    change (vgpr 0)[lane] = _
+    rw [same]
+    exact starts.item lane active
+
+theorem scratch_contents_free : ScratchContentsFree := by
+  intro abi firmware L entry memory left legal
+  have starts := starts_launchState (firmware := firmware) entry memory (fun _ => 0) legal
+  generalize launchState abi firmware L entry memory (fun _ => 0) = base at starts
+  let fill (r : Regs) (reg : ℕ) : Lanes Word := if scratchReg ≤ reg then left (reg - scratchReg) else r.vgpr reg
+  refine ⟨{ base with wave := fun g i =>
+      { base.wave g i with regs := { (base.wave g i).regs with vgpr := fill (base.wave g i).regs } } },
+    ⟨starts.count, starts.global, starts.coherent, fun g i => starts_refill (starts.wave g i) _ rfl⟩,
+    fun g i word => ?_⟩
+  exact (ite_eq_left (Nat.le_add_right ..)).trans (congrArg left (Nat.add_sub_cancel_left ..))
 
 theorem starts_fresh : StartsFresh := by
   intro abi firmware L entry memory waves start starts

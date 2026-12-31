@@ -153,6 +153,7 @@ structure Completed (program : Program) (g : Group) (i : Fin waves) (own : Space
     (start m : Machine Group waves) (at' : Machine Group waves) (rest : Wave) (result : Completion) : Prop where
   before : start.Reachable program at'
   regs : rest.regs = (start.wave g i).regs
+  alone : (at'.wave g i).outstanding = [op]
   same : OwnSame own g start at'
   allowed : at'.Allows g op result
   lands : at'.Step program (at'.complete g i op rest result)
@@ -194,7 +195,7 @@ theorem Among.one {start m : Machine Group waves} {count : Nat} {op : Pending} (
       cases one
       have lands := serves_step acts serves
       subst same
-      refine .inr ⟨?_, ?_, ?_, m, rest, result, reached, by rw [regs, before], kept, allowed, lands, .start, rfl, .refl _⟩
+      refine .inr ⟨?_, ?_, ?_, m, rest, result, reached, by rw [regs, before], member, kept, allowed, lands, .start, rfl, .refl _⟩
       · rw [complete_wave]; exact status.trans ((congrArg Wave.status before).trans running)
       · rw [complete_wave, ← before]; exact pc
       · rw [complete_wave]; exact left
@@ -324,7 +325,8 @@ theorem serve_one (m : Machine Group waves) {op : Pending} (one : (m.wave g i).o
 /-- A memory operation and the wait for it. -/
 theorem Reaches.memory {start : Machine Group waves} {pc stop : Nat} {instr : Instr} {queue : Queue} {op : Pending}
     (rests : Rests g i pc start) (placed : PlacedAt program pc [instr, waitAll] stop)
-    (effect : ∀ next, instr.effect (start.wave g i).regs next = .memory queue op) :
+    (effect : ∀ next, instr.effect (start.wave g i).regs next = .memory queue op)
+    (calm : op.spills = [] := by rfl) :
     Reaches program g i own start 2 stop fun m =>
       ∃ at' rest result, Completed program g i own op start m at' rest result := by
   obtain ⟨size, fetch, size', fetch', rfl⟩ : ∃ size, program pc = some (instr, size) ∧
@@ -353,8 +355,8 @@ theorem Reaches.memory {start : Machine Group waves} {pc stop : Nat} {instr : In
     cases queue <;> simp [Wave.enqueue, Wave.outstanding, empty.1.1, empty.1.2, empty.2]
   have status : ({ (start.wave g i).enqueue queue op with pc := pc + size } : Wave).status = .running := by
     cases queue <;> exact rests.running
-  have regs : ({ (start.wave g i).enqueue queue op with pc := pc + size } : Wave).regs = (start.wave g i).regs := by
-    cases queue <;> rfl
+  have regs : ({ (start.wave g i).enqueue queue op with pc := pc + size } : Wave).regs = (start.wave g i).regs :=
+    Wave.enqueue_regs calm
   refine ⟨fun count m run enough => ?_, fun count m run few => ?_⟩
   · obtain ⟨mid, w, before, issue, rest⟩ := run.first (by omega)
     cases issued before issue
@@ -376,6 +378,7 @@ theorem Reaches.memory {start : Machine Group waves} {pc stop : Nat} {instr : In
       · rw [setWave_wave]; exact idle
       · exact { before := after.reachable.trans done.before
                 regs := by rw [done.regs, setWave_wave, regs]
+                alone := done.alone
                 same := fun space byte inside => by
                   rw [done.same space byte inside, setWave_memory]
                   exact (quiet before).2 space byte inside
@@ -476,10 +479,11 @@ theorem Performs.run {code : List Instr} {start : Machine Group waves} {r' : Reg
   fun _ _ placed rests => Reaches.run run placed rests rfl
 
 theorem Performs.memory {start : Machine Group waves} {instr : Instr} {queue : Queue} {op : Pending}
-    (effect : ∀ next, instr.effect (start.wave g i).regs next = .memory queue op) :
+    (effect : ∀ next, instr.effect (start.wave g i).regs next = .memory queue op)
+    (calm : op.spills = [] := by rfl) :
     Performs program g i own [instr, waitAll] start fun m =>
       ∃ at' rest result, Completed program g i own op start m at' rest result :=
-  fun _ _ placed rests => Reaches.memory rests placed effect
+  fun _ _ placed rests => Reaches.memory rests placed effect calm
 
 /-- Code for each item in turn. `state done` holds after the items `done`. -/
 theorem Performs.each {Item : Type} (items : List Item) (code : Item → List Instr)

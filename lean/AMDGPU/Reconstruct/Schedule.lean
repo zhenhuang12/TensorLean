@@ -284,7 +284,7 @@ theorem Next.moves {g i x y} (next : P.Next program access g i x y)
       fun atomic => by
         rw [valid.plain] at atomic; cases atomic⟩
       (fun entry member k bound => .inl (valid.reads entry member k bound)) (once _ rfl)
-    rwa [push, Pending.regWrites_congr _ _ _ fun entry member k bound =>
+    rwa [push, Pending.writes_congr _ _ _ fun entry member k bound =>
       (valid.reads entry member k bound).2] at move
 
 theorem Moves.active {g i x y} (move : P.Moves C program access g i x y) : x.finished = false := by
@@ -1067,8 +1067,16 @@ theorem WaveInv.issue {g i interval n now old} {w w' : Wave}
               old' (sub.subset member) ⟨entry, read, lds, by omega, by omega⟩
       have seen : ((w.enqueue queue op).regs.setAll ((w.enqueue queue op).outstanding.flatMap
           (·.regWrites (P.seen g i interval (path.point g i n).recent)))) =
-          (path.point g i n).regs.setAll (op.regWrites (P.seen g i interval (path.point g i n).recent)) := by
-        rw [← inv.regs]
+          (path.point g i n).regs.setAll (op.writes (P.seen g i interval (path.point g i n).recent)) := by
+        have spilled : (w.regs.setAll op.spills).setAll
+            (w.outstanding.flatMap (·.regWrites (P.seen g i interval (path.point g i n).recent))) =
+            (w.regs.setAll (w.outstanding.flatMap (·.regWrites (P.seen g i interval (path.point g i n).recent)))).setAll
+              op.spills :=
+          (Regs.setAll_comm _ _ _ fun a ha b hb => by
+            obtain ⟨old, hold, hb⟩ := List.mem_flatMap.mp hb
+            exact Pending.within_not_clash (clear old (sub.subset hold))
+              (Instr.effect_memory_spills effect a ha) hb)
+        rw [Pending.writes, Regs.setAll_append, ← inv.regs, ← spilled]
         cases queue with
         | flat =>
           simp only [Wave.enqueue, Wave.outstanding, List.flatMap_append, List.flatMap_cons,
@@ -1083,7 +1091,7 @@ theorem WaveInv.issue {g i interval n now old} {w w' : Wave}
           have apart : ∀ old ∈ w.lgkm ++ w.flat, op.Disjoint old := fun old h =>
             (disjoint_of_clear effect (clear old (sub.subset (by
               simp only [Wave.outstanding, List.mem_append] at h ⊢; tauto)))).symm
-          have swap := Regs.setAll_comm (w.regs.setAll
+          have swap := Regs.setAll_comm ((w.regs.setAll op.spills).setAll
             (w.vm.flatMap (·.regWrites (P.seen g i interval (path.point g i n).recent)))) _ _
             (flatMap_not_clash (memory := P.seen g i interval (path.point g i n).recent) (memory' :=
                 P.seen g i interval (path.point g i n).recent) apart)
@@ -1091,7 +1099,7 @@ theorem WaveInv.issue {g i interval n now old} {w w' : Wave}
             List.flatMap_cons, List.flatMap_nil, List.append_nil, List.nil_append,
             Regs.setAll_append] using swap
       have regs : ∀ next, (P.push g (path.point g i n) queue op next).regs =
-          (path.point g i n).regs.setAll (op.regWrites (P.target g interval)) := by
+          (path.point g i n).regs.setAll (op.writes (P.target g interval)) := by
         intro next; rw [← here]; cases queue <;> rfl
       have interval' : ∀ next, (P.push g (path.point g i n) queue op next).interval = interval := by
         intro next; rw [← here]; cases queue <;> rfl
@@ -1140,7 +1148,7 @@ theorem WaveInv.issue {g i interval n now old} {w w' : Wave}
         | flat => exact inv.lgkm.flat op
       · rw [regs, recent']
         refine Eq.trans (setAll_flatMap_congr (fun old' member => Pending.regWrites_congr _ _ _
-          fun entry read k bound => ?_) _) (seen.trans (Pending.regWrites_congr _ _ _
+          fun entry read k bound => ?_) _) (seen.trans (Pending.writes_congr _ _ _
             (fun entry read k bound => (planned entry read k bound).seen) _))
         rcases (outstanding old').mp member with member | rfl
         · exact (still old' member entry read k bound).2

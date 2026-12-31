@@ -5,7 +5,11 @@ import AMDGPU.Semantics.Machine
 An AMDGPU dispatch and the machine state it starts from: the kernarg segment, the registers the
 hardware initializes, and global memory. The register order is the "SGPR Register Set Up Order" and
 the "Packed Work-Item ID Method" of LLVM's AMDGPUUsage, which apply to gfx942 and gfx950. Both have
-architected flat scratch, so no private segment buffer or flat scratch init is passed.
+architected flat scratch, so no private segment buffer or flat scratch init is passed. If the descriptor
+sets `ENABLE_PRIVATE_SEGMENT`, `FLAT_SCRATCH` starts as "the 64-bit address of the base of scratch backing
+memory [...] plus the value of the wave's Scratch Wavefront Offset" (AMDGPUUsage, "Flat Scratch"). The
+instructions address the words of a lane relative to it, and the wave has them as vector registers from
+`scratchReg` on. They start with any value.
 
 `Dispatch.Starts` defines the launch states. Specifications and certificates use it, and the state
 that `AMDGPU.Dispatch.start` builds in `Semantics/MachineLaunch` is one of them (`MachineStartShared`).
@@ -15,6 +19,9 @@ Trusted assumption, `Dispatch.workItem`: lane `lane` of wave `wave` runs the wor
 id `64 * wave + lane`, x fastest. AMDGPUUsage ("work-item id in X dimension of work-group for
 wavefront lane") and the CDNA manuals (section 3.13) say that `v0` holds the ids of a lane's
 work-item. Neither says which work-item a lane runs, and no other source is cited here.
+
+Trusted assumption, the private segment: the backing memory of a wave belongs to no other wave and to no
+buffer of the program while it runs. The runtime allocates it. So global stores do not change private words.
 -/
 
 namespace AMDGPU.Lowering
@@ -43,6 +50,8 @@ structure Dispatch where
   dispatchPtr : BitVec 64 := 0
   queuePtr : BitVec 64 := 0
   dispatchId : BitVec 64 := 0
+  /-- `FLAT_SCRATCH` of each wave of the workgroup at `(x, y, z)`, which the runtime and the hardware choose -/
+  scratchBase : Nat → Nat → Nat → Nat → BitVec 64 := fun _ _ _ _ => 0
 
 /-- Implicit arguments the runtime writes to the kernarg segment, by `.value_kind`. -/
 inductive HiddenArg where
@@ -67,6 +76,9 @@ structure Abi where
   kernargPtr : Bool := true
   dispatchId : Bool := false
   privateSegmentSize : Option Word := none
+  /-- `PRIVATE_SEGMENT_FIXED_SIZE`: the bytes of scratch memory of each lane. The file reader checks that the
+  program stays inside them (`Frontend.Allocated`). -/
+  privateBytes : Nat := 0
   /-- in 32-bit words -/
   preloadLength : Nat := 0
   preloadOffset : Nat := 0
@@ -83,6 +95,9 @@ structure Abi where
   /-- `group_segment_size` of the dispatch packet: the descriptor's fixed size and what the host adds -/
   ldsBytes : Nat := 0
   hidden : List (HiddenArg × Nat) := []
+
+/-- The low half of `FLAT_SCRATCH` (CDNA3 and CDNA4 ISA, table of the scalar operands). -/
+def flatScratchReg : SReg := 102
 
 def halves (value : BitVec 64) : List Word := [value.extractLsb' 0 32, value.extractLsb' 32 32]
 
@@ -174,6 +189,8 @@ structure WaveStarts (abi : Abi) (firmware : Firmware) (entry : Nat) (group : L.
   fresh : wave.pc = abi.firstPc entry firmware ∧ wave.status = .running ∧ wave.vm = [] ∧ wave.lgkm = [] ∧
     wave.flat = []
   user : ∀ k word, (abi.userWords L firmware)[k]? = some word → wave.regs.sgpr k = word
+  scratch : 0 < abi.privateBytes →
+    wave.regs.pair flatScratchReg = L.scratchBase group.1 group.2.1 group.2.2 index
   group : ∀ k word, (abi.groupWords group.1 group.2.1 group.2.2)[k]? = some word →
     wave.regs.sgpr (abi.userSgprCount + k) = word
   exec : ∀ lane : Fin 64, wave.regs.exec[lane] = decide (workItem index lane < L.groupSize.size)

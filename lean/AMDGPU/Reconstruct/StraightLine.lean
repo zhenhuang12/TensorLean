@@ -112,13 +112,13 @@ def advance (x : Point) (step : Step) : Point :=
   match step.1.effect x.regs next with
   | .regs writes pc => { x with regs := x.regs.setAll writes, pc := pc }
   | .memory .vm op => { x with
-      regs := x.regs.setAll (op.regWrites (P.view g x.interval)), pc := next
+      regs := x.regs.setAll (op.writes (P.view g x.interval)), pc := next
       vm := x.vm ++ [op], issued := op :: x.issued, recent := op :: x.recent }
   | .memory .lgkm op => { x with
-      regs := x.regs.setAll (op.regWrites (P.view g x.interval)), pc := next
+      regs := x.regs.setAll (op.writes (P.view g x.interval)), pc := next
       lgkm := x.lgkm ++ [op], issued := op :: x.issued, recent := op :: x.recent }
   | .memory .flat op => { x with
-      regs := x.regs.setAll (op.regWrites (P.view g x.interval)), pc := next
+      regs := x.regs.setAll (op.writes (P.view g x.interval)), pc := next
       lgkm := x.lgkm ++ [op], flat := op :: x.flat, issued := op :: x.issued
       recent := op :: x.recent }
   | .wait vm lgkm => { x with

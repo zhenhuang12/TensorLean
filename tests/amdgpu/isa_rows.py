@@ -14,6 +14,7 @@ their wait states and loops. The expected results come from the PTX rules, writt
 * `group_wait`: one wave copies to LDS, waits and passes a barrier, and another wave reads. `vector_wait` is
   the wait without `lgkmcnt`, which may let old bytes through. Its count is recorded and not required.
 * `poll`: rounds of a barrier between workgroups, with a counter that passes 2 ^ 32.
+* `value_*`: rows on registers only, in `isa_row_values.py`.
 """
 
 import argparse
@@ -25,6 +26,8 @@ import subprocess
 import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
+
+import isa_row_values as values
 
 ROOT = Path(__file__).resolve().parents[2]
 BLOCKS, LANES, WORDS, SHARED = 32, 64, 8, 4096
@@ -198,7 +201,13 @@ def program(rows):
         name
         for name in rows
         if name not in ("group_wait", "arrive", "poll", "guarded_trap")
+        and not name.startswith(values.PREFIX)
     ]
+    on_registers = [name for name in rows if name.startswith(values.PREFIX)]
+    register_launches = "\n".join(
+        f'    if (name == "{name}") {name}<<<{BLOCKS}, 64>>>(in, out);'
+        for name in on_registers
+    )
     launches = "\n".join(
         f'  if (name == "{name}") {name}<<<{BLOCKS}, 64>>>(in, out, source, dump);'
         for name in names
@@ -251,6 +260,21 @@ def program(rows):
     std::printf("%u\\n", total);
     return 0;
   }}
+  if (name.rfind("{values.PREFIX}", 0) == 0) {{
+    std::vector<uint32_t> words({BLOCKS * LANES * values.WORDS}), results({BLOCKS * LANES * values.RESULTS});
+    FILE* file = std::fopen(arguments[2], "rb");
+    if (!file || std::fread(words.data(), 4, words.size(), file) != words.size()) return 1;
+    std::fclose(file);
+    CHECK(hipMalloc(&in, 4 * words.size())); CHECK(hipMalloc(&out, 4 * results.size()));
+    CHECK(hipMemcpy(in, words.data(), 4 * words.size(), hipMemcpyHostToDevice));
+{register_launches}
+    CHECK(hipGetLastError());
+    CHECK(hipMemcpy(results.data(), out, 4 * results.size(), hipMemcpyDeviceToHost));
+    file = std::fopen(arguments[3], "wb");
+    if (!file || std::fwrite(results.data(), 4, results.size(), file) != results.size()) return 1;
+    std::fclose(file);
+    return 0;
+  }}
   std::vector<uint8_t> host(inputs + dumped), results(outputs + dumped);
   FILE* file = std::fopen(arguments[2], "rb");
   if (!file || std::fread(host.data(), 1, host.size(), file) != host.size()) return 1;
@@ -269,6 +293,7 @@ def program(rows):
     return (
         HEADER
         + "".join(kernel(name, rows[name]) for name in names)
+        + "".join(values.kernel(name, rows[name], lines) for name in on_registers)
         + wave_kernels(rows)
         + host
     )
@@ -452,7 +477,8 @@ def check_memory(name, block, lanes, dump, source):
 def print_rows(target):
     subprocess.run(
         ["lake", "build", *(f"AMDGPU.Lowering.Instr.{name}Spec" for name in
-                            ("AsyncCopy", "Bulk", "CopyGroups", "GuardLoop", "Poll", "Sites"))],
+                            ("AsyncCopy", "Bulk", "ByteFloat", "CopyGroups", "DivideFloat", "DoubleOrder", "Encodable",
+                             "GuardLoop", "HalfOrder", "MagnitudeRows", "Poll", "QuadBits", "QuadHigh", "Sites"))],
         cwd=ROOT / "lean", stdout=subprocess.DEVNULL, check=True,
     )  # fmt: skip
     output = subprocess.run(
@@ -462,8 +488,20 @@ def print_rows(target):
     return dict(line.split("\t") for line in output.stdout.splitlines())
 
 
-def run_case(binary, name, directory):
+def run_case(binary, name, target, directory):
     generator = random.Random(f"{name} 1")
+    if name.startswith(values.PREFIX):
+        row = name.removeprefix(values.PREFIX)
+
+        def execute(operands):
+            (directory / "in").write_bytes(operands)
+            subprocess.run(
+                [binary, name, directory / "in", directory / "out"], check=True
+            )
+            return (directory / "out").read_bytes()
+
+        lanes = [values.random_lane(row, generator) for _ in range(BLOCKS * LANES)]
+        return values.run(lanes, row, target, execute)
     waves = random_waves(name, generator)
     source = generator.randbytes(BLOCKS * SHARED)
     given, taken = directory / "in", directory / "out"
@@ -538,7 +576,9 @@ def main():
             raise SystemExit(f"unexpected device {device}")
         single = ("group_wait", "arrive", "poll", "guarded_trap")
         cases = {
-            row: run_case(binary, row, directory) for row in rows if row not in single
+            row: run_case(binary, row, arguments.target, directory)
+            for row in rows
+            if row not in single
         }
         cases["group_wait"] = {"errors": int(output("group_wait"))}
         cases["poll"] = {"workgroups": GROUPS, "rounds": ROUNDS, "runs": 100, "first_count": FIRST_COUNT,

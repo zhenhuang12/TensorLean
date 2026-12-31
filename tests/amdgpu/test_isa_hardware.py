@@ -30,9 +30,13 @@ import AMDGPU.Frontend
 open AMDGPU.Frontend
 def kept : File := code_object% "kept.hsaco"
 def flushing : File := code_object% "flushing.hsaco"
+def private_ : File := code_object% "private.hsaco"
 def answer (file : File) : String := match file.onlyKernel with | .ok _ => "accepted" | .error message => message
 #eval answer kept
 #eval answer flushing
+#eval match private_.onlyKernel >>= (·.abi) with
+  | .ok abi => s!"{abi.privateBytes} {abi.userSgprCount}"
+  | .error message => message
 """
 
 # Each mutant with a case that must fail, on every target that has the case.
@@ -144,6 +148,8 @@ class Reports(unittest.TestCase):
                 (report["launch"], "mode_register", ["0x000003c0"]),
                 (report["launch"], "dispatches", report["launch"]["dispatches"][1:]),
                 (report["launch"]["dispatches"][0], "failures", ["wave 0"]),
+                (report["launch"]["dispatches"][-1], "private_bytes", 0),
+                (report["launch"]["flat_scratch"], "waves", 0),
             ],
             "waves": [
                 (report["waves"]["poll"], "errors", 1),
@@ -165,21 +171,22 @@ class LaunchProbe(unittest.TestCase):
         """The front end accepts the descriptor of the launch probe, and rejects it with denormals flushed."""
         source = isa_launch.assembly("gfx942")
         flushing = source.replace("denorm_mode_32 3", "denorm_mode_32 0")
+        private = isa_launch.assembly("gfx942", isa_launch.PRIVATE)
         with tempfile.TemporaryDirectory(dir="/tmp") as directory:
             directory = Path(directory)
-            for name, text in (("kept", source), ("flushing", flushing)):
+            for name, text in (("kept", source), ("flushing", flushing), ("private", private)):
                 (directory / f"{name}.s").write_text(text)
-                subprocess.run([CLANG, "-x", "assembler", "-target", "amdgcn-amd-amdhsa", "-mcpu=gfx942",
-                                directory / f"{name}.s", "-o", directory / f"{name}.hsaco"], check=True)  # fmt: skip
+                isa_launch.assemble(CLANG, "gfx942", directory / f"{name}.s", directory / f"{name}.hsaco")  # fmt: skip
             program = directory / "Probe.lean"
             program.write_text(PROBE)
             output = subprocess.run(
                 ["lake", "env", "lean", program], cwd=hardware.ROOT / "lean",
                 capture_output=True, text=True, check=False,
             )  # fmt: skip
-        accepted, rejected = output.stdout.splitlines()
+        accepted, rejected, interface = output.stdout.splitlines()
         self.assertEqual(accepted, '"accepted"')
         self.assertIn("FLOAT_DENORM_MODE_32 is 0, expected 3", rejected)
+        self.assertEqual(interface, '"180 6"')
 
 
 class Comparison(unittest.TestCase):

@@ -1,6 +1,8 @@
 import AMDGPU.Semantics.FloatCodeIdioms
 import AMDGPU.Semantics.FloatCodeIdiomsFieldSpec
+import Mathlib.Algebra.Order.Archimedean.Real.Basic
 import Mathlib.Data.Nat.Bitwise
+import Mathlib.Data.Real.Basic
 import Mathlib.Tactic.GCongr
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Positivity
@@ -260,5 +262,8 @@ theorem reduction_expected : ReductionExpected 𝕜 := fun _ _ small value large
 
 theorem all_expected : AllExpected 𝕜 :=
   ⟨code_value_expected, fields_expected, powers_expected, reduction_expected, natural_code_expected⟩
+
+/-- The reals, the field of the PTX error analysis. -/
+theorem real_expected : AllExpected Real := all_expected
 
 end AMDGPU.F32.AnyField

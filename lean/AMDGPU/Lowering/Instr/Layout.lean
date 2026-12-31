@@ -119,19 +119,6 @@ theorem layout_unique {items rows columns : Nat} (at_ inverse : Nat → Nat → 
   rw [same] at back
   exact Prod.ext (Fin.ext (congrArg Prod.fst back).symm) (Fin.ext (congrArg Prod.snd back).symm)
 
-/-- The lane and the item that hold an element. -/
-def WarpMma.placeA : WarpMma → Nat → Nat → Nat × Nat
-  | .k16, r, k => (4 * (r % 8) + k % 8 / 2, k % 2 + 2 * (r / 8) + 4 * (k / 8))
-  | .k8, r, k => (4 * (r % 8) + k / 2, k % 2 + 2 * (r / 8))
-  | .k8Wide, r, k => (4 * (r % 8) + k % 4, r / 8 + 2 * (k / 4))
-
-def WarpMma.placeB : WarpMma → Nat → Nat → Nat × Nat
-  | .k16, k, c => (4 * c + k % 8 / 2, k % 2 + 2 * (k / 8))
-  | .k8, k, c => (4 * c + k / 2, k % 2)
-  | .k8Wide, k, c => (4 * c + k % 4, k / 4)
-
-def WarpMma.placeC (r c : Nat) : Nat × Nat := (4 * (r % 8) + c / 2, c % 2 + 2 * (r / 8))
-
 theorem warp_mma_layout_expected : WarpMmaLayoutExpected := by
   intro shape
   refine ⟨layout_unique shape.atA shape.placeA ?_ ?_, layout_unique shape.atB shape.placeB ?_ ?_,
