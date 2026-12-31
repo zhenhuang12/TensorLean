@@ -297,14 +297,22 @@ theorem stored_step (fits : ∀ lane : Fin 64, r₀.exec[lane] = true → count 
       have at_ := bulk.addr lane on₀ more.le
       exact ⟨lane, on₀, by omega, by omega⟩
 
+theorem masked_size (word : Word) (bits : Nat) :
+    (BitVec.ofNat 32 (2 ^ min bits 32 - 1) &&& word).toNat = word.toNat % 2 ^ min bits 32 := by
+  have small : 2 ^ min bits 32 ≤ 2 ^ 32 := Nat.pow_le_pow_right (by decide) (Nat.min_le_right ..)
+  have positive := Nat.two_pow_pos (min bits 32)
+  rw [BitVec.toNat_and, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.and_comm, Nat.and_two_pow_sub_one_eq_mod]
+
 theorem bulk_start (free : s + 4 ≤ execReg) (addr size : VSrc)
-    (apart : ∀ index : Nat, VSrc.vgpr index ∈ [addr, size] → index < v ∨ v + 4 ≤ index) (r₀ : Regs) :
-    ∃ r', Run (bulkStart v s addr size) r₀ r' ∧
-      Bulk v s r₀ (fun lane => (r₀.vsrc lane addr).toNat) (fun lane => (r₀.vsrc lane size).toNat) 0 r' := by
+    (apart : ∀ index : Nat, VSrc.vgpr index ∈ [addr, size] → index < v ∨ v + 4 ≤ index) (bits : Nat) (r₀ : Regs) :
+    ∃ r', Run (bulkStart v s bits addr size) r₀ r' ∧
+      Bulk v s r₀ (fun lane => (r₀.vsrc lane addr).toNat)
+        (fun lane => (r₀.vsrc lane size).toNat % 2 ^ min bits 32) 0 r' := by
   obtain ⟨r₁, run₁, writes₁, keeps₁⟩ := vector_step (r := r₀) (instr := .vop1 .mov v addr)
     (value := fun lane => r₀.vsrc lane addr) fun _ => rfl
-  obtain ⟨r₂, run₂, writes₂, keeps₂⟩ := vector_step (r := r₁) (instr := .vop1 .mov (v + 1) size)
-    (value := fun lane => r₁.vsrc lane size) fun _ => rfl
+  obtain ⟨r₂, run₂, writes₂, keeps₂⟩ := vector_step (r := r₁) 
+    (instr := .vop2 .and (v + 1) (.scalar (.lit (BitVec.ofNat 32 (2 ^ min bits 32 - 1)))) size)
+    (value := fun lane => BitVec.ofNat 32 (2 ^ min bits 32 - 1) &&& r₁.vsrc lane size) fun _ => rfl
   obtain ⟨r₃, run₃, writes₃, keeps₃⟩ := vector_step (r := r₂) (instr := .vop1 .mov (v + 2) (.scalar (.lit 0)))
     (value := fun _ => 0) fun _ => rfl
   obtain ⟨r₄, run₄, writes₄, keeps₄⟩ := vector_step (r := r₃) (instr := .vop1 .mov (v + 3) (.scalar (.lit 0)))
@@ -327,7 +335,8 @@ theorem bulk_start (free : s + 4 ≤ execReg) (addr size : VSrc)
       omega) (by simp)
   have vector : ∀ index, r₇.vgpr index = r₄.vgpr index := fun index =>
     ((keeps₇.1 index (by simp)).trans (keeps₆.1 index (by simp))).trans (keeps₅.1 index (by simp))
-  have left : ∀ lane : Fin 64, r₀.exec[lane] = true → (r₄.vgpr (v + 1))[lane] = r₀.vsrc lane size := fun lane on => by
+  have left : ∀ lane : Fin 64, r₀.exec[lane] = true → 
+      (r₄.vgpr (v + 1))[lane] = BitVec.ofNat 32 (2 ^ min bits 32 - 1) &&& r₀.vsrc lane size := fun lane on => by
     rw [keeps₄.1 (v + 1) (by simp), keeps₃.1 (v + 1) (by simp), writes₂.active lane (by rw [e₁]; exact on), source]
   refine ⟨r₇, (((((run₁.append run₂).append run₃).append run₄).append run₅).append run₆).append run₇,
     ⟨fun lane => ?_, fun lane on _ => ?_, fun lane on _ => ?_, fun lane on => ?_, fun lane => ?_, ?_⟩⟩
@@ -335,11 +344,11 @@ theorem bulk_start (free : s + 4 ≤ execReg) (addr size : VSrc)
     cases on : r₀.exec[lane] with
     | false => rfl
     | true =>
-      rw [left lane on, Bool.true_and, Bool.true_and, Bool.true_and]
+      rw [left lane on, masked_size, Bool.true_and, Bool.true_and, Bool.true_and]
       exact decide_eq_decide.mpr (by omega)
   · rw [vector, keeps₄.1 v (by simp), keeps₃.1 v (by simp), keeps₂.1 v (by simp), writes₁.active lane on]
     rfl
-  · rw [vector, left lane on]
+  · rw [vector, left lane on, masked_size]
     rfl
   · rw [vector, vector, writes₄.active lane (by rw [e₃]; exact on), keeps₄.1 (v + 2) (by simp),
       writes₃.active lane (by rw [e₂]; exact on)]
@@ -395,8 +404,17 @@ theorem memory_turn {program : Program} (target : Target) {instr : Instr} {code 
     | lgkm => exact tail.walk rest { w.enqueue .lgkm op with pc := issueAt + size } running rfl rfl
 
 theorem store_bulk_expected : StoreBulkExpected := by
-  intro program target v s start top bottom stop addr size free apart enter loop leave w running here from' count fits
-  obtain ⟨r₁, run₁, bulk₁⟩ := bulk_start (v := v) free addr size apart w.regs
+  intro program target v s bits start top bottom stop addr size given free width apart enter loop leave w running here
+    from' whole low fitsWhole
+  let count (lane : Fin 64) := (w.regs.vsrc lane size).toNat % 2 ^ min bits 32
+  have same : ∀ lane : Fin 64, w.regs.exec[lane] = true → whole lane = count lane := fun lane on => by
+    have := (fitsWhole lane on).2
+    simp only [whole, count, low] at this ⊢
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at width
+    rcases width with rfl | rfl | rfl | rfl | rfl <;> norm_num at this ⊢ <;> omega
+  have fits : ∀ lane : Fin 64, w.regs.exec[lane] = true → count lane % 8 = 0 ∧ from' lane + count lane < 2 ^ 32 :=
+    fun lane on => same lane on ▸ fitsWhole lane on
+  obtain ⟨r₁, run₁, bulk₁⟩ := bulk_start (v := v) free addr size apart bits w.regs
   obtain ⟨paddedRun, spaced₁, -⟩ := padded_expected target _ _ _ run₁
   have walk₁ := (paddedRun.append (run_idle maxStates r₁)).walk enter w running here rfl
   -- The number of turns: the most that a lane needs, and at least one.
@@ -468,10 +486,12 @@ theorem store_bulk_expected : StoreBulkExpected := by
     fun index outside => ?_, fun index outside => ?_⟩
   · rw [← List.append_assoc]
     exact joined_expected target _ _ (joined_expected target _ _ spaced₁ spaced₂) rfl
-  · exact (zeroes.2 memory orders match_ byte).1 ((covered byte).mpr inside)
+  · obtain ⟨lane, on, low, high⟩ := inside
+    exact (zeroes.2 memory orders match_ byte).1 ((covered byte).mpr ⟨lane, on, low, same lane on ▸ high⟩)
   · refine (zeroes.2 memory orders match_ byte).2 fun inside => ?_
     obtain ⟨lane, on, low, high⟩ := (covered byte).mp inside
     have := outside lane on
+    rw [same lane on] at this
     omega
   · exact (keeps₃.1 index (by simp)).trans (bulk.keeps.1 index outside)
   · by_cases special : index = execReg ∨ index = execReg + 1
