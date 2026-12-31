@@ -17,9 +17,11 @@
 
 `Machine.Certified` 同时要求 `Machine.Correct` 与 `Machine.Spaced`。前者包含无出错、无竞争、可推进、步数有界和唯一终态，后者要求每次执行中每个 wave 发出的指令满足目标架构的等待状态。`CertifiedExpected` 由有效的 `Plan` 和一次程序检查得到两者。`CertificateRefutationExpected` 说明违反任一项的具体调度会推翻证书。
 
-`Lowering/MemSpec.lean` 的 `MemSpec.Verified` 目前只使用 `Machine.Correct`。经它陈述的证书仍可遗漏等待状态，须改用 `Machine.Certified` 并增加 `target` 参数。
+`Lowering/MemSpec.lean` 的 `MemSpec.Verified` 目前只使用 `Machine.Correct`，经它陈述的证书仍可遗漏等待状态，须增加 `target` 参数并改用 `Machine.Meets`。
 
 同一条 LDS 写入的多个 lane 可以在同一地址写不同的字，例如 NaN 位未规定时的归约结果。`Choices` 为每种留下的值给出一个计划，`ChoicesExpected` 得出无出错、可推进、步数有界，LDS 无竞争，终态等于其中一个计划的终态。不排除 NaN 输入。`OutcomeFrameExpected` 给出此时的访问范围和框架条件，`SingleResultExpected` 在所有选择的全局终态相同时给出 `Machine.Correct`，`ChoicesCertifiedExpected` 加上等待状态。实例见 `EitherLaneExpected`。
+
+规格允许多个终态时，证书用 `Machine.Meets` 陈述，对每个可能的终态要求 `post`，并包含等待状态。`MeetsCorrectExpected`、`MeetsChoicesExpected`、`MeetsPlansExpected` 由单一计划或计划族得到它，`MeetsFrameExpected` 给出框架条件，`MeetsRefutationExpected` 说明具体调度如何推翻它。
 
 ## 逐行状态
 
