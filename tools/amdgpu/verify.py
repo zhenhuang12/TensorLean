@@ -456,7 +456,7 @@ def remove_builds(owners):
 
 
 def link_or_copy(source, target):
-    """Lake replaces a compiled file and never writes into it, so a hard link keeps its content."""
+    """Avoid copying large files. No build runs while the audit folder exists."""
     try:
         os.link(source, target)
     except OSError:
@@ -468,8 +468,8 @@ def collect_modules(owners, temp, packages, cwd):
 
     Lean resolves a module in the first entry that contains its root directory,
     so AMDGPU modules of three packages need a common directory. Only the given
-    modules are included. They are hard links, because leanchecker resolves symbolic links. Any other repository
-    module fails to import.
+    modules are included, as hard links because leanchecker resolves symbolic
+    ones. Any other repository module fails to import.
     """
     for module, package in owners.items():
         path = Path(*module.split("."))
