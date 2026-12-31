@@ -64,6 +64,42 @@ class SignoffTests(unittest.TestCase):
                 record, "gfx950", self.source, "goal", ["sourceThm"], ROOT
             )
 
+    def split_rule(self, **outcomes):
+        module = "AMDGPU/Frontend/Launch.lean"
+        checks = {
+            name: contracts.Check(module, f"Test.S{i}", f"Test.t{i}", outcome)
+            for i, (name, outcome) in enumerate(outcomes.items())
+        }
+        rule = contracts.Contract(self.entry, checks, "a" * 64)
+        items = {
+            name: {
+                "statement": check.statement,
+                "theorem": check.theorem,
+                "outcome": check.outcome,
+            }
+            for name, check in checks.items()
+        }
+        return rule, {"certificate": self.entry, "declarations": items}
+
+    def test_served_declaration_needs_refutation_and_domain(self):
+        parts = {"thm": "served", "thm/exceeded": "disproved", "thm/domain": "proved"}
+        rejected = [
+            ({"thm": "served"}, "does not cover"),
+            ({k: v for k, v in parts.items() if k != "thm/domain"}, "does not cover"),
+            (parts | {"thm/exceeded": "proved"}, "must be disproved"),
+            (parts | {"thm": "proved"}, "does not cover"),
+        ]
+        rule, record = self.split_rule(**parts)
+        found = contracts.check_binding(rule, record, "goal", ["thm"], ROOT)
+        self.assertEqual(found, {"Test.t0", "Test.t1", "Test.t2"})
+        for outcomes, message in rejected:
+            rule, record = self.split_rule(**outcomes)
+            with (
+                self.subTest(outcomes=outcomes),
+                self.assertRaisesRegex(ValueError, message),
+            ):
+                contracts.check_binding(rule, record, "goal", ["thm"], ROOT)
+
     def test_hardware_must_match_configuration_and_all_launches(self):
         archive = verify.DOCS / "evidence/fa2-delta-gfx950.zip"
         with ZipFile(archive) as fixture:

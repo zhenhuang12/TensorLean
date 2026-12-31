@@ -153,9 +153,7 @@ class Reports(unittest.TestCase):
                 with self.subTest(section=section, key=key):
                     before = holder[key]
                     holder[key] = value
-                    self.assertNotEqual(
-                        hardware.SECTIONS[section](report[section]), []
-                    )
+                    self.assertNotEqual(hardware.SECTIONS[section](report[section]), [])
                     holder[key] = before
 
 

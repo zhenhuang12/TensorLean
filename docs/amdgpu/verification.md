@@ -62,7 +62,7 @@ taskset -c 0-3 nice -n 19 python3 scripts/lint/coverage.py --proofs "$proof_chec
 | 字段 | 内容 |
 | --- | --- |
 | `target`、`sources` | 与列名一致的目标字符串，以及包含所有对应 `source` 原路径的数组 |
-| `declarations` | 以 `--list-exports` 输出的完整 PTX 声明名为键，每个值给出 `outcome`。对 `proved` 或 `disproved`，提供 AMD 的 `theorem`、`statement`、`axioms_log`。`statement` 是独立定义的预期命题的 Lean 全名，回放时按 `example : statement := @theorem` 核对。对 `skip` 提供 `reason` 和 `official_reference`。这些字段均为非空字符串。整行全跳过禁止记 pass |
+| `declarations` | 以 `--list-exports` 输出的完整 PTX 声明名为键，每个值给出 `outcome`。官方程序只在部分定义域内正确时，声明本身记 `served`，另加 `<声明>/exceeded`（`disproved`，在其余定义域上的反证）和 `<声明>/domain`（`proved`，两部分的并集等于 PTX 声明的定义域），三条都通过回放才算完成。对 `proved`、`disproved` 或 `served`，提供 AMD 的 `theorem`、`statement`、`axioms_log`。`statement` 是独立定义的预期命题的 Lean 全名，回放时按 `example : statement := @theorem` 核对。对 `skip` 提供 `reason` 和 `official_reference`。这些字段均为非空字符串。整行全跳过禁止记 pass |
 | `certificate` | 非生产行填写相对主仓 `lean/` 或 `specs/` 的模块路径。生产行填写相对证书仓的 `AMDGPU/<gfx>/<provider>/<kernel>/<instance>/Goal.lean` 或同目录 `BugDisproof.lean`。文件必须存在、非空且属于对应目标。原 Goal 对应 Goal。原 BugDisproof 若改由安全性证明覆盖，使用 Goal 并记录差异 |
 | `launches` | 非空数组，每个实际启动的相关 kernel 一条记录 |
 | 每条的 `repository`、`revision` | 官方仓库 `owner/repo` 和 40 位小写 Git SHA。新增提供方时在 [支持表](library-support.md) 补充依据并同步维护 lint |

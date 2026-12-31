@@ -9,6 +9,14 @@ from pathlib import Path
 
 @dataclass(frozen=True)
 class Check:
+    """One proved statement for a PTX declaration.
+
+    `proved` and `disproved` settle the declaration on its whole domain. `served`
+    is a proof on the part of the domain where the official program is right. It
+    needs two more entries, named by `split_parts`: the refutation on the rest,
+    and the proof that both parts together are the domain of the declaration.
+    """
+
     statement_module: str
     statement: str
     theorem: str
@@ -28,6 +36,20 @@ class Contract:
     module: str
     checks: dict[str, Check | Skip]
     capture_sha256: str | None = None
+
+
+def split_parts(name):
+    """Return the extra entries of a served declaration and their outcomes."""
+    return {f"{name}/exceeded": "disproved", f"{name}/domain": "proved"}
+
+
+def required_checks(names, checks):
+    """Return the entries a contract must have for the PTX declarations `names`."""
+    required = set(names)
+    for name in names:
+        if getattr(checks.get(name), "outcome", None) == "served":
+            required.update(split_parts(name))
+    return required
 
 
 # Keyed by (target, PTX source). Register only independently reviewed AMD
@@ -412,8 +434,14 @@ def check_binding(contract, record, kind, names, root):
             raise ValueError(
                 "production contract requires an exact program and launch binding"
             )
-        if set(names) != contract.checks.keys():
+        if required_checks(names, contract.checks) != contract.checks.keys():
             raise ValueError("contract does not cover the PTX declarations")
+        for name in names:
+            if getattr(contract.checks[name], "outcome", None) != "served":
+                continue
+            for part, outcome in split_parts(name).items():
+                if getattr(contract.checks[part], "outcome", None) != outcome:
+                    raise ValueError(f"{part} must be {outcome}")
     elif contract.capture_sha256 or not main_module(root, contract.module):
         raise ValueError("invalid main-repo check module")
     items = record.get("declarations")
@@ -432,7 +460,8 @@ def check_binding(contract, record, kind, names, root):
             continue
         if not main_module(root, check.statement_module):
             raise ValueError("expected statement must belong to the main repo")
-        if check.outcome not in {"proved", "disproved"} or check.theorem in seen:
+        outcomes = {"proved", "disproved"} | ({"served"} if production else set())
+        if check.outcome not in outcomes or check.theorem in seen:
             raise ValueError("invalid or duplicate proof binding")
         seen.add(check.theorem)
         fields = {"statement", "theorem", "outcome"}

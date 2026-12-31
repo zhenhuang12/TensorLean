@@ -150,13 +150,13 @@ def check_production(path, record, kind, target, fork, names, source):
     declarations = record.get("declarations")
     if not isinstance(declarations, dict):
         raise SystemExit(f"{path}: missing declaration mapping")
-    for name in names:
+    for name in [*names, *(name for name in declarations if name not in names)]:
         item = declarations.get(name)
         if not isinstance(item, dict):
             raise SystemExit(f"{path}: missing declaration {name}")
         if item.get("outcome") == "skip":
             fields = ("reason", "official_reference")
-        elif item.get("outcome") in ("proved", "disproved"):
+        elif item.get("outcome") in ("proved", "disproved", "served"):
             fields = ("theorem", "statement", "axioms_log")
         else:
             raise SystemExit(f"{path}: unknown result for {name}")
@@ -271,7 +271,8 @@ def write_matrix(target, entries):
     for kind, source, cell, names, contract in entries:
         state, _, ref = cell.partition("@")
         checks = contract.checks if contract else {}
-        for name in names or list(checks) or [""]:
+        extra = [name for name in checks if name not in names]
+        for name in [*names, *extra] or [""]:
             check = checks.get(name)
             outcome = statement = theorem = ""
             evidence = ref

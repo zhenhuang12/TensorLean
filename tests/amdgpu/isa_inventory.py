@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """List the instruction forms of captured kernels and what the decoder makes of every kernel.
 
   isa_inventory.py captures-gfx950.zip captures-gfx942.zip --forms forms.tsv --kernels kernels.tsv
@@ -68,7 +67,11 @@ class CodeObject:
     def kernel(self, name):
         """The instructions of a kernel as (words, text)."""
         start, size = self.symbols[name]
-        rows = [(words, text) for address, words, text in self.rows if start <= address < start + size]
+        rows = [
+            (words, text)
+            for address, words, text in self.rows
+            if start <= address < start + size
+        ]
         if 4 * sum(len(words) for words, _ in rows) != size:
             raise ValueError(f"{name} has {size} bytes of code")
         return rows
@@ -136,7 +139,9 @@ def main():
             users[entry].add(key)
             if (key[0], tuple(words)) in rejected:
                 refused.add(entry)
-    order = sorted(counts, key=lambda entry: (entry not in refused, -len(users[entry]), entry))
+    order = sorted(
+        counts, key=lambda entry: (entry not in refused, -len(users[entry]), entry)
+    )
     with arguments.forms.open("w") as file:
         file.write("target\tform\tcount\tkernels\tdecoded\n")
         for entry in order:
@@ -146,7 +151,9 @@ def main():
         for (key, (rows, mode)), verdict in zip(kernels.items(), verdicts, strict=True):
             missing = verdict.partition("missing wait states: ")[2]
             result = "decoded" if missing == "[]" else f"wait states missing after {missing}" if missing else verdict  # fmt: skip
-            file.write(f"{key[0]}\t{key[1]}\t{key[2]}\t{mode:#x}\t{len(rows)}\t{result}\n")
+            file.write(
+                f"{key[0]}\t{key[1]}\t{key[2]}\t{mode:#x}\t{len(rows)}\t{result}\n"
+            )
     decoded = sum(verdict.endswith(": []") for verdict in verdicts)
     print(f"{len(kernels)} kernels, {sum(counts.values())} instructions, {len(texts)} encodings, "
           f"{len(rejected)} rejected, {decoded} kernels decode with their wait states")  # fmt: skip
