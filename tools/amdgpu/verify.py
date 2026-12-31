@@ -3,6 +3,7 @@
 import argparse
 import ast
 import csv
+import functools
 import hashlib
 import json
 import os
@@ -455,6 +456,12 @@ def remove_builds(owners):
     REBUILT.update(owners.items())
 
 
+@functools.cache
+def lean_path(cwd):
+    """The module search path of a package, which stays the same during a run."""
+    return run(["lake", "env", "printenv", "LEAN_PATH"], cwd).strip().split(":")
+
+
 def link_or_copy(source, target):
     """Avoid copying large files. No build runs while the audit folder exists."""
     try:
@@ -481,7 +488,7 @@ def collect_modules(owners, temp, packages, cwd):
         for file in source.parent.glob(source.name + ".*"):
             link_or_copy(file, target.parent / file.name)
     local = {compiled(package).resolve() for package in packages}
-    search = run(["lake", "env", "printenv", "LEAN_PATH"], cwd).strip().split(":")
+    search = lean_path(cwd)
     dependencies = [entry for entry in search if Path(entry).resolve() not in local]
     return ":".join([str(temp), *dependencies])
 

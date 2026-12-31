@@ -275,12 +275,12 @@ def toleranceMemSpec (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [Transcendent
 /-- What a certificate of a program proves, on the domains of the PTX certificates. On all of `memSpec`'s
 launches there is no fault, race or deadlock, every execution ends, and no byte outside the outputs
 changes. On `toleranceMemSpec`'s launches the results are right too. -/
-structure Certified (program : Program) (entry : ℕ) : Prop where
+structure Certified (target : Target) (program : Program) (entry : ℕ) : Prop where
   safe : ∀ firmware L before, (memSpec ℝ).pre ℝ L before →
     ∀ waves (start : Machine L.Group waves), L.Starts abi firmware entry before start →
-    ∃ after bound, start.Correct program ((memSpec ℝ).access ℝ L before) after bound ∧
-      (memSpec ℝ).frame ℝ L before after
-  results : (toleranceMemSpec ℝ).Verified ℝ program entry
+    start.Meets target program ((memSpec ℝ).access ℝ L before) (fun _ => False)
+      ((memSpec ℝ).frame ℝ L before)
+  results : (toleranceMemSpec ℝ).Verified ℝ target program entry
 
 /-! ### Expected statements -/
 
