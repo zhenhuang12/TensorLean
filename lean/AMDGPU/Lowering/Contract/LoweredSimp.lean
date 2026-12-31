@@ -27,6 +27,22 @@ theorem index_integers_expected : IndexIntegersExpected := by
   · rintro ⟨i, rfl, -⟩
     exact inShape_toInts i
 
+theorem index_ints_exact : IndexIntsExact := ⟨fun _ => rfl, fun _ _ _ _ => rfl⟩
+
+theorem in_shape_exact : InShapeExact := by
+  refine ⟨fun ints => ?_, fun size rest ints => ?_⟩
+  · cases ints <;> simp [InShape]
+  · cases ints with
+    | nil => simp [InShape]
+    | cons first inner =>
+      simp only [InShape]
+      constructor
+      · rintro ⟨place, inside⟩
+        exact ⟨⟨first.toNat, by omega⟩, inner, by simp [place.1], inside⟩
+      · rintro ⟨i, _, same, inside⟩
+        cases same
+        exact ⟨⟨by omega, by omega⟩, by simpa using inside⟩
+
 theorem loadInt_signed {n : ℕ} (memory : Memory) (address : ℕ) (width : Width) (code : BitVec n)
     (bits : width.bits = n) (stored : loadNat memory address width.bytes = code.toNat) :
     loadInt memory address width true = code.toInt := by

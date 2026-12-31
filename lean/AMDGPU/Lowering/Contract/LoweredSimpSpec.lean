@@ -28,6 +28,21 @@ def IndexIntegersExpected : Prop :=
     ¬InShape shape [] ∧ ¬InShape shape [a] ∧ ¬InShape shape [a, b, c]) ∧
   ∀ (shape : Shape) (ints : List ℤ), InShape shape ints ↔ ∃! i : Index shape, i.toInts = ints
 
+/-- An index as integers, for every shape: its place in the outermost dimension, and after it the
+integers of the index into that row. A scalar's index has none. -/
+def IndexIntsExact : Prop :=
+  (∀ i : Index .scalar, i.toInts = []) ∧
+  ∀ (size : ℕ) (rest : Fin size → Shape) (i : Fin size) (inner : Index (rest i)),
+    Index.toInts (shape := .dim size rest) ⟨i, inner⟩ = (i.val : ℤ) :: inner.toInts
+
+/-- Integers are in a shape exactly where the first is a place in the outermost dimension and the others
+are in the shape of that row, for every shape. -/
+def InShapeExact : Prop :=
+  (∀ ints, InShape .scalar ints ↔ ints = []) ∧
+  ∀ (size : ℕ) (rest : Fin size → Shape) (ints : List ℤ),
+    InShape (.dim size rest) ints ↔
+      ∃ (i : Fin size) (inner : List ℤ), ints = (i.val : ℤ) :: inner ∧ InShape (rest i) inner
+
 /-- Integers of every width, signed in two's complement and unsigned. -/
 def LoadIntExpected : Prop :=
   ∀ (memory : Memory) (address : ℕ),
