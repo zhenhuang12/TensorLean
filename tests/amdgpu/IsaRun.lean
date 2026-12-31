@@ -204,7 +204,7 @@ def mutants : List (String × (Instr → Instr)) :=
       | .packBf8 target clamp upper dst a b => .packBf8 target clamp upper dst b a
       | instr => instr),
     ("wide atomic data", fun
-      | .wideAtomic op result address data compare => .wideAtomic op result address compare data
+      | .wideAtomic op result address data compare => .wideAtomic op result address (data + 1) compare
       | instr => instr),
     ("matrix factors", fun
       | .mfma target shape dst a b c => .mfma target shape dst b a c
