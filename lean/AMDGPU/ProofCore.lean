@@ -45,6 +45,7 @@ import AMDGPU.Lowering.Instr.MemoryRows
 import AMDGPU.Lowering.Instr.MixedFma
 import AMDGPU.Lowering.Instr.Move
 import AMDGPU.Lowering.Instr.Narrow
+import AMDGPU.Lowering.Instr.OcpBytes
 import AMDGPU.Lowering.Instr.Ops
 import AMDGPU.Lowering.Instr.OpsProof
 import AMDGPU.Lowering.Instr.PairRows
