@@ -32,7 +32,7 @@ gfx950 `bwd_kernel_fused_noncausal` 有两个循环，每次分别经过 14 和 
 
 ## 按工作组选择分支的回放
 
-gfx950 捕获的 `attn_fwd` 按 `s17`（128 行一块的块号）分成两条路径。[AttnFwd950.lean](../../../lean/AMDGPU/Reconstruct/Replay/AttnFwd950.lean) 的 `grid` 证明，一个网格中各工作组按自己的 `s17` 走对应路径时，`Machine.Correct` 成立。分支由启动寄存器推出，全局写入的单写者由 `Launch` 中的张量布局推出。行数、批次数、指针和步长任意，每个张量不超过 4 GiB。调用者还须证明两项。一是全局读写在允许范围内，二是第 6 区间中 lane `k` 与 `k + 32` 写同一 LDS 字的两个值相等。启动前提包括 `EXEC` 全满、`v0` 为工作项编号、`s16` 小于 2、各 wave 的 `s0` 至 `s127` 相同，这些尚未与描述符核对。LDS 减为 30000 字节、漏列第 6 区间、每块按 64 行、列数按 32 个字、后两个 wave 与前两个编号相同，或后 32 个 lane 的行号写错，检查都不通过。
+gfx950 捕获的 `attn_fwd` 按 `s17`（128 行一块的块号）分成两条路径。[AttnFwd950.lean](../../../lean/AMDGPU/Reconstruct/Replay/AttnFwd950.lean) 的 `grid` 证明，一个网格中各工作组按自己的 `s17` 走对应路径时，`Machine.Correct` 成立。分支由启动寄存器推出，全局写入的单写者由 `Launch` 中的张量布局推出。行数、批次数、指针和步长任意，每个张量不超过 4 GiB。调用者还须证明两项。一是全局读写在允许范围内，二是第 6 区间中 lane `k` 与 `k + 32` 写同一 LDS 字的两个值相等。启动前提包括 `EXEC` 全满、`v0` 为工作项编号、`s16` 小于 2、各 wave 的 `s0` 至 `s127` 相同，这些尚未与描述符核对。同一 kernel 的证书不经过 `grid`，不需要这些前提。它由 [Entry.lean](../../../specs/AMDGPU/AITER/AttnFwdShared/Entry.lean) 的 `Object.runs` 从规格的 `pre` 和描述符规定的启动状态得到 `Machine.Correct`。`grid` 保留为回放检查器的试例。LDS 减为 30000 字节、漏列第 6 区间、每块按 64 行、列数按 32 个字、后两个 wave 与前两个编号相同，或后 32 个 lane 的行号写错，检查都不通过。
 
 ## 逐行状态
 
