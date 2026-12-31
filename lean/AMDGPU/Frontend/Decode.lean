@@ -559,6 +559,10 @@ def vop3 (target : Target) (word high : Nat) : Result Instr := do
     require (!clamped) "clamp of a binary64 operation"
     let wide (code index : Nat) : Result FSrc64 := fsrc64 code (field negated index 1 == 1)
     return .f64 target op (← vgprPair (256 + dst)) (← wide sourceA 0) (← wide sourceB 1) (← wide third 2)
+  let double2 (op : F64Op) : Result Instr := do
+    unused
+    require (field negated 2 1 == 0) "negated third operand"
+    double op 128
   let float2 (op : FOp2) : Result Instr := do
     float
     unused
@@ -627,12 +631,8 @@ def vop3 (target : Target) (word high : Nat) : Result Instr := do
       (← vsrc sourceC none)
   | 460 => double .fma sourceC
   | 479 => double .divFixup sourceC
-  | 640 => do
-    unused
-    double .add 128
-  | 641 => do
-    unused
-    double .mul 128
+  | 640 => double2 .add
+  | 641 => double2 .mul
   | 481 => do
     let mask ← withCarry
     return .f64Scale target (← vgprPair (256 + dst)) mask (← fsrc64 sourceA) (← fsrc64 sourceB) (← fsrc64 sourceC)

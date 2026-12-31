@@ -153,7 +153,8 @@ theorem Choices.step [Fintype Group] (family : Choices plan cells paths program 
   have valid := V.pointValid g i _ w.bound
   have recent := valid.recent op ((subset_outstanding w.vm w.lgkm.sub).subset member)
     stores.space
-  obtain ⟨k, small, issued, same⟩ := V.recent_issued g i _ w.bound op recent
+  obtain ⟨k, small, issued, same⟩ := V.recent_issued g i _ w.bound op recent byte
+    (here ▸ mixed) stores
   have at_interval : ((paths c).point g i k).interval = interval g := same.trans here
   have plain : op.isLate = false := by
     obtain ⟨entry, stored, -⟩ := stores
@@ -184,25 +185,16 @@ theorem Choices.step [Fintype Group] (family : Choices plan cells paths program 
       exfalso
       obtain ⟨j, interval_eq, store, inside, stores', landed'⟩ := settled h other stored again
       have valid' := V.pointValid h j _ (inv.wave h j).bound
-      obtain ⟨k', small', issued', same'⟩ :=
-        V.recent_issued h j _ (inv.wave h j).bound store inside
       have owner : (plan c).Owned h j (interval h) .lds other := by
-        have move := V.moves h j k' small'
-        generalize hy : (paths c).point h j (k' + 1) = y at move issued'
-        cases move with
-        | @memory _ _ queue new _ _ _ _ holds' =>
-          have : new = store := by
-            cases queue <;> simpa [push] using issued'
-          subst this
-          obtain ⟨entry, inside', low, high⟩ := stores'
-          have bound : k' + 1 ≤ (paths c).length h j := small'
-          have issuedAt : new ∈ ((paths c).point h j (k' + 1)).issued := by
-            rw [hy]; cases queue <;> simp [push]
-          rcases V.stored bound issuedAt holds' inside' low high with ⟨-, own⟩ | ⟨global, -⟩
-          · rwa [same', interval_eq] at own
+        obtain ⟨entry, inside', low, high⟩ := stores'
+        have own := (valid'.recentOps store inside).stores .lds entry inside'
+        rw [interval_eq] at own
+        have own : (plan c).Owned h j (interval h) .lds (entry.1 + (other - entry.1)) := by
+          rcases own with own | ⟨global, -⟩ | ⟨-, mixes⟩
+          · exact (own _ (by omega)).1
           · cases global
-        | regs | wait | exit => exact absurd issued'.symm (List.cons_ne_self _ _)
-        | barrier => simp at issued'
+          · exact (mixes _ (by omega)).1
+        rwa [Nat.add_sub_cancel' low] at own
       have own : (plan c).Owned h i (interval h) .lds other := by
         obtain ⟨entry, inside', low, high⟩ := covers
         rcases V.stored w.bound (V.outstanding_issued h i _ w.bound op

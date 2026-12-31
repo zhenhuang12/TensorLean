@@ -79,7 +79,7 @@ theorem regWrites_congr {op : Atomic} {a b : Memory} (agree : op.Agree a b)
   unfold regWrites results
   cases action : op.action with
   | word =>
-    simp only [action, fun lane => (step_congr (before lane) lane).2]
+    simp only [fun lane => (step_congr (before lane) lane).2]
   | wide =>
     have upper (lane : Fin 64) : op.upper (op.run a (order.takeWhile (· ≠ lane))) lane =
         op.upper (op.run b (order.takeWhile (· ≠ lane))) lane := by
@@ -88,7 +88,7 @@ theorem regWrites_congr {op : Atomic} {a b : Memory} (agree : op.Agree a b)
       | none => rfl
       | some address =>
         exact read_congr (before lane) (offset := 4) found (by simp [size, action])
-    simp only [action, upper, fun lane => (step_congr (before lane) lane).2]
+    simp only [upper, fun lane => (step_congr (before lane) lane).2]
 
 /-- Results go to the destinations, under the mask. -/
 theorem results_dst {op : Atomic} {memory : Fin 64 → Memory} {write : RegWrite}
@@ -99,10 +99,10 @@ theorem results_dst {op : Atomic} {memory : Fin 64 → Memory} {write : RegWrite
   simp only [destinations, List.mem_flatMap, Option.mem_toList]
   split at member <;> rename_i action <;>
     simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-  · exact ⟨dst, ⟨dst, result, by simp [action]⟩, _, member⟩
+  · exact ⟨dst, ⟨dst, result, by simp⟩, _, member⟩
   · rcases member with same | same
-    · exact ⟨dst, ⟨dst, result, by simp [action]⟩, _, same⟩
-    · exact ⟨dst + 1, ⟨dst, result, by simp [action]⟩, _, same⟩
+    · exact ⟨dst, ⟨dst, result, by simp⟩, _, same⟩
+    · exact ⟨dst + 1, ⟨dst, result, by simp⟩, _, same⟩
 
 end Atomic
 
