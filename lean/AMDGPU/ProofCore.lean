@@ -21,6 +21,7 @@ import AMDGPU.Lowering.Instr.DoubleOrder
 import AMDGPU.Lowering.Instr.DoubleRows
 import AMDGPU.Lowering.Instr.ElementArithmetic
 import AMDGPU.Lowering.Instr.ElementRows
+import AMDGPU.Lowering.Instr.Encodable
 import AMDGPU.Lowering.Instr.FieldRows
 import AMDGPU.Lowering.Instr.FloatRows
 import AMDGPU.Lowering.Instr.Gather
