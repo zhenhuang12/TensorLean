@@ -1,0 +1,64 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "lean/Spec/Assert.lean"
+  ],
+  "certificate": "AMDGPU/Lowering/Shared/Assert.lean",
+  "declarations": {
+    "AssertValuesOpaque": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.AssertValuesOpaque",
+      "theorem": "AMDGPU.Shared.assert_values_opaque"
+    },
+    "AssertValueTypesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.AssertValueTypesExpected",
+      "theorem": "AMDGPU.Shared.assert_value_types_expected"
+    },
+    "SourceNamesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.SourceNamesExpected",
+      "theorem": "AMDGPU.Shared.source_names_expected"
+    },
+    "AssertDefaultsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.AssertDefaultsExpected",
+      "theorem": "AMDGPU.Shared.assert_defaults_expected"
+    },
+    "BeforeDefaultsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.BeforeDefaultsExpected",
+      "theorem": "AMDGPU.Shared.before_defaults_expected"
+    },
+    "AssertChoicesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.AssertChoicesExpected",
+      "theorem": "AMDGPU.Shared.assert_choices_expected"
+    },
+    "CoverTypesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.CoverTypesExpected",
+      "theorem": "AMDGPU.Shared.cover_types_expected"
+    },
+    "CoverDefaultsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.CoverDefaultsExpected",
+      "theorem": "AMDGPU.Shared.cover_defaults_expected"
+    },
+    "CoverWriterSetExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.CoverWriterSetExpected",
+      "theorem": "AMDGPU.Shared.cover_writer_set_expected"
+    },
+    "BufferAssertDefaultsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.BufferAssertDefaultsExpected",
+      "theorem": "AMDGPU.Shared.buffer_assert_defaults_expected"
+    },
+    "AssertsOverSpecExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.AssertsOverSpecExpected",
+      "theorem": "AMDGPU.Shared.asserts_over_spec_expected"
+    }
+  }
+}

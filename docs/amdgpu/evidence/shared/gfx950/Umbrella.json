@@ -10,6 +10,11 @@
       "statement": "AMDGPU.Shared.UmbrellaExpected",
       "theorem": "AMDGPU.Shared.umbrella_expected"
     },
+    "UmbrellaDeclarations": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.UmbrellaDeclarations",
+      "theorem": "AMDGPU.Shared.umbrella_declarations"
+    },
     "UmbrellaNeutral": {
       "outcome": "proved",
       "statement": "AMDGPU.Shared.UmbrellaNeutral",
