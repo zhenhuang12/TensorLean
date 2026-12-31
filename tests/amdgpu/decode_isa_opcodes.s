@@ -428,3 +428,58 @@ flat_atomic_add_x2 v[4:5], v[2:3], v[6:7] sc0
 flat_atomic_cmpswap_x2 v[2:3], v[6:9]
 global_atomic_add v1, v[2:3], v6, off sc0 sc1
 buffer_atomic_add v6, v2, s[4:7], 0 offen sc1
+v_cmp_f_f64_e32 vcc, v[2:3], v[4:5]
+v_cmp_eq_f64_e32 vcc, v[2:3], v[4:5]
+v_cmp_le_f64_e32 vcc, v[2:3], v[4:5]
+v_cmp_gt_f64_e32 vcc, v[2:3], v[4:5]
+v_cmp_lg_f64_e32 vcc, v[2:3], v[4:5]
+v_cmp_ge_f64_e32 vcc, v[2:3], v[4:5]
+v_cmp_o_f64_e32 vcc, v[2:3], v[4:5]
+v_cmp_u_f64_e32 vcc, v[2:3], v[4:5]
+v_cmp_nge_f64_e32 vcc, v[2:3], v[4:5]
+v_cmp_nlg_f64_e32 vcc, v[2:3], v[4:5]
+v_cmp_ngt_f64_e32 vcc, v[2:3], v[4:5]
+v_cmp_nle_f64_e32 vcc, v[2:3], v[4:5]
+v_cmp_neq_f64_e32 vcc, v[2:3], v[4:5]
+v_cmp_nlt_f64_e32 vcc, v[2:3], v[4:5]
+v_cmp_tru_f64_e32 vcc, v[2:3], v[4:5]
+v_cmp_neq_f64_e64 s[4:5], -v[2:3], s[6:7]
+v_cmp_lt_f64_e64 s[4:5], v[2:3], -v[4:5]
+v_cmp_ge_f64_e64 vcc, 1.0, v[4:5]
+v_min_f64 v[4:5], v[6:7], -v[8:9]
+v_max_f64 v[4:5], v[6:7], 0
+v_ldexp_f64 v[4:5], -v[6:7], v8
+v_ldexp_f64 v[4:5], v[6:7], 32
+v_ldexp_f64 v[4:5], v[6:7], s8
+v_sqrt_f64_e32 v[4:5], v[6:7]
+v_rsq_f64_e64 v[4:5], -v[6:7]
+v_rcp_f64_e64 v[4:5], -v[6:7]
+v_trunc_f64_e32 v[4:5], v[6:7]
+v_ceil_f64_e32 v[4:5], v[6:7]
+v_rndne_f64_e32 v[4:5], v[6:7]
+v_floor_f64_e64 v[4:5], -v[6:7]
+v_cvt_i32_f64_e32 v4, v[6:7]
+v_cvt_u32_f64_e64 v4, -v[6:7]
+v_cvt_f64_i32_e32 v[4:5], v6
+v_cvt_f64_i32_e64 v[4:5], s6
+v_cvt_f64_u32_e32 v[4:5], 17
+v_cvt_f64_u32_e32 v[4:5], 0x12345678
+v_add_f16_e32 v4, 1.0, v6
+v_add_f16_e32 v4, 0x1234, v6
+v_add_f16_e64 v4, -v5, v6
+v_sub_f16_e32 v4, v5, v6
+v_sub_f16_e64 v4, v5, -v6
+v_subrev_f16_e32 v4, v5, v6
+v_mul_f16_e32 v4, s5, v6
+v_max_f16_e32 v4, v5, v6
+v_min_f16_e64 v4, -4.0, v6
+v_fma_f16 v4, v5, -v6, v7
+v_fma_f16 v4, v5, v6, 1.0
+v_pk_fma_f16 v4, v5, v6, v7
+v_pk_fma_f16 v4, v5, v6, v7 op_sel:[1,0,0] op_sel_hi:[0,1,0] neg_lo:[0,0,1] neg_hi:[1,0,0]
+v_pk_add_f16 v4, v5, v6 neg_lo:[0,1] neg_hi:[0,1]
+v_pk_mul_f16 v4, v5, s6
+v_pk_min_f16 v4, v5, v6
+v_pk_max_f16 v4, v5, v6 op_sel:[1,0] op_sel_hi:[0,1]
+v_cvt_pk_bf8_f32 v4, v5, v6
+global_atomic_add_x2 v[4:5], v[6:7], off offset:8 sc1

@@ -39,6 +39,7 @@ def isValu : Instr → Bool
   | .divFixup .. | .madU64 .. | .madI64 .. | .mbcnt .. | .addCarry .. | .shift64 ..
   | .permlane32Swap .. | .permlane16Swap .. | .vmov64 .. | .lshlAdd64 .. | .vcmp64 .. | .vcmpSign ..
   | .f64 .. | .f64Scale .. | .f64Fmas .. | .cvtF32F64 .. | .cvtF64F32 .. | .vcmpLtF64 ..
+  | .f64Ldexp .. | .cvtIntF64 .. | .cvtF64Int .. | .vcmpF64 .. | .f16 .. | .pkF16 .. | .packBf8 ..
   | .flush .. | .flushCompare .. | .flushPacked .. | .flushScale .. | .flushFmas ..
   | .sdwa .. | .cndmaskSdwa .. | .movDppRows .. | .madConst .. | .mfma .. | .matrix .. | .matrixScaled ..
   | .packFp8 .. | .unpackFp8 .. => true
@@ -53,7 +54,7 @@ def loadsLds : Instr → Bool
   | _ => false
 
 def isTrans : Instr → Bool
-  | .approx .. | .f64 _ .rcp .. => true
+  | .approx .. | .f64 _ .rcp .. | .f64 _ .sqrt .. | .f64 _ .rsq .. => true
   | _ => false
 
 def meets (a b : List Nat) : Bool := a.any (b.contains ·)
@@ -72,7 +73,7 @@ def wideStoreData : Instr → List VReg
 /-- Results that SDWA or OP_SEL moves within the register. -/
 def movesResult : Instr → Bool
   | .sdwa _ _ _ _ place => place != .word
-  | .packFp8 _ _ upper _ _ _ _ => upper
+  | .packFp8 _ _ upper _ _ _ _ | .packBf8 _ _ upper _ _ _ | .f16 _ _ upper _ _ _ _ => upper
   | _ => false
 
 /-- Table 11. -/

@@ -116,6 +116,10 @@ def fsrc64 (lane : Fin 64) (operand : FSrc64) : Double :=
   let value := r.vsrc64 lane operand.source
   if operand.negative then value ^^^ 0x8000000000000000 else value
 
+def half (lane : Fin 64) (operand : HalfSrc) : Half :=
+  let value : Half := (r.vsrc lane operand.source).extractLsb' (if operand.upper then 16 else 0) 16
+  if operand.negative then value ^^^ 0x8000 else value
+
 /-- Registers from `first`, as operands of a matrix product. -/
 def block (first count : Nat) (index : Nat) : Lanes Word :=
   if index < count then r.vgpr (first + index) else Vector.replicate 64 0
@@ -1020,6 +1024,34 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
   | .vcmpLtF64 dst a b =>
     .regs (writeS64 dst (BitVec.ofFnLE fun lane : Fin 64 =>
       r.exec[lane] && F64.less (r.fsrc64 lane a) (r.fsrc64 lane b))) next
+  | .f64Ldexp target dst a power =>
+    let result (lane : Fin 64) := F64Op.ldexp.eval target (r.fsrc64 lane a) ((r.vsrc lane power).setWidth 64) 0
+    .regs [vector dst fun lane => (result lane).extractLsb' 0 32,
+      vector (dst + 1) fun lane => (result lane).extractLsb' 32 32] next
+  | .cvtIntF64 signed dst a => .regs [vector dst fun lane => F64.toInt signed (r.fsrc64 lane a)] next
+  | .cvtF64Int signed dst a =>
+    let result (lane : Fin 64) := F64.ofInt signed (r.vsrc lane a)
+    .regs [vector dst fun lane => (result lane).extractLsb' 0 32,
+      vector (dst + 1) fun lane => (result lane).extractLsb' 32 32] next
+  | .vcmpF64 accept dst a b =>
+    .regs (writeS64 dst (BitVec.ofFnLE fun lane : Fin 64 =>
+      r.exec[lane] && F64.compare accept (r.fsrc64 lane a) (r.fsrc64 lane b))) next
+  | .f16 target op upper dst a b c =>
+    .regs [vector dst fun lane =>
+      let result := op.eval target (r.half lane a) (r.half lane b) (r.half lane c)
+      let old := (r.vgpr dst)[lane]
+      if upper then result ++ old.extractLsb' 0 16
+      -- Only `V_FMA_F16` is documented to keep the other half.
+      else (if op = .fma then old.extractLsb' 16 16 else (device target).f16Other (old.extractLsb' 16 16)) ++ result] next
+  | .pkF16 target op dst a b c =>
+    .regs [vector dst fun lane =>
+      op.eval target (r.half lane a.2) (r.half lane b.2) (r.half lane c.2) ++
+        op.eval target (r.half lane a.1) (r.half lane b.1) (r.half lane c.1)] next
+  | .packBf8 target clamp upper dst a b =>
+    .regs [vector dst fun lane =>
+      let half : Half := Fp8.bf8OfF32 target clamp (r.vgpr b)[lane] ++ Fp8.bf8OfF32 target clamp (r.vgpr a)[lane]
+      let old := (r.vgpr dst)[lane]
+      if upper then half ++ old.extractLsb' 0 16 else old.extractLsb' 16 16 ++ half] next
   | .ldsLoad .. => match instr.transfer? r with
     | none => .fault
     | some transfer => .memory .vm (.fill transfer)

@@ -427,6 +427,61 @@ gfx942 dd890000 04000602 | flat_atomic_add_x2 v[4:5], v[2:3], v[6:7] sc0
 gfx942 dd840000 00000602 | flat_atomic_cmpswap_x2 v[2:3], v[6:9]
 gfx942 df098000 017f0602 | global_atomic_add v1, v[2:3], v6, off sc0 sc1
 gfx942 e1089000 80010602 | buffer_atomic_add v6, v2, s[4:7], 0 offen sc1
+gfx942 7cc00902 | v_cmp_f_f64_e32 vcc, v[2:3], v[4:5]
+gfx942 7cc40902 | v_cmp_eq_f64_e32 vcc, v[2:3], v[4:5]
+gfx942 7cc60902 | v_cmp_le_f64_e32 vcc, v[2:3], v[4:5]
+gfx942 7cc80902 | v_cmp_gt_f64_e32 vcc, v[2:3], v[4:5]
+gfx942 7cca0902 | v_cmp_lg_f64_e32 vcc, v[2:3], v[4:5]
+gfx942 7ccc0902 | v_cmp_ge_f64_e32 vcc, v[2:3], v[4:5]
+gfx942 7cce0902 | v_cmp_o_f64_e32 vcc, v[2:3], v[4:5]
+gfx942 7cd00902 | v_cmp_u_f64_e32 vcc, v[2:3], v[4:5]
+gfx942 7cd20902 | v_cmp_nge_f64_e32 vcc, v[2:3], v[4:5]
+gfx942 7cd40902 | v_cmp_nlg_f64_e32 vcc, v[2:3], v[4:5]
+gfx942 7cd60902 | v_cmp_ngt_f64_e32 vcc, v[2:3], v[4:5]
+gfx942 7cd80902 | v_cmp_nle_f64_e32 vcc, v[2:3], v[4:5]
+gfx942 7cda0902 | v_cmp_neq_f64_e32 vcc, v[2:3], v[4:5]
+gfx942 7cdc0902 | v_cmp_nlt_f64_e32 vcc, v[2:3], v[4:5]
+gfx942 7cde0902 | v_cmp_tru_f64_e32 vcc, v[2:3], v[4:5]
+gfx942 d06d0004 20000d02 | v_cmp_neq_f64_e64 s[4:5], -v[2:3], s[6:7]
+gfx942 d0610004 40020902 | v_cmp_lt_f64_e64 s[4:5], v[2:3], -v[4:5]
+gfx942 d066006a 000208f2 | v_cmp_ge_f64_e64 vcc, 1.0, v[4:5]
+gfx942 d2820004 40021106 | v_min_f64 v[4:5], v[6:7], -v[8:9]
+gfx942 d2830004 00010106 | v_max_f64 v[4:5], v[6:7], 0
+gfx942 d2840004 20021106 | v_ldexp_f64 v[4:5], -v[6:7], v8
+gfx942 d2840004 00014106 | v_ldexp_f64 v[4:5], v[6:7], 32
+gfx942 d2840004 00001106 | v_ldexp_f64 v[4:5], v[6:7], s8
+gfx942 7e085106 | v_sqrt_f64_e32 v[4:5], v[6:7]
+gfx942 d1660004 20000106 | v_rsq_f64_e64 v[4:5], -v[6:7]
+gfx942 d1650004 20000106 | v_rcp_f64_e64 v[4:5], -v[6:7]
+gfx942 7e082f06 | v_trunc_f64_e32 v[4:5], v[6:7]
+gfx942 7e083106 | v_ceil_f64_e32 v[4:5], v[6:7]
+gfx942 7e083306 | v_rndne_f64_e32 v[4:5], v[6:7]
+gfx942 d15a0004 20000106 | v_floor_f64_e64 v[4:5], -v[6:7]
+gfx942 7e080706 | v_cvt_i32_f64_e32 v4, v[6:7]
+gfx942 d1550004 20000106 | v_cvt_u32_f64_e64 v4, -v[6:7]
+gfx942 7e080906 | v_cvt_f64_i32_e32 v[4:5], v6
+gfx942 d1440004 00000006 | v_cvt_f64_i32_e64 v[4:5], s6
+gfx942 7e082c91 | v_cvt_f64_u32_e32 v[4:5], 17
+gfx942 7e082cff 12345678 | v_cvt_f64_u32_e32 v[4:5], 0x12345678
+gfx942 3e080cf2 | v_add_f16_e32 v4, 1.0, v6
+gfx942 3e080cff 00001234 | v_add_f16_e32 v4, 0x1234, v6
+gfx942 d11f0004 20020d05 | v_add_f16_e64 v4, -v5, v6
+gfx942 40080d05 | v_sub_f16_e32 v4, v5, v6
+gfx942 d1200004 40020d05 | v_sub_f16_e64 v4, v5, -v6
+gfx942 42080d05 | v_subrev_f16_e32 v4, v5, v6
+gfx942 44080c05 | v_mul_f16_e32 v4, s5, v6
+gfx942 5a080d05 | v_max_f16_e32 v4, v5, v6
+gfx942 d12e0004 00020cf7 | v_min_f16_e64 v4, -4.0, v6
+gfx942 d2060004 441e0d05 | v_fma_f16 v4, v5, -v6, v7
+gfx942 d2060004 03ca0d05 | v_fma_f16 v4, v5, v6, 1.0
+gfx942 d38e4004 1c1e0d05 | v_pk_fma_f16 v4, v5, v6, v7
+gfx942 d38e0904 941e0d05 | v_pk_fma_f16 v4, v5, v6, v7 op_sel:[1,0,0] op_sel_hi:[0,1,0] neg_lo:[0,0,1] neg_hi:[1,0,0]
+gfx942 d38f4204 58020d05 | v_pk_add_f16 v4, v5, v6 neg_lo:[0,1] neg_hi:[0,1]
+gfx942 d3904004 18000d05 | v_pk_mul_f16 v4, v5, s6
+gfx942 d3914004 18020d05 | v_pk_min_f16 v4, v5, v6
+gfx942 d3924804 10020d05 | v_pk_max_f16 v4, v5, v6 op_sel:[1,0] op_sel_hi:[0,1]
+gfx942 d2a30004 00020d05 | v_cvt_pk_bf8_f32 v4, v5, v6
+gfx942 df888008 007f0604 | global_atomic_add_x2 v[4:5], v[6:7], off offset:8 sc1
 gfx950 bf920002 | s_trap 2
 gfx950 bf8c0000 | s_waitcnt vmcnt(0) expcnt(0) lgkmcnt(0)
 gfx950 bf8ccf0f | s_waitcnt expcnt(0)
@@ -856,6 +911,61 @@ gfx950 dd890000 04000602 | flat_atomic_add_x2 v[4:5], v[2:3], v[6:7] sc0
 gfx950 dd840000 00000602 | flat_atomic_cmpswap_x2 v[2:3], v[6:9]
 gfx950 df098000 017f0602 | global_atomic_add v1, v[2:3], v6, off sc0 sc1
 gfx950 e1089000 80010602 | buffer_atomic_add v6, v2, s[4:7], 0 offen sc1
+gfx950 7cc00902 | v_cmp_f_f64_e32 vcc, v[2:3], v[4:5]
+gfx950 7cc40902 | v_cmp_eq_f64_e32 vcc, v[2:3], v[4:5]
+gfx950 7cc60902 | v_cmp_le_f64_e32 vcc, v[2:3], v[4:5]
+gfx950 7cc80902 | v_cmp_gt_f64_e32 vcc, v[2:3], v[4:5]
+gfx950 7cca0902 | v_cmp_lg_f64_e32 vcc, v[2:3], v[4:5]
+gfx950 7ccc0902 | v_cmp_ge_f64_e32 vcc, v[2:3], v[4:5]
+gfx950 7cce0902 | v_cmp_o_f64_e32 vcc, v[2:3], v[4:5]
+gfx950 7cd00902 | v_cmp_u_f64_e32 vcc, v[2:3], v[4:5]
+gfx950 7cd20902 | v_cmp_nge_f64_e32 vcc, v[2:3], v[4:5]
+gfx950 7cd40902 | v_cmp_nlg_f64_e32 vcc, v[2:3], v[4:5]
+gfx950 7cd60902 | v_cmp_ngt_f64_e32 vcc, v[2:3], v[4:5]
+gfx950 7cd80902 | v_cmp_nle_f64_e32 vcc, v[2:3], v[4:5]
+gfx950 7cda0902 | v_cmp_neq_f64_e32 vcc, v[2:3], v[4:5]
+gfx950 7cdc0902 | v_cmp_nlt_f64_e32 vcc, v[2:3], v[4:5]
+gfx950 7cde0902 | v_cmp_tru_f64_e32 vcc, v[2:3], v[4:5]
+gfx950 d06d0004 20000d02 | v_cmp_neq_f64_e64 s[4:5], -v[2:3], s[6:7]
+gfx950 d0610004 40020902 | v_cmp_lt_f64_e64 s[4:5], v[2:3], -v[4:5]
+gfx950 d066006a 000208f2 | v_cmp_ge_f64_e64 vcc, 1.0, v[4:5]
+gfx950 d2820004 40021106 | v_min_f64 v[4:5], v[6:7], -v[8:9]
+gfx950 d2830004 00010106 | v_max_f64 v[4:5], v[6:7], 0
+gfx950 d2840004 20021106 | v_ldexp_f64 v[4:5], -v[6:7], v8
+gfx950 d2840004 00014106 | v_ldexp_f64 v[4:5], v[6:7], 32
+gfx950 d2840004 00001106 | v_ldexp_f64 v[4:5], v[6:7], s8
+gfx950 7e085106 | v_sqrt_f64_e32 v[4:5], v[6:7]
+gfx950 d1660004 20000106 | v_rsq_f64_e64 v[4:5], -v[6:7]
+gfx950 d1650004 20000106 | v_rcp_f64_e64 v[4:5], -v[6:7]
+gfx950 7e082f06 | v_trunc_f64_e32 v[4:5], v[6:7]
+gfx950 7e083106 | v_ceil_f64_e32 v[4:5], v[6:7]
+gfx950 7e083306 | v_rndne_f64_e32 v[4:5], v[6:7]
+gfx950 d15a0004 20000106 | v_floor_f64_e64 v[4:5], -v[6:7]
+gfx950 7e080706 | v_cvt_i32_f64_e32 v4, v[6:7]
+gfx950 d1550004 20000106 | v_cvt_u32_f64_e64 v4, -v[6:7]
+gfx950 7e080906 | v_cvt_f64_i32_e32 v[4:5], v6
+gfx950 d1440004 00000006 | v_cvt_f64_i32_e64 v[4:5], s6
+gfx950 7e082c91 | v_cvt_f64_u32_e32 v[4:5], 17
+gfx950 7e082cff 12345678 | v_cvt_f64_u32_e32 v[4:5], 0x12345678
+gfx950 3e080cf2 | v_add_f16_e32 v4, 1.0, v6
+gfx950 3e080cff 00001234 | v_add_f16_e32 v4, 0x1234, v6
+gfx950 d11f0004 20020d05 | v_add_f16_e64 v4, -v5, v6
+gfx950 40080d05 | v_sub_f16_e32 v4, v5, v6
+gfx950 d1200004 40020d05 | v_sub_f16_e64 v4, v5, -v6
+gfx950 42080d05 | v_subrev_f16_e32 v4, v5, v6
+gfx950 44080c05 | v_mul_f16_e32 v4, s5, v6
+gfx950 5a080d05 | v_max_f16_e32 v4, v5, v6
+gfx950 d12e0004 00020cf7 | v_min_f16_e64 v4, -4.0, v6
+gfx950 d2060004 441e0d05 | v_fma_f16 v4, v5, -v6, v7
+gfx950 d2060004 03ca0d05 | v_fma_f16 v4, v5, v6, 1.0
+gfx950 d38e4004 1c1e0d05 | v_pk_fma_f16 v4, v5, v6, v7
+gfx950 d38e0904 941e0d05 | v_pk_fma_f16 v4, v5, v6, v7 op_sel:[1,0,0] op_sel_hi:[0,1,0] neg_lo:[0,0,1] neg_hi:[1,0,0]
+gfx950 d38f4204 58020d05 | v_pk_add_f16 v4, v5, v6 neg_lo:[0,1] neg_hi:[0,1]
+gfx950 d3904004 18000d05 | v_pk_mul_f16 v4, v5, s6
+gfx950 d3914004 18020d05 | v_pk_min_f16 v4, v5, v6
+gfx950 d3924804 10020d05 | v_pk_max_f16 v4, v5, v6 op_sel:[1,0] op_sel_hi:[0,1]
+gfx950 d2a30004 00020d05 | v_cvt_pk_bf8_f32 v4, v5, v6
+gfx950 df888008 007f0604 | global_atomic_add_x2 v[4:5], v[6:7], off offset:8 sc1
 gfx950 d3b50008 04320900 | v_mfma_f32_16x16x32_bf16 v[8:11], v[0:3], v[4:7], v[12:15]
 gfx950 d3d40008 12020900 | v_mfma_f32_16x16x32_f16 v[8:11], v[0:3], a[4:7], 0
 gfx950 d3d50010 04420900 | v_mfma_f32_32x32x16_f16 v[16:31], v[0:3], v[4:7], v[16:31]

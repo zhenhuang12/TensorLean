@@ -398,6 +398,31 @@ def vop1Approx? : Nat → Option ApproxOp
   | 39 => some .sqrt
   | _ => none
 
+/-- Operations with a binary64 operand and result. VOP3 encodes them 320 higher. -/
+def vop1Double? : Nat → Option F64Op
+  | 23 => some .trunc
+  | 24 => some .ceil
+  | 25 => some .rndne
+  | 26 => some .floor
+  | 37 => some .rcp
+  | 38 => some .rsq
+  | 40 => some .sqrt
+  | _ => none
+
+/-- The binary64 operations of VOP1 and VOP3 with one operand. `literal` is the word that follows. -/
+def oneDouble? (target : Target) (op dst source : Nat) (negative : Bool) (literal : Option Nat) :
+    Option (Result Instr) :=
+  let integer (signed : Bool) : Result Instr := do
+    require (!negative) "negated integer operand"
+    return .cvtF64Int signed (← vgprPair (256 + dst)) (← vsrc source literal)
+  match op with
+  | 3 | 21 => some do return .cvtIntF64 (op == 3) dst (← fsrc64 source negative)
+  | 4 | 22 => some (integer (op == 4))
+  | _ => (vop1Double? op).map fun operation => do
+    -- An operand that the instruction does not have is 0.
+    return .f64 target operation (← vgprPair (256 + dst)) (← fsrc64 source negative) ⟨.scalar (.lit 0), false⟩
+      ⟨.scalar (.lit 0), false⟩
+
 def vop1 (target : Target) (word : Nat) (extra : Option Nat) : Result Instr :=
   let dst := field word 17 8
   let src := field word 0 9
@@ -415,7 +440,6 @@ def vop1 (target : Target) (word : Nat) (extra : Option Nat) : Result Instr :=
     return .vmov64 dst (← vsrc64 src)
   | 15, _, _ => return .cvtF32F64 target false dst (← fsrc64 src)
   | 16, _, _ => return .cvtF64F32 target false (← vgprPair (256 + dst)) (← vsrc src extra)
-  | 37, _, _ => return .f64 target .rcp (← vgprPair (256 + dst)) (← fsrc64 src) ⟨.scalar (.lit 0), false⟩ ⟨.scalar (.lit 0), false⟩
   -- The other fields of the SDWA word are fixed (table 31).
   | 86, 249, some control => do
     let upper := field control 16 8 == 5
@@ -432,6 +456,7 @@ def vop1 (target : Target) (word : Nat) (extra : Option Nat) : Result Instr :=
     return .permlane32Swap (← vgprOnly src) dst
   | op, _, _ => do
     if let some operation := vop1Int? op then return .vop1 operation dst (← vsrc src extra)
+    if let some result := oneDouble? target op dst src false extra then return (← result)
     if let some operation := vop1Approx? op then
       return .approx target operation dst (← vsrc src extra)
     if let some (operation, _) := vop1Float? op then
@@ -446,13 +471,17 @@ def floatCompare? (op : Nat) : Option VCmp :=
   else [.ltF32, .eqF32, .leF32, .gtF32, .lgF32, .geF32, .ordF32, .unordF32, .ngeF32, .nlgF32, .ngtF32,
     .nleF32, .neqF32, .nltF32][op - 65]?
 
+/-- The binary64 comparisons, with opcodes from 96 on. -/
+def compareDouble (op : Nat) (dst : SReg) (a b : FSrc64) : Instr :=
+  if op = 97 then .vcmpLtF64 dst a b else .vcmpF64 (BitVec.ofNat 4 op) dst a b
+
 /-- The vector comparisons, whose opcodes VOPC and VOP3 share. `a` and `b` are operand codes. -/
 def compare (op : Nat) (dst : SReg) (a b : Nat) (literal : Option Nat) : Result Instr := do
   let integer (index : Nat) : Lowering.Ops.Compare :=
     match index with | 0 => .lt | 1 => .eq | 2 => .le | 3 => .gt | 4 => .ne | _ => .ge
-  if op = 97 then
+  if 96 ≤ op ∧ op ≤ 111 then
     require (literal.isNone) "literal of a binary64 comparison"
-    return .vcmpLtF64 dst (← fsrc64 a) (← fsrc64 b)
+    return compareDouble op dst (← fsrc64 a) (← fsrc64 b)
   if op = 196 then return .vcmpGtI32 dst (← vsrc a literal) (← vsrc b literal)
   if let some operation := floatCompare? op then
     return .vcmp operation dst (← vsrc a literal) (← vsrc b literal)
@@ -466,6 +495,35 @@ def compare (op : Nat) (dst : SReg) (a b : Nat) (literal : Option Nat) : Result 
 
 def vopc (word : Nat) (literal : Option Nat) : Result Instr :=
   compare (field word 17 8) vccReg (field word 0 9) (256 + field word 9 8) literal
+
+/-- An operand of a binary16 operation. Constants have binary16 codes. A constant or literal only has a lower
+half. -/
+def halfSource (code : Nat) (literal : Option Nat) (upper negative : Bool) : Result HalfSrc := do
+  if 256 ≤ code then return ⟨.vgpr (code - 256), upper, negative⟩
+  if isSReg code then return ⟨.scalar (.reg code), upper, negative⟩
+  require (!upper) "upper half of a constant"
+  if let some value := inline? code then return ⟨.scalar (.lit (BitVec.ofInt 32 value)), false, negative⟩
+  if 240 ≤ code then
+    if let some value := [0x3800, 0xb800, 0x3c00, 0xbc00, 0x4000, 0xc000, 0x4400, 0xc400][code - 240]? then
+      return ⟨.scalar (.lit value), false, negative⟩
+  match code, literal with
+  | 255, some value => do
+    require (value < 2 ^ 16) "literal wider than its 16-bit operand"
+    return ⟨.scalar (.lit (BitVec.ofNat 32 value)), false, negative⟩
+  | _, _ => .error s!"binary16 operand {code}"
+
+/-- In place of an operand that a binary16 operation does not have. -/
+def noHalf : HalfSrc := { source := .scalar (.lit 0) }
+
+/-- The binary16 operations with two operands, and which operand is negated. VOP3 encodes them 256 higher. -/
+def vop2Half? : Nat → Option (F16Op × Bool × Bool)
+  | 31 => some (.add, false, false)
+  | 32 => some (.add, false, true)
+  | 33 => some (.add, true, false)
+  | 34 => some (.mul, false, false)
+  | 45 => some (.max, false, false)
+  | 46 => some (.min, false, false)
+  | _ => none
 
 /-- VOP2 with SDWA. The upper half of a VGPR and a whole VGPR have their own form of `V_AND_B32`. -/
 def vop2Sdwa (op dst second control : Nat) : Result Instr := do
@@ -518,7 +576,11 @@ def vop2 (target : Target) (word : Nat) (extra : Option Nat) : Result Instr :=
       ⟨.scalar (.lit (BitVec.ofNat 32 factor)), false⟩ ⟨b, false⟩
   | 59, _, _ =>
     return .fop3 target .fma dst ⟨← vsrc source extra, false⟩ ⟨b, false⟩ ⟨.vgpr dst, false⟩
-  | op, _, _ => match vop2Int? op, vop2Carry? op with
+  | op, _, _ => do
+    if let some (operation, negateA, negateB) := vop2Half? op then
+      return .f16 target operation false dst (← halfSource source extra false negateA)
+        (← halfSource (256 + second) none false negateB) noHalf
+    match vop2Int? op, vop2Carry? op with
     | some operation, _ => do
       -- LLVM accepts a literal whose upper half a 16-bit operation ignores. It has no use, so reject it.
       require (op < 38 || 43 < op || extra.getD 0 < 2 ^ 16) "literal wider than its 16-bit operand"
@@ -686,6 +748,23 @@ def vop3 (target : Target) (word high : Nat) : Result Instr := do
     unused
     return .unpackFp8 target (field word 11 1 == 1) (← vgprPair (256 + dst)) (← vgprOnly sourceA)
       (some (← scaleSource sourceB))
+  | 675 => do
+    require (field word 8 6 == 0 && field word 15 1 == 0 && field high 27 5 == 0) "VOP3 modifiers"
+    unused
+    return .packBf8 target false (field word 14 1 == 1) dst (← vgprOnly sourceA) (← vgprOnly sourceB)
+  | 518 => do
+    -- `OP_SEL` selects the halves of the operands and of the result.
+    require (field word 8 3 == 0 && !clamped && field high 27 2 == 0) "VOP3 modifiers"
+    let part (code index : Nat) : Result HalfSrc :=
+      halfSource code none (field word (11 + index) 1 == 1) (field negated index 1 == 1)
+    return .f16 target .fma (field word 14 1 == 1) dst (← part sourceA 0) (← part sourceB 1) (← part sourceC 2)
+  | 642 => double2 .min
+  | 643 => double2 .max
+  | 644 => do
+    float
+    unused
+    require (!clamped && negated < 2) "modifiers of v_ldexp_f64"
+    return .f64Ldexp target (← vgprPair (256 + dst)) (← fsrc64 sourceA (negated == 1)) (← vsrc sourceB none)
   | 645 => int2 .mulLoU32
   | 646 => int2 .mulHiU32
   | 647 => int2 .mulHiI32
@@ -716,6 +795,19 @@ def vop3 (target : Target) (word high : Nat) : Result Instr := do
       unused
       require (sourceB == 0) "second operand"
       return .vop1 operation dst (← vsrc sourceA none)
+    if let some (operation, negateA, negateB) := vop2Half? (op - 256) then
+      if 256 ≤ op then
+        require (field word 8 3 == 0 && field word 13 3 == 0 && field high 27 2 == 0 && negated < 4) "VOP3 modifiers"
+        unused
+        let part (code index : Nat) (negate : Bool) : Result HalfSrc :=
+          halfSource code none (field word (11 + index) 1 == 1) ((field negated index 1 == 1) != negate)
+        return .f16 target operation false dst (← part sourceA 0 negateA) (← part sourceB 1 negateB) noHalf
+    if 320 ≤ op then
+      if let some result := oneDouble? target (op - 320) dst sourceA (negated == 1) none then
+        float
+        unused
+        require (sourceB == 0 && !clamped && negated < 2) "second operand or modifiers"
+        return (← result)
     if let some operation := vop1Approx? (op - 320) then
       plain
       unused
@@ -737,6 +829,10 @@ def vop3 (target : Target) (word high : Nat) : Result Instr := do
     require (64 ≤ op && op < 256) s!"VOP3 opcode {op}"
     unused
     let absolute := field word 8 3
+    if 96 ≤ op ∧ op ≤ 111 then
+      require (field word 8 8 == 0 && field high 27 2 == 0 && negated < 4) "VOP3 modifiers"
+      return compareDouble op (← sdst64 dst) (← fsrc64 sourceA (field negated 0 1 == 1))
+        (← fsrc64 sourceB (field negated 1 1 == 1))
     if let some operation := floatCompare? op then
       if absolute != 0 || negated != 0 then
         require (field word 11 5 == 0 && field high 27 2 == 0 && absolute < 4 && negated < 4) "VOP3 modifiers"
@@ -790,6 +886,25 @@ def packed (target : Target) (word high : Nat) : Result Instr := do
     if default then return .pk2 target operation dst (← vgprPair sourceA) (← vgprPair sourceB)
     return .pkSel2 target operation dst (← operand sourceA 0) (← operand sourceB 1)
   | op => .error s!"VOP3P opcode {op}"
+
+/-- Packed binary16 operations. `OP_SEL` and `OP_SEL_HI` select the operands of the two results. -/
+def packedHalf (target : Target) (operation : F16Op) (word high : Nat) : Result Instr := do
+  let selectLow := field word 11 3
+  let selectHigh := field high 27 2 + 4 * field word 14 1
+  let negateLow := field high 29 3
+  let negateHigh := field word 8 3
+  let bit (bits index : Nat) : Bool := field bits index 1 == 1
+  require (field word 15 1 == 0) "VOP3P clamp"
+  let operand (code index : Nat) : Result (HalfSrc × HalfSrc) := do
+    -- The manual does not define the upper half of an inline constant.
+    require (256 ≤ code || isSReg code) s!"packed binary16 operand {code}"
+    return (← halfSource code none (bit selectLow index) (bit negateLow index),
+      ← halfSource code none (bit selectHigh index) (bit negateHigh index))
+  let c ← if operation = .fma then operand (field high 18 9) 2 else do
+    require (field high 18 9 == 0 && bit selectHigh 2 && !bit selectLow 2 && !bit negateLow 2 && !bit negateHigh 2)
+      "third operand of a packed operation"
+    pure (noHalf, noHalf)
+  return .pkF16 target operation (field word 0 8) (← operand (field high 0 9) 0) (← operand (field high 9 9) 1) c
 
 /-- Matrix products without broadcast. The manual does not say what happens when the destination
 overlaps an operand other than the addend itself. The compiler emits that for the 4-register result
@@ -892,6 +1007,11 @@ def vop3p (target : Target) (word high : Nat) : Result Instr :=
   | 89 => do
     accMove
     return .vop1 .mov (accReg + field word 0 8) (← vsrc (field high 0 9) none)
+  | 14 => packedHalf target .fma word high
+  | 15 => packedHalf target .add word high
+  | 16 => packedHalf target .mul word high
+  | 17 => packedHalf target .min word high
+  | 18 => packedHalf target .max word high
   | 45 | 46 => smallMatrix target false (.matrix target) word high
   | 96 => mfma target .m32x32x8 word high
   | 97 => mfma target .m16x16x16 word high

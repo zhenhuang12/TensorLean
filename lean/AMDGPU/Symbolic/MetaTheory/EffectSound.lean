@@ -175,7 +175,7 @@ theorem effect_sound (instr : Instr) (next : Nat) :
   | saveexec | setMode | flush | flushCompare | flushPacked | flushScale | flushFmas | sdwa
   | cndmaskSdwa | vcmp64 | vcmpSign | madConst | permlane16Swap | f64 | f64Scale | f64Fmas
   | cvtF32F64 | cvtF64F32 | vcmpLtF64 | ldsLoad | matrixScaled | packFp8 | unpackFp8 | dsReadTr8
-  | wideAtomic =>
+  | wideAtomic | f64Ldexp | cvtIntF64 | cvtF64Int | vcmpF64 | f16 | pkF16 | packBf8 =>
     exact .pure fun _ _ => .unsupported
   | cbranch cond offset => exact cbranch_effect _ _ next
   | smov dst src => exact smov_effect _ _ next

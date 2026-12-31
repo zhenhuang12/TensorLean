@@ -70,6 +70,47 @@ def ofF32 (target : Target) (bits : Word) : Half :=
 def toF32 (target : Target) (bits : Word) : Word :=
   F32.withNaN target .cvtF32F16 [bits] (F32.ofValue (decode (bits.extractLsb' 0 16)))
 
+/-- Round an exact result. An exact zero takes the sign `zeroNegative`. -/
+def ofExact (exact : ℚ) (zeroNegative : Bool) : Half :=
+  if exact = 0 then encode zeroNegative 0
+  else encode (exact < 0) |Spec.Numerics.FloatFormat.fp16.round exact|
+
+def canonicalNaN : Half := 0x7e00
+
+def addValue : Value → Value → Half
+  | .nan, _ | _, .nan => canonicalNaN
+  | .inf a, .inf b => if a = b then encode a (2 ^ 16) else canonicalNaN
+  | .inf a, _ | _, .inf a => encode a (2 ^ 16)
+  | .finite a x, .finite b y => ofExact (F32.signed a x + F32.signed b y) (a && b)
+
+def ofValue : Value → Half
+  | .nan => canonicalNaN
+  | .inf negative => encode negative (2 ^ 16)
+  | .finite negative magnitude => ofExact (F32.signed negative magnitude) negative
+
+def isNaN (bits : Half) : Bool := decide (decode bits = .nan)
+def isSignaling (bits : Half) : Bool := isNaN bits && !bits.getLsbD 9
+def isZero (bits : Half) : Bool := bits &&& 0x7fff == 0
+def less (a b : Half) : Bool := F32.lessValue (decode a) (decode b)
+
+/-- `V_MIN_F16` and, without `least`, `V_MAX_F16` with `IEEE = 1`, up to the bits of a NaN. -/
+def extremum (least : Bool) (a b : Half) : Half :=
+  if isSignaling a || isSignaling b then canonicalNaN
+  else if isNaN a then b
+  else if isNaN b then a
+  else if isZero a && isZero b then (if a.getLsbD 15 = least then a else b)
+  else if (if least then less a b else !less a b) then a else b
+
 end F16
+
+/-- A binary16 operation. As for binary32, a NaN result is some NaN chosen by `device target`. -/
+def F16Op.eval (target : Target) (op : F16Op) (a b c : Half) : Half :=
+  let (operands, result) := match op with
+    | .add => ([a, b], F16.addValue (F16.decode a) (F16.decode b))
+    | .mul => ([a, b], F16.ofValue (F32.exactMul (F16.decode a) (F16.decode b)))
+    | .fma => ([a, b, c], F16.addValue (F32.exactMul (F16.decode a) (F16.decode b)) (F16.decode c))
+    | .min => ([a, b], F16.extremum true a b)
+    | .max => ([a, b], F16.extremum false a b)
+  if F16.isNaN result then ((device target).nanHalf op operands).val else result
 
 end AMDGPU
