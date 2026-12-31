@@ -132,7 +132,8 @@ theorem decode_bf16 (code : Half) : F32.decode (F32.ofBf16 code) = codeValue .bf
 theorem ofBits_eq (bits : Word) : ExactWord.ofBits bits =
     { word := .ofCode .fp32 bits.toNat
       low := .ofCode .bf16 (bits.extractLsb' 0 16).toNat
-      high := .ofCode .bf16 (bits.extractLsb' 16 16).toNat } := by
+      high := .ofCode .bf16 (bits.extractLsb' 16 16).toNat
+      half := .ofCode .fp16 (bits.extractLsb' 0 16).toNat } := by
   simp only [ExactWord.ofBits, Exact.ofBits, Exact.ofCode, decode_bf16, ← decode_fp32]
 
 end AMDGPU.Symbolic
