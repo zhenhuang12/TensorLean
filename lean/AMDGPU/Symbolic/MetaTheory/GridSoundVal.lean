@@ -278,4 +278,37 @@ theorem grid_sound [Fintype Group] [DecidableEq Group] {start : Machine Group wa
   obtain ⟨path, valid⟩ := h.valid covered
   exact ⟨_, valid.correct positive⟩
 
+/-- The environment of a wave at launch. -/
+def launchEnv (P : Plan Group waves) (start : Machine Group waves) (g : Group) (i : Fin waves) :
+    Env where
+  regs := (start.wave g i).regs
+  param _ := 0
+  laneParam _ _ := 0
+  global := P.globalStart
+  lds := P.ldsAt g
+  start := 0
+
+/-- One symbolic run from launch to the program end proves the whole grid, once its events hold for
+every wave and the plan has no other changes of memory. -/
+theorem grid_of_run [Fintype Group] [DecidableEq Group] {start : Machine Group waves} {code : Code}
+    (of : code.Of program) {known : List (SReg × Word)} {pc steps : Nat} {last : SymPoint}
+    {events : List Event}
+    (ran : run code [] steps [] { regs := .launch known, pc := pc } = .ok (last, events))
+    (finished : last.finished = true) (positive : 0 < waves)
+    (launch : ∀ g i, start.wave g i = { regs := (start.wave g i).regs, pc := pc })
+    (holds : ∀ g i, ∀ entry ∈ known, (start.wave g i).regs.sgpr entry.1 = entry.2)
+    (global_start : P.globalStart = start.global) (lds_start : ∀ g, P.ldsAt g 0 = start.lds g)
+    (valid : ∀ g i, ∀ event ∈ events,
+      event.Holds P access g i (launchEnv P start g i) last.regs.graph)
+    (covered : Covered P (fun g i => operations (launchEnv P start g i) last.regs.graph events)
+      fun _ => last.interval) :
+    ∃ bound, start.Correct program access P.globalEnd bound := by
+  have pcs : ∀ g i, (start.wave g i).pc = pc := fun g i => congrArg Wave.pc (launch g i)
+  refine grid_sound positive { launch := ?_, global_start, lds_start, run := ?_ } covered
+  · intro g i; rw [pcs]; exact launch g i
+  · intro g i
+    refine ⟨_, last, launchEnv P start g i, launchEnv P start g i, ?_,
+      Reaches.of_run of ⟨rfl, rfl⟩ ran rfl (valid g i), finished, Nat.zero_add _⟩
+    exact ⟨launch_describes known (holds g i), pcs g i, rfl, .nil, .nil, rfl⟩
+
 end AMDGPU.Symbolic

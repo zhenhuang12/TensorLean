@@ -120,7 +120,7 @@ theorem trailingZeros_le : ∀ limit n, trailingZeros limit n ≤ limit
   | limit + 1, n => by
     unfold trailingZeros
     have := trailingZeros_le limit (n / 2)
-    cases (n % 2).beq 0 <;> (simp; omega)
+    cases (n % 2).beq 0 <;> (simp only [Bool.cond_true, Bool.cond_false]; omega)
 
 theorem dvd_of_le {a b n : Nat} (le : a ≤ b) (h : 2 ^ b ∣ n) : 2 ^ a ∣ n :=
   (Nat.pow_dvd_pow 2 le).trans h
