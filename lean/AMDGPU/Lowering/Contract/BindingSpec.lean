@@ -13,38 +13,53 @@ open Spec Spec.Numerics
 
 /-! ### Types -/
 
-/-- Stored sizes in bytes. A format without a whole number of bytes has no cell. -/
+/-- The size of a stored value in bytes. A format without a whole number of bytes has no cell. -/
+def storedBytes : SrcType → Option ℕ
+  | .float format =>
+    if 1 + format.ebits + format.mbits = 8 then some 1
+    else if 1 + format.ebits + format.mbits = 16 then some 2
+    else if 1 + format.ebits + format.mbits = 32 then some 4
+    else if 1 + format.ebits + format.mbits = 64 then some 8
+    else none
+  | .int .w8 _ | .bool => some 1
+  | .int .w16 _ => some 2
+  | .int .w32 _ => some 4
+  | .int .w64 _ | .pointer _ => some 8
+
 def WidthExpected : Prop :=
-  (SrcType.width? (.float .fp32)).map Width.bytes = some 4 ∧
-  (SrcType.width? (.float .bf16)).map Width.bytes = some 2 ∧
-  (SrcType.width? (.float .fp16)).map Width.bytes = some 2 ∧
-  (∀ target : Target, (SrcType.width? (.float target.fp8)).map Width.bytes = some 1 ∧
-    (SrcType.width? (.float target.bf8)).map Width.bytes = some 1) ∧
-  SrcType.width? (.float .e2m1) = none ∧ (SrcType.width? .bool).map Width.bytes = some 1 ∧
-  (∀ target, (SrcType.width? (.pointer target)).map Width.bytes = some 8) ∧
+  (∀ type : SrcType, type.width?.map Width.bytes = storedBytes type) ∧
   (∀ width signed, SrcType.width? (.int width signed) = some width) ∧
   [Width.w8, .w16, .w32, .w64].map Width.bits = [8, 16, 32, 64]
 
 /-! ### Variables -/
 
-/-- Every kernel sees the dispatch by the source's names. AMDGPU has no clusters to name. -/
-def DispatchVarsExpected : Prop :=
-  let binding := Binding.ofVars []
-  binding "gridDim.x" = some (.dispatch (.groups .x)) ∧
-  binding "gridDim.y" = some (.dispatch (.groups .y)) ∧
-  binding "gridDim.z" = some (.dispatch (.groups .z)) ∧
-  binding "blockDim.x" = some (.dispatch (.groupSize .x)) ∧
-  binding "blockDim.y" = some (.dispatch (.groupSize .y)) ∧
-  binding "blockDim.z" = some (.dispatch (.groupSize .z)) ∧
-  binding "gridid" = some (.dispatch .dispatchId) ∧
-  binding "clusterDim.x" = none ∧ binding "unknown" = none
+/-- The names by which every kernel sees the dispatch. AMDGPU has no clusters to name. -/
+def launchNames : List (String × SrcVar) :=
+  [("gridDim.x", .dispatch (.groups .x)), ("gridDim.y", .dispatch (.groups .y)),
+   ("gridDim.z", .dispatch (.groups .z)), ("blockDim.x", .dispatch (.groupSize .x)),
+   ("blockDim.y", .dispatch (.groupSize .y)), ("blockDim.z", .dispatch (.groupSize .z)),
+   ("gridid", .dispatch .dispatchId)]
 
-/-- A bound name has its first binding, and a name that nothing binds has none. -/
+/-- The names a variable adds: a pointer to floats their format and size, a pointer to integers
+their size. A pointer to pointers or to `bool`, and a variable that is no pointer, add none. -/
+def elementNames : String × SrcVar → List (String × SrcVar)
+  | (name, .kernarg _ (.pointer (.float format))) =>
+    (name ++ ".dtype", .compileTimeString (formatName format)) ::
+      (storedBytes (.float format)).toList.map fun bytes : ℕ =>
+        (name ++ ".elementBytes", .compileTime bytes)
+  | (name, .kernarg _ (.pointer (.int width signed))) =>
+    (storedBytes (.int width signed)).toList.map fun bytes : ℕ =>
+      (name ++ ".elementBytes", .compileTime bytes)
+  | _ => []
+
+/-- A name has its first binding among the kernel's variables, then among the names those add, then
+among the dispatch's. No other name is bound. -/
 def BoundNamesExpected : Prop :=
-  ∀ (name : String) (var : SrcVar) (rest : List (String × SrcVar)),
-    Binding.ofVars ((name, var) :: rest) name = some var
+  ∀ (vars : List (String × SrcVar)) (name : String),
+    Binding.ofVars vars name =
+      ((vars.lookup name).or ((vars.flatMap elementNames).lookup name)).or (launchNames.lookup name)
 
-/-- A pointer also binds its element type and size. gfx942's BF8 keeps its own name. -/
+/-- The names of real pointers. gfx942's BF8 keeps its own name. -/
 def ElementVarsExpected : Prop :=
   let binding := Binding.ofVars [("DO", .kernarg 8 (.pointer (.float .bf16))),
     ("kv", .kernarg 16 (.pointer (.float e5m2fnuz))),
@@ -54,7 +69,7 @@ def ElementVarsExpected : Prop :=
   binding "kv.dtype" = some (.compileTimeString "e5m2fnuz") ∧
   binding "kv.elementBytes" = some (.compileTime 1) ∧
   binding "idx.elementBytes" = some (.compileTime 4) ∧ binding "idx.dtype" = none ∧
-  binding "n.elementBytes" = none
+  binding "n.elementBytes" = none ∧ binding "clusterDim.x" = none
 
 /-- An argument variable must lie in one argument of the code object. Others need no argument. -/
 def FitsExpected : Prop :=
@@ -79,19 +94,20 @@ def sharedNames : Target → List (String × FloatFormat)
   | .gfx942 => [("e4m3", ⟨4, 3, 8, .fnuz⟩), ("e5m2", ⟨5, 2, 16, .fnuz⟩)]
   | .gfx950 => [("e4m3", ⟨4, 3, 7, .fn⟩), ("e5m2", ⟨5, 2, 15, .ieee⟩)]
 
-inductive WrittenAs (target : Target) : ℕ → Json → SrcType → Prop
-  | bool (depth) : WrittenAs target depth (.str "bool") .bool
-  | float (depth) {name format} (named : (name, format) ∈ formatNames ++ sharedNames target) :
-      WrittenAs target depth (.mkObj [("float", .str name)]) (.float format)
-  | int (depth) (width : Width) (signed : Bool) :
-      WrittenAs target depth
+inductive WrittenAs (target : Target) : Json → SrcType → Prop
+  | bool : WrittenAs target (.str "bool") .bool
+  | float {name format} (named : (name, format) ∈ formatNames ++ sharedNames target) :
+      WrittenAs target (.mkObj [("float", .str name)]) (.float format)
+  | int (width : Width) (signed : Bool) :
+      WrittenAs target
         (.mkObj [("int", .mkObj [("width", .num width.bits), ("signed", .bool signed)])])
         (.int width signed)
-  | pointer {depth json type} (pointee : WrittenAs target depth json type) :
-      WrittenAs target (depth + 1) (.mkObj [("pointer", json)]) (.pointer type)
+  | pointer {json type} (pointee : WrittenAs target json type) :
+      WrittenAs target (.mkObj [("pointer", json)]) (.pointer type)
 
+/-- A type is read as written, behind any number of pointers. -/
 def ReadTypeExpected : Prop :=
-  ∀ target depth json type, WrittenAs target depth json type → readType target depth json = .ok type
+  ∀ target json type, WrittenAs target json type → readType target json = .ok type
 
 /-- An unknown format, and a format of another target's name for it, is not taken for one of these. -/
 def ReadFormatRejects : Prop :=
@@ -101,7 +117,7 @@ def ReadFormatRejects : Prop :=
 /-- Each kind of variable is read as written. -/
 def ReadVarExpected : Prop :=
   ∀ target : Target,
-  (∀ (offset : ℕ) json type, WrittenAs target 8 json type →
+  (∀ (offset : ℕ) json type, WrittenAs target json type →
     readVar target (.mkObj [("kernarg", .num offset), ("srcType", json)]) = .ok (.kernarg offset type)) ∧
   (∀ value : ℤ, readVar target (.mkObj [("compileTime", .num value)]) = .ok (.compileTime value)) ∧
   (∀ (mantissa : ℤ) (exponent : ℕ),
@@ -207,15 +223,20 @@ def TargetFormatExpected : Prop :=
   bound .gfx942 "kv.dtype" = some (some (.compileTimeString "e4m3fnuz")) ∧
   bound .gfx950 "kv.dtype" = some (some (.compileTimeString "e4m3fn"))
 
-/-- The names of a file are those its entry writes, in alphabetical order. The binding has each. -/
+/-- The names of a file are those its entry writes, each once, however many there are. Its binding is
+that of variables with exactly these names, so it has each of them. -/
 def NamesOfFileExpected : Prop :=
   Binding.namesOfFile (capturedFile capturedVars) "_bwd_preprocess" =
     .ok ["DO", "Delta", "Out", "max_seqlen_q", "stride_delta_b", "stride_delta_h", "stride_dob",
       "stride_doh", "stride_dom", "stride_ob", "stride_oh", "stride_om"] ∧
   (Binding.namesOfFile (capturedFile capturedVars) "attn_fwd").toOption = none ∧
   (Binding.namesOfFile (.mkObj [("kernel", .str "f")]) "f").toOption = none ∧
+  (∀ (kernel : String) (written : List (String × Json)), ∃ names,
+    Binding.namesOfFile (.mkObj [("kernel", .str kernel), ("vars", .mkObj written)]) kernel =
+      .ok names ∧ names.Nodup ∧ ∀ name, name ∈ names ↔ name ∈ written.map Prod.fst) ∧
   ∀ target args json kernel binding, Binding.ofJson target args json kernel = .ok binding →
-    ∃ names, Binding.namesOfFile json kernel = .ok names ∧ ∀ name ∈ names, (binding name).isSome
+    ∃ vars : List (String × SrcVar), Binding.namesOfFile json kernel = .ok (vars.map Prod.fst) ∧
+      binding = Binding.ofVars vars ∧ ∀ name ∈ vars.map Prod.fst, (binding name).isSome
 
 /-- The readers parse the whole file they are given and add nothing to what it says. -/
 def FileReadersExpected : Prop :=
@@ -280,6 +301,25 @@ def KernelNameExpected : Prop :=
   mangledKernelName? "_ZN7ck_tile6kentryIfEEvv" = none ∧
   (entryKernelName "_ZN2nsplEv").toOption = none
 
+/-- An encoding this reader does not know is an error wherever it stands among a template's
+arguments, and so is a name component it does not know. `known` is every first character of an
+argument that is read, besides digits and the lower-case letters of builtin types and operators. -/
+def UnknownEncodingRejects : Prop :=
+  let known := "ELNIJXPROKVDST".toList
+  let rejected (symbol : List Char) : Prop := (entryKernelName (.ofList symbol)).toOption = none
+  (∀ (before : List Char) (char : Char) (rest : List Char),
+    (∀ c ∈ before, c.isLower ∨ c ∈ "PROKV".toList) →
+    char ∉ known → char.isDigit = false → char.isLower = false →
+    rejected ("_ZN2ns3fooI".toList ++ before ++ char :: rest) ∧
+    rejected ("_ZN2ns3fooIN2ns3barI".toList ++ before ++ char :: rest) ∧
+    rejected ("_ZN7ck_tile6kentryILi1EN2ns3barI".toList ++ before ++ char :: rest)) ∧
+  -- of the encodings that begin with `D`, only `_Float16`, bit-precise integers and packs are read
+  (∀ (char : Char) (rest : List Char), char ∉ "FBUp".toList →
+    rejected ("_ZN2ns3fooID".toList ++ char :: rest)) ∧
+  -- an operator, a constructor or a qualifier in the place of a name
+  ∀ (char : Char) (rest : List Char), char ∉ "ESI".toList → char.isDigit = false →
+    rejected ("_ZN2ns".toList ++ char :: rest)
+
 /-- A path is given below the official checkout that holds it. Composable Kernel is a submodule of
 AITER. A file elsewhere, such as an installed copy, has no such path. -/
 def SrcFileExpected : Prop :=
@@ -296,11 +336,79 @@ def SrcFileExpected : Prop :=
   srcFile "/usr/lib/python3/site-packages/aiter/ops/mha.py" = none ∧ srcFile "bwd.py" = none ∧
   srcFile "/w/other/csrc/k.cu" = none ∧ srcFile "" = none
 
-/-- Each symbol names its own source kernel, and other symbols none. -/
+/-- Each official checkout with a directory of it that holds kernel source. -/
+def officialDirectories : List (String × String) :=
+  [("aiter", "aiter"), ("aiter", "csrc"), ("composable_kernel", "include"),
+   ("composable_kernel", "library"), ("composable_kernel", "example"), ("flash-attention", "csrc")]
+
+/-- For every path, given by its components: the file's path starts at the first component that is a
+source directory directly below its official checkout. Without one the path is none. -/
+def SrcFileExact : Prop :=
+  ∀ components : List String, components ≠ [] → (∀ name ∈ components, '/' ∉ name.toList) →
+    let file := srcFile ("/".intercalate components)
+    (∀ before root directory below, components = before ++ root :: directory :: below →
+      (root, directory) ∈ officialDirectories →
+      (∀ outer inner, [outer, inner] <:+: before ++ [root] → (outer, inner) ∉ officialDirectories) →
+      file = some ("/".intercalate (directory :: below))) ∧
+    ((∀ outer inner, [outer, inner] <:+: components → (outer, inner) ∉ officialDirectories) →
+      file = none)
+
+/-- What a name binding gives a symbol: the source kernel's name and file, no kernel, or an error in
+the file. -/
+def namedIn (file binding : Json) (symbol : String) : Option (Option (String × Option String)) :=
+  (NameBinding.ofJson file binding).toOption.map fun names =>
+    (names symbol).map fun kernel => (kernel.srcName, kernel.file)
+
+/-- A Triton file has one entry, and whatever its symbol it is the source function the file names, or
+the method its binding names. The official launches of `_fp8_mqa_logits_kernel` on gfx942 and of
+`_gluon_fp8_mqa_logits_kernel` on gfx950 have symbols with the compile-time arguments appended. -/
+def TritonNamesExpected : Prop :=
+  (∀ name path symbol : String,
+    let file := Json.mkObj [("kernel", .str name), ("file", .str path)]
+    namedIn file .null symbol = some (some (name, srcFile path)) ∧
+    ∀ method : String, namedIn file (.mkObj [("kernel", .str name), ("qualname", .str method)]) symbol =
+      some (some (method, srcFile path))) ∧
+  let file (name path : String) : Json := .mkObj [("kernel", .str name), ("file", .str path)]
+  namedIn (file "_fp8_mqa_logits_kernel"
+      "/w/aiter/aiter/ops/triton/_triton_kernels/attention/fp8_mqa_logits.py") .null
+      "_fp8_mqa_logits_kernel_NUM_HEADS_32_HEAD_SIZE_128_BLOCK_KV_64" =
+    some (some ("_fp8_mqa_logits_kernel",
+      some "aiter/ops/triton/_triton_kernels/attention/fp8_mqa_logits.py")) ∧
+  namedIn (file "_gluon_fp8_mqa_logits_kernel" "fp8_mqa_logits.py") .null
+      ("_gluon_fp8_mqa_logits_kernel_NUM_HEADS_32_HEAD_SIZE_128_BLOCK_KV_64_NUM_WARPS_2_" ++
+        "NUM_BUFFERS_2_NUM_CHAINS_1_USE_BUFFER_LOAD_1_USE_BUFFER_STORE_1_USE_PADDED_SHARED_LAYOUT_1_" ++
+        "BLOCK_M_1_MFMA_NONK_DIM_32_M_CHUNK_0_UNROLL_2_RELAXED_STORE_0_HAS_KV_SPLIT_0") =
+    some (some ("_gluon_fp8_mqa_logits_kernel", none))
+
+/-- A class file names exactly the symbols it lists, however many. Each is of the class its binding
+gives it, the first if there are several, and otherwise of the file's class. -/
+def ClassNamesExpected : Prop :=
+  ∀ (className path symbol : String) (symbols : List String) (classes : List (String × String)),
+    let file := Json.mkObj [("class", .str className), ("file", .str path),
+      ("kernels", .arr (symbols.map Json.str).toArray)]
+    let binding := Json.mkObj [("kernels", .arr (classes.map fun entry =>
+      Json.mkObj [("kernel", .str entry.1), ("class", .str entry.2)]).toArray)]
+    namedIn file .null symbol =
+      some (if symbol ∈ symbols then some (className, srcFile path) else none) ∧
+    namedIn file binding symbol = some (if symbol ∈ symbols then
+      some ((classes.lookup symbol).getD className, srcFile path) else none)
+
+/-- A file of several kernels names exactly the symbols it lists, each by the name it is listed
+with. One entry that names no kernel makes the file an error. -/
+def ListedNamesExpected : Prop :=
+  ∀ (path symbol : String) (entries : List (String × String)),
+    let file := Json.mkObj [("file", .str path), ("kernels", .arr (entries.map fun entry =>
+      Json.mkObj [("name", .str entry.1), ("demangled", .str entry.2)]).toArray)]
+    (∀ sources : List String, entries.map (fun entry => entryKernelName entry.2) = sources.map .ok →
+      namedIn file .null symbol = some (((entries.map Prod.fst).zip sources).lookup symbol |>.map
+        fun source => (source, srcFile path))) ∧
+    ((∃ entry ∈ entries, (entryKernelName entry.2).toOption = none) →
+      namedIn file .null symbol = none)
+
+/-- Each symbol of a file of several kernels names its own source kernel, and other symbols none. A
+Triton file names its one kernel for every symbol. -/
 def NameBindingExpected : Prop :=
-  let named (file binding : Json) (symbol : String) : Option (Option (String × Option String)) :=
-    (NameBinding.ofJson file binding).toOption.map fun names =>
-      (names symbol).map fun kernel => (kernel.srcName, kernel.file)
+  let named := namedIn
   let path := ("file", Json.str "/w/aiter/aiter/ops/bwd.py")
   let triton := Json.mkObj [("kernel", .str "_bwd_preprocess"), path]
   let method := Json.mkObj [("kernel", .str "_bwd_preprocess"), ("qualname", .str "Backward.kernel")]
@@ -314,7 +422,8 @@ def NameBindingExpected : Prop :=
   let perKernel := Json.mkObj [("kernels", .arr #[
     .mkObj [("kernel", .str "k1"), ("class", .str "Decode")], .mkObj [("kernel", .str "k0")]])]
   named triton .null "_bwd_preprocess" = some (some ("_bwd_preprocess", some "aiter/ops/bwd.py")) ∧
-  named triton .null "attn_fwd" = some none ∧
+  named triton .null "_bwd_preprocess_BLOCK_M_128" =
+    some (some ("_bwd_preprocess", some "aiter/ops/bwd.py")) ∧
   named triton method "_bwd_preprocess" = some (some ("Backward.kernel", some "aiter/ops/bwd.py")) ∧
   named hip .null "_Z1fv" = some (some ("ns::f", some "aiter/ops/bwd.py")) ∧
   named hip .null "g.kd" = some (some ("ns::g", some "aiter/ops/bwd.py")) ∧

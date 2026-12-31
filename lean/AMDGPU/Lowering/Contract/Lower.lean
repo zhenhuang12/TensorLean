@@ -1,3 +1,4 @@
+import AMDGPU.Lowering.Contract.Binding
 import AMDGPU.Lowering.Contract.Launch
 import AMDGPU.Lowering.Contract.LowerSpec
 import AMDGPU.Lowering.LoweredSimp
@@ -261,11 +262,82 @@ theorem src_var_expected : SrcVarExpected := by
     fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_⟩ <;>
     simp only [srcVar, h] <;> rfl
 
+theorem moved_eq (a k : ℤ) (target : SrcType) :
+    (target.width?.map fun width => SrcValue.pointer (a + k * width.bytes) target) =
+      movedPointer a k target := by
+  rw [movedPointer, ← width_expected.1 target]
+  cases target.width? <;> simp [mul_comm]
+
+theorem moved_back (a k : ℤ) (target : SrcType) :
+    (target.width?.map fun width => SrcValue.pointer (a - k * width.bytes) target) =
+      movedPointer a (-k) target := by
+  rw [← moved_eq]
+  simp [sub_eq_add_neg]
+
 theorem pointer_arithmetic_expected : PointerArithmeticExpected := by
-  intro a b k
-  refine ⟨?_, ?_, ?_, ?_, rfl, rfl⟩ <;>
-    simp [SrcValue.add, SrcValue.sub, SrcType.width?, floatWidth?, FloatFormat.fp32,
-      FloatFormat.bf16, Width.bytes, mul_comm]
+  refine ⟨fun u v => ?_, fun u v => ?_, fun binding L memory a b => ⟨rfl, rfl⟩⟩ <;>
+    cases u <;> cases v <;> first | rfl | exact moved_eq _ _ _ | exact moved_back _ _ _
+
+theorem toInt_eq (value : Option (SrcValue ℚ)) : value.bind SrcValue.toInt = wholeValue value := by
+  rcases value with _ | (_ | _ | _ | _) <;> rfl
+
+theorem toReal_eq (value : Option (SrcValue ℚ)) : value.bind SrcValue.toReal? = realValue value := by
+  rcases value with _ | (_ | (_ | _ | _) | _ | _) <;> rfl
+
+theorem intOp_eq (op : ℤ → ℤ → ℤ) (a b : Option (SrcValue ℚ)) :
+    intOp op a b = onIntegers (fun x y => some (.int (op x y))) a b := by
+  rcases a with _ | (_ | _ | _ | _) <;> rcases b with _ | (_ | _ | _ | _) <;> rfl
+
+theorem compareOp_eq (ints : ℤ → ℤ → Bool) (reals : ℚ → ℚ → Bool) (a b : Option (SrcValue ℚ)) :
+    compareOp ints reals a b = onNumbers ints reals a b := by
+  have number (holds : Bool) : holds.toInt = if holds then 1 else 0 := by cases holds <;> rfl
+  rcases a with _ | (_ | (_ | _ | _) | _ | _) <;> rcases b with _ | (_ | (_ | _ | _) | _ | _) <;>
+    first | rfl | exact congrArg (fun k => some (SrcValue.int k)) (number _)
+
+theorem operators_expected : OperatorsExpected := by
+  intro binding L memory a b value truth
+  have bound {α : Type} (v : Option (SrcValue ℚ)) (next : ℤ → Option α) :
+      (v.bind fun v => v.toInt.bind next) = (wholeValue v).bind next := by
+    rw [← toInt_eq, Option.bind_assoc]
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · simp only [value, eval, intOp_eq, truth, decide_eq_true_eq]
+  · simp only [value, eval, intOp_eq, truth, decide_eq_true_eq]
+  · exact compareOp_eq _ _ _ _
+  · exact compareOp_eq _ _ _ _
+  · simp only [value, eval, intOp_eq, toInt_eq, onIntegers]
+    cases wholeValue (eval binding L memory a) <;> cases wholeValue (eval binding L memory b) <;>
+      simp
+  · simp only [value, eval, intOp_eq, toInt_eq, onIntegers]
+    cases wholeValue (eval binding L memory a) <;> cases wholeValue (eval binding L memory b) <;>
+      simp
+  · simp only [value, eval, Option.bind_eq_bind, bound, onIntegers]
+    cases wholeValue (eval binding L memory a) <;> cases wholeValue (eval binding L memory b) <;>
+      simp [Option.pure_def]
+  · simp only [value, eval, Option.bind_eq_bind, bound, truth, decide_eq_true_eq, Option.pure_def]
+  · simp only [value, eval, Option.bind_eq_bind, bound, truth, decide_eq_true_eq, Option.pure_def]
+    rfl
+  · simp only [value, eval, Option.bind_eq_bind, bound, truth, decide_eq_true_eq, Option.pure_def]
+    rfl
+  · simp only [value, eval, Option.bind_eq_bind]
+    rcases eval (𝕜 := ℚ) binding L memory a with _ | (_ | (_ | _ | _) | _ | _) <;>
+      rcases eval (𝕜 := ℚ) binding L memory b with _ | (_ | (_ | _ | _) | _ | _) <;> rfl
+
+theorem cast_expected : CastExpected := by
+  intro binding L memory p value retyped
+  have read (type : ElemType) : value (.as type p) = match value p with
+      | some (.pointer address _) => (elemType type).map (.pointer address)
+      | _ => none := by
+    simp only [value, eval]
+    rcases eval (𝕜 := ℚ) binding L memory p with _ | (_ | _ | _ | _) <;> try rfl
+    cases elemType type <;> rfl
+  refine ⟨fun format => read _, fun signed => ⟨read _, read _, read _, read _⟩,
+    fun bits signed other => ?_⟩
+  have untyped : elemType (.int bits signed) = none := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at other
+    unfold elemType
+    split <;> simp_all
+  rw [read, untyped]
+  split <;> rfl
 
 theorem evaluation_order_expected : EvaluationOrderExpected := by
   intro binding L memory e missing name value absent
@@ -413,8 +485,179 @@ theorem cells_read_complete : CellsReadComplete := by
     simp only [eval]
     rw [ha same.1, hb same.2]
 
+/-- A read of an operand that is evaluated always, of two. -/
+theorem reads_strict {binding : Binding} {L : Dispatch} {memory : Memory} {a b e : Expr}
+    {cell : ℤ × Width} (strict : e ∈ [Expr.add a b, .sub a b, .mul a b, .div a b, .mod a b,
+      .lt a b, .le a b, .eq a b, .ne a b, .pow a b]) :
+    Reads binding L memory e cell ↔ Reads binding L memory a cell ∨ Reads binding L memory b cell := by
+  constructor
+  · intro read
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at strict
+    rcases strict with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+      cases read with
+      | operand same either read =>
+        simp only [List.mem_cons, List.not_mem_nil, or_false, reduceCtorEq, false_or,
+          Expr.add.injEq, Expr.sub.injEq, Expr.mul.injEq, Expr.div.injEq, Expr.mod.injEq,
+          Expr.lt.injEq, Expr.le.injEq, Expr.eq.injEq, Expr.ne.injEq, Expr.pow.injEq] at same
+        obtain ⟨rfl, rfl⟩ := same
+        rcases either with rfl | rfl
+        · exact .inl read
+        · exact .inr read
+      | left guarded => simp at guarded
+  · rintro (read | read)
+    · exact .operand strict (.inl rfl) read
+    · exact .operand strict (.inr rfl) read
+
 theorem cells_read_exact : CellsReadExact := by
-  intro binding L memory a element cells pointer unbound
+  intro binding L memory e cell
+  induction e with
+  | var | lit =>
+    refine iff_of_false (by simp [cellsRead]) fun read => ?_
+    cases read with
+    | operand strict => simp at strict
+    | left guarded => simp at guarded
+  | get a i ha hi =>
+    simp only [cellsRead]
+    cases bound : binding (Expr.get a i).toString with
+    | some var =>
+      refine iff_of_false (by simp) fun read => ?_
+      cases read with
+      | array unbound | index unbound | element unbound => simp [bound] at unbound
+      | operand strict => simp at strict
+      | left guarded => simp at guarded
+    | none =>
+      simp only [Option.isSome_none, Bool.false_eq_true, ite_false, List.mem_append, ha, hi]
+      constructor
+      · rintro ((read | read) | read)
+        · exact .array bound read
+        · exact .index bound read
+        · cases base : eval (𝕜 := ℚ) binding L memory a with
+          | none => simp [base] at read
+          | some u =>
+            cases offset : eval (𝕜 := ℚ) binding L memory i with
+            | none => simp [base, offset] at read
+            | some v =>
+              simp only [base, offset, Option.bind_eq_bind, Option.bind_some] at read
+              split at read
+              · rename_i address target place
+                simp only [Option.mem_toList, Option.map_eq_some_iff] at read
+                obtain ⟨width, sized, rfl⟩ := read
+                exact .element bound base offset place sized
+              · simp at read
+      · intro read
+        cases read with
+        | array _ read => exact .inl (.inl read)
+        | index _ read => exact .inl (.inr read)
+        | element _ base offset place sized =>
+          right
+          simp [base, offset, place, sized]
+        | operand strict => simp at strict
+        | left guarded => simp at guarded
+  | as type p hp =>
+    simp only [cellsRead, hp]
+    refine ⟨.cast, fun read => ?_⟩
+    cases read with
+    | cast read => exact read
+    | operand strict => simp at strict
+    | left guarded => simp at guarded
+  | not a ha =>
+    simp only [cellsRead, ha]
+    refine ⟨.not, fun read => ?_⟩
+    cases read with
+    | not read => exact read
+    | operand strict => simp at strict
+    | left guarded => simp at guarded
+  | and a b ha hb =>
+    simp only [cellsRead, toInt_eq, List.mem_append, ha]
+    constructor
+    · rintro (read | read)
+      · exact .left (.inl rfl) read
+      · cases first : wholeValue (eval binding L memory a) with
+        | none => simp [first] at read
+        | some x =>
+          by_cases zero : x = 0
+          · simp [first, zero] at read
+          · exact .andRight first zero (hb.mp (by simpa [first, zero] using read))
+    · intro read
+      cases read with
+      | left guarded read =>
+        simp only [Expr.and.injEq, reduceCtorEq, or_false] at guarded
+        obtain ⟨rfl, rfl⟩ := guarded
+        exact .inl read
+      | andRight first holds read => right; simpa [first, holds] using hb.mpr read
+      | operand strict => simp at strict
+  | or a b ha hb =>
+    simp only [cellsRead, toInt_eq, List.mem_append, ha]
+    constructor
+    · rintro (read | read)
+      · exact .left (.inr rfl) read
+      · cases first : wholeValue (eval binding L memory a) with
+        | none => simp [first] at read
+        | some x =>
+          by_cases zero : x = 0
+          · subst zero
+            exact .orRight first (hb.mp (by simpa [first] using read))
+          · simp [first, zero] at read
+    · intro read
+      cases read with
+      | left guarded read =>
+        simp only [Expr.or.injEq, reduceCtorEq, false_or] at guarded
+        obtain ⟨rfl, rfl⟩ := guarded
+        exact .inl read
+      | orRight first read => right; simpa [first] using hb.mpr read
+      | operand strict => simp at strict
+  | ite c a b hc ha hb =>
+    simp only [cellsRead, List.mem_append, hc]
+    constructor
+    · rintro (read | read)
+      · exact .condition read
+      · match chosen : eval (𝕜 := ℚ) binding L memory c with
+        | none => rw [chosen] at read; exact .absent chosen (hb.mp read)
+        | some (.str name) =>
+          rw [chosen] at read
+          refine .named chosen ?_
+          by_cases empty : name = ""
+          · subst empty; simpa using hb.mp (by simpa using read)
+          · simpa [empty] using ha.mp (by simpa [empty] using read)
+        | some (.int x) | some (.pointer x _) =>
+          rw [chosen] at read
+          refine .whole (x := x) (by rw [chosen]; rfl) ?_
+          by_cases zero : x = 0
+          · subst zero; simpa using hb.mp (by simpa [SrcValue.toInt] using read)
+          · simpa [zero] using ha.mp (by simpa [SrcValue.toInt, zero] using read)
+        | some (.real _) => rw [chosen] at read; simp [SrcValue.toInt] at read
+    · intro read
+      cases read with
+      | condition read => exact .inl read
+      | absent chosen read => right; rw [chosen]; exact hb.mpr read
+      | named chosen read =>
+        right
+        rename_i name
+        rw [chosen]
+        by_cases empty : name = ""
+        · subst empty; simpa using hb.mpr (by simpa using read)
+        · simpa [empty] using ha.mpr (by simpa [empty] using read)
+      | whole chosen read =>
+        right
+        rename_i x
+        match value : eval (𝕜 := ℚ) binding L memory c with
+        | some (.int y) | some (.pointer y _) =>
+          rw [value] at chosen
+          obtain rfl : y = x := Option.some.inj chosen
+          by_cases zero : y = 0
+          · subst zero; simpa [SrcValue.toInt] using hb.mpr (by simpa using read)
+          · simpa [SrcValue.toInt, zero] using ha.mpr (by simpa [zero] using read)
+        | none | some (.real _) | some (.str _) => rw [value] at chosen; cases chosen
+      | operand strict => simp at strict
+      | left guarded => simp at guarded
+  | _ a b ha hb =>
+    simp only [cellsRead, List.mem_append, ha, hb]
+    exact (reads_strict (by simp)).symm
+
+theorem cells_read_cases : CellsReadCases := by
+  intro binding L memory a var element cells pointer
+  have name : (Expr.get (.as (.int 32 true) (.var "q")) (.lit 2)).toString = "as(q)[2]" := by decide
+  refine ⟨fun unbound => ?_, fun bound => by simp only [cells, element, cellsRead, name, bound]; rfl⟩
   have name : (Expr.get (.as (.int 32 true) (.var "q")) (.lit 2)).toString = "as(q)[2]" := by decide
   have argument : srcVar (𝕜 := ℚ) binding L "q" = some (.pointer a .bool) := by
     simpa only [eval] using pointer
@@ -427,7 +670,7 @@ theorem cells_read_exact : CellsReadExact := by
 /-! ### Entries -/
 
 theorem entry_value_expected : EntryValueExpected := by
-  intro x z n k b s value
+  intro x z n size width k b s value
   refine ⟨srcValue_real x, srcValue_extendedReal _, srcValue_extendedReal _,
     srcValue_upperExtendedReal _, srcValue_upperExtendedReal _, srcValue_int z, srcValue_nat n,
     srcValue_fin k, srcValue_bool true, srcValue_bool false, srcValue_bits b, srcValue_string s,
@@ -456,10 +699,9 @@ theorem index_expected : IndexExpected := by
 /-! ### Tolerances -/
 
 theorem same_expected : SameExpected := by
-  intro k l x y type same
-  simp only [same]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> 
-    simp [SrcValue.Same, ExtReal.ofReal, eq_comm]
+  refine ⟨fun u v => ?_, fun u => ?_, rfl⟩
+  · cases u <;> cases v <;> simp [SrcValue.Same, eq_comm]
+  · cases u <;> simp [SrcValue.Same]
 
 theorem tolerance_expected : ToleranceExpected := by
   intro n a b s p q formats real holds meanSquare
