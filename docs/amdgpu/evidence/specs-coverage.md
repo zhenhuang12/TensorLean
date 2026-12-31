@@ -19,7 +19,7 @@
 
 | 规格文件 | 模块与命题 | 拒绝 | 不成立 | 接受 | 未跑 |
 | --- | --- | ---: | ---: | ---: | ---: |
-| `types` | `KernelGemm`：`GemmType`、`Gemm`、`Written`、`Stored`、`GroupStart`、`Valid`、`Within`、`Magnitudes` | 73 | 19 | 1 | 0 |
+| `types` | `KernelGemm`：`GemmType`、`Gemm`、`Written`、`Stored`、`GroupStart`、`Valid`、`Within`、`Magnitudes`、`IfAccum` | 73 | 19 | 1 | 0 |
 | `operators` | `KernelGemm`：`Epilogue` | 6 | 0 | 0 | 0 |
 | `sm100_bf16_gemm` | `KernelGemmSm100`：`Sm100Bf16`、`Sm100Bf16Pre`、`Sm100Bf16Launch`、`Sm100Bf16Layout`、`MGroupedPsum`、`KGroupedPsum`、`PsumPre`、`PsumLaunch`、`PsumLayout`、`GemmBuffers` | 846 | 22 | 4 | 0 |
 | `sm100_fp8_fp4_gemm_1d1d` | `KernelGemmSm100`：`Sm100Fp8`、`Sm100Fp8Scales`、`Sm100Fp8Pre`、`Sm100Fp8Launch`、`Sm100Fp8Layout`、`Sm100Operands`、`GemmBuffers` | 917 | 13 | 27 | 0 |
@@ -33,104 +33,74 @@
 | `sm100_tf32_hc_prenorm_gemm` | `KernelGemmPrenorm`：`Prenorm`、`PrenormCover`、`PrenormInput`、`PrenormLayout`、`PrenormLaunch`、`LogitsBuffers` | 65 | 1 | 0 | 0 |
 | `FA2 flash` | `KernelFlash2`：`Scores`、`Dscores`、`Visible`、`BatchProblem` | 44 | 12 | 0 | 0 |
 | `flash_bwd_launch_template` | `KernelFlash2Bwd`：`AccumPlace`、`DotDoO`、`DotDoOState`、`DotDoOPre`、`DotDoOLaunch`、`DotDoOLayout`、`DqAccum`、`DkDv`、`DqDkDvPre`、`DqDkDvLaunch`、`DqDkDvLayout`、`ConvertDq`、`ConvertDqPre`、`ConvertDqLaunch`、`ConvertDqLayout`、`Flash2Buffers` | 547 | 26 | 0 | 0 |
-| `flash_fwd_launch_template` | `KernelFlash2Fwd`：`Forward`、`ForwardPre`、`ForwardLaunch`、`ForwardLayout`、`CacheAppend`、`SplitForward`、`SplitForwardPre`、`SplitForwardLaunch`、`SplitForwardLayout`、`Combine`、`CombinePre`、`CombineLaunch`、`CombineLayout`、`Flash2Buffers` | 556 | 55 | 2 | 158 |
+| `flash_fwd_launch_template` | `KernelFlash2Fwd`：`Forward`、`ForwardPre`、`ForwardLaunch`、`ForwardLayout`、`CacheAppend`、`CacheKeep`、`SplitForward`、`SplitForwardPre`、`SplitForwardLaunch`、`SplitForwardLayout`、`Combine`、`CombinePre`、`CombineLaunch`、`CombineLayout`、`Flash2Buffers` | 716 | 55 | 0 | 0 |
 | `FA3 flash` | `KernelFlash3`：`Scores`、`HostScale`、`Dscores`、`Visible`、`Forward`、`BatchForward`、`ForwardMagnitude`、`BatchForwardMagnitude`、`ForwardValid`、`RotaryFields`、`Grads`、`GradsMagnitude`、`Backward`、`BackwardMagnitude`、`BackwardValid` | 187 | 64 | 3 | 0 |
-| `flash_bwd_preprocess_kernel` | `KernelFlash3Bwd`：`WarpgroupPlace`、`PreprocessRows`、`PreprocessPadding`、`PreprocessState`、`PreprocessPre`、`PreprocessLaunch`、`PreprocessLayout`、`Flash3Buffers` | 122 | 9 | 0 | 0 |
-| `flash_bwd_kernel_sm90` | `KernelFlash3Bwd`：`GradientsState`、`GradientsPre`、`GradientsLaunch`、`GradientsLayout`、`Flash3Buffers` | 8 | 3 | 6 | 361 |
-| `flash_bwd_postprocess_kernel` | `KernelFlash3Bwd`：`Postprocess`、`PostprocessPre`、`PostprocessLaunch`、`PostprocessLayout`、`Flash3Buffers` | 85 | 6 | 0 | 0 |
-| `AttnFwd` | `AMDGPU.AITER.AttnFwdLayout` 的 10 条 `_expected` 定理 | 248 | 8 | 1 | 0 |
-| `BwdNoncausal` | `AMDGPU.AITER.BwdNoncausalLayout` 的 10 条 `_expected` 定理 | 349 | 15 | 2 | 0 |
+| `flash_bwd_preprocess_kernel` | `KernelFlash3Bwd`：`WarpgroupPlace`、`PreprocessRows`、`PreprocessPadding`、`PreprocessState`、`PreprocessPre`、`PreprocessLaunch`、`PreprocessLayout`、`Flash3Buffers` | 125 | 6 | 0 | 0 |
+| `flash_bwd_kernel_sm90` | `KernelFlash3Bwd`：`GradientsState`、`GradientsPre`、`GradientsLaunch`、`GradientsLayout`、`Flash3Buffers` | 374 | 4 | 0 | 0 |
+| `flash_bwd_postprocess_kernel` | `KernelFlash3Bwd`：`Postprocess`、`PostprocessPre`、`PostprocessLaunch`、`PostprocessLayout`、`Flash3Buffers` | 91 | 0 | 0 | 0 |
+| `AttnFwd` | `AMDGPU.AITER.AttnFwd` 的 13 条命题 | 248 | 8 | 1 | 0 |
+| `BwdNoncausal` | `AMDGPU.AITER.BwdNoncausal` 的 17 条命题 | 359 | 17 | 2 | 0 |
 | `flash_fwd_combine_kernel` | `KernelFlash3Fwd`：`Combine`、`CombineKeep`、`CombineMagnitude`、`CombinePre`、`CombineLaunch`、`CombineLayout`、`Flash3Buffers` | 126 | 23 | 1 | 0 |
-| `flash_fwd_kernel_sm90` | `KernelFlash3Fwd`：`ForwardState`、`ForwardPre`、`ForwardLaunch`、`ForwardLayout`、`Flash3Buffers` | 95 | 5 | 12 | 350 |
-| 合计 | | 5925 | 336 | 67 | 869 |
+| `flash_fwd_kernel_sm90` | `KernelFlash3Fwd`：`ForwardState`、`ForwardPre`、`ForwardLaunch`、`ForwardLayout`、`Flash3Buffers` | 287 | 17 | 0 | 158 |
+| 合计 | | 6662 | 342 | 47 | 158 |
 
 ## 仍被接受的改动
 
-| 位置 | 定义 | 改动 | 原文 |
-| --- | --- | --- | --- |
-| `types.lean` 103 | `blockGroup` | token 1 | `1` |
-| `sm100_bf16_gemm.lean` 29 | `mGroupedWithPadding` | token 1600000 | `1600000` |
-| `sm100_bf16_gemm.lean` 727 | `mPsumOutput` | token 0 | `0` |
-| `sm100_bf16_gemm.lean` 729 | `mPsumOutput` | token 800000 | `800000` |
-| `sm100_bf16_gemm.lean` 841 | `kPsumGemm` | token 800000 | `800000` |
-| `sm100_fp8_fp4_gemm_1d1d.lean` 76 | `dequant` | token 0 | `0` |
-| `sm100_fp8_fp4_gemm_1d1d.lean` 76 | `dequant` | token 1 | `1` |
-| `sm100_fp8_fp4_gemm_1d1d.lean` 77 | `dequant` | token 0 | `0` |
-| `sm100_fp8_fp4_gemm_1d1d.lean` 77 | `dequant` | token 1 | `1` |
-| `sm100_fp8_fp4_gemm_1d1d.lean` 80 | `dequant` | token 0 | `0` |
-| `sm100_fp8_fp4_gemm_1d1d.lean` 80 | `dequant` | token 1 | `1` |
-| `sm100_fp8_fp4_gemm_1d1d.lean` 88 | `dequant` | token 0 | `0` |
-| `sm100_fp8_fp4_gemm_1d1d.lean` 88 | `dequant` | token 1 | `1` |
-| `sm100_fp8_fp4_gemm_1d1d.lean` 90 | `dequant` | token 0 | `0` |
-| `sm100_fp8_fp4_gemm_1d1d.lean` 90 | `dequant` | token 1 | `1` |
-| `sm100_fp8_fp4_gemm_1d1d.lean` 103 | `dequant` | token 1600000 | `1600000` |
-| `sm100_fp8_fp4_gemm_1d1d.lean` 124 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token / | `/` |
-| `sm100_fp8_fp4_gemm_1d1d.lean` 124 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token 256 | `256` |
-| `sm100_fp8_fp4_gemm_1d1d.lean` 124 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token % | `%` |
-| `sm100_fp8_fp4_gemm_1d1d.lean` 124 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token 256 | `256` |
-| `sm100_fp8_fp4_gemm_1d1d.lean` 125 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token / | `/` |
-| `sm100_fp8_fp4_gemm_1d1d.lean` 125 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token 256 | `256` |
-| `sm100_fp8_fp4_gemm_1d1d.lean` 125 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token % | `%` |
-| `sm100_fp8_fp4_gemm_1d1d.lean` 125 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token 256 | `256` |
-| `sm100_fp8_fp4_gemm_1d1d.lean` 430 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token / | `/` |
-| `sm100_fp8_fp4_gemm_1d1d.lean` 430 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token 256 | `256` |
-| `sm100_fp8_fp4_gemm_1d1d.lean` 430 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token % | `%` |
-| `sm100_fp8_fp4_gemm_1d1d.lean` 430 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token 256 | `256` |
-| `sm100_fp8_fp4_gemm_1d1d.lean` 431 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token / | `/` |
-| `sm100_fp8_fp4_gemm_1d1d.lean` 431 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token 256 | `256` |
-| `sm100_fp8_fp4_gemm_1d1d.lean` 431 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token % | `%` |
-| `sm100_fp8_fp4_gemm_1d1d.lean` 431 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token 256 | `256` |
-| `sm90_fp8_gemm_1d2d.lean` 41 | `dequant` | token 0 | `0` |
-| `sm90_fp8_gemm_1d2d.lean` 41 | `dequant` | token 1 | `1` |
-| `sm90_fp8_gemm_1d2d.lean` 42 | `dequant` | token 0 | `0` |
-| `sm90_fp8_gemm_1d2d.lean` 42 | `dequant` | token 1 | `1` |
-| `sm90_fp8_gemm_1d2d.lean` 45 | `dequant` | token 0 | `0` |
-| `sm90_fp8_gemm_1d2d.lean` 45 | `dequant` | token 1 | `1` |
-| `sm90_fp8_paged_mqa_logits.lean` 80 | `splits` | string | `"Empty SMs … land on atom_idx == 0"` |
-| `sm100_mqa_logits.lean` 202 | `ScheduleValid` | token 0 | `0` |
-| `flash_fwd_launch_template.lean` 527 | `flash_fwd_splitkv_kernel_spec` | tensor [input.softcap] | `input.softcap` |
-| `flash_fwd_launch_template.lean` 528 | `flash_fwd_splitkv_kernel_spec` | var [input.softcap] | `params.softcap` |
-| `flash.lean` 134 | `forward` | token 0 | `0` |
-| `flash.lean` 164 | `forwardScale` | token 0 | `0` |
-| `flash.lean` 362 | `problem` | value | `none` |
-| `flash_bwd_kernel_sm90.lean` 123 | `FlashAttnBwdSm90_spec` | tensor [input.softmax_scale] | `input.softmax_scale` |
-| `flash_bwd_kernel_sm90.lean` 124 | `FlashAttnBwdSm90_spec` | var [input.softmax_scale] | `mainloop.softmax_scale` |
-| `flash_bwd_kernel_sm90.lean` 125 | `FlashAttnBwdSm90_spec` | tensor [input.softmax_scale_log2] | `input.softmax_scale_log2` |
-| `flash_bwd_kernel_sm90.lean` 126 | `FlashAttnBwdSm90_spec` | var [input.softmax_scale_log2] | `mainloop.softmax_scale_log2` |
-| `flash_bwd_kernel_sm90.lean` 127 | `FlashAttnBwdSm90_spec` | tensor [input.softcap_val] | `input.softcap_val` |
-| `flash_bwd_kernel_sm90.lean` 128 | `FlashAttnBwdSm90_spec` | var [input.softcap_val] | `mainloop.softcap_val` |
-| `AttnFwd.lean` 60 | `Outputs` | token 1600000 | `1600000` |
-| `BwdNoncausal.lean` 61 | `flash` | token 0 | `0` |
-| `BwdNoncausal.lean` 94 | `LseStored` | token 1600000 | `1600000` |
-| `flash_fwd_combine_kernel.lean` 52 | `scale` | token 1600000 | `1600000` |
-| `flash_fwd_kernel_sm90.lean` 108 | `FlashAttnFwdSm90_spec` | tensor [input.q[b, i, h, d]] | `input.q[b, i, h, d]` |
-| `flash_fwd_kernel_sm90.lean` 109 | `FlashAttnFwdSm90_spec` | var [input.q[b, i, h, d]] | `(mainloop.ptr_Q[((if mainloop.cu_seqlens` |
-| `flash_fwd_kernel_sm90.lean` 148 | `FlashAttnFwdSm90_spec` | tensor [input.softmax_scale_log2] | `input.softmax_scale_log2` |
-| `flash_fwd_kernel_sm90.lean` 149 | `FlashAttnFwdSm90_spec` | var [input.softmax_scale_log2] | `mainloop.softmax_scale_log2` |
-| `flash_fwd_kernel_sm90.lean` 150 | `FlashAttnFwdSm90_spec` | tensor [input.softcap_val] | `input.softcap_val` |
-| `flash_fwd_kernel_sm90.lean` 151 | `FlashAttnFwdSm90_spec` | var [input.softcap_val] | `mainloop.softcap_val` |
-| `flash_fwd_kernel_sm90.lean` 188 | `FlashAttnFwdSm90_spec` | var [input.rotary_interleaved] | `mainloop.is_rotary_interleaved` |
-| `flash_fwd_kernel_sm90.lean` 190 | `FlashAttnFwdSm90_spec` | var [input.rotary_pos.entries[b]] | `(if mainloop.seqlens_rotary then        ` |
-| `flash_fwd_kernel_sm90.lean` 201 | `FlashAttnFwdSm90_spec` | tensor [state.k[b, j, g, d]] | `state.k[b, j, g, d]` |
-| `flash_fwd_kernel_sm90.lean` 202 | `FlashAttnFwdSm90_spec` | var [state.k[b, j, g, d]] | `(mainloop.ptr_K[(if mainloop.ptr_pagetab` |
-| `flash_fwd_kernel_sm90.lean` 225 | `FlashAttnFwdSm90_spec` | tensor [state.v[b, j, g, e]] | `state.v[b, j, g, e]` |
-| `flash_fwd_kernel_sm90.lean` 226 | `FlashAttnFwdSm90_spec` | var [state.v[b, j, g, e]] | `(mainloop.ptr_V[(if mainloop.ptr_pagetab` |
+等价的改动由 [KernelEquivalent.lean](../../../specs/AMDGPU/Shared/KernelEquivalent.lean) 证明：改动前后的定义相等，或条件等价。此外有 20 条改动在略去部分证明时被接受（FA3 forward 12 条、FA3 backward 6 条、FA2 split-KV 2 条），按完整证明重跑后全部被拒绝。
 
-以下改动按定义推断不改变含义：
-
-- `maxHeartbeats` 的数值
-- `types.lean` 103 行越界时的默认组号
-- `sm90_fp8_gemm_1d2d.lean`、`sm100_fp8_fp4_gemm_1d1d.lean` 和 `sm100_bf16_gemm.lean` 中 `Fin 1` 的下标
-- `sm100_fp8_fp4_gemm_1d1d.lean` 124、125、430、431 行自然数的 `0 ≤` 条件，对任何值都成立。同一行的上界 121 另有改动，均被拒绝
-- `flash.lean` 134、164 行无 rotary 时未用到的起点，以及 362 行对 `none` 的 `map`
-- `sm100_mqa_logits.lean` 202 行不会越界的下标默认值
-- `BwdNoncausal.lean` 61 行 `Fin 1` 中的 `keySplit`
-
-`sm90_fp8_paged_mqa_logits.lean` 80 行的字符串是注释。其余被接受的条目在略去布局定理时得到，需要完整重跑才能判断。
+| 位置 | 定义 | 改动 | 原文 | 判定 |
+| --- | --- | --- | --- | --- |
+| `types.lean` 103 | `blockGroup` | token 1 | `1` | 等价，`block_group_default` |
+| `sm100_bf16_gemm.lean` 29 | `mGroupedWithPadding` | token 1600000 | `1600000` | `maxHeartbeats` 数值，只影响编译时限 |
+| `sm100_bf16_gemm.lean` 727 | `mPsumOutput` | token 0 | `0` | 等价，`psum_output_group` |
+| `sm100_bf16_gemm.lean` 729 | `mPsumOutput` | token 800000 | `800000` | `maxHeartbeats` 数值，只影响编译时限 |
+| `sm100_bf16_gemm.lean` 841 | `kPsumGemm` | token 800000 | `800000` | `maxHeartbeats` 数值，只影响编译时限 |
+| `sm100_fp8_fp4_gemm_1d1d.lean` 76 | `dequant` | token 0 | `0` | 等价，`fp8_dequant_group` |
+| `sm100_fp8_fp4_gemm_1d1d.lean` 76 | `dequant` | token 1 | `1` | 等价，`fp8_dequant_group` `first_of_one` |
+| `sm100_fp8_fp4_gemm_1d1d.lean` 77 | `dequant` | token 0 | `0` | 等价，`fp8_dequant_group` |
+| `sm100_fp8_fp4_gemm_1d1d.lean` 77 | `dequant` | token 1 | `1` | 等价，`fp8_dequant_group` `first_of_one` |
+| `sm100_fp8_fp4_gemm_1d1d.lean` 80 | `dequant` | token 0 | `0` | 等价，`fp8_dequant_group` |
+| `sm100_fp8_fp4_gemm_1d1d.lean` 80 | `dequant` | token 1 | `1` | 等价，`fp8_dequant_group` `first_of_one` |
+| `sm100_fp8_fp4_gemm_1d1d.lean` 88 | `dequant` | token 0 | `0` | 等价，`fp8_dequant_group` |
+| `sm100_fp8_fp4_gemm_1d1d.lean` 88 | `dequant` | token 1 | `1` | 等价，`fp8_dequant_group` `first_of_one` |
+| `sm100_fp8_fp4_gemm_1d1d.lean` 90 | `dequant` | token 0 | `0` | 等价，`fp8_dequant_group` |
+| `sm100_fp8_fp4_gemm_1d1d.lean` 90 | `dequant` | token 1 | `1` | 等价，`fp8_dequant_group` `first_of_one` |
+| `sm100_fp8_fp4_gemm_1d1d.lean` 103 | `dequant` | token 1600000 | `1600000` | `maxHeartbeats` 数值，只影响编译时限 |
+| `sm100_fp8_fp4_gemm_1d1d.lean` 124 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token / | `/` | 等价，`scale_lower_bound` |
+| `sm100_fp8_fp4_gemm_1d1d.lean` 124 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token 256 | `256` | 等价，`scale_lower_bound` |
+| `sm100_fp8_fp4_gemm_1d1d.lean` 124 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token % | `%` | 等价，`scale_lower_bound` |
+| `sm100_fp8_fp4_gemm_1d1d.lean` 124 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token 256 | `256` | 等价，`scale_lower_bound` |
+| `sm100_fp8_fp4_gemm_1d1d.lean` 125 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token / | `/` | 等价，`scale_lower_bound` |
+| `sm100_fp8_fp4_gemm_1d1d.lean` 125 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token 256 | `256` | 等价，`scale_lower_bound` |
+| `sm100_fp8_fp4_gemm_1d1d.lean` 125 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token % | `%` | 等价，`scale_lower_bound` |
+| `sm100_fp8_fp4_gemm_1d1d.lean` 125 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token 256 | `256` | 等价，`scale_lower_bound` |
+| `sm100_fp8_fp4_gemm_1d1d.lean` 430 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token / | `/` | 等价，`scale_lower_bound` |
+| `sm100_fp8_fp4_gemm_1d1d.lean` 430 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token 256 | `256` | 等价，`scale_lower_bound` |
+| `sm100_fp8_fp4_gemm_1d1d.lean` 430 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token % | `%` | 等价，`scale_lower_bound` |
+| `sm100_fp8_fp4_gemm_1d1d.lean` 430 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token 256 | `256` | 等价，`scale_lower_bound` |
+| `sm100_fp8_fp4_gemm_1d1d.lean` 431 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token / | `/` | 等价，`scale_lower_bound` |
+| `sm100_fp8_fp4_gemm_1d1d.lean` 431 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token 256 | `256` | 等价，`scale_lower_bound` |
+| `sm100_fp8_fp4_gemm_1d1d.lean` 431 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token % | `%` | 等价，`scale_lower_bound` |
+| `sm100_fp8_fp4_gemm_1d1d.lean` 431 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | token 256 | `256` | 等价，`scale_lower_bound` |
+| `sm90_fp8_gemm_1d2d.lean` 41 | `dequant` | token 0 | `0` | 等价，`fp8_dequant_1d2d_group` |
+| `sm90_fp8_gemm_1d2d.lean` 41 | `dequant` | token 1 | `1` | 等价，`fp8_dequant_1d2d_group` `first_of_one` |
+| `sm90_fp8_gemm_1d2d.lean` 42 | `dequant` | token 0 | `0` | 等价，`fp8_dequant_1d2d_group` |
+| `sm90_fp8_gemm_1d2d.lean` 42 | `dequant` | token 1 | `1` | 等价，`fp8_dequant_1d2d_group` `first_of_one` |
+| `sm90_fp8_gemm_1d2d.lean` 45 | `dequant` | token 0 | `0` | 等价，`fp8_dequant_1d2d_group` |
+| `sm90_fp8_gemm_1d2d.lean` 45 | `dequant` | token 1 | `1` | 等价，`fp8_dequant_1d2d_group` `first_of_one` |
+| `sm90_fp8_paged_mqa_logits.lean` 80 | `splits` | string | `"Empty SMs … land on atom_idx == 0"` | 注释中的文字 |
+| `sm100_mqa_logits.lean` 202 | `ScheduleValid` | token 0 | `0` | 等价，`schedule_default` |
+| `flash.lean` 134 | `forward` | token 0 | `0` | 等价，`forward_start` |
+| `flash.lean` 164 | `forwardScale` | token 0 | `0` | 等价，`forward_scale_start` |
+| `flash.lean` 362 | `problem` | value | `none` | 等价，`no_qv` |
+| `AttnFwd.lean` 60 | `Outputs` | token 1600000 | `1600000` | `maxHeartbeats` 数值，只影响编译时限 |
+| `BwdNoncausal.lean` 61 | `flash` | token 0 | `0` | 等价，`one_split` |
+| `BwdNoncausal.lean` 94 | `ProbabilityInRange` | token 1600000 | `1600000` | `maxHeartbeats` 数值，只影响编译时限 |
+| `flash_fwd_combine_kernel.lean` 52 | `scale` | token 1600000 | `1600000` | `maxHeartbeats` 数值，只影响编译时限 |
 
 ## 只有不成立改动的条目
 
-以下 43 个条目的改动都无法通过类型检查或解析，因此没有错误改动检验过对应命题。多数是结构体声明，或布局中的 `holds` 和 `tolerance` 分支。
+以下 41 个条目的改动都无法通过类型检查或解析。多数是结构体声明，或布局中的 `holds` 和 `tolerance` 分支。
 
 | 组 | 定义 | 条目 | 行 |
 | --- | --- | --- | ---: |
@@ -143,8 +113,6 @@
 | `fa2b` | `flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_In` | `definition` | 318 |
 | `fa2b` | `flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_Out` | `definition` | 334 |
 | `fa2f` | `flash_fwd_splitkv_kernel_In` | `definition` | 334 |
-| `fa2f` | `flash_fwd_splitkv_kernel_scale` | `definition` | 380 |
-| `fa2f` | `flash_fwd_splitkv_kernel_spec` | `definition` | 453 |
 | `fa2f` | `f_machine_of_Ln_zero` | `definition` | 883 |
 | `fa3` | `Attn` | `definition` | 41 |
 | `fa3` | `FwdIn` | `definition` | 104 |
@@ -155,17 +123,12 @@
 | `fa3` | `Grads` | `definition` | 293 |
 | `fa3` | `BatchBwdIn` | `definition` | 336 |
 | `fa3` | `BwdState` | `definition` | 376 |
-| `fa3b` | `FlashAttnBwdPreprocess_spec` | `tensor [state.dq_semaphore.entries[m, b, h]]` | 118 |
-| `fa3b` | `FlashAttnBwdSm90_spec` | `holds.0 dropped` | 203 |
-| `fa3b` | `FlashAttnBwdSm90_spec` | `holds.1 dropped` | 203 |
-| `fa3b` | `FlashAttnBwdSm90_spec` | `holds.2 dropped` | 205 |
-| `fa3b` | `FlashAttnBwdPostprocessConvertdQ_spec` | `holds.0 dropped` | 123 |
-| `fa3b` | `FlashAttnBwdPostprocessConvertdQ_spec` | `holds.1 dropped` | 123 |
 | `aiterf` | `Inputs` | `definition` | 50 |
 | `aiterf` | `tensorAt` | `definition` | 150 |
 | `aiterb` | `Inputs` | `definition` | 40 |
 | `aiterb` | `Outputs` | `definition` | 47 |
-| `aiterb` | `tensorAt` | `definition` | 209 |
+| `aiterb` | `tensorAt` | `definition` | 213 |
+| `aiterb` | `toleranceMemSpec` | `definition` | 271 |
 | `fa3f` | `FlashAttnFwdCombine_spec` | `holds.0 dropped` | 182 |
 | `fa3f` | `FlashAttnFwdCombine_spec` | `holds.1 dropped` | 182 |
 | `fa3f` | `FlashAttnFwdCombine_spec` | `holds strengthened` | 225 |
@@ -173,25 +136,32 @@
 | `fa3f` | `FlashAttnFwdCombine_spec` | `tolerance.0 [state.o[b, i, h, e]]` | 309 |
 | `fa3f` | `FlashAttnFwdCombine_spec` | `tolerance.1 [state.o[b, i, h, e]]` | 309 |
 | `fa3f` | `FlashAttnFwdCombine_spec` | `tolerance.2 [state.o[b, i, h, e]]` | 310 |
+| `fa3f` | `FlashAttnFwdSm90_spec` | `tensor [input.rotary_interleaved]` | 187 |
 | `fa3f` | `FlashAttnFwdSm90_spec` | `holds.0 dropped` | 333 |
 | `fa3f` | `FlashAttnFwdSm90_spec` | `holds.1 dropped` | 334 |
 | `fa3f` | `FlashAttnFwdSm90_spec` | `holds.2 dropped` | 335 |
+| `fa3f` | `FlashAttnFwdSm90_spec` | `holds.15 dropped` | 416 |
 | `fa3f` | `FlashAttnFwdSm90_spec` | `holds.16 dropped` | 419 |
+| `fa3f` | `FlashAttnFwdSm90_spec` | `holds.3 dropped` | 518 |
+| `fa3f` | `FlashAttnFwdSm90_spec` | `holds.17 dropped` | 574 |
+| `fa3f` | `FlashAttnFwdSm90_spec` | `tolerance.1 [state.oaccum[b, s, h, i, e]]` | 726 |
 
 ## 构建与公理
 
-在 a16-31（smc300x-ccs-aus-a16-31）上构建 `f4ae16a`，之后只改过本清单：
+在 a16-31（smc300x-ccs-aus-a16-31）上构建 `c825ffa`，之后只改过文档：
 
 | 目标 | 结果 |
 | --- | --- |
-| `lake -d lean build AMDGPUCore` | 通过，3165 jobs |
+| `lake -d lean build AMDGPUCore` | 通过，3198 jobs |
+| `lake -d specs build AMDGPUSpecs` | 通过，2960 jobs |
 | `lake -d specs build Specs` | 通过，2690 jobs |
-| `lake -d specs build AMDGPUSpecs` | 失败，仅 `AMDGPU/AITER/BwdPreprocessLaunch.lean:125` 报错。`Lowering/Launch.lean:175` 的启动状态新增了 `flat = []`，该行仍按旧形状取值 |
 
-`AMDGPU.Shared.Kernel*` 与两个 AITER 规格及其布局共 35 个模块均已构建。其中 1822 条定理（155 条 `_expected`）只依赖 `propext`、`Classical.choice` 和 `Quot.sound`。
+`AMDGPU.Shared.Kernel*` 与两个 AITER 规格的模块共 40 个。其中 2647 条定理（342 条 `_expected`，含按行重述的 185 条）只依赖 `propext`、`Classical.choice` 和 `Quot.sound`。
 
 ## 缺口
 
-- `flash_fwd_kernel_sm90`、`flash_bwd_kernel_sm90` 和 `flash_fwd_launch_template` 的检查未跑完，数目见上表。
-- `sm100_fp8_fp4_gemm_1d1d` 的 `epilogue.alpha` 参与 `f_machine`，布局中却没有对应参数（`AlphaUnbound`）。bf16 规格绑定了 `epilogue_operator.alpha`。fp8 布局也没有 cluster 条件。
+- `sm100_fp8_fp4_gemm_1d1d` 的布局没有绑定 `epilogue.alpha`，也没有 cluster 条件。这是 PTX 规格原文的写法，见 [fp8-alpha-cluster.md](fp8-alpha-cluster.md)。
+- AITER backward 的结果误差界只在每个概率不超过 `1025/1024` 的启动上陈述，与 PTX 证书的假设相同，见 [lse-domain.md](lse-domain.md)。
 - 两个 AITER 规格是布局与命题，尚无机器码证书。
+
+逐声明映射和登记项见 [specs-registration.md](specs-registration.md)。

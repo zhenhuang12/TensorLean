@@ -178,7 +178,7 @@ gfx950 和 gfx942 使用相同的登记项。21 个规格文件的传递 import 
 | --- | --- | --- | --- |
 | `HcPrenormIn` | 结构 | `PrenormCover`、`PrenormInput` | 引用 |
 | `HcPrenormOut` | 结构 | `Prenorm`、`PrenormInput`、`PrenormLayout`、`PrenormLaunch`、`LogitsBuffers` | 使用者 |
-| `HcPrenormIn.Valid` | 定义 | `PrenormInput`、`PrenormCover` | 错误改动 |
+| `HcPrenormIn.Valid` | 定义 | `PrenormCover`、`PrenormInput` | 错误改动 |
 | `HcPrenormIn.abs` | 定义 | `PrenormLayout` | 错误改动 |
 | `hcPrenormGemm` | 定义 | `Prenorm` | 错误改动 |
 | `sm90_tf32_hc_prenorm_gemm_impl_spec` | 定义 | `Prenorm`、`PrenormInput`、`PrenormLayout`、`PrenormLaunch`、`LogitsBuffers` | 引用 |
