@@ -573,8 +573,12 @@ theorem choose_knows {x y : Option Wide} {condition a b : LaneWord} (first : Kno
     · rw [ite_eq_left zero, show (condition lane != 0) = false by simpa using zero]; simp
     · rw [ite_eq_right zero, show (condition lane != 0) = true by simpa using zero]; simp
 
-theorem node_knows (wf : G.Wf) (holds : uniform.Holds atoms G env) {id : Id} {node : Node}
-    (found : G.get id = some node) {args : List (Option Wide)}
+theorem node_knows (wf : G.Wf)
+    (nodes : ∀ id x, uniform.node id = some x → ∀ lane, G.value env id lane = x.value atoms)
+    (product : ∀ a b c, uniform.product a b = some c → atoms a * atoms b = atoms c) {id : Id} {node : Node}
+    (found : G.get id = some node)
+    (item : node.op = .vgpr 0 → ∀ lane : Fin 64, (env.regs.vgpr 0)[lane] = BitVec.ofNat 32 (uniform.item + lane))
+    {args : List (Option Wide)}
     (each : List.Forall₂ (Knows atoms) args (node.args.map (G.value env))) :
     Knows atoms (Wide.node uniform id node args) (G.value env id) := by
   intro x h
@@ -582,7 +586,7 @@ theorem node_knows (wf : G.Wf) (holds : uniform.Holds atoms G env) {id : Id} {no
   split at h
   · rename_i form known
     cases h
-    have words : G.value env id = fun _ => form.value atoms := funext fun lane => holds.node _ _ known lane
+    have words : G.value env id = fun _ => form.value atoms := funext fun lane => nodes _ _ known lane
     rw [words]; exact same_stands form
   split at h
   · rename_i condition u v operation
@@ -623,7 +627,7 @@ theorem node_knows (wf : G.Wf) (holds : uniform.Holds atoms G env) {id : Id} {no
       rw [same]
       have words : (items uniform.item).constant = ofWords fun lane => (env.regs.vgpr 0)[lane] := by
         unfold items
-        exact pack_eq fun lane => by rw [holds.item, BitVec.toNat_ofNat]
+        exact pack_eq fun lane => by rw [item same, BitVec.toNat_ofNat]
       have form : items uniform.item = ⟨ofWords fun lane => (env.regs.vgpr 0)[lane], []⟩ := by
         rw [← words]; rfl
       rw [form]
@@ -636,7 +640,7 @@ theorem node_knows (wf : G.Wf) (holds : uniform.Holds atoms G env) {id : Id} {no
       exact broadcast_stands lane first
     · rename_i op _ same _
       rw [same]
-      exact compute_stands holds.product each h
+      exact compute_stands product each h
     · cases h
 
 theorem record_eq (index : Nat) (value : Option Wide) (next : Log (Option Wide) → Log (Option Wide))
@@ -670,12 +674,15 @@ theorem get_push_above {α : Type} (index : Nat) (value : α) (log : Log α) {ke
 def Known? (atoms : Nat → Word) (env : Env) (G : Graph) (log : Log (Option Wide)) : Prop :=
   ∀ id, Knows atoms (log.get id).join (G.value env id)
 
-theorem wides_known (wf : G.Wf) (holds : uniform.Holds atoms G env) :
-    Known? atoms env G (G.wides uniform) := by
+/-- A table of forms is right if each form follows from those of the operands. -/
+theorem tabulate_known {form : Nat → Node → List (Option Wide) → Option Wide}
+    (each : ∀ (id : Id) (node : Node) (args : List (Option Wide)), G.get id = some node →
+      List.Forall₂ (Knows atoms) args (node.args.map (G.value env)) → Knows atoms (form id node args) (G.value env id)) :
+    Known? atoms env G (G.tabulate form) := by
   have all : ∀ (rest start : Nat) (log : Log (Option Wide)), Known? atoms env G log →
       Known? atoms env G ((List.range' start rest).foldr (fun index next log =>
         record index ((G.get index).bind fun node =>
-          Wide.node uniform index node (node.args.map fun arg => (log.get arg).join)) next log)
+          form index node (node.args.map fun arg => (log.get arg).join)) next log)
             (fun log => log) log) := by
     intro rest
     induction rest with
@@ -695,11 +702,16 @@ theorem wides_known (wf : G.Wf) (holds : uniform.Holds atoms G env) :
         cases found : G.get index with
         | none => intro x h; cases h
         | some node =>
-          refine node_knows wf holds found (List.forall₂_map_left_iff.mpr (List.forall₂_map_right_iff.mpr ?_))
+          refine each index node _ found (List.forall₂_map_left_iff.mpr (List.forall₂_map_right_iff.mpr ?_))
           exact List.forall₂_same.mpr fun arg _ => known arg
       · rw [ite_eq_right last]; exact known index
-  rw [Graph.wides, List.range_eq_range']
+  rw [Graph.tabulate, List.range_eq_range']
   exact all G.size 0 .empty fun _ x h => by cases h
+
+theorem wides_known (wf : G.Wf) (holds : uniform.Holds atoms G env) :
+    Known? atoms env G (G.wides uniform) :=
+  tabulate_known fun _ _ _ found each =>
+    node_knows wf holds.node holds.product found (fun _ => holds.item) each
 
 end Wide
 

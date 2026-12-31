@@ -169,12 +169,15 @@ def record (index : Nat) (value : Option Wide) (next : Log (Option Wide) → Log
 
 end Wide
 
-/-- The forms of all nodes, each computed from those before it. -/
-def Graph.wides (G : Graph) (uniform : Uniform) : Log (Option Wide) :=
+/-- The forms of all nodes, each computed from those before it. `form` gives the one of a node from its number
+and the forms of its operands. -/
+def Graph.tabulate (G : Graph) (form : Nat → Node → List (Option Wide) → Option Wide) : Log (Option Wide) :=
   (List.range G.size).foldr (fun index next log =>
     Wide.record index ((G.get index).bind fun node =>
-      Wide.node uniform index node (node.args.map fun arg => (log.get arg).join)) next log)
+      form index node (node.args.map fun arg => (log.get arg).join)) next log)
     (fun log => log) .empty
+
+def Graph.wides (G : Graph) (uniform : Uniform) : Log (Option Wide) := G.tabulate (Wide.node uniform)
 
 /-- A condition of every lane: `on` is 1 where the first part holds, and `test` is a signed `<` that has
 to hold too. -/
