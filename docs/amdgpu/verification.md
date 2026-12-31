@@ -142,6 +142,7 @@ git -C proofs diff --name-status 948dc9e985b96bd908e6a716c627393b2a728504 HEAD
 | `python3 tools/amdgpu/verify.py --target gfx950 --case fa2-launch` | 离线读取固定摘要的 [官方 FA2 采集包](evidence/fa2-delta.md)，复核 ELF 及反汇编，生成每个描述符的 Lean 检查和错误输入负测 |
 | `python3 tools/amdgpu/verify.py --target gfx950 --hardware` | 用 ROCm 版 PyTorch、Triton 3.8、固定 AITER 与 LLVM 在真机执行一组 BF16 FA2 前后向，检查 Delta，导出实测调用与产物。需要 `/opt/rocm/llvm/bin` 或匹配的 `ROCM_PATH` |
 | `python3 tools/amdgpu/verify.py --target gfx950 --check-capture /path/to/run` | 无 GPU 复核已有采集的来源字段、目标、固定样例配置、三次启动顺序、HSACO 哈希、代码字节、入口与参数区间。外部目录须另行核实来源和保管链，数值结果须由硬件命令复现 |
+| `python3 tools/amdgpu/verify.py --target gfx950 --check-capture /path/to/run --source /path/to/aiter` | 另核对归档源码与采集记录的摘要、固定的源码树标识，以及 TTIR 中的源码位置。见 [源码与采集件的对应](frontend.md#源码与采集件的对应) |
 | `python3 tools/amdgpu/verify.py --target gfx950 --case fa2-launch --capture-dir /path/to/run` | 对本次实机采集的描述符运行 Lean 正反例，报告保留清单摘要和实际启动的代码对象摘要 |
 | `python3 tools/amdgpu/verify.py --target gfx950 --replay-passed --proofs proofs` | 执行四项 lint，逐行回放所有 `pass` 合同。零行可通过此检查。缺定理、命题类型或公理错误、缺登记的证书文件均失败。未完成的入口列入 `pending`，结果始终为 `signed_off=false` |
 | `python3 tools/amdgpu/verify.py --target gfx950 --offline --proofs proofs` | 另执行两种局部检查。自动识别尚未完成的 Goal、BugDisproof，允许对应行保持 `todo`。外部阻塞可在 `blocked` 的 JSON 中登记 `target`、`sources`、`certificate`。存在未结项、待验证证书或空生产证书仓时保留回放记录，报告 `failed` 并非零退出 |

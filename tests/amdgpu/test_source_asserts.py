@@ -37,6 +37,7 @@ class SourceAssertsTest(unittest.TestCase):
                 cwd=ROOT / "lean",
                 capture_output=True,
                 text=True,
+                check=False,
             )
 
     def test_official_sources(self):

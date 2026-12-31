@@ -29,7 +29,9 @@ class SourceLinkTests(unittest.TestCase):
 
     def capture(self, target):
         directory = self.root / target
-        with ZipFile(ROOT / f"docs/amdgpu/evidence/fa2-delta-{target}-git-head.zip") as f:
+        with ZipFile(
+            ROOT / f"docs/amdgpu/evidence/fa2-delta-{target}-git-head.zip"
+        ) as f:
             f.extractall(directory)
         return directory, json.loads((directory / "capture.json").read_text())
 
@@ -92,7 +94,10 @@ class SourceLinkTests(unittest.TestCase):
         )
         for changed, message in (
             (original.replace(kernel, moved), "is not defined at"),
-            (original.replace(f'loc("{name}"(', 'loc("absent"('), "does not occur around"),
+            (
+                original.replace(f'loc("{name}"(', 'loc("absent"('),
+                "does not occur around",
+            ),
         ):
             with self.subTest(message=message):
                 self.assertNotEqual(changed, original)
