@@ -1,4 +1,5 @@
 import AMDGPU.Lowering.Launch
+import AMDGPU.Semantics.FloatCodeSpec
 import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 import Mathlib.Data.Fintype.Card
 import Mathlib.Data.Fintype.Sigma
@@ -35,21 +36,15 @@ def ExtReal.toReal? : ExtReal 𝕜 → Option 𝕜
 
 /-! ### Stored values -/
 
-/-- The value of a code of `format`. A NaN has none. Both zeros are zero. -/
+/-- The number of a hardware value. A NaN has none. Both zeros are zero. -/
+def numberValue : Value → Option (ExtReal ℚ)
+  | .nan => none
+  | .inf negative => some (if negative then ⊥ else ⊤)
+  | .finite negative magnitude => some (.ofReal (if negative then -magnitude else magnitude))
+
+/-- The value of a code of `format`, as the instruction semantics decodes it. -/
 def floatValue (format : FloatFormat) (code : ℕ) : Option (ExtReal ℚ) :=
-  let mantissa := code % 2 ^ format.mbits
-  let exponent := code / 2 ^ format.mbits % 2 ^ format.ebits
-  let negative := code / 2 ^ (format.mbits + format.ebits) % 2 = 1
-  let top := exponent = 2 ^ format.ebits - 1
-  let magnitude : ℚ :=
-    if exponent = 0 then mantissa * (2 : ℚ) ^ (1 - (format.bias : ℤ) - format.mbits)
-    else (2 ^ format.mbits + mantissa) * (2 : ℚ) ^ ((exponent : ℤ) - format.bias - format.mbits)
-  let finite := some (ExtReal.ofReal (if negative then -magnitude else magnitude))
-  match format.nonFinite with
-  | .ieee => if top then if mantissa = 0 then some (if negative then ⊥ else ⊤) else none else finite
-  | .fn => if top ∧ mantissa = 2 ^ format.mbits - 1 then none else finite
-  | .fnuz => if negative ∧ exponent = 0 ∧ mantissa = 0 then none else finite
-  | .none => finite
+  numberValue (FloatCode.decode format (BitVec.ofNat _ code))
 
 /-- A rational value in the specification's field. -/
 def ExtReal.cast [RatCast 𝕜] (x : ExtReal ℚ) : ExtReal 𝕜 :=

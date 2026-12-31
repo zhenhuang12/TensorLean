@@ -1,5 +1,6 @@
 import AMDGPU.Lowering.Lower
 import AMDGPU.Lowering.Shared.DivmodSpec
+import AMDGPU.Semantics.FloatCodeSpec
 import Mathlib.Algebra.Order.Ring.Rat
 import Mathlib.Basic.Real.Basic
 
@@ -14,7 +15,7 @@ open Spec Spec.Numerics Layout
 
 /-! ### Stored values -/
 
-/-- The value the hardware semantics gives a binary32 register. -/
+/-- The number a hardware value stands for. A NaN is none. -/
 def registerValue : Value → Option (ExtReal ℚ)
   | .nan => none
   | .inf negative => some (if negative then ⊥ else ⊤)
@@ -23,6 +24,11 @@ def registerValue : Value → Option (ExtReal ℚ)
 /-- Stored binary32 codes mean what the instruction semantics computes with, for every code. -/
 def Binary32Expected : Prop :=
   ∀ word : Word, floatValue .fp32 word.toNat = registerValue (F32.decode word)
+
+/-- Every code of every format means what the instruction semantics decodes it to. -/
+def EveryCodeExpected : Prop :=
+  ∀ (format : FloatFormat) (code : BitVec (FloatCode.width format)),
+    floatValue format code.toNat = registerValue (FloatCode.decode format code)
 
 /-- One, the extremes and the special codes of each narrow format. The FNUZ formats have no
 infinity and one NaN, at negative zero. OCP E4M3 has no infinity. -/

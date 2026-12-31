@@ -1,6 +1,7 @@
 import AMDGPU.Lowering.Contract.Launch
 import AMDGPU.Lowering.Contract.LowerSpec
 import AMDGPU.Lowering.LoweredSimp
+import AMDGPU.Semantics.FloatCode
 import Mathlib.Algebra.Order.Field.Power
 import Mathlib.Data.Fintype.BigOperators
 import Mathlib.Tactic.FieldSimp
@@ -17,27 +18,52 @@ open Spec Spec.Numerics Layout
 
 /-! ### Stored values -/
 
+theorem numberValue_eq (value : Value) : numberValue value = registerValue value := by
+  cases value <;> rfl
+
+theorem every_code_expected : EveryCodeExpected := by
+  intro format code
+  rw [floatValue, numberValue_eq, BitVec.ofNat_toNat, BitVec.setWidth_eq]
+
 theorem binary32_expected : Binary32Expected := by
   intro word
-  have bound := word.isLt
-  have negative : word.getLsbD 31 = decide (word.toNat / 2 ^ (23 + 8) % 2 = 1) := by
-    rw [← BitVec.testBit_toNat, Nat.testBit_eq_decide_div_mod_eq]
-  simp only [floatValue, FloatFormat.fp32, F32.decode, negative, BitVec.extractLsb'_toNat,
-    Nat.shiftRight_eq_div_pow, pow_zero, Nat.div_one]
-  by_cases top : word.toNat / 2 ^ 23 % 2 ^ 8 = 255
-  · simp only [top, show (2 : ℕ) ^ 8 - 1 = 255 from rfl, ite_true]
-    by_cases zero : word.toNat % 2 ^ 23 = 0
-    · simp only [zero, ite_true, registerValue, decide_eq_true_eq]; congr
-    · simp only [zero, ite_false, registerValue]
-  · by_cases small : word.toNat / 2 ^ 23 % 2 ^ 8 = 0
-    · simp only [small]
-      norm_num [registerValue]
-    · simp only [top, small]
-      simp only [show (2 : ℕ) ^ 8 - 1 = 255 from rfl, top, ite_false, registerValue, decide_eq_true_eq]
-      congr 3 <;> push_cast <;> rw [add_comm, sub_sub] <;> norm_num
+  exact (every_code_expected .fp32 word).trans
+    (congrArg registerValue (FloatCode.register_formats_expected.1 word))
+
+/-- The value of a code by its fields. -/
+theorem floatValue_fields (format : FloatFormat) (code : ℕ) :
+    floatValue format code =
+      (let mantissa := code % 2 ^ format.mbits
+      let exponent := code / 2 ^ format.mbits % 2 ^ format.ebits
+      let negative := code / 2 ^ (format.mbits + format.ebits) % 2 = 1
+      let top := exponent = 2 ^ format.ebits - 1
+      let magnitude : ℚ :=
+        if exponent = 0 then mantissa * (2 : ℚ) ^ (1 - (format.bias : ℤ) - format.mbits)
+        else (2 ^ format.mbits + mantissa) * (2 : ℚ) ^ ((exponent : ℤ) - format.bias - format.mbits)
+      let finite := some (ExtReal.ofReal (if negative then -magnitude else magnitude))
+      match format.nonFinite with
+      | .ieee =>
+        if top then if mantissa = 0 then some (if negative then ⊥ else ⊤) else none else finite
+      | .fn => if top ∧ mantissa = 2 ^ format.mbits - 1 then none else finite
+      | .fnuz => if negative ∧ exponent = 0 ∧ mantissa = 0 then none else finite
+      | .none => finite) := by
+  obtain ⟨e, m, bias, nonFinite⟩ := format
+  have width : FloatCode.width ⟨e, m, bias, nonFinite⟩ = m + e + 1 := by
+    simp only [FloatCode.width]; omega
+  have low : code % 2 ^ (m + e + 1) % 2 ^ m = code % 2 ^ m :=
+    Nat.mod_mod_of_dvd _ (pow_dvd_pow 2 (by omega))
+  have middle : code % 2 ^ (m + e + 1) / 2 ^ m % 2 ^ e = code / 2 ^ m % 2 ^ e := by
+    rw [show m + e + 1 = m + (e + 1) by omega, pow_add, Nat.mod_mul_right_div_self,
+      Nat.mod_mod_of_dvd _ (pow_dvd_pow 2 (by omega))]
+  have high : code % 2 ^ (m + e + 1) / 2 ^ (m + e) = code / 2 ^ (m + e) % 2 := by
+    rw [pow_succ, Nat.mod_mul_right_div_self]
+  simp only [floatValue, FloatCode.decode, BitVec.toNat_ofNat, width, low, middle, high,
+    FloatCode.valueOf, FloatCode.magnitudeOf, FloatFormat.emin, decide_eq_true_eq]
+  cases nonFinite <;> simp only [] <;> split_ifs <;>
+    simp_all [numberValue, add_comm]
 
 theorem narrow_formats_expected : NarrowFormatsExpected := by
-  simp only [NarrowFormatsExpected, floatValue, FloatFormat.bf16, FloatFormat.fp16,
+  simp only [NarrowFormatsExpected, floatValue_fields, FloatFormat.bf16, FloatFormat.fp16,
     FloatFormat.e4m3fn, FloatFormat.e4m3fnuz, FloatFormat.e5m2, e5m2fnuz]
   norm_num
 
@@ -75,7 +101,7 @@ theorem load_in_range : LoadInRange := by
       have := ExtReal.ofReal_injective (Option.some.inj same)
       rw [← this]
       split <;> simp [abs_of_nonneg nonneg]
-    simp only [floatValue, ← mantissaDef, ← exponentDef, ← magnitudeDef] at value
+    simp only [floatValue_fields, ← mantissaDef, ← exponentDef, ← magnitudeDef] at value
     cases nonFinite <;> simp only at value
     · by_cases top : exponent = 2 ^ e - 1
       · rw [ite_eq_left top] at value
