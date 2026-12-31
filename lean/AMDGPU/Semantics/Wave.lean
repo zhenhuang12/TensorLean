@@ -744,13 +744,12 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
     .memory .lgkm (.deliver dst r.exec [Vector.ofFn fun lane =>
       let source := Fin.ofNat 64 (((r.vgpr addr)[lane].toNat + offset) / 4)
       if r.exec[source] then (r.vgpr src)[source] else 0])
-  -- Scratch operations return in order (section 4.4) and only their own lane sees the memory, so a
-  -- store takes effect at once and a load has read its value when it is issued.
+  -- Both scratch operations count in `VM_CNT` until they complete (section 4.4). Only their own lane
+  -- sees the memory, so a store delivers its data to the scratch registers.
   | .scratchLoad count dst slot =>
     .memory .vm (.deliver dst r.exec ((List.range count).map (r.block (scratchReg + slot) count)))
   | .scratchStore count src slot =>
-    .regs ((List.range count).map fun k =>
-      .v (scratchReg + slot + k) r.exec (r.block src count k)) next
+    .memory .vm (.deliver (scratchReg + slot) r.exec ((List.range count).map (r.block src count)))
   | .trap _ => .fault
   -- LLVM's flat address table expects the lower 48 bits of the aperture base to be zero.
   | .smovSharedBase target dst =>
