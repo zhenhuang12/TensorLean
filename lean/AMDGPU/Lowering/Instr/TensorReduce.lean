@@ -33,7 +33,8 @@ theorem Transfer.reduce_step {c : Transfer} {r : Regs} (apart : c.Apart) (op : A
     (fun index member => by
       simp only [Transfer.outerAddress, Instr.addressRegs, List.mem_cons, List.not_mem_nil, or_false] at member
       omega) (fun other _ => by rw [placed]; rfl)
-  refine (Performs.memory (queue := .lgkm) (op := loads) fun _ => by rw [after₁.regs]; exact effect).append
+  refine (Performs.memory (queue := .lgkm) (op := loads) (fun _ => by rw [after₁.regs]; exact effect)
+    (Instr.load_calm effect)).append
     fun m₂ reach₂ loaded => ?_
   obtain ⟨at₁, rest₁, result₁, done₁⟩ := loaded
   obtain ⟨keeps₂, visible, atoms, effect', lands'⟩ := lands at₁ g i rest₁ result₁ done₁.allowed
@@ -51,7 +52,7 @@ theorem Transfer.reduce_step {c : Transfer} {r : Regs} (apart : c.Apart) (op : A
     obtain ⟨-, -, global, lds⟩ := lands'' at₁ g i rest₁ result₁ done₁.allowed
     intro space
     cases space <;> simp only [Machine.memory, global, lds]
-  refine (Performs.memory (queue := .vm) (op := atoms) fun _ => effect').weaken fun m₄ reach₄ stored => ?_
+  refine (Performs.memory (queue := .vm) (op := atoms) (fun _ => effect') (Instr.atomic_calm effect')).weaken fun m₄ reach₄ stored => ?_
   obtain ⟨at₂, rest₂, result₂, done₂⟩ := stored
   obtain ⟨⟨order, perm, memory⟩, others, -⟩ := lands' at₂ rest₂ result₂ done₂.allowed
   rw [spaced'] at memory others
