@@ -92,7 +92,7 @@ theorem lds_shape {op : SymOp} (h : op.isGlobal = false) {touched : Touched}
       (op.denote env G).isLate = false := by
   cases op with
   | sload | deliver => cases h
-  | tload target dst offset delta =>
+  | tload target dst offset delta | bload target dst offset delta =>
     refine ⟨fun entry member => ?_, rfl, rfl, rfl, rfl⟩
     obtain ⟨lane, -, member⟩ := List.mem_flatMap.mp member
     rcases List.mem_cons.mp member with rfl | member

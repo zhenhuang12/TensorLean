@@ -225,28 +225,59 @@ structure _root_.AMDGPU.Point.Quiet (x : Point) (instr : Instr) : Prop where
   vm : ∀ op ∈ x.vm, op.blocks instr = false
   lgkm : ∀ op ∈ x.lgkm, op.hazard instr = false
 
-/-- Only a scratch load may be issued before an operation that writes its destination completes. -/
+/-- Only a vector load may be issued before an operation that writes its destination completes. -/
 theorem _root_.AMDGPU.Pending.blocks_cases {old : Pending} {instr : Instr} (free : old.blocks instr = false) :
-    old.hazard instr = false ∨ (∃ count dst slot, instr = .scratchLoad count dst slot ∧
-      dst + count ≤ scratchReg ∧ ∀ reg ∈ old.vregs, reg ∉ instr.vreads) ∧ old.sregs = [] := by
+    old.hazard instr = false ∨ instr.loadKind?.isSome = true ∧ (∀ reg ∈ old.vregs, reg ∉ instr.vreads) ∧
+      old.sregs = [] := by
   unfold Pending.blocks at free
   split at free
-  · split at free
-    · refine .inr ⟨⟨_, _, _, rfl, ‹_›, ?_⟩, rfl⟩
-      simpa only [List.any_eq_false, List.contains_iff_mem] using free
-    · exact .inl free
+  · rename_i same
+    refine .inr ⟨same.2 ▸ same.1, by simpa only [List.any_eq_false, List.contains_iff_mem] using free, ?_⟩
+    cases old <;> first | rfl | cases same.1
   · exact .inl free
 
 theorem _root_.AMDGPU.Pending.blocks_of_clear {old : Pending} {instr : Instr} (clear : old.hazard instr = false) :
     old.blocks instr = false := by
   unfold Pending.blocks
   split
-  · split
-    · have free := (Pending.hazard_eq_false clear).1
-      simp only [List.any_eq_false, List.contains_iff_mem]
-      exact fun reg writes reads => free reg writes (List.mem_append_right _ reads)
-    · exact clear
+  · have free := (Pending.hazard_eq_false clear).1
+    simp only [List.any_eq_false, List.contains_iff_mem]
+    exact fun reg writes reads => free reg writes (List.mem_append_right _ reads)
   · exact clear
+
+/-- What an instruction issues that may replace registers of outstanding loads. -/
+theorem _root_.AMDGPU.Instr.load_effect {instr : Instr} {r next queue op} (kind : instr.loadKind?.isSome = true)
+    (effect : instr.effect r next = .memory queue op) : queue = .vm ∧ op.spills = [] := by
+  unfold Instr.loadKind? at kind
+  split at kind
+  · rename_i count dst slot
+    split at kind
+    · rename_i fits
+      simp only [Instr.effect, Effect.memory.injEq] at effect
+      obtain ⟨rfl, rfl⟩ := effect
+      refine ⟨rfl, ?_⟩
+      simp only [Pending.spills]
+      split
+      · have : count = 0 := Nat.le_zero.mp (Nat.le_of_add_le_add_left (a := dst) (Nat.le_trans fits ‹_›))
+        simp [this]
+      · rfl
+    · cases kind
+  · simp only [Instr.effect] at effect
+    split at effect
+    · cases effect
+    · simp only [Effect.memory.injEq] at effect
+      obtain ⟨rfl, rfl⟩ := effect
+      exact ⟨rfl, rfl⟩
+  all_goals first
+    | (simp only [Instr.effect] at effect
+       split at effect
+       · cases effect
+       · rename_i found
+         first
+         | (obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp found
+            cases effect; exact ⟨rfl, rfl⟩)
+         | (cases found; cases effect; exact ⟨rfl, rfl⟩))
+    | cases kind
 
 theorem _root_.AMDGPU.Point.Quiet.of_clear {x : Point} {instr : Instr}
     (clear : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false) : x.Quiet instr where
@@ -259,10 +290,9 @@ theorem _root_.AMDGPU.Point.Quiet.disjoint {x : Point} {instr : Instr} {r next q
     ∀ old ∈ x.vm ++ x.lgkm, old.Disjoint op := by
   intro old member
   rcases List.mem_append.mp member with member | member
-  · rcases Pending.blocks_cases (quiet.vm old member) with clear | ⟨⟨_, _, _, rfl, -⟩, -⟩
+  · rcases Pending.blocks_cases (quiet.vm old member) with clear | ⟨kind, -⟩
     · exact disjoint_of_clear effect clear
-    · simp only [Instr.effect, Effect.memory.injEq] at effect
-      exact absurd effect.1.symm other
+    · exact absurd (Instr.load_effect kind effect).1 other
   · exact disjoint_of_clear effect (quiet.lgkm old member)
 
 /-- What an instruction writes to scratch memory when it is issued, no outstanding operation writes. -/
@@ -271,15 +301,10 @@ theorem _root_.AMDGPU.Point.Quiet.spills {x : Point} {instr : Instr} {r next que
     {a b : RegWrite} (ha : a ∈ op.spills) (hb : b ∈ old.regWrites memory) : ¬a.Clash b := by
   have within := Instr.effect_memory_spills effect a ha
   rcases List.mem_append.mp member with member | member
-  · rcases Pending.blocks_cases (quiet.vm old member) with clear | ⟨⟨count, dst, slot, rfl, fits, -⟩, -⟩
+  · rcases Pending.blocks_cases (quiet.vm old member) with clear | ⟨kind, -⟩
     · exact Pending.within_not_clash clear within hb
-    · simp only [Instr.effect, Effect.memory.injEq] at effect
-      obtain ⟨-, rfl⟩ := effect
-      simp only [Pending.spills] at ha
-      split at ha
-      · have : count = 0 := Nat.le_zero.mp (Nat.le_of_add_le_add_left (a := dst) (Nat.le_trans fits ‹_›))
-        simp [this] at ha
-      · cases ha
+    · rw [(Instr.load_effect kind effect).2] at ha
+      cases ha
   · exact Pending.within_not_clash (quiet.lgkm old member) within hb
 
 /-- Global operations stay valid in later barrier intervals. -/
@@ -433,13 +458,13 @@ theorem Next.moves {g i x y} (next : P.Next program access g i x y)
         | lds => simp [Pending.written] at member⟩, fun _ byte ⟨_, member, _⟩ => by
           simp [Pending.placed, Pending.stores] at member⟩
       nofun (once _ (by cases queue <;> rfl)) (turns _ (by cases queue <;> rfl))
-  | @reload count dst slot size op active fetch clear apart effect =>
-    have found := effect
-    simp only [Instr.effect, Effect.memory.injEq] at found
-    obtain ⟨-, rfl⟩ := found
-    rw [← emit_push (.inl rfl)]
-    exact .memory active fetch ⟨clear, apart⟩ effect
-      (.of_plain rfl ⟨nofun, nofun, nofun⟩ fun _ _ member => by cases member) (fun _ => nofun) (once _ rfl) (turns _ rfl)
+  | @replace instr size op active fetch clear apart effect allowed load reads plain =>
+    rw [← emit_push (.inl (Pending.isAtomic_late plain))]
+    refine .memory active fetch ⟨clear, apart⟩ effect ⟨allowed, fun space => ?_, fun atomic => ?_,
+      fun late => ?_⟩ (fun _ => reads) (once _ rfl) (turns _ rfl)
+    · simp [Pending.puts_plain plain, ← (Pending.plain_land plain).2 space, load space]
+    · rw [Pending.isAtomic_late plain] at atomic; cases atomic
+    · rw [plain] at late; cases late
   | vm active fetch clear effect valid | lgkm active fetch clear effect valid =>
     have move := Moves.memory (P := P) (C := C) (access := access) (g := g) (i := i) active fetch
       (.of_clear clear) effect (.of_plain valid.plain valid.allowed fun space entry member =>
@@ -672,7 +697,7 @@ theorem flat_nil (flats : ¬C.flats) (g : Group) (i : Fin waves) (n : Nat)
     cases next with
     | plan next =>
       cases next with
-      | reload => exact before
+      | replace => exact before
       | @readback _ _ queue _ _ _ _ _ _ _ _ _ counted | @update _ _ queue _ _ _ _ _ _ _ _ counted =>
         cases queue with
         | flat => exact absurd rfl counted
@@ -1247,52 +1272,23 @@ theorem WaveInv.effect_eq {g i interval n now old} {w : Wave}
   have status := inv.status
   rw [running] at status
   rw [← status.1]
-  have free : ∀ op ∈ w.outstanding, op.hazard instr = false ∨ (∃ count dst slot,
-      instr = .scratchLoad count dst slot ∧ dst + count ≤ scratchReg ∧ ∀ reg ∈ op.vregs, reg ∉ instr.vreads) ∧
-        op.sregs = [] := fun op h =>
-    (List.mem_append.mp ((subset_outstanding inv.vm inv.lgkm.sub).subset h)).elim
-      (fun h => Pending.blocks_cases (quiet.vm op h)) fun h => .inl (quiet.lgkm op h)
-  by_cases clear' : ∀ op ∈ w.outstanding, op.hazard instr = false
-  swap
-  · -- A scratch load does not depend on the registers it writes.
-    simp only [not_forall] at clear'
-    obtain ⟨op, member, hazard⟩ := clear'
-    obtain ⟨⟨count, dst, slot, rfl, -⟩, -⟩ := (free op member).resolve_left hazard
-    have exec : ∀ r ∈ [execReg, execReg + 1], w.regs.sgpr r = (path.point g i n).regs.sgpr r := by
-      intro r hr
-      rw [← inv.regs]
-      refine (Regs.setAll_sgpr _ _ _ fun v hv => ?_).symm
-      obtain ⟨op, hop, hv⟩ := List.mem_flatMap.mp hv
-      rcases free op hop with clear | ⟨-, none⟩
-      · exact (Pending.hazard_eq_false clear).2 r (Pending.regWrites_dst hv) hr
-      · have := Pending.regWrites_dst hv
-        rw [none] at this
-        cases this
-    have words : ∀ r ∈ (Instr.scratchLoad count dst slot).vreads,
-        w.regs.vgpr r = (path.point g i n).regs.vgpr r := by
-      intro r hr
-      rw [← inv.regs]
-      refine (Regs.setAll_vgpr _ _ _ fun m v hv => ?_).symm
-      obtain ⟨op, hop, hv⟩ := List.mem_flatMap.mp hv
-      rcases free op hop with clear | ⟨⟨_, _, _, -, -, apart⟩, -⟩
-      · exact (Pending.hazard_eq_false clear).1 r (Pending.regWrites_dst hv) (List.mem_append_right _ hr)
-      · exact apart r (Pending.regWrites_dst hv) hr
-    have mask : w.regs.exec = (path.point g i n).regs.exec := by
-      simp only [Regs.exec, Regs.pair, exec execReg (by simp), exec (execReg + 1) (by simp)]
-    have values : (List.range count).map (w.regs.block (scratchReg + slot) count) =
-        (List.range count).map ((path.point g i n).regs.block (scratchReg + slot) count) := by
-      refine List.map_congr_left fun k small => ?_
-      have small := List.mem_range.mp small
-      simp only [Regs.block, small, ite_true]
-      exact words _ (by simp [Instr.vreads, Instr.block, small])
-    simp only [Instr.effect, mask, values]
-  refine Instr.effect_congr _ _ _ _ (fun r hr => ?_) (fun r hr => ?_) ?_ <;> rw [← inv.regs]
+  have free : ∀ op ∈ w.outstanding, (∀ reg ∈ op.vregs, reg ∉ instr.vreads) ∧ ∀ reg ∈ op.sregs, reg ∉ instr.sregs := by
+    intro op h
+    have clear (clear : op.hazard instr = false) :=
+      And.imp_left (fun free reg writes reads => free reg writes (List.mem_append_right _ reads) :
+        _ → ∀ reg ∈ op.vregs, reg ∉ instr.vreads) (Pending.hazard_eq_false clear)
+    rcases List.mem_append.mp ((subset_outstanding inv.vm inv.lgkm.sub).subset h) with h | h
+    · rcases Pending.blocks_cases (quiet.vm op h) with free | ⟨-, apart, none⟩
+      · exact clear free
+      · exact ⟨apart, by simp [none]⟩
+    · exact clear (quiet.lgkm op h)
+  refine Instr.effect_congr_reads _ _ _ _ (fun r hr => ?_) (fun r hr => ?_) ?_ <;> rw [← inv.regs]
   · refine (Regs.setAll_sgpr _ _ _ fun v hv => ?_).symm
     obtain ⟨op, hop, hv⟩ := List.mem_flatMap.mp hv
-    exact (Pending.hazard_eq_false (clear' op hop)).2 r (Pending.regWrites_dst hv) hr
+    exact (free op hop).2 r (Pending.regWrites_dst hv) hr
   · refine (Regs.setAll_vgpr _ _ _ fun m v hv => ?_).symm
     obtain ⟨op, hop, hv⟩ := List.mem_flatMap.mp hv
-    exact (Pending.hazard_eq_false (clear' op hop)).1 r (Pending.regWrites_dst hv) hr
+    exact (free op hop).1 r (Pending.regWrites_dst hv) hr
   · refine (Regs.setAll_scc _ _ fun v hv => ?_).symm
     obtain ⟨op, hop, hv⟩ := List.mem_flatMap.mp hv
     exact Pending.regWrites_dst hv

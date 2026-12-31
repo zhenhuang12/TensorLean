@@ -17,10 +17,11 @@ theorem unfinished_use_faults_expected : UnfinishedUseFaultsExpected := by
     ⟨op, member, hazard⟩)
 
 theorem unfinished_use_refused_expected : UnfinishedUseRefusedExpected := by
-  intro code readbacks decisions p dest instr size fetch member hazard
-  have found : (p.vm.any (·.hazard instr) || p.lgkm.any (·.hazard instr)) = true := by
-    rw [← List.any_append]
-    exact List.any_eq_true.mpr ⟨dest, member, hazard⟩
+  intro code readbacks decisions p dest instr size fetch member hazard blocks
+  have found : (p.vm.any (·.blocks instr) || p.lgkm.any (·.hazard instr)) = true := by
+    rw [Bool.or_eq_true, List.any_eq_true, List.any_eq_true]
+    exact (List.mem_append.mp member).imp (fun member => ⟨dest, member, blocks member⟩) fun member =>
+      ⟨dest, member, hazard⟩
   simp only [step, force_eq, fetch, found, cond_true]
 
 theorem barrier_passed_expected : BarrierPassedExpected := by
@@ -29,8 +30,9 @@ theorem barrier_passed_expected : BarrierPassedExpected := by
     refine List.any_eq_false.mpr fun dest _ => ?_
     cases vector : dest.vector <;> simp [Dest.hazard, force_eq, vector, Instr.vregs, Instr.sregs,
       Instr.vwrites, Instr.vreads, Instr.swrites, Instr.soperands, Instr.smasks]
+  have free (dests : List Dest) : dests.any (·.blocks .barrier) = false := quiet dests
   have same : effect .barrier (p.pc + size) p.regs = (p.regs, .barrier) := rfl
-  simp only [step, force_eq, fetch, quiet, same, Bool.or_false, Bool.cond_false]
+  simp only [step, force_eq, fetch, quiet, free, same, Bool.or_false, Bool.cond_false]
   generalize p.lgkm.filterMap (·.known) = ops
   generalize (p.olderLgkm || p.lgkm.any (·.isForgotten)) = older
   cases ops <;> cases older <;> simp

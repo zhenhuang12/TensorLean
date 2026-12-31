@@ -183,6 +183,8 @@ inductive SymOp where
   | rmw (kind : Rmw) (low high : Id) (address : Address) (delta : Nat) (data : Id)
   /-- `DS_READ_B64_TR_B16` -/
   | tload (target : AMDGPU.Target) (dst : VReg) (offset : Id) (delta : Nat)
+  /-- `DS_READ_B64_TR_B8`. -/
+  | bload (target : AMDGPU.Target) (dst : VReg) (offset : Id) (delta : Nat)
   /-- Values that are known when the operation is issued. -/
   | deliver (dst : VReg) (low high : Id) (values : List Id)
   deriving DecidableEq, Repr
@@ -434,7 +436,7 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
   | .flushScale .. | .flushFmas .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
   | .madConst ..
   | .f64 .. | .f64Scale .. | .f64Fmas .. | .cvtF32F64 .. | .cvtF64F32 .. | .vcmpLtF64 .. | .ldsLoad ..
-  | .matrixScaled .. | .unpackFp8 .. | .dsReadTr8 .. | .wideAtomic .. =>
+  | .matrixScaled .. | .unpackFp8 .. | .wideAtomic .. =>
     return .unsupported
   | .setMode _ _ _ resolved => return bif resolved then .regs [] (.pc next) else .unsupported
   | .sdwa op dst a b place => do
@@ -794,6 +796,11 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     let addr ← readV addr
     return .memory .lgkm (.tload target dst addr offset)
       [.full low high, .aligned low high addr offset 8]
+  | .dsReadTr8 target dst addr offset => do
+    let (low, high) ← execMask
+    let addr ← readV addr
+    return .memory .lgkm (.bload target dst addr offset)
+      [.full low high, .aligned low high addr offset 8]
   | .dsBpermute dst addr src offset => do
     let (low, high) ← execMask
     let addr ← readV addr
@@ -1018,6 +1025,11 @@ def SymOp.complete (view : View) : SymOp → SymM Unit
     let all ← lit 1
     let lower ← node (.readTransposed target view.lds delta false) [offset]
     let upper ← node (.readTransposed target view.lds delta true) [offset]
+    applyAll [.v dst all lower, .v (dst + 1) all upper]
+  | .bload target dst offset delta => do
+    let all ← lit 1
+    let lower ← node (.readBytes target view.lds delta false) [offset]
+    let upper ← node (.readBytes target view.lds delta true) [offset]
     applyAll [.v dst all lower, .v (dst + 1) all upper]
   | .nload form dst low high address delta old => do
     let mask ← node .laneBit [low, high]

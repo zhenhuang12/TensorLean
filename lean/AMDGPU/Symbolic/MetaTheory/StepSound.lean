@@ -429,7 +429,7 @@ theorem SymOp.denote_congr {env : Env} {G G' : Graph} {op : SymOp}
     simp only [SymOp.ids, List.mem_cons, forall_eq_or_imp] at h
     simp only [SymOp.denote, laneWords_congr h.1 h.2.1 h.2.2.1 h.2.2.2, laneMask, h.1, h.2.1, h.2.2.1,
       Address.byte?_congr h.2.2.2]
-  | sload | tload =>
+  | sload | tload | bload =>
     simp only [SymOp.ids, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp,
       forall_eq] at h
     simp only [SymOp.denote, laneMask, h]
@@ -1459,6 +1459,30 @@ theorem dsReadTr16_effect (target : Target) (dst : VReg) (addr : VReg) (offset :
       simp only [Regs.exec, Fin.getElem_fin, Vector.getElem_ofFn, ones, BitVec.getLsbD_allOnes,
         lane.isLt, decide_true]
     simp only [Instr.effect]
+    rw [ite_eq_left ⟨full, fun lane => by simpa using aligned lane (on lane)⟩]
+    simp only [SymOp.denote, ha.eq]
+
+theorem dsReadTr8_effect (target : Target) (dst : VReg) (addr : VReg) (offset : Nat) (next : Nat) :
+    EffectSound env r G (.dsReadTr8 target dst addr offset) next := by
+  refine .bind execMask_runs fun _ mask _ h => ?_
+  obtain ⟨low, high⟩ := h
+  refine .bind (readV_runs _) fun _ address _ ha => .pure fun G' _ => ?_
+  have exec : ExecIs env r G' mask.1 mask.2 := ⟨low.mono (by extends), high.mono (by extends)⟩
+  have ha : Denotes env G' address _ := ha.mono (by extends)
+  refine .memory ⟨?_, ?_, rfl⟩ ?_ ?_
+  · simp [SymOp.ids, ha.bound]
+  · simp [SymOp.scalars]
+  · simp [ChecksIn, Check.ids, exec.low.bound, exec.high.bound, ha.bound]
+  · intro holds
+    have full := exec.full (holds _ (by simp))
+    have aligned := holds (.aligned mask.1 mask.2 address offset 8) (by simp)
+    simp only [Check.Holds, exec.mask, ha.eq] at aligned
+    have on : ∀ lane : Fin 64, r.exec[lane] = true := by
+      intro lane
+      have ones : r.pair execReg = BitVec.allOnes 64 := beq_iff_eq.mp full
+      simp only [Regs.exec, Fin.getElem_fin, Vector.getElem_ofFn, ones, BitVec.getLsbD_allOnes,
+        lane.isLt, decide_true]
+    simp only [Instr.effect, Instr.byteLoad?]
     rw [ite_eq_left ⟨full, fun lane => by simpa using aligned lane (on lane)⟩]
     simp only [SymOp.denote, ha.eq]
 

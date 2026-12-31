@@ -44,6 +44,31 @@ theorem tiled_descriptor_expected : TiledDescriptorExpected := rfl
 
 theorem shared_descriptor_expected : SharedDescriptorExpected := rfl
 
+theorem private_descriptor_expected : PrivateDescriptorExpected := ⟨fun _ => ⟨rfl, rfl⟩, rfl, rfl⟩
+
+theorem private_expected : PrivateExpected := by
+  intro build privateBytes L before
+  refine ⟨?_, rfl, fun _ => ⟨Iff.rfl, Iff.rfl⟩, fun firmware entry memory waves start starts => ?_⟩
+  · constructor <;> exact fun held =>
+      { held with
+        legal := { held.legal with }
+        placed := fun sizes state input holds layout given =>
+          { held.placed sizes state input holds layout given with } }
+  · exact { starts with
+      wave := fun group index =>
+        { starts.wave group index with scratch := fun positive => absurd positive (Nat.lt_irrefl 0) } }
+
+theorem private_verified_expected : PrivateVerifiedExpected := by
+  intro build privateBytes target program entry verified
+  have same := private_expected build privateBytes
+  obtain ⟨L, before, pre⟩ := verified.satisfiable
+  exact {
+    supported := verified.supported
+    satisfiable := ⟨L, before, (same L before).1.mpr pre⟩
+    correct := fun firmware L before pre waves start starts =>
+      verified.correct firmware L before ((same L before).1.mp pre) waves start
+        ((same L before).2.2.2 firmware entry before start starts) }
+
 theorem supported_expected : SupportedExpected :=
   fun _ 𝕜 _ _ _ sizes => AttnFwd.supported_expected 𝕜 sizes
 

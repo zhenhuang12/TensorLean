@@ -52,7 +52,8 @@ def depth : Nat := 40
 def ldsNodes : List Event → List Id
   | [] => []
   | .access _ (.vload _ _ _ (.lds offset) _) :: rest | .access _ (.store _ _ (.lds offset) _) :: rest
-  | .access _ (.tload _ _ offset _) :: rest | .check (.aligned _ _ offset _ _) :: rest =>
+  | .access _ (.tload _ _ offset _) :: rest | .access _ (.bload _ _ offset _) :: rest
+  | .check (.aligned _ _ offset _ _) :: rest =>
     let others := ldsNodes rest
     bif others.any (·.beq offset) then others else offset :: others
   | _ :: rest => ldsNodes rest

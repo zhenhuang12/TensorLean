@@ -41,9 +41,26 @@ def Graph.chainOk (G : Graph) (target : AMDGPU.Target) (reg : Nat) (steps : Nat 
         G.chainOk target reg steps base count prev))
     | _ => false
 
+/-- `chainOk` for products over 32 x 32 x 8, which gfx942 has. -/
+def Graph.shortChainOk (G : Graph) (target : AMDGPU.Target) (reg : Nat) (steps : Nat → FactorIds) (base : Id) :
+    Nat → Id → Bool
+  | 0, id => id.beq base
+  | count + 1, id => match G.get id with
+    | some ⟨.mfma target' .m32x32x8 reg', [a0, a1, b0, b1, prev]⟩ =>
+      decide (target' = target) && (reg'.beq reg && (decide (steps count = ([a0, a1], [b0, b1])) &&
+        G.shortChainOk target reg steps base count prev))
+    | _ => false
+
 /-- Factor `k` of a row or a column that registers `ids` hold, as `MfmaShape.factor` lays it out. -/
 def Graph.half (G : Graph) (env : Env) (ids : List Id) (line k : Nat) : Half :=
   (G.value env (ids.getD (k % 8 / 2) 0) (Fin.ofNat 64 (line + 32 * (k / 8)))).extractLsb' (16 * (k % 8 % 2)) 16
+
+/-- Factor `k` of the 8 in a row or a column that two registers `ids` hold. -/
+def Graph.shortHalf (G : Graph) (env : Env) (ids : List Id) (line k : Nat) : Half :=
+  (G.value env (ids.getD (k % 4 / 2) 0) (Fin.ofNat 64 (line + 32 * (k / 4)))).extractLsb' (16 * (k % 4 % 2)) 16
+
+def Graph.shortPairs (G : Graph) (env : Env) (step : FactorIds) (row column : Nat) : List (Half × Half) :=
+  (List.range 8).map fun k => (G.shortHalf env step.1 row k, G.shortHalf env step.2 column k)
 
 /-- The factors of one element in one step. -/
 def Graph.pairs (G : Graph) (env : Env) (step : FactorIds) (row column : Nat) : List (Half × Half) :=

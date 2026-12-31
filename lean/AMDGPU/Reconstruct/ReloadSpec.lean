@@ -1,8 +1,9 @@
 import AMDGPU.Reconstruct.Plan
+import AMDGPU.Semantics.MachineReloadSpec
 
 /-!
-Expected rule of a plan for a scratch load that is issued while earlier scratch loads of the same registers are
-outstanding. The machine side is `Semantics/MachineScratchSpec.lean`.
+Expected rule of a plan for a load that is issued while earlier loads of the same registers are outstanding. The
+machine side is `Semantics/MachineReloadSpec.lean` and `Semantics/MachineScratchSpec.lean`.
 -/
 
 namespace AMDGPU.Plan
@@ -30,5 +31,21 @@ def ReloadLimitsExpected : Prop :=
     (i : Fin waves) (x y : Point) (count dst slot size : Nat),
     program x.pc = some (.scratchLoad count dst slot, size) →
     (∃ op ∈ x.lgkm, op.hazard (.scratchLoad count dst slot) = true) → ¬P.Next program access g i x y
+
+/-- The steps of a plan that issue a load from scratch or global memory, exactly. An outstanding operation may write
+a register that the load writes only if it is a load of the same kind in `VM_CNT`. No outstanding operation may write
+one that the load reads. The load must be allowed, and it may read only bytes whose value the plan knows. -/
+def LoadStepExpected : Prop :=
+  ∀ (Group : Type) (waves : Nat) (P : Plan Group waves) (program : Program) (access : Access) (g : Group)
+    (i : Fin waves) (x y : Point) (instr : Instr) (size : Nat) (op : Pending),
+    (∃ old, Machine.SameLoad old instr) → x.finished = false → program x.pc = some (instr, size) →
+    instr.effect x.regs (x.pc + size) = .memory .vm op →
+    (P.Next program access g i x y ↔
+      (∀ old ∈ x.vm ++ x.lgkm, (∀ reg ∈ old.sregs, reg ∉ instr.sregs) ∧ ∀ reg ∈ old.vregs, reg ∉ instr.vreads) ∧
+      (∀ old ∈ x.vm, ∀ reg ∈ old.vregs, reg ∈ instr.vwrites → Machine.SameLoad old instr) ∧
+      (∀ old ∈ x.lgkm, ∀ reg ∈ old.vregs, reg ∉ instr.vwrites) ∧
+      op.Allowed access ∧
+      (∀ entry ∈ op.reads, ∀ k < op.size, P.Readable g i x op entry.1 (entry.2 + k)) ∧
+      y = P.push g x .vm op (x.pc + size))
 
 end AMDGPU.Plan

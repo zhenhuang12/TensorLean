@@ -62,6 +62,58 @@ theorem scan_sound : ∀ {uses : List (Use waves)} {written read : Nat}, scan us
           rw [Nat.testBit_or, Bool.or_eq_false_iff] at this
           exact this.1
 
+theorem bits_disjoint {a b : Nat} (free : ∀ byte, ¬(a.testBit byte = true ∧ b.testBit byte = true)) :
+    (a &&& b).beq 0 = true := by
+  refine Nat.beq_eq.mpr (Nat.eq_of_testBit_eq fun byte => ?_)
+  have := free byte
+  rw [Nat.testBit_and, Nat.zero_testBit]
+  cases left : a.testBit byte <;> cases right : b.testBit byte <;> simp_all
+
+theorem scan_complete : ∀ {uses : List (Use waves)} {written read : Nat}, uses.Pairwise Apart →
+    (∀ use ∈ uses, ∀ byte, use.bytes.testBit byte = true →
+      written.testBit byte = false ∧ (use.writes = true → read.testBit byte = false)) →
+    scan uses written read = true
+  | [], _, _, _, _ => rfl
+  | use :: rest, written, read, apart, free => by
+    obtain ⟨here, apart⟩ := List.pairwise_cons.mp apart
+    have mine := free use List.mem_cons_self
+    have later := fun other member => free other (List.mem_cons_of_mem _ member)
+    rw [scan, Bool.and_eq_true]
+    refine ⟨bits_disjoint fun byte both => by simp [(mine byte both.2).1] at both, ?_⟩
+    cases kind : use.writes with
+    | true =>
+      refine Bool.and_eq_true_iff.mpr ⟨bits_disjoint fun byte both => by simp [(mine byte both.2).2 kind] at both, ?_⟩
+      refine scan_complete apart fun other member byte set => ⟨?_, (later other member byte set).2⟩
+      rw [Nat.testBit_or, (later other member byte set).1, Bool.false_or, Bool.eq_false_iff]
+      exact fun shared => here other member byte (by simp [kind]) ⟨shared, set⟩
+    | false =>
+      refine scan_complete apart fun other member byte set => ⟨(later other member byte set).1, fun writes => ?_⟩
+      rw [Nat.testBit_or, (later other member byte set).2 writes, Bool.false_or, Bool.eq_false_iff]
+      exact fun shared => here other member byte (by simp [writes]) ⟨shared, set⟩
+
+theorem live_iff (use : Use waves) (interval : Nat) :
+    use.live interval = true ↔ use.first ≤ interval ∧ interval ≤ use.last := by
+  simp [Use.live]
+
+theorem decision_expected : DecisionExpected := by
+  intro waves intervals uses
+  have scans (list : List (Use waves)) : scan list 0 0 = true ↔ list.Pairwise Apart :=
+    ⟨fun passed => (scan_sound passed).1, fun apart => scan_complete apart (by simp)⟩
+  simp only [check, List.all_eq_true, List.mem_range, scans]
+  simp only [List.pairwise_filter]
+  simp only [List.pairwise_iff_getElem]
+  constructor
+  · intro apart m n a b less foundA foundB interval small a₁ a₂ b₁ b₂ writes
+    obtain ⟨boundA, rfl⟩ := List.getElem?_eq_some_iff.mp foundA
+    obtain ⟨boundB, rfl⟩ := List.getElem?_eq_some_iff.mp foundB
+    exact fun byte => apart interval small m n boundA boundB less ((live_iff ..).mpr ⟨a₁, a₂⟩)
+      ((live_iff ..).mpr ⟨b₁, b₂⟩) byte (Bool.or_eq_true_iff.mpr writes)
+  · intro apart interval small m n boundA boundB less liveA liveB byte writes
+    have liveA := (live_iff ..).mp liveA
+    have liveB := (live_iff ..).mp liveB
+    exact apart m n _ _ less (List.getElem?_eq_getElem boundA) (List.getElem?_eq_getElem boundB) interval small
+      liveA.1 liveA.2 liveB.1 liveB.2 (Bool.or_eq_true_iff.mp writes) byte
+
 /-- An access that meets a writer of an interval is that writer. -/
 theorem writer_unique : ∀ {uses : List (Use waves)} {interval byte : Nat},
     (uses.filter (·.live interval)).Pairwise Apart → ∀ use ∈ uses, use.live interval = true →
