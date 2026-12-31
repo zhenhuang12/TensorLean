@@ -1,4 +1,6 @@
 import AMDGPU.Frontend.Decode
+import AMDGPU.Semantics.Atomic
+import AMDGPU.Semantics.Machine
 import AMDGPU.Semantics.WaitStates
 
 /-! Execute straight-line code of one wave with the modeled effects, for `isa_hardware.py`.
@@ -41,7 +43,7 @@ def startMemory : Space → Memory
   | .lds => fun _ => 0
 
 def finish (op : Pending) (regs : Regs) (memory : Space → Memory) : Regs × (Space → Memory) :=
-  (regs.setAll (op.regWrites memory), fun space => (memory space).writes (op.stores space))
+  (regs.setAll (op.regWrites memory), fun space => op.land (memory space) (op.written space))
 
 def ascending (pairs : List (Half × Half)) (addend : Word) : Word :=
   pairs.foldl (fun sum pair => F32.fma (F32.ofBf16 pair.1) (F32.ofBf16 pair.2) sum) addend
@@ -64,6 +66,9 @@ def execute : List (Instr × Nat) → (pc : Nat) → Regs → (Space → Memory)
     match effect instr regs next with
     | .regs writes _ => execute rest next (regs.setAll writes) memory
     | .memory _ op =>
+      let (regs, memory) := finish op regs memory
+      execute rest next regs memory
+    | .flat op =>
       let (regs, memory) := finish op regs memory
       execute rest next regs memory
     | .wait .. => execute rest next regs memory

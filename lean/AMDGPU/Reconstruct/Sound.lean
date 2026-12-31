@@ -10,7 +10,7 @@ namespace Plan
 variable {Group : Type} {waves : Nat} {P : Plan Group waves}
   {program : Program} {access : Access} {start : Machine Group waves} {path : Path Group waves}
 
-theorem Inv.no_fault (V : P.Valid program access start path) {interval n}
+theorem Inv.no_fault [Fintype Group] (V : P.Valid program access start path) {interval n}
     {m : Machine Group waves} (inv : Inv P path interval n m) (g : Group) (i : Fin waves) :
     ¬(m.wave g i).Faulty program access := by
   rintro ⟨running, fault⟩
@@ -43,37 +43,61 @@ theorem Inv.no_fault (V : P.Valid program access start path) {interval n}
     simp only [fetched fetch, w.effect_eq running clear, effect, or_false] at fault
     exact quiet clear fault
 
-theorem Inv.no_race (V : P.Valid program access start path) {interval n}
+/-- What an outstanding operation changes: an owned byte by a store, or an accumulated word by the
+atomic operation the plan has for it. -/
+theorem Inv.writes [Fintype Group] (V : P.Valid program access start path) {interval n}
+    {m : Machine Group waves} (inv : Inv P path interval n m) {g i op}
+    (member : op ∈ (m.wave g i).outstanding) {space byte} (writes : op.WritesAt space byte) :
+    (P.Plain space byte ∧ P.Owned g i (interval g) space byte) ∨
+      (¬P.Plain space byte ∧ op.isAtomic = true) := by
+  have w := inv.wave g i
+  have holds := w.holds V member
+  cases atomic : op.isAtomic with
+  | false =>
+    obtain ⟨entry, stored, low, high⟩ := writes
+    rw [(Pending.plain_land atomic).2] at stored
+    have owned := (holds.stores space entry stored (byte - entry.1) (by omega)).1
+    rw [Nat.add_sub_cancel' low] at owned
+    refine .inl ⟨?_, owned⟩
+    exact V.plain w.bound (V.outstanding_issued g i _ w.bound op
+      ((subset_outstanding w.vm w.lgkm.sublist).subset member)) (.inr ⟨entry, stored, low, high⟩)
+  | true => exact .inr ⟨holds.not_plain atomic writes, rfl⟩
+
+theorem Inv.no_race [Fintype Group] (V : P.Valid program access start path) {interval n}
     {m : Machine Group waves} (inv : Inv P path interval n m) : ¬m.Race := by
-  rintro ⟨g, i, h, j, different, a, ha, b, hb, space, byte, shared, ⟨entry, stored, low, high⟩, other⟩
-  have ownA := (((inv.wave g i).holds V ha).stores space entry stored (byte - entry.1) (by omega)).1
-  rw [Nat.add_sub_cancel' low] at ownA
-  -- The second wave cannot own the byte too.
-  have alone : ¬P.Owned h j (interval h) space byte := by
-    intro ownB
-    cases space with
-    | global => exact different (Option.some.inj (ownA.symm.trans ownB))
-    | lds =>
-      cases shared rfl
-      exact different (congrArg (Prod.mk g) (Option.some.inj (ownA.symm.trans ownB)))
-  rcases other with ⟨entry', stored', low', high'⟩ | ⟨entry', read, rfl, low', high'⟩
-  · have ownB := ((inv.wave h j).holds V hb).stores space entry' stored' (byte - entry'.1) (by omega)
-    rw [Nat.add_sub_cancel' low'] at ownB
-    exact alone ownB.1
-  · have fixed := (inv.wave h j).reads b hb entry' read (byte - entry'.2) (by omega)
-    rw [Nat.add_sub_cancel' low'] at fixed
-    rcases fixed with ⟨free, -⟩ | ⟨-, ownB, -⟩
-    · generalize entry'.1 = space at *
+  rintro ⟨g, i, h, j, different, a, ha, b, hb, space, byte, shared, writes, other, mixed⟩
+  rcases inv.writes V ha writes with ⟨plain, ownA⟩ | ⟨accumulated, atomic⟩
+  · -- The second wave cannot own the byte too.
+    have alone : ¬P.Owned h j (interval h) space byte := by
+      intro ownB
       cases space with
-      | global => exact Option.some_ne_none _ (ownA.symm.trans free)
+      | global => exact different (Option.some.inj (ownA.symm.trans ownB))
       | lds =>
         cases shared rfl
-        exact Option.some_ne_none _ (ownA.symm.trans free)
-    · exact alone ownB
+        exact different (congrArg (Prod.mk g) (Option.some.inj (ownA.symm.trans ownB)))
+    rcases other with ⟨entry', read, rfl, low', high'⟩ | writes'
+    · obtain ⟨-, fixed⟩ := (inv.wave h j).reads b hb entry' read (byte - entry'.2) (by omega)
+      rw [Nat.add_sub_cancel' low'] at fixed
+      rcases fixed with ⟨free, -⟩ | ⟨-, ownB, -⟩
+      · generalize entry'.1 = space at *
+        cases space with
+        | global => exact Option.some_ne_none _ (ownA.symm.trans free)
+        | lds =>
+          cases shared rfl
+          exact Option.some_ne_none _ (ownA.symm.trans free)
+      · exact alone ownB
+    · exact (inv.writes V hb writes').elim (alone ·.2) (·.1 plain)
+  · rcases other with ⟨entry', read, rfl, low', high'⟩ | writes'
+    · have plain := ((inv.wave h j).reads b hb entry' read (byte - entry'.2) (by omega)).1
+      rw [Nat.add_sub_cancel' low'] at plain
+      exact accumulated plain
+    · rcases inv.writes V hb writes' with ⟨plain, -⟩ | ⟨-, atomic'⟩
+      · exact accumulated plain
+      · exact mixed ⟨atomic, atomic'⟩
 
 variable [DecidableEq Group]
 
-theorem Inv.progress (V : P.Valid program access start path) {interval n}
+theorem Inv.progress [Fintype Group] (V : P.Valid program access start path) {interval n}
     {m : Machine Group waves} (inv : Inv P path interval n m) (unfinished : ¬m.Finished) :
     ∃ m', m.Step program m' := by
   -- An outstanding operation can always complete.
@@ -83,7 +107,8 @@ theorem Inv.progress (V : P.Valid program access start path) {interval n}
     | cons op rest => exact ⟨_, .completeVm g i hv (m.allows_coherent g op)⟩
     | nil =>
       cases hl : (m.wave g i).lgkm with
-      | cons op rest => exact ⟨_, .completeLgkm g i (before := []) hl (.inr (by simp)) (m.allows_coherent g op)⟩
+      | cons op rest =>
+        exact ⟨_, .completeLgkm g i (before := []) hl (.inr (by simp)) (m.allows_coherent g op)⟩
       | nil => simp [Wave.outstanding, hv, hl] at some
   simp only [Machine.Finished, not_forall] at unfinished
   obtain ⟨g, i, unfinished⟩ := unfinished
@@ -126,19 +151,34 @@ theorem Inv.progress (V : P.Valid program access start path) {interval n}
     exact ⟨_, .release g ⟨i, waiting⟩ fun j running => run ⟨j, running⟩⟩
 
 omit [DecidableEq Group] in
-theorem Inv.result (V : P.Valid program access start path) {interval n}
+theorem Inv.result [Fintype Group] (V : P.Valid program access start path) {interval n}
     {m : Machine Group waves} (inv : Inv P path interval n m) (finished : m.Finished) :
     m.global = P.globalEnd := by
   funext byte
-  rcases V.global_covered byte with same | ⟨g, i, op, member, entry, stored, low, high⟩
-  · exact (inv.global byte).elim (·.trans same.symm) id
+  by_cases plain : P.Plain .global byte
+  rotate_left
+  · obtain ⟨kind, sum⟩ := Option.ne_none_iff_exists'.mp plain
+    have aligned : byte / 4 * 4 % 4 = 0 := by omega
+    have nothing : ∀ g i, left path n m (byte / 4 * 4) g i = 0 := by
+      intro g i
+      have status := (inv.wave g i).status
+      rw [finished g i] at status
+      rw [left, status.2, status.1]
+      exact unlanded_done _ _
+    have word := inv.sum _ kind aligned sum
+    simp only [nothing, Finset.sum_const_zero, Multiset.foldl_zero] at word
+    have here := congrArg (wordByte · (byte % 4)) word
+    simp only [Memory.wordByte_read _ _ _ (show byte % 4 < 4 by omega)] at here
+    rwa [show byte / 4 * 4 + byte % 4 = byte by omega] at here
+  rcases V.global_covered byte plain with same | ⟨g, i, op, member, entry, stored, low, high⟩
+  · exact (inv.global byte plain).elim (·.trans same.symm) id
   · have w := inv.wave g i
     have status := w.status
     rw [finished g i] at status
     rw [← status.1] at member
     rcases w.landed .global (.inl rfl) op member with h | h
     · rw [status.2] at h; simp at h
-    · exact (h entry stored byte low high).1
+    · exact (h entry stored byte low high).2.1
 
 theorem Valid.correct [Fintype Group] (V : P.Valid program access start path) :
     start.Correct program access P.globalEnd (total path (fun _ _ => 0) start) where

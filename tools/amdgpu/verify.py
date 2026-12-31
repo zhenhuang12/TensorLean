@@ -50,7 +50,7 @@ LEGACY_MANIFESTS = {
 }
 
 
-def run(command, cwd=ROOT, env=None):
+def run(command, cwd=ROOT, env=None, *, stderr=subprocess.STDOUT):
     result = subprocess.run(
         command,
         cwd=cwd,
@@ -58,7 +58,7 @@ def run(command, cwd=ROOT, env=None):
         text=True,
         check=False,
         stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
+        stderr=stderr,
     )
     if result.returncode:
         raise RuntimeError(
@@ -772,7 +772,11 @@ def check_inventory(target, proofs, report):
     run([sys.executable, LINT / "isa.py"])
     run([sys.executable, LINT / "layout.py", "--proofs", proofs])
     inventory = json.loads(
-        run([sys.executable, LINT / "coverage.py", "--proofs", proofs, "--json"])
+        # Warnings go to the terminal, so that only the inventory is parsed.
+        run(
+            [sys.executable, LINT / "coverage.py", "--proofs", proofs, "--json"],
+            stderr=None,
+        )
     )
     report["baseline"] = inventory["baseline"]
     report["coverage"] = inventory["targets"][target]
