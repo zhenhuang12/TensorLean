@@ -12,9 +12,6 @@ A program without such a structure is an error that names the branch.
 
 namespace AMDGPU.Frontend
 
-/-- A decoded program: one entry for each word, as `Decode.code` returns it. -/
-abbrev Table := List (Option (Instr × Nat))
-
 /-- Execution always continues with the next instruction. -/
 def isPlain : Instr → Bool
   | .endpgm | .branch _ | .cbranch .. => false

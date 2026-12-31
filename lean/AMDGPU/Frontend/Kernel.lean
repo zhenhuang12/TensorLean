@@ -1,6 +1,7 @@
 import AMDGPU.Frontend.Decode
 import AMDGPU.Frontend.Descriptor
 import AMDGPU.Frontend.Metadata
+import AMDGPU.Frontend.Registers
 
 /-!
 A kernel of a captured code object: from the bytes of the file to the words, the descriptor, the
@@ -32,7 +33,7 @@ def target (k : Kernel) : Target := k.id.target
 def params (k : Kernel) : List Param := k.metadata.params
 
 /-- The instruction table: one entry for each word, empty inside an instruction. -/
-def code (k : Kernel) : Result (List (Option (Instr × Nat))) := Decode.code k.target k.words
+def code (k : Kernel) : Result Table := Decode.code k.target k.words
 
 /-- First instruction, in words from the symbol, for firmware that does not preload arguments. -/
 def plainEntry (_ : Kernel) : Nat := 0
@@ -43,9 +44,11 @@ def preloadedEntry (k : Kernel) : Nat := if k.descriptor.preloadWords = 0 then 0
 /-- The distinct entry points. -/
 def entryPoints (k : Kernel) : List Nat := [k.plainEntry, k.preloadedEntry].eraseDups
 
-/-- The table, provided that each entry point is the start of an instruction. -/
-def checkedCode (k : Kernel) : Result (List (Option (Instr × Nat))) := do
+/-- The table, provided that its registers are allocated and that each entry point is the start of an
+instruction. -/
+def checkedCode (k : Kernel) : Result Table := do
   let entries ← k.code
+  checkRegisters k.descriptor.registers k.descriptor.privateBytes entries.length entries
   k.entryPoints.forM fun pc =>
     require ((Decode.program entries pc).isSome) s!"word {pc}: entry point inside an instruction"
   return entries
@@ -100,7 +103,8 @@ def kernel (file : File) (name : String) : Result Kernel := do
   requireEqual "wavefront size" (start + 57) id.target.lanes metadata.waveSize
   require (descriptor.dynamicStack == metadata.dynamicStack)
     s!"byte {start + 57}: descriptor and metadata disagree about a dynamic stack"
-  require (metadata.sgprs ≤ descriptor.sgprs && metadata.vgprs ≤ descriptor.vgprs)
+  require (metadata.sgprs ≤ descriptor.registers.sgprs &&
+      metadata.vgprs ≤ descriptor.registers.vgprs)
     s!"byte {start + 48}: fewer registers allocated than the metadata requires"
   return { name, id, descriptor, descriptorWords := descriptorFile.words, metadata
            address := function.address, offset, words := (← file.slice offset size).words }

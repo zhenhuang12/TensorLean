@@ -205,6 +205,26 @@ def check_capture(directory, target):
     return data
 
 
+def launch_descriptor(directory, launch):
+    """The 64-byte kernel descriptor of a launch as one little-endian number."""
+    binary = (directory / launch["code_object_sha256"] / "kernel.hsaco").read_bytes()
+    _, (_, descriptor) = kernel_symbols(binary, launch["symbol"])
+    return int.from_bytes(descriptor, "little")
+
+
+# Name and lowest bit in the descriptor of each mode the semantics fix.
+DESCRIPTOR_MODES = [
+    ("TG_SPLIT", 352 + 16),
+    ("FLOAT_ROUND_MODE_32", 384 + 12),
+    ("FLOAT_ROUND_MODE_16_64", 384 + 14),
+    ("FLOAT_DENORM_MODE_32", 384 + 16),
+    ("FLOAT_DENORM_MODE_16_64", 384 + 18),
+    ("ENABLE_DX10_CLAMP", 384 + 21),
+    ("ENABLE_IEEE_MODE", 384 + 23),
+    ("FP16_OVFL", 384 + 26),
+]
+
+
 def launch_checks(target, directory=None):
     with tempfile.TemporaryDirectory(prefix="tensorlean-launch-", dir="/tmp") as temp:
         if directory is None:
@@ -224,6 +244,7 @@ def launch_checks(target, directory=None):
         names = []
         for i, launch in enumerate(data["launches"]):
             abi = launch["abi"]
+            descriptor = launch_descriptor(directory, launch)
             args = ", ".join(f"⟨{offset}, {size}⟩" for offset, size in abi["args"])
             fields = [
                 launch["elf_flags"],
@@ -233,6 +254,7 @@ def launch_checks(target, directory=None):
                 abi["entry_pc"],
                 abi["code_bytes"],
                 abi["kernarg_bytes"],
+                descriptor,
             ]
             values = ", ".join(str(n) for n in fields)
             name = f"launch_{i}"
@@ -249,6 +271,14 @@ def launch_checks(target, directory=None):
                     f"example : check .{target} {{d{i} with args := [⟨0, 8⟩, ⟨4, 8⟩]}} = false := by decide",
                     f"#print axioms {name}",
                 ]
+            )
+            # Flipping the lowest bit of a mode field gives a value that is not covered, and
+            # clearing the VGPR count leaves ACCUM_OFFSET past the allocation.
+            wrong = {field: descriptor ^ 1 << low for field, low in DESCRIPTOR_MODES}
+            wrong["VGPR count"] = descriptor & ~(63 << 384)
+            declarations.extend(
+                f"example : check .{target} {{d{i} with bits := {bits}}} = false := by decide -- {field}"
+                for field, bits in wrong.items()
             )
         check = Path(temp) / "LaunchAudit.lean"
         check.write_text("\n".join(declarations) + "\n")
@@ -279,6 +309,8 @@ def launch_checks(target, directory=None):
                 "entryPC",
                 "kernargBytes",
                 "overlapping args",
+                "VGPR count",
+                *[field for field, _ in DESCRIPTOR_MODES],
             ],
             "lean": version,
             "axioms": result.strip(),
