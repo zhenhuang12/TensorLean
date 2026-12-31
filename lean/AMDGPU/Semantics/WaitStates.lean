@@ -26,6 +26,9 @@ def matrix? : Instr → Option MatrixUse
   | .matrix _ form dst a b c =>
     some ⟨form.format = .f32, form.passes, dst, form.outputRegs,
       block a form.inputRegs ++ block b form.inputRegs, c⟩
+  | .matrixScaled _ form dst a b c scaleA scaleB =>
+    some ⟨form.format = .f32, form.passes, dst, form.outputRegs,
+      scaleA.1 :: scaleB.1 :: (block a form.inputRegs ++ block b form.inputRegs), c⟩
   | _ => none
 
 /-- Vector ALU instructions, which include lane moves and matrix products. -/
@@ -35,16 +38,22 @@ def isValu : Instr → Bool
   | .pkFma .. | .pkSel2 .. | .pkSelFma .. | .pkMov .. | .approx .. | .divScale .. | .divFmas ..
   | .divFixup .. | .madU64 .. | .madI64 .. | .mbcnt .. | .addCarry .. | .shift64 ..
   | .permlane32Swap .. | .permlane16Swap .. | .vmov64 .. | .lshlAdd64 .. | .vcmp64 .. | .vcmpSign ..
+  | .f64 .. | .f64Scale .. | .f64Fmas .. | .cvtF32F64 .. | .cvtF64F32 .. | .vcmpLtF64 ..
   | .flush .. | .flushCompare .. | .flushPacked .. | .flushScale .. | .flushFmas ..
-  | .sdwa .. | .cndmaskSdwa .. | .movDppRows .. | .madConst .. | .mfma .. | .matrix .. => true
+  | .sdwa .. | .cndmaskSdwa .. | .movDppRows .. | .madConst .. | .mfma .. | .matrix .. | .matrixScaled ..
+  | .packFp8 .. | .unpackFp8 .. => true
   | _ => false
 
 def setsMode : Instr → Bool
   | .setMode .. => true
   | _ => false
 
+def loadsLds : Instr → Bool
+  | .ldsLoad .. => true
+  | _ => false
+
 def isTrans : Instr → Bool
-  | .approx .. => true
+  | .approx .. | .f64 _ .rcp .. => true
   | _ => false
 
 def meets (a b : List Nat) : Bool := a.any (b.contains ·)
@@ -52,8 +61,9 @@ def meets (a b : List Nat) : Bool := a.any (b.contains ·)
 def when (condition : Bool) (states : Nat) : Nat := if condition then states else 0
 
 /-- Vector registers a buffer, global, flat or scratch store of more than 64 bits reads as data. The rule
-exempts buffer stores with an SGPR offset, which the decoder rejects. -/
+exempts buffer stores with an SGPR offset. -/
 def wideStoreData : Instr → List VReg
+  | .store _ _ (.bufferBase _ _ _ (.reg _) _) => []
   | .bufferStores count src _ _ _ | .store count src _ | .scratchStore count src _ =>
     if 3 ≤ count then block src count else []
   | _ => []
@@ -61,6 +71,7 @@ def wideStoreData : Instr → List VReg
 /-- Results that SDWA or OP_SEL moves within the register. -/
 def movesResult : Instr → Bool
   | .sdwa _ _ _ _ place => place != .word
+  | .packFp8 _ _ upper _ _ _ _ => upper
   | _ => false
 
 /-- Table 11. -/
@@ -76,8 +87,8 @@ def scalarRules (first second : Instr) : Nat :=
     | .readlane _ src lane =>
       max (when (vgprs.contains src) 1) (when (meets sgprs (ssrcRegs lane)) 4)
     | .writelane _ _ lane => when (meets sgprs (ssrcRegs lane)) 4
-    | .divFmas .. | .flushFmas .. => when (meets sgprs vcc) 4
-    | .bufferLoad .. | .bufferStore .. | .bufferStores .. | .load .. | .store .. | .narrowLoad ..
+    | .divFmas .. | .flushFmas .. | .f64Fmas .. => when (meets sgprs vcc) 4
+    | .bufferLoad .. | .ldsLoad .. | .bufferStore .. | .bufferStores .. | .load .. | .store .. | .narrowLoad ..
     | .narrowStore .. | .atomic .. => when (meets sgprs second.soperands) 5
     -- `S_SETREG` after `S_SETREG` of the same register.
     | .setMode .. => when first.setsMode 2
@@ -85,9 +96,11 @@ def scalarRules (first second : Instr) : Nat :=
     | _ => 0
   let constant := when (second.isValu && meets sgprs second.soperands) 2
   let trans := when (first.isTrans && second.isValu && !second.isTrans && meets vgprs second.vreads) 1
+  -- A SALU write of `M0` before a load into LDS.
+  let lds := when (!first.isValu && first.swrites.contains m0Reg && second.loadsLds) 1
   let moved := when (first.movesResult && second.isValu && meets vgprs second.vreads) 1
   let storeData := when (meets first.wideStoreData second.vwrites) (if second.isValu then 2 else 1)
-  [bySecond, constant, trans, moved, storeData].foldl max 0
+  [bySecond, constant, trans, lds, moved, storeData].foldl max 0
 
 /-- States before another instruction may use a result. -/
 def matrixResultStates (target : Target) (first : MatrixUse) : Nat :=
@@ -133,15 +146,18 @@ def matrixRules (target : Target) (first second : Instr) : Nat :=
 def requiredStates (target : Target) (first second : Instr) : Nat :=
   max (first.scalarRules second) (matrixRules target first second)
 
-/-- The largest requirement, for binary32 products of 16 passes. -/
-def maxStates : Nat := 18
+/-- The largest requirement, for 8-bit products of 16 passes. -/
+def maxStates : Nat := 20
 
 theorem requiredStates_le (target : Target) (first second : Instr) :
     requiredStates target first second ≤ maxStates := by
   have choose : ∀ condition states, when condition states ≤ states := by
     intro condition states; unfold when; split <;> omega
+  have products : ∀ form : MatrixForm, form.passes ≤ 16 := by
+    rintro ⟨format, large, deep, _⟩
+    cases format <;> cases large <;> cases deep <;> simp [MatrixForm.passes]
   have passes : ∀ (instr : Instr) use, instr.matrix? = some use →
-      use.passes ≤ if use.single then 16 else 8 := by
+      use.passes ≤ 16 := by
     intro instr use found
     cases instr <;> simp only [matrix?, reduceCtorEq, Option.some.injEq] at found
     · rename_i shape _ _ _ _
@@ -149,11 +165,13 @@ theorem requiredStates_le (target : Target) (first second : Instr) :
       cases shape <;> simp [MfmaShape.passes]
     · rename_i form _ _ _ _
       subst found
-      rcases form with ⟨format, large, deep⟩
-      cases format <;> cases large <;> simp [MatrixForm.passes]
+      exact products form
+    · rename_i form _ _ _ _ _ _
+      subst found
+      exact products form
   refine Nat.max_le.mpr ⟨?_, ?_⟩
   · simp only [scalarRules, List.foldl_cons, List.foldl_nil, Nat.max_le, maxStates]
-    refine ⟨⟨⟨⟨⟨by omega, ?_⟩, (choose _ _).trans (by omega)⟩, (choose _ _).trans (by omega)⟩,
+    refine ⟨⟨⟨⟨⟨⟨by omega, ?_⟩, (choose _ _).trans (by omega)⟩, (choose _ _).trans (by omega)⟩, (choose _ _).trans (by omega)⟩,
       (choose _ _).trans (by omega)⟩,
       (choose _ _).trans (by split <;> omega)⟩
     split <;>
@@ -165,18 +183,17 @@ theorem requiredStates_le (target : Target) (first second : Instr) :
     split
     · rename_i product found
       have bound := passes first product found
-      have result : matrixResultStates target product ≤ 18 := by
+      have result : matrixResultStates target product ≤ 20 := by
         unfold matrixResultStates
         cases target <;> cases single : product.single <;> simp_all <;> omega
       dsimp only
       split
       · rename_i next _
-        have addend : matrixAddendStates target product next ≤ 18 := by
+        have addend : matrixAddendStates target product next ≤ 20 := by
           unfold matrixAddendStates
           split <;> simp_all <;> omega
         exact Nat.max_le.mpr ⟨(choose _ _).trans result, (choose _ _).trans addend⟩
       · refine Nat.max_le.mpr ⟨(choose _ _).trans result, (choose _ _).trans ?_⟩
-        have : product.passes ≤ 16 := by split at bound <;> omega
         simp only [maxStates]
         omega
     · exact (choose _ _).trans (by simp only [maxStates]; omega)

@@ -11,8 +11,8 @@ import Std.Data.HashMap
 The input file names the target, then alternates `case <words>` and `wave <words>` lines. A wave line
 holds `v40` to `v47` of lane 0, of lane 1 and so on. Each wave prints `v48` to `v63` in the same order.
 Global memory from `region` holds the values the device probe stores there, and LDS holds zeros. Every
-memory operation completes when it is issued. A matrix product follows `alignedDot` or `matrixDot`, and a
-transposing load `transposedItem`. -/
+memory operation completes when it is issued. A matrix product follows `alignedDot` or `matrixDot`, and products with scales `scaledDot`, and
+transposing loads `transposedItem` and `transposedByte`. -/
 
 open AMDGPU
 
@@ -72,8 +72,37 @@ def landed (op : Pending) (space : Space) (old : Memory) : Stored :=
   | .global => global.memory
   | .lds => lds.memory
 
+/-- Registers in tables, so that a read does not run through all earlier writes. -/
+structure Registers where
+  scalars : Std.HashMap SReg Word
+  vectors : Std.HashMap VReg (Lanes Word)
+  scc : Bool
+
+namespace Registers
+
+def read (r : Registers) : Regs where
+  sgpr index := r.scalars.getD index 0
+  vgpr index := r.vectors.getD index (Vector.replicate 64 0)
+  scc := r.scc
+
+/-- `Regs.setAll`. -/
+def setAll (r : Registers) (writes : List RegWrite) : Registers :=
+  writes.foldl (fun r write => match write with
+    | .s dst value => { r with scalars := r.scalars.insert dst value }
+    | .v dst mask value =>
+      { r with vectors := r.vectors.insert dst (mergeLanes mask value (r.read.vgpr dst)) }
+    | .scc value => { r with scc := value }) r
+
+def start (input : Array Word) : Registers :=
+  let regs := startRegs input
+  { scalars := .ofList ((List.range 128).map fun index => (index, regs.sgpr index))
+    vectors := .ofList ((List.range 128).map fun index => (index, regs.vgpr index))
+    scc := regs.scc }
+
+end Registers
+
 /-- Complete an operation with its lanes in ascending order. -/
-def finish (op : Pending) (regs : Regs) (memory : Space → Memory) : Regs × (Space → Memory) :=
+def finish (op : Pending) (regs : Registers) (memory : Space → Memory) : Registers × (Space → Memory) :=
   match op with
   | .lanewise atomic =>
     -- The result of `op.regWrites` and `op.land`, with one pass over the lanes.
@@ -90,6 +119,15 @@ def finish (op : Pending) (regs : Regs) (memory : Space → Memory) : Regs × (S
     let global := landed op .global (memory .global)
     let lds := landed op .lds (memory .lds)
     (regs.setAll (op.regWrites memory), select global lds)
+
+/-- LDS after a transfer from global memory. -/
+def transferred (transfer : Transfer) (memory : Space → Memory) : Stored :=
+  let bytes := transfer.words.flatMap fun (reads, writes) => (List.finRange 64).flatMap fun lane =>
+    if transfer.mask[lane] then
+      let value := (reads[lane].map (memory .global).read).getD 0
+      (List.range 4).map fun k => (writes[lane] + k, value.extractLsb' (8 * k) 8)
+    else []
+  tabulate (memory .lds) bytes
 
 /-- `Instr.effect`, with `alignedDot`, `matrixDot` and `transposedItem` in place of what the manual leaves open. -/
 def effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
@@ -111,27 +149,46 @@ def effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
         (form.result (matrixDot target target.small form.format) (r.block a form.inputRegs) (r.block b form.inputRegs)
           addend reg)) next
     else .fault
+  | .matrixScaled target form dst a b c scaleA scaleB =>
+    let addend : Nat → Lanes Word := match c with
+      | .inl first => r.block first form.outputRegs
+      | .inr value => fun _ => Vector.replicate 64 value
+    if r.full then
+      .regs ((List.range form.outputRegs).map fun reg => .v (dst + reg) Pending.allLanes
+        (form.scaledResult (scaledDot target target.small form.format) (r.block a form.inputRegs)
+          (r.block b form.inputRegs) addend (r.vgpr scaleA.1, scaleA.2) (r.vgpr scaleB.1, scaleB.2) reg)) next
+    else .fault
   | .dsReadTr16 .. =>
     match instr.effect r next with
     | .memory counter (.tload dst addresses _) => .memory counter (.tload dst addresses transposedItem)
     | other => other
   | _ => instr.effect r next
 
-def execute : List (Instr × Nat) → (pc : Nat) → Regs → (Space → Memory) → Except String Regs
-  | [], _, regs, _ => .ok regs
-  | (instr, size) :: rest, pc, regs, memory =>
-    let next := pc + size
-    match effect instr regs next with
-    | .regs writes _ => execute rest next (regs.setAll writes) memory
-    | .memory _ op =>
-      let (regs, memory) := finish op regs memory
-      execute rest next regs memory
-    | .flat op =>
-      let (regs, memory) := finish op regs memory
-      execute rest next regs memory
-    | .wait .. => execute rest next regs memory
-    | .barrier | .exit => .error s!"word {pc}: not straight-line code"
-    | .fault => .error s!"word {pc}: fault"
+def execute (code : Array (Option (Instr × Nat))) :
+    (fuel pc : Nat) → Registers → (Space → Memory) → Except String Regs
+  | 0, pc, _, _ => .error s!"word {pc}: too many instructions"
+  | fuel + 1, pc, regs, memory =>
+    if pc = code.size then .ok regs.read
+    else match code[pc]?.join with
+    | none => .error s!"word {pc}: no instruction"
+    | some (instr, size) =>
+      let next := pc + size
+      if let some transfer := instr.transfer? regs.read then
+        execute code fuel next regs fun space => match space with
+          | .global => memory .global
+          | .lds => (transferred transfer memory).memory
+      else if let some load := instr.byteLoad? regs.read then
+        let load := { load with source := transposedByte }
+        execute code fuel next (regs.setAll [.v load.dst Pending.allLanes (load.register (memory .lds) false),
+          .v (load.dst + 1) Pending.allLanes (load.register (memory .lds) true)]) memory
+      else match effect instr regs.read next with
+      | .regs writes target => execute code fuel target (regs.setAll writes) memory
+      | .memory _ op | .flat op =>
+        let (regs, memory) := finish op regs memory
+        execute code fuel next regs memory
+      | .wait .. => execute code fuel next regs memory
+      | .barrier | .exit => .error s!"word {pc}: not the code of one wave"
+      | .fault => .error s!"word {pc}: fault"
 
 def hex (word : Word) : String := String.ofList (Nat.toDigits 16 word.toNat)
 
@@ -142,19 +199,20 @@ def main : List String → IO UInt32
       | some "gfx950" => pure .gfx950
       | some "gfx942" => pure .gfx942
       | _ => throw (.userError "the first line must name the target")
-    let mut code : List (Instr × Nat) := []
+    let mut code : Array (Option (Instr × Nat)) := #[]
     for line in lines.drop 1 do
       match fields line with
       | "case" :: words =>
         match Decode.codeInMode target Decode.Mode.standard (words.map hexadecimal) with
         | .ok entries =>
-          code := entries.filterMap id
-          unless Instr.wellSpaced target (code.map Prod.fst) do
-            throw (.userError s!"missing wait states in {line}")
+          code := entries.toArray
+          let unspaced := Instr.unspaced target (Decode.program entries) entries.length
+          unless unspaced = [] do
+            throw (.userError s!"missing wait states at {repr unspaced} in {line}")
         | .error message => throw (.userError s!"{message} in {line}")
       | "wave" :: words =>
         let input := (words.map fun word => BitVec.ofNat 32 (hexadecimal word)).toArray
-        match execute code 0 (startRegs input) startMemory with
+        match execute code 100000 0 (.start input) startMemory with
         | .error message => IO.println s!"error: {message}"
         | .ok regs =>
           let registers := Array.ofFn fun index : Fin 16 => regs.vgpr (48 + index.val)
