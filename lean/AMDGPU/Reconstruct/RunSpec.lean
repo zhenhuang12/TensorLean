@@ -30,6 +30,19 @@ def NextUniqueExpected : Prop :=
     (g : Group) (i : Fin waves) (x y z : Point),
     P.Next program access g i x y → P.Next program access g i x z → y = z
 
+/-- A conditional: a branch goes to its target or falls through, and both arms reach `y`. Only the
+arm that is taken has to be followed. Lanes that disagree run both arms under `EXEC`, which needs no
+rule here. -/
+def ConditionalExpected : Prop :=
+  ∀ (Group : Type) (waves : Nat) (P : Plan Group waves) (program : Program) (access : Access)
+    (g : Group) (i : Fin waves) (x y : Point) (cond : Cond) (offset : Int) (size : Nat),
+    x.finished = false → program x.pc = some (.cbranch cond offset, size) →
+    (∀ op ∈ x.vm ++ x.lgkm, op.hazard (.cbranch cond offset) = false) →
+    (cond.eval x.regs = true →
+      P.Reaches program access g i { x with pc := ((x.pc + size : Nat) + offset).toNat } y) →
+    (cond.eval x.regs = false → P.Reaches program access g i { x with pc := x.pc + size } y) →
+    P.Reaches program access g i x y
+
 /-- A loop whose body, run from any point satisfying the invariant, either reaches the exit or
 satisfies the invariant again with a smaller measure. Neither the trip count nor the body's length
 is fixed. -/

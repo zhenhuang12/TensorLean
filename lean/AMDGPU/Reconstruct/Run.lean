@@ -22,6 +22,14 @@ theorem Moves.unique {x y z : Point} (first : P.Moves program access g i x y)
 theorem next_unique_expected : NextUniqueExpected :=
   fun _ _ _ _ _ _ _ _ _ _ first second => first.moves.unique second.moves
 
+theorem conditional_expected : ConditionalExpected := by
+  intro Group waves P program access g i x y cond offset size active fetch clear taken falls
+  have step := Next.regs (P := P) (access := access) (g := g) (i := i) active fetch clear
+    (writes := []) rfl
+  cases holds : cond.eval x.regs with
+  | true => exact .head (by simpa [holds, Regs.setAll] using step) (taken holds)
+  | false => exact .head (by simpa [holds, Regs.setAll] using step) (falls holds)
+
 theorem loop_expected : LoopExpected := by
   intro Group waves P program access g i invariant exit measure body
   have : ∀ bound x, measure x < bound → invariant x →
