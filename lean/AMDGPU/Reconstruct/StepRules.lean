@@ -4,6 +4,8 @@ import AMDGPU.Reconstruct.StepRulesSpec
 
 /-! Proofs of the statements in `StepRulesSpec`. -/
 
+set_option linter.unusedSectionVars false
+
 namespace AMDGPU.Pipeline
 
 open Lowering.Rows Model
@@ -38,10 +40,10 @@ theorem phase_after {size : Nat} (positive : 0 < size) (small : size ≤ 2 ^ 20 
         show size - count % size - 1 = _
         omega
 
-variable {Group : Type} [DecidableEq Group] {waves : Nat} {program : Program} {g : Group} {start : Machine Group waves}
-  {S : Stages waves}
+variable {Group : Type} [DecidableEq Group] {waves : Nat} {ι : Type} [Fintype ι] [DecidableEq ι] {program : Program}
+  {start : Machine Group waves} {S : Stages Group waves ι}
 
-theorem phase_number {s : State (Fin waves)} {o : Nat} (positive : 0 < S.counters.expected o)
+theorem phase_number {s : State ι} {o : Nat} (positive : 0 < S.counters.expected o)
     (small : S.counters.expected o ≤ 2 ^ 20 - 1) : (S.phase s o).number = S.model.ended s o := by
   rw [ended_quotient positive (fun _ => rfl)]
   exact (phase_after positive small _).2.2.2.1
@@ -50,7 +52,7 @@ theorem complete_iff {p : Phase} {parity : Nat} : p.complete parity = true ↔ p
   simp [Phase.complete]
 
 theorem enabled_expected : EnabledExpected := by
-  intro waves S s i o positive small
+  intro Group _ waves ι _ _ S s i o positive small
   have number := phase_number (S := S) (s := s) positive small
   refine ⟨fun amount act => by unfold Enabled; rw [act]; trivial, fun p act => ?_, fun act => ?_, number,
     (phase_after positive small _).2.2.2.2⟩
@@ -63,7 +65,7 @@ theorem arrivals_add (p : Phase) (a b : Nat) : p.arrivals (a + b) = (p.arrivals 
 
 /-- A step of the model is one of the rules. -/
 theorem rule_of_step (known : ∀ e o, S.model.Arrives o e ∨ S.model.Waits o e → 0 < S.counters.expected o ∧ S.counters.expected o ≤ 2 ^ 20 - 1)
-    {i : Fin waves} {s s' : State (Fin waves)} (step : S.model.StepBy i s s') :
+    {i : ι} {s s' : State ι} (step : S.model.StepBy i s s') :
     s'.pos = Function.update s.pos i (s.pos i + 1) ∧ Rule S i s s' := by
   obtain ⟨enabled, rfl⟩ := step
   refine ⟨rfl, ?_⟩
@@ -84,27 +86,27 @@ theorem rule_of_step (known : ∀ e o, S.model.Arrives o e ∨ S.model.Waits o e
         rw [ite_eq_right (Ne.symm other), Nat.add_zero]
       · rw [phase_number positive small]
         unfold advance; rw [act]
-        exact Function.update_self (β := fun _ : Fin waves => Nat) ..
+        exact Function.update_self (β := fun _ : ι => Nat) ..
     | parity o p =>
       obtain ⟨positive, small⟩ := known _ o (.inr (.inl ⟨p, act⟩))
-      exact .wait o p act (((enabled_expected _ S s i o positive small).2.1 p act).mp enabled)
+      exact .wait o p act (((enabled_expected _ _ _ S s i o positive small).2.1 p act).mp enabled)
         (still (fun o' => by rw [Model.amount, act]) act)
     | round o =>
       obtain ⟨positive, small⟩ := known _ o (.inr (.inr act))
-      exact .sync o act (((enabled_expected _ S s i o positive small).2.2.1 act).mp enabled)
+      exact .sync o act (((enabled_expected _ _ _ S s i o positive small).2.2.1 act).mp enabled)
         (still (fun o' => by rw [Model.amount, act]) act)
 
 /-- The actions that are done. -/
-def progress (s : State (Fin waves)) : Nat := ∑ i, s.pos i
+def progress (s : State ι) : Nat := ∑ i, s.pos i
 
-theorem progress_step {i : Fin waves} {s s' : State (Fin waves)} (step : S.model.StepBy i s s') : progress s' = progress s + 1 := by
+theorem progress_step {i : ι} {s s' : State ι} (step : S.model.StepBy i s s') : progress s' = progress s + 1 := by
   obtain ⟨-, rfl⟩ := step
   show ∑ j, Function.update s.pos i (s.pos i + 1) j = _
   rw [Finset.sum_update_of_mem (Finset.mem_univ i), progress, ← Finset.add_sum_erase _ _ (Finset.mem_univ i), Finset.sdiff_singleton_eq_erase]
   omega
 
 /-- After some time no wave does an action. -/
-theorem settles {run : Nat → State (Fin waves)} (R : S.model.Run run) : ∃ n, ∀ k, n ≤ k → run k = run n := by
+theorem settles {run : Nat → State ι} (R : S.model.Run run) : ∃ n, ∀ k, n ≤ k → run k = run n := by
   have inside : ∀ k i, (run k).pos i ≤ (S.prog i).length := fun k => by
     induction k with
     | zero => intro i; rw [R.start]; exact Nat.zero_le _
@@ -144,7 +146,7 @@ theorem settles {run : Nat → State (Fin waves)} (R : S.model.Run run) : ∃ n,
       exact ih k (by omega)
 
 theorem step_rules_expected : StepRulesExpected := by
-  intro Group _ waves program g start S obeys small inside run E
+  intro Group _ waves ι _ _ program start S obeys small inside run E
   have run_ := follow_run obeys E
   have known : ∀ e o, S.model.Arrives o e ∨ S.model.Waits o e → 0 < S.counters.expected o ∧ S.counters.expected o ≤ 2 ^ 20 - 1 := by
     intro e o h
@@ -188,7 +190,7 @@ theorem step_rules_expected : StepRulesExpected := by
     by_cases finished : ∃ i, (follow obeys E n).1.pos i < (S.prog i).length
     · exact ⟨n, .inr ⟨stuck, finished⟩⟩
     · push Not at finished
-      have each (i : Fin waves) : ∃ k, ((run k).wave g i).status = .done := by
+      have each (i : ι) : ∃ k, (S.wave (run k) i).status = .done := by
         obtain ⟨k, later, done | ⟨enabled, -⟩ | ⟨-, inside⟩⟩ := next_action obeys E fair i _ n le_rfl
         · exact ⟨k, done⟩
         · rw [still k later] at enabled; exact absurd enabled (stuck i)
