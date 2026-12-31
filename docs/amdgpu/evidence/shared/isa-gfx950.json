@@ -5206,17 +5206,8 @@
       "code": "v_mov_b32 v48, 0; v_mov_b32 v49, 0; v_mov_b32 v50, 0; v_mov_b32 v51, 0; s_mov_b32 exec_lo, 0x5a3c0ff1; s_mov_b32 exec_hi, 0x80f0c396; s_nop 1; v_mfma_f32_16x16x16_bf16 v[48:51], v[40:41], v[42:43], v[44:47]; s_mov_b64 exec, -1; s_nop 15",
       "lanes": 512,
       "outputs_sha256": "397bf3b0b6ad13a859f890309df3c6640c09c02a2ce967ff2a72224c6ced4c87",
-      "failure_count": 472,
-      "failures": [
-        "lane 0: inputs c040c0e0 c040bf80 c040bf80 40c040a0 c1900000 c2940000 c2080000 c1d00000, device c1c80000 c2d60000 c2700000 c1980000, model c1c80000 c2940000 c2080000 c1d00000",
-        "lane 1: inputs 40e04100 c0804080 c040bf80 c040c000 c2340000 c2340000 42500000 c2ba0000, device c1e80000 c2be0000 42540000 c2b80000, model c2340000 c2be0000 42540000 c2ba0000",
-        "lane 2: inputs 40c0c080 4040c0c0 40c00000 c040c080 c24c0000 00000000 c1e80000 42400000, device c2480000 c2040000 42cc0000 42840000, model c24c0000 c2300000 42cc0000 42ae0000",
-        "lane 3: inputs 4040c000 bf804080 c0804000 40e03f80 c2500000 42820000 c2bc0000 c1d80000, device c2880000 426c0000 c2280000 c2920000, model c2500000 42820000 c2280000 c2920000",
-        "lane 4: inputs 4100c080 bf804040 40e040e0 c04040a0 c2b20000 c2920000 c2be0000 c1c80000, device c2480000 43100000 c3590000 42f00000, model c31b0000 c0e00000 c32c0000 c2000000",
-        "lane 5: inputs 4040c0a0 40c0bf80 3f80c100 bf80bf80 c2ba0000 c1800000 c2280000 41e00000, device c2500000 c2e60000 42780000 42700000, model c2100000 c1800000 c1f80000 42180000",
-        "lane 6: inputs c0a0c100 3f804000 c100c000 bf80c000 42a00000 42960000 c1f00000 42200000, device 43200000 422c0000 c3130000 42f60000, model 42f60000 42960000 c1f00000 42200000",
-        "lane 7: inputs 4040c100 c040c080 0000c100 c1000000 429a0000 c2380000 41c80000 42680000, device 42d80000 41880000 c2040000 43330000, model 431d0000 42780000 c1c80000 42680000"
-      ],
+      "failure_count": 0,
+      "failures": [],
       "written_lanes": [
         0,
         1,
@@ -6997,9 +6988,7 @@
       "compared_with_model": 512
     }
   },
-  "failed_cases": [
-    "v_mfma_16x16x16_some_exec"
-  ],
+  "failed_cases": [],
   "failed_sections": {},
   "accuracy": {
     "target_id": "gfx950:sramecc+:xnack-",
@@ -7483,7 +7472,5 @@
       "errors": 0
     }
   },
-  "failures": [
-    "v_mfma_16x16x16_some_exec"
-  ]
+  "failures": []
 }
