@@ -94,15 +94,20 @@ def Sm90Bf16LayoutExpected : Prop :=
 
 /-! ### `sm90_fp8_gemm_1d1d_impl` -/
 
-/-- The kernel always adds to `D`. Column `k` of a k-grouped GEMM's group has the scale of its place
-among all groups. -/
+/-- Each code times the scale of its row and its 128 columns. Column `k` of a k-grouped GEMM's group has the
+scale of its place among all groups. -/
+def sm90Fp81d1dOperands {𝕜 : Type} [Field 𝕜] {M N K G : ℕ} {Ks : Fin G → ℕ} (t : GemmType)
+    (input : sm90_fp8_gemm_1d1d.Fp8In 𝕜 M N K G Ks t) : GemmIn 𝕜 M N K G Ks t :=
+  let place (g k : ℕ) :=
+    (if inside : t = .kGroupedContiguous ∧ g < G then kStart Ks ⟨g, inside.2⟩ else 0) + k
+  withScales (fun g m k => entry₂ input.sfa m (place g k / 128))
+    (fun g n k => entry₂ input.sfb n (place g k / 128)) t input.codes
+
+/-- The kernel always adds to `D`. -/
 def Sm90Fp81d1dExpected : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (t : GemmType) (M N K G : ℕ) (Ks : Fin G → ℕ) (d) (input),
     t = .normal ∨ t = .kGroupedContiguous →
-    let place (g k : ℕ) := (if inside : t = .kGroupedContiguous ∧ g < G then kStart Ks ⟨g, inside.2⟩ else 0) + k
-    GemmResult true false 1 t
-      (withScales (fun g m k => entry₂ input.sfa m (place g k / 128))
-        (fun g n k => entry₂ input.sfb n (place g k / 128)) t input.codes) d
+    GemmResult true false 1 t (sm90Fp81d1dOperands t input) d
       ((sm90_fp8_gemm_1d1d.sm90_fp8_gemm_1d1d_impl_spec (𝕜 := 𝕜) t M N K G Ks).f_machine d input)
 
 /-- Every row has a scale for each 128 columns, and the rows are rounded up to 4. -/
@@ -118,7 +123,7 @@ def Sm90Fp81d1dPreExpected : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (t : GemmType) (M N K G : ℕ) (Ks : Fin G → ℕ) (d) (input),
     (sm90_fp8_gemm_1d1d.sm90_fp8_gemm_1d1d_impl_spec (𝕜 := 𝕜) t M N K G Ks).Pre d input ↔
       (t = .normal ∨ t = .kGroupedContiguous) ∧ GemmIn.Valid t input.codes ∧
-      EachEntry (fun x => |x| ≤ 6) t (input.dequant t) ∧ (∀ g m n, |d g m n| ≤ 192) ∧
+      EachEntry (fun x => |x| ≤ 6) t (sm90Fp81d1dOperands t input) ∧ (∀ g m n, |d g m n| ≤ 192) ∧
       EachEntry (fun x => |x| ≤ 448) t input.codes ∧
       (∀ m block, |input.sfa m block| ≤ 6 / 448) ∧ ∀ n block, |input.sfb n block| ≤ 6 / 448
 
@@ -185,17 +190,21 @@ def Sm90Fp81d1dLayoutExpected : Prop :=
         { box := some [env.value "BLOCK_N", 64], swizzle := some 0,
           extent := some (resultSizes false t M N G) }
         { tolerance := some (.scaled (2 / 100) (2 / 1000)) } d after
-        (some (resultMagnitude true false 1 t (input.dequant t) d))
+        (some (resultMagnitude true false 1 t (sm90Fp81d1dOperands t input) d))
 
 /-! ### `sm90_fp8_gemm_1d2d_impl` -/
+
+/-- Each code times its scale: `a`'s of its row and 128 columns, `b`'s of its 128 rows and 128 columns. -/
+def sm90Fp81d2dOperands {𝕜 : Type} [Field 𝕜] {M N K G : ℕ} (t : GemmType)
+    (input : sm90_fp8_gemm_1d2d.Fp8In 𝕜 M N K G t) : GemmIn 𝕜 M N K G (fun _ => 0) t :=
+  withScales (fun g m k => entry₃ input.sfa g m (k / 128))
+    (fun g n k => entry₃ input.sfb g (n / 128) (k / 128)) t input.codes
 
 /-- The kernel stores the product and keeps `D` in every row it does not write, padding included. -/
 def Sm90Fp81d2dExpected : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (t : GemmType) (M N K G : ℕ) (d) (input),
     t ≠ .kGroupedContiguous →
-    GemmResult false false 1 t
-      (withScales (fun g m k => entry₃ input.sfa g m (k / 128))
-        (fun g n k => entry₃ input.sfb g (n / 128) (k / 128)) t input.codes) d
+    GemmResult false false 1 t (sm90Fp81d2dOperands t input) d
       ((sm90_fp8_gemm_1d2d.sm90_fp8_gemm_1d2d_impl_spec (𝕜 := 𝕜) t M N K G).f_machine d input)
 
 /-- Every row of `A`, rounded up to 4, has a scale for each 128 columns, for each group unless the
@@ -211,7 +220,7 @@ def Sm90Fp81d2dPreExpected : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (t : GemmType) (M N K G : ℕ) (d) (input),
     (sm90_fp8_gemm_1d2d.sm90_fp8_gemm_1d2d_impl_spec (𝕜 := 𝕜) t M N K G).Pre d input ↔
       t ≠ .kGroupedContiguous ∧ GemmIn.Valid t input.codes ∧
-      EachEntry (fun x => |x| ≤ 6) t (input.dequant t) ∧
+      EachEntry (fun x => |x| ≤ 6) t (sm90Fp81d2dOperands t input) ∧
       EachEntry (fun x => |x| ≤ 448) t input.codes ∧
       (∀ g m block, |input.sfa g m block| ≤ 6 / 448) ∧ ∀ g row block, |input.sfb g row block| ≤ 6 / 448
 
@@ -259,6 +268,6 @@ def Sm90Fp81d2dLayoutExpected : Prop :=
       ResultInPlace layout env d input ⟨d, input, after, ()⟩ "tensor_map_d"
         (fun g m n => resultPlace env false "tensor_map_d" t M g m n) (map none)
         (map (some (.scaled (3 / 100) (2 / 1000)))) d after
-        (some (resultMagnitude false false 1 t (input.dequant t) d))
+        (some (resultMagnitude false false 1 t (sm90Fp81d2dOperands t input) d))
 
 end AMDGPU.Shared.Gemm

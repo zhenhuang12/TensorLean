@@ -228,17 +228,20 @@ def scaleWordsBefore {G : ℕ} (Ks : Fin G → ℕ) (alignment size g : ℕ) : �
 def packedScale (𝕜 : Type) [Field 𝕜] (words : ℕ → ℕ) (size first k : ℕ) : 𝕜 :=
   2 ^ (((words (first + k / (4 * size)) >>> (8 * (k / size % 4))) % 256 : ℕ) - 127 : ℤ)
 
+/-- Each code times its scale. The scale words of a k-grouped GEMM's groups follow each other in one layer. -/
+def sm100Fp8Operands {𝕜 : Type} [Field 𝕜] {M N K G : ℕ} {Ks : Fin G → ℕ} {GA GB KA : ℕ} (t : GemmType)
+    (input : sm100_fp8_fp4_gemm_1d1d.Fp8Fp4In 𝕜 M N K G Ks t GA GB KA) : GemmIn 𝕜 M N K G Ks t :=
+  let first (size g : ℕ) := if t = .kGroupedContiguous then scaleWordsBefore Ks KA size g else 0
+  let layer (g : ℕ) := if t = .kGroupedContiguous then 0 else g
+  withScales (fun g m k => packedScale 𝕜 (entry₃ input.sfa (layer g) m) GA (first GA g) k)
+    (fun g n k => packedScale 𝕜 (entry₃ input.sfb (layer g) n) GB (first GB g) k) t input.codes.problem
+
 /-- Codes times their scales, through the epilogue, are added to `D` or stored, with padding filled as
-for bf16. The scale words of a k-grouped GEMM's groups follow each other. -/
+for bf16. -/
 def Sm100Fp8Expected : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [IsStrictOrderedRing 𝕜] [FloorRing 𝕜] (t : GemmType)
     (M N K G : ℕ) (Ks : Fin G → ℕ) (GA GB KA : ℕ) (accumulate : Bool) (d) (input),
-    let first (size g : ℕ) := if t = .kGroupedContiguous then scaleWordsBefore Ks KA size g else 0
-    let layer (g : ℕ) := if t = .kGroupedContiguous then 0 else g
-    GemmResult accumulate true input.codes.epilogue.alpha t
-      (withScales (fun g m k => packedScale 𝕜 (entry₃ input.sfa (layer g) m) GA (first GA g) k)
-        (fun g n k => packedScale 𝕜 (entry₃ input.sfb (layer g) n) GB (first GB g) k) t
-        input.codes.problem) d
+    GemmResult accumulate true input.codes.epilogue.alpha t (sm100Fp8Operands t input) d
       ((sm100_fp8_fp4_gemm_1d1d.sm100_fp8_fp4_gemm_1d1d_impl_spec (𝕜 := 𝕜) t M N K G Ks GA GB KA
         accumulate).f_machine d input)
 
@@ -268,7 +271,7 @@ def Sm100Fp8PreExpected : Prop :=
       GemmIn.Valid t input.codes.problem ∧
       (if accumulate then input.codes.epilogue = .identity ∨ ∃ alpha, input.codes.epilogue = .scaleByAlpha alpha
         else input.codes.epilogue = .quantizeToFP8 → t = .batched ∧ N % 128 = 0) ∧
-      EachEntry (fun x => |x| ≤ 6) t (input.dequant t) ∧
+      EachEntry (fun x => |x| ≤ 6) t (sm100Fp8Operands t input) ∧
       (accumulate = true → ∀ g m n, |d g m n| ≤ 192) ∧
       EachEntry (fun x => |x| ≤ 448) t input.codes.problem ∧ ScaleBytesFit input.sfa ∧
       ScaleBytesFit input.sfb
@@ -344,6 +347,7 @@ def Sm100Fp8LayoutExpected : Prop :=
         (fun g m n => resultPlace env true "tensor_map_cd" t M g m n)
         (sm100Result env (resultSizes true t M N G))
         (sm100Result env (resultSizes true t M N G) (some (sm100Tolerance accumulate))) d after
-        (some (resultMagnitude accumulate true |input.codes.epilogue.alpha| t (input.dequant t) d))
+        (some (resultMagnitude accumulate true |input.codes.epilogue.alpha| t (sm100Fp8Operands t input)
+          d))
 
 end AMDGPU.Shared.Gemm

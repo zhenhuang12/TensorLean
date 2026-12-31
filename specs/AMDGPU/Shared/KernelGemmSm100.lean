@@ -194,16 +194,16 @@ theorem entry₃_row {b c a : ℕ} (x : Tensor ℕ [a, b, c]) (i : Fin a) (j : �
 theorem entry₃_first_row {b c : ℕ} (x : Tensor ℕ [1, b, c]) (j : ℕ) : entry₃ x 0 j = entry₂ (x 0) j :=
   funext fun k => entry₃_first x j k
 
+theorem sm100_fp8_operands_eq {𝕜 : Type} [Field 𝕜] {M N K G : ℕ} {Ks : Fin G → ℕ} {GA GB KA : ℕ}
+    (t : GemmType) (input : sm100_fp8_fp4_gemm_1d1d.Fp8Fp4In 𝕜 M N K G Ks t GA GB KA) :
+    input.dequant t = sm100Fp8Operands t input := by
+  cases t <;>
+    simp only [sm100_fp8_fp4_gemm_1d1d.Fp8Fp4In.dequant, sm100Fp8Operands, withScales, sfScale_eq,
+      sfStart_eq, entry₃_row, entry₃_first_row, reduceCtorEq, ite_true, ite_false] <;> rfl
+
 theorem sm100_fp8_expected : Sm100Fp8Expected := by
-  intro 𝕜 _ _ _ _ t M N K G Ks GA GB KA accumulate d input first layer
-  have operands : sm100_fp8_fp4_gemm_1d1d.Fp8Fp4In.dequant t input = withScales
-      (fun g m k => packedScale 𝕜 (entry₃ input.sfa (layer g) m) GA (first GA g) k)
-      (fun g n k => packedScale 𝕜 (entry₃ input.sfb (layer g) n) GB (first GB g) k) t
-      input.codes.problem := by
-    cases t <;>
-      simp only [sm100_fp8_fp4_gemm_1d1d.Fp8Fp4In.dequant, withScales, sfScale_eq, sfStart_eq, layer,
-        first, entry₃_row, entry₃_first_row, reduceCtorEq, ite_true, ite_false] <;> rfl
-  rw [← operands]
+  intro 𝕜 _ _ _ _ t M N K G Ks GA GB KA accumulate d input
+  rw [← sm100_fp8_operands_eq]
   obtain ⟨⟨p, epilogue⟩, sfa, sfb⟩ := input
   cases accumulate with
   | true =>
@@ -238,6 +238,7 @@ theorem sm100_fp8_scales_expected : Sm100Fp8ScalesExpected := by
 
 theorem sm100_fp8_pre_expected : Sm100Fp8PreExpected := by
   intro 𝕜 _ _ _ _ t M N K G Ks GA GB KA accumulate d input
+  rw [← sm100_fp8_operands_eq]
   cases accumulate <;>
     simp only [sm100_fp8_fp4_gemm_1d1d.sm100_fp8_fp4_gemm_1d1d_impl_spec, range_numbers,
       Bool.false_eq_true, false_implies, true_and, forall_const, Nat.zero_le, ite_true,
@@ -274,6 +275,7 @@ theorem sm100_fp8_layout_expected : Sm100Fp8LayoutExpected := by
   · intro layout found
     refine ⟨by cases t <;> cases accumulate <;> cases found <;> rfl, ?_⟩
     intro env d input
+    rw [← sm100_fp8_operands_eq]
     have old := fun g m n =>
       magnitude_eq true true |input.codes.epilogue.alpha| t (input.dequant t) d g m n
     have new := fun g m n =>
