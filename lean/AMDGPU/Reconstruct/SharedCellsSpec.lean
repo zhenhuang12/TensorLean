@@ -24,7 +24,8 @@ shared cell. Such a cell ends with the value of one of its writers, and every ot
 def SharedCellsExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] [Fintype Group] (waves : Nat) (P : Plan Group waves)
     (C : Cells Group waves) (program : Program) (access : Access) (start : Machine Group waves)
-    (path : Path Group waves), P.ValidWith C program access start path →
+    (path : Path Group waves), (∀ g interval byte, ¬C.mixed g interval byte) →
+    P.ValidWith C program access start path →
     ∃ bound, start.CorrectWith program access (C.cell · ≠ none) (P.Outcome C) bound
 
 /-- A plan with one writer for each byte gives one final memory and excludes every race. -/

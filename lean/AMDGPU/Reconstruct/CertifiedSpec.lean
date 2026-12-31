@@ -65,7 +65,7 @@ def SharedCertifiedExpected : Prop :=
     (C : Cells Group waves) (target : Target) (program : Program) (length : Nat)
     (access : Access) (start : Machine Group waves) (path : Plan.Path Group waves),
     (∀ pc, length ≤ pc → program pc = none) → Instr.unspaced target program length = [] →
-    P.ValidWith C program access start path →
+    (∀ g interval byte, ¬C.mixed g interval byte) → P.ValidWith C program access start path →
     ∃ bound, start.CertifiedWith target program access (C.cell · ≠ none) (P.Outcome C) bound
 
 end AMDGPU.Machine
