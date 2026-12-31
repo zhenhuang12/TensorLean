@@ -131,17 +131,32 @@ end
 
 theorem pre_expected : PreExpected := by
   intro B Hk G D Lq Lk input
-  have stored : input.LseStored ↔ ∀ (b : Fin B) (h : Fin (Hk * G)) (i : Fin Lq), ∃ exact : ℝ,
-      attentionLogSum (Sees (input.problem b) i) (score (input.problem b) h i) = exact ∧
-      |input.softmax_lse b h i - exact| ≤ 0.02 + 0.0000013 * |exact| := by
-    refine forall_congr' fun b => forall_congr' fun h => forall_congr' fun i => exists_congr fun exact => ?_
-    have same (j) := visible_expected _ _ _ _ _ (input.problem b) h i j
-    have row := masked_row (input.problem b) (flash.visible (input.problem b)) _ h i same
-    refine and_congr (by rw [← row.logsumexp_eq]; rfl) ?_
-    norm_num
   dsimp only [spec]
-  rw [stored]
   norm_num [Numerics.sigmaRange]
+
+theorem domain_expected : DomainExpected := by
+  intro B Hk G D Lq Lk input some uncapped plain
+  have batch : Nonempty (Fin B) := ⟨⟨0, some⟩⟩
+  rw [pre_expected, dq_dk_dv_pre_expected]
+  have capped : input.flash.softcap = 0 := uncapped
+  have slopes : input.flash.alibi_slopes = none := plain
+  have scale : accumScale input.flash = input.scale_softmax := ite_eq_left capped
+  rw [scale]
+  simp only [SettingsInRange, capped, slopes, forall_const]
+  constructor
+  · rintro ⟨q, k, v, s, o, t, m, x, y⟩
+    refine ⟨fun zero => ?_, q, k, v, ⟨s, by norm_num, .inl trivial, fun _ given => nomatch given⟩, o, t, m, x, y,
+      fun _ _ _ => trivial⟩
+    have positive : (0 : ℝ) < 1 / 2 ^ 126 := by positivity
+    linarith [s.1]
+  · rintro ⟨-, q, k, v, ⟨s, -⟩, o, t, m, x, y, -⟩
+    exact ⟨q, k, v, s, o, t, m, x, y⟩
+
+theorem tolerance_domain_expected : ToleranceDomainExpected := by
+  intro B Hk G D Lq Lk
+  refine ⟨fun input => and_congr Iff.rfl ?_, rfl, rfl, rfl⟩
+  simp only [Inputs.ProbabilityInRange, probability_eq]
+  norm_num
 
 /-- Every key is seen, and every score is 4608. -/
 def largeInput : Inputs ℝ 1 2 1 128 128 128 where
@@ -170,25 +185,38 @@ theorem large_probability (b h i j) : probability largeInput b h i j = Real.exp 
   rw [probability, ite_eq_left sees, value]
   exact congrArg Real.exp (sub_zero _)
 
+theorem large_gradient : (2 : ℝ) ^ 128 < 128 * (Real.exp 4608 * 6) := by
+  have two : (2 : ℝ) ≤ Real.exp 1 := by linarith [Real.add_one_le_exp (1 : ℝ)]
+  have growth : (2 : ℝ) ^ 128 ≤ Real.exp 4608 :=
+    calc (2 : ℝ) ^ 128 ≤ Real.exp 1 ^ 128 := by gcongr
+      _ = Real.exp 128 := by rw [← Real.exp_nat_mul]; norm_num
+      _ ≤ Real.exp 4608 := Real.exp_le_exp.mpr (by norm_num)
+  linarith [Real.exp_pos (4608 : ℝ)]
+
 theorem lse_range_alone : LseRangeAlone := by
-  refine ⟨largeInput, ⟨fun _ _ _ _ _ => 0, ?_⟩, rfl, rfl, rfl, fun b j g d => ?_⟩
-  · refine (dq_dk_dv_pre_expected _ _ _ _ _ _ _ _ _ _).mpr ?_
-    simp only [SettingsInRange, accumScale, largeInput, Inputs.flash]
-    norm_num
-  · have value := (result_expected 1 2 1 128 128 128 largeInput b 0 j (queryHead g 0) g d rfl).2.2
-    have gradient : largeInput.gradients.dv b j g d = 128 * (Real.exp 4608 * 6) := by
-      refine value.trans ?_
+  have within : (spec 1 2 1 128 128 128).Pre () largeInput := by
+    refine (pre_expected _ _ _ _ _ _ _).mpr ?_
+    norm_num [largeInput]
+  refine ⟨largeInput, within, (domain_expected _ _ _ _ _ _ _ one_pos rfl rfl).mp within, rfl, rfl, rfl, rfl,
+    fun b j g d => ?_, fun b j h d => ?_, fun small => ?_⟩
+  · have gradient : ((spec 1 2 1 128 128 128).f_math () largeInput).dv b j g d =
+        128 * (Real.exp 4608 * 6) := by
+      refine (result_expected 1 2 1 128 128 128 largeInput b 0 j (queryHead g 0) g d rfl).2.2.trans ?_
       rw [← overGroup_eq]
       simp only [large_probability]
       simp [largeInput]
-    rw [gradient]
-    have growth : (2 : ℝ) ^ 128 ≤ Real.exp 4608 := by
-      have two : (2 : ℝ) ≤ Real.exp 1 := by linarith [Real.add_one_le_exp (1 : ℝ)]
-      calc (2 : ℝ) ^ 128 ≤ Real.exp 1 ^ 128 := by gcongr
-        _ = Real.exp 128 := by rw [← Real.exp_nat_mul]; norm_num
-        _ ≤ Real.exp 4608 := Real.exp_le_exp.mpr (by norm_num)
-    have positive := Real.exp_pos (4608 : ℝ)
-    linarith
+    exact gradient ▸ large_gradient
+  · have gradient : ((flashSpec 1 2 1 128 128 128).f_math (fun _ _ _ _ _ => 0) largeInput.flash).dv b j h d =
+        128 * (Real.exp 4608 * 6) := by
+      refine (dk_dv_expected 1 2 1 128 128 1 _ _ _ largeInput.flash b j h d).2.trans ?_
+      have same (i) : Flash2.probability largeInput.flash b h i j = Real.exp 4608 :=
+        large_probability b h i j
+      simp only [same]
+      simp [Inputs.flash, largeInput]
+    exact gradient ▸ large_gradient
+  · have bound := small 0 0 0 0
+    rw [probability_eq, large_probability] at bound
+    linarith [Real.add_one_le_exp (4608 : ℝ)]
 
 /-! ### Launch and layout -/
 
@@ -217,16 +245,28 @@ def sampleInput : Inputs ℝ 1 2 1 128 128 128 where
   softmax_lse _ _ _ := Real.log 128
   delta _ _ _ := 0
 
+theorem sample_probability (b h i j) : probability sampleInput b h i j = Real.exp (0 - Real.log 128) := by
+  obtain ⟨sees, value⟩ := AttnFwd.sample_score b h i j
+  rw [probability, ite_eq_left (show Sees (sampleInput.problem b) i j from sees)]
+  exact congrArg (fun x => Real.exp (x - Real.log 128)) value
+
 theorem launch_exists : LaunchExists := by
   obtain ⟨layout, given, -, launches⟩ := launch_expected 1 2 1 128 128 128
-  refine ⟨layout, sampleEnv, sampleInput, given, (launches _ _).mpr ?_, (pre_expected _ _ _ _ _ _ _).mpr ?_,
+  refine ⟨layout, sampleEnv, sampleInput, given, (launches _ _).mpr ?_, (and_congr (pre_expected _ _ _ _ _ _ _) Iff.rfl).mpr ?_,
     by decide, by decide⟩
   · dsimp only [sampleInput, AttnFwd.sampleInput]
     simp only [Shared.Flag, GridIs, Unused, tileCount, AttnFwd.rowPlace, AttnFwd.SmallStorage]
     decide +kernel
-  · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, fun b h i => ⟨Real.log 128, AttnFwd.sample_logSum b h i, ?_⟩, ?_, ?_⟩ <;>
-      norm_num [sampleInput, AttnFwd.sampleInput]
-    positivity
+  · refine ⟨?_, fun b h i j => ?_⟩
+    · have small : Real.log 128 ≤ 584 :=
+        (Real.log_le_sub_one_of_pos (by norm_num)).trans (by norm_num)
+      have large : 0 ≤ Real.log 128 := Real.log_nonneg (by norm_num)
+      refine ⟨?_, ?_, ?_, ?_, ?_, ?_, fun b h i => ⟨?_, small⟩, ?_, ?_⟩ <;>
+        norm_num [sampleInput, AttnFwd.sampleInput]
+      linarith
+    · rw [probability_eq, sample_probability]
+      exact (Real.exp_le_one_iff.mpr (by linarith [Real.log_nonneg (show (1 : ℝ) ≤ 128 by norm_num)])).trans
+        (by norm_num)
 
 theorem layout_expected : LayoutExpected := by
   intro B Hk G D Lq Lk
