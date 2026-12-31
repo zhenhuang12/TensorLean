@@ -4,10 +4,9 @@ import argparse
 import re
 from pathlib import Path
 
-from baseline import MAIN, PROOFS, git, worktree_files
+from baseline import CORE_MODULES, LAYERS, MAIN, PROOFS, git, worktree_files
 
 ROOT = Path(__file__).resolve().parents[2]
-LAYERS = {"Target", "Frontend", "Semantics", "Lowering", "Symbolic", "Reconstruct"}
 ARCHES = {"Gfx950", "Gfx942", "Gfx1250"}
 PROVIDERS = {
     "AITER": {"ROCm/aiter"},
@@ -67,7 +66,7 @@ def main_error(path):
     if top == "specs":
         return None
     if len(parts) == 3:
-        if path.name not in {f"{layer}.lean" for layer in LAYERS | {"ProofCore"}}:
+        if path.name not in {f"{module}.lean" for module in CORE_MODULES}:
             return "expected an AMDGPU layer module or ProofCore.lean"
     elif parts[2] not in LAYERS:
         return f"unknown AMDGPU layer, expected one of {sorted(LAYERS)}"

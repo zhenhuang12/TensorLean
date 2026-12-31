@@ -1,22 +1,30 @@
 import AMDGPU.Reconstruct.FrameSpec
-import AMDGPU.Semantics.MachineBehaviour
+import AMDGPU.Reconstruct.Loads
+import AMDGPU.Reconstruct.Sums
 
 /-! The footprint and frame of a correct launch. -/
 
 namespace AMDGPU
 
-theorem Memory.write_outside (memory : Memory) (address : Nat) (value : Word) (byte : Nat)
-    (outside : ¬(address ≤ byte ∧ byte < address + 4)) :
-    memory.write address value byte = memory byte := ite_eq_right outside
-
-theorem Memory.writes_outside (memory : Memory) (list : List (Nat × Word)) (byte : Nat)
-    (outside : ∀ entry ∈ list, ¬(entry.1 ≤ byte ∧ byte < entry.1 + 4)) :
-    memory.writes list byte = memory byte := by
-  induction list generalizing memory with
-  | nil => rfl
-  | cons entry list ih =>
-    exact (ih _ fun e member => outside e (by simp [member])).trans
-      (memory.write_outside _ _ _ (outside entry (by simp)))
+/-- An operation leaves the bytes it does not write. -/
+theorem Pending.land_apart {op : Pending} {space : Space} {order : List (Nat × Word)}
+    (perm : order.Perm (op.written space)) (memory : Memory) {byte : Nat}
+    (apart : ¬op.WritesAt space byte) : op.land memory order byte = memory byte := by
+  have outside : ∀ entry ∈ order, ¬(entry.1 ≤ byte ∧ byte < entry.1 + op.size) :=
+    fun entry member inside => apart ⟨entry, perm.subset member, inside⟩
+  cases op with
+  | rmw => exact Memory.updates_apart _ _ _ _ outside
+  | store => exact Memory.writes_apart _ _ _ outside
+  | lanewise op =>
+    by_cases here : op.space = space
+    · refine Atomic.run_untouched (fun ⟨lane, address, found, inside⟩ => ?_) _ _
+      refine apart ⟨(address, BitVec.ofNat 32 lane), ?_, inside⟩
+      simp only [written, here, ite_true, List.mem_filterMap]
+      exact ⟨lane, List.mem_finRange _, by simp [found]⟩
+    · simp only [written, here, ite_false, List.perm_nil] at perm
+      rw [perm]
+      rfl
+  | _ => exact Memory.put_apart _ _ _ _ outside
 
 namespace Machine
 
@@ -78,19 +86,20 @@ theorem footprint_expected : FootprintExpected := by
   | step before step ih => exact step.allowed (correct.no_fault _ before) ih
 
 omit [DecidableEq Group] in
-/-- A completed store changes only the words it stores. -/
+/-- A completed operation changes only the words it writes. -/
 theorem Allows.frame {m : Machine Group waves} {g : Group} {op : Pending} {result : Completion}
     (chosen : m.Allows g op result) (allowed : op.Allowed access) (memory : Memory) (byte : Nat) :
-    (¬access.writable byte → memory.writes (result.order .global) byte = memory byte) ∧
-      (access.ldsBytes ≤ byte → memory.writes (result.order .lds) byte = memory byte) := by
+    (¬access.writable byte → op.land memory (result.order .global) byte = memory byte) ∧
+      (access.ldsBytes ≤ byte → op.land memory (result.order .lds) byte = memory byte) := by
   constructor
-  · intro denied
-    refine memory.writes_outside _ _ fun entry member ⟨low, high⟩ => denied ?_
-    have := (allowed.2.1 entry ((chosen.order _).subset member)).2 (byte - entry.1) (by omega)
+  · refine fun denied => Pending.land_apart (chosen.order _) _ ?_
+    rintro ⟨entry, member, low, high⟩
+    refine denied ?_
+    have := (allowed.2.1 entry member).2 (byte - entry.1) (by omega)
     rwa [Nat.add_sub_cancel' low] at this
-  · intro past
-    refine memory.writes_outside _ _ fun entry member ⟨low, high⟩ => ?_
-    have := (allowed.2.2 entry ((chosen.order _).subset member)).2
+  · refine fun past => Pending.land_apart (chosen.order _) _ ?_
+    rintro ⟨entry, member, low, high⟩
+    have := (allowed.2.2 entry member).2
     omega
 
 theorem frame_expected : FrameExpected := by
@@ -128,6 +137,44 @@ theorem frame_expected : FrameExpected := by
   refine ⟨fun byte denied => ⟨(keeps m reachable).1 byte denied, ?_⟩, (keeps m reachable).2⟩
   rw [← correct.result last later done]
   exact (keeps last later).1 byte denied
+
+theorem changed_expected : ChangedExpected := by
+  intro Group _ waves program start m reachable g space byte
+  induction reachable with
+  | start => exact fun changed => absurd rfl changed
+  | @step m m' before step ih =>
+    intro changed
+    by_cases same : m'.memory g space byte = m.memory g space byte
+    · exact ih (same ▸ changed)
+    have wrote : ∀ {h i op rest result}, op ∈ (m.wave h i).outstanding → m.Allows h op result →
+        m' = m.complete h i op rest result → ∃ before, Reachable program start before ∧
+          ∃ h i, (space = .lds → h = g) ∧ ∃ op ∈ (before.wave h i).outstanding,
+            op.WritesAt space byte := by
+      rintro h i op rest result member chosen rfl
+      cases space with
+      | global =>
+        refine ⟨m, before, h, i, nofun, op, member, ?_⟩
+        by_contra apart
+        exact same (Pending.land_apart (chosen.order .global) m.global apart)
+      | lds =>
+        by_cases group : g = h
+        · subst group
+          refine ⟨m, before, g, i, fun _ => rfl, op, member, ?_⟩
+          by_contra apart
+          refine same ((congrFun (Function.update_self ..) byte).trans ?_)
+          exact Pending.land_apart (chosen.order .lds) (m.lds g) apart
+        · exact absurd (congrFun (Function.update_of_ne group ..) byte) same
+    cases step with
+    | issue | release => exact absurd (by cases space <;> rfl) same
+    | completeVm h i head chosen => exact wrote (by simp [Wave.outstanding, head]) chosen rfl
+    | completeLgkm h i split _ chosen => exact wrote (by simp [Wave.outstanding, split]) chosen rfl
+
+theorem post_expected : PostExpected := by
+  intro Group _ waves program access start final bound post correct
+  have ends := correct.finishes .start
+  refine ⟨ends, fun holds m reached done => correct.result m reached done ▸ holds, fun all => ?_⟩
+  obtain ⟨last, reached, done⟩ := ends
+  exact correct.result last reached done ▸ all last reached done
 
 theorem final_unique_expected : FinalUniqueExpected := by
   intro Group _ waves program access start first second bound bound' one two

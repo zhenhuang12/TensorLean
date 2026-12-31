@@ -97,7 +97,7 @@ theorem matrix_product_expected : MatrixProductExpected := by
   have := matrix_element_expected (device target) fused pairs _ start hstart finite
     (by rwa [length])
   rw [length] at this
-  have element : (shape.result target a b c reg)[lane] = (device target).dot pairs (c reg)[lane] := by
+  have element : (shape.result (device target).dot a b c reg)[lane] = (device target).dot pairs (c reg)[lane] := by
     simp only [MfmaShape.result, Fin.getElem_fin, Vector.getElem_ofFn, Fin.eta]
     rfl
   rwa [element]

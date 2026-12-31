@@ -52,7 +52,7 @@ def MatrixProductExpected : Prop :=
     let pairs := factors shape a b (shape.row reg lane) (lane.val % shape.side)
     F32.number? (c reg)[lane] = some start → FiniteHalves pairs →
     F32.NoOverflow (accumulationSize shape.depth (|start| + magnitudeSum pairs)) →
-    ∃ r, F32.number? (shape.result target a b c reg)[lane] = some r ∧
+    ∃ r, F32.number? (shape.result (device target).dot a b c reg)[lane] = some r ∧
       |r - (start + exactSum pairs)| ≤ accumulationError shape.depth (|start| + magnitudeSum pairs)
 
 /-- A chain of matrix instructions, each adding to the result of the one before. -/

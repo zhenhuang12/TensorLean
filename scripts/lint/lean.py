@@ -48,6 +48,10 @@ def code_only(text):
     return "".join(pieces)
 
 
+def imported_modules(code):
+    return [name.replace("«", "").replace("»", "") for name in IMPORT.findall(code)]
+
+
 def read_modules(directory, graph, *patterns, fixture=False):
     paths = subprocess.check_output(
         [
@@ -72,9 +76,7 @@ def read_modules(directory, graph, *patterns, fixture=False):
         if module in graph:
             raise SystemExit(f"{path}: duplicate Lean module {module}")
         code = code_only(path.read_text(encoding="utf-8"))
-        graph[module] = [
-            name.replace("«", "").replace("»", "") for name in IMPORT.findall(code)
-        ]
+        graph[module] = imported_modules(code)
         match = PLACEHOLDER.search(code)
         if fixture or module.split(".")[0] in {"AMDGPU", "Common"}:
             match = match or AMD_FORBIDDEN.search(code)
