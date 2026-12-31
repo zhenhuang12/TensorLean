@@ -720,7 +720,7 @@ theorem Inv.step [Fintype Group] {interval n} {m m' : Machine Group waves}
         have := inv.barrier_interval V waits
         have := inv.done_interval V h
         omega
-    simp only [arrived, ↓reduceIte]
+    simp only [Machine.openBarrier, arrived, ↓reduceIte]
     have at_barrier : ∀ i, n g i < path.length g i ∧ (m.wave g i).lgkm = [] ∧
         (∀ op ∈ (path.point g i (n g i)).vm, op.space = .global) ∧
         path.point g i (n g i + 1) = { path.point g i (n g i) with

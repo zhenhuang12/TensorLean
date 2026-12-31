@@ -1,19 +1,9 @@
 import AMDGPU.Reconstruct.Schedule
+import AMDGPU.Semantics.MachineRun
 
 /-! What a valid plan establishes about every interleaved execution. -/
 
 namespace AMDGPU
-
-/-- Every execution from `start` is free of faults and races, never gets stuck, ends within
-`bound` steps, and leaves `final` in global memory. No fairness is assumed. -/
-structure Machine.Correct {Group : Type} [DecidableEq Group] {waves : Nat} (program : Program)
-    (access : Access) (start : Machine Group waves) (final : Memory) (bound : Nat) : Prop where
-  no_fault : ∀ m, Reachable program start m → ∀ g i, ¬(m.wave g i).Faulty program access
-  no_race : ∀ m, Reachable program start m → ¬m.Race
-  progress : ∀ m, Reachable program start m → ¬m.Finished → ∃ m', m.Step program m'
-  terminates : ∀ (run : Nat → Machine Group waves) (steps : Nat), run 0 = start →
-    (∀ k < steps, (run k).Step program (run (k + 1))) → steps ≤ bound
-  result : ∀ m, Reachable program start m → m.Finished → m.global = final
 
 namespace Plan
 

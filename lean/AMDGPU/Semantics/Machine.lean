@@ -117,6 +117,13 @@ def complete (m : Machine Group waves) (g : Group) (i : Fin waves) (op : Pending
     stale := fun byte value => m.stale byte value ∨ value = m.global byte }
   landed.setWave g i { rest with regs := rest.regs.setAll (op.loaded result.views) }
 
+/-- Let the waiting waves of a workgroup continue. -/
+def openBarrier (m : Machine Group waves) (g : Group) : Machine Group waves :=
+  { m with
+    wave := Function.update m.wave g fun i =>
+      if (m.wave g i).status = .barrier then { m.wave g i with status := .running }
+      else m.wave g i }
+
 /-- Issue the current instruction of a wave. -/
 inductive Issue (program : Program) (w : Wave) : Wave → Prop where
   | regs {instr size writes pc} (running : w.status = .running)
@@ -153,10 +160,7 @@ inductive Step (program : Program) (m : Machine Group waves) : Machine Group wav
   /-- A barrier opens when every wave of the workgroup that has not ended has reached it. -/
   | release (g : Group) (waiting : ∃ i, (m.wave g i).status = .barrier)
       (arrived : ∀ i, (m.wave g i).status ≠ .running) :
-      Step program m { m with
-        wave := Function.update m.wave g fun i =>
-          if (m.wave g i).status = .barrier then { m.wave g i with status := .running }
-          else m.wave g i }
+      Step program m (m.openBarrier g)
 
 inductive Reachable (program : Program) (start : Machine Group waves) :
     Machine Group waves → Prop where
