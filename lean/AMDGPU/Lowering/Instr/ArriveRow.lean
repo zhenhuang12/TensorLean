@@ -140,7 +140,7 @@ theorem arrive_row_expected : ArriveRowExpected Group waves := by
     intro next
     rw [← effect]
     simp only [Instr.effect]
-  refine (Reaches.memory rests placed effect').weaken fun m _ _ done => ?_
+  refine (Reaches.memory rests placed effect' (Instr.atomic_calm (effect' 0))).weaken fun m _ _ done => ?_
   obtain ⟨at', rest, result, done⟩ := done
   obtain ⟨order, perm, memory, other, groups, values, -⟩ := lands at' g i rest result done.allowed
   have active := active_order _ _ (fun lane => by rw [address]; rfl) order perm
@@ -210,7 +210,7 @@ theorem init_row_expected : InitRowExpected Group waves := by
     intro next
     rw [← effect]
     simp only [Instr.effect]
-  refine (Performs.memory effect').weaken fun m _ done => ?_
+  refine (Performs.memory effect' (Instr.store_calm (effect' 0))).weaken fun m _ done => ?_
   obtain ⟨at', rest, result, done⟩ := done
   obtain ⟨⟨written, away⟩, other, groups, regs⟩ := lands at' g i rest result done.allowed
   rw [space] at written away other
@@ -259,7 +259,7 @@ theorem test_row_expected : TestRowExpected Group waves := by
     intro next
     rw [← effect]
     simp only [Instr.effect]
-  refine Performs.append (Performs.memory effect') fun mid reached done => ?_
+  refine Performs.append (Performs.memory effect' (Instr.atomic_calm (effect' 0))) fun mid reached done => ?_
   obtain ⟨at', rest, result, done⟩ := done
   obtain ⟨loaded, lds, global, keeps⟩ := lands at' g i rest result done.allowed
   rw [← done.kept, done.regs] at keeps loaded

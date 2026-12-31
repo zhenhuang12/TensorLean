@@ -1148,7 +1148,7 @@ theorem WaveInv.issue {g i interval n now old} {w w' : Wave}
         | flat => exact inv.lgkm.flat op
       · rw [regs, recent']
         refine Eq.trans (setAll_flatMap_congr (fun old' member => Pending.regWrites_congr _ _ _
-          fun entry read k bound => ?_) _) (seen.trans (Pending.regWrites_congr _ _ _
+          fun entry read k bound => ?_) _) (seen.trans (Pending.writes_congr _ _ _
             (fun entry read k bound => (planned entry read k bound).seen) _))
         rcases (outstanding old').mp member with member | rfl
         · exact (still old' member entry read k bound).2
