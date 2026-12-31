@@ -878,6 +878,45 @@ def assembled8 : List Form := [
   (.gfx942, [0x7e000000], Instr.nop 1),
   (.gfx942, [0xbf8f0001], Instr.nop 1),
   (.gfx942, [0xbf930000], Instr.nop 1),
+  (.gfx942, [0xbe8401ff, 0x80000000], Instr.smov64 4 (SSrc64.lit 0x0000000080000000#64)),
+  (.gfx942, [0xbe821a8e], Instr.sop2 (SOp2.bitset1B32) 2 (SSrc.reg 2) (SSrc.lit 0x0000000e#32)),
+  (.gfx942, [0xbe821a03], Instr.sop2 (SOp2.bitset1B32) 2 (SSrc.reg 2) (SSrc.reg 3)),
+  (.gfx942, [0xbf110109], Instr.indexOn (SSrc.reg 9)),
+  (.gfx942, [0xbf9c0000], Instr.setMode 27 1 0 false),
+  (.gfx942, [0xc0000202, 0x00000009], Instr.sloadOffset 1 8 4 9 0),
+  (.gfx942, [0xc0040202, 0x0000007c], Instr.sloadOffset 2 8 4 124 0),
+  (.gfx942, [0xc0024202, 0x12000020], Instr.sloadOffset 1 8 4 9 32),
+  (.gfx942, [0x52020702], Instr.vop2 (VOp2.mulLoU16) 1 (VSrc.vgpr 2) (VSrc.vgpr 3)),
+  (.gfx942, [0xd1290001, 0x00020602], Instr.vop2 (VOp2.mulLoU16) 1 (VSrc.scalar (SSrc.reg 2)) (VSrc.vgpr 3)),
+  (.gfx942, [0x520406f9, 0x06050602], Instr.sdwa (VOp2.mulLoU16) 2 { source := (VSrc.vgpr 2), select := Select.half true, signed := false } { source := (VSrc.vgpr 3), select := Select.word, signed := false } (Select.word)),
+  (.gfx942, [0x7d520403], Instr.vcmp (VCmp.u16 (Lowering.Ops.Compare.lt)) 106 (VSrc.scalar (SSrc.reg 3)) (VSrc.vgpr 2)),
+  (.gfx942, [0x7d540503], Instr.vcmp (VCmp.u16 (Lowering.Ops.Compare.eq)) 106 (VSrc.vgpr 3) (VSrc.vgpr 2)),
+  (.gfx942, [0xd0ab0004, 0x00000503], Instr.vcmp (VCmp.u16 (Lowering.Ops.Compare.le)) 4 (VSrc.vgpr 3) (VSrc.scalar (SSrc.reg 2))),
+  (.gfx942, [0xd0ac0004, 0x00020486], Instr.vcmp (VCmp.u16 (Lowering.Ops.Compare.gt)) 4 (VSrc.scalar (SSrc.lit 0x00000006#32)) (VSrc.vgpr 2))]
+
+def assembled9 : List Form := [
+  (.gfx942, [0x7d5a0480], Instr.vcmp (VCmp.u16 (Lowering.Ops.Compare.ne)) 106 (VSrc.scalar (SSrc.lit 0x00000000#32)) (VSrc.vgpr 2)),
+  (.gfx942, [0x7d5c04ff, 0x00001234], Instr.vcmp (VCmp.u16 (Lowering.Ops.Compare.ge)) 106 (VSrc.scalar (SSrc.lit 0x00001234#32)) (VSrc.vgpr 2)),
+  (.gfx942, [0x7d5310f9, 0x03868821], Instr.vcmpSdwa (VCmp.u16 (Lowering.Ops.Compare.lt)) 8 { source := (VSrc.scalar (SSrc.reg 33)), select := Select.word, signed := false } { source := (VSrc.vgpr 136), select := Select.byte 3, signed := false }),
+  (.gfx942, [0x7d580cf9, 0x0500000a], Instr.vcmpSdwa (VCmp.u16 (Lowering.Ops.Compare.gt)) 106 { source := (VSrc.vgpr 10), select := Select.byte 0, signed := false } { source := (VSrc.vgpr 6), select := Select.half true, signed := false }),
+  (.gfx942, [0x7e0216f9, 0x00050602], Instr.cvtSdwa (Target.gfx942) (FOp1.cvtF32F16) 1 { source := (VSrc.vgpr 2), select := Select.half true, signed := false }),
+  (.gfx942, [0x7e020cf9, 0x00040602], Instr.cvtSdwa (Target.gfx942) (FOp1.cvtF32U32) 1 { source := (VSrc.vgpr 2), select := Select.half false, signed := false }),
+  (.gfx942, [0x7e020cf9, 0x00820602], Instr.cvtSdwa (Target.gfx942) (FOp1.cvtF32U32) 1 { source := (VSrc.scalar (SSrc.reg 2)), select := Select.byte 2, signed := false }),
+  (.gfx942, [0x7e0202fa, 0xff004e02], Instr.movDppKeep 1 2 (Dpp.quadPerm 2 3 0 1)),
+  (.gfx942, [0x7e0202fa, 0xff014002], Instr.movDppKeep 1 2 (Dpp.rowMirror)),
+  (.gfx942, [0x7e0202fa, 0xff014202], Instr.movDppKeep 1 2 (Dpp.rowBcast15)),
+  (.gfx942, [0x020206fa, 0xff012402], Instr.fop2DppKeep (Target.gfx942) (FOp2.add) 1 2 3 (Dpp.rowRor 4)),
+  (.gfx942, [0x060206fa, 0xff005502], Instr.fop2DppKeep (Target.gfx942) (FOp2.subrev) 1 2 3 (Dpp.quadPerm 1 1 1 1)),
+  (.gfx942, [0xd2a00001, 0x00020702], Instr.vop2 (VOp2.packB32F16 (Target.gfx942)) 1 (VSrc.vgpr 2) (VSrc.vgpr 3)),
+  (.gfx942, [0xd2a00001, 0x00010002], Instr.vop2 (VOp2.packB32F16 (Target.gfx942)) 1 (VSrc.scalar (SSrc.reg 2)) (VSrc.scalar (SSrc.lit 0x00000000#32))),
+  (.gfx942, [0xd1db0001, 0x02000702], Instr.vop3 (VOp3.sadU16) 1 (VSrc.vgpr 2) (VSrc.scalar (SSrc.reg 3)) (VSrc.scalar (SSrc.lit 0x00000000#32))),
+  (.gfx942, [0xd1000001, 0x40120702], Instr.cndmaskSign 1 { source := (VSrc.vgpr 2), absolute := false, negative := false } { source := (VSrc.vgpr 3), absolute := false, negative := true } 4),
+  (.gfx942, [0xd1000301, 0x41aa0702], Instr.cndmaskSign 1 { source := (VSrc.vgpr 2), absolute := true, negative := false } { source := (VSrc.vgpr 3), absolute := true, negative := true } 106),
+  (.gfx942, [0xd3a01801, 0x1c120702], Instr.fmaMix (Target.gfx942) false 1 { source := (VSrc.vgpr 2), half := (some true), negative := false } { source := (VSrc.vgpr 3), half := (some true), negative := false } { source := (VSrc.vgpr 4), half := none, negative := false }),
+  (.gfx942, [0xd3a00001, 0x2bc80702], Instr.fmaMix (Target.gfx942) false 1 { source := (VSrc.vgpr 2), half := (some false), negative := true } { source := (VSrc.scalar (SSrc.reg 3)), half := none, negative := false } { source := (VSrc.scalar (SSrc.lit 0x3f800000#32)), half := none, negative := false }),
+  (.gfx942, [0xe0502000, 0x80010803], Instr.load 1 8 (Address.bufferIndex 3 4 4)),
+  (.gfx942, [0xe07c6000, 0x80010803], Instr.store 4 8 (Address.bufferIndex 3 4 16)),
+  (.gfx942, [0xd87c0004, 0x01000302], Instr.dsPermute 1 2 3 4),
   (.gfx950, [0xbf920002], Instr.trap 2),
   (.gfx950, [0xbf8c0000], Instr.waitcnt (some 0) true),
   (.gfx950, [0xbf8ccf0f], Instr.waitcnt none false),
@@ -892,9 +931,7 @@ def assembled8 : List Form := [
   (.gfx950, [0x7e025602], Instr.vop1 (VOp1.not) 1 (VSrc.scalar (SSrc.reg 2))),
   (.gfx950, [0x7e0256ff, 0x12345678], Instr.vop1 (VOp1.not) 1 (VSrc.scalar (SSrc.lit 0x12345678#32))),
   (.gfx950, [0xd16b0001, 0x00000102], Instr.vop1 (VOp1.not) 1 (VSrc.vgpr 2)),
-  (.gfx950, [0xd1410001, 0x00000002], Instr.vop1 (VOp1.mov) 1 (VSrc.scalar (SSrc.reg 2)))]
-
-def assembled9 : List Form := [
+  (.gfx950, [0xd1410001, 0x00000002], Instr.vop1 (VOp1.mov) 1 (VSrc.scalar (SSrc.reg 2))),
   (.gfx950, [0x7e025b02], Instr.vop1 (VOp1.ffbhU32) 1 (VSrc.vgpr 2)),
   (.gfx950, [0x7e025f02], Instr.vop1 (VOp1.ffbhI32) 1 (VSrc.vgpr 2)),
   (.gfx950, [0xd16f0001, 0x000000c1], Instr.vop1 (VOp1.ffbhI32) 1 (VSrc.scalar (SSrc.lit 0xffffffff#32))),
@@ -907,7 +944,9 @@ def assembled9 : List Form := [
   (.gfx950, [0x1e020702], Instr.vop2 (VOp2.maxU32) 1 (VSrc.vgpr 2) (VSrc.vgpr 3)),
   (.gfx950, [0x2202069f], Instr.vop2 (VOp2.ashrrev) 1 (VSrc.scalar (SSrc.lit 0x0000001f#32)) (VSrc.vgpr 3)),
   (.gfx950, [0xd1110001, 0x00000702], Instr.vop2 (VOp2.ashrrev) 1 (VSrc.vgpr 2) (VSrc.scalar (SSrc.reg 3))),
-  (.gfx950, [0x6a020680], Instr.vop2 (VOp2.subU32) 1 (VSrc.scalar (SSrc.lit 0x00000000#32)) (VSrc.vgpr 3)),
+  (.gfx950, [0x6a020680], Instr.vop2 (VOp2.subU32) 1 (VSrc.scalar (SSrc.lit 0x00000000#32)) (VSrc.vgpr 3))]
+
+def assembled10 : List Form := [
   (.gfx950, [0xd1350001, 0x00000703], Instr.vop2 (VOp2.subU32) 1 (VSrc.vgpr 3) (VSrc.scalar (SSrc.reg 3))),
   (.gfx950, [0xd1120001, 0x00010303], Instr.vop2 (VOp2.lshlrev) 1 (VSrc.vgpr 3) (VSrc.scalar (SSrc.lit 0x00000001#32))),
   (.gfx950, [0x32020702], Instr.addCarry false 1 106 (VSrc.vgpr 2) (VSrc.vgpr 3) none),
@@ -944,9 +983,7 @@ def assembled9 : List Form := [
   (.gfx950, [0xd2860001, 0x00020702], Instr.vop2 (VOp2.mulHiU32) 1 (VSrc.vgpr 2) (VSrc.vgpr 3)),
   (.gfx950, [0xd2870001, 0x00000702], Instr.vop2 (VOp2.mulHiI32) 1 (VSrc.vgpr 2) (VSrc.scalar (SSrc.reg 3))),
   (.gfx950, [0xd28b0001, 0x00010102], Instr.vop2 (VOp2.bcnt) 1 (VSrc.vgpr 2) (VSrc.scalar (SSrc.lit 0x00000000#32))),
-  (.gfx950, [0xd28c0001, 0x000100c1], Instr.mbcnt false 1 (VSrc.scalar (SSrc.lit 0xffffffff#32)) (VSrc.scalar (SSrc.lit 0x00000000#32)))]
-
-def assembled10 : List Form := [
+  (.gfx950, [0xd28c0001, 0x000100c1], Instr.mbcnt false 1 (VSrc.scalar (SSrc.lit 0xffffffff#32)) (VSrc.scalar (SSrc.lit 0x00000000#32))),
   (.gfx950, [0xd28d0001, 0x0002027f], Instr.mbcnt true 1 (VSrc.scalar (SSrc.reg 127)) (VSrc.vgpr 1)),
   (.gfx950, [0xd2930001, 0x00020485], Instr.vop2 (VOp2.bfm) 1 (VSrc.scalar (SSrc.lit 0x00000005#32)) (VSrc.vgpr 2)),
   (.gfx950, [0xd28f0002, 0x00020883], Instr.shift64 (VShift64.lshl) 2 (VSrc.scalar (SSrc.lit 0x00000003#32)) (VSrc64.vgpr 4)),
@@ -959,7 +996,9 @@ def assembled10 : List Form := [
   (.gfx950, [0xdc508014, 0x06020004], Instr.load 1 6 (Address.globalBase 2 4 20)),
   (.gfx950, [0xdc500fff, 0x06000002], Instr.load 1 6 (Address.flat (Target.gfx950) 2 4095)),
   (.gfx950, [0xe0501004, 0x80010602], Instr.bufferLoad 1 6 2 4 4),
-  (.gfx950, [0xdc549ff0, 0x067f0002], Instr.load 2 6 (Address.global 2 (-16))),
+  (.gfx950, [0xdc549ff0, 0x067f0002], Instr.load 2 6 (Address.global 2 (-16)))]
+
+def assembled11 : List Form := [
   (.gfx950, [0xdc548014, 0x06020004], Instr.load 2 6 (Address.globalBase 2 4 20)),
   (.gfx950, [0xdc540fff, 0x06000002], Instr.load 2 6 (Address.flat (Target.gfx950) 2 4095)),
   (.gfx950, [0xe0541004, 0x80010602], Instr.bufferLoad 2 6 2 4 4),
@@ -996,9 +1035,7 @@ def assembled10 : List Form := [
   (.gfx950, [0xdc840fff, 0x06000002], Instr.narrowLoad { short := false, signed := false, place := Place.half (Target.gfx950) true } 6 (Address.flat (Target.gfx950) 2 4095)),
   (.gfx950, [0xe0841004, 0x80010602], Instr.narrowLoad { short := false, signed := false, place := Place.half (Target.gfx950) true } 6 (Address.buffer 2 4 4)),
   (.gfx950, [0xdc889ff0, 0x067f0002], Instr.narrowLoad { short := false, signed := true, place := Place.half (Target.gfx950) false } 6 (Address.global 2 (-16))),
-  (.gfx950, [0xdc888014, 0x06020004], Instr.narrowLoad { short := false, signed := true, place := Place.half (Target.gfx950) false } 6 (Address.globalBase 2 4 20))]
-
-def assembled11 : List Form := [
+  (.gfx950, [0xdc888014, 0x06020004], Instr.narrowLoad { short := false, signed := true, place := Place.half (Target.gfx950) false } 6 (Address.globalBase 2 4 20)),
   (.gfx950, [0xdc880fff, 0x06000002], Instr.narrowLoad { short := false, signed := true, place := Place.half (Target.gfx950) false } 6 (Address.flat (Target.gfx950) 2 4095)),
   (.gfx950, [0xe0881004, 0x80010602], Instr.narrowLoad { short := false, signed := true, place := Place.half (Target.gfx950) false } 6 (Address.buffer 2 4 4)),
   (.gfx950, [0xdc8c9ff0, 0x067f0002], Instr.narrowLoad { short := false, signed := true, place := Place.half (Target.gfx950) true } 6 (Address.global 2 (-16))),
@@ -1011,7 +1048,9 @@ def assembled11 : List Form := [
   (.gfx950, [0xe0901004, 0x80010602], Instr.narrowLoad { short := true, signed := false, place := Place.half (Target.gfx950) false } 6 (Address.buffer 2 4 4)),
   (.gfx950, [0xdc949ff0, 0x067f0002], Instr.narrowLoad { short := true, signed := false, place := Place.half (Target.gfx950) true } 6 (Address.global 2 (-16))),
   (.gfx950, [0xdc948014, 0x06020004], Instr.narrowLoad { short := true, signed := false, place := Place.half (Target.gfx950) true } 6 (Address.globalBase 2 4 20)),
-  (.gfx950, [0xdc940fff, 0x06000002], Instr.narrowLoad { short := true, signed := false, place := Place.half (Target.gfx950) true } 6 (Address.flat (Target.gfx950) 2 4095)),
+  (.gfx950, [0xdc940fff, 0x06000002], Instr.narrowLoad { short := true, signed := false, place := Place.half (Target.gfx950) true } 6 (Address.flat (Target.gfx950) 2 4095))]
+
+def assembled12 : List Form := [
   (.gfx950, [0xe0941004, 0x80010602], Instr.narrowLoad { short := true, signed := false, place := Place.half (Target.gfx950) true } 6 (Address.buffer 2 4 4)),
   (.gfx950, [0xdc708fff, 0x007f0602], Instr.store 1 6 (Address.global 2 4095)),
   (.gfx950, [0xdc708000, 0x00020604], Instr.store 1 6 (Address.globalBase 2 4 0)),
@@ -1048,9 +1087,7 @@ def assembled11 : List Form := [
   (.gfx950, [0xdd008000, 0x007f0602], Instr.atomic (AtomicOp.swap) none (Address.global 2 0) 6 6),
   (.gfx950, [0xdd018000, 0x017f0602], Instr.atomic (AtomicOp.swap) (some 1) (Address.global 2 0) 6 6),
   (.gfx950, [0xdd018008, 0x01020604], Instr.atomic (AtomicOp.swap) (some 1) (Address.globalBase 2 4 8) 6 6),
-  (.gfx950, [0xdd000000, 0x00000602], Instr.atomic (AtomicOp.swap) none (Address.flat (Target.gfx950) 2 0) 6 6)]
-
-def assembled12 : List Form := [
+  (.gfx950, [0xdd000000, 0x00000602], Instr.atomic (AtomicOp.swap) none (Address.flat (Target.gfx950) 2 0) 6 6),
   (.gfx950, [0xdd010000, 0x01000602], Instr.atomic (AtomicOp.swap) (some 1) (Address.flat (Target.gfx950) 2 0) 6 6),
   (.gfx950, [0xe1001000, 0x80010602], Instr.atomic (AtomicOp.swap) none (Address.buffer 2 4 0) 6 6),
   (.gfx950, [0xe1005000, 0x80010602], Instr.atomic (AtomicOp.swap) (some 6) (Address.buffer 2 4 0) 6 6),
@@ -1063,7 +1100,9 @@ def assembled12 : List Form := [
   (.gfx950, [0xe1045000, 0x80010602], Instr.atomic (AtomicOp.cmpswap) (some 6) (Address.buffer 2 4 0) 6 7),
   (.gfx950, [0xdd088000, 0x007f0602], Instr.atomic (AtomicOp.add) none (Address.global 2 0) 6 6),
   (.gfx950, [0xdd098000, 0x017f0602], Instr.atomic (AtomicOp.add) (some 1) (Address.global 2 0) 6 6),
-  (.gfx950, [0xdd098008, 0x01020604], Instr.atomic (AtomicOp.add) (some 1) (Address.globalBase 2 4 8) 6 6),
+  (.gfx950, [0xdd098008, 0x01020604], Instr.atomic (AtomicOp.add) (some 1) (Address.globalBase 2 4 8) 6 6)]
+
+def assembled13 : List Form := [
   (.gfx950, [0xdd080000, 0x00000602], Instr.atomic (AtomicOp.add) none (Address.flat (Target.gfx950) 2 0) 6 6),
   (.gfx950, [0xdd090000, 0x01000602], Instr.atomic (AtomicOp.add) (some 1) (Address.flat (Target.gfx950) 2 0) 6 6),
   (.gfx950, [0xe1081000, 0x80010602], Instr.atomic (AtomicOp.add) none (Address.buffer 2 4 0) 6 6),
@@ -1100,9 +1139,7 @@ def assembled12 : List Form := [
   (.gfx950, [0xdd1d8000, 0x017f0602], Instr.atomic (AtomicOp.umax) (some 1) (Address.global 2 0) 6 6),
   (.gfx950, [0xdd1d8008, 0x01020604], Instr.atomic (AtomicOp.umax) (some 1) (Address.globalBase 2 4 8) 6 6),
   (.gfx950, [0xdd1c0000, 0x00000602], Instr.atomic (AtomicOp.umax) none (Address.flat (Target.gfx950) 2 0) 6 6),
-  (.gfx950, [0xdd1d0000, 0x01000602], Instr.atomic (AtomicOp.umax) (some 1) (Address.flat (Target.gfx950) 2 0) 6 6)]
-
-def assembled13 : List Form := [
+  (.gfx950, [0xdd1d0000, 0x01000602], Instr.atomic (AtomicOp.umax) (some 1) (Address.flat (Target.gfx950) 2 0) 6 6),
   (.gfx950, [0xe11c1000, 0x80010602], Instr.atomic (AtomicOp.umax) none (Address.buffer 2 4 0) 6 6),
   (.gfx950, [0xe11c5000, 0x80010602], Instr.atomic (AtomicOp.umax) (some 6) (Address.buffer 2 4 0) 6 6),
   (.gfx950, [0xdd208000, 0x007f0602], Instr.atomic (AtomicOp.and) none (Address.global 2 0) 6 6),
@@ -1115,7 +1152,9 @@ def assembled13 : List Form := [
   (.gfx950, [0xdd248000, 0x007f0602], Instr.atomic (AtomicOp.or) none (Address.global 2 0) 6 6),
   (.gfx950, [0xdd258000, 0x017f0602], Instr.atomic (AtomicOp.or) (some 1) (Address.global 2 0) 6 6),
   (.gfx950, [0xdd258008, 0x01020604], Instr.atomic (AtomicOp.or) (some 1) (Address.globalBase 2 4 8) 6 6),
-  (.gfx950, [0xdd240000, 0x00000602], Instr.atomic (AtomicOp.or) none (Address.flat (Target.gfx950) 2 0) 6 6),
+  (.gfx950, [0xdd240000, 0x00000602], Instr.atomic (AtomicOp.or) none (Address.flat (Target.gfx950) 2 0) 6 6)]
+
+def assembled14 : List Form := [
   (.gfx950, [0xdd250000, 0x01000602], Instr.atomic (AtomicOp.or) (some 1) (Address.flat (Target.gfx950) 2 0) 6 6),
   (.gfx950, [0xe1241000, 0x80010602], Instr.atomic (AtomicOp.or) none (Address.buffer 2 4 0) 6 6),
   (.gfx950, [0xe1245000, 0x80010602], Instr.atomic (AtomicOp.or) (some 6) (Address.buffer 2 4 0) 6 6),
@@ -1152,9 +1191,7 @@ def assembled13 : List Form := [
   (.gfx950, [0xd8ae0006, 0x01000002], Instr.narrowLoad { short := false, signed := false, place := Place.half (Target.gfx950) true } 1 (Address.lds 2 6)),
   (.gfx950, [0xd8b00006, 0x01000002], Instr.narrowLoad { short := false, signed := true, place := Place.half (Target.gfx950) false } 1 (Address.lds 2 6)),
   (.gfx950, [0xd8b20006, 0x01000002], Instr.narrowLoad { short := false, signed := true, place := Place.half (Target.gfx950) true } 1 (Address.lds 2 6)),
-  (.gfx950, [0xd8b40006, 0x01000002], Instr.narrowLoad { short := true, signed := false, place := Place.half (Target.gfx950) false } 1 (Address.lds 2 6))]
-
-def assembled14 : List Form := [
+  (.gfx950, [0xd8b40006, 0x01000002], Instr.narrowLoad { short := true, signed := false, place := Place.half (Target.gfx950) false } 1 (Address.lds 2 6)),
   (.gfx950, [0xd8b60006, 0x01000002], Instr.narrowLoad { short := true, signed := false, place := Place.half (Target.gfx950) true } 1 (Address.lds 2 6)),
   (.gfx950, [0xd83c0006, 0x00000201], Instr.narrowStore false false 2 (Address.lds 1 6)),
   (.gfx950, [0xd83e0006, 0x00000201], Instr.narrowStore true false 2 (Address.lds 1 6)),
@@ -1167,7 +1204,9 @@ def assembled14 : List Form := [
   (.gfx950, [0xd8040000, 0x00000201], Instr.atomic (AtomicOp.rsub) none (Address.lds 1 0) 2 2),
   (.gfx950, [0xd8440008, 0x03000201], Instr.atomic (AtomicOp.rsub) (some 3) (Address.lds 1 8) 2 2),
   (.gfx950, [0xd8060000, 0x00000201], Instr.atomic (AtomicOp.inc) none (Address.lds 1 0) 2 2),
-  (.gfx950, [0xd8460008, 0x03000201], Instr.atomic (AtomicOp.inc) (some 3) (Address.lds 1 8) 2 2),
+  (.gfx950, [0xd8460008, 0x03000201], Instr.atomic (AtomicOp.inc) (some 3) (Address.lds 1 8) 2 2)]
+
+def assembled15 : List Form := [
   (.gfx950, [0xd8080000, 0x00000201], Instr.atomic (AtomicOp.dec) none (Address.lds 1 0) 2 2),
   (.gfx950, [0xd8480008, 0x03000201], Instr.atomic (AtomicOp.dec) (some 3) (Address.lds 1 8) 2 2),
   (.gfx950, [0xd80a0000, 0x00000201], Instr.atomic (AtomicOp.smin) none (Address.lds 1 0) 2 2),
@@ -1204,9 +1243,7 @@ def assembled14 : List Form := [
   (.gfx950, [0x7e020f02], Instr.fop1 (Target.gfx950) (FOp1.cvtU32F32) 1 { source := (VSrc.vgpr 2), negative := false }),
   (.gfx950, [0xd1470001, 0x20000102], Instr.fop1 (Target.gfx950) (FOp1.cvtU32F32) 1 { source := (VSrc.vgpr 2), negative := true }),
   (.gfx950, [0x7e021102], Instr.fop1 (Target.gfx950) (FOp1.cvtI32F32) 1 { source := (VSrc.vgpr 2), negative := false }),
-  (.gfx950, [0xd1480001, 0x20000002], Instr.fop1 (Target.gfx950) (FOp1.cvtI32F32) 1 { source := (VSrc.scalar (SSrc.reg 2)), negative := true })]
-
-def assembled15 : List Form := [
+  (.gfx950, [0xd1480001, 0x20000002], Instr.fop1 (Target.gfx950) (FOp1.cvtI32F32) 1 { source := (VSrc.scalar (SSrc.reg 2)), negative := true }),
   (.gfx950, [0x7e021502], Instr.fop1 (Target.gfx950) (FOp1.cvtF16F32) 1 { source := (VSrc.vgpr 2), negative := false }),
   (.gfx950, [0xd14a0001, 0x20000102], Instr.fop1 (Target.gfx950) (FOp1.cvtF16F32) 1 { source := (VSrc.vgpr 2), negative := true }),
   (.gfx950, [0x7e021702], Instr.fop1 (Target.gfx950) (FOp1.cvtF32F16) 1 { source := (VSrc.vgpr 2), negative := false }),
@@ -1219,7 +1256,9 @@ def assembled15 : List Form := [
   (.gfx950, [0x7e024f02], Instr.approx (Target.gfx950) (ApproxOp.sqrt) 1 (VSrc.vgpr 2)),
   (.gfx950, [0xd1670001, 0x00000002], Instr.approx (Target.gfx950) (ApproxOp.sqrt) 1 (VSrc.scalar (SSrc.reg 2))),
   (.gfx950, [0x7e024902], Instr.approx (Target.gfx950) (ApproxOp.rsq) 1 (VSrc.vgpr 2)),
-  (.gfx950, [0xd1640001, 0x00000102], Instr.approx (Target.gfx950) (ApproxOp.rsq) 1 (VSrc.vgpr 2)),
+  (.gfx950, [0xd1640001, 0x00000102], Instr.approx (Target.gfx950) (ApproxOp.rsq) 1 (VSrc.vgpr 2))]
+
+def assembled16 : List Form := [
   (.gfx950, [0xd1018001, 0x00020702], Instr.fclamp2 (Target.gfx950) (FOp2.add) 1 { source := (VSrc.vgpr 2), negative := false } { source := (VSrc.vgpr 3), negative := false }),
   (.gfx950, [0xd1058001, 0x20000702], Instr.fclamp2 (Target.gfx950) (FOp2.mul) 1 { source := (VSrc.vgpr 2), negative := true } { source := (VSrc.scalar (SSrc.reg 3)), negative := false }),
   (.gfx950, [0xd10b8001, 0x00010102], Instr.fclamp2 (Target.gfx950) (FOp2.max) 1 { source := (VSrc.vgpr 2), negative := false } { source := (VSrc.scalar (SSrc.lit 0x00000000#32)), negative := false }),
@@ -1256,9 +1295,7 @@ def assembled15 : List Form := [
   (.gfx950, [0xbf8c0273], Instr.waitBoth 3 2),
   (.gfx950, [0x7e0470c3], Instr.vmov64 2 (VSrc64.scalar (SSrc64.lit 0xfffffffffffffffd#64))),
   (.gfx950, [0xd0ee0002, 0x00000d04], Instr.vcmp64 false (Lowering.Ops.Compare.ge) 2 (VSrc64.vgpr 4) (VSrc64.scalar (SSrc64.reg 6))),
-  (.gfx950, [0xd0e50002, 0x00010704], Instr.vcmp64 true (Lowering.Ops.Compare.ne) 2 (VSrc64.vgpr 4) (VSrc64.scalar (SSrc64.lit 0x0000000000000003#64)))]
-
-def assembled16 : List Form := [
+  (.gfx950, [0xd0e50002, 0x00010704], Instr.vcmp64 true (Lowering.Ops.Compare.ne) 2 (VSrc64.vgpr 4) (VSrc64.scalar (SSrc64.lit 0x0000000000000003#64))),
   (.gfx950, [0xd0490302, 0x40020501], Instr.vcmpSign (VCmp.ngeF32) 2 { source := (VSrc.vgpr 1), absolute := true, negative := false } { source := (VSrc.vgpr 2), absolute := true, negative := true }),
   (.gfx950, [0x7c940501], Instr.vcmp (VCmp.nlgF32) 106 (VSrc.vgpr 1) (VSrc.vgpr 2)),
   (.gfx950, [0x7c980501], Instr.vcmp (VCmp.nleF32) 106 (VSrc.vgpr 1) (VSrc.vgpr 2)),
@@ -1271,7 +1308,9 @@ def assembled16 : List Form := [
   (.gfx950, [0xd1d10001, 0x04120702], Instr.vop3 (VOp3.min3I32) 1 (VSrc.vgpr 2) (VSrc.vgpr 3) (VSrc.vgpr 4)),
   (.gfx950, [0xd1d70001, 0x04100702], Instr.vop3 (VOp3.med3I32) 1 (VSrc.vgpr 2) (VSrc.scalar (SSrc.reg 3)) (VSrc.vgpr 4)),
   (.gfx950, [0xd1c30001, 0x02120702], Instr.vop3 (VOp3.madU24) 1 (VSrc.vgpr 2) (VSrc.vgpr 3) (VSrc.scalar (SSrc.lit 0x00000004#32))),
-  (.gfx950, [0x06020702], Instr.fop2 (Target.gfx950) (FOp2.subrev) 1 { source := (VSrc.vgpr 2), negative := false } { source := (VSrc.vgpr 3), negative := false }),
+  (.gfx950, [0x06020702], Instr.fop2 (Target.gfx950) (FOp2.subrev) 1 { source := (VSrc.vgpr 2), negative := false } { source := (VSrc.vgpr 3), negative := false })]
+
+def assembled17 : List Form := [
   (.gfx950, [0x6c020702], Instr.vop2 (VOp2.subU32) 1 (VSrc.vgpr 3) (VSrc.vgpr 2)),
   (.gfx950, [0x36020702], Instr.addCarry true 1 106 (VSrc.vgpr 3) (VSrc.vgpr 2) none),
   (.gfx950, [0x3c020702], Instr.addCarry true 1 106 (VSrc.vgpr 3) (VSrc.vgpr 2) (some 106)),
@@ -1308,9 +1347,7 @@ def assembled16 : List Form := [
   (.gfx950, [0x7cc20880], Instr.vcmpLtF64 106 { source := (VSrc64.scalar (SSrc64.lit 0x0000000000000000#64)), negative := false } { source := (VSrc64.vgpr 4), negative := false }),
   (.gfx950, [0xd2a20003, 0x00020b04], Instr.packFp8 (Target.gfx950) false false 3 4 5 none),
   (.gfx950, [0xd2a24003, 0x00020b04], Instr.packFp8 (Target.gfx950) false true 3 4 5 none),
-  (.gfx950, [0x7e08ad06], Instr.unpackFp8 (Target.gfx950) false 4 6 none)]
-
-def assembled17 : List Form := [
+  (.gfx950, [0x7e08ad06], Instr.unpackFp8 (Target.gfx950) false 4 6 none),
   (.gfx950, [0x7e08acf9, 0x00050606], Instr.unpackFp8 (Target.gfx950) true 4 6 none),
   (.gfx950, [0xe05c1010, 0xc0010803], Instr.load 4 8 (Address.bufferBase (Target.gfx950) 3 4 (SSrc.lit 0x00000040#32) 16)),
   (.gfx950, [0xe07c1000, 0xa0010803], Instr.store 4 8 (Address.bufferBase (Target.gfx950) 3 4 (SSrc.lit 0x00000020#32) 0)),
@@ -1323,7 +1360,9 @@ def assembled17 : List Form := [
   (.gfx950, [0xdf858018, 0x00040403], Instr.wideAtomic WideAtomicOp.cmpswap (some 0) (Address.globalBase 4 3 24) 4 6),
   (.gfx950, [0xdd890000, 0x04000602], Instr.wideAtomic WideAtomicOp.add (some 4) (Address.flat (Target.gfx950) 2 0) 6 6),
   (.gfx950, [0xdd840000, 0x00000602], Instr.wideAtomic WideAtomicOp.cmpswap none (Address.flat (Target.gfx950) 2 0) 6 8),
-  (.gfx950, [0xdf098000, 0x017f0602], Instr.atomic (AtomicOp.add) (some 1) (Address.global 2 0) 6 6),
+  (.gfx950, [0xdf098000, 0x017f0602], Instr.atomic (AtomicOp.add) (some 1) (Address.global 2 0) 6 6)]
+
+def assembled18 : List Form := [
   (.gfx950, [0xe1089000, 0x80010602], Instr.atomic (AtomicOp.add) none (Address.buffer 2 4 0) 6 6),
   (.gfx950, [0xe0511000, 0x09010003], Instr.ldsLoad (Target.gfx950) 1 3 4 (SSrc.reg 9)),
   (.gfx950, [0xd29c0001, 0x00000703], Instr.vop2 (VOp2.addU32) 1 (VSrc.vgpr 3) (VSrc.scalar (SSrc.reg 3))),
@@ -1331,12 +1370,51 @@ def assembled17 : List Form := [
   (.gfx950, [0x7e000000], Instr.nop 1),
   (.gfx950, [0xbf8f0001], Instr.nop 1),
   (.gfx950, [0xbf930000], Instr.nop 1),
+  (.gfx950, [0xbe8401ff, 0x80000000], Instr.smov64 4 (SSrc64.lit 0x0000000080000000#64)),
+  (.gfx950, [0xbe821a8e], Instr.sop2 (SOp2.bitset1B32) 2 (SSrc.reg 2) (SSrc.lit 0x0000000e#32)),
+  (.gfx950, [0xbe821a03], Instr.sop2 (SOp2.bitset1B32) 2 (SSrc.reg 2) (SSrc.reg 3)),
+  (.gfx950, [0xbf110109], Instr.indexOn (SSrc.reg 9)),
+  (.gfx950, [0xbf9c0000], Instr.setMode 27 1 0 false),
+  (.gfx950, [0xc0000202, 0x00000009], Instr.sloadOffset 1 8 4 9 0),
+  (.gfx950, [0xc0040202, 0x0000007c], Instr.sloadOffset 2 8 4 124 0),
+  (.gfx950, [0xc0024202, 0x12000020], Instr.sloadOffset 1 8 4 9 32),
+  (.gfx950, [0x52020702], Instr.vop2 (VOp2.mulLoU16) 1 (VSrc.vgpr 2) (VSrc.vgpr 3)),
+  (.gfx950, [0xd1290001, 0x00020602], Instr.vop2 (VOp2.mulLoU16) 1 (VSrc.scalar (SSrc.reg 2)) (VSrc.vgpr 3)),
+  (.gfx950, [0x520406f9, 0x06050602], Instr.sdwa (VOp2.mulLoU16) 2 { source := (VSrc.vgpr 2), select := Select.half true, signed := false } { source := (VSrc.vgpr 3), select := Select.word, signed := false } (Select.word)),
+  (.gfx950, [0x7d520403], Instr.vcmp (VCmp.u16 (Lowering.Ops.Compare.lt)) 106 (VSrc.scalar (SSrc.reg 3)) (VSrc.vgpr 2)),
+  (.gfx950, [0x7d540503], Instr.vcmp (VCmp.u16 (Lowering.Ops.Compare.eq)) 106 (VSrc.vgpr 3) (VSrc.vgpr 2)),
+  (.gfx950, [0xd0ab0004, 0x00000503], Instr.vcmp (VCmp.u16 (Lowering.Ops.Compare.le)) 4 (VSrc.vgpr 3) (VSrc.scalar (SSrc.reg 2))),
+  (.gfx950, [0xd0ac0004, 0x00020486], Instr.vcmp (VCmp.u16 (Lowering.Ops.Compare.gt)) 4 (VSrc.scalar (SSrc.lit 0x00000006#32)) (VSrc.vgpr 2)),
+  (.gfx950, [0x7d5a0480], Instr.vcmp (VCmp.u16 (Lowering.Ops.Compare.ne)) 106 (VSrc.scalar (SSrc.lit 0x00000000#32)) (VSrc.vgpr 2)),
+  (.gfx950, [0x7d5c04ff, 0x00001234], Instr.vcmp (VCmp.u16 (Lowering.Ops.Compare.ge)) 106 (VSrc.scalar (SSrc.lit 0x00001234#32)) (VSrc.vgpr 2)),
+  (.gfx950, [0x7d5310f9, 0x03868821], Instr.vcmpSdwa (VCmp.u16 (Lowering.Ops.Compare.lt)) 8 { source := (VSrc.scalar (SSrc.reg 33)), select := Select.word, signed := false } { source := (VSrc.vgpr 136), select := Select.byte 3, signed := false }),
+  (.gfx950, [0x7d580cf9, 0x0500000a], Instr.vcmpSdwa (VCmp.u16 (Lowering.Ops.Compare.gt)) 106 { source := (VSrc.vgpr 10), select := Select.byte 0, signed := false } { source := (VSrc.vgpr 6), select := Select.half true, signed := false }),
+  (.gfx950, [0x7e0216f9, 0x00050602], Instr.cvtSdwa (Target.gfx950) (FOp1.cvtF32F16) 1 { source := (VSrc.vgpr 2), select := Select.half true, signed := false }),
+  (.gfx950, [0x7e020cf9, 0x00040602], Instr.cvtSdwa (Target.gfx950) (FOp1.cvtF32U32) 1 { source := (VSrc.vgpr 2), select := Select.half false, signed := false }),
+  (.gfx950, [0x7e020cf9, 0x00820602], Instr.cvtSdwa (Target.gfx950) (FOp1.cvtF32U32) 1 { source := (VSrc.scalar (SSrc.reg 2)), select := Select.byte 2, signed := false }),
+  (.gfx950, [0x7e0202fa, 0xff004e02], Instr.movDppKeep 1 2 (Dpp.quadPerm 2 3 0 1)),
+  (.gfx950, [0x7e0202fa, 0xff014002], Instr.movDppKeep 1 2 (Dpp.rowMirror)),
+  (.gfx950, [0x7e0202fa, 0xff014202], Instr.movDppKeep 1 2 (Dpp.rowBcast15)),
+  (.gfx950, [0x020206fa, 0xff012402], Instr.fop2DppKeep (Target.gfx950) (FOp2.add) 1 2 3 (Dpp.rowRor 4)),
+  (.gfx950, [0x060206fa, 0xff005502], Instr.fop2DppKeep (Target.gfx950) (FOp2.subrev) 1 2 3 (Dpp.quadPerm 1 1 1 1)),
+  (.gfx950, [0xd2a00001, 0x00020702], Instr.vop2 (VOp2.packB32F16 (Target.gfx950)) 1 (VSrc.vgpr 2) (VSrc.vgpr 3)),
+  (.gfx950, [0xd2a00001, 0x00010002], Instr.vop2 (VOp2.packB32F16 (Target.gfx950)) 1 (VSrc.scalar (SSrc.reg 2)) (VSrc.scalar (SSrc.lit 0x00000000#32))),
+  (.gfx950, [0xd1db0001, 0x02000702], Instr.vop3 (VOp3.sadU16) 1 (VSrc.vgpr 2) (VSrc.scalar (SSrc.reg 3)) (VSrc.scalar (SSrc.lit 0x00000000#32))),
+  (.gfx950, [0xd1000001, 0x40120702], Instr.cndmaskSign 1 { source := (VSrc.vgpr 2), absolute := false, negative := false } { source := (VSrc.vgpr 3), absolute := false, negative := true } 4),
+  (.gfx950, [0xd1000301, 0x41aa0702], Instr.cndmaskSign 1 { source := (VSrc.vgpr 2), absolute := true, negative := false } { source := (VSrc.vgpr 3), absolute := true, negative := true } 106),
+  (.gfx950, [0xd3a01801, 0x1c120702], Instr.fmaMix (Target.gfx950) false 1 { source := (VSrc.vgpr 2), half := (some true), negative := false } { source := (VSrc.vgpr 3), half := (some true), negative := false } { source := (VSrc.vgpr 4), half := none, negative := false }),
+  (.gfx950, [0xd3a00001, 0x2bc80702], Instr.fmaMix (Target.gfx950) false 1 { source := (VSrc.vgpr 2), half := (some false), negative := true } { source := (VSrc.scalar (SSrc.reg 3)), half := none, negative := false } { source := (VSrc.scalar (SSrc.lit 0x3f800000#32)), half := none, negative := false }),
+  (.gfx950, [0xe0502000, 0x80010803], Instr.load 1 8 (Address.bufferIndex 3 4 4)),
+  (.gfx950, [0xe07c6000, 0x80010803], Instr.store 4 8 (Address.bufferIndex 3 4 16)),
+  (.gfx950, [0xd87c0004, 0x01000302], Instr.dsPermute 1 2 3 4),
   (.gfx950, [0xd3b50008, 0x04320900], Instr.matrix (Target.gfx950) { format := MatrixFormat.bf16, large := false, deep := true, clamp := false } 8 0 4 (Sum.inl 12)),
   (.gfx950, [0xd3d40008, 0x12020900], Instr.matrix (Target.gfx950) { format := MatrixFormat.f16, large := false, deep := true, clamp := false } 8 0 260 (Sum.inr 0x00000000#32)),
   (.gfx950, [0xd3d50010, 0x04420900], Instr.matrix (Target.gfx950) { format := MatrixFormat.f16, large := true, deep := true, clamp := false } 16 0 4 (Sum.inl 16)),
   (.gfx950, [0xd2a90001, 0x040d0102], Instr.fop3 (Target.gfx950) (FOp3.maximum3) 1 { source := (VSrc.vgpr 2), negative := false } { source := (VSrc.scalar (SSrc.lit 0x00000000#32)), negative := false } { source := (VSrc.vgpr 3), negative := false }),
   (.gfx950, [0xd2330501, 0x04120702], Instr.vop3 (VOp3.bitop3Half (Target.gfx950) 0x28#8) 1 (VSrc.vgpr 2) (VSrc.vgpr 3) (VSrc.vgpr 4)),
-  (.gfx950, [0x7e02b302], Instr.permlane16Swap 2 1),
+  (.gfx950, [0x7e02b302], Instr.permlane16Swap 2 1)]
+
+def assembled19 : List Form := [
   (.gfx950, [0xe05d1000, 0x80010003], Instr.ldsLoad (Target.gfx950) 4 3 4 (SSrc.lit 0x00000000#32)),
   (.gfx950, [0xe1481004, 0x80010304], Instr.atomic (AtomicOp.pkAddBf16 (Target.gfx950)) none (Address.buffer 4 4 4) 3 3),
   (.gfx950, [0xd2350003, 0x03ca0b04], Instr.packFp8 (Target.gfx950) false false 3 4 5 (some (VSrc.scalar (SSrc.lit 0x3f800000#32)))),
@@ -1351,8 +1429,11 @@ def assembled17 : List Form := [
   (.gfx950, [0xd3ac0000, 0x00026933, 0xd3ae8900, 0x32022118], Instr.matrixScaled (Target.gfx950) { format := (MatrixFormat.fp8 Fp8Kind.bf8 Fp8Kind.bf8), large := true, deep := true, clamp := false } 256 24 272 (Sum.inr 0x00000000#32) (51, 0) (52, 0)),
   (.gfx950, [0xe1481000, 0x84010304], Instr.atomic (AtomicOp.pkAddBf16 (Target.gfx950)) none (Address.bufferBase (Target.gfx950) 4 4 (SSrc.lit 0x00000004#32) 0) 3 3),
   (.gfx950, [0xd3ae0000, 0x02020110], Instr.matrix (Target.gfx950) { format := (MatrixFormat.fp8 Fp8Kind.fp8 Fp8Kind.fp8), large := true, deep := true, clamp := false } 0 16 0 (Sum.inr 0x00000000#32)),
-  (.gfx950, [0xe05d1000, 0x09010003], Instr.ldsLoad (Target.gfx950) 4 3 4 (SSrc.reg 9))]
+  (.gfx950, [0xe05d1000, 0x09010003], Instr.ldsLoad (Target.gfx950) 4 3 4 (SSrc.reg 9)),
+  (.gfx950, [0xd2670001, 0x00000702], Instr.vop2 (VOp2.cvtPkF16F32 (Target.gfx950)) 1 (VSrc.vgpr 2) (VSrc.scalar (SSrc.reg 3))),
+  (.gfx950, [0x7e02b702], Instr.fop1 (Target.gfx950) (FOp1.cvtF32Bf16) 1 { source := (VSrc.vgpr 2), negative := false }),
+  (.gfx950, [0xd19b0001, 0x00000002], Instr.fop1 (Target.gfx950) (FOp1.cvtF32Bf16) 1 { source := (VSrc.scalar (SSrc.reg 2)), negative := false })]
 
-def assembled : List (List Form) := [assembled0, assembled1, assembled2, assembled3, assembled4, assembled5, assembled6, assembled7, assembled8, assembled9, assembled10, assembled11, assembled12, assembled13, assembled14, assembled15, assembled16, assembled17]
+def assembled : List (List Form) := [assembled0, assembled1, assembled2, assembled3, assembled4, assembled5, assembled6, assembled7, assembled8, assembled9, assembled10, assembled11, assembled12, assembled13, assembled14, assembled15, assembled16, assembled17, assembled18, assembled19]
 
 end AMDGPU.Frontend.InstrForms

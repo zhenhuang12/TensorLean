@@ -21,6 +21,7 @@ deriving instance Lean.ToExpr for FSrc
 deriving instance Lean.ToExpr for FSrc64
 deriving instance Lean.ToExpr for PkSrc
 deriving instance Lean.ToExpr for SignSrc
+deriving instance Lean.ToExpr for MixSrc
 deriving instance Lean.ToExpr for Select
 deriving instance Lean.ToExpr for SubSrc
 deriving instance Lean.ToExpr for Cond

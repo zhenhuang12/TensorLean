@@ -23,7 +23,7 @@ inductive MatrixFormat | f32 | f32Flush | f16 | bf16 | fp8 (a b : Fp8Kind)
 /-- The operations whose NaN results `Device.nan` chooses. -/
 inductive FloatOp
   | add | mul | fma | negate | max | min | max3 | ldexp | divScale | divFmas (scale : Bool) | divFixup
-  | floor | ceil | trunc | rndne | cvtF32F16 | cvtF32F64 | cvtF32Fp8 | dsAdd | subrev | maximum3
+  | floor | ceil | trunc | rndne | cvtF32F16 | cvtF32Bf16 | cvtF32F64 | cvtF32Fp8 | dsAdd | subrev | maximum3
   deriving DecidableEq, Repr
 
 /-- Whether a binary16 code is a NaN. -/
@@ -36,6 +36,8 @@ structure Device where
   nanBf16 : Word → {bits : Half // F32.decode (bits ++ (0 : Half)) = .nan}
   /-- The binary16 code that `V_CVT_F16_F32` returns for a NaN. -/
   nanF16 : Word → {bits : Half // Half.isNaN16 bits}
+  /-- What `V_PACK_B32_F16` returns for a signaling NaN. The manual copies the operand, gfx942 makes it quiet. -/
+  nanPack : Half → {bits : Half // Half.isNaN16 bits}
   /-- The NaN of a binary64 operation, and of a conversion to binary32. -/
   nan64 : F64Op → List Double → {bits : Double // F64.decode bits = .nan}
   nan64To32 : Double → {bits : Word // F32.decode bits = .nan}
@@ -118,6 +120,7 @@ instance : Inhabited Device where
     { nan := fun _ _ => ⟨F32.canonicalNaN, by simp [F32.decode, F32.canonicalNaN]⟩
       nanBf16 := fun _ => ⟨0x7fc0, by simp [F32.decode]⟩
       nanF16 := fun _ => ⟨0x7e00, by decide⟩
+      nanPack := fun _ => ⟨0x7e00, by decide⟩
       exp2 := id, log2 := id, recip := id, squareRoot := id, reciprocalSquareRoot := id
       recipInteger := id, bitop3Other := fun _ _ _ => 0, divScale := fun value _ _ => (value, false)
       divFmas := fun _ value _ _ => value, divUnderflow := fun _ => 0

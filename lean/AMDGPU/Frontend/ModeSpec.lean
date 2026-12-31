@@ -14,6 +14,8 @@ open Decode (Mode)
 /-- The `MODE` register after an instruction. -/
 def modeAfter : Instr → Mode → Mode
   | .setMode offset width value _, mode => mode.set offset width value
+  -- `GPR_IDX_EN`.
+  | .indexOn _, mode => mode.set 27 1 1
   | _, mode => mode
 
 /-- Every word has one mode, in whatever way execution reaches it. Words 0 and 64, where the firmware enters,
@@ -26,7 +28,7 @@ def ModedExpected : Prop :=
       table.length = words.length ∧ modeAt 0 = mode ∧ modeAt 64 = mode ∧
       ∀ pc, (Decode.program raw pc = none ∧ Decode.program table pc = none) ∨
         ∃ instr own size, Decode.program raw pc = some (instr, size) ∧
-          Decode.inMode (modeAt pc) instr = .ok own ∧ Decode.program table pc = some (own, size) ∧
+          Decode.inMode (Decode.namedVgprs raw) (modeAt pc) instr = .ok own ∧ Decode.program table pc = some (own, size) ∧
           ∀ next ∈ own.successors (pc + size), (Decode.program table next).isSome →
             modeAt next = modeAfter instr (modeAt pc)
 
@@ -82,5 +84,35 @@ def ModeRefusalsExpected : Prop :=
   (instructions 0x3c0 [0xd3c50008, 0x04220902, ends]).map (·.head?.map fun
       | .matrix _ form .. => form.format
       | _ => .f16) = .ok (some .f32Flush)
+
+/-! ### VGPR indexing
+
+`s_set_gpr_idx_on s9, gpr_idx(SRC0)`, `v_mov_b32 v7, v2`, `s_nop 0` and `s_set_gpr_idx_off`. -/
+
+def indexOn : Nat := 0xbf110109
+def indexOff : Nat := 0xbf9c0000
+def move : Nat := 0x7e0e0302
+
+/-- Only the moves between the two instructions are indexed, up to the last register that the code names. Any other
+vector instruction there is rejected, and so is a branch out of that part. -/
+def IndexingExpected : Prop :=
+  instructions .standard [move, indexOn, move, 0xbf800000, indexOff, move, ends] =
+    .ok [.vop1 .mov 7 (.vgpr 2), .indexOn (.reg 9), .movIndexed 8 7 2, .nop 1, .setMode 27 1 0 true,
+      .vop1 .mov 7 (.vgpr 2), .endpgm] ∧
+  errorOf (instructions .standard [indexOn, addition, indexOff, ends]) =
+    some "word 1: instruction with VGPR indexing" ∧
+  errorOf (instructions .standard [indexOn, 0xbf820001, indexOff, ends]) =
+    some "word 1: branch into another mode"
+
+/-- Section 6.6: the index comes from the low byte of the operand and stays in `M0`, whose bits 12 to 15 name the
+indexed operands. The other bits of `M0` stay. A move then takes the register that is so much further. -/
+def IndexedMoveExpected : Prop := ∀ (r : Regs) (source : SSrc) (limit dst src next : Nat),
+  ∃ m0 : Word, (Instr.indexOn source).effect r next = .regs [.s 124 m0] next ∧
+    m0.toNat % 2 ^ 8 = (r.ssrc source).toNat % 2 ^ 8 ∧ m0.toNat / 2 ^ 12 % 2 ^ 4 = 1 ∧
+    m0.toNat / 2 ^ 8 % 2 ^ 4 = (r.sgpr 124).toNat / 2 ^ 8 % 2 ^ 4 ∧
+    m0.toNat / 2 ^ 16 = (r.sgpr 124).toNat / 2 ^ 16 ∧
+    (Instr.movIndexed limit dst src).effect (r.set (.s 124 m0)) next =
+      let index := src + (r.ssrc source).toNat % 2 ^ 8
+      if index < limit then .regs [.v dst (r.set (.s 124 m0)).exec (r.vgpr index)] next else .fault
 
 end AMDGPU.Frontend

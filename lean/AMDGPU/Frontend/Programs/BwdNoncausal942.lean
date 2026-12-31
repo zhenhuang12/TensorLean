@@ -8,6 +8,7 @@ namespace AMDGPU.Frontend.Captures
 
 set_option maxRecDepth 100000
 set_option Elab.async false
+set_option maxHeartbeats 1000000
 
 def bwdNoncausal942Program : Loaded := loaded_program% "../Captures/365b305c.hsaco"
 

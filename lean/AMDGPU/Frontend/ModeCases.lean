@@ -1,6 +1,7 @@
 import AMDGPU.Frontend.InstrCases
 import AMDGPU.Frontend.ModeSpec
 import AMDGPU.Frontend.ResultList
+import Mathlib.Tactic.IntervalCases
 
 /-! Every instruction of a program has the meaning of the mode in which execution reaches it. -/
 
@@ -26,9 +27,21 @@ theorem clamped_successors {instr own : Instr} (made : Decode.clamped instr = .o
     | (cases made; done)
     | (cases made; rfl)
 
-theorem inMode_successors {mode : Mode} {instr own : Instr} (made : Decode.inMode mode instr = .ok own)
+theorem indexed_successors {vgprs : Nat} {instr own : Instr} (made : Decode.indexed vgprs instr = .ok own)
     (next : Nat) : own.successors next = instr.successors next := by
+  unfold Decode.indexed at made
+  split at made
+  all_goals first
+    | (cases made; done)
+    | (cases made; rfl)
+    | (obtain ⟨_, _, made⟩ := Result.bind_ok made; cases made; rfl)
+
+theorem inMode_successors {vgprs : Nat} {mode : Mode} {instr own : Instr}
+    (made : Decode.inMode vgprs mode instr = .ok own) (next : Nat) :
+    own.successors next = instr.successors next := by
   unfold Decode.inMode at made
+  split at made
+  · exact indexed_successors made next
   obtain ⟨_, _, made⟩ := Result.bind_ok made
   obtain ⟨_, _, made⟩ := Result.bind_ok made
   obtain ⟨_, _, made⟩ := Result.bind_ok made
@@ -168,7 +181,7 @@ theorem moded_expected : ModedExpected := by
       unfold Decode.program at none
       rw [List.getElem?_eq_getElem short] at none ⊢
       exact congrArg some none
-    obtain ⟨own, meaning, step, branches⟩ : ∃ own, Decode.inMode here instr = .ok own ∧
+    obtain ⟨own, meaning, step, branches⟩ : ∃ own, Decode.inMode (Decode.namedVgprs raw) here instr = .ok own ∧
         some (own, size') = table[pc] ∧ ∀ distance, Decode.distance? instr = some distance →
           (Decode.modes mode raw)[((pc + size' : Nat) + distance : Int).toNat]?.all (· == here) := by
       split at step
@@ -250,5 +263,54 @@ theorem mode_changes_expected : ModeChangesExpected := by
 
 theorem mode_refusals_expected : ModeRefusalsExpected := by
   unfold ModeRefusalsExpected; decide +kernel
+
+theorem indexing_expected : IndexingExpected := by
+  unfold IndexingExpected; decide +kernel
+
+theorem indexed_move_expected : IndexedMoveExpected := by
+  intro r source limit dst src next
+  obtain ⟨m0, same⟩ : ∃ m0 : Word, m0 = r.sgpr 124 &&& 0xffff0f00 ||| 0x1000 ||| r.ssrc source &&& 0xff := ⟨_, rfl⟩
+  have low : m0 &&& 0xff = r.ssrc source &&& 0xff := by
+    apply BitVec.eq_of_getLsbD_eq
+    intro bit inside
+    rw [same]
+    interval_cases bit <;> simp
+  have mask : m0.extractLsb' 12 4 = 1 := by
+    apply BitVec.eq_of_getLsbD_eq
+    intro bit inside
+    rw [same]
+    interval_cases bit <;> simp
+  have byte (a : Word) : (a &&& 0xff).toNat = a.toNat % 2 ^ 8 := by
+    rw [BitVec.toNat_and]; exact Nat.and_two_pow_sub_one_eq_mod _ 8
+  have part (a : Word) (first width : Nat) : (a.extractLsb' first width).toNat = a.toNat / 2 ^ first % 2 ^ width := by
+    rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow]
+  have middle : m0.extractLsb' 8 4 = (r.sgpr 124).extractLsb' 8 4 := by
+    apply BitVec.eq_of_getLsbD_eq
+    intro bit inside
+    rw [same]
+    interval_cases bit <;> simp
+  have top : m0.extractLsb' 16 16 = (r.sgpr 124).extractLsb' 16 16 := by
+    apply BitVec.eq_of_getLsbD_eq
+    intro bit inside
+    rw [same]
+    interval_cases bit <;> simp
+  have small (a : Word) : a.toNat / 2 ^ 16 % 2 ^ 16 = a.toNat / 2 ^ 16 := by have := a.isLt; omega
+  refine ⟨m0, by rw [same]; rfl, ?_, ?_, ?_, ?_, ?_⟩
+  · rw [← byte, low, byte]
+  · rw [← part, mask]; rfl
+  · rw [← part, middle, part]
+  · rw [← small, ← part, top, part, small]
+  · have read : (r.set (.s 124 m0)).sgpr m0Reg = m0 := by simp [Regs.set, m0Reg]
+    have on : m0.extractLsb' 12 4 = 1 ∧ src + (r.ssrc source).toNat % 2 ^ 8 < limit ↔
+        src + (r.ssrc source).toNat % 2 ^ 8 < limit := by rw [mask]; simp
+    have whole (lanes : Lanes Word) : Vector.ofFn (fun lane : Fin 64 => lanes[lane]) = lanes :=
+      Vector.ext fun lane inside => by simp
+    unfold Instr.effect
+    dsimp only
+    rw [read, low, byte]
+    simp only [on]
+    split
+    · rw [whole]; rfl
+    · rfl
 
 end AMDGPU.Frontend

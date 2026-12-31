@@ -102,6 +102,12 @@ def tuple (count index : Nat) (accumulator : Bool := false) : Result VReg := do
 def disjoint (first firstCount second secondCount : Nat) : Bool :=
   decide (first + firstCount ≤ second ∨ second + secondCount ≤ first)
 
+/-- A 16-bit operand. The inline float constants are binary16 numbers there, which the model does not have, and a
+literal has no use for an upper half. -/
+def requireShort (code : Nat) (literal : Option Nat) : Result Unit := do
+  require (code < 240 || 248 < code) "float constant as a 16-bit operand"
+  require (code != 255 || literal.getD 0 < 2 ^ 16) "literal wider than its 16-bit operand"
+
 def signed16 (value : Nat) : Int := if value < 2 ^ 15 then value else value - 2 ^ 16
 
 def sopp (word : Nat) : Result Instr :=
@@ -141,6 +147,10 @@ def sopp (word : Nat) : Result Instr :=
   | 19 => do
     require (imm == 0) "operand of s_icache_inv"
     return .nop 1
+  | 28 => do
+    require (imm == 0) s!"s_set_gpr_idx_off {imm}"
+    -- `GPR_IDX_EN` of `MODE`.
+    return .setMode 27 1 0 false
   | 18 => do
     -- Trap 0 is reserved for the hardware.
     require (0 < imm && imm < 256) s!"s_trap {imm}"
@@ -156,14 +166,16 @@ def sop1 (target : Target) (word : Nat) (literal : Option Nat) : Result Instr :=
   | 1 => do
     if src == 235 then return .smovSharedBase target (← sdst64 dst)
     if src == 255 then
-      let value := literal.getD 0
-      -- Zero and sign extension (section 6.2.1.1) agree below 2^31.
-      require (value < 2 ^ 31) s!"64-bit literal {value}"
-      return .smov64 (← sdst64 dst) (.lit (BitVec.ofNat 64 value))
+      -- Section 6.2.1.1 extends unsigned operands with zeros and signed ones with the sign. This operand is
+      -- neither. gfx942 extends it with zeros.
+      return .smov64 (← sdst64 dst) (.lit (BitVec.ofNat 64 (literal.getD 0)))
     return .smov64 (← sdst64 dst) (← ssrc64 src)
   | 4 => return .sop1 .not (← sdst dst) (← ssrc src literal)
   | 5 => return .snot64 (← sdst64 dst) (← ssrc64 src)
   | 17 => return .sff1 (← sdst dst) (← ssrc64 src)
+  | 26 => do
+    let dst ← sdst dst
+    return .sop2 .bitset1B32 dst (.reg dst) (← ssrc src literal)
   | 32 => return .saveexec .and (← sdst64 dst) (← ssrc64 src)
   | 33 => return .saveexec .or (← sdst64 dst) (← ssrc64 src)
   | 35 => return .saveexec .andn2 (← sdst64 dst) (← ssrc64 src)
@@ -222,6 +234,11 @@ def sopc (word : Nat) (literal : Option Nat) : Result Instr :=
   | 11 => compare .leU32
   | 12 => compare .bitcmp0
   | 13 => compare .bitcmp1
+  | 17 => do
+    -- The second operand is the mask of the indexed operands itself.
+    require (field word 8 8 == 1) "VGPR indexing of other operands than the first"
+    require (literal.isNone) "literal VGPR index"
+    return .indexOn (← ssrc (field word 0 8) none)
   | 18 => return .scmp64 true (← ssrc64 (field word 0 8)) (← ssrc64 (field word 8 8))
   | 19 => return .scmp64 false (← ssrc64 (field word 0 8)) (← ssrc64 (field word 8 8))
   | op => .error s!"SOPC opcode {op}"
@@ -283,23 +300,24 @@ def sop2 (target : Target) (word : Nat) (literal : Option Nat) : Result Instr :=
 def vsrc64 (code : Nat) : Result VSrc64 := do
   if 256 ≤ code then .vgpr <$> vgprPair code else .scalar <$> ssrc64 code
 
-/-- `quad_perm`, `row_ror`, `row_half_mirror`, `row_shr`, `row_bcast:15` and `row_bcast:31`. -/
+/-- `quad_perm`, `row_ror`, `row_mirror`, `row_half_mirror`, `row_shr`, `row_bcast:15` and `row_bcast:31`. -/
 def dppControl (control : Nat) : Result Dpp :=
   if control < 256 then
     .ok (.quadPerm (Fin.ofNat 4 (field control 0 2)) (Fin.ofNat 4 (field control 2 2))
       (Fin.ofNat 4 (field control 4 2)) (Fin.ofNat 4 (field control 6 2)))
   else if 0x121 ≤ control ∧ control ≤ 0x12f then .ok (.rowRor (Fin.ofNat 16 (control - 0x120)))
+  else if control = 0x140 then .ok .rowMirror
   else if control = 0x141 then .ok .rowHalfMirror
   else if 0x111 ≤ control ∧ control ≤ 0x11f then .ok (.rowShr (Fin.ofNat 16 (control - 0x110)))
   else if control = 0x142 then .ok .rowBcast15
   else if control = 0x143 then .ok .rowBcast31
   else .error s!"DPP control {control}"
 
-/-- The second word of a DPP instruction: first source register, lane selection and row mask. -/
-def dppWord (control : Nat) : Result (VReg × Dpp × Nat) := do
-  require (field control 17 7 == 4) "DPP bound control, modifiers or reserved bits"
+/-- The second word of a DPP instruction: first source register, lane selection, row mask and bound control. -/
+def dppWord (control : Nat) : Result (VReg × Dpp × Nat × Bool) := do
+  require (field control 17 2 == 0 && field control 20 4 == 0) "DPP modifiers or reserved bits"
   require (field control 24 4 == 15) "DPP bank or row mask"
-  return (field control 0 8, ← dppControl (field control 8 9), field control 28 4)
+  return (field control 0 8, ← dppControl (field control 8 9), field control 28 4, field control 19 1 == 1)
 
 /-- What SDWA selects. The manual lists the byte codes as reserved, but its conversions use them. -/
 def select (code : Nat) : Result Select :=
@@ -308,19 +326,22 @@ def select (code : Nat) : Result Select :=
   else if code = 6 then .ok .word
   else .error s!"SDWA selection {code}"
 
+/-- The SDWA operand `code`, whose modifiers start at bit `low` of the control word. -/
+def sdwaOperand (control code low : Nat) : Result SubSrc := do
+  -- Negation, absolute value and the reserved bit.
+  require (field control (low + 4) 3 == 0) "SDWA operand modifiers"
+  let scalar := field control (low + 7) 1 == 1
+  if scalar then require (isSReg code) s!"SDWA scalar operand {code}"
+  let signed := field control (low + 3) 1 == 1
+  let part ← select (field control low 3)
+  require (!signed || part != .word) "SDWA sign extension of a whole register"
+  return ⟨if scalar then .scalar (.reg code) else .vgpr code, part, signed⟩
+
 /-- The operands and the result selection of an integer operation with SDWA (section 13.3.7). -/
 def sdwaWord (control second : Nat) : Result (SubSrc × SubSrc × Select) := do
   require (field control 11 5 == 0) "SDWA padding or output modifiers"
-  let operand (code low : Nat) : Result SubSrc := do
-    -- Negation, absolute value and the reserved bit.
-    require (field control (low + 4) 3 == 0) "SDWA operand modifiers"
-    let scalar := field control (low + 7) 1 == 1
-    if scalar then require (isSReg code) s!"SDWA scalar operand {code}"
-    let signed := field control (low + 3) 1 == 1
-    let part ← select (field control low 3)
-    require (!signed || part != .word) "SDWA sign extension of a whole register"
-    return ⟨if scalar then .scalar (.reg code) else .vgpr code, part, signed⟩
-  return (← operand (field control 0 8) 16, ← operand second 24, ← select (field control 8 3))
+  return (← sdwaOperand control (field control 0 8) 16, ← sdwaOperand control second 24,
+    ← select (field control 8 3))
 
 /-- Integer operations of VOP1. VOP3 encodes them as well, 320 higher. -/
 def vop1Int? : Nat → Option VOp1
@@ -347,6 +368,7 @@ def vop2Int? : Nat → Option VOp2
   | 21 => some .xor
   | 38 => some .addU16
   | 39 => some .subU16
+  | 41 => some .mulLoU16
   | 42 => some .lshlrevB16
   | 43 => some .lshrrevB16
   | 52 => some .addU32
@@ -383,17 +405,21 @@ def vop1Float? : Nat → Option (FOp1 × Bool)
   | 8 => some (.cvtI32F32, true)
   | 10 => some (.cvtF16F32, true)
   | 11 => some (.cvtF32F16, false)
+  | 91 => some (.cvtF32Bf16, false)
   | 28 => some (.trunc, true)
   | 29 => some (.ceil, true)
   | 30 => some (.rndne, true)
   | 31 => some (.floor, true)
   | _ => none
 
-/-- Constants of a binary16 operand have binary16 encodings, which the model does not have. -/
+/-- Constants of a 16-bit float operand have 16-bit encodings, which the model does not have. -/
 def requireF16Register (op : FOp1) (source : VSrc) : Result Unit :=
   match op, source with
-  | .cvtF32F16, .scalar (.lit _) => .error "constant as a binary16 operand"
+  | .cvtF32F16, .scalar (.lit _) | .cvtF32Bf16, .scalar (.lit _) => .error "constant as a binary16 operand"
   | _, _ => .ok ()
+
+def requireFOp1 (target : Target) (op : FOp1) : Result Unit :=
+  if op = .cvtF32Bf16 then requireGfx950 target "v_cvt_f32_bf16" else .ok ()
 
 /-- Approximate operations. VOP3 encodes them 320 higher. -/
 def vop1Approx? : Nat → Option ApproxOp
@@ -408,14 +434,24 @@ def vop1Approx? : Nat → Option ApproxOp
 def vop1 (target : Target) (word : Nat) (extra : Option Nat) : Result Instr :=
   let dst := field word 17 8
   let src := field word 0 9
+  let sdwa (op : FOp1) (control : Nat) : Result Instr := do
+    require (field control 8 8 == 6 && field control 24 8 == 0) "SDWA result selection or second operand"
+    let source ← sdwaOperand control (field control 0 8) 16
+    require (!source.signed) "SDWA sign extension"
+    return .cvtSdwa target op dst source
   match field word 9 8, src, extra with
   | 0, 0, none => do
     require (dst == 0) "operands of v_nop"
     return .nop 1
   | 1, 250, some control => do
-    let (register, select, rows) ← dppWord control
+    let (register, select, rows, bound) ← dppWord control
+    if !bound then
+      require (rows == 15) "DPP row mask without bound control"
+      return .movDppKeep dst register select
     return if rows = 15 then .movDpp dst register select
       else .movDppRows (BitVec.ofNat 4 rows) dst register select
+  | 6, 249, some control => sdwa .cvtF32U32 control
+  | 11, 249, some control => sdwa .cvtF32F16 control
   | 56, _, _ => do
     let dst ← vgprPair (256 + dst)
     if src == 255 then
@@ -445,6 +481,7 @@ def vop1 (target : Target) (word : Nat) (extra : Option Nat) : Result Instr :=
     if let some operation := vop1Approx? op then
       return .approx target operation dst (← vsrc src extra)
     if let some (operation, _) := vop1Float? op then
+      requireFOp1 target operation
       let source ← vsrc src extra
       requireF16Register operation source
       return .fop1 target operation dst ⟨source, false⟩
@@ -468,14 +505,31 @@ def compare (op : Nat) (dst : SReg) (a b : Nat) (literal : Option Nat) : Result 
     return .vcmp operation dst (← vsrc a literal) (← vsrc b literal)
   if 193 ≤ op ∧ op ≤ 198 then
     return .vcmp (.i32 (integer (op - 193))) dst (← vsrc a literal) (← vsrc b literal)
+  if 169 ≤ op ∧ op ≤ 174 then
+    requireShort a literal
+    requireShort b literal
+    return .vcmp (.u16 (integer (op - 169))) dst (← vsrc a literal) (← vsrc b literal)
   if 201 ≤ op ∧ op ≤ 206 then
     return .vcmp (.u32 (integer (op - 201))) dst (← vsrc a literal) (← vsrc b literal)
   if 225 ≤ op ∧ op ≤ 230 then return .vcmp64 true (integer (op - 225)) dst (← vsrc64 a) (← vsrc64 b)
   if 233 ≤ op ∧ op ≤ 238 then return .vcmp64 false (integer (op - 233)) dst (← vsrc64 a) (← vsrc64 b)
   .error s!"comparison opcode {op}"
 
+/-- An unsigned 16-bit comparison with SDWA. Bits 8 to 14 name the mask if bit 15 is set (section 13.3.8). -/
+def vopcSdwa (op second control : Nat) : Result Instr := do
+  let integer : Lowering.Ops.Compare :=
+    match op - 169 with | 0 => .lt | 1 => .eq | 2 => .le | 3 => .gt | 4 => .ne | _ => .ge
+  require (169 ≤ op && op ≤ 174) s!"SDWA on comparison opcode {op}"
+  let named := field control 15 1 == 1
+  require (named || field control 8 7 == 0) "SDWA mask without its bit"
+  let a ← sdwaOperand control (field control 0 8) 16
+  let b ← sdwaOperand control second 24
+  require (!a.signed && !b.signed) "SDWA sign extension of an unsigned operand"
+  return .vcmpSdwa (.u16 integer) (← if named then sdst64 (field control 8 7) else pure vccReg) a b
+
 def vopc (word : Nat) (literal : Option Nat) : Result Instr :=
-  compare (field word 17 8) vccReg (field word 0 9) (256 + field word 9 8) literal
+  if field word 0 9 = 249 then vopcSdwa (field word 17 8) (field word 9 8) (literal.getD 0)
+  else compare (field word 17 8) vccReg (field word 0 9) (256 + field word 9 8) literal
 
 /-- VOP2 with SDWA. The upper half of a VGPR and a whole VGPR have their own form of `V_AND_B32`. -/
 def vop2Sdwa (op dst second control : Nat) : Result Instr := do
@@ -493,7 +547,7 @@ def vop2Sdwa (op dst second control : Nat) : Result Instr := do
     -- The 16-bit operations would need the rule for the rest of the register.
     match vop2Int? op with
     | some operation =>
-      require (op < 38 || 43 < op) s!"SDWA on VOP2 opcode {op}"
+      require (op < 38 || op == 41 && place == .word || 43 < op) s!"SDWA on VOP2 opcode {op}"
       return .sdwa operation dst a b place
     | none => .error s!"SDWA on VOP2 opcode {op}"
 
@@ -506,9 +560,14 @@ def vop2 (target : Target) (word : Nat) (extra : Option Nat) : Result Instr :=
     return .fop2 target op dst ⟨← vsrc source extra, false⟩ ⟨b, negative⟩
   match field word 25 6, source, extra with
   | 1, 250, some control => do
-    let (register, select, rows) ← dppWord control
+    let (register, select, rows, bound) ← dppWord control
     require (rows == 15) "DPP row mask"
-    return .addDpp target dst register second select
+    return if bound then .addDpp target dst register second select
+      else .fop2DppKeep target .add dst register second select
+  | 3, 250, some control => do
+    let (register, select, rows, bound) ← dppWord control
+    require (rows == 15 && !bound) "DPP row mask or bound control"
+    return .fop2DppKeep target .subrev dst register second select
   | op, 249, some control => vop2Sdwa op dst second control
   | op, 249, _ | op, 250, _ => .error s!"SDWA or DPP on VOP2 opcode {op}"
   | 0, _, _ => return .vcndmask dst (← vsrc source extra) b vccReg
@@ -530,8 +589,7 @@ def vop2 (target : Target) (word : Nat) (extra : Option Nat) : Result Instr :=
     return .fop3 target .fma dst ⟨← vsrc source extra, false⟩ ⟨b, false⟩ ⟨.vgpr dst, false⟩
   | op, _, _ => match vop2Int? op, vop2Carry? op with
     | some operation, _ => do
-      -- LLVM accepts a literal whose upper half a 16-bit operation ignores. It has no use, so reject it.
-      require (op < 38 || 43 < op || extra.getD 0 < 2 ^ 16) "literal wider than its 16-bit operand"
+      if 38 ≤ op && op ≤ 43 then requireShort source extra
       return .vop2 operation dst (← vsrc source extra) b
     | _, some operation =>
       return operation.instr dst vccReg (← vsrc source extra) b
@@ -600,7 +658,11 @@ def vop3 (target : Target) (word high : Nat) : Result Instr := do
     return if signed then .madI64 dst carry a b c else .madU64 dst carry a b c
   match field word 16 10 with
   | 256 => do
-    plain
+    require (field word 10 6 == 0 && field high 27 2 == 0 && negated < 4) "VOP3 modifiers"
+    if negated != 0 || field word 8 2 != 0 then
+      let sign (code index : Nat) : Result SignSrc :=
+        return ⟨← vsrc code none, field word (8 + index) 1 == 1, field negated index 1 == 1⟩
+      return .cndmaskSign dst (← sign sourceA 0) (← sign sourceB 1) (← sdst64 sourceC)
     return .vcndmask dst (← vsrc sourceA none) (← vsrc sourceB none) (← sdst64 sourceC)
   | 257 => float2 .add
   | 258 => do
@@ -696,6 +758,17 @@ def vop3 (target : Target) (word high : Nat) : Result Instr := do
     unused
     return .unpackFp8 target (field word 11 1 == 1) (← vgprPair (256 + dst)) (← vgprOnly sourceA)
       (some (← scaleSource sourceB))
+  | 475 => do
+    -- The manual does not say what the halves of a constant are.
+    require ((256 ≤ sourceA || isSReg sourceA) && (256 ≤ sourceB || isSReg sourceB)) "constant as a packed operand"
+    int3 .sadU16
+  | 615 => do
+    requireGfx950 target "v_cvt_pk_f16_f32"
+    int2 (.cvtPkF16F32 target)
+  | 672 => do
+    requireShort sourceA none
+    requireShort sourceB none
+    int2 (.packB32F16 target)
   | 645 => int2 .mulLoU32
   | 646 => int2 .mulHiU32
   | 647 => int2 .mulHiI32
@@ -723,7 +796,11 @@ def vop3 (target : Target) (word high : Nat) : Result Instr := do
   | 668 => int2 .addU32
   | 669 => int2 .subU32
   | op => do
-    if let some operation := vop2Int? (op - 256) then return (← int2 operation)
+    if let some operation := vop2Int? (op - 256) then
+      if 294 ≤ op && op ≤ 299 then
+        requireShort sourceA none
+        requireShort sourceB none
+      return (← int2 operation)
     if let some operation := vop1Int? (op - 320) then
       plain
       unused
@@ -735,6 +812,7 @@ def vop3 (target : Target) (word high : Nat) : Result Instr := do
       require (sourceB == 0) "second operand"
       return .approx target operation dst (← vsrc sourceA none)
     if let some (operation, signed) := vop1Float? (op - 320) then
+      requireFOp1 target operation
       float
       unused
       require (sourceB == 0 && !clamped) "second operand or clamp"
@@ -883,6 +961,20 @@ def scaledMatrix (target : Target) (word high second secondHigh : Nat) : Result 
   let scaleB ← scale 1
   smallMatrix target true (fun form dst a b c => .matrixScaled target form dst a b c scaleA scaleB) second secondHigh
 
+/-- `V_FMA_MIX_F32`. `OP_SEL_HI` marks the binary16 operands and `OP_SEL` those in an upper half. -/
+def fmaMix (target : Target) (word high : Nat) : Result Instr := do
+  -- `NEG_HI` takes the absolute value.
+  require (field word 15 1 == 0 && field word 8 3 == 0) "clamp or absolute value of v_fma_mix_f32"
+  let halves := field high 27 2 + 4 * field word 14 1
+  let operand (code index : Nat) : Result MixSrc := do
+    let half := field halves index 1 == 1
+    let upper := field word (11 + index) 1 == 1
+    require (half || !upper) "upper half of a binary32 operand"
+    require (!half || 256 ≤ code || isSReg code) "constant as a binary16 operand"
+    return ⟨← vsrc code none, if half then some upper else none, field high (29 + index) 1 == 1⟩
+  return .fmaMix target false (field word 0 8) (← operand (field high 0 9) 0) (← operand (field high 9 9) 1)
+    (← operand (field high 18 9) 2)
+
 def vop3p (target : Target) (word high : Nat) : Result Instr :=
   let accMove := do
     require (field word 8 8 == 0x40 && field high 9 23 == 3 <<< 18) "VOP3P modifiers"
@@ -896,6 +988,7 @@ def vop3p (target : Target) (word high : Nat) : Result Instr :=
   match field word 16 7 with
   | 10 => halves .pkAddU16
   | 11 => halves .pkSubU16
+  | 32 => fmaMix target word high
   | 55 => do
     requireGfx950 target "v_mfma_f32_32x32x16_bf16"
     mfma target .m32x32x16 word high
@@ -916,8 +1009,16 @@ def vop3p (target : Target) (word high : Nat) : Result Instr :=
       matrix form.inputRegs form.outputRegs (.matrix target form) word high
 
 def smem (word high : Nat) : Result Instr := do
-  require (field word 13 5 == 16) "SMEM flags"
-  require (high < 2 ^ 20) "SMEM offset"
+  -- Bit 17 makes the offset a constant. Otherwise bits 0 to 6 of the second word name its register. With both,
+  -- bit 14 is set and bits 25 to 31 name the register.
+  let constant := field word 17 1 == 1
+  let both := constant && field word 14 1 == 1
+  require (field word 13 4 == if both then 2 else 0) "SMEM flags"
+  let register := if both then field high 25 7 else high
+  let offset := if both then field high 0 25 else high
+  if constant then require (offset < 2 ^ 20) "SMEM offset"
+  if both || !constant then require (register < 102 || register == m0Reg) "SMEM offset register"
+  if both then require (offset % 4 == 0) "unaligned SMEM offset"
   let base ← sdst64 (2 * field word 0 6)
   let dst := field word 6 7
   let load (count align : Nat) : Result Instr := do
@@ -925,6 +1026,10 @@ def smem (word high : Nat) : Result Instr := do
     -- A replayed load would read an overwritten base (section 8.2.1.1). Loads are only replayed with XNACK
     -- on. The compiler emits an overlapping pair for the captured kernels, which ran with XNACK off.
     require (count ≤ 2 || disjoint dst count base 2) s!"SMEM destination {dst} overlaps its base"
+    if both || !constant then
+      -- A replayed load would also read an overwritten offset.
+      require (count == 1 || disjoint dst count register 1) s!"SMEM destination {dst} overlaps its offset"
+      return .sloadOffset count dst base register (if both then offset else 0)
     return .sload count dst base high
   match field word 18 8 with
   | 0 => load 1 1
@@ -1004,7 +1109,9 @@ def mubuf (target : Target) (word high : Nat) : Result Instr := do
   -- Bit 15 is SC[1], device scope if 0 and system scope if 1. The machine runs both on current memory.
   if op = 82 then requireGfx950 target "buffer_atomic_pk_add_bf16"
   let intoLds := field word 16 1 == 1
-  require (field word 12 2 == 1) "MUBUF flags"
+  -- Bit 12 takes an offset from the VGPR and bit 13 an index.
+  let indexed := field word 12 2 == 2 && !intoLds && !isAtomic
+  require (field word 12 2 == 1 || indexed) "MUBUF flags"
   /- `SC0`, `SC1` and `NT` of loads and stores (tables 49 and 50) only choose the caches an access uses. The
   memory model allows for all of them, so they are not recorded. -/
   require (!isAtomic || field word 17 1 == 0) "MUBUF flags"
@@ -1025,6 +1132,12 @@ def mubuf (target : Target) (word high : Nat) : Result Instr := do
       requireGfx950 target "buffer_load_dwordx4 into LDS"
       return .ldsLoad target 4 address resource base
     .error s!"MUBUF opcode {op} into LDS"
+  if indexed then
+    require (scalar == 128 && offset == 0) "offset of an indexed buffer access"
+    let location (count : Nat) : Address := .bufferIndex address resource (4 * count)
+    if 20 ≤ op && op ≤ 23 then return .load (op - 19) (← data (op - 19)) (location (op - 19))
+    if 28 ≤ op && op ≤ 31 then return .store (op - 27) (← data (op - 27)) (location (op - 27))
+    .error s!"MUBUF opcode {op} with an index"
   -- A register or an integer from 0 to 64.
   require (scalar < 102 || 128 ≤ scalar && scalar ≤ 192) "MUBUF scalar offset"
   let location : Address ←
@@ -1139,6 +1252,9 @@ def ds (target : Target) (word high : Nat) : Result Instr := do
   | 54 => do
     noData
     return .dsRead32 (← result 1) address offset
+  | 62 => do
+    noData1
+    return .dsPermute (← result 1) address (← data0 1) offset
   | 63 => do
     noData1
     return .dsBpermute (← result 1) address (← data0 1) offset
@@ -1265,6 +1381,7 @@ def instruction (target : Target) (word : Nat) (rest : List Nat) : Result (Instr
     else return (← decode word none, 1)
   let scalarLiteral := field word 0 8 == 255 || field word 8 8 == 255
   let vectorLiteral := field word 0 9 == 255
+  let vectorSdwa := field word 0 9 == 249
   /- SDWA and DPP put their controls in the second word. -/
   let vectorControl := field word 0 9 == 249 || field word 0 9 == 250
   if field word 23 9 = 0b101111111 then return (← sopp word, 1)
@@ -1274,7 +1391,7 @@ def instruction (target : Target) (word : Nat) (rest : List Nat) : Result (Instr
   else if field word 28 4 = 0b1011 then return (← sopk word, 1)
   else if field word 30 2 = 0b10 then short scalarLiteral (sop2 target)
   else if field word 25 7 = 0b0111111 then short (vectorLiteral || vectorControl) (vop1 target)
-  else if field word 25 7 = 0b0111110 then short vectorLiteral vopc
+  else if field word 25 7 = 0b0111110 then short (vectorLiteral || vectorSdwa) vopc
   else if field word 31 1 = 0 then
     short (vectorLiteral || vectorControl || field word 25 6 == 23) (vop2 target)
   else if field word 16 16 = 0b1101001110101100 then

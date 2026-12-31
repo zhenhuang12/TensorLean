@@ -433,6 +433,43 @@ gfx942 d29d0001 00020603 | v_sub_i32 v1, s3, v3
 gfx942 7e000000 | v_nop
 gfx942 bf8f0001 | s_setprio 1
 gfx942 bf930000 | s_icache_inv
+gfx942 be8401ff 80000000 | s_mov_b64 s[4:5], 0x80000000
+gfx942 be821a8e | s_bitset1_b32 s2, 14
+gfx942 be821a03 | s_bitset1_b32 s2, s3
+gfx942 bf110109 | s_set_gpr_idx_on s9, gpr_idx(SRC0)
+gfx942 bf9c0000 | s_set_gpr_idx_off
+gfx942 c0000202 00000009 | s_load_dword s8, s[4:5], s9
+gfx942 c0040202 0000007c | s_load_dwordx2 s[8:9], s[4:5], m0
+gfx942 c0024202 12000020 | s_load_dword s8, s[4:5], s9 offset:0x20
+gfx942 52020702 | v_mul_lo_u16_e32 v1, v2, v3
+gfx942 d1290001 00020602 | v_mul_lo_u16_e64 v1, s2, v3
+gfx942 520406f9 06050602 | v_mul_lo_u16_sdwa v2, v2, v3 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:WORD_1 src1_sel:DWORD
+gfx942 7d520403 | v_cmp_lt_u16_e32 vcc, s3, v2
+gfx942 7d540503 | v_cmp_eq_u16_e32 vcc, v3, v2
+gfx942 d0ab0004 00000503 | v_cmp_le_u16_e64 s[4:5], v3, s2
+gfx942 d0ac0004 00020486 | v_cmp_gt_u16_e64 s[4:5], 6, v2
+gfx942 7d5a0480 | v_cmp_ne_u16_e32 vcc, 0, v2
+gfx942 7d5c04ff 00001234 | v_cmp_ge_u16_e32 vcc, 0x1234, v2
+gfx942 7d5310f9 03868821 | v_cmp_lt_u16_sdwa s[8:9], s33, v136 src0_sel:DWORD src1_sel:BYTE_3
+gfx942 7d580cf9 0500000a | v_cmp_gt_u16_sdwa vcc, v10, v6 src0_sel:BYTE_0 src1_sel:WORD_1
+gfx942 7e0216f9 00050602 | v_cvt_f32_f16_sdwa v1, v2 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:WORD_1
+gfx942 7e020cf9 00040602 | v_cvt_f32_u32_sdwa v1, v2 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:WORD_0
+gfx942 7e020cf9 00820602 | v_cvt_f32_u32_sdwa v1, s2 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:BYTE_2
+gfx942 7e0202fa ff004e02 | v_mov_b32_dpp v1, v2 quad_perm:[2,3,0,1] row_mask:0xf bank_mask:0xf
+gfx942 7e0202fa ff014002 | v_mov_b32_dpp v1, v2 row_mirror row_mask:0xf bank_mask:0xf
+gfx942 7e0202fa ff014202 | v_mov_b32_dpp v1, v2 row_bcast:15 row_mask:0xf bank_mask:0xf
+gfx942 020206fa ff012402 | v_add_f32_dpp v1, v2, v3 row_ror:4 row_mask:0xf bank_mask:0xf
+gfx942 060206fa ff005502 | v_subrev_f32_dpp v1, v2, v3 quad_perm:[1,1,1,1] row_mask:0xf bank_mask:0xf
+gfx942 d2a00001 00020702 | v_pack_b32_f16 v1, v2, v3
+gfx942 d2a00001 00010002 | v_pack_b32_f16 v1, s2, 0
+gfx942 d1db0001 02000702 | v_sad_u16 v1, v2, s3, 0
+gfx942 d1000001 40120702 | v_cndmask_b32_e64 v1, v2, -v3, s[4:5]
+gfx942 d1000301 41aa0702 | v_cndmask_b32_e64 v1, |v2|, -|v3|, vcc
+gfx942 d3a01801 1c120702 | v_fma_mix_f32 v1, v2, v3, v4 op_sel:[1,1,0] op_sel_hi:[1,1,0]
+gfx942 d3a00001 2bc80702 | v_fma_mix_f32 v1, -v2, s3, 1.0 op_sel_hi:[1,0,0]
+gfx942 e0502000 80010803 | buffer_load_dword v8, v3, s[4:7], 0 idxen
+gfx942 e07c6000 80010803 | buffer_store_dwordx4 v[8:11], v3, s[4:7], 0 idxen sc0
+gfx942 d87c0004 01000302 | ds_permute_b32 v1, v2, v3 offset:4
 gfx950 bf920002 | s_trap 2
 gfx950 bf8c0000 | s_waitcnt vmcnt(0) expcnt(0) lgkmcnt(0)
 gfx950 bf8ccf0f | s_waitcnt expcnt(0)
@@ -868,6 +905,43 @@ gfx950 d29d0001 00020603 | v_sub_i32 v1, s3, v3
 gfx950 7e000000 | v_nop
 gfx950 bf8f0001 | s_setprio 1
 gfx950 bf930000 | s_icache_inv
+gfx950 be8401ff 80000000 | s_mov_b64 s[4:5], 0x80000000
+gfx950 be821a8e | s_bitset1_b32 s2, 14
+gfx950 be821a03 | s_bitset1_b32 s2, s3
+gfx950 bf110109 | s_set_gpr_idx_on s9, gpr_idx(SRC0)
+gfx950 bf9c0000 | s_set_gpr_idx_off
+gfx950 c0000202 00000009 | s_load_dword s8, s[4:5], s9
+gfx950 c0040202 0000007c | s_load_dwordx2 s[8:9], s[4:5], m0
+gfx950 c0024202 12000020 | s_load_dword s8, s[4:5], s9 offset:0x20
+gfx950 52020702 | v_mul_lo_u16_e32 v1, v2, v3
+gfx950 d1290001 00020602 | v_mul_lo_u16_e64 v1, s2, v3
+gfx950 520406f9 06050602 | v_mul_lo_u16_sdwa v2, v2, v3 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:WORD_1 src1_sel:DWORD
+gfx950 7d520403 | v_cmp_lt_u16_e32 vcc, s3, v2
+gfx950 7d540503 | v_cmp_eq_u16_e32 vcc, v3, v2
+gfx950 d0ab0004 00000503 | v_cmp_le_u16_e64 s[4:5], v3, s2
+gfx950 d0ac0004 00020486 | v_cmp_gt_u16_e64 s[4:5], 6, v2
+gfx950 7d5a0480 | v_cmp_ne_u16_e32 vcc, 0, v2
+gfx950 7d5c04ff 00001234 | v_cmp_ge_u16_e32 vcc, 0x1234, v2
+gfx950 7d5310f9 03868821 | v_cmp_lt_u16_sdwa s[8:9], s33, v136 src0_sel:DWORD src1_sel:BYTE_3
+gfx950 7d580cf9 0500000a | v_cmp_gt_u16_sdwa vcc, v10, v6 src0_sel:BYTE_0 src1_sel:WORD_1
+gfx950 7e0216f9 00050602 | v_cvt_f32_f16_sdwa v1, v2 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:WORD_1
+gfx950 7e020cf9 00040602 | v_cvt_f32_u32_sdwa v1, v2 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:WORD_0
+gfx950 7e020cf9 00820602 | v_cvt_f32_u32_sdwa v1, s2 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:BYTE_2
+gfx950 7e0202fa ff004e02 | v_mov_b32_dpp v1, v2 quad_perm:[2,3,0,1] row_mask:0xf bank_mask:0xf
+gfx950 7e0202fa ff014002 | v_mov_b32_dpp v1, v2 row_mirror row_mask:0xf bank_mask:0xf
+gfx950 7e0202fa ff014202 | v_mov_b32_dpp v1, v2 row_bcast:15 row_mask:0xf bank_mask:0xf
+gfx950 020206fa ff012402 | v_add_f32_dpp v1, v2, v3 row_ror:4 row_mask:0xf bank_mask:0xf
+gfx950 060206fa ff005502 | v_subrev_f32_dpp v1, v2, v3 quad_perm:[1,1,1,1] row_mask:0xf bank_mask:0xf
+gfx950 d2a00001 00020702 | v_pack_b32_f16 v1, v2, v3
+gfx950 d2a00001 00010002 | v_pack_b32_f16 v1, s2, 0
+gfx950 d1db0001 02000702 | v_sad_u16 v1, v2, s3, 0
+gfx950 d1000001 40120702 | v_cndmask_b32_e64 v1, v2, -v3, s[4:5]
+gfx950 d1000301 41aa0702 | v_cndmask_b32_e64 v1, |v2|, -|v3|, vcc
+gfx950 d3a01801 1c120702 | v_fma_mix_f32 v1, v2, v3, v4 op_sel:[1,1,0] op_sel_hi:[1,1,0]
+gfx950 d3a00001 2bc80702 | v_fma_mix_f32 v1, -v2, s3, 1.0 op_sel_hi:[1,0,0]
+gfx950 e0502000 80010803 | buffer_load_dword v8, v3, s[4:7], 0 idxen
+gfx950 e07c6000 80010803 | buffer_store_dwordx4 v[8:11], v3, s[4:7], 0 idxen sc0
+gfx950 d87c0004 01000302 | ds_permute_b32 v1, v2, v3 offset:4
 gfx950 d3b50008 04320900 | v_mfma_f32_16x16x32_bf16 v[8:11], v[0:3], v[4:7], v[12:15]
 gfx950 d3d40008 12020900 | v_mfma_f32_16x16x32_f16 v[8:11], v[0:3], a[4:7], 0
 gfx950 d3d50010 04420900 | v_mfma_f32_32x32x16_f16 v[16:31], v[0:3], v[4:7], v[16:31]
@@ -889,3 +963,6 @@ gfx950 d3ac0000 00026933 d3ae8900 32022118 | v_mfma_scale_f32_32x32x64_f8f6f4 a[
 gfx950 e1481000 84010304 | buffer_atomic_pk_add_bf16 v3, v4, s[4:7], 4 offen
 gfx950 d3ae0000 02020110 | v_mfma_f32_32x32x64_f8f6f4 v[0:15], v[16:23], v[0:7], 0
 gfx950 e05d1000 09010003 | buffer_load_dwordx4 v3, s[4:7], s9 offen lds
+gfx950 d2670001 00000702 | v_cvt_pk_f16_f32 v1, v2, s3
+gfx950 7e02b702 | v_cvt_f32_bf16_e32 v1, v2
+gfx950 d19b0001 00000002 | v_cvt_f32_bf16_e64 v1, s2

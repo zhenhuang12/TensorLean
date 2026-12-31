@@ -434,3 +434,40 @@ v_sub_i32 v1, s3, v3
 v_nop
 s_setprio 1
 s_icache_inv
+s_mov_b64 s[4:5], 0x80000000
+s_bitset1_b32 s2, 14
+s_bitset1_b32 s2, s3
+s_set_gpr_idx_on s9, gpr_idx(SRC0)
+s_set_gpr_idx_off
+s_load_dword s8, s[4:5], s9
+s_load_dwordx2 s[8:9], s[4:5], m0
+s_load_dword s8, s[4:5], s9 offset:0x20
+v_mul_lo_u16_e32 v1, v2, v3
+v_mul_lo_u16_e64 v1, s2, v3
+v_mul_lo_u16_sdwa v2, v2, v3 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:WORD_1 src1_sel:DWORD
+v_cmp_lt_u16_e32 vcc, s3, v2
+v_cmp_eq_u16_e32 vcc, v3, v2
+v_cmp_le_u16_e64 s[4:5], v3, s2
+v_cmp_gt_u16_e64 s[4:5], 6, v2
+v_cmp_ne_u16_e32 vcc, 0, v2
+v_cmp_ge_u16_e32 vcc, 0x1234, v2
+v_cmp_lt_u16_sdwa s[8:9], s33, v136 src0_sel:DWORD src1_sel:BYTE_3
+v_cmp_gt_u16_sdwa vcc, v10, v6 src0_sel:BYTE_0 src1_sel:WORD_1
+v_cvt_f32_f16_sdwa v1, v2 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:WORD_1
+v_cvt_f32_u32_sdwa v1, v2 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:WORD_0
+v_cvt_f32_u32_sdwa v1, s2 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:BYTE_2
+v_mov_b32_dpp v1, v2 quad_perm:[2,3,0,1] row_mask:0xf bank_mask:0xf
+v_mov_b32_dpp v1, v2 row_mirror row_mask:0xf bank_mask:0xf
+v_mov_b32_dpp v1, v2 row_bcast:15 row_mask:0xf bank_mask:0xf
+v_add_f32_dpp v1, v2, v3 row_ror:4 row_mask:0xf bank_mask:0xf
+v_subrev_f32_dpp v1, v2, v3 quad_perm:[1,1,1,1] row_mask:0xf bank_mask:0xf
+v_pack_b32_f16 v1, v2, v3
+v_pack_b32_f16 v1, s2, 0
+v_sad_u16 v1, v2, s3, 0
+v_cndmask_b32_e64 v1, v2, -v3, s[4:5]
+v_cndmask_b32_e64 v1, |v2|, -|v3|, vcc
+v_fma_mix_f32 v1, v2, v3, v4 op_sel:[1,1,0] op_sel_hi:[1,1,0]
+v_fma_mix_f32 v1, -v2, s3, 1.0 op_sel_hi:[1,0,0]
+buffer_load_dword v8, v3, s[4:7], 0 idxen
+buffer_store_dwordx4 v[8:11], v3, s[4:7], 0 idxen sc0
+ds_permute_b32 v1, v2, v3 offset:4

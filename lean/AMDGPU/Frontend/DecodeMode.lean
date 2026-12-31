@@ -19,6 +19,7 @@ end Mode
 
 /-- An instruction with binary32 denormals flushed. -/
 def flushed : Instr → Result Instr
+  | .fop1 _ .cvtF32Bf16 .. => .error "BF16 conversion with flushed denormals"
   | .fop1 target op dst a => return match op with
     | .floor | .ceil | .trunc | .rndne => .flush target (.one op) dst a ⟨zero, false⟩ ⟨zero, false⟩
     -- Both devices convert denormals in every mode.
@@ -43,7 +44,9 @@ def flushed : Instr → Result Instr
   | .cvtF64F32 target _ dst a => return .cvtF64F32 target true dst a
   | .vop2 (.cvtPkBf16Clamp _) .. => .error "conversion with flushed denormals and FP16_OVFL"
   | .packFp8 .. | .unpackFp8 .. => .error "FP8 conversion with flushed denormals"
-  | .addDpp .. => .error "DPP addition with flushed denormals"
+  | .addDpp .. | .fop2DppKeep .. => .error "DPP addition with flushed denormals"
+  -- A binary16 number is no binary32 denormal.
+  | .fmaMix target _ dst a b c => return .fmaMix target true dst a b c
   | .atomic (.addF32 _) .. => .error "LDS float addition with flushed denormals"
   -- Section 7.3 (CDNA4: 7.4): products of binary32 factors honor the mode for the factors, all others and the
   -- addend ignore it.
@@ -71,11 +74,25 @@ def clamped : Instr → Result Instr
   | .matrixScaled target form dst a b c scaleA scaleB =>
     return .matrixScaled target { form with clamp := true } dst a b c scaleA scaleB
   | .vop2 (.cvtPkBf16 target) dst a b => return .vop2 (.cvtPkBf16Clamp target) dst a b
-  | .fop1 _ .cvtF16F32 _ _ | .mfma .. => .error "conversion with FP16_OVFL"
+  | .fop1 _ .cvtF16F32 _ _ | .vop2 (.cvtPkF16F32 _) .. | .mfma .. => .error "conversion with FP16_OVFL"
   | instr => return instr
 
+/-- The bit of `MODE` that turns VGPR indexing on (section 6.6). -/
+def indexBit : Nat := 27
+
+/-- An instruction with VGPR indexing of the first source operand. The code names the VGPRs below `vgprs`. -/
+def indexed (vgprs : Nat) : Instr → Result Instr
+  | .vop1 .mov dst (.vgpr src) => do
+    require (dst < accReg && src < accReg) "VGPR indexing of an accumulation register"
+    return .movIndexed vgprs dst src
+  | .indexOn src => return .indexOn src
+  | .setMode offset width value _ => return .setMode offset width value true
+  | .nop states => return .nop states
+  | _ => .error "instruction with VGPR indexing"
+
 /-- The meaning of an instruction in a mode. -/
-def inMode (mode : Mode) (instr : Instr) : Result Instr := do
+def inMode (vgprs : Nat) (mode : Mode) (instr : Instr) : Result Instr := do
+  if field mode indexBit 1 = 1 then return (← indexed vgprs instr)
   require (field mode 0 4 == 0) "rounding mode"
   require (field mode 6 2 == 3) "denormal mode of binary16 and binary64"
   require (field mode 8 2 == 3 || !needsIeee instr) "minimum, maximum or clamp without IEEE and DX10_CLAMP"
@@ -95,7 +112,14 @@ def distance? : Instr → Option Int
 def modes (mode : Mode) : List (Option (Instr × Nat)) → List Mode
   | [] => []
   | some (.setMode offset width value _, _) :: rest => mode :: modes (mode.set offset width value) rest
+  | some (.indexOn _, _) :: rest => mode :: modes (mode.set indexBit 1 1) rest
   | _ :: rest => mode :: modes mode rest
+
+/-- One more than the last VGPR that an instruction names. -/
+def namedVgprs (entries : List (Option (Instr × Nat))) : Nat :=
+  entries.foldl (init := 0) fun count entry => match entry with
+    | some (instr, _) => (instr.vregs.filter (· < accReg)).foldl (fun count register => max count (register + 1)) count
+    | none => count
 
 /-- Decode a program that starts in `mode` at word 0 or 64. Straight code has the modes of `modes` by construction, and
 every branch inside the code must reach the mode it leaves. `Kernel.checkedCode` rejects the other branches. -/
@@ -111,7 +135,7 @@ def codeInMode (target : Target) (mode : Mode) (words : List Nat) :
     if let some distance := distance? instr then
       let next : Int := offset + size + distance
       require (table[next.toNat]?.all (· == mode)) s!"word {offset}: branch into another mode"
-    match inMode mode instr with
+    match inMode (namedVgprs entries) mode instr with
     | .error message => .error s!"word {offset}: {message}"
     | .ok instr => return some (instr, size)
 

@@ -330,8 +330,8 @@ MUTANTS = {
     "mode-interface": ("LaunchAbi", "mode := d.mode", "mode := .standard"),
     "mode-ignored": (
         "DecodeMode",
-        "match inMode mode instr with",
-        "match inMode .standard instr with",
+        "match inMode (namedVgprs entries) mode instr with",
+        "match inMode (namedVgprs entries) .standard instr with",
     ),
     "mode-binary64": ("DecodeMode", "require (field mode 6 2 == 3)", "require true"),
     "mode-rounding": ("DecodeMode", "require (field mode 0 4 == 0)", "require true"),

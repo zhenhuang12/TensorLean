@@ -378,7 +378,7 @@ def locate : AMDGPU.Address → SymM (Option Place)
     let sum0 ← node (.lanes (.wide .add false)) [low, high, addr, zero]
     let sum1 ← node (.lanes (.wide .add true)) [low, high, addr, zero]
     return some ⟨.global sum0 sum1 zero, 0, []⟩
-  | .bufferBase .. | .flat .. => return none
+  | .bufferBase .. | .bufferIndex .. | .flat .. => return none
 
 /-- The operand that `AtomicOp.rmw?` combines with the word in memory. -/
 def rmwOperand (op : AtomicOp) (data : Id) : SymM Id :=
@@ -438,6 +438,8 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     let shifted1 ← node (.lanes (.wide (shift64Op op) true)) [low, high, amount, zero]
     let scc ← nonzero64 shifted0 shifted1
     return .regs [.s dst shifted0, .s (dst + 1) shifted1, .scc scc] (.pc next)
+  | .cvtSdwa .. | .vcmpSdwa .. | .cndmaskSign .. | .movDppKeep .. | .fop2DppKeep .. | .fmaMix .. | .indexOn ..
+  | .movIndexed .. | .sloadOffset .. | .dsPermute ..
   | .saveexec .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
   | .madConst ..
   | .f64 .. | .f64Scale .. | .f64Fmas .. | .cvtF32F64 .. | .cvtF64F32 .. | .vcmpLtF64 .. | .ldsLoad ..

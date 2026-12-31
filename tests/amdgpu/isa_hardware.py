@@ -1226,6 +1226,111 @@ def flush_cases():
                measure=flushed_products, open_bits=smallest_product)  # fmt: skip
 
 
+def signaling_half(half):
+    return is_half_nan(half) and not half & 0x200
+
+
+def is_half_nan(half):
+    return half & 0x7FFF > 0x7C00
+
+
+def packed_halves(inputs, outputs):
+    """`V_PACK_B32_F16` copies its operands. What it returns for a signaling NaN is left to `Device.nanPack`, which
+    gives some NaN."""
+    failures, kinds = [], Counter()
+    for lane, results in zip(inputs, outputs, strict=True):
+        for operand, half in zip((lane[0] & 0xFFFF, lane[1] & 0xFFFF), (results[0] & 0xFFFF, results[0] >> 16), strict=True):  # fmt: skip
+            if not signaling_half(operand):
+                if half != operand:
+                    failures.append(f"{operand:#06x}: {half:#06x}")
+                continue
+            kinds["copied" if half == operand else "quieted" if half == operand | 0x200 else "other"] += 1  # fmt: skip
+            if not is_half_nan(half):
+                failures.append(f"{operand:#06x}: {half:#06x} is not a NaN")
+    return failures, {"signaling_nan": dict(kinds)}
+
+
+def signaling_halves(lane, _):
+    return [sum(0xFFFF << 16 * k for k in (0, 1) if signaling_half(lane[k] & 0xFFFF))]
+
+
+def form_cases():
+    """Encodings with SDWA, DPP without bound control, VGPR indexing, indexed buffers and offsets from registers."""
+    some = "s_mov_b32 exec_lo, 0x5a3c0ff1; s_mov_b32 exec_hi, 0x0ff0c3a5; s_nop 4; "
+    every = "; s_mov_b64 exec, -1"
+    masks = "row_mask:0xf bank_mask:0xf"
+    for control in ["quad_perm:[2,3,0,1]", "quad_perm:[0,0,0,0]", "row_mirror", "row_half_mirror", "row_bcast:15",
+                    "row_bcast:31", "row_ror:1", "row_shr:3"]:  # fmt: skip
+        name = re.sub(r"\W+", "_", control).strip("_")
+        move = f"v_mov_b32_dpp v48, v40 {control} {masks}"
+        yield Case(f"v_mov_dpp_keep_{name}", f"v_mov_b32 v48, v41; s_nop 1; {move}")
+        yield Case(f"v_mov_dpp_keep_{name}_exec", f"v_mov_b32 v48, v41; s_nop 1; {some}{move}{every}")
+    yield Case("v_mov_dpp_row_mirror_exec", f"{some}v_mov_b32_dpp v48, v40 row_mirror {masks} bound_ctrl:1{every}")
+    for name in ("add", "subrev"):
+        operation = f"v_{name}_f32_dpp v48, v40, v41 quad_perm:[2,2,2,2] {masks}"
+        yield Case(f"v_{name}_dpp_keep", f"v_mov_b32 v48, v42; s_nop 1; {operation}", is_float=True)
+        yield Case(f"v_{name}_dpp_keep_exec", f"v_mov_b32 v48, v42; s_nop 1; {some}{operation}{every}",
+                   is_float=True)  # fmt: skip
+    for name, inputs in [("v_pack_b32_f16", "bits"), ("v_pack_b32_f16_nan", "half_nan")]:
+        yield Case(name, "v_pack_b32_f16 v48, v40, v41", inputs=inputs, measure=packed_halves,
+                   open_bits=signaling_halves)  # fmt: skip
+    mask = "s_mov_b32 s40, 0x5a3c0ff1; s_mov_b32 s41, 0x0ff0c3a5; "
+    signs = "v_cndmask_b32_e64 v48, v40, -v41, s[40:41]; v_cndmask_b32_e64 v49, -|v40|, |v41|, s[40:41]"
+    for inputs in ("bits", "nan"):
+        yield Case(f"v_cndmask_sign_{inputs}", mask + signs, outputs=2, inputs=inputs)
+    yield Case("v_cndmask_sign_flush", FLUSH + mask + signs + KEEP, outputs=2)
+    mix = "v_fma_mix_f32 v48, v40, v41, v42 op_sel:[1,1,0] op_sel_hi:[1,1,0]; " \
+        "v_fma_mix_f32 v49, v40, -v41, v42 op_sel:[0,1,0] op_sel_hi:[1,1,1]; v_fma_mix_f32 v50, v40, v41, -v42"  # fmt: skip
+    yield Case("v_fma_mix_f32", mix, outputs=3, is_float=True)
+    yield Case("v_fma_mix_f32_flush", FLUSH + mix + KEEP, outputs=3, is_float=True)
+    yield Case("v_mul_lo_u16", "v_mul_lo_u16 v48, v40, v41; v_mul_lo_u16_sdwa v49, v40, v41 dst_sel:DWORD "
+               "dst_unused:UNUSED_PAD src0_sel:WORD_1 src1_sel:DWORD; v_mul_lo_u16 v50, 0xab, v41", outputs=3)  # fmt: skip
+    yield Case("v_sad_u16", "v_sad_u16 v48, v40, v41, v42")
+    yield Case("v_cvt_sdwa", "v_cvt_f32_f16_sdwa v48, v40 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:WORD_1; "
+               "v_cvt_f32_u32_sdwa v49, v40 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:WORD_0; "
+               "v_cvt_f32_u32_sdwa v50, v40 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:BYTE_2", outputs=3,
+               is_float=True)  # fmt: skip
+    # Small numbers make equal halves frequent.
+    small = "v_and_b32 v52, 0x30003, v40; v_and_b32 v53, 0x30003, v41; "
+    kinds = ["lt", "eq", "le", "gt", "ne", "ge"]
+    flags = "; s_nop 4; v_cndmask_b32_e64 v48, 0, 1, s[40:41]; v_cndmask_b32_e64 v49, 0, 1, s[42:43]"
+    for kind in kinds:
+        yield Case(f"v_cmp_{kind}_u16", f"{small}v_cmp_{kind}_u16_e64 s[40:41], v40, v41; "
+                   f"v_cmp_{kind}_u16_e64 s[42:43], v52, v53{flags}", outputs=2)  # fmt: skip
+    for kind in ("lt", "gt"):
+        yield Case(f"v_cmp_{kind}_u16_sdwa", f"{small}{some}v_cmp_{kind}_u16_sdwa s[40:41], v40, v41 src0_sel:BYTE_0 "
+                   f"src1_sel:WORD_1; v_cmp_{kind}_u16_sdwa s[42:43], v52, v53 src0_sel:DWORD src1_sel:BYTE_2"
+                   f"{every}{flags}", outputs=2)  # fmt: skip
+    yield Case("v_cvt_pk_f16_f32", "v_cvt_pk_f16_f32 v48, v40, v41", only="gfx950",
+               open_bits=lambda lane, _: [sum(0xFFFF << 16 * k for k in (0, 1) if is_nan(lane[k]))])  # fmt: skip
+    yield Case("v_cvt_f32_bf16", "v_cvt_f32_bf16 v48, v40; v_lshrrev_b32 v49, 16, v40; v_cvt_f32_bf16 v49, v49",
+               outputs=2, is_float=True, only="gfx950")  # fmt: skip
+    yield Case("s_mov_b64_literal", "s_mov_b64 s[40:41], 0x80000000; v_mov_b32 v48, s40; v_mov_b32 v49, s41", outputs=2)
+    yield Case("s_bitset1_b32", "v_readfirstlane_b32 s40, v40; v_readfirstlane_b32 s41, v41; s_mov_b32 s42, 0x100; "
+               "s_cmp_eq_u32 s42, 0; s_bitset1_b32 s40, s41; s_bitset1_b32 s42, 0x2f; s_cselect_b32 s43, 1, 0; "
+               "v_mov_b32 v48, s40; v_mov_b32 v49, s42; v_mov_b32 v50, s43", outputs=3)  # fmt: skip
+    # v44 with index 3 is v47.
+    yield Case("v_mov_indexed", "v_mov_b32 v52, v47; s_mov_b32 m0, -1; s_mov_b32 s40, 0xabcd03; "
+               "s_set_gpr_idx_on s40, gpr_idx(SRC0); v_mov_b32 v48, v40; v_mov_b32 v49, v44; s_set_gpr_idx_off; "
+               "s_mov_b32 s41, m0; v_mov_b32 v50, s41; v_mov_b32 v51, v40; s_mov_b32 m0, -1; v_mov_b32 v52, 0",
+               outputs=4)  # fmt: skip
+    # Records of 16 bytes. Lanes 48 and up are out of range.
+    lane = {"inputs": "lane"}
+    records = "s_or_b32 s45, s45, 0x100000; s_mov_b32 s46, 48; "
+    yield Case("buffer_idxen", f"{records}buffer_store_dword v44, v40, s[44:47], 0 idxen{WAIT}; "
+               f"buffer_load_dwordx4 v[48:51], v40, s[44:47], 0 idxen{WAIT}", outputs=4, **lane)  # fmt: skip
+    yield Case("buffer_idxen_x4", f"{records}buffer_store_dwordx4 v[44:47], v40, s[44:47], 0 idxen{WAIT}; "
+               f"buffer_load_dword v48, v40, s[44:47], 0 idxen{WAIT}", **lane)  # fmt: skip
+    # The low bits of the register are ignored.
+    yield Case("s_load_register_offset", "s_mov_b32 s50, 0x23; s_load_dwordx2 s[48:49], s[44:45], s50; "
+               f"s_load_dword s52, s[44:45], s50 offset:0x18{WAIT}; s_nop 1; v_mov_b32 v48, s48; v_mov_b32 v49, s49; "
+               "v_mov_b32 v50, s52", outputs=3)  # fmt: skip
+    # A permutation, and four lanes that send to one. The rest receive nothing.
+    yield Case("ds_permute", f"v_xor_b32 v50, 20, v41; ds_permute_b32 v48, v50, v44 offset:4{WAIT}; "
+               f"v_and_b32 v50, 0xf0, v41; ds_permute_b32 v49, v50, v44{WAIT}", outputs=2, **lane)  # fmt: skip
+    yield Case("ds_permute_exec", f"v_and_b32 v50, 0xf0, v41; {some}ds_permute_b32 v48, v50, v44{WAIT}{every}", **lane)
+
+
 def denormal_or(case):
     """Division steps are only modeled for operands and results that are not denormal and not the smallest normal number."""
 
@@ -1945,6 +2050,7 @@ def cases(target):
         atomic_cases,
         matrix_cases,
         flush_cases,
+        form_cases,
         double_cases,
         fp8_cases,
         transfer_cases,
@@ -2049,6 +2155,9 @@ def lane_inputs(kind, wave, lane, rng):
         words = [word for _ in range(4) for word in double_word(rng, spread)]
         if rng.random() < 0.2:
             words[4:6] = double_word(rng, 0) if not spread else words[4:6]
+    if kind == "half_nan":
+        # NaNs of both kinds, infinities and other codes in both halves.
+        words = [word | rng.choice([0, 0x7C007C00]) for word in words]
     if kind == "near_fp8":
         # Numbers in and around the range of FP8 that are close to a code or halfway between two.
         for k in range(2):

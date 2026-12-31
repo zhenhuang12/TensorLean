@@ -50,6 +50,7 @@ deriving instance ToExpr for VOp3
 deriving instance ToExpr for PkOp2
 deriving instance ToExpr for Dpp
 deriving instance ToExpr for SignSrc
+deriving instance ToExpr for MixSrc
 deriving instance ToExpr for Select
 deriving instance ToExpr for SubSrc
 deriving instance ToExpr for FlushOp

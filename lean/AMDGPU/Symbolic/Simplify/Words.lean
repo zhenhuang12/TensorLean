@@ -161,7 +161,7 @@ def splitWide : Rule
 
 /-- Whether a scalar operation leaves `SCC` as it is. The others do not read it. -/
 def keepsCarry : SOp2 → Bool
-  | .mulI32 | .mulHiU32 | .mulHiI32 => true
+  | .mulI32 | .mulHiU32 | .mulHiI32 | .bitset1B32 => true
   | _ => false
 
 /-- `SCC` after a scalar operation, where the operands that decide it are constants. -/
