@@ -434,11 +434,18 @@ def _root_.AMDGPU.RegWrite.Masked (mask : Lanes Bool) : RegWrite → Prop
   | .v _ lanes _ => lanes = mask
   | _ => True
 
+/-- `EXEC` with every bit set enables every lane. -/
+theorem full_exec {r : Regs} (full : r.full = true) : r.exec = Pending.allLanes := by
+  simp only [Regs.full, beq_iff_eq] at full
+  refine Vector.ext fun lane bound => ?_
+  simp only [Regs.exec, full, Pending.allLanes, Vector.getElem_ofFn, Vector.getElem_replicate,
+    BitVec.getLsbD_allOnes, bound, decide_true]
+
 theorem regs_masked {instr : Instr} {r : Regs} {next pc : Nat} {writes}
     (respects : ¬IgnoresExec instr) (effect : instr.effect r next = .regs writes pc) :
     ∀ write ∈ writes, write.Masked r.exec := by
   cases instr
-  case writelane | mfma => exact absurd trivial respects
+  case writelane => exact absurd trivial respects
   all_goals
     simp only [Instr.effect, writeS64, Location.issue, Atomic.pending] at effect
     repeat' split at effect
@@ -447,14 +454,7 @@ theorem regs_masked {instr : Instr} {r : Regs} {next pc : Nat} {writes}
     | simp only [reduceCtorEq] at effect
     | (simp only [Effect.regs.injEq] at effect
        obtain ⟨rfl, _⟩ := effect
-       simp +contextual [RegWrite.Masked])
-
-/-- `EXEC` with every bit set enables every lane. -/
-theorem full_exec {r : Regs} (full : r.full = true) : r.exec = Pending.allLanes := by
-  simp only [Regs.full, beq_iff_eq] at full
-  refine Vector.ext fun lane bound => ?_
-  simp only [Regs.exec, full, Pending.allLanes, Vector.getElem_ofFn, Vector.getElem_replicate,
-    BitVec.getLsbD_allOnes, bound, decide_true]
+       simp +contextual [RegWrite.Masked, full_exec, *])
 
 /-- The lanes an operation returns values for. -/
 def _root_.AMDGPU.Pending.Masked (r : Regs) : Pending → Prop

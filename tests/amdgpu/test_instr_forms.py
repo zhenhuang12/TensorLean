@@ -1,15 +1,18 @@
 """The expected instructions in Frontend/InstrForms.lean come from disassembly text alone.
 
-Run this file with --write to make the Lean file again after `decode_isa_forms.txt` or
-`decode_isa_opcodes.s` changed.
+`decode_isa_assembled.txt` holds the opcodes of `decode_isa_opcodes.s` and, for gfx950, also those of
+`decode_isa_opcodes_gfx950.s`, as `llvm-mc --show-encoding` prints them. The rows for a target need an
+LLVM that knows it, for gfx950 that of the capture image. Run this file with --write to make the Lean
+file again after one of the text files changed.
 """
 
+import pathlib
 import re
 import sys
 import unittest
 
 import decode_isa
-from test_decode_isa import LLVM_MC, assemble_opcodes, read_forms
+from test_decode_isa import assemble_opcodes, known_targets, read_forms
 
 LEAN = decode_isa.ROOT / "lean/AMDGPU/Frontend/InstrForms.lean"
 HEADER = """import AMDGPU.Semantics.Instr
@@ -17,7 +20,7 @@ HEADER = """import AMDGPU.Semantics.Instr
 /-!
 Encodings and the instructions they stand for. Made by `tests/amdgpu/test_instr_forms.py` from
 disassembly text, without the decoder. `captured` has one instruction of each form in the captured
-kernels, `assembled` has opcodes outside them, encoded by LLVM. Do not edit.
+kernels, `assembled` has further opcodes, encoded by an LLVM that knows the target. Do not edit.
 -/
 
 namespace AMDGPU.Frontend.InstrForms
@@ -25,6 +28,7 @@ namespace AMDGPU.Frontend.InstrForms
 /-- A target, the words of one instruction, and the instruction. -/
 abbrev Form := Target × List Nat × Instr
 """
+ASSEMBLED = pathlib.Path(__file__).with_name("decode_isa_assembled.txt")
 CHUNK = 50
 
 
@@ -51,23 +55,25 @@ def lists(name, rows):
 
 
 def lean_source():
-    opcodes = [
-        (target, words, text)
-        for target in ("gfx942", "gfx950")
-        for _, words, text in assemble_opcodes()
-    ]
     return (
         HEADER
         + lists("captured", read_forms())
-        + lists("assembled", opcodes)
+        + lists("assembled", read_forms(ASSEMBLED))
         + "\nend AMDGPU.Frontend.InstrForms\n"
     )
 
 
-@unittest.skipUnless(LLVM_MC.exists(), "needs llvm-mc")
 class InstrFormsTests(unittest.TestCase):
     def test_lean_file_is_current(self):
         self.assertEqual(LEAN.read_text(), lean_source())
+
+    def test_assembled_opcodes_are_current(self):
+        rows = read_forms(ASSEMBLED)
+        for target in known_targets():
+            with self.subTest(target=target):
+                self.assertEqual(
+                    [row for row in rows if row[0] == target], assemble_opcodes(target)
+                )
 
 
 if __name__ == "__main__":

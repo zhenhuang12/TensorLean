@@ -25,6 +25,7 @@ NAMED = {
     "vcc": 106,
     "vcc_lo": 106,
     "vcc_hi": 107,
+    "m0": 124,
     "exec": 126,
     "exec_lo": 126,
     "exec_hi": 127,
@@ -180,9 +181,11 @@ def modifiers(text):
         )
         return ""
 
+    # Recent LLVM versions print `lit(value)` for a literal that has an inline form.
+    text = re.sub(r"\blit\((\S+?)\)", r"\1", text)
     text = re.sub(pattern, take, " " + text)
     text = re.sub(
-        r"\s(offen|row_half_mirror|sc0)\b",
+        r"\s(offen|row_half_mirror|sc0|clamp)\b",
         lambda m: found.update({m[1]: True}) or "",
         text,
     )
@@ -206,11 +209,13 @@ def waitcnt(text):
     counts = {name: int(value) for name, value in re.findall(r"(\w+)\((\d+)\)", text)}
     lgkm = counts.pop("lgkmcnt", 15)
     vm = counts.pop("vmcnt", 63)
+    if counts.get("expcnt") == 7:
+        del counts["expcnt"]
     if counts:
         raise ValueError(f"unexpected counters {counts}")
     if lgkm not in (0, 15):
         if vm != 63:
-            raise ValueError("combined partial wait")
+            return app("Instr.waitBoth", vm, lgkm)
         return app("Instr.waitLgkm", lgkm)
     return app(
         "Instr.waitcnt", "none" if vm == 63 else f"(some {vm})", boolean(lgkm == 0)
@@ -220,10 +225,23 @@ def waitcnt(text):
 SCALAR_ALU = {
     "s_add_i32": "addI32", "s_sub_i32": "subI32", "s_mul_i32": "mulI32", "s_and_b32": "andB32",
     "s_lshl_b32": "lshlB32", "s_lshr_b32": "lshrB32", "s_ashr_i32": "ashrI32",
+    "s_add_u32": "addU32", "s_sub_u32": "subU32", "s_min_i32": "minI32", "s_min_u32": "minU32",
+    "s_max_i32": "maxI32", "s_max_u32": "maxU32", "s_or_b32": "orB32", "s_xor_b32": "xorB32",
+    "s_andn2_b32": "andn2B32", "s_bfe_u32": "bfeU32", "s_bfe_i32": "bfeI32",
+    "s_mul_hi_u32": "mulHiU32", "s_mul_hi_i32": "mulHiI32", "s_lshl1_add_u32": "lshlAddU32 1",
+    "s_lshl2_add_u32": "lshlAddU32 2", "s_lshl3_add_u32": "lshlAddU32 3",
+    "s_lshl4_add_u32": "lshlAddU32 4",
 }  # fmt: skip
 SCALAR_COMPARE = {
     "s_cmp_lg_u32": "lgU32", "s_cmp_gt_i32": "gtI32", "s_cmp_ge_i32": "geI32",
-    "s_cmp_lt_i32": "ltI32", "s_bitcmp0_b32": "bitcmp0",
+    "s_cmp_lt_i32": "ltI32", "s_bitcmp0_b32": "bitcmp0", "s_bitcmp1_b32": "bitcmp1",
+    "s_cmp_le_i32": "leI32", "s_cmp_gt_u32": "gtU32", "s_cmp_ge_u32": "geU32",
+    "s_cmp_lt_u32": "ltU32", "s_cmp_le_u32": "leU32", "s_cmp_lg_i32": "lgU32",
+}  # fmt: skip
+SCALAR_SHIFT = {"s_lshl_b64": "lshl", "s_lshr_b64": "lshr", "s_ashr_i64": "ashr"}
+SCALAR_64 = {
+    "s_or_b64": "or", "s_andn2_b64": "andn2", "s_xor_b64": "xor", "s_nor_b64": "nor",
+    "s_orn2_b64": "orn2",
 }  # fmt: skip
 VECTOR_2 = {
     "v_and_b32": "and", "v_or_b32": "or", "v_xor_b32": "xor", "v_lshlrev_b32": "lshlrev",
@@ -253,7 +271,13 @@ VECTOR_1 = {
     "v_bfrev_b32": "bfrev", "v_not_b32": "not", "v_ffbh_u32": "ffbhU32", "v_ffbh_i32": "ffbhI32",
 }  # fmt: skip
 SHIFT_64 = {"v_lshlrev_b64": "lshl", "v_lshrrev_b64": "lshr", "v_ashrrev_i64": "ashr"}
-APPROXIMATE = {"v_exp_f32": "exp", "v_log_f32": "log", "v_rcp_f32": "rcp"}
+APPROXIMATE = {"v_exp_f32": "exp", "v_log_f32": "log", "v_rcp_f32": "rcp", "v_sqrt_f32": "sqrt",
+               "v_rsq_f32": "rsq"}  # fmt: skip
+FLOAT_1 = {
+    "v_floor_f32": "floor", "v_ceil_f32": "ceil", "v_trunc_f32": "trunc", "v_rndne_f32": "rndne",
+    "v_cvt_f32_i32": "cvtF32I32", "v_cvt_f32_u32": "cvtF32U32", "v_cvt_i32_f32": "cvtI32F32",
+    "v_cvt_u32_f32": "cvtU32F32", "v_cvt_f16_f32": "cvtF16F32", "v_cvt_f32_f16": "cvtF32F16",
+}  # fmt: skip
 SHAPES = {"32x32x16": 16, "32x32x8": 16, "16x16x16": 4}
 LDS_READS = {"ds_read_b64": 2, "ds_read_b128": 4}
 LDS_WRITES = {"ds_write_b32": 1, "ds_write_b128": 4}
@@ -288,9 +312,11 @@ LDS_ATOMICS = {
 }  # fmt: skip
 
 
-def lds_atomic(name, operands, offset):
+def lds_atomic(name, target, operands, offset):
     returns = "_rtn_" in name
     operation = LDS_ATOMICS[name.removeprefix("ds_").replace("_rtn_", "_")]
+    if operation == "addF32":
+        operation += f" (AMDGPU.Target.{target})"
     result = f"(some {vector(operands.pop(0))})" if returns else "none"
     address = sub("Address.lds", vector(operands[0]), offset)
     # DS_CMPST takes the comparison value first.
@@ -383,7 +409,20 @@ def pair_half(text, upper):
     return sub("VSrc.vgpr", vector(text) + upper)
 
 
-def packed(operation, operands, found):
+def matrix_form(shape, elements):
+    kinds = elements.split("_")
+    if len(kinds) == 2:
+        first, second = (f"AMDGPU.Fp8Kind.{kind}" for kind in kinds)
+        element = f"(AMDGPU.MatrixFormat.fp8 {first} {second})"
+    else:
+        element = f"AMDGPU.MatrixFormat.{elements}"
+    deep = len(kinds) == 1 and shape in ("16x16x32", "32x32x16")
+    large = boolean(shape.startswith("32"))
+    return record(format=element, large=large, deep=boolean(deep))
+
+
+def packed(operation, target, operands, found):
+    this_target = f"(AMDGPU.Target.{target})"
     count = len(operands) - 1
     select = {
         "op_sel": [0] * count, "op_sel_hi": [1] * count,
@@ -404,8 +443,10 @@ def packed(operation, operands, found):
     if default and kinds == {"v"}:
         sources = [vector(text) for text in operands[1:]]
         if operation == "fma":
-            return app("Instr.pkFma", dst, *sources)
-        return app("Instr.pk2", f"(AMDGPU.PkOp2.{operation})", dst, *sources)
+            return app("Instr.pkFma", this_target, dst, *sources)
+        return app(
+            "Instr.pk2", this_target, f"(AMDGPU.PkOp2.{operation})", dst, *sources
+        )
 
     def half(text, upper, negative):
         return record(source=pair_half(text, upper), negative=boolean(negative))
@@ -418,8 +459,10 @@ def packed(operation, operands, found):
         for k, text in enumerate(operands[1:])
     ]
     if operation == "fma":
-        return app("Instr.pkSelFma", dst, *sources)
-    return app("Instr.pkSel2", f"(AMDGPU.PkOp2.{operation})", dst, *sources)
+        return app("Instr.pkSelFma", this_target, dst, *sources)
+    return app(
+        "Instr.pkSel2", this_target, f"(AMDGPU.PkOp2.{operation})", dst, *sources
+    )
 
 
 def lds(name, target, operands, found):
@@ -451,7 +494,7 @@ def lds(name, target, operands, found):
     if name == "ds_bpermute_b32":
         return app("Instr.dsBpermute", *map(vector, operands), offset)
     if is_lds_atomic(name):
-        return lds_atomic(name, operands, offset)
+        return lds_atomic(name, target, operands, offset)
     if NARROW_LOAD.fullmatch(name):
         return narrow(
             name, target, operands[0], sub("Address.lds", vector(operands[1]), offset)
@@ -527,6 +570,8 @@ def expected(text, target):
     base = name[: encoding.start()] if encoding else name
     encoding = encoding[1] if encoding else ""
     this_target = f"(AMDGPU.Target.{target})"
+    if name == "s_sleep":
+        return app("Instr.nop", 1)
     if name == "s_nop":
         return app("Instr.nop", int(rest, 0) + 1)
     if name == "s_trap":
@@ -549,7 +594,39 @@ def expected(text, target):
     return result
 
 
+def signed16(text):
+    return str((int(text, 0) ^ 0x8000) - 0x8000)
+
+
 def translate(name, base, encoding, this_target, target, operands, found):
+    if compare := re.fullmatch(r"s_cmpk_(\w+)_([iu]32)", name):
+        # The constant is extended by the type of the comparison.
+        name = f"s_cmp_{compare[1]}_{compare[2]}"
+        if compare[2] == "i32":
+            operands = [operands[0], signed16(operands[1])]
+    if name == "s_mulk_i32":
+        name, operands = "s_mul_i32", [operands[0], operands[0], signed16(operands[1])]
+    if name in ("s_not_b32", "s_abs_i32"):
+        operation = f"(AMDGPU.SOp1.{name[2:-4]})"
+        return app("Instr.sop1", operation, scalar(operands[0]), ssrc(operands[1]))
+    if name in ("s_addc_u32", "s_subb_u32"):
+        subtract = boolean(name == "s_subb_u32")
+        return app(
+            "Instr.saddCarry", subtract, scalar(operands[0]), *map(ssrc, operands[1:])
+        )
+    if name in SCALAR_SHIFT:
+        operation = f"(AMDGPU.VShift64.{SCALAR_SHIFT[name]})"
+        dst, value, amount = operands
+        return app(
+            "Instr.sshift64", operation, scalar(dst), ssrc64(value), ssrc(amount)
+        )
+    if name in ("s_cmp_eq_u64", "s_cmp_lg_u64"):
+        return app("Instr.scmp64", boolean("_eq_" in name), *map(ssrc64, operands))
+    if save := re.fullmatch(r"s_(and|or|andn2)_saveexec_b64", name):
+        operation = f"(AMDGPU.SaveOp.{save[1]})"
+        return app(
+            "Instr.saveexec", operation, scalar(operands[0]), ssrc64(operands[1])
+        )
     if name.startswith("ds_"):
         return lds(name, target, operands, found)
     if name.startswith(("global_", "flat_")):
@@ -557,14 +634,14 @@ def translate(name, base, encoding, this_target, target, operands, found):
     if name.startswith(("buffer_", "scratch_")):
         return memory(name, target, operands, found)
     if name.startswith("v_pk_") and base not in VECTOR_2:
-        return packed(name.split("_")[2], operands, found)
+        return packed(name.split("_")[2], target, operands, found)
     if name in ("s_mov_b32", "s_movk_i32"):
         value = operands[1]
         if name == "s_movk_i32":
-            value = str((int(value, 0) ^ 0x8000) - 0x8000)
+            value = signed16(value)
         return app("Instr.smov", scalar(operands[0]), ssrc(value))
     if name == "s_addk_i32":
-        value = str((int(operands[1], 0) ^ 0x8000) - 0x8000)
+        value = signed16(operands[1])
         dst = scalar(operands[0])
         return app(
             "Instr.sop2", "(AMDGPU.SOp2.addI32)", dst, ssrc(operands[0]), ssrc(value)
@@ -589,12 +666,12 @@ def translate(name, base, encoding, this_target, target, operands, found):
         return app("Instr.snot64", scalar(operands[0]), ssrc64(operands[1]))
     if name == "s_ff1_i32_b64":
         return app("Instr.sff1", scalar(operands[0]), ssrc64(operands[1]))
-    if name in ("s_or_b64", "s_andn2_b64", "s_xor_b64"):
-        operation = f"(AMDGPU.SOp64.{name[2:-4]})"
+    if name in SCALAR_64:
+        operation = f"(AMDGPU.SOp64.{SCALAR_64[name]})"
         return app(
             "Instr.sop64", operation, scalar(operands[0]), *map(ssrc64, operands[1:])
         )
-    if name == "s_cmp_eq_u32":
+    if name in ("s_cmp_eq_u32", "s_cmp_eq_i32"):
         return app("Instr.scmpEqU32", *map(ssrc, operands))
     if name in SCALAR_COMPARE:
         return app(
@@ -636,7 +713,7 @@ def translate(name, base, encoding, this_target, target, operands, found):
         )
         return app("Instr.vcmp", f"(AMDGPU.VCmp.{comparison})", dst, *sources)
     if name.startswith("v_mfma_"):
-        shape = re.fullmatch(r"v_mfma_f32_(\w+)_bf16", name)[1]
+        shape, elements = re.fullmatch(r"v_mfma_f32_([0-9x]+)_(\w+)", name).groups()
         if operands[0][0] != operands[3][0] and register(operands[3]):
             raise ValueError("addend and result in different register files")
         addend = operands[3]
@@ -646,6 +723,9 @@ def translate(name, base, encoding, this_target, target, operands, found):
             else f"(Sum.inr {bits(constant(addend))})"
         )
         factors = map(vector, operands[:3])
+        if elements != "bf16" or shape == "16x16x32":
+            form = matrix_form(shape, elements)
+            return app("Instr.matrix", this_target, form, *factors, addend)
         return app(
             "Instr.mfma", this_target, f"(AMDGPU.MfmaShape.m{shape})", *factors, addend
         )
@@ -656,7 +736,9 @@ def translate(name, base, encoding, this_target, target, operands, found):
         if base == "v_mov_b32":
             return app("Instr.movDpp", dst, vector(operands[1]), select)
         if base == "v_add_f32":
-            return app("Instr.addDpp", dst, *map(vector, operands[1:]), select)
+            return app(
+                "Instr.addDpp", this_target, dst, *map(vector, operands[1:]), select
+            )
         raise ValueError(f"DPP on {base}")
     if encoding == "sdwa":
         selection = [
@@ -672,6 +754,9 @@ def translate(name, base, encoding, this_target, target, operands, found):
         return app(
             "Instr.vop2", "(AMDGPU.VOp2.andWord1)", dst, *map(vsrc, operands[1:])
         )
+    if base in FLOAT_1:
+        operation = f"(AMDGPU.FOp1.{FLOAT_1[base]})"
+        return app("Instr.fop1", this_target, operation, dst, fsrc(operands[1]))
     if base in VECTOR_1:
         return app(
             "Instr.vop1", f"(AMDGPU.VOp1.{VECTOR_1[base]})", dst, vsrc(operands[1])
@@ -706,7 +791,10 @@ def translate(name, base, encoding, this_target, target, operands, found):
         operation = f"(AMDGPU.ApproxOp.{APPROXIMATE[base]})"
         return app("Instr.approx", this_target, operation, dst, vsrc(operands[1]))
     if base in VECTOR_2:
-        operation = f"(AMDGPU.VOp2.{VECTOR_2[base]})"
+        constructor = VECTOR_2[base]
+        if constructor == "cvtPkBf16":
+            constructor += f" {this_target}"
+        operation = f"(AMDGPU.VOp2.{constructor})"
         return app("Instr.vop2", operation, dst, *map(vsrc, operands[1:]))
     if base in VECTOR_3:
         operation = f"(AMDGPU.VOp3.{VECTOR_3[base]})"
@@ -721,16 +809,18 @@ def translate(name, base, encoding, this_target, target, operands, found):
         return app("Instr.vcndmask", dst, *map(vsrc, sources), scalar(mask))
     if base == "v_sub_f32":
         sources = [fsrc(operands[1]), fsrc(operands[2], flip=True)]
-        return app("Instr.fop2", "(AMDGPU.FOp2.add)", dst, *sources)
+        return app("Instr.fop2", this_target, "(AMDGPU.FOp2.add)", dst, *sources)
     if base in FLOAT_2:
         operation = f"(AMDGPU.FOp2.{FLOAT_2[base]})"
-        return app("Instr.fop2", operation, dst, *map(fsrc, operands[1:]))
+        constructor = "Instr.fclamp2" if found.pop("clamp", False) else "Instr.fop2"
+        return app(constructor, this_target, operation, dst, *map(fsrc, operands[1:]))
     if base in ("v_fma_f32", "v_fmamk_f32", "v_fmac_f32", "v_max3_f32"):
         operation = (
             "(AMDGPU.FOp3.max3)" if base == "v_max3_f32" else "(AMDGPU.FOp3.fma)"
         )
         sources = operands[1:] + ([operands[0]] if base == "v_fmac_f32" else [])
-        return app("Instr.fop3", operation, dst, *map(fsrc, sources))
+        constructor = "Instr.fclamp3" if found.pop("clamp", False) else "Instr.fop3"
+        return app(constructor, this_target, operation, dst, *map(fsrc, sources))
     if base == "v_div_scale_f32":
         sources = map(vsrc, operands[2:])
         return app("Instr.divScale", this_target, dst, scalar(operands[1]), *sources)

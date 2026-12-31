@@ -16,22 +16,23 @@ private def widen (dst src : VReg) : List Instr :=
 /-- The part of the block that stays within a lane. -/
 private def localCode : List Instr :=
   widen 18 2 ++ [.waitcnt (some 2) false] ++ widen 20 6 ++ widen 22 3 ++ widen 2 7 ++ widen 6 4 ++
-  widen 26 5 ++ widen 4 9 ++ widen 24 8 ++ [.pk2 .mul 2 22 2, .pk2 .mul 4 26 4,
+  widen 26 5 ++ widen 4 9 ++ widen 24 8 ++ [.pk2 .gfx950 .mul 2 22 2, .pk2 .gfx950 .mul 4 26 4,
     .waitcnt (some 1) false] ++ widen 8 10 ++ [.waitcnt (some 0) false] ++ widen 22 14 ++
-  widen 26 11 ++ widen 10 15 ++ widen 14 12 ++ widen 28 13 ++ widen 12 17 ++ [.pk2 .mul 10 26 10] ++
-  widen 26 16 ++ [.pk2 .mul 12 28 12, .pkFma 2 18 20 2, .pkFma 4 6 24 4, .pkFma 6 14 26 12,
-    .pk2 .add 2 2 4, .pkFma 4 8 22 10, .nop 1, .pk2 .add 4 4 6, .vop1 .mov 6 (.vgpr 2),
-    .vop1 .mov 7 (.vgpr 4), .vop1 .mov 4 (.vgpr 3), .pk2 .add 2 6 4, .nop 2]
+  widen 26 11 ++ widen 10 15 ++ widen 14 12 ++ widen 28 13 ++ widen 12 17 ++ [.pk2 .gfx950 .mul 10 26 10] ++
+  widen 26 16 ++ [.pk2 .gfx950 .mul 12 28 12, .pkFma .gfx950 2 18 20 2, .pkFma .gfx950 4 6 24 4,
+    .pkFma .gfx950 6 14 26 12,
+    .pk2 .gfx950 .add 2 2 4, .pkFma .gfx950 4 8 22 10, .nop 1, .pk2 .gfx950 .add 4 4 6, .vop1 .mov 6 (.vgpr 2),
+    .vop1 .mov 7 (.vgpr 4), .vop1 .mov 4 (.vgpr 3), .pk2 .gfx950 .add 2 6 4, .nop 2]
 
 /-- Fetch `v2` and `v3` from other lanes. -/
 private def fetch (dst src : VReg) (select : Dpp) : List Instr :=
   [.movDpp dst src select, .movDpp (dst + 1) (src + 1) select]
 
 private def reductions : List Instr :=
-  fetch 4 2 (.rowRor 8) ++ .pk2 .add 2 2 4 :: .nop 2 ::
-  (fetch 4 2 .rowHalfMirror ++ .nop 1 :: (fetch 4 4 (.quadPerm 3 2 1 0) ++ .pk2 .add 2 2 4 ::
-    .nop 2 :: (fetch 4 2 (.quadPerm 2 3 0 1) ++ .pk2 .add 2 2 4 :: .nop 2 ::
-      (fetch 4 2 (.quadPerm 1 0 3 2) ++ [.pk2 .add 2 2 4]))))
+  fetch 4 2 (.rowRor 8) ++ .pk2 .gfx950 .add 2 2 4 :: .nop 2 ::
+  (fetch 4 2 .rowHalfMirror ++ .nop 1 :: (fetch 4 4 (.quadPerm 3 2 1 0) ++ .pk2 .gfx950 .add 2 2 4 ::
+    .nop 2 :: (fetch 4 2 (.quadPerm 2 3 0 1) ++ .pk2 .gfx950 .add 2 2 4 :: .nop 2 ::
+      (fetch 4 2 (.quadPerm 1 0 3 2) ++ [.pk2 .gfx950 .add 2 2 4]))))
 
 theorem code_eq : code = localCode ++ reductions := by decide +kernel
 
@@ -57,12 +58,12 @@ private def localEffect (state : VReg → Word) : Instr → Option (VReg → Wor
     return Function.update state dst (op.eval (← localSource state a))
   | .vop2 op dst a b => do
     return Function.update state dst (op.eval (← localSource state a) (← localSource state b))
-  | .pk2 op dst a b =>
-    some (Function.update (Function.update state dst (op.eval (state a) (state b))) (dst + 1)
-      (op.eval (state (a + 1)) (state (b + 1))))
-  | .pkFma dst a b c =>
-    some (Function.update (Function.update state dst (F32.fma (state a) (state b) (state c)))
-      (dst + 1) (F32.fma (state (a + 1)) (state (b + 1)) (state (c + 1))))
+  | .pk2 target op dst a b =>
+    some (Function.update (Function.update state dst (op.eval target (state a) (state b))) (dst + 1)
+      (op.eval target (state (a + 1)) (state (b + 1))))
+  | .pkFma target dst a b c =>
+    some (Function.update (Function.update state dst (F32.fma target (state a) (state b) (state c)))
+      (dst + 1) (F32.fma target (state (a + 1)) (state (b + 1)) (state (c + 1))))
   | _ => none
 
 private def localRun : List Instr → (VReg → Word) → Option (VReg → Word)
@@ -115,21 +116,21 @@ private theorem local_step {instr : Instr} {rest : List Instr} {regs after : Reg
     simp only [Regs.setAll, List.foldl, view_set regs _ _ _ active, ofFn, localEffect, eqA, eqB,
       source_eq eqA, source_eq eqB]
     rfl
-  case pk2 op dst a b =>
+  case pk2 target op dst a b =>
     refine ⟨_, h, rfl, fun index active => ?_⟩
     have second := view_set (regs.set (.v dst regs.exec
-      (Vector.ofFn fun lane => op.eval (regs.vgpr a)[lane] (regs.vgpr b)[lane]))) (dst + 1)
-      (Vector.ofFn fun lane => op.eval (regs.vgpr (a + 1))[lane] (regs.vgpr (b + 1))[lane])
+      (Vector.ofFn fun lane => op.eval target (regs.vgpr a)[lane] (regs.vgpr b)[lane]))) (dst + 1)
+      (Vector.ofFn fun lane => op.eval target (regs.vgpr (a + 1))[lane] (regs.vgpr (b + 1))[lane])
       index active
     simp only [exec_set, view_set regs _ _ _ active, ofFn] at second
     simp only [Regs.setAll, List.foldl, second, localEffect]
     rfl
-  case pkFma dst a b c =>
+  case pkFma target dst a b c =>
     refine ⟨_, h, rfl, fun index active => ?_⟩
     have second := view_set (regs.set (.v dst regs.exec
       (Vector.ofFn fun lane =>
-        F32.fma (regs.vgpr a)[lane] (regs.vgpr b)[lane] (regs.vgpr c)[lane]))) (dst + 1)
-      (Vector.ofFn fun lane => F32.fma (regs.vgpr (a + 1))[lane] (regs.vgpr (b + 1))[lane]
+        F32.fma target (regs.vgpr a)[lane] (regs.vgpr b)[lane] (regs.vgpr c)[lane]))) (dst + 1)
+      (Vector.ofFn fun lane => F32.fma target (regs.vgpr (a + 1))[lane] (regs.vgpr (b + 1))[lane]
         (regs.vgpr (c + 1))[lane]) index active
     simp only [exec_set, view_set regs _ _ _ active, ofFn] at second
     simp only [Regs.setAll, List.foldl, second, localEffect]
@@ -169,7 +170,7 @@ def laneTree (state : VReg → Word) (base : VReg) : DotTree :=
 set_option maxHeartbeats 400000 in
 private theorem local_result (state next : VReg → Word) (h : localRun localCode state = some next)
     (second : Bool) :
-    next (resultReg second) = (laneTree state (operandBase second)).value := by
+    next (resultReg second) = (laneTree state (operandBase second)).value .gfx950 := by
   simp only [localCode, widen, List.cons_append, List.nil_append, localRun, localEffect,
     localSource, Option.bind_eq_bind, Option.bind_some, Option.pure_def, Option.some.injEq,
     Function.update_apply, Nat.reduceAdd, Nat.reduceEqDiff, ite_true, ite_false,
@@ -197,7 +198,7 @@ theorem active_of_eq {regs : Regs} {index source : Fin 64} (same : index = sourc
 /-- All lanes of a row are active and hold the values of `trees` in the result registers. -/
 def Holds (regs : Regs) (row : Fin 4) (trees : Bool → Fin 16 → DotTree) : Prop :=
   (∀ column, regs.exec[lane row column] = true) ∧
-    ∀ second column, view regs (lane row column) (resultReg second) = (trees second column).value
+    ∀ second column, view regs (lane row column) (resultReg second) = (trees second column).value .gfx950
 
 private theorem dpp_view (regs : Regs) (dst src : VReg) (select : Dpp) (index : Fin 64)
     (active : regs.exec[index] = true) (sourceActive : regs.exec[select.source index] = true) :
@@ -230,10 +231,10 @@ private theorem fetch_run {dst src : VReg} {select : Dpp} {rest : List Instr} {r
   rw [first column, source column, first (other column), Function.update_of_ne apart]
 
 private theorem add_run {rest : List Instr} {regs after : Regs}
-    (h : run (.pk2 .add 2 2 4 :: rest) regs = some after) :
+    (h : run (.pk2 .gfx950 .add 2 2 4 :: rest) regs = some after) :
     ∃ next, run rest next = some after ∧ next.exec = regs.exec ∧ ∀ index,
       regs.exec[index] = true → ∀ second, view next index (resultReg second) =
-        F32.add (view regs index (resultReg second)) (view regs index (resultReg second + 2)) := by
+        F32.add .gfx950 (view regs index (resultReg second)) (view regs index (resultReg second + 2)) := by
   obtain ⟨next, h, exec, step⟩ := local_step h ⟨fun _ => 0, rfl⟩
   refine ⟨next, h, exec, fun index active second => ?_⟩
   rw [← Option.some.inj (step index active)]
@@ -244,7 +245,7 @@ private theorem nop_run {states : ℕ} {rest : List Instr} {regs : Regs} :
 
 /-- One reduction: fetch from `other`, then add. -/
 private theorem reduce_run {select : Dpp} {rest : List Instr} {regs after : Regs}
-    (h : run (fetch 4 2 select ++ (.pk2 .add 2 2 4 :: rest)) regs = some after) {row : Fin 4}
+    (h : run (fetch 4 2 select ++ (.pk2 .gfx950 .add 2 2 4 :: rest)) regs = some after) {row : Fin 4}
     {trees : Bool → Fin 16 → DotTree} (holds : Holds regs row trees) {other : Fin 16 → Fin 16}
     (source : ∀ column, select.source (lane row column) = lane row (other column)) :
     ∃ next, run rest next = some after ∧
@@ -283,8 +284,8 @@ private theorem reductions_run {regs after : Regs} (h : run reductions regs = so
     refine ⟨fun column => by rw [exec'', exec', exec]; exact holds.1 column, fun side column => ?_⟩
     have twice : (column ^^^ 3) ^^^ 7 = column ^^^ 4 := by revert column; decide
     rw [added _ (by rw [exec', exec]; exact holds.1 column), fetched', fetched, fetched]
-    change _ = F32.add (combine (· + 8) (trees side) column).value
-      (combine (· + 8) (trees side) (column ^^^ 4)).value
+    change _ = F32.add .gfx950 ((combine (· + 8) (trees side) column).value .gfx950)
+      ((combine (· + 8) (trees side) (column ^^^ 4)).value .gfx950)
     rw [← twice, ← holds.2, ← holds.2]
     cases side <;> rfl
   rw [nop_run] at h
@@ -299,7 +300,7 @@ theorem code_run {regs after : Regs} (h : run code regs = some after) {row : Fin
     (active : ∀ column, regs.exec[lane row column] = true) (second : Bool) (column : Fin 16) :
     (after.vgpr (resultReg second))[lane row column] =
       (rowTree (fun column => laneTree (view regs (lane row column)) (operandBase second))
-        column).value := by
+        column).value .gfx950 := by
   rw [code_eq] at h
   obtain ⟨middle, h, exec, lanes⟩ := local_run h (by
     intro instr member
@@ -404,7 +405,7 @@ theorem dot_error_expected : DotErrorExpected := by
     obtain ⟨k, high, rfl⟩ := mem_lane member
     exact ⟨Option.isSome_of_eq_some (leftNumber other k high),
       Option.isSome_of_eq_some (rightNumber other k high)⟩
-  have bound := forward_error_expected (rowTree trees column) finite
+  have bound := forward_error_expected .gfx950 (rowTree trees column) finite
     (by rw [DotTree.InRange, depth, magnitude, underflow]; exact range)
   rwa [exact, depth, magnitude, underflow] at bound
 

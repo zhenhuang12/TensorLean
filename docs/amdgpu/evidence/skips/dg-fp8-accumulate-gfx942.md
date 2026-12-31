@@ -31,7 +31,7 @@
 RuntimeError: k_grouped_fp8_blockscale_gemm_tn_contiguous: backend='opus', but the OPUS kernels do not take this request (device)
 ```
 
-位置为 `aiter/ops/opus/gemm_op_a8w8_blockscale_grouped.py`（`bd6c17ec`）160-163、169-172。宿主代码 `csrc/opus_gemm/opus_gemm_grouped.cu` 87 为 `": gfx950 only"`。该文件在 `e7d2453f` 中不存在。
+位置为 `aiter/ops/opus/gemm_op_a8w8_blockscale_grouped.py`（`bd6c17ec`）160-163、169-172。该文件在 `e7d2453f` 中不存在。
 
 hipBLASLt 1.4.1 在 gfx942 上的结果，D 为 FP32，`beta=1`：
 

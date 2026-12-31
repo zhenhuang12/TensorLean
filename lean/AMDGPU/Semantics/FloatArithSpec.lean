@@ -53,10 +53,10 @@ where
     | .inf c => if product = c then .inf c else .nan
     | .finite _ _ => .inf product
 
-def AddExpected : Prop := ∀ a b, decode (add a b) = addExpected (decode a) (decode b)
-def MulExpected : Prop := ∀ a b, decode (mul a b) = mulExpected (decode a) (decode b)
+def AddExpected : Prop := ∀ target a b, decode (add target a b) = addExpected (decode a) (decode b)
+def MulExpected : Prop := ∀ target a b, decode (mul target a b) = mulExpected (decode a) (decode b)
 def FmaExpected : Prop :=
-  ∀ a b c, decode (fma a b c) = fmaExpected (decode a) (decode b) (decode c)
+  ∀ target a b c, decode (fma target a b c) = fmaExpected (decode a) (decode b) (decode c)
 
 /-- The number of a finite code. Infinities and NaN have none. -/
 def number? (bits : Word) : Option ℚ :=
@@ -66,17 +66,17 @@ def number? (bits : Word) : Option ℚ :=
 
 /-- Without overflow the result is the exact one rounded once. -/
 def FiniteResultsExpected : Prop :=
-  ∀ (a b c : Word) (x y z : ℚ), number? a = some x → number? b = some y → number? c = some z →
-    (NoOverflow (x + y) → number? (add a b) = some (FloatFormat.fp32.round (x + y))) ∧
-    (NoOverflow (x * y) → number? (mul a b) = some (FloatFormat.fp32.round (x * y))) ∧
-    (NoOverflow (x * y + z) → number? (fma a b c) = some (FloatFormat.fp32.round (x * y + z)))
+  ∀ (target : Target) (a b c : Word) (x y z : ℚ), number? a = some x → number? b = some y → number? c = some z →
+    (NoOverflow (x + y) → number? (add target a b) = some (FloatFormat.fp32.round (x + y))) ∧
+    (NoOverflow (x * y) → number? (mul target a b) = some (FloatFormat.fp32.round (x * y))) ∧
+    (NoOverflow (x * y + z) → number? (fma target a b c) = some (FloatFormat.fp32.round (x * y + z)))
 
 /-- Past the threshold the result is the infinity of the exact result's sign. -/
 def OverflowExpected : Prop :=
-  ∀ (a b c : Word) (x y z : ℚ), number? a = some x → number? b = some y → number? c = some z →
-    (¬ NoOverflow (x + y) → decode (add a b) = .inf (x + y < 0)) ∧
-    (¬ NoOverflow (x * y) → decode (mul a b) = .inf (x * y < 0)) ∧
-    (¬ NoOverflow (x * y + z) → decode (fma a b c) = .inf (x * y + z < 0))
+  ∀ (target : Target) (a b c : Word) (x y z : ℚ), number? a = some x → number? b = some y → number? c = some z →
+    (¬ NoOverflow (x + y) → decode (add target a b) = .inf (x + y < 0)) ∧
+    (¬ NoOverflow (x * y) → decode (mul target a b) = .inf (x * y < 0)) ∧
+    (¬ NoOverflow (x * y + z) → decode (fma target a b c) = .inf (x * y + z < 0))
 
 /-- `NoOverflow` is exactly the condition for the rounded value to be a binary32 value. -/
 def NoOverflowExpected : Prop :=

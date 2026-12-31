@@ -277,14 +277,14 @@ def roundedBf16 (word : Word) : Word :=
 theorem rounded_bf16 (word : Word) : RoundsToBf16 word ((roundedBf16 word).extractLsb' 0 16) ∧
     (roundedBf16 word).toNat < 2 ^ 16 := by
   cases nan : F32.isNaN word
-  · have same : (roundedBf16 word).extractLsb' 0 16 = F32.toBf16 word := by
+  · have same : (roundedBf16 word).extractLsb' 0 16 = F32.toBf16 .gfx950 word := by
       simp only [roundedBf16, nan, F32.toBf16, Bool.or_self, Bool.false_eq_true, ite_false]
       change ((word + 0x7fff + (1 &&& (word >>> 16))) >>> 16).extractLsb' 0 16 = _
       rw [BitVec.and_comm]
       generalize word + 0x7fff + (word >>> 16 &&& 1) = sum
       apply BitVec.eq_of_toNat_eq
       simp [BitVec.extractLsb'_toNat]
-    refine ⟨same ▸ rounds_to_bf16 word, ?_⟩
+    refine ⟨same ▸ rounds_to_bf16 _ word, ?_⟩
     simp only [roundedBf16, nan, Bool.or_self, Bool.false_eq_true, ite_false]
     change ((word + 0x7fff + (1 &&& (word >>> 16))) >>> 16).toNat < _
     generalize word + 0x7fff + (1 &&& (word >>> 16)) = sum

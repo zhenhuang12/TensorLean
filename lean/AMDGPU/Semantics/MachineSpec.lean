@@ -199,10 +199,10 @@ def ConflictExpected : Prop :=
 
 `EXEC` of a partial wave clears the lanes without a work-item. -/
 
-/-- `V_WRITELANE_B32` and the matrix products write whatever `EXEC` holds (CDNA4 ISA, section 7.1.2
-and the entry of `V_WRITELANE_B32`). -/
+/-- `V_WRITELANE_B32` writes whatever `EXEC` holds (CDNA4 ISA, its entry). A matrix product faults
+unless every lane is active. -/
 def IgnoresExec : Instr → Prop
-  | .writelane .. | .mfma .. => True
+  | .writelane .. => True
   | _ => False
 
 /-- A lane that `EXEC` disables keeps its vector registers, through vector instructions and

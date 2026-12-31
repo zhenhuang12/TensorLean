@@ -396,8 +396,8 @@ theorem round_error (x : ℚ) :
   exact abs_roundTo_sub_le 24 (-126) x
 
 theorem operation_error_expected : OperationErrorExpected := by
-  intro a b c x y z ha hb hc
-  obtain ⟨sum, product, fused⟩ := F32.finite_results_expected a b c x y z ha hb hc
+  intro target a b c x y z ha hb hc
+  obtain ⟨sum, product, fused⟩ := F32.finite_results_expected target a b c x y z ha hb hc
   refine ⟨fun fits => ⟨_, sum fits, round_multiple_error ?_⟩,
     fun fits => ⟨_, product fits, round_error _⟩, fun fits => ⟨_, fused fits, round_error _⟩⟩
   obtain ⟨n, rfl⟩ := number?_multiple ha

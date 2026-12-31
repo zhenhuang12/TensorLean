@@ -95,7 +95,7 @@ theorem fold_error_expected : FoldErrorExpected := by
     terms step
 
 theorem fma_loop_expected : FmaLoopExpected := by
-  intro n a b init x y start hinit operands range
+  intro target n a b init x y start hinit operands range
   have uPos := unit32_pos
   have etaPos := eta32_pos
   induction n with
@@ -132,7 +132,7 @@ theorem fma_loop_expected : FmaLoopExpected := by
     have total : |x n * y n + r| ≤ |x n * y n| + (g * size + n * g * eta32) :=
       (abs_add_le _ _).trans (add_le_add le_rfl rSize)
     obtain ⟨ha, hb⟩ := operands n (by omega)
-    obtain ⟨r', value', error'⟩ := (operation_error_expected _ _ _ _ _ _ ha hb value).2.2
+    obtain ⟨r', value', error'⟩ := (operation_error_expected target _ _ _ _ _ _ ha hb value).2.2
       (noOverflow_mono range (total.trans (by linarith)))
     refine ⟨r', value', ?_⟩
     rw [Finset.sum_range_succ]

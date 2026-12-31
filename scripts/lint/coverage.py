@@ -24,6 +24,46 @@ support = (root / "library-support.md").read_text(encoding="utf-8").splitlines()
 KINDS = ("lean", "instr", "specs", "lowered", "shared", "goal", "disproof")
 STATES = ("todo", "blocked", "skip", "pass")
 
+EVIDENCE_FIELDS = {
+    "target",
+    "sources",
+    "certificate",
+    "declarations",
+    "hardware",
+    "launches",
+    "program",
+    "variants",
+}
+
+# Instances without an official AMD implementation, reviewed one by one.
+# docs/amdgpu/evidence/skips has the search behind each entry.
+FP32_COMBINE = {
+    "e749ff1123",
+    "f366104e8e",
+    "fc377616d1",
+    "sm90_011099e26e",
+    "sm90_03b18c70c8",
+    "sm90_1041ea30e2",
+    "sm90_1a15ad5bf8",
+    "sm90_21b8042c24",
+    "sm90_2bf9be86c6",
+    "sm90_36bef9c8df",
+    "sm90_4497d078d3",
+    "sm90_4d13556109",
+    "sm90_53f260899f",
+    "sm90_6f43da42e4",
+    "sm90_89022c9e69",
+    "sm90_89328f2f51",
+    "sm90_8ab1b525c7",
+    "sm90_9eb69f6733",
+}
+FP8_ACCUMULATE = (
+    "proofs/DeepGEMM/sm100_fp8_fp4_gemm_1d1d_impl/sm100_91663a94fc/",
+    "proofs/DeepGEMM/sm100_fp8_fp4_gemm_1d1d_impl/sm100_d72bd7383c/",
+    "proofs/DeepGEMM/sm90_fp8_gemm_1d1d_impl/sm90_58105840a4/",
+    "proofs/DeepGEMM/sm90_fp8_gemm_1d2d_impl/badc1a3c53/",
+)
+
 
 def skip_reason(source, target):
     if target not in {"gfx950", "gfx942"}:
@@ -34,8 +74,13 @@ def skip_reason(source, target):
         return "fa3-scheduler"
     if "/flash_attention_3/" in source and "/flash_prepare_scheduler" in source:
         return "fa3-scheduler"
-    if "bmk_bnk_mn" in source or "bmn_bnk_mn" in source:
-        return "dg-einsum"
+    path = source.split("/")
+    if source.startswith("proofs/FA3/FlashAttnFwdCombine/") and path[3] in FP32_COMBINE:
+        return "f3-combine-fp32"
+    if source.startswith("proofs/FA3/FlashAttnFwdSm90/b1c44e7c77/"):
+        return "f3-varlen-append"
+    if target == "gfx942" and source.startswith(FP8_ACCUMULATE):
+        return "dg-fp8-accumulate-gfx942"
     if "/smxx_layout" in source or source.startswith(
         (
             "proofs/DeepGEMM/pack_fp32_into_ue8m0/",
@@ -76,9 +121,12 @@ def check_provenance(path, kind, source, target, fork, names):
         raise SystemExit(f"{path}: invalid JSON: {error}")
     if not isinstance(record, dict) or record.get("target") != target:
         raise SystemExit(f"{path}: expected evidence for {target}")
-    sources = record.get("sources")
-    if not isinstance(sources, list) or source not in sources:
-        raise SystemExit(f"{path}: missing coverage key {source}")
+    if record.get("sources") != [source]:
+        raise SystemExit(f"{path}: expected exactly the coverage key {source}")
+    # A field that nothing checks could claim a result the replay never saw.
+    unknown = record.keys() - EVIDENCE_FIELDS
+    if unknown:
+        raise SystemExit(f"{path}: unchecked evidence fields {sorted(unknown)}")
     try:
         check_contract(record, target, source, kind, names, repo)
     except ValueError as error:

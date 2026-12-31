@@ -144,9 +144,9 @@ theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
     rintro (i | s) lane h h'
     · simp only [Regs.vsrc64, h i (by simp [srcRegs64]), h (i + 1) (by simp [srcRegs64])]
     · exact ssrc64 s h'
-  have fsrc : ∀ (f : FSrc) (lane : Fin 64), (∀ i ∈ srcRegs f.source, a.vgpr i = b.vgpr i) →
-      (∀ i ∈ scalarRegs f.source, a.sgpr i = b.sgpr i) → a.fsrc lane f = b.fsrc lane f := by
-    intro f lane h h'
+  have fsrc : ∀ (target : Target) (f : FSrc) (lane : Fin 64), (∀ i ∈ srcRegs f.source, a.vgpr i = b.vgpr i) →
+      (∀ i ∈ scalarRegs f.source, a.sgpr i = b.sgpr i) → a.fsrc target lane f = b.fsrc target lane f := by
+    intro target f lane h h'
     simp only [Regs.fsrc, vsrc f.source lane h h']
   have block : ∀ first count, (∀ i ∈ Instr.block first count, a.vgpr i = b.vgpr i) →
       a.block first count = b.block first count := by
@@ -173,7 +173,14 @@ theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
     simp only [Instr.effect, this]
   case mfma target shape dst x y c =>
     simp only [vreads, List.mem_append] at vw
-    simp only [Instr.effect, block x _ fun i hi => vw i (.inl (.inl hi)),
+    simp only [Instr.effect, full sm, block x _ fun i hi => vw i (.inl (.inl hi)),
+      block y _ fun i hi => vw i (.inl (.inr hi))]
+    cases c with
+    | inl first => simp only [block first _ fun i hi => vw i (.inr hi)]
+    | inr => rfl
+  case matrix target form dst x y c =>
+    simp only [vreads, List.mem_append] at vw
+    simp only [Instr.effect, full sm, block x _ fun i hi => vw i (.inl (.inl hi)),
       block y _ fun i hi => vw i (.inl (.inr hi))]
     cases c with
     | inl first => simp only [block first _ fun i hi => vw i (.inr hi)]
@@ -199,6 +206,9 @@ theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
     simp only [Instr.effect, pair, exec fun i hi => sm i (by simp_all),
       vsrc x _ (fun i hi => vw i (.inl hi)) fun i hi => so i (.inl hi),
       vsrc y _ (fun i hi => vw i (.inr hi)) fun i hi => so i (.inr hi)]
+  case saveexec op dst src =>
+    simp only [soperands] at so
+    simp only [Instr.effect, ssrc64 src so, Regs.pair, sm execReg (by simp), sm (execReg + 1) (by simp)]
   case addCarry subtract dst carryOut x y carryIn =>
     simp only [soperands, vreads, smasks, List.mem_append] at so vw sm
     have carry := Regs.carry_congr fun i hi => sm i (.inl hi)

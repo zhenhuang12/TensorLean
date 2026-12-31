@@ -302,3 +302,58 @@ scratch_load_dwordx3 v[2:4], off, off offset:16
 scratch_load_dwordx4 v[2:5], off, off
 scratch_store_dwordx3 off, v[2:4], off
 scratch_store_dwordx4 off, v[2:5], off offset:8
+v_cvt_f32_i32 v1, v2
+v_cvt_f32_i32 v1, -7
+v_cvt_f32_u32 v1, s2
+v_cvt_f32_u32_e64 v1, v2
+v_cvt_u32_f32 v1, v2
+v_cvt_u32_f32_e64 v1, -v2
+v_cvt_i32_f32 v1, v2
+v_cvt_i32_f32_e64 v1, -s2
+v_cvt_f16_f32 v1, v2
+v_cvt_f16_f32_e64 v1, -v2
+v_cvt_f32_f16 v1, v2
+v_floor_f32 v1, v2
+v_floor_f32_e64 v1, -v2
+v_ceil_f32 v1, v2
+v_trunc_f32 v1, 0x40490fdb
+v_rndne_f32 v1, v2
+v_rndne_f32_e64 v1, -v2
+v_sqrt_f32 v1, v2
+v_sqrt_f32_e64 v1, s2
+v_rsq_f32 v1, v2
+v_rsq_f32_e64 v1, v2
+v_add_f32_e64 v1, v2, v3 clamp
+v_mul_f32_e64 v1, -v2, s3 clamp
+v_max_f32_e64 v1, v2, 0 clamp
+v_min_f32_e64 v1, v2, 1.0 clamp
+v_fma_f32 v1, v2, -v3, v4 clamp
+v_max3_f32 v1, v2, v3, v4 clamp
+v_mfma_f32_16x16x4_f32 v[8:11], v2, v4, v[8:11]
+v_mfma_f32_16x16x4_f32 v[8:11], v2, a4, 1.0
+v_mfma_f32_32x32x2_f32 v[16:31], v2, v4, v[16:31]
+v_mfma_f32_32x32x2_f32 a[16:31], v2, v4, a[32:47]
+v_mfma_f32_32x32x8_f16 v[16:31], v[2:3], v[4:5], 0
+v_mfma_f32_16x16x16_f16 v[8:11], v[2:3], v[4:5], v[12:15]
+v_mfma_f32_16x16x32_bf8_bf8 v[8:11], v[2:3], v[4:5], v[12:15]
+v_mfma_f32_16x16x32_bf8_fp8 v[8:11], v[2:3], v[4:5], v[8:11]
+v_mfma_f32_16x16x32_fp8_bf8 v[8:11], a[2:3], v[4:5], 0
+v_mfma_f32_16x16x32_fp8_fp8 v[8:11], v[2:3], v[4:5], -4.0
+v_mfma_f32_32x32x16_bf8_bf8 v[16:31], v[2:3], v[4:5], v[16:31]
+v_mfma_f32_32x32x16_bf8_fp8 v[16:31], v[2:3], v[4:5], v[32:47]
+v_mfma_f32_32x32x16_fp8_bf8 v[16:31], v[2:3], v[4:5], 0
+v_mfma_f32_32x32x16_fp8_fp8 a[16:31], v[2:3], a[4:5], a[16:31]
+s_cmp_eq_i32 s1, 3
+s_cmp_lg_i32 s1, m0
+s_cmp_le_u32 s1, 0x12345
+s_cmpk_eq_i32 s1, 0xfff0
+s_cmpk_lg_i32 s1, 0xfff0
+s_cmpk_ge_i32 s1, 0xfff0
+s_cmpk_le_i32 s1, 0xfff0
+s_cmpk_eq_u32 s1, 0xfff0
+s_cmpk_lg_u32 s1, 0xfff0
+s_cmpk_ge_u32 s1, 0xfff0
+s_cmpk_le_u32 s1, 0xfff0
+s_or_saveexec_b64 s[2:3], vcc
+s_mov_b64 s[2:3], 0x12345
+s_waitcnt vmcnt(3) lgkmcnt(2)

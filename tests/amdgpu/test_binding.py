@@ -390,6 +390,39 @@ class CertificateTests(CertificateFixture):
         path.write_text(path.read_text().replace("num_warps", "waves"))
         self.reject("cannot bind parameter waves")
 
+    def test_statement_must_use_captured_values(self):
+        self.certify()
+        path = self.root / "specs" / STATEMENT
+        path.write_text(path.read_text().replace("words.length = 544", "True"))
+        self.reject("Test.Runs does not use its parameter words")
+
+    def test_every_statement_binds_the_program(self):
+        self.certify()
+        path = self.root / "specs" / STATEMENT
+        path.write_text(path.read_text() + "def Test.Safe : Prop := True\n")
+        goal = self.folder / "Goal.lean"
+        goal.write_text(goal.read_text() + "theorem Test.safe : Test.Safe := trivial\n")
+        self.contract.checks["safe"] = contracts.Check(
+            STATEMENT, "Test.Safe", "Test.safe"
+        )
+        self.reject("Test.Safe does not bind the captured program", ValueError)
+
+    def test_stale_build_output(self):
+        self.certify()
+        self.audit()
+        compiled = self.proofs / ".lake/build/lib/lean" / INSTANCE
+        saved = {file: file.read_bytes() for file in compiled.glob("Goal.*")}
+        self.certify(words=[self.words[0] ^ 1, *self.words[1:]])
+        # Lake accepts restored outputs whose trace names the present source.
+        with self.assertRaisesRegex(RuntimeError, "type mismatch: words in Test.runs"):
+            self.audit()
+        trace = (compiled / "Goal.trace").read_bytes()
+        for file, content in saved.items():
+            file.write_bytes(content)
+        (compiled / "Goal.trace").write_bytes(trace)
+        verify.REBUILT.clear()
+        self.reject("type mismatch: words in Test.runs")
+
     def test_missing_module(self):
         self.certify()
         _, owners = self.audit()

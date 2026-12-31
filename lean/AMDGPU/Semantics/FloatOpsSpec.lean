@@ -34,10 +34,10 @@ def ClassesExpected : Prop :=
 
 /-- The `NEG` modifier. An addition with a negated operand is the rounded difference. -/
 def NegateExpected : Prop :=
-  (∀ bits : Word, decode (negate bits) = opposite (decode bits)) ∧
-  (∀ bits x, number? bits = some x → number? (negate bits) = some (-x)) ∧
-  (∀ a b x y, number? a = some x → number? b = some y → NoOverflow (x - y) →
-    number? (add a (negate b)) = some (FloatFormat.fp32.round (x - y)))
+  (∀ target bits, decode (negate target bits) = opposite (decode bits)) ∧
+  (∀ target bits x, number? bits = some x → number? (negate target bits) = some (-x)) ∧
+  (∀ target a b x y, number? a = some x → number? b = some y → NoOverflow (x - y) →
+    number? (add target a (negate target b)) = some (FloatFormat.fp32.round (x - y)))
 
 /-- Comparisons follow the number line and are false when an operand is NaN. -/
 def CompareExpected : Prop :=
@@ -45,24 +45,32 @@ def CompareExpected : Prop :=
     (less a b = true ↔ ∃ p q, order (decode a) = some p ∧ order (decode b) = some q ∧ p < q) ∧
     (equal a b = true ↔ ∃ p, order (decode a) = some p ∧ order (decode b) = some p)
 
-/-- The maximum of two values that are not NaN. One quiet NaN is ignored, a signaling NaN gives
-NaN, and the maximum of two zeros is negative only if both are. -/
+/-- The maximum of two values that are not NaN. One quiet NaN is ignored, a signaling NaN or two quiet
+ones give some NaN, and the maximum of two zeros is negative only if both are. -/
 def MaxExpected : Prop :=
-  ∀ a b : Word,
+  ∀ (target : Target) (a b : Word),
     (∀ p q, order (decode a) = some p → order (decode b) = some q →
-      order (decode (max a b)) = some (p ⊔ q) ∧ (max a b = a ∨ max a b = b)) ∧
+      order (decode (max target a b)) = some (p ⊔ q) ∧ (max target a b = a ∨ max target a b = b)) ∧
     (∀ s t, decode a = .finite s 0 → decode b = .finite t 0 →
-      decode (max a b) = .finite (s && t) 0) ∧
-    (isSignaling a = true ∨ isSignaling b = true → decode (max a b) = .nan) ∧
-    (isSignaling a = false → isSignaling b = false → decode a = .nan → max a b = b) ∧
+      decode (max target a b) = .finite (s && t) 0) ∧
+    (isSignaling a = true ∨ isSignaling b = true → decode (max target a b) = .nan) ∧
+    (isSignaling a = false → isSignaling b = false → decode a = .nan →
+      decode (max target a b) = decode b ∧ (decode b ≠ .nan → max target a b = b)) ∧
     (isSignaling a = false → isSignaling b = false → decode a ≠ .nan → decode b = .nan →
-      max a b = a)
+      max target a b = a)
 
-/-- `V_LDEXP_F32` multiplies by a power of two and rounds once. -/
-def LdexpExpected : Prop :=
-  ∀ (bits : Word) (power : ℤ), decode (ldexp bits power) =
+/-- `scale` multiplies by a power of two and rounds once. -/
+def ScaleExpected : Prop :=
+  ∀ (bits : Word) (power : ℤ), decode (scale bits power) =
     match decode bits with
     | .finite s m => rounded (signed s m * 2 ^ power) s
+    | other => other
+
+/-- So does `V_LDEXP_F32`, by the signed integer in its second operand. -/
+def LdexpExpected : Prop :=
+  ∀ (target : Target) (bits power : Word), decode (ldexp target bits power) =
+    match decode bits with
+    | .finite s m => rounded (signed s m * 2 ^ power.toInt) s
     | other => other
 
 /-- The exact value rounds to a finite bf16. -/
@@ -71,17 +79,17 @@ def FitsBf16 (exact : ℚ) : Prop := |FloatFormat.bf16.round exact| ≤ FloatFor
 /-- The conversion to bf16 rounds the number once to nearest even, keeps subnormals and the sign,
 and gives infinity past the largest finite bf16. -/
 def ToBf16Expected : Prop :=
-  (∀ bits, decode bits = .nan → decodeBf16 (toBf16 bits) = .nan) ∧
-  (∀ bits s, decode bits = .inf s → decodeBf16 (toBf16 bits) = .inf s) ∧
-  (∀ bits s m, decode bits = .finite s m →
+  (∀ target bits, decode bits = .nan → decodeBf16 (toBf16 target bits) = .nan) ∧
+  (∀ target bits s, decode bits = .inf s → decodeBf16 (toBf16 target bits) = .inf s) ∧
+  (∀ target bits s m, decode bits = .finite s m →
     (FitsBf16 (signed s m) →
-      decodeBf16 (toBf16 bits) = .finite s |FloatFormat.bf16.round (signed s m)|) ∧
-    (¬ FitsBf16 (signed s m) → decodeBf16 (toBf16 bits) = .inf s))
+      decodeBf16 (toBf16 target bits) = .finite s |FloatFormat.bf16.round (signed s m)|) ∧
+    (¬ FitsBf16 (signed s m) → decodeBf16 (toBf16 target bits) = .inf s))
 
 /-- Widening is exact, and converting back gives the same value. -/
 def OfBf16Expected : Prop :=
-  ∀ code : Half, decode (ofBf16 code) = decodeBf16 code ∧
-    decodeBf16 (toBf16 (ofBf16 code)) = decodeBf16 code
+  ∀ (target : Target) (code : Half), decode (ofBf16 code) = decodeBf16 code ∧
+    decodeBf16 (toBf16 target (ofBf16 code)) = decodeBf16 code
 
 /-- The quotient of two values where IEEE 754 fixes it without rounding: NaN, infinities and zeros.
 `none` for a quotient of nonzero numbers. -/

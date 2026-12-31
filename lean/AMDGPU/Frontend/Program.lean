@@ -21,11 +21,14 @@ deriving instance Lean.ToExpr for FSrc
 deriving instance Lean.ToExpr for PkSrc
 deriving instance Lean.ToExpr for Cond
 deriving instance Lean.ToExpr for SOp2
+deriving instance Lean.ToExpr for SOp1
+deriving instance Lean.ToExpr for SaveOp
 deriving instance Lean.ToExpr for SOp64
 deriving instance Lean.ToExpr for SCmp
 deriving instance Lean.ToExpr for VOp1
 deriving instance Lean.ToExpr for VOp2
 deriving instance Lean.ToExpr for VOp3
+deriving instance Lean.ToExpr for FOp1
 deriving instance Lean.ToExpr for FOp2
 deriving instance Lean.ToExpr for FOp3
 deriving instance Lean.ToExpr for VShift64
@@ -39,6 +42,9 @@ deriving instance Lean.ToExpr for Place
 deriving instance Lean.ToExpr for NarrowLoad
 deriving instance Lean.ToExpr for AtomicOp
 deriving instance Lean.ToExpr for MfmaShape
+deriving instance Lean.ToExpr for Fp8Kind
+deriving instance Lean.ToExpr for MatrixFormat
+deriving instance Lean.ToExpr for MatrixForm
 deriving instance Lean.ToExpr for Sum
 deriving instance Lean.ToExpr for Instr
 deriving instance Lean.ToExpr for TargetId

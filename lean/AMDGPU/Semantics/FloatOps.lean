@@ -98,24 +98,28 @@ theorem finite_nonneg {bits : Word} {s : Bool} {m : ℚ} (h : decode bits = .fin
 
 theorem signed_not (s : Bool) (m : ℚ) : signed (!s) m = -signed s m := by cases s <;> simp [signed]
 
-theorem decode_negate (bits : Word) : decode (negate bits) = opposite (decode bits) := by
-  have exponent : (negate bits).extractLsb' 23 8 = bits.extractLsb' 23 8 := by
-    rw [negate, BitVec.extractLsb'_xor]; simp
-  have fraction : (negate bits).extractLsb' 0 23 = bits.extractLsb' 0 23 := by
-    rw [negate, BitVec.extractLsb'_xor]; simp
-  have sign : (negate bits).getLsbD 31 = !bits.getLsbD 31 := by simp [negate]
+theorem decode_flip (bits : Word) : decode (bits ^^^ 0x80000000) = opposite (decode bits) := by
+  have exponent : (bits ^^^ 0x80000000).extractLsb' 23 8 = bits.extractLsb' 23 8 := by
+    rw [BitVec.extractLsb'_xor]; simp
+  have fraction : (bits ^^^ 0x80000000).extractLsb' 0 23 = bits.extractLsb' 0 23 := by
+    rw [BitVec.extractLsb'_xor]; simp
+  have sign : (bits ^^^ 0x80000000).getLsbD 31 = !bits.getLsbD 31 := by simp
   simp only [decode, exponent, fraction, sign]
   split_ifs <;> rfl
 
+theorem decode_negate (target : Target) (bits : Word) :
+    decode (negate target bits) = opposite (decode bits) :=
+  (decode_withNaN ..).trans (decode_flip bits)
+
 theorem negate_expected : NegateExpected := by
-  have number (bits : Word) (x : ℚ) (h : number? bits = some x) :
-      number? (negate bits) = some (-x) := by
+  have number (target : Target) (bits : Word) (x : ℚ) (h : number? bits = some x) :
+      number? (negate target bits) = some (-x) := by
     obtain ⟨s, m, value, rfl⟩ := number?_eq_some h
     rw [number?, decode_negate, value, ← signed_not]
     rfl
-  refine ⟨decode_negate, number, fun a b x y ha hb fits => ?_⟩
+  refine ⟨decode_negate, number, fun target a b x y ha hb fits => ?_⟩
   rw [sub_eq_add_neg] at fits ⊢
-  exact (finite_results_expected a (negate b) a x (-y) x ha (number b y hb) ha).1 fits
+  exact (finite_results_expected target a (negate target b) a x (-y) x ha (number target b y hb) ha).1 fits
 
 /-! ### Comparison -/
 
@@ -188,14 +192,22 @@ theorem eq_zero_iff (bits : Word) : bits = 0 ↔ decode bits = .finite false 0 :
     unfold expField mantField at zero
     omega
 
-theorem max_expected : MaxExpected := by
-  intro a b
+/-- `MaxExpected` before the choice of a NaN, with `b` for a quiet NaN `a`. -/
+theorem maxValue_cases (a b : Word) :
+    (∀ p q, order (decode a) = some p → order (decode b) = some q →
+      order (decode (maxValue a b)) = some (p ⊔ q) ∧ (maxValue a b = a ∨ maxValue a b = b)) ∧
+    (∀ s t, decode a = .finite s 0 → decode b = .finite t 0 →
+      decode (maxValue a b) = .finite (s && t) 0) ∧
+    (isSignaling a = true ∨ isSignaling b = true → decode (maxValue a b) = .nan) ∧
+    (isSignaling a = false → isSignaling b = false → decode a = .nan → maxValue a b = b) ∧
+    (isSignaling a = false → isSignaling b = false → decode a ≠ .nan → decode b = .nan →
+      maxValue a b = a) := by
   have zero := fun bits => (classes_expected bits).2.2.1
   refine ⟨fun p q hp hq => ?_, fun s t ha hb => ?_, fun signaling => ?_, fun sa sb ha => ?_,
     fun sa sb ha hb => ?_⟩
   · have ha : decode a ≠ .nan := fun h => by simp [h, order] at hp
     have hb : decode b ≠ .nan := fun h => by simp [h, order] at hq
-    simp only [max, not_signaling ha, not_signaling hb, isNaN, ha, hb, decide_false,
+    simp only [maxValue, not_signaling ha, not_signaling hb, isNaN, ha, hb, decide_false,
       Bool.false_eq_true, ite_false]
     split_ifs with zeros first lt
     · rw [Bool.and_eq_true, zero, zero] at zeros
@@ -224,30 +236,50 @@ theorem max_expected : MaxExpected := by
     have nb : decode b ≠ .nan := by rw [hb]; simp
     have za := (zero a).mpr ⟨s, ha⟩
     have zb := (zero b).mpr ⟨t, hb⟩
-    simp only [max, not_signaling na, not_signaling nb, isNaN, nb, za, zb, decide_false,
+    simp only [maxValue, not_signaling na, not_signaling nb, isNaN, nb, za, zb, decide_false,
       Bool.false_eq_true, ite_false, Bool.and_self, ite_true, eq_zero_iff, ha, Value.finite.injEq,
       and_true]
     cases s <;> simp [ha, hb]
   · have nan {bits : Word} (h : isSignaling bits = true) : decode bits = .nan := by
       simp only [isSignaling, isNaN, Bool.and_eq_true, decide_eq_true_eq] at h
       exact h.1
-    unfold max
+    unfold maxValue
     split_ifs with sa sb
     · exact decode_quiet (nan sa)
     · exact decode_quiet (nan sb)
     all_goals simp_all
-  · simp [max, sa, sb, isNaN, ha]
-  · simp [max, sa, sb, isNaN, ha, hb]
+  · simp [maxValue, sa, sb, isNaN, ha]
+  · simp [maxValue, sa, sb, isNaN, ha, hb]
+
+theorem max_expected : MaxExpected := by
+  intro target a b
+  obtain ⟨numbers, zeros, signaling, quietFirst, quietSecond⟩ := maxValue_cases a b
+  have value : decode (max target a b) = decode (maxValue a b) := decode_withNaN ..
+  have same (number : decode (maxValue a b) ≠ .nan) : max target a b = maxValue a b :=
+    withNaN_number number
+  refine ⟨fun p q hp hq => ?_, fun s t ha hb => value.trans (zeros s t ha hb),
+    fun h => value.trans (signaling h), fun sa sb ha => ?_, fun sa sb ha hb => ?_⟩
+  · obtain ⟨place, choice⟩ := numbers p q hp hq
+    rw [same fun nan => by simp [nan, order] at place]
+    exact ⟨place, choice⟩
+  · have result := quietFirst sa sb ha
+    refine ⟨by rw [value, result], fun number => ?_⟩
+    rw [same (by rwa [result]), result]
+  · have result := quietSecond sa sb ha hb
+    rw [same (by rwa [result]), result]
 
 /-! ### Scaling -/
 
-theorem ldexp_expected : LdexpExpected := by
+theorem scale_expected : ScaleExpected := by
   intro bits power
-  unfold ldexp
+  unfold scale
   cases h : decode bits with
   | nan => exact decode_canonicalNaN
   | inf s => exact h
   | finite s m => exact decode_ofExact _ _
+
+theorem ldexp_expected : LdexpExpected := fun _ bits power =>
+  (decode_withNaN ..).trans (scale_expected bits power.toInt)
 
 /-! ### bf16 -/
 
@@ -303,12 +335,25 @@ theorem decodeBf16_of_fields {code : Half} {s : Bool} {e f : ℕ} (he : e < 256)
     cases s <;> simp <;> omega
   simp only [decodeBf16, sign, exponent, fraction]
 
+theorem ofBf16_toNat (code : Half) : (ofBf16 code).toNat = code.toNat * 2 ^ 16 := by
+  have : (ofBf16 code).toNat = code.toNat <<< 16 ||| (0 : BitVec 16).toNat := BitVec.toNat_append ..
+  rw [this]
+  simp [Nat.shiftLeft_eq]
+
+theorem decode_ofBf16 (code : Half) : decode (ofBf16 code) = decodeBf16 code := by
+  rw [decode_of_low_zero _ (by rw [ofBf16_toNat]; omega)]
+  congr 1
+  apply BitVec.eq_of_toNat_eq
+  rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow, ofBf16_toNat]
+  have := code.isLt
+  omega
+
 /-- The carry of the conversion to bf16. -/
 def carry (n : ℕ) : ℕ :=
   if 2 ^ 15 < n % 2 ^ 16 ∨ (n % 2 ^ 16 = 2 ^ 15 ∧ n / 2 ^ 16 % 2 = 1) then 1 else 0
 
-theorem toBf16_toNat {bits : Word} (h : decode bits ≠ .nan) :
-    (toBf16 bits).toNat = bits.toNat / 2 ^ 16 + carry bits.toNat := by
+theorem toBf16_toNat (target : Target) {bits : Word} (h : decode bits ≠ .nan) :
+    (toBf16 target bits).toNat = bits.toNat / 2 ^ 16 + carry bits.toNat := by
   have bound : bits.toNat % 2 ^ 31 ≤ 255 * 2 ^ 23 := by
     rw [decode_eq_fields] at h
     have := mantField_lt bits.toNat
@@ -415,10 +460,10 @@ theorem bf16_round {bits : Word} {s : Bool} {m : ℚ} (h : decode bits = .finite
     rw [Int.cast_natCast, mul_comm]
 
 theorem to_bf16_expected : ToBf16Expected := by
-  refine ⟨fun bits h => ?_, fun bits s h => ?_, fun bits s m h => ?_⟩
-  · rw [toBf16, isNaN, h]
-    simp [decodeBf16]
-  · have code := toBf16_toNat (bits := bits) (by rw [h]; simp)
+  refine ⟨fun target bits h => ?_, fun target bits s h => ?_, fun target bits s m h => ?_⟩
+  · rw [toBf16, isNaN, h, ← decode_ofBf16]
+    exact ((device target).nanBf16 bits).property
+  · have code := toBf16_toNat target (bits := bits) (by rw [h]; simp)
     rw [decode_eq_fields] at h
     split_ifs at h with top fraction
     have sign : bits.getLsbD 31 = s := by simpa using h
@@ -431,7 +476,7 @@ theorem to_bf16_expected : ToBf16Expected := by
       unfold mantField at fraction
       cases s <;> simp at sign ⊢ <;> split_ifs <;> omega)]
     simp
-  · have code := toBf16_toNat (bits := bits) (by rw [h]; simp)
+  · have code := toBf16_toNat target (bits := bits) (by rw [h]; simp)
     have round := bf16_round h
     have small := mantField_lt bits.toNat
     have sign := (finite_nonneg h).2
@@ -444,7 +489,7 @@ theorem to_bf16_expected : ToBf16Expected := by
     set top := mantField bits.toNat / 2 ^ 16 + carry bits.toNat with htop
     have topLe : top ≤ 128 := by omega
     -- the fields of the result, after a carry into the exponent
-    have fields : decodeBf16 (toBf16 bits) = _ :=
+    have fields : decodeBf16 (toBf16 target bits) = _ :=
       decodeBf16_of_fields (s := s) (e := e + top / 128) (f := top % 128) (by omega)
         (Nat.mod_lt _ (by norm_num)) (by
           rw [code]
@@ -513,24 +558,13 @@ theorem to_bf16_expected : ToBf16Expected := by
       rfl
 
 theorem of_bf16_expected : OfBf16Expected := by
-  intro code
-  have number : (ofBf16 code).toNat = code.toNat * 2 ^ 16 := by
-    have : (ofBf16 code).toNat = code.toNat <<< 16 ||| (0 : BitVec 16).toNat := BitVec.toNat_append ..
-    rw [this]
-    simp [Nat.shiftLeft_eq]
-  have value : decode (ofBf16 code) = decodeBf16 code := by
-    rw [decode_of_low_zero _ (by rw [number]; omega)]
-    congr 1
-    apply BitVec.eq_of_toNat_eq
-    rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow, number]
-    have := code.isLt
-    omega
-  refine ⟨value, ?_⟩
+  intro target code
+  refine ⟨decode_ofBf16 code, ?_⟩
   by_cases nan : decode (ofBf16 code) = .nan
-  · rw [to_bf16_expected.1 _ nan, ← value, nan]
+  · rw [to_bf16_expected.1 _ _ nan, ← decode_ofBf16, nan]
   · congr 1
     apply BitVec.eq_of_toNat_eq
-    rw [toBf16_toNat nan, number]
+    rw [toBf16_toNat target nan, ofBf16_toNat]
     unfold carry
     split_ifs <;> omega
 
@@ -576,13 +610,16 @@ theorem div_fixup_expected : DivFixupExpected := by
   have infCode (s : Bool) : decode ((if s then 0x80000000 else 0) ||| 0x7f800000) = .inf s := by
     cases s <;> simp [decode]
   have nanCode : decode 0xffc00000 = .nan := by simp [decode]
+  have decoded : decode (divFixup target value denominator numerator) =
+      decode (divFixupValue target value denominator numerator) := decode_withNaN ..
+  rw [decoded]
   constructor
   · intro q special
     rcases hn : decode numerator with _ | a | ⟨a, x⟩ <;>
       rcases hd : decode denominator with _ | b | ⟨b, y⟩ <;>
       rw [hn, hd] at special <;>
       simp only [specialQuotient, Option.some.injEq] at special <;>
-      simp only [divFixup, isNaN, isInf_eq, isZero_eq, hn, hd]
+      simp only [divFixupValue, isNaN, isInf_eq, isZero_eq, hn, hd]
     case nan.nan | nan.inf | nan.finite =>
       subst special
       simpa using decode_quiet hn
@@ -613,7 +650,7 @@ theorem div_fixup_expected : DivFixupExpected := by
         subst special
         simpa [yZero, xZero] using zeroCode (a ^^ b)
   · intro a b x y hn hd hx hy exponents s m hv
-    simp only [divFixup, isNaN, isInf_eq, isZero_eq, hn, hd]
+    simp only [divFixupValue, isNaN, isInf_eq, isZero_eq, hn, hd, hv]
     rw [(finite_nonneg hd).2, (finite_nonneg hn).2, Bool.xor_comm]
     simpa [hx, hy, not_lt.mpr exponents] using decode_replace_sign hv (a ^^ b)
 

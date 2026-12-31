@@ -1,0 +1,34 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "lean/Spec/Lowering/FastDivmodV2.lean"
+  ],
+  "certificate": "AMDGPU/Lowering/Shared/Divmod.lean",
+  "declarations": {
+    "FastDivmodV2Expected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.FastDivmodV2Expected",
+      "theorem": "AMDGPU.Shared.fast_divmod_v2_expected"
+    },
+    "FastDivmodV2EncodingExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.FastDivmodV2EncodingExpected",
+      "theorem": "AMDGPU.Shared.fast_divmod_v2_encoding_expected"
+    },
+    "FastDivmodV2OtherExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.FastDivmodV2OtherExpected",
+      "theorem": "AMDGPU.Shared.fast_divmod_v2_other_expected"
+    },
+    "FastDivmodV2Accepts": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.FastDivmodV2Accepts",
+      "theorem": "AMDGPU.Shared.fast_divmod_v2_accepts"
+    },
+    "FastDivmodV2Rejects": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.FastDivmodV2Rejects",
+      "theorem": "AMDGPU.Shared.fast_divmod_v2_rejects"
+    }
+  }
+}

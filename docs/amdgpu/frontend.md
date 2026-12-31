@@ -54,11 +54,11 @@ import AMDGPU.Frontend.Programs.BwdPreprocess950
 
 单条编码的含义见 [InstrFormsSpec](../../lean/AMDGPU/Frontend/InstrFormsSpec.lean)。预期指令由反汇编文本得出，不经过解码器，生成脚本为 [test_instr_forms.py](../../tests/amdgpu/test_instr_forms.py)。
 
-- `forms_expected`：六份采集件中的 397 种指令形式各取一例，另加 606 条由 LLVM 汇编的编码，解码结果与反汇编一致。
+- `forms_expected`：六份采集件中的 397 种指令形式各取一例，另加 719 条由 LLVM 汇编的编码（gfx942 358 条，gfx950 361 条），解码结果与反汇编一致。
 - `changed_bit_expected`：上述每条编码翻转任意一位，结果为拒绝或另一条指令。
 - `only_gfx950_expected`、`unsupported_forms_expected`：不支持的编码在所在的字被拒绝。
 
-同一形式的其他寄存器号和立即数由 [decode_isa.py](../../tests/amdgpu/decode_isa.py) 编译执行核对，六份采集件的 10277 条指令无差异，这部分不是定理。606 条编码由支持 gfx942 的 LLVM 汇编，gfx950 沿用相同编码的依据是两份 ISA 手册的 opcode 编号一致。
+同一形式的其他寄存器号和立即数由 [decode_isa.py](../../tests/amdgpu/decode_isa.py) 编译执行核对，六份采集件的 10277 条指令无差异，这部分不是定理。gfx950 的编码由其采集镜像中的 LLVM 汇编，本机 LLVM 不支持 gfx950。
 
 ## Kernel
 
