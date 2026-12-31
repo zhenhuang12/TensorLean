@@ -477,8 +477,8 @@ def check_memory(name, block, lanes, dump, source):
 def print_rows(target):
     subprocess.run(
         ["lake", "build", *(f"AMDGPU.Lowering.Instr.{name}Spec" for name in
-                            ("AsyncCopy", "Bulk", "CopyGroups", "DoubleOrder", "Encodable", "GuardLoop", "HalfOrder",
-                             "Poll", "QuadBits", "QuadHigh", "Sites"))],
+                            ("AsyncCopy", "Bulk", "ByteFloat", "CopyGroups", "DivideFloat", "DoubleOrder", "Encodable",
+                             "GuardLoop", "HalfOrder", "MagnitudeRows", "Poll", "QuadBits", "QuadHigh", "Sites"))],
         cwd=ROOT / "lean", stdout=subprocess.DEVNULL, check=True,
     )  # fmt: skip
     output = subprocess.run(
@@ -488,7 +488,7 @@ def print_rows(target):
     return dict(line.split("\t") for line in output.stdout.splitlines())
 
 
-def run_case(binary, name, directory):
+def run_case(binary, name, target, directory):
     generator = random.Random(f"{name} 1")
     if name.startswith(values.PREFIX):
         row = name.removeprefix(values.PREFIX)
@@ -501,7 +501,7 @@ def run_case(binary, name, directory):
             return (directory / "out").read_bytes()
 
         lanes = [values.random_lane(row, generator) for _ in range(BLOCKS * LANES)]
-        return values.run(lanes, row, execute)
+        return values.run(lanes, row, target, execute)
     waves = random_waves(name, generator)
     source = generator.randbytes(BLOCKS * SHARED)
     given, taken = directory / "in", directory / "out"
@@ -576,7 +576,9 @@ def main():
             raise SystemExit(f"unexpected device {device}")
         single = ("group_wait", "arrive", "poll", "guarded_trap")
         cases = {
-            row: run_case(binary, row, directory) for row in rows if row not in single
+            row: run_case(binary, row, arguments.target, directory)
+            for row in rows
+            if row not in single
         }
         cases["group_wait"] = {"errors": int(output("group_wait"))}
         cases["poll"] = {"workgroups": GROUPS, "rounds": ROUNDS, "runs": 100, "first_count": FIRST_COUNT,

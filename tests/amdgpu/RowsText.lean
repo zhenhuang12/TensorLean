@@ -1,10 +1,13 @@
 import AMDGPU.Lowering.Instr.AsyncCopySpec
 import AMDGPU.Lowering.Instr.BulkSpec
+import AMDGPU.Lowering.Instr.ByteFloatSpec
 import AMDGPU.Lowering.Instr.CopyGroupsSpec
+import AMDGPU.Lowering.Instr.DivideFloatSpec
 import AMDGPU.Lowering.Instr.DoubleOrderSpec
 import AMDGPU.Lowering.Instr.EncodableSpec
 import AMDGPU.Lowering.Instr.GuardLoopSpec
 import AMDGPU.Lowering.Instr.HalfOrderSpec
+import AMDGPU.Lowering.Instr.MagnitudeRowsSpec
 import AMDGPU.Lowering.Instr.PollSpec
 import AMDGPU.Lowering.Instr.QuadBitsSpec
 import AMDGPU.Lowering.Instr.QuadHighSpec
@@ -24,7 +27,8 @@ def literal (value : Word) : String :=
 def scalar (index : Nat) : String :=
   if index = execReg then "exec_lo" else if index = execReg + 1 then "exec_hi" else s!"s{index}"
 
-def pair (low : Nat) : String := if low = execReg then "exec" else s!"s[{low}:{low + 1}]"
+def pair (low : Nat) : String :=
+  if low = execReg then "exec" else if low = vccReg then "vcc" else s!"s[{low}:{low + 1}]"
 
 def ssrc : SSrc → String
   | .reg index => scalar index
@@ -67,6 +71,7 @@ def vectorOp3 : VOp3 → Option String
   | .add3 => "v_add3_u32"
   | .or3 => "v_or3_b32"
   | .bfi => "v_bfi_b32"
+  | .bfeI32 => "v_bfe_i32"
   | .lshlOr => "v_lshl_or_b32"
   | _ => none
 
@@ -146,13 +151,29 @@ def text (label : String) : Instr → Option String
     let name := match op with | .lshl => "v_lshlrev_b64" | .lshr => "v_lshrrev_b64" | .ashr => "v_ashrrev_i64"
     some s!"{name} {vectorPair dst}, {vsrc amount}, {vectorPair low}"
   | .fop1 _ op dst a => do
-    let name ← match op with | .cvtF32F16 => some "v_cvt_f32_f16" | .cvtF16F32 => some "v_cvt_f16_f32" | _ => none
+    let name := match op with
+      | .cvtF32F16 => "v_cvt_f32_f16" | .cvtF16F32 => "v_cvt_f16_f32" | .cvtF32I32 => "v_cvt_f32_i32"
+      | .cvtF32U32 => "v_cvt_f32_u32" | .cvtI32F32 => "v_cvt_i32_f32" | .cvtU32F32 => "v_cvt_u32_f32"
+      | .floor => "v_floor_f32" | .ceil => "v_ceil_f32" | .trunc => "v_trunc_f32" | .rndne => "v_rndne_f32"
     some s!"{name} v{dst}, {fsrc a}"
   | .fop2 _ op dst a b => do
     let name ← match op with
       | .min => some "v_min_f32" | .max => some "v_max_f32" | .add => some "v_add_f32" | .mul => some "v_mul_f32"
       | _ => none
     some s!"{name} v{dst}, {fsrc a}, {fsrc b}"
+  | .fop3 _ .fma dst a b c => some s!"v_fma_f32 v{dst}, {fsrc a}, {fsrc b}, {fsrc c}"
+  | .approx _ op dst a =>
+    let name := match op with
+      | .exp => "v_exp_f32" | .log => "v_log_f32" | .rcp => "v_rcp_f32" | .sqrt => "v_sqrt_f32" | .rsq => "v_rsq_f32"
+      | .rcpIflag => "v_rcp_iflag_f32"
+    some s!"{name} v{dst}, {vsrc a}"
+  | .divScale _ dst mask value denominator numerator =>
+    some s!"v_div_scale_f32 v{dst}, {pair mask}, {vsrc value}, {vsrc denominator}, {vsrc numerator}"
+  | .divFmas _ dst a b c => some s!"v_div_fmas_f32 v{dst}, {vsrc a}, {vsrc b}, {vsrc c}"
+  | .divFixup _ dst value denominator numerator =>
+    some s!"v_div_fixup_f32 v{dst}, {vsrc value}, {vsrc denominator}, {vsrc numerator}"
+  | .packFp8 _ false false dst a b none => some s!"v_cvt_pk_fp8_f32 v{dst}, v{a}, v{b}"
+  | .unpackFp8 _ false dst src none => some s!"v_cvt_pk_f32_fp8 {vectorPair dst}, v{src}"
   | .f64 _ .add dst a b _ => do some s!"v_add_f64 {vectorPair dst}, {← fsrc64 a}, {← fsrc64 b}"
   | .f64 _ .mul dst a b _ => do some s!"v_mul_f64 {vectorPair dst}, {← fsrc64 a}, {← fsrc64 b}"
   | .f64 _ .fma dst a b c => do some s!"v_fma_f64 {vectorPair dst}, {← fsrc64 a}, {← fsrc64 b}, {← fsrc64 c}"
@@ -291,6 +312,48 @@ def printFloats (target : Target) : IO Unit := do
           (packedCode target op element sat 54 a.1 b.1 c.1 64 36)
       printValue target s!"{operationName op}_f32x2{suffix}" (pairCodeOf target op sat 54 a b c)
 
+def roundName : IntegerRound → String | .nearest => "rni" | .zero => "rzi" | .down => "rmi" | .up => "rpi"
+
+/-- Rows with one operand, division, `min.xorsign.abs` and the FP8 conversions. -/
+def printConversions (target : Target) : IO Unit := do
+  let (a, b) := (VSrc.vgpr 40, VSrc.vgpr 42)
+  let single := [Element.f32, .f16, .bf16]
+  let short := [Element.f16, .bf16]
+  let rounds := [IntegerRound.nearest, .zero, .down, .up]
+  let operations := [("copy", WordOp.copy)] ++ rounds.map (fun mode => (roundName mode, .integral mode)) ++
+    [("ex2", .approx .exp), ("lg2", .approx .log), ("rcp", .approx .rcp), ("sqrt", .approx .sqrt), ("rsqrt", .approx .rsq)]
+  for (name, op) in operations do
+    for source in single do
+      for result in single do
+        printValue target s!"unary_{name}_{elementName source}_{elementName result}" (unaryCode target op source result false 54 a 64 36)
+    for source in short do
+      for result in short do
+        printValue target s!"unary_{name}_{elementName source}x2_{elementName result}x2" (packedUnaryCode target op source result 54 a 64 36)
+  for signed in [false, true] do
+    for (width, bits) in [(ShortWidth.w8, 8), (.w16, 16), (.w32, 32)] do
+      for mode in rounds do
+        for source in single do
+          printValue target s!"integer_{roundName mode}_{elementName source}_{signedName signed}{bits}"
+            (toIntegerCode target source mode width signed 54 a 64)
+    for result in single do
+      printValue target s!"float_{signedName signed}32_{elementName result}" (fromIntegerCode target signed result 54 a 64 36)
+    for result in [RegWidth.w16, .w32, .w64] do
+      printCode target s!"byte_{signedName signed}8_{result.bits}" (convertByte signed result) 1
+  for element in single do
+    printValue target s!"div_{elementName element}" (divideCode target element false 54 a b 64 36)
+  for element in short do
+    printValue target s!"div_{elementName element}x2" (packedDivide target element 54 a b 64 36)
+    let halves (name : String) (code : Code) := printValue target name (widenHalves target element 64 a b ++
+      (halfPlacement 54 [] a b 64 36).instrs code)
+    halves s!"minabs_{elementName element}" smallerHalf
+    halves s!"minabs_{elementName element}x2" smallerHalves
+  printValue target "minabs_f32" (Placement.instrs { sources := [a, b], predicates := [], dst := 54, masks := [], temp := 64, maskTemp := 36 }
+    smallerMagnitude)
+  printCode target "minabs_f64" smallerDouble 4
+  printValue target "packbytes" (packBytes target 54 64 a b)
+  printValue target "unpackbytes" (unpackBytes target 54 64 40)
+  printCode target "unpackbytes_e5m2" unpackShortFloats 1
+
 def main (arguments : List String) : IO Unit := do
   let target ← match arguments with
     | ["gfx942"] => pure Target.gfx942
@@ -344,3 +407,4 @@ def main (arguments : List String) : IO Unit := do
   printLoop "poll" [.nop 1] (pollTurn 43 44 40 52 (.reg 50) ++ [.cbranch .scc1 0]) [.nop 1]
   printQuads target
   printFloats target
+  printConversions target

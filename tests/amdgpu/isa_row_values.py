@@ -1,9 +1,11 @@
-"""The rows of `isa_rows.py` that only use registers: 128-bit integers, `.f64`, the types of 16 bits and `.f32x2`.
+"""The rows of `isa_rows.py` that only use registers: 128-bit integers, `.f64`, the types of 16 bits and `.f32x2`,
+conversions, division and `min.xorsign.abs`.
 
 Each lane has 12 operand words in `v40` to `v51`, a predicate operand, and a word that says whether it takes part.
 The expected results are computed here with Python integers and fractions. A NaN result may have any bits.
 """
 
+import math
 import struct
 from fractions import Fraction
 
@@ -201,6 +203,171 @@ def check_float(name, words, results):
     return True
 
 
+CONVERSIONS = ("unary", "integer", "float", "byte", "div", "minabs", "packbytes", "unpackbytes")  # fmt: skip
+
+ROUNDINGS = ("rni", "rzi", "rmi", "rpi")
+
+# The FP8 format of a target: bias, largest number, and the code of a NaN without its sign bit.
+BYTES = {"gfx942": (8, 240, None), "gfx950": (7, 448, 0x7F)}
+
+
+def integral(mode, value):
+    if mode == "rni":
+        return round(value)
+    if mode == "rzi":
+        return math.trunc(value)
+    return math.floor(value) if mode == "rmi" else math.ceil(value)
+
+
+def near(exact, negative):
+    """The binary32 number next to `exact`, and its neighbours."""
+    middle = rounded("f32", ("number", negative, exact))
+    if middle[0] == "inf" or exact == 0:
+        return [middle]
+    exponent = math.floor(math.log2(exact)) if middle[2] else -126
+    step = Fraction(2) ** (max(exponent, -126) - 23)
+    found = [middle] + [("number", negative, max(middle[2] + k * step, Fraction(0))) for k in (-1, 1)]  # fmt: skip
+    # Results below the normal range may be flushed.
+    return found + ([("number", negative, Fraction(0))] if exact < Fraction(2) ** -126 else [])  # fmt: skip
+
+
+def quotient(p, q):
+    """The binary32 results that are close enough to `p / q`."""
+    if "nan" in (p[0], q[0]) or p[0] == q[0] == "inf":
+        return [("nan",)]
+    negative = p[1] != q[1]
+    if p[0] == "inf":
+        return [("inf", negative)]
+    if q[0] == "inf":
+        return [("number", negative, Fraction(0))]
+    if q[2] == 0:
+        return [("nan",)] if p[2] == 0 else [("inf", negative)]
+    return near(Fraction(p[2]) / q[2], negative)
+
+
+def approximate(function, x):
+    """The binary32 results within one unit of the exact one, or `None` where the documents leave it open."""
+    if x[0] != "number" or x[2] < Fraction(2) ** -126:
+        return None
+    value = -x[2] if x[1] else Fraction(x[2])
+    if function == "rcp":
+        return near(1 / abs(value), x[1])
+    if function == "ex2":
+        if value >= 129:
+            return [("inf", False)]
+        return near(Fraction(2.0 ** float(max(value, -1000))), False)
+    if x[1] or function == "lg2" and value == 1:
+        return None
+    if function == "lg2":
+        exact = Fraction(math.log2(value))
+        return near(abs(exact), exact < 0)
+    root = math.sqrt(value)
+    return near(Fraction(root if function == "sqrt" else 1 / root), False)
+
+
+def unary_results(operation, x):
+    """The binary32 results that are allowed, or `None` for any."""
+    if operation == "copy" or operation in ROUNDINGS and x[0] != "number":
+        return [x]
+    if operation in ROUNDINGS:
+        value = integral(operation, -x[2] if x[1] else Fraction(x[2]))  # fmt: skip
+        return [number(value, x[1]) if value else ("number", x[1], 0)]
+    return approximate(operation, x)
+
+
+def decode_byte(target, code):
+    bias, _, nan = BYTES[target]
+    if (code == 0x80 and nan is None) or (nan is not None and code & 0x7F == nan):
+        return ("nan",)
+    exponent, fraction = code >> 3 & 15, code & 7
+    significand = fraction + (8 if exponent else 0)
+    return ("number", bool(code >> 7), significand * Fraction(2) ** (max(exponent, 1) - bias - 3))  # fmt: skip
+
+
+def saturated_byte(target, value):
+    bias, largest, _ = BYTES[target]
+    signed = order(value)
+    exact = Fraction(largest) * signed[0] if signed[0] else Fraction(max(-largest, min(largest, signed[1])))  # fmt: skip
+    if exact == 0:
+        return exact
+    exponent = max(math.floor(math.log2(abs(exact))), 1 - bias)
+    step = Fraction(2) ** (exponent - 3)
+    return round(exact / step) * step
+
+
+def check_conversion(target, name, words, results):
+    operation, *form = name.split("_")
+    two = operation == "byte" and form[1] == "64" or operation == "minabs" and form == ["f64"]  # fmt: skip
+    if any(word != OLD for word in results[2 if two else 1 : 4]):
+        return False
+    result = results[0]
+    if operation == "byte":
+        value = words[0] & 0xFF
+        value -= 0x100 * (form[0] == "s8" and value >> 7)
+        bits = int(form[1])
+        found = result | results[1] << 32 if two else result
+        return (found - value) % 2**bits == 0
+    if operation == "packbytes":
+        for shift, word in ((8, words[0]), (0, words[2])):
+            operand = decode("f32", word)
+            if operand[0] != "nan":
+                found = decode_byte(target, result >> shift & 0xFF)
+                if found[0] == "nan" or order(found)[1] != saturated_byte(target, operand):  # fmt: skip
+                    return False
+        return result >> 16 == OLD >> 16
+    if operation == "unpackbytes":
+        for shift in (0, 8):
+            code = words[0] >> shift & 0xFF
+            expected = decode("f16", code << 8) if form else decode_byte(target, code)
+            if decode("f16", result >> 2 * shift & 0xFFFF) != expected:
+                return False
+        return True
+    if operation == "integer":
+        mode, kind, type_ = form
+        bits, signed = int(type_[1:]), type_[0] == "s"
+        low, high = (-(2 ** (bits - 1)), 2 ** (bits - 1) - 1) if signed else (0, 2**bits - 1)  # fmt: skip
+        x = decode(kind, elements(kind, words)[0][0])
+        if x[0] == "nan":
+            value = 0
+        elif x[0] == "inf":
+            value = low if x[1] else high
+        else:
+            value = max(low, min(high, integral(mode, Fraction(order(x)[1]))))
+        return result == value % 2**32
+    if operation == "float":
+        value = words[0] - 2**32 * (form[0] == "s32" and words[0] >> 31)
+        value = rounded("f32", number(Fraction(value), False))
+        expected = rounded(form[1], value)
+        return decode(form[1], elements(form[1], [result] + [0] * 5)[0][0]) == expected
+    if operation == "minabs":
+        kind, base = form[0], form[0].removesuffix("x2")
+        found = elements(kind, results[:2] + [0] * 4)
+        for (a, b, _), (code, *_) in zip(elements(kind, words), found, strict=True):
+            p, q, value = decode(base, a), decode(base, b), decode(base, code)
+            if "nan" in (p[0], q[0]):
+                continue
+            smallest = min(order((*p[:1], False, *p[2:])), order((*q[:1], False, *q[2:])))  # fmt: skip
+            if value[0] == "nan" or value[1] != (p[1] != q[1]) or order((*value[:1], False, *value[2:])) != smallest:  # fmt: skip
+                return False
+        return True
+    # Division, and the rows with one operand.
+    source, target_kind = (form[0], form[0]) if operation == "div" else form[1:]
+    base, kind = source.removesuffix("x2"), target_kind.removesuffix("x2")
+    found = elements(target_kind, [result] + [0] * 5)
+    for (a, b, _), (code, *_) in zip(elements(source, words), found, strict=True):
+        x = decode(base, a)
+        if operation == "div":
+            allowed = quotient(x, decode(base, b))
+        else:
+            allowed = unary_results(form[0], x)
+        if allowed is None:
+            continue
+        value = decode(kind, code)
+        if not any(value == rounded(kind, candidate) for candidate in allowed):
+            return False
+    return True
+
+
 def joined(words):
     return sum(word << 32 * k for k, word in enumerate(words))
 
@@ -278,7 +445,14 @@ def random_lane(name, generator):
         if operation == "bfi" and generator.randrange(4):
             words[8], words[9] = generator.randrange(140), generator.randrange(140)
         return words
-    kind = next(part for part in name.split("_") if part.removesuffix("x2") in FORMATS)
+    if name.startswith(("float", "byte", "unpackbytes")):
+        words[0] >>= generator.randrange(32)
+        words[0] = -words[0] % 2**32 if generator.randrange(2) else words[0]
+        return words
+    kind = "f32" if name == "packbytes" else None
+    kind = kind or next(
+        part for part in name.split("_") if part.removesuffix("x2") in FORMATS
+    )
     base = kind.removesuffix("x2")
     exponent_bits, fraction_bits = FORMATS[base]
     width = 1 + exponent_bits + fraction_bits
@@ -310,7 +484,7 @@ def random_lane(name, generator):
     return words
 
 
-def run(lanes, name, execute):
+def run(lanes, name, target, execute):
     """`execute` takes the operand bytes and returns the result bytes."""
     data = execute(struct.pack(f"<{WORDS * len(lanes)}I", *(word for words in lanes for word in words)))  # fmt: skip
     compared, wrong = 0, []
@@ -318,8 +492,12 @@ def run(lanes, name, execute):
         words, results = lanes[place], list(results)
         if words[13]:
             compared += 1
-            check = check_quad if name.startswith("quad") else check_float
-            good = check(name.removeprefix("quad_"), words, results)
+            if name.startswith("quad"):
+                good = check_quad(name.removeprefix("quad_"), words, results)
+            elif name.startswith(CONVERSIONS):
+                good = check_conversion(target, name, words, results)
+            else:
+                good = check_float(name, words, results)
         else:
             good = results == [OLD] * 4 + [1, 1]
         if not good:
