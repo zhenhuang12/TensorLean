@@ -1,7 +1,7 @@
 import AMDGPU.Frontend.Decode
 import AMDGPU.Frontend.Descriptor
 import AMDGPU.Frontend.Metadata
-import AMDGPU.Frontend.Registers
+import AMDGPU.Frontend.Targets
 
 /-!
 A kernel of a captured code object: from the bytes of the file to the words, the descriptor, the
@@ -44,14 +44,31 @@ def preloadedEntry (k : Kernel) : Nat := if k.descriptor.preloadWords = 0 then 0
 /-- The distinct entry points. -/
 def entryPoints (k : Kernel) : List Nat := [k.plainEntry, k.preloadedEntry].eraseDups
 
-/-- The table, provided that its registers are allocated and that each entry point is the start of an
-instruction. -/
+/-- The table, provided that its registers are allocated, that each entry point is the start of an
+instruction, and that execution stays inside the code. -/
 def checkedCode (k : Kernel) : Result Table := do
   let entries ← k.code
   checkRegisters k.descriptor.registers k.descriptor.privateBytes entries.length entries
+  let code := withoutPadding entries
   k.entryPoints.forM fun pc =>
-    require ((Decode.program entries pc).isSome) s!"word {pc}: entry point inside an instruction"
+    require (isInstruction code pc) s!"word {pc}: entry point inside an instruction"
+  checkTargets code code
   return entries
+
+/-- The argument at a position of the signature. -/
+def argument (k : Kernel) (index : Nat) : Result Param :=
+  match k.params[index]? with
+  | some param => .ok param
+  | none => .error s!"{k.name}: no argument {index}, the kernel has {k.params.length}"
+
+/-- The argument of this name. Triton writes no names, so its arguments are found by position. -/
+def argumentNamed (k : Kernel) (name : String) : Result Param :=
+  match k.params.filter (·.name == some name) with
+  | [param] => .ok param
+  | [] => .error (if k.params.all (·.name.isNone) then
+      s!"{k.name}: no argument {name}, the metadata names no arguments"
+    else s!"{k.name}: no argument {name}")
+  | _ => .error s!"{k.name}: several arguments {name}"
 
 end Kernel
 

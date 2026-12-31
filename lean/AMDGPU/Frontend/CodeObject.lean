@@ -21,6 +21,36 @@ abbrev Result := Except String
 def require (condition : Bool) (message : String) : Result Unit :=
   if condition then .ok () else .error message
 
+def errorOf {α : Type} : Result α → Option String
+  | .ok _ => none
+  | .error message => some message
+
+/-- A successful step of a check, and what follows it. -/
+theorem Result.bind_ok {α β : Type} {first : Result α} {next : α → Result β} {value : β}
+    (h : first >>= next = .ok value) : ∃ middle, first = .ok middle ∧ next middle = .ok value := by
+  cases first with
+  | error => cases h
+  | ok middle => exact ⟨middle, rfl, h⟩
+
+theorem require_ok {condition : Bool} {message : String} (h : require condition message = .ok ()) :
+    condition = true := by
+  unfold require at h
+  split at h
+  · assumption
+  · cases h
+
+theorem forM_require {α : Type} {list : List α} {condition : α → Bool} {message : α → String}
+    (h : (list.forM fun a => require (condition a) (message a)) = .ok ()) :
+    ∀ a ∈ list, condition a = true := by
+  induction list with
+  | nil => simp
+  | cons first rest ih =>
+    obtain ⟨_, own, later⟩ := Result.bind_ok h
+    intro a member
+    rcases List.mem_cons.1 member with rfl | member
+    · exact require_ok own
+    · exact ih later a member
+
 namespace File
 
 /-- The little-endian number in `count` bytes from `offset`. Bytes past the end read as zero. -/

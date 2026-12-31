@@ -4,13 +4,6 @@ import AMDGPU.Frontend.DescriptorSpec
 
 namespace AMDGPU.Frontend
 
-/-- A successful step of a check, and what follows it. -/
-theorem Result.bind_ok {α β : Type} {first : Result α} {next : α → Result β} {value : β}
-    (h : first >>= next = .ok value) : ∃ middle, first = .ok middle ∧ next middle = .ok value := by
-  cases first with
-  | error => cases h
-  | ok middle => exact ⟨middle, rfl, h⟩
-
 theorem covered_of_decode {start bits : Nat} {d : Descriptor}
     (read : Descriptor.decode start bits = .ok d) :
     Launch.Covered bits ∧ d.registers = Launch.Allocation.ofBits bits := by
@@ -41,6 +34,7 @@ theorem registers_expected : RegistersExpected := by
   unfold Kernel.checkedCode at checked
   obtain ⟨entries, _, checked⟩ := Result.bind_ok checked
   obtain ⟨_, registers, checked⟩ := Result.bind_ok checked
+  obtain ⟨_, _, checked⟩ := Result.bind_ok checked
   obtain ⟨_, _, checked⟩ := Result.bind_ok checked
   cases checked
   have member : some (instr, size) ∈ table :=

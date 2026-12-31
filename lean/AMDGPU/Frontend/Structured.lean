@@ -1,5 +1,4 @@
 import AMDGPU.Frontend.Kernel
-import AMDGPU.Semantics.WaitStates
 
 /-!
 Structured control flow of a decoded program. `translate` finds the blocks reachable from an entry
@@ -11,11 +10,6 @@ A program without such a structure is an error that names the branch.
 -/
 
 namespace AMDGPU.Frontend
-
-/-- Execution always continues with the next instruction. -/
-def isPlain : Instr → Bool
-  | .endpgm | .branch _ | .cbranch .. => false
-  | _ => true
 
 inductive Stmt where
   | skip

@@ -43,10 +43,6 @@ def PatchExpected : Prop :=
 
 /-! ### The captured files -/
 
-def message {α : Type} : Result α → Option String
-  | .ok _ => none
-  | .error message => some message
-
 structure CapturedFile where
   file : File
   target : Target
@@ -83,7 +79,7 @@ def CapturedFilesExpected : Prop :=
 
 /-- What the reader says of a file's header after an edit of `count` bytes at `offset`. -/
 def headerMessage (file : File) (offset count value : Nat) : Option String :=
-  message (file.patch offset count value).target
+  errorOf (file.patch offset count value).target
 
 /-- Another container, class, byte order, ABI, version or machine, an unknown processor, an unknown
 flag and a file that ends early are rejected with the byte. Processors 63 and 64 are
@@ -101,8 +97,8 @@ def WrongFilesExpected : Prop :=
     headerMessage file 49 1 0x15 = some s!"byte 48: unknown bits in e_flags {
       file.field 48 1 + 256 * 0x15}" ∧
     headerMessage file 49 1 0 = some "byte 48: xnack mode 0 in e_flags" ∧
-    message (file.truncate 40).target = some "byte 52: 2 bytes read past the end of the file (40 bytes)" ∧
-    message (file.truncate 2000).sections = some
+    errorOf (file.truncate 40).target = some "byte 52: 2 bytes read past the end of the file (40 bytes)" ∧
+    errorOf (file.truncate 2000).sections = some
       s!"byte {file.field 40 8 + 64 * file.field 62 2 + 24}: 8 bytes read past the end of the file \
         (2000 bytes)"
 

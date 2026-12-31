@@ -53,10 +53,6 @@ def capturedDescriptors : List (File × Nat × Launch.Allocation) :=
     (Captures.bwdPreprocess942, 0x700, { sgprs := 104, vgprs := 176, accumOffset := 32 }),
     (Captures.bwdNoncausal942, 0xcc0, { sgprs := 112, vgprs := 432, accumOffset := 256 })]
 
-def errorOf {α : Type} : Result α → Option String
-  | .ok _ => none
-  | .error message => some message
-
 def CapturedDescriptorsExpected : Prop :=
   ∀ entry ∈ capturedDescriptors,
     (Descriptor.decode entry.2.1 (descriptorOf entry.1 entry.2.1)).map (·.registers) = .ok entry.2.2

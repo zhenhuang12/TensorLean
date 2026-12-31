@@ -6,10 +6,6 @@ namespace AMDGPU.Frontend
 
 open Machine (Agent)
 
-theorem successors_of_plain {instr : Instr} (plain : isPlain instr = true) (next : Nat) :
-    instr.successors next = [next] := by
-  cases instr <;> simp_all [isPlain, Instr.successors]
-
 /-- Instructions that neither write registers nor end the program continue with the next one. -/
 theorem effect_continues {instr : Instr} {r : Regs} {next : Nat} {effect : Effect}
     (h : instr.effect r next = effect) (stays : effect ≠ .exit ∧ effect ≠ .fault)
