@@ -58,7 +58,7 @@ LLVM 的结论是编译器采用的规则。编译器对两个目标生成相同
 
 机器模型不含 `TG_SPLIT` 模式。该模式允许一个工作组的 wave 位于不同 CU，此时不能使用 LDS 和 `s_barrier`，组内也不再共用 L1（[AMDGPUUsage.md:7833](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L7833-L7836)，[AMDGPUUsage.md:10747](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10747-L10751)）。模型中组内可见性的规则在该模式下不成立。
 
-启动检查因此必须拒绝 `compute_pgm_rsrc3` 第 16 位为 1 的描述符。这一检查写在 `work-frontend` 分支的 `AMDGPU/Frontend/Launch.lean`，名为 `TG_SPLIT`，要求该位为 0，不满足时 `Launch.check` 失败。截至本文写成时它尚未提交，本分支和集成分支的 `Launch.lean` 还没有这项检查。合入之前，证书须另行确认该位为 0。
+启动检查因此必须拒绝 `compute_pgm_rsrc3` 第 16 位为 1 的描述符。这一检查写在 `work-frontend` 分支的 `AMDGPU/Frontend/Launch.lean`，名为 `TG_SPLIT`，要求该位为 0，不满足时 `Launch.check` 失败。它在该分支的提交 `d80d2f0` 中，截至本文写成时尚未合入集成分支。合入之前，证书须另行确认该位为 0。
 
 ## 信任假设
 
