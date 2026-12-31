@@ -132,6 +132,81 @@ theorem mem_slots {waves count : Nat} (slot : Fin waves × Fin count × Fin 64) 
   simp only [slots, List.mem_flatMap, List.mem_finRange, List.mem_map, true_and]
   exact ⟨slot.1, slot.2.1, slot.2.2, rfl⟩
 
+theorem fresh_complete : ∀ {keys : List Nat} {seen : Nat}, keys.Nodup →
+    (∀ key ∈ keys, seen.testBit key = false) → fresh keys seen = true
+  | [], _, _, _ => rfl
+  | key :: keys, seen, nodup, free => by
+    obtain ⟨new, nodup⟩ := List.nodup_cons.mp nodup
+    rw [fresh, free key List.mem_cons_self]
+    refine fresh_complete nodup fun other member => ?_
+    rw [Nat.testBit_or, free other (List.mem_cons_of_mem _ member), Bool.false_or, Nat.testBit_two_pow]
+    exact decide_eq_false fun same => new (same ▸ member)
+
+theorem slots_nodup (waves count : Nat) : (slots waves count).Nodup := by
+  have lanes (i : Fin waves) (n : Fin count) :
+      ((List.finRange 64).map fun lane => (i, n, lane)).Nodup :=
+    (List.nodup_finRange 64).map fun _ _ same => by simpa using same
+  refine List.nodup_flatMap.mpr ⟨fun i _ => List.nodup_flatMap.mpr ⟨fun n _ => lanes i n, ?_⟩, ?_⟩
+  · refine (List.nodup_finRange count).imp fun {n m} different slot left right => ?_
+    simp only [List.mem_map] at left right
+    obtain ⟨⟨_, -, rfl⟩, ⟨_, -, same⟩⟩ := And.intro left right
+    exact different (by simp_all)
+  · refine (List.nodup_finRange waves).imp fun {i j} different slot left right => ?_
+    simp only [List.mem_flatMap, List.mem_map] at left right
+    obtain ⟨⟨_, -, _, -, rfl⟩, ⟨_, -, _, -, same⟩⟩ := And.intro left right
+    exact different (by simp_all)
+
+theorem pieceAt_fits {G : Graph} {uniform : Uniform} {depth : Nat} {tensors : List Tensor} {piece : Piece}
+    {lane : Fin 64} {place : Nat × List Nat} (site : pieceAt G uniform depth tensors piece lane place = true) :
+    ∃ tensor, tensors[place.1]? = some tensor ∧ fits tensor.dims place.2 = true := by
+  unfold pieceAt at site
+  simp only at site
+  split at site
+  · rename_i found
+    split at site
+    · simp only [Bool.and_eq_true] at site
+      exact ⟨_, found, site.1.1.2⟩
+    · cases site
+  · cases site
+
+theorem decision_expected : DecisionExpected := by
+  intro waves G uniforms depth tensors events place mayStore
+  have may (i : Fin waves) (n : Fin (globalPieces events).length) (lane : Fin 64) :
+      (i, n, lane) ∈ (slots waves (globalPieces events).length).filter (fun slot =>
+        !silent G (uniforms slot.1) depth (globalPieces events)[slot.2.1] slot.2.2) ↔ mayStore i n lane := by
+    rw [List.mem_filter, Bool.not_eq_true']
+    exact ⟨fun h => ⟨_, List.getElem?_eq_getElem n.isLt, h.2⟩, fun ⟨piece, found, loud⟩ => ⟨mem_slots _, by
+      rw [List.getElem?_eq_getElem n.isLt] at found
+      cases found
+      exact loud⟩⟩
+  have bound {i n lane} : mayStore i n lane → n < (globalPieces events).length :=
+    fun ⟨_, found, _⟩ => (List.getElem?_eq_some_iff.mp found).1
+  simp only [check, Bool.and_eq_true, List.all_eq_true]
+  constructor
+  · rintro ⟨sites, passed⟩
+    have unique := (fresh_sound passed).1
+    refine ⟨fun i n lane stores => ?_, fun i j n m lane lane' left right same => ?_⟩
+    · exact ⟨_, List.getElem?_eq_getElem (bound stores), sites _ ((may i ⟨n, bound stores⟩ lane).mpr stores)⟩
+    · have equal := List.inj_on_of_nodup_map unique ((may i ⟨n, bound left⟩ lane).mpr left)
+        ((may j ⟨m, bound right⟩ lane').mpr right) (congrArg (key tensors) same)
+      simpa using equal
+  · rintro ⟨sites, apart⟩
+    have site (slot) (member : slot ∈ (slots waves (globalPieces events).length).filter (fun slot =>
+        !silent G (uniforms slot.1) depth (globalPieces events)[slot.2.1] slot.2.2)) :
+        pieceAt G (uniforms slot.1) depth tensors (globalPieces events)[slot.2.1] slot.2.2
+          (place slot.1 slot.2.1 slot.2.2) = true := by
+      obtain ⟨piece, found, passed⟩ := sites _ _ _ ((may slot.1 slot.2.1 slot.2.2).mp member)
+      rw [List.getElem?_eq_getElem slot.2.1.isLt] at found
+      cases found
+      exact passed
+    refine ⟨site, fresh_complete (List.Nodup.map_on (fun a left b right same => ?_)
+      ((slots_nodup ..).filter _)) (by simp)⟩
+    obtain ⟨_, foundA, fitsA⟩ := pieceAt_fits (site a left)
+    obtain ⟨_, foundB, fitsB⟩ := pieceAt_fits (site b right)
+    obtain ⟨wave, number, lane⟩ := apart _ _ _ _ _ _ ((may a.1 a.2.1 a.2.2).mp left) ((may b.1 b.2.1 b.2.2).mp right)
+      (key_unique foundA foundB fitsA fitsB same)
+    exact Prod.ext wave (Prod.ext (Fin.ext number) lane)
+
 /-! ### Linear forms -/
 
 /-- The indices determine the coordinates of the workgroup and the digits. -/
