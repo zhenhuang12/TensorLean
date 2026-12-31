@@ -141,7 +141,7 @@ def truth (G : Graph) (forms : Log (Option Wide)) : Nat → Fin 64 → Id → Op
         | some true, _ | _, some true => some true
         | some false, some false => some false
         | _, _ => none
-      | some ⟨.laneBit, [low, high]⟩ => (G.half (if lane.val < 32 then low else high)).bind fun half =>
+      | some ⟨.laneBit, [low, high]⟩ => (G.guardWord (if lane.val < 32 then low else high)).bind fun half =>
         truth G forms fuel (half.1.getD lane) half.2
       | _ => none
 

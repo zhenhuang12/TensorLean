@@ -540,7 +540,7 @@ theorem truth_sound {G : Graph} {env : Env} {forms : Log (Option Wide)} {atoms :
   · rename_i low high found
     obtain ⟨⟨source, condition⟩, halved, h⟩ := Option.bind_eq_some_iff.mp h
     have inner := ih _ _ _ h
-    have words := Graph.half_sound (env := env) wf halved lane
+    have words := Graph.guardWord_sound (env := env) wf halved lane
     rw [Graph.value_of_get env wf found]
     change (flag (maskOf (G.value env low lane) (G.value env high lane))[lane] != 0) = _
     rw [laneBit_of_spread (holds := holds) (by
