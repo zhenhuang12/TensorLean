@@ -176,7 +176,7 @@ structure SymPoint.Describes (p : SymPoint) (env : Env) (x : Point) : Prop where
   vm : Outstanding p.olderVm p.vm x.vm
   lgkm : Outstanding p.olderLgkm p.lgkm x.lgkm
   /-- Vector memory operations may stay outstanding across a barrier, because none accesses LDS. -/
-  vm_global : ∀ op ∈ x.vm, op.space = .global
+  vm_global : ∀ op ∈ x.vm, op.usesLds = false
   finished : x.finished = p.finished
   stores : ∀ entry ∈ p.stores, (∀ id ∈ entry.2.ids, id < p.regs.graph.size) ∧
     entry.1 ≤ p.interval ∧ entry.2.denote env p.regs.graph ∈ x.issued ∧

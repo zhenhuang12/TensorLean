@@ -39,6 +39,8 @@ structure Cells (Group : Type) (waves : Nat) where
   /-- LDS bytes, by workgroup and barrier interval, whose owner may enter the interval with a load of
   the earlier value outstanding. -/
   handed : Group → Nat → Nat → Prop := fun _ _ _ => False
+  /-- LDS bytes, by workgroup and barrier interval, that a load from global memory into LDS writes. -/
+  filled : Group → Nat → Nat → Prop := fun _ _ _ => False
 
 namespace Cells
 
@@ -46,6 +48,10 @@ variable {Group : Type} {waves : Nat}
 
 /-- Every byte has at most one writer. -/
 def none : Cells Group waves := {}
+
+/-- Bytes that only one operation stores to in a barrier interval. -/
+def Guarded (C : Cells Group waves) (g : Group) (interval byte : Nat) : Prop :=
+  C.mixed g interval byte ∨ C.filled g interval byte
 
 /-- A store of `size` bytes writes exactly one shared cell, with a value listed for the wave. -/
 def Takes (C : Cells Group waves) (wave : Group × Fin waves) (size : Nat) (entry : Nat × Word) :
@@ -75,9 +81,19 @@ structure Point where
   recent : List Pending := []
   finished : Bool := false
 
+/-- Whether an operation reads or writes LDS. A load from global memory into LDS does. -/
+def Pending.usesLds : Pending → Bool
+  | .fill _ => true
+  | op => op.space = .lds
+
+/-- The values an operation stores, when loads from global memory into LDS find `global`. -/
+def Pending.puts (global : Memory) (space : Space) : Pending → List (Nat × Word)
+  | .fill transfer => (Pending.fill transfer).arrived (fun _ _ => global) space
+  | op => op.stores space
+
 /-- The LDS operations that no wait has covered. -/
 def Point.carried (x : Point) : List Pending :=
-  (x.vm ++ x.lgkm).filter fun op => op.space = .lds
+  (x.vm ++ x.lgkm).filter fun op => op.usesLds
 
 namespace Plan
 
@@ -163,15 +179,17 @@ def keptLgkm (limit : Option Nat) (ops : List Pending) : List Pending :=
   has covered the load (`ValidWith.handed_loads`). -/
 structure Carries (C : Cells Group waves) (g : Group) (i : Fin waves) (interval : Nat)
     (outstanding : List Pending) (op : Pending) : Prop where
-  stores : ∀ entry ∈ op.stores .lds, ∀ k < op.size,
+  stores : ∀ entry ∈ op.puts P.globalEnd .lds, ∀ k < op.size,
     P.Owned g i (interval + 1) .lds (entry.1 + k) ∧
     P.target g (interval + 1) .lds (entry.1 + k) = wordByte entry.2 k
-  reads : ∀ entry ∈ op.reads, ∀ k < op.size,
+  reads : ∀ entry ∈ op.reads, entry.1 = .lds → ∀ k < op.size,
     (P.Free g (interval + 1) .lds (entry.2 + k) ∧
       P.target g (interval + 1) .lds (entry.2 + k) = P.view g (interval + 1) .lds (entry.2 + k)) ∨
     (P.Owned g i (interval + 1) .lds (entry.2 + k) ∧ C.handed g (interval + 1) (entry.2 + k) ∧
       ¬C.mixed g (interval + 1) (entry.2 + k) ∧
       ∀ store ∈ outstanding, ¬store.StoresAt .lds (entry.2 + k))
+  /-- No other operation stores to the bytes of a load into LDS. -/
+  filled : op.isLate = true → ∀ byte, op.StoresAt .lds byte → C.filled g (interval + 1) byte
 
 /-- One instruction in program order. -/
 inductive Next (program : Program) (access : Access) (g : Group) (i : Fin waves) (x : Point) :
@@ -227,7 +245,7 @@ inductive Next (program : Program) (access : Access) (g : Group) (i : Fin waves)
   | barrier {instr size} (active : x.finished = false)
       (fetch : program x.pc = some (instr, size))
       (effect : instr.effect x.regs (x.pc + size) = .barrier) (settled : x.lgkm = [])
-      (carried : ∀ op ∈ x.vm, op.space = .global) :
+      (carried : ∀ op ∈ x.vm, op.usesLds = false) :
       Next program access g i x { x with
         pc := x.pc + size, interval := x.interval + 1, recent := [] }
   /-- A barrier that LDS operations cross. They count as issued in the next interval, and nobody
@@ -287,6 +305,18 @@ inductive NextWith (C : Cells Group waves) (program : Program) (access : Access)
       (plain : op.isLate = false := by rfl)
       (counted : queue = .flat → C.flats := by nofun) :
       NextWith C program access g i x (P.push g x queue op (x.pc + size))
+  /-- A load from global memory into LDS bytes that the wave owns. -/
+  | fill {instr size transfer} (active : x.finished = false)
+      (fetch : program x.pc = some (instr, size))
+      (clear : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false)
+      (effect : instr.effect x.regs (x.pc + size) = .memory .vm (.fill transfer))
+      (allowed : (Pending.fill transfer).Allowed access)
+      (reads : ∀ entry ∈ (Pending.fill transfer).reads, ∀ k < 4,
+        P.Readable g i x (.fill transfer) entry.1 (entry.2 + k))
+      (stores : ∀ entry ∈ (Pending.fill transfer).puts P.globalEnd .lds, ∀ k < 4,
+        P.Owned g i x.interval .lds (entry.1 + k) ∧ C.filled g x.interval (entry.1 + k) ∧
+        P.target g x.interval .lds (entry.1 + k) = wordByte entry.2 k) :
+      NextWith C program access g i x (P.push g x .vm (.fill transfer) (x.pc + size))
   /-- A barrier that LDS operations cross, among them loads of bytes that the wave stores to in the
   next interval. -/
   | carry {instr size} (active : x.finished = false)
@@ -298,7 +328,7 @@ inductive NextWith (C : Cells Group waves) (program : Program) (access : Access)
 
 /-- An operation in the list stores to this byte. -/
 def Covers (ops : List Pending) (space : Space) (byte : Nat) : Prop :=
-  ∃ op ∈ ops, ∃ entry ∈ op.stores space, entry.1 ≤ byte ∧ byte < entry.1 + op.size
+  ∃ op ∈ ops, op.StoresAt space byte
 
 /-- The points each wave passes, from its launch state to its end. -/
 structure Path (Group : Type) (waves : Nat) where
@@ -393,6 +423,12 @@ structure ValidWith (C : Cells Group waves) (program : Program) (access : Access
       C.mixed g (path.point g i n).interval byte → op.StoresAt .lds byte →
         ∀ old ∈ (path.point g i n).recent, ¬old.StoresAt .lds byte := by
           exact fun _ _ _ _ _ _ _ mixed => mixed.elim
+  /-- One operation stores to a byte that a load into LDS writes in a barrier interval. -/
+  filled_once : ∀ g i n, n < path.length g i → ∀ op,
+    (path.point g i (n + 1)).recent = op :: (path.point g i n).recent → ∀ byte,
+      C.filled g (path.point g i n).interval byte → op.StoresAt .lds byte →
+        ∀ old ∈ (path.point g i n).recent, ¬old.StoresAt .lds byte := by
+          exact fun _ _ _ _ _ _ _ filled => filled.elim
   /-- A store that crosses a barrier writes no mixed byte before or after it. -/
   mixed_lands : ∀ g i n, n < path.length g i →
     (path.point g i (n + 1)).interval ≠ (path.point g i n).interval →

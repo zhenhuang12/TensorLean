@@ -97,7 +97,7 @@ theorem valid : plan.ValidWith cells program access start path where
       · intro entry member; simp [store, Pending.written, Pending.stores] at member
       · intro space entry member
         cases space with
-        | lds => simp [store, Pending.stores] at member
+        | lds => simp [store, Pending.stores, Pending.placed] at member
         | global =>
           obtain rfl := List.mem_singleton.mp member
           exact .inr <| .inl ⟨rfl, fun k small => by
@@ -115,7 +115,7 @@ theorem valid : plan.ValidWith cells program access start path where
   cells_apart _ _ := ⟨rfl, rfl⟩
   cells_covered byte shared := by
     have small : byte < 4 := by by_contra large; exact shared (by simp [cells, large])
-    exact ⟨(), 0, store 0, by simp [path, push], (0, 0), by simp [store, Pending.stores],
+    exact ⟨(), 0, store 0, by simp [path, push], (0, 0), by simp [store, Pending.stores, Pending.placed],
       Nat.zero_le _, by simpa [store, Pending.size] using small⟩
   sums _ _ _ sum := by cases sum
   global_covered _ _ := .inl rfl

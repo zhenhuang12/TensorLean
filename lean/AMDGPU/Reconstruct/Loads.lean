@@ -1,4 +1,5 @@
 import AMDGPU.Reconstruct.Commute
+import AMDGPU.Reconstruct.Plan
 import AMDGPU.Semantics.Machine
 
 /-! Loads whose bytes have one visible value return that value in every lane. -/
@@ -238,6 +239,171 @@ theorem arrived_nil {op : Pending} {space : Space} (none : op.written space = []
   obtain ⟨value, writes⟩ := arrived_written member
   rw [none] at writes
   cases writes
+
+theorem written_arrived {op : Pending} {space : Space} {entry : Nat × Word}
+    (member : entry ∈ op.written space) (views : Nat → Fin 64 → Memory) :
+    ∃ value, (entry.1, value) ∈ op.arrived views space := by
+  cases op with
+  | fill transfer =>
+    simp only [written] at member
+    split at member
+    swap
+    · cases member
+    rename_i lds
+    obtain ⟨word, inside, member⟩ := List.mem_flatMap.mp member
+    obtain ⟨lane, _, member⟩ := List.mem_filterMap.mp member
+    split at member
+    swap
+    · cases member
+    rename_i active
+    cases member
+    obtain ⟨k, here⟩ : ∃ k, (word, k) ∈ transfer.words.zipIdx := by
+      obtain ⟨k, small, rfl⟩ := List.getElem_of_mem inside
+      exact ⟨k, List.mk_mem_zipIdx_iff_getElem?.mpr (List.getElem?_eq_getElem small)⟩
+    refine ⟨(word.1[lane].map (views k lane).read).getD 0, ?_⟩
+    simp only [arrived, lds, ite_true]
+    exact List.mem_flatMap.mpr ⟨(word, k), here,
+      List.mem_filterMap.mpr ⟨lane, List.mem_finRange _, by simp [active]⟩⟩
+  | _ => exact ⟨entry.2, member⟩
+
+/-- The bytes an operation stores to do not depend on what it loads. -/
+theorem storesAt_puts {op : Pending} (global : Memory) {space : Space} {byte : Nat} :
+    op.StoresAt space byte ↔
+      ∃ entry ∈ op.puts global space, entry.1 ≤ byte ∧ byte < entry.1 + op.size := by
+  cases op with
+  | fill transfer =>
+    simp only [StoresAt, placed, puts]
+    constructor
+    · rintro ⟨entry, member, inside⟩
+      obtain ⟨value, member⟩ := written_arrived member fun _ _ => global
+      exact ⟨(entry.1, value), member, inside⟩
+    · rintro ⟨entry, member, inside⟩
+      obtain ⟨value, member⟩ := arrived_written member
+      exact ⟨(entry.1, value), member, inside⟩
+  | _ => simp only [StoresAt, placed, puts]
+
+theorem puts_plain {op : Pending} (plain : op.isLate = false) {global : Memory} {space : Space} :
+    op.puts global space = op.stores space := by
+  cases op with
+  | fill => cases plain
+  | _ => rfl
+
+theorem placed_plain {op : Pending} (plain : op.isLate = false) {space : Space} :
+    op.placed space = op.stores space := by
+  cases op with
+  | fill => cases plain
+  | _ => rfl
+
+theorem puts_stores {op : Pending} {global : Memory} {space : Space} {entry : Nat × Word}
+    (member : entry ∈ op.stores space) : entry ∈ op.puts global space := by
+  cases op with
+  | fill => cases member
+  | _ => exact member
+
+theorem storesAt_stores {op : Pending} {space : Space} {byte : Nat}
+    (stores : ∃ entry ∈ op.stores space, entry.1 ≤ byte ∧ byte < entry.1 + op.size) :
+    op.StoresAt space byte :=
+  have ⟨entry, member, inside⟩ := stores
+  (storesAt_puts fun _ => 0).mpr ⟨entry, puts_stores member, inside⟩
+
+theorem writes_stores {op : Pending} (plain : op.isAtomic = false) {space : Space} {byte : Nat}
+    (writes : op.WritesAt space byte) : op.StoresAt space byte := by
+  cases op with
+  | rmw | lanewise => cases plain
+  | _ => exact writes
+
+/-- What depends on memory when it completes is a store into LDS or an atomic operation. -/
+theorem late_writes {op : Pending} (late : op.isLate = true) {space : Space} {byte : Nat}
+    (writes : op.WritesAt space byte) : op.StoresAt space byte ∨ op.isAtomic = true := by
+  cases op with
+  | fill => exact .inl writes
+  | rmw | lanewise => exact .inr rfl
+  | _ => cases late
+
+theorem puts_global {op : Pending} (global : Memory) :
+    op.puts global .global = op.stores .global := by
+  cases op <;> rfl
+
+theorem StoresAt.space {op : Pending} {byte : Nat} (stores : op.StoresAt .global byte) :
+    op.space = .global := by
+  by_contra other
+  obtain ⟨entry, member, -⟩ := stores
+  cases op with
+  | fill => exact other rfl
+  | _ =>
+    rw [placed, stores_eq_nil other] at member
+    · simp at member
+    · nofun
+
+theorem StoresAt.usesLds {op : Pending} {byte : Nat} (stores : op.StoresAt .lds byte) :
+    op.usesLds = true := by
+  by_contra other
+  obtain ⟨entry, member, -⟩ := stores
+  cases op with
+  | fill => exact other rfl
+  | _ =>
+    simp only [Pending.usesLds, decide_eq_true_eq] at other
+    rw [placed, stores_eq_nil other] at member
+    · simp at member
+    · nofun
+
+theorem usesLds_space {op : Pending} (lds : op.space = .lds) : op.usesLds = true := by
+  cases op with
+  | fill => rfl
+  | _ => simpa only [Pending.usesLds, decide_eq_true_eq] using lds
+
+theorem usesLds_false {op : Pending} (none : op.usesLds = false) : op.space = .global := by
+  cases space : op.space with
+  | global => rfl
+  | lds => rw [usesLds_space space] at none; cases none
+
+/-- An operation that is not atomic puts the words it lands with. -/
+theorem put_land {op : Pending} (plain : op.isAtomic = false) :
+    (∀ memory order, op.land memory order = memory.put op.size order) ∧
+      ∀ global space, op.arrived (fun _ _ => global) space = op.puts global space := by
+  cases op with
+  | rmw | lanewise => cases plain
+  | _ => exact ⟨fun _ _ => rfl, fun _ _ => rfl⟩
+
+theorem isAtomic_late {op : Pending} (plain : op.isLate = false) : op.isAtomic = false := by
+  cases op <;> first | rfl | cases plain
+
+/-- An atomic operation lands with what it writes. -/
+theorem arrived_atomic {op : Pending} (atomic : op.isAtomic = true)
+    (views : Nat → Fin 64 → Memory) (space : Space) :
+    op.arrived views space = op.written space ∧ ∀ global, op.puts global space = [] := by
+  cases op with
+  | rmw | lanewise => exact ⟨rfl, fun _ => rfl⟩
+  | _ => cases atomic
+
+/-- What an operation writes only depends on the bytes it reads. -/
+theorem arrived_congr (op : Pending) (views : Nat → Fin 64 → Memory) (global : Memory)
+    (h : ∀ entry ∈ op.reads, ∀ k < op.size, ∀ word lane,
+      views word lane (entry.2 + k) = global (entry.2 + k)) (space : Space) :
+    op.arrived views space = op.arrived (fun _ _ => global) space := by
+  cases op with
+  | fill transfer =>
+    simp only [arrived]
+    split
+    swap
+    · rfl
+    refine List.flatMap_congr fun word inside => List.filterMap_congr fun lane _ => ?_
+    split
+    swap
+    · rfl
+    rename_i active
+    cases found : word.1.1[lane] with
+    | none => rfl
+    | some address =>
+      have member : (Space.global, address) ∈ (Pending.fill transfer).reads := by
+        simp only [reads, List.mem_flatMap, List.mem_filterMap]
+        exact ⟨word.1, List.fst_mem_of_mem_zipIdx inside, lane, List.mem_finRange _, by
+          rw [ite_eq_left active, found]; rfl⟩
+      have same : ∀ k < 4, views word.2 lane (address + k) = global (address + k) :=
+        fun k small => h _ member k small _ _
+      simp only [Option.map_some, Option.getD_some]
+      rw [Memory.read_congr same]
+  | _ => rfl
 
 end Pending
 

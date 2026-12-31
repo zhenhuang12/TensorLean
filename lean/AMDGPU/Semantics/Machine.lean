@@ -143,8 +143,13 @@ def Pending.land (op : Pending) (memory : Memory) (order : List (Nat × Word)) :
   | .store .. => memory.writes order
   | _ => memory.put op.size order
 
+/-- `written` without atomic operations. -/
+@[simp] def Pending.placed (space : Space) : Pending → List (Nat × Word)
+  | .fill transfer => (Pending.fill transfer).written space
+  | op => op.stores space
+
 def Pending.StoresAt (op : Pending) (space : Space) (byte : Nat) : Prop :=
-  ∃ entry ∈ op.stores space, entry.1 ≤ byte ∧ byte < entry.1 + op.size
+  ∃ entry ∈ op.placed space, entry.1 ≤ byte ∧ byte < entry.1 + op.size
 
 def Pending.WritesAt (op : Pending) (space : Space) (byte : Nat) : Prop :=
   ∃ entry ∈ op.written space, entry.1 ≤ byte ∧ byte < entry.1 + op.size

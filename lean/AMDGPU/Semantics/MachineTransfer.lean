@@ -270,7 +270,7 @@ theorem lds_load_early_expected : LdsLoadEarlyExpected := by
   · exact fun same => other (Prod.ext_iff.mp same).2
   · obtain ⟨entry, inside, covers⟩ := stores
     refine ⟨entry, ?_, covers⟩
-    cases op <;> first | exact inside | simp [Pending.stores] at inside
+    cases op <;> first | exact inside | simp [Pending.placed, Pending.stores] at inside
   · exact fun both => Bool.false_ne_true both.1
 
 theorem set_vgpr (r : Regs) (dst index : VReg) (mask : Lanes Bool) (value : Lanes Word) :

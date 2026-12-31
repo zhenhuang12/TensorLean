@@ -115,9 +115,9 @@ theorem Steps.points {g : Group} {i : Fin waves} {count : Nat} {x y : Point}
 
 section Stores
 
-theorem storesAt_iff {op : Pending} {space : Space} {byte : Nat} :
-    op.StoresAt space byte ↔ ∃ entry ∈ entriesOf op space, At entry byte := by
-  simp [Pending.StoresAt, entriesOf, At]
+theorem storesAt_of_entry {op : Pending} {space : Space} {byte : Nat}
+    (stores : ∃ entry ∈ entriesOf op space, At entry byte) : op.StoresAt space byte :=
+  Pending.storesAt_stores (by simpa [entriesOf, At] using stores)
 
 variable {ι : Type} (stores : ι → List Stored)
 
@@ -207,11 +207,11 @@ theorem Stores.covered {stores : Stores Group waves} {global : Memory} {lds : Gr
   global byte _ := (landed_cases (stores := stores.global) global byte).imp id
     fun ⟨(g, i), store, member, covers⟩ => by
       obtain ⟨entry, issued, stored⟩ := issuedGlobal g i store member
-      exact ⟨g, i, entry, issued, storesAt_iff.mpr ⟨store, stored, covers⟩⟩
+      exact ⟨g, i, entry, issued, storesAt_of_entry ⟨store, stored, covers⟩⟩
   lds g interval lt byte := (landed_cases (stores := stores.lds g interval) _ byte).imp id
     fun ⟨i, store, member, covers⟩ => by
       obtain ⟨entry, issued, same, stored⟩ := issuedLds g interval i lt store member
-      exact ⟨i, entry, issued, same, storesAt_iff.mpr ⟨store, stored, covers⟩⟩
+      exact ⟨i, entry, issued, same, storesAt_of_entry ⟨store, stored, covers⟩⟩
 
 /-- Symbolic runs give a path through the plan. -/
 theorem WaveRuns.valid {start : Machine Group waves}

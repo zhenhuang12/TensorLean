@@ -315,7 +315,7 @@ theorem OpIs.dest {env : Env} {G : Graph} {op : SymOp} {pending : Pending}
       List.range_succ]
 
 theorem OpIs.space {env : Env} {G : Graph} {op : SymOp} {pending : Pending}
-    (h : OpIs env G op pending) (global : op.isGlobal = true) : pending.space = .global := by
+    (h : OpIs env G op pending) (global : op.isGlobal = true) : pending.usesLds = false := by
   obtain ⟨_, _, rfl⟩ := h
   cases op with
   | vload _ _ _ address => cases address <;> first | rfl | cases global
