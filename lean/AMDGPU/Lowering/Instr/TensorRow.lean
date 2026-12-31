@@ -392,7 +392,8 @@ theorem Transfer.piece_step {c : Transfer} {r : Regs} (apart : c.Apart) (load fi
     · exact ⟨⟨a, _, a₁, a₂, a₃, outer⟩, b, _, b₁, b₂, b₃, inner⟩
   obtain ⟨from', loadQueue, found, queued, spaced, placed⟩ := (locations q fun _ _ => rfl).1
   obtain ⟨loads, effect, lands⟩ := load_byte (Group := Group) (waves := waves) q _ from' loadQueue (c.v + 5) 0 found queued
-  refine (Performs.memory (queue := loadQueue) (op := loads) fun _ => by rw [after₁.regs]; exact effect).append
+  refine (Performs.memory (queue := loadQueue) (op := loads) (fun _ => by rw [after₁.regs]; exact effect)
+    (Instr.narrowLoad_calm effect)).append
     fun m₂ reach₂ loaded => ?_
   obtain ⟨at₁, rest₁, result₁, done₁⟩ := loaded
   obtain ⟨visible, off, keeps₂, memory₁⟩ := lands at₁ g i rest₁ result₁ done₁.allowed
@@ -429,8 +430,8 @@ theorem Transfer.piece_step {c : Transfer} {r : Regs} (apart : c.Apart) (load fi
       rw [placed' live]
       rfl)
     (fun a b first second other => absurd ((only a first).1.trans (only b second).1.symm) other)
-  refine (Performs.memory (queue := storeQueue) (op := stores) fun _ => by
-    rw [after₃.regs]; exact effect').weaken fun m₄ reach₄ stored => ?_
+  refine (Performs.memory (queue := storeQueue) (op := stores) (fun _ => by
+    rw [after₃.regs]; exact effect') (Instr.narrowStore_calm effect')).weaken fun m₄ reach₄ stored => ?_
   obtain ⟨at₂, rest₂, result₂, done₂⟩ := stored
   obtain ⟨written, away, others, -, regs⟩ := lands' at₂ g i rest₂ result₂ done₂.allowed
   rw [spaced'] at written away others

@@ -244,7 +244,7 @@ theorem starts_of (legal : L.Legal capturedAbi) (group : L.groupSize = ⟨512, 1
     {start : Machine L.Group waves} (starts : L.Starts capturedAbi firmware 0 before start) :
     ∃ same : waves = 8, Starts capturedAbi firmware (BitVec.ofNat 64 L.kernargBase)
       (grid := L.groups) (same ▸ start) := by
-  obtain ⟨groups, groupSize, base, kernarg, dispatchPtr, queuePtr, dispatchId⟩ := L
+  obtain ⟨groups, groupSize, base, kernarg, dispatchPtr, queuePtr, dispatchId, scratchBase⟩ := L
   obtain rfl : groupSize = ⟨512, 1, 1⟩ := group
   obtain rfl : waves = 8 := starts.count.trans (by simp [Dispatch.waves, Extent.size])
   have space := legal.addressable
@@ -255,14 +255,14 @@ theorem starts_of (legal : L.Legal capturedAbi) (group : L.groupSize = ⟨512, 1
   obtain rfl := starts.global
   have words (firmware : Firmware) : capturedAbi.userWords (dispatch 8 groups (BitVec.ofNat 64 base)
       start.global) firmware = capturedAbi.userWords ⟨groups, ⟨512, 1, 1⟩, base, kernarg, dispatchPtr,
-        queuePtr, dispatchId⟩ firmware := by
+        queuePtr, dispatchId, scratchBase⟩ firmware := by
     have pointers : capturedAbi.pointerWords (dispatch 8 groups (BitVec.ofNat 64 base) start.global) =
         capturedAbi.pointerWords ⟨groups, ⟨512, 1, 1⟩, base, kernarg, dispatchPtr, queuePtr,
-          dispatchId⟩ := by
+          dispatchId, scratchBase⟩ := by
       simp only [Abi.pointerWords, dispatch, exact, capturedAbi, Bool.false_eq_true, ite_false]
     have preloaded : capturedAbi.preloadWords (dispatch 8 groups (BitVec.ofNat 64 base) start.global) =
         capturedAbi.preloadWords ⟨groups, ⟨512, 1, 1⟩, base, kernarg, dispatchPtr, queuePtr,
-          dispatchId⟩ := by
+          dispatchId, scratchBase⟩ := by
       refine List.map_congr_left fun k member => ?_
       have small : k < 14 := List.mem_range.mp member
       have := kernarg_read held (offset := 4 * (0 + k)) (by omega)
@@ -271,7 +271,8 @@ theorem starts_of (legal : L.Legal capturedAbi) (group : L.groupSize = ⟨512, 1
     cases firmware <;> simp only [Abi.userWords, pointers, preloaded]
   refine ⟨by simp [Dispatch.waves, Extent.size, dispatch], rfl, starts.coherent, fun g i => ?_⟩
   have wave := starts.wave g i
-  exact ⟨wave.fresh, by rw [words]; exact wave.user, wave.group, wave.exec, wave.item⟩
+  exact ⟨wave.fresh, by rw [words]; exact wave.user, fun none => absurd none (by decide),
+    wave.group, wave.exec, wave.item⟩
 
 variable {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜]
 

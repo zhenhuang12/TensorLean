@@ -16,7 +16,13 @@ def Event.HoldsWith (P : Plan Group waves) (C : Cells Group waves) (access : Acc
     (i : Fin waves) (env : Env) (G : Graph) : Event → Prop
   | .access interval op => P.OpValid access g i (env.start + interval) (op.denote env G) ∨
       P.ShareValid C access g i (env.start + interval) (op.denote env G)
+  | .unwaited .. => False
   | event => event.Holds P access g i env G
+
+/-- A step that no LDS operation crosses a barrier with. -/
+def _root_.AMDGPU.Plan.NextSettled (P : Plan Group waves) (C : Cells Group waves) (program : Program)
+    (access : Access) (g : Group) (i : Fin waves) (x y : Point) : Prop :=
+  P.NextWith C program access g i x y ∧ (y.interval ≠ x.interval → x.carried = [])
 
 theorem Event.holdsWith_congr {env : Env} {G G' : Graph} (le : G.Le G') {event : Event}
     (bound : ∀ id ∈ event.ids, id < G.size) :
@@ -25,6 +31,7 @@ theorem Event.holdsWith_congr {env : Env} {G G' : Graph} (le : G.Le G') {event :
   | access interval op =>
     simp only [Event.HoldsWith]
     rw [SymOp.denote_congr fun id used => le.value env id (bound id used)]
+  | unwaited => exact .rfl
   | _ => exact Event.holds_congr (P := P) (access := access) (g := g) (i := i) (env := env) le bound
 
 theorem openChecks_check {G : Graph} {event : Event} : ∀ {checks : List Check},
@@ -146,7 +153,70 @@ theorem step_access (access : Access) (i : Fin waves) {env : Env} {code : Code} 
   | wait | barrier | exit =>
     cases ok
     refine absurd ?_ issues
-    first | rfl | (cases p.lgkm.isEmpty && !p.olderLgkm <;> rfl)
+    first | rfl | (cases (p.lgkm.filterMap (·.known)).isEmpty && !(p.olderLgkm || p.lgkm.any (·.isForgotten)) <;> rfl)
+  | unsupported => cases ok
+
+/-- A step at a barrier with nothing unwaited has no LDS operation outstanding. -/
+theorem step_settled {env : Env} {code : Code} (of : code.Of program) {readbacks : List Nat}
+    {p p' : SymPoint} {x : Point} {decisions rest : List Bool} {events : List Event}
+    (h : p.Describes env x) (ok : step code readbacks decisions p = .ok (p', rest, events))
+    (waited : ∀ pc interval older ops, Event.unwaited pc interval older ops ∉ events)
+    (changed : p'.interval ≠ p.interval) {instr : Instr}
+    {size : Nat} (here : program x.pc = some (instr, size))
+    (barrier : instr.effect x.regs (x.pc + size) = .barrier) : x.carried = [] := by
+  unfold step at ok
+  rw [force_eq] at ok
+  split at ok
+  · cases ok
+  · cases ok
+  rename_i instr' size' fetched
+  have fetch : program x.pc = some (instr', size') := by rw [h.pc]; exact of _ _ fetched
+  cases Option.some.inj (here.symm.trans fetch)
+  cases hazard : p.vm.any (·.hazard instr) || p.lgkm.any (·.hazard instr)
+  case true => rw [hazard] at ok; cases ok
+  rw [hazard, Bool.cond_false] at ok
+  have outcome := effect_sound (env := env) (r := x.regs) (G := p.regs.graph) instr (p.pc + size)
+    p.regs h.regs (.refl _)
+  rw [← h.pc] at outcome ok
+  generalize effect instr (x.pc + size) p.regs = result at outcome ok
+  obtain ⟨S, symbolic⟩ := result
+  obtain ⟨describes, le, is⟩ := outcome
+  dsimp only at describes le is ok
+  generalize concrete : instr.effect x.regs (x.pc + size) = effect at is
+  rw [barrier] at concrete
+  subst concrete
+  cases is with
+  | barrier =>
+    cases ok
+    have free : ((p.lgkm.filterMap (·.known)).isEmpty && !(p.olderLgkm || p.lgkm.any (·.isForgotten))) = true := by
+      by_contra other
+      rw [Bool.not_eq_true] at other
+      exact waited _ _ _ _ (by rw [other]; exact List.mem_singleton_self _)
+    simp only [Bool.and_eq_true, List.isEmpty_iff, Bool.not_eq_true', Bool.or_eq_false_iff] at free
+    obtain ⟨none, early, addressed⟩ := free
+    refine List.filter_eq_nil_iff.mpr fun op member lds => ?_
+    rcases List.mem_append.mp member with member | member
+    · rw [h.vm_global op member] at lds; cases lds
+    · obtain ⟨known, listed, _⟩ := (early ▸ h.lgkm).lds_known addressed member lds
+      rw [none] at listed; cases listed
+  | regs =>
+    dsimp only at ok
+    split at ok
+    · cases ok
+    cases ok
+    exact absurd rfl changed
+  | memory =>
+    dsimp only at ok
+    split at ok
+    · cases ok
+    rename_i issue
+    cases ok
+    unfold SymPoint.issue at issue
+    simp only [Bool.cond_eq_ite] at issue
+    repeat' split at issue
+    all_goals first
+      | (cases issue; done)
+      | (cases issue; exact absurd rfl changed)
   | unsupported => cases ok
 
 theorem step_sound_with {env : Env} {code : Code} (of : code.Of program) (memory : env.Matches P g)
@@ -154,11 +224,18 @@ theorem step_sound_with {env : Env} {code : Code} (of : code.Of program) (memory
     {events : List Event} (h : p.Describes env x) (active : p.finished = false)
     (ok : step code readbacks decisions p = .ok (p', rest, events))
     (holds : ∀ event ∈ events, event.HoldsWith P C access g i env p'.regs.graph) :
-    ∃ y, P.NextWith C program access g i x y ∧ Emits x y (operations env p'.regs.graph events) ∧
+    ∃ y, P.NextSettled C program access g i x y ∧ Emits x y (operations env p'.regs.graph events) ∧
       p'.Describes env y := by
   by_cases strict : ∀ event ∈ events, event.Holds P access g i env p'.regs.graph
   · obtain ⟨y, next, rest⟩ := (step_sound of memory h active ok).next strict
-    exact ⟨y, .plan next, rest⟩
+    refine ⟨y, ⟨.plan next, fun changed => ?_⟩, rest⟩
+    have settled := @step_settled _ _ _ of _ _ _ _ _ _ _ h ok
+      (fun _ _ _ _ member => holds _ member) fun same => changed (by rw [rest.2.interval, h.interval, same])
+    cases next with
+    | barrier _ fetch effect => exact settled fetch effect
+    | carry _ fetch effect => exact settled fetch effect
+    | readback | update => exact absurd (by unfold Plan.push; split <;> rfl) changed
+    | _ => exact absurd rfl changed
   simp only [not_forall] at strict
   obtain ⟨event, member, fails⟩ := strict
   have here := holds event member
@@ -166,20 +243,21 @@ theorem step_sound_with {env : Env} {code : Code} (of : code.Of program) (memory
   | access interval op =>
     obtain ⟨instr, size, queue, fetch, clear, effect, counted, same, issued, described⟩ :=
       step_access access i of memory h active ok member fun check listed => holds _ listed
-    refine ⟨_, Plan.issue_expected _ _ P C program access g i x instr size queue _
-      (h.finished.trans active) fetch clear effect (same ▸ here) fun flat => absurd flat counted, ?_,
-      described⟩
+    refine ⟨_, ⟨Plan.issue_expected _ _ P C program access g i x instr size queue _
+      (h.finished.trans active) fetch clear effect (same ▸ here) fun flat => absurd flat counted,
+      fun changed => absurd (by cases queue <;> rfl) changed⟩, ?_, described⟩
     rw [issued]
     cases queue <;> exact .one rfl rfl rfl
+  | unwaited => exact here.elim
   | _ => exact absurd here fails
 
-/-- A successful run whose events hold, with stores to `C`, is a path of `NextWith`. -/
+/-- A successful run whose events hold, with stores to `C`, is a path of `NextSettled`. -/
 theorem run_sound_with {env : Env} {code : Code} (of : code.Of program) (memory : env.Matches P g)
     {stops readbacks : List Nat} (steps : Nat) : ∀ {decisions : List Bool} {p last : SymPoint} {x : Point}
       {events : List Event}, p.Describes env x → p.finished = false →
       run code stops steps decisions p readbacks = .ok (last, events) →
       (∀ event ∈ events, event.HoldsWith P C access g i env last.regs.graph) →
-      ∃ count ≤ steps, ∃ y, StepsBy (P.NextWith C program access g i) count x
+      ∃ count ≤ steps, ∃ y, StepsBy (P.NextSettled C program access g i) count x
         (operations env last.regs.graph events) y ∧ last.Describes env y := by
   induction steps with
   | zero => intro _ _ _ _ _ _ _ ok; cases ok

@@ -28,6 +28,9 @@ structure LdsTables where
   writer : Nat → Nat → Site
   /-- The lane that `writer` names among those that store the same word. -/
   canon : Nat → Nat → Nat := fun _ lane => lane
+  /-- The intervals in which `check` does not compare the values of the lanes that store the same word. What it
+  proves then has their equality as a premise. -/
+  assumed : List Nat := []
 
 namespace LdsTables
 
@@ -57,7 +60,7 @@ def checkInterval (tables : LdsTables) (G : Graph) (events : List Event) (interv
       interval &&
     writersOk tables.places tables.waves (tables.words interval) (stores interval events)
       (tables.writer interval) &&
-    listedOk events (stores interval events) interval && tables.canonOk G interval events
+    listedOk events (stores interval events) interval && (tables.assumed.contains interval || tables.canonOk G interval events)
 
 /-- All facts about LDS of a run. -/
 def check (tables : LdsTables) (G : Graph) (events : List Event) : Bool :=

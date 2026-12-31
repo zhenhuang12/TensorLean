@@ -207,6 +207,7 @@ theorem Known.mixed : MixedFacts launch (l.access kernargBytes shared) last.regs
       exact global_safe (known.seen g) known.pre known.headDim known.facts.wf known.small (known.atEntry g i (c.1 g))
         (fun w entry listed byte covers => known.stored_written listed covers) (known.eventOk g i (c.1 g) member)
         (known.scalar event member) global
+  waited g i _ _ _ _ member := (known.eventOk g i (fun _ => launch.lds g) member).elim
 
 /-- The words of LDS after the barrier, by the row that `rows` gives them. -/
 theorem Known.reduced (reduces : ∀ wave < s.waves,

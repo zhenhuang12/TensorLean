@@ -214,7 +214,7 @@ theorem load_matrix_row_expected : LoadMatrixRowExpected Group waves := by
     obtain ⟨inside, fresh, below⟩ := range_split split
     have execM : (m.wave g i).regs.exec = r.exec := (kept.sameExec (by simp)).trans exec
     obtain ⟨op, effect, lands⟩ := load_half (Group := Group) (waves := waves) (m.wave g i).regs (c.v + part) (c.v + 16 + part)
-    refine (Performs.memory (queue := .lgkm) (op := op) effect).weaken fun m' reached' done₁ => ?_
+    refine (Performs.memory (queue := .lgkm) (op := op) effect (Instr.narrowLoad_calm (effect 0))).weaken fun m' reached' done₁ => ?_
     obtain ⟨at₁, rest₁, result₁, done₁⟩ := done₁
     obtain ⟨values, keeps₁, memory⟩ := lands at₁ g i rest₁ result₁ done₁.allowed
     rw [done₁.regs] at keeps₁
@@ -358,7 +358,8 @@ theorem store_matrix_row_expected : StoreMatrixRowExpected Group waves := by
     obtain ⟨op, effect, lands⟩ := store_narrow_expected (Group := Group) (waves := waves) q' (.lds (c.v + part) 0) location .lgkm
       true (c.v + 16 + part) 0 found queue fun a b first second other =>
         absurd ((only a first.1).1.trans (only b second.1).1.symm) other
-    refine (Performs.memory (queue := .lgkm) (op := op) fun _ => by rw [after₄.regs]; exact effect).weaken fun m' reached' stored => ?_
+    refine (Performs.memory (queue := .lgkm) (op := op) (fun _ => by rw [after₄.regs]; exact effect)
+      (Instr.narrowStore_calm effect)).weaken fun m' reached' stored => ?_
     obtain ⟨at₁, rest₁, result₁, done₁⟩ := stored
     obtain ⟨⟨written, away⟩, others, -, regs⟩ := lands at₁ g i rest₁ result₁ done₁.allowed
     rw [space] at written away others

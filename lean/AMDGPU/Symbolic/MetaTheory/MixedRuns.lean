@@ -160,6 +160,8 @@ structure MixedFacts (launch : Launch Group waves) (access : Access) (G : Graph)
   oneGlobal : ∀ c : History launch G events, OneWriter (historyGlobal launch G events c.1)
   safe : ∀ (c : History launch G events) g i, ∀ event ∈ events,
     event.Safe (storesUnder launch G events c.1) access g (historyEnv launch g i (c.1 g)) G
+  /-- No LDS operation crosses a barrier. -/
+  waited : Group → Fin waves → ∀ pc interval older ops, Event.unwaited pc interval older ops ∉ events
 
 theorem SymOp.stores_reads {env : Env} {G : Graph} {op : SymOp} (plain : op.adds = false) {space : Space}
     (stores : (op.denote env G).stores space ≠ []) : (op.denote env G).reads = [] := by
@@ -198,7 +200,8 @@ theorem MixedFacts.holds (facts : MixedFacts launch access G events) (wf : G.Wf)
     change (_ != _) = _
     rw [value_env wf time (same _)]
     exact ok
-  | update | unwaited | readback => exact ok.elim
+  | unwaited => exact facts.waited g i _ _ _ _ member
+  | update | readback => exact ok.elim
   | access interval op =>
     have plain := (timely_access time member).1
     have listed : (interval, op.denote (historyEnv launch g i (c.1 g)) G) ∈
@@ -254,8 +257,8 @@ structure EnteredWith (P : Plan Group waves) (program : Program) (access : Acces
     (start : Machine Group waves) (launch : Launch Group waves) (pc : Nat) (known : List (SReg × Word))
     (limit : Nat) : Prop where
   wave : ∀ g i, start.wave g i = { regs := (start.wave g i).regs, pc := (start.wave g i).pc }
-  reaches : ∀ g i, ∃ count ≤ limit, ∃ ops y, (∀ entry ∈ ops, ∀ space, entry.2.stores space = []) ∧
-    StepsBy (P.NextWith mixedCells program access g i) count
+  reaches : ∀ g i, ∃ count ≤ limit, ∃ ops y, (∀ entry ∈ ops, ∀ space, entry.2.placed space = []) ∧
+    StepsBy (P.NextSettled mixedCells program access g i) count
       { regs := (start.wave g i).regs, pc := (start.wave g i).pc } ops y ∧
     ({ regs := .launch known, pc := pc } : SymPoint).Describes (planEnv P launch g i) y
 
@@ -275,8 +278,8 @@ theorem mixed_choices {start : Machine Group waves} {code : Code} (of : code.Of 
       Plan.Choices (fun c => historyPlan launch last.regs.graph events c.1) (fun _ => mixedCells) path program
         access start := by
   have all : ∀ (c : History launch last.regs.graph events) g i, ∃ count ≤ limit + steps, ∃ silent y,
-      ∃ point : Nat → Point, (∀ entry ∈ silent, ∀ space, entry.2.stores space = []) ∧
-      Points ((historyPlan launch last.regs.graph events c.1).NextWith mixedCells program access g i) count
+      ∃ point : Nat → Point, (∀ entry ∈ silent, ∀ space, entry.2.placed space = []) ∧
+      Points ((historyPlan launch last.regs.graph events c.1).NextSettled mixedCells program access g i) count
         { regs := (start.wave g i).regs, pc := (start.wave g i).pc }
         (silent ++ operations (historyEnv launch g i (c.1 g)) last.regs.graph events) y point ∧
       y.finished = true ∧ y.interval = last.interval := by
@@ -292,7 +295,8 @@ theorem mixed_choices {start : Machine Group waves} {code : Code} (of : code.Of 
       | access interval op =>
         exact congrArg (fun pending => some (0 + interval, pending))
           (access_env wf time (planEnv_same _ c.1 g i interval) member)
-      | update | readback | unwaited => exact plain.elim
+      | update | readback => exact plain.elim
+      | unwaited => exact absurd member (facts.waited g i _ _ _ _)
       | check | decided => rfl
     rw [same] at second
     obtain ⟨point, points⟩ := (first.append second).points
@@ -314,11 +318,11 @@ theorem mixed_choices {start : Machine Group waves} {code : Code} (of : code.Of 
       points_start := fun g i => by dsimp only; rw [(points c g i).first]
       global_start := global.symm
       lds_start := fun g => (c.2 g).start.trans (congrFun lds.symm g)
-      next := fun g i => (points c g i).next
+      next := fun g i k less => ((points c g i).next k less).1
       finished := fun g i => by dsimp only; rw [(points c g i).last]; exact done c g i
       barriers := fun g i => by dsimp only; rw [(points c g i).last]; exact (interval c g i).le
       stale_start := stale
-      reads_apart := fun _ _ _ _ _ _ => ⟨rfl, rfl⟩
+      reads_apart := fun _ _ _ _ _ _ => .inl ⟨rfl, rfl, rfl⟩
       stores_apart := fun _ _ _ _ _ _ => rfl
       cells_apart := fun _ shared => absurd rfl shared
       cells_covered := fun _ shared => absurd rfl shared
@@ -329,7 +333,7 @@ theorem mixed_choices {start : Machine Group waves} {code : Code} (of : code.Of 
         · simp only [not_forall, not_not] at free
           obtain ⟨⟨g, i⟩, entry, member, covers⟩ := free
           obtain ⟨op, listed, stored⟩ := List.mem_flatMap.mp member
-          exact .inr ⟨g, i, op.2, issued listed, storesAt_iff.mpr ⟨entry, stored, covers⟩⟩
+          exact .inr ⟨g, i, op.2, issued listed, storesAt_of_entry ⟨entry, stored, covers⟩⟩
       lds_covered := fun g t _ byte => by
         by_cases free : ∀ i, ∀ entry ∈ historyStores launch last.regs.graph events g (c.1 g) t i, ¬At entry byte
         · exact .inl (((c.2 g).settles t).free byte free)
@@ -339,12 +343,12 @@ theorem mixed_choices {start : Machine Group waves} {code : Code} (of : code.Of 
           split at stored
           · obtain ⟨k, le, here, leaves, recent⟩ := (points c g i).passes rfl
               (List.mem_append_right _ listed) ‹_›
-            exact .inr ⟨i, k, le, here, leaves, op.2, recent, storesAt_iff.mpr ⟨entry, stored, covers⟩⟩
+            exact .inr ⟨i, k, le, here, leaves, op.2, recent, storesAt_of_entry ⟨entry, stored, covers⟩⟩
           · cases stored
       mixed_lands := fun g i n less changed op carried => by
-        rw [(points c g i).crossed n less changed] at carried; cases carried
+        rw [((points c g i).next n less).2 changed] at carried; cases carried
       mixed_once := fun g i n less op recent byte _ stores old member covers => by
-        obtain ⟨before, after, split, earlier⟩ := (points c g i).order n less op recent
+        obtain ⟨before, after, split, earlier⟩ := (points c g i).order (fun k less => ((points c g i).next k less).2) n less op recent
         rcases earlier old member with ⟨early, _⟩ | listed
         · cases early
         have once : StoresOnce (silent c g i ++
@@ -361,7 +365,7 @@ theorem mixed_choices {start : Machine Group waves} {code : Code} (of : code.Of 
     classical
     obtain ⟨byte, -, stores⟩ := mixed
     dsimp only at less recent ⊢
-    obtain ⟨before, after, split, -⟩ := (points c g i).order n less op recent
+    obtain ⟨before, after, split, -⟩ := (points c g i).order (fun k less => ((points c g i).next k less).2) n less op recent
     generalize (point c g i n).interval = t at split ⊢
     have listed : (t, op) ∈ operations (historyEnv launch g i (c.1 g)) last.regs.graph events := by
       have : (t, op) ∈ silent c g i ++ operations (historyEnv launch g i (c.1 g)) last.regs.graph events := by
@@ -369,6 +373,13 @@ theorem mixed_choices {start : Machine Group waves} {code : Code} (of : code.Of 
       refine (List.mem_append.mp this).resolve_left fun silently => ?_
       obtain ⟨entry, stored, _⟩ := stores
       rw [none c g i _ silently] at stored; cases stored
+    have perm : order.Perm (op.stores .lds) := by
+      obtain ⟨event, -, eq⟩ := List.mem_filterMap.mp listed
+      cases event with
+      | access | update | readback =>
+        cases Option.some.inj eq
+        rwa [SymOp.denote_puts] at perm
+      | _ => cases eq
     let changed : Nat → Memory := Function.update (c.1 g) (t + 1) ((c.1 g (t + 1)).put op.size order)
     have old {k} (le : k ≤ t) : changed k = c.1 g k := Function.update_of_ne (by omega) ..
     obtain ⟨whole, kept, lands⟩ := Lands.extend (n := t + 1) (lds := changed) wf time (facts.words g)

@@ -325,11 +325,11 @@ theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
     simp only [vreads, List.mem_cons] at vw
     simp only [Instr.effect, Regs.locate_congr (fun i hi => vw i (.inr hi)) so (exec sm), exec sm,
       vw src (.inl rfl)]
-  case ldsLoad target count addr resource =>
-    simp only [soperands, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp] at so
+  case ldsLoad target count addr resource base =>
+    simp only [soperands, List.mem_cons, forall_eq_or_imp] at so
     simp only [Instr.effect, Instr.transfer?, exec sm, so.1,
-      Regs.locate_congr (address := .buffer addr resource 0) vw
-        (by simpa [Instr.addressScalars] using so.2) (exec sm)]
+      Regs.locate_congr (address := .bufferBase target addr resource base 0) vw
+        so.2 (exec sm)]
   case dsReadTr8 target dst addr offset =>
     simp only [Instr.effect, Instr.byteLoad?, full sm, vw addr (by simp [vreads])]
   case atomic op result address data compare =>
@@ -426,6 +426,55 @@ theorem Instr.effect_memory_within {instr : Instr} {r : Regs} {next : Nat} {queu
           simp [Pending.vregs, Pending.sregs, sregs, vregs, this])
        | simp +contextual [Pending.vregs, Pending.sregs, sregs, vregs, block])
 
+/-- The scratch memory that a store writes when it is issued belongs to its instruction. -/
+theorem Instr.effect_memory_spills {instr : Instr} {r : Regs} {next : Nat} {queue op}
+    (h : instr.effect r next = .memory queue op) : ∀ write ∈ op.spills, write.Within instr := by
+  have none (other : op.spills = []) : ∀ write ∈ op.spills, write.Within instr := by simp [other]
+  cases instr
+  case scratchStore count src slot =>
+    simp only [Instr.effect, Effect.memory.injEq] at h
+    obtain ⟨-, rfl⟩ := h
+    intro write member
+    simp only [Pending.spills] at member
+    split at member
+    · obtain ⟨entry, inside, rfl⟩ := List.mem_map.mp member
+      have := List.snd_lt_of_mem_zipIdx inside
+      simp only [List.length_map, List.length_range] at this
+      simp only [RegWrite.Within, vregs, vwrites, block, List.mem_append, List.mem_map, List.mem_range]
+      exact .inl ⟨entry.2, this, rfl⟩
+    · simp at member
+  case scratchLoad count dst slot =>
+    simp only [Instr.effect, Effect.memory.injEq] at h
+    obtain ⟨-, rfl⟩ := h
+    intro write member
+    simp only [Pending.spills] at member
+    split at member
+    · obtain ⟨entry, inside, rfl⟩ := List.mem_map.mp member
+      have := List.snd_lt_of_mem_zipIdx inside
+      simp only [List.length_map, List.length_range] at this
+      simp only [RegWrite.Within, vregs, vwrites, block, List.mem_append, List.mem_map, List.mem_range]
+      exact .inl ⟨entry.2, this, rfl⟩
+    · simp at member
+  case dsBpermute dst addr src offset =>
+    simp only [Instr.effect, Effect.memory.injEq] at h
+    obtain ⟨-, rfl⟩ := h
+    intro write member
+    simp only [Pending.spills] at member
+    split at member
+    · simp only [List.zipIdx_cons, List.zipIdx_nil, List.map_cons, List.map_nil, List.mem_singleton] at member
+      subst member
+      simp [RegWrite.Within, vregs]
+    · simp at member
+  all_goals
+    simp only [Instr.effect, Location.issue, Atomic.pending] at h
+    repeat' split at h
+  all_goals
+    first
+    | simp only [reduceCtorEq] at h
+    | (simp only [Effect.memory.injEq] at h
+       obtain ⟨-, rfl⟩ := h
+       exact none rfl)
+
 namespace Pending
 
 /-- Registers a completed operation writes are its destinations. -/
@@ -461,10 +510,13 @@ theorem regWrites_dst {op : Pending} {memory} {write} (h : write ∈ op.regWrite
     simp only [regWrites, List.mem_cons, List.not_mem_nil, or_false] at h
     rcases h with rfl | rfl <;> simp [vregs]
   | deliver dst mask values =>
-    obtain ⟨⟨a, k⟩, hk, rfl⟩ := List.mem_map.mp h
-    have := (List.mem_zipIdx hk).2.1
-    simp only [vregs, List.mem_map, List.mem_range]
-    exact ⟨k, by omega, rfl⟩
+    simp only [regWrites] at h
+    split at h
+    · simp at h
+    · obtain ⟨⟨a, k⟩, hk, rfl⟩ := List.mem_map.mp h
+      have := (List.mem_zipIdx hk).2.1
+      simp only [vregs, ‹¬_›, ite_false, List.mem_map, List.mem_range]
+      exact ⟨k, by omega, rfl⟩
 
 /-- No common destination. -/
 def Disjoint (a b : Pending) : Prop :=
@@ -646,6 +698,17 @@ theorem regWrites_congr (op : Pending) (memory memory' : Space → Memory)
         simp only [Regs.setAll, List.map_cons, List.foldl_cons] at ih ⊢
         rw [single _ (inside e (by simp)), ih fun x hx => inside x (by simp [hx])]
     exact key _ (fun e he => List.fst_mem_of_mem_zipIdx he) r
+
+/-- Issue and completion together write each value once, in scratch memory and in registers. -/
+theorem writes_deliver (dst : VReg) (mask : Lanes Bool) (values : List (Lanes Word)) (memory : Space → Memory) :
+    (deliver dst mask values).writes memory = values.zipIdx.map fun entry => .v (dst + entry.2) mask entry.1 := by
+  by_cases scratch : scratchReg ≤ dst <;> simp [writes, spills, regWrites, scratch]
+
+theorem writes_congr (op : Pending) (memory memory' : Space → Memory)
+    (h : ∀ entry ∈ op.reads, ∀ k < op.size,
+      memory entry.1 (entry.2 + k) = memory' entry.1 (entry.2 + k)) (r : Regs) :
+    r.setAll (op.writes memory) = r.setAll (op.writes memory') := by
+  simp only [writes, Regs.setAll_append, regWrites_congr op memory memory' h]
 
 end Pending
 

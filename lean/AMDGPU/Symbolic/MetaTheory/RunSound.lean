@@ -123,14 +123,30 @@ theorem SymRegs.Describes.eq_values {S : SymRegs} {env : Env} {r : Regs} (h : S.
     · rw [this.eq, Simplify.flag_ne_zero]
     · exact this
 
-theorem Outstanding.continues {older older' : Bool} {dests dests' : List Dest} {ops : List Pending}
-    (h : Outstanding older dests ops) (ok : continues older older' dests dests' = true) :
-    Outstanding older' dests' ops := by
+theorem DestIs.forget {env : Env} {G : Graph} {dest : Dest} {op : Pending} (h : DestIs env G dest op)
+    (env' : Env) (G' : Graph) : DestIs env' G' dest.forget op := by
+  have lds := h.lds
+  unfold Dest.forget
+  split at lds <;> rename_i eq
+  · rw [eq]
+    exact ⟨h.vregs, h.sregs, h.scalar, by rw [eq]; exact lds⟩
+  all_goals
+    rw [eq]
+    exact ⟨h.vregs, h.sregs, h.scalar, trivial⟩
+
+theorem Outstanding.continues {env env' : Env} {G G' : Graph} {older older' : Bool} {dests dests' : List Dest}
+    {ops : List Pending} (h : Outstanding env G older dests ops)
+    (ok : continues older older' dests dests' = true) : Outstanding env' G' older' dests' ops := by
   obtain ⟨before, after, rfl, all, old, free⟩ := h
   simp only [Symbolic.continues, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true',
     List.isEmpty_iff, List.all_eq_true] at ok
   rcases ok with ⟨rfl, weaker⟩ | ⟨⟨rfl, rfl⟩, stores⟩
-  · refine ⟨before, after, rfl, all, fun none => old ?_, free⟩
+  · have moved : List.Forall₂ (DestIs env' G') (dests.map (·.forget)) after := by
+      clear old free
+      induction all with
+      | nil => exact .nil
+      | @cons dest op dests after is _ ih => exact .cons (is.forget env' G') ih
+    refine ⟨before, after, rfl, moved, fun none => old ?_, free⟩
     rcases weaker with weaker | weaker
     · exact weaker
     · rw [weaker] at none; cases none

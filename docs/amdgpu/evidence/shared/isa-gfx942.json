@@ -1,9 +1,9 @@
 {
-  "utc": "2026-12-31T13:07:02.875884+00:00",
+  "utc": "2026-12-31T16:02:32.405320+00:00",
   "target": "gfx942",
   "target_id": "gfx942:sramecc+:xnack-",
-  "cases_sha256": "2a29e8719887ca10b780b44cd968d60ecaa3e2a3cf2c1d3eb1a13711c31164d9",
-  "raw_sha256": "90814958a2cd71bdbc3fa7d9e582faff13a471b74f64d4b86015e51c20c17770",
+  "cases_sha256": "9be4b3ec84ef64380f5087a43ab9355780e9267e31c1dad09e783d9597b42101",
+  "raw_sha256": "b5e90ebc9496b6201eeceb9ed3574fc5ec7a5487c935b51098a924d13153f529",
   "cases": {
     "nan_v_add_f32_a_b": {
       "code": "v_add_f32 v48, v40, v41",
@@ -5475,6 +5475,236 @@
       "failures": [],
       "first_store_differs": 0,
       "compared_with_model": 512
+    },
+    "s_cselect_b64": {
+      "code": "v_readfirstlane_b32 s40, v40; v_readfirstlane_b32 s41, v41; v_readfirstlane_b32 s42, v42; v_readfirstlane_b32 s43, v43; s_nop 1; s_cmp_lt_u32 s40, s41; s_cselect_b64 s[50:51], s[40:41], s[42:43]; s_nop 1; v_mov_b32 v48, s50; v_mov_b32 v49, s51",
+      "lanes": 512,
+      "outputs_sha256": "1ecdc72d6ca53f4da5b5dc22fd126843f4ff2328ed364e9eed893f1e6f0194eb",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "s_load_x2": {
+      "code": "s_load_dwordx2 s[48:49], s[44:45], 0x24; s_waitcnt vmcnt(0) lgkmcnt(0); s_nop 1; v_mov_b32 v48, s48; v_mov_b32 v49, s49",
+      "lanes": 512,
+      "outputs_sha256": "ed1582b612249da746741f433648666a94e2ef78755eb8b294e5a9ca421a720f",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "s_load_x8": {
+      "code": "s_load_dwordx8 s[48:55], s[44:45], 0x24; s_waitcnt vmcnt(0) lgkmcnt(0); s_nop 1; v_mov_b32 v48, s48; v_mov_b32 v49, s49; v_mov_b32 v50, s50; v_mov_b32 v51, s51; v_mov_b32 v52, s52; v_mov_b32 v53, s53; v_mov_b32 v54, s54; v_mov_b32 v55, s55",
+      "lanes": 512,
+      "outputs_sha256": "385f37cfcd1d0dc59f5c9748c789131a17d63ac4489ae1b16d321cca7dbc94bf",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "s_load_x16": {
+      "code": "s_load_dwordx16 s[60:75], s[44:45], 0x24; s_waitcnt vmcnt(0) lgkmcnt(0); s_nop 1; v_mov_b32 v48, s60; v_mov_b32 v49, s61; v_mov_b32 v50, s62; v_mov_b32 v51, s63; v_mov_b32 v52, s64; v_mov_b32 v53, s65; v_mov_b32 v54, s66; v_mov_b32 v55, s67; v_mov_b32 v56, s68; v_mov_b32 v57, s69; v_mov_b32 v58, s70; v_mov_b32 v59, s71; v_mov_b32 v60, s72; v_mov_b32 v61, s73; v_mov_b32 v62, s74; v_mov_b32 v63, s75",
+      "lanes": 512,
+      "outputs_sha256": "53e6774098deab47984cc6a7aea323de4f6ce89b58e81984ebd947382c8fd9d9",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "s_sleep": {
+      "code": "v_mov_b32 v48, v40; s_sleep 1; v_add_u32 v48, 1, v48",
+      "lanes": 512,
+      "outputs_sha256": "dd0d44d503ef751d90379d4e3197c4521ff33a2c14de8688fc198b436d508873",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "scratch_dword": {
+      "code": "scratch_store_dword off, v40, off offset:32; s_waitcnt vmcnt(0) lgkmcnt(0); scratch_load_dword v48, off, off offset:32; s_waitcnt vmcnt(0) lgkmcnt(0)",
+      "lanes": 512,
+      "outputs_sha256": "ea067cef49da7af5c8e95153036b5a7352ea6d4c6e2dbfc98e7af097ef70eb3e",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "scratch_dwordx2": {
+      "code": "scratch_store_dwordx2 off, v[40:41], off offset:32; s_waitcnt vmcnt(0) lgkmcnt(0); scratch_load_dwordx2 v[48:49], off, off offset:32; s_waitcnt vmcnt(0) lgkmcnt(0)",
+      "lanes": 512,
+      "outputs_sha256": "2e41dbc57396f76fe6dc8a563007d0b1a85b7d1eb9ab98f468e3da69d0be55d4",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "scratch_dwordx4": {
+      "code": "scratch_store_dwordx4 off, v[40:43], off offset:32; s_waitcnt vmcnt(0) lgkmcnt(0); scratch_load_dwordx4 v[48:51], off, off offset:32; s_waitcnt vmcnt(0) lgkmcnt(0)",
+      "lanes": 512,
+      "outputs_sha256": "41e68e9a9fc0dd9d1f6e140375ee7707af877b4bfdd2ff7e668b658fdf047667",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "scratch_parts": {
+      "code": "scratch_store_dwordx4 off, v[40:43], off offset:0; scratch_store_dwordx4 off, v[44:47], off offset:16; scratch_store_dwordx4 off, v[40:43], off offset:32; scratch_store_dwordx4 off, v[44:47], off offset:48; scratch_store_dwordx4 off, v[40:43], off offset:64; scratch_store_dwordx4 off, v[44:47], off offset:80; scratch_store_dwordx4 off, v[40:43], off offset:96; scratch_store_dwordx4 off, v[44:47], off offset:112; s_waitcnt vmcnt(0) lgkmcnt(0); scratch_load_dwordx4 v[48:51], off, off offset:8; s_waitcnt vmcnt(0) lgkmcnt(0); scratch_load_dwordx2 v[52:53], off, off offset:60; s_waitcnt vmcnt(0) lgkmcnt(0); scratch_load_dword v54, off, off offset:124; s_waitcnt vmcnt(0) lgkmcnt(0)",
+      "lanes": 512,
+      "outputs_sha256": "6be5e20189fdddcb8c0e35627f777fe4752297ead26324a2810deac4bbe049f2",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "scratch_in_order": {
+      "code": "scratch_store_dwordx4 off, v[40:43], off offset:0; scratch_store_dwordx4 off, v[44:47], off offset:16; scratch_store_dwordx4 off, v[40:43], off offset:32; scratch_store_dwordx4 off, v[44:47], off offset:48; scratch_store_dwordx4 off, v[40:43], off offset:64; scratch_store_dwordx4 off, v[44:47], off offset:80; scratch_store_dwordx4 off, v[40:43], off offset:96; scratch_store_dwordx4 off, v[44:47], off offset:112; scratch_load_dwordx4 v[48:51], off, off offset:112; scratch_store_dword off, v41, off offset:112; scratch_load_dword v54, off, off offset:112; scratch_store_dwordx2 off, v[42:43], off offset:112; scratch_load_dwordx2 v[52:53], off, off offset:112; s_waitcnt vmcnt(0) lgkmcnt(0)",
+      "lanes": 512,
+      "outputs_sha256": "90d0aeb7dea1028996e1b8f006044a86a98339a6e6550badf36cf98023a4859c",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "ds_read2_b32": {
+      "code": "ds_write2_b64 v42, v[44:45], v[46:47] offset0:1 offset1:70; s_waitcnt vmcnt(0) lgkmcnt(0); ds_read2_b32 v[48:49], v42 offset0:2 offset1:141; s_waitcnt vmcnt(0) lgkmcnt(0); ds_read2st64_b32 v[50:51], v41 offset0:1 offset1:2; s_waitcnt vmcnt(0) lgkmcnt(0)",
+      "lanes": 512,
+      "outputs_sha256": "cacf82b2607e9e3537a4498d4e1edb4b5e9b7030a3a6a7898a12f549a99e53cd",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "buffer_load_x2": {
+      "code": "buffer_load_dwordx2 v[48:49], v41, s[44:47], 0 offen offset:12; s_waitcnt vmcnt(0) lgkmcnt(0)",
+      "lanes": 512,
+      "outputs_sha256": "01d2b00dddb815ebfcc0febd375f5ba205650004bad9eef63606e65ef40f9984",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "buffer_load_x3": {
+      "code": "buffer_load_dwordx3 v[48:50], v41, s[44:47], 0 offen offset:12; s_waitcnt vmcnt(0) lgkmcnt(0)",
+      "lanes": 512,
+      "outputs_sha256": "38276d7317f5c0536fa4658b0bcdd023e013fd72f69f9c0db6cbad3376e2380c",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "global_x2": {
+      "code": "global_store_dwordx2 v43, v[44:45], s[44:45]; s_waitcnt vmcnt(0) lgkmcnt(0); global_load_dwordx4 v[48:51], v43, s[44:45]; s_waitcnt vmcnt(0) lgkmcnt(0)",
+      "lanes": 512,
+      "outputs_sha256": "a2f5ae57870c9386efe4c58e79c9dee51c74a95678d2e159b926cf0499e75e69",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "global_x3": {
+      "code": "global_store_dwordx3 v43, v[44:46], s[44:45]; s_waitcnt vmcnt(0) lgkmcnt(0); global_load_dwordx4 v[48:51], v43, s[44:45]; s_waitcnt vmcnt(0) lgkmcnt(0)",
+      "lanes": 512,
+      "outputs_sha256": "c889e573d6d7fe88beaf2eb0dac60ad26752e39ddfb028847128166bbfa1aef3",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "global_x4": {
+      "code": "global_store_dwordx4 v43, v[44:47], s[44:45]; s_waitcnt vmcnt(0) lgkmcnt(0); global_load_dwordx4 v[48:51], v43, s[44:45]; s_waitcnt vmcnt(0) lgkmcnt(0)",
+      "lanes": 512,
+      "outputs_sha256": "958c58ebf974573c41f79634acce5475c7257b65377429718b1fd0901dd56524",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "flat_controls": {
+      "code": "v_mbcnt_lo_u32_b32 v52, -1, 0; v_mbcnt_hi_u32_b32 v52, -1, v52; v_lshlrev_b32 v53, 2, v52; v_lshlrev_b32 v53, 3, v52; v_add_co_u32 v54, vcc, s44, v53; v_mov_b32 v55, s45; v_addc_co_u32 v55, vcc, 0, v55, vcc; flat_store_dwordx2 v[54:55], v[40:41] sc0 sc1; s_waitcnt vmcnt(0) lgkmcnt(0); flat_load_dwordx2 v[48:49], v[54:55] sc0 sc1; s_waitcnt vmcnt(0) lgkmcnt(0); flat_store_dword v[54:55], v42 sc0 sc1; s_waitcnt vmcnt(0) lgkmcnt(0); flat_load_dword v50, v[54:55] sc0 sc1; s_waitcnt vmcnt(0) lgkmcnt(0); flat_store_dword v[54:55], v43 sc1; s_waitcnt vmcnt(0) lgkmcnt(0); flat_load_dword v51, v[54:55] sc1; s_waitcnt vmcnt(0) lgkmcnt(0)",
+      "lanes": 512,
+      "outputs_sha256": "b98da3ba029a6b5ec856f945b85c29976e6ccb5b1ed3c170a88faba8ad6b5794",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "buffer_controls": {
+      "code": "buffer_store_dwordx4 v[44:47], v43, s[44:47], 0 offen nt; s_waitcnt vmcnt(0) lgkmcnt(0); buffer_load_dwordx4 v[48:51], v43, s[44:47], 0 offen sc0 nt; s_waitcnt vmcnt(0) lgkmcnt(0); buffer_store_dwordx2 v[46:47], v43, s[44:47], 0 offen nt; s_waitcnt vmcnt(0) lgkmcnt(0); buffer_load_dwordx4 v[52:55], v43, s[44:47], 0 offen sc0 nt sc1; s_waitcnt vmcnt(0) lgkmcnt(0); buffer_store_dword v47, v43, s[44:47], 0 offen nt; s_waitcnt vmcnt(0) lgkmcnt(0); buffer_load_dword v56, v43, s[44:47], 0 offen sc0 nt; s_waitcnt vmcnt(0) lgkmcnt(0); buffer_load_ushort v57, v43, s[44:47], 0 offen offset:2 sc0 nt; s_waitcnt vmcnt(0) lgkmcnt(0)",
+      "lanes": 512,
+      "outputs_sha256": "6ff1270fc8d8f4cafcfc1e694b528800d74d46f67f66a5466f5c4d5efe2efd55",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "buffer_atomic_add_f32": {
+      "code": "v_mbcnt_lo_u32_b32 v52, -1, 0; v_mbcnt_hi_u32_b32 v52, -1, v52; v_lshlrev_b32 v53, 2, v52; buffer_store_dword v40, v53, s[44:47], 0 offen; s_waitcnt vmcnt(0) lgkmcnt(0); buffer_atomic_add_f32 v41, v53, s[44:47], 0 offen; s_waitcnt vmcnt(0) lgkmcnt(0); buffer_load_dword v48, v53, s[44:47], 0 offen; s_waitcnt vmcnt(0) lgkmcnt(0)",
+      "lanes": 512,
+      "outputs_sha256": "9c1bf4190993721bd769e26f266b1ee98e73248e02a497f9c69f48e3d4d02ced",
+      "failure_count": 0,
+      "failures": [],
+      "denormal": {
+        "kept": 123,
+        "flushed": 0,
+        "other": 0
+      },
+      "compared_with_model": 0,
+      "left_to_device": 512
+    },
+    "v_pk_add_f32_negated": {
+      "code": "v_pk_add_f32 v[48:49], v[40:41], v[42:43] neg_lo:[0,1] neg_hi:[0,1]",
+      "lanes": 512,
+      "outputs_sha256": "c69d89dfac7dfb2a3f12f3228ca0814d424516a2e102efc90646b1665e6d711d",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_pk_add_f32_negated_select": {
+      "code": "v_pk_add_f32 v[48:49], v[40:41], v[42:43] op_sel_hi:[0,1] neg_lo:[0,1] neg_hi:[0,1]",
+      "lanes": 512,
+      "outputs_sha256": "bbcab67bb0d856809cf93b4418b0204c2fb51edd70909895a684a1802d94b105",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_pk_fma_f32_negated": {
+      "code": "v_pk_fma_f32 v[48:49], v[40:41], v[42:43], v[44:45] neg_lo:[0,0,1] neg_hi:[0,0,1]",
+      "lanes": 512,
+      "outputs_sha256": "ee8cd39b841d77d1d06a64b0c72bb7e2d543b1a3e0089819b2feabb0c9f92d27",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_pk_fma_f32_negated_select": {
+      "code": "v_pk_fma_f32 v[48:49], v[40:41], v[42:43], v[44:45] op_sel_hi:[0,1,1] neg_lo:[0,0,1] neg_hi:[0,0,1]",
+      "lanes": 512,
+      "outputs_sha256": "cc7e3d4877ca0e6e63af16535a40b682e84e30f37c97efa8d27d979a7c3824e7",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_add_dpp_row_bcast15": {
+      "code": "v_mov_b32 v48, v42; s_nop 1; v_add_f32_dpp v48, v40, v41 row_bcast:15 row_mask:0xf bank_mask:0xf bound_ctrl:1",
+      "lanes": 512,
+      "outputs_sha256": "6835055f726b20a3d1830d97249ae9b01e49e3825238665eac529cbd452914b7",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_add_dpp_row_bcast31": {
+      "code": "v_mov_b32 v48, v42; s_nop 1; v_add_f32_dpp v48, v40, v41 row_bcast:31 row_mask:0xf bank_mask:0xf bound_ctrl:1",
+      "lanes": 512,
+      "outputs_sha256": "64543a37e4d1f8f88ba2b0f000fe6a237839b7c7400d625d9666bac9deacc947",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_add_dpp_row_shr1": {
+      "code": "v_mov_b32 v48, v42; s_nop 1; v_add_f32_dpp v48, v40, v41 row_shr:1 row_mask:0xf bank_mask:0xf bound_ctrl:1",
+      "lanes": 512,
+      "outputs_sha256": "df048cc78c9ffd5160787982f949aac55cc297ecb17670a45319a0e129b148cf",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_add_dpp_row_shr8": {
+      "code": "v_mov_b32 v48, v42; s_nop 1; v_add_f32_dpp v48, v40, v41 row_shr:8 row_mask:0xf bank_mask:0xf bound_ctrl:1",
+      "lanes": 512,
+      "outputs_sha256": "6a847649ecd9d960efae9865404837f2ae7738c5f0cc786db8eaa5e5d034353e",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "sdwa_captured": {
+      "code": "v_add_u32_sdwa v48, v40, v41 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:DWORD src1_sel:WORD_0; v_lshlrev_b32_sdwa v49, v40, v41 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:DWORD src1_sel:WORD_0; v_lshrrev_b32_sdwa v50, v40, v41 dst_sel:BYTE_1 dst_unused:UNUSED_PAD src0_sel:DWORD src1_sel:DWORD; v_or_b32_sdwa v51, v40, v41 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:BYTE_0 src1_sel:DWORD; v_sub_u32_sdwa v52, v40, v41 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:WORD_0 src1_sel:DWORD; v_sub_u32_sdwa v53, v40, v41 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:DWORD src1_sel:WORD_0; v_xor_b32_sdwa v54, v40, v41 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:DWORD src1_sel:WORD_0",
+      "lanes": 512,
+      "outputs_sha256": "9254e439d75cab885113a021666c2084978607388b8c7d22ee71c3c778180808",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
     }
   },
   "failed_cases": [],
@@ -5785,10 +6015,11 @@
     "utc": "2026-12-31T13:08:17.500711+00:00"
   },
   "launch": {
-    "utc": "2026-12-31T13:07:06.837791+00:00",
+    "utc": "2026-12-31T17:06:53.574073+00:00",
     "target_id": "gfx942:sramecc+:xnack-",
     "dispatches": [
       {
+        "private_bytes": 0,
         "workgroups": [
           3,
           2,
@@ -5803,6 +6034,7 @@
         "failures": []
       },
       {
+        "private_bytes": 0,
         "workgroups": [
           2,
           3,
@@ -5817,6 +6049,7 @@
         "failures": []
       },
       {
+        "private_bytes": 0,
         "workgroups": [
           4,
           1,
@@ -5831,6 +6064,7 @@
         "failures": []
       },
       {
+        "private_bytes": 0,
         "workgroups": [
           2,
           2,
@@ -5845,6 +6079,7 @@
         "failures": []
       },
       {
+        "private_bytes": 0,
         "workgroups": [
           1,
           2,
@@ -5859,6 +6094,7 @@
         "failures": []
       },
       {
+        "private_bytes": 0,
         "workgroups": [
           5,
           1,
@@ -5873,6 +6109,7 @@
         "failures": []
       },
       {
+        "private_bytes": 0,
         "workgroups": [
           2,
           1,
@@ -5887,6 +6124,127 @@
         "failures": []
       },
       {
+        "private_bytes": 0,
+        "workgroups": [
+          2,
+          2,
+          2
+        ],
+        "work_items": [
+          3,
+          1,
+          43
+        ],
+        "waves": 24,
+        "failures": []
+      },
+      {
+        "private_bytes": 180,
+        "workgroups": [
+          3,
+          2,
+          2
+        ],
+        "work_items": [
+          100,
+          3,
+          2
+        ],
+        "waves": 120,
+        "failures": []
+      },
+      {
+        "private_bytes": 180,
+        "workgroups": [
+          2,
+          3,
+          5
+        ],
+        "work_items": [
+          7,
+          5,
+          3
+        ],
+        "waves": 60,
+        "failures": []
+      },
+      {
+        "private_bytes": 180,
+        "workgroups": [
+          4,
+          1,
+          1
+        ],
+        "work_items": [
+          64,
+          1,
+          1
+        ],
+        "waves": 4,
+        "failures": []
+      },
+      {
+        "private_bytes": 180,
+        "workgroups": [
+          2,
+          2,
+          1
+        ],
+        "work_items": [
+          1024,
+          1,
+          1
+        ],
+        "waves": 64,
+        "failures": []
+      },
+      {
+        "private_bytes": 180,
+        "workgroups": [
+          1,
+          2,
+          3
+        ],
+        "work_items": [
+          16,
+          16,
+          4
+        ],
+        "waves": 96,
+        "failures": []
+      },
+      {
+        "private_bytes": 180,
+        "workgroups": [
+          5,
+          1,
+          1
+        ],
+        "work_items": [
+          1,
+          1,
+          1
+        ],
+        "waves": 5,
+        "failures": []
+      },
+      {
+        "private_bytes": 180,
+        "workgroups": [
+          2,
+          1,
+          2
+        ],
+        "work_items": [
+          1,
+          65,
+          1
+        ],
+        "waves": 8,
+        "failures": []
+      },
+      {
+        "private_bytes": 180,
         "workgroups": [
           2,
           2,
@@ -5901,6 +6259,11 @@
         "failures": []
       }
     ],
+    "flat_scratch": {
+      "waves": 381,
+      "distinct": 234,
+      "aligned_to": 4096
+    },
     "mode_register": [
       "0x000003f0"
     ],

@@ -41,7 +41,7 @@ def fsrc (target : Target) (lane : Fin 64) (source : FSrc) : Word :=
   if source.negative then F32.negate target (R.vsrc lane source.source) else R.vsrc lane source.source
 
 def buffer? (resource : SReg) : Option Buffer :=
-  if (R.s (resource + 1)).extractLsb' 16 16 = 0 ∧ R.s (resource + 3) = 0x27000 then
+  if (R.s (resource + 1)).extractLsb' 16 16 = 0 ∧ rawFormat (R.s (resource + 3)) = true then
     some ⟨((R.s (resource + 1)).extractLsb' 0 16 ++ R.s resource).toNat,
       (R.s (resource + 2)).toNat⟩
   else none
@@ -289,12 +289,16 @@ namespace StraightLine
 variable {Group : Type} {waves : Nat} {P : Plan Group waves} {g : Group} {x : Point}
 
 theorem setAll_loadV {op : Pending} {memory : Space → Memory} (r : Regs) {reg : VReg}
-    (same : reg ∉ op.vregs) : (r.setAll (op.regWrites memory)).vgpr reg = r.vgpr reg :=
-  Regs.setAll_vgpr _ _ _ fun _ _ member => same (Pending.regWrites_dst member)
+    (calm : op.spills = []) (same : reg ∉ op.vregs) :
+    (r.setAll (op.writes memory)).vgpr reg = r.vgpr reg := by
+  rw [Pending.writes, calm, List.nil_append]
+  exact Regs.setAll_vgpr _ _ _ fun _ _ member => same (Pending.regWrites_dst member)
 
 theorem setAll_loadS {op : Pending} {memory : Space → Memory} (r : Regs) {reg : SReg}
-    (same : reg ∉ op.sregs) : (r.setAll (op.regWrites memory)).sgpr reg = r.sgpr reg :=
-  Regs.setAll_sgpr _ _ _ fun _ member => same (Pending.regWrites_dst member)
+    (calm : op.spills = []) (same : reg ∉ op.sregs) :
+    (r.setAll (op.writes memory)).sgpr reg = r.sgpr reg := by
+  rw [Pending.writes, calm, List.nil_append]
+  exact Regs.setAll_sgpr _ _ _ fun _ member => same (Pending.regWrites_dst member)
 
 theorem advance_vgpr_frame (step : Step) {reg : VReg} (straight : step.1.straight = true)
     (same : reg ∉ step.1.definedV) :
@@ -304,7 +308,7 @@ theorem advance_vgpr_frame (step : Step) {reg : VReg} (straight : step.1.straigh
   | bufferLoad count dst addr resource offset =>
     simp only [advance, Instr.effect]
     split <;> rename_i found <;> split at found <;> cases found
-    · exact setAll_loadV _ (by simpa [Pending.vregs, Instr.definedV, Instr.loadedV] using same)
+    · exact setAll_loadV _ rfl (by simpa [Pending.vregs, Instr.definedV, Instr.loadedV] using same)
     · rfl
   | bufferStore src addr resource offset =>
     simp only [advance, Instr.effect]
@@ -313,9 +317,9 @@ theorem advance_vgpr_frame (step : Step) {reg : VReg} (straight : step.1.straigh
   | dsWrite align addr words => simp only [advance, Instr.effect]; split <;> rename_i found <;>
       split at found <;> cases found <;> rfl
   | dsRead32 dst addr offset =>
-    exact setAll_loadV _ (by simpa [Pending.vregs, Instr.definedV, Instr.loadedV] using same)
+    exact setAll_loadV _ rfl (by simpa [Pending.vregs, Instr.definedV, Instr.loadedV] using same)
   | sload count dst base offset =>
-    exact setAll_loadV _ (by simp [Pending.vregs])
+    exact setAll_loadV _ rfl (by simp [Pending.vregs])
   | _ =>
     simp_all [Instr.straight, advance, Instr.effect, Instr.definedV, Instr.loadedV, Regs.setAll, Regs.set,
       writeS64, Function.update_of_ne]
@@ -328,7 +332,7 @@ theorem advance_sgpr_frame (step : Step) {reg : SReg} (straight : step.1.straigh
   | bufferLoad count dst addr resource offset =>
     simp only [advance, Instr.effect]
     split <;> rename_i found <;> split at found <;> cases found
-    · exact setAll_loadS _ (by simp [Pending.sregs])
+    · exact setAll_loadS _ rfl (by simp [Pending.sregs])
     · rfl
   | bufferStore src addr resource offset =>
     simp only [advance, Instr.effect]
@@ -336,9 +340,9 @@ theorem advance_sgpr_frame (step : Step) {reg : SReg} (straight : step.1.straigh
   | dsWrite64 => rfl
   | dsWrite align addr words => simp only [advance, Instr.effect]; split <;> rename_i found <;>
       split at found <;> cases found <;> rfl
-  | dsRead32 dst addr offset => exact setAll_loadS _ (by simp [Pending.sregs])
+  | dsRead32 dst addr offset => exact setAll_loadS _ rfl (by simp [Pending.sregs])
   | sload count dst base offset =>
-    exact setAll_loadS _ (by simpa [Pending.sregs, Instr.definedS, Instr.loadedS] using same)
+    exact setAll_loadS _ rfl (by simpa [Pending.sregs, Instr.definedS, Instr.loadedS] using same)
   | _ =>
     simp_all [Instr.straight, advance, Instr.effect, Instr.definedS, Instr.loadedS, Regs.setAll, Regs.set,
       writeS64, Function.update_of_ne]
@@ -346,14 +350,16 @@ theorem advance_sgpr_frame (step : Step) {reg : SReg} (straight : step.1.straigh
 theorem advance_scc_frame (step : Step) (straight : step.1.straight = true)
     (same : step.1.definesScc = false) :
     (advance P g x step).regs.scc = x.regs.scc := by
-  have load (op : Pending) (memory) (r : Regs) : (r.setAll (op.regWrites memory)).scc = r.scc :=
-    Regs.setAll_scc _ _ fun _ member => Pending.regWrites_dst member
+  have load (op : Pending) (memory) (r : Regs) (calm : op.spills = []) :
+      (r.setAll (op.writes memory)).scc = r.scc := by
+    rw [Pending.writes, calm, List.nil_append]
+    exact Regs.setAll_scc _ _ fun _ member => Pending.regWrites_dst member
   obtain ⟨instr, size⟩ := step
   cases instr with
   | bufferLoad | bufferStore | dsWrite =>
     simp only [advance, Instr.effect]
-    split <;> rename_i found <;> split at found <;> cases found <;> first | exact load .. | rfl
-  | sload | dsRead32 | dsWrite64 => exact load ..
+    split <;> rename_i found <;> split at found <;> cases found <;> first | exact load _ _ _ rfl | rfl
+  | sload | dsRead32 | dsWrite64 => exact load _ _ _ rfl
   | _ =>
     simp_all [Instr.straight, advance, Instr.effect, Instr.definesScc, Regs.setAll, Regs.set, writeS64]
 
@@ -370,14 +376,14 @@ theorem advance_lane (full : x.regs.Full) (step : Step) {reg : VReg}
     | none => simp only [advance, Instr.effect, Instr.laneValue, Regs.reads_buffer, found]; rfl
     | some buffer =>
       simp only [advance, Instr.effect, Instr.laneValue, Regs.reads_buffer, found,
-        Pending.regWrites]
+        Pending.writes, Pending.spills, Pending.regWrites, List.nil_append]
       rw [Regs.setAll_vload full _ _ _ k (by simpa using lt)]
       simp only [Regs.reads_lane, Regs.reads_memory, Fin.getElem_fin, Vector.getElem_map,
         List.getElem_map, List.getElem_range, Vector.getElem_ofFn, Nat.add_sub_cancel_left]
   | dsRead32 dst addr offset =>
     simp only [Instr.definedV, Instr.loadedV, List.mem_map, List.mem_range] at writes
     obtain ⟨k, lt, rfl⟩ := writes
-    simp only [advance, Instr.effect, Instr.laneValue, Pending.regWrites]
+    simp only [advance, Instr.effect, Instr.laneValue, Pending.writes, Pending.spills, Pending.regWrites, List.nil_append]
     rw [Regs.setAll_vload full _ _ _ k (by simpa using lt)]
     simp only [Regs.reads_lane, Regs.reads_memory, Fin.getElem_fin, Vector.getElem_map,
       List.getElem_singleton, Vector.getElem_ofFn, Option.map_some, Option.getD_some]
@@ -456,7 +462,7 @@ theorem advance_sgpr (full : x.regs.Full) (step : Step) {reg : SReg}
   | sload count dst base offset =>
     simp only [Instr.definedS, Instr.loadedS, List.mem_map, List.mem_range] at writes
     obtain ⟨k, lt, rfl⟩ := writes
-    simp only [advance, Instr.effect, Instr.scalarValue, Pending.regWrites]
+    simp only [advance, Instr.effect, Instr.scalarValue, Pending.writes, Pending.spills, Pending.regWrites, List.nil_append]
     rw [Regs.setAll_sload _ _ _ k (by simpa using lt)]
     simp [Regs.reads]
   | readfirstlane dst src =>

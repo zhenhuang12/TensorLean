@@ -237,7 +237,7 @@ def closed (log : Log (Option Nat)) : Event → Bool
     | _, _ => false
   | .check (.raw word1 word3) => match value? log word1, value? log word3 with
     | some word1, some word3 => (Lanes.lane word1 0 / 2 ^ 16).beq 0 &&
-        (Lanes.lane word3 0).beq 0x27000
+        rawFormat (BitVec.ofNat 32 (Lanes.lane word3 0))
     | _, _ => false
   | .check (.aligned low high offset delta align) =>
     match value? log low, value? log high, value? log offset with

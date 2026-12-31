@@ -129,18 +129,52 @@ theorem timely_access (h : timely G bounds events = true) {interval : Nat} {op :
   exact ⟨bound, entry.2, fun id member => blt_iff.mp (List.all_eq_true.mp small id member)⟩
 
 theorem timely_plain (h : timely G bounds events = true) :
-    ∀ event ∈ events, match event with | .update .. | .readback .. | .unwaited _ => False | _ => True := by
+    ∀ event ∈ events, match event with | .update .. | .readback .. => False | _ => True := by
   intro event member
   rw [timely, Bool.and_eq_true, Bool.and_eq_true] at h
   have := List.all_eq_true.mp h.2.2 _ member
   cases event <;> simp_all
 
+theorem timely_unwaited (h : timely G bounds events = true) {pc interval : Nat} {older : Bool}
+    {ops : List SymOp} (member : Event.unwaited pc interval older ops ∈ events) :
+    older = false ∧ ∀ op ∈ ops, op.isLoad = true ∧
+      ∃ bound, G.settledBy interval bound = true ∧ ∀ id ∈ op.ids, id < bound := by
+  rw [timely, Bool.and_eq_true, Bool.and_eq_true] at h
+  have listed := List.all_eq_true.mp h.2.2 _ member
+  simp only [Bool.and_eq_true, Bool.not_eq_true', List.all_eq_true, Option.any_eq_true] at listed
+  refine ⟨listed.1, fun op inside => ?_⟩
+  obtain ⟨load, bound, at_, small⟩ := listed.2 op inside
+  have entry := List.all_eq_true.mp h.1 (bound, interval) (List.mem_zipIdx_iff_getElem?.mpr at_)
+  rw [Bool.and_eq_true] at entry
+  exact ⟨load, bound, entry.2, fun id member => blt_iff.mp (small id member)⟩
+
+/-- An operation that uses nodes settled by an interval denotes the same in both environments. -/
+theorem denote_settled {env env' : Env} (wf : G.Wf) {interval : Nat} (same : env.SameUntil interval env')
+    {op : SymOp} (h : ∃ bound, G.settledBy interval bound = true ∧ ∀ id ∈ op.ids, id < bound) :
+    op.denote env G = op.denote env' G :=
+  SymOp.denote_env fun id used => Graph.value_settled same wf h.choose_spec.1 id (h.choose_spec.2 id used)
+
+theorem SymOp.denote_stores {env : Env} {op : SymOp} (load : op.isLoad = true) :
+    (op.denote env G).stores .lds = [] := by
+  cases op <;> first | rfl | cases load
+
 /-- Every plain access denotes the same operation in both environments. -/
 theorem access_env {env env' : Env} (wf : G.Wf) (h : timely G bounds events = true) {interval : Nat}
     (same : env.SameUntil interval env') {op : SymOp} (member : .access interval op ∈ events) :
     op.denote env G = op.denote env' G := by
-  obtain ⟨_, bound, settled, small⟩ := timely_access h member
-  exact SymOp.denote_env fun id used => Graph.value_settled same wf settled id (small id used)
+  exact denote_settled wf same (timely_access h member).2
+
+/-- No symbolic operation loads from global memory into LDS. -/
+theorem SymOp.denote_puts (op : SymOp) (env : Env) (G : Graph) (global : Memory) :
+    (op.denote env G).puts global .lds = (op.denote env G).stores .lds := by
+  cases op <;> rfl
+
+/-- A symbolic operation covers the bytes that its stores cover. -/
+theorem storesAt_denote {op : SymOp} {env : Env} {G : Graph} {space : Space} {byte : Nat} :
+    (op.denote env G).StoresAt space byte ↔ ∃ entry ∈ entriesOf (op.denote env G) space, At entry byte := by
+  have same : (op.denote env G).placed space = (op.denote env G).stores space := by cases op <;> rfl
+  rw [Pending.StoresAt, same]
+  simp [entriesOf, At]
 
 theorem SymOp.denote_plain {env : Env} {op : SymOp} (plain : op.adds = false) :
     (op.denote env G).isLate = false := by
@@ -173,7 +207,7 @@ theorem mem_operations {env : Env} (h : timely G bounds events = true) {entry : 
     | access interval op => exact ⟨interval, op, member, Option.some.inj eq⟩
     | update => exact plain.elim
     | readback => exact plain.elim
-    | unwaited => exact plain.elim
+    | unwaited => cases eq
     | check => cases eq
     | decided => cases eq
   · rintro ⟨interval, op, member, eq⟩
@@ -217,7 +251,7 @@ theorem ldsStoresIn_congr {env env' : Env} (wf : G.Wf) (h : timely G bounds even
         · rw [ite_eq_right (by dsimp only; omega), ite_eq_right (by dsimp only; omega)]
       | update => exact plain.elim
       | readback => exact plain.elim
-      | unwaited => exact plain.elim
+      | unwaited => rfl
       | check => rfl
       | decided => rfl
   exact each events (List.Subset.refl _)
@@ -325,7 +359,13 @@ theorem grid_of_runs [Fintype Group] [DecidableEq Group] {program : Program} {ac
       rw [value_env (wf g) (time g) (same g i _)]
       exact ok
     | update => exact ok.elim
-    | unwaited => exact ok.elim
+    | unwaited pc interval older ops =>
+      obtain ⟨fresh, loads⟩ := timely_unwaited (time g) member
+      refine ⟨fresh, fun op listed => ?_⟩
+      obtain ⟨load, at_⟩ := loads op listed
+      rw [show (env g i).start + interval = interval from Nat.zero_add _,
+        denote_settled (wf g) (same g i interval) at_]
+      exact Stores.carries (ok op listed) (SymOp.denote_stores load) (by cases op <;> first | rfl | cases load)
     | readback => exact ok.elim
   choose before silent reaches using enter.reaches
   refine grid_sound (P := P)
@@ -381,7 +421,7 @@ theorem Entered.at_once {program : Program} {access : Access} {start : Machine G
   reaches g i := by
     refine ⟨[], by simp, fun x h => ⟨0, x, .nil, ?_⟩⟩
     have eq : (start.wave g i).pc = pc := by rw [wave g i]
-    refine ⟨?_, h.pc.trans eq, h.interval, h.vm, h.lgkm, h.vm_global, h.finished,
+    refine ⟨?_, h.pc.trans eq, h.interval, h.vm.continues rfl, h.lgkm.continues rfl, h.vm_global, h.finished,
       fun entry member => absurd member List.not_mem_nil⟩
     rw [h.regs.eq_values]
     exact launch_describes (env := launchEnv P start g i) known (holds g i)

@@ -117,22 +117,22 @@ theorem once_sound {G : Graph} {waves bytes : Nat} {bounds : List Nat} {places :
     · intro a first b second same byte storesB storesA
       have plain := timely_plain time _ here
       cases event with
-      | update | readback | unwaited => exact plain.elim
-      | check | decided => cases first
+      | update | readback => exact plain.elim
+      | check | decided | unwaited => cases first
       | access interval op =>
         obtain rfl := List.mem_singleton.mp first
         obtain ⟨other, listed, eq⟩ := List.mem_filterMap.mp second
         have there := sub (List.mem_cons_of_mem _ listed)
         have plain' := timely_plain time _ there
         cases other with
-        | update | readback | unwaited => exact plain'.elim
-        | check | decided => cases eq
+        | update | readback => exact plain'.elim
+        | check | decided | unwaited => cases eq
         | access interval' op' =>
           obtain rfl := Option.some.inj eq
           dsimp only at same storesA storesB
           obtain rfl : interval = interval' := by omega
-          obtain ⟨entryA, memberA, coversA⟩ := storesAt_iff.mp storesA
-          obtain ⟨entryB, memberB, coversB⟩ := storesAt_iff.mp storesB
+          obtain ⟨entryA, memberA, coversA⟩ := storesAt_denote.mp storesA
+          obtain ⟨entryB, memberB, coversB⟩ := storesAt_denote.mp storesB
           by_cases zero : interval = 0
           swap
           · rw [spared_entries spares here zero] at memberA

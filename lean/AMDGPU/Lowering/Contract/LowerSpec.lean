@@ -78,16 +78,17 @@ def DerefExpected : Prop :=
     deref memory (some (.int k) : Option (SrcValue ℚ)) = none ∧
     deref memory (none : Option (SrcValue ℚ)) = none
 
-/-- Exact memory returns the stored real in its own format and otherwise the bytes. -/
+/-- Exact memory returns the stored real in its own format and nothing in another. A float that has no
+exact value, and every value of another type, is read from the bytes. -/
 def ExactMemoryExpected : Prop :=
-  ∀ (memory : ExactMemory ℝ) (address : ℕ) (x : ExtReal ℝ),
-    (memory.exact address = some (.fp32, x) →
-      MemRead.load memory address (.float .fp32) = some (SrcValue.real x) ∧
-      (MemRead.load memory address (.float .bf16) : Option (SrcValue ℝ)) = none) ∧
-    (memory.exact address = none → (MemRead.load memory address (.float .fp32) : Option (SrcValue ℝ)) =
-      MemRead.load memory.bytes address (.float .fp32)) ∧
-    (MemRead.load memory address (.int .w32 true) : Option (SrcValue ℝ)) =
-      MemRead.load memory.bytes address (.int .w32 true)
+  ∀ (memory : ExactMemory ℝ) (address : ℕ),
+    (∀ (stored : FloatFormat) (x : ExtReal ℝ), memory.exact address = some (stored, x) →
+      MemRead.load memory address (.float stored) = some (SrcValue.real x) ∧
+      ∀ format ≠ stored,
+        (MemRead.load memory address (.float format) : Option (SrcValue ℝ)) = none) ∧
+    ∀ type : SrcType, memory.exact address = none ∨ (∀ format, type ≠ .float format) →
+      (MemRead.load memory address type : Option (SrcValue ℝ)) =
+        MemRead.load memory.bytes address type
 
 /-! ### Expressions -/
 

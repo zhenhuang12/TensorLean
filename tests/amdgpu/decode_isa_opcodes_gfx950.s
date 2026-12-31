@@ -19,3 +19,4 @@ v_mfma_scale_f32_16x16x128_f8f6f4 v[32:35], a[120:127], a[24:31], v[32:35], v175
 v_mfma_scale_f32_32x32x64_f8f6f4 a[0:15], v[24:31], a[16:23], 0, v51, v52 cbsz:1 blgp:1
 buffer_atomic_pk_add_bf16 v3, v4, s[4:7], 4 offen
 v_mfma_f32_32x32x64_f8f6f4 v[0:15], v[16:23], v[0:7], 0
+buffer_load_dwordx4 v3, s[4:7], s9 offen lds

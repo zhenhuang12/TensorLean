@@ -165,7 +165,7 @@ theorem valid (c : Fin 2) : (plan c).ValidWith cells program access start (path 
   finished _ _ := rfl
   barriers _ _ := Nat.le_refl _
   stale_start _ _ _ _ h := h
-  reads_apart _ _ _ _ _ _ := ⟨rfl, rfl⟩
+  reads_apart _ _ _ _ _ _ := .inl ⟨rfl, rfl, rfl⟩
   stores_apart _ _ _ _ _ _ := rfl
   cells_apart _ shared := absurd rfl shared
   cells_covered _ shared := absurd rfl shared

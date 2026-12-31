@@ -393,10 +393,17 @@ structure Buffer where
   base : Nat
   records : Nat
 
+/-- Loads, stores and atomic operations of whole words, halves and bytes take the format from the opcode and
+return the components in order, so the number format and the component selection in the lower 15 bits of the
+last word have no effect. The data format in the next 4 bits may be anything but 0, which marks an unbound
+resource. No field above them is set (CDNA3 and CDNA4 ISA, sections 9.1.4 and 9.1.8). -/
+def rawFormat (word3 : Word) : Bool :=
+  Nat.blt 0 (word3.toNat / 2 ^ 15) && Nat.blt (word3.toNat / 2 ^ 15) 16
+
 def Regs.buffer? (r : Regs) (resource : SReg) : Option Buffer :=
   let word1 := r.sgpr (resource + 1)
   let word3 := r.sgpr (resource + 3)
-  if word1.extractLsb' 16 16 = 0 ∧ word3 = 0x27000 then
+  if word1.extractLsb' 16 16 = 0 ∧ rawFormat word3 = true then
     some ⟨(word1.extractLsb' 0 16 ++ r.sgpr resource).toNat, (r.sgpr (resource + 2)).toNat⟩
   else none
 
@@ -621,7 +628,8 @@ structure Transfer where
 active or not. -/
 def Instr.transfer? (instr : Instr) (r : Regs) : Option Transfer :=
   match instr with
-  | .ldsLoad target count addr resource => (r.locate (.buffer addr resource 0)).map fun location =>
+  | .ldsLoad target count addr resource base =>
+    (r.locate (.bufferBase target addr resource base 0)).map fun location =>
     let bits := match target with | .gfx942 => 16 | .gfx950 => 18
     let start := (r.sgpr m0Reg).toNat % 2 ^ bits / 4 * 4
     { mask := r.exec
@@ -688,7 +696,8 @@ inductive Pending where
   | rmw (space : Space) (kind : Rmw) (writes : List (Nat × Word))
   /-- An atomic operation that returns the old value or depends on the order of its lanes. -/
   | lanewise (op : Atomic)
-  /-- Known values that arrive later, one register each. -/
+  /-- Known values that arrive later, one register each. With `dst` in scratch memory it is a scratch
+  store, whose values are `spills`. -/
   | deliver (dst : VReg) (mask : Lanes Bool) (values : List (Lanes Word))
 
 namespace Pending
@@ -706,6 +715,16 @@ def transposed (memory : Memory) (addresses : Lanes Nat)
     let half (index : Fin 4) : Half :=
       item memory addresses[(source lane index).1] (source lane index).2
     if upperWord then half 3 ++ half 2 else half 1 ++ half 0
+
+/-- What a scratch store writes when it is issued. The hardware returns vector memory operations of a
+wave in the order they were issued, "including mixing reads and writes" (CDNA3 and CDNA4 ISA, section
+4.4, `VM_CNT`), and nobody but the lane sees its scratch memory (section 10.7). So a later scratch
+load gets the value of every earlier store, waited for or not, and scratch memory can change in
+program order. The store still counts in `VM_CNT` until it completes. -/
+def spills : Pending → List RegWrite
+  | .deliver dst mask values =>
+    if scratchReg ≤ dst then values.zipIdx.map fun entry => .v (dst + entry.2) mask entry.1 else []
+  | _ => []
 
 /-- Register writes of the completed operation, given the memory it reads. -/
 def regWrites (memory : Space → Memory) : Pending → List RegWrite
@@ -725,7 +744,11 @@ def regWrites (memory : Space → Memory) : Pending → List RegWrite
       .v (dst + 1) allLanes (transposed (memory .lds) addresses source true)]
   | .bload load => [.v load.dst allLanes (load.register (memory .lds) false),
       .v (load.dst + 1) allLanes (load.register (memory .lds) true)]
-  | .deliver dst mask values => values.zipIdx.map fun entry => .v (dst + entry.2) mask entry.1
+  | .deliver dst mask values =>
+    if scratchReg ≤ dst then [] else values.zipIdx.map fun entry => .v (dst + entry.2) mask entry.1
+
+/-- All registers the operation writes, at issue and at completion. -/
+def writes (op : Pending) (memory : Space → Memory) : List RegWrite := op.spills ++ op.regWrites memory
 
 /-- Words read by active lanes. -/
 def reads : Pending → List (Space × Nat)
@@ -757,12 +780,14 @@ def stores (space : Space) : Pending → List (Nat × Word)
   | .store target writes | .nstore target _ writes => if target = space then writes else []
   | _ => []
 
+/-- Vector registers the operation writes when it completes. -/
 def vregs : Pending → List VReg
   | .vload _ dst _ addresses => (List.range addresses.length).map (dst + ·)
   | .nload _ _ dst _ _ _ => [dst]
   | .tload dst _ _ => [dst, dst + 1]
   | .bload load => [load.dst, load.dst + 1]
-  | .deliver dst _ values => (List.range values.length).map (dst + ·)
+  | .deliver dst _ values =>
+    if scratchReg ≤ dst then [] else (List.range values.length).map (dst + ·)
   | .lanewise op => op.destinations
   | _ => []
 
@@ -1119,8 +1144,7 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
     .memory .lgkm (.deliver dst r.exec [Vector.ofFn fun lane =>
       let source := Fin.ofNat 64 (((r.vgpr addr)[lane].toNat + offset) / 4)
       if r.exec[source] then (r.vgpr src)[source] else 0])
-  -- Both scratch operations count in `VM_CNT` until they complete (section 4.4). Only their own lane
-  -- sees the memory, so a store delivers its data to the scratch registers.
+  -- Both scratch operations count in `VM_CNT` until they complete (section 4.4).
   | .scratchLoad count dst slot =>
     .memory .vm (.deliver dst r.exec ((List.range count).map (r.block (scratchReg + slot) count)))
   | .scratchStore count src slot =>

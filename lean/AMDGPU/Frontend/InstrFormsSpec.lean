@@ -36,13 +36,18 @@ the counter and no value of the field waits. -/
 def ExportCount (words : List Nat) (bit : Nat) : Prop :=
   words.headD 0 / 2 ^ 16 = 0xbf8c ∧ bit ∈ [4, 5, 6]
 
+/-- The priority in `s_setprio` has no effect on registers or memory. With bit 16 changed the instruction is
+`s_sleep`, which has none either. -/
+def Priority (words : List Nat) (bit : Nat) : Prop := words.headD 0 / 2 ^ 16 = 0xbf8f ∧ bit ∈ [0, 1, 16]
+
 /-- The bits without a meaning for the machine. -/
-def NoEffect (words : List Nat) (bit : Nat) : Prop := CacheControl words bit ∨ ExportCount words bit
+def NoEffect (words : List Nat) (bit : Nat) : Prop :=
+  CacheControl words bit ∨ ExportCount words bit ∨ Priority words bit
 
 instance (words : List Nat) (bit : Nat) : Decidable (NoEffect words bit) := by
-  unfold NoEffect ExportCount; infer_instance
+  unfold NoEffect ExportCount Priority; infer_instance
 
-/-- No bit is ignored but the cache controls and the export count. An encoding with one other changed bit is rejected or is
+/-- No bit is ignored but the cache controls, the export count and the wave priority. An encoding with one other changed bit is rejected or is
 another instruction. -/
 def ChangedBitExpected : Prop :=
   ∀ part ∈ captured ++ assembled, ∀ form ∈ part, ∀ bit < 32 * form.2.1.length,
