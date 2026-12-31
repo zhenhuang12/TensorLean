@@ -44,6 +44,7 @@ inductive Agent (Group : Type) (waves : Nat) where
   /-- Completes the LDS or scalar memory operation at a position of the queue. -/
   | lgkm (g : Group) (i : Fin waves) (position : Nat)
   | barrier (g : Group)
+  deriving DecidableEq
 
 def Agent.Acts (program : Program) (m m' : Machine Group waves) : Agent Group waves → Prop
   | .issue g i => ∃ w, Issue program (m.wave g i) w ∧ m' = m.setWave g i w

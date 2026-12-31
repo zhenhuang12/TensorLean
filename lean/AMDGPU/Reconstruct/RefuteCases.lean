@@ -85,4 +85,16 @@ example : ∃ m, ({ launch 2 with wave := fun _ i => { regs, pc := i } } : Machi
 /-- It does not open while a wave still runs. -/
 example : (launch 2).run? (code [.barrier, .endpgm]) [.issue () 0, .barrier ()] = none := rfl
 
+/-- A DPP move that follows the write of its source too soon refutes a certificate, although the
+machine finishes. -/
+example : ¬∃ final bound, (launch 1).Certified .gfx950
+    (code [.pk2 .add 2 2 4, .movDpp 4 2 .rowHalfMirror, .endpgm]) access final bound ∧ True :=
+  certificate_refutation_expected Unit 1 _ _ _ (fun _ => True) _ _
+    [.issue () 0, .issue () 0, .issue () 0] rfl (.inr ⟨(), 0, rfl⟩)
+
+/-- Two words from address 8 on, and the bytes before them. -/
+example : let memory := Memory.array (fun _ => 0) 8 [5, 7]
+    memory.read 8 = 5 ∧ memory.read 12 = 7 ∧ memory.read 4 = 0 := by
+  decide
+
 end AMDGPU.Machine.Cases

@@ -5,6 +5,16 @@ import AMDGPU.Reconstruct.Sums
 
 namespace AMDGPU
 
+/-- An operation leaves the bytes it does not write. -/
+theorem Pending.land_apart {op : Pending} {space : Space} {order : List (Nat × Word)}
+    (perm : order.Perm (op.written space)) (memory : Memory) {byte : Nat}
+    (apart : ¬op.WritesAt space byte) : op.land memory order byte = memory byte := by
+  have outside : ∀ entry ∈ order, ¬(entry.1 ≤ byte ∧ byte < entry.1 + 4) :=
+    fun entry member inside => apart ⟨entry, perm.subset member, inside⟩
+  cases op with
+  | rmw => exact Memory.updates_apart _ _ _ _ outside
+  | _ => exact Memory.writes_apart _ _ _ outside
+
 namespace Machine
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat} {program : Program} {access : Access}
@@ -70,19 +80,14 @@ theorem Allows.frame {m : Machine Group waves} {g : Group} {op : Pending} {resul
     (chosen : m.Allows g op result) (allowed : op.Allowed access) (memory : Memory) (byte : Nat) :
     (¬access.writable byte → op.land memory (result.order .global) byte = memory byte) ∧
       (access.ldsBytes ≤ byte → op.land memory (result.order .lds) byte = memory byte) := by
-  have apart : ∀ space, (∀ entry ∈ op.written space, ¬(entry.1 ≤ byte ∧ byte < entry.1 + 4)) →
-      op.land memory (result.order space) byte = memory byte := by
-    intro space outside
-    have inside := fun entry (member : entry ∈ result.order space) =>
-      outside entry ((chosen.order space).subset member)
-    cases op with
-    | rmw => exact Memory.updates_apart _ _ _ _ inside
-    | _ => exact Memory.writes_apart _ _ _ inside
   constructor
-  · refine fun denied => apart _ fun entry member ⟨low, high⟩ => denied ?_
+  · refine fun denied => Pending.land_apart (chosen.order _) _ ?_
+    rintro ⟨entry, member, low, high⟩
+    refine denied ?_
     have := (allowed.2.1 entry member).2 (byte - entry.1) (by omega)
     rwa [Nat.add_sub_cancel' low] at this
-  · refine fun past => apart _ fun entry member ⟨low, high⟩ => ?_
+  · refine fun past => Pending.land_apart (chosen.order _) _ ?_
+    rintro ⟨entry, member, low, high⟩
     have := (allowed.2.2 entry member).2
     omega
 
@@ -121,6 +126,44 @@ theorem frame_expected : FrameExpected := by
   refine ⟨fun byte denied => ⟨(keeps m reachable).1 byte denied, ?_⟩, (keeps m reachable).2⟩
   rw [← correct.result last later done]
   exact (keeps last later).1 byte denied
+
+theorem changed_expected : ChangedExpected := by
+  intro Group _ waves program start m reachable g space byte
+  induction reachable with
+  | start => exact fun changed => absurd rfl changed
+  | @step m m' before step ih =>
+    intro changed
+    by_cases same : m'.memory g space byte = m.memory g space byte
+    · exact ih (same ▸ changed)
+    have wrote : ∀ {h i op rest result}, op ∈ (m.wave h i).outstanding → m.Allows h op result →
+        m' = m.complete h i op rest result → ∃ before, Reachable program start before ∧
+          ∃ h i, (space = .lds → h = g) ∧ ∃ op ∈ (before.wave h i).outstanding,
+            op.WritesAt space byte := by
+      rintro h i op rest result member chosen rfl
+      cases space with
+      | global =>
+        refine ⟨m, before, h, i, nofun, op, member, ?_⟩
+        by_contra apart
+        exact same (Pending.land_apart (chosen.order .global) m.global apart)
+      | lds =>
+        by_cases group : g = h
+        · subst group
+          refine ⟨m, before, g, i, fun _ => rfl, op, member, ?_⟩
+          by_contra apart
+          refine same ((congrFun (Function.update_self ..) byte).trans ?_)
+          exact Pending.land_apart (chosen.order .lds) (m.lds g) apart
+        · exact absurd (congrFun (Function.update_of_ne group ..) byte) same
+    cases step with
+    | issue | release => exact absurd (by cases space <;> rfl) same
+    | completeVm h i head chosen => exact wrote (by simp [Wave.outstanding, head]) chosen rfl
+    | completeLgkm h i split _ chosen => exact wrote (by simp [Wave.outstanding, split]) chosen rfl
+
+theorem post_expected : PostExpected := by
+  intro Group _ waves program access start final bound post correct
+  have ends := correct.finishes .start
+  refine ⟨ends, fun holds m reached done => correct.result m reached done ▸ holds, fun all => ?_⟩
+  obtain ⟨last, reached, done⟩ := ends
+  exact correct.result last reached done ▸ all last reached done
 
 theorem final_unique_expected : FinalUniqueExpected := by
   intro Group _ waves program access start first second bound bound' one two

@@ -1,19 +1,10 @@
 import AMDGPU.Reconstruct.SequentialSpec
+import AMDGPU.Reconstruct.Frame
 import AMDGPU.Reconstruct.Schedule
 
 /-! Launches with a valid plan run as on coherent memory. -/
 
 namespace AMDGPU
-
-/-- An operation leaves the bytes it does not write. -/
-theorem Pending.land_apart {op : Pending} {space : Space} {order : List (Nat × Word)}
-    (perm : order.Perm (op.written space)) (memory : Memory) {byte : Nat}
-    (apart : ¬op.WritesAt space byte) : op.land memory order byte = memory byte := by
-  have outside : ∀ entry ∈ order, ¬(entry.1 ≤ byte ∧ byte < entry.1 + 4) :=
-    fun entry member inside => apart ⟨entry, perm.subset member, inside⟩
-  cases op with
-  | rmw => exact Memory.updates_apart _ _ _ _ outside
-  | _ => exact Memory.writes_apart _ _ _ outside
 
 namespace Plan
 

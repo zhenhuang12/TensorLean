@@ -1,4 +1,5 @@
 import AMDGPU.Reconstruct.RefuteSpec
+import AMDGPU.Reconstruct.Sums
 import AMDGPU.Semantics.MachineBehaviour
 
 /-! Concrete schedules refute correctness. -/
@@ -112,5 +113,110 @@ theorem cycle_expected : CycleExpected := by
   obtain ⟨count, low, steps⟩ := this (bound + 1)
   have := correct.steps_le steps
   omega
+
+theorem act?_acts {m m' : Machine Group waves} {agent : Agent Group waves}
+    (h : m.act? program agent = some m') : agent.Acts program m m' := by
+  cases agent with
+  | issue g i =>
+    obtain ⟨w, issued, rfl⟩ := Option.map_eq_some_iff.mp h
+    exact ⟨w, issue?_sound issued, rfl⟩
+  | vm g i =>
+    simp only [act?] at h
+    split at h
+    · cases h; exact ⟨_, _, _, ‹_›, m.allows_coherent g _, rfl⟩
+    · cases h
+  | lgkm g i position =>
+    simp only [act?] at h
+    split at h
+    · rename_i op after found
+      split at h
+      · rename_i first
+        cases h
+        have small : position < (m.wave g i).lgkm.length := by
+          by_contra large
+          rw [List.drop_eq_nil_of_le (Nat.le_of_not_lt large)] at found
+          cases found
+        refine ⟨_, op, after, _, List.length_take_of_le small.le, ?_, first,
+          m.allows_coherent g op, rfl⟩
+        rw [← found, List.take_append_drop]
+      · cases h
+    · cases h
+  | barrier g =>
+    simp only [act?] at h
+    split at h
+    · rename_i ready; cases h; exact ⟨ready.1, ready.2, rfl⟩
+    · cases h
+
+theorem Issue.fetched {w w' : Wave} (issue : Issue program w w') :
+    ∃ instr size, program w.pc = some (instr, size) := by
+  cases issue <;> exact ⟨_, _, ‹program w.pc = _›⟩
+
+theorem issuedBy_expected : IssuedByExpected := by
+  intro Group _ waves program start m schedule g i run
+  suffices ∀ (middle : Machine Group waves) list, start.Issued program g i list middle →
+      middle.run? program schedule = some m →
+      start.Issued program g i (list ++ middle.issuedBy program g i schedule) m from
+    this start [] .start run
+  clear run
+  induction schedule with
+  | nil => intro middle list issued run; cases run; simpa [issuedBy] using issued
+  | cons agent rest ih =>
+    intro middle list issued run
+    obtain ⟨next, acts, later⟩ := Option.bind_eq_some_iff.mp run
+    have step := act?_acts acts
+    simp only [issuedBy, acts, Option.map_some, Option.getD_some]
+    split
+    · rename_i same
+      subst same
+      obtain ⟨w, issue, -⟩ := step
+      obtain ⟨instr, size, fetch⟩ := issue.fetched
+      simp only [fetch, Option.map_some, Option.toList_some, ← List.append_assoc]
+      exact ih next _ (.issue issued fetch (act?_acts acts)) later
+    · exact ih next list (.other issued step ‹_›) later
+
+theorem certificate_refutation_expected : CertificateRefutationExpected := by
+  rintro Group _ waves target program access post start m schedule run wrong
+    ⟨final, bound, certified, meets⟩
+  rcases wrong with violation | ⟨g, i, close⟩
+  · exact refutation_expected _ _ _ _ _ _ _ _ run violation ⟨final, bound, certified.correct, meets⟩
+  · have := certified.spaced g i _ m (issuedBy_expected _ _ _ _ _ _ _ _ run)
+    rw [close] at this
+    cases this
+
+theorem words_expected : WordsExpected := by
+  intro memory list
+  induction list generalizing memory with
+  | nil => exact fun _ => ⟨nofun, fun _ _ => rfl⟩
+  | cons entry list ih =>
+    intro apart
+    obtain ⟨first, apart⟩ := List.pairwise_cons.mp apart
+    obtain ⟨inside, outside⟩ := ih (memory.write entry.1 entry.2) apart
+    refine ⟨fun other member => ?_, fun byte away => ?_⟩
+    · rcases List.mem_cons.mp member with rfl | member
+      · refine (Memory.read_congr fun k small => outside _ fun later member => ?_).trans
+          (Memory.read_write memory other.1 other.2)
+        have := first later member
+        omega
+      · exact inside other member
+    · refine (outside byte fun later member => away later (by simp [member])).trans ?_
+      have := away entry (by simp)
+      exact Memory.write_apart _ _ _ _ (by omega)
+
+theorem array_expected : ArrayExpected := by
+  intro memory base values
+  have apart : (values.zipIdx.map fun entry => (base + 4 * entry.2, entry.1)).Pairwise
+      (fun a b => a.1 + 4 ≤ b.1 ∨ b.1 + 4 ≤ a.1) := by
+    rw [List.pairwise_iff_getElem]
+    intro i j small small' less
+    simp only [List.getElem_map, List.getElem_zipIdx]
+    omega
+  obtain ⟨inside, outside⟩ := words_expected memory _ apart
+  refine ⟨fun k small => ?_, fun byte away => outside byte fun entry member => ?_⟩
+  · refine inside (base + 4 * k, values[k]) (List.mem_map.mpr ⟨(values[k], k), ?_, rfl⟩)
+    exact List.mem_zipIdx_iff_getElem?.mpr (List.getElem?_eq_getElem small)
+  · obtain ⟨source, inside, rfl⟩ := List.mem_map.mp member
+    have := List.snd_lt_of_mem_zipIdx inside
+    dsimp only
+    omega
 
 end AMDGPU.Machine
