@@ -24,6 +24,8 @@ structure Shape where
   oneB : Bool
   oneH : Bool
   oneLongest : Bool
+  /-- 16 divides `max_seqlen_q` of a dense batch, so 16 consecutive rows have the same mask. -/
+  blocks : Bool
   /-- Number of argument dwords that the firmware may preload, as the descriptor has it. -/
   preloaded : Nat
   deriving Repr
@@ -90,6 +92,10 @@ def mask (m : Nat) : Guard :=
   .less (s.row m) (if s.varlen then Affine.add ⟨0, [(qEnd, 1)]⟩ ⟨0, [(qStart, 2 ^ 32 - 1)]⟩
     else if s.oneLongest then ⟨1, []⟩ else ⟨0, [(s.longest, 1)]⟩)
 
+/-- Whether a guard says that row `m` is active. -/
+def guards (guard : Guard) (m : Nat) : Bool :=
+  guard = s.mask m || (s.blocks && (List.range 16).any fun k => guard = s.mask (m / 16 * 16 + k))
+
 /-- Byte offset of element `d` of the row. The strides are three arguments from `first` on. -/
 def input (first m d : Nat) : Affine :=
   let index := ((times ⟨0, [(group 1, 1)]⟩ ⟨0, [(first, 1)]⟩).add
@@ -102,8 +108,8 @@ def delta (m : Nat) : Affine :=
     (s.packedRow m)).scale 4).tidy
 
 /-- An access of `size` bytes `extra` bytes after a masked offset, as row and first element. The row is
-the constant of the guard, and the element what is left of the offset. A lane that never accesses
-memory has none. -/
+the coefficient of the row stride, and the element what is left of the offset. A lane that never
+accesses memory has none. -/
 inductive Access where
   | never
   | row (m d : Nat)
@@ -116,10 +122,11 @@ def Access.isRow : Access → Bool
 def readInput (first : Nat) (masked : Masked) (extra size : Nat) : Option Access :=
   match masked.guard with
   | .const false => some .never
-  | .less ⟨m, _⟩ _ =>
+  | .less .. =>
+    let m := ((masked.offset.terms.find? (·.1 == first + 2)).map (·.2)).getD 0 / 2
     let start := s.input first m 0
     let d := (masked.offset.constant + 2 ^ 32 - start.constant) % 2 ^ 32 / 2 + extra / 2
-    if m < s.preBlock ∧ 2 * d + size ≤ 2 * s.headDim ∧ masked.guard = s.mask m ∧
+    if m < s.preBlock ∧ 2 * d + size ≤ 2 * s.headDim ∧ s.guards masked.guard m ∧
         2 ^ 31 - 2 ≤ masked.outside.toNat ∧
         (masked.offset.add ⟨extra, []⟩).tidy = s.input first m d then some (.row m d) else none
   | _ => none
@@ -127,8 +134,9 @@ def readInput (first : Nat) (masked : Masked) (extra size : Nat) : Option Access
 def readDelta (masked : Masked) : Option Access :=
   match masked.guard with
   | .const false => some .never
-  | .less ⟨m, _⟩ _ =>
-    if m < s.preBlock ∧ masked.guard = s.mask m ∧ 2 ^ 31 - 2 ≤ masked.outside.toNat ∧
+  | .less .. =>
+    let m := (masked.offset.constant + 2 ^ 32 - (s.delta 0).constant) % 2 ^ 32 / 4
+    if m < s.preBlock ∧ s.guards masked.guard m ∧ 2 ^ 31 - 2 ≤ masked.outside.toNat ∧
         masked.offset.tidy = s.delta m then some (.row m 0) else none
   | _ => none
 

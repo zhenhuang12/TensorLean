@@ -193,15 +193,62 @@ theorem Graph.linear_constant (wf : G.Wf) (holds : uniform.Holds atoms G env) {d
   obtain ⟨x, linear, constant⟩ := Option.bind_eq_some_iff.mp h
   rw [G.linear_sound wf holds _ _ _ _ linear, x.value_constant atoms constant]
 
-theorem Graph.guard_sound (wf : G.Wf) (holds : uniform.Holds atoms G env) (depth : Nat)
-    (lane : Fin 64) : ∀ (fuel : Nat) (id : Id) (guard : Guard),
-      G.guard uniform depth lane fuel id = some guard →
+theorem Graph.spread_sound (wf : G.Wf) {lane source : Fin 64} {id condition : Id}
+    (h : G.spread lane id = some (source, condition)) :
+    G.value env id lane = if G.value env condition source = 0 then 0 else 0xffffffff := by
+  have inner : ∀ (lane : Fin 64) (id : Id), (match G.get id with
+      | some ⟨.lanes .select, [condition, ones, zeros]⟩ =>
+        match G.get ones, G.get zeros with
+        | some ⟨.const 0xffffffff, []⟩, some ⟨.const 0, []⟩ => some (lane, condition)
+        | _, _ => none
+      | _ => none) = some (source, condition) →
+      G.value env id lane = if G.value env condition source = 0 then 0 else 0xffffffff := by
+    intro lane id h
+    split at h
+    · rename_i c ones zeros found
+      split at h
+      · rename_i one zero
+        cases h
+        rw [value_of_get env wf found]
+        change (if G.value env condition source = 0 then G.value env zeros source
+          else G.value env ones source) = _
+        rw [value_of_get env wf one, value_of_get env wf zero]
+        rfl
+      · cases h
+    · cases h
+  unfold Graph.spread at h
+  split at h
+  rename_i lane' id' found
+  split at found
+  · rename_i s a outer
+    obtain ⟨rfl, rfl⟩ := Prod.mk.inj found
+    rw [value_of_get env wf outer]
+    exact inner _ _ h
+  · cases found
+    exact inner lane id h
+
+/-- A lane's bit of a mask whose half for that lane is all ones or all zeros. -/
+theorem laneBit_of_spread {low high : Word} {lane : Fin 64} {holds : Bool}
+    (half : (if lane.val < 32 then low else high) = if holds then 0xffffffff else 0) :
+    (maskOf low high)[lane] = holds := by
+  have bit : ∀ k < 32, (if holds then 0xffffffff else 0 : Word).getLsbD k = holds := by
+    cases holds <;> decide
+  have := lane.isLt
+  unfold maskOf pair
+  rw [Fin.getElem_fin, Vector.getElem_ofFn, BitVec.getLsbD_append]
+  split at half <;> rename_i side
+  · rw [if_pos side, half]; exact bit _ side
+  · rw [if_neg side, half]; exact bit _ (by omega)
+
+theorem Graph.guard_sound (wf : G.Wf) (holds : uniform.Holds atoms G env) (depth : Nat) :
+    ∀ (fuel : Nat) (lane : Fin 64) (id : Id) (guard : Guard),
+      G.guard uniform depth fuel lane id = some guard →
         G.value env id lane = if guard.holds atoms then 1 else 0 := by
   intro fuel
   induction fuel with
-  | zero => intro id guard h; cases h
+  | zero => intro lane id guard h; cases h
   | succ fuel ih =>
-    intro id guard h
+    intro lane id guard h
     unfold Graph.guard at h
     split at h
     · rename_i word constant
@@ -236,17 +283,26 @@ theorem Graph.guard_sound (wf : G.Wf) (holds : uniform.Holds atoms G env) (depth
       · rename_i a b old found
         rw [value_of_get env wf found]
         change flag (G.value env old lane != 0) = _
-        rw [ih old guard h]
+        rw [ih lane old guard h]
+        cases guard.holds atoms <;> rfl
+      · rename_i low high found
+        obtain ⟨⟨source, condition⟩, spreads, h⟩ := Option.bind_eq_some_iff.mp h
+        have word := G.spread_sound (env := env) wf spreads
+        rw [ih source condition guard h] at word
+        rw [value_of_get env wf found]
+        change flag (maskOf (G.value env low lane) (G.value env high lane))[lane] = _
+        rw [laneBit_of_spread (holds := guard.holds atoms) (by
+          rw [← apply_ite (G.value env · lane), word]; cases guard.holds atoms <;> rfl)]
         cases guard.holds atoms <;> rfl
       · rename_i a b found
         rw [value_of_get env wf found]
         change G.value env a lane &&& G.value env b lane = _
-        have both : ∀ {x y : Guard}, G.guard uniform depth lane fuel a = some x →
-            G.guard uniform depth lane fuel b = some y →
+        have both : ∀ {x y : Guard}, G.guard uniform depth fuel lane a = some x →
+            G.guard uniform depth fuel lane b = some y →
             G.value env a lane &&& G.value env b lane =
               if x.holds atoms && y.holds atoms then 1 else 0 := by
           intro x y first second
-          rw [ih a x first, ih b y second]
+          rw [ih lane a x first, ih lane b y second]
           cases x.holds atoms <;> cases y.holds atoms <;> rfl
         split at h
         · rename_i first second; cases h; rw [both first second]; rfl
@@ -267,7 +323,7 @@ theorem Graph.masked_sound (wf : G.Wf) (holds : uniform.Holds atoms G env) {dept
     obtain ⟨outside, constant, rfl⟩ := Option.map_eq_some_iff.mp h
     rw [value_of_get env wf found]
     change (if G.value env condition lane = 0 then G.value env b lane else G.value env a lane) = _
-    rw [G.guard_sound wf holds depth lane _ _ _ conditional, G.linear_sound wf holds _ _ _ _ linear,
+    rw [G.guard_sound wf holds depth _ lane _ _ conditional, G.linear_sound wf holds _ _ _ _ linear,
       G.linear_constant wf holds constant]
     unfold Masked.value
     cases guard.holds atoms <;> rfl

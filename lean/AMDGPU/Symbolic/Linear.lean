@@ -96,10 +96,23 @@ def Guard.holds (atoms : Nat → Word) : Guard → Bool
   | .const holds => holds
   | .less left right => (left.value atoms).slt (right.value atoms)
 
+/-- A word whose bits are all the condition of one lane, which a kernel keeps as a half of a lane mask:
+the lane and the condition. -/
+def Graph.spread (G : Graph) (lane : Fin 64) (id : Id) : Option (Fin 64 × Id) :=
+  let (lane, id) := match G.get id with
+    | some ⟨.atLane source, [a]⟩ => (source, a)
+    | _ => (lane, id)
+  match G.get id with
+  | some ⟨.lanes .select, [condition, ones, zeros]⟩ =>
+    match G.get ones, G.get zeros with
+    | some ⟨.const 0xffffffff, []⟩, some ⟨.const 0, []⟩ => some (lane, condition)
+    | _, _ => none
+  | _ => none
+
 /-- The condition that a node holds as 1 or 0. -/
-def Graph.guard (G : Graph) (uniform : Uniform) (depth : Nat) (lane : Fin 64) : Nat → Id → Option Guard
-  | 0, _ => none
-  | fuel + 1, id =>
+def Graph.guard (G : Graph) (uniform : Uniform) (depth : Nat) : Nat → Fin 64 → Id → Option Guard
+  | 0, _, _ => none
+  | fuel + 1, lane, id =>
     match (G.linear uniform depth lane id).bind Affine.constant? with
     | some word => if word = 1 then some (.const true) else if word = 0 then some (.const false) else none
     | none =>
@@ -111,9 +124,12 @@ def Graph.guard (G : Graph) (uniform : Uniform) (depth : Nat) (lane : Fin 64) : 
         (G.linear uniform depth lane a).bind fun x =>
           (G.linear uniform depth lane b).map fun y => .less x y
       -- `S_MUL_I32` keeps SCC.
-      | some ⟨.lanes (.carry .mulI32), [_, _, old]⟩ => G.guard uniform depth lane fuel old
+      | some ⟨.lanes (.carry .mulI32), [_, _, old]⟩ => G.guard uniform depth fuel lane old
+      | some ⟨.laneBit, [low, high]⟩ =>
+        (G.spread lane (if lane.val < 32 then low else high)).bind fun (source, condition) =>
+          G.guard uniform depth fuel source condition
       | some ⟨.lanes (.bin .and), [a, b]⟩ =>
-        match G.guard uniform depth lane fuel a, G.guard uniform depth lane fuel b with
+        match G.guard uniform depth fuel lane a, G.guard uniform depth fuel lane b with
         | some (.const true), some y => some y
         | some x, some (.const true) => some x
         | some (.const false), some _ | some _, some (.const false) => some (.const false)
@@ -133,7 +149,7 @@ def Masked.value (atoms : Nat → Word) (masked : Masked) : Word :=
 def Graph.masked (G : Graph) (uniform : Uniform) (depth : Nat) (lane : Fin 64) (id : Id) : Option Masked :=
   match G.get id with
   | some ⟨.lanes .select, [condition, a, b]⟩ =>
-    (G.guard uniform depth lane depth condition).bind fun guard =>
+    (G.guard uniform depth depth lane condition).bind fun guard =>
       (G.linear uniform depth lane a).bind fun offset =>
         ((G.linear uniform depth lane b).bind Affine.constant?).map fun outside =>
           ⟨guard, offset, outside⟩
