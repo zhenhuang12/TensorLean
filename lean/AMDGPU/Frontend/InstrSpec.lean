@@ -10,13 +10,13 @@ capture. No proofs are imported.
 
 namespace AMDGPU.Frontend
 
-/-- The table has an entry for each word. An instruction is decoded from the words at its place, has one
-or two of them, and is followed by the next instruction or the end. -/
+/-- The table has an entry for each word. An instruction is decoded from the words at its place, has one,
+two or four of them, and is followed by the next instruction or the end. -/
 def TableExpected : Prop :=
   ∀ (target : Target) (words : List Nat) (table : Table), Decode.code target words = .ok table →
     table.length = words.length ∧ (words = [] ∨ (Decode.program table 0).isSome) ∧
     ∀ pc instr size, Decode.program table pc = some (instr, size) →
-      (size = 1 ∨ size = 2) ∧ pc + size ≤ words.length ∧
+      (size = 1 ∨ size = 2 ∨ size = 4) ∧ pc + size ≤ words.length ∧
       (∃ word rest, words.drop pc = word :: rest ∧
         Decode.instruction target word rest = .ok (instr, size)) ∧
       (∀ inside, pc < inside → inside < pc + size → Decode.program table inside = none) ∧
@@ -30,7 +30,7 @@ def CodeExpected : Prop :=
 
 /-! ### The captured kernels -/
 
-/-- Words, instructions, instructions of two words, and the sum of all instruction positions. -/
+/-- Words, instructions, words beyond the first of an instruction, and the sum of all instruction positions. -/
 def tally (table : Table) : Nat × Nat × Nat × Nat :=
   table.zipIdx.foldl (fun (words, count, long, sum) (entry, pc) => match entry with
     | some (_, size) => (words + 1, count + 1, long + (size - 1), sum + pc)
