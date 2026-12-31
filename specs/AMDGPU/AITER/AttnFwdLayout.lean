@@ -117,19 +117,16 @@ theorem launch_exists : LaunchExists := by
     decide +kernel
   · norm_num [sampleInput]
 
-/-- Every score is 0, so the log-sum-exp is that of 128 ones. -/
-theorem sample_logSum (b h i) : attentionLogSum (Sees (sampleInput.problem b) i)
-    (score (sampleInput.problem b) h i) = (Real.log 128 : ℝ) := by
-  have sees (j) : Sees (sampleInput.problem b) i j :=
-    ⟨fun wide => absurd wide (show ¬(0 : ℤ) ≤ -1 by decide),
-      fun wide => absurd wide (show ¬(0 : ℤ) ≤ -1 by decide)⟩
-  have value (j) : score (sampleInput.problem b) h i j = 0 := by
-    have product : dotProduct (sampleInput.problem b) h i j = ∑ _ : Fin 128, (0 : ℝ) * 0 := rfl
-    have capped : softcapped 0 (11863283 / 134217728 * dotProduct (sampleInput.problem b) h i j) - 0 = 0 := by
-      rw [product, softcapped, ite_eq_left rfl]
-      simp
-    exact capped
-  simp [attentionLogSum, visibleMass, sees, value]
+/-- Every key is seen, with the score 0. -/
+theorem sample_score (b h i j) : Sees (sampleInput.problem b) i j ∧
+    score (sampleInput.problem b) h i j = 0 := by
+  refine ⟨⟨fun wide => absurd wide (show ¬(0 : ℤ) ≤ -1 by decide),
+    fun wide => absurd wide (show ¬(0 : ℤ) ≤ -1 by decide)⟩, ?_⟩
+  have product : dotProduct (sampleInput.problem b) h i j = ∑ _ : Fin 128, (0 : ℝ) * 0 := rfl
+  have capped : softcapped 0 (11863283 / 134217728 * dotProduct (sampleInput.problem b) h i j) - 0 = 0 := by
+    rw [product, softcapped, ite_eq_left rfl]
+    simp
+  exact capped
 
 theorem layout_expected : LayoutExpected := by
   intro B Hk G D Lq Lk

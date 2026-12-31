@@ -36,6 +36,9 @@ import AMDGPU.Lowering.Instr.Poll
 import AMDGPU.Lowering.Instr.PredicateRows
 import AMDGPU.Lowering.Instr.Product
 import AMDGPU.Lowering.Instr.ProductRows
+import AMDGPU.Lowering.Instr.Quad
+import AMDGPU.Lowering.Instr.QuadBitRows
+import AMDGPU.Lowering.Instr.QuadBits
 import AMDGPU.Lowering.Instr.ReduceFloatRows
 import AMDGPU.Lowering.Instr.Round
 import AMDGPU.Lowering.Instr.ScanRows

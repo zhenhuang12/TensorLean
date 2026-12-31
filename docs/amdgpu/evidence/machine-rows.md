@@ -17,7 +17,9 @@
 
 `Machine.Certified` 同时要求 `Machine.Correct` 与 `Machine.Spaced`。前者包含无出错、无竞争、可推进、步数有界和唯一终态，后者要求每次执行中每个 wave 发出的指令满足目标架构的等待状态。`CertifiedExpected` 由有效的 `Plan` 和一次程序检查得到两者。`CertificateRefutationExpected` 说明违反任一项的具体调度会推翻证书。
 
-`Lowering/MemSpec.lean` 的 `MemSpec.Verified` 目前只使用 `Machine.Correct`，经它陈述的证书仍可遗漏等待状态，须增加 `target` 参数并改用 `Machine.Meets`。
+`Lowering/MemSpec.lean` 的 `MemSpec.Verified` 以 `target` 为参数，用 `Machine.Meets` 陈述，因此包含等待状态，并对每个可能的终态要求 `post` 和 `frame`。`UnspacedRejected` 给出一个结果正确但缺等待状态的程序，它不满足 `Verified`。`BwdPreprocess.Correct` 用 `Machine.Certified` 陈述。
+
+`FootprintCertSpec` 从符号执行得到的程序推导 LDS 的读写范围。`check` 只计算一次，成立时直接给出整个网格的 `Machine.Correct`，指针、长度、步长和内存内容都任意。它检查每个屏障区间内的越界、两个 wave 写同一字节、读到本区间写入的字节。同一 wave 在一个区间内两次写入的字节列在 `twice`，须另证两次的值相等。全局访问、分支和缓冲区描述符的条件留给调用者。gfx950 实际 `attn_fwd` 的回放见 [AttnFwd950.lean](../../../lean/AMDGPU/Reconstruct/Replay/AttnFwd950.lean)，内核检查 4 个 wave 约 64 秒，LDS 改为 30000 字节或漏列第 8 区间时被拒绝。
 
 同一条 LDS 写入的多个 lane 可以在同一地址写不同的字，例如 NaN 位未规定时的归约结果。`Choices` 为每种留下的值给出一个计划，`ChoicesExpected` 得出无出错、可推进、步数有界，LDS 无竞争，终态等于其中一个计划的终态。不排除 NaN 输入。`OutcomeFrameExpected` 给出此时的访问范围和框架条件，`SingleResultExpected` 在所有选择的全局终态相同时给出 `Machine.Correct`，`ChoicesCertifiedExpected` 加上等待状态。实例见 `EitherLaneExpected`。
 
@@ -86,6 +88,7 @@
 | --- | --- |
 | [AMDGPU/Reconstruct/CertifiedSpec.lean](../../../lean/AMDGPU/Reconstruct/CertifiedSpec.lean) | `IssuedPathExpected`、`SpacedExpected`、`CertifiedExpected`、`CorrectCertifiedExpected`、`SharedCertifiedExpected` |
 | [AMDGPU/Reconstruct/ChoicesSpec.lean](../../../lean/AMDGPU/Reconstruct/ChoicesSpec.lean) | `ChoicesExpected`、`SingleResultExpected`、`OneChoiceExpected`、`ChoicesCertifiedExpected`、`OutcomeFrameExpected`、`PicksExpected`、`EitherLaneExpected` |
+| [AMDGPU/Reconstruct/FootprintCertSpec.lean](../../../lean/AMDGPU/Reconstruct/FootprintCertSpec.lean) | `ValuesExpected`、`CheckExpected` |
 | [AMDGPU/Reconstruct/FrameSpec.lean](../../../lean/AMDGPU/Reconstruct/FrameSpec.lean) | `FootprintExpected`、`FrameExpected`、`ChangedExpected`、`PostExpected`、`FinalUniqueExpected` |
 | [AMDGPU/Reconstruct/LanesSpec.lean](../../../lean/AMDGPU/Reconstruct/LanesSpec.lean) | `ReadExpected`、`BitwiseExpected`、`ArithmeticExpected`、`ShiftExpected`、`CompareExpected`、`SelectExpected`、`TableExpected`、`MaskExpected` |
 | [AMDGPU/Reconstruct/OutcomeSpec.lean](../../../lean/AMDGPU/Reconstruct/OutcomeSpec.lean) | `MeetsExpected`、`MeetsOneExpected`、`MeetsCorrectExpected`、`MeetsChoicesExpected`、`MeetsPlansExpected`、`MeetsFrameExpected`、`MeetsRefutationExpected`、`MixedStoreExpected`、`IssueExpected` |
@@ -97,12 +100,14 @@
 | [AMDGPU/Semantics/MachineFlatSpec.lean](../../../lean/AMDGPU/Semantics/MachineFlatSpec.lean) | `FlatWindowExpected`、`FlatEffectExpected`、`FlatWaitExpected`、`FlatOrderExpected` |
 | [AMDGPU/Semantics/MachineLaunchSpec.lean](../../../lean/AMDGPU/Semantics/MachineLaunchSpec.lean) | `PositionExpected`、`WorkItemExpected`、`ExecExpected`、`IdentifierExpected`、`KernargExpected`、`StartExpected` |
 | [AMDGPU/Semantics/MachineSpec.lean](../../../lean/AMDGPU/Semantics/MachineSpec.lean) | `BarrierExpected`、`BarrierIgnoresCounters`、`EndExpected`、`VectorOrderExpected`、`LocalityExpected`、`StaleExpected`、`OwnStoreExpected`、`EarlyExpected`、`LdsVisibleExpected`、`LaneOrderExpected`、`AtomicOrderExpected`、`LanewiseExpected`、`CommutingExpected`、`AgentExpected`、`NoStuckExpected`、`DeadlockExpected`、`TerminationExpected`、`ConflictExpected`、`InactiveLaneExpected`、`ExecZeroExpected` |
+| [AMDGPU/Semantics/MachineTransferSpec.lean](../../../lean/AMDGPU/Semantics/MachineTransferSpec.lean) | `LdsLoadEffectExpected`、`LdsLoadLandsExpected`、`LdsLoadEarlyExpected`、`ByteLoadExpected` |
 
 `Plan.Valid.correct` 的命题与证明在 [Sound.lean](../../../lean/AMDGPU/Reconstruct/Sound.lean)。
 
 ## 模型与计划的限制
 
-- 不返回旧值的整数加、减、与、或、异或、最小、最大原子操作解码为 `Pending.rmw`，可以进入 `Plan`。返回旧值的、浮点的、交换和比较交换的原子操作为 `Pending.lanewise`，机器按 lane 逐个执行，`Plan` 不接受。64 位原子操作未建模。
+- 不返回旧值的整数加、减、与、或、异或、最小、最大原子操作解码为 `Pending.rmw`，可以进入 `Plan`。返回旧值的、浮点的、交换和比较交换的原子操作为 `Pending.lanewise`，机器按 lane 逐个执行，`Plan` 不接受。64 位原子操作（捕获中的 `global_atomic_add_x2`、`global_atomic_cmpswap_x2`）和 `s_atomic_swap` 不被解码，机器没有对应规则。
+- 缓冲区到 LDS 的直接加载为 `Pending.fill`，在 `VM_CNT` 队列中按序完成，完成前它要写的 LDS 字节可为任意值。`DS_READ_B64_TR_B8` 为 `Pending.bload`。两者有机器规则和 `MachineTransferSpec` 中的命题。`Plan` 不接受 `Pending.fill`，符号执行也不接受这两条指令，因此使用它们的 kernel 还不能得到证书。
 - `flat` 访问单独排队，可在其他操作之前或之后完成。只有同时等待两个计数器到零才覆盖它。只等一个计数器，或先后各等一个，模型都不视为已完成。因此，靠分开的两次等待来同步 `flat` 访问的 kernel，其反证须人工核对。各 lane 同时指向 LDS 和全局内存，或指向私有内存时，机器判为出错。`Plan` 通过 `Cells.flats` 接受 `flat` 读取和写入，不接受 `flat` 原子操作。
 - 两个目标各 49 份捕获中没有 `v_mfma_i32_*_i8`，不需要对应规则。
 - `Plan` 的求和只覆盖全局内存。被累加的字在整个启动中不得读取，也不得普通写入。

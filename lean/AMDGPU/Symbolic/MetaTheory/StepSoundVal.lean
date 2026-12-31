@@ -328,7 +328,7 @@ theorem OpIs.space {env : Env} {G : Graph} {op : SymOp} {pending : Pending}
 
 theorem OpIs.load {env : Env} {G : Graph} {op : SymOp} {pending : Pending}
     (h : OpIs env G op pending) (load : op.isLoad = true) (space : Space) :
-    pending.written space = [] ∧ pending.isAtomic = false := by
+    pending.written space = [] ∧ pending.isLate = false := by
   obtain ⟨_, _, rfl⟩ := h
   cases op <;> first | exact ⟨rfl, rfl⟩ | cases load
 
@@ -726,7 +726,7 @@ inductive MayIssue (P : Plan Group waves) (access : Access) (g : Group) (i : Fin
   | access {op} (valid : P.OpValid access g i x.interval op) : MayIssue P access g i x false op
   | readback {op} (allowed : op.Allowed access) (load : ∀ space, op.written space = [])
       (reads : ∀ entry ∈ op.reads, ∀ k < op.size, P.Readable g i x op entry.1 (entry.2 + k))
-      (plain : op.isAtomic = false) : MayIssue P access g i x true op
+      (plain : op.isLate = false) : MayIssue P access g i x true op
   | update {readback kind writes} (allowed : (Pending.rmw .global kind writes).Allowed access)
       (sums : ∀ entry ∈ writes, P.globalSum entry.1 = some kind) :
       MayIssue P access g i x readback (.rmw .global kind writes)

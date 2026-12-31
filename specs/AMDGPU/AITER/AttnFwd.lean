@@ -345,6 +345,9 @@ def LaunchExists : Prop :=
       | _ => true) = true ∧
     ∀ entry ∈ divisibleBy, (entry.2 : ℤ) ∣ env.value entry.1
 
+/-- Some launch meets every precondition of `memSpec`, its memory and placement included. -/
+def SatisfiableExpected : Prop := ∃ L before, (memSpec ℝ).pre ℝ L before
+
 /-- No tensor's padding but its own may be touched. -/
 def BuffersExpected : Prop :=
   ∀ B Hk G D Lq Lk : ℕ, BuffersNamed (spec (𝕜 := ℝ) B Hk G D Lq Lk)

@@ -42,7 +42,7 @@ variable {P access g} {i : Fin waves} {interval : Nat}
 theorem opValid_of_reads {op : Pending} (load : ∀ space, op.stores space = [])
     (words : ∀ entry ∈ op.reads, P.ReadableWord access g interval entry.1 entry.2)
     (written : ∀ space, op.written space = [] := by intro _; rfl) (size : op.size = 4 := by rfl)
-    (plain : op.isAtomic = false := by rfl) : P.OpValid access g i interval op where
+    (plain : op.isLate = false := by rfl) : P.OpValid access g i interval op where
   allowed := by
     refine ⟨fun entry member => ?_, by simp [written], by simp [written]⟩
     have := (words entry member).1

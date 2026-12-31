@@ -697,7 +697,13 @@ def fma_is_nan(lane):
     a, b, c = (abs(to_float(word)) for word in lane[:3])
     negative = (lane[0] ^ lane[1] ^ lane[2]) >> 31
     infinite = math.inf in (a, b)
-    return math.isnan(a * b) or math.isnan(c) or infinite and c == math.inf and bool(negative)
+    return (
+        math.isnan(a * b)
+        or math.isnan(c)
+        or infinite
+        and c == math.inf
+        and bool(negative)
+    )
 
 
 def masked_product(inputs, outputs):
@@ -712,13 +718,40 @@ def masked_product(inputs, outputs):
 
 def open_cases():
     """Operations whose result the manual bounds or leaves open in part."""
-    yield Case("v_exp_f32", "v_exp_f32 v48, v40", inputs="exponent", measure=EXP, operand=handed_to_device("exp"))
-    yield Case("v_exp_f32_bits", "v_exp_f32 v48, v40", measure=EXP, operand=handed_to_device("exp"))
-    yield Case("v_log_f32", "v_log_f32 v48, v40", measure=LOG, operand=handed_to_device("log"))
-    yield Case("v_rcp_f32", "v_rcp_f32 v48, v40", measure=RCP, operand=handed_to_device("rcp"))
-    yield Case("v_rcp_iflag_f32", "v_rcp_iflag_f32 v48, v40", measure=RCP, operand=handed_to_device("rcp_iflag"))
-    yield Case("v_sqrt_f32", "v_sqrt_f32 v48, v40", measure=SQRT, operand=handed_to_device("sqrt"))
-    yield Case("v_rsq_f32", "v_rsq_f32 v48, v40", measure=RSQ, operand=handed_to_device("rsq"))
+    yield Case(
+        "v_exp_f32",
+        "v_exp_f32 v48, v40",
+        inputs="exponent",
+        measure=EXP,
+        operand=handed_to_device("exp"),
+    )
+    yield Case(
+        "v_exp_f32_bits",
+        "v_exp_f32 v48, v40",
+        measure=EXP,
+        operand=handed_to_device("exp"),
+    )
+    yield Case(
+        "v_log_f32", "v_log_f32 v48, v40", measure=LOG, operand=handed_to_device("log")
+    )
+    yield Case(
+        "v_rcp_f32", "v_rcp_f32 v48, v40", measure=RCP, operand=handed_to_device("rcp")
+    )
+    yield Case(
+        "v_rcp_iflag_f32",
+        "v_rcp_iflag_f32 v48, v40",
+        measure=RCP,
+        operand=handed_to_device("rcp_iflag"),
+    )
+    yield Case(
+        "v_sqrt_f32",
+        "v_sqrt_f32 v48, v40",
+        measure=SQRT,
+        operand=handed_to_device("sqrt"),
+    )
+    yield Case(
+        "v_rsq_f32", "v_rsq_f32 v48, v40", measure=RSQ, operand=handed_to_device("rsq")
+    )
     scale = "v_div_scale_f32 v48, s[40:41], v40, v41, v42; s_nop 1; v_mov_b32 v49, s40; v_mov_b32 v50, s41"
     # The mask holds one bit for each lane, so it is only compared where no lane is unclear.
     yield Case("v_div_scale_f32_denominator", scale, inputs="divide", is_float=True, outputs=1,
@@ -915,7 +948,9 @@ def d16_halves(inputs, outputs):
                 failures.append(f"{before:#06x}: {other:#06x}")
             # A half that was zero before does not tell the two apart.
             if before:
-                kind = "preserved" if other == before else "other" if other else "cleared"
+                kind = (
+                    "preserved" if other == before else "other" if other else "cleared"
+                )
                 others[kind] += 1
     return failures, {"other_half_that_was_not_zero": dict(others)}
 
@@ -1140,11 +1175,18 @@ def matrix_cases():
     for name, low, high in [("no_exec", 0, 0), ("partial_exec", 0xFFFF, 0), ("some_exec", 0x5A3C0FF1, 0x80F0C396)]:  # fmt: skip
         mask = low | high << 32
         # The columns of the result without an active lane.
-        idle = sum(1 << lane for lane in range(LANES) if not mask >> lane % 16 & 0x0001000100010001)
+        idle = sum(
+            1 << lane
+            for lane in range(LANES)
+            if not mask >> lane % 16 & 0x0001000100010001
+        )
         zeros = [
             f"s_mov_b32 exec_lo, {lanes & 0xFFFFFFFF:#x}; s_mov_b32 exec_hi, {lanes >> 32:#x}; "
             + "; ".join(f"v_mov_b32 v{register}, 0" for register in registers)
-            for lanes, registers in ((~mask & 2**64 - 1, (42, 43)), (idle, range(48, 52)))
+            for lanes, registers in (
+                (~mask & 2**64 - 1, (42, 43)),
+                (idle, range(48, 52)),
+            )
         ]
         yield Case(f"v_mfma_16x16x16_{name}",
                    f"{clear}; s_mov_b32 exec_lo, {low:#x}; s_mov_b32 exec_hi, {high:#x}; s_nop 1; {product}; {whole}; s_nop 15",
@@ -1237,7 +1279,10 @@ def fp8_open(scaled, clamp, places=((0, 0), (8, 1))):
             if not is_finite(lane[word]) or field == 255:
                 infinite = clamp and not scaled and not is_nan(lane[word])
                 mask |= (0xFF if infinite else 0x80) << bit
-            elif not clamp and abs(exact(lane[word])) * Fraction(2) ** (127 - field) >= 464:
+            elif (
+                not clamp
+                and abs(exact(lane[word])) * Fraction(2) ** (127 - field) >= 464
+            ):
                 mask |= 0x80 << bit
         return [mask]
 
@@ -1290,13 +1335,21 @@ def fp8_cases():
                outputs=2, only="gfx950", inputs="lane")  # fmt: skip
 
     # The second factor holds the bytes of the first in another order, the addend comes from the same words.
-    setup = "; ".join(f"v_alignbit_b32 v{64 + k}, v{40 + k}, v{40 + k}, 8" for k in range(8)) + "; "
+    setup = (
+        "; ".join(
+            f"v_alignbit_b32 v{64 + k}, v{40 + k}, v{40 + k}, 8" for k in range(8)
+        )
+        + "; "
+    )
     setup += "; ".join(
         f"v_cvt_f32_i32 v{72 + k}, v{40 + k % 8}; v_mul_f32 v{72 + k}, {(103 - k % 8 * 2) << 23:#x}, v{72 + k}"
         for k in range(16)
     )  # fmt: skip
     # Scales from 2^-7 to 2^8, or any.
-    near = "; ".join(f"v_and_b32 v{k}, 0x0f0f0f0f, v{k - 42}; v_add_u32 v{k}, 0x78787878, v{k}" for k in (88, 89))
+    near = "; ".join(
+        f"v_and_b32 v{k}, 0x0f0f0f0f, v{k - 42}; v_add_u32 v{k}, 0x78787878, v{k}"
+        for k in (88, 89)
+    )
     whole = "v_mov_b32 v88, v46; v_mov_b32 v89, v47"
     settle = "; s_nop 15; s_nop 7"
     common = {"inputs": "bytes_fp8", "is_float": True}
@@ -1555,17 +1608,24 @@ def division_code(bits, signed):
     remainder from v52 on."""
     count = max(bits // 32, 1)
     value, rest, divisor, difference = (64 + k * count for k in range(4))
-    carry, borrow, sign_a, sign_b = (f"s[{first}:{first + 1}]" for first in (48, 50, 52, 54))
+    carry, borrow, sign_a, sign_b = (
+        f"s[{first}:{first + 1}]" for first in (48, 50, 52, 54)
+    )
     code = []
 
     def chain(operation, mask, dst, a, b):
         for k in range(count):
             first, second = (0 if x is None else f"v{x + k}" for x in (a, b))
-            code.append(f"v_{operation}_co_u32_e64 v{dst + k}, {mask}, {first}, {second}, {mask}")
+            code.append(
+                f"v_{operation}_co_u32_e64 v{dst + k}, {mask}, {first}, {second}, {mask}"
+            )
             code.append("s_nop 1")
 
     def choose(mask, dst, no, yes):
-        code.extend(f"v_cndmask_b32_e64 v{dst + k}, v{no + k}, v{yes + k}, {mask}" for k in range(count))
+        code.extend(
+            f"v_cndmask_b32_e64 v{dst + k}, v{no + k}, v{yes + k}, {mask}"
+            for k in range(count)
+        )
 
     def negate(mask, x):
         code.append(f"s_mov_b64 {carry}, 0")
@@ -1588,7 +1648,10 @@ def division_code(bits, signed):
     chain("addc", carry, rest, rest, rest)
     code.append(f"s_mov_b64 {borrow}, 0")
     chain("subb", borrow, difference, rest, divisor)
-    code += [f"s_andn2_b64 {borrow}, {borrow}, {carry}", f"s_andn2_b64 {carry}, exec, {borrow}"]
+    code += [
+        f"s_andn2_b64 {borrow}, {borrow}, {carry}",
+        f"s_andn2_b64 {carry}, exec, {borrow}",
+    ]
     choose(borrow, rest, difference, rest)
     chain("addc", carry, value, value, None)
     code += ["s_sub_i32 s56, s56, 1", "s_cmp_lg_u32 s56, 0", f"s_cbranch_scc1 {top}",
@@ -1617,7 +1680,9 @@ def exact_division(bits, signed):
             quotient = abs(x) // abs(y) * (1 if (x < 0) == (y < 0) else -1)
             wanted = [quotient, x - quotient * y]
             if [read(seen), read(seen[4:])] != wanted:
-                failures.append(f"lane {index}: {x} / {y} gives {read(seen)}, {read(seen[4:])}")
+                failures.append(
+                    f"lane {index}: {x} / {y} gives {read(seen)}, {read(seen[4:])}"
+                )
         return failures, {"defined_divisions": divided}
 
     return measure
@@ -1637,7 +1702,11 @@ def rewritten_store(inputs, outputs):
     """How many lanes stored the new data with the first of two stores. The second one must be right."""
     failures = [f"lane {index}" for index, (lane, seen) in enumerate(zip(inputs, outputs, strict=True))
                 if seen[4:] != lane[4:]]  # fmt: skip
-    return failures, {"first_store_differs": sum(seen[:4] != lane[:4] for lane, seen in zip(inputs, outputs, strict=True))}
+    return failures, {
+        "first_store_differs": sum(
+            seen[:4] != lane[:4] for lane, seen in zip(inputs, outputs, strict=True)
+        )
+    }
 
 
 def routine_cases():
@@ -1872,11 +1941,20 @@ def lane_inputs(kind, wave, lane, rng):
         # Numbers in and around the range of FP8 that are close to a code or halfway between two.
         for k in range(2):
             if rng.random() < 0.8:
-                middle = rng.choice([-1, 1]) * rng.randint(16, 31) / 16 * 2.0 ** rng.randint(-13, 10)
-                words[k] = bits_of(middle) + rng.choice([0, 0, -1, 1, rng.randint(-1 << 20, 1 << 20)])
+                middle = (
+                    rng.choice([-1, 1])
+                    * rng.randint(16, 31)
+                    / 16
+                    * 2.0 ** rng.randint(-13, 10)
+                )
+                words[k] = bits_of(middle) + rng.choice(
+                    [0, 0, -1, 1, rng.randint(-1 << 20, 1 << 20)]
+                )
             elif rng.random() < 0.7:
                 words[k] = rng.choice(SPECIAL)
-        field = rng.choice([0, 1, 254, 255, 127, 127, rng.randint(100, 150), rng.randint(118, 136)])
+        field = rng.choice(
+            [0, 1, 254, 255, 127, 127, rng.randint(100, 150), rng.randint(118, 136)]
+        )
         words[2] = field << 23 | rng.getrandbits(23) | rng.getrandbits(1) << 31
     if kind == "near_infinity" and rng.random() < 0.8:
         words[:2] = [rng.getrandbits(1) << 31 | rng.choice([0x7F7F7FFF, 0x7F7F8000, 0x7F7F8001, 0x7F7FFFFF, 0x7F800000])
@@ -1926,10 +2004,15 @@ def lane_inputs(kind, wave, lane, rng):
     if kind == "near_f16":
         # Around the middle between two binary16 codes. The last middle is 65520.
         for k in range(INPUTS):
-            code = rng.choice([rng.randrange(0x7C00), rng.randrange(0x400), 0x7BFF, 0, 0x3FF])
+            code = rng.choice(
+                [rng.randrange(0x7C00), rng.randrange(0x400), 0x7BFF, 0, 0x3FF]
+            )
             step = 2.0 ** (max(code >> 10, 1) - 25)
             low = (code & 0x3FF | (0x400 if code >> 10 else 0)) * step
-            words[k] = bits_of(low + step / 2) + rng.choice([-1, 0, 0, 1]) | rng.getrandbits(1) << 31
+            words[k] = (
+                bits_of(low + step / 2) + rng.choice([-1, 0, 0, 1])
+                | rng.getrandbits(1) << 31
+            )
             if rng.random() < 0.05:
                 words[k] = rng.choice(SPECIAL)
     if kind.startswith("codes_f16"):
@@ -1994,7 +2077,9 @@ def lane_inputs(kind, wave, lane, rng):
     if kind == "tiny_bf8":
         # Exponent fields 0 to 2.
         words = [
-            sum((rng.randrange(12) | rng.getrandbits(1) << 7) << 8 * k for k in range(4))
+            sum(
+                (rng.randrange(12) | rng.getrandbits(1) << 7) << 8 * k for k in range(4)
+            )
             for _ in words
         ]
     if kind.startswith("matrix"):
@@ -2194,7 +2279,9 @@ def predict(target, selected=None, words=None, mutant=None, library=None):
     selected = [case for case in selected or cases(target) if case.modeled]
     lines = [target]
     for case in selected:
-        code = words[case.name] if words else assemble(target, case.reference or case.code)
+        code = (
+            words[case.name] if words else assemble(target, case.reference or case.code)
+        )
         lines.append("case " + " ".join(f"{word:x}" for word in code))
         for wave in wave_inputs(case):
             lines.append(
@@ -2259,7 +2346,9 @@ def compare(case, device, model):
     inputs = [lane for wave in wave_inputs(case) for lane in wave]
     failures, measured = case.measure(inputs, device) if case.measure else ([], {})
     if (model is None) == case.modeled:
-        raise ValueError(f"{case.name}: the result of the model is missing or unexpected")
+        raise ValueError(
+            f"{case.name}: the result of the model is missing or unexpected"
+        )
     if model is None:
         if not case.measure:
             raise ValueError(f"{case.name} checks nothing")
@@ -2313,22 +2402,44 @@ def accuracy_failures(section):
             failures.append(text)
 
     names = {f"v_{name}_f32" for name in APPROXIMATE}
-    require(set(section["operations"]) == names, "the operations are not those of the model")
-    examples = {"v_exp_f32": EXP, "v_log_f32": LOG, "v_rcp_f32": RCP, "v_sqrt_f32": SQRT, "v_rsq_f32": RSQ}
+    require(
+        set(section["operations"]) == names, "the operations are not those of the model"
+    )
+    examples = {
+        "v_exp_f32": EXP,
+        "v_log_f32": LOG,
+        "v_rcp_f32": RCP,
+        "v_sqrt_f32": SQRT,
+        "v_rsq_f32": RSQ,
+    }
     for name, row in section["operations"].items():
         error = row["error_from_exact_ulp"]
-        require(-1 <= error["lowest"] <= error["highest"] <= 1, f"{name}: more than 1 ULP")
+        require(
+            -1 <= error["lowest"] <= error["highest"] <= 1, f"{name}: more than 1 ULP"
+        )
         require(row["normal_operands_and_results"] > 0, f"{name}: no operands")
-        require(row["unexpected"]["count"] == 0, f"{name}: unexpected result at {row['unexpected']['at']}")
+        require(
+            row["unexpected"]["count"] == 0,
+            f"{name}: unexpected result at {row['unexpected']['at']}",
+        )
         for group, count, good in [
             ("denormal_operands", 2 * (2**23 - 1), "same_as_zero"),
             ("nan_operands", 2 * (2**23 - 1), "nan"),
         ]:
-            require(row[group]["count"] == row[group][good] == count, f"{name}: {group}")
-        negative = 254 * 2**23 if name in ("v_log_f32", "v_sqrt_f32", "v_rsq_f32") else 0
-        require(row["negative_operands"] == {"count": negative, "nan": negative}, f"{name}: negative operands")
+            require(
+                row[group]["count"] == row[group][good] == count, f"{name}: {group}"
+            )
+        negative = (
+            254 * 2**23 if name in ("v_log_f32", "v_sqrt_f32", "v_rsq_f32") else 0
+        )
+        require(
+            row["negative_operands"] == {"count": negative, "nan": negative},
+            f"{name}: negative operands",
+        )
         tiny = row["result_below_normal_range"]
-        require(tiny["zero"] + tiny["nonzero"] == tiny["operands"], f"{name}: tiny results")
+        require(
+            tiny["zero"] + tiny["nonzero"] == tiny["operands"], f"{name}: tiny results"
+        )
         if name in examples:
             inputs = [[int(bits, 16)] for bits in row["results"]]
             outputs = [[int(bits, 16)] for bits in row["results"].values()]
@@ -2337,18 +2448,27 @@ def accuracy_failures(section):
     estimate = section["unsigned_division_estimate"]
     require(estimate["divisors"] == 2**32 - 1, "not every divisor was tried")
     require(estimate["largest_product_minus_2^32"] < 0, "an estimate is too large")
-    require(estimate["largest_2^32_minus_product_minus_divisor"] <= 2**11, "an estimate is too small")
+    require(
+        estimate["largest_2^32_minus_product_minus_divisor"] <= 2**11,
+        "an estimate is too small",
+    )
     return failures
 
 
 def launch_failures(section):
     """What contradicts the initial registers of MachineLaunch.lean or the MODE of an accepted descriptor."""
-    failures = [text for dispatch in section["dispatches"] for text in dispatch["failures"]]
+    failures = [
+        text for dispatch in section["dispatches"] for text in dispatch["failures"]
+    ]
     shapes = [[list(grid), list(items)] for grid, items in isa_launch.SHAPES]
-    if [[row["workgroups"], row["work_items"]] for row in section["dispatches"]] != shapes:
+    if [
+        [row["workgroups"], row["work_items"]] for row in section["dispatches"]
+    ] != shapes:
         failures.append("the dispatches are not those of isa_launch.py")
     for row in section["dispatches"]:
-        if row["waves"] != math.prod(row["workgroups"]) * -(-math.prod(row["work_items"]) // LANES):
+        if row["waves"] != math.prod(row["workgroups"]) * -(
+            -math.prod(row["work_items"]) // LANES
+        ):
             failures.append(f"{row['waves']} waves for {row['work_items']}")
     if section["mode_register"] != [f"{isa_launch.MODE:#010x}"]:
         failures.append(f"MODE at entry is {section['mode_register']}")
@@ -2357,7 +2477,9 @@ def launch_failures(section):
 
 def waves_failures(section):
     """What contradicts the barrier and counter rules of the machine."""
-    failures = [name for name in ("barrier", "counter", "poll") if section[name]["errors"]]
+    failures = [
+        name for name in ("barrier", "counter", "poll") if section[name]["errors"]
+    ]
     barrier = section["barrier"]
     if barrier["waves_per_stage"] != barrier["expected_waves"] or section["rounds"] < 1:
         failures.append("waves are missing at a stage")

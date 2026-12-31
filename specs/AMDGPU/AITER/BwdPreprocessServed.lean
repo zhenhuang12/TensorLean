@@ -15,7 +15,7 @@ The domain is split by the storages of `Out`, `DO` and `Delta`.
 
 * `Served`: at most `2^31 - 1` bytes each. This is the claim to be proved for each code object.
 * `IndexWraps`: some launch with a larger storage loads a row from the wrong place. It is proved for
-  one dense and one varlen variant of each target (`BwdPreprocessWrap`, `BwdPreprocessWrapPacked`).
+  one dense and one varlen variant of each target, in the certificates that use `BwdPreprocessSplitWrap`.
 
 A storage above `2^31 - 1` bytes is not wrong by itself: the defect needs an element index from `2^31`
 on. `Launch.NoIndexWrap` is that condition, the counterpart of `NoDpsumInt32Overflow` in the four PTX
@@ -25,7 +25,7 @@ Goals. `ServedWithoutWrap` is the claim under it, which also concerns code objec
 namespace AMDGPU.AITER.BwdPreprocess.Shared
 
 open AMDGPU.Lowering (Firmware)
-open Select
+open _root_.AMDGPU.AITER.BwdPreprocess.Select
 
 /-- A call with the contents of memory at its launch. -/
 structure Launch where

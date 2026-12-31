@@ -1,0 +1,104 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "lean/Spec/Lowering/Layout.lean"
+  ],
+  "certificate": "AMDGPU/Lowering/Shared/Layout.lean",
+  "declarations": {
+    "ElemTypesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.ElemTypesExpected",
+      "theorem": "AMDGPU.Shared.elem_types_expected"
+    },
+    "ExprArithmeticExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.ExprArithmeticExpected",
+      "theorem": "AMDGPU.Shared.expr_arithmetic_expected"
+    },
+    "ExprTextExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.ExprTextExpected",
+      "theorem": "AMDGPU.Shared.expr_text_expected"
+    },
+    "FastDivmodFieldsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.FastDivmodFieldsExpected",
+      "theorem": "AMDGPU.Shared.fast_divmod_fields_expected"
+    },
+    "FastDivmodQuotientExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.FastDivmodQuotientExpected",
+      "theorem": "AMDGPU.Shared.fast_divmod_quotient_expected"
+    },
+    "ShapeExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.ShapeExpected",
+      "theorem": "AMDGPU.Shared.shape_expected"
+    },
+    "OptionalEntriesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.OptionalEntriesExpected",
+      "theorem": "AMDGPU.Shared.optional_entries_expected"
+    },
+    "EntryTypesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.EntryTypesExpected",
+      "theorem": "AMDGPU.Shared.entry_types_expected"
+    },
+    "ToleranceMetExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.ToleranceMetExpected",
+      "theorem": "AMDGPU.Shared.tolerance_met_expected"
+    },
+    "InputEntriesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.InputEntriesExpected",
+      "theorem": "AMDGPU.Shared.input_entries_expected"
+    },
+    "OutputEntriesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.OutputEntriesExpected",
+      "theorem": "AMDGPU.Shared.output_entries_expected"
+    },
+    "AllocatedEntriesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.AllocatedEntriesExpected",
+      "theorem": "AMDGPU.Shared.allocated_entries_expected"
+    },
+    "BoxEntriesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.BoxEntriesExpected",
+      "theorem": "AMDGPU.Shared.box_entries_expected"
+    },
+    "LaunchEntriesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.LaunchEntriesExpected",
+      "theorem": "AMDGPU.Shared.launch_entries_expected"
+    },
+    "ConditionEntriesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.ConditionEntriesExpected",
+      "theorem": "AMDGPU.Shared.condition_entries_expected"
+    },
+    "ComparisonEntriesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.ComparisonEntriesExpected",
+      "theorem": "AMDGPU.Shared.comparison_entries_expected"
+    },
+    "ReadAsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.ReadAsExpected",
+      "theorem": "AMDGPU.Shared.read_as_expected"
+    },
+    "ModifiersExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.ModifiersExpected",
+      "theorem": "AMDGPU.Shared.modifiers_expected"
+    },
+    "LayoutDefaultsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.LayoutDefaultsExpected",
+      "theorem": "AMDGPU.Shared.layout_defaults_expected"
+    }
+  }
+}

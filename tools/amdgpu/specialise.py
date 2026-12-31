@@ -193,9 +193,7 @@ def compile_kinds(kernel, target, kinds, config):
             bound[name] = 1
             specialization.append(("constexpr", 1))
         else:
-            specialization.append(
-                (types_of.get(name, "i32"), kind.replace("N", ""))
-            )
+            specialization.append((types_of.get(name, "i32"), kind.replace("N", "")))
     device = GPUTarget("hip", target, 64)
     options, signature, constants, attributes = kernel.fn._pack_args(
         make_backend(device), options, bound, specialization, None
@@ -266,7 +264,9 @@ def table(args):
 
 def exhaustive(args):
     kinds = list(combinations())
-    for place, digests in enumerate(compile_configs(args.target, kinds, args.processes)):
+    for place, digests in enumerate(
+        compile_configs(args.target, kinds, args.processes)
+    ):
         by_variant = {}
         for kind, code in zip(kinds, digests):
             by_variant.setdefault(variant_of(kind), set()).add(code)
@@ -413,9 +413,7 @@ def dispatch(args):
                     "max_abs_error": (delta.double() - reference).abs().max().item(),
                     "launches": sorted(
                         {
-                            json.dumps(
-                                [launched_variant(a), config_of(k), digest(k)]
-                            )
+                            json.dumps([launched_variant(a), config_of(k), digest(k)])
                             for a, k in launches
                         }
                     ),
@@ -430,7 +428,9 @@ def wrap(args):
     import torch
 
     batch, queries, heads, head = 2, 65600, 128, 128
-    shape = (batch * queries, heads, head) if args.packed else (batch, queries, heads, head)
+    shape = (
+        (batch * queries, heads, head) if args.packed else (batch, queries, heads, head)
+    )
     count = batch * queries * heads * head
     before = 2**31 + 2**20
 
@@ -442,7 +442,9 @@ def wrap(args):
         return whole[before:].view(shape)
 
     def zeros(rows):
-        sizes = (batch * rows, heads, head) if args.packed else (batch, rows, heads, head)
+        sizes = (
+            (batch * rows, heads, head) if args.packed else (batch, rows, heads, head)
+        )
         return torch.zeros(sizes, device="cuda", dtype=torch.bfloat16)
 
     out, d_out = placed(2.0), placed(3.0)

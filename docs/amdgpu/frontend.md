@@ -33,7 +33,8 @@ import AMDGPU.Frontend.Programs.BwdPreprocess950
 | PTX 声明 | 对证书作者的保证 | AMD 对应 |
 | --- | --- | --- |
 | `Tok`、`LTok`、`isWordChar`、`digitVal`、`natIn`、`literal?`、`takeWord`、`tokLine`、`tokens` | 文本变为带行号的记号，非法字符报错 | `File`、`field`、`read`、`slice`、`words`、`bytes`、`sections`、`symbols`。`field_expected`、`read_expected`、`lists_expected`、`slice_expected` 说明每个数是哪些字节，越界读取报出字节位置 |
-| `tokens` 返回的 `.version`、`.target` 头 | 目标可知 | `File.target`，未知处理器和未知标志位报错。`captured_files_expected`、`wrong_files_expected` |
+| `tokens` 返回的 `.version`、`.target` 头 | 目标可知 | `File.target`，接受 code object V5 和 V6，未知处理器和未知标志位报错。`captured_files_expected`、`wrong_files_expected` |
+| 记号流中没有的内容报错 | 文件只有一种读法 | `File.container`，见[容器](#容器)。`wrong_sections_expected`、`unsupported_sections_expected`、`wrong_segments_expected`、`wrong_dynamic_expected`、`wrong_symbols_expected`、`wrong_static_expected` |
 | `lineLocs`、`lineChains` | 每行指令的源码位置和内联调用链 | `File.lineInfo`、`LineInfo.location`、`sites`、`chain`。`ranges_expected`、`location_expected`、`sites_expected`、`captured_lines_expected`、`wrong_lines_expected` |
 
 ## Env
@@ -42,7 +43,7 @@ import AMDGPU.Frontend.Programs.BwdPreprocess950
 | --- | --- | --- |
 | `POp` | 操作数的语法 | 无文本操作数，由 `Decode.instruction` 从编码字段直接得到 |
 | `RegDecl`、`index?`、`reg?`、`reg`、`regOrSink`、`opnd` | 只引用已声明的寄存器 | `checkRegisters`、`registers_expected`：寄存器都在 descriptor 分配的范围内 |
-| `sym`、`addr` | 符号与参数名解析为地址 | `File.symbol`（`symbol_expected`）、`Kernel.argument`、`argumentNamed`（`argument_expected`） |
+| `sym`、`addr` | 符号与参数名解析为地址 | `File.symbols`、`File.symbol`（`symbol_expected`、`two_kernel_containers_expected`、`wrong_pairs_expected`、`wrong_symbols_expected`）、`Kernel.argument`、`argumentNamed`（`argument_expected`） |
 | `label` | 分支目标存在 | `checkTargets`（`targets_expected`）：执行始终停留在指令起点，负目标被拒绝 |
 
 ## Instr
@@ -55,7 +56,7 @@ import AMDGPU.Frontend.Programs.BwdPreprocess950
 单条编码的含义见 [InstrFormsSpec](../../lean/AMDGPU/Frontend/InstrFormsSpec.lean)。预期指令由反汇编文本得出，不经过解码器，生成脚本为 [test_instr_forms.py](../../tests/amdgpu/test_instr_forms.py)。
 
 - `forms_expected`：六份采集件中的 397 种指令形式各取一例，另加 719 条由 LLVM 汇编的编码（gfx942 358 条，gfx950 361 条），解码结果与反汇编一致。
-- `changed_bit_expected`：上述每条编码翻转任意一位，结果为拒绝或另一条指令。
+- `changed_bit_expected`：上述每条编码翻转任意一位，结果为拒绝或另一条指令。读写指令的缓存控制位 `SC0`、`SC1`、`NT` 除外，解码不区分它们。
 - `only_gfx950_expected`、`unsupported_forms_expected`：不支持的编码在所在的字被拒绝。
 
 同一形式的其他寄存器号和立即数由 [decode_isa.py](../../tests/amdgpu/decode_isa.py) 编译执行核对，六份采集件的 10277 条指令无差异，这部分不是定理。gfx950 的编码由其采集镜像中的 LLVM 汇编，本机 LLVM 不支持 gfx950。
@@ -64,15 +65,55 @@ import AMDGPU.Frontend.Programs.BwdPreprocess950
 
 | PTX 声明 | 保证 | AMD 对应 |
 | --- | --- | --- |
-| `Param`、`Kernel`、`paramBytes`、`Module`、`Module.kernel?` | 参数偏移、入口和模块来自文本 | `Param`、`Metadata`、`Descriptor`、`Kernel`、`File.kernel`。`kernel_expected`、`captured_kernels_expected`、`kernel_names_expected` |
-| `globalBase`、`GlobalVar`、`SharedVar`、`layout`、`initGlobal`、`intSize`、`initData`、`groupBytes`、`varDecl`、`sharedVar`、`elemSize`、`alignUp` | 全局和共享变量的布局 | 采集件没有变量段和重定位。含重定位的文件被拒绝。组内存由 descriptor 和派发包给出 |
-| `Item`、`KSt`、`St`、`P`、`lineNo`、`fail`、`peek`、`next`、`expect`、`word`、`number`、`isSym`、`isWord`、`skipStmt`、`skipBlock`、`signed`、`operand`、`instruction`、`classOf`、`declare`、`regDecl`、`skipFunc`、`param`、`pushScope`、`popScope`、`block`、`perfDirectives`、`entry`、`func`、`module`、`front` | 文本解析，错误带行号 | ELF、descriptor 和 MessagePack 读取，错误带字节位置。`wrong_kernels_expected`、`wrong_names_expected`、`edited_files_expected` |
+| `Param`、`Kernel`、`paramBytes`、`Module`、`Module.kernel?` | 参数偏移、入口和模块来自文本 | `Param`、`Metadata`、`Descriptor`、`Kernel`、`File.kernel`、`File.kernels`。`kernel_expected`、`kernel_unique_expected`、`readers_agree_expected`、`wrong_readers_expected`、`captured_kernels_expected`、`kernel_names_expected`、`two_kernel_metadata_expected`、`two_kernel_reads_expected`、`kernels_apart_expected` |
+| `globalBase`、`GlobalVar`、`layout`、`initGlobal`、`intSize`、`initData`、`varDecl`、`elemSize`、`alignUp` | 全局变量的布局和初值 | 链接器已完成布局。`Container.variables`、`File.initialByte`。`loaded_sections_expected`、`variables_expected`、`two_kernel_containers_expected`、`wrong_globals_expected`。含初值的变量和重定位被拒绝，见[容器](#容器) |
+| `SharedVar`、`groupBytes`、`sharedVar` | 组内存的布局 | 大小由 descriptor 和派发包给出，两处须一致。`kernel_expected` |
+| `Item`、`KSt`、`St`、`P`、`lineNo`、`fail`、`peek`、`next`、`expect`、`word`、`number`、`isSym`、`isWord`、`skipStmt`、`skipBlock`、`signed`、`operand`、`instruction`、`classOf`、`declare`、`regDecl`、`skipFunc`、`param`、`pushScope`、`popScope`、`block`、`perfDirectives`、`entry`、`func`、`module`、`front` | 文本解析，错误带行号 | ELF、descriptor 和 MessagePack 读取，错误带字节位置。`wrong_kernels_expected`、`wrong_names_expected`、`wrong_descriptors_expected`、`wrong_metadata_expected`、`edited_files_expected` |
 | `POp.mapNames`、`POp.names`、`maxScope`、`nextRegIndex`、`inlineBody`、`inlineCalls`、`expandCvtRelu`、`stripAbortPrintf`、`withRotatedCopies` | 展开函数调用和伪指令 | 编译器已完成，机器码无须变换。`s_swappc` 等调用指令由解码器拒绝 |
-| `parseModule`、`parseEntry`、`parse`、`problems`、`kernelProblems`、`KSt.kernel`、`KSt.problems`、`KSt.labels`、`KSt.instrs`、`Globals`、`globalsOf`、`ginstr`、`Kernel.reg?` | 一次调用得到 kernel 或问题 | `File.onlyKernel`、`File.load`、`kernelNames`、`checkedCode`。只报告首个问题 |
+| `parseModule`、`parseEntry`、`parse`、`problems`、`kernelProblems`、`KSt.kernel`、`KSt.problems`、`KSt.labels`、`KSt.instrs`、`Globals`、`globalsOf`、`ginstr`、`Kernel.reg?` | 一次调用得到 kernel 或问题 | `File.onlyKernel`、`File.load`、`File.loadKernel`（`load_expected`、`load_kernel_expected`）、`kernelNames`、`checkedCode`。只报告首个问题 |
 | `translatedE`、`translated`、`endsInBranch` | 结构化程序 | `translate`、`File.load` |
 | `clusterDims`、`launchCluster`、`threads` | 启动形状 | AMD 派发没有 cluster。`Kernel.abi`、`launchArgs` 给出 `Lowering` 使用的启动接口。`abi_expected`、`captured_abi_expected` |
 
 descriptor 的舍入、非规格化、IEEE、DX10_CLAMP、TG_SPLIT 等模式及寄存器数见 `modes_expected`、`registers_expected`、`wrong_modes_expected`、`reserved_bits_expected`、`wrong_counts_expected`、`wrong_registers_expected`。
+
+### `KernelExpected`
+
+[KernelBytesSpec](../../lean/AMDGPU/Frontend/KernelBytesSpec.lean) 直接对文件字节陈述 `file.kernel name` 的返回值，只借用 `File.field` 和结果的类型。ELF、MessagePack 和 descriptor 的字段位置在其中另写一遍。
+
+- `kernel_expected`：返回的每个字段都由字节给出，descriptor 的模式、寄存器数、预装入和参数布局满足启动要求。
+- `kernel_unique_expected`：对给定文件和名称，满足该命题的 kernel 至多一个。
+- `readers_agree_expected`：任何满足同一命题的读取器，在两者都接受的文件上返回同一个 kernel。
+- `wrong_readers_expected`：把某个字段改错的 51 个读取器都不满足该命题。
+
+该命题约束被接受的结果。拒绝所有文件的读取器也满足它，这由各 `captured_*_expected` 排除。
+
+### 容器
+
+`File.container` 核对 ELF 的重复描述，任何矛盾都带字节位置拒绝。
+
+| 内容 | 要求 |
+| --- | --- |
+| 节 | 名称不重复，类型和标志与 `sectionForms` 一致。装载的节有序、不重叠，位置和权限与所在的段一致 |
+| 段 | 类型已知，装载的段有序、不重叠。`PT_DYNAMIC`、`PT_NOTE` 与对应的节一致 |
+| 动态表 | 恰有 `DT_SYMTAB`、`DT_SYMENT`、`DT_STRTAB`、`DT_STRSZ`、`DT_GNU_HASH`、`DT_HASH` 和结尾，值与各节一致 |
+| 符号 | 核对类型、绑定、可见性、所属节和范围，互不重叠，名称不重复。每个 kernel 与其 `.kd` 成对。`.dynsym` 与 `.symtab` 的全局符号相同 |
+| metadata | `.symbol` 等于 `.name` 加 `.kd`，与符号一一对应。`.address_space` 与参数种类对应 |
+
+采集到的 120 份官方 code object 中没有重定位、`.data` 或带初值的变量。变量只有 HIP 加入的一字节 `__hip_cuid_*`，位于 `.bss`。因此 `.bss` 变量受支持，其余形式报 `section … is not supported`、`dynamic entry of type …` 或类型不符。单份文件有 1 至 6 个 kernel，另有两份各 268 个。
+
+`Captures.convertQGrad942` 和 `convertQGrad950` 是 FlashAttention CK 后端的两份官方文件，各有两个 kernel 和一个变量，来自[采集件](evidence/capture-paths.md) `ck-varlen-bwd-deterministic`。预期值取自 `llvm-readelf`。
+
+未覆盖：这两份文件的容器、符号、变量和 metadata 可读，但 `File.kernel` 在 descriptor 处拒绝，因为 `FLOAT_DENORM_MODE_32` 为 0。对其中 115 份较小的文件和 12 份 FA2 文件编译执行读取器，74 份通过，53 份因该模式被拒绝，没有一份在容器检查处失败。`DecodeMode.lean` 已有该模式的指令含义。接入还需同时放宽 `Launch.Covered`，并让 `Symbolic` 改用 `Decode.codeInMode`。`Symbolic` 现在用 `Decode.code` 解码，会按保留非规格化数解释指令。两份 268 个 kernel 的文件没有运行。
+
+### 变异测试
+
+[mutate_frontend.py](../../tests/amdgpu/mutate_frontend.py) 每次改动 `Elf`、`Metadata`、`Kernel`、`Memory`、`Load` 中的一处，例如去掉一项检查或改错一个结果，再构建证明。变异体须能编译，并须使对具体文件或数值求值的定理失败。仅 `KernelBytesCases` 失败不算通过，因为一般性证明的脚本可能失配而命题仍成立。
+
+```bash
+python3 tests/amdgpu/mutate_frontend.py --scratch /tmp/mutants --jobs 24
+```
+
+2026-12-31 在 a16-31 运行，66 个变异体全部被拒绝，未改动的副本构建成功。首轮有 5 个存活，即未装载节的地址、`sh_link`、`.symtab` 多出的全局符号、空参数名和 kernel 种类，已各补反例。变异体是手选的，不是对源码的穷举。
 
 ## Translate
 
@@ -94,13 +135,13 @@ descriptor 的舍入、非规格化、IEEE、DX10_CLAMP、TG_SPLIT 等模式及�
 | `unmodifiedLine` | 副本行号换回源码行号 | `sourceLine`、`source_line_expected` |
 | 由行号找到指令 | 断言对应的程序点 | `SourceAssert.words`。`place_expected`、`captured_places_expected`、`no_place_expected` |
 
-整份官方源码的读取由 [test_source_asserts.py](../../tests/amdgpu/test_source_asserts.py) 用编译后的同一函数执行，PTX 端的读取也只在编译后执行。code object 不含源码摘要，源码与它的对应依赖采集记录。
+整份官方源码的读取由 [test_source_asserts.py](../../tests/amdgpu/test_source_asserts.py) 用编译后的同一函数执行，PTX 端的读取也只在编译后执行。code object 不含源码摘要，两者的对应见[源码与采集件的对应](#源码与采集件的对应)。
 
 ## AssertedPtx
 
 | PTX 声明 | 保证 | AMD 对应 |
 | --- | --- | --- |
-| `moduleIdFree`、`isLocationLine`、`assertedDifferences` | 加入断言后编译出的 PTX 与原 PTX 相同，行号可对应 | 副本不参与编译，被验证的始终是采集件。`recoverSource`、`recover_expected`、`plain_expected`、`source_line_expected`、`wrong_copies_expected`：除去断言注释后与采集源码逐行相同 |
+| `moduleIdFree`、`isLocationLine`、`assertedDifferences` | 加入断言后编译出的 PTX 与原 PTX 相同，行号可对应 | 副本不参与编译，被验证的始终是采集件。`recoverSource`、`recover_expected`、`plain_expected`、`source_line_expected`、`wrong_copies_expected`：除去断言注释后与采集源码逐行相同。采集源码与采集件的关系见[源码与采集件的对应](#源码与采集件的对应) |
 
 ## Anchors（一份采集件未完成）
 
@@ -127,12 +168,34 @@ descriptor 的舍入、非规格化、IEEE、DX10_CLAMP、TG_SPLIT 等模式及�
 
 ## 源码与采集件的对应
 
-HSACO 不含源码摘要，两者的对应依赖采集记录。`verify.py --check-capture <目录> --source <AITER 检出或归档>` 离线核对：
+HSACO 不含源码摘要。[source-binding.json](evidence/source-binding.json) 固定每份 FA2 采集件的源码、源码树、编译选项、TTIR、汇编和 HSACO 的 SHA-256，以及重编译所用 Triton 的摘要。由三组离线检查核对：
 
-- 两个源文件的 SHA-256 与采集记录一致，两棵源码树的 blob 标识与固定值一致。目录含 `.git` 时另由 git 核对 revision。
-- TTIR 记录的 kernel 位置正是源码中该函数的定义，TTIR 中每个带名称的 AITER 位置都落在使用该名称的函数内。
+1. `BindingTests`（[test_source_link.py](../../tests/amdgpu/test_source_link.py)）：证据包、`Captures` 中的文件与固定摘要一致。不需要下载。
+2. `verify.py --check-capture <目录> --source <AITER 检出或归档>`：源文件和两棵源码树与固定值一致，TTIR 中的位置落在源码的对应函数内。目录含 `.git` 时另由 git 核对 revision。
+3. [recompile_source.py](../../tests/amdgpu/recompile_source.py)：用 PyPI 的 Triton 3.8.0 重新编译未改动的官方源码，不需要 GPU。经 AITER 自己的 `interface_v2` 以采集时的形状调用，对每个自动调优配置只编译、不启动。
 
-这些检查支持该对应关系，仍不能证明采集时编译的就是这份源码。上文的重新编译说明 HSACO 可由采集的 TTIR 得到。
+```bash
+export AITER_SOURCES=<目录>   # 含 581579ab 和 e7d2453f 两份检出
+export TRITON_WHEEL=<解包的 wheel>
+python3 -m unittest tests/amdgpu/test_source_link.py
+```
+
+重编译结果：
+
+| kernel | TTIR | 汇编 | `.text` | `.rodata`、`.note` |
+| --- | --- | --- | --- | --- |
+| gfx950、gfx942 `_bwd_preprocess` | 逐字节相同 | 逐字节相同 | 相同 | 相同 |
+| gfx950、gfx942 `bwd_kernel_fused_noncausal` | 逐字节相同 | 逐字节相同 | 相同 | 相同 |
+| gfx950、gfx942 `attn_fwd` | 逐字节相同 | 不同 | 不同 | 相同 |
+
+HSACO 整体均不相同。两边 LLD 写入的 LLVM 提交不同，采集镜像为 `4611156032e1`，PyPI 为 `5f07f818b51b`。推断 `attn_fwd` 的指令差异也来自这一版本差别。工具只把调试信息中的安装路径换成采集时的路径。
+
+剩余信任：
+
+- 六份 TTIR 由固定的官方源码得到，这一步可离线复查，依赖该 Triton 前端的行为。
+- 四份 kernel 的代码、descriptor 和 metadata 可从源码完整复现。
+- 两份 `attn_fwd` 从 TTIR 到 HSACO 依赖采集镜像中的编译器。上文“无选项”一行记录了该镜像由 TTIR 重编译得到逐字节相同的文件，本次没有重跑。
+- 证书的定理只涉及 HSACO 的字节，不依赖以上任何一步。
 
 ## 汇总模块
 

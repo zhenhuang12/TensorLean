@@ -158,7 +158,7 @@ theorem sign_bit (width value : Nat) (small : value < 2 ^ (width + 1)) :
     rw [quotient]
 
 /-- What follows the search: the position, or -1 for no bit. -/
-theorem find_result (shiftAmount : Bool) (zeros top : Word) (bits width : Nat) (small : width ≤ 64)
+theorem find_result (shiftAmount : Bool) (zeros top : Word) (bits width : Nat) (small : width ≤ 128)
     (last : top.toNat = width - 1) (positive : 0 < width) (inside : bits < 2 ^ width)
     (found : bits ≠ 0 → zeros.toNat = width - 1 - bits.log2) :
     (if bits = 0 then (-1 : Word) else if shiftAmount then zeros else VOp2.subU32.eval top zeros).toNat =

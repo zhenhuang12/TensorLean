@@ -18,6 +18,14 @@ def LoadExpected : Prop :=
     program.structured.map (·.1) = program.kernel.entryPoints ∧
     ∀ entry ∈ program.structured, translate program.table entry.1 = .ok entry.2
 
+/-- The same for a kernel of a file that may have several. -/
+def LoadKernelExpected : Prop :=
+  ∀ (file : File) (name : String) (accepted : (file.loadKernel name).isOk = true),
+    let program := (file.loadKernel name).get accepted
+    file.kernel name = .ok program.kernel ∧ program.kernel.checkedCode = .ok program.table ∧
+    program.structured.map (·.1) = program.kernel.entryPoints ∧
+    ∀ entry ∈ program.structured, translate program.table entry.1 = .ok entry.2
+
 /-- All six captured files are accepted. -/
 def CapturedLoadsExpected : Prop :=
   Captures.attnFwd950.load.isOk = true ∧ Captures.bwdPreprocess950.load.isOk = true ∧

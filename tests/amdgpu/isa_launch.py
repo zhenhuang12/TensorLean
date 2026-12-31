@@ -201,7 +201,9 @@ def examine(grid, items, words):
         if fields["kernarg"][0] % 16:
             failures.append(f"kernarg address {fields['kernarg']}")
         if fields["mode"] != [MODE]:
-            failures.append(f"MODE {fields['mode'][0]:#010x} at entry, not {MODE:#010x}")
+            failures.append(
+                f"MODE {fields['mode'][0]:#010x} at entry, not {MODE:#010x}"
+            )
         seen.add((group, wave))
         modes.add(fields["mode"][0])
         entries.add(fields["entry"][0])
