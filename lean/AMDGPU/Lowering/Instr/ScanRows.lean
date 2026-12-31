@@ -45,7 +45,7 @@ theorem write_lanes (dst src : Nat) (lanes : List (Fin 64)) (r : Regs) :
     simp only [List.mem_cons]
     by_cases first : other = lane <;> by_cases later : other ∈ lanes <;> simp [first, later]
 
-theorem scan_step (op : VOp2) (t : Scratch) (key number : Fin 64 → Nat) (lane : Fin 64) (r : Regs)
+theorem scan_step (op : ScanOp) (t : Scratch) (key number : Fin 64 → Nat) (lane : Fin 64) (r : Regs)
     (free : t.s + 16 ≤ execReg) (small : key lane < 2 ^ 32) (smallNumber : ∀ lane, number lane < 2 ^ 32)
     (numbers : ∀ own : Fin 64, r.exec[own] = true → (r.vgpr (t.v + 6))[own] = BitVec.ofNat 32 (number own)) :
     ∃ r', Run (scanStep op t key lane) r r' ∧
@@ -55,8 +55,8 @@ theorem scan_step (op : VOp2) (t : Scratch) (key number : Fin 64 → Nat) (lane 
       Keeps r r' [t.v + 7, t.v + 8] [t.s, t.s + 2, t.s + 3] := by
   obtain ⟨r₁, run₁, value₁, keeps₁⟩ := read_lane r t.s (t.v + 5) lane
   obtain ⟨r₂, run₂, writes₂, keeps₂⟩ := vector_step (r := r₁)
-    (instr := .vop2 op (t.v + 8) (.scalar (.reg t.s)) (.vgpr (t.v + 7)))
-    (value := fun own => op.eval (r₁.sgpr t.s) (r₁.vgpr (t.v + 7))[own]) fun _ => rfl
+    (instr := op.instr (t.v + 8) (.scalar (.reg t.s)) (.vgpr (t.v + 7)))
+    (value := fun own => op.eval (r₁.sgpr t.s) (r₁.vgpr (t.v + 7))[own]) (by cases op <;> exact fun _ => rfl)
   obtain ⟨r₃, run₃, equal, keeps₃⟩ := compare_lanes (.u32 .eq) r₂ (t.s + 2) (.vgpr (t.v + 6))
     (.scalar (.lit (BitVec.ofNat 32 (key lane))))
   obtain ⟨r₄, run₄, writes₄, keeps₄⟩ := vector_step (r := r₃)
@@ -84,11 +84,11 @@ theorem scan_step (op : VOp2) (t : Scratch) (key number : Fin 64 → Nat) (lane 
   · exact (((keeps₁.append keeps₂).append keeps₃).append keeps₄).mono (by simp) (by simp)
 
 /-- One turn of `scan` on values. -/
-def scanValue (op : VOp2) (key : Fin 64 → Nat) (value : Fin 64 → Word) (number : Nat) (total : Word)
+def scanValue (op : ScanOp) (key : Fin 64 → Nat) (value : Fin 64 → Word) (number : Nat) (total : Word)
     (lane : Fin 64) : Word :=
   if number = key lane then op.eval (value lane) total else total
 
-theorem scan_steps (op : VOp2) (t : Scratch) (key number : Fin 64 → Nat) (free : t.s + 16 ≤ execReg)
+theorem scan_steps (op : ScanOp) (t : Scratch) (key number : Fin 64 → Nat) (free : t.s + 16 ≤ execReg)
     (small : ∀ lane, key lane < 2 ^ 32) (smallNumber : ∀ lane, number lane < 2 ^ 32)
     (lanes : List (Fin 64)) (r : Regs)
     (numbers : ∀ own : Fin 64, r.exec[own] = true → (r.vgpr (t.v + 6))[own] = BitVec.ofNat 32 (number own)) :
@@ -122,7 +122,7 @@ theorem set_scalar (r : Regs) (dst : Nat) (value : Word) :
 def Scratch.scanVregs (t : Scratch) : List Nat := [t.v + 5, t.v + 7, t.v + 8]
 def Scratch.scanSregs (t : Scratch) : List Nat := [t.s, t.s + 2, t.s + 3]
 
-theorem scan_run (op : VOp2) (unit : Word) (t : Scratch) (key number : Fin 64 → Nat) (a : VSrc)
+theorem scan_run (op : ScanOp) (unit : Word) (t : Scratch) (key number : Fin 64 → Nat) (a : VSrc)
     (avoids : t.Avoids a) (free : t.s + 16 ≤ execReg)
     (small : ∀ lane, key lane < 2 ^ 32) (smallNumber : ∀ lane, number lane < 2 ^ 32) (r : Regs)
     (numbers : ∀ own : Fin 64, r.exec[own] = true → (r.vgpr (t.v + 6))[own] = BitVec.ofNat 32 (number own)) :
@@ -169,7 +169,7 @@ theorem scan_run (op : VOp2) (unit : Word) (t : Scratch) (key number : Fin 64 �
       simp [Scratch.scanVregs, Scratch.scanSregs]
 
 /-- Lanes that hold the unit or have another key do not count. -/
-theorem scan_filter (op : VOp2) (unit : Word) (neutral : ∀ total, op.eval unit total = total)
+theorem scan_filter (op : ScanOp) (unit : Word) (neutral : ∀ total, op.eval unit total = total)
     (key : Fin 64 → Nat) (active : Fin 64 → Bool) (value : Fin 64 → Word) (number : Nat)
     (lanes : List (Fin 64)) (total : Word) :
     lanes.foldl (scanValue op key (fun lane => if active lane then value lane else unit) number) total =
@@ -323,7 +323,7 @@ theorem reduce_rows_expected : ReduceRowsExpected := by
     have := aAvoids.1 index same
     simp only [List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false]
     omega
-  obtain ⟨r₃, run₃, value₃, keeps₃⟩ := scan_run (op.opcode signed) (op.unit signed) t (·.val / 32)
+  obtain ⟨r₃, run₃, value₃, keeps₃⟩ := scan_run (.integer (op.opcode signed)) (op.unit signed) t (·.val / 32)
     (·.val / 32) a aAvoids free (fun lane => by omega) (fun lane => by omega) r₂ (by
       intro own active
       rw [e₂] at active
@@ -337,7 +337,7 @@ theorem reduce_rows_expected : ReduceRowsExpected := by
   refine ⟨r₄, ((run₁.append run₂).append run₃).append run₄, fun lane active => ?_, fun lane inactive => ?_, ?_⟩
   · rw [writes₄.active lane (by rw [e₃]; exact active), value₃ lane (by rw [e₂]; exact active)]
     simp only [e₂, source]
-    rw [scan_filter _ _ (reduce_neutral op signed) _ (fun lane => r.exec[lane]) (fun lane => r.vsrc lane a)]
+    rw [scan_filter (.integer (op.opcode signed)) _ (reduce_neutral op signed) _ (fun lane => r.exec[lane]) (fun lane => r.vsrc lane a)]
     have words := reduce_words op signed ((members r lane).map fun other => r.vsrc other a) (by
       intro none
       have := mem_lane r lane active

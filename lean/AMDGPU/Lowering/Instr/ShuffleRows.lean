@@ -161,9 +161,9 @@ theorem single_lane : ∀ other : Fin 64, (List.finRange 64).filter (fun lane =>
 
 /-- A scan for the number of one active lane finds the value of that lane. -/
 theorem scan_single (active : Fin 64 → Bool) (value : Fin 64 → Word) (other : Fin 64) (on : active other = true) :
-    (List.finRange 64).foldl (scanValue .or (·.val) (fun lane => if active lane then value lane else 0) other.val) 0 =
+    (List.finRange 64).foldl (scanValue (.integer .or) (·.val) (fun lane => if active lane then value lane else 0) other.val) 0 =
       value other := by
-  rw [scan_filter _ _ (fun _ => BitVec.zero_or) _ active value]
+  rw [scan_filter (.integer .or) (0 : Word) (fun _ => BitVec.zero_or) _ active value]
   have only : (List.finRange 64).filter (fun lane => active lane && decide (lane.val = other.val)) = [other] := by
     rw [← single_lane other]
     refine List.filter_congr fun lane _ => ?_
@@ -177,7 +177,7 @@ theorem scan_single (active : Fin 64 → Bool) (value : Fin 64 → Word) (other 
 
 theorem scan_register (r : Regs) (a : VSrc) (other : Fin 64) (on : r.exec[other] = true) (number : Nat)
     (here : number = other.val) :
-    (List.finRange 64).foldl (scanValue .or (·.val) (fun lane => if r.exec[lane] then r.vsrc lane a else 0) number) 0 =
+    (List.finRange 64).foldl (scanValue (.integer .or) (·.val) (fun lane => if r.exec[lane] then r.vsrc lane a else 0) number) 0 =
       r.vsrc other a := by
   rw [here]
   exact scan_single (fun lane => r.exec[lane]) (fun lane => r.vsrc lane a) other on
@@ -324,7 +324,7 @@ theorem shuffle_row_expected : ShuffleRowExpected := by
     have := choice_small mode (lane.val % 32) (r.vsrc lane b).toNat (r.vsrc lane c).toNat (by omega)
     simp only [number, shuffle_choice]
     omega
-  obtain ⟨r₂, run₂, scanned, keeps₂⟩ := scan_run .or 0 t (·.val) number a aAvoids free (fun lane => by omega)
+  obtain ⟨r₂, run₂, scanned, keeps₂⟩ := scan_run (.integer .or) 0 t (·.val) number a aAvoids free (fun lane => by omega)
     bounds r₁ (by rw [e₁]; exact numbers)
   have e₂ : r₂.exec = r.exec := (keeps₂.sameExec (by
     simp only [Scratch.scanSregs, List.mem_cons, List.not_mem_nil, or_false]; omega)).trans e₁
