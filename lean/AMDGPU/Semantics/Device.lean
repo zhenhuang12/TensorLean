@@ -1,4 +1,4 @@
-import AMDGPU.Semantics.Float32Value
+import AMDGPU.Semantics.Float64Value
 import AMDGPU.Target
 
 /-!
@@ -22,7 +22,7 @@ inductive MatrixFormat | f32 | f16 | bf16 | fp8 (a b : Fp8Kind)
 /-- The operations whose NaN results `Device.nan` chooses. -/
 inductive FloatOp
   | add | mul | fma | negate | max | min | max3 | ldexp | divScale | divFmas (scale : Bool) | divFixup
-  | floor | ceil | trunc | rndne | cvtF32F16 | dsAdd | subrev | maximum3
+  | floor | ceil | trunc | rndne | cvtF32F16 | cvtF32F64 | dsAdd | subrev | maximum3
   deriving DecidableEq, Repr
 
 /-- Whether a binary16 code is a NaN. -/
@@ -35,6 +35,13 @@ structure Device where
   nanBf16 : Word → {bits : Half // F32.decode (bits ++ (0 : Half)) = .nan}
   /-- The binary16 code that `V_CVT_F16_F32` returns for a NaN. -/
   nanF16 : Word → {bits : Half // Half.isNaN16 bits}
+  /-- The NaN of a binary64 operation, and of a conversion to binary32. -/
+  nan64 : F64Op → List Double → {bits : Double // F64.decode bits = .nan}
+  nan64To32 : Double → {bits : Word // F32.decode bits = .nan}
+  /-- `V_RCP_F64`, documented as accurate to 2^29 ULP, and `V_DIV_SCALE_F64`, `V_DIV_FMAS_F64` and
+  `V_DIV_FIXUP_F64` beyond ordinary operands, where their pseudocode has the gaps of the binary32 one. -/
+  recip64 : Double → Double
+  division64 : F64Op → List Double → Double × Bool
   /-- `V_EXP_F32`, `V_LOG_F32`, `V_RCP_F32`, `V_SQRT_F32` and `V_RSQ_F32`, documented as 1 ULP with denormals flushed. -/
   exp2 : Word → Word
   log2 : Word → Word
@@ -78,6 +85,11 @@ structure Device where
   /-- `ADD_F32` as an atomic operation outside LDS. Section 10.3.1 says that it flushes denormals, but
   not whether that covers operands and what sign remains. Both devices keep denormals. -/
   atomicAdd : Word → Word → Word
+  /-- One half of `BUFFER_ATOMIC_PK_ADD_BF16`. The manual gives neither the rounding nor the denormals. -/
+  atomicAddBf16 : Half → Half → Half
+  /-- Whether the range check of a raw buffer adds the scalar offset. The formula in section 9.1.5.1 leaves it
+  out, both devices add it. -/
+  scalarOffsetChecked : Bool
   /-- `SCC` after `S_MAX_I32` or `S_MAX_U32` of equal operands. The manual sets it, both devices clear it. -/
   maxTie : Bool
   /-- The upper halves of the addresses in the shared and the private aperture of flat memory. -/
@@ -92,10 +104,13 @@ instance : Inhabited Device where
       exp2 := id, log2 := id, recip := id, squareRoot := id, reciprocalSquareRoot := id
       recipInteger := id, bitop3Other := fun _ _ _ => 0, divScale := fun value _ _ => (value, false)
       divFmas := fun _ value _ _ => value, divUnderflow := fun _ => 0
+      nan64 := fun _ _ => ⟨F64.canonicalNaN, by simp [F64.decode, F64.exponent, F64.canonicalNaN]⟩
+      nan64To32 := fun _ => ⟨F32.canonicalNaN, by simp [F32.decode, F32.canonicalNaN]⟩
+      recip64 := id, division64 := fun _ _ => (0, false)
       divFixupNaN := fun value _ _ => value, tiny := fun _ _ => false, divFlushed := fun _ _ => (0, false)
       dot := fun _ addend => addend, matrix := fun _ _ addend => addend
       transpose16 := fun lane item => (lane, item)
-      d16Other := id, atomicAdd := fun _ data => data, maxTie := false, sharedBase := 1, privateBase := 2 }
+      d16Other := id, atomicAdd := fun _ data => data, atomicAddBf16 := fun _ data => data, scalarOffsetChecked := true, maxTie := false, sharedBase := 1, privateBase := 2 }
 
 opaque device : Target → Device
 

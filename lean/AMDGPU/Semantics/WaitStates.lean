@@ -35,6 +35,7 @@ def isValu : Instr → Bool
   | .pkFma .. | .pkSel2 .. | .pkSelFma .. | .pkMov .. | .approx .. | .divScale .. | .divFmas ..
   | .divFixup .. | .madU64 .. | .madI64 .. | .mbcnt .. | .addCarry .. | .shift64 ..
   | .permlane32Swap .. | .permlane16Swap .. | .vmov64 .. | .lshlAdd64 .. | .vcmp64 .. | .vcmpSign ..
+  | .f64 .. | .f64Scale .. | .f64Fmas .. | .cvtF32F64 .. | .cvtF64F32 .. | .vcmpLtF64 ..
   | .flush .. | .flushCompare .. | .flushPacked .. | .flushScale .. | .flushFmas ..
   | .sdwa .. | .cndmaskSdwa .. | .movDppRows .. | .madConst .. | .mfma .. | .matrix .. => true
   | _ => false
@@ -43,8 +44,12 @@ def setsMode : Instr → Bool
   | .setMode .. => true
   | _ => false
 
+def loadsLds : Instr → Bool
+  | .ldsLoad .. => true
+  | _ => false
+
 def isTrans : Instr → Bool
-  | .approx .. => true
+  | .approx .. | .f64 _ .rcp .. => true
   | _ => false
 
 def meets (a b : List Nat) : Bool := a.any (b.contains ·)
@@ -52,8 +57,9 @@ def meets (a b : List Nat) : Bool := a.any (b.contains ·)
 def when (condition : Bool) (states : Nat) : Nat := if condition then states else 0
 
 /-- Vector registers a buffer, global, flat or scratch store of more than 64 bits reads as data. The rule
-exempts buffer stores with an SGPR offset, which the decoder rejects. -/
+exempts buffer stores with an SGPR offset. -/
 def wideStoreData : Instr → List VReg
+  | .store _ _ (.bufferBase ..) => []
   | .bufferStores count src _ _ _ | .store count src _ | .scratchStore count src _ =>
     if 3 ≤ count then block src count else []
   | _ => []
@@ -76,8 +82,8 @@ def scalarRules (first second : Instr) : Nat :=
     | .readlane _ src lane =>
       max (when (vgprs.contains src) 1) (when (meets sgprs (ssrcRegs lane)) 4)
     | .writelane _ _ lane => when (meets sgprs (ssrcRegs lane)) 4
-    | .divFmas .. | .flushFmas .. => when (meets sgprs vcc) 4
-    | .bufferLoad .. | .bufferStore .. | .bufferStores .. | .load .. | .store .. | .narrowLoad ..
+    | .divFmas .. | .flushFmas .. | .f64Fmas .. => when (meets sgprs vcc) 4
+    | .bufferLoad .. | .ldsLoad .. | .bufferStore .. | .bufferStores .. | .load .. | .store .. | .narrowLoad ..
     | .narrowStore .. | .atomic .. => when (meets sgprs second.soperands) 5
     -- `S_SETREG` after `S_SETREG` of the same register.
     | .setMode .. => when first.setsMode 2
@@ -85,9 +91,11 @@ def scalarRules (first second : Instr) : Nat :=
     | _ => 0
   let constant := when (second.isValu && meets sgprs second.soperands) 2
   let trans := when (first.isTrans && second.isValu && !second.isTrans && meets vgprs second.vreads) 1
+  -- A SALU write of `M0` before a load into LDS.
+  let lds := when (!first.isValu && first.swrites.contains m0Reg && second.loadsLds) 1
   let moved := when (first.movesResult && second.isValu && meets vgprs second.vreads) 1
   let storeData := when (meets first.wideStoreData second.vwrites) (if second.isValu then 2 else 1)
-  [bySecond, constant, trans, moved, storeData].foldl max 0
+  [bySecond, constant, trans, lds, moved, storeData].foldl max 0
 
 /-- States before another instruction may use a result. -/
 def matrixResultStates (target : Target) (first : MatrixUse) : Nat :=
@@ -153,7 +161,7 @@ theorem requiredStates_le (target : Target) (first second : Instr) :
       cases format <;> cases large <;> simp [MatrixForm.passes]
   refine Nat.max_le.mpr ⟨?_, ?_⟩
   · simp only [scalarRules, List.foldl_cons, List.foldl_nil, Nat.max_le, maxStates]
-    refine ⟨⟨⟨⟨⟨by omega, ?_⟩, (choose _ _).trans (by omega)⟩, (choose _ _).trans (by omega)⟩,
+    refine ⟨⟨⟨⟨⟨⟨by omega, ?_⟩, (choose _ _).trans (by omega)⟩, (choose _ _).trans (by omega)⟩, (choose _ _).trans (by omega)⟩,
       (choose _ _).trans (by omega)⟩,
       (choose _ _).trans (by split <;> omega)⟩
     split <;>

@@ -34,6 +34,7 @@ def flushed : Instr → Result Instr
     | .floor | .ceil | .trunc | .rndne => .flush target (.one op) dst a ⟨zero, false⟩ ⟨zero, false⟩
     -- Both devices convert denormals in every mode.
     | _ => .fop1 target op dst a
+  | .vop2 (.cvtPkBf16 target) dst a b => return .vop2 (.cvtPkBf16Flush target) dst a b
   | .fop2 target op dst a b => return .flush target (.two op false) dst a b ⟨zero, false⟩
   | .fclamp2 target op dst a b => return .flush target (.two op true) dst a b ⟨zero, false⟩
   | .fop3 target op dst a b c => return .flush target (.three op false) dst a b c
@@ -49,6 +50,8 @@ def flushed : Instr → Result Instr
   | .divScale target dst mask a b c => return .flushScale target dst mask a b c
   | .divFmas target dst a b c => return .flushFmas target dst a b c
   | .divFixup target dst a b c => return .flush target .divFixup dst ⟨a, false⟩ ⟨b, false⟩ ⟨c, false⟩
+  | .cvtF32F64 target _ dst a => return .cvtF32F64 target true dst a
+  | .cvtF64F32 target _ dst a => return .cvtF64F32 target true dst a
   | .addDpp .. => .error "DPP addition with flushed denormals"
   | .atomic (.addF32 _) .. => .error "LDS float addition with flushed denormals"
   | instr => return instr

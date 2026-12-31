@@ -1,4 +1,5 @@
 import AMDGPU.Semantics.Arith
+import AMDGPU.Semantics.Float64
 import AMDGPU.Semantics.FloatConvert
 import AMDGPU.Semantics.Instr
 import AMDGPU.Semantics.Ops
@@ -109,6 +110,10 @@ def signSrc (lane : Fin 64) (operand : SignSrc) : Word :=
   let value := r.vsrc lane operand.source
   let value := if operand.absolute then value &&& 0x7fffffff else value
   if operand.negative then value ^^^ 0x80000000 else value
+
+def fsrc64 (lane : Fin 64) (operand : FSrc64) : Double :=
+  let value := r.vsrc64 lane operand.source
+  if operand.negative then value ^^^ 0x8000000000000000 else value
 
 /-- Registers from `first`, as operands of a matrix product. -/
 def block (first count : Nat) (index : Nat) : Lanes Word :=
@@ -223,6 +228,7 @@ def VOp2.eval : VOp2 → Word → Word → Word
   | .mulU24, a, b => (a &&& 0xffffff) * (b &&& 0xffffff)
   | .andWord1, a, b => a >>> 16 &&& b
   | .cvtPkBf16 target, a, b => F32.toBf16 target b ++ F32.toBf16 target a
+  | .cvtPkBf16Flush target, a, b => F32.toBf16 target (F32.flush b) ++ F32.toBf16 target (F32.flush a)
   | .minI32, a, b => Ops.minI32 a b
   | .maxI32, a, b => Ops.maxI32 a b
   | .minU32, a, b => Ops.minU32 a b
@@ -445,6 +451,10 @@ def Regs.locate (r : Regs) (address : Address) : Option Location :=
   | .buffer addr resource offset => (r.buffer? resource).map fun buffer =>
     { space := .global, queue := some .vm, start := buffer.base, limit := some buffer.records
       offsets := Vector.ofFn fun lane => (r.vgpr addr)[lane].toNat + offset }
+  | .bufferBase target addr resource base offset => (r.buffer? resource).map fun buffer =>
+    { space := .global, queue := some .vm, start := buffer.base + (r.sgpr base).toNat
+      limit := some (if (device target).scalarOffsetChecked then buffer.records - (r.sgpr base).toNat else buffer.records)
+      offsets := Vector.ofFn fun lane => (r.vgpr addr)[lane].toNat + offset }
   | .lds addr offset => some
     { space := .lds, queue := some .lgkm
       offsets := Vector.ofFn fun lane => (r.vgpr addr)[lane].toNat + offset }
@@ -510,6 +520,9 @@ def eval (op : AtomicOp) (old data compare : Word) : Word :=
   | .addF32 target =>
     F32.withNaN target .dsAdd [old, data] (F32.addValue (F32.decode old) (F32.decode data))
   | .addF32Global target => (device target).atomicAdd old data
+  | .pkAddBf16 target =>
+    let add := (device target).atomicAddBf16
+    add (old.extractLsb' 16 16) (data.extractLsb' 16 16) ++ add (old.extractLsb' 0 16) (data.extractLsb' 0 16)
 
 end AtomicOp
 
@@ -855,6 +868,35 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
   | .vcmpSign op dst a b =>
     .regs (writeS64 dst (BitVec.ofFnLE fun lane : Fin 64 =>
       r.exec[lane] && op.eval (r.signSrc lane a) (r.signSrc lane b))) next
+  | .f64 target op dst a b c =>
+    let result (lane : Fin 64) := op.eval target (r.fsrc64 lane a) (r.fsrc64 lane b) (r.fsrc64 lane c)
+    .regs [vector dst fun lane => (result lane).extractLsb' 0 32,
+      vector (dst + 1) fun lane => (result lane).extractLsb' 32 32] next
+  | .f64Scale target dst mask a b c =>
+    let result (lane : Fin 64) := F64.divScale target (r.fsrc64 lane a) (r.fsrc64 lane b) (r.fsrc64 lane c)
+    .regs (vector dst (fun lane => (result lane).1.extractLsb' 0 32) ::
+      vector (dst + 1) (fun lane => (result lane).1.extractLsb' 32 32) ::
+      writeS64 mask (BitVec.ofFnLE fun lane : Fin 64 => r.exec[lane] && (result lane).2)) next
+  | .f64Fmas target dst a b c =>
+    let result (lane : Fin 64) := (F64Op.divFmas (r.mask vccReg lane)).eval target
+      (r.fsrc64 lane a) (r.fsrc64 lane b) (r.fsrc64 lane c)
+    .regs [vector dst fun lane => (result lane).extractLsb' 0 32,
+      vector (dst + 1) fun lane => (result lane).extractLsb' 32 32] next
+  | .cvtF32F64 target flushed dst a =>
+    .regs [vector dst fun lane =>
+      let value := r.fsrc64 lane a
+      let result := F64.toF32 target value
+      if flushed then F32.flushRounded target .cvtF32F64 [value.extractLsb' 0 32, value.extractLsb' 32 32] result
+      else result] next
+  | .cvtF64F32 target flushed dst a =>
+    let result (lane : Fin 64) :=
+      F64.ofF32 target (if flushed then F32.flush (r.vsrc lane a) else r.vsrc lane a)
+    .regs [vector dst fun lane => (result lane).extractLsb' 0 32,
+      vector (dst + 1) fun lane => (result lane).extractLsb' 32 32] next
+  | .vcmpLtF64 dst a b =>
+    .regs (writeS64 dst (BitVec.ofFnLE fun lane : Fin 64 =>
+      r.exec[lane] && F64.less (r.fsrc64 lane a) (r.fsrc64 lane b))) next
+  | .ldsLoad .. => .fault
   | .setMode _ _ _ resolved => if resolved then .regs [] next else .fault
   | .flush target op dst a b c =>
     .regs [vector dst fun lane =>
@@ -1013,5 +1055,23 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
       { space := location.space, op, addresses := location.address 0, mask := r.exec
         data := r.vgpr data, result
         compare := if op = .cmpswap then r.vgpr compare else Vector.replicate 64 0 }
+
+/-- What a buffer load into LDS moves (sections 9.1.9 and 10.3): the word at `reads[lane]` in global memory, or
+zero if there is no address, goes to `writes[lane]` in LDS. It counts in `VM_CNT`. -/
+structure Transfer where
+  mask : Lanes Bool
+  words : List (Lanes (Option Nat) × Lanes Nat)
+
+/-- `M0` holds the LDS address of lane 0 in 16 bits on gfx942 and 18 on gfx950. The two low bits are ignored. Every lane has room for its dwords,
+active or not. -/
+def Instr.transfer? (instr : Instr) (r : Regs) : Option Transfer :=
+  match instr with
+  | .ldsLoad target count addr resource => (r.locate (.buffer addr resource 0)).map fun location =>
+    let bits := match target with | .gfx942 => 16 | .gfx950 => 18
+    let start := (r.sgpr m0Reg).toNat % 2 ^ bits / 4 * 4
+    { mask := r.exec
+      words := (List.range count).map fun k => (location.address (4 * k),
+        Vector.ofFn fun lane : Fin 64 => start + 4 * count * lane.val + 4 * k) }
+  | _ => none
 
 end AMDGPU

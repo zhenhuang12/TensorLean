@@ -112,6 +112,7 @@ theorem Regs.locate_congr {a b : Regs} {address : Address}
       forall_eq_or_imp, forall_eq] at hv hs <;>
     simp only [Regs.locate, Regs.buffer?, Regs.pair, hv, hs, exec]
 
+set_option maxHeartbeats 800000 in
 theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
     (hs : ∀ i ∈ instr.sregs, a.sgpr i = b.sgpr i) (hv : ∀ i ∈ instr.vregs, a.vgpr i = b.vgpr i)
     (hc : a.scc = b.scc) : instr.effect a next = instr.effect b next := by
@@ -144,6 +145,10 @@ theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
     rintro (i | s) lane h h'
     · simp only [Regs.vsrc64, h i (by simp [srcRegs64]), h (i + 1) (by simp [srcRegs64])]
     · exact ssrc64 s h'
+  have fsrc64 : ∀ (f : FSrc64) (lane : Fin 64), (∀ i ∈ srcRegs64 f.source, a.vgpr i = b.vgpr i) →
+      (∀ i ∈ scalarRegs64 f.source, a.sgpr i = b.sgpr i) → a.fsrc64 lane f = b.fsrc64 lane f := by
+    intro f lane h h'
+    simp only [Regs.fsrc64, vsrc64 f.source lane h h']
   have fsrc : ∀ (target : Target) (f : FSrc) (lane : Fin 64), (∀ i ∈ srcRegs f.source, a.vgpr i = b.vgpr i) →
       (∀ i ∈ scalarRegs f.source, a.sgpr i = b.sgpr i) → a.fsrc target lane f = b.fsrc target lane f := by
     intro target f lane h h'
@@ -220,6 +225,31 @@ theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
     simp only [Instr.effect, Regs.signSrc, exec sm,
       vsrc x.source _ (fun i hi => vw i (.inl hi)) fun i hi => so i (.inl hi),
       vsrc y.source _ (fun i hi => vw i (.inr hi)) fun i hi => so i (.inr hi)]
+  case f64 target op dst x y z =>
+    simp only [soperands, vreads, List.mem_append] at so vw
+    simp only [Instr.effect, exec sm,
+      fsrc64 x _ (fun i hi => vw i (.inl (.inl hi))) fun i hi => so i (.inl (.inl hi)),
+      fsrc64 y _ (fun i hi => vw i (.inl (.inr hi))) fun i hi => so i (.inl (.inr hi)),
+      fsrc64 z _ (fun i hi => vw i (.inr hi)) fun i hi => so i (.inr hi)]
+  case f64Scale target dst mask x y z =>
+    simp only [soperands, vreads, List.mem_append] at so vw
+    simp only [Instr.effect, exec sm,
+      fsrc64 x _ (fun i hi => vw i (.inl (.inl hi))) fun i hi => so i (.inl (.inl hi)),
+      fsrc64 y _ (fun i hi => vw i (.inl (.inr hi))) fun i hi => so i (.inl (.inr hi)),
+      fsrc64 z _ (fun i hi => vw i (.inr hi)) fun i hi => so i (.inr hi)]
+  case f64Fmas target dst x y z =>
+    simp only [soperands, vreads, List.mem_append] at so vw
+    simp only [Instr.effect, Regs.mask, Regs.pair, sm vccReg (by simp), sm (vccReg + 1) (by simp),
+      exec fun i hi => sm i (by simp_all),
+      fsrc64 x _ (fun i hi => vw i (.inl (.inl hi))) fun i hi => so i (.inl (.inl hi)),
+      fsrc64 y _ (fun i hi => vw i (.inl (.inr hi))) fun i hi => so i (.inl (.inr hi)),
+      fsrc64 z _ (fun i hi => vw i (.inr hi)) fun i hi => so i (.inr hi)]
+  case cvtF32F64 target dst x => simp only [Instr.effect, exec sm, fsrc64 x _ vw so]
+  case vcmpLtF64 dst x y =>
+    simp only [soperands, vreads, List.mem_append] at so vw
+    simp only [Instr.effect, exec sm,
+      fsrc64 x _ (fun i hi => vw i (.inl hi)) fun i hi => so i (.inl hi),
+      fsrc64 y _ (fun i hi => vw i (.inr hi)) fun i hi => so i (.inr hi)]
   case flushCompare op dst x y =>
     simp only [soperands, vreads, List.mem_append] at so vw
     simp only [Instr.effect, Regs.signSrc, exec sm,

@@ -4,7 +4,7 @@
   isa_accuracy.py --target gfx942 --output accuracy.json
 
 `AMDGPU/Semantics/Accuracy.lean` states what the manual documents about V_EXP_F32, V_LOG_F32,
-V_RCP_F32, V_SQRT_F32 and V_RSQ_F32 as hypotheses. The probe runs all 2^32 operands and compares with
+V_RCP_F32, V_RCP_IFLAG_F32, V_SQRT_F32 and V_RSQ_F32 as hypotheses. The probe runs all 2^32 operands and compares with
 80-bit libm results, whose own error is below 2^-38 ULP of binary32. It reports two distances. One is
 from the exact result, in units of the binary32 spacing at the exact result. The other counts
 binary32 values between the result and the correctly rounded one.
@@ -36,6 +36,7 @@ __global__ void sweep(uint32_t* results, uint32_t first) {
   if constexpr (Op == 2) asm volatile("v_rcp_f32 %0, %1" : "=v"(y) : "v"(x));
   if constexpr (Op == 3) asm volatile("v_sqrt_f32 %0, %1" : "=v"(y) : "v"(x));
   if constexpr (Op == 4) asm volatile("v_rsq_f32 %0, %1" : "=v"(y) : "v"(x));
+  if constexpr (Op == 5) asm volatile("v_rcp_iflag_f32 %0, %1" : "=v"(y) : "v"(x));
   results[offset] = y;
 }
 
@@ -51,7 +52,7 @@ static long double exact(int op, long double x) {
   switch (op) {
     case 0: return exp2l(x);
     case 1: return log2l(x);
-    case 2: return 1 / x;
+    case 2: case 5: return 1 / x;
     case 3: return sqrtl(x);
     default: return 1 / sqrtl(x);
   }
@@ -134,8 +135,8 @@ static bool failed(hipError_t error) {
 
 int main() {
   using Kernel = void (*)(uint32_t*, uint32_t);
-  const Kernel kernels[] = {sweep<0>, sweep<1>, sweep<2>, sweep<3>, sweep<4>};
-  const char* names[] = {"v_exp_f32", "v_log_f32", "v_rcp_f32", "v_sqrt_f32", "v_rsq_f32"};
+  const Kernel kernels[] = {sweep<0>, sweep<1>, sweep<2>, sweep<3>, sweep<4>, sweep<5>};
+  const char* names[] = {"v_exp_f32", "v_log_f32", "v_rcp_f32", "v_sqrt_f32", "v_rsq_f32", "v_rcp_iflag_f32"};
   const uint32_t special[] = {0, 0x80000000, 0x3f800000, 0x7f800000, 0xff800000, 0x40800000};
   const uint32_t chunk = 1u << 26;
   hipDeviceProp_t device;
@@ -143,7 +144,7 @@ int main() {
   if (failed(hipGetDeviceProperties(&device, 0)) || failed(hipMalloc(&results, 4ull * chunk))) return 1;
   std::vector<uint32_t> host(chunk);
   std::printf("{\"target_id\": \"%s\", \"operations\": {", device.gcnArchName);
-  for (int op = 0; op < 5; ++op) {
+  for (int op = 0; op < 6; ++op) {
     uint32_t zero[2], listed[6];
     auto run = [&](uint32_t first, uint32_t count) {
       kernels[op]<<<count / 256, 256>>>(results, first);

@@ -13,6 +13,7 @@ import collections
 import os
 import pathlib
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -168,6 +169,18 @@ def vsrc64(text):
     return sub("VSrc64.scalar", ssrc64(text))
 
 
+def fsrc64(text):
+    text = text.strip()
+    if negated := re.fullmatch(r"neg\((.*)\)", text):
+        return fsrc64(negated[1]).replace(boolean(False), boolean(True))
+    if re.fullmatch(r"-?\d\.\d", text):
+        code = struct.unpack("<Q", struct.pack("<d", float(text)))[0]
+        source = sub("VSrc64.scalar", sub("SSrc64.lit", bits(code, 64)))
+        return record(source=source, negative="false")
+    negative = bool(re.match(r"-[vs]", text))
+    return record(source=vsrc64(text[negative:]), negative=boolean(negative))
+
+
 def sign_source(text):
     """An operand with the modifiers of a sign bit."""
     text = text.strip()
@@ -223,7 +236,7 @@ def modifiers(text):
     text = re.sub(r"\blit\((\S+?)\)", r"\1", text)
     text = re.sub(pattern, take, " " + text)
     text = re.sub(
-        r"\s(offen|row_half_mirror|sc0|clamp)\b",
+        r"\s(offen|lds|row_half_mirror|sc0|clamp)\b",
         lambda m: found.update({m[1]: True}) or "",
         text,
     )
@@ -346,10 +359,12 @@ NARROW_LOAD = re.compile(
 NARROW_STORE = re.compile(
     r"(?:ds_write|buffer_store|global_store|flat_store)_(b8|b16|byte|short)(_d16_hi)?"
 )
+DOUBLE = {"v_add_f64": "add", "v_mul_f64": "mul", "v_fma_f64": "fma", "v_fmac_f64": "fma", "v_rcp_f64": "rcp",
+          "v_div_fixup_f64": "divFixup"}  # fmt: skip
 MEMORY_ATOMICS = {
     "swap": "swap", "cmpswap": "cmpswap", "add": "add", "sub": "sub", "smin": "smin",
     "umin": "umin", "smax": "smax", "umax": "umax", "and": "and", "or": "or", "xor": "xor",
-    "inc": "inc", "dec": "dec", "add_f32": "addF32Global",
+    "inc": "inc", "dec": "dec", "add_f32": "addF32Global", "pk_add_bf16": "pkAddBf16",
 }  # fmt: skip
 LDS_ATOMICS = {
     "add_u32": "add", "sub_u32": "sub", "rsub_u32": "rsub", "inc_u32": "inc", "dec_u32": "dec",
@@ -428,7 +443,7 @@ def flat_memory(name, target, operands, found):
 
 def atomic(operation, target, result, location, data):
     constructor = MEMORY_ATOMICS[operation]
-    if constructor == "addF32Global":
+    if constructor in ("addF32Global", "pkAddBf16"):
         constructor += f" (AMDGPU.Target.{target})"
     compare = data + (operation == "cmpswap")
     return app(
@@ -585,8 +600,17 @@ def memory(name, target, operands, found):
             raise ValueError("scratch address register")
         kind = "scratchLoad" if match[2] == "load" else "scratchStore"
         return app(f"Instr.{kind}", count, vector(data), offset // 4)
-    if not found.pop("offen", False) or operands[3].split()[0] != "0":
+    if not found.pop("offen", False):
         raise ValueError("buffer address")
+    if found.pop("lds", False):
+        return app(
+            "Instr.ldsLoad",
+            f"(AMDGPU.Target.{target})",
+            count,
+            vector(operands[0]),
+            scalar(operands[1]),
+        )
+    base = operands[3].split()[0]
     if extra := operands[3].split()[1:]:
         offset = int(extra[0].removeprefix("offset:"))
     data, address, resource = (
@@ -594,6 +618,16 @@ def memory(name, target, operands, found):
         vector(operands[1]),
         scalar(operands[2]),
     )
+    if base != "0":
+        location = sub(
+            "Address.bufferBase",
+            f"(AMDGPU.Target.{target})",
+            address,
+            resource,
+            scalar(base),
+            offset,
+        )
+        return app(f"Instr.{match[2]}", count, data, location)
     if match[2] == "load":
         return app("Instr.bufferLoad", count, data, address, resource, offset)
     if count == 1:
@@ -616,6 +650,11 @@ def buffer_other(name, target, operands, offset, found):
 def expected(text, target):
     """The instruction that a line of disassembly stands for, as Lean prints it."""
     name, _, rest = text.partition(" ")
+    if name in ("buffer_inv", "buffer_wbl2"):
+        return app("Instr.nop", 1)
+    if re.match(r"(buffer|flat|global)_(load|store)", name):
+        # The cache controls of loads and stores have no meaning in the model.
+        rest = re.sub(r" (sc0|sc1|nt)\b", "", rest)
     rest = rest.strip()
     encoding = re.search(r"_(e32|e64|dpp|sdwa)$", name)
     base = name[: encoding.start()] if encoding else name
@@ -779,6 +818,8 @@ def translate(name, base, encoding, this_target, target, operands, found):
             return app(
                 "Instr.vcmpSign", operation, dst, *map(sign_source, operands[1:])
             )
+        if base == "v_cmp_lt_f64":
+            return app("Instr.vcmpLtF64", dst, *map(fsrc64, operands[1:]))
         sources = list(map(vsrc, operands[1:]))
         if base == "v_cmp_gt_i32":
             return app("Instr.vcmpGtI32", dst, *sources)
@@ -849,6 +890,27 @@ def translate(name, base, encoding, this_target, target, operands, found):
             sources.reverse()
         operation = f"(AMDGPU.VOp2.{VECTOR_2[base]})"
         return app("Instr.sdwa", operation, dst, *sources, f"({sdwa_part(place)})")
+    if base in DOUBLE:
+        operation, sources = DOUBLE[base], operands[1:]
+        if base == "v_fmac_f64":
+            sources.append(operands[0])
+        sources += ["0"] * (3 - len(sources))
+        operation = f"(AMDGPU.F64Op.{operation})"
+        return app("Instr.f64", this_target, operation, dst, *map(fsrc64, sources))
+    if base == "v_div_scale_f64":
+        return app(
+            "Instr.f64Scale",
+            this_target,
+            dst,
+            scalar(operands[1]),
+            *map(fsrc64, operands[2:]),
+        )
+    if base == "v_div_fmas_f64":
+        return app("Instr.f64Fmas", this_target, dst, *map(fsrc64, operands[1:]))
+    if base == "v_cvt_f32_f64":
+        return app("Instr.cvtF32F64", this_target, "false", dst, fsrc64(operands[1]))
+    if base == "v_cvt_f64_f32":
+        return app("Instr.cvtF64F32", this_target, "false", dst, vsrc(operands[1]))
     if base == "v_mov_b64":
         return app("Instr.vmov64", dst, vsrc64(operands[1]))
     if base == "v_lshl_add_u64":
