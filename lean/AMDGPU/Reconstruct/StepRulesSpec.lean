@@ -61,4 +61,18 @@ def EnabledExpected : Prop :=
     (S.model.act (i, s.pos i) = some (.round o) → (S.model.Enabled i s ↔ (S.phase s o).complete (s.ticket i) = true)) ∧
     (S.phase s o).number = S.model.ended s o ∧ (S.phase s o).pending = S.counters.expected o - S.model.count s o % S.counters.expected o
 
+/-- PTX calls it undefined when more arrivals come than a phase has left (`mbarrier.arrive: too many arrivals`). A program with a plan
+never does that, in any reachable state. -/
+def NoExcessExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (ι : Type) [Fintype ι] [DecidableEq ι] (S : Stages Group waves ι) (P : Model.Plan ι),
+    S.model.Scheduled P → ∀ s, S.model.Reachable s → ∀ i o amount, S.model.act (i, s.pos i) = some (.arrive o amount) →
+      0 < amount ∧ S.counters.expected o ≤ 2 ^ 20 - 1 → amount ≤ (S.phase s o).pending
+
+/-- `SCTADeadlockFree` for programs that wait by polling: if the lists have a plan, some execution leads from every reachable state to one in
+which all waves have ended. `EndsExpected` says that every fair execution does. -/
+def DeadlockFreeExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (ι : Type) [Fintype ι] [DecidableEq ι] (program : Program) (start : Machine Group waves)
+    (S : Stages Group waves ι) (P : Model.Plan ι), Obeys program start S → S.model.Scheduled P →
+    ∀ m, start.Reachable program m → ∃ m', m.Reachable program m' ∧ ∀ i, (S.wave m' i).status = .done ∧ (S.wave m' i).outstanding = []
+
 end AMDGPU.Pipeline

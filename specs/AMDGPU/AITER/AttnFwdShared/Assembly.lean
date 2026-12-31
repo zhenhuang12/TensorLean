@@ -132,7 +132,8 @@ theorem Object.verified (someQueries : 0 < object.queries) (fewQueries : object.
   correct _ L before pre _ start starts := by
     obtain ⟨after, bound, correct, frame, launch, ready, rfl⟩ := object.runs facts lds pre start starts
     obtain ⟨length, outside, unspaced⟩ := facts.spaced
-    refine Machine.meets_correct_expected _ _ _ _ _ _ _ _ outside unspaced ⟨_, bound, correct, ?_, frame⟩
+    refine Machine.meets_mono_expected _ _ _ _ _ _ _ _ _ _ _ _ (fun _ shared => shared) (fun _ _ joined => joined.elim) (fun _ holds => holds)
+      (Machine.meets_correct_expected _ _ _ _ _ _ _ _ outside unspaced ⟨_, bound, correct, ?_, frame⟩)
     rintro ⟨B, Hk, G, D, Lq, Lk⟩ state input holds
     obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := sizes_of holds
     have here := launched holds

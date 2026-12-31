@@ -198,4 +198,165 @@ theorem step_rules_expected : StepRulesExpected := by
       choose k done using each
       exact ⟨Finset.univ.sup k, .inl fun n later i => ended_stays obeys E (done i) n ((Finset.le_sup (Finset.mem_univ i)).trans later)⟩
 
+/-- With the next arrival the count is still within the phase that is open. -/
+theorem count_within {ι : Type} [Fintype ι] [DecidableEq ι] {M : Model ι} {P : Model.Plan ι} (plan : M.Scheduled P) {s : State ι}
+    (reached : M.Reachable s) {i : ι} {o amount : Nat} (act : M.act (i, s.pos i) = some (.arrive o amount)) :
+    M.count s o + amount ≤ M.total o (M.ended s o + 1) := by
+  have inv := reached.inv plan
+  have here := inv.arrival plan act
+  have arrives : M.Arrives o (i, s.pos i) := ⟨amount, act⟩
+  have top : M.ended s o ≤ P.phases o := here ▸ (plan.arrives o _ arrives).2
+  rw [← amount_arrive (M := M) act, ← count_advance act]
+  -- What has arrived belongs to the phases up to this one.
+  have part : M.count (M.advance i s) o ≤ ∑ e ∈ M.events with P.num e < M.ended s o + 1, M.amount o e := by
+    refine Finset.sum_le_sum_of_ne_zero fun e member some => Finset.mem_filter.mpr ⟨(Finset.mem_filter.mp member).1, ?_⟩
+    rcases performed_advance.mp (Finset.mem_filter.mp member).2 with done | rfl
+    · exact Nat.lt_succ_of_le (inv.closed.le_ended plan (arrives_of_amount some) done)
+    · omega
+  refine part.trans ?_
+  rcases Nat.lt_or_eq_of_le top with less | equal
+  · exact (total_eq plan o _ less).ge
+  · rw [total_succ, total_eq plan o _ top]
+    have rest := plan.rest o
+    rw [← equal] at rest
+    refine le_trans (le_of_eq ?_) (Nat.add_le_add_left rest.le _)
+    rw [← Finset.sum_union]
+    · refine Finset.sum_congr (Finset.ext fun e => ?_) fun _ _ => rfl
+      simp only [Finset.mem_union, Finset.mem_filter, Nat.lt_succ_iff_lt_or_eq]
+      tauto
+    · rw [Finset.disjoint_filter]
+      intro e _ a b; omega
+
+theorem no_excess_expected : NoExcessExpected := by
+  intro Group _ waves ι _ _ S P plan s reached i o amount act ⟨_, small⟩
+  have positive : 0 < S.counters.expected o := plan.need o 0
+  have within := count_within plan reached act
+  have ended := ended_quotient (M := S.model) (o := o) positive (fun _ => rfl) s
+  have total : S.model.total o (S.model.ended s o + 1) = (S.model.ended s o + 1) * S.counters.expected o := by
+    simp [Model.total, Stages.model, Finset.sum_const]
+  obtain ⟨-, -, -, -, pending⟩ := phase_after positive small (S.model.count s o)
+  show amount ≤ ((Phase.init (S.counters.expected o)).arrivals _).pending
+  rw [pending]
+  rw [total, ended, Nat.add_mul, Nat.one_mul] at within
+  have := Nat.div_add_mod' (S.model.count s o) (S.counters.expected o)
+  omega
+
+section Solo
+
+variable {Group : Type} [DecidableEq Group] {waves : Nat} {ι : Type} [Fintype ι] [DecidableEq ι] {program : Program}
+  {start : Machine Group waves} {S : Stages Group waves ι}
+
+/-- A wave that runs can take a step of its own, in which the other waves stay as they are. -/
+theorem solo (obeys : Obeys program start S) {m : Machine Group waves} {s : State ι} (linked : Linked S m s)
+    (reachable : start.Reachable program m) {i : ι} (running : (S.wave m i).status = .running) :
+    ∃ m' s', m.Step program m' ∧ Linked S m' s' ∧ Moves S i m m' s s' ∧ ∀ j ≠ i, S.wave m' j = S.wave m j := by
+  have differ {j : ι} (other : j ≠ i) : S.site j ≠ S.site i := fun same => other (obeys.apart same)
+  rcases obeys.awake i _ _ _ (linked.stage i) with ⟨done, -⟩ | ⟨-, some_ | ⟨w, issue⟩⟩
+  · rw [running] at done; cases done
+  · obtain ⟨agent, serves, able⟩ := serving (program := program) some_ (S.site i).1 (S.site i).2
+    obtain ⟨m', acts⟩ := able m rfl
+    have others : ∀ j ≠ i, S.wave m' j = S.wave m j := fun j other => by
+      have local_ := Machine.locality_expected Group waves program m m' agent acts
+      cases agent with
+      | issue | barrier => exact serves.elim
+      | _ =>
+        have same : (S.site i) = _ := (show (_, _) = ((S.site i).1, (S.site i).2) from serves).symm
+        exact local_.2 _ _ fun here => differ other (Prod.ext_iff.mpr (Prod.ext_iff.mp (here.trans same.symm)))
+    obtain ⟨s', linked', moves⟩ := linked.serve obeys reachable acts serves others
+    exact ⟨m', s', (Machine.agent_expected _ _ _ _ _).mpr ⟨agent, acts⟩, linked', moves, others⟩
+  · have others : ∀ j ≠ i, S.wave (m.setWave (S.site i).1 (S.site i).2 w) j = S.wave m j := fun j other =>
+      Machine.setWave_other _ _ (differ other)
+    have self : S.wave (m.setWave (S.site i).1 (S.site i).2 w) i = w := Machine.setWave_self ..
+    obtain ⟨stage, less⟩ := obeys.issue i _ _ _ _ (linked.stage i) issue
+    refine ⟨_, s, .issue _ _ issue, ⟨fun j => ?_, fun o known => (word_same _ rfl rfl o).trans (linked.word o known)⟩,
+      .inr ⟨rfl, .inl (by rw [self]; exact less)⟩, others⟩
+    by_cases same : j = i
+    · subst same; rw [self]; exact stage
+    · rw [others j same]; exact linked.stage j
+
+/-- Alone, a wave whose next action is possible does it. -/
+theorem solo_action (obeys : Obeys program start S) {i : ι} : ∀ (fuel : Nat) {m : Machine Group waves} {s : State ι}, Linked S m s →
+    start.Reachable program m → S.model.Enabled i s → S.fuel i (S.wave m i) ≤ fuel →
+    ∃ m' s', m.Reachable program m' ∧ Linked S m' s' ∧ S.model.StepBy i s s' := by
+  intro fuel
+  induction fuel with
+  | zero =>
+    intro m s linked reachable enabled small
+    obtain ⟨m', s', step, linked', moves, -⟩ := solo obeys linked reachable (i := i) (by
+      rcases obeys.awake i _ _ _ (linked.stage i) with ⟨-, -, all⟩ | ⟨running, -⟩
+      · exact absurd (enabled_inside enabled) (Nat.not_lt.mpr all)
+      · exact running)
+    rcases moves with action | ⟨-, less | ⟨not, -⟩⟩
+    · exact ⟨m', s', .step .start step, linked', action⟩
+    · omega
+    · exact absurd enabled not
+  | succ fuel ih =>
+    intro m s linked reachable enabled small
+    obtain ⟨m', s', step, linked', moves, -⟩ := solo obeys linked reachable (i := i) (by
+      rcases obeys.awake i _ _ _ (linked.stage i) with ⟨-, -, all⟩ | ⟨running, -⟩
+      · exact absurd (enabled_inside enabled) (Nat.not_lt.mpr all)
+      · exact running)
+    rcases moves with action | ⟨same, less | ⟨not, -⟩⟩
+    · exact ⟨m', s', .step .start step, linked', action⟩
+    · subst same
+      obtain ⟨m'', s'', later, rest⟩ := ih linked' (reachable.step step) enabled (by omega)
+      exact ⟨m'', s'', (Machine.Reachable.step .start step).trans later, rest⟩
+    · exact absurd enabled not
+
+/-- When all lists are finished, the waves end one after the other. -/
+theorem solo_end (obeys : Obeys program start S) : ∀ (fuel : Nat) {m : Machine Group waves} {s : State ι}, Linked S m s →
+    start.Reachable program m → S.model.Finished s → ∑ i, S.fuel i (S.wave m i) ≤ fuel →
+    ∃ m', m.Reachable program m' ∧ ∀ i, (S.wave m' i).status = .done ∧ (S.wave m' i).outstanding = [] := by
+  intro fuel
+  induction fuel with
+  | zero | succ fuel ih =>
+    intro m s linked reachable finished small
+    by_cases all : ∀ i, (S.wave m i).status = .done
+    · refine ⟨m, .start, fun i => ⟨all i, ?_⟩⟩
+      rcases obeys.awake i _ _ _ (linked.stage i) with ⟨-, idle, -⟩ | ⟨running, -⟩
+      · exact idle
+      · rw [all] at running; cases running
+    push Not at all
+    obtain ⟨i, open_⟩ := all
+    have running : (S.wave m i).status = .running := by
+      rcases obeys.awake i _ _ _ (linked.stage i) with ⟨done, -⟩ | ⟨running, -⟩
+      · exact absurd done open_
+      · exact running
+    obtain ⟨m', s', step, linked', moves, others⟩ := solo obeys linked reachable running
+    obtain ⟨rfl, less⟩ : s' = s ∧ S.fuel i (S.wave m' i) < S.fuel i (S.wave m i) := by
+      rcases moves with ⟨enabled, -⟩ | ⟨same, less | ⟨-, inside⟩⟩
+      · exact absurd (enabled_inside enabled) (Nat.not_lt.mpr (finished i))
+      · exact ⟨same, less⟩
+      · exact absurd inside (Nat.not_lt.mpr (finished i))
+    have smaller : ∑ j, S.fuel j (S.wave m' j) < ∑ j, S.fuel j (S.wave m j) :=
+      Finset.sum_lt_sum (fun j _ => by
+        by_cases same : j = i
+        · subst same; exact less.le
+        · rw [others j same]) ⟨i, Finset.mem_univ i, less⟩
+    first
+    | omega
+    | obtain ⟨m'', later, rest⟩ := ih linked' (reachable.step step) finished (by omega)
+      exact ⟨m'', (Machine.Reachable.step .start step).trans later, rest⟩
+
+theorem deadlock_free_expected : DeadlockFreeExpected := by
+  intro Group _ waves ι _ _ program start S P obeys plan m reachable
+  obtain ⟨s, reached, linked⟩ := reachable_linked obeys reachable
+  have bound {s : State ι} (reached : S.model.Reachable s) : progress s ≤ ∑ i, (S.prog i).length :=
+    Finset.sum_le_sum fun i _ => (reached.inv plan).inside i
+  induction left : (∑ i, (S.prog i).length) - progress s generalizing m s with
+  | zero | succ left ih =>
+    by_cases finished : S.model.Finished s
+    · exact solo_end obeys _ linked reachable finished le_rfl
+    obtain ⟨i, enabled⟩ := (finishes_expected _ _ P plan).1 s reached finished
+    obtain ⟨m', s', later, linked', step⟩ := solo_action obeys _ linked reachable enabled le_rfl
+    have more := progress_step step
+    have reached' := reached.step i step
+    have := bound reached'
+    first
+    | omega
+    | obtain ⟨m'', later', rest⟩ := ih m' (reachable.trans later) s' reached' linked' (by omega)
+      exact ⟨m'', later.trans later', rest⟩
+
+end Solo
+
 end AMDGPU.Pipeline
