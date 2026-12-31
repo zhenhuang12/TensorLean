@@ -3,6 +3,7 @@ import AMDGPU.Lowering.Binding
 import AMDGPU.Lowering.Descriptor
 import AMDGPU.Lowering.FloatFormat
 import AMDGPU.Lowering.Instr.Access
+import AMDGPU.Lowering.Instr.Among
 import AMDGPU.Lowering.Instr.ArithmeticRows
 import AMDGPU.Lowering.Instr.BitRows
 import AMDGPU.Lowering.Instr.Bulk
@@ -10,6 +11,7 @@ import AMDGPU.Lowering.Instr.Collective
 import AMDGPU.Lowering.Instr.ControlRows
 import AMDGPU.Lowering.Instr.ConversionRows
 import AMDGPU.Lowering.Instr.Copy
+import AMDGPU.Lowering.Instr.CopyGroups
 import AMDGPU.Lowering.Instr.Diverge
 import AMDGPU.Lowering.Instr.Divide
 import AMDGPU.Lowering.Instr.ElementRows
