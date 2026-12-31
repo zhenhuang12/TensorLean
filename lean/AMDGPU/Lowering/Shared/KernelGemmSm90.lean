@@ -1,0 +1,138 @@
+import AMDGPU.Lowering.Shared.KernelGemmSm90Spec
+import AMDGPU.Lowering.Shared.KernelGemmImpl
+
+noncomputable section
+
+namespace AMDGPU.Shared.Gemm
+
+open Spec CUDA.deepgemm.src.deep_gemm.include.deep_gemm.common.types
+open CUDA.deepgemm.src.deep_gemm.include.deep_gemm.impls
+
+/-! ### `sm90_bf16_gemm_impl` -/
+
+theorem sm90_filled_eq {𝕜 : Type} [Field 𝕜] {M N K G : ℕ} (p : MGroupedContiguousIn 𝕜 M N K G)
+    (g : Fin 1) (m : Fin M) (n : Fin N) : sm90_bf16_gemm.mGroupedWithPadding p g m n =
+      pickedProduct p m (Tensor.asIndex? G (if p.blockGroup m < 0 then 0 else p.blockGroup m)) n := by
+  cases found : Tensor.asIndex? G (if p.blockGroup m < 0 then 0 else p.blockGroup m) <;>
+    simp only [sm90_bf16_gemm.mGroupedWithPadding, found] <;> rfl
+
+theorem sm90_bf16_expected : Sm90Bf16Expected := by
+  intro 𝕜 _ _ t M N K G Ks accumulate d input
+  cases accumulate with
+  | true => exact added_result true 1 t input d _ fun g m n => by rw [one_mul]; rfl
+  | false =>
+    cases t with
+    | mGroupedContiguous =>
+      exact filled_result 1 input d _ fun g m n => by rw [one_mul]; exact sm90_filled_eq input g m n
+    | _ => exact stored_result true 1 _ input d _ (Or.inr (by simp)) fun g m n => (one_mul _).symm
+
+macro "gemm_arguments " kind:num rows:num columns:num depth:num groups:num : tactic =>
+  `(tactic| exact ⟨by passes_at $kind, by derives_at $rows; rfl, by derives_at $columns; rfl,
+      by derives_at $depth; rfl, by passes_at $groups⟩)
+
+theorem sm90_bf16_layout_expected : Sm90Bf16LayoutExpected := by
+  intro 𝕜 _ _ t M N K G Ks accumulate
+  constructor
+  · cases t <;> cases accumulate <;> simp [sm90_bf16_gemm.sm90_bf16_gemm_impl_spec]
+  · intro layout found env d input after
+    cases t with
+    | normal =>
+      cases accumulate <;> obtain rfl := Option.some.inj found <;>
+        exact ⟨by gemm_arguments 3 5 6 7 8, by passes_at 4,
+          fun m n k => ⟨by reads_at 0; rfl, by reads_at 1; rfl⟩,
+          rfl, fun g m n => ⟨by reads_at 2; rfl, by writes_at 0; rfl⟩⟩
+    | mGroupedContiguous =>
+      cases accumulate with
+      | true => cases found
+      | false =>
+        obtain rfl := Option.some.inj found
+        exact ⟨by gemm_arguments 5 7 8 9 10, by passes_at 6,
+          fun g m n k => ⟨by reads_at 0; rfl, by reads_at 1; rfl, by reads_at 2, by passes_at 3⟩,
+          rfl, fun g m n => ⟨by reads_at 4; rfl, by writes_at 0; rfl⟩⟩
+    | mGroupedMasked =>
+      cases accumulate with
+      | true => cases found
+      | false =>
+        obtain rfl := Option.some.inj found
+        exact ⟨by gemm_arguments 5 7 8 9 10, by passes_at 6,
+          fun g m n k => ⟨by reads_at 0; rfl, by reads_at 1; rfl, by reads_at 2, by passes_at 3⟩,
+          rfl, fun g m n => ⟨by reads_at 4; rfl, by writes_at 0; rfl⟩⟩
+    | kGroupedContiguous =>
+      cases accumulate <;> obtain rfl := Option.some.inj found <;>
+        exact ⟨by gemm_arguments 4 6 7 8 9, by passes_at 5,
+          fun g m n k => ⟨by reads_at 0; rfl, by reads_at 1; rfl, by derives_at 2⟩,
+          rfl, fun g m n => ⟨by reads_at 3; rfl, by writes_at 0; rfl⟩⟩
+    | batched => cases accumulate <;> cases found
+
+/-! ### `sm90_fp8_gemm_1d1d_impl` -/
+
+theorem sm90_fp8_1d1d_expected : Sm90Fp81d1dExpected := by
+  intro 𝕜 _ _ t M N K G Ks d input kinds place
+  have operands : sm90_fp8_gemm_1d1d.Fp8In.dequant t input = withScales
+      (fun g m k => entry₂ input.sfa m (place g k / 128))
+      (fun g n k => entry₂ input.sfb n (place g k / 128)) t input.codes := by
+    rcases kinds with rfl | rfl <;>
+      simp [sm90_fp8_gemm_1d1d.Fp8In.dequant, withScales, getAtOr_entry₂, place]
+  rw [← operands]
+  exact added_result false 1 t _ d _ fun g m n => by rw [one_mul]; rfl
+
+theorem sm90_fp8_1d1d_layout_expected : Sm90Fp81d1dLayoutExpected := by
+  intro 𝕜 _ _ t M N K G Ks
+  constructor
+  · cases t <;> simp [sm90_fp8_gemm_1d1d.sm90_fp8_gemm_1d1d_impl_spec]
+  · intro layout found env d input after
+    cases t with
+    | normal =>
+      obtain rfl := Option.some.inj found
+      exact ⟨by gemm_arguments 5 6 7 8 9, fun m n k => ⟨by reads_at 0; rfl, by reads_at 2; rfl⟩,
+        fun m block => by reads_at 1; rfl, fun n block => by reads_at 3; rfl,
+        rfl, fun g m n => ⟨by reads_at 4; rfl, by writes_at 0; rfl⟩⟩
+    | kGroupedContiguous =>
+      obtain rfl := Option.some.inj found
+      exact ⟨by gemm_arguments 7 8 9 10 11,
+        fun g m n k => ⟨by reads_at 0; rfl, by reads_at 2; rfl, by derives_at 4⟩,
+        fun m block => by reads_at 1; rfl, fun n block => by reads_at 3; rfl,
+        rfl, fun g m n => ⟨by reads_at 6; rfl, by writes_at 0; rfl⟩⟩
+    | _ => cases found
+
+/-! ### `sm90_fp8_gemm_1d2d_impl` -/
+
+theorem sm90_fp8_1d2d_expected : Sm90Fp81d2dExpected := by
+  intro 𝕜 _ _ t M N K G d input kinds
+  have operands : sm90_fp8_gemm_1d2d.Fp8In.dequant t input = withScales
+      (fun g m k => entry₃ input.sfa g m (k / 128))
+      (fun g n k => entry₃ input.sfb g (n / 128) (k / 128)) t input.codes := by
+    cases t with
+    | kGroupedContiguous => exact absurd rfl kinds
+    | _ =>
+      simp only [sm90_fp8_gemm_1d2d.Fp8In.dequant, withScales, getAtOr_entry₂, entry₃_at, entry₃_first]
+      rfl
+  rw [← operands]
+  exact stored_result false 1 t _ d _ (Or.inl rfl) fun g m n => (one_mul _).symm
+
+theorem sm90_fp8_1d2d_layout_expected : Sm90Fp81d2dLayoutExpected := by
+  intro 𝕜 _ _ t M N K G
+  constructor
+  · cases t <;> simp [sm90_fp8_gemm_1d2d.sm90_fp8_gemm_1d2d_impl_spec]
+  · intro layout found env d input after blocks
+    cases t with
+    | normal =>
+      obtain rfl := Option.some.inj found
+      exact ⟨by gemm_arguments 5 6 7 8 9, fun m n k => ⟨by reads_at 0; rfl, by reads_at 2; rfl⟩,
+        fun g m block => by reads_at 1; rfl, fun g row block => by reads_at 3; exact (zero_add _).symm,
+        rfl, fun g m n => ⟨by reads_at 4; rfl, by writes_at 0; rfl⟩⟩
+    | kGroupedContiguous => cases found
+    | batched =>
+      obtain rfl := Option.some.inj found
+      exact ⟨by gemm_arguments 5 6 7 8 9, fun g m n k => ⟨by reads_at 0; exact add_assoc _ _ _,
+          by reads_at 2; exact add_assoc _ _ _⟩,
+        fun g m block => by reads_at 1; rfl, fun g row block => by reads_at 3; rfl,
+        rfl, fun g m n => ⟨by reads_at 4; rfl, by writes_at 0; rfl⟩⟩
+    | _ =>
+      obtain rfl := Option.some.inj found
+      exact ⟨by gemm_arguments 7 8 9 10 11,
+        fun g m n k => ⟨by reads_at 0; rfl, by reads_at 2; rfl, by reads_at 4, by passes_at 5⟩,
+        fun g m block => by reads_at 1; rfl, fun g row block => by reads_at 3; rfl,
+        rfl, fun g m n => ⟨by reads_at 6; rfl, by writes_at 0; rfl⟩⟩
+
+end AMDGPU.Shared.Gemm
