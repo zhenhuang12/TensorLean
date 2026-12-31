@@ -15,7 +15,14 @@ theorem _root_.AMDGPU.Instr.atomic_calm {op result address data compare} {r : Re
   repeat' split at effect
   all_goals cases effect <;> rfl
 
-/-- Nor does a store of whole words through the other memories. -/
+/-- Nor do loads and stores of whole words through the other memories. -/
+theorem _root_.AMDGPU.Instr.load_calm {words dst address} {r : Regs} {next : Nat} {queue pending}
+    (effect : (Instr.load words dst address).effect r next = .memory queue pending) :
+    pending.spills = [] := by
+  simp only [Instr.effect, Location.issue] at effect
+  repeat' split at effect
+  all_goals cases effect <;> rfl
+
 theorem _root_.AMDGPU.Instr.store_calm {words src address} {r : Regs} {next : Nat} {queue pending}
     (effect : (Instr.store words src address).effect r next = .memory queue pending) :
     pending.spills = [] := by
