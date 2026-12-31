@@ -73,5 +73,6 @@ LLVM 的结论是编译器采用的规则。编译器对两个目标生成相同
 7. 写入数据在发出时已读出，之后改写源寄存器不影响写入。LLVM 只对 Sea Islands 之前的目标等待 `EXP_CNT`（[GCNSubtarget.h:463](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/GCNSubtarget.h#L463-L465)），CDNA4 手册称 `EXP_CNT` 未使用。等待状态表另行规定了紧随其后的改写。
 8. 同一条写入指令的多个 lane 写同一地址时，最终值是其中之一。手册没有给出顺序，模型允许任意顺序。
 9. 不含陷阱处理、上下文切换，以及宿主或其他 dispatch 对同一内存的写入。
+10. 不同 wave 用普通写入指令写同一个对齐的 1、2 或 4 字节单元时，每次写入是整体的，最终值是其中一个写入的值。LLVM 把 `store atomic monotonic` 编译为一条 `buffer/global/flat_store`，单线程和 wavefront 作用域不加位，workgroup 用 `sc0`，agent 用 `sc1`，system 两位都加（[AMDGPUUsage.md:10980](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10980-L11008)）。这说明带作用域位的单条写入不会撕裂。对不带作用域位的跨 wave 普通写入，没有找到明文保证。`Machine.CorrectWith` 依赖这一条，`Machine.Correct` 不依赖。
 
 这些规则没有做并发硬件对照。`isa_hardware.py` 只检查单个 wave 的指令效果。

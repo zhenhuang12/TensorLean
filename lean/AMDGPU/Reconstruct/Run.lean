@@ -8,8 +8,8 @@ namespace AMDGPU.Plan
 variable {Group : Type} {waves : Nat} {P : Plan Group waves} {program : Program}
   {access : Access} {g : Group} {i : Fin waves}
 
-theorem Moves.unique {x y z : Point} (first : P.Moves program access g i x y)
-    (second : P.Moves program access g i x z) : y = z := by
+theorem Moves.unique {x y z : Point} (first : P.Moves .none program access g i x y)
+    (second : P.Moves .none program access g i x z) : y = z := by
   cases first with
   | regs _ fetch _ effect | memory _ fetch _ effect | wait _ fetch _ effect
   | barrier _ fetch effect | exit _ fetch _ effect =>
@@ -59,7 +59,7 @@ theorem Reaches.issued {x y : Point} (run : P.Reaches program access g i x y) :
   | tail _ next ih =>
     intro op member
     have := ih op member
-    cases next.moves with
+    cases next.moves (C := .none) with
     | @memory _ _ queue => cases queue <;> simp [push, this]
     | _ => simp [this]
 
@@ -141,7 +141,8 @@ theorem exists_valid : ∃ path, P.Valid program access start path := by
     dsimp only
     rw [last]
     exact Reaches.issued (V.reaches_last g i k bound) op member
-  · obtain ⟨some, -, small⟩ := Finset.lt_sup_iff.mp (show k < Finset.univ.sup (barriers g) from small)
+  · obtain ⟨some, -, small⟩ := Finset.lt_sup_iff.mp (show k < Finset.univ.sup
+        (barriers g) from small)
     refine (V.lds_covered g some k small byte).imp_right ?_
     rintro ⟨i, bound, covers⟩
     have run := (V.reaches_enter g i k bound).trans (V.within g i k bound)

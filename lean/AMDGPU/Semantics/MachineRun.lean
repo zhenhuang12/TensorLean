@@ -22,6 +22,27 @@ structure Correct (program : Program) (access : Access) (start : Machine Group w
     (∀ k < steps, (run k).Step program (run (k + 1))) → steps ≤ bound
   result : ∀ m, Reachable program start m → m.Finished → m.global = final
 
+/-- Two operations store to one global cell that contains the byte, with the same address and size,
+and the second does not read it. -/
+def _root_.AMDGPU.Pending.SameCell (a b : Pending) (byte : Nat) : Prop :=
+  ¬b.ReadsAt .global byte ∧ ∃ x ∈ a.stores .global, ∃ y ∈ b.stores .global,
+    x.1 = y.1 ∧ a.size = b.size ∧ x.1 ≤ byte ∧ byte < x.1 + a.size
+
+/-- `Correct` for a program in which several waves store to one global cell. `Race` holds in some of
+its executions, but only for stores to the same cell, on bytes of `shared`. The final memory
+satisfies `outcome`, which may leave open whose value such a cell has. -/
+structure CorrectWith (program : Program) (access : Access) (start : Machine Group waves)
+    (shared : Nat → Prop) (outcome : Memory → Prop) (bound : Nat) : Prop where
+  no_fault : ∀ m, Reachable program start m → ∀ g i, ¬(m.wave g i).Faulty program access
+  races : ∀ m, Reachable program start m → ∀ g i h j, (g, i) ≠ (h, j) →
+    ∀ a ∈ (m.wave g i).outstanding, ∀ b ∈ (m.wave h j).outstanding, ∀ space byte,
+      (space = .lds → g = h) → a.Conflicts b space byte →
+        space = .global ∧ shared byte ∧ a.SameCell b byte
+  progress : ∀ m, Reachable program start m → ¬m.Finished → ∃ m', m.Step program m'
+  terminates : ∀ (run : Nat → Machine Group waves) (steps : Nat), run 0 = start →
+    (∀ k < steps, (run k).Step program (run (k + 1))) → steps ≤ bound
+  result : ∀ m, Reachable program start m → m.Finished → outcome m.global
+
 /-- A launch: every wave is about to run, or was never created because its workgroup is partial.
 Nothing is outstanding or overwritten. -/
 structure Launched (m : Machine Group waves) : Prop where
