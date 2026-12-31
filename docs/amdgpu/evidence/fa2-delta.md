@@ -9,6 +9,16 @@
 | [MI355X gfx950](fa2-delta-gfx950.zip) | 01:35:38 | [581579ab](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L2775) | `599e2183dbd4fefd9531431eb3b424b36e351814e1fd461a54103d4f35530a60` | 1128 / 8 |
 | [MI300X gfx942](fa2-delta-gfx942.zip) | 01:33:49 | [e7d2453f](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L2770) | `acf68b04350e9809c77f4d6c1c95b603776282a3c91b2062599167c7b9f02432` | 1076 / 8 |
 
+2026-12-31 06:16 UTC 在 SaFE `crusoe-hyperloom-dev` 的 MI355X 上另采一份 [来源已核实的 gfx950 包](fa2-delta-gfx950-git-head.zip)，`revision_method=git-head`。镜像自带的 AITER checkout 有一处与 FA2 无关的本地修改，采集工具拒绝使用，因此改从同一提交 `581579ab` 的干净 worktree 导入。随后用全新 Triton 缓存串行重跑三次，三次的代码对象摘要均与该包相同。
+
+| 符号 | warps / stages | HSACO SHA-256 |
+| --- | --- | --- |
+| `attn_fwd` | 4 / 2 | `89051081f695920de5b59db97489221025abc3c8953715e4e111353a943b64d0` |
+| `_bwd_preprocess` | 8 / 2 | `9367e91f005b3459cb85b609aead299a62ffafcb97aa2bf3bc87e95ab5d6743c` |
+| `bwd_kernel_fused_noncausal` | 4 / 1 | `811b872114935b811701d97af9e587400d85339ac9fe5c2dc7339ded5f54723c` |
+
+新旧两包的 `_bwd_preprocess` 代码段与 descriptor 逐字节相同，HSACO 摘要却不同。现有合同按整个 HSACO 的摘要绑定程序，登记首个生产证书前需先确定如何处理这类非代码差异。复查该包时先解压，再用 `--case fa2-launch --capture-dir <目录>`。
+
 镜像为 `lmsysorg/sglang`。gfx950 使用 SaFE 的 `v1.0.0-rocm10-mi35x@sha256:d7a39c6a632637e2a058ee96125deda3bc2972596bb2639cc0d101f68f3b366e`。gfx942 使用 `v0.5.22-rocm10-mi30x@sha256:5658cd0d8de0c68de10d2e349296f55ceff98053182fa87b2a7e942e5e7f3c2a`。两边均为 PyTorch 2.11.0+rocm10.0.0、HIP 7.15.26333、Triton 3.8.0，设备特性为 `sramecc+:xnack-`。
 
 ## 复现与证据边界

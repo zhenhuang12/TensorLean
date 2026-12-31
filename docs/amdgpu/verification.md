@@ -149,9 +149,13 @@ git -C proofs diff --name-status 948dc9e985b96bd908e6a716c627393b2a728504 HEAD
 
 上表命令在本地磁盘工作区运行。共享主机使用 `taskset -c 0-3 nice -n 19` 前缀并设置 `TMPDIR=/tmp`、`LEAN_NUM_THREADS=4`。两个 vector-copy 用例实例化同一 wave64 定理，架构差异另由真实采集核对。新采集器必须记录对应的正常 API 和实际分派，保持各自的独立参考、输入和负测。扩展范围时同步补充 ABI 与语义负测。现有局部检查无法代替下表其余验收要求。Lean 的自动公理审计只接受 `propext`、`Quot.sound`、`Classical.choice` 或无公理。
 
+### FP8 实机对照
+
+在 ROCm 设备上运行 `python3 tests/amdgpu/fp8_hardware.py --target gfx950 --output /tmp/fp8.json`。它解码全部 256 个编码，并对每个有限值、相邻值中点及中点两侧的 FP32 输入做编码，核对就近取偶。结果与 [Lean 中的格式](../../lean/AMDGPU/Lowering/FloatFormat.lean) 使用同一组参数。[gfx950 结果](evidence/fp8-gfx950.json) 无差异。gfx942 尚未运行，对应的 `FloatFormat` 行保持 `todo`。
+
 ### CI
 
-CPU 任务执行 `lake -d lean build AMDGPUCore` 和 `lake -d lean env leanchecker AMDGPU`，覆盖夹具未导入的 AMD 模块。随后在 gfx950、gfx942 上分别执行 `--replay-passed`，任一架构失败即阻止检查通过。两份报告随 `contract-replay` 归档。AMD 和 Common 源码禁止用 `debug.skipKernelTC`、`unsafe`、`native_decide` 绕开内核复查。
+CPU 任务先用 `lake -d lean exe cache get` 取得 Mathlib 缓存，再执行 `lake -d lean build AMDGPUCore` 和 `lake -d lean env leanchecker AMDGPU`，覆盖夹具未导入的 AMD 模块。随后在 gfx950、gfx942 上分别执行 `--replay-passed`，任一架构失败即阻止检查通过。两份报告随 `contract-replay` 归档。AMD 和 Common 源码禁止用 `debug.skipKernelTC`、`unsafe`、`native_decide` 绕开内核复查。
 
 [工作流](../../.github/workflows/amdgpu.yml) 从主仓提交读取 `proofs` 的 gitlink，按这个 SHA 检出用户的 [公开证书 fork](https://github.com/zhenhuang12/TensorLean.proof)。两仓适配分支均为 `amdgpu`。`.gitmodules` 的 `branch` 供显式更新远端版本时使用，常规检出和 CI 按 gitlink 固定版本。证书升级时先确保该提交可在 fork 取得，并保留固定基线的历史。PR 和推送到 `amdgpu`、`main` 时，GitHub 托管 CPU runner 会运行 lint、依赖越界与采集篡改回归测试、两个目标的局部 Lean 检查。
 

@@ -1,0 +1,74 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "lean/Spec/TensorOps/Indexing.lean"
+  ],
+  "certificate": "AMDGPU/Lowering/Shared/Indexing.lean",
+  "declarations": {
+    "FlatIndexExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.FlatIndexExpected",
+      "theorem": "AMDGPU.Shared.flat_index_expected"
+    },
+    "CdivExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.CdivExpected",
+      "theorem": "AMDGPU.Shared.cdiv_expected"
+    },
+    "MaskedFillExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.MaskedFillExpected",
+      "theorem": "AMDGPU.Shared.masked_fill_expected"
+    },
+    "RepeatExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.RepeatExpected",
+      "theorem": "AMDGPU.Shared.repeat_expected"
+    },
+    "CatSplitExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.CatSplitExpected",
+      "theorem": "AMDGPU.Shared.cat_split_expected"
+    },
+    "ViewExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.ViewExpected",
+      "theorem": "AMDGPU.Shared.view_expected"
+    },
+    "GatherExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.GatherExpected",
+      "theorem": "AMDGPU.Shared.gather_expected"
+    },
+    "IndexAddExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.IndexAddExpected",
+      "theorem": "AMDGPU.Shared.index_add_expected"
+    },
+    "OneHotExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.OneHotExpected",
+      "theorem": "AMDGPU.Shared.one_hot_expected"
+    },
+    "IndexPutExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.IndexPutExpected",
+      "theorem": "AMDGPU.Shared.index_put_expected"
+    },
+    "ComputedReadExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.ComputedReadExpected",
+      "theorem": "AMDGPU.Shared.computed_read_expected"
+    },
+    "AsIndexExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.AsIndexExpected",
+      "theorem": "AMDGPU.Shared.as_index_expected"
+    },
+    "VarlenExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.VarlenExpected",
+      "theorem": "AMDGPU.Shared.varlen_expected"
+    }
+  }
+}

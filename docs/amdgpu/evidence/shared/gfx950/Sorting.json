@@ -1,0 +1,44 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "lean/Spec/TensorOps/Sorting.lean"
+  ],
+  "certificate": "AMDGPU/Lowering/Shared/Ops.lean",
+  "declarations": {
+    "ArgmaxExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.ArgmaxExpected",
+      "theorem": "AMDGPU.Shared.argmax_expected"
+    },
+    "SortExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.SortExpected",
+      "theorem": "AMDGPU.Shared.sort_expected"
+    },
+    "ArgsortExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.ArgsortExpected",
+      "theorem": "AMDGPU.Shared.argsort_expected"
+    },
+    "CumsumExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.CumsumExpected",
+      "theorem": "AMDGPU.Shared.cumsum_expected"
+    },
+    "AffineScanExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.AffineScanExpected",
+      "theorem": "AMDGPU.Shared.affine_scan_expected"
+    },
+    "NonzeroExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.NonzeroExpected",
+      "theorem": "AMDGPU.Shared.nonzero_expected"
+    },
+    "MaskedSelectExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.MaskedSelectExpected",
+      "theorem": "AMDGPU.Shared.masked_select_expected"
+    }
+  }
+}

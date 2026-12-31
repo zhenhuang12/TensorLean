@@ -1,0 +1,11 @@
+{
+  "utc": "2026-12-31T06:15:20.064866+00:00",
+  "target": "gfx950",
+  "target_id": "gfx950:sramecc+:xnack-",
+  "decoded_codes": 256,
+  "encoded_values": {
+    "fp8": 1010,
+    "bf8": 986
+  },
+  "failures": []
+}

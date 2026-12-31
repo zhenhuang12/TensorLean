@@ -35,6 +35,175 @@ class Contract:
 # Autotuned kernels may have multiple independently proved dispatches.
 CONTRACTS: dict[tuple[str, str], Contract | tuple[Contract, ...]] = {}
 
+# Backend-neutral Spec modules that AMD certificates import unchanged. Each entry
+# maps an expected statement to its proof. The statements are written from the
+# PyTorch, OCP MX, Random123 and AMD ISA definitions.
+SHARED_SPEC = {
+    "Syntax": (
+        "Tensor",
+        {
+            "CallSyntaxExpected": "call_syntax_expected",
+            "ComplementExpected": "complement_expected",
+        },
+    ),
+    "SpecDefinition": (
+        "Tensor",
+        {
+            "SpecDefaultsExpected": "spec_defaults_expected",
+            "SpecFieldsExpected": "spec_fields_expected",
+        },
+    ),
+    "TensorOps/Tensor": (
+        "Tensor",
+        {
+            "IndexingExpected": "indexing_expected",
+            "NanToNumExpected": "nan_to_num_expected",
+            "MemoExpected": "memo_expected",
+            "OptionalExpected": "optional_expected",
+        },
+    ),
+    "TensorOps/Linalg": (
+        "Tensor",
+        {
+            "MatmulExpected": "matmul_expected",
+            "MatmulRejectsTransposed": "matmul_rejects_transposed",
+            "TransposeExpected": "transpose_expected",
+            "InverseExpected": "inverse_expected",
+        },
+    ),
+    "TensorOps/Random": (
+        "Tensor",
+        {
+            "PhiloxExpected": "philox_expected",
+            "PhiloxZeroRounds": "philox_zero_rounds",
+        },
+    ),
+    "TensorOps/Pointwise": (
+        "Ops",
+        {
+            "AnalyticExpected": "analytic_expected",
+            "AnalyticEntrywiseExpected": "analytic_entrywise_expected",
+            "ScalarArithmeticExpected": "scalar_arithmetic_expected",
+            "ScalarFunctionExpected": "scalar_function_expected",
+            "ScalarSideExpected": "scalar_side_expected",
+            "ActivationsExpected": "activations_expected",
+            "CasesExpected": "cases_expected",
+            "CasesEntrywiseExpected": "cases_entrywise_expected",
+        },
+    ),
+    "TensorOps/Reduction": (
+        "Ops",
+        {
+            "SumsExpected": "sums_expected",
+            "AmaxExpected": "amax_expected",
+            "AmaxMaskedExpected": "amax_masked_expected",
+            "BcastExpected": "bcast_expected",
+            "SoftmaxExpected": "softmax_expected",
+            "SoftmaxMaskedExpected": "softmax_masked_expected",
+            "LogsumexpExpected": "logsumexp_expected",
+        },
+    ),
+    "TensorOps/Sorting": (
+        "Ops",
+        {
+            "ArgmaxExpected": "argmax_expected",
+            "SortExpected": "sort_expected",
+            "ArgsortExpected": "argsort_expected",
+            "CumsumExpected": "cumsum_expected",
+            "AffineScanExpected": "affine_scan_expected",
+            "NonzeroExpected": "nonzero_expected",
+            "MaskedSelectExpected": "masked_select_expected",
+        },
+    ),
+    "TensorOps/Indexing": (
+        "Indexing",
+        {
+            "FlatIndexExpected": "flat_index_expected",
+            "CdivExpected": "cdiv_expected",
+            "MaskedFillExpected": "masked_fill_expected",
+            "RepeatExpected": "repeat_expected",
+            "CatSplitExpected": "cat_split_expected",
+            "ViewExpected": "view_expected",
+            "GatherExpected": "gather_expected",
+            "IndexAddExpected": "index_add_expected",
+            "OneHotExpected": "one_hot_expected",
+            "IndexPutExpected": "index_put_expected",
+            "ComputedReadExpected": "computed_read_expected",
+            "AsIndexExpected": "as_index_expected",
+            "VarlenExpected": "varlen_expected",
+        },
+    ),
+    "TensorOps/NN": (
+        "Indexing",
+        {
+            "VarExpected": "var_expected",
+            "NormExpected": "norm_expected",
+            "RotateExpected": "rotate_expected",
+            "RotaryExpected": "rotary_expected",
+            "RotaryTableExpected": "rotary_table_expected",
+        },
+    ),
+    "Numerics/Round": (
+        "Numerics",
+        {
+            "RoundEvenExpected": "roundEven_expected",
+            "RoundEvenRejectsHalfAway": "roundEven_rejects_half_away",
+            "UlpExpected": "ulp_expected",
+            "RoundToExpected": "roundTo_expected",
+            "SaturateExpected": "saturate_expected",
+        },
+    ),
+    "Numerics/Quant": (
+        "Numerics",
+        {
+            "ScaleUpExpected": "scale_up_expected",
+            "ScaleDownExpected": "scale_down_expected",
+            "QuantizeExpected": "quantize_expected",
+            "ScaleUpCovers": "scale_up_covers",
+            "ScaleDownMayExceed": "scale_down_may_exceed",
+        },
+    ),
+    "Numerics/InputRange": (
+        "Numerics",
+        {"SigmaRangeExpected": "sigma_range_expected"},
+    ),
+}
+# The FP8 encodings differ by target. gfx942 stays unregistered until its
+# conversions have been compared on a device, see tests/amdgpu/fp8_hardware.py.
+GFX950_FORMATS = {
+    "CommonFormatsExpected": "common_formats_expected",
+    "Gfx950Fp8Expected": "gfx950_fp8_expected",
+    "FormatRoundExpected": "format_round_expected",
+    "FormatNamesExpected": "format_names_expected",
+    "SharedNameConflates": "shared_name_conflates",
+    "DefaultFormatExpected": "default_format_expected",
+}
+
+
+def shared_contract(proof, theorems):
+    folder = "AMDGPU/Lowering/Shared/"
+    return Contract(
+        f"{folder}{proof}.lean",
+        {
+            statement: Check(
+                f"{folder}{proof}Spec.lean",
+                f"AMDGPU.Shared.{statement}",
+                f"AMDGPU.Shared.{theorem}",
+            )
+            for statement, theorem in theorems.items()
+        },
+    )
+
+
+for shared_name, (shared_proof, shared_theorems) in SHARED_SPEC.items():
+    for shared_target in ("gfx950", "gfx942"):
+        CONTRACTS[shared_target, f"lean/Spec/{shared_name}.lean"] = shared_contract(
+            shared_proof, shared_theorems
+        )
+CONTRACTS["gfx950", "lean/Spec/Numerics/FloatFormat.lean"] = shared_contract(
+    "Numerics", GFX950_FORMATS
+)
+
 
 def contracts_for(target, source):
     registered = CONTRACTS.get((target, source), ())

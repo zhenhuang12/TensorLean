@@ -1,0 +1,19 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "lean/Spec/Syntax.lean"
+  ],
+  "certificate": "AMDGPU/Lowering/Shared/Tensor.lean",
+  "declarations": {
+    "CallSyntaxExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.CallSyntaxExpected",
+      "theorem": "AMDGPU.Shared.call_syntax_expected"
+    },
+    "ComplementExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.ComplementExpected",
+      "theorem": "AMDGPU.Shared.complement_expected"
+    }
+  }
+}

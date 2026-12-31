@@ -1,0 +1,14 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "lean/Spec/Numerics/InputRange.lean"
+  ],
+  "certificate": "AMDGPU/Lowering/Shared/Numerics.lean",
+  "declarations": {
+    "SigmaRangeExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.SigmaRangeExpected",
+      "theorem": "AMDGPU.Shared.sigma_range_expected"
+    }
+  }
+}

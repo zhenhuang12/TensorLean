@@ -1,0 +1,19 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "lean/Spec/TensorOps/Random.lean"
+  ],
+  "certificate": "AMDGPU/Lowering/Shared/Tensor.lean",
+  "declarations": {
+    "PhiloxExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.PhiloxExpected",
+      "theorem": "AMDGPU.Shared.philox_expected"
+    },
+    "PhiloxZeroRounds": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.PhiloxZeroRounds",
+      "theorem": "AMDGPU.Shared.philox_zero_rounds"
+    }
+  }
+}

@@ -61,6 +61,7 @@ jobs:
           MATHLIB_NO_CACHE_ON_UPDATE: '1'
           LEAN_NUM_THREADS: '4'
         run: |
+          lake -d lean exe cache get
           lake -d lean build AMDGPUCore
           lake -d lean env leanchecker AMDGPU
           python3 -m unittest discover -s tests/amdgpu
