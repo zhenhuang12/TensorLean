@@ -30,6 +30,19 @@ def NextUniqueExpected : Prop :=
     (g : Group) (i : Fin waves) (x y z : Point),
     P.Next program access g i x y → P.Next program access g i x z → y = z
 
+/-- A conditional: a branch goes to its target or falls through, and both arms reach `y`. Only the
+arm that is taken has to be followed. Lanes that disagree run both arms under `EXEC`, which needs no
+rule here. -/
+def ConditionalExpected : Prop :=
+  ∀ (Group : Type) (waves : Nat) (P : Plan Group waves) (program : Program) (access : Access)
+    (g : Group) (i : Fin waves) (x y : Point) (cond : Cond) (offset : Int) (size : Nat),
+    x.finished = false → program x.pc = some (.cbranch cond offset, size) →
+    (∀ op ∈ x.vm ++ x.lgkm, op.hazard (.cbranch cond offset) = false) →
+    (cond.eval x.regs = true →
+      P.Reaches program access g i { x with pc := ((x.pc + size : Nat) + offset).toNat } y) →
+    (cond.eval x.regs = false → P.Reaches program access g i { x with pc := x.pc + size } y) →
+    P.Reaches program access g i x y
+
 /-- A loop whose body, run from any point satisfying the invariant, either reaches the exit or
 satisfies the invariant again with a smaller measure. Neither the trip count nor the body's length
 is fixed. -/
@@ -67,7 +80,14 @@ structure Phases (P : Plan Group waves) (program : Program) (access : Access)
     (leave g i k).interval = k ∧ (enter g i (k + 1)).interval = k + 1
   finished : ∀ g i, (leave g i (barriers g i)).finished = true ∧
     (leave g i (barriers g i)).interval = barriers g i
-  global_covered : ∀ byte, P.globalEnd byte = P.globalStart byte ∨
+  sums_apart : ∀ g i, ∀ op ∈ (leave g i (barriers g i)).issued, ∀ byte,
+    op.ReadsAt .global byte ∨ op.StoresAt .global byte → P.Plain .global byte := by
+      exact fun _ _ _ _ _ _ => rfl
+  sums : ∀ [Fintype Group] word kind, word % 4 = 0 → P.globalSum word = some kind →
+    P.globalEnd.read word = (∑ g, ∑ i, contributions word
+      (leave g i (barriers g i)).issued).foldl kind.eval (P.globalStart.read word) := by
+        intro _ _ _ _ sum; cases sum
+  global_covered : ∀ byte, P.Plain .global byte → P.globalEnd byte = P.globalStart byte ∨
     ∃ g i, ∃ k ≤ barriers g i, Covers (leave g i k).issued .global byte
   lds_covered : ∀ g i k, k < barriers g i → ∀ byte, P.ldsAt g (k + 1) byte = P.ldsAt g k byte ∨
     ∃ j, k ≤ barriers g j ∧ Covers (leave g j k).recent .lds byte

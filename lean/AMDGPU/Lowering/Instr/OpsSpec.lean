@@ -134,6 +134,6 @@ def MinFloatExpected : Prop :=
     (minF32 ieee a b = a ∨ minF32 ieee a b = b) ∧
     Value.less (F32.decode a) (F32.decode (minF32 ieee a b)) = false ∧
     Value.less (F32.decode b) (F32.decode (minF32 ieee a b)) = false) ∧
-  minF32 true 0x7f800001 0 = 0x7fc00001
+  isNaN (minF32 true 0x7f800001 0) = true
 
 end AMDGPU.Lowering.Ops

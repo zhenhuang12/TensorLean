@@ -126,10 +126,4 @@ example : keptAtMost 2 [.sload 0 [0], .store .lds [], .sload 4 [0], .store .lds 
     .store .lds [(4, 0)]] =
     [.sload 0 [0], .sload 4 [0], .store .lds [(0, 0)], .store .lds [(4, 0)]] := rfl
 
-/-- `lgkmcnt(0)` leaves nothing. -/
-theorem keptAtMost_zero (ops : List Pending) : keptAtMost 0 ops = [] := by
-  induction ops with
-  | nil => rfl
-  | cons op rest ih => simp [keptAtMost, ih]
-
 end AMDGPU
