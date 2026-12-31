@@ -35,7 +35,12 @@ def isValu : Instr → Bool
   | .pkFma .. | .pkSel2 .. | .pkSelFma .. | .pkMov .. | .approx .. | .divScale .. | .divFmas ..
   | .divFixup .. | .madU64 .. | .madI64 .. | .mbcnt .. | .addCarry .. | .shift64 ..
   | .permlane32Swap .. | .permlane16Swap .. | .vmov64 .. | .lshlAdd64 .. | .vcmp64 .. | .vcmpSign ..
+  | .flush .. | .flushCompare .. | .flushPacked .. | .flushScale .. | .flushFmas ..
   | .sdwa .. | .cndmaskSdwa .. | .movDppRows .. | .madConst .. | .mfma .. | .matrix .. => true
+  | _ => false
+
+def setsMode : Instr → Bool
+  | .setMode .. => true
   | _ => false
 
 def isTrans : Instr → Bool
@@ -71,9 +76,11 @@ def scalarRules (first second : Instr) : Nat :=
     | .readlane _ src lane =>
       max (when (vgprs.contains src) 1) (when (meets sgprs (ssrcRegs lane)) 4)
     | .writelane _ _ lane => when (meets sgprs (ssrcRegs lane)) 4
-    | .divFmas .. => when (meets sgprs vcc) 4
+    | .divFmas .. | .flushFmas .. => when (meets sgprs vcc) 4
     | .bufferLoad .. | .bufferStore .. | .bufferStores .. | .load .. | .store .. | .narrowLoad ..
     | .narrowStore .. | .atomic .. => when (meets sgprs second.soperands) 5
+    -- `S_SETREG` after `S_SETREG` of the same register.
+    | .setMode .. => when first.setsMode 2
     | .permlane32Swap .. | .permlane16Swap .. => when (meets vgprs second.vreads) 2
     | _ => 0
   let constant := when (second.isValu && meets sgprs second.soperands) 2

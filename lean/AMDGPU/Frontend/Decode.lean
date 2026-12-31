@@ -175,6 +175,17 @@ def sopk (word : Nat) : Result Instr := do
   | 15 => return .sop2 .mulI32 dst (.reg dst) value
   | op => .error s!"SOPK opcode {op}"
 
+/-- `S_SETREG_IMM32_B32` on the round, denormal and overflow modes of the `MODE` register. The immediate has
+the register in bits 0 to 5, the first bit in 6 to 10 and the width minus one in 11 to 15. -/
+def setreg (word value : Nat) : Result Instr := do
+  require (field word 16 7 == 0) "destination of a register write"
+  require (field word 0 6 == 1) s!"hardware register {field word 0 6}"
+  let offset := field word 6 5
+  let width := field word 11 5 + 1
+  require (offset + width ≤ 8 || offset == 23 && width == 1) s!"MODE bits {offset} to {offset + width - 1}"
+  require (value < 2 ^ width) "value of a register write"
+  return .setMode offset width value false
+
 def sopc (word : Nat) (literal : Option Nat) : Result Instr :=
   let compare (op : SCmp) : Result Instr :=
     return .scmp op (← ssrc (field word 0 8) literal) (← ssrc (field word 8 8) literal)
@@ -1101,6 +1112,7 @@ def instruction (target : Target) (word : Nat) (rest : List Nat) : Result (Instr
   if field word 23 9 = 0b101111111 then return (← sopp word, 1)
   else if field word 23 9 = 0b101111110 then short scalarLiteral sopc
   else if field word 23 9 = 0b101111101 then short (field word 0 8 == 255) (sop1 target)
+  else if field word 23 9 = 0b101110100 then long setreg
   else if field word 28 4 = 0b1011 then return (← sopk word, 1)
   else if field word 30 2 = 0b10 then short scalarLiteral (sop2 target)
   else if field word 25 7 = 0b0111111 then short (vectorLiteral || vectorControl) (vop1 target)

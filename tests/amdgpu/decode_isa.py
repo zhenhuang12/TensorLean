@@ -623,6 +623,12 @@ def expected(text, target):
     this_target = f"(AMDGPU.Target.{target})"
     if name == "s_sleep":
         return app("Instr.nop", 1)
+    if name == "s_setreg_imm32_b32":
+        offset, width, value = map(
+            int,
+            re.fullmatch(r"hwreg\(HW_REG_MODE, (\d+), (\d+)\), (\d+)", rest).groups(),
+        )
+        return app("Instr.setMode", offset, width, value, "false")
     if name == "s_nop":
         return app("Instr.nop", int(rest, 0) + 1)
     if name == "s_trap":

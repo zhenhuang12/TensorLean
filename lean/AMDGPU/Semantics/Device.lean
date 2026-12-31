@@ -56,6 +56,13 @@ structure Device where
   /-- `V_DIV_FIXUP_F32` of a NaN and an ordinary denominator and numerator. The pseudocode keeps the
   NaN, both devices return an infinity. -/
   divFixupNaN : Word → Word → Word → Word
+  /-- Whether an operation whose binary32 denormals are flushed returns zero although the result with denormals
+  is the smallest normal number. The manual does not say on which side of rounding it tests. Both devices
+  return zero if rounding to 24 bits with an unbounded exponent stays below that number. -/
+  tiny : FloatOp → List Word → Bool
+  /-- `V_DIV_SCALE_F32`, `V_DIV_FMAS_F32` and `V_DIV_FIXUP_F32` with binary32 denormals flushed, where an
+  operand or the result is denormal. -/
+  divFlushed : FloatOp → List Word → Word × Bool
   /-- One element of a BF16 matrix product: the factor pairs in order of `k`, and the addend. The
   manual promises fused multiply-add, but not the order in which the matrix core adds. -/
   dot : List (Half × Half) → Word → Word
@@ -85,7 +92,7 @@ instance : Inhabited Device where
       exp2 := id, log2 := id, recip := id, squareRoot := id, reciprocalSquareRoot := id
       recipInteger := id, bitop3Other := fun _ _ _ => 0, divScale := fun value _ _ => (value, false)
       divFmas := fun _ value _ _ => value, divUnderflow := fun _ => 0
-      divFixupNaN := fun value _ _ => value
+      divFixupNaN := fun value _ _ => value, tiny := fun _ _ => false, divFlushed := fun _ _ => (0, false)
       dot := fun _ addend => addend, matrix := fun _ _ addend => addend
       transpose16 := fun lane item => (lane, item)
       d16Other := id, atomicAdd := fun _ data => data, maxTie := false, sharedBase := 1, privateBase := 2 }

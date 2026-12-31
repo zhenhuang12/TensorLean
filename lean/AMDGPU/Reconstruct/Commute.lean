@@ -220,6 +220,11 @@ theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
     simp only [Instr.effect, Regs.signSrc, exec sm,
       vsrc x.source _ (fun i hi => vw i (.inl hi)) fun i hi => so i (.inl hi),
       vsrc y.source _ (fun i hi => vw i (.inr hi)) fun i hi => so i (.inr hi)]
+  case flushCompare op dst x y =>
+    simp only [soperands, vreads, List.mem_append] at so vw
+    simp only [Instr.effect, Regs.signSrc, exec sm,
+      vsrc x.source _ (fun i hi => vw i (.inl hi)) fun i hi => so i (.inl hi),
+      vsrc y.source _ (fun i hi => vw i (.inr hi)) fun i hi => so i (.inr hi)]
   case sdwa op dst x y place =>
     simp only [soperands, vreads, List.mem_append] at so vw
     simp only [Instr.effect, Regs.sub, exec sm,

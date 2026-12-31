@@ -150,6 +150,17 @@ inductive ApproxOp | exp | log | rcp | sqrt | rsq | rcpIflag
 inductive PkOp2 | add | mul
   deriving DecidableEq, Repr
 
+/-- Binary32 operations that depend on the denormal mode, for `Instr.flush`. -/
+inductive FlushOp
+  | one (op : FOp1)
+  | two (op : FOp2) (clamp : Bool)
+  | three (op : FOp3) (clamp : Bool)
+  | divFixup
+  deriving DecidableEq, Repr
+
+inductive FlushPk | two (op : PkOp2) | fma
+  deriving DecidableEq, Repr
+
 /-- DPP lane selections. Rows have 16 lanes. -/
 inductive Dpp where
   | quadPerm (s0 s1 s2 s3 : Fin 4)
@@ -157,7 +168,8 @@ inductive Dpp where
   | rowHalfMirror
   /-- Lanes without a source in their row read zero, as with every other selection under bound control 1. -/
   | rowShr (count : Fin 16)
-  /-- The last lane of the previous row, or of the first two rows. -/
+  /-- The last lane of the previous row, or lane 31 for the last two rows. The manual's rule has no other
+  case: the remaining lanes keep their own operand, as gfx942 shows. -/
   | rowBcast15 | rowBcast31
   deriving DecidableEq, Repr
 
@@ -266,6 +278,16 @@ inductive Instr where
   | vcmp64 (signed : Bool) (compare : Lowering.Ops.Compare) (dst : SReg) (a b : VSrc64)
   /-- A float comparison with `ABS` or `NEG`. -/
   | vcmpSign (op : VCmp) (dst : SReg) (a b : SignSrc)
+  /-- `S_SETREG_IMM32_B32` on `MODE`. The mode is no part of the state: `Decode.codeInMode` gives every
+  instruction the meaning it has in its mode and sets `resolved`. Otherwise the instruction faults. -/
+  | setMode (offset width value : Nat) (resolved : Bool)
+  /-- The operations of `fop1`, `fop2`, `fop3` and `divFixup` with binary32 denormals flushed. Unused operands
+  are zero. -/
+  | flush (target : Target) (op : FlushOp) (dst : VReg) (a b c : FSrc)
+  | flushCompare (op : VCmp) (dst : SReg) (a b : SignSrc)
+  | flushPacked (target : Target) (op : FlushPk) (dst : VReg) (a b c : PkSrc)
+  | flushScale (target : Target) (dst : VReg) (mask : SReg) (value denominator numerator : VSrc)
+  | flushFmas (target : Target) (dst : VReg) (a b c : VSrc)
   /-- The result goes to `place`, with zeros around it. -/
   | sdwa (op : VOp2) (dst : VReg) (a b : SubSrc) (place : Select)
   | cndmaskSdwa (dst : VReg) (a b : SubSrc) (mask : SReg)
@@ -378,10 +400,11 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
   | .writelane dst _ _ | .fop2 _ _ dst _ _ | .fop3 _ _ dst _ _ _ | .addDpp _ dst _ _ _
   | .approx _ _ dst _ | .divScale _ dst _ _ _ _ | .divFmas _ dst _ _ _ | .divFixup _ dst _ _ _
   | .dsRead32 dst _ _ | .dsBpermute dst _ _ _ | .mbcnt _ dst _ _ | .addCarry _ dst _ _ _ _
+  | .flush _ _ dst _ _ _ | .flushScale _ dst _ _ _ _ | .flushFmas _ dst _ _ _
   | .narrowLoad _ dst _ | .sdwa _ dst _ _ _ | .cndmaskSdwa dst _ _ _ | .movDppRows _ dst _ _ => [dst]
   | .atomic _ result _ _ _ => result.toList
   | .pk2 _ _ dst _ _ | .pkFma _ dst _ _ _ | .madU64 dst _ _ _ _ | .pkSel2 _ _ dst _ _
-  | .pkSelFma _ dst _ _ _ | .pkMov dst _ _ | .dsReadTr16 _ dst _ _ | .shift64 _ dst _ _
+  | .pkSelFma _ dst _ _ _ | .flushPacked _ _ dst _ _ _ | .pkMov dst _ _ | .dsReadTr16 _ dst _ _ | .shift64 _ dst _ _
   | .madI64 dst _ _ _ _ | .vmov64 dst _ | .lshlAdd64 dst _ _ _ | .madConst _ dst _ _ _ _ => [dst, dst + 1]
   | .permlane32Swap a b | .permlane16Swap a b => [a, b]
   | .mfma _ shape dst _ _ _ => block dst shape.outputRegs
@@ -399,14 +422,15 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
   | .mbcnt _ _ a b | .addCarry _ _ _ a b _ | .madConst _ _ _ a b _ => srcRegs a ++ srcRegs b
   | .vmov64 _ src => srcRegs64 src
   | .lshlAdd64 _ a _ b | .vcmp64 _ _ _ a b => srcRegs64 a ++ srcRegs64 b
-  | .vcmpSign _ _ a b => srcRegs a.source ++ srcRegs b.source
+  | .vcmpSign _ _ a b | .flushCompare _ _ a b => srcRegs a.source ++ srcRegs b.source
   | .sdwa _ _ a b _ | .cndmaskSdwa _ a b _ => subRegs a ++ subRegs b
   | .shift64 _ _ amount value => srcRegs amount ++ srcRegs64 value
-  | .vop3 _ _ a b c | .divScale _ _ _ a b c | .divFmas _ _ a b c | .divFixup _ _ a b c =>
+  | .vop3 _ _ a b c | .divScale _ _ _ a b c | .divFmas _ _ a b c | .divFixup _ _ a b c
+  | .flushScale _ _ _ a b c | .flushFmas _ _ a b c =>
     srcRegs a ++ srcRegs b ++ srcRegs c
   | .fop1 _ _ _ a => srcRegs a.source
   | .fop2 _ _ _ a b | .fclamp2 _ _ _ a b => srcRegs a.source ++ srcRegs b.source
-  | .fop3 _ _ _ a b c | .fclamp3 _ _ _ a b c => srcRegs a.source ++ srcRegs b.source ++ srcRegs c.source
+  | .fop3 _ _ _ a b c | .fclamp3 _ _ _ a b c | .flush _ _ _ a b c => srcRegs a.source ++ srcRegs b.source ++ srcRegs c.source
   | .movDpp _ src _ => [src]
   -- Lanes outside the rows keep their value.
   | .movDppRows _ dst src _ => [dst, src]
@@ -415,7 +439,7 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
   | .pk2 _ _ _ a b => [a, a + 1, b, b + 1]
   | .pkFma _ _ a b c => [a, a + 1, b, b + 1, c, c + 1]
   | .pkSel2 _ _ _ a b => pkRegs a ++ pkRegs b
-  | .pkSelFma _ _ a b c => pkRegs a ++ pkRegs b ++ pkRegs c
+  | .pkSelFma _ _ a b c | .flushPacked _ _ _ a b c => pkRegs a ++ pkRegs b ++ pkRegs c
   | .mfma _ shape _ a b c =>
     block a shape.inputRegs ++ block b shape.inputRegs ++ addendRegs shape c
   | .matrix _ form _ a b c =>
@@ -441,7 +465,8 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
   | .smov dst _ | .sop2 _ dst _ _ | .scselect32 dst _ _ | .readfirstlane dst _
   | .readlane dst _ _ | .sff1 dst _ | .sop1 _ dst _ | .saddCarry _ dst _ _ => [dst]
   | .smov64 dst _ | .sand64 dst _ _ | .sop64 _ dst _ _ | .scselect64 dst _ _ | .vcmpGtI32 dst _ _
-  | .vcmp _ dst _ _ | .vcmp64 _ _ dst _ _ | .vcmpSign _ dst _ _ | .madConst _ _ dst _ _ _ | .divScale _ _ dst _ _ _ | .madU64 _ dst _ _ _ | .madI64 _ dst _ _ _
+  | .vcmp _ dst _ _ | .vcmp64 _ _ dst _ _ | .vcmpSign _ dst _ _ | .flushCompare _ dst _ _ | .flushScale _ _ dst _ _ _
+  | .madConst _ _ dst _ _ _ | .divScale _ _ dst _ _ _ | .madU64 _ dst _ _ _ | .madI64 _ dst _ _ _
   | .snot64 dst _ | .smovSharedBase _ dst | .sshift64 _ dst _ _ | .addCarry _ _ dst _ _ _ => [dst, dst + 1]
   | .saveexec _ dst _ => [dst, dst + 1, execReg, execReg + 1]
   | .sload count dst _ _ => block dst count
@@ -464,16 +489,17 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
   | .madConst _ _ _ a b _ => scalarRegs a ++ scalarRegs b
   | .vmov64 _ src => scalarRegs64 src
   | .lshlAdd64 _ a _ b | .vcmp64 _ _ _ a b => scalarRegs64 a ++ scalarRegs64 b
-  | .vcmpSign _ _ a b => scalarRegs a.source ++ scalarRegs b.source
+  | .vcmpSign _ _ a b | .flushCompare _ _ a b => scalarRegs a.source ++ scalarRegs b.source
   | .sdwa _ _ a b _ | .cndmaskSdwa _ a b _ => subScalarRegs a ++ subScalarRegs b
   | .shift64 _ _ amount value => scalarRegs amount ++ scalarRegs64 value
-  | .vop3 _ _ a b c | .divScale _ _ _ a b c | .divFmas _ _ a b c | .divFixup _ _ a b c =>
+  | .vop3 _ _ a b c | .divScale _ _ _ a b c | .divFmas _ _ a b c | .divFixup _ _ a b c
+  | .flushScale _ _ _ a b c | .flushFmas _ _ a b c =>
     scalarRegs a ++ scalarRegs b ++ scalarRegs c
   | .fop1 _ _ _ a => scalarRegs a.source
   | .fop2 _ _ _ a b | .fclamp2 _ _ _ a b => scalarRegs a.source ++ scalarRegs b.source
-  | .fop3 _ _ _ a b c | .fclamp3 _ _ _ a b c => scalarRegs a.source ++ scalarRegs b.source ++ scalarRegs c.source
+  | .fop3 _ _ _ a b c | .fclamp3 _ _ _ a b c | .flush _ _ _ a b c => scalarRegs a.source ++ scalarRegs b.source ++ scalarRegs c.source
   | .pkSel2 _ _ _ a b => pkScalarRegs a ++ pkScalarRegs b
-  | .pkSelFma _ _ a b c => pkScalarRegs a ++ pkScalarRegs b ++ pkScalarRegs c
+  | .pkSelFma _ _ a b c | .flushPacked _ _ _ a b c => pkScalarRegs a ++ pkScalarRegs b ++ pkScalarRegs c
   | .bufferLoad _ _ _ resource _ | .bufferStore _ _ resource _
   | .bufferStores _ _ _ resource _ => [resource, resource + 1, resource + 2, resource + 3]
   | .load _ _ address | .store _ _ address | .narrowLoad _ _ address | .narrowStore _ _ _ address
@@ -484,14 +510,14 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
 @[simp] def smasks : Instr → List SReg
   | .vcndmask _ _ _ mask | .cndmaskSdwa _ _ _ mask => [mask, mask + 1, execReg, execReg + 1]
   | .addCarry _ _ _ _ _ carryIn => carryRegs carryIn ++ [execReg, execReg + 1]
-  | .divFmas .. => [vccReg, vccReg + 1, execReg, execReg + 1]
+  | .divFmas .. | .flushFmas .. => [vccReg, vccReg + 1, execReg, execReg + 1]
   | .cbranch cond _ => match cond with
     | .scc0 | .scc1 => []
     | .vccz | .vccnz => [vccReg, vccReg + 1]
     | .execz | .execnz => [execReg, execReg + 1]
   | .nop _ | .branch _ | .endpgm | .barrier | .waitcnt .. | .waitLgkm _ | .smov .. | .smov64 ..
   | .sop2 .. | .sand64 .. | .sop64 .. | .scselect64 .. | .scselect32 .. | .scmpEqU32 .. | .scmp ..
-  | .sload .. | .readlane .. | .writelane .. | .trap _ | .smovSharedBase ..
+  | .sload .. | .readlane .. | .writelane .. | .trap _ | .setMode .. | .smovSharedBase ..
   | .snot64 .. | .sff1 .. | .waitBoth .. | .sop1 .. | .saddCarry .. | .sshift64 .. | .scmp64 .. => []
   | _ => [execReg, execReg + 1]
 

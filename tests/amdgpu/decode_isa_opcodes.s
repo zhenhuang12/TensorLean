@@ -385,3 +385,5 @@ v_mov_b32_dpp v1, v2 row_shr:3 row_mask:0xa bank_mask:0xf bound_ctrl:1
 v_add_f32_dpp v1, v2, v3 row_bcast:31 row_mask:0xf bank_mask:0xf bound_ctrl:1
 v_mov_b32_dpp v1, v2 row_bcast:15 row_mask:0xf bank_mask:0xf bound_ctrl:1
 v_rcp_iflag_f32 v1, v2
+s_setreg_imm32_b32 hwreg(HW_REG_MODE, 4, 2), 3
+s_setreg_imm32_b32 hwreg(HW_REG_MODE, 23, 1), 1

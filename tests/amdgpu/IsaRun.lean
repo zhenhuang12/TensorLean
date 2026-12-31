@@ -1,4 +1,4 @@
-import AMDGPU.Frontend.Decode
+import AMDGPU.Frontend.DecodeMode
 import AMDGPU.Lowering.FloatFormat
 import AMDGPU.Semantics.Accuracy
 import AMDGPU.Semantics.Atomic
@@ -146,7 +146,7 @@ def main : List String → IO UInt32
     for line in lines.drop 1 do
       match fields line with
       | "case" :: words =>
-        match Decode.code target (words.map hexadecimal) with
+        match Decode.codeInMode target Decode.Mode.standard (words.map hexadecimal) with
         | .ok entries =>
           code := entries.filterMap id
           unless Instr.wellSpaced target (code.map Prod.fst) do

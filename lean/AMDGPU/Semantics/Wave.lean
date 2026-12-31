@@ -324,6 +324,37 @@ def PkOp2.eval (target : Target) : PkOp2 → Word → Word → Word
   | .add => F32.add target
   | .mul => F32.mul target
 
+/-- The operation of a rounding result. Selections and `V_LDEXP_F32`, whose second operand is an integer, are
+treated separately. -/
+def FOp2.rounding? : FOp2 → Option FloatOp
+  | .add => some .add
+  | .mul => some .mul
+  | .subrev => some .subrev
+  | .ldexp => some .ldexp
+  | .max | .min => none
+
+/-- Operations with binary32 denormals flushed. -/
+def FlushOp.eval (target : Target) (op : FlushOp) (a b c : Word) : Word :=
+  let clamped (clamp : Bool) (value : Word) : Word := if clamp then F32.clamp value else value
+  match op with
+  | .one op => F32.flush (op.eval target (F32.flush a))
+  | .two op clamp =>
+    let b := if op = .ldexp then b else F32.flush b
+    let value := op.eval target (F32.flush a) b
+    clamped clamp (match op.rounding? with
+      | some rounding => F32.flushRounded target rounding [F32.flush a, b] value
+      | none => F32.flush value)
+  | .three op clamp =>
+    let operands := [F32.flush a, F32.flush b, F32.flush c]
+    let value := op.eval target (F32.flush a) (F32.flush b) (F32.flush c)
+    clamped clamp (if op = .fma then F32.flushRounded target .fma operands value else F32.flush value)
+  | .divFixup => (F32.flushDivision target .divFixup [a, b, c] (F32.divFixup target a b c, false)).1
+
+def FlushPk.eval (target : Target) : FlushPk → Word → Word → Word → Word
+  | .two .add => FlushOp.eval target (.two .add false)
+  | .two .mul => FlushOp.eval target (.two .mul false)
+  | .fma => FlushOp.eval target (.three .fma false)
+
 /-- The lane a DPP operand is fetched from. -/
 def Dpp.source (select : Dpp) (lane : Fin 64) : Fin 64 :=
   match select with
@@ -334,15 +365,13 @@ def Dpp.source (select : Dpp) (lane : Fin 64) : Fin 64 :=
     ⟨lane.val / 16 * 16 + (lane.val % 16 + 16 - count.val) % 16, by have := lane.isLt; omega⟩
   | .rowHalfMirror => ⟨lane.val / 8 * 8 + (7 - lane.val % 8), by have := lane.isLt; omega⟩
   | .rowShr count => ⟨lane.val - count.val, by have := lane.isLt; omega⟩
-  | .rowBcast15 => ⟨lane.val / 16 * 16 - 1, by have := lane.isLt; omega⟩
-  | .rowBcast31 => ⟨lane.val / 32 * 32 - 1, by have := lane.isLt; omega⟩
+  | .rowBcast15 => if lane.val < 16 then lane else ⟨lane.val / 16 * 16 - 1, by have := lane.isLt; omega⟩
+  | .rowBcast31 => if lane.val < 32 then lane else 31
 
 /-- Whether a lane has a source. -/
 def Dpp.inRange (select : Dpp) (lane : Fin 64) : Bool :=
   match select with
   | .rowShr count => count.val ≤ lane.val % 16
-  | .rowBcast15 => 16 ≤ lane.val
-  | .rowBcast31 => 32 ≤ lane.val
   | _ => true
 
 /-- The operand a DPP instruction fetches. With bound control 1, a lane without a source and one whose
@@ -826,6 +855,30 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
   | .vcmpSign op dst a b =>
     .regs (writeS64 dst (BitVec.ofFnLE fun lane : Fin 64 =>
       r.exec[lane] && op.eval (r.signSrc lane a) (r.signSrc lane b))) next
+  | .setMode _ _ _ resolved => if resolved then .regs [] next else .fault
+  | .flush target op dst a b c =>
+    .regs [vector dst fun lane =>
+      op.eval target (r.fsrc target lane a) (r.fsrc target lane b) (r.fsrc target lane c)] next
+  | .flushCompare op dst a b =>
+    .regs (writeS64 dst (BitVec.ofFnLE fun lane : Fin 64 =>
+      r.exec[lane] && op.eval (F32.flush (r.signSrc lane a)) (F32.flush (r.signSrc lane b)))) next
+  | .flushPacked target op dst a b c =>
+    .regs [vector dst fun lane => op.eval target (r.fsrc target lane a.low) (r.fsrc target lane b.low)
+        (r.fsrc target lane c.low),
+      vector (dst + 1) fun lane => op.eval target (r.fsrc target lane a.high) (r.fsrc target lane b.high)
+        (r.fsrc target lane c.high)] next
+  | .flushScale target dst mask value denominator numerator =>
+    let scaled (lane : Fin 64) :=
+      let operands := [r.vsrc lane value, r.vsrc lane denominator, r.vsrc lane numerator]
+      F32.flushDivision target .divScale operands
+        (F32.divScale target (r.vsrc lane value) (r.vsrc lane denominator) (r.vsrc lane numerator))
+    .regs (vector dst (fun lane => (scaled lane).1) ::
+      writeS64 mask (BitVec.ofFnLE fun lane : Fin 64 => r.exec[lane] && (scaled lane).2)) next
+  | .flushFmas target dst a b c =>
+    .regs [vector dst fun lane =>
+      let scale := r.mask vccReg lane
+      (F32.flushDivision target (.divFmas scale) [r.vsrc lane a, r.vsrc lane b, r.vsrc lane c]
+        (F32.divFmas target scale (r.vsrc lane a) (r.vsrc lane b) (r.vsrc lane c), false)).1] next
   | .sdwa op dst a b place =>
     .regs [vector dst fun lane => place.put (op.eval (r.sub lane a) (r.sub lane b))] next
   | .cndmaskSdwa dst a b mask =>

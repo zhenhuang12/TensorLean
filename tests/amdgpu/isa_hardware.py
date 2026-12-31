@@ -1089,6 +1089,66 @@ def matrix_cases():
                    outputs=4, inputs="bf16_small", modeled=False, measure=masked_product)  # fmt: skip
 
 
+FLUSH = "s_setreg_imm32_b32 hwreg(HW_REG_MODE, 4, 2), 0; s_nop 3; "
+KEEP = "; s_nop 7; s_setreg_imm32_b32 hwreg(HW_REG_MODE, 4, 2), 3; s_nop 3"
+
+
+def flush_cases():
+    """Binary32 denormals flushed, for operations that depend on it and for some that do not."""
+    dependent = (
+        r"v_(add|sub|mul|max|min|subrev|ldexp|fma|fmac|fmamk|max3|floor|ceil|trunc|rndne)_f32"
+        r"(_negated|_normal|_e64_clamp|_clamp|_denormal)?|v_pk_(add|mul|fma)_f32(_select|_constant)?|"
+        r"v_cmp_(eq|gt|neq|o|u|lt|le|ge|lg|nge|nlg|ngt|nle|nlt)_f32(_sign)?|"
+        r"v_div_(scale|fixup)_f32\w*|v_div_fmas_f32_plain"
+    )
+    independent = (
+        r"v_cvt_(f32_i32|f32_u32|i32_f32|u32_f32|f16_f32|f32_f16|pk_bf16)|global_atomic_add_f32|"
+        r"v_mfma_(16x16x16_extreme|32x32x8_extreme|16x16x4_f32|32x32x2_f32|16x16x16_f16|16x16x32_fp8_bf8)"
+    )
+    for group in (vector_cases, convert_cases, wide_cases, open_cases, atomic_cases, matrix_cases):  # fmt: skip
+        for case in group():
+            if re.fullmatch(f"{dependent}|{independent}", case.name):
+                unclear = case.unclear
+                if case.name.startswith("v_div"):
+                    unclear = denormal_or(case)
+                yield dataclasses.replace(case, name=f"{case.name}_flush", code=FLUSH + case.code + KEEP, unclear=unclear)  # fmt: skip
+    code = "v_mul_f32 v48, v40, v41; v_fma_f32 v49, v40, v41, v42"
+    yield Case("v_mul_fma_f32_smallest_flush", FLUSH + code + KEEP, inputs="smallest", outputs=2,
+               measure=flushed_products)  # fmt: skip
+
+
+def denormal_or(case):
+    """Division steps are only modeled for operands and results that are not denormal and not the smallest normal number."""
+
+    def unclear(lane):
+        if any(is_denormal(word) for word in lane[:3]) or case.unclear and case.unclear(lane):  # fmt: skip
+            return True
+        if "fixup" in case.name and lane[0] & 0x7FFFFFFF == 0x00800000:
+            return True
+        if "fmas" not in case.name or not all(is_finite(word) for word in lane[:3]):
+            return False
+        a, b, c = (Fraction(to_float(word)) for word in lane[:3])
+        return 0 < abs(a * b + c) <= Fraction(2) ** -126
+
+    return unclear
+
+
+def flushed_products(inputs, outputs):
+    """Zero if the product rounded to 24 bits with an unbounded exponent is below 2 ** -126."""
+    failures = []
+    for index, (lane, seen) in enumerate(zip(inputs, outputs, strict=True)):
+        a, b = (Fraction(to_float(word)) for word in lane[:2])
+        product = a * b
+        limit = Fraction(2) ** -126 - Fraction(2) ** -151
+        if any(is_denormal(word) for word in lane[:2]) or abs(product) < limit:
+            wanted = (lane[0] ^ lane[1]) & 1 << 31
+        else:
+            wanted = bits_of(float(round32(product)))
+        if list(seen) != [wanted, wanted]:
+            failures.append(f"lane {index}: {lane[0]:08x} * {lane[1]:08x}, device {seen[0]:08x} {seen[1]:08x}")  # fmt: skip
+    return failures, {}
+
+
 def nan_cases():
     """Operands that are mostly NaNs, infinities and zeros. The names end in the operand order."""
     sources = {
@@ -1137,6 +1197,7 @@ def cases(target):
         access_cases,
         atomic_cases,
         matrix_cases,
+        flush_cases,
     ]
     found = [
         case for group in groups for case in group() if case.only in (None, target)
@@ -1229,6 +1290,11 @@ def lane_inputs(kind, wave, lane, rng):
             words = [words[0], words[0], words[1], *words[3:]]
             if kind == "divide_numerator":
                 words[0] = words[2]
+    if kind == "smallest":
+        # Factors near 1 or 1/2, and numbers around the smallest normal one and its double.
+        words[0] = rng.choice([0x3F800000, 0xBF800000, 0x3F000000]) + rng.randint(-3, 3)
+        words[1] = rng.choice([0x00800000, 0x80800000, 0x01000000]) + rng.randint(-3, 3)
+        words[2] = 0x80000000
     if kind == "nan":
         words = [nan_word(rng) for _ in words]
     if kind in ("convert", "half", "clamp"):
@@ -1475,7 +1541,7 @@ def predict(target):
         file.write("\n".join(lines) + "\n")
         file.flush()
         subprocess.run(
-            ["lake", "build", "AMDGPU.Frontend.Decode", "AMDGPU.Lowering.FloatFormat",
+            ["lake", "build", "AMDGPU.Frontend.DecodeMode", "AMDGPU.Lowering.FloatFormat",
              "AMDGPU.Semantics.Accuracy", "AMDGPU.Semantics.Atomic", "AMDGPU.Semantics.WaitStates"],
             cwd=ROOT / "lean", stdout=subprocess.DEVNULL, check=True,
         )  # fmt: skip
