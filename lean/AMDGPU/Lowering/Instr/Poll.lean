@@ -172,16 +172,16 @@ structure PollData where
   addr : Nat
   s : Nat
   place : Nat
-  limit : Word
+  bound : SSrc
   lane : Fin 64
   first : Regs
   fetch₀ : program top = some (.atomic .add (some value) (.global addr 0) blank 0, size₀)
   fetch₁ : program (top + size₀) = some (waitAll, size₁)
   fetch₂ : program (top + size₀ + size₁) = some (.readfirstlane s value, size₂)
-  fetch₃ : program (top + size₀ + size₁ + size₂) = some (.scmp .ltI32 (.reg s) (.lit limit), size₃)
+  fetch₃ : program (top + size₀ + size₁ + size₂) = some (.scmp .ltI32 (.reg s) bound, size₃)
   fetch₄ : program (top + size₀ + size₁ + size₂ + size₃) = some (.cbranch .scc1 offset, size)
   back : ((top + size₀ + size₁ + size₂ + size₃ + size : Nat) + offset).toNat = top
-  regs : PollRegs blank value addr s
+  regs : PollRegs blank value addr s bound
   one : ∀ other : Fin 64, first.exec[other] = decide (other = lane)
   isZero : (first.vgpr blank)[lane] = 0
   isPlace : ((first.vgpr (addr + 1))[lane] ++ (first.vgpr addr)[lane]).toNat = place
@@ -189,6 +189,9 @@ structure PollData where
 namespace PollData
 
 variable (d : PollData)
+
+/-- The number to wait for. -/
+def limit : Word := d.first.ssrc d.bound
 
 /-- A completion puts the counter in the register `value`. -/
 def Reads (Group : Type) [DecidableEq Group] (waves : Nat) (op : Pending) : Prop :=
@@ -217,13 +220,13 @@ structure Common (w : Wave) : Prop where
   keeps : Keeps d.first w.regs [d.value] [d.s]
 
 theorem Common.exec {d : PollData} {w : Wave} (common : d.Common w) : w.regs.exec = d.first.exec := by
-  have := d.regs.2.2.2
+  have := d.regs.2.2.2.1
   exact common.keeps.sameExec (by simpa using this)
 
 theorem reads_of (w : Wave) (common : d.Common w) (next : Nat) : ∃ op,
     (Instr.atomic .add (some d.value) (.global d.addr 0) d.blank 0).effect w.regs next = .memory .vm op ∧
       d.Reads Group waves op := by
-  obtain ⟨apart, apartAddr, apartHigh, -⟩ := d.regs
+  obtain ⟨apart, apartAddr, apartHigh, -, -⟩ := d.regs
   have kept : ∀ index : Nat, d.value ≠ index → w.regs.vgpr index = d.first.vgpr index := fun index away =>
     common.keeps.1 index (by simpa using Ne.symm away)
   have word : ((w.regs.vgpr (d.addr + 1))[d.lane] ++ (w.regs.vgpr d.addr)[d.lane]).toNat = d.place := by
@@ -265,7 +268,6 @@ theorem issue_next {word : Word} {w w' : Wave} {phase : Nat} (common : d.Common 
     | exit _ fetch' effect =>
       cases fetch.symm.trans fetch'
       simp_all
-  have sLow := d.regs.2.2.2
   cases at_ with
   | start pc vm =>
     obtain ⟨op, effect, reads⟩ := d.reads_of (Group := Group) (waves := waves) w common (w.pc + d.size₀)
@@ -297,8 +299,16 @@ theorem issue_next {word : Word} {w w' : Wave} {phase : Nat} (common : d.Common 
     have := (fetched (pc ▸ d.fetch₃)).1 _ _ rfl
     subst this
     refine ⟨⟨common.running, common.lgkm, common.keeps⟩, by decide, .inl ⟨by decide, .compared (by simp only [pc]) vm ?_⟩⟩
-    change (w.regs.sgpr d.s).slt d.limit = _
-    rw [value]
+    have kept : w.regs.ssrc d.bound = d.limit := by
+      unfold limit
+      have apart := d.regs.2.2.2.2
+      cases same : d.bound with
+      | lit => rfl
+      | reg index =>
+        rw [same] at apart
+        exact common.keeps.2 index (by simpa using apart)
+    change (w.regs.sgpr d.s).slt (w.regs.ssrc d.bound) = _
+    rw [value, kept]
   | compared pc vm value =>
     have := (fetched (pc ▸ d.fetch₄)).1 _ _ rfl
     subst this
@@ -507,13 +517,13 @@ end Run
 end PollData
 
 theorem poll_expected : PollExpected Group waves := by
-  intro program top stop blank value addr s place limit lane run g i from' loop regs small steps bounds pc ready
+  intro program top stop blank value addr s place limit lane run g i from' loop regs enough small steps bounds pc ready
   obtain ⟨branch, offset, size, placed, fetch₄, back, rfl⟩ := loop
   obtain ⟨size₀, size₁, size₂, size₃, fetch₀, fetch₁, fetch₂, fetch₃, rfl⟩ :
       ∃ size₀ size₁ size₂ size₃, program top = some (.atomic .add (some value) (.global addr 0) blank 0, size₀) ∧
         program (top + size₀) = some (waitAll, size₁) ∧
         program (top + size₀ + size₁) = some (.readfirstlane s value, size₂) ∧
-        program (top + size₀ + size₁ + size₂) = some (.scmp .ltI32 (.reg s) (.lit limit), size₃) ∧
+        program (top + size₀ + size₁ + size₂) = some (.scmp .ltI32 (.reg s) limit, size₃) ∧
         branch = top + size₀ + size₁ + size₂ + size₃ := by
     unfold pollTurn at placed
     cases placed with
@@ -523,17 +533,17 @@ theorem poll_expected : PollExpected Group waves := by
           | cons e placed =>
             cases placed
             exact ⟨_, _, _, _, a, b, c, e, rfl⟩
-  let d : PollData := { program, top, size₀, size₁, size₂, size₃, size, offset, blank, value, addr, s, place, limit, lane
+  let d : PollData := { program, top, size₀, size₁, size₂, size₃, size, offset, blank, value, addr, s, place, bound := limit, lane
                         first := ((run from').wave g i).regs, fetch₀, fetch₁, fetch₂, fetch₃, fetch₄, back, regs
                         one := ready.one, isZero := ready.blank, isPlace := ready.place }
   have empty := List.append_eq_nil_iff.mp ready.idle
   have start : d.In run g i from' from' 0 :=
     ⟨⟨ready.running, empty.2, fun _ _ => rfl, fun _ _ => rfl⟩, 0, .start pc empty.1, fun late => absurd late (by decide)⟩
   have finish : ∀ n, from' ≤ n → d.Left run g i from' n →
-      PollLeft run g i from' n (top + size₀ + size₁ + size₂ + size₃ + size) value s place limit := by
+      PollLeft run g i from' n (top + size₀ + size₁ + size₂ + size₃ + size) value s place enough := by
     rintro n later ⟨common, at_, vm, seen⟩
     exact ⟨later, at_, common.running, by rw [Wave.outstanding, vm, common.lgkm]; rfl, common.keeps, seen⟩
-  refine ⟨fun n later => ?_, fun fair ⟨reached, enough⟩ => ?_⟩
+  refine ⟨fun n later => ?_, fun fair ⟨reached, high⟩ => ?_⟩
   · rcases PollData.stays (d := d) small bounds steps start n later with ⟨before, from_, early, left⟩ |
       ⟨phase, common, word, at_, -⟩
     · exact .inl ⟨before, early, finish before from_ left⟩
@@ -554,7 +564,7 @@ theorem poll_expected : PollExpected Group waves := by
       | waited pc => exact ⟨_, List.take_prefix .., pc ▸ p₂⟩
       | moved pc => exact ⟨_, List.take_prefix .., pc ▸ p₃⟩
       | compared pc => exact ⟨_, List.take_prefix .., pc ▸ p₄⟩
-  · obtain ⟨n, later, left⟩ := PollData.leaves (d := d) small bounds steps fair enough start
+  · obtain ⟨n, later, left⟩ := PollData.leaves (d := d) small bounds steps fair high start
     exact ⟨n, finish n later left⟩
 
 end AMDGPU.Lowering
