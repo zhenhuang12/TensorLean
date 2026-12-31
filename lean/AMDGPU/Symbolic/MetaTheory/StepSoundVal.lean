@@ -597,8 +597,8 @@ theorem Check.decided_sound {env : Env} {G : Graph} (wf : G.Wf) {check : Check}
       · apply BitVec.eq_of_toNat_eq
         rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt small]
         rfl
-      · rw [consistent.const eq, ok.1]
-        rfl
+      · rw [consistent.const eq]
+        exact ok.1
     · cases ok
   | full low high =>
     change Simplify.allLanes G low high = true at ok

@@ -95,6 +95,7 @@ theorem fills (target : Target) (i : Fin 2) (next : Nat) :
   have found : (Instr.ldsLoad target 1 1 4).transfer? (regs i) = some (transfer i) := by
     have words : ((Instr.ldsLoad target 1 1 4).transfer? (regs i)).map (·.words) =
         some (transfer i).words := by
+      simp only [Instr.transfer?, Machine.locate_unshifted]
       revert i
       cases target <;> decide +kernel
     obtain ⟨result, found, same⟩ := Option.map_eq_some_iff.mp words

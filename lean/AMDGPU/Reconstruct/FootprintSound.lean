@@ -150,12 +150,12 @@ theorem closed_check (correct : Correct log env G) {check : Check}
     · rename_i a b found1 found3
       rw [Bool.and_eq_true] at h
       have one := Nat.eq_of_beq_eq_true h.1
-      have three := Nat.eq_of_beq_eq_true h.2
       rw [← correct word1 inside.1 a found1, show (0 : Nat) = ((0 : Fin 64) : Nat) from rfl,
         read_expected] at one
+      have three := h.2
       rw [← correct word3 inside.2 b found3, show (0 : Nat) = ((0 : Fin 64) : Nat) from rfl,
-        read_expected] at three
-      refine ⟨BitVec.eq_of_toNat_eq ?_, BitVec.eq_of_toNat_eq three⟩
+        read_expected, BitVec.ofNat_toNat, BitVec.setWidth_eq] at three
+      refine ⟨BitVec.eq_of_toNat_eq ?_, three⟩
       rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow, one]; rfl
     · cases h
   | aligned low high offset delta align =>
