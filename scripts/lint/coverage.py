@@ -24,16 +24,8 @@ support = (root / "library-support.md").read_text(encoding="utf-8").splitlines()
 KINDS = ("lean", "instr", "specs", "lowered", "shared", "goal", "disproof")
 STATES = ("todo", "blocked", "skip", "pass")
 
-EVIDENCE_FIELDS = {
-    "target",
-    "sources",
-    "certificate",
-    "declarations",
-    "hardware",
-    "launches",
-    "program",
-    "variants",
-}
+SHARED_FIELDS = {"target", "sources", "certificate", "declarations", "hardware"}
+PRODUCTION_FIELDS = SHARED_FIELDS | {"launches", "program", "variants"}
 
 # Instances without an official AMD implementation, reviewed one by one.
 # docs/amdgpu/evidence/skips has the search behind each entry.
@@ -114,6 +106,20 @@ def exported_names(fork, relative):
     return [f"{namespace[1]}.{alias}" for alias in aliases]
 
 
+def check_device_report(path, name, target):
+    """A record may cite a device report, which must exist and be for its target."""
+    if not isinstance(name, str) or Path(name).name != name:
+        raise SystemExit(f"{path}: hardware must name a report in the evidence folder")
+    try:
+        report = json.loads((evidence / name).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as error:
+        raise SystemExit(f"{path}: invalid device report {name}: {error}")
+    if not isinstance(report, dict) or report.get("target") != target:
+        raise SystemExit(f"{path}: device report {name} is not for {target}")
+    if report.get("failures") != []:
+        raise SystemExit(f"{path}: device report {name} does not state zero failures")
+
+
 def check_provenance(path, kind, source, target, fork, names):
     try:
         record = json.loads(path.read_text(encoding="utf-8"))
@@ -124,14 +130,17 @@ def check_provenance(path, kind, source, target, fork, names):
     if record.get("sources") != [source]:
         raise SystemExit(f"{path}: expected exactly the coverage key {source}")
     # A field that nothing checks could claim a result the replay never saw.
-    unknown = record.keys() - EVIDENCE_FIELDS
+    production = kind in {"goal", "disproof"}
+    unknown = record.keys() - (PRODUCTION_FIELDS if production else SHARED_FIELDS)
     if unknown:
         raise SystemExit(f"{path}: unchecked evidence fields {sorted(unknown)}")
+    if "hardware" in record:
+        check_device_report(path, record["hardware"], target)
     try:
         check_contract(record, target, source, kind, names, repo)
     except ValueError as error:
         raise SystemExit(f"{path}: {error}") from error
-    if kind not in {"goal", "disproof"}:
+    if not production:
         return
     for _, variant in proof_records(record, target, source):
         check_production(path, variant, kind, target, fork, names, source)
