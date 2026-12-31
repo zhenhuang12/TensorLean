@@ -128,4 +128,20 @@ def Event.placed (G : Graph) (forms : Log (Option Wide)) (at_ : Coordinates) (bu
   | .decided .. => true
   | _ => false
 
+/-- What a program takes for granted about its launch. -/
+structure Setting where
+  coordinates : Coordinates
+  tensors : List RowTensor
+  short : List Nat
+  arguments : Nat
+
+/-- Whether all events of a run have their places, and whether the registers reach the forms of each `next` after
+its change. The forms are computed once. -/
+def Heads.leads (heads : Heads) (names : List (Id × Nat)) (setting : Setting) (run : SymPoint × List Event)
+    (next : List (Heads × (Wide → Option Wide))) : Bool :=
+  let forms := heads.forms ⟨names, setting.short⟩ run.1.regs.graph
+  run.2.all (fun event =>
+    event.placed run.1.regs.graph forms setting.coordinates setting.tensors setting.short setting.arguments) &&
+      next.all fun entry => entry.1.reached forms run.1.regs heads entry.2
+
 end AMDGPU.Symbolic

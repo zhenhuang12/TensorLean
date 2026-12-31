@@ -250,4 +250,77 @@ theorem Graph.locate_element (wf : G.Wf) (known : Known? atoms env G forms)
   · intro above
     exact ite_eq_right fun both => absurd both.1 (Nat.not_lt.mpr above)
 
+theorem constantIn_value (known : Known? atoms env G forms) {id : Id} {number : Nat}
+    (h : constantIn forms id number = true) (lane : Fin 64) : G.value env id lane = BitVec.ofNat 32 number := by
+  unfold constantIn at h
+  rw [beq_iff_eq] at h
+  rw [(known _ _ h).unique (same_stands _)]
+  simp [Affine.value]
+
+theorem fullMask_lane (known : Known? atoms env G forms) {low high : Id} (h : fullMask forms low high = true) :
+    pair (G.value env low 0) (G.value env high 0) = BitVec.allOnes 64 := by
+  unfold fullMask at h
+  rw [Bool.and_eq_true] at h
+  rw [constantIn_value known h.1, constantIn_value known h.2]
+  decide
+
+theorem fullMask_active (known : Known? atoms env G forms) {low high : Id} (h : fullMask forms low high = true)
+    (lane : Fin 64) : (laneMask env G low high)[lane] = true := by
+  unfold laneMask maskOf
+  rw [fullMask_lane known h, Fin.getElem_fin, Vector.getElem_ofFn, BitVec.getLsbD_allOnes]
+  exact decide_eq_true lane.isLt
+
+/-- The checks of a run hold if the forms show it. -/
+theorem Check.placed_holds (known : Known? atoms env G forms) {short : List Nat}
+    (small : ∀ atom ∈ short, (atoms atom).toNat < 2 ^ 16) {check : Check}
+    (h : check.placed forms short = true) : check.Holds env G := by
+  cases check with
+  | full low high => exact fullMask_lane known h
+  | raw word1 word3 =>
+    unfold Check.placed at h
+    simp only [Bool.and_eq_true, List.any_eq_true, beq_iff_eq] at h
+    obtain ⟨third, atom, member, first⟩ := h
+    have value : G.value env word1 0 = atoms atom := by
+      rw [(known _ _ first).unique (same_stands _)]
+      exact Heads.atom_value _
+    change RawResource (G.value env word1 0) (G.value env word3 0)
+    rw [constantIn_value known third, value]
+    have := small atom member
+    refine ⟨?_, by decide⟩
+    apply BitVec.eq_of_toNat_eq
+    rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt (by omega)]
+    rfl
+  | aligned low high offset delta align =>
+    intro lane _
+    simp only [Check.placed] at h
+    split at h
+    · rename_i numbers form
+      have here := List.all_eq_true.mp h lane (List.mem_range.mpr lane.isLt)
+      have words := constant_of_stands (known _ _ form)
+      rw [words] at here
+      have value : Lanes.lane (ofWords (G.value env offset)) lane = (G.value env offset lane).toNat := read_expected _ lane
+      rw [value] at here
+      exact Nat.eq_of_beq_eq_true here
+    · cases h
+
+/-- What a checked run establishes. -/
+theorem Heads.leads_sound {heads : Heads} {names : List (Id × Nat)} {setting : Setting}
+    {run : SymPoint × List Event} {next : List (Heads × (Wide → Option Wide))}
+    (h : heads.leads names setting run next = true) (wf : run.1.regs.graph.Wf)
+    (eq : launchAtoms scalars env.global named = atoms) (hold : heads.Hold atoms env)
+    (first : env.regs.sgpr 0 = scalars 0) (second : env.regs.sgpr 1 = scalars 1)
+    (named : Names.Hold ⟨names, setting.short⟩ atoms env run.1.regs.graph) :
+    let forms := heads.forms ⟨names, setting.short⟩ run.1.regs.graph
+    Known? atoms env run.1.regs.graph forms ∧
+      (∀ event ∈ run.2, event.placed run.1.regs.graph forms setting.coordinates setting.tensors setting.short
+        setting.arguments = true) ∧
+      ∀ entry ∈ next, ∀ later : Env, later.regs = run.1.regs.values env → ∀ atoms' : Nat → Word,
+        (∀ x y value, x.packed = true → entry.2 x = some y → Stands atoms y value → Stands atoms' x value) →
+        entry.1.Hold atoms' later := by
+  unfold Heads.leads at h
+  simp only [Bool.and_eq_true, List.all_eq_true] at h
+  have known := Heads.forms_known wf eq hold first second named
+  exact ⟨known, h.1, fun entry member later same atoms' sound =>
+    Heads.reached_sound wf hold known sound (h.2 entry member) same⟩
+
 end AMDGPU.Symbolic
