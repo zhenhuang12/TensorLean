@@ -91,4 +91,11 @@ theorem feature_views_expected : FeatureViewsExpected := by
       mul_one, reduceCtorEq, false_implies, implies_true, true_and, forall_eq',
       Option.some.injEq]
 
+theorem notation_views_expected : NotationViewsExpected := by
+  rintro n views ⟨allocated, boxed, scale⟩ L memory listed holds pointer
+  obtain rfl := Option.some.inj listed
+  have word (k : ℤ) : k * 4 = 4 * k := mul_comm k 4
+  amd_lowered_simp [notationBinding]
+  simp only [stored_real, word, holds, pointer, Nat.cast_ofNat, mul_one]
+
 end AMDGPU.Lowering.Contract
