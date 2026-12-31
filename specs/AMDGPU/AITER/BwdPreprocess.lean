@@ -204,4 +204,28 @@ def Correct (words descriptor : List Nat) : Prop :=
         ∃ final bound, start.Correct (Decode.program entries) (access a grid kernarg) final bound ∧
           IsResult a grid start.global final
 
+/-- Some launch of whole buffers meets the preconditions and has an active row. -/
+def Satisfiable (descriptor : List Nat) : Prop :=
+  ∃ loaded, layout descriptor = .ok loaded ∧ ∀ firmware : Firmware,
+    ∃ (grid : Grid) (a : Args) (kernarg : BitVec 64) (start : Machine grid.Group 8)
+      (outBytes dOutBytes deltaBytes : Nat),
+      Starts loaded firmware kernarg start ∧
+      BufferPre a grid kernarg start.global outBytes dOutBytes deltaBytes ∧
+      Pre a grid kernarg start.global ∧ ∃ t : Row grid, a.Active t
+
+/-- The buffer form of the preconditions is a special case. -/
+def BuffersSuffice : Prop :=
+  ∀ (a : Args) (grid : Grid) (kernarg : BitVec 64) (memory : Memory) (outBytes dOutBytes deltaBytes : Nat),
+    BufferPre a grid kernarg memory outBytes dOutBytes deltaBytes → Pre a grid kernarg memory
+
+/-- Strides under which active rows cannot alias: queries of a head fit in `stride_delta_h` and
+heads of a batch fit in `stride_delta_b`. -/
+def NestedStridesSuffice : Prop :=
+  ∀ (a : Args) (grid : Grid), a.maxSeqlen.toInt ≤ a.strideDeltaH.toInt →
+    grid.z * a.strideDeltaH.toInt ≤ a.strideDeltaB.toInt →
+    ∀ t u : Row grid, a.Active t → a.Active u → a.deltaIndex t = a.deltaIndex u → t = u
+
+/-- The computed tree multiplies every element of the row exactly once. -/
+def TreeCoversRow : Prop := deltaTree.indices.Perm (List.range 128)
+
 end AMDGPU.AITER.BwdPreprocess
