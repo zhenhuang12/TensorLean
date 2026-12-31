@@ -1,0 +1,24 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "lean/Reconstruct/Numerics/Fold.lean"
+  ],
+  "certificate": "AMDGPU/Reconstruct/Numerics/Fold.lean",
+  "declarations": {
+    "FoldSizeExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.FoldSizeExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.fold_size_expected"
+    },
+    "FoldErrorExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.FoldErrorExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.fold_error_expected"
+    },
+    "FmaLoopExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.FmaLoopExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.fma_loop_expected"
+    }
+  }
+}

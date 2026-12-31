@@ -54,4 +54,4 @@ python3 tools/amdgpu/verify.py --target gfx942 --case fa2-launch
 
 - `lean/Frontend/Kernel.lean` 目前覆盖 ELF64 AMDHSA 函数符号、descriptor 定位、机器标识、指令字节和 PC 连续性。Python 与 LLVM 的元数据提取属于受信边界。完整指令解码、CFG 和执行对应待补。
 - `lean/PtxSem/Semantics/Launch.lean` 目前覆盖实际启动样本的 wave 大小、描述符与入口对齐、入口偏移、代码长度、kernarg 边界和互不重叠。Lean 同时拒绝错误架构、错误入口地址和零长度参数区。寄存器初值、地址空间和多 wave 执行待补。[Lean 启动检查](../../../lean/AMDGPU/Frontend/Launch.lean)
-- `specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template.lean` 目前仅有 Delta 抽样。原 8 个 Goal 的 PTX 符号模板都含 `ILb1E`，即 `Clear_dQaccum=true`。AMD 的预处理阶段没有该参数。仍需核实并证明整体官方路径对状态的对应关系、变长、未修改区域、误差、安全性、终止与原反例。所有 Goal 和 BugDisproof 保持待办。[规格](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template.lean)
+- `specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template.lean` 目前仅有 Delta 抽样。原 8 个 Goal 中 4 个的 PTX 入口含 `ILb1E`，即 `Clear_dQaccum=true`，另 4 个为 `false`，实例清单见 [官方分派对照](dispatch-map.md)。AMD 的预处理阶段没有该参数。仍需核实并证明整体官方路径对状态的对应关系、变长、未修改区域、误差、安全性、终止与原反例。所有 Goal 和 BugDisproof 保持待办。[规格](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template.lean)
