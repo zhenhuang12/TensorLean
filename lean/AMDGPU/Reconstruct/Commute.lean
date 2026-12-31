@@ -89,6 +89,18 @@ def RegWrite.Within (instr : Instr) : RegWrite → Prop
   | .v dst _ _ => dst ∈ instr.vregs
   | .scc _ => True
 
+theorem Regs.carry_congr {a b : Regs} {carryIn : Option SReg}
+    (h : ∀ i ∈ Instr.carryRegs carryIn, a.sgpr i = b.sgpr i) : a.carry carryIn = b.carry carryIn := by
+  cases carryIn with
+  | none => simp only [Regs.carry, Option.any_none, funext_iff, implies_true]
+  | some mask =>
+    have low := h mask (by simp [Instr.carryRegs])
+    have high := h (mask + 1) (by simp [Instr.carryRegs])
+    funext lane
+    show a.mask mask lane = b.mask mask lane
+    unfold Regs.mask Regs.pair
+    rw [low, high]
+
 theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
     (hs : ∀ i ∈ instr.sregs, a.sgpr i = b.sgpr i) (hv : ∀ i ∈ instr.vregs, a.vgpr i = b.vgpr i)
     (hc : a.scc = b.scc) : instr.effect a next = instr.effect b next := by
@@ -116,6 +128,11 @@ theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
     intro i h
     simp only [Regs.buffer?, h i (by simp), h (i + 1) (by simp), h (i + 2) (by simp),
       h (i + 3) (by simp)]
+  have vsrc64 : ∀ (s : VSrc64) (lane : Fin 64), (∀ i ∈ srcRegs64 s, a.vgpr i = b.vgpr i) →
+      (∀ i ∈ scalarRegs64 s, a.sgpr i = b.sgpr i) → a.vsrc64 lane s = b.vsrc64 lane s := by
+    rintro (i | s) lane h h'
+    · simp only [Regs.vsrc64, h i (by simp [srcRegs64]), h (i + 1) (by simp [srcRegs64])]
+    · exact ssrc64 s h'
   have fsrc : ∀ (f : FSrc) (lane : Fin 64), (∀ i ∈ srcRegs f.source, a.vgpr i = b.vgpr i) →
       (∀ i ∈ scalarRegs f.source, a.sgpr i = b.sgpr i) → a.fsrc lane f = b.fsrc lane f := by
     intro f lane h h'
@@ -171,6 +188,12 @@ theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
     simp only [Instr.effect, pair, exec fun i hi => sm i (by simp_all),
       vsrc x _ (fun i hi => vw i (.inl hi)) fun i hi => so i (.inl hi),
       vsrc y _ (fun i hi => vw i (.inr hi)) fun i hi => so i (.inr hi)]
+  case addCarry subtract dst carryOut x y carryIn =>
+    simp only [soperands, vreads, smasks, List.mem_append] at so vw sm
+    have carry := Regs.carry_congr fun i hi => sm i (.inl hi)
+    simp only [Instr.effect, carry, exec fun i hi => sm i (.inr hi),
+      vsrc x _ (fun i hi => vw i (.inl hi)) fun i hi => so i (.inl hi),
+      vsrc y _ (fun i hi => vw i (.inr hi)) fun i hi => so i (.inr hi)]
   -- `smasks` lists `EXEC` alone, or after another mask.
   all_goals
     first
@@ -184,7 +207,7 @@ theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
       | (intro i hi; exact so i (by simp [hi, pkScalarRegs]))
       | (intro i hi; exact vw i (by simp [hi, pkRegs]))
       | exact so
-      | simp) only [ssrc, ssrc64, vsrc, fsrc, buffer, hc]
+      | simp) only [ssrc, ssrc64, vsrc, vsrc64, fsrc, buffer, hc]
   -- The remaining operands are plain registers.
   all_goals
     simp only [vreads, soperands, List.mem_cons, List.mem_append, List.not_mem_nil, or_false,

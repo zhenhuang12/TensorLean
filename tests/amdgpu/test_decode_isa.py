@@ -14,6 +14,7 @@ import unittest
 
 import decode_isa
 
+OPCODES = pathlib.Path(__file__).with_name("decode_isa_opcodes.s")
 FORMS = pathlib.Path(__file__).with_name("decode_isa_forms.txt")
 LLVM_MC = pathlib.Path(os.environ.get("ROCM_PATH", "/opt/rocm")) / "llvm/bin/llvm-mc"
 NOP = 0xBF800000
@@ -69,6 +70,28 @@ class DecodeTests(unittest.TestCase):
             [(target, words) for target, words, _ in self.forms]
         )
         for (target, words, text), line in zip(self.forms, lines, strict=True):
+            with self.subTest(target=target, text=text):
+                self.expect(target, words, text, line)
+
+    @unittest.skipUnless(LLVM_MC.exists(), "needs llvm-mc")
+    def test_opcodes(self):
+        """Opcodes outside the captured kernels, assembled by LLVM. Both manuals number them alike."""
+        assembled = subprocess.run(
+            [LLVM_MC, "-triple=amdgcn-amd-amdhsa", "-mcpu=gfx942", "--show-encoding", OPCODES],
+            capture_output=True, text=True, check=True,
+        ).stdout  # fmt: skip
+        rows = []
+        for line in assembled.splitlines():
+            if match := re.match(r"\s*(.*?)\s*[;/]+ encoding: \[(.*)\]", line):
+                octets = bytes(int(octet, 16) for octet in match[2].split(","))
+                words = [
+                    int.from_bytes(octets[k : k + 4], "little")
+                    for k in range(0, len(octets), 4)
+                ]
+                rows += [("gfx942", words, match[1]), ("gfx950", words, match[1])]
+        self.assertGreater(len(rows), 100)
+        lines = decode_isa.decode_cases([(target, words) for target, words, _ in rows])
+        for (target, words, text), line in zip(rows, lines, strict=True):
             with self.subTest(target=target, text=text):
                 self.expect(target, words, text, line)
 

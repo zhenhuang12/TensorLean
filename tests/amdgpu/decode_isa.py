@@ -226,23 +226,31 @@ SCALAR_COMPARE = {
 VECTOR_2 = {
     "v_and_b32": "and", "v_or_b32": "or", "v_xor_b32": "xor", "v_lshlrev_b32": "lshlrev",
     "v_lshrrev_b32": "lshrrev", "v_add_u32": "addU32", "v_mul_lo_u32": "mulLoU32",
-    "v_mul_u32_u24": "mulU24", "v_cvt_pk_bf16_f32": "cvtPkBf16",
+    "v_mul_u32_u24": "mulU24", "v_cvt_pk_bf16_f32": "cvtPkBf16", "v_min_i32": "minI32",
+    "v_max_i32": "maxI32", "v_min_u32": "minU32", "v_max_u32": "maxU32", "v_ashrrev_i32": "ashrrev",
+    "v_sub_u32": "subU32", "v_mul_hi_u32": "mulHiU32", "v_mul_hi_i32": "mulHiI32",
+    "v_bcnt_u32_b32": "bcnt", "v_bfm_b32": "bfm", "v_pk_add_u16": "pkAddU16",
+    "v_pk_sub_u16": "pkSubU16",
 }  # fmt: skip
 VECTOR_3 = {
     "v_add_lshl_u32": "addLshl", "v_add3_u32": "add3", "v_xad_u32": "xad",
     "v_lshl_add_u32": "lshlAdd", "v_lshl_or_b32": "lshlOr", "v_and_or_b32": "andOr",
-    "v_or3_b32": "or3", "v_bfe_i32": "bfeI32", "v_perm_b32": "perm",
+    "v_or3_b32": "or3", "v_bfe_i32": "bfeI32", "v_perm_b32": "perm", "v_bfe_u32": "bfeU32",
+    "v_bfi_b32": "bfi", "v_alignbit_b32": "alignbit",
 }  # fmt: skip
 FLOAT_2 = {
-    "v_add_f32": "add",
-    "v_mul_f32": "mul",
-    "v_max_f32": "max",
+    "v_add_f32": "add", "v_mul_f32": "mul", "v_max_f32": "max", "v_min_f32": "min",
     "v_ldexp_f32": "ldexp",
-}
+}  # fmt: skip
 VECTOR_COMPARE = {
-    "v_cmp_eq_u32": "eqU32", "v_cmp_eq_f32": "eqF32", "v_cmp_gt_f32": "gtF32",
+    "v_cmp_u_f32": "unordF32", "v_cmp_eq_f32": "eqF32", "v_cmp_gt_f32": "gtF32",
     "v_cmp_neq_f32": "neqF32", "v_cmp_o_f32": "ordF32",
 }  # fmt: skip
+VECTOR_1 = {
+    "v_mov_b32": "mov", "v_accvgpr_read_b32": "mov", "v_accvgpr_write_b32": "mov",
+    "v_bfrev_b32": "bfrev", "v_not_b32": "not", "v_ffbh_u32": "ffbhU32", "v_ffbh_i32": "ffbhI32",
+}  # fmt: skip
+SHIFT_64 = {"v_lshlrev_b64": "lshl", "v_lshrrev_b64": "lshr", "v_ashrrev_i64": "ashr"}
 APPROXIMATE = {"v_exp_f32": "exp", "v_log_f32": "log", "v_rcp_f32": "rcp"}
 SHAPES = {"32x32x16": 16, "32x32x8": 16, "16x16x16": 4}
 LDS_READS = {"ds_read_b64": 2, "ds_read_b128": 4}
@@ -394,6 +402,8 @@ def expected(text, target):
     this_target = f"(AMDGPU.Target.{target})"
     if name == "s_nop":
         return app("Instr.nop", int(rest, 0) + 1)
+    if name == "s_trap":
+        return app("Instr.trap", int(rest, 0))
     if name in ("s_endpgm", "s_barrier"):
         return app(f"Instr.{name[2:]}")
     if name == "s_waitcnt":
@@ -417,7 +427,7 @@ def translate(name, base, encoding, this_target, target, operands, found):
         return lds(name, target, operands, found)
     if name.startswith(("buffer_", "scratch_")):
         return memory(name, operands, found)
-    if name.startswith("v_pk_"):
+    if name.startswith("v_pk_") and base not in VECTOR_2:
         return packed(name.split("_")[2], operands, found)
     if name in ("s_mov_b32", "s_movk_i32"):
         value = operands[1]
@@ -444,7 +454,11 @@ def translate(name, base, encoding, this_target, target, operands, found):
         return app(
             f"Instr.{constructor}", scalar(operands[0]), *map(ssrc64, operands[1:])
         )
-    if name in ("s_or_b64", "s_andn2_b64"):
+    if name == "s_not_b64":
+        return app("Instr.snot64", scalar(operands[0]), ssrc64(operands[1]))
+    if name == "s_ff1_i32_b64":
+        return app("Instr.sff1", scalar(operands[0]), ssrc64(operands[1]))
+    if name in ("s_or_b64", "s_andn2_b64", "s_xor_b64"):
         operation = f"(AMDGPU.SOp64.{name[2:-4]})"
         return app(
             "Instr.sop64", operation, scalar(operands[0]), *map(ssrc64, operands[1:])
@@ -483,7 +497,13 @@ def translate(name, base, encoding, this_target, target, operands, found):
         dst, sources = scalar(operands[0]), list(map(vsrc, operands[1:]))
         if base == "v_cmp_gt_i32":
             return app("Instr.vcmpGtI32", dst, *sources)
-        return app("Instr.vcmp", f"(AMDGPU.VCmp.{VECTOR_COMPARE[base]})", dst, *sources)
+        integer = re.fullmatch(r"v_cmp_(lt|eq|le|gt|ne|ge)_([iu]32)", base)
+        comparison = (
+            f"{integer[2]} (AMDGPU.Lowering.Ops.Compare.{integer[1]})"
+            if integer
+            else VECTOR_COMPARE[base]
+        )
+        return app("Instr.vcmp", f"(AMDGPU.VCmp.{comparison})", dst, *sources)
     if name.startswith("v_mfma_"):
         shape = re.fullmatch(r"v_mfma_f32_(\w+)_bf16", name)[1]
         if operands[0][0] != operands[3][0] and register(operands[3]):
@@ -521,10 +541,36 @@ def translate(name, base, encoding, this_target, target, operands, found):
         return app(
             "Instr.vop2", "(AMDGPU.VOp2.andWord1)", dst, *map(vsrc, operands[1:])
         )
-    if base in ("v_mov_b32", "v_accvgpr_read_b32", "v_accvgpr_write_b32"):
-        return app("Instr.vop1", "(AMDGPU.VOp1.mov)", dst, vsrc(operands[1]))
-    if base == "v_bfrev_b32":
-        return app("Instr.vop1", "(AMDGPU.VOp1.bfrev)", dst, vsrc(operands[1]))
+    if base in VECTOR_1:
+        return app(
+            "Instr.vop1", f"(AMDGPU.VOp1.{VECTOR_1[base]})", dst, vsrc(operands[1])
+        )
+    if base in ("v_mbcnt_lo_u32_b32", "v_mbcnt_hi_u32_b32"):
+        return app(
+            "Instr.mbcnt", boolean("_hi_" in base), dst, *map(vsrc, operands[1:])
+        )
+    if carry := re.fullmatch(r"v_(add|addc|sub|subb)_co_u32", base):
+        carry_in = f"(some {scalar(operands[4])})" if len(operands) == 5 else "none"
+        subtract = boolean(carry[1].startswith("sub"))
+        sources = map(vsrc, operands[2:4])
+        return app(
+            "Instr.addCarry", subtract, dst, scalar(operands[1]), *sources, carry_in
+        )
+    if base in SHIFT_64:
+        value = operands[2]
+        is_vector = register(value) and register(value)[0] == "v"
+        source = (
+            sub("VSrc64.vgpr", vector(value))
+            if is_vector
+            else sub("VSrc64.scalar", ssrc64(value))
+        )
+        return app(
+            "Instr.shift64",
+            f"(AMDGPU.VShift64.{SHIFT_64[base]})",
+            dst,
+            vsrc(operands[1]),
+            source,
+        )
     if base in APPROXIMATE:
         operation = f"(AMDGPU.ApproxOp.{APPROXIMATE[base]})"
         return app("Instr.approx", this_target, operation, dst, vsrc(operands[1]))
@@ -560,9 +606,9 @@ def translate(name, base, encoding, this_target, target, operands, found):
     if base in ("v_div_fmas_f32", "v_div_fixup_f32"):
         constructor = "divFmas" if base == "v_div_fmas_f32" else "divFixup"
         return app(f"Instr.{constructor}", this_target, dst, *map(vsrc, operands[1:]))
-    if base == "v_mad_u64_u32":
+    if base in ("v_mad_u64_u32", "v_mad_i64_i32"):
         sources = [*map(vsrc, operands[2:4]), vector(operands[4])]
-        return app("Instr.madU64", dst, scalar(operands[1]), *sources)
+        return app(f"Instr.mad{base[6].upper()}64", dst, scalar(operands[1]), *sources)
     raise ValueError(f"no translation for {name}")
 
 
