@@ -48,7 +48,7 @@ def UnwaitedExpected : Prop := ∀ (Group : Type) (waves : Nat) (P : Plan Group 
     (∀ entry ∈ (op.denote env G).stores .lds, ∀ k < (op.denote env G).size,
       P.Owned g i (env.start + interval + 1) .lds (entry.1 + k) ∧
       P.target g (env.start + interval + 1) .lds (entry.1 + k) = wordByte entry.2 k) ∧
-    ∀ entry ∈ (op.denote env G).reads, ∀ k < (op.denote env G).size,
+    ∀ entry ∈ (op.denote env G).reads, entry.1 = .lds → ∀ k < (op.denote env G).size,
       P.Free g (env.start + interval + 1) .lds (entry.2 + k) ∧
       P.target g (env.start + interval + 1) .lds (entry.2 + k) =
         P.view g (env.start + interval + 1) .lds (entry.2 + k)
@@ -58,7 +58,7 @@ it reads in the next interval. -/
 def LoadCrossesExpected : Prop := ∀ (Group : Type) (waves : Nat) (stores : Stores Group waves)
     (global : Memory) (lds : Group → Memory) (g : Group) (i : Fin waves) (interval : Nat)
     (outstanding : List Pending) (op : Pending),
-  (∀ entry ∈ op.reads, stores.Unwritten g (interval + 1) entry.2 op.size .lds) → op.stores .lds = [] →
+  (∀ entry ∈ op.reads, stores.Unwritten g (interval + 1) entry.2 op.size .lds) → op.placed .lds = [] →
     (stores.plan global lds).Carries .none g i interval outstanding op
 
 /-- The symbolic run of these words from the first one: whether the program ended, and the barriers that

@@ -201,10 +201,17 @@ it reads in the next one. -/
 theorem Stores.carries {stores : Stores Group waves} {global : Memory} {lds : Group → Memory} {g : Group}
     {i : Fin waves} {interval : Nat} {outstanding : List Pending} {op : Pending}
     (reads : ∀ entry ∈ op.reads, stores.Unwritten g (interval + 1) entry.2 op.size .lds)
-    (load : op.stores .lds = []) :
+    (load : op.placed .lds = []) :
     (stores.plan global lds).Carries .none g i interval outstanding op where
-  stores := by simp [load]
-  reads entry member k lt := by
+  stores entry member k lt := by
+    obtain ⟨entry, member, -⟩ := (Pending.storesAt_puts _).mpr ⟨entry, member, Nat.le_refl _, by omega⟩
+    rw [load] at member
+    cases member
+  filled _ byte := by
+    rintro ⟨entry, member, -⟩
+    rw [load] at member
+    cases member
+  reads entry member _ k lt := by
     have free : ∀ j, ∀ stored ∈ stores.lds g (interval + 1) j, ¬At stored (entry.2 + k) :=
       fun j stored used => reads entry member j stored used k lt
     exact .inl ⟨writer_free free, landed_frame _ free⟩
