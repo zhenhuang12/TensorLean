@@ -11,18 +11,18 @@ namespace AMDGPU.Symbolic
 /-- Whether an operation can round. The integer operations `vop1`, `vop2`, `vop3` and
 `sop2` are exact except for the conversion to bf16. -/
 def LaneOp.rounds : LaneOp → Bool
-  | .fadd | .fmul | .ffma => true
+  | .fadd _ | .fmul _ | .ffma _ => true
   | .bin _ | .reverse | .eq | .slt | .nonzero | .select | .wide .. | .carry _ => false
   | .madSigned _ | .addCarry .. | .firstOne | .narrow _ => false
-  | .neg | .mad _ | .vcmp _ | .scmp _ | .divScaled _ => false
-  | .vop2 .cvtPkBf16 => true
+  | .neg _ | .mad _ | .vcmp _ | .scmp _ | .divScaled _ => false
+  | .vop2 (.cvtPkBf16 _) => true
   | .vop1 _ | .vop2 _ | .vop3 _ | .sop2 _ => false
-  | .fop2 .max | .fop2 .min | .fop3 .max3 => false
-  | .fop2 _ | .fop3 _ | .approx .. | .divScale _ | .divFmas _ | .divFixup _ | .math .. => true
+  | .fop2 _ .max | .fop2 _ .min | .fop3 _ .max3 | .fop1 _ .cvtF32F16 => false
+  | .fop1 .. | .fop2 .. | .fop3 .. | .clamp | .approx .. | .divScale _ | .divFmas _ | .divFixup _ | .math .. => true
 
 def Op.rounds : Op → Bool
   | .lanes op => op.rounds
-  | .mfma .. => true
+  | .mfma .. | .matrix .. => true
   | _ => false
 
 namespace Graph

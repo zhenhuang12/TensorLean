@@ -23,7 +23,8 @@ def constants (G : Graph) : List Id → Option (List Nat)
 def foldable : LaneOp → Bool
   | .bin _ | .reverse | .eq | .slt | .nonzero | .select | .wide .. | .mad _ | .carry _ | .scmp _
   | .sop2 _ | .vop1 _ | .vop3 _ | .madSigned _ | .addCarry .. | .firstOne => true
-  | .vop2 op => op != .cvtPkBf16
+  | .vop2 (.cvtPkBf16 _) => false
+  | .vop2 _ => true
   | _ => false
 
 def foldConstants : Rule

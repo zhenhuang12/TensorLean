@@ -42,10 +42,11 @@ def isConst (value : Nat) : Term → Bool
 
 /-- `x` where the term is `x * log₂ e`, and whether it contains such a product. Zero and the
 infinities are their own multiples. -/
-def log2eMultiple : Term → Option (Term × Bool)
-  | .app2 (.lanes .fmul) a x => if a.isConst 0x3fb8aa3b then some (x, true) else none
+def log2eMultiple (target : AMDGPU.Target) : Term → Option (Term × Bool)
+  | .app2 (.lanes (.fmul target')) a x =>
+    if a.isConst 0x3fb8aa3b && decide (target' = target) then some (x, true) else none
   | .app3 (.lanes .select) c a b =>
-    match a.log2eMultiple, b.log2eMultiple with
+    match a.log2eMultiple target, b.log2eMultiple target with
     | some (x, p), some (y, q) => some (.app3 (.lanes .select) c x y, p || q)
     | _, _ => none
   | .app0 (.const value) =>
@@ -61,26 +62,26 @@ variable (target : AMDGPU.Target)
 /-- `log2Sequence` as the step builds it. -/
 def log2Term (x : Term) : Term :=
   let small : Term := .app2 (.lanes (.vcmp .gtF32)) (.app0 (.const 0x00800000)) x
-  .app2 (.lanes .fadd)
-    (.app1 (.lanes (.approx target .log)) (.app2 (.lanes (.fop2 .ldexp)) x
+  .app2 (.lanes (.fadd target))
+    (.app1 (.lanes (.approx target .log)) (.app2 (.lanes (.fop2 target .ldexp)) x
       (.app3 (.lanes .select) small (.app0 (.const 32)) (.app0 (.const 0)))))
-    (.app1 (.lanes .neg)
+    (.app1 (.lanes (.neg target))
       (.app3 (.lanes .select) small (.app0 (.const 0x42000000)) (.app0 (.const 0))))
 
 /-- `quotientSequence` as the step builds it. -/
 def quotientTerm (x y : Term) : Term :=
   let scaledY : Term := .app3 (.lanes (.divScale target)) y y x
   let scaledX : Term := .app3 (.lanes (.divScale target)) x y x
-  let minusY : Term := .app1 (.lanes .neg) scaledY
+  let minusY : Term := .app1 (.lanes (.neg target)) scaledY
   let estimate : Term := .app1 (.lanes (.approx target .rcp)) scaledY
-  let reciprocal : Term := .app3 (.lanes .ffma)
-    (.app3 (.lanes .ffma) minusY estimate (.app0 (.const 0x3f800000))) estimate estimate
-  let quotient : Term := .app2 (.lanes .fmul) scaledX reciprocal
-  let refined : Term := .app3 (.lanes .ffma)
-    (.app3 (.lanes .ffma) minusY quotient scaledX) reciprocal quotient
+  let reciprocal : Term := .app3 (.lanes (.ffma target))
+    (.app3 (.lanes (.ffma target)) minusY estimate (.app0 (.const 0x3f800000))) estimate estimate
+  let quotient : Term := .app2 (.lanes (.fmul target)) scaledX reciprocal
+  let refined : Term := .app3 (.lanes (.ffma target))
+    (.app3 (.lanes (.ffma target)) minusY quotient scaledX) reciprocal quotient
   .app3 (.lanes (.divFixup target))
     (.app4 (.lanes (.divFmas target)) (.app3 (.lanes (.divScaled target)) x y x)
-      (.app3 (.lanes .ffma) minusY refined scaledX) reciprocal refined) y x
+      (.app3 (.lanes (.ffma target)) minusY refined scaledX) reciprocal refined) y x
 
 end
 
@@ -90,26 +91,29 @@ def scaledOperand : Term → Option (AMDGPU.Target × Term)
   | _ => none
 
 /-- A product with `ln 2`, given by the other factor. -/
-def timesLn2 : Term → Option Term
-  | .app1 (.lanes (.math target .log2)) x => some (.app1 (.lanes (.math target .log)) x)
-  | .app3 (.lanes .ffma) a m (.app1 (.lanes (.math target .log2)) x) =>
-    if a.isConst 0x3fb8aa3b then some (.app2 (.lanes (.math target .logAdd)) x m) else none
+def timesLn2 (target : AMDGPU.Target) : Term → Option Term
+  | .app1 (.lanes (.math target' .log2)) x =>
+    if target' = target then some (.app1 (.lanes (.math target .log)) x) else none
+  | .app3 (.lanes (.ffma target₁)) a m (.app1 (.lanes (.math target₂ .log2)) x) =>
+    if a.isConst 0x3fb8aa3b && decide (target₁ = target ∧ target₂ = target) then
+      some (.app2 (.lanes (.math target .logAdd)) x m)
+    else none
   | _ => none
 
 /-- One function in place of the instructions at the root of a term. -/
 def readRoot (term : Term) : Term :=
   match term with
   | .app1 (.lanes (.approx target .exp)) a =>
-    match a.log2eMultiple with
+    match a.log2eMultiple target with
     | some (x, true) => .app1 (.lanes (.math target .exp)) x
     | _ => term
-  | .app2 (.lanes .fadd) _ _ =>
+  | .app2 (.lanes (.fadd _)) _ _ =>
     match term.scaledOperand with
     | some (target, x) =>
       if term = log2Term target x then .app1 (.lanes (.math target .log2)) x else term
     | none => term
-  | .app2 (.lanes .fmul) a b =>
-    if a.isConst 0x3f317218 then b.timesLn2.getD term else term
+  | .app2 (.lanes (.fmul target)) a b =>
+    if a.isConst 0x3f317218 then (b.timesLn2 target).getD term else term
   | .app3 (.lanes (.divFixup target)) _ y x =>
     if term = quotientTerm target x y then .app2 (.lanes (.math target .quotient)) x y else term
   -- A mask that was written and read back is the comparison itself.

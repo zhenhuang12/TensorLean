@@ -365,7 +365,7 @@ theorem vop2Node_runs (op : VOp2) {a b : Id} {x y : LaneWord} (ha : Denotes env 
   | subU32 => exact bin_runs ha hb
   | ashrrev => exact bin_runs hb ha
   | and | or | xor | addU32 | mulLoU32 => exact bin_runs ha hb
-  | cvtPkBf16 => exact node2_runs (op := .lanes (.vop2 .cvtPkBf16)) ha hb
+  | cvtPkBf16 target => exact node2_runs (op := .lanes (.vop2 (.cvtPkBf16 target))) ha hb
   | _ => exact node2_runs (op := .lanes (.vop2 _)) ha hb
 
 theorem vop3Node_runs (op : VOp3) {a b c : Id} {x y z : LaneWord} (ha : Denotes env G a x)
@@ -381,13 +381,13 @@ theorem sop2Node_runs (op : SOp2) {a b : Id} {x y : Word} (ha : Denotes env G a 
       Denotes env G' id fun _ => op.eval x y := by
   cases op <;> exact bin_runs ha hb
 
-theorem fsrc_runs (operand : FSrc) : Runs env r G (fsrc operand) fun G' id =>
-    Denotes env G' id fun lane => r.fsrc lane operand := by
+theorem fsrc_runs (target : AMDGPU.Target) (operand : FSrc) : Runs env r G (fsrc target operand) fun G' id =>
+    Denotes env G' id fun lane => r.fsrc target lane operand := by
   obtain ⟨source, negative⟩ := operand
   refine .bind (vsrc_runs source) fun _ _ _ h => ?_
   cases negative
   · exact .pure fun _ le => h.mono le
-  · exact node1_runs (op := .lanes .neg) h
+  · exact node1_runs (op := .lanes (.neg target)) h
 
 /-- A computation for each entry of a list. -/
 theorem each_runs {α β : Type} {compute : α → SymM β} {post : α → Graph → β → Prop}
@@ -853,49 +853,34 @@ theorem operand_eq (regs : List VReg) (rest : List LaneWord) {index : Nat} (lt :
     List.getElem?_eq_getElem lt]
   exact Vector.ext fun n h => by simp
 
-theorem mfmaValue_eq (target : AMDGPU.Target) (shape : MfmaShape) (a b reg : Nat) (addend : Lanes Word)
-    (all : Nat → Lanes Word) (here : all reg = addend) :
-    mfmaValue target shape reg
-      ((Instr.block a shape.inputRegs ++ Instr.block b shape.inputRegs).map
-        (fun reg lane => (r.vgpr reg)[lane]) ++ [fun lane => addend[lane]]) =
-      shape.result (device target).dot (r.block a shape.inputRegs) (r.block b shape.inputRegs) all
-        reg := by
-  have length (first : Nat) : (Instr.block first shape.inputRegs).length = shape.inputRegs := by
-    simp [Instr.block]
-  have first : (fun index => if index < shape.inputRegs then operand
-      ((Instr.block a shape.inputRegs ++ Instr.block b shape.inputRegs).map
-        (fun reg lane => (r.vgpr reg)[lane]) ++ [fun lane => addend[lane]]) (0 + index)
-      else Vector.replicate 64 0) = r.block a shape.inputRegs := by
-    funext index
-    unfold Regs.block
+/-- The arguments of a matrix node: the registers of both factors and the addend. -/
+def matrixArgs (r : Regs) (count a b : Nat) (addend : Lanes Word) : List LaneWord :=
+  (Instr.block a count ++ Instr.block b count).map (fun reg lane => (r.vgpr reg)[lane]) ++
+    [fun lane => addend[lane]]
+
+theorem matrixArgs_eq (count a b : Nat) (addend : Lanes Word) :
+    factorRegs (matrixArgs r count a b addend) 0 count = r.block a count ∧
+      factorRegs (matrixArgs r count a b addend) count count = r.block b count ∧
+      operand (matrixArgs r count a b addend) (2 * count) = addend := by
+  have length (first : Nat) : (Instr.block first count).length = count := by simp [Instr.block]
+  refine ⟨funext fun index => ?_, funext fun index => ?_, ?_⟩
+  · unfold factorRegs Regs.block matrixArgs
     split
     · rename_i lt
       rw [operand_eq _ _ (by simp [length]; omega), List.getElem_append_left (by simp [length, lt])]
       simp [Instr.block]
     · rfl
-  have second : (fun index => if index < shape.inputRegs then operand
-      ((Instr.block a shape.inputRegs ++ Instr.block b shape.inputRegs).map
-        (fun reg lane => (r.vgpr reg)[lane]) ++ [fun lane => addend[lane]]) (shape.inputRegs + index)
-      else Vector.replicate 64 0) = r.block b shape.inputRegs := by
-    funext index
-    unfold Regs.block
+  · unfold factorRegs Regs.block matrixArgs
     split
     · rename_i lt
       rw [operand_eq _ _ (by simp [length]; omega), List.getElem_append_right (by simp [length])]
       simp [Instr.block]
     · rfl
-  have third : operand ((Instr.block a shape.inputRegs ++ Instr.block b shape.inputRegs).map
-      (fun reg lane => (r.vgpr reg)[lane]) ++ [fun lane => addend[lane]]) (2 * shape.inputRegs) =
-      addend := by
-    unfold operand
+  · unfold operand matrixArgs
     rw [List.getElem?_append_right (by simp [length]; omega)]
     simp only [List.length_map, List.length_append, length,
-      show 2 * shape.inputRegs - (shape.inputRegs + shape.inputRegs) = 0 by omega,
-      List.getElem?_cons_zero]
+      show 2 * count - (count + count) = 0 by omega, List.getElem?_cons_zero]
     exact Vector.ext fun n h => by simp
-  unfold mfmaValue
-  simp only [first, second, third]
-  simp only [MfmaShape.result, here]
 
 theorem forall₂_right {α β : Type} {R : α → β → Prop} {Q : β → Prop} {list : List α}
     {list' : List β} (h : List.Forall₂ R list list') (imp : ∀ a b, R a b → Q b) :
@@ -1122,21 +1107,47 @@ theorem vop3_effect (op : VOp3) (dst : VReg) (a : VSrc) (b : VSrc) (c : VSrc) (n
     fun _ value _ hv => .pure fun G' _ => .writes (.cons (.v (by known) ?_) .nil) .pc
   exact (hv.mono (by extends)).congr fun _ => by simp
 
-theorem fop2_effect (op : FOp2) (dst : VReg) (a : FSrc) (b : FSrc) (next : Nat) :
-    EffectSound env r G (.fop2 op dst a b) next := by
-  refine .bind active_runs fun _ mask _ hm => .bind (fsrc_runs a) fun _ a _ ha =>
-    .bind (fsrc_runs b) fun _ b _ hb => .bind (node2_runs (by known) (by known))
+theorem fop2_effect (target : Target) (op : FOp2) (dst : VReg) (a : FSrc) (b : FSrc) (next : Nat) :
+    EffectSound env r G (.fop2 target op dst a b) next := by
+  refine .bind active_runs fun _ mask _ hm => .bind (fsrc_runs _ a) fun _ a _ ha =>
+    .bind (fsrc_runs _ b) fun _ b _ hb => .bind (node2_runs (by known) (by known))
     fun _ value _ hv => .pure fun G' _ => .writes (.cons (.v (by known) ?_) .nil) .pc
   exact (hv.mono (by extends)).congr fun _ => by
     cases op <;> simp [Op.eval, fop2Op, LaneOp.eval, FOp2.eval]
 
-theorem fop3_effect (op : FOp3) (dst : VReg) (a : FSrc) (b : FSrc) (c : FSrc) (next : Nat) :
-    EffectSound env r G (.fop3 op dst a b c) next := by
-  refine .bind active_runs fun _ mask _ hm => .bind (fsrc_runs a) fun _ a _ ha =>
-    .bind (fsrc_runs b) fun _ b _ hb => .bind (fsrc_runs c) fun _ c _ hc =>
+theorem fop3_effect (target : Target) (op : FOp3) (dst : VReg) (a : FSrc) (b : FSrc) (c : FSrc) (next : Nat) :
+    EffectSound env r G (.fop3 target op dst a b c) next := by
+  refine .bind active_runs fun _ mask _ hm => .bind (fsrc_runs _ a) fun _ a _ ha =>
+    .bind (fsrc_runs _ b) fun _ b _ hb => .bind (fsrc_runs _ c) fun _ c _ hc =>
     .bind (node3_runs (by known) (by known) (by known))
     fun _ value _ hv => .pure fun G' _ => .writes (.cons (.v (by known) ?_) .nil) .pc
   exact (hv.mono (by extends)).congr fun _ => by
+    cases op <;> simp [Op.eval, fop3Op, LaneOp.eval, FOp3.eval]
+
+theorem fop1_effect (target : Target) (op : FOp1) (dst : VReg) (a : FSrc) (next : Nat) :
+    EffectSound env r G (.fop1 target op dst a) next := by
+  refine .bind active_runs fun _ mask _ hm => .bind (fsrc_runs _ a) fun _ a _ ha =>
+    .bind (node1_runs (by known)) fun _ value _ hv => .pure fun G' _ =>
+    .writes (.cons (.v (by known) ?_) .nil) .pc
+  exact (hv.mono (by extends)).congr fun _ => by simp [Op.eval, LaneOp.eval]
+
+theorem fclamp2_effect (target : Target) (op : FOp2) (dst : VReg) (a : FSrc) (b : FSrc) (next : Nat) :
+    EffectSound env r G (.fclamp2 target op dst a b) next := by
+  refine .bind active_runs fun _ mask _ hm => .bind (fsrc_runs _ a) fun _ a _ ha =>
+    .bind (fsrc_runs _ b) fun _ b _ hb => .bind (node2_runs (by known) (by known))
+    fun _ value _ hv => .bind (node1_runs hv) fun _ clamped _ hc => .pure fun G' _ =>
+    .writes (.cons (.v (by known) ?_) .nil) .pc
+  exact (hc.mono (by extends)).congr fun _ => by
+    cases op <;> simp [Op.eval, fop2Op, LaneOp.eval, FOp2.eval]
+
+theorem fclamp3_effect (target : Target) (op : FOp3) (dst : VReg) (a : FSrc) (b : FSrc) (c : FSrc)
+    (next : Nat) : EffectSound env r G (.fclamp3 target op dst a b c) next := by
+  refine .bind active_runs fun _ mask _ hm => .bind (fsrc_runs _ a) fun _ a _ ha =>
+    .bind (fsrc_runs _ b) fun _ b _ hb => .bind (fsrc_runs _ c) fun _ c _ hc =>
+    .bind (node3_runs (by known) (by known) (by known))
+    fun _ value _ hv => .bind (node1_runs hv) fun _ clamped _ hd => .pure fun G' _ =>
+    .writes (.cons (.v (by known) ?_) .nil) .pc
+  exact (hd.mono (by extends)).congr fun _ => by
     cases op <;> simp [Op.eval, fop3Op, LaneOp.eval, FOp3.eval]
 
 theorem approx_effect (target : Target) (op : ApproxOp) (dst : VReg) (a : VSrc) (next : Nat) :
@@ -1234,8 +1245,8 @@ theorem movDpp_effect (dst : VReg) (src : VReg) (select : Dpp) (next : Nat) :
   simp only [Op.eval, maskOf_exec, Fin.getElem_fin, Vector.getElem_ofFn]
   rfl
 
-theorem addDpp_effect (dst : VReg) (a : VReg) (b : VReg) (select : Dpp) (next : Nat) :
-    EffectSound env r G (.addDpp dst a b select) next := by
+theorem addDpp_effect (target : Target) (dst : VReg) (a : VReg) (b : VReg) (select : Dpp) (next : Nat) :
+    EffectSound env r G (.addDpp target dst a b select) next := by
   refine .bind active_runs fun _ mask _ hm => .bind execMask_runs fun _ _ _ h => ?_
   obtain ⟨low, high⟩ := h
   refine .bind (readV_runs _) fun _ _ _ ha => .bind (readV_runs _) fun _ _ _ hb =>
@@ -1246,8 +1257,8 @@ theorem addDpp_effect (dst : VReg) (a : VReg) (b : VReg) (select : Dpp) (next : 
   simp only [Op.eval, List.map, LaneOp.eval, maskOf_exec, Fin.getElem_fin, Vector.getElem_ofFn]
   rfl
 
-theorem pk2_effect (op : PkOp2) (dst : VReg) (a : VReg) (b : VReg) (next : Nat) :
-    EffectSound env r G (.pk2 op dst a b) next := by
+theorem pk2_effect (target : Target) (op : PkOp2) (dst : VReg) (a : VReg) (b : VReg) (next : Nat) :
+    EffectSound env r G (.pk2 target op dst a b) next := by
   refine .bind active_runs fun _ mask _ hm => .bind (readV_runs _) fun _ _ _ a0 =>
     .bind (readV_runs _) fun _ _ _ b0 => .bind (readV_runs _) fun _ _ _ a1 =>
     .bind (readV_runs _) fun _ _ _ b1 => .bind (node2_runs (by known) (by known))
@@ -1258,11 +1269,11 @@ theorem pk2_effect (op : PkOp2) (dst : VReg) (a : VReg) (b : VReg) (next : Nat) 
   · exact (h1.mono (by extends)).congr fun _ => by
       cases op <;> simp [Op.eval, pk2Op, LaneOp.eval, PkOp2.eval]
 
-theorem pkSel2_effect (op : PkOp2) (dst : VReg) (a : PkSrc) (b : PkSrc) (next : Nat) :
-    EffectSound env r G (.pkSel2 op dst a b) next := by
-  refine .bind active_runs fun _ mask _ hm => .bind (fsrc_runs _) fun _ _ _ a0 =>
-    .bind (fsrc_runs _) fun _ _ _ b0 => .bind (fsrc_runs _) fun _ _ _ a1 =>
-    .bind (fsrc_runs _) fun _ _ _ b1 => .bind (node2_runs (by known) (by known))
+theorem pkSel2_effect (target : Target) (op : PkOp2) (dst : VReg) (a : PkSrc) (b : PkSrc) (next : Nat) :
+    EffectSound env r G (.pkSel2 target op dst a b) next := by
+  refine .bind active_runs fun _ mask _ hm => .bind (fsrc_runs _ _) fun _ _ _ a0 =>
+    .bind (fsrc_runs _ _) fun _ _ _ b0 => .bind (fsrc_runs _ _) fun _ _ _ a1 =>
+    .bind (fsrc_runs _ _) fun _ _ _ b1 => .bind (node2_runs (by known) (by known))
     fun _ low _ h0 => .bind (node2_runs (by known) (by known)) fun _ high _ h1 =>
     .pure fun G' _ => .writes (.cons (.v (by known) ?_) (.cons (.v (by known) ?_) .nil)) .pc
   · exact (h0.mono (by extends)).congr fun _ => by
@@ -1270,8 +1281,8 @@ theorem pkSel2_effect (op : PkOp2) (dst : VReg) (a : PkSrc) (b : PkSrc) (next : 
   · exact (h1.mono (by extends)).congr fun _ => by
       cases op <;> simp [Op.eval, pk2Op, LaneOp.eval, PkOp2.eval]
 
-theorem pkFma_effect (dst : VReg) (a : VReg) (b : VReg) (c : VReg) (next : Nat) :
-    EffectSound env r G (.pkFma dst a b c) next := by
+theorem pkFma_effect (target : Target) (dst : VReg) (a : VReg) (b : VReg) (c : VReg) (next : Nat) :
+    EffectSound env r G (.pkFma target dst a b c) next := by
   refine .bind active_runs fun _ mask _ hm => .bind (readV_runs _) fun _ _ _ a0 =>
     .bind (readV_runs _) fun _ _ _ b0 => .bind (readV_runs _) fun _ _ _ c0 =>
     .bind (readV_runs _) fun _ _ _ a1 => .bind (readV_runs _) fun _ _ _ b1 =>
@@ -1281,12 +1292,12 @@ theorem pkFma_effect (dst : VReg) (a : VReg) (b : VReg) (c : VReg) (next : Nat) 
   · exact (h0.mono (by extends)).congr fun _ => by simp [Op.eval, LaneOp.eval]
   · exact (h1.mono (by extends)).congr fun _ => by simp [Op.eval, LaneOp.eval]
 
-theorem pkSelFma_effect (dst : VReg) (a : PkSrc) (b : PkSrc) (c : PkSrc) (next : Nat) :
-    EffectSound env r G (.pkSelFma dst a b c) next := by
-  refine .bind active_runs fun _ mask _ hm => .bind (fsrc_runs _) fun _ _ _ a0 =>
-    .bind (fsrc_runs _) fun _ _ _ b0 => .bind (fsrc_runs _) fun _ _ _ c0 =>
-    .bind (fsrc_runs _) fun _ _ _ a1 => .bind (fsrc_runs _) fun _ _ _ b1 =>
-    .bind (fsrc_runs _) fun _ _ _ c1 => .bind (node3_runs (by known) (by known) (by known))
+theorem pkSelFma_effect (target : Target) (dst : VReg) (a : PkSrc) (b : PkSrc) (c : PkSrc) (next : Nat) :
+    EffectSound env r G (.pkSelFma target dst a b c) next := by
+  refine .bind active_runs fun _ mask _ hm => .bind (fsrc_runs _ _) fun _ _ _ a0 =>
+    .bind (fsrc_runs _ _) fun _ _ _ b0 => .bind (fsrc_runs _ _) fun _ _ _ c0 =>
+    .bind (fsrc_runs _ _) fun _ _ _ a1 => .bind (fsrc_runs _ _) fun _ _ _ b1 =>
+    .bind (fsrc_runs _ _) fun _ _ _ c1 => .bind (node3_runs (by known) (by known) (by known))
     fun _ low _ h0 => .bind (node3_runs (by known) (by known) (by known)) fun _ high _ h1 =>
     .pure fun G' _ => .writes (.cons (.v (by known) ?_) (.cons (.v (by known) ?_) .nil)) .pc
   · exact (h0.mono (by extends)).congr fun _ => by simp [Op.eval, LaneOp.eval]
@@ -1334,40 +1345,75 @@ theorem permlane32Swap_effect (a : VReg) (b : VReg) (next : Nat) :
     rw [ite_eq_left ⟨full, differ⟩]
 
 /-- The registers of the addend of a matrix product. -/
-def mfmaAddend (r : Regs) (shape : MfmaShape) : VReg ⊕ Word → Nat → Lanes Word
-  | .inl first => r.block first shape.outputRegs
+def matrixAddend (r : Regs) (count : Nat) : VReg ⊕ Word → Nat → Lanes Word
+  | .inl first => r.block first count
   | .inr value => fun _ => Vector.replicate 64 value
+
+theorem matrixWrites_runs {op : Nat → Op} {inputRegs outputRegs dst a b : Nat} {c : VReg ⊕ Word}
+    {result : Nat → Lanes Word}
+    (computes : ∀ reg, (op reg).eval env (matrixArgs r inputRegs a b (matrixAddend r outputRegs c reg)) =
+      fun lane => (result reg)[lane]) :
+    Runs env r G (matrixWrites op inputRegs outputRegs dst a b c) fun G' writes =>
+      List.Forall₂ (WriteIs env G') writes
+        ((List.range outputRegs).map fun reg => .v (dst + reg) Pending.allLanes (result reg)) := by
+  refine .bind (lit_runs _) fun _ all _ h1 => .bind (readVs_runs _) fun G1 factors _ hf =>
+    (each_runs (post := fun reg G' write => WriteIs env G' write
+      (.v (dst + reg) Pending.allLanes (result reg)))
+      (fun _ _ _ _ le h => h.mono le) fun reg member G2 le => ?_).weaken fun G' _ h =>
+      List.forall₂_map_right_iff.mpr (List.Forall₂.flip h)
+  have small : reg < outputRegs := List.mem_range.mp member
+  have addend : Runs env r G2 (addendNode c reg) fun G' id =>
+      Denotes env G' id fun lane => (matrixAddend r outputRegs c reg)[lane] := by
+    cases c with
+    | inl first =>
+      refine (readV_runs _).weaken fun _ _ h => h.congr fun lane => ?_
+      simp only [matrixAddend, Regs.block, ite_eq_left small]
+    | inr value =>
+      exact (lit_runs value).weaken fun _ _ h => h.congr fun lane => by simp [matrixAddend]
+  refine .bind addend fun G3 addend le' ha => ?_
+  have args : List.Forall₂ (Denotes env G3) (factors ++ [addend])
+      (matrixArgs r inputRegs a b (matrixAddend r outputRegs c reg)) :=
+    List.rel_append (List.forall₂_map_right_iff.mpr (List.Forall₂.flip (hf.imp
+      fun _ _ h => h.mono (by extends)))) (.cons ha .nil)
+  refine .bind (node_runs args) fun G4 id _ hv => .pure fun G5 _ =>
+    .v ?_ ((hv.mono (by extends)).congr fun lane => congrFun (computes reg) lane)
+  exact (h1.mono (by extends)).congr fun lane => by simp [Pending.allLanes, flag]
 
 theorem mfma_effect (target : AMDGPU.Target) (shape : MfmaShape) (dst a b : VReg) (c : VReg ⊕ Word)
     (next : Nat) : EffectSound env r G (.mfma target shape dst a b c) next := by
-  refine .bind (lit_runs _) fun _ all _ h1 => .bind (readVs_runs _) fun G1 factors _ hf =>
-    .bind (each_runs (post := fun reg G' write => WriteIs env G' write (.v (dst + reg)
-      Pending.allLanes (shape.result (device target).dot (r.block a shape.inputRegs)
-        (r.block b shape.inputRegs) (mfmaAddend r shape c) reg)))
-      (fun _ _ _ _ le h => h.mono le) fun reg member G2 le => ?_)
+  refine .bind execMask_runs fun _ _ _ h => ?_
+  obtain ⟨low, high⟩ := h
+  refine .bind (matrixWrites_runs (result := fun reg => shape.result (device target).dot
+      (r.block a shape.inputRegs) (r.block b shape.inputRegs)
+      (matrixAddend r shape.outputRegs c) reg) fun reg => ?_)
     fun _ writes _ h => .pure fun G' le => ?_
-  · have small : reg < shape.outputRegs := List.mem_range.mp member
-    have addend : Runs env r G2 (effect.addendNode c reg) fun G' id =>
-        Denotes env G' id fun lane => (mfmaAddend r shape c reg)[lane] := by
-      cases c with
-      | inl first =>
-        refine (readV_runs _).weaken fun _ _ h => h.congr fun lane => ?_
-        simp only [mfmaAddend, Regs.block, ite_eq_left small]
-      | inr value =>
-        exact (lit_runs value).weaken fun _ _ h => h.congr fun lane => by simp [mfmaAddend]
-    refine .bind addend fun G3 addend le' ha => ?_
-    have args : List.Forall₂ (Denotes env G3) (factors ++ [addend])
-        ((Instr.block a shape.inputRegs ++ Instr.block b shape.inputRegs).map
-          (fun reg lane => (r.vgpr reg)[lane]) ++ [fun lane => (mfmaAddend r shape c reg)[lane]]) :=
-      List.rel_append (List.forall₂_map_right_iff.mpr (List.Forall₂.flip (hf.imp
-        fun _ _ h => h.mono (by extends)))) (.cons ha .nil)
-    refine .bind (node_runs args) fun G4 value _ hv => .pure fun G5 _ =>
-      .v ?_ ((hv.mono (by extends)).congr fun lane => ?_)
-    · exact (h1.mono (by extends)).congr fun lane => by simp [Pending.allLanes, flag]
-    · simp only [Op.eval]
-      rw [mfmaValue_eq target shape a b reg _ _ rfl]
-  · have writes := List.forall₂_map_right_iff.mpr (List.Forall₂.flip (h.imp fun _ _ w => w.mono le))
-    cases c <;> exact .writes writes .pc
+  · obtain ⟨first, second, third⟩ :=
+      matrixArgs_eq (r := r) shape.inputRegs a b (matrixAddend r shape.outputRegs c reg)
+    simp only [Op.eval, mfmaValue, first, second, third, MfmaShape.result]
+  · have exec : ExecIs env r G' _ _ := ⟨low.mono (by extends), high.mono (by extends)⟩
+    refine .regs (h.imp fun _ _ w => w.mono le) .pc ?_ ?_
+    · simp [ChecksIn, Check.ids, exec.low.bound, exec.high.bound]
+    · intro holds
+      have full := exec.full (holds _ (List.mem_singleton_self _))
+      cases c <;> simp only [Instr.effect, full, ite_true] <;> rfl
+
+theorem matrix_effect (target : AMDGPU.Target) (form : MatrixForm) (dst a b : VReg) (c : VReg ⊕ Word)
+    (next : Nat) : EffectSound env r G (.matrix target form dst a b c) next := by
+  refine .bind execMask_runs fun _ _ _ h => ?_
+  obtain ⟨low, high⟩ := h
+  refine .bind (matrixWrites_runs (result := fun reg =>
+      form.result ((device target).matrix form.format) (r.block a form.inputRegs)
+        (r.block b form.inputRegs) (matrixAddend r form.outputRegs c) reg) fun reg => ?_)
+    fun _ writes _ h => .pure fun G' le => ?_
+  · obtain ⟨first, second, third⟩ :=
+      matrixArgs_eq (r := r) form.inputRegs a b (matrixAddend r form.outputRegs c reg)
+    simp only [Op.eval, matrixValue, first, second, third, MatrixForm.result]
+  · have exec : ExecIs env r G' _ _ := ⟨low.mono (by extends), high.mono (by extends)⟩
+    refine .regs (h.imp fun _ _ w => w.mono le) .pc ?_ ?_
+    · simp [ChecksIn, Check.ids, exec.low.bound, exec.high.bound]
+    · intro holds
+      have full := exec.full (holds _ (List.mem_singleton_self _))
+      cases c <;> simp only [Instr.effect, full, ite_true] <;> rfl
 
 theorem bufferLoad_effect (count : Nat) (dst : VReg) (addr : VReg) (resource : SReg) (offset : Nat) (next : Nat) :
     EffectSound env r G (.bufferLoad count dst addr resource offset) next := by
@@ -2056,8 +2102,11 @@ theorem effect_sound (instr : Instr) (next : Nat) :
   | vop1 op dst a => exact vop1_effect _ _ _ next
   | vop2 op dst a b => exact vop2_effect _ _ _ _ next
   | vop3 op dst a b c => exact vop3_effect _ _ _ _ _ next
-  | fop2 op dst a b => exact fop2_effect _ _ _ _ next
-  | fop3 op dst a b c => exact fop3_effect _ _ _ _ _ next
+  | fop2 target op dst a b => exact fop2_effect _ _ _ _ _ next
+  | fop3 target op dst a b c => exact fop3_effect _ _ _ _ _ _ next
+  | fop1 target op dst a => exact fop1_effect _ _ _ _ next
+  | fclamp2 target op dst a b => exact fclamp2_effect _ _ _ _ _ next
+  | fclamp3 target op dst a b c => exact fclamp3_effect _ _ _ _ _ _ next
   | approx target op dst a => exact approx_effect _ _ _ _ next
   | divScale target dst mask value denominator numerator => exact divScale_effect _ _ _ _ _ _ next
   | divFmas target dst a b c => exact divFmas_effect _ _ _ _ _ next
@@ -2067,14 +2116,15 @@ theorem effect_sound (instr : Instr) (next : Nat) :
   | vcmp op dst a b => exact vcmp_effect _ _ _ _ next
   | vcndmask dst a b mask => exact vcndmask_effect _ _ _ _ next
   | movDpp dst src select => exact movDpp_effect _ _ _ next
-  | addDpp dst a b select => exact addDpp_effect _ _ _ _ next
-  | pk2 op dst a b => exact pk2_effect _ _ _ _ next
-  | pkSel2 op dst a b => exact pkSel2_effect _ _ _ _ next
-  | pkFma dst a b c => exact pkFma_effect _ _ _ _ next
-  | pkSelFma dst a b c => exact pkSelFma_effect _ _ _ _ next
+  | addDpp target dst a b select => exact addDpp_effect _ _ _ _ _ next
+  | pk2 target op dst a b => exact pk2_effect _ _ _ _ _ next
+  | pkSel2 target op dst a b => exact pkSel2_effect _ _ _ _ _ next
+  | pkFma target dst a b c => exact pkFma_effect _ _ _ _ _ next
+  | pkSelFma target dst a b c => exact pkSelFma_effect _ _ _ _ _ next
   | pkMov dst low high => exact pkMov_effect _ _ _ next
   | permlane32Swap a b => exact permlane32Swap_effect _ _ next
   | mfma target shape dst a b c => exact mfma_effect _ _ _ _ _ _ next
+  | matrix target form dst a b c => exact matrix_effect _ _ _ _ _ _ next
   | bufferLoad count dst addr resource offset => exact bufferLoad_effect _ _ _ _ _ next
   | bufferStore src addr resource offset => exact bufferStore_effect _ _ _ _ next
   | bufferStores count src addr resource offset => exact bufferStores_effect _ _ _ _ _ next

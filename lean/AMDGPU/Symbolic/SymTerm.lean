@@ -59,9 +59,13 @@ inductive LaneOp where
   | select
   /-- One half of a 64-bit operation. The operands are the low and high halves of both sides. -/
   | wide (op : WideOp) (high : Bool)
-  | fadd | fmul | ffma
-  /-- The operand with its sign bit flipped. -/
-  | neg
+  | fadd (target : AMDGPU.Target)
+  | fmul (target : AMDGPU.Target)
+  | ffma (target : AMDGPU.Target)
+  /-- The operand with its sign bit flipped, up to the bits of a NaN. -/
+  | neg (target : AMDGPU.Target)
+  /-- The operand restricted to [0, 1]. -/
+  | clamp
   /-- The last operand is the 64-bit addend, given by its halves. -/
   | mad (part : MadPart)
   /-- `mad` for signed factors. -/
@@ -79,8 +83,9 @@ inductive LaneOp where
   | sop2 (op : SOp2)
   /-- `SCC` after a scalar operation, from its operands and the old `SCC`. -/
   | carry (op : SOp2)
-  | fop2 (op : FOp2)
-  | fop3 (op : FOp3)
+  | fop1 (target : AMDGPU.Target) (op : FOp1)
+  | fop2 (target : AMDGPU.Target) (op : FOp2)
+  | fop3 (target : AMDGPU.Target) (op : FOp3)
   /-- 1 where the comparison holds. -/
   | vcmp (op : VCmp)
   | scmp (op : SCmp)
@@ -133,6 +138,8 @@ inductive Op where
   /-- Register `reg` of a matrix product. The operands are the registers of `A`, those of `B` and
   the addend of this register. -/
   | mfma (target : AMDGPU.Target) (shape : MfmaShape) (reg : Nat)
+  /-- `mfma` for the formats of `Instr.matrix`. -/
+  | matrix (target : AMDGPU.Target) (form : MatrixForm) (reg : Nat)
   /-- A global word at a 64-bit base, given by its halves, plus an offset and `delta`.
   `final` reads the memory after the program. -/
   | readGlobal (final : Bool) (delta : Nat)
@@ -209,25 +216,25 @@ def ln2Code : Word := 0x3f317218
 /-- `log₂ x` as compiled. -/
 def log2Sequence (target : AMDGPU.Target) (x : Word) : Word :=
   let small := F32.less x 0x00800000
-  F32.add (ApproxOp.log.eval target (F32.ldexp x (if small then 32 else 0)))
-    (F32.negate (if small then 0x42000000 else 0))
+  F32.add target (ApproxOp.log.eval target (F32.ldexp target x (if small then 32 else 0)))
+    (F32.negate target (if small then 0x42000000 else 0))
 
 /-- `x / y` as compiled. -/
 def quotientSequence (target : AMDGPU.Target) (x y : Word) : Word :=
   let scaledY := (F32.divScale target y y x).1
   let scaledX := (F32.divScale target x y x).1
   let estimate := ApproxOp.rcp.eval target scaledY
-  let reciprocal := F32.fma (F32.fma (F32.negate scaledY) estimate 0x3f800000) estimate estimate
-  let quotient := F32.mul scaledX reciprocal
-  let refined := F32.fma (F32.fma (F32.negate scaledY) quotient scaledX) reciprocal quotient
-  let rest := F32.fma (F32.negate scaledY) refined scaledX
+  let reciprocal := F32.fma target (F32.fma target (F32.negate target scaledY) estimate 0x3f800000) estimate estimate
+  let quotient := F32.mul target scaledX reciprocal
+  let refined := F32.fma target (F32.fma target (F32.negate target scaledY) quotient scaledX) reciprocal quotient
+  let rest := F32.fma target (F32.negate target scaledY) refined scaledX
   F32.divFixup target (F32.divFmas target (F32.divScale target x y x).2 rest reciprocal refined) y x
 
 def MathOp.eval (target : AMDGPU.Target) : MathOp → List Word → Word
-  | .exp, [x] => ApproxOp.exp.eval target (F32.mul log2eCode x)
+  | .exp, [x] => ApproxOp.exp.eval target (F32.mul target log2eCode x)
   | .log2, [x] => log2Sequence target x
-  | .log, [x] => F32.mul ln2Code (log2Sequence target x)
-  | .logAdd, [x, m] => F32.mul ln2Code (F32.fma log2eCode m (log2Sequence target x))
+  | .log, [x] => F32.mul target ln2Code (log2Sequence target x)
+  | .logAdd, [x, m] => F32.mul target ln2Code (F32.fma target log2eCode m (log2Sequence target x))
   | .quotient, [x, y] => quotientSequence target x y
   | _, _ => 0
 
@@ -240,10 +247,11 @@ def LaneOp.eval : LaneOp → List Word → Word
   | .nonzero, [a] => flag (a != 0)
   | .select, [c, a, b] => if c = 0 then b else a
   | .wide op high, [a0, a1, b0, b1] => half high (op.eval (pair a0 a1) (pair b0 b1))
-  | .fadd, [a, b] => F32.add a b
-  | .fmul, [a, b] => F32.mul a b
-  | .ffma, [a, b, c] => F32.fma a b c
-  | .neg, [a] => F32.negate a
+  | .fadd target, [a, b] => F32.add target a b
+  | .fmul target, [a, b] => F32.mul target a b
+  | .ffma target, [a, b, c] => F32.fma target a b c
+  | .neg target, [a] => F32.negate target a
+  | .clamp, [a] => F32.clamp a
   | .mad part, [a, b, c0, c1] => part.eval a b c0 c1
   | .madSigned part, [a, b, c0, c1] => part.evalSigned a b c0 c1
   | .addCarry subtract out, [a, b, c] => addCarryValue subtract out a b (c != 0)
@@ -254,8 +262,9 @@ def LaneOp.eval : LaneOp → List Word → Word
   | .vop3 op, [a, b, c] => op.eval a b c
   | .sop2 op, [a, b] => op.eval a b
   | .carry op, [a, b, c] => flag (op.carry a b (c != 0))
-  | .fop2 op, [a, b] => op.eval a b
-  | .fop3 op, [a, b, c] => op.eval a b c
+  | .fop1 target op, [a] => op.eval target a
+  | .fop2 target op, [a, b] => op.eval target a b
+  | .fop3 target op, [a, b, c] => op.eval target a b c
   | .vcmp op, [a, b] => flag (op.eval a b)
   | .scmp op, [a, b] => flag (op.eval a b)
   | .approx target op, [a] => op.eval target a
@@ -278,12 +287,21 @@ def operand (args : List LaneWord) (index : Nat) : Lanes Word :=
   | some value => Vector.ofFn value
   | none => Vector.replicate 64 0
 
+/-- The `count` operands from `first` on as the registers of a factor. -/
+def factorRegs (args : List LaneWord) (first count index : Nat) : Lanes Word :=
+  if index < count then operand args (first + index) else Vector.replicate 64 0
+
 def mfmaValue (target : AMDGPU.Target) (shape : MfmaShape) (reg : Nat) (args : List LaneWord) :
     Lanes Word :=
-  let factor (first index : Nat) : Lanes Word :=
-    if index < shape.inputRegs then operand args (first + index) else Vector.replicate 64 0
-  shape.result (device target).dot (factor 0) (factor shape.inputRegs)
+  shape.result (device target).dot (factorRegs args 0 shape.inputRegs)
+    (factorRegs args shape.inputRegs shape.inputRegs)
     (fun _ => operand args (2 * shape.inputRegs)) reg
+
+def matrixValue (target : AMDGPU.Target) (form : MatrixForm) (reg : Nat) (args : List LaneWord) :
+    Lanes Word :=
+  form.result ((device target).matrix form.format) (factorRegs args 0 form.inputRegs)
+    (factorRegs args form.inputRegs form.inputRegs)
+    (fun _ => operand args (2 * form.inputRegs)) reg
 
 /-- Global memory before or after the program. -/
 def Env.globalAt (env : Env) (final : Bool) : Memory := if final then env.final else env.global
@@ -313,6 +331,7 @@ def Op.eval (env : Env) : Op → List LaneWord → LaneWord
     let source := Fin.ofNat 64 (((address lane).toNat + delta) / 4)
     if (maskOf (low lane) (high lane))[source] then a source else 0
   | .mfma target shape reg, args => fun lane => (mfmaValue target shape reg args)[lane]
+  | .matrix target form reg, args => fun lane => (matrixValue target form reg args)[lane]
   | .readGlobal final delta, [low, high, offset] => fun lane =>
     (env.globalAt final).read ((pair (low lane) (high lane)).toNat + (offset lane).toNat + delta)
   | .readBuffer final delta, [low, high, offset, records] => fun lane =>

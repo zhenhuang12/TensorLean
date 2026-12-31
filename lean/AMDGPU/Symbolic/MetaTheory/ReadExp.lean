@@ -73,9 +73,16 @@ theorem isConst_eval {value : Nat} {term : Term} (h : term.isConst value = true)
   · rw [← Nat.eq_of_beq_eq_true h]; rfl
   · cases h
 
-theorem log2eMultiple_eval : ∀ {term x : Term} {found : Bool},
-    term.log2eMultiple = some (x, found) → ∀ lane,
-      term.eval env refs lane = F32.mul log2eCode (x.eval env refs lane) := by
+/-- A product that is a number does not depend on the NaN of the target. -/
+theorem mul_eq {target : AMDGPU.Target} {a b c : Word}
+    (product : F32.ofValue (F32.exactMul (F32.decode a) (F32.decode b)) = c)
+    (number : F32.decode c ≠ .nan) : c = F32.mul target a b := by
+  unfold F32.mul
+  rw [product, F32.withNaN_number number]
+
+theorem log2eMultiple_eval {target : AMDGPU.Target} : ∀ {term x : Term} {found : Bool},
+    term.log2eMultiple target = some (x, found) → ∀ lane,
+      term.eval env refs lane = F32.mul target log2eCode (x.eval env refs lane) := by
   intro term
   induction term with
   | app2 op a b =>
@@ -85,7 +92,9 @@ theorem log2eMultiple_eval : ∀ {term x : Term} {found : Bool},
     split at h
     · rename_i left
       cases h
-      simp only [Term.eval, Op.eval, LaneOp.eval, List.map, isConst_eval left]
+      have constant := (Bool.and_eq_true_iff.mp left).1
+      cases of_decide_eq_true (Bool.and_eq_true_iff.mp left).2
+      simp only [Term.eval, Op.eval, LaneOp.eval, List.map, isConst_eval constant]
       rfl
     · cases h
   | app3 op c a b _ iha ihb =>
@@ -108,9 +117,9 @@ theorem log2eMultiple_eval : ∀ {term x : Term} {found : Bool},
       simp only [Bool.or_eq_true] at special
       simp only [Term.eval, Op.eval]
       rcases special with (zero | negative) | positive
-      · rw [Nat.eq_of_beq_eq_true zero]; decide +kernel
-      · rw [Nat.eq_of_beq_eq_true negative]; decide +kernel
-      · rw [Nat.eq_of_beq_eq_true positive]; decide +kernel
+      · rw [Nat.eq_of_beq_eq_true zero]; exact mul_eq (by decide +kernel) (by decide +kernel)
+      · rw [Nat.eq_of_beq_eq_true negative]; exact mul_eq (by decide +kernel) (by decide +kernel)
+      · rw [Nat.eq_of_beq_eq_true positive]; exact mul_eq (by decide +kernel) (by decide +kernel)
     · cases h
   | ref _ | app1 _ _ | app4 _ _ _ _ _ =>
     intro x found h
@@ -126,7 +135,7 @@ theorem eval_log2Term (target : AMDGPU.Target) (x : Term) :
   funext lane
   simp only [log2Term, Term.eval, Op.eval, LaneOp.eval, List.map, FOp2.eval, VCmp.eval, log2Sequence,
     flag_eq_zero]
-  change F32.add _ (F32.negate (if F32.less (x.eval env refs lane) 0x00800000 = false then _ else _)) = _
+  change F32.add target _ (F32.negate target (if F32.less (x.eval env refs lane) 0x00800000 = false then _ else _)) = _
   cases F32.less (x.eval env refs lane) 0x00800000 <;> rfl
 
 theorem eval_quotientTerm (target : AMDGPU.Target) (x y : Term) :
@@ -137,15 +146,20 @@ theorem eval_quotientTerm (target : AMDGPU.Target) (x y : Term) :
   cases (F32.divScale target (x.eval env refs lane) (y.eval env refs lane)
     (x.eval env refs lane)).2 <;> rfl
 
-theorem timesLn2_eval {factor term : Term} (h : factor.timesLn2 = some term) (lane : Fin 64) :
-    term.eval env refs lane = F32.mul ln2Code (factor.eval env refs lane) := by
+theorem timesLn2_eval {target : AMDGPU.Target} {factor term : Term}
+    (h : factor.timesLn2 target = some term) (lane : Fin 64) :
+    term.eval env refs lane = F32.mul target ln2Code (factor.eval env refs lane) := by
   unfold timesLn2 at h
   split at h
-  · cases h; rfl
+  · split at h
+    · rename_i same; cases same; cases h; rfl
+    · cases h
   · split at h
     · rename_i left
       cases h
-      simp only [Term.eval, Op.eval, LaneOp.eval, List.map, isConst_eval left]
+      have constant := (Bool.and_eq_true_iff.mp left).1
+      obtain ⟨rfl, rfl⟩ := of_decide_eq_true (Bool.and_eq_true_iff.mp left).2
+      simp only [Term.eval, Op.eval, LaneOp.eval, List.map, isConst_eval constant]
       rfl
     · cases h
   · cases h
@@ -168,10 +182,10 @@ theorem eval_readRoot (term : Term) : (readRoot term).eval env refs = term.eval 
         rfl
       · rfl
     · rfl
-  · rename_i a b
+  · rename_i target a b
     split
     · rename_i left
-      cases found : b.timesLn2 with
+      cases found : b.timesLn2 target with
       | none => rfl
       | some term =>
         funext lane

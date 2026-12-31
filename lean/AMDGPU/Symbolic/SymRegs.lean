@@ -263,22 +263,22 @@ def sop2Node (op : SOp2) (a b : Id) : SymM Id :=
   | .ashrI32 => binNode .sar a b
   | op => node (.lanes (.sop2 op)) [a, b]
 
-def fop2Op : FOp2 → LaneOp
-  | .add => .fadd
-  | .mul => .fmul
-  | op => .fop2 op
+def fop2Op (target : AMDGPU.Target) : FOp2 → LaneOp
+  | .add => .fadd target
+  | .mul => .fmul target
+  | op => .fop2 target op
 
-def fop3Op : FOp3 → LaneOp
-  | .fma => .ffma
-  | op => .fop3 op
+def fop3Op (target : AMDGPU.Target) : FOp3 → LaneOp
+  | .fma => .ffma target
+  | op => .fop3 target op
 
-def pk2Op : PkOp2 → LaneOp
-  | .add => .fadd
-  | .mul => .fmul
+def pk2Op (target : AMDGPU.Target) : PkOp2 → LaneOp
+  | .add => .fadd target
+  | .mul => .fmul target
 
-def fsrc (operand : FSrc) : SymM Id := do
+def fsrc (target : AMDGPU.Target) (operand : FSrc) : SymM Id := do
   let value ← vsrc operand.source
-  bif operand.negative then node (.lanes .neg) [value] else pure value
+  bif operand.negative then node (.lanes (.neg target)) [value] else pure value
 
 /-- Run a computation for each entry of a list. -/
 def each {α β : Type} (compute : α → SymM β) : List α → SymM (List β)
@@ -373,6 +373,22 @@ def carryNode : Option SReg → SymM Id
     let low ← readS mask
     let high ← readS (mask + 1)
     node .laneBit [low, high]
+
+/-- Register `reg` of the addend of a matrix product. -/
+def addendNode (c : VReg ⊕ Word) (reg : Nat) : SymM Id :=
+  match c with
+  | .inl first => readV (first + reg)
+  | .inr value => lit value
+
+/-- The result registers of a matrix product, `op reg` for each. -/
+def matrixWrites (op : Nat → Op) (inputRegs outputRegs : Nat) (dst a b : VReg) (c : VReg ⊕ Word) :
+    SymM (List Write) := do
+  let all ← lit 1
+  let factors ← each readV (Instr.block a inputRegs ++ Instr.block b inputRegs)
+  each (fun reg => do
+    let addend ← addendNode c reg
+    let value ← node (op reg) (factors ++ [addend])
+    return .v (dst + reg) all value) (List.range outputRegs)
 
 /-- What an instruction does, with the operands it reads as terms. -/
 def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
@@ -471,17 +487,34 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     let b ← vsrc b
     let c ← vsrc c
     return .regs [.v dst mask (← vop3Node op a b c)] (.pc next)
-  | .fop2 op dst a b => do
+  | .fop1 target op dst a => do
     let mask ← active
-    let a ← fsrc a
-    let b ← fsrc b
-    return .regs [.v dst mask (← node (.lanes (fop2Op op)) [a, b])] (.pc next)
-  | .fop3 op dst a b c => do
+    let a ← fsrc target a
+    return .regs [.v dst mask (← node (.lanes (.fop1 target op)) [a])] (.pc next)
+  | .fop2 target op dst a b => do
     let mask ← active
-    let a ← fsrc a
-    let b ← fsrc b
-    let c ← fsrc c
-    return .regs [.v dst mask (← node (.lanes (fop3Op op)) [a, b, c])] (.pc next)
+    let a ← fsrc target a
+    let b ← fsrc target b
+    return .regs [.v dst mask (← node (.lanes (fop2Op target op)) [a, b])] (.pc next)
+  | .fclamp2 target op dst a b => do
+    let mask ← active
+    let a ← fsrc target a
+    let b ← fsrc target b
+    let value ← node (.lanes (fop2Op target op)) [a, b]
+    return .regs [.v dst mask (← node (.lanes .clamp) [value])] (.pc next)
+  | .fclamp3 target op dst a b c => do
+    let mask ← active
+    let a ← fsrc target a
+    let b ← fsrc target b
+    let c ← fsrc target c
+    let value ← node (.lanes (fop3Op target op)) [a, b, c]
+    return .regs [.v dst mask (← node (.lanes .clamp) [value])] (.pc next)
+  | .fop3 target op dst a b c => do
+    let mask ← active
+    let a ← fsrc target a
+    let b ← fsrc target b
+    let c ← fsrc target c
+    return .regs [.v dst mask (← node (.lanes (fop3Op target op)) [a, b, c])] (.pc next)
   | .approx target op dst a => do
     let mask ← active
     let a ← vsrc a
@@ -546,32 +579,32 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     let (low, high) ← execMask
     let src ← readV src
     return .regs [.v dst mask (← node (.dpp select) [low, high, src])] (.pc next)
-  | .addDpp dst a b select => do
+  | .addDpp target dst a b select => do
     let mask ← active
     let (low, high) ← execMask
     let a ← readV a
     let b ← readV b
     let moved ← node (.dpp select) [low, high, a]
-    return .regs [.v dst mask (← node (.lanes .fadd) [moved, b])] (.pc next)
-  | .pk2 op dst a b => do
+    return .regs [.v dst mask (← node (.lanes (.fadd target)) [moved, b])] (.pc next)
+  | .pk2 target op dst a b => do
     let mask ← active
     let a0 ← readV a
     let b0 ← readV b
     let a1 ← readV (a + 1)
     let b1 ← readV (b + 1)
-    let low ← node (.lanes (pk2Op op)) [a0, b0]
-    let high ← node (.lanes (pk2Op op)) [a1, b1]
+    let low ← node (.lanes (pk2Op target op)) [a0, b0]
+    let high ← node (.lanes (pk2Op target op)) [a1, b1]
     return .regs [.v dst mask low, .v (dst + 1) mask high] (.pc next)
-  | .pkSel2 op dst a b => do
+  | .pkSel2 target op dst a b => do
     let mask ← active
-    let a0 ← fsrc a.low
-    let b0 ← fsrc b.low
-    let a1 ← fsrc a.high
-    let b1 ← fsrc b.high
-    let low ← node (.lanes (pk2Op op)) [a0, b0]
-    let high ← node (.lanes (pk2Op op)) [a1, b1]
+    let a0 ← fsrc target a.low
+    let b0 ← fsrc target b.low
+    let a1 ← fsrc target a.high
+    let b1 ← fsrc target b.high
+    let low ← node (.lanes (pk2Op target op)) [a0, b0]
+    let high ← node (.lanes (pk2Op target op)) [a1, b1]
     return .regs [.v dst mask low, .v (dst + 1) mask high] (.pc next)
-  | .pkFma dst a b c => do
+  | .pkFma target dst a b c => do
     let mask ← active
     let a0 ← readV a
     let b0 ← readV b
@@ -579,19 +612,19 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     let a1 ← readV (a + 1)
     let b1 ← readV (b + 1)
     let c1 ← readV (c + 1)
-    let low ← node (.lanes .ffma) [a0, b0, c0]
-    let high ← node (.lanes .ffma) [a1, b1, c1]
+    let low ← node (.lanes (.ffma target)) [a0, b0, c0]
+    let high ← node (.lanes (.ffma target)) [a1, b1, c1]
     return .regs [.v dst mask low, .v (dst + 1) mask high] (.pc next)
-  | .pkSelFma dst a b c => do
+  | .pkSelFma target dst a b c => do
     let mask ← active
-    let a0 ← fsrc a.low
-    let b0 ← fsrc b.low
-    let c0 ← fsrc c.low
-    let a1 ← fsrc a.high
-    let b1 ← fsrc b.high
-    let c1 ← fsrc c.high
-    let low ← node (.lanes .ffma) [a0, b0, c0]
-    let high ← node (.lanes .ffma) [a1, b1, c1]
+    let a0 ← fsrc target a.low
+    let b0 ← fsrc target b.low
+    let c0 ← fsrc target c.low
+    let a1 ← fsrc target a.high
+    let b1 ← fsrc target b.high
+    let c1 ← fsrc target c.high
+    let low ← node (.lanes (.ffma target)) [a0, b0, c0]
+    let high ← node (.lanes (.ffma target)) [a1, b1, c1]
     return .regs [.v dst mask low, .v (dst + 1) mask high] (.pc next)
   | .pkMov dst low high => do
     let mask ← active
@@ -614,13 +647,13 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
       let newB ← node (.lanes .select) [lower, oldB, movedA]
       return .regs [.v a mask newA, .v b mask newB] (.pc next) [.full low high]
   | .mfma target shape dst a b c => do
-    let all ← lit 1
-    let factors ← each readV (Instr.block a shape.inputRegs ++ Instr.block b shape.inputRegs)
-    let writes ← each (fun reg => do
-      let addend ← addendNode c reg
-      let value ← node (.mfma target shape reg) (factors ++ [addend])
-      return .v (dst + reg) all value) (List.range shape.outputRegs)
-    return .regs writes (.pc next)
+    let (low, high) ← execMask
+    let writes ← matrixWrites (.mfma target shape) shape.inputRegs shape.outputRegs dst a b c
+    return .regs writes (.pc next) [.full low high]
+  | .matrix target form dst a b c => do
+    let (low, high) ← execMask
+    let writes ← matrixWrites (.matrix target form) form.inputRegs form.outputRegs dst a b c
+    return .regs writes (.pc next) [.full low high]
   | .bufferLoad count dst addr resource offset => do
     let (low, high) ← execMask
     let (address, check) ← bufferAddress addr resource
@@ -781,11 +814,6 @@ where
     | false, none => binNode .add a b
     | true, none => binNode .sub a b
     | _, _ => node (.lanes (.addCarry subtract false)) [a, b, carry]
-  /-- Register `reg` of the addend of a matrix product. -/
-  addendNode (c : VReg ⊕ Word) (reg : Nat) : SymM Id :=
-    match c with
-    | .inl first => readV (first + reg)
-    | .inr value => lit value
   /-- Whether a bit of a 64-bit register is set. -/
   anyBit (low : SReg) : SymM Id := do
     let word0 ← readS low

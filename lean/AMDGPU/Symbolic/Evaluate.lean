@@ -20,6 +20,10 @@ deriving instance ToExpr for PkSrc
 deriving instance ToExpr for Cond
 deriving instance ToExpr for AMDGPU.Target
 deriving instance ToExpr for MfmaShape
+deriving instance ToExpr for Fp8Kind
+deriving instance ToExpr for MatrixFormat
+deriving instance ToExpr for MatrixForm
+deriving instance ToExpr for FOp1
 deriving instance ToExpr for SOp2
 deriving instance ToExpr for SOp64
 deriving instance ToExpr for SCmp
