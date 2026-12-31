@@ -66,7 +66,7 @@ import AMDGPU.Frontend.Programs.BwdPreprocess950
 | PTX 声明 | 保证 | AMD 对应 |
 | --- | --- | --- |
 | `Param`、`Kernel`、`paramBytes`、`Module`、`Module.kernel?` | 参数偏移、入口和模块来自文本 | `Param`、`Metadata`、`Descriptor`、`Kernel`、`File.kernel`、`File.kernels`。`kernel_expected`、`kernel_unique_expected`、`readers_agree_expected`、`wrong_readers_expected`、`captured_kernels_expected`、`kernel_names_expected`、`two_kernel_metadata_expected`、`two_kernel_reads_expected`、`kernels_apart_expected` |
-| `globalBase`、`GlobalVar`、`layout`、`initGlobal`、`intSize`、`initData`、`varDecl`、`elemSize`、`alignUp` | 全局变量的布局和初值 | 链接器已完成布局。`Container.variables`、`File.initialByte`。`loaded_sections_expected`、`variables_expected`、`two_kernel_containers_expected`、`wrong_variables_expected`。含初值的变量和重定位被拒绝，见[容器](#容器) |
+| `globalBase`、`GlobalVar`、`layout`、`initGlobal`、`intSize`、`initData`、`varDecl`、`elemSize`、`alignUp` | 全局变量的布局和初值 | 链接器已完成布局。`Container.variables`、`File.initialByte`。`loaded_sections_expected`、`variables_expected`、`two_kernel_containers_expected`、`wrong_globals_expected`。含初值的变量和重定位被拒绝，见[容器](#容器) |
 | `SharedVar`、`groupBytes`、`sharedVar` | 组内存的布局 | 大小由 descriptor 和派发包给出，两处须一致。`kernel_expected` |
 | `Item`、`KSt`、`St`、`P`、`lineNo`、`fail`、`peek`、`next`、`expect`、`word`、`number`、`isSym`、`isWord`、`skipStmt`、`skipBlock`、`signed`、`operand`、`instruction`、`classOf`、`declare`、`regDecl`、`skipFunc`、`param`、`pushScope`、`popScope`、`block`、`perfDirectives`、`entry`、`func`、`module`、`front` | 文本解析，错误带行号 | ELF、descriptor 和 MessagePack 读取，错误带字节位置。`wrong_kernels_expected`、`wrong_names_expected`、`edited_files_expected` |
 | `POp.mapNames`、`POp.names`、`maxScope`、`nextRegIndex`、`inlineBody`、`inlineCalls`、`expandCvtRelu`、`stripAbortPrintf`、`withRotatedCopies` | 展开函数调用和伪指令 | 编译器已完成，机器码无须变换。`s_swappc` 等调用指令由解码器拒绝 |

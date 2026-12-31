@@ -188,7 +188,7 @@ def WrongStaticExpected : Prop :=
       some "byte 1632: 0 symbols _bwd_preprocess in .symtab"
 
 /-- The variable's section 11 with bytes in the file, or elsewhere. -/
-def WrongVariablesExpected : Prop :=
+def WrongGlobalsExpected : Prop :=
   ∀ p ∈ twoKernels,
     let bss := p.headers + 64 * 11
     containerMessage p.file (bss + 4) 4 1 =

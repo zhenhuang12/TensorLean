@@ -39,8 +39,8 @@ theorem wrong_symbols_expected : WrongSymbolsExpected := by
 theorem wrong_static_expected : WrongStaticExpected := by
   unfold WrongStaticExpected; decide +kernel
 
-theorem wrong_variables_expected : WrongVariablesExpected := by
-  unfold WrongVariablesExpected; decide +kernel
+theorem wrong_globals_expected : WrongGlobalsExpected := by
+  unfold WrongGlobalsExpected; decide +kernel
 
 theorem wrong_pairs_expected : WrongPairsExpected := by
   unfold WrongPairsExpected; decide +kernel

@@ -9,7 +9,7 @@ open Bytes
 
 /-! ### Steps of the reader -/
 
-theorem mapM_ok {α β : Type} {step : α → Result β} : ∀ {list : List α} {found : List β},
+theorem mapM_pairs {α β : Type} {step : α → Result β} : ∀ {list : List α} {found : List β},
     list.mapM step = .ok found → List.Forall₂ (fun a b => step a = .ok b) list found := by
   intro list
   induction list with
@@ -26,7 +26,7 @@ theorem mapM_ok {α β : Type} {step : α → Result β} : ∀ {list : List α} 
 theorem mapM_range {β : Type} {step : Nat → Result β} {count : Nat} {found : List β}
     (made : (List.range count).mapM step = .ok found) :
     found.length = count ∧ ∀ index value, found[index]? = some value → step index = .ok value := by
-  have all := mapM_ok made
+  have all := mapM_pairs made
   have same := all.length_eq
   rw [List.length_range] at same
   refine ⟨same.symm, fun index value here => ?_⟩
@@ -995,7 +995,7 @@ theorem kernel_ok {at_ : Nat} {value : Value} {m : Metadata} (kept : Distinct va
   refine ⟨{
     name := has_field text?_some nameAt
     symbol := has_field text?_some symbolAt
-    params := ⟨args.getD [], ?_, (mapM_ok paramsAt).imp fun _ _ => param_ok⟩
+    params := ⟨args.getD [], ?_, (mapM_pairs paramsAt).imp fun _ _ => param_ok⟩
     kernargBytes := has_number kernargAt
     kernargAlign := has_number alignAt
     groupBytes := has_number groupAt
@@ -1242,7 +1242,7 @@ theorem metadata_ok {file : File} {sections : List Section} {id : TargetId} {all
     have has := Metadata.has_field Metadata.array?_some kernelsAt
     refine ⟨kernels, has, ?_⟩
     obtain ⟨_, _, array⟩ := has_holds holds has
-    exact kernels_ok (mapM_ok read) (array_holds array)
+    exact kernels_ok (mapM_pairs read) (array_holds array)
   refine ⟨owner, .map entries, ownerAt, fun index => note_ok noted holds, ?_⟩
   split at read
   · rename_i old
