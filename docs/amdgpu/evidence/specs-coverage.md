@@ -38,11 +38,11 @@
 | `flash_bwd_preprocess_kernel` | `KernelFlash3Bwd`：`WarpgroupPlace`、`PreprocessRows`、`PreprocessPadding`、`PreprocessState`、`PreprocessPre`、`PreprocessLaunch`、`PreprocessLayout`、`Flash3Buffers` | 125 | 6 | 0 | 0 |
 | `flash_bwd_kernel_sm90` | `KernelFlash3Bwd`：`GradientsState`、`GradientsPre`、`GradientsLaunch`、`GradientsLayout`、`Flash3Buffers` | 374 | 4 | 0 | 0 |
 | `flash_bwd_postprocess_kernel` | `KernelFlash3Bwd`：`Postprocess`、`PostprocessPre`、`PostprocessLaunch`、`PostprocessLayout`、`Flash3Buffers` | 91 | 0 | 0 | 0 |
-| `AttnFwd` | `AMDGPU.AITER.AttnFwd` 的 13 条命题 | 248 | 8 | 1 | 0 |
+| `AttnFwd` | `AMDGPU.AITER.AttnFwd` 的 15 条命题 | 248 | 8 | 1 | 0 |
 | `BwdNoncausal` | `AMDGPU.AITER.BwdNoncausal` 的 17 条命题 | 359 | 17 | 2 | 0 |
-| `flash_fwd_combine_kernel` | `KernelFlash3Fwd`：`Combine`、`CombineKeep`、`CombineMagnitude`、`CombinePre`、`CombineLaunch`、`CombineLayout`、`Flash3Buffers` | 126 | 23 | 1 | 0 |
-| `flash_fwd_kernel_sm90` | `KernelFlash3Fwd`：`ForwardState`、`ForwardPre`、`ForwardLaunch`、`ForwardLayout`、`Flash3Buffers` | 287 | 17 | 0 | 158 |
-| 合计 | | 6662 | 342 | 47 | 158 |
+| `flash_fwd_combine_kernel` | `KernelFlash3Fwd`：`Combine`、`CombineKeep`、`CombineMagnitude`、`CombinePre`、`CombineLaunch`、`CombineLayout`、`Flash3Buffers` | 146 | 3 | 1 | 0 |
+| `flash_fwd_kernel_sm90` | `KernelFlash3Fwd`：`ForwardState`、`ForwardPre`、`ForwardLaunch`、`ForwardLayout`、`Flash3Buffers` | 457 | 4 | 1 | 0 |
+| 合计 | | 6852 | 309 | 48 | 0 |
 
 ## 仍被接受的改动
 
@@ -97,10 +97,11 @@
 | `BwdNoncausal.lean` 61 | `flash` | token 0 | `0` | 等价，`one_split` |
 | `BwdNoncausal.lean` 94 | `ProbabilityInRange` | token 1600000 | `1600000` | `maxHeartbeats` 数值，只影响编译时限 |
 | `flash_fwd_combine_kernel.lean` 52 | `scale` | token 1600000 | `1600000` | `maxHeartbeats` 数值，只影响编译时限 |
+| `flash_fwd_kernel_sm90.lean` 72 | `varlenBlocksOf` | token 12800000 | `12800000` | `maxHeartbeats` 数值，只影响编译时限 |
 
 ## 只有不成立改动的条目
 
-以下 41 个条目的改动都无法通过类型检查或解析。多数是结构体声明，或布局中的 `holds` 和 `tolerance` 分支。
+以下 26 个条目的改动都无法通过类型检查或解析。类型声明的字段类型一旦改变，使用它的规格就不能通过类型检查，这些字段由 [specs-coverage.tsv](specs-coverage.tsv) 中 `field` 行列出的命题约束。`IfAccum` 另在 a16-40 上单独检查了两处改动，均被拒绝。`f_machine_of_Ln_zero` 是定理，由 `CacheKeep` 重述。combine 第 225 行的条件另有同一条件的其他改动被拒绝。
 
 | 组 | 定义 | 条目 | 行 |
 | --- | --- | --- | ---: |
@@ -129,34 +130,19 @@
 | `aiterb` | `Outputs` | `definition` | 47 |
 | `aiterb` | `tensorAt` | `definition` | 213 |
 | `aiterb` | `toleranceMemSpec` | `definition` | 271 |
-| `fa3f` | `FlashAttnFwdCombine_spec` | `holds.0 dropped` | 182 |
-| `fa3f` | `FlashAttnFwdCombine_spec` | `holds.1 dropped` | 182 |
 | `fa3f` | `FlashAttnFwdCombine_spec` | `holds strengthened` | 225 |
-| `fa3f` | `FlashAttnFwdCombine_spec` | `holds.10 dropped` | 246 |
-| `fa3f` | `FlashAttnFwdCombine_spec` | `tolerance.0 [state.o[b, i, h, e]]` | 309 |
-| `fa3f` | `FlashAttnFwdCombine_spec` | `tolerance.1 [state.o[b, i, h, e]]` | 309 |
-| `fa3f` | `FlashAttnFwdCombine_spec` | `tolerance.2 [state.o[b, i, h, e]]` | 310 |
-| `fa3f` | `FlashAttnFwdSm90_spec` | `tensor [input.rotary_interleaved]` | 187 |
-| `fa3f` | `FlashAttnFwdSm90_spec` | `holds.0 dropped` | 333 |
-| `fa3f` | `FlashAttnFwdSm90_spec` | `holds.1 dropped` | 334 |
-| `fa3f` | `FlashAttnFwdSm90_spec` | `holds.2 dropped` | 335 |
-| `fa3f` | `FlashAttnFwdSm90_spec` | `holds.15 dropped` | 416 |
-| `fa3f` | `FlashAttnFwdSm90_spec` | `holds.16 dropped` | 419 |
-| `fa3f` | `FlashAttnFwdSm90_spec` | `holds.3 dropped` | 518 |
-| `fa3f` | `FlashAttnFwdSm90_spec` | `holds.17 dropped` | 574 |
-| `fa3f` | `FlashAttnFwdSm90_spec` | `tolerance.1 [state.oaccum[b, s, h, i, e]]` | 726 |
 
 ## 构建与公理
 
-在 a16-31（smc300x-ccs-aus-a16-31）上构建 `c825ffa`，之后只改过文档：
+在 a16-31（smc300x-ccs-aus-a16-31）上构建 `4f8a47a`，之后只改过文档：
 
 | 目标 | 结果 |
 | --- | --- |
-| `lake -d lean build AMDGPUCore` | 通过，3198 jobs |
+| `lake -d lean build AMDGPUCore` | 通过，3240 jobs |
 | `lake -d specs build AMDGPUSpecs` | 通过，2960 jobs |
 | `lake -d specs build Specs` | 通过，2690 jobs |
 
-`AMDGPU.Shared.Kernel*` 与两个 AITER 规格的模块共 40 个。其中 2647 条定理（342 条 `_expected`，含按行重述的 185 条）只依赖 `propext`、`Classical.choice` 和 `Quot.sound`。
+`AMDGPU.Shared.Kernel*` 与两个 AITER 规格的模块共 40 个。其中 2687 条定理（346 条 `_expected`，含按行重述的 187 条）只依赖 `propext`、`Classical.choice` 和 `Quot.sound`。
 
 ## 缺口
 
