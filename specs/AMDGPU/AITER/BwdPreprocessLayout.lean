@@ -35,7 +35,7 @@ def rowView (name sb sh sm sd : String) (tensor : T → Tensor 𝕜 [B, H, M, D]
 def deltaView : TensorLayout (Outcome Unit (Inputs 𝕜 B H M D) (Tensor 𝕜 [B, H, M])) where
   shape := .dim B fun _ => .dim H fun _ => .dim M fun _ => .scalar
   tensor outcome := outcome.output
-  tolerance := some (.scaled (1 / 2 ^ 20) (1 / 2 ^ 142))
+  tolerance := some (.scaled (9 / 2 ^ 24) (1 / 2 ^ 142))
   scale := some fun outcome b h m => ∑ d, |outcome.input.Out b h m d * outcome.input.DO b h m d|
   var _ _ _ := .var "Delta"
   f_layout := some fun b h m => .add (.add (.mul (.lit (b : ℕ)) (.var "stride_delta_b"))
@@ -651,7 +651,7 @@ theorem exit_of {after : Memory} {sizes : Sizes} {state : Unit}
     (right : ∀ (b : Fin sizes.batch) (h : Fin sizes.heads) (m : Fin sizes.queries), ∃ result : 𝕜,
       Lowering.read after (deltaPlace L b h m) (.float .fp32) = some (.real (.ofReal result)) ∧
       |result - ∑ d, input.Out b h m d * input.DO b h m d| ≤
-        ((1 / 2 ^ 20 : ℚ) : 𝕜) * |(∑ d, |input.Out b h m d * input.DO b h m d| : 𝕜)| +
+        ((9 / 2 ^ 24 : ℚ) : 𝕜) * |(∑ d, |input.Out b h m d * input.DO b h m d| : 𝕜)| +
           ((1 / 2 ^ 142 : ℚ) : 𝕜)) :
     ExitHolds 𝕜 (spec sizes.batch sizes.heads sizes.queries sizes.headDim) (.ofVars vars) L state input
       after := by

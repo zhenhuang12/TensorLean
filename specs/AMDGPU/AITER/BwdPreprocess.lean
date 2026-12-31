@@ -18,17 +18,18 @@ abbrev Grid := Extent
 
 abbrev Grid.Group (grid : Grid) := Fin grid.x × Fin grid.y × Fin grid.z
 
-/-- Workgroups of 512 work-items, eight waves, over a grid. Memory holds the kernarg segment. -/
-def dispatch (grid : Grid) (kernarg : BitVec 64) (memory : Memory) : Lowering.Dispatch where
+/-- Workgroups of `num_warps` full waves over a grid. Memory holds the kernarg segment. -/
+def dispatch (num_warps : Nat) (grid : Grid) (kernarg : BitVec 64) (memory : Memory) :
+    Lowering.Dispatch where
   groups := grid
-  groupSize := ⟨512, 1, 1⟩
+  groupSize := ⟨64 * num_warps, 1, 1⟩
   kernargBase := kernarg.toNat
   kernarg offset := memory (kernarg.toNat + offset)
 
 /-- The machine is in the launch state of that dispatch. LDS is arbitrary. -/
 def Starts (abi : Abi) (firmware : Firmware) (kernarg : BitVec 64) {grid : Grid}
-    (start : Machine grid.Group 8) : Prop :=
-  (dispatch grid kernarg start.global).Starts abi firmware 0 start.global start
+    {num_warps : Nat} (start : Machine grid.Group num_warps) : Prop :=
+  (dispatch num_warps grid kernarg start.global).Starts abi firmware 0 start.global start
 
 /-- The kernel arguments in declaration order. The two hidden scratch pointers are unused. -/
 structure Args where
@@ -45,12 +46,21 @@ structure Args where
   strideDeltaH : Word
   maxSeqlen : Word
 
-/-- Dwords 0 to 14 of the kernarg segment. -/
-def Args.dwords (a : Args) : List Word :=
-  [a.out.extractLsb' 0 32, a.out.extractLsb' 32 32, a.dOut.extractLsb' 0 32,
-    a.dOut.extractLsb' 32 32, a.delta.extractLsb' 0 32, a.delta.extractLsb' 32 32,
-    a.strideOutB, a.strideOutH, a.strideOutM, a.strideDOutB, a.strideDOutH, a.strideDOutM,
-    a.strideDeltaB, a.strideDeltaH, a.maxSeqlen]
+/-- Size in bytes and value of each argument, in declaration order. -/
+def Args.fields (a : Args) : List (Nat × Nat) :=
+  [(8, a.out.toNat), (8, a.dOut.toNat), (8, a.delta.toNat), (4, a.strideOutB.toNat),
+    (4, a.strideOutH.toNat), (4, a.strideOutM.toNat), (4, a.strideDOutB.toNat),
+    (4, a.strideDOutH.toNat), (4, a.strideDOutM.toNat), (4, a.strideDeltaB.toNat),
+    (4, a.strideDeltaH.toNat), (4, a.maxSeqlen.toNat)]
+
+/-- Sizes of the compiled kernel's arguments, with the two hidden pointers. -/
+def argumentSizes : List Nat := [8, 8, 8, 4, 4, 4, 4, 4, 4, 4, 4, 4, 8, 8]
+
+/-- Memory holds every argument, little endian, at the offset that `kernargs` gives it. -/
+def Args.Passed (a : Args) (kernargs : List (Nat × Nat)) (kernarg : BitVec 64) (memory : Memory) :
+    Prop :=
+  ∀ entry ∈ a.fields.zip kernargs, ∀ k < entry.1.1,
+    (memory (kernarg.toNat + entry.2.1 + k)).toNat = entry.1.2 / 2 ^ (8 * k) % 2 ^ 8
 
 /-- A row of `Delta`. Workgroup `(x, y, z)` handles batch `y`, head `z` and queries
 `64 * x` to `64 * x + 63`. -/
@@ -96,8 +106,9 @@ def Written (a : Args) (grid : Grid) (byte : Nat) : Prop :=
   ∃ t : Row grid, a.Active t ∧ a.deltaAddress t ≤ byte ∧ byte < a.deltaAddress t + 4
 
 /-- Launch preconditions. Conditions on indices concern active rows only. -/
-structure Pre (a : Args) (grid : Grid) (kernarg : BitVec 64) (memory : Memory) : Prop where
-  arguments : ∀ k (lt : k < 15), memory.read (kernarg.toNat + 4 * k) = a.dwords[k]
+structure Pre (kernargs : List (Nat × Nat)) (a : Args) (grid : Grid) (kernarg : BitVec 64)
+    (memory : Memory) : Prop where
+  arguments : a.Passed kernargs kernarg memory
   kernarg_aligned : kernarg.toNat % 4 = 0
   /-- Query indices fit a signed 32-bit integer. An AQL packet implies this, because it holds the
   grid size `512 * x` in 32 bits. -/
@@ -119,9 +130,9 @@ structure Pre (a : Args) (grid : Grid) (kernarg : BitVec 64) (memory : Memory) :
 
 /-- The same conditions for whole buffers of at most 2^31 - 1 bytes, the storage limit under which
 Triton selects buffer addressing. -/
-structure BufferPre (a : Args) (grid : Grid) (kernarg : BitVec 64) (memory : Memory)
-    (outBytes dOutBytes deltaBytes : Nat) : Prop where
-  arguments : ∀ k (lt : k < 15), memory.read (kernarg.toNat + 4 * k) = a.dwords[k]
+structure BufferPre (kernargs : List (Nat × Nat)) (a : Args) (grid : Grid) (kernarg : BitVec 64)
+    (memory : Memory) (outBytes dOutBytes deltaBytes : Nat) : Prop where
+  arguments : a.Passed kernargs kernarg memory
   kernarg_aligned : kernarg.toNat % 4 = 0
   queries : 64 * grid.x ≤ 2 ^ 31
   pointers : a.out.toNat < 2 ^ 48 ∧ a.dOut.toNat < 2 ^ 48 ∧ a.delta.toNat < 2 ^ 48
@@ -139,12 +150,12 @@ structure BufferPre (a : Args) (grid : Grid) (kernarg : BitVec 64) (memory : Mem
     ¬(a.dOut.toNat ≤ byte ∧ byte < a.dOut.toNat + dOutBytes) ∧
     ¬(kernarg.toNat ≤ byte ∧ byte < kernarg.toNat + 60)
 
-/-- Memory a wave may touch. The dispatch packet provides the 256 bytes of LDS that the Triton
-launcher passes as shared memory. The descriptor itself reserves none. -/
-def access (a : Args) (grid : Grid) (kernarg : BitVec 64) : Access where
+/-- Memory a wave may touch. The dispatch packet provides the `shared` bytes of LDS that Triton's
+launch file asks for. The descriptor itself reserves none. -/
+def access (shared : Nat) (a : Args) (grid : Grid) (kernarg : BitVec 64) : Access where
   readable := Readable a grid kernarg
   writable := Written a grid
-  ldsBytes := 256
+  ldsBytes := shared
 
 /-- A dot product in the order it is computed, over binary32 factors `x d` and `y d`. -/
 inductive DotTree where
@@ -208,36 +219,43 @@ def executed (program : Program) : (fuel pc : Nat) → List Instr
       .branch offset :: executed program fuel (((pc + size : Nat) : Int) + offset).toNat
     | some (instr, size) => instr :: executed program fuel (pc + size)
 
-/-- The launch ABI of a captured descriptor, with the metadata's kernarg alignment of 8 and the 256
-bytes of LDS in the dispatch packet. -/
-def launchAbi (descriptor : List Nat) : Except String Abi := Abi.ofDescriptor descriptor 8 256
+/-- The launch ABI of a captured descriptor, with the metadata's kernarg alignment of 8 and the
+`shared` bytes of LDS in the dispatch packet. -/
+def launchAbi (descriptor : List Nat) (shared : Nat) : Except String Abi :=
+  Abi.ofDescriptor descriptor 8 shared
 
-/-- The code decodes, and for either firmware every launch that meets the preconditions is free of
-faults and races, always progresses, ends within a bound and leaves the expected memory. The
-executed instructions reach `s_endpgm` and keep all software wait states. -/
-def Correct (target : Target) (words descriptor : List Nat) : Prop :=
-  ∃ entries abi, Decode.code target words = .ok entries ∧ launchAbi descriptor = .ok abi ∧
-    ∀ firmware : Firmware,
+/-- The code decodes, its arguments have the kernel's types, and for either firmware every launch
+that meets the preconditions is free of faults and races, always progresses, ends within a bound and
+leaves the expected memory. The executed instructions reach `s_endpgm` and keep all software wait
+states. The parameters are what `tools/amdgpu/verify.py` reads from the HSACO and its launch file. -/
+def Correct (target : Target) (words descriptor : List Nat) (kernargs : List (Nat × Nat))
+    (num_warps shared : Nat) : Prop :=
+  ∃ entries abi, Decode.code target words = .ok entries ∧ launchAbi descriptor shared = .ok abi ∧
+    kernargs.map Prod.snd = argumentSizes ∧ ∀ firmware : Firmware,
       let path := executed (Decode.program entries) words.length (abi.firstPc 0 firmware)
       path.getLast? = some .endpgm ∧ Instr.wellSpaced target path = true ∧
-      ∀ (grid : Grid) (a : Args) (kernarg : BitVec 64) (start : Machine grid.Group 8),
-        Starts abi firmware kernarg start → Pre a grid kernarg start.global →
-        ∃ final bound, start.Correct (Decode.program entries) (access a grid kernarg) final bound ∧
+      ∀ (grid : Grid) (a : Args) (kernarg : BitVec 64) (start : Machine grid.Group num_warps),
+        Starts abi firmware kernarg start → Pre kernargs a grid kernarg start.global →
+        ∃ final bound,
+          start.Correct (Decode.program entries) (access shared a grid kernarg) final bound ∧
           IsResult a grid start.global final
 
 /-- Some legal launch of whole buffers meets the preconditions and has an active row. -/
-def Satisfiable (descriptor : List Nat) : Prop :=
-  ∃ abi, launchAbi descriptor = .ok abi ∧ ∀ firmware : Firmware,
-    ∃ (grid : Grid) (a : Args) (kernarg : BitVec 64) (start : Machine grid.Group 8)
+def Satisfiable (descriptor : List Nat) (kernargs : List (Nat × Nat)) (num_warps shared : Nat) :
+    Prop :=
+  ∃ abi, launchAbi descriptor shared = .ok abi ∧ ∀ firmware : Firmware,
+    ∃ (grid : Grid) (a : Args) (kernarg : BitVec 64) (start : Machine grid.Group num_warps)
       (outBytes dOutBytes deltaBytes : Nat),
-      (dispatch grid kernarg start.global).Legal abi ∧ Starts abi firmware kernarg start ∧
-      BufferPre a grid kernarg start.global outBytes dOutBytes deltaBytes ∧
-      Pre a grid kernarg start.global ∧ ∃ t : Row grid, a.Active t
+      (dispatch num_warps grid kernarg start.global).Legal abi ∧ Starts abi firmware kernarg start ∧
+      BufferPre kernargs a grid kernarg start.global outBytes dOutBytes deltaBytes ∧
+      Pre kernargs a grid kernarg start.global ∧ ∃ t : Row grid, a.Active t
 
 /-- The buffer form of the preconditions is a special case. -/
 def BuffersSuffice : Prop :=
-  ∀ (a : Args) (grid : Grid) (kernarg : BitVec 64) (memory : Memory) (outBytes dOutBytes deltaBytes : Nat),
-    BufferPre a grid kernarg memory outBytes dOutBytes deltaBytes → Pre a grid kernarg memory
+  ∀ (kernargs : List (Nat × Nat)) (a : Args) (grid : Grid) (kernarg : BitVec 64) (memory : Memory)
+    (outBytes dOutBytes deltaBytes : Nat),
+    BufferPre kernargs a grid kernarg memory outBytes dOutBytes deltaBytes →
+      Pre kernargs a grid kernarg memory
 
 /-- Strides under which active rows cannot alias: queries of a head fit in `stride_delta_h` and
 heads of a batch fit in `stride_delta_b`. -/

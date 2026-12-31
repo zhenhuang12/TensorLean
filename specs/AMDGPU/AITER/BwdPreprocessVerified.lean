@@ -1,4 +1,5 @@
 import AMDGPU.AITER.BwdPreprocessLayout
+import AMDGPU.Lowering.Contract.Launch
 import AMDGPU.Lowering.Contract.LoweredSimp
 import AMDGPU.Reconstruct.Numerics.BwdPreprocessDot
 
@@ -79,7 +80,7 @@ theorem delta_error {x y : ℕ → Word} {p q : Fin 128 → ℚ}
     (left : ∀ d : Fin 128, F32.number? (x d) = some (p d))
     (right : ∀ d : Fin 128, F32.number? (y d) = some (q d))
     (small : ∀ d, |p d| ≤ 6 ∧ |q d| ≤ 6) : ∃ result, F32.number? (deltaTree.eval x y) = some result ∧
-      |result - ∑ d, p d * q d| ≤ 1 / 2 ^ 20 * ∑ d, |p d * q d| + 1 / 2 ^ 142 := by
+      |result - ∑ d, p d * q d| ≤ 9 / 2 ^ 24 * ∑ d, |p d * q d| + 1 / 2 ^ 142 := by
   set tree := operandsOf x y deltaTree with given
   have sums (f : Word × Word → ℚ) : (tree.pairs.map f).sum = ∑ d : Fin 128, f (x d, y d) := by
     rw [given, operandsOf_pairs, List.map_map, (deltaTree_indices.map _).sum_eq, sum_range]
@@ -198,11 +199,39 @@ theorem kernarg_read (held : L.KernargIn capturedAbi before) {offset : ℕ} (ins
   simp only [Memory.read, Nat.add_assoc, byte 3 (by omega), byte 2 (by omega), byte 1 (by omega)]
   rw [show before (L.kernargBase + offset) = L.kernarg offset from byte 0 (by omega)]
 
-theorem arguments_held (held : L.KernargIn capturedAbi before) (k : ℕ) (small : k < 15) :
-    before.read (L.kernargBase + 4 * k) = (argsOf L).dwords[k] := by
-  rw [kernarg_read held (by omega)]
-  interval_cases k <;> simp only [Args.dwords, argsOf, List.getElem_cons_succ, List.getElem_cons_zero,
-    extract_low, extract_high]
+theorem kernarg_byte (held : L.KernargIn capturedAbi before) {offset : ℕ} (inside : offset + 4 ≤ 80)
+    {k : ℕ} (small : k < 4) : (before (L.kernargBase + offset + k)).toNat =
+      (L.kernarg.read offset).toNat / 2 ^ (8 * k) % 2 ^ 8 := by
+  have byte := held (offset + k) (by simp only [capturedAbi]; omega)
+  rw [Nat.add_assoc, byte, read_toNat]
+  have := (L.kernarg offset).isLt
+  have := (L.kernarg (offset + 1)).isLt
+  have := (L.kernarg (offset + 2)).isLt
+  have := (L.kernarg (offset + 3)).isLt
+  interval_cases k <;> try simp only [Nat.add_zero]
+  all_goals omega
+
+theorem arguments_held (held : L.KernargIn capturedAbi before) (exact : (BitVec.ofNat 64 L.kernargBase).toNat =
+    L.kernargBase) : (argsOf L).Passed capturedKernargs (BitVec.ofNat 64 L.kernargBase) before := by
+  have pointer (offset : ℕ) (inside : offset + 8 ≤ 80) (k : ℕ) (small : k < 8) :
+      (before (L.kernargBase + offset + k)).toNat =
+        (L.kernarg.read (offset + 4) ++ L.kernarg.read offset).toNat / 2 ^ (8 * k) % 2 ^ 8 := by
+    rw [BitVec.toNat_append, ← Nat.shiftLeft_add_eq_or_of_lt (L.kernarg.read offset).isLt,
+      Nat.shiftLeft_eq]
+    have := (L.kernarg.read offset).isLt
+    by_cases low : k < 4
+    · rw [kernarg_byte held (by omega) low]
+      interval_cases k <;> omega
+    · obtain ⟨j, rfl⟩ := Nat.exists_eq_add_of_le (Nat.le_of_not_lt low)
+      rw [show L.kernargBase + offset + (4 + j) = L.kernargBase + (offset + 4) + j by omega,
+        kernarg_byte held (by omega) (by omega)]
+      have : j < 4 := by omega
+      interval_cases j <;> omega
+  simp only [Args.Passed, Args.fields, argsOf, capturedKernargs, List.zip_cons_cons, List.zip_nil_left,
+    List.forall_mem_cons, exact]
+  refine ⟨pointer 0 (by omega), pointer 8 (by omega), pointer 16 (by omega), ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    ?_, ?_, fun _ member => nomatch member⟩ <;>
+    exact fun k small => kernarg_byte held (by omega) small
 
 /-- The dispatch of the source's launch is the one the statement about the code uses, up to
 registers and bytes the kernel's ABI does not give. -/
@@ -220,14 +249,14 @@ theorem starts_of (legal : L.Legal capturedAbi) (group : L.groupSize = ⟨512, 1
     exact Nat.mod_eq_of_lt (by simp only [capturedAbi] at space; omega)
   refine ⟨rfl, ?_⟩
   obtain rfl := starts.global
-  have words (firmware : Firmware) : capturedAbi.userWords (dispatch groups (BitVec.ofNat 64 base)
+  have words (firmware : Firmware) : capturedAbi.userWords (dispatch 8 groups (BitVec.ofNat 64 base)
       start.global) firmware = capturedAbi.userWords ⟨groups, ⟨512, 1, 1⟩, base, kernarg, dispatchPtr,
         queuePtr, dispatchId⟩ firmware := by
-    have pointers : capturedAbi.pointerWords (dispatch groups (BitVec.ofNat 64 base) start.global) =
+    have pointers : capturedAbi.pointerWords (dispatch 8 groups (BitVec.ofNat 64 base) start.global) =
         capturedAbi.pointerWords ⟨groups, ⟨512, 1, 1⟩, base, kernarg, dispatchPtr, queuePtr,
           dispatchId⟩ := by
       simp only [Abi.pointerWords, dispatch, exact, capturedAbi, Bool.false_eq_true, ite_false]
-    have preloaded : capturedAbi.preloadWords (dispatch groups (BitVec.ofNat 64 base) start.global) =
+    have preloaded : capturedAbi.preloadWords (dispatch 8 groups (BitVec.ofNat 64 base) start.global) =
         capturedAbi.preloadWords ⟨groups, ⟨512, 1, 1⟩, base, kernarg, dispatchPtr, queuePtr,
           dispatchId⟩ := by
       refine List.map_congr_left fun k member => ?_
@@ -346,7 +375,7 @@ theorem places_eq {sizes : Sizes} (host : Host L sizes) (t : Row L.groups)
 
 theorem code_pre {sizes : Sizes} (pre : (memSpec 𝕜).pre 𝕜 L before) (host : Host L sizes)
     (places : Places L sizes capturedAbi) :
-    Pre (argsOf L) L.groups (BitVec.ofNat 64 L.kernargBase) before := by
+    Pre capturedKernargs (argsOf L) L.groups (BitVec.ofNat 64 L.kernargBase) before := by
   have space : L.kernargBase + 80 ≤ 2 ^ 64 := pre.legal.addressable
   have exact : (BitVec.ofNat 64 L.kernargBase).toNat = L.kernargBase := by
     rw [BitVec.toNat_ofNat]
@@ -365,7 +394,7 @@ theorem code_pre {sizes : Sizes} (pre : (memSpec 𝕜).pre 𝕜 L before) (host 
         (b : ℕ) = t.batch ∧ (h : ℕ) = t.head ∧ (m : ℕ) = t.query :=
     have ⟨b, h, m⟩ := active_row host t active
     ⟨⟨_, b⟩, ⟨_, h⟩, ⟨_, m⟩, rfl, rfl, rfl⟩
-  refine ⟨fun k small => by rw [exact]; exact arguments_held pre.kernarg k small, by omega, ?_,
+  refine ⟨arguments_held pre.kernarg exact, by omega, ?_,
     host.pointers, ⟨?_, ?_, ?_⟩, fun t active => ?_, fun t active => ?_,
     fun t active => (row_bounds host t active).2.2, fun t u activeT activeU same => ?_, ?_⟩
   · have rows := host.rows
@@ -472,7 +501,7 @@ theorem delta_close {sizes : Sizes} {state : Unit}
     (sameB : (t.batch : ℕ) = b) (sameH : (t.head : ℕ) = h) (sameM : (t.query : ℕ) = m) :
     ∃ result : ℚ, F32.number? (deltaValue (argsOf L) before t) = some result ∧
       |(result : 𝕜) - ∑ d, input.Out b h m d * input.DO b h m d| ≤
-        ((1 / 2 ^ 20 : ℚ) : 𝕜) * |(∑ d, |input.Out b h m d * input.DO b h m d| : 𝕜)| +
+        ((9 / 2 ^ 24 : ℚ) : 𝕜) * |(∑ d, |input.Out b h m d * input.DO b h m d| : 𝕜)| +
           ((1 / 2 ^ 142 : ℚ) : 𝕜) := by
   obtain ⟨⟨outSmall, dOutSmall⟩, outHeld, dOutHeld, host⟩ := holds_iff.mp held
   obtain ⟨outPlace, dOutPlace, -⟩ := places_eq host t active
@@ -711,10 +740,16 @@ theorem vars_fit : VarsFit := by
   intro target
   cases target <;> decide
 
+/-- The offsets of the captured arguments give the bound names of `vars`. -/
+theorem memSpecAt_captured (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] :
+    memSpecAt 𝕜 capturedKernargs capturedAbi 8 = memSpec 𝕜 := rfl
+
 theorem correct_suffices : CorrectSuffices := by
-  intro 𝕜 _ _ _ target words descriptor abi ⟨entries, abi', decoded, launch, runs⟩
+  intro target words descriptor abi ⟨entries, abi', decoded, launch, _, runs⟩ 𝕜 _ _ _
   obtain rfl : abi' = capturedAbi := Except.ok.inj (launch.symm.trans abi)
-  refine ⟨entries, decoded, supported, ?_, ?_⟩
+  refine ⟨entries, capturedAbi, decoded, launch, ?_⟩
+  rw [memSpecAt_captured]
+  refine ⟨supported, ?_, ?_⟩
   · obtain ⟨L, before, pre, -⟩ := launch_exists 𝕜
     exact ⟨L, before, pre⟩
   intro firmware L before pre waves start starts
@@ -727,7 +762,7 @@ theorem correct_suffices : CorrectSuffices := by
   obtain ⟨final, bound, correct, values, unchanged⟩ := (runs firmware).2.2 L.groups (argsOf L) _ start
     launched (global ▸ code_pre pre host places)
   rw [global] at values unchanged
-  refine ⟨final, bound, correct_mono (small := access (argsOf L) L.groups (BitVec.ofNat 64 L.kernargBase))
+  refine ⟨final, bound, correct_mono (small := access 256 (argsOf L) L.groups (BitVec.ofNat 64 L.kernargBase))
     (large := (memSpec 𝕜).access 𝕜 L before) (readable_of held (by omega)) (writable_of held) le_rfl
     correct, ?_, fun byte outside => unchanged byte fun written => outside (writable_of held byte written)⟩
   intro sizes' state' input' held'
