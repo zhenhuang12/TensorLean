@@ -138,6 +138,61 @@ theorem loop_from {entry head : SymPoint} {env : Nat → Env} {ops : Nat → Lis
     rw [List.range_succ, List.flatMap_append]
     simpa using (ih fun k low high => body k low (by omega)).trans (body (n + 1) (by omega) (by omega))
 
+/-- A loop with any exit test. `again` is a pass that returns to the head and `exit` a pass that leaves.
+The first pass starts at `entry`, where other operations may be outstanding than at the head. The events
+include the decided branches, so `holdsAgain` and `holdsExit` say that the test succeeds in the first `n`
+passes and fails in the next one. -/
+theorem tested {env : Env} {code : Code} (of : code.Of program) (memory : env.Matches P g)
+    {stops readbacks : List Nat} {steps pc : Nat} {pathAgain pathExit : List Bool} {entry next : SymPoint}
+    {again exit firstAgain firstExit : SymPoint × List Event}
+    (active : entry.finished = false)
+    (ranAgain : run code stops steps pathAgain { regs := .launch [], pc } readbacks = .ok again)
+    (ranExit : run code stops steps pathExit { regs := .launch [], pc } readbacks = .ok exit)
+    (ranFirstAgain : run code stops steps pathAgain entry readbacks = .ok firstAgain)
+    (ranFirstExit : run code stops steps pathExit entry readbacks = .ok firstExit)
+    (sameAgain : SameRun firstAgain again) (sameExit : SameRun firstExit exit)
+    (ok : again.1.continuesAt { regs := .launch [], pc } = true)
+    (okFirst : firstAgain.1.continuesAt { regs := .launch [], pc } = true)
+    (nextPlain : next.regs = .launch []) (leaves : exit.1.continuesAt next = true)
+    (leavesFirst : firstExit.1.continuesAt next = true) (n : Nat)
+    (holdsAgain : ∀ k < n, ∀ event ∈ again.2,
+      event.Holds P access g i (again.1.iterate env k) again.1.regs.graph)
+    (holdsExit : ∀ event ∈ exit.2,
+      event.Holds P access g i (again.1.iterate env n) exit.1.regs.graph) :
+    Reaches P program access g i entry env
+      ((List.range n).flatMap (fun k =>
+          operations (again.1.iterate env k) again.1.regs.graph again.2) ++
+        operations (again.1.iterate env n) exit.1.regs.graph exit.2)
+      next (exit.1.after (again.1.iterate env n)) := by
+  obtain ⟨again, eventsAgain⟩ := again
+  obtain ⟨exit, eventsExit⟩ := exit
+  obtain ⟨firstAgain, _⟩ := firstAgain
+  obtain ⟨firstExit, _⟩ := firstExit
+  obtain ⟨regsAgain, intervalAgain, eventsSame⟩ := sameAgain
+  obtain ⟨regsExit, intervalExit, eventsSame'⟩ := sameExit
+  dsimp only at *
+  subst eventsSame eventsSame'
+  have sameAfter (env : Env) : firstAgain.after env = again.after env := by
+    simp only [SymPoint.after, regsAgain, intervalAgain]
+  have sameAfterExit (env : Env) : firstExit.after env = exit.after env := by
+    simp only [SymPoint.after, regsExit, intervalExit]
+  have plainNext (env : Env) : next.regs.Describes env env.regs := nextPlain ▸ launch_values env
+  cases n with
+  | zero =>
+    have all := segment (head := next) of memory ranFirstExit active (regsExit ▸ holdsExit) leavesFirst
+      (plainNext _)
+    rw [sameAfterExit, regsExit] at all
+    simpa only [SymPoint.iterate, List.range_zero, List.flatMap_nil, List.nil_append] using all
+  | succ n =>
+    have first := segment (head := { regs := .launch [], pc }) of memory ranFirstAgain active
+      (regsAgain ▸ holdsAgain 0 (by omega)) okFirst (launch_values _)
+    rw [sameAfter, regsAgain] at first
+    have back := loop_from (env := again.iterate env)
+      (ops := fun k => operations (again.iterate env k) again.regs.graph _) n first
+      fun k _ lt => segment of (memory.iterate again k) ranAgain rfl (holdsAgain k lt) ok (launch_values _)
+    exact back.trans (segment (head := next) of (memory.iterate again _) ranExit rfl holdsExit leaves
+      (plainNext _))
+
 /-- A loop that ends with `s_cmp_lg_u32` of its counter and a conditional branch back. `again` is a pass
 that returns to the head and `exit` a pass that leaves. The first pass starts at `entry`, where other
 operations may be outstanding than at the head. The number of passes follows from the registers at the
@@ -169,44 +224,16 @@ theorem counted {env : Env} {code : Code} (of : code.Of program) (memory : env.M
         operations (again.1.iterate env (trips env counter bound)) exit.1.regs.graph exit.2)
       next (exit.1.after (again.1.iterate env (trips env counter bound))) := by
   intro x start
-  obtain ⟨again, eventsAgain⟩ := again
-  obtain ⟨exit, eventsExit⟩ := exit
-  obtain ⟨firstAgain, _⟩ := firstAgain
-  obtain ⟨firstExit, _⟩ := firstExit
-  obtain ⟨regsAgain, intervalAgain, eventsSame⟩ := sameAgain
-  obtain ⟨regsExit, intervalExit, eventsSame'⟩ := sameExit
-  dsimp only at *
-  subst eventsSame eventsSame'
-  have wf : again.regs.graph.Wf := regsAgain ▸
+  have wf : again.1.regs.graph.Wf := sameAgain.1 ▸
     (run_le access i of memory steps start active ranFirstAgain).2.2.choose_spec.regs.wf
-  have wfExit : exit.regs.graph.Wf := regsExit ▸
+  have wfExit : exit.1.regs.graph.Wf := sameExit.1 ▸
     (run_le access i of memory steps start active ranFirstExit).2.2.choose_spec.regs.wf
-  have sameAfter (env : Env) : firstAgain.after env = again.after env := by
-    simp only [SymPoint.after, regsAgain, intervalAgain]
-  have sameAfterExit (env : Env) : firstExit.after env = exit.after env := by
-    simp only [SymPoint.after, regsExit, intervalExit]
-  have events (k : Nat) (lt : k < trips env counter bound) := decided_holds wf testAgain
-    ((test_iff wf counts env lt.le).trans (by simpa using lt)) (holdsAgain k lt)
-  have eventsExit := decided_holds wfExit testExit
-    ((test_iff wf counts env (Nat.le_refl _)).trans (by simp)) holdsExit
-  have plainNext (env : Env) : next.regs.Describes env env.regs := nextPlain ▸ launch_values env
-  generalize trips env counter bound = n at *
-  cases n with
-  | zero =>
-    have all := segment (head := next) of memory ranFirstExit active (regsExit ▸ eventsExit) leavesFirst
-      (plainNext _)
-    rw [sameAfterExit, regsExit] at all
-    simp only [SymPoint.iterate, List.range_zero, List.flatMap_nil, List.nil_append]
-    exact all x start
-  | succ n =>
-    have first := segment (head := { regs := .launch [], pc }) of memory ranFirstAgain active
-      (regsAgain ▸ events 0 (by omega)) okFirst (launch_values _)
-    rw [sameAfter, regsAgain] at first
-    have back := loop_from (env := again.iterate env)
-      (ops := fun k => operations (again.iterate env k) again.regs.graph _) n first
-      fun k _ lt => segment of (memory.iterate again k) ranAgain rfl (events k lt) ok (launch_values _)
-    exact back.trans (segment (head := next) of (memory.iterate again _) ranExit rfl eventsExit leaves
-      (plainNext _)) x start
+  exact tested of memory active ranAgain ranExit ranFirstAgain ranFirstExit sameAgain sameExit ok okFirst
+    nextPlain leaves leavesFirst (trips env counter bound)
+    (fun k lt => decided_holds wf testAgain
+      ((test_iff wf counts env lt.le).trans (by simpa using lt)) (holdsAgain k lt))
+    (decided_holds wfExit testExit
+      ((test_iff wf counts env (Nat.le_refl _)).trans (by simp)) holdsExit) x start
 
 /-- A loop in the body of a loop. Pass `k` of the outer loop enters the inner head, goes `inner k` times
 around the inner loop and returns to the outer head. The inner count may depend on the pass. -/
