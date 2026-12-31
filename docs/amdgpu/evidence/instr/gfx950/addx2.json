@@ -1,0 +1,15 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "addx2"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "HalfSumsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.HalfSumsExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Addx2.half_sums_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx950.json"
+}

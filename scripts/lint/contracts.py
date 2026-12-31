@@ -36,6 +36,8 @@ class Contract:
     module: str
     checks: dict[str, Check | Skip]
     capture_sha256: str | None = None
+    # Cases of the device report that the evidence must cite.
+    device_cases: tuple[str, ...] = ()
 
 
 def split_parts(name):
@@ -283,6 +285,104 @@ TARGET_CODES = {
     "Bf8NonFiniteExpected": "bf8_non_finite_expected",
 }
 
+# PTX instructions: the statements about their AMD sequences, and the cases of the device
+# report that run the instructions of these sequences.
+INSTRUCTIONS = {
+    "cvtaToGlobal": (
+        {"MovExpected": "AMDGPU/Lowering/Instr/MoveSpec.lean"},
+        ("s_vmov",),
+    ),
+    "cvtaParam": ({"MovExpected": "AMDGPU/Lowering/Instr/MoveSpec.lean"}, ("s_vmov",)),
+    "cvtaToShared": (
+        {"CvtaToSharedExpected": "AMDGPU/Lowering/Instr/MoveSpec.lean"},
+        ("flat_lds",),
+    ),
+    "mov": (
+        {
+            "MovExpected": "AMDGPU/Lowering/Instr/MoveSpec.lean",
+            "PredicateExpected": "AMDGPU/Lowering/Instr/IntegerRowsSpec.lean",
+            "PredicateConstantExpected": "AMDGPU/Lowering/Instr/IntegerRowsSpec.lean",
+        },
+        (
+            "s_vmov",
+            "v_mov_literal",
+            "s_and_b64",
+            "s_andn2_b64",
+            "s_or_b64",
+        ),
+    ),
+    "pack": (
+        {
+            "PackExpected": "AMDGPU/Lowering/Instr/MoveSpec.lean",
+            "MovExpected": "AMDGPU/Lowering/Instr/MoveSpec.lean",
+        },
+        (
+            "v_and_b32",
+            "v_lshlrev_b32",
+            "v_or_b32",
+        ),
+    ),
+    "unpack": (
+        {
+            "UnpackExpected": "AMDGPU/Lowering/Instr/MoveSpec.lean",
+            "MovExpected": "AMDGPU/Lowering/Instr/MoveSpec.lean",
+        },
+        (
+            "v_and_b32",
+            "v_lshrrev_b32",
+        ),
+    ),
+    "lop3": (
+        {"TableExpected": "AMDGPU/Lowering/Instr/IntegerRowsSpec.lean"},
+        ("v_bfi_b32",),
+    ),
+    "prmt": (
+        {"PermuteBytesExpected": "AMDGPU/Lowering/Instr/FieldRowsSpec.lean"},
+        (
+            "v_perm_b32",
+            "v_perm_b32_codes",
+        ),
+    ),
+    "addx2": (
+        {"HalfSumsExpected": "AMDGPU/Lowering/Instr/IntegerRowsSpec.lean"},
+        (
+            "v_pk_add_u16",
+            "v_pk_sub_u16",
+        ),
+    ),
+    "shf": (
+        {"FunnelShiftExpected": "AMDGPU/Lowering/Instr/IntegerRowsSpec.lean"},
+        (
+            "v_alignbit_b32",
+            "v_alignbit_b32_small",
+        ),
+    ),
+    "pbin": (
+        {"PredicateExpected": "AMDGPU/Lowering/Instr/IntegerRowsSpec.lean"},
+        (
+            "s_and_b64",
+            "s_or_b64",
+            "s_xor_b64",
+            "s_andn2_b64",
+        ),
+    ),
+    "pnot": (
+        {"PredicateExpected": "AMDGPU/Lowering/Instr/IntegerRowsSpec.lean"},
+        (
+            "s_xor_b64",
+            "s_andn2_b64",
+        ),
+    ),
+    "ret": (
+        {
+            "ReturnEverywhereExpected": "AMDGPU/Lowering/Instr/RegisteredSpec.lean",
+            "GuardLanesExpected": "AMDGPU/Lowering/Instr/ControlRowsSpec.lean",
+            "EndLanesExpected": "AMDGPU/Lowering/Instr/DivergeSpec.lean",
+        },
+        (),
+    ),
+}
+
 
 def checks(module, namespace, theorems, proved_in=None):
     return {
@@ -348,6 +448,21 @@ for numerics_target in ("gfx950", "gfx942"):
         )
         | checks(f"{numerics_folder}TargetFormats", numerics_namespace, TARGET_CODES),
     )
+
+for row, (row_statements, row_cases) in INSTRUCTIONS.items():
+    row_namespace = f"AMDGPU.Lowering.Rows.{row[0].upper()}{row[1:]}"
+    row_checks = {
+        statement: Check(
+            module,
+            f"AMDGPU.Lowering.Rows.{statement}",
+            f"{row_namespace}.{re.sub(r'(?<!^)(?=[A-Z])', '_', statement).lower()}",
+        )
+        for statement, module in row_statements.items()
+    }
+    for row_target in ("gfx950", "gfx942"):
+        CONTRACTS[row_target, row] = Contract(
+            "AMDGPU/Lowering/Instr/Registered.lean", row_checks, None, row_cases
+        )
 
 
 def contracts_for(target, source):

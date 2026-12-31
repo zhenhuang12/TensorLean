@@ -65,13 +65,11 @@ SET_UP = "; ".join(
         "s_mov_b64 exec, s[52:53]", "s_nop 15",
     ]
 )  # fmt: skip
-FINISH = "; ".join(
-    [
-        "s_nop 15", "s_mov_b64 exec, s[96:97]", "s_nop 15", "s_waitcnt vmcnt(0) lgkmcnt(0)",
-        "v_cndmask_b32 v50, 0, 1, s[54:55]", "v_cndmask_b32 v51, 0, 1, s[92:93]",
-        "global_store_dwordx4 %8, v[48:51], off", "s_waitcnt vmcnt(0)",
-    ]
-)  # fmt: skip
+FINISH = (
+    "s_nop 15; s_mov_b64 exec, s[96:97]; s_nop 15; s_waitcnt vmcnt(0) lgkmcnt(0); "
+    "v_cndmask_b32 v50, 0, 1, s[54:55]; v_cndmask_b32 v51, 0, 1, s[92:93]; "
+    "global_store_dwordx4 %8, v[48:51], off; s_waitcnt vmcnt(0)"
+)
 
 
 def statement(code):
