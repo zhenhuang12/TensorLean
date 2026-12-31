@@ -42,6 +42,8 @@ theorem bound_expected : BoundExpected := by
 
 theorem tiled_descriptor_expected : TiledDescriptorExpected := rfl
 
+theorem shared_descriptor_expected : SharedDescriptorExpected := rfl
+
 theorem supported_expected : SupportedExpected :=
   fun _ 𝕜 _ _ _ sizes => AttnFwd.supported_expected 𝕜 sizes
 

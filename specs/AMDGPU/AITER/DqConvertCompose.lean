@@ -20,13 +20,16 @@ variable {B H D : ℕ} {seqlen_q : Fin B → ℕ}
 /-- FA2's input for a call that AITER gives to `dq_convert`: one split of unscaled sums, and `c`. -/
 abbrev Unscaled (B H D : ℕ) (seqlen_q : Fin B → ℕ) := flash_bwd_convert_dq_kernel_In ℝ 1 B H D seqlen_q
 
+/-- A number for every element of dQ. -/
+abbrev Elements (B H D : ℕ) (seqlen_q : Fin B → ℕ) := (b : Fin B) → Fin (seqlen_q b) → Fin H → Fin D → ℝ
+
 /-- The gradient kernel's obligation. Its accumulator lies at `accumulator` in AITER's layout, which
-`dq_convert` reads. Every element is a number within `error` of `c` times the unscaled sum. -/
+`dq_convert` reads. Every element is a number within its `error` of `c` times the unscaled sum. -/
 def GradientLeaves (x : Input) (input : Unscaled B H D seqlen_q) (accumulator : ℕ)
-    (error : ℝ) (memory : Memory) : Prop :=
+    (error : Elements B H D seqlen_q) (memory : Memory) : Prop :=
   ∀ (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin H) (d : Fin D),
     ∃ held : ℚ, F32.number? (memory.read (accumulator + x.loadExact b h i + 4 * d)) = some held ∧
-      |(held : ℝ) - input.scale_softmax_rp_dropout * input.dq_accum 0 b i h d| ≤ error
+      |(held : ℝ) - input.scale_softmax_rp_dropout * input.dq_accum 0 b i h d| ≤ error b i h d
 
 /-- One rounding to BF16, to either neighbour at a tie: half a unit of its 8-bit significand. The mode of the
 kernel makes a denormal operand zero, which loses less than the smallest normal number. That is more than
@@ -46,7 +49,7 @@ def ConvertsTo (x : Input) (B H D : ℕ) (seqlen_q : Fin B → ℕ) (accumulator
 /-- Then dQ is what FA2's specification computes, up to the two errors. -/
 def ComposeExpected : Prop :=
   ∀ (B H D : ℕ) (seqlen_q : Fin B → ℕ) (x : Input) (input : Unscaled B H D seqlen_q)
-    (accumulator dq : ℕ) (error : ℝ) (before after : Memory),
+    (accumulator dq : ℕ) (error : Elements B H D seqlen_q) (before after : Memory),
     GradientLeaves x input accumulator error before →
     ConvertsTo x B H D seqlen_q accumulator dq before after →
     ∀ (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin H) (d : Fin D),
@@ -54,7 +57,7 @@ def ComposeExpected : Prop :=
       ∃ result : ℚ,
         F32.number? (F32.ofBf16 (after (dq + x.storeExact b h i + 2 * d + 1) ++
           after (dq + x.storeExact b h i + 2 * d))) = some result ∧
-        |(result : ℝ) - expected| ≤ error + roundingError (|expected| + error)
+        |(result : ℝ) - expected| ≤ error b i h d + roundingError (|expected| + error b i h d)
 
 theorem compose_expected : ComposeExpected := by
   intro B H D seqlen_q x input accumulator dq error before after gradient converts b i h d expected
@@ -65,14 +68,14 @@ theorem compose_expected : ComposeExpected := by
     simpa using this
   rw [← value] at close
   refine ⟨result, stored, ?_⟩
-  have size : |(held : ℝ)| ≤ |expected| + error := by
+  have size : |(held : ℝ)| ≤ |expected| + error b i h d := by
     have := abs_sub_abs_le_abs_sub (held : ℝ) expected
     linarith
-  have positive : 0 ≤ |expected| + error := (abs_nonneg _).trans size
+  have positive : 0 ≤ |expected| + error b i h d := (abs_nonneg _).trans size
   have total := abs_sub_le (result : ℝ) held expected
   unfold roundingError at rounded ⊢
   rw [abs_of_nonneg positive]
-  have : |(held : ℝ)| / 2 ^ 8 ≤ (|expected| + error) / 2 ^ 8 := by gcongr
+  have : |(held : ℝ)| / 2 ^ 8 ≤ (|expected| + error b i h d) / 2 ^ 8 := by gcongr
   linarith
 
 end AMDGPU.AITER.DqConvert

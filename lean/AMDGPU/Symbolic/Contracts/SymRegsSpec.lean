@@ -47,12 +47,14 @@ def Rejected : Instr → Prop
     Unplaced address
   | .atomic op result address _ _ => result ≠ none ∨ op.rmw? = none ∨ Unplaced address
   | .lshlAdd64 _ _ shift _ => 64 ≤ shift
+  -- The decoder has not found the mode of the instructions that follow, and the machine faults.
+  | .setMode _ _ _ resolved => resolved = false
   -- The machine has these, the symbolic run does not yet.
-  | .saveexec .. | .setMode .. | .flush .. | .flushPacked ..
-  | .flushScale .. | .flushFmas .. | .sdwa .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
+  | .saveexec .. | .flush .. | .flushPacked ..
+  | .flushScale .. | .flushFmas .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
   | .madConst ..
   | .f64 .. | .f64Scale .. | .f64Fmas .. | .cvtF32F64 .. | .cvtF64F32 .. | .vcmpLtF64 .. | .ldsLoad ..
-  | .matrixScaled .. | .packFp8 .. | .unpackFp8 .. | .dsReadTr8 .. | .wideAtomic .. => True
+  | .matrixScaled .. | .unpackFp8 .. | .dsReadTr8 .. | .wideAtomic .. => True
   | _ => False
 
 /-- Every other instruction has a symbolic effect. -/

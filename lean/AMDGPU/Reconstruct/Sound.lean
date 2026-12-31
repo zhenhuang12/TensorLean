@@ -18,30 +18,29 @@ theorem Inv.no_fault [Fintype Group] (V : P.ValidWith C program access start pat
   have move := V.moves g i _ (running_lt V w running)
   have status := w.status
   rw [running] at status
-  have sub := subset_outstanding w.vm w.lgkm.sub
   have quiet : ∀ {instr : Instr},
-      (∀ op ∈ (path.point g i (n g i)).vm ++ (path.point g i (n g i)).lgkm,
-        op.hazard instr = false) →
-      ¬∃ op ∈ (m.wave g i).outstanding, op.hazard instr = true := by
-    rintro instr clear ⟨op, member, hazard⟩
-    rw [clear op (sub.subset member)] at hazard
-    cases hazard
+      (path.point g i (n g i)).Quiet instr → ¬(m.wave g i).Blocked instr := by
+    rintro instr quiet (⟨op, member, hazard⟩ | ⟨op, member, hazard⟩)
+    · rw [quiet.vm op (w.vm.subset member)] at hazard
+      cases hazard
+    · rw [quiet.lgkm op (w.lgkm.sub.subset member)] at hazard
+      cases hazard
   have fetched : ∀ {instr size}, program (path.point g i (n g i)).pc = some (instr, size) →
       program (m.wave g i).pc = some (instr, size) := by
     intro _ _ h; rw [status.1]; exact h
   generalize path.point g i (n g i + 1) = y at move
   cases move with
   | regs _ fetch clear effect | wait _ fetch clear effect | exit _ fetch clear effect =>
-    simp only [fetched fetch, w.effect_eq running clear, effect, or_false] at fault
-    exact quiet clear fault
-  | memory _ fetch clear effect holds =>
-    simp only [fetched fetch, w.effect_eq running clear, effect] at fault
-    exact fault.elim (quiet clear) (· holds.allowed)
+    simp only [fetched fetch, w.effect_eq running (.of_clear clear), effect, or_false] at fault
+    exact quiet (.of_clear clear) fault
+  | memory _ fetch free effect holds =>
+    simp only [fetched fetch, w.effect_eq running free, effect] at fault
+    exact fault.elim (quiet free) (· holds.allowed)
   | @barrier instr _ _ fetch effect =>
     have clear : ∀ op ∈ (path.point g i (n g i)).vm ++ (path.point g i (n g i)).lgkm,
         op.hazard instr = false := fun op _ => barrier_no_hazard effect op
-    simp only [fetched fetch, w.effect_eq running clear, effect, or_false] at fault
-    exact quiet clear fault
+    simp only [fetched fetch, w.effect_eq running (.of_clear clear), effect, or_false] at fault
+    exact quiet (.of_clear clear) fault
 
 /-- What an outstanding operation changes: an owned byte or a shared cell by a store, or an
 accumulated word by the atomic operation the plan has for it. -/
@@ -49,26 +48,26 @@ theorem Inv.writes [Fintype Group] (V : P.ValidWith C program access start path)
     {m : Machine Group waves} (inv : Inv P C path interval n m) {g i op}
     (member : op ∈ (m.wave g i).outstanding) {space byte} (writes : op.WritesAt space byte) :
     (P.Single C space byte ∧ P.Owned g i (interval g) space byte) ∨
-      (¬P.Plain space byte ∧ op.isAtomic = true) ∨
+      (¬P.Single C space byte ∧ C.cell byte = none ∧ op.isAtomic = true) ∨
       space = .global ∧ ∃ entry ∈ op.stores .global, entry.1 ≤ byte ∧ byte < entry.1 + op.size ∧
         C.Takes (g, i) op.size entry := by
   have w := inv.wave g i
   have holds := w.holds V member
-  cases atomic : op.isLate with
+  cases atomic : op.isAtomic with
   | false =>
-    obtain ⟨entry, stored, low, high⟩ := writes
-    rw [(Pending.plain_land atomic).2] at stored
+    obtain ⟨entry, stored, low, high⟩ :=
+      (Pending.storesAt_puts P.globalEnd).mp (Pending.writes_stores atomic writes)
     rcases V.stored w.bound (V.outstanding_issued g i _ w.bound op
       ((subset_outstanding w.vm w.lgkm.sub).subset member)) holds stored low high with
       own | ⟨rfl, takes⟩
     · exact .inl own
-    · exact .inr (.inr ⟨rfl, entry, stored, low, high, takes⟩)
+    · exact .inr (.inr ⟨rfl, entry, Pending.puts_global _ ▸ stored, low, high, takes⟩)
   | true =>
-    refine .inr (.inl ⟨holds.not_plain atomic writes, ?_⟩)
-    cases op with
-    | rmw | lanewise => rfl
-    | fill => exact absurd rfl (holds.updates rfl).1
-    | _ => cases atomic
+    refine .inr (.inl ⟨holds.not_single atomic writes, ?_, rfl⟩)
+    by_contra cell
+    obtain ⟨-, plain | solo⟩ := holds.atomic_writes atomic writes
+    · exact plain (V.cells_apart byte cell).2
+    · exact cell (V.solo_apart byte (by rw [solo]; simp)).2.2
 
 /-- Conflicting operations of two waves store to one shared cell. -/
 theorem Inv.races [Fintype Group] (V : P.ValidWith C program access start path) {interval n}
@@ -84,11 +83,15 @@ theorem Inv.races [Fintype Group] (V : P.ValidWith C program access start path) 
     have := takes.1 (byte - entry.1) (by omega)
     rwa [Nat.add_sub_cancel' low] at this
   -- What the other wave reads has one writer, and what it writes is told by `Inv.writes`.
-  have reads : b.ReadsAt space byte → P.Single C space byte := by
-    rintro ⟨entry, read, rfl, low, high⟩
-    have := ((inv.wave h j).reads b hb entry read (byte - entry.2) (by omega)).1
+  have reads : b.isAtomic = false → b.ReadsAt space byte → P.Single C space byte := by
+    rintro plain ⟨entry, read, rfl, low, high⟩
+    have := ((inv.wave h j).reads b hb plain entry read (byte - entry.2) (by omega)).1
     rwa [Nat.add_sub_cancel' low] at this
-  rcases inv.writes V ha writes with ⟨single, ownA⟩ | ⟨accumulated, atomic⟩ |
+  replace other : (b.isAtomic = false ∧ b.ReadsAt space byte) ∨ b.WritesAt space byte := by
+    cases kind : b.isAtomic with
+    | false => exact other.imp_left (⟨rfl, ·⟩)
+    | true => exact .inr (other.elim (Pending.atomic_reads kind) id)
+  rcases inv.writes V ha writes with ⟨single, ownA⟩ | ⟨accumulated, alone, atomic⟩ |
     ⟨rfl, x, storedA, lowA, highA, takesA⟩
   · -- The second wave cannot own the byte too.
     exfalso
@@ -99,8 +102,8 @@ theorem Inv.races [Fintype Group] (V : P.ValidWith C program access start path) 
       | lds =>
         cases shared rfl
         exact different (congrArg (Prod.mk g) (Option.some.inj (ownA.symm.trans ownB)))
-    rcases other with ⟨entry', read, rfl, low', high'⟩ | writes'
-    · obtain ⟨-, fixed⟩ := (inv.wave h j).reads b hb entry' read (byte - entry'.2) (by omega)
+    rcases other with ⟨plain, entry', read, rfl, low', high'⟩ | writes'
+    · obtain ⟨-, fixed⟩ := (inv.wave h j).reads b hb plain entry' read (byte - entry'.2) (by omega)
       rw [Nat.add_sub_cancel' low'] at fixed
       rcases fixed with (⟨free, -⟩ | ⟨-, ownB, -⟩) | ⟨lds, ownB, -⟩
       · generalize entry'.1 = space at *
@@ -114,23 +117,34 @@ theorem Inv.races [Fintype Group] (V : P.ValidWith C program access start path) 
     · rcases inv.writes V hb writes' with ⟨-, own⟩ | ⟨accumulated, -⟩ |
         ⟨rfl, y, -, low, high, takes⟩
       · exact alone own
-      · exact accumulated single.plain
+      · exact accumulated single
       · exact takes.not_single low high single
   · exfalso
     rcases other with read | writes'
-    · exact accumulated (reads read).plain
-    · rcases inv.writes V hb writes' with ⟨single, -⟩ | ⟨-, atomic'⟩ | ⟨rfl, y, -, low, high, takes⟩
-      · exact accumulated single.plain
+    · exact accumulated (reads read.1 read.2)
+    · rcases inv.writes V hb writes' with ⟨single, -⟩ | ⟨-, -, atomic'⟩ |
+        ⟨rfl, y, -, low, high, takes⟩
+      · exact accumulated single
       · exact mixed ⟨atomic, atomic'⟩
-      · exact accumulated (V.cells_apart byte (by rw [cell takes low high]; simp)).2
+      · exact Option.some_ne_none _ ((cell takes low high).symm.trans alone)
   · have here := cell takesA lowA highA
-    have silent : ¬b.ReadsAt .global byte := fun read =>
-      takesA.not_single lowA highA (reads read)
+    have silent : ¬b.ReadsAt .global byte := fun read => by
+      cases kind : b.isAtomic with
+      | false => exact takesA.not_single lowA highA (reads kind read)
+      | true =>
+        rcases inv.writes V hb (Pending.atomic_reads kind read) with ⟨single, -⟩ | ⟨-, alone, -⟩ |
+          ⟨-, y, stored, -⟩
+        · exact takesA.not_single lowA highA single
+        · exact Option.some_ne_none _ (here.symm.trans alone)
+        · rw [← Pending.puts_global P.globalEnd,
+            (Pending.arrived_atomic kind (fun _ _ => P.globalEnd) .global).2] at stored
+          cases stored
     refine ⟨rfl, by rw [here]; simp, silent, x, storedA, ?_⟩
-    rcases inv.writes V hb (other.resolve_left silent) with ⟨single, -⟩ | ⟨accumulated, -⟩ |
+    rcases inv.writes V hb (other.resolve_left fun read => silent read.2) with ⟨single, -⟩ |
+      ⟨-, alone, -⟩ |
       ⟨-, y, storedB, lowB, highB, takesB⟩
     · exact absurd single (takesA.not_single lowA highA)
-    · exact absurd (V.cells_apart byte (by rw [here]; simp)).2 accumulated
+    · exact absurd (here.symm.trans alone) (Option.some_ne_none _)
     · have same := here.symm.trans (cell takesB lowB highB)
       simp only [Option.some.injEq, Prod.mk.injEq] at same
       exact ⟨y, storedB, same.1, same.2, lowA, highA⟩
@@ -166,25 +180,25 @@ theorem Inv.progress [Fintype Group] (V : P.ValidWith C program access start pat
     cases move with
     | regs _ fetch clear effect =>
       rw [← status.1] at fetch
-      exact ⟨_, .issue g j (.regs running fetch ((w.effect_eq running clear).trans effect))⟩
-    | memory _ fetch clear effect =>
+      exact ⟨_, .issue g j (.regs running fetch ((w.effect_eq running (.of_clear clear)).trans effect))⟩
+    | memory _ fetch free effect =>
       rw [← status.1] at fetch
-      exact ⟨_, .issue g j (.memory running fetch ((w.effect_eq running clear).trans effect))⟩
+      exact ⟨_, .issue g j (.memory running fetch ((w.effect_eq running free).trans effect))⟩
     | wait _ fetch clear effect =>
       rw [← status.1] at fetch
       by_cases idle : (m.wave g j).outstanding = []
-      · refine ⟨_, .issue g j (.wait running fetch ((w.effect_eq running clear).trans effect) ?_)⟩
+      · refine ⟨_, .issue g j (.wait running fetch ((w.effect_eq running (.of_clear clear)).trans effect) ?_)⟩
         simp only [Wave.outstanding, List.append_eq_nil_iff] at idle
         exact ⟨by simp [idle.1.1], by simp [idle.1.2], fun _ _ => idle.2⟩
       · exact drain g j idle
     | barrier _ fetch effect =>
       rw [← status.1] at fetch
       exact ⟨_, .issue g j (.barrier running fetch
-        ((w.effect_eq running fun op _ => barrier_no_hazard effect op).trans effect))⟩
+        ((w.effect_eq running (.of_clear fun op _ => barrier_no_hazard effect op)).trans effect))⟩
     | exit _ fetch clear effect =>
       rw [← status.1] at fetch
       by_cases idle : (m.wave g j).outstanding = []
-      · exact ⟨_, .issue g j (.exit running fetch ((w.effect_eq running clear).trans effect) idle)⟩
+      · exact ⟨_, .issue g j (.exit running fetch ((w.effect_eq running (.of_clear clear)).trans effect) idle)⟩
       · exact drain g j idle
   · -- Nobody runs, so the unfinished wave waits and its barrier opens.
     have waiting : (m.wave g i).status = .barrier := by
@@ -207,7 +221,7 @@ theorem Inv.result [Fintype Group] (V : P.ValidWith C program access start path)
     rw [← status.1] at member
     rcases w.landed .global (.inl rfl) op member with h | h
     · rw [status.2] at h; simp at h
-    · exact (h entry stored byte low high).resolve_left fun single => shared single.1.2
+    · exact (h entry stored byte low high).resolve_left fun single => shared single.1.2.1
   by_cases plain : P.Plain .global byte
   rotate_left
   · obtain ⟨kind, sum⟩ := Option.ne_none_iff_exists'.mp plain
@@ -223,9 +237,32 @@ theorem Inv.result [Fintype Group] (V : P.ValidWith C program access start path)
     have here := congrArg (wordByte · (byte % 4)) word
     simp only [Memory.wordByte_read _ _ _ (show byte % 4 < 4 by omega)] at here
     rwa [show byte / 4 * 4 + byte % 4 = byte by omega] at here
-  rcases V.global_covered byte ⟨plain, alone⟩ with same
+  by_cases single : C.solo byte = none
+  swap
+  · obtain ⟨⟨g, i⟩, owner⟩ := Option.ne_none_iff_exists'.mp single
+    have cell := inv.solo byte g i owner
+    have status := (inv.wave g i).status
+    rw [finished g i] at status
+    have landed : ∀ op ∈ (path.point g i (path.length g i)).issued, op.WritesAt .global byte →
+        m.global byte = P.globalEnd byte := fun op issued writes =>
+      (cell.lands op (by rw [status.1]; exact issued) writes).resolve_left (by simp [status.2])
+    by_cases touched : ∃ op ∈ (path.point g i (path.length g i)).issued, op.WritesAt .global byte
+    · obtain ⟨op, issued, writes⟩ := touched
+      exact landed op issued writes
+    · refine (cell.silent fun op issued writes => touched ⟨op, status.1 ▸ issued, writes⟩).trans ?_
+      rcases V.solo_covered byte single with same | ⟨h, j, op, issued, writes⟩
+      · exact same.symm
+      · -- The only wave that writes to the cell is the one the plan lists.
+        exfalso
+        have done := (inv.wave h j).status
+        rw [finished h j] at done
+        obtain ⟨_, rfl, alone⟩ := V.solo_writer (Nat.le_refl _) issued
+          (V.issued_holds h j _ (Nat.le_refl _) op issued).choose_spec writes single
+        cases (alone.owner writes).symm.trans owner
+        exact touched ⟨_, issued, writes⟩
+  rcases V.global_covered byte ⟨plain, alone, single⟩ with same
       | ⟨g, i, op, member, entry, stored, low, high⟩
-  · exact (inv.global byte ⟨plain, alone⟩).elim (·.trans same.symm) id
+  · exact (inv.global byte ⟨plain, alone, single⟩).elim (·.trans same.symm) id
   · have w := inv.wave g i
     have status := w.status
     rw [finished g i] at status

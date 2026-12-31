@@ -151,8 +151,13 @@ def Pending.land (op : Pending) (memory : Memory) (order : List (Nat × Word)) :
   | .store .. => memory.writes order
   | _ => memory.put op.size order
 
+/-- `written` without atomic operations. -/
+@[simp] def Pending.placed (space : Space) : Pending → List (Nat × Word)
+  | .fill transfer => (Pending.fill transfer).written space
+  | op => op.stores space
+
 def Pending.StoresAt (op : Pending) (space : Space) (byte : Nat) : Prop :=
-  ∃ entry ∈ op.stores space, entry.1 ≤ byte ∧ byte < entry.1 + op.size
+  ∃ entry ∈ op.placed space, entry.1 ≤ byte ∧ byte < entry.1 + op.size
 
 def Pending.WritesAt (op : Pending) (space : Space) (byte : Nat) : Prop :=
   ∃ entry ∈ op.written space, entry.1 ≤ byte ∧ byte < entry.1 + op.size
@@ -357,13 +362,29 @@ def Pending.Allowed (access : Access) (op : Pending) : Prop :=
     ∀ k < op.size, access.writable (entry.1 + k)) ∧
   (∀ entry ∈ op.written .lds, entry.1 % op.size = 0 ∧ entry.1 + op.size ≤ access.ldsBytes)
 
+/-- Whether an instruction may not be issued while this vector memory operation is outstanding. Memory
+operations of one type return in the order they were issued (CDNA3 and CDNA4 ISA, section 4.4), and a scratch
+load is a vector memory operation alone (section 10.5). So a second scratch load may write registers that an
+outstanding one will write, and its values remain. It may not read them. In `VM_CNT` a `deliver` that writes
+registers is a scratch load. -/
+def Pending.blocks (old : Pending) (instr : Instr) : Bool :=
+  match old, instr with
+  | .deliver .., .scratchLoad count dst _ =>
+    if dst + count ≤ scratchReg then old.vregs.any (instr.vreads.contains ·) else old.hazard instr
+  | _, _ => old.hazard instr
+
+/-- An outstanding operation will write a register that the instruction uses. The operations of the other queues
+complete in no fixed order with vector memory operations. -/
+def Wave.Blocked (w : Wave) (instr : Instr) : Prop :=
+  (∃ op ∈ w.vm, op.blocks instr) ∨ ∃ op ∈ w.lgkm ++ w.flat, op.hazard instr
+
 /-- The next instruction is undefined, uses a register before its load completes, faults, or
 accesses memory the launch does not allow. -/
 def Wave.Faulty (program : Program) (access : Access) (w : Wave) : Prop :=
   w.status = .running ∧ match program w.pc with
   | none => True
   | some (instr, size) =>
-    (∃ op ∈ w.outstanding, op.hazard instr) ∨
+    w.Blocked instr ∨
     match instr.effect w.regs (w.pc + size) with
     | .fault => True
     | .memory _ op => ¬op.Allowed access

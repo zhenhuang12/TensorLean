@@ -39,8 +39,8 @@ theorem meets_uses {program : Program} {w : Wave} (hit : meets program w = true)
   refine ⟨by simpa using running, ?_⟩
   split at hit
   · rename_i instr size fetch
-    obtain ⟨op, member, hazard⟩ := List.any_eq_true.mp hit
-    exact ⟨instr, size, fetch, op, member, hazard⟩
+    exact ⟨instr, size, fetch,
+      (Bool.or_eq_true_iff.mp hit).imp List.any_eq_true.mp List.any_eq_true.mp⟩
   · cases hit
 
 theorem uses_faulty {program : Program} {w : Wave} (uses : w.UsesUnfinishedLoad program)

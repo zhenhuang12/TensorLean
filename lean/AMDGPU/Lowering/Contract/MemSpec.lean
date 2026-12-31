@@ -630,7 +630,7 @@ theorem exit_correct {Group : Type} [DecidableEq Group] [Fintype Group] {waves :
     | step _ step previous => exact (previous.step step).1
   refine ⟨?_, ?_, ?_, ?_, fun m reachable _ => (reached m reachable).global⟩
   · rintro m reachable g i ⟨-, fault⟩
-    simp [exitProgram, Wave.outstanding, (reached m reachable).idle g i, Instr.effect] at fault
+    simp [exitProgram, Wave.Blocked, (reached m reachable).idle g i, Instr.effect] at fault
   · rintro m reachable ⟨g, i, _, _, _, op, member, _⟩
     simp [Wave.outstanding, (reached m reachable).idle g i] at member
   · intro m reachable unfinished

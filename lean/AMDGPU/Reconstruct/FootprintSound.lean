@@ -150,12 +150,12 @@ theorem closed_check (correct : Correct log env G) {check : Check}
     · rename_i a b found1 found3
       rw [Bool.and_eq_true] at h
       have one := Nat.eq_of_beq_eq_true h.1
-      have three := Nat.eq_of_beq_eq_true h.2
       rw [← correct word1 inside.1 a found1, show (0 : Nat) = ((0 : Fin 64) : Nat) from rfl,
         read_expected] at one
+      have three := h.2
       rw [← correct word3 inside.2 b found3, show (0 : Nat) = ((0 : Fin 64) : Nat) from rfl,
-        read_expected] at three
-      refine ⟨BitVec.eq_of_toNat_eq ?_, .inl (BitVec.eq_of_toNat_eq three)⟩
+        read_expected, BitVec.ofNat_toNat, BitVec.setWidth_eq] at three
+      refine ⟨BitVec.eq_of_toNat_eq ?_, three⟩
       rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow]
       change _ / 2 ^ 30 % 2 ^ 2 = 0
       change _ / 2 ^ 16 = 0 at one
@@ -322,26 +322,35 @@ theorem interval_spec {waves : Nat} {facts : Fin waves → Known} {G : Graph} {e
       rw [Bool.and_eq_true] at this
       exact ⟨this.1, fun byte covers => and_free this.2 covers.1 covers.2⟩
 
+/-- The graph and the events of a run from the launch of a present wave are well formed. -/
+theorem formed_of_run {Group : Type} [DecidableEq Group] {waves : Nat} {program : Program} (access : Access)
+    {start : Machine Group waves} {code : Code} {known : List (SReg × Word)} {pc steps : Nat}
+    {decisions : List Bool} {readbacks : List Nat} {last : SymPoint} {events : List Event}
+    {P : Plan Group waves} (of : code.Of program)
+    (ran : run code [] steps decisions { regs := .launch known, pc := pc } readbacks = .ok (last, events))
+    (launch : Launched P start pc known) {g : Group} {i : Fin waves} (runs : Machine.Runs start g i) :
+    last.regs.graph.Wf ∧ Bounded last.regs.graph events := by
+  rcases launch.wave g i with absent | ⟨here, sgprs⟩
+  · rw [Machine.Runs, absent] at runs; cases runs
+  · have pcs : (start.wave g i).pc = pc := by rw [here]
+    have first : SymPoint.Describes { regs := .launch known, pc := pc } (launchEnv P start g i)
+        { regs := (start.wave g i).regs, pc := (start.wave g i).pc } :=
+      { regs := launch_describes known sgprs, pc := pcs, interval := rfl, vm := .nil
+        lgkm := .nil, vm_global := fun op member => absurd member List.not_mem_nil
+        finished := rfl, stores := fun entry member => absurd member List.not_mem_nil }
+    obtain ⟨-, bounded, _, described⟩ :=
+      run_le access i of (P := P) (g := g) ⟨rfl, rfl, rfl⟩ steps first rfl ran
+    exact ⟨described.regs.wf, bounded⟩
+
 theorem check_expected : CheckExpected := by
   intro Group _ _ waves program access start code known facts pc steps decisions readbacks last
       events
     twice G P of ran finished launch holds ok equal oneGlobal rest
   rw [check, Bool.and_eq_true] at ok
   obtain ⟨early, each⟩ := ok
-  -- The graph and the events of the run are well formed. A present wave shows it.
+  -- A present wave shows that the graph and the events are well formed.
   have formed (g : Group) (i : Fin waves) (runs : Machine.Runs start g i) :
-      G.Wf ∧ Bounded G events := by
-    rcases launch.wave g i with absent | ⟨here, sgprs⟩
-    · rw [Machine.Runs, absent] at runs; cases runs
-    · have pcs : (start.wave g i).pc = pc := by rw [here]
-      have first : SymPoint.Describes { regs := .launch known, pc := pc } (launchEnv P start g i)
-          { regs := (start.wave g i).regs, pc := (start.wave g i).pc } :=
-        { regs := launch_describes known sgprs, pc := pcs, interval := rfl, vm := .nil
-          lgkm := .nil, vm_global := fun op member => absurd member List.not_mem_nil
-          finished := rfl, stores := fun entry member => absurd member List.not_mem_nil }
-      obtain ⟨-, bounded, _, described⟩ :=
-        run_le access i of (P := P) (g := g) ⟨rfl, rfl, rfl⟩ steps first rfl ran
-      exact ⟨described.regs.wf, bounded⟩
+      G.Wf ∧ Bounded G events := formed_of_run access of ran launch runs
   have correct (g : Group) (i : Fin waves) (runs : Machine.Runs start g i) :
       Correct (values G (facts i)) (launchEnv P start g i) G := fun id inside packed found =>
     values_expected G _ _ id packed (formed g i runs).1 inside (holds g i runs) found

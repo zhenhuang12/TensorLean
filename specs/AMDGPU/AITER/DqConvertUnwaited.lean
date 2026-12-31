@@ -27,10 +27,10 @@ structure Args.Describes (a : Args) (x : Input) : Prop where
   pointers : a.accumulator.toNat < 2 ^ 48 ∧ a.dq.toNat < 2 ^ 48 ∧
     a.accumulator.toNat % 16 = 0 ∧ a.dq.toNat % 16 = 0
 
-/-- The next instruction uses a register that an outstanding load has yet to write. -/
+/-- The next instruction may not issue yet, since an outstanding load has still to write a register that it
+uses. -/
 def _root_.AMDGPU.Wave.UsesUnfinishedLoad (program : Program) (w : Wave) : Prop :=
-  w.status = .running ∧ ∃ instr size, program w.pc = some (instr, size) ∧
-    ∃ op ∈ w.outstanding, op.hazard instr
+  w.status = .running ∧ ∃ instr size, program w.pc = some (instr, size) ∧ w.Blocked instr
 
 /-- On either firmware some launch of the PTX domain that AITER gives to `dq_convert`, and whose rows
 it all finds, reaches such a use. No final memory and no choice of accessible memory makes it correct. -/
@@ -95,10 +95,11 @@ def start (abi : Lowering.Abi) (firmware : Firmware) : Machine grid.Group 4 :=
 
 def group : grid.Group := (⟨0, by decide⟩, ⟨0, by decide⟩, ⟨0, by decide⟩)
 
-/-- Whether the next instruction uses a register that an outstanding load has yet to write. -/
+/-- Whether the next instruction may not issue yet, since an outstanding load has still to write a register that it
+uses. -/
 def meets (program : Program) (w : Wave) : Bool :=
   w.status == .running && match program w.pc with
-  | some (instr, _) => w.outstanding.any fun op => op.hazard instr
+  | some (instr, _) => w.vm.any (·.blocks instr) || (w.lgkm ++ w.flat).any (·.hazard instr)
   | none => false
 
 /-- The state after the workgroup has run until wave 0 is about to use such a register. -/

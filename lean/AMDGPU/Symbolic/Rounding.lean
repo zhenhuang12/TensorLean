@@ -16,6 +16,8 @@ def LaneOp.rounds : LaneOp → Bool
   | .madSigned _ | .addCarry .. | .firstOne | .narrow _ => false
   | .divide _ | .neg _ | .mad _ | .vcmp _ | .scmp _ | .divScaled _ => false
   | .vop2 (.cvtPkBf16 _) | .vop2 (.cvtPkBf16Flush _) | .vop2 (.cvtPkBf16Clamp _) => true
+  | .sdwa (.cvtPkBf16 _) .. | .sdwa (.cvtPkBf16Flush _) .. | .sdwa (.cvtPkBf16Clamp _) .. | .packFp8 .. => true
+  | .sdwa .. => false
   | .vop1 _ | .vop2 _ | .vop3 _ | .sop2 _ => false
   | .fop2 _ .max | .fop2 _ .min | .fop3 _ .max3 | .fop1 _ .cvtF32F16 => false
   | .fop1 _ .floor | .fop1 _ .ceil | .fop1 _ .trunc | .fop1 _ .rndne => false

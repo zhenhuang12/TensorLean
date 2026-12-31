@@ -309,16 +309,8 @@ theorem SymOp.complete_sound {S : SymRegs} {r : Regs} (h : S.Describes env r) {o
 
 end Loads
 
-theorem OpIs.dest {env : Env} {G : Graph} {op : SymOp} {pending : Pending}
-    (h : OpIs env G op pending) : DestIs op.dest pending := by
-  obtain ⟨_, _, rfl⟩ := h
-  cases op <;> constructor <;>
-    simp [SymOp.dest, SymOp.denote, Pending.vregs, Pending.sregs, Dest.registers, Pending.cache,
-      List.range_succ]
-  split <;> rfl
-
 theorem OpIs.space {env : Env} {G : Graph} {op : SymOp} {pending : Pending}
-    (h : OpIs env G op pending) (global : op.isGlobal = true) : pending.space = .global := by
+    (h : OpIs env G op pending) (global : op.isGlobal = true) : pending.usesLds = false := by
   obtain ⟨_, _, rfl⟩ := h
   cases op with
   | vload _ _ _ address => cases address <;> first | rfl | cases global
@@ -328,6 +320,50 @@ theorem OpIs.space {env : Env} {G : Graph} {op : SymOp} {pending : Pending}
   | rmw _ _ _ address => cases address <;> first | rfl | cases global
   | tload => cases global
   | _ => rfl
+
+/-- No operation of a symbolic run loads into LDS, so its stores are known when it is issued. -/
+theorem SymOp.puts_eq (env : Env) (G : Graph) (op : SymOp) (global : Memory) (space : Space) :
+    (op.denote env G).puts global space = (op.denote env G).stores space := by
+  cases op <;> rfl
+
+theorem SymOp.placed_eq (env : Env) (G : Graph) (op : SymOp) (space : Space) :
+    (op.denote env G).placed space = (op.denote env G).stores space := by
+  cases op <;> rfl
+
+/-- An atomic operation stores nothing that a plan has to know. -/
+theorem SymOp.late_stores {env : Env} {G : Graph} {op : SymOp} (late : (op.denote env G).isLate = true)
+    {space : Space} {byte : Nat} : ¬(op.denote env G).StoresAt space byte := by
+  rintro ⟨entry, member, -⟩
+  cases op <;> first | exact absurd member List.not_mem_nil | cases late
+
+theorem OpIs.dest {env : Env} {G : Graph} {op : SymOp} {pending : Pending}
+    (h : OpIs env G op pending) : DestIs env G op.dest pending := by
+  have lds : op.dest.lds = bif op.isGlobal then .none else .known op := by cases op <;> rfl
+  constructor
+  case lds =>
+    rw [lds]
+    cases global : op.isGlobal
+    · exact ⟨h.bound, h.eq⟩
+    · exact h.space global
+  all_goals
+    obtain ⟨_, _, rfl⟩ := h
+    cases op <;>
+      simp [SymOp.dest, SymOp.denote, Pending.vregs, Pending.sregs, Dest.registers, Pending.cache,
+        List.range_succ]
+    try split <;> rfl
+
+theorem DestIs.mono {env : Env} {G G' : Graph} (le : G.Le G') {dest : Dest} {op : Pending}
+    (h : DestIs env G dest op) : DestIs env G' dest op where
+  vregs := h.vregs
+  sregs := h.sregs
+  scalar := h.scalar
+  lds := by
+    have known := h.lds
+    split at known
+    · exact known
+    · exact ⟨fun id used => lt_of_lt_of_le (known.1 id used) le.size,
+        (SymOp.denote_congr fun id used => le.value env id (known.1 id used)).trans known.2⟩
+    · trivial
 
 theorem OpIs.load {env : Env} {G : Graph} {op : SymOp} {pending : Pending}
     (h : OpIs env G op pending) (load : op.isLoad = true) (space : Space) :
@@ -357,21 +393,28 @@ theorem Dest.hazard_eq (dest : Dest) (instr : Instr) : dest.hazard instr =
 
 namespace Outstanding
 
-theorem nil : Outstanding false [] [] := ⟨[], [], rfl, .nil, fun _ => rfl, by simp⟩
+variable {env : Env} {G : Graph}
 
-theorem empty {ops : List Pending} (h : Outstanding false [] ops) : ops = [] := by
+theorem mono {G' : Graph} {older : Bool} {dests : List Dest} {ops : List Pending} (le : G.Le G')
+    (h : Outstanding env G older dests ops) : Outstanding env G' older dests ops := by
+  obtain ⟨before, after, eq, all, old, free⟩ := h
+  exact ⟨before, after, eq, all.imp fun _ _ is => is.mono le, old, free⟩
+
+theorem nil : Outstanding env G false [] [] := ⟨[], [], rfl, .nil, fun _ => rfl, by simp⟩
+
+theorem empty {ops : List Pending} (h : Outstanding env G false [] ops) : ops = [] := by
   obtain ⟨before, after, rfl, dests, old, _⟩ := h
   cases dests
   simp [old rfl]
 
 theorem push {older : Bool} {dests : List Dest} {ops : List Pending}
-    (h : Outstanding older dests ops) {dest : Dest} {op : Pending} (is : DestIs dest op) :
-    Outstanding older (dests ++ [dest]) (ops ++ [op]) := by
+    (h : Outstanding env G older dests ops) {dest : Dest} {op : Pending} (is : DestIs env G dest op) :
+    Outstanding env G older (dests ++ [dest]) (ops ++ [op]) := by
   obtain ⟨before, after, rfl, all, old, free⟩ := h
   exact ⟨before, after ++ [op], by simp, List.rel_append all (.cons is .nil), old, free⟩
 
 theorem clear {older : Bool} {dests : List Dest} {ops : List Pending}
-    (h : Outstanding older dests ops) {instr : Instr} (none : dests.any (·.hazard instr) = false) :
+    (h : Outstanding env G older dests ops) {instr : Instr} (none : dests.any (·.hazard instr) = false) :
     ∀ op ∈ ops, op.hazard instr = false := by
   obtain ⟨before, after, rfl, all, _, free⟩ := h
   intro op member
@@ -396,8 +439,8 @@ theorem forall₂_drop {α β : Type} {R : α → β → Prop} : ∀ (n : Nat) {
   | n + 1, _, _, .cons _ h => forall₂_drop n h
 
 theorem kept {older : Bool} {dests : List Dest} {ops : List Pending}
-    (h : Outstanding older dests ops) (limit : Option Nat) :
-    Outstanding (keptDests limit older dests).2 (keptDests limit older dests).1
+    (h : Outstanding env G older dests ops) (limit : Option Nat) :
+    Outstanding env G (keptDests limit older dests).2 (keptDests limit older dests).1
       (Plan.kept limit ops) := by
   cases limit with
   | none => exact h
@@ -421,7 +464,7 @@ theorem kept {older : Bool} {dests : List Dest} {ops : List Pending}
         before.length + (dests.length - count) by omega, List.drop_length_add_append]
       rfl
 
-theorem ordered_length {dests : List Dest} {ops : List Pending} (h : List.Forall₂ DestIs dests ops) :
+theorem ordered_length {dests : List Dest} {ops : List Pending} (h : List.Forall₂ (DestIs env G) dests ops) :
     (ordered ops).length = (dests.filter (·.vector)).length := by
   induction h with
   | nil => rfl
@@ -434,8 +477,8 @@ theorem ordered_length {dests : List Dest} {ops : List Pending} (h : List.Forall
       simp [kind, this, ih]
 
 theorem atMost_is (count : Nat) {dests : List Dest} {ops : List Pending}
-    (h : List.Forall₂ DestIs dests ops) :
-    List.Forall₂ DestIs (atMost count dests) (keptAtMost count ops) := by
+    (h : List.Forall₂ (DestIs env G) dests ops) :
+    List.Forall₂ (DestIs env G) (atMost count dests) (keptAtMost count ops) := by
   induction h with
   | nil => exact .nil
   | @cons dest op dests ops is others ih =>
@@ -470,8 +513,8 @@ theorem keptAtMost_append (count : Nat) (after : List Pending) : ∀ before : Li
     · exact ⟨left, eq, fun op' member => List.mem_cons_of_mem _ (subset op' member), none⟩
 
 theorem keptLgkm {older : Bool} {dests : List Dest} {ops : List Pending}
-    (h : Outstanding older dests ops) (limit : Option Nat) :
-    Outstanding (keptLgkmDests limit older dests).2 (keptLgkmDests limit older dests).1
+    (h : Outstanding env G older dests ops) (limit : Option Nat) :
+    Outstanding env G (keptLgkmDests limit older dests).2 (keptLgkmDests limit older dests).1
       (Plan.keptLgkm limit ops) := by
   cases limit with
   | none => exact h
@@ -488,7 +531,7 @@ theorem keptLgkm {older : Bool} {dests : List Dest} {ops : List Pending}
         List.not_mem_nil
 
 /-- With every store covered by a wait, an outstanding operation writes registers. -/
-theorem no_store {dests : List Dest} {ops : List Pending} (h : Outstanding false dests ops)
+theorem no_store {dests : List Dest} {ops : List Pending} (h : Outstanding env G false dests ops)
     (loads : dests.all (fun dest => !dest.count.beq 0) = true) {op : Pending} (member : op ∈ ops) :
     ¬(op.vregs = [] ∧ op.sregs = []) := by
   obtain ⟨before, after, rfl, all, old, _⟩ := h
@@ -509,6 +552,47 @@ theorem no_store {dests : List Dest} {ops : List Pending} (h : Outstanding false
       rw [is.sregs] at s
       cases kind : dest.vector <;> simp [kind, some] at v s
     · exact ih loads.2 member
+
+/-- An outstanding LDS operation is one of those that the list keeps, if no older one remains. -/
+theorem lds_known {dests : List Dest} {ops : List Pending} (h : Outstanding env G false dests ops)
+    (fresh : dests.any (·.isForgotten) = false)
+    {op : Pending} (member : op ∈ ops) (lds : op.usesLds = true) :
+    ∃ known ∈ dests.filterMap (·.known), (∀ id ∈ known.ids, id < G.size) ∧ known.denote env G = op := by
+  obtain ⟨before, after, rfl, all, old, _⟩ := h
+  obtain rfl := old rfl
+  rw [List.nil_append] at member
+  clear old
+  induction all with
+  | nil => cases member
+  | @cons dest op' dests after is _ ih =>
+    rcases List.mem_cons.mp member with rfl | member
+    · have known := is.lds
+      split at known <;> rename_i eq
+      · rw [lds] at known; cases known
+      · exact ⟨_, List.mem_filterMap.mpr ⟨dest, List.mem_cons_self, by rw [Dest.known, eq]⟩, known⟩
+      · simp [Dest.isForgotten, eq] at fresh
+    · obtain ⟨known, listed, rest⟩ := ih (by simp_all) member
+      obtain ⟨dest', inside, eq⟩ := List.mem_filterMap.mp listed
+      exact ⟨known, List.mem_filterMap.mpr ⟨dest', List.mem_cons_of_mem _ inside, eq⟩, rest⟩
+
+/-- The kept LDS operations use nodes of the graph. -/
+theorem lds_bounded {older : Bool} {dests : List Dest} {ops : List Pending}
+    (h : Outstanding env G older dests ops) :
+    ∀ known ∈ dests.filterMap (·.known), ∀ id ∈ known.ids, id < G.size := by
+  obtain ⟨_, _, rfl, all, _, _⟩ := h
+  induction all with
+  | nil => simp
+  | @cons dest op dests after is _ ih =>
+    intro known listed
+    obtain ⟨dest', inside, eq⟩ := List.mem_filterMap.mp listed
+    rcases List.mem_cons.mp inside with rfl | inside
+    · have found := is.lds
+      unfold Dest.known at eq
+      split at eq <;> cases eq
+      rename_i same
+      rw [same] at found
+      exact found.1
+    · exact ih known (List.mem_filterMap.mpr ⟨dest', inside, eq⟩)
 
 end Outstanding
 
@@ -560,7 +644,10 @@ theorem Event.holds_congr {P : Plan Group waves} {access : Access} {g : Group} {
   | check required => exact Check.holds_congr le bound
   | decided condition taken =>
     simp only [Event.Holds, le.value env condition (bound _ (by simp [Event.ids]))]
-  | unwaited pc => rfl
+  | unwaited pc interval older ops =>
+    refine and_congr_right fun _ => forall₂_congr fun op listed => ?_
+    rw [SymOp.denote_congr fun id member => le.value env id
+      (bound id (List.mem_flatMap.mpr ⟨op, listed, member⟩))]
 
 theorem operations_congr {env : Env} {G G' : Graph} (le : G.Le G') {events : List Event}
     (bound : Bounded G events) : operations env G' events = operations env G events := by
@@ -598,7 +685,7 @@ theorem Check.decided_sound {env : Env} {G : Graph} (wf : G.Wf) {check : Check}
         rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt small]
         rfl
       · rw [consistent.const eq]
-        exact ok.1.imp (congrArg (BitVec.ofNat 32)) (congrArg (BitVec.ofNat 32))
+        exact ok.1
     · cases ok
   | full low high =>
     change Simplify.allLanes G low high = true at ok
@@ -798,7 +885,9 @@ theorem issue_sound {env : Env} (memory : env.Matches P g) {p p' : SymPoint} {x 
       · rename_i global
         cases ok
         refine ⟨{ h with
-          regs := done.1, pc := rfl, vm := h.vm.push is.dest, stores := stores
+          regs := done.1, pc := rfl, stores := stores
+          vm := (h.vm.mono (le.trans done.2)).push (is.dest.mono done.2)
+          lgkm := h.lgkm.mono (le.trans done.2)
           vm_global := fun op' member => ?_ }, rfl, rfl⟩
         rcases List.mem_append.mp member with member | member
         · exact h.vm_global op' member
@@ -807,7 +896,9 @@ theorem issue_sound {env : Env} (memory : env.Matches P g) {p p' : SymPoint} {x 
       · cases ok
     · cases ok
       exact ⟨{ h with
-        regs := done.1, pc := rfl, lgkm := h.lgkm.push is.dest, stores := stores }, rfl, rfl⟩
+        regs := done.1, pc := rfl, stores := stores
+        vm := h.vm.mono (le.trans done.2)
+        lgkm := (h.lgkm.mono (le.trans done.2)).push (is.dest.mono done.2) }, rfl, rfl⟩
     · cases ok
   obtain ⟨described, regs, rfl⟩ := described
   refine ⟨regs ▸ done.2, ?_, ?_, described, ?_⟩
@@ -902,7 +993,9 @@ theorem step_sound {env : Env} {code : Code} (of : code.Of program) (memory : en
     have described (pc : Nat) (same : pc = pc') : SymPoint.Describes
         { p with regs := (applyAll writes S).1, pc := pc' } env
         { x with regs := x.regs.setAll list, pc := pc } :=
-      { h with regs := applied.1, pc := same, stores := h.stores_mono (le.trans applied.2) }
+      { h with
+        regs := applied.1, pc := same, stores := h.stores_mono (le.trans applied.2)
+        vm := h.vm.mono (le.trans applied.2), lgkm := h.lgkm.mono (le.trans applied.2) }
     refine ⟨le.trans applied.2, bound.mono applied.2, ⟨_, described pc' rfl⟩, fun holds => ?_⟩
     have holds : ∀ event ∈ openChecks S.graph checks ++ assumed,
         event.Holds P access g i env S.graph := fun event member =>
@@ -958,33 +1051,59 @@ theorem step_sound {env : Env} {code : Code} (of : code.Of program) (memory : en
           lgkm := (keptLgkmDests lgkm p.olderLgkm p.lgkm).1
           olderLgkm := (keptLgkmDests lgkm p.olderLgkm p.lgkm).2 } env
         { x with pc := x.pc + size, vm := Plan.kept vm x.vm, lgkm := Plan.keptLgkm lgkm x.lgkm } :=
-      { regs := describes, pc := next, interval := h.interval, vm := h.vm.kept vm
-        lgkm := h.lgkm.keptLgkm lgkm
+      { regs := describes, pc := next, interval := h.interval, vm := (h.vm.mono le).kept vm
+        lgkm := (h.lgkm.mono le).keptLgkm lgkm
         vm_global := fun op member => h.vm_global op (kept_subset vm _ op member)
         finished := h.finished, stores := stores }
     exact ⟨le, by simp [Bounded], ⟨_, described⟩, fun _ =>
       ⟨_, .wait active fetch clear concrete, .none rfl rfl rfl, described⟩⟩
   | barrier =>
     cases ok
-    generalize idle : (p.lgkm.isEmpty && !p.olderLgkm) = free
     have later : ∀ entry ∈ p.stores, (∀ id ∈ entry.2.ids, id < S.graph.size) ∧
         entry.1 ≤ p.interval + 1 ∧ entry.2.denote env S.graph ∈ x.issued ∧
-        (entry.1 = p.interval + 1 → entry.2.denote env S.graph ∈ ([] : List Pending)) := by
+        (entry.1 = p.interval + 1 → entry.2.denote env S.graph ∈ x.carried) := by
       intro entry member
       obtain ⟨inside, early, listed, _⟩ := stores entry member
       exact ⟨inside, Nat.le_succ_of_le early, listed, fun same => by omega⟩
     have described : SymPoint.Describes { p with
           regs := S, pc := after, interval := p.interval + 1 } env
-        { x with pc := x.pc + size, interval := x.interval + 1, recent := [] } :=
-      { regs := describes, pc := next, interval := by simp only [h.interval]; omega, vm := h.vm
-        lgkm := h.lgkm, vm_global := h.vm_global, finished := h.finished, stores := later }
-    refine ⟨le, by cases free <;> simp [Bounded, Event.ids], ⟨_, described⟩, fun holds => ?_⟩
-    cases free with
-    | false => exact (holds _ (List.mem_singleton.mpr rfl)).elim
-    | true =>
-      simp only [Bool.and_eq_true, List.isEmpty_iff, Bool.not_eq_true'] at idle
-      have settled : x.lgkm = [] := Outstanding.empty (by simpa [idle.1, idle.2] using h.lgkm)
-      exact ⟨_, .barrier active fetch concrete settled h.vm_global, .barrier rfl rfl, described⟩
+        { x with pc := x.pc + size, interval := x.interval + 1, recent := x.carried } :=
+      { regs := describes, pc := next, interval := by simp only [h.interval]; omega, vm := h.vm.mono le
+        lgkm := h.lgkm.mono le, vm_global := h.vm_global, finished := h.finished, stores := later }
+    generalize kept : p.lgkm.filterMap (·.known) = ops
+    generalize unknown : (p.olderLgkm || p.lgkm.any (·.isForgotten)) = older
+    have inside : ∀ op ∈ ops, ∀ id ∈ op.ids, id < S.graph.size := kept ▸ (h.lgkm.mono le).lds_bounded
+    refine ⟨le, ?_, ⟨_, described⟩, fun holds => ?_⟩
+    · cases ops.isEmpty && !older
+      · intro event member id used
+        obtain rfl := List.mem_singleton.mp member
+        obtain ⟨op, listed, used⟩ := List.mem_flatMap.mp used
+        exact inside op listed id used
+      · simp [Bounded]
+    have valid : older = false ∧ ∀ op ∈ ops,
+        P.Carries .none g i (env.start + p.interval) [] (op.denote env S.graph) := by
+      cases free : ops.isEmpty && !older
+      · rw [free] at holds
+        exact holds _ (List.mem_singleton.mpr rfl)
+      · simp only [Bool.and_eq_true, List.isEmpty_iff, Bool.not_eq_true'] at free
+        exact ⟨free.2, by simp [free.1]⟩
+    have carried : ∀ op ∈ x.carried, P.Carries .none g i x.interval (x.vm ++ x.lgkm) op := by
+      intro op member
+      obtain ⟨member, lds⟩ := List.mem_filter.mp member
+      rcases List.mem_append.mp member with member | member
+      · rw [h.vm_global op member] at lds; cases lds
+      · obtain ⟨early, addressed⟩ := Bool.or_eq_false_iff.mp (unknown.trans valid.1)
+        obtain ⟨known, listed, _, rfl⟩ := (early ▸ h.lgkm.mono le).lds_known addressed member lds
+        have found := valid.2 known (kept ▸ listed)
+        rw [← h.interval] at found
+        exact ⟨found.stores, fun entry read inside k lt =>
+          (found.reads entry read inside k lt).imp id fun handed => handed.2.1.elim, found.filled⟩
+    refine ⟨_, .carry active fetch concrete carried, ?_, described⟩
+    have silent : operations env S.graph (bif ops.isEmpty && !older then []
+        else [.unwaited p.pc p.interval older ops]) = [] := by
+      cases ops.isEmpty && !older <;> rfl
+    rw [show operations env _ _ = [] from silent]
+    exact .barrier rfl rfl rfl
   | exit =>
     cases ok
     have described : SymPoint.Describes { p with

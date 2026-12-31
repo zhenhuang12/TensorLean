@@ -94,28 +94,40 @@ AITER 接受这种输入。`bwd.py` 4470-4790 和 `interface_v2.py` 没有大小
 
 ## 按声明拆分定义域
 
-[BwdPreprocessSplit.lean](../../../specs/AMDGPU/AITER/BwdPreprocessSplit.lean) 为四个 Goal 的六个声明各写一条命题，`limit` 给出适用的启动。四个 Goal 的 kernel 都同时处理定长和变长，定义域相同，因此命题也相同。
+四个 Goal 的 kernel 都同时处理定长和变长，定义域相同，因此六个声明的命题也相同。命题在 [BwdPreprocessSplit.lean](../../../specs/AMDGPU/AITER/BwdPreprocessSplit.lean)，超限部分在 [BwdPreprocessExceeded.lean](../../../specs/AMDGPU/AITER/BwdPreprocessExceeded.lean)。
 
 | PTX 声明 | PTX 的附加条件 | 存储不超过 `2^31 - 1` 字节 | 更大的存储 |
 | --- | --- | --- | --- |
-| `drf_holds` | 无 | 未证 | 未证 |
-| `dlf_all_ctas` | 无 | 未证 | 未证 |
-| `not_writes_land_issue3162` | 无，结论为否定 | `WritesLand`，未证 | 对应 `IndexWraps`，四个对象已证 |
-| `sgrid_frame_and_footprint` | `B * H * seqlen_q_rounded < 2^31` | 未证 | 为假，四个对象已证 |
-| `final_values` | `d091f5de45` 和 `sm90_0fe11858d3` 为 `SafeFromIssue3162`，两个 `sm100` 无 | 未证 | 实测为假，未证 |
-| `write_fits` | 无 | 未证 | 未证 |
+| `drf_holds` | 无 | 300 / 428 个程序已证 | 四个对象已证为假 |
+| `dlf_all_ctas` | 无 | 300 / 428 | 未证真，也未证假 |
+| `not_writes_land_issue3162` | 无，结论为否定 | `WritesLand`，300 / 428 | 未证真，也未证假 |
+| `sgrid_frame_and_footprint` | `B * H * seqlen_q_rounded < 2^31` | 300 / 428 | 四个对象已证为假 |
+| `final_values` | `d091f5de45` 和 `sm90_0fe11858d3` 为 `SafeFromIssue3162`，两个 `sm100` 无 | 300 / 428 | 四个对象已证为假，对每种求和次序 |
+| `write_fits` | 无 | 300 / 428 | 四个对象已证为假 |
 
-PTX 的缺陷是 `dsoftmax_sum` 的写入回绕，条件是总行数超过 `2^31`。这里的缺陷是输入的读取回绕，条件是元素索引达到 `2^31`。上面的反例只有 1,680 万行，满足 PTX 的条件，所以 PTX 已证正确的一部分启动在 AMD 上是错的。
+PTX 的缺陷是 `dsoftmax_sum` 的写入回绕，条件是总行数超过 `2^31`。这里的缺陷是输入的读取回绕，条件是元素索引达到 `2^31`。
+
+反证的命题是某个超限启动失败。所用启动有 3 行，query 步长为 `2^30`，第 2 行的元素索引为 `2^31`。
+
+- 一个 head 时，代码不读取索引 `2^31` 处的行。该行全为 1 或全为 2 时，`Delta` 的结果相同，而正确值是 128 和 512。
+- 两个 head 时，`Delta` 位于回绕后的地址。一个 workgroup 在那里加载，另一个在那里写入。
+
+`DomainSplit`（[BwdPreprocessDomain.lean](../../../specs/AMDGPU/AITER/BwdPreprocessDomain.lean)）证明两部分不相交，并且合起来是整数参数在 32 位内的全部启动。参数超出 32 位的启动需要 `i64` 版本的代码对象，这些版本尚未采集。`Split.wide` 列出了这些启动：存储超限，或超宽参数属于长度为 1 的维度，或变长输入没有行，或 `max_seqlen_q` 超出 32 位。
 
 ## 存储不超过 `2^31 - 1` 字节的 428 个程序
 
-各配置的代表程序按代码字去重后有 428 个，gfx942 为 260，gfx950 为 168。全部可以解码并符号执行到 `s_endpgm`。
+各配置的代表程序按代码字去重后有 428 个，gfx942 为 260，gfx950 为 168。
 
-| 检查 | 通过 | 方式 | 说明 |
-| --- | ---: | --- | --- |
-| `checkWords`，控制流、等待、寄存器和 LDS | 300 | Lean 内核 | 12 核共 17 分 53 秒，每个程序的中位数 19 秒 |
-| `Shape.check`，全局读写的掩码和地址 | 428 | 求值 | 12 个分片共 26 分 53 秒。内核检查尚不可行：默认递归上限下四个试验程序均失败，提高上限后第一个程序超过 64 GB 内存 |
+其中 300 个程序只有一个 barrier。每个程序在证书仓有一份 `Goal.lean`，给出四个 Goal 的全部六个声明，两种固件入口都包括在内。结论使用含等待状态的 `Meets`。变体到程序的对应来自采集表，没有 Lean 定理。
 
-其余 128 个程序分两级汇总，有两个 barrier，两个 wave 会把同一个值写到同一个 LDS 字。`checkWords` 目前只处理一个 barrier。对 `6eca7ffa41` 已证明现有的 `Correct` 因这一写入冲突而不成立，需要允许同值写入的机器级命题。PTX 的 `BenignSharedOverlap` 允许这种情况。
+其余 128 个程序分多级汇总，抽样中两个 wave 会把同一行的和写到同一个 LDS 字。对 `gfx950_6eca7ffa41` 已证明两个 wave 的写入会同时未完成。`Machine.CorrectWith` 只允许全局内存的共享写入，因此这些程序还没有正确性定理。
 
-[BwdPreprocessAddressesSound.lean](../../../specs/AMDGPU/AITER/BwdPreprocessAddressesSound.lean) 证明单个读写通过检查后与源码的索引和掩码一致，存储不超过 `2^31 - 1` 字节时地址准确，并证明预加载固件入口的状态。尚缺四步：可在内核中运行的地址检查，普通固件入口的状态，求和次序的检查，以及组合成 `Shared.Served`。因此这 428 个程序都还没有完整的正确性定理。
+| target | 程序数 | barrier | LDS 字节 |
+| --- | ---: | ---: | ---: |
+| gfx942，8 wave | 32 | 3 | 512 |
+| gfx942，4 wave，`PRE_BLOCK` 64 | 24 | 5 | 256 |
+| gfx942，4 wave，`PRE_BLOCK` 128 | 24 | 9 | 512 |
+| gfx950，8 wave | 24 | 3 | 512 |
+| gfx950，4 wave | 24 | 3 | 512 |
+
+四个超限证书的单条内核检查峰值为 gfx950 约 14.6 GB，gfx942 约 19 GB。

@@ -24,7 +24,7 @@ structure Choices {Group Choice : Type} {waves : Nat} (plan : Choice → Plan Gr
   adapts : ∀ c g i n, n < (path c).length g i → ∀ op order,
     ((path c).point g i (n + 1)).recent = op :: ((path c).point g i n).recent →
     (∃ byte, (cells c).mixed g ((path c).point g i n).interval byte ∧ op.StoresAt .lds byte) →
-    order.Perm (op.stores .lds) →
+    order.Perm (op.puts (plan c).globalEnd .lds) →
     ∃ c', (∀ h interval, h ≠ g ∨ interval ≤ ((path c).point g i n).interval →
         (plan c').ldsAt h interval = (plan c).ldsAt h interval) ∧
       (plan c').ldsAt g (((path c).point g i n).interval + 1) =

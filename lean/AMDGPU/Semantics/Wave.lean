@@ -392,13 +392,18 @@ structure Buffer where
   base : Nat
   records : Nat
 
+/-- Loads, stores and atomic operations of whole words, halves and bytes take the format from the opcode and
+return the components in order, so the number format and the component selection in the lower 15 bits of the
+last word have no effect. The data format in the next 4 bits may be anything but 0, which marks an unbound
+resource. No field above them is set (CDNA3 and CDNA4 ISA, sections 9.1.4 and 9.1.8). -/
+def rawFormat (word3 : Word) : Bool :=
+  Nat.blt 0 (word3.toNat / 2 ^ 15) && Nat.blt (word3.toNat / 2 ^ 15) 16
+
 /-- The second and fourth words of a resource for which the ISA's raw range check applies (section
 9.1.5.1) when an instruction has no index: no swizzle and no thread index. The stride, in bits 16 to
-29 of the second word, then counts neither for the address nor for the range. The fourth word has
-data format 4 (32 bits). Its numeric format is 7 in one value and 0 in the other, which untyped
-operations ignore. -/
+29 of the second word, then counts neither for the address nor for the range. -/
 def RawResource (word1 word3 : Word) : Prop :=
-  word1.extractLsb' 30 2 = 0 ∧ (word3 = 0x27000 ∨ word3 = 0x20000)
+  word1.extractLsb' 30 2 = 0 ∧ rawFormat word3 = true
 
 instance (word1 word3 : Word) : Decidable (RawResource word1 word3) := by
   unfold RawResource
@@ -632,7 +637,8 @@ structure Transfer where
 active or not. -/
 def Instr.transfer? (instr : Instr) (r : Regs) : Option Transfer :=
   match instr with
-  | .ldsLoad target count addr resource => (r.locate (.buffer addr resource 0)).map fun location =>
+  | .ldsLoad target count addr resource base =>
+    (r.locate (.bufferBase target addr resource base 0)).map fun location =>
     let bits := match target with | .gfx942 => 16 | .gfx950 => 18
     let start := (r.sgpr m0Reg).toNat % 2 ^ bits / 4 * 4
     { mask := r.exec

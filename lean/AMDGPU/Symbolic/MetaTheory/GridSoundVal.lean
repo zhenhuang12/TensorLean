@@ -14,12 +14,11 @@ variable {Group : Type} {waves : Nat} {P : Plan Group waves} {program : Program}
 
 /-- Where a sequence of steps passes, and which operations it has issued since the last barrier when
 it passes a barrier. -/
-structure Points (P : Plan Group waves) (program : Program) (access : Access) (g : Group)
-    (i : Fin waves) (count : Nat) (x : Point) (ops : List (Nat × Pending)) (y : Point)
+structure Points (step : Point → Point → Prop) (count : Nat) (x : Point) (ops : List (Nat × Pending)) (y : Point)
     (point : Nat → Point) : Prop where
   first : point 0 = x
   last : point count = y
-  next : ∀ k < count, P.Next program access g i (point k) (point (k + 1))
+  next : ∀ k < count, step (point k) (point (k + 1))
   issued : y.issued = (ops.map Prod.snd).reverse ++ x.issued
   monotone : x.interval ≤ y.interval
   later : ∀ entry ∈ ops, x.interval ≤ entry.1
@@ -31,17 +30,23 @@ structure Points (P : Plan Group waves) (program : Program) (access : Access) (g
   /-- The operations of the interval in which the steps end. -/
   final : ∀ entry ∈ ops, entry.1 = y.interval → entry.2 ∈ y.recent
   carried : x.interval = y.interval → ∀ op ∈ x.recent, op ∈ y.recent
+  /-- An operation comes after those that are recent when it is issued, if none crosses a barrier. -/
+  order : (∀ k < count, (point (k + 1)).interval ≠ (point k).interval → (point k).carried = []) →
+    ∀ k < count, ∀ op, (point (k + 1)).recent = op :: (point k).recent →
+    ∃ before after, ops = before ++ ((point k).interval, op) :: after ∧
+      ∀ old ∈ (point k).recent, (old ∈ x.recent ∧ (point k).interval = x.interval) ∨
+        ((point k).interval, old) ∈ before
 
-theorem Steps.points {g : Group} {i : Fin waves} {count : Nat} {x y : Point}
-    {ops : List (Nat × Pending)} (h : Steps P program access g i count x ops y) :
-    ∃ point, Points P program access g i count x ops y point := by
+theorem StepsBy.points {step : Point → Point → Prop} {count : Nat} {x y : Point}
+    {ops : List (Nat × Pending)} (h : StepsBy step count x ops y) :
+    ∃ point, Points step count x ops y point := by
   induction h with
   | @nil x =>
     exact ⟨fun _ => x, rfl, rfl, by simp, by simp, Nat.le_refl _, by simp, by simp, fun t low high => by omega,
-      by simp, fun _ _ member => member⟩
+      by simp, fun _ _ member => member, by simp⟩
   | @cons count x y z first rest next emits _ ih =>
     obtain ⟨point, h⟩ := ih
-    refine ⟨fun k => match k with | 0 => x | k + 1 => point k, rfl, h.last, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨fun k => match k with | 0 => x | k + 1 => point k, rfl, h.last, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro k lt
       cases k with
       | zero => dsimp only; rw [h.first]; exact next
@@ -112,12 +117,54 @@ theorem Steps.points {g : Group} {i : Fin waves} {count : Nat} {x y : Point}
       | barrier _ interval =>
         have := h.monotone
         omega
+    · intro settled k lt op same
+      have rested : y.interval ≠ x.interval → x.carried = [] := fun changed =>
+        settled 0 (by omega) (by dsimp only; rwa [h.first])
+      cases k with
+      | zero =>
+        dsimp only at same ⊢
+        rw [h.first] at same
+        cases emits with
+        | none _ recent => rw [recent] at same; exact absurd same (List.cons_ne_self _ _).symm
+        | one _ recent =>
+          rw [recent] at same
+          cases same
+          exact ⟨[], rest, rfl, fun old member => .inl ⟨member, rfl⟩⟩
+        | barrier _ interval recent => rw [recent, rested (by omega)] at same; cases same
+      | succ k =>
+        obtain ⟨before, after, split, old⟩ := h.order (fun k lt => settled (k + 1) (by omega)) k (by omega) op same
+        refine ⟨first ++ before, after, by rw [split, List.append_assoc], fun other member => ?_⟩
+        rcases old other member with ⟨early, interval⟩ | listed
+        · dsimp only
+          cases emits with
+          | none _ recent same => exact .inl ⟨recent ▸ early, interval.trans same⟩
+          | one _ recent same =>
+            rw [recent] at early
+            rcases List.mem_cons.mp early with rfl | early
+            · exact .inr (by rw [interval, same]; exact List.mem_append_left _ List.mem_cons_self)
+            · exact .inl ⟨early, interval.trans same⟩
+          | barrier _ interval recent => rw [recent, rested (by omega)] at early; cases early
+        · exact .inr (List.mem_append_right _ listed)
+
+/-- Where the steps leave the interval of an operation, the operation is among the recent ones. -/
+theorem Points.passes {step : Point → Point → Prop} {count : Nat} {x y : Point}
+    {ops : List (Nat × Pending)} {point : Nat → Point} (h : Points step count x ops y point)
+    (start : x.interval = 0) {entry : Nat × Pending} (member : entry ∈ ops) {interval : Nat}
+    (same : entry.1 = interval) : ∃ k ≤ count, (point k).interval = interval ∧
+      (k < count → (point (k + 1)).interval = interval + 1) ∧ entry.2 ∈ (point k).recent := by
+  rcases Nat.lt_or_ge interval y.interval with passed | last
+  · obtain ⟨k, less, here, there, recent, _⟩ := h.barrier interval (by omega) passed
+    exact ⟨k, Nat.le_of_lt less, here, fun _ => there, recent entry member same⟩
+  · have ended : y.interval = interval := Nat.le_antisymm last (same ▸ h.before entry member)
+    refine ⟨count, Nat.le_refl _, ?_, fun less => absurd less (Nat.lt_irrefl _), ?_⟩
+    · rw [h.last]; exact ended
+    · rw [h.last]; exact h.final entry member (same.trans ended.symm)
 
 section Stores
 
-theorem storesAt_iff {op : Pending} {space : Space} {byte : Nat} :
-    op.StoresAt space byte ↔ ∃ entry ∈ entriesOf op space, At entry byte := by
-  simp [Pending.StoresAt, entriesOf, At]
+theorem storesAt_of_entry {op : Pending} {space : Space} {byte : Nat}
+    (stores : ∃ entry ∈ entriesOf op space, At entry byte) : op.StoresAt space byte :=
+  Pending.storesAt_stores (by simpa [entriesOf, At] using stores)
 
 variable {ι : Type} (stores : ι → List Stored)
 
@@ -196,6 +243,26 @@ theorem Stores.opValid {stores : Stores Group waves} {global : Memory} {lds : Gr
       exact ⟨writer_written (oneLds g interval) listed covers,
         (landed_written (oneLds g interval) _ listed covers).trans byte⟩
 
+/-- An LDS load may cross the barrier at the end of an interval if no wave of its workgroup writes the bytes
+it reads in the next one. -/
+theorem Stores.carries {stores : Stores Group waves} {global : Memory} {lds : Group → Memory} {g : Group}
+    {i : Fin waves} {interval : Nat} {outstanding : List Pending} {op : Pending}
+    (reads : ∀ entry ∈ op.reads, stores.Unwritten g (interval + 1) entry.2 op.size .lds)
+    (load : op.placed .lds = []) :
+    (stores.plan global lds).Carries .none g i interval outstanding op where
+  stores entry member k lt := by
+    obtain ⟨entry, member, -⟩ := (Pending.storesAt_puts _).mpr ⟨entry, member, Nat.le_refl _, by omega⟩
+    rw [load] at member
+    cases member
+  filled _ byte := by
+    rintro ⟨entry, member, -⟩
+    rw [load] at member
+    cases member
+  reads entry member _ k lt := by
+    have free : ∀ j, ∀ stored ∈ stores.lds g (interval + 1) j, ¬At stored (entry.2 + k) :=
+      fun j stored used => reads entry member j stored used k lt
+    exact .inl ⟨writer_free free, landed_frame _ free⟩
+
 /-- The plan of the stores is covered if every listed store is issued. -/
 theorem Stores.covered {stores : Stores Group waves} {global : Memory} {lds : Group → Memory}
     {ops : Group → Fin waves → List (Nat × Pending)} {barriers : Group → Nat}
@@ -207,11 +274,11 @@ theorem Stores.covered {stores : Stores Group waves} {global : Memory} {lds : Gr
   global byte _ := (landed_cases (stores := stores.global) global byte).imp id
     fun ⟨(g, i), store, member, covers⟩ => by
       obtain ⟨entry, issued, stored⟩ := issuedGlobal g i store member
-      exact ⟨g, i, entry, issued, storesAt_iff.mpr ⟨store, stored, covers⟩⟩
+      exact ⟨g, i, entry, issued, storesAt_of_entry ⟨store, stored, covers⟩⟩
   lds g interval lt byte := (landed_cases (stores := stores.lds g interval) _ byte).imp id
     fun ⟨i, store, member, covers⟩ => by
       obtain ⟨entry, issued, same, stored⟩ := issuedLds g interval i lt store member
-      exact ⟨i, entry, issued, same, storesAt_iff.mpr ⟨store, stored, covers⟩⟩
+      exact ⟨i, entry, issued, same, storesAt_of_entry ⟨store, stored, covers⟩⟩
 
 /-- Symbolic runs give a path through the plan. -/
 theorem WaveRuns.valid {start : Machine Group waves}
@@ -219,15 +286,14 @@ theorem WaveRuns.valid {start : Machine Group waves}
     (h : WaveRuns P program access start ops barriers) (covered : Covered P ops barriers) :
     ∃ path, P.Valid program access start path := by
   have all : ∀ g i, ∃ (count : Nat) (x y : Point) (point : Nat → Point),
-      Points P program access g i count x (ops g i) y point ∧ start.wave g i = x.launch ∧
+      Points (P.Next program access g i) count x (ops g i) y point ∧ start.wave g i = x.launch ∧
       x = { regs := x.regs, pc := x.pc, finished := x.finished } ∧
       y.finished = true ∧ y.interval ≤ barriers g := by
     intro g i
     rcases h.run g i with ⟨absent, none⟩ | ⟨launch, p, last, env, env', describes, reaches, finished,
       interval⟩
-    · obtain ⟨point, points⟩ := (Steps.nil (P := P) (program := program) (access := access) (g := g)
-        (i := i) (x := { regs := (start.wave g i).regs, pc := (start.wave g i).pc
-                         finished := true })).points
+    · obtain ⟨point, points⟩ := (StepsBy.nil (next := P.Next program access g i)
+        (x := { regs := (start.wave g i).regs, pc := (start.wave g i).pc, finished := true })).points
       exact ⟨0, _, _, point, none ▸ points, absent.trans (by simp [Point.launch]), rfl, rfl,
         Nat.zero_le _⟩
     · obtain ⟨count, y, steps, final⟩ := reaches _ describes
@@ -268,17 +334,8 @@ theorem WaveRuns.valid {start : Machine Group waves}
         exact List.mem_append_left _ (List.mem_reverse.mpr (List.mem_map_of_mem member))
     lds_covered := fun g t lt byte => (covered.lds g t lt byte).imp id
       fun ⟨i, entry, member, same, store, stored, covers⟩ => by
-        have start : (x g i).interval = 0 := by rw [fresh g i]
-        rcases Nat.lt_or_ge t (y g i).interval with passed | last
-        · obtain ⟨k, less, here, there, recent, _⟩ := (points g i).barrier t (by omega) passed
-          exact ⟨i, k, Nat.le_of_lt less, here, fun _ => there, entry.2, recent entry member same,
-            store, stored, covers⟩
-        · have ended : (y g i).interval = t := Nat.le_antisymm last (same ▸ (points g i).before entry member)
-          refine ⟨i, count g i, Nat.le_refl _, ?_, fun less => absurd less (Nat.lt_irrefl _),
-            entry.2, ?_, store, stored, covers⟩
-          · dsimp only; rw [(points g i).last]; exact ended
-          · dsimp only; rw [(points g i).last]
-            exact (points g i).final entry member (same.trans ended.symm) }
+        obtain ⟨k, le, here, leaves, recent⟩ := (points g i).passes (by rw [fresh g i]) member same
+        exact ⟨i, k, le, here, leaves, entry.2, recent, store, stored, covers⟩ }
 
 /-- The grid neither faults nor races, always makes progress, terminates, and ends with the global
 memory of the plan, in every interleaving. -/

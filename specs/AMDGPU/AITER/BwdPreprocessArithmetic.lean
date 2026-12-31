@@ -1,4 +1,5 @@
 import AMDGPU.AITER.BwdPreprocess
+import AMDGPU.Reconstruct.Numerics.Approximate
 import AMDGPU.Reconstruct.StraightLineMemory
 import Mathlib.Tactic.IntervalCases
 import Mathlib.Tactic.NormNum
@@ -135,6 +136,32 @@ theorem high_half (memory : Memory) (address : Nat) :
   have := (memory (address + 3)).isLt
   rw [show address + 2 + 1 = address + 3 from rfl]
   omega
+
+/-- Two words with one value are the same word, unless the value is a NaN. -/
+theorem sameNumber_of_decode {actual computed : Word} (same : F32.decode actual = F32.decode computed) :
+    F32.SameNumber actual computed := by
+  refine ⟨same, fun number => ?_⟩
+  cases value : F32.decode computed with
+  | nan => exact absurd value number
+  | finite s m => exact Reconstruct.Numerics.code_injective (same.trans value) value
+  | inf s =>
+    have fields (bits : Word) (h : F32.decode bits = .inf s) :
+        bits.toNat = s.toNat * 2 ^ 31 + 0x7f800000 := by
+      unfold F32.decode at h
+      dsimp only at h
+      split at h
+      · rename_i exponent
+        split at h
+        · rename_i mantissa
+          cases h
+          rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow] at exponent mantissa
+          rw [BitVec.getLsbD, Nat.testBit_eq_decide_div_mod_eq]
+          have := bits.isLt
+          by_cases sign : bits.toNat / 2 ^ 31 % 2 = 1 <;> simp only [sign, decide_true, decide_false,
+            Bool.toNat_true, Bool.toNat_false] <;> omega
+        · cases h
+      · split at h <;> cases h
+    exact BitVec.eq_of_toNat_eq ((fields _ (same.trans value)).trans (fields _ value).symm)
 
 /-- Partner lanes of the four reduction steps, within a row of 16. -/
 def partner8 (c : Nat) : Nat := (c + 8) % 16

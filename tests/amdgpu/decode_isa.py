@@ -303,7 +303,7 @@ VECTOR_2 = {
     "v_lshrrev_b32": "lshrrev", "v_add_u32": "addU32", "v_mul_lo_u32": "mulLoU32",
     "v_mul_u32_u24": "mulU24", "v_cvt_pk_bf16_f32": "cvtPkBf16", "v_min_i32": "minI32",
     "v_max_i32": "maxI32", "v_min_u32": "minU32", "v_max_u32": "maxU32", "v_ashrrev_i32": "ashrrev",
-    "v_sub_u32": "subU32", "v_mul_hi_u32": "mulHiU32", "v_mul_hi_i32": "mulHiI32",
+    "v_sub_u32": "subU32", "v_add_i32": "addU32", "v_sub_i32": "subU32", "v_mul_hi_u32": "mulHiU32", "v_mul_hi_i32": "mulHiI32",
     "v_bcnt_u32_b32": "bcnt", "v_bfm_b32": "bfm", "v_pk_add_u16": "pkAddU16",
     "v_pk_sub_u16": "pkSubU16", "v_mul_i32_i24": "mulI24", "v_lshlrev_b16": "lshlrevB16",
     "v_lshrrev_b16": "lshrrevB16", "v_add_u16": "addU16", "v_sub_u16": "subU16",
@@ -641,6 +641,7 @@ def memory(name, target, operands, found):
             count,
             vector(operands[0]),
             scalar(operands[1]),
+            ssrc(operands[2]),
         )
     base = operands[3].split()[0]
     if extra := operands[3].split()[1:]:
@@ -699,7 +700,7 @@ def expected(text, target):
     base = name[: encoding.start()] if encoding else name
     encoding = encoding[1] if encoding else ""
     this_target = f"(AMDGPU.Target.{target})"
-    if name in ("s_sleep", "s_icache_inv"):
+    if name in ("s_sleep", "s_setprio", "s_icache_inv") or base == "v_nop":
         return app("Instr.nop", 1)
     if name == "s_setreg_imm32_b32":
         offset, width, value = map(

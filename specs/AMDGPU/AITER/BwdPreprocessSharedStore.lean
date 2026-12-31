@@ -7,7 +7,7 @@ import AMDGPU.Reconstruct.Refute
 When 16 does not divide every stride, Triton reduces a row in two stages with LDS between them, and
 every wave that holds a lane of the row stores the partial sums of the second stage. Two waves of one
 workgroup then store the same LDS words between the same two barriers. `Machine.Race` counts that as a
-race whatever the values are, and `Machine.Correct` excludes races, so no launch statement built on
+race whatever the values are, and `Correct` excludes races, so no launch statement built on
 them holds for these code objects. The PTX race statement accepts such a pair if both stores have the
 same value (`BenignSharedOverlap`, `Reconstruct/DlfDrf/Summary.lean`).
 -/
@@ -43,8 +43,7 @@ open Lowering Lowering.Contract
 theorem written_of_stores {op : Pending} {space : Space} {byte : Nat}
     (stores : op.StoresAt space byte) : op.WritesAt space byte ∧ op.isAtomic = false := by
   obtain ⟨entry, member, inside⟩ := stores
-  cases op <;> simp only [Pending.stores, List.not_mem_nil] at member <;>
-    exact ⟨⟨entry, member, inside⟩, rfl⟩
+  cases op <;> first | exact ⟨⟨entry, member, inside⟩, rfl⟩ | cases member
 
 theorem _root_.AMDGPU.AITER.BwdPreprocess.shared_store_refutes : SharedStoreRefutes := by
   rintro target words descriptor kernargs num_warps shared ⟨entries, abi, decoded, launch, shares⟩
@@ -53,11 +52,10 @@ theorem _root_.AMDGPU.AITER.BwdPreprocess.shared_store_refutes : SharedStoreRefu
   cases decoded.symm.trans decoded'
   obtain ⟨grid, a, kernarg, start, _, starts, pre, _, m, reachable, g, i, j, different, x, hx, y, hy,
     byte, storesX, storesY⟩ := shares .plain
-  obtain ⟨_, _, right, _⟩ := (correct .plain).2.2 grid a kernarg start starts pre
-  refine right.correct.no_race m reachable ⟨g, i, g, j, fun same => different (Prod.mk.inj same).2, x, hx, y,
-    hy, .lds, byte, fun _ => rfl, (written_of_stores storesX).1, .inr (written_of_stores storesY).1,
-    fun both => ?_⟩
-  exact absurd both.1 (by simp [(written_of_stores storesX).2])
+  obtain ⟨_, right⟩ := (correct .plain).2.2 grid a kernarg start starts pre
+  exact (right.correct.races m reachable g i g j (fun same => different (Prod.mk.inj same).2) x hx y hy .lds byte
+    (fun _ => rfl) ⟨(written_of_stores storesX).1, .inr (written_of_stores storesY).1,
+      fun both => absurd both.1 (by simp [(written_of_stores storesX).2])⟩).2.1
 
 /-! ### One launch of one workgroup with 16 rows -/
 
@@ -133,7 +131,7 @@ def StoresMeet {waves : Nat} (program : Program) (first : Machine grid.Group wav
   match first.run? program schedule with
   | none => false
   | some m => (m.wave g i).outstanding.any fun x => (m.wave g j).outstanding.any fun y =>
-      (x.stores .lds).any fun a => (y.stores .lds).any fun b => a.1.beq b.1
+      (x.placed .lds).any fun a => (y.placed .lds).any fun b => a.1.beq b.1
 
 theorem storesMeet_sound {waves : Nat} {program : Program} {first : Machine grid.Group waves}
     {schedule : List (Machine.Agent grid.Group waves)} {g : grid.Group} {i j : Fin waves}

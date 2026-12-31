@@ -12,14 +12,14 @@ variable {Group : Type} {waves : Nat}
 
 variable {P : Plan Group waves} {program : Program} {access : Access} {g : Group} {i : Fin waves}
 
-theorem Steps.append {m n : Nat} {x y z : Point} {first rest : List (Nat × Pending)}
-    (h : Steps P program access g i m x first y) (h' : Steps P program access g i n y rest z) :
-    ∃ count, Steps P program access g i count x (first ++ rest) z := by
+theorem StepsBy.append {next : Point → Point → Prop} {m n : Nat} {x y z : Point}
+    {first rest : List (Nat × Pending)} (h : StepsBy next m x first y) (h' : StepsBy next n y rest z) :
+    StepsBy next (m + n) x (first ++ rest) z := by
   induction h with
-  | nil => exact ⟨n, h'⟩
-  | cons next emits _ ih =>
-    obtain ⟨count, steps⟩ := ih h'
-    exact ⟨count + 1, by rw [List.append_assoc]; exact .cons next emits steps⟩
+  | nil => rw [Nat.zero_add]; exact h'
+  | cons one emits _ ih =>
+    rw [Nat.succ_add, List.append_assoc]
+    exact .cons one emits (ih h')
 
 theorem run_succ (code : Code) (stops : List Nat) (steps : Nat) (decisions : List Bool)
     (p : SymPoint) (readbacks : List Nat) : run code stops (steps + 1) decisions p readbacks =
@@ -101,7 +101,7 @@ theorem run_sound {env : Env} {code : Code} (of : code.Of program) (memory : env
       · rw [stop, Bool.cond_true] at ok
         cases ok
         obtain ⟨y, next, emits, here⟩ := one.next holds
-        exact ⟨1, y, by simpa using Steps.cons next emits .nil, here⟩
+        exact ⟨1, y, by simpa using StepsBy.cons next emits .nil, here⟩
 
 theorem SymRegs.Describes.eq_values {S : SymRegs} {env : Env} {r : Regs} (h : S.Describes env r) :
     r = S.values env := by
@@ -123,14 +123,30 @@ theorem SymRegs.Describes.eq_values {S : SymRegs} {env : Env} {r : Regs} (h : S.
     · rw [this.eq, Simplify.flag_ne_zero]
     · exact this
 
-theorem Outstanding.continues {older older' : Bool} {dests dests' : List Dest} {ops : List Pending}
-    (h : Outstanding older dests ops) (ok : continues older older' dests dests' = true) :
-    Outstanding older' dests' ops := by
+theorem DestIs.forget {env : Env} {G : Graph} {dest : Dest} {op : Pending} (h : DestIs env G dest op)
+    (env' : Env) (G' : Graph) : DestIs env' G' dest.forget op := by
+  have lds := h.lds
+  unfold Dest.forget
+  split at lds <;> rename_i eq
+  · rw [eq]
+    exact ⟨h.vregs, h.sregs, h.scalar, by rw [eq]; exact lds⟩
+  all_goals
+    rw [eq]
+    exact ⟨h.vregs, h.sregs, h.scalar, trivial⟩
+
+theorem Outstanding.continues {env env' : Env} {G G' : Graph} {older older' : Bool} {dests dests' : List Dest}
+    {ops : List Pending} (h : Outstanding env G older dests ops)
+    (ok : continues older older' dests dests' = true) : Outstanding env' G' older' dests' ops := by
   obtain ⟨before, after, rfl, all, old, free⟩ := h
   simp only [Symbolic.continues, Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, Bool.not_eq_true',
     List.isEmpty_iff, List.all_eq_true] at ok
   rcases ok with ⟨rfl, weaker⟩ | ⟨⟨rfl, rfl⟩, stores⟩
-  · refine ⟨before, after, rfl, all, fun none => old ?_, free⟩
+  · have moved : List.Forall₂ (DestIs env' G') (dests.map (·.forget)) after := by
+      clear old free
+      induction all with
+      | nil => exact .nil
+      | @cons dest op dests after is _ ih => exact .cons (is.forget env' G') ih
+    refine ⟨before, after, rfl, moved, fun none => old ?_, free⟩
     rcases weaker with weaker | weaker
     · exact weaker
     · rw [weaker] at none; cases none
@@ -160,8 +176,7 @@ theorem trans {p p' p'' : SymPoint} {env env' env'' : Env} {first rest : List (N
   intro x start
   obtain ⟨_, y, steps, middle⟩ := h x start
   obtain ⟨_, z, steps', final⟩ := h' y middle
-  obtain ⟨count, all⟩ := steps.append steps'
-  exact ⟨count, z, all, final⟩
+  exact ⟨_, z, steps.append steps', final⟩
 
 theorem of_run {env : Env} {code : Code} (of : code.Of program) (memory : env.Matches P g)
     {stops readbacks : List Nat} {steps : Nat} {decisions : List Bool} {p last : SymPoint}

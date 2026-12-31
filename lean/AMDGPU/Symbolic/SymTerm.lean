@@ -104,6 +104,11 @@ inductive LaneOp where
   | math (target : AMDGPU.Target) (op : MathOp)
   /-- Division of signed integers. -/
   | divide (op : DivOp)
+  /-- An operation on parts of its operands, put in a part of the register. -/
+  | sdwa (op : VOp2) (partA : Select) (signedA : Bool) (partB : Select) (signedB : Bool) (place : Select)
+  /-- The register after a conversion of two binary32 values to FP8, from the register before, the
+  values and the scale if there is one. -/
+  | packFp8 (target : AMDGPU.Target) (clamp upper : Bool)
   deriving DecidableEq, Repr
 
 inductive Op where
@@ -249,6 +254,10 @@ def MathOp.eval (target : AMDGPU.Target) : MathOp → List Word → Word
   | .quotient, [x, y] => quotientSequence target x y
   | _, _ => 0
 
+def packFp8Value (target : AMDGPU.Target) (clamp upper : Bool) (scale : Option Word) (old a b : Word) : Word :=
+  let half : Half := Fp8.ofF32 target clamp scale b ++ Fp8.ofF32 target clamp scale a
+  if upper then half ++ old.extractLsb' 0 16 else old.extractLsb' 16 16 ++ half
+
 /-- An operation applied to the wrong number of operands gives 0. The step never builds one. -/
 def LaneOp.eval : LaneOp → List Word → Word
   | .bin op, [a, b] => op.eval a b
@@ -285,6 +294,10 @@ def LaneOp.eval : LaneOp → List Word → Word
   | .divFixup target, [a, b, c] => F32.divFixup target a b c
   | .math target op, args => op.eval target args
   | .divide op, [a, b] => op.eval a b
+  | .sdwa op partA signedA partB signedB place, [a, b] =>
+    place.put (op.eval (partA.read signedA a) (partB.read signedB b))
+  | .packFp8 target clamped upper, [old, a, b] => packFp8Value target clamped upper none old a b
+  | .packFp8 target clamped upper, [old, a, b, scale] => packFp8Value target clamped upper (some scale) old a b
   | _, _ => 0
 
 def maskOf (low high : Word) : Lanes Bool :=

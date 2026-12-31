@@ -14,6 +14,10 @@ open CUDA.flash_attention_2.src.csrc.flash_attn.src
 
 theorem descriptor_expected : DescriptorExpected := ⟨rfl, rfl⟩
 
+theorem target_descriptor_expected : TargetDescriptorExpected := by
+  intro target
+  cases target <;> rfl
+
 theorem vars_fit : VarsFit := ⟨by decide, rfl⟩
 
 theorem binding_expected : BindingExpected := ⟨rfl, by decide⟩

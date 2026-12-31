@@ -66,8 +66,8 @@ def LoadIndexWraps (target : Target) (words descriptor : List Nat) (kernargs : L
           ∃ g i, ∃ op ∈ (m.wave g i).outstanding, ∃ byte, op.ReadsAt .global byte ∧
             (byte : Int) = a.outAddress t - 2 * 2 ^ 32 ∧
             byte < a.out.toNat ∧ ¬Readable a grid kernarg byte) ∧
-        ¬∃ final bound, start.Correct (Decode.program entries) (access shared a grid kernarg)
-          final bound
+        ¬∃ cells outcome bound, start.CorrectWith (Decode.program entries)
+          (access shared a grid kernarg) cells outcome bound
 
 namespace Wrap
 
@@ -127,8 +127,9 @@ theorem loadsNext_sound {program : Program} {start : Machine Group waves}
 /-- A correct launch is allowed to read there. -/
 theorem loadsNext_readable {program : Program} {start : Machine Group waves}
     {schedule : List (Machine.Agent Group waves)} {g : Group} {i : Fin waves} {byte : Nat}
-    (next : LoadsNext program start schedule g i byte = true) {access : Access} {final : Memory}
-    {bound : Nat} (correct : start.Correct program access final bound) : access.readable byte := by
+    (next : LoadsNext program start schedule g i byte = true) {access : Access} {cells : Nat → Prop}
+    {outcome : Memory → Prop} {bound : Nat}
+    (correct : start.CorrectWith program access cells outcome bound) : access.readable byte := by
   obtain ⟨m, reachable, running, instr, size, queue, op, fetch, effect, member, positive⟩ :=
     loadsNext_cases next
   by_contra forbidden
@@ -265,7 +266,7 @@ theorem load_index_wraps {target : Target} {words descriptor : List Nat}
   obtain ⟨schedule, about⟩ := reaches firmware
   obtain ⟨m, reachable, op, member, reads⟩ := loadsNext_sound about
   exact ⟨⟨m, reachable, row, row_active, by decide, group, 0, op, member, wrapped, reads, by decide,
-    by decide, not_readable⟩, fun ⟨_, _, correct⟩ => not_readable
+    by decide, not_readable⟩, fun ⟨_, _, _, correct⟩ => not_readable
       (loadsNext_readable about correct)⟩
 
 end Wrap
