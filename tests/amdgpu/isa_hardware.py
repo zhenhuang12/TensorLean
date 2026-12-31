@@ -379,6 +379,50 @@ def vector_cases():
                    "v_mov_b32 v49, s41; v_cndmask_b32 v50, v42, v43, s[40:41]", outputs=3)  # fmt: skip
 
 
+def integer_cases():
+    """Integer opcodes that the captured kernels do not use."""
+    for name in ["v_not_b32", "v_ffbh_u32", "v_ffbh_i32"]:
+        yield Case(name, f"{name} v48, v40")
+        yield Case(f"{name}_small", f"{name} v48, v41", inputs="shift")
+    for name in ["v_min_i32", "v_max_i32", "v_min_u32", "v_max_u32", "v_ashrrev_i32", "v_sub_u32",
+                 "v_mul_hi_u32", "v_mul_hi_i32", "v_bcnt_u32_b32", "v_bfm_b32", "v_pk_add_u16",
+                 "v_pk_sub_u16"]:  # fmt: skip
+        yield Case(name, f"{name} v48, v40, v41")
+    yield Case("v_min_f32", "v_min_f32 v48, v40, v41", is_float=True)
+    for name in ["v_bfe_u32", "v_bfi_b32", "v_alignbit_b32"]:
+        yield Case(name, f"{name} v48, v40, v41, v42")
+        yield Case(f"{name}_small", f"{name} v48, v40, v41, v42", inputs="shift")
+    for name in ["v_lshlrev_b64", "v_lshrrev_b64", "v_ashrrev_i64"]:
+        yield Case(name, f"{name} v[48:49], v42, v[40:41]", outputs=2)
+        yield Case(
+            f"{name}_small",
+            f"{name} v[48:49], v42, v[40:41]",
+            outputs=2,
+            inputs="shift",
+        )
+    flags = "; s_nop 1; v_mov_b32 v50, s40; v_mov_b32 v51, s41"
+    yield Case(
+        "v_mad_i64_i32",
+        f"v_mad_i64_i32 v[48:49], s[40:41], v40, v41, v[42:43]{flags}",
+        outputs=4,
+    )
+    # 64-bit sums and differences of v[40:41] and v[42:43].
+    for low, high in [("add", "addc"), ("sub", "subb")]:
+        yield Case(f"v_{high}_co_u32", f"v_{low}_co_u32 v48, vcc, v40, v42; "
+                   f"v_{high}_co_u32 v49, s[40:41], v41, v43, vcc{flags}", outputs=4)  # fmt: skip
+    # Lanes outside EXEC get a zero carry bit.
+    yield Case("v_add_co_u32_exec", "s_mov_b64 exec, 48; v_add_co_u32 v48, s[40:41], v40, v41; "
+               f"s_mov_b64 exec, -1{flags}", outputs=4)  # fmt: skip
+    for name in ["lt_i32", "eq_i32", "le_i32", "ne_i32", "ge_i32", "lt_u32", "le_u32", "gt_u32",
+                 "ne_u32", "ge_u32", "u_f32"]:  # fmt: skip
+        yield Case(
+            f"v_cmp_{name}", f"v_cmp_{name} s[40:41], v40, v41{flags}", outputs=4
+        )
+    yield Case("v_mbcnt", "v_readfirstlane_b32 s40, v40; v_readfirstlane_b32 s41, v41; s_nop 1; "
+               "v_mbcnt_lo_u32_b32 v48, s40, v42; v_mbcnt_hi_u32_b32 v48, s41, v48; "
+               "v_mbcnt_lo_u32_b32 v49, -1, 0; v_mbcnt_hi_u32_b32 v49, -1, v49", outputs=2)  # fmt: skip
+
+
 def bf16_pair(inputs, outputs):
     """Round to nearest even. The manual does not name the NaN payload."""
     failures = []
@@ -449,10 +493,15 @@ def scalar_cases():
                  "s_mul_i32"]:  # fmt: skip
         clear = "s_mov_b32 s51, 0; s_cmp_eq_u32 s51, 0; "
         yield Case(name, f"{load}{clear}{name} s50, s40, s41{flag}{result}", outputs=3)
-    for name in ["s_and_b64", "s_or_b64", "s_andn2_b64"]:
+    for name in ["s_and_b64", "s_or_b64", "s_andn2_b64", "s_xor_b64"]:
         yield Case(
             name, f"{load}{name} s[50:51], s[40:41], s[42:43]{flag}{result}", outputs=3
         )
+    yield Case(
+        "s_not_b64", f"{load}s_not_b64 s[50:51], s[40:41]{flag}{result}", outputs=3
+    )
+    yield Case("s_ff1_i32_b64", f"{load}s_ff1_i32_b64 s50, s[40:41]; s_ff1_i32_b64 s51, 0; "
+               f"s_mov_b32 s52, 0{result}", outputs=3)  # fmt: skip
     for name in ["s_cmp_lg_u32", "s_cmp_gt_i32", "s_cmp_ge_i32", "s_cmp_lt_i32", "s_cmp_eq_u32",
                  "s_bitcmp0_b32"]:  # fmt: skip
         yield Case(name, f"{load}{name} s40, s41; s_cselect_b32 s50, s42, s43; "
@@ -532,6 +581,7 @@ def matrix_cases():
 def cases(target):
     groups = [
         vector_cases,
+        integer_cases,
         open_cases,
         lane_cases,
         scalar_cases,

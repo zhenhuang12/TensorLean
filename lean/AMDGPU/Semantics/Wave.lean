@@ -1,5 +1,6 @@
 import AMDGPU.Semantics.Arith
 import AMDGPU.Semantics.Instr
+import AMDGPU.Semantics.Ops
 import Batteries.Data.BitVec.Lemmas
 import Mathlib.Logic.Function.Basic
 
@@ -10,6 +11,8 @@ load reads memory and writes its registers.
 -/
 
 namespace AMDGPU
+
+open Lowering
 
 /-- Byte-addressed memory. -/
 abbrev Memory := Nat → BitVec 8
@@ -69,6 +72,10 @@ def vsrc (lane : Fin 64) : VSrc → Word
   | .vgpr index => (r.vgpr index)[lane]
   | .scalar source => r.ssrc source
 
+def vsrc64 (lane : Fin 64) : VSrc64 → BitVec 64
+  | .vgpr low => (r.vgpr (low + 1))[lane] ++ (r.vgpr low)[lane]
+  | .scalar source => r.ssrc64 source
+
 def fsrc (lane : Fin 64) (operand : FSrc) : Word :=
   let value := r.vsrc lane operand.source
   if operand.negative then F32.negate value else value
@@ -79,6 +86,9 @@ def block (first count : Nat) (index : Nat) : Lanes Word :=
 
 /-- The mask read by carry-in and conditional operands. -/
 def mask (low : SReg) (lane : Fin 64) : Bool := (r.pair low).getLsbD lane
+
+/-- The carry into a lane. -/
+def carry (carryIn : Option SReg) (lane : Fin 64) : Bool := carryIn.any (r.mask · lane)
 
 /-- Every lane is active. -/
 def full : Bool := r.pair execReg == BitVec.allOnes 64
@@ -106,6 +116,7 @@ def SOp2.carry : SOp2 → Word → Word → Bool → Bool
 def SOp64.eval : SOp64 → BitVec 64 → BitVec 64 → BitVec 64
   | .or, a, b => a ||| b
   | .andn2, a, b => a &&& ~~~b
+  | .xor, a, b => Ops.sXorB64 a b
 
 def SCmp.eval : SCmp → Word → Word → Bool
   | .lgU32, a, b => a != b
@@ -126,6 +137,9 @@ def Cond.eval (cond : Cond) (r : Regs) : Bool :=
 def VOp1.eval : VOp1 → Word → Word
   | .mov, a => a
   | .bfrev, a => a.reverse
+  | .not, a => Ops.notB32 a
+  | .ffbhU32, a => Ops.ffbhU32 a
+  | .ffbhI32, a => Ops.ffbhI32 a
 
 def VOp2.eval : VOp2 → Word → Word → Word
   | .and, a, b => a &&& b
@@ -138,6 +152,18 @@ def VOp2.eval : VOp2 → Word → Word → Word
   | .mulU24, a, b => (a &&& 0xffffff) * (b &&& 0xffffff)
   | .andWord1, a, b => a >>> 16 &&& b
   | .cvtPkBf16, a, b => F32.toBf16 b ++ F32.toBf16 a
+  | .minI32, a, b => Ops.minI32 a b
+  | .maxI32, a, b => Ops.maxI32 a b
+  | .minU32, a, b => Ops.minU32 a b
+  | .maxU32, a, b => Ops.maxU32 a b
+  | .ashrrev, a, b => Ops.ashrrevI32 a b
+  | .subU32, a, b => Ops.subU32 a b
+  | .mulHiU32, a, b => Ops.mulHiU32 a b
+  | .mulHiI32, a, b => Ops.mulHiI32 a b
+  | .bcnt, a, b => Ops.bcntU32B32 a b
+  | .bfm, a, b => Ops.bfmB32 a b
+  | .pkAddU16, a, b => Ops.pkAddU16 a b
+  | .pkSubU16, a, b => Ops.pkSubU16 a b
 
 def VOp3.eval : VOp3 → Word → Word → Word → Word
   | .addLshl, a, b, c => (a + b) <<< (c.toNat % 32)
@@ -149,12 +175,16 @@ def VOp3.eval : VOp3 → Word → Word → Word → Word
   | .or3, a, b, c => a ||| b ||| c
   | .bfeI32, a, b, c => AMDGPU.bfeI32 a b c
   | .perm, a, b, c => AMDGPU.perm a b c
+  | .bfeU32, a, b, c => Ops.bfeU32 a b c
+  | .bfi, a, b, c => Ops.bfiB32 a b c
+  | .alignbit, a, b, c => Ops.alignbitB32 a b c
   | .bitop3 table, a, b, c => AMDGPU.bitop3 table a b c
 
 def FOp2.eval : FOp2 → Word → Word → Word
   | .add => F32.add
   | .mul => F32.mul
   | .max => F32.max
+  | .min => Ops.minF32 true
   | .ldexp => fun a b => F32.ldexp a b.toInt
 
 def FOp3.eval : FOp3 → Word → Word → Word → Word
@@ -162,11 +192,18 @@ def FOp3.eval : FOp3 → Word → Word → Word → Word
   | .max3 => fun a b c => F32.max (F32.max a b) c
 
 def VCmp.eval : VCmp → Word → Word → Bool
-  | .eqU32, a, b => a == b
   | .eqF32, a, b => F32.equal a b
   | .gtF32, a, b => F32.less b a
   | .neqF32, a, b => !F32.equal a b
   | .ordF32, a, b => !F32.isNaN a && !F32.isNaN b
+  | .unordF32, a, b => F32.isNaN a || F32.isNaN b
+  | .i32 compare, a, b => Ops.cmpI32 compare a b
+  | .u32 compare, a, b => Ops.cmpU32 compare a b
+
+def VShift64.eval : VShift64 → Word → BitVec 64 → BitVec 64
+  | .lshl => Ops.lshlrevB64
+  | .lshr => Ops.lshrrevB64
+  | .ashr => Ops.ashrrevI64
 
 def ApproxOp.eval (target : Target) : ApproxOp → Word → Word
   | .exp => (device target).exp2
@@ -487,5 +524,30 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
   | .scratchStore count src slot =>
     .regs ((List.range count).map fun k =>
       .v (scratchReg + slot + k) r.exec (r.block src count k)) next
+  | .trap _ => .fault
+  | .snot64 dst src =>
+    let value := Ops.sNotB64 (r.ssrc64 src)
+    .regs (writeS64 dst value ++ [.scc (value != 0)]) next
+  | .sff1 dst src => .regs [.s dst (Ops.sFf1I32B64 (r.ssrc64 src))] next
+  | .mbcnt upper dst a b =>
+    .regs [vector dst fun lane =>
+      Ops.mbcntU32B32 upper lane.val (r.vsrc lane a) (r.vsrc lane b)] next
+  | .addCarry subtract dst carryOut a b carryIn =>
+    let result (lane : Fin 64) : Word × Bool :=
+      (if subtract then Ops.subbU32 else Ops.addcU32) (r.vsrc lane a) (r.vsrc lane b)
+        (r.carry carryIn lane)
+    .regs (vector dst (fun lane => (result lane).1) ::
+      writeS64 carryOut (BitVec.ofFnLE fun lane : Fin 64 => r.exec[lane] && (result lane).2)) next
+  | .shift64 op dst amount value =>
+    let shifted (lane : Fin 64) := op.eval (r.vsrc lane amount) (r.vsrc64 lane value)
+    .regs [vector dst fun lane => (shifted lane).extractLsb' 0 32,
+      vector (dst + 1) fun lane => (shifted lane).extractLsb' 32 32] next
+  | .madI64 dst carry a b c =>
+    let addend (lane : Fin 64) : BitVec 64 := (r.vgpr (c + 1))[lane] ++ (r.vgpr c)[lane]
+    let sum (lane : Fin 64) := Ops.madI64I32 (r.vsrc lane a) (r.vsrc lane b) (addend lane)
+    .regs (vector dst (fun lane => (sum lane).extractLsb' 0 32) ::
+      vector (dst + 1) (fun lane => (sum lane).extractLsb' 32 32) ::
+      writeS64 carry (BitVec.ofFnLE fun lane : Fin 64 =>
+        r.exec[lane] && Ops.madI64Carry (r.vsrc lane a) (r.vsrc lane b) (addend lane))) next
 
 end AMDGPU

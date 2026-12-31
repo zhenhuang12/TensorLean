@@ -121,6 +121,10 @@ def sopp (word : Nat) : Result Instr :=
       return .waitcnt (if vm = 63 then none else some vm) (lgkm == 0)
     require (vm == 63) s!"s_waitcnt vmcnt({vm}) lgkmcnt({lgkm})"
     return .waitLgkm lgkm
+  | 18 => do
+    -- Trap 0 is reserved for the hardware.
+    require (0 < imm && imm < 256) s!"s_trap {imm}"
+    return .trap imm
   | op => .error s!"SOPP opcode {op}"
 
 def sop1 (word : Nat) (literal : Option Nat) : Result Instr :=
@@ -129,6 +133,8 @@ def sop1 (word : Nat) (literal : Option Nat) : Result Instr :=
   match field word 8 8 with
   | 0 => return .smov (← sdst dst) (← ssrc src literal)
   | 1 => return .smov64 (← sdst64 dst) (← ssrc64 src)
+  | 5 => return .snot64 (← sdst64 dst) (← ssrc64 src)
+  | 17 => return .sff1 (← sdst dst) (← ssrc64 src)
   | op => .error s!"SOP1 opcode {op}"
 
 def sopk (word : Nat) : Result Instr := do
@@ -165,6 +171,7 @@ def sop2 (word : Nat) (literal : Option Nat) : Result Instr :=
   | 12 => word32 .andB32
   | 13 => return .sand64 (← sdst64 dst) (← ssrc64 a) (← ssrc64 b)
   | 15 => return .sop64 .or (← sdst64 dst) (← ssrc64 a) (← ssrc64 b)
+  | 17 => return .sop64 .xor (← sdst64 dst) (← ssrc64 a) (← ssrc64 b)
   | 19 => return .sop64 .andn2 (← sdst64 dst) (← ssrc64 a) (← ssrc64 b)
   | 28 => word32 .lshlB32
   | 30 => word32 .lshrB32
@@ -187,6 +194,41 @@ def dppWord (control : Nat) : Result (VReg × Dpp) := do
   require (field control 24 8 == 255) "DPP bank or row mask"
   return (field control 0 8, ← dppControl (field control 8 9))
 
+/-- Integer operations of VOP1. VOP3 encodes them as well, 320 higher. -/
+def vop1Int? : Nat → Option VOp1
+  | 1 => some .mov
+  | 43 => some .not
+  | 44 => some .bfrev
+  | 45 => some .ffbhU32
+  | 47 => some .ffbhI32
+  | _ => none
+
+/-- Integer operations of VOP2. VOP3 encodes them as well, 256 higher. -/
+def vop2Int? : Nat → Option VOp2
+  | 8 => some .mulU24
+  | 12 => some .minI32
+  | 13 => some .maxI32
+  | 14 => some .minU32
+  | 15 => some .maxU32
+  | 16 => some .lshrrev
+  | 17 => some .ashrrev
+  | 18 => some .lshlrev
+  | 19 => some .and
+  | 20 => some .or
+  | 21 => some .xor
+  | 52 => some .addU32
+  | 53 => some .subU32
+  | _ => none
+
+/-- Whether a carry operation subtracts and whether it takes a carry in. VOP3 encodes these operations
+as well, 256 higher. -/
+def vop2Carry? : Nat → Option (Bool × Bool)
+  | 25 => some (false, false)
+  | 26 => some (true, false)
+  | 28 => some (false, true)
+  | 29 => some (true, true)
+  | _ => none
+
 def vop1 (target : Target) (word : Nat) (extra : Option Nat) : Result Instr :=
   let dst := field word 17 8
   let src := field word 0 9
@@ -194,8 +236,6 @@ def vop1 (target : Target) (word : Nat) (extra : Option Nat) : Result Instr :=
   | 1, 250, some control => do
     let (register, select) ← dppWord control
     return .movDpp dst register select
-  | 1, _, _ => return .vop1 .mov dst (← vsrc src extra)
-  | 44, _, _ => return .vop1 .bfrev dst (← vsrc src extra)
   | 2, _, _ => return .readfirstlane (← sdst dst) (← vgprOnly src)
   | 32, _, _ => return .approx target .exp dst (← vsrc src extra)
   | 33, _, _ => return .approx target .log dst (← vsrc src extra)
@@ -203,18 +243,25 @@ def vop1 (target : Target) (word : Nat) (extra : Option Nat) : Result Instr :=
   | 90, _, _ => do
     requireGfx950 target "v_permlane32_swap_b32"
     return .permlane32Swap (← vgprOnly src) dst
-  | op, _, _ => .error s!"VOP1 opcode {op}"
+  | op, _, _ => match vop1Int? op with
+    | some operation => return .vop1 operation dst (← vsrc src extra)
+    | none => .error s!"VOP1 opcode {op}"
 
 /-- The vector comparisons, whose opcodes VOPC and VOP3 share. -/
 def compare (op : Nat) (dst : SReg) (a b : VSrc) : Result Instr :=
+  let integer (index : Nat) : Lowering.Ops.Compare :=
+    match index with | 0 => .lt | 1 => .eq | 2 => .le | 3 => .gt | 4 => .ne | _ => .ge
   match op with
   | 66 => .ok (.vcmp .eqF32 dst a b)
   | 68 => .ok (.vcmp .gtF32 dst a b)
   | 71 => .ok (.vcmp .ordF32 dst a b)
+  | 72 => .ok (.vcmp .unordF32 dst a b)
   | 77 => .ok (.vcmp .neqF32 dst a b)
   | 196 => .ok (.vcmpGtI32 dst a b)
-  | 202 => .ok (.vcmp .eqU32 dst a b)
-  | op => .error s!"comparison opcode {op}"
+  | op =>
+    if 193 ≤ op ∧ op ≤ 198 then .ok (.vcmp (.i32 (integer (op - 193))) dst a b)
+    else if 201 ≤ op ∧ op ≤ 206 then .ok (.vcmp (.u32 (integer (op - 201))) dst a b)
+    else .error s!"comparison opcode {op}"
 
 def vopc (word : Nat) (literal : Option Nat) : Result Instr := do
   compare (field word 17 8) vccReg (← vsrc (field word 0 9) literal) (.vgpr (field word 9 8))
@@ -231,7 +278,6 @@ def vop2 (word : Nat) (extra : Option Nat) : Result Instr :=
   let source := field word 0 9
   let second := field word 9 8
   let b : VSrc := .vgpr second
-  let plain (op : VOp2) : Result Instr := return .vop2 op dst (← vsrc source extra) b
   let float (op : FOp2) (negative : Bool := false) : Result Instr :=
     return .fop2 op dst ⟨← vsrc source extra, false⟩ ⟨b, negative⟩
   match field word 25 6, source, extra with
@@ -244,20 +290,18 @@ def vop2 (word : Nat) (extra : Option Nat) : Result Instr :=
   | 1, _, _ => float .add
   | 2, _, _ => float .add (negative := true)
   | 5, _, _ => float .mul
-  | 8, _, _ => plain .mulU24
+  | 10, _, _ => float .min
   | 11, _, _ => float .max
-  | 16, _, _ => plain .lshrrev
-  | 18, _, _ => plain .lshlrev
-  | 19, _, _ => plain .and
-  | 20, _, _ => plain .or
-  | 21, _, _ => plain .xor
   | 23, _, some factor => do
     require (source != 255) "v_fmamk_f32 with a second literal"
     return .fop3 .fma dst ⟨← vsrc source none, false⟩ ⟨.scalar (.lit (BitVec.ofNat 32 factor)), false⟩
       ⟨b, false⟩
-  | 52, _, _ => plain .addU32
   | 59, _, _ => return .fop3 .fma dst ⟨← vsrc source extra, false⟩ ⟨b, false⟩ ⟨.vgpr dst, false⟩
-  | op, _, _ => .error s!"VOP2 opcode {op}"
+  | op, _, _ => match vop2Int? op, vop2Carry? op with
+    | some operation, _ => return .vop2 operation dst (← vsrc source extra) b
+    | _, some (subtract, carryIn) =>
+      return .addCarry subtract dst vccReg (← vsrc source extra) b (if carryIn then some vccReg else none)
+    | _, _ => .error s!"VOP2 opcode {op}"
 
 def vop3 (target : Target) (word high : Nat) : Result Instr := do
   let dst := field word 0 8
@@ -289,14 +333,25 @@ def vop3 (target : Target) (word high : Nat) : Result Instr := do
   let withCarry := do
     require (field word 15 1 == 0 && field high 27 5 == 0) "VOP3 modifiers"
     sdst64 (field word 8 7)
+  let shift (op : VShift64) : Result Instr := do
+    plain
+    unused
+    let value : VSrc64 ←
+      if 256 ≤ sourceB then .vgpr <$> vgprPair sourceB else .scalar <$> ssrc64 sourceB
+    return .shift64 op (← vgprPair (256 + dst)) (← vsrc sourceA none) value
   match field word 16 10 with
   | 256 => do
     plain
     return .vcndmask dst (← vsrc sourceA none) (← vsrc sourceB none) (← sdst64 sourceC)
   | 257 => float2 .add
   | 261 => float2 .mul
+  | 266 => float2 .min
+  | 267 => float2 .max
+  | 456 => int3 .bfeU32
   | 457 => int3 .bfeI32
+  | 458 => int3 .bfi
   | 459 => float3 .fma
+  | 462 => int3 .alignbit
   | 467 => float3 .max3
   | 478 => do
     plain
@@ -311,6 +366,10 @@ def vop3 (target : Target) (word high : Nat) : Result Instr := do
   | 488 => do
     let carry ← withCarry
     return .madU64 (← vgprPair (256 + dst)) carry (← vsrc sourceA none) (← vsrc sourceB none)
+      (← vgprPair sourceC)
+  | 489 => do
+    let carry ← withCarry
+    return .madI64 (← vgprPair (256 + dst)) carry (← vsrc sourceA none) (← vsrc sourceB none)
       (← vgprPair sourceC)
   | 493 => int3 .perm
   | 499 => int3 .xad
@@ -331,6 +390,8 @@ def vop3 (target : Target) (word high : Nat) : Result Instr := do
     requireGfx950 target "v_cvt_pk_bf16_f32"
     int2 .cvtPkBf16
   | 645 => int2 .mulLoU32
+  | 646 => int2 .mulHiU32
+  | 647 => int2 .mulHiI32
   | 648 => do
     plain
     float2 .ldexp
@@ -342,7 +403,27 @@ def vop3 (target : Target) (word high : Nat) : Result Instr := do
     plain
     unused
     return .writelane dst (← ssrc sourceA none) (← ssrc sourceB none)
+  | 651 => int2 .bcnt
+  | 652 | 653 => do
+    plain
+    unused
+    return .mbcnt (field word 16 10 == 653) dst (← vsrc sourceA none) (← vsrc sourceB none)
+  | 655 => shift .lshl
+  | 656 => shift .lshr
+  | 657 => shift .ashr
+  | 659 => int2 .bfm
   | op => do
+    if let some operation := vop2Int? (op - 256) then return (← int2 operation)
+    if let some operation := vop1Int? (op - 320) then
+      plain
+      unused
+      require (sourceB == 0) "second operand"
+      return .vop1 operation dst (← vsrc sourceA none)
+    if let some (subtract, carryIn) := vop2Carry? (op - 256) then
+      let carry ← withCarry
+      unless carryIn do unused
+      return .addCarry subtract dst carry (← vsrc sourceA none) (← vsrc sourceB none)
+        (← if carryIn then some <$> sdst64 sourceC else pure none)
     require (64 ≤ op && op < 256) s!"VOP3 opcode {op}"
     plain
     unused
@@ -416,7 +497,16 @@ def mfma (target : Target) (shape : MfmaShape) (word high : Nat) : Result Instr 
 def vop3p (target : Target) (word high : Nat) : Result Instr :=
   let accMove := do
     require (field word 8 8 == 0x40 && field high 9 23 == 3 <<< 18) "VOP3P modifiers"
+  /- Packed 16-bit operations on registers, with the halves in place. -/
+  let halves (op : VOp2) : Result Instr := do
+    require (field word 8 8 == 0x40 && field high 18 14 == 3 <<< 9) "VOP3P modifiers"
+    let register (code : Nat) : Result VSrc := do
+      require (256 ≤ code || isSReg code) s!"packed operand {code}"
+      vsrc code none
+    return .vop2 op (field word 0 8) (← register (field high 0 9)) (← register (field high 9 9))
   match field word 16 7 with
+  | 10 => halves .pkAddU16
+  | 11 => halves .pkSubU16
   | 55 => do
     requireGfx950 target "v_mfma_f32_32x32x16_bf16"
     mfma target .m32x32x16 word high
