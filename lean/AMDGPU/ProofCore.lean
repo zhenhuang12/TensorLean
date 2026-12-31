@@ -1,6 +1,4 @@
-import AMDGPU.Semantics
 import AMDGPU.Frontend
-import Spec
 import AMDGPU.Lowering.Binding
 import AMDGPU.Lowering.FloatFormat
 import AMDGPU.Lowering.Instr.Ops
@@ -10,6 +8,7 @@ import AMDGPU.Lowering.Lower
 import AMDGPU.Lowering.LoweredSimp
 import AMDGPU.Lowering.LoweredSpec
 import AMDGPU.Lowering.MemSpec
+import AMDGPU.Reconstruct.Certified
 import AMDGPU.Reconstruct.Commute
 import AMDGPU.Reconstruct.Frame
 import AMDGPU.Reconstruct.Loads
@@ -32,13 +31,17 @@ import AMDGPU.Reconstruct.Plan
 import AMDGPU.Reconstruct.Refute
 import AMDGPU.Reconstruct.Run
 import AMDGPU.Reconstruct.Schedule
+import AMDGPU.Reconstruct.Sequential
 import AMDGPU.Reconstruct.Sound
 import AMDGPU.Reconstruct.Spacing
+import AMDGPU.Reconstruct.Sums
 import AMDGPU.Reconstruct.Waits
+import AMDGPU.Semantics
+import Spec
 
 /-! What a certificate may rest on: the semantics, the reader of captured code objects, the
 specifications with their lowering, and the replay of certificates.
 
-Of `Lowering.Instr`, only `Ops` and `OpsProof` are here. The other modules declare `Computes` or
-`Placed` in the namespace `AMDGPU.Lowering`, as `LoweredSpec` and `MemSpec` do, and Lean refuses to
-import both. -/
+The modules of `Lowering.Instr` that import `Sequence` or `IntegerSpec` are missing. These two declare
+`Placed` and `Computes` in the namespace `AMDGPU.Lowering`, as `MemSpec` and `LoweredSpec` do, and Lean
+refuses to import both. -/

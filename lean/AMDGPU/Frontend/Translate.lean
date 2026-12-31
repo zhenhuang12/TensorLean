@@ -17,8 +17,8 @@ theorem exits {instr : Instr} {r : Regs} {next : Nat} (h : instr.effect r next =
     instr = .endpgm := by
   cases instr
   all_goals
-    simp only [Instr.effect] at h
-    try split at h
+    simp only [Instr.effect, Location.issue] at h
+    repeat' split at h
   all_goals first | rfl | simp at h
 
 namespace Flow

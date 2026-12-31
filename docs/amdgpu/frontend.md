@@ -106,7 +106,7 @@ descriptor 的舍入、非规格化、IEEE、DX10_CLAMP、TG_SPLIT 等模式及�
 | --- | --- | --- |
 | `Frontend` | `AMDGPU.Frontend` | `frontend_umbrella_expected`、`umbrellas_neutral`。Anchors 未完成 |
 | `PtxSemSemantics` | `AMDGPU.Semantics` | `semantics_umbrella_expected`。包含当前全部语义模块 |
-| `ProofCore` | `AMDGPU.ProofCore` | `proof_core_umbrella_expected`。未完成：符号层尚不存在，`Lowering.Instr` 中六个模块与 `LoweredSpec`、`MemSpec` 重名而无法同时导入 |
+| `ProofCore` | `AMDGPU.ProofCore` | `proof_core_umbrella_expected`。未完成：符号层尚不存在，`Lowering.Instr` 中依赖 `Sequence` 或 `IntegerSpec` 的 22 个模块与 `LoweredSpec`、`MemSpec` 有重名声明，无法同时导入 |
 
 ## 内核检查耗时
 
