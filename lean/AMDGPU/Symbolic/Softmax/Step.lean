@@ -253,7 +253,7 @@ theorem weight_value (close : ChainClose (device target)) (accurate : Approximat
         | seen raw =>
           rw [kind] at member scored
           simp only [Bool.and_eq_true] at scored
-          obtain ⟨r, number, near⟩ := row.raw_value close ha scored.2.1 here
+          obtain ⟨r, number, near⟩ := row.raw_value close ha scored.2.1 here sees
           obtain ⟨near, size⟩ := row.scaled_near near
           rw [← x_eq] at near
           have sum : |r * (11863283 / 134217728) + -m| ≤ 820 := by
@@ -757,7 +757,7 @@ theorem step (close : ChainClose (device target)) (accurate : Approximate (devic
       obtain ⟨l', number, rounded⟩ := (operation_error_expected target _ _ _ _ _ _ nl na ns).2.2
         (noOverflow_of_real (size.trans (by norm_num)))
       refine ⟨l', ?_, mass_step few small (Nat.le_add_right _ _) state.best best near decay added ?_⟩
-      · rw [Graph.matches_sound row.wf env _ _ massOk.2.2.2.1]
+      · rw [Graph.matches_sound row.wf env _ _ massOk.2.2.2]
         simp only [Term.eval, Op.eval, LaneOp.eval, List.map_cons, List.map_nil]
         rw [lower_value env lane, upper_value env lane]
         exact number

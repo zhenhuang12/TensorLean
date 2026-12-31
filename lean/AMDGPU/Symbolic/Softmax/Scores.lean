@@ -215,6 +215,8 @@ structure Row (target : AMDGPU.Target) (shared : Shared) (block : Block) (G : Gr
   /-- Where the kernel tests whether a key is seen, it finds what `block.keys` says. -/
   gates : ∀ a raw condition, block.score a = .gated raw condition → ∀ lane : Fin 64, lane.val % 32 = line →
     G.value env condition lane = if keyOf a (lane / 32) < block.keys then 1 else 0
+  zeros : ∀ a < 32, ∀ lane : Fin 64, lane.val % 32 = line → keyOf a (lane / 32) < block.keys →
+    G.value env (nth block.zeros a) lane = 0
 
 theorem keyOf_lt {a upper : ℕ} (ha : a < 32) (hu : upper < 2) : keyOf a upper < 64 := by unfold keyOf; omega
 
@@ -235,16 +237,10 @@ theorem parts : block.weights.length = 32 ∧ block.keys ≤ 64 ∧ block.readsO
   obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := h
   exact ⟨Nat.eq_of_beq_eq_true h1, Nat.le_of_ble_eq_true h2, h3, h4, h5, h6, h7⟩
 
-theorem zero_value (lane : Fin 64) : F32.number? (G.value env block.zero lane) = some 0 := by
-  have ok := row.parts.2.2.2.2.2.1
-  unfold Block.massOk at ok
-  simp only [Bool.and_eq_true] at ok
-  rw [Graph.matches_sound row.wf env _ _ ok.2.2.2.2]
-  simp [Term.eval, Op.eval, F32.number?, F32.decode, F32.signed]
-
 /-- A chain of matrix products is within a hundredth of the exact product. -/
 theorem raw_value (close : ChainClose (device target)) {a : ℕ} (ha : a < 32) {raw : Id}
-    (ok : block.rawOk target G shared a raw = true) {lane : Fin 64} (here : lane.val % 32 = line) :
+    (ok : block.rawOk target G shared a raw = true) {lane : Fin 64} (here : lane.val % 32 = line)
+    (sees : keyOf a (lane / 32) < block.keys) :
     ∃ r : ℚ, F32.number? (G.value env raw lane) = some r ∧
       |(r : ℝ) - rawScore Q K (32 * i + line) (first + keyOf a (lane / 32))| ≤ 1 / 100 := by
   have small := row.wave.small
@@ -260,8 +256,10 @@ theorem raw_value (close : ChainClose (device target)) {a : ℕ} (ha : a < 32) {
     (fun s => G.half env (four (nth block.kRegs (8 * (a / 16) + s))) (MfmaShape.m32x32x16.row (a % 16) lane))
     (fun s => G.half env (four (nth shared.qRegs s)) (lane % 32))
     (fun s k => K (first + keyOf a (lane / 32)) (16 * s + k)) (fun s k => Q (32 * i + line) (16 * s + k))
-    (G.value env block.zero lane) 0 4609 le_rfl (row.zero_value lane)
-    (fun s hs k hk => key ▸ k_factor row.wf row.wave row.parts.2.2.1 row.k (by omega) hs inner hk)
+    (G.value env (nth block.zeros a) lane) 0 4609 le_rfl
+    (by rw [row.zeros a ha lane here sees]; simp [F32.number?, F32.decode, F32.signed])
+    (fun s hs k hk => key ▸ k_factor row.wf row.wave row.parts.2.2.1 row.k (by omega)
+      (by unfold keyOf at sees; omega) hs inner hk)
     (fun s hs k hk => here ▸ q_factor row.wf row.wave row.sharedOk hs (by omega) hk)
     (by
       have each : ∀ s ∈ range 8, ∀ k ∈ range 16,
@@ -301,11 +299,11 @@ theorem scaled_near {a upper : ℕ} {r : ℚ}
   exact_mod_cast real
 
 theorem scaled_value (close : ChainClose (device target)) {a : ℕ} (ha : a < 32) {raw : Id}
-    (ok : block.rawOk target G shared a raw = true) {lane : Fin 64} (here : lane.val % 32 = line) {term : Term}
-    (fits : term ∈ scaledTerms target raw) :
+    (ok : block.rawOk target G shared a raw = true) {lane : Fin 64} (here : lane.val % 32 = line)
+    (sees : keyOf a (lane / 32) < block.keys) {term : Term} (fits : term ∈ scaledTerms target raw) :
     ∃ t : ℚ, F32.number? (term.eval env (G.value env) lane) = some t ∧
       |(t : ℝ) - score Q K (32 * i + line) (first + keyOf a (lane / 32))| ≤ scoreError := by
-  obtain ⟨r, number, near⟩ := row.raw_value close ha ok here
+  obtain ⟨r, number, near⟩ := row.raw_value close ha ok here sees
   obtain ⟨near, size⟩ := row.scaled_near near
   have both : ∃ t : ℚ, F32.number? (term.eval env (G.value env) lane) = some t ∧
       |t - r * (11863283 / 134217728)| ≤ unit32 * |r * (11863283 / 134217728)| + eta32 := by
@@ -348,8 +346,9 @@ theorem entry_value (close : ChainClose (device target)) {a : ℕ} (ha : a < 32)
     rw [kind] at ok member
     simp only [Bool.and_eq_true] at ok
     have below := Nat.le_of_ble_eq_true ok.2.2
-    rw [ite_eq_left (by unfold keyOf at below ⊢; omega)]
-    exact row.scaled_value close ha ok.2.1 here member
+    have sees : keyOf a (lane / 32) < block.keys := by unfold keyOf at below ⊢; omega
+    rw [ite_eq_left sees]
+    exact row.scaled_value close ha ok.2.1 here sees member
   | gated raw condition =>
     rw [kind] at ok member
     simp only at ok
@@ -357,8 +356,9 @@ theorem entry_value (close : ChainClose (device target)) {a : ℕ} (ha : a < 32)
     have gate := row.gates a raw condition kind lane here
     simp only [Term.eval, Op.eval, LaneOp.eval, List.map_cons, List.map_nil, gate]
     split
-    · rw [ite_eq_right (by decide)]
-      exact row.scaled_value close ha ok.2 here inner
+    · rename_i sees
+      rw [ite_eq_right (by decide)]
+      exact row.scaled_value close ha ok.2 here sees inner
     · rw [ite_eq_left rfl]
       exact negInf_level env lane
   | hidden =>

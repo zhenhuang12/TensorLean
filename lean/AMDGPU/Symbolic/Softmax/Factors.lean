@@ -94,13 +94,14 @@ theorem q_factor (wf : G.Wf) (wave : Wave shared G env i Q) (ok : shared.ok G = 
 variable {target : AMDGPU.Target} {block : Block}
 
 theorem k_factor (wf : G.Wf) (wave : Wave shared G env i Q) (ok : block.readsOk target G shared = true)
-    (tile : Holds (env.lds block.kInterval) 64 8 K) {n s line k : ℕ} (hn : n < 2) (hs : s < 8) (hline : line < 32)
-    (hk : k < 16) :
+    (tile : Holds (env.lds block.kInterval) 64 8 K) {n s line k : ℕ} (hn : n < 2)
+    (seen : 32 * n < block.keys) (hs : s < 8) (hline : line < 32) (hk : k < 16) :
     IsCode (G.half env (four (nth block.kRegs (8 * n + s))) line k) (K (32 * n + line) (16 * s + k)) := by
   have r : k % 8 / 2 < 4 := by omega
-  have reads := readsLds_value wf wave.start (List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp
-    (Bool.and_eq_true_iff.mp ok).1 n (List.mem_range.mpr hn)) s (List.mem_range.mpr hs)) (k % 8 / 2)
-      (List.mem_range.mpr r)) (Fin.ofNat 64 (line + 32 * (k / 8)))
+  have listed := (Bool.or_eq_true_iff.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok).1 n
+    (List.mem_range.mpr hn))).resolve_left fun above => Nat.not_le_of_lt seen (Nat.le_of_ble_eq_true above)
+  have reads := readsLds_value wf wave.start (List.all_eq_true.mp (List.all_eq_true.mp listed s
+    (List.mem_range.mpr hs)) (k % 8 / 2) (List.mem_range.mpr r)) (Fin.ofNat 64 (line + 32 * (k / 8)))
   have address := wave.common_place hs (Fin.ofNat 64 (line + 32 * (k / 8)))
   rw [lane_of hline hk] at address
   unfold Graph.half

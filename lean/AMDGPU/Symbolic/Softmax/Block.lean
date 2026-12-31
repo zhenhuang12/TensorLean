@@ -80,8 +80,8 @@ structure Block where
   vInterval : ℕ
   /-- The registers of the transposed values of step `s` for the 32 columns of group `n`, at `4 * n + s`. -/
   vRegs : List (List Id)
-  /-- Where the matrix products of the scores start. -/
-  zero : Id
+  /-- What the matrix products of each score are added to, 0 in every lane that sees the key. -/
+  zeros : List Id
   scores : List Score
   entries : List Id
   /-- The largest score of a lane, of both lanes of a row and of the blocks before. -/
@@ -127,7 +127,7 @@ def Shared.ok (shared : Shared) (G : Graph) : Bool :=
 namespace Block
 
 def readsOk (block : Block) (target : AMDGPU.Target) (G : Graph) (shared : Shared) : Bool :=
-  ((List.range 2).all fun n => (List.range 8).all fun s => (List.range 4).all fun r =>
+  ((List.range 2).all fun n => block.keys.ble (32 * n) || (List.range 8).all fun s => (List.range 4).all fun r =>
     readsLds G block.kInterval (8192 * n + 4 * r) (nth shared.lds.common s) (nth block.kRegs (8 * n + s) + r)) &&
   (List.range 4).all fun n => (List.range 4).all fun s => (List.range 4).all fun r =>
     decide (G.get ((block.vRegs.getD (4 * n + s) []).getD r 0) =
@@ -136,7 +136,7 @@ def readsOk (block : Block) (target : AMDGPU.Target) (G : Graph) (shared : Share
 
 def rawOk (block : Block) (target : AMDGPU.Target) (G : Graph) (shared : Shared) (a : ℕ) (raw : Id) : Bool :=
   G.chainOk target (a % 16)
-    (fun s => (four (nth block.kRegs (8 * (a / 16) + s)), four (nth shared.qRegs s))) block.zero 8 raw
+    (fun s => (four (nth block.kRegs (8 * (a / 16) + s)), four (nth shared.qRegs s))) (nth block.zeros a) 8 raw
 
 def scoreOk (block : Block) (target : AMDGPU.Target) (G : Graph) (shared : Shared) (a : ℕ) : Bool :=
   isOne G ((block.score a).terms target) (nth block.entries a) &&
@@ -160,9 +160,8 @@ def massOk (block : Block) (target : AMDGPU.Target) (G : Graph) : Bool :=
     ((G.addends target 8 block.ownMass).isPerm block.weights &&
       (G.matches (powerTerm target block.mask (.app2 (.lanes (.fadd target)) (.ref block.before)
           (.app1 (.lanes (.neg target)) (.ref block.top)))) block.decay &&
-        (G.matches (.app3 (.lanes (.ffma target)) (.ref block.massBefore) (.ref block.decay)
-          (.app2 (.lanes (.fadd target)) (lowerTerm block.ownMass) (upperTerm block.ownMass))) block.mass &&
-          G.matches (.app0 (.const 0)) block.zero)))
+        G.matches (.app3 (.lanes (.ffma target)) (.ref block.massBefore) (.ref block.decay)
+          (.app2 (.lanes (.fadd target)) (lowerTerm block.ownMass) (upperTerm block.ownMass))) block.mass))
 
 def sumsOk (block : Block) (target : AMDGPU.Target) (G : Graph) : Bool :=
   ((List.range 4).all fun s => (List.range 4).all fun r =>
