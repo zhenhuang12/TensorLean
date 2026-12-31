@@ -109,11 +109,19 @@ def AgentExpected : Prop :=
     (m m' : Machine Group waves),
     Step program m m' ↔ ∃ agent : Agent Group waves, agent.Acts program m m'
 
+/-- No program can deadlock. Outstanding operations always complete, waits then succeed, and a
+barrier opens once the other waves wait or have ended. A launch can only fail to finish by going
+wrong or by looping. -/
+def NoStuckExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (program : Program) (access : Access)
+    (m : Machine Group waves), ¬m.Stuck program access
+
+/-- Where execution stops, a deadlock-free launch has finished or goes wrong. -/
 def DeadlockExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (program : Program) (access : Access)
     (start m : Machine Group waves), start.DeadlockFree program access →
-    Reachable program start m → ¬m.Stuck program access ∧
-      ((∀ m', ¬Step program m m') → m.GoesWrong program access ∨ m.Finished)
+    Reachable program start m → (∀ m', ¬Step program m m') →
+      m.GoesWrong program access ∨ m.Finished
 
 def TerminationExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (program : Program) (access : Access)

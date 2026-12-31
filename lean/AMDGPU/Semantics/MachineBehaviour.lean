@@ -244,14 +244,48 @@ theorem Reachable.cases_head {a b : Machine Group waves} (h : Reachable program 
   | step _ step ih => exact .inr (ih.elim (fun same => ⟨_, same ▸ step⟩) id)
 
 theorem deadlock_expected : DeadlockExpected := by
-  intro Group _ waves program access start m free reachable
-  have final : (∀ m', ¬Step program m m') → m.GoesWrong program access ∨ m.Finished := by
-    intro stopped
-    obtain ⟨m', later, done⟩ := free m reachable
-    rcases later.cases_head with rfl | ⟨c, step⟩
-    · exact done
-    · exact absurd step (stopped c)
-  exact ⟨fun ⟨unfinished, stopped, fine⟩ => (final stopped).elim fine unfinished, final⟩
+  intro Group _ waves program access start m free reachable stopped
+  obtain ⟨m', later, done⟩ := free m reachable
+  rcases later.cases_head with rfl | ⟨c, step⟩
+  · exact done
+  · exact absurd step (stopped c)
+
+theorem no_stuck_expected : NoStuckExpected := by
+  rintro Group _ waves program access m ⟨unfinished, stopped, fine⟩
+  have idle : ∀ g i, (m.wave g i).vm = [] ∧ (m.wave g i).lgkm = [] := by
+    intro g i
+    constructor
+    · cases queue : (m.wave g i).vm with
+      | nil => rfl
+      | cons op rest => exact absurd (.completeVm g i queue (m.allows_coherent g op)) (stopped _)
+    · cases queue : (m.wave g i).lgkm with
+      | nil => rfl
+      | cons op rest =>
+        exact absurd (.completeLgkm g i (before := []) queue (m.allows_coherent g op)) (stopped _)
+  have halted : ∀ g i, (m.wave g i).status ≠ .running := by
+    intro g i running
+    cases fetch : program (m.wave g i).pc with
+    | none => exact fine ⟨g, i, running, by simp [fetch]⟩
+    | some entry =>
+      obtain ⟨instr, size⟩ := entry
+      cases effect : instr.effect (m.wave g i).regs ((m.wave g i).pc + size) with
+      | regs => exact stopped _ (.issue g i (.regs running fetch effect))
+      | memory => exact stopped _ (.issue g i (.memory running fetch effect))
+      | wait =>
+        refine stopped _ (.issue g i (.wait running fetch effect ⟨?_, fun _ => (idle g i).2⟩))
+        simp [(idle g i).1]
+      | barrier => exact stopped _ (.issue g i (.barrier running fetch effect))
+      | exit =>
+        exact stopped _ (.issue g i (.exit running fetch effect (by
+          simp [Wave.outstanding, idle g i])))
+      | fault => exact fine ⟨g, i, running, by simp [fetch, effect]⟩
+  simp only [Finished, not_forall] at unfinished
+  obtain ⟨g, i, unfinished⟩ := unfinished
+  refine stopped _ (.release g ⟨i, ?_⟩ (halted g))
+  cases h : (m.wave g i).status with
+  | running => exact absurd h (halted g i)
+  | barrier => rfl
+  | done => exact absurd h unfinished
 
 theorem Steps.of_reachable {start m : Machine Group waves} (h : Reachable program start m) :
     ∃ count, Steps program start count m := by
