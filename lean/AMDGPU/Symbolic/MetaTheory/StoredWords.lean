@@ -144,15 +144,14 @@ section
 variable {envs : Fin waves → Env} {bounds : List Nat} {events : List Event} {bytes interval : Nat}
   {writer : Nat → Site} {canon : Nat → Nat}
 
-/-- Every LDS store of the interval is the word its site stores. -/
-theorem stores_site (wf : G.Wf) (time : timely G bounds events = true)
-    (start : ∀ i, (envs i).start = 0) (hold : places.Hold G envs)
-    (ok : storesOk G places waves bytes events writer canon interval = true)
-    (canonical : CanonHolds G events canon interval envs) {i : Fin waves} {entry : Stored}
-    (member : entry ∈ ldsStoresIn (operations (envs i) G events) interval) :
-    ∃ word, entry = ⟨4 * word, 4, (writer word).value G envs⟩ ∧ (writer word).wave = i ∧
-      4 * word + 4 ≤ bytes := by
-  obtain ⟨op, listed, stored⟩ := (mem_ldsStoresIn (start i) time).mp member
+/-- An LDS store of a lane is a word whose site has the lane's address node, distance and data node. -/
+theorem op_lane (hold : places.Hold G envs)
+    (ok : storesOk G places waves bytes events writer canon interval = true) {i : Fin waves}
+    {entry : Stored} {op : SymOp} (listed : .access interval op ∈ events)
+    (stored : entry ∈ entriesOf (op.denote (envs i) G) .lds) :
+    ∃ low high offset data, op = .store low high (.lds offset) data ∧ ∃ word lane, ∃ stored ∈ data,
+      entry = ⟨4 * word, 4, G.value (envs i) stored.2 lane⟩ ∧
+      writer word = ⟨i, canon lane, offset, stored.1, stored.2⟩ ∧ 4 * word + 4 ≤ bytes := by
   have checked := List.all_eq_true.mp ok _ listed
   dsimp only at checked
   rw [Nat.beq_refl, Bool.cond_true] at checked
@@ -180,23 +179,36 @@ theorem stores_site (wf : G.Wf) (time : timely G bounds events = true)
         rw [lds_byte, hold i lane offset base place] at found
         cases found
         have four : 4 * ((base + word.1) / 4) = base + word.1 := by omega
-        refine ⟨(base + word.1) / 4, ?_, ?_, by omega⟩
-        · rw [four, Site.eq_of_same same]
-          simp only [Site.value, Fin.is_lt, dite_true, Fin.eta]
-          rw [canonical i lane low high offset data listed word inData]
-        · rw [Site.eq_of_same same]
+        exact ⟨low, high, offset, data, rfl, (base + word.1) / 4, lane, word, inData, by rw [four],
+          Site.eq_of_same same, by omega⟩
       · cases here
     | _ => exact (other rfl).elim
   | _ => exact (other checked).elim
 
-theorem stores_oneWriter (wf : G.Wf) (time : timely G bounds events = true)
+/-- Every LDS store of the interval is the word its site stores. -/
+theorem stores_site (time : timely G bounds events = true)
+    (start : ∀ i, (envs i).start = 0) (hold : places.Hold G envs)
+    (ok : storesOk G places waves bytes events writer canon interval = true)
+    (canonical : CanonHolds G events canon interval envs) {i : Fin waves} {entry : Stored}
+    (member : entry ∈ ldsStoresIn (operations (envs i) G events) interval) :
+    ∃ word, entry = ⟨4 * word, 4, (writer word).value G envs⟩ ∧ (writer word).wave = i ∧
+      4 * word + 4 ≤ bytes := by
+  obtain ⟨op, listed, stored⟩ := (mem_ldsStoresIn (start i) time).mp member
+  obtain ⟨low, high, offset, data, rfl, word, lane, data_, inData, rfl, site, inside⟩ :=
+    op_lane hold ok listed stored
+  refine ⟨word, ?_, by rw [site], inside⟩
+  rw [site]
+  simp only [Site.value, Fin.is_lt, dite_true, Fin.eta]
+  rw [canonical i lane low high offset data listed data_ inData]
+
+theorem stores_oneWriter (time : timely G bounds events = true)
     (start : ∀ i, (envs i).start = 0) (hold : places.Hold G envs)
     (ok : storesOk G places waves bytes events writer canon interval = true)
     (canonical : CanonHolds G events canon interval envs) :
     OneWriter fun i => ldsStoresIn (operations (envs i) G events) interval := by
   intro i j a memberA b memberB byte coversA coversB
-  obtain ⟨word, rfl, waveA, -⟩ := stores_site wf time start hold ok canonical memberA
-  obtain ⟨word', rfl, waveB, -⟩ := stores_site wf time start hold ok canonical memberB
+  obtain ⟨word, rfl, waveA, -⟩ := stores_site time start hold ok canonical memberA
+  obtain ⟨word', rfl, waveB, -⟩ := stores_site time start hold ok canonical memberB
   have same : word = word' := by
     obtain ⟨h1, h2⟩ := coversA
     obtain ⟨h3, h4⟩ := coversB
@@ -213,16 +225,13 @@ theorem landed_word {ι : Type} {stores : ι → List Stored} (one : OneWriter s
     simp only [byteOf, Nat.add_sub_cancel_left]
   exact Contracts.read_of_bytes byte
 
-/-- After the interval every word holds what its site stores. -/
-theorem stored_word (wf : G.Wf) (time : timely G bounds events = true)
+/-- Every word is stored by its site. -/
+theorem site_stores (wf : G.Wf) (time : timely G bounds events = true)
     (start : ∀ i, (envs i).start = 0) (hold : places.Hold G envs)
-    (ok : storesOk G places waves bytes events writer canon interval = true)
-    (canonical : CanonHolds G events canon interval envs) {words : Nat}
+    (ok : storesOk G places waves bytes events writer canon interval = true) {words : Nat}
     {stores : List (Id × List (Nat × Id))} (listed : listedOk events stores interval = true)
-    (written : writersOk places waves words stores writer = true) (memory : Memory) {word : Nat}
-    (small : word < words) :
-    (landed (fun i => ldsStoresIn (operations (envs i) G events) interval) memory).read (4 * word) =
-      (writer word).value G envs := by
+    (written : writersOk places waves words stores writer = true) {word : Nat} (small : word < words) :
+    ∃ i, ⟨4 * word, 4, (writer word).value G envs⟩ ∈ ldsStoresIn (operations (envs i) G events) interval := by
   have here := List.all_eq_true.mp written word (List.mem_range.mpr small)
   simp only [force_eq, Bool.and_eq_true, List.any_eq_true, Nat.beq_eq] at here
   obtain ⟨wave, lane, ⟨store, inStores, sameOffset, stored, inStore, sameDelta, sameId⟩, place⟩ := here
@@ -237,8 +246,7 @@ theorem stored_word (wf : G.Wf) (time : timely G bounds events = true)
     split at place
     · rename_i base at_
       have place := Nat.eq_of_beq_eq_true place
-      refine landed_word (stores_oneWriter wf time start hold ok canonical) memory
-        (i := ⟨(writer word).wave, wave⟩) ?_
+      refine ⟨⟨(writer word).wave, wave⟩, ?_⟩
       refine (mem_ldsStoresIn (start _) time).mpr ⟨_, inEvents, ?_⟩
       have checked := List.all_eq_true.mp ok _ inEvents
       dsimp only at checked
@@ -252,6 +260,19 @@ theorem stored_word (wf : G.Wf) (time : timely G bounds events = true)
       · simp only [Site.value, wave, dite_true, second, sameId]
     · cases place
   · cases found
+
+/-- After the interval every word holds what its site stores. -/
+theorem stored_word (wf : G.Wf) (time : timely G bounds events = true)
+    (start : ∀ i, (envs i).start = 0) (hold : places.Hold G envs)
+    (ok : storesOk G places waves bytes events writer canon interval = true)
+    (canonical : CanonHolds G events canon interval envs) {words : Nat}
+    {stores : List (Id × List (Nat × Id))} (listed : listedOk events stores interval = true)
+    (written : writersOk places waves words stores writer = true) (memory : Memory) {word : Nat}
+    (small : word < words) :
+    (landed (fun i => ldsStoresIn (operations (envs i) G events) interval) memory).read (4 * word) =
+      (writer word).value G envs := by
+  obtain ⟨i, member⟩ := site_stores wf time start hold ok listed written small
+  exact landed_word (stores_oneWriter time start hold ok canonical) memory member
 
 theorem unwritten_lds {Group : Type} (launch : Launch Group waves) (time : timely G bounds events = true)
     {storing : List Nat} (ok : events.all (ldsEventSpares storing) = true) (g : Group)
@@ -380,14 +401,14 @@ theorem tload_safe {target : AMDGPU.Target} {dst : VReg} {offset : Id} {delta : 
 
 end
 
-/-- The checked LDS events are safe in every wave. -/
-theorem lds_event_safe {Group : Type} (launch : Launch Group waves) (wf : G.Wf) {bounds : List Nat}
-    {events : List Event} (time : timely G bounds events = true) {bytes : Nat} {storing : List Nat}
-    (spares : events.all (ldsEventSpares storing) = true) {access : Access}
-    (size : access.ldsBytes = bytes) (g : Group) (i : Fin waves)
-    (hold : places.Hold G (storedEnv launch G events g)) {event : Event}
+/-- The checked LDS events are safe in every wave, if nobody stores in the other intervals. -/
+theorem lds_event_safe_of {Group : Type} {stores : Stores Group waves} {bytes : Nat} {storing : List Nat}
+    {access : Access} (size : access.ldsBytes = bytes) {g : Group}
+    (unwritten : ∀ interval, storing.contains interval = false → ∀ address size,
+      stores.Unwritten g interval address size .lds)
+    {envs : Fin waves → Env} (hold : places.Hold G envs) (i : Fin waves) {event : Event}
     (ok : ldsEventOk G places waves bytes storing event = true) :
-    Event.Safe (runStores launch G events) access g (storedEnv launch G events g i) G event := by
+    Event.Safe stores access g (envs i) G event := by
   subst size
   have lanes {f : Nat → Nat → Bool}
       (all : ((List.range waves).all fun wave => (List.range 64).all fun lane => f wave lane) = true)
@@ -407,11 +428,11 @@ theorem lds_event_safe {Group : Type} (launch : Launch Group waves) (wf : G.Wf) 
       have this := List.all_eq_true.mp here delta listed
       rw [Bool.and_eq_true] at this
       exact ⟨Nat.eq_of_beq_eq_true this.1, Nat.ble_eq.mp this.2,
-        unwritten_lds launch time spares g ok.1 _ _⟩
+        unwritten _ ok.1 _ _⟩
     · cases here
   · rename_i interval _ _ offset delta
     rw [Bool.and_eq_true, Bool.not_eq_true'] at ok
-    refine tload_safe (fun lane => ?_) fun address size => unwritten_lds launch time spares g ok.1 _ _
+    refine tload_safe (fun lane => ?_) fun address size => unwritten _ ok.1 _ _
     have here := lanes ok.2 lane
     split at here
     · rename_i start place
@@ -441,5 +462,15 @@ theorem lds_event_safe {Group : Type} (launch : Launch Group waves) (wf : G.Wf) 
       exact Nat.eq_of_beq_eq_true here
     · cases here
   · cases ok
+
+/-- The checked LDS events are safe in every wave. -/
+theorem lds_event_safe {Group : Type} (launch : Launch Group waves) {bounds : List Nat}
+    {events : List Event} (time : timely G bounds events = true) {bytes : Nat} {storing : List Nat}
+    (spares : events.all (ldsEventSpares storing) = true) {access : Access}
+    (size : access.ldsBytes = bytes) (g : Group) (i : Fin waves)
+    (hold : places.Hold G (storedEnv launch G events g)) {event : Event}
+    (ok : ldsEventOk G places waves bytes storing event = true) :
+    Event.Safe (runStores launch G events) access g (storedEnv launch G events g i) G event :=
+  lds_event_safe_of size (fun _ free => unwritten_lds launch time spares g free) hold i ok
 
 end AMDGPU.Symbolic

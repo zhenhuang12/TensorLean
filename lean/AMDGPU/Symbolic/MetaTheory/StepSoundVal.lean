@@ -981,7 +981,7 @@ theorem step_sound {env : Env} {code : Code} (of : code.Of program) (memory : en
     | true =>
       simp only [Bool.and_eq_true, List.isEmpty_iff, Bool.not_eq_true'] at idle
       have settled : x.lgkm = [] := Outstanding.empty (by simpa [idle.1, idle.2] using h.lgkm)
-      exact ⟨_, .barrier active fetch concrete settled h.vm_global, .barrier rfl rfl, described⟩
+      exact ⟨_, .barrier active fetch concrete settled h.vm_global, .barrier rfl rfl rfl, described⟩
   | exit =>
     cases ok
     have described : SymPoint.Describes { p with

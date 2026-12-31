@@ -511,9 +511,6 @@ def load? : Event → Option Load
     some ⟨low, high, offset, records', [delta], 2⟩
   | _ => none
 
-/-- The first stride argument of the input whose pointer is argument `pointer`. -/
-def strides (pointer : Nat) : Nat := if pointer = 0 then 6 else 9
-
 /-- The pointer argument, the row and the first element of a load, by lane. -/
 def loadPlace (s : Shape) (G : Graph) (log : Log (Option Wide)) (load : Load) (lane : Fin 64) :
     Option (Nat × Nat × Nat) :=

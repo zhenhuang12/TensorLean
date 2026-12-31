@@ -122,6 +122,9 @@ def storeCover (on m : Nat) : List Nat → Option Nat
       else force (Lanes.lane m lane) fun row =>
         bif row.blt s.preBlock && !cover.testBit row then some (2 ^ row ||| cover) else none
 
+/-- The first stride argument of the input whose pointer is argument `pointer`. -/
+def strides (pointer : Nat) : Nat := if pointer = 0 then 6 else 9
+
 /-- What a load from a raw buffer reaches: elements of `out` or `d_out`. -/
 def inputCover (G : Graph) (log : Log (Option Wide)) (low high offset records' : Id) (deltas : List Nat)
     (size : Nat) : Option Cover :=

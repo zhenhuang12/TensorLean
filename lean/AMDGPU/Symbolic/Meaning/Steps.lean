@@ -234,7 +234,8 @@ inductive Emits (x y : Point) : List (Nat × Pending) → Prop where
       (interval : y.interval = x.interval) : Emits x y []
   | one {op} (issued : y.issued = op :: x.issued) (recent : y.recent = op :: x.recent)
       (interval : y.interval = x.interval) : Emits x y [(x.interval, op)]
-  | barrier (issued : y.issued = x.issued) (interval : y.interval = x.interval + 1) : Emits x y []
+  | barrier (issued : y.issued = x.issued) (interval : y.interval = x.interval + 1)
+      (recent : y.recent = []) : Emits x y []
 
 /-- The table holds instructions of the program. -/
 def Code.Of (code : Code) (program : Program) : Prop :=
@@ -254,13 +255,16 @@ structure Stepped (P : Plan Group waves) (program : Program) (access : Access) (
 
 /-! ### Runs -/
 
-/-- `count` steps in program order, and the operations they issue with their barrier intervals. -/
-inductive Steps (P : Plan Group waves) (program : Program) (access : Access) (g : Group)
-    (i : Fin waves) : Nat → Point → List (Nat × Pending) → Point → Prop where
-  | nil {x} : Steps P program access g i 0 x [] x
-  | cons {count x y z first rest} (next : P.Next program access g i x y) (emits : Emits x y first)
-      (steps : Steps P program access g i count y rest z) :
-      Steps P program access g i (count + 1) x (first ++ rest) z
+/-- `count` steps of a relation between points, and the operations they issue with their barrier
+intervals. -/
+inductive StepsBy (next : Point → Point → Prop) : Nat → Point → List (Nat × Pending) → Point → Prop where
+  | nil {x} : StepsBy next 0 x [] x
+  | cons {count x y z first rest} (one : next x y) (emits : Emits x y first)
+      (steps : StepsBy next count y rest z) : StepsBy next (count + 1) x (first ++ rest) z
+
+/-- `count` steps in program order. -/
+abbrev Steps (P : Plan Group waves) (program : Program) (access : Access) (g : Group) (i : Fin waves) :=
+  StepsBy (P.Next program access g i)
 
 /-- The registers that the symbolic registers stand for. -/
 def SymRegs.values (S : SymRegs) (env : Env) : Regs where
