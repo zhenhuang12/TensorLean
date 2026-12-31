@@ -143,6 +143,14 @@ theorem floatWidth_e4m3fnuz : floatWidth? .e4m3fnuz = some .w8 := rfl
 theorem floatWidth_e5m2 : floatWidth? .e5m2 = some .w8 := rfl
 theorem floatWidth_e5m2fnuz : floatWidth? e5m2fnuz = some .w8 := rfl
 
+theorem formatName_fp32 : formatName .fp32 = "fp32" := by decide
+theorem formatName_bf16 : formatName .bf16 = "bf16" := by decide
+theorem formatName_fp16 : formatName .fp16 = "fp16" := by decide
+theorem formatName_e4m3fn : formatName .e4m3fn = "e4m3fn" := by decide
+theorem formatName_e4m3fnuz : formatName .e4m3fnuz = "e4m3fnuz" := by decide
+theorem formatName_e5m2 : formatName .e5m2 = "e5m2" := by decide
+theorem formatName_e5m2fnuz : formatName e5m2fnuz = "e5m2fnuz" := by decide
+
 /-- The integer of a type at an address. -/
 def loadInt (memory : Memory) (address : ℕ) (width : Width) (signed : Bool) : ℤ :=
   let code := loadNat memory address width.bytes
@@ -196,6 +204,34 @@ theorem same_read_float [Field 𝕜] (memory : Memory) (address : ℤ) (format :
     | some width =>
       cases value : floatValue format (loadNat memory address.toNat width.bytes) <;>
         simp [SrcValue.Same, value]
+
+theorem toReal?_ofReal (x : 𝕜) : (ExtReal.ofReal x).toReal? = some x := rfl
+
+theorem toReal?_eq_some (value : ExtReal 𝕜) (x : 𝕜) : value.toReal? = some x ↔ value = .ofReal x := by
+  rcases value with _ | _ | y
+  · exact iff_of_false (fun h => nomatch h) (fun h => nomatch h)
+  · exact iff_of_false (fun h => nomatch h)
+      (fun h => nomatch (Option.some.inj h : (none : Option 𝕜) = some x))
+  · exact ⟨fun h => congrArg ExtReal.ofReal (Option.some.inj h),
+      fun h => congrArg some (Option.some.inj (Option.some.inj h))⟩
+
+theorem read_float_kind [Field 𝕜] (memory : Memory) (address : ℤ) (format : FloatFormat) :
+    ∃ stored : Option (ExtReal 𝕜), read memory address (.float format) = stored.map .real := by
+  unfold read
+  split
+  · exact ⟨none, rfl⟩
+  · simp only [MemRead.load, SrcType.width?, SrcType.decode]
+    cases floatWidth? format with
+    | none => exact ⟨none, rfl⟩
+    | some width => exact ⟨_, (Option.map_map _ ExtReal.cast _).symm⟩
+
+/-- A stored float is a finite real exactly when it holds that real. -/
+theorem read_float_toReal [Field 𝕜] (memory : Memory) (address : ℤ) (format : FloatFormat) (x : 𝕜) :
+    (read memory address (.float format)).bind SrcValue.toReal? = some x ↔
+      read memory address (.float format) = some (SrcValue.real (.ofReal x)) := by
+  obtain ⟨stored, kind⟩ := read_float_kind (𝕜 := 𝕜) memory address format
+  rw [kind]
+  cases stored <;> simp [SrcValue.toReal?, toReal?_eq_some]
 
 theorem same_real_iff [IntCast 𝕜] (a b : ExtReal 𝕜) :
     SrcValue.Same (some (.real a)) (some (.real b)) ↔ a = b := by simp [SrcValue.Same]
@@ -273,13 +309,16 @@ macro_rules
       absent_extendedReal, absent_upperExtendedReal, absent_int, absent_nat, absent_fin,
       absent_bool, srcValue_none_real, srcValue_some_real, srcValue_none_int, srcValue_some_int,
       absent_none_real, absent_some_real, absent_none_int, absent_some_int, eval, srcVar, Binding.ofVars, List.cons_append, List.nil_append, List.lookup,
-      List.append_assoc, String.reduceBEq, load_int, load_bool, load_pointer,
+      List.append_assoc, List.flatMap_cons, List.flatMap_nil, elementVars, dispatchVars,
+      Option.toList_some, Option.toList_none, String.reduceAppend, String.reduceBEq, elemType,
+      formatName_fp32, formatName_bf16, formatName_fp16, formatName_e4m3fn, formatName_e4m3fnuz,
+      formatName_e5m2, formatName_e5m2fnuz, load_int, load_bool, load_pointer,
       Dispatch.value, Extent.along, deref, SrcValue.add, SrcValue.sub, SrcValue.mul,
       SrcValue.toInt, SrcValue.toReal?, intOp, compareOp, Option.bind_eq_bind, Option.bind_some,
       Option.bind_none, Option.map_some, Option.map_none, Option.pure_def, SrcType.width?,
       floatWidth_fp32, floatWidth_bf16, floatWidth_fp16, floatWidth_e4m3fn, floatWidth_e4m3fnuz,
       floatWidth_e5m2, floatWidth_e5m2fnuz, bytes_w8, bytes_w16, bytes_w32, bytes_w64,
-      same_read_int, same_read_float, read_float_eq floatWidth_fp32, read_float_eq floatWidth_bf16,
+      same_read_int, same_read_float, read_float_toReal, toReal?_ofReal, read_float_eq floatWidth_fp32, read_float_eq floatWidth_bf16,
       read_float_eq floatWidth_fp16, read_float_eq floatWidth_e4m3fn,
       read_float_eq floatWidth_e4m3fnuz, read_float_eq floatWidth_e5m2,
       read_float_eq floatWidth_e5m2fnuz, same_real_iff, same_int_iff, same_none_iff,
