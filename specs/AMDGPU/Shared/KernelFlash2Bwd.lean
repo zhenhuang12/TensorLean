@@ -1,6 +1,6 @@
-import AMDGPU.Lowering.Shared.KernelFlash2BwdSpec
-import AMDGPU.Lowering.Shared.KernelFlash2
-import AMDGPU.Lowering.Shared.KernelLayoutTactic
+import AMDGPU.Shared.KernelFlash2BwdSpec
+import AMDGPU.Shared.KernelFlash2
+import AMDGPU.Shared.KernelLayoutTactic
 
 noncomputable section
 

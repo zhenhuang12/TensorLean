@@ -1,5 +1,5 @@
-import AMDGPU.Lowering.Shared.KernelGemmSm90Spec
-import AMDGPU.Lowering.Shared.KernelGemmImpl
+import AMDGPU.Shared.KernelGemmSm90Spec
+import AMDGPU.Shared.KernelGemmImpl
 
 noncomputable section
 

@@ -1,5 +1,5 @@
-import AMDGPU.Lowering.Shared.KernelFlash3FwdSpec
-import AMDGPU.Lowering.Shared.KernelFlash3Bwd
+import AMDGPU.Shared.KernelFlash3FwdSpec
+import AMDGPU.Shared.KernelFlash3Bwd
 
 noncomputable section
 

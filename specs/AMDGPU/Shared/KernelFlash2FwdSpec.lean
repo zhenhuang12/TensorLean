@@ -1,4 +1,4 @@
-import AMDGPU.Lowering.Shared.KernelFlash2BwdSpec
+import AMDGPU.Shared.KernelFlash2BwdSpec
 import CUDA.flash_attention_2.src.csrc.flash_attn.src.flash_fwd_launch_template
 
 /-!

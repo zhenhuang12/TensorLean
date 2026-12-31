@@ -1,4 +1,4 @@
-import AMDGPU.Lowering.Shared.KernelGemmImplSpec
+import AMDGPU.Shared.KernelGemmImplSpec
 import CUDA.deepgemm.src.deep_gemm.include.deep_gemm.impls.sm90_bf16_gemm
 import CUDA.deepgemm.src.deep_gemm.include.deep_gemm.impls.sm90_fp8_gemm_1d1d
 import CUDA.deepgemm.src.deep_gemm.include.deep_gemm.impls.sm90_fp8_gemm_1d2d

@@ -1,4 +1,4 @@
-import AMDGPU.Lowering.Shared.KernelLayout
+import AMDGPU.Shared.KernelLayout
 import Mathlib.Tactic.Ring
 import Lean.Elab.Tactic
 

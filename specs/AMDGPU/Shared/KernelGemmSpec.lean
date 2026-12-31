@@ -1,4 +1,4 @@
-import AMDGPU.Lowering.Shared.KernelLayout
+import AMDGPU.Shared.KernelLayout
 import CUDA.deepgemm.src.deep_gemm.include.deep_gemm.epilogue.operators
 
 /-!

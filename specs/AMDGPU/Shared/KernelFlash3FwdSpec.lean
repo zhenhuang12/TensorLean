@@ -1,4 +1,4 @@
-import AMDGPU.Lowering.Shared.KernelFlash3BwdSpec
+import AMDGPU.Shared.KernelFlash3BwdSpec
 import CUDA.flash_attention_3.src.hopper.flash_fwd_kernel_sm90
 import CUDA.flash_attention_3.src.hopper.flash_fwd_combine_kernel
 

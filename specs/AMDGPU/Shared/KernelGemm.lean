@@ -1,4 +1,4 @@
-import AMDGPU.Lowering.Shared.KernelGemmSpec
+import AMDGPU.Shared.KernelGemmSpec
 import AMDGPU.Lowering.Shared.Indexing
 
 noncomputable section

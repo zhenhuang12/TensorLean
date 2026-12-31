@@ -1,5 +1,5 @@
-import AMDGPU.Lowering.Shared.KernelGemmPrenormSpec
-import AMDGPU.Lowering.Shared.KernelLayoutTactic
+import AMDGPU.Shared.KernelGemmPrenormSpec
+import AMDGPU.Shared.KernelLayoutTactic
 
 noncomputable section
 

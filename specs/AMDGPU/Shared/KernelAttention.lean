@@ -1,4 +1,4 @@
-import AMDGPU.Lowering.Shared.KernelAttentionSpec
+import AMDGPU.Shared.KernelAttentionSpec
 import AMDGPU.Lowering.Shared.Ops
 import Mathlib.Analysis.SpecialFunctions.Trigonometric.DerivHyp
 

@@ -1,4 +1,4 @@
-import AMDGPU.Lowering.Shared.KernelAttentionSpec
+import AMDGPU.Shared.KernelAttentionSpec
 import CUDA.flash_attention_3.src.hopper.flash
 import Mathlib.Analysis.Calculus.Deriv.Basic
 

@@ -1,5 +1,5 @@
-import AMDGPU.Lowering.Shared.KernelFlash2Spec
-import AMDGPU.Lowering.Shared.KernelAttention
+import AMDGPU.Shared.KernelFlash2Spec
+import AMDGPU.Shared.KernelAttention
 
 noncomputable section
 
