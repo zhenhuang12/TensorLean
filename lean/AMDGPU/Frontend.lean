@@ -1,7 +1,7 @@
 import AMDGPU.Frontend.Anchors
 import AMDGPU.Frontend.AssertedSource
 import AMDGPU.Frontend.CodeObject
-import AMDGPU.Frontend.Decode
+import AMDGPU.Frontend.DecodeMode
 import AMDGPU.Frontend.Descriptor
 import AMDGPU.Frontend.Elf
 import AMDGPU.Frontend.Kernel

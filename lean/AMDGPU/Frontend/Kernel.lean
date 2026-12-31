@@ -1,4 +1,4 @@
-import AMDGPU.Frontend.Decode
+import AMDGPU.Frontend.DecodeMode
 import AMDGPU.Frontend.Descriptor
 import AMDGPU.Frontend.Metadata
 import AMDGPU.Frontend.Targets
@@ -32,8 +32,8 @@ def target (k : Kernel) : Target := k.id.target
 
 def params (k : Kernel) : List Param := k.metadata.params
 
-/-- The instruction table: one entry for each word, empty inside an instruction. -/
-def code (k : Kernel) : Result Table := Decode.code k.target k.words
+/-- The instruction table in the mode of the descriptor: one entry for each word, empty inside an instruction. -/
+def code (k : Kernel) : Result Table := Decode.codeInMode k.target k.descriptor.mode k.words
 
 /-- First instruction, in words from the symbol, for firmware that does not preload arguments. -/
 def plainEntry (_ : Kernel) : Nat := 0

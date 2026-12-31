@@ -1,4 +1,5 @@
 import AMDGPU.Frontend.DescriptorSpec
+import AMDGPU.Frontend.ModeFields
 
 /-! The modes and register counts of the descriptor are read and checked as expected. -/
 
@@ -6,7 +7,8 @@ namespace AMDGPU.Frontend
 
 theorem covered_of_decode {start bits : Nat} {d : Descriptor}
     (read : Descriptor.decode start bits = .ok d) :
-    Launch.Covered bits ∧ d.registers = Launch.Allocation.ofBits bits := by
+    Launch.Covered bits ∧ d.registers = Launch.Allocation.ofBits bits ∧
+      d.mode = .ofDescriptor (bits >>> 384 % 2 ^ 32) := by
   unfold Descriptor.decode at read
   obtain ⟨_, _, read⟩ := Result.bind_ok read
   obtain ⟨_, _, read⟩ := Result.bind_ok read
@@ -19,15 +21,27 @@ theorem covered_of_decode {start bits : Nat} {d : Descriptor}
       exact (Launch.unsupported_none bits).1 none
   · repeat replace read := (Result.bind_ok read).choose_spec.2
     cases read
-    rfl
+    exact ⟨rfl, rfl⟩
 
 theorem modes_expected : ModesExpected := by
   intro start bits d read
-  obtain ⟨⟨modes, scalar, vector⟩, registers⟩ := covered_of_decode read
-  rw [registers]
+  obtain ⟨⟨modes, scalar, vector⟩, registers, mode⟩ := covered_of_decode read
+  rw [registers, mode, Nat.shiftRight_eq_div_pow, mode_fields]
   simp only [Launch.modes, List.forall_mem_cons, Launch.field, Nat.shiftRight_eq_div_pow] at modes
+  simp only [List.mem_cons, List.not_mem_nil, or_false, false_implies, implies_true, and_true] at modes
   simp only [Launch.Allocation.ofBits, Launch.field, Nat.shiftRight_eq_div_pow] at scalar vector ⊢
-  omega
+  obtain ⟨_, split, _, _, round, roundWide, denorm, denormWide, _, clamp, _, ieee, _, _, overflow, _⟩ := modes
+  have low (word : Nat) : word % 2 ^ 32 % 2 ^ 6 = word % 2 ^ 6 := Nat.mod_mod_of_dvd _ (by decide)
+  have field := word_field bits 384
+  have four : ∀ n : Nat, n % 4 = n % 2 ^ 2 := fun _ => rfl
+  have one : ∀ n : Nat, n % 2 = n % 2 ^ 1 := fun _ => rfl
+  simp only [four, one]
+  rw [field 12 2 (by omega), field 14 2 (by omega), field 16 2 (by omega), field 18 2 (by omega),
+    field 21 1 (by omega), field 23 1 (by omega), field 26 1 (by omega), field 6 4 (by omega),
+    word_field bits 352 16 1 (by omega), low, low, four_fields bits 396]
+  simp only [Nat.reduceAdd] at round roundWide denorm denormWide overflow split scalar ⊢
+  rw [round, roundWide, denormWide, overflow]
+  exact ⟨rfl, rfl, denorm, rfl, by simp, rfl, split, trivial, trivial, trivial, scalar, vector⟩
 
 theorem registers_expected : RegistersExpected := by
   intro k table checked pc instr size fetch
@@ -73,6 +87,9 @@ theorem captured_code_expected : CapturedCodeExpected := by
 
 theorem wrong_modes_expected : WrongModesExpected := by
   unfold WrongModesExpected; decide +kernel
+
+theorem accepted_modes_expected : AcceptedModesExpected := by
+  unfold AcceptedModesExpected; decide +kernel
 
 theorem reserved_bits_expected : ReservedBitsExpected := by
   unfold ReservedBitsExpected; decide +kernel

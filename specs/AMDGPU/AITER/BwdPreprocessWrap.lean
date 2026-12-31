@@ -53,7 +53,7 @@ the row at element index `2^31` of `Out` from `2^32` elements before it, below t
 every buffer. The launch is therefore not correct, whatever final memory is asked for. -/
 def LoadIndexWraps (target : Target) (words descriptor : List Nat) (kernargs : List (Nat × Nat))
     (num_warps shared : Nat) : Prop :=
-  ∃ entries abi, Decode.code target words = .ok entries ∧ launchAbi descriptor shared = .ok abi ∧
+  ∃ entries abi, Decode.codeInMode target abi.mode words = .ok entries ∧ launchAbi descriptor shared = .ok abi ∧
     kernargs.map Prod.snd = argumentSizes ∧ ∀ firmware : Firmware,
       ∃ (grid : Grid) (a : Args) (kernarg : BitVec 64) (start : Machine grid.Group num_warps)
         (queries outBytes dOutBytes deltaBytes : Nat),
@@ -255,7 +255,7 @@ def AboutToLoad (program : Program) (firmware : Firmware)
 
 /-- A schedule up to that load proves the defect. -/
 theorem load_index_wraps {target : Target} {words descriptor : List Nat}
-    {entries : List (Option (Instr × Nat))} (decoded : Decode.code target words = .ok entries)
+    {entries : List (Option (Instr × Nat))} (decoded : Decode.codeInMode target .standard words = .ok entries)
     (abi : launchAbi descriptor 256 = .ok capturedAbi)
     (reaches : ∀ firmware, ∃ schedule, AboutToLoad (Decode.program entries) firmware schedule = true) :
     LoadIndexWraps target words descriptor capturedKernargs 8 256 := by

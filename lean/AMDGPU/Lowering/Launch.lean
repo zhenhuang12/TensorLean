@@ -1,3 +1,4 @@
+import AMDGPU.Frontend.Mode
 import AMDGPU.Lowering.Binding
 import AMDGPU.Semantics.Machine
 
@@ -83,6 +84,8 @@ structure Abi where
   /-- `group_segment_size` of the dispatch packet: the descriptor's fixed size and what the host adds -/
   ldsBytes : Nat := 0
   hidden : List (HiddenArg × Nat) := []
+  /-- the `MODE` register at the start of a wave, in which `Decode.codeInMode` has to decode the program -/
+  mode : Decode.Mode := .standard
 
 def halves (value : BitVec 64) : List Word := [value.extractLsb' 0 32, value.extractLsb' 32 32]
 

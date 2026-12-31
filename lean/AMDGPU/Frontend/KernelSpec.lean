@@ -242,6 +242,7 @@ def wrongKernels : List (Kernel → Kernel) :=
     descriptor fun d => { d with registers.sgprs := d.registers.sgprs + 8 },
     descriptor fun d => { d with registers.vgprs := d.registers.vgprs + 8 },
     descriptor fun d => { d with registers.accumOffset := d.registers.accumOffset + 4 },
+    descriptor fun d => { d with mode := .ofDescriptor 0x00ac0000 }, descriptor fun d => { d with mode := 0x1f0 },
     descriptor fun d => { d with usesScratch := !d.usesScratch },
     descriptor fun d => { d with userSgprs := d.userSgprs + 1 },
     descriptor fun d => { d with groupIdX := !d.groupIdX },

@@ -30,9 +30,11 @@ import AMDGPU.Frontend
 open AMDGPU.Frontend
 def kept : File := code_object% "kept.hsaco"
 def flushing : File := code_object% "flushing.hsaco"
+def operands : File := code_object% "operands.hsaco"
 def answer (file : File) : String := match file.onlyKernel with | .ok _ => "accepted" | .error message => message
 #eval answer kept
 #eval answer flushing
+#eval answer operands
 """
 
 # Each mutant with a case that must fail, on every target that has the case.
@@ -162,12 +164,14 @@ class Reports(unittest.TestCase):
 class LaunchProbe(unittest.TestCase):
     @unittest.skipUnless(CLANG.exists(), "no AMDGPU assembler")
     def test_descriptor(self):
-        """The front end accepts the descriptor of the launch probe, and rejects it with denormals flushed."""
+        """The front end accepts the descriptor of the launch probe, also with denormals flushed, but not with only
+        the operands flushed."""
         source = isa_launch.assembly("gfx942")
         flushing = source.replace("denorm_mode_32 3", "denorm_mode_32 0")
+        operands = source.replace("denorm_mode_32 3", "denorm_mode_32 1")
         with tempfile.TemporaryDirectory(dir="/tmp") as directory:
             directory = Path(directory)
-            for name, text in (("kept", source), ("flushing", flushing)):
+            for name, text in (("kept", source), ("flushing", flushing), ("operands", operands)):
                 (directory / f"{name}.s").write_text(text)
                 subprocess.run([CLANG, "-x", "assembler", "-target", "amdgcn-amd-amdhsa", "-mcpu=gfx942",
                                 directory / f"{name}.s", "-o", directory / f"{name}.hsaco"], check=True)  # fmt: skip
@@ -177,9 +181,9 @@ class LaunchProbe(unittest.TestCase):
                 ["lake", "env", "lean", program], cwd=hardware.ROOT / "lean",
                 capture_output=True, text=True, check=False,
             )  # fmt: skip
-        accepted, rejected = output.stdout.splitlines()
-        self.assertEqual(accepted, '"accepted"')
-        self.assertIn("FLOAT_DENORM_MODE_32 is 0, expected 3", rejected)
+        *accepted, rejected = output.stdout.splitlines()
+        self.assertEqual(accepted, ['"accepted"'] * 2)
+        self.assertIn("FLOAT_DENORM_MODE_32 is 1, expected 0 or 3", rejected)
 
 
 class Comparison(unittest.TestCase):

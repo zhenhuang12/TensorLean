@@ -1,4 +1,4 @@
-import AMDGPU.Frontend.Decode
+import AMDGPU.Frontend.DecodeMode
 import AMDGPU.Symbolic.Meaning.StoredWords
 
 /-!
@@ -29,8 +29,8 @@ def fullExec : List (SReg × Word) := [(execReg, 0xffffffff), (execReg + 1, 0xff
 def start (entry : Nat) : SymPoint := { regs := .launch fullExec, pc := entry }
 
 /-- The symbolic run of the decoded words. A branch on an unknown condition makes it fail. -/
-def trace (target : AMDGPU.Target) (words : List Nat) (entry : Nat) : Option (SymPoint × List Event) :=
-  match Decode.code target words with
+def trace (target : AMDGPU.Target) (mode : Decode.Mode) (words : List Nat) (entry : Nat) : Option (SymPoint × List Event) :=
+  match Decode.codeInMode target mode words with
   | .error _ => none
   | .ok entries =>
     match run (Code.ofEntries entries) [] (words.length + 1) [] (start entry) with
@@ -137,9 +137,9 @@ def checkTrace (layout : Layout) (last : SymPoint) (events : List Event) : Bool 
     events.all (ldsEventSpares [0]) &&
     events.all fun event => isGlobal event || ldsEventOk G places layout.waves layout.bytes [0] event
 
-/-- The whole check. The captured words are the only input besides `layout`. -/
-def checkWords (target : AMDGPU.Target) (layout : Layout) (words : List Nat) : Bool :=
-  match trace target words layout.entry with
+/-- The whole check. The captured words and the mode of their descriptor are the only input besides `layout`. -/
+def checkWords (target : AMDGPU.Target) (mode : Decode.Mode) (layout : Layout) (words : List Nat) : Bool :=
+  match trace target mode words layout.entry with
   | none => false
   | some (last, events) => checkTrace layout last events
 

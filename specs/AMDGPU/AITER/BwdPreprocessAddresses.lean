@@ -202,7 +202,7 @@ def accesses (G : Graph) (event : Event) : Option (List (Nat × Access)) :=
 /-- Every global access is one of the source, every active `Delta` entry is stored once, and every
 element of both inputs is loaded. -/
 def check (target : Target) (words : List Nat) : Bool :=
-  match trace target words 64 with
+  match trace target .standard words 64 with
   | none => false
   | some (last, events) =>
     let G := last.regs.graph

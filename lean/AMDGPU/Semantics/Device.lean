@@ -15,8 +15,9 @@ abbrev Half := BitVec 16
 inductive Fp8Kind | fp8 | bf8
   deriving DecidableEq, Repr
 
-/-- The formats of the factors of a matrix product. -/
-inductive MatrixFormat | f32 | f16 | bf16 | fp8 (a b : Fp8Kind)
+/-- The formats of the factors of a matrix product. `f32Flush` are binary32 factors in a mode that flushes
+their denormals. -/
+inductive MatrixFormat | f32 | f32Flush | f16 | bf16 | fp8 (a b : Fp8Kind)
   deriving DecidableEq, Repr
 
 /-- The operations whose NaN results `Device.nan` chooses. -/

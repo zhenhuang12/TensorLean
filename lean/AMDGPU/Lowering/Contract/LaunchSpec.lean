@@ -49,15 +49,23 @@ def capturedAbi : Abi where
 def CapturedDescriptorExpected : Prop :=
   ∀ target, Abi.ofDescriptor (capturedDescriptor target) 8 256 = .ok capturedAbi
 
+/-- With `FLOAT_DENORM_MODE_32` 0, and with `ENABLE_IEEE_MODE` and `ENABLE_DX10_CLAMP` clear as well, only the
+mode of the interface differs. These are the modes of CK's kernels and of AITER's assembly. -/
+def DescriptorModesExpected : Prop :=
+  ∀ target, ∀ entry ∈ [(0xac0315, 0x3c0), (0x0c0315, 0x0c0)],
+    Abi.ofDescriptor ((capturedDescriptor target).set 12 entry.1) 8 256 =
+      .ok { capturedAbi with mode := entry.2 }
+
 /-- A descriptor is refused when one word asks for something else: a private segment, a reserved
-word, split threadgroups, another rounding or denormal mode, a queue pointer, a wrong count of user
-SGPRs, a missing workgroup id or a second work-item id. So is a packet with too little LDS. -/
+word, split threadgroups, another rounding, flushed denormals of 16 and 64 bits or of operands
+only, a clamped FP16 overflow, a queue pointer, a wrong count of user SGPRs, a missing workgroup id or a second work-item id. So is a packet with too little LDS. -/
 def DescriptorRejects : Prop :=
   ∀ target,
     let rejects (index word : ℕ) : Prop :=
       (Abi.ofDescriptor ((capturedDescriptor target).set index word) 8 256).toOption = none
     rejects 1 0x10 ∧ rejects 3 0x1 ∧ rejects 11 0x10008 ∧ rejects 12 0xaf1315 ∧
-    rejects 12 0xae0315 ∧ rejects 14 0xe000c ∧ rejects 13 0x39e ∧ rejects 13 0x3a1 ∧
+    rejects 12 0xae0315 ∧ rejects 12 0xa30315 ∧ rejects 12 0x4af0315 ∧
+    rejects 14 0xe000c ∧ rejects 13 0x39e ∧ rejects 13 0x3a1 ∧
     rejects 13 0x320 ∧ rejects 13 0xba0 ∧ rejects 0 0x101 ∧
     (Abi.ofDescriptor ((capturedDescriptor target).take 15) 8 256).toOption = none
 

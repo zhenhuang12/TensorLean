@@ -79,14 +79,14 @@ def side (form : MatrixForm) : Nat := if form.large then 32 else 16
 
 def itemBits (form : MatrixForm) : Nat :=
   match form.format with
-  | .f32 => 32
+  | .f32 | .f32Flush => 32
   | .f16 | .bf16 => 16
   | .fp8 .. => 8
 
 /-- The values of `k` that one lane holds. -/
 def perLane (form : MatrixForm) : Nat :=
   match form.format with
-  | .f32 => 1
+  | .f32 | .f32Flush => 1
   | .f16 | .bf16 => if form.deep then 8 else 4
   | .fp8 .. => if form.deep then 32 else 8
 
@@ -97,8 +97,8 @@ def outputRegs (form : MatrixForm) : Nat := form.side * form.side / 64
 /-- Passes of 4 cycles, from table 28. -/
 def passes (form : MatrixForm) : Nat :=
   match form.format, form.large, form.deep with
-  | .f32, true, _ | .fp8 .., true, true => 16
-  | .f32, false, _ | .fp8 .., false, true | _, true, _ => 8
+  | .f32, true, _ | .f32Flush, true, _ | .fp8 .., true, true => 16
+  | .f32, false, _ | .f32Flush, false, _ | .fp8 .., false, true | _, true, _ => 8
   | _, false, _ => 4
 
 /-- Where a lane holds the value for `k`, and in which group of `side` lanes. The deep products of 8-bit formats

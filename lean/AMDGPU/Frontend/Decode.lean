@@ -1274,8 +1274,14 @@ def table (target : Target) : (offset skip : Nat) → List Nat → Result (List 
     | .error message => .error s!"word {offset}: {message}"
     | .ok entry => return some entry :: (← table target (offset + 1) (entry.2 - 1) rest)
 
-def code (target : Target) (words : List Nat) : Result (List (Option (Instr × Nat))) :=
-  table target 0 0 words
+/-- Decoded words before the `MODE` register is taken into account. Float instructions have the meaning of
+`Mode.standard` and `S_SETREG_IMM32_B32` faults. This is no program: `codeInMode` gives that. -/
+structure Unmoded where
+  entries : List (Option (Instr × Nat))
+  deriving DecidableEq
+
+def code (target : Target) (words : List Nat) : Result Unmoded := do
+  return ⟨← table target 0 0 words⟩
 
 /-- The program of a decoded table. Entering the middle of an instruction has no meaning. -/
 def program (entries : List (Option (Instr × Nat))) : Program := fun pc => entries[pc]?.join

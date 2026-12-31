@@ -128,7 +128,9 @@ def ChainExpected : Prop :=
     ∃ r, F32.number? (chain (fun k => device.dot (steps k)) init count) = some r ∧
       |r - (start + exactSum pairs)| ≤ halvesError pairs.length |start| (sizeSum pairs)
 
-/-! ### Every format of `Instr.matrix` -/
+/-! ### Every format of `Instr.matrix`
+
+The bounds leave out binary32 factors in a mode that flushes them (`AlignedMatrix`). -/
 
 namespace Factors
 
@@ -137,7 +139,7 @@ variable (target : Target) (format : MatrixFormat)
 /-- The formats of the two factors. -/
 def left : FloatFormat :=
   match format with
-  | .f32 => .fp32
+  | .f32 | .f32Flush => .fp32
   | .f16 => .fp16
   | .bf16 => .bf16
   | .fp8 kind _ => target.small kind
@@ -150,7 +152,7 @@ def right : FloatFormat :=
 /-- How the products of an element are grouped. Binary32 products are fused one after the other. -/
 def grouping : Option Grouping :=
   match format with
-  | .f32 => none
+  | .f32 | .f32Flush => none
   | .f16 | .bf16 => some .whole
   | .fp8 .. => some (smallGrouping target)
 
@@ -180,7 +182,7 @@ end Factors
 /-- One output element, in binary32, fp16, bf16 and the 8-bit formats of each target. -/
 def FormatElementExpected : Prop :=
   ∀ target, AlignedMatrix target target.small →
-    ∀ (form : MatrixForm) (pairs : List (Word × Word)) (addend : Word) (start : ℚ),
+    ∀ form : MatrixForm, form.format ≠ .f32Flush → ∀ (pairs : List (Word × Word)) (addend : Word) (start : ℚ),
     let size := Factors.sizeSum target form.format pairs
     let error := Factors.error target form.format form.depth |start| size
     pairs.length = form.depth → F32.number? addend = some start → Factors.Finite target form.format pairs →
@@ -195,7 +197,7 @@ def formFactors (form : MatrixForm) (a b : Nat → Lanes Word) (i j : Nat) : Lis
 /-- Every element of `D = A * B + C`. -/
 def FormatProductExpected : Prop :=
   ∀ target, AlignedMatrix target target.small →
-    ∀ (form : MatrixForm) (a b c : Nat → Lanes Word) (reg : Nat) (lane : Fin 64) (start : ℚ),
+    ∀ form : MatrixForm, form.format ≠ .f32Flush → ∀ (a b c : Nat → Lanes Word) (reg : Nat) (lane : Fin 64) (start : ℚ),
     let pairs := formFactors form a b (form.row reg lane) (lane.val % form.side)
     let size := Factors.sizeSum target form.format pairs
     let error := Factors.error target form.format form.depth |start| size
@@ -207,7 +209,7 @@ def FormatProductExpected : Prop :=
 /-- A chain of instructions of one form. -/
 def FormatChainExpected : Prop :=
   ∀ target, AlignedMatrix target target.small →
-    ∀ (form : MatrixForm) (steps : ℕ → List (Word × Word)) (init : Word) (start : ℚ) (count : ℕ),
+    ∀ form : MatrixForm, form.format ≠ .f32Flush → ∀ (steps : ℕ → List (Word × Word)) (init : Word) (start : ℚ) (count : ℕ),
     let pairs := chainPairs steps count
     let size := Factors.sizeSum target form.format pairs
     let error := Factors.error target form.format pairs.length |start| size

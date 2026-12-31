@@ -12,7 +12,7 @@ namespace AMDGPU.Frontend
 
 open Launch (Allocation)
 
-/-- A decoded program: one entry for each word, as `Decode.code` returns it. -/
+/-- A decoded program: one entry for each word, as `Decode.codeInMode` returns it. -/
 abbrev Table := List (Option (Instr × Nat))
 
 /-- `VCC` and `EXEC`, which every wave has. -/

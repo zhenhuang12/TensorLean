@@ -15,16 +15,18 @@ def require (condition : Bool) (message : String) : Except String Unit :=
 def field (word low width : Nat) : Nat := word >>> low % 2 ^ width
 
 /-- Only descriptors are accepted that enable the kernarg pointer as the one user SGPR besides
-preloaded arguments, all three workgroup ids and one work-item id, and that select the float mode of
-`AMDGPU.Semantics.Float32`. The error names the field. -/
+preloaded arguments, all three workgroup ids and one work-item id, and a mode that `Decode.codeInMode` covers. The result
+holds that mode. The error names the field. -/
 def ofDescriptor (descriptor : List Nat) (kernargAlign ldsBytes : Nat) : Except String Abi :=
   match descriptor with
   | [group, private_, kernarg, 0, _, _, 0, 0, 0, 0, 0, rsrc3, rsrc1, rsrc2, properties, 0] => do
     require (group ≤ ldsBytes) "GROUP_SEGMENT_FIXED_SIZE exceeds the dispatch packet's"
     require (private_ == 0) "PRIVATE_SEGMENT_FIXED_SIZE"
     require (field rsrc3 16 1 == 0) "TG_SPLIT forbids LDS and barriers"
-    require (field rsrc1 12 2 == 0) "FLOAT_ROUND_MODE_32"
-    require (field rsrc1 16 2 == 3) "FLOAT_DENORM_MODE_32"
+    require (field rsrc1 12 4 == 0) "FLOAT_ROUND_MODE"
+    require (field rsrc1 16 2 == 0 || field rsrc1 16 2 == 3) "FLOAT_DENORM_MODE_32"
+    require (field rsrc1 18 2 == 3) "FLOAT_DENORM_MODE_16_64"
+    require (field rsrc1 26 1 == 0) "FP16_OVFL"
     require (field properties 0 16 == 8) "user SGPRs other than the kernarg pointer"
     let count := field properties 16 7
     require (field rsrc2 1 5 == 2 + count) "USER_SGPR_COUNT"
@@ -37,7 +39,8 @@ def ofDescriptor (descriptor : List Nat) (kernargAlign ldsBytes : Nat) : Except 
       preloadOffset := field properties 23 9
       kernargBytes := kernarg
       kernargAlign
-      ldsBytes }
+      ldsBytes
+      mode := .ofDescriptor rsrc1 }
   | _ => .error "reserved descriptor words"
 
 end AMDGPU.Lowering.Abi

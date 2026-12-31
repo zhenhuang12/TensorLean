@@ -1,5 +1,5 @@
 import AMDGPU.Symbolic.Run
-import AMDGPU.Frontend.Decode
+import AMDGPU.Frontend.DecodeMode
 import Lean
 
 /-!

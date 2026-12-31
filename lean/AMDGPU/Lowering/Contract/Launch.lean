@@ -27,9 +27,15 @@ theorem captured_descriptor_expected : CapturedDescriptorExpected := by
   intro target
   cases target <;> rfl
 
+theorem descriptor_modes_expected : DescriptorModesExpected := by
+  unfold DescriptorModesExpected
+  intro target entry chosen
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at chosen
+  rcases chosen with rfl | rfl <;> cases target <;> rfl
+
 theorem descriptor_rejects : DescriptorRejects := by
   intro target
-  cases target <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+  cases target <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
 /-- `EXEC` as one number. -/
 theorem exec_all {regs : Regs} (all : ∀ lane : Fin 64, regs.exec[lane] = true) :

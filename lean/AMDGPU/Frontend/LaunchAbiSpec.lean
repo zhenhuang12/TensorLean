@@ -11,14 +11,14 @@ namespace AMDGPU.Frontend
 
 open Lowering (Abi Dispatch SrcType SrcVar)
 
-/-- The interface has the sizes and the alignment of the file, the user SGPRs are as many as its fields
+/-- The interface has the sizes, the alignment and the mode of the file, the user SGPRs are as many as its fields
 take, and the preloaded words are inside the kernarg segment. Each firmware enters at one of the entry
 points, and each entry point belongs to one. -/
 def AbiExpected : Prop :=
   ∀ (file : File) (name : String) (k : Kernel) (addedLds : Nat) (abi : Abi),
     file.kernel name = .ok k → k.abi addedLds = .ok abi →
     abi.kernargBytes = k.metadata.kernargBytes ∧ abi.kernargAlign = k.metadata.kernargAlign ∧
-    abi.ldsBytes = k.metadata.groupBytes + addedLds ∧
+    abi.ldsBytes = k.metadata.groupBytes + addedLds ∧ abi.mode = k.descriptor.mode ∧
     (∀ L : Dispatch, (abi.userWords L .preloading).length = abi.userSgprCount) ∧
     abi.userSgprCount ≤ 16 ∧ 4 * (abi.preloadOffset + abi.preloadLength) ≤ abi.kernargBytes ∧
     abi.firstPc 0 .plain = k.plainEntry ∧ abi.firstPc 0 .preloading = k.preloadedEntry ∧
@@ -32,7 +32,7 @@ def capturedAbi (kernargBytes ldsBytes : Nat) : Abi :=
 /-- What `Abi` holds, as values that can be compared. -/
 def abiFields (abi : Abi) : List Nat × List Bool × Option (BitVec 32) × Nat :=
   ([abi.userSgprCount, abi.preloadLength, abi.preloadOffset, abi.workItemId, abi.kernargBytes,
-      abi.kernargAlign, abi.ldsBytes],
+      abi.kernargAlign, abi.ldsBytes, abi.mode],
     [abi.dispatchPtr, abi.queuePtr, abi.kernargPtr, abi.dispatchId, abi.groupIdX, abi.groupIdY,
       abi.groupIdZ], abi.privateSegmentSize, abi.hidden.length)
 

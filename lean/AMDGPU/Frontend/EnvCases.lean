@@ -1,5 +1,5 @@
 import AMDGPU.Frontend.EnvSpec
-import AMDGPU.Frontend.InstrCases
+import AMDGPU.Frontend.ModeCases
 
 /-! Names resolve as expected, and execution stays inside accepted code. -/
 
@@ -126,10 +126,8 @@ theorem targets_expected : TargetsExpected := by
   cases checked
   obtain ⟨padding, whole⟩ := withoutPadding_prefix table
   have closed := targets_of_check (List.nil_append _).symm targets
-  have positive : ∀ pc instr size, Decode.program table pc = some (instr, size) → 0 < size := by
-    intro pc instr size fetch
-    have := ((table_expected _ _ _ decoded).2.2 pc instr size fetch).1
-    omega
+  have positive : ∀ pc instr size, Decode.program table pc = some (instr, size) → 0 < size :=
+    fun _ _ _ => moded_size decoded
   have extend : ∀ pc entry, Decode.program (withoutPadding table) pc = some entry →
       Decode.program table pc = some entry := by
     intro pc entry here

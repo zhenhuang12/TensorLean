@@ -1,4 +1,4 @@
-import AMDGPU.Frontend.Decode
+import AMDGPU.Frontend.DecodeMode
 import AMDGPU.Semantics.Machine
 import AMDGPU.Symbolic.Meaning.Steps
 
@@ -44,7 +44,7 @@ def UnwaitedExpected : Prop := ∀ (Group : Type) (waves : Nat) (P : Plan Group 
 /-- The symbolic run of these words from the first one: whether the program ended, and the barriers that
 were passed with LDS or scalar operations outstanding. -/
 def runWords (target : AMDGPU.Target) (words : List Nat) (steps : Nat := 100) : Except Failure (Bool × List Nat) :=
-  match Decode.code target words with
+  match Decode.codeInMode target .standard words with
   | .error _ => .error (.undefined 0)
   | .ok entries =>
     (run (Code.ofEntries entries) [] steps [] { regs := .launch [], pc := 0 }).map fun result =>

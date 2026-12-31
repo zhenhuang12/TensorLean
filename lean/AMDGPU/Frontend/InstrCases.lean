@@ -105,7 +105,9 @@ theorem table_entries {target : Target} : ∀ {words : List Nat} {offset skip : 
           · rw [Nat.add_right_comm, shift]; simpa [Nat.add_right_comm] using follows
 
 theorem table_expected : TableExpected := by
-  intro target words table decoded
+  intro target words table read
+  obtain ⟨entries, decoded, read⟩ := Result.bind_ok read
+  cases read
   obtain ⟨length, _, _, first, entries⟩ := table_entries decoded
   refine ⟨length, first.imp (fun none => ?_) id, entries⟩
   exact List.length_eq_zero_iff.1 none.symm

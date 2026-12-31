@@ -31,7 +31,7 @@ def EveryLaunch (target : Target) (words descriptor : List Nat) (kernargs : List
     (property : Program → (grid : Grid) → Args → BitVec 64 → Machine grid.Group num_warps → Prop) :
     Prop :=
   Satisfiable descriptor kernargs num_warps shared ∧
-  ∃ entries abi, Decode.code target words = .ok entries ∧ launchAbi descriptor shared = .ok abi ∧
+  ∃ entries abi, Decode.codeInMode target abi.mode words = .ok entries ∧ launchAbi descriptor shared = .ok abi ∧
     kernargs.map Prod.snd = argumentSizes ∧
     ∀ (firmware : Firmware) (grid : Grid) (a : Args) (kernarg : BitVec 64)
       (start : Machine grid.Group num_warps), Starts abi firmware kernarg start →

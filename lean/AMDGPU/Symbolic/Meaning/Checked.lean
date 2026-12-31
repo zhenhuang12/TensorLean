@@ -21,10 +21,10 @@ structure LdsFacts {waves : Nat} (layout : Layout) (G : Graph) (events : List Ev
       (4 * word) = (writerOf layout G events word).value G (storedEnv launch G events g)
 
 /-- What the check says about the captured words. -/
-structure Facts (target : AMDGPU.Target) (layout : Layout) (words : List Nat)
+structure Facts (target : AMDGPU.Target) (mode : Decode.Mode) (layout : Layout) (words : List Nat)
     (entries : List (Option (Instr × Nat))) (last : SymPoint)
     (events : List Event) : Prop where
-  decoded : Decode.code target words = .ok entries
+  decoded : Decode.codeInMode target mode words = .ok entries
   ran : run (Code.ofEntries entries) [] (words.length + 1) [] (start layout.entry) = .ok (last, events)
   finished : last.finished = true
   barriers : last.interval = 1

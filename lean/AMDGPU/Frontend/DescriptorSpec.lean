@@ -10,15 +10,18 @@ out here without the tables the reader uses, and without importing proofs.
 
 namespace AMDGPU.Frontend
 
-/-- A descriptor that is read starts a wave in the modes of the semantics: rounding to nearest even,
-denormals kept, IEEE and DX10 clamp mode, no fp16 overflow clamp, no `TG_SPLIT`. Its counts are the
+/-- A descriptor that is read starts a wave in a mode of the semantics: rounding to nearest even, denormals of 16
+and 64 bits kept, those of 32 bits all kept or all flushed, no fp16 overflow clamp, no `TG_SPLIT`. The result
+holds the `MODE` register that the fields of `compute_pgm_rsrc1` give, at the bits of section 6.4. Its counts are the
 encoded ones and leave the accumulation registers inside the allocation. -/
 def ModesExpected : Prop :=
   ∀ (start bits : Nat) (d : Descriptor), Descriptor.decode start bits = .ok d →
     let rsrc3 := bits / 2 ^ 352 % 2 ^ 32
     let rsrc1 := bits / 2 ^ 384 % 2 ^ 32
-    rsrc1 / 2 ^ 12 % 4 = 0 ∧ rsrc1 / 2 ^ 14 % 4 = 0 ∧ rsrc1 / 2 ^ 16 % 4 = 3 ∧
-    rsrc1 / 2 ^ 18 % 4 = 3 ∧ rsrc1 / 2 ^ 21 % 2 = 1 ∧ rsrc1 / 2 ^ 23 % 2 = 1 ∧
+    rsrc1 / 2 ^ 12 % 4 = 0 ∧ rsrc1 / 2 ^ 14 % 4 = 0 ∧ (rsrc1 / 2 ^ 16 % 4 = 0 ∨ rsrc1 / 2 ^ 16 % 4 = 3) ∧
+    rsrc1 / 2 ^ 18 % 4 = 3 ∧
+    d.mode = 2 ^ 4 * (rsrc1 / 2 ^ 16 % 4) + 2 ^ 6 * 3 + 2 ^ 8 * (rsrc1 / 2 ^ 21 % 2) +
+      2 ^ 9 * (rsrc1 / 2 ^ 23 % 2) ∧
     rsrc1 / 2 ^ 26 % 2 = 0 ∧ rsrc3 / 2 ^ 16 % 2 = 0 ∧
     d.registers.vgprs = 8 * (rsrc1 % 2 ^ 6 + 1) ∧
     d.registers.sgprs = 8 * (rsrc1 / 2 ^ 6 % 2 ^ 4 + 1) ∧
@@ -69,23 +72,32 @@ def CapturedCodeExpected : Prop :=
 def withField (bits low width value : Nat) : Nat :=
   bits - bits / 2 ^ low % 2 ^ width * 2 ^ low + value * 2 ^ low
 
-/-- Name, word, lowest bit and width of each mode field, and the value it must have. -/
-def modeFields : List (String × Nat × Nat × Nat × Nat) :=
-  [("TG_SPLIT", 352, 16, 1, 0), ("PRIORITY", 384, 10, 2, 0), ("FLOAT_ROUND_MODE_32", 384, 12, 2, 0),
-    ("FLOAT_ROUND_MODE_16_64", 384, 14, 2, 0), ("FLOAT_DENORM_MODE_32", 384, 16, 2, 3),
-    ("FLOAT_DENORM_MODE_16_64", 384, 18, 2, 3), ("PRIV", 384, 20, 1, 0),
-    ("ENABLE_DX10_CLAMP", 384, 21, 1, 1), ("DEBUG_MODE", 384, 22, 1, 0),
-    ("ENABLE_IEEE_MODE", 384, 23, 1, 1), ("BULKY", 384, 24, 1, 0), ("CDBG_USER", 384, 25, 1, 0),
-    ("FP16_OVFL", 384, 26, 1, 0)]
+/-- Name, word, lowest bit and width of each mode field, and the values it may have. `ENABLE_DX10_CLAMP` and
+`ENABLE_IEEE_MODE` may have both. -/
+def modeFields : List (String × Nat × Nat × Nat × List Nat) :=
+  [("TG_SPLIT", 352, 16, 1, [0]), ("PRIORITY", 384, 10, 2, [0]), ("FLOAT_ROUND_MODE_32", 384, 12, 2, [0]),
+    ("FLOAT_ROUND_MODE_16_64", 384, 14, 2, [0]), ("FLOAT_DENORM_MODE_32", 384, 16, 2, [0, 3]),
+    ("FLOAT_DENORM_MODE_16_64", 384, 18, 2, [3]), ("PRIV", 384, 20, 1, [0]),
+    ("ENABLE_DX10_CLAMP", 384, 21, 1, [0, 1]), ("DEBUG_MODE", 384, 22, 1, [0]),
+    ("ENABLE_IEEE_MODE", 384, 23, 1, [0, 1]), ("BULKY", 384, 24, 1, [0]), ("CDBG_USER", 384, 25, 1, [0]),
+    ("FP16_OVFL", 384, 26, 1, [0])]
 
 /-- In every capture, every other value of every mode field is rejected with the field's name. -/
 def WrongModesExpected : Prop :=
   ∀ entry ∈ capturedDescriptors, ∀ field ∈ modeFields,
-    let (name, word, low, width, value) := field
-    ∀ other ∈ (List.range (2 ^ width)).filter (· != value),
+    let (name, word, low, width, values) := field
+    ∀ other ∈ (List.range (2 ^ width)).filter (!values.contains ·),
       errorOf (Descriptor.decode entry.2.1
         (withField (descriptorOf entry.1 entry.2.1) (word + low) width other)) =
-        some s!"byte {entry.2.1 + 44}: descriptor field {name} is {other}, expected {value}"
+        some s!"byte {entry.2.1 + 44}: descriptor field {name} is {other}, expected {" or ".intercalate (values.map toString)}"
+
+/-- The accepted values of the fields that are free, set in a capture, are read into the mode: those of the CK
+kernels, of AITER's assembly and of the captures themselves. -/
+def AcceptedModesExpected : Prop :=
+  ∀ entry ∈ capturedDescriptors, ∀ mode ∈ [(0, 1, 0x3c0), (0, 0, 0x0c0), (3, 1, 0x3f0)],
+    let bits := withField (withField (withField (descriptorOf entry.1 entry.2.1) (384 + 16) 2 mode.1)
+      (384 + 21) 1 mode.2.1) (384 + 23) 1 mode.2.1
+    (Descriptor.decode entry.2.1 bits).map (·.mode) = .ok mode.2.2
 
 /-- So is every reserved bit of both words. -/
 def ReservedBitsExpected : Prop :=

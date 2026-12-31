@@ -1,5 +1,7 @@
 import AMDGPU.Frontend.KernelBytesSpec
 import AMDGPU.Frontend.LexCases
+import AMDGPU.Frontend.ModeFields
+import AMDGPU.Frontend.ResultList
 
 /-! What the reader returns for a kernel is what the bytes of the file say. -/
 
@@ -8,32 +10,6 @@ namespace AMDGPU.Frontend
 open Bytes
 
 /-! ### Steps of the reader -/
-
-theorem mapM_pairs {α β : Type} {step : α → Result β} : ∀ {list : List α} {found : List β},
-    list.mapM step = .ok found → List.Forall₂ (fun a b => step a = .ok b) list found := by
-  intro list
-  induction list with
-  | nil => intro found made; cases made; exact .nil
-  | cons first rest ih =>
-    intro found made
-    rw [List.mapM_cons] at made
-    obtain ⟨own, here, made⟩ := Result.bind_ok made
-    obtain ⟨later, tail, made⟩ := Result.bind_ok made
-    cases made
-    exact .cons here (ih tail)
-
-/-- The results for the numbers below `count`, by their position. -/
-theorem mapM_range {β : Type} {step : Nat → Result β} {count : Nat} {found : List β}
-    (made : (List.range count).mapM step = .ok found) :
-    found.length = count ∧ ∀ index value, found[index]? = some value → step index = .ok value := by
-  have all := mapM_pairs made
-  have same := all.length_eq
-  rw [List.length_range] at same
-  refine ⟨same.symm, fun index value here => ?_⟩
-  obtain ⟨small, rfl⟩ := List.getElem?_eq_some_iff.1 here
-  have := List.forall₂_iff_get.1 all
-  have := this.2 index (by simpa [same] using small) small
-  simpa using this
 
 theorem forM_ok {α : Type} {step : α → Result Unit} : ∀ {list : List α},
     list.forM step = .ok () → ∀ a ∈ list, step a = .ok () := by
@@ -534,7 +510,7 @@ theorem descriptor_ok {start bits : Nat} {d : Descriptor} (decoded : Descriptor.
   repeat obtain ⟨_, _, decoded⟩ := Result.bind_ok decoded
   cases decoded
   simp only [descriptorOf, Launch.Allocation.ofBits, Launch.field, Nat.shiftRight_eq_div_pow]
-  simp only [beq_eq_decide, Nat.mul_add, Nat.mul_one]
+  simp only [beq_eq_decide, Nat.mul_add, Nat.mul_one, mode_fields]
 
 theorem descriptor_covered {start bits : Nat} {d : Descriptor}
     (decoded : Descriptor.decode start bits = .ok d) : DescriptorCovered bits d := by
@@ -567,6 +543,7 @@ theorem descriptor_covered {start bits : Nat} {d : Descriptor}
   obtain ⟨modes, scalar, vector⟩ := covered
   simp only [Launch.modes, List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true,
     Launch.field, Nat.shiftRight_eq_div_pow] at modes
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at modes
   have first := beq_iff_eq.1 (require_ok first)
   have second := beq_iff_eq.1 (require_ok second)
   have trap := beq_iff_eq.1 (require_ok trap)
@@ -590,7 +567,7 @@ theorem descriptor_covered {start bits : Nat} {d : Descriptor}
   simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at users pointer privates
   have users' := users.1
   unfold Descriptor.requestedSgprs at users'
-  refine ⟨?_, scalar, vector, dims, ?_, users.2, ?_, preload, ?_⟩
+  refine ⟨?_, modes.2.2.2.2.2.2.1, scalar, vector, dims, ?_, users.2, ?_, preload, ?_⟩
   · simp only [fixedFields, List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
     -- bits 6 to 31 of the first word and 24 to 31 of the second are several fields of the reader
     have third_word : bits / 2 ^ 358 % 2 ^ 26 = 0 := by
@@ -604,9 +581,9 @@ theorem descriptor_covered {start bits : Nat} {d : Descriptor}
       have c := modes.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
       have d := modes.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
       omega
-    obtain ⟨_, _, _, priority, round, roundWide, denorm, denormWide, priv, clamp, debug, ieee, _⟩ := modes
-    exact ⟨first, second, third_word, priority, round, roundWide, denorm, denormWide, priv, clamp, debug,
-      ieee, first_word, trap, info, watch, group, exceptions, buffer, scratch, third, narrow, fourth, fifth⟩
+    obtain ⟨_, _, _, priority, round, roundWide, _, denormWide, priv, _, debug, _⟩ := modes
+    exact ⟨first, second, third_word, priority, round, roundWide, denormWide, priv, debug, first_word, trap,
+      info, watch, group, exceptions, buffer, scratch, third, narrow, fourth, fifth⟩
   · dsimp only at users' ⊢
     omega
   · simpa using pointer

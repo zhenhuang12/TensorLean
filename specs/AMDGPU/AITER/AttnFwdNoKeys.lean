@@ -118,7 +118,7 @@ open CUDA.flash_attention_2.src.csrc.flash_attn.src.flash_fwd_launch_template in
 for which the specification asks for `+∞`, whatever the inputs hold, and the kernel ends with the bits of
 `0.0` there. No launch is correct with a final memory that the specification accepts. -/
 def StoresZero (target : Target) (words descriptor : List Nat) : Prop :=
-  ∃ entries abi, Decode.code target words = .ok entries ∧ launchAbi descriptor = .ok abi ∧
+  ∃ entries abi, Decode.codeInMode target abi.mode words = .ok entries ∧ launchAbi descriptor = .ok abi ∧
     ∀ firmware : Firmware,
       ∃ (B : Nat) (seqlen_q seqlen_k : Fin B → Nat) (rows keyRows : Nat) (a : Args) (kernarg : BitVec 64)
         (start : Machine (Grid.Group ⟨2, 2, B⟩) 4) (b : Fin B) (h : Fin (2 * 1)) (i : Fin (seqlen_q b)),
