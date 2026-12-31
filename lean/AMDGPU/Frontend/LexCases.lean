@@ -7,7 +7,7 @@ namespace AMDGPU.Frontend
 theorem testBit_field (file : File) (offset count bit : Nat) :
     (file.field offset count).testBit bit =
       (decide (bit < 8 * count) && file.bits.testBit (8 * offset + bit)) := by
-  simp [File.field_eq, Nat.testBit_mod_two_pow, Nat.testBit_shiftRight]
+  simp [File.field, Nat.testBit_mod_two_pow, Nat.testBit_shiftRight]
 
 theorem read_expected : ReadExpected := by
   intro file offset count value
@@ -18,7 +18,7 @@ theorem read_expected : ReadExpected := by
 
 theorem field_expected : FieldExpected := by
   intro file offset count
-  refine ⟨by simp [File.field_eq, Nat.mod_one], ?_⟩
+  refine ⟨by simp [File.field, Nat.mod_one], ?_⟩
   have small : file.field offset 1 < 2 ^ 8 := Nat.mod_lt _ (by decide)
   rw [show 256 = 2 ^ 8 from rfl, Nat.add_comm (file.field offset 1),
     Nat.two_pow_add_eq_or_of_lt small]
@@ -87,9 +87,10 @@ theorem lists_expected : ListsExpected := by
   refine ⟨?_, ?_, fun i small => ?_, fun i small => ?_⟩
   · simp only [File.bytes, List.length_take, pieces_length, List.length_nil]; omega
   · simp only [File.words, List.length_take, pieces_length, List.length_nil]; omega
-  · rw [File.bytes, List.getElem?_take_of_lt small, pieces_get _ _ _ _ _ (by omega), File.field_eq]
+  · rw [File.bytes, List.getElem?_take_of_lt small, pieces_get _ _ _ _ _ (by omega)]
+    rfl
   · rw [File.words, List.getElem?_take_of_lt small, pieces_get _ _ _ _ _ (by omega)]
-    simp only [File.field_eq, ← Nat.mul_assoc]
+    simp only [File.field, ← Nat.mul_assoc]
 
 theorem slice_expected : SliceExpected := by
   intro file part offset count sliced
