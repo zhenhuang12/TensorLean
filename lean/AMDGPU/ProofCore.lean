@@ -4,6 +4,7 @@ import AMDGPU.Lowering.Descriptor
 import AMDGPU.Lowering.Instr.Access
 import AMDGPU.Lowering.Instr.Among
 import AMDGPU.Lowering.Instr.ArithmeticRows
+import AMDGPU.Lowering.Instr.ArriveRow
 import AMDGPU.Lowering.Instr.AsyncCopy
 import AMDGPU.Lowering.Instr.BarRow
 import AMDGPU.Lowering.Instr.BitRows
