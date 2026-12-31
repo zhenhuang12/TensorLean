@@ -347,10 +347,17 @@ theorem Correct.steps_le {start m : Machine Group waves} {final bound count}
   obtain ⟨run, first, -, each⟩ := steps.exists_run
   exact correct.terminates run count first each
 
-/-- Every reachable state can go on to a finished one. -/
-theorem Correct.finishes {start : Machine Group waves} {final bound}
-    (correct : start.Correct program access final bound) {m} (reachable : Reachable program start m) :
+/-- A launch that makes progress and has a bound on its steps can finish from every state. -/
+theorem finishes_of_bound {start : Machine Group waves} {bound : Nat}
+    (progress : ∀ m, Reachable program start m → ¬m.Finished → ∃ m', m.Step program m')
+    (terminates : ∀ (run : Nat → Machine Group waves) (steps : Nat), run 0 = start →
+      (∀ k < steps, (run k).Step program (run (k + 1))) → steps ≤ bound)
+    {m} (reachable : Reachable program start m) :
     ∃ m', Reachable program m m' ∧ m'.Finished := by
+  have steps_le : ∀ {count m}, Steps program start count m → count ≤ bound := by
+    intro count m steps
+    obtain ⟨run, first, -, each⟩ := steps.exists_run
+    exact terminates run count first each
   obtain ⟨count, steps⟩ := Steps.of_reachable reachable
   have : ∀ fuel count m, bound - count ≤ fuel → Steps program start count m →
       ∃ m', Reachable program m m' ∧ m'.Finished := by
@@ -359,17 +366,23 @@ theorem Correct.finishes {start : Machine Group waves} {final bound}
     | zero =>
       intro count m low steps
       refine ⟨m, .start, by_contra fun unfinished => ?_⟩
-      obtain ⟨m', step⟩ := correct.progress m steps.reachable unfinished
-      have := correct.steps_le (steps.succ step)
+      obtain ⟨m', step⟩ := progress m steps.reachable unfinished
+      have := steps_le (steps.succ step)
       omega
     | succ fuel ih =>
       intro count m low steps
       by_cases done : m.Finished
       · exact ⟨m, .start, done⟩
-      · obtain ⟨m', step⟩ := correct.progress m steps.reachable done
+      · obtain ⟨m', step⟩ := progress m steps.reachable done
         obtain ⟨last, later, done⟩ := ih (count + 1) m' (by omega) (steps.succ step)
         exact ⟨last, (Reachable.start.step step).trans later, done⟩
   exact this _ count m (Nat.le_refl _) steps
+
+/-- Every reachable state can go on to a finished one. -/
+theorem Correct.finishes {start : Machine Group waves} {final bound}
+    (correct : start.Correct program access final bound) {m}
+    (reachable : Reachable program start m) : ∃ m', Reachable program m m' ∧ m'.Finished :=
+  finishes_of_bound correct.progress correct.terminates reachable
 
 theorem termination_expected : TerminationExpected := by
   intro Group _ waves program access start final bound correct

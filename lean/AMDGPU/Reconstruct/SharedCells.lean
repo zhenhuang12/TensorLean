@@ -7,7 +7,7 @@ import AMDGPU.Reconstruct.Sound
 namespace AMDGPU.Plan
 
 theorem shared_cells_expected : SharedCellsExpected :=
-  fun _ _ _ _ _ _ _ _ _ _ valid => ⟨_, valid.correct⟩
+  fun _ _ _ _ _ _ _ _ _ _ single valid => ⟨_, valid.correct single⟩
 
 theorem single_writer_expected : SingleWriterExpected :=
   fun _ _ _ _ _ _ _ _ _ valid => ⟨_, valid.correct⟩
@@ -100,7 +100,7 @@ theorem valid : plan.ValidWith cells program access start path where
         | lds => simp [store, Pending.stores] at member
         | global =>
           obtain rfl := List.mem_singleton.mp member
-          exact .inr ⟨rfl, fun k small => by
+          exact .inr <| .inl ⟨rfl, fun k small => by
             have small : k < 4 := small
             simp [cells, small, store, Pending.size], rfl, rfl⟩
     | 1 => exact .plan (.exit (instr := .endpgm) (size := 1) rfl rfl (by simp [path, push, store,

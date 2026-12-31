@@ -19,6 +19,8 @@
 
 `Lowering/MemSpec.lean` 的 `MemSpec.Verified` 目前只使用 `Machine.Correct`。经它陈述的证书仍可遗漏等待状态，须改用 `Machine.Certified` 并增加 `target` 参数。
 
+同一条 LDS 写入的多个 lane 可以在同一地址写不同的字，例如 NaN 位未规定时的归约结果。`Choices` 为每种留下的值给出一个计划，`ChoicesExpected` 得出无出错、可推进、步数有界，LDS 无竞争，终态等于其中一个计划的终态。不排除 NaN 输入。`OutcomeFrameExpected` 给出此时的访问范围和框架条件，`SingleResultExpected` 在所有选择的全局终态相同时给出 `Machine.Correct`，`ChoicesCertifiedExpected` 加上等待状态。实例见 `EitherLaneExpected`。
+
 ## 逐行状态
 
 | 文件 | 义务 | 已证 | 缺少 | 状态 |
