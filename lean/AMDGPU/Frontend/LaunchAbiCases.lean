@@ -33,15 +33,20 @@ theorem abi_expected : AbiExpected := by
   cases made
   have entered : (if k.descriptor.preloadWords = 0 then 0 else 0 + 64) = k.preloadedEntry := by
     simp [Kernel.preloadedEntry]
-  refine ⟨kernarg, by dsimp only; rw [group], fun L => ?_, few, inside, entered, ?_⟩
+  refine ⟨kernarg, by dsimp only; rw [group], rfl, fun L => ?_, few, inside, rfl, entered,
+    fun firmware => ?_⟩
   · rw [count]
-    simp only [Lowering.Abi.userWords, Lowering.halves, Descriptor.requestedSgprs,
+    simp only [Lowering.Abi.userWords, Lowering.Abi.pointerWords, Lowering.Abi.preloadWords,
+      Lowering.halves, Descriptor.requestedSgprs,
       List.length_append, List.length_map, List.length_range]
     cases k.descriptor.dispatchPtr <;> cases k.descriptor.queuePtr <;>
       cases k.descriptor.kernargPtr <;> cases k.descriptor.dispatchId <;>
       cases k.descriptor.privateSizeSgpr <;> simp
-  · rw [Lowering.Abi.firstPc, entered, Kernel.entryPoints, List.mem_eraseDups]
-    simp
+  · cases firmware
+    · rw [Kernel.entryPoints, List.mem_eraseDups]
+      simp [Lowering.Abi.firstPc, Kernel.plainEntry]
+    · rw [Lowering.Abi.firstPc, entered, Kernel.entryPoints, List.mem_eraseDups]
+      simp
 
 theorem captured_abi_expected : CapturedAbiExpected := by
   unfold CapturedAbiExpected; decide +kernel

@@ -440,12 +440,12 @@ def vop3 (target : Target) (word high : Nat) : Result Instr := do
   let withCarry := do
     require (field word 15 1 == 0 && field high 27 5 == 0) "VOP3 modifiers"
     sdst64 (field word 8 7)
+  let wide (code : Nat) : Result VSrc64 :=
+    if 256 ≤ code then .vgpr <$> vgprPair code else .scalar <$> ssrc64 code
   let shift (op : VShift64) : Result Instr := do
     plain
     unused
-    let value : VSrc64 ←
-      if 256 ≤ sourceB then .vgpr <$> vgprPair sourceB else .scalar <$> ssrc64 sourceB
-    return .shift64 op (← vgprPair (256 + dst)) (← vsrc sourceA none) value
+    return .shift64 op (← vgprPair (256 + dst)) (← vsrc sourceA none) (← wide sourceB)
   match field word 16 10 with
   | 256 => do
     plain
@@ -479,6 +479,11 @@ def vop3 (target : Target) (word high : Nat) : Result Instr := do
     return .madI64 (← vgprPair (256 + dst)) carry (← vsrc sourceA none) (← vsrc sourceB none)
       (← vgprPair sourceC)
   | 493 => int3 .perm
+  | 520 => do
+    plain
+    -- Codes 128 to 192 are the constants 0 to 64.
+    require (128 ≤ sourceB && sourceB ≤ 132) "shift of V_LSHL_ADD_U64"
+    return .lshlAddU64 (Fin.ofNat 5 (sourceB - 128)) (← vgprPair (256 + dst)) (← wide sourceA) (← wide sourceC)
   | 499 => int3 .xad
   | 509 => int3 .lshlAdd
   | 510 => int3 .addLshl
