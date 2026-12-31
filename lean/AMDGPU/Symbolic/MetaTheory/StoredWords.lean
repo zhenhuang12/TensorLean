@@ -47,6 +47,34 @@ theorem Places.hold {known : Nat → Known} {depth : Nat} (wf : G.Wf)
     · cases checked
   · cases found
 
+theorem Affine.eq_of_sameTerms : ∀ {x y : List (Nat × Nat)}, sameTerms x y = true → x = y
+  | [], [], _ => rfl
+  | (a, c) :: rest, (b, d) :: rest', same => by
+    simp only [sameTerms, Bool.and_eq_true] at same
+    rw [Nat.eq_of_beq_eq_true same.1, Nat.eq_of_beq_eq_true same.2.1, eq_of_sameTerms same.2.2]
+  | [], _ :: _, same => by cases same
+  | _ :: _, [], same => by cases same
+
+theorem Affine.eq_of_same {x y : Affine} (same : x.same y = true) : x = y := by
+  simp only [Affine.same, Bool.and_eq_true] at same
+  cases x; cases y
+  rw [Affine.mk.injEq]
+  exact ⟨Nat.eq_of_beq_eq_true same.1, eq_of_sameTerms same.2⟩
+
+/-- A node with a checked form has its value. -/
+theorem Forms.value {known : Nat → Known} {depth : Nat} {forms : Forms} (wf : G.Wf)
+    (ok : formsOk G known depth waves forms = true) {env : Env} {atoms : Nat → Word} {i : Fin waves}
+    (holds : (known i).Holds atoms env) {id : Id} {form : Nat → Nat → Affine} (listed : (id, form) ∈ forms)
+    (lane : Fin 64) : G.value env id lane = (form i lane).value atoms := by
+  have checked := List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp ok _ listed) i
+    (List.mem_range.mpr i.isLt)) lane (List.mem_range.mpr lane.isLt)
+  rw [force_eq, force_eq] at checked
+  split at checked
+  · rename_i found
+    rw [show Fin.ofNat 64 lane = lane from Fin.ext (Nat.mod_eq_of_lt lane.isLt)] at found
+    rw [Graph.affine_sound wf holds depth lane id _ found, Affine.eq_of_same checked]
+  · cases checked
+
 theorem Site.eq_of_same {a b : Site} (same : a.same b = true) : a = b := by
   simp only [Site.same, Bool.and_eq_true, Nat.beq_eq] at same
   obtain ⟨h1, h2, h3, h4, h5⟩ := same

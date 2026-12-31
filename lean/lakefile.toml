@@ -43,5 +43,5 @@ leanOptions = { autoImplicit = false }
 [[lean_lib]]
 name = "AMDGPUCore"
 # Named by layer, so that the specs and proofs packages can own other AMDGPU modules.
-globs = ["AMDGPU.Target", "AMDGPU.Semantics.*", "AMDGPU.Frontend.*", "AMDGPU.Lowering.+", "AMDGPU.Reconstruct.+", "AMDGPU.Symbolic.+", "AMDGPU.ProofCore"]
+globs = ["AMDGPU.Target", "AMDGPU.Semantics.*", "AMDGPU.Frontend.*", "AMDGPU.Lowering.+", "AMDGPU.Reconstruct.+", "AMDGPU.ProofCore", "AMDGPU.Semantics.+", "AMDGPU.Frontend.+", "AMDGPU.Symbolic.+"]
 leanOptions = { autoImplicit = false }

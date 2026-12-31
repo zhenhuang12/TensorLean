@@ -25,6 +25,23 @@ def placesOk (G : Graph) (known : Nat → Known) (depth waves : Nat) (places : P
       | some ⟨value, []⟩ => value.beq (entry.2 wave lane) && value.blt 0x100000000
       | _ => false
 
+/-- The linear forms that some nodes have in lane `lane` of wave `wave`. -/
+abbrev Forms := List (Id × (Nat → Nat → Affine))
+
+def Affine.sameTerms : List (Nat × Nat) → List (Nat × Nat) → Bool
+  | [], [] => true
+  | (a, c) :: rest, (b, d) :: rest' => a.beq b && (c.beq d && sameTerms rest rest')
+  | _, _ => false
+
+def Affine.same (x y : Affine) : Bool := x.constant.beq y.constant && sameTerms x.terms y.terms
+
+def formsOk (G : Graph) (known : Nat → Known) (depth waves : Nat) (forms : Forms) : Bool :=
+  forms.all fun entry => (List.range waves).all fun wave => (List.range 64).all fun lane =>
+    force wave fun wave => force lane fun lane =>
+      match G.affine (known wave) depth (Fin.ofNat 64 lane) entry.1 with
+      | some form => form.same (entry.2 wave lane)
+      | none => false
+
 /-- One stored word: lane `lane` of wave `wave` stores node `id` at `delta` bytes after node `offset`. -/
 structure Site where
   wave : Nat

@@ -223,4 +223,56 @@ def WideStridesAreLarge : Prop :=
   ∀ (stride : Int) (size storageBytes : Nat), 1 < size → 2 ^ 31 ≤ stride →
     2 * ((size - 1) * stride + 1) ≤ storageBytes → ¬storageBytes ≤ 2 ^ 31 - 1
 
+/-! ### Variants that the domain of the four PTX Goals reaches
+
+`InDomain` leaves out what ties the sizes of a call together: the PTX launch has fewer than `2^16`
+workgroups in `y` and `z` (`StructuralSummary.LaunchFits`), AITER allocates `Delta` itself, and the
+storage of an input holds its view. -/
+
+/-- Number of elements of the `Delta` that AITER allocates. -/
+def Call.deltaElements (call : Call) : Nat :=
+  match call.packed with
+  | none => call.batch * call.heads * call.longest
+  | some (rows, _) => call.heads * rows
+
+/-- The storage holds every row of the tensor. Rows have `headDim` elements of two bytes. -/
+def Call.Holds (call : Call) (pointer : Pointer) (strides : Strides) : Prop :=
+  match call.packed with
+  | none => 2 * ((call.batch - 1) * strides.batch + (call.heads - 1) * strides.head +
+      (call.longest - 1) * strides.query + call.headDim) ≤ pointer.storageBytes
+  | some (rows, _) => 0 < rows → 2 * ((call.heads - 1) * strides.head +
+      ((rows : Int) - 1) * strides.query + call.headDim) ≤ pointer.storageBytes
+
+/-- A call whose launch the PTX Goals would describe. -/
+structure InPtxDomain (call : Call) : Prop extends InDomain call where
+  gridLimit : call.batch < 2 ^ 16 ∧ call.heads < 2 ^ 16
+  allocated : call.delta.storageBytes = 4 * call.deltaElements
+  outHolds : call.Holds call.out call.outStrides
+  dOutHolds : call.Holds call.dOut call.dOutStrides
+  /-- `cu_seqlens_q` has `batch + 1` entries of four bytes. -/
+  offsetsHold : ∀ packed ∈ call.packed, 4 * (call.batch + 1) ≤ packed.2.storageBytes
+
+/-- `Delta` has one row per head, so fewer than `2^16` of them hold less than 2 GB. -/
+def Lengths.oneRow : Lengths → Bool
+  | .single | .packed true _ _ => true
+  | _ => false
+
+def reachable : List Variant := variants.filter fun variant =>
+  variant.deltaWithin2GB || !variant.lengths.oneRow
+
+/-- The variants for launches whose three tensors have at most `2^31 - 1` bytes of storage. -/
+def served : List Variant := reachable.filter fun variant =>
+  variant.outWithin2GB && variant.dOutWithin2GB && variant.deltaWithin2GB
+
+/-- `reachable` is exactly the set of variants that the domain selects. -/
+def ReachableExact : Prop :=
+  ∀ variant, variant ∈ reachable ↔
+    ∃ call, InPtxDomain call ∧ call.arguments.Fit ∧ select call = some variant
+
+/-- A launch selects a served variant exactly if its three storages have at most `2^31 - 1` bytes. -/
+def ServedExact : Prop :=
+  ∀ call, InPtxDomain call → call.arguments.Fit → ∀ variant, select call = some variant →
+    (variant ∈ served ↔ call.out.storageBytes ≤ 2 ^ 31 - 1 ∧ call.dOut.storageBytes ≤ 2 ^ 31 - 1 ∧
+      call.delta.storageBytes ≤ 2 ^ 31 - 1)
+
 end AMDGPU.AITER.BwdPreprocess.Select
