@@ -26,6 +26,8 @@ deriving instance ToExpr for MatrixForm
 deriving instance ToExpr for FOp1
 deriving instance ToExpr for SOp2
 deriving instance ToExpr for SOp64
+deriving instance ToExpr for SOp1
+deriving instance ToExpr for SaveOp
 deriving instance ToExpr for SCmp
 deriving instance ToExpr for FOp2
 deriving instance ToExpr for FOp3

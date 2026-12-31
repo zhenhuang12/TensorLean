@@ -189,7 +189,7 @@ def AboutToLoad (program : Program) (firmware : Firmware)
     match wave.status, program wave.pc with
     | .running, some (instr, size) =>
       match instr.effect wave.regs (wave.pc + size) with
-      | .memory _ op => op.reads.contains (.global, wrapped)
+      | .memory _ op => op.reads.contains (.global, wrapped) && decide (0 < op.size)
       | _ => false
     | _, _ => false
 
@@ -213,10 +213,10 @@ theorem load_index_wraps {target : Target} {words descriptor : List Nat}
   · rename_i instr size running fetch
     split at about
     · rename_i queue op effect
-      have member : (Space.global, wrapped) ∈ op.reads := by simpa using about
+      obtain ⟨member, size⟩ : (Space.global, wrapped) ∈ op.reads ∧ 0 < op.size := by simpa using about
       constructor
       · refine ⟨_, reachable.step (.issue group 0 (.memory running fetch effect)), row, row_active,
-          by decide, group, 0, op, ?_, wrapped, ⟨_, member, rfl, le_rfl, by omega⟩, by decide,
+          by decide, group, 0, op, ?_, wrapped, ⟨_, member, rfl, le_rfl, Nat.lt_add_of_pos_right size⟩, by decide,
           by decide, not_readable⟩
         simp only [Machine.setWave, Function.update_self]
         cases queue <;> simp [Wave.enqueue, Wave.outstanding]
@@ -226,7 +226,7 @@ theorem load_index_wraps {target : Target} {words descriptor : List Nat}
         refine .inr ?_
         rw [effect]
         intro allowed
-        exact not_readable ((allowed.1 _ member).2 0 (by decide))
+        exact not_readable ((allowed.1 _ member).2 0 size)
     · cases about
   · cases about
 

@@ -399,6 +399,8 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
   | .barrier => return .barrier
   | .waitcnt vm lgkm => return .wait vm (if lgkm then some 0 else none)
   | .waitLgkm count => return .wait none (some count)
+  | .waitBoth .. | .sop1 .. | .saddCarry .. | .sshift64 .. | .scmp64 .. | .saveexec .. =>
+    return .unsupported
   | .cbranch cond offset => do
     let target := (next + offset).toNat
     match cond with
@@ -834,6 +836,8 @@ where
     | .or => binNode .or a b
     | .xor => binNode .xor a b
     | .andn2 => do binNode .and a (← binNode .xor b (← lit 0xffffffff))
+    | .orn2 => do binNode .or a (← binNode .xor b (← lit 0xffffffff))
+    | .nor => do binNode .xor (← binNode .or a b) (← lit 0xffffffff)
   vcmpNode (op : VCmp) (a b : Id) : SymM Id :=
     match op with
     | .u32 .eq | .i32 .eq => node (.lanes .eq) [a, b]

@@ -121,7 +121,7 @@ def advance (x : Point) (step : Step) : Point :=
       pc := next, vm := Plan.kept vm x.vm, lgkm := Plan.keptLgkm lgkm x.lgkm }
   | .barrier => { x with pc := next, interval := x.interval + 1, recent := [] }
   | .exit => { x with vm := [], lgkm := [], finished := true }
-  | .fault => x
+  | .flat _ | .fault => x
 
 /-- The point after the first `n` steps. -/
 def pointAt (steps : List Step) (x : Point) (n : Nat) : Point :=
@@ -320,7 +320,7 @@ theorem barrier_of_effect {instr : Instr} {r : Regs} {next : Nat}
   cases instr <;> first
     | rfl
     | (simp only [Instr.effect, reduceCtorEq] at effect; done)
-    | (simp only [Instr.effect] at effect; split at effect <;> simp only [reduceCtorEq] at effect)
+    | ((simp only [Instr.effect, Location.issue] at effect; repeat' split at effect) <;> cases effect)
 
 theorem recent_mono {x : Point} {step : Step} {op : Pending} (h : op ∈ x.recent)
     (same : step.1 ≠ .barrier) : op ∈ (advance P g x step).recent := by

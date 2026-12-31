@@ -362,7 +362,9 @@ theorem vop3Node_runs (op : VOp3) {a b c : Id} {x y z : LaneWord} (ha : Denotes 
 theorem sop2Node_runs (op : SOp2) {a b : Id} {x y : Word} (ha : Denotes env G a fun _ => x)
     (hb : Denotes env G b fun _ => y) : Runs env r G (sop2Node op a b) fun G' id =>
       Denotes env G' id fun _ => op.eval x y := by
-  cases op <;> exact bin_runs ha hb
+  cases op with
+  | addI32 | subI32 | mulI32 | andB32 | lshlB32 | lshrB32 | ashrI32 => exact bin_runs ha hb
+  | _ => exact node2_runs (op := .lanes (.sop2 _)) ha hb
 
 theorem fsrc_runs (target : AMDGPU.Target) (operand : FSrc) : Runs env r G (fsrc target operand) fun G' id =>
     Denotes env G' id fun lane => r.fsrc target lane operand := by
@@ -537,7 +539,9 @@ theorem SOp64.half_eval (op : SOp64) (high : Bool) (x y : BitVec 64) : half high
     match op with
     | .or => half high x ||| half high y
     | .xor => half high x ^^^ half high y
-    | .andn2 => half high x &&& (half high y ^^^ 0xffffffff) := by
+    | .andn2 => half high x &&& (half high y ^^^ 0xffffffff)
+    | .orn2 => half high x ||| (half high y ^^^ 0xffffffff)
+    | .nor => (half high x ||| half high y) ^^^ 0xffffffff := by
   have ones : (0xffffffff : Word) = BitVec.allOnes 32 := by decide
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
@@ -556,6 +560,12 @@ theorem sop64Half_runs (op : SOp64) (high : Bool) {a b : Id} {x y : BitVec 64}
   | or | xor => exact bin_runs ha hb
   | andn2 =>
     exact .bind (lit_runs _) fun _ _ _ h1 => .bind (bin_runs (by known) h1) fun _ _ _ h2 =>
+      bin_runs (by known) h2
+  | orn2 =>
+    exact .bind (lit_runs _) fun _ _ _ h1 => .bind (bin_runs (by known) h1) fun _ _ _ h2 =>
+      bin_runs (by known) h2
+  | nor =>
+    exact .bind (bin_runs ha hb) fun _ _ _ h1 => .bind (lit_runs _) fun _ _ _ h2 =>
       bin_runs (by known) h2
 
 theorem nonzero64_runs {low high : Id} {value : BitVec 64}
@@ -1979,6 +1989,8 @@ theorem effect_sound (instr : Instr) (next : Nat) :
   | barrier => exact barrier_effect next
   | waitcnt vm lgkm => exact waitcnt_effect _ _ next
   | waitLgkm count => exact waitLgkm_effect _ next
+  | waitBoth | sop1 | saddCarry | sshift64 | scmp64 | saveexec =>
+    exact .pure fun _ _ => .unsupported
   | cbranch cond offset => exact cbranch_effect _ _ next
   | smov dst src => exact smov_effect _ _ next
   | smov64 dst src => exact smov64_effect _ _ next
