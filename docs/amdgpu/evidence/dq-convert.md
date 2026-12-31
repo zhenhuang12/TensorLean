@@ -37,7 +37,7 @@ FA2 `flash_bwd_convert_dq_kernel` 的四个 Goal 在非确定性调用中对应 
 
 gfx942 的 LDS 地址寄存器没有逐个跟踪。
 
-[DqConvertCompose.lean](../../../specs/AMDGPU/AITER/DqConvertCompose.lean) 写出组合义务。`GradientLeaves` 要求梯度 kernel 在 AITER 布局的累加区中留下误差不超过 `error` 的 `c * accum`，`ConvertsTo` 要求 `dq_convert` 对每个元素只做一次 BF16 舍入。`compose_expected` 证明两者合起来给出 PTX 规格的 `dq`。`GradientLeaves` 尚未证明，`ConvertsTo` 只对 gfx950 定长对象证明，目前只覆盖一个分片。
+[DqConvertCompose.lean](../../../specs/AMDGPU/AITER/DqConvertCompose.lean) 写出组合义务。`GradientLeaves` 要求梯度 kernel 在 AITER 布局的累加区中留下误差逐元素不超过 `error` 的 `c * accum`，`ConvertsTo` 要求 `dq_convert` 对每个元素只做一次 BF16 舍入。`compose_expected` 证明两者合起来给出 PTX 规格的 `dq`。`GradientLeaves` 尚未证明，`ConvertsTo` 只对 gfx950 定长对象证明，目前只覆盖一个分片。
 
 ## 地址上限
 
@@ -73,6 +73,26 @@ gfx942 的 LDS 地址寄存器没有逐个跟踪。
 | `write_fits` | `Goal.WriteErrorsFit` |
 
 `WriteErrorsFit` 说明累加区的数在 BF16 可表示范围内时，`ConvertsTo` 成立，因此 gfx950 定长对象满足 `compose_expected` 的转换义务。gfx950 定长的 `storeOffset`、`loadOffset` 不再是未经证明的转写，`Internal/Addresses.lean` 从指令推出相同的地址。变长对象和 gfx942 对象仍依赖手工转写。
+
+### 容差余量
+
+PTX 规格 `flash_bwd_convert_dq_kernel_spec` 对 BF16 输出的容差是 `.scaled (16 / 1000) (1 / 100000)`，尺度为 `s = |c| · Σ |dq_accum|`。[DqConvertTolerance.lean](../../../specs/AMDGPU/AITER/DqConvertTolerance.lean) 的 `tolerances` 从该规格的 `Layout` 读出容差，规格文件没有改动。
+
+`2^-126` 出现在导出命题 `Goal.WriteErrorsFit` 的 `ConvertsTo` 中，也出现在 `ComposeExpected` 的结论中。PTX 的容差没有随之改变，`tolerance_expected` 用规格原文的容差陈述最终结果。一个分片时 `s = |dq|`，累加区精确时：
+
+```text
+|存储值 - dq| ≤ s / 256 + 2^-126
+容差          = 0.016 · s + 1e-5
+余量          = 0.01209375 · s + (1e-5 - 2^-126)
+```
+
+`margin_expected` 证明这个等式，并证明对所有 `s ≥ 0` 余量大于 `9.9999e-6`。绝对项 `2^-126` 约为 `1.18e-38`，原先的 `2^-134` 约为 `4.6e-41`，两者都远小于 `1e-5`。
+
+梯度 kernel 的误差 `e` 只要逐元素满足下式，结果就在容差内。这一步由 `tolerance_expected` 证明，梯度 kernel 是否满足尚未证明。
+
+```text
+e ≤ (0.01209375 · s + 1e-5 - 2^-126) / (1 + 1/256)
+```
 
 证书按描述符的冲零模式解码。`bf16Flushed` 先把非规格化操作数变为同号零再舍入，因此 `ConvertsTo` 的绝对误差项为 `2^-126`。手册没有写明 `v_cvt_pk_bf16_f32` 在该模式下的行为，依据是 gfx950 的实测，见 [flush-mode.md](flush-mode.md)。
 
