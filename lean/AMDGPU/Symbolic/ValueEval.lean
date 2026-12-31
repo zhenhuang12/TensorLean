@@ -141,6 +141,10 @@ end
 
 end Exact
 
+/-- `bits` hold `exact` after one rounding to binary32. A NaN may have any bits. -/
+def RoundsTo (exact : Exact) (bits : Word) : Prop :=
+  ∃ value : Value, Exact.ofValue value = exact ∧ F32.decode bits = F32.decode (F32.ofValue value)
+
 /-- The exact readings of a register: as one binary32 value, and as two bf16 values. -/
 structure ExactWord where
   word : Exact

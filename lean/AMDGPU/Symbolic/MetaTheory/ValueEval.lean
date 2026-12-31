@@ -97,10 +97,6 @@ theorem ofValue_exactMul {a b : Value} (ha : Nonneg a) (hb : Nonneg b) :
   · exact times _ _ _ ha
   · rw [signed_mul, Rat.cast_mul]
 
-/-- `bits` hold `exact` after one rounding to binary32. A NaN may have any bits. -/
-def RoundsTo (exact : Exact) (bits : Word) : Prop :=
-  ∃ value : Value, Exact.ofValue value = exact ∧ F32.decode bits = F32.decode (F32.ofValue value)
-
 /-- Addition rounds the exact sum. -/
 theorem add_rounds (target : Target) (a b : Word) :
     RoundsTo ((Exact.ofBits a).add (.ofBits b)) (F32.add target a b) :=
