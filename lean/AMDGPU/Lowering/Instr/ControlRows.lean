@@ -5,7 +5,7 @@ import AMDGPU.Semantics.MachineLaunchProofs
 
 /-! Proofs for the PTX special registers, `trap` and guarded branches. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 theorem gives_one {instr : Instr} {r : Regs} {dst : Nat} {word : Fin 64 → Word} {value : Fin 64 → Nat}
     (effect : ∀ next, instr.effect r next = .regs [.v dst r.exec (Vector.ofFn word)] next)
@@ -134,4 +134,4 @@ theorem guard_lanes_expected : GuardLanesExpected := by
   · rw [exec_mask, exec_mask, rest, heldS, copied, heldP', heldP]
   · rw [heldS', heldS, copied, exec_mask]
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

@@ -3,7 +3,7 @@ import AMDGPU.Lowering.Instr.ScanRows
 
 /-! The PTX `redux.sync` of `.f32` values. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 open F32 (decode order)
 
@@ -134,4 +134,4 @@ theorem reduce_float_rows_expected : ReduceFloatRowsExpected := by
       simp only [mem_sregs]
       omega
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

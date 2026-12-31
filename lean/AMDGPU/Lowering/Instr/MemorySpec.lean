@@ -7,7 +7,7 @@ machine state, for every completion the memory system may choose. Each loaded by
 `Machine.Visible`. It is the byte in memory at completion when no other value is visible there.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
@@ -107,4 +107,4 @@ def StoreSharedExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop 
         (∀ h, h ≠ g → m'.lds h = m.lds h) ∧ m'.global = m.global ∧
         (m'.wave g i).regs = rest.regs
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

@@ -21,7 +21,7 @@ def F16.roundValue : Value → Value
   | .inf negative => .inf negative
   | .finite negative magnitude => F16.rounded negative magnitude
 
-namespace Lowering
+namespace Lowering.Rows
 
 open F32 (decode order fmaExpected)
 
@@ -72,6 +72,6 @@ def CompareHalfExpected : Prop :=
       | some p, some q => compare.holds p q
       | _, _ => unordered
 
-end Lowering
+end Lowering.Rows
 
 end AMDGPU

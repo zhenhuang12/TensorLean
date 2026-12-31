@@ -2,7 +2,7 @@ import AMDGPU.Lowering.Instr.ProductRows
 
 /-! Proofs for the PTX `shl`, `shr`, `shf`, `add.u16x2` and `sub.u16x2`. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 theorem wide_words (value : BitVec 64) : Width.w64.value (wideWords value) = value.toNat := by
   have := value.isLt
@@ -352,4 +352,4 @@ theorem funnel_shift_expected : FunnelShiftExpected := by
     rw [value, value_word, funnel_value left a b amount small, size]
     rfl
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

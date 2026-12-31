@@ -7,7 +7,7 @@ one program counter, so they always meet. What a warp barrier still has to give 
 operations of every lane before it are complete.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
@@ -76,4 +76,4 @@ def NoEffectExpected : Prop :=
     program w.pc = some (.nop states, size) →
     (Machine.Issue program w w' ↔ w' = { w with pc := w.pc + size })
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

@@ -7,7 +7,7 @@ states as any later instruction of the sequence needs by `Instr.requiredStates`.
 not change, so every statement about a `Run` holds for a sequence that the hardware executes as modeled.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-- `s_nop` waits for at most 16 states. -/
 def idle (states : Nat) : List Instr :=
@@ -35,4 +35,4 @@ def JoinedExpected : Prop :=
     Instr.wellSpaced target after = true →
     Instr.wellSpaced target (before ++ idle Instr.maxStates ++ after) = true
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

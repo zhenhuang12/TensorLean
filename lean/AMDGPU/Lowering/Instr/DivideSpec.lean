@@ -7,7 +7,7 @@ magnitudes by shift and subtract, one bit of the quotient per turn, and restores
 A value takes `k` consecutive words, the low word first.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-- The value of consecutive words of a lane. -/
 def number (r : Regs) (lane : Fin 64) (first : Nat) : Nat → Nat
@@ -136,4 +136,4 @@ def DivideExpected : Prop :=
           (r'.vgpr (dst + j))[lane] = (w.regs.vgpr (dst + j))[lane]) ∧
         Keeps w.regs r' ((List.range t.k).map (dst + ·) ++ t.vregs) t.sregs
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

@@ -106,12 +106,17 @@ private partial def littleEndian (data : ByteArray) (start stop : Nat) : Nat :=
     let middle := (start + stop) / 2
     littleEndian data start middle + littleEndian data middle stop <<< (8 * (middle - start))
 
+/-- Read a file, its path relative to the Lean source being elaborated. -/
+def readCodeObject (path : String) : TermElabM File := do
+  let source := System.FilePath.mk (← getFileName)
+  let file := (source.parent.getD ".") / path
+  let data ← try IO.FS.readBinFile file catch _ => throwError "cannot read {file}"
+  return { size := data.size, bits := littleEndian data 0 data.size }
+
 /-- `code_object% "path"`: the bytes of a file, its path relative to this Lean source. -/
 elab "code_object% " path:str : term => do
-  let source := System.FilePath.mk (← getFileName)
-  let file := (source.parent.getD ".") / path.getString
-  let data ← try IO.FS.readBinFile file catch _ => throwError "cannot read {file}"
-  return mkApp2 (mkConst ``File.mk) (mkRawNatLit data.size) (mkRawNatLit (littleEndian data 0 data.size))
+  let file ← readCodeObject path.getString
+  return mkApp2 (mkConst ``File.mk) (mkRawNatLit file.size) (mkRawNatLit file.bits)
 
 end
 

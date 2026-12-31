@@ -4,7 +4,7 @@ import AMDGPU.Lowering.Instr.PredicateRows
 
 /-! Proofs for the PTX `vote`, `ballot` and `elect` on the warps of a wave. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 theorem mem_members (r : Regs) (lane other : Fin 64) :
     other ∈ members r lane ↔ r.exec[other] = true ∧ other.val / 32 = lane.val / 32 := by
@@ -482,4 +482,4 @@ theorem elect_row_expected : ElectRowExpected := by
           rcases result with rfl | rfl <;> simp
         · exact List.mem_cons_of_mem _ (List.mem_cons_of_mem _ temporary)
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

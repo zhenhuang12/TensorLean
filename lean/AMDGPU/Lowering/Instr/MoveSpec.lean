@@ -7,7 +7,7 @@ takes consecutive VGPRs, the low word first. A 16-bit value is the low half of a
 is unspecified. A predicate is one bit of an SGPR pair.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-- One `v_mov_b32` per word. -/
 def movWords (dst : Nat) : List VSrc → List Instr
@@ -115,4 +115,4 @@ def CvtaToSharedExpected : Prop :=
         base ≤ address → address < base + 2 ^ 32 → (value lane).toNat = address - base) ∧
       Keeps r r' [dst, dst + 1] [] ∧ r'.scc = r.scc
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

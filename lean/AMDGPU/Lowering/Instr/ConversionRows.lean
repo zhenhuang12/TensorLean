@@ -2,7 +2,7 @@ import AMDGPU.Lowering.Instr.FloatRows
 
 /-! Proofs for `.sat` by the clamp modifier and for conversions between floats and integers. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 open F32 (decode order number? signed)
 open Spec.Numerics (FloatFormat)
@@ -361,4 +361,4 @@ theorem integer_to_float_expected : IntegerToFloatExpected := by
     rw [abs_le]
     split_ifs at this <;> constructor <;> omega
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

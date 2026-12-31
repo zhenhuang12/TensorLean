@@ -11,7 +11,7 @@ source is outstanding or cached, that is the byte in memory. `s_waitcnt` after t
 `cp.async.wait_all` gives (`WarpSyncExpected`).
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-- Copy `count` words for each active lane. PTX copies of 4, 8 and 16 bytes are 1, 2 and 4 words. A bulk copy
 is several of them. The load completes in `m`, the store in any `m₂`. -/
@@ -81,4 +81,4 @@ def FillByteExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
               m₃.memory g to'.space place = m₂.memory g to'.space place) ∧
             OnlyMemory m₂ m₃ g i rest₂ to'.space
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

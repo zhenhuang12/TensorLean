@@ -1,5 +1,6 @@
 import AMDGPU.Frontend.Captures
 import AMDGPU.Frontend.LaunchAbi
+import AMDGPU.Lowering.Contract.LaunchSpec
 
 /-!
 Expected launch interface of a kernel read from its file. The conditions that `Dispatch.Legal` puts on
@@ -10,25 +11,28 @@ namespace AMDGPU.Frontend
 
 open Lowering (Abi Dispatch SrcType SrcVar)
 
-/-- The interface has the sizes of the file, the user SGPRs are as many as its fields take, and the
-preloaded words are inside the kernarg segment. The first instruction is one of the entry points. -/
+/-- The interface has the sizes and the alignment of the file, the user SGPRs are as many as its fields
+take, and the preloaded words are inside the kernarg segment. Each firmware enters at one of the entry
+points, and each entry point belongs to one. -/
 def AbiExpected : Prop :=
   ∀ (file : File) (name : String) (k : Kernel) (addedLds : Nat) (abi : Abi),
     file.kernel name = .ok k → k.abi addedLds = .ok abi →
-    abi.kernargBytes = k.metadata.kernargBytes ∧ abi.ldsBytes = k.metadata.groupBytes + addedLds ∧
-    (∀ L : Dispatch, (abi.userWords L).length = abi.userSgprCount) ∧ abi.userSgprCount ≤ 16 ∧
-    4 * (abi.preloadOffset + abi.preloadLength) ≤ abi.kernargBytes ∧
-    abi.firstPc 0 = k.preloadedEntry ∧ abi.firstPc 0 ∈ k.entryPoints
+    abi.kernargBytes = k.metadata.kernargBytes ∧ abi.kernargAlign = k.metadata.kernargAlign ∧
+    abi.ldsBytes = k.metadata.groupBytes + addedLds ∧
+    (∀ L : Dispatch, (abi.userWords L .preloading).length = abi.userSgprCount) ∧
+    abi.userSgprCount ≤ 16 ∧ 4 * (abi.preloadOffset + abi.preloadLength) ≤ abi.kernargBytes ∧
+    abi.firstPc 0 .plain = k.plainEntry ∧ abi.firstPc 0 .preloading = k.preloadedEntry ∧
+    ∀ pc, pc ∈ k.entryPoints ↔ ∃ firmware, abi.firstPc 0 firmware = pc
 
 /-- The interface of the captured kernels: the kernarg pointer in `s0` and `s1`, then 14 preloaded
 words, then the workgroup ids. Only the kernarg size differs. -/
 def capturedAbi (kernargBytes ldsBytes : Nat) : Abi :=
-  { userSgprCount := 16, preloadLength := 14, kernargBytes, ldsBytes }
+  { userSgprCount := 16, preloadLength := 14, kernargBytes, kernargAlign := 8, ldsBytes }
 
 /-- What `Abi` holds, as values that can be compared. -/
 def abiFields (abi : Abi) : List Nat × List Bool × Option (BitVec 32) × Nat :=
   ([abi.userSgprCount, abi.preloadLength, abi.preloadOffset, abi.workItemId, abi.kernargBytes,
-      abi.ldsBytes],
+      abi.kernargAlign, abi.ldsBytes],
     [abi.dispatchPtr, abi.queuePtr, abi.kernargPtr, abi.dispatchId, abi.groupIdX, abi.groupIdY,
       abi.groupIdZ], abi.privateSegmentSize, abi.hidden.length)
 
@@ -40,6 +44,15 @@ def CapturedAbiExpected : Prop :=
       (Captures.bwdPreprocess942, 80, 256), (Captures.bwdNoncausal942, 232, 16384)],
     let (file, kernargBytes, added) := entry
     (file.onlyKernel >>= (·.abi added)).map abiFields = .ok (abiFields (capturedAbi kernargBytes added))
+
+/-- `Abi.ofDescriptor`, which certificates use on the descriptor's words, gives the same interface for
+the captured `_bwd_preprocess`, and its input is the descriptor in the file. -/
+def SameAbiExpected : Prop :=
+  ∀ entry ∈ [(Captures.bwdPreprocess950, Target.gfx950), (Captures.bwdPreprocess942, .gfx942)],
+    entry.1.onlyKernel.map (·.descriptorWords) =
+      .ok (Lowering.Contract.capturedDescriptor entry.2) ∧
+    (entry.1.onlyKernel >>= fun k => Abi.ofDescriptor k.descriptorWords 8 256).map abiFields =
+      (entry.1.onlyKernel >>= (·.abi 256)).map abiFields
 
 /-- A binding is checked against the arguments in the file: `DO` of `_bwd_preprocess` is the pointer
 at byte 8. One that reaches over two arguments, or past the last one, is rejected. -/

@@ -6,7 +6,7 @@ import AMDGPU.Lowering.Instr.ArithmeticRows
 
 /-! Proofs for the PTX memory rows. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
@@ -574,4 +574,4 @@ theorem cvta_shared_expected : CvtaSharedExpected := by
     simp only [Fin.getElem_fin] at pair
     rw [pair, BitVec.add_zero, append_low]
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

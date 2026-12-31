@@ -2,7 +2,7 @@ import AMDGPU.Lowering.Instr.VoteRows
 
 /-! Reading a register of every lane in turn, and the PTX `redux` on the warps of a wave. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 theorem ofNat_lane (lane : Fin 64) : Fin.ofNat 64 (BitVec.ofNat 32 lane.val).toNat = lane := by
   apply Fin.ext
@@ -359,4 +359,4 @@ theorem reduce_rows_expected : ReduceRowsExpected := by
       simp only [mem_sregs]
       omega
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

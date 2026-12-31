@@ -130,8 +130,8 @@ theorem decode_exact_grid (negative : Bool) (n : ℕ) (k : ℤ) (short : n < 2 ^
       .finite negative (n * 2 ^ (k - 23)) := by
   rw [F32.decode_ofExact]
   unfold F32.rounded
-  rw [Lowering.round_grid n k short.le low negative]
-  have fits := Lowering.grid_finite n k short low high negative
+  rw [Lowering.Rows.round_grid n k short.le low negative]
+  have fits := Lowering.Rows.grid_finite n k short low high negative
   rcases Nat.eq_zero_or_pos n with rfl | positive
   · cases negative <;> simp [F32.signed]
   · have pos : (0 : ℚ) < n * 2 ^ (k - 23) := by positivity
@@ -172,7 +172,7 @@ end AMDGPU.F16
 
 /-! ### Rows -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 open F32 (decode)
 
@@ -307,4 +307,4 @@ theorem compare_half_expected : CompareHalfExpected := by
   rw [F16.decode_toF32, F16.decode_toF32]
   rfl
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows
