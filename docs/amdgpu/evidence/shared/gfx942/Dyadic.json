@@ -1,0 +1,39 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "lean/Reconstruct/Numerics/Dyadic.lean"
+  ],
+  "certificate": "AMDGPU/Reconstruct/Numerics/Dyadic.lean",
+  "declarations": {
+    "DyadicArithmeticExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.DyadicArithmeticExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.dyadic_arithmetic_expected"
+    },
+    "DyadicOrderExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.DyadicOrderExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.dyadic_order_expected"
+    },
+    "DyadicRationalExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.DyadicRationalExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.dyadic_rational_expected"
+    },
+    "DyadicFormatExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.DyadicFormatExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.dyadic_format_expected"
+    },
+    "DyadicRegisterExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.DyadicRegisterExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.dyadic_register_expected"
+    },
+    "DyadicModelExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.DyadicModelExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.dyadic_model_expected"
+    }
+  }
+}
