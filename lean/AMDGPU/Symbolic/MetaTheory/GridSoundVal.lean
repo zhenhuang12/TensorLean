@@ -196,6 +196,19 @@ theorem Stores.opValid {stores : Stores Group waves} {global : Memory} {lds : Gr
       exact ⟨writer_written (oneLds g interval) listed covers,
         (landed_written (oneLds g interval) _ listed covers).trans byte⟩
 
+/-- An LDS load may cross the barrier at the end of an interval if no wave of its workgroup writes the bytes
+it reads in the next one. -/
+theorem Stores.carries {stores : Stores Group waves} {global : Memory} {lds : Group → Memory} {g : Group}
+    {i : Fin waves} {interval : Nat} {outstanding : List Pending} {op : Pending}
+    (reads : ∀ entry ∈ op.reads, stores.Unwritten g (interval + 1) entry.2 op.size .lds)
+    (load : op.stores .lds = []) :
+    (stores.plan global lds).Carries .none g i interval outstanding op where
+  stores := by simp [load]
+  reads entry member k lt := by
+    have free : ∀ j, ∀ stored ∈ stores.lds g (interval + 1) j, ¬At stored (entry.2 + k) :=
+      fun j stored used => reads entry member j stored used k lt
+    exact .inl ⟨writer_free free, landed_frame _ free⟩
+
 /-- The plan of the stores is covered if every listed store is issued. -/
 theorem Stores.covered {stores : Stores Group waves} {global : Memory} {lds : Group → Memory}
     {ops : Group → Fin waves → List (Nat × Pending)} {barriers : Group → Nat}

@@ -430,12 +430,30 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     let shifted1 ← node (.lanes (.wide (shift64Op op) true)) [low, high, amount, zero]
     let scc ← nonzero64 shifted0 shifted1
     return .regs [.s dst shifted0, .s (dst + 1) shifted1, .scc scc] (.pc next)
-  | .saveexec .. | .setMode .. | .flush .. | .flushCompare .. | .flushPacked ..
-  | .flushScale .. | .flushFmas .. | .sdwa .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
+  | .saveexec .. | .flush .. | .flushCompare .. | .flushPacked ..
+  | .flushScale .. | .flushFmas .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
   | .madConst .. | .permlane16Swap ..
   | .f64 .. | .f64Scale .. | .f64Fmas .. | .cvtF32F64 .. | .cvtF64F32 .. | .vcmpLtF64 .. | .ldsLoad ..
-  | .matrixScaled .. | .packFp8 .. | .unpackFp8 .. | .dsReadTr8 .. | .wideAtomic .. =>
+  | .matrixScaled .. | .unpackFp8 .. | .dsReadTr8 .. | .wideAtomic .. =>
     return .unsupported
+  | .setMode _ _ _ resolved => return bif resolved then .regs [] (.pc next) else .unsupported
+  | .sdwa op dst a b place => do
+    let mask ← active
+    let first ← vsrc a.source
+    let second ← vsrc b.source
+    return .regs [.v dst mask (← node (.lanes (.sdwa op a.select a.signed b.select b.signed place))
+      [first, second])] (.pc next)
+  | .packFp8 target clamp upper dst a b scale => do
+    let mask ← active
+    let old ← readV dst
+    let first ← readV a
+    let second ← readV b
+    let value ← match scale with
+      | none => node (.lanes (.packFp8 target clamp upper)) [old, first, second]
+      | some scale => do
+        let scale ← vsrc scale
+        node (.lanes (.packFp8 target clamp upper)) [old, first, second, scale]
+    return .regs [.v dst mask value] (.pc next)
   | .cbranch cond offset => do
     let target := (next + offset).toNat
     match cond with

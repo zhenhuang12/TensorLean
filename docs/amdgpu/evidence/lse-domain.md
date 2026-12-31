@@ -42,6 +42,6 @@ FA2 的 8 个实例和 `FA3/FlashAttnBwdSm90` 的 8 个实例都有 `assumedFloa
 | --- | --- | --- |
 | `spec`、`memSpec` | `Pre` 与 PTX 相同 | `pre_expected`，`domain_expected`（与 PTX `Pre` 等价，前提为 `0 < B`、无 softcap、无 ALiBi，累加器为零） |
 | `toleranceSpec`、`toleranceMemSpec` | 再加 `P ≤ 1025/1024`。数学函数、状态更新和布局与 `spec` 相同 | `tolerance_domain_expected` |
-| `Certified` | 在 `memSpec` 的全部启动上证明无故障、无竞争、终止和 frame。在 `toleranceMemSpec` 上再证明结果 | 证书待写 |
+| `Certified` | 在 `memSpec` 的全部启动上证明遵守等待状态、无故障、无竞争、终止和 frame。在 `toleranceMemSpec` 上再证明结果 | 证书待写 |
 
 `P ≤ 1025/1024` 写成对所有 `(b, h, i, j)` 的条件，遮盖位置的概率为 0。PTX 的假设加在线程执行到的每个 `exp` 上，下界 0 对 `exp` 恒成立。

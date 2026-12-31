@@ -609,12 +609,12 @@ theorem LaneOp.exact_of_not_rounds {op : LaneOp} (exact : op.rounds = false) (ar
   | .fop3 _ .max3, _ :: _ :: _ :: _ :: _ => cases h
   | .fadd _, _ | .fmul _, _ | .ffma _, _ | .fop2 _ .ldexp, _ | .clamp, _ | .approx .., _
   | .math .., _ | .fop1 _ .cvtF32I32, _ | .fop1 _ .cvtF32U32, _ | .fop2 _ .add, _
-  | .fop2 _ .mul, _ | .divScale _, _ | .divFmas _, _ | .divFixup _, _ => cases exact
+  | .fop2 _ .mul, _ | .divScale _, _ | .divFmas _, _ | .divFixup _, _ | .packFp8 .., _ => cases exact
   | .bin _, _ | .reverse, _ | .eq, _ | .slt, _ | .nonzero, _ | .select, _ | .wide .., _
   | .mad _, _ | .madSigned _, _ | .addCarry .., _ | .firstOne, _ | .narrow _, _ | .vop1 _, _
   | .vop2 _, _ | .vop3 _, _ | .sop2 _, _ | .carry _, _  | .vcmp _, _ | .scmp _, _
   | .divide _, _ | .divScaled _, _ | .fop1 _ .cvtI32F32, _ | .fop1 _ .cvtU32F32, _
-  | .fop1 _ .cvtF16F32, _ => cases h
+  | .fop1 _ .cvtF16F32, _ | .sdwa .., _ => cases h
 
 /-- An operation that does not round keeps the agreement of all readings. -/
 theorem Op.exact_of_not_rounds {env : Env} {op : Op} (exact : op.rounds = false)

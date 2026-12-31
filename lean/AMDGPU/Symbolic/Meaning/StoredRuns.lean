@@ -23,14 +23,16 @@ def SymOp.adds : SymOp → Bool
   | .rmw .. => true
   | _ => false
 
-/-- Every event is a plain access, a check or a decision, and what an operation of an interval uses is among
+/-- Every event is a plain access, a check, a decision or a barrier that loads cross, and what an operation of an interval uses is among
 the first `bounds[interval]` nodes, which are settled by it. No node reads the memory of the program end. -/
 def timely (G : Graph) (bounds : List Nat) (events : List Event) : Bool :=
   bounds.zipIdx.all (fun entry => entry.1.ble G.size && G.settledBy entry.2 entry.1) &&
     (G.settledBy bounds.length G.size && events.all fun
       | .access interval op => !op.adds && (bounds[interval]?).any fun bound => op.ids.all (·.blt bound)
       | .check _ | .decided .. => true
-      | .update .. | .readback .. | .unwaited _ => false)
+      | .unwaited _ interval older ops => !older && ops.all fun op => op.isLoad &&
+          (bounds[interval]?).any fun bound => op.ids.all (·.blt bound)
+      | .update .. | .readback .. => false)
 
 /-- What an operation of `ops` stores to LDS in an interval. -/
 def ldsStoresIn (ops : List (Nat × Pending)) (interval : Nat) : List Stored :=
@@ -104,7 +106,9 @@ def Event.Safe (stores : Stores Group waves) (access : Access) (g : Group) (env 
       ∀ entry ∈ (op.denote env G).reads, stores.Unwritten g interval entry.2 (op.denote env G).size entry.1
   | .check required => required.Holds env G
   | .decided condition taken => (G.value env condition 0 != 0) = taken
-  | _ => False
+  | .unwaited _ interval _ ops => ∀ op ∈ ops, ∀ entry ∈ (op.denote env G).reads,
+      stores.Unwritten g (interval + 1) entry.2 (op.denote env G).size .lds
+  | .update .. | .readback .. => False
 
 /-- Every wave is present and reaches `pc` with the registers `launch.regs` and the known scalar registers
 among them. On the way it issues operations that store nothing. -/

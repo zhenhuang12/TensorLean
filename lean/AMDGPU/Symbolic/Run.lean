@@ -26,24 +26,6 @@ def get (code : Code) (pc : Nat) : Option (Option (Instr × Nat)) :=
 
 end Code
 
-/-- What is known about an outstanding operation: the registers it will write, and with `vector` that it
-completes in issue order, which only scalar loads do not. A store has `count = 0`, also one to scratch
-memory. -/
-structure Dest where
-  vector : Bool
-  first : Nat
-  count : Nat
-  deriving DecidableEq, Repr
-
-def SymOp.dest : SymOp → Dest
-  | .sload dst _ _ _ count => ⟨false, dst, count⟩
-  | .vload dst _ _ _ deltas => ⟨true, dst, deltas.length⟩
-  | .tload _ dst _ _ => ⟨true, dst, 2⟩
-  -- A scratch store has written its slots when it was issued (`Pending.spills`).
-  | .deliver dst _ _ values => ⟨true, dst, bif scratchReg.ble dst then 0 else values.length⟩
-  | .nload _ dst .. => ⟨true, dst, 1⟩
-  | .store .. | .nstore .. | .rmw .. => ⟨true, 0, 0⟩
-
 /-- Whether the operation accesses no LDS. -/
 def SymOp.isGlobal : SymOp → Bool
   | .sload .. | .deliver .. => true
@@ -53,6 +35,35 @@ def SymOp.isGlobal : SymOp → Bool
     | _ => true
   | .tload .. => false
 
+/-- How an outstanding operation uses LDS. A barrier needs its addresses, which are terms of the run that
+issued it and are forgotten when another run starts from there. -/
+inductive LdsUse where
+  | none
+  | known (op : SymOp)
+  | forgotten
+  deriving DecidableEq, Repr
+
+/-- What is known about an outstanding operation: the registers it will write, and with `vector` that it
+completes in issue order, which only scalar loads do not. A store has `count = 0`, also one to scratch
+memory. -/
+structure Dest where
+  vector : Bool
+  first : Nat
+  count : Nat
+  lds : LdsUse := .none
+  deriving DecidableEq, Repr
+
+def SymOp.dest (op : SymOp) : Dest :=
+  let lds := bif op.isGlobal then .none else .known op
+  match op with
+  | .sload dst _ _ _ count => ⟨false, dst, count, lds⟩
+  | .vload dst _ _ _ deltas => ⟨true, dst, deltas.length, lds⟩
+  | .tload _ dst _ _ => ⟨true, dst, 2, lds⟩
+  -- A scratch store has written its slots when it was issued (`Pending.spills`).
+  | .deliver dst _ _ values => ⟨true, dst, bif scratchReg.ble dst then 0 else values.length, lds⟩
+  | .nload _ dst .. => ⟨true, dst, 1, lds⟩
+  | .store .. | .nstore .. | .rmw .. => ⟨true, 0, 0, lds⟩
+
 def SymOp.isLoad : SymOp → Bool
   | .store .. | .nstore .. | .rmw .. => false
   | _ => true
@@ -61,6 +72,22 @@ def SymOp.isLoad : SymOp → Bool
 def SymOp.isUpdate : SymOp → Bool
   | .rmw .. => true
   | _ => false
+
+def Dest.known (dest : Dest) : Option SymOp :=
+  match dest.lds with
+  | .known op => some op
+  | _ => none
+
+def Dest.isForgotten (dest : Dest) : Bool :=
+  match dest.lds with
+  | .forgotten => true
+  | _ => false
+
+/-- What another run knows of the operation. -/
+def Dest.forget (dest : Dest) : Dest :=
+  match dest.lds with
+  | .none => dest
+  | _ => { dest with lds := .forgotten }
 
 def Dest.registers (dest : Dest) : List Nat := (List.range dest.count).map (dest.first + ·)
 
@@ -97,9 +124,10 @@ inductive Event where
   | check (check : Check)
   /-- The run assumed that the condition is not 0 (`taken`) or 0. -/
   | decided (condition : Id) (taken : Bool)
-  /-- The barrier at `pc` was passed with an LDS or scalar memory operation outstanding. The machine allows
-  this. `Plan.Next.barrier` does not, so nothing satisfies the event and the run proves no plan. -/
-  | unwaited (pc : Nat)
+  /-- The barrier at `pc` ended `interval` with the LDS operations `ops` outstanding, and with `older` maybe
+  others whose addresses are not known. Each has to be valid in the next interval too (`Plan.Carries`). Nothing
+  satisfies the event with `older`. -/
+  | unwaited (pc interval : Nat) (older : Bool) (ops : List SymOp)
   deriving DecidableEq, Repr
 
 /-- Whether evaluation shows that these words describe a raw buffer. -/
@@ -211,7 +239,9 @@ def step (code : Code) (readbacks : List Nat) (decisions : List Bool) (p : SymPo
         .ok ({ p with regs, pc := pc + size, vm, olderVm, lgkm, olderLgkm }, decisions, [])
     | (regs, .barrier) =>
       .ok ({ p with regs, pc := pc + size, interval := p.interval + 1 }, decisions,
-        bif p.lgkm.isEmpty && !p.olderLgkm then [] else [.unwaited pc])
+        let ops := p.lgkm.filterMap (·.known)
+        let older := p.olderLgkm || p.lgkm.any (·.isForgotten)
+        bif ops.isEmpty && !older then [] else [.unwaited pc p.interval older ops])
     | (regs, .exit) => .ok ({ p with
         regs, vm := [], lgkm := [], olderVm := false, olderLgkm := false, finished := true },
         decisions, [])
