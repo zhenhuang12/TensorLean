@@ -705,10 +705,9 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     let values ← each readV (Instr.block (scratchReg + slot) count)
     return .memory .vm (.deliver dst low high values)
   | .scratchStore count src slot => do
-    let mask ← active
-    let writes ← each (fun k => do return .v (scratchReg + slot + k) mask (← readV (src + k)))
-      (List.range count)
-    return .regs writes (.pc next)
+    let (low, high) ← execMask
+    let values ← each readV (Instr.block src count)
+    return .memory .vm (.deliver (scratchReg + slot) low high values)
   | .trap _ => return .unsupported
   | .smovSharedBase target dst => do
     let low ← lit 0
