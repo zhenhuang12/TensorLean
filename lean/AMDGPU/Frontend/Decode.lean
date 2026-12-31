@@ -246,6 +246,12 @@ def vop1Float? : Nat → Option (FOp1 × Bool)
   | 31 => some (.floor, true)
   | _ => none
 
+/-- Constants of a binary16 operand have binary16 encodings, which the model does not have. -/
+def requireF16Register (op : FOp1) (source : VSrc) : Result Unit :=
+  match op, source with
+  | .cvtF32F16, .scalar (.lit _) => .error "constant as a binary16 operand"
+  | _, _ => .ok ()
+
 /-- Approximate operations. VOP3 encodes them 320 higher. -/
 def vop1Approx? : Nat → Option ApproxOp
   | 32 => some .exp
@@ -271,7 +277,9 @@ def vop1 (target : Target) (word : Nat) (extra : Option Nat) : Result Instr :=
     if let some operation := vop1Approx? op then
       return .approx target operation dst (← vsrc src extra)
     if let some (operation, _) := vop1Float? op then
-      return .fop1 target operation dst ⟨← vsrc src extra, false⟩
+      let source ← vsrc src extra
+      requireF16Register operation source
+      return .fop1 target operation dst ⟨source, false⟩
     .error s!"VOP1 opcode {op}"
 
 /-- The vector comparisons, whose opcodes VOPC and VOP3 share. -/
@@ -460,7 +468,9 @@ def vop3 (target : Target) (word high : Nat) : Result Instr := do
       unused
       require (sourceB == 0 && !clamped) "second operand or clamp"
       require (negated == 0 || signed && negated == 1) "negated operand"
-      return .fop1 target operation dst (← operand sourceA 0)
+      let source ← operand sourceA 0
+      requireF16Register operation source.source
+      return .fop1 target operation dst source
     if let some (subtract, carryIn) := vop2Carry? (op - 256) then
       let carry ← withCarry
       unless carryIn do unused

@@ -191,6 +191,7 @@ class DecodeTests(unittest.TestCase):
             "SDWA": [0x2607D8F9, 0x0605051E],
             "VOP3 modifiers": [0xD1FF8000, 0],
             "MFMA broadcast controls": [0xD3E00100, 0x00000000],
+            "constant as a binary16 operand": [0x7E0216F2],
             "encoding of": [0xC4000000, 0],
         }  # fmt: skip
         lines = decode_isa.decode_cases(
