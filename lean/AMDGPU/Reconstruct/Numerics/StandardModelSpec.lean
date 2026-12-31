@@ -109,13 +109,13 @@ def eta32 : ℚ := 2 ^ (-150 : ℤ)
 /-- For finite operands without overflow each operation returns a number within the model. A sum
 of two binary32 numbers is exact below the normal range, so it has no absolute term. -/
 def OperationErrorExpected : Prop :=
-  ∀ (a b c : Word) (x y z : ℚ),
+  ∀ (target : Target) (a b c : Word) (x y z : ℚ),
     F32.number? a = some x → F32.number? b = some y → F32.number? c = some z →
-    (F32.NoOverflow (x + y) → ∃ r, F32.number? (F32.add a b) = some r ∧
+    (F32.NoOverflow (x + y) → ∃ r, F32.number? (F32.add target a b) = some r ∧
       |r - (x + y)| ≤ unit32 * |x + y|) ∧
-    (F32.NoOverflow (x * y) → ∃ r, F32.number? (F32.mul a b) = some r ∧
+    (F32.NoOverflow (x * y) → ∃ r, F32.number? (F32.mul target a b) = some r ∧
       |r - x * y| ≤ unit32 * |x * y| + eta32) ∧
-    (F32.NoOverflow (x * y + z) → ∃ r, F32.number? (F32.fma a b c) = some r ∧
+    (F32.NoOverflow (x * y + z) → ∃ r, F32.number? (F32.fma target a b c) = some r ∧
       |r - (x * y + z)| ≤ unit32 * |x * y + z| + eta32)
 
 /-- The numbers in the bounds may be read in `ℝ`. -/

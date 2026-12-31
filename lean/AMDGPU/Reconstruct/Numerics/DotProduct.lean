@@ -179,8 +179,8 @@ theorem size_mono {g g' : ℚ} (le : g ≤ g') {small large : List (Word × Word
   have nonneg' := nonneg.trans le
   gcongr
 
-theorem perturbed (tree : DotTree) (finite : tree.FiniteOperands) (range : tree.InRange) :
-    ∃ result, F32.number? tree.value = some result ∧
+theorem perturbed (target : Target) (tree : DotTree) (finite : tree.FiniteOperands) (range : tree.InRange) :
+    ∃ result, F32.number? (tree.value target) = some result ∧
       Perturbed tree.pairs tree.growth result := by
   have uPos := unit32_pos
   have etaPos := eta32_pos
@@ -198,7 +198,7 @@ theorem perturbed (tree : DotTree) (finite : tree.FiniteOperands) (range : tree.
       push_cast
       nlinarith [mul_nonneg uPos.le this, mul_pos uPos etaPos]
     obtain ⟨result, value, error⟩ :=
-      (operation_error_expected a b 0 _ _ 0 ha hb zeroNumber).2.1 (noOverflow_mono range small)
+      (operation_error_expected target a b 0 _ _ 0 ha hb zeroNumber).2.1 (noOverflow_mono range small)
     refine ⟨result, value, ?_⟩
     have := Perturbed.round (pairs := [(a, b)]) (g := 1) etaPos.le error
       ⟨[1], by simp, by simp, by simp [scaledSum, product]⟩
@@ -237,7 +237,7 @@ theorem perturbed (tree : DotTree) (finite : tree.FiniteOperands) (range : tree.
         (fma a b addend).growth * (fma a b addend).magnitude + (fma a b addend).underflow :=
       (abs_add_le _ _).trans ((add_le_add le_rfl innerPerturbed.size).trans total)
     obtain ⟨result, value, error⟩ :=
-      (operation_error_expected a b addend.value _ _ inner ha hb innerValue).2.2
+      (operation_error_expected target a b (addend.value target) _ _ inner ha hb innerValue).2.2
         (noOverflow_mono range small)
     refine ⟨result, value, ?_⟩
     rw [growthEq]
@@ -309,7 +309,8 @@ theorem perturbed (tree : DotTree) (finite : tree.FiniteOperands) (range : tree.
       push_cast
       ring
     obtain ⟨result, value, error⟩ :=
-      (operation_error_expected left.value right.value 0 x y 0 leftValue rightValue zeroNumber).1
+      (operation_error_expected target (left.value target) (right.value target) 0 x y 0 leftValue rightValue
+        zeroNumber).1
         (noOverflow_mono range small)
     refine ⟨result, value, ?_⟩
     rw [growthEq]
@@ -331,13 +332,13 @@ theorem perturbed (tree : DotTree) (finite : tree.FiniteOperands) (range : tree.
 end DotTree
 
 theorem forward_error_expected : ForwardErrorExpected := by
-  intro tree finite range
-  obtain ⟨result, value, perturbed⟩ := tree.perturbed finite range
+  intro target tree finite range
+  obtain ⟨result, value, perturbed⟩ := tree.perturbed target finite range
   exact ⟨result, value, perturbed.error⟩
 
 theorem backward_error_expected : BackwardErrorExpected := by
-  intro tree finite range
-  obtain ⟨result, value, perturbed⟩ := tree.perturbed finite range
+  intro target tree finite range
+  obtain ⟨result, value, perturbed⟩ := tree.perturbed target finite range
   exact ⟨result, value, perturbed.witness⟩
 
 end AMDGPU.Reconstruct.Numerics
