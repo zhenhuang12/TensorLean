@@ -1,0 +1,500 @@
+import AMDGPU.Lowering.Contract.Launch
+import AMDGPU.Lowering.Contract.LowerSpec
+import AMDGPU.Lowering.LoweredSimp
+import Mathlib.Algebra.Order.Field.Power
+import Mathlib.Data.Fintype.BigOperators
+import Mathlib.Tactic.FieldSimp
+import Mathlib.Tactic.FinCases
+import Mathlib.Tactic.Linarith
+import Mathlib.Tactic.NormNum
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.Ring
+import Mathlib.Tactic.SplitIfs
+
+namespace AMDGPU.Lowering.Contract
+
+open Spec Spec.Numerics Layout
+
+/-! ### Stored values -/
+
+theorem binary32_expected : Binary32Expected := by
+  intro word
+  have bound := word.isLt
+  have negative : word.getLsbD 31 = decide (word.toNat / 2 ^ (23 + 8) % 2 = 1) := by
+    rw [← BitVec.testBit_toNat, Nat.testBit_eq_decide_div_mod_eq]
+  simp only [floatValue, FloatFormat.fp32, F32.decode, negative, BitVec.extractLsb'_toNat,
+    Nat.shiftRight_eq_div_pow, pow_zero, Nat.div_one]
+  by_cases top : word.toNat / 2 ^ 23 % 2 ^ 8 = 255
+  · simp only [top, show (2 : ℕ) ^ 8 - 1 = 255 from rfl, ite_true]
+    by_cases zero : word.toNat % 2 ^ 23 = 0
+    · simp only [zero, ite_true, registerValue, decide_eq_true_eq]; congr
+    · simp only [zero, ite_false, registerValue]
+  · by_cases small : word.toNat / 2 ^ 23 % 2 ^ 8 = 0
+    · simp only [small]
+      norm_num [registerValue]
+    · simp only [top, small]
+      simp only [show (2 : ℕ) ^ 8 - 1 = 255 from rfl, top, ite_false, registerValue, decide_eq_true_eq]
+      congr 3 <;> push_cast <;> rw [add_comm, sub_sub] <;> norm_num
+
+theorem narrow_formats_expected : NarrowFormatsExpected := by
+  simp only [NarrowFormatsExpected, floatValue, FloatFormat.bf16, FloatFormat.fp16,
+    FloatFormat.e4m3fn, FloatFormat.e4m3fnuz, FloatFormat.e5m2, e5m2fnuz]
+  norm_num
+
+theorem maxFinite_eq (format : FloatFormat) : (format.maxFinite : ℚ) =
+    (2 ^ (format.mbits + 1) - if format.nonFinite = .fn then 2 else 1) *
+      (2 : ℚ) ^ (format.emax - format.mbits) := by
+  rw [FloatFormat.maxFinite, zpow_sub₀ two_ne_zero, zpow_neg, zpow_natCast]
+  field_simp
+  ring
+
+/-- `m * 2 ^ a` is monotone in `m` and in `a`. -/
+theorem scaled_le {m n : ℚ} {a b : ℤ} (nonneg : 0 ≤ n) (le : m ≤ n) (exponent : a ≤ b) :
+    m * (2 : ℚ) ^ a ≤ n * (2 : ℚ) ^ b :=
+  mul_le_mul le (zpow_le_zpow_right₀ one_le_two exponent) (by positivity) nonneg
+
+theorem load_in_range : LoadInRange := by
+  intro format code x ebits mbits value
+  obtain ⟨e, m, bias, nonFinite⟩ := format
+  simp only at ebits mbits
+  have eTwo : 2 ≤ 2 ^ e := Nat.pow_le_pow_right (by omega) ebits (n := 2)
+  have mOne : 1 ≤ 2 ^ m := Nat.one_le_two_pow
+  set mantissa := code % 2 ^ m with mantissaDef
+  set exponent := code / 2 ^ m % 2 ^ e with exponentDef
+  have mantissaLt : mantissa < 2 ^ m := Nat.mod_lt _ (by positivity)
+  have exponentLt : exponent < 2 ^ e := Nat.mod_lt _ (by positivity)
+  set magnitude : ℚ := if exponent = 0 then mantissa * (2 : ℚ) ^ (1 - (bias : ℤ) - m)
+    else (2 ^ m + mantissa) * (2 : ℚ) ^ ((exponent : ℤ) - bias - m) with magnitudeDef
+  have nonneg : 0 ≤ magnitude := by rw [magnitudeDef]; split <;> positivity
+  have size : |x| = magnitude ∧ (nonFinite = .ieee → exponent ≠ 2 ^ e - 1) ∧
+      (nonFinite = .fn → ¬(exponent = 2 ^ e - 1 ∧ mantissa = 2 ^ m - 1)) := by
+    have finite : ∀ negative : Prop, [Decidable negative] →
+        (some (ExtReal.ofReal (if negative then -magnitude else magnitude)) :
+          Option (ExtReal ℚ)) = some (.ofReal x) → |x| = magnitude := by
+      intro negative _ same
+      have := ExtReal.ofReal_injective (Option.some.inj same)
+      rw [← this]
+      split <;> simp [abs_of_nonneg nonneg]
+    simp only [floatValue, ← mantissaDef, ← exponentDef, ← magnitudeDef] at value
+    cases nonFinite <;> simp only at value
+    · by_cases top : exponent = 2 ^ e - 1
+      · rw [ite_eq_left top] at value
+        split_ifs at value <;> simp [ExtReal.ofReal] at value
+      · rw [ite_eq_right top] at value
+        exact ⟨finite _ value, fun _ => top, by simp⟩
+    · by_cases top : exponent = 2 ^ e - 1 ∧ mantissa = 2 ^ m - 1
+      · simp [top] at value
+      · rw [ite_eq_right top] at value
+        exact ⟨finite _ value, by simp, fun _ => top⟩
+    · split at value
+      · simp at value
+      · exact ⟨finite _ value, by simp, by simp⟩
+    · exact ⟨finite _ value, by simp, by simp⟩
+  obtain ⟨size, ieee, fn⟩ := size
+  rw [maxFinite_eq, size]
+  have mantissaLe : (mantissa : ℚ) + 1 ≤ 2 ^ m := by exact_mod_cast mantissaLt
+  have mOneRat : (1 : ℚ) ≤ 2 ^ m := by exact_mod_cast mOne
+  by_cases subnormal : exponent = 0
+  · rw [magnitudeDef, ite_eq_left subnormal]
+    by_cases zero : mantissa = 0
+    · left
+      rw [← abs_eq_zero, size, magnitudeDef, ite_eq_left subnormal, zero]
+      simp
+    · right
+      have one : (1 : ℚ) ≤ mantissa := by exact_mod_cast Nat.pos_of_ne_zero zero
+      constructor
+      · simpa [FloatFormat.emin] using
+          scaled_le (by positivity) one (le_refl (1 - (bias : ℤ) - m))
+      · rw [show (mantissa : ℚ) * (2 : ℚ) ^ (1 - (bias : ℤ) - m) =
+          (2 * mantissa) * (2 : ℚ) ^ (-(bias : ℤ) - m) by
+            rw [show 1 - (bias : ℤ) - m = 1 + (-(bias : ℤ) - m) by ring, zpow_add₀ two_ne_zero]
+            ring]
+        have top : (2 : ℤ) ≤ 2 ^ e := by exact_mod_cast eTwo
+        apply scaled_le
+        · rw [pow_succ]; split <;> linarith
+        · rw [pow_succ]; split <;> linarith
+        · unfold FloatFormat.emax
+          cases nonFinite <;> simp only <;> omega
+  · right
+    rw [magnitudeDef, ite_eq_right subnormal]
+    have positive : (1 : ℤ) ≤ exponent := by omega
+    have exponentTop : (exponent : ℤ) + 1 ≤ 2 ^ e := by exact_mod_cast exponentLt
+    constructor
+    · have := scaled_le (m := 1) (n := 2 ^ m + mantissa) (a := 1 - (bias : ℤ) - m)
+        (b := (exponent : ℤ) - bias - m) (by positivity)
+        (by linarith [(Nat.cast_nonneg mantissa : (0 : ℚ) ≤ mantissa)]) (by omega)
+      simpa [FloatFormat.emin] using this
+    · by_cases isFn : nonFinite = .fn
+      · subst isFn
+        have two : (2 : ℚ) ≤ 2 ^ m := by
+          exact_mod_cast Nat.pow_le_pow_right (n := 2) (by omega) (mbits rfl)
+        simp only [ite_true, FloatFormat.emax]
+        by_cases top : exponent = 2 ^ e - 1
+        · have small : mantissa + 2 ≤ 2 ^ m := by have := fn rfl; omega
+          have small : (mantissa : ℚ) + 2 ≤ 2 ^ m := by exact_mod_cast small
+          apply scaled_le <;> first | (rw [pow_succ]; linarith) | omega
+        · have below : (exponent : ℤ) + 2 ≤ 2 ^ e := by
+            have : exponent + 2 ≤ 2 ^ e := by omega
+            exact_mod_cast this
+          rw [show (2 : ℚ) ^ ((2 : ℤ) ^ e - 1 - bias - m) = 2 * 2 ^ ((2 : ℤ) ^ e - 2 - bias - m) by
+            rw [show (2 : ℤ) ^ e - 1 - bias - m = 1 + (2 ^ e - 2 - bias - m) by ring,
+              zpow_add₀ two_ne_zero, zpow_one], ← mul_assoc]
+          apply scaled_le <;> first | (rw [pow_succ]; linarith) | omega
+      · rw [ite_eq_right isFn]
+        apply scaled_le
+        · rw [pow_succ]; linarith
+        · rw [pow_succ]; linarith
+        · unfold FloatFormat.emax
+          cases nonFinite <;> simp only <;> first
+            | omega
+            | (have below : exponent + 2 ≤ 2 ^ e := by have := ieee rfl; omega
+               have below : (exponent : ℤ) + 2 ≤ 2 ^ e := by exact_mod_cast below
+               omega)
+
+/-! ### Loads -/
+
+theorem loadInt_word (memory : Memory) (address : ℕ) :
+    loadInt memory address .w32 true = (memory.read address).toInt := by
+  have code : loadNat memory address Width.w32.bytes = (memory.read address).toNat :=
+    loadNat_word memory address
+  have bound := (memory.read address).isLt
+  simp only [loadInt]
+  rw [code]
+  simp only [BitVec.toInt_eq_toNat_cond, Width.bits, Width.bytes, true_and]
+  generalize (memory.read address).toNat = value at bound
+  norm_num
+  split_ifs <;> first | rfl | omega
+
+theorem load_expected : LoadExpected := by
+  intro memory address load word
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, rfl⟩
+  · exact (load_int ..).trans (by rw [loadInt_word]; rfl)
+  · exact (load_int ..).trans (by simp [loadInt, Width.bytes, loadNat_word, word])
+  · refine (load_int ..).trans ?_
+    simp only [loadInt, Width.bytes, Width.bits, loadNat, BitVec.toInt_eq_toNat_cond, true_and,
+      List.range, List.range.loop, List.foldr, Nat.add_zero, Nat.mul_zero]
+    congr 2
+    split_ifs <;> first | rfl | omega
+  · refine (load_int ..).trans ?_
+    have low := (memory address).isLt
+    rw [BitVec.toNat_append, ← Nat.shiftLeft_add_eq_or_of_lt low, Nat.shiftLeft_eq]
+    simp only [loadInt, Width.bytes, loadNat, List.range, List.range.loop, List.foldr,
+      Nat.add_zero, Nat.mul_zero, Bool.false_eq_true, false_and, ite_false]
+    congr 3
+    omega
+  · exact (load_pointer ..).trans (by rw [loadNat_double]; rfl)
+  · change (floatValue .fp32 (loadNat memory address 4)).map _ = _
+    rw [loadNat_word, binary32_expected]
+    rfl
+
+theorem deref_expected : DerefExpected := by
+  intro memory address type k
+  exact ⟨by simp [deref, read], fun negative => by simp [deref, read, negative], rfl, rfl⟩
+
+theorem exact_memory_expected : ExactMemoryExpected := by
+  intro memory address x
+  refine ⟨fun stored => ?_, fun stored => ?_, rfl⟩
+  · simp only [MemRead.load, stored]
+    exact ⟨ite_eq_left trivial, ite_eq_right (by decide)⟩
+  · rw [MemRead.load, instMemReadExactMemoryOfRatCast]
+    simp only [stored]
+
+/-! ### Expressions -/
+
+theorem integer_expr_expected : IntegerExprExpected := by
+  intro value L memory e
+  induction e with
+  | get => exact fun h => h.elim
+  | as => exact fun h => h.elim
+  | var | lit => intro; rfl
+  | ite c a b hc ha hb =>
+    intro ⟨dc, da, db⟩
+    simp only [eval, hc dc, ha da, hb db, Shared.intValue]
+    split_ifs <;> simp_all [SrcValue.toInt]
+  | not a ha =>
+    intro da
+    simp [eval, ha da, Shared.intValue, SrcValue.toInt]
+  | div a b ha hb =>
+    intro ⟨da, db, nonzero⟩
+    simp [eval, ha da, hb db, Shared.intValue, SrcValue.toInt, intOp, nonzero]
+  | mod a b ha hb =>
+    intro ⟨da, db, nonzero⟩
+    simp [eval, ha da, hb db, Shared.intValue, SrcValue.toInt, intOp, nonzero]
+  | pow a b ha hb =>
+    intro ⟨da, db, nonneg⟩
+    simp [eval, ha da, hb db, Shared.intValue, SrcValue.toInt, nonneg]
+  | _ a b ha hb =>
+    intro ⟨da, db⟩
+    simp only [eval, ha da, hb db, Shared.intValue]
+    simp [SrcValue.toInt, SrcValue.add, SrcValue.sub, SrcValue.mul, intOp, compareOp]
+    try (split_ifs <;> simp_all [Bool.toInt])
+
+theorem src_var_expected : SrcVarExpected := by
+  intro binding L name z q text
+  refine ⟨fun _ _ h => ?_, fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_,
+    fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_, fun h => ?_⟩ <;>
+    simp only [srcVar, h] <;> rfl
+
+theorem pointer_arithmetic_expected : PointerArithmeticExpected := by
+  intro a b k
+  refine ⟨?_, ?_, ?_, ?_, rfl, rfl⟩ <;>
+    simp [SrcValue.add, SrcValue.sub, SrcType.width?, floatWidth?, FloatFormat.fp32,
+      FloatFormat.bf16, Width.bytes, mul_comm]
+
+theorem evaluation_order_expected : EvaluationOrderExpected := by
+  intro binding L memory e missing name value absent
+  simp only [value] at absent ⊢
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, fun h => ?_, fun h => ?_, ?_, ?_⟩ <;>
+    simp [eval, absent, srcVar, SrcValue.toInt, *]
+
+theorem real_expr_expected : RealExprExpected := by
+  intro binding L memory x y k hx hy
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩
+  · simp [eval, srcVar, hx, hy, SrcValue.mul, SrcValue.toReal?, ExtReal.toReal?, ExtReal.ofReal]
+  · simp [eval, srcVar, hy, SrcValue.mul, SrcValue.toReal?, ExtReal.toReal?, ExtReal.ofReal]
+  · simp [eval, srcVar, hx, hy, compareOp, intOp, SrcValue.toInt, SrcValue.toReal?,
+      ExtReal.toReal?, ExtReal.ofReal, Bool.toInt]
+  · simp [eval, srcVar, hy, compareOp, intOp, SrcValue.toInt, SrcValue.toReal?,
+      ExtReal.toReal?, ExtReal.ofReal, Bool.toInt]
+  · have negative : ¬(0 : ℤ) ≤ -((k : ℤ) + 1) := by omega
+    simp only [eval, Option.bind_eq_bind, Option.bind_some, SrcValue.toInt, ite_eq_right negative]
+    rw [zpow_neg]
+    norm_cast
+
+theorem element_expr_expected : ElementExprExpected := by
+  intro binding L memory a k var value pointer
+  have name : (Expr.get (.var "p") (.lit 2)).toString = "p[2]" := by decide
+  simp only [value] at pointer ⊢
+  have argument : srcVar (𝕜 := ℚ) binding L "p" = some (.pointer a (.int .w32 true)) := by
+    simpa only [eval] using pointer
+  refine ⟨fun h => ?_, fun h => ?_, ?_, ?_, ?_, ?_⟩
+  · have unbound : eval (𝕜 := ℚ) binding L memory (.get (.var "p") (.lit 2)) =
+        deref memory (some (.pointer (a + 2 * 4) (.int .w32 true))) := by
+      rw [eval, name, h]
+      simp only [pointer]
+      simp [eval, SrcValue.add, SrcType.width?, Width.bytes]
+    rw [unbound]
+    exact ((deref_expected memory (a + 8) (.int .w32 true) 0).1)
+  · rw [eval, name, h]; rfl
+  · simp [eval, argument, elemType]
+  · simp [eval, argument, elemType]
+  · simp [eval, argument, elemType]
+  · simp [eval]
+
+theorem loadNat_congr {one two : Memory} {address count : ℕ}
+    (same : ∀ k < count, one (address + k) = two (address + k)) :
+    loadNat one address count = loadNat two address count := by
+  unfold loadNat
+  apply List.foldr_ext
+  intro k mem _
+  rw [same k (List.mem_range.mp mem)]
+
+theorem cells_read_complete : CellsReadComplete := by
+  intro binding L one two e
+  induction e with
+  | var | lit => intro; rfl
+  | get a i ha hi =>
+    intro same
+    simp only [cellsRead] at same
+    simp only [eval]
+    split
+    · rfl
+    · rename_i unbound
+      rw [ite_eq_right unbound] at same
+      simp only [List.forall_mem_append] at same
+      obtain ⟨⟨inA, inI⟩, cell⟩ := same
+      rw [← ha inA, ← hi inI]
+      generalize (do (← eval (𝕜 := ℚ) binding L one a).add (← eval binding L one i) :
+        Option (SrcValue ℚ)) = place at cell
+      match place with
+      | none | some (.int _) | some (.real _) | some (.str _) => rfl
+      | some (.pointer address target) =>
+        simp only [deref, read]
+        split
+        · rfl
+        · simp only [MemRead.load]
+          cases found : target.width? with
+          | none => rfl
+          | some width =>
+            simp only [Option.bind_some]
+            rw [loadNat_congr (cell (address, width) (by simp [found]) (not_lt.mp ‹_›))]
+  | as t p hp => intro same; simp only [eval]; rw [hp same]
+  | not p hp => intro same; simp only [eval]; rw [hp same]
+  | ite c a b hc ha hb =>
+    intro same
+    simp only [cellsRead, List.forall_mem_append] at same
+    simp only [eval]
+    rw [← hc same.1]
+    have rest := same.2
+    match value : eval (𝕜 := ℚ) binding L one c with
+    | none => rw [value] at rest; exact hb rest
+    | some (.str name) =>
+      rw [value] at rest
+      simp only at rest ⊢
+      split <;> simp_all
+    | some (.int z) => 
+      rw [value] at rest
+      simp only [SrcValue.toInt] at rest ⊢
+      by_cases zero : z = 0 <;> simp_all
+    | some (.pointer z t) => 
+      rw [value] at rest
+      simp only [SrcValue.toInt] at rest ⊢
+      by_cases zero : z = 0 <;> simp_all
+    | some (.real x) => rfl
+  | and a b ha hb =>
+    intro same
+    simp only [cellsRead, List.forall_mem_append] at same
+    simp only [eval]
+    rw [← ha same.1]
+    have rest := same.2
+    cases value : eval (𝕜 := ℚ) binding L one a with
+    | none => rfl
+    | some v =>
+      cases number : v.toInt with
+      | none => simp [number]
+      | some z =>
+        simp only [value, Option.bind_some, number] at rest
+        by_cases zero : z = 0
+        · simp only [zero, ne_eq, not_true_eq_false, ite_false, ite_true] at rest
+          simp only [Option.bind_eq_bind, Option.bind_some, number, zero, ne_eq, not_true_eq_false,
+            ite_true, ite_false]
+        · simp only [zero, ne_eq, not_false_eq_true, ite_false, ite_true] at rest
+          simp only [Option.bind_eq_bind, Option.bind_some, number, zero, ne_eq, not_false_eq_true,
+            ite_true, ite_false, hb rest]
+  | or a b ha hb =>
+    intro same
+    simp only [cellsRead, List.forall_mem_append] at same
+    simp only [eval]
+    rw [← ha same.1]
+    have rest := same.2
+    cases value : eval (𝕜 := ℚ) binding L one a with
+    | none => rfl
+    | some v =>
+      cases number : v.toInt with
+      | none => simp [number]
+      | some z =>
+        simp only [value, Option.bind_some, number] at rest
+        by_cases zero : z = 0
+        · simp only [zero, ne_eq, not_true_eq_false, ite_false, ite_true] at rest
+          simp only [Option.bind_eq_bind, Option.bind_some, number, zero, ne_eq, not_true_eq_false,
+            ite_true, ite_false, hb rest]
+        · simp only [zero, ne_eq, not_false_eq_true, ite_false, ite_true] at rest
+          simp only [Option.bind_eq_bind, Option.bind_some, number, zero, ne_eq, not_false_eq_true,
+            ite_true, ite_false]
+  | _ a b ha hb =>
+    intro same
+    simp only [cellsRead, List.forall_mem_append] at same
+    simp only [eval]
+    rw [ha same.1, hb same.2]
+
+theorem cells_read_exact : CellsReadExact := by
+  intro binding L memory a element cells pointer unbound
+  have name : (Expr.get (.as (.int 32 true) (.var "q")) (.lit 2)).toString = "as(q)[2]" := by decide
+  have argument : srcVar (𝕜 := ℚ) binding L "q" = some (.pointer a .bool) := by
+    simpa only [eval] using pointer
+  have one : cells element = [((a : ℤ) + 8, .w32)] := by
+    simp only [cells, element, cellsRead, name, unbound]
+    simp [eval, argument, elemType, SrcValue.add, SrcType.width?, Width.bytes]
+  simp only [cells] at one ⊢
+  refine ⟨one, ?_, ?_, ?_, ?_, rfl⟩ <;> simp [cellsRead, eval, SrcValue.toInt, one]
+
+/-! ### Entries -/
+
+theorem entry_value_expected : EntryValueExpected := by
+  intro x z n k b s value
+  refine ⟨srcValue_real x, srcValue_extendedReal _, srcValue_extendedReal _,
+    srcValue_upperExtendedReal _, srcValue_upperExtendedReal _, srcValue_int z, srcValue_nat n,
+    srcValue_fin k, srcValue_bool true, srcValue_bool false, srcValue_bits b, srcValue_string s,
+    ?_, ?_, ?_, ?_, rfl⟩
+  · exact (dite_eq_left_of_eq_true (eq_self _)).trans rfl
+  · exact (dite_eq_left_of_eq_true (eq_self _)).trans rfl
+  · have none : srcValue (𝕜 := ℝ) (none : Option ℝ) = none :=
+      (dite_eq_left_of_eq_true (eq_self _)).trans rfl
+    simp only [absent, none]
+    rfl
+  · have some : srcValue (𝕜 := ℝ) (some x) = some (.real (.ofReal x)) :=
+      (dite_eq_left_of_eq_true (eq_self _)).trans rfl
+    simp only [absent, some]
+    rfl
+
+theorem index_expected : IndexExpected := by
+  intro m n x i j
+  refine ⟨rfl, ?_⟩
+  have inner (k : Fin m) : Fintype.card (Index (.dim (n k) fun _ => .scalar)) = n k := by
+    refine (Fintype.card_sigma (α := fun _ : Fin (n k) => Index .scalar)).trans ?_
+    have unit : Fintype.card (Index .scalar) = 1 := rfl
+    simp [unit]
+  exact (Fintype.card_sigma (α := fun k => Index (.dim (n k) fun _ => .scalar))).trans
+    (Finset.sum_congr rfl fun k _ => inner k)
+
+/-! ### Tolerances -/
+
+theorem same_expected : SameExpected := by
+  intro k l x y type same
+  simp only [same]
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> 
+    simp [SrcValue.Same, ExtReal.ofReal, eq_comm]
+
+theorem tolerance_expected : ToleranceExpected := by
+  intro n a b s p q formats real holds meanSquare
+  have same (x y : ℝ) : SrcValue.Same (some (.real (.ofReal x)))
+      (some (.real (.ofReal y)) : Option (SrcValue ℝ)) ↔ x = y := by
+    rw [same_real_iff, ExtReal.ofReal_injective.eq_iff]
+  have finite (x : ℝ) : (some (SrcValue.real (.ofReal x))).bind SrcValue.toReal? = some x := rfl
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> simp only [holds, real, ToleranceHolds, same, finite,
+    Option.isSome_some, ite_true, Option.getD_some, implies_true, true_and, funext_iff, meanSquare,
+    Fintype.card_fin]
+  refine forall_congr' fun i => ?_
+  simp only [Option.bind_some, List.lookup]
+  by_cases bf16 : formats i = .bf16
+  · simp [bf16]
+  by_cases fp16 : formats i = .fp16
+  · simp [fp16, show (FloatFormat.fp16 == FloatFormat.bf16) = false by decide,
+      show FloatFormat.fp16 ≠ .bf16 by decide]
+  by_cases e5m2 : formats i = .e5m2
+  · simp [e5m2, show (FloatFormat.e5m2 == FloatFormat.bf16) = false by decide,
+      show (FloatFormat.e5m2 == FloatFormat.fp16) = false by decide,
+      show FloatFormat.e5m2 ≠ .bf16 by decide, show FloatFormat.e5m2 ≠ .fp16 by decide]
+  · simp [bf16, fp16, e5m2, beq_eq_false_iff_ne.mpr]
+
+theorem tolerance_rejects : ToleranceRejects := by
+  intro tolerance x scale format finite infinite holds
+  have real : finite.bind SrcValue.toReal? = some x := rfl
+  have unreal : infinite.bind SrcValue.toReal? = none := rfl
+  refine ⟨?_, ?_, ?_⟩ <;> rcases tolerance with _ | (_ | _ | _ | _ | _ | _) <;>
+    simp [holds, ToleranceHolds, real, unreal] <;>
+    simp [finite, infinite, SrcValue.Same, ExtReal.ofReal]
+
+/-! ### Views -/
+
+theorem matrix_view_expected : MatrixViewExpected := by
+  intro m n x L memory
+  amd_lowered_simp [id]
+  refine forall_congr' fun i => forall_congr' fun j => ?_
+  rw [loadNat_double, loadInt_word, show ∀ a k : ℤ, a + k * ((4 : ℕ) : ℤ) = a + 4 * k by
+    intro a k; push_cast; ring]
+  refine and_congr_right fun _ => ?_
+  rw [loadNat_word, binary32_expected]
+  constructor
+  · rintro ⟨value, stored, same⟩
+    rcases value with _ | _ | q
+    · exact absurd (show (none : Option (Option ℝ)) = some (some (x i j)) from same) (by simp)
+    · exact absurd (show (some none : Option (Option ℝ)) = some (some (x i j)) from same) (by simp)
+    · exact ⟨q, (ExtReal.ofReal_injective same).symm, stored⟩
+  · rintro ⟨q, same, stored⟩
+    exact ⟨_, stored, by rw [same]; rfl⟩
+
+theorem view_list_expected : ViewListExpected := by
+  intro L memory z given
+  cases given with
+  | none =>
+    amd_lowered_simp []
+    simp [loadInt_word]
+  | some y =>
+    amd_lowered_simp []
+    rw [loadInt_word, loadNat_double, loadInt_word]
+    refine and_congr_right fun _ => ?_
+    simp only [Option.some.injEq, forall_eq', one_mul]
+    exact and_iff_right (by positivity)
+
+end AMDGPU.Lowering.Contract
