@@ -53,8 +53,26 @@ theorem forM_require {α : Type} {list : List α} {condition : α → Bool} {mes
 
 namespace File
 
-/-- The little-endian number in `count` bytes from `offset`. Bytes past the end read as zero. -/
-def field (file : File) (offset count : Nat) : Nat := file.bits >>> (8 * offset) % 2 ^ (8 * count)
+/-- The bytes from a multiple of 256 on, with room for `count` bytes behind any of the first 256. -/
+def chunk (file : File) (index count : Nat) : Nat :=
+  file.bits >>> (2048 * index) % 2 ^ (2048 + 8 * count)
+
+/-- The little-endian number in `count` bytes from `offset`. Bytes past the end read as zero. The kernel keeps
+every number that it computes, so the shift of the whole file is one that the fields of 256 bytes share. -/
+def field (file : File) (offset count : Nat) : Nat :=
+  file.chunk (offset / 256) count >>> (8 * (offset % 256)) % 2 ^ (8 * count)
+
+theorem field_eq (file : File) (offset count : Nat) :
+    file.field offset count = file.bits >>> (8 * offset) % 2 ^ (8 * count) := by
+  apply Nat.eq_of_testBit_eq
+  intro bit
+  simp only [field, chunk, Nat.testBit_mod_two_pow, Nat.testBit_shiftRight]
+  by_cases inside : bit < 8 * count
+  · have : 8 * (offset % 256) + bit < 2048 + 8 * count := by omega
+    simp only [inside, this, decide_true, Bool.true_and]
+    congr 1
+    omega
+  · simp [inside]
 
 /-- `field`, for bytes that must be inside the file. -/
 def read (file : File) (offset count : Nat) : Result Nat :=
