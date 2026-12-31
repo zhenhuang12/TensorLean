@@ -100,7 +100,7 @@ structure Block where
   packed : List (List Id)
   /-- The weighted sums of the values: before the block, scaled and after the block. -/
   sumsBefore : List Id
-  scaled : List Id
+  decayed : List Id
   sums : List Id
 
 def four (first : Id) : List Id := [first, first + 1, first + 2, first + 3]
@@ -169,9 +169,9 @@ def sumsOk (block : Block) (target : AMDGPU.Target) (G : Graph) : Bool :=
       [nth block.weights (8 * s + 2 * r), nth block.weights (8 * s + 2 * r + 1)]⟩)) &&
   (List.range 4).all fun n => (List.range 16).all fun g =>
     G.matches (.app2 (.lanes (.fmul target)) (.ref (nth block.sumsBefore (16 * n + g))) (.ref block.decay))
-        (nth block.scaled (16 * n + g)) &&
+        (nth block.decayed (16 * n + g)) &&
       G.chainOk target g (fun s => (block.vRegs.getD (4 * n + s) [], block.packed.getD s []))
-        (nth block.scaled (16 * n + g)) 4 (nth block.sums (16 * n + g))
+        (nth block.decayed (16 * n + g)) 4 (nth block.sums (16 * n + g))
 
 def ok (block : Block) (target : AMDGPU.Target) (G : Graph) (shared : Shared) : Bool :=
   block.weights.length.beq 32 && (block.keys.ble 64 && (block.readsOk target G shared &&

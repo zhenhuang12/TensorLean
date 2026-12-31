@@ -614,7 +614,7 @@ theorem product_value (close : ChainClose (device target)) (accurate : Approxima
     (top : ∀ lane : Fin 64, lane.val % 32 = line → F32.number? (G.value env block.top lane) = some m)
     (best : Best (score Q K (32 * i + line)) (· < first + block.keys) m) {lane : Fin 64}
     (here : lane.val % 32 = line) {b : ℚ}
-    (start : F32.number? (G.value env (nth block.scaled (16 * n + g)) lane) = some b) (small : |(b : ℝ)| ≤ 100000) :
+    (start : F32.number? (G.value env (nth block.decayed (16 * n + g)) lane) = some b) (small : |(b : ℝ)| ≤ 100000) :
     ∃ r : ℚ, F32.number? (G.value env (nth block.sums (16 * n + g)) lane) = some r ∧
       |(r : ℝ) - (b + column (score Q K (32 * i + line))
           (fun key => V key (32 * n + (8 * (g / 4) + 4 * (lane / 32) + g % 4))) m (Ico first (first + block.keys)))| ≤
@@ -663,7 +663,7 @@ theorem product_value (close : ChainClose (device target)) (accurate : Approxima
   obtain ⟨r, number, error⟩ := close 4
     (fun s k => G.half env (block.vRegs.getD (4 * n + s) []) (8 * (g / 4) + 4 * (lane.val / 32) + g % 4) k)
     (fun s k => G.half env (block.packed.getD s []) line k)
-    (fun s k => V (first + stepKey s k) c) p (G.value env (nth block.scaled (16 * n + g)) lane) b
+    (fun s k => V (first + stepKey s k) c) p (G.value env (nth block.decayed (16 * n + g)) lane) b
     (101 / 100 * S + 64 * (32 * 2 ^ (-126 : ℤ))) (by norm_num) start
     (fun s hs k hk => v_factor row.wf row.wave transpose row.parts.2.2.1 row.v hn hs (by omega) hk) code
     (by
@@ -789,7 +789,7 @@ theorem step (close : ChainClose (device target)) (accurate : Approximate (devic
       rw [Bool.and_eq_true] at ok
       have ok := List.all_eq_true.mp (List.all_eq_true.mp ok.2 k (List.mem_range.mpr hk)) g (List.mem_range.mpr hg)
       rw [Bool.and_eq_true] at ok
-      have start : F32.number? (G.value env (nth block.scaled (16 * k + g)) lane) = some b := by
+      have start : F32.number? (G.value env (nth block.decayed (16 * k + g)) lane) = some b := by
         rw [Graph.matches_sound row.wf env _ _ ok.1]
         exact nb
       obtain ⟨r, number, added⟩ := row.product_value close accurate transpose hk hg top best here start bSize
