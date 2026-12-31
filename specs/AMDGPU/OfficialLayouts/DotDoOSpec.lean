@@ -141,5 +141,48 @@ def BatchedLaunchExpected : Prop :=
           4 * ((b * padded + tileRow i d) * (heads * width) + h * width + tileColumn i d))
           (state b i h d)
 
+/-- With `cu_seqlens_q` a sequence's rows start at the entry read from memory, for each tensor. The
+entries' differences are the lengths, and they increase from 0 to at most `total_q`. -/
+def VarlenLaunchExpected : Prop :=
+  ∀ (B H D : ℕ) (rows : Fin B → ℕ) (L : Dispatch) (memory : Memory)
+    (state : (b : Fin B) → Tensor ℝ [rows b, H, D])
+    (input : flash_bwd_dot_do_o_kernel_In ℝ B H D rows),
+    let first := firstRow L memory
+    let batch := arg32 L 36
+    let heads := arg32 L 40
+    let channels := arg32 L 44
+    let width := arg32 L 48
+    let length := arg32 L 52
+    let total := arg32 L 120
+    let last := pointer L 112 + 4 * batch
+    let strides := [56, 64, 72, 80, 88, 96].map (arg64 L)
+    pointer L 112 ≠ 0 →
+    (LaunchHolds ℝ (flash_bwd_dot_do_o_kernel_spec B H D rows true) varlen L state input memory ↔
+      ((∀ b i h d, |input.o b i h d| ≤ sigmaRange) ∧ ∀ b i h d, |input.dout b i h d| ≤ sigmaRange) ∧
+      (∀ (b : Fin B) (i : Fin (rows b)) (h : Fin H) (d : Fin D), StoredReal .bf16 2 memory
+        (pointer L 0 + 2 * ((first b + i) * arg64 L 64 + h * arg64 L 72 + d)) (input.o b i h d)) ∧
+      (∀ (b : Fin B) (i : Fin (rows b)) (h : Fin H) (d : Fin D), StoredReal .bf16 2 memory
+        (pointer L 8 + 2 * ((first b + i) * arg64 L 88 + h * arg64 L 96 + d)) (input.dout b i h d)) ∧
+      (∀ b : Fin B, first (b + 1) - first b = rows b) ∧ input.Clear_dQaccum = true ∧
+      batch = B ∧ heads = H ∧ channels = D ∧
+      (∀ b : Fin B, 0 ≤ first b ∧ first b ≤ first (b + 1) ∧ first (b + 1) ≤ total ∧
+        first (b + 1) - first b ≤ length) ∧
+      width = (if channels ≤ 128 then (channels + 31).tdiv 32 * 32
+        else (channels + 63).tdiv 64 * 64) ∧
+      arg32 L 32 = (length + 127).tdiv 128 * 128 ∧
+      (0 ≤ last ∧ loadInt memory last.toNat .w32 true ≤ total) ∧ last + 4 ≤ 2 ^ 64 ∧
+      (16 ∣ pointer L 0 ∧ 16 ∣ pointer L 8 ∧ 16 ∣ pointer L 24) ∧
+      pointer L 24 + 4 * ((total + 128 * batch) * heads * width) ≤ 2 ^ 64 ∧
+      (∀ stride ∈ strides, 8 ∣ stride) ∧ (∀ stride ∈ strides, 0 ≤ stride) ∧
+      (∃ q : ℚ, (q : ℝ) = 1 ∧ floatValue .fp32 (loadNat L.kernarg 104 4) = some (.ofReal q)) ∧
+      ((L.groups.x : ℤ) = (length + 63).tdiv 64 ∧ (L.groups.y : ℤ) = batch ∧
+        (L.groups.z : ℤ) = heads) ∧
+      (channels ≤ 128 ∧ 8 ∣ channels ∧ 96 < channels) ∧
+      (L.groupSize.x = 256 ∧ L.groupSize.y = 1 ∧ L.groupSize.z = 1) ∧
+      ∀ (b : Fin B) (i : Fin (rows b)) (h : Fin H) (d : Fin D),
+        StoredReal .fp32 4 memory (pointer L 24 +
+          4 * ((first b + 128 * b + tileRow i d) * (heads * width) + h * width + tileColumn i d))
+          (state b i h d))
+
 end DotDoO
 end AMDGPU.OfficialLayouts

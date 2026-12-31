@@ -42,6 +42,14 @@ def InShape : Shape → List ℤ → Prop
     ∃ within : 0 ≤ a ∧ a < size, InShape (rest ⟨a.toNat, by omega⟩) inner
   | _, _ => False
 
+theorem inShape_scalar_nil : InShape .scalar [] ↔ True := Iff.rfl
+theorem inShape_scalar_cons {a : ℤ} {inner : List ℤ} : InShape .scalar (a :: inner) ↔ False := Iff.rfl
+theorem inShape_dim_nil {size : ℕ} {rest : Fin size → Shape} : InShape (.dim size rest) [] ↔ False :=
+  Iff.rfl
+theorem inShape_dim_cons {size : ℕ} {rest : Fin size → Shape} {a : ℤ} {inner : List ℤ} :
+    InShape (.dim size rest) (a :: inner) ↔
+      ∃ within : 0 ≤ a ∧ a < size, InShape (rest ⟨a.toNat, by omega⟩) inner := Iff.rfl
+
 theorem inShape_toInts : {shape : Shape} → (i : Index shape) → InShape shape i.toInts
   | .scalar, _ => trivial
   | .dim _ rest, ⟨a, j⟩ =>
@@ -65,7 +73,8 @@ theorem Index.toInts_injective : {shape : Shape} → {i j : Index shape} → i.t
 /-! ### Layouts
 
 What a specification written in the layout notation contains besides the constructors of a layout:
-the shape of a tensor's type, and the operators and literals of its expressions. -/
+the shape of a tensor's type, and the operators and literals of its expressions. `+`, `*`, `%`, a cast
+of a number and `a[i]` unfold to their constructors where `eval` matches them. -/
 
 theorem shape_scalar {α : Type} :
     HasShape.shape (τ := α) (α := α) (exprs := Layout.Expr) = .scalar := rfl
@@ -74,23 +83,15 @@ theorem shape_dim {size : ℕ} {τ : Fin size → Type} {α : Type} {exprs : Fin
     [shapeOf : ∀ i, HasShape (τ i) α (exprs i)] :
     HasShape.shape (τ := (i : Fin size) → τ i) = .dim size fun i => (shapeOf i).shape := rfl
 
-/-- A tensor of no dimensions is its element. -/
-theorem tensor_nil (α : Type) : Tensor α [] = α := rfl
-
 section
 variable (a b : Layout.Expr)
 
-theorem expr_add : a + b = .add a b := rfl
 theorem expr_sub : a - b = .sub a b := rfl
-theorem expr_mul : a * b = .mul a b := rfl
 theorem expr_div : a / b = .div a b := rfl
-theorem expr_mod : a % b = .mod a b := rfl
 theorem expr_pow : a ^ b = .pow a b := rfl
-theorem expr_natCast (k : ℕ) : (k : Layout.Expr) = .lit k := rfl
 theorem expr_ofNat (n : ℕ) : (OfNat.ofNat n : Layout.Expr) = .lit (OfNat.ofNat n) := rfl
 theorem lit_ofNat (n : ℕ) :
     Layout.Expr.lit ((no_index (OfNat.ofNat n) : ℕ) : ℤ) = .lit (OfNat.ofNat n) := rfl
-theorem expr_getElem : a[b] = .get a b := rfl
 theorem expr_getElem_nat (i : ℕ) : a[i] = .get a (.lit i) := rfl
 
 /-! ### Names of array elements
@@ -104,6 +105,10 @@ theorem text_one : (Layout.Expr.lit 1).toString = "1" := by decide
 theorem text_two : (Layout.Expr.lit 2).toString = "2" := by decide
 theorem text_three : (Layout.Expr.lit 3).toString = "3" := by decide
 theorem text_get : (Layout.Expr.get a b).toString = a.toString ++ "[" ++ b.toString ++ "]" := rfl
+theorem text_ite (condition : Layout.Expr) : (Layout.Expr.ite condition a b).toString =
+    "(" ++ condition.toString ++ " ? " ++ a.toString ++ " : " ++ b.toString ++ ")" := rfl
+theorem text_as (target : Layout.ElemType) :
+    (Layout.Expr.as target a).toString = "as(" ++ a.toString ++ ")" := rfl
 
 end
 
@@ -213,6 +218,8 @@ theorem absent_int (k : ℤ) : absent 𝕜 k = false := rfl
 theorem absent_nat (k : ℕ) : absent 𝕜 k = false := rfl
 theorem absent_fin {size : ℕ} (k : Fin size) : absent 𝕜 k = false := rfl
 theorem absent_bool (b : Bool) : absent 𝕜 b = false := rfl
+theorem absent_bits {width : ℕ} (b : BitVec width) : absent 𝕜 b = false := rfl
+theorem absent_string (s : String) : absent 𝕜 s = false := rfl
 
 /-! ### Loads -/
 
@@ -272,6 +279,23 @@ theorem read_int [RatCast 𝕜] (memory : Memory) (address : ℤ) (width : Width
       if address < 0 then none else some (.int (loadInt memory address.toNat width signed)) := by
   unfold read
   split <;> simp_all [load_int]
+
+/-- A flag at an address is its byte. -/
+theorem read_bool [RatCast 𝕜] (memory : Memory) (address : ℤ) :
+    read (𝕜 := 𝕜) memory address .bool =
+      if address < 0 then none else some (.int (loadNat memory address.toNat 1)) := rfl
+
+theorem read_pointer [RatCast 𝕜] (memory : Memory) (address : ℤ) (target : SrcType) :
+    read (𝕜 := 𝕜) memory address (.pointer target) =
+      if address < 0 then none else some (.pointer (loadNat memory address.toNat 8) target) := rfl
+
+theorem same_read_bool [Field 𝕜] (memory : Memory) (address : ℤ) (k : ℤ) :
+    SrcValue.Same (read (𝕜 := 𝕜) memory address .bool) (some (.int k)) ↔
+      0 ≤ address ∧ (loadNat memory address.toNat 1 : ℤ) = k := by
+  rw [read_bool]
+  split
+  · simp [SrcValue.Same, *]
+  · simp [SrcValue.Same, not_lt.mp ‹_›]
 
 /-- Element `index` of an array behind a pointer argument is never below zero. -/
 theorem element_not_negative (base index bytes : ℕ) :
@@ -350,6 +374,9 @@ theorem same_real_iff [IntCast 𝕜] (a b : ExtReal 𝕜) :
 
 theorem same_int_iff [IntCast 𝕜] (a b : ℤ) :
     SrcValue.Same (𝕜 := 𝕜) (some (.int a)) (some (.int b)) ↔ a = b := by simp [SrcValue.Same]
+
+theorem same_string_iff [IntCast 𝕜] (a b : String) :
+    SrcValue.Same (𝕜 := 𝕜) (some (.str a)) (some (.str b)) ↔ a = b := by simp [SrcValue.Same]
 
 theorem same_none_iff [IntCast 𝕜] (a : Option (SrcValue 𝕜)) :
     SrcValue.Same a none ↔ a = none := by
@@ -485,11 +512,14 @@ theorem elementValue_int [RatCast 𝕜] (memory : Memory) (address : ℤ) (width
 theorem elementValue_float {μ : Type} [MemRead μ 𝕜] (memory : μ) (address : ℤ)
     (format : FloatFormat) : elementValue (𝕜 := 𝕜) memory (some (.pointer address (.float format))) =
       read memory address (.float format) := rfl
-theorem elementValue_pointer {μ : Type} [MemRead μ 𝕜] (memory : μ) (address : ℤ)
-    (target : SrcType) : elementValue (𝕜 := 𝕜) memory (some (.pointer address (.pointer target))) =
-      read memory address (.pointer target) := rfl
-theorem elementValue_bool {μ : Type} [MemRead μ 𝕜] (memory : μ) (address : ℤ) :
-    elementValue (𝕜 := 𝕜) memory (some (.pointer address .bool)) = read memory address .bool := rfl
+theorem elementValue_pointer [RatCast 𝕜] (memory : Memory) (address : ℤ) (target : SrcType) :
+    elementValue (𝕜 := 𝕜) memory (some (.pointer address (.pointer target))) =
+      if address < 0 then none else some (.pointer (loadNat memory address.toNat 8) target) :=
+  read_pointer memory address target
+theorem elementValue_bool [RatCast 𝕜] (memory : Memory) (address : ℤ) :
+    elementValue (𝕜 := 𝕜) memory (some (.pointer address .bool)) =
+      if address < 0 then none else some (.int (loadNat memory address.toNat 1)) :=
+  read_bool memory address
 theorem elementValue_none {μ : Type} [MemRead μ 𝕜] (memory : μ) :
     elementValue (𝕜 := 𝕜) memory none = none := rfl
 theorem elementValue_ite {μ : Type} [MemRead μ 𝕜] (memory : μ) {p : Prop} [Decidable p]
@@ -631,23 +661,23 @@ macro_rules
   | `(tactic| amd_lowered_simp [$defs,*] $[$loc]?) => `(tactic| iterate 3 (
     -- the views of the layout, and its expressions by their constructors
     try simp (config := { maxSteps := 4000000 }) only [LaunchHolds, ExitHolds, lower,
-      expr_add, expr_sub, expr_mul, expr_div, expr_mod, expr_pow, expr_natCast, expr_ofNat,
-      expr_getElem, expr_getElem_nat, lit_ofNat, TensorLayout.of, TensorLayout.withTolerance,
+      expr_sub, expr_div, expr_pow, expr_ofNat,
+      expr_getElem_nat, lit_ofNat, TensorLayout.of, TensorLayout.withTolerance,
       TensorLayout.withBuffer, TensorLayout.withAllocation, TensorLayout.withBox,
       List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq, List.filter_cons,
       List.filter_nil, Bool.not_false, Bool.not_true, ite_true, ite_false, Bool.false_eq_true,
       $defs,*] $[$loc]?
     -- shapes, also in the types and instances of the entries, down to
     -- the quantifiers over each dimension and the element of each tensor
-    try dsimp (config := { instances := true }) only [shape_dim, shape_scalar, tensor_nil,
-      GetElem.getElem, Layout.Expr.ofExtents] $[$loc]?
+    try dsimp (config := { instances := true }) only [shape_dim, shape_scalar, GetElem.getElem, Layout.Expr.ofExtents] $[$loc]?
     try simp (config := { maxSteps := 4000000 }) only [toleranceHolds_none,
       toleranceHolds_intermediate, toleranceHolds_allclose, toleranceHolds_scaled,
       toleranceHolds_byFormat, cast_eq, forall_index_dim, forall_index_scalar, exists_index_dim,
-      exists_index_scalar, Fin.forall_fin_succ, IsEmpty.forall_iff, Fin.succ_zero_eq_one,
+      exists_index_scalar, Index.toInts, inShape_scalar_nil, inShape_scalar_cons,
+      inShape_dim_nil, inShape_dim_cons, exists_prop, Fin.forall_fin_succ, IsEmpty.forall_iff, Fin.succ_zero_eq_one,
       Fin.succ_one_eq_two, and_true] $[$loc]?
     try dsimp (config := { instances := true }) only [entry, elementExpr, shape_dim, shape_scalar,
-      tensor_nil, GetElem.getElem, TensorLayout.of, TensorLayout.withTolerance,
+      GetElem.getElem, TensorLayout.of, TensorLayout.withTolerance,
       TensorLayout.withBuffer, TensorLayout.withAllocation, TensorLayout.withBox] $[$loc]?
     -- values of source expressions and stored elements
     try simp (config := { maxSteps := 4000000, decide := true }) only [ElementHolds, ScaledHolds,
@@ -656,10 +686,11 @@ macro_rules
       srcValue_real, srcValue_extendedReal, srcValue_upperExtendedReal, srcValue_int, srcValue_nat,
       srcValue_fin, srcValue_bool, srcValue_bits, srcValue_string, absent_real,
       absent_extendedReal, absent_upperExtendedReal, absent_int, absent_nat, absent_fin,
-      absent_bool, srcValue_none_real, srcValue_some_real, srcValue_none_int, srcValue_some_int,
+      absent_bool, absent_bits, absent_string, srcValue_none_real, srcValue_some_real, srcValue_none_int, srcValue_some_int,
       absent_none_real, absent_some_real, absent_none_int, absent_some_int, eval, srcVar,
       Binding.ofVars, List.cons_append, List.nil_append, List.lookup, List.append_assoc,
-      List.flatMap_cons, List.flatMap_nil, elementVars, dispatchVars, ↓binding_element, text_get, text_var, text_zero, text_one, text_two,
+      List.flatMap_cons, List.flatMap_nil, elementVars, dispatchVars, ↓binding_element, text_get, text_ite,
+      text_as, text_var, text_zero, text_one, text_two,
       text_three, Option.toList_some,
       Option.toList_none, String.reduceAppend, String.reduceBEq, lit_ofNat, elemType,
       Layout.ElemType.e4m3, Layout.ElemType.bf16, Layout.ElemType.f32, Layout.ElemType.u8,
@@ -676,14 +707,14 @@ macro_rules
       Option.bind_some, Option.bind_none, Option.map_some, Option.map_none, Option.pure_def,
       SrcType.width?, floatWidth_fp32, floatWidth_bf16, floatWidth_fp16, floatWidth_e4m3fn,
       floatWidth_e4m3fnuz, floatWidth_e5m2, floatWidth_e5m2fnuz, bytes_w8, bytes_w16, bytes_w32,
-      bytes_w64, element_not_negative, same_read_int, same_read_float, read_float_toReal, toReal?_ofReal,
+      bytes_w64, element_not_negative, same_read_int, same_read_bool, same_read_float, read_float_toReal, toReal?_ofReal,
       read_float_eq floatWidth_fp32, read_float_eq floatWidth_bf16, read_float_eq floatWidth_fp16,
       read_float_eq floatWidth_e4m3fn, read_float_eq floatWidth_e4m3fnuz,
       read_float_eq floatWidth_e5m2, read_float_eq floatWidth_e5m2fnuz, same_real_iff, same_int_iff,
-      same_none_iff, same_none_some,
+      same_string_iff, same_none_iff, same_none_some,
       same_load_float floatWidth_fp32, same_load_float floatWidth_bf16, same_load_float floatWidth_fp16,
       same_load_float floatWidth_e4m3fn, same_load_float floatWidth_e4m3fnuz,
-      same_load_float floatWidth_e5m2, same_load_float floatWidth_e5m2fnuz, ite_one_zero_eq_one, ite_one_zero_eq_zero, ite_some_eq_some, ite_bind,
+      same_load_float floatWidth_e5m2, same_load_float floatWidth_e5m2fnuz, ite_one_zero_eq_one, ite_one_zero_eq_zero, ite_some_eq_some, Option.some.injEq, ite_bind,
       tmod_eq_zero_iff_dvd, ofNat_eq_natCast, ite_true, ite_false, Bool.false_eq_true,
       Nat.cast_inj, ne_eq, not_not, ite_not, and_true, true_and, Option.getD_some, Option.getD_none,
       implies_true, imp_false, guarded_and, $defs,*] $[$loc]?
