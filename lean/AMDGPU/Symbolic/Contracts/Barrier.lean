@@ -9,10 +9,12 @@ theorem barrier_issues_expected : BarrierIssuesExpected :=
   fun _ _ _ running fetch => .barrier running fetch rfl
 
 theorem unfinished_use_faults_expected : UnfinishedUseFaultsExpected := by
-  intro program access w op instr size running fetch member hazard
+  intro program access w op instr size running fetch member hazard blocks
   refine ⟨running, ?_⟩
   rw [fetch]
-  exact .inl ⟨op, member, hazard⟩
+  rw [Wave.outstanding, List.append_assoc] at member
+  exact .inl ((List.mem_append.mp member).imp (fun member => ⟨op, member, blocks member⟩) fun member =>
+    ⟨op, member, hazard⟩)
 
 theorem unfinished_use_refused_expected : UnfinishedUseRefusedExpected := by
   intro code readbacks decisions p dest instr size fetch member hazard

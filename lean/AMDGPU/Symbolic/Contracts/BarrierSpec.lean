@@ -16,11 +16,12 @@ def BarrierIssuesExpected : Prop := ∀ (program : Program) (w : Wave) (size : N
   w.status = .running → program w.pc = some (.barrier, size) →
     Machine.Issue program w { w with pc := w.pc + size, status := .barrier }
 
-/-- An instruction faults if it uses a register that an outstanding operation will write. -/
+/-- An instruction faults if it uses a register that an outstanding operation will write. The one exception is a
+scratch load that writes registers of an earlier scratch load (`Pending.blocks`), see `MachineScratchSpec`. -/
 def UnfinishedUseFaultsExpected : Prop := ∀ (program : Program) (access : Access) (w : Wave)
     (op : Pending) (instr : Instr) (size : Nat),
   w.status = .running → program w.pc = some (instr, size) → op ∈ w.outstanding →
-    op.hazard instr = true → w.Faulty program access
+    op.hazard instr = true → (op ∈ w.vm → op.blocks instr = true) → w.Faulty program access
 
 /-- The symbolic step refuses such an instruction, whatever was passed since the load. -/
 def UnfinishedUseRefusedExpected : Prop := ∀ (code : Code) (readbacks : List Nat) (decisions : List Bool)

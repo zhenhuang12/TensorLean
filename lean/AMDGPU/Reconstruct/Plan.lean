@@ -225,6 +225,14 @@ inductive Next (program : Program) (access : Access) (g : Group) (i : Fin waves)
       Next program access g i x { x with
         regs := x.regs.setAll (op.writes (P.view g x.interval)), pc := x.pc + size
         lgkm := x.lgkm ++ [op], issued := op :: x.issued, recent := op :: x.recent }
+  /-- A scratch load may write registers that outstanding scratch loads will write. Vector memory operations
+  complete in order, so its values remain. -/
+  | reload {count dst slot size op} (active : x.finished = false)
+      (fetch : program x.pc = some (.scratchLoad count dst slot, size))
+      (clear : ∀ op ∈ x.vm, op.blocks (.scratchLoad count dst slot) = false)
+      (apart : ∀ op ∈ x.lgkm, op.hazard (.scratchLoad count dst slot) = false)
+      (effect : (Instr.scratchLoad count dst slot).effect x.regs (x.pc + size) = .memory .vm op) :
+      Next program access g i x (P.push g x .vm op (x.pc + size))
   /-- A load that may also read bytes the wave stored itself. -/
   | readback {instr size queue op} (active : x.finished = false)
       (fetch : program x.pc = some (instr, size))
