@@ -28,7 +28,7 @@ deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bf16_gemm	sm100_bf16_gemm_i
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bf16_gemm	sm100_bf16_gemm_impl_spec	conditions	127	sm100_bf16_launch_expected (holds)	56
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bf16_gemm	sm100_bf16_gemm_impl_spec	entry input.problem.a[g, k, m]	152	sm100_bf16_layout_expected (tensor, var, box, extent, swizzle, layout)	18
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bf16_gemm	sm100_bf16_gemm_impl_spec	entry input.problem.b[g, k, n]	160	sm100_bf16_layout_expected (tensor, var, box, extent, swizzle, layout)	18
-deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bf16_gemm	sm100_bf16_gemm_impl_spec	entry Ks[g]	168	sm100_bf16_layout_expected (tensor); sm100_bf16_launch_expected (tensor, var)	4
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bf16_gemm	sm100_bf16_gemm_impl_spec	entry Ks[g]	168	sm100_bf16_launch_expected (tensor, var); sm100_bf16_layout_expected (tensor)	4
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bf16_gemm	sm100_bf16_gemm_impl_spec	entry input.problem.a[g, m, k]	224	sm100_bf16_layout_expected (tensor, var, box, extent, swizzle, layout)	31
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bf16_gemm	sm100_bf16_gemm_impl_spec	entry input.problem.b[g, n, k]	237	sm100_bf16_layout_expected (tensor, var, box, extent, swizzle, layout)	40
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bf16_gemm	sm100_bf16_gemm_impl_spec	entry input.problem.grouped_layout[m]	417	sm100_bf16_layout_expected (tensor, var, layout)	3
@@ -71,14 +71,14 @@ deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bf16_gemm	sm100_bf16_gemm_k
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bf16_gemm	sm100_bf16_gemm_kgrouped_psum_spec	entry (kNumMulticast, 1, 1)	915	psum_launch_expected (cluster)	3
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bf16_gemm	sm100_bf16_gemm_kgrouped_psum_spec	conditions	916	psum_launch_expected (holds)	7
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bf16_gemm	mGroupedWithPadding	definition	22	sm100_bf16_expected	6
-deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bf16_gemm	sm100_bf16_gemm_impl_spec	definition	44	sm100_bf16_expected; sm100_bf16_pre_expected	20
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bf16_gemm	sm100_bf16_gemm_impl_spec	definition	44	sm100_bf16_pre_expected; sm100_bf16_expected	20
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bf16_gemm	alignUp	definition	696	mgrouped_psum_expected	5
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bf16_gemm	mPsumStart	definition	713	mgrouped_psum_expected	4
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bf16_gemm	mPsumOutput	definition	721	mgrouped_psum_expected	6
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bf16_gemm	sm100_bf16_gemm_mgrouped_psum_spec	definition	738	psum_pre_expected; mgrouped_psum_expected	10
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bf16_gemm	kPsumStart	definition	830	kgrouped_psum_expected	4
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bf16_gemm	kPsumGemm	definition	838	kgrouped_psum_expected	7
-deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bf16_gemm	sm100_bf16_gemm_kgrouped_psum_spec	definition	850	psum_pre_expected; kgrouped_psum_expected	24
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bf16_gemm	sm100_bf16_gemm_kgrouped_psum_spec	definition	850	kgrouped_psum_expected; psum_pre_expected	24
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_fp8_fp4_gemm_1d1d	sm100_fp8_fp4_gemm_1d1d_impl_spec	entry input.codes.problem.a[m, k]	156	sm100_fp8_layout_expected (tensor, var, box, extent, swizzle, layout)	27
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_fp8_fp4_gemm_1d1d	sm100_fp8_fp4_gemm_1d1d_impl_spec	entry input.sfa[g, m, w]	167	sm100_fp8_layout_expected (tensor, var, box, extent, swizzle, layout)	72
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_fp8_fp4_gemm_1d1d	sm100_fp8_fp4_gemm_1d1d_impl_spec	entry input.codes.problem.b[n, k]	173	sm100_fp8_layout_expected (tensor, var, box, extent, swizzle, layout)	18
@@ -224,7 +224,7 @@ deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_fp8_paged_mqa_logits	pagedMq
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_fp8_paged_mqa_logits	pageZeroLogits	definition	68	paged_logits_expected	5
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_fp8_paged_mqa_logits	PagedMqaLogitsIn.splits	definition	74	paged_logits_expected	8
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_fp8_paged_mqa_logits	PagedMqaLogitsIn.ScheduleValid	definition	85	paged_logits_pre_expected	27
-deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_fp8_paged_mqa_logits	sm90_fp8_paged_mqa_logits_spec	definition	119	paged_logits_expected; paged_logits_pre_expected	44
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_fp8_paged_mqa_logits	sm90_fp8_paged_mqa_logits_spec	definition	119	paged_logits_pre_expected; paged_logits_expected	44
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_fp8_paged_mqa_logits	PagedMqaLogitsIn.abs	definition	51	paged_logits_layout_expected	3
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_mqa_logits	sm100_mqa_logits_spec	entry input.q[s, h, d]	95	sm100_logits_layout_expected (tensor, var)	2
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_mqa_logits	sm100_mqa_logits_spec	entry input.kv[j, d]	99	sm100_logits_layout_expected (tensor, var)	2
@@ -277,7 +277,7 @@ deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_mqa_logits	Sm100MqaLogitsIn
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_mqa_logits	sm100_mqa_logits_spec	definition	66	sm100_logits_pre_expected; sm100_logits_expected	39
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_mqa_logits	sm100_paged_mqa_logits_In	definition	187	sm100_paged_logits_layout_expected	1
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_mqa_logits	sm100_paged_mqa_logits_In.ScheduleValid	definition	197	sm100_paged_logits_pre_expected	35
-deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_mqa_logits	sm100_paged_mqa_logits_spec	definition	221	paged_logits_layout_expected; sm100_paged_logits_expected; sm100_paged_logits_pre_expected	34
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_mqa_logits	sm100_paged_mqa_logits_spec	definition	221	paged_logits_layout_expected; sm100_paged_logits_pre_expected; sm100_paged_logits_expected	34
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_tf32_hc_prenorm_gemm	sm90_tf32_hc_prenorm_gemm_impl_spec	entry input.a[m, k]	89	prenorm_layout_expected (tensor, var, box, extent, swizzle, layout)	9
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_tf32_hc_prenorm_gemm	sm90_tf32_hc_prenorm_gemm_impl_spec	entry input.b[n, k]	95	prenorm_layout_expected (tensor, var, box, extent, swizzle, layout)	9
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_tf32_hc_prenorm_gemm	sm90_tf32_hc_prenorm_gemm_impl_spec	entry input.kSplit.cu[s]	101	prenorm_layout_expected (tensor, var)	2
@@ -289,7 +289,7 @@ deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_tf32_hc_prenorm_gemm	sm90_tf
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_tf32_hc_prenorm_gemm	sm90_tf32_hc_prenorm_gemm_impl_spec	entry (kNumMathThreads + kNumTMAThreads, 1, 1)	119	prenorm_launch_expected (block)	3
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_tf32_hc_prenorm_gemm	sm90_tf32_hc_prenorm_gemm_impl_spec	entry output.d[s, m, n]	129	prenorm_layout_expected (tensor, tolerance, scale, var, box, extent, swizzle, layout)	12
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_tf32_hc_prenorm_gemm	sm90_tf32_hc_prenorm_gemm_impl_spec	entry output.sqr_sum[s, m]	138	prenorm_layout_expected (tensor, tolerance, scale, var, layout)	7
-deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_tf32_hc_prenorm_gemm	HcPrenormIn.Valid	definition	41	prenorm_cover_expected; prenorm_input_expected	8
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_tf32_hc_prenorm_gemm	HcPrenormIn.Valid	definition	41	prenorm_input_expected; prenorm_cover_expected	8
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_tf32_hc_prenorm_gemm	hcPrenormGemm	definition	51	prenorm_expected	2
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_tf32_hc_prenorm_gemm	sm90_tf32_hc_prenorm_gemm_impl_spec	definition	68	prenorm_input_expected	10
 deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_tf32_hc_prenorm_gemm	HcPrenormIn.abs	definition	46	prenorm_layout_expected	2
@@ -329,7 +329,7 @@ flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template	flash_bwd_dq
 flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template	flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_spec	entry input.v[b, j, g, d]	460	dq_dk_dv_layout_expected (tensor, var, layout)	4
 flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template	flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_spec	entry seqlen_q[b]	465	dq_dk_dv_launch_expected (tensor, var)	2
 flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template	flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_spec	entry seqlen_k[b]	469	dq_dk_dv_launch_expected (tensor, var)	2
-flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template	flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_spec	entry input.scale_softmax	473	dq_dk_dv_layout_expected (tensor, var); dq_dk_dv_launch_expected (tensor, var)	4
+flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template	flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_spec	entry input.scale_softmax	473	dq_dk_dv_launch_expected (tensor, var); dq_dk_dv_layout_expected (tensor, var)	4
 flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template	flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_spec	entry input.window_size_left	475	dq_dk_dv_launch_expected (tensor, var)	2
 flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template	flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_spec	entry input.window_size_right	477	dq_dk_dv_launch_expected (tensor, var)	2
 flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template	flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_spec	entry input.softcap	479	dq_dk_dv_layout_expected (tensor, var)	2
@@ -369,12 +369,12 @@ flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template	flash_bwd_co
 flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template	flash_bwd_convert_dq_kernel_spec	entry output.dq[b, i, h, d]	753	convert_dq_layout_expected (tensor, tolerance, scale, var, layout)	7
 flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template	dqAccumRow	definition	43	dot_do_o_layout_expected	33
 flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template	dqAccumCol	definition	49	dot_do_o_layout_expected	17
-flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template	flash_bwd_dot_do_o_kernel_spec	definition	78	dot_do_o_pre_expected; dot_do_o_expected; dot_do_o_state_expected	4
+flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template	flash_bwd_dot_do_o_kernel_spec	definition	78	dot_do_o_pre_expected; dot_do_o_state_expected; dot_do_o_expected	4
 flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template	flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_In.PdS	definition	347	dq_accum_expected	7
 flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template	flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_In.PdSScale	definition	362	dq_dk_dv_layout_expected	7
 flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template	flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_In.dqScale	definition	374	dq_dk_dv_layout_expected	8
 flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template	flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_In.scale	definition	389	dq_dk_dv_layout_expected	4
-flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template	flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_spec	definition	403	dq_accum_expected; dk_dv_expected; dq_dk_dv_pre_expected	83
+flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template	flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_spec	definition	403	dq_accum_expected; dq_dk_dv_pre_expected; dk_dv_expected	83
 flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template	flash_bwd_convert_dq_kernel_In.scale	definition	635	convert_dq_layout_expected	1
 flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template	flash_bwd_convert_dq_kernel_spec	definition	651	convert_dq_pre_expected; convert_dq_expected	20
 flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template	flash_fwd_kernel_spec	entry input.q[b, i, h, d]	102	forward_layout_expected (tensor, var, layout)	4
@@ -409,7 +409,7 @@ flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template	flash_fwd_sp
 flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template	flash_fwd_splitkv_kernel_spec	entry input.cache_seqlens[b]	501	split_forward_launch_expected (tensor, var)	2
 flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template	flash_fwd_splitkv_kernel_spec	entry input.leftpad_k[b]	509	split_forward_launch_expected (tensor, var)	2
 flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template	flash_fwd_splitkv_kernel_spec	entry input.block_table[b, q]	515	split_forward_launch_expected (tensor, var)	2
-flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template	flash_fwd_splitkv_kernel_spec	entry input.scale_softmax	521	split_forward_layout_expected (tensor, var); split_forward_launch_expected (tensor, var)	4
+flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template	flash_fwd_splitkv_kernel_spec	entry input.scale_softmax	521	split_forward_launch_expected (tensor, var); split_forward_layout_expected (tensor, var)	4
 flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template	flash_fwd_splitkv_kernel_spec	entry input.window_size_left	523	split_forward_launch_expected (tensor); split_forward_layout_expected (var)	2
 flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template	flash_fwd_splitkv_kernel_spec	entry input.window_size_right	525	split_forward_launch_expected (tensor, var)	2
 flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template	flash_fwd_splitkv_kernel_spec	entry input.softcap	527	split_forward_layout_expected (tensor, var)	2
@@ -461,11 +461,11 @@ flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template	flash_fwd_sp
 flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template	attention	definition	31	forward_expected	3
 flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template	attentionScale	definition	41	forward_layout_expected	2
 flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template	_root_.CUDA.flash_attention_2.src.csrc.flash_attn.src.flash.BatchAttn.scale	definition	62	forward_layout_expected	2
-flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template	flash_fwd_kernel_spec	definition	69	forward_pre_expected; forward_expected	40
+flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template	flash_fwd_kernel_spec	definition	69	forward_expected; forward_pre_expected	40
 flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template	flash_fwd_splitkv_kernel_scale	definition	374	forward_layout_expected	22
 flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template	flash_fwd_splitkv_kernel_spec	definition	409	forward_layout_expected	106
 flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template	flash_fwd_splitkv_combine_kernel_In.scale	definition	911	forward_layout_expected	1
-flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template	flash_fwd_splitkv_combine_kernel_spec	definition	927	combine_pre_expected; combine_expected	25
+flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template	flash_fwd_splitkv_combine_kernel_spec	definition	927	combine_expected; combine_pre_expected	25
 flash_attention_3/src/hopper/flash	scores	definition	63	scores_expected	15
 flash_attention_3/src/hopper/flash	dscores	definition	73	dscores_expected	9
 flash_attention_3/src/hopper/flash	visible	definition	82	visible_expected	26
@@ -505,7 +505,7 @@ flash_attention_3/src/hopper/flash_bwd_preprocess_kernel	FlashAttnBwdPreprocess_
 flash_attention_3/src/hopper/flash_bwd_preprocess_kernel	FlashAttnBwdPreprocess_spec	entry NM	165	preprocess_launch_expected (tensor, var)	2
 flash_attention_3/src/hopper/flash_bwd_preprocess_kernel	FlashAttnBwdPreprocess_spec	entry ((shape_O[0] + kBlockM - 1) / kBlockM, s	172	preprocess_launch_expected (grid)	3
 flash_attention_3/src/hopper/flash_bwd_preprocess_kernel	FlashAttnBwdPreprocess_spec	entry (MaxThreadsPerBlock, 1, 1)	173	preprocess_launch_expected (block)	3
-flash_attention_3/src/hopper/flash_bwd_preprocess_kernel	FlashAttnBwdPreprocess_spec	definition	54	preprocess_pre_expected; preprocess_state_expected; preprocess_rows_expected; preprocess_padding_expected	23
+flash_attention_3/src/hopper/flash_bwd_preprocess_kernel	FlashAttnBwdPreprocess_spec	definition	54	preprocess_pre_expected; preprocess_state_expected; preprocess_padding_expected; preprocess_rows_expected	23
 flash_attention_3/src/hopper/flash_bwd_kernel_sm90	FlashAttnBwdSm90_spec	entry input.q[b, i, h, d]	101	gradients_layout_expected (tensor, var, box, swizzle, layout)	9
 flash_attention_3/src/hopper/flash_bwd_kernel_sm90	FlashAttnBwdSm90_spec	entry input.k[b, j, g, d]	107	gradients_layout_expected (tensor, var, box, swizzle, layout)	9
 flash_attention_3/src/hopper/flash_bwd_kernel_sm90	FlashAttnBwdSm90_spec	entry input.v[b, j, g, e]	113	gradients_layout_expected (tensor, var, box, swizzle, layout)	9
@@ -548,7 +548,7 @@ flash_attention_3/src/hopper/flash_bwd_postprocess_kernel	FlashAttnBwdPostproces
 flash_attention_3/src/hopper/flash_bwd_postprocess_kernel	FlashAttnBwdPostprocessConvertdQ_spec	entry D	156	postprocess_launch_expected (tensor, var)	2
 flash_attention_3/src/hopper/flash_bwd_postprocess_kernel	FlashAttnBwdPostprocessConvertdQ_spec	entry ((L + kBlockM - 1) / kBlockM, H, B)	158	postprocess_launch_expected (grid)	3
 flash_attention_3/src/hopper/flash_bwd_postprocess_kernel	FlashAttnBwdPostprocessConvertdQ_spec	entry (MaxThreadsPerBlock, 1, 1)	159	postprocess_launch_expected (block)	3
-flash_attention_3/src/hopper/flash_bwd_postprocess_kernel	FlashAttnBwdPostprocessConvertdQ_spec	definition	42	postprocess_expected; postprocess_pre_expected	15
+flash_attention_3/src/hopper/flash_bwd_postprocess_kernel	FlashAttnBwdPostprocessConvertdQ_spec	definition	42	postprocess_pre_expected; postprocess_expected	15
 AMDGPU/AITER/AttnFwd	spec	entry input.q[b, i, h, d]	80	layout_expected (tensor, var, layout)	4
 AMDGPU/AITER/AttnFwd	spec	entry input.k[b, j, g, d]	83	layout_expected (tensor, var, layout)	4
 AMDGPU/AITER/AttnFwd	spec	entry input.v[b, j, g, d]	86	layout_expected (tensor, var, layout)	4
@@ -613,15 +613,15 @@ flash_attention_3/src/hopper/flash_fwd_combine_kernel	FlashAttnFwdCombine_spec	e
 flash_attention_3/src/hopper/flash_fwd_combine_kernel	FlashAttnFwdCombine_spec	entry B	137	combine_launch_expected (tensor, var)	2
 flash_attention_3/src/hopper/flash_fwd_combine_kernel	FlashAttnFwdCombine_spec	entry H	139	combine_launch_expected (tensor, var)	2
 flash_attention_3/src/hopper/flash_fwd_combine_kernel	FlashAttnFwdCombine_spec	entry Dv	141	combine_launch_expected (tensor, var)	2
-flash_attention_3/src/hopper/flash_fwd_combine_kernel	FlashAttnFwdCombine_spec	conditions	146	combine_launch_expected (holds)	53
+flash_attention_3/src/hopper/flash_fwd_combine_kernel	FlashAttnFwdCombine_spec	conditions	146	combine_launch_expected (holds)	66
 flash_attention_3/src/hopper/flash_fwd_combine_kernel	FlashAttnFwdCombine_spec	entry ((if Varlen then	266	combine_launch_expected (grid)	3
 flash_attention_3/src/hopper/flash_fwd_combine_kernel	FlashAttnFwdCombine_spec	entry (MaxThreadsPerBlock, 1, 1)	275	combine_launch_expected (block)	3
-flash_attention_3/src/hopper/flash_fwd_combine_kernel	FlashAttnFwdCombine_spec	entry state.o[b, i, h, e]	276	combine_layout_expected (tensor, var, layout, scale)	9
+flash_attention_3/src/hopper/flash_fwd_combine_kernel	FlashAttnFwdCombine_spec	entry state.o[b, i, h, e]	276	combine_layout_expected (tensor, var, layout, tolerance, scale)	12
 flash_attention_3/src/hopper/flash_fwd_combine_kernel	FlashAttnFwdCombine_spec	entry state.softmax_lse[b, h, i]	288	combine_layout_expected (tensor, var, layout, tolerance)	10
-flash_attention_3/src/hopper/flash_fwd_combine_kernel	FlashAttnFwdCombine_In.scale	definition	40	combine_magnitude_expected	5
-flash_attention_3/src/hopper/flash_fwd_combine_kernel	FlashAttnFwdCombine_spec	definition	62	combine_pre_expected; combine_expected	25
+flash_attention_3/src/hopper/flash_fwd_combine_kernel	FlashAttnFwdCombine_In.scale	definition	39	combine_magnitude_expected	7
+flash_attention_3/src/hopper/flash_fwd_combine_kernel	FlashAttnFwdCombine_spec	definition	62	combine_expected; combine_pre_expected	27
 flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry input.q[b, i, h, d]	108	forward_layout_expected (tensor, var)	2
-flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry input.qv.entries[b, i, h, e]	117	forward_layout_expected (var, layout)	3
+flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry input.qv.entries[b, i, h, e]	116	forward_layout_expected (tensor, var, layout)	4
 flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry seqlen_q[b]	121	forward_launch_expected (tensor, var)	2
 flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry seqlen_k[b]	128	forward_launch_expected (tensor, var)	2
 flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry seqlen_knew[b]	138	forward_launch_expected (tensor, var)	2
@@ -635,14 +635,14 @@ flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry i
 flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry input.attention_chunk	165	forward_launch_expected (tensor, var)	2
 flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry input.knew[b, r, g, d]	167	forward_layout_expected (tensor, var, layout)	4
 flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry input.vnew[b, r, g, e]	174	forward_layout_expected (tensor, var, layout)	4
-flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry input.rotary_cos.entries[p, c]	182	forward_layout_expected (var, layout)	3
-flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry input.rotary_sin.entries[p, c]	185	forward_layout_expected (var, layout)	3
-flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry input.rotary_interleaved	188	forward_layout_expected (var)	1
-flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry input.rotary_pos.entries[b]	190	forward_layout_expected (var)	1
-flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry state.k[b, j, g, d]	201	forward_layout_expected (tensor, var)	3
-flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry state.v[b, j, g, e]	225	forward_layout_expected (tensor, var)	3
-flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry state.oaccum[b, s, h, i, e]	250	forward_layout_expected (tensor, var, layout)	7
-flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry state.softmax_lseaccum[b, s, h, i]	272	forward_layout_expected (tensor, var, layout, tolerance)	6
+flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry input.rotary_cos.entries[p, c]	181	forward_layout_expected (tensor, var, layout)	4
+flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry input.rotary_sin.entries[p, c]	184	forward_layout_expected (tensor, var, layout)	4
+flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry input.rotary_interleaved	187	forward_layout_expected (tensor, var)	2
+flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry input.rotary_pos.entries[b]	189	forward_layout_expected (tensor, var)	2
+flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry state.k[b, j, g, d]	201	forward_layout_expected (tensor, var)	4
+flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry state.v[b, j, g, e]	225	forward_layout_expected (tensor, var)	4
+flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry state.oaccum[b, s, h, i, e]	250	forward_layout_expected (tensor, var, layout, tolerance, scale)	11
+flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry state.softmax_lseaccum[b, s, h, i]	272	forward_layout_expected (tensor, var, layout, tolerance)	10
 flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry input.keySplit[b, h, i, j]	290	forward_launch_expected (tensor, var)	2
 flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry B	297	forward_launch_expected (tensor, var)	2
 flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry (Hk * G)	299	forward_launch_expected (tensor, var)	2
@@ -652,10 +652,13 @@ flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry D
 flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry Dv	307	forward_launch_expected (tensor, var)	2
 flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry (if input.rotary.isSome then R2 else 0)	309	forward_launch_expected (tensor, var)	2
 flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry input.rotary.isSome	314	forward_launch_expected (tensor, var)	2
-flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	conditions	316	forward_launch_expected (holds)	202
-flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry ((if Varlen then hw_info.sm_count	665	forward_launch_expected (grid)	1
-flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry (MaxThreadsPerBlock, 1, 1)	667	forward_launch_expected (block)	2
-flash_attention_3/src/hopper/flash_fwd_kernel_sm90	keySplitOf	definition	32	forward_launch_expected	2
+flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	conditions	316	forward_launch_expected (holds)	227
+flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry ((if Varlen then hw_info.sm_count	662	forward_launch_expected (grid)	3
+flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry (MaxThreadsPerBlock, 1, 1)	667	forward_launch_expected (block)	3
+flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	entry scheduler.tile_count_semaphore[0]	671	forward_layout_expected (workspace)	1
+flash_attention_3/src/hopper/flash_fwd_kernel_sm90	keySplitOf	definition	32	forward_launch_expected	65
+flash_attention_3/src/hopper/flash_fwd_kernel_sm90	varlenBlocksOf	definition	62	forward_launch_expected	9
+flash_attention_3/src/hopper/flash_fwd_kernel_sm90	FlashAttnFwdSm90_spec	definition	82	forward_pre_expected; forward_state_expected	54
 deepgemm/src/deep_gemm/include/deep_gemm/common/types	NormalIn	field a		gemm_expected; within_expected	
 deepgemm/src/deep_gemm/include/deep_gemm/common/types	NormalIn	field b		gemm_expected; within_expected	
 deepgemm/src/deep_gemm/include/deep_gemm/common/types	MGroupedContiguousIn	field a		gemm_expected; within_expected	
