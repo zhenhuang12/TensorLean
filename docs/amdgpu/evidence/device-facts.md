@@ -1,6 +1,6 @@
 # attn_fwd 证书的三条设备前提
 
-`device target` 是 `opaque`，所以证书不能从定义得到近似指令、矩阵乘法和转置载入的结果。gfx950 的三份 `attn_fwd` 证书以 `Shared.DeviceFacts` 为前提，它含下面三条命题，定义都在 [Accuracy.lean](../../../lean/AMDGPU/Semantics/Accuracy.lean)。实测记录是 [isa-gfx942.json](shared/isa-gfx942.json) 与 [isa-gfx950.json](shared/isa-gfx950.json)，两份的 `failed_cases`、`failed_sections` 和 `failures` 都为空。记录没有写明所用设备的数量。
+`device target` 是 `opaque`，所以证书不能从定义得到近似指令、矩阵乘法和转置载入的结果。gfx950 的三份 `attn_fwd` 证书以 `Shared.DeviceFacts` 为前提，它含下面三条命题。gfx942 的三份（`74faf337`、`09bbc1c2`、`6a31b9f9`）只含 `Approximate` 和 `AlignedDot`。命题的定义都在 [Accuracy.lean](../../../lean/AMDGPU/Semantics/Accuracy.lean)。实测记录是 [isa-gfx942.json](shared/isa-gfx942.json) 与 [isa-gfx950.json](shared/isa-gfx950.json)，两份的 `failed_cases`、`failed_sections` 和 `failures` 都为空。记录没有写明所用设备的数量。
 
 | 前提 | gfx950 | gfx942 | 能否去掉 |
 | --- | --- | --- | --- |
@@ -58,3 +58,7 @@ CDNA4 手册 12.12 节只说把 16 位元素的矩阵转置。11.4 节说明第�
 映射只有 256 项。用例 `ds_read_b64_tr_b16` 在 gfx950 的 512 个 lane 上写入可区分的数据后读回，512 个结果都与模型相同，并记录了每一项的来源（`source_lane_and_item`）。映射不依赖数据，由此测全。这一点依据的是「指令只移动数据」的条文。
 
 gfx942 没有这条指令，它的 `attn_fwd` 用 `DS_READ_B64` 和 `DS_READ2_B64`，其语义由手册给出。FP8 的 gfx950 对象 `a42b7045` 用 `DS_READ_B64_TR_B8`，对应的前提是 `ByteTranspose`，用例 `ds_read_b64_tr_b8` 的 512 个 lane 都与模型相同。
+
+## gfx942 的竞争与故障结论
+
+gfx950 的 `data_race_free`、`fault_free`、`terminates` 和 `frame` 不带设备前提。gfx942 的这四条带 `Shared.DeviceFacts`。gfx942 的代码让 lane `l` 与 `l + 32` 把同一行的 log-sum-exp 写入 LDS 的同一个字，两者按不同次序合并相同的数。手册没有规定多个 NaN 操作数时返回哪一个，所以两者写入相同位的前提是这些数都不是 NaN。`Shared.ldsHolds` 从输入界和这两条前提证明了这一点，最终命题里没有「两值相等」的假设。
