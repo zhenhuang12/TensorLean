@@ -55,7 +55,7 @@ def UnwaitedExpected : Prop := ∀ (Group : Type) (waves : Nat) (P : Plan Group 
       P.target g (env.start + interval + 1) .lds (entry.2 + k) =
         P.view g (env.start + interval + 1) .lds (entry.2 + k)
 
-/-- In the plan that a run determines, a load may cross a barrier if no wave of its workgroup writes the bytes
+/-- In the plan that a run determines, a load into registers may cross a barrier if no wave of its workgroup writes the bytes
 it reads in the next interval. -/
 def LoadCrossesExpected : Prop := ∀ (Group : Type) (waves : Nat) (stores : Stores Group waves)
     (global : Memory) (lds : Group → Memory) (g : Group) (i : Fin waves) (interval : Nat)

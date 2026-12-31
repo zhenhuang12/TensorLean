@@ -145,13 +145,13 @@ theorem check_sound_before (wf : G.Wf) (time : timely G bounds events = true) (o
   unfold checkInterval at each
   simp only [Bool.and_eq_true] at each
   refine ⟨fun i event member covered => ?_, fun interval fixed => ?_, fun interval listed fixed word small => ?_, hold⟩
-  · refine lds_event_safe launch wf time spares size g i hold ?_
+  · refine lds_event_safe launch time spares size g i hold ?_
     have := List.all_eq_true.mp rest event member
     rwa [covered, Bool.not_true, Bool.false_or] at this
   · by_cases listed : interval ∈ tables.storing
     · obtain ⟨⟨⟨sites, -⟩, -⟩, same⟩ := each listed
       rw [fixed, cond_false] at same
-      exact stores_oneWriter wf time (fun _ => rfl) hold sites (canon_sound wf same _)
+      exact stores_oneWriter time (fun _ => rfl) hold sites (canon_sound wf same _)
     · intro i _ entry member
       obtain ⟨op, there, stored⟩ := (mem_ldsStoresIn rfl time).mp member
       have := List.all_eq_true.mp spares _ there
@@ -183,7 +183,7 @@ theorem check_sound_given (wf : G.Wf) (time : timely G bounds events = true) (ok
   · by_cases listed : interval ∈ tables.storing
     · obtain ⟨⟨⟨sites, -⟩, -⟩, same⟩ := each listed
       rw [fixed, cond_true] at same
-      exact stores_oneWriter wf time (fun _ => rfl) before.places sites (swapped_sound wf same known numbers)
+      exact stores_oneWriter time (fun _ => rfl) before.places sites (swapped_sound wf same known numbers)
     · intro i _ entry member
       obtain ⟨op, there, stored⟩ := (mem_ldsStoresIn rfl time).mp member
       have := List.all_eq_true.mp ok.1.1.2 _ there

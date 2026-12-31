@@ -111,10 +111,13 @@ def Terminates : Property := fun s =>
   ∀ m, Machine.Reachable s.program s.start m →
     ∃ m', Machine.Reachable s.program m m' ∧ m'.Finished
 
-/-- Every global store goes to the address of an active `Delta` entry. -/
+/-- Every four bytes of a global store or atomic stay inside one active `Delta` entry. A 4-byte one is
+therefore at the entry's exact address. -/
 def WritesLand : Property := fun s =>
   ∀ m, Machine.Reachable s.program s.start m → ∀ g i, ∀ op ∈ (m.wave g i).outstanding,
-    ∀ entry ∈ op.stores .global, ∃ t, s.launch.Active t ∧ entry.1 = s.launch.deltaAddress t
+    ∀ entry ∈ op.written .global, ∀ part, 4 * part < op.size →
+      ∃ t, s.launch.Active t ∧ s.launch.deltaAddress t ≤ entry.1 + 4 * part ∧
+        entry.1 + min op.size (4 * part + 4) ≤ s.launch.deltaAddress t + 4
 
 /-- No wave does something undefined, the outstanding operations stay inside the launch's memory, and
 every byte outside the active `Delta` entries has its initial value. Words apart from those entries,

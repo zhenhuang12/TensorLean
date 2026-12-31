@@ -121,6 +121,12 @@ def writerTable (layout : Layout) (G : Graph) (events : List Event) : List Site 
 def writerOf (layout : Layout) (G : Graph) (events : List Event) (word : Nat) : Site :=
   (writerTable layout G events).getD word ⟨0, 0, 0, 0, 0⟩
 
+/-- No two stores to LDS have a word in common. -/
+def onceOk : List (Id × List (Nat × Id)) → Bool
+  | [] => true
+  | (offset, data) :: rest => (rest.all fun other => !(offset.beq other.1) ||
+      data.all fun word => other.2.all fun word' => !(word.1.beq word'.1)) && onceOk rest
+
 /-- The facts that are decided for a run with one barrier, where LDS is written before it and read after it. Events on global memory are left. -/
 def checkTrace (layout : Layout) (last : SymPoint) (events : List Event) : Bool :=
   let G := last.regs.graph
@@ -133,6 +139,7 @@ def checkTrace (layout : Layout) (last : SymPoint) (events : List Event) : Bool 
     timely G [settledSize G G.size 0, G.size] events &&
     placesOk G known depth layout.waves places &&
     storesOk G places layout.waves layout.bytes events writer (canon layout.share) 0 &&
+    onceOk stores &&
     listedOk events stores 0 &&
     writersOk places layout.waves words stores writer &&
     events.all (ldsEventSpares [0]) &&

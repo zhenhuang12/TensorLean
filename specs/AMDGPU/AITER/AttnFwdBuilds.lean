@@ -60,6 +60,10 @@ def memSpec (build : Build) (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [Trans
   groupSize := ⟨256, 1, 1⟩
   divisibleBy := build.divisibleBy
 
+/-- `memSpec` for a code object whose code spills to a private segment of `privateBytes` for each work-item. -/
+def privateSpec (build : Build) (privateBytes : ℕ) (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜] : MemSpec :=
+  { build.memSpec 𝕜 with abi := { abi with privateBytes } }
+
 /-- `89051081…` of gfx950 and `6a31b9f9…` of gfx942. -/
 def square : Build := ⟨2, 2, 128, 128, 128, 11863283 / 134217728, true⟩
 
@@ -74,6 +78,11 @@ def sharedHeads : Build := { tiled with keyHeads := 1 }
 /-- The words of `attn_fwd.kd` in `5cb9d681…` and in `8bc8dd85…`. -/
 def tiledDescriptor : List ℕ :=
   [0x0, 0x0, 0xa8, 0x0, 0x10c0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x36, 0xaf031b, 0x3a0, 0xe0008, 0x0]
+
+/-- The words of `attn_fwd.kd` in the code objects of gfx942, `74faf337…` and `09bbc1c2…` with 36 bytes of private
+segment and `6a31b9f9…` with 180. -/
+def privateDescriptor (privateBytes : ℕ) : List ℕ :=
+  [0x0, privateBytes, 0xa8, 0x0, 0x10c0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x3f, 0xaf031f, 0x3a1, 0xe0008, 0x0]
 
 /-! ### Expected statements -/
 
@@ -97,6 +106,29 @@ def TiledDescriptorExpected : Prop :=
 
 def SharedDescriptorExpected : Prop :=
   Abi.ofDescriptor tiledDescriptor 8 32768 = .ok (sharedHeads.memSpec ℝ).abi
+
+/-- The descriptors of gfx942 ask for the launch state of `privateSpec`. -/
+def PrivateDescriptorExpected : Prop :=
+  (∀ build : Build, Abi.ofDescriptor (privateDescriptor 36) 8 32768 = .ok (build.privateSpec 36 ℝ).abi ∧
+    Abi.ofDescriptor (privateDescriptor 180) 8 32768 = .ok (build.privateSpec 180 ℝ).abi) ∧
+  privateDescriptor 180 = descriptor .gfx942 ∧
+  square.privateSpec 180 ℝ = targetMemSpec .gfx942 ℝ
+
+/-- A private segment changes nothing but the launch state: a wave also finds its scratch base in `FLAT_SCRATCH`. The
+launches, the results and the bytes that may be accessed are those of `memSpec`. -/
+def PrivateExpected : Prop :=
+  ∀ (build : Build) (privateBytes : ℕ) (L : Dispatch) (before : Memory),
+    ((build.privateSpec privateBytes ℝ).pre ℝ L before ↔ (build.memSpec ℝ).pre ℝ L before) ∧
+    (build.privateSpec privateBytes ℝ).access ℝ L before = (build.memSpec ℝ).access ℝ L before ∧
+    (∀ after, ((build.privateSpec privateBytes ℝ).post ℝ L before after ↔ (build.memSpec ℝ).post ℝ L before after) ∧
+      ((build.privateSpec privateBytes ℝ).frame ℝ L before after ↔ (build.memSpec ℝ).frame ℝ L before after)) ∧
+    ∀ (firmware : Firmware) (entry : ℕ) (memory : Memory) {waves : ℕ} (start : Machine L.Group waves),
+      L.Starts { abi with privateBytes } firmware entry memory start → L.Starts abi firmware entry memory start
+
+/-- A program that is right for every launch without a private segment is right with one. -/
+def PrivateVerifiedExpected : Prop :=
+  ∀ (build : Build) (privateBytes : ℕ) (target : Target) (program : Program) (entry : ℕ),
+    (build.memSpec ℝ).Verified ℝ target program entry → (build.privateSpec privateBytes ℝ).Verified ℝ target program entry
 
 /-- No entry of the layout lacks an AMDGPU counterpart. -/
 def SupportedExpected : Prop :=
