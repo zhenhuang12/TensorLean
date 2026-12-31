@@ -7,6 +7,15 @@ namespace AMDGPU.Machine
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat} {program : Program}
 
+theorem length_le_count (ops : List Pending) : ops.length ≤ (ops.map Pending.lgkmCount).sum := by
+  induction ops with
+  | nil => exact Nat.le_refl _
+  | cons op ops ih =>
+    have : 1 ≤ op.lgkmCount := by
+      cases op <;> simp only [Pending.lgkmCount] <;> (try split) <;> omega
+    simp only [List.length_cons, List.map_cons, List.sum_cons]
+    omega
+
 theorem issue?_sound {w w' : Wave} (h : issue? program w = some w') : Issue program w w' := by
   unfold issue? at h
   split at h
@@ -21,9 +30,9 @@ theorem issue?_sound {w w' : Wave} (h : issue? program w = some w') : Issue prog
         · rintro count rfl
           simp only [Option.all_some, Bool.and_eq_true, decide_eq_true_eq] at ready
           exact ready.1
-        · rintro rfl
-          simp only [Bool.not_true, Bool.false_or, Bool.and_eq_true, List.isEmpty_iff] at ready
-          exact ready.2
+        · rintro count rfl
+          simp only [Option.all_some, Bool.and_eq_true, decide_eq_true_eq] at ready
+          exact (length_le_count _).trans ready.2
       · cases h
     · cases h; exact .barrier running fetch ‹_›
     · split at h
@@ -50,8 +59,9 @@ theorem act?_sound {m m' : Machine Group waves} {agent : Agent Group waves}
     split at h
     · rename_i op after found
       split at h
-      · cases h
-        refine .completeLgkm g i ?_ (m.allows_coherent g _)
+      · rename_i first
+        cases h
+        refine .completeLgkm g i ?_ first (m.allows_coherent g _)
         rw [← found, List.take_append_drop]
       · cases h
     · cases h

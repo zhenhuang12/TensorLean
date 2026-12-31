@@ -18,7 +18,7 @@ theorem Inv.no_fault (V : P.Valid program access start path) {interval n}
   have move := V.moves g i _ (running_lt V w running)
   have status := w.status
   rw [running] at status
-  have sub := subset_outstanding w.vm w.lgkm
+  have sub := subset_outstanding w.vm w.lgkm.sublist
   have quiet : ∀ {instr : Instr},
       (∀ op ∈ (path.point g i (n g i)).vm ++ (path.point g i (n g i)).lgkm,
         op.hazard instr = false) →
@@ -83,7 +83,7 @@ theorem Inv.progress (V : P.Valid program access start path) {interval n}
     | cons op rest => exact ⟨_, .completeVm g i hv (m.allows_coherent g op)⟩
     | nil =>
       cases hl : (m.wave g i).lgkm with
-      | cons op rest => exact ⟨_, .completeLgkm g i (before := []) hl (m.allows_coherent g op)⟩
+      | cons op rest => exact ⟨_, .completeLgkm g i (before := []) hl (.inr (by simp)) (m.allows_coherent g op)⟩
       | nil => simp [Wave.outstanding, hv, hl] at some
   simp only [Machine.Finished, not_forall] at unfinished
   obtain ⟨g, i, unfinished⟩ := unfinished
@@ -106,7 +106,7 @@ theorem Inv.progress (V : P.Valid program access start path) {interval n}
       by_cases idle : (m.wave g j).outstanding = []
       · refine ⟨_, .issue g j (.wait running fetch ((w.effect_eq running clear).trans effect) ?_)⟩
         have := List.append_eq_nil_iff.mp idle
-        exact ⟨by simp [this.1], fun _ => this.2⟩
+        exact ⟨by simp [this.1], by simp [this.2]⟩
       · exact drain g j idle
     | barrier _ fetch effect =>
       rw [← status.1] at fetch

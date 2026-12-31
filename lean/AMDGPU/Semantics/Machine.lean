@@ -4,8 +4,12 @@ import AMDGPU.Semantics.Wave
 Interleaved execution of a grid of workgroups. Every wave issues in program order.
 
 * Outstanding vector memory, loads and stores alike, leaves `VM_CNT` in issue order (CDNA4 ISA,
-  section 4.4). LDS and scalar memory complete in any order. The ISA orders LDS operations of one
-  wave, so this admits more than the hardware does.
+  section 4.4). LDS operations of a wave complete in issue order, scalar loads in any order, and
+  the two kinds in any order relative to each other (same section).
+* `LGKM_CNT` counts 1 for an LDS operation and a load of one dword, and 2 for a longer scalar load.
+  Section 4.4 decrements it for each returned dword, section 8.3 when the instruction completes and
+  says that partial results return at different times. A longer load may therefore still be
+  outstanding with a count of 1, so a wait for `n` may pass when at most `n` operations are left.
 * Completion order is not visibility order. L2 channels have separate request queues and L1 caches
   are not coherent between compute units (LLVM AMDGPU usage, memory model GFX942). A loaded byte is
   therefore any value of `Machine.Visible`: the current one, a store that has not completed, or, in
@@ -51,9 +55,10 @@ def Wave.enqueue (w : Wave) (queue : Queue) (op : Pending) : Wave :=
   | .vm => { w with vm := w.vm ++ [op] }
   | .lgkm => { w with lgkm := w.lgkm ++ [op] }
 
-/-- Whether the outstanding operations satisfy a wait. -/
-def Wave.waited (w : Wave) (vm : Option Nat) (lgkm : Bool) : Prop :=
-  (∀ count, vm = some count → w.vm.length ≤ count) ∧ (lgkm = true → w.lgkm = [])
+/-- Whether the outstanding operations may satisfy a wait. -/
+def Wave.waited (w : Wave) (vm lgkm : Option Nat) : Prop :=
+  (∀ count, vm = some count → w.vm.length ≤ count) ∧
+    ∀ count, lgkm = some count → w.lgkm.length ≤ count
 
 /-- The L1 cache a load goes through. -/
 inductive Cache | scalar | vector
@@ -195,7 +200,9 @@ inductive Step (program : Program) (m : Machine Group waves) : Machine Group wav
       (allowed : m.Allows g op result) :
       Step program m (m.complete g i op { m.wave g i with vm := rest } result)
   | completeLgkm (g : Group) (i : Fin waves) {before op after result}
-      (member : (m.wave g i).lgkm = before ++ op :: after) (allowed : m.Allows g op result) :
+      (member : (m.wave g i).lgkm = before ++ op :: after)
+      (first : op.cache = .scalar ∨ ∀ old ∈ before, old.cache = .scalar)
+      (allowed : m.Allows g op result) :
       Step program m (m.complete g i op { m.wave g i with lgkm := before ++ after } result)
   /-- A barrier opens when every wave of the workgroup that has not ended has reached it. -/
   | release (g : Group) (waiting : ∃ i, (m.wave g i).status = .barrier)

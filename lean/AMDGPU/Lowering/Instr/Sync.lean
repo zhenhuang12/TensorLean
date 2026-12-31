@@ -41,7 +41,7 @@ theorem drain {program : Program} {start : Machine Group waves} (g : Group) (i :
         cases lgkm : (m.wave g i).lgkm with
         | nil => simp [Wave.outstanding, vm, lgkm] at length
         | cons op rest =>
-          refine ⟨_, .completeLgkm g i (before := []) lgkm (m.allows_coherent g op), ?_, ?_, ?_,
+          refine ⟨_, .completeLgkm g i (before := []) lgkm (.inr (by simp)) (m.allows_coherent g op), ?_, ?_, ?_,
             fun h j => complete_other m op _ _⟩
           · simp only [Wave.outstanding, vm, lgkm, List.nil_append, List.length_cons] at length
             simpa [complete_wave, Wave.outstanding, vm] using length
@@ -61,7 +61,8 @@ theorem warp_sync_expected : WarpSyncExpected Group waves := by
       cases effect
       have vm : (m.wave g i).vm = [] :=
         List.eq_nil_of_length_eq_zero (Nat.le_zero.mp (waited.1 0 rfl))
-      exact ⟨by simp [Wave.outstanding, vm, waited.2 rfl], rfl⟩
+      exact ⟨by simp [Wave.outstanding, vm,
+        List.eq_nil_of_length_eq_zero (Nat.le_zero.mp (waited.2 0 rfl))], rfl⟩
     | regs _ fetch' effect | memory _ fetch' effect | barrier _ fetch' effect
     | exit _ fetch' effect =>
       cases fetch.symm.trans fetch'
@@ -71,7 +72,7 @@ theorem warp_sync_expected : WarpSyncExpected Group waves := by
     have fetch₁ : program (m₁.wave g i).pc = some (waitAll, size) := by rw [pc]; exact fetch
     have step := Machine.Step.issue (program := program) g i
       (Machine.Issue.wait (status.trans running) fetch₁ rfl
-        ⟨fun count _ => by simp [empty.1], fun _ => empty.2⟩)
+        ⟨fun count _ => by simp [empty.1], fun count _ => by simp [empty.2]⟩)
     refine ⟨_, reachable₁.step step, ?_, ?_, ?_, fun h j other => ?_⟩
     · rw [setWave_wave]; exact idle
     · rw [setWave_wave]; exact congrArg (· + size) pc
@@ -91,7 +92,7 @@ theorem wait_group_expected : WaitGroupExpected Group waves := by
       cases fetch.symm.trans fetch'
       cases effect
   · rintro ⟨few, rfl⟩
-    refine .wait running fetch rfl ⟨fun other same => ?_, fun impossible => by cases impossible⟩
+    refine .wait running fetch rfl ⟨fun other same => ?_, fun _ impossible => by simp at impossible⟩
     cases same
     exact few
   · cases step with
@@ -113,7 +114,7 @@ theorem wait_group_expected : WaitGroupExpected Group waves := by
         rw [complete_wave]
         exact .inr (.inr ⟨_, head⟩)
       · exact .inl (by rw [complete_other _ _ _ _ same])
-    | completeLgkm h j member allowed =>
+    | completeLgkm h j member first allowed =>
       by_cases same : (g, i) = (h, j)
       · cases same
         rw [complete_wave]
@@ -151,7 +152,7 @@ theorem barrier_expected : BarrierExpected Group waves := by
         exact ⟨rfl, fun moved => absurd waiting moved⟩
       · rw [complete_other _ _ _ _ same]
         exact ⟨rfl, fun moved => absurd waiting moved⟩
-    | completeLgkm h j member allowed =>
+    | completeLgkm h j member first allowed =>
       by_cases same : (g, i) = (h, j)
       · cases same
         rw [complete_wave]
@@ -217,7 +218,7 @@ theorem return_expected : ReturnExpected Group waves := by
       cases same
       rw [empty.1] at head
       cases head
-    | completeLgkm h j member allowed =>
+    | completeLgkm h j member first allowed =>
       refine complete_other _ _ _ _ fun same => ?_
       cases same
       rw [empty.2] at member

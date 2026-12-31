@@ -50,7 +50,8 @@ def Agent.Acts (program : Program) (m m' : Machine Group waves) : Agent Group wa
   | .vm g i => ∃ op rest result, (m.wave g i).vm = op :: rest ∧ m.Allows g op result ∧
       m' = m.complete g i op { m.wave g i with vm := rest } result
   | .lgkm g i position => ∃ before op after result, before.length = position ∧
-      (m.wave g i).lgkm = before ++ op :: after ∧ m.Allows g op result ∧
+      (m.wave g i).lgkm = before ++ op :: after ∧
+      (op.cache = .scalar ∨ ∀ old ∈ before, old.cache = .scalar) ∧ m.Allows g op result ∧
       m' = m.complete g i op { m.wave g i with lgkm := before ++ after } result
   | .barrier g => (∃ i, (m.wave g i).status = .barrier) ∧
       (∀ i, (m.wave g i).status ≠ .running) ∧
@@ -91,7 +92,13 @@ def Stuck (program : Program) (access : Access) (m : Machine Group waves) : Prop
 
 /-! ### Schedules -/
 
-/-- The effect of issuing the current instruction, if the wave can issue it. -/
+/-- What an outstanding operation adds to `LGKM_CNT` when nothing of it has returned. -/
+def _root_.AMDGPU.Pending.lgkmCount : Pending → Nat
+  | .sload _ addresses => if addresses.length ≤ 1 then 1 else 2
+  | _ => 1
+
+/-- The effect of issuing the current instruction, if the wave can issue it. Longer scalar
+loads count twice here, so a wait passes only where every reading of the manual lets it. -/
 def issue? (program : Program) (w : Wave) : Option Wave :=
   match w.status, program w.pc with
   | .running, some (instr, size) =>
@@ -99,7 +106,7 @@ def issue? (program : Program) (w : Wave) : Option Wave :=
     | .regs writes pc => some { w with regs := w.regs.setAll writes, pc := pc }
     | .memory queue op => some { w.enqueue queue op with pc := w.pc + size }
     | .wait vm lgkm =>
-      if vm.all (w.vm.length ≤ ·) && (!lgkm || w.lgkm.isEmpty) then
+      if vm.all (w.vm.length ≤ ·) && lgkm.all ((w.lgkm.map Pending.lgkmCount).sum ≤ ·) then
         some { w with pc := w.pc + size }
       else none
     | .barrier => some { w with pc := w.pc + size, status := .barrier }
@@ -108,7 +115,7 @@ def issue? (program : Program) (w : Wave) : Option Wave :=
   | _, _ => none
 
 /-- The step of one agent on coherent memory. LDS operations complete in issue order and only
-scalar loads overtake, so every schedule is an execution the ISA allows. -/
+scalar loads overtake. -/
 def act? (program : Program) (m : Machine Group waves) :
     Agent Group waves → Option (Machine Group waves)
   | .issue g i => (issue? program (m.wave g i)).map (m.setWave g i)
@@ -120,7 +127,7 @@ def act? (program : Program) (m : Machine Group waves) :
     let queue := (m.wave g i).lgkm
     match queue.drop position with
     | op :: after =>
-      if op.space = .global ∨ ∀ old ∈ queue.take position, old.space = .global then
+      if op.cache = .scalar ∨ ∀ old ∈ queue.take position, old.cache = .scalar then
         some (m.complete g i op { m.wave g i with lgkm := queue.take position ++ after }
           (m.coherent g op))
       else none

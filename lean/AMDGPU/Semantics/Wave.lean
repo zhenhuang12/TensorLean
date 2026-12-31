@@ -283,7 +283,8 @@ inductive Effect where
   /-- Write registers and continue at `pc`. -/
   | regs (writes : List RegWrite) (pc : Nat)
   | memory (queue : Queue) (op : Pending)
-  | wait (vm : Option Nat) (lgkm : Bool)
+  /-- Wait until the counters are at most the given values. -/
+  | wait (vm lgkm : Option Nat)
   | barrier
   | exit
   | fault
@@ -308,7 +309,7 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
   | .branch offset => .regs [] (next + offset).toNat
   | .endpgm => .exit
   | .barrier => .barrier
-  | .waitcnt vm lgkm => .wait vm lgkm
+  | .waitcnt vm lgkm => .wait vm (if lgkm then some 0 else none)
   | .smov dst src => .regs [.s dst (r.ssrc src)] next
   | .smov64 dst src => .regs (writeS64 dst (r.ssrc64 src)) next
   | .sop2 op dst a b =>
@@ -372,9 +373,7 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
     .memory .lgkm (.vload .lds dst r.exec
       [Vector.ofFn fun lane => some ((r.vgpr addr)[lane].toNat + offset)])
   | .cbranch cond offset => .regs [] (if cond.eval r then (next + offset).toNat else next)
-  -- Section 4.4 returns LDS operations in order, but the machine completes them in any order. A
-  -- positive count then says nothing about a particular operation, so the wait promises nothing.
-  | .waitLgkm _ => .wait none false
+  | .waitLgkm count => .wait none (some count)
   | .sop64 op dst a b =>
     let value := op.eval (r.ssrc64 a) (r.ssrc64 b)
     .regs (writeS64 dst value ++ [.scc (value != 0)]) next

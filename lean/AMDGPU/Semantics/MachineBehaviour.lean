@@ -162,7 +162,7 @@ theorem locality_expected : LocalityExpected := by
     exact ⟨fun h other => Function.update_of_ne other .., fun h j other =>
       complete_other _ _ _ _ other⟩
   | lgkm g i position =>
-    obtain ⟨before, op, after, result, -, -, -, rfl⟩ := acts
+    obtain ⟨before, op, after, result, -, -, -, -, rfl⟩ := acts
     exact ⟨fun h other => Function.update_of_ne other .., fun h j other =>
       complete_other _ _ _ _ other⟩
   | barrier g =>
@@ -192,7 +192,7 @@ theorem stale_expected : StaleExpected := by
         exact .inr ⟨i, rfl, op, by rw [head]; rfl, writes⟩
       · exact .inl (.inr ⟨old.symm, fun h => own h.2⟩)
     | lgkm h i position =>
-      obtain ⟨before, op, after, result, length, split, -, rfl⟩ := acts
+      obtain ⟨before, op, after, result, length, split, -, -, rfl⟩ := acts
       by_cases own : g = h ∧ op.WritesAt .global byte
       · obtain ⟨rfl, writes⟩ := own
         exact .inr ⟨i, rfl, op, by rw [split]; simp [← length], writes⟩
@@ -250,16 +250,16 @@ theorem agent_expected : AgentExpected := by
     cases step with
     | issue g i issue => exact ⟨.issue g i, _, issue, rfl⟩
     | completeVm g i head allowed => exact ⟨.vm g i, _, _, _, head, allowed, rfl⟩
-    | completeLgkm g i split allowed =>
-      exact ⟨.lgkm g i _, _, _, _, _, rfl, split, allowed, rfl⟩
+    | completeLgkm g i split first allowed =>
+      exact ⟨.lgkm g i _, _, _, _, _, rfl, split, first, allowed, rfl⟩
     | release g waiting stopped => exact ⟨.barrier g, waiting, stopped, rfl⟩
   · rintro ⟨agent, acts⟩
     cases agent with
     | issue g i => obtain ⟨_, issue, rfl⟩ := acts; exact .issue g i issue
     | vm g i => obtain ⟨_, _, _, head, allowed, rfl⟩ := acts; exact .completeVm g i head allowed
     | lgkm g i position =>
-      obtain ⟨_, _, _, _, -, split, allowed, rfl⟩ := acts
-      exact .completeLgkm g i split allowed
+      obtain ⟨_, _, _, _, -, split, first, allowed, rfl⟩ := acts
+      exact .completeLgkm g i split first allowed
     | barrier g => obtain ⟨waiting, stopped, rfl⟩ := acts; exact .release g waiting stopped
 
 theorem Reachable.cases_head {a b : Machine Group waves} (h : Reachable program a b) :
@@ -286,7 +286,7 @@ theorem no_stuck_expected : NoStuckExpected := by
     · cases queue : (m.wave g i).lgkm with
       | nil => rfl
       | cons op rest =>
-        exact absurd (.completeLgkm g i (before := []) queue (m.allows_coherent g op)) (stopped _)
+        exact absurd (.completeLgkm g i (before := []) queue (.inr (by simp)) (m.allows_coherent g op)) (stopped _)
   have halted : ∀ g i, (m.wave g i).status ≠ .running := by
     intro g i running
     cases fetch : program (m.wave g i).pc with
@@ -297,8 +297,9 @@ theorem no_stuck_expected : NoStuckExpected := by
       | regs => exact stopped _ (.issue g i (.regs running fetch effect))
       | memory => exact stopped _ (.issue g i (.memory running fetch effect))
       | wait =>
-        refine stopped _ (.issue g i (.wait running fetch effect ⟨?_, fun _ => (idle g i).2⟩))
-        simp [(idle g i).1]
+        refine stopped _ (.issue g i (.wait running fetch effect ⟨?_, ?_⟩))
+        · simp [(idle g i).1]
+        · simp [(idle g i).2]
       | barrier => exact stopped _ (.issue g i (.barrier running fetch effect))
       | exit =>
         exact stopped _ (.issue g i (.exit running fetch effect (by

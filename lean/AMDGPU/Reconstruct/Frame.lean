@@ -123,7 +123,7 @@ theorem frame_expected : FrameExpected := by
       cases step with
       | issue | release => exact ih
       | completeVm g i head chosen => exact landed (by simp [Wave.outstanding, head]) chosen
-      | completeLgkm g i split chosen => exact landed (by simp [Wave.outstanding, split]) chosen
+      | completeLgkm g i split _ chosen => exact landed (by simp [Wave.outstanding, split]) chosen
   obtain ⟨last, later, done⟩ := correct.finishes .start
   refine ⟨fun byte denied => ⟨(keeps m reachable).1 byte denied, ?_⟩, (keeps m reachable).2⟩
   rw [← correct.result last later done]
