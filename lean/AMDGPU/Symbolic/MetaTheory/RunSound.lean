@@ -228,8 +228,8 @@ theorem launch_describes {env : Env} (known : List (SReg × Word))
       scc := rfl } holds
 
 /-- A table made from a list of entries holds instructions of a program that has them. -/
-theorem Code.of_entries (entries : List (Option (Instr × Nat))) :
-    (Code.ofEntries entries).Of fun pc => (entries[pc]?).join := by
+theorem Code.get_entries (entries : List (Option (Instr × Nat))) (pc : Nat) :
+    (Code.ofEntries entries).get pc = entries[pc]? := by
   have get : ∀ (list : List (Option (Instr × Nat))) (code : Code) (pc : Nat),
       (list.foldl Code.push code).get pc =
         if pc < code.size then code.get pc else list[pc - code.size]? := by
@@ -263,9 +263,13 @@ theorem Code.of_entries (entries : List (Option (Instr × Nat))) :
         · subst last; simp
         · have : pc - code.size = (pc - (code.size + 1)) + 1 := by omega
           simp [lt, show ¬pc < code.size + 1 by omega, this]
+  rw [Code.ofEntries, get]
+  simp
+
+theorem Code.of_entries (entries : List (Option (Instr × Nat))) :
+    (Code.ofEntries entries).Of fun pc => (entries[pc]?).join := by
   intro pc entry found
-  rw [Code.ofEntries, get] at found
-  have entry : entries[pc]? = some (some entry) := by simpa using found
-  simp [entry]
+  rw [Code.get_entries] at found
+  simp [found]
 
 end AMDGPU.Symbolic
