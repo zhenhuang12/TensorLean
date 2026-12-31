@@ -14,7 +14,7 @@ def LaneOp.rounds : LaneOp → Bool
   | .fadd _ | .fmul _ | .ffma _ => true
   | .bin _ | .reverse | .eq | .slt | .nonzero | .select | .wide .. | .carry _ => false
   | .madSigned _ | .addCarry .. | .firstOne | .narrow _ => false
-  | .neg _ | .mad _ | .vcmp _ | .scmp _ | .divScaled _ => false
+  | .divide _ | .neg _ | .mad _ | .vcmp _ | .scmp _ | .divScaled _ => false
   | .vop2 (.cvtPkBf16 _) => true
   | .vop1 _ | .vop2 _ | .vop3 _ | .sop2 _ => false
   | .fop2 _ .max | .fop2 _ .min | .fop3 _ .max3 | .fop1 _ .cvtF32F16 => false

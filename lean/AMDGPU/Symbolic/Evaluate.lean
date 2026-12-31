@@ -59,6 +59,7 @@ deriving instance ToExpr for BinOp
 deriving instance ToExpr for WideOp
 deriving instance ToExpr for MadPart
 deriving instance ToExpr for MathOp
+deriving instance ToExpr for DivOp
 deriving instance ToExpr for LaneOp
 deriving instance ToExpr for Op
 deriving instance ToExpr for Node

@@ -44,6 +44,11 @@ inductive MathOp
   | quotient
   deriving DecidableEq, Repr
 
+/-- Integer division, towards zero for signed operands. The step never adds one. `Term.readDivision` puts
+it in place of the shifts that the compiler emits. -/
+inductive DivOp | quotient | remainder
+  deriving DecidableEq, Repr
+
 /-- Operations that act on each lane alone. From `vop1` on they are instruction operations without
 a form of their own here. -/
 inductive LaneOp where
@@ -97,6 +102,8 @@ inductive LaneOp where
   | divFmas (target : AMDGPU.Target)
   | divFixup (target : AMDGPU.Target)
   | math (target : AMDGPU.Target) (op : MathOp)
+  /-- Division of signed integers. -/
+  | divide (op : DivOp)
   deriving DecidableEq, Repr
 
 inductive Op where
@@ -230,6 +237,10 @@ def quotientSequence (target : AMDGPU.Target) (x y : Word) : Word :=
   let rest := F32.fma target (F32.negate target scaledY) refined scaledX
   F32.divFixup target (F32.divFmas target (F32.divScale target x y x).2 rest reciprocal refined) y x
 
+def DivOp.eval : DivOp → Word → Word → Word
+  | .quotient => BitVec.sdiv
+  | .remainder => BitVec.srem
+
 def MathOp.eval (target : AMDGPU.Target) : MathOp → List Word → Word
   | .exp, [x] => ApproxOp.exp.eval target (F32.mul target log2eCode x)
   | .log2, [x] => log2Sequence target x
@@ -273,6 +284,7 @@ def LaneOp.eval : LaneOp → List Word → Word
   | .divFmas target, [s, a, b, c] => F32.divFmas target (s != 0) a b c
   | .divFixup target, [a, b, c] => F32.divFixup target a b c
   | .math target op, args => op.eval target args
+  | .divide op, [a, b] => op.eval a b
   | _, _ => 0
 
 def maskOf (low high : Word) : Lanes Bool :=

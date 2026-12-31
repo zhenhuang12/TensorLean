@@ -438,7 +438,7 @@ theorem LaneOp.exact_of_not_rounds {op : LaneOp} (exact : op.rounds = false) (ar
   | .bin _, _ | .reverse, _ | .eq, _ | .slt, _ | .nonzero, _ | .select, _ | .wide .., _
   | .mad _, _ | .madSigned _, _ | .addCarry .., _ | .firstOne, _ | .narrow _, _ | .vop1 _, _
   | .vop2 _, _ | .vop3 _, _ | .sop2 _, _ | .carry _, _ | .fop3 .., _ | .vcmp _, _ | .scmp _, _
-  | .divScale _, _ | .divScaled _, _ | .divFmas _, _ | .divFixup _, _ | .fop2 _ .min, _
+  | .divide _, _ | .divScale _, _ | .divScaled _, _ | .divFmas _, _ | .divFixup _, _ | .fop2 _ .min, _
   | .fop1 _ .floor, _ | .fop1 _ .ceil, _ | .fop1 _ .trunc, _ | .fop1 _ .rndne, _
   | .fop1 _ .cvtI32F32, _ | .fop1 _ .cvtU32F32, _ | .fop1 _ .cvtF16F32, _
   | .fop1 _ .cvtF32F16, _ => cases h

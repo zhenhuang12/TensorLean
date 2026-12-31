@@ -90,6 +90,9 @@ def toInt? (reader : Reader) : Term → Option Int
         reader.check 32 (x - y)
     | .sar => (a.toInt? .signed).bind fun x => (b.toInt? .unsigned).bind fun n =>
         reader.check 32 (x / 2 ^ (n.toNat % 32))
+  | .app2 (.lanes (.divide op)) a b =>
+    (a.toInt? .signed).bind fun x => (b.toInt? .signed).bind fun y =>
+      reader.check 32 (match op with | .quotient => x.tdiv y | .remainder => x.tmod y)
   | .app2 (.lanes .eq) a b =>
     (a.toInt? .unsigned).bind fun x => (b.toInt? .unsigned).bind fun y =>
       some (if x = y then 1 else 0)
@@ -113,6 +116,8 @@ def toInt (reader : Reader) : Term → Int
     | .xor => ((a.toInt .unsigned).toNat ^^^ (b.toInt .unsigned).toNat : Nat)
     | .sub => a.toInt reader - b.toInt reader
     | .sar => a.toInt .signed / 2 ^ ((b.toInt .unsigned).toNat % 32)
+  | .app2 (.lanes (.divide .quotient)) a b => (a.toInt .signed).tdiv (b.toInt .signed)
+  | .app2 (.lanes (.divide .remainder)) a b => (a.toInt .signed).tmod (b.toInt .signed)
   | .app2 (.lanes .eq) a b => if a.toInt .unsigned = b.toInt .unsigned then 1 else 0
   | .app2 (.lanes .slt) a b => if a.toInt .signed < b.toInt .signed then 1 else 0
   | .app1 (.lanes .nonzero) a => if a.toInt .unsigned = 0 then 0 else 1
@@ -142,6 +147,10 @@ def noWrap (reader : Reader) : Term → Prop
         reader.Fits 32 (a.toInt env value lane reader - b.toInt env value lane reader)
     | .sar => a.noWrap .signed ∧ b.noWrap .unsigned ∧ reader.Fits 32
         (a.toInt env value lane .signed / 2 ^ ((b.toInt env value lane .unsigned).toNat % 32))
+  | .app2 (.lanes (.divide op)) a b => a.noWrap .signed ∧ b.noWrap .signed ∧ reader.Fits 32
+      (match op with
+        | .quotient => (a.toInt env value lane .signed).tdiv (b.toInt env value lane .signed)
+        | .remainder => (a.toInt env value lane .signed).tmod (b.toInt env value lane .signed))
   | .app2 (.lanes .eq) a b => a.noWrap .unsigned ∧ b.noWrap .unsigned
   | .app2 (.lanes .slt) a b => a.noWrap .signed ∧ b.noWrap .signed
   | .app1 (.lanes .nonzero) a => a.noWrap .unsigned
@@ -192,6 +201,15 @@ theorem ofInt_sar {width : Nat} (bits : BitVec width) (n : Nat) :
   have := Int.shiftRight_eq_div_pow bits.toInt n
   push_cast at this
   rw [← this, ← BitVec.toInt_sshiftRight, BitVec.ofInt_toInt]
+
+theorem ofInt_sdiv {width : Nat} (a b : BitVec width) :
+    a.sdiv b = BitVec.ofInt width (a.toInt.tdiv b.toInt) := by
+  rw [← BitVec.ofInt_toInt (x := a.sdiv b), BitVec.toInt_sdiv]
+  exact BitVec.eq_of_toInt_eq (by simp [BitVec.toInt_ofInt])
+
+theorem ofInt_srem {width : Nat} (a b : BitVec width) :
+    a.srem b = BitVec.ofInt width (a.toInt.tmod b.toInt) := by
+  rw [← BitVec.ofInt_toInt (x := a.srem b), BitVec.toInt_srem]
 
 theorem pair_halves (bits : BitVec 64) : pair (half false bits) (half true bits) = bits := by
   apply BitVec.eq_of_getLsbD_eq
@@ -257,6 +275,15 @@ theorem toInt?_eval {reader : Reader} {term : Term} {r : Int}
       · rw [back (iha hx), back (ihb hy), sub_eq_add_neg, BitVec.ofInt_add, BitVec.ofInt_neg,
           ← BitVec.sub_eq_add_neg]
       · rw [read_unsigned (ihb hy), ofInt_sar, ← iha hx]; rfl
+    · rename_i op
+      obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨y, hy, h⟩ := Option.bind_eq_some_iff.mp h
+      refine read_of_check (by decide) ?_ h
+      simp only [Term.eval, Op.eval, LaneOp.eval, List.map]
+      rw [← iha hx, ← ihb hy]
+      cases op
+      · exact (ofInt_sdiv _ _)
+      · exact (ofInt_srem _ _)
     · obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.mp h
       obtain ⟨y, hy, h⟩ := Option.bind_eq_some_iff.mp h
       cases h
@@ -311,6 +338,9 @@ theorem toInt?_of_noWrap {reader : Reader} {term : Term} (h : term.noWrap env va
     · rename_i op
       cases op <;> obtain ⟨ha, hb, fits⟩ := h <;>
         simp [toInt?, toInt, iha ha, ihb hb, Reader.check, fits]
+    · rename_i op
+      obtain ⟨ha, hb, fits⟩ := h
+      cases op <;> simp_all [toInt?, toInt, iha ha, ihb hb, Reader.check]
     · simp [toInt?, toInt, iha h.1, ihb h.2]
     · simp [toInt?, toInt, iha h.1, ihb h.2]
     · unfold toInt? toInt
