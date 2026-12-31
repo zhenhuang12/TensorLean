@@ -5,6 +5,7 @@ import AMDGPU.Lowering.FloatFormat
 import AMDGPU.Lowering.Instr.Access
 import AMDGPU.Lowering.Instr.Among
 import AMDGPU.Lowering.Instr.ArithmeticRows
+import AMDGPU.Lowering.Instr.AsyncCopy
 import AMDGPU.Lowering.Instr.BitRows
 import AMDGPU.Lowering.Instr.Bulk
 import AMDGPU.Lowering.Instr.Collective

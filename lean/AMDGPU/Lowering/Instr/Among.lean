@@ -133,6 +133,7 @@ structure Completed (program : Program) (g : Group) (i : Fin waves) (own : Space
   regs : rest.regs = (start.wave g i).regs
   same : OwnSame own g start at'
   allowed : at'.Allows g op result
+  lands : at'.Step program (at'.complete g i op rest result)
   after : (at'.complete g i op rest result).Reachable program m
   kept : (m.wave g i).regs = ((at'.complete g i op rest result).wave g i).regs
   same' : OwnSame own g (at'.complete g i op rest result) m
@@ -169,13 +170,14 @@ theorem Among.one {start m : Machine Group waves} {count : Nat} {op : Pending} (
         obtain ⟨op', rest, result, head, allowed, rfl⟩ := acts
         simp only [Wave.outstanding, head, List.cons_append, List.cons.injEq, List.append_eq_nil_iff] at one
         obtain ⟨rfl, rfl, empty⟩ := one
-        refine .inr ⟨?_, ?_, ?_, m, _, result, reached, by rw [before], kept, allowed, .start, rfl, .refl _⟩
+        refine .inr ⟨?_, ?_, ?_, m, _, result, reached, by rw [before], kept, allowed,
+          .completeVm g i head allowed, .start, rfl, .refl _⟩
         · rw [complete_wave]; exact (congrArg Wave.status before).trans running
         · rw [complete_wave, ← before]
         · rw [complete_wave]; simp [Wave.outstanding, empty]
       | lgkm h j position =>
         cases serves
-        obtain ⟨earlier, op', later, result, -, member, -, allowed, rfl⟩ := acts
+        obtain ⟨earlier, op', later, result, -, member, first, allowed, rfl⟩ := acts
         have length := congrArg List.length one
         simp only [Wave.outstanding, member, List.length_append, List.length_cons, List.length_nil] at length
         have none₁ : (m.wave g i).vm = [] := List.eq_nil_of_length_eq_zero (by omega)
@@ -184,7 +186,8 @@ theorem Among.one {start m : Machine Group waves} {count : Nat} {op : Pending} (
         subst none₂ none₃
         simp only [Wave.outstanding, none₁, member, List.nil_append, List.cons.injEq, and_true] at one
         subst one
-        refine .inr ⟨?_, ?_, ?_, m, _, result, reached, by rw [before], kept, allowed, .start, rfl, .refl _⟩
+        refine .inr ⟨?_, ?_, ?_, m, _, result, reached, by rw [before], kept, allowed,
+          .completeLgkm g i member first allowed, .start, rfl, .refl _⟩
         · rw [complete_wave]; exact (congrArg Wave.status before).trans running
         · rw [complete_wave, ← before]
         · rw [complete_wave]; simp [Wave.outstanding, none₁]
@@ -375,6 +378,7 @@ theorem Reaches.memory {start : Machine Group waves} {pc stop : Nat} {instr : In
                   rw [done.same space byte inside, setWave_memory]
                   exact (quiet before).2 space byte inside
                 allowed := done.allowed
+                lands := done.lands
                 after := done.after.step (.issue g i issue')
                 kept := by rw [setWave_wave]; exact done.kept
                 same' := fun space byte inside => by
@@ -442,5 +446,64 @@ theorem Reaches.loop {top branch stop turn : Nat} {state : Nat → Machine Group
     refine (body (n + 1) start rests holds).append fun mid _ rests' next => ?_
     obtain ⟨instr, size, fetch, effect, holds'⟩ := next
     exact (Reaches.regs rests' fetch effect).weaken fun m _ _ after => holds' m after
+
+/-! ### Code at any place -/
+
+theorem Placed.split {first second : List Instr} : ∀ {pc stop : Nat}, Placed program pc (first ++ second) stop →
+    ∃ middle, Placed program pc first middle ∧ Placed program middle second stop := by
+  induction first with
+  | nil => exact fun placed => ⟨_, .nil _, placed⟩
+  | cons instr first ih =>
+    intro pc stop placed
+    cases placed with
+    | cons fetch rest =>
+      obtain ⟨middle, left, right⟩ := ih rest
+      exact ⟨middle, .cons fetch left, right⟩
+
+theorem Performs.append {first second : List Instr} {start : Machine Group waves}
+    {between post : Machine Group waves → Prop} (left : Performs program g i own first start between)
+    (right : ∀ mid, start.Reachable program mid → between mid → Performs program g i own second mid post) :
+    Performs program g i own (first ++ second) start post := by
+  intro pc stop placed rests
+  obtain ⟨middle, placed₁, placed₂⟩ := Placed.split placed
+  rw [List.length_append]
+  exact (left pc middle placed₁ rests).append fun mid reached rests' holds =>
+    right mid reached holds middle stop placed₂ rests'
+
+theorem Performs.weaken {code : List Instr} {start : Machine Group waves} {post post' : Machine Group waves → Prop}
+    (performs : Performs program g i own code start post)
+    (weaker : ∀ m, start.Reachable program m → post m → post' m) : Performs program g i own code start post' :=
+  fun pc stop placed rests => (performs pc stop placed rests).weaken fun m reached _ => weaker m reached
+
+theorem Performs.run {code : List Instr} {start : Machine Group waves} {r' : Regs}
+    (run : Run code (start.wave g i).regs r') :
+    Performs program g i own code start (After program g i own start r') :=
+  fun _ _ placed rests => Reaches.run run placed rests rfl
+
+theorem Performs.memory {start : Machine Group waves} {instr : Instr} {queue : Queue} {op : Pending}
+    (effect : ∀ next, instr.effect (start.wave g i).regs next = .memory queue op) :
+    Performs program g i own [instr, waitAll] start fun m =>
+      ∃ at' rest result, Completed program g i own op start m at' rest result :=
+  fun _ _ placed rests => Reaches.memory rests placed effect
+
+/-- Code for each item in turn. `state done` holds after the items `done`. -/
+theorem Performs.each {Item : Type} (items : List Item) (code : Item → List Instr)
+    (state : List Item → Machine Group waves → Prop) (start : Machine Group waves) (holds : state [] start)
+    (turn : ∀ done item rest, items = done ++ item :: rest → ∀ m, start.Reachable program m → state done m →
+      Performs program g i own (code item) m (state (done ++ [item]))) :
+    Performs program g i own (items.flatMap code) start (state items) := by
+  suffices rest : ∀ (rest done : List Item), items = done ++ rest → ∀ m, start.Reachable program m → state done m →
+      Performs program g i own (rest.flatMap code) m (state items) from rest items [] rfl start .start holds
+  intro rest
+  induction rest with
+  | nil =>
+    intro done split m _ holds pc stop placed rests
+    cases placed
+    exact .stay rests (by rw [split, List.append_nil]; exact holds)
+  | cons item rest ih =>
+    intro done split m reached holds
+    rw [List.flatMap_cons]
+    refine (turn done item rest split m reached holds).append fun mid reached' holds' => ?_
+    exact ih (done ++ [item]) (by rw [split]; simp) mid (reached.trans reached') holds'
 
 end AMDGPU.Lowering.Rows

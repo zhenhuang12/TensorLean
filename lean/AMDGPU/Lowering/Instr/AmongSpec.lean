@@ -63,4 +63,10 @@ structure Reaches (program : Program) (g : Group) (i : Fin waves) (own : Space �
   continues : ∀ issued m, Among program g i own start issued m → issued < count →
     ∃ m', Among program g i own m 1 m'
 
+/-- Wherever `code` is placed, a wave that is about to run it comes to its end, and `post` holds there. -/
+def Performs (program : Program) (g : Group) (i : Fin waves) (own : Space → Nat → Prop) (code : List Instr)
+    (start : Machine Group waves) (post : Machine Group waves → Prop) : Prop :=
+  ∀ pc stop, Placed program pc code stop → Rests g i pc start →
+    Reaches program g i own start code.length stop post
+
 end AMDGPU.Lowering.Rows
