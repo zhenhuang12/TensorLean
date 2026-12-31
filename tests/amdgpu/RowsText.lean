@@ -8,6 +8,7 @@ import AMDGPU.Lowering.Instr.EncodableSpec
 import AMDGPU.Lowering.Instr.GuardLoopSpec
 import AMDGPU.Lowering.Instr.HalfOrderSpec
 import AMDGPU.Lowering.Instr.MagnitudeRowsSpec
+import AMDGPU.Lowering.Instr.PairRowsSpec
 import AMDGPU.Lowering.Instr.PollSpec
 import AMDGPU.Lowering.Instr.QuadBitsSpec
 import AMDGPU.Lowering.Instr.QuadHighSpec
@@ -296,6 +297,7 @@ def printFloats (target : Target) : IO Unit := do
       for element in [Element.f16, .bf16] do
         halves s!"setp_{elementName element}_{suffix}" element (compare.halfCode unordered)
         halves s!"setp_{elementName element}x2_{suffix}" element (compare.packedCode unordered)
+      printCode target s!"setp_f32x2_{suffix}" (compare.pairCode unordered) 4
   for most in [false, true] do
     let name := if most then "max" else "min"
     double s!"{name}_f64" (doubleExtreme most)
@@ -350,6 +352,10 @@ def printConversions (target : Target) : IO Unit := do
   printValue target "minabs_f32" (Placement.instrs { sources := [a, b], predicates := [], dst := 54, masks := [], temp := 64, maskTemp := 36 }
     smallerMagnitude)
   printCode target "minabs_f64" smallerDouble 4
+  let pairOperations := operations.map (fun (name, op) => (s!"unary_{name}_f32x2_f32x2", PairOp.unary op)) ++
+    [("div_f32x2", .div), ("minabs_f32x2", .smallerMagnitude), ("min_f32x2", .binary .min), ("max_f32x2", .binary .max)]
+  for (name, op) in pairOperations do
+    printValue target name (pairRow (op.code target 64 36) 54 72 [.vgpr 40, .vgpr 42] [.vgpr 41, .vgpr 43])
   printValue target "packbytes" (packBytes target 54 64 a b)
   printValue target "unpackbytes" (unpackBytes target 54 64 40)
   printCode target "unpackbytes_e5m2" unpackShortFloats 1

@@ -187,6 +187,13 @@ def check_float(name, words, results):
     for (a, b, c), code in zip(operands, found, strict=True):
         p, q = decode(base, a), decode(base, b)
         if operation in ("min", "max"):
+            if (
+                kind == "f32x2"
+            ):  # `v_min_f32` and `v_max_f32`: any zero, and NaN operands are left open.
+                choose = min if operation == "min" else max
+                if "nan" not in (p[0], q[0]) and order(decode(base, code)) != choose(order(p), order(q)):  # fmt: skip
+                    return False
+                continue
             if p[0] == "nan" or q[0] == "nan":
                 expected = b if p[0] == "nan" else a
             else:
@@ -297,7 +304,7 @@ def saturated_byte(target, value):
 
 def check_conversion(target, name, words, results):
     operation, *form = name.split("_")
-    two = operation == "byte" and form[1] == "64" or operation == "minabs" and form == ["f64"]  # fmt: skip
+    two = operation == "byte" and form[1] == "64" or operation == "minabs" and form == ["f64"] or form[-1:] == ["f32x2"]  # fmt: skip
     if any(word != OLD for word in results[2 if two else 1 : 4]):
         return False
     result = results[0]
@@ -353,7 +360,7 @@ def check_conversion(target, name, words, results):
     # Division, and the rows with one operand.
     source, target_kind = (form[0], form[0]) if operation == "div" else form[1:]
     base, kind = source.removesuffix("x2"), target_kind.removesuffix("x2")
-    found = elements(target_kind, [result] + [0] * 5)
+    found = elements(target_kind, results[:2] + [0] * 4)
     for (a, b, _), (code, *_) in zip(elements(source, words), found, strict=True):
         x = decode(base, a)
         if operation == "div":

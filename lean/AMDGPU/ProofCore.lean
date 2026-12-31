@@ -42,6 +42,7 @@ import AMDGPU.Lowering.Instr.Move
 import AMDGPU.Lowering.Instr.Narrow
 import AMDGPU.Lowering.Instr.Ops
 import AMDGPU.Lowering.Instr.OpsProof
+import AMDGPU.Lowering.Instr.PairRows
 import AMDGPU.Lowering.Instr.Phase
 import AMDGPU.Lowering.Instr.Poll
 import AMDGPU.Lowering.Instr.PredicateRows
@@ -71,6 +72,7 @@ import AMDGPU.Lowering.Instr.UnaryRows
 import AMDGPU.Lowering.Instr.VoteRows
 import AMDGPU.Lowering.Instr.Walk
 import AMDGPU.Lowering.Instr.WarpProduct
+import AMDGPU.Lowering.Instr.WarpProductHalf
 import AMDGPU.Lowering.Instr.WarpWords
 import AMDGPU.Lowering.Launch
 import AMDGPU.Lowering.Lower
