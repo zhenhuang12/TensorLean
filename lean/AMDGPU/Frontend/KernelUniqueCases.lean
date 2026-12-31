@@ -1,4 +1,5 @@
 import AMDGPU.Frontend.KernelBytesCases
+import AMDGPU.Frontend.KernelSpec
 
 /-! The bytes of a file determine the kernel that the statement describes. -/
 
@@ -307,5 +308,16 @@ theorem kernel_unique_expected : KernelUniqueExpected := by
 theorem readers_agree_expected : ReadersAgreeExpected :=
   fun _ meets _ _ _ _ own other =>
     kernel_unique_expected _ _ _ _ (kernel_expected _ _ _ own) (meets _ _ _ other)
+
+theorem wrong_readers_expected : WrongReadersExpected := by
+  have changed : ((Captures.bwdPreprocess950.kernel "_bwd_preprocess").map fun k =>
+      wrongKernels.all fun change => decide (change k ≠ k)) = .ok true := by decide +kernel
+  intro change member meets
+  cases read : Captures.bwdPreprocess950.kernel "_bwd_preprocess" with
+  | error => rw [read] at changed; cases changed
+  | ok k =>
+    rw [read] at changed
+    have differs := List.all_eq_true.1 (Except.ok.inj changed) change member
+    exact of_decide_eq_true differs (readers_agree_expected _ meets _ _ _ _ read (by rw [read]; rfl))
 
 end AMDGPU.Frontend

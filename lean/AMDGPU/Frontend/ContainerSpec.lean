@@ -92,8 +92,8 @@ structure OneKernel where
 def oneKernels : List OneKernel :=
   [⟨Captures.bwdPreprocess950, 0x1080, 0x1500, 0x1728⟩, ⟨Captures.bwdPreprocess942, 0x1040, 0x1588, 0x17b0⟩]
 
-/-- Byte of a section header. The sections are 2 `.dynsym`, 6 `.rodata`, 7 `.text`, 12 `.debug_abbrev`,
-13 `.debug_info`, 18 `.comment`, 20 `.shstrtab`. -/
+/-- Byte of a section header. The sections are 2 `.dynsym`, 5 `.dynstr`, 6 `.rodata`, 7 `.text`, 12 `.debug_abbrev`,
+13 `.debug_info`, 18 `.comment`, 19 `.symtab`, 20 `.shstrtab`. -/
 def OneKernel.header (p : OneKernel) (index : Nat) : Nat := p.headers + 64 * index
 
 /-- Byte of a program header: 2 maps the code, 4 is the dynamic table, 7 the note. -/
@@ -113,7 +113,12 @@ def WrongSectionsExpected : Prop :=
     containerMessage p.file (p.header 7 + 16) 8 0x1900 =
       some s!"byte {p.header 7}: section .text: no segment holds address 6400" ∧
     containerMessage p.file (p.header 7 + 24) 8 0x804 =
-      some s!"byte {p.header 7}: section and segment of .text differ"
+      some s!"byte {p.header 7}: section and segment of .text differ" ∧
+    -- `.dynstr` reaches into `.rodata`, and `.comment` has an address
+    containerMessage p.file (p.header 5 + 32) 8 0x40 =
+      some s!"byte {p.header 6}: section .rodata overlaps or is out of order" ∧
+    containerMessage p.file (p.header 18 + 16) 8 1 =
+      some s!"byte {p.header 18}: section .comment has an address and is not loaded"
 
 /-- The name of `.comment`, in the file at `.shstrtab` plus 189, becomes that of a section for relocations
 or for variables with initial values. -/
@@ -173,10 +178,18 @@ def WrongSymbolsExpected : Prop :=
     containerMessage p.file 1660 1 0x12 = some
       "byte 1656: symbol _bwd_preprocess.kd of type 2, binding 1 and visibility 0 in .rodata" ∧
     containerMessage p.file 1656 4 (p.file.field 1632 4) =
-      some "byte 1656: repeated symbol _bwd_preprocess"
+      some "byte 1656: repeated symbol _bwd_preprocess" ∧
+    containerMessage p.file 1662 2 7 = some
+      "byte 1656: symbol _bwd_preprocess.kd of type 1, binding 1 and visibility 0 in .text" ∧
+    -- the names from another section, a first entry that is not empty, and a name without its first letter
+    containerMessage p.file (p.header 2 + 40) 4 1 =
+      some s!"byte {p.header 2}: the names of .dynsym are not in .dynstr" ∧
+    containerMessage p.file 1608 8 1 = some "byte 1608: first entry of .dynsym is 1, expected 0" ∧
+    containerMessage p.file 1632 4 (p.file.field 1632 4 + 1) =
+      some "byte 1632: symbol bwd_preprocess without bwd_preprocess.kd"
 
 /-- `.symtab` has the kernel as its symbol 6 and the descriptor as 7. A size, an address and a name that
-differ from `.dynsym`. -/
+differ from `.dynsym`, and the local symbol 5 made global. -/
 def WrongStaticExpected : Prop :=
   ∀ p ∈ oneKernels,
     let entry := p.symtab + 24 * 6
@@ -185,27 +198,38 @@ def WrongStaticExpected : Prop :=
     containerMessage p.file (entry + 8) 8 0x1900 = some
       s!"byte {entry}: symbol _bwd_preprocess differs from its entry at byte 1632" ∧
     containerMessage p.file entry 4 (p.file.field (entry + 24) 4) =
-      some "byte 1632: 0 symbols _bwd_preprocess in .symtab"
+      some "byte 1632: 0 symbols _bwd_preprocess in .symtab" ∧
+    containerMessage (p.file.patch (p.header 19 + 44) 4 5) (entry - 24 + 4) 1 0x10 =
+      some s!"byte {entry - 24}: symbol _DYNAMIC is not in .dynsym"
 
-/-- The variable's section 11 with bytes in the file, or elsewhere. -/
+/-- The variable's section 11 with bytes in the file, or elsewhere, the variable's symbol 5 hidden or in
+`.rodata`, and the first kernel, symbol 1, with 4 bytes of the second. `.dynsym` is at 0x890. -/
 def WrongGlobalsExpected : Prop :=
   ∀ p ∈ twoKernels,
     let bss := p.headers + 64 * 11
     containerMessage p.file (bss + 4) 4 1 =
       some s!"byte {bss}: section .bss of type 1 with flags 3" ∧
     containerMessage p.file (bss + 16) 8 (p.bss + 1) =
-      some s!"byte {bss}: no segment has the zero bytes of .bss"
+      some s!"byte {bss}: no segment has the zero bytes of .bss" ∧
+    containerMessage p.file (0x890 + 24 * 5 + 5) 1 2 = some s!"byte 2312: symbol {
+      p.variable_} of type 1, binding 1 and visibility 2 in .bss" ∧
+    containerMessage p.file (0x890 + 24 * 5 + 6) 2 6 = some s!"byte 2312: symbol {
+      p.variable_} of type 1, binding 1 and visibility 0 in .rodata" ∧
+    containerMessage p.file (0x890 + 24 + 16) 8 0x104 =
+      some s!"byte 2264: symbols {flushCache} and {p.second} overlap"
 
 /-- A kernel `name` of `size` bytes and its descriptor, as the entries of a symbol table from byte `entry` on. -/
 def pairOf (name : String) (address size descriptor entry : Nat) : List Symbol :=
   [⟨name, 2, 1, 3, 7, address, size, entry⟩, ⟨name ++ ".kd", 1, 1, 0, 6, descriptor, 64, entry + 24⟩]
 
 /-- What is said of the symbols of two kernels `f` and `g`: they may not overlap, also if one has no size, and
-each has a descriptor and each descriptor a kernel. -/
+each has a descriptor and each descriptor a kernel. The code of `f` ends where `g` begins, that of `g` with
+the section. -/
 def WrongPairsExpected : Prop :=
   let f := pairOf "f" 0x1000 0x100 0x700 24
   let g := pairOf "g" 0x1100 0 0x740 72
   File.requireSymbolsApart (f ++ g) = .ok () ∧ File.checkPairs (f ++ g) = .ok () ∧
+  File.codeEnd (f ++ g) 7 0x1000 0x2000 = 0x1100 ∧ File.codeEnd (f ++ g) 7 0x1100 0x2000 = 0x2000 ∧
   errorOf (File.requireSymbolsApart (pairOf "f" 0x1000 0x104 0x700 24 ++ g)) =
     some "byte 72: symbols f and g overlap" ∧
   errorOf (File.requireSymbolsApart (pairOf "f" 0x1100 0 0x700 24 ++ g)) =
