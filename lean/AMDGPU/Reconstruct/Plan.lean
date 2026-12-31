@@ -1,12 +1,12 @@
 import AMDGPU.Reconstruct.Commute
+import AMDGPU.Reconstruct.Sums
 import AMDGPU.Reconstruct.Waits
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
-import Mathlib.Data.Fintype.BigOperators
 
 /-!
 A plan describes one program run wave by wave, each in program order with loads completing at
 once. It fixes the memory every barrier interval starts with and which wave owns each written
-byte. Waves may end early or be absent from the launch. `Plan.Valid` lists the checks. `AMDGPU.Reconstruct.Schedule` proves that they determine
+byte. Waves may end early or be absent from the launch. Several waves may add to one word atomically. `Plan.Valid` lists the checks. `AMDGPU.Reconstruct.Schedule` proves that they determine
 every interleaved execution.
 -/
 
@@ -20,6 +20,8 @@ structure Plan (Group : Type) (waves : Nat) where
   /-- The only wave that writes a byte. Bytes without an owner may be read by any wave. -/
   globalOwner : Nat → Option (Group × Fin waves)
   ldsOwner : Group → Nat → Nat → Option (Fin waves)
+  /-- Global words, by address, that any wave may update with one kind of atomic operation. -/
+  globalSum : Nat → Option Rmw := fun _ => none
 
 /-- A wave between two instructions, with every load already in its registers. -/
 structure Point where
@@ -54,6 +56,11 @@ def Free (g : Group) (interval : Nat) : Space → Nat → Prop
   | .global, byte => P.globalOwner byte = none
   | .lds, byte => P.ldsOwner g interval byte = none
 
+/-- A byte outside the accumulated words. -/
+def Plain : Space → Nat → Prop
+  | .global, byte => P.globalSum (byte / 4 * 4) = none
+  | .lds, _ => True
+
 /-- Reads see bytes no wave writes in this interval. Writes are owned and leave the planned value. -/
 structure OpValid (access : Access) (g : Group) (i : Fin waves) (interval : Nat) (op : Pending) :
     Prop where
@@ -63,6 +70,8 @@ structure OpValid (access : Access) (g : Group) (i : Fin waves) (interval : Nat)
   stores : ∀ space, ∀ entry ∈ op.stores space, ∀ k < 4,
     P.Owned g i interval space (entry.1 + k) ∧
     P.target g interval space (entry.1 + k) = wordByte entry.2 k
+  /-- Atomic operations have their own rule, `Next.update`. -/
+  plain : op.atomic = none := by rfl
 
 /-- Stores the wave has issued to a memory. LDS stores count from the last barrier on. -/
 def _root_.AMDGPU.Point.stored (x : Point) : Space → List Pending
@@ -77,7 +86,7 @@ def Readable (g : Group) (i : Fin waves) (x : Point) (op : Pending) (space : Spa
   (P.Free g x.interval space byte ∧
     P.target g x.interval space byte = P.view g x.interval space byte) ∨
   (op.cache = .vector ∧ P.Owned g i x.interval space byte ∧
-    ∃ store ∈ x.stored space, store ∉ x.vm ++ x.lgkm ∧ store.WritesAt space byte)
+    ∃ store ∈ x.stored space, store ∉ x.vm ++ x.lgkm ∧ store.StoresAt space byte)
 
 /-- Issue an operation. Every byte it may load has its planned value already. -/
 def push (g : Group) (x : Point) (queue : Queue) (op : Pending) (next : Nat) : Point :=
@@ -129,9 +138,17 @@ inductive Next (program : Program) (access : Access) (g : Group) (i : Fin waves)
       (fetch : program x.pc = some (instr, size))
       (clear : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false)
       (effect : instr.effect x.regs (x.pc + size) = .memory queue op)
-      (allowed : op.Allowed access) (load : ∀ space, op.stores space = [])
+      (allowed : op.Allowed access) (load : ∀ space, op.written space = [])
       (reads : ∀ entry ∈ op.reads, ∀ k < 4, P.Readable g i x op entry.1 (entry.2 + k)) :
       Next program access g i x (P.push g x queue op (x.pc + size))
+  /-- An atomic operation adds to accumulated words. -/
+  | update {instr size queue kind writes} (active : x.finished = false)
+      (fetch : program x.pc = some (instr, size))
+      (clear : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false)
+      (effect : instr.effect x.regs (x.pc + size) = .memory queue (.rmw .global kind writes))
+      (allowed : (Pending.rmw .global kind writes).Allowed access)
+      (sums : ∀ entry ∈ writes, P.globalSum entry.1 = some kind) :
+      Next program access g i x (P.push g x queue (.rmw .global kind writes) (x.pc + size))
   | wait {instr size vm lgkm} (active : x.finished = false)
       (fetch : program x.pc = some (instr, size))
       (clear : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false)
@@ -184,8 +201,17 @@ structure Valid (program : Program) (access : Access) (start : Machine Group wav
   barriers : ∀ g i, (path.point g i (path.length g i)).interval ≤ path.barriers g
   /-- Nothing was overwritten before launch. -/
   stale_start : ∀ cache g byte value, ¬start.stale cache g byte value := by exact fun _ _ _ _ h => h
+  /-- Accumulated words are only updated. -/
+  sums_apart : ∀ g i, ∀ op ∈ (path.point g i (path.length g i)).issued, ∀ byte,
+    op.ReadsAt .global byte ∨ op.StoresAt .global byte → P.Plain .global byte := by
+      exact fun _ _ _ _ _ _ => rfl
+  /-- An accumulated word ends with the operands of every wave added to its launch value. -/
+  sums : ∀ [Fintype Group] word kind, word % 4 = 0 → P.globalSum word = some kind →
+    P.globalEnd.read word = (∑ g, ∑ i, contributions word
+      (path.point g i (path.length g i)).issued).foldl kind.eval (P.globalStart.read word) := by
+        intro _ _ _ _ sum; cases sum
   /-- Bytes that change are written. -/
-  global_covered : ∀ byte, P.globalEnd byte = P.globalStart byte ∨
+  global_covered : ∀ byte, P.Plain .global byte → P.globalEnd byte = P.globalStart byte ∨
     ∃ g i, Covers (path.point g i (path.length g i)).issued .global byte
   /-- An LDS byte that changes in an interval is written by a wave before it leaves the interval,
   through the barrier or by ending. -/

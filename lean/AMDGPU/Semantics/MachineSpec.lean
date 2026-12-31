@@ -78,18 +78,17 @@ def StaleExpected : Prop :=
     ∀ agent : Agent Group waves, agent.Acts program m m' →
       ∀ value, value = m.global byte ∨ m.stale .vector g byte value →
         (value = m'.global byte ∨ m'.stale .vector g byte value) ∨
-          ∃ i, agent.Completes m g i fun op => op.WritesAt .global byte
+          ∃ i, agent.Completes m g i fun op => op.StoresAt .global byte
 
 /-- Once a workgroup has completed a store to a byte, its vector loads return the byte in memory or
 that of a store still outstanding. -/
 def OwnStoreExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (m : Machine Group waves) (g : Group)
     (i : Fin waves) (op : Pending) (rest : Wave) (result : Completion) (byte : Nat),
-    op.WritesAt .global byte →
+    op.StoresAt .global byte →
     let m' := m.complete g i op rest result
     ∀ value, m'.Visible g .vector .global byte value → value = m'.global byte ∨
-      ∃ h j, ∃ store ∈ (m'.wave h j).outstanding, ∃ entry ∈ store.stores .global,
-        ∃ k < 4, byte = entry.1 + k ∧ value = wordByte entry.2 k
+      ∃ h j, ∃ op ∈ (m'.wave h j).outstanding, op.Early .global byte value
 
 /-- A store is visible before it completes, to every workgroup in global memory and to its own in
 LDS. LDS has no cache, so its other visible value is the current one. -/
@@ -102,8 +101,7 @@ def EarlyExpected : Prop :=
 def LdsVisibleExpected : Prop :=
   ∀ (Group : Type) (waves : Nat) (m : Machine Group waves) (g : Group)
     (cache : Cache) (byte : Nat) (value : BitVec 8), m.Visible g cache .lds byte value →
-    value = m.lds g byte ∨ ∃ i, ∃ op ∈ (m.wave g i).outstanding, ∃ entry ∈ op.stores .lds,
-      ∃ k < 4, byte = entry.1 + k ∧ value = wordByte entry.2 k
+    value = m.lds g byte ∨ ∃ i, ∃ op ∈ (m.wave g i).outstanding, op.Early .lds byte value
 
 /-- Two lanes of one store that write one address may leave either value. -/
 def LaneOrderExpected : Prop :=
@@ -113,6 +111,13 @@ def LaneOrderExpected : Prop :=
     ∃ first second : Completion, m.Allows g op first ∧ m.Allows g op second ∧
       (m.global.writes (first.order .global)).read address = a ∧
       (m.global.writes (second.order .global)).read address = b
+
+/-- Atomics of one kind may complete in either order. -/
+def AtomicOrderExpected : Prop :=
+  ∀ (kind : Rmw) (memory : Memory) (a b : List (Nat × Word)),
+    (∀ entry ∈ a ++ b, entry.1 % 4 = 0) → ∀ word, word % 4 = 0 →
+    ((memory.updates kind a).updates kind b).read word =
+      ((memory.updates kind b).updates kind a).read word
 
 /-! ### PtxSem/Semantics/Structured/Fairness.lean, Structured/GridStep.lean
 
@@ -163,8 +168,7 @@ def ConflictExpected : Prop :=
     (start m : Machine Group waves), (∀ m, Reachable program start m → ¬m.Race) →
     Reachable program start m → ∀ g i h j, (g, i) ≠ (h, j) → ∀ a b,
       Upcoming program (m.wave g i) a → Upcoming program (m.wave h j) b →
-      ∀ space byte, (space = .lds → g = h) → a.WritesAt space byte →
-        ¬(b.WritesAt space byte ∨ b.ReadsAt space byte)
+      ∀ space byte, (space = .lds → g = h) → ¬a.Conflicts b space byte
 
 /-! ### Waves without active lanes and partial waves
 
@@ -191,6 +195,6 @@ def ExecZeroExpected : Prop :=
   ∀ (instr : Instr) (r : Regs) (next : Nat) queue op, (∀ lane : Fin 64, r.exec[lane] = false) →
     instr.effect r next = .memory queue op →
     (∃ dst addresses, op = .sload dst addresses) ∨
-      op.reads = [] ∧ ∀ space, op.stores space = []
+      op.reads = [] ∧ ∀ space, op.written space = []
 
 end AMDGPU.Machine

@@ -1,22 +1,9 @@
 import AMDGPU.Reconstruct.FrameSpec
-import AMDGPU.Semantics.MachineBehaviour
+import AMDGPU.Reconstruct.Sums
 
 /-! The footprint and frame of a correct launch. -/
 
 namespace AMDGPU
-
-theorem Memory.write_outside (memory : Memory) (address : Nat) (value : Word) (byte : Nat)
-    (outside : ¬(address ≤ byte ∧ byte < address + 4)) :
-    memory.write address value byte = memory byte := ite_eq_right outside
-
-theorem Memory.writes_outside (memory : Memory) (list : List (Nat × Word)) (byte : Nat)
-    (outside : ∀ entry ∈ list, ¬(entry.1 ≤ byte ∧ byte < entry.1 + 4)) :
-    memory.writes list byte = memory byte := by
-  induction list generalizing memory with
-  | nil => rfl
-  | cons entry list ih =>
-    exact (ih _ fun e member => outside e (by simp [member])).trans
-      (memory.write_outside _ _ _ (outside entry (by simp)))
 
 namespace Machine
 
@@ -78,19 +65,25 @@ theorem footprint_expected : FootprintExpected := by
   | step before step ih => exact step.allowed (correct.no_fault _ before) ih
 
 omit [DecidableEq Group] in
-/-- A completed store changes only the words it stores. -/
+/-- A completed operation changes only the words it writes. -/
 theorem Allows.frame {m : Machine Group waves} {g : Group} {op : Pending} {result : Completion}
     (chosen : m.Allows g op result) (allowed : op.Allowed access) (memory : Memory) (byte : Nat) :
-    (¬access.writable byte → memory.writes (result.order .global) byte = memory byte) ∧
-      (access.ldsBytes ≤ byte → memory.writes (result.order .lds) byte = memory byte) := by
+    (¬access.writable byte → op.land memory (result.order .global) byte = memory byte) ∧
+      (access.ldsBytes ≤ byte → op.land memory (result.order .lds) byte = memory byte) := by
+  have apart : ∀ space, (∀ entry ∈ op.written space, ¬(entry.1 ≤ byte ∧ byte < entry.1 + 4)) →
+      op.land memory (result.order space) byte = memory byte := by
+    intro space outside
+    have inside := fun entry (member : entry ∈ result.order space) =>
+      outside entry ((chosen.order space).subset member)
+    cases op with
+    | rmw => exact Memory.updates_apart _ _ _ _ inside
+    | _ => exact Memory.writes_apart _ _ _ inside
   constructor
-  · intro denied
-    refine memory.writes_outside _ _ fun entry member ⟨low, high⟩ => denied ?_
-    have := (allowed.2.1 entry ((chosen.order _).subset member)).2 (byte - entry.1) (by omega)
+  · refine fun denied => apart _ fun entry member ⟨low, high⟩ => denied ?_
+    have := (allowed.2.1 entry member).2 (byte - entry.1) (by omega)
     rwa [Nat.add_sub_cancel' low] at this
-  · intro past
-    refine memory.writes_outside _ _ fun entry member ⟨low, high⟩ => ?_
-    have := (allowed.2.2 entry ((chosen.order _).subset member)).2
+  · refine fun past => apart _ fun entry member ⟨low, high⟩ => ?_
+    have := (allowed.2.2 entry member).2
     omega
 
 theorem frame_expected : FrameExpected := by

@@ -187,13 +187,13 @@ theorem stale_expected : StaleExpected := by
     | barrier => obtain ⟨-, -, rfl⟩ := acts; exact .inl old
     | vm h i =>
       obtain ⟨op, rest, result, head, -, rfl⟩ := acts
-      by_cases own : g = h ∧ op.WritesAt .global byte
+      by_cases own : g = h ∧ op.StoresAt .global byte
       · obtain ⟨rfl, writes⟩ := own
         exact .inr ⟨i, rfl, op, by rw [head]; rfl, writes⟩
       · exact .inl (.inr ⟨old.symm, fun h => own h.2⟩)
     | lgkm h i position =>
       obtain ⟨before, op, after, result, length, split, -, -, rfl⟩ := acts
-      by_cases own : g = h ∧ op.WritesAt .global byte
+      by_cases own : g = h ∧ op.StoresAt .global byte
       · obtain ⟨rfl, writes⟩ := own
         exact .inr ⟨i, rfl, op, by rw [split]; simp [← length], writes⟩
       · exact .inl (.inr ⟨old.symm, fun h => own h.2⟩)
@@ -207,7 +207,7 @@ theorem own_store_expected : OwnStoreExpected := by
 
 theorem early_expected : EarlyExpected :=
   fun _ _ _ _ h i _ op shared issued entry stored k small _ =>
-    .inr (.inr ⟨h, i, shared, op, issued, entry, stored, k, small, rfl, rfl⟩)
+    .inr (.inr ⟨h, i, shared, op, issued, .inl ⟨entry, stored, k, small, rfl, rfl⟩⟩)
 
 theorem lds_visible_expected : LdsVisibleExpected := by
   rintro _ _ m g cache byte value (now | ⟨global, -⟩ | ⟨h, i, shared, early⟩)
@@ -235,7 +235,7 @@ theorem _root_.AMDGPU.Memory.read_write (memory : Memory) (address : Nat) (value
 
 theorem lane_order_expected : LaneOrderExpected := by
   intro Group waves m g address a b
-  refine ⟨⟨fun _ _ => m.global, fun space => (Pending.store .global [(address, b), (address, a)]).stores space⟩,
+  refine ⟨⟨fun _ _ => m.global, fun space => (Pending.store .global [(address, b), (address, a)]).written space⟩,
     m.coherent g _, ⟨fun _ _ _ => .inl rfl, fun space => ?_⟩, m.allows_coherent g _, ?_, ?_⟩
   · cases space
     · exact List.Perm.swap ..
@@ -400,13 +400,13 @@ theorem Upcoming.issue {m : Machine Group waves} {g i op}
 
 theorem conflict_expected : ConflictExpected := by
   intro Group _ waves program start m free reachable g i h j different a b nextA nextB space byte
-    shared writes conflict
+    shared conflict
   obtain ⟨first, toFirst, issuedA, keepA⟩ := nextA.issue
   rw [← keepA h j different.symm] at nextB
   obtain ⟨second, toSecond, issuedB, keepB⟩ := nextB.issue
   rw [← keepB g i different] at issuedA
   exact free second ((reachable.trans toFirst).trans toSecond)
-    ⟨g, i, h, j, different, a, issuedA, b, issuedB, space, byte, shared, writes, conflict⟩
+    ⟨g, i, h, j, different, a, issuedA, b, issuedB, space, byte, shared, conflict⟩
 
 theorem setAll_lane (r : Regs) (writes : List RegWrite) (lane : Fin 64)
     (inactive : ∀ dst mask value, .v dst mask value ∈ writes → mask[lane] = false) (v : VReg) :
@@ -479,7 +479,7 @@ theorem loaded_masked {r : Regs} {op : Pending} {views} (masked : op.Masked r) :
     ∀ write ∈ op.loaded views, write.Masked r.exec := by
   intro write member
   cases op with
-  | store => simp [Pending.loaded] at member
+  | store | rmw => simp [Pending.loaded] at member
   | sload =>
     obtain ⟨_, -, rfl⟩ := List.mem_map.mp member
     trivial
@@ -525,6 +525,6 @@ theorem exec_zero_expected : ExecZeroExpected := by
     | simp only [reduceCtorEq] at effect
     | (simp only [Effect.memory.injEq] at effect
        obtain ⟨-, rfl⟩ := effect
-       refine .inr ⟨?_, fun space => ?_⟩ <;> simp [Pending.reads, Pending.stores, off'])
+       refine .inr ⟨?_, fun space => ?_⟩ <;> simp [Pending.reads, Pending.written, Pending.stores, off'])
 
 end AMDGPU.Machine

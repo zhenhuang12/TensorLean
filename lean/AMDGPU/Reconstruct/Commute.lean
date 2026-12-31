@@ -229,7 +229,7 @@ theorem regWrites_dst {op : Pending} {memory} {write} (h : write ∈ op.regWrite
     | .v dst _ _ => dst ∈ op.vregs
     | .scc _ => False := by
   cases op with
-  | store => simp [regWrites] at h
+  | store | rmw => simp [regWrites] at h
   | sload dst addresses =>
     obtain ⟨⟨a, k⟩, hk, rfl⟩ := List.mem_map.mp h
     have := (List.mem_zipIdx hk).2.1
@@ -299,7 +299,7 @@ theorem regWrites_congr (op : Pending) (memory memory' : Space → Memory)
     simp only [Memory.read, h 3 (by omega), h 2 (by omega), h 1 (by omega)]
     rw [show memory entry.1 entry.2 = memory' entry.1 entry.2 from h 0 (by omega)]
   cases op with
-  | store => rfl
+  | store | rmw => rfl
   | deliver => rfl
   | tload dst addresses source =>
     have same : ∀ upperWord, transposed (memory .lds) addresses source upperWord =

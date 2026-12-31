@@ -20,7 +20,7 @@ namespace Pending
 theorem loaded_coherent (op : Pending) (memory : Space → Memory) :
     op.loaded (fun _ _ => memory op.space) = op.regWrites memory := by
   cases op with
-  | sload | store | deliver => simp only [loaded, regWrites, space]
+  | sload | store | rmw | deliver => simp only [loaded, regWrites, space]
   | tload => rfl
   | vload space dst mask addresses =>
     simp only [loaded, regWrites, Pending.space]
@@ -34,7 +34,7 @@ theorem loaded_dst {op : Pending} {views} {write} (h : write ∈ op.loaded views
     | .v dst _ _ => dst ∈ op.vregs
     | .scc _ => False := by
   cases op with
-  | store => simp [loaded] at h
+  | store | rmw => simp [loaded] at h
   | tload =>
     simp only [loaded, List.mem_cons, List.not_mem_nil, or_false] at h
     rcases h with rfl | rfl <;> simp [vregs]
@@ -65,7 +65,7 @@ theorem loaded_congr (op : Pending) (views : Nat → Fin 64 → Memory) (memory 
     simp only [Nat.add_zero] at zero
     simp only [Memory.read, h 3 (by omega), h 2 (by omega), h 1 (by omega), zero]
   cases op with
-  | store | deliver => simp only [loaded, regWrites]
+  | store | rmw | deliver => simp only [loaded, regWrites]
   | tload dst addresses source =>
     have item : ∀ (lane : Fin 64) (part : Fin 4) k,
         item (views k lane) addresses[lane] part = item (memory .lds) addresses[lane] part := by
@@ -107,7 +107,7 @@ theorem loaded_congr (op : Pending) (views : Nat → Fin 64 → Memory) (memory 
 
 theorem reads_space {op : Pending} {entry} (h : entry ∈ op.reads) : entry.1 = op.space := by
   cases op with
-  | store | deliver => simp [reads] at h
+  | store | rmw | deliver => simp [reads] at h
   | tload =>
     simp only [reads, List.mem_flatMap, List.mem_cons, List.not_mem_nil, or_false] at h
     obtain ⟨_, -, rfl | rfl⟩ := h <;> rfl
@@ -136,7 +136,7 @@ theorem regWrites_agree (op : Pending) (memory memory' : Space → Memory) (r : 
 theorem regWrites_global {op : Pending} (h : op.space = .global) {memory memory' : Space → Memory}
     (same : memory .global = memory' .global) : op.regWrites memory = op.regWrites memory' := by
   cases op with
-  | store | deliver => simp only [regWrites]
+  | store | rmw | deliver => simp only [regWrites]
   | tload => cases h
   | sload => simp only [regWrites, same]
   | vload space =>
@@ -147,6 +147,18 @@ theorem stores_eq_nil {op : Pending} {space} (h : op.space ≠ space) : op.store
   cases op with
   | store target => exact ite_eq_right h
   | _ => rfl
+
+theorem written_eq_nil {op : Pending} {space} (h : op.space ≠ space) : op.written space = [] := by
+  cases op with
+  | store target | rmw target => exact ite_eq_right h
+  | _ => rfl
+
+/-- An operation that is not atomic writes what it stores. -/
+theorem plain_land {op : Pending} (plain : op.atomic = none) :
+    op.land = Memory.writes ∧ ∀ space, op.written space = op.stores space := by
+  cases op with
+  | rmw => cases plain
+  | _ => exact ⟨rfl, fun _ => rfl⟩
 
 end Pending
 

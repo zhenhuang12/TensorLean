@@ -1,5 +1,6 @@
 import AMDGPU.Lowering.Instr.MemorySpec
 import AMDGPU.Lowering.Instr.Sync
+import AMDGPU.Semantics.MemoryBytes
 
 namespace AMDGPU.Lowering
 
@@ -39,35 +40,14 @@ theorem setAll_words (dst : Nat) (mask : Lanes Bool) (values : List (Lanes Word)
 theorem writes_nil (memory : Memory) : memory.writes [] = memory := rfl
 
 theorem complete_no_stores (m : Machine Group waves) (g : Group) (i : Fin waves) (op : Pending)
-    (rest : Wave) (none : ∀ space, op.stores space = []) {result : Completion}
+    (rest : Wave) (none : ∀ space, op.written space = []) {result : Completion}
     (allowed : m.Allows g op result) :
     (m.complete g i op rest result).global = m.global ∧
       (m.complete g i op rest result).lds = m.lds := by
   have order space : result.order space = [] :=
     List.perm_nil.mp ((allowed.order space).trans (.of_eq (none space)))
-  simp [Machine.complete, Machine.setWave, order, writes_nil]
-
-theorem append_byte (three two one zero : BitVec 8) (k bit : Nat) (bound : k < 4) (inside : bit < 8) :
-    (three ++ two ++ one ++ zero).getLsbD (8 * k + bit) =
-      (if k = 0 then zero else if k = 1 then one else if k = 2 then two else three).getLsbD bit := by
-  rw [BitVec.getLsbD_append, BitVec.getLsbD_append, BitVec.getLsbD_append]
-  obtain rfl | rfl | rfl | rfl : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 := by omega
-  · simp [inside]
-  · simp [inside]
-  · have : 16 + bit - 8 = 8 + bit := by omega
-    simp [inside, this, show ¬16 + bit < 8 by omega]
-  · have first : 24 + bit - 8 = 16 + bit := by omega
-    have second : 16 + bit - 8 = 8 + bit := by omega
-    simp [first, second, show ¬24 + bit < 8 by omega, show ¬16 + bit < 8 by omega]
-
-theorem wordByte_read (memory : Memory) (address k : Nat) (bound : k < 4) :
-    wordByte (memory.read address) k = memory (address + k) := by
-  apply BitVec.eq_of_getLsbD_eq
-  intro bit inside
-  simp only [wordByte, BitVec.getLsbD_extractLsb', inside, decide_true, Bool.true_and]
-  refine (append_byte _ _ _ _ k bit bound inside).trans ?_
-  obtain rfl | rfl | rfl | rfl : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 := by omega
-  all_goals rfl
+  have same (memory : Memory) : op.land memory [] = memory := by cases op <;> rfl
+  simp [Machine.complete, Machine.setWave, order, same]
 
 omit [DecidableEq Group] in
 /-- A word read from allowed views is a loaded word. -/
@@ -75,7 +55,7 @@ theorem loadedWord_read (m : Machine Group waves) (g : Group) (cache : Cache) (s
     (view : Memory) (visible : ∀ byte, m.Visible g cache space byte (view byte)) (address : Nat) :
     LoadedWord m g cache space address (view.read address) := by
   refine ⟨fun k bound => ?_, fun only => ?_⟩
-  · rw [wordByte_read _ _ _ bound]
+  · rw [Memory.wordByte_read _ _ _ bound]
     exact visible _
   · have byte k (bound : k < 4) := only k bound _ (visible (address + k))
     simp only [Memory.read, byte 3 (by omega), byte 2 (by omega), byte 1 (by omega)]
@@ -279,11 +259,11 @@ theorem stores_land {Index : Type} (memory : Memory) (list : List (Nat × Word))
 
 theorem complete_global (m : Machine Group waves) (g : Group) (i : Fin waves) (op : Pending)
     (rest : Wave) (result : Completion) :
-    (m.complete g i op rest result).global = m.global.writes (result.order .global) := rfl
+    (m.complete g i op rest result).global = op.land m.global (result.order .global) := rfl
 
 theorem complete_lds (m : Machine Group waves) (g : Group) (i : Fin waves) (op : Pending)
     (rest : Wave) (result : Completion) : (m.complete g i op rest result).lds =
-      Function.update m.lds g ((m.lds g).writes (result.order .lds)) := rfl
+      Function.update m.lds g (op.land (m.lds g) (result.order .lds)) := rfl
 
 theorem store_global_expected : StoreGlobalExpected Group waves := by
   intro r buffer src addr resource offset next valid distance stores address apart

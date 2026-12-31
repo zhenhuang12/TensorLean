@@ -33,7 +33,32 @@ example : ¬∃ final bound, (launch 2).Correct
     (code [.dsWrite64 0 0 0, .endpgm]) access final bound ∧ True := by
   refine refutation_expected Unit 2 _ _ (fun _ => True) _ _ [.issue () 0, .issue () 1] rfl (.race ?_)
   refine ⟨(), 0, (), 1, by simp, _, List.mem_singleton.mpr rfl, _, List.mem_singleton.mpr rfl, .lds, 0,
-    fun _ => rfl, ?_, .inl ?_⟩ <;> exact ⟨(0, 0), by decide, by decide, by decide⟩
+    fun _ => rfl, ?_, .inr ⟨?_, by simp [Pending.atomic]⟩⟩ <;>
+    exact ⟨(0, 0), by decide, by decide, by decide⟩
+
+/-- Two waves with one operation outstanding each. -/
+def pair (first second : Pending) : Machine Unit 2 where
+  global _ := 0
+  lds _ _ := 0
+  wave _ i := { regs, pc := 0, vm := [if i = 0 then first else second] }
+
+/-- Two waves may add to one word at the same time. -/
+example : ¬(pair (.rmw .global .add [(0, 1)]) (.rmw .global .add [(0, 2)])).Race := by
+  rintro ⟨g, i, h, j, -, a, ha, b, hb, space, byte, -, -, read | ⟨-, unlike⟩⟩
+  · obtain ⟨entry, member, -⟩ := read
+    simp only [pair, Wave.outstanding, List.append_nil, List.mem_singleton] at hb
+    subst hb
+    split at member <;> simp [Pending.reads] at member
+  · simp only [pair, Wave.outstanding, List.append_nil, List.mem_singleton] at ha hb
+    subst ha hb
+    apply unlike
+    by_cases first : i = 0 <;> by_cases second : j = 0 <;> simp [first, second, Pending.atomic]
+
+/-- Adding and taking a maximum at the same time is a race. -/
+example : (pair (.rmw .global .add [(0, 1)]) (.rmw .global .umax [(0, 2)])).Race :=
+  ⟨(), 0, (), 1, by simp, _, List.mem_singleton.mpr rfl, _, List.mem_singleton.mpr rfl, .global, 0,
+    fun _ => rfl, ⟨(0, 1), by simp [Pending.written], by simp, by simp⟩,
+    .inr ⟨⟨(0, 2), by simp [Pending.written], by simp, by simp⟩, by simp [Pending.atomic]⟩⟩
 
 /-- Execution runs past the program. -/
 example : ¬∃ final bound, (launch 1).Correct (code [.nop 1]) access final bound ∧ True :=

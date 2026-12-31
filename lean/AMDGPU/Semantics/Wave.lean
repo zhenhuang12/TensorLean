@@ -204,6 +204,23 @@ def Regs.buffer? (r : Regs) (resource : SReg) : Option Buffer :=
 def Buffer.address? (buffer : Buffer) (offset : Nat) : Option Nat :=
   if offset < buffer.records then some (buffer.base + offset) else none
 
+/-- Atomic operations on a 32-bit word, as in `BUFFER_ATOMIC_ADD` and `DS_ADD_U32`. Float addition is
+absent because its result depends on the order. -/
+inductive Rmw | add | and | or | umin | umax
+  deriving DecidableEq, Repr
+
+def Rmw.eval (kind : Rmw) (old operand : Word) : Word :=
+  match kind with
+  | .add => old + operand
+  | .and => old &&& operand
+  | .or => old ||| operand
+  | .umin => if old ≤ operand then old else operand
+  | .umax => if old ≤ operand then operand else old
+
+def Memory.updates (memory : Memory) (kind : Rmw) (list : List (Nat × Word)) : Memory :=
+  list.foldl (fun memory entry =>
+    memory.write entry.1 (kind.eval (memory.read entry.1) entry.2)) memory
+
 /-- An issued memory operation, with word addresses. -/
 inductive Pending where
   | sload (dst : SReg) (addresses : List Nat)
@@ -212,6 +229,8 @@ inductive Pending where
   | store (space : Space) (writes : List (Nat × Word))
   /-- `DS_READ_B64_TR_B16`. `source` gives the lane and 16-bit item that each item comes from. -/
   | tload (dst : VReg) (addresses : Lanes Nat) (source : Fin 64 → Fin 4 → Fin 64 × Fin 4)
+  /-- Combine each word with an operand in one step, without returning the old value. -/
+  | rmw (space : Space) (kind : Rmw) (writes : List (Nat × Word))
   /-- Known values that arrive later, one register each. -/
   | deliver (dst : VReg) (mask : Lanes Bool) (values : List (Lanes Word))
 
@@ -238,7 +257,7 @@ def regWrites (memory : Space → Memory) : Pending → List RegWrite
   | .vload space dst mask addresses =>
     addresses.zipIdx.map fun entry => .v (dst + entry.2) mask
       (entry.1.map fun address => (address.map (memory space).read).getD 0)
-  | .store .. => []
+  | .store .. | .rmw .. => []
   | .tload dst addresses source =>
     [.v dst allLanes (transposed (memory .lds) addresses source false),
       .v (dst + 1) allLanes (transposed (memory .lds) addresses source true)]
@@ -250,11 +269,11 @@ def reads : Pending → List (Space × Nat)
   | .vload space _ mask addresses => addresses.flatMap fun lanes =>
     (List.finRange 64).filterMap fun lane =>
       if mask[lane] then lanes[lane].map (space, ·) else none
-  | .store .. | .deliver .. => []
+  | .store .. | .rmw .. | .deliver .. => []
   | .tload _ addresses _ => (List.finRange 64).flatMap fun lane =>
     [(.lds, addresses[lane]), (.lds, addresses[lane] + 4)]
 
-/-- Words written, with their values. -/
+/-- Words stored, with their values. -/
 def stores (space : Space) : Pending → List (Nat × Word)
   | .store target writes => if target = space then writes else []
   | _ => []

@@ -24,6 +24,9 @@ Interleaved execution of a grid of workgroups. Every wave issues in program orde
   value the byte held since launch, even one its own wave replaced.
 * The words of one store land in any order, so lanes that store to one address leave any of their
   values.
+* An atomic operation reads and writes each of its words in one step. Atomics run in LDS and in the
+  L2 cache (CDNA4 ISA, section 9.2) and bypass the L1 cache (LLVM, same section), so completing one
+  does not refresh what vector loads of its workgroup may return.
 * `s_barrier` waits for no counter. It opens when every wave that has not ended is waiting (CDNA3
   and CDNA4 ISA, section 4.3 and `S_BARRIER`).
 * `s_endpgm` waits for all counters (CDNA4 ISA, `S_ENDPGM`).
@@ -74,15 +77,39 @@ structure Machine (Group : Type) (waves : Nat) where
 /-- The memory an operation accesses. `deliver` accesses none. -/
 def Pending.space : Pending → Space
   | .sload .. | .deliver .. => .global
-  | .vload space .. | .store space _ => space
+  | .vload space .. | .store space _ | .rmw space .. => space
   | .tload .. => .lds
 
 def Pending.cache : Pending → Cache
   | .sload .. => .scalar
   | _ => .vector
 
-def Pending.WritesAt (op : Pending) (space : Space) (byte : Nat) : Prop :=
+/-- The kind of an atomic operation. -/
+def Pending.atomic : Pending → Option Rmw
+  | .rmw _ kind _ => some kind
+  | _ => none
+
+/-- Words an operation changes, with the stored value or the operand. -/
+def Pending.written (space : Space) : Pending → List (Nat × Word)
+  | .rmw target _ writes => if target = space then writes else []
+  | op => op.stores space
+
+/-- Apply the written words in the given order. -/
+def Pending.land (op : Pending) (memory : Memory) (order : List (Nat × Word)) : Memory :=
+  match op with
+  | .rmw _ kind _ => memory.updates kind order
+  | _ => memory.writes order
+
+def Pending.StoresAt (op : Pending) (space : Space) (byte : Nat) : Prop :=
   ∃ entry ∈ op.stores space, entry.1 ≤ byte ∧ byte < entry.1 + 4
+
+def Pending.WritesAt (op : Pending) (space : Space) (byte : Nat) : Prop :=
+  ∃ entry ∈ op.written space, entry.1 ≤ byte ∧ byte < entry.1 + 4
+
+/-- A value that an outstanding operation may already show. For an atomic it can be anything. -/
+def Pending.Early (op : Pending) (space : Space) (byte : Nat) (value : BitVec 8) : Prop :=
+  (∃ entry ∈ op.stores space, ∃ k < 4, byte = entry.1 + k ∧ value = wordByte entry.2 k) ∨
+    op.atomic ≠ none ∧ op.WritesAt space byte
 
 def Pending.ReadsAt (op : Pending) (space : Space) (byte : Nat) : Prop :=
   ∃ entry ∈ op.reads, entry.1 = space ∧ entry.2 ≤ byte ∧ byte < entry.2 + 4
@@ -103,7 +130,7 @@ def Pending.loaded (views : Nat → Fin 64 → Memory) : Pending → List RegWri
   | .vload _ dst mask addresses =>
     addresses.zipIdx.map fun entry => .v (dst + entry.2) mask
       (Vector.ofFn fun lane => (entry.1[lane].map (views entry.2 lane).read).getD 0)
-  | .store .. => []
+  | .store .. | .rmw .. => []
   | .tload dst addresses source =>
     [.v dst allLanes (transposedFrom views addresses source false),
       .v (dst + 1) allLanes (transposedFrom views addresses source true)]
@@ -112,7 +139,7 @@ def Pending.loaded (views : Nat → Fin 64 → Memory) : Pending → List RegWri
 /-- What the memory system chooses when an operation completes. -/
 structure Completion where
   views : Nat → Fin 64 → Memory
-  /-- The order in which the stored words land. -/
+  /-- The order in which the written words land. -/
   order : Space → List (Nat × Word)
 
 variable {Group : Type} {waves : Nat}
@@ -127,19 +154,18 @@ def memory (m : Machine Group waves) (g : Group) : Space → Memory
 def Visible (m : Machine Group waves) (g : Group) (cache : Cache) (space : Space) (byte : Nat)
     (value : BitVec 8) : Prop :=
   value = m.memory g space byte ∨ (space = .global ∧ m.stale cache g byte value) ∨
-  ∃ h j, (space = .lds → h = g) ∧ ∃ op ∈ (m.wave h j).outstanding, ∃ entry ∈ op.stores space,
-    ∃ k < 4, byte = entry.1 + k ∧ value = wordByte entry.2 k
+  ∃ h j, (space = .lds → h = g) ∧ ∃ op ∈ (m.wave h j).outstanding, op.Early space byte value
 
 /-- The completions of `op` that the memory system may choose. -/
 structure Allows (m : Machine Group waves) (g : Group) (op : Pending) (result : Completion) :
     Prop where
   views : ∀ k lane byte, m.Visible g op.cache op.space byte (result.views k lane byte)
-  order : ∀ space, (result.order space).Perm (op.stores space)
+  order : ∀ space, (result.order space).Perm (op.written space)
 
 /-- The completion that reads the current memory and stores in lane order. -/
 def coherent (m : Machine Group waves) (g : Group) (op : Pending) : Completion where
   views _ _ := m.memory g op.space
-  order := op.stores
+  order := op.written
 
 theorem allows_coherent (m : Machine Group waves) (g : Group) (op : Pending) :
     m.Allows g op (m.coherent g op) :=
@@ -155,11 +181,11 @@ def setWave (m : Machine Group waves) (g : Group) (i : Fin waves) (w : Wave) :
 def complete (m : Machine Group waves) (g : Group) (i : Fin waves) (op : Pending) (rest : Wave)
     (result : Completion) : Machine Group waves :=
   let landed := { m with
-    global := m.global.writes (result.order .global)
-    lds := Function.update m.lds g ((m.lds g).writes (result.order .lds))
+    global := op.land m.global (result.order .global)
+    lds := Function.update m.lds g (op.land (m.lds g) (result.order .lds))
     stale := fun cache h byte value =>
       (m.stale cache h byte value ∨ value = m.global byte) ∧
-        ¬(cache = Cache.vector ∧ h = g ∧ op.WritesAt .global byte) }
+        ¬(cache = Cache.vector ∧ h = g ∧ op.StoresAt .global byte) }
   landed.setWave g i { rest with regs := rest.regs.setAll (op.loaded result.views) }
 
 /-- Let the waiting waves of a workgroup continue. -/
@@ -219,13 +245,18 @@ def Finished (m : Machine Group waves) : Prop := ∀ g i, (m.wave g i).status = 
 
 end Machine
 
-/-- Two waves have operations outstanding on one byte and the first writes it. LDS bytes are only
-shared within a workgroup. -/
+/-- Two operations conflict on a byte when the first writes it, unless both are atomics of one kind.
+Those commute, so their order does not matter. -/
+def Pending.Conflicts (a b : Pending) (space : Space) (byte : Nat) : Prop :=
+  a.WritesAt space byte ∧
+    (b.ReadsAt space byte ∨ b.WritesAt space byte ∧ ¬(a.atomic ≠ none ∧ a.atomic = b.atomic))
+
+/-- Two waves have conflicting operations outstanding. LDS bytes are only shared within a
+workgroup. -/
 def Machine.Race {Group : Type} {waves : Nat} (m : Machine Group waves) : Prop :=
   ∃ g i h j, (g, i) ≠ (h, j) ∧
     ∃ a ∈ (m.wave g i).outstanding, ∃ b ∈ (m.wave h j).outstanding, ∃ space byte,
-      (space = .lds → g = h) ∧ a.WritesAt space byte ∧
-        (b.WritesAt space byte ∨ b.ReadsAt space byte)
+      (space = .lds → g = h) ∧ a.Conflicts b space byte
 
 /-- What the launch allows a wave to touch. -/
 structure Access where
@@ -238,8 +269,8 @@ def Pending.Allowed (access : Access) (op : Pending) : Prop :=
   (∀ entry ∈ op.reads, entry.2 % 4 = 0 ∧ match entry.1 with
     | .global => ∀ k < 4, access.readable (entry.2 + k)
     | .lds => entry.2 + 4 ≤ access.ldsBytes) ∧
-  (∀ entry ∈ op.stores .global, entry.1 % 4 = 0 ∧ ∀ k < 4, access.writable (entry.1 + k)) ∧
-  (∀ entry ∈ op.stores .lds, entry.1 % 4 = 0 ∧ entry.1 + 4 ≤ access.ldsBytes)
+  (∀ entry ∈ op.written .global, entry.1 % 4 = 0 ∧ ∀ k < 4, access.writable (entry.1 + k)) ∧
+  (∀ entry ∈ op.written .lds, entry.1 % 4 = 0 ∧ entry.1 + 4 ≤ access.ldsBytes)
 
 /-- The next instruction is undefined, uses a register before its load completes, faults, or
 accesses memory the launch does not allow. -/

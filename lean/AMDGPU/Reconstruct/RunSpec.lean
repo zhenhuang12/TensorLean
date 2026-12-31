@@ -67,7 +67,14 @@ structure Phases (P : Plan Group waves) (program : Program) (access : Access)
     (leave g i k).interval = k ∧ (enter g i (k + 1)).interval = k + 1
   finished : ∀ g i, (leave g i (barriers g i)).finished = true ∧
     (leave g i (barriers g i)).interval = barriers g i
-  global_covered : ∀ byte, P.globalEnd byte = P.globalStart byte ∨
+  sums_apart : ∀ g i, ∀ op ∈ (leave g i (barriers g i)).issued, ∀ byte,
+    op.ReadsAt .global byte ∨ op.StoresAt .global byte → P.Plain .global byte := by
+      exact fun _ _ _ _ _ _ => rfl
+  sums : ∀ [Fintype Group] word kind, word % 4 = 0 → P.globalSum word = some kind →
+    P.globalEnd.read word = (∑ g, ∑ i, contributions word
+      (leave g i (barriers g i)).issued).foldl kind.eval (P.globalStart.read word) := by
+        intro _ _ _ _ sum; cases sum
+  global_covered : ∀ byte, P.Plain .global byte → P.globalEnd byte = P.globalStart byte ∨
     ∃ g i, ∃ k ≤ barriers g i, Covers (leave g i k).issued .global byte
   lds_covered : ∀ g i k, k < barriers g i → ∀ byte, P.ldsAt g (k + 1) byte = P.ldsAt g k byte ∨
     ∃ j, k ≤ barriers g j ∧ Covers (leave g j k).recent .lds byte
