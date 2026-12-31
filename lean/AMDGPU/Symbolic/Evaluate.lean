@@ -41,6 +41,7 @@ deriving instance ToExpr for AMDGPU.Address
 deriving instance ToExpr for AMDGPU.Place
 deriving instance ToExpr for NarrowLoad
 deriving instance ToExpr for AtomicOp
+deriving instance ToExpr for WideAtomicOp
 deriving instance ToExpr for Rmw
 deriving instance ToExpr for ApproxOp
 deriving instance ToExpr for VOp1

@@ -51,7 +51,7 @@ def Rejected : Instr → Prop
   | .flushScale .. | .flushFmas .. | .sdwa .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
   | .madConst .. | .permlane16Swap ..
   | .f64 .. | .f64Scale .. | .f64Fmas .. | .cvtF32F64 .. | .cvtF64F32 .. | .vcmpLtF64 .. | .ldsLoad ..
-  | .matrixScaled .. | .packFp8 .. | .unpackFp8 .. | .dsReadTr8 .. => True
+  | .matrixScaled .. | .packFp8 .. | .unpackFp8 .. | .dsReadTr8 .. | .wideAtomic .. => True
   | _ => False
 
 /-- Every other instruction has a symbolic effect. -/
