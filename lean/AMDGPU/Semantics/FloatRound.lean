@@ -157,6 +157,68 @@ theorem abs_roundTo_grid (p : ℕ) (emin : ℤ) (x : 𝕜) :
   rw [abs_roundTo, roundTo, same, eq, mul_comm]
   norm_num
 
+/-- A positive value with a significand of at most `mbits + 1` bits on the grid has one at its own
+exponent, which is full unless that exponent is the smallest. -/
+theorem normalize {mbits n : ℕ} {emin k : ℤ} {q : ℚ} (pos : 0 < q) (short : n ≤ 2 ^ (mbits + 1))
+    (grid : emin ≤ k) (value : q = n * 2 ^ (k - mbits)) :
+    ∃ m : ℕ, m < 2 ^ (mbits + 1) ∧ q = m * 2 ^ (max (Int.log 2 q) emin - mbits) ∧
+      (m < 2 ^ mbits → max (Int.log 2 q) emin = emin) := by
+  set e := max (Int.log 2 q) emin with exponent
+  have below : q < 2 ^ (e + 1) := (lt_two_zpow_iff pos _).mpr (by omega)
+  have power (j : ℕ) (x : ℤ) : (2 : ℚ) ^ j * 2 ^ x = 2 ^ (x + j) := by
+    rw [← zpow_natCast, ← zpow_add₀ two_ne_zero, add_comm]
+  obtain ⟨m, significand⟩ : ∃ m : ℕ, q = m * 2 ^ (e - mbits) := by
+    rcases le_or_gt e k with le | gt
+    · refine ⟨n * 2 ^ (k - e).toNat, ?_⟩
+      rw [value]
+      push_cast
+      rw [mul_assoc, power, Int.toNat_of_nonneg (by omega)]
+      congr 2
+      ring
+    · have normal : 2 ^ e ≤ q := (two_zpow_le_iff pos _).mpr (by omega)
+      have split : (2 : ℚ) ^ e = 2 ^ (mbits + (e - k)).toNat * 2 ^ (k - mbits) := by
+        rw [power, Int.toNat_of_nonneg (by omega)]
+        congr 1
+        ring
+      rw [split, value, mul_le_mul_iff_left₀ (two_zpow_pos _)] at normal
+      have least : 2 ^ (mbits + (e - k)).toNat ≤ n := by exact_mod_cast normal
+      have next : e = k + 1 := by
+        by_contra ne
+        have larger := Nat.pow_lt_pow_right (a := 2) (by norm_num)
+          (by omega : mbits + 1 < (mbits + (e - k)).toNat)
+        omega
+      have full : n = 2 ^ (mbits + 1) := by
+        rw [next, show (mbits + (k + 1 - k)).toNat = mbits + 1 by omega] at least
+        omega
+      refine ⟨2 ^ mbits, ?_⟩
+      rw [value, full, next]
+      push_cast
+      rw [power, power]
+      congr 1
+      push_cast
+      ring
+  refine ⟨m, ?_, significand, fun small => ?_⟩
+  · have split : (2 : ℚ) ^ (e + 1) = 2 ^ (mbits + 1) * 2 ^ (e - mbits) := by
+      rw [power]
+      congr 1
+      push_cast
+      ring
+    rw [split] at below
+    nth_rw 1 [significand] at below
+    rw [mul_lt_mul_iff_left₀ (two_zpow_pos _)] at below
+    exact_mod_cast below
+  · by_contra ne
+    have normal : (2 : ℚ) ^ e ≤ q := (two_zpow_le_iff pos _).mpr (by omega)
+    have split : (2 : ℚ) ^ e = 2 ^ mbits * 2 ^ (e - mbits) := by
+      rw [power]
+      congr 1
+      ring
+    rw [split] at normal
+    nth_rw 1 [significand] at normal
+    rw [mul_le_mul_iff_left₀ (two_zpow_pos _)] at normal
+    have : 2 ^ mbits ≤ m := by exact_mod_cast normal
+    omega
+
 theorem log_cast (q : ℚ) : Int.log 2 |(q : 𝕜)| = Int.log 2 |q| := by
   rcases eq_or_ne q 0 with rfl | ne
   · simp

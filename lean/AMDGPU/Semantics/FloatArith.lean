@@ -87,62 +87,19 @@ theorem decode_encode (negative : Bool) (n : ℕ) (k : ℤ) (short : n ≤ 2 ^ 2
   generalize value : (n : ℚ) * 2 ^ (k - 23) = q at range
   have qPos : 0 < q := by rw [← value]; positivity
   set e := max (Int.log 2 q) (-126) with exponent
-  have below : q < 2 ^ (e + 1) := (lt_two_zpow_iff qPos _).mpr (by omega)
   have top : e ≤ 127 := by
     have : q < 2 ^ (128 : ℤ) := lt_of_le_of_lt range (by rw [maxFinite_eq]; norm_num)
     have := (lt_two_zpow_iff qPos _).mp this
     omega
-  -- The significand at the exponent the encoder uses.
-  obtain ⟨m, significand⟩ : ∃ m : ℕ, q = m * 2 ^ (e - 23) := by
-    rcases le_or_gt e k with le | gt
-    · refine ⟨n * 2 ^ (k - e).toNat, ?_⟩
-      rw [← value]
-      push_cast
-      rw [← zpow_natCast, Int.toNat_of_nonneg (by omega), mul_assoc, ← zpow_add₀ two_ne_zero]
-      congr 2
-      ring
-    · have normal : 2 ^ e ≤ q := (two_zpow_le_iff qPos _).mpr (by omega)
-      have split : (2 : ℚ) ^ e = 2 ^ (23 + (e - k)).toNat * 2 ^ (k - 23) := by
-        rw [← zpow_natCast, Int.toNat_of_nonneg (by omega), ← zpow_add₀ two_ne_zero]
-        congr 1
-        ring
-      rw [split, ← value, mul_le_mul_iff_left₀ (two_zpow_pos _)] at normal
-      have least : 2 ^ (23 + (e - k)).toNat ≤ n := by exact_mod_cast normal
-      have next : e = k + 1 := by
-        by_contra ne
-        have := Nat.pow_le_pow_right (n := 2) (by norm_num)
-          (by omega : 25 ≤ (23 + (e - k)).toNat)
-        omega
-      have full : n = 2 ^ 24 := by
-        rw [next, show (23 + (k + 1 - k)).toNat = 24 by omega] at least
-        omega
-      refine ⟨2 ^ 23, ?_⟩
-      rw [← value, full, next, show k + 1 - 23 = (k - 23) + 1 by ring, zpow_add_one₀ two_ne_zero]
-      push_cast
-      ring
-  have mShort : m < 2 ^ 24 := by
-    have split : (2 : ℚ) ^ (e + 1) = 2 ^ 24 * 2 ^ (e - 23) := by
-      rw [← zpow_natCast, ← zpow_add₀ two_ne_zero]
-      congr 1
-      push_cast
-      ring
-    rw [split, significand, mul_lt_mul_iff_left₀ (two_zpow_pos _)] at below
-    exact_mod_cast below
+  obtain ⟨m, mShort, significand, subnormal⟩ :=
+    normalize (mbits := 23) (emin := -126) qPos short grid value.symm
+  rw [← exponent] at subnormal
+  replace significand : q = m * 2 ^ (e - 23) := significand
   have quotient : (q / 2 ^ (e - 23)).floor.toNat = m := by
     rw [significand, mul_div_cancel_right₀ _ (two_zpow_pos _).ne']
     exact floor_natCast m
   rcases lt_or_ge m (2 ^ 23) with small | large
-  · have bottom : e = -126 := by
-      by_contra ne
-      have normal : (2 : ℚ) ^ e ≤ q := (two_zpow_le_iff qPos _).mpr (by omega)
-      have split : (2 : ℚ) ^ e = 2 ^ 23 * 2 ^ (e - 23) := by
-        rw [← zpow_natCast, ← zpow_add₀ two_ne_zero]
-        congr 1
-        push_cast
-        ring
-      rw [split, significand, mul_le_mul_iff_left₀ (two_zpow_pos _)] at normal
-      have : 2 ^ 23 ≤ m := by exact_mod_cast normal
-      omega
+  · have bottom := subnormal small
     have code : encode negative q = signBit negative ||| BitVec.ofNat 32 (0 * 2 ^ 23 + m) := by
       simp only [encode, ite_eq_right (not_lt.mpr range), signBit, ← exponent, quotient, ite_eq_left small]
       simp
