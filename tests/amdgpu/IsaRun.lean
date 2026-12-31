@@ -108,7 +108,7 @@ end Registers
 def finish (op : Pending) (regs : Registers) (memory : Space → Memory) : Registers × (Space → Memory) :=
   match op with
   | .lanewise atomic =>
-    -- The result of `op.regWrites` and `op.land`, with one pass over the lanes.
+    -- The result of `op.writes` and `op.land`, with one pass over the lanes.
     let (updated, returned) := (List.finRange 64).foldl (fun (memory, returned) lane =>
       let (memory, value) := atomic.step memory lane
       (memory, returned.push value)) (memory atomic.space, #[])
@@ -121,7 +121,7 @@ def finish (op : Pending) (regs : Registers) (memory : Space → Memory) : Regis
   | _ =>
     let global := landed op .global (memory .global)
     let lds := landed op .lds (memory .lds)
-    (regs.setAll (op.regWrites memory), select global lds)
+    (regs.setAll (op.writes memory), select global lds)
 
 /-- LDS after a transfer from global memory. -/
 def transferred (transfer : Transfer) (memory : Space → Memory) : Stored :=

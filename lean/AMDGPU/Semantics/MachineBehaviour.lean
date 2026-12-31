@@ -7,6 +7,29 @@ namespace AMDGPU.Machine
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat} {program : Program} {access : Access}
 
+/-- Atomic operations do not use scratch memory. -/
+theorem _root_.AMDGPU.Instr.atomic_calm {op result address data compare} {r : Regs} {next : Nat} {queue pending}
+    (effect : (Instr.atomic op result address data compare).effect r next = .memory queue pending) :
+    pending.spills = [] := by
+  simp only [Instr.effect, Location.issue, Atomic.pending] at effect
+  repeat' split at effect
+  all_goals cases effect <;> rfl
+
+/-- Nor do loads and stores of a byte or two through the other memories. -/
+theorem _root_.AMDGPU.Instr.narrowLoad_calm {form dst address} {r : Regs} {next : Nat} {queue pending}
+    (effect : (Instr.narrowLoad form dst address).effect r next = .memory queue pending) :
+    pending.spills = [] := by
+  simp only [Instr.effect, Location.issue] at effect
+  repeat' split at effect
+  all_goals cases effect <;> rfl
+
+theorem _root_.AMDGPU.Instr.narrowStore_calm {short high src address} {r : Regs} {next : Nat} {queue pending}
+    (effect : (Instr.narrowStore short high src address).effect r next = .memory queue pending) :
+    pending.spills = [] := by
+  simp only [Instr.effect, Location.issue] at effect
+  repeat' split at effect
+  all_goals cases effect <;> rfl
+
 theorem setWave_self (m : Machine Group waves) (g : Group) (i : Fin waves) (w : Wave) :
     (m.setWave g i w).wave g i = w := by simp [setWave]
 
@@ -534,7 +557,13 @@ theorem loaded_masked {r : Regs} {op : Pending} {views} (masked : op.Masked r) :
   | lanewise =>
     obtain ⟨_, -, _, rfl⟩ := Atomic.results_dst member
     exact masked
-  | vload | deliver =>
+  | deliver =>
+    simp only [Pending.loaded] at member
+    split at member
+    · simp at member
+    · obtain ⟨_, -, rfl⟩ := List.mem_map.mp member
+      exact masked
+  | vload =>
     obtain ⟨_, -, rfl⟩ := List.mem_map.mp member
     exact masked
   | tload | bload =>

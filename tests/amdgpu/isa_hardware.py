@@ -1819,6 +1819,83 @@ def nan_cases():
                measure=bf16_payloads, is_bf16=True, only="gfx950")  # fmt: skip
 
 
+def captured_cases():
+    """Forms of the captured kernels that the other groups do not have."""
+    first = (
+        "; ".join(f"v_readfirstlane_b32 s{k}, v{k}" for k in range(40, 44))
+        + "; s_nop 1; "
+    )
+    yield Case("s_cselect_b64", f"{first}s_cmp_lt_u32 s40, s41; s_cselect_b64 s[50:51], s[40:41], s[42:43]; s_nop 1; "
+               "v_mov_b32 v48, s50; v_mov_b32 v49, s51", outputs=2)  # fmt: skip
+    for count, base in [(2, 48), (8, 48), (16, 60)]:
+        moves = "; ".join(f"v_mov_b32 v{48 + k}, s{base + k}" for k in range(count))
+        yield Case(f"s_load_x{count}", f"s_load_dwordx{count} s[{base}:{base + count - 1}], s[44:45], 0x24{WAIT}; "
+                   f"s_nop 1; {moves}", outputs=count)  # fmt: skip
+    yield Case("s_sleep", "v_mov_b32 v48, v40; s_sleep 1; v_add_u32 v48, 1, v48")
+
+    # Scratch memory. The loads of `in_order` follow the stores without a wait.
+    for count, name in [(1, "dword"), (2, "dwordx2"), (4, "dwordx4")]:
+        data = "v40" if count == 1 else f"v[40:{39 + count}]"
+        result = "v48" if count == 1 else f"v[48:{47 + count}]"
+        yield Case(f"scratch_{name}", f"scratch_store_{name} off, {data}, off offset:32{WAIT}; "
+                   f"scratch_load_{name} {result}, off, off offset:32{WAIT}", outputs=count)  # fmt: skip
+    stores = "; ".join(f"scratch_store_dwordx4 off, v[{40 + 4 * (k % 2)}:{43 + 4 * (k % 2)}], off offset:{16 * k}" for k in range(8))  # fmt: skip
+    yield Case("scratch_parts", f"{stores}{WAIT}; scratch_load_dwordx4 v[48:51], off, off offset:8{WAIT}; "
+               f"scratch_load_dwordx2 v[52:53], off, off offset:60{WAIT}; scratch_load_dword v54, off, off offset:124{WAIT}",
+               outputs=7)  # fmt: skip
+    yield Case("scratch_in_order", f"{stores}; scratch_load_dwordx4 v[48:51], off, off offset:112; "
+               "scratch_store_dword off, v41, off offset:112; scratch_load_dword v54, off, off offset:112; "
+               "scratch_store_dwordx2 off, v[42:43], off offset:112; scratch_load_dwordx2 v[52:53], off, off offset:112"
+               f"{WAIT}", outputs=7)  # fmt: skip
+
+    lane = {"inputs": "lane"}
+    yield Case("ds_read2_b32", f"ds_write2_b64 v42, v[44:45], v[46:47] offset0:1 offset1:70{WAIT}; "
+               f"ds_read2_b32 v[48:49], v42 offset0:2 offset1:141{WAIT}; ds_read2st64_b32 v[50:51], v41 offset0:1 offset1:2{WAIT}",
+               outputs=4, **lane)  # fmt: skip
+    for count in (2, 3):
+        yield Case(f"buffer_load_x{count}", f"buffer_load_dwordx{count} v[48:{47 + count}], v41, s[44:47], 0 offen offset:12{WAIT}",
+                   outputs=count, **lane)  # fmt: skip
+    for count in (2, 3, 4):
+        yield Case(f"global_x{count}", f"global_store_dwordx{count} v43, v[44:{43 + count}], s[44:45]{WAIT}; "
+                   f"global_load_dwordx4 v[48:51], v43, s[44:45]{WAIT}", outputs=4, **lane)  # fmt: skip
+    yield Case("flat_controls", f"{LANE}v_lshlrev_b32 v53, 3, v52; {POINTER}"
+               f"flat_store_dwordx2 v[54:55], v[40:41] sc0 sc1{WAIT}; flat_load_dwordx2 v[48:49], v[54:55] sc0 sc1{WAIT}; "
+               f"flat_store_dword v[54:55], v42 sc0 sc1{WAIT}; flat_load_dword v50, v[54:55] sc0 sc1{WAIT}; "
+               f"flat_store_dword v[54:55], v43 sc1{WAIT}; flat_load_dword v51, v[54:55] sc1{WAIT}", outputs=4)  # fmt: skip
+    yield Case("buffer_controls", f"buffer_store_dwordx4 v[44:47], v43, s[44:47], 0 offen nt{WAIT}; "
+               f"buffer_load_dwordx4 v[48:51], v43, s[44:47], 0 offen sc0 nt{WAIT}; "
+               f"buffer_store_dwordx2 v[46:47], v43, s[44:47], 0 offen nt{WAIT}; "
+               f"buffer_load_dwordx4 v[52:55], v43, s[44:47], 0 offen sc0 nt sc1{WAIT}; "
+               f"buffer_store_dword v47, v43, s[44:47], 0 offen nt{WAIT}; "
+               f"buffer_load_dword v56, v43, s[44:47], 0 offen sc0 nt{WAIT}; "
+               f"buffer_load_ushort v57, v43, s[44:47], 0 offen offset:2 sc0 nt{WAIT}", outputs=10, **lane)  # fmt: skip
+    yield Case("buffer_lds_dwordx4_controls", "s_mov_b32 m0, 64; v_lshrrev_b32 v51, 1, v41; s_nop 0; "
+               f"buffer_load_dwordx4 v51, s[44:47], 0 offen sc0 nt lds{WAIT}; ds_read_b32 v48, v41{WAIT}; "
+               f"ds_read_b32 v49, v41 offset:256{WAIT}; v_mov_b32 v51, 0", outputs=2, only="gfx950", **lane)  # fmt: skip
+    yield Case("buffer_atomic_add_f32", f"{LANE}buffer_store_dword v40, v53, s[44:47], 0 offen{WAIT}; "
+               f"buffer_atomic_add_f32 v41, v53, s[44:47], 0 offen{WAIT}; buffer_load_dword v48, v53, s[44:47], 0 offen{WAIT}",
+               measure=global_add_f32, operand=lambda lane: lane[1:2])  # fmt: skip
+
+    pairs = {"outputs": 2, "is_float": True}
+    for label, halves in [("", ""), ("_select", "op_sel_hi:[0,1] ")]:
+        yield Case(f"v_pk_add_f32_negated{label}",
+                   f"v_pk_add_f32 v[48:49], v[40:41], v[42:43] {halves}neg_lo:[0,1] neg_hi:[0,1]", **pairs)  # fmt: skip
+    for label, halves in [("", ""), ("_select", "op_sel_hi:[0,1,1] ")]:
+        yield Case(f"v_pk_fma_f32_negated{label}", f"v_pk_fma_f32 v[48:49], v[40:41], v[42:43], v[44:45] "
+                   f"{halves}neg_lo:[0,0,1] neg_hi:[0,0,1]", **pairs)  # fmt: skip
+    for control in ("row_bcast:15", "row_bcast:31", "row_shr:1", "row_shr:8"):
+        yield Case(f"v_add_dpp_{control.replace(':', '')}",
+                   f"v_mov_b32 v48, v42; s_nop 1; v_add_f32_dpp v48, v40, v41 {control} row_mask:0xf bank_mask:0xf bound_ctrl:1",
+                   is_float=True)  # fmt: skip
+    parts = [("v_add_u32", "DWORD", "DWORD", "WORD_0"), ("v_lshlrev_b32", "DWORD", "DWORD", "WORD_0"),
+             ("v_lshrrev_b32", "BYTE_1", "DWORD", "DWORD"), ("v_or_b32", "DWORD", "BYTE_0", "DWORD"),
+             ("v_sub_u32", "DWORD", "WORD_0", "DWORD"), ("v_sub_u32", "DWORD", "DWORD", "WORD_0"),
+             ("v_xor_b32", "DWORD", "DWORD", "WORD_0")]  # fmt: skip
+    code = "; ".join(f"{name}_sdwa v{48 + k}, v40, v41 dst_sel:{result} dst_unused:UNUSED_PAD src0_sel:{a} src1_sel:{b}"
+                     for k, (name, result, a, b) in enumerate(parts))  # fmt: skip
+    yield Case("sdwa_captured", code, outputs=len(parts))
+
+
 def cases(target):
     groups = [
         nan_cases,
@@ -1840,6 +1917,7 @@ def cases(target):
         branch_cases,
         sequence_cases,
         routine_cases,
+        captured_cases,
     ]
     found = [
         case for group in groups for case in group() if case.only in (None, target)
@@ -2119,7 +2197,7 @@ def digest(target):
 
 def probe_source(target):
     selected = cases(target)
-    clobbers = [f"v{k}" for k in range(40, 96)] + [f"s{k}" for k in range(40, 60)]
+    clobbers = [f"v{k}" for k in range(40, 96)] + [f"s{k}" for k in range(40, 76)]
     clobbers += [f"a{k}" for k in range(4)] + ["vcc", "scc", "memory"]
     lines = [
         "// Generated by tests/amdgpu/isa_hardware.py. Not a library kernel.",
@@ -2141,6 +2219,12 @@ def probe_source(target):
             "s_waitcnt vmcnt(0)",
         ]  # fmt: skip
         text = "\n".join(f'      "{line}\\n"' for line in body)
+        # An array on the stack gives the kernel scratch memory from address 0 on.
+        stack = (
+            "\n  volatile uint32_t stack[64];\n  stack[lane % 64] = 0;"
+            if "scratch_" in case.code
+            else ""
+        )
         lines.append(f"""
 // {case.name}
 __global__ __launch_bounds__(64) void case_{number}(const uint32_t* input, uint32_t* output,
@@ -2148,7 +2232,7 @@ __global__ __launch_bounds__(64) void case_{number}(const uint32_t* input, uint3
   __shared__ uint32_t lds[1024];
   for (uint32_t k = threadIdx.x; k < 1024; k += 64) lds[k] = 0;
   __syncthreads();
-  const uint32_t lane = blockIdx.x * 64 + threadIdx.x;
+  const uint32_t lane = blockIdx.x * 64 + threadIdx.x;{stack}
   // The snippets address LDS from 0.
   if (static_cast<uint32_t>(reinterpret_cast<uintptr_t>(lds)) != 0) __builtin_trap();
   const uint64_t region = reinterpret_cast<uint64_t>(memory + 256 * blockIdx.x);
@@ -2301,7 +2385,9 @@ def predict(target, selected=None, words=None, mutant=None, library=None):
              ROOT / "tests/amdgpu/IsaRun.lean", file.name, *([mutant] if mutant else [])],
             cwd=ROOT / "lean", capture_output=True, text=True, check=False,
         )  # fmt: skip
-    if output.returncode or output.stderr:
+    # A wrapper that queues Lean processes reports its waiting on stderr.
+    errors = [line for line in output.stderr.splitlines() if line[:7] != "[guard]"]
+    if output.returncode or errors:
         raise SystemExit(output.stderr or output.stdout)
     rows = output.stdout.splitlines()
     results = {}
@@ -2456,13 +2542,18 @@ def accuracy_failures(section):
 
 
 def launch_failures(section):
-    """What contradicts the initial registers of MachineLaunch.lean or the MODE of an accepted descriptor."""
+    """What contradicts the initial registers of Lowering/Launch.lean or the MODE of an accepted descriptor."""
     failures = [
         text for dispatch in section["dispatches"] for text in dispatch["failures"]
     ]
-    shapes = [[list(grid), list(items)] for grid, items in isa_launch.SHAPES]
+    shapes = [
+        [private, list(grid), list(items)]
+        for private in (0, isa_launch.PRIVATE)
+        for grid, items in isa_launch.SHAPES
+    ]
     if [
-        [row["workgroups"], row["work_items"]] for row in section["dispatches"]
+        [row["private_bytes"], row["workgroups"], row["work_items"]]
+        for row in section["dispatches"]
     ] != shapes:
         failures.append("the dispatches are not those of isa_launch.py")
     for row in section["dispatches"]:
@@ -2472,6 +2563,9 @@ def launch_failures(section):
             failures.append(f"{row['waves']} waves for {row['work_items']}")
     if section["mode_register"] != [f"{isa_launch.MODE:#010x}"]:
         failures.append(f"MODE at entry is {section['mode_register']}")
+    waves = sum(row["waves"] for row in section["dispatches"] if row["private_bytes"])
+    if section["flat_scratch"]["waves"] != waves:
+        failures.append("FLAT_SCRATCH was not read in every wave")
     return failures
 
 

@@ -49,7 +49,8 @@ def capturedAbi : Abi where
 def CapturedDescriptorExpected : Prop :=
   ∀ target, Abi.ofDescriptor (capturedDescriptor target) 8 256 = .ok capturedAbi
 
-/-- A descriptor is refused when one word asks for something else: a private segment, a reserved
+/-- A descriptor is refused when one word asks for something else: a private segment that is not
+enabled, one that is enabled without a size, a reserved
 word, split threadgroups, another rounding or denormal mode, a queue pointer, a wrong count of user
 SGPRs, a missing workgroup id or a second work-item id. So is a packet with too little LDS. -/
 def DescriptorRejects : Prop :=
@@ -60,6 +61,26 @@ def DescriptorRejects : Prop :=
     rejects 12 0xae0315 ∧ rejects 14 0xe000c ∧ rejects 13 0x39e ∧ rejects 13 0x3a1 ∧
     rejects 13 0x320 ∧ rejects 13 0xba0 ∧ rejects 0 0x101 ∧
     (Abi.ofDescriptor ((capturedDescriptor target).take 15) 8 256).toOption = none
+
+/-- The size of a private segment together with its enable bit is accepted, 180 bytes in gfx942's `attn_fwd`.
+Nothing else of the interface changes. -/
+def PrivateDescriptorExpected : Prop :=
+  ∀ target, Abi.ofDescriptor (((capturedDescriptor target).set 1 180).set 13 0x3a1) 8 256 =
+    .ok { capturedAbi with privateBytes := 180 }
+
+/-- With a private segment `FLAT_SCRATCH` holds the wave's base. The user SGPRs and the workgroup ids are where
+they are without one. -/
+def ScratchRegistersExpected : Prop :=
+  ∀ (firmware : Firmware) (L : Dispatch) (entry index bytes : ℕ) (group : L.Group) (wave : Wave),
+    0 < bytes → L.WaveStarts { capturedAbi with privateBytes := bytes } firmware entry group index wave →
+    wave.regs.pair flatScratchReg = L.scratchBase group.1 group.2.1 group.2.2 index ∧
+    L.WaveStarts capturedAbi firmware entry group index wave
+
+/-- The private words may start with any values, so a kernel cannot rely on them. -/
+def ScratchContentsFree : Prop :=
+  ∀ (abi : Abi) (firmware : Firmware) (L : Dispatch) (entry : ℕ) (memory : Memory) (left : ℕ → Lanes Word),
+    L.Legal abi → ∃ start : Machine L.Group L.waves, L.Starts abi firmware entry memory start ∧
+      ∀ group index word, (start.wave group index).regs.vgpr (scratchReg + word) = left word
 
 /-- The kernarg address is in `s[0:1]` and the workgroup id in `s16` to `s18`. Preloading firmware
 puts the first 56 bytes of arguments in `s2` to `s15` and starts after the 256 bytes of code that

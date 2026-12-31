@@ -27,7 +27,8 @@ def get (code : Code) (pc : Nat) : Option (Option (Instr × Nat)) :=
 end Code
 
 /-- What is known about an outstanding operation: the registers it will write, and with `vector` that it
-completes in issue order, which only scalar loads do not. A store has `count = 0`. -/
+completes in issue order, which only scalar loads do not. A store has `count = 0`, also one to scratch
+memory. -/
 structure Dest where
   vector : Bool
   first : Nat
@@ -38,7 +39,8 @@ def SymOp.dest : SymOp → Dest
   | .sload dst _ _ _ count => ⟨false, dst, count⟩
   | .vload dst _ _ _ deltas => ⟨true, dst, deltas.length⟩
   | .tload _ dst _ _ => ⟨true, dst, 2⟩
-  | .deliver dst _ _ values => ⟨true, dst, values.length⟩
+  -- A scratch store has written its slots when it was issued (`Pending.spills`).
+  | .deliver dst _ _ values => ⟨true, dst, bif scratchReg.ble dst then 0 else values.length⟩
   | .nload _ dst .. => ⟨true, dst, 1⟩
   | .store .. | .nstore .. | .rmw .. => ⟨true, 0, 0⟩
 
