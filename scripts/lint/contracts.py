@@ -195,6 +195,46 @@ SHARED_SPEC = {
             "KernelAttributeExpected": "kernel_attribute_expected",
         },
     ),
+    "Assert": (
+        "Assert",
+        {
+            "AssertValuesOpaque": "assert_values_opaque",
+            "AssertValueTypesExpected": "assert_value_types_expected",
+            "SourceNamesExpected": "source_names_expected",
+            "AssertDefaultsExpected": "assert_defaults_expected",
+            "BeforeDefaultsExpected": "before_defaults_expected",
+            "AssertChoicesExpected": "assert_choices_expected",
+            "CoverTypesExpected": "cover_types_expected",
+            "CoverDefaultsExpected": "cover_defaults_expected",
+            "CoverWriterSetExpected": "cover_writer_set_expected",
+            "BufferAssertDefaultsExpected": "buffer_assert_defaults_expected",
+            "AssertsOverSpecExpected": "asserts_over_spec_expected",
+        },
+    ),
+    "Lowering/Layout": (
+        "Layout",
+        {
+            "ElemTypesExpected": "elem_types_expected",
+            "ExprArithmeticExpected": "expr_arithmetic_expected",
+            "ExprTextExpected": "expr_text_expected",
+            "FastDivmodFieldsExpected": "fast_divmod_fields_expected",
+            "FastDivmodQuotientExpected": "fast_divmod_quotient_expected",
+            "ShapeExpected": "shape_expected",
+            "OptionalEntriesExpected": "optional_entries_expected",
+            "EntryTypesExpected": "entry_types_expected",
+            "ToleranceMetExpected": "tolerance_met_expected",
+            "InputEntriesExpected": "input_entries_expected",
+            "OutputEntriesExpected": "output_entries_expected",
+            "AllocatedEntriesExpected": "allocated_entries_expected",
+            "BoxEntriesExpected": "box_entries_expected",
+            "LaunchEntriesExpected": "launch_entries_expected",
+            "ConditionEntriesExpected": "condition_entries_expected",
+            "ComparisonEntriesExpected": "comparison_entries_expected",
+            "ReadAsExpected": "read_as_expected",
+            "ModifiersExpected": "modifiers_expected",
+            "LayoutDefaultsExpected": "layout_defaults_expected",
+        },
+    ),
     "Lowering/FastDivmodV2": (
         "Divmod",
         {
@@ -283,6 +323,18 @@ FLOAT_CODES = {
 TARGET_CODES = {
     "TargetsDifferExpected": "targets_differ_expected",
     "Bf8NonFiniteExpected": "bf8_non_finite_expected",
+}
+
+# What a lowered specification says at launch and at exit.
+LOWERED_SPEC = {
+    "LaunchHoldsExpected": "launch_holds_expected",
+    "ExitHoldsExpected": "exit_holds_expected",
+    "ComputesExpected": "computes_expected",
+    "LaunchMeaningExpected": "launch_meaning_expected",
+    "ExitMeaningExpected": "exit_meaning_expected",
+    "ComputesMeaningExpected": "computes_meaning_expected",
+    "FloatComputesExpected": "float_computes_expected",
+    "NoLayoutExpected": "no_layout_expected",
 }
 
 # PTX instructions: the statements about their AMD sequences, and the cases of the device
@@ -420,8 +472,18 @@ for umbrella_target in ("gfx950", "gfx942"):
         "Umbrella",
         {
             "UmbrellaExpected": "umbrella_expected",
+            "UmbrellaDeclarations": "umbrella_declarations",
             "UmbrellaNeutral": "umbrella_neutral",
         },
+    )
+for lowered_target in ("gfx950", "gfx942"):
+    CONTRACTS[lowered_target, "lean/Spec/Lowering/LoweredSpec.lean"] = Contract(
+        "AMDGPU/Lowering/Contract/LoweredSpec.lean",
+        checks(
+            "AMDGPU/Lowering/Contract/LoweredSpec",
+            "AMDGPU.Lowering.Contract",
+            LOWERED_SPEC,
+        ),
     )
 for format_target, target_formats in FP8_FORMATS.items():
     CONTRACTS[format_target, "lean/Spec/Numerics/FloatFormat.lean"] = shared_contract(
