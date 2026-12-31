@@ -131,7 +131,8 @@ theorem load_byte (r : Regs) (src : Address) (from' : Location) (queue : Queue) 
             (wordByte (((m.complete g i loads rest result).wave g i).regs.vgpr temp)[lane] 0)) ∧
         (∀ lane : Fin 64, r.exec[lane] = false →
           (((m.complete g i loads rest result).wave g i).regs.vgpr temp)[lane] = (rest.regs.vgpr temp)[lane]) ∧
-        Keeps rest.regs ((m.complete g i loads rest result).wave g i).regs [temp] [] := by
+        Keeps rest.regs ((m.complete g i loads rest result).wave g i).regs [temp] [] ∧
+        ∀ space, (m.complete g i loads rest result).memory g space = m.memory g space := by
   let form : NarrowLoad := ⟨false, false, .word⟩
   let op : Pending := .nload from'.space form temp r.exec (from'.address 0) (Vector.replicate 64 0)
   refine ⟨op, by simp only [Instr.effect, located, Location.issue, queued]; rfl, fun m g i rest result allowed => ?_⟩
@@ -143,7 +144,9 @@ theorem load_byte (r : Regs) (src : Address) (from' : Location) (queue : Queue) 
       form.value (((from'.address 0)[lane].map (result.views 0 lane).read).getD 0)
         (Vector.replicate 64 (0 : Word))[lane]))).vgpr temp)[lane] = _
     simp
-  refine ⟨fun lane on some_ => ?_, fun lane off => by rw [value, off]; rfl, fun index outside => ?_, fun _ _ => ?_⟩
+  obtain ⟨global, lds⟩ := complete_no_stores m g i op rest (fun _ => rfl) allowed
+  refine ⟨fun lane on some_ => ?_, fun lane off => by rw [value, off]; rfl, ⟨fun index outside => ?_, fun _ _ => ?_⟩,
+    fun space => by cases space <;> simp only [Machine.memory, global, lds]⟩
   · rw [value, on, getD_of_isSome some_]
     generalize ((from'.address 0)[lane]).getD 0 = place
     have low : wordByte (form.value ((result.views 0 lane).read place) 0) 0 = result.views 0 lane place := by
@@ -194,20 +197,23 @@ theorem store_byte (r₁ : Regs) (dst : Address) (to' : Location) (queue : Queue
     · exact .inl before
     · exact .inr after
 
-theorem fill_byte_expected : FillByteExpected Group waves := by
-  intro r src dst from' to' loadQueue storeQueue size byte temp saved below next next' foundSrc queuedSrc foundDst queuedDst
-    small free sizeFree savedLow belowLow scalars sizeScalar loads' stores' target insideSrc insideDst separate
+/-- The registers before the load of a byte. Only lanes whose size is larger stay active, and the others hold 0. -/
+theorem fill_start (r : Regs) (temp saved below byte : Nat) (size : VSrc) (small : byte < 2 ^ 32)
+    (sizeFree : size ≠ .vgpr temp) (savedLow : saved + 1 < below) (belowLow : below + 1 < execReg)
+    (sizeScalar : ∀ index : Nat, size = .scalar (.reg index) → index < saved) :
+    ∃ r₁, Run (fillBefore temp saved below byte size) r r₁ ∧
+      (∀ lane : Fin 64, r₁.exec[lane] = (r.exec[lane] && decide (byte < (r.vsrc lane size).toNat))) ∧
+      (∀ lane : Fin 64, r.exec[lane] = true → (r₁.vgpr temp)[lane] = 0) ∧
+      (∀ lane, r₁.mask saved lane = r.exec[lane]) ∧
+      Keeps r r₁ [temp] ([saved, saved + 1] ++ [below, below + 1] ++ [execReg, execReg + 1]) := by
   obtain ⟨a, runA, zero, keepsA⟩ := vector_step (r := r) (instr := .vop1 .mov temp (.scalar (.lit 0)))
     (value := fun _ => 0) fun _ => rfl
   obtain ⟨b, runB, copied, keepsB⟩ := copy_pair a saved execReg
   obtain ⟨c, runC, less, keepsC⟩ := compare_lanes (.u32 .lt) b below (.scalar (.lit (BitVec.ofNat 32 byte))) size
   obtain ⟨r₁, runD, both, keepsD⟩ := and_pair c execReg execReg below
-  obtain ⟨r₂, runE, restored, keepsE⟩ := copy_pair r₁ execReg saved
   have execA : a.exec = r.exec := keepsA.sameExec (by simp)
   have execB : b.exec = r.exec := (keepsB.sameExec (by simp only [List.mem_cons, List.not_mem_nil, or_false]; omega)).trans execA
   have execC : c.exec = r.exec := (keepsC.sameExec (by simp only [List.mem_cons, List.not_mem_nil, or_false]; omega)).trans execB
-  have before := ((keepsA.append keepsB).append keepsC).append keepsD
-  have whole := before.append keepsE
   have sizeKept : ∀ lane : Fin 64, b.vsrc lane size = r.vsrc lane size := fun lane =>
     (keepsA.append keepsB).sameSource size (fun index here member => by
       simp only [List.append_nil, List.mem_singleton] at member
@@ -226,12 +232,23 @@ theorem fill_byte_expected : FillByteExpected Group waves := by
       exact decide_eq_decide.mpr Nat.cast_lt
     rw [eval]
     cases r.exec[lane] <;> rfl
-  have exec₂ : ∀ lane : Fin 64, r₂.exec[lane] = r.exec[lane] := fun lane => by
-    rw [exec_mask, restored,
-      keepsD.sameMask saved (by simp only [List.mem_cons, List.not_mem_nil, or_false]; omega)
+  refine ⟨r₁, ((runA.append runB).append runC).append runD, active, fun lane on => ?_, fun lane => ?_,
+    (((keepsA.append keepsB).append keepsC).append keepsD).mono (by simp) (by simp)⟩
+  · rw [((keepsB.append keepsC).append keepsD).1 temp (by simp), zero.active lane on]
+  · rw [keepsD.sameMask saved (by simp only [List.mem_cons, List.not_mem_nil, or_false]; omega)
         (by simp only [List.mem_cons, List.not_mem_nil, or_false]; omega),
       keepsC.sameMask saved (by simp only [List.mem_cons, List.not_mem_nil, or_false]; omega)
         (by simp only [List.mem_cons, List.not_mem_nil, or_false]; omega), copied, ← exec_mask, execA]
+
+theorem fill_byte_expected : FillByteExpected Group waves := by
+  intro r src dst from' to' loadQueue storeQueue size byte temp saved below next next' foundSrc queuedSrc foundDst queuedDst
+    small free sizeFree savedLow belowLow scalars sizeScalar loads' stores' target insideSrc insideDst separate
+  obtain ⟨r₁, runD, active, zero, kept, before⟩ := fill_start r temp saved below byte size small sizeFree savedLow
+    belowLow sizeScalar
+  obtain ⟨r₂, runE, restored, keepsE⟩ := copy_pair r₁ execReg saved
+  have whole := before.append keepsE
+  have exec₂ : ∀ lane : Fin 64, r₂.exec[lane] = r.exec[lane] := fun lane => by
+    rw [exec_mask, restored, kept]
   have scalarFree : ∀ index : Nat, index ∈ Instr.addressScalars src ++ Instr.addressScalars dst →
       index ∉ [saved, saved + 1] ++ [below, below + 1] ++ [execReg, execReg + 1] := fun index member => by
     have := scalars index member
@@ -239,19 +256,19 @@ theorem fill_byte_expected : FillByteExpected Group waves := by
     omega
   have located₁ : r₁.locate src = some from' := locate_congr foundSrc queuedSrc
     (fun index member => before.1 index fun here => by
-      simp only [List.append_nil, List.mem_singleton] at here
+      simp only [List.mem_singleton] at here
       exact free (List.mem_append_left _ (here ▸ member)))
     fun index member => before.2 index (by simpa using scalarFree index (List.mem_append_left _ member))
   obtain ⟨loads, effect, lands⟩ := load_byte (Group := Group) (waves := waves) r₁ src from' loadQueue temp next located₁
     queuedSrc
-  refine ⟨r₁, r₂, loads, ((runA.append runB).append runC).append runD, effect, runE, fun m g i rest result allowed same => ?_⟩
-  obtain ⟨on_, off, keeps⟩ := lands m g i rest result allowed
+  refine ⟨r₁, r₂, loads, runD, effect, runE, fun m g i rest result allowed same => ?_⟩
+  obtain ⟨on_, off, keeps, -⟩ := lands m g i rest result allowed
   rw [same] at off keeps
   have exec₃ : ∀ lane : Fin 64, (((m.complete g i loads rest result).wave g i).regs).exec[lane] = r.exec[lane] := fun lane => by
     rw [keeps.sameExec (by simp), exec₂]
   have all := (whole.append keeps).mono (v' := [temp])
     (s' := [saved, saved + 1] ++ [below, below + 1] ++ [execReg, execReg + 1]) (by simp) fun index member => by
-      simp only [List.nil_append, List.append_nil, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at member ⊢
+      simp only [List.append_nil, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at member ⊢
       omega
   have located₃ := locate_congr foundDst queuedDst
     (fun index member => all.1 index fun here =>
@@ -266,7 +283,7 @@ theorem fill_byte_expected : FillByteExpected Group waves := by
       split_ifs with copied_
       · exact on_ lane (by rw [active, on, decide_eq_true copied_]; rfl) (insideSrc lane ⟨on, copied_⟩)
       · rw [off lane (by rw [active, decide_eq_false copied_, Bool.and_false]),
-          (((keepsB.append keepsC).append keepsD).append keepsE).1 temp (by simp), zero.active lane on]
+          keepsE.1 temp (by simp), zero lane on]
         exact zero_byte 0) insideDst separate
   refine ⟨stores, effect', fun m₂ rest₂ result₂ allowed₂ => ?_⟩
   exact lands' m₂ g i rest₂ result₂ allowed₂
