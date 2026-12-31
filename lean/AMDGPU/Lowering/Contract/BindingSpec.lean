@@ -114,6 +114,12 @@ def ReadFormatRejects : Prop :=
   ∀ target name, name ∉ (formatNames ++ sharedNames target).map Prod.fst →
     (readFormat target (.str name)).toOption = none
 
+/-- An integer type of any other width is an error. -/
+def ReadWidthRejects : Prop :=
+  ∀ (target : Target) (bits : ℕ) (signed : Bool), (∀ width : Width, bits ≠ width.bits) →
+    (readType target (.mkObj [("int",
+      .mkObj [("width", .num bits), ("signed", .bool signed)])])).toOption = none
+
 /-- Each kind of variable is read as written. -/
 def ReadVarExpected : Prop :=
   ∀ target : Target,

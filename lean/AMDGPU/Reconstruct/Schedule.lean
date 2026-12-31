@@ -282,14 +282,14 @@ def returns (P : Plan Group waves) (g : Group) (interval : Nat) (op : Pending) :
 def emit (P : Plan Group waves) (g : Group) (x : Point) (queue : Queue) (op : Pending)
     (next : Nat) : Point :=
   { P.push g x queue op next with
-    regs := x.regs.setAll (op.regWrites (P.returns g x.interval op)) }
+    regs := x.regs.setAll (op.writes (P.returns g x.interval op)) }
 
 theorem emit_push {g : Group} {x : Point} {queue : Queue} {op : Pending} {next : Nat}
     (same : op.isAtomic = false ∨ ∀ memory, op.regWrites memory = []) :
     P.emit g x queue op next = P.push g x queue op next := by
   rcases same with plain | silent
   · cases queue <;> simp only [emit, returns, plain, push, Bool.cond_false]
-  · cases queue <;> simp only [emit, push, silent]
+  · cases queue <;> simp only [emit, push, Pending.writes, silent]
 
 /-- The cases of `Next` with one case for all memory operations. -/
 inductive Moves (P : Plan Group waves) (C : Cells Group waves) (program : Program)
@@ -376,7 +376,7 @@ theorem Next.moves {g i x y} (next : P.Next program access g i x y)
         .inl (valid.stores space entry member))
       (fun _ entry member k bound => .inl (valid.reads entry member k bound)) (once _ rfl)
       (turns _ rfl)
-    rwa [emit_push (.inl (Pending.isAtomic_late valid.plain)), push, Pending.regWrites_congr _ _ _ fun entry member k bound =>
+    rwa [emit_push (.inl (Pending.isAtomic_late valid.plain)), push, Pending.writes_congr _ _ _ fun entry member k bound =>
       (valid.reads entry member k bound).2] at move
 
 theorem Moves.active {g i x y} (move : P.Moves C program access g i x y) : x.finished = false := by
@@ -420,7 +420,8 @@ theorem NextWith.moves {g i x y} (next : P.NextWith C program access g i x y)
       have results := Atomic.results_apart alone.apart P.globalStart P.globalStart
         (fun _ _ _ _ _ => rfl) (List.nodup_finRange 64)
       cases queue <;>
-        simp only [emit, returns, Pending.isAtomic, Bool.cond_true, Pending.regWrites, view, results]
+        simp only [emit, returns, Pending.isAtomic, Bool.cond_true, Pending.writes, Pending.spills, List.nil_append,
+          Pending.regWrites, view, results]
     rw [same]
     exact .memory active fetch clear effect
       ⟨allowed, by simp [Pending.puts, Pending.stores], fun _ => .inr ⟨op, rfl, alone⟩,
@@ -1321,13 +1322,20 @@ theorem WaveInv.issue {g i interval n now old} {w w' : Wave}
       let sees := P.sees g i interval (path.point g i n).recent
       have seen : ((w.enqueue queue op).regs.setAll ((w.enqueue queue op).outstanding.flatMap
           fun op => op.regWrites (sees op))) =
-          (path.point g i n).regs.setAll (op.regWrites (sees op)) := by
-        rw [← inv.regs]
+          (path.point g i n).regs.setAll (op.writes (sees op)) := by
+        have spilled : (w.regs.setAll op.spills).setAll
+            (w.outstanding.flatMap fun op => op.regWrites (sees op)) =
+            (w.regs.setAll (w.outstanding.flatMap fun op => op.regWrites (sees op))).setAll
+              op.spills :=
+          Regs.setAll_comm _ _ _ fun a ha b hb => by
+            obtain ⟨old, hold, hb⟩ := List.mem_flatMap.mp hb
+            exact Pending.within_not_clash (clear old (sub.subset hold))
+              (Instr.effect_memory_spills effect a ha) hb
+        rw [Pending.writes, Regs.setAll_append, ← inv.regs, ← spilled]
         cases queue with
         | flat =>
           simp only [Wave.enqueue, Wave.outstanding, List.flatMap_append, List.flatMap_cons,
             List.flatMap_nil, List.append_nil, Regs.setAll_append]
-          rfl
         | lgkm =>
           have apart : ∀ old ∈ w.flat, op.Disjoint old := fun old h =>
             (disjoint_of_clear effect (clear old (sub.subset (by simp [Wave.outstanding, h])))).symm
@@ -1338,14 +1346,14 @@ theorem WaveInv.issue {g i interval n now old} {w w' : Wave}
           have apart : ∀ old ∈ w.lgkm ++ w.flat, op.Disjoint old := fun old h =>
             (disjoint_of_clear effect (clear old (sub.subset (by
               simp only [Wave.outstanding, List.mem_append] at h ⊢; tauto)))).symm
-          have swap := Regs.setAll_comm (w.regs.setAll
+          have swap := Regs.setAll_comm ((w.regs.setAll op.spills).setAll
             (w.vm.flatMap fun op => op.regWrites (sees op))) _ _
             (flatMap_not_clash (memory := sees op) (memory' := sees) apart)
           simpa only [Wave.enqueue, Wave.outstanding, List.append_assoc, List.flatMap_append,
             List.flatMap_cons, List.flatMap_nil, List.append_nil, List.nil_append,
             Regs.setAll_append] using swap
       have regs : ∀ next, (P.emit g (path.point g i n) queue op next).regs =
-          (path.point g i n).regs.setAll (op.regWrites (P.returns g interval op)) := by
+          (path.point g i n).regs.setAll (op.writes (P.returns g interval op)) := by
         intro next; rw [← here]; cases queue <;> rfl
       have interval' : ∀ next, (P.emit g (path.point g i n) queue op next).interval = interval := by
         intro next; rw [← here]; cases queue <;> rfl
@@ -1411,7 +1419,7 @@ theorem WaveInv.issue {g i interval n now old} {w w' : Wave}
           | true => simp only [sees, sees_atomic atomic, returns, atomic, Bool.cond_true]
           | false =>
             simp only [sees, sees_plain atomic, returns, atomic, Bool.cond_false]
-            exact Pending.regWrites_congr _ _ _
+            exact Pending.writes_congr _ _ _
               (fun entry read k bound => (planned atomic entry read k bound).seen) _
       · intro space _ old h
         rw [issued] at h

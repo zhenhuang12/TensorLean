@@ -219,12 +219,16 @@ theorem deref_expected : DerefExpected := by
   exact ⟨by simp [deref, read], fun negative => by simp [deref, read, negative], rfl, rfl⟩
 
 theorem exact_memory_expected : ExactMemoryExpected := by
-  intro memory address x
-  refine ⟨fun stored => ?_, fun stored => ?_, rfl⟩
-  · simp only [MemRead.load, stored]
-    exact ⟨ite_eq_left trivial, ite_eq_right (by decide)⟩
-  · rw [MemRead.load, instMemReadExactMemoryOfRatCast]
-    simp only [stored]
+  intro memory address
+  refine ⟨fun stored x written => ?_, fun type read => ?_⟩
+  · simp only [MemRead.load, written]
+    exact ⟨ite_eq_left trivial, fun format other => ite_eq_right (Ne.symm other)⟩
+  · cases type with
+    | float format =>
+      have unwritten := read.resolve_right fun other => other format rfl
+      rw [MemRead.load, instMemReadExactMemoryOfRatCast]
+      simp only [unwritten]
+    | _ => rfl
 
 /-! ### Expressions -/
 
@@ -762,7 +766,7 @@ theorem view_list_expected : ViewListExpected := by
     amd_lowered_simp []
     rw [loadInt_word, loadNat_double, loadInt_word]
     refine and_congr_right fun _ => ?_
-    simp only [Option.some.injEq, forall_eq', one_mul]
+    simp only [forall_eq', one_mul]
     exact and_iff_right (by positivity)
 
 /-- A stored value whose cast is a real is a rational. -/
@@ -856,8 +860,12 @@ theorem by_format_view_expected : ByFormatViewExpected := by
   simp only [Nat.cast_zero] at word
   constructor <;> amd_lowered_simp []
   · simp only [word, stored_half .bf16 rfl, exists_stored]
+    with_reducible refine and_congr Iff.rfl (exists_congr fun _ => and_congr ?_ Iff.rfl)
     rfl
   · simp only [word, stored_half .fp16 rfl, exists_stored]
-    exact and_congr_right fun _ => exists_congr fun _ => and_comm
+    with_reducible refine and_congr Iff.rfl (exists_congr fun _ => ?_)
+    rw [and_comm]
+    with_reducible refine and_congr ?_ Iff.rfl
+    rfl
 
 end AMDGPU.Lowering.Contract

@@ -34,7 +34,16 @@ theorem loaded_dst {op : Pending} {views} {write} (h : write ∈ op.loaded views
   | lanewise op =>
     obtain ⟨dst, same, value, rfl⟩ := Atomic.results_dst h
     exact same
-  | sload | vload | deliver =>
+  | deliver =>
+    simp only [loaded] at h
+    split at h
+    · simp at h
+    · simp only [List.mem_map] at h
+      obtain ⟨entry, member, rfl⟩ := h
+      have := List.snd_lt_of_mem_zipIdx member
+      simp only [vregs, ‹¬_›, ite_false, List.mem_map, List.mem_range]
+      exact ⟨entry.2, by simpa using this, rfl⟩
+  | sload | vload =>
     simp only [loaded, List.mem_map] at h
     obtain ⟨entry, member, rfl⟩ := h
     have := List.snd_lt_of_mem_zipIdx member

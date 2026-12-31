@@ -427,7 +427,8 @@ theorem shared_middle (swapped : Bool) :
     Machine.Reachable shared sharedStart (sharedMiddle swapped) := by
   have issue : Machine.Issue shared (sharedStart.wave () 0)
       { regs := sharedRegs, pc := 1, vm := [.lanewise sharedAtomic] } :=
-    .memory (instr := .wideAtomic .cmpswap none (.global 1 0) 4 8) (size := 1) (queue := .vm) rfl rfl
+    .memory (w := sharedStart.wave () 0) (instr := .wideAtomic .cmpswap none (.global 1 0) 4 8)
+      (size := 1) (queue := .vm) (op := .lanewise sharedAtomic) rfl rfl
       (wideAtomic_effect (location := sharedLocation) rfl rfl .cmpswap none 4 8 1)
   refine .step (.step .start (.issue () 0 issue)) (.completeVm () 0 (rest := []) rfl
     { views := fun plain => absurd rfl (plain sharedAtomic), turns := ?_, order := fun space => ?_ })

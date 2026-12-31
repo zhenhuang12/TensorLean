@@ -213,11 +213,11 @@ def arguments : List Launch.Arg :=
   (List.range 5).map (fun k => ⟨8 * k, 8⟩) ++ (List.range 27).map (fun k => ⟨40 + 4 * k, 4⟩) ++
     [⟨152, 8⟩, ⟨160, 8⟩]
 
-/-- gfx950's descriptor asks for `abi`. gfx942's spills to 180 bytes of private segment per
-work-item, which the launch model does not have, so it is refused. -/
+/-- gfx950's descriptor asks for `abi`. gfx942's code spills to a private segment of 180 bytes for each
+work-item, and the rest of its interface is the same. -/
 def DescriptorExpected : Prop :=
   Abi.ofDescriptor (descriptor .gfx950) 8 32768 = .ok abi ∧
-    Abi.ofDescriptor (descriptor .gfx942) 8 32768 = .error "PRIVATE_SEGMENT_FIXED_SIZE"
+    Abi.ofDescriptor (descriptor .gfx942) 8 32768 = .ok { abi with privateBytes := 180 }
 
 /-- Every argument is one of the code object's, and every one of its explicit arguments has a name. -/
 def VarsFit : Prop :=

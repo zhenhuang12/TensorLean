@@ -161,7 +161,7 @@ def Readable (g : Group) (i : Fin waves) (x : Point) (op : Pending) (space : Spa
 /-- Issue an operation. Every byte it may load has its planned value already. -/
 def push (g : Group) (x : Point) (queue : Queue) (op : Pending) (next : Nat) : Point :=
   let y := { x with
-    regs := x.regs.setAll (op.regWrites (P.target g x.interval)), pc := next
+    regs := x.regs.setAll (op.writes (P.target g x.interval)), pc := next
     issued := op :: x.issued, recent := op :: x.recent }
   match queue with
   | .vm => { y with vm := x.vm ++ [op] }
@@ -215,7 +215,7 @@ inductive Next (program : Program) (access : Access) (g : Group) (i : Fin waves)
       (effect : instr.effect x.regs (x.pc + size) = .memory .vm op)
       (valid : P.OpValid access g i x.interval op) :
       Next program access g i x { x with
-        regs := x.regs.setAll (op.regWrites (P.view g x.interval)), pc := x.pc + size
+        regs := x.regs.setAll (op.writes (P.view g x.interval)), pc := x.pc + size
         vm := x.vm ++ [op], issued := op :: x.issued, recent := op :: x.recent }
   | lgkm {instr size op} (active : x.finished = false)
       (fetch : program x.pc = some (instr, size))
@@ -223,7 +223,7 @@ inductive Next (program : Program) (access : Access) (g : Group) (i : Fin waves)
       (effect : instr.effect x.regs (x.pc + size) = .memory .lgkm op)
       (valid : P.OpValid access g i x.interval op) :
       Next program access g i x { x with
-        regs := x.regs.setAll (op.regWrites (P.view g x.interval)), pc := x.pc + size
+        regs := x.regs.setAll (op.writes (P.view g x.interval)), pc := x.pc + size
         lgkm := x.lgkm ++ [op], issued := op :: x.issued, recent := op :: x.recent }
   /-- A load that may also read bytes the wave stored itself. -/
   | readback {instr size queue op} (active : x.finished = false)

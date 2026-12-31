@@ -91,7 +91,7 @@ theorem issue_expected : IssueExpected := by
     | lgkm => exact .plan (.lgkm active fetch clear effect valid)
     | flat =>
       have same : P.issue g x .flat op (x.pc + size) = P.push g x .flat op (x.pc + size) := by
-        have writes := Pending.regWrites_congr op (P.target g x.interval) (P.view g x.interval)
+        have writes := Pending.writes_congr op (P.target g x.interval) (P.view g x.interval)
           fun entry member k bound => (valid.reads entry member k bound).2
         simp only [issue, push, writes]
       rw [same]
@@ -106,7 +106,7 @@ theorem issue_expected : IssueExpected := by
       · exact .flatLoad (counted rfl) active fetch clear effect valid.allowed load
           (fun entry member k bound => .inl (valid.reads entry member k bound)) valid.plain
   · have same : P.issue g x queue op (x.pc + size) = P.push g x queue op (x.pc + size) := by
-      have writes := Pending.regWrites_congr op (P.view g x.interval) (P.target g x.interval)
+      have writes := Pending.writes_congr op (P.view g x.interval) (P.target g x.interval)
         (by simp [valid.store])
       cases queue <;> simp only [issue, push, writes x.regs]
     rw [same]
