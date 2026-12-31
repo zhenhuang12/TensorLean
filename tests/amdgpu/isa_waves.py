@@ -180,7 +180,9 @@ def main():
         or poll
         or report["barrier"]["waves_per_stage"] != report["barrier"]["expected_waves"]
     )
-    print(f"{device}: barrier errors {barrier}, counter errors {counter}, poll errors {poll}")
+    print(
+        f"{device}: barrier errors {barrier}, counter errors {counter}, poll errors {poll}"
+    )
     raise SystemExit(bool(failed))
 
 

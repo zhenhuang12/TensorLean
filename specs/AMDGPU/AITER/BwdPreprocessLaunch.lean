@@ -102,7 +102,7 @@ structure Launched (firmware : Firmware) (kernarg : BitVec 64) (memory : Memory)
     (i : Fin 8) (w : Wave) : Prop where
   pc : w.pc = capturedAbi.firstPc 0 firmware
   running : w.status = .running
-  idle : w.vm = [] ∧ w.lgkm = []
+  idle : w.vm = [] ∧ w.lgkm = [] ∧ w.flat = []
   exec : w.regs.Full
   kernarg_pointer : w.regs.pair 0 = kernarg
   preloaded : firmware = .preloading → ∀ k < 14,

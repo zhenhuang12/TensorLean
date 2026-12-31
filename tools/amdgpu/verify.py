@@ -618,7 +618,15 @@ def audit_module(contract, cwd, values=None):
     records = check_axioms(output, [check.theorem for check in checks])
     if contract.capture_sha256:
         bound = [set(record["parameters"]) for record in records]
+        # The domain of a split declaration does not mention the program.
+        about_domain = {
+            check.theorem
+            for name, check in contract.checks.items()
+            if name.endswith("/domain")
+        }
         for check, names in zip(checks, bound, strict=True):
+            if check.theorem in about_domain:
+                continue
             if "capture_sha256" in values:
                 valid = bool(names)
             else:
