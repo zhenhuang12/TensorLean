@@ -29,7 +29,7 @@ theorem every_launch {property}
       (start : Machine grid.Group num_warps) (final : Memory) (bound : Nat), start.Launched →
       Pre kernargs a grid kernarg start.global →
       start.Correct program (access shared a grid kernarg) final bound →
-      IsResult a grid start.global final → property program grid a kernarg start) :
+      IsResult target a grid start.global final → property program grid a kernarg start) :
     EveryLaunch target words descriptor kernargs num_warps shared property := by
   obtain ⟨entries, abi, decoded, launch, sizes, runs⟩ := correct
   refine ⟨satisfiable, entries, abi, decoded, launch, sizes, fun firmware grid a kernarg start starts pre => ?_⟩
@@ -83,7 +83,7 @@ theorem tree_exact (R : Type) [CommSemiring R] (x y : Nat → R) :
 
 theorem values : EveryLaunch target words descriptor kernargs num_warps shared
     fun program grid a _ start => ∀ m, Machine.Reachable program start m → m.Finished →
-      ∀ t : Row grid, a.Active t → m.global.read (a.deltaAddress t) = deltaValue a start.global t :=
+      ∀ t : Row grid, a.Active t → m.global.read (a.deltaAddress t) = deltaValue target a start.global t :=
   every_launch correct satisfiable fun _ _ _ _ _ _ _ _ _ meets result m reachable done t active => by
     rw [meets.result m reachable done, result.1 t active]
 
@@ -109,15 +109,15 @@ theorem within_ptx {p q : Fin 128 → ℚ} {result : ℚ} (small : ∀ d, |p d| 
 
 omit correct satisfiable in
 /-- The value that the machine statement gives an entry meets the error bounds. -/
-theorem delta_fits {grid : Grid} (a : Args) (memory : Memory) (t : Row grid) {p q : Fin 128 → ℚ}
+theorem delta_fits (target : Target) {grid : Grid} (a : Args) (memory : Memory) (t : Row grid) {p q : Fin 128 → ℚ}
     (left : ∀ d : Fin 128, F32.number? (bf16 memory (a.outAddress t + 2 * d)) = some (p d))
     (right : ∀ d : Fin 128, F32.number? (bf16 memory (a.dOutAddress t + 2 * d)) = some (q d))
     (small : ∀ d, |p d| ≤ Spec.Numerics.sigmaRange ∧ |q d| ≤ Spec.Numerics.sigmaRange) :
-    ∃ result, F32.number? (deltaValue a memory t) = some result ∧
+    ∃ result, F32.number? (deltaValue target a memory t) = some result ∧
       |result - ∑ d, p d * q d| ≤ 9 / 2 ^ 24 * ∑ d, |p d * q d| + 1 / 2 ^ 142 ∧
       |result - ∑ d, p d * q d| ≤ ptxRelative * |∑ d, p d * q d| + ptxAbsolute := by
   simp only [Spec.Numerics.sigmaRange] at small
-  obtain ⟨value, number, close⟩ := Source.delta_error
+  obtain ⟨value, number, close⟩ := Source.delta_error target
     (x := fun d => bf16 memory (a.outAddress t + 2 * d))
     (y := fun d => bf16 memory (a.dOutAddress t + 2 * d)) left right small
   exact ⟨value, number, close, within_ptx small close⟩
@@ -134,6 +134,6 @@ theorem write_errors_fit : WriteErrorsFit target words descriptor kernargs num_w
   refine ⟨entries, abi, decoded, launch, sizes, ?_⟩
   intro firmware grid a kernarg start starts pre m reachable done t active p q left right small
   exact fits_of_eq (runs firmware grid a kernarg start starts pre m reachable done t active)
-    (delta_fits a start.global t left right small)
+    (delta_fits target a start.global t left right small)
 
 end AMDGPU.AITER.BwdPreprocess.Goal
