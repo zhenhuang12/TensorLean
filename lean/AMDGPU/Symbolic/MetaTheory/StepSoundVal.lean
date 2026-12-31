@@ -1103,7 +1103,7 @@ theorem step_sound {env : Env} {code : Code} (of : code.Of program) (memory : en
         else [.unwaited p.pc p.interval older ops]) = [] := by
       cases ops.isEmpty && !older <;> rfl
     rw [show operations env _ _ = [] from silent]
-    exact .barrier rfl rfl
+    exact .barrier rfl rfl rfl
   | exit =>
     cases ok
     have described : SymPoint.Describes { p with

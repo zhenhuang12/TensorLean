@@ -164,6 +164,12 @@ theorem access_env {env env' : Env} (wf : G.Wf) (h : timely G bounds events = tr
     op.denote env G = op.denote env' G := by
   exact denote_settled wf same (timely_access h member).2
 
+/-- A symbolic operation covers the bytes that its stores cover. -/
+theorem storesAt_denote {op : SymOp} {env : Env} {G : Graph} {space : Space} {byte : Nat} :
+    (op.denote env G).StoresAt space byte ↔ ∃ entry ∈ entriesOf (op.denote env G) space, At entry byte := by
+  rw [Pending.StoresAt, SymOp.placed_eq]
+  simp [entriesOf, At]
+
 theorem SymOp.denote_plain {env : Env} {op : SymOp} (plain : op.adds = false) :
     (op.denote env G).isLate = false := by
   cases op <;> first | rfl | cases plain

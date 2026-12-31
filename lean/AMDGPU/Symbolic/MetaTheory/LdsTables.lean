@@ -124,12 +124,12 @@ theorem check_sound_given (wf : G.Wf) (time : timely G bounds events = true) (ok
     (Bool.or_eq_true_iff.mp ok).elim (fun listed => given interval (by simpa using listed))
       fun ok => canon_sound wf ok _
   refine ⟨fun i event member covered => ?_, fun interval => ?_, fun interval listed word small => ?_, hold⟩
-  · refine lds_event_safe launch wf time spares size g i hold ?_
+  · refine lds_event_safe launch time spares size g i hold ?_
     have := List.all_eq_true.mp rest event member
     rwa [covered, Bool.not_true, Bool.false_or] at this
   · by_cases listed : interval ∈ tables.storing
     · obtain ⟨⟨⟨sites, -⟩, -⟩, same⟩ := each listed
-      exact stores_oneWriter wf time (fun _ => rfl) hold sites (canonical same)
+      exact stores_oneWriter time (fun _ => rfl) hold sites (canonical same)
     · intro i _ entry member
       obtain ⟨op, there, stored⟩ := (mem_ldsStoresIn rfl time).mp member
       have := List.all_eq_true.mp spares _ there
