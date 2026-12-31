@@ -3,7 +3,7 @@ import AMDGPU.Symbolic.SymRegs
 /-!
 Symbolic execution of a wave in program order. A run ends at the program end, at a chosen program
 counter such as a loop head, or with an error that names the instruction. What evaluation cannot
-decide is returned as a list of events, and `MetaTheory.GridSound` states what each one requires.
+decide is returned as a list of events, and `MetaTheory.StepSoundVal` states what each one requires.
 -/
 
 namespace AMDGPU.Symbolic
