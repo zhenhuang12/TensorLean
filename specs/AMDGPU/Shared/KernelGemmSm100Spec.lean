@@ -178,8 +178,8 @@ def PsumLayoutExpected : Prop :=
       sm100Result env (resultSizes true t M N G) tolerance
     let byRows := sm100_bf16_gemm.sm100_bf16_gemm_mgrouped_psum_spec (𝕜 := 𝕜) M N K G
     let byColumns := sm100_bf16_gemm.sm100_bf16_gemm_kgrouped_psum_spec (𝕜 := 𝕜) M N K G accumulate
-    (∃ layout, byRows.Layout = some layout ∧ layout.inputs.length = 18 ∧ ∀ (env : SourceEnv) (d) (input) (g : Fin G) (m : Fin M)
-        (n : Fin N) (k : Fin K),
+    (∃ layout, byRows.Layout = some layout ∧ layout.inputs.length = 18 ∧
+        ∀ (env : SourceEnv) (d) (input) (g : Fin G) (m : Fin M) (n : Fin N) (k : Fin K),
       let after := byRows.f_machine d input
       GemmArguments layout env d input 5 M N K G ∧ Passes layout d input "kWithAccumulation" false ∧
       Passes layout d input "epilogue_operator_t" input.epilogue.className ∧
@@ -196,8 +196,8 @@ def PsumLayoutExpected : Prop :=
         (fun g m n => resultPlace env true "tensor_map_cd" .mGroupedContiguous M g m n)
         (result env .mGroupedContiguous none) (result env .mGroupedContiguous (some (.calcDiff 1e-5))) d
         after none) ∧
-    ∃ layout, byColumns.Layout = some layout ∧ layout.inputs.length = 17 ∧ ∀ (env : SourceEnv) (d) (input) (g : Fin G) (m : Fin M)
-        (n : Fin N) (k : Fin K),
+    ∃ layout, byColumns.Layout = some layout ∧ layout.inputs.length = 17 ∧
+        ∀ (env : SourceEnv) (d) (input) (g : Fin G) (m : Fin M) (n : Fin N) (k : Fin K),
       let after := byColumns.f_machine d input
       GemmArguments layout env d input 6 M N K G ∧
       Passes layout d input "kWithAccumulation" accumulate ∧

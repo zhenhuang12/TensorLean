@@ -19,6 +19,36 @@ gfx950 和 gfx942 使用相同的登记项。21 个规格文件的传递 import 
 
 登记证明的是规格符合独立命题。两个 AITER kernel 尚无机器码证书。
 
+### AITER 注意力的分派
+
+[AttentionSelect.lean](../../../specs/AMDGPU/AITER/AttentionSelect.lean) 按 AITER 和 Triton 的源码写出 `fwd`、`varlen_fwd`、`bwd`、`varlen_bwd` 选择代码对象的规则，把每个 PTX 启动分为三类。
+
+| 类别 | 条件 |
+| --- | --- |
+| `Served` | 选中已采集的代码对象 |
+| `Uncaptured` | AITER 有对应变体，尚未采集和证明 |
+| `Rejected` | AITER 抛出异常。条件是 softcap 不为 0，或前向变长批次中最长的 Q 或 K 为 0 |
+
+下表列出已采集变体的定义域。左列任一条件不满足时，Triton 编译另一个变体。`ForwardServedExpected` 和 `BackwardServedExpected` 以充要条件陈述这些规则。
+
+| 条件 | `attn_fwd` | `bwd_kernel_fused_noncausal` |
+| --- | --- | --- |
+| dtype、批次 | bf16，等长 | bf16，等长，非因果 |
+| HQ、HK、D | 每个采集一组常量 | 2、2、128 |
+| Lq、Lk | 每个采集一组常量 | 参数，均为 16 的倍数 |
+| `SM_SCALE` | 每个采集一个常量 | 参数 |
+| 指针 | 16 字节对齐，每块存储不超过 `2^31 - 1` 字节 | 同左 |
+| stride | 行内为 1，其余被 16 整除 | 同左 |
+| 窗口、ALiBi、dropout、bias、FP8 | 无 | 无 |
+| `rng_state` | 有，seed 和 offset 不被 16 整除 | 无 |
+| `NUM_XCD` | 8 | 8 |
+
+`forwardConfigs` 和 `backwardConfigs` 列出自动调优可选的配置，由主机计时后选用。`Variant` 不含配置，每个配置另有一份代码对象。
+
+`ForwardContractExpected` 和 `BackwardContractExpected` 陈述，选中已采集变体的启动满足 `memSpec` 的布局、`vars` 和 `divisibleBy`，且 PTX 的 `Pre` 与 AMD 的 `Pre` 等价。反向命题要求 `Lk > 0`。长度上限按批次量化，因此 `B = 0` 时两侧同样不约束长度。
+
+登记生产行时，按 `contracts.py` 的多分派结构为每个变体各写一条 `Contract`，用 `capture_sha256` 区分。`Rejected` 的子义务用 `Skip`，依据是 AITER 的断言位置。`served` 还需要 `<name>/exceeded` 和 `<name>/domain` 两项，仅用于官方程序在部分定义域上出错的情形。`Uncaptured` 的变体补齐之前，对应生产行保持 `todo`。
+
 ## 逐声明映射
 
 ### `types`（`GemmTypes`）
