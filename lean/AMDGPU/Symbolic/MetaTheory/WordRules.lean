@@ -359,6 +359,39 @@ theorem half_shr_zero {c : Nat} (big : 32 ≤ c) (a0 a1 : Word) :
   rw [ite_eq_right (by omega), BitVec.getLsbD_of_ge _ _ (by omega)]
   exact BitVec.getLsbD_zero.symm
 
+theorem carry_kept {op : SOp2} (keeps : keepsCarry op = true) (a b : Word) (scc : Bool) :
+    op.carry a b scc = scc := by
+  cases op <;> first | rfl | cases keeps
+
+theorem carry_unread {op : SOp2} (free : keepsCarry op = false) (a b : Word) (scc scc' : Bool) :
+    op.carry a b scc = op.carry a b scc' := by
+  cases op <;> first | rfl | cases free
+
+theorem constantCarry_sound : Rule.Sound constantCarry := by
+  intro env G value op args result h found
+  unfold constantCarry at found
+  split at found
+  · rename_i op a b scc
+    cases keeps : keepsCarry op
+    · simp only [keeps, Bool.cond_false] at found
+      split at found
+      · rename_i x y first second
+        cases found
+        funext lane
+        simp only [Term.eval, Op.eval, List.map, LaneOp.eval, h.const first, h.const second,
+          BitVec.ofNat_toNat, BitVec.setWidth_eq]
+        exact congrArg _ (carry_unread keeps ..)
+      · cases found
+    · simp only [keeps, Bool.cond_true] at found
+      split at found
+      · rename_i c known
+        cases found
+        funext lane
+        simp only [Term.eval, Op.eval, List.map, LaneOp.eval, h.const known, carry_kept keeps,
+          BitVec.ofNat_toNat, BitVec.setWidth_eq]
+      · cases found
+  · cases found
+
 theorem splitWide_sound : Rule.Sound splitWide := by
   intro env G value op args result h found
   unfold splitWide at found
@@ -415,6 +448,6 @@ theorem wordRules_sound (op : LaneOp) : ∀ rule ∈ wordRules op, rule.Sound :=
     first
       | exact foldConstants_sound | exact constantRight_sound | exact identities_sound
       | exact chainConstants_sound | exact constantLast_sound | exact conditions_sound
-      | exact splitWide_sound
+      | exact splitWide_sound | exact constantCarry_sound
 
 end AMDGPU.Symbolic.Simplify
