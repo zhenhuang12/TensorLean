@@ -18,6 +18,10 @@ theorem vars_fit : VarsFit := ⟨by decide, rfl⟩
 
 theorem binding_expected : BindingExpected := ⟨rfl, by decide⟩
 
+theorem divisibility_expected : DivisibilityExpected := by
+  unfold DivisibilityExpected
+  decide
+
 theorem build_expected : BuildExpected := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ⟨_, rfl, by norm_num, by norm_num, by norm_num⟩, rfl⟩ <;>
     · unfold Fixed
@@ -135,6 +139,10 @@ theorem layout_expected : LayoutExpected := by
     ?_, by writes_at 1; rfl⟩
   writes_at 0 scaled by outputMagnitude_eq _ _ _ h i d
     (visible_expected _ _ _ _ _ (input.problem b) h i); rfl
+
+theorem buffers_expected : BuffersExpected := by
+  intro B Hk G D Lq Lk
+  kernel_buffers
 
 end AMDGPU.AITER.AttnFwd
 

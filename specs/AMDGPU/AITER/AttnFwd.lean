@@ -1,6 +1,7 @@
 import AMDGPU.Lowering.Descriptor
 import AMDGPU.Lowering.MemSpec
 import AMDGPU.Shared.KernelFlash2FwdSpec
+import AMDGPU.Shared.KernelBuffer
 import AMDGPU.Shared.KernelLayout
 import Spec.Attribute
 import Spec.Numerics.InputRange
@@ -256,6 +257,13 @@ def parameters : List (String × SrcType) :=
 
 def BindingExpected : Prop := BoundInOrder vars parameters arguments
 
+/-- `kernel.ttir` marks every pointer and every stride with `tt.divisibility = 16`, and no other
+parameter. -/
+def DivisibilityExpected : Prop :=
+  divisibleBy = (parameters.filter fun parameter =>
+    parameter.1 ∉ ["dropout_p", "philox_seed", "philox_offset_base"]).map fun parameter =>
+      (parameter.1, 16)
+
 /-- The rows of every tensor are contiguous, there are 2 heads of 128 numbers and 128 queries and keys,
 no window, mask or option, and the scale is the fp32 number nearest to `128 ^ (-1 / 2)`. The kernel is
 launched as `num_warps = 4` waves of 64 work-items, with one tile of 128 queries each. -/
@@ -336,6 +344,10 @@ def LaunchExists : Prop :=
       | .compileTime k => env.value entry.1 == k
       | _ => true) = true ∧
     ∀ entry ∈ divisibleBy, (entry.2 : ℤ) ∣ env.value entry.1
+
+/-- No tensor's padding but its own may be touched. -/
+def BuffersExpected : Prop :=
+  ∀ B Hk G D Lq Lk : ℕ, BuffersNamed (spec (𝕜 := ℝ) B Hk G D Lq Lk)
 
 open AMDGPU.Shared.Flash2 in
 /-- Where the kernel reads and writes, and to which tolerance: the PTX kernel's for bf16. -/
