@@ -1,0 +1,49 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "lean/Spec/Lowering/LoweredSpec.lean"
+  ],
+  "certificate": "AMDGPU/Lowering/Contract/LoweredSpec.lean",
+  "declarations": {
+    "LaunchHoldsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.LaunchHoldsExpected",
+      "theorem": "AMDGPU.Lowering.Contract.launch_holds_expected"
+    },
+    "ExitHoldsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.ExitHoldsExpected",
+      "theorem": "AMDGPU.Lowering.Contract.exit_holds_expected"
+    },
+    "ComputesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.ComputesExpected",
+      "theorem": "AMDGPU.Lowering.Contract.computes_expected"
+    },
+    "LaunchMeaningExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.LaunchMeaningExpected",
+      "theorem": "AMDGPU.Lowering.Contract.launch_meaning_expected"
+    },
+    "ExitMeaningExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.ExitMeaningExpected",
+      "theorem": "AMDGPU.Lowering.Contract.exit_meaning_expected"
+    },
+    "ComputesMeaningExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.ComputesMeaningExpected",
+      "theorem": "AMDGPU.Lowering.Contract.computes_meaning_expected"
+    },
+    "FloatComputesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.FloatComputesExpected",
+      "theorem": "AMDGPU.Lowering.Contract.float_computes_expected"
+    },
+    "NoLayoutExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.NoLayoutExpected",
+      "theorem": "AMDGPU.Lowering.Contract.no_layout_expected"
+    }
+  }
+}

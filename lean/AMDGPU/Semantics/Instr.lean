@@ -301,7 +301,7 @@ inductive Instr where
   | cvtF64F32 (target : Target) (flush : Bool) (dst : VReg) (a : VSrc)
   | vcmpLtF64 (dst : SReg) (a b : FSrc64)
   /-- A buffer load of `count` dwords for each lane that puts them into LDS, from the address in `M0` on. Its
-  meaning is `Instr.transfer?`. The machine has no rule for it, so its effect is a fault. -/
+  meaning is `Instr.transfer?`. -/
   | ldsLoad (target : Target) (count : Nat) (addr : VReg) (resource : SReg)
   /-- `S_SETREG_IMM32_B32` on `MODE`. The mode is no part of the state: `Decode.codeInMode` gives every
   instruction the meaning it has in its mode and sets `resolved`. Otherwise the instruction faults. -/
@@ -336,7 +336,7 @@ inductive Instr where
   | dsRead (align : Nat) (dst addr : VReg) (offsets : List Nat)
   | dsWrite (align : Nat) (addr : VReg) (words : List (VReg × Nat))
   | dsReadTr16 (target : Target) (dst addr : VReg) (offset : Nat)
-  /-- Its meaning is `Instr.byteLoad?`. The machine has no rule for it, so its effect is a fault. -/
+  /-- Its meaning is `Instr.byteLoad?`. -/
   | dsReadTr8 (target : Target) (dst addr : VReg) (offset : Nat)
   | dsBpermute (dst addr src : VReg) (offset : Nat)
   /-- `slot` counts dwords of scratch memory. -/

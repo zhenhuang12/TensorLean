@@ -59,7 +59,7 @@ store of a listed word are valid in it, if no two waves store one byte and no by
 def StoredPlanExpected : Prop := ∀ (Group : Type) (waves : Nat) (stores : Stores Group waves)
     (global : Memory) (lds : Group → Memory) (access : Access),
   OneWriter stores.global → (∀ g interval, OneWriter (stores.lds g interval)) →
-  (∀ g i interval (op : Pending), op.Allowed access → op.isAtomic = false →
+  (∀ g i interval (op : Pending), op.Allowed access → op.isLate = false →
     (∀ entry ∈ op.reads, stores.Unwritten g interval entry.2 op.size entry.1) →
     (∀ entry ∈ entriesOf op .global, entry ∈ stores.global (g, i)) →
     (∀ entry ∈ entriesOf op .lds, entry ∈ stores.lds g interval i) →

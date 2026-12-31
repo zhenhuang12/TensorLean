@@ -116,14 +116,14 @@ lean	lean/Reconstruct/SummaryTactic.lean	todo	todo	todo
 lean	lean/Reconstruct/Tactic.lean	todo	todo	todo
 lean	lean/Reconstruct/TermEquiv.lean	todo	todo	todo
 lean	lean/Spec.lean	pass@shared/gfx950/Umbrella.json	pass@shared/gfx942/Umbrella.json	todo
-lean	lean/Spec/Assert.lean	todo	todo	todo
+lean	lean/Spec/Assert.lean	pass@shared/gfx950/Assert.json	pass@shared/gfx942/Assert.json	todo
 lean	lean/Spec/Attribute.lean	pass@shared/gfx950/Attribute.json	pass@shared/gfx942/Attribute.json	todo
 lean	lean/Spec/Lowering/Binding.lean	todo	todo	todo
 lean	lean/Spec/Lowering/FastDivmodV2.lean	pass@shared/gfx950/FastDivmodV2.json	pass@shared/gfx942/FastDivmodV2.json	todo
-lean	lean/Spec/Lowering/Layout.lean	todo	todo	todo
+lean	lean/Spec/Lowering/Layout.lean	pass@shared/gfx950/Layout.json	pass@shared/gfx942/Layout.json	todo
 lean	lean/Spec/Lowering/Lower.lean	todo	todo	todo
 lean	lean/Spec/Lowering/LoweredSimp.lean	todo	todo	todo
-lean	lean/Spec/Lowering/LoweredSpec.lean	todo	todo	todo
+lean	lean/Spec/Lowering/LoweredSpec.lean	pass@shared/gfx950/LoweredSpec.json	pass@shared/gfx942/LoweredSpec.json	todo
 lean	lean/Spec/Lowering/MemSpec.lean	todo	todo	todo
 lean	lean/Spec/Numerics/FloatFormat.lean	pass@shared/gfx950/FloatFormat.json	pass@shared/gfx942/FloatFormat.json	todo
 lean	lean/Spec/Numerics/InputRange.lean	pass@shared/gfx950/InputRange.json	pass@shared/gfx942/InputRange.json	todo

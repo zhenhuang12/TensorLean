@@ -168,7 +168,7 @@ theorem Machine.lanewise_expected : Machine.LanewiseExpected := by
   refine ⟨fun result allowed => ?_, fun lanes perm => ?_⟩
   · refine ⟨lanesOf (result.order op.space), ?_, rfl, ?_⟩
     · have := (allowed.order op.space).map fun entry => (Fin.ofNat 64 entry.2.toNat : Fin 64)
-      rw [op.written_turns] at this
+      rw [show Pending.arrived _ op.space (.lanewise op) = _ from op.written_turns] at this
       exact this.trans (.of_eq (op.lanesOf_turns op.lanes))
     · simp only [Pending.loaded, Atomic.regWrites]
       refine List.map_congr_left fun dst _ => congrArg _ (congrArg _ (funext fun lane => ?_))
@@ -181,9 +181,9 @@ theorem Machine.lanewise_expected : Machine.LanewiseExpected := by
       simp only [Pending.space, ite_true, op.lanesOf_turns]
     · by_cases here : space = op.space
       · subst here
-        rw [op.written_turns]
+        rw [show Pending.arrived _ op.space (.lanewise op) = _ from op.written_turns]
         simpa only [ite_true] using perm.map op.turn
-      · simp [Pending.written, here, Ne.symm here]
+      · simp [Pending.arrived, Pending.written, here, Ne.symm here]
     · simp only [Pending.land, ite_true, op.lanesOf_turns]
 
 theorem Machine.commuting_expected : Machine.CommutingExpected := by

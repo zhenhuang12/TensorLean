@@ -98,7 +98,7 @@ theorem issue_expected : IssueExpected := by
       have kind : op.reads = [] ∨ ∀ space, op.written space = [] := by
         cases op with
         | store | nstore => exact .inl rfl
-        | rmw | lanewise => exact absurd valid.plain (by simp [Pending.isAtomic])
+        | rmw | lanewise | fill => exact absurd valid.plain (by simp [Pending.isLate])
         | _ => exact .inr fun _ => rfl
       rcases kind with store | load
       · exact .share active fetch clear effect valid.allowed store
