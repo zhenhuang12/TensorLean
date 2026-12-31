@@ -245,6 +245,7 @@ theorem forward_launch_expected : Shared.Flash2.ForwardLaunchExpected :=
 theorem forward_layout_expected : Shared.Flash2.ForwardLayoutExpected :=
   Shared.Flash2.forward_layout_expected
 theorem cache_append_expected : Shared.Flash2.CacheAppendExpected := Shared.Flash2.cache_append_expected
+theorem cache_keep_expected : Shared.Flash2.CacheKeepExpected := Shared.Flash2.cache_keep_expected
 theorem split_forward_expected : Shared.Flash2.SplitForwardExpected :=
   Shared.Flash2.split_forward_expected
 theorem split_forward_pre_expected : Shared.Flash2.SplitForwardPreExpected :=
