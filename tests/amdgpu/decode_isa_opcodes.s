@@ -64,6 +64,9 @@ v_mbcnt_hi_u32_b32 v1, exec_hi, v1
 v_bfm_b32 v1, 5, v2
 v_lshlrev_b64 v[2:3], 3, v[4:5]
 v_lshlrev_b64 v[2:3], v1, s[4:5]
+v_lshl_add_u64 v[2:3], v[4:5], 4, v[6:7]
+v_lshl_add_u64 v[2:3], s[4:5], 0, v[6:7]
+v_lshl_add_u64 v[2:3], v[4:5], 1, vcc
 v_lshrrev_b64 v[2:3], v1, v[4:5]
 v_ashrrev_i64 v[2:3], s1, v[4:5]
 v_ashrrev_i64 v[2:3], v1, -1
