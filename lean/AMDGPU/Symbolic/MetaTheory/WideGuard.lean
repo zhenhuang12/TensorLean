@@ -307,14 +307,6 @@ theorem Graph.wideMasked_sound (wf : G.Wf) {log : Log (Option Wide)} (known : Kn
 
 namespace Wide
 
-theorem chosen_words (on : Fin 64 → Bool) :
-    chosen (ofWords fun lane => flag (on lane)) = ofWords fun lane => if on lane then 0xffffffff else 0 := by
-  have scaled := scale_eq (fun lane => flag (on lane)) (factor := 2 ^ 32 - 1) (by decide)
-  have products := pack_scale (nat fun lane => flag (on lane)) (2 ^ 32 - 1) 64
-  unfold chosen
-  rw [ofWords_eq, products]
-  exact pack_eq fun lane => by rw [nat_fin]; cases on lane <;> rfl
-
 theorem vanishes_sound {x : Wide} {value : LaneWord} {on : Fin 64 → Bool}
     (stands : Wide.Stands atoms x value) (h : vanishes (ofWords fun lane => flag (on lane)) x = true)
     {lane : Fin 64} (active : on lane = true) : value lane = 0 := by

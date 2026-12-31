@@ -104,26 +104,28 @@ theorem summary_expected : SummaryExpected := by
     ⟨_, bound, correct, follows _ ((final_memory_expected _ _ start G events _ one).mpr rfl)⟩
 
 theorem element_expected : ElementExpected := by
-  intro Group waves start G events uniforms depth tensors place atoms regions memory wf passed layout holds
+  intro Group waves start G events uniforms forms fuel tensors place atoms regions memory wf computed passed layout holds
     g i runs n piece lane address found active here
-  have loud := not_silent (depth := depth) wf (layout.uniform g i runs) here
+  have known : Wide.Known? (atoms g) (storeEnv start G events g i) G (forms i) :=
+    computed i ▸ Wide.wides_known wf ((layout.each g).uniform i runs)
+  have loud := not_silent (fuel := fuel) wf known active here
   have bound := (List.getElem?_eq_some_iff.mp found).1
-  obtain ⟨sites, -⟩ := (decision_expected waves G uniforms depth tensors events place).mp passed
+  obtain ⟨sites, -⟩ := (decision_expected waves G uniforms forms fuel tensors events place).mp passed
   obtain ⟨_, found', site⟩ := sites i n lane ⟨piece, found, by simpa using loud⟩
   cases found.symm.trans found'
   obtain ⟨tensor, foundTensor, -⟩ := pieceAt_fits site
-  have lengths := congrArg List.length layout.size
+  have lengths := congrArg List.length (layout.each g).size
   simp only [List.length_map] at lengths
   obtain ⟨region, foundRegion⟩ : ∃ region, regions[(place i n lane).1]? = some region :=
     ⟨_, List.getElem?_eq_getElem (lengths ▸ (List.getElem?_eq_some_iff.mp foundTensor).1)⟩
   have size : region.size = tensor.size := by
-    have := congrArg (·[(place i n lane).1]?) layout.size
+    have := congrArg (·[(place i n lane).1]?) (layout.each g).size
     simpa [foundRegion, foundTensor] using this
-  obtain ⟨-, inside, address', size'⟩ := piece_address wf (layout.uniform g i runs) site foundTensor size
-    (layout.base g i runs _ tensor region foundTensor foundRegion lane)
-    (layout.strides g _ tensor region foundTensor foundRegion)
-    (layout.nested region (List.mem_of_getElem? foundRegion)).2
-    (layout.inside g i runs n _ found lane tensor region foundTensor foundRegion active) here
+  have inside := (layout.each g).inside i runs n _ found lane tensor region foundTensor foundRegion active ⟨_, here⟩
+  obtain ⟨-, address', size'⟩ := piece_address wf known ((layout.each g).uniform i runs).product site foundTensor size
+    (fun pointer member => (layout.each g).base i runs _ tensor region foundTensor foundRegion pointer member lane)
+    ((layout.each g).strides _ tensor region foundTensor foundRegion)
+    (layout.placed.nested region (List.mem_of_getElem? foundRegion)).2 inside here
   refine ⟨tensor, region, foundTensor, foundRegion, inside, fun k small => ?_⟩
   rw [← address']
   exact holds.written ⟨address, piece.size, G.value (storeEnv start G events g i) piece.data lane⟩
