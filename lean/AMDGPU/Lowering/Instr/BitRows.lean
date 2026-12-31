@@ -243,8 +243,8 @@ theorem find_bit_expected : FindBitExpected := by
         simp only [decide_eq_true_eq]
         change (signless signed high low).toNat + 2 ^ 32 * (signless signed high high).toNat = _
         rw [lowBits, highBits]
-        cases signed <;> simp only [Bool.false_eq_true, false_and, true_and, ite_false] <;>
-          split_ifs <;> omega
+        cases signed <;> simp only [Bool.false_eq_true, false_and, true_and, ite_false]
+        split_ifs <;> omega
       rw [value, value_word, equal_limit, limit]
       simp only [decide_eq_true_eq, whole]
       rw [result, pair]
