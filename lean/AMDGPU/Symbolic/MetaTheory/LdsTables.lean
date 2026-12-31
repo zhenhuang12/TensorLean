@@ -103,10 +103,14 @@ structure Facts (tables : LdsTables) (G : Graph) (events : List Event) (launch :
       (tables.writer interval word).value G (storedEnv launch G events g)
   places : tables.places.Hold G (storedEnv launch G events g)
 
-theorem check_sound (wf : G.Wf) (time : timely G bounds events = true) (ok : tables.check G events = true)
+/-- `check_sound` with the equality of the values that several lanes store at one address as a premise in the
+intervals of `assumed`. -/
+theorem check_sound_given (wf : G.Wf) (time : timely G bounds events = true) (ok : tables.check G events = true)
     (launch : Launch Group tables.waves) {access : Access} (size : access.ldsBytes = tables.bytes) {g : Group}
     {atoms : Nat → Word}
-    (known : ∀ i : Fin tables.waves, (tables.known i).Holds atoms (storedEnv launch G events g i)) :
+    (known : ∀ i : Fin tables.waves, (tables.known i).Holds atoms (storedEnv launch G events g i))
+    (given : ∀ interval ∈ tables.assumed,
+      CanonHolds G events (tables.canon interval) interval (storedEnv launch G events g)) :
     Facts tables G events launch access g := by
   unfold check at ok
   simp only [Bool.and_eq_true] at ok
@@ -115,13 +119,17 @@ theorem check_sound (wf : G.Wf) (time : timely G bounds events = true) (ok : tab
   have each {interval} (listed : interval ∈ tables.storing) := List.all_eq_true.mp intervals interval listed
   unfold checkInterval at each
   simp only [Bool.and_eq_true] at each
+  have canonical {interval} (ok : (tables.assumed.contains interval || tables.canonOk G interval events) = true) :
+      CanonHolds G events (tables.canon interval) interval (storedEnv launch G events g) :=
+    (Bool.or_eq_true_iff.mp ok).elim (fun listed => given interval (by simpa using listed))
+      fun ok => canon_sound wf ok _
   refine ⟨fun i event member covered => ?_, fun interval => ?_, fun interval listed word small => ?_, hold⟩
   · refine lds_event_safe launch wf time spares size g i hold ?_
     have := List.all_eq_true.mp rest event member
     rwa [covered, Bool.not_true, Bool.false_or] at this
   · by_cases listed : interval ∈ tables.storing
-    · obtain ⟨⟨⟨sites, -⟩, -⟩, canonical⟩ := each listed
-      exact stores_oneWriter wf time (fun _ => rfl) hold sites (canon_sound wf canonical _)
+    · obtain ⟨⟨⟨sites, -⟩, -⟩, same⟩ := each listed
+      exact stores_oneWriter wf time (fun _ => rfl) hold sites (canonical same)
     · intro i _ entry member
       obtain ⟨op, there, stored⟩ := (mem_ldsStoresIn rfl time).mp member
       have := List.all_eq_true.mp spares _ there
@@ -129,8 +137,16 @@ theorem check_sound (wf : G.Wf) (time : timely G bounds events = true) (ok : tab
       simp only [ldsEventSpares, free, Bool.false_or] at this
       rw [sparesLds_entries this] at stored
       cases stored
-  · obtain ⟨⟨⟨sites, written⟩, listed'⟩, canonical⟩ := each listed
+  · obtain ⟨⟨⟨sites, written⟩, listed'⟩, same⟩ := each listed
     rw [ldsAt_succ wf time]
-    exact stored_word wf time (fun _ => rfl) hold sites (canon_sound wf canonical _) listed' written _ small
+    exact stored_word wf time (fun _ => rfl) hold sites (canonical same) listed' written _ small
+
+theorem check_sound (wf : G.Wf) (time : timely G bounds events = true) (ok : tables.check G events = true)
+    (launch : Launch Group tables.waves) {access : Access} (size : access.ldsBytes = tables.bytes) {g : Group}
+    {atoms : Nat → Word}
+    (known : ∀ i : Fin tables.waves, (tables.known i).Holds atoms (storedEnv launch G events g i))
+    (none : tables.assumed = [] := by rfl) :
+    Facts tables G events launch access g :=
+  check_sound_given wf time ok launch size known fun _ listed => by rw [none] at listed; cases listed
 
 end AMDGPU.Symbolic.LdsTables
