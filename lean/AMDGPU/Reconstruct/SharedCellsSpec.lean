@@ -25,6 +25,7 @@ def SharedCellsExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] [Fintype Group] (waves : Nat) (P : Plan Group waves)
     (C : Cells Group waves) (program : Program) (access : Access) (start : Machine Group waves)
     (path : Path Group waves), (∀ g interval byte, ¬C.mixed g interval byte) →
+    (∀ g interval byte, C.joint g interval byte = none) →
     P.ValidWith C program access start path →
     ∃ bound, start.CorrectWith program access (C.cell · ≠ none) (P.Outcome C) bound
 

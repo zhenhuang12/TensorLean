@@ -151,6 +151,23 @@ theorem Launch.entry_error (l : Launch) (few : l.call.headDim ≤ 128) {tree : D
 
 /-! ### The declarations -/
 
+/-- What the machine admits is what the declarations admit. -/
+theorem benign_of_sameWord {a b : Pending} {space : Space} {byte : Nat} {joined : Prop}
+    (conflict : a.Conflicts b space byte) (same : space = .lds ∧ joined ∧ a.SameWord b byte) :
+    Benign a b space byte := by
+  obtain ⟨rfl, -, same⟩ := same
+  obtain ⟨⟨x, hx, lowX, highX⟩, other, -⟩ := conflict
+  obtain ⟨y, hy, lowY, highY⟩ := other.resolve_left same.silent.2
+  have storesA := (Pending.plain_land same.plain.1).2 .lds
+  have storesB := (Pending.plain_land same.plain.2).2 .lds
+  rw [storesA] at hx
+  rw [storesB] at hy
+  rw [same.words.1] at highX
+  rw [same.words.2] at highY
+  have value := same.same x hx y hy lowX highX lowY highY
+  exact ⟨rfl, same.silent.1, same.silent.2, x, hx, y, hy, value.1, same.words.1, same.words.2, lowX, highX,
+    value.2⟩
+
 /-- **All declarations of a Goal** for one code object of the served part. -/
 theorem Part.of_serves {variant : Variant} {config : Config} {target : Target} {words descriptor : List Nat}
     {kernargs : List (Nat × Nat)} {shared : Nat} (member : variant ∈ served) (listed : config ∈ allConfigs target)
@@ -164,7 +181,7 @@ theorem Part.of_serves {variant : Variant} {config : Config} {target : Target} {
       (implied : ∀ (firmware : Firmware) (l : Launch) (start : Machine (l.grid config.preBlock).Group config.numWarps)
         (bound : Nat), Applies Launch.Within2GB variant abi firmware kernargs l start → start.Launched →
         start.CorrectWith (Decode.program entries) (l.access abi.kernargBytes shared) (fun _ => False)
-          (l.IsResult target tree) bound →
+          (l.IsResult target tree) bound (fun _ _ => True) →
         property ⟨target, Decode.program entries, l, l.access abi.kernargBytes shared, _, start⟩) :
       EveryLaunch Launch.Within2GB property target words descriptor kernargs config.numWarps shared :=
     ⟨variant, List.mem_of_mem_filter member, config, listed, rfl, entries, abi, decoded, launchable,
@@ -175,14 +192,15 @@ theorem Part.of_serves {variant : Variant} {config : Config} {target : Target} {
   exact {
     drf_holds := every DataRaceFree fun _ _ _ _ _ _ correct m reachable =>
       ⟨fun g i h j different a inA b inB space byte same conflict =>
-        absurd (correct.races m reachable g i h j different a inA b inB space byte same conflict).2.1 id,
+        benign_of_sameWord conflict ((correct.races m reachable g i h j different a inA b inB space byte same
+          conflict).resolve_left (·.2.1)),
         correct.progress m reachable⟩
     dlf_all_ctas := every Terminates fun _ _ _ bound _ _ correct =>
       ⟨⟨bound, correct.terminates⟩, fun m reachable =>
         Machine.finishes_of_bound correct.progress correct.terminates reachable⟩
     writes_land := every WritesLand fun _ l _ _ applies launched correct m reachable g i op inside entry written
         part small => by
-      obtain ⟨aligned, writable⟩ := (((Plan.outcome_frame_expected _ _ _ _ _ _ _ _ launched correct).1 m
+      obtain ⟨aligned, writable⟩ := (((Plan.outcome_frame_expected _ _ _ _ _ _ _ _ _ launched correct).1 m
         reachable).1 g i op inside).2.1 entry written
       obtain ⟨t, active, low, high⟩ := writable (4 * part) small
       have delta := applies.pre.domain.aligned.2.2
@@ -193,7 +211,7 @@ theorem Part.of_serves {variant : Variant} {config : Config} {target : Target} {
       rcases sizes with size | size | size | size <;> rw [size] at aligned small ⊢ <;> omega
     frame_and_footprint := every FrameAndFootprint fun _ l start _ _ launched correct m reachable => by
       obtain ⟨inside, kept, -⟩ :=
-        (Plan.outcome_frame_expected _ _ _ _ _ _ _ _ launched correct).1 m reachable
+        (Plan.outcome_frame_expected _ _ _ _ _ _ _ _ _ launched correct).1 m reachable
       refine ⟨correct.no_fault m reachable, inside, kept, fun accumulator count apart k small => ?_⟩
       have byte (j : Nat) (lt : j < 4) := kept (accumulator + 4 * k + j) (apart _ (by omega) (by omega))
       simp only [Memory.read, byte 3 (by omega), byte 2 (by omega), byte 1 (by omega),

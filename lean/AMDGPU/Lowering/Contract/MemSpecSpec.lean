@@ -126,7 +126,7 @@ def ReadCellExpected : Prop :=
 /-! ### Verified programs -/
 
 /-- What a verified copy kernel gives for any interleaving of any launch on any firmware: the wait
-states of the target, no fault, no race, an end, and at every end the copy with all other bytes
+states of the target, no fault, no race but stores of one number to an LDS word, an end, and at every end the copy with all other bytes
 unchanged. -/
 def VerifiedExpected : Prop :=
   ∀ (target : Target) (program : Program) (entry : ℕ), copyKernel.Verified ℚ target program entry →
@@ -134,7 +134,7 @@ def VerifiedExpected : Prop :=
     ∀ firmware waves (start : Machine L.Group waves), L.Starts copyKernel.abi firmware entry before start →
       (∀ g i list m, start.Issued program g i list m → Instr.wellSpaced target list = true) ∧
       (∃ m, Machine.Reachable program start m ∧ m.Finished) ∧
-      ∀ m, Machine.Reachable program start m → ¬m.Race ∧
+      ∀ m, Machine.Reachable program start m → m.Harmless ∧
         (∀ g i, ¬(m.wave g i).Faulty program (copyKernel.access ℚ L before)) ∧
         (m.Finished →
           (∀ i < n, m.global.read (address L 0 + 4 * i) = before.read (address L 8 + 4 * i)) ∧

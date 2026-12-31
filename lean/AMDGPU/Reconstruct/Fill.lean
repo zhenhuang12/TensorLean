@@ -309,7 +309,7 @@ theorem fill_expected : FillExpected := by
   intro target
   obtain ⟨bound, correct⟩ := single_result_expected Unit Unit 2 _ _ _ _ _ _ 8 output
     (fun _ _ _ => Nat.le_refl _) (one_choice_expected _ _ _ _ _ _ _ _ (fun _ _ _ => id)
-      (valid target)) (fun _ _ => rfl) (fun _ => rfl)
+      (fun _ _ _ => rfl) (valid target)) (fun _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ => rfl)
   have run : (start.run? (program target) Carry.first).any (fun m =>
       decide (∀ i, (m.wave () i).status = .barrier) &&
         (m.wave () 0).vm.any fun op => storesFirst op && decide (op.space = .global)) = true := by

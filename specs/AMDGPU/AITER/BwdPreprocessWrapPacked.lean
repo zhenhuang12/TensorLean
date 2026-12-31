@@ -128,8 +128,8 @@ def LoadIndexWraps (target : Target) (words descriptor : List Nat) (kernargs : L
           ∃ g i, ∃ op ∈ (m.wave g i).outstanding, ∃ byte, op.ReadsAt .global byte ∧
             (byte : Int) = a.outAddress start.global t - 2 * 2 ^ 32 ∧
             byte < a.shared.out.toNat ∧ ¬Readable a grid kernarg start.global byte) ∧
-        ¬∃ cells outcome bound, start.CorrectWith (Decode.program entries)
-          (access shared a grid kernarg start.global) cells outcome bound
+        ¬∃ cells outcome bound joined, start.CorrectWith (Decode.program entries)
+          (access shared a grid kernarg start.global) cells outcome bound joined
 
 namespace Wrap
 
@@ -267,7 +267,7 @@ theorem load_index_wraps {target : Target} {words descriptor : List Nat}
   obtain ⟨schedule, about⟩ := reaches firmware
   obtain ⟨m, reachable, op, member, reads⟩ := loadsNext_sound about
   refine ⟨⟨m, reachable, row, row_active, row_index, group, 0, op, member, wrapped, reads, ?_,
-    by decide, not_readable⟩, fun ⟨_, _, _, correct⟩ => not_readable (loadsNext_readable about correct)⟩
+    by decide, not_readable⟩, fun ⟨_, _, _, _, correct⟩ => not_readable (loadsNext_readable about correct)⟩
   show (wrapped : Int) = ((args.shared.out.toNat + 2 * (args.outIndex memory row).toNat : Nat) : Int) - _
   rw [row_index]
   decide

@@ -46,6 +46,11 @@ structure Cells (Group : Type) (waves : Nat) where
   solo : Nat → Option (Group × Fin waves) := fun _ => none
   /-- Whether waves issue such atomic operations. -/
   turns : Prop := False
+  /-- LDS words, by workgroup and barrier interval, that several waves may store to, all with the same
+  number. Nobody reads them in the interval. `joint` gives the address of the word of a byte, and
+  `joined` lists the words that are stored at an address. -/
+  joint : Group → Nat → Nat → Option Nat := fun _ _ _ => none
+  joined : Group → Nat → Nat → Word → Prop := fun _ _ _ _ => False
 
 namespace Cells
 
@@ -68,6 +73,16 @@ def Settled (C : Cells Group waves) (memory : Memory) (byte : Nat) : Prop :=
   ∃ address size wave value, C.cell byte = some (address, size) ∧ C.writers address wave value ∧
     ∀ k < size, C.cell (address + k) = some (address, size) ∧ memory
         (address + k) = wordByte value k
+
+/-- A store of `size` bytes writes exactly one joint word, with a listed value. -/
+def Joins (C : Cells Group waves) (g : Group) (interval size : Nat) (entry : Nat × Word) : Prop :=
+  size = 4 ∧ (∀ k < 4, C.joint g interval (entry.1 + k) = some entry.1) ∧
+    C.joined g interval entry.1 entry.2
+
+/-- The joint word of a byte holds one of the listed values. -/
+def Agreed (C : Cells Group waves) (g : Group) (interval : Nat) (memory : Memory) (byte : Nat) : Prop :=
+  ∃ address value, C.joint g interval byte = some address ∧ C.joined g interval address value ∧
+    ∀ k < 4, C.joint g interval (address + k) = some address ∧ memory (address + k) = wordByte value k
 
 end Cells
 
@@ -319,7 +334,7 @@ inductive NextWith (C : Cells Group waves) (program : Program) (access : Access)
       (reads : ∀ entry ∈ op.reads, ∀ k < op.size, P.Readable g i x op entry.1 (entry.2 + k))
       (plain : op.isLate = false := by rfl) :
       NextWith C program access g i x (P.push g x .flat op (x.pc + size))
-  /-- A store that writes shared cells, mixed LDS bytes, and bytes that its wave owns. -/
+  /-- A store that writes shared cells, mixed LDS bytes, joint LDS words, and bytes that its wave owns. -/
   | share {instr size queue op} (active : x.finished = false)
       (fetch : program x.pc = some (instr, size))
       (clear : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false)
@@ -329,7 +344,8 @@ inductive NextWith (C : Cells Group waves) (program : Program) (access : Access)
         P.Owned g i x.interval space (entry.1 + k) ∧
         P.target g x.interval space (entry.1 + k) = wordByte entry.2 k) ∨
         (space = .global ∧ C.Takes (g, i) op.size entry) ∨
-        space = .lds ∧ P.Mixes C g i x.interval op.size entry)
+        (space = .lds ∧ P.Mixes C g i x.interval op.size entry) ∨
+        space = .lds ∧ C.Joins g x.interval op.size entry)
       (plain : op.isLate = false := by rfl)
       (counted : queue = .flat → C.flats := by nofun) :
       NextWith C program access g i x (P.push g x queue op (x.pc + size))
@@ -492,6 +508,29 @@ structure ValidWith (C : Cells Group waves) (program : Program) (access : Access
       C.handed g (path.point g i n).interval byte → op.StoresAt .lds byte →
         ∀ old ∈ (path.point g i n).vm ++ (path.point g i n).lgkm, ¬old.ReadsAt .lds byte := by
           exact fun _ _ _ _ _ _ _ handed => handed.elim
+  /-- Nobody owns a joint word, so no other rule covers a store to it. -/
+  joint_apart : ∀ g interval byte, C.joint g interval byte ≠ .none → P.ldsOwner g interval byte = .none := by
+    exact fun _ _ _ joint => (joint rfl).elim
+  /-- A joint word has four bytes from its address. -/
+  joint_within : ∀ g interval byte address, C.joint g interval byte = some address →
+    address ≤ byte ∧ byte < address + 4 := by exact fun _ _ _ _ joint => (nomatch joint)
+  joint_same : ∀ g interval address a b, C.joined g interval address a → C.joined g interval address b →
+    F32.SameNumber a b := by exact fun _ _ _ _ _ joined => joined.elim
+  joint_unread : ∀ g i n, n ≤ path.length g i → ∀ op ∈ (path.point g i n).recent, ∀ byte,
+    op.ReadsAt .lds byte → C.joint g (path.point g i n).interval byte = .none := by
+      exact fun _ _ _ _ _ _ _ _ => rfl
+  /-- A store to a joint word crosses no barrier. -/
+  joint_lands : ∀ g i n, n < path.length g i →
+    (path.point g i (n + 1)).interval ≠ (path.point g i n).interval →
+    ∀ op ∈ (path.point g i n).carried, ∀ byte, op.StoresAt .lds byte →
+      C.joint g (path.point g i n).interval byte = .none := by
+        exact fun _ _ _ _ _ _ _ _ _ => rfl
+  /-- Some wave stores to a joint word before it leaves the interval. -/
+  joint_covered : ∀ g interval, interval < path.barriers g → ∀ byte, C.joint g interval byte ≠ .none →
+    ∃ i n, n ≤ path.length g i ∧ (path.point g i n).interval = interval ∧
+      (n < path.length g i → (path.point g i (n + 1)).interval = interval + 1) ∧
+      Covers (path.point g i n).recent .lds byte := by
+        exact fun _ _ _ _ joint => (joint rfl).elim
   /-- While a flat operation is outstanding, a wait on `LGKM_CNT` asks for zero on both counters. -/
   flat_waits : C.flats → ∀ g i n, n < path.length g i → ∀ instr size vm count,
     program (path.point g i n).pc = some (instr, size) →

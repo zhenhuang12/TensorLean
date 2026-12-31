@@ -137,7 +137,7 @@ theorem next (c : Fin 2) (n : Nat) (less : n < 7) :
           simp only [share, Pending.stores, ite_true, List.mem_cons, List.not_mem_nil,
             or_false] at member
           rcases member with rfl | rfl <;> rfl
-        refine .inr (.inr ⟨rfl, fun k small => ?_⟩)
+        refine .inr (.inr (.inl ⟨rfl, fun k small => ?_⟩))
         have small : k < 4 := small
         simp [Owned, plan, cells, point, here, small]
   | 1 => exact .plan (.wait (instr := .waitcnt none true) (size := 1) rfl rfl quiet_share rfl)
@@ -284,9 +284,10 @@ theorem either_lane_expected : EitherLaneExpected := by
   refine ⟨program, access, start, ⟨bound, { correct with
     races := fun m r g i h j different a ha b hb space byte shared conflict => ?_
     result := fun m r finished => ?_ }⟩, ?_⟩
-  · obtain ⟨-, ⟨_, cell⟩, -⟩ :=
-      correct.races m r g i h j different a ha b hb space byte shared conflict
-    exact absurd rfl cell
+  · rcases correct.races m r g i h j different a ha b hb space byte shared conflict with
+      ⟨-, ⟨_, cell⟩, -⟩ | ⟨-, ⟨_, _, joint⟩, -⟩
+    · exact absurd rfl cell
+    · exact absurd rfl joint
   · obtain ⟨c, outcome⟩ := correct.result m r finished
     have final : m.global = (plan c).globalEnd := funext fun byte => outcome.1 byte rfl
     rw [final]
