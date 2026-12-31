@@ -665,6 +665,77 @@ theorem active_launch {m : Nat} (numbered : g.x * s.preBlock + m < 2 ^ 31)
 
 omit d
 
+/-! ### Byte addresses -/
+
+/-- The base of an accepted buffer is an argument pointer, of whose second dword 16 bits are kept. -/
+theorem pointer_value (wf : G.Wf) (entry : s.AtEntry l g env wave) (small : s.preloaded ≤ 16)
+    {low high : Id} {first : Nat} (h : s.pointer G low high = some first) (lane : Fin 64) :
+    G.value env low lane = word l first ∧
+      G.value env high lane = word l (first + 1) &&& 0xffff := by
+  unfold pointer at h
+  obtain ⟨index, isLow, h⟩ := Option.bind_eq_some_iff.mp h
+  split at h
+  · rename_i upper bits found
+    obtain ⟨second, isHigh, h⟩ := Option.bind_eq_some_iff.mp h
+    split at h
+    · rename_i checks
+      cases h
+      refine ⟨(argument_value wf entry small isLow).2 lane, ?_⟩
+      rw [Graph.value_of_get env wf found]
+      change G.value env upper lane &&& G.value env bits lane = _
+      rw [(argument_value wf entry small isHigh).2, checks.1,
+        const_value wf (value := 0xffff) (by rw [checks.2]; rfl)]
+      rfl
+    · cases h
+  · cases h
+
+/-- A pointer below `2^48` is its own base. -/
+theorem base_value {pointer : BitVec 64} (small : pointer.toNat < 2 ^ 48) {low high : Word}
+    (held : pair low high = pointer) : (pair low (high &&& 0xffff)).toNat = pointer.toNat := by
+  rw [← held, pair_toNat] at small ⊢
+  rw [pair_toNat]
+  have bits : (high &&& 0xffff).toNat = high.toNat % 2 ^ 16 := by
+    rw [BitVec.toNat_and]; exact Nat.and_two_pow_sub_one_eq_mod _ 16
+  have := low.isLt
+  rw [bits]
+  omega
+
+/-- Below `2^31` bytes the offset of an element does not wrap. -/
+theorem element_offset {index : Int} (low : 0 ≤ index) (high : 2 * index < 2 ^ 32) :
+    (2 * BitVec.ofInt 32 index).toNat = 2 * index.toNat := by
+  rw [BitVec.toNat_mul, BitVec.toNat_ofInt]
+  change 2 * _ % 2 ^ 32 = _
+  omega
+
+theorem entry_offset {index : Int} (low : 0 ≤ index) (high : 4 * index < 2 ^ 32) :
+    (4 * BitVec.ofInt 32 index).toNat = 4 * index.toNat := by
+  rw [BitVec.toNat_mul, BitVec.toNat_ofInt]
+  change 4 * _ % 2 ^ 32 = _
+  omega
+
+/-- **Served storages.** Element `k` of an active row of an input whose view lies in a storage of at
+most `2^31 - 1` bytes is loaded from its place. -/
+theorem input_address (d : Describes s l g) (strides : Select.Strides) {first : Nat}
+    (held : word l first = BitVec.ofInt 32 strides.batch ∧
+      word l (first + 1) = BitVec.ofInt 32 strides.head ∧
+      word l (first + 2) = BitVec.ofInt 32 strides.query) {m k storage : Nat}
+    (positive : 0 ≤ l.index strides (rowOf (s := s) (g := g) m))
+    (inside : 2 * (l.index strides (rowOf (s := s) (g := g) m) + k) < storage)
+    (limit : storage ≤ 2 ^ 31 - 1) :
+    (2 * s.inputIndex l g first m k).toNat =
+      2 * (l.index strides (rowOf (s := s) (g := g) m)).toNat + 2 * k := by
+  rw [inputIndex_launch d strides held, element_offset (by omega) (by omega)]
+  omega
+
+theorem delta_address (d : Describes s l g) {m storage : Nat}
+    (positive : 0 ≤ l.deltaIndex (rowOf (s := s) (g := g) m))
+    (inside : 4 * l.deltaIndex (rowOf (s := s) (g := g) m) < storage)
+    (limit : storage ≤ 2 ^ 31 - 1) :
+    l.call.delta.address + (4 * s.deltaIndex l g m).toNat =
+      l.deltaAddress (rowOf (s := s) (g := g) m) := by
+  rw [deltaIndex_launch d, entry_offset positive (by omega)]
+  rfl
+
 /-! ### The state at the entry -/
 
 /-- What the descriptor asks the firmware to load, as the shape has it. -/
