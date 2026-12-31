@@ -20,7 +20,7 @@
 | 规格文件 | 模块与命题 | 拒绝 | 不成立 | 接受 | 未跑 |
 | --- | --- | ---: | ---: | ---: | ---: |
 | `types` | `KernelGemm`：`GemmType`、`Gemm`、`Written`、`Stored`、`GroupStart`、`Valid`、`Within`、`Magnitudes`、`IfAccum` | 73 | 19 | 1 | 0 |
-| `operators` | `KernelGemm`：`Epilogue` | 6 | 0 | 0 | 0 |
+| `operators` | `KernelGemm`：`Epilogue`、`Sm100Operands` | 6 | 0 | 0 | 0 |
 | `sm100_bf16_gemm` | `KernelGemmSm100`：`Sm100Bf16`、`Sm100Bf16Pre`、`Sm100Bf16Launch`、`Sm100Bf16Layout`、`MGroupedPsum`、`KGroupedPsum`、`PsumPre`、`PsumLaunch`、`PsumLayout`、`GemmBuffers` | 846 | 22 | 4 | 0 |
 | `sm100_fp8_fp4_gemm_1d1d` | `KernelGemmSm100`：`Sm100Fp8`、`Sm100Fp8Scales`、`Sm100Fp8Pre`、`Sm100Fp8Launch`、`Sm100Fp8Layout`、`Sm100Operands`、`GemmBuffers` | 917 | 13 | 27 | 0 |
 | `sm90_bf16_gemm` | `KernelGemmSm90`：`Sm90Bf16`、`Sm90Bf16Pre`、`Sm90Bf16Launch`、`Sm90Bf16Layout`、`GemmBuffers` | 410 | 7 | 0 | 0 |
@@ -38,8 +38,8 @@
 | `flash_bwd_preprocess_kernel` | `KernelFlash3Bwd`：`WarpgroupPlace`、`PreprocessRows`、`PreprocessPadding`、`PreprocessState`、`PreprocessPre`、`PreprocessLaunch`、`PreprocessLayout`、`Flash3Buffers` | 125 | 6 | 0 | 0 |
 | `flash_bwd_kernel_sm90` | `KernelFlash3Bwd`：`GradientsState`、`GradientsPre`、`GradientsLaunch`、`GradientsLayout`、`Flash3Buffers` | 374 | 4 | 0 | 0 |
 | `flash_bwd_postprocess_kernel` | `KernelFlash3Bwd`：`Postprocess`、`PostprocessPre`、`PostprocessLaunch`、`PostprocessLayout`、`Flash3Buffers` | 91 | 0 | 0 | 0 |
-| `AttnFwd` | `AMDGPU.AITER.AttnFwd` 的 15 条命题 | 248 | 8 | 1 | 0 |
-| `BwdNoncausal` | `AMDGPU.AITER.BwdNoncausal` 的 17 条命题 | 359 | 17 | 2 | 0 |
+| `AttnFwd` | `AMDGPU.AITER.AttnFwd` 的 18 条命题 | 248 | 8 | 1 | 0 |
+| `BwdNoncausal` | `AMDGPU.AITER.BwdNoncausal` 的 19 条命题 | 359 | 17 | 2 | 0 |
 | `flash_fwd_combine_kernel` | `KernelFlash3Fwd`：`Combine`、`CombineKeep`、`CombineMagnitude`、`CombinePre`、`CombineLaunch`、`CombineLayout`、`Flash3Buffers` | 146 | 3 | 1 | 0 |
 | `flash_fwd_kernel_sm90` | `KernelFlash3Fwd`：`ForwardState`、`ForwardPre`、`ForwardLaunch`、`ForwardLayout`、`Flash3Buffers` | 457 | 4 | 1 | 0 |
 | 合计 | | 6852 | 309 | 48 | 0 |
@@ -99,6 +99,22 @@
 | `flash_fwd_combine_kernel.lean` 52 | `scale` | token 1600000 | `1600000` | `maxHeartbeats` 数值，只影响编译时限 |
 | `flash_fwd_kernel_sm90.lean` 72 | `varlenBlocksOf` | token 12800000 | `12800000` | `maxHeartbeats` 数值，只影响编译时限 |
 
+## 评审后重跑的改动
+
+上面的统计取自增加输入数、独立操作数和 `MemSpec` 命题之前。补充命题后在 a16-31 上重跑了下列改动。「否定」指在改动后的规格上由 Lean 内核检查了命题的否定。「剩余目标」指证明留下的目标是假的等式或等价。
+
+| 改动 | 结果 | 依据 |
+| --- | --- | --- |
+| GEMM、logits、prenorm 的 36 个布局各多一条输入 | 命题为假 | 否定，逐布局证明，共 37 个情形，psum 按列布局的两种累加各计一个 |
+| 三个 `dequant` 的 normal 分支改为 `2a`、`b / 2`，乘积不变 | `Sm100Fp8Pre`、`Sm90Fp81d1dPre`、`Sm90Fp81d2dPre` 为假 | 否定，反例的操作数为 6 |
+| 两个 AITER `memSpec` 的 `divisibleBy` 改为 `[]` | 两个 `MemSpec` 为假 | 否定，覆盖两目标和 `toleranceMemSpec` |
+| 两个 AITER `memSpec` 的 `binding` 去掉第一个变量 | 两个 `MemSpec` 为假 | 否定，覆盖同上 |
+| 两个 AITER `memSpec` 的 `abi` 改为 LDS 0 字节 | `BwdNoncausal.MemSpec` 与 `AttnFwd.Sizes` 为假 | 否定 |
+| `dqAccumRow` 交换 `8` 与 `16` 两项 | `DotDoOLayout`、`DqDkDvLayout`、`ConvertDqLayout` 被拒绝 | 剩余目标 |
+| `dqAccumCol` 改变列内顺序 | 同上三个布局命题被拒绝 | 剩余目标 |
+| 放宽 FA2、FA3、logits 的 `Pre` 上界，共 11 处 | 对应 `Pre` 命题被拒绝 | 剩余目标，如 `Nn ≤ 3 ↔ Nn ≤ 2` |
+| `types`、`operators`、FA2 `flash` 的其他反向改动 | 对应证明失败 | 部分剩余目标为假，其余为证明步骤不再匹配 |
+
 ## 只有不成立改动的条目
 
 以下 26 个条目的改动都无法通过类型检查或解析。类型声明的字段类型一旦改变，使用它的规格就不能通过类型检查，这些字段由 [specs-coverage.tsv](specs-coverage.tsv) 中 `field` 行列出的命题约束。`IfAccum` 另在 a16-40 上单独检查了两处改动，均被拒绝。`f_machine_of_Ln_zero` 是定理，由 `CacheKeep` 重述。combine 第 225 行的条件另有同一条件的其他改动被拒绝。
@@ -134,15 +150,15 @@
 
 ## 构建与公理
 
-在 a16-31（smc300x-ccs-aus-a16-31）上构建 `4f8a47a`，之后只改过文档：
+在 a16-31（smc300x-ccs-aus-a16-31）上构建本页所在提交的 Lean 源码：
 
 | 目标 | 结果 |
 | --- | --- |
-| `lake -d lean build AMDGPUCore` | 通过，3240 jobs |
-| `lake -d specs build AMDGPUSpecs` | 通过，2960 jobs |
+| `lake -d lean build AMDGPUCore` | 通过，3284 jobs |
+| `lake -d specs build AMDGPUSpecs` | 通过，3020 jobs |
 | `lake -d specs build Specs` | 通过，2690 jobs |
 
-`AMDGPU.Shared.Kernel*` 与两个 AITER 规格的模块共 40 个。其中 2687 条定理（346 条 `_expected`，含按行重述的 187 条）只依赖 `propext`、`Classical.choice` 和 `Quot.sound`。
+`KernelRegistered` 传递导入的 `AMDGPU.Shared.Kernel*` 和 `AMDGPU.AITER.*` 模块共 43 个。其中 1081 条具名定理（375 条 `_expected`，含按行重述的 202 条）只依赖 `propext`、`Classical.choice` 和 `Quot.sound`。它们的传递 import 不含 `PtxSem`、`Frontend`、`Reconstruct` 和 `ProofCore`。
 
 ## 缺口
 

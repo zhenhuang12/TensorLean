@@ -1,3 +1,4 @@
+import AMDGPU.AITER.AttentionSelectProof
 import AMDGPU.AITER.AttnFwdSatisfiable
 import AMDGPU.AITER.BwdNoncausalSatisfiable
 import AMDGPU.Shared.KernelBuffers
@@ -37,6 +38,8 @@ end GemmTypes
 -- `deepgemm/src/deep_gemm/include/deep_gemm/epilogue/operators.lean`
 namespace Epilogue
 theorem epilogue_expected : Shared.Gemm.EpilogueExpected := Shared.Gemm.epilogue_expected
+theorem sm100_operands_expected : Shared.Gemm.Sm100OperandsExpected :=
+  Shared.Gemm.sm100_operands_expected
 end Epilogue
 
 -- `deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bf16_gemm.lean`
@@ -234,6 +237,16 @@ theorem satisfiable_expected : AITER.BwdNoncausal.SatisfiableExpected :=
   AITER.BwdNoncausal.satisfiable_expected
 theorem tolerance_satisfiable_expected : AITER.BwdNoncausal.ToleranceSatisfiableExpected :=
   AITER.BwdNoncausal.tolerance_satisfiable_expected
+theorem mem_spec_expected : AITER.BwdNoncausal.MemSpecExpected := AITER.BwdNoncausal.mem_spec_expected
+theorem sizes_expected : AITER.BwdNoncausal.SizesExpected := AITER.BwdNoncausal.sizes_expected
+theorem backward_covers_expected : AITER.AttentionSelect.BackwardCoversExpected :=
+  AITER.AttentionSelect.backward_covers_expected
+theorem backward_served_expected : AITER.AttentionSelect.BackwardServedExpected :=
+  AITER.AttentionSelect.backward_served_expected
+theorem backward_contract_expected : AITER.AttentionSelect.BackwardContractExpected :=
+  AITER.AttentionSelect.backward_contract_expected
+theorem backward_boundary_expected : AITER.AttentionSelect.BackwardBoundaryExpected :=
+  AITER.AttentionSelect.backward_boundary_expected
 end BwdNoncausal
 end Flash2Backward
 
@@ -281,6 +294,18 @@ theorem buffers_expected : AITER.AttnFwd.BuffersExpected := AITER.AttnFwd.buffer
 theorem satisfiable_expected : AITER.AttnFwd.SatisfiableExpected := AITER.AttnFwd.satisfiable_expected
 theorem target_satisfiable_expected : AITER.AttnFwd.TargetSatisfiableExpected :=
   AITER.AttnFwd.target_satisfiable_expected
+theorem mem_spec_expected : AITER.AttnFwd.MemSpecExpected := AITER.AttnFwd.mem_spec_expected
+theorem sizes_expected : AITER.AttnFwd.SizesExpected := AITER.AttnFwd.sizes_expected
+theorem domain_expected : AITER.AttnFwd.DomainExpected := AITER.AttnFwd.domain_expected
+theorem forward_covers_expected : AITER.AttentionSelect.ForwardCoversExpected :=
+  AITER.AttentionSelect.forward_covers_expected
+theorem forward_served_expected : AITER.AttentionSelect.ForwardServedExpected :=
+  AITER.AttentionSelect.forward_served_expected
+theorem forward_contract_expected : AITER.AttentionSelect.ForwardContractExpected :=
+  AITER.AttentionSelect.forward_contract_expected
+theorem forward_boundary_expected : AITER.AttentionSelect.ForwardBoundaryExpected :=
+  AITER.AttentionSelect.forward_boundary_expected
+theorem configs_expected : AITER.AttentionSelect.ConfigsExpected := AITER.AttentionSelect.configs_expected
 end AttnFwd
 end Flash2Forward
 
