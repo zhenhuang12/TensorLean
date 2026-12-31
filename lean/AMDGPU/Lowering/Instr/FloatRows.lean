@@ -125,14 +125,15 @@ theorem float_sign_expected : FloatSignExpected := by
   exact F32.decode_flip _
 
 theorem float_approx_expected : FloatApproxExpected := by
-  intro target accurate roots op dst a r
+  intro target accurate op dst a r
   refine float_result (fun _ => rfl) fun lane x normal => ?_
   cases op with
   | exp => exact accurate.exp _ x normal
   | log => exact accurate.log _ x normal
   | rcp => exact accurate.rcp _ x normal
-  | sqrt => exact roots.sqrt_normal _ x normal
-  | rsq => exact roots.rsq_normal _ x normal
+  | sqrt => exact fun roots => roots.sqrt_normal _ x normal
+  | rsq => exact fun roots => roots.rsq_normal _ x normal
+  | rcpIflag => exact fun integer => integer.normal _ x normal
 
 /-! ### bf16 -/
 

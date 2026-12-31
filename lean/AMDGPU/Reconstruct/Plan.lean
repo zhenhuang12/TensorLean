@@ -27,10 +27,13 @@ structure Plan (Group : Type) (waves : Nat) where
 /-- Global cells that several waves may store to, all with the same address and size. The memory
 after the program holds one of the stored values there. `cell` gives the address and size of the
 cell that a byte belongs to, and `writers address` the waves that store to a cell with their values.
--/
+
+The lanes of one LDS store may also have different values for one address. `mixed` lists the bytes
+of such stores by workgroup and barrier interval. -/
 structure Cells (Group : Type) (waves : Nat) where
   cell : Nat → Option (Nat × Nat) := fun _ => none
   writers : Nat → Group × Fin waves → Word → Prop := fun _ _ _ => False
+  mixed : Group → Nat → Nat → Prop := fun _ _ _ => False
 
 namespace Cells
 
@@ -211,11 +214,17 @@ def Outcome (C : Cells Group waves) (memory : Memory) : Prop :=
   (∀ byte, C.cell byte = .none → memory byte = P.globalEnd byte) ∧
     ∀ byte, C.cell byte ≠ .none → C.Settled memory byte
 
+/-- An LDS store to bytes that its wave owns, where lanes with other values may store too. The value
+that the plan has for the next interval is one of theirs, which `Choices` requires. -/
+def Mixes (C : Cells Group waves) (g : Group) (i : Fin waves) (interval size : Nat)
+    (entry : Nat × Word) : Prop :=
+  ∀ k < size, P.Owned g i interval .lds (entry.1 + k) ∧ C.mixed g interval (entry.1 + k)
+
 /-- `Next` for a program whose waves may also store to shared cells. -/
 inductive NextWith (C : Cells Group waves) (program : Program) (access : Access) (g : Group)
     (i : Fin waves) (x : Point) : Point → Prop where
   | plan {y} (next : P.Next program access g i x y) : NextWith C program access g i x y
-  /-- A store that writes shared cells, and bytes that its wave owns. -/
+  /-- A store that writes shared cells, mixed LDS bytes, and bytes that its wave owns. -/
   | share {instr size queue op} (active : x.finished = false)
       (fetch : program x.pc = some (instr, size))
       (clear : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false)
@@ -224,7 +233,8 @@ inductive NextWith (C : Cells Group waves) (program : Program) (access : Access)
       (stores : ∀ space, ∀ entry ∈ op.stores space, (∀ k < op.size,
         P.Owned g i x.interval space (entry.1 + k) ∧
         P.target g x.interval space (entry.1 + k) = wordByte entry.2 k) ∨
-        space = .global ∧ C.Takes (g, i) op.size entry)
+        (space = .global ∧ C.Takes (g, i) op.size entry) ∨
+        space = .lds ∧ P.Mixes C g i x.interval op.size entry)
       (plain : op.isAtomic = false := by rfl) :
       NextWith C program access g i x (P.push g x queue op (x.pc + size))
 
@@ -319,6 +329,12 @@ structure ValidWith (C : Cells Group waves) (program : Program) (access : Access
     ∃ i n, n ≤ path.length g i ∧ (path.point g i n).interval = interval ∧
       (n < path.length g i → (path.point g i (n + 1)).interval = interval + 1) ∧
       Covers (path.point g i n).recent .lds byte
+  /-- One operation stores to a mixed byte in a barrier interval. -/
+  mixed_once : ∀ g i n, n < path.length g i → ∀ op,
+    (path.point g i (n + 1)).recent = op :: (path.point g i n).recent → ∀ byte,
+      C.mixed g (path.point g i n).interval byte → op.StoresAt .lds byte →
+        ∀ old ∈ (path.point g i n).recent, ¬old.StoresAt .lds byte := by
+          exact fun _ _ _ _ _ _ _ mixed => mixed.elim
 
 /-- A plan with one writer for each byte has no shared cells. -/
 theorem Valid.toWith {program : Program} {access : Access} {start : Machine Group waves}

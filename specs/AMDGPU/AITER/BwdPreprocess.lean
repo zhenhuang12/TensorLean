@@ -167,10 +167,11 @@ inductive DotTree where
 
 namespace DotTree
 
-def eval (x y : Nat → Word) : DotTree → Word
-  | product d => F32.mul (x d) (y d)
-  | fused d rest => F32.fma (x d) (y d) (rest.eval x y)
-  | sum left right => F32.add (left.eval x y) (right.eval x y)
+/-- The target decides the payload of a NaN. -/
+def eval (target : Target) (x y : Nat → Word) : DotTree → Word
+  | product d => F32.mul target (x d) (y d)
+  | fused d rest => F32.fma target (x d) (y d) (rest.eval target x y)
+  | sum left right => F32.add target (left.eval target x y) (right.eval target x y)
 
 /-- The indices used, from left to right. -/
 def indices : DotTree → List Nat
@@ -199,13 +200,13 @@ def bf16 (memory : Memory) (address : Nat) : Word :=
   (memory (address + 1) ++ memory address) ++ 0#16
 
 /-- The value of an active `Delta` entry. -/
-def deltaValue (a : Args) (memory : Memory) {grid : Grid} (t : Row grid) : Word :=
-  deltaTree.eval (fun d => bf16 memory (a.outAddress t + 2 * d))
+def deltaValue (target : Target) (a : Args) (memory : Memory) {grid : Grid} (t : Row grid) : Word :=
+  deltaTree.eval target (fun d => bf16 memory (a.outAddress t + 2 * d))
     (fun d => bf16 memory (a.dOutAddress t + 2 * d))
 
 /-- The final memory: active entries hold their value and every other byte is unchanged. -/
-def IsResult (a : Args) (grid : Grid) (memory final : Memory) : Prop :=
-  (∀ t : Row grid, a.Active t → final.read (a.deltaAddress t) = deltaValue a memory t) ∧
+def IsResult (target : Target) (a : Args) (grid : Grid) (memory final : Memory) : Prop :=
+  (∀ t : Row grid, a.Active t → final.read (a.deltaAddress t) = deltaValue target a memory t) ∧
   ∀ byte, ¬Written a grid byte → final byte = memory byte
 
 /-- The instructions met from `pc` to `s_endpgm`, following unconditional branches. -/
@@ -238,7 +239,7 @@ def Correct (target : Target) (words descriptor : List Nat) (kernargs : List (Na
         Starts abi firmware kernarg start → Pre kernargs a grid kernarg start.global →
         ∃ final bound,
           start.Correct (Decode.program entries) (access shared a grid kernarg) final bound ∧
-          IsResult a grid start.global final
+          IsResult target a grid start.global final
 
 /-- Some legal launch of whole buffers meets the preconditions and has an active row. -/
 def Satisfiable (descriptor : List Nat) (kernargs : List (Nat × Nat)) (num_warps shared : Nat) :

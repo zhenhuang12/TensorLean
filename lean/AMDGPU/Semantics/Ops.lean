@@ -82,7 +82,25 @@ def minF32 (ieee : Bool) (a b : Word) : Word :=
   else if a = negativeZero ∧ b = 0 then a
   else if Value.less (F32.decode a) (F32.decode b) then a else b
 
+/-- `V_MUL_I32_I24`, VOP2 6. -/
+def mulI24 (a b : Word) : Word :=
+  (a.extractLsb' 0 24).signExtend 32 * (b.extractLsb' 0 24).signExtend 32
+
+/-- 16-bit results. Up to GFX9 these operations clear the upper half (LLVM, `zeroesHigh16BitsOfDest`). -/
+def wide16 (a : BitVec 16) : Word := a.setWidth 32
+
+/-- `V_ADD_U16`, `V_SUB_U16`, `V_LSHLREV_B16` and `V_LSHRREV_B16`, VOP2 38, 39, 42 and 43. -/
+def addU16 (a b : Word) : Word := wide16 (a.extractLsb' 0 16 + b.extractLsb' 0 16)
+def subU16 (a b : Word) : Word := wide16 (a.extractLsb' 0 16 - b.extractLsb' 0 16)
+def lshlrevB16 (amount a : Word) : Word := wide16 (a.extractLsb' 0 16 <<< (amount.toNat % 16))
+def lshrrevB16 (amount a : Word) : Word := wide16 (a.extractLsb' 0 16 >>> (amount.toNat % 16))
+
 /-! ### VOP3, section 12.11 -/
+
+/-- `V_MED3_I32`, VOP3 471. -/
+def med3I32 (a b c : Word) : Word :=
+  let largest := maxI32 (maxI32 a b) c
+  if largest = a then maxI32 b c else if largest = b then maxI32 a c else maxI32 a b
 
 /-- `V_BFE_U32`, VOP3 456: offset and size modulo 32. -/
 def bfeU32 (a offset size : Word) : Word :=
@@ -166,6 +184,15 @@ def cmpU32 : Compare → Word → Word → Bool
   | .gt, a, b => b.ult a
   | .ne, a, b => a != b
   | .ge, a, b => b.ule a
+
+/-- `V_CMP_*_I64` and `V_CMP_*_U64`, VOPC 225 to 230 and 233 to 238. -/
+def cmp64 (signed : Bool) : Compare → BitVec 64 → BitVec 64 → Bool
+  | .lt, a, b => if signed then a.slt b else a.ult b
+  | .eq, a, b => a == b
+  | .le, a, b => if signed then a.sle b else a.ule b
+  | .gt, a, b => if signed then b.slt a else b.ult a
+  | .ne, a, b => a != b
+  | .ge, a, b => if signed then b.sle a else b.ule a
 
 /-- `V_CMP_O_F32` and `V_CMP_U_F32`, VOPC 71 and 72: neither operand is NaN, or one is. -/
 def cmpOrderedF32 (a b : Word) : Bool := !isNaN a && !isNaN b

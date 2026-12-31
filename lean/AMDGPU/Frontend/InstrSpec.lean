@@ -66,8 +66,8 @@ def WrongInstructionsExpected : Prop :=
 /-- An instruction of gfx950 is no instruction of gfx942. -/
 def WrongTargetExpected : Prop :=
   errorOf (Captures.attnFwd950.onlyKernel >>= fun k => Decode.code .gfx942 k.words) =
-    some "word 237: v_bitop3_b32 does not exist on gfx942" ∧
+    some "word 237: v_bitop3 does not exist on gfx942" ∧
   errorOf (Captures.bwdNoncausal950.onlyKernel >>= fun k => Decode.code .gfx942 k.words) =
-    some "word 177: v_bitop3_b32 does not exist on gfx942"
+    some "word 177: v_bitop3 does not exist on gfx942"
 
 end AMDGPU.Frontend

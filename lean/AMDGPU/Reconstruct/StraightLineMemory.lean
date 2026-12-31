@@ -39,17 +39,17 @@ def WritableWord (i : Fin waves) (interval : Nat) (space : Space) (address : Nat
 
 variable {P access g} {i : Fin waves} {interval : Nat}
 
-theorem opValid_of_reads {op : Pending} (size : op.size = 4)
-    (load : ∀ space, op.stores space = [] ∧ op.written space = []) (plain : op.isAtomic = false)
-    (words : ∀ entry ∈ op.reads, P.ReadableWord access g interval entry.1 entry.2) :
-    P.OpValid access g i interval op where
+theorem opValid_of_reads {op : Pending} (load : ∀ space, op.stores space = [])
+    (words : ∀ entry ∈ op.reads, P.ReadableWord access g interval entry.1 entry.2)
+    (written : ∀ space, op.written space = [] := by intro _; rfl) (size : op.size = 4 := by rfl)
+    (plain : op.isAtomic = false := by rfl) : P.OpValid access g i interval op where
   allowed := by
-    refine ⟨fun entry member => ?_, by simp [load], by simp [load]⟩
+    refine ⟨fun entry member => ?_, by simp [written], by simp [written]⟩
     have := (words entry member).1
     rw [size]
     generalize entry.1 = space at this ⊢
     cases space <;> exact this
-  reads entry member := by rw [size]; exact (words entry member).2
+  reads entry member := size ▸ (words entry member).2
   stores := by simp [load]
   plain := plain
 
@@ -95,7 +95,7 @@ theorem sload_valid {count dst base offset size : Nat}
     (words : ∀ k < count, T.plan.ReadableWord access T.group (T.point n).interval .global
       ((T.q n base).toNat + offset + 4 * k)) :
     MemoryValid T.plan access T.group i (T.point n) (.sload count dst base offset, size) := by
-  refine fun _ => ⟨_, _, rfl, Plan.opValid_of_reads rfl (fun _ => ⟨rfl, rfl⟩) rfl ?_⟩
+  refine fun _ => ⟨_, _, rfl, Plan.opValid_of_reads (fun _ => rfl) ?_⟩
   intro entry member
   simp only [Pending.reads, List.map_map, List.mem_map, List.mem_range] at member
   obtain ⟨k, lt, rfl⟩ := member
@@ -110,7 +110,7 @@ theorem bufferLoad_valid {count dst addr resource offset size : Nat} {buffer : B
       (.bufferLoad count dst addr resource offset, size) := by
   have found : (T.point n).regs.buffer? resource = some buffer := found
   refine fun _ => ⟨_, _, by simp only [Instr.effect, found]; rfl,
-    Plan.opValid_of_reads rfl (fun _ => ⟨rfl, rfl⟩) rfl ?_⟩
+    Plan.opValid_of_reads (fun _ => rfl) ?_⟩
   intro entry member
   simp only [Pending.reads, List.mem_flatMap, List.mem_map, List.mem_range, List.mem_filterMap,
     exists_exists_and_eq_and] at member
@@ -125,7 +125,7 @@ theorem dsRead32_valid {dst addr offset size : Nat}
     (words : ∀ lane, T.plan.ReadableWord access T.group (T.point n).interval .lds
       ((T.v n addr lane).toNat + offset)) :
     MemoryValid T.plan access T.group i (T.point n) (.dsRead32 dst addr offset, size) := by
-  refine fun _ => ⟨_, _, rfl, Plan.opValid_of_reads rfl (fun _ => ⟨rfl, rfl⟩) rfl ?_⟩
+  refine fun _ => ⟨_, _, rfl, Plan.opValid_of_reads (fun _ => rfl) ?_⟩
   intro entry member
   simp only [Pending.reads, List.flatMap_cons, List.flatMap_nil, List.append_nil,
     List.mem_filterMap] at member
@@ -212,7 +212,8 @@ theorem dsWrite64_covers {addr data offset size m : Nat}
   by_cases first : byte < (T.v n addr lane).toNat + offset + 4
   · exact ⟨_, member, _, by simpa [Pending.stores] using (all _).mpr ⟨lane, .inl rfl⟩, low, first⟩
   · exact ⟨_, member, _, by simpa [Pending.stores] using (all _).mpr ⟨lane, .inr rfl⟩,
-      Nat.le_of_not_lt first, by simpa [Pending.size, Nat.add_assoc] using high⟩
+      Nat.le_of_not_lt first,
+      show byte < (T.v n addr lane).toNat + offset + 4 + 4 by omega⟩
 
 /-- The words an aligned LDS store writes. -/
 theorem dsWrite_effect {align addr size : Nat} {words : List (VReg × Nat)}

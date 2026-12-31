@@ -46,6 +46,15 @@ def max (target : Target) (a b : Word) : Word := withNaN target .max [a, b] (max
 def max3 (target : Target) (a b c : Word) : Word :=
   withNaN target .max3 [a, b, c] (maxValue (maxValue a b) c)
 
+/-- `V_MAXIMUM3_F32`: a NaN operand gives a NaN. -/
+def maximum3 (target : Target) (a b c : Word) : Word :=
+  withNaN target .maximum3 [a, b, c] <|
+    if isNaN a || isNaN b || isNaN c then canonicalNaN else maxValue (maxValue a b) c
+
+/-- `V_SUBREV_F32`: `b - a`. -/
+def subrev (target : Target) (a b : Word) : Word :=
+  withNaN target .subrev [a, b] (addValue (decode b) (decode (a ^^^ 0x80000000)))
+
 /-- `a * 2 ^ power`, rounded once, up to the bits of a NaN. -/
 def scale (a : Word) (power : Int) : Word :=
   match decode a with
@@ -62,6 +71,13 @@ rounding is an integer rounding of the upper half. -/
 def toBf16 (target : Target) (bits : Word) : Half :=
   if isNaN bits then ((device target).nanBf16 bits).val
   else (bits + 0x7fff + (bits >>> 16 &&& 1)).extractLsb' 16 16
+
+/-- The same with `FP16_OVFL` set, where a finite operand gets no infinity. -/
+def toBf16Clamped (target : Target) (bits : Word) : Half :=
+  let result := toBf16 target bits
+  if result &&& 0x7fff = 0x7f80 ∧ bits &&& 0x7fffffff ≠ 0x7f800000 then
+    (device target).bf16Overflow (bits.getLsbD 31)
+  else result
 
 /-- BF16 is the upper half of a binary32 code. -/
 def ofBf16 (bits : Half) : Word := bits ++ (0 : Half)
@@ -129,6 +145,25 @@ def divFixupValue (target : Target) (value denominator numerator : Word) : Word 
 def divFixup (target : Target) (value denominator numerator : Word) : Word :=
   withNaN target .divFixup [value, denominator, numerator]
     (divFixupValue target value denominator numerator)
+
+/-! ### Flushed denormals
+
+`FP_DENORM` 0 of `MODE` (section 6.4) flushes binary32 operands and results to zeros of the same sign. -/
+
+def flush (bits : Word) : Word := if isDenormal bits then bits &&& 0x80000000 else bits
+
+/-- Flush the result of an operation that rounds. -/
+def flushRounded (target : Target) (op : FloatOp) (operands : List Word) (value : Word) : Word :=
+  if value &&& 0x7fffffff = 0x00800000 ∧ (device target).tiny op operands then value &&& 0x80000000
+  else flush value
+
+/-- An operation of the division sequence. Only values without denormals have the meaning they have in the
+other mode. -/
+def flushDivision (target : Target) (op : FloatOp) (operands : List Word) (value : Word × Bool) :
+    Word × Bool :=
+  if operands.any isDenormal || isDenormal value.1 || value.1 &&& 0x7fffffff == 0x00800000 then
+    (device target).divFlushed op operands
+  else value
 
 end F32
 

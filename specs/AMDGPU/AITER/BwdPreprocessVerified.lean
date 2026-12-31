@@ -47,7 +47,7 @@ theorem floatValue_widen (half : BitVec 16) :
   have zero : n % 2 ^ 7 * 2 ^ 16 = 0 ↔ n % 2 ^ 7 = 0 := by omega
   have bias16 : (FloatFormat.bf16.bias : ℤ) = 127 := by decide
   have bias32 : (FloatFormat.fp32.bias : ℤ) = 127 := by decide
-  simp only [floatValue, bias16, bias32]
+  simp only [floatValue_fields, bias16, bias32]
   simp only [FloatFormat.bf16, FloatFormat.fp32]
   simp only [Nat.reduceAdd, Nat.cast_ofNat, exponent, mantissa, sign, zero, subnormal, normal]
   congr

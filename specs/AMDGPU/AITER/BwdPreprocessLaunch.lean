@@ -1,3 +1,4 @@
+import AMDGPU.AITER.BwdPreprocessArgs
 import AMDGPU.AITER.BwdPreprocessRows
 import AMDGPU.Lowering.Contract.Launch
 
@@ -22,13 +23,6 @@ def prologue : List Step :=
 def before : Firmware → List Step
   | .plain => prologue
   | .preloading => []
-
-/-- The arguments as the 15 dwords that the kernel loads. -/
-def argumentWords (a : Args) : List Word :=
-  [a.out.extractLsb' 0 32, a.out.extractLsb' 32 32, a.dOut.extractLsb' 0 32,
-    a.dOut.extractLsb' 32 32, a.delta.extractLsb' 0 32, a.delta.extractLsb' 32 32, a.strideOutB,
-    a.strideOutH, a.strideOutM, a.strideDOutB, a.strideDOutH, a.strideDOutM, a.strideDeltaB,
-    a.strideDeltaH, a.maxSeqlen]
 
 theorem read_word {memory : Memory} {address : Nat} {w : Word}
     (bytes : ∀ k < 4, (memory (address + k)).toNat = w.toNat / 2 ^ (8 * k) % 2 ^ 8) :

@@ -39,40 +39,6 @@ theorem buffers_suffice : BuffersSuffice := by
       simp only [Args.dOutAddress] at inside
       exact dOut (by omega)
 
-theorem nested_strides_suffice : NestedStridesSuffice := by
-  intro a grid queries heads t u ht hu same
-  have hq := ht.trans_le queries
-  have hq' := hu.trans_le queries
-  have nonneg : (0 : Int) ≤ t.query := Int.natCast_nonneg _
-  have nonneg' : (0 : Int) ≤ u.query := Int.natCast_nonneg _
-  have head : (t.head : Int) + 1 ≤ grid.z := by have := t.head.isLt; omega
-  have head' : (u.head : Int) + 1 ≤ grid.z := by have := u.head.isLt; omega
-  have headNonneg : (0 : Int) ≤ t.head := Int.natCast_nonneg _
-  have headNonneg' : (0 : Int) ≤ u.head := Int.natCast_nonneg _
-  simp only [Args.deltaIndex] at same
-  generalize a.strideDeltaH.toInt = strideH at *
-  generalize a.strideDeltaB.toInt = strideB at *
-  have strideH_pos : 0 < strideH := lt_of_le_of_lt nonneg hq
-  have inner : t.head * strideH + t.query < strideB := by nlinarith
-  have inner' : u.head * strideH + u.query < strideB := by nlinarith
-  have innerNonneg : 0 ≤ t.head * strideH + t.query := by positivity
-  have innerNonneg' : 0 ≤ u.head * strideH + u.query := by positivity
-  have batch : (t.batch : Int) = u.batch := by
-    rcases lt_trichotomy (t.batch : Int) u.batch with less | equal | less
-    · nlinarith
-    · exact equal
-    · nlinarith
-  rw [batch] at same
-  have heads : (t.head : Int) = u.head := by
-    rcases lt_trichotomy (t.head : Int) u.head with less | equal | less
-    · nlinarith
-    · exact equal
-    · nlinarith
-  rw [heads] at same
-  refine Row.ext (Fin.ext (by exact_mod_cast batch)) (Fin.ext (by exact_mod_cast heads))
-    (Fin.ext ?_)
-  omega
-
 theorem tree_covers_row : TreeCoversRow := by
   unfold TreeCoversRow
   decide +kernel

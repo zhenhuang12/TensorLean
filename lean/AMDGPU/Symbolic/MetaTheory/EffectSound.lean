@@ -1,0 +1,211 @@
+import AMDGPU.Symbolic.MetaTheory.StepSound
+
+/-!
+Symbolic effects of the scalar carries, 64-bit scalar shifts, `V_LSHL_ADD_U64` and moves within rows of
+16 lanes, and the theorem that covers every instruction. The variants of `_bwd_preprocess` need these.
+-/
+
+namespace AMDGPU.Symbolic
+
+section Effects
+
+variable {env : Env} {r : Regs} {G : Graph}
+
+/-- A step of a proof about 64-bit halves. -/
+macro "halves" : tactic => `(tactic| (
+  simp only [Op.eval, List.map, LaneOp.eval, pair_half, shift64_eval, Fin.getElem_fin,
+    Vector.getElem_ofFn]
+  try rfl))
+
+theorem sop1Node_runs (op : SOp1) {a : Id} {x : Word} (h : Denotes env G a fun _ => x) :
+    Runs env r G (sop1Node op a) fun G' id => Denotes env G' id fun _ => op.eval x := by
+  cases op with
+  | not =>
+    refine .bind (lit_runs _) fun _ _ _ ones => (bin_runs (h.mono (by extends)) ones).weaken
+      fun _ _ value => value.congr fun _ => ?_
+    simp only [BinOp.eval, SOp1.eval]
+    exact BitVec.xor_allOnes
+  | abs =>
+    refine .bind (lit_runs _) fun _ _ _ zero => .bind (node2_runs (h.mono (by extends)) zero)
+      fun _ _ _ less => .bind (bin_runs (zero.mono (by extends)) (h.mono (by extends)))
+      fun _ _ _ negated => (node3_runs (less.mono (by extends)) negated (h.mono (by extends))).weaken
+      fun _ _ value => value.congr fun _ => ?_
+    have sign : x.slt 0 = x.msb := by rw [BitVec.slt_eq_decide, BitVec.msb_eq_toInt]; rfl
+    have minus : (0 : Word) - x = -x := BitVec.zero_sub x
+    simp only [Op.eval, List.map, LaneOp.eval, select_flag, BinOp.eval, SOp1.eval, sign, minus]
+
+theorem sop1_effect (op : SOp1) (dst : SReg) (a : SSrc) (next : Nat) :
+    EffectSound env r G (.sop1 op dst a) next := by
+  refine .bind (ssrc_runs a) fun _ _ _ ha => .bind (sop1Node_runs op ha) fun _ _ _ hv =>
+    .bind (node1_runs hv) fun _ _ _ hs => .pure fun G' _ =>
+    .writes (.cons (.s (by known)) (.cons (.scc ?_) .nil)) .pc
+  exact (hs.mono (by extends)).congr fun _ => rfl
+
+theorem saddCarry_effect (subtract : Bool) (dst : SReg) (a b : SSrc) (next : Nat) :
+    EffectSound env r G (.saddCarry subtract dst a b) next := by
+  refine .bind (ssrc_runs a) fun _ _ _ ha => .bind (ssrc_runs b) fun _ _ _ hb =>
+    .bind readScc_runs fun _ _ _ hc => .bind (node3_runs (by known) (by known) (by known))
+    fun _ _ _ hv => .bind (node3_runs (by known) (by known) (by known)) fun _ _ _ hs =>
+    .pure fun G' _ => .writes (.cons (.s ?_) (.cons (.scc ?_) .nil)) .pc
+  · refine (hv.mono (by extends)).congr fun _ => ?_
+    simp only [Op.eval, List.map, LaneOp.eval, addCarryValue, Simplify.flag_ne_zero]
+    rfl
+  · refine (hs.mono (by extends)).congr fun _ => ?_
+    simp only [Op.eval, List.map, LaneOp.eval, addCarryValue, Simplify.flag_ne_zero]
+    rfl
+
+theorem sshift64_effect (op : VShift64) (dst : SReg) (value : SSrc64) (amount : SSrc) (next : Nat) :
+    EffectSound env r G (.sshift64 op dst value amount) next := by
+  refine .bind (ssrc64_runs value) fun _ value _ hv => ?_
+  obtain ⟨v0, v1⟩ := hv
+  refine .bind (ssrc_runs amount) fun _ _ _ ha => .bind (lit_runs _) fun _ _ _ hz =>
+    .bind (node4_runs (v0.mono (by extends)) (v1.mono (by extends)) (by known) (by known))
+      fun _ _ _ h0 =>
+    .bind (node4_runs (v0.mono (by extends)) (v1.mono (by extends)) (by known) (by known))
+      fun _ _ _ h1 => ?_
+  have h0 := h0.congr (value' := fun _ => half false (op.eval (r.ssrc _) (r.ssrc64 _)))
+    fun _ => by halves
+  have h1 := h1.congr (value' := fun _ => half true (op.eval (r.ssrc _) (r.ssrc64 _)))
+    fun _ => by halves
+  exact .bind (nonzero64_runs (h0.mono (by extends)) h1) fun _ _ _ h2 => .pure fun G' _ =>
+    .writes (.cons (.s (h0.mono (by extends))) (.cons (.s (h1.mono (by extends)))
+      (.cons (.scc (h2.mono (by extends))) .nil))) .pc
+
+theorem movDppRows_effect (rows : BitVec 4) (dst src : VReg) (select : Dpp) (next : Nat) :
+    EffectSound env r G (.movDppRows rows dst src select) next := by
+  refine .bind active_runs fun _ mask _ hm => .bind execMask_runs fun _ _ _ h => ?_
+  obtain ⟨low, high⟩ := h
+  refine .bind (readV_runs _) fun _ _ _ old => .bind (readV_runs _) fun _ _ _ ha =>
+    .bind (node3_runs (low.mono (by extends)) (high.mono (by extends)) ha) fun _ _ _ moved =>
+    .bind (lit_runs _) fun _ _ _ row0 => .bind (lit_runs _) fun _ _ _ row1 =>
+    .bind (node2_runs (by known) row1) fun _ _ _ row =>
+    .bind (node3_runs row (by known) (by known)) fun _ _ _ value => .pure fun G' _ =>
+    .writes (.cons (.v (by known) ?_) .nil) .pc
+  refine (value.mono (by extends)).congr fun lane => ?_
+  simp only [Op.eval, List.map, LaneOp.eval, select_flag, maskOf_exec, Fin.getElem_fin,
+    Vector.getElem_ofFn, maskOf, pair_half, rowMask, BitVec.getLsbD_ofFnLE, lane.isLt, dite_true]
+  split
+  · simp only [Regs.fetch, Regs.exec, Fin.getElem_fin, Vector.getElem_ofFn]; rfl
+  · rfl
+
+theorem lshlAdd64_effect (dst : VReg) (value : VSrc64) (shift : Nat) (addend : VSrc64) (next : Nat) :
+    EffectSound env r G (.lshlAdd64 dst value shift addend) next := by
+  refine .bind active_runs fun _ mask _ hm => .bind (vsrc64_runs value) fun _ value _ hv =>
+    .bind (vsrc64_runs addend) fun _ addend _ ha => ?_
+  obtain ⟨v0, v1⟩ := hv
+  obtain ⟨a0, a1⟩ := ha
+  dsimp only
+  split
+  · exact Runs.pure fun _ _ => EffectIs.unsupported
+  rename_i small
+  refine .bind (lit_runs _) fun _ amount _ hs => .bind (lit_runs _) fun _ zero _ hz =>
+    .bind (node4_runs (v0.mono (by extends)) (v1.mono (by extends)) (by known) (by known))
+      fun _ _ _ s0 =>
+    .bind (node4_runs (v0.mono (by extends)) (v1.mono (by extends)) (by known) (by known))
+      fun _ _ _ s1 =>
+    .bind (node4_runs (s0.mono (by extends)) (by known) (a0.mono (by extends)) (a1.mono (by extends)))
+      fun _ _ _ h0 =>
+    .bind (node4_runs (s0.mono (by extends)) (s1.mono (by extends)) (a0.mono (by extends))
+        (a1.mono (by extends)))
+      fun _ _ _ h1 => .pure fun G' _ => .writes (.cons (.v (by known) ?_)
+        (.cons (.v (by known) ?_) .nil)) .pc
+  all_goals
+    have amount : (pair (BitVec.ofNat 32 shift) 0).toNat % 64 = shift := by
+      simp only [Simplify.toNat_pair, BitVec.toNat_ofNat]
+      omega
+  · refine (h0.mono (by extends)).congr fun lane => ?_
+    simp only [Op.eval, List.map, LaneOp.eval, pair_half, WideOp.eval, amount, Fin.getElem_fin,
+      Vector.getElem_ofFn]
+    rfl
+  · refine (h1.mono (by extends)).congr fun lane => ?_
+    simp only [Op.eval, List.map, LaneOp.eval, pair_half, WideOp.eval, amount, Fin.getElem_fin,
+      Vector.getElem_ofFn]
+    rfl
+
+/-- The symbolic effect of every instruction describes its effect. -/
+theorem effect_sound (instr : Instr) (next : Nat) :
+    Runs env r G (effect instr next) fun G' e => EffectIs env G' e (instr.effect r next) := by
+  cases instr with
+  | nop states => exact nop_effect _ next
+  | branch offset => exact branch_effect _ next
+  | endpgm => exact endpgm_effect next
+  | barrier => exact barrier_effect next
+  | waitcnt vm lgkm => exact waitcnt_effect _ _ next
+  | waitLgkm count => exact waitLgkm_effect _ next
+  | waitBoth vm lgkm => exact .pure fun _ _ => .wait
+  | sop1 op dst a => exact sop1_effect _ _ _ next
+  | saddCarry subtract dst a b => exact saddCarry_effect _ _ _ _ next
+  | sshift64 op dst value amount => exact sshift64_effect _ _ _ _ next
+  | movDppRows rows dst src select => exact movDppRows_effect _ _ _ _ next
+  | scmp64 | saveexec | setMode | flush | flushCompare | flushPacked | flushScale | flushFmas | sdwa
+  | cndmaskSdwa | vcmp64 | vcmpSign | madConst | permlane16Swap | vmov64 =>
+    exact .pure fun _ _ => .unsupported
+  | cbranch cond offset => exact cbranch_effect _ _ next
+  | smov dst src => exact smov_effect _ _ next
+  | smov64 dst src => exact smov64_effect _ _ next
+  | sop2 op dst a b => exact sop2_effect _ _ _ _ next
+  | sand64 dst a b => exact sand64_effect _ _ _ next
+  | sop64 op dst a b => exact sop64_effect _ _ _ _ next
+  | scselect64 dst a b => exact scselect64_effect _ _ _ next
+  | scselect32 dst a b => exact scselect32_effect _ _ _ next
+  | scmpEqU32 a b => exact scmpEqU32_effect _ _ next
+  | scmp op a b => exact scmp_effect _ _ _ next
+  | sload count dst base offset => exact sload_effect _ _ _ _ next
+  | readfirstlane dst src => exact readfirstlane_effect _ _ next
+  | readlane dst src lane => exact readlane_effect _ _ _ next
+  | writelane dst src lane => exact writelane_effect _ _ _ next
+  | vop1 op dst a => exact vop1_effect _ _ _ next
+  | vop2 op dst a b => exact vop2_effect _ _ _ _ next
+  | vop3 op dst a b c => exact vop3_effect _ _ _ _ _ next
+  | fop2 target op dst a b => exact fop2_effect _ _ _ _ _ next
+  | fop3 target op dst a b c => exact fop3_effect _ _ _ _ _ _ next
+  | fop1 target op dst a => exact fop1_effect _ _ _ _ next
+  | fclamp2 target op dst a b => exact fclamp2_effect _ _ _ _ _ next
+  | fclamp3 target op dst a b c => exact fclamp3_effect _ _ _ _ _ _ next
+  | approx target op dst a => exact approx_effect _ _ _ _ next
+  | divScale target dst mask value denominator numerator => exact divScale_effect _ _ _ _ _ _ next
+  | divFmas target dst a b c => exact divFmas_effect _ _ _ _ _ next
+  | divFixup target dst value denominator numerator => exact divFixup_effect _ _ _ _ _ next
+  | madU64 dst carry a b c => exact madU64_effect _ _ _ _ _ next
+  | vcmpGtI32 dst a b => exact vcmpGtI32_effect _ _ _ next
+  | vcmp op dst a b => exact vcmp_effect _ _ _ _ next
+  | vcndmask dst a b mask => exact vcndmask_effect _ _ _ _ next
+  | movDpp dst src select => exact movDpp_effect _ _ _ next
+  | addDpp target dst a b select => exact addDpp_effect _ _ _ _ _ next
+  | pk2 target op dst a b => exact pk2_effect _ _ _ _ _ next
+  | pkSel2 target op dst a b => exact pkSel2_effect _ _ _ _ _ next
+  | pkFma target dst a b c => exact pkFma_effect _ _ _ _ _ next
+  | pkSelFma target dst a b c => exact pkSelFma_effect _ _ _ _ _ next
+  | pkMov dst low high => exact pkMov_effect _ _ _ next
+  | permlane32Swap a b => exact permlane32Swap_effect _ _ next
+  | mfma target shape dst a b c => exact mfma_effect _ _ _ _ _ _ next
+  | matrix target form dst a b c => exact matrix_effect _ _ _ _ _ _ next
+  | bufferLoad count dst addr resource offset => exact bufferLoad_effect _ _ _ _ _ next
+  | bufferStore src addr resource offset => exact bufferStore_effect _ _ _ _ next
+  | bufferStores count src addr resource offset => exact bufferStores_effect _ _ _ _ _ next
+  | dsWrite64 addr data offset => exact dsWrite64_effect _ _ _ next
+  | dsRead32 dst addr offset => exact dsRead32_effect _ _ _ next
+  | dsRead align dst addr offsets => exact dsRead_effect _ _ _ _ next
+  | dsWrite align addr words => exact dsWrite_effect _ _ _ next
+  | dsReadTr16 target dst addr offset => exact dsReadTr16_effect _ _ _ _ next
+  | dsBpermute dst addr src offset => exact dsBpermute_effect _ _ _ _ next
+  | scratchLoad count dst slot => exact scratchLoad_effect _ _ _ next
+  | scratchStore count src slot => exact scratchStore_effect _ _ _ next
+  | trap id => exact .pure fun _ _ => .unsupported
+  | smovSharedBase target dst => exact smovSharedBase_effect _ _ next
+  | snot64 dst src => exact snot64_effect _ _ next
+  | sff1 dst src => exact sff1_effect _ _ next
+  | mbcnt upper dst a b => exact mbcnt_effect _ _ _ _ next
+  | addCarry subtract dst carryOut a b carryIn => exact addCarry_effect _ _ _ _ _ _ next
+  | shift64 op dst amount value => exact shift64_effect _ _ _ _ next
+  | lshlAdd64 dst value shift addend => exact lshlAdd64_effect _ _ _ _ next
+  | madI64 dst carry a b c => exact madI64_effect _ _ _ _ _ next
+  | load count dst address => exact load_effect _ _ _ next
+  | store count src address => exact store_effect _ _ _ next
+  | narrowLoad form dst address => exact narrowLoad_effect _ _ _ next
+  | narrowStore short upper src address => exact narrowStore_effect _ _ _ _ next
+  | atomic op result address data compare => exact atomic_effect _ _ _ _ _ next
+
+end Effects
+
+end AMDGPU.Symbolic

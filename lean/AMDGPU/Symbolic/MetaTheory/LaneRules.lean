@@ -189,7 +189,7 @@ theorem acrossLanes_sound : Rule.Sound acrossLanes := by
       cases found
       funext lane
       simp only [Term.eval, Op.eval, List.map]
-      rw [ite_eq_left (allLanes_eval h all lane _)]
+      simp only [allLanes_eval h all lane _, Bool.and_true]
     · cases found
   · rename_i low high a
     simp only [Bool.cond_eq_ite] at found
@@ -205,8 +205,11 @@ theorem acrossLanes_sound : Rule.Sound acrossLanes := by
     simp only [Bool.cond_eq_ite] at found
     split at found
     · rename_i same
+      obtain ⟨every, same⟩ := Bool.and_eq_true_iff.mp same
       cases found
       funext lane
+      have inside : select.inRange lane = true := by cases select <;> first | rfl | cases every
+      simp only [Term.eval, Op.eval, List.map, inside, ite_true]
       exact uniform_eval h 3 same _ _
     · cases found
   · rename_i index a

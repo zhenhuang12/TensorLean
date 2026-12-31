@@ -201,32 +201,31 @@ def Holds (regs : Regs) (row : Fin 4) (trees : Bool → Fin 16 → DotTree) : Pr
     ∀ second column, view regs (lane row column) (resultReg second) = (trees second column).value .gfx950
 
 private theorem dpp_view (regs : Regs) (dst src : VReg) (select : Dpp) (index : Fin 64)
-    (active : regs.exec[index] = true) (sourceActive : regs.exec[select.source index] = true) :
-    view (regs.set (.v dst regs.exec (Vector.ofFn fun lane =>
-      if regs.exec[select.source lane] then (regs.vgpr src)[select.source lane] else 0))) index =
+    (ranged : select.inRange index = true) (active : regs.exec[index] = true)
+    (sourceActive : regs.exec[select.source index] = true) :
+    view (regs.set (.v dst regs.exec (Vector.ofFn (regs.fetch select src)))) index =
       Function.update (view regs index) dst (view regs (select.source index) src) := by
-  have value : (Vector.ofFn fun lane : Fin 64 => if regs.exec[select.source lane] then
-      (regs.vgpr src)[select.source lane] else 0)[index] = view regs (select.source index) src := by
+  have value : (Vector.ofFn (regs.fetch select src))[index] =
+      view regs (select.source index) src := by
     rw [Fin.getElem_fin, Vector.getElem_ofFn]
-    exact ite_eq_left sourceActive
+    exact ite_eq_left (by rw [ranged, sourceActive]; rfl)
   rw [view_set regs _ _ _ active, value]
 
 /-- A fetch of a register pair from another column. -/
 private theorem fetch_run {dst src : VReg} {select : Dpp} {rest : List Instr} {regs after : Regs}
     (h : run (fetch dst src select ++ rest) regs = some after) {row : Fin 4}
-    {other : Fin 16 → Fin 16} (source : ∀ column, select.source (lane row column) =
-      lane row (other column))
+    {other : Fin 16 → Fin 16} (ranged : ∀ lane, select.inRange lane = true)
+    (source : ∀ column, select.source (lane row column) = lane row (other column))
     (active : ∀ column, regs.exec[lane row column] = true) (apart : src + 1 ≠ dst) :
     ∃ next, run rest next = some after ∧ next.exec = regs.exec ∧ ∀ column,
       view next (lane row column) = Function.update (Function.update (view regs (lane row column))
         dst (view regs (lane row (other column)) src)) (dst + 1)
         (view regs (lane row (other column)) (src + 1)) := by
   refine ⟨_, h, rfl, fun column => ?_⟩
-  have first (column : Fin 16) := dpp_view regs dst src select (lane row column) (active column)
+  have first (column : Fin 16) := dpp_view regs dst src select (lane row column) (ranged _) (active column)
     (active_of_eq (source column) (active _))
-  have second := dpp_view (regs.set (.v dst regs.exec (Vector.ofFn fun lane =>
-      if regs.exec[select.source lane] then (regs.vgpr src)[select.source lane] else 0)))
-    (dst + 1) (src + 1) select (lane row column) (active column) (active_of_eq (source column) (active _))
+  have second := dpp_view (regs.set (.v dst regs.exec (Vector.ofFn (regs.fetch select src))))
+    (dst + 1) (src + 1) select (lane row column) (ranged _) (active column) (active_of_eq (source column) (active _))
   refine second.trans ?_
   rw [first column, source column, first (other column), Function.update_of_ne apart]
 
@@ -247,10 +246,11 @@ private theorem nop_run {states : ℕ} {rest : List Instr} {regs : Regs} :
 private theorem reduce_run {select : Dpp} {rest : List Instr} {regs after : Regs}
     (h : run (fetch 4 2 select ++ (.pk2 .gfx950 .add 2 2 4 :: rest)) regs = some after) {row : Fin 4}
     {trees : Bool → Fin 16 → DotTree} (holds : Holds regs row trees) {other : Fin 16 → Fin 16}
+    (ranged : ∀ lane, select.inRange lane = true)
     (source : ∀ column, select.source (lane row column) = lane row (other column)) :
     ∃ next, run rest next = some after ∧
       Holds next row fun second => combine other (trees second) := by
-  obtain ⟨middle, h, exec, fetched⟩ := fetch_run h source holds.1 (by norm_num)
+  obtain ⟨middle, h, exec, fetched⟩ := fetch_run h ranged source holds.1 (by norm_num)
   obtain ⟨next, h, exec', added⟩ := add_run h
   refine ⟨next, h, fun column => by rw [exec', exec]; exact holds.1 column, fun second column => ?_⟩
   rw [added _ (by rw [exec]; exact holds.1 column), fetched]
@@ -270,13 +270,13 @@ private theorem reductions_run {regs after : Regs} (h : run reductions regs = so
       (Dpp.quadPerm 2 3 0 1).source (lane row column) = lane row (column ^^^ 2) := by decide
   have neighbours : ∀ (row : Fin 4) (column : Fin 16),
       (Dpp.quadPerm 1 0 3 2).source (lane row column) = lane row (column ^^^ 1) := by decide
-  obtain ⟨first, h, holds⟩ := reduce_run h holds (ror row)
+  obtain ⟨first, h, holds⟩ := reduce_run h holds (fun _ => rfl) (ror row)
   rw [nop_run] at h
   -- The second reduction fetches twice: 7 - i within the half row, then 3 - i within the quad.
   obtain ⟨mirrored, h, exec, fetched⟩ :=
-    fetch_run h (mirror row) holds.1 (by norm_num)
+    fetch_run h (fun _ => rfl) (mirror row) holds.1 (by norm_num)
   rw [nop_run] at h
-  obtain ⟨reversed, h, exec', fetched'⟩ := fetch_run h (reverse row)
+  obtain ⟨reversed, h, exec', fetched'⟩ := fetch_run h (fun _ => rfl) (reverse row)
     (fun column => by rw [exec]; exact holds.1 column) (by norm_num)
   obtain ⟨second, h, exec'', added⟩ := add_run h
   have holds : Holds second row fun side =>
@@ -289,9 +289,9 @@ private theorem reductions_run {regs after : Regs} (h : run reductions regs = so
     rw [← twice, ← holds.2, ← holds.2]
     cases side <;> rfl
   rw [nop_run] at h
-  obtain ⟨third, h, holds⟩ := reduce_run h holds (pairs row)
+  obtain ⟨third, h, holds⟩ := reduce_run h holds (fun _ => rfl) (pairs row)
   rw [nop_run] at h
-  obtain ⟨last, h, holds⟩ := reduce_run h holds (neighbours row)
+  obtain ⟨last, h, holds⟩ := reduce_run h holds (fun _ => rfl) (neighbours row)
   cases Option.some.inj h
   exact holds
 

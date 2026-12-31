@@ -41,7 +41,7 @@ LLVM 的结论是编译器采用的规则。编译器对两个目标生成相同
 | `s_endpgm` 先等待所有计数器 | `Issue.exit` 要求没有未完成操作 | CDNA3 `S_ENDPGM` | CDNA4 `S_ENDPGM` | 无 |
 | `flat` 操作同时计入两个计数器，只能等待到零 | `Effect.flat`，`Wave.Faulty` 拒绝 | CDNA3 10.2 | CDNA4 10.2，[SIInsertWaitcnts.cpp:2863](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIInsertWaitcnts.cpp#L2863-L2876) | 10.2 一致 |
 
-读写指令的 SC 位和 NT 位必须为零，否则解码器拒绝。唯一的例外是原子操作的 `sc0`。因此模型只需描述 wave 作用域的读写和设备作用域的原子操作。`buffer_inv`、`buffer_wbl2` 不被解码。
+普通读写的 `SC0`、`SC1`、`NT` 只选择所经的缓存。模型对所有读取都允许陈旧值和未完成写入的值，覆盖每种取值，因此解码器接受这些位但不记录。原子操作的 `sc0` 表示返回旧值，`sc1` 和 `nt` 必须为零。`buffer_inv`、`buffer_wbl2` 解码为只占一个等待状态的指令，证明不能依靠它们排除陈旧值。
 
 机器的队列没有长度上限。硬件计数器满时停止发出指令，这只会减少可能的交错，所以模型包含硬件的行为。
 
@@ -58,7 +58,7 @@ LLVM 的结论是编译器采用的规则。编译器对两个目标生成相同
 
 机器模型不含 `TG_SPLIT` 模式。该模式允许一个工作组的 wave 位于不同 CU，此时不能使用 LDS 和 `s_barrier`，组内也不再共用 L1（[AMDGPUUsage.md:7833](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L7833-L7836)，[AMDGPUUsage.md:10747](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10747-L10751)）。模型中组内可见性的规则在该模式下不成立。
 
-启动检查因此必须拒绝 `compute_pgm_rsrc3` 第 16 位为 1 的描述符。这一检查写在 `work-frontend` 分支的 `AMDGPU/Frontend/Launch.lean`，名为 `TG_SPLIT`，要求该位为 0，不满足时 `Launch.check` 失败。它在该分支的提交 `d80d2f0` 中，截至本文写成时尚未合入集成分支。合入之前，证书须另行确认该位为 0。
+启动检查因此必须拒绝 `compute_pgm_rsrc3` 第 16 位为 1 的描述符。[Launch.lean](../../../lean/AMDGPU/Frontend/Launch.lean) 的 `modes` 含 `TG_SPLIT` 一项，要求该位为 0，不满足时 `Launch.check` 失败。它由提交 `d80d2f0` 加入。
 
 ## 信任假设
 
