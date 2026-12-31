@@ -337,6 +337,31 @@ def CompiledRealExpected : Prop :=
       [{ shape := .scalar, tensor := (id : ℝ → ℝ), var := .var "r", f_layout := none }] x memory ↔
       (r : ℝ) = x
 
+/-- Places written with natural numbers, a scalar written as a tensor without dimensions, and an
+optional output behind a pointer that a condition chooses. -/
+def WrittenViewsExpected : Prop :=
+  ∀ (L : Dispatch) (memory : Memory),
+    (∀ (n k : ℕ) (x : Fin n → ℤ),
+      lower (𝕜 := ℚ) (Binding.ofVars [("X", .kernarg 0 (.pointer (.int .w32 true)))]) L
+        [{ shape := .dim n fun _ => .scalar, tensor := (id : (Fin n → ℤ) → Fin n → ℤ)
+           var := fun _ => .var "X"
+           f_layout := some fun i => ((i : ℕ) : Layout.Expr) * (k : Layout.Expr) }] x memory ↔
+        ∀ i : Fin n, loadInt memory (loadNat L.kernarg 0 8 + 4 * (i * k)) .w32 true = x i) ∧
+    (∀ x : Tensor ℝ [],
+      lower (𝕜 := ℝ) (Binding.ofVars [("X", .kernarg 0 (.pointer (.float .fp32)))]) L
+        [TensorLayout.of (T := Tensor ℝ []) (fun x : Tensor ℝ [] => x) (Layout.Expr.var "X")
+          (some (Layout.Expr.lit 2))] x memory ↔
+        HoldsReal memory .fp32 4 (pointerAt L 0 + 8) x) ∧
+    ∀ bias : Option ℝ,
+      lower (𝕜 := ℝ) (Binding.ofVars [("B", .kernarg 0 (.pointer (.float .fp32))),
+          ("C", .kernarg 8 (.pointer (.float .fp32))), ("has", .kernarg 16 (.int .w32 true))]) L
+        [{ shape := .scalar, tensor := (id : Option ℝ → Option ℝ)
+           var := .ite (.var "has") (.var "B") (.var "C"), f_layout := some (.lit 1) }]
+        bias memory ↔
+        ∀ y, bias = some y →
+          (loadInt L.kernarg 16 .w32 true = 0 → HoldsReal memory .fp32 4 (pointerAt L 8 + 4) y) ∧
+          (loadInt L.kernarg 16 .w32 true ≠ 0 → HoldsReal memory .fp32 4 (pointerAt L 0 + 4) y)
+
 /-- A conditional integer argument may stand for a real, to a tolerance. -/
 def ConditionalArgumentExpected : Prop :=
   ∀ (x : ℝ) (p q : ℚ) (L : Dispatch) (memory : Memory),

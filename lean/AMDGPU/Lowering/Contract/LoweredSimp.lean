@@ -200,13 +200,35 @@ theorem cast_views_expected : CastViewsExpected := by
   · refine ⟨?_, ?_, ?_⟩ <;> intro x L memory <;> amd_lowered_simp [] <;>
       with_reducible exact holdsReal_iff _ _ _ (by simp only [pointerAt]) _
   · have place (base bytes : ℕ) : ((base : ℤ) + 2 * (bytes : ℤ)).toNat = base + 2 * bytes := by omega
-    refine ⟨?_, ?_, ?_, ?_⟩ <;> intro k L memory <;> amd_lowered_simp [] <;> rw [place] <;>
-      with_reducible refine and_iff_right ?_ <;> positivity
+    refine ⟨?_, ?_, ?_, ?_⟩ <;> intro k L memory <;> amd_lowered_simp [] <;> rw [place]
+    all_goals with_reducible refine and_iff_right ?_
+    all_goals positivity
 
 theorem compiled_real_expected : CompiledRealExpected := by
   intro r x L memory
   amd_lowered_simp []
   rw [ExtReal.ofReal_injective.eq_iff]
+
+theorem written_views_expected : WrittenViewsExpected := by
+  intro L memory
+  refine ⟨fun n k x => ?_, fun x => ?_, fun bias => ?_⟩
+  · amd_lowered_simp []
+    refine forall_congr' fun i => ?_
+    rw [show (loadNat L.kernarg 0 8 : ℤ) + (i : ℤ) * (k : ℤ) * ((4 : ℕ) : ℤ) =
+      ((loadNat L.kernarg 0 8 + 4 * (i * k) : ℕ) : ℤ) by push_cast; ring, Int.toNat_natCast]
+    with_reducible refine and_iff_right ?_
+    positivity
+  · amd_lowered_simp []
+    with_reducible exact holdsReal_iff _ _ _ (by simp only [pointerAt]; norm_num) _
+  · cases bias with
+    | none =>
+      amd_lowered_simp []
+      simp only [reduceCtorEq, false_implies, implies_true]
+    | some y =>
+      amd_lowered_simp []
+      simp only [forall_eq']
+      with_reducible refine and_congr (imp_congr Iff.rfl ?_) (imp_congr Iff.rfl ?_)
+      all_goals with_reducible exact holdsReal_iff _ _ _ (by simp only [pointerAt]; norm_num) _
 
 theorem conditional_argument_expected : ConditionalArgumentExpected := by
   intro x p q L memory

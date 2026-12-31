@@ -658,7 +658,7 @@ macro_rules
     try simp (config := { maxSteps := 4000000 }) only [LaunchHolds, ExitHolds, lower, expr_sub,
       expr_div, expr_pow, expr_ofNat, expr_getElem_nat, lit_ofNat, TensorLayout.of,
       TensorLayout.withTolerance, TensorLayout.withBuffer, TensorLayout.withAllocation,
-      TensorLayout.withBox, List.mem_cons, List.not_mem_nil, forall_eq_or_imp, forall_eq,
+      TensorLayout.withBox, List.mem_cons, List.not_mem_nil, forall_eq_or_imp,
       List.filter_cons, List.filter_nil, ite_true, ite_false, $defs,*] $[$loc]?
     -- shapes, also in the types and instances of the entries, down to
     -- the quantifiers over each dimension and the element of each tensor
@@ -711,7 +711,7 @@ macro_rules
       same_load_float floatWidth_e5m2fnuz, ite_one_zero_eq_one, ite_one_zero_eq_zero,
       ite_some_eq_some, Option.some.injEq, ite_bind, tmod_eq_zero_iff_dvd, ofNat_eq_natCast,
       ite_true, ite_false, Nat.cast_inj, not_not, ite_not, and_true, true_and, Option.getD_some,
-      implies_true, imp_false, guarded_and, $defs,*] $[$loc]?
+      implies_true, true_implies, imp_false, guarded_and, $defs,*] $[$loc]?
     -- the library's pointwise operations at an element of a specification's tensor
     try dsimp (config := { instances := true }) only [instScalarMul, instMulScalar,
       instDivScalar, instAddScalar, instSubScalar, instScalarMulFun, instDivScalarFun, instErfPi,
