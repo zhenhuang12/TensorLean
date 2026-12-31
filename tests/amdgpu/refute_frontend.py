@@ -601,6 +601,39 @@ MUTANTS = {
         'fun holds => absurd (((holds (withParams [some "a", some "a"])).2 "a").2.2 (by decide +kernel)) '
         "(by decide +kernel)",
     ),
+    # modes, loading and the target. `mutate_frontend.py` changes these too, but there only a proof script fails
+    "load-unchecked": (
+        [("Load", "let table ← kernel.checkedCode", "let table ← kernel.code")],
+        "LoadExpected",
+        "fun holds => absurd (holds unallocated (by decide +kernel)).2.1 (by decide +kernel)",
+    ),
+    "mode-standard": (
+        [
+            (
+                "Kernel",
+                "Decode.codeInMode k.target k.descriptor.mode k.words",
+                "Decode.codeInMode k.target .standard k.words",
+            )
+        ],
+        "CodeExpected",
+        "fun holds => absurd (holds flushingKernel (value flushingKernel.checkedCode) (by decide +kernel)).1 "
+        "(by decide +kernel)",
+    ),
+    "mode-kept": (
+        [("DecodeMode", "require (table[next.toNat]?.all (· == mode))", "require true")],
+        "ModeChangesExpected",
+        "fun holds => absurd holds.2.2.2.1 (by decide +kernel)",
+    ),
+    "mode-preloading": (
+        [("DecodeMode", "require (table[64]?.all (· == mode))", "require true")],
+        "ModeChangesExpected",
+        "fun holds => absurd holds.2.2.2.2 (by decide +kernel)",
+    ),
+    "target-subarch": (
+        [("Elf", '| .gfx950 => "amdgpu9.50"', '| .gfx950 => "amdgpu9.40"')],
+        "SubarchTargetExpected",
+        "fun holds => absurd holds.1 (by decide +kernel)",
+    ),
     # annotated copies
     "recover-plain": (
         [

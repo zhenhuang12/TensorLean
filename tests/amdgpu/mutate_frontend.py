@@ -326,32 +326,12 @@ MUTANTS = {
         "s.kind == 1 && !File.isDescriptorName s.name",
         "s.kind == 1",
     ),
-    "load-unchecked": (
-        "Load",
-        "let table ← kernel.checkedCode",
-        "let table ← kernel.code",
-    ),
     # modes
-    "mode-standard": (
-        "Kernel",
-        "Decode.codeInMode k.target k.descriptor.mode k.words",
-        "Decode.codeInMode k.target .standard k.words",
-    ),
     "mode-interface": ("LaunchAbi", "mode := d.mode", "mode := .standard"),
     "mode-ignored": (
         "DecodeMode",
         "match inMode mode instr with",
         "match inMode .standard instr with",
-    ),
-    "mode-kept": (
-        "DecodeMode",
-        "require (table[next.toNat]?.all (· == mode))",
-        "require true",
-    ),
-    "mode-preloading": (
-        "DecodeMode",
-        "require (table[64]?.all (· == mode))",
-        "require true",
     ),
     "mode-binary64": ("DecodeMode", "require (field mode 6 2 == 3)", "require true"),
     "mode-rounding": ("DecodeMode", "require (field mode 0 4 == 0)", "require true"),
@@ -422,7 +402,7 @@ def fails_example(copy: Path, output: str) -> bool:
         stop = start + 1
         while stop < len(source) and not re.match(r"theorem |end |/--", source[stop]):
             stop += 1
-        if any("decide +kernel" in text for text in source[start:stop]):
+        if any(re.search(r"decide \+kernel|decide_parts|decide_each", text) for text in source[start:stop]):
             return True
     return False
 

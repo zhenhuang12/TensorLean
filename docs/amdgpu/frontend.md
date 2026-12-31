@@ -182,7 +182,7 @@ CI 的托管 runner 只有 16 GB。`Frontend.Stages` 把读取一个文件拆成
 python3 tests/amdgpu/mutate_frontend.py --scratch /tmp/mutants --jobs 24
 ```
 
-2026-12-31 在 a16-31 运行，66 个变异体全部被拒绝，未改动的副本构建成功。首轮有 5 个存活，即未装载节的地址、`sh_link`、`.symtab` 多出的全局符号、空参数名和 kernel 种类，已各补反例。变异体是手选的，不是对源码的穷举。
+2026-12-31 在 a16-31 运行，75 个变异体全部由求值定理否决，未改动的副本构建成功。首轮有 5 个存活，即未装载节的地址、`sh_link`、`.symtab` 多出的全局符号、空参数名和 kernel 种类，已各补反例。变异体是手选的，不是对源码的穷举。
 
 上述脚本看证明是否失败，而证明脚本失败不等于命题为假。[refute_frontend.py](../../tests/amdgpu/refute_frontend.py) 因此反过来要求 Lean 证明命题的否定：每次改动读取器的一处，只重编受影响的模块，规格文件必须仍能编译，再从给定的文件或数值证明对应命题为假。同一反驳对未改动的读取器必须失败。
 
@@ -190,7 +190,7 @@ python3 tests/amdgpu/mutate_frontend.py --scratch /tmp/mutants --jobs 24
 python3 tests/amdgpu/refute_frontend.py --scratch /tmp/refute --jobs 24
 ```
 
-2026-12-31 在 a16-31 运行，90 个变异的命题全部被证明为假。它们包括评审报告中 Lex、Env、AssertedPtx 三行的全部存活变异，另有一批自拟的“多接受一种形式”，例如 ABI 版本 2、`.data` 节、可写的代码段、`DW_FORM_line_string`、弱符号和局部符号、指向代码之后的分支。报告中的 `RF_source_line_last` 只在行号超过副本时改变计数，而此时结果已经是 `none`，与原函数等价，这里改测行号等于副本长度的情形。
+2026-12-31 在 a16-31 运行，95 个变异的命题全部被证明为假。它们包括评审报告中 Lex、Env、AssertedPtx 三行的全部存活变异，另有一批自拟的“多接受一种形式”，例如 ABI 版本 2、`.data` 节、可写的代码段、`DW_FORM_line_string`、弱符号和局部符号、指向代码之后的分支。报告中的 `RF_source_line_last` 只在行号超过副本时改变计数，而此时结果已经是 `none`，与原函数等价，这里改测行号等于副本长度的情形。`load-unchecked`、`mode-standard`、`mode-kept`、`mode-preloading` 在 `mutate_frontend.py` 中只会使证明脚本失败，因此改在这里反驳。
 
 ## Translate
 

@@ -1,8 +1,12 @@
 import AMDGPU.Frontend.AssertedSourceSpec
 import AMDGPU.Frontend.EnvSpec
+import AMDGPU.Frontend.InstrSpec
+import AMDGPU.Frontend.KernelSpec
 import AMDGPU.Frontend.LexFormsSpec
 import AMDGPU.Frontend.LexSpec
 import AMDGPU.Frontend.LineProgramSpec
+import AMDGPU.Frontend.LoadSpec
+import AMDGPU.Frontend.ModeSpec
 
 /-!
 Given files and values with which `refute_frontend.py` proves that a statement about the front end is false
@@ -226,6 +230,14 @@ theorem ahead {table : Table} {instr : Instr} {size : Nat}
   case branch => exact absurd (plain _ rfl) (by simpa using wrong)
   case cbranch => exact absurd (conditional _ _ rfl) (by simpa using wrong)
   all_goals cases wrong
+
+/-- `v_add_f32 v2, v0, v1` and `s_endpgm` in a kernel whose descriptor flushes denormals. -/
+def flushingKernel : Kernel :=
+  let k := kernelOf [addition, ends]
+  { k with descriptor := { k.descriptor with mode := 0x3c0 } }
+
+/-- `v_mov_b32 v255, v0` in word 10, which only fills the space in front of the second entry point. -/
+def unallocated : File := F.patch (0x800 + 4 * 10) 4 0x7ffe0300
 
 def textSection : Section := ⟨".text", 1, 6, 0x1000, 0, 0x100, 0, 0, 0, 0⟩
 
