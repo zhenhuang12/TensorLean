@@ -122,6 +122,10 @@ def MagnitudesExpected : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (M N K G : ℕ) (Ks : Fin G → ℕ) (t : GemmType)
     (p : GemmIn 𝕜 M N K G Ks t), GemmIn.abs t p = magnitudes t p
 
+/-- An accumulating kernel takes the first type, any other the second. -/
+def IfAccumExpected : Prop :=
+  ∀ (accumulate : Bool) (a b : Type), IfAccum accumulate a b = if accumulate then a else b
+
 /-! ### `epilogue/operators` -/
 
 /-- Only `scaleByAlpha` multiplies the product, and each epilogue has its class in the source. -/
