@@ -20,6 +20,13 @@ structure Certified {Group : Type} [DecidableEq Group] {waves : Nat} (target : T
   spaced : start.Spaced target program
   correct : start.Correct program access final bound
 
+/-- `Certified` for a program in which several waves store to one global cell. -/
+structure CertifiedWith {Group : Type} [DecidableEq Group] {waves : Nat} (target : Target)
+    (program : Program) (access : Access) (start : Machine Group waves) (shared : Nat → Prop)
+    (result : Memory → Prop) (bound : Nat) : Prop where
+  spaced : start.Spaced target program
+  correct : start.CorrectWith program access shared result bound
+
 /-- What a wave issues follows the control flow graph from its first instruction. -/
 def IssuedPathExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (program : Program)
@@ -41,5 +48,24 @@ def CertifiedExpected : Prop :=
     (∀ pc, length ≤ pc → program pc = none) → Instr.unspaced target program length = [] →
     P.Valid program access start path →
     ∃ bound, start.Certified target program access P.globalEnd bound
+
+/-- One check of the program adds the wait states to every launch that is proved correct, together
+with whatever else is proved of the final memory. This is the form of
+`Lowering.MemSpec.Verified.correct`. -/
+def CorrectCertifiedExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (target : Target) (program : Program)
+    (length : Nat) (access : Access) (start : Machine Group waves) (holds : Memory → Prop),
+    (∀ pc, length ≤ pc → program pc = none) → Instr.unspaced target program length = [] →
+    (∃ final bound, start.Correct program access final bound ∧ holds final) →
+    ∃ final bound, start.Certified target program access final bound ∧ holds final
+
+/-- A valid plan with shared cells for a program that passes the check. -/
+def SharedCertifiedExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] [Fintype Group] (waves : Nat) (P : Plan Group waves)
+    (C : Cells Group waves) (target : Target) (program : Program) (length : Nat)
+    (access : Access) (start : Machine Group waves) (path : Plan.Path Group waves),
+    (∀ pc, length ≤ pc → program pc = none) → Instr.unspaced target program length = [] →
+    P.ValidWith C program access start path →
+    ∃ bound, start.CertifiedWith target program access (C.cell · ≠ none) (P.Outcome C) bound
 
 end AMDGPU.Machine
