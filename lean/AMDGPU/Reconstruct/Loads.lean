@@ -306,6 +306,21 @@ theorem storesAt_stores {op : Pending} {space : Space} {byte : Nat}
   have ⟨entry, member, inside⟩ := stores
   (storesAt_puts fun _ => 0).mpr ⟨entry, puts_stores member, inside⟩
 
+/-- The lanes of an atomic operation write the cells that they read. -/
+theorem atomic_reads {op : Pending} (atomic : op.isAtomic = true) {space : Space} {byte : Nat}
+    (reads : op.ReadsAt space byte) : op.WritesAt space byte := by
+  obtain ⟨⟨_, address⟩, member, rfl, low, high⟩ := reads
+  cases op with
+  | rmw => cases member
+  | lanewise op =>
+    obtain ⟨lane, inside, member⟩ := List.mem_filterMap.mp member
+    obtain ⟨_, found, same⟩ := Option.map_eq_some_iff.mp member
+    cases same
+    refine ⟨(address, BitVec.ofNat 32 lane), ?_, low, high⟩
+    simp only [written, ite_true, List.mem_filterMap]
+    exact ⟨lane, inside, by simp [found]⟩
+  | _ => cases atomic
+
 theorem writes_stores {op : Pending} (plain : op.isAtomic = false) {space : Space} {byte : Nat}
     (writes : op.WritesAt space byte) : op.StoresAt space byte := by
   cases op with

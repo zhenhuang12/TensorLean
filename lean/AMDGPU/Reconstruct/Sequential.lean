@@ -11,6 +11,12 @@ namespace Plan
 variable {Group : Type} {waves : Nat} {P : Plan Group waves}
   {program : Program} {access : Access} {start : Machine Group waves} {path : Path Group waves}
 
+/-- A plan without `Cells` has no atomic operation that runs lane by lane. -/
+theorem Holds.together {g i interval op} (holds : P.Holds .none access g i interval op) :
+    op.Together := by
+  rintro atomic rfl
+  exact holds.alone.allows
+
 /-- The order in which the words of a valid operation land does not matter. -/
 theorem Holds.land_order {g i interval op} (holds : P.Holds .none access g i interval op)
     (plain : ∀ byte, op.StoresAt .global byte → P.Plain .global byte) {space : Space}
@@ -28,7 +34,7 @@ theorem Holds.land_order {g i interval op} (holds : P.Holds .none access g i int
     have here : P.Single .none space byte := by
       cases space with
       | lds => trivial
-      | global => exact ⟨plain byte stores, rfl⟩
+      | global => exact ⟨plain byte stores, rfl, rfl⟩
     have settles := fun {order : List (Nat × Word)} (perm : order.Perm (P.arrival op space))
         (lds : space = .lds) =>
       holds.leaves (byte := byte) (lds ▸ perm) memory id
@@ -36,7 +42,8 @@ theorem Holds.land_order {g i interval op} (holds : P.Holds .none access g i int
       (holds.agree two memory here (settles two)).2.2 stores]
   | true =>
     obtain ⟨entry, member, low, high⟩ := writes
-    obtain ⟨known, words⟩ := holds.updates atomic
+    obtain ⟨known, words⟩ :=
+      (holds.updates atomic).resolve_right (fun ⟨a, same, _⟩ => holds.together a same)
     obtain ⟨rfl, sum⟩ := words space entry member
     have aligned := (holds.allowed.2.1 entry member).1
     rw [Pending.size_atomic known] at aligned high
@@ -46,8 +53,8 @@ theorem Holds.land_order {g i interval op} (holds : P.Holds .none access g i int
       intro k _ stores
       rw [stores.not_atomic] at atomic
       cases atomic
-    have words := (holds.land_read aligned sum apart one memory).trans
-      (holds.land_read aligned sum apart two memory).symm
+    have words := (holds.land_read aligned sum apart (fun _ same => absurd same (holds.together _)) one memory).trans
+      (holds.land_read aligned sum apart (fun _ same => absurd same (holds.together _)) two memory).symm
     have bytes := congrArg (wordByte · (byte - entry.1)) words
     simp only [Memory.wordByte_read _ _ _ (show byte - entry.1 < 4 by omega),
       Nat.add_sub_cancel' low] at bytes
@@ -65,16 +72,21 @@ theorem read_unique_expected : ReadUniqueExpected := by
   let result : Completion := { views := views, order := op.arrived views }
   have holds := (inv.wave g i).holds valid.toWith member
   have together := holds.together
+  have plain : op.isAtomic = false := by
+    cases op with
+    | rmw => cases read
+    | lanewise atomic => exact absurd rfl (together atomic)
+    | _ => rfl
   have allowed : m.Allows g op result := by
     refine ⟨fun _ _ _ byte => ?_, fun atomic same => absurd same (together atomic),
       fun _ => .refl _⟩
     by_cases same : byte = address + k
     · subst same; simpa only [result, views, ite_true] using visible
     · simp only [result, views, ite_eq_right same]; exact .inl rfl
-  have chosen := inv.loads valid.toWith member allowed _ read k small 0 0
+  have chosen := inv.loads valid.toWith member plain allowed _ read k small 0 0
   have current : m.memory g op.space (address + k) =
       P.seen g i (interval g) (path.point g i (n g i)).recent op.space (address + k) := by
-    have := inv.loads valid.toWith member (m.allows_coherent g op) _ read k small 0 0
+    have := inv.loads valid.toWith member plain (m.allows_coherent g op) _ read k small 0 0
     cases op with
     | lanewise atomic => exact absurd rfl (together atomic)
     | _ => exact this
@@ -100,8 +112,15 @@ theorem Inv.sequential (valid : P.Valid program access start path) {interval n}
   have lds := holds.land_order plain (inv.lands valid.toWith member allowed .lds) (inv.lands valid.toWith member coherent .lds) (m.lds g)
   have regs : rest.regs.setAll (op.loaded result.views) =
       rest.regs.setAll (op.loaded (m.coherent g op).views) := by
-    rw [Pending.loaded_congr op _ _ holds.together (inv.loads valid.toWith member allowed),
-      Pending.loaded_congr op _ _ holds.together (inv.loads valid.toWith member coherent)]
+    cases atomic : op.isAtomic with
+    | false =>
+      rw [Pending.loaded_congr op _ _ holds.together (inv.loads valid.toWith member atomic allowed),
+        Pending.loaded_congr op _ _ holds.together (inv.loads valid.toWith member atomic coherent)]
+    | true =>
+      cases op with
+      | rmw => rfl
+      | lanewise lanes => exact absurd rfl (holds.together lanes)
+      | _ => cases atomic
   simp only [Machine.complete, global, lds, regs]
 
 theorem sequential_expected : SequentialExpected := by

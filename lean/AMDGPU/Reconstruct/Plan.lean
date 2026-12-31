@@ -41,6 +41,11 @@ structure Cells (Group : Type) (waves : Nat) where
   handed : Group → Nat → Nat → Prop := fun _ _ _ => False
   /-- LDS bytes, by workgroup and barrier interval, that a load from global memory into LDS writes. -/
   filled : Group → Nat → Nat → Prop := fun _ _ _ => False
+  /-- Global bytes that one atomic operation of the given wave updates lane by lane. Nobody else
+  accesses them. -/
+  solo : Nat → Option (Group × Fin waves) := fun _ => none
+  /-- Whether waves issue such atomic operations. -/
+  turns : Prop := False
 
 namespace Cells
 
@@ -90,6 +95,11 @@ def Pending.usesLds : Pending → Bool
 def Pending.puts (global : Memory) (space : Space) : Pending → List (Nat × Word)
   | .fill transfer => (Pending.fill transfer).arrived (fun _ _ => global) space
   | op => op.stores space
+
+/-- The cells of different lanes do not overlap. -/
+def Atomic.Apart (op : Atomic) : Prop :=
+  ∀ a b x y, a ≠ b → op.address? a = some x → op.address? b = some y →
+    x + op.size ≤ y ∨ y + op.size ≤ x
 
 /-- The LDS operations that no wait has covered. -/
 def Point.carried (x : Point) : List Pending :=
@@ -262,9 +272,9 @@ inductive Next (program : Program) (access : Access) (g : Group) (i : Fin waves)
       (effect : instr.effect x.regs (x.pc + size) = .exit) :
       Next program access g i x { x with vm := [], lgkm := [], finished := true }
 
-/-- A byte that at most one wave writes, outside the accumulated words. -/
+/-- A byte that at most one wave writes, by plain stores. -/
 def Single (C : Cells Group waves) : Space → Nat → Prop
-  | .global, byte => P.Plain .global byte ∧ C.cell byte = .none
+  | .global, byte => P.Plain .global byte ∧ C.cell byte = .none ∧ C.solo byte = .none
   | .lds, _ => True
 
 /-- Global memory after the program: the planned byte, or in a shared cell a value of one writer. -/
@@ -277,6 +287,16 @@ that the plan has for the next interval is one of theirs, which `Choices` requir
 def Mixes (C : Cells Group waves) (g : Group) (i : Fin waves) (interval size : Nat)
     (entry : Nat × Word) : Prop :=
   ∀ k < size, P.Owned g i interval .lds (entry.1 + k) ∧ C.mixed g interval (entry.1 + k)
+
+/-- An atomic operation that updates one global cell for each lane. No other lane or wave accesses the
+cell, so a lane finds the launch value there and leaves the planned value. -/
+structure Alone (C : Cells Group waves) (g : Group) (i : Fin waves) (op : Atomic) : Prop where
+  allows : C.turns
+  space : op.space = .global
+  apart : op.Apart
+  solo : ∀ lane address, op.address? lane = some address → ∀ k < op.size,
+    C.solo (address + k) = some (g, i) ∧
+      P.globalEnd (address + k) = (op.step P.globalStart lane).1 (address + k)
 
 /-- `Next` for a program whose waves may also store to shared cells. -/
 inductive NextWith (C : Cells Group waves) (program : Program) (access : Access) (g : Group)
@@ -317,6 +337,15 @@ inductive NextWith (C : Cells Group waves) (program : Program) (access : Access)
         P.Owned g i x.interval .lds (entry.1 + k) ∧ C.filled g x.interval (entry.1 + k) ∧
         P.target g x.interval .lds (entry.1 + k) = wordByte entry.2 k) :
       NextWith C program access g i x (P.push g x .vm (.fill transfer) (x.pc + size))
+  /-- An atomic operation that runs lane by lane. It returns the launch values of its cells. -/
+  | atomic {instr size queue op} (active : x.finished = false)
+      (fetch : program x.pc = some (instr, size))
+      (clear : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false)
+      (effect : instr.effect x.regs (x.pc + size) = .memory queue (.lanewise op))
+      (allowed : (Pending.lanewise op).Allowed access) (alone : P.Alone C g i op)
+      (counted : queue ≠ .flat := by decide) :
+      NextWith C program access g i x { P.push g x queue (.lanewise op) (x.pc + size) with
+        regs := x.regs.setAll (op.results fun _ => P.globalStart) }
   /-- A barrier that LDS operations cross, among them loads of bytes that the wave stores to in the
   next interval. -/
   | carry {instr size} (active : x.finished = false)
@@ -396,11 +425,24 @@ structure ValidWith (C : Cells Group waves) (program : Program) (access : Access
   stale_start : ∀ cache g byte value, ¬start.stale cache g byte value
   /-- Accumulated words are only updated, and nobody reads a shared cell. -/
   reads_apart : ∀ g i, ∀ op ∈ (path.point g i (path.length g i)).issued, ∀ byte,
-    op.ReadsAt .global byte → P.Single C .global byte
+    op.ReadsAt .global byte → P.Single C .global byte ∨ op.isAtomic = true
   stores_apart : ∀ g i, ∀ op ∈ (path.point g i (path.length g i)).issued, ∀ byte,
     op.StoresAt .global byte → P.Plain .global byte
   /-- A shared cell has no owner and is not accumulated, and somebody stores to it. -/
   cells_apart : ∀ byte, C.cell byte ≠ .none → P.globalOwner byte = .none ∧ P.Plain .global byte
+  /-- A cell that an atomic operation updates lane by lane is neither accumulated nor shared. -/
+  solo_apart : ∀ byte, C.solo byte ≠ .none →
+    P.globalOwner byte = .none ∧ P.Plain .global byte ∧ C.cell byte = .none := by
+      exact fun _ solo => (solo rfl).elim
+  /-- A wave updates such a cell once. -/
+  solo_once : C.turns → ∀ g i n, n < path.length g i → ∀ op,
+    (path.point g i (n + 1)).issued = op :: (path.point g i n).issued → ∀ byte,
+      C.solo byte ≠ .none → op.WritesAt .global byte →
+        ∀ old ∈ (path.point g i n).issued, ¬old.WritesAt .global byte := by
+          exact fun turns => turns.elim
+  solo_covered : ∀ byte, C.solo byte ≠ .none → P.globalEnd byte = P.globalStart byte ∨
+    ∃ g i, ∃ op ∈ (path.point g i (path.length g i)).issued, op.WritesAt .global byte := by
+      exact fun _ solo => (solo rfl).elim
   cells_covered : ∀ byte, C.cell byte ≠ .none →
     ∃ g i, Covers (path.point g i (path.length g i)).issued .global byte
   /-- An accumulated word ends with the operands of every wave added to its launch value. -/
@@ -456,8 +498,8 @@ theorem Valid.toWith {program : Program} {access : Access} {start : Machine Grou
     P.ValidWith .none program access start path :=
   { V with
     next := fun g i n less => .plan (V.next g i n less)
-    reads_apart := fun g i op issued byte reads => ⟨V.sums_apart g i op issued byte
-        (.inl reads), rfl⟩
+    reads_apart := fun g i op issued byte reads => .inl ⟨V.sums_apart g i op issued byte
+        (.inl reads), rfl, rfl⟩
     stores_apart := fun g i op issued byte stores => V.sums_apart g i op issued byte (.inr stores)
     cells_apart := fun _ shared => absurd rfl shared
     cells_covered := fun _ shared => absurd rfl shared
