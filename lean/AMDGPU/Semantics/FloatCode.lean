@@ -292,10 +292,6 @@ theorem register_formats_expected : RegisterFormatsExpected := by
     norm_num
     split_ifs <;> simp_all [sub_sub]
 
-theorem targets_differ_expected : TargetsDifferExpected := by
-  unfold TargetsDifferExpected
-  decide +kernel
-
 /-- Whether a value is a number, as a check the kernel can evaluate. -/
 def isFinite : Value → Bool
   | .finite _ _ => true

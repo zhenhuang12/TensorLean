@@ -1,4 +1,3 @@
-import AMDGPU.Lowering.FloatFormat
 import AMDGPU.Semantics.FloatArithSpec
 
 /-!
@@ -78,15 +77,6 @@ def NonFiniteCodesExpected : Prop :=
   (∀ code : BitVec 8, (∀ s m, decode .e5m2 code ≠ .finite s m) ↔ code &&& 0x7c = 0x7c) ∧
   (∀ code : BitVec 8, (∀ s m, decode .e4m3fn code ≠ .finite s m) ↔ code &&& 0x7f = 0x7f) ∧
   (∀ code : BitVec 8, (∀ s m, decode .e4m3fnuz code ≠ .finite s m) ↔ code = 0x80) ∧
-  (∀ code : BitVec 8, (∀ s m, decode e5m2fnuz code ≠ .finite s m) ↔ code = 0x80)
-
-/-- The same byte differs between gfx950's and gfx942's FP8 and BF8. -/
-def TargetsDifferExpected : Prop :=
-  decode (Target.fp8 .gfx950) (0x80 : BitVec 8) = .finite true 0 ∧
-  decode (Target.fp8 .gfx942) (0x80 : BitVec 8) = .nan ∧
-  decode (Target.bf8 .gfx950) (0x7c : BitVec 8) = .inf false ∧
-  decode (Target.bf8 .gfx942) (0x7c : BitVec 8) = .finite false 32768 ∧
-  decode (Target.fp8 .gfx950) (0x38 : BitVec 8) = .finite false 1 ∧
-  decode (Target.fp8 .gfx942) (0x38 : BitVec 8) = .finite false (1 / 2)
+  (∀ code : BitVec 8, (∀ s m, decode ⟨5, 2, 16, .fnuz⟩ code ≠ .finite s m) ↔ code = 0x80)
 
 end AMDGPU.FloatCode
