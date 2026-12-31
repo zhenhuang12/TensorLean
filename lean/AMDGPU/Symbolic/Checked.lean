@@ -103,20 +103,32 @@ def settledSize (G : Graph) : Nat → Nat → Nat
     | some node => bif node.op.settledBy 0 then settledSize G fuel (id + 1) else id
     | none => id
 
-/-- LDS is written in the first interval and read in the second one. -/
+/-- Every operand of a node comes before it. -/
+def ordered (G : Graph) : Bool :=
+  (List.range G.size).all fun id => (G.get id).all fun node => node.args.all (·.blt id)
+
+/-- The event is an operation on global memory. -/
 def isGlobal : Event → Bool
   | .access _ op => op.isGlobal
   | _ => false
 
-/-- The facts that are decided for a run with one barrier. Events on global memory are left. -/
+def writerTable (layout : Layout) (G : Graph) (events : List Event) : List Site :=
+  writers (layout.bytes / 4) (places G layout.waves events)
+    (sites layout.waves layout.share (ldsStores 0 events))
+
+/-- The site that stores a word of LDS. -/
+def writerOf (layout : Layout) (G : Graph) (events : List Event) (word : Nat) : Site :=
+  (writerTable layout G events).getD word ⟨0, 0, 0, 0, 0⟩
+
+/-- The facts that are decided for a run with one barrier, where LDS is written before it and read after it. Events on global memory are left. -/
 def checkTrace (layout : Layout) (last : SymPoint) (events : List Event) : Bool :=
   let G := last.regs.graph
   let places := places G layout.waves events
   let words := layout.bytes / 4
   let stores := ldsStores 0 events
-  let writers := writers words places (sites layout.waves layout.share stores)
+  let writers := writerTable layout G events
   let writer (word : Nat) := writers.getD word ⟨0, 0, 0, 0, 0⟩
-  last.finished && last.interval.beq 1 &&
+  last.finished && last.interval.beq 1 && ordered G &&
     timely G [settledSize G G.size 0, G.size] events &&
     placesOk G known depth layout.waves places &&
     storesOk G places layout.waves layout.bytes events writer (canon layout.share) 0 &&
