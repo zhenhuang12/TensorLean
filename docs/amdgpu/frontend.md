@@ -114,9 +114,9 @@ descriptor 的舍入、非规格化、IEEE、DX10_CLAMP、TG_SPLIT 等模式及�
 
 | 采集件 | 指令 | 字 | 秒 |
 | --- | ---: | ---: | ---: |
-| gfx942 `bwd_kernel_fused_noncausal` | 3429 | 5392 | 23.5 |
-| gfx950 `bwd_kernel_fused_noncausal` | 2579 | 3888 | 19.7 |
-| gfx942 `attn_fwd` | 1905 | 2960 | 13.5 |
-| gfx950 `attn_fwd` | 1429 | 2160 | 10.3 |
-| gfx942 `_bwd_preprocess` | 462 | 528 | 2.9 |
-| gfx950 `_bwd_preprocess` | 473 | 544 | 2.8 |
+| gfx942 `bwd_kernel_fused_noncausal` | 3429 | 5392 | 24.5 |
+| gfx950 `bwd_kernel_fused_noncausal` | 2579 | 3888 | 22.3 |
+| gfx942 `attn_fwd` | 1905 | 2960 | 14.1 |
+| gfx950 `attn_fwd` | 1429 | 2160 | 10.6 |
+| gfx942 `_bwd_preprocess` | 462 | 528 | 3.2 |
+| gfx950 `_bwd_preprocess` | 473 | 544 | 3.2 |
