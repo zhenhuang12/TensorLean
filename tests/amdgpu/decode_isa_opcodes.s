@@ -343,3 +343,17 @@ v_mfma_f32_32x32x16_bf8_bf8 v[16:31], v[2:3], v[4:5], v[16:31]
 v_mfma_f32_32x32x16_bf8_fp8 v[16:31], v[2:3], v[4:5], v[32:47]
 v_mfma_f32_32x32x16_fp8_bf8 v[16:31], v[2:3], v[4:5], 0
 v_mfma_f32_32x32x16_fp8_fp8 a[16:31], v[2:3], a[4:5], a[16:31]
+s_cmp_eq_i32 s1, 3
+s_cmp_lg_i32 s1, m0
+s_cmp_le_u32 s1, 0x12345
+s_cmpk_eq_i32 s1, 0xfff0
+s_cmpk_lg_i32 s1, 0xfff0
+s_cmpk_ge_i32 s1, 0xfff0
+s_cmpk_le_i32 s1, 0xfff0
+s_cmpk_eq_u32 s1, 0xfff0
+s_cmpk_lg_u32 s1, 0xfff0
+s_cmpk_ge_u32 s1, 0xfff0
+s_cmpk_le_u32 s1, 0xfff0
+s_or_saveexec_b64 s[2:3], vcc
+s_mov_b64 s[2:3], 0x12345
+s_waitcnt vmcnt(3) lgkmcnt(2)

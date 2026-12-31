@@ -619,10 +619,33 @@ def scalar_cases():
     flag = "; s_cselect_b32 s52, 1, 0"
     result = "; s_nop 1; v_mov_b32 v48, s50; v_mov_b32 v49, s51; v_mov_b32 v50, s52"
     for name in ["s_add_i32", "s_sub_i32", "s_and_b32", "s_lshl_b32", "s_lshr_b32", "s_ashr_i32",
-                 "s_mul_i32"]:  # fmt: skip
+                 "s_mul_i32", "s_add_u32", "s_sub_u32", "s_min_i32", "s_min_u32", "s_max_i32", "s_max_u32",
+                 "s_or_b32", "s_xor_b32", "s_andn2_b32", "s_mul_hi_u32", "s_mul_hi_i32", "s_lshl1_add_u32",
+                 "s_lshl2_add_u32", "s_lshl3_add_u32", "s_lshl4_add_u32"]:  # fmt: skip
         clear = "s_mov_b32 s51, 0; s_cmp_eq_u32 s51, 0; "
         yield Case(name, f"{load}{clear}{name} s50, s40, s41{flag}{result}", outputs=3)
-    for name in ["s_and_b64", "s_or_b64", "s_andn2_b64", "s_xor_b64"]:
+    for name in ["s_addc_u32", "s_subb_u32"]:
+        for carry in (0, 1):
+            yield Case(f"{name}_{carry}", f"{load}s_mov_b32 s51, 0; s_cmp_eq_u32 s51, {1 - carry}; "
+                       f"{name} s50, s40, s41{flag}{result}", outputs=3)  # fmt: skip
+    for name in ["s_not_b32", "s_abs_i32"]:
+        yield Case(name, f"{load}s_mov_b32 s51, 0; {name} s50, s40{flag}{result}", outputs=3)  # fmt: skip
+    for name in ["s_bfe_u32", "s_bfe_i32"]:
+        for field in ("0x10018", "0x1f0001", "0x5001f", "0x000003"):
+            yield Case(f"{name}_{field}", f"{load}s_mov_b32 s51, 0; {name} s50, s40, {field}{flag}{result}",
+                       outputs=3)  # fmt: skip
+    for name in ["s_lshl_b64", "s_lshr_b64", "s_ashr_i64"]:
+        yield Case(name, f"{load}{name} s[50:51], s[40:41], s42{flag}{result}", outputs=3)  # fmt: skip
+    for name in ["s_and_saveexec_b64", "s_or_saveexec_b64", "s_andn2_saveexec_b64"]:
+        # Lanes that the new mask leaves out keep the zero in v51.
+        yield Case(name, f"{load}s_mov_b64 exec, s[42:43]; {name} s[50:51], s[40:41]{flag}; "
+                   f"v_mov_b32 v51, 1; s_mov_b64 exec, -1{result}", outputs=4)  # fmt: skip
+    yield Case("s_mov_m0", f"{load}s_mov_b32 m0, s40; s_add_u32 m0, s41, m0; s_mov_b32 s50, m0; "
+               f"s_mov_b32 s51, 0; s_mov_b32 s52, 0{result}", outputs=3)  # fmt: skip
+    for constant in ("0x7fff", "0x8000", "0xffff"):
+        yield Case(f"s_mulk_i32_{constant}", f"{load}s_mov_b64 s[50:51], s[40:41]; s_mov_b32 s52, 0; "
+                   f"s_mulk_i32 s50, {constant}{result}", outputs=3)  # fmt: skip
+    for name in ["s_and_b64", "s_or_b64", "s_andn2_b64", "s_xor_b64", "s_nor_b64", "s_orn2_b64"]:
         yield Case(
             name, f"{load}{name} s[50:51], s[40:41], s[42:43]{flag}{result}", outputs=3
         )
@@ -632,9 +655,23 @@ def scalar_cases():
     yield Case("s_ff1_i32_b64", f"{load}s_ff1_i32_b64 s50, s[40:41]; s_ff1_i32_b64 s51, 0; "
                f"s_mov_b32 s52, 0{result}", outputs=3)  # fmt: skip
     for name in ["s_cmp_lg_u32", "s_cmp_gt_i32", "s_cmp_ge_i32", "s_cmp_lt_i32", "s_cmp_eq_u32",
-                 "s_bitcmp0_b32"]:  # fmt: skip
+                 "s_bitcmp0_b32", "s_bitcmp1_b32", "s_cmp_le_i32", "s_cmp_gt_u32", "s_cmp_ge_u32",
+                 "s_cmp_lt_u32", "s_cmp_le_u32", "s_cmp_eq_i32", "s_cmp_lg_i32"]:  # fmt: skip
         yield Case(name, f"{load}{name} s40, s41; s_cselect_b32 s50, s42, s43; "
                    f"s_cselect_b32 s51, 1, 0; s_mov_b32 s52, 0{result}", outputs=3)  # fmt: skip
+    for name in ["s_cmp_eq_u64", "s_cmp_lg_u64"]:
+        for other in ("s[42:43]", "s[40:41]", "0"):
+            label = re.sub(r"\W+", "_", other).strip("_")
+            yield Case(f"{name}_{label}", f"{load}{name} s[40:41], {other}; s_cselect_b32 s50, s42, s43; "
+                       f"s_cselect_b32 s51, 1, 0; s_mov_b32 s52, 0{result}", outputs=3)  # fmt: skip
+    for kind in ["eq_i32", "lg_i32", "gt_i32", "ge_i32", "lt_i32", "le_i32", "eq_u32", "lg_u32", "gt_u32",
+                 "ge_u32", "lt_u32", "le_u32"]:  # fmt: skip
+        # The same constant is negative as I32 and 0xfff0 as U32. s50 collects both sides of each.
+        parts = [("0xfffffff0", 1), ("0xfff0", 2), ("0x7", 4), ("s40", 8)]
+        tests = "".join(f"s_mov_b32 s41, {value}; s_cmpk_{kind} s41, 0xfff0; s_cselect_b32 s42, {bit}, 0; "
+                        "s_or_b32 s50, s50, s42; " for value, bit in parts)  # fmt: skip
+        yield Case(f"s_cmpk_{kind}", f"{load}s_mov_b32 s50, 0; s_mov_b32 s51, 0; s_mov_b32 s52, 0; "
+                   f"{tests}s_nop 0{result}", outputs=3)  # fmt: skip
     yield Case("s_movk_addk", "s_movk_i32 s50, 0x8001; s_mov_b32 s51, 5; s_addk_i32 s51, 0xfffe; "
                f"s_mov_b32 s52, -1{result}", outputs=3)  # fmt: skip
 

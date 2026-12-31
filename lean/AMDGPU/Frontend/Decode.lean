@@ -19,8 +19,9 @@ def require (condition : Bool) (message : String) : Result Unit :=
 def requireGfx950 (target : Target) (name : String) : Result Unit :=
   require (target == .gfx950) s!"{name} does not exist on gfx942"
 
-/-- A scalar register that instructions here may name: SGPRs, `VCC` and `EXEC`. -/
-def isSReg (code : Nat) : Bool := code < 102 || code == 106 || code == 107 || code == 126 || code == 127
+/-- A scalar register that instructions here may name: SGPRs, `VCC`, `M0` and `EXEC`. -/
+def isSReg (code : Nat) : Bool :=
+  code < 102 || code == 106 || code == 107 || code == m0Reg || code == 126 || code == 127
 
 /-- Inline integers 0 to 64 and -1 to -16. -/
 def inline? (code : Nat) : Option Int :=
@@ -119,8 +120,9 @@ def sopp (word : Nat) : Result Instr :=
     require (field imm 7 1 == 0 && field imm 12 2 == 0) "s_waitcnt with reserved bits"
     if lgkm == 0 || lgkm == 15 then
       return .waitcnt (if vm = 63 then none else some vm) (lgkm == 0)
-    require (vm == 63) s!"s_waitcnt vmcnt({vm}) lgkmcnt({lgkm})"
-    return .waitLgkm lgkm
+    return if vm = 63 then .waitLgkm lgkm else .waitBoth vm lgkm
+  -- The delay of at most 8000 clocks has no effect on registers or memory.
+  | 14 => return .nop 1
   | 18 => do
     -- Trap 0 is reserved for the hardware.
     require (0 < imm && imm < 256) s!"s_trap {imm}"
@@ -135,29 +137,64 @@ def sop1 (target : Target) (word : Nat) (literal : Option Nat) : Result Instr :=
   -- As a 32-bit operand `src_shared_base` is rejected. The manual does not say which half it gives.
   | 1 => do
     if src == 235 then return .smovSharedBase target (← sdst64 dst)
+    if src == 255 then
+      let value := literal.getD 0
+      -- Zero and sign extension (section 6.2.1.1) agree below 2^31.
+      require (value < 2 ^ 31) s!"64-bit literal {value}"
+      return .smov64 (← sdst64 dst) (.lit (BitVec.ofNat 64 value))
     return .smov64 (← sdst64 dst) (← ssrc64 src)
+  | 4 => return .sop1 .not (← sdst dst) (← ssrc src literal)
   | 5 => return .snot64 (← sdst64 dst) (← ssrc64 src)
   | 17 => return .sff1 (← sdst dst) (← ssrc64 src)
+  | 32 => return .saveexec .and (← sdst64 dst) (← ssrc64 src)
+  | 33 => return .saveexec .or (← sdst64 dst) (← ssrc64 src)
+  | 35 => return .saveexec .andn2 (← sdst64 dst) (← ssrc64 src)
+  | 48 => return .sop1 .abs (← sdst dst) (← ssrc src literal)
   | op => .error s!"SOP1 opcode {op}"
 
 def sopk (word : Nat) : Result Instr := do
   let dst ← sdst (field word 16 7)
   let value : SSrc := .lit (BitVec.ofInt 32 (signed16 (field word 0 16)))
+  -- Unsigned comparisons extend the constant with zeros.
+  let unsigned : SSrc := .lit (BitVec.ofNat 32 (field word 0 16))
   match field word 23 5 with
   | 0 => return .smov dst value
   | 14 => return .sop2 .addI32 dst (.reg dst) value
+  | 2 => return .scmpEqU32 (.reg dst) value
+  | 3 => return .scmp .lgU32 (.reg dst) value
+  | 4 => return .scmp .gtI32 (.reg dst) value
+  | 5 => return .scmp .geI32 (.reg dst) value
+  | 6 => return .scmp .ltI32 (.reg dst) value
+  | 7 => return .scmp .leI32 (.reg dst) value
+  | 8 => return .scmpEqU32 (.reg dst) unsigned
+  | 9 => return .scmp .lgU32 (.reg dst) unsigned
+  | 10 => return .scmp .gtU32 (.reg dst) unsigned
+  | 11 => return .scmp .geU32 (.reg dst) unsigned
+  | 12 => return .scmp .ltU32 (.reg dst) unsigned
+  | 13 => return .scmp .leU32 (.reg dst) unsigned
+  | 15 => return .sop2 .mulI32 dst (.reg dst) value
   | op => .error s!"SOPK opcode {op}"
 
 def sopc (word : Nat) (literal : Option Nat) : Result Instr :=
   let compare (op : SCmp) : Result Instr :=
     return .scmp op (← ssrc (field word 0 8) literal) (← ssrc (field word 8 8) literal)
   match field word 16 7 with
+  | 0 => return .scmpEqU32 (← ssrc (field word 0 8) literal) (← ssrc (field word 8 8) literal)
+  | 1 => compare .lgU32
   | 2 => compare .gtI32
   | 3 => compare .geI32
   | 4 => compare .ltI32
+  | 5 => compare .leI32
   | 6 => return .scmpEqU32 (← ssrc (field word 0 8) literal) (← ssrc (field word 8 8) literal)
   | 7 => compare .lgU32
+  | 8 => compare .gtU32
+  | 9 => compare .geU32
+  | 10 => compare .ltU32
+  | 11 => compare .leU32
   | 12 => compare .bitcmp0
+  | 13 => compare .bitcmp1
+  | 18 => return .scmp64 true (← ssrc64 (field word 0 8)) (← ssrc64 (field word 8 8))
+  | 19 => return .scmp64 false (← ssrc64 (field word 0 8)) (← ssrc64 (field word 8 8))
   | op => .error s!"SOPC opcode {op}"
 
 def sop2 (word : Nat) (literal : Option Nat) : Result Instr :=
@@ -166,20 +203,51 @@ def sop2 (word : Nat) (literal : Option Nat) : Result Instr :=
   let b := field word 8 8
   let word32 (op : SOp2) : Result Instr :=
     return .sop2 op (← sdst dst) (← ssrc a literal) (← ssrc b literal)
+  let shift (op : VShift64) : Result Instr :=
+    return .sshift64 op (← sdst64 dst) (← ssrc64 a) (← ssrc b literal)
+  /- The pseudocode shifts by the width, whose meaning from 32 on is unclear. -/
+  let bits (op : SOp2) : Result Instr := do
+    let .lit range ← ssrc b literal | .error "bit field from a register"
+    require (range.toNat / 2 ^ 16 % 2 ^ 7 < 32) s!"bit field {range.toNat}"
+    return .sop2 op (← sdst dst) (← ssrc a literal) (.lit range)
   match field word 23 7 with
+  | 0 => word32 .addU32
+  | 1 => word32 .subU32
+  | 4 => return .saddCarry false (← sdst dst) (← ssrc a literal) (← ssrc b literal)
+  | 5 => return .saddCarry true (← sdst dst) (← ssrc a literal) (← ssrc b literal)
+  | 6 => word32 .minI32
+  | 7 => word32 .minU32
+  | 8 => word32 .maxI32
+  | 9 => word32 .maxU32
   | 2 => word32 .addI32
   | 3 => word32 .subI32
   | 10 => return .scselect32 (← sdst dst) (← ssrc a literal) (← ssrc b literal)
   | 11 => return .scselect64 (← sdst64 dst) (← ssrc64 a) (← ssrc64 b)
   | 12 => word32 .andB32
   | 13 => return .sand64 (← sdst64 dst) (← ssrc64 a) (← ssrc64 b)
+  | 14 => word32 .orB32
   | 15 => return .sop64 .or (← sdst64 dst) (← ssrc64 a) (← ssrc64 b)
+  | 16 => word32 .xorB32
   | 17 => return .sop64 .xor (← sdst64 dst) (← ssrc64 a) (← ssrc64 b)
+  | 18 => word32 .andn2B32
   | 19 => return .sop64 .andn2 (← sdst64 dst) (← ssrc64 a) (← ssrc64 b)
+  | 21 => return .sop64 .orn2 (← sdst64 dst) (← ssrc64 a) (← ssrc64 b)
+  | 25 => return .sop64 .nor (← sdst64 dst) (← ssrc64 a) (← ssrc64 b)
   | 28 => word32 .lshlB32
+  | 29 => shift .lshl
   | 30 => word32 .lshrB32
+  | 31 => shift .lshr
   | 32 => word32 .ashrI32
+  | 33 => shift .ashr
   | 36 => word32 .mulI32
+  | 37 => bits .bfeU32
+  | 38 => bits .bfeI32
+  | 44 => word32 .mulHiU32
+  | 45 => word32 .mulHiI32
+  | 46 => word32 (.lshlAddU32 1)
+  | 47 => word32 (.lshlAddU32 2)
+  | 48 => word32 (.lshlAddU32 3)
+  | 49 => word32 (.lshlAddU32 4)
   | op => .error s!"SOP2 opcode {op}"
 
 /-- `quad_perm`, `row_ror` and `row_half_mirror`. -/
@@ -607,14 +675,16 @@ def smem (word high : Nat) : Result Instr := do
   let dst := field word 6 7
   let load (count align : Nat) : Result Instr := do
     require (dst % align == 0 && dst + count ≤ 102) s!"SMEM destination {dst}"
-    -- A replayed load would read an overwritten base (section 8.2.1.1).
-    require (count == 1 || disjoint dst count base 2) s!"SMEM destination {dst} overlaps its base"
+    -- A replayed load would read an overwritten base (section 8.2.1.1). Loads are only replayed with XNACK
+    -- on. The compiler emits an overlapping pair for the captured kernels, which ran with XNACK off.
+    require (count ≤ 2 || disjoint dst count base 2) s!"SMEM destination {dst} overlaps its base"
     return .sload count dst base high
   match field word 18 8 with
   | 0 => load 1 1
   | 1 => load 2 2
   | 2 => load 4 4
   | 3 => load 8 4
+  | 4 => load 16 4
   | op => .error s!"SMEM opcode {op}"
 
 /-- Operations with the same opcodes in MUBUF, FLAT and GLOBAL: 8- and 16-bit loads and stores. -/
