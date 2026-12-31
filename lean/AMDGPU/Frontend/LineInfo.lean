@@ -33,6 +33,16 @@ structure LineInfo where
 
 namespace File
 
+/-- `next value`, with `value` computed before `next` goes on. Without it, the kernel would compute an
+address or line again at each use. -/
+def computed {α : Type} (value : Nat) (next : Nat → α) : α :=
+  match value with
+  | 0 => next 0
+  | value + 1 => next (value + 1)
+
+theorem computed_eq {α : Type} (value : Nat) (next : Nat → α) : computed value next = next value := by
+  cases value <;> rfl
+
 /-- An unsigned LEB128 number and the offset after it. -/
 def uleb (file : File) : (fuel offset : Nat) → Result (Nat × Nat)
   | 0, offset => .error s!"byte {offset}: LEB128 number too long"
@@ -96,16 +106,6 @@ structure LineState where
 
 /-- A row of the table, or the end of a sequence. -/
 abbrev LineRow := Nat × Option Location
-
-/-- `next value`, with `value` computed before `next` goes on. Without it, the kernel would compute an
-address or line again at each use. -/
-def computed {α : Type} (value : Nat) (next : Nat → α) : α :=
-  match value with
-  | 0 => next 0
-  | value + 1 => next (value + 1)
-
-theorem computed_eq {α : Type} (value : Nat) (next : Nat → α) : computed value next = next value := by
-  cases value <;> rfl
 
 def LineHeader.row (header : LineHeader) (offset : Nat) (state : LineState) : Result LineRow := do
   let some name := header.files[state.fileIndex - 1]? | .error s!"byte {offset}: no file {state.fileIndex}"
@@ -252,7 +252,9 @@ def addressRanges (file : File) (base : Nat) : (fuel offset : Nat) → Result (L
     let stop ← file.read (offset + 8) 8
     if start = 0 ∧ stop = 0 then return []
     require (start ≤ stop) s!"byte {offset}: address range out of order"
-    return (base + start, base + stop) :: (← file.addressRanges base fuel (offset + 16))
+    let later ← file.addressRanges base fuel (offset + 16)
+    computed (base + start) fun first => computed (base + stop) fun last =>
+      return (first, last) :: later
 
 /-- What `inlinedCalls` needs besides the entries. -/
 structure UnitContext where
@@ -269,12 +271,13 @@ def inlinedCall (file : File) (unit : UnitContext) (offset depth : Nat)
     | some (_, list), none, none => file.addressRanges unit.base file.size (unit.rangesAt + list)
     -- a constant `DW_AT_high_pc` is a length
     | none, some (_, low), some (form, high) =>
-      .ok [(low, if form = 0x01 then high else low + high)]
+      computed low fun first => computed (if form = 0x01 then high else low + high) fun last =>
+        .ok [(first, last)]
     | _, _, _ => .error s!"byte {offset}: inlined call without its addresses"
   match get 0x58, get 0x59 with
   | some (_, index + 1), some (_, line) =>
     let some name := unit.files[index]? | .error s!"byte {offset}: no file {index + 1}"
-    return { depth, ranges, site := (name, line) }
+    computed line fun line => return { depth, ranges, site := (name, line) }
   | _, _ => .error s!"byte {offset}: inlined call without its place"
 
 /-- The inlined calls among the entries from `offset` on, in the order of the entries. -/
@@ -342,6 +345,11 @@ def chain (info : LineInfo) (address : Nat) : List Location :=
   | some location => location :: info.sites address
   | none => []
 
+/-- Code at an address outside these ranges has no place that passes `test`. -/
+def rangesFrom (info : LineInfo) (test : Location → Bool) : List (Nat × Nat) :=
+  (info.ranges.filter fun range => test range.location).map (fun range => (range.start, range.stop)) ++
+    (info.calls.filter fun call => test call.site).flatMap (·.ranges)
+
 end LineInfo
 
 namespace Kernel
@@ -349,10 +357,19 @@ namespace Kernel
 /-- Virtual address of the instruction at word `pc`. -/
 def addressOf (k : Kernel) (pc : Nat) : Nat := k.address + 4 * pc
 
+/-- The words of the kernel whose location, or a call site they are inlined at, passes `test`. The
+ranges come first because looking up every word in the whole table takes long. -/
+def wordsFrom (k : Kernel) (info : LineInfo) (test : Location → Bool) : List Nat :=
+  let ranges := info.rangesFrom test
+  (List.range k.words.length).filter fun pc =>
+    let address := k.addressOf pc
+    ranges.any (fun (start, stop) => decide (start ≤ address ∧ address < stop)) &&
+      (info.chain address).any test
+
 /-- The words of the kernel whose code comes from line `line` of the source file `file`, there or
 inlined. -/
 def wordsAtLine (k : Kernel) (info : LineInfo) (place : Location) : List Nat :=
-  (List.range k.words.length).filter fun pc => (info.chain (k.addressOf pc)).contains place
+  k.wordsFrom info fun (file, line) => line == place.2 && file == place.1
 
 end Kernel
 

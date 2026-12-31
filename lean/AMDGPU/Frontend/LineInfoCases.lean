@@ -86,9 +86,40 @@ theorem sites_expected : SitesExpected := by
   · rintro ⟨call, ⟨member, inside⟩, same⟩; exact ⟨call, member, same, inside⟩
   · rintro ⟨call, member, same, inside⟩; exact ⟨call, ⟨member, inside⟩, same⟩
 
+theorem mem_chain {info : LineInfo} {address : Nat} {place : Location}
+    (member : place ∈ info.chain address) :
+    info.location address = some place ∨ place ∈ info.sites address := by
+  unfold LineInfo.chain at member
+  split at member
+  · rename_i own here
+    rcases List.mem_cons.1 member with rfl | member
+    · exact .inl here
+    · exact .inr member
+  · cases member
+
+theorem mem_wordsFrom {k : Kernel} {info : LineInfo} {test : Location → Bool} {pc : Nat} :
+    pc ∈ k.wordsFrom info test ↔ pc < k.words.length ∧
+      ∃ place ∈ info.chain (k.addressOf pc), test place = true := by
+  simp only [Kernel.wordsFrom, List.mem_filter, List.mem_range, Bool.and_eq_true, List.any_eq_true,
+    decide_eq_true_eq]
+  refine and_congr_right fun _ => ⟨And.right, fun found => ⟨?_, found⟩⟩
+  obtain ⟨place, member, passes⟩ := found
+  rcases mem_chain member with here | site
+  · obtain ⟨range, known, low, high, rfl⟩ := (location_expected _ _).1 _ here
+    exact ⟨(range.start, range.stop), List.mem_append_left _
+      (List.mem_map_of_mem (List.mem_filter.2 ⟨known, passes⟩)), low, high⟩
+  · obtain ⟨call, known, rfl, range, inside, low, high⟩ := (sites_expected _ _ _).1 site
+    exact ⟨range, List.mem_append_right _
+      (List.mem_flatMap.2 ⟨call, List.mem_filter.2 ⟨known, passes⟩, inside⟩), low, high⟩
+
 theorem words_at_line_expected : WordsAtLineExpected := by
   intro k info place pc
-  simp [Kernel.wordsAtLine]
+  rw [Kernel.wordsAtLine, mem_wordsFrom]
+  refine and_congr_right fun _ => ⟨?_, fun member => ⟨place, member, by simp⟩⟩
+  rintro ⟨⟨file, line⟩, member, same⟩
+  simp only [Bool.and_eq_true, beq_iff_eq] at same
+  obtain ⟨rfl, rfl⟩ := same
+  exact member
 
 set_option maxRecDepth 100000
 

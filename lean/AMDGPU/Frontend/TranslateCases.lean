@@ -1,4 +1,4 @@
-import AMDGPU.Frontend.TranslateSpec
+import AMDGPU.Frontend.TranslateCapturedSpec
 
 /-! Every captured kernel has a structured program, and wrong ones are rejected. -/
 
