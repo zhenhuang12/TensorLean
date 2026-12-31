@@ -15,7 +15,7 @@ theorem Walk.append {program : Program} {w w' w'' : Wave} {first second : List I
   | cons fetch issue _ ih => exact .cons fetch issue (ih right)
 
 theorem Run.walk {program : Program} {code : List Instr} {r r' : Regs} (run : Run code r r') {pc stop : Nat}
-    (placed : Placed program pc code stop) :
+    (placed : PlacedAt program pc code stop) :
     ∀ w : Wave, w.status = .running → w.pc = pc → w.regs = r →
       Walk program w code { w with regs := r', pc := stop } := by
   induction run generalizing pc with
@@ -105,7 +105,7 @@ theorem walk_loop {program : Program} (target : Target) {top branch size : Nat} 
 
 /-- Straight-line code as one turn. -/
 theorem Run.turn {program : Program} (target : Target) {code : List Instr} {r r' : Regs} (run : Run code r r')
-    {pc stop : Nat} (placed : Placed program pc (idle maxStates ++ padded target code ++ idle maxStates) stop)
+    {pc stop : Nat} (placed : PlacedAt program pc (idle maxStates ++ padded target code ++ idle maxStates) stop)
     (w : Wave) (running : w.status = .running) (here : w.pc = pc) (same : w.regs = r) :
     Walk program w (idle maxStates ++ padded target code ++ idle maxStates) { w with regs := r', pc := stop } ∧
       wellSpaced target (idle maxStates ++ padded target code) = true :=
@@ -115,13 +115,13 @@ theorem Run.turn {program : Program} (target : Target) {code : List Instr} {r r'
 theorem loop_expected : LoopExpected := by
   rintro program target top stop body ⟨branch, offset, size, placed, fetch, back, rfl⟩ state turn n w running here holds
   have result := walk_loop target fetch back
-    (fun n v => state n v.regs ∧ v.vm = w.vm ∧ v.lgkm = w.lgkm) (fun _ _ _ same => same)
+    (fun n v => state n v.regs ∧ v.vm = w.vm ∧ v.lgkm = w.lgkm ∧ v.flat = w.flat) (fun _ _ _ same => same)
     (fun n v holds running here => by
       obtain ⟨r', run, holds', scc⟩ := turn n v.regs holds.1
       obtain ⟨walked, spaced⟩ := run.turn target placed v running here rfl
       exact ⟨_, _, walked, running, rfl, ⟨holds', holds.2⟩, scc, spaced⟩)
-    n w ⟨holds, rfl, rfl⟩ running here
-  obtain ⟨list, w', walked, running', done, ⟨holds', vm, lgkm⟩, spaced⟩ := result
+    n w ⟨holds, rfl, rfl, rfl⟩ running here
+  obtain ⟨list, w', walked, running', done, ⟨holds', vm, lgkm, flat⟩, spaced⟩ := result
   refine ⟨list, w'.regs, ?_, holds', spaced⟩
   have same : w' = { w with regs := w'.regs, pc := branch + size } := by
     cases w'

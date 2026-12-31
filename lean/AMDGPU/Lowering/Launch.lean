@@ -171,7 +171,8 @@ def KernargIn (abi : Abi) (memory : Memory) : Prop :=
 /-- A wave as the hardware launches it. -/
 structure WaveStarts (abi : Abi) (firmware : Firmware) (entry : Nat) (group : L.Group)
     (index : Nat) (wave : Wave) : Prop where
-  fresh : wave.pc = abi.firstPc entry firmware ∧ wave.status = .running ∧ wave.vm = [] ∧ wave.lgkm = []
+  fresh : wave.pc = abi.firstPc entry firmware ∧ wave.status = .running ∧ wave.vm = [] ∧ wave.lgkm = [] ∧
+    wave.flat = []
   user : ∀ k word, (abi.userWords L firmware)[k]? = some word → wave.regs.sgpr k = word
   group : ∀ k word, (abi.groupWords group.1 group.2.1 group.2.2)[k]? = some word →
     wave.regs.sgpr (abi.userSgprCount + k) = word

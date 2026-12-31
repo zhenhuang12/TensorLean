@@ -63,7 +63,7 @@ theorem Step.allowed {m m' : Machine Group waves} (step : Step program m m')
       simp only [Wave.outstanding, head, List.cons_append, List.mem_cons] at member ⊢
       exact .inr member
     · rw [complete_other _ _ _ _ same] at member; exact old h j op member
-  | completeLgkm g i split =>
+  | completeLgkm g i split | completeFlat g i split =>
     by_cases same : (h, j) = (g, i)
     · cases same
       rw [complete_self] at member
@@ -138,7 +138,8 @@ theorem frame_of_no_fault {start m : Machine Group waves} (launched : start.Laun
     cases step with
     | issue | release => exact ih
     | completeVm g i head chosen => exact landed (by simp [Wave.outstanding, head]) chosen
-    | completeLgkm g i split _ chosen => exact landed (by simp [Wave.outstanding, split]) chosen
+    | completeLgkm g i split _ chosen | completeFlat g i split chosen =>
+      exact landed (by simp [Wave.outstanding, split]) chosen
 
 theorem frame_expected : FrameExpected := by
   intro Group _ waves program access start m final bound launched correct reachable
@@ -177,7 +178,8 @@ theorem changed_expected : ChangedExpected := by
     cases step with
     | issue | release => exact absurd (by cases space <;> rfl) same
     | completeVm h i head chosen => exact wrote (by simp [Wave.outstanding, head]) chosen rfl
-    | completeLgkm h i split _ chosen => exact wrote (by simp [Wave.outstanding, split]) chosen rfl
+    | completeLgkm h i split _ chosen | completeFlat h i split chosen =>
+      exact wrote (by simp [Wave.outstanding, split]) chosen rfl
 
 theorem post_expected : PostExpected := by
   intro Group _ waves program access start final bound post correct

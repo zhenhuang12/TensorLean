@@ -59,7 +59,7 @@ theorem captured_registers_expected : CapturedRegistersExpected := by
   · exact (congrArg _ (starts.group 2 _ rfl)).trans (group_toNat (legal.groups .z).2 _)
   · rw [starts.fresh.1]
     cases firmware <;> rfl
-  · simp [Wave.outstanding, starts.fresh.2.2.1, starts.fresh.2.2.2]
+  · simp [Wave.outstanding, starts.fresh.2.2.1, starts.fresh.2.2.2.1, starts.fresh.2.2.2.2]
   · refine exec_all fun lane => ?_
     rw [starts.exec lane, size]
     simp only [Dispatch.workItem, Extent.size]
@@ -239,7 +239,7 @@ def launchState (abi : Abi) (firmware : Firmware) (L : Dispatch) (entry : ℕ) (
 theorem starts_launchState {abi : Abi} {firmware : Firmware} {L : Dispatch} (entry : ℕ)
     (memory : Memory) (rest : ℕ → Word) (legal : L.Legal abi) :
     L.Starts abi firmware entry memory (launchState abi firmware L entry memory rest) := by
-  refine ⟨rfl, rfl, fun _ _ _ _ stale => stale, fun group index => ⟨⟨rfl, rfl, rfl, rfl⟩, ?_, ?_, ?_, ?_⟩⟩
+  refine ⟨rfl, rfl, fun _ _ _ _ stale => stale, fun group index => ⟨⟨rfl, rfl, rfl, rfl, rfl⟩, ?_, ?_, ?_, ?_⟩⟩
   · intro (k : ℕ) word found
     obtain ⟨bound, value⟩ := List.getElem?_eq_some_iff.mp found
     obtain ⟨count, small⟩ := legal.userSgprs
@@ -290,7 +290,8 @@ theorem starts_fresh : StartsFresh := by
   intro abi firmware L entry memory waves start starts
   refine ⟨⟨fun g i => ?_, fun g i => ?_, starts.coherent⟩, starts.global, starts.count⟩
   · rw [(starts.wave g i).fresh.2.1]; decide
-  · simp [Wave.outstanding, (starts.wave g i).fresh.2.2.1, (starts.wave g i).fresh.2.2.2]
+  · simp [Wave.outstanding, (starts.wave g i).fresh.2.2.1,
+      (starts.wave g i).fresh.2.2.2.1, (starts.wave g i).fresh.2.2.2.2]
 
 theorem captured_dispatch_legal : CapturedDispatchLegal := by
   intro kernarg base bound

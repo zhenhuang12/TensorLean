@@ -64,6 +64,8 @@ inductive Agent (Group : Type) (waves : Nat) where
   | vm (g : Group) (i : Fin waves)
   /-- Completes the LDS or scalar memory operation at a position of the queue. -/
   | lgkm (g : Group) (i : Fin waves) (position : Nat)
+  /-- Completes the flat operation at a position of its list. -/
+  | flat (g : Group) (i : Fin waves) (position : Nat)
   | barrier (g : Group)
   deriving DecidableEq
 
@@ -75,6 +77,9 @@ def Agent.Acts (program : Program) (m m' : Machine Group waves) : Agent Group wa
       (m.wave g i).lgkm = before ++ op :: after ∧
       (op.cache = .scalar ∨ ∀ old ∈ before, old.cache = .scalar) ∧ m.Allows g op result ∧
       m' = m.complete g i op { m.wave g i with lgkm := before ++ after } result
+  | .flat g i position => ∃ before op after result, before.length = position ∧
+      (m.wave g i).flat = before ++ op :: after ∧ m.Allows g op result ∧
+      m' = m.complete g i op { m.wave g i with flat := before ++ after } result
   | .barrier g => (∃ i, (m.wave g i).status = .barrier) ∧
       (∀ i, (m.wave g i).status ≠ .running) ∧
       m' = m.openBarrier g
@@ -85,6 +90,8 @@ def Agent.Completes (m : Machine Group waves) (g : Group) (i : Fin waves)
   | .vm h j => (h, j) = (g, i) ∧ ∃ op, (m.wave g i).vm.head? = some op ∧ property op
   | .lgkm h j position => (h, j) = (g, i) ∧
       ∃ op, (m.wave g i).lgkm[position]? = some op ∧ property op
+  | .flat h j position => (h, j) = (g, i) ∧
+      ∃ op, (m.wave g i).flat[position]? = some op ∧ property op
   | .issue .. | .barrier .. => False
 
 /-- No agent stays able to step from some point on without stepping after it. -/
@@ -129,12 +136,13 @@ def issue? (program : Program) (w : Wave) : Option Wave :=
     | .regs writes pc => some { w with regs := w.regs.setAll writes, pc := pc }
     | .memory queue op => some { w.enqueue queue op with pc := w.pc + size }
     | .wait vm lgkm =>
-      if vm.all (w.vm.length ≤ ·) && lgkm.all ((w.lgkm.map Pending.lgkmCount).sum ≤ ·) then
+      if vm.all (w.vm.length + w.flat.length ≤ ·) &&
+          lgkm.all ((w.lgkm.map Pending.lgkmCount).sum + w.flat.length ≤ ·) then
         some { w with pc := w.pc + size }
       else none
     | .barrier => some { w with pc := w.pc + size, status := .barrier }
     | .exit => if w.outstanding.isEmpty then some { w with status := .done } else none
-    | .fault | .flat _ => none
+    | .fault => none
   | _, _ => none
 
 /-- The step of one agent on coherent memory. LDS operations complete in issue order and only
@@ -154,6 +162,12 @@ def act? (program : Program) (m : Machine Group waves) :
         some (m.complete g i op { m.wave g i with lgkm := queue.take position ++ after }
           (m.coherent g op))
       else none
+    | [] => none
+  | .flat g i position =>
+    match (m.wave g i).flat.drop position with
+    | op :: after =>
+      some (m.complete g i op { m.wave g i with flat := (m.wave g i).flat.take position ++ after }
+        (m.coherent g op))
     | [] => none
   | .barrier g =>
     if (∃ i, (m.wave g i).status = .barrier) ∧ ∀ i, (m.wave g i).status ≠ .running then

@@ -85,12 +85,12 @@ def Arrived (sites : List Site) (r : Regs) : Prop :=
 /-- The registers of the program from the gathering of the operands to the delivery of the results. -/
 structure Meeting (program : Program) (target : Target) (sites : List Site) (s entered scratch start loop top bottom
     leave stop : Nat) (key : Nat) (body : List Instr) : Prop where
-  gather : Placed program start (padded target (gatherCode sites entered scratch) ++ idle Instr.maxStates) loop
-  enter : Placed program loop (padded target (groupStart s) ++ idle Instr.maxStates) top
+  gather : PlacedAt program start (padded target (gatherCode sites entered scratch) ++ idle Instr.maxStates) loop
+  enter : PlacedAt program loop (padded target (groupStart s) ++ idle Instr.maxStates) top
   turns : LoopAt program top (idle Instr.maxStates ++ padded target (groupTurn s key body) ++ idle Instr.maxStates)
     bottom
-  exit : Placed program bottom (idle Instr.maxStates ++ groupEnd s) leave
-  scatter : Placed program leave (idle Instr.maxStates ++ padded target (scatterCode sites entered scratch)) stop
+  exit : PlacedAt program bottom (idle Instr.maxStates ++ groupEnd s) leave
+  scatter : PlacedAt program leave (idle Instr.maxStates ++ padded target (scatterCode sites entered scratch)) stop
 
 /-- A row with operands of any value, and what it gives for them. -/
 structure RowFamily {Value Out : Type} (s key : Nat) (body : List Instr) (vregs sregs : List Nat)

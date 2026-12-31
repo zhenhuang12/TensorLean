@@ -30,7 +30,7 @@ def pollTurn (blank value addr s : Nat) (limit : SSrc) : List Instr :=
 
 /-- The loop at `top`, closed by a branch back while the counter is below the limit. -/
 def PollAt (program : Program) (top stop blank value addr s : Nat) (limit : SSrc) : Prop :=
-  ∃ branch offset size, Placed program top (pollTurn blank value addr s limit) branch ∧
+  ∃ branch offset size, PlacedAt program top (pollTurn blank value addr s limit) branch ∧
     program branch = some (.cbranch .scc1 offset, size) ∧ ((branch + size : Nat) + offset).toNat = top ∧
     branch + size = stop
 
@@ -75,7 +75,7 @@ def PollExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
     ((run from').wave g i).pc = top → PollReady ((run from').wave g i) blank addr place lane →
     (∀ n, from' ≤ n → (∃ before, before ≤ n ∧ left before) ∨
       ((run n).wave g i).status = .running ∧
-        ∃ passed, passed <+: pollTurn blank value addr s limit ∧ Placed program top passed ((run n).wave g i).pc) ∧
+        ∃ passed, passed <+: pollTurn blank value addr s limit ∧ PlacedAt program top passed ((run n).wave g i).pc) ∧
     (Machine.Fair program run → (∃ reached, ∀ n, reached ≤ n → enough ≤ arrivals n) → ∃ n, left n)
 
 /-- The arrivals of the workgroups of a cluster at its barrier, `rounds member` for each. A workgroup arrives

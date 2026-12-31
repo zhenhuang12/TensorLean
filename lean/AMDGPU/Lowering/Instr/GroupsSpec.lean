@@ -55,10 +55,10 @@ def GroupLoopExpected : Prop :=
   ∀ {Out : Type} (program : Program) (target : Target) (s key start top bottom stop : Nat)
     (body : List Instr) (vregs sregs : List Nat) (operands : Regs → Prop) (out : Regs → Fin 64 → Out)
     (result : RowResult Out), s + 8 ≤ execReg → RowBody s key body vregs sregs operands out result →
-    Placed program start (padded target (groupStart s) ++ idle Instr.maxStates) top →
+    PlacedAt program start (padded target (groupStart s) ++ idle Instr.maxStates) top →
     LoopAt program top (idle Instr.maxStates ++ padded target (groupTurn s key body) ++ idle Instr.maxStates)
       bottom →
-    Placed program bottom (idle Instr.maxStates ++ groupEnd s) stop →
+    PlacedAt program bottom (idle Instr.maxStates ++ groupEnd s) stop →
     ∀ w : Wave, w.status = .running → w.pc = start → operands w.regs →
       (∃ lane : Fin 64, w.regs.exec[lane] = true) →
       ∃ (list : List Instr) (r' : Regs), Walk program w list { w with regs := r', pc := stop } ∧

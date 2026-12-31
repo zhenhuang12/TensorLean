@@ -180,6 +180,7 @@ def SymPoint.issue (p : SymPoint) (track readback : Bool) (regs : SymRegs) (queu
     | .vm => bif op.isGlobal then .ok ({ p' with vm := p.vm ++ [op.dest] }, event)
       else .error (.unsupported p.pc)
     | .lgkm => .ok ({ p' with lgkm := p.lgkm ++ [op.dest] }, event)
+    | .flat => .error (.unsupported p.pc)
 
 /-- Execute the instruction at the program counter. The loads at `readbacks` may read bytes that
 their own wave has stored. -/

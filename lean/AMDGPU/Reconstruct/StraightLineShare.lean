@@ -55,6 +55,18 @@ theorem memory_step {x : Point} {step : Step} {s : Position}
           Instr.loadedV, Instr.loadedS]
   | _ => cases kind
 
+/-- The straight-line check covers no flat instruction. -/
+theorem memory_queue {instr : Instr} {r : Regs} {next : Nat} {queue op}
+    (kind : instr.isMemory = true) (effect : instr.effect r next = .memory queue op) :
+    queue ≠ .flat := by
+  rintro rfl
+  cases instr with
+  | sload | dsWrite64 | dsRead32 | bufferLoad | bufferStore | dsWrite =>
+    simp only [Instr.effect] at effect
+    repeat' split at effect
+    all_goals cases effect
+  | _ => cases kind
+
 theorem step_sound_with {x : Point} {step : Step} {s : Position}
     (h : (position x).step program step = some s) (memory : MemoryValidWith P C access g i x step) :
     P.NextWith C program access g i x (advance P g x step) ∧
@@ -65,6 +77,7 @@ theorem step_sound_with {x : Point} {step : Step} {s : Position}
     refine ⟨?_, same⟩
     rw [advance_issue effect]
     exact Plan.issue_expected _ _ _ _ _ _ _ _ _ _ _ _ _ active fetch clear effect valid
+      fun flat => absurd flat (memory_queue kind effect)
   · obtain ⟨next, same⟩ := step_sound (P := P) (g := g) (access := access) (i := i) h
       fun memory => absurd memory kind
     exact ⟨.plan next, same⟩
@@ -107,8 +120,8 @@ theorem issued_step {steps : List Step} {x : Point} {n : Nat} {op : Pending}
     unfold advance at issued
     dsimp only at issued
     split at issued
-    case h_2 effect | h_3 effect => cases issued; exact ⟨step, _, rfl, effect⟩
-    case h_5 => simp at issued
+    case h_2 effect | h_3 effect | h_4 effect => cases issued; exact ⟨step, _, rfl, effect⟩
+    case h_6 => simp at issued
     all_goals exact absurd issued.symm (List.cons_ne_self _ _)
 
 /-- An instruction that stores to LDS. -/
@@ -160,12 +173,12 @@ theorem recent_stores_none {steps : List Step} {x : Point} (first : x.recent = [
       unfold advance
       dsimp only
       split
-      case h_2 effect | h_3 effect =>
+      case h_2 effect | h_3 effect | h_4 effect =>
         intro old member
         rcases List.mem_cons.mp member with rfl | member
         · exact fresh effect
         · exact ih old member
-      case h_5 => simp
+      case h_6 => simp
       all_goals exact ih
 
 namespace Trace

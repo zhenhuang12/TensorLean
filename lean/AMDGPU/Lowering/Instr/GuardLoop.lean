@@ -147,7 +147,7 @@ theorem guarded_trap_expected : GuardedTrapExpected := by
   intro program access temp p id start size size' size'' skip fetch fetch' fetch'' over w running here
   subst here
   obtain ⟨r', run, both, flag, keeps⟩ := and_lanes w.regs temp p execReg
-  have placed : Placed program w.pc [.sand64 temp (.reg p) (.reg execReg)] (w.pc + size) := .cons fetch (.nil _)
+  have placed : PlacedAt program w.pc [.sand64 temp (.reg p) (.reg execReg)] (w.pc + size) := .cons fetch (.nil _)
   have walk := run.walk placed w running rfl rfl
   have some_ : r'.scc = true ↔ ∃ lane : Fin 64, w.regs.exec[lane] = true ∧ w.regs.mask p lane = true := by
     rw [flag]

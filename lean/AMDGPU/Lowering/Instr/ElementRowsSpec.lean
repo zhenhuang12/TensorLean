@@ -26,7 +26,7 @@ def size : Nat := if elements.short then 16 else 8
 def count : Nat := if elements.four then 4 else 2
 
 /-- The registers that hold the memory of the vector. Two bytes are the low half of a register. -/
-def memory : List Width :=
+def memory : List RegWidth :=
   match elements.short, elements.four with
   | false, false => [.w16]
   | true, true => [.w32, .w32]
@@ -43,7 +43,7 @@ def elementValue (signed : Bool) (size bits : Nat) : Int :=
   if signed ∧ 2 ^ (size - 1) ≤ bits then (bits : Int) - 2 ^ size else bits
 
 /-- `v_bfe` for each element, and the sign or zero word of each for 64-bit registers. -/
-def splitElements (elements : Elements) (signed : Bool) (result : Width) : Code :=
+def splitElements (elements : Elements) (signed : Bool) (result : RegWidth) : Code :=
   let indices := List.range elements.count
   let low := indices.map fun index =>
     Step.op3 (if signed then .bfeI32 else .bfeU32) (.src (elements.wordOf index))
@@ -58,7 +58,7 @@ def splitElements (elements : Elements) (signed : Bool) (result : Width) : Code 
 /-- `ld.v2` and `ld.v4` of 8-bit and 16-bit elements into registers of any width, extended by the sign
 or by zeros. The elements are in memory order, the lowest address first. -/
 def SplitElementsExpected : Prop :=
-  ∀ (elements : Elements) (signed : Bool) (result : Width),
+  ∀ (elements : Elements) (signed : Bool) (result : RegWidth),
     Implements (splitElements elements signed result) elements.memory 0
       (List.replicate elements.count result) fun memory _ =>
         some ((List.range elements.count).map fun index =>
@@ -66,7 +66,7 @@ def SplitElementsExpected : Prop :=
             (memory.getD (elements.wordOf index) 0 / 2 ^ elements.positionOf index % 2 ^ elements.size)), [])
 
 /-- The elements are cut to their size and put together, the highest first. -/
-def joinElements (elements : Elements) (source : Width) : Code :=
+def joinElements (elements : Elements) (source : RegWidth) : Code :=
   let low := (List.range elements.count).map fun index =>
     Step.op2 .and (.lit (BitVec.ofNat 32 (2 ^ elements.size - 1))) (.src (index * source.regs))
   let above (high low : Nat) : Step :=
@@ -78,7 +78,7 @@ def joinElements (elements : Elements) (source : Width) : Code :=
 
 /-- `st.v2` and `st.v4` of 8-bit and 16-bit elements: the low bits of registers of any width. -/
 def JoinElementsExpected : Prop :=
-  ∀ (elements : Elements) (source : Width),
+  ∀ (elements : Elements) (source : RegWidth),
     Implements (joinElements elements source) (List.replicate elements.count source) 0 elements.memory
       fun operands _ =>
         let element (index : Nat) := operands.getD index 0 % 2 ^ elements.size

@@ -1,50 +1,46 @@
 import AMDGPU.Semantics.Wave
 
-/-!
-Interleaved execution of a grid of workgroups. Every wave issues in program order. The rules are the
-same for gfx942 and gfx950. `docs/amdgpu/evidence/memory-model.md` gives the source of each rule for
-each target and the assumptions that have no source.
+/-! Interleaved execution of a grid of workgroups. Every wave issues in program order. The rules are
+the same for gfx942 and gfx950. `docs/amdgpu/evidence/memory-model.md` gives the source of each rule
+for each target and the assumptions that have no source.
 
 * Outstanding vector memory, loads and stores alike, leaves `VM_CNT` in issue order (CDNA4 ISA,
-  section 4.4). LDS operations of a wave complete in issue order, scalar loads in any order, and
-  the two kinds in any order relative to each other (same section).
-* `LGKM_CNT` counts 1 for an LDS operation and a load of one dword, and 2 for a longer scalar load.
-  Section 4.4 decrements it for each returned dword, section 8.3 when the instruction completes and
-  says that partial results return at different times. A longer load may therefore still be
-  outstanding with a count of 1, so a wait for `n` may pass when at most `n` operations are left.
-* Completion order is not visibility order. L2 channels have separate request queues and L1 caches
-  are not coherent between compute units (LLVM AMDGPU usage, memory model GFX942, which LLVM also
-  applies to gfx950). A loaded byte is therefore any value of `Machine.Visible`: the current one, a store that has not completed, or, in
-  global memory, a value the byte held earlier that a cache may still have. Each lane and word is
-  loaded independently.
-* A vector load does not return a value that was replaced before its own workgroup last completed a
-  store to the byte. The workgroup's waves share one vector L1, and "no special action is required
-  for coherence between the lanes of a single wavefront" or "between wavefronts in the same
-  work-group" (same section). A store leaves `VM_CNT` once its data is in the L2 cache (CDNA3 and
-  CDNA4 ISA, section 4.4). A load that overlaps such a store may see the older value, which
-  `Machine.Race` reports.
-* "The scalar and vector L1 caches are not coherent" (same section), so a scalar load may return any
-  value the byte held since launch, even one its own wave replaced.
-* The words of one store land in any order, so lanes that store to one address leave any of their
-  values.
+section 4.4). LDS operations of a wave complete in issue order, scalar loads in any order, and the
+two kinds in any order relative to each other (same section). * `LGKM_CNT` counts 1 for an LDS
+operation and a load of one dword, and 2 for a longer scalar load. Section 4.4 decrements it for
+each returned dword, section 8.3 when the instruction completes and says that partial results return
+at different times. A longer load may therefore still be outstanding with a count of 1, so a wait
+for `n` may pass when at most `n` operations are left. * Completion order is not visibility order.
+L2 channels have separate request queues and L1 caches are not coherent between compute units (LLVM
+AMDGPU usage, memory model GFX942, which LLVM also applies to gfx950). A loaded byte is therefore
+any value of `Machine.Visible`: the current one, a store that has not completed, or, in global
+memory, a value the byte held earlier that a cache may still have. Each lane and word is loaded
+independently. * A vector load does not return a value that was replaced before its own workgroup
+last completed a store to the byte. The workgroup's waves share one vector L1, and "no special
+action is required for coherence between the lanes of a single wavefront" or "between wavefronts in
+the same work-group" (same section). A store leaves `VM_CNT` once its data is in the L2 cache (CDNA3
+and CDNA4 ISA, section 4.4). A load that overlaps such a store may see the older value, which
+`Machine.Race` reports. * "The scalar and vector L1 caches are not coherent" (same section), so a
+scalar load may return any value the byte held since launch, even one its own wave replaced. * The
+words of one store land in any order, so lanes that store to one address leave any of their values.
 * An atomic operation reads and writes each of its words in one step. Atomics run in LDS and in the
-  L2 cache (CDNA4 ISA, section 9.2) and bypass the L1 cache (LLVM, same section), so completing one
-  does not refresh what vector loads of its workgroup may return. An operation that returns nothing
-  and does not depend on the order of its lanes is `Pending.rmw`. The others are `Pending.lanewise`,
-  whose lanes take turns in any order.
-* An 8- or 16-bit access reads or writes only its own bytes.
-* A flat operation counts in both counters and may complete out of order with either (CDNA3 and
-  CDNA4 ISA, section 10.2). No rule describes that yet, so `Wave.Faulty` holds for it.
-* `s_barrier` waits for no counter. It opens when every wave that has not ended is waiting (CDNA3
-  and CDNA4 ISA, section 4.3 and `S_BARRIER`).
-* `s_endpgm` waits for all counters (CDNA4 ISA, `S_ENDPGM`).
+L2 cache (CDNA4 ISA, section 9.2) and bypass the L1 cache (LLVM, same section), so completing one
+does not refresh what vector loads of its workgroup may return. An operation that returns nothing
+and does not depend on the order of its lanes is `Pending.rmw`. The others are `Pending.lanewise`,
+whose lanes take turns in any order. * An 8- or 16-bit access reads or writes only its own bytes. *
+A flat operation counts in both counters, which drop separately, and is done when both have. It
+completes in any order relative to every other operation, so "the only sensible S_WAITCNT value to
+use after FLAT instructions is zero" (CDNA3 and CDNA4 ISA, section 10.2). A single wait for zero on
+both counters covers it. The model does not count a wait for one of them, or one after the other, as
+covering it. A flat operation whose lanes address both LDS and global memory faults. * `s_barrier`
+waits for no counter. It opens when every wave that has not ended is waiting (CDNA3 and CDNA4 ISA,
+section 4.3 and `S_BARRIER`). * `s_endpgm` waits for all counters (CDNA4 ISA, `S_ENDPGM`).
 
 Outside the model: programs that break the wait states of `AMDGPU.Semantics.WaitStates`, which
 `AMDGPU.Reconstruct.SpacingSpec` reduces to a check of each path, trap handlers, context switches,
 `TG_SPLIT` mode, in which the waves of a workgroup may run on different compute units, and writes to
 the same memory by the host or another dispatch. The launch check has to reject a descriptor that
-sets `TG_SPLIT`.
--/
+sets `TG_SPLIT`. -/
 
 namespace AMDGPU
 
@@ -60,18 +56,21 @@ structure Wave where
   status : Status := .running
   vm : List Pending := []
   lgkm : List Pending := []
+  flat : List Pending := []
 
-def Wave.outstanding (w : Wave) : List Pending := w.vm ++ w.lgkm
+def Wave.outstanding (w : Wave) : List Pending := w.vm ++ w.lgkm ++ w.flat
 
 def Wave.enqueue (w : Wave) (queue : Queue) (op : Pending) : Wave :=
   match queue with
   | .vm => { w with vm := w.vm ++ [op] }
   | .lgkm => { w with lgkm := w.lgkm ++ [op] }
+  | .flat => { w with flat := w.flat ++ [op] }
 
 /-- Whether the outstanding operations may satisfy a wait. -/
 def Wave.waited (w : Wave) (vm lgkm : Option Nat) : Prop :=
   (∀ count, vm = some count → w.vm.length ≤ count) ∧
-    ∀ count, lgkm = some count → w.lgkm.length ≤ count
+    (∀ count, lgkm = some count → w.lgkm.length ≤ count) ∧
+      (vm = some 0 → lgkm = some 0 → w.flat = [])
 
 /-- The L1 cache a load goes through. -/
 inductive Cache | scalar | vector
@@ -272,6 +271,9 @@ inductive Step (program : Program) (m : Machine Group waves) : Machine Group wav
       (first : op.cache = .scalar ∨ ∀ old ∈ before, old.cache = .scalar)
       (allowed : m.Allows g op result) :
       Step program m (m.complete g i op { m.wave g i with lgkm := before ++ after } result)
+  | completeFlat (g : Group) (i : Fin waves) {before op after result}
+      (member : (m.wave g i).flat = before ++ op :: after) (allowed : m.Allows g op result) :
+      Step program m (m.complete g i op { m.wave g i with flat := before ++ after } result)
   /-- A barrier opens when every wave of the workgroup that has not ended has reached it. -/
   | release (g : Group) (waiting : ∃ i, (m.wave g i).status = .barrier)
       (arrived : ∀ i, (m.wave g i).status ≠ .running) :
@@ -323,8 +325,7 @@ def Wave.Faulty (program : Program) (access : Access) (w : Wave) : Prop :=
   | some (instr, size) =>
     (∃ op ∈ w.outstanding, op.hazard instr) ∨
     match instr.effect w.regs (w.pc + size) with
-    -- The machine has no rule for a flat operation.
-    | .fault | .flat _ => True
+    | .fault => True
     | .memory _ op => ¬op.Allowed access
     | _ => False
 

@@ -375,13 +375,13 @@ end Loop
 theorem memory_turn {program : Program} (target : Target) {instr : Instr} {code : List Instr} {op : Pending}
     {queue : Queue} {r' : Regs} {pc stop : Nat} (w : Wave) (running : w.status = .running) (here : w.pc = pc)
     (effect : ∀ next, instr.effect w.regs next = .memory queue op) (run : Run code w.regs r')
-    (placed : Placed program pc (idle maxStates ++ padded target (instr :: code) ++ idle maxStates) stop) :
+    (placed : PlacedAt program pc (idle maxStates ++ padded target (instr :: code) ++ idle maxStates) stop) :
     Walk program w (idle maxStates ++ padded target (instr :: code) ++ idle maxStates)
         { w.enqueue queue op with regs := r', pc := stop } ∧
       wellSpaced target (idle maxStates ++ padded target (instr :: code)) = true := by
   refine ⟨?_, wellSpaced_idle _ _ _ (padded_spaced ..)⟩
-  have split : ∀ (first : List Instr) {pc stop second}, Placed program pc (first ++ second) stop →
-      ∃ middle, Placed program pc first middle ∧ Placed program middle second stop := by
+  have split : ∀ (first : List Instr) {pc stop second}, PlacedAt program pc (first ++ second) stop →
+      ∃ middle, PlacedAt program pc first middle ∧ PlacedAt program middle second stop := by
     intro first
     induction first with
     | nil => exact fun placed => ⟨_, .nil _, placed⟩
@@ -402,6 +402,7 @@ theorem memory_turn {program : Program} (target : Target) {instr : Instr} {code 
     cases queue with
     | vm => exact tail.walk rest { w.enqueue .vm op with pc := issueAt + size } running rfl rfl
     | lgkm => exact tail.walk rest { w.enqueue .lgkm op with pc := issueAt + size } running rfl rfl
+    | flat => exact tail.walk rest { w.enqueue .flat op with pc := issueAt + size } running rfl rfl
 
 theorem store_bulk_expected : StoreBulkExpected := by
   intro program target v s bits start top bottom stop addr size given free width apart enter loop leave w running here

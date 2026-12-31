@@ -30,10 +30,10 @@ def GuardedLoopExpected : Prop :=
     (vregs sregs : List Nat) (valid : Regs → Prop) (state : Regs → Fin 64 → State) (step : State → State)
     (again : State → Bool), saved + 1 < execReg →
     LaneBody saved p body vregs sregs valid state step again →
-    Placed program start (padded target [.smov64 saved (.reg execReg)] ++ idle Instr.maxStates) top →
+    PlacedAt program start (padded target [.smov64 saved (.reg execReg)] ++ idle Instr.maxStates) top →
     LoopAt program top (idle Instr.maxStates ++ padded target (body ++ [.sand64 execReg (.reg execReg) (.reg p)]) ++
       idle Instr.maxStates) bottom →
-    Placed program bottom (idle Instr.maxStates ++ [.smov64 execReg (.reg saved)]) stop →
+    PlacedAt program bottom (idle Instr.maxStates ++ [.smov64 execReg (.reg saved)]) stop →
     ∀ w : Wave, w.status = .running → w.pc = start → valid w.regs →
       (∀ lane : Fin 64, w.regs.exec[lane] = true → ∃ turns, LeavesAfter step again (state w.regs lane) turns) →
       ∃ (list : List Instr) (r' : Regs), Walk program w list { w with regs := r', pc := stop } ∧
