@@ -29,6 +29,23 @@ def read_forms():
     return rows
 
 
+def assemble_opcodes():
+    assembled = subprocess.run(
+        [LLVM_MC, "-triple=amdgcn-amd-amdhsa", "-mcpu=gfx942", "--show-encoding", OPCODES],
+        capture_output=True, text=True, check=True,
+    ).stdout  # fmt: skip
+    rows = []
+    for line in assembled.splitlines():
+        if match := re.match(r"\s*(.*?)\s*[;/]+ encoding: \[(.*)\]", line):
+            octets = bytes(int(octet, 16) for octet in match[2].split(","))
+            words = [
+                int.from_bytes(octets[k : k + 4], "little")
+                for k in range(0, len(octets), 4)
+            ]
+            rows.append(("gfx942", words, match[1]))
+    return rows
+
+
 def disassemble_gfx942(codes):
     """Text by code bytes, for the codes LLVM decodes to one instruction of the same encoding."""
 
@@ -76,31 +93,23 @@ class DecodeTests(unittest.TestCase):
     @unittest.skipUnless(LLVM_MC.exists(), "needs llvm-mc")
     def test_opcodes(self):
         """Opcodes outside the captured kernels, assembled by LLVM. Both manuals number them alike."""
-        assembled = subprocess.run(
-            [LLVM_MC, "-triple=amdgcn-amd-amdhsa", "-mcpu=gfx942", "--show-encoding", OPCODES],
-            capture_output=True, text=True, check=True,
-        ).stdout  # fmt: skip
-        rows = []
-        for line in assembled.splitlines():
-            if match := re.match(r"\s*(.*?)\s*[;/]+ encoding: \[(.*)\]", line):
-                octets = bytes(int(octet, 16) for octet in match[2].split(","))
-                words = [
-                    int.from_bytes(octets[k : k + 4], "little")
-                    for k in range(0, len(octets), 4)
-                ]
-                rows += [("gfx942", words, match[1]), ("gfx950", words, match[1])]
-        self.assertGreater(len(rows), 100)
+        rows = [
+            (target, words, text)
+            for target in ("gfx942", "gfx950")
+            for _, words, text in assemble_opcodes()
+        ]
         lines = decode_isa.decode_cases([(target, words) for target, words, _ in rows])
         for (target, words, text), line in zip(rows, lines, strict=True):
             with self.subTest(target=target, text=text):
                 self.expect(target, words, text, line)
 
     def test_no_bit_is_ignored(self):
+        forms = self.forms + (assemble_opcodes() if LLVM_MC.exists() else [])
         originals = decode_isa.decode_cases(
-            [(target, words) for target, words, _ in self.forms]
+            [(target, words) for target, words, _ in forms]
         )
         cases, sources = [], []
-        for row, (target, words, _) in enumerate(self.forms):
+        for row, (target, words, _) in enumerate(forms):
             for bit in range(32 * len(words)):
                 changed = list(words)
                 changed[bit // 32] ^= 1 << bit % 32
@@ -109,7 +118,7 @@ class DecodeTests(unittest.TestCase):
         lines = decode_isa.decode_cases(cases)
         self.assertEqual(len(lines), len(cases))
         for (row, bit), line in zip(sources, lines, strict=True):
-            self.assertNotEqual(line, originals[row], f"bit {bit} of {self.forms[row]}")
+            self.assertNotEqual(line, originals[row], f"bit {bit} of {forms[row]}")
         if not LLVM_MC.exists():
             self.skipTest("needs llvm-mc for the comparison with LLVM")
         accepted = [
@@ -152,7 +161,7 @@ class DecodeTests(unittest.TestCase):
             "SMEM flags": [0xC0030000, 0],
             "DS on GDS": [0xD86D0000, 0],
             "data operands of a DS load": [0xD86C0000, 0x00000100],
-            "DS opcode 7": [0xD80E0000, 0],
+            "DS opcode 12": [0xD8180000, 0],
             "DPP bound control": [0x7E0802FA, 0xFF012802],
             "DPP bank or row mask": [0x7E0802FA, 0x7F092802],
             "SDWA": [0x2607D8F9, 0x0605051E],

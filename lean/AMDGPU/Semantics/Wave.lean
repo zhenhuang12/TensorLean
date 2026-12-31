@@ -67,6 +67,7 @@ def ssrc : SSrc → Word
 def ssrc64 : SSrc64 → BitVec 64
   | .reg low => r.pair low
   | .lit value => value
+  | .sharedBase target => (device target).sharedBase ++ (0 : Word)
 
 def vsrc (lane : Fin 64) : VSrc → Word
   | .vgpr index => (r.vgpr index)[lane]
@@ -241,12 +242,75 @@ def Regs.buffer? (r : Regs) (resource : SReg) : Option Buffer :=
 def Buffer.address? (buffer : Buffer) (offset : Nat) : Option Nat :=
   if offset < buffer.records then some (buffer.base + offset) else none
 
+/-- The counters that track outstanding operations. -/
+inductive Queue | vm | lgkm
+  deriving DecidableEq, Repr
+
+/-- The addresses of a vector memory instruction. The word at `offsets + extra` of a lane is at
+`start + offsets + extra`, and out of range from `limit` on. -/
+structure Location where
+  space : Space
+  /-- Flat operations have none, because both counters track them (section 10.2). -/
+  queue : Option Queue
+  start : Nat := 0
+  limit : Option Nat := none
+  offsets : Lanes Nat
+
+def Location.address (location : Location) (extra : Nat) : Lanes (Option Nat) :=
+  location.offsets.map fun offset =>
+    if location.limit.all (offset + extra < ·) then some (location.start + offset + extra) else none
+
+/-- Section 10.3 and 10.4. A flat operation has a location if its active lanes all address LDS or all
+address global memory. The hardware also splits mixed operations, and it redirects the private
+aperture. Neither is modeled. -/
+def Regs.locate (r : Regs) (address : Address) : Option Location :=
+  let wide (addr : VReg) (lane : Fin 64) : BitVec 64 := (r.vgpr (addr + 1))[lane] ++ (r.vgpr addr)[lane]
+  let global (value : Fin 64 → BitVec 64) : Location :=
+    { space := .global, queue := some .vm, offsets := Vector.ofFn fun lane => (value lane).toNat }
+  match address with
+  | .buffer addr resource offset => (r.buffer? resource).map fun buffer =>
+    { space := .global, queue := some .vm, start := buffer.base, limit := some buffer.records
+      offsets := Vector.ofFn fun lane => (r.vgpr addr)[lane].toNat + offset }
+  | .lds addr offset => some
+    { space := .lds, queue := some .lgkm
+      offsets := Vector.ofFn fun lane => (r.vgpr addr)[lane].toNat + offset }
+  | .global addr offset => some (global fun lane => wide addr lane + BitVec.ofInt 64 offset)
+  | .globalBase base addr offset => some
+    (global fun lane => r.pair base + (r.vgpr addr)[lane].setWidth 64 + BitVec.ofInt 64 offset)
+  | .flat target addr offset =>
+    let value (lane : Fin 64) := wide addr lane + BitVec.ofNat 64 offset
+    let aperture (lane : Fin 64) : Word := (value lane).extractLsb' 32 32
+    if ∀ lane : Fin 64, r.exec[lane] → aperture lane = (device target).sharedBase then some
+      { space := .lds, queue := none
+        offsets := Vector.ofFn fun lane => ((value lane).extractLsb' 0 32).toNat }
+    else if ∀ lane : Fin 64, r.exec[lane] →
+        aperture lane ≠ (device target).sharedBase ∧ aperture lane ≠ (device target).privateBase then
+      some { global value with queue := none }
+    else none
+
+/-- The value an 8- or 16-bit load writes, given the register before it. `address` is the byte address
+and `word` the aligned word that contains it. -/
+def NarrowLoad.value (load : NarrowLoad) (address : Nat) (word old : Word) : Word :=
+  let bits := word >>> (8 * (address % 4))
+  let wide : Word := match load.short, load.signed with
+    | false, false => (bits.extractLsb' 0 8).setWidth 32
+    | false, true => (bits.extractLsb' 0 8).signExtend 32
+    | true, false => (bits.extractLsb' 0 16).setWidth 32
+    | true, true => (bits.extractLsb' 0 16).signExtend 32
+  match load.place with
+  | .word => wide
+  | .half target false => (device target).d16Other (old.extractLsb' 16 16) ++ wide.extractLsb' 0 16
+  | .half target true => wide.extractLsb' 0 16 ++ (device target).d16Other (old.extractLsb' 0 16)
+
 /-- An issued memory operation, with word addresses. -/
 inductive Pending where
   | sload (dst : SReg) (addresses : List Nat)
   /-- Word `k` of each lane goes to register `dst + k`. A missing address reads zero. -/
   | vload (space : Space) (dst : VReg) (mask : Lanes Bool) (addresses : List (Lanes (Option Nat)))
   | store (space : Space) (writes : List (Nat × Word))
+  /-- An 8- or 16-bit load. It reads the aligned word around each byte address. -/
+  | nload (space : Space) (load : NarrowLoad) (dst : VReg) (mask : Lanes Bool)
+    (addresses : Lanes (Option Nat)) (old : Lanes Word)
   /-- `DS_READ_B64_TR_B16`. `source` gives the lane and 16-bit item that each item comes from. -/
   | tload (dst : VReg) (addresses : Lanes Nat) (source : Fin 64 → Fin 4 → Fin 64 × Fin 4)
   /-- Known values that arrive later, one register each. -/
@@ -276,6 +340,9 @@ def regWrites (memory : Space → Memory) : Pending → List RegWrite
     addresses.zipIdx.map fun entry => .v (dst + entry.2) mask
       (entry.1.map fun address => (address.map (memory space).read).getD 0)
   | .store .. => []
+  | .nload space load dst mask addresses old =>
+    [.v dst mask (Vector.ofFn fun lane => load.value (addresses[lane].getD 0)
+      ((addresses[lane].map fun address => (memory space).read (address / 4 * 4)).getD 0) old[lane])]
   | .tload dst addresses source =>
     [.v dst allLanes (transposed (memory .lds) addresses source false),
       .v (dst + 1) allLanes (transposed (memory .lds) addresses source true)]
@@ -288,6 +355,8 @@ def reads : Pending → List (Space × Nat)
     (List.finRange 64).filterMap fun lane =>
       if mask[lane] then lanes[lane].map (space, ·) else none
   | .store .. | .deliver .. => []
+  | .nload space _ _ mask addresses _ => (List.finRange 64).filterMap fun lane =>
+    if mask[lane] then addresses[lane].map fun address => (space, address / 4 * 4) else none
   | .tload _ addresses _ => (List.finRange 64).flatMap fun lane =>
     [(.lds, addresses[lane]), (.lds, addresses[lane] + 4)]
 
@@ -298,6 +367,7 @@ def stores (space : Space) : Pending → List (Nat × Word)
 
 def vregs : Pending → List VReg
   | .vload _ dst _ addresses => (List.range addresses.length).map (dst + ·)
+  | .nload _ _ dst _ _ _ => [dst]
   | .tload dst _ _ => [dst, dst + 1]
   | .deliver dst _ values => (List.range values.length).map (dst + ·)
   | _ => []
@@ -312,14 +382,27 @@ def hazard (pending : Pending) (instr : Instr) : Bool :=
 
 end Pending
 
-/-- The counters that track outstanding operations. -/
-inductive Queue | vm | lgkm
-  deriving DecidableEq, Repr
+/-- A read-modify-write of one word for each active lane. The machine has no rule for it yet, so a wave
+stops there. `apply` says what the operation does. -/
+structure Atomic where
+  space : Space
+  op : AtomicOp
+  /-- Lanes without an address do nothing and return zero. -/
+  addresses : Lanes (Option Nat)
+  mask : Lanes Bool
+  data : Lanes Word
+  compare : Lanes Word
+  result : Option VReg
 
 inductive Effect where
   /-- Write registers and continue at `pc`. -/
   | regs (writes : List RegWrite) (pc : Nat)
   | memory (queue : Queue) (op : Pending)
+  /-- An operation that both counters track, so only a wait for zero on both completes it. The machine
+  has no rule for it yet. -/
+  | flat (op : Pending)
+  /-- `queue` is empty for a flat operation. -/
+  | atomic (queue : Option Queue) (op : Atomic)
   | wait (vm : Option Nat) (lgkm : Bool)
   | barrier
   | exit
@@ -328,14 +411,20 @@ inductive Effect where
 def writeS64 (dst : SReg) (value : BitVec 64) : List RegWrite :=
   [.s dst (value.extractLsb' 0 32), .s (dst + 1) (value.extractLsb' 32 32)]
 
-/-- Join 16-bit stores into words. The machine writes whole words, so this fails unless the lanes
-write both halves of every word exactly once. -/
-def pairHalves (halves : List (Nat × Half)) : Option (List (Nat × Word)) :=
-  if (halves.map Prod.fst).Nodup ∧ ∀ entry ∈ halves, entry.1 % 2 = 0 ∧
-      (entry.1 % 4 = 2 → ∃ other ∈ halves, other.1 + 2 = entry.1) then
-    (halves.filter fun entry => entry.1 % 4 == 0).mapM fun entry =>
-      (halves.lookup (entry.1 + 2)).map fun upper => (entry.1, upper ++ entry.2)
-  else none
+/-- Join stored bytes into words. The machine writes whole words, so this fails unless the lanes write
+all four bytes of every word exactly once. -/
+def wholeWords (bytes : List (Nat × BitVec 8)) : Option (List (Nat × Word)) := do
+  let words ← (bytes.filter fun entry => entry.1 % 4 == 0).mapM fun entry => do
+    let byte1 ← bytes.lookup (entry.1 + 1)
+    let byte2 ← bytes.lookup (entry.1 + 2)
+    let byte3 ← bytes.lookup (entry.1 + 3)
+    return (entry.1, byte3 ++ byte2 ++ byte1 ++ entry.2)
+  if (bytes.map Prod.fst).Nodup ∧ bytes.length = 4 * words.length then some words else none
+
+def Location.issue (location : Location) (op : Pending) : Effect :=
+  match location.queue with
+  | some queue => .memory queue op
+  | none => .flat op
 
 /-- What an instruction at `next - size` does. Program counters count 32-bit words. -/
 def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
@@ -500,14 +589,6 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
           ((r.vgpr addr)[lane].toNat + word.2, (r.vgpr word.1)[lane])
         else []))
     else .fault
-  | .dsWrite16 addr data upper offset =>
-    let halves := (List.finRange 64).filterMap fun lane =>
-      if r.exec[lane] then some ((r.vgpr addr)[lane].toNat + offset,
-        (r.vgpr data)[lane].extractLsb' (if upper then 16 else 0) 16)
-      else none
-    match pairHalves halves with
-    | some words => .memory .lgkm (.store .lds words)
-    | none => .fault
   -- Section 11.4 requires a full wave and an address aligned to the data size.
   | .dsReadTr16 target dst addr offset =>
     let addresses : Lanes Nat := Vector.ofFn fun lane => (r.vgpr addr)[lane].toNat + offset
@@ -550,5 +631,47 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
       vector (dst + 1) (fun lane => (sum lane).extractLsb' 32 32) ::
       writeS64 carry (BitVec.ofFnLE fun lane : Fin 64 =>
         r.exec[lane] && Ops.madI64Carry (r.vsrc lane a) (r.vsrc lane b) (addend lane))) next
+  | .load count dst address =>
+    match r.locate address with
+    | none => .fault
+    | some location => location.issue
+      (.vload location.space dst r.exec ((List.range count).map fun k => location.address (4 * k)))
+  | .store count src address =>
+    match r.locate address with
+    | none => .fault
+    | some location => location.issue (.store location.space ((List.finRange 64).flatMap fun lane =>
+      if r.exec[lane] then (List.range count).filterMap fun k =>
+        (location.address (4 * k))[lane].map (·, (r.block src count k)[lane])
+      else []))
+  -- 16-bit accesses must be aligned, or they could span two words.
+  | .narrowLoad form dst address =>
+    match r.locate address with
+    | none => .fault
+    | some location =>
+      if ∀ lane : Fin 64, r.exec[lane] → form.short → (location.address 0)[lane].getD 0 % 2 = 0 then
+        location.issue (.nload location.space form dst r.exec (location.address 0)
+          (match form.place with
+            | .word => Vector.replicate 64 0
+            | .half .. => r.vgpr dst))
+      else .fault
+  | .narrowStore short upper src address =>
+    match r.locate address with
+    | none => .fault
+    | some location =>
+      let bytes := (List.finRange 64).flatMap fun lane =>
+        if r.exec[lane] then (List.range (if short then 2 else 1)).filterMap fun k =>
+          (location.address k)[lane].map
+            (·, wordByte (r.vgpr src)[lane] ((if upper then 2 else 0) + k))
+        else []
+      match wholeWords bytes with
+      | some words => location.issue (.store location.space words)
+      | none => .fault
+  | .atomic op result address data compare =>
+    match r.locate address with
+    | none => .fault
+    | some location => .atomic location.queue
+      { space := location.space, op, addresses := location.address 0, mask := r.exec
+        data := r.vgpr data, result
+        compare := if op = .cmpswap then r.vgpr compare else Vector.replicate 64 0 }
 
 end AMDGPU

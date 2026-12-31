@@ -1,4 +1,5 @@
 import AMDGPU.Frontend.Decode
+import AMDGPU.Semantics.Atomic
 import AMDGPU.Semantics.WaitStates
 
 /-! Execute straight-line code of one wave with the modeled effects, for `isa_hardware.py`.
@@ -66,6 +67,18 @@ def execute : List (Instr × Nat) → (pc : Nat) → Regs → (Space → Memory)
     | .memory _ op =>
       let (regs, memory) := finish op regs memory
       execute rest next regs memory
+    | .flat op =>
+      let (regs, memory) := finish op regs memory
+      execute rest next regs memory
+    | .atomic _ op =>
+      -- Lanes take their turn in ascending order.
+      let (updated, returned) := (List.finRange 64).foldl (fun (memory, returned) lane =>
+        let (memory, value) := op.step memory lane
+        (memory, returned.push value)) (memory op.space, #[])
+      let writes := op.result.toList.map fun dst =>
+        .v dst op.mask (Vector.ofFn fun lane : Fin 64 => returned.getD lane.val 0)
+      execute rest next (regs.setAll writes)
+        (fun space => if space = op.space then updated else memory space)
     | .wait .. => execute rest next regs memory
     | .barrier | .exit => .error s!"word {pc}: not straight-line code"
     | .fault => .error s!"word {pc}: fault"

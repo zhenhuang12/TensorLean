@@ -182,7 +182,9 @@ def modifiers(text):
 
     text = re.sub(pattern, take, " " + text)
     text = re.sub(
-        r"\s(offen|row_half_mirror)\b", lambda m: found.update({m[1]: True}) or "", text
+        r"\s(offen|row_half_mirror|sc0)\b",
+        lambda m: found.update({m[1]: True}) or "",
+        text,
     )
     return [part.strip() for part in text.split(",") if part.strip()], found
 
@@ -256,8 +258,114 @@ SHAPES = {"32x32x16": 16, "32x32x8": 16, "16x16x16": 4}
 LDS_READS = {"ds_read_b64": 2, "ds_read_b128": 4}
 LDS_WRITES = {"ds_write_b32": 1, "ds_write_b128": 4}
 # Dwords of each part and the byte stride of its offset.
-LDS_READ_PAIRS = {"ds_read2_b64": (2, 8), "ds_read2st64_b64": (2, 512)}
-LDS_WRITE_PAIRS = {"ds_write2_b32": (1, 4), "ds_write2st64_b64": (2, 512)}
+LDS_READ_PAIRS = {
+    "ds_read2_b32": (1, 4), "ds_read2st64_b32": (1, 256), "ds_read2_b64": (2, 8),
+    "ds_read2st64_b64": (2, 512),
+}  # fmt: skip
+LDS_WRITE_PAIRS = {
+    "ds_write2_b32": (1, 4), "ds_write2st64_b32": (1, 256), "ds_write2_b64": (2, 8),
+    "ds_write2st64_b64": (2, 512),
+}  # fmt: skip
+
+
+NARROW_LOAD = re.compile(
+    r"(?:ds_read|buffer_load|global_load|flat_load)_"
+    r"(?:([ui])(8|16)|([us]?)(byte|short))(_d16)?(_hi)?"
+)
+NARROW_STORE = re.compile(
+    r"(?:ds_write|buffer_store|global_store|flat_store)_(b8|b16|byte|short)(_d16_hi)?"
+)
+MEMORY_ATOMICS = {
+    "swap": "swap", "cmpswap": "cmpswap", "add": "add", "sub": "sub", "smin": "smin",
+    "umin": "umin", "smax": "smax", "umax": "umax", "and": "and", "or": "or", "xor": "xor",
+    "inc": "inc", "dec": "dec", "add_f32": "addF32Global",
+}  # fmt: skip
+LDS_ATOMICS = {
+    "add_u32": "add", "sub_u32": "sub", "rsub_u32": "rsub", "inc_u32": "inc", "dec_u32": "dec",
+    "min_i32": "smin", "max_i32": "smax", "min_u32": "umin", "max_u32": "umax", "and_b32": "and",
+    "or_b32": "or", "xor_b32": "xor", "cmpst_b32": "cmpswap", "add_f32": "addF32",
+    "wrxchg_b32": "swap",
+}  # fmt: skip
+
+
+def lds_atomic(name, operands, offset):
+    returns = "_rtn_" in name
+    operation = LDS_ATOMICS[name.removeprefix("ds_").replace("_rtn_", "_")]
+    result = f"(some {vector(operands.pop(0))})" if returns else "none"
+    address = sub("Address.lds", vector(operands[0]), offset)
+    # DS_CMPST takes the comparison value first.
+    data, compare = vector(operands[-1]), vector(operands[1])
+    return app(
+        "Instr.atomic", f"(AMDGPU.AtomicOp.{operation})", result, address, data, compare
+    )
+
+
+def is_lds_atomic(name):
+    return name.removeprefix("ds_").replace("_rtn_", "_") in LDS_ATOMICS
+
+
+def narrow(name, target, register_text, address):
+    """An 8- or 16-bit access, or None."""
+    data = vector(register_text)
+    if match := NARROW_LOAD.fullmatch(name):
+        short = boolean((match[2] or match[4]) in ("16", "short"))
+        signed = boolean((match[1] or match[3]) in ("i", "s"))
+        place = (
+            f"AMDGPU.Place.half (AMDGPU.Target.{target}) {boolean(match[6])}"
+            if match[5]
+            else "AMDGPU.Place.word"
+        )
+        return app(
+            "Instr.narrowLoad",
+            record(short=short, signed=signed, place=place),
+            data,
+            address,
+        )
+    match = NARROW_STORE.fullmatch(name)
+    short = boolean(match[1] in ("b16", "short"))
+    return app("Instr.narrowStore", short, boolean(match[2]), data, address)
+
+
+def flat_memory(name, target, operands, found):
+    """Global and flat memory. Their last operand names the scalar base and holds the modifiers."""
+    segment, _, operation = name.partition("_")
+    offset = int(found.pop("offset", 0))
+    returns = bool(found.pop("sc0", False))
+    loads = "load" in name
+    if loads or returns:
+        first, address, *rest = operands
+    else:
+        address, first, *rest = operands
+    if segment == "flat":
+        location = sub(
+            "Address.flat", f"(AMDGPU.Target.{target})", vector(address), offset
+        )
+    elif rest[-1] == "off":
+        location = sub("Address.global", vector(address), offset)
+    else:
+        location = sub("Address.globalBase", scalar(rest[-1]), vector(address), offset)
+    if operation.startswith("atomic_"):
+        data = vector(rest[0] if returns else first)
+        result = f"(some {vector(first)})" if returns else "none"
+        return atomic(operation[7:], target, result, location, data)
+    if match := re.fullmatch(r"(load|store)_dword(?:x(\d))?", operation):
+        return app(f"Instr.{match[1]}", int(match[2] or 1), vector(first), location)
+    return narrow(name, target, first, location)
+
+
+def atomic(operation, target, result, location, data):
+    constructor = MEMORY_ATOMICS[operation]
+    if constructor == "addF32Global":
+        constructor += f" (AMDGPU.Target.{target})"
+    compare = data + (operation == "cmpswap")
+    return app(
+        "Instr.atomic",
+        f"(AMDGPU.AtomicOp.{constructor})",
+        result,
+        location,
+        data,
+        compare,
+    )
 
 
 def words_of(first, count, offset):
@@ -342,9 +450,14 @@ def lds(name, target, operands, found):
         )
     if name == "ds_bpermute_b32":
         return app("Instr.dsBpermute", *map(vector, operands), offset)
-    if name in ("ds_write_b16", "ds_write_b16_d16_hi"):
-        upper = boolean(name.endswith("hi"))
-        return app("Instr.dsWrite16", first, vector(operands[1]), upper, offset)
+    if is_lds_atomic(name):
+        return lds_atomic(name, operands, offset)
+    if NARROW_LOAD.fullmatch(name):
+        return narrow(
+            name, target, operands[0], sub("Address.lds", vector(operands[1]), offset)
+        )
+    if NARROW_STORE.fullmatch(name):
+        return narrow(name, target, operands[1], sub("Address.lds", first, offset))
     if name == "ds_write_b64":
         return app("Instr.dsWrite64", first, vector(operands[1]), offset)
     if name in LDS_WRITES:
@@ -360,8 +473,10 @@ def lds(name, target, operands, found):
     return app("Instr.dsWrite", 4 * count, first, listing(words))
 
 
-def memory(name, operands, found):
+def memory(name, target, operands, found):
     offset = int(found.pop("offset", 0))
+    if name.startswith("buffer_") and "dword" not in name:
+        return buffer_other(name, target, operands, offset, found)
     match = re.fullmatch(r"(buffer|scratch)_(load|store)_dword(?:x(\d))?", name)
     count = int(match[3] or 1)
     if match[1] == "scratch":
@@ -390,6 +505,18 @@ def memory(name, operands, found):
     if count == 1:
         return app("Instr.bufferStore", data, address, resource, offset)
     return app("Instr.bufferStores", count, data, address, resource, offset)
+
+
+def buffer_other(name, target, operands, offset, found):
+    returns = bool(found.pop("sc0", False))
+    if not found.pop("offen", False) or operands[3] != "0":
+        raise ValueError("buffer address")
+    location = sub("Address.buffer", vector(operands[1]), scalar(operands[2]), offset)
+    if not name.startswith("buffer_atomic_"):
+        return narrow(name, target, operands[0], location)
+    data = vector(operands[0])
+    result = f"(some {data})" if returns else "none"
+    return atomic(name.removeprefix("buffer_atomic_"), target, result, location, data)
 
 
 def expected(text, target):
@@ -425,8 +552,10 @@ def expected(text, target):
 def translate(name, base, encoding, this_target, target, operands, found):
     if name.startswith("ds_"):
         return lds(name, target, operands, found)
+    if name.startswith(("global_", "flat_")):
+        return flat_memory(name, target, operands, found)
     if name.startswith(("buffer_", "scratch_")):
-        return memory(name, operands, found)
+        return memory(name, target, operands, found)
     if name.startswith("v_pk_") and base not in VECTOR_2:
         return packed(name.split("_")[2], operands, found)
     if name in ("s_mov_b32", "s_movk_i32"):
@@ -439,6 +568,10 @@ def translate(name, base, encoding, this_target, target, operands, found):
         dst = scalar(operands[0])
         return app(
             "Instr.sop2", "(AMDGPU.SOp2.addI32)", dst, ssrc(operands[0]), ssrc(value)
+        )
+    if name == "s_mov_b64" and operands[1] == "src_shared_base":
+        return app(
+            "Instr.smov64", scalar(operands[0]), sub("SSrc64.sharedBase", this_target)
         )
     if name == "s_mov_b64":
         return app("Instr.smov64", scalar(operands[0]), ssrc64(operands[1]))
