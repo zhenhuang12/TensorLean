@@ -30,7 +30,7 @@ def timely (G : Graph) (bounds : List Nat) (events : List Event) : Bool :=
     (G.settledBy bounds.length G.size && events.all fun
       | .access interval op => !op.adds && (bounds[interval]?).any fun bound => op.ids.all (·.blt bound)
       | .check _ | .decided .. => true
-      | .update .. | .readback .. => false)
+      | .update .. | .readback .. | .unwaited _ => false)
 
 /-- What an operation of `ops` stores to LDS in an interval. -/
 def ldsStoresIn (ops : List (Nat × Pending)) (interval : Nat) : List Stored :=

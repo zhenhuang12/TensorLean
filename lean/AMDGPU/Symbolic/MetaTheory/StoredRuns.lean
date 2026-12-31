@@ -129,7 +129,7 @@ theorem timely_access (h : timely G bounds events = true) {interval : Nat} {op :
   exact ⟨bound, entry.2, fun id member => blt_iff.mp (List.all_eq_true.mp small id member)⟩
 
 theorem timely_plain (h : timely G bounds events = true) :
-    ∀ event ∈ events, match event with | .update .. | .readback .. => False | _ => True := by
+    ∀ event ∈ events, match event with | .update .. | .readback .. | .unwaited _ => False | _ => True := by
   intro event member
   rw [timely, Bool.and_eq_true, Bool.and_eq_true] at h
   have := List.all_eq_true.mp h.2.2 _ member
@@ -173,6 +173,7 @@ theorem mem_operations {env : Env} (h : timely G bounds events = true) {entry : 
     | access interval op => exact ⟨interval, op, member, Option.some.inj eq⟩
     | update => exact plain.elim
     | readback => exact plain.elim
+    | unwaited => exact plain.elim
     | check => cases eq
     | decided => cases eq
   · rintro ⟨interval, op, member, eq⟩
@@ -216,6 +217,7 @@ theorem ldsStoresIn_congr {env env' : Env} (wf : G.Wf) (h : timely G bounds even
         · rw [ite_eq_right (by dsimp only; omega), ite_eq_right (by dsimp only; omega)]
       | update => exact plain.elim
       | readback => exact plain.elim
+      | unwaited => exact plain.elim
       | check => rfl
       | decided => rfl
   exact each events (List.Subset.refl _)
@@ -313,6 +315,7 @@ theorem grid_of_stores [Fintype Group] [DecidableEq Group] {program : Program} {
       rw [value_env wf time (same g i _)]
       exact ok
     | update => exact ok.elim
+    | unwaited => exact ok.elim
     | readback => exact ok.elim
   choose before silent reaches using enter.reaches
   refine grid_sound (P := runPlan launch last.regs.graph events)
