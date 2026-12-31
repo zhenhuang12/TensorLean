@@ -168,6 +168,7 @@ structure DestIs (env : Env) (G : Graph) (dest : Dest) (op : Pending) : Prop whe
     | .none => op.usesLds = false
     | .known known => (∀ id ∈ known.ids, id < G.size) ∧ known.denote env G = op
     | .forgotten => True
+  scratch : dest.scratch = true → ∃ first mask values, op = .deliver first mask values
 
 /-- The outstanding operations are those listed, after older ones without destination registers. -/
 def Outstanding (env : Env) (G : Graph) (older : Bool) (dests : List Dest) (ops : List Pending) : Prop :=

@@ -26,7 +26,7 @@ def access : Access := ⟨fun _ => True, fun _ => False, 64⟩
 example : ¬∃ final bound, (launch 1).Correct
     (code [.dsRead32 1 0 0, .vop1 .mov 2 (.vgpr 1), .endpgm]) access final bound ∧ True :=
   refutation_expected Unit 1 _ _ (fun _ => True) _ _ [.issue () 0] rfl
-    (.faulty ⟨(), 0, rfl, .inl ⟨_, List.mem_singleton.mpr rfl, rfl⟩⟩)
+    (.faulty ⟨(), 0, rfl, .inl (.inr ⟨_, List.mem_singleton.mpr rfl, rfl⟩)⟩)
 
 /-- Two waves store to one LDS address without a barrier. -/
 example : ¬∃ final bound, (launch 2).Correct

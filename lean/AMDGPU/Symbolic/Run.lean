@@ -51,18 +51,20 @@ structure Dest where
   first : Nat
   count : Nat
   lds : LdsUse := .none
+  /-- Whether it is a scratch load or store. -/
+  scratch : Bool := false
   deriving DecidableEq, Repr
 
 def SymOp.dest (op : SymOp) : Dest :=
   let lds := bif op.isGlobal then .none else .known op
   match op with
-  | .sload dst _ _ _ count => ⟨false, dst, count, lds⟩
-  | .vload dst _ _ _ deltas => ⟨true, dst, deltas.length, lds⟩
-  | .tload _ dst _ _ | .bload _ dst _ _ => ⟨true, dst, 2, lds⟩
+  | .sload dst _ _ _ count => ⟨false, dst, count, lds, false⟩
+  | .vload dst _ _ _ deltas => ⟨true, dst, deltas.length, lds, false⟩
+  | .tload _ dst _ _ | .bload _ dst _ _ => ⟨true, dst, 2, lds, false⟩
   -- A scratch store has written its slots when it was issued (`Pending.spills`).
-  | .deliver dst _ _ values => ⟨true, dst, bif scratchReg.ble dst then 0 else values.length, lds⟩
-  | .nload _ dst .. => ⟨true, dst, 1, lds⟩
-  | .store .. | .nstore .. | .rmw .. => ⟨true, 0, 0, lds⟩
+  | .deliver dst _ _ values => ⟨true, dst, bif scratchReg.ble dst then 0 else values.length, lds, true⟩
+  | .nload _ dst .. => ⟨true, dst, 1, lds, false⟩
+  | .store .. | .nstore .. | .rmw .. => ⟨true, 0, 0, lds, false⟩
 
 def SymOp.isLoad : SymOp → Bool
   | .store .. | .nstore .. | .rmw .. => false
@@ -96,6 +98,14 @@ def Dest.hazard (dest : Dest) (instr : Instr) : Bool :=
   !dest.count.beq 0 && force (dest.first + dest.count) fun stop =>
     (bif dest.vector then instr.vregs else instr.sregs).any fun reg =>
       dest.first.ble reg && reg.blt stop
+
+/-- Whether the instruction may not be issued while this vector memory operation is outstanding, as
+`Pending.blocks` has it: a scratch load may write registers that an earlier scratch load will write. -/
+def Dest.blocks (dest : Dest) (instr : Instr) : Bool :=
+  match instr with
+  | .scratchLoad count dst _ => bif dest.scratch && (dst + count).ble scratchReg then
+      dest.registers.any (instr.vreads.contains ·) else dest.hazard instr
+  | _ => dest.hazard instr
 
 /-- A wave between two instructions. -/
 structure SymPoint where
@@ -221,7 +231,7 @@ def step (code : Code) (readbacks : List Nat) (decisions : List Bool) (p : SymPo
   match code.get pc with
   | none | some none => .error (.undefined pc)
   | some (some (instr, size)) =>
-    bif p.vm.any (·.hazard instr) || p.lgkm.any (·.hazard instr) then .error (.hazard p.pc)
+    bif p.vm.any (·.blocks instr) || p.lgkm.any (·.hazard instr) then .error (.hazard p.pc)
     else match effect instr (pc + size) p.regs with
     | (regs, .regs writes target checks) =>
       match target.resolve regs.graph decisions with

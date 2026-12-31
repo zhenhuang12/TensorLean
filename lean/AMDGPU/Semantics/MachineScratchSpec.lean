@@ -49,4 +49,39 @@ def ScratchForwardExpected : Prop :=
       ∀ (r : Regs) (views) (word : Nat) (lane : Fin 64), word < count → w.regs.exec[lane] = true →
         ((r.setAll (load.loaded views)).vgpr (dst + word))[lane] = (w.regs.vgpr (src + word))[lane]
 
+/-- A second scratch load may write registers that an outstanding scratch load will write. No operation that is
+outstanding makes it faulty if all of them are scratch loads and stores. -/
+def ScratchReloadExpected : Prop :=
+  ∀ (program : Program) (access : Access) (w : Wave) (count dst slot size : Nat), dst + count ≤ scratchReg →
+    program w.pc = some (.scratchLoad count dst slot, size) →
+    (∀ op ∈ w.vm, ∃ first mask values, op = .deliver first mask values ∧
+      (first + values.length ≤ scratchReg ∨ scratchReg ≤ first)) →
+    w.lgkm = [] → w.flat = [] → ¬w.Faulty program access
+
+/-- Two scratch loads without a wait between them, with common destinations. Whatever memory returns, the first
+loaded words arrive first. After both every register holds what the second load read, in the lanes that were
+enabled when it was issued. Elsewhere it holds what the first one read, or its old value. -/
+def ScratchOverwriteExpected : Prop :=
+  ∀ (program : Program) (w w₁ w₂ : Wave) (count dst slot size count' dst' slot' size' : Nat),
+    dst + count ≤ scratchReg → dst' + count' ≤ scratchReg → w.vm = [] →
+    program w.pc = some (.scratchLoad count dst slot, size) → Issue program w w₁ →
+    program w₁.pc = some (.scratchLoad count' dst' slot', size') → Issue program w₁ w₂ →
+    ∃ first second, w₂.vm = [first, second] ∧
+      ∀ (r : Regs) (views views') (reg : Nat) (lane : Fin 64),
+        (((r.setAll (first.loaded views)).setAll (second.loaded views')).vgpr reg)[lane] =
+          if w₁.regs.exec[lane] ∧ dst' ≤ reg ∧ reg < dst' + count'
+          then (w.regs.vgpr (scratchReg + (slot' + (reg - dst'))))[lane]
+          else if w.regs.exec[lane] ∧ dst ≤ reg ∧ reg < dst + count
+          then (w.regs.vgpr (scratchReg + (slot + (reg - dst))))[lane] else (r.vgpr reg)[lane]
+
+/-- Every other use of a register that an outstanding operation will write is a fault: by an instruction that
+is no scratch load, by a scratch load of a register that a load of another kind writes, and by one that is
+issued behind an operation of `LGKM_CNT` or a flat operation. -/
+def ScratchReloadLimitsExpected : Prop :=
+  ∀ (program : Program) (access : Access) (w : Wave) (instr : Instr) (size : Nat) (op : Pending),
+    w.status = .running → program w.pc = some (instr, size) → op.hazard instr = true →
+    (op ∈ w.vm ∧ ((∀ count dst slot, instr ≠ .scratchLoad count dst slot) ∨
+        ∀ first mask values, op ≠ .deliver first mask values) ∨ op ∈ w.lgkm ∨ op ∈ w.flat) →
+    w.Faulty program access
+
 end AMDGPU.Machine
