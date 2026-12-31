@@ -147,6 +147,20 @@ def ReduceGroupsExpected : Prop :=
             some (out lane).toNat
         only := fun _ _ _ same given lane on => (same lane on) ▸ given lane on }
 
+/-- `redux.sync.min|max{.abs}.f32` with several member masks. NaN is undefined in PTX. -/
+def ReduceFloatGroupsExpected : Prop :=
+  ∀ (target : Target) (least abs : Bool) (t : Scratch) (s key dst temp : Nat) (a : VSrc) (value : Fin 64 → Word),
+    LoopApart s key t → t.Avoids (.vgpr dst) → t.Avoids (.vgpr temp) → temp ≠ dst → key ≠ dst → key ≠ temp →
+    t.Avoids a → a ≠ .vgpr dst → a ≠ .vgpr temp → sourceApart s a →
+    RowBody s key (reduceFloat target least abs t dst temp a) (dst :: temp :: t.vregs) t.sregs
+      (fun r => ∀ lane, r.vsrc lane a = value lane) (fun r lane => (r.vgpr dst)[lane])
+      { holds := fun active out => ∀ lane, active lane = true → ∀ values : Fin 64 → WithBot (WithTop ℚ),
+          (∀ other ∈ membersOf active lane, F32.order (F32.decode
+            (if abs then 0x7fffffff &&& value other else value other)) = some (values other)) →
+          F32.order (F32.decode (out lane)) =
+            if least then ((membersOf active lane).map values).min? else ((membersOf active lane).map values).max?
+        only := fun _ _ _ same given lane on => (same lane on) ▸ given lane on }
+
 /-- `shfl.sync` with several member masks. -/
 def ShuffleGroupsExpected : Prop :=
   ∀ (mode : Shuffle) (t : Scratch) (s key dst p : Nat) (a b c : VSrc) (value distance bound : Fin 64 → Word),

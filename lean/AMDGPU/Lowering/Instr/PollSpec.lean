@@ -1,12 +1,15 @@
 import AMDGPU.Lowering.Instr.MemoryRowsSpec
 import AMDGPU.Lowering.Instr.SyncSpec
 import AMDGPU.Semantics.MachineRun
+import Mathlib.Algebra.BigOperators.Fin
 
 /-!
 `barrier.cluster.arrive` and `barrier.cluster.wait` through a counter in global memory, the scheme of
 `workgroup_barrier.hpp` in Composable Kernel. `inc` is a barrier of the workgroup followed by an atomic
 `+ 1` in one lane. `wait_lt` reads the counter in one lane until it has the number of arrivals, and then
-passes a barrier of the workgroup. Each round of arrivals needs a counter of its own or a higher number.
+passes a barrier of the workgroup. One counter serves all rounds: it is the number of all arrivals modulo
+2 ^ 32, and the wait for round `round` is for `(round + 1) * count` arrivals. Composable Kernel compares the
+two numbers. The loop here looks at the sign of their difference, so it also works after the counter wraps.
 
 Composable Kernel reads with a relaxed atomic load. A plain load of the machine may return an old value
 of the vector L1 cache forever, so the loop here reads with an atomic operation that adds 0.
@@ -19,10 +22,11 @@ variable {Group : Type} [DecidableEq Group] {waves : Nat}
 /-- The word at an address in global memory. -/
 def counter (m : Machine Group waves) (place : Nat) : Nat := (m.global.read place).toNat
 
-/-- One turn of the wait: the register `blank` holds 0, `value` gets the counter. -/
+/-- One turn of the wait: the register `blank` holds 0, `value` gets the counter, `s` its distance to the
+limit. -/
 def pollTurn (blank value addr s : Nat) (limit : SSrc) : List Instr :=
   [.atomic .add (some value) (.global addr 0) blank 0, waitAll, .readfirstlane s value,
-    .scmp .ltI32 (.reg s) limit]
+    .sop2 .subU32 s (.reg s) limit, .scmp .ltI32 (.reg s) (.lit 0)]
 
 /-- The loop at `top`, closed by a branch back while the counter is below the limit. -/
 def PollAt (program : Program) (top stop blank value addr s : Nat) (limit : SSrc) : Prop :=
@@ -42,30 +46,54 @@ structure PollReady (w : Wave) (blank addr place : Nat) (lane : Fin 64) : Prop w
   blank : (w.regs.vgpr blank)[lane] = 0
   place : ((w.regs.vgpr (addr + 1))[lane] ++ (w.regs.vgpr addr)[lane]).toNat = place
 
-/-- The wave has left the loop at step `n`. Between `from'` and `n` the counter was at least the limit. -/
-def PollLeft (run : Nat → Machine Group waves) (g : Group) (i : Fin waves) (from' n stop value s place : Nat)
-    (limit : Word) : Prop :=
+/-- The wave has left the loop at step `n`. Between `from'` and `n` there were enough arrivals. -/
+def PollLeft (run : Nat → Machine Group waves) (g : Group) (i : Fin waves) (from' n stop value s : Nat)
+    (arrivals : Nat → Nat) (enough : Nat) : Prop :=
   let w := (run n).wave g i
   from' ≤ n ∧ w.pc = stop ∧ w.status = .running ∧ w.outstanding = [] ∧
     Keeps ((run from').wave g i).regs w.regs [value] [s] ∧
-    ∃ seen, from' ≤ seen ∧ seen ≤ n ∧ limit.toNat ≤ counter (run seen) place
+    ∃ seen, from' ≤ seen ∧ seen ≤ n ∧ enough ≤ arrivals seen
 
-/-- The wave passes the loop only after the counter has reached the limit, whatever the other waves do. In
-a fair execution it does pass when the counter reaches the limit and does not fall below it again. The
-numbers stay below `2 ^ 31`, because `s_cmp_lt_i32` compares signed. -/
+/-- `arrivals` counts without a bound what the counter at `place` counts modulo `2 ^ 32`. Until the wave has
+left the loop, their number is less than `2 ^ 31` away from `enough`. `RoundsExpected` shows this for the rounds
+of a barrier. -/
+structure Counts (run : Nat → Machine Group waves) (place enough from' : Nat) (arrivals : Nat → Nat)
+    (left : Nat → Prop) : Prop where
+  counter : ∀ k, from' ≤ k → counter (run k) place = arrivals k % 2 ^ 32
+  near : ∀ k, from' ≤ k → (∀ n, n ≤ k → ¬left n) → enough < arrivals k + 2 ^ 31 ∧ arrivals k < enough + 2 ^ 31
+
+/-- The wave passes the loop only after there were enough arrivals, whatever the other waves do. In a fair
+execution it does pass when there are enough arrivals from some step on. The limit is their number modulo
+`2 ^ 32`. -/
 def PollExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
-  ∀ (program : Program) (top stop blank value addr s place : Nat) (limit : SSrc) (lane : Fin 64)
-    (run : Nat → Machine Group waves) (g : Group) (i : Fin waves) (from' : Nat),
+  ∀ (program : Program) (top stop blank value addr s place enough : Nat) (limit : SSrc) (lane : Fin 64)
+    (run : Nat → Machine Group waves) (arrivals : Nat → Nat) (g : Group) (i : Fin waves) (from' : Nat),
+    let left := fun n => PollLeft run g i from' n stop value s arrivals enough
     PollAt program top stop blank value addr s limit → PollRegs blank value addr s limit →
-    let enough := ((run from').wave g i).regs.ssrc limit
-    enough.toNat < 2 ^ 31 →
-    (∀ k, (run k).Step program (run (k + 1))) → (∀ k, counter (run k) place < 2 ^ 31) →
+    (((run from').wave g i).regs.ssrc limit).toNat = enough % 2 ^ 32 →
+    (∀ k, (run k).Step program (run (k + 1))) → Counts run place enough from' arrivals left →
     ((run from').wave g i).pc = top → PollReady ((run from').wave g i) blank addr place lane →
-    (∀ n, from' ≤ n → (∃ before, before ≤ n ∧ PollLeft run g i from' before stop value s place enough) ∨
+    (∀ n, from' ≤ n → (∃ before, before ≤ n ∧ left before) ∨
       ((run n).wave g i).status = .running ∧
         ∃ passed, passed <+: pollTurn blank value addr s limit ∧ PlacedAt program top passed ((run n).wave g i).pc) ∧
-    (Machine.Fair program run → (∃ reached, ∀ n, reached ≤ n → enough.toNat ≤ counter (run n) place) →
-      ∃ n, PollLeft run g i from' n stop value s place enough)
+    (Machine.Fair program run → (∃ reached, ∀ n, reached ≤ n → enough ≤ arrivals n) → ∃ n, left n)
+
+/-- The arrivals of the workgroups of a cluster at its barrier, `rounds member` for each. A workgroup arrives
+again only after it has waited, so when there were enough arrivals for its last round. -/
+inductive Arrivals {members : Nat} : (Fin members → Nat) → Prop where
+  | start : Arrivals fun _ => 0
+  | arrive {rounds} (member : Fin members) : Arrivals rounds → rounds member * members ≤ ∑ other, rounds other →
+      Arrivals (Function.update rounds member (rounds member + 1))
+
+/-- The wait of a member for its last round. The number of arrivals is enough exactly when every member has
+arrived in that round, which is when `PtxSem` has completed it, and it is never more than `members` away. -/
+def RoundsExpected : Prop :=
+  ∀ {members : Nat} (rounds : Fin members → Nat), Arrivals rounds → ∀ member : Fin members,
+    let enough := rounds member * members
+    let arrivals := ∑ other, rounds other
+    (enough ≤ arrivals ↔ ∀ other, rounds member ≤ rounds other) ∧
+      enough ≤ arrivals + members ∧ arrivals ≤ enough + members ∧
+      ∀ other, rounds other ≤ rounds member + 1
 
 /-- `barrier.cluster.arrive` after the barrier of the workgroup (`BarrierExpected`): in the one active lane
 the atomic adds 1 to the counter in one step, and changes nothing else. -/

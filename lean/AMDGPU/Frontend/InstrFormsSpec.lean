@@ -21,20 +21,41 @@ def flipBit (words : List Nat) (bit : Nat) : List Nat :=
   words.modify (bit / 32) (· ^^^ 2 ^ (bit % 32))
 
 /-- Bit `bit` is `SC0`, `SC1` or `NT` of a MUBUF or global access (CDNA3 ISA, sections 13.3.6 and 13.4).
-They choose the caches the access uses. The memory model allows for every choice. -/
+They choose the caches the access uses. The memory model allows for every choice. Bit 18 tells `BUFFER_WBL2`
+(opcode 40) from `BUFFER_INV` (opcode 41), which act on the caches alone. -/
 def CacheControl (words : List Nat) (bit : Nat) : Prop :=
-  (words.headD 0 / 2 ^ 26 = 0x38 ∧ bit ∈ [14, 15, 17]) ∨ (words.headD 0 / 2 ^ 26 = 0x37 ∧ bit ∈ [16, 17, 25])
+  (words.headD 0 / 2 ^ 26 = 0x38 ∧ bit ∈ [14, 15, 17]) ∨ (words.headD 0 / 2 ^ 26 = 0x37 ∧ bit ∈ [16, 17, 25]) ∨
+    (words.headD 0 / 2 ^ 26 = 0x38 ∧ words.headD 0 / 2 ^ 19 % 64 = 20 ∧ bit = 18)
 
 instance (words : List Nat) (bit : Nat) : Decidable (CacheControl words bit) := by
   unfold CacheControl; infer_instance
 
-/-- No bit is ignored but the cache controls. An encoding with one other changed bit is rejected or is
+/-- Bit `bit` is in `EXP_CNT` of `S_WAITCNT`. The field counts GDS instructions on gfx942 (CDNA3 ISA, sections
+3.1 and 4.4) and is unused on gfx950 (CDNA4 ISA, section 4.4). GDS instructions are rejected, so nothing raises
+the counter and no value of the field waits. -/
+def ExportCount (words : List Nat) (bit : Nat) : Prop :=
+  words.headD 0 / 2 ^ 16 = 0xbf8c ∧ bit ∈ [4, 5, 6]
+
+/-- The bits without a meaning for the machine. -/
+def NoEffect (words : List Nat) (bit : Nat) : Prop := CacheControl words bit ∨ ExportCount words bit
+
+instance (words : List Nat) (bit : Nat) : Decidable (NoEffect words bit) := by
+  unfold NoEffect ExportCount; infer_instance
+
+/-- No bit is ignored but the cache controls and the export count. An encoding with one other changed bit is rejected or is
 another instruction. -/
 def ChangedBitExpected : Prop :=
   ∀ part ∈ captured ++ assembled, ∀ form ∈ part, ∀ bit < 32 * form.2.1.length,
-    ¬CacheControl form.2.1 bit →
+    ¬NoEffect form.2.1 bit →
     let changed := flipBit form.2.1 bit
     Decode.instruction form.1 (changed.headD 0) changed.tail ≠ .ok (form.2.2, form.2.1.length)
+
+/-- `s_waitcnt` waits for the same with every export count. -/
+def ExportCountExpected : Prop :=
+  ∀ target ∈ [Target.gfx950, .gfx942], ∀ count < 8,
+    Decode.instruction target (0xbf8c0000 + 16 * count) [] = .ok (.waitcnt (some 0) true, 1) ∧
+    Decode.instruction target (0xbf8c0f00 + 16 * count) [] = .ok (.waitcnt (some 0) false, 1) ∧
+    Decode.instruction target (0xbf8cc00f + 16 * count) [] = .ok (.waitcnt none true, 1)
 
 /-- Encodings and why they are rejected, after one accepted instruction. -/
 def Rejected (target : Target) (cases : List (List Nat × String)) : Prop :=
@@ -53,7 +74,8 @@ def UnsupportedFormsExpected : Prop := Rejected .gfx950 [
   ([0xd1e00042], "word 1: truncated instruction"),
   ([0xbfff0000], "word 1: SOPP opcode 127"),
   ([0xbf8cc0ff], "word 1: s_waitcnt with reserved bits"),
-  ([0xbf8cc06f], "word 1: s_waitcnt with an export count"),
+  ([0xbf8cc08f], "word 1: s_waitcnt with reserved bits"),
+  ([0xbf8c1000], "word 1: s_waitcnt with reserved bits"),
   ([0xbf800010], "word 1: s_nop 16"),
   ([0xe0502000, 0x80000000], "word 1: MUBUF flags"),
   ([0xe0501000, 0x80200000], "word 1: MUBUF reserved bits"),

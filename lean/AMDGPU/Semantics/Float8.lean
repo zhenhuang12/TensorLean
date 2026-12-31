@@ -1,4 +1,4 @@
-import AMDGPU.Lowering.FloatFormat
+import AMDGPU.Semantics.FloatFormat
 import AMDGPU.Semantics.Float32
 import AMDGPU.Semantics.FloatCodeSpec
 

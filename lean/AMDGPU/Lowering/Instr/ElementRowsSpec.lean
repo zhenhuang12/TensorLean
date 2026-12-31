@@ -96,6 +96,13 @@ def roundBf16 (first mask : Nat) (a : Arg) : List Step :=
     .op2 .lshrrev (.lit 16) (.tmp (first + 2)), .cmp .unordF32 a a,
     .select (.tmp (first + 3)) (.lit 0x7fc0) (.tmp mask)]
 
+/-- `cvt.f32x2.f32 dst, a, b`, which `PtxSem` accepts beside the 16-bit types: two registers, `a` in the high one. -/
+def PackWordsExpected : Prop :=
+  Implements { steps := [.op1 .mov (.src 0), .op1 .mov (.src 1)], words := [.tmp 1, .tmp 0] } [.w32, .w32] 0 [.w32, .w32]
+    fun operands _ => match operands with
+      | [a, b] => some ([b, a], [])
+      | _ => none
+
 /-- `cvt.rn.bf16.f32` and `cvt.rn.bf16x2.f32 dst, a, b` with `a` in the upper half, on both targets.
 `RoundsToBf16` fixes the result up to the bits of a NaN. -/
 def RoundBf16Expected : Prop :=

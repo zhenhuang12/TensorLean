@@ -1,5 +1,5 @@
 import AMDGPU.Frontend.DecodeMode
-import AMDGPU.Lowering.FloatFormat
+import AMDGPU.Semantics.FloatFormat
 import AMDGPU.Semantics.Accuracy
 import AMDGPU.Semantics.Atomic
 import AMDGPU.Semantics.Machine
@@ -12,7 +12,10 @@ The input file names the target, then alternates `case <words>` and `wave <words
 holds `v40` to `v47` of lane 0, of lane 1 and so on. Each wave prints `v48` to `v63` in the same order.
 Global memory from `region` holds the values the device probe stores there, and LDS holds zeros. Every
 memory operation completes when it is issued. A matrix product follows `alignedDot` or `matrixDot`, and products with scales `scaledDot`, and
-transposing loads `transposedItem` and `transposedByte`. -/
+transposing loads `transposedItem` and `transposedByte`. An approximate operation prints its operand, marked
+with the operation. Other results that the model leaves to `device` are those of the default `Device`.
+
+A second argument names a wrong rule from `mutants`. The comparison must then fail. -/
 
 open AMDGPU
 
@@ -129,9 +132,68 @@ def transferred (transfer : Transfer) (memory : Space → Memory) : Stored :=
     else []
   tabulate (memory .lds) bytes
 
+/-- Tells the approximate operations apart, as `handed_to_device` in `isa_hardware.py` does. -/
+def mark (op : ApproxOp) : Word :=
+  let number := match op with
+    | .exp => 1 | .log => 2 | .rcp => 3 | .sqrt => 4 | .rsq => 5 | .rcpIflag => 6
+  number * 256 + 0xa5
+
+/-- Wrong rules for `test_isa_hardware.py`: each changes the meaning of some instructions. -/
+def mutants : List (String × (Instr → Instr)) :=
+  [("bf16 operands", fun
+      | .vop2 (.cvtPkBf16 target) dst a b => .vop2 (.cvtPkBf16 target) dst b a
+      | instr => instr),
+    ("d16 half", fun
+      | .narrowLoad ⟨short, signed, .half target upper⟩ dst address =>
+        .narrowLoad ⟨short, signed, .half target !upper⟩ dst address
+      | instr => instr),
+    ("sign of a narrow load", fun
+      | .narrowLoad ⟨short, signed, place⟩ dst address => .narrowLoad ⟨short, !signed, place⟩ dst address
+      | instr => instr),
+    ("approximate operand", fun
+      | .approx target op dst (.vgpr src) => .approx target op dst (.vgpr (src + 1))
+      | instr => instr),
+    ("approximate operation", fun
+      | .approx target .exp dst src => .approx target .log dst src
+      | .approx target .log dst src => .approx target .exp dst src
+      | .approx target .rcp dst src => .approx target .rsq dst src
+      | .approx target .sqrt dst src => .approx target .rcp dst src
+      | instr => instr),
+    ("fmas operands", fun
+      | .divFmas target dst a b c => .divFmas target dst c b a
+      | instr => instr),
+    ("bitop3 table", fun
+      | .vop3 (.bitop3Half target table) dst a b c => .vop3 (.bitop3Half target (table ^^^ 1)) dst a b c
+      | instr => instr),
+    ("sign of a maximum", fun
+      | .sop2 (.maxI32 target) dst a b => .sop2 (.maxU32 target) dst a b
+      | .sop2 (.maxU32 target) dst a b => .sop2 (.maxI32 target) dst a b
+      | instr => instr),
+    ("atomic data", fun
+      | .atomic op result address data compare => .atomic op result address (data + 1) compare
+      | instr => instr),
+    ("fp8 operands", fun
+      | .packFp8 target clamp upper dst a b scale => .packFp8 target clamp upper dst b a scale
+      | instr => instr),
+    ("fp8 half", fun
+      | .packFp8 target clamp upper dst a b scale => .packFp8 target clamp (!upper) dst a b scale
+      | instr => instr),
+    ("matrix factors", fun
+      | .mfma target shape dst a b c => .mfma target shape dst b a c
+      | .matrix target form dst a b c => .matrix target form dst b a c
+      | instr => instr),
+    ("matrix addend", fun
+      | .mfma target shape dst a b _ => .mfma target shape dst a b (.inr 0)
+      | .matrix target form dst a b _ => .matrix target form dst a b (.inr 0)
+      | instr => instr)]
+
 /-- `Instr.effect`, with `alignedDot`, `matrixDot` and `transposedItem` in place of what the manual leaves open. -/
 def effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
   match instr with
+  | .approx _ op .. =>
+    match instr.effect r next with
+    | .regs [.v dst mask operands] next => .regs [.v dst mask (operands.map (· ^^^ mark op))] next
+    | _ => .fault
   | .mfma _ shape dst a b c =>
     let addend : Nat → Lanes Word := match c with
       | .inl first => r.block first shape.outputRegs
@@ -192,8 +254,14 @@ def execute (code : Array (Option (Instr × Nat))) :
 
 def hex (word : Word) : String := String.ofList (Nat.toDigits 16 word.toNat)
 
-def main : List String → IO UInt32
-  | [path] => do
+def main (arguments : List String) : IO UInt32 := do
+  let (path, mutate) ← match arguments with
+    | [path] => pure (path, id)
+    | [path, name] => match mutants.lookup name with
+      | some mutate => pure (path, mutate)
+      | none => throw (.userError s!"no mutant {name}")
+    | _ => throw (.userError "expected a file of cases")
+  do
     let lines := (← IO.FS.lines path).toList
     let target : Target ← match lines.head? with
       | some "gfx950" => pure .gfx950
@@ -205,7 +273,7 @@ def main : List String → IO UInt32
       | "case" :: words =>
         match Decode.codeInMode target Decode.Mode.standard (words.map hexadecimal) with
         | .ok entries =>
-          code := entries.toArray
+          code := entries.toArray.map (·.map fun (instr, size) => (mutate instr, size))
           let unspaced := Instr.unspaced target (Decode.program entries) entries.length
           unless unspaced = [] do
             throw (.userError s!"missing wait states at {repr unspaced} in {line}")
@@ -221,4 +289,3 @@ def main : List String → IO UInt32
           IO.println (" ".intercalate values)
       | _ => throw (.userError s!"unexpected line {line}")
     return 0
-  | _ => throw (.userError "expected a file of cases")

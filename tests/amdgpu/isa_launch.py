@@ -10,7 +10,9 @@ which needs no assumption about its position. The checks are those of `Dispatch.
 
 * lane k of wave i runs the work-item with flat index 64 * i + k, `x` fastest,
 * EXEC holds exactly the lanes with a work-item,
-* s[0:1] is the kernarg address, preloaded arguments follow, then the workgroup position.
+* s[0:1] is the kernarg address, preloaded arguments follow, then the workgroup position,
+* MODE holds the descriptor's values. They are those that `File.load` in `AMDGPU/Frontend` accepts: round to
+  nearest even, all denormals kept, IEEE and DX10_CLAMP.
 """
 
 import argparse
@@ -26,6 +28,7 @@ SHAPES = [((3, 2, 2), (100, 3, 2)), ((2, 3, 5), (7, 5, 3)), ((4, 1, 1), (64, 1, 
 ARGUMENTS = [0x11223344, 0x55667788, 0x99AABBCC, 0xDDEEFF01]
 RECORD = 256
 # The saved scalar registers, in the order of the record.
+MODE = 0x3F0
 SAVED = {"kernarg": ["s0", "s1"], "preloaded": ["s2", "s3", "s4", "s5"], "group": ["s6", "s7", "s8"],
          "entry": ["s20"], "exec": ["s22", "s23"], "mode": ["s24"]}  # fmt: skip
 STORES = "\n".join(
@@ -88,10 +91,18 @@ body:
   .amdhsa_next_free_vgpr 20
   .amdhsa_next_free_sgpr 40
   .amdhsa_accum_offset 20
+  .amdhsa_float_round_mode_32 0
+  .amdhsa_float_round_mode_16_64 0
+  .amdhsa_float_denorm_mode_32 3
+  .amdhsa_float_denorm_mode_16_64 3
+  .amdhsa_dx10_clamp 1
+  .amdhsa_ieee_mode 1
+  .amdhsa_fp16_overflow 0
 .end_amdhsa_kernel
 .amdgpu_metadata
 ---
 amdhsa.version: [1, 2]
+amdhsa.target: amdgcn-amd-amdhsa--TARGET
 amdhsa.kernels:
   - .name: launch
     .symbol: launch.kd
@@ -102,6 +113,9 @@ amdhsa.kernels:
     .wavefront_size: 64
     .sgpr_count: 40
     .vgpr_count: 20
+    .agpr_count: 0
+    .sgpr_spill_count: 0
+    .vgpr_spill_count: 0
     .max_flat_workgroup_size: 1024
     .args:
       - {{.size: 8, .offset: 0, .value_kind: global_buffer, .address_space: global}}
@@ -146,6 +160,10 @@ int main(int, char** arguments) {{
 """
 
 
+def assembly(target):
+    return ASSEMBLY.replace("TARGET", target)
+
+
 def flat(extent, position):
     return position[0] + extent[0] * (position[1] + extent[1] * position[2])
 
@@ -182,6 +200,8 @@ def examine(grid, items, words):
             failures.append(f"arguments {fields['preloaded']}")
         if fields["kernarg"][0] % 16:
             failures.append(f"kernarg address {fields['kernarg']}")
+        if fields["mode"] != [MODE]:
+            failures.append(f"MODE {fields['mode'][0]:#010x} at entry, not {MODE:#010x}")
         seen.add((group, wave))
         modes.add(fields["mode"][0])
         entries.add(fields["entry"][0])
@@ -199,7 +219,7 @@ def main():
     arguments = parser.parse_args()
     with tempfile.TemporaryDirectory(dir="/tmp") as directory:
         directory = Path(directory)
-        (directory / "launch.s").write_text(ASSEMBLY)
+        (directory / "launch.s").write_text(assembly(arguments.target))
         (directory / "launch.cpp").write_text(HOST)
         compiler = subprocess.run(
             ["hipconfig", "--hipclangpath"], stdout=subprocess.PIPE, text=True, check=True

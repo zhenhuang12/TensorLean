@@ -1,4 +1,4 @@
-"""Compare a GPU's FP8/BF8 conversions with the formats bound in AMDGPU/Lowering/FloatFormat.lean.
+"""Compare a GPU's FP8/BF8 conversions with the formats bound in AMDGPU/Semantics/FloatFormat.lean.
 
 Every code is decoded. Every finite value, every midpoint between neighbours and the values
 next to each midpoint are encoded, which observes round to nearest even.
