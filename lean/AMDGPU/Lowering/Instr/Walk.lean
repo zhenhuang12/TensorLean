@@ -115,13 +115,13 @@ theorem Run.turn {program : Program} (target : Target) {code : List Instr} {r r'
 theorem loop_expected : LoopExpected := by
   rintro program target top stop body ⟨branch, offset, size, placed, fetch, back, rfl⟩ state turn n w running here holds
   have result := walk_loop target fetch back
-    (fun n v => state n v.regs ∧ v.vm = w.vm ∧ v.lgkm = w.lgkm) (fun _ _ _ same => same)
+    (fun n v => state n v.regs ∧ v.vm = w.vm ∧ v.lgkm = w.lgkm ∧ v.flat = w.flat) (fun _ _ _ same => same)
     (fun n v holds running here => by
       obtain ⟨r', run, holds', scc⟩ := turn n v.regs holds.1
       obtain ⟨walked, spaced⟩ := run.turn target placed v running here rfl
       exact ⟨_, _, walked, running, rfl, ⟨holds', holds.2⟩, scc, spaced⟩)
-    n w ⟨holds, rfl, rfl⟩ running here
-  obtain ⟨list, w', walked, running', done, ⟨holds', vm, lgkm⟩, spaced⟩ := result
+    n w ⟨holds, rfl, rfl, rfl⟩ running here
+  obtain ⟨list, w', walked, running', done, ⟨holds', vm, lgkm, flat⟩, spaced⟩ := result
   refine ⟨list, w'.regs, ?_, holds', spaced⟩
   have same : w' = { w with regs := w'.regs, pc := branch + size } := by
     cases w'

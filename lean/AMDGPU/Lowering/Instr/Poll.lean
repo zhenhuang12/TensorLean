@@ -101,7 +101,7 @@ theorem arrive_expected : ArriveExpected Group waves := by
 
 /-- What a step does to a running wave. -/
 theorem wave_step {program : Program} {m m' : Machine Group waves} (step : m.Step program m') (g : Group)
-    (i : Fin waves) (running : (m.wave g i).status = .running) (scalar : (m.wave g i).lgkm = []) :
+    (i : Fin waves) (running : (m.wave g i).status = .running) (others : (m.wave g i).lgkm = [] ∧ (m.wave g i).flat = []) :
     m'.wave g i = m.wave g i ∨ Machine.Issue program (m.wave g i) (m'.wave g i) ∨
       ∃ op rest result, (m.wave g i).vm = op :: rest ∧ m.Allows g op result ∧
         m' = m.complete g i op { m.wave g i with vm := rest } result := by
@@ -128,7 +128,13 @@ theorem wave_step {program : Program} {m m' : Machine Group waves} (step : m.Ste
   | @completeLgkm h j before op after result member first allowed =>
     by_cases same : (h, j) = (g, i)
     · cases same
-      rw [scalar] at member
+      rw [others.1] at member
+      cases before <;> cases member
+    · exact .inl (other _ h j _ same)
+  | @completeFlat h j before op after result member allowed =>
+    by_cases same : (h, j) = (g, i)
+    · cases same
+      rw [others.2] at member
       cases before <;> cases member
     · exact .inl (other _ h j _ same)
   | release h waiting arrived =>
@@ -216,7 +222,7 @@ inductive Phase (Group : Type) [DecidableEq Group] (waves : Nat) (word : Word) (
 /-- What holds in every phase. -/
 structure Common (w : Wave) : Prop where
   running : w.status = .running
-  lgkm : w.lgkm = []
+  lgkm : w.lgkm = [] ∧ w.flat = []
   keeps : Keeps d.first w.regs [d.value] [d.s]
 
 theorem Common.exec {d : PollData} {w : Wave} (common : d.Common w) : w.regs.exec = d.first.exec := by
@@ -328,11 +334,11 @@ theorem can_issue {word : Word} {w : Wave} {phase : Nat} (common : d.Common w)
     exact ⟨_, .memory common.running (pc ▸ d.fetch₀) effect⟩
   | issued => exact absurd rfl free
   | loaded pc vm =>
-    refine ⟨_, .wait common.running (pc ▸ d.fetch₁) rfl ⟨?_, ?_⟩⟩
+    refine ⟨_, .wait common.running (pc ▸ d.fetch₁) rfl ⟨?_, ?_, fun _ _ => common.lgkm.2⟩⟩
     · intro count same
       simp [vm]
     · intro count same
-      simp [common.lgkm]
+      simp [common.lgkm.1]
   | waited pc => exact ⟨_, .regs common.running (pc ▸ d.fetch₂) (read_only w.regs d.s d.value _ d.lane fun other => by
       rw [common.exec]
       exact d.one other)⟩
@@ -537,12 +543,13 @@ theorem poll_expected : PollExpected Group waves := by
                         first := ((run from').wave g i).regs, fetch₀, fetch₁, fetch₂, fetch₃, fetch₄, back, regs
                         one := ready.one, isZero := ready.blank, isPlace := ready.place }
   have empty := List.append_eq_nil_iff.mp ready.idle
+  have first := List.append_eq_nil_iff.mp empty.1
   have start : d.In run g i from' from' 0 :=
-    ⟨⟨ready.running, empty.2, fun _ _ => rfl, fun _ _ => rfl⟩, 0, .start pc empty.1, fun late => absurd late (by decide)⟩
+    ⟨⟨ready.running, ⟨first.2, empty.2⟩, fun _ _ => rfl, fun _ _ => rfl⟩, 0, .start pc first.1, fun late => absurd late (by decide)⟩
   have finish : ∀ n, from' ≤ n → d.Left run g i from' n →
       PollLeft run g i from' n (top + size₀ + size₁ + size₂ + size₃ + size) value s place enough := by
     rintro n later ⟨common, at_, vm, seen⟩
-    exact ⟨later, at_, common.running, by rw [Wave.outstanding, vm, common.lgkm]; rfl, common.keeps, seen⟩
+    exact ⟨later, at_, common.running, by rw [Wave.outstanding, vm, common.lgkm.1, common.lgkm.2]; rfl, common.keeps, seen⟩
   refine ⟨fun n later => ?_, fun fair ⟨reached, high⟩ => ?_⟩
   · rcases PollData.stays (d := d) small bounds steps start n later with ⟨before, from_, early, left⟩ |
       ⟨phase, common, word, at_, -⟩

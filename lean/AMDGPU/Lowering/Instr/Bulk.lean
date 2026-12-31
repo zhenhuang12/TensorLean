@@ -393,6 +393,7 @@ theorem memory_turn {program : Program} (target : Target) {instr : Instr} {code 
     cases queue with
     | vm => exact tail.walk rest { w.enqueue .vm op with pc := issueAt + size } running rfl rfl
     | lgkm => exact tail.walk rest { w.enqueue .lgkm op with pc := issueAt + size } running rfl rfl
+    | flat => exact tail.walk rest { w.enqueue .flat op with pc := issueAt + size } running rfl rfl
 
 theorem store_bulk_expected : StoreBulkExpected := by
   intro program target v s start top bottom stop addr size free apart enter loop leave w running here from' count fits

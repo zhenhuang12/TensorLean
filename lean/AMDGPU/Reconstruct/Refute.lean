@@ -27,13 +27,16 @@ theorem issue?_sound {w w' : Wave} (h : issue? program w = some w') : Issue prog
     · split at h
       · rename_i vm lgkm effect ready
         cases h
-        refine .wait running fetch effect ⟨?_, ?_⟩
+        refine .wait running fetch effect ⟨?_, ?_, ?_⟩
         · rintro count rfl
           simp only [Option.all_some, Bool.and_eq_true, decide_eq_true_eq] at ready
-          exact ready.1
+          exact (Nat.le_add_right _ _).trans ready.1
         · rintro count rfl
           simp only [Option.all_some, Bool.and_eq_true, decide_eq_true_eq] at ready
-          exact (length_le_count _).trans ready.2
+          exact (length_le_count _).trans ((Nat.le_add_right _ _).trans ready.2)
+        · rintro rfl -
+          simp only [Option.all_some, Bool.and_eq_true, decide_eq_true_eq] at ready
+          exact List.length_eq_zero_iff.mp (by omega)
       · cases h
     · cases h; exact .barrier running fetch ‹_›
     · split at h
@@ -41,7 +44,6 @@ theorem issue?_sound {w w' : Wave} (h : issue? program w = some w') : Issue prog
         cases h
         exact .exit running fetch ‹_› (List.isEmpty_iff.mp idle)
       · cases h
-    · cases h
     · cases h
   · cases h
 
@@ -71,6 +73,18 @@ theorem act?_acts {m m' : Machine Group waves} {agent : Agent Group waves}
           m.allows_coherent g op, rfl⟩
         rw [← found, List.take_append_drop]
       · cases h
+    · cases h
+  | flat g i position =>
+    simp only [act?] at h
+    split at h
+    · rename_i op after found
+      cases h
+      have small : position < (m.wave g i).flat.length := by
+        by_contra large
+        rw [List.drop_eq_nil_of_le (Nat.le_of_not_lt large)] at found
+        cases found
+      refine ⟨_, op, after, _, List.length_take_of_le small.le, ?_, m.allows_coherent g op, rfl⟩
+      rw [← found, List.take_append_drop]
     · cases h
   | barrier g =>
     simp only [act?] at h
