@@ -1,13 +1,24 @@
 """Pinned PTX inputs and identities shared by inventory and replay."""
 
 import hashlib
+import re
 import subprocess
 from pathlib import Path
 
 MAIN = "9e03717f2bf3d7130065ffcc8865964287a5a218"
 PROOFS = "948dc9e985b96bd908e6a716c627393b2a728504"
-# The only change to the main Lake file is the separate AMDGPUCore lean_lib.
-AMD_LAKE = "0cda19abc2f17c03d811c42a6990c35ae1b6abff7db6e3800fd106822a9705cb"
+LAYERS = {"Target", "Frontend", "Semantics", "Lowering", "Symbolic", "Reconstruct"}
+CORE_MODULES = LAYERS | {"ProofCore"}
+CERTIFICATE_TARGETS = {"gfx950", "gfx942"}
+# Each package may append exactly one library with this shape to its pinned Lake file.
+AMD_LIBRARY = re.compile(
+    r"\n\[\[lean_lib\]\]\n"
+    r'name = "(?P<name>\w+)"\n'
+    r"(?:#[^\n]*\n)*"
+    r'globs = \[(?P<globs>"[\w.+*]+"(?:, "[\w.+*]+")*)\]\n'
+    r"(?:leanOptions = \{ autoImplicit = false \}\n)?"
+)
+AMD_GLOB = re.compile(r"AMDGPU\.(\w+)((?:\.\w+)*)(\.[+*])?")
 # Lake creates this untracked lock file from the two pinned sibling packages.
 PROOF_MANIFEST = "fb0c7602573f531b11fb9cbb7b985f0ec392fcaf48b1601e85ca5ead54f691fc"
 
@@ -30,6 +41,69 @@ def digest(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def amd_globs(path, original, library):
+    """Require the pinned bytes, optionally followed by one AMDGPU library.
+
+    The addition opens its own lean_lib table, so it cannot change package
+    options, dependencies or the PTX libraries.
+    """
+    current = path.read_bytes()
+    if not current.startswith(original):
+        raise ValueError(f"PTX Lake configuration changed: {path}")
+    addition = current[len(original) :].decode()
+    if not addition:
+        return []
+    match = AMD_LIBRARY.fullmatch(addition)
+    if not match or match["name"] != library:
+        raise ValueError(f"unexpected Lake configuration, expected {library}: {path}")
+    return re.findall(r'"([^"]+)"', match["globs"])
+
+
+def owns_glob(package, glob):
+    """The core, spec and certificate packages own disjoint AMDGPU subtrees."""
+    match = AMD_GLOB.fullmatch(glob)
+    if not match:
+        return False
+    subtree = match[1]
+    if package == "lean":
+        return subtree in CORE_MODULES
+    if package == "proofs":
+        return subtree in CERTIFICATE_TARGETS
+    return subtree not in CORE_MODULES and not re.match(
+        r"gfx\d", subtree, re.IGNORECASE
+    )
+
+
+def glob_covers(glob, module):
+    if glob.endswith(".+"):
+        return module.startswith(glob[:-1])
+    if glob.endswith(".*"):
+        return module == glob[:-2] or module.startswith(glob[:-1])
+    return module == glob
+
+
+def check_lake(root, proofs):
+    """Pin the PTX targets and check that Lake builds every AMDGPU module."""
+    for package, folder, repository, base, library in (
+        ("lean", root / "lean", root, MAIN, "AMDGPUCore"),
+        ("specs", root / "specs", root, MAIN, "AMDGPUSpecs"),
+        ("proofs", proofs, proofs, PROOFS, "AMDGPUProofs"),
+    ):
+        # Lake prefers lakefile.lean, which would bypass the checked file.
+        if (folder / "lakefile.lean").exists():
+            raise ValueError(f"unexpected Lake configuration: {folder}/lakefile.lean")
+        path = folder / "lakefile.toml"
+        original = git(repository, "show", f"{base}:{path.relative_to(repository)}")
+        globs = amd_globs(path, original, library)
+        for glob in globs:
+            if not owns_glob(package, glob):
+                raise ValueError(f"{library} cannot own {glob}: {path}")
+        for name in worktree_files(folder, "AMDGPU/*.lean"):
+            module = ".".join(Path(name).with_suffix("").parts)
+            if not any(glob_covers(glob, module) for glob in globs):
+                raise ValueError(f"no Lake target builds {module}: {path}")
+
+
 def check_inputs(root, proofs):
     # Check the working tree, including staged changes, against the pinned
     # commits, never merely against the candidate's HEAD.
@@ -41,6 +115,8 @@ def check_inputs(root, proofs):
                 "lean",
                 "specs",
                 "lean-toolchain",
+                ":(exclude)lean/lakefile.toml",
+                ":(exclude)specs/lakefile.toml",
                 ":(exclude)lean/AMDGPU",
                 ":(exclude)specs/AMDGPU",
                 ":(exclude)lean/Common",
@@ -57,8 +133,6 @@ def check_inputs(root, proofs):
                 "Lowered",
                 "tools",
                 "lean-toolchain",
-                "lakefile.toml",
-                "lakefile.lean",
             ],
         ),
     ):
@@ -72,16 +146,11 @@ def check_inputs(root, proofs):
             .decode()
             .splitlines()
         )
-        if (
-            directory == root
-            and "lean/lakefile.toml" in changed
-            and digest(root / "lean/lakefile.toml") == AMD_LAKE
-        ):
-            changed.remove("lean/lakefile.toml")
         if changed:
             raise ValueError(
                 f"PTX inputs differ from {base} in {directory}: {sorted(changed)[:5]}"
             )
+    check_lake(root, proofs)
     manifest = proofs / "lake-manifest.json"
     if manifest.exists() and digest(manifest) != PROOF_MANIFEST:
         raise ValueError("unexpected proof dependency manifest")
