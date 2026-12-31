@@ -51,6 +51,21 @@ def ElementHoldsExpected : Prop :=
     ¬close (real a) (some (.real ⊤)) ∧ ¬close (some (.real ⊤)) (real b) ∧ ¬close none (real b) ∧
     (ElementHolds none (real a) (real b) ↔ a = b)
 
+/-- One element against a bound relative to its scale. Without a scale the floor is left. In a format
+with a choice of its own the element meets that choice, in another it is exact. -/
+def ScaledHoldsExpected : Prop :=
+  ∀ (a b s : ℝ) (p q : ℚ),
+    let real (x : ℝ) : Option (SrcValue ℝ) := some (.real (.ofReal x))
+    let choice (format : Option FloatFormat) : Prop := ChoiceHolds (𝕜 := ℝ)
+      [(.bf16, .allclose p q), (.fp32, .scaled p q), (.fp16, .calcDiff p)] format
+      (real a) (real b) (real s)
+    (ScaledHolds p q (real a) (real b) (real s) ↔ |a - b| ≤ p * |s| + q) ∧
+    (ScaledHolds p q (real a) (real b) none ↔ |a - b| ≤ q) ∧
+    ¬ScaledHolds p q none (real b) (real s) ∧ ¬ScaledHolds p q (some (.real ⊤)) (real b) (real s) ∧
+    ¬ScaledHolds p q (real a) (some (.real ⊤)) (real s) ∧
+    (choice (some .bf16) ↔ |a - b| ≤ p + q * |b|) ∧ (choice (some .fp32) ↔ |a - b| ≤ p * |s| + q) ∧
+    ¬choice (some .fp16) ∧ (choice (some .e4m3fn) ↔ a = b) ∧ (choice none ↔ a = b)
+
 /-- A view for each feature: a BF16 matrix with strides, FP8 behind a cast, a scalar, a grid
 extent, an optional tensor and an output to a tolerance. -/
 structure Values (m n : ℕ) where

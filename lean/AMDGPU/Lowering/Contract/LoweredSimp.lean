@@ -33,19 +33,12 @@ theorem loadInt_signed {n : ℕ} (memory : Memory) (address : ℕ) (width : Widt
   subst bits
   have half : 2 ^ width.bits = 2 * 2 ^ (width.bits - 1) := by cases width <;> rfl
   simp only [loadInt, stored, true_and, BitVec.toInt_eq_toNat_cond]
-  split_ifs <;> first | omega | (push_cast; rfl) | rfl
+  split_ifs <;> first | omega | (push_cast; rfl)
 
 theorem loadInt_unsigned {n : ℕ} (memory : Memory) (address : ℕ) (width : Width) (code : BitVec n)
     (stored : loadNat memory address width.bytes = code.toNat) :
     loadInt memory address width false = code.toNat := by
   simp [loadInt, stored]
-
-theorem loadNat_half (memory : Memory) (address : ℕ) :
-    loadNat memory address 2 = (memory (address + 1) ++ memory address).toNat := by
-  have low := (memory address).isLt
-  rw [BitVec.toNat_append, ← Nat.shiftLeft_add_eq_or_of_lt low, Nat.shiftLeft_eq]
-  simp only [loadNat, List.range, List.range.loop, List.foldr, Nat.add_zero, Nat.mul_zero]
-  omega
 
 theorem load_int_expected : LoadIntExpected := by
   intro memory address low double half
@@ -68,27 +61,25 @@ theorem element_holds_expected : ElementHoldsExpected := by
   · simp [close, ElementHolds, finite]
   · simp only [ElementHolds, real, same_real_iff, ExtReal.ofReal_injective.eq_iff]
 
-/-- A stored value whose cast is a real is a rational. -/
-theorem cast_eq_ofReal (value : ExtReal ℚ) (x : ℝ) :
-    value.cast = ExtReal.ofReal x ↔ ∃ r : ℚ, (r : ℝ) = x ∧ value = .ofReal r := by
-  constructor
-  · intro same
-    rcases value with _ | _ | r
-    · exact absurd (show (none : Option (Option ℝ)) = some (some x) from same) (by simp)
-    · exact absurd (show (some none : Option (Option ℝ)) = some (some x) from same) (by simp)
-    · exact ⟨r, ExtReal.ofReal_injective same, rfl⟩
-  · rintro ⟨r, rfl, rfl⟩
-    rfl
-
-theorem stored_real (code : Option (ExtReal ℚ)) (x : ℝ) :
-    (∃ value, code = some value ∧ value.cast = ExtReal.ofReal x) ↔
-      ∃ r : ℚ, (r : ℝ) = x ∧ code = some (.ofReal r) := by
-  simp only [cast_eq_ofReal]
-  constructor
-  · rintro ⟨_, stored, r, same, rfl⟩
-    exact ⟨r, same, stored⟩
-  · rintro ⟨r, same, stored⟩
-    exact ⟨_, stored, r, same, rfl⟩
+theorem scaled_holds_expected : ScaledHoldsExpected := by
+  intro a b s p q real choice
+  have finite (x : ℝ) : (real x).bind SrcValue.toReal? = some x := rfl
+  have infinite : (some (.real ⊤) : Option (SrcValue ℝ)).bind SrcValue.toReal? = none := rfl
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · simp [ScaledHolds, finite]
+  · simp [ScaledHolds, finite]
+  · simp [ScaledHolds, finite]
+  · simp [ScaledHolds, finite, infinite]
+  · simp [ScaledHolds, infinite, real, SrcValue.Same, ExtReal.ofReal]
+  · change ElementHolds (some (.allclose p q)) (real a) (real b) ↔ _
+    simp [ElementHolds, finite]
+  · change ScaledHolds p q (real a) (real b) (real s) ↔ _
+    simp [ScaledHolds, finite]
+  · exact id
+  · change (real a).bind SrcValue.toReal? = some b ↔ _
+    simp [finite]
+  · change (real a).bind SrcValue.toReal? = some b ↔ _
+    simp [finite]
 
 theorem feature_views_expected : FeatureViewsExpected := by
   rintro m n p q ⟨matrix, small, length, groups, bias, result⟩ L memory pointer stride holds
@@ -96,8 +87,8 @@ theorem feature_views_expected : FeatureViewsExpected := by
   have word (k : ℤ) : k * 4 = 4 * k := mul_comm k 4
   cases bias <;>
   · amd_lowered_simp [featureViews, featureBinding]
-    simp only [stored_real, half, word, holds, pointer, stride, Nat.cast_ofNat, Nat.cast_one, one_mul,
-      mul_one, Nat.cast_inj, reduceCtorEq, false_implies, implies_true, true_and, forall_eq',
+    simp only [stored_real, half, word, holds, pointer, stride, Nat.cast_ofNat, Nat.cast_one,
+      mul_one, reduceCtorEq, false_implies, implies_true, true_and, forall_eq',
       Option.some.injEq]
 
 end AMDGPU.Lowering.Contract

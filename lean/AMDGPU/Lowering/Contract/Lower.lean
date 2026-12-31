@@ -523,4 +523,99 @@ theorem view_list_expected : ViewListExpected := by
     simp only [Option.some.injEq, forall_eq', one_mul]
     exact and_iff_right (by positivity)
 
+/-- A stored value whose cast is a real is a rational. -/
+theorem cast_eq_ofReal (value : ExtReal ℚ) (x : ℝ) :
+    value.cast = ExtReal.ofReal x ↔ ∃ r : ℚ, (r : ℝ) = x ∧ value = .ofReal r := by
+  constructor
+  · intro same
+    rcases value with _ | _ | r
+    · exact absurd (show (none : Option (Option ℝ)) = some (some x) from same) (by simp)
+    · exact absurd (show (some none : Option (Option ℝ)) = some (some x) from same) (by simp)
+    · exact ⟨r, ExtReal.ofReal_injective same, rfl⟩
+  · rintro ⟨r, rfl, rfl⟩
+    rfl
+
+theorem stored_real (code : Option (ExtReal ℚ)) (x : ℝ) :
+    (∃ value, code = some value ∧ value.cast = ExtReal.ofReal x) ↔
+      ∃ r : ℚ, (r : ℝ) = x ∧ code = some (.ofReal r) := by
+  simp only [cast_eq_ofReal]
+  constructor
+  · rintro ⟨_, stored, r, same, rfl⟩
+    exact ⟨r, same, stored⟩
+  · rintro ⟨r, same, stored⟩
+    exact ⟨_, stored, r, same, rfl⟩
+
+/-- A binary32 number behind the pointer argument at offset 0 is a `StoredWord`. -/
+theorem stored_word (L : Dispatch) (memory : Memory) (i : ℕ) (x : ℝ) :
+    (0 ≤ (loadNat L.kernarg 0 8 : ℤ) + (i : ℤ) * ((4 : ℕ) : ℤ) ∧
+      ∃ value, floatValue .fp32 (loadNat memory
+        ((loadNat L.kernarg 0 8 : ℤ) + (i : ℤ) * ((4 : ℕ) : ℤ)).toNat 4) = some value ∧
+          value.cast = ExtReal.ofReal x) ↔
+      ∃ stored : ℚ, (stored : ℝ) = x ∧ StoredWord L memory i stored := by
+  have place : ((loadNat L.kernarg 0 8 : ℤ) + (i : ℤ) * ((4 : ℕ) : ℤ)).toNat =
+      (L.kernarg.read 4 ++ L.kernarg.read 0).toNat + 4 * i := by
+    rw [show loadNat L.kernarg 0 8 = (L.kernarg.read 4 ++ L.kernarg.read 0).toNat from
+      loadNat_double _ _]
+    omega
+  rw [stored_real, place, loadNat_word, binary32_expected]
+  exact and_iff_right (by positivity)
+
+theorem loadNat_half (memory : Memory) (address : ℕ) :
+    loadNat memory address 2 = (memory (address + 1) ++ memory address).toNat := by
+  have low := (memory address).isLt
+  rw [BitVec.toNat_append, ← Nat.shiftLeft_add_eq_or_of_lt low, Nat.shiftLeft_eq]
+  simp only [loadNat, List.range, List.range.loop, List.foldr, Nat.add_zero, Nat.mul_zero]
+  omega
+
+/-- A 16-bit number at the pointer argument at offset 8. -/
+theorem stored_half (format : FloatFormat) (bits : FloatCode.width format = 16) (L : Dispatch)
+    (memory : Memory) (x : ℝ) :
+    (0 ≤ (loadNat L.kernarg 8 8 : ℤ) + 0 * ((2 : ℕ) : ℤ) ∧
+      ∃ value, floatValue format (loadNat memory
+        ((loadNat L.kernarg 8 8 : ℤ) + 0 * ((2 : ℕ) : ℤ)).toNat 2) = some value ∧
+          value.cast = ExtReal.ofReal x) ↔
+      ∃ stored : ℚ, (stored : ℝ) = x ∧
+        registerValue (FloatCode.decode format
+          ((memory ((L.kernarg.read 12 ++ L.kernarg.read 8).toNat + 1) ++
+            memory (L.kernarg.read 12 ++ L.kernarg.read 8).toNat).cast bits.symm)) =
+          some (.ofReal stored) := by
+  have place : ((loadNat L.kernarg 8 8 : ℤ) + 0 * ((2 : ℕ) : ℤ)).toNat =
+      (L.kernarg.read 12 ++ L.kernarg.read 8).toNat := by
+    rw [show loadNat L.kernarg 8 8 = (L.kernarg.read 12 ++ L.kernarg.read 8).toNat from
+      loadNat_double _ _]
+    omega
+  have decoded := every_code_expected format
+    ((memory ((L.kernarg.read 12 ++ L.kernarg.read 8).toNat + 1) ++
+      memory (L.kernarg.read 12 ++ L.kernarg.read 8).toNat).cast bits.symm)
+  rw [BitVec.toNat_cast] at decoded
+  have inside : 0 ≤ (loadNat L.kernarg 8 8 : ℤ) + 0 * ((2 : ℕ) : ℤ) := by omega
+  rw [stored_real, place, loadNat_half, decoded]
+  simp only [inside, true_and]
+
+/-- The stored real of an element with a bound is the rational its word holds. -/
+theorem exists_stored {word : ℚ → Prop} {bound : ℝ → Prop} :
+    (∃ x : ℝ, (∃ stored : ℚ, (stored : ℝ) = x ∧ word stored) ∧ bound x) ↔
+      ∃ stored : ℚ, word stored ∧ bound stored := by
+  constructor
+  · rintro ⟨_, ⟨stored, rfl, holds⟩, close⟩
+    exact ⟨stored, holds, close⟩
+  · rintro ⟨stored, holds, close⟩
+    exact ⟨_, ⟨stored, rfl, holds⟩, close⟩
+
+theorem scaled_view_expected : ScaledViewExpected := by
+  intro n exact scale tol floor L memory
+  constructor <;> amd_lowered_simp [] <;> simp only [stored_word, exists_stored]
+  simp
+
+set_option maxHeartbeats 1000000 in
+theorem by_format_view_expected : ByFormatViewExpected := by
+  intro exact scale tol floor atol rtol L memory
+  have word := stored_word L memory 0
+  simp only [Nat.cast_zero] at word
+  constructor <;> amd_lowered_simp []
+  · simp only [word, stored_half .bf16 rfl, exists_stored]
+    rfl
+  · simp only [word, stored_half .fp16 rfl, exists_stored]
+    exact and_congr_right fun _ => exists_congr fun _ => and_comm
+
 end AMDGPU.Lowering.Contract

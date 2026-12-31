@@ -17,4 +17,4 @@ globs = ["CUDA.+", "CuTe.+"]
 
 [[lean_lib]]
 name = "AMDGPUSpecs"
-globs = ["AMDGPU.AITER.+"]
+globs = ["AMDGPU.AITER.+", "AMDGPU.OfficialLayouts.+"]

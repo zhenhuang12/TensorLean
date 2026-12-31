@@ -8,6 +8,9 @@ theorem assert_values_opaque : AssertValuesOpaque := by
   unfold AssertValuesOpaque
   decide +kernel
 
+theorem assert_value_types_expected : AssertValueTypesExpected := by
+  repeat' constructor
+
 theorem source_names_expected : SourceNamesExpected := fun _ => ⟨rfl, rfl⟩
 
 theorem assert_defaults_expected : AssertDefaultsExpected := by

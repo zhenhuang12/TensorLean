@@ -496,6 +496,10 @@ theorem elementValue_ite {μ : Type} [MemRead μ 𝕜] (memory : μ) {p : Prop} 
     (a b : Option (SrcValue 𝕜)) : elementValue memory (if p then a else b) =
       if p then elementValue memory a else elementValue memory b := deref_ite memory a b
 
+/-- What `&&` requires, its second operand being read only where the first holds. -/
+theorem guarded_and {p q : Prop} : ((p → q) ∧ p) ↔ p ∧ q :=
+  ⟨fun ⟨second, first⟩ => ⟨first, second first⟩, fun ⟨first, second⟩ => ⟨fun _ => second, first⟩⟩
+
 /-- C's remainder is 0 exactly for a multiple. -/
 theorem tmod_eq_zero_iff_dvd {a b : ℤ} : a.tmod b = 0 ↔ b ∣ a := Int.dvd_iff_tmod_eq_zero.symm
 
@@ -682,7 +686,7 @@ macro_rules
       same_load_float floatWidth_e5m2, same_load_float floatWidth_e5m2fnuz, ite_one_zero_eq_one, ite_one_zero_eq_zero, ite_some_eq_some, ite_bind,
       tmod_eq_zero_iff_dvd, ofNat_eq_natCast, ite_true, ite_false, Bool.false_eq_true,
       Nat.cast_inj, ne_eq, not_not, ite_not, and_true, true_and, Option.getD_some, Option.getD_none,
-      implies_true, imp_false, $defs,*] $[$loc]?
+      implies_true, imp_false, guarded_and, $defs,*] $[$loc]?
     -- the library's pointwise operations at an element of a specification's tensor
     try dsimp (config := { instances := true }) only [instScalarMul, instMulScalar, instDivScalar,
       instAddScalar, instSubScalar, instScalarMulFun, instDivScalarFun, instErfPi, instTrigPi,
