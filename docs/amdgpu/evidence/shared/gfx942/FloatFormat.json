@@ -1,0 +1,40 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "lean/Spec/Numerics/FloatFormat.lean"
+  ],
+  "certificate": "AMDGPU/Lowering/Shared/Numerics.lean",
+  "declarations": {
+    "CommonFormatsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.CommonFormatsExpected",
+      "theorem": "AMDGPU.Shared.common_formats_expected"
+    },
+    "Gfx942Fp8Expected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.Gfx942Fp8Expected",
+      "theorem": "AMDGPU.Shared.gfx942_fp8_expected"
+    },
+    "FormatRoundExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.FormatRoundExpected",
+      "theorem": "AMDGPU.Shared.format_round_expected"
+    },
+    "FormatNamesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.FormatNamesExpected",
+      "theorem": "AMDGPU.Shared.format_names_expected"
+    },
+    "SharedNameConflates": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.SharedNameConflates",
+      "theorem": "AMDGPU.Shared.shared_name_conflates"
+    },
+    "DefaultFormatExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.DefaultFormatExpected",
+      "theorem": "AMDGPU.Shared.default_format_expected"
+    }
+  },
+  "hardware": "fp8-gfx942.json"
+}

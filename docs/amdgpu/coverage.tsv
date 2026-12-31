@@ -125,7 +125,7 @@ lean	lean/Spec/Lowering/Lower.lean	todo	todo	todo
 lean	lean/Spec/Lowering/LoweredSimp.lean	todo	todo	todo
 lean	lean/Spec/Lowering/LoweredSpec.lean	todo	todo	todo
 lean	lean/Spec/Lowering/MemSpec.lean	todo	todo	todo
-lean	lean/Spec/Numerics/FloatFormat.lean	pass@shared/gfx950/FloatFormat.json	todo	todo
+lean	lean/Spec/Numerics/FloatFormat.lean	pass@shared/gfx950/FloatFormat.json	pass@shared/gfx942/FloatFormat.json	todo
 lean	lean/Spec/Numerics/InputRange.lean	pass@shared/gfx950/InputRange.json	pass@shared/gfx942/InputRange.json	todo
 lean	lean/Spec/Numerics/Quant.lean	pass@shared/gfx950/Quant.json	pass@shared/gfx942/Quant.json	todo
 lean	lean/Spec/Numerics/Round.lean	pass@shared/gfx950/Round.json	pass@shared/gfx942/Round.json	todo
