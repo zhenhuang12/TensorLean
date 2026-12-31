@@ -19,7 +19,7 @@ theorem log2e_expected : Log2eExpected := by
   constructor <;> linarith
 
 theorem exponential_expected : ExponentialExpected := by
-  intro device accurate bits x h upper size
+  intro target device accurate bits x h upper size
   obtain ⟨constant, close⟩ := log2e_expected
   set c : ℚ := 12102203 / 2 ^ 23 with hc
   have cPos : 0 < c := by norm_num [hc]
@@ -29,7 +29,7 @@ theorem exponential_expected : ExponentialExpected := by
     rw [abs_mul, abs_of_pos cPos]
     calc _ ≤ (2 : ℚ) ^ (20 : ℕ) * (3 / 2) := by gcongr
       _ ≤ _ := by norm_num
-  have value := (F32.finite_results_expected bits log2e bits x c x h constant h).2.1
+  have value := (F32.finite_results_expected target bits log2e bits x c x h constant h).2.1
     (noOverflow_of_le productSize)
   have rounding := round_error (x * c)
   set y := Spec.Numerics.FloatFormat.fp32.round (x * c)
@@ -143,23 +143,27 @@ theorem exponential_expected : ExponentialExpected := by
   linarith
 
 theorem exponential_special_expected : ExponentialSpecialExpected := by
-  intro device accurate bits
+  intro target device accurate bits
   have code (s : Bool) (h : F32.decode bits = .inf s) :
-      F32.mul bits log2e = F32.encode s (2 ^ 128) := by
-    simp [F32.mul, h, decode_log2e, F32.exactMul, F32.ofValue]
+      F32.mul target bits log2e = F32.encode s (2 ^ 128) := by
+    have value : F32.ofValue (F32.exactMul (F32.decode bits) (F32.decode log2e)) =
+        F32.encode s (2 ^ 128) := by
+      simp [h, decode_log2e, F32.exactMul, F32.ofValue]
+    rw [F32.mul, value]
+    exact F32.withNaN_number (by rw [F32.decode_encode_inf]; simp)
   have maximum : (Spec.Numerics.FloatFormat.fp32.maxFinite : ℚ) < 2 ^ 128 := by
     rw [F32.maxFinite_eq]; norm_num
   refine ⟨fun h => ?_, fun h => ?_, fun h => ?_⟩
-  · have : F32.mul bits log2e = 0xff800000 := by
+  · have : F32.mul target bits log2e = 0xff800000 := by
       rw [code true h, F32.encode, ite_eq_left maximum]; rfl
     rw [exponential, this]
     exact (infinite_operands_expected device accurate).1
-  · have : F32.mul bits log2e = 0x7f800000 := by
+  · have : F32.mul target bits log2e = 0x7f800000 := by
       rw [code false h, F32.encode, ite_eq_left maximum]; rfl
     rw [exponential, this]
     exact (infinite_operands_expected device accurate).2.1
-  · have : F32.isNaN (F32.mul bits log2e) = true := by
-      simp [F32.isNaN, F32.mul_expected bits log2e, h, F32.mulExpected]
+  · have : F32.isNaN (F32.mul target bits log2e) = true := by
+      simp [F32.isNaN, F32.mul_expected target bits log2e, h, F32.mulExpected]
     simpa [F32.isNaN, exponential] using accurate.exp_nan _ this
 
 end AMDGPU.Reconstruct.Numerics

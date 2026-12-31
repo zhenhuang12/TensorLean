@@ -121,16 +121,16 @@ def ElectRowExpected : Prop :=
 /-! ### Reading every lane -/
 
 /-- The operation that combines the values of the lanes. -/
-inductive ScanOp | integer (op : VOp2) | float (op : FOp2)
+inductive ScanOp | integer (op : VOp2) | float (target : Target) (op : FOp2)
 
 def ScanOp.instr (op : ScanOp) (dst : Nat) (a b : VSrc) : Instr :=
   match op with
   | .integer op => .vop2 op dst a b
-  | .float op => .fop2 op dst ⟨a, false⟩ ⟨b, false⟩
+  | .float target op => .fop2 target op dst ⟨a, false⟩ ⟨b, false⟩
 
 def ScanOp.eval : ScanOp → Word → Word → Word
   | .integer op => op.eval
-  | .float op => op.eval
+  | .float target op => op.eval target
 
 /-- One lane's value is read to an SGPR and combined where the key matches. `v_readlane_b32` ignores
 `EXEC`. The registers after `t.v + 5` are the value, the key, the result and a temporary. -/
@@ -196,18 +196,18 @@ def ReduceRowsExpected : Prop :=
 
 /-- `redux.sync.min|max{.abs}.f32`. The operand, or its magnitude, first goes to `temp`. The unit is an
 infinity. -/
-def reduceFloat (least abs : Bool) (t : Scratch) (dst temp : Nat) (a : VSrc) : List Instr :=
+def reduceFloat (target : Target) (least abs : Bool) (t : Scratch) (dst temp : Nat) (a : VSrc) : List Instr :=
   (if abs then [.vop2 .and temp (.scalar (.lit 0x7fffffff)) a] else [.vop1 .mov temp a]) ++ laneNumber t ++
     [.vop2 .lshrrev (t.v + 6) (.scalar (.lit 5)) (.vgpr t.v)] ++
-    scan (.float (if least then .min else .max)) (if least then 0x7f800000 else 0xff800000) t (·.val / 32)
+    scan (.float target (if least then .min else .max)) (if least then 0x7f800000 else 0xff800000) t (·.val / 32)
       (.vgpr temp) ++ [.vop1 .mov dst (.vgpr (t.v + 7))]
 
 /-- `PtxSem` reduces the values and leaves NaN undefined. `values` are the positions of the members on the
 number line. -/
 def ReduceFloatRowsExpected : Prop :=
-  ∀ (least abs : Bool) (t : Scratch) (dst temp : Nat) (a : VSrc) (r : Regs),
+  ∀ (target : Target) (least abs : Bool) (t : Scratch) (dst temp : Nat) (a : VSrc) (r : Regs),
     t.Avoids (.vgpr dst) → t.Avoids (.vgpr temp) → temp ≠ dst → t.s + 16 ≤ execReg →
-    ∃ r' : Regs, Run (reduceFloat least abs t dst temp a) r r' ∧
+    ∃ r' : Regs, Run (reduceFloat target least abs t dst temp a) r r' ∧
       (∀ lane : Fin 64, r.exec[lane] = true → ∀ values : Fin 64 → WithBot (WithTop ℚ),
         (∀ other ∈ members r lane, F32.order (F32.decode
           (if abs then 0x7fffffff &&& r.vsrc other a else r.vsrc other a)) = some (values other)) →

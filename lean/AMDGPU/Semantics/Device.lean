@@ -45,12 +45,12 @@ structure Device where
   device does something else. -/
   divScale : Word → Word → Word → Word × Bool
   /-- `V_DIV_FMAS_F32` with `VCC` set, or with a denormal sum, which the manual allows to be flushed.
-  The manual scales by 2^32. gfx942 scales the exact sum by 2^64 or 2^-64 and rounds once. -/
+  The manual scales by 2^32. Both devices scale the exact sum by 2^64 or 2^-64 and round once. -/
   divFmas : (scale : Bool) → Word → Word → Word → Word
   /-- `UNDERFLOW_F32` of `V_DIV_FIXUP_F32`, which the manual does not define. -/
   divUnderflow : (negative : Bool) → Word
   /-- `V_DIV_FIXUP_F32` of a NaN and an ordinary denominator and numerator. The pseudocode keeps the
-  NaN, gfx942 returns an infinity. -/
+  NaN, both devices return an infinity. -/
   divFixupNaN : Word → Word → Word → Word
   /-- One element of a BF16 matrix product: the factor pairs in order of `k`, and the addend. The
   manual promises fused multiply-add, but not the order in which the matrix core adds. -/
@@ -61,11 +61,11 @@ structure Device where
   says that the data is transposed. -/
   transpose16 : Fin 64 → Fin 4 → Fin 64 × Fin 4
   /-- What a D16 load leaves in the other half of its register, given that half before the load. The
-  manual says that it is preserved. LLVM does not rely on that when SRAM ECC is on, and gfx942 then
-  clears it. -/
+  manual says that it is preserved. LLVM does not rely on that when SRAM ECC is on, and both devices then
+  clear it. -/
   d16Other : Half → Half
   /-- `ADD_F32` as an atomic operation outside LDS. Section 10.3.1 says that it flushes denormals, but
-  not whether that covers operands and what sign remains. gfx942 keeps denormals. -/
+  not whether that covers operands and what sign remains. Both devices keep denormals. -/
   atomicAdd : Word → Word → Word
   /-- The upper halves of the addresses in the shared and the private aperture of flat memory. -/
   sharedBase : Word

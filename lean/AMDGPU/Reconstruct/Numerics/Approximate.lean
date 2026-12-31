@@ -337,7 +337,9 @@ theorem rcp_expected : RcpExpected := by
 
 theorem infinite_operands_expected : InfiniteOperandsExpected := by
   intro device accurate
-  rw [accurate.exp_examples.1, accurate.exp_examples.2.2.2, accurate.log_examples.1,
+  have negative : F32.decode (device.log2 0xff800000) = .nan := by
+    simpa [F32.isNaN] using accurate.log_examples.1
+  rw [accurate.exp_examples.1, accurate.exp_examples.2.2.2, negative,
     accurate.log_examples.2.2.2.2, accurate.rcp_examples.1, accurate.rcp_examples.2.2.2]
   simp [F32.decode]
 

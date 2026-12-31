@@ -26,13 +26,13 @@ def FloatResult (code : List Instr) (r : Regs) (dst : Nat) (temps : List Nat)
 inductive FloatBinary | add | sub | mul | min | max
   deriving DecidableEq, Repr
 
-def FloatBinary.instr (op : FloatBinary) (dst : Nat) (a b : VSrc) : Instr :=
+def FloatBinary.instr (target : Target) (op : FloatBinary) (dst : Nat) (a b : VSrc) : Instr :=
   match op with
-  | .add => .fop2 .add dst ⟨a, false⟩ ⟨b, false⟩
-  | .sub => .fop2 .add dst ⟨a, false⟩ ⟨b, true⟩
-  | .mul => .fop2 .mul dst ⟨a, false⟩ ⟨b, false⟩
-  | .min => .fop2 .min dst ⟨a, false⟩ ⟨b, false⟩
-  | .max => .fop2 .max dst ⟨a, false⟩ ⟨b, false⟩
+  | .add => .fop2 target .add dst ⟨a, false⟩ ⟨b, false⟩
+  | .sub => .fop2 target .add dst ⟨a, false⟩ ⟨b, true⟩
+  | .mul => .fop2 target .mul dst ⟨a, false⟩ ⟨b, false⟩
+  | .min => .fop2 target .min dst ⟨a, false⟩ ⟨b, false⟩
+  | .max => .fop2 target .max dst ⟨a, false⟩ ⟨b, false⟩
 
 def FloatBinary.Result (op : FloatBinary) (a b value : Word) : Prop :=
   match op with
@@ -44,27 +44,27 @@ def FloatBinary.Result (op : FloatBinary) (a b value : Word) : Prop :=
 
 /-- `add`, `sub`, `mul`, `min` and `max` of `.f32`, in place too. -/
 def FloatBinaryExpected : Prop :=
-  ∀ (op : FloatBinary) (dst : Nat) (a b : VSrc) (r : Regs),
-    FloatResult [op.instr dst a b] r dst [] fun lane => op.Result (r.vsrc lane a) (r.vsrc lane b)
+  ∀ (target : Target) (op : FloatBinary) (dst : Nat) (a b : VSrc) (r : Regs),
+    FloatResult [op.instr target dst a b] r dst [] fun lane => op.Result (r.vsrc lane a) (r.vsrc lane b)
 
 /-- `fma.f32`. -/
 def FloatFmaExpected : Prop :=
-  ∀ (dst : Nat) (a b c : VSrc) (r : Regs),
-    FloatResult [.fop3 .fma dst ⟨a, false⟩ ⟨b, false⟩ ⟨c, false⟩] r dst [] fun lane value =>
+  ∀ (target : Target) (dst : Nat) (a b c : VSrc) (r : Regs),
+    FloatResult [.fop3 target .fma dst ⟨a, false⟩ ⟨b, false⟩ ⟨c, false⟩] r dst [] fun lane value =>
       decode value = fmaExpected (decode (r.vsrc lane a)) (decode (r.vsrc lane b)) (decode (r.vsrc lane c))
 
 /-- `max.f32` of three operands. -/
 def FloatMax3Expected : Prop :=
-  ∀ (dst : Nat) (a b c : VSrc) (r : Regs),
-    FloatResult [.fop3 .max3 dst ⟨a, false⟩ ⟨b, false⟩ ⟨c, false⟩] r dst [] fun lane value =>
+  ∀ (target : Target) (dst : Nat) (a b c : VSrc) (r : Regs),
+    FloatResult [.fop3 target .max3 dst ⟨a, false⟩ ⟨b, false⟩ ⟨c, false⟩] r dst [] fun lane value =>
       ∀ p q s, order (decode (r.vsrc lane a)) = some p → order (decode (r.vsrc lane b)) = some q →
         order (decode (r.vsrc lane c)) = some s → order (decode value) = some (p ⊔ q ⊔ s)
 
 /-- `.sat` after any instruction: the result is clamped to [0, 1]. -/
 def FloatSaturateExpected : Prop :=
-  ∀ (dst : Nat) (a : VSrc) (r : Regs),
-    FloatResult [.fop2 .max dst ⟨a, false⟩ ⟨.scalar (.lit 0), false⟩,
-        .fop2 .min dst ⟨.vgpr dst, false⟩ ⟨.scalar (.lit 0x3f800000), false⟩] r dst [] fun lane value =>
+  ∀ (target : Target) (dst : Nat) (a : VSrc) (r : Regs),
+    FloatResult [.fop2 target .max dst ⟨a, false⟩ ⟨.scalar (.lit 0), false⟩,
+        .fop2 target .min dst ⟨.vgpr dst, false⟩ ⟨.scalar (.lit 0x3f800000), false⟩] r dst [] fun lane value =>
       ∀ p, order (decode (r.vsrc lane a)) = some p →
         order (decode value) = some ((p ⊔ ((0 : ℚ) : WithTop ℚ)) ⊓ ((1 : ℚ) : WithTop ℚ))
 
@@ -82,26 +82,29 @@ def FloatSignExpected : Prop :=
       FloatResult [.vop2 .and dst (.scalar (.lit 0x7fffffff)) a] r dst []
         fun lane value => decode value = magnitudeValue (decode (r.vsrc lane a))
 
-/-- `ex2`, `lg2` and `rcp.approx.f32` for normal operands, under the accuracy that the ISA documents. -/
+/-- `ex2`, `lg2`, `rcp.approx.f32`, `sqrt` and `rsqrt.approx.f32` for normal operands, under the accuracy that the ISA documents. -/
 def FloatApproxExpected : Prop :=
-  ∀ (target : Target), Approximate (device target) → ∀ (op : ApproxOp) (dst : Nat) (a : VSrc) (r : Regs),
+  ∀ (target : Target), Approximate (device target) → ApproximateRoot (device target) →
+    ∀ (op : ApproxOp) (dst : Nat) (a : VSrc) (r : Regs),
     FloatResult [.approx target op dst a] r dst [] fun lane value =>
       ∀ x, NormalValue (r.vsrc lane a) x → match op with
         | .exp => WithinUlp ((2 : ℝ) ^ (x : ℝ)) value
         | .log => 0 < x → x ≠ 1 → WithinUlp (Real.logb 2 x) value
         | .rcp => WithinUlp (1 / (x : ℝ)) value
+        | .sqrt => 0 < x → WithinUlp (Real.sqrt (x : ℝ)) value
+        | .rsq => 0 < x → WithinUlp (1 / Real.sqrt (x : ℝ)) value
 
 /-! ### bf16 -/
 
 /-- `fma.f32.bf16`: both factors are widened exactly and the sum is rounded once. The same sequence serves
 gfx942, which has no bf16 conversion. -/
-def fmaMix (dst temp : Nat) (a b c : VSrc) : List Instr :=
+def fmaMix (target : Target) (dst temp : Nat) (a b c : VSrc) : List Instr :=
   [.vop2 .lshlrev temp (.scalar (.lit 16)) a, .vop2 .lshlrev (temp + 1) (.scalar (.lit 16)) b,
-    .fop3 .fma dst ⟨.vgpr temp, false⟩ ⟨.vgpr (temp + 1), false⟩ ⟨c, false⟩]
+    .fop3 target .fma dst ⟨.vgpr temp, false⟩ ⟨.vgpr (temp + 1), false⟩ ⟨c, false⟩]
 
 def FloatFmaMixExpected : Prop :=
-  ∀ (dst temp : Nat) (a b c : VSrc) (r : Regs), b ≠ .vgpr temp → c ≠ .vgpr temp → c ≠ .vgpr (temp + 1) →
-    FloatResult (fmaMix dst temp a b c) r dst [temp, temp + 1] fun lane value =>
+  ∀ (target : Target) (dst temp : Nat) (a b c : VSrc) (r : Regs), b ≠ .vgpr temp → c ≠ .vgpr temp → c ≠ .vgpr (temp + 1) →
+    FloatResult (fmaMix target dst temp a b c) r dst [temp, temp + 1] fun lane value =>
       decode value = fmaExpected (decodeBf16 ((r.vsrc lane a).extractLsb' 0 16))
         (decodeBf16 ((r.vsrc lane b).extractLsb' 0 16)) (decode (r.vsrc lane c))
 
@@ -118,8 +121,8 @@ def RoundsToBf16 (word : Word) (half : Half) : Prop :=
 
 /-- `cvt.rn.bf16x2.f32 dst, a, b` on gfx950: `a` goes to the upper half, so the operands are exchanged. -/
 def FloatPackBf16Expected : Prop :=
-  ∀ (dst : Nat) (a b : VSrc) (r : Regs),
-    FloatResult [.vop2 .cvtPkBf16 dst b a] r dst [] fun lane value =>
+  ∀ (target : Target) (dst : Nat) (a b : VSrc) (r : Regs),
+    FloatResult [.vop2 (.cvtPkBf16 target) dst b a] r dst [] fun lane value =>
       RoundsToBf16 (r.vsrc lane a) (value.extractLsb' 16 16) ∧
         RoundsToBf16 (r.vsrc lane b) (value.extractLsb' 0 16)
 

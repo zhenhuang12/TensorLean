@@ -149,11 +149,11 @@ theorem decode_addValue (a b : Value) : decode (addValue a b) = addExpected a b 
 theorem signed_mul (a b : Bool) (x y : ℚ) : signed (a ^^ b) (x * y) = signed a x * signed b y := by
   cases a <;> cases b <;> simp [signed]
 
-theorem add_expected : AddExpected := fun _ _ => decode_addValue _ _
+theorem add_expected : AddExpected := fun _ _ _ => (decode_add ..).trans (decode_addValue ..)
 
 theorem mul_expected : MulExpected := by
-  intro a b
-  unfold mul
+  intro target a b
+  rw [decode_mul]
   generalize decode a = a
   generalize decode b = b
   rcases a with _ | _ | ⟨_, x⟩ <;> rcases b with _ | _ | ⟨_, y⟩ <;>
@@ -165,9 +165,8 @@ theorem mul_expected : MulExpected := by
       simp only [zero, ite_true, ite_false, decode_canonicalNaN, decode_encode_inf]
 
 theorem fma_expected : FmaExpected := by
-  intro a b c
-  unfold fma
-  rw [decode_addValue]
+  intro target a b c
+  rw [decode_fma, decode_addValue]
   generalize decode a = a
   generalize decode b = b
   generalize decode c = c
@@ -222,10 +221,10 @@ theorem inf_of_rounded {bits : Word} {exact : ℚ} {zeroNegative : Bool}
   rw [h, rounded, ite_eq_right nonzero, ite_eq_right overflow]
 
 /-- The results of the three operations on finite operands, before the overflow distinction. -/
-theorem decode_of_numbers {a b c : Word} {x y z : ℚ} (ha : number? a = some x)
+theorem decode_of_numbers (target : Target) {a b c : Word} {x y z : ℚ} (ha : number? a = some x)
     (hb : number? b = some y) (hc : number? c = some z) :
-    (∃ s, decode (add a b) = rounded (x + y) s) ∧ (∃ s, decode (mul a b) = rounded (x * y) s) ∧
-      ∃ s, decode (fma a b c) = rounded (x * y + z) s := by
+    (∃ s, decode (add target a b) = rounded (x + y) s) ∧ (∃ s, decode (mul target a b) = rounded (x * y) s) ∧
+      ∃ s, decode (fma target a b c) = rounded (x * y + z) s := by
   obtain ⟨p, _, da, rfl⟩ := number?_eq_some ha
   obtain ⟨q, _, db, rfl⟩ := number?_eq_some hb
   obtain ⟨r, _, dc, rfl⟩ := number?_eq_some hc
@@ -235,13 +234,13 @@ theorem decode_of_numbers {a b c : Word} {x y z : ℚ} (ha : number? a = some x)
   · rw [fma_expected, da, db, dc]; rfl
 
 theorem finite_results_expected : FiniteResultsExpected := by
-  intro a b c x y z ha hb hc
-  obtain ⟨⟨_, sum⟩, ⟨_, product⟩, ⟨_, fused⟩⟩ := decode_of_numbers ha hb hc
+  intro target a b c x y z ha hb hc
+  obtain ⟨⟨_, sum⟩, ⟨_, product⟩, ⟨_, fused⟩⟩ := decode_of_numbers target ha hb hc
   exact ⟨number?_of_rounded sum, number?_of_rounded product, number?_of_rounded fused⟩
 
 theorem overflow_expected : OverflowExpected := by
-  intro a b c x y z ha hb hc
-  obtain ⟨⟨_, sum⟩, ⟨_, product⟩, ⟨_, fused⟩⟩ := decode_of_numbers ha hb hc
+  intro target a b c x y z ha hb hc
+  obtain ⟨⟨_, sum⟩, ⟨_, product⟩, ⟨_, fused⟩⟩ := decode_of_numbers target ha hb hc
   exact ⟨inf_of_rounded sum, inf_of_rounded product, inf_of_rounded fused⟩
 
 /-! ### bf16 -/

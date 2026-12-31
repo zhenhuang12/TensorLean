@@ -177,16 +177,18 @@ def alignedSum (grouping : Grouping) (products : List (ℚ × ℤ)) (addend : �
       let coarse := max grid (leading - 31)
       floorTo coarse sum + if grouping ≠ .whole ∧ leading + 2 ≤ coarse then 0 else floorTo coarse addend
 
+/-- The number of a finite value. -/
+def Value.number? : Value → Option ℚ
+  | .finite negative magnitude => some (F32.signed negative magnitude)
+  | _ => none
+
 /-- One group of products added to `addend` with one rounding. An exact zero is positive. -/
 def alignedGroup (grouping : Grouping) (addend : Word) (products : List (Value × ℤ)) : Word :=
-  let finite? : Value → Option ℚ
-    | .finite negative magnitude => some (F32.signed negative magnitude)
-    | _ => none
-  match products.mapM fun product => (finite? product.1).map (·, product.2),
-    finite? (F32.decode addend) with
+  match products.mapM fun product => product.1.number?.map (·, product.2),
+    (F32.decode addend).number? with
   | some terms, some start => F32.ofExact (alignedSum grouping terms start) false
   | _, _ =>
-    ((products.map Prod.fst).filter fun value => (finite? value).isNone).foldl
+    ((products.map Prod.fst).filter fun value => value.number?.isNone).foldl
       (fun sum value => F32.addValue value (F32.decode sum)) addend
 
 /-- One group after the other in ascending order. -/

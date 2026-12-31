@@ -28,19 +28,19 @@ def FoldErrorExpected : Prop :=
       + n * (1 + stepRel) ^ n * stepAbs
 
 /-- The register of a loop `acc = fma(a k, b k, acc)`. -/
-def fmaLoop (a b : ℕ → Word) (init : Word) : ℕ → Word
+def fmaLoop (target : Target) (a b : ℕ → Word) (init : Word) : ℕ → Word
   | 0 => init
-  | k + 1 => F32.fma (a k) (b k) (fmaLoop a b init k)
+  | k + 1 => F32.fma target (a k) (b k) (fmaLoop target a b init k)
 
 /-- After `n` iterations without overflow the register holds the start plus the dot product,
 within the fold's bound for one binary32 rounding a step. -/
 def FmaLoopExpected : Prop :=
-  ∀ (n : ℕ) (a b : ℕ → Word) (init : Word) (x y : ℕ → ℚ) (start : ℚ),
+  ∀ (target : Target) (n : ℕ) (a b : ℕ → Word) (init : Word) (x y : ℕ → ℚ) (start : ℚ),
     F32.number? init = some start →
     (∀ k < n, F32.number? (a k) = some (x k) ∧ F32.number? (b k) = some (y k)) →
     F32.NoOverflow ((1 + unit32) ^ n * (|start| + ∑ k ∈ Finset.range n, |x k * y k|) +
       n * (1 + unit32) ^ n * eta32) →
-    ∃ r, F32.number? (fmaLoop a b init n) = some r ∧
+    ∃ r, F32.number? (fmaLoop target a b init n) = some r ∧
       |r - (start + ∑ k ∈ Finset.range n, x k * y k)| ≤
         ((1 + unit32) ^ n - 1) * (|start| + ∑ k ∈ Finset.range n, |x k * y k|) +
           n * (1 + unit32) ^ n * eta32
