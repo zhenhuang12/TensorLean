@@ -88,6 +88,21 @@ theorem wordPlaces_sound (wf : G.Wf) (small : s.preloaded ≤ 16) (entry : s.AtE
       exact congrArg l.memory.read (by omega)
   · cases h
 
+theorem halfOf_shift (wf : G.Wf) (id : Id) (lane : Fin 64) :
+    G.value env (halfOf G id) lane <<< 16 = G.value env id lane <<< 16 := by
+  unfold halfOf
+  split
+  · rename_i word old found
+    rw [Graph.value_of_get env wf found]
+    change _ = (NarrowLoad.value _ (G.value env word lane) (G.value env old lane)) <<< 16
+    generalize G.value env word lane = x
+    unfold NarrowLoad.value
+    simp
+    ext k inside
+    have low : k - 16 < 16 := by omega
+    simp [low, BitVec.getLsbD_eq_getElem (show k - 16 < 32 by omega)]
+  · rfl
+
 /-- A half of a word as an element. -/
 theorem factor_sound (wf : G.Wf) (small : s.preloaded ≤ 16) (entry : s.AtEntry l g env wave)
     (rows : Rows s l g) {log : Log (Option Wide)} (known : Known? (s.atoms l g) env G log) {id : Id}
@@ -117,7 +132,8 @@ theorem factor_sound (wf : G.Wf) (small : s.preloaded ≤ 16) (entry : s.AtEntry
     | false => rw [mask] at h; cases h
     | true =>
     rw [mask, Bool.cond_true] at h
-    have value : ∀ lane, G.value env id lane = G.value env word lane <<< 16 := fun lane => by
+    have value : ∀ lane, G.value env id lane = G.value env (halfOf G word) lane <<< 16 := fun lane => by
+      rw [halfOf_shift wf]
       rw [Graph.value_of_get env wf found]
       change BinOp.shl.eval (G.value env word lane) (G.value env bits lane) = _
       rw [const_value wf mask]

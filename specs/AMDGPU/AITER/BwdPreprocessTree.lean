@@ -41,6 +41,13 @@ def wordPlaces (G : Graph) (log : Log (Option Wide)) (id : Id) : Option Factor :
     else none
   | _ => none
 
+/-- A load of 16 bits gives the lower half of a word at the same address, and the word itself has the same
+lower half. -/
+def halfOf (G : Graph) (id : Id) : Id :=
+  match G.get id with
+  | some ⟨.lanes (.narrow { short := true, signed := false, place := .word }), [word, _]⟩ => word
+  | _ => id
+
 /-- A half of such a word, moved to the upper half of the register. -/
 def factor (G : Graph) (log : Log (Option Wide)) (id : Id) : Option Factor :=
   match G.get id with
@@ -49,7 +56,7 @@ def factor (G : Graph) (log : Log (Option Wide)) (id : Id) : Option Factor :=
       (s.wordPlaces G log word).map fun place => { place with skip := place.skip + 1 }
     else none
   | some ⟨.lanes (.bin .shl), [word, bits]⟩ =>
-    bif G.const? bits == some 16 then s.wordPlaces G log word else none
+    bif G.const? bits == some 16 then s.wordPlaces G log (halfOf G word) else none
   | _ => none
 
 /-- All factors of a graph. -/
