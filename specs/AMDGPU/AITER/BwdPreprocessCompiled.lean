@@ -1,4 +1,5 @@
 import AMDGPU.AITER.BwdPreprocessLaunch
+import AMDGPU.Reconstruct.Outcome
 
 /-!
 What a compiled `_bwd_preprocess` has to show of its own instructions, and the proof that this
@@ -22,6 +23,8 @@ structure Compiled (target : Target) (words descriptor : List Nat) (entries : Li
   executed : ∀ firmware, executed (Decode.program entries) words.length
     (capturedAbi.firstPc 0 firmware) = (before firmware ++ main).map (·.1)
   spaced : ∀ firmware, Instr.wellSpaced target ((before firmware ++ main).map (·.1)) = true
+  /-- The wait states hold between all instructions of the code, whatever path is taken. -/
+  unspaced : Instr.unspaced target (Decode.program entries) entries.length = []
   ends : ∀ firmware, ((before firmware ++ main).map (·.1)).getLast? = some .endpgm
   /-- Every memory operation is valid under the plan. -/
   memory : ∀ {grid : Grid} {a : Args} {start : Machine grid.Group 8} {kernarg : BitVec 64}
@@ -293,7 +296,8 @@ theorem result (pre : CapturedPre a grid kernarg start.global) (held : Held targ
   exact sameNumber_of_decode ((held.2 t).trans
     (congrArg _ (rowValue_active target a start.global t active)))
 
-/-- No fault, no race, progress, termination, final values and frame, for either firmware entry. -/
+/-- Wait states, no fault, no race, progress, termination, final values and frame, for either firmware
+entry. -/
 theorem Compiled.correct (compiled : Compiled target words descriptor entries main rowOf) :
     Correct target words descriptor capturedKernargs 8 256 := by
   refine ⟨entries, capturedAbi, compiled.decoded, compiled.abi, rfl, fun firmware => ?_⟩
@@ -301,15 +305,8 @@ theorem Compiled.correct (compiled : Compiled target words descriptor entries ma
   rw [compiled.executed firmware]
   refine ⟨compiled.ends firmware, compiled.spaced firmware, fun grid a kernarg start starts pre => ?_⟩
   haveI : Nonempty (Held target a start) := ⟨⟨rowValue target a start.global, fun _ => rfl⟩⟩
-  obtain ⟨bound, correct⟩ := Plan.choices_expected _ _ _ _ _ _ _ _ _ _
-    (fun _ _ _ => le_rfl) (choices compiled starts pre)
-  exact ⟨bound, { correct with
-    races := fun m reachable g i h j different x hx y hy space byte shared conflict =>
-      absurd rfl (correct.races m reachable g i h j different x hx y hy space byte shared
-        conflict).2.1.choose_spec
-    result := fun m reachable finished => by
-      obtain ⟨held, outcome, -⟩ := correct.result m reachable finished
-      have same : m.global = (plan held.1 rowOf a start).globalEnd := funext fun byte => outcome byte rfl
-      exact same ▸ result pre held }⟩
+  exact Machine.meets_plans_expected _ _ _ _ _ _ _ _ _ _ _ _ _
+    (fun _ out => by simp [Decode.program, List.getElem?_eq_none out]) compiled.unspaced (fun _ _ _ => le_rfl) (choices compiled starts pre)
+    (fun _ _ => rfl) (result pre)
 
 end AMDGPU.AITER.BwdPreprocess.Common

@@ -1,5 +1,6 @@
 import AMDGPU.Lowering.Contract.LoweredSpec
 import AMDGPU.Lowering.Contract.MemSpecSpec
+import AMDGPU.Reconstruct.Outcome
 
 namespace AMDGPU.Lowering.Contract
 
@@ -556,38 +557,15 @@ theorem read_cell_expected : ReadCellExpected := by
 
 /-! ### Verified programs -/
 
-/-- A run that cannot get stuck and cannot go on for ever ends. -/
-theorem finishes {Group : Type} [DecidableEq Group] {waves : ℕ} {program : Program}
-    {access : Access} {start : Machine Group waves} {shared : ℕ → Prop} {outcome : Memory → Prop}
-    {bound : ℕ} (correct : start.CorrectWith program access shared outcome bound) :
-    ∃ m, Machine.Reachable program start m ∧ m.Finished := by
-  by_contra never
-  have run : ∀ steps, ∃ run : ℕ → Machine Group waves, run 0 = start ∧
-      (∀ k < steps, (run k).Step program (run (k + 1))) ∧
-      Machine.Reachable program start (run steps) := by
-    intro steps
-    induction steps with
-    | zero => exact ⟨fun _ => start, rfl, by simp, .start⟩
-    | succ steps previous =>
-      obtain ⟨run, first, step, reached⟩ := previous
-      obtain ⟨next, taken⟩ := correct.progress _ reached fun done => never ⟨_, reached, done⟩
-      refine ⟨fun k => if k ≤ steps then run k else next, by simp [first], fun k inside => ?_, ?_⟩
-      · rcases Nat.lt_succ_iff_lt_or_eq.mp inside with earlier | rfl
-        · simpa [Nat.le_of_lt earlier, Nat.succ_le_of_lt earlier] using step k earlier
-        · simpa using taken
-      · simpa using reached.step taken
-  obtain ⟨run, first, step, -⟩ := run (bound + 1)
-  exact absurd (correct.terminates run (bound + 1) first step) (by omega)
-
 theorem verified_expected : VerifiedExpected := by
-  intro program entry verified L before n size launch firmware waves start starts
-  obtain ⟨bound, correct⟩ := verified.correct firmware L before launch waves start starts
-  refine ⟨finishes correct, fun m reached => ⟨?_, correct.no_fault m reached, fun done => ?_⟩⟩
-  · rintro ⟨g, i, h, j, different, a, ha, b, hb, space, byte, inside, conflict⟩
-    exact (correct.races m reached g i h j different a ha b hb space byte inside conflict).2.1
-  · obtain ⟨post, frame⟩ := correct.result m reached done
-    exact ⟨(post_expected L before _ n size).mp post,
-      (footprint_expected L before _ n size).2.2.2.mp frame⟩
+  intro target program entry verified L before n size launch firmware waves start starts
+  obtain ⟨spaced, finishes, states⟩ := Machine.meets_expected _ _ _ _ _ _ _ _
+    (verified.correct firmware L before launch waves start starts)
+  refine ⟨spaced, finishes, fun m reached => ?_⟩
+  obtain ⟨fine, race, result⟩ := states m reached
+  refine ⟨race fun _ => id, fine, fun done => ?_⟩
+  exact ⟨(post_expected L before m.global n size).mp (result done).1,
+    (footprint_expected L before m.global n size).2.2.2.mp (result done).2⟩
 
 /-- States of a program that ends at once: memory is untouched and each wave is about to end or has
 ended. -/
@@ -686,24 +664,35 @@ theorem empty_placed (binding : Binding) (L : Dispatch) (memory : Memory) (abi :
     Placed ℚ binding L memory ({} : Layout Unit Unit Unit) abi stateViews := by
   constructor <;> simp
 
+theorem empty_launch : emptyKernel.pre ℚ (oneGroup fun _ => 0) (launchMemory 8 fun _ => 0) := by
+  refine ⟨rfl, oneGroup_legal _ 8 (by decide), by simp [emptyKernel], oneGroup_kernarg _ 8,
+    ⟨(), (), (), ?_⟩, ?_⟩
+  · exact ⟨trivial, empty_lowered _ _ _ _⟩
+  · intro _ _ _ _ layout given
+    obtain rfl : ({} : Layout Unit Unit Unit) = layout := Option.some.inj given
+    exact empty_placed _ _ _ _ _
+
+/-- A wave that ends at once issues nothing else. -/
+theorem exit_spaced {Group : Type} [DecidableEq Group] {waves : ℕ} (target : Target)
+    (start : Machine Group waves) : start.Spaced target exitProgram := by
+  intro g i list m issued
+  have path := Machine.issued_path_expected _ _ _ _ _ _ _ _ issued
+  cases path with
+  | nil => rfl
+  | last fetch => cases fetch; rfl
+  | step fetch successor _ => cases fetch; exact absurd successor List.not_mem_nil
+
 theorem exit_program_expected : ExitProgramExpected := by
-  intro entry
+  intro target entry
   constructor
-  · refine ⟨fun _ => rfl, ?_, ?_⟩
-    · refine ⟨oneGroup fun _ => 0, launchMemory 8 fun _ => 0, rfl, oneGroup_legal _ 8 (by decide),
-        by simp [emptyKernel], oneGroup_kernarg _ 8, ⟨(), (), (), ?_⟩, ?_⟩
-      · exact ⟨trivial, empty_lowered _ _ _ _⟩
-      · intro _ _ _ _ layout given
-        obtain rfl : ({} : Layout Unit Unit Unit) = layout := Option.some.inj given
-        exact empty_placed _ _ _ _ _
-    · intro _ L before _ _ start starts
-      have correct := exit_correct (emptyKernel.access ℚ L before) (starts_ending starts)
-      refine ⟨_, correct.no_fault, fun m reached g i h j different a ha b hb space byte inside conflict =>
-        (correct.no_race m reached ⟨g, i, h, j, different, a, ha, b, hb, space, byte, inside,
-          conflict⟩).elim, correct.progress, correct.terminates, fun m reached done => ?_⟩
-      rw [correct.result m reached done]
-      refine ⟨fun _ _ _ _ => empty_lowered _ _ _ _, fun byte _ => ?_⟩
-      rw [starts.global]
+  · refine ⟨fun _ => rfl, ⟨_, _, empty_launch⟩, ?_⟩
+    · intro _ _ before _ _ start starts
+      refine Machine.meets_one_expected _ _ _ _ _ _ _
+        ⟨start.global, _, ⟨exit_spaced _ _, exit_correct _ (starts_ending starts)⟩, ?_, ?_⟩
+      · intro _ _ _ _
+        exact empty_lowered _ _ _ _
+      · intro byte _
+        rw [starts.global]
   · intro verified
     let before : Memory := fun byte => if byte = 8192 then 1 else launchMemory 24 copyArguments byte
     have kernarg : (oneGroup copyArguments).KernargIn copyKernel.abi before := by
@@ -714,16 +703,36 @@ theorem exit_program_expected : ExitProgramExpected := by
       exact held
     have launch := copy_launch before kernarg
     obtain ⟨start, starts⟩ := starts_exists copyKernel.abi .plain _ entry before launch.legal
-    obtain ⟨⟨m, reached, done⟩, right⟩ :=
-      verified_expected _ _ verified _ _ 4 (by decide) launch _ _ start starts
+    obtain ⟨-, ⟨m, reached, done⟩, right⟩ :=
+      verified_expected _ _ _ verified _ _ 4 (by decide) launch _ _ start starts
     have copied := ((right m reached).2.2 done).1 0 (by omega)
     have same := (exit_correct
       (copyKernel.access ℚ (oneGroup copyArguments) before) (starts_ending starts)).result m reached done
     rw [same, starts.global] at copied
     exact absurd copied (by decide)
 
+theorem unspaced_rejected : UnspacedRejected := by
+  intro target verified
+  obtain ⟨start, starts⟩ := starts_exists emptyKernel.abi .plain (oneGroup fun _ => 0) 0
+    (launchMemory 8 fun _ => 0) empty_launch.legal
+  obtain ⟨_, spaced, -⟩ := verified.correct .plain _ _ empty_launch _ start starts
+  let g : (oneGroup fun _ => 0).Group := (⟨0, by decide⟩, ⟨0, by decide⟩, ⟨0, by decide⟩)
+  let i : Fin (oneGroup fun _ => 0).waves := ⟨0, by decide⟩
+  have fresh := (starts.wave g i).fresh
+  have pc : (start.wave g i).pc = 0 := fresh.1
+  let program : Program := fun pc =>
+    [Instr.vop1 .mov 0 (.scalar (.lit 0)), .movDpp 1 0 .rowHalfMirror, .endpgm][pc]?.map (·, 1)
+  have first := Machine.Issued.issue (program := program) (start := start) (g := g) (i := i) (instr := .vop1 .mov 0 (.scalar (.lit 0))) (size := 1) .start
+    (by rw [pc]; rfl) ⟨_, .regs fresh.2.1 (by rw [pc]; rfl) rfl, rfl⟩
+  have second := first.issue (instr := .movDpp 1 0 .rowHalfMirror) (size := 1)
+    (by rw [Machine.setWave_self, pc]; rfl)
+    ⟨_, .regs (by rw [Machine.setWave_self]; exact fresh.2.1)
+      (by rw [Machine.setWave_self, pc]; rfl) rfl, rfl⟩
+  have wrong := spaced g i _ _ second
+  cases target <;> exact absurd wrong (by decide)
+
 theorem unsatisfiable_rejected : UnsatisfiableRejected := by
-  intro program entry verified
+  intro target program entry verified
   obtain ⟨L, before, launch⟩ := verified.satisfiable
   exact in_place_expected.2 L before launch
 

@@ -125,12 +125,14 @@ def ReadCellExpected : Prop :=
 
 /-! ### Verified programs -/
 
-/-- What a verified copy kernel gives for any interleaving of any launch on any firmware: no fault, no race, an end,
-and at every end the copy with all other bytes unchanged. -/
+/-- What a verified copy kernel gives for any interleaving of any launch on any firmware: the wait
+states of the target, no fault, no race, an end, and at every end the copy with all other bytes
+unchanged. -/
 def VerifiedExpected : Prop :=
-  ∀ (program : Program) (entry : ℕ), copyKernel.Verified ℚ program entry →
+  ∀ (target : Target) (program : Program) (entry : ℕ), copyKernel.Verified ℚ target program entry →
     ∀ (L : Dispatch) (before : Memory) (n : ℕ), copySize L = n → copyKernel.pre ℚ L before →
     ∀ firmware waves (start : Machine L.Group waves), L.Starts copyKernel.abi firmware entry before start →
+      (∀ g i list m, start.Issued program g i list m → Instr.wellSpaced target list = true) ∧
       (∃ m, Machine.Reachable program start m ∧ m.Finished) ∧
       ∀ m, Machine.Reachable program start m → ¬m.Race ∧
         (∀ g i, ¬(m.wave g i).Faulty program (copyKernel.access ℚ L before)) ∧
@@ -154,11 +156,18 @@ def emptyKernel : MemSpec where
 
 /-- Ending at once is right for a kernel with no result and wrong for the copy. -/
 def ExitProgramExpected : Prop :=
-  ∀ entry, emptyKernel.Verified ℚ exitProgram entry ∧ ¬copyKernel.Verified ℚ exitProgram entry
+  ∀ target entry, emptyKernel.Verified ℚ target exitProgram entry ∧
+    ¬copyKernel.Verified ℚ target exitProgram entry
+
+/-- A program that does right by memory but breaks a wait state is not verified: it is `exitProgram`
+after a DPP move that follows the write of its source at once. -/
+def UnspacedRejected : Prop :=
+  let list : List Instr := [.vop1 .mov 0 (.scalar (.lit 0)), .movDpp 1 0 .rowHalfMirror, .endpgm]
+  ∀ target, ¬emptyKernel.Verified ℚ target (fun pc => list[pc]?.map (·, 1)) 0
 
 /-- No program is verified against assumptions that no launch meets: here an update in place whose
 state is not declared. -/
 def UnsatisfiableRejected : Prop :=
-  ∀ program entry, ¬(incrementKernel {}).Verified ℚ program entry
+  ∀ target program entry, ¬(incrementKernel {}).Verified ℚ target program entry
 
 end AMDGPU.Lowering.Contract

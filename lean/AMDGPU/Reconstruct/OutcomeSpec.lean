@@ -6,8 +6,8 @@ The conclusion of a certificate for a specification that several final memories 
 
 `Correct` names one final memory. If memory decides which of several words remains, a certificate
 has to hold for each of them. `Meets` states the specification for every finished execution and
-includes the wait states, so a certificate can leave out neither. `Lowering.MemSpec.Verified` can
-use it with `post := fun after => S.post 𝕜 L before after ∧ S.frame 𝕜 L before after`.
+includes the wait states, so a certificate can leave out neither. `Lowering.MemSpec.Verified` uses
+it with `post := fun after => S.post 𝕜 L before after ∧ S.frame 𝕜 L before after`.
 -/
 
 namespace AMDGPU.Machine

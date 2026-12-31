@@ -1,6 +1,6 @@
 import AMDGPU.Frontend.Decode
 import AMDGPU.Lowering.Descriptor
-import AMDGPU.Reconstruct.Sound
+import AMDGPU.Reconstruct.OutcomeSpec
 import AMDGPU.Semantics.Float32NaN
 import AMDGPU.Semantics.WaitStates
 
@@ -230,8 +230,9 @@ def launchAbi (descriptor : List Nat) (shared : Nat) : Except String Abi :=
 
 /-- The code decodes, its arguments have the kernel's types, and for either firmware every launch
 that meets the preconditions is free of faults and races, always progresses, ends within a bound and
-leaves an expected memory whenever it ends. The executed instructions reach `s_endpgm` and keep all software wait
-states. The parameters are what `tools/amdgpu/verify.py` reads from the HSACO and its launch file. -/
+leaves an expected memory. No execution breaks a software wait state, and the instructions from the
+entry reach `s_endpgm`. The parameters are what `tools/amdgpu/verify.py` reads from the HSACO and its
+launch file. -/
 def Correct (target : Target) (words descriptor : List Nat) (kernargs : List (Nat × Nat))
     (num_warps shared : Nat) : Prop :=
   ∃ entries abi, Decode.code target words = .ok entries ∧ launchAbi descriptor shared = .ok abi ∧
@@ -240,8 +241,8 @@ def Correct (target : Target) (words descriptor : List Nat) (kernargs : List (Na
       path.getLast? = some .endpgm ∧ Instr.wellSpaced target path = true ∧
       ∀ (grid : Grid) (a : Args) (kernarg : BitVec 64) (start : Machine grid.Group num_warps),
         Starts abi firmware kernarg start → Pre kernargs a grid kernarg start.global →
-        ∃ bound, start.CorrectWith (Decode.program entries) (access shared a grid kernarg)
-          (fun _ => False) (IsResult target a grid start.global) bound
+        start.Meets target (Decode.program entries) (access shared a grid kernarg) (fun _ => False)
+          (IsResult target a grid start.global)
 
 /-- Some legal launch of whole buffers meets the preconditions and has an active row. -/
 def Satisfiable (descriptor : List Nat) (kernargs : List (Nat × Nat)) (num_warps shared : Nat) :

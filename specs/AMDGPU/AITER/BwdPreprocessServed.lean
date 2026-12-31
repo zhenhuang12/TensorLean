@@ -171,7 +171,7 @@ structure Reduces (tree : DotTree) : Prop where
   depth : tree.roundings ≤ 10
 
 /-- The code object serves the calls that select `variant` and meet `limit`: on either firmware every
-such launch has no fault and no race, always progresses, ends within a bound, and leaves `Delta` with
+such launch keeps the wait states, has no fault and no race, always progresses, ends within a bound, and leaves `Delta` with
 the reduced sums and every other byte as it was. The order of the reduction is the same for all
 launches. The wave count of the config is `num_warps`, and `shared` bytes of LDS are allocated. -/
 def Serves (limit : Launch → Prop) (variant : Variant) (config : Config) (target : Target)
@@ -185,8 +185,8 @@ def Serves (limit : Launch → Prop) (variant : Variant) (config : Config) (targ
       ∀ (l : Launch) (start : Machine (l.grid config.preBlock).Group num_warps),
         select l.call = some variant → l.Pre kernargs abi.kernargBytes → limit l →
         start.global = l.memory → Starts abi firmware l.kernarg start →
-        ∃ bound, start.CorrectWith (Decode.program entries) (l.access abi.kernargBytes shared)
-          (fun _ => False) (l.IsResult target tree) bound
+        start.Meets target (Decode.program entries) (l.access abi.kernargBytes shared)
+          (fun _ => False) (l.IsResult target tree)
 
 /-- **Served part.** The code object is one that a call with storages below 2 GB selects, for a config
 AITER uses, and it computes `Delta` for all those calls. -/

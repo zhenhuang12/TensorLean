@@ -2,6 +2,7 @@ import AMDGPU.AITER.BwdPreprocessLayout
 import AMDGPU.Lowering.Contract.Launch
 import AMDGPU.Lowering.Contract.LoweredSimp
 import AMDGPU.Reconstruct.Numerics.BwdPreprocessDot
+import AMDGPU.Reconstruct.Outcome
 
 /-! `Correct`, the statement about the machine code, implies the specification of the source. -/
 
@@ -764,9 +765,9 @@ theorem correct_suffices : CorrectSuffices := by
   have space : L.kernargBase + 80 ≤ 2 ^ 64 := pre.legal.addressable
   obtain ⟨bound, correct⟩ := (runs firmware).2.2 L.groups (argsOf L) _ start
     launched (global ▸ code_pre pre host places)
-  refine ⟨bound, correct_mono (small := access 256 (argsOf L) L.groups (BitVec.ofNat 64 L.kernargBase))
+  refine ⟨bound, correct.spaced, correct_mono (small := access 256 (argsOf L) L.groups (BitVec.ofNat 64 L.kernargBase))
     (large := (memSpec 𝕜).access 𝕜 L before) (fun final result => ?_) (readable_of held (by omega))
-    (writable_of held) le_rfl correct⟩
+    (writable_of held) le_rfl correct.correct⟩
   obtain ⟨values, unchanged⟩ := result
   rw [global] at values unchanged
   refine ⟨?_, fun byte outside => unchanged byte fun written => outside (writable_of held byte written)⟩

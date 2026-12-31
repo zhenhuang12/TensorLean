@@ -54,7 +54,7 @@ theorem _root_.AMDGPU.AITER.BwdPreprocess.shared_store_refutes : SharedStoreRefu
   obtain ⟨grid, a, kernarg, start, _, starts, pre, _, m, reachable, g, i, j, different, x, hx, y, hy,
     byte, storesX, storesY⟩ := shares .plain
   obtain ⟨_, right⟩ := (correct .plain).2.2 grid a kernarg start starts pre
-  exact (right.races m reachable g i g j (fun same => different (Prod.mk.inj same).2) x hx y hy .lds byte
+  exact (right.correct.races m reachable g i g j (fun same => different (Prod.mk.inj same).2) x hx y hy .lds byte
     (fun _ => rfl) ⟨(written_of_stores storesX).1, .inr (written_of_stores storesY).1,
       fun both => absurd both.1 (by simp [(written_of_stores storesX).2])⟩).2.1
 
