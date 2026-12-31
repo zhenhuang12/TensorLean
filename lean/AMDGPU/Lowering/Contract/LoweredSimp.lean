@@ -259,7 +259,7 @@ theorem expr_views_expected : ExprViewsExpected := by
 
 set_option maxHeartbeats 1000000 in
 theorem condition_views_expected : ConditionViewsExpected := by
-  intro r s z L memory a b holds word chosen third
+  intro 𝕜 _ _ r s z L memory a b holds word chosen third
   have wordOne : (0 ≤ (loadNat L.kernarg 0 8 : ℤ) + 1 * ((4 : ℕ) : ℤ) ∧
       loadInt memory ((loadNat L.kernarg 0 8 : ℤ) + 1 * ((4 : ℕ) : ℤ)).toNat .w32 true = z) ↔
         word 1 := by
@@ -279,7 +279,7 @@ theorem condition_views_expected : ConditionViewsExpected := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
     amd_lowered_simp [holds, conditionBinding, chosenView, nestedCondition]
   all_goals simp only [wordOne, wordTwo, thirdPlace, inside, chosen, third, a, b, pointerAt,
-    Rat.cast_id, Int.cast_ofNat, not_false_eq_true, true_implies, false_implies, true_and]
+    Int.cast_ofNat, not_false_eq_true, true_implies, false_implies, true_and]
   -- what is left are the cases of a condition that is itself conditional
   all_goals by_cases none : loadInt L.kernarg 16 .w32 true = 0
   all_goals simp [none, and_comm]
@@ -301,7 +301,7 @@ theorem compiled_real_expected : CompiledRealExpected := by
 
 theorem written_views_expected : WrittenViewsExpected := by
   intro L memory
-  refine ⟨fun n k x => ?_, fun x => ?_, fun bias => ?_⟩
+  refine ⟨fun {𝕜} _ _ n k x => ?_, fun x => ?_, fun bias => ?_⟩
   · amd_lowered_simp []
     refine forall_congr' fun i => ?_
     rw [show (loadNat L.kernarg 0 8 : ℤ) + (i : ℤ) * (k : ℤ) * ((4 : ℕ) : ℤ) =

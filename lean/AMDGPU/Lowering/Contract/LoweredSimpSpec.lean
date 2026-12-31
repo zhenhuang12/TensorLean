@@ -381,11 +381,11 @@ def nestedCondition : Layout.Expr := .ite (.var "a") (.var "b") (.lit 0)
 reals or of a real and an integer, a variable the kernel was compiled without, a condition that is
 itself conditional, and an element of an array that is missing or itself chosen. -/
 def ConditionViewsExpected : Prop :=
-  ∀ (r s : ℚ) (z : ℤ) (L : Dispatch) (memory : Memory),
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] (r s : ℚ) (z : ℤ) (L : Dispatch) (memory : Memory),
     let a := loadInt L.kernarg 16 .w32 true
     let b := loadInt L.kernarg 20 .w32 true
     let holds (condition : Layout.Expr) : Prop :=
-      lower (𝕜 := ℚ) (conditionBinding r s) L [chosenView condition] z memory
+      lower (𝕜 := 𝕜) (conditionBinding r s) L [chosenView condition] z memory
     let word (k : ℕ) : Prop := loadInt memory (loadNat L.kernarg 0 8 + 4 * k) .w32 true = z
     let chosen (p : Prop) : Prop := (p → word 1) ∧ (¬p → word 2)
     let third (array : ℕ) : ℤ := loadInt memory (loadNat L.kernarg array 8 + 12) .w32 true
@@ -393,9 +393,9 @@ def ConditionViewsExpected : Prop :=
     (holds (.var "mode") ↔ word 1) ∧ (holds (.var "empty") ↔ word 2) ∧
     (holds (.var "Q") ↔ chosen (pointerAt L 8 ≠ 0)) ∧
     (holds (.lt (.lit 0) (.var "Q")) ↔ chosen (0 < pointerAt L 8)) ∧
-    (holds (.lt (.var "r") (.var "s")) ↔ chosen (r < s)) ∧
-    (holds (.le (.var "r") (.lit 5)) ↔ chosen (r ≤ 5)) ∧
-    (holds (.lt (.lit 5) (.var "r")) ↔ chosen (5 < r)) ∧
+    (holds (.lt (.var "r") (.var "s")) ↔ chosen ((r : 𝕜) < s)) ∧
+    (holds (.le (.var "r") (.lit 5)) ↔ chosen ((r : 𝕜) ≤ 5)) ∧
+    (holds (.lt (.lit 5) (.var "r")) ↔ chosen (5 < (r : 𝕜))) ∧
     (holds (.var "missing") ↔ word 2) ∧ (holds (.lt (.var "missing") (.lit 1)) ↔ word 2) ∧
     (holds (.le (.lit 1) (.var "missing")) ↔ word 2) ∧
     (holds nestedCondition ↔ chosen (a ≠ 0 ∧ b ≠ 0)) ∧
@@ -433,8 +433,8 @@ def CompiledRealExpected : Prop :=
 optional output behind a pointer that a condition chooses. -/
 def WrittenViewsExpected : Prop :=
   ∀ (L : Dispatch) (memory : Memory),
-    (∀ (n k : ℕ) (x : Fin n → ℤ),
-      lower (𝕜 := ℚ) (Binding.ofVars [("X", .kernarg 0 (.pointer (.int .w32 true)))]) L
+    (∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] (n k : ℕ) (x : Fin n → ℤ),
+      lower (𝕜 := 𝕜) (Binding.ofVars [("X", .kernarg 0 (.pointer (.int .w32 true)))]) L
         [{ shape := .dim n fun _ => .scalar, tensor := (id : (Fin n → ℤ) → Fin n → ℤ)
            var := fun _ => .var "X"
            f_layout := some fun i => ((i : ℕ) : Layout.Expr) * (k : Layout.Expr) }] x memory ↔
