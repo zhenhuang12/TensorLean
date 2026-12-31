@@ -31,7 +31,8 @@ theorem Memory.writes_agree (target : Memory) (list : List (Nat × Word))
       · rfl
     obtain ⟨either, kept, covered⟩ :=
       ih (fun e he => agree e (by simp [he])) (memory.write entry.1 entry.2)
-    have unfold_writes : memory.writes (entry :: list) = (memory.write entry.1 entry.2).writes list := rfl
+    have unfold_writes : memory.writes (entry :: list) =
+        (memory.write entry.1 entry.2).writes list := rfl
     rw [unfold_writes]
     rw [single] at either kept
     by_cases inside : entry.1 ≤ byte ∧ byte < entry.1 + 4
@@ -154,7 +155,8 @@ theorem Next.moves {g i x y} (next : P.Next program access g i x y) :
       (by simp [Pending.reads])
   | vm active fetch clear effect valid | lgkm active fetch clear effect valid =>
     have move := Moves.memory (P := P) (access := access) (g := g) (i := i) active fetch clear effect
-      ⟨valid.allowed, valid.stores, fun atomic => absurd valid.plain atomic⟩ fun entry member k bound => .inl (valid.reads entry member k bound)
+      ⟨valid.allowed, valid.stores, fun atomic => absurd valid.plain atomic⟩
+      fun entry member k bound => .inl (valid.reads entry member k bound)
     rwa [push, Pending.regWrites_agree _ _ _ _ fun entry member k bound =>
       (valid.reads entry member k bound).2] at move
 
@@ -294,7 +296,8 @@ stores to it, or the wave's own store has landed. -/
 def Fixed (P : Plan Group waves) (g : Group) (i : Fin waves) (interval : Nat)
     (now : Space → Memory) (old : Space → Nat → BitVec 8 → Prop) (op : Pending) (space : Space)
     (byte : Nat) : Prop :=
-  P.Plain space byte ∧ ((P.Free g interval space byte ∧ P.target g interval space byte = P.view g interval space byte) ∨
+  P.Plain space byte ∧ ((P.Free g interval space byte ∧
+    P.target g interval space byte = P.view g interval space byte) ∨
   (op.cache = .vector ∧ P.Owned g i interval space byte ∧
     now space byte = P.target g interval space byte ∧
     ∀ value, old space byte value → value = P.target g interval space byte))
@@ -337,8 +340,8 @@ def left (path : Path Group waves) (n : Group → Fin waves → Nat) (m : Machin
   unlanded word (path.point g i (path.length g i)).issued (path.point g i (n g i)).issued
     (m.wave g i).outstanding
 
-structure Inv [Fintype Group] (P : Plan Group waves) (path : Path Group waves) (interval : Group → Nat)
-    (n : Group → Fin waves → Nat) (m : Machine Group waves) : Prop where
+structure Inv [Fintype Group] (P : Plan Group waves) (path : Path Group waves)
+    (interval : Group → Nat) (n : Group → Fin waves → Nat) (m : Machine Group waves) : Prop where
   wave : ∀ g i, WaveInv P path g i (interval g) (n g i) (m.memory g) (m.old g) (m.wave g i)
   global : ∀ byte, P.Plain .global byte →
     m.global byte = P.globalStart byte ∨ m.global byte = P.globalEnd byte
@@ -351,8 +354,8 @@ structure Inv [Fintype Group] (P : Plan Group waves) (path : Path Group waves) (
     (∑ g, ∑ i, left path n m word g i).foldl kind.eval (m.global.read word) =
       P.globalEnd.read word
 
-theorem Inv.value [Fintype Group] {interval n} {m : Machine Group waves} (inv : Inv P path interval n m)
-    (g : Group) (space : Space) (byte : Nat) (plain : P.Plain space byte) :
+theorem Inv.value [Fintype Group] {interval n} {m : Machine Group waves}
+    (inv : Inv P path interval n m) (g : Group) (space : Space) (byte : Nat) (plain : P.Plain space byte) :
     m.memory g space byte = P.view g (interval g) space byte ∨
       m.memory g space byte = P.target g (interval g) space byte :=
   match space with
@@ -756,7 +759,8 @@ theorem WaveInv.holds {g i interval n now old} {w : Wave}
     rw [done] at status
     rw [status.2] at member
     simp at member
-  have := (V.pointValid g i _ inv.bound).ops op ((subset_outstanding inv.vm inv.lgkm.sublist).subset member)
+  have := (V.pointValid g i _ inv.bound).ops op
+    ((subset_outstanding inv.vm inv.lgkm.sublist).subset member)
   rwa [inv.interval_eq alive] at this
 
 /-- Completing an outstanding operation keeps a wave at its point. -/
@@ -880,7 +884,8 @@ variable [DecidableEq Group]
 
 omit V in
 /-- Replacing one wave, whose memory and caches may have advanced. -/
-theorem Inv.replace [Fintype Group] {interval n} {m m' : Machine Group waves} (inv : Inv P path interval n m)
+theorem Inv.replace [Fintype Group] {interval n} {m m' : Machine Group waves}
+    (inv : Inv P path interval n m)
     (g : Group) (i : Fin waves) {w : Wave} {n' : Nat}
     (wave : m'.wave = Function.update m.wave g (Function.update (m.wave g) i w))
     (new : WaveInv P path g i (interval g) n' (m'.memory g) (m'.old g) w)
@@ -893,7 +898,8 @@ theorem Inv.replace [Fintype Group] {interval n} {m m' : Machine Group waves} (i
       (∑ h, ∑ j, left path (Function.update n g (Function.update (n g) i n')) m' word h j).foldl
         kind.eval (m'.global.read word) = P.globalEnd.read word) :
     Inv P path interval (Function.update n g (Function.update (n g) i n')) m' := by
-  have values : ∀ h space byte, P.Plain space byte → m'.memory h space byte = P.view h (interval h) space byte ∨
+  have values : ∀ h space byte, P.Plain space byte →
+      m'.memory h space byte = P.view h (interval h) space byte ∨
       m'.memory h space byte = P.target h (interval h) space byte := fun h space byte plain =>
     (value h space byte plain).elim (fun same => same ▸ inv.value h space byte plain) .inr
   refine ⟨fun h j => ?_, values g .global, fun h byte => values h .lds byte trivial,
@@ -937,7 +943,8 @@ theorem total_setWave_lt [Fintype Group] {n} {m m' : Machine Group waves} (g : G
 
 omit [DecidableEq Group] in
 /-- Every value a load may return on the bytes it reads is the planned one. -/
-theorem Inv.loads [Fintype Group] {interval n} {m : Machine Group waves} (inv : Inv P path interval n m)
+theorem Inv.loads [Fintype Group] {interval n} {m : Machine Group waves}
+    (inv : Inv P path interval n m)
     {g : Group} {i : Fin waves} {op : Pending} (member : op ∈ (m.wave g i).outstanding)
     {result : Completion} (allowed : m.Allows g op result) :
     ∀ entry ∈ op.reads, ∀ k < 4, ∀ word lane, result.views word lane (entry.2 + k) =
@@ -974,11 +981,13 @@ theorem Inv.loads [Fintype Group] {interval n} {m : Machine Group waves} (inv : 
   · exact early shared out found
 
 /-- Completing an operation keeps the invariant. -/
-theorem Inv.complete [Fintype Group] {interval n} {m : Machine Group waves} (inv : Inv P path interval n m)
+theorem Inv.complete [Fintype Group] {interval n} {m : Machine Group waves}
+    (inv : Inv P path interval n m)
     {g : Group} {i : Fin waves} {op : Pending} {rest : Wave} {before after : List Pending}
     {result : Completion} (ops : (m.wave g i).outstanding = before ++ op :: after)
     (rest_ops : rest.outstanding = before ++ after) (vm : rest.vm <:+ (m.wave g i).vm)
-    (lgkm : ∀ issued, Remains (m.wave g i).lgkm issued → Remains rest.lgkm issued) (allowed : m.Allows g op result)
+    (lgkm : ∀ issued, Remains (m.wave g i).lgkm issued → Remains rest.lgkm issued)
+    (allowed : m.Allows g op result)
     (regs : rest.regs = (m.wave g i).regs) (pc : rest.pc = (m.wave g i).pc)
     (status : rest.status = (m.wave g i).status) :
     ∃ n', Inv P path interval (Function.update n g (Function.update (n g) i n'))
@@ -1113,7 +1122,8 @@ theorem Inv.act [Fintype Group] {interval n} {m m' : Machine Group waves}
         simp only [left, Machine.setWave_other _ _ here, point]
     refine ⟨interval, _, inv.replace g i rfl new (fun _ _ _ _ => ⟨id, fun _ => .inl⟩)
       (fun _ _ _ _ => .inl rfl) (fun _ _ _ _ => .inl) (fun word kind aligned sum => by
-        simp only [parts]; exact inv.sum word kind aligned sum), total_setWave_lt g i rfl less, fun h j => ?_⟩
+        simp only [parts]; exact inv.sum word kind aligned sum),
+        total_setWave_lt g i rfl less, fun h j => ?_⟩
     rw [passed_setWave g i rfl]
     constructor
     · rintro ⟨⟩

@@ -6,7 +6,8 @@ import Mathlib.Algebra.Order.BigOperators.Group.Finset
 /-!
 A plan describes one program run wave by wave, each in program order with loads completing at
 once. It fixes the memory every barrier interval starts with and which wave owns each written
-byte. Waves may end early or be absent from the launch. Several waves may add to one word atomically. `Plan.Valid` lists the checks. `AMDGPU.Reconstruct.Schedule` proves that they determine
+byte. Waves may end early or be absent from the launch. Several waves may add to one word
+atomically. `Plan.Valid` lists the checks. `AMDGPU.Reconstruct.Schedule` proves that they determine
 every interleaved execution.
 -/
 

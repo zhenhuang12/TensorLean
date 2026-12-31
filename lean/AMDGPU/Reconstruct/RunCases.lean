@@ -142,7 +142,8 @@ def absent : Point := { regs, pc := 0, finished := true }
 
 theorem store_valid : plan.OpValid access () 0 0 store where
   allowed := by
-    refine ⟨by simp [store, Pending.reads], fun entry member => ?_, by simp [store, Pending.written, Pending.stores]⟩
+    refine ⟨by simp [store, Pending.reads], fun entry member => ?_,
+      by simp [store, Pending.written, Pending.stores]⟩
     obtain rfl := List.mem_singleton.mp member
     exact ⟨rfl, fun k bound => by simpa [access] using bound⟩
   reads := by simp [store, Pending.reads]
@@ -165,7 +166,8 @@ theorem load_reads : ∀ entry ∈ load.reads, entry = (.global, 0) := by decide
 theorem issue_load : plan.Next program access () 0 waited loaded :=
   .readback (size := 1) (queue := .vm) (op := load) rfl rfl (fun _ member => nomatch member) rfl
     ⟨fun entry member => by rw [load_reads entry member]; exact ⟨rfl, fun k bound => by
-        simpa [access] using bound⟩, by simp [load, Pending.written, Pending.stores], by simp [load, Pending.written, Pending.stores]⟩
+        simpa [access] using bound⟩, by simp [load, Pending.written, Pending.stores],
+        by simp [load, Pending.written, Pending.stores]⟩
     (fun _ => rfl) fun entry member k bound => by
       rw [load_reads entry member]
       refine .inr ⟨rfl, ite_eq_left (by simpa using bound), store, List.mem_singleton.mpr rfl,

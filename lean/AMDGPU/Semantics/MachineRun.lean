@@ -59,10 +59,11 @@ def Agent.Acts (program : Program) (m m' : Machine Group waves) : Agent Group wa
       m' = m.openBarrier g
 
 /-- The agent completes an operation of wave `i` with the property. -/
-def Agent.Completes (m : Machine Group waves) (g : Group) (i : Fin waves) (property : Pending → Prop) :
-    Agent Group waves → Prop
+def Agent.Completes (m : Machine Group waves) (g : Group) (i : Fin waves)
+    (property : Pending → Prop) : Agent Group waves → Prop
   | .vm h j => (h, j) = (g, i) ∧ ∃ op, (m.wave g i).vm.head? = some op ∧ property op
-  | .lgkm h j position => (h, j) = (g, i) ∧ ∃ op, (m.wave g i).lgkm[position]? = some op ∧ property op
+  | .lgkm h j position => (h, j) = (g, i) ∧
+      ∃ op, (m.wave g i).lgkm[position]? = some op ∧ property op
   | .issue .. | .barrier .. => False
 
 /-- No agent stays able to step from some point on without stepping after it. -/

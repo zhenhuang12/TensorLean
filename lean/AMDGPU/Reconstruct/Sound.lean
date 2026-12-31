@@ -112,7 +112,8 @@ theorem Inv.progress [Fintype Group] (V : P.Valid program access start path) {in
     | cons op rest => exact ⟨_, .completeVm g i hv (m.allows_coherent g op)⟩
     | nil =>
       cases hl : (m.wave g i).lgkm with
-      | cons op rest => exact ⟨_, .completeLgkm g i (before := []) hl (.inr (by simp)) (m.allows_coherent g op)⟩
+      | cons op rest =>
+        exact ⟨_, .completeLgkm g i (before := []) hl (.inr (by simp)) (m.allows_coherent g op)⟩
       | nil => simp [Wave.outstanding, hv, hl] at some
   simp only [Machine.Finished, not_forall] at unfinished
   obtain ⟨g, i, unfinished⟩ := unfinished

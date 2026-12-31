@@ -3,8 +3,8 @@ import AMDGPU.Semantics.MachineRun
 /-!
 Expected statements for the memory a correct launch touches. They cover the machine-level
 obligations of `Reconstruct/FootprintCert.lean` (`sgrid_footprint_and_frame_sound`) and
-`Reconstruct/GridBridge.lean` (`sgrid_finished_frame_tight`, `sgrid_post_and_frame_at_launch`). The binding of `readable` and
-`writable` to the tensors of a specification belongs to the lowering.
+`Reconstruct/GridBridge.lean` (`sgrid_finished_frame_tight`, `sgrid_post_and_frame_at_launch`).
+The binding of `readable` and `writable` to the tensors of a specification belongs to the lowering.
 -/
 
 namespace AMDGPU.Machine

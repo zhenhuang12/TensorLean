@@ -235,7 +235,8 @@ theorem _root_.AMDGPU.Memory.read_write (memory : Memory) (address : Nat) (value
 
 theorem lane_order_expected : LaneOrderExpected := by
   intro Group waves m g address a b
-  refine ⟨⟨fun _ _ => m.global, fun space => (Pending.store .global [(address, b), (address, a)]).written space⟩,
+  refine ⟨⟨fun _ _ => m.global,
+      fun space => (Pending.store .global [(address, b), (address, a)]).written space⟩,
     m.coherent g _, ⟨fun _ _ _ => .inl rfl, fun space => ?_⟩, m.allows_coherent g _, ?_, ?_⟩
   · cases space
     · exact List.Perm.swap ..
@@ -286,7 +287,8 @@ theorem no_stuck_expected : NoStuckExpected := by
     · cases queue : (m.wave g i).lgkm with
       | nil => rfl
       | cons op rest =>
-        exact absurd (.completeLgkm g i (before := []) queue (.inr (by simp)) (m.allows_coherent g op)) (stopped _)
+        exact absurd (.completeLgkm g i (before := []) queue (.inr (by simp))
+          (m.allows_coherent g op)) (stopped _)
   have halted : ∀ g i, (m.wave g i).status ≠ .running := by
     intro g i running
     cases fetch : program (m.wave g i).pc with

@@ -4,9 +4,10 @@ import AMDGPU.Semantics.Wave
 
 namespace AMDGPU.Memory
 
-theorem append_byte (three two one zero : BitVec 8) (k bit : Nat) (bound : k < 4) (inside : bit < 8) :
-    (three ++ two ++ one ++ zero).getLsbD (8 * k + bit) =
-      (if k = 0 then zero else if k = 1 then one else if k = 2 then two else three).getLsbD bit := by
+theorem append_byte (three two one zero : BitVec 8) (k bit : Nat) (bound : k < 4)
+    (inside : bit < 8) : (three ++ two ++ one ++ zero).getLsbD (8 * k + bit) =
+      (if k = 0 then zero else if k = 1 then one else if k = 2 then two else
+        three).getLsbD bit := by
   rw [BitVec.getLsbD_append, BitVec.getLsbD_append, BitVec.getLsbD_append]
   obtain rfl | rfl | rfl | rfl : k = 0 ∨ k = 1 ∨ k = 2 ∨ k = 3 := by omega
   · simp [inside]

@@ -4,7 +4,8 @@ import AMDGPU.Reconstruct.CertifiedSpec
 Expected statements for disproofs. A counterexample is a schedule of agents that `Machine.run?`
 computes from the launch on coherent memory, so it is an execution the hardware may take, and a
 violation in the state it ends in. They cover the machine-level obligations of
-`Reconstruct/Disproof.lean` (`runGroupTrace_sound`, `rd_writeRange_hit`, `rd_writeCells_lookup`). There is no counterpart of
+`Reconstruct/Disproof.lean` (`runGroupTrace_sound`, `rd_writeRange_hit`, `rd_writeCells_lookup`).
+There is no counterpart of
 `not_deadlockFree_and_not_terminates_of_stuck`, because `NoStuckExpected` in
 `AMDGPU.Semantics.MachineSpec` excludes stuck states for every program.
 -/

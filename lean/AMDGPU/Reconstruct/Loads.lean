@@ -45,14 +45,6 @@ theorem loaded_dst {op : Pending} {views} {write} (h : write ∈ op.loaded views
     simp only [sregs, vregs, List.mem_map, List.mem_range]
     exact ⟨entry.2, by simpa using this, rfl⟩
 
-theorem Disjoint.loaded_not_clash {a b : Pending} (h : a.Disjoint b) {views memory} {x y}
-    (hx : x ∈ a.loaded views) (hy : y ∈ b.regWrites memory) : ¬x.Clash y := by
-  have hx := loaded_dst hx
-  have hy := regWrites_dst hy
-  cases x <;> cases y <;> simp only [RegWrite.Clash, not_false_eq_true] at *
-  · rintro rfl; exact h.2 _ hx hy
-  · rintro rfl; exact h.1 _ hx hy
-
 theorem loaded_congr (op : Pending) (views : Nat → Fin 64 → Memory) (memory : Space → Memory)
     (h : ∀ entry ∈ op.reads, ∀ k < 4, ∀ word lane,
       views word lane (entry.2 + k) = memory entry.1 (entry.2 + k)) (r : Regs) :
@@ -146,11 +138,6 @@ theorem regWrites_global {op : Pending} (h : op.space = .global) {memory memory'
 theorem stores_eq_nil {op : Pending} {space} (h : op.space ≠ space) : op.stores space = [] := by
   cases op with
   | store target => exact ite_eq_right h
-  | _ => rfl
-
-theorem written_eq_nil {op : Pending} {space} (h : op.space ≠ space) : op.written space = [] := by
-  cases op with
-  | store target | rmw target => exact ite_eq_right h
   | _ => rfl
 
 /-- An operation that is not atomic writes what it stores. -/
