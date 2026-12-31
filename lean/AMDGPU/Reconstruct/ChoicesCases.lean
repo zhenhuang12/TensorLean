@@ -188,6 +188,11 @@ theorem valid (c : Fin 2) : (plan c).ValidWith cells program access start (path 
     | 0 => simp [path, point] at member
     | 1 | 2 => simp [path, point] at issued
     | 3 | 4 | 5 | 6 => exact absurd mixed.1 (by simp [path, point])
+  mixed_lands _ _ n less opens op member := by
+    have less : n < 7 := less
+    match n with
+    | 2 => simp [path, point, Point.carried] at member
+    | 0 | 1 | 3 | 4 | 5 | 6 => exact absurd rfl opens
 
 /-- Lane order decides which word remains. -/
 theorem family : Choices plan (fun _ => cells) path program access start where

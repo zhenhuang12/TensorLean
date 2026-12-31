@@ -36,6 +36,9 @@ structure Cells (Group : Type) (waves : Nat) where
   mixed : Group → Nat → Nat → Prop := fun _ _ _ => False
   /-- Whether waves issue flat operations. -/
   flats : Prop := False
+  /-- LDS bytes, by workgroup and barrier interval, whose owner may enter the interval with a load of
+  the earlier value outstanding. -/
+  handed : Group → Nat → Nat → Prop := fun _ _ _ => False
 
 namespace Cells
 
@@ -71,6 +74,10 @@ structure Point where
   /-- Operations issued since the last barrier. -/
   recent : List Pending := []
   finished : Bool := false
+
+/-- The LDS operations that no wait has covered. -/
+def Point.carried (x : Point) : List Pending :=
+  (x.vm ++ x.lgkm).filter fun op => op.space = .lds
 
 namespace Plan
 
@@ -147,6 +154,25 @@ def keptLgkm (limit : Option Nat) (ops : List Pending) : List Pending :=
   | none => ops
   | some count => keptAtMost count ops
 
+/-- An LDS operation that is outstanding when its wave passes the barrier at the end of `interval`.
+`outstanding` lists all operations of the wave that are. In the next interval
+
+* a byte it stores belongs to the wave and keeps the stored value, so no other wave can tell when
+  the store lands,
+* a byte it loads is written by nobody, or belongs to the wave, which stores to it only after a wait
+  has covered the load (`ValidWith.handed_loads`). -/
+structure Carries (C : Cells Group waves) (g : Group) (i : Fin waves) (interval : Nat)
+    (outstanding : List Pending) (op : Pending) : Prop where
+  stores : ∀ entry ∈ op.stores .lds, ∀ k < op.size,
+    P.Owned g i (interval + 1) .lds (entry.1 + k) ∧
+    P.target g (interval + 1) .lds (entry.1 + k) = wordByte entry.2 k
+  reads : ∀ entry ∈ op.reads, ∀ k < op.size,
+    (P.Free g (interval + 1) .lds (entry.2 + k) ∧
+      P.target g (interval + 1) .lds (entry.2 + k) = P.view g (interval + 1) .lds (entry.2 + k)) ∨
+    (P.Owned g i (interval + 1) .lds (entry.2 + k) ∧ C.handed g (interval + 1) (entry.2 + k) ∧
+      ¬C.mixed g (interval + 1) (entry.2 + k) ∧
+      ∀ store ∈ outstanding, ¬store.StoresAt .lds (entry.2 + k))
+
 /-- One instruction in program order. -/
 inductive Next (program : Program) (access : Access) (g : Group) (i : Fin waves) (x : Point) :
     Point → Prop where
@@ -204,6 +230,14 @@ inductive Next (program : Program) (access : Access) (g : Group) (i : Fin waves)
       (carried : ∀ op ∈ x.vm, op.space = .global) :
       Next program access g i x { x with
         pc := x.pc + size, interval := x.interval + 1, recent := [] }
+  /-- A barrier that LDS operations cross. They count as issued in the next interval, and nobody
+  writes a byte they load there. -/
+  | carry {instr size} (active : x.finished = false)
+      (fetch : program x.pc = some (instr, size))
+      (effect : instr.effect x.regs (x.pc + size) = .barrier)
+      (carried : ∀ op ∈ x.carried, P.Carries .none g i x.interval (x.vm ++ x.lgkm) op) :
+      Next program access g i x { x with
+        pc := x.pc + size, interval := x.interval + 1, recent := x.carried }
   | exit {instr size} (active : x.finished = false)
       (fetch : program x.pc = some (instr, size))
       (clear : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false)
@@ -253,6 +287,14 @@ inductive NextWith (C : Cells Group waves) (program : Program) (access : Access)
       (plain : op.isLate = false := by rfl)
       (counted : queue = .flat → C.flats := by nofun) :
       NextWith C program access g i x (P.push g x queue op (x.pc + size))
+  /-- A barrier that LDS operations cross, among them loads of bytes that the wave stores to in the
+  next interval. -/
+  | carry {instr size} (active : x.finished = false)
+      (fetch : program x.pc = some (instr, size))
+      (effect : instr.effect x.regs (x.pc + size) = .barrier)
+      (carried : ∀ op ∈ x.carried, P.Carries C g i x.interval (x.vm ++ x.lgkm) op) :
+      NextWith C program access g i x { x with
+        pc := x.pc + size, interval := x.interval + 1, recent := x.carried }
 
 /-- An operation in the list stores to this byte. -/
 def Covers (ops : List Pending) (space : Space) (byte : Nat) : Prop :=
@@ -351,6 +393,19 @@ structure ValidWith (C : Cells Group waves) (program : Program) (access : Access
       C.mixed g (path.point g i n).interval byte → op.StoresAt .lds byte →
         ∀ old ∈ (path.point g i n).recent, ¬old.StoresAt .lds byte := by
           exact fun _ _ _ _ _ _ _ mixed => mixed.elim
+  /-- A store that crosses a barrier writes no mixed byte before or after it. -/
+  mixed_lands : ∀ g i n, n < path.length g i →
+    (path.point g i (n + 1)).interval ≠ (path.point g i n).interval →
+    ∀ op ∈ (path.point g i n).carried, ∀ byte, op.StoresAt .lds byte →
+      ¬C.mixed g (path.point g i n).interval byte ∧
+        ¬C.mixed g ((path.point g i n).interval + 1) byte := by
+          exact fun _ _ _ _ _ _ _ _ _ => ⟨id, id⟩
+  /-- A wave stores to a byte it was handed when its loads of the byte have completed. -/
+  handed_loads : ∀ g i n, n < path.length g i → ∀ op,
+    (path.point g i (n + 1)).recent = op :: (path.point g i n).recent → ∀ byte,
+      C.handed g (path.point g i n).interval byte → op.StoresAt .lds byte →
+        ∀ old ∈ (path.point g i n).vm ++ (path.point g i n).lgkm, ¬old.ReadsAt .lds byte := by
+          exact fun _ _ _ _ _ _ _ handed => handed.elim
   /-- While a flat operation is outstanding, a wait on `LGKM_CNT` asks for zero on both counters. -/
   flat_waits : C.flats → ∀ g i n, n < path.length g i → ∀ instr size vm count,
     program (path.point g i n).pc = some (instr, size) →

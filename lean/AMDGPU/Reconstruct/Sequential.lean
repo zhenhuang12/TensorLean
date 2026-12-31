@@ -78,7 +78,7 @@ theorem read_unique_expected : ReadUniqueExpected := by
     · simp only [result, ite_eq_right same]; exact .inl rfl
   have chosen := inv.loads valid.toWith member allowed _ read k small 0 0
   have current : m.memory g op.space (address + k) =
-      P.target g (interval g) op.space (address + k) := by
+      P.seen g i (interval g) (path.point g i (n g i)).recent op.space (address + k) := by
     have := inv.loads valid.toWith member (m.allows_coherent g op) _ read k small 0 0
     cases op with
     | lanewise atomic => exact absurd rfl (together atomic)
