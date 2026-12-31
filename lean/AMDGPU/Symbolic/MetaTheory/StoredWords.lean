@@ -378,6 +378,35 @@ theorem tload_safe {target : AMDGPU.Target} {dst : VReg} {offset : Id} {delta : 
     rw [(all entry member).1]
     exact free _ _
 
+theorem bload_safe {target : AMDGPU.Target} {dst : VReg} {offset : Id} {delta : Nat}
+    (each : ∀ lane, ((G.value env offset lane).toNat + delta) % 8 = 0 ∧
+      (G.value env offset lane).toNat + delta + 8 ≤ access.ldsBytes)
+    (free : ∀ address size, stores.Unwritten g interval address size .lds) :
+    Event.Safe stores access g env G (.access interval (.bload target dst offset delta)) := by
+  have all : ∀ entry ∈ ((SymOp.bload target dst offset delta).denote env G).reads,
+      entry.1 = .lds ∧ entry.2 % 4 = 0 ∧ entry.2 + 4 ≤ access.ldsBytes := by
+    intro entry member
+    simp only [SymOp.denote, Pending.reads, List.mem_flatMap, List.mem_finRange, true_and,
+      Fin.getElem_fin, Vector.getElem_ofFn, List.mem_cons, List.not_mem_nil, or_false] at member
+    obtain ⟨lane, rfl | rfl⟩ := member
+    · exact ⟨rfl, by have := (each lane).1; dsimp only [Fin.eta]; omega,
+        by have := (each lane).2; dsimp only [Fin.eta]; omega⟩
+    · exact ⟨rfl, by have := (each lane).1; dsimp only [Fin.eta]; omega,
+        by have := (each lane).2; dsimp only [Fin.eta]; omega⟩
+  refine ⟨⟨?_, ?_, ?_⟩, ?_⟩
+  · intro entry member
+    obtain ⟨space, aligned, reads⟩ := all entry member
+    refine ⟨aligned, ?_⟩
+    rw [space]
+    exact reads
+  · intro entry member
+    cases member
+  · intro entry member
+    cases member
+  · intro entry member
+    rw [(all entry member).1]
+    exact free _ _
+
 end
 
 /-- The checked LDS events are safe in every wave. -/
@@ -412,6 +441,16 @@ theorem lds_event_safe {Group : Type} (launch : Launch Group waves) (wf : G.Wf) 
   · rename_i interval _ _ offset delta
     rw [Bool.and_eq_true, Bool.not_eq_true'] at ok
     refine tload_safe (fun lane => ?_) fun address size => unwritten_lds launch time spares g ok.1 _ _
+    have here := lanes ok.2 lane
+    split at here
+    · rename_i start place
+      rw [hold i lane offset start place]
+      rw [Bool.and_eq_true] at here
+      exact ⟨Nat.eq_of_beq_eq_true here.1, Nat.ble_eq.mp here.2⟩
+    · cases here
+  · rename_i interval _ _ offset delta
+    rw [Bool.and_eq_true, Bool.not_eq_true'] at ok
+    refine bload_safe (fun lane => ?_) fun address size => unwritten_lds launch time spares g ok.1 _ _
     have here := lanes ok.2 lane
     split at here
     · rename_i start place

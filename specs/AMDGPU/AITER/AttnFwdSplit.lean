@@ -18,7 +18,7 @@ launches in which every query sees a key.
 
 namespace AMDGPU.AITER.AttnFwd.Split
 
-open AMDGPU.Shared.Flash2
+open AMDGPU.Shared AMDGPU.Shared.Flash2 AMDGPU.Lowering
 open CUDA.flash_attention_2.src.csrc.flash_attn.src
 open flash_fwd_launch_template
 
@@ -53,6 +53,17 @@ launch in `NoKeys.Launch`. -/
 def InhabitedExpected : Prop :=
   (∃ input, (flash_fwd_kernel_spec (𝕜 := ℝ) 1 2 1 128 (fun _ => 130) fun _ => 77).Pre () input ∧ Served input) ∧
   ∃ input, (flash_fwd_kernel_spec (𝕜 := ℝ) 1 2 1 128 (fun _ => 130) fun _ => 0).Pre () input ∧ Exceeded input
+
+/-- The PTX Goals with `Is_even_MN = true` and no mask (`b211300add`, `sm100_7e0b7a03f1`, `sm100_ee82cff400`,
+`sm90_865a5c6c44`) have no launch in the second part: all problems have the `seqlen_k > 0` keys of the launch, and
+every query sees all of them. -/
+def FixedLengthExpected : Prop :=
+  ∀ (B Hk G D : ℕ) (seqlen_q seqlen_k : Fin B → ℕ) (layout),
+    (flash_fwd_kernel_spec (𝕜 := ℝ) B Hk G D seqlen_q seqlen_k).Layout = some layout →
+    ∀ (env : SourceEnv) (input), Launches layout env () input →
+      env.value "Is_even_MN" ≠ 0 → env.value "Is_local" = 0 → env.value "Is_causal" = 0 →
+        (∀ b, 0 < seqlen_k b ∧ (seqlen_k b : ℤ) = env.value "params.seqlen_k") ∧ Served input ∧ ¬Exceeded input ∧
+          ∀ (b : Fin B) (i : Fin (seqlen_q b)) j, Sees (input.problem b) i j
 
 def DomainExpected : Prop := PartsExpected ∧ EmptySequenceExpected ∧ InhabitedExpected
 

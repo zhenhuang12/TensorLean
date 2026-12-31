@@ -195,6 +195,30 @@ theorem laneBit_runs {r : Regs} {G : Graph} {low high : Id} (bound : ∀ id ∈ 
     h.congr fun lane => by
       simp only [Op.eval, uniform low (by simp) lane, uniform high (by simp) lane, laneMask]
 
+theorem bload_complete {S : SymRegs} {r : Regs} (h : S.Describes env r) {target : AMDGPU.Target} {dst : VReg}
+    {offset : Id} {delta : Nat} (bound : offset < S.graph.size) (view : View) :
+    ((SymOp.bload target dst offset delta).complete view S).1.Describes env (r.setAll
+      (((SymOp.bload target dst offset delta).denote env S.graph).writes (env.memory view))) ∧
+        S.graph.Le ((SymOp.bload target dst offset delta).complete view S).1.graph := by
+  have used : Denotes env S.graph offset (S.graph.value env offset) :=
+    ⟨bound, rfl⟩
+  have loaded : Runs env r S.graph (do
+      let all ← lit 1
+      let lower ← node (.readBytes target view.lds delta false) [offset]
+      let upper ← node (.readBytes target view.lds delta true) [offset]
+      pure [Write.v dst all lower, Write.v (dst + 1) all upper]) fun G' writes =>
+        List.Forall₂ (WriteIs env G') writes (((SymOp.bload target dst offset delta).denote env
+          S.graph).writes (env.memory view)) :=
+    .bind (lit_runs _) fun _ _ _ one => .bind (node1_runs (by known)) fun _ _ _ lower =>
+      .bind (node1_runs (by known)) fun _ _ _ upper => .pure fun G' _ => by
+        have all : Denotes env G' _ fun lane => flag Pending.allLanes[lane] :=
+          (one.mono (by extends)).congr fun lane => by simp [Pending.allLanes, flag]
+        exact .cons (.v all ((lower.mono (by extends)).congr fun _ => rfl))
+          (.cons (.v all ((upper.mono (by extends)).congr fun _ => rfl)) .nil)
+  have outcome := loaded S h (.refl _)
+  have written := applyAll_sound outcome.describes outcome.post
+  exact ⟨written.1, outcome.le.trans written.2⟩
+
 /-- Completing a symbolic operation does the register writes of the operation. -/
 theorem SymOp.complete_sound {S : SymRegs} {r : Regs} (h : S.Describes env r) {op : SymOp}
     {pending : Pending} (is : OpIs env S.graph op pending) (view : View) :
@@ -284,6 +308,7 @@ theorem SymOp.complete_sound {S : SymRegs} {r : Regs} (h : S.Describes env r) {o
     have outcome := loaded S h (.refl _)
     have written := applyAll_sound outcome.describes outcome.post
     exact ⟨written.1, outcome.le.trans written.2⟩
+  | bload target dst offset delta => exact bload_complete h (bound offset (by simp [SymOp.ids])) view
   | store => exact ⟨h, .refl _⟩
   | nstore => exact ⟨h, .refl _⟩
   | rmw => exact ⟨h, .refl _⟩
@@ -318,7 +343,7 @@ theorem OpIs.space {env : Env} {G : Graph} {op : SymOp} {pending : Pending}
   | nload _ _ _ _ address => cases address <;> first | rfl | cases global
   | nstore _ _ _ address => cases address <;> first | rfl | cases global
   | rmw _ _ _ address => cases address <;> first | rfl | cases global
-  | tload => cases global
+  | tload | bload => cases global
   | _ => rfl
 
 /-- No operation of a symbolic run loads into LDS, so its stores are known when it is issued. -/
@@ -334,7 +359,7 @@ theorem SymOp.placed_eq (env : Env) (G : Graph) (op : SymOp) (space : Space) :
 theorem SymOp.late_stores {env : Env} {G : Graph} {op : SymOp} (late : (op.denote env G).isLate = true)
     {space : Space} {byte : Nat} : ¬(op.denote env G).StoresAt space byte := by
   rintro ⟨entry, member, -⟩
-  cases op <;> first | exact absurd member List.not_mem_nil | cases late
+  cases op <;> first | (cases late; done) | exact absurd member List.not_mem_nil
 
 theorem OpIs.dest {env : Env} {G : Graph} {op : SymOp} {pending : Pending}
     (h : OpIs env G op pending) : DestIs env G op.dest pending := by
@@ -345,6 +370,11 @@ theorem OpIs.dest {env : Env} {G : Graph} {op : SymOp} {pending : Pending}
     cases global : op.isGlobal
     · exact ⟨h.bound, h.eq⟩
     · exact h.space global
+  case scratch =>
+    obtain ⟨_, _, rfl⟩ := h
+    cases op with
+    | deliver => exact fun _ => ⟨_, _, _, rfl⟩
+    | _ => exact nofun
   all_goals
     obtain ⟨_, _, rfl⟩ := h
     cases op <;>
@@ -364,6 +394,7 @@ theorem DestIs.mono {env : Env} {G G' : Graph} (le : G.Le G') {dest : Dest} {op 
     · exact ⟨fun id used => lt_of_lt_of_le (known.1 id used) le.size,
         (SymOp.denote_congr fun id used => le.value env id (known.1 id used)).trans known.2⟩
     · trivial
+  scratch := h.scratch
 
 theorem OpIs.load {env : Env} {G : Graph} {op : SymOp} {pending : Pending}
     (h : OpIs env G op pending) (load : op.isLoad = true) (space : Space) :
@@ -431,6 +462,55 @@ theorem clear {older : Bool} {dests : List Dest} {ops : List Pending}
         rw [is.vregs, is.sregs]
         cases kind : dest.vector <;> simpa [kind] using this
       · exact ih none.2 (List.mem_append_right _ member) member
+
+theorem forall₂_left {α β : Type} {R : α → β → Prop} {l : List α} {l' : List β} (h : List.Forall₂ R l l') {b : β}
+    (member : b ∈ l') : ∃ a ∈ l, R a b := by
+  induction h with
+  | nil => cases member
+  | cons first _ ih =>
+    rcases List.mem_cons.mp member with rfl | member
+    · exact ⟨_, List.mem_cons_self, first⟩
+    · obtain ⟨a, listed, related⟩ := ih member
+      exact ⟨a, List.mem_cons_of_mem _ listed, related⟩
+
+/-- If the run issues a scratch load, no outstanding operation of the vector queue keeps the machine from it. -/
+theorem unblocked {older : Bool} {dests : List Dest} {ops : List Pending} (h : Outstanding env G older dests ops)
+    {count dst slot : Nat} (none : dests.any (·.blocks (.scratchLoad count dst slot)) = false) :
+    ∀ op ∈ ops, op.blocks (.scratchLoad count dst slot) = false := by
+  have weaker {op : Pending} {instr : Instr} (none : op.hazard instr = false) : op.blocks instr = false := by
+    unfold Pending.blocks
+    split
+    · split
+      · rw [Pending.hazard, Bool.or_eq_false_iff] at none
+        rw [List.any_eq_false] at none ⊢
+        exact fun reg member reads => none.1 reg member (by
+          simp only [Instr.vregs, List.contains_iff_mem, List.mem_append] at reads ⊢
+          exact .inr reads)
+      · exact none
+    · exact none
+  obtain ⟨before, after, rfl, all, _, free⟩ := h
+  intro op member
+  rcases List.mem_append.mp member with member | member
+  · exact weaker (by simp [Pending.hazard, free op member])
+  · obtain ⟨dest, listed, is⟩ := forall₂_left all member
+    have none := List.any_eq_false.mp none dest listed
+    rw [Bool.not_eq_true, Dest.blocks] at none
+    cases kind : dest.scratch && (dst + count).ble scratchReg
+    · rw [kind, Bool.cond_false] at none
+      refine weaker ?_
+      rw [Dest.hazard_eq] at none
+      unfold Pending.hazard
+      rw [is.vregs, is.sregs]
+      cases vector : dest.vector <;> simpa [vector] using none
+    · rw [kind, Bool.cond_true] at none
+      rw [Bool.and_eq_true] at kind
+      obtain ⟨first, mask, values, rfl⟩ := is.scratch kind.1
+      have vector : dest.vector = true := by
+        cases vector : dest.vector
+        · exact absurd (is.scalar.mpr vector) (by simp [Pending.cache])
+        · rfl
+      rw [Pending.blocks, ite_eq_left (Nat.le_of_ble_eq_true kind.2), is.vregs, vector]
+      exact none
 
 theorem forall₂_drop {α β : Type} {R : α → β → Prop} : ∀ (n : Nat) {l : List α} {l' : List β},
     List.Forall₂ R l l' → List.Forall₂ R (l.drop n) (l'.drop n)
@@ -832,6 +912,11 @@ theorem issue_counted {p p' : SymPoint} {track readback : Bool} {S : SymRegs} {q
   · cases ok
   · split at ok <;> cases ok
 
+/-- A scratch load delivers registers of the private memory. -/
+theorem scratch_effect (count dst slot : Nat) (r : Regs) (next : Nat) :
+    (Instr.scratchLoad count dst slot).effect r next =
+      .memory .vm (.deliver dst r.exec ((List.range count).map (r.block (scratchReg + slot) count))) := rfl
+
 theorem issue_sound {env : Env} (memory : env.Matches P g) {p p' : SymPoint} {x : Point}
     (h : p.Describes env x) {track readback : Bool} {S : SymRegs} (describes : S.Describes env x.regs)
     (le : p.regs.graph.Le S.graph) {queue : Queue} {op : SymOp} {pending : Pending}
@@ -958,12 +1043,17 @@ theorem step_sound {env : Env} {code : Code} (of : code.Of program) (memory : en
   rename_i instr size fetched
   have fetch : program x.pc = some (instr, size) := by rw [h.pc]; exact of _ _ fetched
   have active : x.finished = false := h.finished.trans active
-  cases hazard : p.vm.any (·.hazard instr) || p.lgkm.any (·.hazard instr)
+  cases hazard : p.vm.any (·.blocks instr) || p.lgkm.any (·.hazard instr)
   case true => rw [hazard] at ok; cases ok
   rw [hazard, Bool.cond_false] at ok
   rw [Bool.or_eq_false_iff] at hazard
-  have clear : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false := fun op member =>
-    (List.mem_append.mp member).elim (h.vm.clear hazard.1 op) (h.lgkm.clear hazard.2 op)
+  have issues : (∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false) ∨ ∃ count dst slot,
+      instr = .scratchLoad count dst slot ∧ ∀ op ∈ x.vm, op.blocks instr = false := by
+    have other (none : p.vm.any (·.hazard instr) = false) : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false :=
+      fun op member => (List.mem_append.mp member).elim (h.vm.clear none op) (h.lgkm.clear hazard.2 op)
+    cases instr with
+    | scratchLoad count dst slot => exact .inr ⟨count, dst, slot, rfl, h.vm.unblocked hazard.1⟩
+    | _ => exact .inl (other hazard.1)
   have outcome := effect_sound (env := env) (r := x.regs) (G := p.regs.graph) instr (p.pc + size)
     p.regs h.regs (.refl _)
   have here := h.pc
@@ -978,6 +1068,10 @@ theorem step_sound {env : Env} {code : Code} (of : code.Of program) (memory : en
   generalize concrete : instr.effect x.regs after = effect at is
   rw [← next] at concrete
   have stores := h.stores_mono le
+  have clear (other : ∀ op, effect ≠ .memory .vm op) : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false :=
+    issues.resolve_right fun ⟨_, _, _, scratch, _⟩ => by
+      subst scratch
+      exact other _ (concrete.symm.trans (scratch_effect ..))
   cases is with
   | @regs writes list target pc checks effect writesAre jump inside eq =>
     dsimp only at ok
@@ -1003,7 +1097,8 @@ theorem step_sound {env : Env} {code : Code} (of : code.Of program) (memory : en
     have target := resolved.2.2 fun event member => holds event (List.mem_append_right _ member)
     have effect_eq := eq (openChecks_sound describes.wf inside fun event member =>
       holds event (List.mem_append_left _ member))
-    refine ⟨_, .regs active fetch clear (concrete.trans effect_eq), ?_, described _ target.symm⟩
+    refine ⟨_, .regs active fetch (clear (by rw [effect_eq]; exact nofun))
+      (concrete.trans effect_eq), ?_, described _ target.symm⟩
     rw [operations_congr applied.2 bound, operations_append, openChecks_operations, resolved.2.1]
     exact .none rfl rfl rfl
   | @memory queue op pending checks effect isOp inside eq =>
@@ -1027,6 +1122,11 @@ theorem step_sound {env : Env} {code : Code} (of : code.Of program) (memory : en
     have valid := done.2.2.2.2 (holds event (by simp))
     refine ⟨_, ?_, ?_, done.2.2.2.1⟩
     · rw [← next]
+      rcases issues with clear | ⟨count, dst, slot, rfl, older⟩
+      swap
+      · have found := (scratch_effect ..).symm.trans effect_eq
+        cases found
+        exact .reload active fetch older (h.lgkm.clear hazard.2) effect_eq
       cases valid with
       | access valid =>
         cases queue
@@ -1056,7 +1156,7 @@ theorem step_sound {env : Env} {code : Code} (of : code.Of program) (memory : en
         vm_global := fun op member => h.vm_global op (kept_subset vm _ op member)
         finished := h.finished, stores := stores }
     exact ⟨le, by simp [Bounded], ⟨_, described⟩, fun _ =>
-      ⟨_, .wait active fetch clear concrete, .none rfl rfl rfl, described⟩⟩
+      ⟨_, .wait active fetch (clear nofun) concrete, .none rfl rfl rfl, described⟩⟩
   | barrier =>
     cases ok
     have later : ∀ entry ∈ p.stores, (∀ id ∈ entry.2.ids, id < S.graph.size) ∧
@@ -1113,7 +1213,7 @@ theorem step_sound {env : Env} {code : Code} (of : code.Of program) (memory : en
         vm_global := fun op member => absurd member List.not_mem_nil
         finished := rfl, stores := stores }
     exact ⟨le, by simp [Bounded], ⟨_, described⟩, fun _ =>
-      ⟨_, .exit active fetch clear concrete, .none rfl rfl rfl, described⟩⟩
+      ⟨_, .exit active fetch (clear nofun) concrete, .none rfl rfl rfl, described⟩⟩
   | unsupported => cases ok
 
 end AMDGPU.Symbolic

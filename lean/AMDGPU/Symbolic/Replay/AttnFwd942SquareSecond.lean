@@ -83,9 +83,13 @@ def storing : List (Nat × XorStores) :=
     (384, 4, 2594), (386, 0, 2560), (386, 4, 2595), (388, 0, 2458), (388, 4, 2596)], 64⟩), (10, ⟨128, ⟨0, [1,
     2, 4, 8, 16, 64, 128]⟩, [(4231, 0, 4209)], 32⟩)]
 
-/-- In interval 10 lanes `l` and `l + 32` combine the same two numbers in a different order. The manual
-leaves open which NaN an operation returns, so their equality is a premise. -/
-def tables : LdsTables := xorTables places storing [10]
+/-- The partial maxima and sums that lanes `l` and `l + 32` combine in a different order. -/
+def numbers : List Id :=
+  [411, 1203, 1204, 1205, 2247, 3088, 3089, 4131]
+
+/-- In interval 10 lanes `l` and `l + 32` store the same word. Which NaN an operation returns is open in the
+manual, so their values agree if `numbers` are no NaN. -/
+def tables : LdsTables := xorTables places storing [10] numbers
 
 theorem wf : graph.Wf := Graph.check_sound (by kernel_rfl)
 
@@ -97,7 +101,7 @@ set_option maxHeartbeats 1000000 in
 theorem checked : tables.check graph result.2 = true := by kernel_rfl
 
 /-- Every access of LDS is aligned and in bounds, no access races with a store, and each stored word has the
-named writer, if the two lanes that store a word of interval 10 agree. -/
+named writer. In interval 10 this holds if `numbers` are no NaN. -/
 theorem lds_use : Contracts.LdsUseExpected .gfx942 words decisions tables :=
   .of_check decoded (code_eq ▸ ran) finished wf time checked
 
