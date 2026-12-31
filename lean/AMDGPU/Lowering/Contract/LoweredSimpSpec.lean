@@ -300,6 +300,7 @@ def ConditionViewsExpected : Prop :=
     (holds (.lt (.var "a") (.var "b")) ↔ chosen (a < b)) ∧
     (holds (.var "mode") ↔ word 1) ∧ (holds (.var "empty") ↔ word 2) ∧
     (holds (.var "Q") ↔ chosen (pointerAt L 8 ≠ 0)) ∧
+    (holds (.lt (.lit 0) (.var "Q")) ↔ chosen (0 < pointerAt L 8)) ∧
     (holds (.lt (.var "r") (.var "s")) ↔ chosen (r < s)) ∧
     (holds (.le (.var "r") (.lit 5)) ↔ chosen (r ≤ 5)) ∧
     (holds (.lt (.lit 5) (.var "r")) ↔ chosen (5 < r)) ∧
@@ -311,6 +312,30 @@ def ConditionViewsExpected : Prop :=
     (holds (.get (.var "missing") (.lit 0)) ↔ word 2) ∧
     (holds (.get (.ite (.var "a") (.var "Q") (.var "X")) (.lit 3)) ↔
       chosen ((a = 0 ∧ third 0 ≠ 0) ∨ (a ≠ 0 ∧ third 8 ≠ 0)))
+
+/-- A byte buffer read as another type, `as(P, e4m3)[3]`, holds an element of that type at a place
+that counts such elements. -/
+def CastViewsExpected : Prop :=
+  let bytes : Binding := .ofVars [("P", .kernarg 0 (.pointer (.int .w8 false)))]
+  (∀ entry ∈ [(Layout.ElemType.e4m3, FloatFormat.e4m3fn, 1), (.bf16, .bf16, 2), (.f32, .fp32, 4)],
+    ∀ (x : ℝ) (L : Dispatch) (memory : Memory),
+      lower (𝕜 := ℝ) bytes L [{ shape := .scalar, tensor := (id : ℝ → ℝ)
+                                var := .get (.as entry.1 (.var "P")) (.lit 3), f_layout := none }]
+        x memory ↔ HoldsReal memory entry.2.1 entry.2.2 (pointerAt L 0 + 3 * entry.2.2) x) ∧
+  ∀ entry ∈ [(Layout.ElemType.u8, Width.w8, false), (.u32, .w32, false), (.u64, .w64, false),
+      (.i32, .w32, true)],
+    ∀ (k : ℤ) (L : Dispatch) (memory : Memory),
+      lower (𝕜 := ℝ) bytes L [{ shape := .scalar, tensor := (id : ℤ → ℤ)
+                                var := .get (.as entry.1 (.var "P")) (.lit 2), f_layout := none }]
+        k memory ↔
+        loadInt memory (loadNat L.kernarg 0 8 + 2 * entry.2.1.bytes) entry.2.1 entry.2.2 = k
+
+/-- A real the kernel was compiled with is the specification's. -/
+def CompiledRealExpected : Prop :=
+  ∀ (r : ℚ) (x : ℝ) (L : Dispatch) (memory : Memory),
+    lower (𝕜 := ℝ) (Binding.ofVars [("r", .compileTimeReal r)]) L
+      [{ shape := .scalar, tensor := (id : ℝ → ℝ), var := .var "r", f_layout := none }] x memory ↔
+      (r : ℝ) = x
 
 /-- A conditional integer argument may stand for a real, to a tolerance. -/
 def ConditionalArgumentExpected : Prop :=
@@ -329,8 +354,8 @@ noncomputable def pointwiseOperations (n : ℕ) (c d : ℝ) :
   [(fun x => c * x, fun t => c * t), (fun x => x * c, fun t => t * c),
    (fun x => x / c, fun t => t / c), (fun x => x + c, fun t => t + c),
    (fun x => x - c, fun t => t - c),
-   (fun x => (c * (fun i => x i : Fin n → ℝ) : Fin n → ℝ), fun t => c * t),
-   (fun x => ((fun i => x i : Fin n → ℝ) / c : Fin n → ℝ), fun t => t / c),
+   (fun x => instScalarMulFun.hMul c x, fun t => c * t),
+   (fun x => instDivScalarFun.hDiv x c, fun t => t / c),
    (fun x => exp x, exp), (fun x => log x, log), (fun x => sqrt x, sqrt), (fun x => tanh x, tanh),
    (fun x => erf x, erf), (fun x => cos x, cos), (fun x => sin x, sin),
    (fun _ => (0.5 : Fin n → ℝ), fun _ => 0.5),

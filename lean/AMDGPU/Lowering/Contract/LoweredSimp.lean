@@ -88,8 +88,7 @@ theorem feature_views_expected : FeatureViewsExpected := by
   cases bias <;>
   · amd_lowered_simp [featureViews, featureBinding]
     simp only [stored_real, half, word, holds, pointer, stride, Nat.cast_ofNat, Nat.cast_one,
-      mul_one, reduceCtorEq, false_implies, implies_true, true_and, forall_eq',
-      Option.some.injEq]
+      mul_one, reduceCtorEq, false_implies, implies_true, true_and, forall_eq']
 
 theorem notation_views_expected : NotationViewsExpected := by
   rintro n views ⟨allocated, boxed, scale⟩ L memory listed holds pointer
@@ -133,8 +132,8 @@ theorem pointer_views_expected : PointerViewsExpected := by
     simp only [inTable, not_false_eq_true, true_implies, true_and]
     refine and_congr (forall_congr' fun i => ?_) (forall_congr' fun i => ?_)
     · simp only [pointerAt, Nat.cast_one, mul_one]
-      exact and_iff_right (by positivity)
-    · exact holdsReal_iff _ _ _ (by simp only [base, pointerAt]; push_cast; ring_nf) _
+      with_reducible exact and_iff_right (by positivity)
+    · with_reducible exact holdsReal_iff _ _ _ (by simp only [base, pointerAt]; push_cast; ring_nf) _
   · intro z
     amd_lowered_simp [pointerBinding]
     simp only [inTable, inFlags, false_implies, not_false_eq_true, true_implies, true_and]
@@ -145,9 +144,10 @@ theorem pointer_views_expected : PointerViewsExpected := by
     have table : (loadNat L.kernarg 8 8 : ℤ) + 2 * ((8 : ℕ) : ℤ) = pointerAt L 8 + 16 := by
       simp only [pointerAt]; norm_num
     rw [table]
-    exact and_congr
-      (imp_congr chosen (holdsReal_iff _ _ _ (by simp only [base]; norm_num) _))
-      (imp_congr (not_congr chosen) (holdsReal_iff _ _ _ (by simp only [base]; norm_num) _))
+    with_reducible
+      refine and_congr (imp_congr chosen ?_) (imp_congr (not_congr chosen) ?_)
+    · with_reducible exact holdsReal_iff _ _ _ (by simp only [base]; norm_num) _
+    · with_reducible exact holdsReal_iff _ _ _ (by simp only [base]; norm_num) _
 
 theorem expr_views_expected : ExprViewsExpected := by
   intro n views input L memory listed stride shift entry
@@ -161,7 +161,7 @@ theorem expr_views_expected : ExprViewsExpected := by
   by_cases nonneg : 0 ≤ shift
   · have inside : ¬pointerAt L 16 + 4 * shift < 0 := by simp only [pointerAt]; omega
     simp only [inside, not_false_eq_true, true_implies, true_and]
-    refine and_congr_right fun _ => holdsReal_iff _ _ _ ?_ _
+    with_reducible refine and_congr_right fun _ => holdsReal_iff _ _ _ ?_ _
     simp only [pointerAt, stride, shift, entry]
     push_cast
     ring
@@ -186,13 +186,27 @@ theorem condition_views_expected : ConditionViewsExpected := by
       ((loadNat L.kernarg array 8 : ℤ) + 3 * ((4 : ℕ) : ℤ)).toNat = loadNat L.kernarg array 8 + 12 := by
     omega
   have inside (array : ℕ) : ¬(loadNat L.kernarg array 8 : ℤ) + 3 * ((4 : ℕ) : ℤ) < 0 := by omega
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
     amd_lowered_simp [holds, conditionBinding, chosenView, nestedCondition]
   all_goals simp only [wordOne, wordTwo, thirdPlace, inside, chosen, third, a, b, pointerAt,
     Rat.cast_id, Int.cast_ofNat, not_false_eq_true, true_implies, false_implies, true_and]
   -- what is left are the cases of a condition that is itself conditional
   all_goals by_cases none : loadInt L.kernarg 16 .w32 true = 0
   all_goals simp [none, and_comm]
+
+theorem cast_views_expected : CastViewsExpected := by
+  refine ⟨?_, ?_⟩ <;> simp only [List.forall_mem_cons, List.not_mem_nil, false_implies,
+    implies_true, and_true]
+  · refine ⟨?_, ?_, ?_⟩ <;> intro x L memory <;> amd_lowered_simp [] <;>
+      with_reducible exact holdsReal_iff _ _ _ (by simp only [pointerAt]) _
+  · have place (base bytes : ℕ) : ((base : ℤ) + 2 * (bytes : ℤ)).toNat = base + 2 * bytes := by omega
+    refine ⟨?_, ?_, ?_, ?_⟩ <;> intro k L memory <;> amd_lowered_simp [] <;> rw [place] <;>
+      with_reducible refine and_iff_right ?_ <;> positivity
+
+theorem compiled_real_expected : CompiledRealExpected := by
+  intro r x L memory
+  amd_lowered_simp []
+  rw [ExtReal.ofReal_injective.eq_iff]
 
 theorem conditional_argument_expected : ConditionalArgumentExpected := by
   intro x p q L memory
