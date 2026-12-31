@@ -1,0 +1,90 @@
+import AMDGPU.Symbolic.Meaning.Grids
+
+/-!
+The plan that a symbolic run determines. Every wave follows the same run, and the plan's memory consists of
+what the listed stores leave. LDS of a barrier interval depends on the loads of the intervals before, so it
+is defined interval by interval. `MetaTheory.StoredRuns` proves the plan valid.
+-/
+
+namespace AMDGPU.Symbolic
+
+/-- The operation reads no LDS after `interval` and no memory of the program end. -/
+def Op.settledBy (interval : Nat) : Op → Bool
+  | .readLds read _ | .readTransposed _ read _ _ => read.ble interval
+  | .readGlobal final _ | .readBuffer final _ => !final
+  | _ => true
+
+/-- The first `size` nodes read no LDS after `interval`. -/
+def Graph.settledBy (G : Graph) (interval size : Nat) : Bool :=
+  (List.range size).all fun id => (G.get id).all fun node => node.op.settledBy interval
+
+/-- Every event is a plain access, a check or a decision, and what an operation of an interval uses is among
+the first `bounds[interval]` nodes, which are settled by it. -/
+def timely (G : Graph) (bounds : List Nat) (events : List Event) : Bool :=
+  bounds.zipIdx.all (fun entry => entry.1.ble G.size && G.settledBy entry.2 entry.1) &&
+    events.all fun
+      | .access interval op => (bounds[interval]?).any fun bound => op.ids.all (·.blt bound)
+      | .check _ | .decided .. => true
+      | .update .. | .readback .. => false
+
+/-- What an operation of `ops` stores to LDS in an interval. -/
+def ldsStoresIn (ops : List (Nat × Pending)) (interval : Nat) : List Stored :=
+  ops.flatMap fun entry => if entry.1 = interval then entriesOf entry.2 .lds else []
+
+def globalStoresIn (ops : List (Nat × Pending)) : List Stored :=
+  ops.flatMap fun entry => entriesOf entry.2 .global
+
+/-- A wave at launch, with LDS given for every interval. -/
+def waveEnv (global : Memory) (regs : Regs) (lds : Nat → Memory) : Env where
+  regs
+  param _ := 0
+  laneParam _ _ := 0
+  global
+  final := global
+  lds
+  start := 0
+
+variable {Group : Type} {waves : Nat}
+
+/-- LDS of a workgroup at the start of each interval up to the given one, from its waves' stores. -/
+noncomputable def ldsHistory (global : Memory) (G : Graph) (events : List Event) (regs : Fin waves → Regs)
+    (first : Memory) : Nat → Nat → Memory
+  | 0 => fun _ => first
+  | interval + 1 =>
+    let before := ldsHistory global G events regs first interval
+    fun k => if k ≤ interval then before k else
+      landed (fun i => ldsStoresIn (operations (waveEnv global (regs i) before) G events) interval)
+        (before interval)
+
+/-- LDS at the start of an interval. -/
+noncomputable def ldsAt (global : Memory) (G : Graph) (events : List Event) (regs : Fin waves → Regs)
+    (first : Memory) (interval : Nat) : Memory :=
+  ldsHistory global G events regs first interval interval
+
+/-- The environment in which the run describes a wave. -/
+noncomputable def storedEnv (start : Machine Group waves) (G : Graph) (events : List Event) (g : Group)
+    (i : Fin waves) : Env :=
+  waveEnv start.global (start.wave g i).regs
+    (ldsAt start.global G events (fun j => (start.wave g j).regs) (start.lds g))
+
+noncomputable def runStores (start : Machine Group waves) (G : Graph) (events : List Event) :
+    Stores Group waves where
+  global w := globalStoresIn (operations (storedEnv start G events w.1 w.2) G events)
+  lds g interval i := ldsStoresIn (operations (storedEnv start G events g i) G events) interval
+
+/-- What is left to prove of an event. The stores of the run are part of the plan by definition. -/
+def Event.Safe (stores : Stores Group waves) (access : Access) (g : Group) (env : Env) (G : Graph) :
+    Event → Prop
+  | .access interval op => (op.denote env G).Allowed access ∧
+      ∀ entry ∈ (op.denote env G).reads, stores.Unwritten g interval entry.2 (op.denote env G).size entry.1
+  | .check required => required.Holds env G
+  | .decided condition taken => (G.value env condition 0 != 0) = taken
+  | _ => False
+
+/-- Every wave is present and starts at `pc` with the known scalar registers. -/
+structure AllLaunched (start : Machine Group waves) (pc : Nat) (known : List (SReg × Word)) : Prop where
+  wave : ∀ g i, start.wave g i = { regs := (start.wave g i).regs, pc := pc } ∧
+    ∀ entry ∈ known, (start.wave g i).regs.sgpr entry.1 = entry.2
+  stale : ∀ cache g byte value, ¬start.stale cache g byte value
+
+end AMDGPU.Symbolic

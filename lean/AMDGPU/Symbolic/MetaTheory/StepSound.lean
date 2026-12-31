@@ -1488,15 +1488,23 @@ theorem scratchLoad_effect (count : Nat) (dst : VReg) (slot : Nat) (next : Nat) 
 
 theorem scratchStore_effect (count : Nat) (src : VReg) (slot : Nat) (next : Nat) :
     EffectSound env r G (.scratchStore count src slot) next := by
-  refine .bind active_runs fun _ mask _ hm => .bind (each_runs
-    (post := fun k G' write => WriteIs env G' write
-      (.v (scratchReg + slot + k) r.exec (r.block src count k)))
-    (fun _ _ _ _ le h => h.mono le) fun k member _ _ =>
-      .bind (readV_runs _) fun _ _ _ h => .pure fun _ _ => .v (by known)
-        ((h.mono (by extends)).congr fun lane => by
-          rw [Regs.block, ite_eq_left (List.mem_range.mp member)])) fun _ writes _ h =>
-    .pure fun G' le => .writes (List.forall₂_map_right_iff.mpr
-      (List.Forall₂.flip (h.imp fun _ _ w => w.mono le))) .pc
+  refine .bind execMask_runs fun _ mask _ h => ?_
+  obtain ⟨low, high⟩ := h
+  refine .bind (readVs_runs _) fun _ values _ hv => .pure fun G' le => .issues ?_
+  have exec : ExecIs env r G' mask.1 mask.2 := ⟨low.mono (by extends), high.mono (by extends)⟩
+  have hv := hv.imp fun _ _ h => h.mono le
+  refine ⟨?_, exec.uniform, ?_⟩
+  · simp only [SymOp.ids, List.mem_cons, forall_eq_or_imp]
+    exact ⟨exec.low.bound, exec.high.bound, forall₂_right hv fun _ _ h => h.bound⟩
+  · simp only [SymOp.denote, exec.mask]
+    refine congrArg (Pending.deliver (scratchReg + slot) r.exec) ?_
+    have values_eq : values.map (fun id => Vector.ofFn (G'.value env id)) =
+        (Instr.block src count).map r.vgpr :=
+      map_of_forall₂ (fun reg id h => by
+        rw [h.eq]; exact Vector.ext fun n lt => by simp) hv
+    rw [values_eq, Instr.block, List.map_map]
+    refine List.map_congr_left fun k member => ?_
+    simp only [Function.comp_apply, Regs.block, ite_eq_left (List.mem_range.mp member)]
 
 theorem smovSharedBase_effect (target : Target) (dst : SReg) (next : Nat) :
     EffectSound env r G (.smovSharedBase target dst) next := by
