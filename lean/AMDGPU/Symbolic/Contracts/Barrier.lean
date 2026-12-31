@@ -1,4 +1,5 @@
 import AMDGPU.Symbolic.Contracts.BarrierSpec
+import AMDGPU.Symbolic.MetaTheory.GridSoundVal
 
 /-! Proofs of `BarrierSpec`. -/
 
@@ -28,9 +29,22 @@ theorem barrier_passed_expected : BarrierPassedExpected := by
       Instr.vwrites, Instr.vreads, Instr.swrites, Instr.soperands, Instr.smasks]
   have same : effect .barrier (p.pc + size) p.regs = (p.regs, .barrier) := rfl
   simp only [step, force_eq, fetch, quiet, same, Bool.or_false, Bool.cond_false]
-  cases p.lgkm <;> cases p.olderLgkm <;> simp
+  generalize p.lgkm.filterMap (·.known) = ops
+  generalize (p.olderLgkm || p.lgkm.any (·.isForgotten)) = older
+  cases ops <;> cases older <;> simp
 
-theorem unwaited_expected : UnwaitedExpected := fun _ _ _ _ _ _ _ _ _ holds => holds
+theorem lds_kept_expected : LdsKeptExpected := by
+  intro op
+  cases op <;> simp only [SymOp.dest, Bool.cond_eq_ite]
+
+theorem unwaited_expected : UnwaitedExpected := by
+  intro _ _ P access g i env G pc interval older ops
+  refine and_congr_right fun _ => forall₂_congr fun op _ => ⟨fun h => ⟨h.stores, fun entry member k lt => ?_⟩,
+    fun h => ⟨h.1, fun entry member k lt => .inl (h.2 entry member k lt)⟩⟩
+  exact (h.reads entry member k lt).elim id fun handed => handed.2.1.elim
+
+theorem load_crosses_expected : LoadCrossesExpected := fun _ _ _ _ _ _ _ _ _ _ reads load =>
+  Stores.carries reads load
 
 theorem barrier_runs_expected : BarrierRunsExpected := by
   intro target

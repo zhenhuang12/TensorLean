@@ -22,13 +22,15 @@ def fresh (pc : Nat) : SymPoint := { regs := .launch [], pc }
 evaluate_def enter := run code [893] 10000 [false, false, false] (fresh 64)
 evaluate_def again₁ := run code [893, 2666] 10000 [true] (fresh 893)
 evaluate_def exit₁ := run code [893, 2666] 10000 [false] (fresh 893)
-evaluate_def entry₁ := (.ok { enter.1 with regs := .launch [], interval := 0 } : Except Unit SymPoint)
+evaluate_def entry₁ := (.ok { enter.1 with
+    regs := .launch [], interval := 0, lgkm := enter.1.lgkm.map (·.forget) } : Except Unit SymPoint)
 evaluate_def firstAgain₁ := run code [893, 2666] 10000 [true] entry₁
 evaluate_def firstExit₁ := run code [893, 2666] 10000 [false] entry₁
 evaluate_def between := run code [3830] 10000 [false, false, false] (fresh 2666)
 evaluate_def again₂ := run code [3830, 4750] 10000 [true] (fresh 3830)
 evaluate_def exit₂ := run code [3830, 4750] 10000 [false] (fresh 3830)
-evaluate_def entry₂ := (.ok { between.1 with regs := .launch [], interval := 0 } : Except Unit SymPoint)
+evaluate_def entry₂ := (.ok { between.1 with
+    regs := .launch [], interval := 0, lgkm := between.1.lgkm.map (·.forget) } : Except Unit SymPoint)
 evaluate_def firstAgain₂ := run code [3830, 4750] 10000 [true] entry₂
 evaluate_def firstExit₂ := run code [3830, 4750] 10000 [false] entry₂
 evaluate_def leave := run code [] 10000 [] (fresh 4750)

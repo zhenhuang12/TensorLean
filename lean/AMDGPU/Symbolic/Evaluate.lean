@@ -84,6 +84,7 @@ deriving instance ToExpr for Graph
 deriving instance ToExpr for SymRegs
 deriving instance ToExpr for Address
 deriving instance ToExpr for SymOp
+deriving instance ToExpr for LdsUse
 deriving instance ToExpr for Dest
 deriving instance ToExpr for Check
 deriving instance ToExpr for SymPoint
