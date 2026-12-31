@@ -32,7 +32,7 @@ theorem gather_spec (correct : Correct log env G) (start : env.start = 0) {inter
       List.map_eq_nil_iff.mp (isGlobal_touches h).writes
     rw [operations_eq]
     cases event with
-    | check | decided =>
+    | check | decided | unwaited =>
       obtain ⟨writes, reads⟩ := gather_spec correct start others found
       rw [operations_eq] at writes
       exact ⟨writes, fun op member => reads op (by simpa using member)⟩
@@ -370,7 +370,7 @@ theorem check_expected : CheckExpected := by
       have now := eq_of_beq now
       exfalso
       cases event with
-      | check | decided => cases eq
+      | check | decided | unwaited => cases eq
       | access t' op | update t' op | readback t' op stores =>
         cases eq
         simp only [Footprint.early, Bool.and_eq_true, Nat.ble_eq] at ok
@@ -414,7 +414,7 @@ theorem check_expected : CheckExpected := by
       intro all
       exact open_ (List.all_eq_true.mp all _ (List.mem_map_of_mem (List.mem_ofFn.mpr ⟨i, rfl⟩)))
     cases event with
-    | update | readback => cases done
+    | update | readback | unwaited => cases done
     | check required => exact closed_check (correct g i runs) bounds done
     | decided condition taken =>
       exact closed_decided (correct g i runs) (bounds condition (List.mem_singleton.mpr rfl)) done

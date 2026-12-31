@@ -204,7 +204,7 @@ theorem operation_agree {G : Graph} (wf : G.Wf) {intervals : Nat} {event : Event
     (covers : ∀ entry, operation env G event = some entry → entry.1 < count) :
     operation env G event = operation env' G event := by
   cases event with
-  | check | decided => rfl
+  | check | decided | unwaited => rfl
   | access interval op | update interval op =>
     have less := covers _ rfl
     dsimp only at less
