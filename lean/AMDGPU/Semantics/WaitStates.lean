@@ -60,12 +60,13 @@ def meets (a b : List Nat) : Bool := a.any (b.contains ·)
 
 def when (condition : Bool) (states : Nat) : Nat := if condition then states else 0
 
-/-- Vector registers a buffer, global, flat or scratch store of more than 64 bits reads as data. The rule
-exempts buffer stores with an SGPR offset. -/
+/-- Vector registers a buffer, global, flat or scratch store of more than 64 bits reads as data. A
+64-bit comparison and swap reads 128 bits. The rule exempts buffer stores with an SGPR offset. -/
 def wideStoreData : Instr → List VReg
   | .store _ _ (.bufferBase _ _ _ (.reg _) _) => []
   | .bufferStores count src _ _ _ | .store count src _ | .scratchStore count src _ =>
     if 3 ≤ count then block src count else []
+  | .wideAtomic .cmpswap _ _ data compare => [data, data + 1, compare, compare + 1]
   | _ => []
 
 /-- Results that SDWA or OP_SEL moves within the register. -/
@@ -89,7 +90,7 @@ def scalarRules (first second : Instr) : Nat :=
     | .writelane _ _ lane => when (meets sgprs (ssrcRegs lane)) 4
     | .divFmas .. | .flushFmas .. | .f64Fmas .. => when (meets sgprs vcc) 4
     | .bufferLoad .. | .ldsLoad .. | .bufferStore .. | .bufferStores .. | .load .. | .store .. | .narrowLoad ..
-    | .narrowStore .. | .atomic .. => when (meets sgprs second.soperands) 5
+    | .narrowStore .. | .atomic .. | .wideAtomic .. => when (meets sgprs second.soperands) 5
     -- `S_SETREG` after `S_SETREG` of the same register.
     | .setMode .. => when first.setsMode 2
     | .permlane32Swap .. | .permlane16Swap .. => when (meets vgprs second.vreads) 2

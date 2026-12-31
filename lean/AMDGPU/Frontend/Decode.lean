@@ -962,6 +962,12 @@ def atomicOp? (target : Target) : Nat → Option AtomicOp
   | 82 => some (.pkAddBf16 target)
   | _ => none
 
+/-- The 64-bit atomic operations of FLAT and GLOBAL that the captured kernels use. -/
+def wideAtomicOp? : Nat → Option WideAtomicOp
+  | 97 => some .cmpswap
+  | 98 => some .add
+  | _ => none
+
 /-- An atomic operation whose data starts at the register `tuple` gives. A comparison value follows the
 data. Section 10.3.1 allows no result for float operations. -/
 def atomic (op : AtomicOp) (returns : Bool) (tuple : Nat → Result VReg) (result : Result VReg)
@@ -982,12 +988,13 @@ def mubuf (target : Target) (word high : Nat) : Result Instr := do
   let isAtomic := (atomicOp? target op).isSome
   -- Bit 14 is SC[0], which asks an atomic operation for its result.
   let returns := isAtomic && field word 14 1 == 1
+  -- Bit 15 is SC[1], device scope if 0 and system scope if 1. The machine runs both on current memory.
   if op = 82 then requireGfx950 target "buffer_atomic_pk_add_bf16"
   let intoLds := field word 16 1 == 1
   require (field word 12 2 == 1) "MUBUF flags"
   /- `SC0`, `SC1` and `NT` of loads and stores (tables 49 and 50) only choose the caches an access uses. The
   memory model allows for all of them, so they are not recorded. -/
-  require (!isAtomic || field word 15 1 == 0 && field word 17 1 == 0) "MUBUF flags"
+  require (!isAtomic || field word 17 1 == 0) "MUBUF flags"
   require (field word 25 1 == 0) "MUBUF reserved bit"
   require (field high 21 2 == 0) "MUBUF reserved bits"
   let scalar := field high 24 8
@@ -1152,13 +1159,15 @@ def ds (target : Target) (word high : Nat) : Result Instr := do
       if 32 ≤ op then return (← atomic operation true)
     .error s!"DS opcode {op}"
 
-/-- Flat and global memory. The cache fields must be zero, except SC[0] of an atomic operation. -/
+/-- Flat and global memory. `NT` of an atomic operation must be zero. SC[0] asks it for the result and SC[1]
+widens its scope (see `mubuf`). -/
 def flat (target : Target) (word high : Nat) : Result Instr := do
   let op := field word 18 7
-  let returns := (atomicOp? target op).isSome && field word 16 1 == 1
+  let isAtomic := (atomicOp? target op).isSome || (wideAtomicOp? op).isSome
+  let returns := isAtomic && field word 16 1 == 1
   require (field word 13 1 == 0) "FLAT flags"
   -- See `mubuf` for the cache controls of loads and stores.
-  require ((atomicOp? target op).isNone || field word 17 1 == 0 && field word 25 1 == 0) "FLAT flags"
+  require (!isAtomic || field word 17 1 == 0) "FLAT flags"
   let accumulator := field high 23 1 == 1
   let base := field high 16 7
   let isGlobal := field word 14 2 == 2
@@ -1196,6 +1205,11 @@ def flat (target : Target) (word high : Nat) : Result Instr := do
   if let some operation := atomicOp? target op then
     unless returns do store
     return (← atomic operation returns data (result 1) address)
+  if let some operation := wideAtomicOp? op then
+    unless returns do store
+    let first ← data (if operation = .cmpswap then 4 else 2)
+    return .wideAtomic operation (← if returns then some <$> result 2 else pure none) address first
+      (if operation = .cmpswap then first + 2 else first)
   .error s!"FLAT opcode {op}"
 
 /-- Scratch memory at a constant offset, without address registers. -/

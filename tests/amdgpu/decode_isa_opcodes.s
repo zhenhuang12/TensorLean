@@ -419,3 +419,12 @@ buffer_load_dwordx4 v[8:11], v3, s[4:7], 64 offen offset:16
 buffer_store_dwordx4 v[8:11], v3, s[4:7], 32 offen
 buffer_load_ushort v8, v3, s[4:7], s9 offen
 buffer_atomic_add v8, v3, s[4:7], 4 offen
+global_atomic_add_x2 v[2:3], v[6:7], off
+global_atomic_add_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+global_atomic_add_x2 v[6:7], v[10:11], off offset:8 sc1
+global_atomic_cmpswap_x2 v[2:3], v[6:9], off
+global_atomic_cmpswap_x2 v[0:1], v3, v[4:7], s[4:5] offset:24 sc0 sc1
+flat_atomic_add_x2 v[4:5], v[2:3], v[6:7] sc0
+flat_atomic_cmpswap_x2 v[2:3], v[6:9]
+global_atomic_add v1, v[2:3], v6, off sc0 sc1
+buffer_atomic_add v6, v2, s[4:7], 0 offen sc1
