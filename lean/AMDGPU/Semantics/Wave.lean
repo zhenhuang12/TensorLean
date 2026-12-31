@@ -594,6 +594,15 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
         (shape.result (device target).dot (r.block a shape.inputRegs) (r.block b shape.inputRegs)
           addend reg)) next
     else .fault
+  | .matrix target form dst a b c =>
+    let addend : Nat → Lanes Word := match c with
+      | .inl first => r.block first form.outputRegs
+      | .inr value => fun _ => Vector.replicate 64 value
+    if r.full then
+      .regs ((List.range form.outputRegs).map fun reg => .v (dst + reg) Pending.allLanes
+        (form.result ((device target).matrix form.format) (r.block a form.inputRegs)
+          (r.block b form.inputRegs) addend reg)) next
+    else .fault
   | .bufferStores count src addr resource offset =>
     match r.buffer? resource with
     | none => .fault

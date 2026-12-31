@@ -864,6 +864,29 @@ def matrix_cases():
             yield Case(f"v_mfma_{shape}_{kind}",
                        f"v_mfma_f32_{shape}_bf16 v[48:{47 + size}], {a}, {b}, {addend}{SETTLE}",
                        outputs=size, inputs=f"factors_{kind}", is_float=True)  # fmt: skip
+    # The other formats. A 32x32 result accumulates into copies of v47.
+    products = [("16x16x4_f32", "v40", "v42"), ("32x32x2_f32", "v40", "v42"),
+                ("16x16x16_f16", "v[40:41]", "v[42:43]"), ("32x32x8_f16", "v[40:41]", "v[42:43]")]  # fmt: skip
+    products += [
+        (f"{shape}_{a}_{b}", "v[40:41]", "v[42:43]")
+        for shape in ("16x16x32", "32x32x16") for a in ("bf8", "fp8") for b in ("bf8", "fp8")
+    ]  # fmt: skip
+    for name, a, b in products:
+        kind = "fp8" if name[-1] == "8" else name[-3:]
+        size = 4 if name.startswith("16x16") else 16
+        copies = "; ".join(f"v_mov_b32 v{48 + k}, v47" for k in range(16))
+        code = (
+            f"v_mfma_f32_{name} v[48:51], {a}, {b}, v[44:47]" if size == 4
+            else f"{copies}; s_nop 1; v_mfma_f32_{name} v[48:63], {a}, {b}, v[48:63]"
+        )  # fmt: skip
+        yield Case(f"v_mfma_{name}", code + SETTLE + "; s_nop 3", outputs=size,
+                   inputs=f"matrix_{kind}", is_float=True)  # fmt: skip
+    for name, inputs in [("16x16x32_bf16", "factors_spread"), ("16x16x32_f16", "matrix_f16_all"),
+                         ("32x32x16_f16", "matrix_f16_all")]:  # fmt: skip
+        size = 4 if name.startswith("16x16") else 16
+        yield Case(f"v_mfma_{name}",
+                   f"v_mfma_f32_{name} v[48:{47 + size}], v[40:43], v[44:47], 1.0{SETTLE}",
+                   outputs=size, inputs=inputs, is_float=True, only="gfx950")  # fmt: skip
     # The manual says that EXEC is ignored.
     clear = "; ".join(f"v_mov_b32 v{register}, 0" for register in range(48, 52))
     product = "v_mfma_f32_16x16x16_bf16 v[48:51], v[40:41], v[42:43], v[44:47]"
@@ -959,6 +982,37 @@ def factor(kind, rng):
     return rng.getrandbits(1) << 15 | rng.randint(low, high) << 7 | rng.getrandbits(7)
 
 
+def matrix_words(kind, wave, words, rng):
+    """Factors around 1 in most waves and any codes in the last one. The addend moves from far below the
+    products to far above them from wave to wave."""
+    anything = wave == WAVES - 1
+
+    def item(bits, mantissa, low, high):
+        exponent_field = rng.randint(low, high) << mantissa
+        sign = rng.getrandbits(1) << bits - 1
+        return sign | exponent_field | rng.getrandbits(mantissa)
+
+    def word(bits, mantissa, low, high):
+        if anything:
+            return rng.getrandbits(32)
+        return sum(
+            item(bits, mantissa, low, high) << shift for shift in range(0, 32, bits)
+        )
+
+    if kind == "matrix_fp8":
+        # The exponent fields 2 to 13 of FP8 are 4 to 27 for BF8.
+        factors = [word(8, 3, 2, 13) for _ in words]
+    elif kind == "matrix_f32":
+        factors = [word(32, 23, 110, 144) for _ in words]
+    else:
+        factors = [word(16, 10, 5, 25) for _ in words]
+    if kind == "matrix_f16_all":
+        return factors
+    scale = 127 + 9 * (wave - 3)
+    addends = [item(32, 23, scale - 6, scale + 6) for _ in range(4)]
+    return factors[:4] + addends
+
+
 def lane_inputs(kind, wave, lane, rng):
     """The words of v40 to v47."""
     index = wave * LANES + lane
@@ -1019,6 +1073,8 @@ def lane_inputs(kind, wave, lane, rng):
             for k in range(INPUTS)
         ]
         words[4:] = [word | rng.getrandbits(16) for word in words[4:]]
+    if kind.startswith("matrix"):
+        words = matrix_words(kind, wave, words, rng)
     if kind.startswith("bf16"):
 
         def half():

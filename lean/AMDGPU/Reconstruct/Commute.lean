@@ -176,6 +176,13 @@ theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
     cases c with
     | inl first => simp only [block first _ fun i hi => vw i (.inr hi)]
     | inr => rfl
+  case matrix target form dst x y c =>
+    simp only [vreads, List.mem_append] at vw
+    simp only [Instr.effect, full sm, block x _ fun i hi => vw i (.inl (.inl hi)),
+      block y _ fun i hi => vw i (.inl (.inr hi))]
+    cases c with
+    | inl first => simp only [block first _ fun i hi => vw i (.inr hi)]
+    | inr => rfl
   case bufferStores count src addr resource offset =>
     simp only [vreads, List.mem_cons] at vw
     simp only [Instr.effect, vw addr (.inl rfl), block src count fun i hi => vw i (.inr hi),

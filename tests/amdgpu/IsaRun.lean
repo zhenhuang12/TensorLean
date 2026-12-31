@@ -8,7 +8,7 @@ import AMDGPU.Semantics.WaitStates
 The input file names the target, then alternates `case <words>` and `wave <words>` lines. A wave line
 holds `v40` to `v47` of lane 0, of lane 1 and so on. Each wave prints `v48` to `v63` in the same order.
 Global memory from `region` holds the values the device probe stores there, and LDS holds zeros. Every
-memory operation completes when it is issued. A matrix product follows `alignedDot`. -/
+memory operation completes when it is issued. A matrix product follows `alignedDot` or `matrixDot`. -/
 
 open AMDGPU
 
@@ -44,7 +44,7 @@ def startMemory : Space → Memory
 def finish (op : Pending) (regs : Regs) (memory : Space → Memory) : Regs × (Space → Memory) :=
   (regs.setAll (op.regWrites memory), fun space => (memory space).writes (op.stores space))
 
-/-- `Instr.effect`, with `alignedDot` in place of the undocumented accumulation. -/
+/-- `Instr.effect`, with `alignedDot` and `matrixDot` in place of the undocumented accumulation. -/
 def effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
   match instr with
   | .mfma _ shape dst a b c =>
@@ -54,6 +54,15 @@ def effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
     if r.full then
       .regs ((List.range shape.outputRegs).map fun reg => .v (dst + reg) Pending.allLanes
         (shape.result alignedDot (r.block a shape.inputRegs) (r.block b shape.inputRegs) addend reg)) next
+    else .fault
+  | .matrix target form dst a b c =>
+    let addend : Nat → Lanes Word := match c with
+      | .inl first => r.block first form.outputRegs
+      | .inr value => fun _ => Vector.replicate 64 value
+    if r.full then
+      .regs ((List.range form.outputRegs).map fun reg => .v (dst + reg) Pending.allLanes
+        (form.result (matrixDot target form.format) (r.block a form.inputRegs) (r.block b form.inputRegs)
+          addend reg)) next
     else .fault
   | _ => instr.effect r next
 

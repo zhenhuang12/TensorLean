@@ -515,26 +515,49 @@ def packed (target : Target) (word high : Nat) : Result Instr := do
 /-- Matrix products without broadcast. The manual does not say what happens when the destination
 overlaps an operand other than the addend itself. The compiler emits that for the 4-register result
 only, so a 16-register result with such an overlap is rejected. -/
-def mfma (target : Target) (shape : MfmaShape) (word high : Nat) : Result Instr := do
+def matrix (inputRegs outputRegs : Nat) (build : (dst a b : VReg) → VReg ⊕ Word → Instr)
+    (word high : Nat) : Result Instr := do
   require (field word 8 7 == 0 && field high 29 3 == 0) "MFMA broadcast controls"
   let accumulator := field word 15 1 == 1
   let input (code : Nat) (accumulator : Bool) : Result VReg := do
-    tuple shape.inputRegs (← vgprOnly code) accumulator
-  let dst ← tuple shape.outputRegs (field word 0 8) accumulator
+    tuple inputRegs (← vgprOnly code) accumulator
+  let dst ← tuple outputRegs (field word 0 8) accumulator
   let a ← input (field high 0 9) (field high 27 1 == 1)
   let b ← input (field high 9 9) (field high 28 1 == 1)
-  let overlapAllowed := shape.outputRegs == 4
-  require (overlapAllowed || disjoint dst shape.outputRegs a shape.inputRegs
-    && disjoint dst shape.outputRegs b shape.inputRegs) "MFMA destination overlaps a factor"
+  let overlapAllowed := outputRegs == 4
+  require (overlapAllowed || disjoint dst outputRegs a inputRegs && disjoint dst outputRegs b inputRegs)
+    "MFMA destination overlaps a factor"
   let source := field high 18 9
   if 256 ≤ source then
-    let c ← tuple shape.outputRegs (source - 256) accumulator
-    require (overlapAllowed || c == dst || disjoint dst shape.outputRegs c shape.outputRegs)
+    let c ← tuple outputRegs (source - 256) accumulator
+    require (overlapAllowed || c == dst || disjoint dst outputRegs c outputRegs)
       "MFMA destination overlaps the addend"
-    return .mfma target shape dst a b (.inl c)
+    return build dst a b (.inl c)
   match inline32? source with
-  | some value => return .mfma target shape dst a b (.inr value)
+  | some value => return build dst a b (.inr value)
   | none => .error s!"MFMA addend {source}"
+
+def mfma (target : Target) (shape : MfmaShape) : (word high : Nat) → Result Instr :=
+  matrix shape.inputRegs shape.outputRegs (.mfma target shape)
+
+/-- The products of `Instr.matrix`. Those marked `deep` exist on gfx950 only. -/
+def matrixForm? : Nat → Option MatrixForm
+  | 53 => some { format := .bf16, large := false, deep := true }
+  | 68 => some { format := .f32, large := true }
+  | 69 => some { format := .f32, large := false }
+  | 76 => some { format := .f16, large := true }
+  | 77 => some { format := .f16, large := false }
+  | 84 => some { format := .f16, large := false, deep := true }
+  | 85 => some { format := .f16, large := true, deep := true }
+  | 112 => some { format := .fp8 .bf8 .bf8, large := false }
+  | 113 => some { format := .fp8 .bf8 .fp8, large := false }
+  | 114 => some { format := .fp8 .fp8 .bf8, large := false }
+  | 115 => some { format := .fp8 .fp8 .fp8, large := false }
+  | 116 => some { format := .fp8 .bf8 .bf8, large := true }
+  | 117 => some { format := .fp8 .bf8 .fp8, large := true }
+  | 118 => some { format := .fp8 .fp8 .bf8, large := true }
+  | 119 => some { format := .fp8 .fp8 .fp8, large := true }
+  | _ => none
 
 def vop3p (target : Target) (word high : Nat) : Result Instr :=
   let accMove := do
@@ -560,7 +583,12 @@ def vop3p (target : Target) (word high : Nat) : Result Instr :=
     return .vop1 .mov (accReg + field word 0 8) (← vsrc (field high 0 9) none)
   | 96 => mfma target .m32x32x8 word high
   | 97 => mfma target .m16x16x16 word high
-  | _ => packed target word high
+  | op =>
+    match matrixForm? op with
+    | none => packed target word high
+    | some form => do
+      if form.deep then requireGfx950 target s!"v_mfma with VOP3P opcode {op}"
+      matrix form.inputRegs form.outputRegs (.matrix target form) word high
 
 def smem (word high : Nat) : Result Instr := do
   require (field word 13 5 == 16) "SMEM flags"

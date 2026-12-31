@@ -15,6 +15,7 @@ import unittest
 import decode_isa
 
 OPCODES = pathlib.Path(__file__).with_name("decode_isa_opcodes.s")
+GFX950_OPCODES = OPCODES.with_name("decode_isa_opcodes_gfx950.s")
 FORMS = pathlib.Path(__file__).with_name("decode_isa_forms.txt")
 LLVM_MC = pathlib.Path(os.environ.get("ROCM_PATH", "/opt/rocm")) / "llvm/bin/llvm-mc"
 NOP = 0xBF800000
@@ -41,9 +42,12 @@ def known_targets():
 
 
 def assemble_opcodes(target):
+    source = OPCODES.read_text()
+    if target == "gfx950":
+        source += GFX950_OPCODES.read_text()
     assembled = subprocess.run(
-        [LLVM_MC, "-triple=amdgcn-amd-amdhsa", f"-mcpu={target}", "--show-encoding", OPCODES],
-        capture_output=True, text=True, check=True,
+        [LLVM_MC, "-triple=amdgcn-amd-amdhsa", f"-mcpu={target}", "--show-encoding"],
+        input=source, capture_output=True, text=True, check=True,
     ).stdout  # fmt: skip
     rows = []
     for line in assembled.splitlines():
@@ -161,6 +165,12 @@ class DecodeTests(unittest.TestCase):
             with self.subTest(name=name):
                 [line] = decode_isa.decode_cases([("gfx942", [NOP, NOP, *words])])
                 self.assertIn("error: word 2:", line)
+                self.assertIn("does not exist on gfx942", line)
+
+        for opcode in (53, 84, 85):
+            with self.subTest(opcode=opcode):
+                words = [0xD3800008 | opcode << 16, 0x02020900]
+                [line] = decode_isa.decode_cases([("gfx942", [NOP, NOP, *words])])
                 self.assertIn("does not exist on gfx942", line)
 
     def test_rejections(self):

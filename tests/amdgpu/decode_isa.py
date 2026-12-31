@@ -393,6 +393,18 @@ def pair_half(text, upper):
     return sub("VSrc.vgpr", vector(text) + upper)
 
 
+def matrix_form(shape, elements):
+    kinds = elements.split("_")
+    if len(kinds) == 2:
+        first, second = (f"AMDGPU.Fp8Kind.{kind}" for kind in kinds)
+        element = f"(AMDGPU.MatrixFormat.fp8 {first} {second})"
+    else:
+        element = f"AMDGPU.MatrixFormat.{elements}"
+    deep = len(kinds) == 1 and shape in ("16x16x32", "32x32x16")
+    large = boolean(shape.startswith("32"))
+    return record(format=element, large=large, deep=boolean(deep))
+
+
 def packed(operation, target, operands, found):
     this_target = f"(AMDGPU.Target.{target})"
     count = len(operands) - 1
@@ -651,7 +663,7 @@ def translate(name, base, encoding, this_target, target, operands, found):
         )
         return app("Instr.vcmp", f"(AMDGPU.VCmp.{comparison})", dst, *sources)
     if name.startswith("v_mfma_"):
-        shape = re.fullmatch(r"v_mfma_f32_(\w+)_bf16", name)[1]
+        shape, elements = re.fullmatch(r"v_mfma_f32_([0-9x]+)_(\w+)", name).groups()
         if operands[0][0] != operands[3][0] and register(operands[3]):
             raise ValueError("addend and result in different register files")
         addend = operands[3]
@@ -661,6 +673,9 @@ def translate(name, base, encoding, this_target, target, operands, found):
             else f"(Sum.inr {bits(constant(addend))})"
         )
         factors = map(vector, operands[:3])
+        if elements != "bf16" or shape == "16x16x32":
+            form = matrix_form(shape, elements)
+            return app("Instr.matrix", this_target, form, *factors, addend)
         return app(
             "Instr.mfma", this_target, f"(AMDGPU.MfmaShape.m{shape})", *factors, addend
         )

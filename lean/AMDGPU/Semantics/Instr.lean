@@ -211,6 +211,7 @@ inductive Instr where
   | permlane32Swap (a b : VReg)
   /-- `D = A * B + C`. Without a register, `C` is a constant. -/
   | mfma (target : Target) (shape : MfmaShape) (dst a b : VReg) (c : VReg ⊕ Word)
+  | matrix (target : Target) (form : MatrixForm) (dst a b : VReg) (c : VReg ⊕ Word)
   | bufferStores (count : Nat) (src addr : VReg) (resource : SReg) (offset : Nat)
   /-- LDS words at `offsets` from the address, each part aligned to `align` bytes. -/
   | dsRead (align : Nat) (dst addr : VReg) (offsets : List Nat)
@@ -296,9 +297,12 @@ def pkScalarRegs (operand : PkSrc) : List SReg :=
 /-- `count` registers from `first`. -/
 def block (first count : Nat) : List Nat := (List.range count).map (first + ·)
 
-def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg
-  | .inl first => block first shape.outputRegs
+/-- The registers of a matrix addend, if it is not a constant. -/
+def addendBlock (count : Nat) : VReg ⊕ Word → List VReg
+  | .inl first => block first count
   | .inr _ => []
+
+def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock shape.outputRegs
 
 /-- Vector registers an instruction writes. -/
 @[simp] def vwrites : Instr → List VReg
@@ -314,6 +318,7 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg
   | .madI64 dst _ _ _ _ => [dst, dst + 1]
   | .permlane32Swap a b => [a, b]
   | .mfma _ shape dst _ _ _ => block dst shape.outputRegs
+  | .matrix _ form dst _ _ _ => block dst form.outputRegs
   | .bufferLoad count dst _ _ _ | .scratchLoad count dst _ | .load count dst _ => block dst count
   | .dsRead _ dst _ offsets => block dst offsets.length
   | .scratchStore count _ slot => block (scratchReg + slot) count
@@ -340,6 +345,8 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg
   | .pkSelFma _ _ a b c => pkRegs a ++ pkRegs b ++ pkRegs c
   | .mfma _ shape _ a b c =>
     block a shape.inputRegs ++ block b shape.inputRegs ++ addendRegs shape c
+  | .matrix _ form _ a b c =>
+    block a form.inputRegs ++ block b form.inputRegs ++ addendBlock form.outputRegs c
   | .bufferLoad _ _ addr _ _ | .dsRead32 _ addr _ | .dsRead _ _ addr _ | .dsReadTr16 _ _ addr _ =>
     [addr]
   | .bufferStore src addr _ _ => [src, addr]

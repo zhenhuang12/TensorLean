@@ -11,6 +11,14 @@ namespace AMDGPU
 
 abbrev Half := BitVec 16
 
+/-- The 8-bit formats of matrix products. Their encodings differ between the targets. -/
+inductive Fp8Kind | fp8 | bf8
+  deriving DecidableEq, Repr
+
+/-- The formats of the factors of a matrix product. -/
+inductive MatrixFormat | f32 | f16 | bf16 | fp8 (a b : Fp8Kind)
+  deriving DecidableEq, Repr
+
 /-- The operations whose NaN results `Device.nan` chooses. -/
 inductive FloatOp
   | add | mul | fma | negate | max | min | max3 | ldexp | divScale | divFmas (scale : Bool) | divFixup
@@ -47,6 +55,8 @@ structure Device where
   /-- One element of a BF16 matrix product: the factor pairs in order of `k`, and the addend. The
   manual promises fused multiply-add, but not the order in which the matrix core adds. -/
   dot : List (Half × Half) → Word → Word
+  /-- The same for the formats of `Instr.matrix`, on codes extended with zeros. -/
+  matrix : MatrixFormat → List (Word × Word) → Word → Word
   /-- The lane and 16-bit item that `DS_READ_B64_TR_B16` moves to an item of a lane. The manual only
   says that the data is transposed. -/
   transpose16 : Fin 64 → Fin 4 → Fin 64 × Fin 4
@@ -69,7 +79,8 @@ instance : Inhabited Device where
       exp2 := id, log2 := id, recip := id, squareRoot := id, reciprocalSquareRoot := id, divScale := fun value _ _ => (value, false)
       divFmas := fun _ value _ _ => value, divUnderflow := fun _ => 0
       divFixupNaN := fun value _ _ => value
-      dot := fun _ addend => addend, transpose16 := fun lane item => (lane, item)
+      dot := fun _ addend => addend, matrix := fun _ _ addend => addend
+      transpose16 := fun lane item => (lane, item)
       d16Other := id, atomicAdd := fun _ data => data, sharedBase := 1, privateBase := 2 }
 
 opaque device : Target → Device
