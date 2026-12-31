@@ -27,6 +27,9 @@ theorem cover_defaults_expected : CoverDefaultsExpected := by
   intro file line domain
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
+theorem cover_writer_set_expected : CoverWriterSetExpected :=
+  ⟨fun _ _ _ => ⟨rfl, rfl, rfl, fun _ => rfl⟩, fun _ => rfl, fun _ => ⟨rfl, rfl, rfl⟩⟩
+
 theorem buffer_assert_defaults_expected : BufferAssertDefaultsExpected := by
   intro file buffer line base elements coords domain claim
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩

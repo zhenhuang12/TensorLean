@@ -687,7 +687,7 @@ theorem empty_placed (binding : Binding) (L : Dispatch) (memory : Memory) (abi :
 theorem exit_program_expected : ExitProgramExpected := by
   intro entry
   constructor
-  · refine ⟨?_, ?_⟩
+  · refine ⟨fun _ => rfl, ?_, ?_⟩
     · refine ⟨oneGroup fun _ => 0, launchMemory 8 fun _ => 0, rfl, oneGroup_legal _ 8 (by decide),
         by simp [emptyKernel], oneGroup_kernarg _ 8, ⟨(), (), (), ?_⟩, ?_⟩
       · exact ⟨trivial, empty_lowered _ _ _ _⟩

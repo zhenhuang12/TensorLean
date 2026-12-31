@@ -1,10 +1,12 @@
 import AMDGPU.Lowering.LoweredSpec
+import AMDGPU.Lowering.Unsupported
 import AMDGPU.Reconstruct.Sound
 
 /-!
 What a certificate assumes of a launch and the memory at launch (`pre`), what the kernel may touch
 (`access`), and what it must establish of memory at exit (`post`, `frame`). `Verified` states these
-obligations for every interleaved execution of a program.
+obligations for every interleaved execution of a program. A specification with an entry that has no
+AMDGPU counterpart is rejected with the entry's position (`MemSpec.check`).
 
 The kernarg segment is global memory on AMDGPU, so `pre` also says that memory holds it and that no
 output overlaps it. Inputs are read from bits, so their values lie in their formats' ranges without
@@ -142,6 +144,12 @@ namespace MemSpec
 
 variable (S : MemSpec) (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (L : Dispatch) (before : Memory)
 
+/-- Rejects the entries of the specification at `sizes` that have no AMDGPU counterpart. -/
+def check (sizes : S.Sizes) : Except (List Rejection) Unit :=
+  match (S.spec sizes).Layout with
+  | some layout => layout.check
+  | none => .ok ()
+
 def Holds (sizes : S.Sizes) (state : S.State sizes) (input : S.In sizes) : Prop :=
   LaunchHolds 𝕜 (S.spec sizes) S.binding L state input before
 
@@ -189,9 +197,10 @@ def access : Access where
 /-- No other byte changes. -/
 def frame (after : Memory) : Prop := ∀ byte, ¬S.Writable 𝕜 L before byte → after byte = before byte
 
-/-- A program meets the specification. A launch exists, and from every launch state, on
+/-- A program meets the specification. Every entry has an AMDGPU counterpart, a launch exists, and from every launch state, on
 either firmware, every execution is free of faults, races and deadlock, ends, and leaves right results and an unchanged frame. -/
 structure Verified (program : Program) (entry : ℕ) : Prop where
+  supported : ∀ sizes, S.check sizes = .ok ()
   satisfiable : ∃ L before, S.pre 𝕜 L before
   correct : ∀ firmware L before, S.pre 𝕜 L before →
     ∀ waves (start : Machine L.Group waves), L.Starts S.abi firmware entry before start →
