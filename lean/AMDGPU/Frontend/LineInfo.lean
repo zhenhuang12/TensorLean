@@ -97,11 +97,22 @@ structure LineState where
 /-- A row of the table, or the end of a sequence. -/
 abbrev LineRow := Nat × Option Location
 
+/-- `next value`, with `value` computed before `next` goes on. Without it, the kernel would compute an
+address or line again at each use. -/
+def computed {α : Type} (value : Nat) (next : Nat → α) : α :=
+  match value with
+  | 0 => next 0
+  | value + 1 => next (value + 1)
+
+theorem computed_eq {α : Type} (value : Nat) (next : Nat → α) : computed value next = next value := by
+  cases value <;> rfl
+
 def LineHeader.row (header : LineHeader) (offset : Nat) (state : LineState) : Result LineRow := do
   let some name := header.files[state.fileIndex - 1]? | .error s!"byte {offset}: no file {state.fileIndex}"
   require (0 < state.fileIndex) s!"byte {offset}: no file 0"
   match state.line with
-  | .ofNat line => return (state.address, some (name, line))
+  | .ofNat line => computed state.address fun address => computed line fun line =>
+    return (address, some (name, line))
   | _ => .error s!"byte {offset}: negative line"
 
 /-- Run the line number program up to `stop` (DWARF 4, section 6.2.5). -/
@@ -128,7 +139,7 @@ def lineRows (file : File) (header : LineHeader) (stop : Nat) :
         let (size, next) ← file.unsigned next
         let after := next + size
         match ← file.read next 1, size with
-        | 1, 1 => return (state.address, none) :: (← continue_ after {})
+        | 1, 1 => computed state.address fun address => return (address, none) :: (← continue_ after {})
         | 2, 9 => continue_ after { state with address := ← file.read (next + 1) 8 }
         | 4, _ => continue_ after state
         | code, _ => .error s!"byte {next}: extended line opcode {code} of {size} bytes"
