@@ -39,14 +39,19 @@ def factorTerm (mask : Id) : Term := .app3 (.lanes .select) (.ref mask) oneTerm 
 /-- The sum of the weights is below the normal range. -/
 def smallMass : Term := .app2 (.lanes (.vcmp .gtF32)) (.app0 (.const 0x00800000)) (.ref mass)
 
-/-- `ln 2 * (log₂ e * m + log₂ mass)`, or `-∞` for a row without keys. -/
-def logTerm (mask top : Id) : Term := .app3 (.lanes .select) (.ref mask) negInfTerm (.app2 (.lanes (.fmul target))
-  (.app0 (.const 0x3f317218)) (.app3 (.lanes (.ffma target)) (.app0 (.const 0x3fb8aa3b)) (.ref top)
+/-- `ln 2 * (log₂ e * m + log₂ mass)`, or `-∞` for a row without keys. `left` and `right` are `log₂ e` and `m`, in
+either order. -/
+def logTerm (mask : Id) (left right : Term) : Term := .app3 (.lanes .select) (.ref mask) negInfTerm
+  (.app2 (.lanes (.fmul target)) (.app0 (.const 0x3f317218)) (.app3 (.lanes (.ffma target)) left right
     (.app2 (.lanes (.fadd target))
       (.app1 (.lanes (.approx target .log)) (.app2 (.lanes (.fop2 target .ldexp)) (.ref mass)
         (.app3 (.lanes .select) (smallMass mass) (.app0 (.const 32)) (.app0 (.const 0)))))
       (.app1 (.lanes (.neg target)) (.app3 (.lanes .select) (smallMass mass) (.app0 (.const 0x42000000))
         (.app0 (.const 0)))))))
+
+def logTerms (mask top : Id) : List Term :=
+  [logTerm target mass mask (.app0 (.const 0x3fb8aa3b)) (.ref top),
+    logTerm target mass mask (.ref top) (.app0 (.const 0x3fb8aa3b))]
 
 end
 
@@ -102,7 +107,7 @@ def valuesOk (loop : BlockLoop) (target : AMDGPU.Target) (G : Graph) : Bool :=
   startOk G loop.firstBlock &&
     (linked loop.firstBlock.before loop.firstBlock.massBefore loop.firstBlock.sumsBefore loop.all &&
       (G.matches (factorTerm target loop.last.mass loop.last.mask) loop.factor &&
-        G.matches (logTerm target loop.last.mass loop.last.mask loop.last.top) loop.logSum))
+        isOne G (logTerms target loop.last.mass loop.last.mask loop.last.top) loop.logSum))
 
 end BlockLoop
 

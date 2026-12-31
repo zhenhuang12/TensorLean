@@ -1,6 +1,6 @@
 # attn_fwd 证书的三条设备前提
 
-`device target` 是 `opaque`，所以证书不能从定义得到近似指令、矩阵乘法和转置载入的结果。gfx950 的三份 `attn_fwd` 证书以 `Shared.DeviceFacts` 为前提，它含下面三条命题，定义都在 [Accuracy.lean](../../../lean/AMDGPU/Semantics/Accuracy.lean)。实测记录是 [isa-gfx942.json](shared/isa-gfx942.json) 与 [isa-gfx950.json](shared/isa-gfx950.json)，两份的 `failed_cases`、`failed_sections` 和 `failures` 都为空。每个架构各测一张卡。
+`device target` 是 `opaque`，所以证书不能从定义得到近似指令、矩阵乘法和转置载入的结果。gfx950 的三份 `attn_fwd` 证书以 `Shared.DeviceFacts` 为前提，它含下面三条命题，定义都在 [Accuracy.lean](../../../lean/AMDGPU/Semantics/Accuracy.lean)。实测记录是 [isa-gfx942.json](shared/isa-gfx942.json) 与 [isa-gfx950.json](shared/isa-gfx950.json)，两份的 `failed_cases`、`failed_sections` 和 `failures` 都为空。记录没有写明所用设备的数量。
 
 | 前提 | gfx950 | gfx942 | 能否去掉 |
 | --- | --- | --- | --- |
@@ -47,7 +47,7 @@ CDNA3 与 CDNA4 手册没有描述中间舍入。两份手册只说这类指令�
 
 `16x16x32` 有 32 个乘积，在 `AlignedDot` 的 8 与 16 之外。操作数空间过大，不能穷举。
 
-数值证明不直接使用这条规则，只用较弱的 `Symbolic.ChainClose`（gfx950，每次 16 个乘积）和 `Symbolic.ChainCloseBy`（每次 8 或 16 个）：至多 128 个有限乘积与有限加数的结果，和精确和相差不超过 `2e-6 * (|加数| + Σ |x| |y|) + 2 ^ -140`，前提是规模不超过 `2 ^ 100`。`chainClose_of_aligned` 证明 `AlignedDot → ChainClose`。若以后改用别的舍入模型，证明该蕴含即可，证书其余部分不变。
+数值证明不直接使用这条规则，只用较弱的 `Symbolic.ChainClose`（gfx950，每次 16 个乘积）和 `Symbolic.ChainCloseBy`（每次 8 或 16 个）：至多 128 个有限乘积与有限加数的结果，和精确和相差不超过 `2e-6 * (|加数| + Σ |x| |y|) + 2 ^ -140`，前提是规模不超过 `2 ^ 100`。`chainClose_of_aligned` 证明 `AlignedDot → ChainClose`。gfx942 还用到 `Symbolic.ChainHides`：加数为 `-∞` 且乘积有限时结果仍是 `-∞`。它的末块以这种方式隐藏序列末尾之后的键。`chainHides_of_aligned` 从同一条 `AlignedDot` 证明它，没有新增前提。若以后改用别的舍入模型，证明这两个蕴含即可，证书其余部分不变。
 
 ## `BlockTranspose`
 

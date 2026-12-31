@@ -202,14 +202,21 @@ theorem logSum_value {lane : Fin 64} (here : lane.val % 32 = line) :
   have normal : F32.less (G.value env loop.last.mass lane) 0x00800000 = false := by
     rw [less_number nl least, decide_eq_false_iff_not, not_lt]
     exact le_trans (by norm_num) lLow
-  have value : G.value env loop.logSum lane = F32.mul target 0x3f317218 (F32.fma target log2e
-      (G.value env loop.last.top lane) (F32.add target ((device target).log2 (F32.ldexp target
-        (G.value env loop.last.mass lane) 0)) (F32.negate target 0))) := by
-    rw [Graph.matches_sound holds.wf env _ _ ok.2.2.2]
-    simp only [logTerm, smallMass, negInfTerm, Term.eval, Op.eval, LaneOp.eval, VCmp.eval, List.map_cons, List.map_nil,
-      open_]
-    rw [show (BitVec.ofNat 32 0x00800000) = (0x00800000 : Word) from rfl, normal]
-    rfl
+  have value : ∃ x y, (x = log2e ∧ y = G.value env loop.last.top lane ∨ x = G.value env loop.last.top lane ∧ y = log2e) ∧
+      G.value env loop.logSum lane = F32.mul target 0x3f317218 (F32.fma target x y (F32.add target
+        ((device target).log2 (F32.ldexp target (G.value env loop.last.mass lane) 0)) (F32.negate target 0))) := by
+    obtain ⟨term, member, found⟩ := isOne_sound holds.wf env ok.2.2.2
+    simp only [logTerms, List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl
+    on_goal 1 => refine ⟨_, _, .inl ⟨rfl, rfl⟩, ?_⟩
+    on_goal 2 => refine ⟨_, _, .inr ⟨rfl, rfl⟩, ?_⟩
+    all_goals
+      rw [found]
+      simp only [logTerm, smallMass, negInfTerm, Term.eval, Op.eval, LaneOp.eval, VCmp.eval, List.map_cons, List.map_nil,
+        open_]
+      rw [show (BitVec.ofNat 32 0x00800000) = (0x00800000 : Word) from rfl, normal]
+      rfl
+  obtain ⟨x, y, factors, value⟩ := value
   obtain ⟨l', nl', cl'⟩ := ldexp_zero (target := target) nl (lSize.trans (by norm_num))
   have moved := rounded_below cl' lSize (e := 14 / 100000) (by norm_num [unit32, eta32])
   have near : |(l' : ℝ) - M| ≤ 121 / 10000 * M := by
@@ -245,8 +252,16 @@ theorem logSum_value {lane : Fin 64} (here : lane.val % 32 = line) :
   have zSize := (logarithm_near (r := 12102203 / 2 ^ 23 * m + h)
     (s := 11629080 / 2 ^ 24 * (12102203 / 2 ^ 23 * m + h)) ge le topSize near cg ch
     (by simp; positivity) (by simp; positivity)).2.2.2.1
-  obtain ⟨r, nr, cr⟩ := (operation_error_expected target _ _ _ _ _ _ log2e_expected.1 top nh).2.2
-    (noOverflow_of_real (le_trans ((Rat.cast_le (K := ℝ)).mp (by push_cast; exact zSize)) (show (700 : ℚ) ≤ _ by norm_num)))
+  have zSize : |12102203 / 2 ^ 23 * m + h| ≤ (700 : ℚ) := (Rat.cast_le (K := ℝ)).mp (by push_cast; exact zSize)
+  have range := noOverflow_of_real (zSize.trans (show (700 : ℚ) ≤ _ by norm_num))
+  have fused : ∃ r : ℚ, F32.number? (F32.fma target x y (F32.add target ((device target).log2 (F32.ldexp target
+      (G.value env loop.last.mass lane) 0)) (F32.negate target 0))) = some r ∧
+      |r - (12102203 / 2 ^ 23 * m + h)| ≤ unit32 * |12102203 / 2 ^ 23 * m + h| + eta32 := by
+    rcases factors with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
+    · exact (operation_error_expected target _ _ _ _ _ _ log2e_expected.1 top nh).2.2 range
+    · have := (operation_error_expected target _ _ _ _ _ _ top log2e_expected.1 nh).2.2 (by rw [mul_comm]; exact range)
+      rwa [mul_comm (m : ℚ)] at this
+  obtain ⟨r, nr, cr⟩ := fused
   have cr : |(r : ℝ) - (12102203 / 2 ^ 23 * m + h)| ≤ 1 / 10 ^ 7 * |12102203 / 2 ^ 23 * (m : ℝ) + h| + 1 / 10 ^ 10 := by
     have := cast_close cr
     push_cast at this
