@@ -181,16 +181,18 @@ def readType (target : Target) (json : Json) : Except String SrcType :=
 termination_by sizeOf json
 decreasing_by exact sizeOf_member ‹_›
 
+/-- One variable. An entry written as several kinds is the first of `compileTime`,
+`compileTimeReal`, `compileTimeString`, `tensorMap` and an argument, the order of the PTX reader. -/
 def readVar (target : Target) (json : Json) : Except String SrcVar :=
-  if (json.getObjVal? "tensorMap").isOk then .error "tensor maps have no AMDGPU counterpart" else
-  match json.getObjVal? "kernarg", json.getObjVal? "compileTime", json.getObjVal? "compileTimeReal",
-    json.getObjVal? "compileTimeString" with
-  | .ok offset, _, _, _ => do
+  match json.getObjVal? "compileTime", json.getObjVal? "compileTimeReal",
+    json.getObjVal? "compileTimeString", json.getObjVal? "tensorMap", json.getObjVal? "kernarg" with
+  | .ok value, _, _, _, _ => return .compileTime (← value.getInt?)
+  | _, .ok (.num value), _, _, _ => .ok (.compileTimeReal (value.mantissa / 10 ^ value.exponent))
+  | _, _, .ok (.str name), _, _ => .ok (.compileTimeString name)
+  | _, _, _, .ok _, _ => .error "tensor maps have no AMDGPU counterpart"
+  | _, _, _, _, .ok offset => do
     return .kernarg (← offset.getNat?) (← readType target (← json.getObjVal? "srcType"))
-  | _, .ok value, _, _ => return .compileTime (← value.getInt?)
-  | _, _, .ok (.num value), _ => .ok (.compileTimeReal (value.mantissa / 10 ^ value.exponent))
-  | _, _, _, .ok (.str name) => .ok (.compileTimeString name)
-  | _, _, _, _ => .error s!"not an AMDGPU variable: {json}"
+  | _, _, _, _, _ => .error s!"not an AMDGPU variable: {json}"
 
 /-- Read one variable and check it against the code object's arguments. -/
 def readEntry (target : Target) (args : List Launch.Arg) (entry : String × Json) :
@@ -479,12 +481,13 @@ def readKernelName (file : Option String) (entry : Json) : Except String (String
   let srcName ← entryKernelName (← (← entry.getObjVal? "demangled").getStr?)
   return (symbol, { srcName, file })
 
-/-- The class a binding file gives one kernel of a class file, where it differs from the file's. -/
+/-- The class a binding file gives one kernel of a class file, where it differs from the file's. It
+is that of the first entry with both the kernel's name and a class. -/
 def kernelClass? (bindingJson : Json) (symbol : String) : Option String :=
   match bindingJson.getObjVal? "kernels" with
   | .ok (.arr entries) =>
-    (entries.toList.find? fun entry => stringField? entry "kernel" == some symbol).bind
-      (stringField? · "class")
+    entries.toList.findSome? fun entry =>
+      if stringField? entry "kernel" == some symbol then stringField? entry "class" else none
   | _ => none
 
 /-- A code object's kernels, in one of three forms. `file` is the source file in each.
