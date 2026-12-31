@@ -26,12 +26,17 @@ structure Device where
   exp2 : Word → Word
   log2 : Word → Word
   recip : Word → Word
-  /-- `V_DIV_SCALE_F32` of a value, denominator and numerator where the pseudocode is unclear. -/
+  /-- `V_DIV_SCALE_F32` of a value, denominator and numerator where the pseudocode is unclear or a
+  device does something else. -/
   divScale : Word → Word → Word → Word × Bool
-  /-- `V_DIV_FMAS_F32` whose sum is denormal. The manual allows flushing it. -/
-  fmasDenormal : (scale : Bool) → Word → Word → Word → Word
+  /-- `V_DIV_FMAS_F32` with `VCC` set, or with a denormal sum, which the manual allows to be flushed.
+  The manual scales by 2^32. gfx942 scales the exact sum by 2^64 or 2^-64 and rounds once. -/
+  divFmas : (scale : Bool) → Word → Word → Word → Word
   /-- `UNDERFLOW_F32` of `V_DIV_FIXUP_F32`, which the manual does not define. -/
   divUnderflow : (negative : Bool) → Word
+  /-- `V_DIV_FIXUP_F32` of a NaN and an ordinary denominator and numerator. The pseudocode keeps the
+  NaN, gfx942 returns an infinity. -/
+  divFixupNaN : Word → Word → Word → Word
   /-- One element of a BF16 matrix product: the factor pairs in order of `k`, and the addend. The
   manual promises fused multiply-add, but not the order in which the matrix core adds. -/
   dot : List (Half × Half) → Word → Word
@@ -39,10 +44,11 @@ structure Device where
   says that the data is transposed. -/
   transpose16 : Fin 64 → Fin 4 → Fin 64 × Fin 4
   /-- What a D16 load leaves in the other half of its register, given that half before the load. The
-  manual says that it is preserved. LLVM does not rely on that when SRAM ECC is on. -/
+  manual says that it is preserved. LLVM does not rely on that when SRAM ECC is on, and gfx942 then
+  clears it. -/
   d16Other : Half → Half
   /-- `ADD_F32` as an atomic operation outside LDS. Section 10.3.1 says that it flushes denormals, but
-  not whether that covers operands and what sign remains. -/
+  not whether that covers operands and what sign remains. gfx942 keeps denormals. -/
   atomicAdd : Word → Word → Word
   /-- The upper halves of the addresses in the shared and the private aperture of flat memory. -/
   sharedBase : Word
@@ -53,7 +59,8 @@ instance : Inhabited Device where
     { nan := fun _ _ => ⟨F32.canonicalNaN, by simp [F32.decode, F32.canonicalNaN]⟩
       nanBf16 := fun _ => ⟨0x7fc0, by simp [F32.decode]⟩
       exp2 := id, log2 := id, recip := id, divScale := fun value _ _ => (value, false)
-      fmasDenormal := fun _ value _ _ => value, divUnderflow := fun _ => 0
+      divFmas := fun _ value _ _ => value, divUnderflow := fun _ => 0
+      divFixupNaN := fun value _ _ => value
       dot := fun _ addend => addend, transpose16 := fun lane item => (lane, item)
       d16Other := id, atomicAdd := fun _ data => data, sharedBase := 1, privateBase := 2 }
 

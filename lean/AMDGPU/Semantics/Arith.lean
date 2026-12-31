@@ -75,25 +75,27 @@ def quotient? (denominator numerator : Word) : Option ℚ :=
 /-- `V_DIV_SCALE_F32` up to the bits of a NaN: the scaled value, and whether the quotient needs
 scaling back.
 
-The manual tests `1.0 / 64'F(S1.f32) == DENORM.f64`, which no binary32 denominator satisfies, though
-the branch only makes sense for a reciprocal that is denormal in binary32. It also does not say
-whether `S2.f32 / S1.f32 == DENORM.f32` rounds first. `device` decides both cases. -/
+The manual requires the value to be the denominator or the numerator. It tests
+`1.0 / 64'F(S1.f32) == DENORM.f64`, which no binary32 denominator satisfies, and it does not say whether
+`S2.f32 / S1.f32 == DENORM.f32` rounds first. gfx942 decides by the exponent fields alone and differs
+from the pseudocode for a denominator exponent from 253 on, a numerator exponent of 24, and
+exponents 96 or more apart whose quotient is not denormal. `device` decides all these cases. -/
 def divScaleValue (target : Target) (value denominator numerator : Word) : Word × Bool :=
   let smallest : ℚ := (2 : ℚ) ^ (-126 : ℤ)
-  let reciprocalUnclear := match decode denominator with
-    | .finite _ d => decide (1 / d < smallest)
-    | _ => false
+  let undocumented := (device target).divScale value denominator numerator
   let quotient := quotient? denominator numerator
   let quotientDenormal := quotient.any fun q => decide (q < smallest)
-  let quotientUnclear := quotientDenormal &&
-    quotient.any fun q => decide (smallest ≤ Spec.Numerics.FloatFormat.fp32.round q)
-  if isZero numerator || isZero denominator then (canonicalNaN, false)
+  let roundsToNormal := quotient.any fun q =>
+    decide (smallest ≤ Spec.Numerics.FloatFormat.fp32.round q)
+  let farBelow := decide (exponent numerator + 96 ≤ exponent denominator)
+  if value ≠ denominator ∧ value ≠ numerator then undocumented
+  else if isZero numerator || isZero denominator then (canonicalNaN, undocumented.2)
   else if exponent denominator + 96 ≤ exponent numerator then
-    (if equal value denominator then scale value 64 else value, true)
+    (if value = denominator then scale value 64 else value, true)
   else if isDenormal denominator then (scale value 64, false)
-  else if reciprocalUnclear || quotientUnclear then
-    (device target).divScale value denominator numerator
-  else if quotientDenormal then (if equal value numerator then scale value 64 else value, true)
+  else if 253 ≤ exponent denominator || exponent numerator = 24 then undocumented
+  else if quotientDenormal != farBelow || quotientDenormal && roundsToNormal then undocumented
+  else if quotientDenormal then (if value = numerator then scale value 64 else value, true)
   else if exponent numerator ≤ 23 then (scale value 64, false)
   else (value, false)
 
@@ -102,12 +104,11 @@ def divScale (target : Target) (value denominator numerator : Word) : Word × Bo
   let result := divScaleValue target value denominator numerator
   (withNaN target .divScale [value, denominator, numerator] result.1, result.2)
 
-/-- `V_DIV_FMAS_F32`. -/
+/-- `V_DIV_FMAS_F32`. The scaling with `VCC` set is left to `device`. -/
 def divFmas (target : Target) (scaled : Bool) (a b c : Word) : Word :=
   let sum := fma target a b c
   withNaN target (.divFmas scaled) [a, b, c] <|
-    if isDenormal sum then (device target).fmasDenormal scaled a b c
-    else if scaled then scale sum 32 else sum
+    if scaled || isDenormal sum then (device target).divFmas scaled a b c else sum
 
 /-- `V_DIV_FIXUP_F32` up to the bits of a NaN. The test for exponent 255 in the manual cannot be
 reached. -/
@@ -121,6 +122,7 @@ def divFixupValue (target : Target) (value denominator numerator : Word) : Word 
   else if isZero denominator || isInf numerator then sign ||| 0x7f800000
   else if isInf denominator || isZero numerator then sign
   else if exponent numerator + 150 < exponent denominator then (device target).divUnderflow negative
+  else if isNaN value then (device target).divFixupNaN value denominator numerator
   else sign ||| (value &&& 0x7fffffff)
 
 /-- `V_DIV_FIXUP_F32`. -/

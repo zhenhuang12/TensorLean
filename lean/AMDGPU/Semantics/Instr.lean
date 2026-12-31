@@ -392,7 +392,7 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg
     | .execz | .execnz => [execReg, execReg + 1]
   | .nop _ | .branch _ | .endpgm | .barrier | .waitcnt .. | .waitLgkm _ | .smov .. | .smov64 ..
   | .sop2 .. | .sand64 .. | .sop64 .. | .scselect64 .. | .scselect32 .. | .scmpEqU32 .. | .scmp ..
-  | .sload .. | .readlane .. | .writelane .. | .mfma .. | .trap _ | .smovSharedBase ..
+  | .sload .. | .readlane .. | .writelane .. | .trap _ | .smovSharedBase ..
   | .snot64 .. | .sff1 .. => []
   | _ => [execReg, execReg + 1]
 

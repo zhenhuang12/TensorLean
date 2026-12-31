@@ -171,7 +171,7 @@ theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
     simp only [Instr.effect, this]
   case mfma target shape dst x y c =>
     simp only [vreads, List.mem_append] at vw
-    simp only [Instr.effect, block x _ fun i hi => vw i (.inl (.inl hi)),
+    simp only [Instr.effect, full sm, block x _ fun i hi => vw i (.inl (.inl hi)),
       block y _ fun i hi => vw i (.inl (.inr hi))]
     cases c with
     | inl first => simp only [block first _ fun i hi => vw i (.inr hi)]

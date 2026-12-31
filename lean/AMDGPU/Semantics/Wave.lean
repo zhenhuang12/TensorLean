@@ -563,8 +563,13 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
     let addend : Nat → Lanes Word := match c with
       | .inl first => r.block first shape.outputRegs
       | .inr value => fun _ => Vector.replicate 64 value
-    .regs ((List.range shape.outputRegs).map fun reg => .v (dst + reg) Pending.allLanes
-      (shape.result (device target).dot (r.block a shape.inputRegs) (r.block b shape.inputRegs) addend reg)) next
+    -- The manual says that EXEC is ignored. gfx942 writes nothing without active lanes, and a partial
+    -- mask changes the products, so only full waves have a meaning.
+    if r.full then
+      .regs ((List.range shape.outputRegs).map fun reg => .v (dst + reg) Pending.allLanes
+        (shape.result (device target).dot (r.block a shape.inputRegs) (r.block b shape.inputRegs)
+          addend reg)) next
+    else .fault
   | .bufferStores count src addr resource offset =>
     match r.buffer? resource with
     | none => .fault

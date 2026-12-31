@@ -8,8 +8,7 @@ import AMDGPU.Semantics.WaitStates
 The input file names the target, then alternates `case <words>` and `wave <words>` lines. A wave line
 holds `v40` to `v47` of lane 0, of lane 1 and so on. Each wave prints `v48` to `v63` in the same order.
 Global memory from `region` holds the values the device probe stores there, and LDS holds zeros. Every
-memory operation completes when it is issued. A matrix product adds its products in ascending order, which
-only matters for inputs whose sums round. -/
+memory operation completes when it is issued. A matrix product follows `alignedDot`. -/
 
 open AMDGPU
 
@@ -45,18 +44,17 @@ def startMemory : Space → Memory
 def finish (op : Pending) (regs : Regs) (memory : Space → Memory) : Regs × (Space → Memory) :=
   (regs.setAll (op.regWrites memory), fun space => (memory space).writes (op.stores space))
 
-def ascending (pairs : List (Half × Half)) (addend : Word) : Word :=
-  fusedDot id pairs addend
-
-/-- `Instr.effect`, with `ascending` in place of the undocumented accumulation. -/
+/-- `Instr.effect`, with `alignedDot` in place of the undocumented accumulation. -/
 def effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
   match instr with
   | .mfma _ shape dst a b c =>
     let addend : Nat → Lanes Word := match c with
       | .inl first => r.block first shape.outputRegs
       | .inr value => fun _ => Vector.replicate 64 value
-    .regs ((List.range shape.outputRegs).map fun reg => .v (dst + reg) Pending.allLanes
-      (shape.result ascending (r.block a shape.inputRegs) (r.block b shape.inputRegs) addend reg)) next
+    if r.full then
+      .regs ((List.range shape.outputRegs).map fun reg => .v (dst + reg) Pending.allLanes
+        (shape.result alignedDot (r.block a shape.inputRegs) (r.block b shape.inputRegs) addend reg)) next
+    else .fault
   | _ => instr.effect r next
 
 def execute : List (Instr × Nat) → (pc : Nat) → Regs → (Space → Memory) → Except String Regs
