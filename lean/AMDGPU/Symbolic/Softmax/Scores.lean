@@ -114,7 +114,7 @@ namespace Softmax
 
 open Finset Tiles
 
-variable {target : AMDGPU.Target} {G : Graph} {env : Env} {i : ℕ} {Q K V : Rows} {shared : Shared} {block : Block}
+variable {target : AMDGPU.Target} {G : Graph} {env : Env} {S : ℕ → ℝ} {Q K V : Rows} {block : Block} {first keys line : ℕ}
 
 /-! ### Constants and halves -/
 
@@ -206,112 +206,149 @@ theorem score_size (sizeQ : ∀ r c, |Q r c| ≤ 6) (sizeK : ∀ r c, |K r c| �
   unfold scoreScale
   linarith
 
-/-- A row of a wave with the keys and values of one block. Key `key` of the block is key `first + key` of the
-tensor, and the block hides the keys from `block.keys` on. -/
-structure Row (target : AMDGPU.Target) (shared : Shared) (block : Block) (G : Graph) (env : Env) (i : ℕ)
-    (Q K V : Rows) (first line : ℕ) : Prop where
+/-- The product with the scale, before it is rounded. -/
+theorem scaled_near {row key : ℕ} {r : ℚ} (close : |(r : ℝ) - rawScore Q K row key| ≤ 1 / 100) :
+    |((r * (11863283 / 134217728) : ℚ) : ℝ) - score Q K row key| ≤ 885 / 1000000 := by
+  rw [show ((r * (11863283 / 134217728) : ℚ) : ℝ) - score Q K row key = scoreScale * ((r : ℝ) - rawScore Q K row key) by
+    rw [score, scoreScale]; push_cast; ring, abs_mul, abs_of_nonneg (by norm_num [scoreScale])]
+  unfold scoreScale
+  linarith
+
+/-- The order of three numbers does not change their maximum. -/
+theorem level_max3_perm {a b c a' b' c' : Word} {x y z : WithBot ℚ} (order : [a, b, c].Perm [a', b', c'])
+    (hx : Level a' x) (hy : Level b' y) (hz : Level c' z) : Level (F32.max3 target a b c) (max (max x y) z) := by
+  classical
+  have each : ∀ w ∈ [a, b, c], ∃ v, Level w v := fun w member => by
+    have member := order.mem_iff.mp member
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl | rfl
+    exacts [⟨x, hx⟩, ⟨y, hy⟩, ⟨z, hz⟩]
+  let level (w : Word) : WithBot ℚ := if h : ∃ v, Level w v then h.choose else ⊥
+  have named {w : Word} {v : WithBot ℚ} (h : Level w v) : level w = v := by
+    simp only [level]
+    rw [dite_eq_left (⟨v, h⟩ : ∃ v, Level w v)]
+    exact Level.unique (Exists.choose_spec (⟨v, h⟩ : ∃ v, Level w v)) h
+  obtain ⟨u, hu⟩ := each a (by simp)
+  obtain ⟨v, hv⟩ := each b (by simp)
+  obtain ⟨w, hw⟩ := each c (by simp)
+  have same := (order.map level).foldr_eq (f := max) (b := ⊥)
+  simp only [List.map_cons, List.map_nil, List.foldr_cons, List.foldr_nil, named hu, named hv, named hw, named hx,
+    named hy, named hz, max_bot_right, ← max_assoc] at same
+  exact same ▸ level_max3 hu hv hw
+
+/-! ### The keys of a block -/
+
+/-- The weight of a key of the block, or 0 if the row does not see it. -/
+def blockWeight (S : ℕ → ℝ) (first keys : ℕ) (m : ℚ) (key : ℕ) : ℝ :=
+  if key < keys then weight S m (first + key) else 0
+
+theorem blockWeight_nonneg (S : ℕ → ℝ) (first keys : ℕ) (m : ℚ) (key : ℕ) : 0 ≤ blockWeight S first keys m key := by
+  unfold blockWeight
+  split
+  · exact (weight_pos _ _ _).le
+  · exact le_rfl
+
+theorem blockWeight_le {S : ℕ → ℝ} {keys : ℕ} {m : ℚ} (best : Best S (· < first + keys) m) (key : ℕ) :
+    blockWeight S first keys m key ≤ 101 / 100 := by
+  unfold blockWeight
+  split
+  · exact weight_le best (by omega)
+  · norm_num
+
+theorem sum_seen (f : ℕ → ℝ) {keys : ℕ} (few : keys ≤ 64) :
+    ∑ key ∈ range 64, (if key < keys then f (first + key) else 0) = ∑ key ∈ Ico first (first + keys), f key := by
+  rw [sum_Ico_eq_sum_range, Nat.add_sub_cancel_left, ← sum_filter]
+  exact sum_congr (Finset.ext fun key => by simp only [mem_filter, mem_range]; omega) fun _ _ => rfl
+
+/-- Each weight that the block computes is close to the weight of its key. -/
+def WeightsNear (block : Block) (G : Graph) (env : Env) (S : ℕ → ℝ) (first keys line : ℕ) (m : ℚ) : Prop :=
+  ∀ a < 32, ∀ lane : Fin 64, lane.val % 32 = line →
+    ∃ p : ℚ, F32.number? (G.value env (nth block.weights a) lane) = some p ∧
+      |(p : ℝ) - blockWeight S first keys m (keyOf a (lane / 32))| ≤
+        13 / 10000 * blockWeight S first keys m (keyOf a (lane / 32)) + 2 ^ (-126 : ℤ)
+
+/-- One row of a wave and one block, by what the instructions of the target compute. `S` are the exact scores of
+the row and `V` the values. Key `key` of the block is key `first + key` of the tensor, and the row sees the first
+`keys` of them. Rows of one wave may see different numbers of keys. No row sees more than `block.keys`. -/
+structure BlockRow (target : AMDGPU.Target) (block : Block) (G : Graph) (env : Env) (S : ℕ → ℝ) (V : Rows)
+    (first keys line : ℕ) : Prop where
   wf : G.Wf
-  sharedOk : shared.ok G = true
-  ok : block.ok target G shared = true
-  wave : Wave shared G env i Q
+  ok : block.valuesOk target G = true
   lineSmall : line < 32
-  k : Holds (env.lds block.kInterval) 64 8 fun r => K (first + r)
-  v : Holds (env.lds block.vInterval) 64 4 fun r => V (first + r)
-  sizeK : ∀ r c, |K r c| ≤ 6
+  few : keys ≤ block.keys
+  /-- A score without a condition belongs to keys that the row sees. -/
+  full : ∀ a < 32, ∀ raw, block.score a = .seen raw → keyOf a 1 < keys
+  sizeS : ∀ key, |S key| ≤ 408
   sizeV : ∀ r c, |V r c| ≤ 6
-  /-- Where the kernel tests whether a key is seen, it finds what `block.keys` says. -/
+  /-- Where the kernel tests whether a key is seen, it finds what `keys` says. -/
   gates : ∀ a raw condition, block.score a = .gated raw condition → ∀ lane : Fin 64, lane.val % 32 = line →
-    G.value env condition lane = if keyOf a (lane / 32) < block.keys then 1 else 0
-  zeros : ∀ a < 32, ∀ lane : Fin 64, lane.val % 32 = line → keyOf a (lane / 32) < block.keys →
-    G.value env (nth block.zeros a) lane = 0
+    G.value env condition lane = if keyOf a (lane / 32) < keys then 1 else 0
+  /-- The matrix product of a query and a key, before the scale. -/
+  raw : ∀ a < 32, ∀ id, (block.score a).raw? = some id → ∀ lane : Fin 64, lane.val % 32 = line →
+    keyOf a (lane / 32) < keys → ∃ r : ℚ, F32.number? (G.value env id lane) = some r ∧
+      |((r * (11863283 / 134217728) : ℚ) : ℝ) - S (first + keyOf a (lane / 32))| ≤ 885 / 1000000
+  /-- Each lane of a row takes the maximum of the same three numbers, in some order. -/
+  topValue : ∀ lane : Fin 64, lane.val % 32 = line → ∃ a b c, G.value env block.top lane = F32.max3 target a b c ∧
+    [a, b, c].Perm [G.value env block.before lane, G.value env block.own (lowerLane lane),
+      G.value env block.own (upperLane lane)]
+  massValue : ∀ lane : Fin 64, lane.val % 32 = line → ∃ a b, G.value env block.mass lane =
+      F32.fma target (G.value env block.massBefore lane) (G.value env block.decay lane) (F32.add target a b) ∧
+    (a = G.value env block.ownMass (lowerLane lane) ∧ b = G.value env block.ownMass (upperLane lane) ∨
+      a = G.value env block.ownMass (upperLane lane) ∧ b = G.value env block.ownMass (lowerLane lane))
+  /-- The products of the block, added to the scaled accumulator. -/
+  products : ∀ n < 4, ∀ g < 16, ∀ m : ℚ, Best S (· < first + keys) m →
+    WeightsNear block G env S first keys line m → ∀ lane : Fin 64, lane.val % 32 = line → ∀ b : ℚ,
+      F32.number? (G.value env (nth block.decayed (16 * n + g)) lane) = some b → |(b : ℝ)| ≤ 100000 →
+      ∃ r : ℚ, F32.number? (G.value env (nth block.sums (16 * n + g)) lane) = some r ∧
+        |(r : ℝ) - (b + column S (fun key => V key (32 * n + (8 * (g / 4) + 4 * (lane / 32) + g % 4))) m
+            (Ico first (first + keys)))| ≤
+          54 / 10000 * columnSize S (fun key => V key (32 * n + (8 * (g / 4) + 4 * (lane / 32) + g % 4))) m
+            (Ico first (first + keys)) + 2 / 10 ^ 6 * |(b : ℝ)| + 1 / 10 ^ 20
+
+/-- A block whose keys are all visible to a row. -/
+theorem full_of_ok (ok : block.valuesOk target G = true) :
+    ∀ a < 32, ∀ raw, block.score a = .seen raw → keyOf a 1 < block.keys := by
+  intro a ha raw kind
+  unfold Block.valuesOk at ok
+  simp only [Bool.and_eq_true] at ok
+  have score := List.all_eq_true.mp ok.2.2.1 a (List.mem_range.mpr ha)
+  unfold Block.scoreOk at score
+  rw [kind, Bool.and_eq_true] at score
+  exact Nat.le_of_ble_eq_true score.2
 
 theorem keyOf_lt {a upper : ℕ} (ha : a < 32) (hu : upper < 2) : keyOf a upper < 64 := by unfold keyOf; omega
 
-variable {first line : ℕ}
 
-namespace Row
+namespace BlockRow
 
-variable (row : Row target shared block G env i Q K V first line)
+variable (row : BlockRow target block G env S V first keys line)
 
 include row
 
-theorem parts : block.weights.length = 32 ∧ block.keys ≤ 64 ∧ block.readsOk target G shared = true ∧
-    (∀ a < 32, block.scoreOk target G shared a = true) ∧ block.topOk target G = true ∧
-      block.massOk target G = true ∧ block.sumsOk target G = true := by
+theorem parts : block.weights.length = 32 ∧ block.keys ≤ 64 ∧ (∀ a < 32, block.scoreOk target G a = true) ∧
+    block.leavesOk target G = true ∧ block.weightsOk target G = true ∧ block.decayedOk target G = true := by
   have h := row.ok
-  unfold Block.ok at h
+  unfold Block.valuesOk at h
   simp only [Bool.and_eq_true, List.all_eq_true, List.mem_range] at h
-  obtain ⟨h1, h2, h3, h4, h5, h6, h7⟩ := h
-  exact ⟨Nat.eq_of_beq_eq_true h1, Nat.le_of_ble_eq_true h2, h3, h4, h5, h6, h7⟩
+  obtain ⟨h1, h2, h3, h4, h5, h6⟩ := h
+  exact ⟨Nat.eq_of_beq_eq_true h1, Nat.le_of_ble_eq_true h2, h3, h4, h5, h6⟩
 
-/-- A chain of matrix products is within a hundredth of the exact product. -/
-theorem raw_value (close : ChainClose (device target)) {a : ℕ} (ha : a < 32) {raw : Id}
-    (ok : block.rawOk target G shared a raw = true) {lane : Fin 64} (here : lane.val % 32 = line)
-    (sees : keyOf a (lane / 32) < block.keys) :
-    ∃ r : ℚ, F32.number? (G.value env raw lane) = some r ∧
-      |(r : ℝ) - rawScore Q K (32 * i + line) (first + keyOf a (lane / 32))| ≤ 1 / 100 := by
-  have small := row.wave.small
-  have lineSmall := row.lineSmall
-  rw [Graph.chain_sound row.wf env lane 8 _ ok]
-  have key : 32 * (a / 16) + MfmaShape.m32x32x16.row (a % 16) lane = keyOf a (lane / 32) := by
-    simp only [MfmaShape.row, MfmaShape.side, keyOf]
-    omega
-  have inner : MfmaShape.m32x32x16.row (a % 16) lane < 32 := by
-    simp only [MfmaShape.row, MfmaShape.side]
-    omega
-  obtain ⟨r, number, near⟩ := close 8
-    (fun s => G.half env (four (nth block.kRegs (8 * (a / 16) + s))) (MfmaShape.m32x32x16.row (a % 16) lane))
-    (fun s => G.half env (four (nth shared.qRegs s)) (lane % 32))
-    (fun s k => K (first + keyOf a (lane / 32)) (16 * s + k)) (fun s k => Q (32 * i + line) (16 * s + k))
-    (G.value env (nth block.zeros a) lane) 0 4609 le_rfl
-    (by rw [row.zeros a ha lane here sees]; simp [F32.number?, F32.decode, F32.signed])
-    (fun s hs k hk => key ▸ k_factor row.wf row.wave row.parts.2.2.1 row.k (by omega)
-      (by unfold keyOf at sees; omega) hs inner hk)
-    (fun s hs k hk => here ▸ q_factor row.wf row.wave row.sharedOk hs (by omega) hk)
-    (by
-      have each : ∀ s ∈ range 8, ∀ k ∈ range 16,
-          (|K (first + keyOf a (lane / 32)) (16 * s + k)| + 2 ^ (-126 : ℤ)) *
-            (|Q (32 * i + line) (16 * s + k)| + 2 ^ (-126 : ℤ)) ≤ ((6 + 1 / 10000) * (6 + 1 / 10000) : ℝ) := by
-        intro s _ k _
-        have tiny : (2 : ℝ) ^ (-126 : ℤ) ≤ 1 / 10000 := by norm_num
-        have := row.sizeK (first + keyOf a (lane / 32)) (16 * s + k)
-        have := row.wave.sizeQ (32 * i + line) (16 * s + k)
-        gcongr
-      refine (sum_le_sum fun s hs => sum_le_sum (each s hs)).trans ?_
-      norm_num)
-    (by norm_num)
-  refine ⟨r, number, ?_⟩
-  beta_reduce at near
-  rw [sum_steps (fun c => K (first + keyOf a (lane / 32)) c * Q (32 * i + line) c) 8] at near
-  norm_num at near ⊢
-  exact near.trans (by norm_num)
+theorem keysSmall : keys ≤ 64 := row.few.trans row.parts.2.1
 
 /-- The product with the scale, before it is rounded. -/
-theorem scaled_near {a upper : ℕ} {r : ℚ}
-    (close : |(r : ℝ) - rawScore Q K (32 * i + line) (first + keyOf a upper)| ≤ 1 / 100) :
-    |((r * (11863283 / 134217728) : ℚ) : ℝ) - score Q K (32 * i + line) (first + keyOf a upper)| ≤ 885 / 1000000 ∧
-      |r * (11863283 / 134217728)| ≤ 409 := by
-  have near : |((r * (11863283 / 134217728) : ℚ) : ℝ) - score Q K (32 * i + line) (first + keyOf a upper)| ≤
-      885 / 1000000 := by
-    rw [show ((r * (11863283 / 134217728) : ℚ) : ℝ) - score Q K (32 * i + line) (first + keyOf a upper) =
-      scoreScale * ((r : ℝ) - rawScore Q K (32 * i + line) (first + keyOf a upper)) by
-        rw [score, scoreScale]; push_cast; ring, abs_mul, abs_of_nonneg (by norm_num [scoreScale])]
-    unfold scoreScale
-    linarith
-  refine ⟨near, ?_⟩
-  have size := score_size row.wave.sizeQ row.sizeK (32 * i + line) (first + keyOf a upper)
-  have := abs_sub_abs_le_abs_sub ((r * (11863283 / 134217728) : ℚ) : ℝ)
-    (score Q K (32 * i + line) (first + keyOf a upper))
-  have real : |((r * (11863283 / 134217728) : ℚ) : ℝ)| ≤ 409 := by linarith
+theorem scaled_size {key : ℕ} {x : ℚ} (near : |(x : ℝ) - S key| ≤ 885 / 1000000) : |x| ≤ 409 := by
+  have size := row.sizeS key
+  have := abs_sub_abs_le_abs_sub (x : ℝ) (S key)
+  have real : |(x : ℝ)| ≤ 409 := by linarith
   exact_mod_cast real
 
-theorem scaled_value (close : ChainClose (device target)) {a : ℕ} (ha : a < 32) {raw : Id}
-    (ok : block.rawOk target G shared a raw = true) {lane : Fin 64} (here : lane.val % 32 = line)
-    (sees : keyOf a (lane / 32) < block.keys) {term : Term} (fits : term ∈ scaledTerms target raw) :
+theorem scaled_value {a : ℕ} (ha : a < 32) {raw : Id}
+    (product : (block.score a).raw? = some raw) {lane : Fin 64} (here : lane.val % 32 = line)
+    (sees : keyOf a (lane / 32) < keys) {term : Term} (fits : term ∈ scaledTerms target raw) :
     ∃ t : ℚ, F32.number? (term.eval env (G.value env) lane) = some t ∧
-      |(t : ℝ) - score Q K (32 * i + line) (first + keyOf a (lane / 32))| ≤ scoreError := by
-  obtain ⟨r, number, near⟩ := row.raw_value close ha ok here sees
-  obtain ⟨near, size⟩ := row.scaled_near near
+      |(t : ℝ) - S (first + keyOf a (lane / 32))| ≤ scoreError := by
+  obtain ⟨r, number, near⟩ := row.raw a ha raw product lane here sees
+  have size := row.scaled_size near
   have both : ∃ t : ℚ, F32.number? (term.eval env (G.value env) lane) = some t ∧
       |t - r * (11863283 / 134217728)| ≤ unit32 * |r * (11863283 / 134217728)| + eta32 := by
     simp only [scaledTerms, List.mem_cons, List.not_mem_nil, or_false] at fits
@@ -328,7 +365,7 @@ theorem scaled_value (close : ChainClose (device target)) {a : ℕ} (ha : a < 32
   have small : |(t : ℝ) - ((r * (11863283 / 134217728) : ℚ) : ℝ)| ≤ 26 / 1000000 :=
     (cast_close (rounded_below rounded size (e := 26 / 1000000) (by norm_num [unit32, eta32]))).trans (by norm_num)
   have := abs_sub_le (t : ℝ) ((r * (11863283 / 134217728) : ℚ) : ℝ)
-    (score Q K (32 * i + line) (first + keyOf a (lane / 32)))
+    (S (first + keyOf a (lane / 32)))
   unfold scoreError
   linarith
 
@@ -336,14 +373,14 @@ omit row in
 theorem negInf_level (env : Env) (lane : Fin 64) : Level (negInfTerm.eval env (G.value env) lane) ⊥ := decode_bottom
 
 /-- An entry is the score of its key, or `-∞` if the row does not see the key. -/
-theorem entry_value (close : ChainClose (device target)) {a : ℕ} (ha : a < 32) {lane : Fin 64}
+theorem entry_value {a : ℕ} (ha : a < 32) {lane : Fin 64}
     (here : lane.val % 32 = line) {id : Id} (fits : isOne G ((block.score a).terms target) id = true) :
-    if keyOf a (lane / 32) < block.keys then
+    if keyOf a (lane / 32) < keys then
       ∃ t : ℚ, F32.number? (G.value env id lane) = some t ∧
-        |(t : ℝ) - score Q K (32 * i + line) (first + keyOf a (lane / 32))| ≤ scoreError
+        |(t : ℝ) - S (first + keyOf a (lane / 32))| ≤ scoreError
     else Level (G.value env id lane) ⊥ := by
   obtain ⟨term, member, value⟩ := isOne_sound row.wf env fits
-  have ok := row.parts.2.2.2.1 a ha
+  have ok := row.parts.2.2.1 a ha
   unfold Block.scoreOk at ok
   rw [Bool.and_eq_true] at ok
   have half : lane.val / 32 < 2 := by omega
@@ -352,10 +389,10 @@ theorem entry_value (close : ChainClose (device target)) {a : ℕ} (ha : a < 32)
   | seen raw =>
     rw [kind] at ok member
     simp only [Bool.and_eq_true] at ok
-    have below := Nat.le_of_ble_eq_true ok.2.2
-    have sees : keyOf a (lane / 32) < block.keys := by unfold keyOf at below ⊢; omega
+    have below := row.full a ha raw kind
+    have sees : keyOf a (lane / 32) < keys := by unfold keyOf at below ⊢; omega
     rw [ite_eq_left sees]
-    exact row.scaled_value close ha ok.2.1 here sees member
+    exact row.scaled_value ha (by rw [kind]; rfl) here sees member
   | gated raw condition =>
     rw [kind] at ok member
     simp only at ok
@@ -365,13 +402,14 @@ theorem entry_value (close : ChainClose (device target)) {a : ℕ} (ha : a < 32)
     split
     · rename_i sees
       rw [ite_eq_right (by decide)]
-      exact row.scaled_value close ha ok.2 here sees inner
+      exact row.scaled_value ha (by rw [kind]; rfl) here sees inner
     · rw [ite_eq_left rfl]
       exact negInf_level env lane
   | hidden =>
     rw [kind] at ok member
     simp only at ok
     have above := Nat.le_of_ble_eq_true ok.2
+    have few := row.few
     rw [ite_eq_right (by unfold keyOf at above ⊢; omega)]
     cases List.mem_singleton.mp member
     exact negInf_level env lane
@@ -379,35 +417,35 @@ theorem entry_value (close : ChainClose (device target)) {a : ℕ} (ha : a < 32)
 /-! ### The largest score -/
 
 /-- The largest score that a lane finds in the block. -/
-theorem own_best (close : ChainClose (device target)) {lane : Fin 64} (here : lane.val % 32 = line) :
-    ∃ x, Level (G.value env block.own lane) x ∧ Best (score Q K (32 * i + line))
-      (fun key => ∃ a < 32, keyOf a (lane / 32) < block.keys ∧ key = first + keyOf a (lane / 32)) x := by
-  have ok := row.parts.2.2.2.2.1
-  unfold Block.topOk at ok
+theorem own_best {lane : Fin 64} (here : lane.val % 32 = line) :
+    ∃ x, Level (G.value env block.own lane) x ∧ Best S
+      (fun key => ∃ a < 32, keyOf a (lane / 32) < keys ∧ key = first + keyOf a (lane / 32)) x := by
+  have ok := row.parts.2.2.2.1
+  unfold Block.leavesOk at ok
   simp only [Bool.and_eq_true] at ok
   obtain ⟨each, all, -⟩ := ok
   let of (leaf : Id) (key : ℕ) : Prop := ∃ a < 32, isOne G ((block.score a).terms target) leaf = true ∧
-    keyOf a (lane / 32) < block.keys ∧ key = first + keyOf a (lane / 32)
-  obtain ⟨x, level, best⟩ := Graph.max_best (e := scoreError) (score := score Q K (32 * i + line)) (of := of)
+    keyOf a (lane / 32) < keys ∧ key = first + keyOf a (lane / 32)
+  obtain ⟨x, level, best⟩ := Graph.max_best (e := scoreError) (score := S) (of := of)
     (target := target) (env := env) (lane := lane) row.wf 6 block.own fun leaf member => by
       obtain ⟨a, small, fits⟩ := List.any_eq_true.mp (List.all_eq_true.mp each leaf member)
       have small := List.mem_range.mp small
-      have value := row.entry_value close small here fits
+      have value := row.entry_value small here fits
       split at value
       · rename_i sees
         obtain ⟨t, number, near⟩ := value
         refine ⟨(t : ℚ), number, ⟨_, ⟨a, small, fits, sees, rfl⟩, near⟩, ?_⟩
         rintro _ ⟨b, small', fits', sees', rfl⟩
-        have other := row.entry_value close small' here fits'
+        have other := row.entry_value small' here fits'
         rw [ite_eq_left sees'] at other
         obtain ⟨t', number', near'⟩ := other
         rw [number] at number'
         cases number'
-        have := neg_abs_le ((t : ℝ) - score Q K (32 * i + line) (first + keyOf b (lane / 32)))
+        have := neg_abs_le ((t : ℝ) - S (first + keyOf b (lane / 32)))
         linarith
       · refine ⟨⊥, value, ?_⟩
         rintro _ ⟨b, small', fits', sees', rfl⟩
-        have other := row.entry_value close small' here fits'
+        have other := row.entry_value small' here fits'
         rw [ite_eq_left sees'] at other
         obtain ⟨t', number', -⟩ := other
         exact absurd (Level.unique (x := (t' : ℚ)) (y := ⊥) number' value) (by simp)
@@ -418,6 +456,7 @@ theorem own_best (close : ChainClose (device target)) {lane : Fin 64} (here : la
     have found := List.all_eq_true.mp all a (List.mem_range.mpr small)
     rcases Bool.or_eq_true_iff.mp found with above | found
     · have above := Nat.le_of_ble_eq_true above
+      have few := row.few
       unfold keyOf at above sees
       omega
     · obtain ⟨leaf, member, fits⟩ := List.any_eq_true.mp found
@@ -431,35 +470,27 @@ theorem key_split {key : ℕ} (small : key < 64) :
   omega
 
 /-- Both lanes of a row find the same largest score of all keys so far. -/
-theorem top_best (close : ChainClose (device target)) {old : WithBot ℚ}
+theorem top_best {old : WithBot ℚ}
     (before : ∀ lane : Fin 64, lane.val % 32 = line → Level (G.value env block.before lane) old)
-    (best : Best (score Q K (32 * i + line)) (· < first) old) :
+    (best : Best S (· < first) old) :
     ∃ x, (∀ lane : Fin 64, lane.val % 32 = line → Level (G.value env block.top lane) x) ∧
-      Best (score Q K (32 * i + line)) (· < first + block.keys) x ∧ old ≤ x := by
+      Best S (· < first + keys) x ∧ old ≤ x := by
   have lineSmall := row.lineSmall
-  have few := row.parts.2.1
+  have few := row.keysSmall
   let low : Fin 64 := ⟨line, by omega⟩
   let high : Fin 64 := ⟨line + 32, by omega⟩
-  obtain ⟨x, lx, bx⟩ := row.own_best close (lane := low) (by simp only [low]; omega)
-  obtain ⟨y, ly, by_⟩ := row.own_best close (lane := high) (by simp only [high]; omega)
+  obtain ⟨x, lx, bx⟩ := row.own_best (lane := low) (by simp only [low]; omega)
+  obtain ⟨y, ly, by_⟩ := row.own_best (lane := high) (by simp only [high]; omega)
   rw [show low.val / 32 = 0 by simp only [low]; omega] at bx
   rw [show high.val / 32 = 1 by simp only [high]; omega] at by_
   refine ⟨max (max old x) y, fun lane same => ?_, ((best.or bx).or by_).congr fun key => ⟨?_, fun inside => ?_⟩,
     (le_max_left _ _).trans (le_max_left _ _)⟩
-  · have ok := row.parts.2.2.2.2.1
-    unfold Block.topOk at ok
-    simp only [Bool.and_eq_true] at ok
-    obtain ⟨term, member, value⟩ := isOne_sound row.wf env ok.2.2.1
-    have first' : lowerLane lane = low := Fin.ext (by rw [lowerLane_val, same])
+  · have first' : lowerLane lane = low := Fin.ext (by rw [lowerLane_val, same])
     have second : upperLane lane = high := Fin.ext (by rw [upperLane_val, same])
+    obtain ⟨a, b, c, value, order⟩ := row.topValue lane same
+    rw [first', second] at order
     rw [value]
-    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-    rcases member with rfl | rfl <;>
-      simp only [Term.eval, Op.eval, List.map_cons, List.map_nil] <;>
-      rw [lower_value env lane, upper_value env lane, first', second]
-    · exact level_max3 (before lane same) lx ly
-    · have := level_max3 (target := target) lx ly (before lane same)
-      rwa [max_comm _ old, ← max_assoc] at this
+    exact level_max3_perm order (before lane same) lx ly
   · rintro ((h | ⟨a, small, sees, rfl⟩) | ⟨a, small, sees, rfl⟩) <;> omega
   · by_cases old : key < first
     · exact .inl (.inl old)
@@ -467,7 +498,7 @@ theorem top_best (close : ChainClose (device target)) {old : WithBot ℚ}
       · exact .inl (.inr ⟨a, small, by omega, by omega⟩)
       · exact .inr ⟨a, small, by omega, by omega⟩
 
-end Row
+end BlockRow
 
 end Softmax
 
