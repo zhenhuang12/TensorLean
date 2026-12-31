@@ -217,8 +217,8 @@ def IndexWraps (target : Target) (words descriptor : List Nat) (kernargs : List 
           2 ^ 31 ≤ l.index l.call.arguments.outStrides t ∧
           ∃ g i, ∃ op ∈ (m.wave g i).outstanding, ∃ byte, op.ReadsAt .global byte ∧
             (byte : Int) = l.outAddress t - 2 * 2 ^ 32 ∧ ¬l.Readable abi.kernargBytes byte) ∧
-        ¬∃ final bound, start.Correct (Decode.program entries) (l.access abi.kernargBytes shared)
-          final bound
+        ¬∃ cells outcome bound, start.CorrectWith (Decode.program entries)
+          (l.access abi.kernargBytes shared) cells outcome bound
 
 /-- Every code object of the served part, one for each variant and config. `program` is the table of
 captured code objects. -/

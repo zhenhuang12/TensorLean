@@ -558,8 +558,8 @@ theorem read_cell_expected : ReadCellExpected := by
 
 /-- A run that cannot get stuck and cannot go on for ever ends. -/
 theorem finishes {Group : Type} [DecidableEq Group] {waves : ℕ} {program : Program}
-    {access : Access} {start : Machine Group waves} {final : Memory} {bound : ℕ}
-    (correct : start.Correct program access final bound) :
+    {access : Access} {start : Machine Group waves} {shared : ℕ → Prop} {outcome : Memory → Prop}
+    {bound : ℕ} (correct : start.CorrectWith program access shared outcome bound) :
     ∃ m, Machine.Reachable program start m ∧ m.Finished := by
   by_contra never
   have run : ∀ steps, ∃ run : ℕ → Machine Group waves, run 0 = start ∧
@@ -581,12 +581,13 @@ theorem finishes {Group : Type} [DecidableEq Group] {waves : ℕ} {program : Pro
 
 theorem verified_expected : VerifiedExpected := by
   intro program entry verified L before n size launch firmware waves start starts
-  obtain ⟨after, bound, correct, post, frame⟩ := verified.correct firmware L before launch waves start starts
-  refine ⟨finishes correct, fun m reached =>
-    ⟨correct.no_race m reached, correct.no_fault m reached, fun done => ?_⟩⟩
-  rw [correct.result m reached done]
-  exact ⟨(post_expected L before after n size).mp post,
-    (footprint_expected L before after n size).2.2.2.mp frame⟩
+  obtain ⟨bound, correct⟩ := verified.correct firmware L before launch waves start starts
+  refine ⟨finishes correct, fun m reached => ⟨?_, correct.no_fault m reached, fun done => ?_⟩⟩
+  · rintro ⟨g, i, h, j, different, a, ha, b, hb, space, byte, inside, conflict⟩
+    exact (correct.races m reached g i h j different a ha b hb space byte inside conflict).2.1
+  · obtain ⟨post, frame⟩ := correct.result m reached done
+    exact ⟨(post_expected L before _ n size).mp post,
+      (footprint_expected L before _ n size).2.2.2.mp frame⟩
 
 /-- States of a program that ends at once: memory is untouched and each wave is about to end or has
 ended. -/
@@ -695,12 +696,14 @@ theorem exit_program_expected : ExitProgramExpected := by
       · intro _ _ _ _ layout given
         obtain rfl : ({} : Layout Unit Unit Unit) = layout := Option.some.inj given
         exact empty_placed _ _ _ _ _
-    · intro _ _ before _ _ start starts
-      refine ⟨start.global, _, exit_correct _ (starts_ending starts), ?_, ?_⟩
-      · intro _ _ _ _
-        exact empty_lowered _ _ _ _
-      · intro byte _
-        rw [starts.global]
+    · intro _ L before _ _ start starts
+      have correct := exit_correct (emptyKernel.access ℚ L before) (starts_ending starts)
+      refine ⟨_, correct.no_fault, fun m reached g i h j different a ha b hb space byte inside conflict =>
+        (correct.no_race m reached ⟨g, i, h, j, different, a, ha, b, hb, space, byte, inside,
+          conflict⟩).elim, correct.progress, correct.terminates, fun m reached done => ?_⟩
+      rw [correct.result m reached done]
+      refine ⟨fun _ _ _ _ => empty_lowered _ _ _ _, fun byte _ => ?_⟩
+      rw [starts.global]
   · intro verified
     let before : Memory := fun byte => if byte = 8192 then 1 else launchMemory 24 copyArguments byte
     have kernarg : (oneGroup copyArguments).KernargIn copyKernel.abi before := by

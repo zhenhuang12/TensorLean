@@ -1,6 +1,7 @@
 import AMDGPU.Frontend.Decode
 import AMDGPU.Lowering.Descriptor
 import AMDGPU.Reconstruct.Sound
+import AMDGPU.Semantics.Float32NaN
 import AMDGPU.Semantics.WaitStates
 
 /-!
@@ -204,9 +205,11 @@ def deltaValue (target : Target) (a : Args) (memory : Memory) {grid : Grid} (t :
   deltaTree.eval target (fun d => bf16 memory (a.outAddress t + 2 * d))
     (fun d => bf16 memory (a.dOutAddress t + 2 * d))
 
-/-- The final memory: active entries hold their value and every other byte is unchanged. -/
+/-- The final memory: active entries hold their number and every other byte is unchanged. The
+architecture leaves the bits of a NaN open, and lanes that reduce one row may differ in them. -/
 def IsResult (target : Target) (a : Args) (grid : Grid) (memory final : Memory) : Prop :=
-  (∀ t : Row grid, a.Active t → final.read (a.deltaAddress t) = deltaValue target a memory t) ∧
+  (∀ t : Row grid, a.Active t →
+    F32.SameNumber (final.read (a.deltaAddress t)) (deltaValue target a memory t)) ∧
   ∀ byte, ¬Written a grid byte → final byte = memory byte
 
 /-- The instructions met from `pc` to `s_endpgm`, following unconditional branches. -/
@@ -227,7 +230,7 @@ def launchAbi (descriptor : List Nat) (shared : Nat) : Except String Abi :=
 
 /-- The code decodes, its arguments have the kernel's types, and for either firmware every launch
 that meets the preconditions is free of faults and races, always progresses, ends within a bound and
-leaves the expected memory. The executed instructions reach `s_endpgm` and keep all software wait
+leaves an expected memory whenever it ends. The executed instructions reach `s_endpgm` and keep all software wait
 states. The parameters are what `tools/amdgpu/verify.py` reads from the HSACO and its launch file. -/
 def Correct (target : Target) (words descriptor : List Nat) (kernargs : List (Nat × Nat))
     (num_warps shared : Nat) : Prop :=
@@ -237,9 +240,8 @@ def Correct (target : Target) (words descriptor : List Nat) (kernargs : List (Na
       path.getLast? = some .endpgm ∧ Instr.wellSpaced target path = true ∧
       ∀ (grid : Grid) (a : Args) (kernarg : BitVec 64) (start : Machine grid.Group num_warps),
         Starts abi firmware kernarg start → Pre kernargs a grid kernarg start.global →
-        ∃ final bound,
-          start.Correct (Decode.program entries) (access shared a grid kernarg) final bound ∧
-          IsResult target a grid start.global final
+        ∃ bound, start.CorrectWith (Decode.program entries) (access shared a grid kernarg)
+          (fun _ => False) (IsResult target a grid start.global) bound
 
 /-- Some legal launch of whole buffers meets the preconditions and has an active row. -/
 def Satisfiable (descriptor : List Nat) (kernargs : List (Nat × Nat)) (num_warps shared : Nat) :

@@ -7,7 +7,7 @@ import AMDGPU.Reconstruct.Refute
 When 16 does not divide every stride, Triton reduces a row in two stages with LDS between them, and
 every wave that holds a lane of the row stores the partial sums of the second stage. Two waves of one
 workgroup then store the same LDS words between the same two barriers. `Machine.Race` counts that as a
-race whatever the values are, and `Machine.Correct` excludes races, so no launch statement built on
+race whatever the values are, and `Correct` excludes races, so no launch statement built on
 them holds for these code objects. The PTX race statement accepts such a pair if both stores have the
 same value (`BenignSharedOverlap`, `Reconstruct/DlfDrf/Summary.lean`).
 -/
@@ -53,11 +53,10 @@ theorem _root_.AMDGPU.AITER.BwdPreprocess.shared_store_refutes : SharedStoreRefu
   cases launch.symm.trans launch'
   obtain ⟨grid, a, kernarg, start, _, starts, pre, _, m, reachable, g, i, j, different, x, hx, y, hy,
     byte, storesX, storesY⟩ := shares .plain
-  obtain ⟨_, _, right, _⟩ := (correct .plain).2.2 grid a kernarg start starts pre
-  refine right.no_race m reachable ⟨g, i, g, j, fun same => different (Prod.mk.inj same).2, x, hx, y,
-    hy, .lds, byte, fun _ => rfl, (written_of_stores storesX).1, .inr (written_of_stores storesY).1,
-    fun both => ?_⟩
-  exact absurd both.1 (by simp [(written_of_stores storesX).2])
+  obtain ⟨_, right⟩ := (correct .plain).2.2 grid a kernarg start starts pre
+  exact (right.races m reachable g i g j (fun same => different (Prod.mk.inj same).2) x hx y hy .lds byte
+    (fun _ => rfl) ⟨(written_of_stores storesX).1, .inr (written_of_stores storesY).1,
+      fun both => absurd both.1 (by simp [(written_of_stores storesX).2])⟩).2.1
 
 /-! ### One launch of one workgroup with 16 rows -/
 

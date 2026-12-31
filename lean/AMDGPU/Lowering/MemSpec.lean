@@ -198,14 +198,15 @@ def access : Access where
 def frame (after : Memory) : Prop := ∀ byte, ¬S.Writable 𝕜 L before byte → after byte = before byte
 
 /-- A program meets the specification. Every entry has an AMDGPU counterpart, a launch exists, and from every launch state, on
-either firmware, every execution is free of faults, races and deadlock, ends, and leaves right results and an unchanged frame. -/
+either firmware, every execution is free of faults, races and deadlock, ends, and leaves right results and an unchanged frame.
+Executions may leave different memories, because the architecture leaves the bits of a NaN open. -/
 structure Verified (program : Program) (entry : ℕ) : Prop where
   supported : ∀ sizes, S.check sizes = .ok ()
   satisfiable : ∃ L before, S.pre 𝕜 L before
   correct : ∀ firmware L before, S.pre 𝕜 L before →
     ∀ waves (start : Machine L.Group waves), L.Starts S.abi firmware entry before start →
-    ∃ after bound, start.Correct program (S.access 𝕜 L before) after bound ∧
-      S.post 𝕜 L before after ∧ S.frame 𝕜 L before after
+    ∃ bound, start.CorrectWith program (S.access 𝕜 L before) (fun _ => False)
+      (fun after => S.post 𝕜 L before after ∧ S.frame 𝕜 L before after) bound
 
 end MemSpec
 
