@@ -21,9 +21,9 @@ rg 'flash_bwd_dot_do_o_kernel/d091f5de45/' "$out/$target.tsv"
 | `kinds` | 对每一类分别计算同一比率 | Lean 模块、Instr、规格、Lowered、共享证明、Goal、BugDisproof 共七类 |
 | `exports` | 已通过入口中的适用声明引用 / 全部适用声明引用 | 202 个入口共 925 条引用，现有 199 条随入口跳过，726 条适用 |
 
-分母按架构计算。只有经核实的 skip 才能扣除，`partial`、`blocked` 和 `todo` 都在分母内。混合入口的子项跳过须独立登记。分母为零时标为无适用项。暂缓的 gfx1250 单独显示。上述数字描述已公开的范围，论文和私有生成器另见 [发布范围](README.md#发布范围和缺口)。
+分母按架构计算。只有经核实的 skip 才能扣除，`blocked` 和 `todo` 都在分母内。每行全部适用性质通过才计为通过。混合入口的子项跳过须独立登记。分母为零时标为无适用项。暂缓的 gfx1250 单独显示。上述数字描述已公开的范围，论文和私有生成器另见 [发布范围](README.md#发布范围和缺口)。
 
-TSV 可以用表格软件筛选。先按 `state` 查未完成和跳过的行，再按 `source` 回到原任务。入口逐条展开 PTX 声明，其他行按已登记的子义务展开，未拆分时保留原行。展开后的行数不作为覆盖分母。对照 `statement`、`theorem`、`module` 和 `evidence` 查看 AMD 对应物。清单和矩阵表示登记进度，独立执行结果见第 3 步。
+TSV 可以用表格软件筛选。先按 `state` 查未完成和跳过的行，再按 `source` 回到原任务。入口逐条展开 PTX 声明和已登记的分派摘要 `capture_sha256`，其他行按已登记的子义务展开，未拆分时保留原行。展开后的行数不作为覆盖分母。对照 `statement`、`theorem`、`module` 和 `evidence` 查看 AMD 对应物。清单和矩阵表示登记进度，独立执行结果见第 3 步。
 
 ## 2. 用一个实例实际检查
 
@@ -59,9 +59,15 @@ taskset -c 0-3 nice -n 19 python3 tools/amdgpu/verify.py --target "$target" --ha
 taskset -c 0-3 nice -n 19 python3 tools/amdgpu/verify.py --target "$target" --case fa2-launch --capture-dir "$out/hardware" --output "$out/abi"
 ```
 
-在 `hardware/report.json` 看 `capture.device`、`target_id`、源码提交、选中的符号和代码对象、`max_abs_error`。对照 `abi/report.json` 的每个 `code_object_sha256` 和公理。当前硬件数值检查只比较一个 BF16 样本的 Delta。这个实例的原规格还有 `dq_accum` 状态义务。即使这两条命令通过，六条声明仍须逐项处理。
+在 `hardware/report.json` 看 `capture.device`、`target_id`、`revision_method`、`verified_revision`、选中的符号和代码对象、`max_abs_error`。对照 `abi/report.json` 的每个 `code_object_sha256`、`abi.launch_config` 和公理。当前硬件数值检查只比较一个 BF16 样本的 Delta。这个实例的原规格还有 `dq_accum` 状态义务。即使这两条命令通过，六条声明仍须逐项处理。
 
 ## 3. 决定是否签收
+
+开发中可以单独复核已登记的通过项。对照报告中的 `coverage.rows.pass` 与 `audits` 的行数，查看每行的命题、定理和公理。零行时只说明清单里没有待回放的通过项。`pending` 列出尚未签收的生产入口。此模式始终返回 `signed_off=false`。
+
+```bash
+taskset -c 0-3 nice -n 19 python3 tools/amdgpu/verify.py --target "$target" --replay-passed --proofs "$proof_checkout" --output "$out/replay-$target"
+```
 
 在独立干净 checkout 中按 [两仓布局](verification.md#在本地磁盘验证证书-fork-的候选提交) 准备 `proofs/`，检查主仓 gitlink 和证书 HEAD 一致。用相同的主仓及证书提交，先在 gfx950 上运行，换到 gfx942 主机后设置 `target=gfx942` 重跑。分别保留报告。
 

@@ -2,7 +2,9 @@
 
 2026-12-31 UTC 在官方 AITER FA2 `interface_v2.fwd` 和 `interface_v2.bwd` 的一次完整调用中观察到 `attn_fwd`、`_bwd_preprocess`、`bwd_kernel_fused_noncausal` 三次 Triton 启动。先预热，再通过 Triton 的加载和启动 hook 按函数句柄关联选中的 HSACO。两台机器分别使用其镜像自带的 AITER，对照上游 Git 树核验了 attention 和 Triton utils 目录中的 Python 源码，gfx950 分别为 8、30 个文件，gfx942 分别为 8、45 个。两份安装都未提供名为 aiter 的发行包版本元数据。源码提交和目录内容摘要见包内 `capture.json`。
 
-| 目标 | 时间 UTC | AITER 提交 | `_bwd_preprocess` SHA-256 | 代码字节 / warps |
+包内 `revision` 表示两棵 Python 源码树匹配的上游提交。旧采集缺少安装版本的核实方式，回放时标为 `revision_method=legacy`。两个包可用于 ABI 回归，生产签收需另行采集已核实安装版本的证据。
+
+| 目标 | 时间 UTC | AITER 源码匹配提交 | `_bwd_preprocess` SHA-256 | 代码字节 / warps |
 | --- | --- | --- | --- | --- |
 | [MI355X gfx950](fa2-delta-gfx950.zip) | 01:35:38 | [581579ab](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L2775) | `599e2183dbd4fefd9531431eb3b424b36e351814e1fd461a54103d4f35530a60` | 1128 / 8 |
 | [MI300X gfx942](fa2-delta-gfx942.zip) | 01:33:49 | [e7d2453f](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L2770) | `acf68b04350e9809c77f4d6c1c95b603776282a3c91b2062599167c7b9f02432` | 1076 / 8 |

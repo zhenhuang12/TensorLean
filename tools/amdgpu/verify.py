@@ -27,7 +27,7 @@ ROOT = Path(__file__).resolve().parents[2]
 LINT = ROOT / "scripts/lint"
 sys.path.insert(0, str(LINT))
 from baseline import identities
-from contracts import CONTRACTS, Skip, capture_digest
+from contracts import Skip, capture_digest, proof_records
 from isa import InstructionIndex
 
 DOCS = ROOT / "docs/amdgpu"
@@ -189,6 +189,12 @@ def check_capture(directory, target):
         and sha256(directory / "capture.json") != LEGACY_MANIFESTS[target]
     ):
         raise ValueError("missing or modified AITER source trees")
+    method = data.setdefault("revision_method", "legacy")
+    if method not in {"legacy", "source-match", "git-head", "pep610"}:
+        raise ValueError("unknown AITER revision method")
+    verified = data["revision"] if method in {"git-head", "pep610"} else None
+    if data.get("verified_revision") != verified:
+        raise ValueError("inconsistent AITER revision evidence")
     return data
 
 
@@ -248,6 +254,7 @@ def launch_checks(target, directory=None):
                 for key in (
                     "repository",
                     "revision",
+                    "revision_method",
                     "entry",
                     "device",
                     "target_id",
@@ -315,9 +322,19 @@ def audit_module(contract, cwd):
     return result
 
 
+def require_verified_revision(data):
+    if (
+        data.get("revision_method") not in {"git-head", "pep610"}
+        or data.get("verified_revision") != data["revision"]
+        or data.get("source_trees") != SOURCE_TREES[data["revision"]]
+    ):
+        raise ValueError("production requires a verified AITER installation revision")
+
+
 def match_capture(contract, record, data):
     if not data or capture_digest(data) != contract.capture_sha256:
         raise ValueError("program or launch configuration differs from contract")
+    require_verified_revision(data)
     keys = (
         "repository",
         "revision",
@@ -332,70 +349,80 @@ def match_capture(contract, record, data):
         raise ValueError("incomplete or mismatched production launches")
 
 
-def verify_certificates(proofs, target, hardware, full=False):
+def audit_bindings(bindings, package, theorems):
+    """Replay every registered variant, including those not chosen by this run."""
+    audits = []
+    for contract, _ in bindings:
+        for check in contract.checks.values():
+            if isinstance(check, Skip):
+                continue
+            if check.theorem in theorems:
+                raise ValueError(f"duplicate proof binding: {check.theorem}")
+            theorems.add(check.theorem)
+        audits.append(
+            {
+                "contract": asdict(contract),
+                "axioms": audit_module(contract, package),
+            }
+        )
+    return audits[0] if len(audits) == 1 else {"variants": audits}
+
+
+def verify_certificates(proofs, target, hardware, full=False, *, report=None):
     completed = set()
-    pending = set()
-    reports = {}
+    blocked = set()
+    reports = {} if report is None else report.setdefault("audits", {})
     packages = set()
     theorems = set()
+    digest = capture_digest(hardware) if full and hardware else None
     with (DOCS / "coverage.tsv").open() as ledger:
         for row in csv.DictReader(ledger, delimiter="\t"):
             state, _, ref = row[target].partition("@")
             source = row["source"]
             production = row["kind"] in {"goal", "disproof"}
             path = DOCS / "evidence" / ref
-            if (
-                state in {"partial", "blocked"}
-                and production
-                and path.suffix == ".json"
-            ):
+            if state == "blocked" and production and path.suffix == ".json":
                 record = json.loads(path.read_text())
                 if record.get("certificate"):
                     if record.get("target") != target or source not in record.get(
                         "sources", []
                     ):
                         raise ValueError(f"invalid pending registration: {source}")
-                    pending.add(Path(record["certificate"]))
+                    blocked.add(Path(record["certificate"]))
             if state != "pass":
                 continue
-            contract = CONTRACTS.get((target, source))
-            if not contract:
-                raise ValueError(
-                    f"no independent checks registered for {target} {source}"
-                )
+            record = json.loads(path.read_text())
+            bindings = proof_records(record, target, source)
             if production:
-                completed.add(Path(contract.module))
-                if full:
-                    match_capture(contract, json.loads(path.read_text()), hardware)
                 cwd = proofs
+                completed.update(Path(rule.module) for rule, _ in bindings)
+                if full:
+                    by_digest = {
+                        rule.capture_sha256: (rule, item) for rule, item in bindings
+                    }
+                    if digest not in by_digest:
+                        raise ValueError(f"{source}: unregistered dispatch {digest}")
+                    match_capture(*by_digest[digest], hardware)
             else:
-                cwd = ROOT / (
-                    "lean" if (ROOT / "lean" / contract.module).is_file() else "specs"
-                )
-            for check in contract.checks.values():
-                if isinstance(check, Skip):
-                    continue
-                if check.theorem in theorems:
-                    raise ValueError(f"duplicate proof binding: {check.theorem}")
-                theorems.add(check.theorem)
-            reports[source] = {
-                "contract": asdict(contract),
-                "axioms": audit_module(contract, cwd),
-            }
+                module = bindings[0][0].module
+                cwd = ROOT / ("lean" if (ROOT / "lean" / module).is_file() else "specs")
+            reports[source] = audit_bindings(bindings, cwd, theorems)
             packages.add(cwd)
+    for package in sorted(packages):
+        run(["lake", "env", "leanchecker", "AMDGPU"], package)
     actual = {
         p.relative_to(proofs)
         for p in (proofs / "AMDGPU" / target).rglob("*.lean")
         if p.name in {"Goal.lean", "BugDisproof.lean"}
     }
-    if actual != completed | pending:
-        raise ValueError(
-            f"unmapped or missing AMD entries: {actual ^ (completed | pending)}"
-        )
-    if not completed and (full or not pending):
+    missing = (completed | blocked) - actual
+    if missing:
+        raise ValueError(f"missing AMD entries: {missing}")
+    pending = (actual - completed) | blocked
+    if full and not completed:
         raise ValueError(f"no registered production certificates for {target}")
-    for package in sorted(packages):
-        run(["lake", "env", "leanchecker", "AMDGPU"], package)
+    if full and pending:
+        raise ValueError(f"unresolved production certificates: {pending}")
     return {
         "certificates": len(completed),
         "pending": sorted(map(str, pending)),
@@ -404,7 +431,7 @@ def verify_certificates(proofs, target, hardware, full=False):
     }
 
 
-def offline(target, proofs, full, report):
+def check_inventory(target, proofs, report):
     run([sys.executable, LINT / "isa.py"])
     run([sys.executable, LINT / "layout.py", "--proofs", proofs])
     inventory = json.loads(
@@ -413,6 +440,9 @@ def offline(target, proofs, full, report):
     report["baseline"] = inventory["baseline"]
     report["coverage"] = inventory["targets"][target]
     run([sys.executable, LINT / "lean.py", "--proofs", proofs])
+
+
+def offline(target, full, report):
     if full:
         pending = report["coverage"]["rows"]["open"]
         if pending:
@@ -437,6 +467,11 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--case", choices=["vector-copy", "fa2-launch"])
     mode.add_argument("--offline", action="store_true")
+    mode.add_argument(
+        "--replay-passed",
+        action="store_true",
+        help="audit all declared pass rows without signing off the target",
+    )
     mode.add_argument("--hardware", action="store_true")
     mode.add_argument("--full", action="store_true")
     mode.add_argument("--check-capture", type=Path)
@@ -452,6 +487,7 @@ def main():
         output = Path(tempfile.mkdtemp(prefix=f"tensorlean-{target}-", dir="/tmp"))
     print(f"Output: {output}", flush=True)
     report = {"target": target, "status": "failed", "signed_off": False}
+    replay = args.replay_passed or args.offline or args.full
     try:
         if args.case:
             report.update(
@@ -463,9 +499,13 @@ def main():
             report["scope"] = "capture-integrity"
             report["capture"] = check_capture(args.check_capture, target)
         else:
-            if args.offline or args.full:
-                report["scope"] = "full" if args.full else "offline"
-                report["fixture"] = offline(target, proofs, args.full, report)
+            if replay:
+                report["scope"] = "replay-passed" if args.replay_passed else "offline"
+                if args.full:
+                    report["scope"] = "full"
+                check_inventory(target, proofs, report)
+                if not args.replay_passed:
+                    report["fixture"] = offline(target, args.full, report)
                 report["inputs"] = identities(ROOT, proofs, clean=args.full)
             captures = None
             if args.hardware or args.full:
@@ -483,9 +523,16 @@ def main():
                     )
                 report["program_sha256"] = capture_digest(captures)
                 if args.full:
+                    require_verified_revision(captures)
                     report["hardware_abi"] = launch_checks(target, output)
-            if args.offline or args.full:
-                report.update(verify_certificates(proofs, target, captures, args.full))
+            if replay:
+                report.update(
+                    verify_certificates(
+                        proofs, target, captures, args.full, report=report
+                    )
+                )
+                if len(report["audits"]) != report["coverage"]["rows"]["pass"]:
+                    raise ValueError("audit count differs from declared pass rows")
             if args.full:
                 if len(report["audits"]) != report["coverage"]["rows"]["applicable"]:
                     raise ValueError("missing audits for applicable rows")
@@ -502,15 +549,18 @@ def main():
                 report["ptx"] = json.loads((output / "ptx/report.json").read_text())
                 if report["ptx"]["status"] != "passed":
                     raise ValueError("incomplete PTX replay")
-            if (args.offline or args.full) and identities(
-                ROOT, proofs, clean=args.full
-            ) != report["inputs"]:
+            if replay and identities(ROOT, proofs, clean=args.full) != report["inputs"]:
                 raise ValueError("inputs changed during verification")
-        partial = report.get("pending") or (
-            args.offline and report["coverage"]["rows"]["open"]
-        )
-        report["status"] = "partial" if partial else "passed"
-        report["signed_off"] = args.full and not partial
+        if not args.replay_passed and report.get("pending"):
+            raise ValueError(f"{target}: unresolved production certificates")
+        if args.offline and report["coverage"]["rows"]["open"]:
+            raise ValueError(
+                f"{target}: {report['coverage']['rows']['open']} open rows"
+            )
+        if args.offline and not report["certificates"]:
+            raise ValueError(f"no registered production certificates for {target}")
+        report["status"] = "passed"
+        report["signed_off"] = args.full
     except (
         AssertionError,
         BadZipFile,

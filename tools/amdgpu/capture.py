@@ -67,6 +67,33 @@ def sha256(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
+def revision_method(root, revision):
+    """Verify the installed revision independently of the two Python tree hashes."""
+    if (root.parent / ".git").exists():
+        git = ["git", "-C", str(root.parent)]
+        head = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+        if head != revision:
+            raise ValueError(f"unexpected AITER checkout {head}, expected {revision}")
+        subprocess.run([*git, "diff", "--quiet", "HEAD", "--", root], check=True)
+        return "git-head"
+
+    try:
+        dist = importlib.metadata.distribution("aiter")
+    except importlib.metadata.PackageNotFoundError:
+        return "source-match"
+    metadata = dist.read_text("direct_url.json")
+    if not metadata or dist.locate_file("aiter").resolve() != root:
+        return "source-match"
+    origin = json.loads(metadata)
+    vcs = origin.get("vcs_info", {})
+    if vcs.get("vcs") != "git":
+        return "source-match"
+    url = origin.get("url", "").rstrip("/").removesuffix(".git").lower()
+    if url != "https://github.com/rocm/aiter" or vcs.get("commit_id") != revision:
+        raise ValueError("AITER installation metadata disagrees with pinned sources")
+    return "pep610"
+
+
 def official_interface():
     import aiter
 
@@ -87,27 +114,7 @@ def official_interface():
             raise ValueError(
                 f"unrecognized AITER attention or utils source tree for {revision}"
             )
-        if (root.parent / ".git").exists():
-            git = ["git", "-C", str(root.parent)]
-            head = subprocess.check_output(
-                [*git, "rev-parse", "HEAD"], text=True
-            ).strip()
-            if head != revision:
-                raise ValueError(
-                    f"unexpected AITER checkout {head}, expected {revision}"
-                )
-            subprocess.run(
-                [
-                    *git,
-                    "diff",
-                    "--quiet",
-                    "HEAD",
-                    "--",
-                    folder,
-                    root / "ops/triton/utils",
-                ],
-                check=True,
-            )
+        method = revision_method(root, revision)
         module = ".".join(interface.relative_to(root.parent).with_suffix("").parts)
         api = importlib.import_module(module)
         bwd = importlib.import_module(module.rsplit(".", 1)[0] + ".bwd")
@@ -127,6 +134,7 @@ def official_interface():
             revision,
             {"interface_v2.py": interface_sha, "bwd.py": backward_sha},
             trees,
+            method,
         )
     raise ValueError(f"no pinned ROCm/aiter FA2 source match in {kernels}")
 
@@ -246,6 +254,12 @@ def inspect_kernel(folder, row, target, isa):
         "warp_size": wavefront_size,
     }:
         raise ValueError("Triton kernel name or target mismatch")
+    launch_config = {}
+    for key in ("num_warps", "num_ctas", "num_stages"):
+        value = config.get(key)
+        if type(value) is not int or value <= 0:
+            raise ValueError(f"invalid Triton {key} for {symbol}")
+        launch_config[key] = value
     disassembly = (folder / "disassembly.txt").read_text()
     if f"<{symbol}>:" not in disassembly or "<unknown>" in disassembly:
         raise ValueError(f"incomplete disassembly for {symbol}")
@@ -297,6 +311,7 @@ def inspect_kernel(folder, row, target, isa):
     if metadata != embedded:
         raise ValueError("metadata differs from embedded HSACO note")
     return {
+        "launch_config": launch_config,
         "wavefront_size": wavefront_size,
         "entry_pc": pc,
         "code_bytes": len(text),
@@ -349,7 +364,7 @@ def capture(target, output):
         "HSA_OVERRIDE_GFX_VERSION"
     ):
         raise ValueError(f"expected native {target}, detected {device.gcnArchName}")
-    api, revision, hashes, trees = official_interface()
+    api, revision, hashes, trees, method = official_interface()
     try:
         package_version = importlib.metadata.version("aiter")
     except importlib.metadata.PackageNotFoundError:
@@ -409,6 +424,8 @@ def capture(target, output):
         "hip": torch.version.hip,
         "repository": "ROCm/aiter",
         "revision": revision,
+        "revision_method": method,
+        "verified_revision": revision if method != "source-match" else None,
         "source_sha256": hashes,
         "source_trees": trees,
         "aiter_version": package_version,

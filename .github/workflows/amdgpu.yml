@@ -64,6 +64,24 @@ jobs:
           lake -d lean build AMDGPUCore
           lake -d lean env leanchecker AMDGPU
           python3 -m unittest discover -s tests/amdgpu
+      - name: Replay every declared pass against its independent Lean contract
+        env:
+          LEAN_NUM_THREADS: '4'
+          MATHLIB_NO_CACHE_ON_UPDATE: '1'
+        run: |
+          status=0
+          for target in gfx950 gfx942
+          do
+            python3 tools/amdgpu/verify.py --target "$target" --replay-passed --proofs proofs \
+              --output "$RUNNER_TEMP/contract-replay/$target" || status=1
+          done
+          exit "$status"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: contract-replay
+          path: ${{ runner.temp }}/contract-replay/*/report.json
+          if-no-files-found: warn
       - name: Check vector copy and both captured FA2 launch ABIs
         run: |
           for target in gfx950 gfx942

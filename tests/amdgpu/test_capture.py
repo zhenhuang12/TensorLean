@@ -132,6 +132,20 @@ class CaptureTests(unittest.TestCase):
         self.manifest.write_text(json.dumps(self.data))
         self.check("missing or modified AITER source trees")
 
+    def test_source_match_cannot_claim_a_verified_installation(self):
+        self.data.update(
+            revision_method="source-match", verified_revision=self.data["revision"]
+        )
+        self.manifest.write_text(json.dumps(self.data))
+        self.check("inconsistent AITER revision evidence")
+
+    def test_invalid_warp_count(self):
+        config = self.folder / "kernel.json"
+        values = json.loads(config.read_text())
+        values["num_warps"] = 0
+        config.write_text(json.dumps(values))
+        self.check("invalid Triton num_warps")
+
 
 if __name__ == "__main__":
     unittest.main()

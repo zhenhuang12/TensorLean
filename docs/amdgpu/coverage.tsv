@@ -4,7 +4,7 @@ lean	lean/Frontend/Anchors.lean	todo	todo	todo
 lean	lean/Frontend/AssertedPtx.lean	todo	todo	todo
 lean	lean/Frontend/Env.lean	todo	todo	todo
 lean	lean/Frontend/Instr.lean	todo	todo	todo
-lean	lean/Frontend/Kernel.lean	partial@fa2-delta.md	partial@fa2-delta.md	todo
+lean	lean/Frontend/Kernel.lean	todo	todo	todo
 lean	lean/Frontend/Lex.lean	todo	todo	todo
 lean	lean/Frontend/SourceAsserts.lean	todo	todo	todo
 lean	lean/Frontend/Translate.lean	todo	todo	todo
@@ -16,7 +16,7 @@ lean	lean/PtxSem/Semantics/FloatBits.lean	todo	todo	todo
 lean	lean/PtxSem/Semantics/FloatCodeIdioms.lean	todo	todo	todo
 lean	lean/PtxSem/Semantics/GridStep.lean	todo	todo	todo
 lean	lean/PtxSem/Semantics/InstrRegs.lean	todo	todo	todo
-lean	lean/PtxSem/Semantics/Launch.lean	partial@fa2-delta.md	partial@fa2-delta.md	todo
+lean	lean/PtxSem/Semantics/Launch.lean	todo	todo	todo
 lean	lean/PtxSem/Semantics/MBar.lean	todo	todo	todo
 lean	lean/PtxSem/Semantics/Memory.lean	todo	todo	todo
 lean	lean/PtxSem/Semantics/MemoryCells.lean	todo	todo	todo
@@ -155,7 +155,7 @@ specs	specs/CUDA/deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_fp8_paged_m
 specs	specs/CUDA/deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_tf32_hc_prenorm_gemm.lean	todo	todo	todo
 specs	specs/CUDA/deepgemm/src/deep_gemm/include/deep_gemm/impls/smxx_layout.lean	skip@dg-layout	skip@dg-layout	todo
 specs	specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash.lean	todo	todo	todo
-specs	specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template.lean	partial@fa2-delta.md	partial@fa2-delta.md	todo
+specs	specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template.lean	todo	todo	todo
 specs	specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template.lean	todo	todo	todo
 specs	specs/CUDA/flash_attention_3/src/hopper/flash.lean	todo	todo	todo
 specs	specs/CUDA/flash_attention_3/src/hopper/flash_bwd_kernel_sm90.lean	todo	todo	todo

@@ -1,6 +1,7 @@
 """Regression tests for the review findings. All fixtures live outside the repositories."""
 
 import contextlib
+import importlib.metadata
 import io
 import json
 import shutil
@@ -17,6 +18,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "tools/amdgpu"))
 sys.path.insert(0, str(ROOT / "scripts/lint"))
 import baseline
+import capture
 import contracts
 import verify
 from capture import SOURCE_TREES, python_tree
@@ -70,6 +72,11 @@ class SignoffTests(unittest.TestCase):
         rule = contracts.Contract(self.entry, {}, contracts.capture_digest(data))
         layers = {k: data[k] for k in ("repository", "revision", "entry", "backend")}
         record = {"launches": [{**layers, **r} for r in data["launches"]]}
+        for method in ("legacy", "source-match"):
+            data["revision_method"] = method
+            with self.assertRaisesRegex(ValueError, "verified AITER"):
+                verify.match_capture(rule, record, data)
+        data.update(revision_method="git-head", verified_revision=data["revision"])
         verify.match_capture(rule, record, data)
         with self.assertRaisesRegex(ValueError, "launches"):
             verify.match_capture(rule, {"launches": record["launches"][:1]}, data)
@@ -87,10 +94,10 @@ class SignoffTests(unittest.TestCase):
         (self.root / "utils.py").touch()
         self.assertNotEqual(before, python_tree(self.root))
 
-    def test_incremental_certificate_inventory(self):
+    def test_blocked_certificate_inventory(self):
         (self.root / "evidence").mkdir()
         (self.root / "coverage.tsv").write_text(
-            "kind\tsource\tgfx950\n" + f"goal\t{self.source}\tpartial@draft.json\n"
+            "kind\tsource\tgfx950\n" + f"goal\t{self.source}\tblocked@draft.json\n"
         )
         (self.root / "evidence/draft.json").write_text(
             json.dumps(
@@ -110,9 +117,54 @@ class SignoffTests(unittest.TestCase):
             self.assertEqual(result["certificates"], 0)
             with self.assertRaisesRegex(ValueError, "no registered production"):
                 verify.verify_certificates(self.root, "gfx950", None, full=True)
-            (path.parent / "BugDisproof.lean").touch()
-            with self.assertRaisesRegex(ValueError, "unmapped"):
+            path.unlink()
+            with self.assertRaisesRegex(ValueError, "missing AMD entries"):
                 verify.verify_certificates(self.root, "gfx950", None)
+
+    def test_revision_requires_installation_evidence(self):
+        revision = next(iter(SOURCE_TREES))
+        package = self.root / "aiter"
+        with patch.object(importlib.metadata, "distribution") as distribution:
+            dist = distribution.return_value
+            dist.locate_file.return_value = package
+            dist.read_text.return_value = None
+            self.assertEqual(capture.revision_method(package, revision), "source-match")
+            dist.read_text.return_value = json.dumps(
+                {
+                    "url": "https://github.com/ROCm/aiter.git",
+                    "vcs_info": {"vcs": "git", "commit_id": revision},
+                }
+            )
+            self.assertEqual(capture.revision_method(package, revision), "pep610")
+            with self.assertRaisesRegex(ValueError, "installation metadata"):
+                capture.revision_method(package, "0" * 40)
+            dist.locate_file.return_value = self.root / "another-install"
+            self.assertEqual(capture.revision_method(package, revision), "source-match")
+
+    def test_git_revision_rejects_modified_checkout(self):
+        package = self.root / "aiter"
+        package.mkdir()
+        source = package / "__init__.py"
+        source.write_text("# original")
+        git = [
+            "git",
+            "-C",
+            self.root,
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.org",
+        ]
+        subprocess.run([*git, "init", "-q"], check=True)
+        subprocess.run([*git, "add", "aiter"], check=True)
+        subprocess.run([*git, "commit", "-qm", "fixture"], check=True)
+        head = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+        self.assertEqual(capture.revision_method(package, head), "git-head")
+        with self.assertRaisesRegex(ValueError, "unexpected AITER checkout"):
+            capture.revision_method(package, "0" * 40)
+        source.write_text("# modified")
+        with self.assertRaises(subprocess.CalledProcessError):
+            capture.revision_method(package, head)
 
     def test_git_snapshot_and_weakened_theorem(self):
         def git(*args):
@@ -173,6 +225,45 @@ class SignoffTests(unittest.TestCase):
             self.assertEqual(report["status"], "failed")
             self.assertIn(str(error), report["error"])
 
+    def test_offline_rejects_unfinished_work_after_replay(self):
+        for count, pending in [(1, []), (0, [self.entry])]:
+            inventory = {
+                "baseline": {},
+                "targets": {"gfx950": {"rows": {"open": count, "pass": 0}}},
+            }
+            out = self.root / f"offline-{count}"
+            with (
+                self.subTest(open_rows=count, pending=pending),
+                patch.object(verify, "run", return_value=json.dumps(inventory)),
+                patch.object(verify, "vector_copy", return_value={}),
+                patch.object(verify, "launch_checks", return_value={}),
+                patch.object(verify, "identities", return_value={}),
+                patch.object(
+                    verify,
+                    "verify_certificates",
+                    return_value={"pending": pending, "audits": {}},
+                ),
+                patch.object(
+                    sys,
+                    "argv",
+                    [
+                        "verify.py",
+                        "--target",
+                        "gfx950",
+                        "--offline",
+                        "--output",
+                        str(out),
+                    ],
+                ),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(verify.main(), 1)
+            report = json.loads((out / "report.json").read_text())
+            self.assertEqual(report["status"], "failed")
+            self.assertFalse(report["signed_off"])
+            self.assertEqual(report["pending"], pending)
+            self.assertIn("open rows" if count else "unresolved", report["error"])
+
     def test_open_rows_block_full_before_hardware(self):
         inventory = {"baseline": {}, "targets": {"gfx950": {"rows": {"open": 1}}}}
         out = self.root / "full"
@@ -192,12 +283,168 @@ class SignoffTests(unittest.TestCase):
         self.assertEqual(report["coverage"]["rows"]["open"], 1)
         self.assertFalse(report["signed_off"])
 
-    @unittest.skipUnless(shutil.which("lake"), "requires the pinned Lean toolchain")
-    def test_real_lean_checks_owner_and_program(self):
-        (self.root / "lean-toolchain").write_text((ROOT / "lean-toolchain").read_text())
-        (self.root / "lakefile.toml").write_text(
+    def make_lean_package(self, lean):
+        (lean / "AMDGPU").mkdir(parents=True)
+        shutil.copyfile(ROOT / "lean-toolchain", lean / "lean-toolchain")
+        (lean / "lakefile.toml").write_text(
             'name = "Test"\n[[lean_lib]]\nname = "AMDGPU"\nglobs = ["AMDGPU.+"]\n'
         )
+
+    @unittest.skipUnless(shutil.which("lake"), "requires the pinned Lean toolchain")
+    def test_replay_passed_checks_theorems_with_open_rows(self):
+        lean = self.root / "lean"
+        module = "AMDGPU/Target.lean"
+        self.make_lean_package(lean)
+        (lean / module).write_text(
+            "def Test.expected : Prop := 2 + 2 = 4\n"
+            "theorem Test.result : Test.expected := rfl\n"
+        )
+        (self.root / "evidence").mkdir()
+        (self.root / "evidence/row.json").write_text("{}")
+        (self.root / "coverage.tsv").write_text(
+            "kind\tsource\tgfx950\nlean\tcore\tpass@row.json\n"
+            f"goal\t{self.source}\ttodo\n"
+        )
+        draft = self.root / self.entry
+        draft.parent.mkdir(parents=True)
+        draft.touch()
+
+        def inventory(target, proofs, report):
+            report["coverage"] = {"rows": {"pass": 1, "open": 1}}
+
+        for theorem, mode, expected in [
+            ("Test.missing", "--replay-passed", 1),
+            ("Test.result", "--replay-passed", 0),
+            ("Test.result", "--offline", 1),
+        ]:
+            out = self.root / (theorem + mode)
+            check = contracts.Check(module, "Test.expected", theorem)
+            rule = contracts.Contract(module, {"fixture": check})
+            args = [
+                "verify.py",
+                "--target",
+                "gfx950",
+                mode,
+                "--proofs",
+                str(self.root),
+                "--output",
+                str(out),
+            ]
+            with (
+                self.subTest(theorem=theorem, mode=mode),
+                patch.dict(contracts.CONTRACTS, {("gfx950", "core"): rule}),
+                patch.object(verify, "ROOT", self.root),
+                patch.object(verify, "DOCS", self.root),
+                patch.object(verify, "check_inventory", inventory),
+                patch.object(verify, "identities", return_value={}),
+                patch.object(verify, "offline", return_value=[]),
+                patch.object(sys, "argv", args),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
+                self.assertEqual(verify.main(), expected)
+            report = json.loads((out / "report.json").read_text())
+            self.assertFalse(report["signed_off"])
+            if theorem == "Test.missing":
+                self.assertIn(theorem, report["error"])
+            else:
+                self.assertEqual(report["pending"], [self.entry])
+                self.assertIn(theorem, report["audits"]["core"]["axioms"])
+                self.assertEqual(report["certificates"], 0)
+
+    @unittest.skipUnless(shutil.which("lake"), "requires the pinned Lean toolchain")
+    def test_each_dispatch_needs_its_own_proof(self):
+        package = self.root / "lean"
+        self.make_lean_package(package)
+        with ZipFile(verify.DOCS / "evidence/fa2-delta-gfx942.zip") as archive:
+            archive.extractall(self.root)
+        data = verify.check_capture(self.root, "gfx942")
+        data.update(revision_method="git-head", verified_revision=data["revision"])
+        data["source_trees"] = SOURCE_TREES[data["revision"]]
+        config = data["launches"][1]["abi"]["launch_config"]
+        self.assertEqual(config["num_warps"], 8)
+        # The 4-warp case is a mutation of the archived sample, never hardware evidence.
+        rules = []
+        variants = {}
+        origin = {
+            key: data[key] for key in ("repository", "revision", "entry", "backend")
+        }
+        launches = [
+            {
+                **origin,
+                "symbol": row["symbol"],
+                "code_object_sha256": row["code_object_sha256"],
+            }
+            for row in data["launches"]
+        ]
+        for warps in (8, 4):
+            config["num_warps"] = warps
+            digest = contracts.capture_digest(data)
+            entry = f"AMDGPU/gfx942/AITER/delta/w{warps}/Goal.lean"
+            path = package / entry
+            path.parent.mkdir(parents=True)
+            path.write_text(
+                "import AMDGPU.Expected\n"
+                f'theorem Test.result{warps} : Test.expected "{digest}" := by unfold Test.expected; decide\n'
+            )
+            check = contracts.Check(
+                "AMDGPU/Expected.lean", "Test.expected", f"Test.result{warps}"
+            )
+            rules.append(contracts.Contract(entry, {"delta": check}, digest))
+            variants[digest] = {
+                "certificate": entry,
+                "declarations": {
+                    "delta": {
+                        "statement": check.statement,
+                        "theorem": check.theorem,
+                        "outcome": "proved",
+                    }
+                },
+                "launches": launches,
+            }
+        self.assertEqual(len(variants), 2)
+        expected = package / "AMDGPU/Expected.lean"
+        expected.write_text(
+            f'def Test.expected (s : String) : Prop := s = "{rules[0].capture_sha256}" ∨ s = "{rules[1].capture_sha256}"\n'
+        )
+        record = {"variants": variants}
+        (self.root / "evidence").mkdir()
+        (self.root / "evidence/row.json").write_text(json.dumps(record))
+        (self.root / "coverage.tsv").write_text(
+            f"kind\tsource\tgfx942\ngoal\t{self.source}\tpass@row.json\n"
+        )
+        with (
+            patch.dict(contracts.CONTRACTS, {("gfx942", self.source): tuple(rules)}),
+            patch.object(verify, "DOCS", self.root),
+        ):
+            contracts.check_contract(
+                record, "gfx942", self.source, "goal", ["delta"], self.root
+            )
+            with self.assertRaisesRegex(ValueError, "incomplete dispatch"):
+                contracts.check_contract(
+                    {"variants": {}},
+                    "gfx942",
+                    self.source,
+                    "goal",
+                    ["delta"],
+                    self.root,
+                )
+            for warps in (8, 4):
+                config["num_warps"] = warps
+                result = verify.verify_certificates(package, "gfx942", data, full=True)
+                self.assertEqual(result["certificates"], 2)
+                audits = result["audits"][self.source]["variants"]
+                self.assertEqual(
+                    [a["contract"]["capture_sha256"] for a in audits], list(variants)
+                )
+                for variant, audit in zip((8, 4), audits):
+                    self.assertIn(f"Test.result{variant}", audit["axioms"])
+            config["num_warps"] = 16
+            with self.assertRaisesRegex(ValueError, "unregistered dispatch"):
+                verify.verify_certificates(package, "gfx942", data, full=True)
+
+    @unittest.skipUnless(shutil.which("lake"), "requires the pinned Lean toolchain")
+    def test_real_lean_checks_owner_and_program(self):
+        self.make_lean_package(self.root)
         path = self.root / self.entry
         path.parent.mkdir(parents=True)
         digest = "a" * 64

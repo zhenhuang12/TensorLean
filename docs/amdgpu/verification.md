@@ -35,7 +35,7 @@ taskset -c 0-3 nice -n 19 python3 -m unittest discover -s tests/amdgpu
 - [清单检查](../../scripts/lint/coverage.py) 校验 [覆盖清单](coverage.tsv) 的全部键、列、状态、跳过范围和证据引用。对照主仓工作区的 PTX 模块与 `Instr` 构造子，并比较候选证书仓和基线的 Lean、PTX 文件集合。基线升级时同时复核新旧键差异和摘要，保留变更记录。
 - [Lean 静态检查](../../scripts/lint/lean.py) 检查主仓后端传递 import 边界和证明占位符，也扫描指定证书仓的 AMD 模块。正式签收还要运行 Lake、核验定理类型和传递公理。
 
-若使用初始化后的子模块，将 `proof_checkout` 改为 `proofs`。若同时有独立 fork 和子模块，应明确指定本次构建所用的 checkout。普通 lint 允许存在未完成工作。交付单架构前还要运行下列命令，其他架构分别替换目标。存在 `todo`、`partial` 或 `blocked` 即非零退出。该命令只判定清单是否结清。
+若使用初始化后的子模块，将 `proof_checkout` 改为 `proofs`。若同时有独立 fork 和子模块，应明确指定本次构建所用的 checkout。普通 lint 允许存在未完成工作。交付单架构前还要运行下列命令，其他架构分别替换目标。存在 `todo` 或 `blocked` 即非零退出。该命令只判定清单是否结清。
 
 ```bash
 taskset -c 0-3 nice -n 19 python3 scripts/lint/coverage.py --proofs "$proof_checkout" --require-complete gfx950
@@ -47,11 +47,15 @@ taskset -c 0-3 nice -n 19 python3 scripts/lint/coverage.py --proofs "$proof_chec
 taskset -c 0-3 nice -n 19 python3 scripts/lint/coverage.py --proofs "$proof_checkout" --list-exports
 ```
 
-每格只允许 `todo`、`partial@相对路径`、`blocked@相对路径`、`pass@相对路径` 或 [官方支持表](library-support.md) 规定的 `skip@理由`。证据路径相对 `docs/amdgpu/evidence/`，如 `partial@gfx950/aiter-dot.json`。一份记录可覆盖多行，须逐个列出键及子义务。以上命令检查基线文件归属与记录格式。候选版本的差异、证据内容、定理和日志由回放流程检验。
+每格只允许 `todo`、`blocked@相对路径`、`pass@相对路径` 或 [官方支持表](library-support.md) 规定的 `skip@理由`。证据路径相对 `docs/amdgpu/evidence/`。一份记录可覆盖多行，须逐个列出键及子义务。以上命令检查基线文件归属与记录格式。候选版本的差异、证据内容、定理和日志由回放流程检验。
 
-所有 `pass` 证据必须为 JSON 对象，提供 `target`、`sources`、`declarations` 和 `certificate`。生产 `goal` 和 `disproof` 还须提供 `launches`。
+所有 `pass` 证据必须为 JSON 对象，提供 `target` 和 `sources`。单配置在同层提供 `declarations` 和 `certificate`，生产 `goal` 和 `disproof` 还须提供 `launches`。
 
-每个 `(target, source)` 先在主仓 [contracts.py](../../scripts/lint/contracts.py) 登记由规格独立确定的 `Contract`。七类均要指定证明模块和预期子义务。一个 `Check` 指定主仓命题模块、命题名、定理名及结论方向。按 PTX 声明或独立子义务键逐条登记。生产入口允许按已有官方依据登记 `Skip`。当前可签收合同为零，局部验证通过后仍保持 `partial`。登记新合同时需审查输入域、程序语义、执行量词和误差界，禁止从证书或清单反向生成命题。
+同一入口存在多种实测分派时，在同一个 `(target, source)` 键下登记多个 `Contract` 组成的元组，每种配置单独绑定 `capture_sha256`。证据在 `variants` 中以各摘要为键，每个值包含该配置的 `certificate`、`declarations` 和 `launches`。摘要集合必须完全相同，每个配置证明同一组独立命题，使用不同定理，跳过依据保持一致。按配置展开回放，清单分母仍按原行和原声明计数。全量签收必须匹配本次实际分派并回放所有登记的证明，未知配置须另行核实和证明。
+
+采集记录中的 `revision` 是源码匹配的候选提交。生产签收要求 `verified_revision` 与它一致，并核对两棵源码树。采集器校验本地 Git HEAD 及包目录的已跟踪改动时记为 `git-head`，通过安装目录及 PEP 610 的官方 Git URL 和提交核实时记为 `pep610`。仅匹配目录内容记为 `source-match`，旧记录缺失核实方式记为 `legacy`，两者限于局部复测。各次启动的 `abi.launch_config` 包括 Triton 的 `num_warps`、`num_ctas`、`num_stages`，与代码对象一起纳入摘要。
+
+每个 `(target, source)` 先在主仓 [contracts.py](../../scripts/lint/contracts.py) 登记由规格独立确定的 `Contract`。七类均要指定证明模块和预期子义务。一个 `Check` 指定主仓命题模块、命题名、定理名及结论方向。按 PTX 声明或独立子义务键逐条登记。生产入口允许按已有官方依据登记 `Skip`。局部验证通过后仍保持 `todo`，全部适用子义务经独立回放通过后才可结项。登记新合同时需审查输入域、程序语义、执行量词和误差界，禁止从证书或清单反向生成命题。
 
 验证器按行分别导入证书，用 Lean 核对命题和定理的所属模块、定理类型与公理，拒绝重复复用同一个定理名。共享证明需要逐个实例化。生产合同另填 `capture_sha256`，由 `capture_digest` 从已校验的采集结果计算，覆盖源码、目标、输入配置、启动顺序、所有代码对象 SHA-256、ABI 和指令清单。生产命题接受该摘要作为参数，必须把摘要对应的实际程序纳入规格。全量签收时重新实测并比对。审查合同定义时须确认命题确实约束了该程序，类型检查本身无法排除忽略参数的定义。
 
@@ -139,14 +143,15 @@ git -C proofs diff --name-status 948dc9e985b96bd908e6a716c627393b2a728504 HEAD
 | `python3 tools/amdgpu/verify.py --target gfx950 --hardware` | 用 ROCm 版 PyTorch、Triton 3.8、固定 AITER 与 LLVM 在真机执行一组 BF16 FA2 前后向，检查 Delta，导出实测调用与产物。需要 `/opt/rocm/llvm/bin` 或匹配的 `ROCM_PATH` |
 | `python3 tools/amdgpu/verify.py --target gfx950 --check-capture /path/to/run` | 无 GPU 复核已有采集的来源字段、目标、固定样例配置、三次启动顺序、HSACO 哈希、代码字节、入口与参数区间。外部目录须另行核实来源和保管链，数值结果须由硬件命令复现 |
 | `python3 tools/amdgpu/verify.py --target gfx950 --case fa2-launch --capture-dir /path/to/run` | 对本次实机采集的描述符运行 Lean 正反例，报告保留清单摘要和实际启动的代码对象摘要 |
-| `python3 tools/amdgpu/verify.py --target gfx950 --offline --proofs proofs` | 执行四项 lint 和两种局部检查，回放全部已登记通过的合同。增量开发时在 `partial` 或 `blocked` 的 JSON 中登记 `target`、`sources`、`certificate`。这些入口列入 `pending`，存在未结项时报告状态为 `partial`，不计入通过数。生产证书仓为空或含漏登记入口时失败 |
+| `python3 tools/amdgpu/verify.py --target gfx950 --replay-passed --proofs proofs` | 执行四项 lint，逐行回放所有 `pass` 合同。零行可通过此检查。缺定理、命题类型或公理错误、缺登记的证书文件均失败。未完成的入口列入 `pending`，结果始终为 `signed_off=false` |
+| `python3 tools/amdgpu/verify.py --target gfx950 --offline --proofs proofs` | 另执行两种局部检查。自动识别尚未完成的 Goal、BugDisproof，允许对应行保持 `todo`。外部阻塞可在 `blocked` 的 JSON 中登记 `target`、`sources`、`certificate`。存在未结项、待验证证书或空生产证书仓时保留回放记录，报告 `failed` 并非零退出 |
 | `python3 tools/amdgpu/verify.py --target gfx950 --full --proofs proofs` | 先验证单架构清单结清，再要求实机、逐行回放、核对程序与启动、Lean 内核复查和 PTX 全量回放。当前只有 FA2 Delta 硬件采集器，其他生产启动在有相应采集器前无法签收 |
 
 上表命令在本地磁盘工作区运行。共享主机使用 `taskset -c 0-3 nice -n 19` 前缀并设置 `TMPDIR=/tmp`、`LEAN_NUM_THREADS=4`。两个 vector-copy 用例实例化同一 wave64 定理，架构差异另由真实采集核对。新采集器必须记录对应的正常 API 和实际分派，保持各自的独立参考、输入和负测。扩展范围时同步补充 ABI 与语义负测。现有局部检查无法代替下表其余验收要求。Lean 的自动公理审计只接受 `propext`、`Quot.sound`、`Classical.choice` 或无公理。
 
 ### CI
 
-CPU 任务执行 `lake -d lean build AMDGPUCore` 和 `lake -d lean env leanchecker AMDGPU`，覆盖夹具未导入的 AMD 模块。AMD 和 Common 源码禁止用 `debug.skipKernelTC`、`unsafe`、`native_decide` 绕开内核复查。
+CPU 任务执行 `lake -d lean build AMDGPUCore` 和 `lake -d lean env leanchecker AMDGPU`，覆盖夹具未导入的 AMD 模块。随后在 gfx950、gfx942 上分别执行 `--replay-passed`，任一架构失败即阻止检查通过。两份报告随 `contract-replay` 归档。AMD 和 Common 源码禁止用 `debug.skipKernelTC`、`unsafe`、`native_decide` 绕开内核复查。
 
 [工作流](../../.github/workflows/amdgpu.yml) 从主仓提交读取 `proofs` 的 gitlink，按这个 SHA 检出用户的 [公开证书 fork](https://github.com/zhenhuang12/TensorLean.proof)。两仓适配分支均为 `amdgpu`。`.gitmodules` 的 `branch` 供显式更新远端版本时使用，常规检出和 CI 按 gitlink 固定版本。证书升级时先确保该提交可在 fork 取得，并保留固定基线的历史。PR 和推送到 `amdgpu`、`main` 时，GitHub 托管 CPU runner 会运行 lint、依赖越界与采集篡改回归测试、两个目标的局部 Lean 检查。
 

@@ -11,7 +11,7 @@ from collections import Counter
 from pathlib import Path
 
 from baseline import MAIN, PROOFS, check_inputs, worktree_files
-from contracts import CONTRACTS, Skip, check_contract
+from contracts import Skip, check_contract, contracts_for, proof_records
 from layout import PROVIDERS, proof_error
 
 from lean import code_only
@@ -22,7 +22,7 @@ root = repo / "docs/amdgpu"
 evidence = (root / "evidence").resolve()
 support = (root / "library-support.md").read_text(encoding="utf-8").splitlines()
 KINDS = ("lean", "instr", "specs", "lowered", "shared", "goal", "disproof")
-STATES = ("todo", "partial", "blocked", "skip", "pass")
+STATES = ("todo", "blocked", "skip", "pass")
 
 
 def skip_reason(source, target):
@@ -85,6 +85,11 @@ def check_provenance(path, kind, source, target, fork, names):
         raise SystemExit(f"{path}: {error}") from error
     if kind not in {"goal", "disproof"}:
         return
+    for _, variant in proof_records(record, target, source):
+        check_production(path, variant, kind, target, fork, names, source)
+
+
+def check_production(path, record, kind, target, fork, names, source):
     declarations = record.get("declarations")
     if not isinstance(declarations, dict):
         raise SystemExit(f"{path}: missing declaration mapping")
@@ -160,7 +165,7 @@ def check_status(kind, source, cell, target, line, fork, names):
         return state
     path = (evidence / ref).resolve()
     if (
-        state not in {"partial", "blocked", "pass"}
+        state not in {"blocked", "pass"}
         or Path(ref).is_absolute()
         or evidence not in path.parents
     ):
@@ -203,11 +208,11 @@ def write_matrix(target, entries):
             "theorem",
             "module",
             "evidence",
+            "capture_sha256",
         ]
     )
-    for kind, source, cell, names in entries:
+    for kind, source, cell, names, contract in entries:
         state, _, ref = cell.partition("@")
-        contract = CONTRACTS.get((target, source))
         checks = contract.checks if contract else {}
         for name in names or list(checks) or [""]:
             check = checks.get(name)
@@ -235,6 +240,7 @@ def write_matrix(target, entries):
                     theorem,
                     contract.module if contract else "",
                     evidence,
+                    contract.capture_sha256 if contract else "",
                 ]
             )
 
@@ -311,14 +317,14 @@ with (root / "coverage.tsv").open(encoding="utf-8", newline="") as stream:
                 exports.extend(f"{source}\t{name}\n" for name in names)
         for target, cell in zip(targets, cells):
             state = check_status(kind, source, cell, target, line, fork, names)
+            rules = contracts_for(target, source)
             if target == args.matrix:
-                matrix.append((kind, source, cell, names))
+                for contract in rules or (None,):
+                    matrix.append((kind, source, cell, names, contract))
             counts[target, kind, state] += 1
             for name in names:
                 export_state = state
-                if state == "pass" and isinstance(
-                    CONTRACTS[target, source].checks[name], Skip
-                ):
+                if state == "pass" and isinstance(rules[0].checks[name], Skip):
                     export_state = "skip"
                 counts[target, "exports", export_state] += 1
 
