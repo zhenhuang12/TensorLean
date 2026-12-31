@@ -27,7 +27,7 @@ theorem Writes.inactive {r r' : Regs} {dst : Nat} {value : Fin 64 → Word} (wri
     rfl
   · rw [keeps.1 index (by simpa using same)]
 
-/-- `V_MIN_F32` on the number line. -/
+/-- `V_MIN_F32` on the number line, without the bits of a NaN. -/
 theorem min_order (a b : Word) (p q : WithBot (WithTop ℚ)) (first : order (decode a) = some p)
     (second : order (decode b) = some q) : order (decode (Ops.minF32 true a b)) = some (p ⊓ q) := by
   have less : ∀ x y : Value, Ops.Value.less x y = F32.lessValue x y := by
@@ -48,25 +48,35 @@ theorem min_order (a b : Word) (p q : WithBot (WithTop ℚ)) (first : order (dec
   · have : q ≤ p := not_lt.mp fun below => notFirst ⟨p, q, first, second, below⟩
     rw [second, inf_eq_right.mpr this]
 
+theorem min_eval_order (target : Target) (a b : Word) (p q : WithBot (WithTop ℚ))
+    (first : order (decode a) = some p) (second : order (decode b) = some q) :
+    order (decode (FOp2.min.eval target a b)) = some (p ⊓ q) := by
+  change order (decode (F32.withNaN target .min [a, b] (Ops.minF32 true a b))) = _
+  rw [F32.decode_withNaN]
+  exact min_order a b p q first second
+
 theorem float_binary_expected : FloatBinaryExpected := by
-  intro op dst a b r
+  intro target op dst a b r
   cases op with
-  | add => exact float_result (fun _ => rfl) fun lane => F32.add_expected _ _
+  | add => exact float_result (fun _ => rfl) fun lane => F32.add_expected _ _ _
   | sub =>
     refine float_result (fun _ => rfl) fun lane => ?_
-    change decode (F32.add (r.vsrc lane a) (F32.negate (r.vsrc lane b))) = _
+    change decode (F32.add target (r.vsrc lane a) (F32.negate target (r.vsrc lane b))) = _
     rw [F32.add_expected, F32.decode_negate]
-  | mul => exact float_result (fun _ => rfl) fun lane => F32.mul_expected _ _
-  | min => exact float_result (fun _ => rfl) fun lane p q first second => min_order _ _ p q first second
+  | mul => exact float_result (fun _ => rfl) fun lane => F32.mul_expected _ _ _
+  | min => exact float_result (fun _ => rfl) fun lane p q first second => min_eval_order target _ _ p q first second
   | max => exact float_result (fun _ => rfl) fun lane p q first second =>
-      ((F32.max_expected _ _).1 p q first second).1
+      ((F32.max_expected target _ _).1 p q first second).1
 
-theorem float_fma_expected : FloatFmaExpected := fun _ _ _ _ _ =>
-  float_result (fun _ => rfl) fun _ => F32.fma_expected _ _ _
+theorem float_fma_expected : FloatFmaExpected := fun _ _ _ _ _ _ =>
+  float_result (fun _ => rfl) fun _ => F32.fma_expected _ _ _ _
 
-theorem float_max3_expected : FloatMax3Expected := fun _ _ _ _ _ =>
-  float_result (fun _ => rfl) fun _ p q s first second third =>
-    ((F32.max_expected _ _).1 (p ⊔ q) s ((F32.max_expected _ _).1 p q first second).1 third).1
+theorem float_max3_expected : FloatMax3Expected := by
+  intro target dst a b c r
+  refine float_result (fun _ => rfl) fun lane p q s first second third => ?_
+  change order (decode (F32.withNaN target .max3 _ (F32.maxValue (F32.maxValue _ _) _))) = _
+  rw [F32.decode_withNaN]
+  exact ((F32.maxValue_cases _ _).1 _ _ ((F32.maxValue_cases _ _).1 p q first second).1 third).1
 
 theorem one_order : order (decode 0x3f800000) = some (((1 : ℚ) : WithTop ℚ) : WithBot (WithTop ℚ)) := by
   simp [F32.decode, F32.order, F32.signed]
@@ -75,15 +85,15 @@ theorem zero_order : order (decode 0) = some (((0 : ℚ) : WithTop ℚ) : WithBo
   simp [F32.decode, F32.order, F32.signed]
 
 theorem float_saturate_expected : FloatSaturateExpected := by
-  intro dst a r
+  intro target dst a r
   obtain ⟨r₁, run₁, writes₁, keeps₁⟩ := vector_step (r := r)
-    (instr := .fop2 .max dst ⟨a, false⟩ ⟨.scalar (.lit 0), false⟩)
-    (value := fun lane => F32.max (r.vsrc lane a) 0) fun _ => rfl
+    (instr := .fop2 target .max dst ⟨a, false⟩ ⟨.scalar (.lit 0), false⟩)
+    (value := fun lane => F32.max target (r.vsrc lane a) 0) fun _ => rfl
   obtain ⟨r₂, run₂, writes₂, keeps₂⟩ := vector_step (r := r₁)
-    (instr := .fop2 .min dst ⟨.vgpr dst, false⟩ ⟨.scalar (.lit 0x3f800000), false⟩)
-    (value := fun lane => Ops.minF32 true (r₁.vgpr dst)[lane] 0x3f800000) fun _ => rfl
+    (instr := .fop2 target .min dst ⟨.vgpr dst, false⟩ ⟨.scalar (.lit 0x3f800000), false⟩)
+    (value := fun lane => FOp2.min.eval target (r₁.vgpr dst)[lane] 0x3f800000) fun _ => rfl
   have same : r₁.exec = r.exec := keeps₁.sameExec (by simp)
-  refine ⟨r₂, fun lane => Ops.minF32 true (F32.max (r.vsrc lane a) 0) 0x3f800000, run₁.append run₂,
+  refine ⟨r₂, fun lane => FOp2.min.eval target (F32.max target (r.vsrc lane a) 0) 0x3f800000, run₁.append run₂,
     fun lane => ?_, fun lane p first => ?_, (keeps₁.append keeps₂).mono (by simp) (by simp)⟩
   · cases active : r.exec[lane] with
     | true =>
@@ -92,7 +102,7 @@ theorem float_saturate_expected : FloatSaturateExpected := by
     | false =>
       simp only [Bool.false_eq_true, ite_false]
       rw [writes₂.inactive keeps₂ lane (by rw [same]; exact active), writes₁.inactive keeps₁ lane active]
-  · exact min_order _ _ _ _ ((F32.max_expected _ _).1 _ _ first zero_order).1 one_order
+  · exact min_eval_order target _ _ _ _ ((F32.max_expected target _ _).1 _ _ first zero_order).1 one_order
 
 theorem decode_magnitude (bits : Word) : decode (0x7fffffff &&& bits) = magnitudeValue (decode bits) := by
   have exponent : ((0x7fffffff : Word) &&& bits).extractLsb' 23 8 = bits.extractLsb' 23 8 := by
@@ -112,15 +122,17 @@ theorem float_sign_expected : FloatSignExpected := by
   refine ⟨float_result (fun _ => rfl) fun lane => ?_, float_result (fun _ => rfl) fun lane => decode_magnitude _⟩
   change decode ((0x80000000 : Word) ^^^ r.vsrc lane a) = _
   rw [BitVec.xor_comm]
-  exact F32.decode_negate _
+  exact F32.decode_flip _
 
 theorem float_approx_expected : FloatApproxExpected := by
-  intro target accurate op dst a r
+  intro target accurate roots op dst a r
   refine float_result (fun _ => rfl) fun lane x normal => ?_
   cases op with
   | exp => exact accurate.exp _ x normal
   | log => exact accurate.log _ x normal
   | rcp => exact accurate.rcp _ x normal
+  | sqrt => exact roots.sqrt_normal _ x normal
+  | rsq => exact roots.rsq_normal _ x normal
 
 /-! ### bf16 -/
 
@@ -131,7 +143,7 @@ theorem float_widen_bf16_expected : FloatWidenBf16Expected := fun _ _ _ =>
   float_result (fun _ => rfl) fun _ => widen_bf16 _
 
 theorem float_fma_mix_expected : FloatFmaMixExpected := by
-  intro dst temp a b c r bSafe cSafe cSafe'
+  intro target dst temp a b c r bSafe cSafe cSafe'
   obtain ⟨r₁, run₁, writes₁, keeps₁⟩ := vector_step (r := r)
     (instr := .vop2 .lshlrev temp (.scalar (.lit 16)) a)
     (value := fun lane => VOp2.lshlrev.eval 16 (r.vsrc lane a)) fun _ => rfl
@@ -139,8 +151,8 @@ theorem float_fma_mix_expected : FloatFmaMixExpected := by
     (instr := .vop2 .lshlrev (temp + 1) (.scalar (.lit 16)) b)
     (value := fun lane => VOp2.lshlrev.eval 16 (r₁.vsrc lane b)) fun _ => rfl
   obtain ⟨r₃, run₃, writes₃, keeps₃⟩ := vector_step (r := r₂)
-    (instr := .fop3 .fma dst ⟨.vgpr temp, false⟩ ⟨.vgpr (temp + 1), false⟩ ⟨c, false⟩)
-    (value := fun lane => F32.fma (r₂.vgpr temp)[lane] (r₂.vgpr (temp + 1))[lane] (r₂.vsrc lane c)) fun _ => rfl
+    (instr := .fop3 target .fma dst ⟨.vgpr temp, false⟩ ⟨.vgpr (temp + 1), false⟩ ⟨c, false⟩)
+    (value := fun lane => F32.fma target (r₂.vgpr temp)[lane] (r₂.vgpr (temp + 1))[lane] (r₂.vsrc lane c)) fun _ => rfl
   have e₁ : r₁.exec = r.exec := keeps₁.sameExec (by simp)
   have e₂ : r₂.exec = r.exec := (keeps₂.sameExec (by simp)).trans e₁
   have second : ∀ lane : Fin 64, r₁.vsrc lane b = r.vsrc lane b := fun lane =>
@@ -154,7 +166,7 @@ theorem float_fma_mix_expected : FloatFmaMixExpected := by
     intro index member
     simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at member ⊢
     tauto
-  refine ⟨r₃, fun lane => F32.fma (VOp2.lshlrev.eval 16 (r.vsrc lane a)) (VOp2.lshlrev.eval 16 (r.vsrc lane b))
+  refine ⟨r₃, fun lane => F32.fma target (VOp2.lshlrev.eval 16 (r.vsrc lane a)) (VOp2.lshlrev.eval 16 (r.vsrc lane b))
     (r.vsrc lane c), (run₁.append run₂).append run₃, fun lane => ?_, fun lane => ?_, all⟩
   · cases active : r.exec[lane] with
     | true =>
@@ -168,21 +180,21 @@ theorem float_fma_mix_expected : FloatFmaMixExpected := by
   · beta_reduce
     rw [F32.fma_expected, widen_bf16, widen_bf16]
 
-theorem rounds_to_bf16 (word : Word) : RoundsToBf16 word (F32.toBf16 word) := by
+theorem rounds_to_bf16 (target : Target) (word : Word) : RoundsToBf16 word (F32.toBf16 target word) := by
   obtain ⟨nan, inf, finite⟩ := F32.to_bf16_expected
   unfold RoundsToBf16
   cases value : decode word with
-  | nan => exact nan word value
-  | inf s => exact inf word s value
-  | finite s m => exact finite word s m value
+  | nan => exact nan target word value
+  | inf s => exact inf target word s value
+  | finite s m => exact finite target word s m value
 
 theorem float_pack_bf16_expected : FloatPackBf16Expected := by
-  intro dst a b r
+  intro target dst a b r
   refine float_result (fun _ => rfl) fun lane => ?_
-  change RoundsToBf16 _ ((F32.toBf16 (r.vsrc lane a) ++ F32.toBf16 (r.vsrc lane b)).extractLsb' 16 16) ∧
-    RoundsToBf16 _ ((F32.toBf16 (r.vsrc lane a) ++ F32.toBf16 (r.vsrc lane b)).extractLsb' 0 16)
+  change RoundsToBf16 _ ((F32.toBf16 target (r.vsrc lane a) ++ F32.toBf16 target (r.vsrc lane b)).extractLsb' 16 16) ∧
+    RoundsToBf16 _ ((F32.toBf16 target (r.vsrc lane a) ++ F32.toBf16 target (r.vsrc lane b)).extractLsb' 0 16)
   rw [Ops.halves_high, Ops.halves_low]
-  exact ⟨rounds_to_bf16 _, rounds_to_bf16 _⟩
+  exact ⟨rounds_to_bf16 target _, rounds_to_bf16 target _⟩
 
 /-! ### Comparison -/
 

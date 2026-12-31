@@ -10,14 +10,14 @@ open F32 (decode order)
 /-- The smaller or the larger position. -/
 def extreme (least : Bool) (p q : WithBot (WithTop ℚ)) : WithBot (WithTop ℚ) := if least then min p q else max p q
 
-def extremeOp (least : Bool) : ScanOp := .float (if least then .min else .max)
+def extremeOp (target : Target) (least : Bool) : ScanOp := .float target (if least then .min else .max)
 def extremeUnit (least : Bool) : Word := if least then 0x7f800000 else 0xff800000
 
-theorem extreme_order (least : Bool) (a b : Word) (p q : WithBot (WithTop ℚ)) (first : order (decode a) = some p)
-    (second : order (decode b) = some q) : order (decode ((extremeOp least).eval a b)) = some (extreme least q p) := by
+theorem extreme_order (target : Target) (least : Bool) (a b : Word) (p q : WithBot (WithTop ℚ)) (first : order (decode a) = some p)
+    (second : order (decode b) = some q) : order (decode ((extremeOp target least).eval a b)) = some (extreme least q p) := by
   cases least
-  · exact ((F32.max_expected a b).1 p q first second).1.trans (congrArg some (max_comm p q))
-  · exact (min_order a b p q first second).trans (congrArg some (min_comm p q))
+  · exact ((F32.max_expected target a b).1 p q first second).1.trans (congrArg some (max_comm p q))
+  · exact (min_eval_order target a b p q first second).trans (congrArg some (min_comm p q))
 
 theorem unit_order (least : Bool) : ∃ unit, order (decode (extremeUnit least)) = some unit ∧
     ∀ p, extreme least p unit = p ∧ extreme least unit p = p := by
@@ -30,11 +30,11 @@ theorem unit_order (least : Bool) : ∃ unit, order (decode (extremeUnit least))
     exact ⟨min_eq_left top, min_eq_right top⟩
 
 /-- The scan keeps the position of the extreme value so far. -/
-theorem scan_order (least : Bool) (key : Fin 64 → Nat) (active : Fin 64 → Bool) (value : Fin 64 → Word)
+theorem scan_order (target : Target) (least : Bool) (key : Fin 64 → Nat) (active : Fin 64 → Bool) (value : Fin 64 → Word)
     (number : Nat) (values : Fin 64 → WithBot (WithTop ℚ)) (lanes : List (Fin 64))
     (numbers : ∀ lane ∈ lanes, active lane = true → key lane = number → order (decode (value lane)) = some (values lane))
     (total : Word) (p : WithBot (WithTop ℚ)) (start : order (decode total) = some p) :
-    order (decode (lanes.foldl (scanValue (extremeOp least) key
+    order (decode (lanes.foldl (scanValue (extremeOp target least) key
       (fun lane => if active lane then value lane else extremeUnit least) number) total)) =
       some (((lanes.filter fun lane => active lane && decide (key lane = number)).map values).foldl (extreme least) p) := by
   induction lanes generalizing total p with
@@ -49,12 +49,12 @@ theorem scan_order (least : Bool) (key : Fin 64 → Nat) (active : Fin 64 → Bo
         simp only [Bool.false_and, Bool.false_eq_true, ite_false]
         refine later _ p ?_
         simp only [scanValue, same, on, ite_true, Bool.false_eq_true, ite_false]
-        rw [extreme_order least _ _ _ _ unitOrder start, (neutral p).1]
+        rw [extreme_order target least _ _ _ _ unitOrder start, (neutral p).1]
       | true =>
         simp only [same, decide_true, Bool.true_and, ite_true, List.map_cons, List.foldl_cons]
         refine later _ _ ?_
         simp only [scanValue, same, on, ite_true]
-        exact extreme_order least _ _ _ _ (numbers lane List.mem_cons_self on same) start
+        exact extreme_order target least _ _ _ _ (numbers lane List.mem_cons_self on same) start
     · simp only [same, decide_false, Bool.and_false, Bool.false_eq_true, ite_false]
       refine later _ p ?_
       simp only [scanValue, Ne.symm same, ite_false]
@@ -82,7 +82,7 @@ theorem reduce_operand (abs : Bool) (temp : Nat) (a : VSrc) (r : Regs) :
   · exact vector_step fun _ => rfl
 
 theorem reduce_float_rows_expected : ReduceFloatRowsExpected := by
-  intro least abs t dst temp a r dstAvoids tempAvoids apart free
+  intro target least abs t dst temp a r dstAvoids tempAvoids apart free
   have outside := dstAvoids.1 dst rfl
   have outsideTemp := tempAvoids.1 temp rfl
   obtain ⟨r₀, run₀, writes₀, keeps₀⟩ := reduce_operand abs temp a r
@@ -98,7 +98,7 @@ theorem reduce_float_rows_expected : ReduceFloatRowsExpected := by
     intro lane on
     rw [vsrc_vgpr, keeps₂.1 temp (by simp only [List.mem_singleton]; omega),
       keeps₁.1 temp (by simp only [List.mem_singleton]; omega), writes₀.active lane on]
-  obtain ⟨r₃, run₃, value₃, keeps₃⟩ := scan_run (extremeOp least) (extremeUnit least) t (·.val / 32)
+  obtain ⟨r₃, run₃, value₃, keeps₃⟩ := scan_run (extremeOp target least) (extremeUnit least) t (·.val / 32)
     (·.val / 32) (.vgpr temp) tempAvoids free (fun lane => by omega) (fun lane => by omega) r₂ (by
       intro own active
       rw [e₂] at active
@@ -114,7 +114,7 @@ theorem reduce_float_rows_expected : ReduceFloatRowsExpected := by
   · rw [writes₄.active lane (by rw [e₃]; exact active), value₃ lane (by rw [e₂]; exact active)]
     obtain ⟨unit, unitOrder, neutral⟩ := unit_order least
     simp only [e₂]
-    rw [scan_order least _ (fun lane => r.exec[lane]) (fun lane => r₂.vsrc lane (.vgpr temp)) _ values _
+    rw [scan_order target least _ (fun lane => r.exec[lane]) (fun lane => r₂.vsrc lane (.vgpr temp)) _ values _
       (fun other _ on near => by
         rw [source other on]
         exact numbers other ((mem_members r lane other).mpr ⟨on, near⟩)) _ unit unitOrder]

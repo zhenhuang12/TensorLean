@@ -9,8 +9,9 @@ register always holds a code, so these statements give the exact result rounded 
 with subnormals kept. They also cover infinities, NaN and the sign of zero where the ISA fixes them. No
 statement mentions the bits of a NaN.
 
-`.ftz` is not covered: the kernels run with `FP32_DENORM = 3`. The `.f64`, `.f16` and packed `.f16x2`
-types have no decoded opcodes yet.
+`PtxSem` drops `.ftz` as it drops rounding. The kernels run with `FP32_DENORM = 3`, which keeps
+subnormals, so a result here is at least as close to the exact one. The `.f64` type and arithmetic on
+`.f16` and `.f16x2` have no decoded opcodes.
 -/
 
 namespace AMDGPU.Lowering
@@ -26,13 +27,13 @@ def FloatResult (code : List Instr) (r : Regs) (dst : Nat) (temps : List Nat)
 inductive FloatBinary | add | sub | mul | min | max
   deriving DecidableEq, Repr
 
-def FloatBinary.instr (op : FloatBinary) (dst : Nat) (a b : VSrc) : Instr :=
+def FloatBinary.instr (target : Target) (op : FloatBinary) (dst : Nat) (a b : VSrc) : Instr :=
   match op with
-  | .add => .fop2 .add dst ⟨a, false⟩ ⟨b, false⟩
-  | .sub => .fop2 .add dst ⟨a, false⟩ ⟨b, true⟩
-  | .mul => .fop2 .mul dst ⟨a, false⟩ ⟨b, false⟩
-  | .min => .fop2 .min dst ⟨a, false⟩ ⟨b, false⟩
-  | .max => .fop2 .max dst ⟨a, false⟩ ⟨b, false⟩
+  | .add => .fop2 target .add dst ⟨a, false⟩ ⟨b, false⟩
+  | .sub => .fop2 target .add dst ⟨a, false⟩ ⟨b, true⟩
+  | .mul => .fop2 target .mul dst ⟨a, false⟩ ⟨b, false⟩
+  | .min => .fop2 target .min dst ⟨a, false⟩ ⟨b, false⟩
+  | .max => .fop2 target .max dst ⟨a, false⟩ ⟨b, false⟩
 
 def FloatBinary.Result (op : FloatBinary) (a b value : Word) : Prop :=
   match op with
@@ -44,29 +45,50 @@ def FloatBinary.Result (op : FloatBinary) (a b value : Word) : Prop :=
 
 /-- `add`, `sub`, `mul`, `min` and `max` of `.f32`, in place too. -/
 def FloatBinaryExpected : Prop :=
-  ∀ (op : FloatBinary) (dst : Nat) (a b : VSrc) (r : Regs),
-    FloatResult [op.instr dst a b] r dst [] fun lane => op.Result (r.vsrc lane a) (r.vsrc lane b)
+  ∀ (target : Target) (op : FloatBinary) (dst : Nat) (a b : VSrc) (r : Regs),
+    FloatResult [op.instr target dst a b] r dst [] fun lane => op.Result (r.vsrc lane a) (r.vsrc lane b)
 
 /-- `fma.f32`. -/
 def FloatFmaExpected : Prop :=
-  ∀ (dst : Nat) (a b c : VSrc) (r : Regs),
-    FloatResult [.fop3 .fma dst ⟨a, false⟩ ⟨b, false⟩ ⟨c, false⟩] r dst [] fun lane value =>
+  ∀ (target : Target) (dst : Nat) (a b c : VSrc) (r : Regs),
+    FloatResult [.fop3 target .fma dst ⟨a, false⟩ ⟨b, false⟩ ⟨c, false⟩] r dst [] fun lane value =>
       decode value = fmaExpected (decode (r.vsrc lane a)) (decode (r.vsrc lane b)) (decode (r.vsrc lane c))
 
 /-- `max.f32` of three operands. -/
 def FloatMax3Expected : Prop :=
-  ∀ (dst : Nat) (a b c : VSrc) (r : Regs),
-    FloatResult [.fop3 .max3 dst ⟨a, false⟩ ⟨b, false⟩ ⟨c, false⟩] r dst [] fun lane value =>
+  ∀ (target : Target) (dst : Nat) (a b c : VSrc) (r : Regs),
+    FloatResult [.fop3 target .max3 dst ⟨a, false⟩ ⟨b, false⟩ ⟨c, false⟩] r dst [] fun lane value =>
       ∀ p q s, order (decode (r.vsrc lane a)) = some p → order (decode (r.vsrc lane b)) = some q →
         order (decode (r.vsrc lane c)) = some s → order (decode value) = some (p ⊔ q ⊔ s)
 
 /-- `.sat` after any instruction: the result is clamped to [0, 1]. -/
 def FloatSaturateExpected : Prop :=
-  ∀ (dst : Nat) (a : VSrc) (r : Regs),
-    FloatResult [.fop2 .max dst ⟨a, false⟩ ⟨.scalar (.lit 0), false⟩,
-        .fop2 .min dst ⟨.vgpr dst, false⟩ ⟨.scalar (.lit 0x3f800000), false⟩] r dst [] fun lane value =>
+  ∀ (target : Target) (dst : Nat) (a : VSrc) (r : Regs),
+    FloatResult [.fop2 target .max dst ⟨a, false⟩ ⟨.scalar (.lit 0), false⟩,
+        .fop2 target .min dst ⟨.vgpr dst, false⟩ ⟨.scalar (.lit 0x3f800000), false⟩] r dst [] fun lane value =>
       ∀ p, order (decode (r.vsrc lane a)) = some p →
         order (decode value) = some ((p ⊔ ((0 : ℚ) : WithTop ℚ)) ⊓ ((1 : ℚ) : WithTop ℚ))
+
+/-- The interval [0, 1]. PTX gives 0 for a NaN (`.sat`, PTX ISA 9.7.3). -/
+def Saturated (exact value : Word) : Prop :=
+  (∀ p, order (decode exact) = some p →
+    order (decode value) = some ((p ⊔ ((0 : ℚ) : WithTop ℚ)) ⊓ ((1 : ℚ) : WithTop ℚ))) ∧
+  (decode exact = .nan → value = 0)
+
+/-- `.sat` by the output modifier `CLAMP`, in one instruction. `exact` is the result without `.sat`. -/
+def FloatClampExpected : Prop :=
+  ∀ (target : Target) (dst : Nat) (a b c : VSrc) (r : Regs),
+    (∀ op : FloatBinary, let instr := match op with
+        | .add => Instr.fclamp2 target .add dst ⟨a, false⟩ ⟨b, false⟩
+        | .sub => .fclamp2 target .add dst ⟨a, false⟩ ⟨b, true⟩
+        | .mul => .fclamp2 target .mul dst ⟨a, false⟩ ⟨b, false⟩
+        | .min => .fclamp2 target .min dst ⟨a, false⟩ ⟨b, false⟩
+        | .max => .fclamp2 target .max dst ⟨a, false⟩ ⟨b, false⟩
+      FloatResult [instr] r dst [] fun lane value =>
+        ∃ exact, op.Result (r.vsrc lane a) (r.vsrc lane b) exact ∧ Saturated exact value) ∧
+    FloatResult [.fclamp3 target .fma dst ⟨a, false⟩ ⟨b, false⟩ ⟨c, false⟩] r dst [] fun lane value =>
+      ∃ exact, decode exact = fmaExpected (decode (r.vsrc lane a)) (decode (r.vsrc lane b))
+        (decode (r.vsrc lane c)) ∧ Saturated exact value
 
 /-- The magnitude of a value. -/
 def magnitudeValue : Value → Value
@@ -82,26 +104,29 @@ def FloatSignExpected : Prop :=
       FloatResult [.vop2 .and dst (.scalar (.lit 0x7fffffff)) a] r dst []
         fun lane value => decode value = magnitudeValue (decode (r.vsrc lane a))
 
-/-- `ex2`, `lg2` and `rcp.approx.f32` for normal operands, under the accuracy that the ISA documents. -/
+/-- `ex2`, `lg2`, `rcp`, `sqrt` and `rsqrt.approx.f32` for normal operands, under the accuracy that the ISA
+documents. -/
 def FloatApproxExpected : Prop :=
-  ∀ (target : Target), Approximate (device target) → ∀ (op : ApproxOp) (dst : Nat) (a : VSrc) (r : Regs),
+  ∀ (target : Target), Approximate (device target) → ApproximateRoot (device target) → ∀ (op : ApproxOp) (dst : Nat) (a : VSrc) (r : Regs),
     FloatResult [.approx target op dst a] r dst [] fun lane value =>
       ∀ x, NormalValue (r.vsrc lane a) x → match op with
         | .exp => WithinUlp ((2 : ℝ) ^ (x : ℝ)) value
         | .log => 0 < x → x ≠ 1 → WithinUlp (Real.logb 2 x) value
         | .rcp => WithinUlp (1 / (x : ℝ)) value
+        | .sqrt => 0 < x → WithinUlp (Real.sqrt x) value
+        | .rsq => 0 < x → WithinUlp (1 / Real.sqrt x) value
 
 /-! ### bf16 -/
 
 /-- `fma.f32.bf16`: both factors are widened exactly and the sum is rounded once. The same sequence serves
 gfx942, which has no bf16 conversion. -/
-def fmaMix (dst temp : Nat) (a b c : VSrc) : List Instr :=
+def fmaMix (target : Target) (dst temp : Nat) (a b c : VSrc) : List Instr :=
   [.vop2 .lshlrev temp (.scalar (.lit 16)) a, .vop2 .lshlrev (temp + 1) (.scalar (.lit 16)) b,
-    .fop3 .fma dst ⟨.vgpr temp, false⟩ ⟨.vgpr (temp + 1), false⟩ ⟨c, false⟩]
+    .fop3 target .fma dst ⟨.vgpr temp, false⟩ ⟨.vgpr (temp + 1), false⟩ ⟨c, false⟩]
 
 def FloatFmaMixExpected : Prop :=
-  ∀ (dst temp : Nat) (a b c : VSrc) (r : Regs), b ≠ .vgpr temp → c ≠ .vgpr temp → c ≠ .vgpr (temp + 1) →
-    FloatResult (fmaMix dst temp a b c) r dst [temp, temp + 1] fun lane value =>
+  ∀ (target : Target) (dst temp : Nat) (a b c : VSrc) (r : Regs), b ≠ .vgpr temp → c ≠ .vgpr temp → c ≠ .vgpr (temp + 1) →
+    FloatResult (fmaMix target dst temp a b c) r dst [temp, temp + 1] fun lane value =>
       decode value = fmaExpected (decodeBf16 ((r.vsrc lane a).extractLsb' 0 16))
         (decodeBf16 ((r.vsrc lane b).extractLsb' 0 16)) (decode (r.vsrc lane c))
 
@@ -118,8 +143,8 @@ def RoundsToBf16 (word : Word) (half : Half) : Prop :=
 
 /-- `cvt.rn.bf16x2.f32 dst, a, b` on gfx950: `a` goes to the upper half, so the operands are exchanged. -/
 def FloatPackBf16Expected : Prop :=
-  ∀ (dst : Nat) (a b : VSrc) (r : Regs),
-    FloatResult [.vop2 .cvtPkBf16 dst b a] r dst [] fun lane value =>
+  ∀ (target : Target) (dst : Nat) (a b : VSrc) (r : Regs),
+    FloatResult [.vop2 (.cvtPkBf16 target) dst b a] r dst [] fun lane value =>
       RoundsToBf16 (r.vsrc lane a) (value.extractLsb' 16 16) ∧
         RoundsToBf16 (r.vsrc lane b) (value.extractLsb' 0 16)
 
@@ -190,6 +215,60 @@ def FloatPredicateExpected : Prop :=
         let holds := compare.result unordered (BitVec.ofNat 32 a) (BitVec.ofNat 32 b)
         some ([], [holds, !holds])
       | _ => none
+
+/-! ### Conversions between floats and integers -/
+
+/-- The rounding modes `.rni`, `.rzi`, `.rmi` and `.rpi`. -/
+inductive IntegerRound | nearest | zero | down | up
+  deriving DecidableEq, Repr
+
+def IntegerRound.opcode : IntegerRound → FOp1
+  | .nearest => .rndne
+  | .zero => .trunc
+  | .down => .floor
+  | .up => .ceil
+
+/-- `z` is the integer to which the mode takes `x`. The nearest one is even when two are equally near. -/
+def IntegerRound.Takes (mode : IntegerRound) (x : ℚ) (z : ℤ) : Prop :=
+  match mode with
+  | .nearest => |x - z| ≤ 1 / 2 ∧ (|x - z| = 1 / 2 → z % 2 = 0)
+  | .zero => |(z : ℚ)| ≤ |x| ∧ |x| < |(z : ℚ)| + 1 ∧ 0 ≤ x * z
+  | .down => (z : ℚ) ≤ x ∧ x < z + 1
+  | .up => x ≤ z ∧ (z : ℚ) < x + 1
+
+/-- `cvt{.rni|.rzi|.rmi|.rpi}.f32.f32`: an integral value, exact. -/
+def FloatIntegralExpected : Prop :=
+  ∀ (target : Target) (mode : IntegerRound) (dst : Nat) (a : VSrc) (r : Regs),
+    FloatResult [.fop1 target mode.opcode dst ⟨a, false⟩] r dst [] fun lane value =>
+      (∀ x, F32.number? (r.vsrc lane a) = some x → ∃ z : ℤ, mode.Takes x z ∧ F32.number? value = some (z : ℚ)) ∧
+      (∀ negative, decode (r.vsrc lane a) = .inf negative → decode value = .inf negative) ∧
+      (decode (r.vsrc lane a) = .nan → decode value = .nan)
+
+def integerFromFloat (target : Target) (mode : IntegerRound) (signed : Bool) (dst : Nat) (a : VSrc) :
+    List Instr :=
+  [.fop1 target mode.opcode dst ⟨a, false⟩,
+    .fop1 target (if signed then .cvtI32F32 else .cvtU32F32) dst ⟨.vgpr dst, false⟩]
+
+/-- `cvt{.rni|.rzi|.rmi|.rpi}.{s32|u32}.f32`: the integer of the mode, clamped to the type. A NaN gives
+0, where PTX leaves `PtxSem` undefined. -/
+def FloatToIntegerExpected : Prop :=
+  ∀ (target : Target) (mode : IntegerRound) (signed : Bool) (dst : Nat) (a : VSrc) (r : Regs),
+    let low : ℤ := if signed then -2 ^ 31 else 0
+    let high : ℤ := if signed then 2 ^ 31 - 1 else 2 ^ 32 - 1
+    FloatResult (integerFromFloat target mode signed dst a) r dst [] fun lane value =>
+      (∀ x, F32.number? (r.vsrc lane a) = some x →
+        ∃ z : ℤ, mode.Takes x z ∧ value = BitVec.ofInt 32 (max low (min high z))) ∧
+      (∀ negative, decode (r.vsrc lane a) = .inf negative →
+        value = BitVec.ofInt 32 (if negative then low else high)) ∧
+      (decode (r.vsrc lane a) = .nan → value = 0)
+
+/-- `cvt.rn.f32.{s32|u32}`: the integer rounded once to nearest even. Every 32-bit integer is in range. -/
+def IntegerToFloatExpected : Prop :=
+  ∀ (target : Target) (signed : Bool) (dst : Nat) (a : VSrc) (r : Regs),
+    FloatResult [.fop1 target (if signed then .cvtF32I32 else .cvtF32U32) dst ⟨a, false⟩] r dst []
+      fun lane value =>
+        let exact : ℤ := if signed then (r.vsrc lane a).toInt else (r.vsrc lane a).toNat
+        F32.number? value = some (Spec.Numerics.FloatFormat.fp32.round (exact : ℚ))
 
 /-! ### Integer conversions -/
 
