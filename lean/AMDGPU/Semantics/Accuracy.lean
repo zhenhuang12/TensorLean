@@ -1,0 +1,89 @@
+import AMDGPU.Semantics.Wave
+import Mathlib.Analysis.SpecialFunctions.Log.Base
+import Mathlib.Analysis.SpecialFunctions.Pow.Real
+
+/-!
+Hypotheses about `device`. The manual documents the approximate operations as accurate to 1 ULP
+with denormals flushed, and gives examples. A theorem that needs more than "some value" from such an
+instruction must assume `Approximate` for its target, and one about a matrix product `FusedDot`.
+Nothing here is proved or an axiom: each is a proposition that a statement takes as a premise.
+-/
+
+namespace AMDGPU
+
+/-- The spacing of binary32 values around `x`, for normal magnitudes. -/
+noncomputable def ulp (x : ℝ) : ℝ := (2 : ℝ) ^ (Int.log 2 |x| - 23)
+
+/-- `bits` is within 1 ULP of `exact`. A result below the normal range may be flushed to zero. One
+that rounds beyond the largest finite value may be infinite. -/
+def WithinUlp (exact : ℝ) (bits : Word) : Prop :=
+  match F32.decode bits with
+  | .nan => False
+  | .inf negative => (2 : ℝ) ^ (128 : ℤ) - (2 : ℝ) ^ (104 : ℤ) ≤ (if negative then -exact else exact)
+  | .finite negative magnitude =>
+    let value : ℝ := ((F32.signed negative magnitude : ℚ) : ℝ)
+    |value - exact| ≤ max (ulp exact) ((2 : ℝ) ^ (-149 : ℤ)) ∨
+      (|exact| < (2 : ℝ) ^ (-126 : ℤ) ∧ magnitude = 0)
+
+/-- A finite operand that is not denormal. -/
+def NormalValue (bits : Word) (value : ℚ) : Prop :=
+  ∃ negative magnitude, F32.decode bits = .finite negative magnitude ∧
+    (2 : ℚ) ^ (-126 : ℤ) ≤ magnitude ∧ value = F32.signed negative magnitude
+
+/-- Zero with the sign of `bits`. -/
+def flushed (bits : Word) : Word := bits &&& 0x80000000
+
+/-- `V_EXP_F32`, `V_LOG_F32` and `V_RCP_F32` as documented (CDNA3 and CDNA4, section 12.8). That
+denormal operands act like zeros is a reading of "denormals are flushed". -/
+structure Approximate (device : Device) : Prop where
+  exp : ∀ bits value, NormalValue bits value →
+    WithinUlp ((2 : ℝ) ^ ((value : ℚ) : ℝ)) (device.exp2 bits)
+  log : ∀ bits value, NormalValue bits value → 0 < value → value ≠ 1 →
+    WithinUlp (Real.logb 2 ((value : ℚ) : ℝ)) (device.log2 bits)
+  rcp : ∀ bits value, NormalValue bits value →
+    WithinUlp (1 / ((value : ℚ) : ℝ)) (device.recip bits)
+  exp_denormal : ∀ bits, F32.isDenormal bits → device.exp2 bits = device.exp2 (flushed bits)
+  log_denormal : ∀ bits, F32.isDenormal bits → device.log2 bits = device.log2 (flushed bits)
+  rcp_denormal : ∀ bits, F32.isDenormal bits → device.recip bits = device.recip (flushed bits)
+  exp_nan : ∀ bits, F32.isNaN bits → F32.isNaN (device.exp2 bits)
+  log_nan : ∀ bits, F32.isNaN bits → F32.isNaN (device.log2 bits)
+  rcp_nan : ∀ bits, F32.isNaN bits → F32.isNaN (device.recip bits)
+  /-- The results the manual lists. -/
+  exp_examples : device.exp2 0xff800000 = 0 ∧ device.exp2 0x80000000 = 0x3f800000 ∧
+    device.exp2 0 = 0x3f800000 ∧ device.exp2 0x7f800000 = 0x7f800000
+  log_examples : device.log2 0xff800000 = 0xffc00000 ∧ device.log2 0x80000000 = 0xff800000 ∧
+    device.log2 0 = 0xff800000 ∧ device.log2 0x3f800000 = 0 ∧ device.log2 0x7f800000 = 0x7f800000
+  log_negative : ∀ bits value, NormalValue bits value → value < 0 → F32.isNaN (device.log2 bits)
+  rcp_examples : device.recip 0xff800000 = 0x80000000 ∧ device.recip 0x80000000 = 0xff800000 ∧
+    device.recip 0 = 0x7f800000 ∧ device.recip 0x7f800000 = 0
+
+/-- The accumulated value of a matrix product when the products are fused into the sum one after the
+other. The manual does not give the order, so `order` is a parameter of the hypothesis. -/
+def fusedDot (order : List (Half × Half) → List (Half × Half)) (pairs : List (Half × Half))
+    (addend : Word) : Word :=
+  (order pairs).foldl (fun sum pair => F32.fma (F32.ofBf16 pair.1) (F32.ofBf16 pair.2) sum) addend
+
+/-- Matrix products of `device` are sequential fused multiply-adds in some order that depends on the
+number of products only. -/
+def FusedDot (device : Device) : Prop :=
+  ∃ order : (count : Nat) → List (Fin count), (∀ count, (order count).Perm (List.finRange count)) ∧
+    ∀ (pairs : List (Half × Half)) (addend : Word),
+      device.dot pairs addend =
+        fusedDot (fun pairs => (order pairs.length).map pairs.get) pairs addend
+
+/-- `DS_READ_B64_TR_B16` transposes the 4x4 blocks formed by the four items of lanes that are `stride`
+apart. The manual names no stride. -/
+def BlockTranspose (device : Device) (stride : Nat) : Prop :=
+  ∀ (lane : Fin 64) (item : Fin 4),
+    let row := lane.val / stride % 4
+    device.transpose16 lane item =
+      (Fin.ofNat 64 (lane.val - row * stride + item.val * stride), Fin.ofNat 4 row)
+
+/-- How `Approximate` enters a statement: what `V_RCP_F32` leaves in an active lane. Every use of
+`Instr.approx` has the same form. -/
+theorem rcp_accurate {target : Target} (accurate : Approximate (device target)) {r : Regs}
+    {lane : Fin 64} {source : VSrc} {value : ℚ} (normal : NormalValue (r.vsrc lane source) value) :
+    WithinUlp (1 / (value : ℝ)) (ApproxOp.rcp.eval target (r.vsrc lane source)) :=
+  accurate.rcp _ _ normal
+
+end AMDGPU
