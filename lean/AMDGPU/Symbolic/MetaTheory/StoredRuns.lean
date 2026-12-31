@@ -23,7 +23,7 @@ theorem Op.eval_settled {interval : Nat} {env env' : Env} (same : env.SameUntil 
   | readLds read delta =>
     have eq := lds read (Nat.ble_eq.mp settled)
     rcases args with _ | ⟨a, _ | ⟨b, rest⟩⟩ <;> simp [Op.eval, start, start', eq]
-  | readTransposed target read delta upper =>
+  | readTransposed target read delta upper | readBytes target read delta upper =>
     have eq := lds read (Nat.ble_eq.mp settled)
     rcases args with _ | ⟨a, _ | ⟨b, rest⟩⟩ <;> simp [Op.eval, start, start', eq]
   | readGlobal final delta =>
@@ -83,7 +83,7 @@ theorem SymOp.denote_env {G : Graph} {env env' : Env} {op : SymOp}
     simp only [SymOp.ids, List.mem_cons, forall_eq_or_imp] at same
     simp only [SymOp.denote, laneWords_env same.1 same.2.1 same.2.2.1 same.2.2.2, laneMask, same.1, same.2.1, same.2.2.1,
       Address.byte?_env same.2.2.2]
-  | sload | tload =>
+  | sload | tload | bload =>
     simp only [SymOp.ids, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp,
       forall_eq] at same
     simp only [SymOp.denote, same]
@@ -353,7 +353,7 @@ theorem grid_of_runs [Fintype Group] [DecidableEq Group] {program : Program} {ac
       obtain ⟨load, at_⟩ := loads op listed
       rw [show (env g i).start + interval = interval from Nat.zero_add _,
         denote_settled (wf g) (same g i interval) at_]
-      exact Stores.carries (ok op listed) (SymOp.denote_stores load)
+      exact Stores.carries (ok op listed) ((op.placed_eq ..).trans (SymOp.denote_stores load))
     | readback => exact ok.elim
   choose before silent reaches using enter.reaches
   refine grid_sound (P := P)

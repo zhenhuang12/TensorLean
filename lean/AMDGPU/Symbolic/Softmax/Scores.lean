@@ -13,26 +13,30 @@ namespace AMDGPU.Symbolic
 open Reconstruct.Numerics
 
 /-- What the proofs need of the rounding of the matrix products. Up to 128 products of bf16 numbers, added to a
-number in steps of 16, err by 2 parts in a million of their magnitudes. -/
-def ChainClose (device : Device) : Prop :=
-  ∀ (count : ℕ) (a b : ℕ → ℕ → Half) (x y : ℕ → ℕ → ℝ) (init : Word) (first : ℚ) (size : ℝ), count ≤ 8 →
+number in steps of `depth`, err by 2 parts in a million of their magnitudes. -/
+def ChainCloseBy (device : Device) (depth : ℕ) : Prop :=
+  ∀ (count : ℕ) (a b : ℕ → ℕ → Half) (x y : ℕ → ℕ → ℝ) (init : Word) (first : ℚ) (size : ℝ), depth * count ≤ 128 →
     F32.number? init = some first →
-    (∀ s < count, ∀ k < 16, IsCode (a s k) (x s k)) → (∀ s < count, ∀ k < 16, IsCode (b s k) (y s k)) →
-    ∑ s ∈ Finset.range count, ∑ k ∈ Finset.range 16,
+    (∀ s < count, ∀ k < depth, IsCode (a s k) (x s k)) → (∀ s < count, ∀ k < depth, IsCode (b s k) (y s k)) →
+    ∑ s ∈ Finset.range count, ∑ k ∈ Finset.range depth,
       (|x s k| + 2 ^ (-126 : ℤ)) * (|y s k| + 2 ^ (-126 : ℤ)) ≤ size → |(first : ℝ)| + size ≤ 2 ^ (100 : ℕ) →
-    ∃ r : ℚ, F32.number? (chain (fun s => device.dot ((List.range 16).map fun k => (a s k, b s k))) init count) =
+    ∃ r : ℚ, F32.number? (chain (fun s => device.dot ((List.range depth).map fun k => (a s k, b s k))) init count) =
         some r ∧
-      |(r : ℝ) - (first + ∑ s ∈ Finset.range count, ∑ k ∈ Finset.range 16, x s k * y s k)| ≤
+      |(r : ℝ) - (first + ∑ s ∈ Finset.range count, ∑ k ∈ Finset.range depth, x s k * y s k)| ≤
         2 / 1000000 * (|(first : ℝ)| + size) + 2 ^ (-140 : ℤ)
 
-/-- The rounding rule of the vendor's ISA documentation is precise enough. -/
-theorem chainClose_of_aligned {device : Device} (aligned : AlignedDot device) : ChainClose device := by
+/-- The rule for the shapes with 16 products for each element. -/
+abbrev ChainClose (device : Device) : Prop := ChainCloseBy device 16
+
+/-- The rounding rule measured on both targets is precise enough for every bf16 shape with 8 or 16 products. -/
+theorem chainCloseBy_of_aligned {device : Device} (aligned : AlignedDot device) {depth : ℕ}
+    (shape : depth ∈ [8, 16]) : ChainCloseBy device depth := by
   intro count a b x y init first size few start left right sizes small
-  let pairs := chainPairs (fun s => (List.range 16).map fun k => (a s k, b s k)) count
-  have length : pairs.length = 16 * count := by
+  let pairs := chainPairs (fun s => (List.range depth).map fun k => (a s k, b s k)) count
+  have length : pairs.length = depth * count := by
     simp [pairs, chainPairs, List.length_flatMap, mul_comm]
   have total : ((exactSum pairs : ℚ) : ℝ) =
-      ∑ s ∈ Finset.range count, ∑ k ∈ Finset.range 16, x s k * y s k := by
+      ∑ s ∈ Finset.range count, ∑ k ∈ Finset.range depth, x s k * y s k := by
     rw [exactSum, chain_sum]
     push_cast
     exact Finset.sum_congr rfl fun s hs => Finset.sum_congr rfl fun k hk =>
@@ -92,8 +96,8 @@ theorem chainClose_of_aligned {device : Device} (aligned : AlignedDot device) : 
     rw [abs_of_nonneg (add_nonneg (add_nonneg firstNonneg nonneg) positive)]
     refine (add_le_add below (error.trans (add_le_add (mul_le_mul_of_nonneg_left below (by norm_num)) le_rfl))).trans ?_
     norm_num
-  obtain ⟨r, number, close⟩ := chain_expected device aligned (fun s => (List.range 16).map fun k => (a s k, b s k))
-    init first count (fun _ _ => by simp) start finite range
+  obtain ⟨r, number, close⟩ := chain_expected device aligned (fun s => (List.range depth).map fun k => (a s k, b s k))
+    init first count (fun _ _ => by simpa using shape) start finite range
   refine ⟨r, number, ?_⟩
   have real : |(r : ℝ) - ((first + exactSum pairs : ℚ) : ℝ)| ≤
       ((2 / 1000000 * (|first| + sizeSum pairs) + 2 ^ (-140 : ℤ) : ℚ) : ℝ) := by
@@ -102,6 +106,9 @@ theorem chainClose_of_aligned {device : Device} (aligned : AlignedDot device) : 
   rw [total] at real
   refine real.trans ?_
   linarith
+
+theorem chainClose_of_aligned {device : Device} (aligned : AlignedDot device) : ChainClose device :=
+  chainCloseBy_of_aligned aligned (by simp)
 
 namespace Softmax
 

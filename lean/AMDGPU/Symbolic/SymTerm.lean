@@ -161,6 +161,8 @@ inductive Op where
   | readLds (interval delta : Nat)
   /-- One register of a transposed LDS load. -/
   | readTransposed (target : AMDGPU.Target) (interval delta : Nat) (upper : Bool)
+  /-- One register of a transposed LDS load of bytes. -/
+  | readBytes (target : AMDGPU.Target) (interval delta : Nat) (upper : Bool)
   deriving DecidableEq, Repr
 
 structure Node where
@@ -370,6 +372,9 @@ def Op.eval (env : Env) : Op → List LaneWord → LaneWord
   | .readTransposed target interval delta upper, [offset] => fun lane =>
     (Pending.transposed (env.lds (env.start + interval))
       (Vector.ofFn fun lane => (offset lane).toNat + delta) (device target).transpose16 upper)[lane]
+  | .readBytes target interval delta upper, [offset] => fun lane =>
+    (ByteLoad.register ⟨0, Vector.ofFn fun lane => (offset lane).toNat + delta, (device target).transpose8⟩
+      (env.lds (env.start + interval)) upper)[lane]
   | _, _ => fun _ => 0
 
 /-- A term as a tree. `ref` is a node of a graph. -/

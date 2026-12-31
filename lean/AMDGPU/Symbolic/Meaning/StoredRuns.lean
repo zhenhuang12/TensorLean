@@ -10,7 +10,7 @@ namespace AMDGPU.Symbolic
 
 /-- The operation reads no LDS after `interval` and no memory of the program end. -/
 def Op.settledBy (interval : Nat) : Op → Bool
-  | .readLds read _ | .readTransposed _ read _ _ => read.ble interval
+  | .readLds read _ | .readTransposed _ read _ _ | .readBytes _ read _ _ => read.ble interval
   | .readGlobal final _ | .readBuffer final _ => !final
   | _ => true
 

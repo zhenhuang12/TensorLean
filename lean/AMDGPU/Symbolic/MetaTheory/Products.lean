@@ -118,9 +118,9 @@ theorem halfProduct_of {a b : Half} {x y : ℝ} (ha : IsCode a x) (hb : IsCode b
   simp [halfProduct, numberOf, hp, hq]
 
 /-- The sum over the pairs of all steps. -/
-theorem chain_sum (f : Half × Half → ℚ) (pairs : ℕ → ℕ → Half × Half) (count : ℕ) :
-    ((chainPairs (fun s => (List.range 16).map (pairs s)) count).map f).sum =
-      ∑ s ∈ Finset.range count, ∑ k ∈ Finset.range 16, f (pairs s k) := by
+theorem chain_sum (f : Half × Half → ℚ) (pairs : ℕ → ℕ → Half × Half) (depth count : ℕ) :
+    ((chainPairs (fun s => (List.range depth).map (pairs s)) count).map f).sum =
+      ∑ s ∈ Finset.range count, ∑ k ∈ Finset.range depth, f (pairs s k) := by
   induction count with
   | zero => rfl
   | succ n ih =>

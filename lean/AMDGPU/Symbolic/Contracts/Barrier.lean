@@ -39,9 +39,12 @@ theorem lds_kept_expected : LdsKeptExpected := by
 
 theorem unwaited_expected : UnwaitedExpected := by
   intro _ _ P access g i env G pc interval older ops
-  refine and_congr_right fun _ => forall₂_congr fun op _ => ⟨fun h => ⟨h.stores, fun entry member k lt => ?_⟩,
-    fun h => ⟨h.1, fun entry member k lt => .inl (h.2 entry member k lt)⟩⟩
-  exact (h.reads entry member k lt).elim id fun handed => handed.2.1.elim
+  refine and_congr_right fun _ => forall₂_congr fun op _ => ?_
+  have same := op.puts_eq env G P.globalEnd .lds
+  refine ⟨fun h => ⟨same ▸ h.stores, fun entry member inside k lt => ?_⟩,
+    fun h => ⟨same.symm ▸ h.1, fun entry member inside k lt => .inl (h.2 entry member inside k lt),
+      fun late _ stores => absurd stores (SymOp.late_stores late)⟩⟩
+  exact (h.reads entry member inside k lt).elim id fun handed => handed.2.1.elim
 
 theorem load_crosses_expected : LoadCrossesExpected := fun _ _ _ _ _ _ _ _ _ _ reads load =>
   Stores.carries reads load

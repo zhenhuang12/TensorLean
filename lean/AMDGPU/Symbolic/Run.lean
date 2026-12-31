@@ -33,7 +33,7 @@ def SymOp.isGlobal : SymOp → Bool
   | .nstore _ _ _ address _ _ | .rmw _ _ _ address _ _ => match address with
     | .lds _ => false
     | _ => true
-  | .tload .. => false
+  | .tload .. | .bload .. => false
 
 /-- How an outstanding operation uses LDS. A barrier needs its addresses, which are terms of the run that
 issued it and are forgotten when another run starts from there. -/
@@ -58,7 +58,7 @@ def SymOp.dest (op : SymOp) : Dest :=
   match op with
   | .sload dst _ _ _ count => ⟨false, dst, count, lds⟩
   | .vload dst _ _ _ deltas => ⟨true, dst, deltas.length, lds⟩
-  | .tload _ dst _ _ => ⟨true, dst, 2, lds⟩
+  | .tload _ dst _ _ | .bload _ dst _ _ => ⟨true, dst, 2, lds⟩
   -- A scratch store has written its slots when it was issued (`Pending.spills`).
   | .deliver dst _ _ values => ⟨true, dst, bif scratchReg.ble dst then 0 else values.length, lds⟩
   | .nload _ dst .. => ⟨true, dst, 1, lds⟩

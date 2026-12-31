@@ -82,7 +82,7 @@ theorem covers_reads {env : Env} {interval : Nat} {op : SymOp} (covered : covers
         rfl
       · cases found
     | _ => cases covered
-  | tload =>
+  | tload | bload =>
     simp only [SymOp.denote, Pending.reads, List.mem_flatMap, List.mem_cons, List.not_mem_nil, or_false] at member
     obtain ⟨_, _, rfl | rfl⟩ := member <;> rfl
   | rmw _ _ _ address => cases member
