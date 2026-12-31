@@ -68,7 +68,7 @@ import AMDGPU.Frontend.Programs.BwdPreprocess950
 | `Param`、`Kernel`、`paramBytes`、`Module`、`Module.kernel?` | 参数偏移、入口和模块来自文本 | `Param`、`Metadata`、`Descriptor`、`Kernel`、`File.kernel`、`File.kernels`。`kernel_expected`、`kernel_unique_expected`、`readers_agree_expected`、`wrong_readers_expected`、`captured_kernels_expected`、`kernel_names_expected`、`two_kernel_metadata_expected`、`two_kernel_reads_expected`、`kernels_apart_expected` |
 | `globalBase`、`GlobalVar`、`layout`、`initGlobal`、`intSize`、`initData`、`varDecl`、`elemSize`、`alignUp` | 全局变量的布局和初值 | 链接器已完成布局。`Container.variables`、`File.initialByte`。`loaded_sections_expected`、`variables_expected`、`two_kernel_containers_expected`、`wrong_globals_expected`。含初值的变量和重定位被拒绝，见[容器](#容器) |
 | `SharedVar`、`groupBytes`、`sharedVar` | 组内存的布局 | 大小由 descriptor 和派发包给出，两处须一致。`kernel_expected` |
-| `Item`、`KSt`、`St`、`P`、`lineNo`、`fail`、`peek`、`next`、`expect`、`word`、`number`、`isSym`、`isWord`、`skipStmt`、`skipBlock`、`signed`、`operand`、`instruction`、`classOf`、`declare`、`regDecl`、`skipFunc`、`param`、`pushScope`、`popScope`、`block`、`perfDirectives`、`entry`、`func`、`module`、`front` | 文本解析，错误带行号 | ELF、descriptor 和 MessagePack 读取，错误带字节位置。`wrong_kernels_expected`、`wrong_names_expected`、`edited_files_expected` |
+| `Item`、`KSt`、`St`、`P`、`lineNo`、`fail`、`peek`、`next`、`expect`、`word`、`number`、`isSym`、`isWord`、`skipStmt`、`skipBlock`、`signed`、`operand`、`instruction`、`classOf`、`declare`、`regDecl`、`skipFunc`、`param`、`pushScope`、`popScope`、`block`、`perfDirectives`、`entry`、`func`、`module`、`front` | 文本解析，错误带行号 | ELF、descriptor 和 MessagePack 读取，错误带字节位置。`wrong_kernels_expected`、`wrong_names_expected`、`wrong_descriptors_expected`、`wrong_metadata_expected`、`edited_files_expected` |
 | `POp.mapNames`、`POp.names`、`maxScope`、`nextRegIndex`、`inlineBody`、`inlineCalls`、`expandCvtRelu`、`stripAbortPrintf`、`withRotatedCopies` | 展开函数调用和伪指令 | 编译器已完成，机器码无须变换。`s_swappc` 等调用指令由解码器拒绝 |
 | `parseModule`、`parseEntry`、`parse`、`problems`、`kernelProblems`、`KSt.kernel`、`KSt.problems`、`KSt.labels`、`KSt.instrs`、`Globals`、`globalsOf`、`ginstr`、`Kernel.reg?` | 一次调用得到 kernel 或问题 | `File.onlyKernel`、`File.load`、`File.loadKernel`（`load_expected`、`load_kernel_expected`）、`kernelNames`、`checkedCode`。只报告首个问题 |
 | `translatedE`、`translated`、`endsInBranch` | 结构化程序 | `translate`、`File.load` |
@@ -103,7 +103,17 @@ descriptor 的舍入、非规格化、IEEE、DX10_CLAMP、TG_SPLIT 等模式及�
 
 `Captures.convertQGrad942` 和 `convertQGrad950` 是 FlashAttention CK 后端的两份官方文件，各有两个 kernel 和一个变量，来自[采集件](evidence/capture-paths.md) `ck-varlen-bwd-deterministic`。预期值取自 `llvm-readelf`。
 
-未覆盖：这两份文件的容器、符号、变量和 metadata 可读，但 `File.kernel` 在 descriptor 处拒绝，因为 `FLOAT_DENORM_MODE_32` 为 0。对其中 115 份较小的文件和 12 份 FA2 文件编译执行读取器，74 份通过，53 份因该模式被拒绝，没有一份在容器检查处失败。`DecodeMode.lean` 已有该模式的指令含义，尚未接入 `Kernel.code`。两份 268 个 kernel 的文件没有运行。
+未覆盖：这两份文件的容器、符号、变量和 metadata 可读，但 `File.kernel` 在 descriptor 处拒绝，因为 `FLOAT_DENORM_MODE_32` 为 0。对其中 115 份较小的文件和 12 份 FA2 文件编译执行读取器，74 份通过，53 份因该模式被拒绝，没有一份在容器检查处失败。`DecodeMode.lean` 已有该模式的指令含义。接入还需同时放宽 `Launch.Covered`，并让 `Symbolic` 改用 `Decode.codeInMode`。`Symbolic` 现在用 `Decode.code` 解码，会按保留非规格化数解释指令。两份 268 个 kernel 的文件没有运行。
+
+### 变异测试
+
+[mutate_frontend.py](../../tests/amdgpu/mutate_frontend.py) 每次改动 `Elf`、`Metadata`、`Kernel`、`Memory`、`Load` 中的一处，例如去掉一项检查或改错一个结果，再构建证明。变异体须能编译，并须使对具体文件或数值求值的定理失败。仅 `KernelBytesCases` 失败不算通过，因为一般性证明的脚本可能失配而命题仍成立。
+
+```bash
+python3 tests/amdgpu/mutate_frontend.py --scratch /tmp/mutants --jobs 24
+```
+
+2026-12-31 在 a16-31 运行，66 个变异体全部被拒绝，未改动的副本构建成功。首轮有 5 个存活，即未装载节的地址、`sh_link`、`.symtab` 多出的全局符号、空参数名和 kernel 种类，已各补反例。变异体是手选的，不是对源码的穷举。
 
 ## Translate
 

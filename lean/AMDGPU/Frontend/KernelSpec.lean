@@ -169,6 +169,55 @@ def WrongNamesExpected : Prop :=
     else
       "byte 532: amdhsa.target is amdgcn-amd-amdhsa--gfx902, e_flags say amdgcn-amd-amdhsa--gfx942")
 
+/-- The files of `_bwd_preprocess`, with the offset of the kernel in `.symtab`. In `.dynsym` it is at 1632. -/
+def preprocessPlaces : List (File × Nat) :=
+  [(Captures.bwdPreprocess950, 0x1500 + 24 * 6), (Captures.bwdPreprocess942, 0x1588 + 24 * 6)]
+
+/-- An address of the kernel that is no multiple of 256, in both symbol tables and without a size. The
+descriptor at 1792 with another group segment, too few scalar registers and a dynamic stack, and that of
+`attn_fwd` at 2624 with another private segment. The vendor of the note, at 524, with `B` for `A`. -/
+def WrongDescriptorsExpected : Prop :=
+  (∀ p ∈ preprocessPlaces,
+    let moved := (p.1.patch 1640 16 0x1804).patch (p.2 + 8) 16 0x1804
+    errorOf moved.onlyKernel = some "byte 1632: _bwd_preprocess is not aligned to 256 bytes" ∧
+    editMessage p.1 1792 1 =
+      some "byte 1792: group segment size is 1 in the descriptor and 0 in the metadata" ∧
+    errorOf (p.1.patch 1840 2 (p.1.field 1840 1 % 64)).onlyKernel =
+      some "byte 1840: fewer registers allocated than the metadata requires" ∧
+    editMessage p.1 1849 (p.1.field 1849 1 + 8) =
+      some "byte 1849: descriptor and metadata disagree about a dynamic stack" ∧
+    editMessage p.1 524 0x42 =
+      some "byte 524: vendor of the note is 93803281403202, expected 93803281403201") ∧
+  editMessage Captures.attnFwd942 2628 184 =
+    some "byte 2628: private segment size is 184 in the descriptor and 180 in the metadata"
+
+/-- A pointer argument and a kernel as the note gives them, with more entries after the necessary ones. The
+numbers in front of the values are the offsets of the keys. -/
+def argumentMap (more : Metadata.Entries) : Value :=
+  .map ([(".value_kind", 10, .text "global_buffer"), (".size", 11, .int 8), (".offset", 12, .int 0),
+    (".address_space", 13, .text "global")] ++ more)
+
+def kernelMap (more : Metadata.Entries) : Value :=
+  .map ([(".name", 10, .text "f"), (".symbol", 11, .text "f.kd"), (".kernarg_segment_size", 12, .int 0),
+    (".kernarg_segment_align", 13, .int 8), (".max_flat_workgroup_size", 14, .int 256),
+    (".group_segment_fixed_size", 15, .int 0), (".private_segment_fixed_size", 16, .int 0),
+    (".wavefront_size", 17, .int 64), (".sgpr_count", 18, .int 8), (".vgpr_count", 19, .int 8)] ++ more)
+
+/-- An argument has a name that is not empty and a known access, if it has them. A kernel that runs at the
+load or unload of the file is not called by a dispatch. -/
+def WrongMetadataExpected : Prop :=
+  (Metadata.param 0 (argumentMap [(".name", 14, .text "x"), (".access", 15, .text "read_only"),
+    (".actual_access", 16, .text "read_write")])) = .ok ⟨some "x", 0, 8, "global_buffer", some "global"⟩ ∧
+  errorOf (Metadata.param 0 (argumentMap [(".name", 14, .text "")])) =
+    some "byte 14: empty argument name" ∧
+  errorOf (Metadata.param 0 (argumentMap [(".access", 15, .text "none")])) =
+    some "byte 15: .access none of an argument" ∧
+  errorOf (Metadata.param 0 (argumentMap [(".actual_access", 16, .text "none")])) =
+    some "byte 16: .actual_access none of an argument" ∧
+  errorOf (Metadata.kernel 0 (kernelMap [(".kind", 20, .text "normal")])) = none ∧
+  errorOf (Metadata.kernel 0 (kernelMap [(".kind", 20, .text "init")])) =
+    some "byte 10: kernel of kind init"
+
 /-! ### Wrong readers -/
 
 /-- Each field of a kernel with another value. A reader that returns one of these made a mistake there. -/
