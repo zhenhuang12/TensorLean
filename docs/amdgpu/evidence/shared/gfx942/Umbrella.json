@@ -1,0 +1,19 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "lean/Spec.lean"
+  ],
+  "certificate": "AMDGPU/Lowering/Shared/Umbrella.lean",
+  "declarations": {
+    "UmbrellaExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.UmbrellaExpected",
+      "theorem": "AMDGPU.Shared.umbrella_expected"
+    },
+    "UmbrellaNeutral": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.UmbrellaNeutral",
+      "theorem": "AMDGPU.Shared.umbrella_neutral"
+    }
+  }
+}

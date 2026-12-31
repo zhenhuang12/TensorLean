@@ -354,6 +354,18 @@ def compiled(package):
     return package / ".lake/build/lib/lean"
 
 
+REBUILT = set()
+
+
+def remove_builds(owners):
+    """Force one rebuild from source per run, since Lake trusts its own records."""
+    for module, package in owners.items() - REBUILT:
+        output = compiled(package) / Path(*module.split("."))
+        for file in output.parent.glob(output.name + ".*"):
+            file.unlink()
+    REBUILT.update(owners.items())
+
+
 def collect_modules(owners, temp, packages, cwd):
     """Collect the compiled modules under one search path entry.
 
@@ -408,6 +420,7 @@ def auditCheck (env : Environment) (values : Json) (module : Name) (check : Json
   unless proof.levelParams.isEmpty && definition.levelParams.isEmpty do
     throw <| .userError s!"unexpected universe parameters of {thm} or {stmt}"
   let mut type := definition.type
+  let mut body := definition.value
   let mut parameters : Array (Name × Expr) := #[]
   while type.isForall do
     let name := type.bindingName!
@@ -415,6 +428,12 @@ def auditCheck (env : Environment) (values : Json) (module : Name) (check : Json
     | .ok value => parameters := parameters.push (name, value)
     | .error message =>
       throw <| .userError s!"cannot bind parameter {name} of {stmt} to the captured program: {message}"
+    -- A statement that names the captured program and then ignores it proves nothing about it.
+    if let .lam _ _ inner _ := body then
+      unless inner.hasLooseBVar 0 do
+        throw <| .userError s!"{stmt} does not use its parameter {name}"
+      body := inner
+    else throw <| .userError s!"{stmt} hides its parameter {name}"
     type := type.bindingBody!
   unless type == mkSort .zero do throw <| .userError s!"{stmt} is not a proposition"
   let actual := proof.type.getAppArgs
@@ -484,6 +503,7 @@ def audit_module(contract, cwd, values=None):
             for check in checks
         ],
     }
+    remove_builds(owners)
     run(["lake", "build", "+" + module], cwd)
     with tempfile.TemporaryDirectory(prefix="tensorlean-audit-", dir="/tmp") as name:
         temp = Path(name)
@@ -498,12 +518,15 @@ def audit_module(contract, cwd, values=None):
     records = check_axioms(output, [check.theorem for check in checks])
     if contract.capture_sha256:
         bound = [set(record["parameters"]) for record in records]
-        if "capture_sha256" in values:
-            valid = all(bound)
-        else:
-            valid = any({"words", "descriptor"} <= names for names in bound)
-        if not valid:
-            raise ValueError(f"no statement of {module} binds the captured program")
+        for check, names in zip(checks, bound, strict=True):
+            if "capture_sha256" in values:
+                valid = bool(names)
+            else:
+                valid = {"words", "descriptor"} <= names
+            if not valid:
+                raise ValueError(
+                    f"{check.statement} does not bind the captured program"
+                )
     return records, owners
 
 

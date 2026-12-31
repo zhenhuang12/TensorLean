@@ -163,6 +163,24 @@ SHARED_SPEC = {
             "ScaleDownMayExceed": "scale_down_may_exceed",
         },
     ),
+    "Attribute": (
+        "Attribute",
+        {
+            "CompiledFromExpected": "compiled_from_expected",
+            "SrcKernelTextExpected": "src_kernel_text_expected",
+            "KernelAttributeExpected": "kernel_attribute_expected",
+        },
+    ),
+    "Lowering/FastDivmodV2": (
+        "Divmod",
+        {
+            "FastDivmodV2Expected": "fast_divmod_v2_expected",
+            "FastDivmodV2EncodingExpected": "fast_divmod_v2_encoding_expected",
+            "FastDivmodV2OtherExpected": "fast_divmod_v2_other_expected",
+            "FastDivmodV2Accepts": "fast_divmod_v2_accepts",
+            "FastDivmodV2Rejects": "fast_divmod_v2_rejects",
+        },
+    ),
     "Numerics/InputRange": (
         "Numerics",
         {"SigmaRangeExpected": "sigma_range_expected"},
@@ -275,6 +293,14 @@ for shared_name, (shared_proof, shared_theorems) in SHARED_SPEC.items():
         CONTRACTS[shared_target, f"lean/Spec/{shared_name}.lean"] = shared_contract(
             shared_proof, shared_theorems
         )
+for umbrella_target in ("gfx950", "gfx942"):
+    CONTRACTS[umbrella_target, "lean/Spec.lean"] = shared_contract(
+        "Umbrella",
+        {
+            "UmbrellaExpected": "umbrella_expected",
+            "UmbrellaNeutral": "umbrella_neutral",
+        },
+    )
 for format_target, target_formats in FP8_FORMATS.items():
     CONTRACTS[format_target, "lean/Spec/Numerics/FloatFormat.lean"] = shared_contract(
         "Numerics", FLOAT_FORMATS | target_formats
@@ -409,9 +435,12 @@ def check_binding(contract, record, kind, names, root):
         if check.outcome not in {"proved", "disproved"} or check.theorem in seen:
             raise ValueError("invalid or duplicate proof binding")
         seen.add(check.theorem)
-        if not isinstance(item, dict) or any(
-            item.get(field) != getattr(check, field)
-            for field in ("statement", "theorem", "outcome")
+        fields = {"statement", "theorem", "outcome"}
+        allowed = fields | {"axioms_log"} if production else fields
+        if (
+            not isinstance(item, dict)
+            or item.keys() - allowed
+            or any(item.get(field) != getattr(check, field) for field in fields)
         ):
             raise ValueError(f"unapproved statement or theorem for {name}")
     if not seen:

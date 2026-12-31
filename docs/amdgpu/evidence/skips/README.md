@@ -1,8 +1,8 @@
-# 跳过提案
+# 跳过依据
 
-供独立复核使用。提案尚未登记，[coverage.tsv](../../coverage.tsv) 中对应格保持 `todo`。
+下列三项已由独立评审按目标架构复核，并登记到 [coverage.tsv](../../coverage.tsv)。
 
-| 提案 | 目标 | 清单行 |
+| 跳过项 | 目标 | 清单行 |
 | --- | --- | --- |
 | [f3-combine-fp32](f3-combine-fp32.md) | gfx950、gfx942 | F3-3，18 个 Goal、2 个 BugDisproof |
 | [f3-varlen-append](f3-varlen-append.md) | gfx950、gfx942 | F3-8，1 个 BugDisproof |
