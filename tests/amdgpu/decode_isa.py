@@ -13,6 +13,7 @@ import collections
 import os
 import pathlib
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -168,6 +169,18 @@ def vsrc64(text):
     return sub("VSrc64.scalar", ssrc64(text))
 
 
+def fsrc64(text):
+    text = text.strip()
+    if negated := re.fullmatch(r"neg\((.*)\)", text):
+        return fsrc64(negated[1]).replace(boolean(False), boolean(True))
+    if re.fullmatch(r"-?\d\.\d", text):
+        code = struct.unpack("<Q", struct.pack("<d", float(text)))[0]
+        source = sub("VSrc64.scalar", sub("SSrc64.lit", bits(code, 64)))
+        return record(source=source, negative="false")
+    negative = bool(re.match(r"-[vs]", text))
+    return record(source=vsrc64(text[negative:]), negative=boolean(negative))
+
+
 def sign_source(text):
     """An operand with the modifiers of a sign bit."""
     text = text.strip()
@@ -210,7 +223,7 @@ def fsrc(text, flip=False):
 def modifiers(text):
     """Split `name:value` modifiers and flags from the operands."""
     found = {}
-    pattern = r"\s(offset[01]?|bitop3|op_sel_hi|op_sel|neg_lo|neg_hi|quad_perm|row_ror|row_shr|row_bcast|row_mask|bank_mask|bound_ctrl|dst_sel|dst_unused|src0_sel|src1_sel):(\[[^\]]*\]|\S+)"
+    pattern = r"\s(offset[01]?|bitop3|op_sel_hi|op_sel|neg_lo|neg_hi|quad_perm|row_ror|row_shr|row_bcast|row_mask|bank_mask|bound_ctrl|dst_sel|dst_unused|src0_sel|src1_sel|cbsz|blgp):(\[[^\]]*\]|\S+)"
 
     def take(match):
         value = match[2]
@@ -223,7 +236,7 @@ def modifiers(text):
     text = re.sub(r"\blit\((\S+?)\)", r"\1", text)
     text = re.sub(pattern, take, " " + text)
     text = re.sub(
-        r"\s(offen|row_half_mirror|sc0|clamp)\b",
+        r"\s(offen|lds|row_half_mirror|sc0|clamp)\b",
         lambda m: found.update({m[1]: True}) or "",
         text,
     )
@@ -346,10 +359,12 @@ NARROW_LOAD = re.compile(
 NARROW_STORE = re.compile(
     r"(?:ds_write|buffer_store|global_store|flat_store)_(b8|b16|byte|short)(_d16_hi)?"
 )
+DOUBLE = {"v_add_f64": "add", "v_mul_f64": "mul", "v_fma_f64": "fma", "v_fmac_f64": "fma", "v_rcp_f64": "rcp",
+          "v_div_fixup_f64": "divFixup"}  # fmt: skip
 MEMORY_ATOMICS = {
     "swap": "swap", "cmpswap": "cmpswap", "add": "add", "sub": "sub", "smin": "smin",
     "umin": "umin", "smax": "smax", "umax": "umax", "and": "and", "or": "or", "xor": "xor",
-    "inc": "inc", "dec": "dec", "add_f32": "addF32Global",
+    "inc": "inc", "dec": "dec", "add_f32": "addF32Global", "pk_add_bf16": "pkAddBf16",
 }  # fmt: skip
 LDS_ATOMICS = {
     "add_u32": "add", "sub_u32": "sub", "rsub_u32": "rsub", "inc_u32": "inc", "dec_u32": "dec",
@@ -428,7 +443,7 @@ def flat_memory(name, target, operands, found):
 
 def atomic(operation, target, result, location, data):
     constructor = MEMORY_ATOMICS[operation]
-    if constructor == "addF32Global":
+    if constructor in ("addF32Global", "pkAddBf16"):
         constructor += f" (AMDGPU.Target.{target})"
     compare = data + (operation == "cmpswap")
     return app(
@@ -469,7 +484,27 @@ def matrix_form(shape, elements):
         element = f"AMDGPU.MatrixFormat.{elements}"
     deep = len(kinds) == 1 and shape in ("16x16x32", "32x32x16")
     large = boolean(shape.startswith("32"))
-    return record(format=element, large=large, deep=boolean(deep))
+    return record(format=element, large=large, deep=boolean(deep), clamp="false")
+
+
+def small_matrix(name, this_target, operands, found):
+    """A product whose controls CBSZ and BLGP name the formats of its factors, with or without scales."""
+    kinds = {"0": "AMDGPU.Fp8Kind.fp8", "1": "AMDGPU.Fp8Kind.bf8"}
+    first, second = (kinds[found.pop(key, "0")] for key in ("cbsz", "blgp"))
+    form = record(
+        format=f"(AMDGPU.MatrixFormat.fp8 {first} {second})",
+        large=boolean("32x32x64" in name), deep="true", clamp="false",
+    )  # fmt: skip
+    if operands[0][0] != operands[3][0] and register(operands[3]):
+        raise ValueError("addend and result in different register files")
+    addend = operands[3]
+    addend = f"(Sum.inl {vector(addend)})" if register(addend) else f"(Sum.inr {bits(constant(addend))})"  # fmt: skip
+    factors = [*map(vector, operands[:3]), addend]
+    if "_scale_" not in name:
+        return app("Instr.matrix", this_target, form, *factors)
+    low, high = found.pop("op_sel", [0, 0, 0]), found.pop("op_sel_hi", [1, 1, 1])
+    scales = [f"({vector(operands[4 + k])}, {low[k] + 2 * high[k]})" for k in (0, 1)]
+    return app("Instr.matrixScaled", this_target, form, *factors, *scales)
 
 
 def packed(operation, target, operands, found):
@@ -534,6 +569,8 @@ def lds(name, target, operands, found):
         return app(
             "Instr.dsRead", 4 * count, first, vector(operands[1]), listing(offsets)
         )
+    if name == "ds_read_b64_tr_b8":
+        return app("Instr.dsReadTr8", f"(AMDGPU.Target.{target})", vector(operands[0]), vector(operands[1]), offset)  # fmt: skip
     if name == "ds_read_b64_tr_b16":
         return app(
             "Instr.dsReadTr16",
@@ -585,8 +622,17 @@ def memory(name, target, operands, found):
             raise ValueError("scratch address register")
         kind = "scratchLoad" if match[2] == "load" else "scratchStore"
         return app(f"Instr.{kind}", count, vector(data), offset // 4)
-    if not found.pop("offen", False) or operands[3].split()[0] != "0":
+    if not found.pop("offen", False):
         raise ValueError("buffer address")
+    if found.pop("lds", False):
+        return app(
+            "Instr.ldsLoad",
+            f"(AMDGPU.Target.{target})",
+            count,
+            vector(operands[0]),
+            scalar(operands[1]),
+        )
+    base = operands[3].split()[0]
     if extra := operands[3].split()[1:]:
         offset = int(extra[0].removeprefix("offset:"))
     data, address, resource = (
@@ -594,6 +640,16 @@ def memory(name, target, operands, found):
         vector(operands[1]),
         scalar(operands[2]),
     )
+    if base != "0":
+        location = sub(
+            "Address.bufferBase",
+            f"(AMDGPU.Target.{target})",
+            address,
+            resource,
+            ssrc(base),
+            offset,
+        )
+        return app(f"Instr.{match[2]}", count, data, location)
     if match[2] == "load":
         return app("Instr.bufferLoad", count, data, address, resource, offset)
     if count == 1:
@@ -603,9 +659,13 @@ def memory(name, target, operands, found):
 
 def buffer_other(name, target, operands, offset, found):
     returns = bool(found.pop("sc0", False))
-    if not found.pop("offen", False) or operands[3] != "0":
+    if not found.pop("offen", False):
         raise ValueError("buffer address")
-    location = sub("Address.buffer", vector(operands[1]), scalar(operands[2]), offset)
+    address, resource = vector(operands[1]), scalar(operands[2])
+    if operands[3] == "0":
+        location = sub("Address.buffer", address, resource, offset)
+    else:
+        location = sub("Address.bufferBase", f"(AMDGPU.Target.{target})", address, resource, ssrc(operands[3]), offset)  # fmt: skip
     if not name.startswith("buffer_atomic_"):
         return narrow(name, target, operands[0], location)
     data = vector(operands[0])
@@ -616,6 +676,11 @@ def buffer_other(name, target, operands, offset, found):
 def expected(text, target):
     """The instruction that a line of disassembly stands for, as Lean prints it."""
     name, _, rest = text.partition(" ")
+    if name in ("buffer_inv", "buffer_wbl2"):
+        return app("Instr.nop", 1)
+    if re.match(r"(buffer|flat|global)_(load|store)", name):
+        # The cache controls of loads and stores have no meaning in the model.
+        rest = re.sub(r" (sc0|sc1|nt)\b", "", rest)
     rest = rest.strip()
     encoding = re.search(r"_(e32|e64|dpp|sdwa)$", name)
     base = name[: encoding.start()] if encoding else name
@@ -779,6 +844,8 @@ def translate(name, base, encoding, this_target, target, operands, found):
             return app(
                 "Instr.vcmpSign", operation, dst, *map(sign_source, operands[1:])
             )
+        if base == "v_cmp_lt_f64":
+            return app("Instr.vcmpLtF64", dst, *map(fsrc64, operands[1:]))
         sources = list(map(vsrc, operands[1:]))
         if base == "v_cmp_gt_i32":
             return app("Instr.vcmpGtI32", dst, *sources)
@@ -789,6 +856,17 @@ def translate(name, base, encoding, this_target, target, operands, found):
             else VECTOR_COMPARE[base]
         )
         return app("Instr.vcmp", f"(AMDGPU.VCmp.{comparison})", dst, *sources)
+    if name.endswith("_f8f6f4"):
+        return small_matrix(name, this_target, operands, found)
+    if name in ("v_cvt_pk_fp8_f32", "v_cvt_scalef32_pk_fp8_f32"):
+        upper = "op_sel" in found and found.pop("op_sel")[-1] == 1
+        scale = f"(some {vsrc(operands[3])})" if len(operands) == 4 else "none"
+        return app("Instr.packFp8", this_target, "false", boolean(upper), *map(vector, operands[:3]), scale)  # fmt: skip
+    if base in ("v_cvt_pk_f32_fp8", "v_cvt_scalef32_pk_f32_fp8"):
+        upper = found.pop("src0_sel", "WORD_0") == "WORD_1"
+        upper |= "op_sel" in found and found.pop("op_sel")[0] == 1
+        scale = f"(some {vsrc(operands[2])})" if len(operands) == 3 else "none"
+        return app("Instr.unpackFp8", this_target, boolean(upper), *map(vector, operands[:2]), scale)  # fmt: skip
     if name.startswith("v_mfma_"):
         shape, elements = re.fullmatch(r"v_mfma_f32_([0-9x]+)_(\w+)", name).groups()
         if operands[0][0] != operands[3][0] and register(operands[3]):
@@ -849,6 +927,27 @@ def translate(name, base, encoding, this_target, target, operands, found):
             sources.reverse()
         operation = f"(AMDGPU.VOp2.{VECTOR_2[base]})"
         return app("Instr.sdwa", operation, dst, *sources, f"({sdwa_part(place)})")
+    if base in DOUBLE:
+        operation, sources = DOUBLE[base], operands[1:]
+        if base == "v_fmac_f64":
+            sources.append(operands[0])
+        sources += ["0"] * (3 - len(sources))
+        operation = f"(AMDGPU.F64Op.{operation})"
+        return app("Instr.f64", this_target, operation, dst, *map(fsrc64, sources))
+    if base == "v_div_scale_f64":
+        return app(
+            "Instr.f64Scale",
+            this_target,
+            dst,
+            scalar(operands[1]),
+            *map(fsrc64, operands[2:]),
+        )
+    if base == "v_div_fmas_f64":
+        return app("Instr.f64Fmas", this_target, dst, *map(fsrc64, operands[1:]))
+    if base == "v_cvt_f32_f64":
+        return app("Instr.cvtF32F64", this_target, "false", dst, fsrc64(operands[1]))
+    if base == "v_cvt_f64_f32":
+        return app("Instr.cvtF64F32", this_target, "false", dst, vsrc(operands[1]))
     if base == "v_mov_b64":
         return app("Instr.vmov64", dst, vsrc64(operands[1]))
     if base == "v_lshl_add_u64":
@@ -971,7 +1070,9 @@ def run_lean(*arguments, text):
             text=True,
             check=False,
         )
-    if result.stderr or result.returncode not in (0, 1):
+    # A wrapper that queues Lean processes reports its waiting on stderr.
+    errors = [line for line in result.stderr.splitlines() if line[:7] != "[guard]"]
+    if errors or result.returncode not in (0, 1):
         raise RuntimeError(result.stderr or result.stdout)
     return result.returncode, result.stdout.splitlines()
 
