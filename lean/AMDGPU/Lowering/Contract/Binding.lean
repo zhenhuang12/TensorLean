@@ -723,17 +723,18 @@ theorem kernelClass_listed (classes : List (String × String)) (symbol : String)
     kernelClass? (.mkObj [("kernels", .arr (classes.map fun entry =>
       Json.mkObj [("kernel", .str entry.1), ("class", .str entry.2)]).toArray)]) symbol =
         classes.lookup symbol := by
-  change ((classes.map _).find? _).bind _ = _
+  change (classes.map _).findSome? _ = _
   induction classes with
   | nil => rfl
   | cons entry classes ih =>
-    have first : stringField? (Json.mkObj [("kernel", .str entry.1), ("class", .str entry.2)])
+    have name : stringField? (Json.mkObj [("kernel", .str entry.1), ("class", .str entry.2)])
         "kernel" = some entry.1 := rfl
-    simp only [List.map_cons, List.find?_cons, first, List.lookup]
+    have given : stringField? (Json.mkObj [("kernel", .str entry.1), ("class", .str entry.2)])
+        "class" = some entry.2 := rfl
+    simp only [List.map_cons, List.findSome?_cons, name, given, List.lookup]
     by_cases same : symbol = entry.1
     · subst same
-      simp only [beq_self_eq_true]
-      rfl
+      simp
     · simp only [Option.some_beq_some, beq_eq_false_iff_ne.mpr same,
         beq_eq_false_iff_ne.mpr (Ne.symm same)]
       exact ih
@@ -807,5 +808,635 @@ theorem listed_names_expected : ListedNamesExpected := by
 
 theorem name_binding_expected : NameBindingExpected := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
+
+/-! ### Exactly what is read -/
+
+theorem getNat_iff (json : Json) (n : ℕ) : json.getNat? = .ok n ↔ json = .num n := by
+  constructor
+  · intro read
+    unfold Json.getNat? at read
+    split at read
+    · cases read; rfl
+    · cases read
+  · rintro rfl; rfl
+
+theorem getInt_iff (json : Json) (k : ℤ) : json.getInt? = .ok k ↔ json = .num k := by
+  constructor
+  · intro read
+    unfold Json.getInt? at read
+    split at read
+    · cases read; rfl
+    · cases read
+  · rintro rfl; rfl
+
+theorem getBool_iff (json : Json) (flag : Bool) : json.getBool? = .ok flag ↔ json = .bool flag := by
+  constructor
+  · intro read
+    unfold Json.getBool? at read
+    split at read
+    · cases read; rfl
+    · cases read
+  · rintro rfl; rfl
+
+theorem bind_ok {ε α β : Type} (first : Except ε α) (next : α → Except ε β) (value : β) :
+    first.bind next = .ok value ↔ ∃ middle, first = .ok middle ∧ next middle = .ok value := by
+  cases first <;> simp [Except.bind]
+
+theorem map_ok {ε α β : Type} (first : Except ε α) (next : α → β) (value : β) :
+    first.map next = .ok value ↔ ∃ middle, first = .ok middle ∧ next middle = value := by
+  cases first <;> simp [Except.map]
+
+theorem lacks_error {json : Json} {field message : String}
+    (missing : json.getObjVal? field = .error message) : Lacks json field := by
+  intro value found
+  rw [missing] at found
+  cases found
+
+theorem read_format_iff (target : Target) (json : Json) (format : Spec.Numerics.FloatFormat) :
+    readFormat target json = .ok format ↔
+      ∃ name, json = .str name ∧ (name, format) ∈ formatNames ++ sharedNames target := by
+  constructor
+  · intro read
+    unfold readFormat at read
+    split at read <;> cases read <;> refine ⟨_, rfl, ?_⟩ <;> cases target <;>
+      simp [formatNames, sharedNames, Target.fp8, Target.bf8, Spec.Numerics.FloatFormat.e4m3fn,
+        Spec.Numerics.FloatFormat.e4m3fnuz, Spec.Numerics.FloatFormat.e5m2, e5m2fnuz]
+  · rintro ⟨name, rfl, named⟩
+    have read := read_type_expected target _ _ (.float named)
+    rw [readType] at read
+    change (readFormat target (.str name)).map SrcType.float = _ at read
+    rw [map_ok] at read
+    obtain ⟨_, read, same⟩ := read
+    cases same
+    exact read
+
+theorem read_width_iff (json : Json) (width : Width) :
+    readWidth json = .ok width ↔ json = .num width.bits := by
+  constructor
+  · intro read
+    change json.getNat?.bind _ = _ at read
+    rw [bind_ok] at read
+    obtain ⟨bits, number, read⟩ := read
+    rw [getNat_iff] at number
+    subst number
+    split at read <;> cases read <;> rfl
+  · rintro rfl
+    cases width <;> rfl
+
+theorem readType_pointer {target : Target} {json pointee : Json}
+    (member : json.getObjVal? "pointer" = .ok pointee) :
+    readType target json = (readType target pointee).map .pointer := by
+  rw [readType]
+  split
+  · rename_i found
+    rw [member] at found
+    cases found
+    rfl
+  · rename_i missing
+    rw [member] at missing
+    cases missing
+
+theorem lacks_ok {json value : Json} {field : String} (member : json.getObjVal? field = .ok value) :
+    ¬Lacks json field := fun missing => missing _ member
+
+theorem lacks_iff (json : Json) (field : String) :
+    Lacks json field ↔ ∃ message, json.getObjVal? field = .error message := by
+  constructor
+  · intro missing
+    cases found : json.getObjVal? field with
+    | error message => exact ⟨message, rfl⟩
+    | ok value => exact absurd found (missing value)
+  · rintro ⟨_, missing⟩
+    exact lacks_error missing
+
+theorem readType_bool (target : Target) : readType target (.str "bool") = .ok .bool := by
+  rw [readType]; rfl
+
+theorem readType_float {target : Target} {json format : Json} (first : Lacks json "pointer")
+    (member : json.getObjVal? "float" = .ok format) :
+    readType target json = (readFormat target format).map .float := by
+  have object : json ≠ .str "bool" := by rintro rfl; cases member
+  obtain ⟨_, missing⟩ := (lacks_iff ..).mp first
+  rw [readType]
+  split
+  · simp_all
+  · split <;> simp_all
+
+theorem readType_int {target : Target} {json int : Json} (first : Lacks json "pointer")
+    (second : Lacks json "float") (member : json.getObjVal? "int" = .ok int) :
+    readType target json = (do
+      return .int (← readWidth (← int.getObjVal? "width"))
+        (← (← int.getObjVal? "signed").getBool?)) := by
+  have object : json ≠ .str "bool" := by rintro rfl; cases member
+  obtain ⟨_, missing⟩ := (lacks_iff ..).mp first
+  obtain ⟨_, noFloat⟩ := (lacks_iff ..).mp second
+  rw [readType]
+  split
+  · simp_all
+  · split <;> simp_all
+
+theorem readType_none {target : Target} {json : Json} (object : json ≠ .str "bool")
+    (first : Lacks json "pointer") (second : Lacks json "float") (third : Lacks json "int") :
+    ∃ message, readType target json = .error message := by
+  obtain ⟨_, missing⟩ := (lacks_iff ..).mp first
+  obtain ⟨_, noFloat⟩ := (lacks_iff ..).mp second
+  obtain ⟨_, noInt⟩ := (lacks_iff ..).mp third
+  rw [readType]
+  split
+  · simp_all
+  · split <;> simp_all
+
+theorem read_type_sound (target : Target) (json : Json) (type : SrcType)
+    (read : readType target json = .ok type) : ReadsType target json type := by
+  cases pointer : json.getObjVal? "pointer" with
+  | ok pointee =>
+    rw [readType_pointer pointer, map_ok] at read
+    obtain ⟨inner, read, rfl⟩ := read
+    exact .pointer pointer (read_type_sound target pointee inner read)
+  | error =>
+    have first := lacks_error pointer
+    cases float : json.getObjVal? "float" with
+    | ok format =>
+      rw [readType_float first float, map_ok] at read
+      obtain ⟨_, read, rfl⟩ := read
+      obtain ⟨name, rfl, named⟩ := (read_format_iff ..).mp read
+      exact .float first float named
+    | error =>
+      have second := lacks_error float
+      cases member : json.getObjVal? "int" with
+      | ok int =>
+        rw [readType_int first second member] at read
+        simp only [bind, pure, Except.pure, bind_ok] at read
+        obtain ⟨bits, wide, width, read, sign, signed, flag, isSigned, same⟩ := read
+        cases same
+        rw [read_width_iff] at read
+        rw [getBool_iff] at isSigned
+        subst read isSigned
+        exact .int _ _ first second member wide signed
+      | error =>
+        by_cases object : json = .str "bool"
+        · subst object
+          rw [readType_bool] at read
+          cases read
+          exact .bool
+        · obtain ⟨_, failed⟩ := readType_none (target := target) object first second (lacks_error member)
+          rw [failed] at read
+          cases read
+termination_by sizeOf json
+decreasing_by exact sizeOf_member pointer
+
+theorem read_type_exact : ReadTypeExact := by
+  intro target json type
+  refine ⟨read_type_sound target json type, fun reads => ?_⟩
+  induction reads with
+  | bool => exact readType_bool target
+  | pointer member _ read => rw [readType_pointer member, read]; rfl
+  | float first member named =>
+    rw [readType_float first member, (read_format_iff target _ _).mpr ⟨_, rfl, named⟩]
+    rfl
+  | int width signed first second member bits sign =>
+    rw [readType_int first second member]
+    simp only [bits, sign, bind, Except.bind, (read_width_iff _ _).mpr rfl]
+    rfl
+
+theorem read_var_exact : ReadVarExact := by
+  intro target json var
+  constructor
+  · intro read
+    unfold readVar at read
+    split at read
+    · rename_i member
+      simp only [bind, pure, Except.pure, bind_ok] at read
+      obtain ⟨value, number, same⟩ := read
+      cases same
+      rw [getInt_iff] at number
+      subst number
+      exact .compileTime _ member
+    · rename_i member first
+      cases read
+      exact .compileTimeReal _ _ first member
+    · rename_i member first second
+      cases read
+      exact .compileTimeString _ first second member
+    · cases read
+    · rename_i member first second third fourth
+      simp only [bind, pure, Except.pure, bind_ok] at read
+      obtain ⟨offset, number, written, typed, type, read, same⟩ := read
+      cases same
+      rw [getNat_iff] at number
+      subst number
+      exact .kernarg _ first second third fourth member typed
+        ((read_type_exact target written type).mp read)
+    · cases read
+  · intro reads
+    unfold readVar
+    cases reads with
+    | compileTime value member => rw [member]; rfl
+    | compileTimeReal mantissa exponent first member =>
+      rw [member]
+      split <;> simp_all [Lacks]
+      subst_vars
+      rfl
+    | compileTimeString name first second member =>
+      rw [member]
+      split <;> simp_all [Lacks]
+    | @kernarg written type offset first second third fourth member typed read =>
+      rw [member]
+      have read := (read_type_exact target written type).mpr read
+      split <;> simp_all [Lacks]
+      subst_vars
+      simp only [bind, Except.bind, (getNat_iff _ _).mpr rfl, read]
+      rfl
+
+theorem fits_iff (args : List Launch.Arg) (var : SrcVar) : var.fits args = true ↔ LiesIn args var := by
+  cases var with
+  | kernarg offset type =>
+    rw [fits_expected.1, LiesIn, ← width_expected.1]
+    cases type.width? <;> simp
+  | _ => exact iff_of_true rfl trivial
+
+theorem read_entry_exact : ReadEntryExact := by
+  intro target args name json read
+  have value : read = match readVar target json with
+      | .error message => .error (name ++ ": " ++ message)
+      | .ok var => if var.fits args then .ok (name, var)
+        else .error (name ++ ": outside the kernel arguments of the code object") := by
+    change readEntry target args (name, json) = _
+    unfold readEntry
+    cases readVar target json with
+    | error message => simp [toString]
+    | ok var => simp [toString]
+  refine ⟨fun bound => ?_, fun message failed => ?_, fun reason failed => ?_,
+    fun var reads outside => ?_⟩
+  · rw [value]
+    obtain ⟨boundName, var⟩ := bound
+    simp only [← read_var_exact target json var, ← fits_iff]
+    cases found : readVar target json with
+    | error => simp
+    | ok other =>
+      simp only [Except.ok.injEq]
+      split <;> simp only [Except.ok.injEq, Prod.mk.injEq, reduceCtorEq, false_iff]
+      · constructor
+        · rintro ⟨rfl, rfl⟩; exact ⟨rfl, rfl, by assumption⟩
+        · rintro ⟨rfl, rfl, -⟩; exact ⟨rfl, rfl⟩
+      · rintro ⟨-, rfl, fits⟩; contradiction
+  · rw [value] at failed
+    split at failed
+    · cases failed; exact ⟨_, rfl⟩
+    · split at failed <;> cases failed
+      exact ⟨"outside the kernel arguments of the code object", by simp [String.append_assoc]⟩
+  · rw [value, failed]
+  · rw [value, (read_var_exact target json var).mpr reads]
+    exact ite_eq_right (by rwa [fits_iff])
+
+theorem kernel_named (entry : Json) (kernel : String) : (match entry.getObjVal? "kernel" with
+    | .ok (.str name) => name == kernel
+    | _ => false) = true ↔ entry.getObjVal? "kernel" = .ok (.str kernel) := by
+  split
+  · rename_i found; rw [found]; simp
+  · rename_i other; exact iff_of_false (by simp) (other kernel)
+
+theorem filter_single {α : Type} (keep : α → Bool) (list : List α) (one : α) :
+    list.filter keep = [one] ↔ ∃ before after, list = before ++ one :: after ∧ keep one = true ∧
+      ∀ other ∈ before ++ after, ¬keep other = true := by
+  constructor
+  · intro single
+    obtain ⟨before, after, rfl, first, kept, last⟩ := List.filter_eq_cons_iff.mp single
+    refine ⟨before, after, rfl, kept, fun other listed => ?_⟩
+    rcases List.mem_append.mp listed with early | late
+    · exact first other early
+    · exact List.filter_eq_nil_iff.mp last other late
+  · rintro ⟨before, after, rfl, kept, others⟩
+    refine List.filter_eq_cons_iff.mpr ⟨before, after, rfl, fun other early => ?_, kept, ?_⟩
+    · exact others other (List.mem_append_left _ early)
+    · exact List.filter_eq_nil_iff.mpr fun other late => others other (List.mem_append_right _ late)
+
+theorem kernel_entry_iff (json : Json) (kernel : String) (entry : Json) :
+    kernelEntry json kernel = .ok entry ↔ EntryOf json kernel entry := by
+  unfold kernelEntry
+  extract_lets named
+  have isNamed (entry : Json) : named entry = true ↔
+      entry.getObjVal? "kernel" = .ok (.str kernel) := kernel_named entry kernel
+  split
+  · rename_i entries several
+    trans entries.toList.filter named = [entry]
+    · split
+      · rename_i one single; rw [single]; simp
+      · rename_i none; rw [none]; simp
+      · rename_i many _; simpa using many entry
+    · rw [filter_single]
+      constructor
+      · rintro ⟨before, after, place, kept, others⟩
+        exact .listed several place ((isNamed _).mp kept) fun other listed =>
+          fun same => others other listed ((isNamed _).mpr same)
+      · intro given
+        cases given with
+        | file single => exact absurd several (single _)
+        | listed other place kept only =>
+          rw [several] at other
+          cases other
+          exact ⟨_, _, place, (isNamed _).mpr kept, fun other listed same =>
+            only other listed ((isNamed _).mp same)⟩
+  · rename_i single
+    constructor
+    · intro found
+      split at found
+      · cases found; exact .file single ((isNamed _).mp ‹_›)
+      · cases found
+    · intro given
+      cases given with
+      | file _ kept => exact ite_eq_left ((isNamed _).mpr kept)
+      | listed several => exact absurd several (single _)
+
+theorem mapM_ok_iff {α β ε : Type} (read : α → Except ε β) : ∀ (list : List α) (values : List β),
+    list.mapM read = .ok values ↔ List.Forall₂ (fun source value => read source = .ok value) list values
+  | [], values => by
+    cases values <;> simp [List.mapM_nil, pure, Except.pure]
+  | source :: rest, values => by
+    rw [List.mapM_cons]
+    simp only [bind, pure, Except.pure, bind_ok, mapM_ok_iff read rest]
+    constructor
+    · rintro ⟨value, first, later, others, same⟩
+      cases same
+      exact .cons first others
+    · intro all
+      cases all with
+      | cons first others => exact ⟨_, first, _, others, rfl⟩
+
+theorem mapM_error {α β ε : Type} (read : α → Except ε β) : ∀ (list : List α) (message : ε),
+    list.mapM read = .error message → ∃ source ∈ list, read source = .error message
+  | [], message, failed => by cases failed
+  | source :: rest, message, failed => by
+    rw [List.mapM_cons] at failed
+    cases first : read source with
+    | error other =>
+      rw [first] at failed
+      cases failed
+      exact ⟨source, by simp, first⟩
+    | ok value =>
+      cases later : rest.mapM read with
+      | error other =>
+        rw [first, later] at failed
+        cases failed
+        obtain ⟨bad, listed, reason⟩ := mapM_error read rest _ later
+        exact ⟨bad, List.mem_cons_of_mem _ listed, reason⟩
+      | ok values => rw [first, later] at failed; cases failed
+
+theorem read_vars_eq {target : Target} {args : List Launch.Arg} {entry : Json}
+    {written : Std.TreeMap.Raw String Json} (object : entry.getObjVal? "vars" = .ok (.obj written)) :
+    readVars target args entry = written.toList.mapM (readEntry target args) := by
+  unfold readVars
+  rw [object]
+
+theorem binding_file_exact : BindingFileExact := by
+  intro target args json kernel
+  refine ⟨fun binding => ?_, fun names => ?_, fun entry written message given object failed => ?_⟩
+  · unfold Binding.ofJson
+    simp only [bind, pure, Except.pure, bind_ok, kernel_entry_iff]
+    constructor
+    · rintro ⟨entry, given, vars, read, same⟩
+      cases same
+      cases object : entry.getObjVal? "vars" with
+      | error => simp [readVars, object] at read
+      | ok value =>
+        cases value with
+        | obj written =>
+          rw [read_vars_eq object, mapM_ok_iff] at read
+          refine ⟨entry, written, vars, given, object, read.imp fun source bound found => ?_,
+            funext (bound_names_expected vars)⟩
+          exact ((read_entry_exact target args source.1 source.2).1 bound).mp found
+        | _ => simp [readVars, object] at read
+    · rintro ⟨entry, written, vars, given, object, read, rfl⟩
+      refine ⟨entry, given, vars, ?_, congrArg _ (funext (bound_names_expected vars))⟩
+      rw [read_vars_eq object, mapM_ok_iff]
+      exact read.imp fun source bound found =>
+        ((read_entry_exact target args source.1 source.2).1 bound).mpr found
+  · unfold Binding.namesOfFile
+    simp only [bind, pure, Except.pure, bind_ok, kernel_entry_iff]
+    constructor
+    · rintro ⟨entry, given, read⟩
+      split at read
+      · cases read; exact ⟨entry, _, given, ‹_›, rfl⟩
+      · cases read
+    · rintro ⟨entry, written, given, object, rfl⟩
+      exact ⟨entry, given, by rw [object]⟩
+  · unfold Binding.ofJson at failed
+    rw [(kernel_entry_iff ..).mpr given] at failed
+    change (readVars target args entry).bind _ = _ at failed
+    rw [read_vars_eq object] at failed
+    cases read : written.toList.mapM (readEntry target args) with
+    | ok => rw [read] at failed; cases failed
+    | error other =>
+      rw [read] at failed
+      cases failed
+      obtain ⟨source, listed, reason⟩ := mapM_error _ _ _ read
+      exact ⟨source, listed,
+        (read_entry_exact target args source.1 source.2).2.1 _ reason⟩
+
+theorem textAt_eq (json : Json) (field : String) : stringField? json field = textAt json field := rfl
+
+theorem kernelClass_eq (binding : Json) (symbol : String) :
+    kernelClass? binding symbol = classGiven binding symbol := by
+  unfold kernelClass? classGiven listAt
+  split <;> simp_all [textAt_eq]
+
+theorem mapM_toOption {α β : Type} (read : α → Except String β) (given : α → Option β)
+    (same : ∀ source, (read source).toOption = given source) :
+    ∀ list : List α, (list.mapM read).toOption = list.mapM given
+  | [] => rfl
+  | source :: rest => by
+    rw [List.mapM_cons, List.mapM_cons, ← same, ← mapM_toOption read given same rest]
+    cases read source with
+    | error => rfl
+    | ok => cases rest.mapM read <;> rfl
+
+theorem listed_kernel_eq (file : Option String) (entry : Json) :
+    (readKernelName file entry).toOption =
+      (listedKernel entry).map fun kernel => (kernel.1, { srcName := kernel.2, file }) := by
+  unfold readKernelName listedKernel textAt
+  cases entry.getObjVal? "name" with
+  | error => rfl
+  | ok name =>
+    cases entry.getObjVal? "demangled" with
+    | error => cases name <;> rfl
+    | ok demangled =>
+      cases name <;> cases demangled <;> try rfl
+      rename_i symbol listed
+      change ((entryKernelName listed).bind _).toOption = ((entryKernelName listed).toOption.map _).map _
+      cases entryKernelName listed <;> rfl
+
+theorem mapM_map_option {α β γ : Type} (read : α → Option β) (next : β → γ) :
+    ∀ list : List α, list.mapM (fun source => (read source).map next) =
+      (list.mapM read).map (List.map next)
+  | [] => rfl
+  | source :: rest => by
+    rw [List.mapM_cons, List.mapM_cons, mapM_map_option read next rest]
+    cases read source with
+    | none => rfl
+    | some => cases rest.mapM read <;> rfl
+
+theorem lookup_map_second {β γ : Type} (next : β → γ) (key : String) : ∀ pairs : List (String × β),
+    (pairs.map fun pair => (pair.1, next pair.2)).lookup key = (pairs.lookup key).map next
+  | [] => rfl
+  | pair :: rest => by
+    simp only [List.map_cons, List.lookup]
+    split
+    · rfl
+    · exact lookup_map_second next key rest
+
+theorem name_binding_exact : NameBindingExact := by
+  intro json binding symbol file
+  have strings (entries : List Json) : (entries.mapM Json.getStr?).toOption =
+      entries.mapM listedSymbol :=
+    mapM_toOption _ _ (fun entry => by cases entry <;> rfl) entries
+  unfold namedIn NameBinding.ofJson
+  simp only [textAt_eq, kernelClass_eq]
+  change Option.map _ (Except.toOption (match json.getObjVal? "kernels", textAt json "class",
+    textAt json "kernel" with | _, _, _ => _)) = _
+  cases list : json.getObjVal? "kernels" with
+  | error => 
+    have none : listAt json "kernels" = none := by simp [listAt, list]
+    rw [none]
+    cases textAt json "class" <;> cases textAt json "kernel" <;> rfl
+  | ok value =>
+    cases value with
+    | arr entries =>
+      have some : listAt json "kernels" = some entries.toList := by simp [listAt, list]
+      rw [some]
+      cases textAt json "class" with
+      | some className =>
+        change Option.map _ (((entries.toList.mapM Json.getStr?).bind _).toOption) =
+          Option.map _ (entries.toList.mapM listedSymbol)
+        rw [← strings]
+        cases entries.toList.mapM Json.getStr? with
+        | error => rfl
+        | ok symbols =>
+          simp only [Except.bind, Except.toOption, pure, Except.pure, Option.map_some,
+            Option.some.injEq, List.contains_iff_mem]
+          split <;> rfl
+      | none =>
+        change Option.map _ (((entries.toList.mapM (readKernelName file)).bind _).toOption) =
+          Option.map _ (entries.toList.mapM listedKernel)
+        have read := mapM_toOption _ _ (listed_kernel_eq file) entries.toList
+        rw [mapM_map_option listedKernel
+          (fun kernel : String × String => (kernel.1, ({ srcName := kernel.2, file } : SrcKernel)))] at read
+        cases found : entries.toList.mapM (readKernelName file) with
+        | error =>
+          rw [found] at read
+          cases kernels : entries.toList.mapM listedKernel with
+          | none => rfl
+          | some => rw [kernels] at read; cases read
+        | ok pairs =>
+          rw [found] at read
+          cases kernels : entries.toList.mapM listedKernel with
+          | none => rw [kernels] at read; cases read
+          | some kernels' =>
+            rw [kernels] at read
+            obtain rfl := Option.some.inj read
+            simp only [Except.bind, Except.toOption, pure, Except.pure, Option.map_some,
+              lookup_map_second (fun source => ({ srcName := source, file } : SrcKernel)),
+              Option.map_map]
+            rfl
+    | _ =>
+      have none : listAt json "kernels" = none := by simp [listAt, list]
+      rw [none]
+      cases textAt json "class" <;> cases textAt json "kernel" <;> rfl
+
+theorem nestedName_substitution {char : Char} (other : char ≠ '_') (rest : List Char)
+    (first : Option String) (arguments : List Char) :
+    ∀ fuel names, nestedName fuel first names arguments ('S' :: char :: rest) = none
+  | 0, _ => rfl
+  | fuel + 1, names => by
+    have stop : identifier ('S' :: char :: rest) = none := by
+      simp [identifier, leadingNumber, show 'S'.isDigit = false by decide]
+    simp only [nestedName]
+    split <;> simp_all
+
+theorem nestedName_step {digit : Char} (isDigit : digit.isDigit = true) {name : String}
+    {first : Option String} {names : List String} {arguments rest after : List Char} {fuel : ℕ}
+    (read : identifier (digit :: rest) = some (name, after)) :
+    nestedName (fuel + 1) first names arguments (digit :: rest) =
+      nestedName fuel first (names ++ [name]) arguments after := by
+  have other := digit_other isDigit
+  simp only [String.reduceToList, List.mem_cons, List.not_mem_nil, or_false, not_or] at other
+  simp only [nestedName]
+  split <;> simp_all
+
+theorem skipArguments_substitution {char : Char} (other : char ≠ 't') (rest : List Char)
+    (fuel : ℕ) (literal : Bool) (outer : List Bool) :
+    skipArguments (fuel + 1) (literal :: outer) ('S' :: char :: rest) =
+      skipArguments fuel (literal :: outer) (((char :: rest).dropWhile (· != '_')).drop 1) := by
+  simp only [skipArguments]
+  split <;> simp_all
+  obtain ⟨rfl, -⟩ := ‹'S' = _ ∧ _›
+  contradiction
+
+/-- What a wrapper's symbol names, for any template arguments that end where the symbol's name does. -/
+theorem wrapper_name {arguments after : List Char}
+    (skipped : skipArguments arguments.length [false] arguments = some ('E' :: after)) :
+    mangledName none ("N7ck_tile6kentryI".toList ++ arguments) =
+      some (["ck_tile", "kentry"], arguments) := by
+  have first := identifier_written '7' 'c' ['k', '_', 't', 'i', 'l', 'e']
+    ('6' :: 'k' :: 'e' :: 'n' :: 't' :: 'r' :: 'y' :: 'I' :: arguments)
+  have second := identifier_written '6' 'k' ['e', 'n', 't', 'r', 'y'] ('I' :: arguments)
+  rw [show String.ofList ('c' :: ['k', '_', 't', 'i', 'l', 'e']) = "ck_tile" by decide] at first
+  rw [show String.ofList ('k' :: ['e', 'n', 't', 'r', 'y']) = "kentry" by decide] at second
+  simp only [List.cons_append, List.nil_append] at first second
+  simp only [String.reduceToList, List.cons_append, List.nil_append, mangledName, List.length_cons]
+  rw [nestedName_step (by decide) first, nestedName_step (by decide) second]
+  simp only [nestedName, skipped, List.nil_append, List.cons_append]
+
+/-- A wrapper whose launched class has no name launches nothing. -/
+theorem wrapper_rejects {arguments launched after : List Char}
+    (skipped : skipArguments arguments.length [false] arguments = some ('E' :: after))
+    (integer : afterInteger arguments = some launched)
+    (unnamed : mangledName (some "ck_tile") launched = none) :
+    (entryKernelName (.ofList ("_ZN7ck_tile6kentryI".toList ++ arguments))).toOption = none := by
+  have mangled : "_Z".toList.isPrefixOf ("_ZN7ck_tile6kentryI".toList ++ arguments) = true := by simp
+  have wrapper : kernelWrappers.contains (joinNames ["ck_tile", "kentry"]) = true := by
+    decide +kernel
+  have name := wrapper_name skipped
+  have unread : mangledKernel? ("_ZN7ck_tile6kentryI".toList ++ arguments) = none := by
+    simp only [String.reduceToList, List.cons_append, List.nil_append] at name ⊢
+    simp only [mangledKernel?, name, Option.bind_eq_bind, Option.bind_some, wrapper, ite_true,
+      integer, List.head?_cons, unnamed, Option.bind_none]
+  simp only [entryKernelName, mangledKernelName?, String.toList_ofList, mangled, unread, ite_true]
+  rfl
+
+theorem substitution_rejects : SubstitutionRejects := by
+  refine ⟨fun char rest other => ⟨?_, ?_⟩, fun number given digits => ?_⟩
+  · simp only [String.reduceToList, List.cons_append, List.nil_append]
+    exact rejected_of_nestedName (nestedName_substitution other rest none [])
+  · simp only [String.reduceToList, List.cons_append, List.nil_append]
+    exact rejected_of_nestedName <|
+      nestedName_name (by decide) (identifier_written '2' 'n' ['s'] _)
+        (nestedName_substitution other rest none [])
+  · obtain ⟨char, rest, rfl⟩ := List.exists_cons_of_ne_nil given
+    have plain : ∀ other ∈ char :: rest, other ≠ '_' := by
+      rintro other listed rfl
+      exact absurd (digits _ listed) (by decide)
+    have dropped : ((char :: rest) ++ "_3barEEEvv".toList).dropWhile (· != '_') =
+        "_3barEEEvv".toList := by
+      rw [List.dropWhile_append_of_pos fun other listed => by simpa using plain other listed]
+      decide
+    let inner : List Char := 'S' :: ((char :: rest) ++ "_3barEEEvv".toList)
+    let arguments : List Char := 'L' :: 'i' :: '1' :: 'E' :: 'N' :: inner
+    have skipped (fuel : ℕ) : skipArguments (fuel + 9) [false] arguments = some "Evv".toList := by
+      have lower : char ≠ 't' := by
+        rintro rfl
+        exact absurd (digits 't' (by simp)) (by decide)
+      change skipArguments (fuel + 3 + 1) [false, false] inner = _
+      rw [show inner = 'S' :: char :: (rest ++ "_3barEEEvv".toList) from rfl,
+        skipArguments_substitution lower, ← List.cons_append, dropped]
+      cases fuel <;> rfl
+    have long : ∃ fuel, arguments.length = fuel + 9 :=
+      ⟨arguments.length - 9, by simp [arguments, inner]⟩
+    obtain ⟨fuel, long⟩ := long
+    have launched : mangledName (some "ck_tile") ('N' :: inner) = none :=
+      nestedName_substitution (plain char (by simp)) _ _ _ _ _
+    have text : "_ZN7ck_tile6kentryILi1ENS".toList ++ (char :: rest) ++ "_3barEEEvv".toList =
+        "_ZN7ck_tile6kentryI".toList ++ arguments := by simp [arguments, inner]
+    rw [text]
+    exact wrapper_rejects (after := "vv".toList) (by rw [long, skipped]; decide) rfl launched
 
 end AMDGPU.Lowering.Contract
