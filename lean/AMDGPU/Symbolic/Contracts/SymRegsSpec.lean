@@ -50,8 +50,7 @@ def Rejected : Instr → Prop
   -- The decoder has not found the mode of the instructions that follow, and the machine faults.
   | .setMode _ _ _ resolved => resolved = false
   -- The machine has these, the symbolic run does not yet.
-  | .saveexec .. | .flush .. | .flushPacked ..
-  | .flushScale .. | .flushFmas .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
+  | .saveexec .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
   | .madConst ..
   | .f64 .. | .f64Scale .. | .f64Fmas .. | .cvtF32F64 .. | .cvtF64F32 .. | .vcmpLtF64 .. | .ldsLoad ..
   | .matrixScaled .. | .unpackFp8 .. | .wideAtomic .. => True

@@ -198,6 +198,51 @@ theorem flushCompare_effect (op : VCmp) (dst : SReg) (a b : SignSrc) (next : Nat
   rw [same]
   exact .writes (h.imp fun _ _ w => w.mono le) .pc
 
+theorem flush_effect (target : Target) (op : FlushOp) (dst : VReg) (a b c : FSrc) (next : Nat) :
+    EffectSound env r G (.flush target op dst a b c) next := by
+  refine .bind active_runs fun _ mask _ hm => .bind (fsrc_runs _ _) fun _ _ _ ha =>
+    .bind (fsrc_runs _ _) fun _ _ _ hb => .bind (fsrc_runs _ _) fun _ _ _ hc =>
+    .bind (node3_runs (by known) (by known) (by known)) fun _ _ _ hv => .pure fun G' _ =>
+    .writes (.cons (.v (by known) ?_) .nil) .pc
+  exact (hv.mono (by extends)).congr fun _ => by simp [Op.eval, LaneOp.eval]
+
+theorem flushPacked_effect (target : Target) (op : FlushPk) (dst : VReg) (a b c : PkSrc) (next : Nat) :
+    EffectSound env r G (.flushPacked target op dst a b c) next := by
+  refine .bind active_runs fun _ mask _ hm => .bind (fsrc_runs _ _) fun _ _ _ a0 =>
+    .bind (fsrc_runs _ _) fun _ _ _ b0 => .bind (fsrc_runs _ _) fun _ _ _ c0 =>
+    .bind (fsrc_runs _ _) fun _ _ _ a1 => .bind (fsrc_runs _ _) fun _ _ _ b1 =>
+    .bind (fsrc_runs _ _) fun _ _ _ c1 => .bind (node3_runs (by known) (by known) (by known))
+    fun _ low _ h0 => .bind (node3_runs (by known) (by known) (by known)) fun _ high _ h1 =>
+    .pure fun G' _ => .writes (.cons (.v (by known) ?_) (.cons (.v (by known) ?_) .nil)) .pc
+  · exact (h0.mono (by extends)).congr fun _ => by
+      rcases op with (_ | _) | _ <;> simp [Op.eval, LaneOp.eval, flushPkOp, FlushPk.eval]
+  · exact (h1.mono (by extends)).congr fun _ => by
+      rcases op with (_ | _) | _ <;> simp [Op.eval, LaneOp.eval, flushPkOp, FlushPk.eval]
+
+theorem flushScale_effect (target : Target) (dst : VReg) (mask : SReg) (value denominator numerator : VSrc)
+    (next : Nat) : EffectSound env r G (.flushScale target dst mask value denominator numerator) next := by
+  refine .bind active_runs fun _ enabled _ hm => .bind (vsrc_runs value) fun _ _ _ ha =>
+    .bind (vsrc_runs denominator) fun _ _ _ hb => .bind (vsrc_runs numerator) fun _ _ _ hc =>
+    .bind (node3_runs (by known) (by known) (by known)) fun _ scaled _ h0 =>
+    .bind (node3_runs (by known) (by known) (by known)) fun _ changed _ h1 =>
+    .bind (writeActiveMask_runs (value := fun lane => (flushScaleValue target (r.vsrc lane value)
+      (r.vsrc lane denominator) (r.vsrc lane numerator)).2) (by known) (h1.congr fun _ => rfl))
+    fun _ _ _ h2 => .pure fun G' le =>
+    .writes (.cons (.v (by known) ?_) (h2.imp fun _ _ w => w.mono le)) .pc
+  exact (h0.mono (by extends)).congr fun _ => by simp [Op.eval, LaneOp.eval, flushScaleValue]
+
+theorem flushFmas_effect (target : Target) (dst : VReg) (a b c : VSrc) (next : Nat) :
+    EffectSound env r G (.flushFmas target dst a b c) next := by
+  refine .bind active_runs fun _ mask _ hm => .bind (vsrc_runs a) fun _ _ _ ha =>
+    .bind (vsrc_runs b) fun _ _ _ hb => .bind (vsrc_runs c) fun _ _ _ hc =>
+    .bind (readS_runs _) fun _ low _ h0 => .bind (readS_runs _) fun _ high _ h1 =>
+    .bind (node2_runs (by known) (by known)) fun _ scale _ hs =>
+    .bind (node4_runs hs (by known) (by known) (by known)) fun _ value _ hv => .pure fun G' _ =>
+    .writes (.cons (.v (by known) ?_) .nil) .pc
+  refine (hv.mono (by extends)).congr fun lane => ?_
+  simp only [Op.eval, List.map, LaneOp.eval, Simplify.flag_ne_zero, Simplify.maskOf_get]
+  simp [flushFmasValue, Regs.mask, Regs.pair, pair]
+
 theorem lane_other (lane : Fin 64) :
     Fin.ofNat 64 ((BitVec.ofNat 32 lane.val ^^^ 16 : Word)).toNat = Fin.ofNat 64 (lane.val ^^^ 16) := by
   revert lane; decide
@@ -286,7 +331,7 @@ theorem effect_sound (instr : Instr) (next : Nat) :
   | saddCarry subtract dst a b => exact saddCarry_effect _ _ _ _ next
   | sshift64 op dst value amount => exact sshift64_effect _ _ _ _ next
   | movDppRows rows dst src select => exact movDppRows_effect _ _ _ _ next
-  | saveexec | flush | flushPacked | flushScale | flushFmas
+  | saveexec
   | cndmaskSdwa | vcmp64 | vcmpSign | madConst | f64 | f64Scale | f64Fmas
   | cvtF32F64 | cvtF64F32 | vcmpLtF64 | ldsLoad | matrixScaled | unpackFp8
   | wideAtomic =>
@@ -334,6 +379,10 @@ theorem effect_sound (instr : Instr) (next : Nat) :
   | permlane32Swap a b => exact permlane32Swap_effect _ _ next
   | permlane16Swap a b => exact permlane16Swap_effect _ _ next
   | flushCompare op dst a b => exact flushCompare_effect _ _ _ _ next
+  | flush target op dst a b c => exact flush_effect _ _ _ _ _ _ next
+  | flushPacked target op dst a b c => exact flushPacked_effect _ _ _ _ _ _ next
+  | flushScale target dst mask value denominator numerator => exact flushScale_effect _ _ _ _ _ _ next
+  | flushFmas target dst a b c => exact flushFmas_effect _ _ _ _ _ next
   | mfma target shape dst a b c => exact mfma_effect _ _ _ _ _ _ next
   | matrix target form dst a b c => exact matrix_effect _ _ _ _ _ _ next
   | bufferLoad count dst addr resource offset => exact bufferLoad_effect _ _ _ _ _ next

@@ -109,6 +109,13 @@ inductive LaneOp where
   /-- The register after a conversion of two binary32 values to FP8, from the register before, the
   values and the scale if there is one. -/
   | packFp8 (target : AMDGPU.Target) (clamp upper : Bool)
+  /-- An operation with binary32 denormals flushed. It always takes three operands. -/
+  | flushed (target : AMDGPU.Target) (op : FlushOp)
+  | flushScale (target : AMDGPU.Target)
+  /-- 1 where `flushScale` sets its mask. -/
+  | flushScaled (target : AMDGPU.Target)
+  /-- The first operand is the lane's bit of `VCC`. -/
+  | flushFmas (target : AMDGPU.Target)
   deriving DecidableEq, Repr
 
 inductive Op where
@@ -256,6 +263,15 @@ def MathOp.eval (target : AMDGPU.Target) : MathOp → List Word → Word
   | .quotient, [x, y] => quotientSequence target x y
   | _, _ => 0
 
+/-- `V_DIV_SCALE_F32` with binary32 denormals flushed. -/
+def flushScaleValue (target : AMDGPU.Target) (value denominator numerator : Word) : Word × Bool :=
+  F32.flushDivision target .divScale [value, denominator, numerator]
+    (F32.divScale target value denominator numerator)
+
+/-- `V_DIV_FMAS_F32` with binary32 denormals flushed. -/
+def flushFmasValue (target : AMDGPU.Target) (scale : Bool) (a b c : Word) : Word :=
+  (F32.flushDivision target (.divFmas scale) [a, b, c] (F32.divFmas target scale a b c, false)).1
+
 def packFp8Value (target : AMDGPU.Target) (clamp upper : Bool) (scale : Option Word) (old a b : Word) : Word :=
   let half : Half := Fp8.ofF32 target clamp scale b ++ Fp8.ofF32 target clamp scale a
   if upper then half ++ old.extractLsb' 0 16 else old.extractLsb' 16 16 ++ half
@@ -300,6 +316,10 @@ def LaneOp.eval : LaneOp → List Word → Word
     place.put (op.eval (partA.read signedA a) (partB.read signedB b))
   | .packFp8 target clamped upper, [old, a, b] => packFp8Value target clamped upper none old a b
   | .packFp8 target clamped upper, [old, a, b, scale] => packFp8Value target clamped upper (some scale) old a b
+  | .flushed target op, [a, b, c] => op.eval target a b c
+  | .flushScale target, [a, b, c] => (flushScaleValue target a b c).1
+  | .flushScaled target, [a, b, c] => flag (flushScaleValue target a b c).2
+  | .flushFmas target, [s, a, b, c] => flushFmasValue target (s != 0) a b c
   | _, _ => 0
 
 def maskOf (low high : Word) : Lanes Bool :=

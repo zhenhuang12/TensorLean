@@ -117,7 +117,7 @@ def isFlag (G : Graph) (id : Id) : Bool :=
   match G.get id with
   | some ⟨.lanes .eq, _⟩ | some ⟨.lanes .slt, _⟩ | some ⟨.lanes .nonzero, _⟩
   | some ⟨.lanes (.carry _), _⟩ | some ⟨.lanes (.scmp _), _⟩ | some ⟨.lanes (.vcmp _), _⟩
-  | some ⟨.lanes (.divScaled _), _⟩ | some ⟨.laneBit, _⟩ | some ⟨.scc, _⟩ => true
+  | some ⟨.lanes (.divScaled _), _⟩ | some ⟨.lanes (.flushScaled _), _⟩ | some ⟨.laneBit, _⟩ | some ⟨.scc, _⟩ => true
   | _ => false
 
 def conditions : Rule
