@@ -29,12 +29,12 @@ structure HistoryFacts {waves : Nat} (layout : Layout) (G : Graph) (events : Lis
   once : ∀ g i lds, StoresOnce (operations (historyEnv launch g i lds) G events)
   safe : ∀ lds g i, ∀ event ∈ events, isGlobal event = false →
     event.Safe (storesUnder launch G events lds) access g (historyEnv launch g i (lds g)) G
-  /-- After the barrier every word of LDS holds what one of the lanes of its site stores. -/
+  hold : ∀ g lds, (places G waves events).Hold G fun i => historyEnv launch g i lds
+  /-- After the barrier every word of LDS holds what some lane stored to it. -/
   read : ∀ g lds, Lands launch G events g lds → ∀ word < layout.bytes / 4,
-    ∃ (i : Fin waves) (lane : Fin 64), (writerOf layout G events word).wave = i ∧
-      (writerOf layout G events word).lane = canon layout.share lane ∧
-      (lds 1).read (4 * word) =
-        G.value (historyEnv launch g i lds) (writerOf layout G events word).id lane
+    ∃ (i : Fin waves) (lane : Fin 64), ∃ store ∈ ldsStores 0 events, ∃ stored ∈ store.2, ∃ start,
+      (places G waves events).at_ store.1 i lane = some start ∧ start + stored.1 = 4 * word ∧
+      (lds 1).read (4 * word) = G.value (historyEnv launch g i lds) stored.2 lane
 
 /-- What the check says about the captured words. -/
 structure Facts (target : AMDGPU.Target) (layout : Layout) (words : List Nat)

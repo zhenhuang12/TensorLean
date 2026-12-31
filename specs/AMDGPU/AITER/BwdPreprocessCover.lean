@@ -97,11 +97,12 @@ def wideDeltaPlace (masked : WideMasked) : Option Nat :=
 /-- The elements that a load of `size` bytes reads from element `d` of row `m` on. -/
 def elements (size m d : Nat) : Nat := (2 ^ (size / 2) - 1) <<< (s.headDim * m + d)
 
-/-- The elements of the row that a lane loads at the byte distances `deltas`. -/
+/-- The elements of the row that a lane loads at the byte distances `deltas`, each aligned to its size. -/
 def laneCover (size m d : Nat) : List Nat → Option Nat
   | [] => some 0
   | extra :: rest =>
-    bif (extra % 2).beq 0 && ((size % 2).beq 0 && (2 * d + extra + size).ble (2 * s.headDim)) then
+    bif (extra % 2).beq 0 && ((size % 2).beq 0 && (((2 * d + extra) % size).beq 0 &&
+        (2 * d + extra + size).ble (2 * s.headDim))) then
       (laneCover size m d rest).map (s.elements size m (d + extra / 2) ||| ·) else none
 
 /-- The elements that the lanes from `lane` on load. -/

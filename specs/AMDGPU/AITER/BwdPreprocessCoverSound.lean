@@ -350,7 +350,7 @@ theorem deltaPlace_sound (rows : Rows s l g) (small : s.afterH < 100) {masked : 
 
 /-- The bytes at `extra` of a load from element `d` of a row lie in the row and are whole elements. -/
 def InRow (s : Shape) (size d extra : Nat) : Prop :=
-  extra % 2 = 0 ∧ size % 2 = 0 ∧ 2 * d + extra + size ≤ 2 * s.headDim
+  extra % 2 = 0 ∧ size % 2 = 0 ∧ (2 * d + extra) % size = 0 ∧ 2 * d + extra + size ≤ 2 * s.headDim
 
 theorem elements_bit {size m d k : Nat} (h : (s.elements size m d).testBit k = true) :
     s.headDim * m + d ≤ k ∧ k < s.headDim * m + d + size / 2 := by
@@ -366,7 +366,8 @@ theorem laneCover_sound {size m d : Nat} : ∀ {deltas : List Nat} {cover : Nat}
   | [], cover, h => by cases h; exact ⟨by simp, fun k bit => by simp at bit⟩
   | extra :: rest, cover, h => by
     unfold laneCover at h
-    cases checks : (extra % 2).beq 0 && ((size % 2).beq 0 && (2 * d + extra + size).ble (2 * s.headDim)) with
+    cases checks : (extra % 2).beq 0 && ((size % 2).beq 0 && (((2 * d + extra) % size).beq 0 &&
+        (2 * d + extra + size).ble (2 * s.headDim))) with
     | false => rw [checks] at h; cases h
     | true =>
       rw [checks] at h
@@ -376,7 +377,7 @@ theorem laneCover_sound {size m d : Nat} : ∀ {deltas : List Nat} {cover : Nat}
       refine ⟨fun extra' member => ?_, fun k bit => ?_⟩
       · rcases List.mem_cons.mp member with rfl | member
         · exact ⟨Nat.eq_of_beq_eq_true checks.1, Nat.eq_of_beq_eq_true checks.2.1,
-            Nat.le_of_ble_eq_true checks.2.2⟩
+            Nat.eq_of_beq_eq_true checks.2.2.1, Nat.le_of_ble_eq_true checks.2.2.2⟩
         · exact inside _ member
       · rw [Nat.testBit_or, Bool.or_eq_true] at bit
         rcases bit with bit | bit
@@ -628,7 +629,7 @@ theorem input_event {G : Graph} (wf : G.Wf) (small : s.preloaded ≤ 16) {env : 
       obtain ⟨lane, member, holds, extra, member', low, high⟩ := bits _ bit
       have lane_lt := List.mem_range.mp member
       obtain ⟨-, within⟩ := inside lane member holds
-      obtain ⟨-, -, fits⟩ := within extra member'
+      obtain ⟨-, -, -, fits⟩ := within extra member'
       have same : Lanes.lane m lane = row := by
         have first : s.headDim * Lanes.lane m lane < s.headDim * (row + 1) := by
           rw [Nat.mul_add]; omega

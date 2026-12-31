@@ -151,7 +151,8 @@ theorem op_lane (hold : places.Hold G envs)
     (stored : entry ∈ entriesOf (op.denote (envs i) G) .lds) :
     ∃ low high offset data, op = .store low high (.lds offset) data ∧ ∃ word lane, ∃ stored ∈ data,
       entry = ⟨4 * word, 4, G.value (envs i) stored.2 lane⟩ ∧
-      writer word = ⟨i, canon lane, offset, stored.1, stored.2⟩ ∧ 4 * word + 4 ≤ bytes := by
+      writer word = ⟨i, canon lane, offset, stored.1, stored.2⟩ ∧ 4 * word + 4 ≤ bytes ∧
+      ∃ base, places.at_ offset i lane = some base ∧ base + stored.1 = 4 * word := by
   have checked := List.all_eq_true.mp ok _ listed
   dsimp only at checked
   rw [Nat.beq_refl, Bool.cond_true] at checked
@@ -180,7 +181,7 @@ theorem op_lane (hold : places.Hold G envs)
         cases found
         have four : 4 * ((base + word.1) / 4) = base + word.1 := by omega
         exact ⟨low, high, offset, data, rfl, (base + word.1) / 4, lane, word, inData, by rw [four],
-          Site.eq_of_same same, by omega⟩
+          Site.eq_of_same same, by omega, base, place, four.symm⟩
       · cases here
     | _ => exact (other rfl).elim
   | _ => exact (other checked).elim
@@ -196,7 +197,7 @@ theorem stores_site (time : timely G bounds events = true)
   obtain ⟨op, listed, stored⟩ := (mem_ldsStoresIn (start i) time).mp member
   obtain ⟨low, high, offset, data, rfl, word, lane, data_, inData, rfl, site, inside⟩ :=
     op_lane hold ok listed stored
-  refine ⟨word, ?_, by rw [site], inside⟩
+  refine ⟨word, ?_, by rw [site], inside.1⟩
   rw [site]
   simp only [Site.value, Fin.is_lt, dite_true, Fin.eta]
   rw [canonical i lane low high offset data listed data_ inData]

@@ -175,25 +175,28 @@ theorem checkWords_sound {target : AMDGPU.Target} {layout : Layout} {words : Lis
   · have hold (g) (lds : Nat → Memory) := Places.hold wf numbers (known_holds launch lds items g)
     have site {g : Group} {lds : Nat → Memory} {interval : Nat} {i : Fin layout.waves} {entry : Stored}
         (member : entry ∈ historyStores launch last.regs.graph events g lds interval i) :
-        interval = 0 ∧ ∃ word lane, entry = ⟨4 * word, 4,
-            last.regs.graph.value (historyEnv launch g i lds) (writerOf layout last.regs.graph events word).id lane⟩ ∧
-          (writerOf layout last.regs.graph events word).wave = i ∧
-          (writerOf layout last.regs.graph events word).lane = canon layout.share lane := by
-      obtain ⟨op, event, stored⟩ := (mem_ldsStoresIn rfl time).mp member
+        interval = 0 ∧ ∃ word, ∃ lane : Fin 64, (writerOf layout last.regs.graph events word).wave = i ∧
+          ∃ store ∈ ldsStores 0 events, ∃ stored ∈ store.2, ∃ start,
+            (places last.regs.graph layout.waves events).at_ store.1 i lane = some start ∧
+            start + stored.1 = 4 * word ∧
+            entry = ⟨4 * word, 4, last.regs.graph.value (historyEnv launch g i lds) stored.2 lane⟩ := by
+      obtain ⟨op, event, inOp⟩ := (mem_ldsStoresIn rfl time).mp member
       by_cases first : interval = 0
       swap
-      · rw [spared_entries spares event first] at stored; cases stored
+      · rw [spared_entries spares event first] at inOp; cases inOp
       subst first
-      obtain ⟨_, _, _, _, rfl, word, lane, _, _, rfl, site, -⟩ := op_lane (hold g lds) sites event stored
+      obtain ⟨_, _, offset, data, rfl, word, lane, stored, inData, rfl, site, -, start, place, sum⟩ :=
+        op_lane (hold g lds) sites event inOp
       have site : writerOf layout last.regs.graph events word = _ := site
-      exact ⟨rfl, word, lane, by rw [site]; rfl, by rw [site], by rw [site]⟩
+      exact ⟨rfl, word, lane, by rw [site], (offset, data), mem_ldsStores event, stored, inData, start, place,
+        sum, rfl⟩
     exact {
       words := fun g lds interval i entry member => by
-        obtain ⟨-, word, lane, rfl, -⟩ := site member
+        obtain ⟨-, word, lane, -, _, _, _, _, _, _, _, rfl⟩ := site member
         exact ⟨rfl, Nat.mul_mod_right 4 word⟩
       owner := fun g lds interval i j a memberA b memberB byte coversA coversB => by
-        obtain ⟨-, word, _, rfl, waveA, -⟩ := site memberA
-        obtain ⟨-, word', _, rfl, waveB, -⟩ := site memberB
+        obtain ⟨-, word, _, waveA, _, _, _, _, _, _, _, rfl⟩ := site memberA
+        obtain ⟨-, word', _, waveB, _, _, _, _, _, _, _, rfl⟩ := site memberB
         obtain rfl : word = word' := by
           obtain ⟨h1, h2⟩ := coversA
           obtain ⟨h3, h4⟩ := coversB
@@ -208,12 +211,13 @@ theorem checkWords_sound {target : AMDGPU.Target} {layout : Layout} {words : Lis
         refine lds_event_safe_of (envs := fun i => historyEnv launch g i (lds g)) size (fun interval free _ _ j entry stored => ?_) (hold g (lds g)) i here
         obtain ⟨rfl, -⟩ := site stored
         cases free
+      hold := hold
       read := fun g lds lands word small => by
         obtain ⟨i, member⟩ := site_stores wf time (fun _ => rfl) (hold g lds) sites listed written small
         obtain ⟨j, entry, inside, same, bytes⟩ := (lands.settles 0).taken i _ member
-        obtain ⟨-, word', lane, rfl, wave, first⟩ := site inside
+        obtain ⟨-, word', lane, -, store, inStores, stored, inStore, start, place, sum, rfl⟩ := site inside
         obtain rfl : word' = word := by dsimp only at same; omega
-        exact ⟨j, lane, wave, first, Contracts.read_of_bytes bytes⟩ }
+        exact ⟨j, lane, store, inStores, stored, inStore, start, place, sum, Contracts.read_of_bytes bytes⟩ }
   have hold (g) := Places.hold wf numbers (known_holds launch
     (ldsAt launch.global last.regs.graph events (launch.regs g) (launch.lds g)) items g)
   refine ⟨fun g i event member below => ?_, fun g canonical interval => ?_,

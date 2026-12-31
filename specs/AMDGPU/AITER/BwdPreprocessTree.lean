@@ -108,6 +108,40 @@ def treesOk (G : Graph) (factors : List (Id × Factor)) (target : Target) (tree 
         m.blt s.preBlock && s.agrees G factors target m height tree word.2 lane
     | none => false
 
+/-- Each entry of `Delta` that a wave stores is the word of its row, loaded from LDS after the barrier. -/
+def deltaOk (G : Graph) (log : Log (Option Wide)) (bytes : Nat) (rows : List Nat) (places : Places)
+    (wave : Nat) : Event → Bool
+  | .access _ (.store _ _ (.buffer _ _ offset _) data) =>
+    match (G.wideMasked log depth offset).bind fun masked =>
+        (s.wideDeltaPlace masked).map (masked.guard.on, ·), data with
+    | some (on, m), [(0, stored)] =>
+      match G.get stored with
+      | some ⟨.readLds 1 delta, [address]⟩ => (List.range 64).all fun lane => force lane fun lane =>
+          bif (Lanes.lane on lane).beq 0 then true
+          else match places.at_ address wave lane with
+            | some start => force (start + delta) fun byte => (byte % 4).beq 0 && ((byte + 4).ble bytes &&
+                (rows.getD (byte / 4) s.preBlock).beq (Lanes.lane m lane))
+            | none => false
+      | _ => false
+    | _, _ => false
+  | _ => true
+
+/-- A scalar load reads arguments, or `q_start` and `q_end`. A store to a buffer is made by all lanes. -/
+def scalarOk (G : Graph) (kernargBytes : Nat) : Event → Bool
+  | .access _ (.sload _ low high delta count) => (delta % 4).beq 0 &&
+      ((G.isSgpr 0 low && (G.isSgpr 1 high && (delta + 4 * count).ble kernargBytes)) ||
+        (s.varlen && (s.rowPointer G low high && (delta + 4 * count).ble 8)))
+  | .access _ (.store low high (.buffer ..) _) => G.isOnes low && G.isOnes high
+  | _ => true
+
+/-- What a wave stores to LDS and to `Delta`. -/
+def waveReduces (G : Graph) (target : Target) (bytes : Nat) (tree : DotTree) (rows : List Nat)
+    (events : List Event) (wave : Nat) : Bool :=
+  let log := G.wides (s.uniform G wave)
+  let places := Checked.places G s.waves events
+  s.treesOk G (s.factors G log) target tree rows places (ldsStores 0 events) wave &&
+    events.all (s.deltaOk G log bytes rows places wave)
+
 end Shape
 
 /-! ### Finding the tree
