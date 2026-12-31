@@ -165,6 +165,7 @@ structure PollData where
   size₁ : Nat
   size₂ : Nat
   size₃ : Nat
+  size₄ : Nat
   size : Nat
   offset : Int
   blank : Nat
@@ -172,15 +173,17 @@ structure PollData where
   addr : Nat
   s : Nat
   place : Nat
+  enough : Nat
   bound : SSrc
   lane : Fin 64
   first : Regs
   fetch₀ : program top = some (.atomic .add (some value) (.global addr 0) blank 0, size₀)
   fetch₁ : program (top + size₀) = some (waitAll, size₁)
   fetch₂ : program (top + size₀ + size₁) = some (.readfirstlane s value, size₂)
-  fetch₃ : program (top + size₀ + size₁ + size₂) = some (.scmp .ltI32 (.reg s) bound, size₃)
-  fetch₄ : program (top + size₀ + size₁ + size₂ + size₃) = some (.cbranch .scc1 offset, size)
-  back : ((top + size₀ + size₁ + size₂ + size₃ + size : Nat) + offset).toNat = top
+  fetch₃ : program (top + size₀ + size₁ + size₂) = some (.sop2 .subU32 s (.reg s) bound, size₃)
+  fetch₄ : program (top + size₀ + size₁ + size₂ + size₃) = some (.scmp .ltI32 (.reg s) (.lit 0), size₄)
+  fetch₅ : program (top + size₀ + size₁ + size₂ + size₃ + size₄) = some (.cbranch .scc1 offset, size)
+  back : ((top + size₀ + size₁ + size₂ + size₃ + size₄ + size : Nat) + offset).toNat = top
   regs : PollRegs blank value addr s bound
   one : ∀ other : Fin 64, first.exec[other] = decide (other = lane)
   isZero : (first.vgpr blank)[lane] = 0
@@ -193,13 +196,16 @@ variable (d : PollData)
 /-- The number to wait for. -/
 def limit : Word := d.first.ssrc d.bound
 
+/-- The test of the loop for a counter that was read. -/
+def low (word : Word) : Bool := (word - d.limit).slt 0
+
 /-- A completion puts the counter in the register `value`. -/
 def Reads (Group : Type) [DecidableEq Group] (waves : Nat) (op : Pending) : Prop :=
   ∀ (m : Machine Group waves) (g : Group) (i : Fin waves) (rest : Wave) (result : Completion), m.Allows g op result →
     (((m.complete g i op rest result).wave g i).regs.vgpr d.value)[d.lane] = m.global.read d.place ∧
       Keeps rest.regs ((m.complete g i op rest result).wave g i).regs [d.value] []
 
-/-- The six places of a turn. `word` is the counter that was read. -/
+/-- The seven places of a turn. `word` is the counter that was read. -/
 inductive Phase (Group : Type) [DecidableEq Group] (waves : Nat) (word : Word) (w : Wave) : Nat → Prop where
   | start (pc : w.pc = d.top) (vm : w.vm = []) : Phase Group waves word w 0
   | issued {op} (pc : w.pc = d.top + d.size₀) (vm : w.vm = [op]) (reads : d.Reads Group waves op) :
@@ -210,8 +216,10 @@ inductive Phase (Group : Type) [DecidableEq Group] (waves : Nat) (word : Word) (
       (value : (w.regs.vgpr d.value)[d.lane] = word) : Phase Group waves word w 3
   | moved (pc : w.pc = d.top + d.size₀ + d.size₁ + d.size₂) (vm : w.vm = []) (value : w.regs.sgpr d.s = word) :
       Phase Group waves word w 4
-  | compared (pc : w.pc = d.top + d.size₀ + d.size₁ + d.size₂ + d.size₃) (vm : w.vm = [])
-      (value : w.regs.scc = word.slt d.limit) : Phase Group waves word w 5
+  | subtracted (pc : w.pc = d.top + d.size₀ + d.size₁ + d.size₂ + d.size₃) (vm : w.vm = [])
+      (value : w.regs.sgpr d.s = word - d.limit) : Phase Group waves word w 5
+  | compared (pc : w.pc = d.top + d.size₀ + d.size₁ + d.size₂ + d.size₃ + d.size₄) (vm : w.vm = [])
+      (value : w.regs.scc = d.low word) : Phase Group waves word w 6
 
 /-- What holds in every phase. -/
 structure Common (w : Wave) : Prop where
@@ -251,9 +259,9 @@ theorem reads_of (w : Wave) (common : d.Common w) (next : Nat) : ∃ op,
 /-- An issue from each phase but the second leads to the next one, or out of the loop. -/
 theorem issue_next {word : Word} {w w' : Wave} {phase : Nat} (common : d.Common w)
     (at_ : d.Phase Group waves word w phase) (issue : Machine.Issue d.program w w') :
-    d.Common w' ∧ phase ≠ 1 ∧ ((phase < 5 ∧ d.Phase Group waves word w' (phase + 1)) ∨
-      (phase = 5 ∧ if word.slt d.limit then d.Phase Group waves word w' 0
-        else w'.pc = d.top + d.size₀ + d.size₁ + d.size₂ + d.size₃ + d.size ∧ w'.vm = [])) := by
+    d.Common w' ∧ phase ≠ 1 ∧ ((phase < 6 ∧ d.Phase Group waves word w' (phase + 1)) ∨
+      (phase = 6 ∧ if d.low word then d.Phase Group waves word w' 0
+        else w'.pc = d.top + d.size₀ + d.size₁ + d.size₂ + d.size₃ + d.size₄ + d.size ∧ w'.vm = [])) := by
   -- The instruction decides the constructor of the issue.
   have fetched : ∀ {instr size}, d.program w.pc = some (instr, size) →
       (∀ writes pc, instr.effect w.regs (w.pc + size) = .regs writes pc →
@@ -298,7 +306,6 @@ theorem issue_next {word : Word} {w w' : Wave} {phase : Nat} (common : d.Common 
   | moved pc vm value =>
     have := (fetched (pc ▸ d.fetch₃)).1 _ _ rfl
     subst this
-    refine ⟨⟨common.running, common.lgkm, common.keeps⟩, by decide, .inl ⟨by decide, .compared (by simp only [pc]) vm ?_⟩⟩
     have kept : w.regs.ssrc d.bound = d.limit := by
       unfold limit
       have apart := d.regs.2.2.2.2
@@ -307,13 +314,30 @@ theorem issue_next {word : Word} {w w' : Wave} {phase : Nat} (common : d.Common 
       | reg index =>
         rw [same] at apart
         exact common.keeps.2 index (by simpa using apart)
-    change (w.regs.sgpr d.s).slt (w.regs.ssrc d.bound) = _
-    rw [value, kept]
-  | compared pc vm value =>
+    have wrote : ∀ index : Nat, ((w.regs.setAll [.s d.s (w.regs.ssrc (.reg d.s) - w.regs.ssrc d.bound),
+        .scc (SOp2.subU32.carry (w.regs.ssrc (.reg d.s)) (w.regs.ssrc d.bound) w.regs.scc)]).sgpr index) =
+          if index = d.s then w.regs.sgpr d.s - w.regs.ssrc d.bound else w.regs.sgpr index := fun index => by
+      rw [setAll_cons, setAll_cons, setAll_nil]
+      exact sgpr_set_s ..
+    refine ⟨⟨common.running, common.lgkm, common.keeps.1, fun index outside => ?_⟩, by decide,
+      .inl ⟨by decide, .subtracted (by simp only [pc]) vm ?_⟩⟩
+    · refine (wrote index).trans ?_
+      rw [ite_eq_right (by simpa using outside)]
+      exact common.keeps.2 index outside
+    · refine (wrote d.s).trans ?_
+      rw [ite_eq_left rfl, value, kept]
+  | subtracted pc vm value =>
     have := (fetched (pc ▸ d.fetch₄)).1 _ _ rfl
     subst this
+    refine ⟨⟨common.running, common.lgkm, common.keeps⟩, by decide, .inl ⟨by decide, .compared (by simp only [pc]) vm ?_⟩⟩
+    change (w.regs.sgpr d.s).slt 0 = _
+    rw [value]
+    rfl
+  | compared pc vm value =>
+    have := (fetched (pc ▸ d.fetch₅)).1 _ _ rfl
+    subst this
     refine ⟨⟨common.running, common.lgkm, common.keeps⟩, by decide, .inr ⟨rfl, ?_⟩⟩
-    have flag : Cond.scc1.eval w.regs = word.slt d.limit := value
+    have flag : Cond.scc1.eval w.regs = d.low word := value
     simp only [flag, pc]
     split_ifs with less
     · exact .start d.back vm
@@ -337,13 +361,14 @@ theorem can_issue {word : Word} {w : Wave} {phase : Nat} (common : d.Common w)
       rw [common.exec]
       exact d.one other)⟩
   | moved pc => exact ⟨_, .regs common.running (pc ▸ d.fetch₃) rfl⟩
-  | compared pc => exact ⟨_, .regs common.running (pc ▸ d.fetch₄) rfl⟩
+  | subtracted pc => exact ⟨_, .regs common.running (pc ▸ d.fetch₄) rfl⟩
+  | compared pc => exact ⟨_, .regs common.running (pc ▸ d.fetch₅) rfl⟩
 
 /-! ### The loop in a run of the machine -/
 
 section Run
 
-variable (run : Nat → Machine Group waves) (g : Group) (i : Fin waves)
+variable (run : Nat → Machine Group waves) (arrivals : Nat → Nat) (g : Group) (i : Fin waves)
 
 /-- The wave is in a phase of the loop. A value it holds was the counter at a step from `since` on. -/
 def In (since n phase : Nat) : Prop :=
@@ -351,29 +376,42 @@ def In (since n phase : Nat) : Prop :=
     (2 ≤ phase → ∃ seen, since ≤ seen ∧ seen ≤ n ∧ word = (run seen).global.read d.place)
 
 def Left (since n : Nat) : Prop :=
-  d.Common ((run n).wave g i) ∧ ((run n).wave g i).pc = d.top + d.size₀ + d.size₁ + d.size₂ + d.size₃ + d.size ∧
+  d.Common ((run n).wave g i) ∧
+    ((run n).wave g i).pc = d.top + d.size₀ + d.size₁ + d.size₂ + d.size₃ + d.size₄ + d.size ∧
     ((run n).wave g i).vm = [] ∧
-    ∃ seen, since ≤ seen ∧ seen ≤ n ∧ d.limit.toNat ≤ counter (run seen) d.place
+    ∃ seen, since ≤ seen ∧ seen ≤ n ∧ d.enough ≤ arrivals seen
 
 /-- The phase after `phase`, reached at step `n + 1`. -/
 def Next (since n phase : Nat) : Prop :=
-  (phase < 5 ∧ d.In run g i since (n + 1) (phase + 1)) ∨
-    phase = 5 ∧ ((d.In run g i since (n + 1) 0 ∧ ∃ seen, since ≤ seen ∧ counter (run seen) d.place < d.limit.toNat) ∨
-      d.Left run g i since (n + 1))
+  (phase < 6 ∧ d.In run g i since (n + 1) (phase + 1)) ∨
+    phase = 6 ∧ ((d.In run g i since (n + 1) 0 ∧ ∃ seen, since ≤ seen ∧ arrivals seen < d.enough) ∨
+      d.Left run arrivals g i since (n + 1))
 
-variable {run g i} {d}
+/-- What `Counts` says about the steps from `since` to `last`. -/
+def Counted (since last : Nat) : Prop :=
+  d.limit.toNat = d.enough % 2 ^ 32 ∧ ∀ k, since ≤ k → k ≤ last → counter (run k) d.place = arrivals k % 2 ^ 32 ∧
+    d.enough < arrivals k + 2 ^ 31 ∧ arrivals k < d.enough + 2 ^ 31
+
+variable {run arrivals g i} {d}
 
 omit [DecidableEq Group] in
-theorem slt_counter (small : d.limit.toNat < 2 ^ 31) (seen : Nat) (bound : counter (run seen) d.place < 2 ^ 31) :
-    ((run seen).global.read d.place).slt d.limit = decide (counter (run seen) d.place < d.limit.toNat) := by
-  unfold counter at *
-  rw [BitVec.slt, BitVec.toInt_eq_toNat_of_lt (by omega), BitVec.toInt_eq_toNat_of_lt (by omega)]
-  exact decide_eq_decide.mpr Int.ofNat_lt
+theorem low_counter {since last seen : Nat} (counts : d.Counted run arrivals since last) (after : since ≤ seen)
+    (before : seen ≤ last) : d.low ((run seen).global.read d.place) = decide (arrivals seen < d.enough) := by
+  obtain ⟨wanted, counted⟩ := counts
+  obtain ⟨here, above, below⟩ := counted seen after before
+  unfold counter at here
+  have limitBound := d.limit.isLt
+  have sign : d.low ((run seen).global.read d.place) =
+      decide (2 ^ 31 ≤ ((run seen).global.read d.place - d.limit).toNat) := by
+    change BitVec.slt _ 0#32 = _
+    rw [BitVec.slt_zero_eq_msb, BitVec.msb_eq_decide]
+  rw [sign, BitVec.toNat_sub, here, wanted]
+  exact decide_eq_decide.mpr (by omega)
 
-theorem after_issue (small : d.limit.toNat < 2 ^ 31) (bounds : ∀ k, counter (run k) d.place < 2 ^ 31)
-    {since n phase : Nat} (inside : d.In run g i since n phase)
+theorem after_issue {since n phase : Nat} (counts : d.Counted run arrivals since n)
+    (inside : d.In run g i since n phase)
     (issue : Machine.Issue d.program ((run n).wave g i) ((run (n + 1)).wave g i)) :
-    d.Next run g i since n phase := by
+    d.Next run arrivals g i since n phase := by
   obtain ⟨common, word, at_, seen⟩ := inside
   obtain ⟨common', free, forward | ⟨last, turn⟩⟩ := d.issue_next common at_ issue
   · refine .inl ⟨forward.1, common', word, forward.2, fun late => ?_⟩
@@ -382,8 +420,8 @@ theorem after_issue (small : d.limit.toNat < 2 ^ 31) (bounds : ∀ k, counter (r
     exact ⟨when_, after, by omega, same⟩
   · obtain ⟨when_, after, before, same⟩ := seen (by omega)
     refine .inr ⟨last, ?_⟩
-    rw [same, slt_counter small when_ (bounds when_)] at turn
-    by_cases low : counter (run when_) d.place < d.limit.toNat
+    rw [same, low_counter counts after before] at turn
+    by_cases low : arrivals when_ < d.enough
     · rw [decide_eq_true low, ite_eq_left rfl] at turn
       exact .inl ⟨⟨common', _, turn, fun late => absurd late (by decide)⟩, when_, after, low⟩
     · rw [decide_eq_false low, ite_eq_right (by decide)] at turn
@@ -392,7 +430,7 @@ theorem after_issue (small : d.limit.toNat < 2 ^ 31) (bounds : ∀ k, counter (r
 theorem after_complete {since n phase : Nat} (after : since ≤ n) (inside : d.In run g i since n phase) {op rest result}
     (head : ((run n).wave g i).vm = op :: rest) (allowed : (run n).Allows g op result)
     (same : run (n + 1) = (run n).complete g i op { (run n).wave g i with vm := rest } result) :
-    phase = 1 ∧ d.Next run g i since n phase := by
+    phase = 1 ∧ d.Next run arrivals g i since n phase := by
   obtain ⟨common, word, at_, -⟩ := inside
   cases at_ with
   | @issued op' pc vm reads =>
@@ -407,13 +445,13 @@ theorem after_complete {since n phase : Nat} (after : since ≤ n) (inside : d.I
     · exact (common.keeps.append keeps).mono (by simp) (by simp)
     · rw [wave]; exact pc
     · rw [wave]
-  | start pc vm | loaded pc vm | waited pc vm | moved pc vm | compared pc vm =>
+  | start pc vm | loaded pc vm | waited pc vm | moved pc vm | subtracted pc vm | compared pc vm =>
     rw [vm] at head
     cases head
 
-theorem stay_or_next (small : d.limit.toNat < 2 ^ 31) (bounds : ∀ k, counter (run k) d.place < 2 ^ 31)
-    {since n phase : Nat} (after : since ≤ n) (step : (run n).Step d.program (run (n + 1)))
-    (inside : d.In run g i since n phase) : d.In run g i since (n + 1) phase ∨ d.Next run g i since n phase := by
+theorem stay_or_next {since n phase : Nat} (counts : d.Counted run arrivals since n)
+    (after : since ≤ n) (step : (run n).Step d.program (run (n + 1)))
+    (inside : d.In run g i since n phase) : d.In run g i since (n + 1) phase ∨ d.Next run arrivals g i since n phase := by
   rcases wave_step step g i inside.1.running inside.1.lgkm with same | issue | ⟨op, rest, result, head, allowed, same⟩
   · left
     obtain ⟨common, word, at_, seen⟩ := inside
@@ -421,13 +459,15 @@ theorem stay_or_next (small : d.limit.toNat < 2 ^ 31) (bounds : ∀ k, counter (
     refine ⟨common, word, at_, fun late => ?_⟩
     obtain ⟨when_, from_, before, value⟩ := seen late
     exact ⟨when_, from_, by omega, value⟩
-  · exact .inr (after_issue small bounds inside issue)
+  · exact .inr (after_issue counts inside issue)
   · exact .inr (after_complete after inside head allowed same).2
 
 /-- Until it has left the loop, the wave is in one of the phases. -/
-theorem stays (small : d.limit.toNat < 2 ^ 31) (bounds : ∀ k, counter (run k) d.place < 2 ^ 31)
-    (steps : ∀ k, (run k).Step d.program (run (k + 1))) {since : Nat} (start : d.In run g i since since 0) :
-    ∀ n, since ≤ n → (∃ before, since ≤ before ∧ before ≤ n ∧ d.Left run g i since before) ∨
+theorem stays {since : Nat}
+    (counts : ∀ n, since ≤ n → (∀ before, since ≤ before → before ≤ n → ¬d.Left run arrivals g i since before) →
+      d.Counted run arrivals since n)
+    (steps : ∀ k, (run k).Step d.program (run (k + 1))) (start : d.In run g i since since 0) :
+    ∀ n, since ≤ n → (∃ before, since ≤ before ∧ before ≤ n ∧ d.Left run arrivals g i since before) ∨
       ∃ phase, d.In run g i since n phase := by
   intro n later
   induction n, later using Nat.le_induction with
@@ -435,7 +475,11 @@ theorem stays (small : d.limit.toNat < 2 ^ 31) (bounds : ∀ k, counter (run k) 
   | succ n later step =>
     rcases step with ⟨before, from_, early, left⟩ | ⟨phase, inside⟩
     · exact .inl ⟨before, from_, by omega, left⟩
-    rcases stay_or_next small bounds later (steps n) inside with same | next
+    by_cases gone : ∃ before, since ≤ before ∧ before ≤ n ∧ d.Left run arrivals g i since before
+    · obtain ⟨before, from_, early, left⟩ := gone
+      exact .inl ⟨before, from_, by omega, left⟩
+    have now := counts n later fun before from_ early left => gone ⟨before, from_, early, left⟩
+    rcases stay_or_next now later (steps n) inside with same | next
     · exact .inr ⟨phase, same⟩
     rcases next with forward | ⟨-, again | left⟩
     · exact .inr ⟨_, forward.2⟩
@@ -443,13 +487,13 @@ theorem stays (small : d.limit.toNat < 2 ^ 31) (bounds : ∀ k, counter (run k) 
     · exact .inl ⟨n + 1, by omega, le_rfl, left⟩
 
 /-- Fairness takes the wave to the next phase. -/
-theorem advance (small : d.limit.toNat < 2 ^ 31) (bounds : ∀ k, counter (run k) d.place < 2 ^ 31)
-    (steps : ∀ k, (run k).Step d.program (run (k + 1))) (fair : Machine.Fair d.program run) {since k phase : Nat}
-    (after : since ≤ k) (inside : d.In run g i since k phase) : ∃ n, k ≤ n ∧ d.Next run g i since n phase := by
-  have result : ∃ n, k < n ∧ ∃ before, n = before + 1 ∧ d.Next run g i since before phase := by
+theorem advance {since k phase : Nat} (counts : ∀ last, d.Counted run arrivals since last)
+    (steps : ∀ k, (run k).Step d.program (run (k + 1))) (fair : Machine.Fair d.program run)
+    (after : since ≤ k) (inside : d.In run g i since k phase) : ∃ n, k ≤ n ∧ d.Next run arrivals g i since n phase := by
+  have result : ∃ n, k < n ∧ ∃ before, n = before + 1 ∧ d.Next run arrivals g i since before phase := by
     by_cases issued : phase = 1
     · refine eventually fair (.vm g i) k (fun n => d.In run g i since n phase) _ inside
-        (fun n later here => (stay_or_next small bounds (after.trans later) (steps n) here).imp_right fun next =>
+        (fun n later here => (stay_or_next (counts n) (after.trans later) (steps n) here).imp_right fun next =>
           ⟨n, rfl, next⟩) (fun n later here => ?_) fun n later here act => ?_
       · obtain ⟨-, word, at_, -⟩ := here
         subst issued
@@ -458,95 +502,115 @@ theorem advance (small : d.limit.toNat < 2 ^ 31) (bounds : ∀ k, counter (run k
       · obtain ⟨op, rest, result, head, allowed, same⟩ := act
         exact ⟨n, rfl, (after_complete (after.trans later) here head allowed same).2⟩
     · refine eventually fair (.issue g i) k (fun n => d.In run g i since n phase) _ inside
-        (fun n later here => (stay_or_next small bounds (after.trans later) (steps n) here).imp_right fun next =>
+        (fun n later here => (stay_or_next (counts n) (after.trans later) (steps n) here).imp_right fun next =>
           ⟨n, rfl, next⟩) (fun n later here => ?_) fun n later here act => ?_
       · obtain ⟨common, word, at_, -⟩ := here
         obtain ⟨w', issue⟩ := d.can_issue common at_ issued
         exact ⟨_, w', issue, rfl⟩
       · obtain ⟨w', issue, same⟩ := act
-        refine ⟨n, rfl, after_issue small bounds here ?_⟩
+        refine ⟨n, rfl, after_issue (counts n) here ?_⟩
         rw [same, setWave_wave]
         exact issue
   obtain ⟨n, later, before, rfl, next⟩ := result
   exact ⟨before, by omega, next⟩
 
 /-- From any phase the wave gets back to the top of the loop or leaves it. -/
-theorem turn (small : d.limit.toNat < 2 ^ 31) (bounds : ∀ k, counter (run k) d.place < 2 ^ 31)
-    (steps : ∀ k, (run k).Step d.program (run (k + 1))) (fair : Machine.Fair d.program run) {since : Nat} :
-    ∀ left k phase, phase + left = 5 → since ≤ k → d.In run g i since k phase →
-      ∃ n, k ≤ n ∧ d.Next run g i since n 5 := by
+theorem turn {since : Nat} (counts : ∀ last, d.Counted run arrivals since last)
+    (steps : ∀ k, (run k).Step d.program (run (k + 1))) (fair : Machine.Fair d.program run) :
+    ∀ left k phase, phase + left = 6 → since ≤ k → d.In run g i since k phase →
+      ∃ n, k ≤ n ∧ d.Next run arrivals g i since n 6 := by
   intro left
   induction left with
   | zero =>
     rintro k phase rfl after inside
-    exact advance small bounds steps fair after inside
+    exact advance counts steps fair after inside
   | succ left step =>
     intro k phase total after inside
-    obtain ⟨n, later, forward | ⟨last, -⟩⟩ := advance small bounds steps fair after inside
+    obtain ⟨n, later, forward | ⟨last, -⟩⟩ := advance counts steps fair after inside
     · obtain ⟨n', later', next⟩ := step (n + 1) (phase + 1) (by omega) (by omega) forward.2
       exact ⟨n', by omega, next⟩
     · omega
 
-theorem phase_small {word : Word} {w : Wave} {phase : Nat} (at_ : d.Phase Group waves word w phase) : phase ≤ 5 := by
+theorem phase_small {word : Word} {w : Wave} {phase : Nat} (at_ : d.Phase Group waves word w phase) : phase ≤ 6 := by
   cases at_ <;> decide
 
-theorem leaves (small : d.limit.toNat < 2 ^ 31) (bounds : ∀ k, counter (run k) d.place < 2 ^ 31)
-    (steps : ∀ k, (run k).Step d.program (run (k + 1))) (fair : Machine.Fair d.program run) {since reached : Nat}
-    (enough : ∀ n, reached ≤ n → d.limit.toNat ≤ counter (run n) d.place) (start : d.In run g i since since 0) :
-    ∃ n, since ≤ n ∧ d.Left run g i since n := by
-  rcases stays small bounds steps start (max since reached) (le_max_left ..) with ⟨n, from_, -, left⟩ | ⟨phase, inside⟩
-  · exact ⟨n, from_, left⟩
+theorem leaves {since reached : Nat}
+    (counts : ∀ n, since ≤ n → (∀ before, since ≤ before → before ≤ n → ¬d.Left run arrivals g i since before) →
+      d.Counted run arrivals since n)
+    (steps : ∀ k, (run k).Step d.program (run (k + 1))) (fair : Machine.Fair d.program run)
+    (enough : ∀ n, reached ≤ n → d.enough ≤ arrivals n) (start : d.In run g i since since 0) :
+    ∃ n, since ≤ n ∧ d.Left run arrivals g i since n := by
+  by_contra never
+  have none : ∀ n, since ≤ n → ¬d.Left run arrivals g i since n := fun n after left => never ⟨n, after, left⟩
+  have counted : ∀ last, d.Counted run arrivals since last := fun last => by
+    have whole := counts (max since last) (le_max_left ..) fun before after _ => none before after
+    exact ⟨whole.1, fun k after before => whole.2 k after (before.trans (le_max_right ..))⟩
+  rcases stays counts steps start (max since reached) (le_max_left ..) with ⟨n, from_, -, left⟩ | ⟨phase, inside⟩
+  · exact none n from_ left
   have bound := phase_small inside.2.choose_spec.1
   obtain ⟨n, later, ⟨impossible, -⟩ | ⟨-, ⟨top, -⟩ | left⟩⟩ :=
-    turn small bounds steps fair (5 - phase) _ phase (by omega) (le_max_left ..) inside
+    turn counted steps fair (6 - phase) _ phase (by omega) (le_max_left ..) inside
   · omega
   · -- A turn that starts now reads a counter that is high enough.
     have fresh : d.In run g i (n + 1) (n + 1) 0 := ⟨top.1, top.2.choose, top.2.choose_spec.1, fun late =>
       absurd late (by decide)⟩
-    obtain ⟨n', later', ⟨impossible, -⟩ | ⟨-, ⟨-, seen, after, low⟩ | left⟩⟩ :=
-      turn small bounds steps fair 5 _ 0 rfl le_rfl fresh
+    have rest : ∀ last, d.Counted run arrivals (n + 1) last := fun last =>
+      ⟨(counted last).1, fun k after before => (counted last).2 k (by omega) before⟩
+    obtain ⟨n', later', ⟨impossible, -⟩ | ⟨-, ⟨-, seen, after, low⟩ | left⟩⟩ := turn rest steps fair 6 _ 0 rfl le_rfl fresh
     · omega
     · have := enough seen (by omega)
       omega
     · obtain ⟨common, pc, vm, seen, after, before, value⟩ := left
-      exact ⟨n' + 1, by omega, common, pc, vm, seen, by omega, before, value⟩
-  · exact ⟨n + 1, by omega, left⟩
+      exact none (n' + 1) (by omega) ⟨common, pc, vm, seen, by omega, before, value⟩
+  · exact none (n + 1) (by omega) left
 
 end Run
 
 end PollData
 
 theorem poll_expected : PollExpected Group waves := by
-  intro program top stop blank value addr s place limit lane run g i from' loop regs enough small steps bounds pc ready
-  obtain ⟨branch, offset, size, placed, fetch₄, back, rfl⟩ := loop
-  obtain ⟨size₀, size₁, size₂, size₃, fetch₀, fetch₁, fetch₂, fetch₃, rfl⟩ :
-      ∃ size₀ size₁ size₂ size₃, program top = some (.atomic .add (some value) (.global addr 0) blank 0, size₀) ∧
+  intro program top stop blank value addr s place enough limit lane run arrivals g i from' left loop regs wanted steps
+    counts pc ready
+  obtain ⟨branch, offset, size, placed, fetch₅, back, rfl⟩ := loop
+  obtain ⟨size₀, size₁, size₂, size₃, size₄, fetch₀, fetch₁, fetch₂, fetch₃, fetch₄, rfl⟩ :
+      ∃ size₀ size₁ size₂ size₃ size₄,
+        program top = some (.atomic .add (some value) (.global addr 0) blank 0, size₀) ∧
         program (top + size₀) = some (waitAll, size₁) ∧
         program (top + size₀ + size₁) = some (.readfirstlane s value, size₂) ∧
-        program (top + size₀ + size₁ + size₂) = some (.scmp .ltI32 (.reg s) limit, size₃) ∧
-        branch = top + size₀ + size₁ + size₂ + size₃ := by
+        program (top + size₀ + size₁ + size₂) = some (.sop2 .subU32 s (.reg s) limit, size₃) ∧
+        program (top + size₀ + size₁ + size₂ + size₃) = some (.scmp .ltI32 (.reg s) (.lit 0), size₄) ∧
+        branch = top + size₀ + size₁ + size₂ + size₃ + size₄ := by
     unfold pollTurn at placed
     cases placed with
     | cons a placed => cases placed with
       | cons b placed => cases placed with
         | cons c placed => cases placed with
-          | cons e placed =>
-            cases placed
-            exact ⟨_, _, _, _, a, b, c, e, rfl⟩
-  let d : PollData := { program, top, size₀, size₁, size₂, size₃, size, offset, blank, value, addr, s, place, bound := limit, lane
-                        first := ((run from').wave g i).regs, fetch₀, fetch₁, fetch₂, fetch₃, fetch₄, back, regs
+          | cons e placed => cases placed with
+            | cons f placed =>
+              cases placed
+              exact ⟨_, _, _, _, _, a, b, c, e, f, rfl⟩
+  let d : PollData := { program, top, size₀, size₁, size₂, size₃, size₄, size, offset, blank, value, addr, s, place, enough
+                        bound := limit, lane, first := ((run from').wave g i).regs
+                        fetch₀, fetch₁, fetch₂, fetch₃, fetch₄, fetch₅, back, regs
                         one := ready.one, isZero := ready.blank, isPlace := ready.place }
   have empty := List.append_eq_nil_iff.mp ready.idle
   have start : d.In run g i from' from' 0 :=
     ⟨⟨ready.running, empty.2, fun _ _ => rfl, fun _ _ => rfl⟩, 0, .start pc empty.1, fun late => absurd late (by decide)⟩
-  have finish : ∀ n, from' ≤ n → d.Left run g i from' n →
-      PollLeft run g i from' n (top + size₀ + size₁ + size₂ + size₃ + size) value s place enough := by
+  have finish : ∀ n, from' ≤ n → d.Left run arrivals g i from' n → left n := by
     rintro n later ⟨common, at_, vm, seen⟩
     exact ⟨later, at_, common.running, by rw [Wave.outstanding, vm, common.lgkm]; rfl, common.keeps, seen⟩
+  have back_ : ∀ n, left n → from' ≤ n ∧ d.Left run arrivals g i from' n := by
+    rintro n ⟨later, at_, running, idle, keeps, seen⟩
+    have both := List.append_eq_nil_iff.mp idle
+    exact ⟨later, ⟨running, both.2, keeps⟩, at_, both.1, seen⟩
+  have counted : ∀ n, from' ≤ n → (∀ before, from' ≤ before → before ≤ n → ¬d.Left run arrivals g i from' before) →
+      d.Counted run arrivals from' n := fun n later none =>
+    ⟨wanted, fun k after before => ⟨counts.counter k after, counts.near k after fun j early gone =>
+      none j (back_ j gone).1 (early.trans before) (back_ j gone).2⟩⟩
   refine ⟨fun n later => ?_, fun fair ⟨reached, high⟩ => ?_⟩
-  · rcases PollData.stays (d := d) small bounds steps start n later with ⟨before, from_, early, left⟩ |
+  · rcases PollData.stays (d := d) counted steps start n later with ⟨before, from_, early, gone⟩ |
       ⟨phase, common, word, at_, -⟩
-    · exact .inl ⟨before, early, finish before from_ left⟩
+    · exact .inl ⟨before, early, finish before from_ gone⟩
     · refine .inr ⟨common.running, ?_⟩
       have p₀ : Placed program top [] top := .nil _
       have p₁ : Placed program top ((pollTurn blank value addr s limit).take 1) (top + size₀) := .cons fetch₀ (.nil _)
@@ -557,14 +621,79 @@ theorem poll_expected : PollExpected Group waves := by
       have p₄ : Placed program top ((pollTurn blank value addr s limit).take 4)
           (top + size₀ + size₁ + size₂ + size₃) :=
         .cons fetch₀ (.cons fetch₁ (.cons fetch₂ (.cons fetch₃ (.nil _))))
+      have p₅ : Placed program top ((pollTurn blank value addr s limit).take 5)
+          (top + size₀ + size₁ + size₂ + size₃ + size₄) :=
+        .cons fetch₀ (.cons fetch₁ (.cons fetch₂ (.cons fetch₃ (.cons fetch₄ (.nil _)))))
       cases at_ with
       | start pc => exact ⟨_, List.nil_prefix, pc ▸ p₀⟩
       | issued pc => exact ⟨_, List.take_prefix .., pc ▸ p₁⟩
       | loaded pc => exact ⟨_, List.take_prefix .., pc ▸ p₁⟩
       | waited pc => exact ⟨_, List.take_prefix .., pc ▸ p₂⟩
       | moved pc => exact ⟨_, List.take_prefix .., pc ▸ p₃⟩
-      | compared pc => exact ⟨_, List.take_prefix .., pc ▸ p₄⟩
-  · obtain ⟨n, later, left⟩ := PollData.leaves (d := d) small bounds steps fair high start
-    exact ⟨n, finish n later left⟩
+      | subtracted pc => exact ⟨_, List.take_prefix .., pc ▸ p₄⟩
+      | compared pc => exact ⟨_, List.take_prefix .., pc ▸ p₅⟩
+  · obtain ⟨n, later, gone⟩ := PollData.leaves (d := d) counted steps fair high start
+    exact ⟨n, finish n later gone⟩
+
+/-! ### Rounds -/
+
+/-- All members are in the same round, or some are one round ahead. -/
+theorem arrivals_close {members : Nat} {rounds : Fin members → Nat} (arrivals : Arrivals rounds) :
+    ∃ least, ∀ member, rounds member = least ∨ rounds member = least + 1 := by
+  induction arrivals with
+  | start => exact ⟨0, fun _ => .inl rfl⟩
+  | @arrive rounds member _ enough close =>
+    obtain ⟨least, close⟩ := close
+    rcases close member with same | ahead
+    · refine ⟨least, fun other => ?_⟩
+      by_cases self : other = member
+      · rw [self, Function.update_self, same]
+        exact .inr rfl
+      · rw [Function.update_of_ne self]
+        exact close other
+    · -- No member is behind, so a new round starts.
+      have full : ∀ other, rounds other = least + 1 := by
+        by_contra behind
+        push Not at behind
+        obtain ⟨other, late⟩ := behind
+        have total : ∑ other, rounds other < ∑ _other : Fin members, (least + 1) :=
+          Finset.sum_lt_sum (fun other _ => by rcases close other with same | same <;> omega)
+            ⟨other, Finset.mem_univ _, by rcases close other with same | same <;> omega⟩
+        rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, smul_eq_mul, Nat.mul_comm] at total
+        rw [ahead] at enough
+        omega
+      refine ⟨least + 1, fun other => ?_⟩
+      by_cases self : other = member
+      · rw [self, Function.update_self, ahead]
+        exact .inr rfl
+      · rw [Function.update_of_ne self]
+        exact .inl (full other)
+
+theorem rounds_expected : RoundsExpected := by
+  intro members rounds reached member enough arrivals
+  obtain ⟨least, close⟩ := arrivals_close reached
+  have constant : ∀ value : Nat, ∑ _other : Fin members, value = value * members := fun value => by
+    rw [Finset.sum_const, Finset.card_univ, Fintype.card_fin, smul_eq_mul, Nat.mul_comm]
+  have low : least * members ≤ arrivals := by
+    rw [← constant]
+    exact Finset.sum_le_sum fun other _ => by rcases close other with same | same <;> omega
+  have high : arrivals ≤ (least + 1) * members := by
+    rw [← constant]
+    exact Finset.sum_le_sum fun other _ => by rcases close other with same | same <;> omega
+  have more : (least + 1) * members = least * members + members := Nat.succ_mul ..
+  refine ⟨⟨fun all other => ?_, fun all => ?_⟩, ?_, ?_, fun other => ?_⟩
+  · by_contra behind
+    have ahead : rounds member = least + 1 := by rcases close other with same | same <;> rcases close member with own | own <;> omega
+    have total : arrivals < ∑ _other : Fin members, rounds member :=
+      Finset.sum_lt_sum (fun each _ => by rcases close each with same | same <;> omega)
+        ⟨other, Finset.mem_univ _, by omega⟩
+    rw [constant] at total
+    omega
+  · change rounds member * members ≤ _
+    rw [← constant]
+    exact Finset.sum_le_sum fun other _ => all other
+  · rcases close member with own | own <;> simp only [enough, own] <;> omega
+  · rcases close member with own | own <;> simp only [enough, own] <;> omega
+  · rcases close other with same | same <;> rcases close member with own | own <;> omega
 
 end AMDGPU.Lowering.Rows

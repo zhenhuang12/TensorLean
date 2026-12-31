@@ -299,6 +299,14 @@ theorem rounded_bf16 (word : Word) : RoundsToBf16 word ((roundedBf16 word).extra
     rw [decoded]
     decide +kernel
 
+theorem pack_words_expected : PackWordsExpected := by
+  refine implements (by decide) rfl (by decide) ?_
+  intro sources bits count none expected found
+  match sources, count with
+  | [a, b], _ =>
+    cases found
+    exact ⟨rfl, rfl⟩
+
 theorem round_bf16_expected : RoundBf16Expected := by
   refine ⟨fun word => (roundedBf16 word).extractLsb' 0 16, fun word => (rounded_bf16 word).1, ?_, ?_⟩
   all_goals

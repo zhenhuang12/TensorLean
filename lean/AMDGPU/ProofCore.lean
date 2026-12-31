@@ -21,6 +21,7 @@ import AMDGPU.Lowering.Instr.ElementRows
 import AMDGPU.Lowering.Instr.FieldRows
 import AMDGPU.Lowering.Instr.FloatRows
 import AMDGPU.Lowering.Instr.Groups
+import AMDGPU.Lowering.Instr.GuardLoop
 import AMDGPU.Lowering.Instr.Half
 import AMDGPU.Lowering.Instr.Integer
 import AMDGPU.Lowering.Instr.Layout
@@ -42,6 +43,8 @@ import AMDGPU.Lowering.Instr.ScanRows
 import AMDGPU.Lowering.Instr.Sequence
 import AMDGPU.Lowering.Instr.ShiftRows
 import AMDGPU.Lowering.Instr.ShuffleRows
+import AMDGPU.Lowering.Instr.SiteRows
+import AMDGPU.Lowering.Instr.Sites
 import AMDGPU.Lowering.Instr.Spaced
 import AMDGPU.Lowering.Instr.SpacedMemory
 import AMDGPU.Lowering.Instr.Straight
