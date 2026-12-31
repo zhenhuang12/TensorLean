@@ -1,4 +1,6 @@
 import AMDGPU.Frontend.Decode
+import AMDGPU.Lowering.FloatFormat
+import AMDGPU.Semantics.Accuracy
 import AMDGPU.Semantics.Atomic
 import AMDGPU.Semantics.Machine
 import AMDGPU.Semantics.WaitStates
@@ -9,8 +11,7 @@ import Std.Data.HashMap
 The input file names the target, then alternates `case <words>` and `wave <words>` lines. A wave line
 holds `v40` to `v47` of lane 0, of lane 1 and so on. Each wave prints `v48` to `v63` in the same order.
 Global memory from `region` holds the values the device probe stores there, and LDS holds zeros. Every
-memory operation completes when it is issued. A matrix product adds its products in ascending order, which
-only matters for inputs whose sums round. -/
+memory operation completes when it is issued. A matrix product follows `alignedDot` or `matrixDot`. -/
 
 open AMDGPU
 
@@ -81,18 +82,30 @@ def finish (op : Pending) (regs : Regs) (memory : Space → Memory) : Regs × (S
     let lds := land .lds
     (regs.setAll (op.regWrites memory), fun | .global => global.memory | .lds => lds.memory)
 
-def ascending (pairs : List (Half × Half)) (addend : Word) : Word :=
-  pairs.foldl (fun sum pair => F32.fma (F32.ofBf16 pair.1) (F32.ofBf16 pair.2) sum) addend
+def small (target : Target) : Fp8Kind → Spec.Numerics.FloatFormat
+  | .fp8 => target.fp8
+  | .bf8 => target.bf8
 
-/-- `Instr.effect`, with `ascending` in place of the undocumented accumulation. -/
+/-- `Instr.effect`, with `alignedDot` and `matrixDot` in place of the undocumented accumulation. -/
 def effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
   match instr with
   | .mfma _ shape dst a b c =>
     let addend : Nat → Lanes Word := match c with
       | .inl first => r.block first shape.outputRegs
       | .inr value => fun _ => Vector.replicate 64 value
-    .regs ((List.range shape.outputRegs).map fun reg => .v (dst + reg) Pending.allLanes
-      (shape.result ascending (r.block a shape.inputRegs) (r.block b shape.inputRegs) addend reg)) next
+    if r.full then
+      .regs ((List.range shape.outputRegs).map fun reg => .v (dst + reg) Pending.allLanes
+        (shape.result alignedDot (r.block a shape.inputRegs) (r.block b shape.inputRegs) addend reg)) next
+    else .fault
+  | .matrix target form dst a b c =>
+    let addend : Nat → Lanes Word := match c with
+      | .inl first => r.block first form.outputRegs
+      | .inr value => fun _ => Vector.replicate 64 value
+    if r.full then
+      .regs ((List.range form.outputRegs).map fun reg => .v (dst + reg) Pending.allLanes
+        (form.result (matrixDot (small target) form.format) (r.block a form.inputRegs) (r.block b form.inputRegs)
+          addend reg)) next
+    else .fault
   | _ => instr.effect r next
 
 def execute : List (Instr × Nat) → (pc : Nat) → Regs → (Space → Memory) → Except String Regs

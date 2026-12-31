@@ -96,7 +96,7 @@ theorem certified_expected : CertifiedExpected :=
 and the program passes with the wait states. -/
 example :
     let code (list : List Instr) : Program := fun pc => list[pc]?.map (·, 1)
-    let write : Instr := .pk2 .add 2 2 4
+    let write : Instr := .pk2 .gfx950 .add 2 2 4
     let use : Instr := .movDpp 4 2 .rowHalfMirror
     Instr.unspaced .gfx950 (code [write, use, .endpgm]) 3 = [0] ∧
       Instr.unspaced .gfx950 (code [write, .nop 2, use, .endpgm]) 4 = [] := by

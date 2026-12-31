@@ -1,87 +1,60 @@
-import Spec.Numerics.FloatFormat
-import Mathlib.Algebra.Order.Ring.Rat
-import Mathlib.Data.Rat.Floor
+import AMDGPU.Semantics.Device
 
 /-!
-Binary32 arithmetic on register bits, rounded to nearest even with subnormals kept
-(`FLOAT_ROUND_MODE_32 = 0`, `FLOAT_DENORM_MODE_32 = 3`). A NaN result is the canonical quiet NaN.
-The hardware may return another NaN payload, so statements about NaN bits are not supported.
+Binary32 instructions on register bits. The manual says that `IEEE = 1` quiets and propagates an input
+NaN, but not which one, nor what an invalid operation or `NEG` does to the bits. A NaN result is
+therefore some NaN chosen by `device target` from the operation and its operands.
 -/
 
 namespace AMDGPU
 
-open Spec.Numerics
-
-abbrev Word := BitVec 32
-
-/-- What a binary32 code stands for. Zero keeps its sign. -/
-inductive Value where
-  | nan
-  | inf (negative : Bool)
-  | finite (negative : Bool) (magnitude : ℚ)
-  deriving DecidableEq, Repr
-
 namespace F32
 
-def canonicalNaN : Word := 0x7fc00000
+/-- `result`, with an unspecified NaN in place of a NaN. -/
+def withNaN (target : Target) (op : FloatOp) (operands : List Word) (result : Word) : Word :=
+  if decode result = .nan then ((device target).nan op operands).val else result
 
-def decode (bits : Word) : Value :=
-  let negative := bits.getLsbD 31
-  let exponent := (bits.extractLsb' 23 8).toNat
-  let mantissa := (bits.extractLsb' 0 23).toNat
-  if exponent = 255 then if mantissa = 0 then .inf negative else .nan
-  else if exponent = 0 then .finite negative (mantissa * (2 : ℚ) ^ (-149 : ℤ))
-  else .finite negative ((mantissa + 2 ^ 23) * (2 : ℚ) ^ ((exponent : ℤ) - 150))
+theorem withNaN_number {target : Target} {op : FloatOp} {operands : List Word} {result : Word}
+    (number : decode result ≠ .nan) : withNaN target op operands result = result :=
+  ite_eq_right number
 
-/-- The code of a magnitude representable in binary32, or infinity above the largest. -/
-def encode (negative : Bool) (magnitude : ℚ) : Word :=
-  let sign : Word := if negative then 0x80000000 else 0
-  if FloatFormat.fp32.maxFinite < magnitude then sign ||| 0x7f800000
-  else
-    let exponent := max (Int.log 2 magnitude) (-126)
-    let significand := (magnitude / (2 : ℚ) ^ (exponent - 23)).floor.toNat
-    if significand < 2 ^ 23 then sign ||| BitVec.ofNat 32 significand
-    else sign ||| BitVec.ofNat 32 ((exponent + 126).toNat * 2 ^ 23 + significand)
+@[simp] theorem decode_withNaN (target : Target) (op : FloatOp) (operands : List Word)
+    (result : Word) : decode (withNaN target op operands result) = decode result := by
+  unfold withNaN
+  split
+  · rename_i nan
+    rw [nan]
+    exact ((device target).nan op operands).property
+  · rfl
 
-/-- Round an exact result. An exact zero takes the sign `zeroNegative`. -/
-def ofExact (exact : ℚ) (zeroNegative : Bool) : Word :=
-  if exact = 0 then encode zeroNegative 0
-  else encode (exact < 0) |FloatFormat.fp32.round exact|
+def add (target : Target) (a b : Word) : Word :=
+  withNaN target .add [a, b] (addValue (decode a) (decode b))
 
-def signed (negative : Bool) (magnitude : ℚ) : ℚ := if negative then -magnitude else magnitude
+def mul (target : Target) (a b : Word) : Word :=
+  withNaN target .mul [a, b] (ofValue (exactMul (decode a) (decode b)))
 
-def addValue : Value → Value → Word
-  | .nan, _ | _, .nan => canonicalNaN
-  | .inf a, .inf b => if a = b then encode a (2 ^ 128) else canonicalNaN
-  | .inf a, _ | _, .inf a => encode a (2 ^ 128)
-  | .finite a x, .finite b y => ofExact (signed a x + signed b y) (a && b)
-
-/-- The product before rounding. -/
-def exactMul : Value → Value → Value
-  | .nan, _ | _, .nan => .nan
-  | .inf a, .inf b => .inf (a ^^ b)
-  | .inf a, .finite b y | .finite b y, .inf a => if y = 0 then .nan else .inf (a ^^ b)
-  | .finite a x, .finite b y => .finite (a ^^ b) (x * y)
-
-def ofValue : Value → Word
-  | .nan => canonicalNaN
-  | .inf negative => encode negative (2 ^ 128)
-  | .finite negative magnitude => ofExact (signed negative magnitude) negative
-
-def add (a b : Word) : Word := addValue (decode a) (decode b)
-def mul (a b : Word) : Word := ofValue (exactMul (decode a) (decode b))
 /-- Fused multiply-add rounds once. -/
-def fma (a b c : Word) : Word := addValue (exactMul (decode a) (decode b)) (decode c)
+def fma (target : Target) (a b c : Word) : Word :=
+  withNaN target .fma [a, b, c] (addValue (exactMul (decode a) (decode b)) (decode c))
 
-theorem addValue_comm (a b : Value) : addValue a b = addValue b a := by
-  cases a <;> cases b <;> simp only [addValue]
-  · rename_i p q
-    by_cases h : p = q
-    · subst h; rfl
-    · rw [ite_eq_right h, ite_eq_right (Ne.symm h)]
-  · rw [add_comm, Bool.and_comm]
+/-- The `NEG` modifier. -/
+def negate (target : Target) (bits : Word) : Word :=
+  withNaN target .negate [bits] (bits ^^^ 0x80000000)
 
-theorem add_comm (a b : Word) : add a b = add b a := addValue_comm _ _
+theorem decode_add (target : Target) (a b : Word) :
+    decode (add target a b) = decode (addValue (decode a) (decode b)) := decode_withNaN ..
+
+theorem decode_mul (target : Target) (a b : Word) :
+    decode (mul target a b) = decode (ofValue (exactMul (decode a) (decode b))) := decode_withNaN ..
+
+theorem decode_fma (target : Target) (a b c : Word) :
+    decode (fma target a b c) = decode (addValue (exactMul (decode a) (decode b)) (decode c)) :=
+  decode_withNaN ..
+
+/-- The NaN may depend on the order of the operands, the value does not. -/
+theorem decode_add_comm (target : Target) (a b : Word) :
+    decode (add target a b) = decode (add target b a) := by
+  rw [decode_add, decode_add, addValue_comm]
 
 end F32
 

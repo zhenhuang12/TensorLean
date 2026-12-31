@@ -1,4 +1,5 @@
 import AMDGPU.Semantics.Arith
+import AMDGPU.Semantics.FloatConvert
 import AMDGPU.Semantics.Instr
 import AMDGPU.Semantics.Ops
 import Batteries.Data.BitVec.Lemmas
@@ -82,9 +83,9 @@ def vsrc64 (lane : Fin 64) : VSrc64 → BitVec 64
   | .vgpr low => (r.vgpr (low + 1))[lane] ++ (r.vgpr low)[lane]
   | .scalar source => r.ssrc64 source
 
-def fsrc (lane : Fin 64) (operand : FSrc) : Word :=
+def fsrc (target : Target) (lane : Fin 64) (operand : FSrc) : Word :=
   let value := r.vsrc lane operand.source
-  if operand.negative then F32.negate value else value
+  if operand.negative then F32.negate target value else value
 
 /-- Registers from `first`, as operands of a matrix product. -/
 def block (first count : Nat) (index : Nat) : Lanes Word :=
@@ -157,7 +158,7 @@ def VOp2.eval : VOp2 → Word → Word → Word
   | .mulLoU32, a, b => a * b
   | .mulU24, a, b => (a &&& 0xffffff) * (b &&& 0xffffff)
   | .andWord1, a, b => a >>> 16 &&& b
-  | .cvtPkBf16, a, b => F32.toBf16 b ++ F32.toBf16 a
+  | .cvtPkBf16 target, a, b => F32.toBf16 target b ++ F32.toBf16 target a
   | .minI32, a, b => Ops.minI32 a b
   | .maxI32, a, b => Ops.maxI32 a b
   | .minU32, a, b => Ops.minU32 a b
@@ -186,16 +187,29 @@ def VOp3.eval : VOp3 → Word → Word → Word → Word
   | .alignbit, a, b, c => Ops.alignbitB32 a b c
   | .bitop3 table, a, b, c => AMDGPU.bitop3 table a b c
 
-def FOp2.eval : FOp2 → Word → Word → Word
-  | .add => F32.add
-  | .mul => F32.mul
-  | .max => F32.max
-  | .min => Ops.minF32 true
-  | .ldexp => fun a b => F32.ldexp a b.toInt
+def FOp2.eval (target : Target) : FOp2 → Word → Word → Word
+  | .add => F32.add target
+  | .mul => F32.mul target
+  | .max => F32.max target
+  | .min => fun a b => F32.withNaN target .min [a, b] (Ops.minF32 true a b)
+  | .ldexp => F32.ldexp target
 
-def FOp3.eval : FOp3 → Word → Word → Word → Word
-  | .fma => F32.fma
-  | .max3 => fun a b c => F32.max (F32.max a b) c
+def FOp3.eval (target : Target) : FOp3 → Word → Word → Word → Word
+  | .fma => F32.fma target
+  | .max3 => F32.max3 target
+
+def FOp1.eval (target : Target) : FOp1 → Word → Word
+  | .floor => F32.toIntegral target .floor Int.floor
+  | .ceil => F32.toIntegral target .ceil Int.ceil
+  | .trunc => F32.toIntegral target .trunc fun value => if value < 0 then ⌈value⌉ else ⌊value⌋
+  | .rndne => F32.toIntegral target .rndne F32.nearestEven
+  | .cvtF32I32 => fun a => F32.ofInt a.toInt
+  | .cvtF32U32 => fun a => F32.ofInt a.toNat
+  | .cvtI32F32 => F32.toInteger (-2 ^ 31) (2 ^ 31 - 1)
+  | .cvtU32F32 => F32.toInteger 0 (2 ^ 32 - 1)
+  -- Up to GFX9, operations with 16-bit results clear the upper half (LLVM, `zeroesHigh16BitsOfDest`).
+  | .cvtF16F32 => fun a => (0 : Half) ++ F16.ofF32 target a
+  | .cvtF32F16 => F16.toF32 target
 
 def VCmp.eval : VCmp → Word → Word → Bool
   | .eqF32, a, b => F32.equal a b
@@ -215,10 +229,12 @@ def ApproxOp.eval (target : Target) : ApproxOp → Word → Word
   | .exp => (device target).exp2
   | .log => (device target).log2
   | .rcp => (device target).recip
+  | .sqrt => (device target).squareRoot
+  | .rsq => (device target).reciprocalSquareRoot
 
-def PkOp2.eval : PkOp2 → Word → Word → Word
-  | .add => F32.add
-  | .mul => F32.mul
+def PkOp2.eval (target : Target) : PkOp2 → Word → Word → Word
+  | .add => F32.add target
+  | .mul => F32.mul target
 
 /-- The lane a DPP operand is fetched from. -/
 def Dpp.source (select : Dpp) (lane : Fin 64) : Fin 64 :=
@@ -358,7 +374,8 @@ def eval (op : AtomicOp) (old data compare : Word) : Word :=
   | .xor => old ^^^ data
   | .inc => if data.ule old then 0 else old + 1
   | .dec => if old = 0 ∨ data.ult old then data else old - 1
-  | .addF32 => F32.add old data
+  | .addF32 target =>
+    F32.withNaN target .dsAdd [old, data] (F32.addValue (F32.decode old) (F32.decode data))
   | .addF32Global target => (device target).atomicAdd old data
 
 end AtomicOp
@@ -575,13 +592,13 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
     .regs [vector dst fun lane =>
       let source := select.source lane
       if r.exec[source] then (r.vgpr src)[source] else 0] next
-  | .pk2 op dst a b =>
-    .regs [vector dst fun lane => op.eval (r.vgpr a)[lane] (r.vgpr b)[lane],
-      vector (dst + 1) fun lane => op.eval (r.vgpr (a + 1))[lane] (r.vgpr (b + 1))[lane]] next
-  | .pkFma dst a b c =>
-    .regs [vector dst fun lane => F32.fma (r.vgpr a)[lane] (r.vgpr b)[lane] (r.vgpr c)[lane],
+  | .pk2 target op dst a b =>
+    .regs [vector dst fun lane => op.eval target (r.vgpr a)[lane] (r.vgpr b)[lane],
+      vector (dst + 1) fun lane => op.eval target (r.vgpr (a + 1))[lane] (r.vgpr (b + 1))[lane]] next
+  | .pkFma target dst a b c =>
+    .regs [vector dst fun lane => F32.fma target (r.vgpr a)[lane] (r.vgpr b)[lane] (r.vgpr c)[lane],
       vector (dst + 1) fun lane =>
-        F32.fma (r.vgpr (a + 1))[lane] (r.vgpr (b + 1))[lane] (r.vgpr (c + 1))[lane]] next
+        F32.fma target (r.vgpr (a + 1))[lane] (r.vgpr (b + 1))[lane] (r.vgpr (c + 1))[lane]] next
   | .bufferLoad count dst addr resource offset =>
     match r.buffer? resource with
     | none => .fault
@@ -617,14 +634,22 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
   | .writelane dst src lane =>
     .regs [.v dst (Vector.ofFn fun l => l == Fin.ofNat 64 (r.ssrc lane).toNat)
       (Vector.replicate 64 (r.ssrc src))] next
-  | .fop2 op dst a b =>
-    .regs [vector dst fun lane => op.eval (r.fsrc lane a) (r.fsrc lane b)] next
-  | .fop3 op dst a b c =>
-    .regs [vector dst fun lane => op.eval (r.fsrc lane a) (r.fsrc lane b) (r.fsrc lane c)] next
-  | .addDpp dst a b select =>
+  | .fop1 target op dst a =>
+    .regs [vector dst fun lane => op.eval target (r.fsrc target lane a)] next
+  | .fclamp2 target op dst a b =>
+    .regs [vector dst fun lane =>
+      F32.clamp (op.eval target (r.fsrc target lane a) (r.fsrc target lane b))] next
+  | .fclamp3 target op dst a b c =>
+    .regs [vector dst fun lane => F32.clamp
+      (op.eval target (r.fsrc target lane a) (r.fsrc target lane b) (r.fsrc target lane c))] next
+  | .fop2 target op dst a b =>
+    .regs [vector dst fun lane => op.eval target (r.fsrc target lane a) (r.fsrc target lane b)] next
+  | .fop3 target op dst a b c =>
+    .regs [vector dst fun lane => op.eval target (r.fsrc target lane a) (r.fsrc target lane b) (r.fsrc target lane c)] next
+  | .addDpp target dst a b select =>
     .regs [vector dst fun lane =>
       let source := select.source lane
-      F32.add (if r.exec[source] then (r.vgpr a)[source] else 0) (r.vgpr b)[lane]] next
+      F32.add target (if r.exec[source] then (r.vgpr a)[source] else 0) (r.vgpr b)[lane]] next
   | .vcmp op dst a b =>
     .regs (writeS64 dst (BitVec.ofFnLE fun lane : Fin 64 =>
       r.exec[lane] && op.eval (r.vsrc lane a) (r.vsrc lane b))) next
@@ -647,14 +672,14 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
     .regs (vector dst (fun lane => (sum lane).extractLsb' 0 32) ::
       vector (dst + 1) (fun lane => (sum lane).extractLsb' 32 32) ::
       writeS64 carry (BitVec.ofFnLE fun lane : Fin 64 => r.exec[lane] && (sum lane).msb)) next
-  | .pkSel2 op dst a b =>
-    .regs [vector dst fun lane => op.eval (r.fsrc lane a.low) (r.fsrc lane b.low),
-      vector (dst + 1) fun lane => op.eval (r.fsrc lane a.high) (r.fsrc lane b.high)] next
-  | .pkSelFma dst a b c =>
+  | .pkSel2 target op dst a b =>
+    .regs [vector dst fun lane => op.eval target (r.fsrc target lane a.low) (r.fsrc target lane b.low),
+      vector (dst + 1) fun lane => op.eval target (r.fsrc target lane a.high) (r.fsrc target lane b.high)] next
+  | .pkSelFma target dst a b c =>
     .regs [vector dst fun lane =>
-        F32.fma (r.fsrc lane a.low) (r.fsrc lane b.low) (r.fsrc lane c.low),
+        F32.fma target (r.fsrc target lane a.low) (r.fsrc target lane b.low) (r.fsrc target lane c.low),
       vector (dst + 1) fun lane =>
-        F32.fma (r.fsrc lane a.high) (r.fsrc lane b.high) (r.fsrc lane c.high)] next
+        F32.fma target (r.fsrc target lane a.high) (r.fsrc target lane b.high) (r.fsrc target lane c.high)] next
   | .pkMov dst low high =>
     .regs [vector dst fun lane => r.vsrc lane low, vector (dst + 1) fun lane => r.vsrc lane high] next
   -- The manual does not say how EXEC applies, so only full waves have a meaning. Lanes 0 to 31 of
@@ -670,8 +695,22 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
     let addend : Nat → Lanes Word := match c with
       | .inl first => r.block first shape.outputRegs
       | .inr value => fun _ => Vector.replicate 64 value
-    .regs ((List.range shape.outputRegs).map fun reg => .v (dst + reg) Pending.allLanes
-      (shape.result (device target).dot (r.block a shape.inputRegs) (r.block b shape.inputRegs) addend reg)) next
+    -- The manual says that EXEC is ignored. gfx942 writes nothing without active lanes, and a partial
+    -- mask changes the products, so only full waves have a meaning.
+    if r.full then
+      .regs ((List.range shape.outputRegs).map fun reg => .v (dst + reg) Pending.allLanes
+        (shape.result (device target).dot (r.block a shape.inputRegs) (r.block b shape.inputRegs)
+          addend reg)) next
+    else .fault
+  | .matrix target form dst a b c =>
+    let addend : Nat → Lanes Word := match c with
+      | .inl first => r.block first form.outputRegs
+      | .inr value => fun _ => Vector.replicate 64 value
+    if r.full then
+      .regs ((List.range form.outputRegs).map fun reg => .v (dst + reg) Pending.allLanes
+        (form.result ((device target).matrix form.format) (r.block a form.inputRegs)
+          (r.block b form.inputRegs) addend reg)) next
+    else .fault
   | .bufferStores count src addr resource offset =>
     match r.buffer? resource with
     | none => .fault

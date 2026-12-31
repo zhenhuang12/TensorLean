@@ -15,6 +15,7 @@ import unittest
 import decode_isa
 
 OPCODES = pathlib.Path(__file__).with_name("decode_isa_opcodes.s")
+GFX950_OPCODES = OPCODES.with_name("decode_isa_opcodes_gfx950.s")
 FORMS = pathlib.Path(__file__).with_name("decode_isa_forms.txt")
 LLVM_MC = pathlib.Path(os.environ.get("ROCM_PATH", "/opt/rocm")) / "llvm/bin/llvm-mc"
 NOP = 0xBF800000
@@ -29,10 +30,24 @@ def read_forms():
     return rows
 
 
-def assemble_opcodes():
+def known_targets():
+    """The targets that the installed LLVM assembles. ROCM_PATH selects another one."""
+    if not LLVM_MC.exists():
+        return []
+    processors = subprocess.run(
+        [LLVM_MC, "-triple=amdgcn-amd-amdhsa", "-mcpu=help"],
+        input="", capture_output=True, text=True, check=False,
+    ).stderr  # fmt: skip
+    return [target for target in ("gfx942", "gfx950") if f" {target} " in processors]
+
+
+def assemble_opcodes(target):
+    source = OPCODES.read_text()
+    if target == "gfx950":
+        source += GFX950_OPCODES.read_text()
     assembled = subprocess.run(
-        [LLVM_MC, "-triple=amdgcn-amd-amdhsa", "-mcpu=gfx942", "--show-encoding", OPCODES],
-        capture_output=True, text=True, check=True,
+        [LLVM_MC, "-triple=amdgcn-amd-amdhsa", f"-mcpu={target}", "--show-encoding"],
+        input=source, capture_output=True, text=True, check=True,
     ).stdout  # fmt: skip
     rows = []
     for line in assembled.splitlines():
@@ -42,11 +57,11 @@ def assemble_opcodes():
                 int.from_bytes(octets[k : k + 4], "little")
                 for k in range(0, len(octets), 4)
             ]
-            rows.append(("gfx942", words, match[1]))
+            rows.append((target, words, match[1]))
     return rows
 
 
-def disassemble_gfx942(codes):
+def disassemble(target, codes):
     """Text by code bytes, for the codes LLVM decodes to one instruction of the same encoding."""
 
     def octets(words):
@@ -56,7 +71,7 @@ def disassemble_gfx942(codes):
         " ".join(f"{octet:#04x}" for octet in octets(words)) for words in codes
     )
     output = subprocess.run(
-        [LLVM_MC, "-triple=amdgcn-amd-amdhsa", "-mcpu=gfx942", "--disassemble", "--show-encoding"],
+        [LLVM_MC, "-triple=amdgcn-amd-amdhsa", f"-mcpu={target}", "--disassemble", "--show-encoding"],
         input=lines, capture_output=True, text=True, check=False,
     ).stdout  # fmt: skip
     texts = {}
@@ -92,19 +107,17 @@ class DecodeTests(unittest.TestCase):
 
     @unittest.skipUnless(LLVM_MC.exists(), "needs llvm-mc")
     def test_opcodes(self):
-        """Opcodes outside the captured kernels, assembled by LLVM. Both manuals number them alike."""
-        rows = [
-            (target, words, text)
-            for target in ("gfx942", "gfx950")
-            for _, words, text in assemble_opcodes()
-        ]
+        """Opcodes outside the captured kernels, assembled by LLVM."""
+        rows = [row for target in known_targets() for row in assemble_opcodes(target)]
         lines = decode_isa.decode_cases([(target, words) for target, words, _ in rows])
         for (target, words, text), line in zip(rows, lines, strict=True):
             with self.subTest(target=target, text=text):
                 self.expect(target, words, text, line)
 
     def test_no_bit_is_ignored(self):
-        forms = self.forms + (assemble_opcodes() if LLVM_MC.exists() else [])
+        forms = self.forms + [
+            row for target in known_targets() for row in assemble_opcodes(target)
+        ]
         originals = decode_isa.decode_cases(
             [(target, words) for target, words, _ in forms]
         )
@@ -121,12 +134,17 @@ class DecodeTests(unittest.TestCase):
             self.assertNotEqual(line, originals[row], f"bit {bit} of {forms[row]}")
         if not LLVM_MC.exists():
             self.skipTest("needs llvm-mc for the comparison with LLVM")
+        for known in known_targets():
+            self.compare_changed(known, cases, lines)
+
+    def compare_changed(self, known, cases, lines):
+        """The changed codes that the decoder accepts have the meaning LLVM prints."""
         accepted = [
             (words, line)
             for (target, words), line in zip(cases, lines, strict=True)
-            if target == "gfx942" and not line.startswith("error") and "; " not in line
+            if target == known and not line.startswith("error") and "; " not in line
         ]
-        texts = disassemble_gfx942([words for words, _ in accepted])
+        texts = disassemble(known, [words for words, _ in accepted])
         # LLVM prints a literal that has an inline form with that shorter encoding, and "none" for the
         # waits that wait for nothing.
         missing = [words for words, _ in accepted if tuple(words) not in texts]
@@ -135,7 +153,7 @@ class DecodeTests(unittest.TestCase):
             text = texts.get(tuple(words))
             if text and "expcnt(7)" not in text:
                 with self.subTest(text=text):
-                    self.expect("gfx942", words, text, line)
+                    self.expect(known, words, text, line)
 
     def test_only_gfx950(self):
         names = ("v_bitop3_b32", "v_cvt_pk_bf16_f32", "v_permlane32_swap_b32",
@@ -147,6 +165,12 @@ class DecodeTests(unittest.TestCase):
             with self.subTest(name=name):
                 [line] = decode_isa.decode_cases([("gfx942", [NOP, NOP, *words])])
                 self.assertIn("error: word 2:", line)
+                self.assertIn("does not exist on gfx942", line)
+
+        for opcode in (53, 84, 85):
+            with self.subTest(opcode=opcode):
+                words = [0xD3800008 | opcode << 16, 0x02020900]
+                [line] = decode_isa.decode_cases([("gfx942", [NOP, NOP, *words])])
                 self.assertIn("does not exist on gfx942", line)
 
     def test_rejections(self):
@@ -167,6 +191,7 @@ class DecodeTests(unittest.TestCase):
             "SDWA": [0x2607D8F9, 0x0605051E],
             "VOP3 modifiers": [0xD1FF8000, 0],
             "MFMA broadcast controls": [0xD3E00100, 0x00000000],
+            "constant as a binary16 operand": [0x7E0216F2],
             "encoding of": [0xC4000000, 0],
         }  # fmt: skip
         lines = decode_isa.decode_cases(
