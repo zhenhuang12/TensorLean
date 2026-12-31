@@ -1,9 +1,22 @@
 import AMDGPU.Semantics.Wave
 
 /-!
-Interleaved execution of a grid of workgroups. Every wave issues in program order. Outstanding
-vector memory completes in issue order. Outstanding LDS and scalar memory completes in any order,
-which includes every order the hardware may choose. All waves see one coherent memory.
+Interleaved execution of a grid of workgroups. Every wave issues in program order.
+
+* Outstanding vector memory, loads and stores alike, leaves `VM_CNT` in issue order (CDNA4 ISA,
+  section 4.4). LDS and scalar memory complete in any order. The ISA orders LDS operations of one
+  wave, so this admits more than the hardware does.
+* Completion order is not visibility order. L2 channels have separate request queues and L1 caches
+  are not coherent between compute units (LLVM AMDGPU usage, memory model GFX942). A loaded byte is
+  therefore any value of `Machine.Visible`: the current one, a store that has not completed, or, in
+  global memory, any value the byte held since launch. Each lane and word is loaded independently.
+* The words of one store land in any order, so lanes that store to one address leave any of their
+  values.
+* `s_barrier` waits for no counter. It opens when every wave that has not ended is waiting.
+* `s_endpgm` waits for all counters (CDNA4 ISA, `S_ENDPGM`).
+
+Outside the model: the wait states of `AMDGPU.Semantics.WaitStates`, trap handlers, context
+switches, tgsplit mode, and writes to the same memory by the host or another dispatch.
 -/
 
 namespace AMDGPU
@@ -36,8 +49,30 @@ structure Machine (Group : Type) (waves : Nat) where
   global : Memory
   lds : Group → Memory
   wave : Group → Fin waves → Wave
+  /-- Values that global bytes held earlier in this launch. A cache may still return them. -/
+  stale : Nat → BitVec 8 → Prop := fun _ _ => False
 
-variable {Group : Type} [DecidableEq Group] {waves : Nat}
+/-- The memory an operation accesses. -/
+def Pending.space : Pending → Space
+  | .sload .. => .global
+  | .vload space .. | .store space _ => space
+
+/-- Register writes of a completed load when word `k` of a lane is read from `views k lane`. -/
+def Pending.loaded (views : Nat → Fin 64 → Memory) : Pending → List RegWrite
+  | .sload dst addresses =>
+    addresses.zipIdx.map fun entry => .s (dst + entry.2) ((views entry.2 0).read entry.1)
+  | .vload _ dst mask addresses =>
+    addresses.zipIdx.map fun entry => .v (dst + entry.2) mask
+      (Vector.ofFn fun lane => (entry.1[lane].map (views entry.2 lane).read).getD 0)
+  | .store .. => []
+
+/-- What the memory system chooses when an operation completes. -/
+structure Completion where
+  views : Nat → Fin 64 → Memory
+  /-- The order in which the stored words land. -/
+  order : Space → List (Nat × Word)
+
+variable {Group : Type} {waves : Nat}
 
 namespace Machine
 
@@ -45,17 +80,42 @@ def memory (m : Machine Group waves) (g : Group) : Space → Memory
   | .global => m.global
   | .lds => m.lds g
 
+/-- Values a load of workgroup `g` may return for a byte. -/
+def Visible (m : Machine Group waves) (g : Group) (space : Space) (byte : Nat)
+    (value : BitVec 8) : Prop :=
+  value = m.memory g space byte ∨ (space = .global ∧ m.stale byte value) ∨
+  ∃ h j, (space = .lds → h = g) ∧ ∃ op ∈ (m.wave h j).outstanding, ∃ entry ∈ op.stores space,
+    ∃ k < 4, byte = entry.1 + k ∧ value = wordByte entry.2 k
+
+/-- The completions of `op` that the memory system may choose. -/
+structure Allows (m : Machine Group waves) (g : Group) (op : Pending) (result : Completion) :
+    Prop where
+  views : ∀ k lane byte, m.Visible g op.space byte (result.views k lane byte)
+  order : ∀ space, (result.order space).Perm (op.stores space)
+
+/-- The completion that reads the current memory and stores in lane order. -/
+def coherent (m : Machine Group waves) (g : Group) (op : Pending) : Completion where
+  views _ _ := m.memory g op.space
+  order := op.stores
+
+theorem allows_coherent (m : Machine Group waves) (g : Group) (op : Pending) :
+    m.Allows g op (m.coherent g op) :=
+  ⟨fun _ _ _ => .inl rfl, fun _ => .refl _⟩
+
+variable [DecidableEq Group]
+
 def setWave (m : Machine Group waves) (g : Group) (i : Fin waves) (w : Wave) :
     Machine Group waves :=
   { m with wave := Function.update m.wave g (Function.update (m.wave g) i w) }
 
 /-- Complete `op` of wave `i`, whose remaining state is `rest`. -/
-def complete (m : Machine Group waves) (g : Group) (i : Fin waves) (op : Pending) (rest : Wave) :
-    Machine Group waves :=
+def complete (m : Machine Group waves) (g : Group) (i : Fin waves) (op : Pending) (rest : Wave)
+    (result : Completion) : Machine Group waves :=
   let landed := { m with
-    global := m.global.writes (op.stores .global)
-    lds := Function.update m.lds g ((m.lds g).writes (op.stores .lds)) }
-  landed.setWave g i { rest with regs := rest.regs.setAll (op.regWrites (m.memory g)) }
+    global := m.global.writes (result.order .global)
+    lds := Function.update m.lds g ((m.lds g).writes (result.order .lds))
+    stale := fun byte value => m.stale byte value ∨ value = m.global byte }
+  landed.setWave g i { rest with regs := rest.regs.setAll (op.loaded result.views) }
 
 /-- Issue the current instruction of a wave. -/
 inductive Issue (program : Program) (w : Wave) : Wave → Prop where
@@ -84,15 +144,19 @@ inductive Issue (program : Program) (w : Wave) : Wave → Prop where
 inductive Step (program : Program) (m : Machine Group waves) : Machine Group waves → Prop where
   | issue (g : Group) (i : Fin waves) {w : Wave} (issue : Issue program (m.wave g i) w) :
       Step program m (m.setWave g i w)
-  | completeVm (g : Group) (i : Fin waves) {op rest} (head : (m.wave g i).vm = op :: rest) :
-      Step program m (m.complete g i op { m.wave g i with vm := rest })
-  | completeLgkm (g : Group) (i : Fin waves) {before op after}
-      (member : (m.wave g i).lgkm = before ++ op :: after) :
-      Step program m (m.complete g i op { m.wave g i with lgkm := before ++ after })
-  /-- A barrier opens when every wave of the workgroup has reached it. -/
-  | release (g : Group) (arrived : ∀ i, (m.wave g i).status = .barrier) :
+  | completeVm (g : Group) (i : Fin waves) {op rest result} (head : (m.wave g i).vm = op :: rest)
+      (allowed : m.Allows g op result) :
+      Step program m (m.complete g i op { m.wave g i with vm := rest } result)
+  | completeLgkm (g : Group) (i : Fin waves) {before op after result}
+      (member : (m.wave g i).lgkm = before ++ op :: after) (allowed : m.Allows g op result) :
+      Step program m (m.complete g i op { m.wave g i with lgkm := before ++ after } result)
+  /-- A barrier opens when every wave of the workgroup that has not ended has reached it. -/
+  | release (g : Group) (waiting : ∃ i, (m.wave g i).status = .barrier)
+      (arrived : ∀ i, (m.wave g i).status ≠ .running) :
       Step program m { m with
-        wave := Function.update m.wave g fun i => { m.wave g i with status := .running } }
+        wave := Function.update m.wave g fun i =>
+          if (m.wave g i).status = .barrier then { m.wave g i with status := .running }
+          else m.wave g i }
 
 inductive Reachable (program : Program) (start : Machine Group waves) :
     Machine Group waves → Prop where
