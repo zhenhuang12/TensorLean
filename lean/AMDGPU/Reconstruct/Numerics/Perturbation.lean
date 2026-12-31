@@ -179,11 +179,11 @@ theorem exponential_error_expected : ExponentialErrorExpected :=
   ⟨abs_exp_sub_one_le_exp_abs_sub_one, abs_exp2_sub_exp2_le⟩
 
 theorem register_operand_error_expected : RegisterOperandErrorExpected := by
-  intro a b c x y z x' y' z' ea eb ec ha hb hc xNear yNear zNear
+  intro target a b c x y z x' y' z' ea eb ec ha hb hc xNear yNear zNear
   have unitNonneg : 0 ≤ unit32 := by unfold unit32; positivity
   have eaNonneg := (abs_nonneg _).trans xNear
   have ebNonneg := (abs_nonneg _).trans yNear
-  obtain ⟨sum, product, fused⟩ := operation_error_expected a b c x' y' z' ha hb hc
+  obtain ⟨sum, product, fused⟩ := operation_error_expected target a b c x' y' z' ha hb hc
   have productNear : |x' * y' - x * y| ≤ |y| * ea + |x| * eb + ea * eb :=
     (abs_mul_sub_mul_le x y x' y').trans (by gcongr)
   refine ⟨fun fits => ?_, fun fits => ?_, fun fits => ?_⟩

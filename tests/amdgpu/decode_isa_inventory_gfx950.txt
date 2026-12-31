@@ -1,0 +1,208 @@
+     2 buffer_load_dword v, v, s[4], const offen
+     1 buffer_load_dwordx4 a[4], v, s[4], const offen
+    75 buffer_load_dwordx4 v[4], v, s[4], const offen
+     3 buffer_store_dword v, v, s[4], const offen
+    20 buffer_store_dwordx4 v[4], v, s[4], const offen
+     8 ds_read2_b64 v[4], v offset0:N offset1:N
+     8 ds_read2_b64 v[4], v offset1:N
+    32 ds_read_b128 a[4], v
+     4 ds_read_b128 a[4], v offset:N
+    56 ds_read_b128 v[4], v
+    44 ds_read_b128 v[4], v offset:N
+     3 ds_read_b32 v, v
+     2 ds_read_b64_tr_b16 a[2], v
+     6 ds_read_b64_tr_b16 a[2], v offset:N
+     7 ds_read_b64_tr_b16 v[2], v
+    89 ds_read_b64_tr_b16 v[2], v offset:N
+     8 ds_write2st64_b64 v, v[2], v[2] offset0:N offset1:N
+     4 ds_write2st64_b64 v, v[2], v[2] offset1:N
+     1 ds_write_b128 v, a[4] offset:N
+    13 ds_write_b128 v, v[4]
+    34 ds_write_b128 v, v[4] offset:N
+    12 ds_write_b16 v, v
+    36 ds_write_b16 v, v offset:N
+    48 ds_write_b16_d16_hi v, v offset:N
+     2 ds_write_b32 v, v
+    17 ds_write_b64 v, v[2]
+     7 s_add_i32 s, s, const
+    38 s_add_i32 s, s, s
+     1 s_addk_i32 s, const
+    34 s_and_b32 s, s, const
+     4 s_and_b64 s[2], vcc, s[2]
+     1 s_and_b64 vcc, exec, s[2]
+     1 s_and_b64 vcc, s[2], vcc
+     1 s_and_b64 vcc, vcc, s[2]
+     2 s_andn2_b64 vcc, exec, s[2]
+     8 s_ashr_i32 s, s, const
+    39 s_barrier
+     2 s_bitcmp0_b32 s, const
+     6 s_branch const
+     1 s_cbranch_execz const
+     2 s_cbranch_scc0 const
+     5 s_cbranch_scc1 const
+     3 s_cbranch_vccnz const
+     2 s_cmp_eq_u32 s, const
+     3 s_cmp_ge_i32 s, s
+     2 s_cmp_gt_i32 s, const
+     2 s_cmp_lg_u32 s, s
+     3 s_cmp_lt_i32 s, const
+     1 s_cselect_b32 s, const, const
+     2 s_cselect_b32 s, s, const
+     2 s_cselect_b32 s, s, s
+     3 s_cselect_b64 s[2], const, const
+     1 s_cselect_b64 vcc, const, const
+     4 s_endpgm
+     8 s_load_dword s, s[2], const
+    12 s_load_dwordx2 s[2], s[2], const
+     9 s_load_dwordx4 s[4], s[2], const
+     5 s_load_dwordx8 s[8], s[2], const
+    15 s_lshl_b32 s, s, const
+    12 s_lshr_b32 s, s, const
+    33 s_mov_b32 s, const
+    35 s_mov_b32 s, s
+     4 s_mov_b64 s[2], const
+    11 s_mov_b64 s[2], s[2]
+    47 s_movk_i32 s, const
+    57 s_mul_i32 s, s, s
+   963 s_nop 0
+     6 s_nop 1
+     3 s_nop 10
+     1 s_nop 11
+     1 s_nop 3
+     1 s_nop 5
+     2 s_nop 9
+     1 s_or_b64 vcc, s[2], vcc
+     1 s_sub_i32 s, const, s
+     2 s_sub_i32 s, s, s
+    80 s_waitcnt lgkmcnt(0)
+    31 s_waitcnt lgkmcnt(1)
+     1 s_waitcnt lgkmcnt(12)
+     1 s_waitcnt lgkmcnt(13)
+     2 s_waitcnt lgkmcnt(2)
+     5 s_waitcnt lgkmcnt(3)
+     4 s_waitcnt lgkmcnt(5)
+     2 s_waitcnt lgkmcnt(6)
+     1 s_waitcnt lgkmcnt(7)
+    14 s_waitcnt vmcnt(0)
+    12 s_waitcnt vmcnt(1)
+     1 s_waitcnt vmcnt(10)
+     1 s_waitcnt vmcnt(11)
+     1 s_waitcnt vmcnt(12)
+     1 s_waitcnt vmcnt(13)
+     1 s_waitcnt vmcnt(14)
+     1 s_waitcnt vmcnt(15)
+    13 s_waitcnt vmcnt(2)
+    11 s_waitcnt vmcnt(3)
+     4 s_waitcnt vmcnt(4)
+     2 s_waitcnt vmcnt(5)
+     3 s_waitcnt vmcnt(6)
+     2 s_waitcnt vmcnt(7)
+     1 s_waitcnt vmcnt(8)
+     1 s_waitcnt vmcnt(9)
+     2 v_accvgpr_read_b32 v, a
+     2 v_accvgpr_write_b32 a, v
+     1 v_add3_u32 v, const, v, v
+     8 v_add3_u32 v, v, v, s
+     3 v_add_f32_e32 v, v, v
+    16 v_add_f32_e64 v, v, -v
+    40 v_add_f32_e64 v, v, v
+     3 v_add_lshl_u32 v, s, v, const
+    13 v_add_lshl_u32 v, v, s, const
+    45 v_add_lshl_u32 v, v, v, const
+   116 v_add_u32_e32 v, const, v
+    39 v_add_u32_e32 v, s, v
+     3 v_add_u32_e32 v, v, v
+    46 v_and_b32_e32 v, const, v
+     1 v_and_or_b32 v, v, const, s
+     6 v_and_or_b32 v, v, s, v
+     5 v_bfe_i32 v, v, const, const
+    10 v_bfrev_b32_e32 v, const
+    19 v_bitop3_b32 v, s, v, v bitop3:N
+     8 v_bitop3_b32 v, v, const, v bitop3:N
+    38 v_bitop3_b32 v, v, s, v bitop3:N
+     1 v_bitop3_b32 v, v, v, const bitop3:N
+     5 v_bitop3_b32 v, v, v, s bitop3:N
+     4 v_bitop3_b32 v, v, v, v bitop3:N
+     2 v_cmp_eq_f32_e64 s[2], s, v
+     1 v_cmp_eq_u32_e32 vcc, const, v
+     1 v_cmp_eq_u32_e64 s[2], const, v
+     1 v_cmp_gt_f32_e32 vcc, s, v
+    12 v_cmp_gt_i32_e32 vcc, s, v
+    21 v_cmp_gt_i32_e64 s[2], s, v
+    32 v_cmp_neq_f32_e64 s[2], s, v
+     1 v_cndmask_b32_e32 v, const, v, vcc
+    45 v_cndmask_b32_e32 v, v, v, vcc
+     1 v_cndmask_b32_e64 v, const, const, vcc
+    32 v_cndmask_b32_e64 v, const, v, s[2]
+     2 v_cndmask_b32_e64 v, v, const, s[2]
+     2 v_cndmask_b32_e64 v, v, const, vcc
+   170 v_cndmask_b32_e64 v, v, v, s[2]
+   160 v_cvt_pk_bf16_f32 v, v, v
+     1 v_div_fixup_f32 v, v, v, const
+     1 v_div_fmas_f32 v, v, v, v
+     1 v_div_scale_f32 v, s[2], v, v, const
+     1 v_div_scale_f32 v, vcc, const, v, const
+   129 v_exp_f32_e32 v, v
+     1 v_fma_f32 v, -v, v, const
+     2 v_fma_f32 v, -v, v, v
+    10 v_fma_f32 v, s, v, -v
+     8 v_fma_f32 v, v, s, -v
+     1 v_fmac_f32_e32 v, const, v
+     2 v_fmac_f32_e32 v, v, v
+     1 v_ldexp_f32 v, v, v
+     1 v_log_f32_e32 v, v
+     1 v_lshl_add_u32 v, v, const, const
+     2 v_lshl_add_u32 v, v, const, s
+     1 v_lshl_or_b32 v, s, const, v
+     1 v_lshl_or_b32 v, v, const, v
+    72 v_lshlrev_b32_e32 v, const, v
+    16 v_lshrrev_b32_e32 v, const, v
+    16 v_mad_u64_u32 v[2], s[2], v, s, v[2]
+     1 v_max3_f32 v, v, v, s
+    31 v_max3_f32 v, v, v, v
+     1 v_max_f32_e32 v, v, v
+     2 v_mfma_f32_32x32x16_bf16 v[16], a[4], a[4], const
+    14 v_mfma_f32_32x32x16_bf16 v[16], a[4], a[4], v[16]
+     6 v_mfma_f32_32x32x16_bf16 v[16], a[4], v[4], v[16]
+    20 v_mfma_f32_32x32x16_bf16 v[16], v[4], a[4], v[16]
+    10 v_mfma_f32_32x32x16_bf16 v[16], v[4], v[4], const
+   100 v_mfma_f32_32x32x16_bf16 v[16], v[4], v[4], v[16]
+     2 v_mov_b32_dpp v, v quad_perm:[1,const,const,2] row_mask:0xf bank_mask:0xf bound_ctrl:1
+     2 v_mov_b32_dpp v, v quad_perm:[2,const,const,1] row_mask:0xf bank_mask:0xf bound_ctrl:1
+     2 v_mov_b32_dpp v, v quad_perm:[3,const,const,0] row_mask:0xf bank_mask:0xf bound_ctrl:1
+     2 v_mov_b32_dpp v, v row_half_mirror row_mask:0xf bank_mask:0xf bound_ctrl:1
+     2 v_mov_b32_dpp v, v row_ror:8 row_mask:0xf bank_mask:0xf bound_ctrl:1
+    84 v_mov_b32_e32 v, const
+     2 v_mov_b32_e32 v, s
+   146 v_mov_b32_e32 v, v
+    75 v_mul_f32_e32 v, const, v
+     1 v_mul_f32_e32 v, v, v
+    14 v_mul_f32_e64 v, v, s
+    12 v_mul_f32_e64 v, v, v
+    48 v_mul_lo_u32 v, v, s
+     1 v_or3_b32 v, v, v, s
+     2 v_or3_b32 v, v, v, v
+    23 v_or_b32_e32 v, const, v
+    42 v_or_b32_e32 v, s, v
+     9 v_or_b32_e32 v, v, v
+    96 v_perm_b32 v, v, v, s
+    42 v_permlane32_swap_b32_e32 v, v
+    18 v_pk_add_f32 v[2], v[2], v[2]
+    24 v_pk_add_f32 v[2], v[2], v[2] neg_lo:[0,1] neg_hi:[0,1]
+    27 v_pk_fma_f32 v[2], s[2], v[2], v[2] op_sel_hi:[0,const,1] neg_lo:[0,const,1] neg_hi:[0,const,1]
+     4 v_pk_fma_f32 v[2], v[2], v[2], v[2]
+    12 v_pk_mov_b32 v[2], v[2], v[2] op_sel:[1,0]
+    32 v_pk_mul_f32 v[2], s[2], v[2]
+    53 v_pk_mul_f32 v[2], v[2], s[2] op_sel_hi:[1,0]
+    30 v_pk_mul_f32 v[2], v[2], v[2]
+    32 v_pk_mul_f32 v[2], v[2], v[2] op_sel_hi:[0,1]
+     1 v_rcp_f32_e32 v, v
+     3 v_readfirstlane_b32 s, v
+    16 v_readlane_b32 s, v, const
+     1 v_sub_f32_e32 v, const, v
+    57 v_sub_f32_e32 v, v, v
+    16 v_writelane_b32 v, s, const
+     9 v_xad_u32 v, v, const, const
+     2 v_xad_u32 v, v, v, const
+    20 v_xor_b32_e32 v, const, v
+     7 v_xor_b32_e32 v, v, v

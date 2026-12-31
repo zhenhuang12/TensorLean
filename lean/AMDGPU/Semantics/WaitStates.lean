@@ -9,16 +9,32 @@ and the check must hold before the model applies.
 
 namespace AMDGPU.Instr
 
-def isMfma : Instr → Bool
-  | .mfma .. => true
-  | _ => false
+/-- A matrix product as the dependency tables see it. `single` marks binary32 factors, which the tables
+call SGEMM. The other formats are XDL. -/
+structure MatrixUse where
+  single : Bool
+  passes : Nat
+  dst : VReg
+  outputs : Nat
+  factors : List VReg
+  addend : VReg ⊕ Word
+
+def matrix? : Instr → Option MatrixUse
+  | .mfma _ shape dst a b c =>
+    some ⟨false, shape.passes, dst, shape.outputRegs,
+      block a shape.inputRegs ++ block b shape.inputRegs, c⟩
+  | .matrix _ form dst a b c =>
+    some ⟨form.format = .f32, form.passes, dst, form.outputRegs,
+      block a form.inputRegs ++ block b form.inputRegs, c⟩
+  | _ => none
 
 /-- Vector ALU instructions, which include lane moves and matrix products. -/
 def isValu : Instr → Bool
   | .readfirstlane .. | .readlane .. | .writelane .. | .vop1 .. | .vop2 .. | .vop3 .. | .fop2 ..
-  | .fop3 .. | .vcmpGtI32 .. | .vcmp .. | .vcndmask .. | .movDpp .. | .addDpp .. | .pk2 ..
+  | .fop1 .. | .fclamp2 .. | .fclamp3 .. | .fop3 .. | .vcmpGtI32 .. | .vcmp .. | .vcndmask .. | .movDpp .. | .addDpp .. | .pk2 ..
   | .pkFma .. | .pkSel2 .. | .pkSelFma .. | .pkMov .. | .approx .. | .divScale .. | .divFmas ..
-  | .divFixup .. | .madU64 .. | .permlane32Swap .. | .mfma .. => true
+  | .divFixup .. | .madU64 .. | .madI64 .. | .mbcnt .. | .addCarry .. | .shift64 ..
+  | .permlane32Swap .. | .mfma .. | .matrix .. => true
   | _ => false
 
 def isTrans : Instr → Bool
@@ -29,10 +45,11 @@ def meets (a b : List Nat) : Bool := a.any (b.contains ·)
 
 def when (condition : Bool) (states : Nat) : Nat := if condition then states else 0
 
-/-- Vector registers a buffer store of more than 64 bits reads as data. The rule exempts stores with
-an SGPR offset, which the decoder rejects. -/
+/-- Vector registers a buffer, global, flat or scratch store of more than 64 bits reads as data. The rule
+exempts buffer stores with an SGPR offset, which the decoder rejects. -/
 def wideStoreData : Instr → List VReg
-  | .bufferStores count src _ _ _ => if 3 ≤ count then block src count else []
+  | .bufferStores count src _ _ _ | .store count src _ | .scratchStore count src _ =>
+    if 3 ≤ count then block src count else []
   | _ => []
 
 /-- Table 11. Its rule for SDWA and OP_SEL covers results whose bit position changes. The decoder only
@@ -50,7 +67,8 @@ def scalarRules (first second : Instr) : Nat :=
       max (when (vgprs.contains src) 1) (when (meets sgprs (ssrcRegs lane)) 4)
     | .writelane _ _ lane => when (meets sgprs (ssrcRegs lane)) 4
     | .divFmas .. => when (meets sgprs vcc) 4
-    | .bufferLoad .. | .bufferStore .. | .bufferStores .. => when (meets sgprs second.soperands) 5
+    | .bufferLoad .. | .bufferStore .. | .bufferStores .. | .load .. | .store .. | .narrowLoad ..
+    | .narrowStore .. | .atomic .. => when (meets sgprs second.soperands) 5
     | .permlane32Swap .. => when (meets vgprs second.vreads) 2
     | _ => 0
   let constant := when (second.isValu && meets sgprs second.soperands) 2
@@ -58,57 +76,68 @@ def scalarRules (first second : Instr) : Nat :=
   let storeData := when (meets first.wideStoreData second.vwrites) (if second.isValu then 2 else 1)
   [bySecond, constant, trans, storeData].foldl max 0
 
-/-- States before another instruction may use the result of a BF16 product of `passes` passes.
-CDNA4 needs one more than CDNA3 from 4 passes on. No product here has 2 passes. -/
-def mfmaResultStates (target : Target) (passes : Nat) : Nat :=
-  match target with
-  | .gfx942 => passes + 3
-  | .gfx950 => passes + 4
+/-- States before another instruction may use a result. -/
+def matrixResultStates (target : Target) (first : MatrixUse) : Nat :=
+  if first.single then first.passes + 2
+  else match target with
+    | .gfx942 => first.passes + 3
+    | .gfx950 => first.passes + 4
 
 /-- States before another product may add to a result it overlaps without matching it. -/
-def mfmaAddendStates (target : Target) (passes : Nat) : Nat :=
-  match target with
-  | .gfx942 => passes + 1
-  | .gfx950 => passes + 2
+def matrixAddendStates (target : Target) (first second : MatrixUse) : Nat :=
+  match first.single, second.single, target with
+  | true, false, .gfx950 => 0
+  | true, _, _ => first.passes
+  | false, _, .gfx942 => first.passes + 1
+  | false, _, .gfx950 => first.passes + 2
 
-/-- The matrix table. It gives no rule for a product that overwrites the result of another one. That is
-taken to be safe when the second has at least as many passes, since it then finishes later. -/
+/-- The matrix tables for products of at least 4 passes. They give no rule for a product that overwrites
+the result of another one. That is taken to be safe when the second has at least as many passes, since
+it then finishes later. -/
 def matrixRules (target : Target) (first second : Instr) : Nat :=
-  match first with
-  | .mfma _ shape dst _ _ c =>
-    let result := block dst shape.outputRegs
-    let passes := shape.passes
-    match second with
-    | .mfma _ shape' dst' a b c' =>
+  match first.matrix? with
+  | some product =>
+    let result := block product.dst product.outputs
+    match second.matrix? with
+    | some next =>
       -- Accumulating into the same registers with as many passes needs no wait.
-      let same := c' == .inl dst && shape'.outputRegs == shape.outputRegs && shape'.passes == passes
-      let factors := meets result (block a shape'.inputRegs ++ block b shape'.inputRegs)
-      let addend := meets result (addendRegs shape' c') && !same
-      let overwrites := meets result (block dst' shape'.outputRegs) && decide (shape'.passes < passes)
-      max (when (factors || overwrites) (mfmaResultStates target passes))
-        (when addend (mfmaAddendStates target passes))
-    | _ =>
+      let same := next.addend == .inl product.dst && next.outputs == product.outputs
+        && next.passes == product.passes && next.single == product.single
+      let addend := meets result (addendBlock next.outputs next.addend) && !same
+      let overwrites := meets result (block next.dst next.outputs)
+        && decide (next.passes < product.passes)
+      max (when (meets result next.factors || overwrites) (matrixResultStates target product))
+        (when addend (matrixAddendStates target product next))
+    | none =>
       let uses := meets result (if second.isValu then second.vregs else second.vreads)
-      let overwritesAddend := second.isValu && meets (addendRegs shape c) second.vwrites
-      max (when uses (mfmaResultStates target passes)) (when overwritesAddend (passes - 1))
-  | _ => when (first.isValu && second.isMfma && meets first.vwrites second.vreads) 2
+      let overwritesAddend := second.isValu
+        && meets (addendBlock product.outputs product.addend) second.vwrites
+      max (when uses (matrixResultStates target product)) (when overwritesAddend (product.passes - 1))
+  | none =>
+    when (first.isValu && second.matrix?.isSome && meets first.vwrites second.vreads) 2
 
 /-- Wait states required between two instructions. -/
 def requiredStates (target : Target) (first second : Instr) : Nat :=
   max (first.scalarRules second) (matrixRules target first second)
 
-/-- The largest requirement, for 8 passes on gfx950. -/
-def maxStates : Nat := 12
+/-- The largest requirement, for binary32 products of 16 passes. -/
+def maxStates : Nat := 18
 
 theorem requiredStates_le (target : Target) (first second : Instr) :
     requiredStates target first second ≤ maxStates := by
   have choose : ∀ condition states, when condition states ≤ states := by
     intro condition states; unfold when; split <;> omega
-  have passes : ∀ shape : MfmaShape, shape.passes ≤ 8 := by rintro (_ | _ | _) <;> decide
-  have result : ∀ shape : MfmaShape, mfmaResultStates target shape.passes ≤ 12 := by
-    intro shape; have := passes shape; cases target <;> simp only [mfmaResultStates] <;> omega
-  have addend : ∀ shape : MfmaShape, mfmaAddendStates target shape.passes ≤ 12 := by
-    intro shape; have := passes shape; cases target <;> simp only [mfmaAddendStates] <;> omega
+  have passes : ∀ (instr : Instr) use, instr.matrix? = some use →
+      use.passes ≤ if use.single then 16 else 8 := by
+    intro instr use found
+    cases instr <;> simp only [matrix?, reduceCtorEq, Option.some.injEq] at found
+    · rename_i shape _ _ _ _
+      subst found
+      cases shape <;> simp [MfmaShape.passes]
+    · rename_i form _ _ _ _
+      subst found
+      rcases form with ⟨format, large, deep⟩
+      cases format <;> cases large <;> simp [MatrixForm.passes]
   refine Nat.max_le.mpr ⟨?_, ?_⟩
   · simp only [scalarRules, List.foldl_cons, List.foldl_nil, Nat.max_le, maxStates]
     refine ⟨⟨⟨⟨by omega, ?_⟩, (choose _ _).trans (by omega)⟩, (choose _ _).trans (by omega)⟩,
@@ -120,13 +149,22 @@ theorem requiredStates_le (target : Target) (first second : Instr) :
       | omega
   · unfold matrixRules
     split
-    · rename_i shape _ _ _ _
-      have := passes shape
+    · rename_i product found
+      have bound := passes first product found
+      have result : matrixResultStates target product ≤ 18 := by
+        unfold matrixResultStates
+        cases target <;> cases single : product.single <;> simp_all <;> omega
       dsimp only
       split
-      · exact Nat.max_le.mpr ⟨(choose _ _).trans (result _), (choose _ _).trans (addend _)⟩
-      · exact Nat.max_le.mpr
-          ⟨(choose _ _).trans (result _), (choose _ _).trans (by simp only [maxStates]; omega)⟩
+      · rename_i next _
+        have addend : matrixAddendStates target product next ≤ 18 := by
+          unfold matrixAddendStates
+          split <;> simp_all <;> omega
+        exact Nat.max_le.mpr ⟨(choose _ _).trans result, (choose _ _).trans addend⟩
+      · refine Nat.max_le.mpr ⟨(choose _ _).trans result, (choose _ _).trans ?_⟩
+        have : product.passes ≤ 16 := by split at bound <;> omega
+        simp only [maxStates]
+        omega
     · exact (choose _ _).trans (by simp only [maxStates]; omega)
 
 /-- Wait states an instruction provides to a later one. -/
@@ -148,8 +186,8 @@ def wellSpaced (target : Target) : List Instr → Bool
   | first :: rest => spacedAfter target first 0 rest && wellSpaced target rest
 
 /-- A missing `s_nop` before a DPP read is reported. -/
-example : wellSpaced .gfx950 [.pk2 .add 2 2 4, .movDpp 4 2 .rowHalfMirror] = false := rfl
-example : wellSpaced .gfx950 [.pk2 .add 2 2 4, .nop 2, .movDpp 4 2 .rowHalfMirror] = true := rfl
+example : wellSpaced .gfx950 [.pk2 .gfx950 .add 2 2 4, .movDpp 4 2 .rowHalfMirror] = false := rfl
+example : wellSpaced .gfx950 [.pk2 .gfx950 .add 2 2 4, .nop 2, .movDpp 4 2 .rowHalfMirror] = true := rfl
 
 /-- The same distance after a matrix product suffices on gfx942 but not on gfx950. -/
 example :
@@ -239,8 +277,8 @@ theorem effect_successor {instr : Instr} {r : Regs} {next pc : Nat} {writes}
     (h : instr.effect r next = .regs writes pc) : pc ∈ instr.successors next := by
   cases instr
   all_goals
-    simp only [Instr.effect] at h
-    try split at h
+    simp only [Instr.effect, Location.issue] at h
+    repeat' split at h
   all_goals
     first
     | simp only [reduceCtorEq] at h

@@ -124,8 +124,8 @@ def HalvesExpected : Prop :=
     (pkSubU16 a b).extractLsb' 16 16 = a.extractLsb' 16 16 - b.extractLsb' 16 16
 
 /-- `min.f32` without subnormal flushing. A NaN gives way to a number, -0 is below +0, and otherwise
-the result is an operand that no operand is below. In IEEE mode a signaling NaN gives a NaN, which
-differs from PTX. -/
+the result is an operand that no operand is below. In IEEE mode a signaling NaN gives a NaN, whose
+bits are not specified. PTX has no such case. -/
 def MinFloatExpected : Prop :=
   (∀ b : Word, isNaN b = false → ∀ a : Word, isNaN a = true →
     minF32 false a b = b ∧ minF32 false b a = b) ∧
@@ -134,6 +134,6 @@ def MinFloatExpected : Prop :=
     (minF32 ieee a b = a ∨ minF32 ieee a b = b) ∧
     Value.less (F32.decode a) (F32.decode (minF32 ieee a b)) = false ∧
     Value.less (F32.decode b) (F32.decode (minF32 ieee a b)) = false) ∧
-  minF32 true 0x7f800001 0 = 0x7fc00001
+  ∀ a b : Word, isSignalingNaN a = true ∨ isSignalingNaN b = true → isNaN (minF32 true a b) = true
 
 end AMDGPU.Lowering.Ops

@@ -64,14 +64,14 @@ def ExponentialErrorExpected : Prop :=
 
 /-- The operations on registers that approximate `x`, `y` and `z` within `ea`, `eb` and `ec`. -/
 def RegisterOperandErrorExpected : Prop :=
-  ∀ (a b c : Word) (x y z x' y' z' ea eb ec : ℚ),
+  ∀ (target : Target) (a b c : Word) (x y z x' y' z' ea eb ec : ℚ),
     F32.number? a = some x' → F32.number? b = some y' → F32.number? c = some z' →
     |x' - x| ≤ ea → |y' - y| ≤ eb → |z' - z| ≤ ec →
-    (F32.NoOverflow (x' + y') → ∃ r, F32.number? (F32.add a b) = some r ∧
+    (F32.NoOverflow (x' + y') → ∃ r, F32.number? (F32.add target a b) = some r ∧
       |r - (x + y)| ≤ unit32 * |x + y| + (1 + unit32) * (ea + eb)) ∧
-    (F32.NoOverflow (x' * y') → ∃ r, F32.number? (F32.mul a b) = some r ∧
+    (F32.NoOverflow (x' * y') → ∃ r, F32.number? (F32.mul target a b) = some r ∧
       |r - x * y| ≤ unit32 * |x * y| + (1 + unit32) * (|y| * ea + |x| * eb + ea * eb) + eta32) ∧
-    (F32.NoOverflow (x' * y' + z') → ∃ r, F32.number? (F32.fma a b c) = some r ∧
+    (F32.NoOverflow (x' * y' + z') → ∃ r, F32.number? (F32.fma target a b c) = some r ∧
       |r - (x * y + z)| ≤ unit32 * |x * y + z| +
         (1 + unit32) * (|y| * ea + |x| * eb + ea * eb + ec) + eta32)
 

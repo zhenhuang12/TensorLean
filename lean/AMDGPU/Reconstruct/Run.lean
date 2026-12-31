@@ -22,6 +22,14 @@ theorem Moves.unique {x y z : Point} (first : P.Moves program access g i x y)
 theorem next_unique_expected : NextUniqueExpected :=
   fun _ _ _ _ _ _ _ _ _ _ first second => first.moves.unique second.moves
 
+theorem conditional_expected : ConditionalExpected := by
+  intro Group waves P program access g i x y cond offset size active fetch clear taken falls
+  have step := Next.regs (P := P) (access := access) (g := g) (i := i) active fetch clear
+    (writes := []) rfl
+  cases holds : cond.eval x.regs with
+  | true => exact .head (by simpa [holds, Regs.setAll] using step) (taken holds)
+  | false => exact .head (by simpa [holds, Regs.setAll] using step) (falls holds)
+
 theorem loop_expected : LoopExpected := by
   intro Group waves P program access g i invariant exit measure body
   have : ∀ bound x, measure x < bound → invariant x →
@@ -118,13 +126,16 @@ theorem exists_valid : ∃ path, P.Valid program access start path := by
   refine { waves_start := fun g i => ?_, points_start := fun g i => ?_
            global_start := V.global_start, lds_start := V.lds_start, next := steps
            finished := finished, barriers := fun g i => ?_, stale_start := V.stale_start
-           global_covered := fun byte => ?_, lds_covered := fun g k small byte => ?_ }
+           sums_apart := fun g i => ?_, sums := fun word kind aligned sum => ?_
+           global_covered := fun byte plain => ?_, lds_covered := fun g k small byte => ?_ }
   · dsimp only; rw [first]; exact V.launched g i
   · dsimp only
     have := V.first g i
     rw [first, this]
   · dsimp only; rw [last, (V.finished g i).2]; exact Finset.le_sup (Finset.mem_univ i)
-  · refine (V.global_covered byte).imp_right ?_
+  · dsimp only; rw [last]; exact V.sums_apart g i
+  · dsimp only; simp only [last]; exact V.sums word kind aligned sum
+  · refine (V.global_covered byte plain).imp_right ?_
     rintro ⟨g, i, k, bound, op, member, stored⟩
     refine ⟨g, i, op, ?_, stored⟩
     dsimp only
