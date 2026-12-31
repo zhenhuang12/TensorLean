@@ -574,4 +574,93 @@ theorem readDelta_sound (rows : Rows s l g) (small : s.afterH < 100) {masked : M
     · cases h
   · cases h
 
+/-! ### The same for the call of AITER -/
+
+/-- The shape describes the call, and the kernarg segment holds the call's arguments. -/
+structure Describes (s : Shape) (l : Launch) (g : Ids) : Prop where
+  batch : g.batch < l.call.batch
+  head : g.head < l.call.heads
+  varlen : s.varlen = l.call.packed.isSome
+  out : word l 6 = BitVec.ofInt 32 l.call.arguments.outStrides.batch ∧
+    word l 7 = BitVec.ofInt 32 l.call.arguments.outStrides.head ∧
+    word l 8 = BitVec.ofInt 32 l.call.arguments.outStrides.query
+  dOut : word l 9 = BitVec.ofInt 32 l.call.arguments.dOutStrides.batch ∧
+    word l 10 = BitVec.ofInt 32 l.call.arguments.dOutStrides.head ∧
+    word l 11 = BitVec.ofInt 32 l.call.arguments.dOutStrides.query
+  delta : given (l := l) s.oneB 12 = BitVec.ofInt 32 l.call.arguments.deltaBatch ∧
+    given (l := l) s.oneH s.afterB = BitVec.ofInt 32 l.call.arguments.deltaHead
+  longest : s.varlen = false → given (l := l) s.oneLongest s.longest = BitVec.ofInt 32 l.call.longest
+  offsets : ∀ packed ∈ l.call.packed,
+    (pair (word l s.offsets) (word l (s.offsets + 1))).toNat = packed.2.address
+
+variable (d : Describes s l g)
+include d
+
+theorem startWord_offset : s.startWord (l := l) (g := g) = BitVec.ofInt 32 (l.offset g.batch) := by
+  unfold startWord Launch.offset
+  rw [d.varlen]
+  cases packed : l.call.packed with
+  | none => rfl
+  | some value =>
+    rw [if_pos (by rfl)]
+    change l.memory.read (s.rows l g + 4 * 0) = _
+    unfold rows
+    rw [d.offsets value (by rw [packed]; rfl)]
+    exact (BitVec.ofInt_toInt).symm
+
+theorem inputIndex_launch (strides : Select.Strides) {first : Nat}
+    (held : word l first = BitVec.ofInt 32 strides.batch ∧
+      word l (first + 1) = BitVec.ofInt 32 strides.head ∧
+      word l (first + 2) = BitVec.ofInt 32 strides.query) (m k : Nat) :
+    s.inputIndex l g first m k =
+      BitVec.ofInt 32 (l.index strides (rowOf (s := s) (g := g) m) + k) := by
+  unfold inputIndex Launch.index rowOf
+  rw [startWord_offset d, held.1, held.2.1, held.2.2]
+  simp only [← BitVec.ofInt_natCast, ← BitVec.ofInt_add, ← BitVec.ofInt_mul]
+
+theorem deltaIndex_launch (m : Nat) :
+    s.deltaIndex l g m = BitVec.ofInt 32 (l.deltaIndex (rowOf (s := s) (g := g) m)) := by
+  unfold deltaIndex Launch.deltaIndex rowOf
+  rw [startWord_offset d, d.delta.1, d.delta.2]
+  simp only [← BitVec.ofInt_natCast, ← BitVec.ofInt_add, ← BitVec.ofInt_mul]
+  congr 1
+  push_cast
+  ring
+
+/-- The mask is that of the source, if the lengths fit 32 bits. -/
+theorem active_launch {m : Nat} (numbered : g.x * s.preBlock + m < 2 ^ 31)
+    (fits : 0 ≤ l.length g.batch ∧ l.length g.batch < 2 ^ 31) :
+    Active s l g m ↔ l.Active (rowOf (s := s) (g := g) m) := by
+  have count : s.rowCount l g = BitVec.ofInt 32 (l.length g.batch) := by
+    unfold rowCount
+    cases packed : l.call.packed with
+    | none =>
+      have dense : s.varlen = false := by rw [d.varlen, packed]; rfl
+      rw [if_neg (by simp [dense]), d.longest dense]
+      unfold Launch.length
+      rw [packed]
+    | some value =>
+      rw [if_pos (by rw [d.varlen, packed]; rfl)]
+      have start := startWord_offset d
+      unfold startWord at start
+      rw [if_pos (by rw [d.varlen, packed]; rfl)] at start
+      have stop : s.atoms l g qEnd = BitVec.ofInt 32 (l.offset (g.batch + 1)) := by
+        unfold Launch.offset
+        rw [packed]
+        change l.memory.read (s.rows l g + 4 * 1) = _
+        unfold rows
+        rw [d.offsets value (by rw [packed]; rfl), Nat.add_assoc, ← Nat.mul_add]
+        exact (BitVec.ofInt_toInt).symm
+      rw [start, stop]
+      unfold Launch.length
+      rw [packed]
+      dsimp only
+      rw [Int.sub_eq_add_neg, BitVec.ofInt_add, BitVec.ofInt_neg, ← BitVec.sub_eq_add_neg]
+  have exact : (BitVec.ofInt 32 (l.length g.batch)).toInt = l.length g.batch := by
+    rw [BitVec.toInt_ofInt]
+    exact Int.bmod_eq_of_le (by omega) (by omega)
+  unfold Active Launch.Active rowOf
+  rw [slt_row numbered, count, exact, decide_eq_true_iff]
+  exact ⟨fun h => ⟨d.batch, d.head, h⟩, fun h => h.2.2⟩
+
 end AMDGPU.AITER.BwdPreprocess.Addresses.Shape
