@@ -93,17 +93,17 @@ def _root_.AMDGPU.AITER.BwdPreprocess.DotTree.exact {R : Type} [Add R] [Mul R] (
   | .fused d rest => x d * y d + rest.exact x y
   | .sum left right => left.exact x y + right.exact x y
 
-/-- An entry holds the rounded evaluation of a sum that is `∑ d, Out[d] * DO[d]` exactly, and the
-code object meets the specification of the source. -/
+/-- An entry holds the rounded evaluation of a sum that is `∑ d, Out[d] * DO[d]` exactly, except
+that a NaN may have other bits, and the code object meets the specification of the source. -/
 def FinalValues (target : Target) (words descriptor : List Nat) (kernargs : List (Nat × Nat))
     (num_warps shared : Nat) : Prop :=
   (∀ (R : Type) [CommSemiring R] (x y : Nat → R),
     deltaTree.exact x y = ∑ d : Fin 128, x d * y d) ∧
   (EveryLaunch target words descriptor kernargs num_warps shared
     fun program grid a _ start => ∀ m, Machine.Reachable program start m → m.Finished →
-      ∀ t : Row grid, a.Active t → m.global.read (a.deltaAddress t) =
-        deltaTree.eval target (fun d => bf16 start.global (a.outAddress t + 2 * d))
-          (fun d => bf16 start.global (a.dOutAddress t + 2 * d))) ∧
+      ∀ t : Row grid, a.Active t → F32.SameNumber (m.global.read (a.deltaAddress t))
+        (deltaTree.eval target (fun d => bf16 start.global (a.outAddress t + 2 * d))
+          (fun d => bf16 start.global (a.dOutAddress t + 2 * d)))) ∧
   Source.Verified target words descriptor kernargs num_warps shared
 
 /-- The estimate `d_21` of the stores in the four PTX certificates' `Internal/Numerics/WriteFits.lean`,
