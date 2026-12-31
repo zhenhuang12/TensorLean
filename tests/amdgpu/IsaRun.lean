@@ -11,7 +11,8 @@ import Std.Data.HashMap
 The input file names the target, then alternates `case <words>` and `wave <words>` lines. A wave line
 holds `v40` to `v47` of lane 0, of lane 1 and so on. Each wave prints `v48` to `v63` in the same order.
 Global memory from `region` holds the values the device probe stores there, and LDS holds zeros. Every
-memory operation completes when it is issued. A matrix product follows `alignedDot` or `matrixDot`. -/
+memory operation completes when it is issued. A matrix product follows `alignedDot` or `matrixDot`, and a
+transposing load `transposedItem`. -/
 
 open AMDGPU
 
@@ -86,7 +87,7 @@ def small (target : Target) : Fp8Kind → Spec.Numerics.FloatFormat
   | .fp8 => target.fp8
   | .bf8 => target.bf8
 
-/-- `Instr.effect`, with `alignedDot` and `matrixDot` in place of the undocumented accumulation. -/
+/-- `Instr.effect`, with `alignedDot`, `matrixDot` and `transposedItem` in place of what the manual leaves open. -/
 def effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
   match instr with
   | .mfma _ shape dst a b c =>
@@ -103,9 +104,13 @@ def effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
       | .inr value => fun _ => Vector.replicate 64 value
     if r.full then
       .regs ((List.range form.outputRegs).map fun reg => .v (dst + reg) Pending.allLanes
-        (form.result (matrixDot (small target) form.format) (r.block a form.inputRegs) (r.block b form.inputRegs)
+        (form.result (matrixDot target (small target) form.format) (r.block a form.inputRegs) (r.block b form.inputRegs)
           addend reg)) next
     else .fault
+  | .dsReadTr16 .. =>
+    match instr.effect r next with
+    | .memory counter (.tload dst addresses _) => .memory counter (.tload dst addresses transposedItem)
+    | other => other
   | _ => instr.effect r next
 
 def execute : List (Instr × Nat) → (pc : Nat) → Regs → (Space → Memory) → Except String Regs

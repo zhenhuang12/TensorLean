@@ -59,6 +59,8 @@ class Case:
     unclear: Callable | None = None
     # Replaces the comparison with Lean: (inputs, outputs) of all waves to (failures, measurements).
     measure: Callable | None = None
+    # Compare with Lean although `measure` is given.
+    compared: bool = False
     # Count where the bits of a NaN in the first output come from, among this many inputs.
     operands: int = 0
     # Whether the model gives the case a meaning.
@@ -312,6 +314,15 @@ def matrix(side, depth, a, b, addend=None):
         return failures, {"elements": count, "equal_to": matches}
 
     return measure
+
+
+def fused_order(inputs, outputs):
+    """Products 1 and 3 * 2^-25 up to a common power of two, other products and the addend are zero. Fused
+    multiply-adds in any order round the sum to the number after 1."""
+    mantissas = Counter(
+        f"{word & 0x7FFFFF:#x}" for words in outputs[:LANES] for word in words
+    )
+    return [], {"mantissas": dict(mantissas), "mantissa_of_any_fused_order": "0x1"}
 
 
 def transpose(inputs, outputs):
@@ -662,7 +673,7 @@ def memory_cases():
                f"{WAIT}; s_nop 1; v_mov_b32 v48, s48; v_mov_b32 v49, s51; v_mov_b32 v50, s52", outputs=3)  # fmt: skip
     yield Case("ds_read_b64_tr_b16", f"ds_write_b64 v42, v[44:45]{WAIT}; "
                f"ds_read_b64_tr_b16 v[48:49], v42{WAIT}", outputs=2, only="gfx950", measure=transpose,
-               **lane)  # fmt: skip
+               compared=True, **lane)  # fmt: skip
 
 
 def d16_halves(short, signed):
@@ -834,13 +845,15 @@ def matrix_cases():
     for kind in ["bf16_small", "bf16"]:
         yield Case(f"v_mfma_16x16x16_{kind}",
                    f"v_mfma_f32_16x16x16_bf16 v[48:51], v[40:41], v[42:43], v[44:47]{SETTLE}",
-                   outputs=4, inputs=kind, measure=square)  # fmt: skip
+                   outputs=4, inputs=kind, measure=square, compared=True)  # fmt: skip
         yield Case(f"v_mfma_32x32x8_{kind}",
                    f"v_mfma_f32_32x32x8_bf16 v[48:63], v[40:41], v[42:43], 1.0{SETTLE}",
-                   outputs=16, inputs=kind, measure=matrix(32, 8, 0, 2, Fraction(1)))  # fmt: skip
+                   outputs=16, inputs=kind, compared=True,
+                   measure=matrix(32, 8, 0, 2, Fraction(1)))  # fmt: skip
         yield Case(f"v_mfma_32x32x16_{kind}",
                    f"v_mfma_f32_32x32x16_bf16 v[48:63], v[40:43], v[44:47], 1.0{SETTLE}", outputs=16,
-                   inputs=f"{kind}_halves", only="gfx950", measure=matrix(32, 16, 0, 4, Fraction(1)))  # fmt: skip
+                   inputs=f"{kind}_halves", only="gfx950", compared=True,
+                   measure=matrix(32, 16, 0, 4, Fraction(1)))  # fmt: skip
     # The manual does not say what a destination that overlaps an operand receives.
     move = "; ".join(f"v_mov_b32 v{48 + k}, v{40 + k}" for k in range(8))
     for name, copy in [
@@ -852,7 +865,7 @@ def matrix_cases():
         results = "; ".join(f"v_mov_b32 v{48 + k}, v{first + k}" for k in range(4))
         yield Case(f"v_mfma_16x16x16_overlap_{name}",
                    f"v_mfma_f32_16x16x16_bf16 {copy}, v[40:41], v[42:43], v[44:47]{SETTLE}; {results}",
-                   outputs=4, inputs="bf16_small", measure=square)  # fmt: skip
+                   outputs=4, inputs="bf16_small", measure=square, compared=True)  # fmt: skip
     yield Case("copy_after_mfma", move, outputs=8)
     for kind in ("spread", "extreme"):
         for shape, a, b in [
@@ -887,6 +900,10 @@ def matrix_cases():
         yield Case(f"v_mfma_{name}",
                    f"v_mfma_f32_{name} v[48:{47 + size}], v[40:43], v[44:47], 1.0{SETTLE}",
                    outputs=size, inputs=inputs, is_float=True, only="gfx950")  # fmt: skip
+    for shape, kind in [("16x16x16", "bf16"), ("16x16x16", "f16"), ("16x16x32", "bf8_bf8")]:  # fmt: skip
+        yield Case(f"v_mfma_{shape}_{kind}_order",
+                   f"v_mfma_f32_{shape}_{kind} v[48:51], v[40:41], v[42:43], 0{SETTLE}; s_nop 3",
+                   outputs=4, inputs=f"order_{kind}", measure=fused_order, compared=True)  # fmt: skip
     # The manual says that EXEC is ignored.
     clear = "; ".join(f"v_mov_b32 v{register}, 0" for register in range(48, 52))
     product = "v_mfma_f32_16x16x16_bf16 v[48:51], v[40:41], v[42:43], v[44:47]"
@@ -1073,6 +1090,18 @@ def lane_inputs(kind, wave, lane, rng):
             for k in range(INPUTS)
         ]
         words[4:] = [word | rng.getrandbits(16) for word in words[4:]]
+    if kind.startswith("order"):
+        # Row i of A and column j of B hold the factors for k = 0 and 2 in lanes 0 to 15.
+        one, small, mantissa, width = {
+            "order_bf16": (127 << 7, 115 << 7, 1 << 6, 16),
+            "order_f16": (15 << 10, 3 << 10, 1 << 9, 16),
+            "order_bf8_bf8": (15 << 2, 3 << 2, 1 << 1, 8),
+        }[kind]
+        words = [0] * INPUTS
+        if lane < 16:
+            pair = [one | (small | mantissa) << 2 * width, one | small << 2 * width]
+            for first, value in zip((0, 2), pair, strict=True):
+                words[first], words[first + 1] = value & 0xFFFFFFFF, value >> 32
     if kind.startswith("matrix"):
         words = matrix_words(kind, wave, words, rng)
     if kind.startswith("bf16"):
@@ -1296,8 +1325,7 @@ def compare(case, device, model):
     """Failures and measurements of one case."""
     inputs = [lane for wave in wave_inputs(case) for lane in wave]
     failures, measured = case.measure(inputs, device) if case.measure else ([], {})
-    # `matrix` measures the accumulation, and the comparison below tests `alignedDot`.
-    if case.measure and not (case.modeled and case.inputs.startswith("bf16")):
+    if case.measure and not case.compared:
         return failures, measured
     unclear, unclear_equal = 0, 0
     if case.operands:
