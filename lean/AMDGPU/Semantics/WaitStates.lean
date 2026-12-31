@@ -151,8 +151,8 @@ def wellSpaced (target : Target) : List Instr → Bool
   | first :: rest => spacedAfter target first 0 rest && wellSpaced target rest
 
 /-- A missing `s_nop` before a DPP read is reported. -/
-example : wellSpaced .gfx950 [.pk2 .add 2 2 4, .movDpp 4 2 .rowHalfMirror] = false := rfl
-example : wellSpaced .gfx950 [.pk2 .add 2 2 4, .nop 2, .movDpp 4 2 .rowHalfMirror] = true := rfl
+example : wellSpaced .gfx950 [.pk2 .gfx950 .add 2 2 4, .movDpp 4 2 .rowHalfMirror] = false := rfl
+example : wellSpaced .gfx950 [.pk2 .gfx950 .add 2 2 4, .nop 2, .movDpp 4 2 .rowHalfMirror] = true := rfl
 
 /-- The same distance after a matrix product suffices on gfx942 but not on gfx950. -/
 example :

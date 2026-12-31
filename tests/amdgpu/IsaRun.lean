@@ -1,4 +1,5 @@
 import AMDGPU.Frontend.Decode
+import AMDGPU.Semantics.Accuracy
 import AMDGPU.Semantics.Atomic
 import AMDGPU.Semantics.WaitStates
 
@@ -45,7 +46,7 @@ def finish (op : Pending) (regs : Regs) (memory : Space → Memory) : Regs × (S
   (regs.setAll (op.regWrites memory), fun space => (memory space).writes (op.stores space))
 
 def ascending (pairs : List (Half × Half)) (addend : Word) : Word :=
-  pairs.foldl (fun sum pair => F32.fma (F32.ofBf16 pair.1) (F32.ofBf16 pair.2) sum) addend
+  fusedDot id pairs addend
 
 /-- `Instr.effect`, with `ascending` in place of the undocumented accumulation. -/
 def effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=

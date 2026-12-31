@@ -11,7 +11,8 @@ with results in v48 onwards. s[44:47] is a buffer resource for 1024 bytes. The p
 the cases. It is an independent check of instructions and contains no library kernel.
 
 The model must give the same bits, except that any NaN equals any other NaN where a case is marked
-as a float case. Where the ISA manual leaves a result open the report holds measurements instead: these
+as a float case. The report then counts where the bits of the NaNs come from, which the model leaves to
+`Device.nan`. Where the ISA manual leaves a result open the report holds measurements instead: these
 decide which hypothesis of AMDGPU/Semantics/Accuracy.lean the device supports.
 """
 
@@ -26,6 +27,7 @@ import re
 import struct
 import subprocess
 import tempfile
+from collections import Counter
 from collections.abc import Callable
 from datetime import datetime, timezone
 from fractions import Fraction
@@ -33,6 +35,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 LLVM_MC = Path(os.environ.get("ROCM_PATH", "/opt/rocm")) / "llvm/bin/llvm-mc"
+QUIET = 0x400000
 LANES, INPUTS, OUTPUTS, WAVES = 64, 8, 16, 8
 SPECIAL = [
     0x00000000, 0x80000000, 0x3F800000, 0xBF800000, 0x00000001, 0x80000001, 0x007FFFFF, 0x00800000,
@@ -54,6 +57,8 @@ class Case:
     unclear: Callable | None = None
     # Replaces the comparison with Lean: (inputs, outputs) of all waves to (failures, measurements).
     measure: Callable | None = None
+    # Count where the bits of a NaN in the first output come from, among this many inputs.
+    operands: int = 0
 
 
 # Values of binary32 and bf16.
@@ -438,6 +443,34 @@ def bf16_pair(inputs, outputs):
     return failures, {}
 
 
+def bf16_payloads(inputs, outputs):
+    failures, _ = bf16_pair(inputs, outputs)
+    found = Counter()
+    for lane, [result] in zip(inputs, outputs, strict=True):
+        for index in range(2):
+            bits, half = lane[index], result >> 16 * index & 0xFFFF
+            if is_nan(bits):
+                kind = "quiet" if bits & QUIET else "signaling"
+                same = half == (bits | QUIET) >> 16
+                found[f"{kind}: {'quieted input' if same else f'{half:#06x}'}"] += 1
+    return failures, {"nan_results": dict(sorted(found.items()))}
+
+
+def nan_origin(operands, result):
+    """The operands as `q`uiet NaN, `s`ignaling NaN or `-`, and where the bits of the NaN come from."""
+    kinds = "".join(
+        "-" if not is_nan(bits) else "q" if bits & QUIET else "s" for bits in operands
+    )
+    origins = [
+        f"{'quieted ' if bits != result else ''}{'abc'[index]}{sign}"
+        for index, bits in enumerate(operands)
+        if is_nan(bits)
+        for sign, flip in [("", 0), (" with the sign flipped", 1 << 31)]
+        if result in (bits ^ flip, bits ^ flip | QUIET)
+    ]
+    return f"{kinds}: {origins[0] if origins else f'{result:#010x}'}"
+
+
 def open_cases():
     """Operations whose result the manual bounds or leaves open in part."""
     yield Case("v_exp_f32", "v_exp_f32 v48, v40", inputs="exponent", measure=EXP)
@@ -742,8 +775,42 @@ def matrix_cases():
                "s_mov_b64 exec, -1; s_nop 15", outputs=4, inputs="bf16_small", measure=square)  # fmt: skip
 
 
+def nan_cases():
+    """Operands that are mostly NaNs, infinities and zeros. The names end in the operand order."""
+    sources = {
+        "v_add_f32_a_b": "v_add_f32 v48, v40, v41",
+        "v_add_f32_a_negb": "v_add_f32_e64 v48, v40, -v41",
+        "v_sub_f32_a_b": "v_sub_f32 v48, v40, v41",
+        "v_add_f32_dpp_a_b": "v_add_f32_dpp v48, v40, v41 quad_perm:[0,1,2,3] "
+        "row_mask:0xf bank_mask:0xf bound_ctrl:1",
+        "v_mul_f32_a_b": "v_mul_f32 v48, v40, v41",
+        "v_mul_f32_nega_b": "v_mul_f32_e64 v48, -v40, v41",
+        "v_max_f32_a_b": "v_max_f32 v48, v40, v41",
+        "v_min_f32_a_b": "v_min_f32 v48, v40, v41",
+        "v_fma_f32_a_b_c": "v_fma_f32 v48, v40, v41, v42",
+        "v_fma_f32_nega_b_negc": "v_fma_f32 v48, -v40, v41, -v42",
+        "v_fmac_f32_a_b_c": "v_mov_b32 v48, v42; v_fmac_f32 v48, v40, v41",
+        "v_max3_f32_a_b_c": "v_max3_f32 v48, v40, v41, v42",
+        "v_ldexp_f32_a": "v_ldexp_f32 v48, v40, 3",
+        "v_pk_add_f32_a_b": "v_mov_b32 v50, v40; v_mov_b32 v52, v41; s_nop 1; "
+        "v_pk_add_f32 v[48:49], v[50:51], v[52:53]",
+        "v_pk_mul_f32_a_b": "v_mov_b32 v50, v40; v_mov_b32 v52, v41; s_nop 1; "
+        "v_pk_mul_f32 v[48:49], v[50:51], v[52:53]",
+        "v_pk_fma_f32_a_b_c": "v_mov_b32 v50, v40; v_mov_b32 v52, v41; v_mov_b32 v54, v42; s_nop 1; "
+        "v_pk_fma_f32 v[48:49], v[50:51], v[52:53], v[54:55]",
+        "ds_add_f32_memory_data": f"{LANE}ds_write_b32 v53, v40; ds_add_f32 v53, v41; "
+        "ds_read_b32 v48, v53; s_waitcnt lgkmcnt(0)",
+    }
+    for name, code in sources.items():
+        operands = len(re.findall(r"_(?:neg)?[abc](?![a-z0-9])", name)) or 2
+        yield Case(f"nan_{name}", code, inputs="nan", is_float=True, operands=operands)
+    yield Case("nan_v_cvt_pk_bf16_f32", "v_cvt_pk_bf16_f32 v48, v40, v41", inputs="nan",
+               measure=bf16_payloads, only="gfx950")  # fmt: skip
+
+
 def cases(target):
     groups = [
+        nan_cases,
         vector_cases,
         integer_cases,
         open_cases,
@@ -764,6 +831,19 @@ def cases(target):
 
 def bits_of(value):
     return struct.unpack("<I", struct.pack("<f", value))[0]
+
+
+def nan_word(rng):
+    """A signaling or quiet NaN with random payload, an infinity, a zero or a normal number."""
+    sign = rng.getrandbits(1) << 31
+    choice = rng.randint(0, 9)
+    if choice < 3:
+        return sign | 0x7F800000 | rng.randint(1, QUIET - 1)
+    if choice < 6:
+        return sign | 0x7F800000 | QUIET | rng.getrandbits(22)
+    if choice < 8:
+        return sign | (0x7F800000 if choice == 6 else 0)
+    return sign | rng.randint(90, 160) << 23 | rng.getrandbits(23)
 
 
 def lane_inputs(kind, wave, lane, rng):
@@ -787,6 +867,8 @@ def lane_inputs(kind, wave, lane, rng):
             words = [words[0], words[0], words[1], *words[3:]]
             if kind == "divide_numerator":
                 words[0] = words[2]
+    if kind == "nan":
+        words = [nan_word(rng) for _ in words]
     if kind == "normal":
         words = [bits_of(rng.uniform(-2, 2) * 2.0 ** rng.randint(-8, 8)) for _ in words]
     if kind == "exponent":
@@ -1025,6 +1107,13 @@ def compare(case, device, model):
     if case.measure and not case.inputs.startswith("bf16_small"):
         return failures, measured
     unclear, unclear_equal = 0, 0
+    if case.operands:
+        origins = Counter(
+            nan_origin(lane[: case.operands], seen[0])
+            for lane, seen in zip(inputs, device, strict=True)
+            if is_nan(seen[0])
+        )
+        measured = {"nan_results": dict(sorted(origins.items()))}
     for index, (lane, seen, wanted) in enumerate(
         zip(inputs, device, model, strict=True)
     ):
@@ -1043,10 +1132,9 @@ def compare(case, device, model):
             failures.append(
                 f"lane {index}: inputs {shown[0]}, device {shown[1]}, model {shown[2]}"
             )
-    return failures, {
-        "open_inputs": unclear,
-        "open_equal": unclear_equal,
-    } if case.unclear else {}
+    if case.unclear:
+        measured = {**measured, "open_inputs": unclear, "open_equal": unclear_equal}
+    return failures, measured
 
 
 def check(raw):

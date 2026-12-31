@@ -51,7 +51,7 @@ structure Approximate (device : Device) : Prop where
   /-- The results the manual lists. -/
   exp_examples : device.exp2 0xff800000 = 0 ∧ device.exp2 0x80000000 = 0x3f800000 ∧
     device.exp2 0 = 0x3f800000 ∧ device.exp2 0x7f800000 = 0x7f800000
-  log_examples : device.log2 0xff800000 = 0xffc00000 ∧ device.log2 0x80000000 = 0xff800000 ∧
+  log_examples : F32.isNaN (device.log2 0xff800000) ∧ device.log2 0x80000000 = 0xff800000 ∧
     device.log2 0 = 0xff800000 ∧ device.log2 0x3f800000 = 0 ∧ device.log2 0x7f800000 = 0x7f800000
   log_negative : ∀ bits value, NormalValue bits value → value < 0 → F32.isNaN (device.log2 bits)
   rcp_examples : device.recip 0xff800000 = 0x80000000 ∧ device.recip 0x80000000 = 0xff800000 ∧
@@ -61,15 +61,17 @@ structure Approximate (device : Device) : Prop where
 other. The manual does not give the order, so `order` is a parameter of the hypothesis. -/
 def fusedDot (order : List (Half × Half) → List (Half × Half)) (pairs : List (Half × Half))
     (addend : Word) : Word :=
-  (order pairs).foldl (fun sum pair => F32.fma (F32.ofBf16 pair.1) (F32.ofBf16 pair.2) sum) addend
+  (order pairs).foldl (fun sum pair =>
+    F32.addValue (F32.exactMul (F32.decode (F32.ofBf16 pair.1)) (F32.decode (F32.ofBf16 pair.2)))
+      (F32.decode sum)) addend
 
 /-- Matrix products of `device` are sequential fused multiply-adds in some order that depends on the
-number of products only. -/
+number of products only. This does not specify the bits of a NaN. -/
 def FusedDot (device : Device) : Prop :=
   ∃ order : (count : Nat) → List (Fin count), (∀ count, (order count).Perm (List.finRange count)) ∧
     ∀ (pairs : List (Half × Half)) (addend : Word),
-      device.dot pairs addend =
-        fusedDot (fun pairs => (order pairs.length).map pairs.get) pairs addend
+      F32.decode (device.dot pairs addend) =
+        F32.decode (fusedDot (fun pairs => (order pairs.length).map pairs.get) pairs addend)
 
 /-- `DS_READ_B64_TR_B16` transposes the 4x4 blocks formed by the four items of lanes that are `stride`
 apart. The manual names no stride. -/

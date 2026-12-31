@@ -27,7 +27,8 @@ def eval (op : AtomicOp) (old data compare : Word) : Word :=
   | .xor => old ^^^ data
   | .inc => if data.ule old then 0 else old + 1
   | .dec => if old = 0 ∨ data.ult old then data else old - 1
-  | .addF32 => F32.add old data
+  | .addF32 target =>
+    F32.withNaN target .dsAdd [old, data] (F32.addValue (F32.decode old) (F32.decode data))
   | .addF32Global target => (device target).atomicAdd old data
 
 end AtomicOp

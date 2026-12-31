@@ -142,9 +142,9 @@ theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
     rintro (i | s) lane h h'
     · simp only [Regs.vsrc64, h i (by simp [srcRegs64]), h (i + 1) (by simp [srcRegs64])]
     · exact ssrc64 s h'
-  have fsrc : ∀ (f : FSrc) (lane : Fin 64), (∀ i ∈ srcRegs f.source, a.vgpr i = b.vgpr i) →
-      (∀ i ∈ scalarRegs f.source, a.sgpr i = b.sgpr i) → a.fsrc lane f = b.fsrc lane f := by
-    intro f lane h h'
+  have fsrc : ∀ (target : Target) (f : FSrc) (lane : Fin 64), (∀ i ∈ srcRegs f.source, a.vgpr i = b.vgpr i) →
+      (∀ i ∈ scalarRegs f.source, a.sgpr i = b.sgpr i) → a.fsrc target lane f = b.fsrc target lane f := by
+    intro target f lane h h'
     simp only [Regs.fsrc, vsrc f.source lane h h']
   have block : ∀ first count, (∀ i ∈ Instr.block first count, a.vgpr i = b.vgpr i) →
       a.block first count = b.block first count := by

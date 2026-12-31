@@ -1,4 +1,4 @@
-import AMDGPU.Semantics.Float32
+import AMDGPU.Semantics.Float32Value
 import AMDGPU.Target
 
 /-!
@@ -11,7 +11,17 @@ namespace AMDGPU
 
 abbrev Half := BitVec 16
 
+/-- The operations whose NaN results `Device.nan` chooses. -/
+inductive FloatOp
+  | add | mul | fma | negate | max | min | max3 | ldexp | divScale | divFmas (scale : Bool) | divFixup
+  | dsAdd
+  deriving DecidableEq, Repr
+
 structure Device where
+  /-- The NaN that an operation returns for its operands, where its result is a NaN. -/
+  nan : FloatOp → List Word → {bits : Word // F32.decode bits = .nan}
+  /-- The BF16 code that `V_CVT_PK_BF16_F32` returns for a NaN. -/
+  nanBf16 : Word → {bits : Half // F32.decode (bits ++ (0 : Half)) = .nan}
   /-- `V_EXP_F32`, `V_LOG_F32` and `V_RCP_F32`, documented as 1 ULP with denormals flushed. -/
   exp2 : Word → Word
   log2 : Word → Word
@@ -40,7 +50,9 @@ structure Device where
 
 instance : Inhabited Device where
   default :=
-    { exp2 := id, log2 := id, recip := id, divScale := fun value _ _ => (value, false)
+    { nan := fun _ _ => ⟨F32.canonicalNaN, by simp [F32.decode, F32.canonicalNaN]⟩
+      nanBf16 := fun _ => ⟨0x7fc0, by simp [F32.decode]⟩
+      exp2 := id, log2 := id, recip := id, divScale := fun value _ _ => (value, false)
       fmasDenormal := fun _ value _ _ => value, divUnderflow := fun _ => 0
       dot := fun _ addend => addend, transpose16 := fun lane item => (lane, item)
       d16Other := id, atomicAdd := fun _ data => data, sharedBase := 1, privateBase := 2 }

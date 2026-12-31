@@ -288,9 +288,11 @@ LDS_ATOMICS = {
 }  # fmt: skip
 
 
-def lds_atomic(name, operands, offset):
+def lds_atomic(name, target, operands, offset):
     returns = "_rtn_" in name
     operation = LDS_ATOMICS[name.removeprefix("ds_").replace("_rtn_", "_")]
+    if operation == "addF32":
+        operation += f" (AMDGPU.Target.{target})"
     result = f"(some {vector(operands.pop(0))})" if returns else "none"
     address = sub("Address.lds", vector(operands[0]), offset)
     # DS_CMPST takes the comparison value first.
@@ -383,7 +385,8 @@ def pair_half(text, upper):
     return sub("VSrc.vgpr", vector(text) + upper)
 
 
-def packed(operation, operands, found):
+def packed(operation, target, operands, found):
+    this_target = f"(AMDGPU.Target.{target})"
     count = len(operands) - 1
     select = {
         "op_sel": [0] * count, "op_sel_hi": [1] * count,
@@ -404,8 +407,10 @@ def packed(operation, operands, found):
     if default and kinds == {"v"}:
         sources = [vector(text) for text in operands[1:]]
         if operation == "fma":
-            return app("Instr.pkFma", dst, *sources)
-        return app("Instr.pk2", f"(AMDGPU.PkOp2.{operation})", dst, *sources)
+            return app("Instr.pkFma", this_target, dst, *sources)
+        return app(
+            "Instr.pk2", this_target, f"(AMDGPU.PkOp2.{operation})", dst, *sources
+        )
 
     def half(text, upper, negative):
         return record(source=pair_half(text, upper), negative=boolean(negative))
@@ -418,8 +423,10 @@ def packed(operation, operands, found):
         for k, text in enumerate(operands[1:])
     ]
     if operation == "fma":
-        return app("Instr.pkSelFma", dst, *sources)
-    return app("Instr.pkSel2", f"(AMDGPU.PkOp2.{operation})", dst, *sources)
+        return app("Instr.pkSelFma", this_target, dst, *sources)
+    return app(
+        "Instr.pkSel2", this_target, f"(AMDGPU.PkOp2.{operation})", dst, *sources
+    )
 
 
 def lds(name, target, operands, found):
@@ -451,7 +458,7 @@ def lds(name, target, operands, found):
     if name == "ds_bpermute_b32":
         return app("Instr.dsBpermute", *map(vector, operands), offset)
     if is_lds_atomic(name):
-        return lds_atomic(name, operands, offset)
+        return lds_atomic(name, target, operands, offset)
     if NARROW_LOAD.fullmatch(name):
         return narrow(
             name, target, operands[0], sub("Address.lds", vector(operands[1]), offset)
@@ -557,7 +564,7 @@ def translate(name, base, encoding, this_target, target, operands, found):
     if name.startswith(("buffer_", "scratch_")):
         return memory(name, target, operands, found)
     if name.startswith("v_pk_") and base not in VECTOR_2:
-        return packed(name.split("_")[2], operands, found)
+        return packed(name.split("_")[2], target, operands, found)
     if name in ("s_mov_b32", "s_movk_i32"):
         value = operands[1]
         if name == "s_movk_i32":
@@ -656,7 +663,9 @@ def translate(name, base, encoding, this_target, target, operands, found):
         if base == "v_mov_b32":
             return app("Instr.movDpp", dst, vector(operands[1]), select)
         if base == "v_add_f32":
-            return app("Instr.addDpp", dst, *map(vector, operands[1:]), select)
+            return app(
+                "Instr.addDpp", this_target, dst, *map(vector, operands[1:]), select
+            )
         raise ValueError(f"DPP on {base}")
     if encoding == "sdwa":
         selection = [
@@ -706,7 +715,10 @@ def translate(name, base, encoding, this_target, target, operands, found):
         operation = f"(AMDGPU.ApproxOp.{APPROXIMATE[base]})"
         return app("Instr.approx", this_target, operation, dst, vsrc(operands[1]))
     if base in VECTOR_2:
-        operation = f"(AMDGPU.VOp2.{VECTOR_2[base]})"
+        constructor = VECTOR_2[base]
+        if constructor == "cvtPkBf16":
+            constructor += f" {this_target}"
+        operation = f"(AMDGPU.VOp2.{constructor})"
         return app("Instr.vop2", operation, dst, *map(vsrc, operands[1:]))
     if base in VECTOR_3:
         operation = f"(AMDGPU.VOp3.{VECTOR_3[base]})"
@@ -721,16 +733,16 @@ def translate(name, base, encoding, this_target, target, operands, found):
         return app("Instr.vcndmask", dst, *map(vsrc, sources), scalar(mask))
     if base == "v_sub_f32":
         sources = [fsrc(operands[1]), fsrc(operands[2], flip=True)]
-        return app("Instr.fop2", "(AMDGPU.FOp2.add)", dst, *sources)
+        return app("Instr.fop2", this_target, "(AMDGPU.FOp2.add)", dst, *sources)
     if base in FLOAT_2:
         operation = f"(AMDGPU.FOp2.{FLOAT_2[base]})"
-        return app("Instr.fop2", operation, dst, *map(fsrc, operands[1:]))
+        return app("Instr.fop2", this_target, operation, dst, *map(fsrc, operands[1:]))
     if base in ("v_fma_f32", "v_fmamk_f32", "v_fmac_f32", "v_max3_f32"):
         operation = (
             "(AMDGPU.FOp3.max3)" if base == "v_max3_f32" else "(AMDGPU.FOp3.fma)"
         )
         sources = operands[1:] + ([operands[0]] if base == "v_fmac_f32" else [])
-        return app("Instr.fop3", operation, dst, *map(fsrc, sources))
+        return app("Instr.fop3", this_target, operation, dst, *map(fsrc, sources))
     if base == "v_div_scale_f32":
         sources = map(vsrc, operands[2:])
         return app("Instr.divScale", this_target, dst, scalar(operands[1]), *sources)
