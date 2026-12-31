@@ -101,9 +101,11 @@ inductive Next (program : Program) (access : Access) (g : Group) (i : Fin waves)
         pc := x.pc + size
         vm := kept vm x.vm
         lgkm := if lgkm then [] else x.lgkm }
+  /-- Global memory operations may stay outstanding across a barrier. -/
   | barrier {instr size} (active : x.finished = false)
       (fetch : program x.pc = some (instr, size))
-      (effect : instr.effect x.regs (x.pc + size) = .barrier) (idle : x.vm = [] ∧ x.lgkm = []) :
+      (effect : instr.effect x.regs (x.pc + size) = .barrier) (settled : x.lgkm = [])
+      (carried : ∀ op ∈ x.vm, op.space = .global) :
       Next program access g i x { x with
         pc := x.pc + size, interval := x.interval + 1, recent := [] }
   | exit {instr size} (active : x.finished = false)
@@ -134,6 +136,8 @@ structure Valid (program : Program) (access : Access) (start : Machine Group wav
   finished : ∀ g i, (path.point g i (path.length g i)).finished = true
   /-- All waves of a workgroup pass the same number of barriers. -/
   barriers : ∀ g i, (path.point g i (path.length g i)).interval = path.barriers g
+  /-- Nothing was overwritten before launch. -/
+  stale_start : ∀ byte value, ¬start.stale byte value := by exact fun _ _ h => h
   /-- Bytes that change are written. -/
   global_covered : ∀ byte, P.globalEnd byte = P.globalStart byte ∨
     ∃ g i, Covers (path.point g i (path.length g i)).issued .global byte
