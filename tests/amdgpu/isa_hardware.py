@@ -1520,6 +1520,29 @@ def transfer_cases():
                inputs="bf16_sums", measure=packed_bf16_add, operand=lambda lane: lane[1:2])  # fmt: skip
 
 
+def overwrite_cases():
+    """Loads from global memory into registers that outstanding ones have yet to write. The later values must remain."""
+    lane = {"inputs": "lane", "outputs": 4}
+    fill = f"buffer_store_dwordx4 v[44:47], v43, s[44:47], 0 offen{WAIT}; "
+    through_buffer = "buffer_load_dwordx{} {}, v42, s[44:47], 0 offen offset:{}"
+    from_address = "global_load_dwordx{} {}, v42, s[44:45] offset:{}"
+    for name, first, second in [
+        ("buffer", through_buffer, through_buffer),
+        ("global", from_address, from_address),
+        ("global_buffer", from_address, through_buffer),
+        ("buffer_global", through_buffer, from_address),
+    ]:
+        loads = [first.format(4, "v[48:51]", 32), second.format(2, "v[50:51]", 4), first.format(3, "v[48:50]", 16)]
+        yield Case(f"{name}_overwrite", f"{fill}{'; '.join(loads)}{WAIT}", **lane)
+        yield Case(f"{name}_overwrite_lanes", f"{fill}{loads[0]}; s_mov_b64 exec, 0x33333333; {loads[1]}; "
+                   f"s_mov_b64 exec, 0x55555555; {loads[2]}; s_mov_b64 exec, -1{WAIT}", **lane)  # fmt: skip
+    # The same load for a few lanes at a time, as in a loop over the values of a resource.
+    turns = "; ".join(
+        f"s_mov_b32 exec_lo, {0x11111111 << k:#x}; s_mov_b32 exec_hi, exec_lo; {through_buffer.format(4, 'v[48:51]', 16 * k)}" for k in range(4)
+    )
+    yield Case("buffer_overwrite_turns", f"{fill}{turns}; s_mov_b64 exec, -1{WAIT}", **lane)
+
+
 def branch_cases():
     """Every conditional branch, taken and not taken. The branch skips the first of two moves."""
     settings = {
@@ -1884,6 +1907,8 @@ def captured_cases():
     yield Case("buffer_atomic_add_f32", f"{LANE}buffer_store_dword v40, v53, s[44:47], 0 offen{WAIT}; "
                f"buffer_atomic_add_f32 v41, v53, s[44:47], 0 offen{WAIT}; buffer_load_dword v48, v53, s[44:47], 0 offen{WAIT}",
                measure=global_add_f32, operand=lambda lane: lane[1:2])  # fmt: skip
+
+    yield from overwrite_cases()
 
     pairs = {"outputs": 2, "is_float": True}
     for label, halves in [("", ""), ("_select", "op_sel_hi:[0,1] ")]:

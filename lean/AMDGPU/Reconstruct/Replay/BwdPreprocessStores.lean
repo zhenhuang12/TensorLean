@@ -1,4 +1,4 @@
-import AMDGPU.Reconstruct.Separation
+import AMDGPU.Reconstruct.Summary
 import AMDGPU.Symbolic.Replay.Code.BwdPreprocess950
 
 /-! The global stores of the captured `_bwd_preprocess` kernel of gfx950 have one writer, for all pointers,
@@ -86,23 +86,13 @@ structure Launch {Group : Type} (machine : Machine Group 8) (scalars : Group →
   batches : ∀ g, (scalars g 17).toNat < batches
   blocks : ∀ g, 64 * (scalars g 16).toNat + 64 ≤ 2 ^ 31
 
-/-- Every global store of the grid has one writer. -/
-theorem one_writer {Group : Type} [DecidableEq Group] {machine : Machine Group 8} {P : Plan Group 8}
-    (launched : Launched P machine 64 [(126, 0xffffffff), (127, 0xffffffff)]) {scalars : Group → SReg → Word}
-    {base rows heads batches headStride batchStride : Nat}
+/-- The tensor and the coordinates of this launch. -/
+theorem layout {Group : Type} {machine : Machine Group 8} {scalars : Group → SReg → Word}
+    {base rows heads batches headStride batchStride : Nat} (wf : graph.Wf)
     (launch : Launch machine scalars base rows heads batches headStride batchStride) :
-    OneWriter (Footprint.allStores machine graph result.2).global := by
-  by_cases some : ∃ g i, Machine.Runs machine g i
-  swap
-  · intro v w a member
-    simp only [Footprint.allStores, ite_eq_right fun runs => some ⟨_, _, runs⟩] at member
-    cases member
-  obtain ⟨g₀, i₀, runs₀⟩ := some
-  have wf : graph.Wf := (Footprint.formed_of_run ⟨fun _ => False, fun _ => False, 0⟩
-    (code_eq ▸ Code.of_entries entries) ran launched runs₀).1
-  refine check_expected Group 8 machine graph result.2 uniforms 14 (tensors 64) place
-    (fun g => launchAtoms (scalars g) machine.global)
-    [⟨base, 4, [⟨4, rows⟩, ⟨headStride, heads⟩, ⟨batchStride, batches⟩]⟩] wf checked ?_
+    Layout machine graph result.2 uniforms 14 (tensors 64) place
+      (fun g => launchAtoms (scalars g) machine.global)
+      [⟨base, 4, [⟨4, rows⟩, ⟨headStride, heads⟩, ⟨batchStride, batches⟩]⟩] := by
   have one : ∀ g, ∀ index < 128, launchAtoms (scalars g) machine.global index = scalars g index := by
     intro g index small
     unfold launchAtoms
@@ -207,5 +197,130 @@ theorem one_writer {Group : Type} [DecidableEq Group] {machine : Machine Group 8
     have := launch.batches g
     simp only [InRange, and_true]
     omega
+
+theorem wf_of_launch {Group : Type} [DecidableEq Group] {machine : Machine Group 8} {P : Plan Group 8}
+    (launched : Launched P machine 64 [(126, 0xffffffff), (127, 0xffffffff)]) {g : Group} {i : Fin 8}
+    (runs : Machine.Runs machine g i) : graph.Wf :=
+  (Footprint.formed_of_run ⟨fun _ => False, fun _ => False, 0⟩ (code_eq ▸ Code.of_entries entries) ran launched runs).1
+
+/-- Every global store of the grid has one writer. -/
+theorem one_writer {Group : Type} [DecidableEq Group] {machine : Machine Group 8} {P : Plan Group 8}
+    (launched : Launched P machine 64 [(126, 0xffffffff), (127, 0xffffffff)]) {scalars : Group → SReg → Word}
+    {base rows heads batches headStride batchStride : Nat}
+    (launch : Launch machine scalars base rows heads batches headStride batchStride) :
+    OneWriter (Footprint.allStores machine graph result.2).global := by
+  by_cases some : ∃ g i, Machine.Runs machine g i
+  · obtain ⟨g, i, runs⟩ := some
+    have wf := wf_of_launch launched runs
+    exact check_expected Group 8 machine graph result.2 uniforms 14 (tensors 64) place _ _ wf checked
+      (layout wf launch)
+  · intro v w a member
+    simp only [Footprint.allStores, ite_eq_right fun runs => some ⟨_, _, runs⟩] at member
+    cases member
+
+theorem piece_eq : (globalPieces result.2)[0]? = some ⟨0, 0, .buffer 29 237 234 65, 0, 4, 227⟩ := by kernel_rfl
+
+theorem mask_node : graph.get 0 = some ⟨.const 0xffffffff, []⟩ := by kernel_rfl
+
+theorem records_node : graph.get 65 = some ⟨.const 0x7ffffffe, []⟩ := by kernel_rfl
+
+theorem full_mask : ∀ lane : Fin 64, (maskOf (BitVec.ofNat 32 0xffffffff) (BitVec.ofNat 32 0xffffffff))[lane] = true := by
+  decide
+
+/-- After the grid, the word of each row that a workgroup computes is the value of node 227 of the run. This is an
+LDS word, which holds the result of the row. -/
+theorem row_value {Group : Type} [DecidableEq Group] {machine : Machine Group 8} {P : Plan Group 8}
+    (launched : Launched P machine 64 [(126, 0xffffffff), (127, 0xffffffff)]) {scalars : Group → SReg → Word}
+    {base rows heads batches headStride batchStride : Nat}
+    (launch : Launch machine scalars base rows heads batches headStride batchStride)
+    (small : (batches - 1) * batchStride + ((heads - 1) * headStride + 4 * rows) < 0x7ffffffe)
+    {memory : Memory} (holds : Summary.Holds machine graph result.2 memory) (g : Group)
+    (runs : Machine.Runs machine g 0) (lane : Fin 64) (row : Nat) (at_row : row = 64 * (scalars g 16).toNat + lane)
+    (below : row < rows) :
+    ∀ k < 4, memory (base + (4 * row + headStride * (scalars g 18).toNat + batchStride * (scalars g 17).toNat) + k) =
+      wordByte (graph.value (storeEnv machine graph result.2 g 0) 227 lane) k := by
+  have wf := wf_of_launch launched runs
+  have placed := layout wf launch
+  have one : ∀ index < 128, launchAtoms (scalars g) machine.global index = scalars g index := by
+    intro index less
+    unfold launchAtoms
+    dsimp only
+    rw [ite_eq_left (Nat.lt_trans less (by decide)), ite_eq_left less]
+  have uniform := placed.uniform g 0 runs
+  have products : ∀ a b c, launchProduct a b = some c → launchAtoms (scalars g) machine.global a *
+      launchAtoms (scalars g) machine.global b = launchAtoms (scalars g) machine.global c := uniform.product
+  let element := [row, (scalars g 18).toNat, (scalars g 17).toNat]
+  let axes : List Axis := [⟨4, rows⟩, ⟨headStride, heads⟩, ⟨batchStride, batches⟩]
+  have inside : InRange axes element := ⟨below, launch.heads g, launch.batches g, trivial⟩
+  have extent : offset axes element + 4 ≤ (batches - 1) * batchStride + ((heads - 1) * headStride + 4 * rows) := by
+    have := offset_span (size := 4) inside
+    have := launch.rows.1
+    simp only [axes, span] at *
+    omega
+  obtain ⟨headWords, batchWords, -, -⟩ := launch.strides g
+  -- The guard of the lane holds, so its offset is the one of the element.
+  have guard : (masked 0 lane).guard.holds (launchAtoms (scalars g) machine.global) = true := by
+    have count : launchAtoms (scalars g) machine.global 142 = BitVec.ofNat 32 rows := by
+      rw [← launch.rows.2.2 g]; rfl
+    have bound := launch.rows.2.1
+    simp only [masked, ite_true, Guard.holds, Affine.value, List.foldr_cons, List.foldr_nil, count, one 16 (by decide)]
+    have left : (BitVec.ofNat 32 64 * scalars g 16 + BitVec.ofNat 32 lane.val).toNat = row := by
+      rw [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
+      have := lane.isLt
+      omega
+    have right : (BitVec.ofNat 32 1 * BitVec.ofNat 32 rows + BitVec.ofNat 32 0).toNat = rows := by
+      rw [BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_ofNat, BitVec.toNat_ofNat, BitVec.toNat_ofNat]
+      omega
+    rw [BitVec.slt_eq_ult_of_msb_eq, BitVec.ult_eq_decide, left, right]
+    · exact decide_eq_true below
+    · rw [BitVec.msb_eq_decide, BitVec.msb_eq_decide, left, right]
+      simp only [Nat.reduceSub, decide_eq_decide]
+      omega
+  have offsetValue : graph.value (storeEnv machine graph result.2 g 0) 234 lane =
+      BitVec.ofNat 32 (offset axes element) := by
+    rw [graph.masked_sound wf uniform (masked_eq 0 lane), Masked.value, guard, ite_eq_left rfl]
+    have self (x : Word) : x = BitVec.ofNat 32 x.toNat := BitVec.eq_of_toNat_eq (by simp)
+    have batch := products 14 17 _ rfl
+    have head := products 15 18 _ rfl
+    rw [one 14 (by decide), one 17 (by decide)] at batch
+    rw [one 15 (by decide), one 18 (by decide)] at head
+    change _ = launchAtoms (scalars g) machine.global (2 ^ 16 + 256 * 14 + 17) at batch
+    change _ = launchAtoms (scalars g) machine.global (2 ^ 16 + 256 * 15 + 18) at head
+    simp only [masked, masked.launchAtom, Affine.value, List.foldr_cons, List.foldr_nil, ← batch, ← head,
+      one 16 (by decide)]
+    rw [self (scalars g 14), self (scalars g 15), self (scalars g 16), self (scalars g 17), self (scalars g 18)]
+    simp only [← BitVec.ofNat_mul, ← BitVec.ofNat_add]
+    refine congrArg _ ?_
+    simp only [axes, element, offset, ← headWords, ← batchWords, at_row]
+    ring
+  have address : Symbolic.Address.byte? (storeEnv machine graph result.2 g 0) graph 0 lane (.buffer 29 237 234 65) =
+      some ((pair (graph.value (storeEnv machine graph result.2 g 0) 29 lane)
+        (graph.value (storeEnv machine graph result.2 g 0) 237 lane)).toNat +
+          (graph.value (storeEnv machine graph result.2 g 0) 234 lane).toNat + 0) := by
+    refine ite_eq_left ?_
+    rw [offsetValue, Graph.value_of_get _ wf records_node, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+    show offset axes element + 0 < (BitVec.ofNat 32 0x7ffffffe).toNat
+    rw [BitVec.toNat_ofNat]
+    omega
+  have active : (laneMask (storeEnv machine graph result.2 g 0) graph 0 0)[lane] = true := by
+    simp only [laneMask, Graph.value_of_get _ wf mask_node]
+    exact full_mask lane
+  obtain ⟨tensor, region, foundTensor, foundRegion, -, stored⟩ := Summary.element_expected Group 8 machine graph result.2
+    uniforms 14 (tensors 64) place _ _ memory wf checked placed holds g 0 runs 0 _ lane _ piece_eq active address
+  cases foundTensor
+  cases foundRegion
+  have same : indices (launchAtoms (scalars g) machine.global) ((tensors 64)[0]'(by decide)).dims [lane.val, 0, 0] =
+      element := by
+    show [lane.val + 64 * (launchAtoms (scalars g) machine.global 16).toNat,
+      0 + 1 * (launchAtoms (scalars g) machine.global 18).toNat,
+      0 + 1 * (launchAtoms (scalars g) machine.global 17).toNat] = _
+    rw [one 16 (by decide), one 18 (by decide), one 17 (by decide), Nat.zero_add, Nat.one_mul, Nat.zero_add,
+      Nat.one_mul, Nat.add_comm, ← at_row]
+  intro k less
+  have value := stored k less
+  have position : offset axes element = 4 * row + headStride * (scalars g 18).toNat + batchStride * (scalars g 17).toNat := by
+    simp only [axes, element, offset]; omega
+  rw [← position, ← same]
+  exact value
 
 end AMDGPU.Separation.BwdPreprocess950

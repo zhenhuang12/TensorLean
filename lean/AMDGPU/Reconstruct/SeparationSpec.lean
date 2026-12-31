@@ -183,6 +183,20 @@ def check {waves : Nat} (G : Graph) (uniforms : Fin waves → Uniform) (depth : 
     pieceAt G (uniforms slot.1) depth tensors list[slot.2.1] slot.2.2 (place slot.1 slot.2.1 slot.2.2)) &&
   fresh (active.map fun slot => key tensors (place slot.1 slot.2.1 slot.2.2)) 0
 
+/-- What the check decides, in both directions, about the lanes that may store: each address is the one of the
+element that `place` names, and two stored values never have the same element. `CheckExpected` gives the
+meaning of the first part. -/
+def DecisionExpected : Prop :=
+  ∀ (waves : Nat) (G : Graph) (uniforms : Fin waves → Uniform) (depth : Nat) (tensors : List Tensor)
+    (events : List Event) (place : Fin waves → Nat → Fin 64 → Nat × List Nat),
+  let mayStore (i : Fin waves) (n : Nat) (lane : Fin 64) :=
+    ∃ piece, (globalPieces events)[n]? = some piece ∧ silent G (uniforms i) depth piece lane = false
+  check G uniforms depth tensors events place = true ↔
+    (∀ (i : Fin waves) (n : Nat) (lane : Fin 64), mayStore i n lane → ∃ piece,
+      (globalPieces events)[n]? = some piece ∧ pieceAt G (uniforms i) depth tensors piece lane (place i n lane) = true) ∧
+    ∀ (i j : Fin waves) (n m : Nat) (lane lane' : Fin 64), mayStore i n lane → mayStore j m lane' →
+      place i n lane = place j m lane' → i = j ∧ n = m ∧ lane = lane'
+
 /-! ### Atoms of a launch -/
 
 /-- Atom `k` is `s[k]` for `k < 128`. The next 128 are the first words of the kernel arguments, to which

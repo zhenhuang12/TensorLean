@@ -122,8 +122,9 @@ theorem Regs.locate_congr {a b : Regs} {address : Address}
     simp only [Regs.locate, Regs.buffer?, Regs.pair, hv, hs, exec]
 
 set_option maxHeartbeats 800000 in
-theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
-    (hs : ∀ i ∈ instr.sregs, a.sgpr i = b.sgpr i) (hv : ∀ i ∈ instr.vregs, a.vgpr i = b.vgpr i)
+/-- An instruction acts by what it reads. -/
+theorem Instr.effect_congr_reads (instr : Instr) (a b : Regs) (next : Nat)
+    (hs : ∀ i ∈ instr.sregs, a.sgpr i = b.sgpr i) (vw : ∀ i ∈ instr.vreads, a.vgpr i = b.vgpr i)
     (hc : a.scc = b.scc) : instr.effect a next = instr.effect b next := by
   have ssrc : ∀ s : SSrc, (∀ i ∈ ssrcRegs s, a.sgpr i = b.sgpr i) → a.ssrc s = b.ssrc s := by
     rintro (i | v) h
@@ -170,13 +171,11 @@ theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
     split
     · exact h _ (List.mem_map.mpr ⟨index, List.mem_range.mpr ‹_›, rfl⟩)
     · rfl
-  have vw : ∀ i ∈ instr.vreads, a.vgpr i = b.vgpr i :=
-    fun i hi => hv i (List.mem_append_right _ hi)
   have so : ∀ i ∈ instr.soperands, a.sgpr i = b.sgpr i :=
     fun i hi => hs i (List.mem_append_right _ (List.mem_append_left _ hi))
   have sm : ∀ i ∈ instr.smasks, a.sgpr i = b.sgpr i :=
     fun i hi => hs i (List.mem_append_right _ (List.mem_append_right _ hi))
-  clear hs hv
+  clear hs
   have full : (∀ i ∈ [execReg, execReg + 1], a.sgpr i = b.sgpr i) → a.full = b.full := by
     intro h
     simp only [Regs.full, Regs.pair, h execReg (by simp), h (execReg + 1) (by simp)]
@@ -371,6 +370,11 @@ theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
     simp only [vreads, soperands, List.mem_cons, List.mem_append, List.not_mem_nil, or_false,
       forall_eq_or_imp, forall_eq] at vw so
     simp only [vw, so, Regs.pair]
+
+theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
+    (hs : ∀ i ∈ instr.sregs, a.sgpr i = b.sgpr i) (hv : ∀ i ∈ instr.vregs, a.vgpr i = b.vgpr i)
+    (hc : a.scc = b.scc) : instr.effect a next = instr.effect b next :=
+  instr.effect_congr_reads a b next hs (fun i hi => hv i (List.mem_append_right _ hi)) hc
 
 theorem Instr.effect_regs_within {instr : Instr} {r : Regs} {next pc : Nat} {writes}
     (h : instr.effect r next = .regs writes pc) : ∀ write ∈ writes, write.Within instr := by
