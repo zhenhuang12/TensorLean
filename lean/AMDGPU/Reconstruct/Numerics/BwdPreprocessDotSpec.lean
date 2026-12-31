@@ -37,7 +37,7 @@ def words : List Nat := [
 
 /-- The block, decoded from its words. An undecodable word gives no instructions. -/
 def code : List Instr :=
-  match Decode.code words with
+  match Decode.code .gfx950 words with
   | .ok entries => entries.filterMap fun entry => entry.map Prod.fst
   | .error _ => []
 
@@ -52,7 +52,7 @@ def run : List Instr → Regs → Option Regs
 
 /-- Every word of the block decodes, and the block runs without memory or control effects. -/
 def CodeExpected : Prop :=
-  (Decode.code words).toOption.isSome ∧ code.length = 69 ∧ ∀ regs, (run code regs).isSome
+  (Decode.code .gfx950 words).toOption.isSome ∧ code.length = 69 ∧ ∀ regs, (run code regs).isSome
 
 def lane (row : Fin 4) (column : Fin 16) : Fin 64 := ⟨16 * row + column, by omega⟩
 
