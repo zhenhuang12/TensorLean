@@ -66,16 +66,26 @@ noncomputable def ldsAt (global : Memory) (G : Graph) (events : List Event) (reg
     (first : Memory) (interval : Nat) : Memory :=
   ldsHistory global G events regs first interval interval
 
-/-- The environment in which the run describes a wave. -/
-noncomputable def storedEnv (start : Machine Group waves) (G : Graph) (events : List Event) (g : Group)
-    (i : Fin waves) : Env :=
-  waveEnv start.global (start.wave g i).regs
-    (ldsAt start.global G events (fun j => (start.wave g j).regs) (start.lds g))
+/-- Memory at launch, and the registers of each wave where the run starts. -/
+structure Launch (Group : Type) (waves : Nat) where
+  global : Memory
+  lds : Group → Memory
+  regs : Group → Fin waves → Regs
 
-noncomputable def runStores (start : Machine Group waves) (G : Graph) (events : List Event) :
+/-- The environment in which the run describes a wave. -/
+noncomputable def storedEnv (launch : Launch Group waves) (G : Graph) (events : List Event) (g : Group)
+    (i : Fin waves) : Env :=
+  waveEnv launch.global (launch.regs g i) (ldsAt launch.global G events (launch.regs g) (launch.lds g))
+
+noncomputable def runStores (launch : Launch Group waves) (G : Graph) (events : List Event) :
     Stores Group waves where
-  global w := globalStoresIn (operations (storedEnv start G events w.1 w.2) G events)
-  lds g interval i := ldsStoresIn (operations (storedEnv start G events g i) G events) interval
+  global w := globalStoresIn (operations (storedEnv launch G events w.1 w.2) G events)
+  lds g interval i := ldsStoresIn (operations (storedEnv launch G events g i) G events) interval
+
+/-- The plan of the stores of a run. -/
+noncomputable def runPlan (launch : Launch Group waves) (G : Graph) (events : List Event) :
+    Plan Group waves :=
+  (runStores launch G events).plan launch.global launch.lds
 
 /-- What is left to prove of an event. The stores of the run are part of the plan by definition. -/
 def Event.Safe (stores : Stores Group waves) (access : Access) (g : Group) (env : Env) (G : Graph) :
@@ -86,10 +96,17 @@ def Event.Safe (stores : Stores Group waves) (access : Access) (g : Group) (env 
   | .decided condition taken => (G.value env condition 0 != 0) = taken
   | _ => False
 
-/-- Every wave is present and starts at `pc` with the known scalar registers. -/
-structure AllLaunched (start : Machine Group waves) (pc : Nat) (known : List (SReg × Word)) : Prop where
-  wave : ∀ g i, start.wave g i = { regs := (start.wave g i).regs, pc := pc } ∧
-    ∀ entry ∈ known, (start.wave g i).regs.sgpr entry.1 = entry.2
+/-- Every wave is present and reaches `pc` with the registers `launch.regs` and the known scalar registers
+among them. On the way it issues operations that store nothing. -/
+structure Entered (P : Plan Group waves) (program : Program) (access : Access) (start : Machine Group waves)
+    (launch : Launch Group waves) (pc : Nat) (known : List (SReg × Word)) : Prop where
+  global : start.global = launch.global
+  lds : start.lds = launch.lds
   stale : ∀ cache g byte value, ¬start.stale cache g byte value
+  wave : ∀ g i, start.wave g i = { regs := (start.wave g i).regs, pc := (start.wave g i).pc }
+  holds : ∀ g i, ∀ entry ∈ known, (launch.regs g i).sgpr entry.1 = entry.2
+  reaches : ∀ g i, ∃ ops, (∀ entry ∈ ops, ∀ space, entry.2.stores space = []) ∧
+    Reaches P program access g i { regs := .launch [], pc := (start.wave g i).pc } (launchEnv P start g i) ops
+      { regs := .launch known, pc := pc } { launchEnv P start g i with regs := launch.regs g i }
 
 end AMDGPU.Symbolic
