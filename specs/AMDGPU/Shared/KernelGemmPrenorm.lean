@@ -58,10 +58,6 @@ theorem one_segment {S K : ℕ} (bound : Fin (S + 1) → ℕ) (increasing : Mono
 theorem prenorm_cover_expected : PrenormCoverExpected := fun _ _ _ _ _ _ input valid k =>
   one_segment input.kSplit.cu input.kSplit.mono valid.2.1 valid.2.2 k
 
-theorem min_of_lt (x y : ℤ) : (if x < y then x else y) = min x y := by
-  rw [min_def]
-  split_ifs <;> omega
-
 /-- The bounds of the splits, computed with a condition for each minimum. -/
 theorem split_start_eq (s share extra block size : ℤ) :
     (if (if (s * share + if (if s < extra then (1 : ℤ) else 0) ≠ 0 then s else extra) * block < size

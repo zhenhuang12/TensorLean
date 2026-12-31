@@ -26,13 +26,6 @@ theorem sm90_bf16_expected : Sm90Bf16Expected := by
       exact filled_result 1 input d _ fun g m n => by rw [one_mul]; exact sm90_filled_eq input g m n
     | _ => exact stored_result true 1 _ input d _ (Or.inr (by simp)) fun g m n => (one_mul _).symm
 
-macro "gemm_arguments " kind:num rows:num columns:num depth:num groups:num : tactic =>
-  `(tactic| exact ⟨by passes_at $kind, by derives_at $rows; rfl, by derives_at $columns; rfl,
-      by derives_at $depth; rfl, by passes_at $groups⟩)
-
-theorem range_numbers {𝕜 : Type} [Field 𝕜] : (32 * Numerics.sigmaRange : 𝕜) = 192 := by
-  norm_num [Numerics.sigmaRange]
-
 theorem sm90_bf16_pre_expected : Sm90Bf16PreExpected := by
   intro 𝕜 _ _ t M N K G Ks accumulate d input
   have within := within_expected 𝕜 M N K G Ks t input Numerics.sigmaRange
@@ -40,27 +33,11 @@ theorem sm90_bf16_pre_expected : Sm90Bf16PreExpected := by
     simp only [sm90_bf16_gemm.sm90_bf16_gemm_impl_spec, within, range_numbers, Bool.false_eq_true,
       false_implies, true_and, and_true, forall_const] <;> rfl
 
-/-- Compares the launch of a GEMM of one kind with the expected one. -/
-macro "gemm_launch" : tactic =>
-  `(tactic| (
-    expand_launch
-    simp only [Sm90Blocks, reduceCtorEq, false_implies, true_implies, true_and, or_false, false_or,
-      or_true, or_self, CUDA.deepgemm.src.deep_gemm.include.deep_gemm.common.types.GemmType.code]
-    gemm_conditions
-    done))
-
 theorem sm90_bf16_launch_expected : Sm90Bf16LaunchExpected := by
   intro 𝕜 _ _ t M N K G Ks accumulate layout found env d input
   cases accumulate <;> cases t <;> first
-    | (obtain rfl := Option.some.inj found; clear found; gemm_launch)
+    | (obtain rfl := Option.some.inj found; clear found; gemm_launch Sm90Blocks)
     | exact nomatch found
-
-theorem maps_of {State In Out : Type} {layout : Spec.Layout State In Out} {env : SourceEnv} {base : ℤ}
-    {storage : Storage} (position : ℕ) {view : TensorLayout (State × In)}
-    (found : layout.inputs[position]? = some view) (alone : view.f_layout.isNone)
-    (baseEq : baseAt env view [] = some base) (storageEq : storageOf env view = storage) :
-    Maps layout env base storage :=
-  ⟨view, List.mem_of_getElem? found, alone, baseEq, storageEq⟩
 
 theorem sm90_bf16_layout_expected : Sm90Bf16LayoutExpected := by
   intro 𝕜 _ _ t M N K G Ks accumulate
@@ -134,7 +111,7 @@ theorem sm90_fp8_1d1d_pre_expected : Sm90Fp81d1dPreExpected := by
 theorem sm90_fp8_1d1d_launch_expected : Sm90Fp81d1dLaunchExpected := by
   intro 𝕜 _ _ t M N K G Ks layout found env d input
   cases t <;> first
-    | (obtain rfl := Option.some.inj found; clear found; gemm_launch)
+    | (obtain rfl := Option.some.inj found; clear found; gemm_launch Sm90Blocks)
     | exact nomatch found
 
 /-- `reads_at n` for the scales of an operand. -/
@@ -187,7 +164,7 @@ theorem sm90_fp8_1d2d_pre_expected : Sm90Fp81d2dPreExpected := by
 theorem sm90_fp8_1d2d_launch_expected : Sm90Fp81d2dLaunchExpected := by
   intro 𝕜 _ _ t M N K G layout found env d input
   cases t <;> first
-    | (obtain rfl := Option.some.inj found; clear found; gemm_launch)
+    | (obtain rfl := Option.some.inj found; clear found; gemm_launch Sm90Blocks)
     | exact nomatch found
 
 theorem sm90_fp8_1d2d_layout_expected : Sm90Fp81d2dLayoutExpected := by

@@ -23,6 +23,10 @@ theorem ite_iff_congr {α : Type} {p q : Prop} [Decidable p] [Decidable q] (same
   · rw [ite_eq_left (same.mpr holds), ite_eq_left holds]
   · rw [ite_eq_right (mt same.mp holds), ite_eq_right holds]
 
+theorem min_of_lt (x y : ℤ) : (if x < y then x else y) = min x y := by
+  rw [min_def]
+  split_ifs <;> omega
+
 theorem entryAt?_dim {α : Type} {size : ℕ} {rest : Fin size → Shape}
     (x : (Shape.dim size rest).Tensor α) (i : Fin size) (index : List ℕ) :
     entryAt? (.dim size rest) x (i.val :: index) = entryAt? (rest i) (x i) index := by
@@ -76,6 +80,13 @@ theorem writes_of {State In Out β : Type} {layout : Spec.Layout State In Out} {
     (places : Places env view outcome index value base offset storage magnitude) :
     Writes layout env outcome index value base offset storage magnitude :=
   ⟨view, List.mem_of_getElem? found, places⟩
+
+theorem maps_of {State In Out : Type} {layout : Spec.Layout State In Out} {env : SourceEnv} {base : ℤ}
+    {storage : Storage} (position : ℕ) {view : TensorLayout (State × In)}
+    (found : layout.inputs[position]? = some view) (alone : view.f_layout.isNone)
+    (baseEq : baseAt env view [] = some base) (storageEq : storageOf env view = storage) :
+    Maps layout env base storage :=
+  ⟨view, List.mem_of_getElem? found, alone, baseEq, storageEq⟩
 
 theorem derives_of {State In Out β : Type} {layout : Spec.Layout State In Out} {env : SourceEnv}
     {state : State} {input : In} {index : List ℕ} {value : β} {number : ℤ} (position : ℕ)
@@ -464,7 +475,8 @@ elab "evaluate_storage" : tactic => withMainContext do
   let workspace ← field ``TensorLayout.workspace
   let evaluated := mkAppN (mkConst ``Storage.mk) #[tolerance, box, swizzle, extent, allocated, workspace]
   replaceMainGoal [← goal.change (mkApp3 (mkConst ``Eq [1]) type evaluated right)]
-  evalTactic (← `(tactic| try simp only [value_choice, value_lit, value_var, value_get,
+  evalTactic (← `(tactic| try simp only [value_choice, ↓value_or_false, ↓value_and_false,
+    ↓value_not_false, ↓value_le_false, ↓value_lt_false, ↓value_eq_false, ↓value_ne_false, value_lit, value_var, value_get,
     value_add, value_sub, value_mul, value_div, value_mod, value_as]))
   evalTactic (← `(tactic| try simp only [exprValue]))
 

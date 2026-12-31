@@ -87,10 +87,10 @@ macro "compare_storage" : tactic =>
   `(tactic| (
     evaluate_storage
     try simp only [OperandMap.storage, RowsContiguous, mapStorage, resultSizes, List.drop, List.map,
-      ite_false, mul_one, ite_true, Bool.false_eq_true]
+      ite_false, mul_one, ite_true, Bool.false_eq_true, ne_eq, ite_not, min_of_lt]
     all_goals first
       | rfl
-      | (simp only [ne_eq, ite_not]; split_ifs <;> first | rfl | (simp_all; done))))
+      | (split_ifs <;> first | rfl | (simp_all; done))))
 
 /-- `reads_at n` for a tensor with a map. -/
 macro "reads_stored " position:num : tactic =>
@@ -110,6 +110,23 @@ macro "gemm_conditions" : tactic =>
     simp only [KindArguments, SizesAre, gemmSize, SizesPositive]
     read_conditions
     try compare_conditions))
+
+/-- The kind, the sizes and the number of groups, by their positions in the inputs. -/
+macro "gemm_arguments " kind:num rows:num columns:num depth:num groups:num : tactic =>
+  `(tactic| exact ⟨by passes_at $kind, by derives_at $rows; rfl, by derives_at $columns; rfl,
+      by derives_at $depth; rfl, by passes_at $groups⟩)
+
+theorem range_numbers {𝕜 : Type} [Field 𝕜] : (32 * Numerics.sigmaRange : 𝕜) = 192 := by
+  norm_num [Numerics.sigmaRange]
+
+/-- Compares the launch of a GEMM of one kind with the expected one. -/
+macro "gemm_launch " blocks:ident : tactic =>
+  `(tactic| (
+    expand_launch
+    simp only [$blocks:ident, reduceCtorEq, false_implies, true_implies, true_and, or_false, false_or,
+      or_true, or_self, CUDA.deepgemm.src.deep_gemm.include.deep_gemm.common.types.GemmType.code]
+    gemm_conditions
+    done))
 
 theorem getAtOr_entry₂ {α : Type} [Zero α] {a b : ℕ} (x : Tensor α [a, b]) (i j : ℕ) :
     Tensor.getAtOr x [i, j] 0 = entry₂ x i j := by
