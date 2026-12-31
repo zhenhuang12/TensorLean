@@ -38,6 +38,8 @@ end GemmTypes
 -- `deepgemm/src/deep_gemm/include/deep_gemm/epilogue/operators.lean`
 namespace Epilogue
 theorem epilogue_expected : Shared.Gemm.EpilogueExpected := Shared.Gemm.epilogue_expected
+theorem sm100_operands_expected : Shared.Gemm.Sm100OperandsExpected :=
+  Shared.Gemm.sm100_operands_expected
 end Epilogue
 
 -- `deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bf16_gemm.lean`

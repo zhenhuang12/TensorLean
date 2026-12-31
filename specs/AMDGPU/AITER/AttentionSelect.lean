@@ -501,9 +501,8 @@ def BackwardBoundaryExpected : Prop :=
       Uncaptured backward [backwardCapture] call) ∧
     Rejected backward { backwardSample with softcapped := true }
 
-/-- The captured configs are among those AITER may launch: the target, tiles, stages and waves of the captures.
-Every config of `attn_fwd` has tiles of 128 queries, and every workgroup the captured contracts describe has 4
-waves. -/
+/-- The captured configs are among those AITER may launch, and every config of `attn_fwd` has tiles of 128
+queries. -/
 def ConfigsExpected : Prop :=
   (⟨128, 64, 2, 2, 4⟩ ∈ forwardConfigs .gfx950 true ∧ ⟨128, 64, 2, 1, 4⟩ ∈ forwardConfigs .gfx942 true) ∧
     (∀ target tune, ∀ config ∈ forwardConfigs target tune, config.blockM = 128) ∧

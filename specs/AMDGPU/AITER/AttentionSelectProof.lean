@@ -233,7 +233,8 @@ theorem forward_contract_expected : ForwardContractExpected := by
       host.lengths.1, host.lengths.2, ?_, ?_, ⟨?_, ?_⟩, host.strides,
       ⟨small_storage holds.1 (small _ (by simp)), small_storage holds.2.1 (small _ (by simp)),
         small_storage holds.2.2.1 (small _ (by simp)), small_storage holds.2.2.2 (small _ (by simp)),
-        small_storage host.sumsHold (small _ (by simp))⟩, fun pointer listed => (host.addresses pointer listed).2⟩
+        small_storage host.sumsHold (small _ (by simp))⟩,
+      fun pointer listed => (host.addresses pointer listed).2⟩
     · have causal := same.causal rfl
       rw [value "IS_CAUSAL" 0 (by simp [forwardCapture])] at causal
       have acausal : call.causal = false := by
