@@ -7,7 +7,10 @@ Each ring has slots that are used again and again. A producer waits until its sl
 consumer waits until the slot is full, uses it and frees it. A slot has two counters, one for full and one for empty,
 as in the PTX kernels with two or three buffered stages (`FwdPipe2D`, `MqaPipeModel`, `Mqa2LoopModel`). The number of rings,
 slots, items and waves is free, and so is the order in which a wave serves several rings. Pipelines of several levels and
-loops inside loops are orders of that kind. -/
+loops inside loops are orders of that kind.
+
+Waves may also meet at barriers that all members enter. A named barrier at which one side arrives ahead of time hands a
+turn to the other side, so it is a ring with one slot. -/
 
 namespace AMDGPU.Pipeline
 
@@ -21,6 +24,10 @@ inductive Job where
   | take (r n : Nat)
   /-- The slot is empty again. -/
   | free (r n : Nat)
+  /-- Arrive at barrier `b` in round `n`. -/
+  | meet (b n : Nat)
+  /-- Wait until all members have arrived in that round. -/
+  | pass (b n : Nat)
   deriving DecidableEq, Repr
 
 structure Rings (ι : Type) where
@@ -29,13 +36,17 @@ structure Rings (ι : Type) where
   items : Nat → Nat
   producer : ι → Nat → Prop
   consumer : ι → Nat → Prop
+  /-- The barriers, and how often the members of each meet. -/
+  rounds : Nat → Nat
+  member : ι → Nat → Prop
   jobs : ι → List Job
 
 namespace Rings
 
-/-- The counters of a slot. -/
-def full (r slot : Nat) : Nat := 2 * Nat.pair r slot
-def empty (r slot : Nat) : Nat := 2 * Nat.pair r slot + 1
+/-- The counters of a slot, and the one of a barrier. -/
+def full (r slot : Nat) : Nat := 3 * Nat.pair r slot
+def empty (r slot : Nat) : Nat := 3 * Nat.pair r slot + 1
+def meeting (b : Nat) : Nat := 3 * b + 2
 
 variable {ι : Type} (R : Rings ι)
 
@@ -45,31 +56,38 @@ def act : Job → Act
   | .fill r n => .arrive (full r (n % R.slots r)) 1
   | .take r n => .parity (full r (n % R.slots r)) (n / R.slots r % 2)
   | .free r n => .arrive (empty r (n % R.slots r)) 1
+  | .meet b _ => .arrive (meeting b) 1
+  | .pass b _ => .round (meeting b)
 
 /-- The phase of its counter. -/
 def phase : Job → Nat
   | .reserve r n => n / R.slots r - 1
   | .fill r n | .take r n | .free r n => n / R.slots r
+  | .meet _ n | .pass _ n => n
 
 variable [Fintype ι]
 
-/-- As many arrivals end a phase as there are waves on that side of the ring. -/
+/-- The waves that arrive at a counter. -/
+def side (o : Nat) (i : ι) : Prop :=
+  if o % 3 = 0 then R.producer i (Nat.unpair (o / 3)).1
+  else if o % 3 = 1 then R.consumer i (Nat.unpair (o / 3)).1 else R.member i (o / 3)
+
+/-- Each of them arrives once in a phase. -/
 noncomputable def model : Model ι where
   prog i := (R.jobs i).map R.act
-  need o _ := open Classical in
-    let r := (Nat.unpair (o / 2)).1
-    max 1 (Finset.univ.filter fun i => if o % 2 = 0 then R.producer i r else R.consumer i r).card
+  need o _ := open Classical in max 1 (Finset.univ.filter (R.side o)).card
 
 /-- How many items use a slot. -/
 def uses (r slot : Nat) : Nat := (R.items r + R.slots r - 1 - slot) / R.slots r
 
 def plan : Model.Plan ι where
   num e := ((R.jobs e.1)[e.2]?.map R.phase).getD 0
-  phases o := let ring := Nat.unpair (o / 2)
-    if ring.2 < R.slots ring.1 then R.uses ring.1 ring.2 else 0
+  phases o := let ring := Nat.unpair (o / 3)
+    if o % 3 = 2 then R.rounds (o / 3) else if ring.2 < R.slots ring.1 then R.uses ring.1 ring.2 else 0
 
 /-- What the lists have to satisfy. `rank` is an order of the jobs in time that every wave follows. Between waves it
-puts the filling of an item before its use, and its use before the slot is filled again. -/
+puts the filling of an item before its use, its use before the slot is filled again, and the arrivals of a round
+before its end. -/
 structure Ordered (rank : ι → Job → Nat) : Prop where
   slots : ∀ r, 0 < R.slots r
   increasing : ∀ i, (R.jobs i).Pairwise fun a b => rank i a < rank i b
@@ -85,6 +103,13 @@ structure Ordered (rank : ι → Job → Nat) : Prop where
   passed : ∀ i j r n, R.producer i r → R.consumer j r → n < R.items r → rank i (.fill r n) < rank j (.take r n)
   again : ∀ i j r n, R.consumer i r → R.producer j r → n + R.slots r < R.items r →
     rank i (.free r n) < rank j (.reserve r (n + R.slots r))
+  meet : ∀ i b n, .meet b n ∈ R.jobs i ↔ R.member i b ∧ n < R.rounds b
+  pass : ∀ i b n, .pass b n ∈ R.jobs i ↔ R.member i b ∧ n < R.rounds b
+  staffed : ∀ b, 0 < R.rounds b → ∃ i, R.member i b
+  /-- A wave waits as soon as it has arrived. -/
+  pair : ∀ i k b n, (R.jobs i)[k]? = some (.pass b n) → ∃ before, k = before + 1 ∧ (R.jobs i)[before]? = some (.meet b n)
+  together : ∀ i j b n, R.member i b → R.member j b → n < R.rounds b → rank i (.meet b n) < rank j (.pass b n)
+  following : ∀ i b n, R.member i b → n + 1 < R.rounds b → rank i (.pass b n) < rank i (.meet b (n + 1))
 
 end Rings
 
