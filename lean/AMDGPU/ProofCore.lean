@@ -1,13 +1,37 @@
 import AMDGPU.Frontend
 import AMDGPU.Lowering.Binding
+import AMDGPU.Lowering.Descriptor
 import AMDGPU.Lowering.FloatFormat
+import AMDGPU.Lowering.Instr.ArithmeticRows
+import AMDGPU.Lowering.Instr.BitRows
+import AMDGPU.Lowering.Instr.Collective
+import AMDGPU.Lowering.Instr.ControlRows
+import AMDGPU.Lowering.Instr.ElementRows
+import AMDGPU.Lowering.Instr.FieldRows
+import AMDGPU.Lowering.Instr.FloatRows
+import AMDGPU.Lowering.Instr.Integer
+import AMDGPU.Lowering.Instr.Memory
+import AMDGPU.Lowering.Instr.MemoryRows
+import AMDGPU.Lowering.Instr.Move
 import AMDGPU.Lowering.Instr.Ops
 import AMDGPU.Lowering.Instr.OpsProof
+import AMDGPU.Lowering.Instr.PredicateRows
+import AMDGPU.Lowering.Instr.ProductRows
+import AMDGPU.Lowering.Instr.ReduceFloatRows
+import AMDGPU.Lowering.Instr.ScanRows
+import AMDGPU.Lowering.Instr.Sequence
+import AMDGPU.Lowering.Instr.ShiftRows
+import AMDGPU.Lowering.Instr.ShuffleRows
+import AMDGPU.Lowering.Instr.Straight
+import AMDGPU.Lowering.Instr.Sync
+import AMDGPU.Lowering.Instr.VoteRows
+import AMDGPU.Lowering.Instr.WarpWords
 import AMDGPU.Lowering.Launch
 import AMDGPU.Lowering.Lower
 import AMDGPU.Lowering.LoweredSimp
 import AMDGPU.Lowering.LoweredSpec
 import AMDGPU.Lowering.MemSpec
+import AMDGPU.Lowering.Unsupported
 import AMDGPU.Reconstruct.Certified
 import AMDGPU.Reconstruct.Commute
 import AMDGPU.Reconstruct.Frame
@@ -34,14 +58,14 @@ import AMDGPU.Reconstruct.Schedule
 import AMDGPU.Reconstruct.Sequential
 import AMDGPU.Reconstruct.Sound
 import AMDGPU.Reconstruct.Spacing
+import AMDGPU.Reconstruct.StraightLine
+import AMDGPU.Reconstruct.StraightLineMemory
+import AMDGPU.Reconstruct.StraightLineTrace
+import AMDGPU.Reconstruct.StraightLineValue
 import AMDGPU.Reconstruct.Sums
 import AMDGPU.Reconstruct.Waits
 import AMDGPU.Semantics
 import Spec
 
 /-! What a certificate may rest on: the semantics, the reader of captured code objects, the
-specifications with their lowering, and the replay of certificates.
-
-The modules of `Lowering.Instr` that import `Sequence` or `IntegerSpec` are missing. These two declare
-`Placed` and `Computes` in the namespace `AMDGPU.Lowering`, as `MemSpec` and `LoweredSpec` do, and Lean
-refuses to import both. -/
+specifications with their lowering, the instruction rows, and the replay of certificates. -/

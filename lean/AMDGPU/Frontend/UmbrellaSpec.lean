@@ -11,12 +11,13 @@ namespace AMDGPU.Frontend
 /-- `import AMDGPU.Frontend` brings the whole reader of code objects. -/
 def FrontendUmbrellaExpected : Prop :=
   (module_imports% AMDGPU.Frontend) = [
-    "AMDGPU.Frontend.AssertedSource", "AMDGPU.Frontend.CodeObject", "AMDGPU.Frontend.Decode",
-    "AMDGPU.Frontend.Descriptor", "AMDGPU.Frontend.Elf", "AMDGPU.Frontend.Kernel",
-    "AMDGPU.Frontend.Launch", "AMDGPU.Frontend.LaunchAbi", "AMDGPU.Frontend.LineInfo",
-    "AMDGPU.Frontend.Load", "AMDGPU.Frontend.MessagePack", "AMDGPU.Frontend.Metadata",
-    "AMDGPU.Frontend.Registers", "AMDGPU.Frontend.SourceAsserts", "AMDGPU.Frontend.Structured",
-    "AMDGPU.Frontend.Targets", "AMDGPU.Frontend.Translate"]
+    "AMDGPU.Frontend.Anchors", "AMDGPU.Frontend.AssertedSource", "AMDGPU.Frontend.CodeObject",
+    "AMDGPU.Frontend.Decode", "AMDGPU.Frontend.Descriptor", "AMDGPU.Frontend.Elf",
+    "AMDGPU.Frontend.Kernel", "AMDGPU.Frontend.Launch", "AMDGPU.Frontend.LaunchAbi",
+    "AMDGPU.Frontend.LineInfo", "AMDGPU.Frontend.Load", "AMDGPU.Frontend.MessagePack",
+    "AMDGPU.Frontend.Metadata", "AMDGPU.Frontend.Program", "AMDGPU.Frontend.Registers",
+    "AMDGPU.Frontend.SourceAsserts", "AMDGPU.Frontend.Structured", "AMDGPU.Frontend.Targets",
+    "AMDGPU.Frontend.Translate"]
 
 /-- `import AMDGPU.Semantics` brings the whole semantics. -/
 def SemanticsUmbrellaExpected : Prop :=
@@ -33,18 +34,26 @@ def SemanticsUmbrellaExpected : Prop :=
     "AMDGPU.Semantics.VectorCopy", "AMDGPU.Semantics.WaitStates",
     "AMDGPU.Semantics.Wave", "AMDGPU.Target"]
 
-/-- `import AMDGPU.ProofCore` brings both, the specifications, the lowering and the replay.
-The modules of `Lowering.Instr` that cannot be imported next to `LoweredSpec` and `MemSpec` are
-missing, so this is not yet all a certificate needs. -/
+/-- `import AMDGPU.ProofCore` brings both, the specifications, the lowering with every instruction row,
+and the replay. -/
 def ProofCoreUmbrellaExpected : Prop :=
   (module_imports% AMDGPU.ProofCore) = [
-    "AMDGPU.Frontend", "AMDGPU.Lowering.Binding",
-    "AMDGPU.Lowering.FloatFormat", "AMDGPU.Lowering.Instr.Ops",
-    "AMDGPU.Lowering.Instr.OpsProof", "AMDGPU.Lowering.Launch",
-    "AMDGPU.Lowering.Lower", "AMDGPU.Lowering.LoweredSimp",
-    "AMDGPU.Lowering.LoweredSpec", "AMDGPU.Lowering.MemSpec",
-    "AMDGPU.Reconstruct.Certified", "AMDGPU.Reconstruct.Commute",
-    "AMDGPU.Reconstruct.Frame", "AMDGPU.Reconstruct.Loads",
+    "AMDGPU.Frontend", "AMDGPU.Lowering.Binding", "AMDGPU.Lowering.Descriptor",
+    "AMDGPU.Lowering.FloatFormat", "AMDGPU.Lowering.Instr.ArithmeticRows",
+    "AMDGPU.Lowering.Instr.BitRows", "AMDGPU.Lowering.Instr.Collective",
+    "AMDGPU.Lowering.Instr.ControlRows", "AMDGPU.Lowering.Instr.ElementRows",
+    "AMDGPU.Lowering.Instr.FieldRows", "AMDGPU.Lowering.Instr.FloatRows",
+    "AMDGPU.Lowering.Instr.Integer", "AMDGPU.Lowering.Instr.Memory",
+    "AMDGPU.Lowering.Instr.MemoryRows", "AMDGPU.Lowering.Instr.Move", "AMDGPU.Lowering.Instr.Ops",
+    "AMDGPU.Lowering.Instr.OpsProof", "AMDGPU.Lowering.Instr.PredicateRows",
+    "AMDGPU.Lowering.Instr.ProductRows", "AMDGPU.Lowering.Instr.ReduceFloatRows",
+    "AMDGPU.Lowering.Instr.ScanRows", "AMDGPU.Lowering.Instr.Sequence",
+    "AMDGPU.Lowering.Instr.ShiftRows", "AMDGPU.Lowering.Instr.ShuffleRows",
+    "AMDGPU.Lowering.Instr.Straight", "AMDGPU.Lowering.Instr.Sync",
+    "AMDGPU.Lowering.Instr.VoteRows", "AMDGPU.Lowering.Instr.WarpWords", "AMDGPU.Lowering.Launch",
+    "AMDGPU.Lowering.Lower", "AMDGPU.Lowering.LoweredSimp", "AMDGPU.Lowering.LoweredSpec",
+    "AMDGPU.Lowering.MemSpec", "AMDGPU.Lowering.Unsupported", "AMDGPU.Reconstruct.Certified",
+    "AMDGPU.Reconstruct.Commute", "AMDGPU.Reconstruct.Frame", "AMDGPU.Reconstruct.Loads",
     "AMDGPU.Reconstruct.Numerics.Approximate", "AMDGPU.Reconstruct.Numerics.BwdPreprocessDot",
     "AMDGPU.Reconstruct.Numerics.Division", "AMDGPU.Reconstruct.Numerics.DivisionCode",
     "AMDGPU.Reconstruct.Numerics.DotProduct", "AMDGPU.Reconstruct.Numerics.Dyadic",
@@ -52,11 +61,11 @@ def ProofCoreUmbrellaExpected : Prop :=
     "AMDGPU.Reconstruct.Numerics.Gemm", "AMDGPU.Reconstruct.Numerics.Perturbation",
     "AMDGPU.Reconstruct.Numerics.SignCopy", "AMDGPU.Reconstruct.Numerics.StandardModel",
     "AMDGPU.Reconstruct.Numerics.TargetFormats", "AMDGPU.Reconstruct.Numerics.TensorCore",
-    "AMDGPU.Reconstruct.Numerics.Widening", "AMDGPU.Reconstruct.Plan",
-    "AMDGPU.Reconstruct.Refute", "AMDGPU.Reconstruct.Run",
-    "AMDGPU.Reconstruct.Schedule", "AMDGPU.Reconstruct.Sequential",
-    "AMDGPU.Reconstruct.Sound", "AMDGPU.Reconstruct.Spacing",
-    "AMDGPU.Reconstruct.Sums", "AMDGPU.Reconstruct.Waits",
+    "AMDGPU.Reconstruct.Numerics.Widening", "AMDGPU.Reconstruct.Plan", "AMDGPU.Reconstruct.Refute",
+    "AMDGPU.Reconstruct.Run", "AMDGPU.Reconstruct.Schedule", "AMDGPU.Reconstruct.Sequential",
+    "AMDGPU.Reconstruct.Sound", "AMDGPU.Reconstruct.Spacing", "AMDGPU.Reconstruct.StraightLine",
+    "AMDGPU.Reconstruct.StraightLineMemory", "AMDGPU.Reconstruct.StraightLineTrace",
+    "AMDGPU.Reconstruct.StraightLineValue", "AMDGPU.Reconstruct.Sums", "AMDGPU.Reconstruct.Waits",
     "AMDGPU.Semantics", "Spec"]
 
 /-- None of them brings a PTX module or an SMT solver, also not through another module. -/
