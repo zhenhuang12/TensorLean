@@ -353,7 +353,7 @@ theorem grid_of_runs [Fintype Group] [DecidableEq Group] {program : Program} {ac
       obtain ⟨load, at_⟩ := loads op listed
       rw [show (env g i).start + interval = interval from Nat.zero_add _,
         denote_settled (wf g) (same g i interval) at_]
-      exact Stores.carries (ok op listed) (SymOp.denote_stores load)
+      exact Stores.carries (ok op listed) ((op.placed_eq ..).trans (SymOp.denote_stores load))
     | readback => exact ok.elim
   choose before silent reaches using enter.reaches
   refine grid_sound (P := P)
