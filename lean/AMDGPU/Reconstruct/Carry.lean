@@ -351,8 +351,8 @@ end Carry
 open Carry in
 theorem carry_expected : CarryExpected := by
   obtain ⟨bound, correct⟩ := single_result_expected Unit Unit 2 _ _ _ _ _ _ 9 filled
-    (fun _ _ _ => Nat.le_refl _) (one_choice_expected _ _ _ _ _ _ _ _ (fun _ _ _ => id) valid)
-    (fun _ _ => rfl) (fun _ => rfl)
+    (fun _ _ _ => Nat.le_refl _) (one_choice_expected _ _ _ _ _ _ _ _ (fun _ _ _ => id) (fun _ _ _ => rfl) valid)
+    (fun _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ => rfl)
   obtain ⟨store, crossed, stores⟩ := crossed_of_run (start := start) (program := program)
     (schedule := first) (test := storesFirst) (by decide +kernel)
   obtain ⟨load, crossed', loads⟩ := crossed_of_run (start := start) (program := program)

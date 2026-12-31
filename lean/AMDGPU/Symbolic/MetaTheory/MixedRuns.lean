@@ -248,8 +248,8 @@ theorem MixedFacts.holds (facts : MixedFacts launch access G events) (wf : G.Wf)
       refine ⟨allowed, eq ▸ SymOp.stores_reads plain (eq ▸ none), fun space entry stored => ?_, late⟩
       cases space
       · exact .inl (global entry stored)
-      · exact .inr (.inr ⟨rfl, fun k small => ⟨writer_owner (facts.owner g (c.1 g) interval) (toLds entry stored)
-          ⟨Nat.le_add_right _ _, Nat.add_lt_add_left small _⟩, trivial⟩⟩)
+      · exact .inr (.inr (.inl ⟨rfl, fun k small => ⟨writer_owner (facts.owner g (c.1 g) interval) (toLds entry stored)
+          ⟨Nat.le_add_right _ _, Nat.add_lt_add_left small _⟩, trivial⟩⟩))
 
 /-- Every wave is present and reaches the start of the run in at most `limit` steps, with operations that
 store nothing. This holds under every plan of the family. -/
@@ -310,7 +310,7 @@ theorem mixed_choices {start : Machine Group waves} {code : Code} (of : code.Of 
       entry.2 ∈ (point c g i (count c g i)).issued := by
     rw [ended, List.mem_reverse]
     exact List.mem_map_of_mem (List.mem_append_right _ member)
-  refine ⟨fun c => ⟨point c, count c, fun _ => last.interval⟩, few, ⟨fun c => ?_, ?_⟩⟩
+  refine ⟨fun c => ⟨point c, count c, fun _ => last.interval⟩, few, { valid := fun c => ?_, adapts := ?_ }⟩
   · exact {
       waves_start := fun g i => by
         dsimp only; rw [(points c g i).first]
