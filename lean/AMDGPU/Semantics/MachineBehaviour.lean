@@ -170,22 +170,47 @@ theorem locality_expected : LocalityExpected := by
     exact ⟨rfl, rfl, fun h other => openBarrier_other _ other⟩
 
 theorem stale_expected : StaleExpected := by
-  intro Group _ waves program m m' reachable g byte
-  suffices m.global byte = m'.global byte ∨ m'.stale byte (m.global byte) from
-    this.imp id fun old => .inl ⟨rfl, old⟩
-  induction reachable with
-  | start => exact .inl rfl
-  | step _ step ih =>
-    cases step with
-    | issue | release => exact ih
-    | completeVm | completeLgkm => exact .inr (ih.elim .inr .inl)
+  intro Group _ waves program m m' g byte
+  constructor
+  · intro reachable
+    suffices m.global byte = m'.global byte ∨ m'.stale .scalar g byte (m.global byte) from
+      this.imp id fun old => .inl ⟨rfl, old⟩
+    induction reachable with
+    | start => exact .inl rfl
+    | step _ step ih =>
+      cases step with
+      | issue | release => exact ih
+      | completeVm | completeLgkm => exact .inr ⟨ih.elim .inr .inl, by simp⟩
+  · intro agent acts value old
+    cases agent with
+    | issue => obtain ⟨_, -, rfl⟩ := acts; exact .inl old
+    | barrier => obtain ⟨-, -, rfl⟩ := acts; exact .inl old
+    | vm h i =>
+      obtain ⟨op, rest, result, head, -, rfl⟩ := acts
+      by_cases own : g = h ∧ op.WritesAt .global byte
+      · obtain ⟨rfl, writes⟩ := own
+        exact .inr ⟨i, rfl, op, by rw [head]; rfl, writes⟩
+      · exact .inl (.inr ⟨old.symm, fun h => own h.2⟩)
+    | lgkm h i position =>
+      obtain ⟨before, op, after, result, length, split, -, rfl⟩ := acts
+      by_cases own : g = h ∧ op.WritesAt .global byte
+      · obtain ⟨rfl, writes⟩ := own
+        exact .inr ⟨i, rfl, op, by rw [split]; simp [← length], writes⟩
+      · exact .inl (.inr ⟨old.symm, fun h => own h.2⟩)
+
+theorem own_store_expected : OwnStoreExpected := by
+  rintro Group _ waves m g i op rest result byte writes m' value
+    (now | ⟨-, -, kept⟩ | ⟨h, j, -, early⟩)
+  · exact .inl now
+  · exact absurd ⟨rfl, rfl, writes⟩ kept
+  · exact .inr ⟨h, j, early⟩
 
 theorem early_expected : EarlyExpected :=
-  fun _ _ _ _ h i _ op shared issued entry stored k small =>
+  fun _ _ _ _ h i _ op shared issued entry stored k small _ =>
     .inr (.inr ⟨h, i, shared, op, issued, entry, stored, k, small, rfl, rfl⟩)
 
 theorem lds_visible_expected : LdsVisibleExpected := by
-  rintro _ _ m g byte value (now | ⟨global, -⟩ | ⟨h, i, shared, early⟩)
+  rintro _ _ m g cache byte value (now | ⟨global, -⟩ | ⟨h, i, shared, early⟩)
   · exact .inl now
   · cases global
   · cases shared rfl

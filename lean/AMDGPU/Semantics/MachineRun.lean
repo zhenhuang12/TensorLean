@@ -27,7 +27,7 @@ Nothing is outstanding or overwritten. -/
 structure Launched (m : Machine Group waves) : Prop where
   status : ∀ g i, (m.wave g i).status ≠ .barrier
   idle : ∀ g i, (m.wave g i).outstanding = []
-  stale : ∀ byte value, ¬m.stale byte value
+  stale : ∀ cache g byte value, ¬m.stale cache g byte value
 
 /-- An execution of `count` steps. -/
 inductive Steps (program : Program) (start : Machine Group waves) :
@@ -55,6 +55,13 @@ def Agent.Acts (program : Program) (m m' : Machine Group waves) : Agent Group wa
   | .barrier g => (∃ i, (m.wave g i).status = .barrier) ∧
       (∀ i, (m.wave g i).status ≠ .running) ∧
       m' = m.openBarrier g
+
+/-- The agent completes an operation of wave `i` with the property. -/
+def Agent.Completes (m : Machine Group waves) (g : Group) (i : Fin waves) (property : Pending → Prop) :
+    Agent Group waves → Prop
+  | .vm h j => (h, j) = (g, i) ∧ ∃ op, (m.wave g i).vm.head? = some op ∧ property op
+  | .lgkm h j position => (h, j) = (g, i) ∧ ∃ op, (m.wave g i).lgkm[position]? = some op ∧ property op
+  | .issue .. | .barrier .. => False
 
 /-- No agent stays able to step from some point on without stepping after it. -/
 def Fair (program : Program) (run : Nat → Machine Group waves) : Prop :=

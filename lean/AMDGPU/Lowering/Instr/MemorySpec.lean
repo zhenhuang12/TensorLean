@@ -11,11 +11,11 @@ namespace AMDGPU.Lowering
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
-/-- What a load of workgroup `g` may return for the word at `address`. -/
-def LoadedWord (m : Machine Group waves) (g : Group) (space : Space) (address : Nat) (value : Word) :
-    Prop :=
-  (∀ k < 4, m.Visible g space (address + k) (wordByte value k)) ∧
-  ((∀ k < 4, ∀ other, m.Visible g space (address + k) other →
+/-- What a load of workgroup `g` through `cache` may return for the word at `address`. -/
+def LoadedWord (m : Machine Group waves) (g : Group) (cache : Cache) (space : Space) (address : Nat)
+    (value : Word) : Prop :=
+  (∀ k < 4, m.Visible g cache space (address + k) (wordByte value k)) ∧
+  ((∀ k < 4, ∀ other, m.Visible g cache space (address + k) other →
       other = m.memory g space (address + k)) →
     value = (m.memory g space).read address)
 
@@ -30,7 +30,7 @@ def LoadLands (m : Machine Group waves) (g : Group) (i : Fin waves) (op : Pendin
       let value := ((m'.wave g i).regs.vgpr (dst + word))[lane]
       if active lane then
         match address word lane with
-        | some place => LoadedWord m g space place value
+        | some place => LoadedWord m g .vector space place value
         | none => value = 0
       else value = (rest.regs.vgpr (dst + word))[lane]) ∧
     Keeps rest.regs (m'.wave g i).regs ((List.range count).map (dst + ·)) [] ∧
@@ -61,7 +61,7 @@ def LoadParamExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
       ∀ (m : Machine Group waves) (g : Group) (i : Fin waves) (rest : Wave) (result : Completion),
         m.Allows g op result →
         let m' := m.complete g i op rest result
-        (∀ word < count, LoadedWord m g .global ((r.pair base).toNat + offset + 4 * word)
+        (∀ word < count, LoadedWord m g .scalar .global ((r.pair base).toNat + offset + 4 * word)
           ((m'.wave g i).regs.sgpr (dst + word))) ∧
         Keeps rest.regs (m'.wave g i).regs [] ((List.range count).map (dst + ·)) ∧
         m'.global = m.global ∧ m'.lds = m.lds

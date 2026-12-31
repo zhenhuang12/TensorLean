@@ -68,12 +68,28 @@ def LocalityExpected : Prop :=
 A load may return stale and early values. The LLVM memory model requires `buffer_inv sc0` and
 `buffer_wbl2` for more, and the modeled instructions have neither. -/
 
-/-- Every value a global byte ever held stays visible to every workgroup, also after the store that
-replaced it completed. -/
+/-- Every value a global byte ever held stays visible to scalar loads, also after the store that
+replaced it completed. For vector loads of a workgroup it stays visible until that workgroup
+completes a store to the byte. -/
 def StaleExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (program : Program)
-    (m m' : Machine Group waves), Reachable program m m' →
-    ∀ g byte, m'.Visible g .global byte (m.global byte)
+    (m m' : Machine Group waves) (g : Group) (byte : Nat),
+    (Reachable program m m' → m'.Visible g .scalar .global byte (m.global byte)) ∧
+    ∀ agent : Agent Group waves, agent.Acts program m m' →
+      ∀ value, value = m.global byte ∨ m.stale .vector g byte value →
+        (value = m'.global byte ∨ m'.stale .vector g byte value) ∨
+          ∃ i, agent.Completes m g i fun op => op.WritesAt .global byte
+
+/-- Once a workgroup has completed a store to a byte, its vector loads return the byte in memory or
+that of a store still outstanding. -/
+def OwnStoreExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (m : Machine Group waves) (g : Group)
+    (i : Fin waves) (op : Pending) (rest : Wave) (result : Completion) (byte : Nat),
+    op.WritesAt .global byte →
+    let m' := m.complete g i op rest result
+    ∀ value, m'.Visible g .vector .global byte value → value = m'.global byte ∨
+      ∃ h j, ∃ store ∈ (m'.wave h j).outstanding, ∃ entry ∈ store.stores .global,
+        ∃ k < 4, byte = entry.1 + k ∧ value = wordByte entry.2 k
 
 /-- A store is visible before it completes, to every workgroup in global memory and to its own in
 LDS. LDS has no cache, so its other visible value is the current one. -/
@@ -81,11 +97,11 @@ def EarlyExpected : Prop :=
   ∀ (Group : Type) (waves : Nat) (m : Machine Group waves) (g h : Group)
     (i : Fin waves) (space : Space) (op : Pending), (space = .lds → h = g) →
     op ∈ (m.wave h i).outstanding → ∀ entry ∈ op.stores space, ∀ k < 4,
-      m.Visible g space (entry.1 + k) (wordByte entry.2 k)
+      ∀ cache, m.Visible g cache space (entry.1 + k) (wordByte entry.2 k)
 
 def LdsVisibleExpected : Prop :=
   ∀ (Group : Type) (waves : Nat) (m : Machine Group waves) (g : Group)
-    (byte : Nat) (value : BitVec 8), m.Visible g .lds byte value →
+    (cache : Cache) (byte : Nat) (value : BitVec 8), m.Visible g cache .lds byte value →
     value = m.lds g byte ∨ ∃ i, ∃ op ∈ (m.wave g i).outstanding, ∃ entry ∈ op.stores .lds,
       ∃ k < 4, byte = entry.1 + k ∧ value = wordByte entry.2 k
 

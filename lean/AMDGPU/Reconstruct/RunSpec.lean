@@ -47,33 +47,36 @@ def CountedLoopExpected : Prop :=
     (∀ k < trips, P.Reaches program access g i (head k) (head (k + 1))) →
     P.Reaches program access g i (head 0) (head trips)
 
-/-- One run for each wave, given by the points before and after each barrier. `barriers g` may
-depend on the inputs. Workgroup `g` starts interval `k` at `enter g i k` and leaves it at
-`leave g i k`. -/
+/-- One run for each wave, given by the points before and after each barrier. Wave `i` of workgroup
+`g` passes `barriers g i` barriers, which may depend on the inputs and differ between waves. It
+starts interval `k` at `enter g i k` and leaves it at `leave g i k`. A wave that a partial workgroup
+lacks starts finished. -/
 structure Phases (P : Plan Group waves) (program : Program) (access : Access)
-    (start : Machine Group waves) (barriers : Group → Nat)
+    (start : Machine Group waves) (barriers : Group → Fin waves → Nat)
     (enter leave : Group → Fin waves → Nat → Point) : Prop where
-  first : ∀ g i, enter g i 0 = .initial (start.wave g i).regs (start.wave g i).pc
-  launched : ∀ g i, start.wave g i = { regs := (start.wave g i).regs, pc := (start.wave g i).pc }
+  first : ∀ g i, enter g i 0 = { regs := (start.wave g i).regs, pc := (start.wave g i).pc
+                                 finished := (enter g i 0).finished }
+  launched : ∀ g i, start.wave g i = (enter g i 0).launch
   global_start : P.globalStart = start.global
   lds_start : ∀ g, P.ldsAt g 0 = start.lds g
-  stale_start : ∀ byte value, ¬start.stale byte value
-  within : ∀ g i k, k ≤ barriers g → P.Reaches program access g i (enter g i k) (leave g i k)
+  stale_start : ∀ cache g byte value, ¬start.stale cache g byte value
+  within : ∀ g i k, k ≤ barriers g i → P.Reaches program access g i (enter g i k) (leave g i k)
   /-- Each step from `leave` to `enter` is the barrier. -/
-  barrier : ∀ g i k, k < barriers g → P.Next program access g i (leave g i k) (enter g i (k + 1)) ∧
+  barrier : ∀ g i k, k < barriers g i →
+    P.Next program access g i (leave g i k) (enter g i (k + 1)) ∧
     (leave g i k).interval = k ∧ (enter g i (k + 1)).interval = k + 1
-  finished : ∀ g i, (leave g i (barriers g)).finished = true ∧
-    (leave g i (barriers g)).interval = barriers g
+  finished : ∀ g i, (leave g i (barriers g i)).finished = true ∧
+    (leave g i (barriers g i)).interval = barriers g i
   global_covered : ∀ byte, P.globalEnd byte = P.globalStart byte ∨
-    ∃ g i, ∃ k ≤ barriers g, Covers (leave g i k).issued .global byte
-  lds_covered : ∀ g k, k < barriers g → ∀ byte, P.ldsAt g (k + 1) byte = P.ldsAt g k byte ∨
-    ∃ i, Covers (leave g i k).recent .lds byte
+    ∃ g i, ∃ k ≤ barriers g i, Covers (leave g i k).issued .global byte
+  lds_covered : ∀ g i k, k < barriers g i → ∀ byte, P.ldsAt g (k + 1) byte = P.ldsAt g k byte ∨
+    ∃ j, k ≤ barriers g j ∧ Covers (leave g j k).recent .lds byte
 
 /-- Checking the phases of every wave determines all interleaved executions. -/
 def PhasesExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] [Fintype Group] (waves : Nat) (P : Plan Group waves)
-    (program : Program) (access : Access) (start : Machine Group waves) (barriers : Group → Nat)
-    (enter leave : Group → Fin waves → Nat → Point), 0 < waves →
+    (program : Program) (access : Access) (start : Machine Group waves)
+    (barriers : Group → Fin waves → Nat) (enter leave : Group → Fin waves → Nat → Point),
     P.Phases program access start barriers enter leave →
     ∃ bound, start.Correct program access P.globalEnd bound
 

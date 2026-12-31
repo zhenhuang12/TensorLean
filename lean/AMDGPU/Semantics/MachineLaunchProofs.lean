@@ -100,6 +100,6 @@ theorem identifier_expected : IdentifierExpected := by
     · simp only [three, show 0 < d.itemDims by omega, ite_true]; omega
 
 theorem start_expected : StartExpected := fun _ _ _ =>
-  ⟨⟨fun _ _ h => (nomatch h), fun _ _ => rfl, fun _ _ h => h⟩, rfl⟩
+  ⟨⟨fun _ _ h => (nomatch h), fun _ _ => rfl, fun _ _ _ _ h => h⟩, rfl⟩
 
 end AMDGPU.Dispatch

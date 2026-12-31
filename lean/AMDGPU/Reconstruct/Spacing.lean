@@ -25,21 +25,22 @@ theorem Instr.wellSpaced_prefix (list rest : List Instr)
 namespace Plan
 
 theorem issued_expected : IssuedExpected := by
-  intro Group _ _ waves P program access start path positive V g i whole lists list m issued
+  intro Group _ _ waves P program access start path V g i whole lists list m issued
   suffices ∃ interval n, Inv P path interval n m ∧ list <+: whole ∧
       list.length = passed (n g i) (m.wave g i) from this.elim fun _ ⟨_, _, inside, _⟩ => inside
   induction issued with
   | start =>
     refine ⟨_, _, Inv.initial V, List.nil_prefix, ?_⟩
     rw [V.waves_start]
-    rfl
+    simp only [passed, Point.launch]
+    split <;> simp_all
   | other _ acts different ih =>
     obtain ⟨interval, n, inv, inside, count⟩ := ih
-    obtain ⟨interval', n', inv', -, counts⟩ := inv.act V positive acts
+    obtain ⟨interval', n', inv', -, counts⟩ := inv.act V acts
     exact ⟨interval', n', inv', inside, count.trans ((counts g i).2 different).symm⟩
   | @issue list m m' instr size _ fetch acts ih =>
     obtain ⟨interval, n, inv, ⟨rest, split⟩, count⟩ := ih
-    obtain ⟨interval', n', inv', -, counts⟩ := inv.act V positive acts
+    obtain ⟨interval', n', inv', -, counts⟩ := inv.act V acts
     refine ⟨interval', n', inv', ?_, by
       rw [List.length_append, count, (counts g i).1 rfl]; rfl⟩
     obtain ⟨w, step, -⟩ := acts
@@ -65,8 +66,8 @@ theorem issued_expected : IssuedExpected := by
       exact ⟨rest, by simp⟩
 
 theorem spacing_expected : SpacingExpected := by
-  intro Group _ _ waves P program access start path positive V g i whole lists spaced list m issued
-  obtain ⟨rest, rfl⟩ := issued_expected _ _ _ _ _ _ _ positive V g i whole lists list m issued
+  intro Group _ _ waves P program access start path V g i whole lists spaced list m issued
+  obtain ⟨rest, rfl⟩ := issued_expected _ _ _ _ _ _ _ V g i whole lists list m issued
   exact Instr.wellSpaced_prefix list rest spaced
 
 end Plan

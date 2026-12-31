@@ -9,7 +9,15 @@ Interleaved execution of a grid of workgroups. Every wave issues in program orde
 * Completion order is not visibility order. L2 channels have separate request queues and L1 caches
   are not coherent between compute units (LLVM AMDGPU usage, memory model GFX942). A loaded byte is
   therefore any value of `Machine.Visible`: the current one, a store that has not completed, or, in
-  global memory, any value the byte held since launch. Each lane and word is loaded independently.
+  global memory, a value the byte held earlier that a cache may still have. Each lane and word is
+  loaded independently.
+* A vector load does not return a value that was replaced before its own workgroup last completed a
+  store to the byte. The workgroup's waves share one vector L1, and "no special action is required
+  for coherence between the lanes of a single wavefront" or "between wavefronts in the same
+  work-group" (same section). The CDNA4 ISA, section 9.1.10, has stores write through that cache.
+  A load that overlaps such a store may see the older value, which `Machine.Race` reports.
+* "The scalar and vector L1 caches are not coherent" (same section), so a scalar load may return any
+  value the byte held since launch, even one its own wave replaced.
 * The words of one store land in any order, so lanes that store to one address leave any of their
   values.
 * `s_barrier` waits for no counter. It opens when every wave that has not ended is waiting (CDNA3
@@ -47,17 +55,31 @@ def Wave.enqueue (w : Wave) (queue : Queue) (op : Pending) : Wave :=
 def Wave.waited (w : Wave) (vm : Option Nat) (lgkm : Bool) : Prop :=
   (∀ count, vm = some count → w.vm.length ≤ count) ∧ (lgkm = true → w.lgkm = [])
 
+/-- The L1 cache a load goes through. -/
+inductive Cache | scalar | vector
+  deriving DecidableEq, Repr
+
 structure Machine (Group : Type) (waves : Nat) where
   global : Memory
   lds : Group → Memory
   wave : Group → Fin waves → Wave
-  /-- Values that global bytes held earlier in this launch. A cache may still return them. -/
-  stale : Nat → BitVec 8 → Prop := fun _ _ => False
+  /-- Earlier values of a global byte that a cache serving a workgroup may still return. -/
+  stale : Cache → Group → Nat → BitVec 8 → Prop := fun _ _ _ _ => False
 
 /-- The memory an operation accesses. -/
 def Pending.space : Pending → Space
   | .sload .. => .global
   | .vload space .. | .store space _ => space
+
+def Pending.cache : Pending → Cache
+  | .sload .. => .scalar
+  | .vload .. | .store .. => .vector
+
+def Pending.WritesAt (op : Pending) (space : Space) (byte : Nat) : Prop :=
+  ∃ entry ∈ op.stores space, entry.1 ≤ byte ∧ byte < entry.1 + 4
+
+def Pending.ReadsAt (op : Pending) (space : Space) (byte : Nat) : Prop :=
+  ∃ entry ∈ op.reads, entry.1 = space ∧ entry.2 ≤ byte ∧ byte < entry.2 + 4
 
 /-- Register writes of a completed load when word `k` of a lane is read from `views k lane`. -/
 def Pending.loaded (views : Nat → Fin 64 → Memory) : Pending → List RegWrite
@@ -82,17 +104,17 @@ def memory (m : Machine Group waves) (g : Group) : Space → Memory
   | .global => m.global
   | .lds => m.lds g
 
-/-- Values a load of workgroup `g` may return for a byte. -/
-def Visible (m : Machine Group waves) (g : Group) (space : Space) (byte : Nat)
+/-- Values a load of workgroup `g` through `cache` may return for a byte. LDS has no cache. -/
+def Visible (m : Machine Group waves) (g : Group) (cache : Cache) (space : Space) (byte : Nat)
     (value : BitVec 8) : Prop :=
-  value = m.memory g space byte ∨ (space = .global ∧ m.stale byte value) ∨
+  value = m.memory g space byte ∨ (space = .global ∧ m.stale cache g byte value) ∨
   ∃ h j, (space = .lds → h = g) ∧ ∃ op ∈ (m.wave h j).outstanding, ∃ entry ∈ op.stores space,
     ∃ k < 4, byte = entry.1 + k ∧ value = wordByte entry.2 k
 
 /-- The completions of `op` that the memory system may choose. -/
 structure Allows (m : Machine Group waves) (g : Group) (op : Pending) (result : Completion) :
     Prop where
-  views : ∀ k lane byte, m.Visible g op.space byte (result.views k lane byte)
+  views : ∀ k lane byte, m.Visible g op.cache op.space byte (result.views k lane byte)
   order : ∀ space, (result.order space).Perm (op.stores space)
 
 /-- The completion that reads the current memory and stores in lane order. -/
@@ -116,7 +138,9 @@ def complete (m : Machine Group waves) (g : Group) (i : Fin waves) (op : Pending
   let landed := { m with
     global := m.global.writes (result.order .global)
     lds := Function.update m.lds g ((m.lds g).writes (result.order .lds))
-    stale := fun byte value => m.stale byte value ∨ value = m.global byte }
+    stale := fun cache h byte value =>
+      (m.stale cache h byte value ∨ value = m.global byte) ∧
+        ¬(cache = Cache.vector ∧ h = g ∧ op.WritesAt .global byte) }
   landed.setWave g i { rest with regs := rest.regs.setAll (op.loaded result.views) }
 
 /-- Let the waiting waves of a workgroup continue. -/
@@ -173,12 +197,6 @@ inductive Reachable (program : Program) (start : Machine Group waves) :
 def Finished (m : Machine Group waves) : Prop := ∀ g i, (m.wave g i).status = .done
 
 end Machine
-
-def Pending.WritesAt (op : Pending) (space : Space) (byte : Nat) : Prop :=
-  ∃ entry ∈ op.stores space, entry.1 ≤ byte ∧ byte < entry.1 + 4
-
-def Pending.ReadsAt (op : Pending) (space : Space) (byte : Nat) : Prop :=
-  ∃ entry ∈ op.reads, entry.1 = space ∧ entry.2 ≤ byte ∧ byte < entry.2 + 4
 
 /-- Two waves have operations outstanding on one byte and the first writes it. LDS bytes are only
 shared within a workgroup. -/

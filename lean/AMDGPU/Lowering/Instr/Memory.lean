@@ -71,9 +71,9 @@ theorem wordByte_read (memory : Memory) (address k : Nat) (bound : k < 4) :
 
 omit [DecidableEq Group] in
 /-- A word read from allowed views is a loaded word. -/
-theorem loadedWord_read (m : Machine Group waves) (g : Group) (space : Space) (view : Memory)
-    (visible : ∀ byte, m.Visible g space byte (view byte)) (address : Nat) :
-    LoadedWord m g space address (view.read address) := by
+theorem loadedWord_read (m : Machine Group waves) (g : Group) (cache : Cache) (space : Space)
+    (view : Memory) (visible : ∀ byte, m.Visible g cache space byte (view byte)) (address : Nat) :
+    LoadedWord m g cache space address (view.read address) := by
   refine ⟨fun k bound => ?_, fun only => ?_⟩
   · rw [wordByte_read _ _ _ bound]
     exact visible _
@@ -115,7 +115,7 @@ theorem vload_lands (m : Machine Group waves) (g : Group) (i : Fin waves) (rest 
     split
     · cases address word lane with
       | none => rfl
-      | some place => exact loadedWord_read m g space _ (allowed.views word lane) place
+      | some place => exact loadedWord_read m g .vector space _ (allowed.views word lane) place
     · rfl
   · rw [complete_wave, writes]
     refine outside index ?_
@@ -186,7 +186,7 @@ theorem load_param_expected : LoadParamExpected Group waves := by
     have value := inside word (by omega)
     simp only [Nat.add_zero] at value
     simp only [value]
-    simpa [values, addresses] using loadedWord_read m g .global _ (allowed.views word 0) _
+    simpa [values, addresses] using loadedWord_read m g .scalar .global _ (allowed.views word 0) _
   · rw [complete_wave, writes]
     exact congrFun vgpr index
   · rw [complete_wave, writes]

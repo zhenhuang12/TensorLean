@@ -34,14 +34,14 @@ def Path.Lists {Group : Type} {waves : Nat} (path : Path Group waves) (program :
 def IssuedExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] [Fintype Group] (waves : Nat) (P : Plan Group waves)
     (program : Program) (access : Access) (start : Machine Group waves) (path : Path Group waves),
-    0 < waves → P.Valid program access start path → ∀ g i whole, path.Lists program g i whole →
+    P.Valid program access start path → ∀ g i whole, path.Lists program g i whole →
     ∀ list m, start.Issued program g i list m → list <+: whole
 
 /-- If each path is well spaced, no execution breaks a required wait state. -/
 def SpacingExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] [Fintype Group] (waves : Nat) (P : Plan Group waves)
     (program : Program) (access : Access) (start : Machine Group waves) (path : Path Group waves),
-    0 < waves → P.Valid program access start path → ∀ g i whole, path.Lists program g i whole →
+    P.Valid program access start path → ∀ g i whole, path.Lists program g i whole →
     Instr.wellSpaced whole = true →
     ∀ list m, start.Issued program g i list m → Instr.wellSpaced list = true
 

@@ -89,16 +89,6 @@ theorem loaded_congr (op : Pending) (views : Nat → Fin 64 → Memory) (memory 
     simp only [loaded, regWrites]
     exact Regs.setAll_map_congr _ _ _ single r
 
-/-- Operations on global memory see the same memory in every barrier interval. -/
-theorem regWrites_global {op : Pending} (h : op.space = .global) {memory memory' : Space → Memory}
-    (same : memory .global = memory' .global) : op.regWrites memory = op.regWrites memory' := by
-  cases op with
-  | store => simp only [regWrites]
-  | sload => simp only [regWrites, same]
-  | vload space =>
-    simp only [Pending.space] at h
-    simp only [regWrites, h, same]
-
 theorem reads_space {op : Pending} {entry} (h : entry ∈ op.reads) : entry.1 = op.space := by
   cases op with
   | store => simp [reads] at h
@@ -113,6 +103,25 @@ theorem reads_space {op : Pending} {entry} (h : entry ∈ op.reads) : entry.1 = 
     · obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h
       rfl
     · cases h
+
+/-- A load depends only on the bytes it reads. -/
+theorem regWrites_agree (op : Pending) (memory memory' : Space → Memory) (r : Regs)
+    (h : ∀ entry ∈ op.reads, ∀ k < 4,
+      memory entry.1 (entry.2 + k) = memory' entry.1 (entry.2 + k)) :
+    r.setAll (op.regWrites memory) = r.setAll (op.regWrites memory') := by
+  rw [← loaded_coherent op memory]
+  refine loaded_congr op _ memory' (fun entry read k bound _ _ => ?_) r
+  rw [← h entry read k bound, reads_space read]
+
+/-- Operations on global memory see the same memory in every barrier interval. -/
+theorem regWrites_global {op : Pending} (h : op.space = .global) {memory memory' : Space → Memory}
+    (same : memory .global = memory' .global) : op.regWrites memory = op.regWrites memory' := by
+  cases op with
+  | store => simp only [regWrites]
+  | sload => simp only [regWrites, same]
+  | vload space =>
+    simp only [Pending.space] at h
+    simp only [regWrites, h, same]
 
 theorem stores_eq_nil {op : Pending} {space} (h : op.space ≠ space) : op.stores space = [] := by
   cases op with

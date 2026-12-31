@@ -8,16 +8,19 @@ namespace AMDGPU.Plan
 variable {Group : Type} {waves : Nat} {P : Plan Group waves} {program : Program}
   {access : Access} {g : Group} {i : Fin waves}
 
-theorem next_unique_expected : NextUniqueExpected := by
-  intro Group waves P program access g i x y z first second
+theorem Moves.unique {x y z : Point} (first : P.Moves program access g i x y)
+    (second : P.Moves program access g i x z) : y = z := by
   cases first with
-  | regs _ fetch _ effect | vm _ fetch _ effect | lgkm _ fetch _ effect | wait _ fetch _ effect
+  | regs _ fetch _ effect | memory _ fetch _ effect | wait _ fetch _ effect
   | barrier _ fetch effect | exit _ fetch _ effect =>
     cases second with
-    | regs _ fetch' _ effect' | vm _ fetch' _ effect' | lgkm _ fetch' _ effect'
-    | wait _ fetch' _ effect' | barrier _ fetch' effect' | exit _ fetch' _ effect' =>
+    | regs _ fetch' _ effect' | memory _ fetch' _ effect' | wait _ fetch' _ effect'
+    | barrier _ fetch' effect' | exit _ fetch' _ effect' =>
       cases fetch.symm.trans fetch'
       cases effect.symm.trans effect' <;> rfl
+
+theorem next_unique_expected : NextUniqueExpected :=
+  fun _ _ _ _ _ _ _ _ _ _ first second => first.moves.unique second.moves
 
 theorem loop_expected : LoopExpected := by
   intro Group waves P program access g i invariant exit measure body
@@ -48,7 +51,9 @@ theorem Reaches.issued {x y : Point} (run : P.Reaches program access g i x y) :
   | tail _ next ih =>
     intro op member
     have := ih op member
-    cases next <;> simp [this]
+    cases next.moves with
+    | @memory _ _ queue => cases queue <;> simp [push, this]
+    | _ => simp [this]
 
 /-- A run as a sequence of points. -/
 theorem Reaches.exists_points {x y : Point} (run : P.Reaches program access g i x y) :
@@ -81,22 +86,22 @@ theorem Reaches.on_points {point : Nat → Point} {length : Nat}
 
 namespace Phases
 
-variable {start : Machine Group waves} {barriers : Group → Nat}
+variable {start : Machine Group waves} {barriers : Group → Fin waves → Nat}
   {enter leave : Group → Fin waves → Nat → Point}
   (V : P.Phases program access start barriers enter leave)
 include V
 
-theorem reaches_enter (g : Group) (i : Fin waves) (k : Nat) (bound : k ≤ barriers g) :
+theorem reaches_enter (g : Group) (i : Fin waves) (k : Nat) (bound : k ≤ barriers g i) :
     P.Reaches program access g i (enter g i 0) (enter g i k) := by
   induction k with
   | zero => exact .refl
   | succ k ih =>
     exact ((ih (by omega)).trans (V.within g i k (by omega))).tail (V.barrier g i k (by omega)).1
 
-theorem reaches_last (g : Group) (i : Fin waves) (k : Nat) (bound : k ≤ barriers g) :
-    P.Reaches program access g i (leave g i k) (leave g i (barriers g)) := by
-  induction h : barriers g - k generalizing k with
-  | zero => obtain rfl : k = barriers g := by omega
+theorem reaches_last (g : Group) (i : Fin waves) (k : Nat) (bound : k ≤ barriers g i) :
+    P.Reaches program access g i (leave g i k) (leave g i (barriers g i)) := by
+  induction h : barriers g i - k generalizing k with
+  | zero => obtain rfl : k = barriers g i := by omega
             exact .refl
   | succ rest ih =>
     exact .head (V.barrier g i k (by omega)).1
@@ -109,43 +114,46 @@ theorem exists_valid : ∃ path, P.Valid program access start path := by
   choose point length first last steps using whole
   have finished : ∀ g i, (point g i (length g i)).finished = true := fun g i => by
     rw [last]; exact (V.finished g i).1
-  refine ⟨⟨point, length, barriers⟩, ?_⟩
+  refine ⟨⟨point, length, fun g => Finset.univ.sup (barriers g)⟩, ?_⟩
   refine { waves_start := fun g i => ?_, points_start := fun g i => ?_
            global_start := V.global_start, lds_start := V.lds_start, next := steps
            finished := finished, barriers := fun g i => ?_, stale_start := V.stale_start
            global_covered := fun byte => ?_, lds_covered := fun g k small byte => ?_ }
-  · dsimp only; rw [first, V.first]; exact V.launched g i
-  · dsimp only; rw [first, V.first]; rfl
-  · dsimp only; rw [last]; exact (V.finished g i).2
+  · dsimp only; rw [first]; exact V.launched g i
+  · dsimp only
+    have := V.first g i
+    rw [first, this]
+  · dsimp only; rw [last, (V.finished g i).2]; exact Finset.le_sup (Finset.mem_univ i)
   · refine (V.global_covered byte).imp_right ?_
     rintro ⟨g, i, k, bound, op, member, stored⟩
     refine ⟨g, i, op, ?_, stored⟩
     dsimp only
     rw [last]
     exact Reaches.issued (V.reaches_last g i k bound) op member
-  · refine (V.lds_covered g k small byte).imp_right ?_
-    rintro ⟨i, covers⟩
-    obtain ⟨next, here, there⟩ := V.barrier g i k small
-    have run := (V.reaches_enter g i k small.le).trans (V.within g i k small.le)
+  · obtain ⟨some, -, small⟩ := Finset.lt_sup_iff.mp (show k < Finset.univ.sup (barriers g) from small)
+    refine (V.lds_covered g some k small byte).imp_right ?_
+    rintro ⟨i, bound, covers⟩
+    have run := (V.reaches_enter g i k bound).trans (V.within g i k bound)
     rw [← first] at run
-    obtain ⟨n, bound, same⟩ := Reaches.on_points (steps g i) (finished g i) run
-    have less : n < length g i := by
-      refine Nat.lt_of_le_of_ne bound fun e => ?_
-      have active := next.active
-      rw [← same, e, finished] at active
-      cases active
-    have after : point g i (n + 1) = enter g i (k + 1) :=
-      next_unique_expected _ _ _ _ _ _ _ _ _ _ (steps g i n less) (same ▸ next)
-    refine ⟨i, n, less, ?_, ?_, ?_⟩ <;> dsimp only
-    · rw [same, here]
-    · rw [after, there]
-    · rw [same]; exact covers
+    obtain ⟨n, within, same⟩ := Reaches.on_points (steps g i) (finished g i) run
+    rcases Nat.lt_or_eq_of_le bound with before | rfl
+    · obtain ⟨next, here, there⟩ := V.barrier g i k before
+      refine ⟨i, n, within, ?_, fun less => ?_, ?_⟩ <;> dsimp only
+      · rw [same, here]
+      · rw [next_unique_expected _ _ _ _ _ _ _ _ _ _ (steps g i n less) (same ▸ next), there]
+      · rw [same]; exact covers
+    · refine ⟨i, n, within, ?_, fun less => ?_, ?_⟩ <;> dsimp only
+      · rw [same, (V.finished g i).2]
+      · have active := (steps g i n less).active
+        rw [same, (V.finished g i).1] at active
+        cases active
+      · rw [same]; exact covers
 
 end Phases
 
 theorem phases_expected : PhasesExpected := by
-  intro Group _ _ waves P program access start barriers enter leave positive phases
+  intro Group _ _ waves P program access start barriers enter leave phases
   obtain ⟨path, valid⟩ := phases.exists_valid
-  exact ⟨_, valid.correct positive⟩
+  exact ⟨_, valid.correct⟩
 
 end AMDGPU.Plan
