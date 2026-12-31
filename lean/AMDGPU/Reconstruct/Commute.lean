@@ -118,9 +118,8 @@ theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
     · exact h i (by simp [ssrcRegs])
     · rfl
   have ssrc64 : ∀ s : SSrc64, (∀ i ∈ ssrc64Regs s, a.sgpr i = b.sgpr i) → a.ssrc64 s = b.ssrc64 s := by
-    rintro (i | v | t) h
+    rintro (i | v) h
     · simp only [Regs.ssrc64, Regs.pair, h i (by simp [ssrc64Regs]), h (i + 1) (by simp [ssrc64Regs])]
-    · rfl
     · rfl
   have vsrc : ∀ (s : VSrc) (lane : Fin 64), (∀ i ∈ srcRegs s, a.vgpr i = b.vgpr i) →
       (∀ i ∈ scalarRegs s, a.sgpr i = b.sgpr i) → a.vsrc lane s = b.vsrc lane s := by

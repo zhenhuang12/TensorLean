@@ -570,9 +570,7 @@ def translate(name, base, encoding, this_target, target, operands, found):
             "Instr.sop2", "(AMDGPU.SOp2.addI32)", dst, ssrc(operands[0]), ssrc(value)
         )
     if name == "s_mov_b64" and operands[1] == "src_shared_base":
-        return app(
-            "Instr.smov64", scalar(operands[0]), sub("SSrc64.sharedBase", this_target)
-        )
+        return app("Instr.smovSharedBase", this_target, scalar(operands[0]))
     if name == "s_mov_b64":
         return app("Instr.smov64", scalar(operands[0]), ssrc64(operands[1]))
     if name in SCALAR_ALU:

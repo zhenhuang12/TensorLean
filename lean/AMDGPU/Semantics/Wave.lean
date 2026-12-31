@@ -67,7 +67,6 @@ def ssrc : SSrc → Word
 def ssrc64 : SSrc64 → BitVec 64
   | .reg low => r.pair low
   | .lit value => value
-  | .sharedBase target => (device target).sharedBase ++ (0 : Word)
 
 def vsrc (lane : Fin 64) : VSrc → Word
   | .vgpr index => (r.vgpr index)[lane]
@@ -607,6 +606,9 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
     .regs ((List.range count).map fun k =>
       .v (scratchReg + slot + k) r.exec (r.block src count k)) next
   | .trap _ => .fault
+  -- LLVM's flat address table expects the lower 48 bits of the aperture base to be zero.
+  | .smovSharedBase target dst =>
+    .regs (writeS64 dst ((device target).sharedBase ++ (0 : Word))) next
   | .snot64 dst src =>
     let value := Ops.sNotB64 (r.ssrc64 src)
     .regs (writeS64 dst value ++ [.scc (value != 0)]) next

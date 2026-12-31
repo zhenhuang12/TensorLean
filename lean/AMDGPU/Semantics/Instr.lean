@@ -30,8 +30,6 @@ inductive SSrc where
 inductive SSrc64 where
   | reg (low : SReg)
   | lit (value : BitVec 64)
-  /-- `src_shared_base`, operand 235: the first flat address of LDS. -/
-  | sharedBase (target : Target)
   deriving DecidableEq, Repr
 
 inductive VSrc where
@@ -214,6 +212,8 @@ inductive Instr where
   | scratchStore (count : Nat) (src : VReg) (slot : Nat)
   /-- `S_TRAP`. No trap handler is modeled, so it ends the model's description of the program. -/
   | trap (id : Nat)
+  /-- `S_MOV_B64` of `src_shared_base`, operand 235: the first flat address of LDS. -/
+  | smovSharedBase (target : Target) (dst : SReg)
   | snot64 (dst : SReg) (src : SSrc64)
   | sff1 (dst : SReg) (src : SSrc64)
   /-- Count the mask bits of lower lanes, in the lower or `upper` half of the wave. -/
@@ -247,7 +247,7 @@ def ssrcRegs : SSrc → List SReg
 
 def ssrc64Regs : SSrc64 → List SReg
   | .reg low => [low, low + 1]
-  | .lit _ | .sharedBase _ => []
+  | .lit _ => []
 
 def srcRegs64 : VSrc64 → List VReg
   | .vgpr low => [low, low + 1]
@@ -350,7 +350,7 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg
   | .readlane dst _ _ | .sff1 dst _ => [dst]
   | .smov64 dst _ | .sand64 dst _ _ | .sop64 _ dst _ _ | .scselect64 dst _ _ | .vcmpGtI32 dst _ _
   | .vcmp _ dst _ _ | .divScale _ _ dst _ _ _ | .madU64 _ dst _ _ _ | .madI64 _ dst _ _ _
-  | .snot64 dst _ | .addCarry _ _ dst _ _ _ => [dst, dst + 1]
+  | .snot64 dst _ | .smovSharedBase _ dst | .addCarry _ _ dst _ _ _ => [dst, dst + 1]
   | .sload count dst _ _ => block dst count
   | _ => []
 
@@ -391,7 +391,8 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg
     | .execz | .execnz => [execReg, execReg + 1]
   | .nop _ | .branch _ | .endpgm | .barrier | .waitcnt .. | .waitLgkm _ | .smov .. | .smov64 ..
   | .sop2 .. | .sand64 .. | .sop64 .. | .scselect64 .. | .scselect32 .. | .scmpEqU32 .. | .scmp ..
-  | .sload .. | .readlane .. | .writelane .. | .mfma .. | .trap _ | .snot64 .. | .sff1 .. => []
+  | .sload .. | .readlane .. | .writelane .. | .mfma .. | .trap _ | .smovSharedBase ..
+  | .snot64 .. | .sff1 .. => []
   | _ => [execReg, execReg + 1]
 
 /-- Vector registers an instruction reads or writes. -/

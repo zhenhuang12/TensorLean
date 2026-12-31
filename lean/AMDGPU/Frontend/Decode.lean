@@ -133,7 +133,9 @@ def sop1 (target : Target) (word : Nat) (literal : Option Nat) : Result Instr :=
   match field word 8 8 with
   | 0 => return .smov (← sdst dst) (← ssrc src literal)
   -- As a 32-bit operand `src_shared_base` is rejected. The manual does not say which half it gives.
-  | 1 => return .smov64 (← sdst64 dst) (← if src == 235 then pure (.sharedBase target) else ssrc64 src)
+  | 1 => do
+    if src == 235 then return .smovSharedBase target (← sdst64 dst)
+    return .smov64 (← sdst64 dst) (← ssrc64 src)
   | 5 => return .snot64 (← sdst64 dst) (← ssrc64 src)
   | 17 => return .sff1 (← sdst dst) (← ssrc64 src)
   | op => .error s!"SOP1 opcode {op}"
