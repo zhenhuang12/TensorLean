@@ -27,7 +27,8 @@ def AbiExpected : Prop :=
 /-- The interface of the captured kernels: the kernarg pointer in `s0` and `s1`, then 14 preloaded
 words, then the workgroup ids. Only the kernarg size differs. -/
 def capturedAbi (kernargBytes ldsBytes : Nat) : Abi :=
-  { userSgprCount := 16, preloadLength := 14, kernargBytes, kernargAlign := 8, ldsBytes }
+  { userSgprCount := 16, preloadLength := 14, kernargBytes, kernargAlign := 8, ldsBytes
+    mode := .standard }
 
 /-- What `Abi` holds, as values that can be compared. -/
 def abiFields (abi : Abi) : List Nat × List Bool × Option (BitVec 32) × Nat :=

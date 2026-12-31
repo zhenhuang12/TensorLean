@@ -155,8 +155,11 @@ theorem closed_check (correct : Correct log env G) {check : Check}
         read_expected] at one
       rw [← correct word3 inside.2 b found3, show (0 : Nat) = ((0 : Fin 64) : Nat) from rfl,
         read_expected] at three
-      refine ⟨BitVec.eq_of_toNat_eq ?_, BitVec.eq_of_toNat_eq three⟩
-      rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow, one]; rfl
+      refine ⟨BitVec.eq_of_toNat_eq ?_, .inl (BitVec.eq_of_toNat_eq three)⟩
+      rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow]
+      change _ / 2 ^ 30 % 2 ^ 2 = 0
+      change _ / 2 ^ 16 = 0 at one
+      omega
     · cases h
   | aligned low high offset delta align =>
     simp only [Check.ids, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp,

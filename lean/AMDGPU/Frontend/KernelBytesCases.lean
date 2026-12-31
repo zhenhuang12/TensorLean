@@ -1224,16 +1224,20 @@ theorem metadata_ok {file : File} {sections : List Section} {id : TargetId} {all
   split at read
   · rename_i old
     obtain ⟨_, missing, read⟩ := Result.bind_ok read
-    refine ⟨.inr ⟨?_, ?_⟩, rest rfl read⟩
+    refine ⟨.inr (.inr ⟨?_, ?_⟩), rest rfl read⟩
     · rw [beq_iff_eq.1 old] at versions; exact versions
     · rw [Option.isNone_iff_eq_none.1 (require_ok missing)] at named; exact named
   · rename_i new
     obtain ⟨_, same, read⟩ := Result.bind_ok read
-    refine ⟨.inl ⟨?_, ?_⟩, rest rfl read⟩
-    · have known := require_ok known
-      rw [Bool.or_eq_true, beq_iff_eq] at known
-      rw [known.resolve_right new] at versions; exact versions
-    · rw [beq_iff_eq.1 (require_ok same)] at named; exact named
+    have known := require_ok known
+    rw [Bool.or_eq_true, beq_iff_eq] at known
+    rw [known.resolve_right new] at versions
+    have same := require_ok same
+    rw [Bool.or_eq_true, beq_iff_eq, beq_iff_eq] at same
+    refine ⟨?_, rest rfl read⟩
+    rcases same with rfl | rfl
+    · exact .inl ⟨versions, named⟩
+    · exact .inr (.inl ⟨versions, named⟩)
 
 /-! ### The kernel -/
 
@@ -1441,6 +1445,8 @@ theorem kernel_expected : KernelExpected := by
     have := own.2.2.symm.trans metadataNamed
     rw [← String.toList_inj, String.toList_append, String.toList_append] at this
     exact String.toList_inj.1 (List.append_cancel_right this)
+  have kernarg := require_ok kernarg
+  rw [Bool.or_eq_true, beq_iff_eq, beq_iff_eq] at kernarg
   have counts := require_ok counts
   simp only [Bool.and_eq_true, decide_eq_true_eq] at counts
   refine ⟨extentOf function.sectionIndex text, extentOf object.sectionIndex rodata,
@@ -1451,7 +1457,7 @@ theorem kernel_expected : KernelExpected := by
     descriptorFits, descriptorIs, ?_, beq_iff_eq.1 (require_ok enters), noted _, targeted,
     ⟨kernels, index, kernels[index]'(by omega), kernelsAt, List.getElem?_eq_getElem _, own.2.1,
       metadataNamed, fun other value there symbol => ?_⟩,
-    linked, requireEqual_ok group, requireEqual_ok privates, requireEqual_ok kernarg, ?_,
+    linked, requireEqual_ok group, requireEqual_ok privates, kernarg, ?_,
     beq_iff_eq.1 (require_ok stack), counts.1, counts.2,
     descriptorBits ▸ descriptor_covered decoded, ?_⟩
   · dsimp only

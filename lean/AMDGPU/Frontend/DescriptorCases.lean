@@ -103,6 +103,9 @@ theorem wrong_registers_expected : WrongRegistersExpected := by
   unfold WrongRegistersExpected
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
 
+theorem special_registers_expected : SpecialRegistersExpected := by
+  unfold SpecialRegistersExpected; decide +kernel
+
 theorem edited_files_expected : EditedFilesExpected := by
   unfold EditedFilesExpected; decide +kernel
 

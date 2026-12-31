@@ -699,7 +699,7 @@ def expected(text, target):
     base = name[: encoding.start()] if encoding else name
     encoding = encoding[1] if encoding else ""
     this_target = f"(AMDGPU.Target.{target})"
-    if name == "s_sleep":
+    if name in ("s_sleep", "s_icache_inv"):
         return app("Instr.nop", 1)
     if name == "s_setreg_imm32_b32":
         offset, width, value = map(

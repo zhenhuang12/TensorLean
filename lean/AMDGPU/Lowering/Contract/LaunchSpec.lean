@@ -41,6 +41,7 @@ def CapturedObjectExpected : Prop :=
 kernarg segment of 80 bytes aligned to 8, and Triton launches the kernel with 256 bytes of LDS. -/
 def capturedAbi : Abi where
   userSgprCount := 16
+  mode := .standard
   preloadLength := 14
   kernargBytes := 80
   kernargAlign := 8
@@ -93,6 +94,7 @@ def PlainRegistersFree : Prop :=
 /-- Every optional register, in the ABI's order. -/
 def fullAbi (privateSize : Word) : Abi where
   userSgprCount := 10
+  mode := .standard
   dispatchPtr := true
   queuePtr := true
   dispatchId := true

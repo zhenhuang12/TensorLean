@@ -22,6 +22,13 @@ theorem wrong_descriptors_expected : WrongDescriptorsExpected := by
 theorem wrong_metadata_expected : WrongMetadataExpected := by
   unfold WrongMetadataExpected; decide +kernel
 
+theorem unspecified_kernarg_expected : UnspecifiedKernargExpected := by
+  unfold UnspecifiedKernargExpected; decide +kernel
+
+set_option maxRecDepth 100000 in
+theorem subarch_target_expected : SubarchTargetExpected := by
+  unfold SubarchTargetExpected; decide +kernel
+
 theorem kernel_names_expected : KernelNamesExpected := by
   unfold KernelNamesExpected; decide +kernel
 

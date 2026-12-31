@@ -33,7 +33,7 @@ def launchAbi (descriptor : List Nat) : Except String Abi := do
       preloadLength := d.preloadWords, preloadOffset := d.preloadOffset
       groupIdX := d.groupIdX, groupIdY := d.groupIdY, groupIdZ := d.groupIdZ
       workItemId := ⟨d.workItemDims, small⟩, kernargBytes := d.kernargBytes
-      kernargAlign := 8, ldsBytes := d.groupBytes + 32768 }
+      kernargAlign := 8, ldsBytes := d.groupBytes + 32768, mode := d.mode }
   else .error "ENABLE_VGPR_WORKITEM_ID"
 
 /-- The strides of a tensor between sequences, heads and rows, in elements. -/

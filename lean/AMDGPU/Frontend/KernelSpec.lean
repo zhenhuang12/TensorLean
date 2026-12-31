@@ -1,5 +1,6 @@
 import AMDGPU.Frontend.DescriptorSpec
 import AMDGPU.Frontend.KernelBytesSpec
+import AMDGPU.Frontend.LaunchAbi
 
 /-!
 The kernels of the captures and what is said of wrong files, next to `KernelExpected`, which is about
@@ -217,6 +218,39 @@ def WrongMetadataExpected : Prop :=
   errorOf (Metadata.kernel 0 (kernelMap [(".kind", 20, .text "normal")])) = none ∧
   errorOf (Metadata.kernel 0 (kernelMap [(".kind", 20, .text "init")])) =
     some "byte 10: kernel of kind init"
+
+/-! ### Other official producers -/
+
+def dqConvert : String := "_ZN5aiter30fmha_bwd_hd128_dq_convert_bf16E"
+
+def opusGemm : String :=
+  "opus_gemm_gfx950_mxfp8_k_grouped_256x256x256x128_2x2_16x16x128_128x1x128x1_tn_f32"
+
+/-- LLVM's `KERNARG_SIZE` of 0 leaves the size unspecified, and then the size of the metadata is the
+interface's. The descriptor is at byte 4096. Any other size that differs from the metadata is rejected. -/
+def UnspecifiedKernargExpected : Prop :=
+  (Captures.dqConvert950.kernel dqConvert).map (fun k =>
+      (k.descriptor.kernargBytes, k.metadata.kernargBytes, k.metadata.groupBytes, k.descriptor.mode,
+        k.address, k.words.length)) = .ok (0, 192, 40960, 0x0c0, 0x2100, 358) ∧
+  (Captures.dqConvert950.kernel dqConvert >>= (·.abi)).map (fun abi => (abi.kernargBytes, abi.mode)) =
+    .ok (192, 0x0c0) ∧
+  editMessage Captures.dqConvert950 4104 192 = none ∧
+  editMessage Captures.dqConvert950 4104 191 =
+    some "byte 4104: kernarg segment size is 191 in the descriptor and 192 in the metadata"
+
+/-- `amdhsa.target` with the subarchitecture in the triple, which names the same target as `e_flags`. With another
+subarchitecture or processor it is rejected. -/
+def SubarchTargetExpected : Prop :=
+  let file := Captures.opusGemm950
+  let messageAt (offset value : Nat) := errorOf ((file.patch offset 1 value).kernel opusGemm)
+  (file.kernel opusGemm).map (fun k => (k.target, k.metadata.kernargBytes, k.words.length)) =
+    .ok (.gfx950, 104, 15680) ∧
+  (file.kernel (opusGemm ++ "_plan")).map (fun k =>
+    (k.target, k.metadata.kernargBytes, k.words.length)) = .ok (.gfx950, 56, 1600) ∧
+  messageAt 1682 0x34 = some "byte 588: amdhsa.target is amdgpu9.40-amd-amdhsa-unknown-gfx950, \
+    e_flags say amdgcn-amd-amdhsa--gfx950" ∧
+  messageAt 1708 0x34 = some "byte 588: amdhsa.target is amdgpu9.50-amd-amdhsa-unknown-gfx940, \
+    e_flags say amdgcn-amd-amdhsa--gfx950"
 
 /-! ### Wrong readers -/
 

@@ -3,14 +3,14 @@ import AMDGPU.Semantics.MachineLaunchProofs
 
 namespace AMDGPU.Lowering.Contract
 
-theorem pointer_words (d : AMDGPU.Dispatch) :
-    ((sharedAbi d).pointerWords (sharedDispatch d)).length = d.preloadStart ∧
-    ∀ rest g i k word, ((sharedAbi d).pointerWords (sharedDispatch d))[k]? = some word →
+theorem pointer_words (d : AMDGPU.Dispatch) (mode : Decode.Mode) :
+    ((sharedAbi d mode).pointerWords (sharedDispatch d)).length = d.preloadStart ∧
+    ∀ rest g i k word, ((sharedAbi d mode).pointerWords (sharedDispatch d))[k]? = some word →
       (d.regs rest g i).sgpr k = word := by
   have pointer : (BitVec.ofNat 64 d.kernarg.toNat) = d.kernarg := by simp
   cases id : d.dispatchId with
   | none =>
-    have words : (sharedAbi d).pointerWords (sharedDispatch d) =
+    have words : (sharedAbi d mode).pointerWords (sharedDispatch d) =
         [d.kernarg.extractLsb' 0 32, d.kernarg.extractLsb' 32 32] := by
       simp [Abi.pointerWords, sharedAbi, sharedDispatch, halves, id]
     refine ⟨by simp [words, AMDGPU.Dispatch.preloadStart, id], fun rest g i k word found => ?_⟩
@@ -20,7 +20,7 @@ theorem pointer_words (d : AMDGPU.Dispatch) :
     · exact Option.some.inj found
     · simp at found
   | some value =>
-    have words : (sharedAbi d).pointerWords (sharedDispatch d) =
+    have words : (sharedAbi d mode).pointerWords (sharedDispatch d) =
         [d.kernarg.extractLsb' 0 32, d.kernarg.extractLsb' 32 32, value.extractLsb' 0 32,
           value.extractLsb' 32 32] := by
       simp [Abi.pointerWords, sharedAbi, sharedDispatch, halves, id]
@@ -36,12 +36,12 @@ theorem pointer_words (d : AMDGPU.Dispatch) :
       exact Option.some.inj found
     · simp at found
 
-theorem user_words (d : AMDGPU.Dispatch) (rest : d.Group → Fin d.waves → Regs) (g : d.Group)
+theorem user_words (d : AMDGPU.Dispatch) (mode : Decode.Mode) (rest : d.Group → Fin d.waves → Regs) (g : d.Group)
     (i : Fin d.waves) (k : ℕ) (word : Word)
-    (found : ((sharedAbi d).userWords (sharedDispatch d)
+    (found : ((sharedAbi d mode).userWords (sharedDispatch d)
       (if d.preloads then .preloading else .plain))[k]? = some word) :
     (d.regs (rest g i) g i).sgpr k = word := by
-  obtain ⟨length, pointers⟩ := pointer_words d
+  obtain ⟨length, pointers⟩ := pointer_words d mode
   cases on : d.preloads
   · exact pointers _ _ _ _ _ (by simpa [on, Abi.userWords] using found)
   · simp only [on, ite_true, Abi.userWords] at found
@@ -60,7 +60,7 @@ theorem user_words (d : AMDGPU.Dispatch) (rest : d.Group → Fin d.waves → Reg
       simp only [ite_true, List.getElem_range, sharedDispatch, sharedAbi, Memory.read, Nat.add_assoc]
 
 theorem machine_start_shared : MachineStartShared := by
-  intro d supported rest lds
+  intro d supported rest lds mode
   refine ⟨rfl, fun _ _ _ _ h => h, rfl, fun g i => ?_⟩
   obtain ⟨x, y, z⟩ := ((AMDGPU.Dispatch.position_expected d.grid).1 g g.isLt).1
   have user := supported.user
@@ -69,10 +69,10 @@ theorem machine_start_shared : MachineStartShared := by
     cases on : d.preloads
     · rfl
     · have := supported.preload on
-      have some : (sharedAbi d).preloadLength ≠ 0 := Nat.pos_iff_ne_zero.mp this
+      have some : (sharedAbi d mode).preloadLength ≠ 0 := Nat.pos_iff_ne_zero.mp this
       simp only [ite_true, Abi.firstPc, some, ite_false, Nat.zero_add]
   · intro (k : ℕ) word found
-    exact user_words d rest g i k word found
+    exact user_words d mode rest g i k word found
   · intro (k : ℕ) word found
     change (d.regs (rest g i) g i).sgpr (d.userCount + k) = word
     have start := d.two_le_start

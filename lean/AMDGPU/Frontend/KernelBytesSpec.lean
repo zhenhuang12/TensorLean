@@ -277,6 +277,7 @@ def MetadataNote (file : File) (note : Extent) (top : Value) : Prop :=
 /-- The metadata name the target of `e_flags`. Version 1.0 has no target. -/
 def TargetNamed (top : Value) (id : TargetId) : Prop :=
   Has top "amdhsa.version" (.array [.int 1, .int 2]) ∧ Has top "amdhsa.target" (.text id.name) ∨
+  Has top "amdhsa.version" (.array [.int 1, .int 2]) ∧ Has top "amdhsa.target" (.text id.subarchName) ∨
   Has top "amdhsa.version" (.array [.int 1, .int 0]) ∧ MayHave top "amdhsa.target" none
 
 /-- `metadata` is the only entry for the descriptor `symbol`. -/
@@ -312,7 +313,8 @@ def KernelIs (file : File) (name : String) (k : Kernel) : Prop :=
     MetadataNote file note top ∧ TargetNamed top k.id ∧ DescribedBy top (name ++ ".kd") k.metadata ∧
     k.metadata.name = name ∧ k.descriptor.groupBytes = k.metadata.groupBytes ∧
     k.descriptor.privateBytes = k.metadata.privateBytes ∧
-    k.descriptor.kernargBytes = k.metadata.kernargBytes ∧ k.metadata.waveSize = 64 ∧
+    (k.descriptor.kernargBytes = 0 ∨ k.descriptor.kernargBytes = k.metadata.kernargBytes) ∧
+    k.metadata.waveSize = 64 ∧
     k.descriptor.dynamicStack = k.metadata.dynamicStack ∧
     k.metadata.sgprs ≤ k.descriptor.registers.sgprs ∧
     k.metadata.vgprs ≤ k.descriptor.registers.vgprs ∧

@@ -29,13 +29,13 @@ def ModesExpected : Prop :=
     d.registers.sgprs ≤ 112 ∧ d.registers.accumOffset ≤ d.registers.vgprs
 
 /-- In code that is accepted, every instruction names allocated registers only: `s0` to `s101` below
-the six special ones, `VCC` and `EXEC`, ordinary registers below `ACCUM_OFFSET`, accumulation registers
+the six special ones, `VCC`, `M0` and `EXEC`, ordinary registers below `ACCUM_OFFSET`, accumulation registers
 between `ACCUM_OFFSET` and the VGPR count, and words of the private segment. -/
 def RegistersExpected : Prop :=
   ∀ (k : Kernel) (table : Table), k.checkedCode = .ok table →
     ∀ pc instr size, Decode.program table pc = some (instr, size) →
       let a := k.descriptor.registers
-      (∀ r ∈ instr.sregs, r ∈ [106, 107, 126, 127] ∨ r < 102 ∧ r + 6 < a.sgprs) ∧
+      (∀ r ∈ instr.sregs, r ∈ [106, 107, 124, 126, 127] ∨ r < 102 ∧ r + 6 < a.sgprs) ∧
       ∀ r ∈ instr.vregs,
         r < 256 ∧ r < a.accumOffset ∧ r < a.vgprs ∨
         256 ≤ r ∧ r < 512 ∧ a.accumOffset + (r - 256) < a.vgprs ∨
@@ -121,6 +121,15 @@ def WrongCountsExpected : Prop :=
   errorOf (Descriptor.decode 0x700 (withField (descriptorOf Captures.bwdPreprocess950 0x700) 352 6 44)) =
     some "byte 1836: descriptor field ACCUM_OFFSET is 44, past the 176 registers of \
       GRANULATED_WORKITEM_VGPR_COUNT"
+
+/-- `s_mov_b32 m0, s0` names `M0`, which every wave has beside its allocated registers. The registers on
+both sides of `M0` in the encoding are none. -/
+def SpecialRegistersExpected : Prop :=
+  let check (dst : SReg) := checkRegisters { sgprs := 8, vgprs := 8, accumOffset := 4 } 0 1
+    [some (.smov dst (.reg 0), 1)]
+  (∀ dst ∈ [106, 107, 124, 126, 127], errorOf (check dst) = none) ∧
+  ∀ dst ∈ [2, 105, 108, 123, 125, 128], errorOf (check dst) =
+    some s!"word 0: s{dst} is not among the 8 allocated SGPRs, 6 of them special"
 
 /-- What the register check says of a capture's code under other counts. -/
 def registerError (file : File) (a : Launch.Allocation) : Option String :=

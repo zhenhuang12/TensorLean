@@ -19,7 +19,10 @@ theorem abi_expected : AbiExpected := by
   cases made
   have entered : (if k.descriptor.preloadWords = 0 then 0 else 0 + 64) = k.preloadedEntry := by
     simp [Kernel.preloadedEntry]
-  refine ⟨kernarg, rfl, by dsimp only; rw [group], rfl, fun L => ?_, few, inside, rfl, entered,
+  have inside : 4 * (k.descriptor.preloadOffset + k.descriptor.preloadWords) ≤
+      k.metadata.kernargBytes := by
+    rcases kernarg with unspecified | same <;> omega
+  refine ⟨rfl, rfl, by dsimp only; rw [group], rfl, fun L => ?_, few, inside, rfl, entered,
     fun pc => ?_⟩
   · rw [count]
     simp only [Lowering.Abi.userWords, Lowering.Abi.pointerWords, Lowering.Abi.preloadWords,

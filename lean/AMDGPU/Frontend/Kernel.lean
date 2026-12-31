@@ -122,7 +122,10 @@ def kernel (file : File) (name : String) : Result Kernel := do
     | found => .error s!"{found.length} metadata entries for {name}.kd"
   requireEqual "group segment size" start descriptor.groupBytes metadata.groupBytes
   requireEqual "private segment size" (start + 4) descriptor.privateBytes metadata.privateBytes
-  requireEqual "kernarg segment size" (start + 8) descriptor.kernargBytes metadata.kernargBytes
+  -- LLVM leaves the size unspecified with 0. AITER's assembly kernels do so.
+  require (descriptor.kernargBytes == 0 || descriptor.kernargBytes == metadata.kernargBytes)
+    s!"byte {start + 8}: kernarg segment size is {descriptor.kernargBytes} in the descriptor and {
+      metadata.kernargBytes} in the metadata"
   requireEqual "wavefront size" (start + 57) id.target.lanes metadata.waveSize
   require (descriptor.dynamicStack == metadata.dynamicStack)
     s!"byte {start + 57}: descriptor and metadata disagree about a dynamic stack"

@@ -230,7 +230,7 @@ def metadata (file : File) (sections : List Section) (id : TargetId) : Result (L
   if version == (1, 0) then
     require target.isNone s!"byte {start}: metadata version 1.0 with amdhsa.target"
   else
-    require (target == some id.name)
+    require (target == some id.name || target == some id.subarchName)
       s!"byte {start}: amdhsa.target is {target.getD "missing"}, e_flags say {id.name}"
   (← Metadata.field entries start "amdhsa.kernels" "an array" Metadata.array?).mapM
     (Metadata.kernel start)

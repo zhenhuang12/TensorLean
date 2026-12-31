@@ -249,6 +249,7 @@ def divisibleBy : List (String × ℕ) :=
 the 16384 bytes of LDS Triton launches the kernel with. -/
 def abi : Abi where
   userSgprCount := 16
+  mode := .standard
   preloadLength := 14
   kernargBytes := 232
   kernargAlign := 8

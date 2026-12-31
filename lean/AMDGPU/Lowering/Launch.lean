@@ -84,8 +84,9 @@ structure Abi where
   /-- `group_segment_size` of the dispatch packet: the descriptor's fixed size and what the host adds -/
   ldsBytes : Nat := 0
   hidden : List (HiddenArg × Nat) := []
-  /-- the `MODE` register at the start of a wave, in which `Decode.codeInMode` has to decode the program -/
-  mode : Decode.Mode := .standard
+  /-- the `MODE` register at the start of a wave, in which `Decode.codeInMode` has to decode the program.
+  It has no default, so that an interface cannot leave out the mode of its descriptor. -/
+  mode : Decode.Mode
 
 def halves (value : BitVec 64) : List Word := [value.extractLsb' 0 32, value.extractLsb' 32 32]
 

@@ -76,16 +76,23 @@ theorem final_values : FinalValues target words descriptor convert :=
 
 end
 
-theorem size_cases (op : Pending) : op.size = 1 ∨ op.size = 2 ∨ op.size = 4 := by
+theorem size_cases (op : Pending) : op.size = 1 ∨ op.size = 2 ∨ op.size = 4 ∨ op.size = 8 := by
   cases op with
   | nload _ load =>
-    change load.size = 1 ∨ load.size = 2 ∨ load.size = 4
+    change load.size = 1 ∨ load.size = 2 ∨ load.size = 4 ∨ load.size = 8
     unfold NarrowLoad.size
     cases load.short <;> decide
   | nstore _ short =>
-    change (if short then 2 else 1) = 1 ∨ (if short then 2 else 1) = 2 ∨ (if short then 2 else 1) = 4
+    change (if short then 2 else 1) = 1 ∨ (if short then 2 else 1) = 2 ∨ (if short then 2 else 1) = 4 ∨
+      (if short then 2 else 1) = 8
     cases short <;> decide
-  | _ => exact .inr (.inr rfl)
+  | lanewise op =>
+    change op.size = 1 ∨ op.size = 2 ∨ op.size = 4 ∨ op.size = 8
+    unfold Atomic.size
+    split
+    · exact .inr (.inr (.inl rfl))
+    · exact .inr (.inr (.inr rfl))
+  | _ => exact .inr (.inr (.inl rfl))
 
 theorem writes_land (correct : Correct target convert words descriptor)
     (satisfiable : Satisfiable target descriptor) : WritesLand target words descriptor := by
@@ -101,7 +108,7 @@ theorem writes_land (correct : Correct target convert words descriptor)
   have pointer := pre.describes.pointers
   have width := pre.domain.headDim
   refine ⟨b, h, r, row, low, ?_⟩
-  rcases size with size | size | size <;> rw [size] at aligned ⊢ <;> omega
+  rcases size with size | size | size | size <;> rw [size] at aligned ⊢ <;> omega
 
 /-- Flushing keeps a number or replaces one below the normal range by zero. -/
 theorem flush_number {bits : Word} {held : ℚ} (number : F32.number? bits = some held) :
@@ -112,34 +119,25 @@ theorem flush_number {bits : Word} {held : ℚ} (number : F32.number? bits = som
   swap
   · exact .inl number
   rename_i denormal
-  have field : (bits.extractLsb' 23 8).toNat = 0 := by
-    unfold F32.isDenormal F32.exponent at denormal
-    simp only [Bool.and_eq_true, beq_iff_eq] at denormal
-    exact denormal.1
-  refine .inr ⟨?_, ?_⟩
-  · have exponent : (bits &&& 0x80000000 : Word).extractLsb' 23 8 = 0 := by
-      rw [BitVec.extractLsb'_and]; simp
-    have mantissa : (bits &&& 0x80000000 : Word).extractLsb' 0 23 = 0 := by
-      rw [BitVec.extractLsb'_and]; simp
-    unfold F32.number? F32.decode
-    simp [exponent, mantissa, F32.Value.number?, F32.signed]
-  · obtain ⟨negative, magnitude, value, rfl⟩ := F32.number?_eq_some number
-    unfold F32.decode at value
-    simp only [field] at value
-    have small : (bits.extractLsb' 0 23).toNat < 2 ^ 23 := (bits.extractLsb' 0 23).isLt
-    have bound : ((bits.extractLsb' 0 23).toNat : ℚ) ≤ 2 ^ 23 := by exact_mod_cast small.le
-    have scale : (2 : ℚ) ^ (-126 : ℤ) = 2 ^ 23 * 2 ^ (-149 : ℤ) := by norm_num [zpow_neg]
-    simp only [Nat.reduceEqDiff, if_false, if_true] at value
-    cases value
-    have sign : |F32.signed (bits.getLsbD 31) ((bits.extractLsb' 0 23).toNat * (2 : ℚ) ^ (-149 : ℤ))| =
-        (bits.extractLsb' 0 23).toNat * (2 : ℚ) ^ (-149 : ℤ) := by
-      have positive : (0 : ℚ) ≤ (bits.extractLsb' 0 23).toNat * (2 : ℚ) ^ (-149 : ℤ) := by positivity
-      unfold F32.signed
-      split
-      · rw [abs_neg, abs_of_nonneg positive]
-      · rw [abs_of_nonneg positive]
-    rw [sign, scale]
-    exact mul_le_mul_of_nonneg_right bound (by positivity)
+  obtain ⟨negative, magnitude, value, rfl⟩ := F32.number?_eq_some number
+  obtain ⟨_, _, same, positive, small⟩ := (F32.classes_expected bits).2.2.2.1 denormal
+  cases value.symm.trans same
+  refine .inr ⟨?_, by rw [F32.abs_signed positive.le]; exact small.le⟩
+  have signs : bits &&& 0x80000000 = 0 ∨ bits &&& 0x80000000 = 0x80000000 := by
+    cases top : bits.getLsbD 31
+    · refine .inl (BitVec.eq_of_getLsbD_eq fun i lt => ?_)
+      rw [BitVec.getLsbD_and]
+      interval_cases i <;> simp [← BitVec.getLsbD_eq_getElem, top]
+    · refine .inr (BitVec.eq_of_getLsbD_eq fun i lt => ?_)
+      rw [BitVec.getLsbD_and]
+      interval_cases i <;> simp [← BitVec.getLsbD_eq_getElem, top]
+  rcases signs with zero | zero <;> rw [zero]
+  · have decoded : F32.isZero 0 = true := by decide
+    obtain ⟨sign, read⟩ := (F32.classes_expected _).2.2.1.1 decoded
+    rw [F32.number?, read]; cases sign <;> simp [F32.signed]
+  · have decoded : F32.isZero 0x80000000 = true := by decide
+    obtain ⟨sign, read⟩ := (F32.classes_expected _).2.2.1.1 decoded
+    rw [F32.number?, read]; cases sign <;> simp [F32.signed]
 
 /-- BF16 conversion to nearest even of flushed operands keeps the error of `ConvertsTo`. -/
 theorem write_errors_fit (correct : Correct target (bf16Flushed target) words descriptor)
@@ -170,12 +168,11 @@ theorem write_errors_fit (correct : Correct target (bf16Flushed target) words de
     linarith
   · obtain ⟨rounded, close⟩ := Reconstruct.Numerics.to_bf16_error target zero
       ((abs_zero.le.trans (abs_nonneg held)).trans_lt limit)
-    have none : FloatFormat.bf16.round 0 = 0 := by
-      exact AMDGPU.Rounding.roundTo_zero _ _
+    have none : FloatFormat.bf16.round (0 : ℚ) = 0 := Rounding.roundTo_zero _ _
     refine ⟨_, rounded, ?_⟩
     rw [none, zero_sub, abs_neg]
     rw [normal] at small
-    have := abs_nonneg held
+    have share : 0 ≤ |held| / 2 ^ 8 := by positivity
     linarith
 
 /-! ### A launch -/

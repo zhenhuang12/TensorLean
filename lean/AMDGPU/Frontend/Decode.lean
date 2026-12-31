@@ -138,6 +138,10 @@ def sopp (word : Nat) : Result Instr :=
     -- Trap 0 is reserved for the hardware.
     require (0 < imm && imm < 256) s!"s_trap {imm}"
     return .trap imm
+  -- `S_ICACHE_INV` empties the instruction cache. Nothing writes to the code, so the cache holds what memory holds.
+  | 19 => do
+    require (imm == 0) s!"s_icache_inv {imm}"
+    return .nop 1
   | op => .error s!"SOPP opcode {op}"
 
 def sop1 (target : Target) (word : Nat) (literal : Option Nat) : Result Instr :=

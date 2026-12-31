@@ -21,14 +21,23 @@ structure TargetId where
   sramecc : Option Bool
   deriving DecidableEq, Repr
 
-/-- The target as `amdhsa.target` writes it. -/
-def TargetId.name (id : TargetId) : String :=
+/-- The processor and the target features, which end the target name. -/
+def TargetId.processor (id : TargetId) : String :=
   let feature (name : String) : Option Bool → String
     | none => ""
     | some true => ":" ++ name ++ "+"
     | some false => ":" ++ name ++ "-"
-  "amdgcn-amd-amdhsa--" ++ (match id.target with | .gfx950 => "gfx950" | .gfx942 => "gfx942") ++
+  (match id.target with | .gfx950 => "gfx950" | .gfx942 => "gfx942") ++
     feature "sramecc" id.sramecc ++ feature "xnack" id.xnack
+
+/-- The target as `amdhsa.target` writes it. -/
+def TargetId.name (id : TargetId) : String :=
+  "amdgcn-amd-amdhsa--" ++ id.processor
+
+/-- The target as newer LLVM versions write it, with the subarchitecture in the triple. -/
+def TargetId.subarchName (id : TargetId) : String :=
+  (match id.target with | .gfx950 => "amdgpu9.50" | .gfx942 => "amdgpu9.42") ++
+    "-amd-amdhsa-unknown-" ++ id.processor
 
 /-- `EF_AMDGPU_FEATURE_*_V4`: 1 any, 2 off, 3 on. Both targets support both features, so 0 is wrong. -/
 def featureMode (name : String) : Nat → Result (Option Bool)
