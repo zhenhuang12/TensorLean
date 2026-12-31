@@ -455,12 +455,20 @@ def remove_builds(owners):
     REBUILT.update(owners.items())
 
 
+def link_or_copy(source, target):
+    """Lake replaces a compiled file and never writes into it, so a hard link keeps its content."""
+    try:
+        os.link(source, target)
+    except OSError:
+        shutil.copyfile(source, target)
+
+
 def collect_modules(owners, temp, packages, cwd):
     """Collect the compiled modules under one search path entry.
 
     Lean resolves a module in the first entry that contains its root directory,
     so AMDGPU modules of three packages need a common directory. Only the given
-    modules are copied, because leanchecker resolves links. Any other repository
+    modules are included. They are hard links, because leanchecker resolves symbolic links. Any other repository
     module fails to import.
     """
     for module, package in owners.items():
@@ -471,7 +479,7 @@ def collect_modules(owners, temp, packages, cwd):
         target = temp / path
         target.parent.mkdir(parents=True, exist_ok=True)
         for file in source.parent.glob(source.name + ".*"):
-            shutil.copyfile(file, target.parent / file.name)
+            link_or_copy(file, target.parent / file.name)
     local = {compiled(package).resolve() for package in packages}
     search = run(["lake", "env", "printenv", "LEAN_PATH"], cwd).strip().split(":")
     dependencies = [entry for entry in search if Path(entry).resolve() not in local]
