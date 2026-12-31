@@ -236,13 +236,11 @@ theorem zero_placed (sizes state input)
   obtain ⟨batch, heads, keyHeads, headDim, queries, keys⟩ := sample_sizes (input := input) held
   exact sample_placed batch keyHeads heads headDim queries keys layout given
 
-/-- The preconditions of `memSpec` hold of some launch. -/
-theorem satisfiable : ∃ L before, (memSpec ℝ).pre ℝ L before :=
+theorem satisfiable_expected : SatisfiableExpected :=
   ⟨sampleLaunch, sampleMemory, rfl, sample_legal, sample_divisible, sample_kernarg, ⟨_, _, _, zero_holds⟩,
     zero_placed⟩
 
-/-- So do those of the certificate of the results. -/
-theorem tolerance_satisfiable : ∃ L before, (toleranceMemSpec ℝ).pre ℝ L before := by
+theorem tolerance_satisfiable_expected : ToleranceSatisfiableExpected := by
   refine ⟨sampleLaunch, sampleMemory, rfl, sample_legal, sample_divisible, sample_kernarg,
     ⟨⟨1, 2, 1, 128, 128, 128⟩, (), zeroInput, ⟨zero_holds.1, zero_probability⟩, zero_holds.2⟩, ?_⟩
   intro sizes state input held

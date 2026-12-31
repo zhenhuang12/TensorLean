@@ -161,8 +161,7 @@ theorem sample_placed {B Hk G D Lq Lk : ℕ} (batch : B = 1) (keyHeads : Hk = 2)
       simp only [Width.bytes]
       omega
 
-/-- The preconditions of `memSpec` hold of some launch. -/
-theorem satisfiable : ∃ L before, (memSpec ℝ).pre ℝ L before := by
+theorem satisfiable_expected : SatisfiableExpected := by
   refine ⟨sampleLaunch, sampleMemory, rfl, sample_legal, sample_divisible, sample_kernarg,
     ⟨⟨1, 2, 1, 128, 128, 128⟩, (), sampleInput, ?_⟩, ?_⟩
   · exact sample_holds sampleInput rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl rfl (fun _ _ _ _ => rfl)
