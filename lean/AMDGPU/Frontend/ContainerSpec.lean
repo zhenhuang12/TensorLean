@@ -130,10 +130,12 @@ def UnsupportedSectionsExpected : Prop :=
 
 def WrongSegmentsExpected : Prop :=
   ∀ p ∈ oneKernels,
-    containerMessage p.file (programHeader 2 + 4) 4 7 = some s!"byte {p.header 7}: section .text: byte {
-      programHeader 2}: segment of address 6144 has flags 7" ∧
+    containerMessage p.file (programHeader 2 + 4) 4 4 = some s!"byte {p.header 7}: section .text: byte {
+      programHeader 2}: segment of address 6144 has flags 4" ∧
+    containerMessage p.file (programHeader 2 + 4) 4 7 =
+      some s!"byte {programHeader 2}: segment of type 1 with flags 7" ∧
     containerMessage p.file (programHeader 2) 4 3 =
-      some s!"byte {programHeader 2}: segment of type 3" ∧
+      some s!"byte {programHeader 2}: segment of type 3 with flags 5" ∧
     containerMessage p.file (programHeader 2 + 16) 8 0 =
       some s!"byte {programHeader 2}: loaded segments overlap or are out of order" ∧
     containerMessage p.file (programHeader 4 + 16) 8 (p.dynamic + 0x2010) =

@@ -14,11 +14,11 @@ namespace Bytes
 
 /-! ### ELF -/
 
-/-- The characters are at byte `offset`, with a zero byte behind them. -/
+/-- The ASCII characters are at byte `offset`, with a zero byte behind them. -/
 def NameAt (file : File) : Nat → List Char → Prop
   | offset, [] => file.field offset 1 = 0
   | offset, char :: rest =>
-    file.field offset 1 = char.toNat ∧ char.toNat ≠ 0 ∧ NameAt file (offset + 1) rest
+    file.field offset 1 = char.toNat ∧ (char.toNat ≠ 0 ∧ char.toNat < 128) ∧ NameAt file (offset + 1) rest
 
 /-- Byte of a section header: `e_shoff` is at 40 and a header has 64 bytes. -/
 def sectionHeader (file : File) (index : Nat) : Nat := file.field 40 8 + 64 * index

@@ -221,8 +221,10 @@ def section_ (sections : List Section) (name : String) : Result Section :=
   | [] => .error s!"byte 40: no section {name}"
   | _ => .error s!"byte 40: several sections {name}"
 
-/-- `PT_LOAD`, `PT_DYNAMIC`, `PT_NOTE`, `PT_PHDR`, `PT_GNU_STACK` and `PT_GNU_RELRO`. -/
-def segmentKinds : List Nat := [1, 2, 4, 6, 0x6474e551, 0x6474e552]
+/-- `PT_LOAD`, `PT_DYNAMIC`, `PT_NOTE`, `PT_PHDR`, `PT_GNU_STACK` and `PT_GNU_RELRO`, with the flags each may
+have. No memory is writable and executable. -/
+def segmentForms : List (Nat × List Nat) :=
+  [(1, [4, 5, 6]), (2, [6]), (4, [4]), (6, [4]), (0x6474e551, [6]), (0x6474e552, [4])]
 
 def segment (file : File) (offset : Nat) : Result Segment := do
   let header ← file.read offset 56
@@ -230,7 +232,8 @@ def segment (file : File) (offset : Nat) : Result Segment := do
   let result : Segment :=
     { kind := field 0 4, flags := field 4 4, offset := field 8 8, address := field 16 8
       size := field 32 8, memory := field 40 8, header := offset }
-  require (segmentKinds.contains result.kind) s!"byte {offset}: segment of type {result.kind}"
+  require ((segmentForms.lookup result.kind).any (·.contains result.flags))
+    s!"byte {offset}: segment of type {result.kind} with flags {result.flags}"
   require (result.offset + result.size ≤ file.size && result.size ≤ result.memory)
     s!"byte {offset}: segment past the end of the file or larger than its memory"
   return result

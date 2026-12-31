@@ -75,7 +75,7 @@ MUTANTS = {
     # segments
     "segment-type": (
         "Elf",
-        "require (segmentKinds.contains result.kind)",
+        "require ((segmentForms.lookup result.kind).any (·.contains result.flags))",
         "require true",
     ),
     "segment-order": ("Elf", "  requireOrdered 0 (found.filter isLoad)\n", ""),

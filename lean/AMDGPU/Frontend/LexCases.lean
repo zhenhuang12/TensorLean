@@ -93,12 +93,10 @@ theorem lists_expected : ListsExpected := by
     simp only [File.field, ← Nat.mul_assoc]
 
 theorem slice_expected : SliceExpected := by
-  intro file part offset count sliced
-  unfold File.slice File.read at sliced
-  split at sliced
-  · rename_i inside
-    cases sliced
-    refine ⟨inside, rfl, fun start width fits => ?_⟩
+  intro file part offset count
+  have fields : ∀ start width, start + width ≤ count →
+      (⟨count, file.field offset count⟩ : File).field start width = file.field (offset + start) width := by
+    intro start width fits
     apply Nat.eq_of_testBit_eq
     intro bit
     simp only [testBit_field]
@@ -106,7 +104,19 @@ theorem slice_expected : SliceExpected := by
     · simp only [small, decide_true, Bool.true_and, show 8 * start + bit < 8 * count by omega]
       congr 1; omega
     · simp [small]
-  · cases sliced
+  constructor
+  · intro sliced
+    obtain ⟨_, read, sliced⟩ := Result.bind_ok sliced
+    obtain ⟨inside, rfl⟩ := (read_expected _ _ _ _).1 read
+    cases sliced
+    exact ⟨inside, rfl, Nat.mod_lt _ (Nat.two_pow_pos _), fields⟩
+  · rintro ⟨inside, size, small, same⟩
+    have whole := same 0 count (by omega)
+    have bits : part.bits = file.field offset count := by
+      simpa [File.field, Nat.mod_eq_of_lt small] using whole
+    unfold File.slice
+    rw [(read_expected _ _ _ _).2 ⟨inside, rfl⟩, ← bits, ← size]
+    rfl
 
 theorem testBit_patch (file : File) (offset count value bit : Nat) :
     (file.patch offset count value).bits.testBit bit =

@@ -77,7 +77,7 @@ theorem terminated_name {file : File} {stop : Nat} : ∀ {fuel offset : Nat} {by
       cases read
       have small := of_decide_eq_true (require_ok small)
       have same := toNat_ofNat _ small
-      exact ⟨same.symm, by rw [same]; exact positive, ih later⟩
+      exact ⟨same.symm, by rw [same]; exact ⟨positive, small⟩, ih later⟩
 
 theorem nameAt_ok {file : File} {table size index : Nat} {name : String}
     (read : file.nameAt table size index = .ok name) : NameAt file (table + index) name.toList := by
@@ -95,11 +95,11 @@ theorem name_unique {file : File} : ∀ {first second : List Char} {offset : Nat
     intro second offset one two
     cases second with
     | nil => rfl
-    | cons char rest => exact absurd (two.1.symm.trans one) two.2.1
+    | cons char rest => exact absurd (two.1.symm.trans one) two.2.1.1
   | cons char rest ih =>
     intro second offset one two
     cases second with
-    | nil => exact absurd (one.1.symm.trans two) one.2.1
+    | nil => exact absurd (one.1.symm.trans two) one.2.1.1
     | cons other later =>
       rw [Char.toNat_inj.1 (one.1.symm.trans two.1), ih one.2.2 two.2.2]
 
@@ -593,7 +593,7 @@ theorem descriptor_covered {start bits : Nat} {d : Descriptor}
 
 theorem slice_bytes {file part : File} {offset count : Nat} (sliced : file.slice offset count = .ok part) :
     part.bytes.length = count ∧ ∀ i < count, part.bytes[i]? = some (file.field (offset + i) 1) := by
-  obtain ⟨_, size, fields⟩ := slice_expected _ _ _ _ sliced
+  obtain ⟨_, size, _, fields⟩ := (slice_expected _ _ _ _).1 sliced
   obtain ⟨length, _, each, _⟩ := lists_expected part
   refine ⟨length.trans size, fun i small => ?_⟩
   rw [each i (by omega), fields i 1 (by omega)]
@@ -1398,7 +1398,7 @@ theorem kernel_expected : KernelExpected := by
   -- the code
   have ends := code_ends (tableIndex := tableIndex) length each checked textAt textHigh
   have codeSize := beq_iff_eq.1 (require_ok whole)
-  obtain ⟨codeFits, codeLength, codeBytes⟩ := slice_expected _ _ _ _ codeSliced
+  obtain ⟨codeFits, codeLength, _, codeBytes⟩ := (slice_expected _ _ _ _).1 codeSliced
   obtain ⟨_, wordCount, _, wordBytes⟩ := lists_expected code
   generalize File.codeEnd c.symbols function.sectionIndex function.address
     (text.address + text.size) = stop at ends codeSize codeLength codeFits codeBytes placed codeSliced preloads
@@ -1425,7 +1425,7 @@ theorem kernel_expected : KernelExpected := by
         · simp [Section.isLoaded, List.mem_singleton.1 same])
     (by simp [Section.isZero, rodataKind]) rodataLow objectBounds startAt
   -- the descriptor
-  obtain ⟨descriptorFits, descriptorSize, descriptorBytes⟩ := slice_expected _ _ _ _ sliced
+  obtain ⟨descriptorFits, descriptorSize, _, descriptorBytes⟩ := (slice_expected _ _ _ _).1 sliced
   obtain ⟨_, descriptorCount, _, descriptorWords⟩ := lists_expected descriptorFile
   have descriptorBits : descriptorFile.bits = file.field start 64 := by
     obtain ⟨bits, taken, made⟩ := Result.bind_ok sliced

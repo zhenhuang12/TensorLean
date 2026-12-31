@@ -27,10 +27,11 @@ def ListsExpected : Prop :=
     (∀ i < file.size, file.bytes[i]? = some (file.field i 1)) ∧
     ∀ i < file.size / 4, file.words[i]? = some (file.field (4 * i) 4)
 
-/-- A slice has the fields of the file, shifted. -/
+/-- Slicing succeeds exactly inside the file, also for no bytes, and gives a file of `count` bytes with the
+fields of the whole one, shifted. -/
 def SliceExpected : Prop :=
-  ∀ (file part : File) (offset count : Nat), file.slice offset count = .ok part →
-    offset + count ≤ file.size ∧ part.size = count ∧
+  ∀ (file part : File) (offset count : Nat), file.slice offset count = .ok part ↔
+    offset + count ≤ file.size ∧ part.size = count ∧ part.bits < 2 ^ (8 * count) ∧
     ∀ start width, start + width ≤ count → part.field start width = file.field (offset + start) width
 
 /-- An edit changes the bytes it names and no others, so a rejected edit is rejected for them. -/

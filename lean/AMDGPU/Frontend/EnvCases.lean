@@ -12,7 +12,14 @@ import AMDGPU.Frontend.Programs.BwdPreprocess950
 namespace AMDGPU.Frontend
 
 theorem symbol_expected : SymbolExpected := by
-  intro sections symbols name kind s owner found
+  intro sections symbols name kind s owner
+  constructor
+  swap
+  · rintro ⟨only, isKind, isGlobal, there, low, inside, high⟩
+    unfold File.symbol
+    simp only [beq_eq_decide, only, there, isKind, isGlobal, low, inside, high, decide_true, Bool.and_true]
+    rfl
+  intro found
   unfold File.symbol at found
   split at found
   · rename_i only same
@@ -24,13 +31,8 @@ theorem symbol_expected : SymbolExpected := by
       have checks := require_ok checks
       have bounds := require_ok bounds
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at checks bounds
-      have member : ∀ other, other ∈ symbols ∧ other.name = name ↔ other = s := by
-        intro other
-        have := congrArg (other ∈ ·) same
-        simpa using this
-      have own := (member s).2 rfl
-      exact ⟨own.1, own.2, fun other known named => (member other).1 ⟨known, named⟩, checks.1,
-        checks.2, there, bounds.1.1, bounds.1.2, bounds.2⟩
+      simp only [beq_eq_decide] at same
+      exact ⟨same, checks.1, checks.2, there, bounds.1.1, bounds.1.2, bounds.2⟩
     · cases found
   · cases found
   · cases found
@@ -144,8 +146,10 @@ theorem targets_expected : TargetsExpected := by
       isInstruction (withoutPadding table) entry = true →
       ∀ pc, stop = some pc → isInstruction (withoutPadding table) pc = true by
     obtain ⟨⟨instr, size⟩, here⟩ := Option.isSome_iff_exists.1 (this entry _ flow start pc rfl)
-    exact ⟨instr, size, extend _ _ here,
-      (closed pc instr size (Nat.zero_le _) here (positive _ _ _ (extend _ _ here))).2⟩
+    have ahead := (closed pc instr size (Nat.zero_le _) here (positive _ _ _ (extend _ _ here))).2
+    refine ⟨instr, size, extend _ _ here, fun offset same => ?_, fun condition offset same => ?_⟩ <;>
+    · subst same
+      simpa [branchTarget?] using ahead _ rfl
   clear start flow isEntry
   intro entry stop flow
   induction flow with
