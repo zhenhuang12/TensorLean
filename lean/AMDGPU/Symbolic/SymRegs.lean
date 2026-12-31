@@ -6,7 +6,7 @@ import AMDGPU.Symbolic.Simplify.Lanes
 /-!
 Symbolic registers and the symbolic effect of one instruction.
 
-To add an instruction, give its case in `effect` and its case in `MetaTheory.StepSound.effect_sound`.
+To add an instruction, give its case in `effect` and its case in `MetaTheory.EffectSound.effect_sound`.
 A new operation of an existing instruction shape needs neither: `vop1`, `vop2`, `vop3`, `sop2`,
 `fop2`, `fop3`, `vcmp`, `scmp` and `approx` fall back to a term that applies the operation of the
 semantics.
@@ -263,6 +263,17 @@ def sop2Node (op : SOp2) (a b : Id) : SymM Id :=
   | .ashrI32 => binNode .sar a b
   | op => node (.lanes (.sop2 op)) [a, b]
 
+def sop1Node (op : SOp1) (a : Id) : SymM Id :=
+  match op with
+  | .not => do binNode .xor a (← lit 0xffffffff)
+  | .abs => do
+    let zero ← lit 0
+    node (.lanes .select) [← node (.lanes .slt) [a, zero], ← binNode .sub zero a, a]
+
+/-- The lanes of the rows of 16 that `rows` names. -/
+def rowMask (rows : BitVec 4) : BitVec 64 :=
+  BitVec.ofFnLE fun lane : Fin 64 => rows.getLsbD (lane.val / 16)
+
 def fop2Op (target : AMDGPU.Target) : FOp2 → LaneOp
   | .add => .fadd target
   | .mul => .fmul target
@@ -399,6 +410,28 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
   | .barrier => return .barrier
   | .waitcnt vm lgkm => return .wait vm (if lgkm then some 0 else none)
   | .waitLgkm count => return .wait none (some count)
+  | .waitBoth vm lgkm => return .wait (some vm) (some lgkm)
+  | .sop1 op dst a => do
+    let value ← sop1Node op (← ssrc a)
+    return .regs [.s dst value, .scc (← node (.lanes .nonzero) [value])] (.pc next)
+  | .saddCarry subtract dst a b => do
+    let a ← ssrc a
+    let b ← ssrc b
+    let scc ← readScc
+    let value ← node (.lanes (.addCarry subtract false)) [a, b, scc]
+    let carry ← node (.lanes (.addCarry subtract true)) [a, b, scc]
+    return .regs [.s dst value, .scc carry] (.pc next)
+  | .sshift64 op dst value amount => do
+    let (low, high) ← ssrc64 value
+    let amount ← ssrc amount
+    let zero ← lit 0
+    let shifted0 ← node (.lanes (.wide (shift64Op op) false)) [low, high, amount, zero]
+    let shifted1 ← node (.lanes (.wide (shift64Op op) true)) [low, high, amount, zero]
+    let scc ← nonzero64 shifted0 shifted1
+    return .regs [.s dst shifted0, .s (dst + 1) shifted1, .scc scc] (.pc next)
+  | .scmp64 .. | .saveexec .. | .setMode .. | .flush .. | .flushCompare .. | .flushPacked ..
+  | .flushScale .. | .flushFmas .. | .sdwa .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
+  | .madConst .. | .permlane16Swap .. | .vmov64 .. => return .unsupported
   | .cbranch cond offset => do
     let target := (next + offset).toNat
     match cond with
@@ -579,6 +612,14 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     let (low, high) ← execMask
     let src ← readV src
     return .regs [.v dst mask (← node (.dpp select) [low, high, src])] (.pc next)
+  | .movDppRows rows dst src select => do
+    let mask ← active
+    let (low, high) ← execMask
+    let old ← readV dst
+    let src ← readV src
+    let moved ← node (.dpp select) [low, high, src]
+    let row ← node .laneBit [← lit (half false (rowMask rows)), ← lit (half true (rowMask rows))]
+    return .regs [.v dst mask (← node (.lanes .select) [row, moved, old])] (.pc next)
   | .addDpp target dst a b select => do
     let mask ← active
     let (low, high) ← execMask
@@ -744,6 +785,18 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     let shifted0 ← node (.lanes (.wide (shift64Op op) false)) [low, high, amount, zero]
     let shifted1 ← node (.lanes (.wide (shift64Op op) true)) [low, high, amount, zero]
     return .regs [.v dst mask shifted0, .v (dst + 1) mask shifted1] (.pc next)
+  | .lshlAdd64 dst value shift addend => do
+    let mask ← active
+    let (low, high) ← vsrc64 value
+    let (add0, add1) ← vsrc64 addend
+    if 64 ≤ shift then return .unsupported
+    let amount ← lit (BitVec.ofNat 32 shift)
+    let zero ← lit 0
+    let shifted0 ← node (.lanes (.wide .shl false)) [low, high, amount, zero]
+    let shifted1 ← node (.lanes (.wide .shl true)) [low, high, amount, zero]
+    let sum0 ← node (.lanes (.wide .add false)) [shifted0, shifted1, add0, add1]
+    let sum1 ← node (.lanes (.wide .add true)) [shifted0, shifted1, add0, add1]
+    return .regs [.v dst mask sum0, .v (dst + 1) mask sum1] (.pc next)
   | .madI64 dst carry a b c => do
     let mask ← active
     let a ← vsrc a
@@ -823,6 +876,8 @@ where
     | .or => binNode .or a b
     | .xor => binNode .xor a b
     | .andn2 => do binNode .and a (← binNode .xor b (← lit 0xffffffff))
+    | .orn2 => do binNode .or a (← binNode .xor b (← lit 0xffffffff))
+    | .nor => do binNode .xor (← binNode .or a b) (← lit 0xffffffff)
   vcmpNode (op : VCmp) (a b : Id) : SymM Id :=
     match op with
     | .u32 .eq | .i32 .eq => node (.lanes .eq) [a, b]

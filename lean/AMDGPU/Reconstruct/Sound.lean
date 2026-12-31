@@ -226,15 +226,18 @@ theorem Inv.result [Fintype Group] (V : P.ValidWith C program access start path)
       · exact same
       · exact absurd (alone.symm.trans cell) (by simp)
 
-theorem ValidWith.correct [Fintype Group] (V : P.ValidWith C program access start path) :
+/-- A plan without mixed LDS bytes describes every execution. `Choices.correct` covers the others.
+-/
+theorem ValidWith.correct [Fintype Group] (V : P.ValidWith C program access start path)
+    (single : ∀ g interval byte, ¬C.mixed g interval byte := by exact fun _ _ _ => id) :
     start.CorrectWith program access (C.cell · ≠ none) (P.Outcome C)
       (total path (fun _ _ => 0) start) where
-  no_fault m h := by obtain ⟨_, _, inv⟩ := Inv.reachable V h; exact inv.no_fault V
+  no_fault m h := by obtain ⟨_, _, inv⟩ := Inv.reachable V single h; exact inv.no_fault V
   races m h := by
-    obtain ⟨_, _, inv⟩ := Inv.reachable V h
+    obtain ⟨_, _, inv⟩ := Inv.reachable V single h
     exact fun _ _ _ _ different _ ha _ hb _ _ shared conflict => inv.races V different ha hb
         shared conflict
-  progress m h := by obtain ⟨_, _, inv⟩ := Inv.reachable V h; exact inv.progress V
+  progress m h := by obtain ⟨_, _, inv⟩ := Inv.reachable V single h; exact inv.progress V
   terminates run steps first step := by
     have : ∀ k ≤ steps, ∃ interval n, Inv P C path interval n (run k) ∧
         k + total path n (run k) ≤ total path (fun _ _ => 0) start := by
@@ -244,11 +247,11 @@ theorem ValidWith.correct [Fintype Group] (V : P.ValidWith C program access star
       | succ k ih =>
         intro bound
         obtain ⟨_, _, inv, le⟩ := ih (by omega)
-        obtain ⟨interval, n, inv, less⟩ := inv.step V (step k (by omega))
+        obtain ⟨interval, n, inv, less⟩ := inv.step V single (step k (by omega))
         exact ⟨interval, n, inv, by omega⟩
     obtain ⟨_, _, _, le⟩ := this steps (Nat.le_refl _)
     omega
-  result m h := by obtain ⟨_, _, inv⟩ := Inv.reachable V h; exact inv.result V
+  result m h := by obtain ⟨_, _, inv⟩ := Inv.reachable V single h; exact inv.result V
 
 omit [DecidableEq Group] in
 theorem Outcome.eq {memory : Memory} (outcome : P.Outcome .none memory) : memory = P.globalEnd :=

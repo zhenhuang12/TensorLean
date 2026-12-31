@@ -30,7 +30,11 @@ theorem Holds.land_order {g i interval op} (holds : P.Holds .none access g i int
       cases space with
       | lds => trivial
       | global => exact ⟨plain byte stores, rfl⟩
-    rw [(holds.agree one memory here).2.2 stores, (holds.agree two memory here).2.2 stores]
+    have settles := fun {order : List (Nat × Word)} (perm : order.Perm (op.written space))
+        (lds : space = .lds) =>
+      holds.leaves (byte := byte) (lds ▸ perm) memory id
+    rw [(holds.agree one memory here (settles one)).2.2 stores,
+      (holds.agree two memory here (settles two)).2.2 stores]
   | true =>
     obtain ⟨entry, member, low, high⟩ := writes
     obtain ⟨known, words⟩ := holds.updates atomic
@@ -56,7 +60,7 @@ variable [DecidableEq Group] [Fintype Group]
 theorem read_unique_expected : ReadUniqueExpected := by
   rintro Group _ _ waves P program access start m path valid reachable g i op member
     ⟨space, address⟩ read k small value visible
-  obtain ⟨interval, n, inv⟩ := Inv.reachable valid.toWith reachable
+  obtain ⟨interval, n, inv⟩ := Inv.reachable valid.toWith (fun _ _ _ => id) reachable
   obtain rfl := Pending.reads_space read
   let result : Completion :=
     { m.coherent g op with
@@ -102,7 +106,7 @@ theorem Inv.sequential (valid : P.Valid program access start path) {interval n}
 
 theorem sequential_expected : SequentialExpected := by
   intro Group _ _ waves P program access start m m' path valid reachable agent
-  obtain ⟨interval, n, inv⟩ := Inv.reachable valid.toWith reachable
+  obtain ⟨interval, n, inv⟩ := Inv.reachable valid.toWith (fun _ _ _ => id) reachable
   cases agent with
   | issue | barrier => exact .rfl
   | vm g i =>

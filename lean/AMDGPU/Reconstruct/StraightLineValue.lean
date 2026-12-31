@@ -98,6 +98,10 @@ def sccValue (R : Reads) : Instr → Bool
   | .scmpEqU32 a b => R.ssrc a == R.ssrc b
   | _ => R.c
 
+/-- The operand of a DPP instruction under a full `EXEC`. -/
+def _root_.AMDGPU.Reads.fetch (R : Reads) (select : Dpp) (src : VReg) (lane : Fin 64) : Word :=
+  if select.inRange lane then R.v src (select.source lane) else 0
+
 /-- The value of one lane of a vector result under a full `EXEC`. -/
 def laneValue (R : Reads) (instr : Instr) (reg : VReg) (lane : Fin 64) : Word :=
   match instr with
@@ -105,9 +109,9 @@ def laneValue (R : Reads) (instr : Instr) (reg : VReg) (lane : Fin 64) : Word :=
   | .vop2 op _ a b => op.eval (R.vsrc lane a) (R.vsrc lane b)
   | .vop3 op _ a b c => op.eval (R.vsrc lane a) (R.vsrc lane b) (R.vsrc lane c)
   | .vcndmask _ a b mask => if (R.q mask).getLsbD lane then R.vsrc lane b else R.vsrc lane a
-  | .movDpp _ src select => R.v src (select.source lane)
+  | .movDpp _ src select => R.fetch select src lane
   | .fop2 target op _ a b => op.eval target (R.fsrc target lane a) (R.fsrc target lane b)
-  | .addDpp target _ a b select => F32.add target (R.v a (select.source lane)) (R.v b lane)
+  | .addDpp target _ a b select => F32.add target (R.fetch select a lane) (R.v b lane)
   | .pk2 target op dst a b =>
     if reg = dst then op.eval target (R.v a lane) (R.v b lane)
     else op.eval target (R.v (a + 1) lane) (R.v (b + 1) lane)
@@ -169,6 +173,10 @@ theorem Full.exec (full : r.Full) (lane : Fin 64) : r.exec[lane] = true := by
   have := lane.isLt
   simp only [Regs.exec, show r.pair execReg = _ from full, Fin.getElem_fin, Vector.getElem_ofFn]
   exact BitVec.getLsbD_allOnes.trans (decide_eq_true this)
+
+theorem Full.fetch (full : r.Full) (select : Dpp) (src : VReg) (lane : Fin 64) :
+    (r.reads memory).fetch select src lane = r.fetch select src lane := by
+  simp only [Reads.fetch, Regs.fetch, full.exec, Bool.and_true, reads_lane]
 
 theorem mergeLanes_full (full : r.Full) (value old : Lanes Word) (lane : Fin 64) :
     (mergeLanes r.exec value old)[lane] = value[lane] := by
@@ -389,7 +397,7 @@ theorem advance_lane (full : x.regs.Full) (step : Step) {reg : VReg}
     simp only [Instr.definedV, List.mem_cons, List.not_mem_nil, or_false] at writes
     subst writes
     simp only [advance, Instr.effect, Instr.laneValue, Regs.reads_lane, Regs.set_lane full,
-      full.exec, ite_true]
+      full.fetch]
   | fop2 =>
     simp only [Instr.definedV, List.mem_cons, List.not_mem_nil, or_false] at writes
     subst writes
@@ -398,7 +406,7 @@ theorem advance_lane (full : x.regs.Full) (step : Step) {reg : VReg}
     simp only [Instr.definedV, List.mem_cons, List.not_mem_nil, or_false] at writes
     subst writes
     simp only [advance, Instr.effect, Instr.laneValue, Regs.reads_lane, Regs.set_lane full,
-      full.exec, ite_true]
+      full.fetch]
   | vop1 | vop2 | vop3 | vcndmask =>
     simp only [Instr.definedV, List.mem_cons, List.not_mem_nil, or_false] at writes
     subst writes

@@ -317,11 +317,10 @@ theorem mem_issued {steps : List Step} {x : Point} {m n : Nat} {step : Step} {qu
 
 theorem barrier_of_effect {instr : Instr} {r : Regs} {next : Nat}
     (effect : instr.effect r next = .barrier) : instr = .barrier := by
-  cases instr
-  all_goals
-    simp only [Instr.effect, Location.issue] at effect
-    repeat' split at effect
-  all_goals first | rfl | simp at effect
+  cases instr <;> first
+    | rfl
+    | (simp only [Instr.effect, reduceCtorEq] at effect; done)
+    | ((simp only [Instr.effect, Location.issue] at effect; repeat' split at effect) <;> cases effect)
 
 theorem recent_mono {x : Point} {step : Step} {op : Pending} (h : op ∈ x.recent)
     (same : step.1 ≠ .barrier) : op ∈ (advance P g x step).recent := by

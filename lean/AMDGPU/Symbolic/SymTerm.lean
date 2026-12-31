@@ -128,7 +128,7 @@ inductive Op where
   | sharedBase (target : AMDGPU.Target)
   /-- One half of the mask of the lanes where the operand is not 0. -/
   | mask (high : Bool)
-  /-- The operand in the lane that `select` names, or 0 where the mask disables that lane. -/
+  /-- The operand in the lane that `select` names, or 0 where there is none or the mask disables it. -/
   | dpp (select : Dpp)
   /-- `dpp` with every lane enabled. -/
   | permute (select : Dpp)
@@ -333,8 +333,10 @@ def Op.eval (env : Env) : Op → List LaneWord → LaneWord
   | .sharedBase target, [] => fun _ => (device target).sharedBase
   | .mask high, [a] => fun _ => half high (BitVec.ofFnLE fun lane : Fin 64 => a lane != 0)
   | .dpp select, [low, high, a] => fun lane =>
-    if (maskOf (low lane) (high lane))[select.source lane] then a (select.source lane) else 0
-  | .permute select, [a] => fun lane => a (select.source lane)
+    if select.inRange lane && (maskOf (low lane) (high lane))[select.source lane] then
+      a (select.source lane)
+    else 0
+  | .permute select, [a] => fun lane => if select.inRange lane then a (select.source lane) else 0
   | .firstLane, [low, high, a] => fun lane => a (firstActive (maskOf (low lane) (high lane)))
   | .atLane k, [a] => fun _ => a k
   | .pickLane, [index, a] => fun lane => a (Fin.ofNat 64 (index lane).toNat)

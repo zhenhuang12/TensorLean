@@ -1,4 +1,6 @@
 import AMDGPU.Semantics.Arith
+import AMDGPU.Semantics.Float64
+import AMDGPU.Semantics.Float8
 import AMDGPU.Semantics.FloatConvert
 import AMDGPU.Semantics.Instr
 import AMDGPU.Semantics.Ops
@@ -87,6 +89,33 @@ def fsrc (target : Target) (lane : Fin 64) (operand : FSrc) : Word :=
   let value := r.vsrc lane operand.source
   if operand.negative then F32.negate target value else value
 
+def _root_.AMDGPU.Select.read (select : Select) (signed : Bool) (value : Word) : Word :=
+  let extend {width : Nat} (part : BitVec width) : Word :=
+    if signed then part.signExtend 32 else part.setWidth 32
+  match select with
+  | .word => value
+  | .half upper => extend (value.extractLsb' (16 * upper.toNat) 16)
+  | .byte index => extend (value.extractLsb' (8 * index.val) 8)
+
+/-- The low part of `value`, moved to its place. -/
+def _root_.AMDGPU.Select.put (select : Select) (value : Word) : Word :=
+  match select with
+  | .word => value
+  | .half upper => (value.extractLsb' 0 16).setWidth 32 <<< (16 * upper.toNat)
+  | .byte index => (value.extractLsb' 0 8).setWidth 32 <<< (8 * index.val)
+
+def sub (lane : Fin 64) (operand : SubSrc) : Word :=
+  operand.select.read operand.signed (r.vsrc lane operand.source)
+
+def signSrc (lane : Fin 64) (operand : SignSrc) : Word :=
+  let value := r.vsrc lane operand.source
+  let value := if operand.absolute then value &&& 0x7fffffff else value
+  if operand.negative then value ^^^ 0x80000000 else value
+
+def fsrc64 (lane : Fin 64) (operand : FSrc64) : Double :=
+  let value := r.vsrc64 lane operand.source
+  if operand.negative then value ^^^ 0x8000000000000000 else value
+
 /-- Registers from `first`, as operands of a matrix product. -/
 def block (first count : Nat) (index : Nat) : Lanes Word :=
   if index < count then r.vgpr (first + index) else Vector.replicate 64 0
@@ -116,8 +145,8 @@ def SOp2.eval : SOp2 → Word → Word → Word
   | .subU32, a, b => a - b
   | .minI32, a, b => Ops.minI32 a b
   | .minU32, a, b => Ops.minU32 a b
-  | .maxI32, a, b => Ops.maxI32 a b
-  | .maxU32, a, b => Ops.maxU32 a b
+  | .maxI32 _, a, b => Ops.maxI32 a b
+  | .maxU32 _, a, b => Ops.maxU32 a b
   | .orB32, a, b => a ||| b
   | .xorB32, a, b => a ^^^ b
   | .andn2B32, a, b => a &&& ~~~b
@@ -138,8 +167,8 @@ def SOp2.carry : SOp2 → Word → Word → Bool → Bool
   -- Whether the first operand is selected.
   | .minI32, a, b, _ => a.slt b
   | .minU32, a, b, _ => a.ult b
-  | .maxI32, a, b, _ => b.sle a
-  | .maxU32, a, b, _ => b.ule a
+  | .maxI32 target, a, b, _ => if a = b then (device target).maxTie else b.slt a
+  | .maxU32 target, a, b, _ => if a = b then (device target).maxTie else b.ult a
   | .lshlAddU32 shift, a, b, _ => decide (2 ^ 32 ≤ a.toNat * 2 ^ shift + b.toNat)
   | op, a, b, _ => op.eval a b != 0
 
@@ -200,6 +229,8 @@ def VOp2.eval : VOp2 → Word → Word → Word
   | .mulU24, a, b => (a &&& 0xffffff) * (b &&& 0xffffff)
   | .andWord1, a, b => a >>> 16 &&& b
   | .cvtPkBf16 target, a, b => F32.toBf16 target b ++ F32.toBf16 target a
+  | .cvtPkBf16Clamp target, a, b => F32.toBf16Clamped target b ++ F32.toBf16Clamped target a
+  | .cvtPkBf16Flush target, a, b => F32.toBf16 target (F32.flush b) ++ F32.toBf16 target (F32.flush a)
   | .minI32, a, b => Ops.minI32 a b
   | .maxI32, a, b => Ops.maxI32 a b
   | .minU32, a, b => Ops.minU32 a b
@@ -212,6 +243,12 @@ def VOp2.eval : VOp2 → Word → Word → Word
   | .bfm, a, b => Ops.bfmB32 a b
   | .pkAddU16, a, b => Ops.pkAddU16 a b
   | .pkSubU16, a, b => Ops.pkSubU16 a b
+  | .mulI24, a, b => Ops.mulI24 a b
+  | .lshlrevB16, a, b => Ops.lshlrevB16 a b
+  | .lshrrevB16, a, b => Ops.lshrrevB16 a b
+  | .addU16, a, b => Ops.addU16 a b
+  | .subU16, a, b => Ops.subU16 a b
+  | .subClampU32, a, b => if a.ult b then 0 else a - b
 
 def VOp3.eval : VOp3 → Word → Word → Word → Word
   | .addLshl, a, b, c => (a + b) <<< (c.toNat % 32)
@@ -227,6 +264,11 @@ def VOp3.eval : VOp3 → Word → Word → Word → Word
   | .bfi, a, b, c => Ops.bfiB32 a b c
   | .alignbit, a, b, c => Ops.alignbitB32 a b c
   | .bitop3 table, a, b, c => AMDGPU.bitop3 table a b c
+  | .min3I32, a, b, c => Ops.minI32 (Ops.minI32 a b) c
+  | .med3I32, a, b, c => Ops.med3I32 a b c
+  | .madU24, a, b, c => (a &&& 0xffffff) * (b &&& 0xffffff) + c
+  | .bitop3Half target table, a, b, c =>
+    (device target).bitop3Other a b c ++ (AMDGPU.bitop3 table a b c).extractLsb' 0 16
 
 def FOp2.eval (target : Target) : FOp2 → Word → Word → Word
   | .add => F32.add target
@@ -234,10 +276,12 @@ def FOp2.eval (target : Target) : FOp2 → Word → Word → Word
   | .max => F32.max target
   | .min => fun a b => F32.withNaN target .min [a, b] (Ops.minF32 true a b)
   | .ldexp => F32.ldexp target
+  | .subrev => F32.subrev target
 
 def FOp3.eval (target : Target) : FOp3 → Word → Word → Word → Word
   | .fma => F32.fma target
   | .max3 => F32.max3 target
+  | .maximum3 => F32.maximum3 target
 
 def FOp1.eval (target : Target) : FOp1 → Word → Word
   | .floor => F32.toIntegral target .floor Int.floor
@@ -258,6 +302,16 @@ def VCmp.eval : VCmp → Word → Word → Bool
   | .neqF32, a, b => !F32.equal a b
   | .ordF32, a, b => !F32.isNaN a && !F32.isNaN b
   | .unordF32, a, b => F32.isNaN a || F32.isNaN b
+  | .ltF32, a, b => F32.less a b
+  | .leF32, a, b => F32.less a b || F32.equal a b
+  | .geF32, a, b => F32.less b a || F32.equal a b
+  | .lgF32, a, b => F32.less a b || F32.less b a
+  -- The negated comparisons hold for a NaN.
+  | .ngeF32, a, b => !(F32.less b a || F32.equal a b)
+  | .nlgF32, a, b => !(F32.less a b || F32.less b a)
+  | .ngtF32, a, b => !F32.less b a
+  | .nleF32, a, b => !(F32.less a b || F32.equal a b)
+  | .nltF32, a, b => !F32.less a b
   | .i32 compare, a, b => Ops.cmpI32 compare a b
   | .u32 compare, a, b => Ops.cmpU32 compare a b
 
@@ -272,10 +326,42 @@ def ApproxOp.eval (target : Target) : ApproxOp → Word → Word
   | .rcp => (device target).recip
   | .sqrt => (device target).squareRoot
   | .rsq => (device target).reciprocalSquareRoot
+  | .rcpIflag => (device target).recipInteger
 
 def PkOp2.eval (target : Target) : PkOp2 → Word → Word → Word
   | .add => F32.add target
   | .mul => F32.mul target
+
+/-- The operation of a rounding result. Selections and `V_LDEXP_F32`, whose second operand is an integer, are
+treated separately. -/
+def FOp2.rounding? : FOp2 → Option FloatOp
+  | .add => some .add
+  | .mul => some .mul
+  | .subrev => some .subrev
+  | .ldexp => some .ldexp
+  | .max | .min => none
+
+/-- Operations with binary32 denormals flushed. -/
+def FlushOp.eval (target : Target) (op : FlushOp) (a b c : Word) : Word :=
+  let clamped (clamp : Bool) (value : Word) : Word := if clamp then F32.clamp value else value
+  match op with
+  | .one op => F32.flush (op.eval target (F32.flush a))
+  | .two op clamp =>
+    let b := if op = .ldexp then b else F32.flush b
+    let value := op.eval target (F32.flush a) b
+    clamped clamp (match op.rounding? with
+      | some rounding => F32.flushRounded target rounding [F32.flush a, b] value
+      | none => F32.flush value)
+  | .three op clamp =>
+    let operands := [F32.flush a, F32.flush b, F32.flush c]
+    let value := op.eval target (F32.flush a) (F32.flush b) (F32.flush c)
+    clamped clamp (if op = .fma then F32.flushRounded target .fma operands value else F32.flush value)
+  | .divFixup => (F32.flushDivision target .divFixup [a, b, c] (F32.divFixup target a b c, false)).1
+
+def FlushPk.eval (target : Target) : FlushPk → Word → Word → Word → Word
+  | .two .add => FlushOp.eval target (.two .add false)
+  | .two .mul => FlushOp.eval target (.two .mul false)
+  | .fma => FlushOp.eval target (.three .fma false)
 
 /-- The lane a DPP operand is fetched from. -/
 def Dpp.source (select : Dpp) (lane : Fin 64) : Fin 64 :=
@@ -286,6 +372,20 @@ def Dpp.source (select : Dpp) (lane : Fin 64) : Fin 64 :=
   | .rowRor count =>
     ⟨lane.val / 16 * 16 + (lane.val % 16 + 16 - count.val) % 16, by have := lane.isLt; omega⟩
   | .rowHalfMirror => ⟨lane.val / 8 * 8 + (7 - lane.val % 8), by have := lane.isLt; omega⟩
+  | .rowShr count => ⟨lane.val - count.val, by have := lane.isLt; omega⟩
+  | .rowBcast15 => if lane.val < 16 then lane else ⟨lane.val / 16 * 16 - 1, by have := lane.isLt; omega⟩
+  | .rowBcast31 => if lane.val < 32 then lane else 31
+
+/-- Whether a lane has a source. -/
+def Dpp.inRange (select : Dpp) (lane : Fin 64) : Bool :=
+  match select with
+  | .rowShr count => count.val ≤ lane.val % 16
+  | _ => true
+
+/-- The operand a DPP instruction fetches. With bound control 1, a lane without a source and one whose
+source `EXEC` disables read zero. -/
+def Regs.fetch (r : Regs) (select : Dpp) (src : VReg) (lane : Fin 64) : Word :=
+  if select.inRange lane && r.exec[select.source lane] then (r.vgpr src)[select.source lane] else 0
 
 /-- A raw buffer resource with byte records. The remaining fields must hold the values for which
 the ISA's raw range check applies: no stride, swizzle or thread index. -/
@@ -353,6 +453,10 @@ def Regs.locate (r : Regs) (address : Address) : Option Location :=
   | .buffer addr resource offset => (r.buffer? resource).map fun buffer =>
     { space := .global, queue := some .vm, start := buffer.base, limit := some buffer.records
       offsets := Vector.ofFn fun lane => (r.vgpr addr)[lane].toNat + offset }
+  | .bufferBase target addr resource base offset => (r.buffer? resource).map fun buffer =>
+    { space := .global, queue := some .vm, start := buffer.base + (r.ssrc base).toNat
+      limit := some (if (device target).scalarOffsetChecked then buffer.records - (r.ssrc base).toNat else buffer.records)
+      offsets := Vector.ofFn fun lane => (r.vgpr addr)[lane].toNat + offset }
   | .lds addr offset => some
     { space := .lds, queue := some .lgkm
       offsets := Vector.ofFn fun lane => (r.vgpr addr)[lane].toNat + offset }
@@ -418,6 +522,9 @@ def eval (op : AtomicOp) (old data compare : Word) : Word :=
   | .addF32 target =>
     F32.withNaN target .dsAdd [old, data] (F32.addValue (F32.decode old) (F32.decode data))
   | .addF32Global target => (device target).atomicAdd old data
+  | .pkAddBf16 target =>
+    let add := (device target).atomicAddBf16
+    add (old.extractLsb' 16 16) (data.extractLsb' 16 16) ++ add (old.extractLsb' 0 16) (data.extractLsb' 0 16)
 
 end AtomicOp
 
@@ -629,10 +736,10 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
     .regs [vector dst fun lane =>
       if (r.pair mask).getLsbD lane then r.vsrc lane b else r.vsrc lane a] next
   | .movDpp dst src select =>
-    -- With bound control 1, a fetched lane that EXEC disables reads zero.
+    .regs [vector dst (r.fetch select src)] next
+  | .movDppRows rows dst src select =>
     .regs [vector dst fun lane =>
-      let source := select.source lane
-      if r.exec[source] then (r.vgpr src)[source] else 0] next
+      if rows.getLsbD (lane.val / 16) then r.fetch select src lane else (r.vgpr dst)[lane]] next
   | .pk2 target op dst a b =>
     .regs [vector dst fun lane => op.eval target (r.vgpr a)[lane] (r.vgpr b)[lane],
       vector (dst + 1) fun lane => op.eval target (r.vgpr (a + 1))[lane] (r.vgpr (b + 1))[lane]] next
@@ -702,9 +809,7 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
   | .fop3 target op dst a b c =>
     .regs [vector dst fun lane => op.eval target (r.fsrc target lane a) (r.fsrc target lane b) (r.fsrc target lane c)] next
   | .addDpp target dst a b select =>
-    .regs [vector dst fun lane =>
-      let source := select.source lane
-      F32.add target (if r.exec[source] then (r.vgpr a)[source] else 0) (r.vgpr b)[lane]] next
+    .regs [vector dst fun lane => F32.add target (r.fetch select a lane) (r.vgpr b)[lane]] next
   | .vcmp op dst a b =>
     .regs (writeS64 dst (BitVec.ofFnLE fun lane : Fin 64 =>
       r.exec[lane] && op.eval (r.vsrc lane a) (r.vsrc lane b))) next
@@ -745,6 +850,91 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
       .regs [vector a fun lane => if lane.val < 32 then (r.vgpr b)[other lane] else (r.vgpr a)[lane],
         vector b fun lane => if lane.val < 32 then (r.vgpr b)[lane] else (r.vgpr a)[other lane]] next
     else .fault
+  -- The same for lanes 0 to 15 of `a` and 16 to 31 of `b`, in both halves of the wave.
+  | .permlane16Swap a b =>
+    let other (lane : Fin 64) : Fin 64 := Fin.ofNat 64 (lane.val ^^^ 16)
+    if r.full ∧ a ≠ b then
+      .regs [vector a fun lane => if lane.val % 32 < 16 then (r.vgpr b)[other lane] else (r.vgpr a)[lane],
+        vector b fun lane => if lane.val % 32 < 16 then (r.vgpr b)[lane] else (r.vgpr a)[other lane]] next
+    else .fault
+  | .vmov64 dst src =>
+    .regs [vector dst fun lane => (r.vsrc64 lane src).extractLsb' 0 32,
+      vector (dst + 1) fun lane => (r.vsrc64 lane src).extractLsb' 32 32] next
+  | .lshlAdd64 dst a shift b =>
+    let sum (lane : Fin 64) := r.vsrc64 lane a <<< shift + r.vsrc64 lane b
+    .regs [vector dst fun lane => (sum lane).extractLsb' 0 32,
+      vector (dst + 1) fun lane => (sum lane).extractLsb' 32 32] next
+  | .vcmp64 signed compare dst a b =>
+    .regs (writeS64 dst (BitVec.ofFnLE fun lane : Fin 64 =>
+      r.exec[lane] && Ops.cmp64 signed compare (r.vsrc64 lane a) (r.vsrc64 lane b))) next
+  | .vcmpSign op dst a b =>
+    .regs (writeS64 dst (BitVec.ofFnLE fun lane : Fin 64 =>
+      r.exec[lane] && op.eval (r.signSrc lane a) (r.signSrc lane b))) next
+  | .f64 target op dst a b c =>
+    let result (lane : Fin 64) := op.eval target (r.fsrc64 lane a) (r.fsrc64 lane b) (r.fsrc64 lane c)
+    .regs [vector dst fun lane => (result lane).extractLsb' 0 32,
+      vector (dst + 1) fun lane => (result lane).extractLsb' 32 32] next
+  | .f64Scale target dst mask a b c =>
+    let result (lane : Fin 64) := F64.divScale target (r.fsrc64 lane a) (r.fsrc64 lane b) (r.fsrc64 lane c)
+    .regs (vector dst (fun lane => (result lane).1.extractLsb' 0 32) ::
+      vector (dst + 1) (fun lane => (result lane).1.extractLsb' 32 32) ::
+      writeS64 mask (BitVec.ofFnLE fun lane : Fin 64 => r.exec[lane] && (result lane).2)) next
+  | .f64Fmas target dst a b c =>
+    let result (lane : Fin 64) := (F64Op.divFmas (r.mask vccReg lane)).eval target
+      (r.fsrc64 lane a) (r.fsrc64 lane b) (r.fsrc64 lane c)
+    .regs [vector dst fun lane => (result lane).extractLsb' 0 32,
+      vector (dst + 1) fun lane => (result lane).extractLsb' 32 32] next
+  | .cvtF32F64 target flushed dst a =>
+    .regs [vector dst fun lane =>
+      let value := r.fsrc64 lane a
+      let result := F64.toF32 target value
+      if flushed then F32.flushRounded target .cvtF32F64 [value.extractLsb' 0 32, value.extractLsb' 32 32] result
+      else result] next
+  | .cvtF64F32 target flushed dst a =>
+    let result (lane : Fin 64) :=
+      F64.ofF32 target (if flushed then F32.flush (r.vsrc lane a) else r.vsrc lane a)
+    .regs [vector dst fun lane => (result lane).extractLsb' 0 32,
+      vector (dst + 1) fun lane => (result lane).extractLsb' 32 32] next
+  | .vcmpLtF64 dst a b =>
+    .regs (writeS64 dst (BitVec.ofFnLE fun lane : Fin 64 =>
+      r.exec[lane] && F64.less (r.fsrc64 lane a) (r.fsrc64 lane b))) next
+  | .ldsLoad .. => .fault
+  | .setMode _ _ _ resolved => if resolved then .regs [] next else .fault
+  | .flush target op dst a b c =>
+    .regs [vector dst fun lane =>
+      op.eval target (r.fsrc target lane a) (r.fsrc target lane b) (r.fsrc target lane c)] next
+  | .flushCompare op dst a b =>
+    .regs (writeS64 dst (BitVec.ofFnLE fun lane : Fin 64 =>
+      r.exec[lane] && op.eval (F32.flush (r.signSrc lane a)) (F32.flush (r.signSrc lane b)))) next
+  | .flushPacked target op dst a b c =>
+    .regs [vector dst fun lane => op.eval target (r.fsrc target lane a.low) (r.fsrc target lane b.low)
+        (r.fsrc target lane c.low),
+      vector (dst + 1) fun lane => op.eval target (r.fsrc target lane a.high) (r.fsrc target lane b.high)
+        (r.fsrc target lane c.high)] next
+  | .flushScale target dst mask value denominator numerator =>
+    let scaled (lane : Fin 64) :=
+      let operands := [r.vsrc lane value, r.vsrc lane denominator, r.vsrc lane numerator]
+      F32.flushDivision target .divScale operands
+        (F32.divScale target (r.vsrc lane value) (r.vsrc lane denominator) (r.vsrc lane numerator))
+    .regs (vector dst (fun lane => (scaled lane).1) ::
+      writeS64 mask (BitVec.ofFnLE fun lane : Fin 64 => r.exec[lane] && (scaled lane).2)) next
+  | .flushFmas target dst a b c =>
+    .regs [vector dst fun lane =>
+      let scale := r.mask vccReg lane
+      (F32.flushDivision target (.divFmas scale) [r.vsrc lane a, r.vsrc lane b, r.vsrc lane c]
+        (F32.divFmas target scale (r.vsrc lane a) (r.vsrc lane b) (r.vsrc lane c), false)).1] next
+  | .sdwa op dst a b place =>
+    .regs [vector dst fun lane => place.put (op.eval (r.sub lane a) (r.sub lane b))] next
+  | .cndmaskSdwa dst a b mask =>
+    .regs [vector dst fun lane =>
+      if (r.pair mask).getLsbD lane then r.sub lane b else r.sub lane a] next
+  | .madConst signed dst carry a b c =>
+    let sum (lane : Fin 64) : BitVec 65 :=
+      if signed then (r.vsrc lane a).signExtend 65 * (r.vsrc lane b).signExtend 65 + c.signExtend 65
+      else (r.vsrc lane a).setWidth 65 * (r.vsrc lane b).setWidth 65 + c.setWidth 65
+    .regs (vector dst (fun lane => (sum lane).extractLsb' 0 32) ::
+      vector (dst + 1) (fun lane => (sum lane).extractLsb' 32 32) ::
+      writeS64 carry (BitVec.ofFnLE fun lane : Fin 64 => r.exec[lane] && (sum lane).msb)) next
   -- Matrix operations ignore EXEC (section 7.1.2).
   | .mfma target shape dst a b c =>
     let addend : Nat → Lanes Word := match c with
@@ -763,9 +953,29 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
       | .inr value => fun _ => Vector.replicate 64 value
     if r.full then
       .regs ((List.range form.outputRegs).map fun reg => .v (dst + reg) Pending.allLanes
-        (form.result ((device target).matrix form.format) (r.block a form.inputRegs)
-          (r.block b form.inputRegs) addend reg)) next
+        (form.result ((if form.clamp then (device target).clampedMatrix else (device target).matrix) form.format)
+          (r.block a form.inputRegs) (r.block b form.inputRegs) addend reg)) next
     else .fault
+  | .matrixScaled target form dst a b c scaleA scaleB =>
+    let addend : Nat → Lanes Word := match c with
+      | .inl first => r.block first form.outputRegs
+      | .inr value => fun _ => Vector.replicate 64 value
+    if r.full then
+      .regs ((List.range form.outputRegs).map fun reg => .v (dst + reg) Pending.allLanes
+        (form.scaledResult ((device target).scaledMatrix form.clamp form.format)
+          (r.block a form.inputRegs) (r.block b form.inputRegs) addend
+          (r.vgpr scaleA.1, scaleA.2) (r.vgpr scaleB.1, scaleB.2) reg)) next
+    else .fault
+  | .packFp8 target clamp upper dst a b scale =>
+    .regs [vector dst fun lane =>
+      let scale := scale.map (r.vsrc lane)
+      let half : Half := Fp8.ofF32 target clamp scale (r.vgpr b)[lane] ++ Fp8.ofF32 target clamp scale (r.vgpr a)[lane]
+      let old := (r.vgpr dst)[lane]
+      if upper then half ++ old.extractLsb' 0 16 else old.extractLsb' 16 16 ++ half] next
+  | .unpackFp8 target upper dst src scale =>
+    let value (lane : Fin 64) (byte : Nat) : Word :=
+      Fp8.toF32 target (scale.map (r.vsrc lane)) ((r.vgpr src)[lane].extractLsb' (16 * upper.toNat + 8 * byte) 8)
+    .regs [vector dst (value · 0), vector (dst + 1) (value · 1)] next
   | .bufferStores count src addr resource offset =>
     match r.buffer? resource with
     | none => .fault
@@ -795,6 +1005,7 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
     if r.full ∧ ∀ lane : Fin 64, addresses[lane] % 8 = 0 then
       .memory .lgkm (.tload dst addresses (device target).transpose16)
     else .fault
+  | .dsReadTr8 .. => .fault
   | .dsBpermute dst addr src offset =>
     .memory .lgkm (.deliver dst r.exec [Vector.ofFn fun lane =>
       let source := Fin.ofNat 64 (((r.vgpr addr)[lane].toNat + offset) / 4)
@@ -867,5 +1078,47 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
       { space := location.space, op, addresses := location.address 0, mask := r.exec
         data := r.vgpr data, result
         compare := if op = .cmpswap then r.vgpr compare else Vector.replicate 64 0 }
+
+/-- What a buffer load into LDS moves (sections 9.1.9 and 10.3): the word at `reads[lane]` in global memory, or
+zero if there is no address, goes to `writes[lane]` in LDS. It counts in `VM_CNT`. -/
+structure Transfer where
+  mask : Lanes Bool
+  words : List (Lanes (Option Nat) × Lanes Nat)
+
+/-- `M0` holds the LDS address of lane 0 in 16 bits on gfx942 and 18 on gfx950. The two low bits are ignored. Every lane has room for its dwords,
+active or not. -/
+def Instr.transfer? (instr : Instr) (r : Regs) : Option Transfer :=
+  match instr with
+  | .ldsLoad target count addr resource => (r.locate (.buffer addr resource 0)).map fun location =>
+    let bits := match target with | .gfx942 => 16 | .gfx950 => 18
+    let start := (r.sgpr m0Reg).toNat % 2 ^ bits / 4 * 4
+    { mask := r.exec
+      words := (List.range count).map fun k => (location.address (4 * k),
+        Vector.ofFn fun lane : Fin 64 => start + 4 * count * lane.val + 4 * k) }
+  | _ => none
+
+/-- `DS_READ_B64_TR_B8`, which counts in `LGKM_CNT` and reads LDS. `source` gives the lane and byte that each
+byte comes from. -/
+structure ByteLoad where
+  dst : VReg
+  addresses : Lanes Nat
+  source : Fin 64 → Fin 8 → Fin 64 × Fin 8
+
+/-- The lower or `upper` register of the load. -/
+def ByteLoad.register (load : ByteLoad) (memory : Memory) (upper : Bool) : Lanes Word :=
+  Vector.ofFn fun lane =>
+    let byte (index : Nat) : BitVec 8 :=
+      let source := load.source lane (Fin.ofNat 8 (4 * upper.toNat + index))
+      memory (load.addresses[source.1] + source.2.val)
+    byte 3 ++ byte 2 ++ byte 1 ++ byte 0
+
+/-- Section 11.4 requires a full wave and an address aligned to the data size. -/
+def Instr.byteLoad? (instr : Instr) (r : Regs) : Option ByteLoad :=
+  match instr with
+  | .dsReadTr8 target dst addr offset =>
+    let addresses : Lanes Nat := Vector.ofFn fun lane => (r.vgpr addr)[lane].toNat + offset
+    if r.full ∧ ∀ lane : Fin 64, addresses[lane] % 8 = 0 then some ⟨dst, addresses, (device target).transpose8⟩
+    else none
+  | _ => none
 
 end AMDGPU

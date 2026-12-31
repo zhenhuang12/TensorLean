@@ -36,11 +36,11 @@ theorem issued_expected : IssuedExpected := by
     split <;> simp_all
   | other _ acts different ih =>
     obtain ⟨interval, n, inv, inside, count⟩ := ih
-    obtain ⟨interval', n', inv', -, counts⟩ := inv.act V.toWith acts
+    obtain ⟨interval', n', inv', -, counts⟩ := inv.act V.toWith (fun _ _ _ => id) acts
     exact ⟨interval', n', inv', inside, count.trans ((counts g i).2 different).symm⟩
   | @issue list m m' instr size _ fetch acts ih =>
     obtain ⟨interval, n, inv, ⟨rest, split⟩, count⟩ := ih
-    obtain ⟨interval', n', inv', -, counts⟩ := inv.act V.toWith acts
+    obtain ⟨interval', n', inv', -, counts⟩ := inv.act V.toWith (fun _ _ _ => id) acts
     refine ⟨interval', n', inv', ?_, by
       rw [List.length_append, count, (counts g i).1 rfl]; rfl⟩
     obtain ⟨w, step, -⟩ := acts

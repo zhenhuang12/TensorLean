@@ -357,3 +357,61 @@ s_cmpk_le_u32 s1, 0xfff0
 s_or_saveexec_b64 s[2:3], vcc
 s_mov_b64 s[2:3], 0x12345
 s_waitcnt vmcnt(3) lgkmcnt(2)
+v_mov_b64 v[2:3], -3
+v_cmp_ge_u64 s[2:3], v[4:5], s[6:7]
+v_cmp_ne_i64 s[2:3], v[4:5], 3
+v_cmp_nge_f32 s[2:3], |v1|, -|v2|
+v_cmp_nlg_f32 vcc, v1, v2
+v_cmp_nle_f32 vcc, v1, v2
+v_mad_i64_i32 v[2:3], s[2:3], v4, v5, -7
+v_mul_i32_i24 v1, v2, v3
+v_lshlrev_b16 v1, 3, v2
+v_add_u16 v1, v2, v3
+v_sub_u16 v1, s2, v3
+v_sub_u32_e64 v1, v2, v3 clamp
+v_min3_i32 v1, v2, v3, v4
+v_med3_i32 v1, v2, s3, v4
+v_mad_u32_u24 v1, v2, v3, 4
+v_subrev_f32 v1, v2, v3
+v_subrev_u32 v1, v2, v3
+v_subrev_co_u32 v1, vcc, v2, v3
+v_subbrev_co_u32 v1, vcc, v2, v3, vcc
+v_accvgpr_mov_b32 a1, a2
+v_pk_add_f32 v[2:3], v[4:5], 1.0 op_sel_hi:[1,0]
+v_add_u32_sdwa v1, v2, sext(v3) dst_sel:WORD_1 dst_unused:UNUSED_PAD src0_sel:BYTE_3 src1_sel:WORD_0
+v_subrev_u32_sdwa v1, v2, s3 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:BYTE_1 src1_sel:DWORD
+v_cndmask_b32_sdwa v1, v2, v3, vcc dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:DWORD src1_sel:WORD_1
+v_mov_b32_dpp v1, v2 row_shr:3 row_mask:0xa bank_mask:0xf bound_ctrl:1
+v_add_f32_dpp v1, v2, v3 row_bcast:31 row_mask:0xf bank_mask:0xf bound_ctrl:1
+v_mov_b32_dpp v1, v2 row_bcast:15 row_mask:0xf bank_mask:0xf bound_ctrl:1
+v_rcp_iflag_f32 v1, v2
+s_setreg_imm32_b32 hwreg(HW_REG_MODE, 4, 2), 3
+s_setreg_imm32_b32 hwreg(HW_REG_MODE, 23, 1), 1
+buffer_load_dword v3, s[4:7], 0 offen lds
+buffer_load_dwordx4 v[8:11], v3, s[4:7], s9 offen offset:256
+buffer_store_dwordx4 v[8:11], v3, s[4:7], s9 offen
+buffer_load_dwordx4 v[8:11], v3, s[4:7], 0 offen sc0 nt sc1
+flat_load_dword v3, v[4:5] sc0 sc1
+global_store_dword v[4:5], v3, off nt
+buffer_inv sc1
+buffer_wbl2 sc1
+global_atomic_pk_add_bf16 v[4:5], v3, off offset:4
+v_add_f64 v[4:5], v[6:7], -v[8:9]
+v_mul_f64 v[4:5], v[6:7], 1.0
+v_fma_f64 v[4:5], -v[6:7], v[8:9], v[10:11]
+v_fmac_f64_e32 v[4:5], v[6:7], v[8:9]
+v_rcp_f64_e32 v[4:5], v[6:7]
+v_cvt_f32_f64_e32 v4, v[6:7]
+v_cvt_f64_f32_e32 v[4:5], v6
+v_div_scale_f64 v[4:5], vcc, 1.0, v[6:7], 1.0
+v_div_fmas_f64 v[4:5], v[6:7], v[8:9], v[10:11]
+v_div_fixup_f64 v[4:5], v[6:7], v[8:9], 1.0
+v_cmp_lt_f64_e32 vcc, 0, v[4:5]
+v_cvt_pk_fp8_f32 v3, v4, v5
+v_cvt_pk_fp8_f32 v3, v4, v5 op_sel:[0,0,1]
+v_cvt_pk_f32_fp8_e32 v[4:5], v6
+v_cvt_pk_f32_fp8_sdwa v[4:5], v6 src0_sel:WORD_1
+buffer_load_dwordx4 v[8:11], v3, s[4:7], 64 offen offset:16
+buffer_store_dwordx4 v[8:11], v3, s[4:7], 32 offen
+buffer_load_ushort v8, v3, s[4:7], s9 offen
+buffer_atomic_add v8, v3, s[4:7], 4 offen
