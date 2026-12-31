@@ -97,7 +97,7 @@ theorem isGlobal_touches {op : SymOp} (h : op.isGlobal = true) :
     refine none _ rfl (fun entry member => ?_) fun _ => rfl
     obtain ⟨_, -, rfl⟩ := List.mem_map.mp member; rfl
   | deliver => exact none _ rfl (fun entry member => by cases member) fun _ => rfl
-  | tload => cases h
+  | tload | bload => cases h
   | vload dst low high address deltas =>
     cases address with
     | lds => cases h
@@ -130,7 +130,7 @@ theorem touched_spec (correct : Correct log env G) {op : SymOp}
     Touches (op.denote env G) touched := by
   cases op with
   | sload | deliver => cases found; exact isGlobal_touches rfl
-  | tload target dst offset delta =>
+  | tload target dst offset delta | bload target dst offset delta =>
     simp only [SymOp.ids, List.mem_cons, List.not_mem_nil, or_false, forall_eq] at inside
     obtain ⟨packed, foundOffset, eq⟩ := Option.bind_eq_some_iff.mp found
     cases eq

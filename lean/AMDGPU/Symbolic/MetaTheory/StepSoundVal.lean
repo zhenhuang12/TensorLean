@@ -480,13 +480,11 @@ theorem unblocked {older : Bool} {dests : List Dest} {ops : List Pending} (h : O
   have weaker {op : Pending} {instr : Instr} (none : op.hazard instr = false) : op.blocks instr = false := by
     unfold Pending.blocks
     split
-    · split
-      · rw [Pending.hazard, Bool.or_eq_false_iff] at none
-        rw [List.any_eq_false] at none ⊢
-        exact fun reg member reads => none.1 reg member (by
-          simp only [Instr.vregs, List.contains_iff_mem, List.mem_append] at reads ⊢
-          exact .inr reads)
-      · exact none
+    · rw [Pending.hazard, Bool.or_eq_false_iff] at none
+      rw [List.any_eq_false] at none ⊢
+      exact fun reg member reads => none.1 reg member (by
+        simp only [Instr.vregs, List.contains_iff_mem, List.mem_append] at reads ⊢
+        exact .inr reads)
     · exact none
   obtain ⟨before, after, rfl, all, _, free⟩ := h
   intro op member
@@ -509,7 +507,9 @@ theorem unblocked {older : Bool} {dests : List Dest} {ops : List Pending} (h : O
         cases vector : dest.vector
         · exact absurd (is.scalar.mpr vector) (by simp [Pending.cache])
         · rfl
-      rw [Pending.blocks, ite_eq_left (Nat.le_of_ble_eq_true kind.2), is.vregs, vector]
+      have same : (Instr.scratchLoad count dst slot).loadKind? = some .scratch :=
+        ite_eq_left (Nat.le_of_ble_eq_true kind.2)
+      rw [Pending.blocks, same, ite_eq_left ⟨rfl, rfl⟩, is.vregs, vector]
       exact none
 
 theorem forall₂_drop {α β : Type} {R : α → β → Prop} : ∀ (n : Nat) {l : List α} {l' : List β},

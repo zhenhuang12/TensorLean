@@ -283,8 +283,8 @@ inductive Next (program : Program) (access : Access) (g : Group) (i : Fin waves)
       Next program access g i x { x with vm := [], lgkm := [], finished := true }
 
 /-- `Next.replace` for a scratch load, which reads no memory of the plan. -/
-theorem Next.reload {program : Program} {access : Access} {g : Group} {i : Fin waves} {x : Point}
-    {count : Nat} {dst : VReg} {slot size : Nat} {op : Pending} (active : x.finished = false)
+theorem Next.reload {P : Plan Group waves} {program : Program} {access : Access} {g : Group}
+    {i : Fin waves} {x : Point} {count : Nat} {dst : VReg} {slot size : Nat} {op : Pending} (active : x.finished = false)
     (fetch : program x.pc = some (.scratchLoad count dst slot, size))
     (clear : ∀ op ∈ x.vm, op.blocks (.scratchLoad count dst slot) = false)
     (apart : ∀ op ∈ x.lgkm, op.hazard (.scratchLoad count dst slot) = false)

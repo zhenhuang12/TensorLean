@@ -10,7 +10,7 @@ namespace Plan
 
 theorem reload_expected : ReloadExpected := by
   intro Group waves P program access g i x count dst slot size fits active fetch older apart
-  refine ⟨_, .reload P active fetch (fun op member => ?_) apart rfl, rfl, rfl, ⟨_, rfl⟩, ?_⟩
+  refine ⟨_, .reload active fetch (fun op member => ?_) apart rfl, rfl, rfl, ⟨_, rfl⟩, ?_⟩
   · obtain ⟨first, mask, values, rfl, scratch⟩ := older op member
     exact Pending.scratch_blocks fits scratch
   · simp only [push, Pending.writes_deliver]
