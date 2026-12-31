@@ -321,6 +321,21 @@ theorem OpIs.space {env : Env} {G : Graph} {op : SymOp} {pending : Pending}
   | tload => cases global
   | _ => rfl
 
+/-- No operation of a symbolic run loads into LDS, so its stores are known when it is issued. -/
+theorem SymOp.puts_eq (env : Env) (G : Graph) (op : SymOp) (global : Memory) (space : Space) :
+    (op.denote env G).puts global space = (op.denote env G).stores space := by
+  cases op <;> rfl
+
+theorem SymOp.placed_eq (env : Env) (G : Graph) (op : SymOp) (space : Space) :
+    (op.denote env G).placed space = (op.denote env G).stores space := by
+  cases op <;> rfl
+
+/-- An atomic operation stores nothing that a plan has to know. -/
+theorem SymOp.late_stores {env : Env} {G : Graph} {op : SymOp} (late : (op.denote env G).isLate = true)
+    {space : Space} {byte : Nat} : ¬(op.denote env G).StoresAt space byte := by
+  rintro ⟨entry, member, -⟩
+  cases op <;> first | exact absurd member List.not_mem_nil | cases late
+
 theorem OpIs.dest {env : Env} {G : Graph} {op : SymOp} {pending : Pending}
     (h : OpIs env G op pending) : DestIs env G op.dest pending := by
   have lds : op.dest.lds = bif op.isGlobal then .none else .known op := by cases op <;> rfl
@@ -541,7 +556,7 @@ theorem no_store {dests : List Dest} {ops : List Pending} (h : Outstanding env G
 /-- An outstanding LDS operation is one of those that the list keeps, if no older one remains. -/
 theorem lds_known {dests : List Dest} {ops : List Pending} (h : Outstanding env G false dests ops)
     (fresh : dests.any (·.isForgotten) = false)
-    {op : Pending} (member : op ∈ ops) (lds : op.space = .lds) :
+    {op : Pending} (member : op ∈ ops) (lds : op.usesLds = true) :
     ∃ known ∈ dests.filterMap (·.known), (∀ id ∈ known.ids, id < G.size) ∧ known.denote env G = op := by
   obtain ⟨before, after, rfl, all, old, _⟩ := h
   obtain rfl := old rfl
@@ -1075,15 +1090,14 @@ theorem step_sound {env : Env} {code : Code} (of : code.Of program) (memory : en
     have carried : ∀ op ∈ x.carried, P.Carries .none g i x.interval (x.vm ++ x.lgkm) op := by
       intro op member
       obtain ⟨member, lds⟩ := List.mem_filter.mp member
-      have lds : op.space = .lds := of_decide_eq_true lds
       rcases List.mem_append.mp member with member | member
       · rw [h.vm_global op member] at lds; cases lds
       · obtain ⟨early, addressed⟩ := Bool.or_eq_false_iff.mp (unknown.trans valid.1)
         obtain ⟨known, listed, _, rfl⟩ := (early ▸ h.lgkm.mono le).lds_known addressed member lds
         have found := valid.2 known (kept ▸ listed)
         rw [← h.interval] at found
-        exact ⟨found.stores, fun entry read k lt =>
-          (found.reads entry read k lt).imp id fun handed => handed.2.1.elim⟩
+        exact ⟨found.stores, fun entry read inside k lt =>
+          (found.reads entry read inside k lt).imp id fun handed => handed.2.1.elim, found.filled⟩
     refine ⟨_, .carry active fetch concrete carried, ?_, described⟩
     have silent : operations env S.graph (bif ops.isEmpty && !older then []
         else [.unwaited p.pc p.interval older ops]) = [] := by

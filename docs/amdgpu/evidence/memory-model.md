@@ -42,10 +42,21 @@ LLVM 的结论是编译器采用的规则。编译器对两个目标生成相同
 | `s_endpgm` 先等待所有计数器 | `Issue.exit` 要求没有未完成操作 | CDNA3 `S_ENDPGM` | CDNA4 `S_ENDPGM` | 无 |
 | `flat` 操作同时计入两个计数器，只能等待到零 | `Queue.flat`、`Step.completeFlat`、`Wave.waited`，命题见 [MachineFlatSpec.lean](../../../lean/AMDGPU/Semantics/MachineFlatSpec.lean) | CDNA3 10.2 | CDNA4 10.2，[SIInsertWaitcnts.cpp:2863](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIInsertWaitcnts.cpp#L2863-L2876) | 10.2 一致 |
 | 同一 lane 的 scratch 操作按发出顺序生效，读取得到先前尚未完成的写入 | `Pending.spills` 在发出时写入，命题见 [MachineScratchSpec.lean](../../../lean/AMDGPU/Semantics/MachineScratchSpec.lean) | CDNA3 4.4、10.5、10.7，AMDGPUUsage 的 GFX942 内存模型 | CDNA4 4.4、10.5、10.7 | 三节一致。最后一步是假设 11 |
+| 前一次 scratch 读取未完成时，后一次 scratch 读取可以写同一寄存器，最终值取后一次读取 | `Pending.blocks`、`Wave.Blocked`、`Plan.Next.reload`，命题见 [MachineScratchSpec.lean](../../../lean/AMDGPU/Semantics/MachineScratchSpec.lean) 的 `ScratchReloadExpected`、`ScratchOverwriteExpected`、`ScratchReloadLimitsExpected` 和 [ReloadSpec.lean](../../../lean/AMDGPU/Reconstruct/ReloadSpec.lean) | CDNA3 4.4、10.5，[AMDGPUUsage.md:10736](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10736-L10741) | CDNA4 4.4、10.5，[GCNFeatures.td:1417](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/GCNFeatures.td#L1417-L1420)，[SIInsertWaitcnts.cpp:2631](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIInsertWaitcnts.cpp#L2631-L2650) | 无。依据见“同类操作写同一寄存器”一节 |
 
 普通读写的 `SC0`、`SC1`、`NT` 只选择所经的缓存。模型对所有读取都允许陈旧值和未完成写入的值，覆盖每种取值，因此解码器接受这些位但不记录。原子操作的 `sc0` 表示返回旧值。`sc1` 为 0 时作用域为设备，为 1 时为系统，机器对两者都在当前内存上一步完成。`nt` 必须为零。`buffer_inv`、`buffer_wbl2` 解码为只占一个等待状态的指令，证明不能依靠它们排除陈旧值。
 
 机器的队列没有长度上限。硬件计数器满时停止发出指令，这只会减少可能的交错，所以模型包含硬件的行为。
+
+### 同类操作写同一寄存器
+
+两份手册的 4.4 节写道：“Instructions of a given type return in order, but instructions of different types can complete out-of-order.” `VM_CNT` 一条另写明：“Memory reads and writes return in the order they were issued, including mixing reads and writes.” 读取在数据写回 VGPR 后才减计数，所以后发出的读取后写寄存器。10.5 节规定 scratch 只计入 `VM_CNT`。
+
+LLVM 直接依赖这一点。两个目标都从 `FeatureGFX9` 得到 `FeatureVmemWriteVgprInOrder`，其说明为 “VMEM instructions of the same type write VGPR results in order”（[GCNFeatures.td:1417](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/GCNFeatures.td#L1417-L1420)，[GCNFeatures.td:1905](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/GCNFeatures.td#L1905)）。等待指令的插入规则是写后读总要等待，写后写在两者为同一类向量内存指令时不等待（[SIInsertWaitcnts.cpp:2631](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIInsertWaitcnts.cpp#L2631-L2650)）。
+
+规则的范围是两次 scratch 读取。前一次的目的寄存器被其他指令使用时仍判故障，包括全局、缓冲区、LDS 和 `flat` 读取，以及以它为数据的 scratch 写入。先发出的操作在 `LGKM_CNT` 队列或是 `flat` 时也判故障，`ds_bpermute_b32` 属于这种情况。10.2 节说明 `flat` 指令之间可以乱序完成。全局读取与 scratch 读取混合的情况条文也支持，规则没有放宽到这里。
+
+设备用例为 `isa_hardware.py` 的 `scratch_overwrite`、`scratch_overwrite_lanes` 和 `scratch_overwrite_run`。gfx942 上各跑 20 轮，每轮 512 个 lane，结果都与模型一致。gfx950 尚未实测。
 
 ## 差别
 
