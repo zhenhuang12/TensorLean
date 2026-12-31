@@ -8,21 +8,20 @@ how often subterms are shared.
 
 namespace AMDGPU.Symbolic
 
-set_option match.ignoreUnusedAlts true
-
-/-- Whether an operation can round. An instruction operation that is not listed counts as rounding, so
-a new one is treated as inexact until it is added here. -/
+/-- Whether an operation can round. The integer operations `vop1`, `vop2`, `vop3` and
+`sop2` are exact except for the conversion to bf16. -/
 def LaneOp.rounds : LaneOp → Bool
   | .fadd | .fmul | .ffma => true
   | .bin _ | .reverse | .eq | .slt | .nonzero | .select | .wide .. | .carry _ => false
-  | .vop1 .mov | .vop1 .bfrev => false
-  | .vop2 .and | .vop2 .or | .vop2 .lshlrev | .vop2 .lshrrev | .vop2 .addU32 | .vop2 .mulLoU32 => false
-  | .vop3 .addLshl | .vop3 .add3 => false
-  | .sop2 .addI32 | .sop2 .mulI32 | .sop2 .andB32 | .sop2 .lshlB32 | .sop2 .lshrB32 => false
-  | .vop1 _ | .vop2 _ | .vop3 _ | .sop2 _ => true
+  | .neg | .mad _ | .vcmp _ | .scmp _ | .divScaled _ => false
+  | .vop2 .cvtPkBf16 => true
+  | .vop1 _ | .vop2 _ | .vop3 _ | .sop2 _ => false
+  | .fop2 .max | .fop3 .max3 => false
+  | .fop2 _ | .fop3 _ | .approx .. | .divScale _ | .divFmas _ | .divFixup _ => true
 
 def Op.rounds : Op → Bool
   | .lanes op => op.rounds
+  | .mfma .. => true
   | _ => false
 
 namespace Graph

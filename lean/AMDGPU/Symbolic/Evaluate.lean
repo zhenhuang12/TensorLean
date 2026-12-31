@@ -15,16 +15,37 @@ open Lean Elab Term Meta
 deriving instance ToExpr for SSrc
 deriving instance ToExpr for SSrc64
 deriving instance ToExpr for VSrc
+deriving instance ToExpr for FSrc
+deriving instance ToExpr for PkSrc
+deriving instance ToExpr for Cond
+deriving instance ToExpr for AMDGPU.Target
+deriving instance ToExpr for MfmaShape
 deriving instance ToExpr for SOp2
+deriving instance ToExpr for SOp64
+deriving instance ToExpr for SCmp
+deriving instance ToExpr for FOp2
+deriving instance ToExpr for FOp3
+deriving instance ToExpr for VCmp
+deriving instance ToExpr for ApproxOp
 deriving instance ToExpr for VOp1
 deriving instance ToExpr for VOp2
 deriving instance ToExpr for VOp3
 deriving instance ToExpr for PkOp2
 deriving instance ToExpr for Dpp
+
+instance {α β : Type} [ToExpr α] [ToExpr β] : ToExpr (α ⊕ β) where
+  toTypeExpr := mkApp2 (mkConst ``Sum [Level.zero, Level.zero]) (toTypeExpr α) (toTypeExpr β)
+  toExpr
+    | .inl value => mkApp3 (mkConst ``Sum.inl [Level.zero, Level.zero]) (toTypeExpr α)
+      (toTypeExpr β) (toExpr value)
+    | .inr value => mkApp3 (mkConst ``Sum.inr [Level.zero, Level.zero]) (toTypeExpr α)
+      (toTypeExpr β) (toExpr value)
+
 deriving instance ToExpr for Instr
 deriving instance ToExpr for Queue
 deriving instance ToExpr for BinOp
 deriving instance ToExpr for WideOp
+deriving instance ToExpr for MadPart
 deriving instance ToExpr for LaneOp
 deriving instance ToExpr for Op
 deriving instance ToExpr for Node
@@ -37,11 +58,18 @@ deriving instance ToExpr for SymRegs
 deriving instance ToExpr for Address
 deriving instance ToExpr for SymOp
 deriving instance ToExpr for Dest
+deriving instance ToExpr for Check
 deriving instance ToExpr for SymPoint
 deriving instance ToExpr for Event
 
 /-- The type of a value that can be quoted. -/
 def typeOf {α : Type} [ToExpr α] (_ : α) : Expr := toTypeExpr α
+
+/-- Replace numerals by raw literals, which the kernel compares and computes with directly. -/
+def rawNumerals (value : Expr) : Expr :=
+  value.replace fun
+    | .app (.app (.app (.const ``OfNat.ofNat _) (.const ``Nat _)) literal) _ => some literal
+    | _ => none
 
 /-- The value of a successful result. A failure stops the evaluation with its reason. -/
 def getOrThrow {ε α : Type} [Repr ε] : Except ε α → MetaM α
@@ -57,7 +85,7 @@ macro "evaluate_def " name:ident " := " value:term : command => do
         name := (← Lean.getCurrNamespace) ++ $(quote name.getId)
         levelParams := []
         type := typeOf value
-        value := Lean.toExpr value
+        value := rawNumerals (Lean.toExpr value)
         hints := .abbrev
         safety := .safe }
       Lean.addAndCompile (.defnDecl declaration))

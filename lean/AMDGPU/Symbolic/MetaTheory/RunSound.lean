@@ -29,41 +29,11 @@ theorem Steps.append {m n : Nat} {x y z : Point} {first rest : List (Nat × Pend
     obtain ⟨count, steps⟩ := ih h'
     exact ⟨count + 1, by rw [List.append_assoc]; exact .cons next emits steps⟩
 
-/-- An operation with the destination registers of the entry. -/
-theorem Dest.exists_pending (dest : Dest) : ∃ op, DestIs dest op := by
-  obtain ⟨vector, first, count⟩ := dest
-  cases vector
-  · exact ⟨.sload first (List.replicate count 0), by
-      constructor <;> simp [Pending.vregs, Pending.sregs, Dest.registers]⟩
-  · exact ⟨.vload .global first (Vector.replicate 64 false)
-      (List.replicate count (Vector.replicate 64 none)), by
-      constructor <;> simp [Pending.vregs, Pending.sregs, Dest.registers]⟩
-
-theorem Outstanding.exists_ops (older : Bool) (dests : List Dest) :
-    ∃ ops, Outstanding older dests ops := by
-  induction dests using List.reverseRecOn with
-  | nil => exact ⟨[], [], [], rfl, .nil, fun _ => rfl, by simp⟩
-  | append_singleton dests dest ih =>
-    obtain ⟨ops, h⟩ := ih
-    obtain ⟨op, is⟩ := dest.exists_pending
-    exact ⟨_, h.push is⟩
-
-theorem SymPoint.exists_point {p : SymPoint} {env : Env} {r : Regs} (h : p.regs.Describes env r) :
-    ∃ x, p.Describes env x := by
-  obtain ⟨vm, hvm⟩ := Outstanding.exists_ops p.olderVm p.vm
-  obtain ⟨lgkm, hlgkm⟩ := Outstanding.exists_ops p.olderLgkm p.lgkm
-  exact ⟨{ regs := r, pc := p.pc, interval := env.start + p.interval, vm, lgkm
-           finished := p.finished }, h, rfl, rfl, hvm, hlgkm, rfl⟩
-
-theorem Bounded.append {G : Graph} {first rest : List Event} (h : Bounded G first)
-    (h' : Bounded G rest) : Bounded G (first ++ rest) :=
-  fun event member => (List.mem_append.mp member).elim (h event) (h' event)
-
 /-- The graph only grows in a run, and the events of the run are about its last graph. -/
 theorem run_le (access : Access) (i : Fin waves) {env : Env} {code : Code} (of : code.Of program) (memory : env.Matches P g)
-    {stops : List Nat} (steps : Nat) : ∀ {decisions : List Bool} {p last : SymPoint} {x : Point}
+    {stops readbacks : List Nat} (steps : Nat) : ∀ {decisions : List Bool} {p last : SymPoint} {x : Point}
       {events : List Event}, p.Describes env x → p.finished = false →
-      run code stops steps decisions p = .ok (last, events) →
+      run code stops steps decisions p readbacks = .ok (last, events) →
       p.regs.graph.Le last.regs.graph ∧ Bounded last.regs.graph events := by
   induction steps with
   | zero => intro _ _ _ _ _ _ _ ok; cases ok
@@ -80,8 +50,7 @@ theorem run_le (access : Access) (i : Fin waves) {env : Env} {code : Code} (of :
         · cases ok
         · rename_i rest ran
           cases ok
-          obtain ⟨_, described⟩ := one.regs
-          obtain ⟨_, next⟩ := SymPoint.exists_point described
+          obtain ⟨_, next⟩ := one.point
           have all := ih next (Bool.or_eq_false_iff.mp stop).1 ran
           exact ⟨one.le.trans all.1, (one.bounded.mono all.1).append all.2⟩
       · rw [stop, Bool.cond_true] at ok
@@ -91,9 +60,9 @@ theorem run_le (access : Access) (i : Fin waves) {env : Env} {code : Code} (of :
 /-- A successful run whose events hold is a sequence of steps, and its last symbolic point describes
 the point they end in. -/
 theorem run_sound {env : Env} {code : Code} (of : code.Of program) (memory : env.Matches P g)
-    {stops : List Nat} (steps : Nat) : ∀ {decisions : List Bool} {p last : SymPoint} {x : Point}
+    {stops readbacks : List Nat} (steps : Nat) : ∀ {decisions : List Bool} {p last : SymPoint} {x : Point}
       {events : List Event}, p.Describes env x → p.finished = false →
-      run code stops steps decisions p = .ok (last, events) →
+      run code stops steps decisions p readbacks = .ok (last, events) →
       (∀ event ∈ events, event.Holds P access g i env last.regs.graph) →
       ∃ count y, Steps P program access g i count x (operations env last.regs.graph events) y ∧
         last.Describes env y := by
@@ -112,8 +81,7 @@ theorem run_sound {env : Env} {code : Code} (of : code.Of program) (memory : env
         · cases ok
         · rename_i rest ran
           cases ok
-          obtain ⟨_, described⟩ := one.regs
-          obtain ⟨_, any⟩ := SymPoint.exists_point described
+          obtain ⟨_, any⟩ := one.point
           have active := (Bool.or_eq_false_iff.mp stop).1
           have le := (run_le access i of memory steps any active ran).1
           obtain ⟨y, next, emits, here⟩ := one.next fun event member =>
@@ -200,6 +168,7 @@ theorem Outstanding.continues {older older' : Bool} {dests dests' : List Dest} {
 `head` to be proved. -/
 def SymPoint.continuesAt (p head : SymPoint) : Bool :=
   p.pc == head.pc && head.interval == 0 && p.finished == head.finished &&
+    head.stores.isEmpty &&
     continues p.olderVm head.olderVm p.vm head.vm &&
     continues p.olderLgkm head.olderLgkm p.lgkm head.lgkm
 
@@ -225,8 +194,8 @@ theorem trans {p p' p'' : SymPoint} {env env' env'' : Env} {first rest : List (N
   exact ⟨count, z, all, final⟩
 
 theorem of_run {env : Env} {code : Code} (of : code.Of program) (memory : env.Matches P g)
-    {stops : List Nat} {steps : Nat} {decisions : List Bool} {p last : SymPoint}
-    {events : List Event} (ran : run code stops steps decisions p = .ok (last, events))
+    {stops readbacks : List Nat} {steps : Nat} {decisions : List Bool} {p last : SymPoint}
+    {events : List Event} (ran : run code stops steps decisions p readbacks = .ok (last, events))
     (active : p.finished = false)
     (holds : ∀ event ∈ events, event.Holds P access g i env last.regs.graph) :
     Reaches P program access g i p env (operations env last.regs.graph events) last env :=
@@ -238,17 +207,17 @@ theorem restart {p head : SymPoint} {env : Env} (ok : p.continuesAt head = true)
     (known : head.regs.Describes (p.after env) (p.regs.values env)) :
     Reaches P program access g i p env [] head (p.after env) := by
   intro x h
-  simp only [SymPoint.continuesAt, Bool.and_eq_true, beq_iff_eq] at ok
-  obtain ⟨⟨⟨⟨pc, interval⟩, finished⟩, vm⟩, lgkm⟩ := ok
-  refine ⟨0, x, .nil, ?_, h.pc.trans pc, ?_, h.vm.continues vm, h.lgkm.continues lgkm,
-    h.finished.trans finished⟩
+  simp only [SymPoint.continuesAt, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at ok
+  obtain ⟨⟨⟨⟨⟨pc, interval⟩, finished⟩, stores⟩, vm⟩, lgkm⟩ := ok
+  refine ⟨0, x, .nil, ?_, h.pc.trans pc, ?_, h.vm.continues vm, h.lgkm.continues lgkm, h.vm_global,
+    h.finished.trans finished, by simp [stores]⟩
   · rw [h.regs.eq_values]; exact known
   · rw [h.interval, interval]; rfl
 
 /-- A run that ends where another one can start. -/
 theorem segment {env : Env} {code : Code} (of : code.Of program) (memory : env.Matches P g)
-    {stops : List Nat} {steps : Nat} {decisions : List Bool} {p last head : SymPoint}
-    {events : List Event} (ran : run code stops steps decisions p = .ok (last, events))
+    {stops readbacks : List Nat} {steps : Nat} {decisions : List Bool} {p last head : SymPoint}
+    {events : List Event} (ran : run code stops steps decisions p readbacks = .ok (last, events))
     (active : p.finished = false)
     (holds : ∀ event ∈ events, event.Holds P access g i env last.regs.graph)
     (ok : last.continuesAt head = true)
@@ -260,7 +229,7 @@ theorem segment {env : Env} {code : Code} (of : code.Of program) (memory : env.M
 end Reaches
 
 theorem Env.Matches.after {env : Env} {P : Plan Group waves} {g : Group} (h : env.Matches P g)
-    (p : SymPoint) : (p.after env).Matches P g := ⟨h.global, h.lds⟩
+    (p : SymPoint) : (p.after env).Matches P g := ⟨h.global, h.final, h.lds⟩
 
 /-- Registers that hold the known words are described by the launch registers. -/
 theorem launch_describes {env : Env} (known : List (SReg × Word))

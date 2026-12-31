@@ -70,11 +70,19 @@ theorem constantRight_sound : Rule.Sound constantRight := by
           · exact BitVec.mul_comm _ _
           · exact BitVec.and_comm _ _
           · exact BitVec.or_comm _ _
+          · exact BitVec.xor_comm _ _
           · simp only [LaneOp.eval, Bool.beq_comm]
           · cases ok
         exact comm
       · cases found
   · cases found
+
+theorem sub_eq_add (x : Word) (c : Nat) :
+    x - BitVec.ofNat 32 c = x + BitVec.ofNat 32 (2 ^ 32 - c % 2 ^ 32) := by
+  apply BitVec.eq_of_toNat_eq
+  have := x.isLt
+  simp only [BitVec.toNat_sub, BitVec.toNat_add, BitVec.toNat_ofNat]
+  omega
 
 theorem identities_sound : Rule.Sound identities := by
   intro env G value op args result h found
@@ -88,8 +96,15 @@ theorem identities_sound : Rule.Sound identities := by
       have ones (x : Word) : x &&& BitVec.ofNat 32 0xffffffff = x := by
         have : BitVec.ofNat 32 0xffffffff = BitVec.allOnes 32 := by decide
         rw [this, BitVec.and_allOnes]
-      cases op <;> simp only [Bool.cond_eq_ite, beq_iff] at found <;> split at found
+      by_cases difference : op = .sub
+      · subst difference
+        cases found
+        funext lane
+        simp only [eval_bin, eval_ref, eval_lit, Op.eval, LaneOp.eval, BinOp.eval, List.map, hb,
+          sub_eq_add]
+      cases op <;> simp only [Bool.cond_eq_ite, beq_iff] at found <;> (try split at found)
       all_goals first
+        | (exact absurd rfl difference)
         | (cases found; done)
         | (rename_i c0; subst c0; cases found; funext lane
            simp [Op.eval, LaneOp.eval, BinOp.eval, hb, ones])
@@ -392,7 +407,10 @@ theorem splitWide_sound : Rule.Sound splitWide := by
 theorem wordRules_sound (op : LaneOp) : ∀ rule ∈ wordRules op, rule.Sound := by
   intro rule member
   unfold wordRules at member
-  split at member <;> simp only [List.mem_cons, List.not_mem_nil, or_false] at member <;>
+  simp only [Bool.cond_eq_ite] at member
+  repeat' split at member
+  all_goals simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+  all_goals
     rcases member with rfl | rfl | rfl | rfl | rfl <;>
     first
       | exact foldConstants_sound | exact constantRight_sound | exact identities_sound

@@ -94,6 +94,10 @@ theorem width_sound (h : G.Consistent env value) (lane : Fin 64) : ∀ depth id,
                 Nat.shiftRight_eq_div_pow, Nat.div_lt_iff_lt_mul (Nat.two_pow_pos _), ← Nat.pow_add]
               exact ha.trans_le (Nat.pow_le_pow_right (by omega) (by omega))
           · exact full
+        · rw [BitVec.toNat_xor]
+          exact Nat.xor_lt_two_pow (lt_two_pow_max (.inl ha)) (lt_two_pow_max (.inr hb))
+        · exact full
+        · exact full
       · rename_i c a b
         simp only [List.map, LaneOp.eval]
         split
@@ -205,6 +209,17 @@ theorem lowZeros_sound (h : G.Consistent env value) (lane : Fin 64) : ∀ depth 
               rw [Nat.pow_add]
               exact Nat.mul_dvd_mul_right ha _
           · simp
+        · simp
+        · refine ⟨minLe, ?_⟩
+          rw [BitVec.toNat_xor, dvd_iff_testBit]
+          intro i lt
+          rw [Nat.testBit_xor, dvd_iff_testBit.mp (dvd_min_left ha) i lt,
+            dvd_iff_testBit.mp (dvd_min_right hb) i lt, Bool.false_xor]
+        · refine ⟨minLe, ?_⟩
+          rw [BitVec.toNat_sub]
+          refine dvd_mod_word minLe (Nat.dvd_add (Nat.dvd_sub ?_ (dvd_min_right hb))
+            (dvd_min_left ha))
+          exact Nat.pow_dvd_pow 2 minLe
         · simp
       · rename_i c a b
         refine ⟨(Nat.min_le_left _ _).trans (ih a).1, ?_⟩
@@ -329,6 +344,19 @@ theorem lowBits_sound : Rule.Sound lowBits := by
       · rw [BitVec.or_comm, BitVec.add_comm]
         exact (or_eq_add (width_sound h lane _ b)
           (dvd_of_le ok (lowZeros_sound h lane analysisDepth a).2)).symm
+    · cases found
+  · rename_i a b
+    simp only [Bool.cond_eq_ite, Nat.ble_eq] at found
+    split at found
+    · rename_i small
+      cases found
+      funext lane
+      have small : (value a lane).toNat < 2 ^ 31 :=
+        (width_sound h lane _ a).trans_le (Nat.pow_le_pow_right (by omega) small)
+      simp only [eval_bin, eval_ref, Op.eval, List.map, LaneOp.eval, BinOp.eval]
+      refine (BitVec.sshiftRight_eq_of_msb_false ?_).symm
+      rw [BitVec.msb_eq_decide, decide_eq_false_iff_not]
+      omega
     · cases found
   · cases found
 

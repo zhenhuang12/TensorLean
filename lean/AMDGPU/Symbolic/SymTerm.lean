@@ -18,15 +18,19 @@ abbrev LaneWord := Fin 64 → Word
 def flag (value : Bool) : Word := if value then 1 else 0
 
 /-- Word operations that the scalar and the vector unit share. Shifts use five bits. -/
-inductive BinOp | add | mul | and | or | shl | shr
+inductive BinOp | add | mul | and | or | shl | shr | xor | sub | sar
   deriving DecidableEq, Repr
 
 /-- Operations on 64-bit pairs. Shifts use six bits. -/
 inductive WideOp | add | shl | shr
   deriving DecidableEq, Repr
 
-/-- Operations that act on each lane alone. The last five are instruction operations without a
-form of their own here. -/
+/-- The parts of `a * b + c`, computed with 65 bits. -/
+inductive MadPart | low | high | carry
+  deriving DecidableEq, Repr
+
+/-- Operations that act on each lane alone. From `vop1` on they are instruction operations without
+a form of their own here. -/
 inductive LaneOp where
   | bin (op : BinOp)
   | reverse
@@ -41,12 +45,28 @@ inductive LaneOp where
   /-- One half of a 64-bit operation. The operands are the low and high halves of both sides. -/
   | wide (op : WideOp) (high : Bool)
   | fadd | fmul | ffma
+  /-- The operand with its sign bit flipped. -/
+  | neg
+  /-- The last operand is the 64-bit addend, given by its halves. -/
+  | mad (part : MadPart)
   | vop1 (op : VOp1)
   | vop2 (op : VOp2)
   | vop3 (op : VOp3)
   | sop2 (op : SOp2)
   /-- `SCC` after a scalar operation, from its operands and the old `SCC`. -/
   | carry (op : SOp2)
+  | fop2 (op : FOp2)
+  | fop3 (op : FOp3)
+  /-- 1 where the comparison holds. -/
+  | vcmp (op : VCmp)
+  | scmp (op : SCmp)
+  | approx (target : AMDGPU.Target) (op : ApproxOp)
+  | divScale (target : AMDGPU.Target)
+  /-- 1 where `divScale` sets its mask. -/
+  | divScaled (target : AMDGPU.Target)
+  /-- The first operand is the lane's bit of `VCC`. -/
+  | divFmas (target : AMDGPU.Target)
+  | divFixup (target : AMDGPU.Target)
   deriving DecidableEq, Repr
 
 inductive Op where
@@ -74,12 +94,25 @@ inductive Op where
   /-- The operand in the first lane of the mask, or in lane 0 for an empty mask. -/
   | firstLane
   | atLane (lane : Fin 64)
-  /-- A global word at a 64-bit base, given by its halves, plus an offset and `delta`. -/
-  | readGlobal (delta : Nat)
+  /-- The second operand in the lane that the low six bits of the first one name. -/
+  | pickLane
+  /-- The operand in the lane 32 further on. -/
+  | swapHalves
+  /-- The last operand in the lane whose number is a quarter of the third operand plus `delta`, or 0
+  where the mask disables that lane. -/
+  | fetch (delta : Nat)
+  /-- Register `reg` of a matrix product. The operands are the registers of `A`, those of `B` and
+  the addend of this register. -/
+  | mfma (target : AMDGPU.Target) (shape : MfmaShape) (reg : Nat)
+  /-- A global word at a 64-bit base, given by its halves, plus an offset and `delta`.
+  `final` reads the memory after the program. -/
+  | readGlobal (final : Bool) (delta : Nat)
   /-- `readGlobal` for an offset below the last operand, else 0. -/
-  | readBuffer (delta : Nat)
+  | readBuffer (final : Bool) (delta : Nat)
   /-- An LDS word in a barrier interval, counted from the start of the symbolic run. -/
   | readLds (interval delta : Nat)
+  /-- One register of a transposed LDS load. -/
+  | readTransposed (target : AMDGPU.Target) (interval delta : Nat) (upper : Bool)
   deriving DecidableEq, Repr
 
 structure Node where
@@ -93,6 +126,8 @@ structure Env where
   param : Nat → Word
   laneParam : Nat → LaneWord
   global : Memory
+  /-- Global memory after the program. -/
+  final : Memory
   lds : Nat → Memory
   /-- The barrier interval in which the symbolic run starts. -/
   start : Nat
@@ -104,6 +139,9 @@ def BinOp.eval : BinOp → Word → Word → Word
   | .or, a, b => a ||| b
   | .shl, a, b => a <<< (b.toNat % 32)
   | .shr, a, b => a >>> (b.toNat % 32)
+  | .xor, a, b => a ^^^ b
+  | .sub, a, b => a - b
+  | .sar, a, b => a.sshiftRight (b.toNat % 32)
 
 def WideOp.eval : WideOp → BitVec 64 → BitVec 64 → BitVec 64
   | .add, a, b => a + b
@@ -115,6 +153,13 @@ def pair (low high : Word) : BitVec 64 := high ++ low
 
 def half (high : Bool) (value : BitVec 64) : Word :=
   value.extractLsb' (if high then 32 else 0) 32
+
+def MadPart.eval (part : MadPart) (a b c0 c1 : Word) : Word :=
+  let sum : BitVec 65 := a.setWidth 65 * b.setWidth 65 + (c1 ++ c0).setWidth 65
+  match part with
+  | .low => sum.extractLsb' 0 32
+  | .high => sum.extractLsb' 32 32
+  | .carry => flag sum.msb
 
 /-- An operation applied to the wrong number of operands gives 0. The step never builds one. -/
 def LaneOp.eval : LaneOp → List Word → Word
@@ -128,11 +173,22 @@ def LaneOp.eval : LaneOp → List Word → Word
   | .fadd, [a, b] => F32.add a b
   | .fmul, [a, b] => F32.mul a b
   | .ffma, [a, b, c] => F32.fma a b c
+  | .neg, [a] => F32.negate a
+  | .mad part, [a, b, c0, c1] => part.eval a b c0 c1
   | .vop1 op, [a] => op.eval a
   | .vop2 op, [a, b] => op.eval a b
   | .vop3 op, [a, b, c] => op.eval a b c
   | .sop2 op, [a, b] => op.eval a b
   | .carry op, [a, b, c] => flag (op.carry a b (c != 0))
+  | .fop2 op, [a, b] => op.eval a b
+  | .fop3 op, [a, b, c] => op.eval a b c
+  | .vcmp op, [a, b] => flag (op.eval a b)
+  | .scmp op, [a, b] => flag (op.eval a b)
+  | .approx target op, [a] => op.eval target a
+  | .divScale target, [a, b, c] => (F32.divScale target a b c).1
+  | .divScaled target, [a, b, c] => flag (F32.divScale target a b c).2
+  | .divFmas target, [s, a, b, c] => F32.divFmas target (s != 0) a b c
+  | .divFixup target, [a, b, c] => F32.divFixup target a b c
   | _, _ => 0
 
 def maskOf (low high : Word) : Lanes Bool :=
@@ -140,6 +196,22 @@ def maskOf (low high : Word) : Lanes Bool :=
 
 def firstActive (mask : Lanes Bool) : Fin 64 :=
   ((List.finRange 64).find? fun lane => mask[lane]).getD 0
+
+/-- Operand `index` as a register, or zeros where there is none. -/
+def operand (args : List LaneWord) (index : Nat) : Lanes Word :=
+  match args[index]? with
+  | some value => Vector.ofFn value
+  | none => Vector.replicate 64 0
+
+def mfmaValue (target : AMDGPU.Target) (shape : MfmaShape) (reg : Nat) (args : List LaneWord) :
+    Lanes Word :=
+  let factor (first index : Nat) : Lanes Word :=
+    if index < shape.inputRegs then operand args (first + index) else Vector.replicate 64 0
+  shape.result (device target).dot (factor 0) (factor shape.inputRegs)
+    (fun _ => operand args (2 * shape.inputRegs)) reg
+
+/-- Global memory before or after the program. -/
+def Env.globalAt (env : Env) (final : Bool) : Memory := if final then env.final else env.global
 
 def Op.eval (env : Env) : Op → List LaneWord → LaneWord
   | .const value, [] => fun _ => BitVec.ofNat 32 value
@@ -157,14 +229,23 @@ def Op.eval (env : Env) : Op → List LaneWord → LaneWord
   | .permute select, [a] => fun lane => a (select.source lane)
   | .firstLane, [low, high, a] => fun lane => a (firstActive (maskOf (low lane) (high lane)))
   | .atLane k, [a] => fun _ => a k
-  | .readGlobal delta, [low, high, offset] => fun lane =>
-    env.global.read ((pair (low lane) (high lane)).toNat + (offset lane).toNat + delta)
-  | .readBuffer delta, [low, high, offset, records] => fun lane =>
+  | .pickLane, [index, a] => fun lane => a (Fin.ofNat 64 (index lane).toNat)
+  | .swapHalves, [a] => fun lane => a (Fin.ofNat 64 (lane.val + 32))
+  | .fetch delta, [low, high, address, a] => fun lane =>
+    let source := Fin.ofNat 64 (((address lane).toNat + delta) / 4)
+    if (maskOf (low lane) (high lane))[source] then a source else 0
+  | .mfma target shape reg, args => fun lane => (mfmaValue target shape reg args)[lane]
+  | .readGlobal final delta, [low, high, offset] => fun lane =>
+    (env.globalAt final).read ((pair (low lane) (high lane)).toNat + (offset lane).toNat + delta)
+  | .readBuffer final delta, [low, high, offset, records] => fun lane =>
     if (offset lane).toNat + delta < (records lane).toNat then
-      env.global.read ((pair (low lane) (high lane)).toNat + (offset lane).toNat + delta)
+      (env.globalAt final).read ((pair (low lane) (high lane)).toNat + (offset lane).toNat + delta)
     else 0
   | .readLds interval delta, [offset] => fun lane =>
     (env.lds (env.start + interval)).read ((offset lane).toNat + delta)
+  | .readTransposed target interval delta upper, [offset] => fun lane =>
+    (Pending.transposed (env.lds (env.start + interval))
+      (Vector.ofFn fun lane => (offset lane).toNat + delta) (device target).transpose16 upper)[lane]
   | _, _ => fun _ => 0
 
 /-- A term as a tree. `ref` is a node of a graph. -/

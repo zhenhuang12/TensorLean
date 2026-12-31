@@ -313,13 +313,13 @@ def Term.subst (replace : Op → Option Term) : Term → Term
 memory, gives a term the value of the substituted one. -/
 theorem Term.eval_subst {env env' : Env} {value : Id → LaneWord} {replace : Op → Option Term}
     (symbols : ∀ op, ((replace op).getD (.app0 op)).eval env value = op.eval env' [])
-    (global : env'.global = env.global) (lds : env'.lds = env.lds) (start : env'.start = env.start) :
+    (global : env'.global = env.global) (final : env'.final = env.final) (lds : env'.lds = env.lds) (start : env'.start = env.start) :
     ∀ term : Term, (term.subst replace).eval env value = term.eval env' value := by
   have same : ∀ (op : Op) (a : LaneWord) (rest : List LaneWord),
       op.eval env (a :: rest) = op.eval env' (a :: rest) := by
     intro op a rest
     unfold Op.eval
-    split <;> simp_all
+    split <;> simp_all [Env.globalAt]
   intro term
   induction term with
   | ref id => rfl

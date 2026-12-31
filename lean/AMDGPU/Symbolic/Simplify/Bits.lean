@@ -1,8 +1,9 @@
 import AMDGPU.Symbolic.Simplify.Engine
 
 /-!
-Rules that need the range of a term or its low zero bits. A disjoint `or` becomes a sum, and a mask
-or a shift that has no effect or leaves nothing is removed.
+Rules that need the range of a term or its low zero bits. A disjoint `or` becomes a sum, a
+signed shift of a value that is not negative an unsigned one, and a mask or a shift that has no effect
+or leaves nothing is removed.
 -/
 
 namespace AMDGPU.Symbolic.Simplify
@@ -25,7 +26,7 @@ def width (G : Graph) : (depth : Nat) → Id → Nat
       | .bin op, [a, b] =>
         match op with
         | .and => Nat.min (width G depth a) (width G depth b)
-        | .or => Nat.max (width G depth a) (width G depth b)
+        | .or | .xor => Nat.max (width G depth a) (width G depth b)
         | .add => Nat.min 32 (Nat.max (width G depth a) (width G depth b) + 1)
         | .mul => Nat.min 32 (width G depth a + width G depth b)
         | .shl =>
@@ -36,8 +37,9 @@ def width (G : Graph) : (depth : Nat) → Id → Nat
           match G.const? b with
           | some c => bif c.blt 32 then width G depth a - c else 32
           | none => 32
+        | .sub | .sar => 32
       | .select, [_, a, b] => Nat.max (width G depth a) (width G depth b)
-      | .eq, _ | .slt, _ | .nonzero, _ | .carry _, _ => 1
+      | .eq, _ | .slt, _ | .nonzero, _ | .carry _, _ | .scmp _, _ | .vcmp _, _ => 1
       | _, _ => 32
     | _ => 32
 
@@ -57,13 +59,13 @@ def lowZeros (G : Graph) : (depth : Nat) → Id → Nat
       | .bin op, [a, b] =>
         match op with
         | .and => Nat.max (lowZeros G depth a) (lowZeros G depth b)
-        | .or | .add => Nat.min (lowZeros G depth a) (lowZeros G depth b)
+        | .or | .xor | .add | .sub => Nat.min (lowZeros G depth a) (lowZeros G depth b)
         | .mul => Nat.min 32 (lowZeros G depth a + lowZeros G depth b)
         | .shl =>
           match G.const? b with
           | some c => bif c.blt 32 then Nat.min 32 (lowZeros G depth a + c) else 0
           | none => 0
-        | .shr => 0
+        | .shr | .sar => 0
       | .select, [_, a, b] => Nat.min (lowZeros G depth a) (lowZeros G depth b)
       | _, _ => 0
     | _ => 0
@@ -102,6 +104,8 @@ def lowBits : Rule
       (width G analysisDepth b).ble (lowZeros G analysisDepth a) then
       some (bin .add (.ref a) (.ref b))
     else none
+  | G, .lanes (.bin .sar), [a, b] =>
+    bif (width G analysisDepth a).ble 31 then some (bin .shr (.ref a) (.ref b)) else none
   | _, _, _ => none
 
 def bitRules : List Rule := [lowBits]

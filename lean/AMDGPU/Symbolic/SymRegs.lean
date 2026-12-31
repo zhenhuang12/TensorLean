@@ -7,8 +7,9 @@ import AMDGPU.Symbolic.Simplify.Lanes
 Symbolic registers and the symbolic effect of one instruction.
 
 To add an instruction, give its case in `effect` and its case in `MetaTheory.StepSound.effect_sound`.
-A new operation of an existing instruction shape needs neither: `vop1`, `vop2`, `vop3` and `sop2`
-fall back to a term that applies the operation of the semantics.
+A new operation of an existing instruction shape needs neither: `vop1`, `vop2`, `vop3`, `sop2`,
+`fop2`, `fop3`, `vcmp`, `scmp` and `approx` fall back to a term that applies the operation of the
+semantics.
 -/
 
 namespace AMDGPU.Symbolic
@@ -25,7 +26,7 @@ structure SymRegs where
 def rules : Op → List Rule
   | .lanes (.bin op) => Simplify.wordRules (.bin op) ++ Simplify.bitRules
   | .lanes op => Simplify.wordRules op
-  | .laneBit | .dpp _ | .permute _ | .firstLane | .atLane _ => Simplify.laneRules
+  | .laneBit | .dpp _ | .permute _ | .firstLane | .atLane _ | .pickLane => Simplify.laneRules
   | _ => []
 
 /-- How many rewrites may follow from adding one node. -/
@@ -105,34 +106,53 @@ inductive Write where
   | scc (value : Id)
   deriving DecidableEq, Repr
 
-/-- The byte address of a word in each lane. -/
+/-- The address of a memory operation in each lane, without the constant offset of each word. -/
 inductive Address where
-  | lds (offset : Id) (delta : Nat)
-  | global (low high offset : Id) (delta : Nat)
+  | lds (offset : Id)
+  | global (low high offset : Id)
   /-- An address in a raw buffer. It is missing where the offset is not below `records`. -/
-  | buffer (low high offset records : Id) (delta : Nat)
+  | buffer (low high offset records : Id)
   deriving DecidableEq, Repr
 
-/-- A symbolic memory operation. Word `k` is `4 * k` bytes after the address. -/
+/-- A symbolic memory operation. `low` and `high` are the halves of the lane mask, and each word is a
+number of bytes after the address. -/
 inductive SymOp where
   | sload (dst : SReg) (low high : Id) (delta count : Nat)
-  | vload (dst : VReg) (low high : Id) (address : Address) (count : Nat)
-  | store (low high : Id) (address : Address) (data : List Id)
+  | vload (dst : VReg) (low high : Id) (address : Address) (deltas : List Nat)
+  | store (low high : Id) (address : Address) (data : List (Nat × Id))
+  /-- Store one half of a register to LDS. The lanes together write whole words. -/
+  | storeHalf (low high offset data : Id) (upper : Bool) (delta : Nat)
+  /-- `DS_READ_B64_TR_B16` -/
+  | tload (target : AMDGPU.Target) (dst : VReg) (offset : Id) (delta : Nat)
+  /-- Values that are known when the operation is issued. -/
+  | deliver (dst : VReg) (low high : Id) (values : List Id)
   deriving DecidableEq, Repr
 
-inductive Target where
+inductive Jump where
   | pc (next : Nat)
   /-- Continue at `yes` where the condition is not 0. -/
   | branch (condition : Id) (yes no : Nat)
   deriving DecidableEq, Repr
 
+/-- What an instruction needs so that it does not fault. -/
+inductive Check where
+  /-- These are the second and fourth words of a raw buffer resource. -/
+  | raw (word1 word3 : Id)
+  /-- Every lane is active. -/
+  | full (low high : Id)
+  /-- The address is a multiple of `align` in the active lanes. -/
+  | aligned (low high offset : Id) (delta align : Nat)
+  /-- The lanes of this `storeHalf` write both halves of every word exactly once. -/
+  | paired (low high offset data : Id) (upper : Bool) (delta : Nat)
+  deriving DecidableEq, Repr
+
 inductive SymEffect where
-  | regs (writes : List Write) (target : Target)
-  /-- With `resource`, the operation needs a raw buffer whose second and fourth words these are. -/
-  | memory (queue : Queue) (op : SymOp) (resource : Option (Id × Id))
-  | wait (vm : Option Nat) (lgkm : Bool)
+  | regs (writes : List Write) (target : Jump) (checks : List Check := [])
+  | memory (queue : Queue) (op : SymOp) (checks : List Check := [])
+  | wait (vm lgkm : Option Nat)
   | barrier
   | exit
+  /-- The instruction faults whatever the registers hold. -/
   | unsupported
   deriving DecidableEq, Repr
 
@@ -145,38 +165,98 @@ def vop1Node (op : VOp1) (a : Id) : SymM Id :=
   | .bfrev => node (.lanes .reverse) [a]
   | op => node (.lanes (.vop1 op)) [a]
 
+def binNode (op : BinOp) (a b : Id) : SymM Id := node (.lanes (.bin op)) [a, b]
+
 def vop2Node (op : VOp2) (a b : Id) : SymM Id :=
   match op with
-  | .and => node (.lanes (.bin .and)) [a, b]
-  | .or => node (.lanes (.bin .or)) [a, b]
-  | .lshlrev => node (.lanes (.bin .shl)) [b, a]
-  | .lshrrev => node (.lanes (.bin .shr)) [b, a]
-  | .addU32 => node (.lanes (.bin .add)) [a, b]
-  | .mulLoU32 => node (.lanes (.bin .mul)) [a, b]
+  | .and => binNode .and a b
+  | .or => binNode .or a b
+  | .xor => binNode .xor a b
+  | .lshlrev => binNode .shl b a
+  | .lshrrev => binNode .shr b a
+  | .addU32 => binNode .add a b
+  | .mulLoU32 => binNode .mul a b
+  | .mulU24 => do
+    let low24 ← lit 0xffffff
+    binNode .mul (← binNode .and a low24) (← binNode .and b low24)
+  | .andWord1 => do binNode .and (← binNode .shr a (← lit 16)) b
   | op => node (.lanes (.vop2 op)) [a, b]
 
 def vop3Node (op : VOp3) (a b c : Id) : SymM Id :=
   match op with
-  | .addLshl => do node (.lanes (.bin .shl)) [← node (.lanes (.bin .add)) [a, b], c]
-  | .add3 => do node (.lanes (.bin .add)) [← node (.lanes (.bin .add)) [a, b], c]
+  | .addLshl => do binNode .shl (← binNode .add a b) c
+  | .add3 => do binNode .add (← binNode .add a b) c
+  | .xad => do binNode .add (← binNode .xor a b) c
+  | .lshlAdd => do binNode .add (← binNode .shl a b) c
+  | .lshlOr => do binNode .or (← binNode .shl a b) c
+  | .andOr => do binNode .or (← binNode .and a b) c
+  | .or3 => do binNode .or (← binNode .or a b) c
   | op => node (.lanes (.vop3 op)) [a, b, c]
 
 def sop2Node (op : SOp2) (a b : Id) : SymM Id :=
   match op with
-  | .addI32 => node (.lanes (.bin .add)) [a, b]
-  | .mulI32 => node (.lanes (.bin .mul)) [a, b]
-  | .andB32 => node (.lanes (.bin .and)) [a, b]
-  | .lshlB32 => node (.lanes (.bin .shl)) [a, b]
-  | .lshrB32 => node (.lanes (.bin .shr)) [a, b]
+  | .addI32 => binNode .add a b
+  | .subI32 => binNode .sub a b
+  | .mulI32 => binNode .mul a b
+  | .andB32 => binNode .and a b
+  | .lshlB32 => binNode .shl a b
+  | .lshrB32 => binNode .shr a b
+  | .ashrI32 => binNode .sar a b
   | op => node (.lanes (.sop2 op)) [a, b]
+
+def fop2Op : FOp2 → LaneOp
+  | .add => .fadd
+  | .mul => .fmul
+  | op => .fop2 op
+
+def fop3Op : FOp3 → LaneOp
+  | .fma => .ffma
+  | op => .fop3 op
 
 def pk2Op : PkOp2 → LaneOp
   | .add => .fadd
   | .mul => .fmul
 
+def fsrc (operand : FSrc) : SymM Id := do
+  let value ← vsrc operand.source
+  bif operand.negative then node (.lanes .neg) [value] else pure value
+
+/-- Run a computation for each entry of a list. -/
+def each {α β : Type} (compute : α → SymM β) : List α → SymM (List β)
+  | [] => pure []
+  | entry :: rest => do
+    let first ← compute entry
+    let others ← each compute rest
+    pure (first :: others)
+
 /-- Write a condition that holds in each lane as a 64-bit mask. -/
 def writeMask (dst : SReg) (condition : Id) : SymM (List Write) := do
   return [.s dst (← node (.mask false) [condition]), .s (dst + 1) (← node (.mask true) [condition])]
+
+/-- `writeMask` for a condition that only counts in active lanes. -/
+def writeActiveMask (dst : SReg) (mask condition : Id) : SymM (List Write) := do
+  let disabled ← lit 0
+  writeMask dst (← node (.lanes .select) [mask, condition, disabled])
+
+/-- Whether a 64-bit value is not 0. -/
+def nonzero64 (low high : Id) : SymM Id := do
+  node (.lanes .nonzero) [← binNode .or low high]
+
+/-- The address in a raw buffer, and the check of its resource. -/
+def bufferAddress (addr : VReg) (resource : SReg) : SymM (Address × Check) := do
+  let word0 ← readS resource
+  let word1 ← readS (resource + 1)
+  let records ← readS (resource + 2)
+  let word3 ← readS (resource + 3)
+  let addr ← readV addr
+  let low16 ← lit 0xffff
+  let high ← node (.lanes (.bin .and)) [word1, low16]
+  return (.buffer word0 high addr records, .raw word1 word3)
+
+/-- The check of an operation whose first word must be aligned. -/
+def alignment (low high offset : Id) (align : Nat) : List Nat → List Check
+  | [] => []
+  | delta :: _ => [.aligned low high offset delta align]
 
 /-- What an instruction does, with the operands it reads as terms. -/
 def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
@@ -185,7 +265,17 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
   | .branch offset => return .regs [] (.pc (next + offset).toNat)
   | .endpgm => return .exit
   | .barrier => return .barrier
-  | .waitcnt vm lgkm => return .wait vm lgkm
+  | .waitcnt vm lgkm => return .wait vm (if lgkm then some 0 else none)
+  | .waitLgkm count => return .wait none (some count)
+  | .cbranch cond offset => do
+    let target := (next + offset).toNat
+    match cond with
+    | .scc0 => return .regs [] (.branch (← readScc) next target)
+    | .scc1 => return .regs [] (.branch (← readScc) target next)
+    | .vccz => return .regs [] (.branch (← anyBit vccReg) next target)
+    | .vccnz => return .regs [] (.branch (← anyBit vccReg) target next)
+    | .execz => return .regs [] (.branch (← anyBit execReg) next target)
+    | .execnz => return .regs [] (.branch (← anyBit execReg) target next)
   | .smov dst src => do return .regs [.s dst (← ssrc src)] (.pc next)
   | .smov64 dst src => do
     let (low, high) ← ssrc64 src
@@ -200,10 +290,16 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
   | .sand64 dst a b => do
     let (a0, a1) ← ssrc64 a
     let (b0, b1) ← ssrc64 b
-    let low ← node (.lanes (.bin .and)) [a0, b0]
-    let high ← node (.lanes (.bin .and)) [a1, b1]
-    let either ← node (.lanes (.bin .or)) [low, high]
-    let scc ← node (.lanes .nonzero) [either]
+    let low ← binNode .and a0 b0
+    let high ← binNode .and a1 b1
+    let scc ← nonzero64 low high
+    return .regs [.s dst low, .s (dst + 1) high, .scc scc] (.pc next)
+  | .sop64 op dst a b => do
+    let (a0, a1) ← ssrc64 a
+    let (b0, b1) ← ssrc64 b
+    let low ← sop64Half op a0 b0
+    let high ← sop64Half op a1 b1
+    let scc ← nonzero64 low high
     return .regs [.s dst low, .s (dst + 1) high, .scc scc] (.pc next)
   | .scselect64 dst a b => do
     let scc ← readScc
@@ -212,18 +308,38 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     let low ← node (.lanes .select) [scc, a0, b0]
     let high ← node (.lanes .select) [scc, a1, b1]
     return .regs [.s dst low, .s (dst + 1) high] (.pc next)
+  | .scselect32 dst a b => do
+    let scc ← readScc
+    let a ← ssrc a
+    let b ← ssrc b
+    return .regs [.s dst (← node (.lanes .select) [scc, a, b])] (.pc next)
   | .scmpEqU32 a b => do
     let a ← ssrc a
     let b ← ssrc b
     return .regs [.scc (← node (.lanes .eq) [a, b])] (.pc next)
+  | .scmp op a b => do
+    let a ← ssrc a
+    let b ← ssrc b
+    return .regs [.scc (← node (.lanes (.scmp op)) [a, b])] (.pc next)
   | .sload count dst base offset => do
     let low ← readS base
     let high ← readS (base + 1)
-    return .memory .lgkm (.sload dst low high offset count) none
+    return .memory .lgkm (.sload dst low high offset count)
   | .readfirstlane dst src => do
     let (low, high) ← execMask
     let src ← readV src
     return .regs [.s dst (← node .firstLane [low, high, src])] (.pc next)
+  | .readlane dst src lane => do
+    let src ← readV src
+    let index ← ssrc lane
+    return .regs [.s dst (← node .pickLane [index, src])] (.pc next)
+  | .writelane dst src lane => do
+    let src ← ssrc src
+    let index ← ssrc lane
+    let low6 ← lit 63
+    let index ← binNode .and index low6
+    let here ← node .lane []
+    return .regs [.v dst (← node (.lanes .eq) [here, index]) src] (.pc next)
   | .vop1 op dst a => do
     let mask ← active
     let a ← vsrc a
@@ -239,14 +355,68 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     let b ← vsrc b
     let c ← vsrc c
     return .regs [.v dst mask (← vop3Node op a b c)] (.pc next)
+  | .fop2 op dst a b => do
+    let mask ← active
+    let a ← fsrc a
+    let b ← fsrc b
+    return .regs [.v dst mask (← node (.lanes (fop2Op op)) [a, b])] (.pc next)
+  | .fop3 op dst a b c => do
+    let mask ← active
+    let a ← fsrc a
+    let b ← fsrc b
+    let c ← fsrc c
+    return .regs [.v dst mask (← node (.lanes (fop3Op op)) [a, b, c])] (.pc next)
+  | .approx target op dst a => do
+    let mask ← active
+    let a ← vsrc a
+    return .regs [.v dst mask (← node (.lanes (.approx target op)) [a])] (.pc next)
+  | .divScale target dst mask value denominator numerator => do
+    let enabled ← active
+    let value ← vsrc value
+    let denominator ← vsrc denominator
+    let numerator ← vsrc numerator
+    let scaled ← node (.lanes (.divScale target)) [value, denominator, numerator]
+    let changed ← node (.lanes (.divScaled target)) [value, denominator, numerator]
+    return .regs (.v dst enabled scaled :: (← writeActiveMask mask enabled changed)) (.pc next)
+  | .divFmas target dst a b c => do
+    let mask ← active
+    let a ← vsrc a
+    let b ← vsrc b
+    let c ← vsrc c
+    let low ← readS vccReg
+    let high ← readS (vccReg + 1)
+    let scale ← node .laneBit [low, high]
+    return .regs [.v dst mask (← node (.lanes (.divFmas target)) [scale, a, b, c])] (.pc next)
+  | .divFixup target dst value denominator numerator => do
+    let mask ← active
+    let value ← vsrc value
+    let denominator ← vsrc denominator
+    let numerator ← vsrc numerator
+    let result ← node (.lanes (.divFixup target)) [value, denominator, numerator]
+    return .regs [.v dst mask result] (.pc next)
+  | .madU64 dst carry a b c => do
+    let mask ← active
+    let a ← vsrc a
+    let b ← vsrc b
+    let c0 ← readV c
+    let c1 ← readV (c + 1)
+    let low ← node (.lanes (.mad .low)) [a, b, c0, c1]
+    let high ← node (.lanes (.mad .high)) [a, b, c0, c1]
+    let carried ← node (.lanes (.mad .carry)) [a, b, c0, c1]
+    return .regs (.v dst mask low :: .v (dst + 1) mask high :: (← writeActiveMask carry mask carried))
+      (.pc next)
   | .vcmpGtI32 dst a b => do
     let mask ← active
     let a ← vsrc a
     let b ← vsrc b
     let greater ← node (.lanes .slt) [b, a]
-    let disabled ← lit 0
-    let condition ← node (.lanes .select) [mask, greater, disabled]
-    return .regs (← writeMask dst condition) (.pc next)
+    return .regs (← writeActiveMask dst mask greater) (.pc next)
+  | .vcmp op dst a b => do
+    let mask ← active
+    let a ← vsrc a
+    let b ← vsrc b
+    let holds ← vcmpNode op a b
+    return .regs (← writeActiveMask dst mask holds) (.pc next)
   | .vcndmask dst a b mask => do
     let enabled ← active
     let a ← vsrc a
@@ -260,12 +430,28 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     let (low, high) ← execMask
     let src ← readV src
     return .regs [.v dst mask (← node (.dpp select) [low, high, src])] (.pc next)
+  | .addDpp dst a b select => do
+    let mask ← active
+    let (low, high) ← execMask
+    let a ← readV a
+    let b ← readV b
+    let moved ← node (.dpp select) [low, high, a]
+    return .regs [.v dst mask (← node (.lanes .fadd) [moved, b])] (.pc next)
   | .pk2 op dst a b => do
     let mask ← active
     let a0 ← readV a
     let b0 ← readV b
     let a1 ← readV (a + 1)
     let b1 ← readV (b + 1)
+    let low ← node (.lanes (pk2Op op)) [a0, b0]
+    let high ← node (.lanes (pk2Op op)) [a1, b1]
+    return .regs [.v dst mask low, .v (dst + 1) mask high] (.pc next)
+  | .pkSel2 op dst a b => do
+    let mask ← active
+    let a0 ← fsrc a.low
+    let b0 ← fsrc b.low
+    let a1 ← fsrc a.high
+    let b1 ← fsrc b.high
     let low ← node (.lanes (pk2Op op)) [a0, b0]
     let high ← node (.lanes (pk2Op op)) [a1, b1]
     return .regs [.v dst mask low, .v (dst + 1) mask high] (.pc next)
@@ -280,37 +466,125 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     let low ← node (.lanes .ffma) [a0, b0, c0]
     let high ← node (.lanes .ffma) [a1, b1, c1]
     return .regs [.v dst mask low, .v (dst + 1) mask high] (.pc next)
+  | .pkSelFma dst a b c => do
+    let mask ← active
+    let a0 ← fsrc a.low
+    let b0 ← fsrc b.low
+    let c0 ← fsrc c.low
+    let a1 ← fsrc a.high
+    let b1 ← fsrc b.high
+    let c1 ← fsrc c.high
+    let low ← node (.lanes .ffma) [a0, b0, c0]
+    let high ← node (.lanes .ffma) [a1, b1, c1]
+    return .regs [.v dst mask low, .v (dst + 1) mask high] (.pc next)
+  | .pkMov dst low high => do
+    let mask ← active
+    let low ← vsrc low
+    let high ← vsrc high
+    return .regs [.v dst mask low, .v (dst + 1) mask high] (.pc next)
+  | .permlane32Swap a b => do
+    if a = b then return .unsupported
+    else
+      let mask ← active
+      let (low, high) ← execMask
+      let oldA ← readV a
+      let oldB ← readV b
+      let movedA ← node .swapHalves [oldA]
+      let movedB ← node .swapHalves [oldB]
+      let here ← node .lane []
+      let half ← lit 32
+      let lower ← node (.lanes .slt) [here, half]
+      let newA ← node (.lanes .select) [lower, movedB, oldA]
+      let newB ← node (.lanes .select) [lower, oldB, movedA]
+      return .regs [.v a mask newA, .v b mask newB] (.pc next) [.full low high]
+  | .mfma target shape dst a b c => do
+    let all ← lit 1
+    let factors ← each readV (Instr.block a shape.inputRegs ++ Instr.block b shape.inputRegs)
+    let writes ← each (fun reg => do
+      let addend ← addendNode c reg
+      let value ← node (.mfma target shape reg) (factors ++ [addend])
+      return .v (dst + reg) all value) (List.range shape.outputRegs)
+    return .regs writes (.pc next)
   | .bufferLoad count dst addr resource offset => do
     let (low, high) ← execMask
-    let (address, needs) ← bufferAddress addr resource offset
-    return .memory .vm (.vload dst low high address count) (some needs)
+    let (address, check) ← bufferAddress addr resource
+    return .memory .vm (.vload dst low high address
+      ((List.range count).map fun k => offset + 4 * k)) [check]
   | .bufferStore src addr resource offset => do
     let (low, high) ← execMask
     let src ← readV src
-    let (address, needs) ← bufferAddress addr resource offset
-    return .memory .vm (.store low high address [src]) (some needs)
+    let (address, check) ← bufferAddress addr resource
+    return .memory .vm (.store low high address [(offset, src)]) [check]
+  | .bufferStores count src addr resource offset => do
+    let (low, high) ← execMask
+    let data ← each (fun k => do return (offset + 4 * k, ← readV (src + k))) (List.range count)
+    let (address, check) ← bufferAddress addr resource
+    return .memory .vm (.store low high address data) [check]
   | .dsWrite64 addr data offset => do
     let (low, high) ← execMask
     let addr ← readV addr
     let first ← readV data
     let second ← readV (data + 1)
-    return .memory .lgkm (.store low high (.lds addr offset) [first, second]) none
+    return .memory .lgkm (.store low high (.lds addr) [(offset, first), (offset + 4, second)])
   | .dsRead32 dst addr offset => do
     let (low, high) ← execMask
     let addr ← readV addr
-    return .memory .lgkm (.vload dst low high (.lds addr offset) 1) none
-  | _ => return .unsupported
-where
-  /-- The address in a raw buffer, and the resource words that have to be checked. -/
-  bufferAddress (addr : VReg) (resource : SReg) (offset : Nat) : SymM (Address × Id × Id) := do
-    let word0 ← readS resource
-    let word1 ← readS (resource + 1)
-    let records ← readS (resource + 2)
-    let word3 ← readS (resource + 3)
+    return .memory .lgkm (.vload dst low high (.lds addr) [offset])
+  | .dsRead align dst addr offsets => do
+    let (low, high) ← execMask
     let addr ← readV addr
-    let low16 ← lit 0xffff
-    let high ← node (.lanes (.bin .and)) [word1, low16]
-    return (.buffer word0 high addr records offset, word1, word3)
+    return .memory .lgkm (.vload dst low high (.lds addr) offsets)
+      (alignment low high addr align offsets)
+  | .dsWrite align addr words => do
+    let (low, high) ← execMask
+    let addr ← readV addr
+    let data ← each (fun word => do return (word.2, ← readV word.1)) words
+    return .memory .lgkm (.store low high (.lds addr) data)
+      (alignment low high addr align (words.map Prod.snd))
+  | .dsWrite16 addr data upper offset => do
+    let (low, high) ← execMask
+    let addr ← readV addr
+    let data ← readV data
+    return .memory .lgkm (.storeHalf low high addr data upper offset)
+      [.paired low high addr data upper offset]
+  | .dsReadTr16 target dst addr offset => do
+    let (low, high) ← execMask
+    let addr ← readV addr
+    return .memory .lgkm (.tload target dst addr offset)
+      [.full low high, .aligned low high addr offset 8]
+  | .dsBpermute dst addr src offset => do
+    let (low, high) ← execMask
+    let addr ← readV addr
+    let src ← readV src
+    return .memory .lgkm (.deliver dst low high [← node (.fetch offset) [low, high, addr, src]])
+  | .scratchLoad count dst slot => do
+    let (low, high) ← execMask
+    let values ← each readV (Instr.block (scratchReg + slot) count)
+    return .memory .vm (.deliver dst low high values)
+  | .scratchStore count src slot => do
+    let mask ← active
+    let writes ← each (fun k => do return .v (scratchReg + slot + k) mask (← readV (src + k)))
+      (List.range count)
+    return .regs writes (.pc next)
+where
+  /-- Register `reg` of the addend of a matrix product. -/
+  addendNode (c : VReg ⊕ Word) (reg : Nat) : SymM Id :=
+    match c with
+    | .inl first => readV (first + reg)
+    | .inr value => lit value
+  /-- Whether a bit of a 64-bit register is set. -/
+  anyBit (low : SReg) : SymM Id := do
+    let word0 ← readS low
+    let word1 ← readS (low + 1)
+    nonzero64 word0 word1
+  sop64Half (op : SOp64) (a b : Id) : SymM Id :=
+    match op with
+    | .or => binNode .or a b
+    | .andn2 => do binNode .and a (← binNode .xor b (← lit 0xffffffff))
+  vcmpNode (op : VCmp) (a b : Id) : SymM Id :=
+    match op with
+    | .eqU32 => node (.lanes .eq) [a, b]
+    | op => node (.lanes (.vcmp op)) [a, b]
 
 /-- Write one register. A write in every lane replaces the old value. -/
 def Write.apply : Write → SymM Unit
@@ -328,38 +602,62 @@ def applyAll : List Write → SymM Unit
   | [] => pure ()
   | write :: rest => do write.apply; applyAll rest
 
-/-- The loaded word `k` after an address. -/
-def Address.load (interval k : Nat) : Address → SymM Id
-  | .lds offset delta => node (.readLds interval (delta + 4 * k)) [offset]
-  | .global low high offset delta => node (.readGlobal (delta + 4 * k)) [low, high, offset]
-  | .buffer low high offset records delta =>
-    node (.readBuffer (delta + 4 * k)) [low, high, offset, records]
+/-- Which memory a load reads: the one at the start of a barrier interval, or with `final` the one at
+its end. A load of bytes that its own wave has stored reads the latter. -/
+structure View where
+  interval : Nat
+  final : Bool
+  deriving DecidableEq, Repr
 
-/-- The register writes of a completed load, from word `k` on, `count` words. -/
-def SymOp.loadFrom (interval : Nat) (mask : Id) (dst : VReg) (address : Address) :
+/-- The interval that starts with the LDS memory of the view. -/
+def View.lds (view : View) : Nat := bif view.final then view.interval + 1 else view.interval
+
+/-- The word at `delta` bytes after an address. -/
+def Address.load (view : View) (delta : Nat) : Address → SymM Id
+  | .lds offset => node (.readLds view.lds delta) [offset]
+  | .global low high offset => node (.readGlobal view.final delta) [low, high, offset]
+  | .buffer low high offset records =>
+    node (.readBuffer view.final delta) [low, high, offset, records]
+
+/-- The register writes of a completed load, one register for each word. -/
+def SymOp.loadFrom (view : View) (mask : Id) (address : Address) : List Nat → VReg → SymM Unit
+  | [], _ => pure ()
+  | delta :: rest, dst => do
+    let value ← address.load view delta
+    Write.apply (.v dst mask value)
+    loadFrom view mask address rest (dst + 1)
+
+def SymOp.sloadFrom (view : View) (offset : Id) (dst : SReg) (low high : Id) (delta : Nat) :
     (k count : Nat) → SymM Unit
   | _, 0 => pure ()
   | k, count + 1 => do
-    let value ← address.load interval k
-    Write.apply (.v (dst + k) mask value)
-    loadFrom interval mask dst address (k + 1) count
-
-def SymOp.sloadFrom (offset : Id) (dst : SReg) (low high : Id) (delta : Nat) :
-    (k count : Nat) → SymM Unit
-  | _, 0 => pure ()
-  | k, count + 1 => do
-    let value ← node (.readGlobal (delta + 4 * k)) [low, high, offset]
+    let value ← node (.readGlobal view.final (delta + 4 * k)) [low, high, offset]
     Write.apply (.s (dst + k) value)
-    sloadFrom offset dst low high delta (k + 1) count
+    sloadFrom view offset dst low high delta (k + 1) count
+
+/-- Write one register for each value. -/
+def SymOp.deliverTo (mask : Id) : List Id → VReg → SymM Unit
+  | [], _ => pure ()
+  | value :: rest, dst => do
+    Write.apply (.v dst mask value)
+    deliverTo mask rest (dst + 1)
 
 /-- The register writes of the completed operation. -/
-def SymOp.complete (interval : Nat) : SymOp → SymM Unit
+def SymOp.complete (view : View) : SymOp → SymM Unit
   | .sload dst low high delta count => do
     let offset ← lit 0
-    sloadFrom offset dst low high delta 0 count
-  | .vload dst low high address count => do
+    sloadFrom view offset dst low high delta 0 count
+  | .vload dst low high address deltas => do
     let mask ← node .laneBit [low, high]
-    loadFrom interval mask dst address 0 count
-  | .store .. => pure ()
+    loadFrom view mask address deltas dst
+  | .deliver dst low high values => do
+    let mask ← node .laneBit [low, high]
+    deliverTo mask values dst
+  | .tload target dst offset delta => do
+    let all ← lit 1
+    let lower ← node (.readTransposed target view.lds delta false) [offset]
+    let upper ← node (.readTransposed target view.lds delta true) [offset]
+    applyAll [.v dst all lower, .v (dst + 1) all upper]
+  | .store .. | .storeHalf .. => pure ()
 
 end AMDGPU.Symbolic

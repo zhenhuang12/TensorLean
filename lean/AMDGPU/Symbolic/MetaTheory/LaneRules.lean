@@ -50,6 +50,12 @@ theorem mask_halves (condition : Fin 64 → Bool) (lane : Fin 64) :
 theorem flag_and (a b : Bool) : flag a &&& flag b = flag (a && b) := by
   cases a <;> cases b <;> rfl
 
+theorem flag_or (a b : Bool) : flag a ||| flag b = flag (a || b) := by
+  cases a <;> cases b <;> rfl
+
+theorem flag_xor (a b : Bool) : flag a ^^^ flag b = flag (a ^^ b) := by
+  cases a <;> cases b <;> rfl
+
 theorem maskBit_eval (h : G.Consistent env value) {low high : Id} {result : Term}
     (found : maskBit G low high = some result) (lane : Fin 64) : result.eval env value lane =
       flag (maskOf (value low lane) (value high lane))[lane] := by
@@ -81,12 +87,19 @@ theorem maskBit_eval (h : G.Consistent env value) {low high : Id} {result : Term
       simp only [Op.eval, List.map, mask_halves]
       rfl
     · cases found
-  · rename_i a b a' b' ha hb
-    cases found
-    rw [h _ _ ha, h _ _ hb]
-    simp only [Term.eval, Op.eval, List.map, LaneOp.eval, BinOp.eval, flag_and, maskOf_half,
-      BitVec.getLsbD_and]
-    split <;> rfl
+  · rename_i op a b op' a' b' ha hb
+    simp only [Bool.cond_eq_ite, Bool.and_eq_true, decide_eq_true_eq] at found
+    split at found
+    · rename_i ok
+      obtain ⟨bits, rfl⟩ := ok
+      cases found
+      rw [h _ _ ha, h _ _ hb]
+      cases op <;> first
+        | (cases bits; done)
+        | (simp only [Term.eval, Op.eval, List.map, LaneOp.eval, BinOp.eval, flag_and, flag_or,
+            flag_xor, maskOf_half, BitVec.getLsbD_and, BitVec.getLsbD_or, BitVec.getLsbD_xor]
+           split <;> rfl)
+    · cases found
   · rename_i c a b c' a' b' ha hb
     simp only [Bool.cond_eq_ite, beq_iff] at found
     split at found
@@ -106,6 +119,57 @@ theorem uniformLeaf_eval (h : G.Consistent env value) {id : Id} (found : uniform
   all_goals first
     | (rename_i eq; rw [h _ _ eq]; rfl)
     | cases found
+
+theorem uniform_eval (h : G.Consistent env value) : ∀ (depth : Nat) {id : Id},
+    uniform G depth id = true → ∀ lane lane' : Fin 64, value id lane = value id lane' := by
+  intro depth
+  induction depth with
+  | zero => intro id found; exact uniformLeaf_eval h found
+  | succ depth ih =>
+    intro id found lane lane'
+    unfold uniform at found
+    rw [Bool.or_eq_true] at found
+    rcases found with found | found
+    · exact uniformLeaf_eval h found lane lane'
+    · split at found
+      · rename_i op args eq
+        rw [h _ _ eq]
+        simp only [Op.eval, List.map_map]
+        refine congrArg op.eval (List.map_congr_left fun arg member => ?_)
+        exact ih (List.all_eq_true.mp found arg member) lane lane'
+      · cases found
+
+theorem laneSource_eval (h : G.Consistent env value) (k : Fin 64) : ∀ (fuel : Nat) (id : Id),
+    value (laneSource G k fuel id) k = value id k := by
+  intro fuel
+  induction fuel with
+  | zero => intro id; rfl
+  | succ fuel ih =>
+    intro id
+    unfold laneSource
+    split
+    · rename_i condition new old eq
+      split
+      · rename_i lane index eq'
+        split
+        · rename_i written isLane isConst
+          have here : value condition k = flag (BitVec.ofNat 32 k.val == BitVec.ofNat 32 written) := by
+            rw [h _ _ eq']
+            simp only [Op.eval, List.map, LaneOp.eval, h _ _ isLane, h.const isConst]
+          have same : (BitVec.ofNat 32 k.val == BitVec.ofNat 32 written) =
+              (written % 2 ^ 32).beq k := by
+            have := k.isLt
+            rw [Bool.eq_iff_iff, beq_iff_eq, beq_iff, ← BitVec.toNat_inj, BitVec.toNat_ofNat,
+              BitVec.toNat_ofNat]
+            omega
+          rw [h _ _ eq]
+          simp only [Op.eval, List.map, LaneOp.eval, here, same]
+          cases (written % 2 ^ 32).beq k
+          · exact ih old
+          · rfl
+        · rfl
+      · rfl
+    · rfl
 
 theorem find_first {p : Fin 64 → Bool} (first : p 0 = true) :
     ((List.finRange 64).find? p).getD 0 = 0 := by
@@ -140,28 +204,46 @@ theorem acrossLanes_sound : Rule.Sound acrossLanes := by
   · rename_i select a
     simp only [Bool.cond_eq_ite] at found
     split at found
-    · rename_i uniform
+    · rename_i same
       cases found
       funext lane
-      exact uniformLeaf_eval h uniform _ _
+      exact uniform_eval h 3 same _ _
     · cases found
+  · rename_i index a
+    split at found
+    · rename_i n eq
+      cases found
+      funext lane
+      simp only [Term.eval, Op.eval, List.map, h.const eq, BitVec.toNat_ofNat]
+    · simp only [Bool.cond_eq_ite] at found
+      split at found
+      · rename_i same
+        cases found
+        funext lane
+        exact uniform_eval h 3 same _ _
+      · cases found
   · rename_i k a
+    have source := laneSource_eval h k laneWrites a
     simp only [Bool.cond_eq_ite] at found
     split at found
-    · rename_i uniform
+    · rename_i same
       cases found
       funext lane
-      exact uniformLeaf_eval h uniform _ _
+      exact (uniform_eval h 3 same _ _).trans source
     · split at found
       · rename_i eq
         cases found
         funext lane
-        simp only [Term.eval, Op.eval, List.map, h _ _ eq]
+        simp only [Term.eval, Op.eval, List.map, ← source, h _ _ eq]
       · rename_i op x y eq
         cases found
         funext lane
-        simp only [Term.eval, Op.eval, List.map, h _ _ eq]
-      · cases found
+        simp only [Term.eval, Op.eval, List.map, ← source, h _ _ eq]
+      · split at found
+        · cases found
+        · cases found
+          funext lane
+          simp only [Term.eval, Op.eval, List.map, source]
   · cases found
 
 end AMDGPU.Symbolic.Simplify

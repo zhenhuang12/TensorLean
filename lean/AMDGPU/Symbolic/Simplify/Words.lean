@@ -21,7 +21,9 @@ def constants (G : Graph) : List Id → Option (List Nat)
 
 /-- Operations that are evaluated on constants. Floating point stays symbolic. -/
 def foldable : LaneOp → Bool
-  | .bin _ | .reverse | .eq | .slt | .nonzero | .select | .wide .. => true
+  | .bin _ | .reverse | .eq | .slt | .nonzero | .select | .wide .. | .mad _ | .carry _ | .scmp _
+  | .sop2 _ | .vop1 _ | .vop3 _ => true
+  | .vop2 op => op != .cvtPkBf16
   | _ => false
 
 def foldConstants : Rule
@@ -34,7 +36,7 @@ def foldConstants : Rule
   | _, _, _ => none
 
 def commutes : LaneOp → Bool
-  | .bin .add | .bin .mul | .bin .and | .bin .or | .eq => true
+  | .bin .add | .bin .mul | .bin .and | .bin .or | .bin .xor | .eq => true
   | _ => false
 
 /-- Constants go to the right. -/
@@ -58,7 +60,9 @@ def identities : Rule
       | .mul => bif c.beq 1 then some (.ref a) else bif c.beq 0 then some (lit 0) else none
       | .and =>
         bif c.beq 0xffffffff then some (.ref a) else bif c.beq 0 then some (lit 0) else none
-      | .shl | .shr => bif c.beq 0 then some (.ref a) else none
+      | .shl | .shr | .xor | .sar => bif c.beq 0 then some (.ref a) else none
+      -- A difference becomes a sum, so that its constant can move.
+      | .sub => some (bin .add (.ref a) (lit (2 ^ 32 - c % 2 ^ 32)))
   | _, _, _ => none
 
 /-- `(x op d) op' c` for constants `d` and `c`. -/
@@ -111,7 +115,8 @@ def constantLast : Rule
 def isFlag (G : Graph) (id : Id) : Bool :=
   match G.get id with
   | some ⟨.lanes .eq, _⟩ | some ⟨.lanes .slt, _⟩ | some ⟨.lanes .nonzero, _⟩
-  | some ⟨.lanes (.carry _), _⟩ | some ⟨.laneBit, _⟩ | some ⟨.scc, _⟩ => true
+  | some ⟨.lanes (.carry _), _⟩ | some ⟨.lanes (.scmp _), _⟩ | some ⟨.lanes (.vcmp _), _⟩
+  | some ⟨.lanes (.divScaled _), _⟩ | some ⟨.laneBit, _⟩ | some ⟨.scc, _⟩ => true
   | _ => false
 
 def conditions : Rule
@@ -159,7 +164,6 @@ def wordRules : LaneOp → List Rule
   | .select | .nonzero => [foldConstants, conditions]
   | .eq => [foldConstants, constantRight]
   | .wide .. => [foldConstants, splitWide]
-  | .reverse | .slt => [foldConstants]
-  | _ => []
+  | op => bif foldable op then [foldConstants] else []
 
 end AMDGPU.Symbolic.Simplify

@@ -43,8 +43,8 @@ theorem loop {head : SymPoint} {env : Nat → Env} {ops : Nat → List (Nat × P
 
 /-- A loop whose body is one symbolic run. -/
 theorem loop_run {env : Env} {code : Code} (of : code.Of program) (memory : env.Matches P g)
-    {stops : List Nat} {steps : Nat} {decisions : List Bool} {head last : SymPoint}
-    {events : List Event} (ran : run code stops steps decisions head = .ok (last, events))
+    {stops readbacks : List Nat} {steps : Nat} {decisions : List Bool} {head last : SymPoint}
+    {events : List Event} (ran : run code stops steps decisions head readbacks = .ok (last, events))
     (active : head.finished = false) (ok : last.continuesAt head = true) (n : Nat)
     (known : ∀ k < n, head.regs.Describes (last.iterate env (k + 1))
       (last.iterate env (k + 1)).regs)

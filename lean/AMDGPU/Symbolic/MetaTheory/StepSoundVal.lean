@@ -91,74 +91,93 @@ attribute [local irreducible] node Memory.read
 
 variable {env : Env}
 
-/-- The memory of the environment in a barrier interval, counted from the start of the run. -/
-def Env.memory (env : Env) (interval : Nat) : Space → Memory
-  | .global => env.global
-  | .lds => env.lds (env.start + interval)
+/-- The memory of the environment that a view reads. Intervals count from the start of the run. -/
+def Env.memory (env : Env) (view : View) : Space → Memory
+  | .global => env.globalAt view.final
+  | .lds => env.lds (env.start + view.lds)
 
 theorem Address.load_runs {r : Regs} {G : Graph} {address : Address}
-    (bound : ∀ id ∈ address.ids, id < G.size) (interval k : Nat) :
-    Runs env r G (address.load interval k) fun G' id => Denotes env G' id fun lane =>
-      ((address.byte? env G k lane).map (env.memory interval address.space).read).getD 0 := by
+    (bound : ∀ id ∈ address.ids, id < G.size) (view : View) (delta : Nat) :
+    Runs env r G (address.load view delta) fun G' id => Denotes env G' id fun lane =>
+      ((address.byte? env G delta lane).map (env.memory view address.space).read).getD 0 := by
   have here : ∀ id ∈ address.ids, Denotes env G id (G.value env id) :=
     fun id member => ⟨bound id member, rfl⟩
   cases address with
-  | lds offset delta =>
-    exact node1_runs (op := .readLds interval (delta + 4 * k)) (here offset (by simp [Address.ids]))
-  | global low high offset delta =>
-    exact node3_runs (op := .readGlobal (delta + 4 * k)) (here low (by simp [Address.ids])) (here high (by simp [Address.ids]))
-      (here offset (by simp [Address.ids]))
-  | buffer low high offset records delta =>
-    refine (node_runs (op := .readBuffer (delta + 4 * k)) (.cons (here low (by simp [Address.ids])) (.cons (here high (by simp [Address.ids]))
-      (.cons (here offset (by simp [Address.ids])) (.cons (here records (by simp [Address.ids]))
-        .nil))))).weaken fun _ _ h => h.congr fun lane => ?_
+  | lds offset =>
+    exact node1_runs (op := .readLds view.lds delta) (here offset (by simp [Address.ids]))
+  | global low high offset =>
+    exact node3_runs (op := .readGlobal view.final delta) (here low (by simp [Address.ids]))
+      (here high (by simp [Address.ids])) (here offset (by simp [Address.ids]))
+  | buffer low high offset records =>
+    refine (node4_runs (op := .readBuffer view.final delta) (here low (by simp [Address.ids]))
+      (here high (by simp [Address.ids])) (here offset (by simp [Address.ids]))
+      (here records (by simp [Address.ids]))).weaken fun _ _ h => h.congr fun lane => ?_
     simp only [Op.eval, Address.byte?]
     split <;> rfl
 
-/-- The registers after the loads of words `k` to `k + count - 1`. -/
-theorem loadFrom_sound {address : Address} {condition : Id} {mask : Lanes Bool} (interval : Nat)
-    (dst : VReg) : ∀ (count k : Nat) {S : SymRegs} {r : Regs} {G : Graph}, S.Describes env r →
-      G.Le S.graph → (∀ id ∈ address.ids, id < G.size) →
-      (Denotes env G condition fun lane => flag mask[lane]) →
-      let S' := (SymOp.loadFrom interval condition dst address k count S).1
-      S'.Describes env (r.setAll ((List.range' k count).map fun k => .v (dst + k) mask
-        (Vector.ofFn fun lane =>
-          ((address.byte? env G k lane).map (env.memory interval address.space).read).getD 0))) ∧
+/-- The registers after the loads of a list of words into consecutive registers. -/
+theorem loadFrom_sound {address : Address} {condition : Id} {mask : Lanes Bool} (view : View)
+    (dst : VReg) {G : Graph} (bound : ∀ id ∈ address.ids, id < G.size)
+    (enabled : Denotes env G condition fun lane => flag mask[lane]) :
+    ∀ (deltas : List Nat) (k : Nat) {S : SymRegs} {r : Regs}, S.Describes env r → G.Le S.graph →
+      let S' := (SymOp.loadFrom view condition address deltas (dst + k) S).1
+      S'.Describes env (r.setAll ((deltas.zipIdx k).map fun entry => .v (dst + entry.2) mask
+        (Vector.ofFn fun lane => ((address.byte? env G entry.1 lane).map
+          (env.memory view address.space).read).getD 0))) ∧
       S.graph.Le S'.graph
-  | 0, _, _, _, _, h, _, _, _ => ⟨h, .refl _⟩
-  | count + 1, k, S, r, G, h, le, bound, enabled => by
-    have value := Address.load_runs (r := r) bound interval k S h le
+  | [], _, _, _, h, _ => ⟨h, .refl _⟩
+  | delta :: rest, k, S, r, h, le => by
+    have value := Address.load_runs (r := r) bound view delta S h le
     have written := Write.apply_sound (write := .v (dst + k) condition _) value.describes
-      (.v (value := Vector.ofFn fun lane =>
-          ((address.byte? env G k lane).map (env.memory interval address.space).read).getD 0)
+      (.v (value := Vector.ofFn fun lane => ((address.byte? env G delta lane).map
+          (env.memory view address.space).read).getD 0)
         (enabled.mono (le.trans value.le)) (value.post.congr fun lane => by simp))
-    have rest := loadFrom_sound interval dst count (k + 1) written.1
-      ((le.trans value.le).trans written.2) bound enabled
-    exact ⟨rest.1, (value.le.trans written.2).trans rest.2⟩
+    have others := loadFrom_sound view dst bound enabled rest (k + 1) written.1
+      ((le.trans value.le).trans written.2)
+    exact ⟨others.1, (value.le.trans written.2).trans others.2⟩
 
-theorem sloadFrom_sound {low high offset : Id} {base : Nat} (delta : Nat) (dst : SReg)
+theorem sloadFrom_sound {low high offset : Id} {base : Nat} (view : View) (delta : Nat) (dst : SReg)
     {G : Graph} {x y : LaneWord} (hx : Denotes env G low x) (hy : Denotes env G high y)
     (same : ∀ lane, (pair (x lane) (y lane)).toNat = base)
     (zero : Denotes env G offset fun _ => 0) (count : Nat) :
     ∀ (k : Nat) {S : SymRegs} {r : Regs}, S.Describes env r → G.Le S.graph →
-      (SymOp.sloadFrom offset dst low high delta k count S).1.Describes env
+      (SymOp.sloadFrom view offset dst low high delta k count S).1.Describes env
         (r.setAll ((List.range' k count).map fun k =>
-          .s (dst + k) (env.global.read (base + (delta + 4 * k))))) ∧
-      S.graph.Le (SymOp.sloadFrom offset dst low high delta k count S).1.graph := by
+          .s (dst + k) ((env.globalAt view.final).read (base + (delta + 4 * k))))) ∧
+      S.graph.Le (SymOp.sloadFrom view offset dst low high delta k count S).1.graph := by
   induction count with
   | zero => intro k S r h _; exact ⟨h, .refl _⟩
   | succ count ih =>
     intro k S r h le
-    have value := node3_runs (r := r) (op := .readGlobal (delta + 4 * k)) hx hy zero S h le
-    have word : Denotes env (node (.readGlobal (delta + 4 * k)) [low, high, offset] S).1.graph
-        (node (.readGlobal (delta + 4 * k)) [low, high, offset] S).2
-        fun _ => env.global.read (base + (delta + 4 * k)) := value.post.congr fun lane => by
-      simp only [Op.eval, same, BitVec.ofNat_eq_ofNat, BitVec.toNat_ofNat, Nat.zero_mod,
-        Nat.add_zero]
+    have value := node3_runs (r := r) (op := .readGlobal view.final (delta + 4 * k)) hx hy zero S h le
+    have word : Denotes env
+        (node (.readGlobal view.final (delta + 4 * k)) [low, high, offset] S).1.graph
+        (node (.readGlobal view.final (delta + 4 * k)) [low, high, offset] S).2
+        fun _ => (env.globalAt view.final).read (base + (delta + 4 * k)) :=
+      value.post.congr fun lane => by
+        simp only [Op.eval, same, BitVec.ofNat_eq_ofNat, BitVec.toNat_ofNat, Nat.zero_mod,
+          Nat.add_zero]
     have written := Write.apply_sound value.describes (.s (dst := dst + k) word)
     have rest := ih (k + 1) written.1 ((le.trans value.le).trans written.2)
     rw [List.range'_succ, List.map_cons]
     exact ⟨rest.1, (value.le.trans written.2).trans rest.2⟩
+
+theorem deliverTo_sound {condition : Id} {mask : Lanes Bool} (dst : VReg) {G : Graph}
+    (enabled : Denotes env G condition fun lane => flag mask[lane]) :
+    ∀ (values : List Id) (k : Nat) {S : SymRegs} {r : Regs}, (∀ id ∈ values, id < G.size) →
+      S.Describes env r → G.Le S.graph →
+      let S' := (SymOp.deliverTo condition values (dst + k) S).1
+      S'.Describes env (r.setAll ((values.zipIdx k).map fun entry => .v (dst + entry.2) mask
+        (Vector.ofFn (G.value env entry.1)))) ∧ S.graph.Le S'.graph
+  | [], _, _, _, _, h, _ => ⟨h, .refl _⟩
+  | id :: rest, k, S, r, bound, h, le => by
+    have here : Denotes env G id (G.value env id) := ⟨bound id (by simp), rfl⟩
+    have written := Write.apply_sound (write := .v (dst + k) condition id) h
+      (.v (value := Vector.ofFn (G.value env id)) (enabled.mono le)
+        ((here.mono le).congr fun lane => by simp))
+    have others := deliverTo_sound dst enabled rest (k + 1)
+      (fun id member => bound id (List.mem_cons_of_mem _ member)) written.1 (le.trans written.2)
+    exact ⟨others.1, written.2.trans others.2⟩
 
 theorem zipIdx_range {α β : Type} (f : Nat → α) (g : α × Nat → β) (count : Nat) :
     (((List.range count).map f).zipIdx.map g) = (List.range' 0 count).map fun k => g (f k, k) := by
@@ -167,11 +186,20 @@ theorem zipIdx_range {α β : Type} (f : Nat → α) (g : α × Nat → β) (cou
   · simp
   · intro n _ _; simp
 
+/-- The condition that a mask of an operation enables the lane. -/
+theorem laneBit_runs {r : Regs} {G : Graph} {low high : Id} (bound : ∀ id ∈ [low, high], id < G.size)
+    (uniform : ∀ id ∈ [low, high], ∀ lane, G.value env id lane = G.value env id 0) :
+    Runs env r G (node .laneBit [low, high]) fun G' id =>
+      Denotes env G' id fun lane => flag (laneMask env G low high)[lane] :=
+  (node2_runs ⟨bound low (by simp), rfl⟩ ⟨bound high (by simp), rfl⟩).weaken fun _ _ h =>
+    h.congr fun lane => by
+      simp only [Op.eval, uniform low (by simp) lane, uniform high (by simp) lane, laneMask]
+
 /-- Completing a symbolic operation does the register writes of the operation. -/
 theorem SymOp.complete_sound {S : SymRegs} {r : Regs} (h : S.Describes env r) {op : SymOp}
-    {pending : Pending} (is : OpIs env S.graph op pending) (interval : Nat) :
-    (op.complete interval S).1.Describes env (r.setAll (pending.regWrites (env.memory interval))) ∧
-      S.graph.Le (op.complete interval S).1.graph := by
+    {pending : Pending} (is : OpIs env S.graph op pending) (view : View) :
+    (op.complete view S).1.Describes env (r.setAll (pending.regWrites (env.memory view))) ∧
+      S.graph.Le (op.complete view S).1.graph := by
   obtain ⟨bound, uniform, rfl⟩ := is
   cases op with
   | sload dst low high delta count =>
@@ -179,58 +207,120 @@ theorem SymOp.complete_sound {S : SymRegs} {r : Regs} (h : S.Describes env r) {o
     have denotes : ∀ id ∈ [low, high], Denotes env S.graph id (S.graph.value env id) :=
       fun id member => ⟨bound id member, rfl⟩
     have all := sloadFrom_sound (base := (pair (S.graph.value env low 0)
-      (S.graph.value env high 0)).toNat) delta dst ((denotes low (by simp)).mono zero.le)
+      (S.graph.value env high 0)).toNat) view delta dst ((denotes low (by simp)).mono zero.le)
       ((denotes high (by simp)).mono zero.le) (fun lane => by
         rw [uniform low (by simp [SymOp.scalars]), uniform high (by simp [SymOp.scalars])])
       zero.post count 0 zero.describes (.refl _)
     refine ⟨?_, zero.le.trans all.2⟩
     simp only [SymOp.denote, Pending.regWrites, zipIdx_range]
     exact all.1
-  | vload dst low high address count =>
+  | vload dst low high address deltas =>
     simp only [SymOp.ids, List.mem_cons, forall_eq_or_imp] at bound
-    have condition := node2_runs (r := r) (op := .laneBit)
-      (⟨bound.1, rfl⟩ : Denotes env S.graph low _) (⟨bound.2.1, rfl⟩ : Denotes env S.graph high _)
-      S h (.refl _)
-    have unfolded : (SymOp.vload dst low high address count).complete interval S =
-        SymOp.loadFrom interval (node .laneBit [low, high] S).2 dst address 0 count
+    have condition := laneBit_runs (r := r) (by simp [bound.1, bound.2.1]) uniform S h (.refl _)
+    have unfolded : (SymOp.vload dst low high address deltas).complete view S =
+        SymOp.loadFrom view (node .laneBit [low, high] S).2 address deltas dst
           (node .laneBit [low, high] S).1 := rfl
     rw [unfolded]
     generalize node .laneBit [low, high] S = result at condition
     obtain ⟨S', id⟩ := result
-    have enabled := condition.post.congr (value' := fun lane => flag
-        (maskOf (S.graph.value env low 0) (S.graph.value env high 0))[lane]) fun lane => by
-      simp only [Op.eval, uniform low (by simp [SymOp.scalars]) lane,
-        uniform high (by simp [SymOp.scalars]) lane]
-    have all := loadFrom_sound (address := address) interval dst count 0 condition.describes
-      (.refl _) (fun id member => lt_of_lt_of_le (bound.2.2 id member) condition.le.size) enabled
+    have same (delta : Nat) (lane : Fin 64) :
+        address.byte? env S'.graph delta lane = address.byte? env S.graph delta lane :=
+      Address.byte?_congr (fun id member => condition.le.value env id (bound.2.2 id member)) delta lane
+    have all := loadFrom_sound (address := address) view dst
+      (fun id member => lt_of_lt_of_le (bound.2.2 id member) condition.le.size) condition.post
+      deltas 0 condition.describes (.refl _)
     refine ⟨?_, condition.le.trans all.2⟩
-    have same : ∀ k lane, address.byte? env S'.graph k lane = address.byte? env S.graph k lane :=
-      Address.byte?_congr fun id member => condition.le.value env id (bound.2.2 id member)
-    have writes : (SymOp.denote env S.graph (.vload dst low high address count)).regWrites
-        (env.memory interval) = (List.range' 0 count).map fun k => .v (dst + k)
-          (maskOf (S.graph.value env low 0) (S.graph.value env high 0))
-          (Vector.ofFn fun lane => ((address.byte? env S'.graph k lane).map
-            (env.memory interval address.space).read).getD 0) := by
-      simp only [SymOp.denote, Pending.regWrites, zipIdx_range, same]
-      refine List.map_congr_left fun k _ => ?_
+    have writes : ((SymOp.vload dst low high address deltas).denote env S.graph).regWrites
+        (env.memory view) = deltas.zipIdx.map fun entry => .v (dst + entry.2)
+          (laneMask env S.graph low high) (Vector.ofFn fun lane => ((address.byte? env S'.graph
+            entry.1 lane).map (env.memory view address.space).read).getD 0) := by
+      simp only [SymOp.denote, Pending.regWrites, List.zipIdx_map, List.map_map, same]
+      refine List.map_congr_left fun entry _ => ?_
       refine congrArg (RegWrite.v _ _) (Vector.ext fun n lt => ?_)
-      simp only [Vector.getElem_map, Vector.getElem_ofFn]
+      simp only [Vector.getElem_map, Vector.getElem_ofFn, Prod.map]
     rw [writes]
     exact all.1
+  | deliver dst low high values =>
+    simp only [SymOp.ids, List.mem_cons, forall_eq_or_imp] at bound
+    have condition := laneBit_runs (r := r) (by simp [bound.1, bound.2.1]) uniform S h (.refl _)
+    have unfolded : (SymOp.deliver dst low high values).complete view S =
+        SymOp.deliverTo (node .laneBit [low, high] S).2 values dst
+          (node .laneBit [low, high] S).1 := rfl
+    rw [unfolded]
+    generalize node .laneBit [low, high] S = result at condition
+    obtain ⟨S', id⟩ := result
+    have all := deliverTo_sound dst condition.post values 0
+      (fun id member => lt_of_lt_of_le (bound.2.2 id member) condition.le.size) condition.describes
+      (.refl _)
+    refine ⟨?_, condition.le.trans all.2⟩
+    have writes : ((SymOp.deliver dst low high values).denote env S.graph).regWrites
+        (env.memory view) = values.zipIdx.map fun entry => .v (dst + entry.2)
+          (laneMask env S.graph low high) (Vector.ofFn (S'.graph.value env entry.1)) := by
+      simp only [SymOp.denote, Pending.regWrites, List.zipIdx_map, List.map_map]
+      refine List.map_congr_left fun entry member => ?_
+      have used := bound.2.2 entry.1 (List.fst_mem_of_mem_zipIdx member)
+      simp only [Function.comp_apply, Prod.map, condition.le.value env entry.1 used]
+      rfl
+    rw [writes]
+    exact all.1
+  | tload target dst offset delta =>
+    have used : Denotes env S.graph offset (S.graph.value env offset) :=
+      ⟨bound offset (by simp [SymOp.ids]), rfl⟩
+    have loaded : Runs env r S.graph (do
+        let all ← lit 1
+        let lower ← node (.readTransposed target view.lds delta false) [offset]
+        let upper ← node (.readTransposed target view.lds delta true) [offset]
+        pure [Write.v dst all lower, Write.v (dst + 1) all upper]) fun G' writes =>
+          List.Forall₂ (WriteIs env G') writes (((SymOp.tload target dst offset delta).denote env
+            S.graph).regWrites (env.memory view)) :=
+      .bind (lit_runs _) fun _ _ _ one => .bind (node1_runs (by known)) fun _ _ _ lower =>
+        .bind (node1_runs (by known)) fun _ _ _ upper => .pure fun G' _ => by
+          have all : Denotes env G' _ fun lane => flag Pending.allLanes[lane] :=
+            (one.mono (by extends)).congr fun lane => by simp [Pending.allLanes, flag]
+          exact .cons (.v all ((lower.mono (by extends)).congr fun _ => rfl))
+            (.cons (.v all ((upper.mono (by extends)).congr fun _ => rfl)) .nil)
+    have outcome := loaded S h (.refl _)
+    have written := applyAll_sound outcome.describes outcome.post
+    exact ⟨written.1, outcome.le.trans written.2⟩
   | store => exact ⟨h, .refl _⟩
+  | storeHalf => exact ⟨h, .refl _⟩
 
 end Loads
 
-/-- The registers an outstanding operation writes. -/
+/-- What `Dest` says about an outstanding operation. -/
 structure DestIs (dest : Dest) (op : Pending) : Prop where
   vregs : op.vregs = if dest.vector then dest.registers else []
   sregs : op.sregs = if dest.vector then [] else dest.registers
+  scalar : op.cache = .scalar ↔ dest.vector = false
 
 theorem OpIs.dest {env : Env} {G : Graph} {op : SymOp} {pending : Pending}
     (h : OpIs env G op pending) : DestIs op.dest pending := by
   obtain ⟨_, _, rfl⟩ := h
   cases op <;> constructor <;>
-    simp [SymOp.dest, SymOp.denote, Pending.vregs, Pending.sregs, Dest.registers]
+    simp [SymOp.dest, SymOp.denote, Pending.vregs, Pending.sregs, Dest.registers, Pending.cache,
+      List.range_succ]
+
+theorem OpIs.space {env : Env} {G : Graph} {op : SymOp} {pending : Pending}
+    (h : OpIs env G op pending) (global : op.isGlobal = true) : pending.space = .global := by
+  obtain ⟨_, _, rfl⟩ := h
+  cases op with
+  | vload _ _ _ address => cases address <;> first | rfl | cases global
+  | store _ _ address => cases address <;> first | rfl | cases global
+  | storeHalf => cases global
+  | tload => cases global
+  | _ => rfl
+
+theorem OpIs.load {env : Env} {G : Graph} {op : SymOp} {pending : Pending}
+    (h : OpIs env G op pending) (load : op.isLoad = true) (space : Space) :
+    pending.stores space = [] := by
+  obtain ⟨_, _, rfl⟩ := h
+  cases op <;> first | rfl | cases load
+
+/-- An operation that stores writes no register. -/
+theorem Pending.registers_of_writes {op : Pending} {space : Space} {byte : Nat}
+    (h : op.WritesAt space byte) : op.vregs = [] ∧ op.sregs = [] := by
+  obtain ⟨entry, member, _⟩ := h
+  cases op <;> first | exact ⟨rfl, rfl⟩ | cases member
 
 /-- The outstanding operations are those listed, after older ones without destination registers. -/
 def Outstanding (older : Bool) (dests : List Dest) (ops : List Pending) : Prop :=
@@ -303,6 +393,95 @@ theorem kept {older : Bool} {dests : List Dest} {ops : List Pending}
         before.length + (dests.length - count) by omega, List.drop_length_add_append]
       rfl
 
+theorem ordered_length {dests : List Dest} {ops : List Pending} (h : List.Forall₂ DestIs dests ops) :
+    (ordered ops).length = (dests.filter (·.vector)).length := by
+  induction h with
+  | nil => rfl
+  | @cons dest op dests ops is _ ih =>
+    unfold ordered at ih ⊢
+    cases kind : dest.vector
+    · have : op.cache = .scalar := is.scalar.mpr kind
+      simp [kind, this, ih]
+    · have : op.cache ≠ .scalar := fun scalar => by simp [is.scalar.mp scalar] at kind
+      simp [kind, this, ih]
+
+theorem atMost_is (count : Nat) {dests : List Dest} {ops : List Pending}
+    (h : List.Forall₂ DestIs dests ops) :
+    List.Forall₂ DestIs (atMost count dests) (keptAtMost count ops) := by
+  induction h with
+  | nil => exact .nil
+  | @cons dest op dests ops is others ih =>
+    have same : behind op ops = bif dest.vector then (dests.filter (·.vector)).length else 0 := by
+      unfold behind
+      cases kind : dest.vector
+      · rw [ite_eq_left (is.scalar.mpr kind)]; rfl
+      · rw [ite_eq_right fun scalar => by simp [is.scalar.mp scalar] at kind, ordered_length others]
+        rfl
+    simp only [atMost, keptAtMost, same]
+    generalize (bif dest.vector then (dests.filter (·.vector)).length else 0) = later
+    by_cases few : later < count
+    · rw [ite_eq_left few, blt_iff.mpr few]
+      exact .cons is ih
+    · rw [ite_eq_right few, blt_eq_false.mpr (Nat.not_lt.mp few)]
+      exact ih
+
+theorem keptAtMost_append (count : Nat) (after : List Pending) : ∀ before : List Pending,
+    ∃ left, keptAtMost count (before ++ after) = left ++ keptAtMost count after ∧
+      (∀ op ∈ left, op ∈ before) ∧ (count = 0 → left = [])
+  | [] => ⟨[], rfl, by simp, fun _ => rfl⟩
+  | op :: rest => by
+    obtain ⟨left, eq, subset, none⟩ := keptAtMost_append count after rest
+    simp only [List.cons_append, keptAtMost]
+    split
+    · rename_i few
+      refine ⟨op :: left, by rw [eq]; rfl, ?_, fun zero => by omega⟩
+      intro op' member
+      rcases List.mem_cons.mp member with rfl | member
+      · exact List.mem_cons_self
+      · exact List.mem_cons_of_mem _ (subset op' member)
+    · exact ⟨left, eq, fun op' member => List.mem_cons_of_mem _ (subset op' member), none⟩
+
+theorem keptLgkm {older : Bool} {dests : List Dest} {ops : List Pending}
+    (h : Outstanding older dests ops) (limit : Option Nat) :
+    Outstanding (keptLgkmDests limit older dests).2 (keptLgkmDests limit older dests).1
+      (Plan.keptLgkm limit ops) := by
+  cases limit with
+  | none => exact h
+  | some count =>
+    obtain ⟨before, after, rfl, all, old, free⟩ := h
+    obtain ⟨left, eq, subset, none⟩ := keptAtMost_append count after before
+    refine ⟨left, _, eq, atMost_is count all, fun fresh => ?_, fun op member => free op (subset op member)⟩
+    simp only [keptLgkmDests, Bool.cond_eq_ite, beq_iff] at fresh
+    split at fresh
+    · rename_i zero; exact none zero
+    · have empty := old fresh
+      subst empty
+      exact List.eq_nil_iff_forall_not_mem.mpr fun op member => absurd (subset op member)
+        List.not_mem_nil
+
+/-- With every store covered by a wait, an outstanding operation writes registers. -/
+theorem no_store {dests : List Dest} {ops : List Pending} (h : Outstanding false dests ops)
+    (loads : dests.all (fun dest => !dest.count.beq 0) = true) {op : Pending} (member : op ∈ ops) :
+    ¬(op.vregs = [] ∧ op.sregs = []) := by
+  obtain ⟨before, after, rfl, all, old, _⟩ := h
+  obtain rfl := old rfl
+  rw [List.nil_append] at member
+  clear old
+  induction all with
+  | nil => cases member
+  | @cons dest op' dests after is _ ih =>
+    simp only [List.all_cons, Bool.and_eq_true] at loads
+    rcases List.mem_cons.mp member with rfl | member
+    · have some : dest.registers ≠ [] := by
+        have := loads.1
+        simp only [Bool.not_eq_true', ← Bool.not_eq_true, beq_iff] at this
+        simpa [Dest.registers] using this
+      rintro ⟨v, s⟩
+      rw [is.vregs] at v
+      rw [is.sregs] at s
+      cases kind : dest.vector <;> simp [kind, some] at v s
+    · exact ih loads.2 member
+
 end Outstanding
 
 /-- A symbolic point describes a point of the plan. -/
@@ -312,32 +491,58 @@ structure SymPoint.Describes (p : SymPoint) (env : Env) (x : Point) : Prop where
   interval : x.interval = env.start + p.interval
   vm : Outstanding p.olderVm p.vm x.vm
   lgkm : Outstanding p.olderLgkm p.lgkm x.lgkm
+  /-- Vector memory operations may stay outstanding across a barrier, because none accesses LDS. -/
+  vm_global : ∀ op ∈ x.vm, op.space = .global
   finished : x.finished = p.finished
+  stores : ∀ entry ∈ p.stores, (∀ id ∈ entry.2.ids, id < p.regs.graph.size) ∧
+    entry.1 ≤ p.interval ∧ entry.2.denote env p.regs.graph ∈ x.issued ∧
+    (entry.1 = p.interval → entry.2.denote env p.regs.graph ∈ x.recent)
 
 variable {Group : Type} {waves : Nat}
 
 /-- The environment has the memory that the plan gives a workgroup. -/
 structure Env.Matches (env : Env) (P : Plan Group waves) (g : Group) : Prop where
   global : env.global = P.globalStart
+  final : env.final = P.globalEnd
   lds : env.lds = P.ldsAt g
 
-theorem Env.Matches.memory {env : Env} {P : Plan Group waves} {g : Group} (h : env.Matches P g)
-    (interval : Nat) : env.memory interval = P.view g (env.start + interval) := by
+theorem Env.Matches.view {env : Env} {P : Plan Group waves} {g : Group} (h : env.Matches P g)
+    (interval : Nat) : env.memory ⟨interval, false⟩ = P.view g (env.start + interval) := by
   funext space
   cases space
   · exact h.global
   · exact congrFun h.lds _
 
+theorem Env.Matches.target {env : Env} {P : Plan Group waves} {g : Group} (h : env.Matches P g)
+    (interval : Nat) : env.memory ⟨interval, true⟩ = P.target g (env.start + interval) := by
+  funext space
+  cases space
+  · exact h.final
+  · exact congrFun h.lds _
+
+/-- A byte that a load may read when `stores` are the stores of its wave that a wait has covered. -/
+def ReadableFrom (P : Plan Group waves) (g : Group) (i : Fin waves) (env : Env) (G : Graph)
+    (interval : Nat) (op : Pending) (stores : List (Nat × SymOp)) (space : Space) (byte : Nat) :
+    Prop :=
+  (P.Free g (env.start + interval) space byte ∧ P.target g (env.start + interval) space byte =
+    P.view g (env.start + interval) space byte) ∨
+  (op.cache = .vector ∧ P.Owned g i (env.start + interval) space byte ∧ ∃ entry ∈ stores,
+    (space = .lds → entry.1 = interval) ∧ (entry.2.denote env G).WritesAt space byte)
+
 /-- What an event requires. -/
 def Event.Holds (P : Plan Group waves) (access : Access) (g : Group) (i : Fin waves) (env : Env)
     (G : Graph) : Event → Prop
   | .access interval op => P.OpValid access g i (env.start + interval) (op.denote env G)
-  | .resource word1 word3 => RawWords (G.value env word1 0) (G.value env word3 0)
+  | .readback interval op stores => (op.denote env G).Allowed access ∧
+      ∀ entry ∈ (op.denote env G).reads, ∀ k < 4,
+        ReadableFrom P g i env G interval (op.denote env G) stores entry.1 (entry.2 + k)
+  | .check required => required.Holds env G
   | .decided condition taken => (G.value env condition 0 != 0) = taken
 
 def Event.ids : Event → List Id
   | .access _ op => op.ids
-  | .resource word1 word3 => [word1, word3]
+  | .readback _ op stores => op.ids ++ stores.flatMap (·.2.ids)
+  | .check required => required.ids
   | .decided condition _ => [condition]
 
 /-- The nodes of the events are in the graph. -/
@@ -347,22 +552,37 @@ theorem Bounded.mono {G G' : Graph} {events : List Event} (h : Bounded G events)
     Bounded G' events :=
   fun event member id used => lt_of_lt_of_le (h event member id used) le.size
 
+theorem Bounded.append {G : Graph} {first rest : List Event} (h : Bounded G first)
+    (h' : Bounded G rest) : Bounded G (first ++ rest) :=
+  fun event member => (List.mem_append.mp member).elim (h event) (h' event)
+
 theorem Event.holds_congr {P : Plan Group waves} {access : Access} {g : Group} {i : Fin waves}
     {env : Env} {G G' : Graph} (le : G.Le G') {event : Event} (bound : ∀ id ∈ event.ids, id < G.size) :
     event.Holds P access g i env G' ↔ event.Holds P access g i env G := by
   cases event with
   | access interval op =>
     simp only [Event.Holds, SymOp.denote_congr fun id member => le.value env id (bound id member)]
-  | resource word1 word3 =>
-    simp only [Event.Holds, le.value env word1 (bound _ (by simp [Event.ids])),
-      le.value env word3 (bound _ (by simp [Event.ids]))]
+  | readback interval op stores =>
+    have same : op.denote env G' = op.denote env G := SymOp.denote_congr fun id member =>
+      le.value env id (bound id (List.mem_append_left _ member))
+    have stored : ∀ entry ∈ stores, entry.2.denote env G' = entry.2.denote env G :=
+      fun entry listed => SymOp.denote_congr fun id member => le.value env id
+        (bound id (List.mem_append_right _ (List.mem_flatMap.mpr ⟨entry, listed, member⟩)))
+    have written : ∀ interval space byte,
+        (∃ entry ∈ stores, (space = .lds → entry.1 = interval) ∧
+          (entry.2.denote env G').WritesAt space byte) ↔
+        ∃ entry ∈ stores, (space = .lds → entry.1 = interval) ∧
+          (entry.2.denote env G).WritesAt space byte := fun interval space byte =>
+      exists_congr fun entry => and_congr_right fun listed => by rw [stored entry listed]
+    simp only [Event.Holds, ReadableFrom, same, written]
+  | check required => exact Check.holds_congr le bound
   | decided condition taken =>
     simp only [Event.Holds, le.value env condition (bound _ (by simp [Event.ids]))]
 
 /-- The memory operations of a list of events, each with its barrier interval. -/
 def operations (env : Env) (G : Graph) (events : List Event) : List (Nat × Pending) :=
   events.filterMap fun
-    | .access interval op => some (env.start + interval, op.denote env G)
+    | .access interval op | .readback interval op _ => some (env.start + interval, op.denote env G)
     | _ => none
 
 theorem operations_congr {env : Env} {G G' : Graph} (le : G.Le G') {events : List Event}
@@ -371,6 +591,9 @@ theorem operations_congr {env : Env} {G G' : Graph} (le : G.Le G') {events : Lis
   cases event with
   | access interval op =>
     simp only [SymOp.denote_congr fun id used => le.value env id (bound _ member id used)]
+  | readback interval op stores =>
+    simp only [SymOp.denote_congr fun id used => le.value env id
+      (bound _ member id (List.mem_append_left _ used))]
   | _ => rfl
 
 theorem operations_append (env : Env) (G : Graph) (first rest : List Event) :
@@ -385,39 +608,97 @@ inductive Emits (x y : Point) : List (Nat × Pending) → Prop where
       (interval : y.interval = x.interval) : Emits x y [(x.interval, op)]
   | barrier (issued : y.issued = x.issued) (interval : y.interval = x.interval + 1) : Emits x y []
 
-/-- What evaluation decides about a buffer resource is correct. -/
-theorem rawBuffer_sound {env : Env} {G : Graph} (wf : G.Wf) {id1 id3 : Id} {word1 word3 : Word}
-    (h1 : Denotes env G id1 fun _ => word1) (h3 : Denotes env G id3 fun _ => word3)
-    (ok : rawBuffer G id1 id3 = true) : RawWords word1 word3 := by
-  unfold rawBuffer at ok
-  split at ok
-  · rename_i value eq
-    simp only [Bool.and_eq_true, beq_iff, Nat.ble_eq] at ok
-    have small := Simplify.width_sound (wf.consistent env) 0 Simplify.analysisDepth id1
-    rw [h1.eq] at small
-    have small : word1.toNat < 2 ^ 16 :=
-      small.trans_le (Nat.pow_le_pow_right (by omega) ok.2)
-    constructor
-    · apply BitVec.eq_of_toNat_eq
-      rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt small]
-      rfl
-    · have := congrFun ((wf.consistent env).const eq) 0
-      rw [h3.eq, ok.1] at this
-      exact this
-  · cases ok
+/-- What evaluation decides about a check is correct. -/
+theorem Check.decided_sound {env : Env} {G : Graph} (wf : G.Wf) {check : Check}
+    (bound : ∀ id ∈ check.ids, id < G.size) (ok : check.decided G = true) : check.Holds env G := by
+  have consistent := wf.consistent env
+  cases check with
+  | raw word1 word3 =>
+    change rawBuffer G word1 word3 = true at ok
+    unfold rawBuffer at ok
+    split at ok
+    · rename_i value eq
+      simp only [Bool.and_eq_true, beq_iff, Nat.ble_eq] at ok
+      have small : (G.value env word1 0).toNat < 2 ^ 16 :=
+        (Simplify.width_sound consistent 0 Simplify.analysisDepth word1).trans_le
+          (Nat.pow_le_pow_right (by omega) ok.2)
+      constructor
+      · apply BitVec.eq_of_toNat_eq
+        rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt small]
+        rfl
+      · rw [consistent.const eq, ok.1]
+        rfl
+    · cases ok
+  | full low high =>
+    change Simplify.allLanes G low high = true at ok
+    unfold Simplify.allLanes at ok
+    split at ok
+    · rename_i a b ha hb
+      simp only [Bool.and_eq_true, beq_iff] at ok
+      simp only [Check.Holds, consistent.const ha, consistent.const hb, ok.1, ok.2]
+      decide
+    · cases ok
+  | aligned low high offset delta align =>
+    simp only [Check.decided, Bool.and_eq_true, beq_iff] at ok
+    intro lane _
+    have zeros := (Simplify.lowZeros_sound consistent lane Simplify.analysisDepth offset).2
+    exact Nat.mod_eq_zero_of_dvd (Nat.dvd_add ((Nat.dvd_of_mod_eq_zero ok.2).trans zeros)
+      (Nat.dvd_of_mod_eq_zero ok.1))
+  | paired => cases ok
 
-theorem Target.resolve_sound {P : Plan Group waves} {access : Access} {g : Group} {i : Fin waves}
-    {env : Env} {G : Graph} (wf : G.Wf) {target : Target} {pc pc' : Nat} {decisions rest : List Bool}
-    {events : List Event} (is : TargetIs env G target pc)
+theorem openChecks_bounded {G : Graph} : ∀ {checks : List Check}, ChecksIn G checks →
+    Bounded G (openChecks G checks)
+  | [], _ => by simp [openChecks, Bounded]
+  | check :: rest, bound => by
+    have others := openChecks_bounded fun check member => bound check (List.mem_cons_of_mem _ member)
+    unfold openChecks
+    cases check.decided G
+    · intro event member id used
+      rcases List.mem_cons.mp member with rfl | member
+      · exact bound check (by simp) id used
+      · exact others event member id used
+    · exact others
+
+theorem openChecks_operations (env : Env) (G : Graph) : ∀ checks,
+    operations env G (openChecks G checks) = []
+  | [] => rfl
+  | check :: rest => by
+    unfold openChecks
+    cases check.decided G <;> exact openChecks_operations env G rest
+
+/-- The checks hold if the ones left open do. -/
+theorem openChecks_sound {P : Plan Group waves} {access : Access} {g : Group} {i : Fin waves}
+    {env : Env} {G : Graph} (wf : G.Wf) : ∀ {checks : List Check}, ChecksIn G checks →
+      (∀ event ∈ openChecks G checks, event.Holds P access g i env G) →
+      ∀ check ∈ checks, check.Holds env G
+  | [], _, _ => by simp
+  | first :: rest, bound, holds => by
+    have inside : ChecksIn G rest := fun check member => bound check (List.mem_cons_of_mem _ member)
+    unfold openChecks at holds
+    intro check member
+    cases known : first.decided G
+    · rw [known, Bool.cond_false] at holds
+      rcases List.mem_cons.mp member with rfl | member
+      · exact holds (.check check) (by simp)
+      · exact openChecks_sound wf inside (fun event used => holds event
+          (List.mem_cons_of_mem _ used)) check member
+    · rw [known, Bool.cond_true] at holds
+      rcases List.mem_cons.mp member with rfl | member
+      · exact Check.decided_sound wf (bound check (by simp)) known
+      · exact openChecks_sound wf inside holds check member
+
+theorem Jump.resolve_sound {P : Plan Group waves} {access : Access} {g : Group} {i : Fin waves}
+    {env : Env} {G : Graph} (wf : G.Wf) {target : Jump} {pc pc' : Nat} {decisions rest : List Bool}
+    {events : List Event} (is : JumpIs env G target pc)
     (found : target.resolve G decisions = some (pc', rest, events)) : Bounded G events ∧
       operations env G events = [] ∧ ((∀ event ∈ events, event.Holds P access g i env G) → pc' = pc) := by
   cases is with
   | pc =>
-    simp only [Target.resolve, Option.some.injEq, Prod.mk.injEq] at found
+    simp only [Jump.resolve, Option.some.injEq, Prod.mk.injEq] at found
     obtain ⟨rfl, rfl, rfl⟩ := found
     exact ⟨by simp [Bounded], rfl, fun _ => rfl⟩
-  | @branch condition yes no value h =>
-    simp only [Target.resolve] at found
+  | @branch condition yes no _ value h jump =>
+    simp only [Jump.resolve] at found
     split at found
     · rename_i c eq
       simp only [Option.some.injEq, Prod.mk.injEq] at found
@@ -428,7 +709,7 @@ theorem Target.resolve_sound {P : Plan Group waves} {access : Access} {g : Group
         rwa [h.eq] at this
       have nat := congrArg BitVec.toNat same
       rw [BitVec.toNat_ofNat] at nat
-      rw [← nat]
+      rw [← nat, jump]
       cases value <;> rfl
     · split at found
       · cases found
@@ -439,6 +720,7 @@ theorem Target.resolve_sound {P : Plan Group waves} {access : Access} {g : Group
         have := holds _ (List.mem_singleton_self _)
         simp only [Event.Holds, h.eq, Simplify.flag_ne_zero] at this
         subst this
+        rw [jump]
         cases value <;> rfl
 
 variable {P : Plan Group waves} {program : Program} {access : Access} {g : Group} {i : Fin waves}
@@ -447,6 +729,13 @@ variable {P : Plan Group waves} {program : Program} {access : Access} {g : Group
 def Code.Of (code : Code) (program : Program) : Prop :=
   ∀ pc entry, code.get pc = some (some entry) → program pc = some entry
 
+theorem kept_subset (limit : Option Nat) (ops : List Pending) :
+    ∀ op ∈ Plan.kept limit ops, op ∈ ops := by
+  intro op member
+  cases limit with
+  | none => exact member
+  | some count => exact List.mem_of_mem_drop member
+
 /-- What one successful symbolic step establishes. -/
 structure Stepped (P : Plan Group waves) (program : Program) (access : Access) (g : Group)
     (i : Fin waves) (env : Env) (p : SymPoint) (x : Point) (p' : SymPoint) (events : List Event) :
@@ -454,153 +743,262 @@ structure Stepped (P : Plan Group waves) (program : Program) (access : Access) (
   le : p.regs.graph.Le p'.regs.graph
   bounded : Bounded p'.regs.graph events
   /-- This part does not depend on the events, so a whole run can be checked before them. -/
-  regs : ∃ r, p'.regs.Describes env r
+  point : ∃ y, p'.Describes env y
   next : (∀ event ∈ events, event.Holds P access g i env p'.regs.graph) →
     ∃ y, P.Next program access g i x y ∧ Emits x y (operations env p'.regs.graph events) ∧
       p'.Describes env y
 
+/-- The stores of a point, seen from a graph that extends its graph. -/
+theorem SymPoint.Describes.stores_mono {env : Env} {p : SymPoint} {x : Point}
+    (h : p.Describes env x) {G : Graph} (le : p.regs.graph.Le G) :
+    ∀ entry ∈ p.stores, (∀ id ∈ entry.2.ids, id < G.size) ∧ entry.1 ≤ p.interval ∧
+      entry.2.denote env G ∈ x.issued ∧
+      (entry.1 = p.interval → entry.2.denote env G ∈ x.recent) := by
+  intro entry member
+  have old := h.stores entry member
+  rw [SymOp.denote_congr fun id used => le.value env id (old.1 id used)]
+  exact ⟨fun id used => lt_of_lt_of_le (old.1 id used) le.size, old.2⟩
+
+/-- `Plan.push` for a load that reads the start of the interval, as in `Plan.Next.vm`. -/
+def issued (view : Space → Memory) (x : Point) (queue : Queue) (op : Pending) (next : Nat) : Point :=
+  let y := { x with
+    regs := x.regs.setAll (op.regWrites view), pc := next
+    issued := op :: x.issued, recent := op :: x.recent }
+  match queue with
+  | .vm => { y with vm := x.vm ++ [op] }
+  | .lgkm => { y with lgkm := x.lgkm ++ [op] }
+
+theorem issue_sound {env : Env} (memory : env.Matches P g) {p p' : SymPoint} {x : Point}
+    (h : p.Describes env x) {track readback : Bool} {S : SymRegs} (describes : S.Describes env x.regs)
+    (le : p.regs.graph.Le S.graph) {queue : Queue} {op : SymOp} {pending : Pending}
+    (is : OpIs env S.graph op pending) {next : Nat} {event : Event}
+    (ok : p.issue track readback S queue op next = .ok (p', event)) :
+    S.graph.Le p'.regs.graph ∧ Bounded S.graph [event] ∧
+      operations env S.graph [event] = [(x.interval, pending)] ∧
+      p'.Describes env (issued (if readback then P.target g x.interval else P.view g x.interval) x
+        queue pending next) ∧
+      (event.Holds P access g i env S.graph → if readback then pending.Allowed access ∧
+          (∀ space, pending.stores space = []) ∧
+          ∀ entry ∈ pending.reads, ∀ k < 4, P.Readable g i x pending entry.1 (entry.2 + k)
+        else P.OpValid access g i x.interval pending) := by
+  unfold SymPoint.issue at ok
+  simp only [Bool.cond_eq_ite] at ok
+  split at ok
+  · cases ok
+  rename_i fits
+  have done := SymOp.complete_sound describes is ⟨p.interval, readback⟩
+  have view : env.memory ⟨p.interval, readback⟩ =
+      if readback then P.target g x.interval else P.view g x.interval := by
+    cases readback
+    · simpa [h.interval] using memory.view p.interval
+    · simpa [h.interval] using memory.target p.interval
+  rw [view] at done
+  have stores : ∀ entry ∈ (if (track && !op.isLoad) = true then (p.interval, op) :: p.stores
+      else p.stores), (∀ id ∈ entry.2.ids, id < (op.complete ⟨p.interval, readback⟩ S).1.graph.size) ∧
+      entry.1 ≤ p.interval ∧
+      entry.2.denote env (op.complete ⟨p.interval, readback⟩ S).1.graph ∈ pending :: x.issued ∧
+      (entry.1 = p.interval → entry.2.denote env (op.complete ⟨p.interval, readback⟩ S).1.graph ∈
+        pending :: x.recent) := by
+    have old := h.stores_mono (le.trans done.2)
+    have old : ∀ entry ∈ p.stores, _ := fun entry member =>
+      And.intro (old entry member).1 (And.intro (old entry member).2.1
+        (And.intro (List.mem_cons_of_mem pending (old entry member).2.2.1)
+          fun same => List.mem_cons_of_mem pending ((old entry member).2.2.2 same)))
+    split
+    · intro entry member
+      rcases List.mem_cons.mp member with rfl | member
+      · have same := (is.mono done.2).eq
+        exact ⟨(is.mono done.2).bound, Nat.le_refl _, by simp [same], fun _ => by simp [same]⟩
+      · exact old entry member
+    · exact old
+  have described : p'.Describes env (issued (if readback then P.target g x.interval
+      else P.view g x.interval) x queue pending next) ∧
+      p'.regs = (op.complete ⟨p.interval, readback⟩ S).1 ∧
+      event = if readback then .readback p.interval op p.stores else .access p.interval op := by
+    cases queue
+    · dsimp only at ok
+      split at ok
+      · rename_i global
+        cases ok
+        refine ⟨{ h with
+          regs := done.1, pc := rfl, vm := h.vm.push is.dest, stores := stores
+          vm_global := fun op' member => ?_ }, rfl, rfl⟩
+        rcases List.mem_append.mp member with member | member
+        · exact h.vm_global op' member
+        · obtain rfl := List.mem_singleton.mp member
+          exact is.space global
+      · cases ok
+    · cases ok
+      exact ⟨{ h with
+        regs := done.1, pc := rfl, lgkm := h.lgkm.push is.dest, stores := stores }, rfl, rfl⟩
+  obtain ⟨described, regs, rfl⟩ := described
+  refine ⟨regs ▸ done.2, ?_, ?_, described, ?_⟩
+  · intro event member id used
+    obtain rfl := List.mem_singleton.mp member
+    cases readback
+    · exact is.bound id used
+    · rcases List.mem_append.mp used with used | used
+      · exact is.bound id used
+      · obtain ⟨entry, listed, used⟩ := List.mem_flatMap.mp used
+        exact (h.stores_mono le entry listed).1 id used
+  · cases readback <;> simp [operations, h.interval, is.eq]
+  · cases readback
+    · intro holds
+      simpa only [Bool.false_eq_true, ite_false, Event.Holds, is.eq, ← h.interval] using holds
+    · intro holds
+      simp only [Bool.true_and, Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true] at fits
+      obtain ⟨settled, load⟩ := fits
+      simp only [SymPoint.settled, Bool.and_eq_true, Bool.not_eq_true'] at settled
+      obtain ⟨⟨⟨olderVm, olderLgkm⟩, vm⟩, lgkm⟩ := settled
+      simp only [ite_true, Event.Holds, is.eq] at holds
+      refine ⟨holds.1, is.load load, fun entry member k lt => ?_⟩
+      rcases holds.2 entry member k lt with free | ⟨vector, owned, store, listed, same, writes⟩
+      · exact .inl (by rw [h.interval]; exact free)
+      · refine .inr ⟨vector, by rw [h.interval]; exact owned, store.2.denote env S.graph, ?_, ?_,
+          writes⟩
+        · have old := (h.stores_mono le store listed).2.2
+          cases space : entry.1
+          · exact old.1
+          · exact old.2 (same space)
+        · intro outstanding
+          have none := Pending.registers_of_writes writes
+          rcases List.mem_append.mp outstanding with member | member
+          · exact (olderVm ▸ h.vm).no_store vm member none
+          · exact (olderLgkm ▸ h.lgkm).no_store lgkm member none
+
 theorem step_sound {env : Env} {code : Code} (of : code.Of program) (memory : env.Matches P g)
-    {p p' : SymPoint} {x : Point} {decisions rest : List Bool} {events : List Event}
-    (h : p.Describes env x) (active : p.finished = false)
-    (ok : step code decisions p = .ok (p', rest, events)) :
+    {readbacks : List Nat} {p p' : SymPoint} {x : Point} {decisions rest : List Bool}
+    {events : List Event} (h : p.Describes env x) (active : p.finished = false)
+    (ok : step code readbacks decisions p = .ok (p', rest, events)) :
     Stepped P program access g i env p x p' events := by
   unfold step at ok
   split at ok
   · cases ok
   · cases ok
-  · rename_i instr size fetched
-    have fetch : program x.pc = some (instr, size) := by rw [h.pc]; exact of _ _ fetched
-    have active : x.finished = false := h.finished.trans active
-    cases hazard : p.vm.any (·.hazard instr) || p.lgkm.any (·.hazard instr)
-    case true => rw [hazard] at ok; cases ok
-    rw [hazard, Bool.cond_false] at ok
-    rw [Bool.or_eq_false_iff] at hazard
-    have clear : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false := fun op member =>
-      (List.mem_append.mp member).elim (h.vm.clear hazard.1 op) (h.lgkm.clear hazard.2 op)
-    have outcome := effect_sound (env := env) (r := x.regs) (G := p.regs.graph) instr (p.pc + size)
-      p.regs h.regs (.refl _)
-    rw [← h.pc] at outcome
-    rw [← h.pc] at ok
-    generalize effect instr (x.pc + size) p.regs = result at outcome ok
-    obtain ⟨S, symbolic⟩ := result
-    obtain ⟨describes, le, is⟩ := outcome
-    dsimp only at describes le is ok
-    generalize concrete : instr.effect x.regs (x.pc + size) = effect at is
-    have complete : ∀ {op : SymOp} {pending : Pending}, OpIs env S.graph op pending →
-        (op.complete p.interval S).1.Describes env
-            (x.regs.setAll (pending.regWrites (P.view g x.interval))) ∧
-          S.graph.Le (op.complete p.interval S).1.graph := fun isOp => by
-      rw [h.interval, ← memory.memory]
-      exact SymOp.complete_sound describes isOp p.interval
-    cases is with
-    | regs writes next =>
-      dsimp only at ok
-      split at ok
-      · cases ok
-      · rename_i found
-        cases ok
-        have applied := applyAll_sound describes writes
-        have target := Target.resolve_sound (P := P) (access := access) (g := g) (i := i)
-          describes.wf next found
-        refine ⟨le.trans applied.2, target.1.mono applied.2, ⟨_, applied.1⟩, fun holds => ?_⟩
-        have here := target.2.2 fun event member =>
-          (Event.holds_congr applied.2 (target.1 event member)).mp (holds event member)
-        refine ⟨_, .regs active fetch clear concrete, ?_, ?_⟩
-        · rw [operations_congr applied.2 target.1, target.2.1]
-          exact .none rfl rfl rfl
-        · exact { h with regs := applied.1, pc := here.symm }
-    | @memory queue op pending isOp =>
-      have done := complete isOp
-      have bound : Bounded S.graph [.access p.interval op] := by
-        simpa [Bounded, Event.ids] using isOp.bound
-      have issued : operations env (op.complete p.interval S).1.graph [.access p.interval op] =
-          [(x.interval, pending)] := by
-        rw [operations_congr done.2 bound, h.interval, ← isOp.eq]; rfl
-      have valid : (.access p.interval op : Event).Holds P access g i env
-          (op.complete p.interval S).1.graph → P.OpValid access g i x.interval pending := by
-        intro holds
-        have := (Event.holds_congr done.2 (bound _ (List.mem_singleton_self _))).mp holds
-        simpa only [Event.Holds, isOp.eq, ← h.interval] using this
-      cases queue <;> cases ok <;> refine ⟨le.trans done.2, bound.mono done.2, ⟨_, done.1⟩, fun holds => ?_⟩
-      · refine ⟨_, .vm active fetch clear concrete (valid (holds _ (List.mem_singleton_self _))),
-          ?_, ?_⟩
-        · rw [issued]; exact .one rfl rfl rfl
-        · exact { h with regs := done.1, pc := rfl, vm := h.vm.push isOp.dest }
-      · refine ⟨_, .lgkm active fetch clear concrete (valid (holds _ (List.mem_singleton_self _))),
-          ?_, ?_⟩
-        · rw [issued]; exact .one rfl rfl rfl
-        · exact { h with regs := done.1, pc := rfl, lgkm := h.lgkm.push isOp.dest }
-    | @buffer queue op pending id1 id3 word1 word3 effect isOp h1 h3 raw =>
-      have done := complete isOp
-      dsimp only at ok
-      generalize decidedRaw : rawBuffer S.graph id1 id3 = known at ok
-      -- The events that evaluation leaves, and what they give.
-      obtain ⟨list, listed, bound, issued, valid⟩ : ∃ list : List Event,
-          (bif known then [.access p.interval op]
-            else [.resource id1 id3, .access p.interval op]) = list ∧ Bounded S.graph list ∧
-          operations env S.graph list = [(x.interval, pending)] ∧
-          ((∀ event ∈ list, event.Holds P access g i env S.graph) →
-            RawWords word1 word3 ∧ P.OpValid access g i x.interval pending) := by
-        have accessed : (Event.access p.interval op).Holds P access g i env S.graph →
-            P.OpValid access g i x.interval pending := fun holds => by
-          simpa only [Event.Holds, isOp.eq, ← h.interval] using holds
-        have emitted : (env.start + p.interval, op.denote env S.graph) = (x.interval, pending) := by
-          rw [h.interval, isOp.eq]
-        cases known
-        · refine ⟨_, rfl, ?_, congrArg (fun entry => [entry]) emitted, fun holds => ⟨?_, ?_⟩⟩
-          · simpa [Bounded, Event.ids] using ⟨⟨h1.bound, h3.bound⟩, isOp.bound⟩
-          · have := holds (.resource id1 id3) (by simp)
-            simpa only [Event.Holds, h1.eq, h3.eq] using this
-          · exact accessed (holds _ (by simp))
-        · refine ⟨_, rfl, ?_, congrArg (fun entry => [entry]) emitted, fun holds =>
-            ⟨rawBuffer_sound describes.wf h1 h3 decidedRaw, accessed (holds _ (by simp))⟩⟩
-          simpa [Bounded, Event.ids] using isOp.bound
-      rw [listed] at ok
-      have lifted : operations env (op.complete p.interval S).1.graph list =
-          [(x.interval, pending)] := (operations_congr done.2 bound).trans issued
-      have lower : (∀ event ∈ list, event.Holds P access g i env
-          (op.complete p.interval S).1.graph) →
-          RawWords word1 word3 ∧ P.OpValid access g i x.interval pending := fun holds =>
-        valid fun event member =>
-          (Event.holds_congr done.2 (bound event member)).mp (holds event member)
-      cases queue <;> cases ok <;> refine ⟨le.trans done.2, bound.mono done.2, ⟨_, done.1⟩, fun holds => ?_⟩
-      · refine ⟨_, .vm active fetch clear (concrete.trans (raw (lower holds).1)) (lower holds).2,
-          ?_, ?_⟩
-        · rw [lifted]; exact .one rfl rfl rfl
-        · exact { h with regs := done.1, pc := rfl, vm := h.vm.push isOp.dest }
-      · refine ⟨_, .lgkm active fetch clear (concrete.trans (raw (lower holds).1)) (lower holds).2,
-          ?_, ?_⟩
-        · rw [lifted]; exact .one rfl rfl rfl
-        · exact { h with regs := done.1, pc := rfl, lgkm := h.lgkm.push isOp.dest }
-    | wait =>
-      cases ok
-      refine ⟨le, by simp [Bounded], ⟨_, describes⟩, fun _ => ⟨_, .wait active fetch clear concrete, ?_, ?_⟩⟩
-      · exact .none rfl rfl rfl
-      · exact { h with
-          regs := describes, pc := rfl, vm := h.vm.kept _
-          lgkm := by
-            rename_i lgkm _
-            cases lgkm
-            · exact h.lgkm
-            · exact .nil }
-    | barrier =>
-      dsimp only at ok
-      generalize idle : (p.vm.isEmpty && p.lgkm.isEmpty && !p.olderVm && !p.olderLgkm) = free at ok
-      cases free <;> cases ok
-      simp only [Bool.and_eq_true, List.isEmpty_iff, Bool.not_eq_true'] at idle
-      obtain ⟨⟨⟨vm, lgkm⟩, olderVm⟩, olderLgkm⟩ := idle
-      refine ⟨le, by simp [Bounded], ⟨_, describes⟩, fun _ => ⟨_, .barrier active fetch concrete
-        ⟨Outstanding.empty (by simpa [vm, olderVm] using h.vm),
-          Outstanding.empty (by simpa [lgkm, olderLgkm] using h.lgkm)⟩, ?_, ?_⟩⟩
-      · exact .barrier rfl rfl
-      · exact { h with
-          regs := describes, pc := rfl
-          interval := by simp only [h.interval]; omega }
-    | exit =>
-      cases ok
-      refine ⟨le, by simp [Bounded], ⟨_, describes⟩, fun _ => ⟨_, .exit active fetch clear concrete, ?_, ?_⟩⟩
-      · exact .none rfl rfl rfl
-      · exact { h with regs := describes, pc := rfl, vm := .nil, lgkm := .nil, finished := rfl }
-    | unsupported => cases ok
+  rename_i instr size fetched
+  have fetch : program x.pc = some (instr, size) := by rw [h.pc]; exact of _ _ fetched
+  have active : x.finished = false := h.finished.trans active
+  cases hazard : p.vm.any (·.hazard instr) || p.lgkm.any (·.hazard instr)
+  case true => rw [hazard] at ok; cases ok
+  rw [hazard, Bool.cond_false] at ok
+  rw [Bool.or_eq_false_iff] at hazard
+  have clear : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false := fun op member =>
+    (List.mem_append.mp member).elim (h.vm.clear hazard.1 op) (h.lgkm.clear hazard.2 op)
+  have outcome := effect_sound (env := env) (r := x.regs) (G := p.regs.graph) instr (p.pc + size)
+    p.regs h.regs (.refl _)
+  have here := h.pc
+  rw [← here] at outcome
+  generalize next : p.pc + size = after at ok
+  rw [show x.pc + size = after by rw [here, next]] at outcome
+  have next : x.pc + size = after := by rw [here, next]
+  generalize effect instr after p.regs = result at outcome ok
+  obtain ⟨S, symbolic⟩ := result
+  obtain ⟨describes, le, is⟩ := outcome
+  dsimp only at describes le is ok
+  generalize concrete : instr.effect x.regs after = effect at is
+  rw [← next] at concrete
+  have stores := h.stores_mono le
+  cases is with
+  | @regs writes list target pc checks effect writesAre jump inside eq =>
+    dsimp only at ok
+    split at ok
+    · cases ok
+    rename_i pc' decisions' assumed found
+    cases ok
+    have applied := applyAll_sound describes writesAre
+    have resolved := Jump.resolve_sound (P := P) (access := access) (g := g) (i := i)
+      describes.wf jump found
+    have bound : Bounded S.graph (openChecks S.graph checks ++ assumed) :=
+      (openChecks_bounded inside).append resolved.1
+    have described (pc : Nat) (same : pc = pc') : SymPoint.Describes
+        { p with regs := (applyAll writes S).1, pc := pc' } env
+        { x with regs := x.regs.setAll list, pc := pc } :=
+      { h with regs := applied.1, pc := same, stores := h.stores_mono (le.trans applied.2) }
+    refine ⟨le.trans applied.2, bound.mono applied.2, ⟨_, described pc' rfl⟩, fun holds => ?_⟩
+    have holds : ∀ event ∈ openChecks S.graph checks ++ assumed,
+        event.Holds P access g i env S.graph := fun event member =>
+      (Event.holds_congr applied.2 (bound event member)).mp (holds event member)
+    have target := resolved.2.2 fun event member => holds event (List.mem_append_right _ member)
+    have effect_eq := eq (openChecks_sound describes.wf inside fun event member =>
+      holds event (List.mem_append_left _ member))
+    refine ⟨_, .regs active fetch clear (concrete.trans effect_eq), ?_, described _ target.symm⟩
+    rw [operations_congr applied.2 bound, operations_append, openChecks_operations, resolved.2.1]
+    exact .none rfl rfl rfl
+  | @memory queue op pending checks effect isOp inside eq =>
+    dsimp only at ok
+    split at ok
+    · cases ok
+    rename_i p'' event issue
+    cases ok
+    generalize readbacks.any (·.beq p.pc) = readback at issue
+    have done := issue_sound (P := P) (access := access) (g := g) (i := i) memory h describes le isOp
+      issue
+    have bound : Bounded S.graph (openChecks S.graph checks ++ [event]) :=
+      (openChecks_bounded inside).append done.2.1
+    refine ⟨le.trans done.1, bound.mono done.1, ⟨_, done.2.2.2.1⟩, fun holds => ?_⟩
+    have holds : ∀ event' ∈ openChecks S.graph checks ++ [event],
+        event'.Holds P access g i env S.graph := fun event member =>
+      (Event.holds_congr done.1 (bound event member)).mp (holds event member)
+    have effect_eq := concrete.trans (eq (openChecks_sound describes.wf inside fun event member =>
+      holds event (List.mem_append_left _ member)))
+    have valid := done.2.2.2.2 (holds event (by simp))
+    refine ⟨_, ?_, ?_, done.2.2.2.1⟩
+    · rw [← next]
+      cases readback
+      · have valid : P.OpValid access g i x.interval pending := valid
+        cases queue
+        · exact .vm active fetch clear effect_eq valid
+        · exact .lgkm active fetch clear effect_eq valid
+      · have valid : pending.Allowed access ∧ (∀ space, pending.stores space = []) ∧
+            ∀ entry ∈ pending.reads, ∀ k < 4, P.Readable g i x pending entry.1 (entry.2 + k) := valid
+        have all := Plan.Next.readback (P := P) active fetch clear effect_eq valid.1 valid.2.1
+          valid.2.2
+        cases queue <;> exact all
+    · rw [operations_congr done.1 bound, operations_append, openChecks_operations, done.2.2.1]
+      cases queue <;> exact .one rfl rfl rfl
+  | @wait vm lgkm =>
+    cases ok
+    have described : SymPoint.Describes { p with
+          regs := S, pc := after, vm := (keptDests vm p.olderVm p.vm).1
+          olderVm := (keptDests vm p.olderVm p.vm).2
+          lgkm := (keptLgkmDests lgkm p.olderLgkm p.lgkm).1
+          olderLgkm := (keptLgkmDests lgkm p.olderLgkm p.lgkm).2 } env
+        { x with pc := x.pc + size, vm := Plan.kept vm x.vm, lgkm := Plan.keptLgkm lgkm x.lgkm } :=
+      { regs := describes, pc := next, interval := h.interval, vm := h.vm.kept vm
+        lgkm := h.lgkm.keptLgkm lgkm
+        vm_global := fun op member => h.vm_global op (kept_subset vm _ op member)
+        finished := h.finished, stores := stores }
+    exact ⟨le, by simp [Bounded], ⟨_, described⟩, fun _ =>
+      ⟨_, .wait active fetch clear concrete, .none rfl rfl rfl, described⟩⟩
+  | barrier =>
+    dsimp only at ok
+    generalize idle : (p.lgkm.isEmpty && !p.olderLgkm) = free at ok
+    cases free <;> cases ok
+    simp only [Bool.and_eq_true, List.isEmpty_iff, Bool.not_eq_true'] at idle
+    have settled : x.lgkm = [] := Outstanding.empty (by simpa [idle.1, idle.2] using h.lgkm)
+    have later : ∀ entry ∈ p.stores, (∀ id ∈ entry.2.ids, id < S.graph.size) ∧
+        entry.1 ≤ p.interval + 1 ∧ entry.2.denote env S.graph ∈ x.issued ∧
+        (entry.1 = p.interval + 1 → entry.2.denote env S.graph ∈ ([] : List Pending)) := by
+      intro entry member
+      obtain ⟨inside, early, listed, _⟩ := stores entry member
+      exact ⟨inside, Nat.le_succ_of_le early, listed, fun same => by omega⟩
+    have described : SymPoint.Describes { p with
+          regs := S, pc := after, interval := p.interval + 1 } env
+        { x with pc := x.pc + size, interval := x.interval + 1, recent := [] } :=
+      { regs := describes, pc := next, interval := by simp only [h.interval]; omega, vm := h.vm
+        lgkm := h.lgkm, vm_global := h.vm_global, finished := h.finished, stores := later }
+    exact ⟨le, by simp [Bounded], ⟨_, described⟩, fun _ =>
+      ⟨_, .barrier active fetch concrete settled h.vm_global, .barrier rfl rfl, described⟩⟩
+  | exit =>
+    cases ok
+    have described : SymPoint.Describes { p with
+          regs := S, vm := [], lgkm := [], olderVm := false, olderLgkm := false, finished := true } env
+        { x with vm := [], lgkm := [], finished := true } :=
+      { regs := describes, pc := here, interval := h.interval, vm := .nil, lgkm := .nil
+        vm_global := fun op member => absurd member List.not_mem_nil
+        finished := rfl, stores := stores }
+    exact ⟨le, by simp [Bounded], ⟨_, described⟩, fun _ =>
+      ⟨_, .exit active fetch clear concrete, .none rfl rfl rfl, described⟩⟩
+  | unsupported => cases ok
 
 end AMDGPU.Symbolic

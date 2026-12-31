@@ -14,7 +14,8 @@ abbrev Code := Stack (Option (Instr × Nat))
 def Code.ofEntries (entries : List (Option (Instr × Nat))) : Code :=
   entries.foldr Stack.push .empty
 
-/-- The registers an outstanding load will write. A store has `count = 0`. -/
+/-- What is known about an outstanding operation: the registers it will write, and with `vector` that it
+completes in issue order, which only scalar loads do not. A store has `count = 0`. -/
 structure Dest where
   vector : Bool
   first : Nat
@@ -23,8 +24,22 @@ structure Dest where
 
 def SymOp.dest : SymOp → Dest
   | .sload dst _ _ _ count => ⟨false, dst, count⟩
-  | .vload dst _ _ _ count => ⟨true, dst, count⟩
-  | .store .. => ⟨false, 0, 0⟩
+  | .vload dst _ _ _ deltas => ⟨true, dst, deltas.length⟩
+  | .tload _ dst _ _ => ⟨true, dst, 2⟩
+  | .deliver dst _ _ values => ⟨true, dst, values.length⟩
+  | .store .. | .storeHalf .. => ⟨true, 0, 0⟩
+
+/-- Whether the operation accesses no LDS. -/
+def SymOp.isGlobal : SymOp → Bool
+  | .sload .. | .deliver .. => true
+  | .vload _ _ _ address _ | .store _ _ address _ => match address with
+    | .lds _ => false
+    | _ => true
+  | .storeHalf .. | .tload .. => false
+
+def SymOp.isLoad : SymOp → Bool
+  | .store .. | .storeHalf .. => false
+  | _ => true
 
 def Dest.registers (dest : Dest) : List Nat := (List.range dest.count).map (dest.first + ·)
 
@@ -42,14 +57,18 @@ structure SymPoint where
   /-- Whether stores from before the symbolic run may still be outstanding. -/
   olderVm : Bool := false
   olderLgkm : Bool := false
+  /-- Stores issued in the run with their barrier interval, if the run has loads that read them. -/
+  stores : List (Nat × SymOp) := []
   finished : Bool := false
   deriving DecidableEq, Repr
 
 inductive Event where
   /-- The operation has to be a valid access of the plan. -/
   | access (interval : Nat) (op : SymOp)
-  /-- These have to be the second and fourth words of a raw buffer resource. -/
-  | resource (word1 word3 : Id)
+  /-- The load may also read bytes that its wave wrote with one of these stores. -/
+  | readback (interval : Nat) (op : SymOp) (stores : List (Nat × SymOp))
+  /-- The instruction needs this to have an effect. -/
+  | check (check : Check)
   /-- The run assumed that the condition is not 0 (`taken`) or 0. -/
   | decided (condition : Id) (taken : Bool)
   deriving DecidableEq, Repr
@@ -60,20 +79,35 @@ def rawBuffer (G : Graph) (word1 word3 : Id) : Bool :=
   | some value => value.beq 0x27000 && (Simplify.width G Simplify.analysisDepth word1).ble 16
   | none => false
 
+/-- Whether evaluation shows that a check holds. -/
+def Check.decided (G : Graph) : Check → Bool
+  | .raw word1 word3 => rawBuffer G word1 word3
+  | .full low high => Simplify.allLanes G low high
+  | .aligned _ _ offset delta align => (delta % align).beq 0 &&
+      (2 ^ Simplify.lowZeros G Simplify.analysisDepth offset % align).beq 0
+  | .paired .. => false
+
+/-- The checks that evaluation leaves open. -/
+def openChecks (G : Graph) : List Check → List Event
+  | [] => []
+  | check :: rest => bif check.decided G then openChecks G rest else .check check :: openChecks G rest
+
 inductive Failure where
   | undefined (pc : Nat)
   | hazard (pc : Nat)
   | unsupported (pc : Nat)
-  /-- An operation is outstanding at a barrier. -/
+  /-- An LDS or scalar memory operation is outstanding at a barrier. -/
   | barrier (pc : Nat)
+  /-- A load is to read stores of its wave before a wait has covered them. -/
+  | unsettled (pc : Nat)
   /-- A branch needs a decision that was not given. -/
   | undecided (pc : Nat)
   | outOfSteps (pc : Nat)
   deriving DecidableEq, Repr
 
-/-- The program counter after a target, the remaining decisions and what was assumed. -/
-def Target.resolve (G : Graph) (decisions : List Bool) :
-    Target → Option (Nat × List Bool × List Event)
+/-- The program counter after a jump, the remaining decisions and what was assumed. -/
+def Jump.resolve (G : Graph) (decisions : List Bool) :
+    Jump → Option (Nat × List Bool × List Event)
   | .pc next => some (next, decisions, [])
   | .branch condition yes no =>
     match G.const? condition with
@@ -83,45 +117,70 @@ def Target.resolve (G : Graph) (decisions : List Bool) :
       | [] => none
       | taken :: rest => some (bif taken then yes else no, rest, [.decided condition taken])
 
-/-- The entries that a wait leaves outstanding, and whether older ones may remain. -/
+/-- The vector memory operations a wait leaves outstanding, and whether older ones may remain. -/
 def keptDests (limit : Option Nat) (older : Bool) (dests : List Dest) : List Dest × Bool :=
   match limit with
   | none => (dests, older)
   | some count =>
     bif count.ble dests.length then (dests.drop (dests.length - count), false) else (dests, older)
 
-/-- Execute the instruction at the program counter. -/
-def step (code : Code) (decisions : List Bool) (p : SymPoint) :
+/-- Of LDS and scalar operations, those that may be outstanding when at most `count` are. -/
+def atMost (count : Nat) : List Dest → List Dest
+  | [] => []
+  | dest :: rest =>
+    let behind := bif dest.vector then (rest.filter (·.vector)).length else 0
+    bif behind.blt count then dest :: atMost count rest else atMost count rest
+
+/-- `keptDests` for LDS and scalar operations. -/
+def keptLgkmDests (limit : Option Nat) (older : Bool) (dests : List Dest) : List Dest × Bool :=
+  match limit with
+  | none => (dests, older)
+  | some count => (atMost count dests, bif count.beq 0 then false else older)
+
+/-- Whether a wait has covered every store. -/
+def SymPoint.settled (p : SymPoint) : Bool :=
+  !p.olderVm && !p.olderLgkm && p.vm.all (fun dest => !dest.count.beq 0) &&
+    p.lgkm.all (fun dest => !dest.count.beq 0)
+
+/-- Issue a memory operation. A load with `readback` reads the memory at the end of the interval. -/
+def SymPoint.issue (p : SymPoint) (track readback : Bool) (regs : SymRegs) (queue : Queue)
+    (op : SymOp) (next : Nat) : Except Failure (SymPoint × Event) :=
+  bif readback && !(p.settled && op.isLoad) then .error (.unsettled p.pc)
+  else
+    let p' := { p with
+      regs := (op.complete ⟨p.interval, readback⟩ regs).1, pc := next
+      stores := bif track && !op.isLoad then (p.interval, op) :: p.stores else p.stores }
+    let event := bif readback then .readback p.interval op p.stores else .access p.interval op
+    match queue with
+    | .vm => bif op.isGlobal then .ok ({ p' with vm := p.vm ++ [op.dest] }, event)
+      else .error (.unsupported p.pc)
+    | .lgkm => .ok ({ p' with lgkm := p.lgkm ++ [op.dest] }, event)
+
+/-- Execute the instruction at the program counter. The loads at `readbacks` may read bytes that
+their own wave has stored. -/
+def step (code : Code) (readbacks : List Nat) (decisions : List Bool) (p : SymPoint) :
     Except Failure (SymPoint × List Bool × List Event) :=
   match code.get p.pc with
   | none | some none => .error (.undefined p.pc)
   | some (some (instr, size)) =>
     bif p.vm.any (·.hazard instr) || p.lgkm.any (·.hazard instr) then .error (.hazard p.pc)
     else match effect instr (p.pc + size) p.regs with
-    | (regs, .regs writes target) =>
+    | (regs, .regs writes target checks) =>
       match target.resolve regs.graph decisions with
       | none => .error (.undecided p.pc)
       | some (pc, decisions, events) =>
-        .ok ({ p with regs := (applyAll writes regs).1, pc := pc }, decisions, events)
-    | (regs, .memory queue op resource) =>
-      let events := match resource with
-        | none => [.access p.interval op]
-        | some (word1, word3) =>
-          bif rawBuffer regs.graph word1 word3 then [.access p.interval op]
-          else [.resource word1 word3, .access p.interval op]
-      let regs := (op.complete p.interval regs).1
-      match queue with
-      | .vm => .ok ({ p with regs, pc := p.pc + size, vm := p.vm ++ [op.dest] }, decisions, events)
-      | .lgkm =>
-        .ok ({ p with regs, pc := p.pc + size, lgkm := p.lgkm ++ [op.dest] }, decisions, events)
+        .ok ({ p with regs := (applyAll writes regs).1, pc := pc }, decisions,
+          openChecks regs.graph checks ++ events)
+    | (regs, .memory queue op checks) =>
+      match p.issue (!readbacks.isEmpty) (readbacks.any (·.beq p.pc)) regs queue op (p.pc + size) with
+      | .error failure => .error failure
+      | .ok (p', event) => .ok (p', decisions, openChecks regs.graph checks ++ [event])
     | (regs, .wait vm lgkm) =>
-      match keptDests vm p.olderVm p.vm with
-      | (kept, older) => .ok ({ p with
-          regs, pc := p.pc + size, vm := kept, olderVm := older
-          lgkm := bif lgkm then [] else p.lgkm
-          olderLgkm := bif lgkm then false else p.olderLgkm }, decisions, [])
+      match keptDests vm p.olderVm p.vm, keptLgkmDests lgkm p.olderLgkm p.lgkm with
+      | (vm, olderVm), (lgkm, olderLgkm) =>
+        .ok ({ p with regs, pc := p.pc + size, vm, olderVm, lgkm, olderLgkm }, decisions, [])
     | (regs, .barrier) =>
-      bif p.vm.isEmpty && p.lgkm.isEmpty && !p.olderVm && !p.olderLgkm then
+      bif p.lgkm.isEmpty && !p.olderLgkm then
         .ok ({ p with regs, pc := p.pc + size, interval := p.interval + 1 }, decisions, [])
       else .error (.barrier p.pc)
     | (regs, .exit) => .ok ({ p with
@@ -131,15 +190,16 @@ def step (code : Code) (decisions : List Bool) (p : SymPoint) :
 
 /-- Execute at least one instruction, until the program ends or reaches one of `stops`. The events
 are in program order. -/
-def run (code : Code) (stops : List Nat) : (steps : Nat) → (decisions : List Bool) → SymPoint →
-    Except Failure (SymPoint × List Event)
-  | 0, _, p => .error (.outOfSteps p.pc)
-  | steps + 1, decisions, p =>
-    match step code decisions p with
+def run (code : Code) (stops : List Nat) (steps : Nat) (decisions : List Bool) (p : SymPoint)
+    (readbacks : List Nat := []) : Except Failure (SymPoint × List Event) :=
+  match steps with
+  | 0 => .error (.outOfSteps p.pc)
+  | steps + 1 =>
+    match step code readbacks decisions p with
     | .error failure => .error failure
     | .ok (p, decisions, events) =>
       bif p.finished || stops.any (·.beq p.pc) then .ok (p, events)
-      else match run code stops steps decisions p with
+      else match run code stops steps decisions p readbacks with
         | .error failure => .error failure
         | .ok (last, rest) => .ok (last, events ++ rest)
 

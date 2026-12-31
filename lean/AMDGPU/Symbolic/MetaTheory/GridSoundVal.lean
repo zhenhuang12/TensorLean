@@ -20,21 +20,27 @@ structure Points (P : Plan Group waves) (program : Program) (access : Access) (g
   last : point count = y
   next : ∀ k < count, P.Next program access g i (point k) (point (k + 1))
   issued : y.issued = (ops.map Prod.snd).reverse ++ x.issued
+  monotone : x.interval ≤ y.interval
   later : ∀ entry ∈ ops, x.interval ≤ entry.1
+  before : ∀ entry ∈ ops, entry.1 ≤ y.interval
   barrier : ∀ interval, x.interval ≤ interval → interval < y.interval →
     ∃ k < count, (point k).interval = interval ∧ (point (k + 1)).interval = interval + 1 ∧
       (∀ entry ∈ ops, entry.1 = interval → entry.2 ∈ (point k).recent) ∧
       (interval = x.interval → ∀ op ∈ x.recent, op ∈ (point k).recent)
+  /-- The operations of the interval in which the steps end. -/
+  final : ∀ entry ∈ ops, entry.1 = y.interval → entry.2 ∈ y.recent
+  carried : x.interval = y.interval → ∀ op ∈ x.recent, op ∈ y.recent
 
 theorem Steps.points {g : Group} {i : Fin waves} {count : Nat} {x y : Point}
     {ops : List (Nat × Pending)} (h : Steps P program access g i count x ops y) :
     ∃ point, Points P program access g i count x ops y point := by
   induction h with
   | @nil x =>
-    exact ⟨fun _ => x, rfl, rfl, by simp, by simp, by simp, fun t low high => by omega⟩
+    exact ⟨fun _ => x, rfl, rfl, by simp, by simp, Nat.le_refl _, by simp, by simp, fun t low high => by omega,
+      by simp, fun _ _ member => member⟩
   | @cons count x y z first rest next emits _ ih =>
     obtain ⟨point, h⟩ := ih
-    refine ⟨fun k => match k with | 0 => x | k + 1 => point k, rfl, h.last, ?_, ?_, ?_, ?_⟩
+    refine ⟨fun k => match k with | 0 => x | k + 1 => point k, rfl, h.last, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro k lt
       cases k with
       | zero => dsimp only; rw [h.first]; exact next
@@ -44,6 +50,11 @@ theorem Steps.points {g : Group} {i : Fin waves} {count : Nat} {x y : Point}
       | none issued => simp [issued]
       | one issued => simp [issued]
       | barrier issued => simp [issued]
+    · have := h.monotone
+      cases emits with
+      | none _ _ interval => omega
+      | one _ _ interval => omega
+      | barrier _ interval => omega
     · intro entry member
       cases emits with
       | none _ _ interval => rw [← interval]; exact h.later entry member
@@ -52,6 +63,15 @@ theorem Steps.points {g : Group} {i : Fin waves} {count : Nat} {x y : Point}
         · exact Nat.le_refl _
         · rw [← interval]; exact h.later entry member
       | barrier _ interval => have := h.later entry member; omega
+    · intro entry member
+      have monotone := h.monotone
+      cases emits with
+      | none => exact h.before entry member
+      | one _ _ interval =>
+        rcases List.mem_cons.mp member with rfl | member
+        · dsimp only; omega
+        · exact h.before entry member
+      | barrier => exact h.before entry member
     · intro t low high
       cases emits with
       | none _ recent interval =>
@@ -75,6 +95,22 @@ theorem Steps.points {g : Group} {i : Fin waves} {count : Nat} {x y : Point}
           omega
         · obtain ⟨k, lt, here, there, ops, _⟩ := h.barrier t (by omega) high
           exact ⟨k + 1, by omega, here, there, ops, fun same => absurd same now⟩
+    · intro entry member same
+      cases emits with
+      | none => exact h.final entry member same
+      | one _ recent interval =>
+        rcases List.mem_cons.mp member with rfl | member
+        · exact h.carried (interval.trans same) _ (by rw [recent]; exact List.mem_cons_self)
+        · exact h.final entry member same
+      | barrier => exact h.final entry member same
+    · intro same op member
+      cases emits with
+      | none _ recent interval => exact h.carried (interval.trans same) op (recent ▸ member)
+      | one _ recent interval =>
+        exact h.carried (interval.trans same) op (by rw [recent]; exact List.mem_cons_of_mem _ member)
+      | barrier _ interval =>
+        have := h.monotone
+        omega
 
 section Stores
 
@@ -193,17 +229,23 @@ theorem Stores.opValid {stores : Stores Group waves} {global : Memory} {lds : Gr
       exact ⟨writer_written (oneLds g interval) listed covers,
         (landed_written (oneLds g interval) _ listed covers).trans byte⟩
 
-/-- A symbolic run of every wave from launch to the program end. -/
+/-- A symbolic run of every wave from launch to the program end. A wave may end before the other waves
+of its workgroup have passed all barriers, and a partial workgroup has absent waves. -/
 structure WaveRuns (P : Plan Group waves) (program : Program) (access : Access)
     (start : Machine Group waves) (ops : Group → Fin waves → List (Nat × Pending))
     (barriers : Group → Nat) : Prop where
-  launch : ∀ g i, start.wave g i = { regs := (start.wave g i).regs, pc := (start.wave g i).pc }
   global_start : P.globalStart = start.global
   lds_start : ∀ g, P.ldsAt g 0 = start.lds g
-  run : ∀ g i, ∃ (p last : SymPoint) (env env' : Env),
-    p.Describes env { regs := (start.wave g i).regs, pc := (start.wave g i).pc } ∧
-      Reaches P program access g i p env (ops g i) last env' ∧
-      last.finished = true ∧ env'.start + last.interval = barriers g
+  /-- No cache holds a value from before the launch. -/
+  stale_start : ∀ cache g byte value, ¬start.stale cache g byte value
+  run : ∀ g i,
+    start.wave g i = { regs := (start.wave g i).regs, pc := (start.wave g i).pc, status := .done } ∧
+      ops g i = [] ∨
+    start.wave g i = { regs := (start.wave g i).regs, pc := (start.wave g i).pc } ∧
+      ∃ (p last : SymPoint) (env env' : Env),
+        p.Describes env { regs := (start.wave g i).regs, pc := (start.wave g i).pc } ∧
+        Reaches P program access g i p env (ops g i) last env' ∧
+        last.finished = true ∧ env'.start + last.interval ≤ barriers g
 
 /-- Every changed byte is stored by a listed operation. -/
 structure Covered (P : Plan Group waves) (ops : Group → Fin waves → List (Nat × Pending))
@@ -236,27 +278,34 @@ theorem WaveRuns.valid {start : Machine Group waves}
     {ops : Group → Fin waves → List (Nat × Pending)} {barriers : Group → Nat}
     (h : WaveRuns P program access start ops barriers) (covered : Covered P ops barriers) :
     ∃ path, P.Valid program access start path := by
-  have all : ∀ g i, ∃ (count : Nat) (y : Point) (point : Nat → Point),
-      Points P program access g i count
-        { regs := (start.wave g i).regs, pc := (start.wave g i).pc } (ops g i) y point ∧
-      y.finished = true ∧ y.interval = barriers g := by
+  have all : ∀ g i, ∃ (count : Nat) (x y : Point) (point : Nat → Point),
+      Points P program access g i count x (ops g i) y point ∧ start.wave g i = x.launch ∧
+      x = { regs := x.regs, pc := x.pc, finished := x.finished } ∧
+      y.finished = true ∧ y.interval ≤ barriers g := by
     intro g i
-    obtain ⟨p, last, env, env', describes, reaches, finished, interval⟩ := h.run g i
-    obtain ⟨count, y, steps, final⟩ := reaches _ describes
-    obtain ⟨point, points⟩ := steps.points
-    exact ⟨count, y, point, points, final.finished.trans finished, final.interval.trans interval⟩
-  choose count y point points finished interval using all
-  have first : ∀ g i, point g i 0 =
-      { regs := (start.wave g i).regs, pc := (start.wave g i).pc } := fun g i => (points g i).first
+    rcases h.run g i with ⟨absent, none⟩ | ⟨launch, p, last, env, env', describes, reaches, finished,
+      interval⟩
+    · obtain ⟨point, points⟩ := (Steps.nil (P := P) (program := program) (access := access) (g := g)
+        (i := i) (x := { regs := (start.wave g i).regs, pc := (start.wave g i).pc
+                         finished := true })).points
+      exact ⟨0, _, _, point, none ▸ points, absent.trans (by simp [Point.launch]), rfl, rfl,
+        Nat.zero_le _⟩
+    · obtain ⟨count, y, steps, final⟩ := reaches _ describes
+      obtain ⟨point, points⟩ := steps.points
+      exact ⟨count, _, y, point, points, launch.trans (by simp [Point.launch]), rfl, final.finished.trans finished,
+        final.interval.trans_le interval⟩
+  choose count x y point points launch fresh finished interval using all
+  have first : ∀ g i, point g i 0 = x g i := fun g i => (points g i).first
   refine ⟨{ point := point, length := count, barriers := barriers }, ?_⟩
   exact {
-    waves_start := fun g i => by dsimp only; rw [first]; exact h.launch g i
-    points_start := fun g i => by dsimp only; rw [first]
+    waves_start := fun g i => by dsimp only; rw [first]; exact launch g i
+    points_start := fun g i => by dsimp only; rw [first]; exact fresh g i
     global_start := h.global_start
     lds_start := h.lds_start
     next := fun g i => (points g i).next
     finished := fun g i => by dsimp only; rw [(points g i).last]; exact finished g i
     barriers := fun g i => by dsimp only; rw [(points g i).last]; exact interval g i
+    stale_start := h.stale_start
     global_covered := fun byte => (covered.global byte).imp id
       fun ⟨g, i, entry, member, store, stored, covers⟩ => by
         refine ⟨g, i, entry.2, ?_, store, stored, covers⟩
@@ -265,18 +314,26 @@ theorem WaveRuns.valid {start : Machine Group waves}
         exact List.mem_append_left _ (List.mem_reverse.mpr (List.mem_map_of_mem member))
     lds_covered := fun g t lt byte => (covered.lds g t lt byte).imp id
       fun ⟨i, entry, member, same, store, stored, covers⟩ => by
-        obtain ⟨k, less, here, there, recent, _⟩ := (points g i).barrier t (Nat.zero_le _)
-          (by rw [interval]; exact lt)
-        exact ⟨i, k, less, here, there, entry.2, recent entry member same, store, stored, covers⟩ }
+        have start : (x g i).interval = 0 := by rw [fresh g i]
+        rcases Nat.lt_or_ge t (y g i).interval with passed | last
+        · obtain ⟨k, less, here, there, recent, _⟩ := (points g i).barrier t (by omega) passed
+          exact ⟨i, k, Nat.le_of_lt less, here, fun _ => there, entry.2, recent entry member same,
+            store, stored, covers⟩
+        · have ended : (y g i).interval = t := Nat.le_antisymm last (same ▸ (points g i).before entry member)
+          refine ⟨i, count g i, Nat.le_refl _, ?_, fun less => absurd less (Nat.lt_irrefl _),
+            entry.2, ?_, store, stored, covers⟩
+          · dsimp only; rw [(points g i).last]; exact ended
+          · dsimp only; rw [(points g i).last]
+            exact (points g i).final entry member (same.trans ended.symm) }
 
 /-- The grid neither faults nor races, always makes progress, terminates, and ends with the global
 memory of the plan, in every interleaving. -/
 theorem grid_sound [Fintype Group] [DecidableEq Group] {start : Machine Group waves}
-    {ops : Group → Fin waves → List (Nat × Pending)} {barriers : Group → Nat} (positive : 0 < waves)
+    {ops : Group → Fin waves → List (Nat × Pending)} {barriers : Group → Nat}
     (h : WaveRuns P program access start ops barriers) (covered : Covered P ops barriers) :
     ∃ steps, start.Correct program access P.globalEnd steps := by
   obtain ⟨path, valid⟩ := h.valid covered
-  exact ⟨_, valid.correct positive⟩
+  exact ⟨_, valid.correct⟩
 
 /-- The environment of a wave at launch. -/
 def launchEnv (P : Plan Group waves) (start : Machine Group waves) (g : Group) (i : Fin waves) :
@@ -285,30 +342,55 @@ def launchEnv (P : Plan Group waves) (start : Machine Group waves) (g : Group) (
   param _ := 0
   laneParam _ _ := 0
   global := P.globalStart
+  final := P.globalEnd
   lds := P.ldsAt g
   start := 0
 
+/-- How the waves of a grid launch: at `pc` with the known scalar registers, or absent. -/
+structure Launched (P : Plan Group waves) (start : Machine Group waves) (pc : Nat)
+    (known : List (SReg × Word)) : Prop where
+  wave : ∀ g i, start.wave g i = { regs := (start.wave g i).regs, pc := (start.wave g i).pc
+                                   status := .done } ∨
+    start.wave g i = { regs := (start.wave g i).regs, pc := pc } ∧
+      ∀ entry ∈ known, (start.wave g i).regs.sgpr entry.1 = entry.2
+  global_start : P.globalStart = start.global
+  lds_start : ∀ g, P.ldsAt g 0 = start.lds g
+  stale_start : ∀ cache g byte value, ¬start.stale cache g byte value
+
+/-- The waves that are not absent. -/
+def Machine.Runs (start : Machine Group waves) (g : Group) (i : Fin waves) : Prop :=
+  (start.wave g i).status = .running
+
+open Classical in
+/-- What the waves of a grid issue when each one follows the same symbolic run. -/
+noncomputable def issuedBy (P : Plan Group waves) (start : Machine Group waves) (G : Graph)
+    (events : List Event) (g : Group) (i : Fin waves) : List (Nat × Pending) :=
+  if Machine.Runs start g i then operations (launchEnv P start g i) G events else []
+
 /-- One symbolic run from launch to the program end proves the whole grid, once its events hold for
-every wave and the plan has no other changes of memory. -/
+every wave that is not absent and the plan has no other changes of memory. -/
 theorem grid_of_run [Fintype Group] [DecidableEq Group] {start : Machine Group waves} {code : Code}
-    (of : code.Of program) {known : List (SReg × Word)} {pc steps : Nat} {last : SymPoint}
-    {events : List Event}
-    (ran : run code [] steps [] { regs := .launch known, pc := pc } = .ok (last, events))
-    (finished : last.finished = true) (positive : 0 < waves)
-    (launch : ∀ g i, start.wave g i = { regs := (start.wave g i).regs, pc := pc })
-    (holds : ∀ g i, ∀ entry ∈ known, (start.wave g i).regs.sgpr entry.1 = entry.2)
-    (global_start : P.globalStart = start.global) (lds_start : ∀ g, P.ldsAt g 0 = start.lds g)
-    (valid : ∀ g i, ∀ event ∈ events,
+    (of : code.Of program) {known : List (SReg × Word)} {pc steps : Nat} {readbacks : List Nat}
+    {last : SymPoint} {events : List Event}
+    (ran : run code [] steps [] { regs := .launch known, pc := pc } readbacks = .ok (last, events))
+    (finished : last.finished = true) (launch : Launched P start pc known)
+    (valid : ∀ g i, Machine.Runs start g i → ∀ event ∈ events,
       event.Holds P access g i (launchEnv P start g i) last.regs.graph)
-    (covered : Covered P (fun g i => operations (launchEnv P start g i) last.regs.graph events)
-      fun _ => last.interval) :
+    (covered : Covered P (issuedBy P start last.regs.graph events) fun _ => last.interval) :
     ∃ bound, start.Correct program access P.globalEnd bound := by
-  have pcs : ∀ g i, (start.wave g i).pc = pc := fun g i => congrArg Wave.pc (launch g i)
-  refine grid_sound positive { launch := ?_, global_start, lds_start, run := ?_ } covered
-  · intro g i; rw [pcs]; exact launch g i
-  · intro g i
-    refine ⟨_, last, launchEnv P start g i, launchEnv P start g i, ?_,
-      Reaches.of_run of ⟨rfl, rfl⟩ ran rfl (valid g i), finished, Nat.zero_add _⟩
-    exact ⟨launch_describes known (holds g i), pcs g i, rfl, .nil, .nil, rfl⟩
+  refine grid_sound { launch with run := fun g i => ?_ } covered
+  rcases launch.wave g i with absent | ⟨here, holds⟩
+  · refine .inl ⟨absent, ite_eq_right fun running => ?_⟩
+    rw [Machine.Runs, absent] at running
+    cases running
+  · have running : Machine.Runs start g i := by rw [Machine.Runs, here]
+    have pcs : (start.wave g i).pc = pc := by rw [here]
+    refine .inr ⟨by rw [pcs]; exact here, { regs := .launch known, pc := pc }, last, launchEnv P start g i, launchEnv P start g i, ?_,
+      ?_, finished, (Nat.zero_add _).le⟩
+    · exact { regs := launch_describes known holds, pc := pcs, interval := rfl, vm := .nil
+              lgkm := .nil, vm_global := fun op member => absurd member List.not_mem_nil
+              finished := rfl, stores := fun entry member => absurd member List.not_mem_nil }
+    · rw [issuedBy, ite_eq_left running]
+      exact Reaches.of_run of ⟨rfl, rfl, rfl⟩ ran rfl (valid g i running)
 
 end AMDGPU.Symbolic
