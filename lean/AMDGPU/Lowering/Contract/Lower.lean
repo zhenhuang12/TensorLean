@@ -977,25 +977,25 @@ theorem same_number (u v : Option (SrcValue 𝕜)) : SrcValue.Same u v ↔ SameN
   rcases u with _ | (_ | _ | _ | _) <;> rcases v with _ | (_ | _ | _ | _) <;>
     simp [SrcValue.Same, SameNumber, eq_comm]
 
-theorem number_of (u : Option (SrcValue 𝕜)) : u.bind SrcValue.toReal? = numberOf u := by
+theorem number_of (u : Option (SrcValue 𝕜)) : u.bind SrcValue.toReal? = numberIn u := by
   rcases u with _ | (_ | (_ | _ | _) | _ | _) <;> rfl
 
 /-- The numbers a test compares are determined by the values. -/
 theorem compared_iff (stored exact : Option (SrcValue 𝕜)) (a b : 𝕜) :
     Compared stored exact a b ↔
-      (if (numberOf exact).isSome then (numberOf stored).isSome = true
+      (if (numberIn exact).isSome then (numberIn stored).isSome = true
         else SameNumber stored exact) ∧
-      a = (if (numberOf exact).isSome then (numberOf stored).getD 0 else 0) ∧
-      b = (if (numberOf exact).isSome then (numberOf exact).getD 0 else 0) := by
+      a = (if (numberIn exact).isSome then (numberIn stored).getD 0 else 0) ∧
+      b = (if (numberIn exact).isSome then (numberIn exact).getD 0 else 0) := by
   unfold Compared
-  cases numberOf exact with
+  cases numberIn exact with
   | none => simp
-  | some y => cases numberOf stored <;> simp [eq_comm, and_comm]
+  | some y => cases numberIn stored <;> simp [eq_comm, and_comm]
 
 theorem scale_iff (scale : Option (SrcValue 𝕜)) (s : 𝕜) :
-    ScaleIs scale s ↔ s = (numberOf scale).getD 0 := by
+    ScaleIs scale s ↔ s = (numberIn scale).getD 0 := by
   unfold ScaleIs
-  cases numberOf scale <;> simp [eq_comm]
+  cases numberIn scale <;> simp [eq_comm]
 
 end
 
@@ -1004,11 +1004,11 @@ theorem tolerance_exact : ToleranceExact := by
   have numbers (condition : (ι → 𝕜) → (ι → 𝕜) → (ι → 𝕜) → Prop) :
       (∃ a b s : ι → 𝕜, (∀ i, Compared (stored i) (exact i) (a i) (b i)) ∧
         (∀ i, ScaleIs (scale i) (s i)) ∧ condition a b s) ↔
-      (∀ i, if (numberOf (exact i)).isSome then (numberOf (stored i)).isSome = true
+      (∀ i, if (numberIn (exact i)).isSome then (numberIn (stored i)).isSome = true
         else SameNumber (stored i) (exact i)) ∧
-      condition (fun i => if (numberOf (exact i)).isSome then (numberOf (stored i)).getD 0 else 0)
-        (fun i => if (numberOf (exact i)).isSome then (numberOf (exact i)).getD 0 else 0)
-        (fun i => (numberOf (scale i)).getD 0) := by
+      condition (fun i => if (numberIn (exact i)).isSome then (numberIn (stored i)).getD 0 else 0)
+        (fun i => if (numberIn (exact i)).isSome then (numberIn (exact i)).getD 0 else 0)
+        (fun i => (numberIn (scale i)).getD 0) := by
     simp only [compared_iff, scale_iff, forall_and, ← funext_iff]
     constructor
     · rintro ⟨_, _, _, ⟨kinds, rfl, rfl⟩, rfl, holds⟩

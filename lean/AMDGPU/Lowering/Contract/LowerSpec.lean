@@ -455,7 +455,7 @@ def SameNumber (u v : Option (SrcValue 𝕜)) : Prop :=
     (u = some (.real (.ofReal (k : 𝕜))) ∧ v = some (.int k))
 
 /-- The number a value is: an integer or a finite real. -/
-def numberOf : Option (SrcValue 𝕜) → Option 𝕜
+def numberIn : Option (SrcValue 𝕜) → Option 𝕜
   | some (.int k) => some (k : 𝕜)
   | some (.real (some (some x))) => some x
   | _ => none
@@ -463,12 +463,12 @@ def numberOf : Option (SrcValue 𝕜) → Option 𝕜
 /-- A stored element is compared with the specified one as the numbers `a` and `b`, if the
 specification has a number. Otherwise the two are the same and do not differ. -/
 def Compared (stored exact : Option (SrcValue 𝕜)) (a b : 𝕜) : Prop :=
-  (numberOf exact = some b ∧ numberOf stored = some a) ∨
-    (numberOf exact = none ∧ SameNumber stored exact ∧ a = 0 ∧ b = 0)
+  (numberIn exact = some b ∧ numberIn stored = some a) ∨
+    (numberIn exact = none ∧ SameNumber stored exact ∧ a = 0 ∧ b = 0)
 
 /-- An element's scale is a number, and 0 where it has none. -/
 def ScaleIs (scale : Option (SrcValue 𝕜)) (s : 𝕜) : Prop :=
-  numberOf scale = some s ∨ (numberOf scale = none ∧ s = 0)
+  numberIn scale = some s ∨ (numberIn scale = none ∧ s = 0)
 
 variable [LinearOrder 𝕜]
 
