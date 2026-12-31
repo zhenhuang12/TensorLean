@@ -17,7 +17,15 @@
 | `_bwd_preprocess` | 8 / 2 | `9367e91f005b3459cb85b609aead299a62ffafcb97aa2bf3bc87e95ab5d6743c` |
 | `bwd_kernel_fused_noncausal` | 4 / 1 | `811b872114935b811701d97af9e587400d85339ac9fe5c2dc7339ded5f54723c` |
 
-新旧两包的 `_bwd_preprocess` 代码段与 descriptor 逐字节相同，HSACO 摘要却不同。现有合同按整个 HSACO 的摘要绑定程序，登记首个生产证书前需先确定如何处理这类非代码差异。复查该包时先解压，再用 `--case fa2-launch --capture-dir <目录>`。
+2026-12-31 07:04 UTC 在本机 MI300X 上采集了 [来源已核实的 gfx942 包](fa2-delta-gfx942-git-head.zip)，从 `e7d2453f` 的干净 worktree 导入，`revision_method=git-head`。首次运行与两次全新缓存重跑的代码对象摘要相同，Delta 最大绝对误差为 `4.76837158203125e-7`。
+
+| 符号 | warps / stages | HSACO SHA-256 |
+| --- | --- | --- |
+| `attn_fwd` | 4 / 1 | `6a31b9f9563e4de3df75acaea41ab1ea79fcb5064d4264f7ed5e4f48456a676e` |
+| `_bwd_preprocess` | 8 / 2 | `bcc995a5579e9871d4de104901840e53f5dd3a117408f78b26a30af7ef8354c2` |
+| `bwd_kernel_fused_noncausal` | 4 / 1 | `365b305ca99f99f01b883a89731f503ade8dc7fc079d1ecd473f193f36b9d878` |
+
+gfx950 新旧两包的 `_bwd_preprocess` 代码段与 descriptor 逐字节相同，HSACO 摘要却不同。现有合同按整个 HSACO 的摘要绑定程序，登记首个生产证书前需先确定如何处理这类非代码差异。复查该包时先解压，再用 `--case fa2-launch --capture-dir <目录>`。
 
 镜像为 `lmsysorg/sglang`。gfx950 使用 SaFE 的 `v1.0.0-rocm10-mi35x@sha256:d7a39c6a632637e2a058ee96125deda3bc2972596bb2639cc0d101f68f3b366e`。gfx942 使用 `v0.5.22-rocm10-mi30x@sha256:5658cd0d8de0c68de10d2e349296f55ceff98053182fa87b2a7e942e5e7f3c2a`。两边均为 PyTorch 2.11.0+rocm10.0.0、HIP 7.15.26333、Triton 3.8.0，设备特性为 `sramecc+:xnack-`。
 

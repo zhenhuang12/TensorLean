@@ -151,7 +151,7 @@ git -C proofs diff --name-status 948dc9e985b96bd908e6a716c627393b2a728504 HEAD
 
 ### FP8 实机对照
 
-在 ROCm 设备上运行 `python3 tests/amdgpu/fp8_hardware.py --target gfx950 --output /tmp/fp8.json`。它解码全部 256 个编码，并对每个有限值、相邻值中点及中点两侧的 FP32 输入做编码，核对就近取偶。结果与 [Lean 中的格式](../../lean/AMDGPU/Lowering/FloatFormat.lean) 使用同一组参数。[gfx950 结果](evidence/fp8-gfx950.json) 无差异。gfx942 尚未运行，对应的 `FloatFormat` 行保持 `todo`。
+在 ROCm 设备上运行 `python3 tests/amdgpu/fp8_hardware.py --target gfx950 --output /tmp/fp8.json`。它解码全部 256 个编码，并对每个有限值、相邻值中点及中点两侧的 FP32 输入做编码，核对就近取偶。结果与 [Lean 中的格式](../../lean/AMDGPU/Lowering/FloatFormat.lean) 使用同一组参数。[gfx950](evidence/fp8-gfx950.json) 与 [gfx942](evidence/fp8-gfx942.json) 的结果均无差异。
 
 ### CI
 
