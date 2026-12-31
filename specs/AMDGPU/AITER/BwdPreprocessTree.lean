@@ -53,24 +53,27 @@ def factor (G : Graph) (log : Log (Option Wide)) (id : Id) : Option Factor :=
   | _ => none
 
 /-- All factors of a graph. -/
-def factors (G : Graph) (log : Log (Option Wide)) : List (Id × Factor) :=
-  (List.range G.size).filterMap fun id => (s.factor G log id).map (id, ·)
+def factors (G : Graph) (log : Log (Option Wide)) : Log Factor :=
+  (List.range G.size).foldl (fun factors id =>
+    match s.factor G log id with
+    | some factor => factors.push id factor
+    | none => factors) .empty
 
 /-- The factor is element `d` of row `m` in this lane. -/
-def isElement (factors : List (Id × Factor)) (pointer id lane m d : Nat) : Bool :=
-  match factors.find? fun entry => entry.1.beq id with
+def isElement (G : Graph) (factors : Log Factor) (pointer id lane m d : Nat) : Bool :=
+  id.blt G.size && match factors.get id with
   | none => false
-  | some (_, factor) => factor.pointer.beq pointer &&
+  | some factor => factor.pointer.beq pointer &&
       bif (Lanes.lane factor.on lane).beq 0 then s.headDim.ble d
       else (Lanes.lane factor.m lane).beq m && ((Lanes.lane factor.d lane + factor.skip).beq d &&
         d.blt s.headDim)
 
-def isProduct (factors : List (Id × Factor)) (x y lane m d : Nat) : Bool :=
-  (s.isElement factors 0 x lane m d && s.isElement factors 2 y lane m d) ||
-    (s.isElement factors 2 x lane m d && s.isElement factors 0 y lane m d)
+def isProduct (G : Graph) (factors : Log Factor) (x y lane m d : Nat) : Bool :=
+  (s.isElement G factors 0 x lane m d && s.isElement G factors 2 y lane m d) ||
+    (s.isElement G factors 2 x lane m d && s.isElement G factors 0 y lane m d)
 
 /-- The node computes the tree for row `m` in this lane. -/
-def agrees (G : Graph) (factors : List (Id × Factor)) (target : Target) (m : Nat) :
+def agrees (G : Graph) (factors : Log Factor) (target : Target) (m : Nat) :
     Nat → DotTree → Id → Nat → Bool
   | 0, _, _, _ => false
   | fuel + 1, tree, id, lane =>
@@ -86,11 +89,11 @@ def agrees (G : Graph) (factors : List (Id × Factor)) (target : Target) (m : Na
       | _ => false
     | some ⟨.lanes (.fmul target'), [a, b]⟩ =>
       match tree with
-      | .product d => decide (target' = target) && s.isProduct factors a b lane m d
+      | .product d => decide (target' = target) && s.isProduct G factors a b lane m d
       | _ => false
     | some ⟨.lanes (.ffma target'), [a, b, c]⟩ =>
       match tree with
-      | .fused d rest => decide (target' = target) && (s.isProduct factors a b lane m d &&
+      | .fused d rest => decide (target' = target) && (s.isProduct G factors a b lane m d &&
           agrees G factors target m fuel rest c lane)
       | _ => false
     | _ => false
@@ -100,7 +103,7 @@ def height : Nat := 24
 
 /-- Every word that a wave stores to LDS before the barrier is the tree of its row. `rows` names the row
 of each word of LDS. -/
-def treesOk (G : Graph) (factors : List (Id × Factor)) (target : Target) (tree : DotTree) (rows : List Nat)
+def treesOk (G : Graph) (factors : Log Factor) (target : Target) (tree : DotTree) (rows : List Nat)
     (places : Places) (stores : List (Id × List (Nat × Id))) (wave : Nat) : Bool :=
   stores.all fun store => (List.range 64).all fun lane => force lane fun lane =>
     match places.at_ store.1 wave lane with
@@ -152,9 +155,9 @@ namespace Shape
 
 /-- The tree below a node in one lane. A factor that is zero takes the next element that the row does not
 have. -/
-partial def findTree (G : Graph) (factors : List (Id × Factor)) (id : Id) (lane : Fin 64) (zeros : Nat) :
+partial def findTree (G : Graph) (factors : Log Factor) (id : Id) (lane : Fin 64) (zeros : Nat) :
     Option (DotTree × Nat) :=
-  let element (id : Id) : Option Nat := (factors.lookup id).bind fun factor =>
+  let element (id : Id) : Option Nat := (factors.get id).bind fun factor =>
     if Lanes.lane factor.on lane = 0 then none else some (Lanes.lane factor.d lane + factor.skip)
   let product (a : Id) : Nat × Nat := match element a with
     | some d => (d, zeros)
@@ -173,11 +176,11 @@ partial def findTree (G : Graph) (factors : List (Id × Factor)) (id : Id) (lane
   | _ => none
 
 /-- The row that a node reduces in one lane. -/
-partial def findRow (G : Graph) (factors : List (Id × Factor)) (id : Id) (lane : Fin 64) : Option Nat :=
+partial def findRow (G : Graph) (factors : Log Factor) (id : Id) (lane : Fin 64) : Option Nat :=
   match G.get id with
   | some ⟨.permute select, [a]⟩ => findRow G factors a (select.source lane)
   | some ⟨.lanes (.fadd _), [a, b]⟩ => (findRow G factors a lane).or (findRow G factors b lane)
-  | some ⟨.lanes _, [a, _]⟩ | some ⟨.lanes _, [a, _, _]⟩ => (factors.lookup a).bind fun factor =>
+  | some ⟨.lanes _, [a, _]⟩ | some ⟨.lanes _, [a, _, _]⟩ => (factors.get a).bind fun factor =>
       if Lanes.lane factor.on lane = 0 then none else some (Lanes.lane factor.m lane)
   | _ => none
 

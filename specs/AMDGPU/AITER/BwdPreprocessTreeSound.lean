@@ -129,23 +129,70 @@ theorem factor_sound (wf : G.Wf) (small : s.preloaded ≤ 16) (entry : s.AtEntry
     · rw [value, whole.2 on m offset base same inside active input fits, low_half]
   · cases h
 
+/-- An entry after the last one stays absent. -/
+theorem push_above {α : Type} (index : Nat) (value : α) (log : Log α) {key : Nat} (after : index < key)
+    (absent : log.get key = none) : (log.push index value).get key = none := by
+  have other : key.beq index = false := by rw [Bool.eq_false_iff]; simp; omega
+  have here : index.ble key = true := by simp; omega
+  have single : (Log.tree 1 index (.leaf index value) log).get key = none := by
+    simp [Log.get_tree, LogTree.get_leaf, here, other]
+  unfold Log.push
+  split
+  · rename_i size low first size' low' second rest
+    cases merge : size.beq size' && (low.ble index && low'.ble low)
+    · exact single
+    · simp only [Bool.and_eq_true, Nat.ble_eq] at merge
+      have h1 : low.ble key = true := by simp; omega
+      have h2 : low'.ble key = true := by simp; omega
+      rw [Log.get_tree, h1, Bool.cond_true] at absent
+      simp [force_eq, Log.get_tree, LogTree.get_node, h1, h2, other, absent]
+  · exact single
+
+theorem factors_get {log : Log (Option Wide)} {id : Id} {factor : Factor} (small : id < G.size)
+    (h : (s.factors G log).get id = some factor) : s.factor G log id = some factor := by
+  unfold factors at h
+  let step := fun (factors : Log Factor) (id : Id) =>
+    match s.factor G log id with
+    | some factor => factors.push id factor
+    | none => factors
+  let made (count : Nat) : Log Factor := (List.range count).foldl step .empty
+  suffices all : ∀ count, (∀ key, count ≤ key → (made count).get key = none) ∧
+      ∀ key < count, ∀ factor, (made count).get key = some factor → s.factor G log key = some factor from
+    (all G.size).2 id small factor h
+  intro count
+  induction count with
+  | zero => exact ⟨fun _ _ => rfl, fun _ less => absurd less (Nat.not_lt_zero _)⟩
+  | succ count previous =>
+    obtain ⟨above, below⟩ := previous
+    have next : made (count + 1) = step (made count) count := by
+      simp only [made, List.range_succ, List.foldl_append, List.foldl_cons, List.foldl_nil]
+    rw [next]
+    dsimp only [step]
+    split
+    · rename_i last found
+      refine ⟨fun key after => push_above _ _ _ after (above key (by omega)), fun key less factor h => ?_⟩
+      rw [Log.get_push _ _ _ _ (by omega)] at h
+      split at h
+      · rename_i same; subst same; exact found.trans h
+      · exact below key (by omega) factor h
+    · refine ⟨fun key after => above key (by omega), fun key less factor h => ?_⟩
+      by_cases same : key = count
+      · rw [above key (by omega)] at h; cases h
+      · exact below key (by omega) factor h
+
 theorem isElement_sound (wf : G.Wf) (small : s.preloaded ≤ 16) (entry : s.AtEntry l g env wave)
     (rows : Rows s l g) {log : Log (Option Wide)} (known : Known? (s.atoms l g) env G log)
     {pointer m offset base : Nat} (inside : m < s.preBlock) (active : Active s l g m)
     (input : InputRow s l g pointer m offset base) {id d : Nat} {lane : Fin 64}
-    (h : s.isElement (s.factors G log) pointer id lane m d = true) :
+    (h : s.isElement G (s.factors G log) pointer id lane m d = true) :
     G.value env id lane = s.elementAt l base d := by
   unfold isElement at h
+  rw [Bool.and_eq_true] at h
+  obtain ⟨small', h⟩ := h
   split at h
   · cases h
-  · rename_i id' factor found
-    have same : id' = id := Nat.eq_of_beq_eq_true (List.find?_some (p := fun entry : Id × Factor => entry.1.beq id) found)
-    subst same
-    have member := List.mem_of_find?_eq_some found
-    unfold factors at member
-    obtain ⟨other, -, made⟩ := List.mem_filterMap.mp member
-    obtain ⟨factor', made, same⟩ := Option.map_eq_some_iff.mp made
-    cases same
+  · rename_i factor found
+    have made := factors_get (Nat.blt_eq.mp small') found
     have holds := factor_sound wf small entry rows known made lane
     rw [Bool.and_eq_true] at h
     obtain ⟨which, h⟩ := h
@@ -169,14 +216,14 @@ theorem exactMul_comm (a b : Value) : F32.exactMul a b = F32.exactMul b a := by
   cases a <;> cases b <;> simp only [F32.exactMul, Bool.xor_comm, mul_comm]
 
 /-- A word with the value of the tree. -/
-theorem agrees_sound (wf : G.Wf) {target : Target} {factors : List (Id × Factor)} {m : Nat}
+theorem agrees_sound (wf : G.Wf) {target : Target} {factors : Log Factor} {m : Nat}
     {x y : Nat → Word}
-    (first : ∀ id d, ∀ lane : Fin 64, s.isElement factors 0 id lane m d = true → G.value env id lane = x d)
-    (second : ∀ id d, ∀ lane : Fin 64, s.isElement factors 2 id lane m d = true → G.value env id lane = y d) :
+    (first : ∀ id d, ∀ lane : Fin 64, s.isElement G factors 0 id lane m d = true → G.value env id lane = x d)
+    (second : ∀ id d, ∀ lane : Fin 64, s.isElement G factors 2 id lane m d = true → G.value env id lane = y d) :
     ∀ (fuel : Nat) (tree : DotTree) (id : Id) (lane : Fin 64),
       s.agrees G factors target m fuel tree id lane = true →
         F32.decode (G.value env id lane) = F32.decode (tree.eval target x y) := by
-  have product : ∀ (a b d : Nat) (lane : Fin 64), s.isProduct factors a b lane m d = true →
+  have product : ∀ (a b d : Nat) (lane : Fin 64), s.isProduct G factors a b lane m d = true →
       F32.exactMul (F32.decode (G.value env a lane)) (F32.decode (G.value env b lane)) =
         F32.exactMul (F32.decode (x d)) (F32.decode (y d)) := by
     intro a b d lane h
