@@ -33,9 +33,9 @@ def StoreBulkExpected : Prop :=
   ∀ (program : Program) (target : Target) (v s start top bottom stop : Nat) (addr size : VSrc),
     s + 4 ≤ execReg →
     (∀ index : Nat, VSrc.vgpr index ∈ [addr, size] → index < v ∨ v + 4 ≤ index) →
-    Placed program start (padded target (bulkStart v s addr size) ++ idle Instr.maxStates) top →
+    PlacedAt program start (padded target (bulkStart v s addr size) ++ idle Instr.maxStates) top →
     LoopAt program top (idle Instr.maxStates ++ padded target (bulkTurn v s) ++ idle Instr.maxStates) bottom →
-    Placed program bottom (idle Instr.maxStates ++ bulkEnd s) stop →
+    PlacedAt program bottom (idle Instr.maxStates ++ bulkEnd s) stop →
     ∀ w : Wave, w.status = .running → w.pc = start →
       let from' (lane : Fin 64) := (w.regs.vsrc lane addr).toNat
       let count (lane : Fin 64) := (w.regs.vsrc lane size).toNat

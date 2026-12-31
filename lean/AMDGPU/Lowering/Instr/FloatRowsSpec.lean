@@ -275,7 +275,7 @@ def IntegerToFloatExpected : Prop :=
 /-! ### Integer conversions -/
 
 /-- `cvt` between integer types: the source is read by its type and reduced to the width of the result. -/
-def convertInteger (source : IntType) (result : Width) : Code :=
+def convertInteger (source : IntType) (result : RegWidth) : Code :=
   let low : Step := match source.width with
     | .w16 => if source.signed then .op3 .bfeI32 (.src 0) (.lit 0) (.lit 16) else .op2 .and (.lit 0xffff) (.src 0)
     | _ => .op1 .mov (.src 0)
@@ -287,7 +287,7 @@ def convertInteger (source : IntType) (result : Width) : Code :=
   | _ => { steps := [low], words := [.tmp 0] }
 
 def ConvertIntegerExpected : Prop :=
-  ∀ (source : IntType) (result : Width),
+  ∀ (source : IntType) (result : RegWidth),
     Implements (convertInteger source result) [source.width] 0 [result] fun operands _ =>
       match operands with
       | [a] => some ([result.wrap (source.read a)], [])

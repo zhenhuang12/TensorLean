@@ -66,21 +66,21 @@ theorem element_reading (signed short : Bool) (a : Word) (position : Nat)
 /-- An element in a register of 16 or 32 bits. -/
 theorem element_word (signed short : Bool) (a : Word) (position : Nat)
     (place : position = 0 ∨ position = 16 ∨ (short = false ∧ (position = 8 ∨ position = 24))) :
-    Width.wrap .w32 (elementValue signed (if short then 16 else 8)
+    RegWidth.wrap .w32 (elementValue signed (if short then 16 else 8)
         (a.toNat / 2 ^ position % 2 ^ (if short then 16 else 8))) =
       (elementWord signed short a position).toNat := by
   rw [← element_reading signed short a position place, wrap_reading]
 
 theorem element_half (signed short : Bool) (a : Word) (position : Nat)
     (place : position = 0 ∨ position = 16 ∨ (short = false ∧ (position = 8 ∨ position = 24))) :
-    Width.wrap .w16 (elementValue signed (if short then 16 else 8)
+    RegWidth.wrap .w16 (elementValue signed (if short then 16 else 8)
         (a.toNat / 2 ^ position % 2 ^ (if short then 16 else 8))) =
       (elementWord signed short a position).toNat % 2 ^ 16 := by
   rw [← element_reading signed short a position place, wrap_reading_half]
 
 theorem element_wide (signed short : Bool) (a : Word) (position : Nat)
     (place : position = 0 ∨ position = 16 ∨ (short = false ∧ (position = 8 ∨ position = 24))) :
-    Width.wrap .w64 (elementValue signed (if short then 16 else 8)
+    RegWidth.wrap .w64 (elementValue signed (if short then 16 else 8)
         (a.toNat / 2 ^ position % 2 ^ (if short then 16 else 8))) =
       (elementWord signed short a position).toNat +
         2 ^ 32 * (if signed then VOp2.ashrrev.eval 31 (elementWord signed short a position) else 0).toNat := by
@@ -199,16 +199,16 @@ theorem join_halves (a b : Word) :
     and_half]
 
 /-- The low bits of a register's value are those of its first word. -/
-theorem value_low (source : Width) (words : List Word) :
+theorem value_low (source : RegWidth) (words : List Word) :
     source.value words % 2 ^ 16 = (words.getD 0 0).toNat % 2 ^ 16 ∧
       source.value words % 2 ^ 8 = (words.getD 0 0).toNat % 2 ^ 8 := by
   generalize first : (words.getD 0 0).toNat = low
-  cases source <;> simp only [Width.value, first]
+  cases source <;> simp only [RegWidth.value, first]
   · omega
   · trivial
   · omega
 
-theorem values_replicate (source : Width) (n index : Nat) (small : index < n) (words : List Word) :
+theorem values_replicate (source : RegWidth) (n index : Nat) (small : index < n) (words : List Word) :
     (values (List.replicate n source) words).getD index 0 =
       source.value (words.drop (index * source.regs)) := by
   induction n generalizing index words with

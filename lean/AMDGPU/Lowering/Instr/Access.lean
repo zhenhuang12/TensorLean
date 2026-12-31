@@ -8,7 +8,7 @@ namespace AMDGPU.Lowering
 variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
 /-- The code after a load, from registers that differ from `r` in active lanes of `temps` only. -/
-theorem run_converted {code : Code} {inputs outputs : List Width}
+theorem run_converted {code : Code} {inputs outputs : List RegWidth}
     {result : List Nat → List Bool → Option (List Nat × List Bool)} {place : Placement} {temp count : Nat}
     (implemented : Implements code inputs 0 outputs result) (reads : ReadsLoaded place code inputs temp count)
     (r r₁ : Regs) (temps : List Nat) (keeps : Keeps r r₁ temps [])

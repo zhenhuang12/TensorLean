@@ -5,7 +5,7 @@ import AMDGPU.Lowering.Instr.ShiftRows
 namespace AMDGPU.Lowering
 
 /-- An instruction with one result predicate and no register. -/
-theorem implements_bit {code : Code} {inputs : List Width} {predicates : Nat}
+theorem implements_bit {code : Code} {inputs : List RegWidth} {predicates : Nat}
     {result : List Nat → List Bool → Option (List Nat × List Bool)} (closed : code.Closed predicates)
     (size : code.words = []) (small : code.Allocatable)
     (correct : ∀ (sources : List Word) (bits : List Bool), sources.length = regCount inputs →
@@ -45,7 +45,7 @@ theorem set_predicate_expected : SetPredicateExpected := by
     | [a, b], _ =>
       refine ⟨_, rfl, ?_⟩
       have value : ((setpCode compare ⟨signed, .w16⟩).eval [a, b] bits).2 =
-          [(compareOp signed compare).eval (extended signed a) (extended signed b)] := by
+          [(compareFor signed compare).eval (extended signed a) (extended signed b)] := by
         simp only [setpCode]
         evaluate
       rw [value, compare_reading, extended_reading, extended_reading]
@@ -57,7 +57,7 @@ theorem set_predicate_expected : SetPredicateExpected := by
     | [a, b], _ =>
       refine ⟨_, rfl, ?_⟩
       have value : ((setpCode compare ⟨signed, .w32⟩).eval [a, b] bits).2 =
-          [(compareOp signed compare).eval a b] := by
+          [(compareFor signed compare).eval a b] := by
         simp only [setpCode]
         evaluate
       rw [value, compare_reading, ← reading_word signed a, ← reading_word signed b]

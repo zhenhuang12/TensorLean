@@ -213,7 +213,7 @@ theorem fill_byte_expected : FillByteExpected Group waves := by
     rw [exec_mask, both, ← exec_mask, less, execC, execB, sizeKept]
     have eval : (VCmp.u32 .lt).eval (b.vsrc lane (.scalar (.lit (BitVec.ofNat 32 byte)))) (r.vsrc lane size) =
         decide (byte < (r.vsrc lane size).toNat) := by
-      change (compareOp false .lt).eval (BitVec.ofNat 32 byte) _ = _
+      change (compareFor false .lt).eval (BitVec.ofNat 32 byte) _ = _
       rw [compare_reading, compareValue]
       simp only [reading, Bool.false_eq_true, ite_false, BitVec.toNat_ofNat, Nat.mod_eq_of_lt small]
       exact decide_eq_decide.mpr Nat.cast_lt

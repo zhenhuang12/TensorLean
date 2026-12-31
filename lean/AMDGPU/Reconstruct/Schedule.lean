@@ -1815,7 +1815,7 @@ theorem Inv.follow [Fintype Group] {interval n} {m m' : Machine Group waves}
   | vm g i =>
     obtain ⟨op, rest, result, head, allowed, rfl⟩ := acts
     obtain ⟨n', new, less⟩ := inv.complete V (g := g) (i := i) (op := op)
-      (rest := { m.wave g i with vm := rest }) (before := []) 
+      (rest := { m.wave g i with vm := rest }) (before := [])
       (after := rest ++ (m.wave g i).lgkm ++ (m.wave g i).flat)
       (by simp [Wave.outstanding, head]) (by simp [Wave.outstanding])
       (by rw [head]; exact List.suffix_cons _ _) (fun _ tracks =>

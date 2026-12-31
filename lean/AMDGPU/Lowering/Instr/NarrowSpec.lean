@@ -33,7 +33,7 @@ def extendAll (bits : Nat) : Nat → List (Extend × VSrc) → List Instr
 
 /-- Code for words runs on the extended operands. The results are those of `Implements` for these operands. -/
 def NarrowCodeExpected : Prop :=
-  ∀ (bits : Nat) (code : Code) (operands : List (Extend × VSrc)) (outputs : List Width)
+  ∀ (bits : Nat) (code : Code) (operands : List (Extend × VSrc)) (outputs : List RegWidth)
     (result : List Nat → List Bool → Option (List Nat × List Bool)) (first : Nat) (place : Placement) (r : Regs),
     bits = 8 ∨ bits = 16 → Implements code (List.replicate operands.length .w32) 0 outputs result →
     place.Fits code → place.sources = (List.range operands.length).map (fun k => .vgpr (first + k)) →
@@ -85,13 +85,13 @@ def NarrowValueExpected : Prop :=
   ∀ (bits a b c amount length : Nat), bits = 8 ∨ bits = 16 → a < 2 ^ 32 → b < 2 ^ 32 → c < 2 ^ 32 →
     let wide (signed : Bool) (word : Nat) := (Extend.low signed).value bits word
     let read (signed : Bool) (word : Nat) := IntType.read ⟨signed, .w32⟩ (wide signed word)
-    let low (z : Int) : Int := (Width.wrap .w32 z : Int) % 2 ^ bits
+    let low (z : Int) : Int := (RegWidth.wrap .w32 z : Int) % 2 ^ bits
     let narrow (word : Nat) := word % 2 ^ bits
     (∀ signed : Bool, read signed a = readBits signed bits a) ∧
     (∀ (op : Binary) (signed : Bool), op ≠ .mulHi →
       low (op.eval ⟨signed, .w32⟩ (read signed a) (read signed b)) =
         op.at bits (readBits signed bits a) (readBits signed bits b) % 2 ^ bits) ∧
-    (∀ signed : Bool, (Width.wrap .w32 (read signed a * read signed b) / 2 ^ bits : Nat) % (2 ^ bits : Int) =
+    (∀ signed : Bool, (RegWidth.wrap .w32 (read signed a * read signed b) / 2 ^ bits : Nat) % (2 ^ bits : Int) =
       Binary.mulHi.at bits (readBits signed bits a) (readBits signed bits b) % 2 ^ bits) ∧
     (∀ signed : Bool, low (-(wide signed a : Int)) = -(narrow a : Int) % 2 ^ bits ∧
       low |read signed a| = |readBits signed bits a| % 2 ^ bits ∧
@@ -118,7 +118,7 @@ def NarrowValueExpected : Prop :=
 def NarrowProductExpected : Prop :=
   ∀ (bits a b c : Nat) (signed : Bool), bits = 8 ∨ bits = 16 →
     let read (word : Nat) := IntType.read ⟨signed, .w32⟩ ((Extend.low signed).value bits word)
-    (Width.wrap .w32 (read a * read b + c) : Int) % 2 ^ (2 * bits) =
+    (RegWidth.wrap .w32 (read a * read b + c) : Int) % 2 ^ (2 * bits) =
       (readBits signed bits a * readBits signed bits b + c) % 2 ^ (2 * bits)
 
 end AMDGPU.Lowering

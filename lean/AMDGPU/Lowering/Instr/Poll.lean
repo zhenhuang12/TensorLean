@@ -555,13 +555,13 @@ theorem poll_expected : PollExpected Group waves := by
       ⟨phase, common, word, at_, -⟩
     · exact .inl ⟨before, early, finish before from_ left⟩
     · refine .inr ⟨common.running, ?_⟩
-      have p₀ : Placed program top [] top := .nil _
-      have p₁ : Placed program top ((pollTurn blank value addr s limit).take 1) (top + size₀) := .cons fetch₀ (.nil _)
-      have p₂ : Placed program top ((pollTurn blank value addr s limit).take 2) (top + size₀ + size₁) :=
+      have p₀ : PlacedAt program top [] top := .nil _
+      have p₁ : PlacedAt program top ((pollTurn blank value addr s limit).take 1) (top + size₀) := .cons fetch₀ (.nil _)
+      have p₂ : PlacedAt program top ((pollTurn blank value addr s limit).take 2) (top + size₀ + size₁) :=
         .cons fetch₀ (.cons fetch₁ (.nil _))
-      have p₃ : Placed program top ((pollTurn blank value addr s limit).take 3) (top + size₀ + size₁ + size₂) :=
+      have p₃ : PlacedAt program top ((pollTurn blank value addr s limit).take 3) (top + size₀ + size₁ + size₂) :=
         .cons fetch₀ (.cons fetch₁ (.cons fetch₂ (.nil _)))
-      have p₄ : Placed program top ((pollTurn blank value addr s limit).take 4)
+      have p₄ : PlacedAt program top ((pollTurn blank value addr s limit).take 4)
           (top + size₀ + size₁ + size₂ + size₃) :=
         .cons fetch₀ (.cons fetch₁ (.cons fetch₂ (.cons fetch₃ (.nil _))))
       cases at_ with

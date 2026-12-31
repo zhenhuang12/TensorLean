@@ -20,13 +20,13 @@ def bit (value : Bool) : Option (List Nat × List Bool) := some ([], [value])
 def narrow (signed : Bool) (a : Arg) : Step :=
   if signed then .op3 .bfeI32 a (.lit 0) (.lit 16) else .op2 .and (.lit 0xffff) a
 
-def compareOp (signed : Bool) (compare : Ops.Compare) : VCmp :=
+def compareFor (signed : Bool) (compare : Ops.Compare) : VCmp :=
   if signed then .i32 compare else .u32 compare
 
 /-- Five masks, the last of which says that one 64-bit value is below another. `first` is the number of
 masks before them. -/
 def lessWide (signed : Bool) (first : Nat) (aLow aHigh bLow bHigh : Arg) : List Step :=
-  [.cmp (compareOp signed .lt) aHigh bHigh, .cmp (.u32 .eq) aHigh bHigh, .cmp (.u32 .lt) aLow bLow,
+  [.cmp (compareFor signed .lt) aHigh bHigh, .cmp (.u32 .eq) aHigh bHigh, .cmp (.u32 .lt) aLow bLow,
    .maskAnd (.tmp (first + 1)) (.tmp (first + 2)), .mask .or (.tmp first) (.tmp (first + 3))]
 
 /-- 32-bit words of 64-bit sums and differences. -/
@@ -181,7 +181,7 @@ def UnaryExpected : Prop :=
 /-! ### `shl`, `shr` -/
 
 /-- The opcodes use only the low bits of the amount, so amounts from the width on are selected apart. -/
-def shlCode : Width → Code
+def shlCode : RegWidth → Code
   | .w64 =>
     { steps := [.op1 .mov (.src 0), .op1 .mov (.src 1), .shift .lshl (.src 2) 0,
         .cmp (.u32 .lt) (.src 2) (.lit 64), .select (.lit 0) (.tmp 2) (.tmp 0),
@@ -194,7 +194,7 @@ def shlCode : Width → Code
 
 /-- For every amount. `amount` is an unsigned word. -/
 def ShiftLeftExpected : Prop :=
-  ∀ width : Width, Implements (shlCode width) [width, .w32] 0 [width] fun operands _ =>
+  ∀ width : RegWidth, Implements (shlCode width) [width, .w32] 0 [width] fun operands _ =>
     match operands with
     | [a, amount] => word (width.wrap ((a : Int) * 2 ^ Min.min amount width.bits))
     | _ => none
@@ -234,7 +234,7 @@ def ShiftRightExpected : Prop :=
 /-! ### `mul.wide`, `mad.lo`, `mad.wide`, `addc` -/
 
 /-- The register width of a full product. The PTX ISA has no 128-bit product. -/
-def Width.double? : Width → Option Width | .w16 => some .w32 | .w32 => some .w64 | .w64 => none
+def RegWidth.double? : RegWidth → Option RegWidth | .w16 => some .w32 | .w32 => some .w64 | .w64 => none
 
 def mulWideCode (type : IntType) : Code :=
   match type.width with
@@ -245,7 +245,7 @@ def mulWideCode (type : IntType) : Code :=
       words := [.tmp 0, .tmp 1] }
 
 def MulWideExpected : Prop :=
-  ∀ (type : IntType) (double : Width), type.width.double? = some double →
+  ∀ (type : IntType) (double : RegWidth), type.width.double? = some double →
     Implements (mulWideCode type) [type.width, type.width] 0 [double] fun operands _ =>
       match operands with
       | [a, b] => word (double.wrap (type.read a * type.read b))
@@ -261,13 +261,13 @@ def madWideCode (type : IntType) : Code :=
       words := [.tmp 2, .tmp 3] }
 
 def MadWideExpected : Prop :=
-  ∀ (type : IntType) (double : Width), type.width.double? = some double →
+  ∀ (type : IntType) (double : RegWidth), type.width.double? = some double →
     Implements (madWideCode type) [type.width, type.width, double] 0 [double] fun operands _ =>
       match operands with
       | [a, b, c] => word (double.wrap (type.read a * type.read b + c))
       | _ => none
 
-def madLoCode : Width → Code
+def madLoCode : RegWidth → Code
   | .w64 =>
     { steps := [.op2 .mulLoU32 (.src 0) (.src 2), .op2 .mulHiU32 (.src 0) (.src 2),
         .op2 .mulLoU32 (.src 0) (.src 3), .op2 .mulLoU32 (.src 1) (.src 2),
@@ -276,13 +276,13 @@ def madLoCode : Width → Code
   | _ => { steps := [.op2 .mulLoU32 (.src 0) (.src 1), .op2 .addU32 (.tmp 0) (.src 2)], words := [.tmp 1] }
 
 def MadLowExpected : Prop :=
-  ∀ width : Width, Implements (madLoCode width) [width, width, width] 0 [width] fun operands _ =>
+  ∀ width : RegWidth, Implements (madLoCode width) [width, width, width] 0 [width] fun operands _ =>
     match operands with
     | [a, b, c] => word (width.wrap ((a : Int) * b + c))
     | _ => none
 
 /-- `add.cc`, `addc`, `addc.cc`, `sub.cc`, `subc` and `subc.cc`. The PTX carry flag is a predicate here. -/
-def addcCode (subtract carryIn carryOut : Bool) (width : Width) : Code :=
+def addcCode (subtract carryIn carryOut : Bool) (width : RegWidth) : Code :=
   let flag := if carryIn then some (MaskArg.src 0) else none
   match width with
   | .w64 =>
@@ -295,7 +295,7 @@ def addcCode (subtract carryIn carryOut : Bool) (width : Width) : Code :=
 /-- Without `.cc` the flag is not among the results, so it keeps its value. The PTX ISA gives these
 instructions 32 and 64 bits. -/
 def AddCarryExpected : Prop :=
-  ∀ (subtract carryIn carryOut : Bool) (width : Width), width ≠ .w16 →
+  ∀ (subtract carryIn carryOut : Bool) (width : RegWidth), width ≠ .w16 →
     Implements (addcCode subtract carryIn carryOut width) [width, width] 1 [width] fun operands flags =>
       match operands, flags with
       | [a, b], [flag] =>
@@ -310,19 +310,19 @@ def AddCarryExpected : Prop :=
 /-- One bits of the first `count` positions. -/
 def onesBelow (count value : Nat) : Nat := (List.range count).countP value.testBit
 
-def popcCode : Width → Code
+def popcCode : RegWidth → Code
   | .w64 =>
     { steps := [.op2 .bcnt (.src 0) (.lit 0), .op2 .bcnt (.src 1) (.tmp 0)], words := [.tmp 1] }
   | _ => { steps := [.op2 .bcnt (.src 0) (.lit 0)], words := [.tmp 0] }
 
 def PopulationExpected : Prop :=
-  ∀ width : Width, width ≠ .w16 → Implements (popcCode width) [width] 0 [.w32] fun operands _ =>
+  ∀ width : RegWidth, width ≠ .w16 → Implements (popcCode width) [width] 0 [.w32] fun operands _ =>
     match operands with
     | [a] => word (onesBelow width.bits a)
     | _ => none
 
 /-- Leading zeros of a 32-bit or 64-bit value in temporaries or sources. `v_ffbh_u32` gives -1 for 0. -/
-def clzCode : Width → Code
+def clzCode : RegWidth → Code
   | .w64 =>
     { steps := [.op1 .ffbhU32 (.src 0), .op2 .minU32 (.tmp 0) (.lit 32), .op2 .addU32 (.tmp 1) (.lit 32),
         .op1 .ffbhU32 (.src 1), .op2 .minU32 (.tmp 3) (.tmp 2)]
@@ -330,7 +330,7 @@ def clzCode : Width → Code
   | _ => { steps := [.op1 .ffbhU32 (.src 0), .op2 .minU32 (.tmp 0) (.lit 32)], words := [.tmp 1] }
 
 def CountZerosExpected : Prop :=
-  ∀ width : Width, width ≠ .w16 → Implements (clzCode width) [width] 0 [.w32] fun operands _ =>
+  ∀ width : RegWidth, width ≠ .w16 → Implements (clzCode width) [width] 0 [.w32] fun operands _ =>
     match operands with
     | [a] => word (if a = 0 then width.bits else width.bits - 1 - a.log2)
     | _ => none
@@ -429,9 +429,9 @@ def setpCode (compare : Ops.Compare) (type : IntType) : Code :=
   match type.width with
   | .w16 =>
     { steps := [narrow type.signed (.src 0), narrow type.signed (.src 1),
-        .cmp (compareOp type.signed compare) (.tmp 0) (.tmp 1)]
+        .cmp (compareFor type.signed compare) (.tmp 0) (.tmp 1)]
       masks := [0] }
-  | .w32 => { steps := [.cmp (compareOp type.signed compare) (.src 0) (.src 1)], masks := [0] }
+  | .w32 => { steps := [.cmp (compareFor type.signed compare) (.src 0) (.src 1)], masks := [0] }
   | .w64 =>
     let less := lessWide type.signed 0 (.src 0) (.src 1) (.src 2) (.src 3)
     let greater := lessWide type.signed 0 (.src 2) (.src 3) (.src 0) (.src 1)
@@ -488,14 +488,14 @@ def predicateConstant (value : Bool) : Code :=
 def PredicateConstantExpected : Prop :=
   ∀ value : Bool, Implements (predicateConstant value) [] 0 [] fun _ _ => bit value
 
-def selpCode : Width → Code
+def selpCode : RegWidth → Code
   | .w64 =>
     { steps := [.select (.src 2) (.src 0) (.src 0), .select (.src 3) (.src 1) (.src 0)]
       words := [.tmp 0, .tmp 1] }
   | _ => { steps := [.select (.src 1) (.src 0) (.src 0)], words := [.tmp 0] }
 
 def SelectExpected : Prop :=
-  ∀ width : Width, Implements (selpCode width) [width, width] 1 [width] fun operands flags =>
+  ∀ width : RegWidth, Implements (selpCode width) [width, width] 1 [width] fun operands flags =>
     match operands, flags with
     | [a, b], [flag] => word (if flag then a else b)
     | _, _ => none

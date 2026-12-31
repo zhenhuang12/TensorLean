@@ -574,7 +574,7 @@ instance (code : Code) : Decidable code.Allocatable := by
   infer_instance
 
 /-- A code implements a PTX instruction if its evaluation gives the result in every lane. -/
-theorem implements {code : Code} {inputs outputs : List Width} {predicates : Nat}
+theorem implements {code : Code} {inputs outputs : List RegWidth} {predicates : Nat}
     {result : List Nat → List Bool → Option (List Nat × List Bool)} (closed : code.Closed predicates)
     (size : code.words.length = regCount outputs) (small : code.Allocatable)
     (correct : ∀ (sources : List Word) (bits : List Bool), sources.length = regCount inputs →

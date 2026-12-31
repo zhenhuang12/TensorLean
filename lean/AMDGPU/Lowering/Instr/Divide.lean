@@ -594,7 +594,7 @@ theorem sign_of_top (r : Regs) (lane : Fin 64) (signed : Bool) (x k : Nat) (some
   have small := number_lt r lane (j + 1) x
   have low := number_lt r lane j x
   have compared := compare_reading signed .lt (r.vgpr (x + j))[lane] 0
-  rw [compareOp] at compared
+  rw [compareFor] at compared
   rw [readBits, Nat.mod_eq_of_lt small, Nat.add_sub_cancel, compared]
   rw [number_top] at small ⊢
   have word := (r.vgpr (x + j))[lane].isLt

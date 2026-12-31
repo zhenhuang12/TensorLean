@@ -15,7 +15,7 @@ theorem Walk.append {program : Program} {w w' w'' : Wave} {first second : List I
   | cons fetch issue _ ih => exact .cons fetch issue (ih right)
 
 theorem Run.walk {program : Program} {code : List Instr} {r r' : Regs} (run : Run code r r') {pc stop : Nat}
-    (placed : Placed program pc code stop) :
+    (placed : PlacedAt program pc code stop) :
     ∀ w : Wave, w.status = .running → w.pc = pc → w.regs = r →
       Walk program w code { w with regs := r', pc := stop } := by
   induction run generalizing pc with
@@ -105,7 +105,7 @@ theorem walk_loop {program : Program} (target : Target) {top branch size : Nat} 
 
 /-- Straight-line code as one turn. -/
 theorem Run.turn {program : Program} (target : Target) {code : List Instr} {r r' : Regs} (run : Run code r r')
-    {pc stop : Nat} (placed : Placed program pc (idle maxStates ++ padded target code ++ idle maxStates) stop)
+    {pc stop : Nat} (placed : PlacedAt program pc (idle maxStates ++ padded target code ++ idle maxStates) stop)
     (w : Wave) (running : w.status = .running) (here : w.pc = pc) (same : w.regs = r) :
     Walk program w (idle maxStates ++ padded target code ++ idle maxStates) { w with regs := r', pc := stop } ∧
       wellSpaced target (idle maxStates ++ padded target code) = true :=

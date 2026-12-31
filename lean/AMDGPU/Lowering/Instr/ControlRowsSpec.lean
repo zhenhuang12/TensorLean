@@ -11,24 +11,24 @@ cluster of one workgroup, constants or `%ctaid`.
 
 namespace AMDGPU.Lowering
 
-inductive Axis | x | y | z
+inductive GridAxis | x | y | z
   deriving DecidableEq, Repr
 
-def Axis.of (axis : Axis) (position : Dim3) : Nat :=
+def GridAxis.of (axis : GridAxis) (position : Dim3) : Nat :=
   match axis with
   | .x => position.x
   | .y => position.y
   | .z => position.z
 
 /-- `mov.u32 dst, %tid`: a field of 10 bits. -/
-def threadNumber (axis : Axis) (dst : Nat) (packed : VSrc) : Instr :=
+def threadNumber (axis : GridAxis) (dst : Nat) (packed : VSrc) : Instr :=
   match axis with
   | .x => .vop2 .and dst (.scalar (.lit 0x3ff)) packed
   | .y => .vop3 .bfeU32 dst packed (.scalar (.lit 10)) (.scalar (.lit 10))
   | .z => .vop2 .lshrrev dst (.scalar (.lit 20)) packed
 
 /-- `mov.u32 dst, %ctaid`. -/
-def groupNumber (d : Dispatch) (axis : Axis) (dst : Nat) : Instr :=
+def groupNumber (d : Dispatch) (axis : GridAxis) (dst : Nat) : Instr :=
   .vop1 .mov dst (.scalar (.reg (2 + d.preloadWords + match axis with | .x => 0 | .y => 1 | .z => 2)))
 
 /-- `code` leaves `value` in the active lanes. -/
@@ -44,10 +44,10 @@ def SpecialRegisterExpected : Prop :=
     let launch := d.regs rest g i
     r.vgpr packed = launch.vgpr 0 → (∀ k < 3, r.sgpr (2 + d.preloadWords + k) = launch.sgpr (2 + d.preloadWords + k)) →
     (∀ lane : Fin 64, r.exec[lane] = true → d.Active i lane) →
-    (∀ axis : Axis, (axis = .y → 0 < d.itemDims) → (axis = .z → 1 < d.itemDims) →
+    (∀ axis : GridAxis, (axis = .y → 0 < d.itemDims) → (axis = .z → 1 < d.itemDims) →
       Gives [threadNumber axis dst (.vgpr packed)] r dst fun lane =>
         axis.of (d.workgroup.position (d.item i lane))) ∧
-    (∀ axis : Axis, Gives [groupNumber d axis dst] r dst fun _ => axis.of (d.grid.position g)) ∧
+    (∀ axis : GridAxis, Gives [groupNumber d axis dst] r dst fun _ => axis.of (d.grid.position g)) ∧
     Gives [.mbcnt false dst (.scalar (.lit (-1))) (.scalar (.lit 0)),
       .mbcnt true dst (.scalar (.lit (-1))) (.vgpr dst), .vop2 .and dst (.scalar (.lit 31)) (.vgpr dst)] r dst
       fun lane => d.item i lane % 32

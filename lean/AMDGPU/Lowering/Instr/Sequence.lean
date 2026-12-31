@@ -23,10 +23,10 @@ def Keeps (r r' : Regs) (vregs sregs : List Nat) : Prop :=
   (∀ index : Nat, index ∉ sregs → r'.sgpr index = r.sgpr index)
 
 /-- `code` occupies the program from `pc` up to `stop`. -/
-inductive Placed (program : Program) : Nat → List Instr → Nat → Prop where
-  | nil (pc : Nat) : Placed program pc [] pc
+inductive PlacedAt (program : Program) : Nat → List Instr → Nat → Prop where
+  | nil (pc : Nat) : PlacedAt program pc [] pc
   | cons {pc instr size code stop} (fetch : program pc = some (instr, size))
-      (rest : Placed program (pc + size) code stop) : Placed program pc (instr :: code) stop
+      (rest : PlacedAt program (pc + size) code stop) : PlacedAt program pc (instr :: code) stop
 
 theorem Run.append {first second : List Instr} {r r' r'' : Regs} (left : Run first r r')
     (right : Run second r' r'') : Run (first ++ second) r r'' := by
@@ -53,7 +53,7 @@ theorem setWave_self (m : Machine Group waves) (g : Group) (i : Fin waves) :
 /-- A run is executed by its wave in any reachable state, whatever is outstanding. -/
 theorem Run.reachable {program : Program} {start : Machine Group waves} {code : List Instr}
     {r r' : Regs} (run : Run code r r') (g : Group) (i : Fin waves) {pc stop : Nat}
-    (placed : Placed program pc code stop) :
+    (placed : PlacedAt program pc code stop) :
     ∀ (m : Machine Group waves), start.Reachable program m → (m.wave g i).status = .running →
       (m.wave g i).pc = pc → (m.wave g i).regs = r →
       start.Reachable program (m.setWave g i { m.wave g i with regs := r', pc := stop }) := by
