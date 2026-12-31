@@ -91,7 +91,7 @@ variable {α β : Type} {env : Env} {r : Regs} {G : Graph}
 
 theorem pure {value : α} {post : Graph → α → Prop} (h : ∀ G', G.Le G' → post G' value) :
     Runs env r G (Pure.pure value : SymM α) post :=
-  fun S describes le => ⟨describes, .refl _, h _ le⟩
+  fun _ describes le => ⟨describes, .refl _, h _ le⟩
 
 theorem bind {m : SymM α} {next : α → SymM β} {post : Graph → α → Prop}
     {post' : Graph → β → Prop} (first : Runs env r G m post)

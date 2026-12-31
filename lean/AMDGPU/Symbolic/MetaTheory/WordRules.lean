@@ -92,7 +92,7 @@ theorem identities_sound : Rule.Sound identities := by
       all_goals first
         | (cases found; done)
         | (rename_i c0; subst c0; cases found; funext lane
-           simp [Op.eval, LaneOp.eval, BinOp.eval, hb, ones]; done)
+           simp [Op.eval, LaneOp.eval, BinOp.eval, hb, ones])
         | (split at found
            · rename_i c0; subst c0; cases found; funext lane
              simp [Op.eval, LaneOp.eval, BinOp.eval, hb]

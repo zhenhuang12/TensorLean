@@ -40,7 +40,7 @@ theorem mask_halves (condition : Fin 64 → Bool) (lane : Fin 64) :
   rw [maskOf_half, getLsbD_half, getLsbD_half]
   split
   · rename_i lt
-    simp [lt, bit]
+    simp [lt]
   · rename_i ge
     have h1 : lane.val - 32 < 32 := by omega
     have h2 : 32 + (lane.val - 32) = lane.val := by omega
