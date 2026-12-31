@@ -199,10 +199,10 @@ def quotientSequence (target : AMDGPU.Target) (x y : Word) : Word :=
   F32.divFixup target (F32.divFmas target (F32.divScale target x y x).2 rest reciprocal refined) y x
 
 def MathOp.eval (target : AMDGPU.Target) : MathOp → List Word → Word
-  | .exp, [x] => ApproxOp.exp.eval target (F32.mul x log2eCode)
+  | .exp, [x] => ApproxOp.exp.eval target (F32.mul log2eCode x)
   | .log2, [x] => log2Sequence target x
-  | .log, [x] => F32.mul (log2Sequence target x) ln2Code
-  | .logAdd, [x, m] => F32.mul (F32.fma log2eCode m (log2Sequence target x)) ln2Code
+  | .log, [x] => F32.mul ln2Code (log2Sequence target x)
+  | .logAdd, [x, m] => F32.mul ln2Code (F32.fma log2eCode m (log2Sequence target x))
   | .quotient, [x, y] => quotientSequence target x y
   | _, _ => 0
 

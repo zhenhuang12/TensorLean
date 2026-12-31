@@ -188,7 +188,8 @@ theorem node_runs {op : Op} {args : List Id} {values : List LaneWord}
   unfold node
   split
   · exact new
-  · split
+  · rw [force_eq]
+    split
     · exact shared _
     · rename_i id _
       cases holds : S.graph.holds id op args

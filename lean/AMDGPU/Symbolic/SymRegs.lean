@@ -77,11 +77,12 @@ instance : Monad SymM where
 
 end SymM
 
-/-- The operations that `node` shares: constants and the current lane mask. -/
-def shareKey : Op → Option Nat
-  | .const value => some (value + 1)
-  | .laneBit => some 0
-  | _ => none
+/-- The operations that `node` shares: constants, with the last one of each remainder, and lane masks,
+with the last one of each low half. -/
+def shareKey : Op → List Id → Option Nat
+  | .const value, _ => some (2 * (value % 1024) + 1)
+  | .laneBit, [low, _] => some (2 * low + 2)
+  | _, _ => none
 
 /-- Whether a node is this operation, which `shareKey` covers. -/
 def Graph.holds (G : Graph) (id : Id) (op : Op) (args : List Id) : Bool :=
@@ -102,9 +103,9 @@ def share (key : Nat) : SymRegs × Id → SymRegs × Id
 
 /-- A node for an operation, simplified by the rules, or an earlier one if it is shared. -/
 def node (op : Op) (args : List Id) : SymM Id := fun S =>
-  match shareKey op with
+  match shareKey op args with
   | none => newNode op args S
-  | some key =>
+  | some key => force key fun key =>
     match S.shared.get key with
     | none => share key (newNode op args S)
     | some id => bif S.graph.holds id op args then (S, id) else share key (newNode op args S)
