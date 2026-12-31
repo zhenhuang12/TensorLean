@@ -144,8 +144,8 @@ theorem laneBit_of_spread {low high : Word} {lane : Fin 64} {holds : Bool}
   · rw [ite_eq_left side, half]; exact bit _ side
   · rw [ite_eq_right side, half]; exact bit _ (by omega)
 
-theorem Graph.half_sound (wf : G.Wf) {id condition : Id} {source : Option (Fin 64)}
-    (h : G.half id = some (source, condition)) (lane : Fin 64) :
+theorem Graph.guardWord_sound (wf : G.Wf) {id condition : Id} {source : Option (Fin 64)}
+    (h : G.guardWord id = some (source, condition)) (lane : Fin 64) :
     G.value env id lane =
       if G.value env condition (source.getD lane) = 0 then 0 else 0xffffffff := by
   have inner : ∀ (k : Option (Fin 64)) (id : Id), (match G.get id with
@@ -169,7 +169,7 @@ theorem Graph.half_sound (wf : G.Wf) {id condition : Id} {source : Option (Fin 6
         rfl
       · cases h
     · cases h
-  unfold Graph.half at h
+  unfold Graph.guardWord at h
   split at h
   rename_i k id' found
   split at found
@@ -191,7 +191,7 @@ theorem Graph.wideGuard_sound (wf : G.Wf) {log : Log (Option Wide)} (known : Kno
   | succ fuel ih =>
   intro id guard h
   unfold Graph.wideGuard at h
-  have side : ∀ (id : Id) (guard : WideGuard), ((G.half id).bind fun half =>
+  have side : ∀ (id : Id) (guard : WideGuard), ((G.guardWord id).bind fun half =>
       (G.wideGuard log fuel half.2).map fun guard =>
         match half.1 with
         | some lane => guard.broadcast lane
@@ -201,7 +201,7 @@ theorem Graph.wideGuard_sound (wf : G.Wf) {log : Log (Option Wide)} (known : Kno
     obtain ⟨⟨source, condition⟩, halved, h⟩ := Option.bind_eq_some_iff.mp h
     obtain ⟨inner, found, rfl⟩ := Option.map_eq_some_iff.mp h
     obtain ⟨holds, stands, value⟩ := ih _ _ found
-    have words (lane : Fin 64) := Graph.half_sound (env := env) wf halved lane
+    have words (lane : Fin 64) := Graph.guardWord_sound (env := env) wf halved lane
     simp only [value] at words
     have bit : ∀ b : Bool, (if flag b = 0 then 0 else 0xffffffff : Word) = if b then 0xffffffff else 0 := by
       decide
@@ -306,14 +306,6 @@ theorem Graph.wideMasked_sound (wf : G.Wf) {log : Log (Option Wide)} (known : Kn
   · cases h
 
 namespace Wide
-
-theorem chosen_words (on : Fin 64 → Bool) :
-    chosen (ofWords fun lane => flag (on lane)) = ofWords fun lane => if on lane then 0xffffffff else 0 := by
-  have scaled := scale_eq (fun lane => flag (on lane)) (factor := 2 ^ 32 - 1) (by decide)
-  have products := pack_scale (nat fun lane => flag (on lane)) (2 ^ 32 - 1) 64
-  unfold chosen
-  rw [ofWords_eq, products]
-  exact pack_eq fun lane => by rw [nat_fin]; cases on lane <;> rfl
 
 theorem vanishes_sound {x : Wide} {value : LaneWord} {on : Fin 64 → Bool}
     (stands : Wide.Stands atoms x value) (h : vanishes (ofWords fun lane => flag (on lane)) x = true)

@@ -57,6 +57,30 @@ theorem inhabited_expected : InhabitedExpected := by
       empty_sequence_expected 1 2 1 128 _ _ _ 0 (by norm_num) rfl⟩⟩
   constructor <;> intro wide <;> exact absurd (show (0 : ℤ) ≤ -1 from wide) (by decide)
 
+theorem fixed_length_expected : FixedLengthExpected := by
+  intro B Hk G D seqlen_q seqlen_k layout found env input launches even free forward
+  obtain ⟨layout', found', -, all⟩ := forward_launch_expected B Hk G D seqlen_q seqlen_k
+  obtain rfl : layout' = layout := Option.some.inj (found'.symm.trans found)
+  obtain ⟨-, keys, -, left, right, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, some, rest⟩ :=
+    (all env input).2.2.2.mp launches
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, blocks, -⟩ := rest
+  have fixed := (blocks even).1
+  have none (name) (listed : name ∈ ["params.cu_seqlens_q", "params.cu_seqlens_k", "params.leftpad_k",
+    "params.seqused_k"]) : env.value name = 0 := fixed name listed
+  have length (b : Fin B) : (seqlen_k b : ℤ) = env.value "params.seqlen_k" := by
+    have here := keys b
+    simp only [leftPadding, problemLength, none "params.seqused_k" (by simp), none "params.leftpad_k" (by simp),
+      none "params.cu_seqlens_k" (by simp), ne_eq, not_true_eq_false, ite_false, sub_zero] at here
+    exact here.symm
+  have positive (b : Fin B) : 0 < seqlen_k b := by have := length b; omega
+  have sees (b : Fin B) (i : Fin (seqlen_q b)) (j) : Sees (input.problem b) i j := by
+    simp only [free, forward, ne_eq, not_true_eq_false, ite_false] at left right
+    constructor <;> intro wide
+    · exact absurd (show (0 : ℤ) ≤ input.window_size_left from wide) (by omega)
+    · exact absurd (show (0 : ℤ) ≤ input.window_size_right from wide) (by omega)
+  exact ⟨fun b => ⟨positive b, length b⟩, fun b i => ⟨⟨0, positive b⟩, sees b i _⟩,
+    fun ⟨b, i, no⟩ => no ⟨0, positive b⟩ (sees b i _), sees⟩
+
 theorem domain_expected : DomainExpected := ⟨parts_expected, empty_sequence_expected, inhabited_expected⟩
 
 end AMDGPU.AITER.AttnFwd.Split

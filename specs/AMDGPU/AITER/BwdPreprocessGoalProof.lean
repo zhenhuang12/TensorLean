@@ -42,7 +42,7 @@ include correct satisfiable
 
 theorem data_race_free : DataRaceFree target words descriptor kernargs num_warps shared :=
   every_launch correct satisfiable fun _ _ _ _ _ _ launch _ meets m reachable =>
-    ⟨((Plan.outcome_frame_expected _ _ _ _ _ _ _ _ launch meets).1 m reachable).2.2.2 fun _ => id, meets.no_fault m reachable, meets.progress m reachable⟩
+    ⟨((Plan.outcome_frame_expected _ _ _ _ _ _ _ _ _ launch meets).1 m reachable).2.2.2 (fun _ => id) fun _ _ => id, meets.no_fault m reachable, meets.progress m reachable⟩
 
 theorem terminates : Terminates target words descriptor kernargs num_warps shared :=
   every_launch correct satisfiable fun _ _ _ _ _ bound _ _ meets => by
@@ -59,7 +59,7 @@ theorem writes_land : WritesLand target words descriptor kernargs num_warps shar
   refine every_launch correct satisfiable ?_
   intro program grid a kernarg start bound launch pre meets m reachable g i op member entry written
     part small
-  obtain ⟨aligned, inside⟩ := (((Plan.outcome_frame_expected _ _ _ _ _ _ _ _ launch meets).1 m reachable).1 g i op
+  obtain ⟨aligned, inside⟩ := (((Plan.outcome_frame_expected _ _ _ _ _ _ _ _ _ launch meets).1 m reachable).1 g i op
     member).2.1 entry written
   have sizes := op.size_cases
   obtain ⟨t, active, low, high⟩ := inside (4 * part) small
@@ -72,7 +72,7 @@ theorem writes_land : WritesLand target words descriptor kernargs num_warps shar
 theorem frame_and_footprint : FrameAndFootprint target words descriptor kernargs num_warps shared := by
   refine every_launch correct satisfiable ?_
   intro program grid a kernarg start bound launch pre meets m reachable
-  obtain ⟨inside, kept, -⟩ := (Plan.outcome_frame_expected _ _ _ _ _ _ _ _ launch meets).1 m reachable
+  obtain ⟨inside, kept, -⟩ := (Plan.outcome_frame_expected _ _ _ _ _ _ _ _ _ launch meets).1 m reachable
   refine ⟨inside, kept, fun accumulator count apart k small => ?_⟩
   have byte (j : Nat) (lt : j < 4) := kept (accumulator + 4 * k + j) (apart _ (by omega) (by omega))
   simp only [Memory.read, byte 3 (by omega), byte 2 (by omega), byte 1 (by omega),

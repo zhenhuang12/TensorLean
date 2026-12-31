@@ -1,3 +1,4 @@
+import AMDGPU.Semantics.Float32NaN
 import AMDGPU.Semantics.Machine
 
 /-!
@@ -28,16 +29,35 @@ def _root_.AMDGPU.Pending.SameCell (a b : Pending) (byte : Nat) : Prop :=
   ¬b.ReadsAt .global byte ∧ ∃ x ∈ a.stores .global, ∃ y ∈ b.stores .global,
     x.1 = y.1 ∧ a.size = b.size ∧ x.1 ≤ byte ∧ byte < x.1 + a.size
 
+/-- Two operations store one number to the LDS word that contains the byte. Both write the whole word at
+once, whatever lanes write it, and neither reads it. The order of the stores shows at most in the bits of
+a NaN. PTX admits the same case (`BenignSharedOverlap` in `Reconstruct/DlfDrf/Summary.lean`: one address,
+one width and one value). -/
+structure _root_.AMDGPU.Pending.SameWord (a b : Pending) (byte : Nat) : Prop where
+  plain : a.isLate = false ∧ b.isLate = false
+  silent : ¬a.ReadsAt .lds byte ∧ ¬b.ReadsAt .lds byte
+  words : a.size = 4 ∧ b.size = 4
+  same : ∀ x ∈ a.stores .lds, ∀ y ∈ b.stores .lds, x.1 ≤ byte → byte < x.1 + 4 → y.1 ≤ byte →
+    byte < y.1 + 4 → x.1 = y.1 ∧ F32.SameNumber x.2 y.2
+
+/-- No two waves conflict, except where both store one number to an LDS word. -/
+def Harmless (m : Machine Group waves) : Prop :=
+  ∀ g i h j, (g, i) ≠ (h, j) → ∀ a ∈ (m.wave g i).outstanding, ∀ b ∈ (m.wave h j).outstanding,
+    ∀ space byte, (space = .lds → g = h) → a.Conflicts b space byte → space = .lds ∧ a.SameWord b byte
+
 /-- `Correct` for a program in which several waves store to one global cell. `Race` holds in some of
-its executions, but only for stores to the same cell, on bytes of `shared`. The final memory
-satisfies `outcome`, which may leave open whose value such a cell has. -/
+its executions, but only for stores to the same cell, on bytes of `shared`, and for stores of one number
+to an LDS word, on bytes of `joined`. The final memory satisfies `outcome`, which may leave open whose
+value such a cell has. -/
 structure CorrectWith (program : Program) (access : Access) (start : Machine Group waves)
-    (shared : Nat → Prop) (outcome : Memory → Prop) (bound : Nat) : Prop where
+    (shared : Nat → Prop) (outcome : Memory → Prop) (bound : Nat)
+    (joined : Group → Nat → Prop := fun _ _ => False) : Prop where
   no_fault : ∀ m, Reachable program start m → ∀ g i, ¬(m.wave g i).Faulty program access
   races : ∀ m, Reachable program start m → ∀ g i h j, (g, i) ≠ (h, j) →
     ∀ a ∈ (m.wave g i).outstanding, ∀ b ∈ (m.wave h j).outstanding, ∀ space byte,
       (space = .lds → g = h) → a.Conflicts b space byte →
-        space = .global ∧ shared byte ∧ a.SameCell b byte
+        (space = .global ∧ shared byte ∧ a.SameCell b byte) ∨
+          space = .lds ∧ joined g byte ∧ a.SameWord b byte
   progress : ∀ m, Reachable program start m → ¬m.Finished → ∃ m', m.Step program m'
   terminates : ∀ (run : Nat → Machine Group waves) (steps : Nat), run 0 = start →
     (∀ k < steps, (run k).Step program (run (k + 1))) → steps ≤ bound

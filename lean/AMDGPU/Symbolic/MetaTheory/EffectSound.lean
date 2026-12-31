@@ -202,7 +202,7 @@ theorem effect_sound (instr : Instr) (next : Nat) :
   | movDppRows rows dst src select => exact movDppRows_effect _ _ _ _ next
   | saveexec | flush | flushCompare | flushPacked | flushScale | flushFmas
   | cndmaskSdwa | vcmp64 | vcmpSign | madConst | permlane16Swap | f64 | f64Scale | f64Fmas
-  | cvtF32F64 | cvtF64F32 | vcmpLtF64 | ldsLoad | matrixScaled | unpackFp8 | dsReadTr8
+  | cvtF32F64 | cvtF64F32 | vcmpLtF64 | ldsLoad | matrixScaled | unpackFp8
   | wideAtomic | f64Ldexp | cvtIntF64 | cvtF64Int | vcmpF64 | f16 | pkF16 | packBf8 =>
     exact .pure fun _ _ => .unsupported
   | setMode offset width value resolved => exact setMode_effect _ _ _ _ next
@@ -256,6 +256,7 @@ theorem effect_sound (instr : Instr) (next : Nat) :
   | dsRead align dst addr offsets => exact dsRead_effect _ _ _ _ next
   | dsWrite align addr words => exact dsWrite_effect _ _ _ next
   | dsReadTr16 target dst addr offset => exact dsReadTr16_effect _ _ _ _ next
+  | dsReadTr8 target dst addr offset => exact dsReadTr8_effect _ _ _ _ next
   | dsBpermute dst addr src offset => exact dsBpermute_effect _ _ _ _ next
   | scratchLoad count dst slot => exact scratchLoad_effect _ _ _ next
   | scratchStore count src slot => exact scratchStore_effect _ _ _ next

@@ -148,7 +148,7 @@ def touched? (log : Log (Option Nat)) : SymOp → Option Touched
   | .nload form _ low high (.lds offset) delta _ => do
     let mask ← Lanes.mask? (← value? log low) (← value? log high)
     return ⟨spread mask (← value? log offset) [delta] form.size, []⟩
-  | .tload _ _ offset delta => do
+  | .tload _ _ offset delta | .bload _ _ offset delta => do
     return ⟨spread (2 ^ 64 - 1) (← value? log offset) [delta, delta + 4] 4, []⟩
   | .store low high (.lds offset) data => do
     let mask ← Lanes.mask? (← value? log low) (← value? log high)
@@ -212,8 +212,8 @@ none if it depends on the final global memory. -/
 def depth? (node : Node) (args : List (Option Nat)) : Option Nat :=
   (all? args).bind fun args => match node.op with
     | .readGlobal true _ | .readBuffer true _ => none
-    | .readLds interval _ | .readTransposed _ interval _ _ => some (args.foldr Nat.max
-        (interval + 1))
+    | .readLds interval _ | .readTransposed _ interval _ _ | .readBytes _ interval _ _ =>
+      some (args.foldr Nat.max (interval + 1))
     | _ => some (args.foldr Nat.max 0)
 
 def depends (G : Graph) : Log (Option Nat) := scan G depth?

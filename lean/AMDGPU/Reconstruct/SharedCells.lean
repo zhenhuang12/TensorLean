@@ -7,7 +7,7 @@ import AMDGPU.Reconstruct.Sound
 namespace AMDGPU.Plan
 
 theorem shared_cells_expected : SharedCellsExpected :=
-  fun _ _ _ _ _ _ _ _ _ _ single valid => ⟨_, valid.correct single⟩
+  fun _ _ _ _ _ _ _ _ _ _ single sole valid => ⟨_, valid.correct single sole⟩
 
 theorem single_writer_expected : SingleWriterExpected :=
   fun _ _ _ _ _ _ _ _ _ valid => ⟨_, valid.correct⟩
@@ -19,7 +19,7 @@ theorem correct_with_expected : CorrectWithExpected := by
     exact { h with
       no_race := fun m reachable ⟨g, i, h', j, different, a, ha, b, hb, space, byte, shared,
           conflict⟩ =>
-        (h.races m reachable g i h' j different a ha b hb space byte shared conflict).2.1 }
+        (h.races m reachable g i h' j different a ha b hb space byte shared conflict).elim (·.2.1) (·.2.1) }
   · intro h
     exact { h with
       races := fun m reachable g i h' j different a ha b hb space byte shared conflict =>
@@ -205,8 +205,8 @@ theorem either_writer_expected : EitherWriterExpected := by
     exact { correct with
       races := fun m r g i h j different a ha b hb space byte shared conflict => by
         obtain ⟨global, cell, same⟩ :=
-          correct.races m r g i h j different a ha b hb space byte shared conflict
-        refine ⟨global, ?_, same⟩
+          (correct.races m r g i h j different a ha b hb space byte shared conflict).resolve_right (·.2.1)
+        refine .inl ⟨global, ?_, same⟩
         by_contra large
         exact cell (by simp [cells, large])
       result := fun m r finished => outcome (correct.result m r finished) }

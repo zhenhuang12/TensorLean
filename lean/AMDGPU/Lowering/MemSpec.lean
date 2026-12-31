@@ -200,15 +200,16 @@ def frame (after : Memory) : Prop := ∀ byte, ¬S.Writable 𝕜 L before byte �
 
 /-- A program meets the specification on `target`. Every entry has an AMDGPU counterpart, a launch
 exists, and from every launch state, on either firmware, every execution respects the wait states, is
-free of faults, races and deadlock, ends, and leaves right results and an unchanged frame. Executions
-may end in different memories. -/
+free of faults and deadlock, ends, and leaves right results and an unchanged frame. No execution has a
+race, except that waves may store one number to one LDS word (`Pending.SameWord`), as PTX admits it.
+Executions may end in different memories. -/
 structure Verified (target : Target) (program : Program) (entry : ℕ) : Prop where
   supported : ∀ sizes, S.check sizes = .ok ()
   satisfiable : ∃ L before, S.pre 𝕜 L before
   correct : ∀ firmware L before, S.pre 𝕜 L before →
     ∀ waves (start : Machine L.Group waves), L.Starts S.abi firmware entry before start →
-    start.Meets target program (S.access 𝕜 L before) (fun _ => False) fun after =>
-      S.post 𝕜 L before after ∧ S.frame 𝕜 L before after
+    start.Meets target program (S.access 𝕜 L before) (fun _ => False)
+      (fun after => S.post 𝕜 L before after ∧ S.frame 𝕜 L before after) (fun _ _ => True)
 
 end MemSpec
 

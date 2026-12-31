@@ -54,7 +54,7 @@ def Rejected : Instr → Prop
   | .madConst .. | .permlane16Swap ..
   | .f64 .. | .f64Scale .. | .f64Fmas .. | .cvtF32F64 .. | .cvtF64F32 .. | .vcmpLtF64 .. | .ldsLoad ..
   | .f64Ldexp .. | .cvtIntF64 .. | .cvtF64Int .. | .vcmpF64 .. | .f16 .. | .pkF16 .. | .packBf8 ..
-  | .matrixScaled .. | .unpackFp8 .. | .dsReadTr8 .. | .wideAtomic .. => True
+  | .matrixScaled .. | .unpackFp8 .. | .wideAtomic .. => True
   | _ => False
 
 /-- Every other instruction has a symbolic effect. -/

@@ -6,9 +6,8 @@
 
 | 状态 | 含义 | 行数 |
 | --- | --- | --- |
-| 待登记 | PtxSem 构造子允许且有定义的情形都有命题和证明，等待独立复核 | 59 |
-| 部分 | 有证明，仍缺表中所列子义务 | 17 |
-| 未证 | 有对应的指令或做法，尚无该行的命题 | 1 |
+| 待登记 | PtxSem 构造子允许且有定义的情形都有命题和证明，等待独立复核 | 68 |
+| 部分 | 有证明，仍缺表中所列子义务 | 9 |
 | 替代 | gfx942 和 gfx950 没有对应机制，该行给证书的保证已有用其他指令实现的命题和证明，尚缺的部分列在表中，依据见 [skips](skips) | 14 |
 | 无对应 | 没有对应机制，也没有给出全部保证的证明，由负责人决定处理方式 | 8 |
 
@@ -39,15 +38,15 @@
 | `cvtaParam` | 参数地址，值不变 | 同上，kernarg 位于 global 地址空间 | 相同 | `MovExpected` | 无 | `s_vmov` | 待登记 |
 | `cvtaShared` | 共享地址加窗口基址 | 高字取 `src_shared_base`，低字为 LDS 偏移 | 相同，操作数 235 | `CvtaSharedExpected` | 命题包含经 `flat` 地址访问所得位置，与 PTX 的 `L.sharedWindow + z` 对应 | `flat_lds` `src_shared_base` | 待登记 |
 | `cvtaToShared` | 窗口内的 generic 地址减基址，窗口外为 UB | 低字复制，高字写 0。LLVM 规定 LDS 窗口为 2^32 字节并按 2^32 对齐 | 相同 | `CvtaToSharedExpected` | PTX 未定义：地址在窗口外 | `flat_lds` | 待登记 |
-| `atom` | 单步读改写，返回旧值。含 add、inc、dec、min、max、and、or、xor、exch、cas | `ds_add_u32`、`ds_add_f32`、`buffer_atomic_*`、`global_atomic_*`。官方例子为 `gemm_a16w16_atomic.py` 与 `mqa_topk_bf16` | opcode 相同 | `AtomValueExpected`、`AtomRowExpected` | `.b64` 的 add、cas 有机器规则（`WideAtomicExpected`），尚无本行的命题。其余 `.b64`、`.b128`、16 位和浮点类型的取值未陈述。命题对任意 `AtomicOp` 给出各 lane 的先后次序，与 PTX 取值的对应只到 32 位整数。PTX 未定义：未对齐 | `atomic_cases` 全部，尤其 `ds_add_contended` `global_atomic_add_contended` `ds_cmpst` `global_atomic_cmpswap` | 部分 |
+| `atom` | 单步读改写，返回旧值。含 add、inc、dec、min、max、and、or、xor、exch、cas | `ds_add_u32`、`ds_add_f32`、`buffer_atomic_*`、`global_atomic_*`。官方例子为 `gemm_a16w16_atomic.py` 与 `mqa_topk_bf16` | opcode 相同 | `AtomValueExpected`、`AtomRowExpected`、`WideAtomRowExpected`、`WideAtomValueExpected`、`SharedFloatAtomExpected`、`SwapLoopExpected`、`SwapShortExpected`、`SwapHalfSumExpected`、`SwapSumExpected` | 32 位与 64 位整数和 f64 用原子指令。8、16 位整数和 f16、bf16、f32 的 `add` 用 `cmpswap` 循环，各 lane 恰好修改一次。`.b128` 的 `exch`、`cas` 没有 128 位原子指令，见 [裁定材料](skips/instr-decisions.md)。PTX 未定义：未对齐 | `atomic_cases` 全部，`wave_swap_global_*` `wave_swap_lds_*` | 部分 |
 
 ## 寄存器移动
 
 | 行 | PTX 行为 | AMD 对应 | gfx942 与 gfx950 | 命题 | 缺少与说明 | 硬件用例 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `mov` | 复制任意类别的寄存器、常量或符号地址 | 逐字 `v_mov_b32`。谓词用 `s_and_b64`、`s_andn2_b64`、`s_or_b64`，只改活跃 lane 的位 | 相同 | `MovExpected`、`PredicateExpected`、`PredicateConstantExpected` | 无 | `s_vmov` `v_mov_literal` `s_and_b64` `s_andn2_b64` `s_or_b64` | 待登记 |
-| `movSReg` | 读取线程、CTA、网格和 cluster 编号 | 启动时的 VGPR0 打包 work-item ID、workgroup ID SGPR、kernarg 隐式参数。lane 编号用 `v_mbcnt_lo/hi_u32_b32` | ABI 相同，cluster 编号仅 gfx1250 | `SpecialRegisterExpected`、`LoadParamExpected` | `%ntid`、`%nctaid` 只证明了参数加载，未与 dispatch 的取值相连。cluster 编号没有硬件寄存器，由程序给出的分组计算 | `v_mbcnt` `v_and_b32` `v_bfe_u32` `v_lshrrev_b32`。缺启动寄存器的用例 | 部分 |
-| `movSReg64` | 64 位网格标识，各次启动不同 | HSA dispatch ID，由 `enable_sgpr_dispatch_id` 提供 | 相同 | 无 | dispatch ID 的 SGPR 未建模，需要机器规则 | 缺 | 未证 |
+| `movSReg` | 读取线程、CTA、网格和 cluster 编号 | 启动时的 VGPR0 打包 work-item ID、workgroup ID SGPR、kernarg 隐式参数。lane 编号用 `v_mbcnt_lo/hi_u32_b32` | ABI 相同，cluster 编号仅 gfx1250 | `SpecialRegisterExpected`、`LoadParamExpected`、`ExtentRegisterExpected`、`ClusterNumbersExpected` | `%ntid`、`%nctaid` 取自隐式参数，`ExtentRegisterExpected` 与 dispatch 的取值相连，前提为没有 kernel 写 kernarg 段。cluster 编号没有硬件寄存器，由程序给出的分组计算 | `v_mbcnt` `v_and_b32` `v_bfe_u32` `v_lshrrev_b32` `wave_extent`，报告的 `launch` 一节 | 待登记 |
+| `movSReg64` | 64 位网格标识，各次启动不同 | HSA dispatch ID，由 `enable_sgpr_dispatch_id` 提供 | 相同 | `GridNumberExpected` | dispatch ID 所在的 SGPR 对由 `enable_sgpr_dispatch_id` 给出 | `s_vmov`，缺 dispatch ID 的读取用例 | 待登记 |
 | `selp` | 按谓词取 `a` 或 `b` | `v_cndmask_b32`，64 位用两条 | 相同 | `SelectExpected`、`SelpExpected`、`SelpWideExpected`、`QuadSelectExpected` | `w8` 与 `w16` 同为寄存器低位的复制 | `v_cmp_*` 用例的 `v_cndmask_b32` 部分 `value_quad_selp` | 待登记 |
 | `pack` | 两个半部合成一个寄存器 | `b32` 用 `v_and`、`v_lshlrev`、`v_or`，更宽用 `v_mov_b32` | 相同 | `PackExpected`、`MovExpected` | 无 | `v_and_b32` `v_lshlrev_b32` `v_or_b32` | 待登记 |
 | `unpack` | 拆出两个半部，可丢弃一个 | `b32` 用 `v_and`、`v_lshrrev`，更宽用 `v_mov_b32` | 相同 | `UnpackExpected`、`MovExpected` | 无 | `v_and_b32` `v_lshrrev_b32` | 待登记 |
@@ -88,22 +87,22 @@
 
 | 行 | PTX 行为 | AMD 对应 | gfx942 与 gfx950 | 命题 | 缺少与说明 | 硬件用例 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `fbin` | add、sub、mul、div、min、max、min.xorsign.abs，类型含 f16、bf16、f64 和打包形式 | `v_add_f32`、`v_mul_f32`、`v_sub_f32`、`v_min_f32`、`v_max_f32`、`v_pk_*`，除法用 `v_div_scale/fmas/fixup` | gfx950 另有 bf16 转换指令，两者都没有 bf16 加法 | `FloatBinaryExpected`、`FloatSaturateExpected`、`FloatClampExpected`、`ElementArithmeticExpected`、`PackedArithmeticExpected`、`PairArithmeticExpected`、`HalfExtremeExpected`、`DoubleExtremeExpected`、`PairOpExpected`、`DivideElementExpected`、`PackedDivideExpected`、`HalfQuotientExpected`、`SmallerMagnitudeExpected`、`SmallerHalfExpected`、`SmallerDoubleExpected` | f64 的 `div`。f16、bf16 的算术先舍入到 f64、再到 f32、最后到结果类型。f32 与 f16 的 `div` 误差界以 `Approximate` 为前提，bf16 与 f32x2 引用同一商，界限见 `DivisionSpec`。NaN 在 PTX 中未定义 | `v_add_f32` `v_sub_f32` `v_mul_f32` `v_min_f32` `v_max_f32` `v_add_f32_e64_clamp` `v_mul_f32_e64_clamp` `v_min_f32_e64_clamp` `v_max_f32_e64_clamp` `value_{add,sub,mul,div,min,max,minabs}_*` | 部分 |
+| `fbin` | add、sub、mul、div、min、max、min.xorsign.abs，类型含 f16、bf16、f64 和打包形式 | `v_add_f32`、`v_mul_f32`、`v_sub_f32`、`v_min_f32`、`v_max_f32`、`v_pk_*`，除法用 `v_div_scale/fmas/fixup` | gfx950 另有 bf16 转换指令，两者都没有 bf16 加法 | `FloatBinaryExpected`、`FloatSaturateExpected`、`FloatClampExpected`、`ElementArithmeticExpected`、`PackedArithmeticExpected`、`PairArithmeticExpected`、`HalfExtremeExpected`、`DoubleExtremeExpected`、`PairOpExpected`、`DivideElementExpected`、`PackedDivideExpected`、`HalfQuotientExpected`、`SmallerMagnitudeExpected`、`SmallerHalfExpected`、`SmallerDoubleExpected`、`DivideDoubleExpected`、`QuotientExpected` | f64 的 `div` 误差不超过 2^-53 + 2^-100，前提为 `ApproximateDouble`。f16、bf16 的算术先舍入到 f64、再到 f32、最后到结果类型。f32 与 f16 的 `div` 误差界以 `Approximate` 为前提，bf16 与 f32x2 引用同一商，界限见 `DivisionSpec`。NaN 在 PTX 中未定义 | `v_add_f32` `v_sub_f32` `v_mul_f32` `v_min_f32` `v_max_f32` `v_add_f32_e64_clamp` `v_mul_f32_e64_clamp` `v_min_f32_e64_clamp` `v_max_f32_e64_clamp` `value_{add,sub,mul,div,min,max,minabs}_*` | 待登记 |
 | `ffma` | 单次舍入的 `a * b + c` | `v_fma_f32`、`v_pk_fma_f32`、`v_pk_fma_f16`、`v_fma_f64` | 相同 | `FloatFmaExpected`、`FloatSaturateExpected`、`FloatClampExpected`、`ElementArithmeticExpected`、`PackedArithmeticExpected`、`PairArithmeticExpected` | 六种类型均有命题，含 `.sat`。f16、bf16 的结果先舍入到 f64、再到 f32、最后到结果类型，不是单次舍入 | `v_fma_f32` `v_fma_f32_normal` `value_fma_*` | 待登记 |
 | `ffmaMix` | `a`、`b` 为 f16 或 bf16，`c` 为 f32 | f16 用 `v_mad_mix_f32`，手册注明按 FMA 执行。bf16 先转换再 `v_fma_f32` | bf16 转 f32 在 gfx950 有 `v_cvt_f32_bf16`，gfx942 用左移 16 位 | `FloatFmaMixExpected`、`FmaHalfExpected`、`FloatClampExpected`、`FloatSaturateExpected`、`MixedFmaExpected` | `MixedFmaExpected` 覆盖构造子接受的全部 `t`、`s` 及 `.sat`。结果为 16 位时先舍入到 f32，再到该类型 | `v_lshlrev_b32` `v_cvt_f32_f16` `v_fma_f32` | 待登记 |
-| `fun1` | neg、abs、ex2、lg2、rcp、sqrt、rsqrt、tanh | 符号位运算，`v_exp_f32`、`v_log_f32`、`v_rcp_f32`、`v_sqrt_f32`、`v_rsq_f32`。tanh 无指令，由数学库展开 | opcode 相同 | `FloatSignExpected`、`FloatApproxExpected`、`HalfSignExpected`、`DoubleSignExpected`、`UnaryElementExpected`、`PackedUnaryExpected`、`PairOpExpected` | 各类型的 `tanh`，f64 的 ex2、lg2、rcp、sqrt、rsqrt。五个近似函数只对正规操作数，前提为 `Approximate`、`ApproximateRoot` | `v_exp_f32` `v_log_f32` `v_rcp_f32` `v_and_b32` `v_xor_b32` `v_sqrt_f32` `v_rsq_f32` `value_unary_{ex2,lg2,rcp,sqrt,rsqrt}_*` | 部分 |
-| `fmax3` | 三者最大值 | `v_max3_f32`，`.NaN` 形式用 `v_maximum3_f32` | `v_maximum3_f32` 仅 gfx950 | `FloatMax3Expected` | f32 以外的类型。PtxSem 对 NaN 操作数未定义，因此 `.NaN` 与普通形式的可判定情形相同 | `v_max3_f32` | 部分 |
-| `cvt` | 整数、浮点互转，四种整数舍入，饱和，窄类型扩展 | `v_cvt_*`、`v_rndne_f32`、`v_trunc_f32`、`v_floor_f32`、`v_ceil_f32`、SDWA 或 `v_bfe_*` | bf16 与 f32 互转仅 gfx950 有专用指令 | `ConvertIntegerExpected`、`FloatIntegralExpected`、`FloatToIntegerExpected`、`IntegerToFloatExpected`、`FloatWidenBf16Expected`、`RoundBf16Expected`、`WidenHalfExpected`、`NarrowHalfExpected`、`FloatClampExpected`、`UnaryElementExpected`、`PackedUnaryExpected`、`ToIntegerExpected`、`FromIntegerExpected`、`ConvertByteExpected`、`DoubleConvertExpected` | 64 位整数与浮点互转，f64 与整数互转，f64 的四种整数舍入。整数转 f16、bf16 先舍入到 f32，24 位以内的整数只舍入一次。PtxSem 对整数间 `.sat` 和到打包类型的转换报错 | `v_bfe_i32` `v_and_b32` `v_ashrrev_i32` `v_add3_u32` `v_cmp_u_f32` `v_cvt_i32_f32` `v_cvt_u32_f32` `v_cvt_f32_i32` `v_cvt_f32_u32` `v_rndne_f32` `v_trunc_f32` `v_floor_f32` `v_ceil_f32` `v_cvt_f16_f32` `v_cvt_f32_f16` `value_unary_{copy,rni,rzi,rmi,rpi}_*` `value_integer_*` `value_float_*` `value_byte_*` | 部分 |
+| `fun1` | neg、abs、ex2、lg2、rcp、sqrt、rsqrt、tanh | 符号位运算，`v_exp_f32`、`v_log_f32`、`v_rcp_f32`、`v_sqrt_f32`、`v_rsq_f32`。tanh 无指令，由数学库展开 | opcode 相同 | `FloatSignExpected`、`FloatApproxExpected`、`HalfSignExpected`、`DoubleSignExpected`、`UnaryElementExpected`、`PackedUnaryExpected`、`PairOpExpected`、`MathElementExpected`、`PackedMathExpected`、`PairMathExpected`、`MathNearExpected`、`DoubleRootExpected`、`ReciprocalDoubleExpected` | `MathNearExpected` 给出 `exp`、`log2`、`log`、`sqrt`、`rsqrt`、`tanh` 在 f32、f16、bf16 及打包形式上的误差，含非正规数、零和无穷，`exp` 限操作数不大于 88。前提为 `Approximate`、`ApproximateRoot`。缺 f64 的 `ex2`、`lg2`、`tanh`、`exp`、`log`。f64 的 `sqrt`、`rsqrt` 只有 2^29 ULP 的界 | `v_exp_f32` `v_log_f32` `v_rcp_f32` `v_and_b32` `v_xor_b32` `v_sqrt_f32` `v_rsq_f32` `value_unary_*` `value_math_*` `value_root_*` `value_reciprocal_*` | 部分 |
+| `fmax3` | 三者最大值 | `v_max3_f32`，`.NaN` 形式用 `v_maximum3_f32` | `v_maximum3_f32` 仅 gfx950 | `FloatMax3Expected`、`DoubleMax3Expected`、`HalfMax3Expected` | 六种类型均有命题。PtxSem 对 NaN 操作数未定义，因此 `.NaN` 与普通形式的可判定情形相同 | `v_max3_f32` `value_max3_*` | 待登记 |
+| `cvt` | 整数、浮点互转，四种整数舍入，饱和，窄类型扩展 | `v_cvt_*`、`v_rndne_f32`、`v_trunc_f32`、`v_floor_f32`、`v_ceil_f32`、SDWA 或 `v_bfe_*` | bf16 与 f32 互转仅 gfx950 有专用指令 | `ConvertIntegerExpected`、`FloatIntegralExpected`、`FloatToIntegerExpected`、`IntegerToFloatExpected`、`FloatWidenBf16Expected`、`RoundBf16Expected`、`WidenHalfExpected`、`NarrowHalfExpected`、`FloatClampExpected`、`UnaryElementExpected`、`PackedUnaryExpected`、`ToIntegerExpected`、`FromIntegerExpected`、`ConvertByteExpected`、`DoubleConvertExpected`、`ConvertFloatExpected`、`ConvertToDoubleExpected`、`FromDoubleExpected`、`FromShortExpected`、`FromWideExpected`、`DoubleToShortExpected`、`ElementToWideExpected`、`DoubleIntegralExpected`、`DoubleToWordExpected`、`DoubleToPairExpected`、`WordToDoubleExpected`、`PairToDoubleExpected`、`NarrowOnceExpected`、`ConvertSatExpected` | 缺 `w128` 整数与浮点的互转（`.sat` 形式除外）。其余类型只舍入一次。PtxSem 对整数间 `.sat` 和到打包类型的转换报错 | `v_bfe_i32` `v_and_b32` `v_ashrrev_i32` `v_add3_u32` `v_cmp_u_f32` `v_cvt_i32_f32` `v_cvt_u32_f32` `v_cvt_f32_i32` `v_cvt_f32_u32` `v_rndne_f32` `v_trunc_f32` `v_floor_f32` `v_ceil_f32` `v_cvt_f16_f32` `v_cvt_f32_f16` `value_unary_{copy,rni,rzi,rmi,rpi}_*` `value_integer_*` `value_float_*` `value_byte_*` `value_once_*` `value_integral_*` `value_sat_*` | 部分 |
 | `cvtPack` | 两个 f32 转为打包 f16 或 bf16，`a` 在高半部 | gfx950 用 `v_cvt_pk_f16_f32`、`v_cvt_pk_bf16_f32`。AMD 的第一操作数在低半部，需交换 | gfx942 没有这两条转换指令。bf16 用整数舍入，与 gfx950 结果相同。f16 用两次 `v_cvt_f16_f32` 加打包 | `FloatPackBf16Expected`（gfx950）、`RoundBf16Expected`、`PackHalfExpected`（两个目标）、`PackWordsExpected`（f32x2） | f16x2、bf16x2、f32x2 均有命题。NaN 映射到 NaN，不规定位 | `v_cvt_pk_bf16`（gfx950） `v_add3_u32` `v_lshrrev_b32` `v_lshl_or_b32` `v_cmp_u_f32` `v_cvt_f16_f32` | 待登记 |
-| `cvtFromF8x2` | 两个 fp8 转 f16 | `v_cvt_f32_fp8`、`v_cvt_f32_bf8`、`v_cvt_pk_f32_*`，再转 f16 | 编码不同。gfx942 为 FNUZ，gfx950 为 OCP。gfx950 另有 `v_cvt_scalef32_f16_*` | `UnpackBytesExpected`（e4m3）、`UnpackShortFloatsExpected`（e5m2） | gfx950 的 e4m3 为 OCP 编码，与 PTX 相同。gfx942 的指令解码 FNUZ 编码，与 PTX 的 e4m3 不同，尚缺 OCP 字节在 gfx942 上的序列。e5m2 用整数移位，两个目标都与 PTX 相同 | `fp8_hardware.py` `value_unpackbytes` `value_unpackbytes_e5m2` | 部分 |
-| `cvtToF8x2` | 两个 f32 转 fp8，饱和到最大有限值，`a` 在高字节 | `v_cvt_pk_fp8_f32`、`v_cvt_pk_bf8_f32`，饱和由模式位或前置 clamp 控制 | 同上，且饱和行为需按架构核对 | `PackBytesExpected`（e4m3） | e5m2 没有机器规则，Decode 没有 `v_cvt_pk_bf8_f32`。gfx942 得到 FNUZ 编码，与 PTX 的 OCP e4m3 不同 | `fp8_hardware.py` `value_packbytes` | 部分 |
+| `cvtFromF8x2` | 两个 fp8 转 f16 | `v_cvt_f32_fp8`、`v_cvt_f32_bf8`、`v_cvt_pk_f32_*`，再转 f16 | 编码不同。gfx942 为 FNUZ，gfx950 为 OCP。gfx950 另有 `v_cvt_scalef32_f16_*` | `UnpackBytesExpected`（e4m3）、`UnpackShortFloatsExpected`（e5m2）、`UnpackOcpExpected` | 两个目标都从 PTX 的 OCP 编码得到 f16。gfx942 的指令解码 FNUZ，因此改为把字段移入 f16 编码再乘 256。e5m2 用整数移位 | `fp8_hardware.py` `value_unpackbytes` `value_unpackbytes_e5m2` `value_ocpunpack*` | 待登记 |
+| `cvtToF8x2` | 两个 f32 转 fp8，饱和到最大有限值，`a` 在高字节 | `v_cvt_pk_fp8_f32`、`v_cvt_pk_bf8_f32`，饱和由模式位或前置 clamp 控制 | 同上，且饱和行为需按架构核对 | `PackBytesExpected`（e4m3）、`PackOcpExpected` | 两个目标都得到 PTX 的 OCP 编码，饱和到最大有限值。gfx942 先把操作数减半，再用 FNUZ 指令，两种格式的指数偏置相差 1 | `fp8_hardware.py` `value_packbytes` `value_ocppack*` | 待登记 |
 
 ## 跨 lane 与同步
 
 | 行 | PTX 行为 | AMD 对应 | gfx942 与 gfx950 | 命题 | 缺少与说明 | 硬件用例 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `bar` | 16 个命名 barrier，可只到达，可指定线程数，已退出的 warp 不计入 | 整个 workgroup 用 `s_barrier`，之前用 `s_waitcnt`。LLVM 文档说明 GFX6 至 GFX11 只有一个 barrier 对象，到达与等待不可分开。官方 OPUS 流水线按 wave 编号多执行一次 `s_barrier` 来错开两组 wave | 相同。命名 barrier 自 gfx1250 起 | `BarrierExpected`、`RoundExpected`、`ArriveCountExpected`、`PollExpected`、`BarRowExpected` | `BarRowExpected` 覆盖整个 workgroup 参与的 `bar.sync`，含已退出的 wave。带编号、只到达和指定线程数的形式仍由 `RoundExpected`、`ArriveCountExpected`、`PollExpected` 组成 | 报告的 `waves.barrier`（`isa_waves.py`）。缺带线程数的形式 | 部分 |
-| `warpSync` | 掩码内未退出的 lane 会合，此前的访存对成员可见 | lane 共用一个 PC，再加 `s_waitcnt vmcnt(0) lgkmcnt(0)` | 相同 | `WarpSyncExpected`、`GroupMembersExpected`、`SitesExpected`、`DivergeExpected` | 命题 `SitesExpected` 覆盖在不同指令处等待的 lane，前提是 wave 已把它们带到汇合处（`DivergeExpected`）。若某 lane 要等另一 lane 在本次汇合之后才到达，须在那里再汇合一次。PTX 未定义：执行指令的 lane 不在自己的 mask 中。`warpSync` 没有操作数和结果，到达汇合处并完成等待即为该行 | 缺 | 待登记 |
+| `bar` | 16 个命名 barrier，可只到达，可指定线程数，已退出的 warp 不计入 | 整个 workgroup 用 `s_barrier`，之前用 `s_waitcnt`。LLVM 文档说明 GFX6 至 GFX11 只有一个 barrier 对象，到达与等待不可分开。官方 OPUS 流水线按 wave 编号多执行一次 `s_barrier` 来错开两组 wave | 相同。命名 barrier 自 gfx1250 起 | `BarRowExpected`、`BarrierExpected`、`RoundTotalExpected`、`RoundArriveExpected`、`RoundBaseExpected`、`RoundWaitExpected`、`NamedBarrierExpected`、`NamedArrivalsExpected`、`WarpBarrierExpected`、`FairReachesExpected`、`FairLoopExpected` | 不带线程数的形式只有 `sync`（`Frontend/Instr.lean` 拒绝不带线程数的 `arrive`），由 `BarRowExpected` 给出整行，含已退出的 wave。带线程数的形式用 LDS 中的到达计数，到达为 `RoundArriveExpected`，等待为 `RoundWaitExpected`，后者含安全性和公平执行下的进展，其他 warp 先完成更多轮次时也成立。缺到达、取整和等待的单一命题。一个 wave 含两个 warp 时，两个 warp 依次等待，若其中一个须先继续运行才能让另一个的 barrier 完成，则须让每个 warp 占一个 wave | 报告的 `waves.barrier`（`isa_waves.py`），`counted_rounds`（尚未运行） | 部分 |
+| `warpSync` | 掩码内未退出的 lane 会合，此前的访存对成员可见 | lane 共用一个 PC，再加 `s_waitcnt vmcnt(0) lgkmcnt(0)` | 相同 | `WarpSyncExpected`、`GroupMembersExpected`、`SitesExpected`、`DivergeExpected` | 命题 `SitesExpected` 覆盖在不同指令处等待的 lane，前提是 wave 已把它们带到汇合处（`DivergeExpected`）。若某 lane 要等另一 lane 在本次汇合之后才到达，须在那里再汇合一次。PTX 未定义：执行指令的 lane 不在自己的 mask 中。`warpSync` 没有操作数和结果，到达汇合处并完成等待即为该行 | `wave_warp_sync` | 待登记 |
 | `shfl` | idx、bfly、up、down 四种模式，范围检查谓词，越界时取自身 | 证明的序列用 `v_readlane_b32` 逐个读取 64 个 lane，适用任意下标。固定模式的官方 kernel 用 DPP、`v_permlane32_swap_b32` 或 `ds_bpermute_b32` | `v_permlane16/32_swap_b32` 仅 gfx950 | `ShuffleRowExpected`、`ShuffleGroupsExpected`、`GroupLoopExpected`、`SiteShuffleExpected` | 命题 `SitesExpected` 覆盖在不同指令处等待的 lane，前提是 wave 已把它们带到汇合处（`DivergeExpected`）。若某 lane 要等另一 lane 在本次汇合之后才到达，须在那里再汇合一次。PTX 未定义：执行指令的 lane 不在自己的 mask 中，源 lane 不参与 | `shfl_*` `site_shfl_*` | 待登记 |
 | `elect` | 在掩码内选一个 lane，各 lane 得到其编号 | 取本 warp 的 `EXEC` 字，`v_bfrev_b32` 后 `v_ffbh_u32` 得最低活跃 lane，再与 `v_mbcnt` 比较 | 相同 | `ElectRowExpected`、`ElectGroupsExpected`、`GroupLoopExpected`、`SiteElectExpected` | 命题 `SitesExpected` 覆盖在不同指令处等待的 lane，前提是 wave 已把它们带到汇合处（`DivergeExpected`）。若某 lane 要等另一 lane 在本次汇合之后才到达，须在那里再汇合一次。PTX 未定义：执行指令的 lane 不在自己的 mask 中 | `elect` `site_elect` | 待登记 |
 | `vote` | 成员谓词的全部、任一、一致 | 取本 warp 的谓词字和 `EXEC` 字，用 `v_cmp_eq_u32`、`v_cmp_ne_u32` 比较 | 相同 | `VoteRowExpected`、`VoteGroupsExpected`、`GroupLoopExpected`、`SiteVoteExpected` | 命题 `SitesExpected` 覆盖在不同指令处等待的 lane，前提是 wave 已把它们带到汇合处（`DivergeExpected`）。若某 lane 要等另一 lane 在本次汇合之后才到达，须在那里再汇合一次。PTX 未定义：执行指令的 lane 不在自己的 mask 中 | `vote_*` `site_vote_*` | 待登记 |
@@ -120,13 +119,13 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `cpAsync` | 异步拷贝 4、8、16 字节到共享内存，`srcSize` 之后补零 | `buffer_load_dword ... lds`，或 `buffer_load` 加 `ds_write` | LDS 直读每次最多 4 字节，gfx950 另有 12 和 16 字节 | `CopyWordsExpected`、`FillByteExpected`、`AsyncCopyExpected`、`AsyncCopyTurnsExpected` | 拷贝与补零为同一命题。`AsyncCopyTurnsExpected` 让 lane 依次执行，允许目标重叠。序列经寄存器中转。PTX 未定义：大小不是 4、8、16，未对齐，`srcSize` 大于大小 | `cp_async_4` `cp_async_8` `cp_async_16` `buffer_lds_*` | 待登记 |
 | `cpAsyncCommit` | 把未提交的拷贝归为一组 | 无指令。编译器记录每组的访存条数 | 相同 | `GroupedCompleteExpected`、`GroupWaitExpected` | 不发指令。`Grouped` 记录各组在两个计数器中的操作 | `group_wait` | 待登记 |
-| `cpAsyncWait` | 等到只剩最近 `n` 组 | `s_waitcnt vmcnt(count) lgkmcnt(0)` | 相同 | `GroupWaitExpected`、`GroupWaitEncodingExpected`、`SharedAfterWaitExpected` | `count` 不超过最近 `n` 组的 global 访存数，也不超过 62（`GroupWaitEncodingExpected`，63 时计数饱和）。经 flat 地址的拷贝要求 `count = 0`。LGKM 不按序完成，`lgkmcnt(0)` 也等待较新的组，PTX 允许。其他 wave 在随后的 barrier 之后读到新值见 `SharedAfterWaitExpected` | `group_wait`。只等 `vmcnt(0)` 时 409600 个 lane 读到旧字节 | 待登记 |
+| `cpAsyncWait` | 等到只剩最近 `n` 组 | `s_waitcnt vmcnt(count) lgkmcnt(0)` | 相同 | `GroupWaitExpected`、`GroupWaitEncodingExpected`、`SharedAfterWaitExpected` | `count` 不超过最近 `n` 组的 global 访存数，也不超过 62（`GroupWaitEncodingExpected`，63 时计数饱和）。经 flat 地址的拷贝要求 `count = 0`。LGKM 不按序完成，`lgkmcnt(0)` 也等待较新的组，PTX 允许。其他 wave 在随后的 barrier 之后读到新值见 `SharedAfterWaitExpected` | `group_wait`。只等 `vmcnt(0)` 时 gfx942 有 409600 个、gfx950 有 815104 个 lane 读到旧字节 | 待登记 |
 | `cpAsyncWaitAll` | 等全部拷贝完成 | `s_waitcnt vmcnt(0) lgkmcnt(0)` | 相同 | `GroupWaitExpected`、`SharedAfterWaitExpected` | `count = 0` 的情形，返回时该 wave 没有未完成的访存 | `group_wait` | 待登记 |
-| `cpAsyncArrive` | 拷贝完成后在 mbarrier 上到达 | `s_waitcnt` 后 `s_barrier` | 相同 | `WaitGroupExpected`、`PhaseArriveExpected`、`DeferredArrivalExpected`、`ArriveRowExpected`、`SettleExpected` | 等待和到达为同一命题。不带 `.noinc` 时先增加待到达数，对应 `Deferred` 中多一次待到达 | 缺整行序列 | 待登记 |
-| `bulkReduce` | 共享内存逐元素归约到 global | `ds_read` 后 `buffer_atomic_*` 或 `global_atomic_*` | 相同 | `ReduceWordExpected`、`TensorReduceExpected` | `TensorReduceExpected` 覆盖整段 32 位归约。缺 64 位、16 位和浮点类型。长度以静态的 `Transfer.pieces` 给出，运行时长度须用静态上界加 `Axis.size` 界限 | `ds_read` 与 `global_atomic_*` 用例。缺整行序列 | 部分 |
-| `bulkStore` | 共享内存异步拷贝到 global | `ds_read` 后 `buffer_store_*`。没有 LDS 到 global 的直写 | 相同 | `CopyWordsExpected`、`TensorRowExpected` | 整段拷贝为同一命题。片段列表为静态，运行时长度由 `Axis.size` 限定，须有静态上界 | `ds_b128` `buffer_x4`。缺整行序列 | 部分 |
+| `cpAsyncArrive` | 拷贝完成后在 mbarrier 上到达 | `s_waitcnt` 后 `s_barrier` | 相同 | `WaitGroupExpected`、`PhaseArriveExpected`、`DeferredArrivalExpected`、`ArriveRowExpected`、`SettleExpected`、`TransferArriveExpected` | 等待和到达为同一命题。不带 `.noinc` 时先增加待到达数，对应 `Deferred` 中多一次待到达 | `wave_mbarrier_arrive` `rounds` | 待登记 |
+| `bulkReduce` | 共享内存逐元素归约到 global | `ds_read` 后 `buffer_atomic_*` 或 `global_atomic_*` | 相同 | `ReduceWordExpected`、`TensorReduceExpected`、`WideReduceExpected`、`SwapLoopExpected` | 32 位整数、64 位整数和 f64 的整段归约各为一个命题。8、16 位整数和 f16、bf16、f32 有逐元素的循环命题，尚未与整段合成。长度以静态的 `Transfer.pieces` 给出，运行时长度须用静态上界加 `Axis.size` 界限 | `wave_reduce_*` `wave_swap_global_*` | 部分 |
+| `bulkStore` | 共享内存异步拷贝到 global | `ds_read` 后 `buffer_store_*`。没有 LDS 到 global 的直写 | 相同 | `CopyWordsExpected`、`TensorRowExpected` | 整段拷贝为同一命题。片段列表为静态，运行时长度由 `Axis.size` 限定，须有静态上界 | `wave_bulk_store` | 部分 |
 | `bulkCommit` | 把未提交的 bulk 操作归为一组 | 同 `cpAsyncCommit` | 相同 | `GroupedCompleteExpected`、`GroupWaitExpected` | 不发指令。`Grouped` 记录各组在两个计数器中的操作 | `group_wait` | 待登记 |
-| `bulkWait` | 等到只剩最近 `n` 组 | `s_waitcnt vmcnt(count) lgkmcnt(0)` | 相同 | `GroupWaitExpected`、`GroupWaitEncodingExpected`、`SharedAfterWaitExpected` | `count` 不超过最近 `n` 组的 global 访存数，也不超过 62（`GroupWaitEncodingExpected`，63 时计数饱和）。经 flat 地址的拷贝要求 `count = 0`。LGKM 不按序完成，`lgkmcnt(0)` 也等待较新的组，PTX 允许。其他 wave 在随后的 barrier 之后读到新值见 `SharedAfterWaitExpected` | `group_wait`。只等 `vmcnt(0)` 时 409600 个 lane 读到旧字节 | 待登记 |
+| `bulkWait` | 等到只剩最近 `n` 组 | `s_waitcnt vmcnt(count) lgkmcnt(0)` | 相同 | `GroupWaitExpected`、`GroupWaitEncodingExpected`、`SharedAfterWaitExpected` | `count` 不超过最近 `n` 组的 global 访存数，也不超过 62（`GroupWaitEncodingExpected`，63 时计数饱和）。经 flat 地址的拷贝要求 `count = 0`。LGKM 不按序完成，`lgkmcnt(0)` 也等待较新的组，PTX 允许。其他 wave 在随后的 barrier 之后读到新值见 `SharedAfterWaitExpected` | `group_wait`。只等 `vmcnt(0)` 时 gfx942 有 409600 个、gfx950 有 815104 个 lane 读到旧字节 | 待登记 |
 
 ## 跨 workgroup 同步
 
@@ -141,57 +140,49 @@ AMD 的矩阵单元按 wave64 组织，由 `v_mfma_*` 从 VGPR 读取，累加�
 
 | 行 | PTX 行为 | AMD 对应 | gfx942 与 gfx950 | 命题 | 缺少与说明 | 硬件用例 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `ldmatrix` | 每 lane 一个行地址，读 8x8 的 b16 矩阵并分发，可转置 | `ds_read_b64` 与 `ds_read_b128` 逐 lane 读取，转置用 `ds_read_b64_tr_b16` | 转置读取仅 gfx950 | `MatrixLayoutExpected`、`MatrixLoadExpected`、`ShuffleRowExpected`、`LoadNarrowExpected`、`LoadMatrixRowExpected` | 含 `.trans`，整行为同一命题 | `ds_b64` `ds_b128` `ds_read_b64_tr_b16`（gfx950）。缺整行序列 | 待登记 |
-| `stmatrix` | 逆操作 | `ds_write_b64`、`ds_write_b128`、`ds_write_b16` 逐 lane 写入 | 相同 | `MatrixLayoutExpected`、`ShuffleRowExpected`、`StoreWordsExpected`、`StoreNarrowExpected`、`StoreMatrixRowExpected` | 含 `.trans`，整行为同一命题 | `ds_b64` `ds_b128`。缺整行序列 | 待登记 |
-| `mmaSync` | 16x8 乘加，f16、bf16、tf32，累加器 f32 或 f16 | `v_mfma_f32_16x16x16_*`、`v_mfma_f32_32x32x8_*`，gfx950 另有 `v_mfma_f32_32x32x16_bf16` | tf32 对应的 `xf32` 仅 CDNA3 手册有。gfx950 用 f32 MFMA | `WarpMmaLayoutExpected`、`WarpMmaResultExpected`、`WarpProductExpected`、`WarpProductHalfExpected` | 三种形状，f32 与 f16 累加器均有整行命题，f16 累加器精确展宽，结果再舍入一次。单条指令的精度由 `AlignedMatrix` 给出 | `matrix_cases`。缺整行序列 | 待登记 |
-| `wgmma` | 64xN 乘加，操作数在共享内存或寄存器，异步 | 先 `ds_read` 到 VGPR，再 `v_mfma_*`，含 fp8 与 `v_mfma_i32_*` | fp8 编码不同，见 `cvtFromF8x2` | `TiledProductExpected`、`TileLayoutExpected`、`FactorLoadExpected` | 8 位整数形式没有机器规则。LDS 描述符的地址计算和 swizzle，由程序自定布局代替 | `matrix_cases` | 部分 |
-| `wgmmaFence` | 建立寄存器访问次序 | 硬件互锁与编译器插入的 `s_nop` | 等待周期表需按架构核对 | `PaddedSpacedExpected` | `v_mfma_*` 按发出次序读写寄存器，所需间隔由 `WaitStates.lean` 检查。未单独陈述与 PTX 状态的对应 | `copy_after_mfma` `v_mfma_16x16x16_overlap_*` | 部分 |
-| `wgmmaCommit` | 归组 | MFMA 为顺序发出，不需要归组 | 相同 | `PaddedSpacedExpected`、`GroupCountExpected` | 同 `wgmmaFence`。矩阵指令没有计数器，等待即为等待周期 | `copy_after_mfma` `v_mfma_16x16x16_overlap_*` | 部分 |
-| `wgmmaWait` | 等待组完成 | 同 `wgmmaFence` | 同上 | `PaddedSpacedExpected`、`GroupCountExpected` | 同 `wgmmaFence`。矩阵指令没有计数器，等待即为等待周期 | `copy_after_mfma` `v_mfma_16x16x16_overlap_*` | 部分 |
+| `ldmatrix` | 每 lane 一个行地址，读 8x8 的 b16 矩阵并分发，可转置 | `ds_read_b64` 与 `ds_read_b128` 逐 lane 读取，转置用 `ds_read_b64_tr_b16` | 转置读取仅 gfx950 | `MatrixLayoutExpected`、`MatrixLoadExpected`、`ShuffleRowExpected`、`LoadNarrowExpected`、`LoadMatrixRowExpected` | 含 `.trans`，整行为同一命题 | `ds_b64` `ds_b128` `ds_read_b64_tr_b16`（gfx950）。`wave_ldmatrix_*` | 待登记 |
+| `stmatrix` | 逆操作 | `ds_write_b64`、`ds_write_b128`、`ds_write_b16` 逐 lane 写入 | 相同 | `MatrixLayoutExpected`、`ShuffleRowExpected`、`StoreWordsExpected`、`StoreNarrowExpected`、`StoreMatrixRowExpected` | 含 `.trans`，整行为同一命题 | `ds_b64` `ds_b128`。`wave_stmatrix_*` | 待登记 |
+| `mmaSync` | 16x8 乘加，f16、bf16、tf32，累加器 f32 或 f16 | `v_mfma_f32_16x16x16_*`、`v_mfma_f32_32x32x8_*`，gfx950 另有 `v_mfma_f32_32x32x16_bf16` | tf32 对应的 `xf32` 仅 CDNA3 手册有。gfx950 用 f32 MFMA | `WarpMmaLayoutExpected`、`WarpMmaResultExpected`、`WarpProductExpected`、`WarpProductHalfExpected` | 三种形状，f32 与 f16 累加器均有整行命题，f16 累加器精确展宽，结果再舍入一次。单条指令的精度由 `AlignedMatrix` 给出 | `matrix_cases`。`wave_mma_*` | 待登记 |
+| `wgmma` | 64xN 乘加，操作数在共享内存或寄存器，异步 | 先 `ds_read` 到 VGPR，再 `v_mfma_*`，含 fp8 与 `v_mfma_i32_*` | fp8 编码不同，见 `cvtFromF8x2` | `TiledProductExpected`、`TileLayoutExpected`、`FactorLoadExpected` | 8 位整数形式没有机器规则。描述符的地址计算、累加器布局和 `negA`、`negB`、`scaleD` 没有命题，swizzle 由程序自定布局代替 | `matrix_cases` | 部分 |
+| `wgmmaFence` | 建立寄存器访问次序 | 硬件互锁与编译器插入的 `s_nop` | 等待周期表需按架构核对 | `MatrixOrderExpected`、`PaddedSpacedExpected` | 不发指令。矩阵指令在发出的那一步读写寄存器，不进入任何计数器，因此对任意 `n` 都成立。所需间隔由 `WaitStates.lean` 检查 | `copy_after_mfma` `v_mfma_16x16x16_overlap_*` | 待登记 |
+| `wgmmaCommit` | 归组 | MFMA 为顺序发出，不需要归组 | 相同 | `MatrixOrderExpected`、`PaddedSpacedExpected` | 不发指令。矩阵指令在发出的那一步读写寄存器，不进入任何计数器，因此对任意 `n` 都成立。所需间隔由 `WaitStates.lean` 检查 | `copy_after_mfma` `v_mfma_16x16x16_overlap_*` | 待登记 |
+| `wgmmaWait` | 等待组完成 | 同 `wgmmaFence` | 同上 | `MatrixOrderExpected`、`PaddedSpacedExpected` | 不发指令。矩阵指令在发出的那一步读写寄存器，不进入任何计数器，因此对任意 `n` 都成立。所需间隔由 `WaitStates.lean` 检查 | `copy_after_mfma` `v_mfma_16x16x16_overlap_*` | 待登记 |
 | `tcMma` | 结果写入 tensor memory，含块缩放 | gfx950 用 `v_mfma_scale_f32_16x16x128_f8f6f4` 与 `32x32x64` 形式，累加器在 VGPR 或 AGPR | gfx942 没有块缩放和 fp4、fp6 | `TiledProductExpected`、`TileLayoutExpected`、`FactorLoadExpected` | 块缩放、fp4、累加器在 tensor memory 中的编号。gfx942 没有块缩放 | `matrix_cases` | 部分 |
 
 ## 没有同名机制的行
 
-依据见 [instr-mbarrier](skips/instr-mbarrier.md)、[instr-bulk-copy](skips/instr-bulk-copy.md)、[instr-tensor-memory](skips/instr-tensor-memory.md)、[instr-cluster](skips/instr-cluster.md)、[instr-cluster-launch](skips/instr-cluster-launch.md)。
+逐行的 PTX 可观测行为、AMD 命题和 ISA 章节见 [裁定材料](skips/instr-decisions.md)。检索依据见 [instr-mbarrier](skips/instr-mbarrier.md)、[instr-bulk-copy](skips/instr-bulk-copy.md)、[instr-tensor-memory](skips/instr-tensor-memory.md)、[instr-cluster](skips/instr-cluster.md)、[instr-cluster-launch](skips/instr-cluster-launch.md)。
 
 | 行 | PTX 行为 | AMD 对应 | gfx942 与 gfx950 | 命题 | 缺少与说明 | 硬件用例 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `mbarInit` | 在共享内存建立计数对象 | 不需要对象，`s_barrier` 由硬件初始化 | 相同 | `PhaseWordExpected`、`InitRowExpected` | 没有同名对象，LDS 中的一个字代替。初始值为 0 | 缺 `ds_inc_u32` 到达序列 | 替代 |
-| `mbarArrive` | 计数减少，可能完成一个相位 | `s_barrier` 同时到达并等待 | 相同 | `PhaseWordExpected`、`PhaseArriveExpected`、`ArriveRowExpected` | 期望数不超过 2^20 - 1，与 PTX 相同。返回的旧相位只给出奇偶 | `ds_inc_u32` | 替代 |
-| `mbarExpectTx` | 登记待到达的字节数 | 由发起 wave 的 `vmcnt` 计数代替 | 相同 | `DeferredArrivalExpected` | 没有拷贝引擎。发起拷贝的 wave 在写入完成后到达 | 同上 | 替代 |
+| `mbarInit` | 在共享内存建立计数对象 | 不需要对象，`s_barrier` 由硬件初始化 | 相同 | `PhaseWordExpected`、`InitRowExpected` | 没有同名对象，LDS 中的一个字代替。初始值为 0 | `wave_mbarrier_init` | 替代 |
+| `mbarArrive` | 计数减少，可能完成一个相位 | `s_barrier` 同时到达并等待 | 相同 | `PhaseWordExpected`、`PhaseArriveExpected`、`ArriveRowExpected` | 期望数不超过 2^20 - 1，与 PTX 相同。返回的旧相位只给出奇偶 | `wave_mbarrier_arrive` `rounds` | 替代 |
+| `mbarExpectTx` | 登记待到达的字节数 | 由发起 wave 的 `vmcnt` 计数代替 | 相同 | `DeferredArrivalExpected`、`TransferArriveExpected` | 没有拷贝引擎。发起拷贝的 wave 在写入完成后到达。`TransferArriveExpected` 把拷贝、到达和 PTX 的字节计数合成一个命题 | `wave_bulk_load` `rounds` | 替代 |
 | `mbarInval` | 结束对象 | 不需要 | 相同 | `PhaseWordExpected` | 无需指令，该字可作他用 | 无 | 替代 |
-| `mbarTryWaitParity` | 测试相位是否完成 | `s_waitcnt` 后 `s_barrier`，没有测试形式 | 相同 | `PhaseTestExpected`、`TestRowExpected` | 奇偶由读到的字与期望数比较得到 | `ds_add_u32` 加 0 | 替代 |
-| `cpAsyncBulk` | 由 DMA 拷贝一段到共享内存并完成 tx | 各 lane 的 `buffer_load ... lds` 或先读后写，见 `cpAsync` | 见 `cpAsync` | `CopyWordsExpected`、`CopiesSpacedExpected`、`DeferredArrivalExpected`、`TensorRowExpected` | 整段拷贝为同一命题。片段列表为静态，长度须有静态上界 | `buffer_x4` `ds_b128` | 替代 |
-| `tmaLoad` | 按张量描述读取一块，越界补零，可多播 | 各 lane 计算地址后 `buffer_load`，raw buffer 越界读得 0 | 相同 | `BoxWordExpected`、`TransfersSpacedExpected`、`DeferredArrivalExpected`、`TensorRowExpected`、`AxisInsideExpected`、`GatherExpected` | 坐标到地址的算术、界外补零和拷贝为同一命题，按字节陈述。各 lane 依次执行。完成信号另由 `ArriveRowExpected` 给出 | 缺界外为零的序列 | 替代 |
-| `tmaStore` | 按张量描述写一块，越界丢弃 | 各 lane 计算地址后 `buffer_store`，raw buffer 越界写丢弃 | 相同 | `CopyWordsExpected`、`ReduceWordExpected`、`TensorRowExpected`、`TensorReduceExpected`、`AxisInsideExpected` | `.add` 只覆盖 32 位字 | `ds_b128` `buffer_x4` | 替代 |
-| `fenceProxyAsync` | 普通访存与异步代理的次序 | 没有独立代理，`s_waitcnt` 即可 | 相同 | `WarpSyncExpected` | 没有独立的代理，`s_waitcnt` 等待完成 | 缺 | 替代 |
+| `mbarTryWaitParity` | 测试相位是否完成 | `s_waitcnt` 后 `s_barrier`，没有测试形式 | 相同 | `PhaseTestExpected`、`TestRowExpected` | 奇偶由读到的字与期望数比较得到 | `wave_mbarrier_test` `rounds` | 替代 |
+| `cpAsyncBulk` | 由 DMA 拷贝一段到共享内存并完成 tx | 各 lane 的 `buffer_load ... lds` 或先读后写，见 `cpAsync` | 见 `cpAsync` | `CopyWordsExpected`、`CopiesSpacedExpected`、`DeferredArrivalExpected`、`TensorRowExpected`、`TransferArriveExpected` | 拷贝与完成时的到达为同一命题。片段列表为静态，长度须有静态上界 | `wave_bulk_load` | 替代 |
+| `tmaLoad` | 按张量描述读取一块，越界补零，可多播 | 各 lane 计算地址后 `buffer_load`，raw buffer 越界读得 0 | 相同 | `BoxWordExpected`、`TransfersSpacedExpected`、`DeferredArrivalExpected`、`TensorRowExpected`、`AxisInsideExpected`、`GatherExpected`、`TransferArriveExpected` | 坐标到地址的算术、界外补零、拷贝和完成时的到达为同一命题，按字节陈述。各 lane 依次执行。多播到其他 CTA 没有对应 | `wave_tensor_load` | 替代 |
+| `tmaStore` | 按张量描述写一块，越界丢弃 | 各 lane 计算地址后 `buffer_store`，raw buffer 越界写丢弃 | 相同 | `CopyWordsExpected`、`ReduceWordExpected`、`TensorRowExpected`、`TensorReduceExpected`、`AxisInsideExpected`、`WideReduceExpected`、`SwapLoopExpected` | `.add` 的整段命题覆盖 32 位、64 位整数和 f64。短类型和其余浮点类型有逐元素的循环命题，尚未与整段合成 | `wave_tensor_store` `wave_reduce_*` `wave_swap_global_*` | 替代 |
+| `fenceProxyAsync` | 普通访存与异步代理的次序 | 没有独立代理，`s_waitcnt` 即可 | 相同 | `WarpSyncExpected` | 没有独立的代理，`s_waitcnt` 等待完成 | `wave_warp_sync` | 替代 |
 | `cpAsyncBulkCluster` | 拷贝到 cluster 内其他 CTA 的共享内存 | 无。LDS 只在本 workgroup 内可见 | 相同 | `CopyWordsExpected`、`ArriveExpected`、`PollExpected` | 另一 workgroup 的 LDS 不可寻址。经显存中转的三步未合成一个定理 | 无 | 无对应 |
 | `mapa` | cluster 内其他 CTA 的共享地址 | 无 | 相同 | 无 | 没有指向另一 workgroup 的 LDS 地址 | 无 | 无对应 |
-| `clcTryCancel` | 取消尚未启动的 cluster 并取得其编号 | `_triton_kernels/gemm/grouped/gmm.py` 用 `atomic_add` 领取 tile 编号，效果相近但不取消启动 | 相同 | `ArriveCountExpected` | 不能取消尚未启动的 workgroup。原子计数可以把工作不重复地分给已启动的 workgroup | 无 | 无对应 |
-| `clcIsCanceled` | 应答是否取消了 cluster | 比较领取到的编号与总数 | 相同 | `ArriveCountExpected` | 不能取消尚未启动的 workgroup。原子计数可以把工作不重复地分给已启动的 workgroup | 无 | 无对应 |
-| `clcFirstCtaid` | 被取消 cluster 的首个 CTA 坐标 | 由领取到的编号计算 | 相同 | `ArriveCountExpected` | 不能取消尚未启动的 workgroup。原子计数可以把工作不重复地分给已启动的 workgroup | 无 | 无对应 |
+| `clcTryCancel` | 取消尚未启动的 cluster 并取得其编号 | `_triton_kernels/gemm/grouped/gmm.py` 用 `atomic_add` 领取 tile 编号，效果相近但不取消启动 | 相同 | `ArriveCountExpected`、`ClaimsExpected` | 不能取消尚未启动的 workgroup。计数器发出的编号各恰好一次 | 无 | 无对应 |
+| `clcIsCanceled` | 应答是否取消了 cluster | 比较领取到的编号与总数 | 相同 | `ArriveCountExpected`、`ClaimsExpected` | 同 `clcTryCancel`，编号小于总数即为领到 | 无 | 无对应 |
+| `clcFirstCtaid` | 被取消 cluster 的首个 CTA 坐标 | 由领取到的编号计算 | 相同 | `ArriveCountExpected`、`ClusterNumberExpected` | 同 `clcTryCancel`，编号与坐标一一对应 | 无 | 无对应 |
 | `tcAlloc` | 分配 tensor memory 列 | 无 tensor memory，AGPR 由编译器静态分配 | 相同 | 无 | 寄存器在编译时分配，没有运行时的分配状态 | 无 | 无对应 |
 | `tcDealloc` | 释放列 | 同上 | 相同 | 无 | 寄存器在编译时分配，没有运行时的分配状态 | 无 | 无对应 |
 | `tcRelinquish` | 放弃分配许可 | 同上 | 相同 | 无 | 寄存器在编译时分配，没有运行时的分配状态 | 无 | 无对应 |
-| `tcCommit` | 此前的矩阵运算完成后到达 mbarrier | 无异步矩阵单元，`s_barrier` | 相同 | `PaddedSpacedExpected`、`DeferredArrivalExpected`、`ArriveRowExpected` | 矩阵结果的等待周期之后到达 | 缺 | 替代 |
+| `tcCommit` | 此前的矩阵运算完成后到达 mbarrier | 无异步矩阵单元，`s_barrier` | 相同 | `PaddedSpacedExpected`、`DeferredArrivalExpected`、`ArriveRowExpected`、`MatrixOrderExpected` | 矩阵结果的等待周期之后到达 | `wave_mbarrier_arrive` `copy_after_mfma` | 替代 |
 | `tcCp` | 共享内存拷贝到 tensor memory | `ds_read` 到 VGPR，缩放系数同此 | 相同 | `LoadWordsExpected` | 缩放因子和 A 的描述读入寄存器 | `buffer_x4` | 替代 |
-| `tcLd` | tensor memory 读到寄存器 | `v_accvgpr_read_b32` | 相同 | `MovExpected`、`TileLayoutExpected`、`TileLoadExpected`、`TileHolderExpected` | 各 lane 按 PTX 的编号取得元素，整行为同一命题 | `v_accvgpr` | 替代 |
-| `tcSt` | 寄存器写到 tensor memory | `v_accvgpr_write_b32` | 相同 | `MovExpected`、`TileLayoutExpected`、`TileStoreExpected`、`TileHolderExpected` | 同 `tcLd` | `v_accvgpr` | 替代 |
-| `tcWait` | 等待读写完成 | 不需要 | 相同 | `WarpSyncExpected`、`PaddedSpacedExpected` | 无 | 缺 | 替代 |
+| `tcLd` | tensor memory 读到寄存器 | `v_accvgpr_read_b32` | 相同 | `MovExpected`、`TileLayoutExpected`、`TileLoadExpected`、`TileHolderExpected` | 各 lane 按 PTX 的编号取得元素，整行为同一命题 | `v_accvgpr` `wave_tile_load` | 替代 |
+| `tcSt` | 寄存器写到 tensor memory | `v_accvgpr_write_b32` | 相同 | `MovExpected`、`TileLayoutExpected`、`TileStoreExpected`、`TileHolderExpected` | 同 `tcLd` | `v_accvgpr` `wave_tile_store` | 替代 |
+| `tcWait` | 等待读写完成 | 不需要 | 相同 | `WarpSyncExpected`、`PaddedSpacedExpected`、`MatrixOrderExpected` | 无 | `copy_after_mfma` | 替代 |
 
 ## 需要的机器规则
 
 | 规则 | 现状 | 解锁的行 |
 | --- | --- | --- |
-| 64 位原子操作 | `global_atomic_add_x2`、`global_atomic_cmpswap_x2` 及其 `flat` 形式已有解码和机器规则（`WideAtomicSpec`），`Lowering/Instr` 尚无用到它们的命题。仍需要 `ds_*_u64`、`ds_cmpst_b64`、`buffer_atomic_*_x2` 和其余 `global_atomic_*_x2` | `atom`、`bulkReduce` |
-| 从 global 直读 LDS | 没有指令。需要 `buffer_load_dword ... lds`、`global_load_lds_dword`，gfx950 另有 `dwordx3`、`dwordx4`，含 `M0` 的偏移、按 lane 编号的 LDS 地址、`EXEC` 的作用，以及计入 `VM_CNT` | `cpAsync`、`cpAsyncBulk` 的单指令形式 |
-| dispatch ID | 启动寄存器中没有该 SGPR 对 | `movSReg64` |
 | 8 位整数矩阵乘 | `MatrixFormat` 没有 `i8`，需要 `v_mfma_i32_32x32x16_i8`、`v_mfma_i32_16x16x32_i8` | `wgmma` 的整数形式 |
-| `v_min_f64`、`v_max_f64`、`v_cmp_lt_f64` 以外的 `v_cmp_*_f64`、`v_ldexp_f64`、`v_sqrt_f64`、`v_rsq_f64`、`v_floor_f64`、`v_ceil_f64`、`v_trunc_f64`、`v_rndne_f64` | 没有解码规则。min、max、setp 已用其他指令的序列代替 | `fun1`、`cvt` |
-| `v_rcp_f64`、`v_div_scale_f64`、`v_div_fmas_f64`、`v_div_fixup_f64` | 已有解码和机器规则，`Lowering/Instr` 尚无用到它们的命题 | `fbin` 的 f64 `div`、`fun1` 的 f64 `rcp` |
-| `v_cvt_i32_f64`、`v_cvt_u32_f64`、`v_cvt_f64_i32`、`v_cvt_f64_u32` | 没有解码规则 | `cvt` 的 f64 与整数互转 |
-| f16 标量运算和 `v_pk_*_f16` | 没有解码规则。已用 f64 计算后舍入的序列代替 | `fbin`、`ffma` 的单指令形式 |
-| `v_cvt_pk_bf8_f32` | 没有解码规则 | `cvtToF8x2` 的 e5m2 |
 
 ## 官方源码检索
 
@@ -221,7 +212,7 @@ gfx942、gfx950 手册的指令索引中没有 mbarrier、TMA、cluster 和 tens
 
 ## 硬件对照
 
-用例名取自 [isa_hardware.py](../../../tests/amdgpu/isa_hardware.py)，在 gfx950 有 642 个，在 gfx942 有 604 个。报告为 [isa-gfx950.json](shared/isa-gfx950.json) 和 [isa-gfx942.json](shared/isa-gfx942.json)，`test_isa_hardware.py` 检查报告与当前用例一致。只用于 gfx950 的用例在代码中标为 `only="gfx950"`。
+用例名取自 [isa_hardware.py](../../../tests/amdgpu/isa_hardware.py)，在 gfx950 有 719 个，在 gfx942 有 680 个。报告为 [isa-gfx950.json](shared/isa-gfx950.json) 和 [isa-gfx942.json](shared/isa-gfx942.json)，`test_isa_hardware.py` 检查报告与当前用例一致。只用于 gfx950 的用例在代码中标为 `only="gfx950"`。
 
 各行曾列出的用例对应如下。
 
@@ -246,7 +237,7 @@ gfx942、gfx950 手册的指令索引中没有 mbarrier、TMA、cluster 和 tens
 
 ### 整行序列
 
-[isa_rows.py](../../../tests/amdgpu/isa_rows.py) 运行 `RowsText.lean` 从命题所述的项打印出的序列，[isa_row_values.py](../../../tests/amdgpu/isa_row_values.py) 用 Python 整数和分数独立计算 PTX 结果。报告为 [rows-gfx942.json](shared/rows-gfx942.json)，gfx942 上 498 个用例全部通过。gfx950 只打印了序列，尚未在设备上运行。
+[isa_rows.py](../../../tests/amdgpu/isa_rows.py) 运行 `RowsText.lean` 从命题所述的项打印出的序列。[isa_row_values.py](../../../tests/amdgpu/isa_row_values.py) 和 [isa_row_memory.py](../../../tests/amdgpu/isa_row_memory.py) 用 Python 整数和分数独立计算 PTX 结果。报告为 [rows-gfx942.json](shared/rows-gfx942.json) 和 [rows-gfx950.json](shared/rows-gfx950.json)，各 905 例，全部通过。gfx942 在 a16-40 的 GPU 7 上运行，gfx950 在 autopilot-crsuse2-m2m-v3-033 上运行。`counted_rounds` 在这两次运行之后加入，尚未在设备上运行。
 
 | 用例 | 内容 |
 | --- | --- |
@@ -256,6 +247,19 @@ gfx942、gfx950 手册的指令索引中没有 mbarrier、TMA、cluster 和 tens
 | `st_bulk_*` `cp_async_*` | 大小寄存器高位为随机值的清零，目标重叠且带 `srcSize` 的拷贝 |
 | `group_wait` | 拷入 LDS，等待，过 barrier，由另一 wave 读取 |
 | `arrive` `poll` | 16 个 workgroup 的多轮计数，越过 2^32 |
-| `value_*` | 128 位整数、f64、16 位浮点、f32x2、转换、除法、FP8 |
+| `rounds` | 4 个 wave 用 LDS 中的一个字到达并测试奇偶，64 轮 |
+| `counted_rounds`（尚未运行） | 两个带线程数的 barrier，各由两个 wave 使用，到达计数每 3 轮回绕，64 轮 |
+| `value_*` | 128 位整数、f64、16 位浮点、f32x2、转换、除法、数学函数、FP8 |
+| `wave_*` | 整段拷贝、归约、`cmpswap` 循环、`ldmatrix`、`stmatrix`、`mmaSync`、累加器读写、mbarrier、`bar.warp.sync`、隐式参数 |
 
-尚无整行设备序列的有 `bar` 的带线程数形式、`warpSync`、`cpAsyncArrive`、`cpAsyncBulk`、`bulkStore`、`bulkReduce`、`tmaLoad`、`tmaStore`、`ldmatrix`、`stmatrix`、`mmaSync`、`mbar*`、`tcLd`、`tcSt`，以及用 `s_store_dword`、`s_load_dword` 交接的标志。
+尚无整行设备序列的有 `WarpBarrierExpected` 的逐 warp 字，以及用 `s_store_dword`、`s_load_dword` 交接的标志。
+
+### 变异检验
+
+| 对象 | 主机 | 结果 |
+| --- | --- | --- |
+| 设备整行序列 | a16-40，gfx942，GPU 7 | 150 个变异中检出 129 个，其中 3 个因访存越界中止。未检出的 21 个多为等价改动或输入未覆盖的改动 |
+| 命题第一批 | a16-31 | 55 个变异全部使原证明失败，其中 4 个的失败为超时。11 个对照通过 |
+| 命题第二批 | a16-31 | 54 个有效变异中 52 个使原证明失败，其中 3 个的首个错误为超时。8 个对照通过。存活的 2 个是多余前提，已删去 |
+
+`SharedPoll`、`TransferArrive`、`PairMath` 和泛化后的 `Poll` 尚未做变异检验。

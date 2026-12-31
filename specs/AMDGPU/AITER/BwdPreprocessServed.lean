@@ -171,8 +171,9 @@ structure Reduces (tree : DotTree) : Prop where
   depth : tree.roundings ≤ 10
 
 /-- The code object serves the calls that select `variant` and meet `limit`: on either firmware every
-such launch keeps the wait states, has no fault and no race, always progresses, ends within a bound, and leaves `Delta` with
-the reduced sums and every other byte as it was. The order of the reduction is the same for all
+such launch keeps the wait states, has no fault, always progresses, ends within a bound, and leaves
+`Delta` with the reduced sums and every other byte as it was. It has no race, except that waves may store one
+number to one LDS word (`Pending.SameWord`). The order of the reduction is the same for all
 launches. The wave count of the config is `num_warps`, and `shared` bytes of LDS are allocated. -/
 def Serves (limit : Launch → Prop) (variant : Variant) (config : Config) (target : Target)
     (words descriptor : List Nat) (kernargs : List (Nat × Nat)) (num_warps shared : Nat) : Prop :=
@@ -186,7 +187,7 @@ def Serves (limit : Launch → Prop) (variant : Variant) (config : Config) (targ
         select l.call = some variant → l.Pre kernargs abi.kernargBytes → limit l →
         start.global = l.memory → Starts abi firmware l.kernarg start →
         start.Meets target (Decode.program entries) (l.access abi.kernargBytes shared)
-          (fun _ => False) (l.IsResult target tree)
+          (fun _ => False) (l.IsResult target tree) (fun _ _ => True)
 
 /-- **Served part.** The code object is one that a call with storages below 2 GB selects, for a config
 AITER uses, and it computes `Delta` for all those calls. -/
@@ -217,8 +218,8 @@ def IndexWraps (target : Target) (words descriptor : List Nat) (kernargs : List 
           2 ^ 31 ≤ l.index l.call.arguments.outStrides t ∧
           ∃ g i, ∃ op ∈ (m.wave g i).outstanding, ∃ byte, op.ReadsAt .global byte ∧
             (byte : Int) = l.outAddress t - 2 * 2 ^ 32 ∧ ¬l.Readable abi.kernargBytes byte) ∧
-        ¬∃ cells outcome bound, start.CorrectWith (Decode.program entries)
-          (l.access abi.kernargBytes shared) cells outcome bound
+        ¬∃ cells outcome bound joined, start.CorrectWith (Decode.program entries)
+          (l.access abi.kernargBytes shared) cells outcome bound joined
 
 /-- Every code object of the served part, one for each variant and config. `program` is the table of
 captured code objects. -/

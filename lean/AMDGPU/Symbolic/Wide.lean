@@ -129,11 +129,26 @@ def compute (product : Nat → Nat → Option Nat) : LaneOp → List Wide → Op
   | .sop2 (.lshlAddU32 shift), [x, y] => some ((x.scale (2 ^ shift % 2 ^ 32 * Lanes.ones)).add y)
   | _, _ => none
 
+/-- All bits of the lanes where `on` is 1. -/
+def chosen (on : Nat) : Nat := on * (2 ^ 32 - 1)
+
+/-- `x` in the lanes where the condition is not 0 and `y` in the others. A side that no lane takes may be
+unknown. A kernel that runs with a full `EXEC` mask merges every result with the old value of its register
+under such a condition. -/
+def choose (condition : Nat) (x y : Option Wide) : Option Wide :=
+  let on := Lanes.nonzero condition
+  bif on.beq Lanes.ones then x else bif on.beq 0 then y else
+    x.bind fun x => y.map fun y =>
+      (x.mask (chosen on)).add (y.mask (chosen (Lanes.ones ^^^ on)))
+
 /-- The form of a node, given the forms of its operands. -/
 def node (uniform : Uniform) (id : Id) (node : Node) (args : List (Option Wide)) : Option Wide :=
   match uniform.node id with
   | some x => some (same x)
   | none =>
+  match node.op, args with
+  | .lanes .select, [some ⟨condition, []⟩, x, y] => choose condition x y
+  | _, _ =>
     match args.mapM fun arg => arg with
     | none => none
     | some args =>
@@ -168,9 +183,6 @@ structure WideGuard where
   test : Option (Wide × Wide)
   deriving DecidableEq, Repr
 
-/-- All bits of the lanes where `on` is 1. -/
-def Wide.chosen (on : Nat) : Nat := on * (2 ^ 32 - 1)
-
 namespace WideGuard
 
 def broadcast (lane : Nat) (guard : WideGuard) : WideGuard where
@@ -200,7 +212,7 @@ end WideGuard
 
 /-- A word whose bits are all the condition of a lane, which a kernel keeps as a half of a lane mask. The
 lane is given if it is the same for all. -/
-def Graph.half (G : Graph) (id : Id) : Option (Option (Fin 64) × Id) :=
+def Graph.guardWord (G : Graph) (id : Id) : Option (Option (Fin 64) × Id) :=
   let (lane, id) := match G.get id with
     | some ⟨.atLane source, [a]⟩ => (some source, a)
     | _ => (none, id)
@@ -222,7 +234,7 @@ def Graph.wideGuard (G : Graph) (log : Log (Option Wide)) : Nat → Id → Optio
       let less (a b : Id) : Option WideGuard :=
         ((log.get a).join).bind fun x => ((log.get b).join).map fun y => ⟨Lanes.ones, some (x, y)⟩
       let side (id : Id) : Option WideGuard :=
-        (G.half id).bind fun half => (G.wideGuard log fuel half.2).map fun guard =>
+        (G.guardWord id).bind fun half => (G.wideGuard log fuel half.2).map fun guard =>
           match half.1 with
           | some lane => guard.broadcast lane
           | none => guard

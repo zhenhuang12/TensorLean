@@ -61,10 +61,10 @@ set_option maxHeartbeats 1600000 in
 @[kernel "attn_fwd" in "aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/fwd_prefill.py"]
 def spec : KernelSpec (Inputs 𝕜 B Hk G D Lq Lk) (Outputs 𝕜 B (Hk * G) D Lq) where
   -- `flash_fwd_kernel_spec`'s ranges. Those of `scale_softmax`, `softcap` and `alibi_slopes` are not
-  -- needed: the build fixes all three
+  -- needed: the build fixes all three (`DomainExpected`)
   Pre _ input :=
     (∀ b i h d, |input.q b i h d| ≤ sigmaRange) ∧ (∀ b j g d, |input.k b j g d| ≤ sigmaRange) ∧
-    (∀ b j g d, |input.v b j g d| ≤ sigmaRange) ∧ Lk ≤ 131072
+    (∀ b j g d, |input.v b j g d| ≤ sigmaRange) ∧ ∀ _ : Fin B, Lk ≤ 131072
   f_math _ input :=
     let out (b : Fin B) := attention (input.problem b) (flash.visible (input.problem b))
     { o := fun b i h d => (out b).o h i d
@@ -292,6 +292,25 @@ def BuildExpected : Prop :=
       (scale * 2 ^ 27).den = 1 ∧ (scale - 1 / 2 ^ 28) ^ 2 < 1 / 128 ∧ 1 / 128 < (scale + 1 / 2 ^ 28) ^ 2) ∧
     (memSpec ℝ).groupSize = ⟨4 * 64, 1, 1⟩
 
+/-- The specification of each target has the interface of its descriptor, the bindings and the
+divisibility of `kernel.ttir`, 4 waves of 64 work-items, and no tensor of a state. -/
+def MemSpecExpected : Prop :=
+  ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜] (target : Target),
+    let contract := targetMemSpec target 𝕜
+    Abi.ofDescriptor (descriptor target) 8 32768 = .ok contract.abi ∧
+      contract.binding = .ofVars vars ∧
+      contract.divisibleBy = (parameters.filter fun parameter =>
+        parameter.1 ∉ ["dropout_p", "philox_seed", "philox_offset_base"]).map (fun parameter =>
+          (parameter.1, 16)) ∧
+      contract.groupSize = ⟨4 * 64, 1, 1⟩ ∧ contract.stateViews = {}
+
+/-- The specification of gfx950 is `memSpec`, which is of `spec` at every size. -/
+def SizesExpected : Prop :=
+  ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜],
+    targetMemSpec .gfx950 𝕜 = memSpec 𝕜 ∧
+      (memSpec 𝕜).spec = fun sizes : Sizes =>
+        spec sizes.batch sizes.keyHeads sizes.group sizes.headDim sizes.queries sizes.keys
+
 /-- No entry of the layout lacks an AMDGPU counterpart. -/
 def SupportedExpected : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜] (sizes : Sizes),
@@ -312,7 +331,16 @@ def PreExpected : Prop :=
   ∀ (B Hk G D Lq Lk : ℕ) (input),
     (spec (𝕜 := ℝ) B Hk G D Lq Lk).Pre () input ↔
       (∀ b i h d, |input.q b i h d| ≤ 6) ∧ (∀ b j g d, |input.k b j g d| ≤ 6) ∧
-      (∀ b j g d, |input.v b j g d| ≤ 6) ∧ Lk ≤ 2 ^ 17
+      (∀ b j g d, |input.v b j g d| ≤ 6) ∧ ∀ _ : Fin B, Lk ≤ 2 ^ 17
+
+open CUDA.flash_attention_2.src.csrc.flash_attn.src.flash_fwd_launch_template (flash_fwd_kernel_spec) in
+open AMDGPU.Shared.Flash2 in
+/-- The inputs of the PTX kernel are those of this one whose scale, softcap and slopes are in range. -/
+def DomainExpected : Prop :=
+  ∀ (B Hk G D Lq Lk : ℕ) (input : Inputs ℝ B Hk G D Lq Lk),
+    (flash_fwd_kernel_spec (𝕜 := ℝ) B Hk G D (fun _ => Lq) fun _ => Lk).Pre () input ↔
+      (spec B Hk G D Lq Lk).Pre () input ∧
+        SettingsInRange input.scale_softmax input.softcap input.alibi_slopes
 
 open AMDGPU.Shared
 

@@ -51,11 +51,11 @@ LDS 内的布局由程序决定，PTX 的 swizzle 不需要对应。
 
 ## 尚缺
 
-- 按运行时长度的循环没有与拷贝合成一个定理。循环规则为 `LoopExpected`。
-- 盒坐标到地址的算术由整数行给出，没有合成。`BoxWordExpected` 以 32 位字为单位。
-- `.add` 的浮点取值没有陈述。`tile::gather4` 只差地址计算。多播到其他 CTA 见 [instr-cluster](instr-cluster.md)。
-- 直读 LDS 的指令没有机器规则。
+- 整段拷贝、坐标到地址的算术和界外补零由 `TensorRowExpected` 合成，按字节陈述。完成时的到达由 `TransferArriveExpected` 合成。片段列表为静态，运行时长度须有静态上界。
+- `.add` 的整段命题覆盖 32 位整数（`TensorReduceExpected`）、64 位整数和 f64（`WideReduceExpected`）。8、16 位元素和 f16、bf16、f32 由 `SwapLoopExpected` 逐元素给出，尚未与整段合成。
+- 多播到其他 CTA 见 [instr-cluster](instr-cluster.md)。
+- 直读 LDS 的指令已有机器规则，上述命题经寄存器中转。
 
 ## 重查条件
 
-gfx942 或 gfx950 的 kernel 使用张量搬运指令，或机器加入 LDS 直读。
+gfx942 或 gfx950 的 kernel 使用张量搬运指令。

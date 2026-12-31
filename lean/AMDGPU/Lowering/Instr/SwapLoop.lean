@@ -11,20 +11,6 @@ namespace AMDGPU.Lowering.Rows
 variable {Group : Type} [DecidableEq Group] {waves : Nat} {program : Program} {g : Group} {i : Fin waves}
   {own : Space → Nat → Prop}
 
-theorem word_place (space : Space) (r : Regs) (addr : Nat) : ∃ location queue, r.locate (wordAddress space addr) = some location ∧
-    location.space = space ∧ location.queue = some queue ∧
-    ∀ lane : Fin 64, (location.address 0)[lane] = some (wordPlace space r addr lane) := by
-  cases space with
-  | lds =>
-    obtain ⟨location, found, space, queue, address⟩ := lds_place r addr
-    exact ⟨location, _, found, space, queue, address⟩
-  | global =>
-    obtain ⟨location, found, space, queue, -⟩ := located_place r addr _ 0 rfl
-    refine ⟨location, _, found, space, queue, fun lane => ?_⟩
-    obtain ⟨other, found', -, -, address⟩ := located_place r addr _ lane rfl
-    rw [Option.some.inj (found.symm.trans found')]
-    exact address
-
 theorem word_place_same (space : Space) {r r' : Regs} {addr : Nat} (first : r'.vgpr addr = r.vgpr addr)
     (second : r'.vgpr (addr + 1) = r.vgpr (addr + 1)) : wordPlace space r' addr = wordPlace space r addr := by
   funext lane

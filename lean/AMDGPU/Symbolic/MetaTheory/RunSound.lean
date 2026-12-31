@@ -129,10 +129,10 @@ theorem DestIs.forget {env : Env} {G : Graph} {dest : Dest} {op : Pending} (h : 
   unfold Dest.forget
   split at lds <;> rename_i eq
   · rw [eq]
-    exact ⟨h.vregs, h.sregs, h.scalar, by rw [eq]; exact lds⟩
+    exact ⟨h.vregs, h.sregs, h.scalar, by rw [eq]; exact lds, h.scratch⟩
   all_goals
     rw [eq]
-    exact ⟨h.vregs, h.sregs, h.scalar, trivial⟩
+    exact ⟨h.vregs, h.sregs, h.scalar, trivial, h.scratch⟩
 
 theorem Outstanding.continues {env env' : Env} {G G' : Graph} {older older' : Bool} {dests dests' : List Dest}
     {ops : List Pending} (h : Outstanding env G older dests ops)

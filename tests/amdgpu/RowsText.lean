@@ -23,6 +23,7 @@ import AMDGPU.Lowering.Instr.PairRowsSpec
 import AMDGPU.Lowering.Instr.PollSpec
 import AMDGPU.Lowering.Instr.QuadBitsSpec
 import AMDGPU.Lowering.Instr.QuadHighSpec
+import AMDGPU.Lowering.Instr.SharedPollSpec
 import AMDGPU.Lowering.Instr.SitesSpec
 import AMDGPU.Lowering.Instr.WarpProductHalfSpec
 import AMDGPU.Lowering.Instr.WideReduceSpec
@@ -179,6 +180,7 @@ def text (label : String) : Instr → Option String
       | .nor => some "s_nor_b64" | .orn2 => some "s_orn2_b64"
     some s!"{name} {pair dst}, {← ssrc64 a}, {← ssrc64 b}"
   | .scmp .ltI32 a b => some s!"s_cmp_lt_i32 {ssrc a}, {ssrc b}"
+  | .scmp .ltU32 a b => some s!"s_cmp_lt_u32 {ssrc a}, {ssrc b}"
   | .cbranch .scc1 _ => some s!"s_cbranch_scc1 {label}"
   | .cbranch .scc0 _ => some s!"s_cbranch_scc0 {label}"
   | .trap id => some s!"s_trap {id}"
@@ -661,6 +663,9 @@ def main (arguments : List String) : IO Unit := do
   -- Counter address `v[40:41]`, a one in `v42`, a zero in `v43`, the limit in `s50`.
   IO.println s!"arrive\t{← printAll "arrive" "" [.atomic .add none (.global 40 0) 42 0]}"
   printLoop "poll" [.nop 1] (pollTurn 43 44 40 52 (.reg 50) ++ [.cbranch .scc1 0]) [.nop 1]
+  -- `barrier.sync id, 64`. Limit `v43`, address `v42`, a zero in `v44`, the start of the round in `s50`.
+  IO.println s!"count_arrive\t{← printAll "count_arrive" "" (padded target (arriveCode (some 46) 43 42))}"
+  printLoop "count_wait" [.nop 1] (roundTurn 44 45 42 54 2 (.reg 50) ++ [.cbranch .scc1 0]) [.nop 1]
   printQuads target
   printFloats target
   printConversions target

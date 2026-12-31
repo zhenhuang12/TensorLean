@@ -99,12 +99,12 @@ def LoadExpected : Prop :=
 
 /-- A place before address zero holds nothing, and only a pointer can be read through. -/
 def DerefExpected : Prop :=
-  ∀ (memory : Memory) (address : ℕ) (type : SrcType) (k : ℤ),
-    deref memory (some (.pointer address type) : Option (SrcValue ℚ)) =
+  ∀ {𝕜 μ : Type} [MemRead μ 𝕜] (memory : μ) (address : ℕ) (type : SrcType) (k : ℤ),
+    deref memory (some (.pointer address type) : Option (SrcValue 𝕜)) =
       MemRead.load memory address type ∧
-    (k < 0 → deref memory (some (.pointer k type) : Option (SrcValue ℚ)) = none) ∧
-    deref memory (some (.int k) : Option (SrcValue ℚ)) = none ∧
-    deref memory (none : Option (SrcValue ℚ)) = none
+    (k < 0 → deref memory (some (.pointer k type) : Option (SrcValue 𝕜)) = none) ∧
+    deref memory (some (.int k) : Option (SrcValue 𝕜)) = none ∧
+    deref memory (none : Option (SrcValue 𝕜)) = none
 
 /-- In any memory, only a pointer is read through, and only at or after address zero. -/
 def DerefExact : Prop :=
@@ -143,14 +143,16 @@ def Defined (value : String → ℤ) : Expr → Prop
 
 /-- Integer expressions have C's integer value, whatever memory holds. -/
 def IntegerExprExpected : Prop :=
-  ∀ (value : String → ℤ) (L : Dispatch) (memory : Memory) (e : Expr), Defined value e →
-    eval (𝕜 := ℚ) (fun name => some (.compileTime (value name))) L memory e =
+  ∀ {𝕜 μ : Type} [Field 𝕜] [LinearOrder 𝕜] [MemRead μ 𝕜] (value : String → ℤ) (L : Dispatch)
+    (memory : μ) (e : Expr), Defined value e →
+    eval (𝕜 := 𝕜) (fun name => some (.compileTime (value name))) L memory e =
       some (.int (Shared.intValue value e))
 
 /-- Each kind of source variable has the value the launch gives it. -/
 def SrcVarExpected : Prop :=
-  ∀ (binding : Binding) (L : Dispatch) (name : String) (z : ℤ) (q : ℚ) (text : String),
-    let value : Option (SrcValue ℚ) := srcVar binding L name
+  ∀ {𝕜 : Type} [Field 𝕜] (binding : Binding) (L : Dispatch) (name : String) (z : ℤ) (q : ℚ)
+    (text : String),
+    let value : Option (SrcValue 𝕜) := srcVar binding L name
     (∀ offset type, binding name = some (.kernarg offset type) →
       value = MemRead.load L.kernarg offset type) ∧
     (binding name = some (.dispatch (.groups .x)) → value = some (.int L.groups.x)) ∧
@@ -161,51 +163,52 @@ def SrcVarExpected : Prop :=
     (binding name = some (.dispatch (.groupSize .z)) → value = some (.int L.groupSize.z)) ∧
     (binding name = some (.dispatch .dispatchId) → value = some (.int L.dispatchId.toNat)) ∧
     (binding name = some (.compileTime z) → value = some (.int z)) ∧
-    (binding name = some (.compileTimeReal q) → value = some (.real (.ofReal q))) ∧
+    (binding name = some (.compileTimeReal q) → value = some (.real (.ofReal (q : 𝕜)))) ∧
     (binding name = some (.compileTimeString text) → value = some (.str text)) ∧
     (binding name = none → value = none)
 
 /-- The pointer `k` elements after address `a`. A target without a size has no elements to count. -/
-def movedPointer (a k : ℤ) (target : SrcType) : Option (SrcValue ℚ) :=
+def movedPointer {𝕜 : Type} (a k : ℤ) (target : SrcType) : Option (SrcValue 𝕜) :=
   (storedBytes target).map fun bytes => .pointer (a + bytes * k) target
 
 /-- A pointer to any type moves by whole elements, on either side of `+`. Integers add as integers.
 Any other two values, such as two pointers or a real and an integer, have no sum or difference. -/
 def PointerArithmeticExpected : Prop :=
-  (∀ u v : SrcValue ℚ, u.add v = match u, v with
+  (∀ {𝕜 : Type} (u v : SrcValue 𝕜), u.add v = match u, v with
     | .int a, .int b => some (.int (a + b))
     | .pointer a target, .int k | .int k, .pointer a target => movedPointer a k target
     | _, _ => none) ∧
-  (∀ u v : SrcValue ℚ, u.sub v = match u, v with
+  (∀ {𝕜 : Type} (u v : SrcValue 𝕜), u.sub v = match u, v with
     | .int a, .int b => some (.int (a - b))
     | .pointer a target, .int k => movedPointer a (-k) target
     | _, _ => none) ∧
-  ∀ (binding : Binding) (L : Dispatch) (memory : Memory) (a b : Expr),
-    let value (e : Expr) : Option (SrcValue ℚ) := eval binding L memory e
+  ∀ {𝕜 μ : Type} [Field 𝕜] [LinearOrder 𝕜] [MemRead μ 𝕜] (binding : Binding) (L : Dispatch)
+    (memory : μ) (a b : Expr),
+    let value (e : Expr) : Option (SrcValue 𝕜) := eval binding L memory e
     value (.add a b) = (value a).bind (fun u => (value b).bind fun v => u.add v) ∧
     value (.sub a b) = (value a).bind (fun u => (value b).bind fun v => u.sub v)
 
 /-- A value C can use as an integer: an integer, or a pointer by its address. -/
-def wholeValue : Option (SrcValue ℚ) → Option ℤ
+def wholeValue {𝕜 : Type} : Option (SrcValue 𝕜) → Option ℤ
   | some (.int k) | some (.pointer k _) => some k
   | _ => none
 
 /-- A value usable as a real: an integer or a finite real. -/
-def realValue : Option (SrcValue ℚ) → Option ℚ
-  | some (.int k) => some k
+def realValue {𝕜 : Type} [IntCast 𝕜] : Option (SrcValue 𝕜) → Option 𝕜
+  | some (.int k) => some (k : 𝕜)
   | some (.real (some (some x))) => some x
   | _ => none
 
 /-- An operation on two integers, without a value where an operand is none. -/
-def onIntegers (op : ℤ → ℤ → Option (SrcValue ℚ)) (a b : Option (SrcValue ℚ)) :
-    Option (SrcValue ℚ) :=
+def onIntegers {𝕜 : Type} (op : ℤ → ℤ → Option (SrcValue 𝕜)) (a b : Option (SrcValue 𝕜)) :
+    Option (SrcValue 𝕜) :=
   match wholeValue a, wholeValue b with
   | some x, some y => op x y
   | _, _ => none
 
 /-- A comparison of two integers, or else of two finite reals. -/
-def onNumbers (ints : ℤ → ℤ → Bool) (reals : ℚ → ℚ → Bool) (a b : Option (SrcValue ℚ)) :
-    Option (SrcValue ℚ) :=
+def onNumbers {𝕜 : Type} [IntCast 𝕜] (ints : ℤ → ℤ → Bool) (reals : 𝕜 → 𝕜 → Bool)
+    (a b : Option (SrcValue 𝕜)) : Option (SrcValue 𝕜) :=
   match wholeValue a, wholeValue b with
   | some x, some y => some (.int (if ints x y then 1 else 0))
   | _, _ => match realValue a, realValue b with
@@ -217,9 +220,10 @@ integers and pointers, and have no value for a real or a name. `<` and `<=` also
 reals. A product with an infinity, a pointer or a name has no value. A negative power is the
 rational power of its base. -/
 def OperatorsExpected : Prop :=
-  ∀ (binding : Binding) (L : Dispatch) (memory : Memory) (a b : Expr),
-    let value (e : Expr) : Option (SrcValue ℚ) := eval binding L memory e
-    let truth (holds : Bool) : Option (SrcValue ℚ) := some (.int (if holds then 1 else 0))
+  ∀ {𝕜 μ : Type} [Field 𝕜] [LinearOrder 𝕜] [MemRead μ 𝕜] (binding : Binding) (L : Dispatch)
+    (memory : μ) (a b : Expr),
+    let value (e : Expr) : Option (SrcValue 𝕜) := eval binding L memory e
+    let truth (holds : Bool) : Option (SrcValue 𝕜) := some (.int (if holds then 1 else 0))
     value (.eq a b) = onIntegers (fun x y => truth (x = y)) (value a) (value b) ∧
     value (.ne a b) = onIntegers (fun x y => truth (x ≠ y)) (value a) (value b) ∧
     value (.lt a b) = onNumbers (fun x y => x < y) (fun x y => x < y) (value a) (value b) ∧
@@ -229,7 +233,7 @@ def OperatorsExpected : Prop :=
     value (.mod a b) =
       onIntegers (fun x y => if y = 0 then none else some (.int (x.tmod y))) (value a) (value b) ∧
     value (.pow a b) = onIntegers (fun x y =>
-      if 0 ≤ y then some (.int (x ^ y.toNat)) else some (.real (.ofReal ((x : ℚ) ^ y))))
+      if 0 ≤ y then some (.int (x ^ y.toNat)) else some (.real (.ofReal (((x : ℚ) ^ y : ℚ) : 𝕜))))
         (value a) (value b) ∧
     value (.not a) = (wholeValue (value a)).bind (fun x => truth (x = 0)) ∧
     value (.and a b) = (wholeValue (value a)).bind (fun x =>
@@ -243,9 +247,10 @@ def OperatorsExpected : Prop :=
 /-- A cast keeps a pointer's address and gives it the named type, for every float format and for
 integers of each width and sign. No other width has a type, and only a pointer can be cast. -/
 def CastExpected : Prop :=
-  ∀ (binding : Binding) (L : Dispatch) (memory : Memory) (p : Expr),
-    let value (e : Expr) : Option (SrcValue ℚ) := eval binding L memory e
-    let retyped (type : SrcType) : Option (SrcValue ℚ) :=
+  ∀ {𝕜 μ : Type} [Field 𝕜] [LinearOrder 𝕜] [MemRead μ 𝕜] (binding : Binding) (L : Dispatch)
+    (memory : μ) (p : Expr),
+    let value (e : Expr) : Option (SrcValue 𝕜) := eval binding L memory e
+    let retyped (type : SrcType) : Option (SrcValue 𝕜) :=
       match value p with
       | some (.pointer address _) => some (.pointer address type)
       | _ => none
@@ -259,8 +264,9 @@ def CastExpected : Prop :=
 /-- C evaluates the second operand of `&&` and `||`, and a branch of `?:`, only where it is needed.
 An argument the kernel was compiled without is a false condition. A zero divisor has no value. -/
 def EvaluationOrderExpected : Prop :=
-  ∀ (binding : Binding) (L : Dispatch) (memory : Memory) (e missing : Expr) (name : String),
-    let value (e : Expr) : Option (SrcValue ℚ) := eval binding L memory e
+  ∀ {𝕜 μ : Type} [Field 𝕜] [LinearOrder 𝕜] [MemRead μ 𝕜] (binding : Binding) (L : Dispatch)
+    (memory : μ) (e missing : Expr) (name : String),
+    let value (e : Expr) : Option (SrcValue 𝕜) := eval binding L memory e
     value missing = none →
     value (.and (.lit 0) missing) = some (.int 0) ∧ value (.and (.lit 3) missing) = none ∧
     value (.or (.lit 3) missing) = some (.int 1) ∧ value (.or (.lit 0) missing) = none ∧
@@ -274,8 +280,9 @@ def EvaluationOrderExpected : Prop :=
 a name. A missing one is false, and a real is no condition. An array element that the binding does not
 list by name is read through the array's pointer, moved by the index. -/
 def ChoiceExact : Prop :=
-  ∀ (binding : Binding) (L : Dispatch) (memory : Memory) (a b c : Expr) (name : String) (k : ℤ),
-    let value (e : Expr) : Option (SrcValue ℚ) := eval binding L memory e
+  ∀ {𝕜 μ : Type} [Field 𝕜] [LinearOrder 𝕜] [MemRead μ 𝕜] (binding : Binding) (L : Dispatch)
+    (memory : μ) (a b c : Expr) (name : String) (k : ℤ),
+    let value (e : Expr) : Option (SrcValue 𝕜) := eval binding L memory e
     value (.var name) = srcVar binding L name ∧ value (.lit k) = some (.int k) ∧
     value (.ite c a b) = (match value c with
       | none => value b
@@ -288,19 +295,21 @@ def ChoiceExact : Prop :=
 
 /-- Reals from memory multiply and compare as reals, and `2 ^ -k` is a real. -/
 def RealExprExpected : Prop :=
-  ∀ (binding : Binding) (L : Dispatch) (memory : Memory) (x y : ℚ) (k : ℕ),
+  ∀ {𝕜 μ : Type} [Field 𝕜] [LinearOrder 𝕜] [MemRead μ 𝕜] (binding : Binding) (L : Dispatch)
+    (memory : μ) (x y : ℚ) (k : ℕ),
     binding "x" = some (.compileTimeReal x) → binding "y" = some (.compileTimeReal y) →
-    let value (e : Expr) : Option (SrcValue ℚ) := eval binding L memory e
-    value (.mul (.var "x") (.var "y")) = some (.real (.ofReal (x * y))) ∧
-    value (.mul (.lit 3) (.var "y")) = some (.real (.ofReal (3 * y))) ∧
-    value (.lt (.var "x") (.var "y")) = some (.int (if x < y then 1 else 0)) ∧
-    value (.le (.lit 0) (.var "y")) = some (.int (if 0 ≤ y then 1 else 0)) ∧
-    value (.pow (.lit 2) (.lit (-((k : ℤ) + 1)))) = some (.real (.ofReal ((2 ^ (k + 1))⁻¹)))
+    let value (e : Expr) : Option (SrcValue 𝕜) := eval binding L memory e
+    value (.mul (.var "x") (.var "y")) = some (.real (.ofReal ((x : 𝕜) * y))) ∧
+    value (.mul (.lit 3) (.var "y")) = some (.real (.ofReal (3 * (y : 𝕜)))) ∧
+    value (.lt (.var "x") (.var "y")) = some (.int (if (x : 𝕜) < y then 1 else 0)) ∧
+    value (.le (.lit 0) (.var "y")) = some (.int (if (0 : 𝕜) ≤ y then 1 else 0)) ∧
+    value (.pow (.lit 2) (.lit (-((k : ℤ) + 1)))) = some (.real (.ofReal (((2 ^ (k + 1))⁻¹ : ℚ) : 𝕜)))
 
 /-- `a[i]` is a bound name of its own or element `i` behind `a`. `as` changes the type alone. -/
 def ElementExprExpected : Prop :=
-  ∀ (binding : Binding) (L : Dispatch) (memory : Memory) (a k : ℕ) (var : SrcVar),
-    let value (e : Expr) : Option (SrcValue ℚ) := eval binding L memory e
+  ∀ {𝕜 μ : Type} [Field 𝕜] [LinearOrder 𝕜] [MemRead μ 𝕜] (binding : Binding) (L : Dispatch)
+    (memory : μ) (a k : ℕ) (var : SrcVar),
+    let value (e : Expr) : Option (SrcValue 𝕜) := eval binding L memory e
     value (.var "p") = some (.pointer a (.int .w32 true)) →
     (binding "p[2]" = none → value (.get (.var "p") (.lit 2)) =
       MemRead.load memory (a + 8) (.int .w32 true)) ∧
@@ -309,59 +318,71 @@ def ElementExprExpected : Prop :=
     value (.as (.int 64 false) (.var "p")) = some (.pointer a (.int .w64 false)) ∧
     value (.as (.int 24 false) (.var "p")) = none ∧ value (.as (.float .bf16) (.lit k)) = none
 
-/-- The listed cells are all that an expression's value depends on. -/
+/-- The listed cells are all that an expression's value depends on: any memory that loads the same from
+them, as each type of their width, and memory whose bytes there are the same. -/
 def CellsReadComplete : Prop :=
-  ∀ (binding : Binding) (L : Dispatch) (one two : Memory) (e : Expr),
-    (∀ cell ∈ cellsRead (𝕜 := ℚ) binding L one e, 0 ≤ cell.1 →
+  (∀ {𝕜 μ : Type} [Field 𝕜] [LinearOrder 𝕜] [MemRead μ 𝕜] (binding : Binding) (L : Dispatch)
+    (one two : μ) (e : Expr),
+    (∀ cell ∈ cellsRead (𝕜 := 𝕜) binding L one e, 0 ≤ cell.1 →
+      ∀ type : SrcType, type.width? = some cell.2 →
+        (MemRead.load one cell.1.toNat type : Option (SrcValue 𝕜)) =
+          MemRead.load two cell.1.toNat type) →
+    eval (𝕜 := 𝕜) binding L one e = eval binding L two e) ∧
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] (binding : Binding) (L : Dispatch) (one two : Memory)
+    (e : Expr),
+    (∀ cell ∈ cellsRead (𝕜 := 𝕜) binding L one e, 0 ≤ cell.1 →
       ∀ k < cell.2.bytes, one (cell.1.toNat + k) = two (cell.1.toNat + k)) →
-    eval (𝕜 := ℚ) binding L one e = eval binding L two e
+    eval (𝕜 := 𝕜) binding L one e = eval binding L two e
 
 /-- Which cells C reads to evaluate an expression, with their widths. A bound `a[i]` is an argument
 and reads none. An operand that is not evaluated reads none. -/
-inductive Reads (binding : Binding) (L : Dispatch) (memory : Memory) : Expr → ℤ × Width → Prop
+inductive Reads (𝕜 : Type) {μ : Type} [Field 𝕜] [LinearOrder 𝕜] [MemRead μ 𝕜] (binding : Binding)
+    (L : Dispatch) (memory : μ) : Expr → ℤ × Width → Prop
   | array {a i cell} (unbound : binding (Expr.get a i).toString = none)
-      (read : Reads binding L memory a cell) : Reads binding L memory (.get a i) cell
+      (read : Reads 𝕜 binding L memory a cell) : Reads 𝕜 binding L memory (.get a i) cell
   | index {a i cell} (unbound : binding (Expr.get a i).toString = none)
-      (read : Reads binding L memory i cell) : Reads binding L memory (.get a i) cell
+      (read : Reads 𝕜 binding L memory i cell) : Reads 𝕜 binding L memory (.get a i) cell
   | element {a i u v address target width} (unbound : binding (Expr.get a i).toString = none)
-      (base : eval (𝕜 := ℚ) binding L memory a = some u)
-      (offset : eval (𝕜 := ℚ) binding L memory i = some v)
+      (base : eval (𝕜 := 𝕜) binding L memory a = some u)
+      (offset : eval (𝕜 := 𝕜) binding L memory i = some v)
       (place : u.add v = some (.pointer address target)) (sized : target.width? = some width) :
-      Reads binding L memory (.get a i) (address, width)
+      Reads 𝕜 binding L memory (.get a i) (address, width)
   | operand {a b e x cell} (strict : e ∈ [Expr.add a b, .sub a b, .mul a b, .div a b, .mod a b,
         .lt a b, .le a b, .eq a b, .ne a b, .pow a b]) (either : x = a ∨ x = b)
-      (read : Reads binding L memory x cell) : Reads binding L memory e cell
-  | cast {type p cell} (read : Reads binding L memory p cell) : Reads binding L memory (.as type p) cell
-  | not {a cell} (read : Reads binding L memory a cell) : Reads binding L memory (.not a) cell
-  | left {a b e cell} (guarded : e = .and a b ∨ e = .or a b) (read : Reads binding L memory a cell) :
-      Reads binding L memory e cell
-  | andRight {a b x cell} (first : wholeValue (eval binding L memory a) = some x) (holds : x ≠ 0)
-      (read : Reads binding L memory b cell) : Reads binding L memory (.and a b) cell
-  | orRight {a b cell} (first : wholeValue (eval binding L memory a) = some 0)
-      (read : Reads binding L memory b cell) : Reads binding L memory (.or a b) cell
-  | condition {c a b cell} (read : Reads binding L memory c cell) :
-      Reads binding L memory (.ite c a b) cell
-  | whole {c a b x cell} (chosen : wholeValue (eval binding L memory c) = some x)
-      (read : Reads binding L memory (if x ≠ 0 then a else b) cell) :
-      Reads binding L memory (.ite c a b) cell
-  | named {c a b name cell} (chosen : eval (𝕜 := ℚ) binding L memory c = some (.str name))
-      (read : Reads binding L memory (if name = "" then b else a) cell) :
-      Reads binding L memory (.ite c a b) cell
-  | absent {c a b cell} (chosen : eval (𝕜 := ℚ) binding L memory c = none)
-      (read : Reads binding L memory b cell) : Reads binding L memory (.ite c a b) cell
+      (read : Reads 𝕜 binding L memory x cell) : Reads 𝕜 binding L memory e cell
+  | cast {type p cell} (read : Reads 𝕜 binding L memory p cell) : Reads 𝕜 binding L memory (.as type p) cell
+  | not {a cell} (read : Reads 𝕜 binding L memory a cell) : Reads 𝕜 binding L memory (.not a) cell
+  | left {a b e cell} (guarded : e = .and a b ∨ e = .or a b) (read : Reads 𝕜 binding L memory a cell) :
+      Reads 𝕜 binding L memory e cell
+  | andRight {a b x cell} (first : wholeValue (eval (𝕜 := 𝕜) binding L memory a) = some x) (holds : x ≠ 0)
+      (read : Reads 𝕜 binding L memory b cell) : Reads 𝕜 binding L memory (.and a b) cell
+  | orRight {a b cell} (first : wholeValue (eval (𝕜 := 𝕜) binding L memory a) = some 0)
+      (read : Reads 𝕜 binding L memory b cell) : Reads 𝕜 binding L memory (.or a b) cell
+  | condition {c a b cell} (read : Reads 𝕜 binding L memory c cell) :
+      Reads 𝕜 binding L memory (.ite c a b) cell
+  | whole {c a b x cell} (chosen : wholeValue (eval (𝕜 := 𝕜) binding L memory c) = some x)
+      (read : Reads 𝕜 binding L memory (if x ≠ 0 then a else b) cell) :
+      Reads 𝕜 binding L memory (.ite c a b) cell
+  | named {c a b name cell} (chosen : eval (𝕜 := 𝕜) binding L memory c = some (.str name))
+      (read : Reads 𝕜 binding L memory (if name = "" then b else a) cell) :
+      Reads 𝕜 binding L memory (.ite c a b) cell
+  | absent {c a b cell} (chosen : eval (𝕜 := 𝕜) binding L memory c = none)
+      (read : Reads 𝕜 binding L memory b cell) : Reads 𝕜 binding L memory (.ite c a b) cell
 
 /-- The cells listed for any expression are exactly those C reads. -/
 def CellsReadExact : Prop :=
-  ∀ (binding : Binding) (L : Dispatch) (memory : Memory) (e : Expr) (cell : ℤ × Width),
-    cell ∈ cellsRead (𝕜 := ℚ) binding L memory e ↔ Reads binding L memory e cell
+  ∀ {𝕜 μ : Type} [Field 𝕜] [LinearOrder 𝕜] [MemRead μ 𝕜] (binding : Binding) (L : Dispatch)
+    (memory : μ) (e : Expr) (cell : ℤ × Width),
+    cell ∈ cellsRead (𝕜 := 𝕜) binding L memory e ↔ Reads 𝕜 binding L memory e cell
 
 /-- An element through a cast, alone and behind operators that skip it, and where the binding lists
 the element by its own name. -/
 def CellsReadCases : Prop :=
-  ∀ (binding : Binding) (L : Dispatch) (memory : Memory) (a : ℕ) (var : SrcVar),
+  ∀ {𝕜 μ : Type} [Field 𝕜] [LinearOrder 𝕜] [MemRead μ 𝕜] (binding : Binding) (L : Dispatch)
+    (memory : μ) (a : ℕ) (var : SrcVar),
     let element : Expr := .get (.as (.int 32 true) (.var "q")) (.lit 2)
-    let cells := cellsRead (𝕜 := ℚ) binding L memory
-    eval (𝕜 := ℚ) binding L memory (.var "q") = some (.pointer a .bool) →
+    let cells := cellsRead (𝕜 := 𝕜) binding L memory
+    eval (𝕜 := 𝕜) binding L memory (.var "q") = some (.pointer a .bool) →
     (binding "as(q)[2]" = none →
       cells element = [((a : ℤ) + 8, .w32)] ∧ cells (.and (.lit 0) element) = [] ∧
       cells (.or (.lit 1) element) = [] ∧ cells (.ite (.lit 0) element (.lit 7)) = [] ∧
@@ -431,7 +452,7 @@ def EveryIndexExpected : Prop :=
 
 /-- Indices are the tuples below the shape, and an entry is the tensor applied to them. -/
 def IndexExpected : Prop :=
-  ∀ (m : ℕ) (n : Fin m → ℕ) (x : (i : Fin m) → Fin (n i) → ℚ) (i : Fin m) (j : Fin (n i)),
+  ∀ {α : Type} (m : ℕ) (n : Fin m → ℕ) (x : (i : Fin m) → Fin (n i) → α) (i : Fin m) (j : Fin (n i)),
     entry (.dim m fun i => .dim (n i) fun _ => .scalar) x ⟨i, j, ()⟩ = x i j ∧
     Fintype.card (Index (.dim m fun i => .dim (n i) fun _ => .scalar)) = ∑ i, n i
 
@@ -441,10 +462,12 @@ def IndexExpected : Prop :=
 for every two values, so a name is the same only as itself and an infinity only as itself. A missing
 value is the same only as a missing one. -/
 def SameExpected : Prop :=
-  (∀ u v : SrcValue ℚ, SrcValue.Same (some u) (some v) ↔ u = v ∨
-    ∃ k : ℤ, (u = .int k ∧ v = .real (.ofReal k)) ∨ (u = .real (.ofReal k) ∧ v = .int k)) ∧
-  (∀ u : SrcValue ℚ, ¬SrcValue.Same none (some u) ∧ ¬SrcValue.Same (some u) none) ∧
-  SrcValue.Same (none : Option (SrcValue ℚ)) none
+  ∀ {𝕜 : Type} [Field 𝕜],
+    (∀ u v : SrcValue 𝕜, SrcValue.Same (some u) (some v) ↔ u = v ∨
+      ∃ k : ℤ, (u = .int k ∧ v = .real (.ofReal (k : 𝕜))) ∨
+        (u = .real (.ofReal (k : 𝕜)) ∧ v = .int k)) ∧
+    (∀ u : SrcValue 𝕜, ¬SrcValue.Same none (some u) ∧ ¬SrcValue.Same (some u) none) ∧
+    SrcValue.Same (none : Option (SrcValue 𝕜)) none
 
 section
 variable {𝕜 : Type} [Field 𝕜]
@@ -592,7 +615,7 @@ def MatrixViewExpected : Prop :=
 /-- Every listed view must hold. An argument without a layout is its own value. An optional tensor
 that is not given says nothing of memory. -/
 def ViewListExpected : Prop :=
-  ∀ (L : Dispatch) (memory : Memory) (z : ℤ) (given : Option ℤ),
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] (L : Dispatch) (memory : Memory) (z : ℤ) (given : Option ℤ),
     let binding := Binding.ofVars [("n", .kernarg 0 (.int .w32 true)),
       ("p", .kernarg 8 (.pointer (.int .w32 true)))]
     let scalar : TensorLayout (ℤ × Option ℤ) :=
@@ -600,7 +623,7 @@ def ViewListExpected : Prop :=
     let optional : TensorLayout (ℤ × Option ℤ) :=
       { shape := .scalar, tensor := Prod.snd, var := .var "p", f_layout := some (.lit 1) }
     let address := (L.kernarg.read 12 ++ L.kernarg.read 8).toNat + 4
-    (lower (𝕜 := ℚ) binding L [scalar, optional] (z, given) memory ↔
+    (lower (𝕜 := 𝕜) binding L [scalar, optional] (z, given) memory ↔
       (L.kernarg.read 0).toInt = z ∧ ∀ y, given = some y → (memory.read address).toInt = y)
 
 /-- Element `i` of a binary32 vector behind the pointer argument at offset 0, as the word there. -/

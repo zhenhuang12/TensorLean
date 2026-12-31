@@ -1,5 +1,5 @@
 import AMDGPU.Reconstruct.Numerics.Division
-import AMDGPU.Symbolic.Softmax.Step
+import AMDGPU.Symbolic.Softmax.Wide
 
 /-!
 A whole block-wise softmax: the induction over its blocks, the division by the sum of the weights and the
@@ -39,14 +39,19 @@ def factorTerm (mask : Id) : Term := .app3 (.lanes .select) (.ref mask) oneTerm 
 /-- The sum of the weights is below the normal range. -/
 def smallMass : Term := .app2 (.lanes (.vcmp .gtF32)) (.app0 (.const 0x00800000)) (.ref mass)
 
-/-- `ln 2 * (log₂ e * m + log₂ mass)`, or `-∞` for a row without keys. -/
-def logTerm (mask top : Id) : Term := .app3 (.lanes .select) (.ref mask) negInfTerm (.app2 (.lanes (.fmul target))
-  (.app0 (.const 0x3f317218)) (.app3 (.lanes (.ffma target)) (.app0 (.const 0x3fb8aa3b)) (.ref top)
+/-- `ln 2 * (log₂ e * m + log₂ mass)`, or `-∞` for a row without keys. `left` and `right` are `log₂ e` and `m`, in
+either order. -/
+def logTerm (mask : Id) (left right : Term) : Term := .app3 (.lanes .select) (.ref mask) negInfTerm
+  (.app2 (.lanes (.fmul target)) (.app0 (.const 0x3f317218)) (.app3 (.lanes (.ffma target)) left right
     (.app2 (.lanes (.fadd target))
       (.app1 (.lanes (.approx target .log)) (.app2 (.lanes (.fop2 target .ldexp)) (.ref mass)
         (.app3 (.lanes .select) (smallMass mass) (.app0 (.const 32)) (.app0 (.const 0)))))
       (.app1 (.lanes (.neg target)) (.app3 (.lanes .select) (smallMass mass) (.app0 (.const 0x42000000))
         (.app0 (.const 0)))))))
+
+def logTerms (mask top : Id) : List Term :=
+  [logTerm target mass mask (.app0 (.const 0x3fb8aa3b)) (.ref top),
+    logTerm target mass mask (.ref top) (.app0 (.const 0x3fb8aa3b))]
 
 end
 
@@ -64,14 +69,17 @@ def outputTerm (target : AMDGPU.Target) (factor : Id) (sums : List Id) (k j : �
     (.app1 .swapHalves other)
   else .app3 (.lanes .select) (.app2 (.lanes .slt) (.app0 .lane) (.app0 (.const 32))) (.app1 .swapHalves own) other
 
-/-- The nodes of a whole softmax. -/
-structure Loop where
-  shared : Shared
+/-- The nodes of a whole softmax that do not depend on the instruction shapes. -/
+structure BlockLoop where
   blocks : List Block
   last : Block
   factor : Id
   /-- The logarithm of the sum of the weights, before the lanes are rearranged. -/
   logSum : Id
+
+/-- The nodes of a whole softmax on gfx950. -/
+structure Loop extends BlockLoop where
+  shared : Shared
   /-- Word `j` of store `k` of the output, at `4 * k + j`. -/
   outputs : List Id
 
@@ -88,71 +96,79 @@ def startOk (G : Graph) (block : Block) : Bool :=
     ((G.matches oneTerm block.massBefore || G.matches (.app0 (.const 0)) block.massBefore) &&
       (List.range 64).all fun k => G.matches (.app0 (.const 0)) (nth block.sumsBefore k))
 
+namespace BlockLoop
+
+def firstBlock (loop : BlockLoop) : Block := loop.blocks.headD loop.last
+
+def all (loop : BlockLoop) : List Block := loop.blocks ++ [loop.last]
+
+/-- The sequence of blocks, the factor and the logarithm. No instruction shape occurs. -/
+def valuesOk (loop : BlockLoop) (target : AMDGPU.Target) (G : Graph) : Bool :=
+  startOk G loop.firstBlock &&
+    (linked loop.firstBlock.before loop.firstBlock.massBefore loop.firstBlock.sumsBefore loop.all &&
+      (G.matches (factorTerm target loop.last.mass loop.last.mask) loop.factor &&
+        isOne G (logTerms target loop.last.mass loop.last.mask loop.last.top) loop.logSum))
+
+end BlockLoop
+
 namespace Loop
 
-def firstBlock (loop : Loop) : Block := loop.blocks.headD loop.last
-
-def all (loop : Loop) : List Block := loop.blocks ++ [loop.last]
-
 def ok (loop : Loop) (target : AMDGPU.Target) (G : Graph) : Bool :=
-  loop.shared.ok G && (startOk G loop.firstBlock &&
-    (linked loop.firstBlock.before loop.firstBlock.massBefore loop.firstBlock.sumsBefore loop.all &&
-      ((loop.all.all fun block => block.ok target G loop.shared) &&
-        (G.matches (factorTerm target loop.last.mass loop.last.mask) loop.factor &&
-          (G.matches (logTerm target loop.last.mass loop.last.mask loop.last.top) loop.logSum &&
-            (List.range 8).all fun k => (List.range 4).all fun j =>
-              G.matches (outputTerm target loop.factor loop.last.sums k j) (nth loop.outputs (4 * k + j)))))))
+  loop.valuesOk target G && (loop.shared.ok G &&
+    ((loop.all.all fun block => block.ok target G loop.shared) &&
+      (List.range 8).all fun k => (List.range 4).all fun j =>
+        G.matches (outputTerm target loop.factor loop.last.sums k j) (nth loop.outputs (4 * k + j))))
 
 end Loop
 
 /-! ### The induction -/
 
-variable {target : AMDGPU.Target} {G : Graph} {env : Env} {i : ℕ} {Q K V : Rows} {shared : Shared} {line : ℕ}
+variable {target : AMDGPU.Target} {G : Graph} {env : Env} {S : ℕ → ℝ} {V : Rows} {line : ℕ}
 
 /-- The keys of all blocks of a list. -/
 def keysOf (blocks : List Block) : ℕ := (blocks.map Block.keys).sum
 
-/-- The state after the blocks before `block`, for a kernel that processes `prior ++ block :: rest`. -/
-theorem linked_state (close : ChainClose (device target)) (accurate : Approximate (device target))
-    (transpose : BlockTranspose (device target)) : ∀ (blocks : List Block) (count n : ℕ) (top massId : Id)
-    (sums : List Id) (last : Block), linked top massId sums (blocks ++ [last]) = true →
-    count + blocks.length < 32 → n + keysOf blocks ≤ 2048 →
-    (∀ block ∈ blocks ++ [last], 0 < block.keys) →
-    (∀ (prior rest : List Block) (block : Block), blocks ++ [last] = prior ++ block :: rest →
-      Row target shared block G env i Q K V (n + keysOf prior) line) →
-    (∃ m, State G env (score Q K (32 * i + line)) V line count n top massId sums m) →
-    ∃ m : ℚ, State G env (score Q K (32 * i + line)) V line (count + blocks.length + 1)
-      (n + keysOf (blocks ++ [last])) last.top last.mass last.sums m
-  | [], count, n, top, massId, sums, last, link, few, small, seen, rows, ⟨m, state⟩ => by
-    simp only [List.nil_append, linked, Bool.and_true, Bool.and_eq_true] at link
+/-- The number of keys that a row sees in the first `count` blocks. -/
+def seenBefore (sees : ℕ → ℕ) (count : ℕ) : ℕ := ∑ k ∈ range count, sees k
+
+theorem seenBefore_succ (sees : ℕ → ℕ) (count : ℕ) :
+    seenBefore sees (count + 1) = sees 0 + seenBefore (fun k => sees (k + 1)) count := by
+  rw [seenBefore, sum_range_succ', add_comm]
+  rfl
+
+/-- The state before each block, for a kernel that processes `prior ++ block :: rest`. The row sees the first
+`sees k` keys of block `k`. -/
+theorem linked_state (accurate : Approximate (device target)) : ∀ (prior : List Block) (sees : ℕ → ℕ) (count n : ℕ)
+    (top massId : Id) (sums : List Id) (block : Block) (rest : List Block),
+    linked top massId sums (prior ++ block :: rest) = true →
+    count + prior.length < 32 → n + seenBefore sees prior.length ≤ 2048 → 0 < n + sees 0 →
+    (∀ (before after : List Block) (block' : Block), prior ++ block :: rest = before ++ block' :: after →
+      BlockRow target block' G env S V (n + seenBefore sees before.length) (sees before.length) line) →
+    (∃ m, State G env S V line count n top massId sums m) →
+    ∃ m, State G env S V line (count + prior.length) (n + seenBefore sees prior.length) block.before block.massBefore
+      block.sumsBefore m
+  | [], sees, count, n, top, massId, sums, block, rest, link, few, small, seen, rows, state => by
+    simp only [List.nil_append, linked, Bool.and_eq_true] at link
     cases Nat.eq_of_beq_eq_true link.1
     cases Nat.eq_of_beq_eq_true link.2.1
-    cases of_decide_eq_true link.2.2
-    have row := rows [] [] last rfl
-    have := seen last (by simp)
-    simpa [keysOf] using row.step close accurate transpose few (by simpa [keysOf] using small) (by simp [keysOf]; omega) state
-  | block :: rest, count, n, top, massId, sums, last, link, few, small, seen, rows, ⟨m, state⟩ => by
+    cases of_decide_eq_true link.2.2.1
+    simpa [seenBefore] using state
+  | first :: prior, sees, count, n, top, massId, sums, block, rest, link, few, small, seen, rows, ⟨m, state⟩ => by
     simp only [List.cons_append, linked, Bool.and_eq_true] at link
     cases Nat.eq_of_beq_eq_true link.1
     cases Nat.eq_of_beq_eq_true link.2.1
     cases of_decide_eq_true link.2.2.1
-    have row := rows [] (rest ++ [last]) block rfl
-    simp only [List.length_cons] at few
-    have total : keysOf (block :: rest) = block.keys + keysOf rest := by simp [keysOf]
-    rw [total] at small
-    obtain ⟨m', next⟩ := row.step close accurate transpose (blocks := count) (by omega) (by simp [keysOf]; omega)
-      (by have := seen block (by simp); simp [keysOf]; omega) state
-    rw [show n + keysOf [] = n from rfl] at next
-    obtain ⟨m'', final⟩ := linked_state close accurate transpose rest (count + 1) (n + block.keys) block.top block.mass
-      block.sums last link.2.2.2 (by omega) (by omega) (fun other member => seen other (by simp at member ⊢; tauto))
-      (fun prior rest' other equal => by
-        have := rows (block :: prior) rest' other (by rw [List.cons_append, equal, List.cons_append])
-        rwa [show keysOf (block :: prior) = block.keys + keysOf prior by simp [keysOf], ← Nat.add_assoc] at this)
-      ⟨m', next⟩
-    refine ⟨m'', ?_⟩
-    rw [show count + (block :: rest).length + 1 = count + 1 + rest.length + 1 by simp; omega,
-      show n + keysOf (block :: rest ++ [last]) = n + block.keys + keysOf (rest ++ [last]) by simp [keysOf]; omega]
-    exact final
+    have row := rows [] (prior ++ block :: rest) first rfl
+    simp only [List.length_cons, List.length_nil, seenBefore_succ] at few small row ⊢
+    rw [show n + seenBefore sees 0 = n by simp [seenBefore]] at row
+    obtain ⟨m', next⟩ := row.step accurate (blocks := count) (by omega) (by omega) seen state
+    obtain ⟨m'', final⟩ := linked_state accurate prior (fun k => sees (k + 1)) (count + 1) (n + sees 0) first.top
+      first.mass first.sums block rest link.2.2.2 (by omega) (by omega) (by omega)
+      (fun before after block' equal => by
+        have := rows (first :: before) after block' (by rw [List.cons_append, equal, List.cons_append])
+        rwa [List.length_cons, seenBefore_succ, ← Nat.add_assoc] at this)
+      ⟨_, next⟩
+    exact ⟨m'', by rwa [show count + 1 + prior.length = count + (prior.length + 1) by omega, Nat.add_assoc n] at final⟩
 
 /-- What holds before the first block. -/
 theorem start_state (wf : G.Wf) {block : Block} (ok : startOk G block = true) (S : ℕ → ℝ) :
@@ -161,7 +177,7 @@ theorem start_state (wf : G.Wf) {block : Block} (ok : startOk G block = true) (S
   simp only [Bool.and_eq_true] at ok
   refine ⟨fun key inside => Nat.not_lt_zero key inside, fun lane _ => ?_, fun lane _ => ?_, fun lane _ k hk g hg => ?_⟩
   · rw [Graph.matches_sound wf env _ _ ok.1]
-    exact Row.negInf_level env lane
+    exact BlockRow.negInf_level env lane
   · rcases Bool.or_eq_true_iff.mp ok.2.1 with one | zero
     · refine ⟨1, ?_, by simp [MassNear]⟩
       rw [Graph.matches_sound wf env _ _ one]

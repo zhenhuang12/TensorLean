@@ -102,7 +102,8 @@ def spec : KernelSpec (Inputs 𝕜 B Hk G D Lq Lk) (Outputs 𝕜 B Hk G D Lq Lk)
     (∀ b i h d, |input.dout b i h d| ≤ sigmaRange) ∧
     (∀ b h i, |input.delta b h i| ≤ 256 * sigmaRange * sigmaRange) ∧
     (∀ b h i, -(16 * sigmaRange * sigmaRange + 3 / 10 * 2048) ≤ input.softmax_lse b h i ∧
-      input.softmax_lse b h i ≤ 16 * sigmaRange * sigmaRange + 8) ∧ Lq ≤ 131072 ∧ Lk ≤ 131072
+      input.softmax_lse b h i ≤ 16 * sigmaRange * sigmaRange + 8) ∧
+    ∀ _ : Fin B, Lq ≤ 131072 ∧ Lk ≤ 131072
   f_math _ input := input.gradients
   Layout := with (Q, K, V, sm_scale, DO, DQ, DK, DV, M, Delta, stride_qb, stride_qh, stride_qm, stride_qd,
                   stride_kb, stride_kh, stride_kn, stride_kd, stride_vb, stride_vh, stride_vn, stride_vd,
@@ -338,6 +339,25 @@ def BuildExpected : Prop :=
     Fixed vars ["USE_SLIDING_WINDOW", "IS_VARLEN", "IS_FP8", "USE_ALIBI", "ENABLE_DROPOUT"] 0 ∧
     Fixed vars ["BLOCK_N1"] 64 ∧ (memSpec ℝ).groupSize = ⟨4 * 64, 1, 1⟩
 
+/-- Both specifications have the interface of either target's descriptor, the bindings and the divisibility
+of `kernel.ttir`, 4 waves of 64 work-items, and no tensor of a state. -/
+def MemSpecExpected : Prop :=
+  ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜],
+    ∀ contract ∈ [memSpec 𝕜, toleranceMemSpec 𝕜],
+      (∀ target, Abi.ofDescriptor (descriptor target) 8 16384 = .ok contract.abi) ∧
+      contract.binding = .ofVars vars ∧
+      contract.divisibleBy = (parameters.filter fun parameter =>
+        parameter.1 ∉ ["sm_scale", "dropout_p"]).map (fun parameter => (parameter.1, 16)) ∧
+      contract.groupSize = ⟨4 * 64, 1, 1⟩ ∧ contract.stateViews = {}
+
+/-- They are of `spec` and `toleranceSpec` at every size. -/
+def SizesExpected : Prop :=
+  ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜],
+    ((memSpec 𝕜).spec = fun sizes : AttnFwd.Sizes =>
+      spec sizes.batch sizes.keyHeads sizes.group sizes.headDim sizes.queries sizes.keys) ∧
+    (toleranceMemSpec 𝕜).spec = fun sizes : AttnFwd.Sizes =>
+      toleranceSpec sizes.batch sizes.keyHeads sizes.group sizes.headDim sizes.queries sizes.keys
+
 /-- No entry of the layout lacks an AMDGPU counterpart. -/
 def SupportedExpected : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜] (sizes : AttnFwd.Sizes),
@@ -387,7 +407,7 @@ def PreExpected : Prop :=
       (1 / 2 ^ 126 ≤ input.scale_softmax ∧ input.scale_softmax ≤ 1) ∧
       (∀ b i h d, |input.dout b i h d| ≤ 6) ∧ (∀ b h i, |input.delta b h i| ≤ 9216) ∧
       (∀ b h i, -(5952 / 5) ≤ input.softmax_lse b h i ∧ input.softmax_lse b h i ≤ 584) ∧
-      Lq ≤ 2 ^ 17 ∧ Lk ≤ 2 ^ 17
+      ∀ _ : Fin B, Lq ≤ 2 ^ 17 ∧ Lk ≤ 2 ^ 17
 
 /-- The specification of the FlashAttention-2 gradients, for one split. -/
 abbrev flashSpec (B Hk G D Lq Lk : ℕ) :=
@@ -396,7 +416,7 @@ abbrev flashSpec (B Hk G D Lq Lk : ℕ) :=
 /-- Without the softcap and slopes that this build lacks, the inputs are those of the PTX kernel launched
 on a cleared accumulator. -/
 def DomainExpected : Prop :=
-  ∀ (B Hk G D Lq Lk : ℕ) (input : Inputs ℝ B Hk G D Lq Lk), 0 < B → input.softcap = 0 →
+  ∀ (B Hk G D Lq Lk : ℕ) (input : Inputs ℝ B Hk G D Lq Lk), input.softcap = 0 →
     input.alibi_slopes = none →
     ((spec B Hk G D Lq Lk).Pre () input ↔ (flashSpec B Hk G D Lq Lk).Pre (fun _ _ _ _ _ => 0) input.flash)
 
