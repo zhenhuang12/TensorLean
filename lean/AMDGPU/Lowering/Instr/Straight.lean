@@ -30,6 +30,8 @@ def maskOp : SOp64 → Bool → Bool → Bool
   | .or, a, b => a || b
   | .andn2, a, b => a && !b
   | .xor, a, b => a ^^ b
+  | .nor, a, b => !(a || b)
+  | .orn2, a, b => a || !b
 
 def wideWords (value : BitVec 64) : List Word := [value.extractLsb' 0 32, value.extractLsb' 32 32]
 

@@ -25,6 +25,7 @@ NAMED = {
     "vcc": 106,
     "vcc_lo": 106,
     "vcc_hi": 107,
+    "m0": 124,
     "exec": 126,
     "exec_lo": 126,
     "exec_hi": 127,
@@ -208,11 +209,13 @@ def waitcnt(text):
     counts = {name: int(value) for name, value in re.findall(r"(\w+)\((\d+)\)", text)}
     lgkm = counts.pop("lgkmcnt", 15)
     vm = counts.pop("vmcnt", 63)
+    if counts.get("expcnt") == 7:
+        del counts["expcnt"]
     if counts:
         raise ValueError(f"unexpected counters {counts}")
     if lgkm not in (0, 15):
         if vm != 63:
-            raise ValueError("combined partial wait")
+            return app("Instr.waitBoth", vm, lgkm)
         return app("Instr.waitLgkm", lgkm)
     return app(
         "Instr.waitcnt", "none" if vm == 63 else f"(some {vm})", boolean(lgkm == 0)
@@ -222,10 +225,23 @@ def waitcnt(text):
 SCALAR_ALU = {
     "s_add_i32": "addI32", "s_sub_i32": "subI32", "s_mul_i32": "mulI32", "s_and_b32": "andB32",
     "s_lshl_b32": "lshlB32", "s_lshr_b32": "lshrB32", "s_ashr_i32": "ashrI32",
+    "s_add_u32": "addU32", "s_sub_u32": "subU32", "s_min_i32": "minI32", "s_min_u32": "minU32",
+    "s_max_i32": "maxI32", "s_max_u32": "maxU32", "s_or_b32": "orB32", "s_xor_b32": "xorB32",
+    "s_andn2_b32": "andn2B32", "s_bfe_u32": "bfeU32", "s_bfe_i32": "bfeI32",
+    "s_mul_hi_u32": "mulHiU32", "s_mul_hi_i32": "mulHiI32", "s_lshl1_add_u32": "lshlAddU32 1",
+    "s_lshl2_add_u32": "lshlAddU32 2", "s_lshl3_add_u32": "lshlAddU32 3",
+    "s_lshl4_add_u32": "lshlAddU32 4",
 }  # fmt: skip
 SCALAR_COMPARE = {
     "s_cmp_lg_u32": "lgU32", "s_cmp_gt_i32": "gtI32", "s_cmp_ge_i32": "geI32",
-    "s_cmp_lt_i32": "ltI32", "s_bitcmp0_b32": "bitcmp0",
+    "s_cmp_lt_i32": "ltI32", "s_bitcmp0_b32": "bitcmp0", "s_bitcmp1_b32": "bitcmp1",
+    "s_cmp_le_i32": "leI32", "s_cmp_gt_u32": "gtU32", "s_cmp_ge_u32": "geU32",
+    "s_cmp_lt_u32": "ltU32", "s_cmp_le_u32": "leU32", "s_cmp_lg_i32": "lgU32",
+}  # fmt: skip
+SCALAR_SHIFT = {"s_lshl_b64": "lshl", "s_lshr_b64": "lshr", "s_ashr_i64": "ashr"}
+SCALAR_64 = {
+    "s_or_b64": "or", "s_andn2_b64": "andn2", "s_xor_b64": "xor", "s_nor_b64": "nor",
+    "s_orn2_b64": "orn2",
 }  # fmt: skip
 VECTOR_2 = {
     "v_and_b32": "and", "v_or_b32": "or", "v_xor_b32": "xor", "v_lshlrev_b32": "lshlrev",
@@ -554,6 +570,8 @@ def expected(text, target):
     base = name[: encoding.start()] if encoding else name
     encoding = encoding[1] if encoding else ""
     this_target = f"(AMDGPU.Target.{target})"
+    if name == "s_sleep":
+        return app("Instr.nop", 1)
     if name == "s_nop":
         return app("Instr.nop", int(rest, 0) + 1)
     if name == "s_trap":
@@ -576,7 +594,39 @@ def expected(text, target):
     return result
 
 
+def signed16(text):
+    return str((int(text, 0) ^ 0x8000) - 0x8000)
+
+
 def translate(name, base, encoding, this_target, target, operands, found):
+    if compare := re.fullmatch(r"s_cmpk_(\w+)_([iu]32)", name):
+        # The constant is extended by the type of the comparison.
+        name = f"s_cmp_{compare[1]}_{compare[2]}"
+        if compare[2] == "i32":
+            operands = [operands[0], signed16(operands[1])]
+    if name == "s_mulk_i32":
+        name, operands = "s_mul_i32", [operands[0], operands[0], signed16(operands[1])]
+    if name in ("s_not_b32", "s_abs_i32"):
+        operation = f"(AMDGPU.SOp1.{name[2:-4]})"
+        return app("Instr.sop1", operation, scalar(operands[0]), ssrc(operands[1]))
+    if name in ("s_addc_u32", "s_subb_u32"):
+        subtract = boolean(name == "s_subb_u32")
+        return app(
+            "Instr.saddCarry", subtract, scalar(operands[0]), *map(ssrc, operands[1:])
+        )
+    if name in SCALAR_SHIFT:
+        operation = f"(AMDGPU.VShift64.{SCALAR_SHIFT[name]})"
+        dst, value, amount = operands
+        return app(
+            "Instr.sshift64", operation, scalar(dst), ssrc64(value), ssrc(amount)
+        )
+    if name in ("s_cmp_eq_u64", "s_cmp_lg_u64"):
+        return app("Instr.scmp64", boolean("_eq_" in name), *map(ssrc64, operands))
+    if save := re.fullmatch(r"s_(and|or|andn2)_saveexec_b64", name):
+        operation = f"(AMDGPU.SaveOp.{save[1]})"
+        return app(
+            "Instr.saveexec", operation, scalar(operands[0]), ssrc64(operands[1])
+        )
     if name.startswith("ds_"):
         return lds(name, target, operands, found)
     if name.startswith(("global_", "flat_")):
@@ -588,10 +638,10 @@ def translate(name, base, encoding, this_target, target, operands, found):
     if name in ("s_mov_b32", "s_movk_i32"):
         value = operands[1]
         if name == "s_movk_i32":
-            value = str((int(value, 0) ^ 0x8000) - 0x8000)
+            value = signed16(value)
         return app("Instr.smov", scalar(operands[0]), ssrc(value))
     if name == "s_addk_i32":
-        value = str((int(operands[1], 0) ^ 0x8000) - 0x8000)
+        value = signed16(operands[1])
         dst = scalar(operands[0])
         return app(
             "Instr.sop2", "(AMDGPU.SOp2.addI32)", dst, ssrc(operands[0]), ssrc(value)
@@ -616,12 +666,12 @@ def translate(name, base, encoding, this_target, target, operands, found):
         return app("Instr.snot64", scalar(operands[0]), ssrc64(operands[1]))
     if name == "s_ff1_i32_b64":
         return app("Instr.sff1", scalar(operands[0]), ssrc64(operands[1]))
-    if name in ("s_or_b64", "s_andn2_b64", "s_xor_b64"):
-        operation = f"(AMDGPU.SOp64.{name[2:-4]})"
+    if name in SCALAR_64:
+        operation = f"(AMDGPU.SOp64.{SCALAR_64[name]})"
         return app(
             "Instr.sop64", operation, scalar(operands[0]), *map(ssrc64, operands[1:])
         )
-    if name == "s_cmp_eq_u32":
+    if name in ("s_cmp_eq_u32", "s_cmp_eq_i32"):
         return app("Instr.scmpEqU32", *map(ssrc, operands))
     if name in SCALAR_COMPARE:
         return app(

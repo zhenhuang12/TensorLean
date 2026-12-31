@@ -171,7 +171,7 @@ gfx942 的原生 combine 在一个分片时复制第 0 片，同样会写 O。gf
 | [f3-varlen-append](skips/f3-varlen-append.md) | F3-8 | 两者 |
 | [dg-fp8-accumulate-gfx942](skips/dg-fp8-accumulate-gfx942.md) | DG-5、DG-7、DG-8 | gfx942 |
 
-**推断**：已登记的 `dg-einsum` 跳过可能需要重开。原规格把跨批的和累加到同一二维输出，依次调用 S 次带累加的官方 GEMM 可以表达它。
+`dg-einsum` 的跳过已撤销，相关各行改回 `todo`。原规格把跨批的和累加到同一二维输出，依次调用 S 次带累加的官方 GEMM 可以表达它。
 
 ## 检索范围
 

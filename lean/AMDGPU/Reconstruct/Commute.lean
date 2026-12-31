@@ -206,6 +206,9 @@ theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
     simp only [Instr.effect, pair, exec fun i hi => sm i (by simp_all),
       vsrc x _ (fun i hi => vw i (.inl hi)) fun i hi => so i (.inl hi),
       vsrc y _ (fun i hi => vw i (.inr hi)) fun i hi => so i (.inr hi)]
+  case saveexec op dst src =>
+    simp only [soperands] at so
+    simp only [Instr.effect, ssrc64 src so, Regs.pair, sm execReg (by simp), sm (execReg + 1) (by simp)]
   case addCarry subtract dst carryOut x y carryIn =>
     simp only [soperands, vreads, smasks, List.mem_append] at so vw sm
     have carry := Regs.carry_congr fun i hi => sm i (.inl hi)
