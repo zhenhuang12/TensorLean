@@ -1,4 +1,5 @@
 import AMDGPU.Lowering.Contract.Launch
+import AMDGPU.Lowering.Contract.Lower
 import AMDGPU.Lowering.LoweredSimp
 import AMDGPU.Reconstruct.Numerics.TensorCore
 
@@ -24,7 +25,8 @@ theorem floatValue_ieee {F : FloatFormat} (ieee : F.nonFinite = .ieee) (code : â
       rw [max_eq_left (Nat.one_le_iff_ne_zero.mpr nonzero)]
       push_cast
       ring
-  unfold floatValue codeNumber? codeValue
+  rw [Contract.floatValue_fields]
+  unfold codeNumber? codeValue
   simp only [ieee, magnitude, Bool.decide_and, true_and]
   by_cases top : code / 2 ^ F.mbits % 2 ^ F.ebits = 2 ^ F.ebits - 1
   Â· by_cases zero : code % 2 ^ F.mbits = 0

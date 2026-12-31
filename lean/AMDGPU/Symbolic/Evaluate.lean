@@ -16,6 +16,8 @@ deriving instance ToExpr for SSrc
 deriving instance ToExpr for SSrc64
 deriving instance ToExpr for VSrc
 deriving instance ToExpr for FSrc
+deriving instance ToExpr for VSrc64
+deriving instance ToExpr for FSrc64
 deriving instance ToExpr for PkSrc
 deriving instance ToExpr for Cond
 deriving instance ToExpr for AMDGPU.Target
@@ -24,6 +26,7 @@ deriving instance ToExpr for Fp8Kind
 deriving instance ToExpr for MatrixFormat
 deriving instance ToExpr for MatrixForm
 deriving instance ToExpr for FOp1
+deriving instance ToExpr for F64Op
 deriving instance ToExpr for SOp2
 deriving instance ToExpr for SOp64
 deriving instance ToExpr for SOp1
@@ -33,7 +36,6 @@ deriving instance ToExpr for FOp2
 deriving instance ToExpr for FOp3
 deriving instance ToExpr for Lowering.Ops.Compare
 deriving instance ToExpr for VCmp
-deriving instance ToExpr for VSrc64
 deriving instance ToExpr for VShift64
 deriving instance ToExpr for AMDGPU.Address
 deriving instance ToExpr for AMDGPU.Place
