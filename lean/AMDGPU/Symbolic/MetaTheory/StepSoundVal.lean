@@ -1,4 +1,4 @@
-import AMDGPU.Symbolic.MetaTheory.StepSound
+import AMDGPU.Symbolic.MetaTheory.EffectSound
 import AMDGPU.Symbolic.Run
 import AMDGPU.Reconstruct.Plan
 

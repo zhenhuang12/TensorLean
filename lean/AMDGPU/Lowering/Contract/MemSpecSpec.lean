@@ -28,7 +28,7 @@ def copyKernel : MemSpec where
   spec := copySpec
   binding := .ofVars [("Y", .kernarg 0 (.pointer (.int .w32 true))),
     ("X", .kernarg 8 (.pointer (.int .w32 true))), ("n", .kernarg 16 (.int .w32 true))]
-  abi := { userSgprCount := 2, kernargBytes := 24 }
+  abi := { userSgprCount := 2, kernargBytes := 24, kernargAlign := 8 }
   groupSize := ⟨64, 1, 1⟩
   divisibleBy := [("n", 4)]
 
@@ -86,7 +86,7 @@ def incrementKernel (stateViews : StateViews) : MemSpec where
   Out _ := Unit
   spec _ := incrementSpec
   binding := .ofVars [("Y", .kernarg 0 (.pointer (.int .w32 true)))]
-  abi := { userSgprCount := 2, kernargBytes := 8 }
+  abi := { userSgprCount := 2, kernargBytes := 8, kernargAlign := 8 }
   groupSize := ⟨64, 1, 1⟩
   stateViews
 
@@ -125,12 +125,12 @@ def ReadCellExpected : Prop :=
 
 /-! ### Verified programs -/
 
-/-- What a verified copy kernel gives for any interleaving of any launch: no fault, no race, an end,
+/-- What a verified copy kernel gives for any interleaving of any launch on any firmware: no fault, no race, an end,
 and at every end the copy with all other bytes unchanged. -/
 def VerifiedExpected : Prop :=
   ∀ (program : Program) (entry : ℕ), copyKernel.Verified ℚ program entry →
     ∀ (L : Dispatch) (before : Memory) (n : ℕ), copySize L = n → copyKernel.pre ℚ L before →
-    ∀ start, L.Starts copyKernel.abi entry before start →
+    ∀ firmware waves (start : Machine L.Group waves), L.Starts copyKernel.abi firmware entry before start →
       (∃ m, Machine.Reachable program start m ∧ m.Finished) ∧
       ∀ m, Machine.Reachable program start m → ¬m.Race ∧
         (∀ g i, ¬(m.wave g i).Faulty program (copyKernel.access ℚ L before)) ∧
@@ -149,7 +149,7 @@ def emptyKernel : MemSpec where
   Out _ := Unit
   spec _ := { Layout := some {} }
   binding := .ofVars []
-  abi := { userSgprCount := 2, kernargBytes := 8 }
+  abi := { userSgprCount := 2, kernargBytes := 8, kernargAlign := 8 }
   groupSize := ⟨64, 1, 1⟩
 
 /-- Ending at once is right for a kernel with no result and wrong for the copy. -/

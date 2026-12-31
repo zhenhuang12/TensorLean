@@ -44,6 +44,11 @@ def Rejected : Instr → Prop
   | .load _ _ address | .store _ _ address | .narrowLoad _ _ address | .narrowStore _ _ _ address =>
     Flat address
   | .atomic op result address _ _ => result ≠ none ∨ op.rmw? = none ∨ Flat address
+  | .lshlAdd64 _ _ shift _ => 64 ≤ shift
+  -- The machine has these, the symbolic run does not yet.
+  | .scmp64 .. | .saveexec .. | .setMode .. | .flush .. | .flushCompare .. | .flushPacked ..
+  | .flushScale .. | .flushFmas .. | .sdwa .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
+  | .madConst .. | .permlane16Swap .. | .vmov64 .. => True
   | _ => False
 
 /-- Every other instruction has a symbolic effect. -/

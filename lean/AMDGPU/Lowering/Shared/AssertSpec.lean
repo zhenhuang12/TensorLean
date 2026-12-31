@@ -109,6 +109,23 @@ def CoverDefaultsExpected : Prop :=
     written.bijective = false ∧ written.perIteration = false ∧ written.witness.isNone ∧
     written.facts.isNone ∧ written.writers.isNone
 
+/-- A writer set names one output, the number of its coordinates, and for each element the tuples whose
+writes may change it, each with its condition. It has no other part, and a cover keeps it as given.
+Here output 1 is a matrix whose rows from `rows` on belong to the next group's tile. -/
+def CoverWriterSetExpected : Prop :=
+  (∀ (output rank : ℕ) (writers : CoverWriters rank),
+    let set : CoverWriterSet := { output, rank, writers }
+    set.output = output ∧ set.rank = rank ∧ set.writers = writers ∧
+    ∀ cover : KernelCover, { cover with writers := some set }.writers = some set) ∧
+  (∀ set : CoverWriterSet, set = ⟨set.output, set.rank, set.writers⟩) ∧
+  ∀ rows : ℤ,
+    let tiles : ℤ → ℤ → List (Prop × List ℤ) := fun m n =>
+      [(m < rows, [0, m, n]), (rows ≤ m, [1, m - rows, n])]
+    let set : CoverWriterSet := { output := 1, rank := 2, writers := tiles }
+    set.output = 1 ∧ set.rank = 2 ∧
+    (show ℤ → ℤ → List (Prop × List ℤ) from set.writers) 5 7 =
+      [(5 < rows, [0, 5, 7]), (rows ≤ 5, [1, 5 - rows, 7])]
+
 /-! ### Shared buffers -/
 
 /-- A buffer assertion without a format or width is of binary32 elements of four bytes. -/

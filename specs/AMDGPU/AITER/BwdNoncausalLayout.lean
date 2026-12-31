@@ -1,0 +1,239 @@
+import AMDGPU.AITER.BwdNoncausal
+import AMDGPU.AITER.AttnFwdLayout
+import AMDGPU.Shared.KernelFlash2Bwd
+
+/-!
+The layout of `bwd_kernel_fused_noncausal` says what `BwdNoncausal` expects of it, entry by entry.
+-/
+
+noncomputable section
+
+namespace AMDGPU.AITER.BwdNoncausal
+
+open Spec AMDGPU.Lowering AMDGPU.Shared AMDGPU.Shared.Flash2
+open CUDA.flash_attention_2.src.csrc.flash_attn.src
+open flash_bwd_launch_template
+open AttnFwd (check_ok)
+
+theorem descriptor_expected : DescriptorExpected := by
+  intro target
+  cases target <;> rfl
+
+theorem vars_fit : VarsFit := ⟨by decide, rfl⟩
+
+theorem binding_expected : BindingExpected := ⟨rfl, by decide⟩
+
+theorem build_expected : BuildExpected := by
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, rfl⟩ <;>
+    · unfold AttnFwd.Fixed
+      decide
+
+theorem supported_expected : SupportedExpected := by
+  intro 𝕜 _ _ _ sizes
+  refine check_ok rfl ?_ ?_ <;> repeat' refine List.forall_mem_cons.mpr ⟨?_, ?_⟩
+  all_goals first | exact fun _ member => nomatch member | supported_entry
+
+/-! ### Values -/
+
+section
+
+variable {B Hk G D Lq Lk : ℕ} (input : Inputs ℝ B Hk G D Lq Lk) (b : Fin B) (h : Fin (Hk * G))
+  (i : Fin Lq) (j : Fin Lk)
+
+theorem probability_eq : (input.flash.PdS b).2.1 h i j = probability input b h i j := by
+  rw [Flash2.probability_eq]
+  rfl
+
+theorem dscores_eq (uncapped : input.softcap = 0) :
+    flash.dscores (input.problem b) h i j = input.scale_softmax := by
+  have value : flash.dscores (input.problem b) =
+      if input.softcap = 0 then fun _ _ _ => input.scale_softmax else
+        (flash.dscores (input.problem b)) := by
+    rw [ite_eq_left uncapped]
+    exact ite_eq_left (c := input.softcap = 0) uncapped
+  rw [value, ite_eq_left uncapped]
+
+theorem scoreGradient_eq (uncapped : input.softcap = 0) :
+    (input.flash.PdS b).2.2 h i j = scoreGradient input b h i j := by
+  have value : (input.flash.PdS b).2.2 h i j = (input.flash.PdS b).2.1 h i j *
+      (∑ d, input.dout b i h d * input.v b j (kvHead h) d - input.delta b h i) *
+      flash.dscores (input.problem b) h i j := rfl
+  rw [value, probability_eq, dscores_eq _ _ _ _ _ uncapped, scoreGradient]
+
+theorem scoreMagnitude_eq (uncapped : input.softcap = 0) :
+    (input.flash.PdSScale b).2.2 h i j = scoreMagnitude input b h i j := by
+  have value : (input.flash.PdSScale b).2.2 h i j = (input.flash.PdS b).2.1 h i j *
+      (∑ d, |input.dout b i h d| * |input.v b j (kvHead h) d| + |input.delta b h i|) *
+      |flash.dscores (input.problem b) h i j| := rfl
+  rw [value, probability_eq, dscores_eq _ _ _ _ _ uncapped, scoreMagnitude]
+
+theorem kvHead_queryHead (g : Fin Hk) (r : Fin G) : kvHead (queryHead g r) = g :=
+  congrArg Prod.fst (finProdFinEquiv.symm_apply_apply (g, r))
+
+/-- The query heads of a group are those that its key-value head serves. -/
+theorem overGroup_eq (g : Fin Hk) (term : Fin (Hk * G) → ℝ) :
+    ∑ r, term (queryHead g r) = overGroup g term := by
+  rw [overGroup, ← finProdFinEquiv.sum_comp, Fintype.sum_prod_type, Finset.sum_eq_single g]
+  · refine Finset.sum_congr rfl fun r _ => ?_
+    rw [ite_eq_left]
+    · rfl
+    · exact kvHead_queryHead g r
+  · intro other _ different
+    refine Finset.sum_eq_zero fun r _ => ite_eq_right ?_
+    rw [show kvHead (finProdFinEquiv (other, r)) = other from kvHead_queryHead other r]
+    exact different
+  · exact fun missing => absurd (Finset.mem_univ g) missing
+
+end
+
+theorem result_expected : ResultExpected := by
+  intro B Hk G D Lq Lk input b i j h g d uncapped
+  refine ⟨?_, ?_, ?_⟩
+  · exact Finset.sum_congr (s₁ := Finset.univ) rfl fun j _ =>
+      congrArg (· * input.k b j (kvHead h) d) (scoreGradient_eq input b h i j uncapped)
+  · rw [← overGroup_eq]
+    exact Finset.sum_congr (s₁ := Finset.univ) rfl fun r _ => Finset.sum_congr (s₁ := Finset.univ) rfl
+      fun i _ => congrArg (· * input.q b i (queryHead g r) d) (scoreGradient_eq input b _ i j uncapped)
+  · rw [← overGroup_eq]
+    exact Finset.sum_congr (s₁ := Finset.univ) rfl fun r _ => Finset.sum_congr (s₁ := Finset.univ) rfl
+      fun i _ => congrArg (· * input.dout b i (queryHead g r) d) (probability_eq input b _ i j)
+
+section
+
+variable {B Hk G D Lq Lk : ℕ} (input : Inputs ℝ B Hk G D Lq Lk) (b : Fin B)
+
+theorem dq_magnitude (uncapped : input.softcap = 0) (i : Fin Lq) (h : Fin (Hk * G)) (d : Fin D) :
+    input.scale.dq b i h d = ∑ j, scoreMagnitude input b h i j * |input.k b j (kvHead h) d| :=
+  Finset.sum_congr (s₁ := Finset.univ) rfl fun j _ =>
+    congrArg (· * |input.k b j (kvHead h) d|) (scoreMagnitude_eq input b h i j uncapped)
+
+theorem dk_magnitude (uncapped : input.softcap = 0) (j : Fin Lk) (g : Fin Hk) (d : Fin D) :
+    input.scale.dk b j g d =
+      overGroup g fun h => ∑ i, scoreMagnitude input b h i j * |input.q b i h d| := by
+  rw [← overGroup_eq]
+  exact Finset.sum_congr (s₁ := Finset.univ) rfl fun r _ => Finset.sum_congr (s₁ := Finset.univ) rfl
+    fun i _ => congrArg (· * |input.q b i (queryHead g r) d|) (scoreMagnitude_eq input b _ i j uncapped)
+
+theorem dv_magnitude (j : Fin Lk) (g : Fin Hk) (d : Fin D) :
+    input.scale.dv b j g d =
+      overGroup g fun h => ∑ i, probability input b h i j * |input.dout b i h d| := by
+  rw [← overGroup_eq]
+  exact Finset.sum_congr (s₁ := Finset.univ) rfl fun r _ => Finset.sum_congr (s₁ := Finset.univ) rfl
+    fun i _ => congrArg (· * |input.dout b i (queryHead g r) d|) (probability_eq input b _ i j)
+
+end
+
+/-! ### Input ranges -/
+
+theorem pre_expected : PreExpected := by
+  intro B Hk G D Lq Lk input
+  have stored : input.LseStored ↔ ∀ (b : Fin B) (h : Fin (Hk * G)) (i : Fin Lq), ∃ exact : ℝ,
+      attentionLogSum (Sees (input.problem b) i) (score (input.problem b) h i) = exact ∧
+      |input.softmax_lse b h i - exact| ≤ 0.02 + 0.0000013 * |exact| := by
+    refine forall_congr' fun b => forall_congr' fun h => forall_congr' fun i => exists_congr fun exact => ?_
+    have same (j) := visible_expected _ _ _ _ _ (input.problem b) h i j
+    have row := masked_row (input.problem b) (flash.visible (input.problem b)) _ h i same
+    refine and_congr (by rw [← row.logsumexp_eq]; rfl) ?_
+    norm_num
+  dsimp only [spec]
+  rw [stored]
+  norm_num [Numerics.sigmaRange]
+
+/-- Every key is seen, and every score is 4608. -/
+def largeInput : Inputs ℝ 1 2 1 128 128 128 where
+  q _ _ _ _ := 6
+  k _ _ _ _ := 6
+  v _ _ _ _ := 0
+  scale_softmax := 1
+  softcap := 0
+  alibi_slopes := none
+  window_size_left := -1
+  window_size_right := -1
+  dout _ _ _ _ := 6
+  softmax_lse _ _ _ := 0
+  delta _ _ _ := 0
+
+theorem large_probability (b h i j) : probability largeInput b h i j = Real.exp 4608 := by
+  have sees : Sees (largeInput.problem b) i j :=
+    ⟨fun wide => absurd wide (show ¬(0 : ℤ) ≤ -1 by decide),
+      fun wide => absurd wide (show ¬(0 : ℤ) ≤ -1 by decide)⟩
+  have value : score (largeInput.problem b) h i j = 4608 := by
+    have product : dotProduct (largeInput.problem b) h i j = ∑ _ : Fin 128, (6 : ℝ) * 6 := rfl
+    have capped : softcapped 0 (1 * dotProduct (largeInput.problem b) h i j) - 0 = 4608 := by
+      rw [product, softcapped, ite_eq_left rfl]
+      norm_num
+    exact capped
+  rw [probability, ite_eq_left sees, value]
+  exact congrArg Real.exp (sub_zero _)
+
+theorem lse_range_alone : LseRangeAlone := by
+  refine ⟨largeInput, ⟨fun _ _ _ _ _ => 0, ?_⟩, rfl, rfl, rfl, fun b j g d => ?_⟩
+  · refine (dq_dk_dv_pre_expected _ _ _ _ _ _ _ _ _ _).mpr ?_
+    simp only [SettingsInRange, accumScale, largeInput, Inputs.flash]
+    norm_num
+  · have value := (result_expected 1 2 1 128 128 128 largeInput b 0 j (queryHead g 0) g d rfl).2.2
+    have gradient : largeInput.gradients.dv b j g d = 128 * (Real.exp 4608 * 6) := by
+      refine value.trans ?_
+      rw [← overGroup_eq]
+      simp only [large_probability]
+      simp [largeInput]
+    rw [gradient]
+    have growth : (2 : ℝ) ^ 128 ≤ Real.exp 4608 := by
+      have two : (2 : ℝ) ≤ Real.exp 1 := by linarith [Real.add_one_le_exp (1 : ℝ)]
+      calc (2 : ℝ) ^ 128 ≤ Real.exp 1 ^ 128 := by gcongr
+        _ = Real.exp 128 := by rw [← Real.exp_nat_mul]; norm_num
+        _ ≤ Real.exp 4608 := Real.exp_le_exp.mpr (by norm_num)
+    have positive := Real.exp_pos (4608 : ℝ)
+    linarith
+
+/-! ### Launch and layout -/
+
+theorem launch_expected : LaunchExpected := by
+  intro B Hk G D Lq Lk
+  refine ⟨_, rfl, rfl, fun env input => ?_⟩
+  expand_launch
+  simp only [AttnFwd.rowPlace, AttnFwd.SmallStorage]
+  read_conditions
+  try compare_conditions
+
+def sampleEnv : SourceEnv where
+  value name := ((AttnFwd.constants vars ++ [("stride_qb", 32768), ("stride_qh", 16384),
+    ("stride_qm", 128), ("stride_kb", 32768), ("stride_kh", 16384), ("stride_kn", 128),
+    ("stride_vb", 32768), ("stride_vh", 16384), ("stride_vn", 128), ("stride_dqb", 32768),
+    ("stride_dqh", 16384), ("stride_dqm", 128), ("stride_dkb", 32768), ("stride_dkh", 16384),
+    ("stride_dkn", 128), ("stride_dvb", 32768), ("stride_dvh", 16384), ("stride_dvn", 128),
+    ("stride_dob", 32768), ("stride_doh", 16384), ("stride_dom", 128), ("stride_lse_b", 256),
+    ("stride_lse_h", 128), ("stride_delta_b", 256), ("stride_delta_h", 128), ("max_seqlen_q", 128),
+    ("max_seqlen_k", 128), ("gridDim.x", 2), ("gridDim.y", 2), ("gridDim.z", 1)]).lookup name).getD 0
+  array _ _ := 0
+
+def sampleInput : Inputs ℝ 1 2 1 128 128 128 where
+  toBatchAttn := AttnFwd.sampleInput
+  dout _ _ _ _ := 0
+  softmax_lse _ _ _ := Real.log 128
+  delta _ _ _ := 0
+
+theorem launch_exists : LaunchExists := by
+  obtain ⟨layout, given, -, launches⟩ := launch_expected 1 2 1 128 128 128
+  refine ⟨layout, sampleEnv, sampleInput, given, (launches _ _).mpr ?_, (pre_expected _ _ _ _ _ _ _).mpr ?_,
+    by decide, by decide⟩
+  · dsimp only [sampleInput, AttnFwd.sampleInput]
+    simp only [Shared.Flag, GridIs, Unused, tileCount, AttnFwd.rowPlace, AttnFwd.SmallStorage]
+    decide +kernel
+  · refine ⟨?_, ?_, ?_, ?_, ?_, ?_, fun b h i => ⟨Real.log 128, AttnFwd.sample_logSum b h i, ?_⟩, ?_, ?_⟩ <;>
+      norm_num [sampleInput, AttnFwd.sampleInput]
+    positivity
+
+theorem layout_expected : LayoutExpected := by
+  intro B Hk G D Lq Lk
+  refine ⟨_, rfl, rfl, ?_⟩
+  intro env input b i j h g d
+  refine ⟨by passes_at 6, by derives_at 7; rfl, by reads_at 0; rfl, by reads_at 1; rfl, by reads_at 2; rfl,
+    by reads_at 3; rfl, by reads_at 4; rfl, by reads_at 5; rfl, fun uncapped => ⟨?_, ?_, ?_⟩⟩
+  · writes_at 0 scaled by dq_magnitude input b uncapped i h d; rfl
+  · writes_at 1 scaled by dk_magnitude input b uncapped j g d; rfl
+  · writes_at 2 scaled by dv_magnitude input b j g d; rfl
+
+end AMDGPU.AITER.BwdNoncausal
+
+end

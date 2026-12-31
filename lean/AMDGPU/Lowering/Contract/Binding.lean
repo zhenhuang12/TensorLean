@@ -45,12 +45,21 @@ theorem read_var_expected : ReadVarExpected := by
   rw [step, read_type_expected 8 json type written]
   rfl
 
-theorem read_var_rejects : ReadVarRejects := ⟨rfl, rfl, rfl, rfl, rfl⟩
+theorem read_var_rejects : ReadVarRejects := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-theorem captured_binding_expected : CapturedBindingExpected :=
-  ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+theorem captured_binding_expected : CapturedBindingExpected := by
+  intro target
+  cases target <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
 
-theorem captured_binding_rejects : CapturedBindingRejects := ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+theorem captured_binding_rejects : CapturedBindingRejects := by
+  intro target
+  cases target <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem tensor_map_named : TensorMapNamed := by
+  intro args name map
+  change Except.error (name ++ ": " ++ _) = _
+  rw [String.append_assoc]
+  rfl
 
 theorem kernel_entry_expected : KernelEntryExpected := ⟨rfl, rfl, rfl, rfl⟩
 

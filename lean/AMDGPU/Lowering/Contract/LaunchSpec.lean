@@ -1,29 +1,86 @@
+import AMDGPU.Lowering.Contract.BindingSpec
+import AMDGPU.Lowering.Descriptor
 import AMDGPU.Lowering.Lower
+import AMDGPU.Semantics.MachineRun
 
 /-!
-Expected machine state at launch, written from LLVM's "Initial Kernel Execution State" without
-importing proofs. The two descriptors are the captured gfx950 `_bwd_preprocess` (`9367e91f…`:
-kernarg pointer, 14 preloaded words, three workgroup ids) and one that enables every register.
+Expected machine state at launch, written from LLVM's "Initial Kernel Execution State", "Kernel
+Descriptor" and "Preloaded Kernel Arguments" without importing proofs. `captured…` is the official
+`_bwd_preprocess` of each target, gfx950's `9367e91f…` and gfx942's `bcc995a5…`, transcribed from
+`readelf`, the bytes of `_bwd_preprocess.kd` and the metadata note.
 -/
 
 namespace AMDGPU.Lowering.Contract
 
-/-- `.amdhsa_*` of the captured kernel. -/
+/-! ### The captured kernels -/
+
+/-- The kernel descriptor's words. The targets differ in `COMPUTE_PGM_RSRC3`. -/
+def capturedDescriptor : Target → List ℕ
+  | .gfx950 =>
+    [0x0, 0x0, 0x50, 0x0, 0x1100, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x8, 0xaf0315, 0x3a0, 0xe0008, 0x0]
+  | .gfx942 =>
+    [0x0, 0x0, 0x50, 0x0, 0x1100, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x7, 0xaf0315, 0x3a0, 0xe0008, 0x0]
+
+/-- A descriptor's 64 bytes as one little-endian number. -/
+def descriptorBits (words : List ℕ) : ℕ := words.foldr (fun word rest => word + 2 ^ 32 * rest) 0
+
+/-- The ELF flags, wave size, addresses, sizes and arguments. -/
+def capturedObject : Target → Launch.Descriptor
+  | .gfx950 =>
+    { flags := 0x54f, wave := 64, address := 0x700, entryOffset := 0x1100, entryPC := 0x1800
+      codeBytes := 1128, kernargBytes := 80, bits := descriptorBits (capturedDescriptor .gfx950), args := capturedArgs .gfx950 }
+  | .gfx942 =>
+    { flags := 0x54c, wave := 64, address := 0x700, entryOffset := 0x1100, entryPC := 0x1800
+      codeBytes := 1076, kernargBytes := 80, bits := descriptorBits (capturedDescriptor .gfx942), args := capturedArgs .gfx942 }
+
+/-- Each code object is accepted for its own target and for no other. -/
+def CapturedObjectExpected : Prop :=
+  ∀ target other, Launch.check target (capturedObject other) = decide (target = other)
+
+/-- Two user SGPRs hold the kernarg pointer and 14 hold preloaded words. The metadata gives a
+kernarg segment of 80 bytes aligned to 8, and Triton launches the kernel with 256 bytes of LDS. -/
 def capturedAbi : Abi where
   userSgprCount := 16
   preloadLength := 14
   kernargBytes := 80
+  kernargAlign := 8
+  ldsBytes := 256
 
-/-- The kernarg address is in `s[0:1]`, the first 56 bytes of arguments are in `s2` to `s15`, the
-workgroup id is in `s16` to `s18`, and execution starts after the 256-byte compatibility code. -/
+def CapturedDescriptorExpected : Prop :=
+  ∀ target, Abi.ofDescriptor (capturedDescriptor target) 8 256 = .ok capturedAbi
+
+/-- A descriptor is refused when one word asks for something else: a private segment, a reserved
+word, split threadgroups, another rounding or denormal mode, a queue pointer, a wrong count of user
+SGPRs, a missing workgroup id or a second work-item id. So is a packet with too little LDS. -/
+def DescriptorRejects : Prop :=
+  ∀ target,
+    let rejects (index word : ℕ) : Prop :=
+      (Abi.ofDescriptor ((capturedDescriptor target).set index word) 8 256).toOption = none
+    rejects 1 0x10 ∧ rejects 3 0x1 ∧ rejects 11 0x10008 ∧ rejects 12 0xaf1315 ∧
+    rejects 12 0xae0315 ∧ rejects 14 0xe000c ∧ rejects 13 0x39e ∧ rejects 13 0x3a1 ∧
+    rejects 13 0x320 ∧ rejects 13 0xba0 ∧ rejects 0 0x101 ∧
+    (Abi.ofDescriptor ((capturedDescriptor target).take 15) 8 256).toOption = none
+
+/-- The kernarg address is in `s[0:1]` and the workgroup id in `s16` to `s18`. Preloading firmware
+puts the first 56 bytes of arguments in `s2` to `s15` and starts after the 256 bytes of code that
+load them. With workgroups of 512, lane `l` of wave `i` is work-item `64 i + l` and all lanes run. -/
 def CapturedRegistersExpected : Prop :=
-  ∀ (L : Dispatch) (entry index : ℕ) (group : L.Group) (wave : Wave), L.Legal capturedAbi →
-    L.WaveStarts capturedAbi entry group index wave →
+  ∀ (firmware : Firmware) (L : Dispatch) (entry index : ℕ) (group : L.Group) (wave : Wave),
+    L.Legal capturedAbi → L.WaveStarts capturedAbi firmware entry group index wave →
     (wave.regs.pair 0).toNat = L.kernargBase ∧
-    (∀ k < 14, wave.regs.sgpr (2 + k) = L.kernarg.read (4 * k)) ∧
+    (firmware = .preloading → ∀ k < 14, wave.regs.sgpr (2 + k) = L.kernarg.read (4 * k)) ∧
     (wave.regs.sgpr 16).toNat = group.1 ∧ (wave.regs.sgpr 17).toNat = group.2.1 ∧
     (wave.regs.sgpr 18).toNat = group.2.2 ∧
-    wave.pc = entry + 64 ∧ wave.status = .running ∧ wave.outstanding = []
+    wave.pc = entry + (match firmware with | .plain => 0 | .preloading => 64) ∧
+    wave.status = .running ∧ wave.outstanding = [] ∧
+    (L.groupSize = ⟨512, 1, 1⟩ → index < 8 → wave.regs.pair execReg = BitVec.allOnes 64 ∧
+      ∀ lane : Fin 64, ((wave.regs.vgpr 0)[lane]).toNat = 64 * index + lane)
+
+/-- Without preloading the reserved registers may hold anything, so a kernel cannot rely on them. -/
+def PlainRegistersFree : Prop :=
+  ∀ (L : Dispatch) (entry : ℕ) (memory : Memory) (left : ℕ → Word), L.Legal capturedAbi →
+    ∃ start : Machine L.Group L.waves, L.Starts capturedAbi .plain entry memory start ∧
+      ∀ group index, ∀ k < 14, (start.wave group index).regs.sgpr (2 + k) = left k
 
 /-- Every optional register, in the ABI's order. -/
 def fullAbi (privateSize : Word) : Abi where
@@ -37,11 +94,12 @@ def fullAbi (privateSize : Word) : Abi where
   groupIdY := false
   workItemId := 2
   kernargBytes := 16
+  kernargAlign := 8
 
 /-- A disabled register takes no SGPR, so later ones move down. -/
 def FullRegistersExpected : Prop :=
   ∀ (L : Dispatch) (privateSize : Word) (entry index : ℕ) (group : L.Group) (wave : Wave),
-    L.Legal (fullAbi privateSize) → L.WaveStarts (fullAbi privateSize) entry group index wave →
+    L.Legal (fullAbi privateSize) → L.WaveStarts (fullAbi privateSize) .preloading entry group index wave →
     wave.regs.pair 0 = L.dispatchPtr ∧ wave.regs.pair 2 = L.queuePtr ∧
     (wave.regs.pair 4).toNat = L.kernargBase ∧ wave.regs.pair 6 = L.dispatchId ∧
     wave.regs.sgpr 8 = privateSize ∧ wave.regs.sgpr 9 = L.kernarg.read 8 ∧
@@ -49,8 +107,9 @@ def FullRegistersExpected : Prop :=
 
 /-- Without preloading, execution starts at the entry symbol. -/
 def EntryExpected : Prop :=
-  ∀ (abi : Abi) (entry : ℕ), (abi.preloadLength = 0 → abi.firstPc entry = entry) ∧
-    (0 < abi.preloadLength → 4 * abi.firstPc entry = 4 * entry + 256)
+  ∀ (abi : Abi) (entry : ℕ), abi.firstPc entry .plain = entry ∧
+    (abi.preloadLength = 0 → abi.firstPc entry .preloading = entry) ∧
+    (0 < abi.preloadLength → 4 * abi.firstPc entry .preloading = 4 * entry + 256)
 
 /-- Each work-item of a workgroup is in exactly one active lane, and an active lane is a work-item. -/
 def WorkItemsExpected : Prop :=
@@ -90,15 +149,24 @@ def HiddenArgsExpected : Prop :=
     ((.groupSize axis, offset) ∈ abi.hidden → L.kernargNat offset 2 = L.groupSize.along axis) ∧
     ((.remainder axis, offset) ∈ abi.hidden → L.kernargNat offset 2 = 0)
 
-/-- Every legal dispatch has a launch state, whatever memory holds. -/
+/-- Every legal dispatch has a launch state on either firmware, whatever memory holds. -/
 def StartsExists : Prop :=
-  ∀ (abi : Abi) (L : Dispatch) (entry : ℕ) (memory : Memory), L.Legal abi →
-    ∃ start, L.Starts abi entry memory start
+  ∀ (abi : Abi) (firmware : Firmware) (L : Dispatch) (entry : ℕ) (memory : Memory), L.Legal abi →
+    ∃ start : Machine L.Group L.waves, L.Starts abi firmware entry memory start
 
-/-- The dispatch the capture ran is legal: 128 rows and 2 heads, 512 work-items a group. -/
+/-- At launch nothing is outstanding, no wave waits, no cache holds an earlier value, and each
+workgroup has as many waves as its work-items fill, the last possibly in part. -/
+def StartsFresh : Prop :=
+  ∀ (abi : Abi) (firmware : Firmware) (L : Dispatch) (entry : ℕ) (memory : Memory) (waves : ℕ)
+    (start : Machine L.Group waves), L.Starts abi firmware entry memory start →
+    start.Launched ∧ start.global = memory ∧ waves = (L.groupSize.size + 63) / 64
+
+/-- The dispatch the capture ran, 128 rows and 2 heads, is legal exactly when its kernarg segment has
+the alignment of the metadata. A segment aligned to 8 bytes and not to 16 is legal. -/
 def CapturedDispatchLegal : Prop :=
-  ∀ (kernarg : Memory) (base : ℕ), base % 16 = 0 → base < 2 ^ 48 →
-    Dispatch.Legal { groups := ⟨8, 1, 2⟩, groupSize := ⟨512, 1, 1⟩, kernargBase := base, kernarg }
-      capturedAbi
+  ∀ (kernarg : Memory) (base : ℕ), base < 2 ^ 48 →
+    (Dispatch.Legal
+      { groups := ⟨2, 1, 2⟩, groupSize := ⟨512, 1, 1⟩, kernargBase := base, kernarg } capturedAbi ↔
+      base % 8 = 0)
 
 end AMDGPU.Lowering.Contract

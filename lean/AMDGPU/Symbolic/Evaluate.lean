@@ -26,6 +26,8 @@ deriving instance ToExpr for MatrixForm
 deriving instance ToExpr for FOp1
 deriving instance ToExpr for SOp2
 deriving instance ToExpr for SOp64
+deriving instance ToExpr for SOp1
+deriving instance ToExpr for SaveOp
 deriving instance ToExpr for SCmp
 deriving instance ToExpr for FOp2
 deriving instance ToExpr for FOp3
@@ -44,6 +46,11 @@ deriving instance ToExpr for VOp2
 deriving instance ToExpr for VOp3
 deriving instance ToExpr for PkOp2
 deriving instance ToExpr for Dpp
+deriving instance ToExpr for SignSrc
+deriving instance ToExpr for Select
+deriving instance ToExpr for SubSrc
+deriving instance ToExpr for FlushOp
+deriving instance ToExpr for FlushPk
 
 instance {α β : Type} [ToExpr α] [ToExpr β] : ToExpr (α ⊕ β) where
   toTypeExpr := mkApp2 (mkConst ``Sum [Level.zero, Level.zero]) (toTypeExpr α) (toTypeExpr β)

@@ -582,7 +582,11 @@ theorem Op.exact_of_not_rounds {env : Env} {op : Op} (exact : op.rounds = false)
     split
     · exact agree a (by simp) _
     · rfl
-  · rename_i select a; exact agree a (by simp) _
+  · rename_i select a
+    simp only [Op.eval, List.map_cons, List.map_nil]
+    split
+    · exact agree a (by simp) _
+    · rfl
   · rename_i low high a; exact agree a (by simp) _
   · rename_i k a; exact agree a (by simp) _
   · rename_i a; exact agree a (by simp) _
