@@ -67,13 +67,23 @@ abbrev sm100Result (env : SourceEnv) (sizes : List ℤ) (tolerance : Option Tole
 def sm100Tolerance (accumulate : Bool) : Tolerance :=
   .scaled (if accumulate then 345 / 1000000 else 88 / 1000) (1 / 2 ^ 126)
 
+/-- The tensors, arguments and conditions of the layout of each kind, the same whether `D` is added to or
+stored. -/
+def sm100Bf16Inputs : GemmType → ℕ
+  | .normal => 15
+  | .mGroupedContiguous => 17
+  | .mGroupedMasked => 17
+  | .kGroupedContiguous => 16
+  | .batched => 15
+
 /-- The kinds of GEMM with a layout, their places and the epilogue's argument. -/
 def Sm100Bf16LayoutExpected : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [IsStrictOrderedRing 𝕜] [FloorRing 𝕜] (t : GemmType)
     (M N K G : ℕ) (Ks : Fin G → ℕ) (accumulate : Bool),
     let spec := sm100_bf16_gemm.sm100_bf16_gemm_impl_spec (𝕜 := 𝕜) t M N K G Ks accumulate
     (spec.Layout.isSome ↔ accumulate = true → t = .normal ∨ t = .kGroupedContiguous ∨ t = .batched) ∧
-    ∀ layout, spec.Layout = some layout → ∀ (env : SourceEnv) (d) (input),
+    ∀ layout, spec.Layout = some layout → layout.inputs.length = sm100Bf16Inputs t ∧
+      ∀ (env : SourceEnv) (d) (input),
       let after := spec.f_machine d input
       GemmArguments layout env d input t.code M N K G ∧
       Passes layout d input "kWithAccumulation" accumulate ∧
@@ -168,7 +178,7 @@ def PsumLayoutExpected : Prop :=
       sm100Result env (resultSizes true t M N G) tolerance
     let byRows := sm100_bf16_gemm.sm100_bf16_gemm_mgrouped_psum_spec (𝕜 := 𝕜) M N K G
     let byColumns := sm100_bf16_gemm.sm100_bf16_gemm_kgrouped_psum_spec (𝕜 := 𝕜) M N K G accumulate
-    (∃ layout, byRows.Layout = some layout ∧ ∀ (env : SourceEnv) (d) (input) (g : Fin G) (m : Fin M)
+    (∃ layout, byRows.Layout = some layout ∧ layout.inputs.length = 18 ∧ ∀ (env : SourceEnv) (d) (input) (g : Fin G) (m : Fin M)
         (n : Fin N) (k : Fin K),
       let after := byRows.f_machine d input
       GemmArguments layout env d input 5 M N K G ∧ Passes layout d input "kWithAccumulation" false ∧
@@ -186,7 +196,7 @@ def PsumLayoutExpected : Prop :=
         (fun g m n => resultPlace env true "tensor_map_cd" .mGroupedContiguous M g m n)
         (result env .mGroupedContiguous none) (result env .mGroupedContiguous (some (.calcDiff 1e-5))) d
         after none) ∧
-    ∃ layout, byColumns.Layout = some layout ∧ ∀ (env : SourceEnv) (d) (input) (g : Fin G) (m : Fin M)
+    ∃ layout, byColumns.Layout = some layout ∧ layout.inputs.length = 17 ∧ ∀ (env : SourceEnv) (d) (input) (g : Fin G) (m : Fin M)
         (n : Fin N) (k : Fin K),
       let after := byColumns.f_machine d input
       GemmArguments layout env d input 6 M N K G ∧
@@ -288,6 +298,15 @@ def AlphaUnbound {State In Out : Type} (layout : Spec.Layout State In Out) : Pro
   ∀ view ∈ layout.inputs,
     entryAt? view.shape view.var [] ≠ some (.var "epilogue_operator.alpha")
 
+/-- The tensors, arguments and conditions of the layout of each kind, the same whether `D` is added to or
+stored. -/
+def sm100Fp8Inputs : GemmType → ℕ
+  | .normal => 18
+  | .mGroupedContiguous => 20
+  | .mGroupedMasked => 20
+  | .kGroupedContiguous => 19
+  | .batched => 18
+
 /-- The rows of scale words are contiguous. The groups of a masked or batched GEMM, and those of `b` in
 a contiguous m-grouped one, follow each other along `K`. The layout names the epilogue but leaves its
 multiplier without an argument. -/
@@ -297,7 +316,8 @@ def Sm100Fp8LayoutExpected : Prop :=
     let spec := sm100_fp8_fp4_gemm_1d1d.sm100_fp8_fp4_gemm_1d1d_impl_spec (𝕜 := 𝕜) t M N K G Ks GA GB KA
       accumulate
     (spec.Layout.isSome ↔ accumulate = true → t = .normal ∨ t = .kGroupedContiguous ∨ t = .batched) ∧
-    ∀ layout, spec.Layout = some layout → ∀ (env : SourceEnv) (d) (input),
+    ∀ layout, spec.Layout = some layout → layout.inputs.length = sm100Fp8Inputs t ∧
+      ∀ (env : SourceEnv) (d) (input),
       let after := spec.f_machine d input
       let words (size : String) : ℤ := (K + 4 * env.value size - 1).tdiv (4 * env.value size)
       GemmArguments layout env d input t.code M N K G ∧

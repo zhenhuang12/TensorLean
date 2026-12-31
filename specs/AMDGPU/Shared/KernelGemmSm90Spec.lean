@@ -57,6 +57,14 @@ def Sm90Bf16LaunchExpected : Prop :=
 def gemmTolerance (accumulate : Bool) : Tolerance :=
   .scaled (if accumulate then 345 / 1000000 else 88 / 1000) (1 / 2 ^ 126)
 
+/-- The tensors, arguments and conditions of the layout of each kind. A batched GEMM has no layout. -/
+def sm90Bf16Inputs : GemmType → ℕ
+  | .normal => 12
+  | .mGroupedContiguous => 14
+  | .mGroupedMasked => 14
+  | .kGroupedContiguous => 15
+  | .batched => 0
+
 /-- The kinds of GEMM with a layout, and their places. -/
 def Sm90Bf16LayoutExpected : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (t : GemmType) (M N K G : ℕ) (Ks : Fin G → ℕ)
@@ -64,7 +72,8 @@ def Sm90Bf16LayoutExpected : Prop :=
     let spec := sm90_bf16_gemm.sm90_bf16_gemm_impl_spec (𝕜 := 𝕜) t M N K G Ks accumulate
     (spec.Layout.isSome ↔ t = .normal ∨ t = .kGroupedContiguous ∨
       accumulate = false ∧ (t = .mGroupedContiguous ∨ t = .mGroupedMasked)) ∧
-    ∀ layout, spec.Layout = some layout → ∀ (env : SourceEnv) (d) (input),
+    ∀ layout, spec.Layout = some layout → layout.inputs.length = sm90Bf16Inputs t ∧
+      ∀ (env : SourceEnv) (d) (input),
       let after := spec.f_machine d input
       GemmArguments layout env d input t.code M N K G ∧
       Passes layout d input "kWithAccumulation" accumulate ∧
@@ -135,13 +144,23 @@ def scaleStorage (env : SourceEnv) (box : String) (rows blocks : ℤ) : Storage 
   swizzle := some 0
   extent := some [Shared.roundUp rows 4, blocks]
 
+/-- The tensors, arguments and conditions of the layout of each kind. The m-grouped and batched GEMMs have
+no layout. -/
+def sm90Fp81d1dInputs : GemmType → ℕ
+  | .normal => 13
+  | .mGroupedContiguous => 0
+  | .mGroupedMasked => 0
+  | .kGroupedContiguous => 14
+  | .batched => 0
+
 /-- The codes of a normal GEMM are read through maps, those of a k-grouped one from memory, each group
 a row-major block after the groups before it. The scales have their rows contiguous. -/
 def Sm90Fp81d1dLayoutExpected : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (t : GemmType) (M N K G : ℕ) (Ks : Fin G → ℕ),
     let spec := sm90_fp8_gemm_1d1d.sm90_fp8_gemm_1d1d_impl_spec (𝕜 := 𝕜) t M N K G Ks
     (spec.Layout.isSome ↔ t = .normal ∨ t = .kGroupedContiguous) ∧
-    ∀ layout, spec.Layout = some layout → ∀ (env : SourceEnv) (d) (input),
+    ∀ layout, spec.Layout = some layout → layout.inputs.length = sm90Fp81d1dInputs t ∧
+      ∀ (env : SourceEnv) (d) (input),
       let after := spec.f_machine d input
       GemmArguments layout env d input t.code M N K G ∧
       (match t, input.codes with
@@ -203,13 +222,22 @@ def Sm90Fp81d2dLaunchExpected : Prop :=
       KindArguments env t input.codes ∧ env.value "kGemmType" = t.code ∧ SizesAre env M N K G ∧
       Sm90Blocks env ∧ (t = .normal ∨ t = .batched → SizesPositive env)
 
+/-- The tensors, arguments and conditions of the layout of each kind. A k-grouped GEMM has no layout. -/
+def sm90Fp81d2dInputs : GemmType → ℕ
+  | .normal => 13
+  | .mGroupedContiguous => 14
+  | .mGroupedMasked => 14
+  | .kGroupedContiguous => 0
+  | .batched => 13
+
 /-- The scales of `a` have their rows contiguous, the groups one after another along `K`. Those of `b`
 are a matrix of blocks for each group, row-major unless `kMajorSFB`. -/
 def Sm90Fp81d2dLayoutExpected : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (t : GemmType) (M N K G : ℕ),
     let spec := sm90_fp8_gemm_1d2d.sm90_fp8_gemm_1d2d_impl_spec (𝕜 := 𝕜) t M N K G
     (spec.Layout.isSome ↔ t ≠ .kGroupedContiguous) ∧
-    ∀ layout, spec.Layout = some layout → ∀ (env : SourceEnv) (d) (input),
+    ∀ layout, spec.Layout = some layout → layout.inputs.length = sm90Fp81d2dInputs t ∧
+      ∀ (env : SourceEnv) (d) (input),
       let after := spec.f_machine d input
       let blocks (size : ℕ) : ℤ := (size + env.value "BLOCK_K" - 1).tdiv (env.value "BLOCK_K")
       let map (tolerance : Option Tolerance) := mapStorage (env.value "kSwizzleDMode")

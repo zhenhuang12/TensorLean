@@ -311,7 +311,7 @@ by `stride_logits`, read and written in place. -/
 def LogitsLayoutExpected : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (Sq H D Skv L : ℕ),
     let spec := sm90_fp8_mqa_logits_spec (𝕜 := 𝕜) Sq H D Skv L
-    ∃ layout, spec.Layout = some layout ∧ layout.outputs.length = 1 ∧
+    ∃ layout, spec.Layout = some layout ∧ layout.inputs.length = 17 ∧ layout.outputs.length = 1 ∧
       ∀ (env : SourceEnv) (logits) (input) (i : Fin Sq) (h : Fin H) (d : Fin D) (j : Fin Skv) (c : Fin L),
         let outcome : Outcome _ _ _ := ⟨logits, input, spec.f_machine logits input, ()⟩
         let place : ℤ := i * env.value "stride_logits" + c
@@ -348,7 +348,7 @@ of one token, or of two where the kernel takes them together. -/
 def PagedLogitsLayoutExpected : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (B Nn H D NP BS MB L S SPLIT : ℕ),
     let spec := sm90_fp8_paged_mqa_logits_spec (𝕜 := 𝕜) B Nn H D NP BS MB L S SPLIT
-    ∃ layout, spec.Layout = some layout ∧ layout.outputs.length = 1 ∧
+    ∃ layout, spec.Layout = some layout ∧ layout.inputs.length = 18 ∧ layout.outputs.length = 1 ∧
       ∀ (env : SourceEnv) (logits) (input) (b : Fin B) (t : Fin Nn) (h : Fin H) (d : Fin D)
         (page : Fin NP) (j : Fin BS) (slot : Fin MB) (worker : Fin (S + 1)) (part : Fin 2) (p : Fin L),
         let outcome : Outcome _ _ _ := ⟨logits, input, spec.f_machine logits input, ()⟩
@@ -392,7 +392,7 @@ tolerance: the logits are exact. -/
 def Sm100LogitsLayoutExpected : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (Sq H D Skv L S NQB R SPLIT BQ : ℕ),
     let spec := sm100_mqa_logits_spec (𝕜 := 𝕜) Sq H D Skv L S NQB R SPLIT BQ
-    ∃ layout, spec.Layout = some layout ∧ layout.outputs.length = 1 ∧
+    ∃ layout, spec.Layout = some layout ∧ layout.inputs.length = 26 ∧ layout.outputs.length = 1 ∧
       ∀ (env : SourceEnv) (logits) (input) (i : Fin Sq) (h : Fin H) (d : Fin D) (j : Fin Skv)
         (worker : Fin S) (part : Fin 2) (block : Fin NQB) (r : Fin R) (c : Fin L),
         let outcome : Outcome _ _ _ := ⟨logits, input, spec.f_machine logits input, ()⟩
@@ -433,7 +433,7 @@ def Sm100LogitsLayoutExpected : Prop :=
 def Sm100PagedLogitsLayoutExpected : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (Sq H D NP BS MB L S SPLIT : ℕ),
     let spec := sm100_paged_mqa_logits_spec (𝕜 := 𝕜) Sq H D NP BS MB L S SPLIT
-    ∃ layout, spec.Layout = some layout ∧ layout.outputs.length = 1 ∧
+    ∃ layout, spec.Layout = some layout ∧ layout.inputs.length = 20 ∧ layout.outputs.length = 1 ∧
       ∀ (env : SourceEnv) (logits) (input) (t : Fin Sq) (n : Fin 1) (h : Fin H) (d : Fin D)
         (page : Fin NP) (j : Fin BS) (slot : Fin MB) (worker : Fin (S + 1)) (part : Fin 2) (p : Fin L),
         let outcome : Outcome _ _ _ := ⟨logits, input, spec.f_machine logits input, ()⟩

@@ -43,7 +43,9 @@ theorem sm90_bf16_layout_expected : Sm90Bf16LayoutExpected := by
   intro 𝕜 _ _ t M N K G Ks accumulate
   constructor
   · cases t <;> cases accumulate <;> simp [sm90_bf16_gemm.sm90_bf16_gemm_impl_spec]
-  · intro layout found env d input after
+  · intro layout found
+    refine ⟨by cases t <;> cases accumulate <;> cases found <;> rfl, ?_⟩
+    intro env d input after
     have old := fun g m n => magnitude_eq true true 1 t input d g m n
     have new := fun g m n => magnitude_eq false true 1 t input d g m n
     simp only [one_mul, zero_add, ite_true, Bool.false_eq_true, ite_false] at old new
@@ -127,7 +129,9 @@ theorem sm90_fp8_1d1d_layout_expected : Sm90Fp81d1dLayoutExpected := by
   intro 𝕜 _ _ t M N K G Ks
   constructor
   · cases t <;> simp [sm90_fp8_gemm_1d1d.sm90_fp8_gemm_1d1d_impl_spec]
-  · intro layout found env d input after
+  · intro layout found
+    refine ⟨by cases t <;> cases found <;> rfl, ?_⟩
+    intro env d input after
     have old := fun g m n => magnitude_eq true false 1 t (input.dequant t) d g m n (Or.inl rfl)
     simp only [one_mul, ite_true] at old
     cases t with
@@ -178,7 +182,9 @@ theorem sm90_fp8_1d2d_layout_expected : Sm90Fp81d2dLayoutExpected := by
   intro 𝕜 _ _ t M N K G
   constructor
   · cases t <;> simp [sm90_fp8_gemm_1d2d.sm90_fp8_gemm_1d2d_impl_spec]
-  · intro layout found env d input
+  · intro layout found
+    refine ⟨by cases t <;> cases found <;> rfl, ?_⟩
+    intro env d input
     dsimp only
     have new := fun g m n => magnitude_eq false false 1 t (input.dequant t) d g m n (Or.inl rfl)
     simp only [one_mul, zero_add, Bool.false_eq_true, ite_false] at new
