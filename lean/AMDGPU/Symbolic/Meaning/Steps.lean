@@ -163,7 +163,7 @@ structure DestIs (env : Env) (G : Graph) (dest : Dest) (op : Pending) : Prop whe
   sregs : op.sregs = if dest.vector then [] else dest.registers
   scalar : op.cache = .scalar ↔ dest.vector = false
   lds : match dest.lds with
-    | .none => op.space = .global
+    | .none => op.usesLds = false
     | .known known => (∀ id ∈ known.ids, id < G.size) ∧ known.denote env G = op
     | .forgotten => True
 

@@ -2006,6 +2006,15 @@ def captured_cases():
                "scratch_store_dword off, v41, off offset:112; scratch_load_dword v54, off, off offset:112; "
                "scratch_store_dwordx2 off, v[42:43], off offset:112; scratch_load_dwordx2 v[52:53], off, off offset:112"
                f"{WAIT}", outputs=7)  # fmt: skip
+    # Loads whose destinations earlier loads have yet to write. The later values must remain.
+    overwrite = ["scratch_load_dwordx4 v[48:51], off, off offset:112", "scratch_load_dwordx2 v[50:51], off, off offset:8",
+                 "scratch_load_dword v50, off, off offset:64"]  # fmt: skip
+    yield Case("scratch_overwrite", f"{stores}{WAIT}; {'; '.join(overwrite)}{WAIT}", outputs=4)
+    yield Case("scratch_overwrite_lanes", f"{stores}{WAIT}; {overwrite[0]}; s_mov_b64 exec, 0x33333333; {overwrite[1]}; "
+               f"s_mov_b64 exec, 0x55555555; {overwrite[2]}; s_mov_b64 exec, -1{WAIT}", outputs=4)  # fmt: skip
+    repeated = "; ".join(f"scratch_load_dwordx4 v[48:51], off, off offset:{4 * k}" for k in range(28, -1, -1))
+    yield Case("scratch_overwrite_run", f"{stores}; {repeated}; scratch_load_dwordx4 v[48:51], off, off offset:20{WAIT}",
+               outputs=4)  # fmt: skip
 
     lane = {"inputs": "lane"}
     yield Case("ds_read2_b32", f"ds_write2_b64 v42, v[44:45], v[46:47] offset0:1 offset1:70{WAIT}; "

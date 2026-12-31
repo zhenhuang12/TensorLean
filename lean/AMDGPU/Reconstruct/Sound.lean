@@ -18,30 +18,29 @@ theorem Inv.no_fault [Fintype Group] (V : P.ValidWith C program access start pat
   have move := V.moves g i _ (running_lt V w running)
   have status := w.status
   rw [running] at status
-  have sub := subset_outstanding w.vm w.lgkm.sub
   have quiet : ∀ {instr : Instr},
-      (∀ op ∈ (path.point g i (n g i)).vm ++ (path.point g i (n g i)).lgkm,
-        op.hazard instr = false) →
-      ¬∃ op ∈ (m.wave g i).outstanding, op.hazard instr = true := by
-    rintro instr clear ⟨op, member, hazard⟩
-    rw [clear op (sub.subset member)] at hazard
-    cases hazard
+      (path.point g i (n g i)).Quiet instr → ¬(m.wave g i).Blocked instr := by
+    rintro instr quiet (⟨op, member, hazard⟩ | ⟨op, member, hazard⟩)
+    · rw [quiet.vm op (w.vm.subset member)] at hazard
+      cases hazard
+    · rw [quiet.lgkm op (w.lgkm.sub.subset member)] at hazard
+      cases hazard
   have fetched : ∀ {instr size}, program (path.point g i (n g i)).pc = some (instr, size) →
       program (m.wave g i).pc = some (instr, size) := by
     intro _ _ h; rw [status.1]; exact h
   generalize path.point g i (n g i + 1) = y at move
   cases move with
   | regs _ fetch clear effect | wait _ fetch clear effect | exit _ fetch clear effect =>
-    simp only [fetched fetch, w.effect_eq running clear, effect, or_false] at fault
-    exact quiet clear fault
-  | memory _ fetch clear effect holds =>
-    simp only [fetched fetch, w.effect_eq running clear, effect] at fault
-    exact fault.elim (quiet clear) (· holds.allowed)
+    simp only [fetched fetch, w.effect_eq running (.of_clear clear), effect, or_false] at fault
+    exact quiet (.of_clear clear) fault
+  | memory _ fetch free effect holds =>
+    simp only [fetched fetch, w.effect_eq running free, effect] at fault
+    exact fault.elim (quiet free) (· holds.allowed)
   | @barrier instr _ _ fetch effect =>
     have clear : ∀ op ∈ (path.point g i (n g i)).vm ++ (path.point g i (n g i)).lgkm,
         op.hazard instr = false := fun op _ => barrier_no_hazard effect op
-    simp only [fetched fetch, w.effect_eq running clear, effect, or_false] at fault
-    exact quiet clear fault
+    simp only [fetched fetch, w.effect_eq running (.of_clear clear), effect, or_false] at fault
+    exact quiet (.of_clear clear) fault
 
 /-- What an outstanding operation changes: an owned byte or a shared cell by a store, or an
 accumulated word by the atomic operation the plan has for it. -/
@@ -181,25 +180,25 @@ theorem Inv.progress [Fintype Group] (V : P.ValidWith C program access start pat
     cases move with
     | regs _ fetch clear effect =>
       rw [← status.1] at fetch
-      exact ⟨_, .issue g j (.regs running fetch ((w.effect_eq running clear).trans effect))⟩
-    | memory _ fetch clear effect =>
+      exact ⟨_, .issue g j (.regs running fetch ((w.effect_eq running (.of_clear clear)).trans effect))⟩
+    | memory _ fetch free effect =>
       rw [← status.1] at fetch
-      exact ⟨_, .issue g j (.memory running fetch ((w.effect_eq running clear).trans effect))⟩
+      exact ⟨_, .issue g j (.memory running fetch ((w.effect_eq running free).trans effect))⟩
     | wait _ fetch clear effect =>
       rw [← status.1] at fetch
       by_cases idle : (m.wave g j).outstanding = []
-      · refine ⟨_, .issue g j (.wait running fetch ((w.effect_eq running clear).trans effect) ?_)⟩
+      · refine ⟨_, .issue g j (.wait running fetch ((w.effect_eq running (.of_clear clear)).trans effect) ?_)⟩
         simp only [Wave.outstanding, List.append_eq_nil_iff] at idle
         exact ⟨by simp [idle.1.1], by simp [idle.1.2], fun _ _ => idle.2⟩
       · exact drain g j idle
     | barrier _ fetch effect =>
       rw [← status.1] at fetch
       exact ⟨_, .issue g j (.barrier running fetch
-        ((w.effect_eq running fun op _ => barrier_no_hazard effect op).trans effect))⟩
+        ((w.effect_eq running (.of_clear fun op _ => barrier_no_hazard effect op)).trans effect))⟩
     | exit _ fetch clear effect =>
       rw [← status.1] at fetch
       by_cases idle : (m.wave g j).outstanding = []
-      · exact ⟨_, .issue g j (.exit running fetch ((w.effect_eq running clear).trans effect) idle)⟩
+      · exact ⟨_, .issue g j (.exit running fetch ((w.effect_eq running (.of_clear clear)).trans effect) idle)⟩
       · exact drain g j idle
   · -- Nobody runs, so the unfinished wave waits and its barrier opens.
     have waiting : (m.wave g i).status = .barrier := by
