@@ -1,3 +1,4 @@
+import AMDGPU.Lowering.Contract.BindingSpec
 import AMDGPU.Lowering.Lower
 import AMDGPU.Lowering.Shared.DivmodSpec
 import AMDGPU.Semantics.FloatCodeSpec
@@ -125,16 +126,96 @@ def SrcVarExpected : Prop :=
     (binding name = some (.compileTimeString text) → value = some (.str text)) ∧
     (binding name = none → value = none)
 
-/-- A pointer moves by whole elements, on either side of `+`. Pointers cannot be added. -/
+/-- The pointer `k` elements after address `a`. A target without a size has no elements to count. -/
+def movedPointer (a k : ℤ) (target : SrcType) : Option (SrcValue ℚ) :=
+  (storedBytes target).map fun bytes => .pointer (a + bytes * k) target
+
+/-- A pointer to any type moves by whole elements, on either side of `+`. Integers add as integers.
+Any other two values, such as two pointers or a real and an integer, have no sum or difference. -/
 def PointerArithmeticExpected : Prop :=
-  ∀ (a b k : ℤ),
-    let p : SrcValue ℚ := .pointer a (.float .fp32)
-    p.add (.int k) = some (.pointer (a + 4 * k) (.float .fp32)) ∧
-    (SrcValue.int k).add p = some (.pointer (a + 4 * k) (.float .fp32)) ∧
-    p.sub (.int k) = some (.pointer (a - 4 * k) (.float .fp32)) ∧
-    (SrcValue.pointer a (.float .bf16) : SrcValue ℚ).add (.int k) =
-      some (.pointer (a + 2 * k) (.float .bf16)) ∧
-    p.add (.pointer b (.float .fp32)) = none ∧ p.mul (.int k) = none
+  (∀ u v : SrcValue ℚ, u.add v = match u, v with
+    | .int a, .int b => some (.int (a + b))
+    | .pointer a target, .int k | .int k, .pointer a target => movedPointer a k target
+    | _, _ => none) ∧
+  (∀ u v : SrcValue ℚ, u.sub v = match u, v with
+    | .int a, .int b => some (.int (a - b))
+    | .pointer a target, .int k => movedPointer a (-k) target
+    | _, _ => none) ∧
+  ∀ (binding : Binding) (L : Dispatch) (memory : Memory) (a b : Expr),
+    let value (e : Expr) : Option (SrcValue ℚ) := eval binding L memory e
+    value (.add a b) = (value a).bind (fun u => (value b).bind fun v => u.add v) ∧
+    value (.sub a b) = (value a).bind (fun u => (value b).bind fun v => u.sub v)
+
+/-- A value C can use as an integer: an integer, or a pointer by its address. -/
+def wholeValue : Option (SrcValue ℚ) → Option ℤ
+  | some (.int k) | some (.pointer k _) => some k
+  | _ => none
+
+/-- A value usable as a real: an integer or a finite real. -/
+def realValue : Option (SrcValue ℚ) → Option ℚ
+  | some (.int k) => some k
+  | some (.real (some (some x))) => some x
+  | _ => none
+
+/-- An operation on two integers, without a value where an operand is none. -/
+def onIntegers (op : ℤ → ℤ → Option (SrcValue ℚ)) (a b : Option (SrcValue ℚ)) :
+    Option (SrcValue ℚ) :=
+  match wholeValue a, wholeValue b with
+  | some x, some y => op x y
+  | _, _ => none
+
+/-- A comparison of two integers, or else of two finite reals. -/
+def onNumbers (ints : ℤ → ℤ → Bool) (reals : ℚ → ℚ → Bool) (a b : Option (SrcValue ℚ)) :
+    Option (SrcValue ℚ) :=
+  match wholeValue a, wholeValue b with
+  | some x, some y => some (.int (if ints x y then 1 else 0))
+  | _, _ => match realValue a, realValue b with
+    | some x, some y => some (.int (if reals x y then 1 else 0))
+    | _, _ => none
+
+/-- Every operator on operands of any value. `==`, `!=`, `/`, `%`, `!`, `&&` and `||` are for
+integers and pointers, and have no value for a real or a name. `<` and `<=` also compare finite
+reals. A product with an infinity, a pointer or a name has no value. A negative power is the
+rational power of its base. -/
+def OperatorsExpected : Prop :=
+  ∀ (binding : Binding) (L : Dispatch) (memory : Memory) (a b : Expr),
+    let value (e : Expr) : Option (SrcValue ℚ) := eval binding L memory e
+    let truth (holds : Bool) : Option (SrcValue ℚ) := some (.int (if holds then 1 else 0))
+    value (.eq a b) = onIntegers (fun x y => truth (x = y)) (value a) (value b) ∧
+    value (.ne a b) = onIntegers (fun x y => truth (x ≠ y)) (value a) (value b) ∧
+    value (.lt a b) = onNumbers (fun x y => x < y) (fun x y => x < y) (value a) (value b) ∧
+    value (.le a b) = onNumbers (fun x y => x ≤ y) (fun x y => x ≤ y) (value a) (value b) ∧
+    value (.div a b) =
+      onIntegers (fun x y => if y = 0 then none else some (.int (x.tdiv y))) (value a) (value b) ∧
+    value (.mod a b) =
+      onIntegers (fun x y => if y = 0 then none else some (.int (x.tmod y))) (value a) (value b) ∧
+    value (.pow a b) = onIntegers (fun x y =>
+      if 0 ≤ y then some (.int (x ^ y.toNat)) else some (.real (.ofReal ((x : ℚ) ^ y))))
+        (value a) (value b) ∧
+    value (.not a) = (wholeValue (value a)).bind (fun x => truth (x = 0)) ∧
+    value (.and a b) = (wholeValue (value a)).bind (fun x =>
+      if x = 0 then truth false else (wholeValue (value b)).bind fun y => truth (y ≠ 0)) ∧
+    value (.or a b) = (wholeValue (value a)).bind (fun x =>
+      if x ≠ 0 then truth true else (wholeValue (value b)).bind fun y => truth (y ≠ 0)) ∧
+    value (.mul a b) = match value a, value b with
+      | some (.int x), some (.int y) => some (.int (x * y))
+      | u, v => (realValue u).bind fun x => (realValue v).bind fun y => some (.real (.ofReal (x * y)))
+
+/-- A cast keeps a pointer's address and gives it the named type, for every float format and for
+integers of each width and sign. No other width has a type, and only a pointer can be cast. -/
+def CastExpected : Prop :=
+  ∀ (binding : Binding) (L : Dispatch) (memory : Memory) (p : Expr),
+    let value (e : Expr) : Option (SrcValue ℚ) := eval binding L memory e
+    let retyped (type : SrcType) : Option (SrcValue ℚ) :=
+      match value p with
+      | some (.pointer address _) => some (.pointer address type)
+      | _ => none
+    (∀ format, value (.as (.float format) p) = retyped (.float format)) ∧
+    (∀ signed, value (.as (.int 8 signed) p) = retyped (.int .w8 signed) ∧
+      value (.as (.int 16 signed) p) = retyped (.int .w16 signed) ∧
+      value (.as (.int 32 signed) p) = retyped (.int .w32 signed) ∧
+      value (.as (.int 64 signed) p) = retyped (.int .w64 signed)) ∧
+    ∀ bits signed, bits ∉ [8, 16, 32, 64] → value (.as (.int bits signed) p) = none
 
 /-- C evaluates the second operand of `&&` and `||`, and a branch of `?:`, only where it is needed.
 An argument the kernel was compiled without is a false condition. A zero divisor has no value. -/
@@ -180,23 +261,64 @@ def CellsReadComplete : Prop :=
       ∀ k < cell.2.bytes, one (cell.1.toNat + k) = two (cell.1.toNat + k)) →
     eval (𝕜 := ℚ) binding L one e = eval binding L two e
 
-/-- Nothing else is listed: an operand C does not evaluate reads no cell. -/
+/-- Which cells C reads to evaluate an expression, with their widths. A bound `a[i]` is an argument
+and reads none. An operand that is not evaluated reads none. -/
+inductive Reads (binding : Binding) (L : Dispatch) (memory : Memory) : Expr → ℤ × Width → Prop
+  | array {a i cell} (unbound : binding (Expr.get a i).toString = none)
+      (read : Reads binding L memory a cell) : Reads binding L memory (.get a i) cell
+  | index {a i cell} (unbound : binding (Expr.get a i).toString = none)
+      (read : Reads binding L memory i cell) : Reads binding L memory (.get a i) cell
+  | element {a i u v address target width} (unbound : binding (Expr.get a i).toString = none)
+      (base : eval (𝕜 := ℚ) binding L memory a = some u)
+      (offset : eval (𝕜 := ℚ) binding L memory i = some v)
+      (place : u.add v = some (.pointer address target)) (sized : target.width? = some width) :
+      Reads binding L memory (.get a i) (address, width)
+  | operand {a b e x cell} (strict : e ∈ [Expr.add a b, .sub a b, .mul a b, .div a b, .mod a b,
+        .lt a b, .le a b, .eq a b, .ne a b, .pow a b]) (either : x = a ∨ x = b)
+      (read : Reads binding L memory x cell) : Reads binding L memory e cell
+  | cast {type p cell} (read : Reads binding L memory p cell) : Reads binding L memory (.as type p) cell
+  | not {a cell} (read : Reads binding L memory a cell) : Reads binding L memory (.not a) cell
+  | left {a b e cell} (guarded : e = .and a b ∨ e = .or a b) (read : Reads binding L memory a cell) :
+      Reads binding L memory e cell
+  | andRight {a b x cell} (first : wholeValue (eval binding L memory a) = some x) (holds : x ≠ 0)
+      (read : Reads binding L memory b cell) : Reads binding L memory (.and a b) cell
+  | orRight {a b cell} (first : wholeValue (eval binding L memory a) = some 0)
+      (read : Reads binding L memory b cell) : Reads binding L memory (.or a b) cell
+  | condition {c a b cell} (read : Reads binding L memory c cell) :
+      Reads binding L memory (.ite c a b) cell
+  | whole {c a b x cell} (chosen : wholeValue (eval binding L memory c) = some x)
+      (read : Reads binding L memory (if x ≠ 0 then a else b) cell) :
+      Reads binding L memory (.ite c a b) cell
+  | named {c a b name cell} (chosen : eval (𝕜 := ℚ) binding L memory c = some (.str name))
+      (read : Reads binding L memory (if name = "" then b else a) cell) :
+      Reads binding L memory (.ite c a b) cell
+  | absent {c a b cell} (chosen : eval (𝕜 := ℚ) binding L memory c = none)
+      (read : Reads binding L memory b cell) : Reads binding L memory (.ite c a b) cell
+
+/-- The cells listed for any expression are exactly those C reads. -/
 def CellsReadExact : Prop :=
-  ∀ (binding : Binding) (L : Dispatch) (memory : Memory) (a : ℕ),
+  ∀ (binding : Binding) (L : Dispatch) (memory : Memory) (e : Expr) (cell : ℤ × Width),
+    cell ∈ cellsRead (𝕜 := ℚ) binding L memory e ↔ Reads binding L memory e cell
+
+/-- An element through a cast, alone and behind operators that skip it, and where the binding lists
+the element by its own name. -/
+def CellsReadCases : Prop :=
+  ∀ (binding : Binding) (L : Dispatch) (memory : Memory) (a : ℕ) (var : SrcVar),
     let element : Expr := .get (.as (.int 32 true) (.var "q")) (.lit 2)
     let cells := cellsRead (𝕜 := ℚ) binding L memory
     eval (𝕜 := ℚ) binding L memory (.var "q") = some (.pointer a .bool) →
-    binding "as(q)[2]" = none →
-    cells element = [((a : ℤ) + 8, .w32)] ∧ cells (.and (.lit 0) element) = [] ∧
-    cells (.or (.lit 1) element) = [] ∧ cells (.ite (.lit 0) element (.lit 7)) = [] ∧
-    cells (.ite (.lit 1) element (.lit 7)) = [((a : ℤ) + 8, .w32)] ∧ cells (.var "q") = []
+    (binding "as(q)[2]" = none →
+      cells element = [((a : ℤ) + 8, .w32)] ∧ cells (.and (.lit 0) element) = [] ∧
+      cells (.or (.lit 1) element) = [] ∧ cells (.ite (.lit 0) element (.lit 7)) = [] ∧
+      cells (.ite (.lit 1) element (.lit 7)) = [((a : ℤ) + 8, .w32)] ∧ cells (.var "q") = []) ∧
+    (binding "as(q)[2]" = some var → cells element = [])
 
 /-! ### Entries -/
 
 /-- The value of each type of entry, over the reals. An entry of an optional tensor that is not
 given has no value. -/
 def EntryValueExpected : Prop :=
-  ∀ (x : ℝ) (z : ℤ) (n : ℕ) (k : Fin 9) (b : BitVec 8) (s : String),
+  ∀ (x : ℝ) (z : ℤ) (n size width : ℕ) (k : Fin size) (b : BitVec width) (s : String),
     let value {α : Type} [HasSpecEntryType α] (entry : α) : Option (SrcValue ℝ) := srcValue entry
     value x = some (.real (.ofReal x)) ∧ value (x : WithBot ℝ) = some (.real (.ofReal x)) ∧
     value (⊥ : WithBot ℝ) = some (.real ⊥) ∧ value (x : WithTop ℝ) = some (.real (.ofReal x)) ∧
@@ -214,16 +336,14 @@ def IndexExpected : Prop :=
 
 /-! ### Tolerances -/
 
-/-- An integer and the real of its value are the same number. Nothing else of two kinds is. -/
+/-- Two values are the same when they are equal, or an integer and the real of its value. This holds
+for every two values, so a name is the same only as itself and an infinity only as itself. A missing
+value is the same only as a missing one. -/
 def SameExpected : Prop :=
-  ∀ (k l : ℤ) (x y : ℚ) (type : SrcType),
-    let same (a b : SrcValue ℚ) : Prop := SrcValue.Same (some a) (some b)
-    (same (.int k) (.int l) ↔ k = l) ∧
-    (same (.real (.ofReal x)) (.real (.ofReal y)) ↔ x = y) ∧
-    (same (.int k) (.real (.ofReal x)) ↔ x = k) ∧ (same (.real (.ofReal x)) (.int k) ↔ x = k) ∧
-    ¬same (.real ⊥) (.real (.ofReal x)) ∧ ¬same (.real ⊥) (.real ⊤) ∧ same (.real ⊥) (.real ⊥) ∧
-    ¬same (.pointer k type) (.int k) ∧ ¬SrcValue.Same none (some (.int k : SrcValue ℚ)) ∧
-    ¬SrcValue.Same (some (.int k : SrcValue ℚ)) none
+  (∀ u v : SrcValue ℚ, SrcValue.Same (some u) (some v) ↔ u = v ∨
+    ∃ k : ℤ, (u = .int k ∧ v = .real (.ofReal k)) ∨ (u = .real (.ofReal k) ∧ v = .int k)) ∧
+  (∀ u : SrcValue ℚ, ¬SrcValue.Same none (some u) ∧ ¬SrcValue.Same (some u) none) ∧
+  SrcValue.Same (none : Option (SrcValue ℚ)) none
 
 /-- Each tolerance over stored reals `a` and specified reals `b` is its test's inequality. -/
 def ToleranceExpected : Prop :=

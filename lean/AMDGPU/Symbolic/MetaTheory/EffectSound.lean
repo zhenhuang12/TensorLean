@@ -88,6 +88,41 @@ theorem movDppRows_effect (rows : BitVec 4) (dst src : VReg) (select : Dpp) (nex
   · simp only [Regs.fetch, Regs.exec, Fin.getElem_fin, Vector.getElem_ofFn]; rfl
   · rfl
 
+theorem half_xor (high : Bool) (x y : BitVec 64) : half high (x ^^^ y) = half high x ^^^ half high y := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  simp only [Simplify.getLsbD_half, BitVec.getLsbD_xor, hi, decide_true, Bool.true_and]
+
+theorem scmp64_effect (equal : Bool) (a b : SSrc64) (next : Nat) :
+    EffectSound env r G (.scmp64 equal a b) next := by
+  refine .bind (ssrc64_runs a) fun _ a' _ ha => ?_
+  obtain ⟨a0, a1⟩ := ha
+  refine .bind (ssrc64_runs b) fun _ b' _ hb => ?_
+  obtain ⟨b0, b1⟩ := hb
+  refine .bind (bin_runs (a0.mono (by extends)) b0) fun _ low _ h0 =>
+    .bind (bin_runs (a1.mono (by extends)) (b1.mono (by extends))) fun _ high _ h1 => ?_
+  have h0 := h0.congr fun _ => (half_xor false _ _).symm
+  have h1 := h1.congr fun _ => (half_xor true _ _).symm
+  refine .bind (nonzero64_runs (h0.mono (by extends)) h1) fun _ differs _ h2 => ?_
+  have test : (r.ssrc64 a ^^^ r.ssrc64 b != 0) = !(r.ssrc64 a == r.ssrc64 b) := by
+    rw [Bool.eq_iff_iff]
+    simp [BitVec.xor_eq_zero_iff]
+  cases equal
+  · refine .pure fun _ _ => .writes (.cons (.scc ((h2.mono (by extends)).congr fun _ => ?_)) .nil) .pc
+    rw [test]
+    simp
+  · refine .bind (lit_runs _) fun _ one _ h3 => .bind (bin_runs (h2.mono (by extends)) h3)
+      fun _ _ _ h4 => .pure fun _ _ => .writes (.cons (.scc ((h4.mono (by extends)).congr fun _ => ?_)) .nil) .pc
+    rw [test]
+    cases r.ssrc64 a == r.ssrc64 b <;> rfl
+
+theorem vmov64_effect (dst : VReg) (src : VSrc64) (next : Nat) :
+    EffectSound env r G (.vmov64 dst src) next := by
+  refine .bind active_runs fun _ mask _ hm => .bind (vsrc64_runs src) fun _ value _ hv =>
+    .pure fun G' _ => .writes (.cons (.v (by known) ?_) (.cons (.v (by known) ?_) .nil)) .pc
+  · exact (hv.1.mono (by extends)).congr fun lane => by simp [half]
+  · exact (hv.2.mono (by extends)).congr fun lane => by simp [half]
+
 theorem lshlAdd64_effect (dst : VReg) (value : VSrc64) (shift : Nat) (addend : VSrc64) (next : Nat) :
     EffectSound env r G (.lshlAdd64 dst value shift addend) next := by
   refine .bind active_runs fun _ mask _ hm => .bind (vsrc64_runs value) fun _ value _ hv =>
@@ -137,8 +172,8 @@ theorem effect_sound (instr : Instr) (next : Nat) :
   | saddCarry subtract dst a b => exact saddCarry_effect _ _ _ _ next
   | sshift64 op dst value amount => exact sshift64_effect _ _ _ _ next
   | movDppRows rows dst src select => exact movDppRows_effect _ _ _ _ next
-  | scmp64 | saveexec | setMode | flush | flushCompare | flushPacked | flushScale | flushFmas | sdwa
-  | cndmaskSdwa | vcmp64 | vcmpSign | madConst | permlane16Swap | vmov64 | f64 | f64Scale | f64Fmas
+  | saveexec | setMode | flush | flushCompare | flushPacked | flushScale | flushFmas | sdwa
+  | cndmaskSdwa | vcmp64 | vcmpSign | madConst | permlane16Swap | f64 | f64Scale | f64Fmas
   | cvtF32F64 | cvtF64F32 | vcmpLtF64 | ldsLoad | matrixScaled | packFp8 | unpackFp8 | dsReadTr8 =>
     exact .pure fun _ _ => .unsupported
   | cbranch cond offset => exact cbranch_effect _ _ next
@@ -199,6 +234,8 @@ theorem effect_sound (instr : Instr) (next : Nat) :
   | mbcnt upper dst a b => exact mbcnt_effect _ _ _ _ next
   | addCarry subtract dst carryOut a b carryIn => exact addCarry_effect _ _ _ _ _ _ next
   | shift64 op dst amount value => exact shift64_effect _ _ _ _ next
+  | scmp64 equal a b => exact scmp64_effect _ _ _ next
+  | vmov64 dst src => exact vmov64_effect _ _ next
   | lshlAdd64 dst value shift addend => exact lshlAdd64_effect _ _ _ _ next
   | madI64 dst carry a b c => exact madI64_effect _ _ _ _ _ next
   | load count dst address => exact load_effect _ _ _ next

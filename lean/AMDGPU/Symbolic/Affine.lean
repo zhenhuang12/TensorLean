@@ -82,6 +82,7 @@ def LaneOp.affine (product : Nat → Nat → Option Nat) (op : LaneOp) (args : L
     | .bin .add, [x, y] => some (x.add y)
     | .bin .mul, [x, y] => x.mul product y
     | .bin .shl, [x, ⟨amount, []⟩] => some (x.scale (2 ^ (amount % 2 ^ 32 % 32)))
+    | .mad .low, [x, y, z, _] => (x.mul product y).map (·.add z)
     | _, _ => none
 
 def Graph.isSgpr (G : Graph) (index : Nat) (id : Id) : Bool :=

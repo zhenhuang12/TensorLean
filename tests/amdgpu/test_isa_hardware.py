@@ -10,6 +10,7 @@ import copy
 import json
 import lzma
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -21,6 +22,7 @@ import isa_launch
 
 SHARED = hardware.ROOT / "docs/amdgpu/evidence/shared"
 ACCURACY = hardware.ROOT / "lean/AMDGPU/Semantics/Accuracy.lean"
+COMPILED = hardware.ROOT / "lean/.lake/build/lib/lean/AMDGPU"
 TARGETS = ("gfx942", "gfx950")
 CLANG = Path(os.environ.get("ROCM_PATH", "/opt/rocm")) / "llvm/bin/clang"
 PROBE = """
@@ -253,11 +255,15 @@ class Comparison(unittest.TestCase):
         for mutant, (old, new, name, targets) in RULE_MUTANTS.items():
             self.assertEqual(source.count(old), 1, mutant)
             with tempfile.TemporaryDirectory(dir="/tmp") as directory:
-                module = Path(directory) / "AMDGPU/Semantics/Accuracy.lean"
-                module.parent.mkdir(parents=True)
+                # Lean takes every AMDGPU module from the first directory that has one, so link the others.
+                library = Path(directory) / "AMDGPU"
+                shutil.copytree(COMPILED, library, copy_function=os.symlink)
+                for compiled in library.glob("Semantics/Accuracy.*"):
+                    compiled.unlink()
+                module = library / "Semantics/Accuracy.lean"
                 module.write_text(source.replace(old, new))
                 subprocess.run(
-                    ["lake", "env", "lean", module, "-o", module.with_suffix(".olean"),
+                    ["lake", "env", "lean", "-R", directory, module, "-o", module.with_suffix(".olean"),
                      "-i", module.with_suffix(".ilean")],
                     cwd=hardware.ROOT / "lean", stdout=subprocess.DEVNULL, check=True,
                 )  # fmt: skip

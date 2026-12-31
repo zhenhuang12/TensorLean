@@ -1,4 +1,5 @@
 import AMDGPU.AITER.BwdPreprocessLaunch
+import AMDGPU.Reconstruct.Spacing
 
 /-!
 What a compiled `_bwd_preprocess` has to show of its own instructions, and the proof that this
@@ -138,19 +139,47 @@ theorem valid (compiled : Compiled target words descriptor entries main rowOf)
         simp only [plan]
         rw [dite_eq_right inside] }
 
+/-- The path of every wave holds the instructions of the list. -/
+theorem lists (compiled : Compiled target words descriptor entries main rowOf)
+    (starts : Starts capturedAbi firmware kernarg start)
+    (pre : CapturedPre a grid kernarg start.global) (g : grid.Group) (i : Fin 8) :
+    (path target main rowOf a firmware start).Lists (Decode.program entries) g i
+      ((before firmware ++ main).map (·.1)) := by
+  obtain ⟨last, position⟩ := compiled.position firmware
+  refine ⟨List.length_map _, fun n small => ?_⟩
+  have small : n < (before firmware ++ main).length := by simpa using small
+  have here := position_at (P := plan target rowOf a start) (g := g) (i := i)
+    (x := launchPoint firmware start g i) position (steps_memory compiled starts pre g i) n
+  have whole : (StraightLine.position (launchPoint firmware start g i)).run (Decode.program entries)
+    (before firmware ++ main) = _ := position
+  rw [← List.take_append_drop n (before firmware ++ main), Position.run_append, here,
+    List.drop_eq_getElem_cons small, Option.bind_some, Position.run] at whole
+  obtain ⟨_, step, -⟩ := Option.bind_eq_some_iff.mp whole
+  unfold Position.step at step
+  split at step
+  case isFalse => cases step
+  rename_i static
+  have fetch : Decode.program entries ((path target main rowOf a firmware start).point g i n).pc =
+    some (before firmware ++ main)[n] := static.2.1
+  rw [fetch, List.getElem_map]
+  rfl
+
 theorem result (pre : CapturedPre a grid kernarg start.global) :
     IsResult target a grid start.global (plan target rowOf a start).globalEnd := by
   refine ⟨fun t active => ?_, fun byte unwritten => (plan_unwritten unwritten).2⟩
   rw [← rowValue_active target a start.global t active]
   exact read_of_bytes fun k lt => (plan_written pre active lt).2
 
-/-- No fault, no race, progress, termination, final values and frame, for either firmware entry. -/
+/-- Wait states, no fault, no race, progress, termination, final values and frame, for either firmware
+entry. -/
 theorem Compiled.correct (compiled : Compiled target words descriptor entries main rowOf) :
     Correct target words descriptor capturedKernargs 8 256 := by
   refine ⟨entries, capturedAbi, compiled.decoded, compiled.abi, rfl, fun firmware => ?_⟩
   dsimp only
   rw [compiled.executed firmware]
   exact ⟨compiled.ends firmware, compiled.spaced firmware, fun _ _ _ _ starts pre =>
-    ⟨_, _, (valid compiled starts pre).correct, result pre⟩⟩
+    ⟨_, _, ⟨fun g i => Plan.spacing_expected _ _ _ _ _ _ _ (valid compiled starts pre) g i _
+      (lists compiled starts pre g i) _ (compiled.spaced firmware), (valid compiled starts pre).correct⟩,
+      result pre⟩⟩
 
 end AMDGPU.AITER.BwdPreprocess.Common
