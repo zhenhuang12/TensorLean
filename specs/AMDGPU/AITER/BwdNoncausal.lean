@@ -79,11 +79,11 @@ def Inputs.gradients (input : Inputs 𝕜 B Hk G D Lq Lk) : Outputs 𝕜 B Hk G 
 def Inputs.scale (input : Inputs 𝕜 B Hk G D Lq Lk) : Outputs 𝕜 B Hk G D Lq Lk :=
   products input.flash.PdSScale (fun b => |(input.problem b).q|) fun b => |(input.problem b).k|
 
-/-- `M` is the log-sum-exp of the scores, to the tolerance that `AttnFwd.spec` states of `attn_fwd`. -/
-def Inputs.LseStored (input : Inputs 𝕜 B Hk G D Lq Lk) : Prop :=
-  ∀ b h i, ∃ exact : 𝕜,
-    (attention (input.problem b) (flash.visible (input.problem b))).softmax_lse h i = (exact : WithBot 𝕜) ∧
-    |input.softmax_lse b h i - exact| ≤ 2 / 100 + 13 / 10000000 * |exact|
+/-- Every entry of `P` is at most `1 + 2 ^ -10`. The PTX certificates of the FlashAttention-2 gradients
+assume this of the exact value of `exp` in their tolerance proofs, beside the specification's `Pre`
+(`assumedFloatRanges`, `KernelNumericsSummary.AssumedFloatRangesHold`). -/
+def Inputs.ProbabilityInRange (input : Inputs 𝕜 B Hk G D Lq Lk) : Prop :=
+  ∀ b h i j, (input.flash.PdS b).2.1 h i j ≤ 1025 / 1024
 
 end
 
@@ -94,16 +94,15 @@ variable (B Hk G D Lq Lk : ℕ)
 set_option maxHeartbeats 1600000 in
 @[kernel "bwd_kernel_fused_noncausal" in "aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py"]
 def spec : KernelSpec (Inputs 𝕜 B Hk G D Lq Lk) (Outputs 𝕜 B Hk G D Lq Lk) where
-  -- the ranges of `flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_spec`. It bounds the log-sum-exp by an
-  -- interval alone, under which `P` may exceed every fp32 number (`LseRangeAlone`), so this asks for the
-  -- value that the forward kernel leaves
+  -- the ranges of `flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_spec` (`DomainExpected`)
   Pre _ input :=
     (∀ b i h d, |input.q b i h d| ≤ sigmaRange) ∧ (∀ b j g d, |input.k b j g d| ≤ sigmaRange) ∧
     (∀ b j g d, |input.v b j g d| ≤ sigmaRange) ∧
     (1 / 2 ^ 126 ≤ input.scale_softmax ∧ input.scale_softmax ≤ 1) ∧
     (∀ b i h d, |input.dout b i h d| ≤ sigmaRange) ∧
     (∀ b h i, |input.delta b h i| ≤ 256 * sigmaRange * sigmaRange) ∧
-    input.LseStored ∧ Lq ≤ 131072 ∧ Lk ≤ 131072
+    (∀ b h i, -(16 * sigmaRange * sigmaRange + 3 / 10 * 2048) ≤ input.softmax_lse b h i ∧
+      input.softmax_lse b h i ≤ 16 * sigmaRange * sigmaRange + 8) ∧ Lq ≤ 131072 ∧ Lk ≤ 131072
   f_math _ input := input.gradients
   Layout := with (Q, K, V, sm_scale, DO, DQ, DK, DV, M, Delta, stride_qb, stride_qh, stride_qm, stride_qd,
                   stride_kb, stride_kh, stride_kn, stride_kd, stride_vb, stride_vh, stride_vn, stride_vd,
@@ -201,6 +200,11 @@ def spec : KernelSpec (Inputs 𝕜 B Hk G D Lq Lk) (Outputs 𝕜 B Hk G D Lq Lk)
           var    := DV
           layout := b * stride_dvb + g * stride_dvh + j * stride_dvn + d * stride_dvd } ] }
 
+/-- `spec` on the inputs for which the PTX certificates prove the tolerance. -/
+def toleranceSpec : KernelSpec (Inputs 𝕜 B Hk G D Lq Lk) (Outputs 𝕜 B Hk G D Lq Lk) :=
+  { spec B Hk G D Lq Lk with
+    Pre := fun state input => (spec B Hk G D Lq Lk).Pre state input ∧ input.ProbabilityInRange }
+
 end
 
 /-! ### The captured build -/
@@ -261,6 +265,22 @@ def memSpec (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜] 
   abi
   groupSize := ⟨256, 1, 1⟩
   divisibleBy
+
+/-- The same kernel, for the certificate of its results. -/
+def toleranceMemSpec (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜] : MemSpec :=
+  { memSpec 𝕜 with
+    spec := fun sizes =>
+      toleranceSpec sizes.batch sizes.keyHeads sizes.group sizes.headDim sizes.queries sizes.keys }
+
+/-- What a certificate of a program proves, on the domains of the PTX certificates. On all of `memSpec`'s
+launches there is no fault, race or deadlock, every execution ends, and no byte outside the outputs
+changes. On `toleranceMemSpec`'s launches the results are right too. -/
+structure Certified (program : Program) (entry : ℕ) : Prop where
+  safe : ∀ firmware L before, (memSpec ℝ).pre ℝ L before →
+    ∀ waves (start : Machine L.Group waves), L.Starts abi firmware entry before start →
+    ∃ after bound, start.Correct program ((memSpec ℝ).access ℝ L before) after bound ∧
+      (memSpec ℝ).frame ℝ L before after
+  results : (toleranceMemSpec ℝ).Verified ℝ program entry
 
 /-! ### Expected statements -/
 
@@ -357,8 +377,8 @@ def ResultExpected : Prop :=
     output.dk b j g d = overGroup g (fun h => ∑ i, scoreGradient input b h i j * input.q b i h d) ∧
     output.dv b j g d = overGroup g (fun h => ∑ i, probability input b h i j * input.dout b i h d)
 
-/-- The dense inputs within six standard deviations, `Delta` within what they can give, and the
-log-sum-exp as close to that of the scores as `attn_fwd` must store it. -/
+/-- The dense inputs within six standard deviations, and `Delta` and the log-sum-exp within what they can
+give. -/
 def PreExpected : Prop :=
   ∀ (B Hk G D Lq Lk : ℕ) (input),
     (spec (𝕜 := ℝ) B Hk G D Lq Lk).Pre () input ↔
@@ -366,20 +386,40 @@ def PreExpected : Prop :=
       (∀ b j g d, |input.v b j g d| ≤ 6) ∧
       (1 / 2 ^ 126 ≤ input.scale_softmax ∧ input.scale_softmax ≤ 1) ∧
       (∀ b i h d, |input.dout b i h d| ≤ 6) ∧ (∀ b h i, |input.delta b h i| ≤ 9216) ∧
-      (∀ (b : Fin B) (h : Fin (Hk * G)) (i : Fin Lq), ∃ exact : ℝ,
-        attentionLogSum (Sees (input.problem b) i) (score (input.problem b) h i) = exact ∧
-        |input.softmax_lse b h i - exact| ≤ 0.02 + 0.0000013 * |exact|) ∧
+      (∀ b h i, -(5952 / 5) ≤ input.softmax_lse b h i ∧ input.softmax_lse b h i ≤ 584) ∧
       Lq ≤ 2 ^ 17 ∧ Lk ≤ 2 ^ 17
 
-/-- With the log-sum-exp only in the interval that `flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_spec`
-asks for, some input of the captured sizes has a gradient `dV` above every fp32 number, which no
-store of the kernel can be close to. -/
+/-- The specification of the FlashAttention-2 gradients, for one split. -/
+abbrev flashSpec (B Hk G D Lq Lk : ℕ) :=
+  flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_spec (𝕜 := ℝ) B Hk G D Lk 1 (fun _ => Lq) fun _ => Lk
+
+/-- Without the softcap and slopes that this build lacks, the inputs are those of the PTX kernel launched
+on a cleared accumulator. -/
+def DomainExpected : Prop :=
+  ∀ (B Hk G D Lq Lk : ℕ) (input : Inputs ℝ B Hk G D Lq Lk), 0 < B → input.softcap = 0 →
+    input.alibi_slopes = none →
+    ((spec B Hk G D Lq Lk).Pre () input ↔ (flashSpec B Hk G D Lq Lk).Pre (fun _ _ _ _ _ => 0) input.flash)
+
+/-- The results are claimed where every probability is at most `1 + 2 ^ -10` too, and are the same. -/
+def ToleranceDomainExpected : Prop :=
+  ∀ (B Hk G D Lq Lk : ℕ),
+    let whole := spec (𝕜 := ℝ) B Hk G D Lq Lk
+    let part := toleranceSpec (𝕜 := ℝ) B Hk G D Lq Lk
+    (∀ input, part.Pre () input ↔ whole.Pre () input ∧ ∀ b h i j, probability input b h i j ≤ 1 + 1 / 2 ^ 10) ∧
+      part.f_math = whole.f_math ∧ part.f_machine = whole.f_machine ∧ part.Layout = whole.Layout
+
+/-- The input ranges alone do not bound the gradients. For some input of the captured sizes in the domain
+of both specifications, `dV` is above every fp32 number, for this kernel and for the PTX one. A
+probability of that input is out of the range the PTX tolerance proofs assume. -/
 def LseRangeAlone : Prop :=
   ∃ input : Inputs ℝ 1 2 1 128 128 128,
-    (∃ state, (flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_spec (𝕜 := ℝ) 1 2 1 128 128 1 (fun _ => 128)
-      fun _ => 128).Pre state input.flash) ∧
-    input.softcap = 0 ∧ input.window_size_left = -1 ∧ input.window_size_right = -1 ∧
-    ∀ b j g d, 2 ^ 128 < input.gradients.dv b j g d
+    (spec 1 2 1 128 128 128).Pre () input ∧
+    (flashSpec 1 2 1 128 128 128).Pre (fun _ _ _ _ _ => 0) input.flash ∧
+    input.softcap = 0 ∧ input.alibi_slopes = none ∧
+    input.window_size_left = -1 ∧ input.window_size_right = -1 ∧
+    (∀ b j g d, 2 ^ 128 < ((spec 1 2 1 128 128 128).f_math () input).dv b j g d) ∧
+    (∀ b j h d, 2 ^ 128 < ((flashSpec 1 2 1 128 128 128).f_math (fun _ _ _ _ _ => 0) input.flash).dv b j h d) ∧
+    ¬input.ProbabilityInRange
 
 /-- The host launches one workgroup for each key-value head, block of the longer sequence and batch,
 on a build without masks and options, with storages below 2 GiB at 48-bit addresses. -/
@@ -418,11 +458,17 @@ def LaunchExpected : Prop :=
 /-- A launch of the captured build exists, on inputs in range and with the divisibility it needs. -/
 def LaunchExists : Prop :=
   ∃ layout env input, (spec (𝕜 := ℝ) 1 2 1 128 128 128).Layout = some layout ∧
-    Launches layout env () input ∧ (spec (𝕜 := ℝ) 1 2 1 128 128 128).Pre () input ∧
+    Launches layout env () input ∧ (toleranceSpec (𝕜 := ℝ) 1 2 1 128 128 128).Pre () input ∧
     (vars.all fun entry => match entry.2 with
       | .compileTime k => env.value entry.1 == k
       | _ => true) = true ∧
     ∀ entry ∈ divisibleBy, (entry.2 : ℤ) ∣ env.value entry.1
+
+/-- Some launch meets every precondition of `memSpec`, its memory and placement included. -/
+def SatisfiableExpected : Prop := ∃ L before, (memSpec ℝ).pre ℝ L before
+
+/-- Some launch meets those of the certificate of the results too. -/
+def ToleranceSatisfiableExpected : Prop := ∃ L before, (toleranceMemSpec ℝ).pre ℝ L before
 
 /-- No tensor's padding but its own may be touched. -/
 def BuffersExpected : Prop :=
