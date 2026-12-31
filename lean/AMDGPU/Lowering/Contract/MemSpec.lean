@@ -635,9 +635,9 @@ theorem Ending.step {Group : Type} [DecidableEq Group] [Fintype Group] {waves : 
         · simp [wave]
   | completeVm g i head => simp [(ending.idle g i).1] at head
   | completeLgkm g i member => simp [(ending.idle g i).2] at member
-  | release g arrived =>
-    have := arrived ⟨0, some_wave⟩
-    rcases ending.status g ⟨0, some_wave⟩ with other | other <;> simp [other] at this
+  | release g waiting =>
+    obtain ⟨i, atBarrier⟩ := waiting
+    rcases ending.status g i with other | other <;> simp [other] at atBarrier
 
 theorem exit_correct {Group : Type} [DecidableEq Group] [Fintype Group] {waves : ℕ}
     (some_wave : 0 < waves) (access : Access) {start : Machine Group waves}
