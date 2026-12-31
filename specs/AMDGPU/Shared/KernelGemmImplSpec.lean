@@ -34,6 +34,20 @@ def GemmResult (accumulate fillsPadding : Bool) (alpha : 𝕜) (t : GemmType) (p
     else (WritesRow t p g m → after g m n = alpha * product t p g m n) ∧
       (¬WritesRow t p g m → after g m n = unwrittenRow fillsPadding alpha t p old g m n)
 
+/-- What the rounding errors of `D` are relative to: the product of the operands' magnitudes times
+`factor`, and the old `D` by magnitude when it is added to. A kernel that fills the padding blocks of a
+contiguous m-grouped GEMM has the magnitude of group 0 there, any other kernel `0`. -/
+def resultMagnitude [LinearOrder 𝕜] (accumulate fillsPadding : Bool) (factor : 𝕜) (t : GemmType)
+    (p : GemmIn 𝕜 M N K G Ks t) (old : Fin (t.dGroups G) → Fin M → Fin N → 𝕜) (g : Fin (t.dGroups G))
+    (m : Fin M) (n : Fin N) : 𝕜 :=
+  (if accumulate then |old g m n| else 0) + factor * match t, p, g with
+    | .mGroupedContiguous, p, _ => groupProduct (magnitudes (Ks := Ks) .mGroupedContiguous p)
+        (if fillsPadding ∧ rowGroup p m < 0 then 0 else rowGroup p m) m n
+    | .normal, p, g => product (Ks := Ks) .normal (magnitudes (Ks := Ks) .normal p) g m n
+    | .mGroupedMasked, p, g => product (Ks := Ks) .mGroupedMasked (magnitudes (Ks := Ks) .mGroupedMasked p) g m n
+    | .kGroupedContiguous, p, g => product (K := K) .kGroupedContiguous (magnitudes (K := K) .kGroupedContiguous p) g m n
+    | .batched, p, g => product (Ks := Ks) .batched (magnitudes (Ks := Ks) .batched p) g m n
+
 /-- Each code times the scale of its group, row and place along `K`. -/
 def withScales (scaleA scaleB : ℕ → ℕ → ℕ → 𝕜) :
     (t : GemmType) → GemmIn 𝕜 M N K G Ks t → GemmIn 𝕜 M N K G Ks t
@@ -100,6 +114,85 @@ def resultPlace (stacked : Bool) (map : String) (t : GemmType) (M g m n : ℤ) :
 
 end Places
 
+/-! ### Tensor maps -/
+
+section Maps
+
+variable (env : SourceEnv)
+
+/-- A tensor map whose boxes are `inner` contiguous elements, or `atom` when it swizzles, by `outer`
+and one layer, over `sizes`. -/
+def mapStorage (swizzle atom inner outer : ℤ) (sizes : List ℤ) (tolerance : Option Tolerance := none) :
+    Storage where
+  tolerance := tolerance
+  box := some ((if swizzle ≠ 0 then atom else inner) :: outer :: (sizes.drop 2).map fun _ => 1)
+  swizzle := some swizzle
+  extent := some sizes
+
+/-- How the host builds the map of an operand: its swizzle in bytes and in elements, the rows of a box
+and its place along `K`. -/
+structure OperandMap where
+  name : String
+  swizzle : ℤ
+  atom : ℤ
+  rows : ℤ
+  depth : ℤ
+
+/-- The rows of the operand are contiguous, by the constant `major`. -/
+def RowsContiguous (major : Option String) : Prop :=
+  match major with
+  | none => False
+  | some name => env.value name ≠ 0
+
+instance (major : Option String) : Decidable (RowsContiguous env major) := by
+  cases major <;> unfold RowsContiguous <;> infer_instance
+
+/-- The map of matrices of `rows` by `columns` along `K`, `groups` of them after each other in the
+outer dimension, and in `layers`. -/
+def OperandMap.storage (map : OperandMap) (major : Option String) (rows columns groups : ℤ)
+    (layers : List ℤ := []) : Storage :=
+  if RowsContiguous env major then
+    mapStorage map.swizzle map.atom map.rows map.depth (rows :: columns * groups :: layers)
+  else mapStorage map.swizzle map.atom map.depth map.rows (columns :: rows * groups :: layers)
+
+/-- The sizes of `D`'s map. -/
+def resultSizes (stacked : Bool) (t : GemmType) (M N G : ℤ) : List ℤ :=
+  match t with
+  | .normal => [N, M]
+  | .mGroupedContiguous => [N, M]
+  | .mGroupedMasked => [N, M * G]
+  | .kGroupedContiguous => if stacked then [N, M, G] else [N, M * G]
+  | .batched => [N, M, G]
+
+end Maps
+
+/-! ### Launches -/
+
+section Launches
+
+variable (env : SourceEnv)
+
+/-- There is something to multiply, and the host's sizes are positive `int`s. -/
+def SizesPositive : Prop :=
+  (0 < env.value "shape_m" ∧ 0 < env.value "shape_n" ∧ 0 < env.value "shape_k") ∧
+    env.value "shape_m" < 2 ^ 31 ∧ env.value "shape_n" < 2 ^ 31 ∧ env.value "shape_k" < 2 ^ 31
+
+/-- The kernel's constants and arguments are the problem's sizes. -/
+def SizesAre (M N K G : ℕ) : Prop :=
+  gemmSize env "SHAPE_M" "shape_m" = M ∧ gemmSize env "SHAPE_N" "shape_n" = N ∧
+    gemmSize env "SHAPE_K" "shape_k" = K ∧ env.value "kNumGroups" = G
+
+/-- The rows of a block and the groups of a k-grouped GEMM are the kernel's. -/
+def KindArguments {𝕜 : Type} {M N K G : ℕ} {Ks : Fin G → ℕ} :
+    (t : GemmType) → GemmIn 𝕜 M N K G Ks t → Prop
+  | .normal, _ => True
+  | .mGroupedContiguous, p => env.value "BLOCK_M" = p.mk_alignment
+  | .mGroupedMasked, p => env.value "BLOCK_M" = p.block_m
+  | .kGroupedContiguous, _ => ∀ g : Fin G, env.array "grouped_layout" g = Ks g
+  | .batched, _ => True
+
+end Launches
+
 section Layouts
 
 variable {𝕜 State In Out : Type} {M N K G : ℕ} {Ks : Fin G → ℕ}
@@ -115,43 +208,53 @@ def GemmArguments (layout : Spec.Layout State In Out) (env : SourceEnv) (state :
 
 /-- Where the kernel reads `a` and `b`, or their codes, and the groups' rows. -/
 def OperandsRead (layout : Spec.Layout State In Out) (env : SourceEnv) (state : State) (input : In)
-    (majorA majorB : Option String) (mapA mapB : String) :
+    (majorA majorB : Option String) (a b : OperandMap) :
     (t : GemmType) → GemmIn 𝕜 M N K G Ks t → Prop
   | .normal, p => ∀ (m : Fin M) (n : Fin N) (k : Fin K),
-    Reads layout env state input [m, k] (p.a m k) (env.value mapA) (matrixPlace env majorA mapA m k) ∧
-    Reads layout env state input [n, k] (p.b n k) (env.value mapB) (matrixPlace env majorB mapB n k)
+    Reads layout env state input [m, k] (p.a m k) (env.value a.name) (matrixPlace env majorA a.name m k)
+      (a.storage env majorA M K 1) ∧
+    Reads layout env state input [n, k] (p.b n k) (env.value b.name) (matrixPlace env majorB b.name n k)
+      (b.storage env majorB N K 1)
   | .mGroupedContiguous, p => ∀ (g : Fin G) (m : Fin M) (n : Fin N) (k : Fin K),
-    Reads layout env state input [m, k] (p.a m k) (env.value mapA) (matrixPlace env none mapA m k) ∧
-    Reads layout env state input [g, n, k] (p.b g n k) (env.value mapB)
-      (groupedPlace env majorB mapB N K g n k) ∧
+    Reads layout env state input [m, k] (p.a m k) (env.value a.name) (matrixPlace env none a.name m k)
+      (a.storage env none M K 1) ∧
+    Reads layout env state input [g, n, k] (p.b g n k) (env.value b.name)
+      (groupedPlace env majorB b.name N K g n k) (b.storage env majorB N K G) ∧
     Reads layout env state input [m] (p.grouped_layout m) (env.value "grouped_layout") m ∧
     Passes layout state input "BLOCK_M" p.mk_alignment
   | .mGroupedMasked, p => ∀ (g : Fin G) (m : Fin M) (n : Fin N) (k : Fin K),
-    Reads layout env state input [g, m, k] (p.a g m k) (env.value mapA)
-      (groupedPlace env none mapA M K g m k) ∧
-    Reads layout env state input [g, n, k] (p.b g n k) (env.value mapB)
-      (groupedPlace env majorB mapB N K g n k) ∧
+    Reads layout env state input [g, m, k] (p.a g m k) (env.value a.name)
+      (groupedPlace env none a.name M K g m k) (a.storage env none M K G) ∧
+    Reads layout env state input [g, n, k] (p.b g n k) (env.value b.name)
+      (groupedPlace env majorB b.name N K g n k) (b.storage env majorB N K G) ∧
     Reads layout env state input [g] (p.masked_m g) (env.value "grouped_layout") g ∧
     Passes layout state input "BLOCK_M" p.block_m
   | .kGroupedContiguous, p => ∀ (g : Fin G) (m : Fin M) (n : Fin N) (k : Fin (Ks g)),
-    Reads layout env state input [g, k, m] (p.a g k m) (env.value mapA)
-      (m + (kStart Ks g + k) * mapStride env mapA 1) ∧
-    Reads layout env state input [g, k, n] (p.b g k n) (env.value mapB)
-      (n + (kStart Ks g + k) * mapStride env mapB 1) ∧
+    Reads layout env state input [g, k, m] (p.a g k m) (env.value a.name)
+      (m + (kStart Ks g + k) * mapStride env a.name 1)
+      (mapStorage a.swizzle a.atom a.rows a.depth [M, K]) ∧
+    Reads layout env state input [g, k, n] (p.b g k n) (env.value b.name)
+      (n + (kStart Ks g + k) * mapStride env b.name 1)
+      (mapStorage b.swizzle b.atom b.rows b.depth [N, K]) ∧
     Derives layout env state input [g] (Ks g) (env.array "grouped_layout" g)
   | .batched, p => ∀ (g : Fin G) (m : Fin M) (n : Fin N) (k : Fin K),
-    Reads layout env state input [g, m, k] (p.a g m k) (env.value mapA)
-      (g * mapStride env mapA 2 + matrixPlace env majorA mapA m k) ∧
-    Reads layout env state input [g, n, k] (p.b g n k) (env.value mapB)
-      (g * mapStride env mapB 2 + matrixPlace env majorB mapB n k)
+    Reads layout env state input [g, m, k] (p.a g m k) (env.value a.name)
+      (g * mapStride env a.name 2 + matrixPlace env majorA a.name m k)
+      (a.storage env majorA M K 1 [G]) ∧
+    Reads layout env state input [g, n, k] (p.b g n k) (env.value b.name)
+      (g * mapStride env b.name 2 + matrixPlace env majorB b.name n k)
+      (b.storage env majorB N K 1 [G])
 
-/-- `D` is read and written at the same places. -/
+/-- `D` is read and written at the same places, stored as `read` and `written` say. -/
 def ResultInPlace {D : Type} {groups : ℕ} (layout : Spec.Layout State In Out) (env : SourceEnv)
     (state : State) (input : In) (outcome : Outcome State In Out) (map : String)
-    (place : Fin groups → Fin M → Fin N → ℤ) (old after : Fin groups → Fin M → Fin N → D) : Prop :=
+    (place : Fin groups → Fin M → Fin N → ℤ) (read written : Storage)
+    (old after : Fin groups → Fin M → Fin N → D)
+    (magnitude : Option (Fin groups → Fin M → Fin N → D)) : Prop :=
   layout.outputs.length = 1 ∧ ∀ (g : Fin groups) (m : Fin M) (n : Fin N),
-    Reads layout env state input [g, m, n] (old g m n) (env.value map) (place g m n) ∧
-    Writes layout env outcome [g, m, n] (after g m n) (env.value map) (place g m n)
+    Reads layout env state input [g, m, n] (old g m n) (env.value map) (place g m n) read ∧
+    Writes layout env outcome [g, m, n] (after g m n) (env.value map) (place g m n) written
+      (magnitude.map fun size => size g m n)
 
 end Layouts
 

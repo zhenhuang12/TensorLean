@@ -257,6 +257,10 @@ theorem one_eq_flag (value : Bool) : (1 : ℤ) = (if value = true then 1 else 0)
 theorem value_if (env : SourceEnv) (c a b : Expr) : exprValue env (.ite c a b) =
     if exprValue env c ≠ 0 then exprValue env a else exprValue env b := rfl
 
+theorem value_choice (env : SourceEnv) (c a b : Expr) : exprValue env (.ite c a b) =
+    if exprValue env c = 0 then exprValue env b else exprValue env a := by
+  simp only [exprValue]; split <;> simp_all
+
 theorem value_lit (env : SourceEnv) (k : ℤ) : exprValue env (.lit k) = k := rfl
 theorem value_var (env : SourceEnv) (name : String) : exprValue env (.var name) = env.value name := rfl
 theorem value_get (env : SourceEnv) (name : String) (i : Expr) :
@@ -363,7 +367,7 @@ macro "read_conditions" : tactic =>
       one_ne_zero, zero_ne_one, imp_false, not_false_eq_true, ne_eq, not_not, implies_true, true_implies,
       and_true, true_and, and_assoc, Classical.em, one_eq_flag,
       decide_eq_true_eq, trigger,
-      GridIs, BlockIs, EndsInMemory, StridesNonnegative, StridesAligned, PointersAligned, Unused,
+      GridIs, BlockIs, ClusterIs, EndsInMemory, StridesNonnegative, StridesAligned, PointersAligned, Unused,
       AtMostOne, Flag, IntArray, HardwareIs, FastDivisor, FastDivisors, ShapeIs, MapStrides, MapSizes,
       EntriesFrom, zero_add, roundUp, tileCount, addressEnd, problemLength, List.forall_mem_cons,
       List.not_mem_nil, IsEmpty.forall_iff, String.reduceAppend, Int.reducePow, Int.reduceAdd, ite_prop_iff_and,
@@ -413,6 +417,56 @@ macro "writes_at " position:num " scaled " "by " same:term : tactic =>
              refine places_scaled_of rfl rfl (by read_entry) (by read_entry) (by read_entry)
                (by read_entry) rfl rfl rfl $same rfl ?_
              evaluate_layout))
+
+open Lean Meta Elab Tactic in
+/-- An optional list of layout expressions, each evaluated. -/
+def evaluateList (env list : Lean.Expr) : MetaM Lean.Expr := do
+  let integer := mkConst ``Int
+  let integers := mkApp (mkConst ``List [0]) integer
+  let given ← whnf list
+  if given.isAppOf ``Option.none then return mkApp (mkConst ``Option.none [0]) integers
+  let mut rest ← whnf given.appArg!
+  let mut values := #[]
+  while rest.isAppOfArity ``List.cons 3 do
+    values := values.push (mkApp2 (mkConst ``exprValue) env (← reduceLayoutExpr rest.getAppArgs[1]!))
+    rest ← whnf rest.getAppArgs[2]!
+  let evaluated := values.foldr (fun value tail => mkApp3 (mkConst ``List.cons [0]) integer value tail)
+    (mkApp (mkConst ``List.nil [0]) integer)
+  return mkApp2 (mkConst ``Option.some [0]) integers evaluated
+
+open Lean Meta Elab Tactic in
+/-- Unfolds the storage of a view on the left of `storageOf env view = expected` and evaluates it. -/
+elab "evaluate_storage" : tactic => withMainContext do
+  let goal ← getMainGoal
+  let target ← instantiateMVars (← goal.getType)
+  let some (type, left, right) := target.eq? | throwError "expected an equation of storages"
+  let arguments := left.getAppArgs
+  let env := arguments[1]!
+  let field (name : Name) := do whnf (← mkAppM name #[arguments[2]!])
+  let integer := mkConst ``Int
+  let tolerance ← field ``TensorLayout.tolerance
+  let box ← evaluateList env (← field ``TensorLayout.box)
+  let extent ← evaluateList env (← field ``TensorLayout.extent)
+  let swizzle ← do
+    let given ← field ``TensorLayout.swizzle
+    if given.isAppOf ``Option.none then pure (mkApp (mkConst ``Option.none [0]) integer)
+    else pure (mkApp2 (mkConst ``Option.some [0]) integer
+      (mkApp2 (mkConst ``exprValue) env (← reduceLayoutExpr given.appArg!)))
+  let allocated ← do
+    let pairs ← mkAppM ``Prod #[integer, integer]
+    let given ← field ``TensorLayout.allocated
+    if given.isAppOf ``Option.none then pure (mkApp (mkConst ``Option.none [0]) pairs)
+    else
+      let memory ← whnf given.appArg!
+      let value (e : Lean.Expr) := do return mkApp2 (mkConst ``exprValue) env (← reduceLayoutExpr e)
+      mkAppM ``Option.some #[← mkAppM ``Prod.mk #[← value memory.getAppArgs[2]!,
+        ← value memory.getAppArgs[3]!]]
+  let workspace ← field ``TensorLayout.workspace
+  let evaluated := mkAppN (mkConst ``Storage.mk) #[tolerance, box, swizzle, extent, allocated, workspace]
+  replaceMainGoal [← goal.change (mkApp3 (mkConst ``Eq [1]) type evaluated right)]
+  evalTactic (← `(tactic| try simp only [value_choice, value_lit, value_var, value_get,
+    value_add, value_sub, value_mul, value_div, value_mod, value_as]))
+  evalTactic (← `(tactic| try simp only [exprValue]))
 
 /-- `reads_map_at n box_rows same` proves `Reads` for a tensor read through a map with `atomStorage`,
 given the rows of its box. -/

@@ -157,6 +157,10 @@ def GridIs (env : SourceEnv) (x y z : ℤ) : Prop :=
 def BlockIs (env : SourceEnv) (threads : ℤ) : Prop :=
   env.value "blockDim.x" = threads ∧ env.value "blockDim.y" = 1 ∧ env.value "blockDim.z" = 1
 
+/-- The blocks of a cluster along `x`, the only dimension the kernels use. -/
+def ClusterIs (env : SourceEnv) (blocks : ℤ) : Prop :=
+  env.value "clusterDim.x" = blocks ∧ env.value "clusterDim.y" = 1 ∧ env.value "clusterDim.z" = 1
+
 /-- One past the last address. -/
 def addressEnd : ℤ := 2 ^ 64
 

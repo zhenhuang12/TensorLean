@@ -82,7 +82,7 @@ def CopiesAligned (env : SourceEnv) (tensor : String) (dimensions : List ℤ) : 
     (env.array ("params.stride_" ++ tensor) k).tmod (env.value "kGmemElemsPerLoad") = 0
 
 /-- The variable-length scheduler gets the kernel's own arrays, heads and batch. -/
-def CombineSchedule (env : SourceEnv) (B : ℕ) : Prop :=
+def CombineSchedule (env : SourceEnv) : Prop :=
   let heads := env.value "scheduler_params.num_heads"
   let keyHeads := env.value "scheduler_params.num_heads_kv"
   let order := env.value "scheduler_params.algo"
@@ -141,7 +141,7 @@ def CombineLaunchExpected : Prop :=
           env.value "params.semaphore_to_reset" = 0 ∧
           env.value "params.seqlen_divmod.divisor" = partial_ 0 ∧
           FastDivisor env "params.seqlen_divmod" ∧ partial_ 0 * partial_ 2 < 2 ^ 31 ∧
-          CombineSchedule env B ∧
+          CombineSchedule env ∧
           (∀ b : Fin B, varlen → standard →
             (if given "seqused" then used (batchIndex env b)
               else start (batchIndex env b + 1) - start (batchIndex env b)) * partial_ 2 ≤

@@ -77,6 +77,10 @@ theorem split_offset_eq (splits row column stride split splitStride : ℤ) :
   simp only [flag_iff]
   split_ifs <;> ring
 
+theorem prenorm_magnitudes {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] {M N K S : ℕ}
+    (input : HcPrenormIn 𝕜 M N K S) : PrenormValues input.abs (hcPrenormGemm input.abs) :=
+  prenorm_values input.abs
+
 /-- The layout of either prenorm kernel. -/
 macro "prenorm_layout" : tactic =>
   `(tactic| (
@@ -87,14 +91,33 @@ macro "prenorm_layout" : tactic =>
     · reads_at 1; rfl
     · derives_at 2
       exact split_start_eq _ _ _ _ _
-    · writes_at 0
+    · writes_at 0 scaled by (prenorm_magnitudes input s m).1 n
       exact split_offset_eq _ _ _ _ _ _
-    · writes_at 1))
+    · writes_at 1 scaled by (prenorm_values input s m).2))
 
 theorem prenorm_layout_expected : PrenormLayoutExpected := by
   intro 𝕜 _ _ M N K S
   constructor <;> prenorm_layout
 
-theorem prenorm_input_expected : PrenormInputExpected := fun _ _ _ _ _ _ _ _ => ⟨Iff.rfl, Iff.rfl⟩
+/-- The launch of either prenorm kernel. -/
+macro "prenorm_launch" : tactic =>
+  `(tactic| (
+    refine ⟨_, rfl, fun env input => ?_⟩
+    expand_launch
+    refine and_congr (forall_congr' fun edge => Iff.of_eq (congrArg (· = (input.kSplit.cu edge : ℤ)) ?_)) ?_
+    · simp only [exprValue]
+      exact split_start_eq _ _ _ _ _
+    · simp only [List.map, List.sum_cons, List.sum_nil, add_zero]
+      read_conditions
+      compare_conditions))
+
+theorem prenorm_launch_expected : PrenormLaunchExpected := by
+  intro 𝕜 _ _ M N K S
+  constructor <;> prenorm_launch
+
+theorem prenorm_input_expected : PrenormInputExpected := by
+  intro 𝕜 _ _ M N K S input
+  constructor <;> exact ⟨fun ⟨⟨split, first, last⟩, rest⟩ => ⟨split, first, last, rest⟩,
+    fun ⟨split, first, last, rest⟩ => ⟨⟨split, first, last⟩, rest⟩⟩
 
 end AMDGPU.Shared.Gemm
