@@ -44,6 +44,12 @@ def WideAtomValueExpected : Prop :=
   ∀ (target : Target) (old b : BitVec 64), F64.decode ((WideAtomicOp.addF64 target).eval old b 0) =
     (Exact.add (F64.decode old) (F64.decode b)).round F64.rounded
 
+/-- `add` of `.f32` in shared memory, `DS_ADD_F32`: one rounding, denormals kept. In global memory the manual leaves the
+result of `ADD_F32` open (`Device.atomicAdd`). -/
+def SharedFloatAtomExpected : Prop :=
+  ∀ (target : Target) (old b : Word), F32.decode ((AtomicOp.addF32 target).eval old b 0) =
+    (Exact.add (F32.decode old) (F32.decode b)).round F32.rounded
+
 /-- Memory with the eight bytes at an address replaced. -/
 def _root_.AMDGPU.Memory.write64 (memory : Memory) (place : Nat) (value : BitVec 64) : Memory :=
   (memory.write place (value.extractLsb' 0 32)).write (place + 4) (value.extractLsb' 32 32)

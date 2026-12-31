@@ -380,7 +380,18 @@ def check_conversion(target, name, words, results):
     return True
 
 
-ONCE = ("div_f64", "max3", "once", "integral", "clamp", "ocppack", "ocpunpack")
+ONCE = (
+    "div_f64",
+    "modify",
+    "reciprocal",
+    "root",
+    "max3",
+    "once",
+    "integral",
+    "clamp",
+    "ocppack",
+    "ocpunpack",
+)
 
 # The OCP byte formats: exponent bits, fraction bits, bias and the largest finite number.
 OCP = {"e4m3": (4, 3, 7, 448), "e5m2": (5, 2, 15, 57344)}
@@ -447,6 +458,34 @@ def check_once(name, words, results):
     if operation == "div":
         a, b, _ = elements("f64", words)[0]
         return check_double_quotient(decode("f64", a), decode("f64", b), decode("f64", code))  # fmt: skip
+    if operation == "reciprocal":
+        a = elements("f64", words)[0][0]
+        one = ("number", False, Fraction(1))
+        return check_double_quotient(one, decode("f64", a), decode("f64", code))
+    if operation == "root":
+        # The manual gives an error below 2 ^ 29 units, for numbers in the normal range.
+        x, value = decode("f64", elements("f64", words)[0][0]), decode("f64", code)
+        if x[0] != "number" or not Fraction(2) ** -1022 <= x[2] <= Fraction(2) ** 1022:
+            return True
+        if form[0] != "rcp" and x[1]:
+            return value[0] == "nan"
+        # The square of the result, relative to the exact one.
+        power = 1 if form[0] == "rcp" else 2
+        exact = x[2] if form[0] == "sqrt" else 1 / x[2]
+        error = abs(value[2] ** power / exact - 1)
+        return value[1] == x[1] and error <= power * Fraction(2) ** -23 * (1 + Fraction(1, 2**20))  # fmt: skip
+    if operation == "modify":
+        source, mode, sat, result = form
+        x = decode(source, elements(source, words)[0][0])
+        if mode != "none":
+            x = unary_results(mode, x)[0]
+        if sat == "sat":
+            if x[0] == "nan":
+                return True
+            zero, one = ("number", False, Fraction(0)), ("number", False, Fraction(1))
+            x = max(min(x, one, key=order), zero, key=order)
+        found = decode(result, code % 2 ** (1 + sum(FORMATS[result])))
+        return same_value(found, rounded(result, x), sat == "sat" or mode != "none")
     if operation == "max3":
         base = form[0].removesuffix("x2")
         found = elements(form[0], results[:2] + [0] * 4)
@@ -530,6 +569,8 @@ def random_once(name, words, generator):
         value = steps * 2.0**-fraction_bits + generator.choice((-1, 0, 1)) * 2.0 ** -generator.randrange(20, 50)  # fmt: skip
         words[:2] = encode_double(sign * value * 2.0**exponent)
         return True
+    if operation == "modify" and form[0] == "f64" and form[3] != "f64":
+        return random_once(f"once_f64_{form[3]}", words, generator)
     if operation in ("clamp", "integral") and form[1] == "f64":
         bits = generator.randrange(1, 68)
         value = float(generator.getrandbits(bits)) + generator.choice((-1, -0.5, 0, 0.25, 0.5, 0.75, 1))  # fmt: skip

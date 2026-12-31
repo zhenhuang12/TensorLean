@@ -3,6 +3,7 @@ import AMDGPU.Lowering.Instr.AsyncCopySpec
 import AMDGPU.Lowering.Instr.BulkSpec
 import AMDGPU.Lowering.Instr.ByteFloatSpec
 import AMDGPU.Lowering.Instr.CopyGroupsSpec
+import AMDGPU.Lowering.Instr.ConvertFloatSpec
 import AMDGPU.Lowering.Instr.ConvertOnceSpec
 import AMDGPU.Lowering.Instr.DivideDoubleSpec
 import AMDGPU.Lowering.Instr.DivideFloatSpec
@@ -479,6 +480,18 @@ def printDoubles (target : Target) : IO Unit := do
   for signed in [false, true] do
     printValue target s!"once_{signedName signed}32_f64" [.cvtF64Int signed 54 (.vgpr 40)]
     printValue target s!"once_{signedName signed}64_f64" (pairToDouble target signed 54 40 64)
+  -- An integer rounding or none, with and without a clamp.
+  for source in [Element.f64, .f32, .f16, .bf16] do
+    for (name, mode) in [("none", none), ("rni", some IntegerRound.nearest), ("rmi", some .down)] do
+      for sat in [false, true] do
+        let form := s!"modify_{elementName source}_{name}_{if sat then "sat" else "plain"}"
+        for result in [Element.f32, .f16, .bf16] do
+          printValue target s!"{form}_{elementName result}"
+            (modifyDouble target source mode sat (.vgpr 40) (.vgpr 41) 64 36 ++ narrowOnce target result 54 64 36)
+        printValue target s!"{form}_f64" (modifyDouble target source mode sat (.vgpr 40) (.vgpr 41) 54 36)
+  printValue target "reciprocal_f64" (reciprocalDouble target 54 40 64 36)
+  for (name, op) in [("rcp", F64Op.rcp), ("sqrt", .sqrt), ("rsqrt", .rsq)] do
+    printValue target s!"root_{name}_f64" [.f64 target op 54 (doubleRegister 40) (doubleLiteral 0) (doubleLiteral 0)]
   printValue target "ocppack_e4m3" (packOcp target .e4m3 54 64 (.vgpr 40) (.vgpr 42))
   printValue target "ocppack_e5m2" (packOcp target .e5m2 54 64 (.vgpr 40) (.vgpr 42))
   printValue target "ocpunpack_e4m3" (unpackOcp target 54 64 (.vgpr 40))
@@ -542,6 +555,9 @@ def printSynchronization (target : Target) : IO Unit := do
   printWave target "mbarrier_init" [.store 1 43 (.lds 42 0), waitAll]
   printWave target "mbarrier_arrive" (arriveCode (some 56) 43 42)
   printWave target "mbarrier_test" (testCode 43 42 56 57 30 60 (.vgpr 44) (.vgpr 45))
+  -- Limit `v43`, address `v42`, a zero `v44`, expected arrivals `v45`, parity `v48`, result `s[52:53]`.
+  IO.println s!"round_arrive\t{← printAll "round_arrive" "" (padded target (arriveCode none 43 42))}"
+  IO.println s!"round_test\t{← printAll "round_test" "" (padded target (testCode 44 42 46 47 52 60 (.vgpr 45) (.vgpr 48)))}"
   -- Two stores, `bar.warp.sync`, and loads from the addresses of another lane.
   printWave target "warp_sync" [.store 1 43 (.global 40 0), .store 1 44 (.lds 42 0), waitAll, .load 1 56 (.global 46 0),
     .load 1 57 (.lds 45 0), waitAll]

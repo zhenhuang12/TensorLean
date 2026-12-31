@@ -13,6 +13,8 @@ import AMDGPU.Lowering.Instr.ByteFloat
 import AMDGPU.Lowering.Instr.Collective
 import AMDGPU.Lowering.Instr.ControlRows
 import AMDGPU.Lowering.Instr.ConversionRows
+import AMDGPU.Lowering.Instr.ConvertFloat
+import AMDGPU.Lowering.Instr.ConvertFloatSpec
 import AMDGPU.Lowering.Instr.ConvertOnce
 import AMDGPU.Lowering.Instr.Copy
 import AMDGPU.Lowering.Instr.CopyGroups
@@ -45,6 +47,8 @@ import AMDGPU.Lowering.Instr.Memory
 import AMDGPU.Lowering.Instr.MemoryRows
 import AMDGPU.Lowering.Instr.MixedFma
 import AMDGPU.Lowering.Instr.Move
+import AMDGPU.Lowering.Instr.NamedBarrier
+import AMDGPU.Lowering.Instr.NamedBarrierSpec
 import AMDGPU.Lowering.Instr.Narrow
 import AMDGPU.Lowering.Instr.OcpBytes
 import AMDGPU.Lowering.Instr.Ops

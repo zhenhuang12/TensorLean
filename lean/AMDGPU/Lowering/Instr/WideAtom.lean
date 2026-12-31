@@ -17,6 +17,9 @@ theorem wide_read (signed : Bool) (a : BitVec 64) :
   · simp only [IntType.read, ite_true, RegWidth.toSigned, RegWidth.bits, BitVec.toInt_eq_toNat_cond]
     split_ifs <;> omega
 
+theorem shared_float_atom_expected : SharedFloatAtomExpected := fun target _ _ =>
+  (F32.decode_withNaN target .dsAdd _ _).trans ((F32.decode_addValue _ _).trans (F64.exact_word_expected.1 _ _))
+
 theorem wide_atom_value_expected : WideAtomValueExpected := by
   refine ⟨fun op signed old b c => ?_, fun target old b => F64.double_expected.1 target old b 0⟩
   have equal : ∀ x y : BitVec 64, x = y ↔ x.toNat = y.toNat := fun x y => BitVec.toNat_inj.symm
