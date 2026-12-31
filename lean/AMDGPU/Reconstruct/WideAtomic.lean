@@ -12,8 +12,8 @@ def wideAtomicOf (r : Regs) (location : Location) (op : WideAtomicOp) (dst : Opt
   { space := location.space, addresses := location.address 0, mask := r.exec, result := dst
     action := .wide op (Vector.ofFn (r.pairAt data))
       (match op with
-        | .add => Vector.replicate 64 0
-        | .cmpswap => Vector.ofFn (r.pairAt compare)) }
+        | .cmpswap => Vector.ofFn (r.pairAt compare)
+        | _ => Vector.replicate 64 0) }
 
 theorem wideAtomic_effect {r : Regs} {address : Address} {location : Location} {queue : Queue}
     (located : r.locate address = some location) (queued : location.queue = some queue)

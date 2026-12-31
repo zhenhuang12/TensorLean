@@ -1,18 +1,28 @@
+import AMDGPU.Lowering.Instr.ArriveRowSpec
 import AMDGPU.Lowering.Instr.AsyncCopySpec
 import AMDGPU.Lowering.Instr.BulkSpec
 import AMDGPU.Lowering.Instr.ByteFloatSpec
 import AMDGPU.Lowering.Instr.CopyGroupsSpec
+import AMDGPU.Lowering.Instr.ConvertFloatSpec
+import AMDGPU.Lowering.Instr.ConvertOnceSpec
+import AMDGPU.Lowering.Instr.DivideDoubleSpec
 import AMDGPU.Lowering.Instr.DivideFloatSpec
 import AMDGPU.Lowering.Instr.DoubleOrderSpec
 import AMDGPU.Lowering.Instr.EncodableSpec
 import AMDGPU.Lowering.Instr.GuardLoopSpec
 import AMDGPU.Lowering.Instr.HalfOrderSpec
+import AMDGPU.Lowering.Instr.LaunchRowsSpec
 import AMDGPU.Lowering.Instr.MagnitudeRowsSpec
+import AMDGPU.Lowering.Instr.MatrixRowsSpec
+import AMDGPU.Lowering.Instr.Max3RowsSpec
+import AMDGPU.Lowering.Instr.OcpBytesSpec
 import AMDGPU.Lowering.Instr.PairRowsSpec
 import AMDGPU.Lowering.Instr.PollSpec
 import AMDGPU.Lowering.Instr.QuadBitsSpec
 import AMDGPU.Lowering.Instr.QuadHighSpec
 import AMDGPU.Lowering.Instr.SitesSpec
+import AMDGPU.Lowering.Instr.WarpProductHalfSpec
+import AMDGPU.Lowering.Instr.WideReduceSpec
 
 /-! Print the sequences of the PTX instruction rows as assembly text for `isa_rows.py`. Each line has a name and
 the instructions of a sequence. The sequences are the terms that the theorems are about, so the device runs what
@@ -37,7 +47,7 @@ def ssrc : SSrc → String
 
 def ssrc64 : SSrc64 → Option String
   | .reg low => some (pair low)
-  | .lit _ => none
+  | .lit value => if value = BitVec.allOnes 64 then some "-1" else none
 
 def vsrc : VSrc → String
   | .vgpr index => s!"v{index}"
@@ -73,6 +83,7 @@ def vectorOp3 : VOp3 → Option String
   | .or3 => "v_or3_b32"
   | .bfi => "v_bfi_b32"
   | .bfeI32 => "v_bfe_i32"
+  | .bfeU32 => "v_bfe_u32"
   | .lshlOr => "v_lshl_or_b32"
   | _ => none
 
@@ -101,12 +112,51 @@ def packed (name : String) (dst : Nat) (sources : List PkSrc) : Option String :=
   let signs := String.intercalate "," (read.map (toString ·.2))
   some s!"{name} {vectorPair dst}, {String.intercalate ", " (read.map (·.1))} neg_lo:[{signs}] neg_hi:[{signs}]"
 
+/-- Both halves of the operands of a packed binary16 operation, in their own places. -/
+def halfPairs (name : String) (dst : Nat) (sources : List (HalfSrc × HalfSrc)) : Option String := do
+  let read ← sources.mapM fun
+    | (⟨.vgpr low, false, false⟩, ⟨.vgpr high, true, false⟩) => if low = high then some s!"v{low}" else none
+    | _ => none
+  some s!"{name} v{dst}, {String.intercalate ", " read}"
+
+/-- The name of a binary64 operation and the number of its operands. -/
+def doubleOp : F64Op → Option (String × Nat)
+  | .add => some ("v_add_f64", 2) | .mul => some ("v_mul_f64", 2) | .fma => some ("v_fma_f64", 3)
+  | .min => some ("v_min_f64", 2) | .max => some ("v_max_f64", 2) | .divFixup => some ("v_div_fixup_f64", 3)
+  | .rcp => some ("v_rcp_f64", 1) | .sqrt => some ("v_sqrt_f64", 1) | .rsq => some ("v_rsq_f64", 1)
+  | .trunc => some ("v_trunc_f64", 1) | .ceil => some ("v_ceil_f64", 1) | .rndne => some ("v_rndne_f64", 1)
+  | .floor => some ("v_floor_f64", 1)
+  | _ => none
+
 def comparison : Lowering.Ops.Compare → String
   | .lt => "lt" | .eq => "eq" | .le => "le" | .gt => "gt" | .ne => "ne" | .ge => "ge"
 
 def vectorAddress : Address → Option (String × String × String)
   | .lds addr offset => some ("ds", s!"v{addr}", s!" offset:{offset}")
   | .global addr offset => some ("global", s!"v[{addr}:{addr + 1}]", s!", off offset:{offset}")
+  | _ => none
+
+def registers (first count : Nat) : String := if count = 1 then s!"v{first}" else s!"v[{first}:{first + count - 1}]"
+
+/-- The names of an atomic operation in global memory and in LDS. -/
+def atomicOp : AtomicOp → Option (String × String)
+  | .add => some ("add", "add_u32") | .inc => some ("inc", "inc_u32") | .dec => some ("dec", "dec_u32")
+  | .smin => some ("smin", "min_i32") | .umin => some ("umin", "min_u32")
+  | .smax => some ("smax", "max_i32") | .umax => some ("umax", "max_u32")
+  | .and => some ("and", "and_b32") | .or => some ("or", "or_b32") | .xor => some ("xor", "xor_b32")
+  | _ => none
+
+def wideAtomicOp : WideAtomicOp → Option String
+  | .add => some "add_x2" | .smin => some "smin_x2" | .umin => some "umin_x2" | .smax => some "smax_x2"
+  | .umax => some "umax_x2" | .and => some "and_x2" | .or => some "or_x2" | .xor => some "xor_x2" | .inc => some "inc_x2"
+  | .dec => some "dec_x2" | .addF64 _ => some "add_f64"
+  | _ => none
+
+def matrixName (form : MatrixForm) : Option String :=
+  match form with
+  | ⟨.f32, false, false, false⟩ => some "v_mfma_f32_16x16x4_f32"
+  | ⟨.f16, false, false, false⟩ => some "v_mfma_f32_16x16x16_f16"
+  | ⟨.bf16, false, false, false⟩ => some "v_mfma_f32_16x16x16_bf16"
   | _ => none
 
 /-- `label` is the target of a branch. -/
@@ -175,9 +225,19 @@ def text (label : String) : Instr → Option String
     some s!"v_div_fixup_f32 v{dst}, {vsrc value}, {vsrc denominator}, {vsrc numerator}"
   | .packFp8 _ false false dst a b none => some s!"v_cvt_pk_fp8_f32 v{dst}, v{a}, v{b}"
   | .unpackFp8 _ false dst src none => some s!"v_cvt_pk_f32_fp8 {vectorPair dst}, v{src}"
-  | .f64 _ .add dst a b _ => do some s!"v_add_f64 {vectorPair dst}, {← fsrc64 a}, {← fsrc64 b}"
-  | .f64 _ .mul dst a b _ => do some s!"v_mul_f64 {vectorPair dst}, {← fsrc64 a}, {← fsrc64 b}"
-  | .f64 _ .fma dst a b c => do some s!"v_fma_f64 {vectorPair dst}, {← fsrc64 a}, {← fsrc64 b}, {← fsrc64 c}"
+  | .fop3 _ .max3 dst a b c => some s!"v_max3_f32 v{dst}, {fsrc a}, {fsrc b}, {fsrc c}"
+  | .packBf8 _ false false dst a b => some s!"v_cvt_pk_bf8_f32 v{dst}, v{a}, v{b}"
+  | .pkF16 _ .max dst a b _ => halfPairs "v_pk_max_f16" dst [a, b]
+  | .pkF16 _ .mul dst a b _ => halfPairs "v_pk_mul_f16" dst [a, b]
+  | .f64 _ op dst a b c => do
+    let (name, count) ← doubleOp op
+    some s!"{name} {vectorPair dst}, {String.intercalate ", " (← ([a, b, c].take count).mapM fsrc64)}"
+  | .f64Scale _ dst mask value denominator numerator => do
+    some s!"v_div_scale_f64 {vectorPair dst}, {pair mask}, {← fsrc64 value}, {← fsrc64 denominator}, {← fsrc64 numerator}"
+  | .f64Fmas _ dst a b c => do some s!"v_div_fmas_f64 {vectorPair dst}, {← fsrc64 a}, {← fsrc64 b}, {← fsrc64 c}"
+  | .f64Ldexp _ dst a power => do some s!"v_ldexp_f64 {vectorPair dst}, {← fsrc64 a}, {vsrc power}"
+  | .cvtIntF64 signed dst a => do some s!"v_cvt_{if signed then "i" else "u"}32_f64 v{dst}, {← fsrc64 a}"
+  | .cvtF64Int signed dst a => some s!"v_cvt_f64_{if signed then "i" else "u"}32 {vectorPair dst}, {vsrc a}"
   | .cvtF32F64 _ false dst a => do some s!"v_cvt_f32_f64 v{dst}, {← fsrc64 a}"
   | .cvtF64F32 _ false dst a => some s!"v_cvt_f64_f32 {vectorPair dst}, {vsrc a}"
   | .vcmpLtF64 dst a b => do some s!"v_cmp_lt_f64 {pair dst}, {← fsrc64 a}, {← fsrc64 b}"
@@ -185,17 +245,44 @@ def text (label : String) : Instr → Option String
   | .pkSel2 _ .mul dst a b => packed "v_pk_mul_f32" dst [a, b]
   | .pkSelFma _ dst a b c => packed "v_pk_fma_f32" dst [a, b, c]
   | .dsWrite64 addr data offset => some s!"ds_write_b64 v{addr}, v[{data}:{data + 1}] offset:{offset}"
-  | .narrowLoad ⟨false, false, .word⟩ dst address => do
+  | .sload 1 dst base offset => some s!"s_load_dword {scalar dst}, {pair base}, {offset}"
+  | .madU64 dst carry a b c =>
+    some s!"v_mad_u64_u32 {vectorPair dst}, {pair carry}, {vsrc a}, {vsrc b}, {vectorPair c}"
+  | .matrix _ form dst a b (.inl c) => do
+    let (inputs, outputs) := (form.inputRegs, form.outputRegs)
+    some s!"{← matrixName form} {registers dst outputs}, {registers a inputs}, {registers b inputs}, {registers c outputs}"
+  | .load count dst address => do
     let (space, addr, offset) ← vectorAddress address
-    some s!"{if space = "ds" then "ds_read_u8" else "global_load_ubyte"} v{dst}, {addr}{offset}"
-  | .narrowStore false false src address => do
+    let name ← match space, count with
+      | "ds", 1 => some "ds_read_b32" | "ds", 2 => some "ds_read_b64"
+      | "global", 1 => some "global_load_dword" | "global", 2 => some "global_load_dwordx2" | _, _ => none
+    some s!"{name} {registers dst count}, {addr}{offset}"
+  | .store 1 src address => do
     let (space, addr, offset) ← vectorAddress address
-    if space = "ds" then some s!"ds_write_b8 {addr}, v{src}{offset}"
-    else some s!"global_store_byte {addr}, v{src}{offset}"
-  | .atomic .add result (.global addr offset) data _ =>
-    match result with
-    | some dst => some s!"global_atomic_add v{dst}, v[{addr}:{addr + 1}], v{data}, off offset:{offset} sc0"
-    | none => some s!"global_atomic_add v[{addr}:{addr + 1}], v{data}, off offset:{offset}"
+    some s!"{if space = "ds" then "ds_write_b32" else "global_store_dword"} {addr}, v{src}{offset}"
+  | .narrowLoad ⟨short, false, .word⟩ dst address => do
+    let (space, addr, offset) ← vectorAddress address
+    let name := match space, short with
+      | "ds", false => "ds_read_u8" | "ds", true => "ds_read_u16" | _, false => "global_load_ubyte" | _, true => "global_load_ushort"
+    some s!"{name} v{dst}, {addr}{offset}"
+  | .narrowStore short false src address => do
+    let (space, addr, offset) ← vectorAddress address
+    let name := match space, short with
+      | "ds", false => "ds_write_b8" | "ds", true => "ds_write_b16" | _, false => "global_store_byte" | _, true => "global_store_short"
+    some s!"{name} {addr}, v{src}{offset}"
+  | .atomic op result address data _ => do
+    let (globalName, sharedName) ← atomicOp op
+    match address, result with
+    | .global addr offset, some dst =>
+      some s!"global_atomic_{globalName} v{dst}, {vectorPair addr}, v{data}, off offset:{offset} sc0"
+    | .global addr offset, none => some s!"global_atomic_{globalName} {vectorPair addr}, v{data}, off offset:{offset}"
+    | .lds addr offset, some dst =>
+      let parts := sharedName.splitOn "_"
+      some s!"ds_{parts.getD 0 ""}_rtn_{parts.getD 1 ""} v{dst}, v{addr}, v{data} offset:{offset}"
+    | .lds addr offset, none => some s!"ds_{sharedName} v{addr}, v{data} offset:{offset}"
+    | _, _ => none
+  | .wideAtomic op none (.global addr offset) data _ => do
+    some s!"global_atomic_{← wideAtomicOp op} {vectorPair addr}, {vectorPair data}, off offset:{offset}"
   | _ => none
 
 def printAll (name label : String) (code : List Instr) : IO String := do
@@ -259,6 +346,8 @@ def printQuads (target : Target) : IO Unit := do
   printCode target "quad_shl" quadShl 5
   printCode target "quad_bfi" quadBfi 10
   printCode target "quad_brev" { steps := (List.range 4).map fun k => .op1 .bfrev (.src (3 - k)), words := four } 4
+  printCode target "quad_popc" { steps := [.op2 .bcnt (.src 0) (.lit 0), .op2 .bcnt (.src 1) (.tmp 0),
+    .op2 .bcnt (.src 2) (.tmp 1), .op2 .bcnt (.src 3) (.tmp 2)], words := [.tmp 3] } 4
   printCode target "quad_clz" { steps := quadZeros 0 quadA, words := [.tmp 10] } 4
   printCode target "quad_selp" { steps := quadSelect quadB quadA (.src 0), words := four } 8
   for signed in [false, true] do
@@ -360,6 +449,123 @@ def printConversions (target : Target) : IO Unit := do
   printValue target "unpackbytes" (unpackBytes target 54 64 40)
   printCode target "unpackbytes_e5m2" unpackShortFloats 1
 
+/-- The rows of `.f64`, conversions that round once, and the OCP byte formats. -/
+def printDoubles (target : Target) : IO Unit := do
+  let rounds := [IntegerRound.nearest, .zero, .down, .up]
+  let widths := [ShortWidth.w8, .w16, .w32]
+  printValue target "div_f64" (divideDouble target 54 40 42 64 36)
+  printValue target "max3_f64" (doubleMax3 target 54 40 42 44 64)
+  for element in [Element.f16, .bf16] do
+    printValue target s!"max3_{elementName element}x2" (halfMax3 target element 54 40 42 44 64)
+  for result in [Element.f32, .f16, .bf16] do
+    printValue target s!"once_f64_{elementName result}" (fromDouble target result 54 40 64 36)
+    for signed in [false, true] do
+      for width in widths do
+        printValue target s!"once_{signedName signed}{width.bits}_{elementName result}"
+          (fromShort target width signed result 54 (.vgpr 40) 64 36)
+      printValue target s!"once_{signedName signed}64_{elementName result}" (fromWide target signed result 54 40 64 36)
+  for mode in rounds do
+    printValue target s!"integral_{roundName mode}_f64"
+      [.f64 target mode.opcode64 54 (doubleRegister 40) (doubleLiteral 0) (doubleLiteral 0)]
+    for signed in [false, true] do
+      for width in widths do
+        printValue target s!"clamp_{roundName mode}_f64_{signedName signed}{width.bits}"
+          [.f64 target mode.opcode64 64 (doubleRegister 40) (doubleLiteral 0) (doubleLiteral 0),
+            .cvtIntF64 signed 64 (doubleRegister 64),
+            .vop2 (if signed then .minI32 else .minU32) 64 (.scalar (.lit (BitVec.ofInt 32 (width.high signed)))) (.vgpr 64),
+            .vop2 (if signed then .maxI32 else .maxU32) 54 (.scalar (.lit (BitVec.ofInt 32 (width.low signed)))) (.vgpr 64)]
+      for source in [Element.f64, .f32, .f16, .bf16] do
+        printValue target s!"clamp_{roundName mode}_{elementName source}_{signedName signed}64"
+          (widenElement target source 64 (.vgpr 40) (.vgpr 41) ++ doubleToPair target mode signed 54 64 66)
+  for signed in [false, true] do
+    printValue target s!"once_{signedName signed}32_f64" [.cvtF64Int signed 54 (.vgpr 40)]
+    printValue target s!"once_{signedName signed}64_f64" (pairToDouble target signed 54 40 64)
+  -- An integer rounding or none, with and without a clamp.
+  for source in [Element.f64, .f32, .f16, .bf16] do
+    for (name, mode) in [("none", none), ("rni", some IntegerRound.nearest), ("rmi", some .down)] do
+      for sat in [false, true] do
+        let form := s!"modify_{elementName source}_{name}_{if sat then "sat" else "plain"}"
+        for result in [Element.f32, .f16, .bf16] do
+          printValue target s!"{form}_{elementName result}"
+            (modifyDouble target source mode sat (.vgpr 40) (.vgpr 41) 64 36 ++ narrowOnce target result 54 64 36)
+        printValue target s!"{form}_f64" (modifyDouble target source mode sat (.vgpr 40) (.vgpr 41) 54 36)
+  printValue target "reciprocal_f64" (reciprocalDouble target 54 40 64 36)
+  for (name, op) in [("rcp", F64Op.rcp), ("sqrt", .sqrt), ("rsqrt", .rsq)] do
+    printValue target s!"root_{name}_f64" [.f64 target op 54 (doubleRegister 40) (doubleLiteral 0) (doubleLiteral 0)]
+  printValue target "ocppack_e4m3" (packOcp target .e4m3 54 64 (.vgpr 40) (.vgpr 42))
+  printValue target "ocppack_e5m2" (packOcp target .e5m2 54 64 (.vgpr 40) (.vgpr 42))
+  printValue target "ocpunpack_e4m3" (unpackOcp target 54 64 (.vgpr 40))
+
+/-! Rows of a whole wave with memory, with the prefix `wave_`, for `isa_row_memory.py`. `v[40:41]` is a global address, `v42`
+is a shared address, further operands follow. Results start at `v56`, and a result predicate is `s[30:31]`. -/
+
+/-- `padded` compares every pair of instructions, so long code gets its wait states in parts. `JoinedExpected` allows the
+parts to follow each other after idle states. -/
+def paddedParts (target : Target) (code : List Instr) : List Instr :=
+  List.intercalate (idle Instr.maxStates) ((code.toChunks 48).map (padded target))
+
+def printWave (target : Target) (name : String) (code : List Instr) : IO Unit := do
+  IO.println s!"wave_{name}\t{← printAll name "" (paddedParts target (encodable 160 code))}"
+
+def printTransfers (target : Target) : IO Unit := do
+  let lit (value : Word) : VSrc := .scalar (.lit value)
+  let transfer (pieces : List Piece) : Lowering.Rows.Transfer :=
+    { low := .vgpr 40, high := .vgpr 41, shared := .vgpr 42, pieces, v := 64, s := 60 }
+  -- A copy of `v43` items of `size` bytes, of which there are at most `most`.
+  let line (size most : Nat) : Lowering.Rows.Transfer := transfer <| (List.range most).map fun k =>
+    { axes := [⟨lit 0, .vgpr 43, lit (BitVec.ofNat 32 size), lit 0, k⟩], out := size * k }
+  printWave target "bulk_load" ((line 1 12).code true false)
+  printWave target "bulk_store" ((line 1 12).code false false)
+  -- A box of 3 by 2 elements of two bytes, from the coordinates `v43` and `v44` of a tensor of `v45` by `v46`
+  -- elements, whose rows are `v[47:48]` bytes apart. The swizzle exchanges the halves of 16 bytes.
+  let box : Lowering.Rows.Transfer := transfer <| (List.range 12).map fun k =>
+    { axes := [⟨.vgpr 43, .vgpr 45, lit 2, lit 0, k / 2 % 3⟩, ⟨.vgpr 44, .vgpr 46, .vgpr 47, .vgpr 48, k / 6⟩,
+        ⟨lit 0, lit 2, lit 1, lit 0, k % 2⟩], out := k ^^^ 8 }
+  printWave target "tensor_load" (box.code true true)
+  printWave target "tensor_store" (box.code false false)
+  for (name, op) in [("add", AtomicOp.add), ("inc", .inc), ("dec", .dec), ("smin", .smin), ("umin", .umin), ("smax", .smax),
+      ("umax", .umax), ("and", .and), ("or", .or), ("xor", .xor)] do
+    printWave target s!"reduce_{name}_32" ((line 4 3).reduceCode op)
+  for (name, op) in [("add", WideAtomicOp.add), ("inc", .inc), ("dec", .dec), ("smin", .smin), ("umin", .umin), ("smax", .smax),
+      ("umax", .umax), ("and", .and), ("or", .or), ("xor", .xor), ("fadd", .addF64 target)] do
+    printWave target s!"reduce_{name}_64" ((line 8 3).wideReduceCode op)
+
+def printWarps (target : Target) : IO Unit := do
+  for trans in [false, true] do
+    let suffix := if trans then "_trans" else ""
+    for count in [1, 2, 4] do
+      let move (first : Nat) : MatrixMove := { trans, count, addr := 42, regs := (first + ·), v := 64, s := 60 }
+      printWave target s!"ldmatrix_x{count}{suffix}" (move 56).loadCode
+      printWave target s!"stmatrix_x{count}{suffix}" (move 43).storeCode
+  for (name, shape, brain) in [("k16_f16", WarpMma.k16, false), ("k16_bf16", .k16, true), ("k8_f16", .k8, false),
+      ("k8_bf16", .k8, true), ("k8wide_f32", .k8Wide, false)] do
+    let row : WarpProduct := { shape, brain, clamp := false, target, a := (40 + ·), b := (44 + ·), c := (46 + ·), dst := (56 + ·)
+                               v := 64, s := 60 }
+    printWave target s!"mma_{name}" row.code
+    if name.endsWith "_f16" then
+      printWave target s!"mma_{name}_half" ({ row, c := (46 + ·), dst := (56 + ·), w := 80 } : WarpProductHalf).code
+  -- 32 rows and 16 columns in two tiles. A lane has eight columns of one row.
+  let tile (tiles regs : Nat) : TileMove :=
+    { form := { format := .f16, large := false }, tiles := fun p _ => tiles + 4 * p, count := 8
+      place := fun item lane => (lane.val % 32, 8 * (lane.val / 32) + item), regs := (regs + ·), v := 64, s := 60 }
+  printWave target "tile_load" (tile 40 56).loadCode
+  printWave target "tile_store" ((tile 56 40).storeCode (List.finRange 64))
+
+def printSynchronization (target : Target) : IO Unit := do
+  printWave target "mbarrier_init" [.store 1 43 (.lds 42 0), waitAll]
+  printWave target "mbarrier_arrive" (arriveCode (some 56) 43 42)
+  printWave target "mbarrier_test" (testCode 43 42 56 57 30 60 (.vgpr 44) (.vgpr 45))
+  -- Limit `v43`, address `v42`, a zero `v44`, expected arrivals `v45`, parity `v48`, result `s[52:53]`.
+  IO.println s!"round_arrive\t{← printAll "round_arrive" "" (padded target (arriveCode none 43 42))}"
+  IO.println s!"round_test\t{← printAll "round_test" "" (padded target (testCode 44 42 46 47 52 60 (.vgpr 45) (.vgpr 48)))}"
+  -- Two stores, `bar.warp.sync`, and loads from the addresses of another lane.
+  printWave target "warp_sync" [.store 1 43 (.global 40 0), .store 1 44 (.lds 42 0), waitAll, .load 1 56 (.global 46 0),
+    .load 1 57 (.lds 45 0), waitAll]
+  -- `s[40:41]` is the address of the implicit arguments.
+  printWave target "extent" <| [(Lowering.HiddenArg.blockCount .x, 0), (.blockCount .y, 4), (.blockCount .z, 8), (.groupSize .x, 12),
+      (.groupSize .y, 14), (.groupSize .z, 16)].zipIdx.flatMap fun ((hidden, offset), index) =>
+    extentCode hidden offset (56 + index) 60 40
+
 def main (arguments : List String) : IO Unit := do
   let target ← match arguments with
     | ["gfx942"] => pure Target.gfx942
@@ -414,3 +620,7 @@ def main (arguments : List String) : IO Unit := do
   printQuads target
   printFloats target
   printConversions target
+  printDoubles target
+  printTransfers target
+  printWarps target
+  printSynchronization target
