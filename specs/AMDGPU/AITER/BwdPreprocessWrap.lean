@@ -1,4 +1,6 @@
-import AMDGPU.AITER.BwdPreprocessInstance
+import AMDGPU.AITER.BwdPreprocessArgs
+import AMDGPU.AITER.BwdPreprocessSource
+import AMDGPU.Lowering.Contract.Launch
 import AMDGPU.Reconstruct.Refute
 
 /-!
@@ -149,6 +151,8 @@ theorem contiguous : Contiguous args grid 65600 where
 /-- The row at element index `2^31`. -/
 def row : Row grid := { batch := ⟨1, by decide⟩, head := ⟨0, by decide⟩, query := ⟨65472, by decide⟩ }
 
+theorem row_active : args.Active row := show (65472 : Int) < 65600 by decide
+
 /-- The workgroup that handles it, in lane 0 of wave 0. -/
 def group : grid.Group := (⟨1023, by decide⟩, ⟨1, by decide⟩, ⟨0, by decide⟩)
 
@@ -211,7 +215,7 @@ theorem load_index_wraps {target : Target} {words descriptor : List Nat}
     · rename_i queue op effect
       have member : (Space.global, wrapped) ∈ op.reads := by simpa using about
       constructor
-      · refine ⟨_, reachable.step (.issue group 0 (.memory running fetch effect)), row, by decide,
+      · refine ⟨_, reachable.step (.issue group 0 (.memory running fetch effect)), row, row_active,
           by decide, group, 0, op, ?_, wrapped, ⟨_, member, rfl, le_rfl, by omega⟩, by decide,
           by decide, not_readable⟩
         simp only [Machine.setWave, Function.update_self]
