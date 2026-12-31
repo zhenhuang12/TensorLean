@@ -1,5 +1,5 @@
 import AMDGPU.Frontend.Decode
-import AMDGPU.Frontend.Dispatch
+import AMDGPU.Lowering.Descriptor
 import AMDGPU.Reconstruct.Sound
 import AMDGPU.Semantics.WaitStates
 
@@ -11,7 +11,24 @@ written. Strides count elements. The program is a parameter, given as the words 
 
 namespace AMDGPU.AITER.BwdPreprocess
 
-open AMDGPU.Dispatch
+open AMDGPU.Lowering (Abi Extent Firmware)
+
+/-- Number of workgroups in each dimension. -/
+abbrev Grid := Extent
+
+abbrev Grid.Group (grid : Grid) := Fin grid.x × Fin grid.y × Fin grid.z
+
+/-- Workgroups of 512 work-items, eight waves, over a grid. Memory holds the kernarg segment. -/
+def dispatch (grid : Grid) (kernarg : BitVec 64) (memory : Memory) : Lowering.Dispatch where
+  groups := grid
+  groupSize := ⟨512, 1, 1⟩
+  kernargBase := kernarg.toNat
+  kernarg offset := memory (kernarg.toNat + offset)
+
+/-- The machine is in the launch state of that dispatch. LDS is arbitrary. -/
+def Starts (abi : Abi) (firmware : Firmware) (kernarg : BitVec 64) {grid : Grid}
+    (start : Machine grid.Group 8) : Prop :=
+  (dispatch grid kernarg start.global).Starts abi firmware 0 start.global start
 
 /-- The kernel arguments in declaration order. The two hidden scratch pointers are unused. -/
 structure Args where
@@ -191,25 +208,29 @@ def executed (program : Program) : (fuel pc : Nat) → List Instr
       .branch offset :: executed program fuel (((pc + size : Nat) : Int) + offset).toNat
     | some (instr, size) => instr :: executed program fuel (pc + size)
 
+/-- The launch ABI of a captured descriptor, with the metadata's kernarg alignment of 8 and the 256
+bytes of LDS in the dispatch packet. -/
+def launchAbi (descriptor : List Nat) : Except String Abi := Abi.ofDescriptor descriptor 8 256
+
 /-- The code decodes, and for either firmware every launch that meets the preconditions is free of
 faults and races, always progresses, ends within a bound and leaves the expected memory. The
 executed instructions reach `s_endpgm` and keep all software wait states. -/
-def Correct (words descriptor : List Nat) : Prop :=
-  ∃ entries loaded, Decode.code words = .ok entries ∧ layout descriptor = .ok loaded ∧
+def Correct (target : Target) (words descriptor : List Nat) : Prop :=
+  ∃ entries abi, Decode.code target words = .ok entries ∧ launchAbi descriptor = .ok abi ∧
     ∀ firmware : Firmware,
-      (executed (Decode.program entries) words.length firmware.entry).getLast? = some .endpgm ∧
-      Instr.wellSpaced (executed (Decode.program entries) words.length firmware.entry) = true ∧
+      let path := executed (Decode.program entries) words.length (abi.firstPc 0 firmware)
+      path.getLast? = some .endpgm ∧ Instr.wellSpaced target path = true ∧
       ∀ (grid : Grid) (a : Args) (kernarg : BitVec 64) (start : Machine grid.Group 8),
-        Starts loaded firmware kernarg start → Pre a grid kernarg start.global →
+        Starts abi firmware kernarg start → Pre a grid kernarg start.global →
         ∃ final bound, start.Correct (Decode.program entries) (access a grid kernarg) final bound ∧
           IsResult a grid start.global final
 
-/-- Some launch of whole buffers meets the preconditions and has an active row. -/
+/-- Some legal launch of whole buffers meets the preconditions and has an active row. -/
 def Satisfiable (descriptor : List Nat) : Prop :=
-  ∃ loaded, layout descriptor = .ok loaded ∧ ∀ firmware : Firmware,
+  ∃ abi, launchAbi descriptor = .ok abi ∧ ∀ firmware : Firmware,
     ∃ (grid : Grid) (a : Args) (kernarg : BitVec 64) (start : Machine grid.Group 8)
       (outBytes dOutBytes deltaBytes : Nat),
-      Starts loaded firmware kernarg start ∧
+      (dispatch grid kernarg start.global).Legal abi ∧ Starts abi firmware kernarg start ∧
       BufferPre a grid kernarg start.global outBytes dOutBytes deltaBytes ∧
       Pre a grid kernarg start.global ∧ ∃ t : Row grid, a.Active t
 

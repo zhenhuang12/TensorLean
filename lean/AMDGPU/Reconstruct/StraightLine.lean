@@ -21,6 +21,14 @@ def loadedS : Instr → List SReg
   | .sload count dst .. => (List.range count).map (dst + ·)
   | _ => []
 
+/-- The instructions this method evaluates. A program with any other one is rejected. -/
+def straight : Instr → Bool
+  | .nop .. | .branch .. | .endpgm | .barrier | .waitcnt .. | .smov .. | .smov64 .. | .sop2 ..
+  | .sand64 .. | .scselect64 .. | .scmpEqU32 .. | .sload .. | .readfirstlane .. | .vop1 ..
+  | .vop2 .. | .vop3 .. | .vcmpGtI32 .. | .vcndmask .. | .movDpp .. | .pk2 .. | .pkFma ..
+  | .bufferLoad .. | .bufferStore .. | .dsWrite64 .. | .dsRead32 .. => true
+  | _ => false
+
 def isMemory : Instr → Bool
   | .sload .. | .bufferLoad .. | .bufferStore .. | .dsWrite64 .. | .dsRead32 .. => true
   | _ => false
@@ -59,7 +67,8 @@ def clear (s : Position) (instr : Instr) : Bool :=
 /-- The position after an instruction that `program` holds at `s.pc`. -/
 def step (program : Program) (s : Position) (step : Step) : Option Position :=
   let next := s.pc + step.2
-  if s.finished = false ∧ program s.pc = some step ∧ s.clear step.1 = true then
+  if s.finished = false ∧ program s.pc = some step ∧ s.clear step.1 = true ∧
+      step.1.straight = true then
     match step.1 with
     | .branch offset => some { s with pc := (next + offset).toNat }
     | .bufferLoad .. | .bufferStore .. =>
@@ -108,7 +117,7 @@ def advance (x : Point) (step : Step) : Point :=
       regs := x.regs.setAll (op.regWrites (P.view g x.interval)), pc := next
       lgkm := x.lgkm ++ [op], issued := op :: x.issued, recent := op :: x.recent }
   | .wait vm lgkm => { x with
-      pc := next, vm := Plan.kept vm x.vm, lgkm := if lgkm then [] else x.lgkm }
+      pc := next, vm := Plan.kept vm x.vm, lgkm := Plan.keptLgkm lgkm x.lgkm }
   | .barrier => { x with pc := next, interval := x.interval + 1, recent := [] }
   | .exit => { x with vm := [], lgkm := [], finished := true }
   | .fault => x
@@ -148,6 +157,11 @@ theorem keptOf_map (limit : Option Nat) (ops : List Pending) :
     (Plan.kept limit ops).map summary = keptOf limit (ops.map summary) := by
   cases limit <;> simp [Plan.kept, keptOf, List.map_drop]
 
+theorem keptAtMost_zero (ops : List Pending) : keptAtMost 0 ops = [] := by
+  induction ops with
+  | nil => rfl
+  | cons op rest ih => simp [keptAtMost, ih]
+
 /-- The memory operation of a step, if it issues one, is valid, and it does not fault. -/
 def MemoryValid (P : Plan Group waves) (access : Access) (g : Group) (i : Fin waves) (x : Point)
     (step : Step) : Prop :=
@@ -169,7 +183,7 @@ theorem step_sound {program : Program} {access : Access} {i : Fin waves} {x : Po
   split at h
   case isFalse => cases h
   rename_i static
-  obtain ⟨active, fetch, clear⟩ := static
+  obtain ⟨active, fetch, clear, straight⟩ := static
   have clear := clear_sound clear
   replace active : x.finished = false := active
   replace fetch : program x.pc = some (instr, size) := fetch
@@ -181,13 +195,13 @@ theorem step_sound {program : Program} {access : Access} {i : Fin waves} {x : Po
     rename_i idle
     have idle : x.vm = [] ∧ x.lgkm = [] := by simpa [position] using idle
     cases h
-    exact ⟨.barrier active fetch rfl idle, rfl⟩
+    exact ⟨.barrier active fetch rfl idle.2 (by simp [idle.1]), rfl⟩
   | endpgm => cases h; exact ⟨.exit active fetch clear rfl, rfl⟩
   | waitcnt vm lgkm =>
     cases h
     refine ⟨.wait active fetch clear rfl, ?_⟩
     simp only [advance, Instr.effect, position, keptOf_map]
-    cases lgkm <;> rfl
+    cases lgkm <;> simp [Plan.keptLgkm, keptAtMost_zero]
   | sload | dsWrite64 | dsRead32 =>
     cases h
     obtain ⟨queue, op, effect, valid⟩ := memory rfl
@@ -213,7 +227,11 @@ theorem step_sound {program : Program} {access : Access} {i : Fin waves} {x : Po
       simpa only [advance, effect] using this
     · simp [advance, effect, position, summary, Pending.vregs, Pending.sregs,
         Instr.loadedV, Instr.loadedS]
-  | _ => cases h; exact ⟨.regs active fetch clear rfl, rfl⟩
+  | nop | branch | smov | smov64 | sop2 | sand64 | scselect64 | scmpEqU32 | readfirstlane | vop1
+  | vop2 | vop3 | vcmpGtI32 | vcndmask | movDpp | pk2 | pkFma =>
+    cases h
+    exact ⟨.regs active fetch clear rfl, rfl⟩
+  | _ => cases straight
 
 /-- A checked list of steps gives a `Next` step at every index, and ends where the check says. -/
 theorem run_sound {program : Program} {access : Access} {i : Fin waves} {steps : List Step}
@@ -281,15 +299,21 @@ theorem mem_issued {steps : List Step} {x : Point} {m n : Nat} {step : Step} {qu
       unfold advance
       cases queue <;> simp [effect]
 
+theorem barrier_of_effect {instr : Instr} {r : Regs} {next : Nat}
+    (effect : instr.effect r next = .barrier) : instr = .barrier := by
+  cases instr <;> first
+    | rfl
+    | (simp only [Instr.effect, reduceCtorEq] at effect; done)
+    | (simp only [Instr.effect] at effect; split at effect <;> simp only [reduceCtorEq] at effect)
+
 theorem recent_mono {x : Point} {step : Step} {op : Pending} (h : op ∈ x.recent)
     (same : step.1 ≠ .barrier) : op ∈ (advance P g x step).recent := by
-  obtain ⟨instr, size⟩ := step
-  cases instr with
-  | barrier => exact absurd rfl same
-  | bufferLoad | bufferStore =>
-    simp only [advance, Instr.effect]
-    split <;> rename_i found <;> split at found <;> simp_all
-  | _ => simp [advance, Instr.effect, h]
+  unfold advance
+  dsimp only
+  split <;> first
+    | exact h
+    | exact List.mem_cons_of_mem _ h
+    | (rename_i effect; exact absurd (barrier_of_effect effect) same)
 
 /-- An operation stays in the current interval until a barrier. -/
 theorem mem_recent {steps : List Step} {x : Point} {m n : Nat} {step : Step} {queue op}

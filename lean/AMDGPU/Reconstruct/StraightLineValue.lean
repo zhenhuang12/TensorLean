@@ -279,7 +279,8 @@ theorem setAll_loadS {op : Pending} {memory : Space → Memory} (r : Regs) {reg 
     (same : reg ∉ op.sregs) : (r.setAll (op.regWrites memory)).sgpr reg = r.sgpr reg :=
   Regs.setAll_sgpr _ _ _ fun _ member => same (Pending.regWrites_dst member)
 
-theorem advance_vgpr_frame (step : Step) {reg : VReg} (same : reg ∉ step.1.definedV) :
+theorem advance_vgpr_frame (step : Step) {reg : VReg} (straight : step.1.straight = true)
+    (same : reg ∉ step.1.definedV) :
     (advance P g x step).regs.vgpr reg = x.regs.vgpr reg := by
   obtain ⟨instr, size⟩ := step
   cases instr with
@@ -297,10 +298,11 @@ theorem advance_vgpr_frame (step : Step) {reg : VReg} (same : reg ∉ step.1.def
   | sload count dst base offset =>
     exact setAll_loadV _ (by simp [Pending.vregs])
   | _ =>
-    simp_all [advance, Instr.effect, Instr.definedV, Instr.loadedV, Regs.setAll, Regs.set,
+    simp_all [Instr.straight, advance, Instr.effect, Instr.definedV, Instr.loadedV, Regs.setAll, Regs.set,
       writeS64, Function.update_of_ne]
 
-theorem advance_sgpr_frame (step : Step) {reg : SReg} (same : reg ∉ step.1.definedS) :
+theorem advance_sgpr_frame (step : Step) {reg : SReg} (straight : step.1.straight = true)
+    (same : reg ∉ step.1.definedS) :
     (advance P g x step).regs.sgpr reg = x.regs.sgpr reg := by
   obtain ⟨instr, size⟩ := step
   cases instr with
@@ -317,10 +319,11 @@ theorem advance_sgpr_frame (step : Step) {reg : SReg} (same : reg ∉ step.1.def
   | sload count dst base offset =>
     exact setAll_loadS _ (by simpa [Pending.sregs, Instr.definedS, Instr.loadedS] using same)
   | _ =>
-    simp_all [advance, Instr.effect, Instr.definedS, Instr.loadedS, Regs.setAll, Regs.set,
+    simp_all [Instr.straight, advance, Instr.effect, Instr.definedS, Instr.loadedS, Regs.setAll, Regs.set,
       writeS64, Function.update_of_ne]
 
-theorem advance_scc_frame (step : Step) (same : step.1.definesScc = false) :
+theorem advance_scc_frame (step : Step) (straight : step.1.straight = true)
+    (same : step.1.definesScc = false) :
     (advance P g x step).regs.scc = x.regs.scc := by
   have load (op : Pending) (memory) (r : Regs) : (r.setAll (op.regWrites memory)).scc = r.scc :=
     Regs.setAll_scc _ _ fun _ member => Pending.regWrites_dst member
@@ -331,7 +334,7 @@ theorem advance_scc_frame (step : Step) (same : step.1.definesScc = false) :
     split <;> rename_i found <;> split at found <;> cases found <;> first | exact load .. | rfl
   | sload | dsRead32 | dsWrite64 => exact load ..
   | _ =>
-    simp_all [advance, Instr.effect, Instr.definesScc, Regs.setAll, Regs.set, writeS64]
+    simp_all [Instr.straight, advance, Instr.effect, Instr.definesScc, Regs.setAll, Regs.set, writeS64]
 
 theorem advance_lane (full : x.regs.Full) (step : Step) {reg : VReg}
     (writes : reg ∈ step.1.definedV) (lane : Fin 64) :

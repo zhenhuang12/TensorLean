@@ -68,16 +68,13 @@ variable {Group : Type} {waves : Nat} (T : Trace Group waves) {access : Access} 
 /-- The barrier interval of a point is constant between barriers. -/
 theorem interval_frame {k n : Nat} (h : quiet (fun instr => decide (instr = .barrier)) T.steps k n =
     true) : (T.point n).interval = (T.point k).interval :=
-  T.same_of_quiet (·.interval) (fun x step other => by
+  T.same_of_quiet (·.interval) (fun x step _ other => by
     have other : step.1 ≠ .barrier := by simpa using other
     unfold advance
     dsimp only
     split <;> try rfl
     rename_i effect
-    exfalso
-    revert effect
-    obtain ⟨instr, size⟩ := step
-    cases instr <;> simp_all [Instr.effect] <;> split <;> simp) h
+    exact absurd (barrier_of_effect effect) other) h
 
 theorem interval_barrier {size : Nat} (found : T.steps[n]? = some (.barrier, size)) :
     (T.point (n + 1)).interval = (T.point n).interval + 1 := by

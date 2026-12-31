@@ -17,6 +17,7 @@ structure Trace (Group : Type) (waves : Nat) where
   full : first.regs.Full
   keepsExec : steps.all (fun step =>
     !(step.1.definedS.contains execReg || step.1.definedS.contains (execReg + 1))) = true
+  straight : steps.all (·.1.straight) = true := by decide +kernel
 
 /-- One past the last of the first `n` steps that satisfies `writes`, or 0. -/
 def lastWriter (writes : Instr → Bool) (steps : List Step) : Nat → Nat
@@ -58,9 +59,13 @@ theorem reads_lds (n : Nat) :
 theorem point_succ {n : Nat} {step : Step} (found : T.steps[n]? = some step) :
     T.point (n + 1) = advance T.plan T.group (T.point n) step := pointAt_succ _ _ found
 
+theorem straight_at {n : Nat} {step : Step} (found : T.steps[n]? = some step) :
+    step.1.straight = true :=
+  List.all_eq_true.mp T.straight step (List.mem_iff_getElem?.mpr ⟨n, found⟩)
+
 /-- What no step from `k` to `n` changes is the same at both points. -/
 theorem same_of_quiet {α : Type} (read : Point → α) {writes : Instr → Bool}
-    (keep : ∀ x step, writes step.1 = false → read (advance T.plan T.group x step) = read x)
+    (keep : ∀ x step, step.1.straight = true → writes step.1 = false → read (advance T.plan T.group x step) = read x)
     {k n : Nat} (h : quiet writes T.steps k n = true) : read (T.point n) = read (T.point k) := by
   simp only [quiet, Bool.and_eq_true, decide_eq_true_eq] at h
   obtain ⟨le, h⟩ := h
@@ -83,7 +88,7 @@ theorem same_of_quiet {α : Type} (read : Point → α) {writes : Instr → Bool
       rw [this]
     | some step =>
       rw [← Nat.add_assoc, T.point_succ found]
-      exact keep _ _ (h (k + d) (by omega) (by omega) step found)
+      exact keep _ _ (T.straight_at found) (h (k + d) (by omega) (by omega) step found)
 
 theorem full_at (n : Nat) : (T.point n).regs.Full := by
   have kept : quiet (fun instr => instr.definedS.contains execReg ||
@@ -91,32 +96,33 @@ theorem full_at (n : Nat) : (T.point n).regs.Full := by
     simp only [quiet, Nat.zero_le, decide_true, Bool.true_and, List.drop_zero, List.all_eq_true]
     intro step member
     exact List.all_eq_true.mp T.keepsExec step (List.mem_of_mem_take member)
-  have := T.same_of_quiet (fun x => x.regs.pair execReg) (fun x step h => by
+  have := T.same_of_quiet (fun x => x.regs.pair execReg) (fun x step straight h => by
     obtain ⟨low, high⟩ := Bool.or_eq_false_iff.mp h
-    simp only [Regs.pair, advance_sgpr_frame step (by simpa using low),
-      advance_sgpr_frame step (by simpa using high)]) kept
+    simp only [Regs.pair, advance_sgpr_frame step straight (by simpa using low),
+      advance_sgpr_frame step straight (by simpa using high)]) kept
   exact this.trans T.full
 
 theorem s_frame (reg : SReg) {k n : Nat}
     (h : quiet (·.definedS.contains reg) T.steps k n = true) : T.s n reg = T.s k reg :=
-  T.same_of_quiet (·.regs.sgpr reg) (fun _ step h =>
-    advance_sgpr_frame step (by simpa using h)) h
+  T.same_of_quiet (·.regs.sgpr reg) (fun _ step straight h =>
+    advance_sgpr_frame step straight (by simpa using h)) h
 
 theorem q_frame (low : SReg) {k n : Nat}
     (h : quiet (fun instr => instr.definedS.contains low || instr.definedS.contains (low + 1))
       T.steps k n = true) : T.q n low = T.q k low :=
-  T.same_of_quiet (·.regs.pair low) (fun _ step h => by
+  T.same_of_quiet (·.regs.pair low) (fun _ step straight h => by
     obtain ⟨low, high⟩ := Bool.or_eq_false_iff.mp h
-    simp only [Regs.pair, advance_sgpr_frame step (by simpa using low),
-      advance_sgpr_frame step (by simpa using high)]) h
+    simp only [Regs.pair, advance_sgpr_frame step straight (by simpa using low),
+      advance_sgpr_frame step straight (by simpa using high)]) h
 
 theorem c_frame {k n : Nat} (h : quiet Instr.definesScc T.steps k n = true) : T.c n = T.c k :=
-  T.same_of_quiet (·.regs.scc) (fun _ step h => advance_scc_frame step h) h
+  T.same_of_quiet (·.regs.scc) (fun _ step straight h =>
+    advance_scc_frame step straight h) h
 
 theorem v_frame (reg : VReg) (lane : Fin 64) {k n : Nat}
     (h : quiet (·.definedV.contains reg) T.steps k n = true) : T.v n reg lane = T.v k reg lane :=
-  congrArg (·[lane]) (T.same_of_quiet (·.regs.vgpr reg) (fun _ step h =>
-    advance_vgpr_frame step (by simpa using h)) h)
+  congrArg (·[lane]) (T.same_of_quiet (·.regs.vgpr reg) (fun _ step straight h =>
+    advance_vgpr_frame step straight (by simpa using h)) h)
 
 def instrOf (steps : List Step) (n : Nat) : Option Instr := steps[n]?.map (·.1)
 
