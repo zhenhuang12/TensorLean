@@ -702,8 +702,8 @@ def fma_is_nan(lane):
 
 def masked_product(inputs, outputs):
     """Which lanes a product writes. Registers v48 to v51 hold zeros before. The manual says that EXEC is ignored,
-    but on both devices the factors of inactive lanes count as zeros, and nothing is written if EXEC is 0. The
-    model has no result unless all lanes are active."""
+    but on both devices the second factor counts as zero in inactive lanes, and a column of the result keeps the
+    zeros if none of the lanes with its second factor is active. The model has no result unless all are active."""
     written = Counter(
         index % LANES for index, words in enumerate(outputs) if any(words)
     )
@@ -1138,12 +1138,18 @@ def matrix_cases():
     product = "v_mfma_f32_16x16x16_bf16 v[48:51], v[40:41], v[42:43], v[44:47]"
     whole = "s_mov_b64 exec, -1"
     for name, low, high in [("no_exec", 0, 0), ("partial_exec", 0xFFFF, 0), ("some_exec", 0x5A3C0FF1, 0x80F0C396)]:  # fmt: skip
-        inactive = f"s_mov_b32 exec_lo, {~low & 0xFFFFFFFF:#x}; s_mov_b32 exec_hi, {~high & 0xFFFFFFFF:#x}"
-        zeros = "; ".join(f"v_mov_b32 v{register}, 0" for register in range(40, 44))
+        mask = low | high << 32
+        # The columns of the result without an active lane.
+        idle = sum(1 << lane for lane in range(LANES) if not mask >> lane % 16 & 0x0001000100010001)
+        zeros = [
+            f"s_mov_b32 exec_lo, {lanes & 0xFFFFFFFF:#x}; s_mov_b32 exec_hi, {lanes >> 32:#x}; "
+            + "; ".join(f"v_mov_b32 v{register}, 0" for register in registers)
+            for lanes, registers in ((~mask & 2**64 - 1, (42, 43)), (idle, range(48, 52)))
+        ]
         yield Case(f"v_mfma_16x16x16_{name}",
                    f"{clear}; s_mov_b32 exec_lo, {low:#x}; s_mov_b32 exec_hi, {high:#x}; s_nop 1; {product}; {whole}; s_nop 15",
                    outputs=4, inputs="bf16_small", measure=masked_product,
-                   reference=f"{clear}; {inactive}; {zeros}; {whole}; s_nop 1; {product}{SETTLE}" if low else clear)  # fmt: skip
+                   reference=f"{zeros[0]}; {whole}; s_nop 1; {product}{SETTLE}; {zeros[1]}; {whole}")  # fmt: skip
 
 
 FLUSH = "s_setreg_imm32_b32 hwreg(HW_REG_MODE, 4, 2), 0; s_nop 3; "
@@ -2428,10 +2434,15 @@ def main():
                 raise SystemExit(f"{path} belongs to another target")
             if failures := find(report[name]):
                 report["failed_sections"][name] = failures
+        # `scripts/lint/coverage.py` only accepts a cited report without failures.
+        report["failures"] = report["failed_cases"] + [
+            f"{name}: {text}"
+            for name, texts in report["failed_sections"].items()
+            for text in texts
+        ]
         arguments.output.write_text(json.dumps(report, indent=2) + "\n")
-        failed = report["failed_cases"] or report["failed_sections"]
-        print(f"{len(report['cases'])} cases, failed: {report['failed_cases']} {report['failed_sections']}")
-        raise SystemExit(bool(failed))
+        print(f"{len(report['cases'])} cases, failures: {report['failures']}")
+        raise SystemExit(bool(report["failures"]))
 
 
 if __name__ == "__main__":

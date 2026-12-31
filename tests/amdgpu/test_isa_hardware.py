@@ -114,6 +114,7 @@ class Reports(unittest.TestCase):
                 self.assertEqual(report["cases_sha256"], hardware.digest(target))
                 self.assertEqual(report["failed_cases"], [])
                 self.assertEqual(report["failed_sections"], {})
+                self.assertEqual(report["failures"], [])
                 for name, find in hardware.SECTIONS.items():
                     self.assertEqual(find(report[name]), [])
                 for name, row in report["cases"].items():
