@@ -22,7 +22,7 @@
 | `types` | `KernelGemm`：`GemmType`、`Gemm`、`Written`、`Stored`、`GroupStart`、`Valid`、`Within`、`Magnitudes` | 73 | 19 | 1 | 0 |
 | `operators` | `KernelGemm`：`Epilogue` | 6 | 0 | 0 | 0 |
 | `sm100_bf16_gemm` | `KernelGemmSm100`：`Sm100Bf16`、`Sm100Bf16Pre`、`Sm100Bf16Launch`、`Sm100Bf16Layout`、`MGroupedPsum`、`KGroupedPsum`、`PsumPre`、`PsumLaunch`、`PsumLayout`、`GemmBuffers` | 846 | 22 | 4 | 0 |
-| `sm100_fp8_fp4_gemm_1d1d` | `KernelGemmSm100`：`Sm100Fp8`、`Sm100Fp8Scales`、`Sm100Fp8Pre`、`Sm100Fp8Launch`、`Sm100Fp8Layout`、`Sm100Operands`、`GemmBuffers` | 906 | 24 | 27 | 0 |
+| `sm100_fp8_fp4_gemm_1d1d` | `KernelGemmSm100`：`Sm100Fp8`、`Sm100Fp8Scales`、`Sm100Fp8Pre`、`Sm100Fp8Launch`、`Sm100Fp8Layout`、`Sm100Operands`、`GemmBuffers` | 917 | 13 | 27 | 0 |
 | `sm90_bf16_gemm` | `KernelGemmSm90`：`Sm90Bf16`、`Sm90Bf16Pre`、`Sm90Bf16Launch`、`Sm90Bf16Layout`、`GemmBuffers` | 410 | 7 | 0 | 0 |
 | `sm90_fp8_gemm_1d1d` | `KernelGemmSm90`：`Sm90Fp81d1d`、`Sm90Fp81d1dScales`、`Sm90Fp81d1dPre`、`Sm90Fp81d1dLaunch`、`Sm90Fp81d1dLayout`、`GemmBuffers` | 188 | 7 | 0 | 0 |
 | `sm90_fp8_gemm_1d2d` | `KernelGemmSm90`：`Sm90Fp81d2d`、`Sm90Fp81d2dScales`、`Sm90Fp81d2dPre`、`Sm90Fp81d2dLaunch`、`Sm90Fp81d2dLayout`、`GemmBuffers` | 373 | 4 | 6 | 0 |
@@ -33,16 +33,16 @@
 | `sm100_tf32_hc_prenorm_gemm` | `KernelGemmPrenorm`：`Prenorm`、`PrenormCover`、`PrenormInput`、`PrenormLayout`、`PrenormLaunch`、`LogitsBuffers` | 65 | 1 | 0 | 0 |
 | `FA2 flash` | `KernelFlash2`：`Scores`、`Dscores`、`Visible`、`BatchProblem` | 44 | 12 | 0 | 0 |
 | `flash_bwd_launch_template` | `KernelFlash2Bwd`：`AccumPlace`、`DotDoO`、`DotDoOState`、`DotDoOPre`、`DotDoOLaunch`、`DotDoOLayout`、`DqAccum`、`DkDv`、`DqDkDvPre`、`DqDkDvLaunch`、`DqDkDvLayout`、`ConvertDq`、`ConvertDqPre`、`ConvertDqLaunch`、`ConvertDqLayout`、`Flash2Buffers` | 547 | 26 | 0 | 0 |
-| `flash_fwd_launch_template` | `KernelFlash2Fwd`：`Forward`、`ForwardPre`、`ForwardLaunch`、`ForwardLayout`、`CacheAppend`、`SplitForward`、`SplitForwardPre`、`SplitForwardLaunch`、`SplitForwardLayout`、`Combine`、`CombinePre`、`CombineLaunch`、`CombineLayout`、`Flash2Buffers` | 511 | 100 | 2 | 158 |
+| `flash_fwd_launch_template` | `KernelFlash2Fwd`：`Forward`、`ForwardPre`、`ForwardLaunch`、`ForwardLayout`、`CacheAppend`、`SplitForward`、`SplitForwardPre`、`SplitForwardLaunch`、`SplitForwardLayout`、`Combine`、`CombinePre`、`CombineLaunch`、`CombineLayout`、`Flash2Buffers` | 556 | 55 | 2 | 158 |
 | `FA3 flash` | `KernelFlash3`：`Scores`、`HostScale`、`Dscores`、`Visible`、`Forward`、`BatchForward`、`ForwardMagnitude`、`BatchForwardMagnitude`、`ForwardValid`、`RotaryFields`、`Grads`、`GradsMagnitude`、`Backward`、`BackwardMagnitude`、`BackwardValid` | 187 | 64 | 3 | 0 |
 | `flash_bwd_preprocess_kernel` | `KernelFlash3Bwd`：`WarpgroupPlace`、`PreprocessRows`、`PreprocessPadding`、`PreprocessState`、`PreprocessPre`、`PreprocessLaunch`、`PreprocessLayout`、`Flash3Buffers` | 122 | 9 | 0 | 0 |
 | `flash_bwd_kernel_sm90` | `KernelFlash3Bwd`：`GradientsState`、`GradientsPre`、`GradientsLaunch`、`GradientsLayout`、`Flash3Buffers` | 8 | 3 | 6 | 361 |
-| `flash_bwd_postprocess_kernel` | `KernelFlash3Bwd`：`Postprocess`、`PostprocessPre`、`PostprocessLaunch`、`PostprocessLayout`、`Flash3Buffers` | 0 | 0 | 0 | 91 |
+| `flash_bwd_postprocess_kernel` | `KernelFlash3Bwd`：`Postprocess`、`PostprocessPre`、`PostprocessLaunch`、`PostprocessLayout`、`Flash3Buffers` | 85 | 6 | 0 | 0 |
 | `AttnFwd` | `AMDGPU.AITER.AttnFwdLayout` 的 10 条 `_expected` 定理 | 248 | 8 | 1 | 0 |
 | `BwdNoncausal` | `AMDGPU.AITER.BwdNoncausalLayout` 的 10 条 `_expected` 定理 | 349 | 15 | 2 | 0 |
 | `flash_fwd_combine_kernel` | `KernelFlash3Fwd`：`Combine`、`CombineKeep`、`CombineMagnitude`、`CombinePre`、`CombineLaunch`、`CombineLayout`、`Flash3Buffers` | 126 | 23 | 1 | 0 |
 | `flash_fwd_kernel_sm90` | `KernelFlash3Fwd`：`ForwardState`、`ForwardPre`、`ForwardLaunch`、`ForwardLayout`、`Flash3Buffers` | 95 | 5 | 12 | 350 |
-| 合计 | | 5784 | 386 | 67 | 960 |
+| 合计 | | 5925 | 336 | 67 | 869 |
 
 ## 仍被接受的改动
 
@@ -130,47 +130,22 @@
 
 ## 只有不成立改动的条目
 
-以下 66 个条目的改动都无法通过类型检查或解析，因此没有错误改动检验过对应命题。多数是结构体声明，或布局中的 `holds` 和 `tolerance` 分支。
+以下 43 个条目的改动都无法通过类型检查或解析，因此没有错误改动检验过对应命题。多数是结构体声明，或布局中的 `holds` 和 `tolerance` 分支。
 
 | 组 | 定义 | 条目 | 行 |
 | --- | --- | --- | ---: |
 | `types` | `IfAccum` | `definition` | 165 |
 | `types` | `GemmIn` | `definition` | 89 |
-| `sm100fp8` | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | `tensor [input.codes.epilogue.className]` | 216 |
 | `logits` | `Sm90PagedMqaLogitsIn` | `definition` | 96 |
 | `fa2` | `Attn` | `definition` | 30 |
 | `fa2` | `BatchAttn` | `definition` | 78 |
 | `fa2b` | `flash_bwd_dot_do_o_kernel_Out` | `definition` | 70 |
 | `fa2b` | `flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_In` | `definition` | 318 |
 | `fa2b` | `flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_Out` | `definition` | 334 |
-| `fa2f` | `flash_fwd_kernel_spec` | `holds.0 dropped` | 264 |
-| `fa2f` | `flash_fwd_kernel_spec` | `holds.1 dropped` | 265 |
-| `fa2f` | `flash_fwd_kernel_spec` | `holds.5 dropped` | 268 |
-| `fa2f` | `flash_fwd_kernel_spec` | `tensor [input.alibi_slopes.entries[b, h]]` | 273 |
-| `fa2f` | `flash_fwd_kernel_spec` | `tolerance.0 [output.o[b, i, h, d]]` | 290 |
-| `fa2f` | `flash_fwd_kernel_spec` | `tolerance.1 [output.o[b, i, h, d]]` | 290 |
-| `fa2f` | `flash_fwd_splitkv_kernel_spec` | `tensor [input.alibi_slopes.entries[b, h]]` | 529 |
-| `fa2f` | `flash_fwd_splitkv_kernel_spec` | `tensor [(input.rotary.map Tensor.RotaryTable.cos]` | 540 |
-| `fa2f` | `flash_fwd_splitkv_kernel_spec` | `tensor [(input.rotary.map Tensor.RotaryTable.sin]` | 543 |
-| `fa2f` | `flash_fwd_splitkv_kernel_spec` | `tensor [(input.rotary.map Tensor.RotaryTable.int]` | 546 |
-| `fa2f` | `flash_fwd_splitkv_kernel_spec` | `holds.0 dropped` | 616 |
-| `fa2f` | `flash_fwd_splitkv_kernel_spec` | `holds.1 dropped` | 618 |
-| `fa2f` | `flash_fwd_splitkv_kernel_spec` | `holds.2 dropped` | 618 |
-| `fa2f` | `flash_fwd_splitkv_kernel_spec` | `holds.3 dropped` | 619 |
-| `fa2f` | `flash_fwd_splitkv_kernel_spec` | `holds.5 dropped` | 740 |
-| `fa2f` | `flash_fwd_splitkv_kernel_spec` | `tensor [(fun (b : Fin B) (q : Fin Cap) => decide]` | 755 |
-| `fa2f` | `flash_fwd_splitkv_kernel_spec` | `tolerance.0 [output.oaccum[s, b, h, i, d]]` | 813 |
-| `fa2f` | `flash_fwd_splitkv_kernel_spec` | `tolerance.1 [output.oaccum[s, b, h, i, d]]` | 813 |
-| `fa2f` | `flash_fwd_splitkv_kernel_spec` | `tolerance.2 [output.oaccum[s, b, h, i, d]]` | 814 |
-| `fa2f` | `flash_fwd_splitkv_kernel_spec` | `tolerance.0 [state.k[b, p, g, d]]` | 845 |
-| `fa2f` | `flash_fwd_splitkv_kernel_spec` | `tolerance.1 [state.k[b, p, g, d]]` | 845 |
-| `fa2f` | `flash_fwd_splitkv_combine_kernel_spec` | `tolerance.0 [output.o[b, i, h, d]]` | 981 |
-| `fa2f` | `flash_fwd_splitkv_combine_kernel_spec` | `tolerance.1 [output.o[b, i, h, d]]` | 981 |
 | `fa2f` | `flash_fwd_splitkv_kernel_In` | `definition` | 334 |
 | `fa2f` | `flash_fwd_splitkv_kernel_scale` | `definition` | 380 |
 | `fa2f` | `flash_fwd_splitkv_kernel_spec` | `definition` | 453 |
 | `fa2f` | `f_machine_of_Ln_zero` | `definition` | 883 |
-| `fa2f` | `flash_fwd_splitkv_combine_kernel_In.scale` | `definition` | 911 |
 | `fa3` | `Attn` | `definition` | 41 |
 | `fa3` | `FwdIn` | `definition` | 104 |
 | `fa3` | `FwdOut` | `definition` | 108 |
@@ -184,6 +159,8 @@
 | `fa3b` | `FlashAttnBwdSm90_spec` | `holds.0 dropped` | 203 |
 | `fa3b` | `FlashAttnBwdSm90_spec` | `holds.1 dropped` | 203 |
 | `fa3b` | `FlashAttnBwdSm90_spec` | `holds.2 dropped` | 205 |
+| `fa3b` | `FlashAttnBwdPostprocessConvertdQ_spec` | `holds.0 dropped` | 123 |
+| `fa3b` | `FlashAttnBwdPostprocessConvertdQ_spec` | `holds.1 dropped` | 123 |
 | `aiterf` | `Inputs` | `definition` | 50 |
 | `aiterf` | `tensorAt` | `definition` | 150 |
 | `aiterb` | `Inputs` | `definition` | 40 |
@@ -201,8 +178,20 @@
 | `fa3f` | `FlashAttnFwdSm90_spec` | `holds.2 dropped` | 335 |
 | `fa3f` | `FlashAttnFwdSm90_spec` | `holds.16 dropped` | 419 |
 
+## 构建与公理
+
+在 a16-31（smc300x-ccs-aus-a16-31）上构建 `f4ae16a`，之后只改过本清单：
+
+| 目标 | 结果 |
+| --- | --- |
+| `lake -d lean build AMDGPUCore` | 通过，3165 jobs |
+| `lake -d specs build Specs` | 通过，2690 jobs |
+| `lake -d specs build AMDGPUSpecs` | 失败，仅 `AMDGPU/AITER/BwdPreprocessLaunch.lean:125` 报错。`Lowering/Launch.lean:175` 的启动状态新增了 `flat = []`，该行仍按旧形状取值 |
+
+`AMDGPU.Shared.Kernel*` 与两个 AITER 规格及其布局共 35 个模块均已构建。其中 1822 条定理（155 条 `_expected`）只依赖 `propext`、`Classical.choice` 和 `Quot.sound`。
+
 ## 缺口
 
-- `flash_fwd_kernel_sm90`、`flash_bwd_kernel_sm90`、`flash_bwd_postprocess_kernel` 和 `flash_fwd_launch_template` 的检查未跑完，数目见上表。`FlashAttnBwdPostprocessConvertdQ_In.dQaccum` 因此还没有被拒绝的改动对应。
+- `flash_fwd_kernel_sm90`、`flash_bwd_kernel_sm90` 和 `flash_fwd_launch_template` 的检查未跑完，数目见上表。
 - `sm100_fp8_fp4_gemm_1d1d` 的 `epilogue.alpha` 参与 `f_machine`，布局中却没有对应参数（`AlphaUnbound`）。bf16 规格绑定了 `epilogue_operator.alpha`。fp8 布局也没有 cluster 条件。
 - 两个 AITER 规格是布局与命题，尚无机器码证书。
