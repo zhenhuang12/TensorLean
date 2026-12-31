@@ -146,7 +146,7 @@ instance (b : ℕ) : Decidable (StoresPartial env b) := inferInstanceAs (Decidab
 
 end Layout
 
-/-- The names of the source variables that decide which key blocks a query block visits. -/
+/-- The values that decide which key blocks a query block visits. -/
 structure SplitBlocks where
   causal : Bool
   isLocal : Bool
@@ -305,6 +305,8 @@ def ForwardLayoutExpected : Prop :=
         Stores layout env outcome [b, j, g, e] (outcome.state.v b j g e) valueNumber ∧
         Reads layout env state input [b, s, h, i, e] (state.oaccum b s h i e) outputBase
           outputOffset ∧
+        Reads layout env state input [b, s, h, i] (state.softmax_lseaccum b s h i) logSumBase
+          logSumOffset ∧
         Writes layout env outcome [b, s, h, i, e] (outcome.state.oaccum b s h i e) outputBase
           outputOffset ∧
         Writes layout env outcome [b, s, h, i] (outcome.state.softmax_lseaccum b s h i) logSumBase

@@ -223,7 +223,7 @@ theorem forward_layout_expected : ForwardLayoutExpected := by
   intro env blockM blockN queriesPerKey chunk rowsM rowsN heads chunks state input b s h g i j r d e p c
   refine ⟨by derives_at 2; rfl, by derives_at 3; rfl, by derives_at 4; rfl, by derives_at 5; rfl,
     by passes_at 6, by passes_at 7, by passes_at 9, by passes_at 10, by passes_at 11, by passes_at 12,
-    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · derives_at 0; rfl
   · refine reads_of 1 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl ?_ rfl ?_)
     · exact rows_first_entries _ b i h e
@@ -245,6 +245,8 @@ theorem forward_layout_expected : ForwardLayoutExpected := by
   · stores_at 1; rfl
   · stores_at 2; rfl
   · refine reads_of 21 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ ?_) <;>
+      evaluate_layout <;> partial_or_whole env b
+  · refine reads_of 22 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ ?_) <;>
       evaluate_layout <;> partial_or_whole env b
   · refine writes_of 3 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ ?_) <;>
       evaluate_layout <;> partial_or_whole env b
