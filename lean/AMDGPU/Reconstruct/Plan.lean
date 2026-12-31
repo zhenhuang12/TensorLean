@@ -24,6 +24,34 @@ structure Plan (Group : Type) (waves : Nat) where
   /-- Global words, by address, that any wave may update with one kind of atomic operation. -/
   globalSum : Nat → Option Rmw := fun _ => none
 
+/-- Global cells that several waves may store to, all with the same address and size. The memory
+after the program holds one of the stored values there. `cell` gives the address and size of the
+cell that a byte belongs to, and `writers address` the waves that store to a cell with their values.
+-/
+structure Cells (Group : Type) (waves : Nat) where
+  cell : Nat → Option (Nat × Nat) := fun _ => none
+  writers : Nat → Group × Fin waves → Word → Prop := fun _ _ _ => False
+
+namespace Cells
+
+variable {Group : Type} {waves : Nat}
+
+/-- Every byte has at most one writer. -/
+def none : Cells Group waves := {}
+
+/-- A store of `size` bytes writes exactly one shared cell, with a value listed for the wave. -/
+def Takes (C : Cells Group waves) (wave : Group × Fin waves) (size : Nat) (entry : Nat × Word) :
+    Prop :=
+  (∀ k < size, C.cell (entry.1 + k) = some (entry.1, size)) ∧ C.writers entry.1 wave entry.2
+
+/-- The cell of a byte holds the value of one of its writers. -/
+def Settled (C : Cells Group waves) (memory : Memory) (byte : Nat) : Prop :=
+  ∃ address size wave value, C.cell byte = some (address, size) ∧ C.writers address wave value ∧
+    ∀ k < size, C.cell (address + k) = some (address, size) ∧ memory
+        (address + k) = wordByte value k
+
+end Cells
+
 /-- A wave between two instructions, with every load already in its registers. -/
 structure Point where
   regs : Regs
@@ -62,7 +90,8 @@ def Plain : Space → Nat → Prop
   | .global, byte => P.globalSum (byte / 4 * 4) = none
   | .lds, _ => True
 
-/-- Reads see bytes no wave writes in this interval. Writes are owned and leave the planned value. -/
+/-- Reads see bytes no wave writes in this interval. Writes are owned and leave the planned value.
+-/
 structure OpValid (access : Access) (g : Group) (i : Fin waves) (interval : Nat) (op : Pending) :
     Prop where
   allowed : op.Allowed access
@@ -172,6 +201,33 @@ inductive Next (program : Program) (access : Access) (g : Group) (i : Fin waves)
       (effect : instr.effect x.regs (x.pc + size) = .exit) :
       Next program access g i x { x with vm := [], lgkm := [], finished := true }
 
+/-- A byte that at most one wave writes, outside the accumulated words. -/
+def Single (C : Cells Group waves) : Space → Nat → Prop
+  | .global, byte => P.Plain .global byte ∧ C.cell byte = .none
+  | .lds, _ => True
+
+/-- Global memory after the program: the planned byte, or in a shared cell a value of one writer. -/
+def Outcome (C : Cells Group waves) (memory : Memory) : Prop :=
+  (∀ byte, C.cell byte = .none → memory byte = P.globalEnd byte) ∧
+    ∀ byte, C.cell byte ≠ .none → C.Settled memory byte
+
+/-- `Next` for a program whose waves may also store to shared cells. -/
+inductive NextWith (C : Cells Group waves) (program : Program) (access : Access) (g : Group)
+    (i : Fin waves) (x : Point) : Point → Prop where
+  | plan {y} (next : P.Next program access g i x y) : NextWith C program access g i x y
+  /-- A store that writes shared cells, and bytes that its wave owns. -/
+  | share {instr size queue op} (active : x.finished = false)
+      (fetch : program x.pc = some (instr, size))
+      (clear : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false)
+      (effect : instr.effect x.regs (x.pc + size) = .memory queue op)
+      (allowed : op.Allowed access) (store : op.reads = [])
+      (stores : ∀ space, ∀ entry ∈ op.stores space, (∀ k < op.size,
+        P.Owned g i x.interval space (entry.1 + k) ∧
+        P.target g x.interval space (entry.1 + k) = wordByte entry.2 k) ∨
+        space = .global ∧ C.Takes (g, i) op.size entry)
+      (plain : op.isAtomic = false := by rfl) :
+      NextWith C program access g i x (P.push g x queue op (x.pc + size))
+
 /-- An operation in the list stores to this byte. -/
 def Covers (ops : List Pending) (space : Space) (byte : Nat) : Prop :=
   ∃ op ∈ ops, ∃ entry ∈ op.stores space, entry.1 ≤ byte ∧ byte < entry.1 + op.size
@@ -222,6 +278,60 @@ structure Valid (program : Program) (access : Access) (start : Machine Group wav
     ∃ i n, n ≤ path.length g i ∧ (path.point g i n).interval = interval ∧
       (n < path.length g i → (path.point g i (n + 1)).interval = interval + 1) ∧
       Covers (path.point g i n).recent .lds byte
+
+/-- `Valid` for a program whose waves may also store to the shared cells `C`. -/
+structure ValidWith (C : Cells Group waves) (program : Program) (access : Access)
+    (start : Machine Group waves)
+    (path : Path Group waves) : Prop where
+  waves_start : ∀ g i, start.wave g i = (path.point g i 0).launch
+  points_start : ∀ g i, path.point g i 0 = { regs := (path.point g i 0).regs
+                                             pc := (path.point g i 0).pc
+                                             finished := (path.point g i 0).finished }
+  global_start : P.globalStart = start.global
+  lds_start : ∀ g, P.ldsAt g 0 = start.lds g
+  next : ∀ g i n, n < path.length g i →
+    P.NextWith C program access g i (path.point g i n) (path.point g i (n + 1))
+  finished : ∀ g i, (path.point g i (path.length g i)).finished = true
+  /-- A wave may end early. The barriers it no longer reaches open without it. -/
+  barriers : ∀ g i, (path.point g i (path.length g i)).interval ≤ path.barriers g
+  /-- Nothing was overwritten before launch. -/
+  stale_start : ∀ cache g byte value, ¬start.stale cache g byte value
+  /-- Accumulated words are only updated, and nobody reads a shared cell. -/
+  reads_apart : ∀ g i, ∀ op ∈ (path.point g i (path.length g i)).issued, ∀ byte,
+    op.ReadsAt .global byte → P.Single C .global byte
+  stores_apart : ∀ g i, ∀ op ∈ (path.point g i (path.length g i)).issued, ∀ byte,
+    op.StoresAt .global byte → P.Plain .global byte
+  /-- A shared cell has no owner and is not accumulated, and somebody stores to it. -/
+  cells_apart : ∀ byte, C.cell byte ≠ .none → P.globalOwner byte = .none ∧ P.Plain .global byte
+  cells_covered : ∀ byte, C.cell byte ≠ .none →
+    ∃ g i, Covers (path.point g i (path.length g i)).issued .global byte
+  /-- An accumulated word ends with the operands of every wave added to its launch value. -/
+  sums : ∀ [Fintype Group] word kind, word % 4 = 0 → P.globalSum word = some kind →
+    P.globalEnd.read word = (∑ g, ∑ i, contributions word
+      (path.point g i (path.length g i)).issued).foldl kind.eval (P.globalStart.read word)
+  /-- Bytes that change are written. -/
+  global_covered : ∀ byte, P.Single C .global byte → P.globalEnd byte = P.globalStart byte ∨
+    ∃ g i, Covers (path.point g i (path.length g i)).issued .global byte
+  /-- An LDS byte that changes in an interval is written by a wave before it leaves the interval,
+  through the barrier or by ending. -/
+  lds_covered : ∀ g interval, interval < path.barriers g → ∀ byte,
+    P.ldsAt g (interval + 1) byte = P.ldsAt g interval byte ∨
+    ∃ i n, n ≤ path.length g i ∧ (path.point g i n).interval = interval ∧
+      (n < path.length g i → (path.point g i (n + 1)).interval = interval + 1) ∧
+      Covers (path.point g i n).recent .lds byte
+
+/-- A plan with one writer for each byte has no shared cells. -/
+theorem Valid.toWith {program : Program} {access : Access} {start : Machine Group waves}
+    {path : Path Group waves} (V : P.Valid program access start path) :
+    P.ValidWith .none program access start path :=
+  { V with
+    next := fun g i n less => .plan (V.next g i n less)
+    reads_apart := fun g i op issued byte reads => ⟨V.sums_apart g i op issued byte
+        (.inl reads), rfl⟩
+    stores_apart := fun g i op issued byte stores => V.sums_apart g i op issued byte (.inr stores)
+    cells_apart := fun _ shared => absurd rfl shared
+    cells_covered := fun _ shared => absurd rfl shared
+    global_covered := fun byte single => V.global_covered byte single.1 }
 
 end Plan
 
