@@ -251,6 +251,13 @@ def CacheAppendExpected : Prop :=
     ((row : ℕ) < start ∨ start + Ln ≤ row →
       after.k b row g d = cache.k b row g d ∧ after.v b row g d = cache.v b row g d)
 
+/-- A launch that appends no key leaves the whole cache as it was, whether or not the layout lists the
+cache among the outputs. -/
+def CacheKeepExpected : Prop :=
+  ∀ (B Hk G D : ℕ) (seqlen_q : Fin B → ℕ) (Cap Ro R2 Nsplit : ℕ) (appends : Bool) (cache) (input),
+    (flash_fwd_splitkv_kernel_spec (𝕜 := ℝ) B Hk G D seqlen_q 0 Cap Ro R2 Nsplit
+      appends).f_machine cache input = cache
+
 /-- The output and log-sum-exp of each split over its own keys. The final log-sum-exp, written by a
 launch of one split, is `+∞` for a query that sees no key. -/
 def SplitForwardExpected : Prop :=

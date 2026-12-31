@@ -137,26 +137,56 @@ def readWidth (json : Json) : Except String Width := do
   | 64 => .ok .w64
   | bits => .error s!"not a width: {bits}"
 
-/-- A source type with at most `depth` pointers. -/
-def readType (target : Target) : (depth : Nat) → Json → Except String SrcType
-  | _, .str "bool" => .ok .bool
-  | depth, json =>
-    match json.getObjVal? "pointer", json.getObjVal? "float", json.getObjVal? "int" with
-    | .ok pointee, _, _ =>
-      match depth with
-      | 0 => .error s!"too many pointers: {json}"
-      | depth + 1 => (readType target depth pointee).map .pointer
+/-- A member of an object is smaller than the object. -/
+theorem sizeOf_member {json value : Json} {field : String}
+    (found : json.getObjVal? field = .ok value) : sizeOf value < sizeOf json := by
+  have inTree : ∀ tree : Std.DTreeMap.Internal.Impl String (fun _ => Json),
+      Std.DTreeMap.Internal.Impl.Const.get? tree field = some value →
+        sizeOf value < sizeOf tree := by
+    intro tree
+    induction tree with
+    | leaf => intro read; simp [Std.DTreeMap.Internal.Impl.Const.get?] at read
+    | inner size key member left right inLeft inRight =>
+      intro read
+      simp only [Std.DTreeMap.Internal.Impl.Const.get?] at read
+      split at read
+      · have := inLeft read; simp; omega
+      · have := inRight read; simp; omega
+      · cases read; simp; omega
+  cases json with
+  | obj fields =>
+    obtain ⟨⟨tree⟩⟩ := fields
+    simp only [Json.getObjVal?] at found
+    split at found
+    · rename_i read
+      cases found
+      have := inTree tree read
+      simp only [Json.obj.sizeOf_spec, Std.TreeMap.Raw.mk.sizeOf_spec,
+        Std.DTreeMap.Raw.mk.sizeOf_spec]
+      omega
+    · cases found
+  | _ => cases found
+
+/-- A source type, behind any number of pointers. -/
+def readType (target : Target) (json : Json) : Except String SrcType :=
+  match _found : json.getObjVal? "pointer" with
+  | .ok pointee => (readType target pointee).map .pointer
+  | .error _ =>
+    match json, json.getObjVal? "float", json.getObjVal? "int" with
+    | .str "bool", _, _ => .ok .bool
     | _, .ok format, _ => (readFormat target format).map .float
     | _, _, .ok int => do
       return .int (← readWidth (← int.getObjVal? "width")) (← (← int.getObjVal? "signed").getBool?)
     | _, _, _ => .error s!"not a source type: {json}"
+termination_by sizeOf json
+decreasing_by exact sizeOf_member ‹_›
 
 def readVar (target : Target) (json : Json) : Except String SrcVar :=
   if (json.getObjVal? "tensorMap").isOk then .error "tensor maps have no AMDGPU counterpart" else
   match json.getObjVal? "kernarg", json.getObjVal? "compileTime", json.getObjVal? "compileTimeReal",
     json.getObjVal? "compileTimeString" with
   | .ok offset, _, _, _ => do
-    return .kernarg (← offset.getNat?) (← readType target 8 (← json.getObjVal? "srcType"))
+    return .kernarg (← offset.getNat?) (← readType target (← json.getObjVal? "srcType"))
   | _, .ok value, _, _ => return .compileTime (← value.getInt?)
   | _, _, .ok (.num value), _ => .ok (.compileTimeReal (value.mantissa / 10 ^ value.exponent))
   | _, _, _, .ok (.str name) => .ok (.compileTimeString name)
@@ -458,8 +488,10 @@ def kernelClass? (bindingJson : Json) (symbol : String) : Option String :=
   | _ => none
 
 /-- A code object's kernels, in one of three forms. `file` is the source file in each.
-- `{"kernel": …}` has one entry, named by its function or by the `qualname` its binding gives, a
-  method of a kernel class.
+- `{"kernel": …}` is a Triton file. `kernel` is the source function of its one entry, or the binding
+  gives its `qualname`, a method of a kernel class. The entry may have any symbol. AITER's
+  `_fp8_mqa_logits_kernel` is launched as `_fp8_mqa_logits_kernel_NUM_HEADS_32_…`, the kernel's
+  `repr` with its compile-time arguments.
 - `{"kernels": [{"name": …, "demangled": …}, …]}` lists entries by symbol.
 - `{"class": …, "kernels": [symbol, …]}` has kernels of one class, or of the class the binding gives
   each. -/
@@ -475,10 +507,8 @@ def NameBinding.ofJson (json : Json) (bindingJson : Json := .null) : Except Stri
   | .ok (.arr entries), none, _ => do
     let kernels ← entries.toList.mapM (readKernelName file)
     return fun symbol => kernels.lookup symbol
-  | _, none, some name => .ok fun symbol =>
-    if symbol == name then
-      some { srcName := (stringField? bindingJson "qualname").getD name, file }
-    else none
+  | _, none, some name => .ok fun _ =>
+    some { srcName := (stringField? bindingJson "qualname").getD name, file }
   | _, _, _ => .error "no kernel is named"
 
 /-- The name binding in the file at `path`, with the binding at `bindingPath`. -/

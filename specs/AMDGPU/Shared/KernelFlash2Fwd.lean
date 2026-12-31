@@ -142,6 +142,17 @@ theorem cache_append_expected : CacheAppendExpected := by
     rfl
   · rw [keys_eq, keys.2 outside]
 
+theorem cache_keep_expected : CacheKeepExpected := by
+  intro B Hk G D seqlen_q Cap Ro R2 Nsplit appends cache input
+  have same (b : Fin B) (row : Fin Cap) (g : Fin Hk) (d : Fin D) :=
+    (cache_append_expected B Hk G D seqlen_q 0 Cap Ro R2 Nsplit appends cache input b row g d).2
+      (by omega)
+  rcases cache with ⟨k, v⟩
+  simp only [flash_fwd_splitkv_kernel_spec, KVCache.mk.injEq] at same ⊢
+  constructor <;> funext b row g d
+  · exact (same b row g d).1
+  · exact (same b row g d).2
+
 /-! ### Attention over the splits -/
 
 section Splits
