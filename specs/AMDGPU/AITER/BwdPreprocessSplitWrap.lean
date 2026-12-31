@@ -142,7 +142,7 @@ theorem fails {target : Target} {words descriptor : List Nat} {kernargs : List (
   · obtain ⟨schedule, about⟩ := reaches firmware
     have holds := applies firmware
     refine ⟨l, starts firmware, holds.selects, holds.pre, limit, ?_, holds.global, holds.starts, ?_,
-      fun ⟨_, _, _, correct⟩ => outside (BwdPreprocess.Wrap.loadsNext_readable about correct)⟩
+      fun ⟨_, _, _, _, correct⟩ => outside (BwdPreprocess.Wrap.loadsNext_readable about correct)⟩
     · rw [holds.global]; exact legal
     · obtain ⟨m, reachable, op, member, reads⟩ := BwdPreprocess.Wrap.loadsNext_sound about
       refine ⟨m, reachable, t, active, index.ge, g, 0, op, member, _, reads, ?_, outside⟩

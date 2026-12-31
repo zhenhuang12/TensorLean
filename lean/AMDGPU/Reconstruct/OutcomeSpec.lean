@@ -14,21 +14,32 @@ namespace AMDGPU.Machine
 
 /-- Every execution of the launch respects the wait states of `target`, is free of faults, makes
 progress and ends within a common bound, and each final memory satisfies `post`. Waves may only
-conflict by storing to one cell at bytes of `shared`, so `fun _ => False` excludes every race. -/
+conflict by storing to one cell at bytes of `shared`, or one number to an LDS word at bytes of `joined`.
+Without `joined`, `fun _ => False` excludes every race. -/
 def Meets {Group : Type} [DecidableEq Group] {waves : Nat} (target : Target) (program : Program)
-    (access : Access) (start : Machine Group waves) (shared : Nat → Prop) (post : Memory → Prop) :
-    Prop :=
-  ∃ bound, start.CertifiedWith target program access shared post bound
+    (access : Access) (start : Machine Group waves) (shared : Nat → Prop) (post : Memory → Prop)
+    (joined : Group → Nat → Prop := fun _ _ => False) : Prop :=
+  ∃ bound, start.CertifiedWith target program access shared post bound joined
 
 /-- What `Meets` says without the structure around it. An execution finishes, so the claim about
 finished executions is not vacuous. -/
 def MeetsExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (target : Target) (program : Program)
-    (access : Access) (start : Machine Group waves) (shared : Nat → Prop) (post : Memory → Prop),
-    start.Meets target program access shared post →
+    (access : Access) (start : Machine Group waves) (shared : Nat → Prop) (post : Memory → Prop)
+    (joined : Group → Nat → Prop), start.Meets target program access shared post joined →
     start.Spaced target program ∧ (∃ m, Reachable program start m ∧ m.Finished) ∧
       (∀ m, Reachable program start m → (∀ g i, ¬(m.wave g i).Faulty program access) ∧
-        ((∀ byte, ¬shared byte) → ¬m.Race) ∧ (m.Finished → post m.global))
+        ((∀ byte, ¬shared byte) → m.Harmless) ∧
+        ((∀ byte, ¬shared byte) → (∀ g byte, ¬joined g byte) → ¬m.Race) ∧ (m.Finished → post m.global))
+
+/-- A longer list of shared or joined bytes and a weaker claim are easier to meet. -/
+def MeetsMonoExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (target : Target) (program : Program)
+    (access : Access) (start : Machine Group waves) (shared shared' : Nat → Prop)
+    (post post' : Memory → Prop) (joined joined' : Group → Nat → Prop),
+    (∀ byte, shared byte → shared' byte) → (∀ g byte, joined g byte → joined' g byte) →
+    (∀ memory, post memory → post' memory) → start.Meets target program access shared post joined →
+    start.Meets target program access shared' post' joined'
 
 /-- With one final memory and no shared bytes, `Meets` is the claim that certificates have made so
 far, together with the wait states. -/
@@ -56,37 +67,44 @@ def MeetsChoicesExpected : Prop :=
     (∀ c g i, (path c).length g i ≤ steps) → Plan.Choices plan cells path program access start →
     (∀ c final, (plan c).Outcome (cells c) final → post final) →
     start.Meets target program access (fun byte => ∃ c, (cells c).cell byte ≠ none) post
+      (fun g byte => ∃ c interval, (cells c).joint g interval byte ≠ none)
 
-/-- Without shared cells the final memory of a choice is the one its plan names. -/
+/-- Without shared cells the final memory of a choice is the one its plan names. `joined` lists at least
+the bytes of the joint words. -/
 def MeetsPlansExpected : Prop :=
   ∀ (Group Choice : Type) [DecidableEq Group] [Fintype Group] [Nonempty Choice] (waves : Nat)
     (plan : Choice → Plan Group waves) (cells : Choice → Cells Group waves)
     (path : Choice → Plan.Path Group waves) (target : Target) (program : Program) (length : Nat)
-    (access : Access) (start : Machine Group waves) (steps : Nat) (post : Memory → Prop),
+    (access : Access) (start : Machine Group waves) (steps : Nat) (post : Memory → Prop)
+    (joined : Group → Nat → Prop),
     (∀ pc, length ≤ pc → program pc = none) → Instr.unspaced target program length = [] →
     (∀ c g i, (path c).length g i ≤ steps) → Plan.Choices plan cells path program access start →
-    (∀ c byte, (cells c).cell byte = none) → (∀ c, post (plan c).globalEnd) →
-    start.Meets target program access (fun _ => False) post
+    (∀ c byte, (cells c).cell byte = none) →
+    (∀ c g interval byte, (cells c).joint g interval byte ≠ none → joined g byte) →
+    (∀ c, post (plan c).globalEnd) →
+    start.Meets target program access (fun _ => False) post joined
 
 /-- The frame needs no proof of its own. Bytes that the launch does not allow writing keep their
 value in every outcome. -/
 def MeetsFrameExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (target : Target) (program : Program)
-    (access : Access) (start : Machine Group waves) (shared : Nat → Prop) (post : Memory → Prop),
-    start.Launched → start.Meets target program access shared post →
-    start.Meets target program access shared fun after =>
-      post after ∧ ∀ byte, ¬access.writable byte → after byte = start.global byte
+    (access : Access) (start : Machine Group waves) (shared : Nat → Prop) (post : Memory → Prop)
+    (joined : Group → Nat → Prop),
+    start.Launched → start.Meets target program access shared post joined →
+    start.Meets target program access shared (fun after =>
+      post after ∧ ∀ byte, ¬access.writable byte → after byte = start.global byte) joined
 
 /-- A computed schedule refutes `Meets` when it ends in a violation or breaks a wait state. A race
-only refutes it if no byte is shared. -/
+only refutes it if no byte is shared or joined. -/
 def MeetsRefutationExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (target : Target) (program : Program)
-    (access : Access) (shared : Nat → Prop) (post : Memory → Prop) (start m : Machine Group waves)
+    (access : Access) (shared : Nat → Prop) (post : Memory → Prop) (joined : Group → Nat → Prop)
+    (start m : Machine Group waves)
     (schedule : List (Agent Group waves)), start.run? program schedule = some m →
-    (m.GoesWrong program access ∨ (m.Race ∧ ∀ byte, ¬shared byte) ∨
+    (m.GoesWrong program access ∨ (m.Race ∧ (∀ byte, ¬shared byte) ∧ ∀ g byte, ¬joined g byte) ∨
       (m.Finished ∧ ¬post m.global) ∨
       ∃ g i, Instr.wellSpaced target (start.issuedBy program g i schedule) = false) →
-    ¬start.Meets target program access shared post
+    ¬start.Meets target program access shared post joined
 
 end AMDGPU.Machine
 
@@ -95,7 +113,7 @@ namespace AMDGPU.Plan
 variable {Group : Type} {waves : Nat} (P : Plan Group waves)
 
 /-- A store that `NextWith.share` accepts: to bytes its wave owns with the planned value, to shared
-global cells, or to mixed LDS bytes. -/
+global cells, to mixed LDS bytes, or to joint LDS words. -/
 structure ShareValid (C : Cells Group waves) (access : Access) (g : Group) (i : Fin waves)
     (interval : Nat) (op : Pending) : Prop where
   allowed : op.Allowed access
@@ -104,7 +122,8 @@ structure ShareValid (C : Cells Group waves) (access : Access) (g : Group) (i : 
     P.Owned g i interval space (entry.1 + k) ∧
     P.target g interval space (entry.1 + k) = wordByte entry.2 k) ∨
     (space = .global ∧ C.Takes (g, i) op.size entry) ∨
-    space = .lds ∧ P.Mixes C g i interval op.size entry
+    (space = .lds ∧ P.Mixes C g i interval op.size entry) ∨
+    space = .lds ∧ C.Joins g interval op.size entry
   plain : op.isLate = false := by rfl
 
 /-- An LDS store of whole words by the waves that own them, where lanes may meet with different

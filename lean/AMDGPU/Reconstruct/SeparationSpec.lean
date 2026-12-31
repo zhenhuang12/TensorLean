@@ -1,5 +1,6 @@
 import AMDGPU.Reconstruct.FootprintCertSpec
 import AMDGPU.Symbolic.Linear
+import AMDGPU.Symbolic.Wide
 
 /-! Expected statements for the separation of global stores.
 
@@ -7,7 +8,10 @@ import AMDGPU.Symbolic.Linear
 stores of one tensor lie at `base + stride₀ * index₀ + stride₁ * index₁ + …` with strides that are at least as
 long as what they contain. `check` finds these forms in the graph of a symbolic run, for every lane of every
 wave of a workgroup, and compares the places of all stores. The strides, the extents, the pointers and the
-number of workgroups stay unknown. -/
+number of workgroups stay unknown.
+
+A kernel guards a store by selecting between its offset and one beyond the end of the buffer. The check needs
+no meaning of the condition: whichever side is selected, the lane stores to its own element or nowhere. -/
 
 namespace AMDGPU.Separation
 
@@ -68,10 +72,9 @@ structure Dim where
   count : Nat
   group : Option Nat := none
 
-/-- A tensor with the nodes of its pointer. -/
+/-- A tensor with the nodes that hold its pointer. A program may calculate the pointer again for a store. -/
 structure Tensor where
-  low : Id
-  high : Id
+  pointers : List (Id × Id)
   size : Nat
   dims : List Dim
 
@@ -116,40 +119,95 @@ def fits : List Dim → List Nat → Bool
   | dim :: dims, digit :: digits => Nat.blt digit dim.count && fits dims digits
   | _, _ => false
 
-/-- A lane whose guard fails has no address. -/
-def noAddress (G : Graph) (piece : Piece) (outside : Word) : Bool :=
-  match piece.address with
-  | .buffer _ _ _ records => match G.const? records with
-    | some limit => Nat.ble limit (outside.toNat + piece.delta)
+/-- The form of one lane. -/
+def laneForm (x : Wide) (lane : Fin 64) : Affine :=
+  ⟨Lanes.lane x.constant lane, x.terms.map fun term => (term.1, Lanes.lane term.2 lane)⟩
+
+/-- Whether a word is not 0 in a lane, if the forms of the nodes tell. -/
+def truth (G : Graph) (forms : Log (Option Wide)) : Nat → Fin 64 → Id → Option Bool
+  | 0, _, _ => none
+  | fuel + 1, lane, id =>
+    match (forms.get id).join with
+    | some ⟨constant, []⟩ => some !(Lanes.lane constant lane).beq 0
+    | _ => match G.get id with
+      | some ⟨.lanes .nonzero, [a]⟩ => truth G forms fuel lane a
+      | some ⟨.lanes (.carry .mulI32), [_, _, old]⟩ => truth G forms fuel lane old
+      | some ⟨.lanes (.bin .and), [a, b]⟩ =>
+        match truth G forms fuel lane a, truth G forms fuel lane b with
+        | some false, _ | _, some false => some false
+        | _, _ => none
+      | some ⟨.lanes (.bin .or), [a, b]⟩ =>
+        match truth G forms fuel lane a, truth G forms fuel lane b with
+        | some true, _ | _, some true => some true
+        | some false, some false => some false
+        | _, _ => none
+      | some ⟨.laneBit, [low, high]⟩ => (G.half (if lane.val < 32 then low else high)).bind fun half =>
+        truth G forms fuel (half.1.getD lane) half.2
+      | _ => none
+
+/-- The forms of the values that a node may have in a lane. -/
+def candidates (G : Graph) (forms : Log (Option Wide)) : Nat → Fin 64 → Id → Option (List Affine)
+  | 0, _, _ => none
+  | fuel + 1, lane, id =>
+    match (forms.get id).join with
+    | some form => some [laneForm form lane]
+    | none => match G.get id with
+      | some ⟨.lanes .select, [condition, a, b]⟩ => match truth G forms fuel lane condition with
+        | some true => candidates G forms fuel lane a
+        | some false => candidates G forms fuel lane b
+        | none => (candidates G forms fuel lane a).bind fun first =>
+          (candidates G forms fuel lane b).map fun second => first ++ second
+      | _ => none
+
+/-- `truth` and `candidates` are right in every environment that the forms describe. -/
+def CandidatesExpected : Prop :=
+  ∀ (G : Graph) (env : Env) (uniform : Uniform) (atoms : Nat → Word), G.Wf → uniform.Holds atoms G env →
+    ∀ (fuel : Nat) (lane : Fin 64) (id : Id),
+      (∀ holds, truth G (G.wides uniform) fuel lane id = some holds → (G.value env id lane != 0) = holds) ∧
+      ∀ list, candidates G (G.wides uniform) fuel lane id = some list →
+        ∃ x ∈ list, G.value env id lane = x.value atoms
+
+/-- A lane with this offset has no address, because the offset is beyond the records of the buffer. -/
+def beyond (G : Graph) (piece : Piece) (offset : Affine) : Bool :=
+  match piece.address, offset.tidy with
+  | .buffer _ _ _ records, ⟨constant, []⟩ => match G.const? records with
+    | some limit => Nat.ble limit (constant + piece.delta)
     | none => false
-  | _ => false
+  | _, _ => false
 
 def Piece.offset? (piece : Piece) : Option Id :=
   match piece.address with
   | .buffer _ _ offset _ => some offset
   | _ => none
 
-/-- The guard of a lane fails in every workgroup, so the lane stores nothing. -/
-def silent (G : Graph) (uniform : Uniform) (depth : Nat) (piece : Piece) (lane : Fin 64) : Bool :=
-  match piece.offset?.bind (G.masked uniform depth lane) with
-  | some masked => masked.guard == Guard.const false && noAddress G piece masked.outside
-  | none => false
+/-- `EXEC` disables the lane. -/
+def disabled (forms : Log (Option Wide)) (piece : Piece) (lane : Fin 64) : Bool :=
+  match (forms.get (if lane.val < 32 then piece.maskLow else piece.maskHigh)).join with
+  | some ⟨constant, []⟩ => !(Lanes.lane constant 0).testBit (lane.val % 32)
+  | _ => false
 
-/-- The address of a piece in one lane is that of the element at `place`. -/
-def pieceAt (G : Graph) (uniform : Uniform) (depth : Nat) (tensors : List Tensor) (piece : Piece)
-    (lane : Fin 64) (place : Nat × List Nat) : Bool :=
+/-- The lane stores nothing in any workgroup. -/
+def silent (G : Graph) (forms : Log (Option Wide)) (fuel : Nat) (piece : Piece) (lane : Fin 64) : Bool :=
+  disabled forms piece lane ||
+    match piece.offset?.bind (candidates G forms fuel lane) with
+    | some offsets => offsets.all (beyond G piece)
+    | none => false
+
+/-- The address of a piece in one lane is that of the element at `place`, if the lane has an address. -/
+def pieceAt (G : Graph) (product : Nat → Nat → Option Nat) (forms : Log (Option Wide)) (fuel : Nat)
+    (tensors : List Tensor) (piece : Piece) (lane : Fin 64) (place : Nat × List Nat) : Bool :=
   let nodes := match piece.address with
     | .buffer low high offset _ => some (low, high, offset)
     | .global low high offset => if piece.delta = 0 then some (low, high, offset) else none
     | .lds _ => none
   match nodes, tensors[place.1]? with
-  | some (low, high, offset), some tensor => match G.masked uniform depth lane offset with
-    | some masked => low == tensor.low && high == tensor.high && piece.size == tensor.size &&
-        Nat.blt 0 piece.size && fits tensor.dims place.2 &&
-        (form uniform.product tensor.dims place.2).map Affine.tidy ==
-          some (masked.offset.add ⟨piece.delta, []⟩).tidy &&
-        (masked.guard == Guard.const true || noAddress G piece masked.outside)
-    | none => false
+  | some (low, high, offset), some tensor =>
+    tensor.pointers.contains (low, high) && piece.size == tensor.size &&
+      Nat.blt 0 piece.size && fits tensor.dims place.2 &&
+      match (form product tensor.dims place.2).map Affine.tidy, candidates G forms fuel lane offset with
+      | some element, some offsets => offsets.all fun offset =>
+        beyond G piece offset || element == (offset.add ⟨piece.delta, []⟩).tidy
+      | _, _ => false
   | _, _ => false
 
 /-- The digits of a place as one number. -/
@@ -174,58 +232,76 @@ def slots (waves count : Nat) : List (Fin waves × Fin count × Fin 64) :=
 
 /-- For all lanes of the waves of a workgroup that may store, `place` names the element that each value goes
 to, and no two values go to one element. -/
-def check {waves : Nat} (G : Graph) (uniforms : Fin waves → Uniform) (depth : Nat) (tensors : List Tensor)
-    (events : List Event) (place : Fin waves → Nat → Fin 64 → Nat × List Nat) : Bool :=
+def check {waves : Nat} (G : Graph) (uniforms : Fin waves → Uniform) (forms : Fin waves → Log (Option Wide))
+    (fuel : Nat) (tensors : List Tensor) (events : List Event) (place : Fin waves → Nat → Fin 64 → Nat × List Nat) : Bool :=
   let list := globalPieces events
   let active := (slots waves list.length).filter fun slot =>
-    !silent G (uniforms slot.1) depth list[slot.2.1] slot.2.2
+    !silent G (forms slot.1) fuel list[slot.2.1] slot.2.2
   active.all (fun slot =>
-    pieceAt G (uniforms slot.1) depth tensors list[slot.2.1] slot.2.2 (place slot.1 slot.2.1 slot.2.2)) &&
+    pieceAt G (uniforms slot.1).product (forms slot.1) fuel tensors list[slot.2.1] slot.2.2
+      (place slot.1 slot.2.1 slot.2.2)) &&
   fresh (active.map fun slot => key tensors (place slot.1 slot.2.1 slot.2.2)) 0
 
 /-- What the check decides, in both directions, about the lanes that may store: each address is the one of the
 element that `place` names, and two stored values never have the same element. `CheckExpected` gives the
 meaning of the first part. -/
 def DecisionExpected : Prop :=
-  ∀ (waves : Nat) (G : Graph) (uniforms : Fin waves → Uniform) (depth : Nat) (tensors : List Tensor)
+  ∀ (waves : Nat) (G : Graph) (uniforms : Fin waves → Uniform)
+    (forms : Fin waves → Log (Option Wide)) (fuel : Nat) (tensors : List Tensor)
     (events : List Event) (place : Fin waves → Nat → Fin 64 → Nat × List Nat),
   let mayStore (i : Fin waves) (n : Nat) (lane : Fin 64) :=
-    ∃ piece, (globalPieces events)[n]? = some piece ∧ silent G (uniforms i) depth piece lane = false
-  check G uniforms depth tensors events place = true ↔
+    ∃ piece, (globalPieces events)[n]? = some piece ∧ silent G (forms i) fuel piece lane = false
+  check G uniforms forms fuel tensors events place = true ↔
     (∀ (i : Fin waves) (n : Nat) (lane : Fin 64), mayStore i n lane → ∃ piece,
-      (globalPieces events)[n]? = some piece ∧ pieceAt G (uniforms i) depth tensors piece lane (place i n lane) = true) ∧
+      (globalPieces events)[n]? = some piece ∧
+        pieceAt G (uniforms i).product (forms i) fuel tensors piece lane (place i n lane) = true) ∧
     ∀ (i j : Fin waves) (n m : Nat) (lane lane' : Fin 64), mayStore i n lane → mayStore j m lane' →
       place i n lane = place j m lane' → i = j ∧ n = m ∧ lane = lane'
 
 /-! ### Atoms of a launch -/
 
-/-- Atom `k` is `s[k]` for `k < 128`. The next 128 are the first words of the kernel arguments, to which
-`s[0:1]` points. The atoms from `2 ^ 16` on are the products of two of these. -/
-def launchAtoms (scalars : SReg → Word) (global : Memory) (atom : Nat) : Word :=
+/-- No node has a name. -/
+def unnamed : Nat → Word := fun _ => 0
+
+/-- Atom `k` is `s[k]` for `k < 128`. The next 112 are the first words of the kernel arguments, to which
+`s[0:1]` points, and the last 16 below 256 are `named`. The atoms from `2 ^ 16` on are the products of two of
+these. -/
+def launchAtoms (scalars : SReg → Word) (global : Memory) (named : Nat → Word) (atom : Nat) : Word :=
   let one (atom : Nat) : Word :=
     if atom < 128 then scalars atom
-    else global.read ((pair (scalars 0) (scalars 1)).toNat + 4 * (atom - 128))
+    else if atom < 240 then global.read ((pair (scalars 0) (scalars 1)).toNat + 4 * (atom - 128))
+    else named (atom - 240)
   if atom < 2 ^ 16 then one atom else one (atom / 256 % 256) * one (atom % 256)
 
 def launchProduct (a b : Nat) : Option Nat :=
   if a < 256 ∧ b < 256 then some (2 ^ 16 + 256 * min a b + max a b) else none
 
-/-- The registers and arguments of a wave whose lanes have consecutive work-item ids. -/
-def launchUniform (G : Graph) (item : Nat) : Uniform where
+/-- The registers and arguments of a wave whose lanes have consecutive work-item ids. `fixed` lists registers
+whose value is known, such as `EXEC`. `names` lists nodes that count as atoms, such as a tensor index that the
+program calculates from a workgroup coordinate by more than a linear form. -/
+def launchUniform (G : Graph) (item : Nat) (fixed : List (Nat × Word) := []) (names : List Id := []) :
+    Uniform where
   item
   product := launchProduct
-  node id := match G.get id with
-    | some ⟨.sgpr index, []⟩ => if index < 128 then some ⟨0, [(index, 1)]⟩ else none
-    | some ⟨.readGlobal false delta, [low, high, offset]⟩ =>
-      if G.isSgpr 0 low && G.isSgpr 1 high && G.const? offset == some 0 && delta % 4 == 0 && Nat.blt delta 512
-      then some ⟨0, [(128 + delta / 4, 1)]⟩ else none
-    | _ => none
+  node id := match names.findIdx? (Nat.beq id) with
+    | some index => if index < 16 then some ⟨0, [(240 + index, 1)]⟩ else none
+    | none => match G.get id with
+      | some ⟨.sgpr index, []⟩ => match fixed.lookup index with
+        | some word => some ⟨word.toNat, []⟩
+        | none => if index < 128 then some ⟨0, [(index, 1)]⟩ else none
+      | some ⟨.readGlobal false delta, [low, high, offset]⟩ =>
+        if G.isSgpr 0 low && G.isSgpr 1 high && G.const? offset == some 0 && delta % 4 == 0 && Nat.blt delta 448
+        then some ⟨0, [(128 + delta / 4, 1)]⟩ else none
+      | _ => none
 
 def LaunchUniformExpected : Prop :=
-  ∀ (G : Graph) (env : Env) (item : Nat) (scalars : SReg → Word), G.Wf →
+  ∀ (G : Graph) (env : Env) (item : Nat) (fixed : List (Nat × Word)) (names : List Id) (scalars : SReg → Word)
+    (named : Nat → Word), G.Wf →
+    (∀ entry ∈ fixed, env.regs.sgpr entry.1 = entry.2) →
     (∀ index < 128, env.regs.sgpr index = scalars index) →
+    (∀ (index : Nat) (id : Id), names[index]? = some id → ∀ lane, G.value env id lane = named index) →
     (∀ lane : Fin 64, (env.regs.vgpr 0)[lane] = BitVec.ofNat 32 (item + lane)) →
-    (launchUniform G item).Holds (launchAtoms scalars env.global) G env
+    (launchUniform G item fixed names).Holds (launchAtoms scalars env.global named) G env
 
 /-! ### What it establishes -/
 
@@ -243,40 +319,78 @@ noncomputable def storeEnv (start : Machine Group waves) (G : Graph) (events : L
   { regs := (start.wave g i).regs, param := fun _ => 0, laneParam := fun _ _ => 0
     global := start.global, final := start.global, lds := Footprint.ldsAt start G events g, start := 0 }
 
-/-- The tensors of a launch. `atoms` gives the values of the atoms in each workgroup. -/
-structure Layout (start : Machine Group waves) (G : Graph) (events : List Event)
-    (uniforms : Fin waves → Uniform) (depth : Nat) (tensors : List Tensor)
-    (place : Fin waves → Nat → Fin 64 → Nat × List Nat) (atoms : Group → Nat → Word)
-    (regions : List Region) : Prop where
-  uniform : ∀ g i, Machine.Runs start g i → (uniforms i).Holds (atoms g) G (storeEnv start G events g i)
+/-- The tensors as the program finds them in one workgroup. `atoms` gives the values of the atoms. -/
+structure GroupLayout (start : Machine Group waves) (G : Graph) (events : List Event)
+    (uniforms : Fin waves → Uniform) (tensors : List Tensor)
+    (place : Fin waves → Nat → Fin 64 → Nat × List Nat) (atoms : Nat → Word) (regions : List Region) (g : Group) :
+    Prop where
+  uniform : ∀ i, Machine.Runs start g i → (uniforms i).Holds atoms G (storeEnv start G events g i)
   /-- The tensors are those of the check, with the pointers and strides of this launch. -/
   size : regions.map (·.size) = tensors.map (·.size)
-  base : ∀ g i, Machine.Runs start g i → ∀ (n : Nat) (tensor : Tensor) (region : Region), tensors[n]? = some tensor →
-    regions[n]? = some region → ∀ lane, (pair (G.value (storeEnv start G events g i) tensor.low lane)
-      (G.value (storeEnv start G events g i) tensor.high lane)).toNat = region.base
-  strides : ∀ g (n : Nat) (tensor : Tensor) (region : Region), tensors[n]? = some tensor → regions[n]? = some region →
-    tensor.dims.map (fun dim => (dim.stride.value (atoms g)).toNat) = region.axes.map (·.stride)
-  nested : ∀ region ∈ regions, Nested region.size region.axes ∧ span region.size region.axes ≤ 2 ^ 32
-  apart : regions.Pairwise fun a b => a.end ≤ b.base ∨ b.end ≤ a.base
-  /-- The coordinates on the dimensions of one tensor identify the workgroup. -/
-  group : ∀ g h, ∀ tensor ∈ tensors,
-    (∀ dim ∈ tensor.dims, ∀ atom ∈ dim.group, atoms g atom = atoms h atom) → g = h
-  /-- A lane stores only if its guard holds, and then to an element of the tensor. -/
-  inside : ∀ g i, Machine.Runs start g i → ∀ (n : Nat) (piece : Piece), (globalPieces events)[n]? = some piece →
+  base : ∀ i, Machine.Runs start g i → ∀ (n : Nat) (tensor : Tensor) (region : Region), tensors[n]? = some tensor →
+    regions[n]? = some region → ∀ pointer ∈ tensor.pointers, ∀ lane,
+      (pair (G.value (storeEnv start G events g i) pointer.1 lane)
+        (G.value (storeEnv start G events g i) pointer.2 lane)).toNat = region.base
+  strides : ∀ (n : Nat) (tensor : Tensor) (region : Region), tensors[n]? = some tensor → regions[n]? = some region →
+    tensor.dims.map (fun dim => (dim.stride.value atoms).toNat) = region.axes.map (·.stride)
+  /-- A lane that stores has an element of the tensor. -/
+  inside : ∀ i, Machine.Runs start g i → ∀ (n : Nat) (piece : Piece), (globalPieces events)[n]? = some piece →
     ∀ (lane : Fin 64) (tensor : Tensor) (region : Region), tensors[(place i n lane).1]? = some tensor →
     regions[(place i n lane).1]? = some region →
     (laneMask (storeEnv start G events g i) G piece.maskLow piece.maskHigh)[lane] = true →
-    (∀ low high offset records masked, piece.address = .buffer low high offset records →
-      G.masked (uniforms i) depth lane offset = some masked → masked.guard.holds (atoms g) = true) →
-    InRange region.axes (indices (atoms g) tensor.dims (place i n lane).2)
+    (∃ address, piece.address.byte? (storeEnv start G events g i) G piece.delta lane = some address) →
+    InRange region.axes (indices atoms tensor.dims (place i n lane).2)
+
+/-- The tensors do not overlap, and neither do their elements. -/
+structure Placed (regions : List Region) : Prop where
+  nested : ∀ region ∈ regions, Nested region.size region.axes ∧ span region.size region.axes ≤ 2 ^ 32
+  apart : regions.Pairwise fun a b => a.end ≤ b.base ∨ b.end ≤ a.base
+
+/-- The tensors of a launch. `atoms` gives the values of the atoms in each workgroup. -/
+structure Layout (start : Machine Group waves) (G : Graph) (events : List Event)
+    (uniforms : Fin waves → Uniform) (tensors : List Tensor)
+    (place : Fin waves → Nat → Fin 64 → Nat × List Nat) (atoms : Group → Nat → Word)
+    (regions : List Region) : Prop where
+  each : ∀ g, GroupLayout start G events uniforms tensors place (atoms g) regions g
+  placed : Placed regions
+  /-- The coordinates on the dimensions of one tensor identify the workgroup. -/
+  group : ∀ g h, ∀ tensor ∈ tensors,
+    (∀ dim ∈ tensor.dims, ∀ atom ∈ dim.group, atoms g atom = atoms h atom) → g = h
 
 /-- A successful check proves that the global stores of the grid have one writer. -/
 def CheckExpected : Prop :=
   ∀ (Group : Type) (waves : Nat) (start : Machine Group waves) (G : Graph) (events : List Event)
-    (uniforms : Fin waves → Uniform) (depth : Nat) (tensors : List Tensor)
-    (place : Fin waves → Nat → Fin 64 → Nat × List Nat) (atoms : Group → Nat → Word)
-    (regions : List Region), G.Wf → check G uniforms depth tensors events place = true →
-    Layout start G events uniforms depth tensors place atoms regions →
+    (uniforms : Fin waves → Uniform) (forms : Fin waves → Log (Option Wide)) (fuel : Nat)
+    (tensors : List Tensor) (place : Fin waves → Nat → Fin 64 → Nat × List Nat) (atoms : Group → Nat → Word)
+    (regions : List Region), G.Wf → (∀ i, G.wides (uniforms i) = forms i) →
+    check G uniforms forms fuel tensors events place = true →
+    Layout start G events uniforms tensors place atoms regions →
     OneWriter (Footprint.allStores start G events).global
+
+/-- The check of one path through a program. -/
+structure Sites (waves : Nat) where
+  uniforms : Fin waves → Uniform
+  forms : Fin waves → Log (Option Wide)
+  fuel : Nat
+  tensors : List Tensor
+  place : Fin waves → Nat → Fin 64 → Nat × List Nat
+
+/-- `CheckExpected` for a grid whose workgroups take different paths. The paths write the same tensors, with
+the same dimensions, so equal places come from one workgroup and therefore from one path. -/
+def RoutesExpected : Prop :=
+  ∀ (Group : Type) (waves : Nat) (start : Machine Group waves) (take : Group → Footprint.Route waves)
+    (sites : Group → Sites waves) (atoms : Group → Nat → Word) (regions : List Region),
+  let G (g : Group) := (take g).last.regs.graph
+  (∀ g i, Machine.Runs start g i → (G g).Wf) →
+  (∀ g i, (G g).wides ((sites g).uniforms i) = (sites g).forms i) →
+  (∀ g, check (G g) (sites g).uniforms (sites g).forms (sites g).fuel (sites g).tensors (take g).events
+    (sites g).place = true) →
+  (∀ g, GroupLayout start (G g) (take g).events (sites g).uniforms (sites g).tensors (sites g).place (atoms g)
+    regions g) →
+  Placed regions →
+  (∀ g h, (sites g).tensors.map (·.dims) = (sites h).tensors.map (·.dims)) →
+  (∀ g h, ∀ tensor ∈ (sites g).tensors,
+    (∀ dim ∈ tensor.dims, ∀ atom ∈ dim.group, atoms g atom = atoms h atom) → g = h) →
+    OneWriter (Footprint.routeStores start take).global
 
 end AMDGPU.Separation

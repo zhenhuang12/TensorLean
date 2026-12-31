@@ -358,8 +358,8 @@ theorem Compiled.correct (compiled : Compiled target words descriptor entries ma
   rw [compiled.executed firmware]
   refine ⟨compiled.ends firmware, compiled.spaced firmware, fun grid a kernarg start starts pre => ?_⟩
   haveI : Nonempty (Held target a start) := ⟨⟨rowValue target a start.global, fun _ => rfl⟩⟩
-  exact Machine.meets_plans_expected _ _ _ _ _ _ _ _ _ _ _ _ _
+  exact Machine.meets_plans_expected _ _ _ _ _ _ _ _ _ _ _ _ _ _
     (fun _ out => by simp [Decode.program, List.getElem?_eq_none out]) compiled.unspaced (fun _ _ _ => le_rfl) (choices compiled starts pre)
-    (fun _ _ => rfl) (result pre)
+    (fun _ _ => rfl) (fun _ _ _ _ joint => (joint rfl).elim) (result pre)
 
 end AMDGPU.AITER.BwdPreprocess.Common

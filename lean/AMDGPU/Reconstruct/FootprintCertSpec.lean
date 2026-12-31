@@ -88,4 +88,50 @@ def CheckExpected : Prop :=
     event.Holds P access g i (launchEnv P start g i) G) →
     ∃ bound, start.Correct program access P.globalEnd bound
 
+/-! ### Workgroups that take different branches
+
+A program that branches on a workgroup coordinate has one symbolic run for each path, and the workgroups of
+one grid follow different ones. -/
+
+/-- One path through a program, with what the check is told about it. -/
+structure Route (waves : Nat) where
+  known : List (SReg × Word)
+  decisions : List Bool
+  readbacks : List Nat
+  last : SymPoint
+  events : List Event
+  facts : Fin waves → Known
+  /-- The intervals in which one wave stores to an LDS byte twice. -/
+  twice : List Nat
+
+/-- The stores of a grid whose workgroup `g` follows the route `take g`. -/
+noncomputable def routeStores (start : Machine Group waves) (take : Group → Route waves) : Stores Group waves where
+  global w := (allStores start (take w.1).last.regs.graph (take w.1).events).global w
+  lds g := (allStores start (take g).last.regs.graph (take g).events).lds g
+
+noncomputable def routePlan (start : Machine Group waves) (take : Group → Route waves) : Plan Group waves :=
+  (routeStores start take).plan start.global start.lds
+
+/-- `CheckExpected` for workgroups with different routes. Each route is checked on its own. The stores to
+global memory have to be apart in the whole grid. -/
+def RoutesExpected : Prop :=
+  ∀ (Group : Type) [Fintype Group] [DecidableEq Group] (waves : Nat) (program : Program)
+    (access : Access) (start : Machine Group waves) (code : Code) (pc steps : Nat) (take : Group → Route waves),
+  let P := routePlan start take
+  code.Of program →
+  (∀ g, run code [] steps (take g).decisions { regs := .launch (take g).known, pc := pc } (take g).readbacks =
+    .ok ((take g).last, (take g).events)) →
+  (∀ g, (take g).last.finished = true) → Launched P start pc [] →
+  (∀ g i, Machine.Runs start g i → ∀ entry ∈ (take g).known, (start.wave g i).regs.sgpr entry.1 = entry.2) →
+  (∀ g i, Machine.Runs start g i → ((take g).facts i).Holds (launchEnv P start g i)) →
+  (∀ g, check (List.ofFn (take g).facts) (take g).last.regs.graph (take g).events (take g).last.interval
+    access.ldsBytes (take g).twice = true) →
+  (∀ g i, Machine.Runs start g i → ∀ interval ∈ (take g).twice,
+    ∀ a ∈ (routeStores start take).lds g interval i, ∀ b ∈ (routeStores start take).lds g interval i, ∀ byte,
+      At a byte → At b byte → byteOf a byte = byteOf b byte) →
+  OneWriter (routeStores start take).global →
+  (∀ g i, Machine.Runs start g i → ∀ event ∈ remaining (List.ofFn (take g).facts) (take g).last.regs.graph (take g).events,
+    event.Holds P access g i (launchEnv P start g i) (take g).last.regs.graph) →
+    ∃ bound, start.Correct program access P.globalEnd bound
+
 end AMDGPU.Footprint

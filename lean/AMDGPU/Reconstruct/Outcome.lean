@@ -7,12 +7,25 @@ import AMDGPU.Reconstruct.Refute
 namespace AMDGPU.Machine
 
 theorem meets_expected : MeetsExpected := by
-  rintro Group _ waves target program access start shared post ⟨bound, spaced, correct⟩
+  rintro Group _ waves target program access start shared post joined ⟨bound, spaced, correct⟩
   refine ⟨spaced, finishes_of_bound correct.progress correct.terminates .start,
-    fun m reachable => ⟨correct.no_fault m reachable, ?_, correct.result m reachable⟩⟩
-  rintro alone ⟨g, i, h, j, different, a, ha, b, hb, space, byte, inside, conflict⟩
-  exact alone byte
-    (correct.races m reachable g i h j different a ha b hb space byte inside conflict).2.1
+    fun m reachable => ⟨correct.no_fault m reachable, ?_, ?_, correct.result m reachable⟩⟩
+  · intro alone g i h j different a ha b hb space byte inside conflict
+    exact (correct.races m reachable g i h j different a ha b hb space byte inside conflict).elim
+      (fun shared => absurd shared.2.1 (alone byte)) fun ⟨lds, _, same⟩ => ⟨lds, same⟩
+  rintro alone sole ⟨g, i, h, j, different, a, ha, b, hb, space, byte, inside, conflict⟩
+  exact (correct.races m reachable g i h j different a ha b hb space byte inside conflict).elim
+    (alone byte ·.2.1) (sole g byte ·.2.1)
+
+theorem meets_mono_expected : MeetsMonoExpected := by
+  rintro Group _ waves target program access start shared shared' post post' joined joined' more words weaker
+    ⟨bound, spaced, correct⟩
+  exact ⟨bound, spaced, { correct with
+    races := fun m reachable g i h j different a ha b hb space byte inside conflict =>
+      (correct.races m reachable g i h j different a ha b hb space byte inside conflict).imp
+        (fun ⟨global, listed, same⟩ => ⟨global, more byte listed, same⟩)
+        fun ⟨lds, listed, same⟩ => ⟨lds, words g byte listed, same⟩
+    result := fun m reachable finished => weaker _ (correct.result m reachable finished) }⟩
 
 theorem meets_one_expected : MeetsOneExpected := by
   rintro Group _ waves target program access start post ⟨final, bound, certified, holds⟩
@@ -34,31 +47,31 @@ theorem meets_choices_expected : MeetsChoicesExpected := by
 
 theorem meets_plans_expected : MeetsPlansExpected := by
   intro Group Choice _ _ _ waves plan cells path target program length access start steps post
-    inside checked short family alone holds
+    joined inside checked short family alone listed holds
   obtain ⟨bound, spaced, correct⟩ := meets_choices_expected _ _ _ _ _ _ _ _ _ _ _ _ post
     inside checked short family fun c final outcome => by
       have same : final = (plan c).globalEnd := funext fun byte => outcome.1 byte (alone c byte)
       exact same ▸ holds c
   refine ⟨bound, spaced, { correct with
     races := fun m r g i h j different a ha b hb space byte shared conflict => ?_ }⟩
-  obtain ⟨-, ⟨c, cell⟩, -⟩ :=
-    correct.races m r g i h j different a ha b hb space byte shared conflict
-  exact absurd (alone c byte) cell
+  exact (correct.races m r g i h j different a ha b hb space byte shared conflict).imp
+    (fun ⟨_, ⟨c, cell⟩, _⟩ => absurd (alone c byte) cell)
+    fun ⟨lds, ⟨c, interval, joint⟩, same⟩ => ⟨lds, listed c g interval byte joint, same⟩
 
 theorem meets_frame_expected : MeetsFrameExpected := by
-  rintro Group _ waves target program access start shared post launched ⟨bound, spaced, correct⟩
+  rintro Group _ waves target program access start shared post joined launched ⟨bound, spaced, correct⟩
   exact ⟨bound, spaced, { correct with
     result := fun m reachable finished => ⟨correct.result m reachable finished,
       (frame_of_no_fault launched correct.no_fault reachable).1⟩ }⟩
 
 theorem meets_refutation_expected : MeetsRefutationExpected := by
-  intro Group _ waves target program access shared post start m schedule run wrong meets
+  intro Group _ waves target program access shared post joined start m schedule run wrong meets
   have reachable := (schedule_expected _ _ _ _ _ _ run).reachable
-  obtain ⟨spaced, -, states⟩ := meets_expected _ _ _ _ _ _ _ _ meets
-  obtain ⟨fine, race, result⟩ := states m reachable
-  rcases wrong with ⟨g, i, fault⟩ | ⟨racing, alone⟩ | ⟨finished, wrong⟩ | ⟨g, i, close⟩
+  obtain ⟨spaced, -, states⟩ := meets_expected _ _ _ _ _ _ _ _ _ meets
+  obtain ⟨fine, -, race, result⟩ := states m reachable
+  rcases wrong with ⟨g, i, fault⟩ | ⟨racing, alone, sole⟩ | ⟨finished, wrong⟩ | ⟨g, i, close⟩
   · exact fine g i fault
-  · exact race alone racing
+  · exact race alone sole racing
   · exact wrong (result finished)
   · have := spaced g i _ m (issuedBy_expected _ _ _ _ _ _ _ _ run)
     rw [close] at this
@@ -80,7 +93,7 @@ theorem mixed_store_expected : MixedStoreExpected := by
     | global => simp [Pending.stores] at member
     | lds =>
       have member : entry ∈ writes := by simpa [Pending.stores] using member
-      exact .inr (.inr ⟨rfl, (words entry member).2.2⟩)
+      exact .inr (.inr (.inl ⟨rfl, (words entry member).2.2⟩))
 
 theorem issue_expected : IssueExpected := by
   intro Group waves P C program access g i x instr size queue op active fetch clear effect valid

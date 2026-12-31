@@ -102,8 +102,8 @@ theorem correct_certified_expected : CorrectCertifiedExpected :=
     ⟨final, bound, ⟨spaced_expected _ _ _ _ _ _ inside checked, correct⟩, holds⟩
 
 theorem shared_certified_expected : SharedCertifiedExpected :=
-  fun _ _ _ _ _ _ _ _ _ _ _ _ inside checked single valid =>
-    ⟨_, spaced_expected _ _ _ _ _ _ inside checked, valid.correct single⟩
+  fun _ _ _ _ _ _ _ _ _ _ _ _ inside checked single sole valid =>
+    ⟨_, spaced_expected _ _ _ _ _ _ inside checked, valid.correct single sole⟩
 
 /-- A test program whose DPP move follows the write of its source too soon. Its position is
 reported, and the program passes with the wait states. -/

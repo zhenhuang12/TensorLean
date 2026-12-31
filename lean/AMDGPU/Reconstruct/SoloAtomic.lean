@@ -468,7 +468,7 @@ theorem solo_atomic_expected : SoloAtomicExpected := by
   intro op
   obtain ⟨bound, correct⟩ := single_result_expected Unit Unit 2 _ _ _ _ _ _ 4 (output op)
     (fun _ _ _ => Nat.le_refl _) (one_choice_expected _ _ _ _ _ _ _ _ (fun _ _ _ => id)
-      (valid op)) (fun _ _ => rfl) (fun _ => rfl)
+      (fun _ _ _ => rfl) (valid op)) (fun _ _ => rfl) (fun _ _ _ _ => rfl) (fun _ => rfl)
   exact ⟨program op, access, start, output op, rfl, ⟨bound, correct⟩, by cases op <;> decide +kernel⟩
 
 open SoloAtomic in
