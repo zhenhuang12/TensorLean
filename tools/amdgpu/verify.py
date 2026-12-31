@@ -1,6 +1,7 @@
 """Run a local proof fixture, the AMD offline gate, or a real AITER capture."""
 
 import argparse
+import ast
 import csv
 import hashlib
 import json
@@ -25,6 +26,8 @@ from capture import (
     embedded_metadata,
     inspect_kernel,
     kernel_symbols,
+    python_tree,
+    revision_method,
     sha256,
 )
 
@@ -205,6 +208,92 @@ def check_capture(directory, target):
     return data
 
 
+def check_locations(ttir, symbol, read):
+    """Compare the source locations in a kernel's TTIR with the source `read` returns.
+
+    The kernel must be the function defined at its location, and each named value must
+    lie in a function that uses the name. Returns how many named values were compared.
+    """
+    places = {
+        key: (path, int(line))
+        for key, path, line in re.findall(
+            r'^(#loc\d*) = loc\("([^"]+)":(\d+):\d+\)$', ttir, re.MULTILINE
+        )
+    }
+    functions = {}
+
+    def around(path, line):
+        if path not in functions:
+            functions[path] = [
+                node
+                for node in ast.walk(ast.parse(read(path)))
+                if isinstance(node, ast.FunctionDef)
+            ]
+        return [f for f in functions[path] if f.lineno <= line <= f.end_lineno]
+
+    path, line = places["#loc"]
+    if [f.name for f in around(path, line) if f.lineno == line] != [symbol]:
+        raise ValueError(f"{symbol} is not defined at {Path(path).name}:{line}")
+    named = re.findall(r'^#loc\d+ = loc\("([^"]+)"\((#loc\d*)\)\)$', ttir, re.MULTILINE)
+    compared = 0
+    for name, key in named:
+        if key not in places or "aiter/ops/" not in places[key][0]:
+            continue
+        path, line = places[key]
+        used = {
+            getattr(node, "id", getattr(node, "arg", None))
+            for function in around(path, line)
+            for node in ast.walk(function)
+        }
+        if name not in used:
+            raise ValueError(f"{name} does not occur around {Path(path).name}:{line}")
+        compared += 1
+    if not compared:
+        raise ValueError(f"no named source locations for {symbol}")
+    return compared
+
+
+def check_source(directory, data, source):
+    """Check the archived AITER source against the revision and against the TTIR.
+
+    `source` is a checkout or an unpacked archive. Without its git repository, the
+    revision rests on the pinned blob identifiers in SOURCE_TREES.
+    """
+    folder = SOURCES[data["revision"]][0]
+    kernels = source / "aiter/ops/triton/_triton_kernels" / folder
+    found = {name: sha256(kernels / name) for name in data["source_sha256"]}
+    if found != data["source_sha256"]:
+        raise ValueError("archived source differs from the captured source")
+    trees = {
+        "attention": python_tree(kernels),
+        "utils": python_tree(source / "aiter/ops/triton/utils"),
+    }
+    if trees != SOURCE_TREES[data["revision"]]:
+        raise ValueError("archived source trees differ from the revision")
+    method = "pinned blob identifiers"
+    if (source / ".git").exists():
+        method = revision_method(source / "aiter", data["revision"])
+
+    def read(path):
+        # The capture ran in another directory, so only the path in the package counts.
+        return (source / path[path.index("aiter/ops/") :]).read_text()
+
+    compared = {
+        row["symbol"]: check_locations(
+            (directory / row["code_object_sha256"] / "kernel.ttir").read_text(),
+            row["symbol"],
+            read,
+        )
+        for row in data["launches"]
+    }
+    return {
+        "source_sha256": found,
+        "source_trees": trees,
+        "revision": method,
+        "named_locations": compared,
+    }
+
+
 def launch_descriptor(directory, launch):
     """The 64-byte kernel descriptor of a launch as one little-endian number."""
     binary = (directory / launch["code_object_sha256"] / "kernel.hsaco").read_bytes()
@@ -382,6 +471,12 @@ def collect_modules(owners, temp, packages, cwd):
 AUDIT = """import Lean
 open Lean
 
+/-- A number written as hexadecimal digits, because JSON numbers are read digit by digit. -/
+def hexNumber (digits : String) : Except String Nat :=
+  digits.foldl (init := .ok 0) fun value digit => do
+    let some next := "0123456789abcdef".toList.idxOf? digit | throw "invalid file content"
+    return (← value) <<< 4 ||| next
+
 def programValue (values : Json) (name : Name) (type : Expr) : Except String Expr := do
   if type == mkConst ``String then
     return toExpr (← values.getObjValAs? String "capture_sha256")
@@ -390,6 +485,11 @@ def programValue (values : Json) (name : Name) (type : Expr) : Except String Exp
   if type == toTypeExpr (List Nat) then return toExpr (← values.getObjValAs? (List Nat) key)
   if type == toTypeExpr (List (Nat × Nat)) then
     return toExpr (← values.getObjValAs? (List (Nat × Nat)) key)
+  if type == mkConst `AMDGPU.Frontend.File then
+    let file ← values.getObjVal? key
+    let bits ← hexNumber (← file.getObjValAs? String "bits")
+    return mkApp2 (mkConst `AMDGPU.Frontend.File.mk)
+      (mkRawNatLit (← file.getObjValAs? Nat "size")) (mkRawNatLit bits)
   if type == mkConst `AMDGPU.Target then
     return mkConst (`AMDGPU.Target ++ (← values.getObjValAs? Name key))
   throw s!"unsupported type {type}"
@@ -501,7 +601,9 @@ def audit_module(contract, cwd, values=None):
         if "capture_sha256" in values:
             valid = all(bound)
         else:
-            valid = any({"words", "descriptor"} <= names for names in bound)
+            valid = any(
+                {"words", "descriptor"} <= names or "file" in names for names in bound
+            )
         if not valid:
             raise ValueError(f"no statement of {module} binds the captured program")
     return records, owners
@@ -624,7 +726,8 @@ def bound_program(contract, record, proofs):
     folder = proofs / Path(contract.module).parent
     target = Path(contract.module).parts[1]
     program, words = read_program(folder, expected["symbol"], target)
-    code_object = sha256(folder / "kernel.hsaco")
+    binary = (folder / "kernel.hsaco").read_bytes()
+    code_object = hashlib.sha256(binary).hexdigest()
     launched = [
         row["code_object_sha256"]
         for row in record["launches"]
@@ -641,7 +744,9 @@ def bound_program(contract, record, proofs):
         raise ValueError(f"captured program differs from the evidence: {changed}")
     if program_digest(program) != contract.capture_sha256:
         raise ValueError("captured program differs from the contract")
-    return {**program, "words": words}
+    # `File` in the Lean front end: the size and the bytes as one little-endian number.
+    file = {"size": len(binary), "bits": binary[::-1].hex()}
+    return {**program, "words": words, "file": file}
 
 
 def require_verified_revision(data):
@@ -805,6 +910,11 @@ def main():
     parser.add_argument(
         "--output", type=Path, help="new directory for the report and artifacts"
     )
+    parser.add_argument(
+        "--source",
+        type=Path,
+        help="AITER checkout or archive to compare with --check-capture",
+    )
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--case", choices=["vector-copy", "fa2-launch"])
     mode.add_argument("--offline", action="store_true")
@@ -819,6 +929,8 @@ def main():
     args = parser.parse_args()
     if args.capture_dir and args.case != "fa2-launch":
         parser.error("--capture-dir requires --case fa2-launch")
+    if args.source and not args.check_capture:
+        parser.error("--source requires --check-capture")
     target = args.target
     proofs = args.proofs.resolve()
     if args.output:
@@ -839,6 +951,10 @@ def main():
         elif args.check_capture:
             report["scope"] = "capture-integrity"
             report["capture"] = check_capture(args.check_capture, target)
+            if args.source:
+                report["source"] = check_source(
+                    args.check_capture, report["capture"], args.source.resolve()
+                )
         else:
             if replay:
                 report["scope"] = "replay-passed" if args.replay_passed else "offline"
