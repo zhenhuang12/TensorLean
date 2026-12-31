@@ -270,8 +270,8 @@ macro_rules
     BitVec.reduceToNat])
 
 /-- Move register reads of a `Trace` to the point after their last write. -/
-macro "straight_line_frame" : tactic =>
-  `(tactic| simp only [frameS, frameQ, frameC, frameV])
+macro "straight_line_frame" location:(Lean.Parser.Tactic.location)? : tactic =>
+  `(tactic| simp only [frameS, frameQ, frameC, frameV] $[$location]?)
 
 end Tactic
 
