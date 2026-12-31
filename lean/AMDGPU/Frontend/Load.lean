@@ -19,11 +19,18 @@ structure Loaded where
   /-- each entry point with its structured program -/
   structured : List (Nat × Stmt)
 
-/-- Read the one kernel of a file and check it. An error names the byte or the word. -/
-def File.load (file : File) : Result Loaded := do
-  let kernel ← file.onlyKernel
+/-- Check a kernel. An error names the word. -/
+def Kernel.load (kernel : Kernel) : Result Loaded := do
   let table ← kernel.checkedCode
   let structured ← kernel.entryPoints.mapM fun entry => return (entry, ← translate table entry)
   return { kernel, table, structured }
+
+/-- Read one of the kernels of a file and check it. An error names the byte or the word. -/
+def File.loadKernel (file : File) (name : String) : Result Loaded := do
+  (← file.kernel name).load
+
+/-- The same for a file that has one kernel. -/
+def File.load (file : File) : Result Loaded := do
+  (← file.onlyKernel).load
 
 end AMDGPU.Frontend

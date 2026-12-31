@@ -1,0 +1,232 @@
+{
+  "triton": {
+    "version": "3.8.0",
+    "wheel": "triton-3.8.0-cp310-cp310-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+    "url": "https://files.pythonhosted.org/packages/65/65/18d0871f353eb170b0b9c562cd65f6ab9619b6e7b8aaecea9709e9ad16a6/triton-3.8.0-cp310-cp310-manylinux_2_27_x86_64.manylinux_2_28_x86_64.whl",
+    "wheel_sha256": "6d914c52f89dc942b1819db959e7c07a5999f678ec760f677625c706b7e0d743",
+    "library": "libtriton.so",
+    "library_sha256": "c3306b024133cf76abba389ac00c6dc9cb9127be6a0796aef2acf2134e5f082f"
+  },
+  "paths": {
+    "aiter": "/tmp/aiter-clean/",
+    "triton": "/opt/venv/lib/python3.12/site-packages/"
+  },
+  "targets": {
+    "gfx950": {
+      "archive": "fa2-delta-gfx950-git-head.zip",
+      "archive_sha256": "a525ccab9b39ca17c90fca280005a3daaf050316317e24d4c46dd0b560604d53",
+      "repository": "ROCm/aiter",
+      "revision": "581579ab51ca26ddd4a08a6aa6aa983a78aaf276",
+      "source_sha256": {
+        "interface_v2.py": "7ff58ecb27d1fcbcc1cd6e1f794bde8e657031672976db79d9d1c1304ca4b783",
+        "bwd.py": "81fef0488e6e84c51ae993d826bc36cc58dadaa410bb1cc88fe39bf590453aa4"
+      },
+      "source_trees": {
+        "attention": "84c49d7c793adf9f3116a3b19c1996e9b1bd9a5c7246ac6c4da23d60a15008c5",
+        "utils": "4b5e7d5e7af8fe82025ff6771a9939b621f328a49591fc7a82b26728cb66f344"
+      },
+      "kernels": {
+        "attn_fwd": {
+          "sha256": {
+            "ttir": "f47d92a4dba7dba03a02d27f580416447aae66214de33b1fe3365c0f682b2c2a",
+            "amdgcn": "b15a62fc97436d653d3c16a0c93d1301cce0bb1f27e9a146505be0ddefe5e6ed",
+            "hsaco": "89051081f695920de5b59db97489221025abc3c8953715e4e111353a943b64d0"
+          },
+          "options_sha256": "b7acd5dabd690f58d7724587d0e2118653c59e6d2008b825d9f969a14e2d44d4",
+          "config": {
+            "num_warps": 4,
+            "waves_per_eu": 2,
+            "num_stages": 2
+          },
+          "options": {
+            "enable_fp_fusion": true,
+            "allow_flush_denorm": false,
+            "sanitize_overflow": true,
+            "matrix_instr_nonkdim": 0,
+            "kpack": 1,
+            "debug": false
+          },
+          "rebuilt": {
+            "ttir": true,
+            "amdgcn": false,
+            "loaded": [
+              ".note",
+              ".rodata"
+            ],
+            "hsaco": false
+          }
+        },
+        "_bwd_preprocess": {
+          "sha256": {
+            "ttir": "80add3c04bc309d90dd203f69fe235249f7db8323edca026de3c02d35a50a1ce",
+            "amdgcn": "6387d2b1c2261abf2d9eb110f7a591512016c1a89e826f6c3072882732ba631f",
+            "hsaco": "9367e91f005b3459cb85b609aead299a62ffafcb97aa2bf3bc87e95ab5d6743c"
+          },
+          "options_sha256": "86dee6d21a328a01aace667bd993cf7b62bfc9a5d23f957ad36f72292f41c746",
+          "config": {
+            "num_warps": 8,
+            "waves_per_eu": 2,
+            "num_stages": 2
+          },
+          "options": {
+            "enable_fp_fusion": true,
+            "allow_flush_denorm": false,
+            "sanitize_overflow": true,
+            "matrix_instr_nonkdim": 0,
+            "kpack": 1,
+            "debug": false
+          },
+          "rebuilt": {
+            "ttir": true,
+            "amdgcn": true,
+            "loaded": [
+              ".note",
+              ".rodata",
+              ".text"
+            ],
+            "hsaco": false
+          }
+        },
+        "bwd_kernel_fused_noncausal": {
+          "sha256": {
+            "ttir": "89a5830f3d3a3146701f73359af769aedd1e7d4b96f8e6678183ba60b3c4d1ae",
+            "amdgcn": "2b2a5ca70267313c13d43d258e5b807fffcc9e0c5efd772ceb2d6d54e8c9e97f",
+            "hsaco": "811b872114935b811701d97af9e587400d85339ac9fe5c2dc7339ded5f54723c"
+          },
+          "options_sha256": "0e46b420d0bab0f077b98efd5cc16ebbab3a7d15b841e56bb0e0f2fe7ce8b44c",
+          "config": {
+            "num_warps": 4,
+            "waves_per_eu": 1,
+            "num_stages": 1
+          },
+          "options": {
+            "enable_fp_fusion": true,
+            "allow_flush_denorm": false,
+            "sanitize_overflow": true,
+            "matrix_instr_nonkdim": 0,
+            "kpack": 1,
+            "debug": false
+          },
+          "rebuilt": {
+            "ttir": true,
+            "amdgcn": true,
+            "loaded": [
+              ".note",
+              ".rodata",
+              ".text"
+            ],
+            "hsaco": false
+          }
+        }
+      }
+    },
+    "gfx942": {
+      "archive": "fa2-delta-gfx942-git-head.zip",
+      "archive_sha256": "1f7f983d5e363d77d0ae2f8f8893f909d1c31e81ccf289fe6233b03927669e2d",
+      "repository": "ROCm/aiter",
+      "revision": "e7d2453f25e5aaeea72a3a40b284ba453e026624",
+      "source_sha256": {
+        "interface_v2.py": "173d122e1f06c4e53b51deae7d60ec4c75fa4c879671f4973f0190ab1dd912d4",
+        "bwd.py": "4a837044d8aadd735da79751371bee983cf1bdf44b1ae4d144dda57755883e97"
+      },
+      "source_trees": {
+        "attention": "1bd5b3204b6ecd318ac9caaa5fdc4c2b0b76f5437470bc3f120e7262347be6ba",
+        "utils": "a527ff17c59ba41d9e5d20d2aa7f24e2a0ba1e66e950b8733cfed99e3eb5e1c7"
+      },
+      "kernels": {
+        "attn_fwd": {
+          "sha256": {
+            "ttir": "aadec04d38f54ea55aa8cc755dcb2ff9e532ae514adb0b298a75295a19544b1b",
+            "amdgcn": "7470552e5fa28ef666ef76f0a520be9a4a34d945914a20e74c84b338d66ddaa0",
+            "hsaco": "6a31b9f9563e4de3df75acaea41ab1ea79fcb5064d4264f7ed5e4f48456a676e"
+          },
+          "options_sha256": "fcb2fdffce345b197cd41b634ab347562b4f26efb636f4166489d96cec2a2e95",
+          "config": {
+            "num_warps": 4,
+            "waves_per_eu": 2,
+            "num_stages": 1
+          },
+          "options": {
+            "enable_fp_fusion": true,
+            "allow_flush_denorm": false,
+            "sanitize_overflow": true,
+            "matrix_instr_nonkdim": 0,
+            "kpack": 1,
+            "debug": false
+          },
+          "rebuilt": {
+            "ttir": true,
+            "amdgcn": false,
+            "loaded": [
+              ".note",
+              ".rodata"
+            ],
+            "hsaco": false
+          }
+        },
+        "_bwd_preprocess": {
+          "sha256": {
+            "ttir": "04298cb198ddc29f6e17da137da2149dfbe4af163e9d56687b2e1768735f7568",
+            "amdgcn": "4f6583fceaa587fa37c71660c3d74080a4b6c1d7149287026f90a9f992ca3b58",
+            "hsaco": "bcc995a5579e9871d4de104901840e53f5dd3a117408f78b26a30af7ef8354c2"
+          },
+          "options_sha256": "ffda0cd702a5bfa46f859b4c505cf272038709ab6d91297af45b94c9acbd0810",
+          "config": {
+            "num_warps": 8,
+            "waves_per_eu": 2,
+            "num_stages": 2
+          },
+          "options": {
+            "enable_fp_fusion": true,
+            "allow_flush_denorm": false,
+            "sanitize_overflow": true,
+            "matrix_instr_nonkdim": 0,
+            "kpack": 1,
+            "debug": false
+          },
+          "rebuilt": {
+            "ttir": true,
+            "amdgcn": true,
+            "loaded": [
+              ".note",
+              ".rodata",
+              ".text"
+            ],
+            "hsaco": false
+          }
+        },
+        "bwd_kernel_fused_noncausal": {
+          "sha256": {
+            "ttir": "b5cf3334d631d78657354465480dead4d1d00ab79a608c1cd4ad2531e09e0d52",
+            "amdgcn": "892b0990bb5cf727a581c393e0ef7dafd254a0d031b1a9e8e18e2c3a96f97886",
+            "hsaco": "365b305ca99f99f01b883a89731f503ade8dc7fc079d1ecd473f193f36b9d878"
+          },
+          "options_sha256": "de651b3e96e21909a5df1c15ccbd12c3704ae849430423fed9af6af08c93a3e9",
+          "config": {
+            "num_warps": 4,
+            "waves_per_eu": 1,
+            "num_stages": 1
+          },
+          "options": {
+            "enable_fp_fusion": true,
+            "allow_flush_denorm": false,
+            "sanitize_overflow": true,
+            "matrix_instr_nonkdim": 16,
+            "kpack": 1,
+            "debug": false
+          },
+          "rebuilt": {
+            "ttir": true,
+            "amdgcn": true,
+            "loaded": [
+              ".note",
+              ".rodata",
+              ".text"
+            ],
+            "hsaco": false
+          }
+        }
+      }
+    }
+  }
+}

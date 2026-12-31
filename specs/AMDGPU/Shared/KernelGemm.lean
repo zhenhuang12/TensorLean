@@ -110,6 +110,10 @@ theorem magnitudes_expected : MagnitudesExpected := by
   intro 𝕜 _ _ M N K G Ks t p
   cases t <;> rfl
 
+theorem if_accum_expected : IfAccumExpected := by
+  intro accumulate a b
+  cases accumulate <;> rfl
+
 theorem epilogue_expected : EpilogueExpected := fun _ _ _ => ⟨rfl, rfl⟩
 
 theorem sm100_operands_expected : Sm100OperandsExpected := by

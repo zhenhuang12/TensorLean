@@ -302,8 +302,8 @@ theorem lanesOf_numbers (lanes : List (Fin 64)) (f : Fin 64 → Nat) :
 
 /-- The atomic operation that an instruction issues. -/
 def atomicOf (r : Regs) (location : Location) (op : AtomicOp) (dst : Option Nat) (data compare : Nat) : Atomic :=
-  { space := location.space, op, addresses := location.address 0, mask := r.exec, data := r.vgpr data
-    result := dst, compare := if op = .cmpswap then r.vgpr compare else Vector.replicate 64 0 }
+  { space := location.space, addresses := location.address 0, mask := r.exec, result := dst
+    action := .word op (r.vgpr data) (if op = .cmpswap then r.vgpr compare else Vector.replicate 64 0) }
 
 /-- The lanes that take a turn. Irreducible, because unfolding lists of 64 lanes is slow. -/
 @[irreducible] def atomLanes (r : Regs) (addresses : Lanes (Option Nat)) : List (Fin 64) :=
@@ -329,11 +329,10 @@ theorem atomic_step (r : Regs) (location : Location) (op : AtomicOp) (dst : Opti
         | some place => memory.read place
         | none => 0) := by
   have here : (atomicOf r location op dst data compare).address? lane = (location.address 0)[lane] := ite_eq_left on
-  have compared : (atomicOf r location op dst data compare).compare[lane] =
+  have compared : (if op = .cmpswap then r.vgpr compare else Vector.replicate 64 0)[lane] =
       if op = .cmpswap then (r.vgpr compare)[lane] else 0 := by
-    simp only [atomicOf]
     split_ifs <;> simp
-  simp only [Atomic.step, here, atomTurn, compared]
+  simp only [Atomic.step, here, atomTurn, ← compared]
   cases (location.address 0)[lane] <;> rfl
 
 theorem atomic_run (r : Regs) (location : Location) (op : AtomicOp) (dst : Option Nat) (data compare : Nat)
@@ -466,7 +465,12 @@ theorem atomic_forms (r : Regs) (location : Location) (op : AtomicOp) (dst : Opt
     (atomicOf r location op dst data compare).pending = .lanewise (atomicOf r location op dst data compare) := by
   unfold Atomic.pending
   split
-  · rename_i kind operand none_ found
+  rotate_left
+  · exact .inr rfl
+  rename_i action words _ none_ acts
+  cases acts
+  split
+  · rename_i kind operand found
     refine .inl ⟨none_, kind, operand, found, ?_⟩
     rw [rmwPending, atomLanes_eq]
     exact congrArg (Pending.rmw location.space kind) (filterMap_lanes (fun lane => r.exec[lane])

@@ -35,6 +35,8 @@ structure Points (step : Point → Point → Prop) (count : Nat) (x : Point) (op
     ∃ before after, ops = before ++ ((point k).interval, op) :: after ∧
       ∀ old ∈ (point k).recent, (old ∈ x.recent ∧ (point k).interval = x.interval) ∨
         ((point k).interval, old) ∈ before
+  /-- No LDS operation is outstanding when a step passes a barrier. -/
+  crossed : ∀ k < count, (point (k + 1)).interval ≠ (point k).interval → (point k).carried = []
 
 theorem StepsBy.points {step : Point → Point → Prop} {count : Nat} {x y : Point}
     {ops : List (Nat × Pending)} (h : StepsBy step count x ops y) :
@@ -42,10 +44,10 @@ theorem StepsBy.points {step : Point → Point → Prop} {count : Nat} {x y : Po
   induction h with
   | @nil x =>
     exact ⟨fun _ => x, rfl, rfl, by simp, by simp, Nat.le_refl _, by simp, by simp, fun t low high => by omega,
-      by simp, fun _ _ member => member, by simp⟩
+      by simp, fun _ _ member => member, by simp, by simp⟩
   | @cons count x y z first rest next emits _ ih =>
     obtain ⟨point, h⟩ := ih
-    refine ⟨fun k => match k with | 0 => x | k + 1 => point k, rfl, h.last, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨fun k => match k with | 0 => x | k + 1 => point k, rfl, h.last, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro k lt
       cases k with
       | zero => dsimp only; rw [h.first]; exact next
@@ -142,6 +144,16 @@ theorem StepsBy.points {step : Point → Point → Prop} {count : Nat} {x y : Po
             · exact .inl ⟨early, interval.trans same⟩
           | barrier _ _ recent => rw [recent] at early; cases early
         · exact .inr (List.mem_append_right _ listed)
+    · intro k lt changed
+      cases k with
+      | zero =>
+        dsimp only at changed ⊢
+        rw [h.first] at changed
+        cases emits with
+        | none _ _ interval => exact absurd interval changed
+        | one _ _ interval => exact absurd interval changed
+        | barrier _ _ _ carried => exact carried
+      | succ k => exact h.crossed k (by omega) changed
 
 /-- Where the steps leave the interval of an operation, the operation is among the recent ones. -/
 theorem Points.passes {step : Point → Point → Prop} {count : Nat} {x y : Point}

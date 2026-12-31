@@ -188,8 +188,7 @@ def Pending.loaded (views : Nat → Fin 64 → Memory) : Pending → List RegWri
     [.v dst mask (Vector.ofFn fun lane =>
       load.value ((addresses[lane].map (views 0 lane).read).getD 0) old[lane])]
   | .store .. | .nstore .. | .rmw .. | .fill _ => []
-  | .lanewise op => op.result.toList.map fun dst =>
-    .v dst op.mask (Vector.ofFn fun lane => (op.step (views 0 lane) lane).2)
+  | .lanewise op => op.results (views 0)
   | .tload dst addresses source =>
     [.v dst allLanes (transposedFrom views addresses source false),
       .v (dst + 1) allLanes (transposedFrom views addresses source true)]

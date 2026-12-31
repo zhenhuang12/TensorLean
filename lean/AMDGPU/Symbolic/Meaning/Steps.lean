@@ -235,7 +235,15 @@ inductive Emits (x y : Point) : List (Nat × Pending) → Prop where
   | one {op} (issued : y.issued = op :: x.issued) (recent : y.recent = op :: x.recent)
       (interval : y.interval = x.interval) : Emits x y [(x.interval, op)]
   | barrier (issued : y.issued = x.issued) (interval : y.interval = x.interval + 1)
-      (recent : y.recent = []) : Emits x y []
+      (recent : y.recent = []) (carried : x.carried = []) : Emits x y []
+
+theorem carried_empty {x : Point} (settled : x.lgkm = []) (vm : ∀ op ∈ x.vm, op.space = .global) :
+    x.carried = [] := by
+  unfold Point.carried
+  rw [settled, List.append_nil, List.filter_eq_nil_iff]
+  intro op member same
+  rw [decide_eq_true_eq, vm op member] at same
+  cases same
 
 /-- The table holds instructions of the program. -/
 def Code.Of (code : Code) (program : Program) : Prop :=

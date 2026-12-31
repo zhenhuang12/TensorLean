@@ -87,6 +87,19 @@ def WarpMma.atB : WarpMma → Nat → Nat → Nat × Nat
 
 def WarpMma.atC (l i : Nat) : Nat × Nat := (l / 4 + 8 * (i / 2), 2 * (l % 4) + i % 2)
 
+/-- The lane and the item that hold an element. -/
+def WarpMma.placeA : WarpMma → Nat → Nat → Nat × Nat
+  | .k16, r, k => (4 * (r % 8) + k % 8 / 2, k % 2 + 2 * (r / 8) + 4 * (k / 8))
+  | .k8, r, k => (4 * (r % 8) + k / 2, k % 2 + 2 * (r / 8))
+  | .k8Wide, r, k => (4 * (r % 8) + k % 4, r / 8 + 2 * (k / 4))
+
+def WarpMma.placeB : WarpMma → Nat → Nat → Nat × Nat
+  | .k16, k, c => (4 * c + k % 8 / 2, k % 2 + 2 * (k / 8))
+  | .k8, k, c => (4 * c + k / 2, k % 2)
+  | .k8Wide, k, c => (4 * c + k % 4, k / 4)
+
+def WarpMma.placeC (r c : Nat) : Nat × Nat := (4 * (r % 8) + c / 2, c % 2 + 2 * (r / 8))
+
 /-- Each element of the factors and of the accumulator is one item of one lane. -/
 def WarpMmaLayoutExpected : Prop :=
   ∀ shape : WarpMma,

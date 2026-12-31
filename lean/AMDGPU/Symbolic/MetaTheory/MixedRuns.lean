@@ -341,6 +341,8 @@ theorem mixed_choices {start : Machine Group waves} {code : Code} (of : code.Of 
               (List.mem_append_right _ listed) ‹_›
             exact .inr ⟨i, k, le, here, leaves, op.2, recent, storesAt_iff.mpr ⟨entry, stored, covers⟩⟩
           · cases stored
+      mixed_lands := fun g i n less changed op carried => by
+        rw [(points c g i).crossed n less changed] at carried; cases carried
       mixed_once := fun g i n less op recent byte _ stores old member covers => by
         obtain ⟨before, after, split, earlier⟩ := (points c g i).order n less op recent
         rcases earlier old member with ⟨early, _⟩ | listed
