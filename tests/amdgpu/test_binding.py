@@ -186,6 +186,11 @@ class ProgramTests(unittest.TestCase):
         self.assertEqual(values["descriptor"][:3], [0, 0, 80])
         self.assertEqual(values["kernargs"][-1], [72, 8])
         self.assertEqual((values["num_warps"], values["shared"]), (8, 256))
+        binary = (self.folder / "kernel.hsaco").read_bytes()
+        self.assertEqual(values["file"]["size"], len(binary))
+        self.assertEqual(
+            int(values["file"]["bits"], 16), int.from_bytes(binary, "little")
+        )
 
     def test_rebuilt_object_has_the_same_identity(self):
         other = self.proofs / "other"
@@ -238,8 +243,7 @@ class ProgramTests(unittest.TestCase):
                 verify.select_dispatch(bindings, SOURCE, self.data, programs)
 
 
-@unittest.skipUnless(shutil.which("lake"), "requires the pinned Lean toolchain")
-class CertificateTests(unittest.TestCase):
+class CertificateFixture(unittest.TestCase):
     def setUp(self):
         self.root = temporary(self)
         self.proofs = self.root / "proofs"
@@ -283,6 +287,17 @@ class CertificateTests(unittest.TestCase):
         replacement.start()
         self.addCleanup(replacement.stop)
 
+    def audit(self):
+        values = {**self.program, "words": self.words}
+        return verify.audit_module(self.contract, self.proofs, values)
+
+    def reject(self, message, error=RuntimeError):
+        with self.assertRaisesRegex(error, message):
+            self.audit()
+
+
+@unittest.skipUnless(shutil.which("lake"), "requires the pinned Lean toolchain")
+class CertificateTests(CertificateFixture):
     def certify(self, words=None, descriptor=None, theorem=None):
         pairs = ", ".join(f"({a}, {b})" for a, b in self.program["kernargs"])
         (self.folder / "Goal.lean").write_text(
@@ -296,14 +311,6 @@ class CertificateTests(unittest.TestCase):
                 "  unfold Test.Runs; decide +kernel\n"
             )
         )
-
-    def audit(self):
-        values = {**self.program, "words": self.words}
-        return verify.audit_module(self.contract, self.proofs, values)
-
-    def reject(self, message, error=RuntimeError):
-        with self.assertRaisesRegex(error, message):
-            self.audit()
 
     def test_row_replays_all_three_packages(self):
         self.certify()
@@ -434,6 +441,80 @@ class CertificateTests(unittest.TestCase):
         copy.parent.mkdir(parents=True)
         shutil.copyfile(self.root / "specs" / STATEMENT, copy)
         self.reject("AMDGPU.AITER.Expected is defined by several packages", ValueError)
+
+
+@unittest.skipUnless(shutil.which("lake"), "requires the pinned Lean toolchain")
+class FileCertificateTests(CertificateFixture):
+    """A statement about a `File` is bound to the bytes that verify.py reads itself."""
+
+    def setUp(self):
+        super().setUp()
+        reader = self.root / "lean/AMDGPU/Frontend/CodeObject.lean"
+        reader.parent.mkdir()
+        shutil.copyfile(ROOT / "lean/AMDGPU/Frontend/CodeObject.lean", reader)
+        lakefile = self.root / "lean/lakefile.toml"
+        lakefile.write_text(
+            lakefile.read_text().replace(
+                '["AMDGPU.Target"]', '["AMDGPU.Target", "AMDGPU.Frontend.CodeObject"]'
+            )
+        )
+        # Every fixture file below keeps the size and the ELF magic, so the theorem itself always holds.
+        (self.root / "specs" / STATEMENT).write_text(
+            "import AMDGPU.Frontend.CodeObject\n"
+            "import AMDGPU.Target\n"
+            "def Test.Runs (file : AMDGPU.Frontend.File) (target : AMDGPU.Target) : Prop :=\n"
+            "  0 < file.size ∧ file.field 0 4 = 0x464c457f ∧ target.lanes = 64\n"
+        )
+
+    def certify(self, name="kernel.hsaco", target="gfx950"):
+        (self.folder / "Goal.lean").write_text(
+            "import AMDGPU.AITER.Expected\n"
+            f'def captured : AMDGPU.Frontend.File := code_object% "{name}"\n'
+            f"theorem Test.runs : Test.Runs captured .{target} := by\n"
+            "  unfold Test.Runs; decide +kernel\n"
+        )
+
+    def audit(self):
+        record = {"program": self.program, "launches": self.data["launches"]}
+        values = verify.bound_program(self.contract, record, self.proofs)
+        return verify.audit_module(self.contract, self.proofs, values)
+
+    def test_captured_file(self):
+        self.certify()
+        self.audit()
+
+    def test_one_flipped_byte(self):
+        binary = bytearray((self.folder / "kernel.hsaco").read_bytes())
+        for offset in (len(binary) - 1, len(binary) // 2, 4):
+            with self.subTest(offset=offset):
+                changed = bytearray(binary)
+                changed[offset] ^= 0xFF
+                (self.folder / "changed.hsaco").write_bytes(changed)
+                self.certify("changed.hsaco")
+                self.reject("type mismatch: file in Test.runs")
+
+    def test_another_capture(self):
+        # The same program in a rebuilt file, and the program for the other target.
+        for archive in ("fa2-delta-gfx950.zip", "fa2-delta-gfx942-git-head.zip"):
+            with self.subTest(archive=archive):
+                other = self.root / archive
+                extract_kernel(archive, other)
+                shutil.copyfile(other / "kernel.hsaco", self.folder / "other.hsaco")
+                self.certify("other.hsaco")
+                self.reject("type mismatch: file in Test.runs")
+
+    def test_another_target(self):
+        self.certify(target="gfx942")
+        self.reject("type mismatch: target in Test.runs")
+
+    def test_changed_captured_file(self):
+        """The certificate follows the changed file, the evidence does not."""
+        path = self.folder / "kernel.hsaco"
+        binary = bytearray(path.read_bytes())
+        binary[-1] ^= 1
+        path.write_bytes(binary)
+        self.certify()
+        self.reject("not the code object recorded", ValueError)
 
 
 if __name__ == "__main__":

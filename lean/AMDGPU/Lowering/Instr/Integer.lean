@@ -1,7 +1,7 @@
 import AMDGPU.Lowering.Instr.IntegerSpec
 import AMDGPU.Lowering.Instr.Move
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 theorem add_expected : AddExpected := fun _ _ _ _ =>
   ⟨_, single_vector fun _ => rfl, fun _ => ⟨BitVec.toNat_add .., BitVec.toInt_add ..⟩⟩
@@ -128,4 +128,4 @@ theorem halfword_expected : HalfwordExpected := by
 
 theorem shift_masks_amount : ShiftMasksAmount := ⟨rfl, rfl⟩
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

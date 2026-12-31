@@ -1,3 +1,4 @@
+import AMDGPU.Frontend.Anchors
 import AMDGPU.Frontend.AssertedSource
 import AMDGPU.Frontend.CodeObject
 import AMDGPU.Frontend.Decode
@@ -10,6 +11,7 @@ import AMDGPU.Frontend.LineInfo
 import AMDGPU.Frontend.Load
 import AMDGPU.Frontend.MessagePack
 import AMDGPU.Frontend.Metadata
+import AMDGPU.Frontend.Program
 import AMDGPU.Frontend.Registers
 import AMDGPU.Frontend.SourceAsserts
 import AMDGPU.Frontend.Structured

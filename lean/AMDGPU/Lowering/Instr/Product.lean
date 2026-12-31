@@ -3,7 +3,7 @@ import AMDGPU.Lowering.Instr.Layout
 
 /-! Proofs for products of matrices in tiles. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 theorem side_cases (form : MatrixForm) : form.side = 16 ∨ form.side = 32 := by
   unfold MatrixForm.side
@@ -142,4 +142,4 @@ theorem factor_load_expected : FactorLoadExpected := by
   rw [whole]
   omega
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

@@ -4,7 +4,7 @@ import AMDGPU.Semantics.MemoryBytes
 
 /-! Proofs for the mbarrier in LDS. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
@@ -292,4 +292,4 @@ theorem deferred_arrival_expected : DeferredArrivalExpected := by
       exact ⟨number, expected, by simp only; omega, deferred.tx, deferred.none, deferred.sizes, valid'⟩
   · rw [Phase.complete, Phase.complete, deferred.number]
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

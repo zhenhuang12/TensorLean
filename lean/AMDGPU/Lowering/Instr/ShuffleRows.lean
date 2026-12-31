@@ -2,7 +2,7 @@ import AMDGPU.Lowering.Instr.ScanRows
 
 /-! The PTX `shfl` on the warps of a wave. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 theorem low_bits (a : Word) : (VOp2.and.eval 31 a).toNat = a.toNat % 32 := by
   change (31 &&& a).toNat = _
@@ -356,4 +356,4 @@ theorem shuffle_row_expected : ShuffleRowExpected := by
       simp only [List.mem_cons, mem_sregs]
       omega
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

@@ -6,7 +6,7 @@ Results are stated on integers modulo `2 ^ 32`, so overflow wraps for signed and
 alike.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-- `code` puts `value` in the active lanes of `dst` and may use the VGPRs `temps`. -/
 def Computes (code : List Instr) (r : Regs) (dst : Nat) (temps : List Nat)
@@ -98,4 +98,4 @@ def SetpGtExpected : Prop :=
       (r.exec[lane] && decide ((r.vsrc lane b).toInt < (r.vsrc lane a).toInt))) ∧
     Keeps r r' [] [dst, dst + 1] ∧ r'.scc = r.scc
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

@@ -3,7 +3,7 @@ import AMDGPU.Lowering.Instr.Spaced
 
 /-! Proofs for the wait states of sequences that access memory or repeat. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 open Instr (requiredStates wellSpaced spacedAfter)
 
@@ -118,4 +118,4 @@ theorem transfers_spaced_expected : TransfersSpacedExpected := by
 
 theorem padded_spaced_expected : PaddedSpacedExpected := padded_spaced
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

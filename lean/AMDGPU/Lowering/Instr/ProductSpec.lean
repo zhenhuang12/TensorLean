@@ -8,7 +8,7 @@ the union of the tiles, and a larger depth `k` takes one matrix instruction afte
 PTX reads the factors from shared memory by a descriptor. A wave loads them to registers first.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-- The output register and lane of element `(r, c)` of a tile. -/
 def tileReg (form : MatrixForm) (r : Nat) : Nat := r % 4 + 4 * (r / (4 * (64 / form.side)))
@@ -55,4 +55,4 @@ def FactorLoadExpected : Prop :=
     ∀ line < form.side, ∀ k < form.depth, ∀ byte < form.itemBits / 8,
       wordByte (form.factor regs line k) byte = memory (rows line + k * (form.itemBits / 8) + byte)
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

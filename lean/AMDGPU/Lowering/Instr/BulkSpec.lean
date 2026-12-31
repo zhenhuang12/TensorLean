@@ -6,7 +6,7 @@ import AMDGPU.Lowering.Instr.WalkSpec
 and sizes. A lane leaves the loop when its bytes are written, by its bit of `EXEC`.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-- Four VGPRs from `v`: the address, the bytes left, and two zeros. Four SGPRs from `s`: the lanes that
 entered and a comparison. -/
@@ -52,4 +52,4 @@ def StoreBulkExpected : Prop :=
         w'.regs.exec = w.regs.exec ∧
         Keeps w.regs w'.regs ((List.range 4).map (v + ·)) ((List.range 4).map (s + ·))
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

@@ -3,7 +3,7 @@ import AMDGPU.Lowering.Instr.Groups
 
 /-! Proofs for divergent branches and for lanes that end. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 theorem away_from (dst low : Nat) (apart : dst + 1 < low ∨ low + 1 < dst) :
     low ∉ [dst, dst + 1] ∧ low + 1 ∉ [dst, dst + 1] := by
@@ -73,4 +73,4 @@ theorem end_lanes_expected : EndLanesExpected := by
   · rw [flag]
     exact exists_congr fun lane => by rw [active]
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

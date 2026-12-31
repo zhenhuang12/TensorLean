@@ -8,7 +8,7 @@ all active lanes of a warp. The loop here runs such a row once for each mask, wi
 lanes that name it.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-- Eight SGPRs of the loop from `s` on: the mask of the turn, the lanes of the turn, the lanes still to
 serve, and the lanes that entered. -/
@@ -162,4 +162,4 @@ def ShuffleGroupsExpected : Prop :=
             ∀ other ∈ membersOf active lane, other.val % 32 = result.1 → (out lane).1 = value other
         only := fun _ _ _ same given lane on => (same lane on) ▸ given lane on }
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

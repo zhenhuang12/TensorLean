@@ -4,7 +4,7 @@ import AMDGPU.Lowering.Instr.TransferSpec
 
 /-! Wait states for the sequences of the PTX rows that access memory or repeat (`Instr.requiredStates`). -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 open Instr (wellSpaced)
 
@@ -46,4 +46,4 @@ def TransfersSpacedExpected : Prop :=
 def PaddedSpacedExpected : Prop :=
   ∀ (target : Target) (code : List Instr), wellSpaced target (padded target code) = true
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

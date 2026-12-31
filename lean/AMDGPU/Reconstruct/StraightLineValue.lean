@@ -37,6 +37,9 @@ def vsrc (lane : Fin 64) : VSrc → Word
   | .vgpr index => R.v index lane
   | .scalar source => R.ssrc source
 
+def fsrc (target : Target) (lane : Fin 64) (source : FSrc) : Word :=
+  if source.negative then F32.negate target (R.vsrc lane source.source) else R.vsrc lane source.source
+
 def buffer? (resource : SReg) : Option Buffer :=
   if (R.s (resource + 1)).extractLsb' 16 16 = 0 ∧ R.s (resource + 3) = 0x27000 then
     some ⟨((R.s (resource + 1)).extractLsb' 0 16 ++ R.s resource).toNat,
@@ -49,9 +52,9 @@ namespace Instr
 
 /-- Vector registers an instruction writes, including loaded ones. -/
 def definedV : Instr → List VReg
-  | .vop1 _ dst _ | .vop2 _ dst _ _ | .vop3 _ dst _ _ _ | .vcndmask dst _ _ _ | .movDpp dst _ _ =>
-    [dst]
-  | .pk2 _ dst _ _ | .pkFma dst _ _ _ => [dst, dst + 1]
+  | .vop1 _ dst _ | .vop2 _ dst _ _ | .vop3 _ dst _ _ _ | .vcndmask dst _ _ _ | .movDpp dst _ _
+  | .fop2 _ _ dst _ _ | .addDpp _ dst _ _ _ => [dst]
+  | .pk2 _ _ dst _ _ | .pkFma _ dst _ _ _ => [dst, dst + 1]
   | instr => instr.loadedV
 
 /-- Scalar registers an instruction writes, including loaded ones. -/
@@ -103,12 +106,14 @@ def laneValue (R : Reads) (instr : Instr) (reg : VReg) (lane : Fin 64) : Word :=
   | .vop3 op _ a b c => op.eval (R.vsrc lane a) (R.vsrc lane b) (R.vsrc lane c)
   | .vcndmask _ a b mask => if (R.q mask).getLsbD lane then R.vsrc lane b else R.vsrc lane a
   | .movDpp _ src select => R.v src (select.source lane)
-  | .pk2 op dst a b =>
-    if reg = dst then op.eval (R.v a lane) (R.v b lane)
-    else op.eval (R.v (a + 1) lane) (R.v (b + 1) lane)
-  | .pkFma dst a b c =>
-    if reg = dst then F32.fma (R.v a lane) (R.v b lane) (R.v c lane)
-    else F32.fma (R.v (a + 1) lane) (R.v (b + 1) lane) (R.v (c + 1) lane)
+  | .fop2 target op _ a b => op.eval target (R.fsrc target lane a) (R.fsrc target lane b)
+  | .addDpp target _ a b select => F32.add target (R.v a (select.source lane)) (R.v b lane)
+  | .pk2 target op dst a b =>
+    if reg = dst then op.eval target (R.v a lane) (R.v b lane)
+    else op.eval target (R.v (a + 1) lane) (R.v (b + 1) lane)
+  | .pkFma target dst a b c =>
+    if reg = dst then F32.fma target (R.v a lane) (R.v b lane) (R.v c lane)
+    else F32.fma target (R.v (a + 1) lane) (R.v (b + 1) lane) (R.v (c + 1) lane)
   | .bufferLoad _ dst addr resource offset =>
     match R.buffer? resource with
     | some buffer =>
@@ -143,6 +148,10 @@ theorem reads_vsrc (lane : Fin 64) (source : VSrc) :
   cases source with
   | vgpr => rfl
   | scalar source => exact reads_ssrc r memory source
+
+theorem reads_fsrc (target : Target) (lane : Fin 64) (source : FSrc) :
+    (r.reads memory).fsrc target lane source = r.fsrc target lane source := by
+  simp only [Reads.fsrc, Regs.fsrc, reads_vsrc]
 
 theorem reads_scc : (r.reads memory).c = r.scc := rfl
 theorem reads_lane (reg : VReg) (lane : Fin 64) :
@@ -293,6 +302,8 @@ theorem advance_vgpr_frame (step : Step) {reg : VReg} (straight : step.1.straigh
     simp only [advance, Instr.effect]
     split <;> rename_i found <;> split at found <;> cases found <;> rfl
   | dsWrite64 => rfl
+  | dsWrite align addr words => simp only [advance, Instr.effect]; split <;> rename_i found <;>
+      split at found <;> cases found <;> rfl
   | dsRead32 dst addr offset =>
     exact setAll_loadV _ (by simpa [Pending.vregs, Instr.definedV, Instr.loadedV] using same)
   | sload count dst base offset =>
@@ -315,6 +326,8 @@ theorem advance_sgpr_frame (step : Step) {reg : SReg} (straight : step.1.straigh
     simp only [advance, Instr.effect]
     split <;> rename_i found <;> split at found <;> cases found <;> rfl
   | dsWrite64 => rfl
+  | dsWrite align addr words => simp only [advance, Instr.effect]; split <;> rename_i found <;>
+      split at found <;> cases found <;> rfl
   | dsRead32 dst addr offset => exact setAll_loadS _ (by simp [Pending.sregs])
   | sload count dst base offset =>
     exact setAll_loadS _ (by simpa [Pending.sregs, Instr.definedS, Instr.loadedS] using same)
@@ -329,7 +342,7 @@ theorem advance_scc_frame (step : Step) (straight : step.1.straight = true)
     Regs.setAll_scc _ _ fun _ member => Pending.regWrites_dst member
   obtain ⟨instr, size⟩ := step
   cases instr with
-  | bufferLoad | bufferStore =>
+  | bufferLoad | bufferStore | dsWrite =>
     simp only [advance, Instr.effect]
     split <;> rename_i found <;> split at found <;> cases found <;> first | exact load .. | rfl
   | sload | dsRead32 | dsWrite64 => exact load ..
@@ -360,18 +373,27 @@ theorem advance_lane (full : x.regs.Full) (step : Step) {reg : VReg}
     rw [Regs.setAll_vload full _ _ _ k (by simpa using lt)]
     simp only [Regs.reads_lane, Regs.reads_memory, Fin.getElem_fin, Vector.getElem_map,
       List.getElem_singleton, Vector.getElem_ofFn, Option.map_some, Option.getD_some]
-  | pk2 op dst a b =>
+  | pk2 target op dst a b =>
     simp only [Instr.definedV, List.mem_cons, List.not_mem_nil, or_false] at writes
     simp only [advance, Instr.effect, Instr.laneValue, Regs.reads_lane]
     rcases writes with rfl | rfl
     · rw [(Regs.set_lane_pair full ..).1, ite_eq_left rfl]
     · rw [(Regs.set_lane_pair full ..).2, ite_eq_right (Nat.succ_ne_self _)]
-  | pkFma dst a b c =>
+  | pkFma target dst a b c =>
     simp only [Instr.definedV, List.mem_cons, List.not_mem_nil, or_false] at writes
     simp only [advance, Instr.effect, Instr.laneValue, Regs.reads_lane]
     rcases writes with rfl | rfl
     · rw [(Regs.set_lane_pair full ..).1, ite_eq_left rfl]
     · rw [(Regs.set_lane_pair full ..).2, ite_eq_right (Nat.succ_ne_self _)]
+  | addDpp target dst a b select =>
+    simp only [Instr.definedV, List.mem_cons, List.not_mem_nil, or_false] at writes
+    subst writes
+    simp only [advance, Instr.effect, Instr.laneValue, Regs.reads_lane, Regs.set_lane full,
+      full.exec, ite_true]
+  | fop2 =>
+    simp only [Instr.definedV, List.mem_cons, List.not_mem_nil, or_false] at writes
+    subst writes
+    simp only [advance, Instr.effect, Instr.laneValue, Regs.reads_fsrc, Regs.set_lane full]
   | movDpp dst src select =>
     simp only [Instr.definedV, List.mem_cons, List.not_mem_nil, or_false] at writes
     subst writes

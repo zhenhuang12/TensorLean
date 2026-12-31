@@ -4,7 +4,7 @@ import AMDGPU.Lowering.Instr.Bulk
 
 /-! Proofs for copies. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
@@ -260,4 +260,4 @@ theorem fill_byte_expected : FillByteExpected Group waves := by
   refine ⟨stores, effect', fun m₂ rest₂ result₂ allowed₂ => ?_⟩
   exact lands' m₂ g i rest₂ result₂ allowed₂
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

@@ -4,7 +4,7 @@ import AMDGPU.Lowering.Instr.FloatRows
 
 /-! Proofs for narrow vector elements and for the rounding to `.bf16`. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-! ### Elements out of words -/
 
@@ -325,4 +325,4 @@ theorem round_bf16_expected : RoundBf16Expected := by
         Nat.mod_eq_of_lt high, Nat.mod_eq_of_lt low]
       rw [Nat.add_comm]
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

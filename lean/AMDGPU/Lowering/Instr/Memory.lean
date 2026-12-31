@@ -2,7 +2,7 @@ import AMDGPU.Lowering.Instr.MemorySpec
 import AMDGPU.Lowering.Instr.Sync
 import AMDGPU.Semantics.MemoryBytes
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
@@ -318,4 +318,4 @@ theorem store_shared_expected : StoreSharedExpected Group waves := by
   · rw [complete_wave]
     rfl
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

@@ -6,7 +6,7 @@ Straight-line code computes in each active lane what `Code.eval` gives. A PTX in
 statement about words.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-- The results of the steps so far in one lane. -/
 structure Env where
@@ -691,4 +691,4 @@ theorem implements {code : Code} {inputs outputs : List Width} {predicates : Nat
     rw [skeep₃ index (by omega) (by omega) fun e member => outside.1 e.1 (entry e member).1, same₂]
     exact holds.skeep index (by omega)
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

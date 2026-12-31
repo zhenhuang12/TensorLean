@@ -9,7 +9,7 @@ A transaction count tells the barrier about bytes that a copy engine still has t
 engine the wave that asked for the copy performs it, waits for its stores and arrives after that.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-- An mbarrier, with the fields of `PtxSem.Semantics.MBar`. -/
 structure Phase where
@@ -106,4 +106,4 @@ def DeferredArrivalExpected : Prop :=
     (0 < p.pending → Deferred (p.arrive 1) (q.arrive 1) asked) ∧
     ∀ parity, q.complete parity = p.complete parity
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

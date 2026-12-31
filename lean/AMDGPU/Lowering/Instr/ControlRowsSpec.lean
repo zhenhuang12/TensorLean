@@ -9,7 +9,7 @@ The PTX special registers, `trap` and a guarded `bra`. The dispatch leaves the w
 cluster of one workgroup, constants or `%ctaid`.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 inductive Axis | x | y | z
   deriving DecidableEq, Repr
@@ -80,4 +80,4 @@ def GuardLanesExpected : Prop :=
       (∀ lane : Fin 64, r₂.mask saved lane = r.exec[lane]) ∧
       Keeps r r₁ [] [saved, saved + 1, execReg, execReg + 1] ∧ Keeps r₁ r₂ [] [execReg, execReg + 1]
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

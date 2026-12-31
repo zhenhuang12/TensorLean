@@ -7,7 +7,8 @@ hardware initializes, and global memory. The register order is the "SGPR Registe
 the "Packed Work-Item ID Method" of LLVM's AMDGPUUsage, which apply to gfx942 and gfx950. Both have
 architected flat scratch, so no private segment buffer or flat scratch init is passed.
 
-`Dispatch.Starts` is the only definition of a launch state. Specifications and certificates use it.
+`Dispatch.Starts` defines the launch states. Specifications and certificates use it, and the state
+that `AMDGPU.Dispatch.start` builds in `Semantics/MachineLaunch` is one of them (`MachineStartShared`).
 Every register the ABI does not initialize is unconstrained, as is LDS.
 
 Trusted assumption, `Dispatch.workItem`: lane `lane` of wave `wave` runs the work-item with flattened

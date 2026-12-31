@@ -2,7 +2,7 @@ import AMDGPU.Lowering.Instr.SpacedSpec
 
 /-! Proofs for the inserted wait states. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 open Instr (requiredStates wellSpaced spacedAfter providedStates maxStates requiredStates_le)
 
@@ -140,4 +140,4 @@ theorem joined_expected : JoinedExpected := by
         exact spaced.imp_right fun both => ⟨both.1, ih _ both.2⟩
     exact far 0 spacedBefore.1
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

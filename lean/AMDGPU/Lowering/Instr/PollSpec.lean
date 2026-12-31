@@ -12,7 +12,7 @@ Composable Kernel reads with a relaxed atomic load. A plain load of the machine 
 of the vector L1 cache forever, so the loop here reads with an atomic operation that adds 0.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
@@ -81,4 +81,4 @@ def ArriveExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
           (∀ byte, byte < place ∨ place + 4 ≤ byte → m'.global byte = m.global byte) ∧
           m'.lds = m.lds ∧ (m'.wave g i).regs = rest.regs
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

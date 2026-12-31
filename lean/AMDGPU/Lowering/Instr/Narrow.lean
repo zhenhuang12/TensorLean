@@ -5,7 +5,7 @@ import AMDGPU.Lowering.Instr.BitRows
 
 /-! Proofs for the integer instructions on 8 and 16 bits. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 theorem readBits_word (signed : Bool) (word : Word) : (readBits signed 32 word.toNat % 2 ^ 32).toNat = word.toNat := by
   have := word.isLt
@@ -397,4 +397,4 @@ theorem narrow_value_expected : NarrowValueExpected := by
     omega
   · rw [wideEq, wideEq]
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

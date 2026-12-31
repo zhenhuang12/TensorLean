@@ -26,11 +26,12 @@ def straight : Instr → Bool
   | .nop .. | .branch .. | .endpgm | .barrier | .waitcnt .. | .smov .. | .smov64 .. | .sop2 ..
   | .sand64 .. | .scselect64 .. | .scmpEqU32 .. | .sload .. | .readfirstlane .. | .vop1 ..
   | .vop2 .. | .vop3 .. | .vcmpGtI32 .. | .vcndmask .. | .movDpp .. | .pk2 .. | .pkFma ..
-  | .bufferLoad .. | .bufferStore .. | .dsWrite64 .. | .dsRead32 .. => true
+  | .bufferLoad .. | .bufferStore .. | .dsWrite64 .. | .dsRead32 .. | .fop2 .. | .addDpp ..
+  | .dsWrite .. => true
   | _ => false
 
 def isMemory : Instr → Bool
-  | .sload .. | .bufferLoad .. | .bufferStore .. | .dsWrite64 .. | .dsRead32 .. => true
+  | .sload .. | .bufferLoad .. | .bufferStore .. | .dsWrite64 .. | .dsRead32 .. | .dsWrite .. => true
   | _ => false
 
 end Instr
@@ -73,7 +74,7 @@ def step (program : Program) (s : Position) (step : Step) : Option Position :=
     | .branch offset => some { s with pc := (next + offset).toNat }
     | .bufferLoad .. | .bufferStore .. =>
       some { s with pc := next, vm := s.vm ++ [(step.1.loadedV, step.1.loadedS)] }
-    | .sload .. | .dsWrite64 .. | .dsRead32 .. =>
+    | .sload .. | .dsWrite64 .. | .dsRead32 .. | .dsWrite .. =>
       some { s with pc := next, lgkm := s.lgkm ++ [(step.1.loadedV, step.1.loadedS)] }
     | .waitcnt vm lgkm =>
       some { s with pc := next, vm := keptOf vm s.vm, lgkm := if lgkm then [] else s.lgkm }
@@ -120,7 +121,7 @@ def advance (x : Point) (step : Step) : Point :=
       pc := next, vm := Plan.kept vm x.vm, lgkm := Plan.keptLgkm lgkm x.lgkm }
   | .barrier => { x with pc := next, interval := x.interval + 1, recent := [] }
   | .exit => { x with vm := [], lgkm := [], finished := true }
-  | .fault => x
+  | .flat _ | .fault => x
 
 /-- The point after the first `n` steps. -/
 def pointAt (steps : List Step) (x : Point) (n : Nat) : Point :=
@@ -227,8 +228,23 @@ theorem step_sound {program : Program} {access : Access} {i : Fin waves} {x : Po
       simpa only [advance, effect] using this
     · simp [advance, effect, position, summary, Pending.vregs, Pending.sregs,
         Instr.loadedV, Instr.loadedS]
+  | dsWrite =>
+    cases h
+    obtain ⟨queue, op, effect, valid⟩ := memory rfl
+    have found := effect
+    simp only [Instr.effect] at found
+    split at found
+    case isFalse => cases found
+    simp only [Effect.memory.injEq] at found
+    obtain ⟨rfl, rfl⟩ := found
+    refine ⟨?_, ?_⟩
+    · have := Plan.Next.lgkm active fetch clear effect valid
+      simpa only [advance, effect] using this
+    · simp [advance, effect, position, summary, Pending.vregs, Pending.sregs,
+        Instr.loadedV, Instr.loadedS]
   | nop | branch | smov | smov64 | sop2 | sand64 | scselect64 | scmpEqU32 | readfirstlane | vop1
-  | vop2 | vop3 | vcmpGtI32 | vcndmask | movDpp | pk2 | pkFma =>
+  | vop2 | vop3 | vcmpGtI32 | vcndmask | movDpp | pk2 | pkFma | fop2
+  | addDpp =>
     cases h
     exact ⟨.regs active fetch clear rfl, rfl⟩
   | _ => cases straight
@@ -301,10 +317,11 @@ theorem mem_issued {steps : List Step} {x : Point} {m n : Nat} {step : Step} {qu
 
 theorem barrier_of_effect {instr : Instr} {r : Regs} {next : Nat}
     (effect : instr.effect r next = .barrier) : instr = .barrier := by
-  cases instr <;> first
-    | rfl
-    | (simp only [Instr.effect, reduceCtorEq] at effect; done)
-    | (simp only [Instr.effect] at effect; split at effect <;> simp only [reduceCtorEq] at effect)
+  cases instr
+  all_goals
+    simp only [Instr.effect, Location.issue] at effect
+    repeat' split at effect
+  all_goals first | rfl | simp at effect
 
 theorem recent_mono {x : Point} {step : Step} {op : Pending} (h : op ∈ x.recent)
     (same : step.1 ≠ .barrier) : op ∈ (advance P g x step).recent := by
