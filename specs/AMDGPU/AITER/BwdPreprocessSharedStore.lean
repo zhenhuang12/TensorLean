@@ -147,7 +147,7 @@ theorem storesMeet_sound {waves : Nat} {program : Program} {first : Machine grid
   simp only [List.any_eq_true] at meet
   obtain ⟨x, hx, y, hy, a, ha, b, hb, same⟩ := meet
   have positive (op : Pending) : 0 < op.size := by
-    cases op <;> simp only [Pending.size, NarrowLoad.size] <;> (try split) <;> omega
+    cases op <;> simp only [Pending.size, NarrowLoad.size, Atomic.size] <;> (try split) <;> omega
   refine ⟨m, (Machine.schedule_expected _ _ _ _ _ _ ran).reachable, x, hx, y, hy, a.1,
     ⟨a, ha, le_rfl, Nat.lt_add_of_pos_right (positive x)⟩, ⟨b, hb, ?_, ?_⟩⟩
   · exact (Nat.eq_of_beq_eq_true same).ge

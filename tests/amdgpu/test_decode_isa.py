@@ -90,6 +90,11 @@ def cache_controls(text):
         return (14, 15, 18)
     if re.match(r"buffer_(load|store)", text):
         return (14, 15, 17)
+    # SC1 of an atomic operation is its scope.
+    if text.startswith("buffer_atomic"):
+        return (15,)
+    if re.match(r"(global|flat)_atomic", text):
+        return (25,)
     return (16, 17, 25) if re.match(r"(global|flat)_(load|store)", text) else ()
 
 

@@ -1091,7 +1091,7 @@ theorem Holds.not_plain {g i interval op} (holds : P.Holds C access g i interval
   obtain ⟨known, words⟩ := holds.updates atomic
   obtain ⟨rfl, sum⟩ := words space entry member
   have aligned := (holds.allowed.2.1 entry member).1
-  rw [Pending.size_late atomic] at aligned high
+  rw [Pending.size_atomic known] at aligned high
   have : byte / 4 * 4 = entry.1 := by omega
   simp only [Plain, this, sum]
   exact known

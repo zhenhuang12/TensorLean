@@ -171,9 +171,7 @@ theorem Machine.lanewise_expected : Machine.LanewiseExpected := by
       rw [show Pending.arrived _ op.space (.lanewise op) = _ from op.written_turns] at this
       exact this.trans (.of_eq (op.lanesOf_turns op.lanes))
     · simp only [Pending.loaded, Atomic.regWrites]
-      refine List.map_congr_left fun dst _ => congrArg _ (congrArg _ (funext fun lane => ?_))
-      rw [allowed.turns op rfl 0 lane]
-      rfl
+      exact congrArg op.results (funext fun lane => allowed.turns op rfl 0 lane)
   · refine ⟨{ views := fun _ lane => op.run (m.memory g op.space) (lanes.takeWhile (· ≠ lane))
               order := fun space => if space = op.space then lanes.map op.turn else [] },
       ⟨fun plain => absurd rfl (plain op), ?_, fun space => ?_⟩, ?_, rfl⟩
@@ -190,11 +188,15 @@ theorem Machine.commuting_expected : Machine.CommutingExpected := by
   intro op space kind writes found
   unfold Atomic.pending at found
   split at found
-  · rename_i kind' operand none_returned known
+  rotate_left
+  · cases found
+  rename_i action data compare none_returned acts
+  split at found
+  · rename_i kind' operand known
     cases found
     refine ⟨none_returned, rfl, fun aligned memory lanes order perm order_perm word whole => ?_⟩
     let entry (lane : Fin 64) : Option (Nat × Word) :=
-      (op.address? lane).map (·, operand op.data[lane])
+      (op.address? lane).map (·, operand data[lane])
     have run : ∀ (lanes : List (Fin 64)) memory,
         op.run memory lanes = memory.updates kind (lanes.filterMap entry) := by
       intro lanes
@@ -206,7 +208,7 @@ theorem Machine.commuting_expected : Machine.CommutingExpected := by
         cases address : op.address? lane with
         | none => simp [entry, address, Atomic.step]
         | some place =>
-          simp [entry, address, Atomic.step, Memory.updates, Atomic.rmw?_eval known]
+          simp [entry, address, acts, Atomic.step, Memory.updates, Atomic.rmw?_eval known]
     have whole_words : ∀ x ∈ (List.finRange 64).filterMap entry, x.1 % 4 = 0 := by
       intro x member
       obtain ⟨lane, -, same⟩ := List.mem_filterMap.mp member

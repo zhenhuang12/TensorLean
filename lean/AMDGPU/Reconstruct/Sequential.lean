@@ -42,7 +42,7 @@ theorem Holds.land_order {g i interval op} (holds : P.Holds .none access g i int
     obtain ⟨known, words⟩ := holds.updates atomic
     obtain ⟨rfl, sum⟩ := words space entry member
     have aligned := (holds.allowed.2.1 entry member).1
-    rw [Pending.size_late atomic] at aligned high
+    rw [Pending.size_atomic known] at aligned high
     obtain ⟨kind, found⟩ := Option.ne_none_iff_exists'.mp known
     rw [found] at sum
     have apart : ∀ k < 4, ¬op.StoresAt .global (entry.1 + k) := by

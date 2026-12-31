@@ -52,15 +52,16 @@ theorem terminates : Terminates target words descriptor kernargs num_warps share
 theorem writes_land : WritesLand target words descriptor kernargs num_warps shared := by
   refine every_launch correct satisfiable ?_
   intro program grid a kernarg start final bound launch pre meets _ m reachable g i op member entry written
+    part small
   obtain ⟨aligned, inside⟩ := (Machine.footprint_expected _ _ _ _ _ _ _ _ launch meets reachable g i op
     member).2.1 entry written
   have sizes := op.size_cases
-  obtain ⟨t, active, low, high⟩ := inside 0 (by omega)
+  obtain ⟨t, active, low, high⟩ := inside (4 * part) small
   have delta := pre.pointers_aligned.2.2
   have index := (pre.delta_index t active).1
   refine ⟨t, active, ?_⟩
   simp only [Args.deltaAddress] at low high
-  rcases sizes with size | size | size <;> rw [size] at aligned ⊢ <;> omega
+  rcases sizes with size | size | size | size <;> rw [size] at aligned small ⊢ <;> omega
 
 theorem frame_and_footprint : FrameAndFootprint target words descriptor kernargs num_warps shared := by
   refine every_launch correct satisfiable ?_
