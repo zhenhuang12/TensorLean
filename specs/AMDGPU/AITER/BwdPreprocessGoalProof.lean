@@ -34,7 +34,7 @@ theorem every_launch {property}
   obtain ⟨entries, abi, decoded, launch, sizes, runs⟩ := correct
   refine ⟨satisfiable, entries, abi, decoded, launch, sizes, fun firmware grid a kernarg start starts pre => ?_⟩
   obtain ⟨final, bound, meets, result⟩ := (runs firmware).2.2 grid a kernarg start starts pre
-  exact implied _ grid a kernarg start final bound (launched starts) pre meets result
+  exact implied _ grid a kernarg start final bound (launched starts) pre meets.correct result
 
 variable (correct : Correct target words descriptor kernargs num_warps shared)
   (satisfiable : Satisfiable descriptor kernargs num_warps shared)

@@ -2,6 +2,7 @@ import AMDGPU.AITER.BwdPreprocessLayout
 import AMDGPU.Lowering.Contract.Launch
 import AMDGPU.Lowering.Contract.LoweredSimp
 import AMDGPU.Reconstruct.Numerics.BwdPreprocessDot
+import AMDGPU.Reconstruct.Outcome
 
 /-! `Correct`, the statement about the machine code, implies the specification of the source. -/
 
@@ -763,9 +764,12 @@ theorem correct_suffices : CorrectSuffices := by
   obtain ⟨final, bound, correct, values, unchanged⟩ := (runs firmware).2.2 L.groups (argsOf L) _ start
     launched (global ▸ code_pre pre host places)
   rw [global] at values unchanged
-  refine ⟨final, bound, correct_mono (small := access 256 (argsOf L) L.groups (BitVec.ofNat 64 L.kernargBase))
-    (large := (memSpec 𝕜).access 𝕜 L before) (readable_of held (by omega)) (writable_of held) le_rfl
-    correct, ?_, fun byte outside => unchanged byte fun written => outside (writable_of held byte written)⟩
+  refine Machine.meets_one_expected _ _ _ _ _ _ _
+    ⟨final, bound, ⟨correct.spaced, correct_mono
+      (small := access 256 (argsOf L) L.groups (BitVec.ofNat 64 L.kernargBase))
+      (large := (memSpec 𝕜).access 𝕜 L before) (readable_of held (by omega)) (writable_of held) le_rfl
+      correct.correct⟩, ?_, fun byte outside =>
+        unchanged byte fun written => outside (writable_of held byte written)⟩
   intro sizes' state' input' held'
   refine exit_of fun b h m => ?_
   obtain ⟨-, -, -, host'⟩ := holds_iff.mp held'

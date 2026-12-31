@@ -120,7 +120,7 @@ theorem unsupported_never_verified : UnsupportedNeverVerified := by
   have check : S.check sizes = .error layout.rejections := by
     simp only [MemSpec.check, given, Layout.check, rejected, ite_false]
   obtain ⟨first, rest, list⟩ := List.exists_cons_of_ne_nil rejected
-  refine ⟨⟨first, rest, list ▸ check⟩, fun program entry verified => ?_⟩
+  refine ⟨⟨first, rest, list ▸ check⟩, fun target program entry verified => ?_⟩
   rw [verified.supported sizes] at check
   cases check
 
