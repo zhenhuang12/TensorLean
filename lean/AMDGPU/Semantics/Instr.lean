@@ -323,9 +323,9 @@ inductive Instr where
   | pkF16 (target : Target) (op : F16Op) (dst : VReg) (a b c : HalfSrc × HalfSrc)
   /-- `V_CVT_PK_BF8_F32`, like `packFp8`. -/
   | packBf8 (target : Target) (clamp upper : Bool) (dst a b : VReg)
-  /-- A buffer load of `count` dwords for each lane that puts them into LDS, from the address in `M0` on. Its
-  meaning is `Instr.transfer?`. -/
-  | ldsLoad (target : Target) (count : Nat) (addr : VReg) (resource : SReg)
+  /-- A buffer load of `count` dwords for each lane that puts them into LDS, from the address in `M0` on. All
+  lanes add `base` to their offset. Its meaning is `Instr.transfer?`. -/
+  | ldsLoad (target : Target) (count : Nat) (addr : VReg) (resource : SReg) (base : SSrc := .lit 0)
   /-- `S_SETREG_IMM32_B32` on `MODE`. The mode is no part of the state: `Decode.codeInMode` gives every
   instruction the meaning it has in its mode and sets `resolved`. Otherwise the instruction faults. -/
   | setMode (offset width value : Nat) (resolved : Bool)
@@ -539,7 +539,7 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
   -- The other half of the result keeps its value.
   | .packFp8 _ _ _ dst a b scale => dst :: a :: b :: optionalRegs scale
   | .unpackFp8 _ _ _ src scale => src :: optionalRegs scale
-  | .bufferLoad _ _ addr _ _ | .ldsLoad _ _ addr _ | .dsRead32 _ addr _ | .dsRead _ _ addr _ | .dsReadTr16 _ _ addr _
+  | .bufferLoad _ _ addr _ _ | .ldsLoad _ _ addr _ _ | .dsRead32 _ addr _ | .dsRead _ _ addr _ | .dsReadTr16 _ _ addr _
   | .dsReadTr8 _ _ addr _ => [addr]
   | .bufferStore src addr _ _ => [src, addr]
   | .bufferStores count src addr _ _ => addr :: block src count
@@ -579,7 +579,8 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
     ssrcRegs a ++ ssrcRegs b
   | .sand64 _ a b | .sop64 _ _ a b | .scselect64 _ a b | .scmp64 _ a b => ssrc64Regs a ++ ssrc64Regs b
   | .sload _ _ base _ => [base, base + 1]
-  | .ldsLoad _ _ _ resource => [m0Reg, resource, resource + 1, resource + 2, resource + 3]
+  | .ldsLoad _ _ _ resource base =>
+    m0Reg :: (ssrcRegs base ++ [resource, resource + 1, resource + 2, resource + 3])
   | .readlane _ _ lane => ssrcRegs lane
   | .vop1 _ _ a | .approx _ _ _ a => scalarRegs a
   | .vop2 _ _ a b | .vcmpGtI32 _ a b | .vcndmask _ a b _ | .vcmp _ _ a b | .pkMov _ a b

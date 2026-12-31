@@ -170,4 +170,20 @@ theorem satisfiable_expected : SatisfiableExpected := by
     obtain ⟨batch, heads, keyHeads, headDim, queries, keys⟩ := sample_sizes (input := input) held
     exact sample_placed batch keyHeads heads headDim queries keys layout given
 
+theorem target_satisfiable_expected : TargetSatisfiableExpected := by
+  intro target
+  have same : ∀ L before, (targetMemSpec target ℝ).pre ℝ L before ↔ (memSpec ℝ).pre ℝ L before := by
+    intro L before
+    cases target
+    · rfl
+    · constructor <;> exact fun held =>
+        { held with
+          legal := { held.legal with }
+          placed := fun sizes state input holds layout given =>
+            { held.placed sizes state input holds layout given with } }
+  obtain ⟨L, before, held⟩ := satisfiable_expected
+  refine ⟨fun L before => ⟨same L before, ?_, fun after => ?_⟩, L, before, (same L before).mpr held⟩
+  · cases target <;> rfl
+  · cases target <;> exact ⟨Iff.rfl, Iff.rfl⟩
+
 end AMDGPU.AITER.AttnFwd

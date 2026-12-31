@@ -124,7 +124,7 @@ structure OpIs (env : Env) (G : Graph) (op : SymOp) (pending : Pending) : Prop w
   eq : op.denote env G = pending
 
 /-- These are the second and fourth words of a raw buffer resource. -/
-def RawWords (word1 word3 : Word) : Prop := word1.extractLsb' 16 16 = 0 ∧ word3 = 0x27000
+def RawWords (word1 word3 : Word) : Prop := word1.extractLsb' 16 16 = 0 ∧ rawFormat word3 = true
 
 def Check.ids : Check → List Id
   | .raw word1 word3 => [word1, word3]
@@ -158,14 +158,18 @@ inductive EffectIs (env : Env) (G : Graph) : SymEffect → Effect → Prop where
 /-! ### Points of a plan -/
 
 /-- What `Dest` says about an outstanding operation. -/
-structure DestIs (dest : Dest) (op : Pending) : Prop where
+structure DestIs (env : Env) (G : Graph) (dest : Dest) (op : Pending) : Prop where
   vregs : op.vregs = if dest.vector then dest.registers else []
   sregs : op.sregs = if dest.vector then [] else dest.registers
   scalar : op.cache = .scalar ↔ dest.vector = false
+  lds : match dest.lds with
+    | .none => op.space = .global
+    | .known known => (∀ id ∈ known.ids, id < G.size) ∧ known.denote env G = op
+    | .forgotten => True
 
 /-- The outstanding operations are those listed, after older ones without destination registers. -/
-def Outstanding (older : Bool) (dests : List Dest) (ops : List Pending) : Prop :=
-  ∃ before after, ops = before ++ after ∧ List.Forall₂ DestIs dests after ∧
+def Outstanding (env : Env) (G : Graph) (older : Bool) (dests : List Dest) (ops : List Pending) : Prop :=
+  ∃ before after, ops = before ++ after ∧ List.Forall₂ (DestIs env G) dests after ∧
     (older = false → before = []) ∧ ∀ op ∈ before, op.vregs = [] ∧ op.sregs = []
 
 /-- A symbolic point describes a point of the plan. -/
@@ -173,10 +177,10 @@ structure SymPoint.Describes (p : SymPoint) (env : Env) (x : Point) : Prop where
   regs : p.regs.Describes env x.regs
   pc : x.pc = p.pc
   interval : x.interval = env.start + p.interval
-  vm : Outstanding p.olderVm p.vm x.vm
-  lgkm : Outstanding p.olderLgkm p.lgkm x.lgkm
+  vm : Outstanding env p.regs.graph p.olderVm p.vm x.vm
+  lgkm : Outstanding env p.regs.graph p.olderLgkm p.lgkm x.lgkm
   /-- Vector memory operations may stay outstanding across a barrier, because none accesses LDS. -/
-  vm_global : ∀ op ∈ x.vm, op.space = .global
+  vm_global : ∀ op ∈ x.vm, op.usesLds = false
   finished : x.finished = p.finished
   stores : ∀ entry ∈ p.stores, (∀ id ∈ entry.2.ids, id < p.regs.graph.size) ∧
     entry.1 ≤ p.interval ∧ entry.2.denote env p.regs.graph ∈ x.issued ∧
@@ -210,14 +214,15 @@ def Event.Holds (P : Plan Group waves) (access : Access) (g : Group) (i : Fin wa
         ReadableFrom P g i env G interval (op.denote env G) stores entry.1 (entry.2 + k)
   | .check required => required.Holds env G
   | .decided condition taken => (G.value env condition 0 != 0) = taken
-  | .unwaited _ => False
+  | .unwaited _ interval older ops => older = false ∧
+      ∀ op ∈ ops, P.Carries .none g i (env.start + interval) [] (op.denote env G)
 
 def Event.ids : Event → List Id
   | .access _ op | .update _ op => op.ids
   | .readback _ op stores => op.ids ++ stores.flatMap (·.2.ids)
   | .check required => required.ids
   | .decided condition _ => [condition]
-  | .unwaited _ => []
+  | .unwaited _ _ _ ops => ops.flatMap (·.ids)
 
 /-- The nodes of the events are in the graph. -/
 def Bounded (G : Graph) (events : List Event) : Prop := ∀ event ∈ events, ∀ id ∈ event.ids, id < G.size
@@ -279,9 +284,10 @@ again, and keeps its value. -/
 def SymPoint.after (p : SymPoint) (env : Env) : Env :=
   { env with regs := p.regs.values env, start := env.start + p.interval }
 
-/-- Whether outstanding operations described by one list are also described by another. -/
+/-- Whether outstanding operations described by one list are also described by another in a new run, which
+does not know the addresses. -/
 def continues (older older' : Bool) (dests dests' : List Dest) : Bool :=
-  (dests == dests' && (!older || older')) ||
+  (dests.map (·.forget) == dests' && (!older || older')) ||
     (dests'.isEmpty && older' && dests.all (·.count == 0))
 
 /-- Whether a run may continue from `head` at the point `p`. This leaves the known registers of

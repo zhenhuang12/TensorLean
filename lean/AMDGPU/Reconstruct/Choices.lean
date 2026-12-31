@@ -141,7 +141,7 @@ theorem Choices.step [Fintype Group] (family : Choices plan cells paths program 
   · exact ⟨c, _, _, follows.step acts (inv.settles V acts single)⟩
   simp only [not_forall, not_not] at single
   obtain ⟨g, i, op, completes, byte, stores, mixed⟩ := single
-  obtain ⟨member, views, order, arrives, left⟩ := acts.completes completes
+  obtain ⟨member, result, allowed, left⟩ := acts.completes completes
   have w := inv.wave g i
   have here := w.interval_eq fun done => by
     have status := w.status
@@ -149,22 +149,17 @@ theorem Choices.step [Fintype Group] (family : Choices plan cells paths program 
     rw [status.2] at member
     simp at member
   have holds := w.holds V member
-  have perm := arrives.trans (.of_eq (holds.arrived _ _))
+  have perm := inv.lands V member allowed .lds
   have valid := V.pointValid g i _ w.bound
   have recent := valid.recent op ((subset_outstanding w.vm w.lgkm.sub).subset member)
-    stores.space
+    stores.usesLds
   obtain ⟨k, small, issued, same⟩ := V.recent_issued g i _ w.bound op recent byte
     (here ▸ mixed) stores
   have at_interval : ((paths c).point g i k).interval = interval g := same.trans here
-  have plain : op.isLate = false := by
-    obtain ⟨entry, stored, -⟩ := stores
-    cases op with
-    | rmw | lanewise | fill => simp [Pending.stores] at stored
-    | _ => rfl
-  obtain ⟨land, written⟩ := Pending.plain_land plain
+  obtain ⟨land, written⟩ := Pending.put_land stores.not_atomic
   have perm' := perm
-  rw [written] at perm'
-  obtain ⟨c', before, after⟩ := family.adapts c g i k small op order issued
+  rw [arrival, written] at perm'
+  obtain ⟨c', before, after⟩ := family.adapts c g i k small op (result.order .lds) issued
     ⟨byte, at_interval ▸ mixed, stores⟩ perm'
   rw [at_interval] at before after
   refine ⟨c', _, _, .step (follows.transfer fun h s other known => ?_) acts
@@ -179,14 +174,15 @@ theorem Choices.step [Fintype Group] (family : Choices plan cells paths program 
     by_cases covers : op.StoresAt .lds other
     swap
     · exact Memory.put_apart _ _ _ _ fun entry inside covered =>
-        covers ⟨entry, perm'.subset inside, covered⟩
+        covers ((Pending.storesAt_puts _).mpr ⟨entry, perm'.subset inside, covered⟩)
     by_cases again : (cells c).mixed h (interval h) other
     · -- Another store to the byte would have landed before this one, which is still outstanding.
       exfalso
       obtain ⟨j, interval_eq, store, inside, stores', landed'⟩ := settled h other stored again
       have valid' := V.pointValid h j _ (inv.wave h j).bound
       have owner : (plan c).Owned h j (interval h) .lds other := by
-        obtain ⟨entry, inside', low, high⟩ := stores'
+        obtain ⟨entry, inside', low, high⟩ :=
+          (Pending.storesAt_puts (plan c).globalEnd).mp stores'
         have own := (valid'.recentOps store inside).stores .lds entry inside'
         rw [interval_eq] at own
         have own : (plan c).Owned h j (interval h) .lds (entry.1 + (other - entry.1)) := by
@@ -196,7 +192,8 @@ theorem Choices.step [Fintype Group] (family : Choices plan cells paths program 
           · exact (mixes _ (by omega)).1
         rwa [Nat.add_sub_cancel' low] at own
       have own : (plan c).Owned h i (interval h) .lds other := by
-        obtain ⟨entry, inside', low, high⟩ := covers
+        obtain ⟨entry, inside', low, high⟩ :=
+          (Pending.storesAt_puts (plan c).globalEnd).mp covers
         rcases V.stored w.bound (V.outstanding_issued h i _ w.bound op
           ((subset_outstanding w.vm w.lgkm.sub).subset member)) holds inside' low high with
           ⟨-, own⟩ | ⟨global, -⟩
@@ -204,13 +201,14 @@ theorem Choices.step [Fintype Group] (family : Choices plan cells paths program 
         · cases global
       cases Option.some.inj (owner.symm.trans own)
       exact List.Pairwise.forall valid.onceRecent inside recent
-        (fun same => landed' (same ▸ member)) other (here ▸ again) stores' covers
+        (fun same => landed' (same ▸ member)) other (.inl (here ▸ again)) stores' covers
     · have value := holds.leaves perm ((plan c).ldsAt h (interval h + 1)) again covers
       rwa [land] at value
   · obtain ⟨rfl, rfl, rfl⟩ := completes_unique completes completes'
     rw [left, land, after]
     exact Memory.put_covered _ _ _ _ _ (.inr (by
-      obtain ⟨entry, inside, covered⟩ := stores'
+      obtain ⟨entry, inside, covered⟩ :=
+        (Pending.storesAt_puts (plan c).globalEnd).mp stores'
       exact ⟨entry, perm'.symm.subset inside, covered⟩))
 
 theorem Choices.steps [Fintype Group] [Nonempty Choice]

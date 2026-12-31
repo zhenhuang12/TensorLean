@@ -132,8 +132,15 @@ def sopp (word : Nat) : Result Instr :=
     if lgkm == 0 || lgkm == 15 then
       return .waitcnt (if vm = 63 then none else some vm) (lgkm == 0)
     return if vm = 63 then .waitLgkm lgkm else .waitBoth vm lgkm
-  -- The delay of at most 8000 clocks has no effect on registers or memory.
+  -- A delay has no effect on registers or memory. Neither have the priority of the wave and an empty
+  -- instruction cache.
   | 14 => return .nop 1
+  | 15 => do
+    require (imm < 4) s!"s_setprio {imm}"
+    return .nop 1
+  | 19 => do
+    require (imm == 0) "operand of s_icache_inv"
+    return .nop 1
   | 18 => do
     -- Trap 0 is reserved for the hardware.
     require (0 < imm && imm < 256) s!"s_trap {imm}"
@@ -427,6 +434,9 @@ def vop1 (target : Target) (word : Nat) (extra : Option Nat) : Result Instr :=
   let dst := field word 17 8
   let src := field word 0 9
   match field word 9 8, src, extra with
+  | 0, 0, none => do
+    require (dst == 0) "operands of v_nop"
+    return .nop 1
   | 1, 250, some control => do
     let (register, select, rows) ← dppWord control
     return if rows = 15 then .movDpp dst register select
@@ -788,6 +798,9 @@ def vop3 (target : Target) (word high : Nat) : Result Instr := do
   | 656 => shift .lshr
   | 657 => shift .ashr
   | 659 => int2 .bfm
+  -- The signed operations differ from the unsigned ones only when they saturate, which `int2` rejects.
+  | 668 => int2 .addU32
+  | 669 => int2 .subU32
   | op => do
     if let some operation := vop2Int? (op - 256) then return (← int2 operation)
     if let some operation := vop1Int? (op - 320) then
@@ -1124,11 +1137,13 @@ def mubuf (target : Target) (word high : Nat) : Result Instr := do
   let resource := 4 * field high 16 5
   require (resource + 4 ≤ 102) s!"buffer resource s{resource}"
   if intoLds then
-    require (field high 8 8 == 0 && field high 23 1 == 0 && offset == 0 && scalar == 128) "operands of a load into LDS"
-    if op = 20 then return .ldsLoad target 1 address resource
+    require (field high 8 8 == 0 && field high 23 1 == 0 && offset == 0) "operands of a load into LDS"
+    require (scalar < 102 || 128 ≤ scalar && scalar ≤ 192) "MUBUF scalar offset"
+    let base ← ssrc scalar none
+    if op = 20 then return .ldsLoad target 1 address resource base
     if op = 23 then
       requireGfx950 target "buffer_load_dwordx4 into LDS"
-      return .ldsLoad target 4 address resource
+      return .ldsLoad target 4 address resource base
     .error s!"MUBUF opcode {op} into LDS"
   -- A register or an integer from 0 to 64.
   require (scalar < 102 || 128 ≤ scalar && scalar ≤ 192) "MUBUF scalar offset"

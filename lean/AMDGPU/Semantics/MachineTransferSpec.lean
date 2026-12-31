@@ -7,6 +7,12 @@ of the transposed 8-bit load `DS_READ_B64_TR_B8` (CDNA4 ISA, section 11.4).
 
 namespace AMDGPU.Machine
 
+/-- A buffer whose lanes all add `base` to their offset. The formula of the range check in section
+9.1.5.1 leaves the scalar offset out, and `Device.scalarOffsetChecked` says whether the device adds it. -/
+def shifted (target : Target) (buffer : Buffer) (base : Nat) : Buffer where
+  base := buffer.base + base
+  records := if (device target).scalarOffsetChecked then buffer.records - base else buffer.records
+
 /-- The LDS address of dword `k` of a lane. `M0` gives the start in 16 bits on gfx942 and 18 on
 gfx950, without its two low bits. A lane has room for its dwords whether it is active or not. -/
 def ldsPlace (target : Target) (r : Regs) (count : Nat) (lane k : Nat) : Nat :=
@@ -21,14 +27,16 @@ def bufferWord (memory : Memory) (r : Regs) (buffer : Buffer) (addr : VReg) (lan
 /-- The load faults without a valid buffer. With one it is outstanding in `VM_CNT` order, reads
 global memory for the active lanes and writes LDS. -/
 def LdsLoadEffectExpected : Prop :=
-  ∀ (r : Regs) (target : Target) (count : Nat) (addr : VReg) (resource : SReg) (next : Nat),
-    let instr := Instr.ldsLoad target count addr resource
+  ∀ (r : Regs) (target : Target) (count : Nat) (addr : VReg) (resource : SReg) (base : SSrc)
+    (next : Nat),
+    let instr := Instr.ldsLoad target count addr resource base
     (r.buffer? resource = none → instr.effect r next = .fault) ∧
     ∀ buffer, r.buffer? resource = some buffer → ∃ op, instr.effect r next = .memory .vm op ∧
       op.vregs = [] ∧ op.sregs = [] ∧ op.size = 4 ∧
       (∀ entry, entry ∈ op.reads ↔ ∃ (lane : Fin 64) (k : Nat), r.exec[lane] = true ∧ k < count ∧
         entry.1 = .global ∧
-        buffer.address? ((r.vgpr addr)[lane].toNat + 4 * k) = some entry.2) ∧
+        (shifted target buffer (r.ssrc base).toNat).address? ((r.vgpr addr)[lane].toNat + 4 * k) =
+          some entry.2) ∧
       op.written .global = [] ∧
       ∀ byte, op.WritesAt .lds byte ↔ ∃ (lane : Fin 64) (k : Nat), r.exec[lane] = true ∧
         k < count ∧ ldsPlace target r count lane k ≤ byte ∧
@@ -40,16 +48,17 @@ their values. -/
 def LdsLoadLandsExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (m : Machine Group waves) (g : Group)
     (i : Fin waves) (rest : Wave) (r : Regs) (target : Target) (count : Nat) (addr : VReg)
-    (resource : SReg) (next : Nat) (buffer : Buffer) (op : Pending) (result : Completion),
+    (resource : SReg) (base : SSrc) (next : Nat) (buffer : Buffer) (op : Pending)
+    (result : Completion),
     r.buffer? resource = some buffer →
-    (Instr.ldsLoad target count addr resource).effect r next = .memory .vm op →
+    (Instr.ldsLoad target count addr resource base).effect r next = .memory .vm op →
     m.Allows g op result →
     (∀ entry ∈ op.reads, ∀ k < 4, ∀ value,
       m.Visible g .vector .global (entry.2 + k) value → value = m.global (entry.2 + k)) →
     let after := m.complete g i op rest result
     (∀ lane : Fin 64, r.exec[lane] = true → ∀ k < count,
       (after.lds g).read (ldsPlace target r count lane k) =
-        bufferWord m.global r buffer addr lane k) ∧
+        bufferWord m.global r (shifted target buffer (r.ssrc base).toNat) addr lane k) ∧
     (∀ byte, ¬op.WritesAt .lds byte → after.lds g byte = m.lds g byte) ∧
     after.global = m.global ∧ (∀ h, h ≠ g → after.lds h = m.lds h) ∧
     (after.wave g i).regs = rest.regs

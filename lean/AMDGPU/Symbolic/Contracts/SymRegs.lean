@@ -62,9 +62,9 @@ theorem instructions_expected : InstructionsExpected := by
   revert S
   change OnlyIf (Rejected instr) (effect instr next)
   cases instr with
-  | trap | saveexec | setMode | flush | flushCompare | flushPacked | flushScale | flushFmas
-  | sdwa | cndmaskSdwa | vcmp64 | vcmpSign | madConst | permlane16Swap | f64 | f64Scale | f64Fmas
-  | cvtF32F64 | cvtF64F32 | vcmpLtF64 | ldsLoad | matrixScaled | packFp8 | unpackFp8 | dsReadTr8
+  | trap | saveexec | flush | flushCompare | flushPacked | flushScale | flushFmas
+  | cndmaskSdwa | vcmp64 | vcmpSign | madConst | permlane16Swap | f64 | f64Scale | f64Fmas
+  | cvtF32F64 | cvtF64F32 | vcmpLtF64 | ldsLoad | matrixScaled | unpackFp8 | dsReadTr8
   | wideAtomic | f64Ldexp | cvtIntF64 | cvtF64Int | vcmpF64 | f16 | pkF16 | packBf8 =>
     exact OnlyIf.rejected trivial
   | lshlAdd64 dst value shift addend =>
@@ -73,6 +73,10 @@ theorem instructions_expected : InstructionsExpected := by
     split
     · rename_i large; exact OnlyIf.rejected large
     · effects
+  | setMode offset width value resolved =>
+    cases resolved
+    · exact OnlyIf.rejected rfl
+    · exact OnlyIf.pure (by simp)
   | permlane32Swap a b =>
     dsimp only [effect]
     split

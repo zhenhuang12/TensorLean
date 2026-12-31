@@ -157,6 +157,34 @@ theorem lshlAdd64_effect (dst : VReg) (value : VSrc64) (shift : Nat) (addend : V
       Vector.getElem_ofFn]
     rfl
 
+theorem setMode_effect (offset width value : Nat) (resolved : Bool) (next : Nat) :
+    EffectSound env r G (.setMode offset width value resolved) next := by
+  cases resolved
+  · exact .pure fun _ _ => .unsupported
+  · exact .pure fun _ _ => .writes .nil .pc
+
+theorem sdwa_effect (op : VOp2) (dst : VReg) (a b : SubSrc) (place : Select) (next : Nat) :
+    EffectSound env r G (.sdwa op dst a b place) next := by
+  refine .bind active_runs fun _ mask _ hm => .bind (vsrc_runs _) fun _ _ _ ha =>
+    .bind (vsrc_runs _) fun _ _ _ hb => .bind (node2_runs (by known) (by known)) fun _ value _ hv =>
+    .pure fun G' _ => .writes (.cons (.v (by known) ?_) .nil) .pc
+  exact (hv.mono (by extends)).congr fun _ => by simp [Op.eval, LaneOp.eval, Regs.sub]
+
+theorem packFp8_effect (target : Target) (clamp upper : Bool) (dst a b : VReg) (scale : Option VSrc)
+    (next : Nat) : EffectSound env r G (.packFp8 target clamp upper dst a b scale) next := by
+  refine .bind active_runs fun _ mask _ hm => .bind (readV_runs _) fun _ _ _ old =>
+    .bind (readV_runs _) fun _ _ _ ha => .bind (readV_runs _) fun _ _ _ hb => ?_
+  cases scale with
+  | none =>
+    refine .bind (node3_runs (old.mono (by extends)) (ha.mono (by extends)) hb) fun _ value _ hv =>
+      .pure fun G' _ => .writes (.cons (.v (by known) ?_) .nil) .pc
+    exact (hv.mono (by extends)).congr fun _ => by simp [Op.eval, LaneOp.eval, packFp8Value]
+  | some scale =>
+    refine .bind (vsrc_runs _) fun _ _ _ hs => .bind (node4_runs (old.mono (by extends))
+      (ha.mono (by extends)) (hb.mono (by extends)) hs) fun _ value _ hv =>
+      .pure fun G' _ => .writes (.cons (.v (by known) ?_) .nil) .pc
+    exact (hv.mono (by extends)).congr fun _ => by simp [Op.eval, LaneOp.eval, packFp8Value]
+
 /-- The symbolic effect of every instruction describes its effect. -/
 theorem effect_sound (instr : Instr) (next : Nat) :
     Runs env r G (effect instr next) fun G' e => EffectIs env G' e (instr.effect r next) := by
@@ -172,11 +200,14 @@ theorem effect_sound (instr : Instr) (next : Nat) :
   | saddCarry subtract dst a b => exact saddCarry_effect _ _ _ _ next
   | sshift64 op dst value amount => exact sshift64_effect _ _ _ _ next
   | movDppRows rows dst src select => exact movDppRows_effect _ _ _ _ next
-  | saveexec | setMode | flush | flushCompare | flushPacked | flushScale | flushFmas | sdwa
+  | saveexec | flush | flushCompare | flushPacked | flushScale | flushFmas
   | cndmaskSdwa | vcmp64 | vcmpSign | madConst | permlane16Swap | f64 | f64Scale | f64Fmas
-  | cvtF32F64 | cvtF64F32 | vcmpLtF64 | ldsLoad | matrixScaled | packFp8 | unpackFp8 | dsReadTr8
+  | cvtF32F64 | cvtF64F32 | vcmpLtF64 | ldsLoad | matrixScaled | unpackFp8 | dsReadTr8
   | wideAtomic | f64Ldexp | cvtIntF64 | cvtF64Int | vcmpF64 | f16 | pkF16 | packBf8 =>
     exact .pure fun _ _ => .unsupported
+  | setMode offset width value resolved => exact setMode_effect _ _ _ _ next
+  | sdwa op dst a b place => exact sdwa_effect _ _ _ _ _ next
+  | packFp8 target clamp upper dst a b scale => exact packFp8_effect _ _ _ _ _ _ _ next
   | cbranch cond offset => exact cbranch_effect _ _ next
   | smov dst src => exact smov_effect _ _ next
   | smov64 dst src => exact smov64_effect _ _ next

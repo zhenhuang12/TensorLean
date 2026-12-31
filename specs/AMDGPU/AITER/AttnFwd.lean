@@ -199,6 +199,15 @@ def memSpec (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜] 
   groupSize := ⟨256, 1, 1⟩
   divisibleBy
 
+/-- The interface of each target's code object. gfx942's code spills to 180 bytes per work-item. -/
+def targetAbi : Target → Abi
+  | .gfx950 => abi
+  | .gfx942 => { abi with privateBytes := 180 }
+
+/-- `memSpec`, launched as the code object of `target` asks. -/
+def targetMemSpec (target : Target) (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜] : MemSpec :=
+  { memSpec 𝕜 with abi := targetAbi target }
+
 /-! ### Expected statements -/
 
 /-- The words of `attn_fwd.kd` in the captured code objects, `89051081…` and `6a31b9f9…`. -/
@@ -218,6 +227,10 @@ work-item, and the rest of its interface is the same. -/
 def DescriptorExpected : Prop :=
   Abi.ofDescriptor (descriptor .gfx950) 8 32768 = .ok abi ∧
     Abi.ofDescriptor (descriptor .gfx942) 8 32768 = .ok { abi with privateBytes := 180 }
+
+/-- The specification of each target starts its waves as that target's descriptor says. -/
+def TargetDescriptorExpected : Prop :=
+  ∀ target, Abi.ofDescriptor (descriptor target) 8 32768 = .ok (targetMemSpec target ℝ).abi
 
 /-- Every argument is one of the code object's, and every one of its explicit arguments has a name. -/
 def VarsFit : Prop :=
@@ -347,6 +360,16 @@ def LaunchExists : Prop :=
 
 /-- Some launch meets every precondition of `memSpec`, its memory and placement included. -/
 def SatisfiableExpected : Prop := ∃ L before, (memSpec ℝ).pre ℝ L before
+
+/-- The private segment changes neither what a launch assumes nor what the kernel may touch and must
+leave. Each target's specification has a launch too. -/
+def TargetSatisfiableExpected : Prop :=
+  ∀ target, (∀ L before, ((targetMemSpec target ℝ).pre ℝ L before ↔ (memSpec ℝ).pre ℝ L before) ∧
+      (targetMemSpec target ℝ).access ℝ L before = (memSpec ℝ).access ℝ L before ∧
+      ∀ after : Memory,
+        ((targetMemSpec target ℝ).post ℝ L before after ↔ (memSpec ℝ).post ℝ L before after) ∧
+        ((targetMemSpec target ℝ).frame ℝ L before after ↔ (memSpec ℝ).frame ℝ L before after)) ∧
+    ∃ L before, (targetMemSpec target ℝ).pre ℝ L before
 
 /-- No tensor's padding but its own may be touched. -/
 def BuffersExpected : Prop :=

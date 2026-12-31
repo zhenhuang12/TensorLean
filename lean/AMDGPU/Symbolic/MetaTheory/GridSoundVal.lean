@@ -115,9 +115,9 @@ theorem Steps.points {g : Group} {i : Fin waves} {count : Nat} {x y : Point}
 
 section Stores
 
-theorem storesAt_iff {op : Pending} {space : Space} {byte : Nat} :
-    op.StoresAt space byte ↔ ∃ entry ∈ entriesOf op space, At entry byte := by
-  simp [Pending.StoresAt, entriesOf, At]
+theorem storesAt_of_entry {op : Pending} {space : Space} {byte : Nat}
+    (stores : ∃ entry ∈ entriesOf op space, At entry byte) : op.StoresAt space byte :=
+  Pending.storesAt_stores (by simpa [entriesOf, At] using stores)
 
 variable {ι : Type} (stores : ι → List Stored)
 
@@ -196,6 +196,19 @@ theorem Stores.opValid {stores : Stores Group waves} {global : Memory} {lds : Gr
       exact ⟨writer_written (oneLds g interval) listed covers,
         (landed_written (oneLds g interval) _ listed covers).trans byte⟩
 
+/-- An LDS load may cross the barrier at the end of an interval if no wave of its workgroup writes the bytes
+it reads in the next one. -/
+theorem Stores.carries {stores : Stores Group waves} {global : Memory} {lds : Group → Memory} {g : Group}
+    {i : Fin waves} {interval : Nat} {outstanding : List Pending} {op : Pending}
+    (reads : ∀ entry ∈ op.reads, stores.Unwritten g (interval + 1) entry.2 op.size .lds)
+    (load : op.stores .lds = []) :
+    (stores.plan global lds).Carries .none g i interval outstanding op where
+  stores := by simp [load]
+  reads entry member k lt := by
+    have free : ∀ j, ∀ stored ∈ stores.lds g (interval + 1) j, ¬At stored (entry.2 + k) :=
+      fun j stored used => reads entry member j stored used k lt
+    exact .inl ⟨writer_free free, landed_frame _ free⟩
+
 /-- The plan of the stores is covered if every listed store is issued. -/
 theorem Stores.covered {stores : Stores Group waves} {global : Memory} {lds : Group → Memory}
     {ops : Group → Fin waves → List (Nat × Pending)} {barriers : Group → Nat}
@@ -207,11 +220,11 @@ theorem Stores.covered {stores : Stores Group waves} {global : Memory} {lds : Gr
   global byte _ := (landed_cases (stores := stores.global) global byte).imp id
     fun ⟨(g, i), store, member, covers⟩ => by
       obtain ⟨entry, issued, stored⟩ := issuedGlobal g i store member
-      exact ⟨g, i, entry, issued, storesAt_iff.mpr ⟨store, stored, covers⟩⟩
+      exact ⟨g, i, entry, issued, storesAt_of_entry ⟨store, stored, covers⟩⟩
   lds g interval lt byte := (landed_cases (stores := stores.lds g interval) _ byte).imp id
     fun ⟨i, store, member, covers⟩ => by
       obtain ⟨entry, issued, same, stored⟩ := issuedLds g interval i lt store member
-      exact ⟨i, entry, issued, same, storesAt_iff.mpr ⟨store, stored, covers⟩⟩
+      exact ⟨i, entry, issued, same, storesAt_of_entry ⟨store, stored, covers⟩⟩
 
 /-- Symbolic runs give a path through the plan. -/
 theorem WaveRuns.valid {start : Machine Group waves}

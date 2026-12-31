@@ -483,3 +483,9 @@ v_pk_min_f16 v4, v5, v6
 v_pk_max_f16 v4, v5, v6 op_sel:[1,0] op_sel_hi:[0,1]
 v_cvt_pk_bf8_f32 v4, v5, v6
 global_atomic_add_x2 v[4:5], v[6:7], off offset:8 sc1
+buffer_load_dword v3, s[4:7], s9 offen lds
+v_add_i32 v1, v3, s3
+v_sub_i32 v1, s3, v3
+v_nop
+s_setprio 1
+s_icache_inv

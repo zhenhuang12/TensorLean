@@ -354,11 +354,11 @@ theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
     simp only [vreads, List.mem_cons] at vw
     simp only [Instr.effect, Regs.locate_congr (fun i hi => vw i (.inr hi)) so (exec sm), exec sm,
       vw src (.inl rfl)]
-  case ldsLoad target count addr resource =>
-    simp only [soperands, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp] at so
+  case ldsLoad target count addr resource base =>
+    simp only [soperands, List.mem_cons, forall_eq_or_imp] at so
     simp only [Instr.effect, Instr.transfer?, exec sm, so.1,
-      Regs.locate_congr (address := .buffer addr resource 0) vw
-        (by simpa [Instr.addressScalars] using so.2) (exec sm)]
+      Regs.locate_congr (address := .bufferBase target addr resource base 0) vw
+        so.2 (exec sm)]
   case dsReadTr8 target dst addr offset =>
     simp only [Instr.effect, Instr.byteLoad?, full sm, vw addr (by simp [vreads])]
   case atomic op result address data compare =>
