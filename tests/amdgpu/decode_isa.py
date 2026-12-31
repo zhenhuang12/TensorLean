@@ -264,8 +264,8 @@ def waitcnt(text):
     counts = {name: int(value) for name, value in re.findall(r"(\w+)\((\d+)\)", text)}
     lgkm = counts.pop("lgkmcnt", 15)
     vm = counts.pop("vmcnt", 63)
-    if counts.get("expcnt") == 7:
-        del counts["expcnt"]
+    # Nothing that the decoder accepts raises this counter.
+    counts.pop("expcnt", None)
     if counts:
         raise ValueError(f"unexpected counters {counts}")
     if lgkm not in (0, 15):

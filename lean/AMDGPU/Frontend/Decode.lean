@@ -126,7 +126,8 @@ def sopp (word : Nat) : Result Instr :=
   | 12 => do
     let vm := field imm 0 4 + 16 * field imm 14 2
     let lgkm := field imm 8 4
-    require (field imm 4 3 == 7) "s_waitcnt with an export count"
+    -- `EXP_CNT` in bits 4 to 6 counts GDS instructions on gfx942 (CDNA3 sections 3.1 and 4.4) and is unused on
+    -- gfx950 (CDNA4 section 4.4). `ds` rejects GDS, so the counter is always 0 and no value of the field waits.
     require (field imm 7 1 == 0 && field imm 12 2 == 0) "s_waitcnt with reserved bits"
     if lgkm == 0 || lgkm == 15 then
       return .waitcnt (if vm = 63 then none else some vm) (lgkm == 0)

@@ -217,24 +217,27 @@ gfx942、gfx950 手册的指令索引中没有 mbarrier、TMA、cluster 和 tens
 
 ## 硬件对照
 
-用例名取自 [isa_hardware.py](../../../tests/amdgpu/isa_hardware.py)，在 gfx950 有 356 个，在 gfx942 有 344 个。`v_bitop3_*`、`v_cvt_pk_bf16`、`ds_read_b64_tr_b16`、`v_permlane32_swap` 和 `v_mfma_32x32x16_bf16*` 只用于 gfx950。这里只列出各行所需的用例，未核对运行结果。
+用例名取自 [isa_hardware.py](../../../tests/amdgpu/isa_hardware.py)，在 gfx950 有 642 个，在 gfx942 有 604 个。报告为 [isa-gfx950.json](shared/isa-gfx950.json) 和 [isa-gfx942.json](shared/isa-gfx942.json)，`test_isa_hardware.py` 检查报告与当前用例一致。只用于 gfx950 的用例在代码中标为 `only="gfx950"`。
 
-还需要的用例如下。
+各行曾列出的用例对应如下。
 
-- `v_cmp_*` 在部分 lane 不活跃时把这些 lane 的位清零
-- 单独读取 `src_shared_base` 的两个字
-- `s_cbranch_scc0/1`、`s_cbranch_vccz/nz`、`s_cbranch_execz/nz`
-- `VGPR0` 的打包 work-item 编号和 workgroup 编号 SGPR 与实际编号一致
-- MUBUF 的 LDS 直读，随后 `s_waitcnt vmcnt(n)`
-- 两个 workgroup 用 `global_atomic_add` 到达并轮询计数器
-- 多 wave 的 `s_barrier`，含先退出的 wave
-- `ballot`、`vote`、`elect`、`redux`、`shfl` 的整段序列，活跃 lane 取全部、单个 warp、稀疏三种
-- `brev.b64` 原地序列，`cvtPack` 的整数舍入序列，输入含 NaN、无穷、非正规数和恰好一半的情形
-- 整段除法循环，8、16、32、64、128 位，除数为 1、全 1 和最高位为 1
-- `ds_inc_u32` 以 `2e - 1` 为界的多 lane 到达，随后用 `ds_add_u32` 加 0 读取
-- 多个 workgroup 用 `global_atomic_add` 加 0 轮询，界限为寄存器和字面常数
-- 按 `EXEC` 分组的循环，同一 warp 中有多组 mask
-- 只有部分 lane 读入、其余 lane 写零的 32 位和 8 位拷贝
-- `v_bfe_u32`、`v_bfe_i32` 展宽后的 8 位运算，含 `v_mul_lo_u32` 取高半
-- `v_cvt_f16_f32` 的恰好一半、65520 两侧、非正规结果、无穷和 NaN，`v_cvt_f32_f16` 的全部 65536 个编码
-- 连续两次 `ds_write_b128` 之间改写数据寄存器，隔零个和一个周期
+| 内容 | 用例 |
+| --- | --- |
+| `v_cmp_*` 对不活跃 lane 清零 | `v_cmp_inactive_*` |
+| `src_shared_base` | `src_shared_base` |
+| `s_cbranch_*` | `s_cbranch_*` |
+| work-item 编号、workgroup 编号和入口 MODE | 报告的 `launch` 一节，`isa_launch.py` |
+| MUBUF 直读 LDS | `buffer_lds_*` |
+| 多 wave 的 `s_barrier`，含先退出的 wave | 报告的 `waves.barrier`，`isa_waves.py` |
+| 到达和轮询计数器，界限为寄存器和字面常数 | 报告的 `waves.counter`、`waves.poll` |
+| `ballot`、`vote`、`elect`、`redux`、`shfl` | `ballot_*`、`vote_*`、`elect_*`、`redux_*`、`butterfly_*` |
+| `brev.b64`、`cvtPack` 的整数舍入 | `brev_b64`、`round_bf16_integer` |
+| 8 至 128 位除法 | `divide_*`，同时与整数除法直接比较 |
+| `ds_inc_u32` 到达 | `ds_inc_arrivals_*` |
+| 按 `EXEC` 分组的循环 | `group_loop_*` |
+| 其余 lane 写零的拷贝 | `copy_or_zero_dword`、`copy_or_zero_byte` |
+| 展宽后的 8 位运算 | `narrow_arithmetic_u8`、`narrow_arithmetic_i8` |
+| `v_cvt_f16_f32` 边界，`v_cvt_f32_f16` 全部编码 | `v_cvt_f16_f32_near`、`v_cvt_f32_f16_codes_*` |
+| 两次 `ds_write_b128` 之间改写数据 | `ds_write_b128_rewritten_0`、`ds_write_b128_rewritten_1` |
+
+未覆盖的有 `shfl` 用 `v_readlane_b32` 按寄存器给出距离的整段序列（`butterfly_*` 只有固定模式的 DPP），`redux` 的 `and`、`or`、有符号最大值、无符号最小值和 f32 的 `min`、`max`，以及用 `s_store_dword`、`s_load_dword` 交接的标志。
