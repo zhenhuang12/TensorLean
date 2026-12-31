@@ -51,7 +51,8 @@ structure NarrowLoop.Holds (loop : NarrowLoop) (target : AMDGPU.Target) (G : Gra
     NarrowRow target loop.shared block G env i Q K V (seenBefore sees prior.length) (sees prior.length) line
 
 theorem NarrowLoop.Holds.values (holds : loop.Holds target G env i Q K V sees line)
-    (close : ChainCloseBy (device target) 8) : loop.Values target G env (score Q K (32 * i + line)) V sees line where
+    (close : ChainCloseBy (device target) 8) (hides : ChainHides (device target) 8) :
+    loop.Values target G env (score Q K (32 * i + line)) V sees line where
   wf := holds.wf
   ok := by
     have ok := holds.ok
@@ -60,7 +61,7 @@ theorem NarrowLoop.Holds.values (holds : loop.Holds target G env i Q K V sees li
   few := holds.few
   small := holds.small
   seen := holds.seen
-  rows prior rest block equal := (holds.rows prior rest block equal).values close
+  rows prior rest block equal := (holds.rows prior rest block equal).values close hides
 
 /-- A register with a number or `-∞` is no NaN. -/
 theorem level_not_nan {word : Word} {x : WithBot ℚ} (h : Level word x) : F32.isNaN word = false := by
@@ -76,10 +77,10 @@ theorem otherLane_row (lane : Fin 64) : (otherLane lane).val % 32 = lane.val % 3
 
 /-- The combined numbers of one block in one lane. -/
 theorem combined_not_nan {lane : Fin 64} (holds : loop.Holds target G env i Q K V sees (lane % 32))
-    (close : ChainCloseBy (device target) 8) (accurate : Approximate (device target)) {prior rest : List Block}
+    (close : ChainCloseBy (device target) 8) (hides : ChainHides (device target) 8) (accurate : Approximate (device target)) {prior rest : List Block}
     {block : Block} (split : loop.all = prior ++ block :: rest) :
     ∀ id ∈ NarrowLoop.combined G block, F32.isNaN (G.value env id lane) = false := by
-  have values := holds.values close
+  have values := holds.values close hides
   have row := holds.rows prior rest block split
   have abstract_ := values.rows prior rest block split
   obtain ⟨old, before⟩ := values.before accurate split
@@ -134,13 +135,14 @@ theorem combined_not_nan {lane : Fin 64} (holds : loop.Holds target G env i Q K 
     · cases ok
 
 /-- If every row of a wave has its keys and values, no listed node is a NaN. -/
-theorem NarrowLoop.numbers_sound (close : ChainCloseBy (device target) 8) (accurate : Approximate (device target))
+theorem NarrowLoop.numbers_sound (close : ChainCloseBy (device target) 8) (hides : ChainHides (device target) 8)
+    (accurate : Approximate (device target))
     {numbers : List Id} (ok : loop.numbersOk G numbers = true)
     (holds : ∀ line < 32, ∃ Q K V sees, loop.Holds target G env i Q K V sees line) : G.Numbers numbers env := by
   intro id member lane
   obtain ⟨block, there, listed⟩ := List.any_eq_true.mp (List.all_eq_true.mp ok id member)
   obtain ⟨prior, rest, split⟩ := List.append_of_mem there
   obtain ⟨Q, K, V, sees, holds⟩ := holds (lane % 32) (Nat.mod_lt _ (by decide))
-  exact combined_not_nan holds close accurate split id (by simpa using listed)
+  exact combined_not_nan holds close hides accurate split id (by simpa using listed)
 
 end AMDGPU.Symbolic.Softmax

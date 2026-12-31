@@ -73,7 +73,7 @@ include row
 
 theorem parts : block.valuesOk target G = true ∧ block.readsOk target G shared = true ∧
     block.rawsOk (block.rawOk target G shared) = true ∧ block.topOk target G = true ∧
-      block.massOk target G = true ∧ block.sumsOk target G = true := by
+      block.massOk target G = true ∧ block.sumsOk target G = true ∧ block.noneStarted 0 32 = true := by
   have h := row.ok
   unfold Block.ok at h
   simpa only [Bool.and_eq_true] using h
@@ -136,7 +136,7 @@ theorem p_factor {S : ℕ → ℝ} {s k : ℕ}
         53 / 10000 * blockWeight S first keys m (stepKey s k) + 2 ^ (-125 : ℤ) := by
   have lineSmall := row.lineSmall
   have r : k % 8 / 2 < 4 := by omega
-  have ok := row.parts.2.2.2.2.2
+  have ok := row.parts.2.2.2.2.2.1
   unfold Block.sumsOk at ok
   rw [Bool.and_eq_true] at ok
   have found := of_decide_eq_true (List.all_eq_true.mp (List.all_eq_true.mp ok.1 s (List.mem_range.mpr hs))
@@ -168,6 +168,10 @@ theorem values (close : ChainClose (device target)) (transpose : BlockTranspose 
   sizeS := score_size row.wave.sizeQ row.sizeK _
   sizeV := row.sizeV
   gates := row.gates
+  closed a ha raw kind := by
+    have none_ := List.all_eq_true.mp row.parts.2.2.2.2.2.2 a (List.mem_range.mpr ha)
+    rw [Nat.zero_add, kind] at none_
+    cases none_
   raw a ha id product lane here sees := by
     have ok := List.all_eq_true.mp row.parts.2.2.1 a (List.mem_range.mpr ha)
     rw [product] at ok
@@ -189,7 +193,7 @@ theorem values (close : ChainClose (device target)) (transpose : BlockTranspose 
     congrFun (Graph.matches_sound row.wf env _ _ row.parts.2.2.2.2.1) lane,
     .inl ⟨lower_value env lane _, upper_value env lane _⟩⟩
   products n hn g hg m best weights lane here b start small := by
-    have ok := row.parts.2.2.2.2.2
+    have ok := row.parts.2.2.2.2.2.1
     unfold Block.sumsOk at ok
     rw [Bool.and_eq_true] at ok
     have ok := List.all_eq_true.mp (List.all_eq_true.mp ok.2 n (List.mem_range.mpr hn)) g (List.mem_range.mpr hg)

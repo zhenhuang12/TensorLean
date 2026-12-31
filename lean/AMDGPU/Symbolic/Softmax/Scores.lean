@@ -1,5 +1,4 @@
-import AMDGPU.Symbolic.Softmax.Accumulate
-import AMDGPU.Symbolic.Softmax.Factors
+import AMDGPU.Symbolic.Softmax.Hidden
 
 /-!
 The scores of a block, the largest score so far and the weights. Every bound is relative to the exact score, so
@@ -283,6 +282,9 @@ structure BlockRow (target : AMDGPU.Target) (block : Block) (G : Graph) (env : E
   /-- Where the kernel tests whether a key is seen, it finds what `keys` says. -/
   gates : ∀ a raw condition, block.score a = .gated raw condition → ∀ lane : Fin 64, lane.val % 32 = line →
     G.value env condition lane = if keyOf a (lane / 32) < keys then 1 else 0
+  /-- Products that start at `-∞` in the lanes that do not see the key stay there. -/
+  closed : ∀ a < 32, ∀ raw, block.score a = .started raw → ∀ lane : Fin 64, lane.val % 32 = line →
+    ¬ keyOf a (lane / 32) < keys → F32.decode (G.value env raw lane) = .inf true
   /-- The matrix product of a query and a key, before the scale. -/
   raw : ∀ a < 32, ∀ id, (block.score a).raw? = some id → ∀ lane : Fin 64, lane.val % 32 = line →
     keyOf a (lane / 32) < keys → ∃ r : ℚ, F32.number? (G.value env id lane) = some r ∧
@@ -370,6 +372,28 @@ theorem scaled_value {a : ℕ} (ha : a < 32) {raw : Id}
   linarith
 
 omit row in
+/-- The product of `-∞` with the scale. -/
+theorem scaled_hidden {raw : Id} {lane : Fin 64} (low : F32.decode (G.value env raw lane) = .inf true) {term : Term}
+    (fits : term ∈ scaledTerms target raw) : Level (term.eval env (G.value env) lane) ⊥ := by
+  obtain ⟨negative, magnitude, scale, number⟩ := decode_of_number scale_number
+  cases negative with
+  | true =>
+    have : F32.decode (0x3db504f3 : Word) = .finite false (11863283 / 134217728) := by
+      simp [F32.decode]; norm_num
+    rw [this] at scale
+    cases scale
+  | false =>
+    have positive : magnitude ≠ 0 := by
+      rintro rfl
+      simp [F32.signed] at number
+      norm_num at number
+    simp only [scaledTerms, List.mem_cons, List.not_mem_nil, or_false] at fits
+    rcases fits with rfl | rfl <;>
+      simp only [scaleTerm, Term.eval, Op.eval, LaneOp.eval, List.map_cons, List.map_nil, Level] <;>
+      rw [F32.mul_expected, low, show BitVec.ofNat 32 0x3db504f3 = (0x3db504f3 : Word) from rfl, scale] <;>
+      simp [F32.mulExpected, positive]
+
+omit row in
 theorem negInf_level (env : Env) (lane : Fin 64) : Level (negInfTerm.eval env (G.value env) lane) ⊥ := decode_bottom
 
 /-- An entry is the score of its key, or `-∞` if the row does not see the key. -/
@@ -405,6 +429,13 @@ theorem entry_value {a : ℕ} (ha : a < 32) {lane : Fin 64}
       exact row.scaled_value ha (by rw [kind]; rfl) here sees inner
     · rw [ite_eq_left rfl]
       exact negInf_level env lane
+  | started raw =>
+    rw [kind] at member
+    split
+    · rename_i sees
+      exact row.scaled_value ha (by rw [kind]; rfl) here sees member
+    · rename_i unseen
+      exact scaled_hidden (row.closed a ha raw kind lane here unseen) member
   | hidden =>
     rw [kind] at ok member
     simp only at ok

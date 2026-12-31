@@ -16,6 +16,18 @@ variable {target : AMDGPU.Target} {G : Graph} {env : Env} {S : ℕ → ℝ} {V :
 
 /-! ### Powers -/
 
+/-- `-∞ * log₂ e` gives the weight 0. -/
+theorem infinite_weight (accurate : Approximate (device target)) {d : Word} (low : F32.decode d = .inf true) :
+    F32.number? ((device target).exp2 (F32.mul target log2e d)) = some 0 := by
+  have product : F32.decode (F32.mul target log2e d) = .inf true := by
+    rw [F32.mul_expected, low, decode_log2e]
+    simp [F32.mulExpected]
+  rw [mul_comm_of (by rw [product]; simp)]
+  have weight := (exponential_special_expected target _ accurate _).1 low
+  rw [exponential] at weight
+  rw [F32.number?, weight]
+  simp [F32.signed]
+
 /-- `(-∞ - m) * log₂ e` gives the weight 0. -/
 theorem hidden_weight (accurate : Approximate (device target)) {w a : Word} {x : ℚ} (low : Level w ⊥)
     (ha : F32.number? a = some x) :
@@ -25,14 +37,25 @@ theorem hidden_weight (accurate : Approximate (device target)) {w a : Word} {x :
   have sum : F32.decode (F32.add target w a) = .inf true := by
     rw [F32.add_expected, da, low]
     rfl
-  have product : F32.decode (F32.mul target log2e (F32.add target w a)) = .inf true := by
-    rw [F32.mul_expected, sum, decode_log2e]
-    simp [F32.mulExpected]
-  rw [mul_comm_of (by rw [product]; simp)]
-  have weight := (exponential_special_expected target _ accurate _).1 sum
-  rw [exponential] at weight
-  rw [F32.number?, weight]
-  simp [F32.signed]
+  exact infinite_weight accurate sum
+
+/-- `-∞ * scale - m` in one instruction gives the weight 0 as well. -/
+theorem hidden_fused (accurate : Approximate (device target)) {raw top : Id} {lane : Fin 64} {x : ℚ}
+    (low : F32.decode (G.value env raw lane) = .inf true)
+    (less : F32.number? (F32.negate target (G.value env top lane)) = some x) {difference : Term}
+    (member : difference ∈ [.app3 (.lanes (.ffma target)) (.ref raw) scaleTerm (.app1 (.lanes (.neg target)) (.ref top)),
+      .app3 (.lanes (.ffma target)) scaleTerm (.ref raw) (.app1 (.lanes (.neg target)) (.ref top))]) :
+    F32.number? ((device target).exp2 (F32.mul target log2e (difference.eval env (G.value env) lane))) = some 0 := by
+  obtain ⟨_, _, finite, -⟩ := decode_of_number less
+  have scale : F32.decode (BitVec.ofNat 32 0x3db504f3) = .finite false (11863283 / 134217728) := by
+    simp [F32.decode]; norm_num
+  have sum : F32.decode (difference.eval env (G.value env) lane) = .inf true := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl <;>
+      simp only [scaleTerm, Term.eval, Op.eval, LaneOp.eval, List.map_cons, List.map_nil] <;>
+      rw [F32.fma_expected, low, scale, finite] <;>
+      norm_num [F32.fmaExpected, F32.fmaExpected.infPlus]
+  exact infinite_weight accurate sum
 
 /-- The error of `e ^ d` for a number `d` close to `z`. -/
 theorem power_near (accurate : Approximate (device target)) {word : Word} {d : ℚ} {z e : ℝ}
@@ -199,35 +222,35 @@ theorem weight_value (accurate : Approximate (device target)) {a : ℕ}
         norm_num [scoreError] at near
         rw [abs_le] at *
         constructor <;> linarith [near.1, near.2, rounded.1, rounded.2]
-      · cases kind : block.score a with
-        | seen raw =>
-          rw [kind] at member scored
-          simp only [Bool.and_eq_true] at scored
-          obtain ⟨r, number, near⟩ := row.raw a ha raw (by rw [kind]; rfl) lane here sees
-          rw [← x_eq] at near
-          have sum : |r * (11863283 / 134217728) + -m| ≤ 820 := by
-            have : |((r * (11863283 / 134217728) + -m : ℚ) : ℝ)| ≤ 820 := by
-              push_cast at near ⊢
-              rw [abs_le] at *
-              constructor <;> linarith [near.1, near.2, mSize.1, mSize.2, xSize.1, xSize.2]
-            exact_mod_cast this
-          have fused : ∃ d : ℚ, F32.number? (difference.eval env (G.value env) lane) = some d ∧
-              |d - (r * (11863283 / 134217728) + -m)| ≤ unit32 * |r * (11863283 / 134217728) + -m| + eta32 := by
-            simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-            rcases member with rfl | rfl
-            · exact (operation_error_expected target _ _ _ _ _ _ number scale_number less).2.2
-                (noOverflow_of_real (sum.trans (by norm_num)))
-            · have := (operation_error_expected target _ _ _ _ _ _ scale_number number less).2.2
-                (noOverflow_of_real (by rw [mul_comm]; exact sum.trans (by norm_num)))
-              rwa [mul_comm] at this
-          obtain ⟨d, found, rounded⟩ := fused
-          refine ⟨d, found, ?_⟩
-          have rounded := rounding_small rounded (sum.trans (by norm_num))
-          push_cast at rounded near
-          rw [abs_le] at *
-          constructor <;> linarith [near.1, near.2, rounded.1, rounded.2]
-        | gated => rw [kind] at member; cases member
-        | hidden => rw [kind] at member; cases member
+      · obtain ⟨raw, kind, member⟩ : ∃ raw, (block.score a).raw? = some raw ∧
+            difference ∈ [.app3 (.lanes (.ffma target)) (.ref raw) scaleTerm (.app1 (.lanes (.neg target)) (.ref block.top)),
+              .app3 (.lanes (.ffma target)) scaleTerm (.ref raw) (.app1 (.lanes (.neg target)) (.ref block.top))] := by
+          cases kind : block.score a with
+          | seen raw | started raw => rw [kind] at member; exact ⟨raw, rfl, member⟩
+          | gated | hidden => rw [kind] at member; cases member
+        obtain ⟨r, number, near⟩ := row.raw a ha raw kind lane here sees
+        rw [← x_eq] at near
+        have sum : |r * (11863283 / 134217728) + -m| ≤ 820 := by
+          have : |((r * (11863283 / 134217728) + -m : ℚ) : ℝ)| ≤ 820 := by
+            push_cast at near ⊢
+            rw [abs_le] at *
+            constructor <;> linarith [near.1, near.2, mSize.1, mSize.2, xSize.1, xSize.2]
+          exact_mod_cast this
+        have fused : ∃ d : ℚ, F32.number? (difference.eval env (G.value env) lane) = some d ∧
+            |d - (r * (11863283 / 134217728) + -m)| ≤ unit32 * |r * (11863283 / 134217728) + -m| + eta32 := by
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+          rcases member with rfl | rfl
+          · exact (operation_error_expected target _ _ _ _ _ _ number scale_number less).2.2
+              (noOverflow_of_real (sum.trans (by norm_num)))
+          · have := (operation_error_expected target _ _ _ _ _ _ scale_number number less).2.2
+              (noOverflow_of_real (by rw [mul_comm]; exact sum.trans (by norm_num)))
+            rwa [mul_comm] at this
+        obtain ⟨d, found, rounded⟩ := fused
+        refine ⟨d, found, ?_⟩
+        have rounded := rounding_small rounded (sum.trans (by norm_num))
+        push_cast at rounded near
+        rw [abs_le] at *
+        constructor <;> linarith [near.1, near.2, rounded.1, rounded.2]
     obtain ⟨d, found, near⟩ := there
     obtain ⟨p, number, error⟩ := power_near accurate found near le_rfl (by
         norm_num [scoreError] at below
@@ -238,22 +261,18 @@ theorem weight_value (accurate : Approximate (device target)) {a : ℕ}
     exact mul_le_mul_of_nonneg_right (by norm_num) (Real.exp_pos _).le
   · rename_i unseen
     rw [ite_eq_right unseen]
-    have : difference = .app2 (.lanes (.fadd target)) (.ref (nth block.entries a))
-        (.app1 (.lanes (.neg target)) (.ref block.top)) := by
-      rcases List.mem_cons.mp member with rfl | member
-      · rfl
-      · exfalso
-        cases kind : block.score a with
-        | seen raw =>
-          rw [kind] at scored
-          simp only [Bool.and_eq_true] at scored
-          have := row.full a ha raw kind
-          unfold keyOf at this unseen
-          omega
-        | gated => rw [kind] at member; cases member
-        | hidden => rw [kind] at member; cases member
-    subst this
-    exact ⟨0, hidden_weight accurate entry less, by simp⟩
+    rcases List.mem_cons.mp member with rfl | member
+    · exact ⟨0, hidden_weight accurate entry less, by simp⟩
+    · cases kind : block.score a with
+      | seen raw =>
+        exfalso
+        have := row.full a ha raw kind
+        unfold keyOf at this unseen
+        omega
+      | started raw =>
+        rw [kind] at member
+        exact ⟨0, hidden_fused accurate (row.closed a ha raw kind lane here unseen) less member, by simp⟩
+      | gated | hidden => rw [kind] at member; cases member
 
 /-! ### The sum of the weights -/
 
