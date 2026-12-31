@@ -1,0 +1,150 @@
+"""Check the decoder on one instance of every instruction form in the captured kernels.
+
+`decode_isa_forms.txt` comes from `decode_isa.py --forms` on the gfx950 and gfx942 captures. Every
+single-bit change must be rejected or decode to another instruction, so no bit is ignored. On gfx942,
+which the installed LLVM knows, an accepted change must also agree with its disassembly.
+"""
+
+import os
+import pathlib
+import re
+import shutil
+import subprocess
+import unittest
+
+import decode_isa
+
+FORMS = pathlib.Path(__file__).with_name("decode_isa_forms.txt")
+LLVM_MC = pathlib.Path(os.environ.get("ROCM_PATH", "/opt/rocm")) / "llvm/bin/llvm-mc"
+NOP = 0xBF800000
+
+
+def read_forms():
+    rows = []
+    for line in FORMS.read_text().splitlines():
+        code, _, text = line.partition(" | ")
+        target, *words = code.split()
+        rows.append((target, [int(word, 16) for word in words], text))
+    return rows
+
+
+def disassemble_gfx942(codes):
+    """Text by code bytes, for the codes LLVM decodes to one instruction of the same encoding."""
+
+    def octets(words):
+        return tuple(word >> 8 * k & 255 for word in words for k in range(4))
+
+    lines = "\n".join(
+        " ".join(f"{octet:#04x}" for octet in octets(words)) for words in codes
+    )
+    output = subprocess.run(
+        [LLVM_MC, "-triple=amdgcn-amd-amdhsa", "-mcpu=gfx942", "--disassemble", "--show-encoding"],
+        input=lines, capture_output=True, text=True, check=False,
+    ).stdout  # fmt: skip
+    texts = {}
+    for line in output.splitlines():
+        if match := re.match(r"\s*(.*?)\s*[;/]+ encoding: \[(.*)\]", line):
+            texts[tuple(int(octet, 16) for octet in match[2].split(","))] = match[1]
+    return {
+        tuple(words): texts[octets(words)] for words in codes if octets(words) in texts
+    }
+
+
+@unittest.skipUnless(shutil.which("lake"), "needs Lean")
+class DecodeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        subprocess.run(
+            ["lake", "build", "AMDGPU.Frontend.Decode", "AMDGPU.Semantics.WaitStates"],
+            cwd=decode_isa.ROOT / "lean", check=True, capture_output=True,
+        )  # fmt: skip
+        cls.forms = read_forms()
+
+    def expect(self, target, words, text, line):
+        wanted = f"{len(words)} {decode_isa.expected(text, target)}"
+        self.assertEqual(decode_isa.normal(line), decode_isa.normal(wanted), text)
+
+    def test_captured_forms(self):
+        lines = decode_isa.decode_cases(
+            [(target, words) for target, words, _ in self.forms]
+        )
+        for (target, words, text), line in zip(self.forms, lines, strict=True):
+            with self.subTest(target=target, text=text):
+                self.expect(target, words, text, line)
+
+    def test_no_bit_is_ignored(self):
+        originals = decode_isa.decode_cases(
+            [(target, words) for target, words, _ in self.forms]
+        )
+        cases, sources = [], []
+        for row, (target, words, _) in enumerate(self.forms):
+            for bit in range(32 * len(words)):
+                changed = list(words)
+                changed[bit // 32] ^= 1 << bit % 32
+                cases.append((target, changed))
+                sources.append((row, bit))
+        lines = decode_isa.decode_cases(cases)
+        self.assertEqual(len(lines), len(cases))
+        for (row, bit), line in zip(sources, lines, strict=True):
+            self.assertNotEqual(line, originals[row], f"bit {bit} of {self.forms[row]}")
+        if not LLVM_MC.exists():
+            self.skipTest("needs llvm-mc for the comparison with LLVM")
+        accepted = [
+            (words, line)
+            for (target, words), line in zip(cases, lines, strict=True)
+            if target == "gfx942" and not line.startswith("error") and "; " not in line
+        ]
+        texts = disassemble_gfx942([words for words, _ in accepted])
+        # LLVM prints a literal that has an inline form with that shorter encoding, and "none" for the
+        # waits that wait for nothing.
+        missing = [words for words, _ in accepted if tuple(words) not in texts]
+        self.assertLess(len(missing), 5, missing)
+        for words, line in accepted:
+            text = texts.get(tuple(words))
+            if text and "expcnt(7)" not in text:
+                with self.subTest(text=text):
+                    self.expect("gfx942", words, text, line)
+
+    def test_only_gfx950(self):
+        names = ("v_bitop3_b32", "v_cvt_pk_bf16_f32", "v_permlane32_swap_b32",
+                 "v_mfma_f32_32x32x16_bf16", "ds_read_b64_tr_b16")  # fmt: skip
+        for name in names:
+            words = next(
+                words for _, words, text in self.forms if text.startswith(name)
+            )
+            with self.subTest(name=name):
+                [line] = decode_isa.decode_cases([("gfx942", [NOP, NOP, *words])])
+                self.assertIn("error: word 2:", line)
+                self.assertIn("does not exist on gfx942", line)
+
+    def test_rejections(self):
+        cases = {
+            "truncated instruction": [0xD1E00042],
+            "SOPP opcode 127": [0xBFFF0000],
+            "s_waitcnt with reserved bits": [0xBF8CC0FF],
+            "s_waitcnt with an export count": [0xBF8CC06F],
+            "s_nop 16": [0xBF800010],
+            "MUBUF flags": [0xE0502000, 0x80000000],
+            "MUBUF reserved bits": [0xE0501000, 0x80200000],
+            "SMEM flags": [0xC0030000, 0],
+            "DS on GDS": [0xD86D0000, 0],
+            "data operands of a DS load": [0xD86C0000, 0x00000100],
+            "DS opcode 7": [0xD80E0000, 0],
+            "DPP bound control": [0x7E0802FA, 0xFF012802],
+            "DPP bank or row mask": [0x7E0802FA, 0x7F092802],
+            "SDWA": [0x2607D8F9, 0x0605051E],
+            "VOP3 modifiers": [0xD1FF8000, 0],
+            "MFMA broadcast controls": [0xD3E00100, 0x00000000],
+            "encoding of": [0xC4000000, 0],
+        }  # fmt: skip
+        lines = decode_isa.decode_cases(
+            [("gfx950", [NOP, NOP, *words]) for words in cases.values()]
+        )
+        for message, line in zip(cases, lines, strict=True):
+            with self.subTest(message=message):
+                self.assertRegex(line, "^error: word 2: ")
+                self.assertIn(message, line)
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,9 +1,13 @@
-import AMDGPU.Semantics.Float32
+import AMDGPU.Semantics.Matrix
 
 /-!
 Decoded instructions of the CDNA wave64 targets. Scalar registers use the operand numbering of
 the ISA, so `VCC` is 106 and 107 and `EXEC` is 126 and 127. Encoded modifiers that an instruction
 here does not carry are rejected by the decoder.
+
+Vector registers 0 to 255 are the VGPRs and 256 to 511 the accumulator registers, which the
+instructions modeled here treat alike. From 512 on they stand for the dwords of scratch memory at
+constant offsets. That memory is private to a lane, so it behaves like registers.
 -/
 
 namespace AMDGPU
@@ -13,6 +17,8 @@ abbrev VReg := Nat
 
 def vccReg : SReg := 106
 def execReg : SReg := 126
+def accReg : VReg := 256
+def scratchReg : VReg := 512
 
 inductive SSrc where
   | reg (index : SReg)
@@ -30,16 +36,55 @@ inductive VSrc where
   | scalar (source : SSrc)
   deriving DecidableEq, Repr
 
-inductive SOp2 | addI32 | mulI32 | andB32 | lshlB32 | lshrB32
+/-- A floating-point operand, negated where `negative` is set. -/
+structure FSrc where
+  source : VSrc
+  negative : Bool := false
+  deriving DecidableEq, Repr
+
+/-- The operands of both halves of a packed 32-bit operation, after `OP_SEL` and `NEG`. -/
+structure PkSrc where
+  low : FSrc
+  high : FSrc
+  deriving DecidableEq, Repr
+
+inductive Cond | scc0 | scc1 | vccz | vccnz | execz | execnz
+  deriving DecidableEq, Repr
+
+inductive SOp2 | addI32 | subI32 | mulI32 | andB32 | lshlB32 | lshrB32 | ashrI32
+  deriving DecidableEq, Repr
+
+inductive SOp64 | or | andn2
+  deriving DecidableEq, Repr
+
+inductive SCmp | lgU32 | gtI32 | geI32 | ltI32 | bitcmp0
   deriving DecidableEq, Repr
 
 inductive VOp1 | mov | bfrev
   deriving DecidableEq, Repr
 
-inductive VOp2 | and | or | lshlrev | lshrrev | addU32 | mulLoU32
+/-- `andWord1` is `V_AND_B32` with SDWA selecting the upper half of the first operand. -/
+inductive VOp2
+  | and | or | xor | lshlrev | lshrrev | addU32 | mulLoU32 | mulU24 | andWord1 | cvtPkBf16
   deriving DecidableEq, Repr
 
-inductive VOp3 | addLshl | add3
+inductive VOp3
+  | addLshl | add3 | xad | lshlAdd | lshlOr | andOr | or3 | bfeI32 | perm
+  | bitop3 (table : BitVec 8)
+  deriving DecidableEq, Repr
+
+/-- `ldexp` takes an integer second operand. -/
+inductive FOp2 | add | mul | max | ldexp
+  deriving DecidableEq, Repr
+
+inductive FOp3 | fma | max3
+  deriving DecidableEq, Repr
+
+inductive VCmp | eqU32 | eqF32 | gtF32 | neqF32 | ordF32
+  deriving DecidableEq, Repr
+
+/-- Approximate operations ("trans" operations in table 12). -/
+inductive ApproxOp | exp | log | rcp
   deriving DecidableEq, Repr
 
 inductive PkOp2 | add | mul
@@ -83,6 +128,43 @@ inductive Instr where
   | bufferStore (src addr : VReg) (resource : SReg) (offset : Nat)
   | dsWrite64 (addr data : VReg) (offset : Nat)
   | dsRead32 (dst addr : VReg) (offset : Nat)
+  | cbranch (cond : Cond) (offset : Int)
+  /-- Wait until the LDS and scalar-memory counter is at most `count`, which is positive. -/
+  | waitLgkm (count : Nat)
+  | sop64 (op : SOp64) (dst : SReg) (a b : SSrc64)
+  | scselect32 (dst : SReg) (a b : SSrc)
+  | scmp (op : SCmp) (a b : SSrc)
+  /-- Lane moves ignore `EXEC`. -/
+  | readlane (dst : SReg) (src : VReg) (lane : SSrc)
+  | writelane (dst : VReg) (src lane : SSrc)
+  | fop2 (op : FOp2) (dst : VReg) (a b : FSrc)
+  | fop3 (op : FOp3) (dst : VReg) (a b c : FSrc)
+  /-- `V_ADD_F32` with the first operand fetched from another lane. -/
+  | addDpp (dst a b : VReg) (select : Dpp)
+  | vcmp (op : VCmp) (dst : SReg) (a b : VSrc)
+  | approx (target : Target) (op : ApproxOp) (dst : VReg) (a : VSrc)
+  | divScale (target : Target) (dst : VReg) (mask : SReg) (value denominator numerator : VSrc)
+  | divFmas (target : Target) (dst : VReg) (a b c : VSrc)
+  | divFixup (target : Target) (dst : VReg) (value denominator numerator : VSrc)
+  /-- `c` is the first register of a pair. `carry` receives the carry-out. -/
+  | madU64 (dst : VReg) (carry : SReg) (a b : VSrc) (c : VReg)
+  | pkSel2 (op : PkOp2) (dst : VReg) (a b : PkSrc)
+  | pkSelFma (dst : VReg) (a b c : PkSrc)
+  | pkMov (dst : VReg) (low high : VSrc)
+  | permlane32Swap (a b : VReg)
+  /-- `D = A * B + C`. Without a register, `C` is a constant. -/
+  | mfma (target : Target) (shape : MfmaShape) (dst a b : VReg) (c : VReg ⊕ Word)
+  | bufferStores (count : Nat) (src addr : VReg) (resource : SReg) (offset : Nat)
+  /-- LDS words at `offsets` from the address, each part aligned to `align` bytes. -/
+  | dsRead (align : Nat) (dst addr : VReg) (offsets : List Nat)
+  | dsWrite (align : Nat) (addr : VReg) (words : List (VReg × Nat))
+  /-- Store the lower or upper half of a register. -/
+  | dsWrite16 (addr data : VReg) (upper : Bool) (offset : Nat)
+  | dsReadTr16 (target : Target) (dst addr : VReg) (offset : Nat)
+  | dsBpermute (dst addr src : VReg) (offset : Nat)
+  /-- `slot` counts dwords of scratch memory. -/
+  | scratchLoad (count : Nat) (dst : VReg) (slot : Nat)
+  | scratchStore (count : Nat) (src : VReg) (slot : Nat)
   deriving DecidableEq, Repr
 
 namespace Instr
@@ -103,43 +185,112 @@ def ssrc64Regs : SSrc64 → List SReg
   | .reg low => [low, low + 1]
   | .lit _ => []
 
-/-- Vector registers an instruction reads or writes. -/
-def vregs : Instr → List VReg
-  | .readfirstlane _ src => [src]
-  | .vop1 _ dst a => dst :: srcRegs a
-  | .vop2 _ dst a b => dst :: (srcRegs a ++ srcRegs b)
-  | .vop3 _ dst a b c => dst :: (srcRegs a ++ srcRegs b ++ srcRegs c)
-  | .vcmpGtI32 _ a b => srcRegs a ++ srcRegs b
-  | .vcndmask dst a b _ => dst :: (srcRegs a ++ srcRegs b)
-  | .movDpp dst src _ => [dst, src]
-  | .pk2 _ dst a b => [dst, dst + 1, a, a + 1, b, b + 1]
-  | .pkFma dst a b c => [dst, dst + 1, a, a + 1, b, b + 1, c, c + 1]
-  | .bufferLoad count dst addr _ _ => addr :: (List.range count).map (dst + ·)
-  | .bufferStore src addr _ _ => [src, addr]
-  | .dsWrite64 addr data _ => [addr, data, data + 1]
-  | .dsRead32 dst addr _ => [dst, addr]
+def pkRegs (operand : PkSrc) : List VReg := srcRegs operand.low.source ++ srcRegs operand.high.source
+def pkScalarRegs (operand : PkSrc) : List SReg :=
+  scalarRegs operand.low.source ++ scalarRegs operand.high.source
+
+/-- `count` registers from `first`. -/
+def block (first count : Nat) : List Nat := (List.range count).map (first + ·)
+
+def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg
+  | .inl first => block first shape.outputRegs
+  | .inr _ => []
+
+/-- Vector registers an instruction writes. -/
+@[simp] def vwrites : Instr → List VReg
+  | .vop1 _ dst _ | .vop2 _ dst _ _ | .vop3 _ dst _ _ _ | .vcndmask dst _ _ _ | .movDpp dst _ _
+  | .writelane dst _ _ | .fop2 _ dst _ _ | .fop3 _ dst _ _ _ | .addDpp dst _ _ _
+  | .approx _ _ dst _ | .divScale _ dst _ _ _ _ | .divFmas _ dst _ _ _ | .divFixup _ dst _ _ _
+  | .dsRead32 dst _ _ | .dsBpermute dst _ _ _ => [dst]
+  | .pk2 _ dst _ _ | .pkFma dst _ _ _ | .madU64 dst _ _ _ _ | .pkSel2 _ dst _ _
+  | .pkSelFma dst _ _ _ | .pkMov dst _ _ | .dsReadTr16 _ dst _ _ => [dst, dst + 1]
+  | .permlane32Swap a b => [a, b]
+  | .mfma _ shape dst _ _ _ => block dst shape.outputRegs
+  | .bufferLoad count dst _ _ _ | .scratchLoad count dst _ => block dst count
+  | .dsRead _ dst _ offsets => block dst offsets.length
+  | .scratchStore count _ slot => block (scratchReg + slot) count
   | _ => []
 
+/-- Vector registers an instruction reads. -/
+@[simp] def vreads : Instr → List VReg
+  | .readfirstlane _ src | .readlane _ src _ => [src]
+  | .vop1 _ _ a | .approx _ _ _ a => srcRegs a
+  | .vop2 _ _ a b | .vcmpGtI32 _ a b | .vcndmask _ a b _ | .vcmp _ _ a b | .pkMov _ a b =>
+    srcRegs a ++ srcRegs b
+  | .vop3 _ _ a b c | .divScale _ _ _ a b c | .divFmas _ _ a b c | .divFixup _ _ a b c =>
+    srcRegs a ++ srcRegs b ++ srcRegs c
+  | .fop2 _ _ a b => srcRegs a.source ++ srcRegs b.source
+  | .fop3 _ _ a b c => srcRegs a.source ++ srcRegs b.source ++ srcRegs c.source
+  | .movDpp _ src _ => [src]
+  | .addDpp _ a b _ | .permlane32Swap a b => [a, b]
+  | .madU64 _ _ a b c => c :: (c + 1) :: (srcRegs a ++ srcRegs b)
+  | .pk2 _ _ a b => [a, a + 1, b, b + 1]
+  | .pkFma _ a b c => [a, a + 1, b, b + 1, c, c + 1]
+  | .pkSel2 _ _ a b => pkRegs a ++ pkRegs b
+  | .pkSelFma _ a b c => pkRegs a ++ pkRegs b ++ pkRegs c
+  | .mfma _ shape _ a b c =>
+    block a shape.inputRegs ++ block b shape.inputRegs ++ addendRegs shape c
+  | .bufferLoad _ _ addr _ _ | .dsRead32 _ addr _ | .dsRead _ _ addr _ | .dsReadTr16 _ _ addr _ =>
+    [addr]
+  | .bufferStore src addr _ _ => [src, addr]
+  | .bufferStores count src addr _ _ => addr :: block src count
+  | .dsWrite64 addr data _ => [addr, data, data + 1]
+  | .dsWrite _ addr words => addr :: words.map Prod.fst
+  | .dsWrite16 addr data _ _ => [addr, data]
+  | .dsBpermute _ addr src _ => [addr, src]
+  | .scratchLoad count _ slot => block (scratchReg + slot) count
+  | .scratchStore count src _ => block src count
+  | _ => []
+
+/-- Scalar registers an instruction writes. -/
+@[simp] def swrites : Instr → List SReg
+  | .smov dst _ | .sop2 _ dst _ _ | .scselect32 dst _ _ | .readfirstlane dst _
+  | .readlane dst _ _ => [dst]
+  | .smov64 dst _ | .sand64 dst _ _ | .sop64 _ dst _ _ | .scselect64 dst _ _ | .vcmpGtI32 dst _ _
+  | .vcmp _ dst _ _ | .divScale _ _ dst _ _ _ | .madU64 _ dst _ _ _ => [dst, dst + 1]
+  | .sload count dst _ _ => block dst count
+  | _ => []
+
+/-- Scalar registers an instruction reads as operands. -/
+@[simp] def soperands : Instr → List SReg
+  | .smov _ src => ssrcRegs src
+  | .smov64 _ src => ssrc64Regs src
+  | .sop2 _ _ a b | .scmpEqU32 a b | .scmp _ a b | .scselect32 _ a b | .writelane _ a b =>
+    ssrcRegs a ++ ssrcRegs b
+  | .sand64 _ a b | .sop64 _ _ a b | .scselect64 _ a b => ssrc64Regs a ++ ssrc64Regs b
+  | .sload _ _ base _ => [base, base + 1]
+  | .readlane _ _ lane => ssrcRegs lane
+  | .vop1 _ _ a | .approx _ _ _ a => scalarRegs a
+  | .vop2 _ _ a b | .vcmpGtI32 _ a b | .vcndmask _ a b _ | .vcmp _ _ a b | .pkMov _ a b
+  | .madU64 _ _ a b _ => scalarRegs a ++ scalarRegs b
+  | .vop3 _ _ a b c | .divScale _ _ _ a b c | .divFmas _ _ a b c | .divFixup _ _ a b c =>
+    scalarRegs a ++ scalarRegs b ++ scalarRegs c
+  | .fop2 _ _ a b => scalarRegs a.source ++ scalarRegs b.source
+  | .fop3 _ _ a b c => scalarRegs a.source ++ scalarRegs b.source ++ scalarRegs c.source
+  | .pkSel2 _ _ a b => pkScalarRegs a ++ pkScalarRegs b
+  | .pkSelFma _ a b c => pkScalarRegs a ++ pkScalarRegs b ++ pkScalarRegs c
+  | .bufferLoad _ _ _ resource _ | .bufferStore _ _ resource _
+  | .bufferStores _ _ _ resource _ => [resource, resource + 1, resource + 2, resource + 3]
+  | _ => []
+
+/-- Scalar registers an instruction reads as lane masks or branch conditions. -/
+@[simp] def smasks : Instr → List SReg
+  | .vcndmask _ _ _ mask => [mask, mask + 1, execReg, execReg + 1]
+  | .divFmas .. => [vccReg, vccReg + 1, execReg, execReg + 1]
+  | .cbranch cond _ => match cond with
+    | .scc0 | .scc1 => []
+    | .vccz | .vccnz => [vccReg, vccReg + 1]
+    | .execz | .execnz => [execReg, execReg + 1]
+  | .nop _ | .branch _ | .endpgm | .barrier | .waitcnt .. | .waitLgkm _ | .smov .. | .smov64 ..
+  | .sop2 .. | .sand64 .. | .sop64 .. | .scselect64 .. | .scselect32 .. | .scmpEqU32 .. | .scmp ..
+  | .sload .. | .readlane .. | .writelane .. | .mfma .. => []
+  | _ => [execReg, execReg + 1]
+
+/-- Vector registers an instruction reads or writes. -/
+def vregs (instr : Instr) : List VReg := instr.vwrites ++ instr.vreads
+
 /-- Scalar registers an instruction reads or writes, including `EXEC` of vector instructions. -/
-def sregs : Instr → List SReg
-  | .smov dst src => dst :: ssrcRegs src
-  | .smov64 dst src => dst :: (dst + 1) :: ssrc64Regs src
-  | .sop2 _ dst a b => dst :: (ssrcRegs a ++ ssrcRegs b)
-  | .sand64 dst a b | .scselect64 dst a b => dst :: (dst + 1) :: (ssrc64Regs a ++ ssrc64Regs b)
-  | .scmpEqU32 a b => ssrcRegs a ++ ssrcRegs b
-  | .sload count dst base _ => base :: (base + 1) :: (List.range count).map (dst + ·)
-  | .readfirstlane dst _ => [dst, execReg, execReg + 1]
-  | .vop1 _ _ a => execReg :: (execReg + 1) :: scalarRegs a
-  | .vop2 _ _ a b => execReg :: (execReg + 1) :: (scalarRegs a ++ scalarRegs b)
-  | .vop3 _ _ a b c => execReg :: (execReg + 1) :: (scalarRegs a ++ scalarRegs b ++ scalarRegs c)
-  | .vcmpGtI32 dst a b =>
-    dst :: (dst + 1) :: execReg :: (execReg + 1) :: (scalarRegs a ++ scalarRegs b)
-  | .vcndmask _ a b mask =>
-    mask :: (mask + 1) :: execReg :: (execReg + 1) :: (scalarRegs a ++ scalarRegs b)
-  | .movDpp .. | .pk2 .. | .pkFma .. | .dsWrite64 .. | .dsRead32 .. => [execReg, execReg + 1]
-  | .bufferLoad _ _ _ resource _ | .bufferStore _ _ resource _ =>
-    [resource, resource + 1, resource + 2, resource + 3, execReg, execReg + 1]
-  | .nop _ | .branch _ | .endpgm | .barrier | .waitcnt .. => []
+def sregs (instr : Instr) : List SReg := instr.swrites ++ (instr.soperands ++ instr.smasks)
 
 end Instr
 

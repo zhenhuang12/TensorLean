@@ -116,73 +116,109 @@ theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
     intro i h
     simp only [Regs.buffer?, h i (by simp), h (i + 1) (by simp), h (i + 2) (by simp),
       h (i + 3) (by simp)]
-  cases instr <;> simp only [Instr.effect]
-  case smov dst src => rw [ssrc src fun i hi => hs i (by simp [sregs, hi])]
-  case smov64 dst src => rw [ssrc64 src fun i hi => hs i (by simp [sregs, hi])]
-  case sop2 op dst x y =>
-    rw [ssrc x fun i hi => hs i (by simp [sregs, hi]), ssrc y fun i hi => hs i (by simp [sregs, hi]), hc]
-  case sand64 dst x y =>
-    rw [ssrc64 x fun i hi => hs i (by simp [sregs, hi]), ssrc64 y fun i hi => hs i (by simp [sregs, hi])]
-  case scselect64 dst x y =>
-    rw [ssrc64 x fun i hi => hs i (by simp [sregs, hi]),
-      ssrc64 y fun i hi => hs i (by simp [sregs, hi]), hc]
-  case scmpEqU32 x y =>
-    rw [ssrc x fun i hi => hs i (by simp [sregs, hi]), ssrc y fun i hi => hs i (by simp [sregs, hi])]
-  case sload count dst base offset =>
-    simp only [Regs.pair, hs base (by simp [sregs]), hs (base + 1) (by simp [sregs])]
-  all_goals
-    have e : a.exec = b.exec := exec fun i hi => hs i (by simp [sregs] at hi ⊢; tauto)
-  case readfirstlane dst src => simp only [e, hv src (by simp [vregs])]
-  case vop1 op dst x =>
-    simp only [e, vsrc x _ (fun i hi => hv i (by simp [vregs, hi])) fun i hi => hs i (by simp [sregs, hi])]
-  case vop2 op dst x y =>
-    simp only [e, vsrc x _ (fun i hi => hv i (by simp [vregs, hi])) fun i hi => hs i (by simp [sregs, hi]),
-      vsrc y _ (fun i hi => hv i (by simp [vregs, hi])) fun i hi => hs i (by simp [sregs, hi])]
-  case vop3 op dst x y z =>
-    simp only [e, vsrc x _ (fun i hi => hv i (by simp [vregs, hi])) fun i hi => hs i (by simp [sregs, hi]),
-      vsrc y _ (fun i hi => hv i (by simp [vregs, hi])) fun i hi => hs i (by simp [sregs, hi]),
-      vsrc z _ (fun i hi => hv i (by simp [vregs, hi])) fun i hi => hs i (by simp [sregs, hi])]
-  case vcmpGtI32 dst x y =>
-    simp only [e, vsrc x _ (fun i hi => hv i (by simp [vregs, hi])) fun i hi => hs i (by simp [sregs, hi]),
-      vsrc y _ (fun i hi => hv i (by simp [vregs, hi])) fun i hi => hs i (by simp [sregs, hi])]
+  have fsrc : ∀ (f : FSrc) (lane : Fin 64), (∀ i ∈ srcRegs f.source, a.vgpr i = b.vgpr i) →
+      (∀ i ∈ scalarRegs f.source, a.sgpr i = b.sgpr i) → a.fsrc lane f = b.fsrc lane f := by
+    intro f lane h h'
+    simp only [Regs.fsrc, vsrc f.source lane h h']
+  have block : ∀ first count, (∀ i ∈ Instr.block first count, a.vgpr i = b.vgpr i) →
+      a.block first count = b.block first count := by
+    intro first count h
+    funext index
+    simp only [Regs.block]
+    split
+    · exact h _ (List.mem_map.mpr ⟨index, List.mem_range.mpr ‹_›, rfl⟩)
+    · rfl
+  have vw : ∀ i ∈ instr.vreads, a.vgpr i = b.vgpr i :=
+    fun i hi => hv i (List.mem_append_right _ hi)
+  have so : ∀ i ∈ instr.soperands, a.sgpr i = b.sgpr i :=
+    fun i hi => hs i (List.mem_append_right _ (List.mem_append_left _ hi))
+  have sm : ∀ i ∈ instr.smasks, a.sgpr i = b.sgpr i :=
+    fun i hi => hs i (List.mem_append_right _ (List.mem_append_right _ hi))
+  clear hs hv
+  have full : (∀ i ∈ [execReg, execReg + 1], a.sgpr i = b.sgpr i) → a.full = b.full := by
+    intro h
+    simp only [Regs.full, Regs.pair, h execReg (by simp), h (execReg + 1) (by simp)]
+  cases instr
+  case cbranch cond offset =>
+    have : cond.eval a = cond.eval b := by
+      cases cond <;> simp_all [Cond.eval, Regs.pair]
+    simp only [Instr.effect, this]
+  case mfma target shape dst x y c =>
+    simp only [vreads, List.mem_append] at vw
+    simp only [Instr.effect, block x _ fun i hi => vw i (.inl (.inl hi)),
+      block y _ fun i hi => vw i (.inl (.inr hi))]
+    cases c with
+    | inl first => simp only [block first _ fun i hi => vw i (.inr hi)]
+    | inr => rfl
+  case bufferStores count src addr resource offset =>
+    simp only [vreads, List.mem_cons] at vw
+    simp only [Instr.effect, vw addr (.inl rfl), block src count fun i hi => vw i (.inr hi),
+      buffer resource so, exec sm]
+  case scratchLoad count dst slot => simp only [Instr.effect, block _ _ vw, exec sm]
+  case scratchStore count src slot => simp only [Instr.effect, block _ _ vw, exec sm]
+  case dsWrite align addr words =>
+    simp only [vreads, List.mem_cons] at vw
+    have data : ∀ lane : Fin 64, (words.map fun word =>
+        ((b.vgpr addr)[lane].toNat + word.2, (a.vgpr word.1)[lane])) =
+        words.map fun word => ((b.vgpr addr)[lane].toNat + word.2, (b.vgpr word.1)[lane]) :=
+      fun lane => List.map_congr_left fun word member => by
+        rw [vw word.1 (.inr (List.mem_map.mpr ⟨word, member, rfl⟩))]
+    simp only [Instr.effect, vw addr (.inl rfl), exec sm, data]
   case vcndmask dst x y mask =>
-    have p : a.pair mask = b.pair mask := by
-      simp only [Regs.pair, hs mask (by simp [sregs]), hs (mask + 1) (by simp [sregs])]
-    simp only [e, p, vsrc x _ (fun i hi => hv i (by simp [vregs, hi])) fun i hi => hs i (by simp [sregs, hi]),
-      vsrc y _ (fun i hi => hv i (by simp [vregs, hi])) fun i hi => hs i (by simp [sregs, hi])]
-  case movDpp dst src select => simp only [e, hv src (by simp [vregs])]
-  case pk2 op dst x y =>
-    simp only [e, hv x (by simp [vregs]), hv (x + 1) (by simp [vregs]), hv y (by simp [vregs]),
-      hv (y + 1) (by simp [vregs])]
-  case pkFma dst x y z =>
-    simp only [e, hv x (by simp [vregs]), hv (x + 1) (by simp [vregs]), hv y (by simp [vregs]),
-      hv (y + 1) (by simp [vregs]), hv z (by simp [vregs]), hv (z + 1) (by simp [vregs])]
-  case bufferLoad count dst addr resource offset =>
-    simp only [e, hv addr (by simp [vregs]),
-      buffer resource fun i hi => hs i (by simp [sregs] at hi ⊢; tauto)]
-  case bufferStore src addr resource offset =>
-    simp only [e, hv addr (by simp [vregs]), hv src (by simp [vregs]),
-      buffer resource fun i hi => hs i (by simp [sregs] at hi ⊢; tauto)]
-  case dsWrite64 addr data offset =>
-    simp only [e, hv addr (by simp [vregs]), hv data (by simp [vregs]), hv (data + 1) (by simp [vregs])]
-  case dsRead32 dst addr offset => simp only [e, hv addr (by simp [vregs])]
+    have pair : a.pair mask = b.pair mask := by
+      simp only [Regs.pair, sm mask (by simp), sm (mask + 1) (by simp)]
+    simp only [soperands, vreads, List.mem_append] at so vw
+    simp only [Instr.effect, pair, exec fun i hi => sm i (by simp_all),
+      vsrc x _ (fun i hi => vw i (.inl hi)) fun i hi => so i (.inl hi),
+      vsrc y _ (fun i hi => vw i (.inr hi)) fun i hi => so i (.inr hi)]
+  -- `smasks` lists `EXEC` alone, or after another mask.
+  all_goals
+    first
+    | simp only [Instr.effect, exec sm, full sm]
+    | simp only [Instr.effect, Regs.mask, Regs.pair, sm _ List.mem_cons_self,
+        sm _ (List.mem_cons_of_mem _ List.mem_cons_self),
+        exec fun i hi => sm i (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ hi))]
+    | simp only [Instr.effect]
+  all_goals
+    try simp (disch := first
+      | (intro i hi; exact so i (by simp [hi, pkScalarRegs]))
+      | (intro i hi; exact vw i (by simp [hi, pkRegs]))
+      | exact so
+      | simp) only [ssrc, ssrc64, vsrc, fsrc, buffer, hc]
+  -- The remaining operands are plain registers.
+  all_goals
+    simp only [vreads, soperands, List.mem_cons, List.mem_append, List.not_mem_nil, or_false,
+      forall_eq_or_imp, forall_eq] at vw so
+    simp only [vw, so, Regs.pair]
 
 theorem Instr.effect_regs_within {instr : Instr} {r : Regs} {next pc : Nat} {writes}
     (h : instr.effect r next = .regs writes pc) : ∀ write ∈ writes, write.Within instr := by
-  cases instr <;> simp only [Instr.effect, writeS64] at h <;>
+  cases instr
+  all_goals
+    simp only [Instr.effect, writeS64] at h
+    try split at h
+  all_goals
     first
-    | (cases h; simp [RegWrite.Within, sregs, vregs])
-    | (split at h <;> cases h)
-    | cases h
+    | simp only [reduceCtorEq] at h
+    | (simp only [Effect.regs.injEq] at h
+       obtain ⟨h, _⟩ := h
+       subst h
+       simp +contextual [RegWrite.Within, sregs, vregs, block])
 
 theorem Instr.effect_memory_within {instr : Instr} {r : Regs} {next : Nat} {queue op}
     (h : instr.effect r next = .memory queue op) :
     (∀ i ∈ op.vregs, i ∈ instr.vregs) ∧ ∀ i ∈ op.sregs, i ∈ instr.sregs := by
-  cases instr <;> simp only [Instr.effect] at h <;>
+  cases instr
+  all_goals
+    simp only [Instr.effect] at h
+    try split at h
+  all_goals
     first
-    | (cases h; simp +contextual [Pending.vregs, Pending.sregs, sregs, vregs])
-    | (split at h <;> cases h; simp +contextual [Pending.vregs, Pending.sregs, sregs, vregs])
-    | cases h
+    | simp only [reduceCtorEq] at h
+    | (simp only [Effect.memory.injEq] at h
+       obtain ⟨_, h⟩ := h
+       subst h
+       simp +contextual [Pending.vregs, Pending.sregs, sregs, vregs, block])
 
 namespace Pending
 
@@ -200,6 +236,14 @@ theorem regWrites_dst {op : Pending} {memory} {write} (h : write ∈ op.regWrite
     simp only [sregs, List.mem_map, List.mem_range]
     exact ⟨k, by omega, rfl⟩
   | vload space dst mask addresses =>
+    obtain ⟨⟨a, k⟩, hk, rfl⟩ := List.mem_map.mp h
+    have := (List.mem_zipIdx hk).2.1
+    simp only [vregs, List.mem_map, List.mem_range]
+    exact ⟨k, by omega, rfl⟩
+  | tload dst addresses source =>
+    simp only [regWrites, List.mem_cons, List.not_mem_nil, or_false] at h
+    rcases h with rfl | rfl <;> simp [vregs]
+  | deliver dst mask values =>
     obtain ⟨⟨a, k⟩, hk, rfl⟩ := List.mem_map.mp h
     have := (List.mem_zipIdx hk).2.1
     simp only [vregs, List.mem_map, List.mem_range]
@@ -256,6 +300,21 @@ theorem regWrites_congr (op : Pending) (memory memory' : Space → Memory)
     rw [show memory entry.1 entry.2 = memory' entry.1 entry.2 from h 0 (by omega)]
   cases op with
   | store => rfl
+  | deliver => rfl
+  | tload dst addresses source =>
+    have same : ∀ upperWord, transposed (memory .lds) addresses source upperWord =
+        transposed (memory' .lds) addresses source upperWord := by
+      intro upperWord
+      have item : ∀ (lane : Fin 64) (index : Fin 4),
+          item (memory .lds) addresses[lane] index = item (memory' .lds) addresses[lane] index := by
+        intro lane index
+        simp only [Pending.item]
+        rw [word (.lds, addresses[lane] + 4 * (index.val / 2)) ?_]
+        simp only [reads, List.mem_flatMap, List.mem_cons, List.not_mem_nil, or_false]
+        refine ⟨lane, List.mem_finRange _, ?_⟩
+        rcases (show index.val / 2 = 0 ∨ index.val / 2 = 1 by omega) with h | h <;> simp [h]
+      simp only [transposed, item]
+    simp only [regWrites, same]
   | sload dst addresses =>
     congr 1
     refine List.map_congr_left fun entry he => ?_

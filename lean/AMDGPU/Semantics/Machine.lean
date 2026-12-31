@@ -66,20 +66,30 @@ structure Machine (Group : Type) (waves : Nat) where
   /-- Earlier values of a global byte that a cache serving a workgroup may still return. -/
   stale : Cache → Group → Nat → BitVec 8 → Prop := fun _ _ _ _ => False
 
-/-- The memory an operation accesses. -/
+/-- The memory an operation accesses. `deliver` accesses none. -/
 def Pending.space : Pending → Space
-  | .sload .. => .global
+  | .sload .. | .deliver .. => .global
   | .vload space .. | .store space _ => space
+  | .tload .. => .lds
 
 def Pending.cache : Pending → Cache
   | .sload .. => .scalar
-  | .vload .. | .store .. => .vector
+  | _ => .vector
 
 def Pending.WritesAt (op : Pending) (space : Space) (byte : Nat) : Prop :=
   ∃ entry ∈ op.stores space, entry.1 ≤ byte ∧ byte < entry.1 + 4
 
 def Pending.ReadsAt (op : Pending) (space : Space) (byte : Nat) : Prop :=
   ∃ entry ∈ op.reads, entry.1 = space ∧ entry.2 ≤ byte ∧ byte < entry.2 + 4
+
+/-- A register of a transposed load when word `k` of a lane is read from `views k lane`. -/
+def Pending.transposedFrom (views : Nat → Fin 64 → Memory) (addresses : Lanes Nat)
+    (source : Fin 64 → Fin 4 → Fin 64 × Fin 4) (upperWord : Bool) : Lanes Word :=
+  Vector.ofFn fun lane =>
+    let half (index : Fin 4) : Half :=
+      item (views ((source lane index).2.val / 2) (source lane index).1)
+        addresses[(source lane index).1] (source lane index).2
+    if upperWord then half 3 ++ half 2 else half 1 ++ half 0
 
 /-- Register writes of a completed load when word `k` of a lane is read from `views k lane`. -/
 def Pending.loaded (views : Nat → Fin 64 → Memory) : Pending → List RegWrite
@@ -89,6 +99,10 @@ def Pending.loaded (views : Nat → Fin 64 → Memory) : Pending → List RegWri
     addresses.zipIdx.map fun entry => .v (dst + entry.2) mask
       (Vector.ofFn fun lane => (entry.1[lane].map (views entry.2 lane).read).getD 0)
   | .store .. => []
+  | .tload dst addresses source =>
+    [.v dst allLanes (transposedFrom views addresses source false),
+      .v (dst + 1) allLanes (transposedFrom views addresses source true)]
+  | .deliver dst mask values => values.zipIdx.map fun entry => .v (dst + entry.2) mask entry.1
 
 /-- What the memory system chooses when an operation completes. -/
 structure Completion where

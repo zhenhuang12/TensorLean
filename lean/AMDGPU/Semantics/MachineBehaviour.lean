@@ -425,48 +425,105 @@ theorem setAll_lane (r : Regs) (writes : List RegWrite) (lane : Fin 64)
         simp [Regs.set, mergeLanes, off]
       · simp [Regs.set, Function.update_of_ne same]
 
+/-- The lanes a register write changes. -/
+def _root_.AMDGPU.RegWrite.Masked (mask : Lanes Bool) : RegWrite → Prop
+  | .v _ lanes _ => lanes = mask
+  | _ => True
+
+theorem regs_masked {instr : Instr} {r : Regs} {next pc : Nat} {writes}
+    (respects : ¬IgnoresExec instr) (effect : instr.effect r next = .regs writes pc) :
+    ∀ write ∈ writes, write.Masked r.exec := by
+  cases instr
+  case writelane | mfma => exact absurd trivial respects
+  all_goals
+    simp only [Instr.effect, writeS64] at effect
+    try split at effect
+  all_goals
+    first
+    | simp only [reduceCtorEq] at effect
+    | (simp only [Effect.regs.injEq] at effect
+       obtain ⟨rfl, _⟩ := effect
+       simp +contextual [RegWrite.Masked])
+
+/-- `EXEC` with every bit set enables every lane. -/
+theorem full_exec {r : Regs} (full : r.full = true) : r.exec = Pending.allLanes := by
+  simp only [Regs.full, beq_iff_eq] at full
+  refine Vector.ext fun lane bound => ?_
+  simp only [Regs.exec, full, Pending.allLanes, Vector.getElem_ofFn, Vector.getElem_replicate,
+    BitVec.getLsbD_allOnes, bound, decide_true]
+
+/-- The lanes an operation returns values for. -/
+def _root_.AMDGPU.Pending.Masked (r : Regs) : Pending → Prop
+  | .vload _ _ mask _ | .deliver _ mask _ => mask = r.exec
+  | .tload .. => r.full = true
+  | _ => True
+
+theorem memory_masked {instr : Instr} {r : Regs} {next : Nat} {queue op}
+    (effect : instr.effect r next = .memory queue op) : op.Masked r := by
+  cases instr
+  all_goals
+    simp only [Instr.effect] at effect
+    try split at effect
+  all_goals
+    first
+    | simp only [reduceCtorEq] at effect
+    | (simp only [Effect.memory.injEq] at effect
+       obtain ⟨-, rfl⟩ := effect
+       first
+       | exact trivial
+       | exact rfl
+       | exact And.left ‹_ ∧ _›)
+
+theorem loaded_masked {r : Regs} {op : Pending} {views} (masked : op.Masked r) :
+    ∀ write ∈ op.loaded views, write.Masked r.exec := by
+  intro write member
+  cases op with
+  | store => simp [Pending.loaded] at member
+  | sload =>
+    obtain ⟨_, -, rfl⟩ := List.mem_map.mp member
+    trivial
+  | vload | deliver =>
+    obtain ⟨_, -, rfl⟩ := List.mem_map.mp member
+    exact masked
+  | tload =>
+    simp only [Pending.loaded, List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl <;> exact (full_exec masked).symm
+
 theorem inactive_lane_expected : InactiveLaneExpected := by
-  intro instr r next lane off
-  refine ⟨fun writes pc effect v => setAll_lane r writes lane ?_ v,
-    fun queue op effect later views v => setAll_lane later _ lane ?_ v⟩
-  · intro dst mask value member
-    have : mask = r.exec := by
-      cases instr <;> simp only [Instr.effect, writeS64] at effect <;>
-        first
-        | (cases effect; simp at member <;> simp_all; done)
-        | (cases effect
-           simp only [List.mem_cons, RegWrite.v.injEq, List.not_mem_nil, or_false] at member
-           rcases member with same | same <;> exact same.2.1)
-        | (split at effect <;> cases effect)
-        | cases effect
-    rw [this, off]
-  · intro dst mask value member
-    have : ∀ space dst mask addresses, op = .vload space dst mask addresses → mask = r.exec := by
-      rintro space dst mask addresses rfl
-      cases instr <;> simp only [Instr.effect] at effect <;>
-        first
-        | (cases effect; rfl)
-        | cases effect
-        | (split at effect <;> cases effect; rfl)
-        | (split at effect <;> cases effect)
-    cases op with
-    | sload | store => simp [Pending.loaded] at member
-    | vload space dst' mask' addresses =>
-      simp only [Pending.loaded, List.mem_map] at member
-      obtain ⟨_, -, same⟩ := member
-      cases same
-      rw [this _ _ _ _ rfl, off]
+  intro instr r next lane respects off
+  have kept : ∀ (later : Regs) writes, (∀ write ∈ writes, RegWrite.Masked r.exec write) →
+      ∀ v, ((later.setAll writes).vgpr v)[lane] = (later.vgpr v)[lane] :=
+    fun later writes masked v => setAll_lane later writes lane
+      (fun dst mask value member => by
+        have same : mask = r.exec := masked _ member
+        rw [same, off]) v
+  exact ⟨fun writes pc effect => kept r writes (regs_masked respects effect),
+    fun queue op effect later views => kept later _ (loaded_masked (memory_masked effect))⟩
 
 theorem exec_zero_expected : ExecZeroExpected := by
   intro instr r next queue op off effect
   have off' : ∀ lane : Fin 64, r.exec[lane.val] = false := off
-  cases instr <;> simp only [Instr.effect] at effect <;>
+  have partial' : r.full = false := by
+    by_contra full
+    have := off' 0
+    rw [full_exec (by simpa using full)] at this
+    simp [Pending.allLanes] at this
+  cases instr
+  case sload => cases effect; exact .inl ⟨_, _, rfl⟩
+  case dsWrite16 =>
+    simp only [Instr.effect, Fin.getElem_fin, off', Bool.false_eq_true, ite_false] at effect
+    have : (List.finRange 64).filterMap (fun _ => (none : Option (Nat × Half))) = [] := by simp
+    rw [this] at effect
+    cases effect
+    exact .inr ⟨rfl, fun space => by cases space <;> rfl⟩
+  all_goals
+    simp only [Instr.effect, partial', Bool.false_eq_true, false_and, ite_false] at effect
+    try split at effect
+  all_goals
     first
-    | (cases effect; exact .inl ⟨_, _, rfl⟩)
-    | (cases effect; refine .inr ⟨?_, fun space => ?_⟩ <;>
-        simp [Pending.reads, Pending.stores, off'])
-    | cases effect
-    | (split at effect <;> cases effect; refine .inr ⟨?_, fun space => ?_⟩ <;>
-        simp [Pending.reads, Pending.stores, off'])
+    | simp only [reduceCtorEq] at effect
+    | (simp only [Effect.memory.injEq] at effect
+       obtain ⟨-, rfl⟩ := effect
+       refine .inr ⟨?_, fun space => ?_⟩ <;> simp [Pending.reads, Pending.stores, off'])
 
 end AMDGPU.Machine

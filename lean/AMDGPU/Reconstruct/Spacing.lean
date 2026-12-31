@@ -5,17 +5,17 @@ import AMDGPU.Reconstruct.SpacingSpec
 
 namespace AMDGPU
 
-theorem Instr.spacedAfter_prefix (first : Instr) (elapsed : Nat) (list rest : List Instr)
-    (spaced : first.spacedAfter elapsed (list ++ rest) = true) :
-    first.spacedAfter elapsed list = true := by
+theorem Instr.spacedAfter_prefix {target : Target} (first : Instr) (elapsed : Nat)
+    (list rest : List Instr) (spaced : spacedAfter target first elapsed (list ++ rest) = true) :
+    spacedAfter target first elapsed list = true := by
   induction list generalizing elapsed with
   | nil => simp [spacedAfter]
   | cons second list ih =>
     simp only [List.cons_append, spacedAfter, Bool.and_eq_true, Bool.or_eq_true] at spaced ⊢
-    exact ⟨spaced.1, spaced.2.imp id (ih _)⟩
+    exact spaced.imp_right fun here => ⟨here.1, ih _ here.2⟩
 
-theorem Instr.wellSpaced_prefix (list rest : List Instr)
-    (spaced : wellSpaced (list ++ rest) = true) : wellSpaced list = true := by
+theorem Instr.wellSpaced_prefix {target : Target} (list rest : List Instr)
+    (spaced : wellSpaced target (list ++ rest) = true) : wellSpaced target list = true := by
   induction list with
   | nil => rfl
   | cons first list ih =>
@@ -66,7 +66,7 @@ theorem issued_expected : IssuedExpected := by
       exact ⟨rest, by simp⟩
 
 theorem spacing_expected : SpacingExpected := by
-  intro Group _ _ waves P program access start path V g i whole lists spaced list m issued
+  intro Group _ _ waves P program access start path V g i whole lists target spaced list m issued
   obtain ⟨rest, rfl⟩ := issued_expected _ _ _ _ _ _ _ V g i whole lists list m issued
   exact Instr.wellSpaced_prefix list rest spaced
 

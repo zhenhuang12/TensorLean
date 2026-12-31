@@ -1,0 +1,103 @@
+import AMDGPU.Frontend.Decode
+import AMDGPU.Semantics.WaitStates
+
+/-! Execute straight-line code of one wave with the modeled effects, for `isa_hardware.py`.
+
+The input file names the target, then alternates `case <words>` and `wave <words>` lines. A wave line
+holds `v40` to `v47` of lane 0, of lane 1 and so on. Each wave prints `v48` to `v63` in the same order.
+Global memory from `region` holds the values the device probe stores there, and LDS holds zeros. Every
+memory operation completes when it is issued. A matrix product adds its products in ascending order, which
+only matters for inputs whose sums round. -/
+
+open AMDGPU
+
+def region : Nat := 0x100000
+
+def fields (text : String) : List String :=
+  ((text.split Char.isWhitespace).toList.map (·.toString)).filter (· ≠ "")
+
+def hexadecimal (word : String) : Nat :=
+  let digit (value : Nat) (character : Char) : Nat :=
+    16 * value + (if character.isDigit then character.toNat - 48 else character.toLower.toNat - 87)
+  word.foldl digit 0
+
+def startRegs (input : Array Word) : Regs where
+  sgpr index := match index with
+    | 44 => BitVec.ofNat 32 region
+    | 46 => 1024
+    | 47 => 0x27000
+    | 126 | 127 => 0xffffffff
+    | _ => 0
+  vgpr index :=
+    if 40 ≤ index ∧ index < 48 then Vector.ofFn fun lane => input.getD (8 * lane.val + index - 40) 0
+    else Vector.replicate 64 0
+  scc := false
+
+def startMemory : Space → Memory
+  | .global => fun byte =>
+    if region ≤ byte ∧ byte < region + 1024 then
+      wordByte (BitVec.ofNat 32 (0x1000 + (byte - region) / 4)) ((byte - region) % 4)
+    else 0
+  | .lds => fun _ => 0
+
+def finish (op : Pending) (regs : Regs) (memory : Space → Memory) : Regs × (Space → Memory) :=
+  (regs.setAll (op.regWrites memory), fun space => (memory space).writes (op.stores space))
+
+def ascending (pairs : List (Half × Half)) (addend : Word) : Word :=
+  pairs.foldl (fun sum pair => F32.fma (F32.ofBf16 pair.1) (F32.ofBf16 pair.2) sum) addend
+
+/-- `Instr.effect`, with `ascending` in place of the undocumented accumulation. -/
+def effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
+  match instr with
+  | .mfma _ shape dst a b c =>
+    let addend : Nat → Lanes Word := match c with
+      | .inl first => r.block first shape.outputRegs
+      | .inr value => fun _ => Vector.replicate 64 value
+    .regs ((List.range shape.outputRegs).map fun reg => .v (dst + reg) Pending.allLanes
+      (shape.result ascending (r.block a shape.inputRegs) (r.block b shape.inputRegs) addend reg)) next
+  | _ => instr.effect r next
+
+def execute : List (Instr × Nat) → (pc : Nat) → Regs → (Space → Memory) → Except String Regs
+  | [], _, regs, _ => .ok regs
+  | (instr, size) :: rest, pc, regs, memory =>
+    let next := pc + size
+    match effect instr regs next with
+    | .regs writes _ => execute rest next (regs.setAll writes) memory
+    | .memory _ op =>
+      let (regs, memory) := finish op regs memory
+      execute rest next regs memory
+    | .wait .. => execute rest next regs memory
+    | .barrier | .exit => .error s!"word {pc}: not straight-line code"
+    | .fault => .error s!"word {pc}: fault"
+
+def hex (word : Word) : String := String.ofList (Nat.toDigits 16 word.toNat)
+
+def main : List String → IO UInt32
+  | [path] => do
+    let lines := (← IO.FS.lines path).toList
+    let target : Target ← match lines.head? with
+      | some "gfx950" => pure .gfx950
+      | some "gfx942" => pure .gfx942
+      | _ => throw (.userError "the first line must name the target")
+    let mut code : List (Instr × Nat) := []
+    for line in lines.drop 1 do
+      match fields line with
+      | "case" :: words =>
+        match Decode.code target (words.map hexadecimal) with
+        | .ok entries =>
+          code := entries.filterMap id
+          unless Instr.wellSpaced target (code.map Prod.fst) do
+            throw (.userError s!"missing wait states in {line}")
+        | .error message => throw (.userError s!"{message} in {line}")
+      | "wave" :: words =>
+        let input := (words.map fun word => BitVec.ofNat 32 (hexadecimal word)).toArray
+        match execute code 0 (startRegs input) startMemory with
+        | .error message => IO.println s!"error: {message}"
+        | .ok regs =>
+          let registers := Array.ofFn fun index : Fin 16 => regs.vgpr (48 + index.val)
+          let values := (List.finRange 64).flatMap fun lane =>
+            registers.toList.map fun register => hex register[lane]
+          IO.println (" ".intercalate values)
+      | _ => throw (.userError s!"unexpected line {line}")
+    return 0
+  | _ => throw (.userError "expected a file of cases")

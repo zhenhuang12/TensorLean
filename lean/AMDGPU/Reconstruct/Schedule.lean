@@ -89,13 +89,13 @@ theorem Holds.across {g i interval op} (valid : P.Holds access g i interval op)
 
 theorem barrier_no_hazard {instr : Instr} {r next} (effect : instr.effect r next = .barrier)
     (op : Pending) : op.hazard instr = false := by
-  cases instr with
-  | barrier => simp [Pending.hazard, Instr.vregs, Instr.sregs]
-  | _ =>
+  cases instr
+  case barrier => simp [Pending.hazard, Instr.vregs, Instr.sregs, Instr.vwrites, Instr.vreads,
+    Instr.swrites, Instr.soperands, Instr.smasks]
+  all_goals
     simp only [Instr.effect] at effect
-    first
-    | cases effect
-    | (split at effect <;> cases effect)
+    try split at effect
+  all_goals simp only [reduceCtorEq] at effect
 
 /-- The cases of `Next` with one case for all memory operations. -/
 inductive Moves (P : Plan Group waves) (program : Program) (access : Access) (g : Group)

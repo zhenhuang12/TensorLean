@@ -42,8 +42,8 @@ def SpacingExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] [Fintype Group] (waves : Nat) (P : Plan Group waves)
     (program : Program) (access : Access) (start : Machine Group waves) (path : Path Group waves),
     P.Valid program access start path → ∀ g i whole, path.Lists program g i whole →
-    Instr.wellSpaced whole = true →
-    ∀ list m, start.Issued program g i list m → Instr.wellSpaced list = true
+    ∀ target, Instr.wellSpaced target whole = true →
+    ∀ list m, start.Issued program g i list m → Instr.wellSpaced target list = true
 
 end Plan
 
