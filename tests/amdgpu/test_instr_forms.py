@@ -12,7 +12,7 @@ import sys
 import unittest
 
 import decode_isa
-from test_decode_isa import assemble_opcodes, known_targets, read_forms
+from test_decode_isa import TARGETS, assemble_opcodes, llvm_problem, read_forms
 
 LEAN = decode_isa.ROOT / "lean/AMDGPU/Frontend/InstrForms.lean"
 HEADER = """import AMDGPU.Semantics.Instr
@@ -69,8 +69,10 @@ class InstrFormsTests(unittest.TestCase):
 
     def test_assembled_opcodes_are_current(self):
         rows = read_forms(ASSEMBLED)
-        for target in known_targets():
+        for target in TARGETS:
             with self.subTest(target=target):
+                if problem := llvm_problem(target):
+                    self.skipTest(problem)
                 self.assertEqual(
                     [row for row in rows if row[0] == target], assemble_opcodes(target)
                 )

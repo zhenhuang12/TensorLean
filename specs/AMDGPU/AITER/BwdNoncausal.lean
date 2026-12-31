@@ -273,8 +273,8 @@ def toleranceMemSpec (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [Transcendent
       toleranceSpec sizes.batch sizes.keyHeads sizes.group sizes.headDim sizes.queries sizes.keys }
 
 /-- What a certificate of a program proves, on the domains of the PTX certificates. On all of `memSpec`'s
-launches there is no fault, race or deadlock, every execution ends, and no byte outside the outputs
-changes. On `toleranceMemSpec`'s launches the results are right too. -/
+launches every execution keeps the wait states of `target`, meets no fault, race or deadlock, ends, and
+changes no byte outside the outputs. On `toleranceMemSpec`'s launches the results are right too. -/
 structure Certified (target : Target) (program : Program) (entry : ℕ) : Prop where
   safe : ∀ firmware L before, (memSpec ℝ).pre ℝ L before →
     ∀ waves (start : Machine L.Group waves), L.Starts abi firmware entry before start →

@@ -153,6 +153,7 @@ structure Completed (program : Program) (g : Group) (i : Fin waves) (own : Space
     (start m : Machine Group waves) (at' : Machine Group waves) (rest : Wave) (result : Completion) : Prop where
   before : start.Reachable program at'
   regs : rest.regs = (start.wave g i).regs
+  alone : (at'.wave g i).outstanding = [op]
   same : OwnSame own g start at'
   allowed : at'.Allows g op result
   lands : at'.Step program (at'.complete g i op rest result)
@@ -194,7 +195,7 @@ theorem Among.one {start m : Machine Group waves} {count : Nat} {op : Pending} (
       cases one
       have lands := serves_step acts serves
       subst same
-      refine .inr ⟨?_, ?_, ?_, m, rest, result, reached, by rw [regs, before], kept, allowed, lands, .start, rfl, .refl _⟩
+      refine .inr ⟨?_, ?_, ?_, m, rest, result, reached, by rw [regs, before], member, kept, allowed, lands, .start, rfl, .refl _⟩
       · rw [complete_wave]; exact status.trans ((congrArg Wave.status before).trans running)
       · rw [complete_wave, ← before]; exact pc
       · rw [complete_wave]; exact left
@@ -376,6 +377,7 @@ theorem Reaches.memory {start : Machine Group waves} {pc stop : Nat} {instr : In
       · rw [setWave_wave]; exact idle
       · exact { before := after.reachable.trans done.before
                 regs := by rw [done.regs, setWave_wave, regs]
+                alone := done.alone
                 same := fun space byte inside => by
                   rw [done.same space byte inside, setWave_memory]
                   exact (quiet before).2 space byte inside

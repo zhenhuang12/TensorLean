@@ -340,6 +340,18 @@ theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
     by_cases swaps : op = .cmpswap
     · simp only [vw compare (.inr (by simp [atomicRegs, swaps]))]
     · simp only [swaps, ite_false]
+  case wideAtomic op result address data compare =>
+    simp only [vreads, List.mem_append] at vw
+    have located := Regs.locate_congr (fun i hi => vw i (.inl hi)) so (exec sm)
+    cases op with
+    | add =>
+      simp only [Instr.effect, located, exec sm, vw data (.inr (by simp [wideAtomicRegs])),
+        vw (data + 1) (.inr (by simp [wideAtomicRegs]))]
+    | cmpswap =>
+      simp only [Instr.effect, located, exec sm, vw data (.inr (by simp [wideAtomicRegs])),
+        vw (data + 1) (.inr (by simp [wideAtomicRegs])),
+        vw compare (.inr (by simp [wideAtomicRegs])),
+        vw (compare + 1) (.inr (by simp [wideAtomicRegs]))]
   -- `smasks` lists `EXEC` alone, or after another mask.
   all_goals
     first
@@ -374,12 +386,34 @@ theorem Instr.effect_regs_within {instr : Instr} {r : Regs} {next pc : Nat} {wri
        subst h
        simp +contextual [RegWrite.Within, sregs, vregs, block])
 
+/-- An atomic operation writes the destinations of its instruction, and no scalar register. -/
+theorem Location.issue_atomic {location : Location} {atomic : Atomic} {queue op}
+    (h : location.issue atomic.pending = .memory queue op) :
+    (∀ i ∈ op.vregs, i ∈ atomic.destinations) ∧ op.sregs = [] := by
+  unfold Location.issue at h
+  split at h
+  case h_2 => cases h
+  cases h
+  unfold Atomic.pending
+  repeat' split
+  all_goals simp [Pending.vregs, Pending.sregs]
+
 theorem Instr.effect_memory_within {instr : Instr} {r : Regs} {next : Nat} {queue op}
     (h : instr.effect r next = .memory queue op) :
     (∀ i ∈ op.vregs, i ∈ instr.vregs) ∧ ∀ i ∈ op.sregs, i ∈ instr.sregs := by
   cases instr
+  case atomic | wideAtomic =>
+    simp only [Instr.effect] at h
+    split at h
+    · cases h
+    obtain ⟨vector, scalar⟩ := Location.issue_atomic h
+    refine ⟨fun i member => ?_, by simp [scalar]⟩
+    have written := vector i member
+    simp only [Atomic.destinations, List.mem_flatMap, Option.mem_toList, List.mem_cons,
+      List.not_mem_nil, or_false] at written
+    exact List.mem_append_left _ (by simpa [vwrites] using written)
   all_goals
-    simp only [Instr.effect, Location.issue, Atomic.pending] at h
+    simp only [Instr.effect, Location.issue] at h
     repeat' split at h
   all_goals
     first
@@ -403,9 +437,8 @@ theorem regWrites_dst {op : Pending} {memory} {write} (h : write ∈ op.regWrite
   cases op with
   | store | nstore | rmw => simp [regWrites] at h
   | lanewise op =>
-    simp only [regWrites, Atomic.regWrites, List.mem_map, Option.mem_toList] at h
-    obtain ⟨dst, result, rfl⟩ := h
-    simpa [vregs] using result
+    obtain ⟨dst, same, value, rfl⟩ := Atomic.results_dst h
+    exact same
   | sload dst addresses =>
     obtain ⟨⟨a, k⟩, hk, rfl⟩ := List.mem_map.mp h
     have := (List.mem_zipIdx hk).2.1
@@ -500,7 +533,7 @@ theorem narrow_congr (load : NarrowLoad) {memory memory' : Memory} {address : Na
 
 /-- The addresses of an atomic cover every byte it touches. -/
 theorem lanewise_agree {op : Atomic} {a b : Memory}
-    (h : ∀ entry ∈ (lanewise op).reads, ∀ k < 4, a (entry.2 + k) = b (entry.2 + k)) :
+    (h : ∀ entry ∈ (lanewise op).reads, ∀ k < op.size, a (entry.2 + k) = b (entry.2 + k)) :
     op.Agree a b := by
   rintro byte ⟨lane, address, found, low, high⟩
   have := h (op.space, address) (by
@@ -536,10 +569,7 @@ theorem regWrites_congr (op : Pending) (memory memory' : Space → Memory)
         obtain ⟨_, -, found⟩ := List.mem_filterMap.mp read
         obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp found
         exact this
-    have same : op.returned (memory op.space) (List.finRange 64) =
-        op.returned (memory' op.space) (List.finRange 64) :=
-      funext fun lane => Atomic.returned_congr agree _ lane
-    simp only [regWrites, Atomic.regWrites, same]
+    simp only [regWrites, Atomic.regWrites_congr agree]
   | nload space load dst mask addresses old =>
     simp only [regWrites, Regs.setAll, List.foldl_cons, List.foldl_nil, Regs.set]
     rw [mergeLanes_congr]

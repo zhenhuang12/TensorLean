@@ -42,7 +42,7 @@ theorem Holds.land_order {g i interval op} (holds : P.Holds .none access g i int
     obtain ⟨known, words⟩ := holds.updates atomic
     obtain ⟨rfl, sum⟩ := words space entry member
     have aligned := (holds.allowed.2.1 entry member).1
-    rw [Pending.size_late atomic] at aligned high
+    rw [Pending.size_atomic known] at aligned high
     obtain ⟨kind, found⟩ := Option.ne_none_iff_exists'.mp known
     rw [found] at sum
     have apart : ∀ k < 4, ¬op.StoresAt .global (entry.1 + k) := by
@@ -78,7 +78,7 @@ theorem read_unique_expected : ReadUniqueExpected := by
     · simp only [result, ite_eq_right same]; exact .inl rfl
   have chosen := inv.loads valid.toWith member allowed _ read k small 0 0
   have current : m.memory g op.space (address + k) =
-      P.target g (interval g) op.space (address + k) := by
+      P.seen g i (interval g) (path.point g i (n g i)).recent op.space (address + k) := by
     have := inv.loads valid.toWith member (m.allows_coherent g op) _ read k small 0 0
     cases op with
     | lanewise atomic => exact absurd rfl (together atomic)

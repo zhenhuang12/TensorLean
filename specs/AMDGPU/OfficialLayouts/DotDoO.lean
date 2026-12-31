@@ -101,5 +101,50 @@ theorem batched_launch_expected : BatchedLaunchExpected := by
     push_cast
     ring
 
+set_option maxHeartbeats 1000000 in
+theorem varlen_launch_expected : VarlenLaunchExpected := by
+  intro B H D rows L memory state input first batch heads channels width length total last strides given
+  have given : ¬(loadNat L.kernarg 112 8 : ℤ) = 0 := given
+  amd_lowered_simp [flash_bwd_dot_do_o_kernel_spec, varlen, shared, dqAccumRow, dqAccumCol]
+  simp only [given, not_false_eq_true, true_implies, false_implies, true_and, firstRow_eq]
+  refine and_congr Iff.rfl (and_congr ?_ (and_congr ?_ (and_congr Iff.rfl (and_congr ?_
+    (and_congr Iff.rfl (and_congr Iff.rfl (and_congr Iff.rfl (and_congr Iff.rfl (and_congr ?_
+    (and_congr Iff.rfl (and_congr ?_ (and_congr ?_ (and_congr Iff.rfl (and_congr ?_ (and_congr ?_
+    (and_congr ?_ (and_congr ?_ (and_congr ?_ (and_congr ?_ (and_congr ?_ ?_))))))))))))))))))))
+  · refine forall_congr' fun b => forall_congr' fun i => forall_congr' fun h => forall_congr' fun d => ?_
+    exact storedReal_iff _ _ _ (by simp only [first, pointer, arg64]; push_cast; ring) _
+  · refine forall_congr' fun b => forall_congr' fun i => forall_congr' fun h => forall_congr' fun d => ?_
+    exact storedReal_iff _ _ _ (by simp only [first, pointer, arg64]; push_cast; ring) _
+  · cases input.Clear_dQaccum <;> simp
+  · simp only [width, channels, arg32]
+    split_ifs with small <;> simp [small]
+  · have place : (loadNat L.kernarg 112 8 : ℤ) + loadInt L.kernarg 36 .w32 true * ((4 : ℕ) : ℤ) = last := by
+      simp only [last, batch, pointer, arg32]; push_cast; ring
+    rw [place, not_lt]
+    exact and_congr_right fun inside => by simp only [inside, true_implies]; rfl
+  · simp only [last, batch, pointer, arg32]
+    norm_num
+    constructor <;> intro below <;> linarith
+  · simp only [pointer, total, batch, heads, width, arg32]
+    norm_num
+    constructor <;> intro below <;> linarith
+  · simp only [strides, List.map_cons, List.map_nil, List.forall_mem_cons, List.not_mem_nil,
+      false_implies, implies_true, and_true, arg64]
+  · simp only [strides, List.map_cons, List.map_nil, List.forall_mem_cons, List.not_mem_nil,
+      false_implies, implies_true, and_true, arg64]
+  · exact stored_real _ _
+  · simp only [length, batch, heads, arg32]
+    rw [show ∀ rows : ℤ, rows + 64 - 1 = rows + 63 by intro; ring]
+  · simp only [channels, arg32]
+    refine and_congr_right fun _ => and_congr_right fun _ => ?_
+    constructor <;> intro large <;> omega
+  · constructor <;> rintro ⟨x, y, z⟩ <;> omega
+  · refine forall_congr' fun b => forall_congr' fun i => forall_congr' fun h => forall_congr' fun d => ?_
+    refine storedReal_iff _ _ _ ?_ _
+    rw [tileRow_cast, tileColumn_cast]
+    simp only [first, pointer, heads, width, arg32]
+    push_cast
+    ring
+
 end DotDoO
 end AMDGPU.OfficialLayouts

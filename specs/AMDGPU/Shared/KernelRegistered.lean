@@ -31,6 +31,7 @@ theorem group_start_expected : Shared.Gemm.GroupStartExpected := Shared.Gemm.gro
 theorem valid_expected : Shared.Gemm.ValidExpected := Shared.Gemm.valid_expected
 theorem within_expected : Shared.Gemm.WithinExpected := Shared.Gemm.within_expected
 theorem magnitudes_expected : Shared.Gemm.MagnitudesExpected := Shared.Gemm.magnitudes_expected
+theorem if_accum_expected : Shared.Gemm.IfAccumExpected := Shared.Gemm.if_accum_expected
 end GemmTypes
 
 -- `deepgemm/src/deep_gemm/include/deep_gemm/epilogue/operators.lean`

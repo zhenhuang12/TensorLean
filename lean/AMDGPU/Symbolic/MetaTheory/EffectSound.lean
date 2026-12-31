@@ -260,7 +260,8 @@ theorem effect_sound (instr : Instr) (next : Nat) :
   | movDppRows rows dst src select => exact movDppRows_effect _ _ _ _ next
   | saveexec | setMode | flush | flushPacked | flushScale | flushFmas | sdwa
   | cndmaskSdwa | vcmp64 | vcmpSign | madConst | f64 | f64Scale | f64Fmas
-  | cvtF32F64 | cvtF64F32 | vcmpLtF64 | ldsLoad | matrixScaled | packFp8 | unpackFp8 | dsReadTr8 =>
+  | cvtF32F64 | cvtF64F32 | vcmpLtF64 | ldsLoad | matrixScaled | packFp8 | unpackFp8 | dsReadTr8
+  | wideAtomic =>
     exact .pure fun _ _ => .unsupported
   | cbranch cond offset => exact cbranch_effect _ _ next
   | smov dst src => exact smov_effect _ _ next

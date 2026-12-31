@@ -18,6 +18,9 @@ theorem changed_bit_expected : ChangedBitExpected := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
     ?_, ?_, by simp⟩ <;> decide +kernel
 
+theorem export_count_expected : ExportCountExpected := by
+  unfold ExportCountExpected; decide +kernel
+
 theorem only_gfx950_expected : OnlyGfx950Expected := by
   unfold OnlyGfx950Expected Rejected; decide +kernel
 

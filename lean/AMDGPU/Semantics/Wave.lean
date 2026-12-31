@@ -501,15 +501,19 @@ def NarrowLoad.value (load : NarrowLoad) (bits old : Word) : Word :=
   | .half target false => (device target).d16Other (old.extractLsb' 16 16) ++ wide.extractLsb' 0 16
   | .half target true => wide.extractLsb' 0 16 ++ (device target).d16Other (old.extractLsb' 0 16)
 
-/-- A read-modify-write of one word for each active lane. `Atomic.run` says what it does. -/
+/-- What an atomic operation does in each lane, with its data and comparison value. -/
+inductive AtomicAction
+  | word (op : AtomicOp) (data compare : Lanes Word)
+  | wide (op : WideAtomicOp) (data compare : Lanes (BitVec 64))
+
+/-- A read-modify-write of one word or 64-bit word for each active lane. `Atomic.run` says what it
+does. -/
 structure Atomic where
   space : Space
-  op : AtomicOp
+  action : AtomicAction
   /-- Lanes without an address do nothing and return zero. -/
   addresses : Lanes (Option Nat)
   mask : Lanes Bool
-  data : Lanes Word
-  compare : Lanes Word
   result : Option VReg
 
 namespace AtomicOp
@@ -540,35 +544,67 @@ def eval (op : AtomicOp) (old data compare : Word) : Word :=
 
 end AtomicOp
 
+def WideAtomicOp.eval (op : WideAtomicOp) (old data compare : BitVec 64) : BitVec 64 :=
+  match op with
+  | .add => old + data
+  | .cmpswap => if old = compare then data else old
+
 namespace Atomic
+
+/-- The bytes each lane reads and writes. -/
+def size (op : Atomic) : Nat :=
+  match op.action with
+  | .word .. => 4
+  | .wide .. => 8
 
 /-- The address a lane operates on. -/
 def address? (op : Atomic) (lane : Fin 64) : Option Nat :=
   if op.mask[lane] then op.addresses[lane] else none
 
-/-- The step of one lane, and the value it returns. -/
+/-- The step of one lane, and the word it returns. -/
 def step (op : Atomic) (memory : Memory) (lane : Fin 64) : Memory × Word :=
   match op.address? lane with
   | none => (memory, 0)
   | some address =>
-    let old := memory.read address
-    (memory.write address (op.op.eval old op.data[lane] op.compare[lane]), old)
+    match op.action with
+    | .word kind data compare =>
+      let old := memory.read address
+      (memory.write address (kind.eval old data[lane] compare[lane]), old)
+    | .wide kind data compare =>
+      let value := kind.eval (memory.read (address + 4) ++ memory.read address) data[lane] compare[lane]
+      ((memory.write address (value.extractLsb' 0 32)).write (address + 4) (value.extractLsb' 32 32),
+        memory.read address)
+
+/-- The upper word that a lane of a 64-bit operation returns, from memory before its turn. -/
+def upper (op : Atomic) (memory : Memory) (lane : Fin 64) : Word :=
+  ((op.address? lane).map fun address => memory.read (address + 4)).getD 0
 
 /-- Memory after the lanes of `order` in turn. -/
 def run (op : Atomic) (memory : Memory) (order : List (Fin 64)) : Memory :=
   order.foldl (fun memory lane => (op.step memory lane).1) memory
 
-/-- The value a lane returns: that of memory when its turn comes. -/
-def returned (op : Atomic) (memory : Memory) (order : List (Fin 64)) (lane : Fin 64) : Word :=
-  (op.step (op.run memory (order.takeWhile (· ≠ lane))) lane).2
+/-- Register writes when each lane takes its turn on `memory lane`. -/
+def results (op : Atomic) (memory : Fin 64 → Memory) : List RegWrite :=
+  op.result.toList.flatMap fun dst =>
+    .v dst op.mask (Vector.ofFn fun lane => (op.step (memory lane) lane).2) ::
+      match op.action with
+      | .word .. => []
+      | .wide .. => [.v (dst + 1) op.mask (Vector.ofFn fun lane => op.upper (memory lane) lane)]
 
-/-- Register writes on completion. -/
+/-- Register writes on completion. A lane returns the value of memory when its turn comes. -/
 def regWrites (op : Atomic) (memory : Memory) (order : List (Fin 64)) : List RegWrite :=
-  op.result.toList.map fun dst => .v dst op.mask (Vector.ofFn (op.returned memory order))
+  op.results fun lane => op.run memory (order.takeWhile (· ≠ lane))
+
+/-- The registers that `results` writes. -/
+def destinations (op : Atomic) : List VReg :=
+  op.result.toList.flatMap fun dst => dst ::
+    match op.action with
+    | .word .. => []
+    | .wide .. => [dst + 1]
 
 /-- The bytes an operation reads and writes. -/
 def Touches (op : Atomic) (byte : Nat) : Prop :=
-  ∃ lane address, op.address? lane = some address ∧ address ≤ byte ∧ byte < address + 4
+  ∃ lane address, op.address? lane = some address ∧ address ≤ byte ∧ byte < address + op.size
 
 end Atomic
 
@@ -724,6 +760,7 @@ def reads : Pending → List (Space × Nat)
 def size : Pending → Nat
   | .nload _ load .. => load.size
   | .nstore _ short _ => if short then 2 else 1
+  | .lanewise op => op.size
   | _ => 4
 
 /-- Values stored, by address. An operation stores the low `size` bytes. -/
@@ -737,7 +774,7 @@ def vregs : Pending → List VReg
   | .tload dst _ _ => [dst, dst + 1]
   | .bload load => [load.dst, load.dst + 1]
   | .deliver dst _ values => (List.range values.length).map (dst + ·)
-  | .lanewise op => op.result.toList
+  | .lanewise op => op.destinations
   | _ => []
 
 def sregs : Pending → List SReg
@@ -765,9 +802,12 @@ def writeS64 (dst : SReg) (value : BitVec 64) : List RegWrite :=
 
 /-- The outstanding operation of an atomic instruction. -/
 def Atomic.pending (op : Atomic) : Pending :=
-  match op.result, op.op.rmw? with
-  | none, some (kind, operand) => .rmw op.space kind ((List.finRange 64).filterMap fun lane =>
-      (op.address? lane).map (·, operand op.data[lane]))
+  match op.result, op.action with
+  | none, .word action data _ =>
+    match action.rmw? with
+    | some (kind, operand) => .rmw op.space kind ((List.finRange 64).filterMap fun lane =>
+        (op.address? lane).map (·, operand data[lane]))
+    | none => .lanewise op
   | _, _ => .lanewise op
 
 def Location.issue (location : Location) (op : Pending) : Effect :=
@@ -1155,8 +1195,20 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
     match r.locate address with
     | none => .fault
     | some location => location.issue <| Atomic.pending
-      { space := location.space, op, addresses := location.address 0, mask := r.exec
-        data := r.vgpr data, result
-        compare := if op = .cmpswap then r.vgpr compare else Vector.replicate 64 0 }
+      { space := location.space, addresses := location.address 0, mask := r.exec, result
+        action := .word op (r.vgpr data)
+          (if op = .cmpswap then r.vgpr compare else Vector.replicate 64 0) }
+  | .wideAtomic op result address data compare =>
+    match r.locate address with
+    | none => .fault
+    | some location =>
+      let pair (first : VReg) : Lanes (BitVec 64) :=
+        Vector.ofFn fun lane => (r.vgpr (first + 1))[lane] ++ (r.vgpr first)[lane]
+      location.issue <| Atomic.pending
+        { space := location.space, addresses := location.address 0, mask := r.exec, result
+          action := .wide op (pair data)
+            (match op with
+              | .add => Vector.replicate 64 0
+              | .cmpswap => pair compare) }
 
 end AMDGPU

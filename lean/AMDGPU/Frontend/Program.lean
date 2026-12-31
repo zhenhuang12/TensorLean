@@ -48,6 +48,7 @@ deriving instance Lean.ToExpr for Address
 deriving instance Lean.ToExpr for Place
 deriving instance Lean.ToExpr for NarrowLoad
 deriving instance Lean.ToExpr for AtomicOp
+deriving instance Lean.ToExpr for WideAtomicOp
 deriving instance Lean.ToExpr for MfmaShape
 deriving instance Lean.ToExpr for Fp8Kind
 deriving instance Lean.ToExpr for MatrixFormat

@@ -183,7 +183,7 @@ AMD 的矩阵单元按 wave64 组织，由 `v_mfma_*` 从 VGPR 读取，累加�
 | 规则 | 现状 | 解锁的行 |
 | --- | --- | --- |
 | flat 读写的完成 | `Location.issue` 对 flat 得 `Effect.flat`，`Machine` 把它算作出错。需要给出操作：按窗口选择 LDS 或 global，等待 `VM_CNT` 和 `LGKM_CNT` 两个计数器，各自的完成次序 | `ld`、`ldv`、`st`、`stv`、`atom` 的 generic 空间 |
-| 64 位原子操作 | `Atomic` 只作用于一个 32 位字。需要 `ds_*_u64`、`ds_cmpst_b64`、`global_atomic_*_x2`、`buffer_atomic_*_x2` 及返回两个寄存器的形式，每个 lane 一步读改写 8 字节 | `atom`、`bulkReduce` |
+| 64 位原子操作 | `global_atomic_add_x2`、`global_atomic_cmpswap_x2` 及其 `flat` 形式已有解码和机器规则（`WideAtomicSpec`），`Lowering/Instr` 尚无用到它们的命题。仍需要 `ds_*_u64`、`ds_cmpst_b64`、`buffer_atomic_*_x2` 和其余 `global_atomic_*_x2` | `atom`、`bulkReduce` |
 | 从 global 直读 LDS | 没有指令。需要 `buffer_load_dword ... lds`、`global_load_lds_dword`，gfx950 另有 `dwordx3`、`dwordx4`，含 `M0` 的偏移、按 lane 编号的 LDS 地址、`EXEC` 的作用，以及计入 `VM_CNT` | `cpAsync`、`cpAsyncBulk` 的单指令形式 |
 | dispatch ID | 启动寄存器中没有该 SGPR 对 | `movSReg64` |
 | 8 位整数矩阵乘 | `MatrixFormat` 没有 `i8`，需要 `v_mfma_i32_32x32x16_i8`、`v_mfma_i32_16x16x32_i8` | `wgmma` 的整数形式 |

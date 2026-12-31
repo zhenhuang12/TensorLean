@@ -6,10 +6,10 @@
 
 | 状态 | 含义 | 行数 |
 | --- | --- | --- |
-| 可登记 | 该文件自身的义务都有命题和证明，由负责人复核后登记 | 1 |
+| 可登记 | 该文件自身的义务都有命题和证明，由负责人复核后登记 | 2 |
 | 待裁定 | 可对应的部分见“已证”一列，其余是未找到 AMD 对应机制的内容，须由负责人裁定跳过或补证 | 14 |
 | 部分 | 有机器层定理，仍缺列出的义务 | 26 |
-| 未证 | 本分支没有该行自身的定理 | 11 |
+| 未证 | 本分支没有该行自身的定理 | 10 |
 
 除「可登记」外各行保持 `todo`。本文件不改变清单状态。
 
@@ -23,6 +23,8 @@
 
 同一条 LDS 写入的多个 lane 可以在同一地址写不同的字，例如 NaN 位未规定时的归约结果。`Choices` 为每种留下的值给出一个计划，`ChoicesExpected` 得出无出错、可推进、步数有界，LDS 无竞争，终态等于其中一个计划的终态。不排除 NaN 输入。`OutcomeFrameExpected` 给出此时的访问范围和框架条件，`SingleResultExpected` 在所有选择的全局终态相同时给出 `Machine.Correct`，`ChoicesCertifiedExpected` 加上等待状态。实例见 `EitherLaneExpected`。
 
+`s_barrier` 不等待计数器，LDS 操作可以在屏障之后才完成。`Plan.Next.carry` 接受这种程序，条件是所写字节在下一区间仍归本 wave 且值不变，所读字节在下一区间无人写。`Plan.NextWith.carry` 另外允许本 wave 在等待覆盖读取之后改写所读字节，这些字节列在 `Cells.handed`。`CarryExpected` 给出写和读都跨过屏障且结果正确的程序，`CarryRaceExpected` 说明其他 wave 在下一区间写所读字节时有可达的竞争。
+
 规格允许多个终态时，证书用 `Machine.Meets` 陈述，对每个可能的终态要求 `post`，并包含等待状态。`MeetsCorrectExpected`、`MeetsChoicesExpected`、`MeetsPlansExpected` 由单一计划或计划族得到它，`MeetsFrameExpected` 给出框架条件，`MeetsRefutationExpected` 说明具体调度如何推翻它。
 
 ## 逐行状态
@@ -33,7 +35,7 @@
 | [PtxSem/Semantics/Syntax.lean](../../../lean/PtxSem/Semantics/Syntax.lean) | kernel 用到的每条指令和修饰符，其余拒绝 | `Instr` 与 `Decode`，逐条状态见 [instr.md](instr.md) | 指令未覆盖完 | 部分 |
 | [PtxSem/Semantics/InstrRegs.lean](../../../lean/PtxSem/Semantics/InstrRegs.lean) | 完整的读写寄存器集合 | `Instr.effect_regs_within`、`effect_memory_within`、`effect_congr` | 引理无独立预期命题 | 部分 |
 | [PtxSem/Semantics/ThreadState.lean](../../../lean/PtxSem/Semantics/ThreadState.lean) | 一个 wave 的寄存器、pc、状态、未完成操作 | `InactiveLaneExpected`、`ExecZeroExpected` | MODE 寄存器和其余用户 SGPR 未建模 | 部分 |
-| [PtxSem/Semantics/ThreadStep.lean](../../../lean/PtxSem/Semantics/ThreadStep.lean) | 每条指令的效果 | `Issue`、`Instr.effect`。原子操作的机器语义见 `AtomicOrderExpected`、`LanewiseExpected`、`CommutingExpected` | 依赖全部 `instr` 行。64 位原子操作未建模 | 部分 |
+| [PtxSem/Semantics/ThreadStep.lean](../../../lean/PtxSem/Semantics/ThreadStep.lean) | 每条指令的效果 | `Issue`、`Instr.effect`。原子操作的机器语义见 `AtomicOrderExpected`、`LanewiseExpected`、`CommutingExpected` | 依赖全部 `instr` 行。其余 64 位原子操作未解码 | 部分 |
 | [PtxSem/Semantics/WarpStep.lean](../../../lean/PtxSem/Semantics/WarpStep.lean) | 跨 lane 操作 | DPP、readlane、writelane、permlane、MFMA 有语义，命题在 `Lowering/Instr/CollectiveSpec.lean` | PTX 32 lane 的 warp 与 64 lane 的 wave 的对应未逐项完成 | 部分 |
 | [PtxSem/Semantics/CTAState.lean](../../../lean/PtxSem/Semantics/CTAState.lean) | workgroup 共享的状态和未完成操作 | `VectorOrderExpected`、`LocalityExpected`、`EndExpected` | mbarrier、cluster、TMA 等状态未找到对应机制，须先裁定 | 待裁定 |
 | [PtxSem/Semantics/CTAStep.lean](../../../lean/PtxSem/Semantics/CTAStep.lean) | workgroup 的步进、屏障、出错、停滞 | `BarrierExpected`、`BarrierIgnoresCounters`、`EndExpected`、`NoStuckExpected`、`LocalityExpected` | 命名屏障、cluster 屏障、异步拷贝未找到对应机制，须先裁定 | 待裁定 |
@@ -76,9 +78,9 @@
 | [Reconstruct/DlfDrf/PipeDlf.lean](../../../lean/Reconstruct/DlfDrf/PipeDlf.lean) | 流水线类同步的无竞争与无死锁 | `PhasesExpected`、`ConflictExpected`、`NoStuckExpected`、`TerminationExpected` 覆盖任意程序 | 文件针对 mbarrier、TMA、wgmma、命名屏障，未找到对应机制。通用部分（循环地址分离）没有 AMD 检查器 | 待裁定 |
 | [Reconstruct/DlfDrf/PipeDrf2D.lean](../../../lean/Reconstruct/DlfDrf/PipeDrf2D.lean) | 流水线类同步的无竞争与无死锁 | `PhasesExpected`、`ConflictExpected`、`NoStuckExpected`、`TerminationExpected` 覆盖任意程序 | 文件针对 mbarrier、TMA、wgmma、命名屏障，未找到对应机制。通用部分（循环地址分离）没有 AMD 检查器 | 待裁定 |
 | [Reconstruct/DlfDrf/ProofTrack.lean](../../../lean/Reconstruct/DlfDrf/ProofTrack.lean) | 逐同步对象组合无死锁，跟踪无竞争 | `PhasesExpected`、`ConflictExpected`、`NoStuckExpected`、`TerminationExpected` | AMD 证明跟踪器 | 部分 |
-| [Reconstruct/DlfDrf/SimdVec.lean](../../../lean/Reconstruct/DlfDrf/SimdVec.lean) | 所有线程的 32 位算术一次求值 | 无 | 文件与 ISA 无关，但位于 PTX 层。须移到共享层或另写 | 未证 |
+| [Reconstruct/DlfDrf/SimdVec.lean](../../../lean/Reconstruct/DlfDrf/SimdVec.lean) | 所有线程的 32 位算术一次求值 | 64 个 lane 的对应实现 `LaneWord`，命题为 `LanesSpec` 的 `ReadExpected`、`BitwiseExpected`、`ArithmeticExpected`、`ShiftExpected`、`CompareExpected`、`SelectExpected`、`TableExpected`、`MaskExpected`，由 `Reconstruct.LanesSound` 证明 | 无 | 可登记 |
 | [Reconstruct/DlfDrf/Summary.lean](../../../lean/Reconstruct/DlfDrf/Summary.lean) | 同步与访存摘要及其正确性 | `PhasesExpected`、`ConflictExpected`、`NoStuckExpected`、`TerminationExpected` | AMD 摘要类型和归约定理 | 未证 |
-| [Reconstruct/DlfDrf/SyncModel.lean](../../../lean/Reconstruct/DlfDrf/SyncModel.lean) | 屏障相位、先后关系、无死锁、终止 | `PhasesExpected`、`ConflictExpected`、`NoStuckExpected`、`TerminationExpected`。`NoStuckExpected` 对任意程序成立，不需要相位条件 | `Before` 关系没有独立的 AMD 命题。mbarrier 等对象须裁定 | 部分 |
+| [Reconstruct/DlfDrf/SyncModel.lean](../../../lean/Reconstruct/DlfDrf/SyncModel.lean) | 屏障相位、先后关系、无死锁、终止 | `PhasesExpected`、`ConflictExpected`、`NoStuckExpected`、`TerminationExpected`。`NoStuckExpected` 对任意程序成立，不需要相位条件。跨屏障未完成的操作见 `CarryExpected`、`CarryRaceExpected` | `Before` 关系没有独立的 AMD 命题。mbarrier 等对象须裁定 | 部分 |
 | [Reconstruct/DlfDrf/TileModeDrf.lean](../../../lean/Reconstruct/DlfDrf/TileModeDrf.lean) | 多种写入模式的全局写分离 | `PhasesExpected`、`ConflictExpected`、`NoStuckExpected`、`TerminationExpected` | 由代码推导写入分离的检查器 | 部分 |
 | [Reconstruct/DlfDrf/TrackedDrf.lean](../../../lean/Reconstruct/DlfDrf/TrackedDrf.lean) | 逐对访问的无竞争回放 | `PhasesExpected`、`ConflictExpected`、`NoStuckExpected`、`TerminationExpected` | AMD 逐对回放器 | 部分 |
 
@@ -86,6 +88,7 @@
 
 | 模块 | 命题 |
 | --- | --- |
+| [AMDGPU/Reconstruct/CarrySpec.lean](../../../lean/AMDGPU/Reconstruct/CarrySpec.lean) | `CarryExpected`、`CarryRaceExpected` |
 | [AMDGPU/Reconstruct/CertifiedSpec.lean](../../../lean/AMDGPU/Reconstruct/CertifiedSpec.lean) | `IssuedPathExpected`、`SpacedExpected`、`CertifiedExpected`、`CorrectCertifiedExpected`、`SharedCertifiedExpected` |
 | [AMDGPU/Reconstruct/ChoicesSpec.lean](../../../lean/AMDGPU/Reconstruct/ChoicesSpec.lean) | `ChoicesExpected`、`SingleResultExpected`、`OneChoiceExpected`、`ChoicesCertifiedExpected`、`OutcomeFrameExpected`、`PicksExpected`、`EitherLaneExpected` |
 | [AMDGPU/Reconstruct/FootprintCertSpec.lean](../../../lean/AMDGPU/Reconstruct/FootprintCertSpec.lean) | `ValuesExpected`、`CheckExpected` |
@@ -97,6 +100,7 @@
 | [AMDGPU/Reconstruct/SequentialSpec.lean](../../../lean/AMDGPU/Reconstruct/SequentialSpec.lean) | `ReadUniqueExpected`、`SequentialExpected` |
 | [AMDGPU/Reconstruct/SharedCellsSpec.lean](../../../lean/AMDGPU/Reconstruct/SharedCellsSpec.lean) | `SharedCellsExpected`、`SingleWriterExpected`、`CorrectWithExpected`、`EitherWriterExpected` |
 | [AMDGPU/Reconstruct/SpacingSpec.lean](../../../lean/AMDGPU/Reconstruct/SpacingSpec.lean) | `IssuedExpected`、`SpacingExpected` |
+| [AMDGPU/Reconstruct/WideAtomicSpec.lean](../../../lean/AMDGPU/Reconstruct/WideAtomicSpec.lean) | `WideAtomicExpected`、`WideAtomicSharedExpected` |
 | [AMDGPU/Semantics/MachineFlatSpec.lean](../../../lean/AMDGPU/Semantics/MachineFlatSpec.lean) | `FlatWindowExpected`、`FlatEffectExpected`、`FlatWaitExpected`、`FlatOrderExpected` |
 | [AMDGPU/Semantics/MachineLaunchSpec.lean](../../../lean/AMDGPU/Semantics/MachineLaunchSpec.lean) | `PositionExpected`、`WorkItemExpected`、`ExecExpected`、`IdentifierExpected`、`KernargExpected`、`StartExpected` |
 | [AMDGPU/Semantics/MachineSpec.lean](../../../lean/AMDGPU/Semantics/MachineSpec.lean) | `BarrierExpected`、`BarrierIgnoresCounters`、`EndExpected`、`VectorOrderExpected`、`LocalityExpected`、`StaleExpected`、`OwnStoreExpected`、`EarlyExpected`、`LdsVisibleExpected`、`LaneOrderExpected`、`AtomicOrderExpected`、`LanewiseExpected`、`CommutingExpected`、`AgentExpected`、`NoStuckExpected`、`DeadlockExpected`、`TerminationExpected`、`ConflictExpected`、`InactiveLaneExpected`、`ExecZeroExpected` |
@@ -106,7 +110,7 @@
 
 ## 模型与计划的限制
 
-- 不返回旧值的整数加、减、与、或、异或、最小、最大原子操作解码为 `Pending.rmw`，可以进入 `Plan`。返回旧值的、浮点的、交换和比较交换的原子操作为 `Pending.lanewise`，机器按 lane 逐个执行，`Plan` 不接受。64 位原子操作（捕获中的 `global_atomic_add_x2`、`global_atomic_cmpswap_x2`）和 `s_atomic_swap` 不被解码，机器没有对应规则。
+- 不返回旧值的整数加、减、与、或、异或、最小、最大原子操作解码为 `Pending.rmw`，可以进入 `Plan`。返回旧值的、浮点的、交换和比较交换的原子操作为 `Pending.lanewise`，机器按 lane 逐个执行，`Plan` 不接受。64 位的 `global_atomic_add_x2`、`global_atomic_cmpswap_x2` 解码为 `Instr.wideAtomic`，机器同样按 lane 逐个执行，每次读写 8 字节，见 `WideAtomicSpec`，`Plan` 也不接受。两个目标各有两份捕获含这两条指令，全部位于 `__assert_fail`，调用它的 kernel 还需要 `s_getpc_b64` 和 `s_swappc_b64`，这两条目前不被解码。两个目标共 117 个捕获的代码对象，代码段中没有 `s_atomic_swap`。
 - 缓冲区到 LDS 的直接加载为 `Pending.fill`，在 `VM_CNT` 队列中按序完成，完成前它要写的 LDS 字节可为任意值。`DS_READ_B64_TR_B8` 为 `Pending.bload`。两者有机器规则和 `MachineTransferSpec` 中的命题。`Plan` 不接受 `Pending.fill`，符号执行也不接受这两条指令，因此使用它们的 kernel 还不能得到证书。
 - `flat` 访问单独排队，可在其他操作之前或之后完成。只有同时等待两个计数器到零才覆盖它。只等一个计数器，或先后各等一个，模型都不视为已完成。因此，靠分开的两次等待来同步 `flat` 访问的 kernel，其反证须人工核对。各 lane 同时指向 LDS 和全局内存，或指向私有内存时，机器判为出错。`Plan` 通过 `Cells.flats` 接受 `flat` 读取和写入，不接受 `flat` 原子操作。
 - 两个目标各 49 份捕获中没有 `v_mfma_i32_*_i8`，不需要对应规则。

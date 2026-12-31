@@ -212,6 +212,12 @@ def examine(grid, items, words):
     return failures, count, modes, entries
 
 
+def assemble(clang, target, source, output):
+    """Assemble to the code object version of the captured kernels, whatever the default of `clang` is."""
+    subprocess.run([clang, "-x", "assembler", "-target", "amdgcn-amd-amdhsa", f"-mcpu={target}",
+                    "-mcode-object-version=5", source, "-o", output], check=True)  # fmt: skip
+
+
 def main():
     parser = argparse.ArgumentParser(
         description=__doc__, formatter_class=argparse.RawTextHelpFormatter
@@ -226,9 +232,7 @@ def main():
         compiler = subprocess.run(
             ["hipconfig", "--hipclangpath"], stdout=subprocess.PIPE, text=True, check=True
         ).stdout.strip()  # fmt: skip
-        subprocess.run([Path(compiler) / "clang", "-x", "assembler", "-target", "amdgcn-amd-amdhsa",
-                        f"-mcpu={arguments.target}", directory / "launch.s", "-o", directory / "launch.hsaco"],
-                       check=True)  # fmt: skip
+        assemble(Path(compiler) / "clang", arguments.target, directory / "launch.s", directory / "launch.hsaco")  # fmt: skip
         subprocess.run(["hipcc", "-O1", directory / "launch.cpp", "-o", directory / "launch"], check=True)  # fmt: skip
         shapes = "\n".join(" ".join(map(str, grid + items)) for grid, items in SHAPES)
         output = subprocess.run(
