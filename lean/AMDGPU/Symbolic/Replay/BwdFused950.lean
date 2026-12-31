@@ -4,7 +4,7 @@ import AMDGPU.Symbolic.Replay.Code.BwdFused950
 
 /-!
 The captured `bwd_kernel_fused_noncausal` kernel of gfx950 from its first instruction to `s_endpgm`, with
-both of its loops for any number of passes. 
+both of its loops for any number of passes.
 
 The runs cover the waves that take the branches listed in `enter` and `between`. Which waves these are,
 and the memory accesses, remain as events. This is no certificate of the kernel.
