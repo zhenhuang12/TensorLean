@@ -39,9 +39,6 @@ def Act.code (C : Counters) : Act → List (Instr × Nat)
 
 def codeOf (C : Counters) (acts : List Act) : List (Instr × Nat) := acts.flatMap (·.code C) ++ [(.endpgm, 1)]
 
-def Act.counter : Act → Nat
-  | .arrive o _ | .parity o _ | .round o => o
-
 /-- The counters are words of LDS apart from each other, of a size that the instructions can count. -/
 structure Counters.Fits (C : Counters) : Prop where
   small : ∀ o < C.number, 0 < C.expected o ∧ C.expected o < 2 ^ 31 ∧ C.place o < 2 ^ 32

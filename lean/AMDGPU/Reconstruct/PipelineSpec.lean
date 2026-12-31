@@ -26,6 +26,9 @@ inductive Act where
   | round (o : Nat)
   deriving DecidableEq, Repr
 
+def Act.counter : Act → Nat
+  | .arrive o _ | .parity o _ | .round o => o
+
 /-- What each wave does, and how many arrivals each phase of a counter takes. -/
 structure Model (ι : Type) where
   prog : ι → List Act
