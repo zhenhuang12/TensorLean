@@ -41,16 +41,16 @@ and atomics that return a value or whose lanes do not commute. No rule of `Plan.
 either, apart from the swap. -/
 def Rejected : Instr → Prop
   | .trap _ => True
-  | .permlane32Swap a b => a = b
+  | .permlane32Swap a b | .permlane16Swap a b => a = b
+  | .flushCompare op _ a b => op ≠ .unordF32 ∨ a.absolute ∨ a.negative ∨ b.absolute ∨ b.negative
   | .load _ _ address | .store _ _ address | .narrowLoad _ _ address | .narrowStore _ _ _ address =>
     Unplaced address
   | .atomic op result address _ _ => result ≠ none ∨ op.rmw? = none ∨ Unplaced address
   | .lshlAdd64 _ _ shift _ => 64 ≤ shift
   -- The machine has these, the symbolic run does not yet.
-  | .saveexec .. | .setMode .. | .flush .. | .flushCompare .. | .flushPacked ..
+  | .saveexec .. | .setMode .. | .flush .. | .flushPacked ..
   | .flushScale .. | .flushFmas .. | .sdwa .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
-  | .madConst .. | .permlane16Swap ..
-  | .f64 .. | .f64Scale .. | .f64Fmas .. | .cvtF32F64 .. | .cvtF64F32 .. | .vcmpLtF64 .. | .ldsLoad ..
+  | .madConst .. | .f64 .. | .f64Scale .. | .f64Fmas .. | .cvtF32F64 .. | .cvtF64F32 .. | .vcmpLtF64 .. | .ldsLoad ..
   | .matrixScaled .. | .packFp8 .. | .unpackFp8 .. | .dsReadTr8 .. => True
   | _ => False
 

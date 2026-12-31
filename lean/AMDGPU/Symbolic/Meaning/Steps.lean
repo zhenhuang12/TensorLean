@@ -124,7 +124,7 @@ structure OpIs (env : Env) (G : Graph) (op : SymOp) (pending : Pending) : Prop w
   eq : op.denote env G = pending
 
 /-- These are the second and fourth words of a raw buffer resource. -/
-def RawWords (word1 word3 : Word) : Prop := word1.extractLsb' 16 16 = 0 ∧ word3 = 0x27000
+abbrev RawWords (word1 word3 : Word) : Prop := RawResource word1 word3
 
 def Check.ids : Check → List Id
   | .raw word1 word3 => [word1, word3]

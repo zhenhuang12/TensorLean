@@ -586,16 +586,16 @@ theorem Check.decided_sound {env : Env} {G : Graph} (wf : G.Wf) {check : Check}
     unfold rawBuffer at ok
     split at ok
     · rename_i value eq
-      simp only [Bool.and_eq_true, beq_iff, Nat.ble_eq] at ok
-      have small : (G.value env word1 0).toNat < 2 ^ 16 :=
+      simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff, Nat.ble_eq] at ok
+      have small : (G.value env word1 0).toNat < 2 ^ 30 :=
         (Simplify.width_sound consistent 0 Simplify.analysisDepth word1).trans_le
           (Nat.pow_le_pow_right (by omega) ok.2)
       constructor
       · apply BitVec.eq_of_toNat_eq
         rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt small]
         rfl
-      · rw [consistent.const eq, ok.1]
-        rfl
+      · rw [consistent.const eq]
+        exact ok.1.imp (congrArg (BitVec.ofNat 32)) (congrArg (BitVec.ofNat 32))
     · cases ok
   | full low high =>
     change Simplify.allLanes G low high = true at ok

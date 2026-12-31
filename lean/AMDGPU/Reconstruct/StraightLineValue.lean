@@ -41,7 +41,7 @@ def fsrc (target : Target) (lane : Fin 64) (source : FSrc) : Word :=
   if source.negative then F32.negate target (R.vsrc lane source.source) else R.vsrc lane source.source
 
 def buffer? (resource : SReg) : Option Buffer :=
-  if (R.s (resource + 1)).extractLsb' 16 16 = 0 ∧ R.s (resource + 3) = 0x27000 then
+  if RawResource (R.s (resource + 1)) (R.s (resource + 3)) then
     some ⟨((R.s (resource + 1)).extractLsb' 0 16 ++ R.s resource).toNat,
       (R.s (resource + 2)).toNat⟩
   else none

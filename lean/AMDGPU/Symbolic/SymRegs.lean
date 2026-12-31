@@ -430,10 +430,9 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     let shifted1 ← node (.lanes (.wide (shift64Op op) true)) [low, high, amount, zero]
     let scc ← nonzero64 shifted0 shifted1
     return .regs [.s dst shifted0, .s (dst + 1) shifted1, .scc scc] (.pc next)
-  | .saveexec .. | .setMode .. | .flush .. | .flushCompare .. | .flushPacked ..
+  | .saveexec .. | .setMode .. | .flush .. | .flushPacked ..
   | .flushScale .. | .flushFmas .. | .sdwa .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
-  | .madConst .. | .permlane16Swap ..
-  | .f64 .. | .f64Scale .. | .f64Fmas .. | .cvtF32F64 .. | .cvtF64F32 .. | .vcmpLtF64 .. | .ldsLoad ..
+  | .madConst .. | .f64 .. | .f64Scale .. | .f64Fmas .. | .cvtF32F64 .. | .cvtF64F32 .. | .vcmpLtF64 .. | .ldsLoad ..
   | .matrixScaled .. | .packFp8 .. | .unpackFp8 .. | .dsReadTr8 .. => return .unsupported
   | .cbranch cond offset => do
     let target := (next + offset).toNat
@@ -611,6 +610,15 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     let b ← vsrc b
     let holds ← vcmpNode op a b
     return .regs (← writeActiveMask dst mask holds) (.pc next)
+  -- A flushed denormal is no NaN, so the flush does not change this comparison.
+  | .flushCompare op dst a b => do
+    if op ≠ .unordF32 ∨ a.absolute ∨ a.negative ∨ b.absolute ∨ b.negative then return .unsupported
+    else
+      let mask ← active
+      let a ← vsrc a.source
+      let b ← vsrc b.source
+      let holds ← vcmpNode .unordF32 a b
+      return .regs (← writeActiveMask dst mask holds) (.pc next)
   | .vcndmask dst a b mask => do
     let enabled ← active
     let a ← vsrc a
@@ -696,6 +704,24 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
       let here ← node .lane []
       let half ← lit 32
       let lower ← node (.lanes .slt) [here, half]
+      let newA ← node (.lanes .select) [lower, movedB, oldA]
+      let newB ← node (.lanes .select) [lower, oldB, movedA]
+      return .regs [.v a mask newA, .v b mask newB] (.pc next) [.full low high]
+  | .permlane16Swap a b => do
+    if a = b then return .unsupported
+    else
+      let mask ← active
+      let (low, high) ← execMask
+      let oldA ← readV a
+      let oldB ← readV b
+      let here ← node .lane []
+      let row ← lit 16
+      let other ← node (.lanes (.bin .xor)) [here, row]
+      let movedA ← node .pickLane [other, oldA]
+      let movedB ← node .pickLane [other, oldB]
+      let rows ← lit 31
+      let position ← node (.lanes (.bin .and)) [here, rows]
+      let lower ← node (.lanes .slt) [position, row]
       let newA ← node (.lanes .select) [lower, movedB, oldA]
       let newB ← node (.lanes .select) [lower, oldB, movedA]
       return .regs [.v a mask newA, .v b mask newB] (.pc next) [.full low high]

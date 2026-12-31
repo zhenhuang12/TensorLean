@@ -103,7 +103,8 @@ inductive Event where
 /-- Whether evaluation shows that these words describe a raw buffer. -/
 def rawBuffer (G : Graph) (word1 word3 : Id) : Bool :=
   match G.const? word3 with
-  | some value => value.beq 0x27000 && (Simplify.width G Simplify.analysisDepth word1).ble 16
+  | some value => (value.beq 0x27000 || value.beq 0x20000) &&
+      (Simplify.width G Simplify.analysisDepth word1).ble 30
   | none => false
 
 /-- Whether evaluation shows that a check holds. -/
