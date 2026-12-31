@@ -2,7 +2,9 @@ import AMDGPU.Frontend.Decode
 import AMDGPU.Lowering.FloatFormat
 import AMDGPU.Semantics.Accuracy
 import AMDGPU.Semantics.Atomic
+import AMDGPU.Semantics.Machine
 import AMDGPU.Semantics.WaitStates
+import Std.Data.HashMap
 
 /-! Execute straight-line code of one wave with the modeled effects, for `isa_hardware.py`.
 
@@ -43,12 +45,51 @@ def startMemory : Space → Memory
     else 0
   | .lds => fun _ => 0
 
-def finish (op : Pending) (regs : Regs) (memory : Space → Memory) : Regs × (Space → Memory) :=
-  (regs.setAll (op.regWrites memory), fun space => (memory space).writes (op.stores space))
+/-- Memory with its written bytes in a table. A definition whose result is itself a function runs again
+at every read, so the results below are structures. -/
+structure Stored where
+  memory : Memory
 
-def small (target : Target) : Fp8Kind → Spec.Numerics.FloatFormat
-  | .fp8 => target.fp8
-  | .bf8 => target.bf8
+/-- The table is built once, before the first read. -/
+@[noinline] def lookup (table : Std.HashMap Nat (BitVec 8)) (old : Memory) : Memory := fun byte =>
+  table[byte]?.getD (old byte)
+
+/-- `old` with the bytes of `writes`. -/
+def tabulate (old : Memory) (writes : List (Nat × BitVec 8)) : Stored :=
+  ⟨lookup (.ofList writes) old⟩
+
+/-- Memory after `op.land` with its written words in order. They land one at a time, so that a byte is
+computed once. -/
+def landed (op : Pending) (space : Space) (old : Memory) : Stored :=
+  let table := (op.written space).foldl (fun table entry =>
+    let new := op.land (lookup table old) [entry]
+    let bytes := (List.range op.size).map fun k => (entry.1 + k, new (entry.1 + k))
+    table.insertMany bytes) (∅ : Std.HashMap Nat (BitVec 8))
+  ⟨lookup table old⟩
+
+/-- As above, both spaces are computed once. -/
+@[noinline] def select (global lds : Stored) : Space → Memory
+  | .global => global.memory
+  | .lds => lds.memory
+
+/-- Complete an operation with its lanes in ascending order. -/
+def finish (op : Pending) (regs : Regs) (memory : Space → Memory) : Regs × (Space → Memory) :=
+  match op with
+  | .lanewise atomic =>
+    -- The result of `op.regWrites` and `op.land`, with one pass over the lanes.
+    let (updated, returned) := (List.finRange 64).foldl (fun (memory, returned) lane =>
+      let (memory, value) := atomic.step memory lane
+      (memory, returned.push value)) (memory atomic.space, #[])
+    let writes := atomic.result.toList.map fun dst =>
+      .v dst atomic.mask (Vector.ofFn fun lane : Fin 64 => returned.getD lane.val 0)
+    let written := (op.written atomic.space).flatMap fun entry =>
+      (List.range op.size).map fun k => (entry.1 + k, updated (entry.1 + k))
+    let updated := tabulate (memory atomic.space) written
+    (regs.setAll writes, fun space => if space = atomic.space then updated.memory else memory space)
+  | _ =>
+    let global := landed op .global (memory .global)
+    let lds := landed op .lds (memory .lds)
+    (regs.setAll (op.regWrites memory), select global lds)
 
 /-- `Instr.effect`, with `alignedDot`, `matrixDot` and `transposedItem` in place of what the manual leaves open. -/
 def effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
@@ -67,7 +108,7 @@ def effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
       | .inr value => fun _ => Vector.replicate 64 value
     if r.full then
       .regs ((List.range form.outputRegs).map fun reg => .v (dst + reg) Pending.allLanes
-        (form.result (matrixDot target (small target) form.format) (r.block a form.inputRegs) (r.block b form.inputRegs)
+        (form.result (matrixDot target target.small form.format) (r.block a form.inputRegs) (r.block b form.inputRegs)
           addend reg)) next
     else .fault
   | .dsReadTr16 .. =>
@@ -88,15 +129,6 @@ def execute : List (Instr × Nat) → (pc : Nat) → Regs → (Space → Memory)
     | .flat op =>
       let (regs, memory) := finish op regs memory
       execute rest next regs memory
-    | .atomic _ op =>
-      -- Lanes take their turn in ascending order.
-      let (updated, returned) := (List.finRange 64).foldl (fun (memory, returned) lane =>
-        let (memory, value) := op.step memory lane
-        (memory, returned.push value)) (memory op.space, #[])
-      let writes := op.result.toList.map fun dst =>
-        .v dst op.mask (Vector.ofFn fun lane : Fin 64 => returned.getD lane.val 0)
-      execute rest next (regs.setAll writes)
-        (fun space => if space = op.space then updated else memory space)
     | .wait .. => execute rest next regs memory
     | .barrier | .exit => .error s!"word {pc}: not straight-line code"
     | .fault => .error s!"word {pc}: fault"

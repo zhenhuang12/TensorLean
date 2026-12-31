@@ -3,24 +3,38 @@ import AMDGPU.Lowering.Instr.Sequence
 /-!
 Expected behaviour of PTX 32-bit loads and stores for the modeled AMDGPU opcodes. An operation is issued
 first and completes later, so each statement gives what is issued and what completing it does in any
-machine state. A load returns the memory at completion.
+machine state, for every completion the memory system may choose. Each loaded byte is a visible value of
+`Machine.Visible`. It is the byte in memory at completion when no other value is visible there.
 -/
 
 namespace AMDGPU.Lowering
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
+/-- What a load of workgroup `g` through `cache` may return for the word at `address`. -/
+def LoadedWord (m : Machine Group waves) (g : Group) (cache : Cache) (space : Space) (address : Nat)
+    (value : Word) : Prop :=
+  (∀ k < 4, m.Visible g cache space (address + k) (wordByte value k)) ∧
+  ((∀ k < 4, ∀ other, m.Visible g cache space (address + k) other →
+      other = m.memory g space (address + k)) →
+    value = (m.memory g space).read address)
+
 /-- A `vload` puts one word per address in consecutive registers of the active lanes and changes no
 memory. A missing address gives 0. -/
 def LoadLands (m : Machine Group waves) (g : Group) (i : Fin waves) (op : Pending) (rest : Wave)
     (space : Space) (dst count : Nat) (active : Fin 64 → Bool)
     (address : Nat → Fin 64 → Option Nat) : Prop :=
-  let m' := m.complete g i op rest
-  (∀ word < count, ∀ lane : Fin 64, ((m'.wave g i).regs.vgpr (dst + word))[lane] =
-    if active lane then ((address word lane).map (m.memory g space).read).getD 0
-    else (rest.regs.vgpr (dst + word))[lane]) ∧
-  Keeps rest.regs (m'.wave g i).regs ((List.range count).map (dst + ·)) [] ∧
-  m'.global = m.global ∧ m'.lds = m.lds
+  ∀ result, m.Allows g op result →
+    let m' := m.complete g i op rest result
+    (∀ word < count, ∀ lane : Fin 64,
+      let value := ((m'.wave g i).regs.vgpr (dst + word))[lane]
+      if active lane then
+        match address word lane with
+        | some place => LoadedWord m g .vector space place value
+        | none => value = 0
+      else value = (rest.regs.vgpr (dst + word))[lane]) ∧
+    Keeps rest.regs (m'.wave g i).regs ((List.range count).map (dst + ·)) [] ∧
+    m'.global = m.global ∧ m'.lds = m.lds
 
 /-- `ld.global.b32` and its vectors through a raw buffer. Word `word` of a lane is checked against the
 buffer's size on its own. -/
@@ -44,10 +58,11 @@ def LoadSharedExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :
 def LoadParamExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
   ∀ (r : Regs) (count dst base offset next : Nat),
     ∃ op, (Instr.sload count dst base offset).effect r next = .memory .lgkm op ∧
-      ∀ (m : Machine Group waves) (g : Group) (i : Fin waves) (rest : Wave),
-        let m' := m.complete g i op rest
-        (∀ word < count, (m'.wave g i).regs.sgpr (dst + word) =
-          m.global.read ((r.pair base).toNat + offset + 4 * word)) ∧
+      ∀ (m : Machine Group waves) (g : Group) (i : Fin waves) (rest : Wave) (result : Completion),
+        m.Allows g op result →
+        let m' := m.complete g i op rest result
+        (∀ word < count, LoadedWord m g .scalar .global ((r.pair base).toNat + offset + 4 * word)
+          ((m'.wave g i).regs.sgpr (dst + word))) ∧
         Keeps rest.regs (m'.wave g i).regs [] ((List.range count).map (dst + ·)) ∧
         m'.global = m.global ∧ m'.lds = m.lds
 
@@ -71,8 +86,9 @@ def StoreGlobalExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop 
     let address (lane : Fin 64) := buffer.base + distance lane
     WordsApart stores address →
     ∃ op, (Instr.bufferStore src addr resource offset).effect r next = .memory .vm op ∧
-      ∀ (m : Machine Group waves) (g : Group) (i : Fin waves) (rest : Wave),
-        let m' := m.complete g i op rest
+      ∀ (m : Machine Group waves) (g : Group) (i : Fin waves) (rest : Wave) (result : Completion),
+        m.Allows g op result →
+        let m' := m.complete g i op rest result
         StoreLands m.global m'.global stores address (fun lane => (r.vgpr src)[lane]) ∧
         m'.lds = m.lds ∧ (m'.wave g i).regs = rest.regs
 
@@ -83,8 +99,9 @@ def StoreSharedExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop 
     let address (word : Fin 64 × Fin 2) := (r.vgpr addr)[word.1].toNat + offset + 4 * word.2.val
     WordsApart stores address →
     ∃ op, (Instr.dsWrite64 addr data offset).effect r next = .memory .lgkm op ∧
-      ∀ (m : Machine Group waves) (g : Group) (i : Fin waves) (rest : Wave),
-        let m' := m.complete g i op rest
+      ∀ (m : Machine Group waves) (g : Group) (i : Fin waves) (rest : Wave) (result : Completion),
+        m.Allows g op result →
+        let m' := m.complete g i op rest result
         StoreLands (m.lds g) (m'.lds g) stores address
           (fun word => (r.vgpr (data + word.2.val))[word.1]) ∧
         (∀ h, h ≠ g → m'.lds h = m.lds h) ∧ m'.global = m.global ∧

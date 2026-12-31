@@ -12,7 +12,7 @@ lean	lean/ProofCore.lean	todo	todo	todo
 lean	lean/PtxSem/Semantics/CTAState.lean	todo	todo	todo
 lean	lean/PtxSem/Semantics/CTAStep.lean	todo	todo	todo
 lean	lean/PtxSem/Semantics/Float.lean	todo	todo	todo
-lean	lean/PtxSem/Semantics/FloatBits.lean	todo	todo	todo
+lean	lean/PtxSem/Semantics/FloatBits.lean	pass@shared/gfx950/FloatBits.json	pass@shared/gfx942/FloatBits.json	todo
 lean	lean/PtxSem/Semantics/FloatCodeIdioms.lean	todo	todo	todo
 lean	lean/PtxSem/Semantics/GridStep.lean	todo	todo	todo
 lean	lean/PtxSem/Semantics/InstrRegs.lean	todo	todo	todo
@@ -84,9 +84,9 @@ lean	lean/Reconstruct/Numerics/Approximate.lean	todo	todo	todo
 lean	lean/Reconstruct/Numerics/BoxCond.lean	todo	todo	todo
 lean	lean/Reconstruct/Numerics/BwdReplay.lean	todo	todo	todo
 lean	lean/Reconstruct/Numerics/Core.lean	todo	todo	todo
-lean	lean/Reconstruct/Numerics/Dyadic.lean	todo	todo	todo
+lean	lean/Reconstruct/Numerics/Dyadic.lean	pass@shared/gfx950/Dyadic.json	pass@shared/gfx942/Dyadic.json	todo
 lean	lean/Reconstruct/Numerics/FloatSemantics.lean	todo	todo	todo
-lean	lean/Reconstruct/Numerics/Fold.lean	todo	todo	todo
+lean	lean/Reconstruct/Numerics/Fold.lean	pass@shared/gfx950/Fold.json	pass@shared/gfx942/Fold.json	todo
 lean	lean/Reconstruct/Numerics/FwdNested.lean	todo	todo	todo
 lean	lean/Reconstruct/Numerics/FwdReplay.lean	todo	todo	todo
 lean	lean/Reconstruct/Numerics/FwdShift.lean	todo	todo	todo
@@ -94,13 +94,13 @@ lean	lean/Reconstruct/Numerics/Gemm.lean	todo	todo	todo
 lean	lean/Reconstruct/Numerics/GemmReplay.lean	todo	todo	todo
 lean	lean/Reconstruct/Numerics/InfReplay.lean	todo	todo	todo
 lean	lean/Reconstruct/Numerics/IntCond.lean	todo	todo	todo
-lean	lean/Reconstruct/Numerics/Perturbation.lean	todo	todo	todo
+lean	lean/Reconstruct/Numerics/Perturbation.lean	pass@shared/gfx950/Perturbation.json	pass@shared/gfx942/Perturbation.json	todo
 lean	lean/Reconstruct/Numerics/Replay.lean	todo	todo	todo
-lean	lean/Reconstruct/Numerics/SignCopy.lean	todo	todo	todo
+lean	lean/Reconstruct/Numerics/SignCopy.lean	pass@shared/gfx950/SignCopy.json	pass@shared/gfx942/SignCopy.json	todo
 lean	lean/Reconstruct/Numerics/Sm100Replay.lean	todo	todo	todo
-lean	lean/Reconstruct/Numerics/StandardModel.lean	todo	todo	todo
+lean	lean/Reconstruct/Numerics/StandardModel.lean	pass@shared/gfx950/StandardModel.json	pass@shared/gfx942/StandardModel.json	todo
 lean	lean/Reconstruct/Numerics/TensorCore.lean	todo	todo	todo
-lean	lean/Reconstruct/Numerics/Widening.lean	todo	todo	todo
+lean	lean/Reconstruct/Numerics/Widening.lean	pass@shared/gfx950/Widening.json	pass@shared/gfx942/Widening.json	todo
 lean	lean/Reconstruct/PureCert.lean	todo	todo	todo
 lean	lean/Reconstruct/Replay.lean	todo	todo	todo
 lean	lean/Reconstruct/Rules.lean	todo	todo	todo
@@ -125,7 +125,7 @@ lean	lean/Spec/Lowering/Lower.lean	todo	todo	todo
 lean	lean/Spec/Lowering/LoweredSimp.lean	todo	todo	todo
 lean	lean/Spec/Lowering/LoweredSpec.lean	todo	todo	todo
 lean	lean/Spec/Lowering/MemSpec.lean	todo	todo	todo
-lean	lean/Spec/Numerics/FloatFormat.lean	pass@shared/gfx950/FloatFormat.json	todo	todo
+lean	lean/Spec/Numerics/FloatFormat.lean	pass@shared/gfx950/FloatFormat.json	pass@shared/gfx942/FloatFormat.json	todo
 lean	lean/Spec/Numerics/InputRange.lean	pass@shared/gfx950/InputRange.json	pass@shared/gfx942/InputRange.json	todo
 lean	lean/Spec/Numerics/Quant.lean	pass@shared/gfx950/Quant.json	pass@shared/gfx942/Quant.json	todo
 lean	lean/Spec/Numerics/Round.lean	pass@shared/gfx950/Round.json	pass@shared/gfx942/Round.json	todo

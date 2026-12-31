@@ -1,42 +1,24 @@
 import AMDGPU.Reconstruct.Schedule
+import AMDGPU.Semantics.MachineRun
 
 /-! What a valid plan establishes about every interleaved execution. -/
 
 namespace AMDGPU
-
-/-- Every execution from `start` is free of faults and races, never gets stuck, ends within
-`bound` steps, and leaves `final` in global memory. No fairness is assumed. -/
-structure Machine.Correct {Group : Type} [DecidableEq Group] {waves : Nat} (program : Program)
-    (access : Access) (start : Machine Group waves) (final : Memory) (bound : Nat) : Prop where
-  no_fault : ∀ m, Reachable program start m → ∀ g i, ¬(m.wave g i).Faulty program access
-  no_race : ∀ m, Reachable program start m → ¬m.Race
-  progress : ∀ m, Reachable program start m → ¬m.Finished → ∃ m', m.Step program m'
-  terminates : ∀ (run : Nat → Machine Group waves) (steps : Nat), run 0 = start →
-    (∀ k < steps, (run k).Step program (run (k + 1))) → steps ≤ bound
-  result : ∀ m, Reachable program start m → m.Finished → m.global = final
 
 namespace Plan
 
 variable {Group : Type} {waves : Nat} {P : Plan Group waves}
   {program : Program} {access : Access} {start : Machine Group waves} {path : Path Group waves}
 
-theorem Inv.outstanding_valid (V : P.Valid program access start path) {interval n}
-    {m : Machine Group waves} (inv : Inv P path interval n m) (g : Group) (i : Fin waves)
-    {op : Pending} (member : op ∈ (m.wave g i).outstanding) :
-    P.OpValid access g i (interval g) op := by
-  have w := inv.wave g i
-  have := (V.pointValid g i _ w.bound).ops op ((subset_outstanding w.vm w.lgkm).subset member)
-  rwa [w.interval_eq] at this
-
-theorem Inv.no_fault (V : P.Valid program access start path) {interval n}
+theorem Inv.no_fault [Fintype Group] (V : P.Valid program access start path) {interval n}
     {m : Machine Group waves} (inv : Inv P path interval n m) (g : Group) (i : Fin waves) :
     ¬(m.wave g i).Faulty program access := by
   rintro ⟨running, fault⟩
   have w := inv.wave g i
-  have next := V.next g i _ (running_lt V w running)
+  have move := V.moves g i _ (running_lt V w running)
   have status := w.status
   rw [running] at status
-  have sub := subset_outstanding w.vm w.lgkm
+  have sub := subset_outstanding w.vm w.lgkm.sublist
   have quiet : ∀ {instr : Instr},
       (∀ op ∈ (path.point g i (n g i)).vm ++ (path.point g i (n g i)).lgkm,
         op.hazard instr = false) →
@@ -47,72 +29,101 @@ theorem Inv.no_fault (V : P.Valid program access start path) {interval n}
   have fetched : ∀ {instr size}, program (path.point g i (n g i)).pc = some (instr, size) →
       program (m.wave g i).pc = some (instr, size) := by
     intro _ _ h; rw [status.1]; exact h
-  generalize path.point g i (n g i + 1) = y at next
-  cases next with
+  generalize path.point g i (n g i + 1) = y at move
+  cases move with
   | regs _ fetch clear effect | wait _ fetch clear effect | exit _ fetch clear effect =>
     simp only [fetched fetch, w.effect_eq running clear, effect, or_false] at fault
     exact quiet clear fault
-  | vm _ fetch clear effect valid | lgkm _ fetch clear effect valid =>
+  | memory _ fetch clear effect holds =>
     simp only [fetched fetch, w.effect_eq running clear, effect] at fault
-    exact fault.elim (quiet clear) (· valid.allowed)
-  | @barrier instr _ _ fetch effect idle =>
+    exact fault.elim (quiet clear) (· holds.allowed)
+  | @barrier instr _ _ fetch effect =>
     have clear : ∀ op ∈ (path.point g i (n g i)).vm ++ (path.point g i (n g i)).lgkm,
-        op.hazard instr = false := by simp [idle]
+        op.hazard instr = false := fun op _ => barrier_no_hazard effect op
     simp only [fetched fetch, w.effect_eq running clear, effect, or_false] at fault
     exact quiet clear fault
 
-theorem Inv.no_race (V : P.Valid program access start path) {interval n}
+/-- What an outstanding operation changes: an owned byte by a store, or an accumulated word by the
+atomic operation the plan has for it. -/
+theorem Inv.writes [Fintype Group] (V : P.Valid program access start path) {interval n}
+    {m : Machine Group waves} (inv : Inv P path interval n m) {g i op}
+    (member : op ∈ (m.wave g i).outstanding) {space byte} (writes : op.WritesAt space byte) :
+    (P.Plain space byte ∧ P.Owned g i (interval g) space byte) ∨
+      (¬P.Plain space byte ∧ op.isAtomic = true) := by
+  have w := inv.wave g i
+  have holds := w.holds V member
+  cases atomic : op.isAtomic with
+  | false =>
+    obtain ⟨entry, stored, low, high⟩ := writes
+    rw [(Pending.plain_land atomic).2] at stored
+    have owned := (holds.stores space entry stored (byte - entry.1) (by omega)).1
+    rw [Nat.add_sub_cancel' low] at owned
+    refine .inl ⟨?_, owned⟩
+    exact V.plain w.bound (V.outstanding_issued g i _ w.bound op
+      ((subset_outstanding w.vm w.lgkm.sublist).subset member)) (.inr ⟨entry, stored, low, high⟩)
+  | true => exact .inr ⟨holds.not_plain atomic writes, rfl⟩
+
+theorem Inv.no_race [Fintype Group] (V : P.Valid program access start path) {interval n}
     {m : Machine Group waves} (inv : Inv P path interval n m) : ¬m.Race := by
-  rintro ⟨g, i, h, j, different, a, ha, b, hb, space, byte, shared, ⟨entry, stored, low, high⟩, other⟩
-  have validA := inv.outstanding_valid V g i ha
-  have validB := inv.outstanding_valid V h j hb
-  have ownA := (validA.stores space entry stored (byte - entry.1) (by omega)).1
-  rw [Nat.add_sub_cancel' low] at ownA
-  rcases other with ⟨entry', stored', low', high'⟩ | ⟨entry', read, rfl, low', high'⟩
-  · have ownB := (validB.stores space entry' stored' (byte - entry'.1) (by omega)).1
-    rw [Nat.add_sub_cancel' low'] at ownB
-    cases space with
-    | global => exact different (Option.some.inj (ownA.symm.trans ownB))
-    | lds =>
-      cases shared rfl
-      exact different (congrArg (Prod.mk g) (Option.some.inj (ownA.symm.trans ownB)))
-  · have free := (validB.reads entry' read (byte - entry'.2) (by omega)).1
-    rw [Nat.add_sub_cancel' low'] at free
-    generalize entry'.1 = space at *
-    cases space with
-    | global => exact Option.some_ne_none _ (ownA.symm.trans free)
-    | lds =>
-      cases shared rfl
-      exact Option.some_ne_none _ (ownA.symm.trans free)
+  rintro ⟨g, i, h, j, different, a, ha, b, hb, space, byte, shared, writes, other, mixed⟩
+  rcases inv.writes V ha writes with ⟨plain, ownA⟩ | ⟨accumulated, atomic⟩
+  · -- The second wave cannot own the byte too.
+    have alone : ¬P.Owned h j (interval h) space byte := by
+      intro ownB
+      cases space with
+      | global => exact different (Option.some.inj (ownA.symm.trans ownB))
+      | lds =>
+        cases shared rfl
+        exact different (congrArg (Prod.mk g) (Option.some.inj (ownA.symm.trans ownB)))
+    rcases other with ⟨entry', read, rfl, low', high'⟩ | writes'
+    · obtain ⟨-, fixed⟩ := (inv.wave h j).reads b hb entry' read (byte - entry'.2) (by omega)
+      rw [Nat.add_sub_cancel' low'] at fixed
+      rcases fixed with ⟨free, -⟩ | ⟨-, ownB, -⟩
+      · generalize entry'.1 = space at *
+        cases space with
+        | global => exact Option.some_ne_none _ (ownA.symm.trans free)
+        | lds =>
+          cases shared rfl
+          exact Option.some_ne_none _ (ownA.symm.trans free)
+      · exact alone ownB
+    · exact (inv.writes V hb writes').elim (alone ·.2) (·.1 plain)
+  · rcases other with ⟨entry', read, rfl, low', high'⟩ | writes'
+    · have plain := ((inv.wave h j).reads b hb entry' read (byte - entry'.2) (by omega)).1
+      rw [Nat.add_sub_cancel' low'] at plain
+      exact accumulated plain
+    · rcases inv.writes V hb writes' with ⟨plain, -⟩ | ⟨-, atomic'⟩
+      · exact accumulated plain
+      · exact mixed ⟨atomic, atomic'⟩
 
 variable [DecidableEq Group]
 
-theorem Inv.progress (V : P.Valid program access start path) {interval n}
+theorem Inv.progress [Fintype Group] (V : P.Valid program access start path) {interval n}
     {m : Machine Group waves} (inv : Inv P path interval n m) (unfinished : ¬m.Finished) :
     ∃ m', m.Step program m' := by
   -- An outstanding operation can always complete.
   have drain : ∀ g i, (m.wave g i).outstanding ≠ [] → ∃ m', m.Step program m' := by
     intro g i some
     cases hv : (m.wave g i).vm with
-    | cons op rest => exact ⟨_, .completeVm g i hv⟩
+    | cons op rest => exact ⟨_, .completeVm g i hv (m.allows_coherent g op)⟩
     | nil =>
       cases hl : (m.wave g i).lgkm with
-      | cons op rest => exact ⟨_, .completeLgkm g i (before := []) hl⟩
+      | cons op rest =>
+        exact ⟨_, .completeLgkm g i (before := []) hl (.inr (by simp)) (m.allows_coherent g op)⟩
       | nil => simp [Wave.outstanding, hv, hl] at some
   simp only [Machine.Finished, not_forall] at unfinished
   obtain ⟨g, i, unfinished⟩ := unfinished
   by_cases run : ∃ j, (m.wave g j).status = .running
   · obtain ⟨j, running⟩ := run
     have w := inv.wave g j
-    have next := V.next g j _ (running_lt V w running)
+    have move := V.moves g j _ (running_lt V w running)
     have status := w.status
     rw [running] at status
-    generalize path.point g j (n g j + 1) = y at next
-    cases next with
+    generalize path.point g j (n g j + 1) = y at move
+    cases move with
     | regs _ fetch clear effect =>
       rw [← status.1] at fetch
       exact ⟨_, .issue g j (.regs running fetch ((w.effect_eq running clear).trans effect))⟩
-    | vm _ fetch clear effect | lgkm _ fetch clear effect =>
+    | memory _ fetch clear effect =>
       rw [← status.1] at fetch
       exact ⟨_, .issue g j (.memory running fetch ((w.effect_eq running clear).trans effect))⟩
     | wait _ fetch clear effect =>
@@ -120,53 +131,60 @@ theorem Inv.progress (V : P.Valid program access start path) {interval n}
       by_cases idle : (m.wave g j).outstanding = []
       · refine ⟨_, .issue g j (.wait running fetch ((w.effect_eq running clear).trans effect) ?_)⟩
         have := List.append_eq_nil_iff.mp idle
-        exact ⟨by simp [this.1], fun _ => this.2⟩
+        exact ⟨by simp [this.1], by simp [this.2]⟩
       · exact drain g j idle
-    | barrier _ fetch effect idle =>
+    | barrier _ fetch effect =>
       rw [← status.1] at fetch
       exact ⟨_, .issue g j (.barrier running fetch
-        ((w.effect_eq running (by simp [idle])).trans effect))⟩
+        ((w.effect_eq running fun op _ => barrier_no_hazard effect op).trans effect))⟩
     | exit _ fetch clear effect =>
       rw [← status.1] at fetch
       by_cases idle : (m.wave g j).outstanding = []
       · exact ⟨_, .issue g j (.exit running fetch ((w.effect_eq running clear).trans effect) idle)⟩
       · exact drain g j idle
-  · -- Nobody runs, so the unfinished wave waits, and then nobody can have finished.
+  · -- Nobody runs, so the unfinished wave waits and its barrier opens.
     have waiting : (m.wave g i).status = .barrier := by
       cases h : (m.wave g i).status with
       | running => exact absurd ⟨i, h⟩ run
       | barrier => rfl
       | done => exact absurd h unfinished
-    refine ⟨_, .release g fun j => ?_⟩
-    cases h : (m.wave g j).status with
-    | running => exact absurd ⟨j, h⟩ run
-    | barrier => rfl
-    | done =>
-      have := inv.barrier_interval V waiting
-      have := inv.done_interval V h
-      omega
+    exact ⟨_, .release g ⟨i, waiting⟩ fun j running => run ⟨j, running⟩⟩
 
 omit [DecidableEq Group] in
-theorem Inv.result (V : P.Valid program access start path) {interval n}
+theorem Inv.result [Fintype Group] (V : P.Valid program access start path) {interval n}
     {m : Machine Group waves} (inv : Inv P path interval n m) (finished : m.Finished) :
     m.global = P.globalEnd := by
   funext byte
-  rcases V.global_covered byte with same | ⟨g, i, op, member, entry, stored, low, high⟩
-  · exact (inv.global byte).elim (fun h => h.trans same.symm) id
+  by_cases plain : P.Plain .global byte
+  rotate_left
+  · obtain ⟨kind, sum⟩ := Option.ne_none_iff_exists'.mp plain
+    have aligned : byte / 4 * 4 % 4 = 0 := by omega
+    have nothing : ∀ g i, left path n m (byte / 4 * 4) g i = 0 := by
+      intro g i
+      have status := (inv.wave g i).status
+      rw [finished g i] at status
+      rw [left, status.2, status.1]
+      exact unlanded_done _ _
+    have word := inv.sum _ kind aligned sum
+    simp only [nothing, Finset.sum_const_zero, Multiset.foldl_zero] at word
+    have here := congrArg (wordByte · (byte % 4)) word
+    simp only [Memory.wordByte_read _ _ _ (show byte % 4 < 4 by omega)] at here
+    rwa [show byte / 4 * 4 + byte % 4 = byte by omega] at here
+  rcases V.global_covered byte plain with same | ⟨g, i, op, member, entry, stored, low, high⟩
+  · exact (inv.global byte plain).elim (·.trans same.symm) id
   · have w := inv.wave g i
     have status := w.status
     rw [finished g i] at status
     rw [← status.1] at member
-    rcases w.global_landed op member with h | h
+    rcases w.landed .global (.inl rfl) op member with h | h
     · rw [status.2] at h; simp at h
-    · exact h entry stored byte low high
+    · exact (h entry stored byte low high).2.1
 
-theorem Valid.correct [Fintype Group] (V : P.Valid program access start path)
-    (positive : 0 < waves) :
+theorem Valid.correct [Fintype Group] (V : P.Valid program access start path) :
     start.Correct program access P.globalEnd (total path (fun _ _ => 0) start) where
-  no_fault m h := by obtain ⟨_, _, inv⟩ := Inv.reachable V positive h; exact inv.no_fault V
-  no_race m h := by obtain ⟨_, _, inv⟩ := Inv.reachable V positive h; exact inv.no_race V
-  progress m h := by obtain ⟨_, _, inv⟩ := Inv.reachable V positive h; exact inv.progress V
+  no_fault m h := by obtain ⟨_, _, inv⟩ := Inv.reachable V h; exact inv.no_fault V
+  no_race m h := by obtain ⟨_, _, inv⟩ := Inv.reachable V h; exact inv.no_race V
+  progress m h := by obtain ⟨_, _, inv⟩ := Inv.reachable V h; exact inv.progress V
   terminates run steps first step := by
     have : ∀ k ≤ steps, ∃ interval n, Inv P path interval n (run k) ∧
         k + total path n (run k) ≤ total path (fun _ _ => 0) start := by
@@ -176,11 +194,11 @@ theorem Valid.correct [Fintype Group] (V : P.Valid program access start path)
       | succ k ih =>
         intro bound
         obtain ⟨_, _, inv, le⟩ := ih (by omega)
-        obtain ⟨interval, n, inv, less⟩ := inv.step V positive (step k (by omega))
+        obtain ⟨interval, n, inv, less⟩ := inv.step V (step k (by omega))
         exact ⟨interval, n, inv, by omega⟩
     obtain ⟨_, _, _, le⟩ := this steps (Nat.le_refl _)
     omega
-  result m h := by obtain ⟨_, _, inv⟩ := Inv.reachable V positive h; exact inv.result V
+  result m h := by obtain ⟨_, _, inv⟩ := Inv.reachable V h; exact inv.result V
 
 end Plan
 

@@ -1,3 +1,4 @@
+import AMDGPU.Semantics.FloatOps
 import AMDGPU.Lowering.Instr.OpsSpec
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum
@@ -309,9 +310,19 @@ theorem min_float_expected : MinFloatExpected := by
           exact ⟨Or.inl rfl, less_irrefl _, less_asymm _ _ less⟩
         · rename_i notLess
           exact ⟨Or.inr rfl, Bool.eq_false_iff.mpr notLess, less_irrefl _⟩
-  · have nan : isNaN 0x7f800001 = true := by simp [isNaN, F32.decode]
-    have signaling : isSignalingNaN 0x7f800001 = true := by rw [isSignalingNaN, nan]; rfl
-    rw [minF32, signaling]
-    rfl
+  · -- setting a mantissa bit of a NaN keeps it a NaN
+    have quieted (word : Word) (nan : isNaN word = true) : isNaN (word ||| 0x00400000) = true := by
+      simp only [isNaN, decide_eq_true_eq] at nan ⊢
+      exact F32.decode_quiet nan
+    intro a b signaling
+    have nan {word : Word} (h : isSignalingNaN word = true) : isNaN word = true := by
+      rw [isSignalingNaN, Bool.and_eq_true] at h
+      exact h.1
+    unfold minF32
+    simp only [Bool.true_and]
+    split_ifs with first second
+    · exact quieted a (nan first)
+    · exact quieted b (nan second)
+    all_goals simp_all
 
 end AMDGPU.Lowering.Ops

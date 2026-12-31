@@ -348,7 +348,11 @@ class SignoffTests(unittest.TestCase):
                 self.assertIn(theorem, report["error"])
             else:
                 self.assertEqual(report["pending"], [self.entry])
-                self.assertIn(theorem, report["audits"]["core"]["axioms"])
+                axioms = report["audits"]["core"]["axioms"]
+                self.assertEqual([a["theorem"] for a in axioms], [theorem])
+                self.assertEqual(
+                    list(report["kernel_replay"].values()), [["AMDGPU.Target"]]
+                )
                 self.assertEqual(report["certificates"], 0)
 
     @unittest.skipUnless(shutil.which("lake"), "requires the pinned Lean toolchain")
@@ -415,6 +419,7 @@ class SignoffTests(unittest.TestCase):
         with (
             patch.dict(contracts.CONTRACTS, {("gfx942", self.source): tuple(rules)}),
             patch.object(verify, "DOCS", self.root),
+            patch.object(verify, "ROOT", self.root),
         ):
             contracts.check_contract(
                 record, "gfx942", self.source, "goal", ["delta"], self.root
@@ -437,7 +442,9 @@ class SignoffTests(unittest.TestCase):
                     [a["contract"]["capture_sha256"] for a in audits], list(variants)
                 )
                 for variant, audit in zip((8, 4), audits):
-                    self.assertIn(f"Test.result{variant}", audit["axioms"])
+                    self.assertEqual(
+                        audit["axioms"][0]["theorem"], f"Test.result{variant}"
+                    )
             config["num_warps"] = 16
             with self.assertRaisesRegex(ValueError, "unregistered dispatch"):
                 verify.verify_certificates(package, "gfx942", data, full=True)

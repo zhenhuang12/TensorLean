@@ -1,4 +1,4 @@
-import AMDGPU.Target
+import AMDGPU.Semantics.Device
 import Spec.Numerics.FloatFormat
 
 /-!
@@ -26,6 +26,11 @@ def Target.fp8 : Target → FloatFormat
 def Target.bf8 : Target → FloatFormat
   | .gfx950 => .e5m2
   | .gfx942 => e5m2fnuz
+
+/-- The 8-bit formats that a matrix instruction names. -/
+def Target.small (target : Target) : Fp8Kind → FloatFormat
+  | .fp8 => target.fp8
+  | .bf8 => target.bf8
 
 /-- A format's name in an AMD binding. -/
 def formatName (F : FloatFormat) : String :=

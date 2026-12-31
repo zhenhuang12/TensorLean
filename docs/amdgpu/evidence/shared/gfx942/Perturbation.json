@@ -1,0 +1,39 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "lean/Reconstruct/Numerics/Perturbation.lean"
+  ],
+  "certificate": "AMDGPU/Reconstruct/Numerics/Perturbation.lean",
+  "declarations": {
+    "OperandErrorExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.OperandErrorExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.operand_error_expected"
+    },
+    "ProductRelativeExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.ProductRelativeExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.product_relative_expected"
+    },
+    "SumRelativeExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.SumRelativeExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.sum_relative_expected"
+    },
+    "CarriedRoundingExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.CarriedRoundingExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.carried_rounding_expected"
+    },
+    "ExponentialErrorExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.ExponentialErrorExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.exponential_error_expected"
+    },
+    "RegisterOperandErrorExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.RegisterOperandErrorExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.register_operand_error_expected"
+    }
+  }
+}

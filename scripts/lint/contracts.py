@@ -168,16 +168,91 @@ SHARED_SPEC = {
         {"SigmaRangeExpected": "sigma_range_expected"},
     ),
 }
-# The FP8 encodings differ by target. gfx942 stays unregistered until its
-# conversions have been compared on a device, see tests/amdgpu/fp8_hardware.py.
-GFX950_FORMATS = {
+# The FP8 encodings differ by target. tests/amdgpu/fp8_hardware.py compared each
+# target's conversions on a device.
+FP8_FORMATS = {
+    "gfx950": {"Gfx950Fp8Expected": "gfx950_fp8_expected"},
+    "gfx942": {"Gfx942Fp8Expected": "gfx942_fp8_expected"},
+}
+FLOAT_FORMATS = {
     "CommonFormatsExpected": "common_formats_expected",
-    "Gfx950Fp8Expected": "gfx950_fp8_expected",
     "FormatRoundExpected": "format_round_expected",
     "FormatNamesExpected": "format_names_expected",
     "SharedNameConflates": "shared_name_conflates",
     "DefaultFormatExpected": "default_format_expected",
 }
+
+# Error model of the float instructions. Statements live next to their proofs.
+NUMERICS = {
+    "StandardModel": {
+        "NearestErrorExpected": "nearest_error_expected",
+        "FormatErrorExpected": "format_error_expected",
+        "DirectedSideExpected": "directed_side_expected",
+        "AnyModeErrorExpected": "any_mode_error_expected",
+        "WithinSpacingExpected": "within_spacing_expected",
+        "SpacingCountExpected": "spacing_count_expected",
+        "FormatRangeExpected": "format_range_expected",
+        "FormatMarginExpected": "format_margin_expected",
+        "OperationErrorExpected": "operation_error_expected",
+        "RealRoundExpected": "real_round_expected",
+    },
+    "Perturbation": {
+        "OperandErrorExpected": "operand_error_expected",
+        "ProductRelativeExpected": "product_relative_expected",
+        "SumRelativeExpected": "sum_relative_expected",
+        "CarriedRoundingExpected": "carried_rounding_expected",
+        "ExponentialErrorExpected": "exponential_error_expected",
+        "RegisterOperandErrorExpected": "register_operand_error_expected",
+    },
+    "Fold": {
+        "FoldSizeExpected": "fold_size_expected",
+        "FoldErrorExpected": "fold_error_expected",
+        "FmaLoopExpected": "fma_loop_expected",
+    },
+    "Dyadic": {
+        "DyadicArithmeticExpected": "dyadic_arithmetic_expected",
+        "DyadicOrderExpected": "dyadic_order_expected",
+        "DyadicRationalExpected": "dyadic_rational_expected",
+        "DyadicFormatExpected": "dyadic_format_expected",
+        "DyadicRegisterExpected": "dyadic_register_expected",
+        "DyadicModelExpected": "dyadic_model_expected",
+    },
+    "Widening": {
+        "HighHalfExpected": "high_half_expected",
+        "WidenInstructionsExpected": "widen_instructions_expected",
+        "WidenPairExpected": "widen_pair_expected",
+        "WidenRoundedExpected": "widen_rounded_expected",
+    },
+    "SignCopy": {
+        "SignMaskExpected": "sign_mask_expected",
+        "SignOfNumberExpected": "sign_of_number_expected",
+        "SignBitExpected": "sign_bit_expected",
+        "SignedNumberExpected": "signed_number_expected",
+        "SignCopyExpected": "sign_copy_expected",
+    },
+}
+# Codes of every float format, and how the FP8 codes differ between the targets.
+FLOAT_CODES = {
+    "RegisterFormatsExpected": "register_formats_checked",
+    "RoundTripExpected": "round_trip_checked",
+    "RoundedHasCodeExpected": "rounded_has_code_checked",
+    "NonFiniteCodesExpected": "non_finite_codes_checked",
+}
+TARGET_CODES = {
+    "TargetsDifferExpected": "targets_differ_expected",
+    "Bf8NonFiniteExpected": "bf8_non_finite_expected",
+}
+
+
+def checks(module, namespace, theorems, proved_in=None):
+    return {
+        statement: Check(
+            f"{module}Spec.lean",
+            f"{namespace}.{statement}",
+            f"{proved_in or namespace}.{theorem}",
+        )
+        for statement, theorem in theorems.items()
+    }
 
 
 def shared_contract(proof, theorems):
@@ -200,9 +275,31 @@ for shared_name, (shared_proof, shared_theorems) in SHARED_SPEC.items():
         CONTRACTS[shared_target, f"lean/Spec/{shared_name}.lean"] = shared_contract(
             shared_proof, shared_theorems
         )
-CONTRACTS["gfx950", "lean/Spec/Numerics/FloatFormat.lean"] = shared_contract(
-    "Numerics", GFX950_FORMATS
-)
+for format_target, target_formats in FP8_FORMATS.items():
+    CONTRACTS[format_target, "lean/Spec/Numerics/FloatFormat.lean"] = shared_contract(
+        "Numerics", FLOAT_FORMATS | target_formats
+    )
+numerics_folder = "AMDGPU/Reconstruct/Numerics/"
+numerics_namespace = "AMDGPU.Reconstruct.Numerics"
+for numerics_target in ("gfx950", "gfx942"):
+    for numerics_name, numerics_theorems in NUMERICS.items():
+        numerics_module = f"{numerics_folder}{numerics_name}"
+        CONTRACTS[
+            numerics_target, f"lean/Reconstruct/Numerics/{numerics_name}.lean"
+        ] = Contract(
+            f"{numerics_module}.lean",
+            checks(numerics_module, numerics_namespace, numerics_theorems),
+        )
+    CONTRACTS[numerics_target, "lean/PtxSem/Semantics/FloatBits.lean"] = Contract(
+        f"{numerics_folder}TargetFormats.lean",
+        checks(
+            "AMDGPU/Semantics/FloatCode",
+            "AMDGPU.FloatCode",
+            FLOAT_CODES,
+            numerics_namespace,
+        )
+        | checks(f"{numerics_folder}TargetFormats", numerics_namespace, TARGET_CODES),
+    )
 
 
 def contracts_for(target, source):

@@ -29,6 +29,12 @@ def Memory.write (memory : Memory) (address : Nat) (value : Word) : Memory := fu
 def Memory.writes (memory : Memory) (list : List (Nat × Word)) : Memory :=
   list.foldl (fun m entry => m.write entry.1 entry.2) memory
 
+/-- Write the low `size` bytes of each word, from its address on. -/
+def Memory.put (memory : Memory) (size : Nat) (list : List (Nat × Word)) : Memory :=
+  list.foldl (fun memory entry byte =>
+    if entry.1 ≤ byte ∧ byte < entry.1 + size then wordByte entry.2 (byte - entry.1)
+    else memory byte) memory
+
 inductive Space | global | lds
   deriving DecidableEq, Repr
 
@@ -257,6 +263,26 @@ def Regs.buffer? (r : Regs) (resource : SReg) : Option Buffer :=
 def Buffer.address? (buffer : Buffer) (offset : Nat) : Option Nat :=
   if offset < buffer.records then some (buffer.base + offset) else none
 
+/-- Atomic operations on a 32-bit word, as in `BUFFER_ATOMIC_ADD` and `DS_ADD_U32`. Float addition is
+absent because its result depends on the order. -/
+inductive Rmw | add | and | or | xor | umin | umax | smin | smax
+  deriving DecidableEq, Repr
+
+def Rmw.eval (kind : Rmw) (old operand : Word) : Word :=
+  match kind with
+  | .add => old + operand
+  | .and => old &&& operand
+  | .or => old ||| operand
+  | .xor => old ^^^ operand
+  | .umin => if old ≤ operand then old else operand
+  | .umax => if old ≤ operand then operand else old
+  | .smin => if old.sle operand then old else operand
+  | .smax => if old.sle operand then operand else old
+
+def Memory.updates (memory : Memory) (kind : Rmw) (list : List (Nat × Word)) : Memory :=
+  list.foldl (fun memory entry =>
+    memory.write entry.1 (kind.eval (memory.read entry.1) entry.2)) memory
+
 /-- The counters that track outstanding operations. -/
 inductive Queue | vm | lgkm
   deriving DecidableEq, Repr
@@ -303,10 +329,11 @@ def Regs.locate (r : Regs) (address : Address) : Option Location :=
       some { global value with queue := none }
     else none
 
-/-- The value an 8- or 16-bit load writes, given the register before it. `address` is the byte address
-and `word` the aligned word that contains it. -/
-def NarrowLoad.value (load : NarrowLoad) (address : Nat) (word old : Word) : Word :=
-  let bits := word >>> (8 * (address % 4))
+def NarrowLoad.size (load : NarrowLoad) : Nat := if load.short then 2 else 1
+
+/-- The value an 8- or 16-bit load writes, given the register before it. The loaded bytes are the low
+ones of `bits`. -/
+def NarrowLoad.value (load : NarrowLoad) (bits old : Word) : Word :=
   let wide : Word := match load.short, load.signed with
     | false, false => (bits.extractLsb' 0 8).setWidth 32
     | false, true => (bits.extractLsb' 0 8).signExtend 32
@@ -317,17 +344,105 @@ def NarrowLoad.value (load : NarrowLoad) (address : Nat) (word old : Word) : Wor
   | .half target false => (device target).d16Other (old.extractLsb' 16 16) ++ wide.extractLsb' 0 16
   | .half target true => wide.extractLsb' 0 16 ++ (device target).d16Other (old.extractLsb' 0 16)
 
+/-- A read-modify-write of one word for each active lane. `Atomic.run` says what it does. -/
+structure Atomic where
+  space : Space
+  op : AtomicOp
+  /-- Lanes without an address do nothing and return zero. -/
+  addresses : Lanes (Option Nat)
+  mask : Lanes Bool
+  data : Lanes Word
+  compare : Lanes Word
+  result : Option VReg
+
+namespace AtomicOp
+
+/-- The value left in memory, from the value there, the data and the comparison value. -/
+def eval (op : AtomicOp) (old data compare : Word) : Word :=
+  match op with
+  | .swap => data
+  | .cmpswap => if old = compare then data else old
+  | .add => old + data
+  | .sub => old - data
+  | .rsub => data - old
+  | .smin => if old.slt data then old else data
+  | .umin => if old.ult data then old else data
+  | .smax => if data.sle old then old else data
+  | .umax => if data.ule old then old else data
+  | .and => old &&& data
+  | .or => old ||| data
+  | .xor => old ^^^ data
+  | .inc => if data.ule old then 0 else old + 1
+  | .dec => if old = 0 ∨ data.ult old then data else old - 1
+  | .addF32 target =>
+    F32.withNaN target .dsAdd [old, data] (F32.addValue (F32.decode old) (F32.decode data))
+  | .addF32Global target => (device target).atomicAdd old data
+
+end AtomicOp
+
+namespace Atomic
+
+/-- The address a lane operates on. -/
+def address? (op : Atomic) (lane : Fin 64) : Option Nat :=
+  if op.mask[lane] then op.addresses[lane] else none
+
+/-- The step of one lane, and the value it returns. -/
+def step (op : Atomic) (memory : Memory) (lane : Fin 64) : Memory × Word :=
+  match op.address? lane with
+  | none => (memory, 0)
+  | some address =>
+    let old := memory.read address
+    (memory.write address (op.op.eval old op.data[lane] op.compare[lane]), old)
+
+/-- Memory after the lanes of `order` in turn. -/
+def run (op : Atomic) (memory : Memory) (order : List (Fin 64)) : Memory :=
+  order.foldl (fun memory lane => (op.step memory lane).1) memory
+
+/-- The value a lane returns: that of memory when its turn comes. -/
+def returned (op : Atomic) (memory : Memory) (order : List (Fin 64)) (lane : Fin 64) : Word :=
+  (op.step (op.run memory (order.takeWhile (· ≠ lane))) lane).2
+
+/-- Register writes on completion. -/
+def regWrites (op : Atomic) (memory : Memory) (order : List (Fin 64)) : List RegWrite :=
+  op.result.toList.map fun dst => .v dst op.mask (Vector.ofFn (op.returned memory order))
+
+/-- The bytes an operation reads and writes. -/
+def Touches (op : Atomic) (byte : Nat) : Prop :=
+  ∃ lane address, op.address? lane = some address ∧ address ≤ byte ∧ byte < address + 4
+
+end Atomic
+
+/-- The commuting operation that has the same effect on memory, with its operand. Subtraction adds the
+negated data. -/
+def AtomicOp.rmw? : AtomicOp → Option (Rmw × (Word → Word))
+  | .add => some (.add, id)
+  | .sub => some (.add, (-·))
+  | .and => some (.and, id)
+  | .or => some (.or, id)
+  | .xor => some (.xor, id)
+  | .umin => some (.umin, id)
+  | .umax => some (.umax, id)
+  | .smin => some (.smin, id)
+  | .smax => some (.smax, id)
+  | _ => none
+
 /-- An issued memory operation, with word addresses. -/
 inductive Pending where
   | sload (dst : SReg) (addresses : List Nat)
   /-- Word `k` of each lane goes to register `dst + k`. A missing address reads zero. -/
   | vload (space : Space) (dst : VReg) (mask : Lanes Bool) (addresses : List (Lanes (Option Nat)))
   | store (space : Space) (writes : List (Nat × Word))
-  /-- An 8- or 16-bit load. It reads the aligned word around each byte address. -/
+  /-- An 8- or 16-bit load from byte addresses. -/
   | nload (space : Space) (load : NarrowLoad) (dst : VReg) (mask : Lanes Bool)
     (addresses : Lanes (Option Nat)) (old : Lanes Word)
+  /-- An 8- or 16-bit store of the low bytes of each word to a byte address. -/
+  | nstore (space : Space) (short : Bool) (writes : List (Nat × Word))
   /-- `DS_READ_B64_TR_B16`. `source` gives the lane and 16-bit item that each item comes from. -/
   | tload (dst : VReg) (addresses : Lanes Nat) (source : Fin 64 → Fin 4 → Fin 64 × Fin 4)
+  /-- Combine each word with an operand in one step, without returning the old value. -/
+  | rmw (space : Space) (kind : Rmw) (writes : List (Nat × Word))
+  /-- An atomic operation that returns the old value or depends on the order of its lanes. -/
+  | lanewise (op : Atomic)
   /-- Known values that arrive later, one register each. -/
   | deliver (dst : VReg) (mask : Lanes Bool) (values : List (Lanes Word))
 
@@ -354,10 +469,12 @@ def regWrites (memory : Space → Memory) : Pending → List RegWrite
   | .vload space dst mask addresses =>
     addresses.zipIdx.map fun entry => .v (dst + entry.2) mask
       (entry.1.map fun address => (address.map (memory space).read).getD 0)
-  | .store .. => []
+  | .store .. | .nstore .. | .rmw .. => []
+  -- Lanes in ascending order. A completion may choose any order.
+  | .lanewise op => op.regWrites (memory op.space) (List.finRange 64)
   | .nload space load dst mask addresses old =>
-    [.v dst mask (Vector.ofFn fun lane => load.value (addresses[lane].getD 0)
-      ((addresses[lane].map fun address => (memory space).read (address / 4 * 4)).getD 0) old[lane])]
+    [.v dst mask (Vector.ofFn fun lane =>
+      load.value ((addresses[lane].map (memory space).read).getD 0) old[lane])]
   | .tload dst addresses source =>
     [.v dst allLanes (transposed (memory .lds) addresses source false),
       .v (dst + 1) allLanes (transposed (memory .lds) addresses source true)]
@@ -369,15 +486,23 @@ def reads : Pending → List (Space × Nat)
   | .vload space _ mask addresses => addresses.flatMap fun lanes =>
     (List.finRange 64).filterMap fun lane =>
       if mask[lane] then lanes[lane].map (space, ·) else none
-  | .store .. | .deliver .. => []
+  | .store .. | .nstore .. | .rmw .. | .deliver .. => []
+  | .lanewise op => (List.finRange 64).filterMap fun lane =>
+    (op.address? lane).map (op.space, ·)
   | .nload space _ _ mask addresses _ => (List.finRange 64).filterMap fun lane =>
-    if mask[lane] then addresses[lane].map fun address => (space, address / 4 * 4) else none
+    if mask[lane] then addresses[lane].map (space, ·) else none
   | .tload _ addresses _ => (List.finRange 64).flatMap fun lane =>
     [(.lds, addresses[lane]), (.lds, addresses[lane] + 4)]
 
-/-- Words written, with their values. -/
+/-- The bytes read or written at each address. -/
+def size : Pending → Nat
+  | .nload _ load .. => load.size
+  | .nstore _ short _ => if short then 2 else 1
+  | _ => 4
+
+/-- Values stored, by address. An operation stores the low `size` bytes. -/
 def stores (space : Space) : Pending → List (Nat × Word)
-  | .store target writes => if target = space then writes else []
+  | .store target writes | .nstore target _ writes => if target = space then writes else []
   | _ => []
 
 def vregs : Pending → List VReg
@@ -385,6 +510,7 @@ def vregs : Pending → List VReg
   | .nload _ _ dst _ _ _ => [dst]
   | .tload dst _ _ => [dst, dst + 1]
   | .deliver dst _ values => (List.range values.length).map (dst + ·)
+  | .lanewise op => op.result.toList
   | _ => []
 
 def sregs : Pending → List SReg
@@ -397,28 +523,15 @@ def hazard (pending : Pending) (instr : Instr) : Bool :=
 
 end Pending
 
-/-- A read-modify-write of one word for each active lane. The machine has no rule for it yet, so a wave
-stops there. `apply` says what the operation does. -/
-structure Atomic where
-  space : Space
-  op : AtomicOp
-  /-- Lanes without an address do nothing and return zero. -/
-  addresses : Lanes (Option Nat)
-  mask : Lanes Bool
-  data : Lanes Word
-  compare : Lanes Word
-  result : Option VReg
-
 inductive Effect where
   /-- Write registers and continue at `pc`. -/
   | regs (writes : List RegWrite) (pc : Nat)
   | memory (queue : Queue) (op : Pending)
   /-- An operation that both counters track, so only a wait for zero on both completes it. The machine
-  has no rule for it yet. -/
+  has no rule for it and rejects the program. -/
   | flat (op : Pending)
-  /-- `queue` is empty for a flat operation. -/
-  | atomic (queue : Option Queue) (op : Atomic)
-  | wait (vm : Option Nat) (lgkm : Bool)
+  /-- Wait until the counters are at most the given values. -/
+  | wait (vm lgkm : Option Nat)
   | barrier
   | exit
   | fault
@@ -426,15 +539,12 @@ inductive Effect where
 def writeS64 (dst : SReg) (value : BitVec 64) : List RegWrite :=
   [.s dst (value.extractLsb' 0 32), .s (dst + 1) (value.extractLsb' 32 32)]
 
-/-- Join stored bytes into words. The machine writes whole words, so this fails unless the lanes write
-all four bytes of every word exactly once. -/
-def wholeWords (bytes : List (Nat × BitVec 8)) : Option (List (Nat × Word)) := do
-  let words ← (bytes.filter fun entry => entry.1 % 4 == 0).mapM fun entry => do
-    let byte1 ← bytes.lookup (entry.1 + 1)
-    let byte2 ← bytes.lookup (entry.1 + 2)
-    let byte3 ← bytes.lookup (entry.1 + 3)
-    return (entry.1, byte3 ++ byte2 ++ byte1 ++ entry.2)
-  if (bytes.map Prod.fst).Nodup ∧ bytes.length = 4 * words.length then some words else none
+/-- The outstanding operation of an atomic instruction. -/
+def Atomic.pending (op : Atomic) : Pending :=
+  match op.result, op.op.rmw? with
+  | none, some (kind, operand) => .rmw op.space kind ((List.finRange 64).filterMap fun lane =>
+      (op.address? lane).map (·, operand op.data[lane]))
+  | _, _ => .lanewise op
 
 def Location.issue (location : Location) (op : Pending) : Effect :=
   match location.queue with
@@ -449,7 +559,7 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
   | .branch offset => .regs [] (next + offset).toNat
   | .endpgm => .exit
   | .barrier => .barrier
-  | .waitcnt vm lgkm => .wait vm lgkm
+  | .waitcnt vm lgkm => .wait vm (if lgkm then some 0 else none)
   | .smov dst src => .regs [.s dst (r.ssrc src)] next
   | .smov64 dst src => .regs (writeS64 dst (r.ssrc64 src)) next
   | .sop2 op dst a b =>
@@ -513,9 +623,7 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
     .memory .lgkm (.vload .lds dst r.exec
       [Vector.ofFn fun lane => some ((r.vgpr addr)[lane].toNat + offset)])
   | .cbranch cond offset => .regs [] (if cond.eval r then (next + offset).toNat else next)
-  -- Section 4.4 returns LDS operations in order, but the machine completes them in any order. A
-  -- positive count then says nothing about a particular operation, so the wait promises nothing.
-  | .waitLgkm _ => .wait none false
+  | .waitLgkm count => .wait none (some count)
   | .sop64 op dst a b =>
     let value := op.eval (r.ssrc64 a) (r.ssrc64 b)
     .regs (writeS64 dst value ++ [.scc (value != 0)]) next
@@ -587,7 +695,7 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
     let addend : Nat → Lanes Word := match c with
       | .inl first => r.block first shape.outputRegs
       | .inr value => fun _ => Vector.replicate 64 value
-    -- The manual says that EXEC is ignored. gfx942 writes nothing without active lanes, and a partial
+    -- The manual says that EXEC is ignored. Both devices write nothing without active lanes, and a partial
     -- mask changes the products, so only full waves have a meaning.
     if r.full then
       .regs ((List.range shape.outputRegs).map fun reg => .v (dst + reg) Pending.allLanes
@@ -683,33 +791,25 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
       if r.exec[lane] then (List.range count).filterMap fun k =>
         (location.address (4 * k))[lane].map (·, (r.block src count k)[lane])
       else []))
-  -- 16-bit accesses must be aligned, or they could span two words.
   | .narrowLoad form dst address =>
     match r.locate address with
     | none => .fault
     | some location =>
-      if ∀ lane : Fin 64, r.exec[lane] → form.short → (location.address 0)[lane].getD 0 % 2 = 0 then
-        location.issue (.nload location.space form dst r.exec (location.address 0)
-          (match form.place with
-            | .word => Vector.replicate 64 0
-            | .half .. => r.vgpr dst))
-      else .fault
+      location.issue (.nload location.space form dst r.exec (location.address 0)
+        (match form.place with
+          | .word => Vector.replicate 64 0
+          | .half .. => r.vgpr dst))
   | .narrowStore short upper src address =>
     match r.locate address with
     | none => .fault
     | some location =>
-      let bytes := (List.finRange 64).flatMap fun lane =>
-        if r.exec[lane] then (List.range (if short then 2 else 1)).filterMap fun k =>
-          (location.address k)[lane].map
-            (·, wordByte (r.vgpr src)[lane] ((if upper then 2 else 0) + k))
-        else []
-      match wholeWords bytes with
-      | some words => location.issue (.store location.space words)
-      | none => .fault
+      let value (lane : Fin 64) := (r.vgpr src)[lane] >>> (if upper then 16 else 0)
+      location.issue (.nstore location.space short ((List.finRange 64).filterMap fun lane =>
+        if r.exec[lane] then (location.address 0)[lane].map (·, value lane) else none))
   | .atomic op result address data compare =>
     match r.locate address with
     | none => .fault
-    | some location => .atomic location.queue
+    | some location => location.issue <| Atomic.pending
       { space := location.space, op, addresses := location.address 0, mask := r.exec
         data := r.vgpr data, result
         compare := if op = .cmpswap then r.vgpr compare else Vector.replicate 64 0 }

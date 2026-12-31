@@ -8,60 +8,7 @@ is a parameter. The lemmas state which bytes an operation depends on and which i
 
 namespace AMDGPU
 
-namespace AtomicOp
-
-/-- The value left in memory, from the value there, the data and the comparison value. -/
-def eval (op : AtomicOp) (old data compare : Word) : Word :=
-  match op with
-  | .swap => data
-  | .cmpswap => if old = compare then data else old
-  | .add => old + data
-  | .sub => old - data
-  | .rsub => data - old
-  | .smin => if old.slt data then old else data
-  | .umin => if old.ult data then old else data
-  | .smax => if data.sle old then old else data
-  | .umax => if data.ule old then old else data
-  | .and => old &&& data
-  | .or => old ||| data
-  | .xor => old ^^^ data
-  | .inc => if data.ule old then 0 else old + 1
-  | .dec => if old = 0 ∨ data.ult old then data else old - 1
-  | .addF32 target =>
-    F32.withNaN target .dsAdd [old, data] (F32.addValue (F32.decode old) (F32.decode data))
-  | .addF32Global target => (device target).atomicAdd old data
-
-end AtomicOp
-
 namespace Atomic
-
-/-- The address a lane operates on. -/
-def address? (op : Atomic) (lane : Fin 64) : Option Nat :=
-  if op.mask[lane] then op.addresses[lane] else none
-
-/-- The step of one lane, and the value it returns. -/
-def step (op : Atomic) (memory : Memory) (lane : Fin 64) : Memory × Word :=
-  match op.address? lane with
-  | none => (memory, 0)
-  | some address =>
-    let old := memory.read address
-    (memory.write address (op.op.eval old op.data[lane] op.compare[lane]), old)
-
-/-- Memory after the lanes of `order` in turn. -/
-def run (op : Atomic) (memory : Memory) (order : List (Fin 64)) : Memory :=
-  order.foldl (fun memory lane => (op.step memory lane).1) memory
-
-/-- The value a lane returns: that of memory when its turn comes. -/
-def returned (op : Atomic) (memory : Memory) (order : List (Fin 64)) (lane : Fin 64) : Word :=
-  (op.step (op.run memory (order.takeWhile (· ≠ lane))) lane).2
-
-/-- Register writes on completion. -/
-def regWrites (op : Atomic) (memory : Memory) (order : List (Fin 64)) : List RegWrite :=
-  op.result.toList.map fun dst => .v dst op.mask (Vector.ofFn (op.returned memory order))
-
-/-- The bytes an operation reads and writes. -/
-def Touches (op : Atomic) (byte : Nat) : Prop :=
-  ∃ lane address, op.address? lane = some address ∧ address ≤ byte ∧ byte < address + 4
 
 theorem step_untouched {op : Atomic} {byte : Nat} (h : ¬op.Touches byte) (memory : Memory)
     (lane : Fin 64) : (op.step memory lane).1 byte = memory byte := by

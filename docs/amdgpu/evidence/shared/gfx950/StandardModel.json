@@ -1,0 +1,59 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "lean/Reconstruct/Numerics/StandardModel.lean"
+  ],
+  "certificate": "AMDGPU/Reconstruct/Numerics/StandardModel.lean",
+  "declarations": {
+    "NearestErrorExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.NearestErrorExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.nearest_error_expected"
+    },
+    "FormatErrorExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.FormatErrorExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.format_error_expected"
+    },
+    "DirectedSideExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.DirectedSideExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.directed_side_expected"
+    },
+    "AnyModeErrorExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.AnyModeErrorExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.any_mode_error_expected"
+    },
+    "WithinSpacingExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.WithinSpacingExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.within_spacing_expected"
+    },
+    "SpacingCountExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.SpacingCountExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.spacing_count_expected"
+    },
+    "FormatRangeExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.FormatRangeExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.format_range_expected"
+    },
+    "FormatMarginExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.FormatMarginExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.format_margin_expected"
+    },
+    "OperationErrorExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.OperationErrorExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.operation_error_expected"
+    },
+    "RealRoundExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Reconstruct.Numerics.RealRoundExpected",
+      "theorem": "AMDGPU.Reconstruct.Numerics.real_round_expected"
+    }
+  }
+}
