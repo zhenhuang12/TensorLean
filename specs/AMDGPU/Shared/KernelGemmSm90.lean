@@ -43,7 +43,9 @@ theorem sm90_bf16_layout_expected : Sm90Bf16LayoutExpected := by
   intro 𝕜 _ _ t M N K G Ks accumulate
   constructor
   · cases t <;> cases accumulate <;> simp [sm90_bf16_gemm.sm90_bf16_gemm_impl_spec]
-  · intro layout found env d input after
+  · intro layout found
+    refine ⟨by cases t <;> cases accumulate <;> cases found <;> rfl, ?_⟩
+    intro env d input after
     have old := fun g m n => magnitude_eq true true 1 t input d g m n
     have new := fun g m n => magnitude_eq false true 1 t input d g m n
     simp only [one_mul, zero_add, ite_true, Bool.false_eq_true, ite_false] at old new
@@ -93,14 +95,15 @@ theorem sm90_bf16_layout_expected : Sm90Bf16LayoutExpected := by
 
 /-! ### `sm90_fp8_gemm_1d1d_impl` -/
 
+theorem sm90_fp8_1d1d_operands_eq {𝕜 : Type} [Field 𝕜] {M N K G : ℕ} {Ks : Fin G → ℕ} (t : GemmType)
+    (input : sm90_fp8_gemm_1d1d.Fp8In 𝕜 M N K G Ks t) (kinds : t = .normal ∨ t = .kGroupedContiguous) :
+    input.dequant t = sm90Fp81d1dOperands t input := by
+  rcases kinds with rfl | rfl <;>
+    simp [sm90_fp8_gemm_1d1d.Fp8In.dequant, sm90Fp81d1dOperands, withScales, getAtOr_entry₂]
+
 theorem sm90_fp8_1d1d_expected : Sm90Fp81d1dExpected := by
-  intro 𝕜 _ _ t M N K G Ks d input kinds place
-  have operands : sm90_fp8_gemm_1d1d.Fp8In.dequant t input = withScales
-      (fun g m k => entry₂ input.sfa m (place g k / 128))
-      (fun g n k => entry₂ input.sfb n (place g k / 128)) t input.codes := by
-    rcases kinds with rfl | rfl <;>
-      simp [sm90_fp8_gemm_1d1d.Fp8In.dequant, withScales, getAtOr_entry₂, place]
-  rw [← operands]
+  intro 𝕜 _ _ t M N K G Ks d input kinds
+  rw [← sm90_fp8_1d1d_operands_eq t input kinds]
   exact added_result false 1 t _ d _ fun g m n => by rw [one_mul]; rfl
 
 theorem sm90_fp8_1d1d_scales_expected : Sm90Fp81d1dScalesExpected :=
@@ -108,8 +111,11 @@ theorem sm90_fp8_1d1d_scales_expected : Sm90Fp81d1dScalesExpected :=
 
 theorem sm90_fp8_1d1d_pre_expected : Sm90Fp81d1dPreExpected := by
   intro 𝕜 _ _ t M N K G Ks d input
-  simp only [sm90_fp8_gemm_1d1d.sm90_fp8_gemm_1d1d_impl_spec, range_numbers]
-  rfl
+  by_cases kinds : t = .normal ∨ t = .kGroupedContiguous
+  · rw [← sm90_fp8_1d1d_operands_eq t input kinds]
+    simp only [sm90_fp8_gemm_1d1d.sm90_fp8_gemm_1d1d_impl_spec, range_numbers]
+    rfl
+  · exact iff_of_false (fun holds => kinds holds.1) fun holds => kinds holds.1
 
 theorem sm90_fp8_1d1d_launch_expected : Sm90Fp81d1dLaunchExpected := by
   intro 𝕜 _ _ t M N K G Ks layout found env d input
@@ -127,7 +133,12 @@ theorem sm90_fp8_1d1d_layout_expected : Sm90Fp81d1dLayoutExpected := by
   intro 𝕜 _ _ t M N K G Ks
   constructor
   · cases t <;> simp [sm90_fp8_gemm_1d1d.sm90_fp8_gemm_1d1d_impl_spec]
-  · intro layout found env d input after
+  · intro layout found
+    refine ⟨by cases t <;> cases found <;> rfl, ?_⟩
+    intro env d input after
+    have kinds : t = .normal ∨ t = .kGroupedContiguous := by
+      cases t <;> first | exact Or.inl rfl | exact Or.inr rfl | cases found
+    rw [← sm90_fp8_1d1d_operands_eq t input kinds]
     have old := fun g m n => magnitude_eq true false 1 t (input.dequant t) d g m n (Or.inl rfl)
     simp only [one_mul, ite_true] at old
     cases t with
@@ -146,17 +157,19 @@ theorem sm90_fp8_1d1d_layout_expected : Sm90Fp81d1dLayoutExpected := by
 
 /-! ### `sm90_fp8_gemm_1d2d_impl` -/
 
+theorem sm90_fp8_1d2d_operands_eq {𝕜 : Type} [Field 𝕜] {M N K G : ℕ} (t : GemmType)
+    (input : sm90_fp8_gemm_1d2d.Fp8In 𝕜 M N K G t) (kinds : t ≠ .kGroupedContiguous) :
+    input.dequant t = sm90Fp81d2dOperands t input := by
+  cases t with
+  | kGroupedContiguous => exact absurd rfl kinds
+  | _ =>
+    simp only [sm90_fp8_gemm_1d2d.Fp8In.dequant, sm90Fp81d2dOperands, withScales, getAtOr_entry₂,
+      entry₃_at, entry₃_first]
+    rfl
+
 theorem sm90_fp8_1d2d_expected : Sm90Fp81d2dExpected := by
   intro 𝕜 _ _ t M N K G d input kinds
-  have operands : sm90_fp8_gemm_1d2d.Fp8In.dequant t input = withScales
-      (fun g m k => entry₃ input.sfa g m (k / 128))
-      (fun g n k => entry₃ input.sfb g (n / 128) (k / 128)) t input.codes := by
-    cases t with
-    | kGroupedContiguous => exact absurd rfl kinds
-    | _ =>
-      simp only [sm90_fp8_gemm_1d2d.Fp8In.dequant, withScales, getAtOr_entry₂, entry₃_at, entry₃_first]
-      rfl
-  rw [← operands]
+  rw [← sm90_fp8_1d2d_operands_eq t input kinds]
   exact stored_result false 1 t _ d _ (Or.inl rfl) fun g m n => (one_mul _).symm
 
 theorem sm90_fp8_1d2d_scales_expected : Sm90Fp81d2dScalesExpected := by
@@ -165,8 +178,11 @@ theorem sm90_fp8_1d2d_scales_expected : Sm90Fp81d2dScalesExpected := by
 
 theorem sm90_fp8_1d2d_pre_expected : Sm90Fp81d2dPreExpected := by
   intro 𝕜 _ _ t M N K G d input
-  simp only [sm90_fp8_gemm_1d2d.sm90_fp8_gemm_1d2d_impl_spec]
-  rfl
+  by_cases kinds : t = .kGroupedContiguous
+  · exact iff_of_false (fun holds => holds.1 kinds) fun holds => holds.1 kinds
+  · rw [← sm90_fp8_1d2d_operands_eq t input kinds]
+    simp only [sm90_fp8_gemm_1d2d.sm90_fp8_gemm_1d2d_impl_spec]
+    rfl
 
 theorem sm90_fp8_1d2d_launch_expected : Sm90Fp81d2dLaunchExpected := by
   intro 𝕜 _ _ t M N K G layout found env d input
@@ -178,8 +194,14 @@ theorem sm90_fp8_1d2d_layout_expected : Sm90Fp81d2dLayoutExpected := by
   intro 𝕜 _ _ t M N K G
   constructor
   · cases t <;> simp [sm90_fp8_gemm_1d2d.sm90_fp8_gemm_1d2d_impl_spec]
-  · intro layout found env d input
+  · intro layout found
+    refine ⟨by cases t <;> cases found <;> rfl, ?_⟩
+    intro env d input
     dsimp only
+    have kinds : t ≠ .kGroupedContiguous := by
+      rintro rfl
+      cases found
+    rw [← sm90_fp8_1d2d_operands_eq t input kinds]
     have new := fun g m n => magnitude_eq false false 1 t (input.dequant t) d g m n (Or.inl rfl)
     simp only [one_mul, zero_add, Bool.false_eq_true, ite_false] at new
     cases t with

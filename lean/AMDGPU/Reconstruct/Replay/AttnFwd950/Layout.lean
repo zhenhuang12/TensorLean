@@ -181,7 +181,8 @@ theorem piece_count : ∀ taken, (globalPieces (events taken)).length = 33 := by
   have b : (globalPieces (events false)).length = 33 := by kernel_rfl
   exact fun taken => match taken with | true => a | false => b
 
-theorem group_layout (launch : Launch machine scalars shape) (taken : Bool) (g : Group) (wf : ∀ i, Machine.Runs machine g i → (graph taken).Wf) :
+theorem group_layout (launch : Launch machine scalars shape) (taken : Bool) (g : Group)
+    (wf : ∀ i, Machine.Runs machine g i → (graph taken).Wf) :
     GroupLayout machine (graph taken) (events taken) (uniforms taken) (tensors taken) place (atoms machine scalars g)
       shape.regions g := by
   have scaled (atom factor size : Nat) (value : factor * (atoms machine scalars g atom).toNat = size)
@@ -250,7 +251,8 @@ theorem group_layout (launch : Launch machine scalars shape) (taken : Bool) (g :
       omega
 
 /-- The global stores of a grid have one writer, whichever path each workgroup takes. -/
-theorem one_writer (launch : Launch machine scalars shape) (route : Group → Route 4) (taken : Group → Bool) (last : ∀ g, (route g).last = (path (taken g)).1)
+theorem one_writer (launch : Launch machine scalars shape) (route : Group → Route 4) (taken : Group → Bool)
+    (last : ∀ g, (route g).last = (path (taken g)).1)
     (same : ∀ g, (route g).events = events (taken g)) (wf : ∀ taken g i, Machine.Runs machine g i → (graph taken).Wf) :
     OneWriter (routeStores machine route).global := by
   refine Separation.routes_expected Group 4 machine route
