@@ -54,7 +54,7 @@ def WrongStatementsExpected : Prop :=
 
 /-- One changed branch in the file that enters a loop beside its head is rejected at a branch. The code
 starts at byte 0xd00. The branch at word 102 or 104 gets another offset. -/
-def WrongBranchesExpected : Prop :=
+def WrongStructuresExpected : Prop :=
   errorOf ((Captures.bwdNoncausal950.patch (0xd00 + 4 * 102) 2 3370).structured 64) =
     some "word 3473: branch into a loop at word 2632" ∧
   errorOf ((Captures.bwdNoncausal950.patch (0xd00 + 4 * 104) 2 1811).structured 64) =

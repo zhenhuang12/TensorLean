@@ -13,9 +13,10 @@ def FrontendUmbrellaExpected : Prop :=
   (module_imports% AMDGPU.Frontend) = [
     "AMDGPU.Frontend.AssertedSource", "AMDGPU.Frontend.CodeObject", "AMDGPU.Frontend.Decode",
     "AMDGPU.Frontend.Descriptor", "AMDGPU.Frontend.Elf", "AMDGPU.Frontend.Kernel",
-    "AMDGPU.Frontend.Launch", "AMDGPU.Frontend.LineInfo", "AMDGPU.Frontend.MessagePack",
-    "AMDGPU.Frontend.Metadata", "AMDGPU.Frontend.Registers", "AMDGPU.Frontend.SourceAsserts",
-    "AMDGPU.Frontend.Structured", "AMDGPU.Frontend.Targets", "AMDGPU.Frontend.Translate"]
+    "AMDGPU.Frontend.Launch", "AMDGPU.Frontend.LaunchAbi", "AMDGPU.Frontend.LineInfo",
+    "AMDGPU.Frontend.Load", "AMDGPU.Frontend.MessagePack", "AMDGPU.Frontend.Metadata",
+    "AMDGPU.Frontend.Registers", "AMDGPU.Frontend.SourceAsserts", "AMDGPU.Frontend.Structured",
+    "AMDGPU.Frontend.Targets", "AMDGPU.Frontend.Translate"]
 
 /-- `import AMDGPU.Semantics` brings the whole semantics. -/
 def SemanticsUmbrellaExpected : Prop :=

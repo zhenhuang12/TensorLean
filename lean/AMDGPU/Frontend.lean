@@ -5,7 +5,9 @@ import AMDGPU.Frontend.Descriptor
 import AMDGPU.Frontend.Elf
 import AMDGPU.Frontend.Kernel
 import AMDGPU.Frontend.Launch
+import AMDGPU.Frontend.LaunchAbi
 import AMDGPU.Frontend.LineInfo
+import AMDGPU.Frontend.Load
 import AMDGPU.Frontend.MessagePack
 import AMDGPU.Frontend.Metadata
 import AMDGPU.Frontend.Registers

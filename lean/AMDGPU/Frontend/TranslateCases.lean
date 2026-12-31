@@ -18,7 +18,7 @@ theorem wrong_statements_expected : WrongStatementsExpected := by
   decide +kernel
 
 set_option maxHeartbeats 8000000 in
-theorem wrong_branches_expected : WrongBranchesExpected := by
+theorem wrong_structures_expected : WrongStructuresExpected := by
   refine ⟨?_, ?_, ?_, ?_⟩ <;> decide +kernel
 
 end AMDGPU.Frontend
