@@ -310,7 +310,7 @@ theorem SymOp.complete_sound {S : SymRegs} {r : Regs} (h : S.Describes env r) {o
 end Loads
 
 theorem OpIs.space {env : Env} {G : Graph} {op : SymOp} {pending : Pending}
-    (h : OpIs env G op pending) (global : op.isGlobal = true) : pending.space = .global := by
+    (h : OpIs env G op pending) (global : op.isGlobal = true) : pending.usesLds = false := by
   obtain ⟨_, _, rfl⟩ := h
   cases op with
   | vload _ _ _ address => cases address <;> first | rfl | cases global
@@ -669,8 +669,8 @@ theorem Check.decided_sound {env : Env} {G : Graph} (wf : G.Wf) {check : Check}
       · apply BitVec.eq_of_toNat_eq
         rw [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow, Nat.div_eq_of_lt small]
         rfl
-      · rw [consistent.const eq, ok.1]
-        rfl
+      · rw [consistent.const eq]
+        exact ok.1
     · cases ok
   | full low high =>
     change Simplify.allLanes G low high = true at ok

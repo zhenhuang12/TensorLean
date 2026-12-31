@@ -428,3 +428,9 @@ flat_atomic_add_x2 v[4:5], v[2:3], v[6:7] sc0
 flat_atomic_cmpswap_x2 v[2:3], v[6:9]
 global_atomic_add v1, v[2:3], v6, off sc0 sc1
 buffer_atomic_add v6, v2, s[4:7], 0 offen sc1
+buffer_load_dword v3, s[4:7], s9 offen lds
+v_add_i32 v1, v3, s3
+v_sub_i32 v1, s3, v3
+v_nop
+s_setprio 1
+s_icache_inv
