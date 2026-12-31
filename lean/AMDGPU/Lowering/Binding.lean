@@ -150,6 +150,7 @@ def readType : (depth : Nat) → Json → Except String SrcType
     | _, _, _ => .error s!"not a source type: {json}"
 
 def readVar (json : Json) : Except String SrcVar :=
+  if (json.getObjVal? "tensorMap").isOk then .error "tensor maps have no AMDGPU counterpart" else
   match json.getObjVal? "kernarg", json.getObjVal? "compileTime", json.getObjVal? "compileTimeReal",
     json.getObjVal? "compileTimeString" with
   | .ok offset, _, _, _ => do

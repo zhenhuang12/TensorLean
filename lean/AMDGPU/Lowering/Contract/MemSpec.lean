@@ -312,15 +312,15 @@ def oneGroup (kernarg : Memory) : Dispatch :=
   { groups := ⟨1, 1, 1⟩, groupSize := ⟨64, 1, 1⟩, kernargBase := 65536, kernarg }
 
 theorem oneGroup_legal (kernarg : Memory) (bytes : ℕ) (small : bytes ≤ 4096) :
-    (oneGroup kernarg).Legal { userSgprCount := 2, kernargBytes := bytes } := by
-  refine ⟨?_, ?_, ⟨rfl, show 2 ≤ 16 by decide⟩, show 65536 % 16 = 0 from rfl, ?_, ?_, by simp⟩
+    (oneGroup kernarg).Legal { userSgprCount := 2, kernargBytes := bytes, kernargAlign := 8 } := by
+  refine ⟨?_, ?_, ⟨rfl, show 2 ≤ 16 by decide⟩, show 65536 % 8 = 0 from rfl, ?_, ?_, by simp⟩
   · intro axis; cases axis <;> simp [oneGroup, Extent.along]
   · intro axis; cases axis <;> simp [oneGroup, Extent.along]
   · simp only [oneGroup]; omega
   · simp
 
 theorem oneGroup_kernarg (kernarg : Memory) (bytes : ℕ) :
-    (oneGroup kernarg).KernargIn { userSgprCount := 2, kernargBytes := bytes }
+    (oneGroup kernarg).KernargIn { userSgprCount := 2, kernargBytes := bytes, kernargAlign := 8 }
       (launchMemory bytes kernarg) := by
   intro k inside
   have inside : k < bytes := inside
@@ -580,8 +580,8 @@ theorem finishes {Group : Type} [DecidableEq Group] {waves : ℕ} {program : Pro
   exact absurd (correct.terminates run (bound + 1) first step) (by omega)
 
 theorem verified_expected : VerifiedExpected := by
-  intro program entry verified L before n size launch start starts
-  obtain ⟨after, bound, correct, post, frame⟩ := verified.correct L before launch start starts
+  intro program entry verified L before n size launch firmware waves start starts
+  obtain ⟨after, bound, correct, post, frame⟩ := verified.correct firmware L before launch waves start starts
   refine ⟨finishes correct, fun m reached =>
     ⟨correct.no_race m reached, correct.no_fault m reached, fun done => ?_⟩⟩
   rw [correct.result m reached done]
@@ -671,8 +671,8 @@ theorem exit_correct {Group : Type} [DecidableEq Group] [Fintype Group] {waves :
     have := (falls steps le_rfl).2
     omega
 
-theorem starts_ending {abi : Abi} {L : Dispatch} {entry : ℕ} {memory : Memory}
-    {start : Machine L.Group L.waves} (starts : L.Starts abi entry memory start) :
+theorem starts_ending {abi : Abi} {firmware : Firmware} {L : Dispatch} {entry : ℕ} {memory : Memory}
+    {waves : ℕ} {start : Machine L.Group waves} (starts : L.Starts abi firmware entry memory start) :
     Ending start.global start :=
   ⟨rfl, fun g i => (starts.wave g i).fresh.2.2, fun g i => .inl (starts.wave g i).fresh.2.1⟩
 
@@ -687,14 +687,14 @@ theorem empty_placed (binding : Binding) (L : Dispatch) (memory : Memory) (abi :
 theorem exit_program_expected : ExitProgramExpected := by
   intro entry
   constructor
-  · refine ⟨?_, ?_⟩
+  · refine ⟨fun _ => rfl, ?_, ?_⟩
     · refine ⟨oneGroup fun _ => 0, launchMemory 8 fun _ => 0, rfl, oneGroup_legal _ 8 (by decide),
         by simp [emptyKernel], oneGroup_kernarg _ 8, ⟨(), (), (), ?_⟩, ?_⟩
       · exact ⟨trivial, empty_lowered _ _ _ _⟩
       · intro _ _ _ _ layout given
         obtain rfl : ({} : Layout Unit Unit Unit) = layout := Option.some.inj given
         exact empty_placed _ _ _ _ _
-    · intro L before launch start starts
+    · intro _ _ before _ _ start starts
       refine ⟨start.global, _, exit_correct _ (starts_ending starts), ?_, ?_⟩
       · intro _ _ _ _
         exact empty_lowered _ _ _ _
@@ -709,9 +709,9 @@ theorem exit_program_expected : ExitProgramExpected := by
       rw [ite_eq_right (by simp only [oneGroup]; omega)]
       exact held
     have launch := copy_launch before kernarg
-    obtain ⟨start, starts⟩ := starts_exists copyKernel.abi _ entry before launch.legal
+    obtain ⟨start, starts⟩ := starts_exists copyKernel.abi .plain _ entry before launch.legal
     obtain ⟨⟨m, reached, done⟩, right⟩ :=
-      verified_expected _ _ verified _ _ 4 (by decide) launch start starts
+      verified_expected _ _ verified _ _ 4 (by decide) launch _ _ start starts
     have copied := ((right m reached).2.2 done).1 0 (by omega)
     have same := (exit_correct
       (copyKernel.access ℚ (oneGroup copyArguments) before) (starts_ending starts)).result m reached done
