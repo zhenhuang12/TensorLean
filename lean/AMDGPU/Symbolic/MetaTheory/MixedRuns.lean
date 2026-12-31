@@ -378,7 +378,7 @@ theorem mixed_choices {start : Machine Group waves} {code : Code} (of : code.Of 
       cases event with
       | access | update | readback =>
         cases Option.some.inj eq
-        rwa [SymOp.denote_puts] at perm
+        rwa [SymOp.puts_eq] at perm
       | _ => cases eq
     let changed : Nat → Memory := Function.update (c.1 g) (t + 1) ((c.1 g (t + 1)).put op.size order)
     have old {k} (le : k ≤ t) : changed k = c.1 g k := Function.update_of_ne (by omega) ..

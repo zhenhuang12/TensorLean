@@ -1,6 +1,5 @@
 import AMDGPU.Symbolic.Contracts.BarrierSpec
 import AMDGPU.Symbolic.MetaTheory.GridSoundVal
-import AMDGPU.Symbolic.MetaTheory.StoredRuns
 
 /-! Proofs of `BarrierSpec`. -/
 
@@ -10,10 +9,12 @@ theorem barrier_issues_expected : BarrierIssuesExpected :=
   fun _ _ _ running fetch => .barrier running fetch rfl
 
 theorem unfinished_use_faults_expected : UnfinishedUseFaultsExpected := by
-  intro program access w op instr size running fetch member hazard
+  intro program access w op instr size running fetch member hazard blocks
   refine ⟨running, ?_⟩
   rw [fetch]
-  exact .inl ⟨op, member, hazard⟩
+  rw [Wave.outstanding, List.append_assoc] at member
+  exact .inl ((List.mem_append.mp member).imp (fun member => ⟨op, member, blocks member⟩) fun member =>
+    ⟨op, member, hazard⟩)
 
 theorem unfinished_use_refused_expected : UnfinishedUseRefusedExpected := by
   intro code readbacks decisions p dest instr size fetch member hazard
@@ -40,16 +41,15 @@ theorem lds_kept_expected : LdsKeptExpected := by
 
 theorem unwaited_expected : UnwaitedExpected := by
   intro _ _ P access g i env G pc interval older ops
-  refine and_congr_right fun _ => forall₂_congr fun op _ => ⟨fun h => ⟨?_, fun entry member shared k lt => ?_⟩,
-    fun h => ⟨?_, fun entry member shared k lt => .inl (h.2 entry member shared k lt), fun late byte stores => ?_⟩⟩
-  · rw [← SymOp.denote_puts op env G P.globalEnd]; exact h.stores
-  · exact (h.reads entry member shared k lt).elim id fun handed => handed.2.1.elim
-  · rw [SymOp.denote_puts]; exact h.1
-  · obtain ⟨entry, listed, _⟩ := stores
-    cases op <;> first | (cases late; done) | (simp only [SymOp.denote, Pending.placed, Pending.stores] at listed; cases listed)
+  refine and_congr_right fun _ => forall₂_congr fun op _ => ?_
+  have same := op.puts_eq env G P.globalEnd .lds
+  refine ⟨fun h => ⟨same ▸ h.stores, fun entry member inside k lt => ?_⟩,
+    fun h => ⟨same.symm ▸ h.1, fun entry member inside k lt => .inl (h.2 entry member inside k lt),
+      fun late _ stores => absurd stores (SymOp.late_stores late)⟩⟩
+  exact (h.reads entry member inside k lt).elim id fun handed => handed.2.1.elim
 
-theorem load_crosses_expected : LoadCrossesExpected := fun _ _ _ _ _ _ _ _ _ _ reads load plain =>
-  Stores.carries reads load plain
+theorem load_crosses_expected : LoadCrossesExpected := fun _ _ _ _ _ _ _ _ _ _ reads load =>
+  Stores.carries reads load
 
 theorem barrier_runs_expected : BarrierRunsExpected := by
   intro target

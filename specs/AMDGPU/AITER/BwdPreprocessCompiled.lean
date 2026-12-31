@@ -67,6 +67,45 @@ variable {target : Target} {words descriptor : List Nat} {entries : List (Option
   {main : List Step} {rowOf : Nat → Nat} {grid : Grid} {a : Args} {kernarg : BitVec 64}
   {start : Machine grid.Group 8} {firmware : Firmware} {held : Row grid → Word}
 
+/-- An instruction that changes the barrier interval finds no operation outstanding. -/
+theorem step_settled {Group : Type} {waves : Nat} {P : Plan Group waves} {g : Group} {program : Program} {x : Point}
+    {step : Step} {s : Position} (h : (position x).step program step = some s) (changed : s.interval ≠ x.interval) :
+    x.vm = [] ∧ x.lgkm = [] := by
+  obtain ⟨instr, size⟩ := step
+  unfold Position.step at h
+  split at h
+  case isFalse => cases h
+  cases instr with
+  | barrier =>
+    simp only at h
+    split at h
+    case isFalse => cases h
+    rename_i idle
+    simpa [position] using idle
+  | _ => cases h; exact absurd rfl changed
+
+theorem run_settled {Group : Type} {waves : Nat} {P : Plan Group waves} {C : Cells Group waves} {program : Program}
+    {access : Access} {g : Group} {i : Fin waves} {steps : List Step} {x : Point} {s : Position}
+    (h : (position x).run program steps = some s)
+    (memory : ∀ n step, steps[n]? = some step → MemoryValidWith P C access g i (pointAt P g steps x n) step) :
+    ∀ n < steps.length, (pointAt P g steps x (n + 1)).interval ≠ (pointAt P g steps x n).interval →
+      (pointAt P g steps x n).carried = [] := by
+  induction steps generalizing x with
+  | nil => exact fun _ less => absurd less (Nat.not_lt_zero _)
+  | cons first rest ih =>
+    simp only [Position.run] at h
+    obtain ⟨s', one, more⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨-, same⟩ := step_sound_with one (memory 0 first rfl)
+    intro n less changed
+    cases n with
+    | zero =>
+      have ⟨vm, lgkm⟩ := step_settled (P := P) (g := g) one (same ▸ changed)
+      change x.carried = []
+      simp [Point.carried, vm, lgkm]
+    | succ n =>
+      rw [← same] at more
+      exact ih more (fun n step found => memory (n + 1) step (by simpa using found)) n (by simpa using less) changed
+
 /-- Every wave runs the prologue, if entered there, and then `main`. -/
 noncomputable def path (held : Row grid → Word) (main : List Step) (rowOf : Nat → Nat) (a : Args) (firmware : Firmware)
     (start : Machine grid.Group 8) : Plan.Path grid.Group 8 where
@@ -116,7 +155,7 @@ theorem lds_store (compiled : Compiled target words descriptor entries main rowO
       op :: ((path held main rowOf a firmware start).point g i n).recent)
     (lds : ∃ byte, op.StoresAt .lds byte) :
     RowsStored target rowOf a start.global g
-        ((path held main rowOf a firmware start).point g i n).interval op ∧
+        ((path held main rowOf a firmware start).point g i n).interval op ∧ op.isLate = false ∧
       ∀ old ∈ ((path held main rowOf a firmware start).point g i n).recent,
         ∀ byte, ¬old.StoresAt .lds byte := by
   obtain ⟨step, queue, found, effect⟩ := issued_step issued
@@ -131,7 +170,16 @@ theorem lds_store (compiled : Compiled target words descriptor entries main rowO
     obtain ⟨byte, entry, member, -⟩ := lds
     rw [effect_stores_none straight (by simpa using quiet) effect] at member
     exact absurd member List.not_mem_nil
-  refine ⟨?_, recent_stores_none rfl (compiled.once firmware n less (by simp [found, store]))⟩
+  have plain : op.isLate = false := by
+    obtain ⟨instr, size⟩ := step
+    cases instr with
+    | dsWrite64 | dsWrite =>
+      simp only [Instr.effect] at effect
+      repeat' split at effect
+      all_goals cases effect
+      all_goals rfl
+    | _ => cases store
+  refine ⟨?_, plain, recent_stores_none rfl (compiled.once firmware n less (by simp [found, store]))⟩
   have late : (before firmware).length ≤ n := by
     by_contra early
     have quiet : ∀ firmware, (before firmware).all (fun step => !storesLds step.1) = true := by
@@ -174,13 +222,17 @@ theorem valid (compiled : Compiled target words descriptor entries main rowOf)
     finished := fun g i => congrArg Position.finished (final g i)
     barriers := fun g i => (congrArg Position.interval (final g i)).le
     stale_start := starts.coherent
-    reads_apart := fun _ _ _ _ _ _ => ⟨rfl, rfl⟩
+    reads_apart := fun _ _ _ _ _ _ => .inl ⟨rfl, rfl, rfl⟩
     stores_apart := fun _ _ _ _ _ _ => rfl
     cells_apart := fun _ shared => absurd rfl shared
     cells_covered := fun _ shared => absurd rfl shared
     sums := fun _ _ _ sum => nomatch sum
     mixed_once := fun g i n less op issued byte _ stored old member =>
-      (lds_store compiled starts pre g i less issued ⟨byte, stored⟩).2 old member byte
+      (lds_store compiled starts pre g i less issued ⟨byte, stored⟩).2.2 old member byte
+    mixed_lands := fun g i n less changed op carried => by
+      rw [show ((path held main rowOf a firmware start).point g i n).carried = [] from
+        run_settled position (steps_memory compiled starts pre g i) n less changed] at carried
+      cases carried
     global_covered := fun byte _ => by
       by_cases written : Written a grid byte
       · obtain ⟨t, active, low, high⟩ := written
@@ -223,7 +275,8 @@ theorem choices (compiled : Compiled target words descriptor entries main rowOf)
   adapts := by
     classical
     rintro ⟨held, holds⟩ g i n less op order issued ⟨byte, -, stored⟩ perm
-    obtain ⟨⟨first, size, all⟩, -⟩ := lds_store compiled starts pre g i less issued ⟨byte, stored⟩
+    obtain ⟨⟨first, size, all⟩, plain, -⟩ := lds_store compiled starts pre g i less issued ⟨byte, stored⟩
+    rw [Pending.puts_plain plain] at perm
     obtain ⟨pick, picks, puts⟩ := Plan.picks_expected op.size (op.stores .lds) order perm
       fun one inOne two inTwo low high => by
         have := (all one inOne).1; have := (all two inTwo).1; omega

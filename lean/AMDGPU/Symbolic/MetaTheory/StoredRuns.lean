@@ -164,16 +164,10 @@ theorem access_env {env env' : Env} (wf : G.Wf) (h : timely G bounds events = tr
     op.denote env G = op.denote env' G := by
   exact denote_settled wf same (timely_access h member).2
 
-/-- No symbolic operation loads from global memory into LDS. -/
-theorem SymOp.denote_puts (op : SymOp) (env : Env) (G : Graph) (global : Memory) :
-    (op.denote env G).puts global .lds = (op.denote env G).stores .lds := by
-  cases op <;> rfl
-
 /-- A symbolic operation covers the bytes that its stores cover. -/
 theorem storesAt_denote {op : SymOp} {env : Env} {G : Graph} {space : Space} {byte : Nat} :
     (op.denote env G).StoresAt space byte ↔ ∃ entry ∈ entriesOf (op.denote env G) space, At entry byte := by
-  have same : (op.denote env G).placed space = (op.denote env G).stores space := by cases op <;> rfl
-  rw [Pending.StoresAt, same]
+  rw [Pending.StoresAt, SymOp.placed_eq]
   simp [entriesOf, At]
 
 theorem SymOp.denote_plain {env : Env} {op : SymOp} (plain : op.adds = false) :
@@ -365,7 +359,7 @@ theorem grid_of_runs [Fintype Group] [DecidableEq Group] {program : Program} {ac
       obtain ⟨load, at_⟩ := loads op listed
       rw [show (env g i).start + interval = interval from Nat.zero_add _,
         denote_settled (wf g) (same g i interval) at_]
-      exact Stores.carries (ok op listed) (SymOp.denote_stores load) (by cases op <;> first | rfl | cases load)
+      exact Stores.carries (ok op listed) ((op.placed_eq ..).trans (SymOp.denote_stores load))
     | readback => exact ok.elim
   choose before silent reaches using enter.reaches
   refine grid_sound (P := P)

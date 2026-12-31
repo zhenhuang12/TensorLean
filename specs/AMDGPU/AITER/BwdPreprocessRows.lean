@@ -122,7 +122,7 @@ theorem reverse_one : BitVec.reverse (1 : Word) = 0x80000000#32 := by decide +ke
 
 /-- A pointer below 2^48 in the resource words the kernel builds. -/
 theorem resource_eq (p : BitVec 64) (lt : p.toNat < 2 ^ 48) :
-    (if (p.extractLsb' 32 32 &&& 65535).extractLsb' 16 16 = 0 ∧ True then
+    (if (p.extractLsb' 32 32 &&& 65535).extractLsb' 16 16 = 0 ∧ rawFormat 0x27000 = true then
       some (Buffer.mk ((p.extractLsb' 32 32 &&& 65535).extractLsb' 0 16 ++
         p.extractLsb' 0 32).toNat 2147483646) else none) = some ⟨p.toNat, 2147483646⟩ := by
   have low : (p.extractLsb' 32 32 &&& 65535).toNat = p.toNat / 2 ^ 32 := by
@@ -135,7 +135,7 @@ theorem resource_eq (p : BitVec 64) (lt : p.toNat < 2 ^ 48) :
     rw [BitVec.extractLsb'_toNat, low, Nat.shiftRight_eq_div_pow]
     show _ = 0
     omega
-  rw [ite_eq_left ⟨zero, trivial⟩]
+  rw [ite_eq_left ⟨zero, by decide +kernel⟩]
   congr 2
   rw [toNat_append, BitVec.extractLsb'_toNat, low, BitVec.extractLsb'_toNat]
   simp only [Nat.shiftRight_eq_div_pow]

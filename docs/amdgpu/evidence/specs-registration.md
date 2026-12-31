@@ -9,13 +9,13 @@
 
 ## 登记建议
 
-gfx950 和 gfx942 使用相同的登记项。21 个规格文件的传递 import 不含 PTX 语义，命题也不含目标参数。
+gfx950 和 gfx942 使用相同的登记项。21 个规格文件的传递 import 不含 PTX 语义，关于它们的命题也不含目标参数。AITER 命题中与目标有关的部分对两个目标一并陈述。
 
 - 登记模块为 `specs/AMDGPU/Shared/KernelRegistered.lean`，构建目标为 `lake -d specs build AMDGPU.Shared.KernelRegistered`。
-- 每行有自己的命名空间 `AMDGPU.Shared.Rows.<Row>`。模块共声明 185 条定理，全名互不重复。
+- 每行有自己的命名空间 `AMDGPU.Shared.Rows.<Row>`。模块共声明 187 条定理，全名互不重复。
 - 每条登记为 `Check(命题模块, 命题全名, 定理全名)`，三项取自下文「登记项」。
 - `flash_fwd_launch_template` 和 `flash_bwd_launch_template` 两行另含 AITER `attn_fwd` 与 `bwd_kernel_fused_noncausal` 的规格命题。这两组同时陈述 gfx950 和 gfx942 的描述符。
-- gfx942 `attn_fwd` 需要 180 字节私有段，现有启动模型拒绝该描述符，`AttnFwd.DescriptorExpected` 陈述了这一点。
+- gfx942 `attn_fwd` 的描述符要求每个 work-item 180 字节私有段。它的规格是 `AttnFwd.targetMemSpec .gfx942`，与 `memSpec` 只差这一项 ABI，由 `AttnFwd.TargetDescriptorExpected` 和 `AttnFwd.TargetSatisfiableExpected` 陈述。
 
 登记证明的是规格符合独立命题。两个 AITER kernel 尚无机器码证书。
 
@@ -178,7 +178,7 @@ gfx950 和 gfx942 使用相同的登记项。21 个规格文件的传递 import 
 | --- | --- | --- | --- |
 | `HcPrenormIn` | 结构 | `PrenormCover`、`PrenormInput` | 引用 |
 | `HcPrenormOut` | 结构 | `Prenorm`、`PrenormInput`、`PrenormLayout`、`PrenormLaunch`、`LogitsBuffers` | 使用者 |
-| `HcPrenormIn.Valid` | 定义 | `PrenormCover`、`PrenormInput` | 错误改动 |
+| `HcPrenormIn.Valid` | 定义 | `PrenormInput`、`PrenormCover` | 错误改动 |
 | `HcPrenormIn.abs` | 定义 | `PrenormLayout` | 错误改动 |
 | `hcPrenormGemm` | 定义 | `Prenorm` | 错误改动 |
 | `sm90_tf32_hc_prenorm_gemm_impl_spec` | 定义 | `Prenorm`、`PrenormInput`、`PrenormLayout`、`PrenormLaunch`、`LogitsBuffers` | 引用 |
@@ -532,6 +532,7 @@ gfx950 和 gfx942 使用相同的登记项。21 个规格文件的传递 import 
 | `AMDGPU.Shared.Flash2.CombineLayoutExpected` | `AMDGPU/Shared/KernelFlash2FwdSpec.lean` | `AMDGPU.Shared.Rows.Flash2Forward.combine_layout_expected` |
 | `AMDGPU.Shared.Flash2BuffersExpected` | `AMDGPU/Shared/KernelBuffersSpec.lean` | `AMDGPU.Shared.Rows.Flash2Forward.flash2_buffers_expected` |
 | `AMDGPU.AITER.AttnFwd.DescriptorExpected` | `AMDGPU/AITER/AttnFwd.lean` | `AMDGPU.Shared.Rows.Flash2Forward.AttnFwd.descriptor_expected` |
+| `AMDGPU.AITER.AttnFwd.TargetDescriptorExpected` | `AMDGPU/AITER/AttnFwd.lean` | `AMDGPU.Shared.Rows.Flash2Forward.AttnFwd.target_descriptor_expected` |
 | `AMDGPU.AITER.AttnFwd.VarsFit` | `AMDGPU/AITER/AttnFwd.lean` | `AMDGPU.Shared.Rows.Flash2Forward.AttnFwd.vars_fit` |
 | `AMDGPU.AITER.AttnFwd.BindingExpected` | `AMDGPU/AITER/AttnFwd.lean` | `AMDGPU.Shared.Rows.Flash2Forward.AttnFwd.binding_expected` |
 | `AMDGPU.AITER.AttnFwd.DivisibilityExpected` | `AMDGPU/AITER/AttnFwd.lean` | `AMDGPU.Shared.Rows.Flash2Forward.AttnFwd.divisibility_expected` |
@@ -544,6 +545,7 @@ gfx950 和 gfx942 使用相同的登记项。21 个规格文件的传递 import 
 | `AMDGPU.AITER.AttnFwd.LayoutExpected` | `AMDGPU/AITER/AttnFwd.lean` | `AMDGPU.Shared.Rows.Flash2Forward.AttnFwd.layout_expected` |
 | `AMDGPU.AITER.AttnFwd.BuffersExpected` | `AMDGPU/AITER/AttnFwd.lean` | `AMDGPU.Shared.Rows.Flash2Forward.AttnFwd.buffers_expected` |
 | `AMDGPU.AITER.AttnFwd.SatisfiableExpected` | `AMDGPU/AITER/AttnFwd.lean` | `AMDGPU.Shared.Rows.Flash2Forward.AttnFwd.satisfiable_expected` |
+| `AMDGPU.AITER.AttnFwd.TargetSatisfiableExpected` | `AMDGPU/AITER/AttnFwd.lean` | `AMDGPU.Shared.Rows.Flash2Forward.AttnFwd.target_satisfiable_expected` |
 
 ### `Flash3Problem`
 
