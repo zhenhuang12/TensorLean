@@ -19,12 +19,9 @@ structure Trace (Group : Type) (waves : Nat) where
     !(step.1.definedS.contains execReg || step.1.definedS.contains (execReg + 1))) = true
 
 /-- One past the last of the first `n` steps that satisfies `writes`, or 0. -/
-def lastWriter (writes : Instr → Bool) (steps : List Step) (n : Nat) : Nat :=
-  go 0 0 (steps.take n)
-where
-  go (index last : Nat) : List Step → Nat
-    | [] => last
-    | step :: rest => go (index + 1) (if writes step.1 then index + 1 else last) rest
+def lastWriter (writes : Instr → Bool) (steps : List Step) : Nat → Nat
+  | 0 => 0
+  | n + 1 => if steps[n]?.any (writes ·.1) then n + 1 else lastWriter writes steps n
 
 /-- No step from `k` to `n` satisfies `writes`. -/
 def quiet (writes : Instr → Bool) (steps : List Step) (k n : Nat) : Bool :=
@@ -189,9 +186,20 @@ private def instrAt (steps : Expr) (n : Nat) : MetaM (Option Expr) := do
   let_expr Option.some _ instr := entry | return none
   whnf instr
 
-/-- Move the read `e` at point `n` to its last writer, or replace it by the written value.
+/-- Unfold `laneValue` or `scalarValue` at a known instruction. Only the written half of a pair is
+kept, because evaluating the other half would follow registers the result does not use. -/
+private def unfoldValue (e : Expr) : MetaM Expr := withDefault do
+  let some body ← unfoldDefinition? e | return e
+  let body ← whnfCore body
+  let_expr ite _ condition _ yes no := body | return body
+  let_expr Eq _ a b := condition | return body
+  match ← evalNat a, ← evalNat b with
+  | some a, some b => return if a = b then yes else no
+  | _, _ => return body
+
+/-- Move a read at point `n` to its last writer, or replace it by the written value.
 `args` are the arguments of the frame and value lemmas before the indices. -/
-private def resolve (e trace n writes : Expr) (frame value : Name) (args : Array Expr)
+private def resolve (trace n writes : Expr) (frame value : Name) (args : Array Expr)
     (atPoint : Expr → Expr) (allowValue : Bool) : SimpM Simp.Step := do
   let some index := (← instantiateMVars n).nat? <|> n.rawNatLit? | return .continue
   let steps := mkProj ``Trace 3 trace
@@ -206,8 +214,7 @@ private def resolve (e trace n writes : Expr) (frame value : Name) (args : Array
   let some instr ← instrAt steps (last - 1) | return .continue
   let proof := mkAppN (mkConst value) (args ++ #[toExpr (last - 1), instr, yes])
   let some (_, _, rhs) := (← inferType proof).eq? | return .continue
-  let _ := e
-  return .visit { expr := rhs, proof? := proof }
+  return .visit { expr := ← unfoldValue rhs, proof? := proof }
 
 private def containsS (reg : Expr) : MetaM Expr :=
   withLocalDeclD `instr (mkConst ``Instr) fun instr => do
@@ -226,16 +233,16 @@ private def containsPair (low : Expr) : MetaM Expr :=
 private def resolveRead (allowValue : Bool) (e : Expr) : SimpM Simp.Step := do
   match e.getAppFnArgs with
   | (``Trace.s, #[G, w, T, n, reg]) =>
-    resolve e T n (← containsS reg) ``Trace.s_frame ``Trace.s_value #[G, w, T, reg]
+    resolve T n (← containsS reg) ``Trace.s_frame ``Trace.s_value #[G, w, T, reg]
       (fun k => mkAppN (mkConst ``Trace.s) #[G, w, T, k, reg]) allowValue
   | (``Trace.q, #[G, w, T, n, reg]) =>
-    resolve e T n (← containsPair reg) ``Trace.q_frame ``Trace.q_value #[G, w, T, reg]
+    resolve T n (← containsPair reg) ``Trace.q_frame ``Trace.q_value #[G, w, T, reg]
       (fun k => mkAppN (mkConst ``Trace.q) #[G, w, T, k, reg]) allowValue
   | (``Trace.c, #[G, w, T, n]) =>
-    resolve e T n (mkConst ``Instr.definesScc) ``Trace.c_frame ``Trace.c_value #[G, w, T]
+    resolve T n (mkConst ``Instr.definesScc) ``Trace.c_frame ``Trace.c_value #[G, w, T]
       (fun k => mkAppN (mkConst ``Trace.c) #[G, w, T, k]) allowValue
   | (``Trace.v, #[G, w, T, n, reg, lane]) =>
-    resolve e T n (← containsV reg) ``Trace.v_frame ``Trace.v_value #[G, w, T, reg, lane]
+    resolve T n (← containsV reg) ``Trace.v_frame ``Trace.v_value #[G, w, T, reg, lane]
       (fun k => mkAppN (mkConst ``Trace.v) #[G, w, T, k, reg, lane]) allowValue
   | _ => return .continue
 
