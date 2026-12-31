@@ -2,6 +2,7 @@ import AMDGPU.Frontend.Decode
 import AMDGPU.Semantics.Atomic
 import AMDGPU.Semantics.Machine
 import AMDGPU.Semantics.WaitStates
+import Std.Data.HashMap
 
 /-! Execute straight-line code of one wave with the modeled effects, for `isa_hardware.py`.
 
@@ -42,8 +43,43 @@ def startMemory : Space → Memory
     else 0
   | .lds => fun _ => 0
 
+/-- Memory with its written bytes in a table. A definition whose result is itself a function runs again
+at every read, so the results below are structures. -/
+structure Stored where
+  memory : Memory
+
+/-- `new`, which differs from `old` in the bytes `op` writes. -/
+def tabulate (op : Pending) (space : Space) (old new : Memory) : Stored :=
+  let written := (op.written space).flatMap fun entry => (List.range op.size).map (entry.1 + ·)
+  let table : Std.HashMap Nat (BitVec 8) := .ofList (written.map fun byte => (byte, new byte))
+  ⟨fun byte => table[byte]?.getD (old byte)⟩
+
+/-- Complete an operation with its lanes in ascending order. -/
 def finish (op : Pending) (regs : Regs) (memory : Space → Memory) : Regs × (Space → Memory) :=
-  (regs.setAll (op.regWrites memory), fun space => op.land (memory space) (op.written space))
+  match op with
+  | .lanewise atomic =>
+    -- The result of `op.regWrites` and `op.land`, with one pass over the lanes.
+    let (updated, returned) := (List.finRange 64).foldl (fun (memory, returned) lane =>
+      let (memory, value) := atomic.step memory lane
+      (memory, returned.push value)) (memory atomic.space, #[])
+    let writes := atomic.result.toList.map fun dst =>
+      .v dst atomic.mask (Vector.ofFn fun lane : Fin 64 => returned.getD lane.val 0)
+    let updated := tabulate op atomic.space (memory atomic.space) updated
+    (regs.setAll writes, fun space => if space = atomic.space then updated.memory else memory space)
+  | _ =>
+    let land (space : Space) : Stored :=
+      -- Entries of commuting operations are applied one at a time, for the same reason.
+      let steps := match op with
+        | .rmw target kind writes =>
+          if target = space then writes.map fun entry => Pending.rmw target kind [entry]
+          else []
+        | _ => [op]
+      steps.foldl (fun stored (step : Pending) =>
+        tabulate step space stored.memory (step.land stored.memory (step.written space)))
+        ⟨memory space⟩
+    let global := land .global
+    let lds := land .lds
+    (regs.setAll (op.regWrites memory), fun | .global => global.memory | .lds => lds.memory)
 
 def ascending (pairs : List (Half × Half)) (addend : Word) : Word :=
   pairs.foldl (fun sum pair => F32.fma (F32.ofBf16 pair.1) (F32.ofBf16 pair.2) sum) addend
