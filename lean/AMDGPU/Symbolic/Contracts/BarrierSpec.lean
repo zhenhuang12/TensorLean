@@ -17,7 +17,7 @@ def BarrierIssuesExpected : Prop := ∀ (program : Program) (w : Wave) (size : N
     Machine.Issue program w { w with pc := w.pc + size, status := .barrier }
 
 /-- An instruction faults if it uses a register that an outstanding operation will write. The one exception is a
-scratch load that writes registers of an earlier scratch load (`Pending.blocks`), see `MachineScratchSpec`. -/
+load that writes registers of an earlier load of its kind (`Pending.blocks`), see `RegisterUseExpected`. -/
 def UnfinishedUseFaultsExpected : Prop := ∀ (program : Program) (access : Access) (w : Wave)
     (op : Pending) (instr : Instr) (size : Nat),
   w.status = .running → program w.pc = some (instr, size) → op ∈ w.outstanding →

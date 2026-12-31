@@ -42,7 +42,7 @@ LLVM 的结论是编译器采用的规则。编译器对两个目标生成相同
 | `s_endpgm` 先等待所有计数器 | `Issue.exit` 要求没有未完成操作 | CDNA3 `S_ENDPGM` | CDNA4 `S_ENDPGM` | 无 |
 | `flat` 操作同时计入两个计数器，只能等待到零 | `Queue.flat`、`Step.completeFlat`、`Wave.waited`，命题见 [MachineFlatSpec.lean](../../../lean/AMDGPU/Semantics/MachineFlatSpec.lean) | CDNA3 10.2 | CDNA4 10.2，[SIInsertWaitcnts.cpp:2863](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIInsertWaitcnts.cpp#L2863-L2876) | 10.2 一致 |
 | 同一 lane 的 scratch 操作按发出顺序生效，读取得到先前尚未完成的写入 | `Pending.spills` 在发出时写入，命题见 [MachineScratchSpec.lean](../../../lean/AMDGPU/Semantics/MachineScratchSpec.lean) | CDNA3 4.4、10.5、10.7，AMDGPUUsage 的 GFX942 内存模型 | CDNA4 4.4、10.5、10.7 | 三节一致。最后一步是假设 11 |
-| 前一次 scratch 读取未完成时，后一次 scratch 读取可以写同一寄存器，最终值取后一次读取 | `Pending.blocks`、`Wave.Blocked`、`Plan.Next.reload`，命题见 [MachineScratchSpec.lean](../../../lean/AMDGPU/Semantics/MachineScratchSpec.lean) 的 `ScratchReloadExpected`、`ScratchOverwriteExpected`、`ScratchReloadLimitsExpected` 和 [ReloadSpec.lean](../../../lean/AMDGPU/Reconstruct/ReloadSpec.lean) | CDNA3 4.4、10.5，[AMDGPUUsage.md:10736](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10736-L10741) | CDNA4 4.4、10.5，[GCNFeatures.td:1417](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/GCNFeatures.td#L1417-L1420)，[SIInsertWaitcnts.cpp:2631](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIInsertWaitcnts.cpp#L2631-L2650) | 无。依据见“同类操作写同一寄存器”一节 |
+| 前一次读取未完成时，后一次同类读取可以写同一寄存器，最终值取后一次读取。scratch 是一类，不经 `flat` 的全局和缓冲区整字读取是另一类 | `Pending.blocks`、`Wave.Blocked`、`Plan.Next.replace`，命题见 [MachineReloadSpec.lean](../../../lean/AMDGPU/Semantics/MachineReloadSpec.lean) 的 `RegisterUseExpected`、`GlobalOverwriteExpected`，[MachineScratchSpec.lean](../../../lean/AMDGPU/Semantics/MachineScratchSpec.lean) 的 `ScratchOverwriteExpected` 和 [ReloadSpec.lean](../../../lean/AMDGPU/Reconstruct/ReloadSpec.lean) 的 `LoadStepExpected` | CDNA3 4.4、10.5，[AMDGPUUsage.md:10736](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10736-L10741) | CDNA4 4.4、10.5，[GCNFeatures.td:1417](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/GCNFeatures.td#L1417-L1420)，[SIInsertWaitcnts.cpp:2631](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIInsertWaitcnts.cpp#L2631-L2650) | 无。依据见“同类操作写同一寄存器”一节 |
 
 普通读写的 `SC0`、`SC1`、`NT` 只选择所经的缓存。模型对所有读取都允许陈旧值和未完成写入的值，覆盖每种取值，因此解码器接受这些位但不记录。原子操作的 `sc0` 表示返回旧值。`sc1` 为 0 时作用域为设备，为 1 时为系统，机器对两者都在当前内存上一步完成。`nt` 必须为零。`buffer_inv`、`buffer_wbl2` 解码为只占一个等待状态的指令，证明不能依靠它们排除陈旧值。
 
@@ -54,9 +54,24 @@ LLVM 的结论是编译器采用的规则。编译器对两个目标生成相同
 
 LLVM 直接依赖这一点。两个目标都从 `FeatureGFX9` 得到 `FeatureVmemWriteVgprInOrder`，其说明为 “VMEM instructions of the same type write VGPR results in order”（[GCNFeatures.td:1417](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/GCNFeatures.td#L1417-L1420)，[GCNFeatures.td:1905](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/GCNFeatures.td#L1905)）。等待指令的插入规则是写后读总要等待，写后写在两者为同一类向量内存指令时不等待（[SIInsertWaitcnts.cpp:2631](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIInsertWaitcnts.cpp#L2631-L2650)）。
 
-规则的范围是两次 scratch 读取。前一次的目的寄存器被其他指令使用时仍判故障，包括全局、缓冲区、LDS 和 `flat` 读取，以及以它为数据的 scratch 写入。先发出的操作在 `LGKM_CNT` 队列或是 `flat` 时也判故障，`ds_bpermute_b32` 属于这种情况。10.2 节说明 `flat` 指令之间可以乱序完成。全局读取与 scratch 读取混合的情况条文也支持，规则没有放宽到这里。
+规则分两类，各自内部允许覆盖。一类是 scratch 读取，另一类是缓冲区和 `global_load` 的整字读取，两者都访问全局内存并只计入 `VM_CNT`。`RegisterUseExpected` 用充要条件写出一条指令何时因寄存器判故障。未完成的读取将写的寄存器被读取时总是故障，被写入时只有同类读取例外。以下情况仍判故障。
 
-设备用例为 `isa_hardware.py` 的 `scratch_overwrite`、`scratch_overwrite_lanes` 和 `scratch_overwrite_run`。gfx942 上各跑 20 轮，每轮 512 个 lane，结果都与模型一致。gfx950 尚未实测。
+- scratch 与全局读取互相覆盖。条文支持，捕获的代码没有用到，规则没有放宽到这里。
+- 8 位、16 位读取和直接载入 LDS。捕获的代码没有用到。
+- 先发出的操作在 `LGKM_CNT` 队列或是 `flat`。10.2 节说明 `flat` 指令之间可以乱序完成，`ds_bpermute_b32` 也属于这种情况。
+
+在两个目标的 127 个捕获对象上按静态控制流查找未等待的覆盖，得到下面的使用处。查找是近似的，不排除实际不会走到的路径。
+
+| 覆盖 | gfx942 | gfx950 |
+| --- | --- | --- |
+| scratch → scratch | CK `attn_fwd` `02be8104`、`11cb7667`、`69a85111` | CK `attn_fwd` `01a13dde`、`916fea70` |
+| 缓冲区 → 缓冲区 | CK `FmhaBwdConvertQGrad` group 模式 `7f3ed231`（0x2a00），AITER `mhc` `f4ed8bd7` | `86146a9d`（0x2a00），`6a60c8f7` |
+| global → global | CK `FmhaBwdDQDKDV` group 模式 `0cba104a`、`23589d1c`（在 `__assert_fail` 内），`f4ed8bd7` | `343c2f4e`、`e59de6aa`（同上），`6a60c8f7` |
+| global → 缓冲区 | `f4ed8bd7`（0x12a04c → 0x12a784） | `6a60c8f7`（0x117a4c → 0x118184） |
+
+`FmhaBwdConvertQGrad` 的一处是循环中的同一条 `buffer_load_dwordx4`，每次只对资源描述符相同的 lane 执行。
+
+设备用例为 `isa_hardware.py` 的 `scratch_overwrite*`、`buffer_overwrite*`、`global_overwrite*`、`global_buffer_overwrite*` 和 `buffer_global_overwrite*`。gfx942 上各跑 20 轮，每轮 512 个 lane，结果都与模型一致。gfx950 尚未实测。
 
 ## 差别
 
