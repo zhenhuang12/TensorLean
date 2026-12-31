@@ -112,7 +112,7 @@ gfx950 捕获的 `attn_fwd` 按 `s17`（128 行一块的块号）分成两条路
 | CTAStep | `CTAGoesWrong`、`CTAStuck` | `NoExcessExpected`、`SeparateExpected`、`NoStuckExpected`、`EndsExpected` | 到达过多在有计划的程序中不会发生。计数器上的死锁表现为循环，不是停滞 |
 | CTAStep | `pairEarly` | 无 | 没有序列，见下文 |
 | GridStep | `cta`、`GridGoesWrong`、`GridStuck` | `GridStepExpected` | 无 |
-| GridStep | `clc`、`LaunchPhase`、`cancel` | `AtomRowExpected`、`ClaimsExpected`、`ClusterNumberExpected` | 不能取消启动。原子计数器给每个 cluster 编号至多发出一次，取消对应编号已发出 |
+| GridStep | `clc`、`LaunchPhase`、`cancel` | `AtomRowExpected`、`ClaimsExpected`、`ClusterNumberExpected`、`CancelingWorkExpected`、`ClaimedWorkExpected`、`CancelingExtremesExpected` | 不能取消启动。PTX 中被取消的 cluster 不执行任何指令，AMD 上占其位置的 workgroup 仍会启动，至少领取一个编号，并且必须结束后 dispatch 才结束。`ClaimedWorkExpected` 证明各 cluster 的工作恰好做一次，总量与 PTX 的任意取消方式相同，另有每个领取者恰好一次领空。领空之后不再领取是对程序的要求 |
 | Structured/CTAStep | `SCTADeadlockFree`、`not_stuck` | `StructuredCtaExpected`、`DeadlockFreeExpected` | AMD 命题直接针对解码后的指令 |
 | Structured/GridStep | `SGridDeadlockFree`、`SGridConfig.Finished` | `StructuredGridExpected`、`DeadlockFreeExpected`、`TerminationExpected` | 同上。wave 可属于不同 workgroup |
 | DlfDrf/PipeDlf | `AffSpec.checkAll` 推出 `DeadlockFree`、`Terminates` | `FinishesExpected`、`EndsExpected` | `Model.Scheduled` 对应六个调度条件，终止在弱公平下陈述 |
@@ -142,6 +142,7 @@ gfx950 捕获的 `attn_fwd` 按 `s17`（128 行一块的块号）分成两条路
 | [AMDGPU/Reconstruct/CarrySpec.lean](../../../lean/AMDGPU/Reconstruct/CarrySpec.lean) | `CarryExpected`、`CarryRaceExpected` |
 | [AMDGPU/Reconstruct/CertifiedSpec.lean](../../../lean/AMDGPU/Reconstruct/CertifiedSpec.lean) | `IssuedPathExpected`、`SpacedExpected`、`CertifiedExpected`、`CorrectCertifiedExpected`、`SharedCertifiedExpected` |
 | [AMDGPU/Reconstruct/ChoicesSpec.lean](../../../lean/AMDGPU/Reconstruct/ChoicesSpec.lean) | `ChoicesExpected`、`SingleResultExpected`、`OneChoiceExpected`、`ChoicesCertifiedExpected`、`OutcomeFrameExpected`、`PicksExpected`、`EitherLaneExpected` |
+| [AMDGPU/Reconstruct/ClaimSpec.lean](../../../lean/AMDGPU/Reconstruct/ClaimSpec.lean) | `CancelingWorkExpected`、`CancelingExtremesExpected` |
 | [AMDGPU/Reconstruct/CtaRulesSpec.lean](../../../lean/AMDGPU/Reconstruct/CtaRulesSpec.lean) | `CtaStateExpected`、`CtaStepExpected` |
 | [AMDGPU/Reconstruct/FillSpec.lean](../../../lean/AMDGPU/Reconstruct/FillSpec.lean) | `FillExpected`、`FillUnwaitedExpected`、`ByteLoadNextExpected` |
 | [AMDGPU/Reconstruct/FootprintCertSpec.lean](../../../lean/AMDGPU/Reconstruct/FootprintCertSpec.lean) | `ValuesExpected`、`CheckExpected`、`RoutesExpected` |
