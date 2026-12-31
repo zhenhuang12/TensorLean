@@ -86,4 +86,8 @@ theorem optional_entries {m n : ℕ} (tensor : Option (Tensor ℝ [m, n])) (i : 
     tensor.entries i j = tensor.map fun given => given i j := by
   cases tensor <;> rfl
 
+theorem optional_entries₃ {α : Type} {l m n : ℕ} (tensor : Option (Tensor α [l, m, n])) (i : Fin l)
+    (j : Fin m) (k : Fin n) : tensor.entries i j k = tensor.map fun given => given i j k := by
+  cases tensor <;> rfl
+
 end AMDGPU.Shared
