@@ -279,7 +279,7 @@ theorem forward_contract_expected : ForwardContractExpected := by
       cases slopes
 
 theorem backward_contract_expected : BackwardContractExpected := by
-  intro B Hk G D Lq Lk input call layout given keys same host selected
+  intro B Hk G D Lq Lk input call layout given same host selected
   obtain ⟨plain, acausal, variant⟩ := (backward_capture_iff call).mp selected
   obtain ⟨-, ⟨-, values⟩, -, ⟨-, pointers⟩, -, integers⟩ := (variant_eq_iff _ _ _ _ _ _ _ _).mp variant
   have value (name : String) (number : ℤ) (listed : (name, number) ∈ backwardCapture.constants) :
@@ -301,7 +301,7 @@ theorem backward_contract_expected : BackwardContractExpected := by
     simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true] at holds sums
     refine (launches _ _).mpr ⟨same.slopes, same.window.1, ?_, same.heads.1, same.heads.2,
       same.headDim _ (by simp [Kernel.headDims]), same.headDim _ (by simp [Kernel.headDims]),
-      host.lengths.1, host.lengths.2, ?_, ?_, ⟨?_, ?_⟩, host.strides,
+      host.lengths.1, host.lengths.2, ?_, ?_, host.strides,
       ⟨small_storage holds.1 (small _ (by simp)), small_storage holds.2.1 (small _ (by simp)),
         small_storage holds.2.2.1 (small _ (by simp)), small_storage holds.2.2.2.1 (small _ (by simp)),
         small_storage holds.2.2.2.2.1 (small _ (by simp)),
@@ -318,10 +318,6 @@ theorem backward_contract_expected : BackwardContractExpected := by
       refine value name 0 ?_
       simp only [List.mem_cons, List.not_mem_nil, or_false] at listed
       rcases listed with rfl | rfl | rfl | rfl <;> simp [backwardCapture]
-    · rw [host.lengths.2]
-      exact_mod_cast keys
-    · rw [value "HK" 2 (by simp [backwardCapture])]
-      norm_num
   · refine meets (fixed := backwardCapture.constants ++ [("BLOCK_N1", 64), ("stride_qd", 1),
         ("stride_kd", 1), ("stride_vd", 1), ("stride_dqd", 1), ("stride_dkd", 1), ("stride_dvd", 1),
         ("stride_lse_m", 1), ("stride_delta_m", 1), ("stride_dod", 1)])
