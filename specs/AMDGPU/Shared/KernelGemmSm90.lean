@@ -103,6 +103,9 @@ theorem sm90_fp8_1d1d_expected : Sm90Fp81d1dExpected := by
   rw [← operands]
   exact added_result false 1 t _ d _ fun g m n => by rw [one_mul]; rfl
 
+theorem sm90_fp8_1d1d_scales_expected : Sm90Fp81d1dScalesExpected :=
+  fun _ _ _ _ _ _ _ _ _ _ => ⟨⟨rfl, rfl⟩, rfl, rfl⟩
+
 theorem sm90_fp8_1d1d_pre_expected : Sm90Fp81d1dPreExpected := by
   intro 𝕜 _ _ t M N K G Ks d input
   simp only [sm90_fp8_gemm_1d1d.sm90_fp8_gemm_1d1d_impl_spec, range_numbers]
@@ -155,6 +158,10 @@ theorem sm90_fp8_1d2d_expected : Sm90Fp81d2dExpected := by
       rfl
   rw [← operands]
   exact stored_result false 1 t _ d _ (Or.inl rfl) fun g m n => (one_mul _).symm
+
+theorem sm90_fp8_1d2d_scales_expected : Sm90Fp81d2dScalesExpected := by
+  intro 𝕜 _ _ t M N K G input
+  cases t <;> exact ⟨⟨rfl, rfl, rfl⟩, rfl, rfl, rfl⟩
 
 theorem sm90_fp8_1d2d_pre_expected : Sm90Fp81d2dPreExpected := by
   intro 𝕜 _ _ t M N K G d input

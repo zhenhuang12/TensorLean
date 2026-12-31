@@ -70,6 +70,17 @@ def entry₂ {α : Type} [Zero α] {a b : ℕ} (x : Tensor α [a, b]) (i j : ℕ
 def entry₃ {α : Type} [Zero α] {a b c : ℕ} (x : Tensor α [a, b, c]) (i j k : ℕ) : α :=
   if inside : i < a then entry₂ (x ⟨i, inside⟩) j k else 0
 
+/-- `count` rounded up to a multiple of `size`. -/
+def roundUp (count size : ℕ) : ℕ := blocksFor count size * size
+
+/-- `x` has `rows` rows of `columns` entries. -/
+def HasSizes₂ {α : Type} {a b : ℕ} (_ : Tensor α [a, b]) (rows columns : ℕ) : Prop :=
+  a = rows ∧ b = columns
+
+/-- `x` has `layers` layers of `rows` rows of `columns` entries. -/
+def HasSizes₃ {α : Type} {a b c : ℕ} (_ : Tensor α [a, b, c]) (layers rows columns : ℕ) : Prop :=
+  a = layers ∧ b = rows ∧ c = columns
+
 /-! ### Places -/
 
 section Places

@@ -96,6 +96,13 @@ def Sm90Fp81d1dExpected : Prop :=
         (fun g n k => entry₂ input.sfb n (place g k / 128)) t input.codes) d
       ((sm90_fp8_gemm_1d1d.sm90_fp8_gemm_1d1d_impl_spec (𝕜 := 𝕜) t M N K G Ks).f_machine d input)
 
+/-- Every row has a scale for each 128 columns, and the rows are rounded up to 4. -/
+def Sm90Fp81d1dScalesExpected : Prop :=
+  ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (t : GemmType) (M N K G : ℕ) (Ks : Fin G → ℕ)
+    (input : sm90_fp8_gemm_1d1d.Fp8In 𝕜 M N K G Ks t),
+    HasSizes₂ input.sfa (roundUp M 4) (blocksFor K 128) ∧
+      HasSizes₂ input.sfb (roundUp N 4) (blocksFor K 128)
+
 /-- The products of codes and scales are within six standard deviations, the codes within the largest
 fp8 number, and the scales within the quotient. -/
 def Sm90Fp81d1dPreExpected : Prop :=
@@ -171,6 +178,15 @@ def Sm90Fp81d2dExpected : Prop :=
       (withScales (fun g m k => entry₃ input.sfa g m (k / 128))
         (fun g n k => entry₃ input.sfb g (n / 128) (k / 128)) t input.codes) d
       ((sm90_fp8_gemm_1d2d.sm90_fp8_gemm_1d2d_impl_spec (𝕜 := 𝕜) t M N K G).f_machine d input)
+
+/-- Every row of `A`, rounded up to 4, has a scale for each 128 columns, for each group unless the
+groups share `A`. `B` has one for each block of 128 rows and 128 columns of a group. -/
+def Sm90Fp81d2dScalesExpected : Prop :=
+  ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (t : GemmType) (M N K G : ℕ)
+    (input : sm90_fp8_gemm_1d2d.Fp8In 𝕜 M N K G t),
+    HasSizes₃ input.sfa (if t = .normal ∨ t = .mGroupedContiguous then 1 else G) (roundUp M 4)
+        (blocksFor K 128) ∧
+      HasSizes₃ input.sfb (if t = .normal then 1 else G) (blocksFor N 128) (blocksFor K 128)
 
 def Sm90Fp81d2dPreExpected : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (t : GemmType) (M N K G : ℕ) (d) (input),

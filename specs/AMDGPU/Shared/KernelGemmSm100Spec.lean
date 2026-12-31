@@ -91,9 +91,6 @@ def Sm100Bf16LayoutExpected : Prop :=
 
 /-! ### Groups given by their end offsets -/
 
-/-- `count` rounded up to a multiple of `size`. -/
-def roundUp (count size : ℕ) : ℕ := blocksFor count size * size
-
 /-- Group `g` starts at the end of the group before it, rounded up to `size`. The first starts at 0. -/
 def psumStart {G : ℕ} (ends : Fin G → ℕ) (size : ℕ) (g : Fin G) : ℕ :=
   if first : (g : ℕ) = 0 then 0 else roundUp (ends ⟨g - 1, by omega⟩) size
@@ -234,6 +231,16 @@ def Sm100Fp8Expected : Prop :=
         input.codes.problem) d
       ((sm100_fp8_fp4_gemm_1d1d.sm100_fp8_fp4_gemm_1d1d_impl_spec (𝕜 := 𝕜) t M N K G Ks GA GB KA
         accumulate).f_machine d input)
+
+/-- Every row, rounded up to 4, has a word for each four scales. A k-grouped GEMM's groups are in one
+layer, and so is every tensor that the groups share. -/
+def Sm100Fp8ScalesExpected : Prop :=
+  ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (t : GemmType) (M N K G : ℕ) (Ks : Fin G → ℕ) (GA GB KA : ℕ)
+    (input : sm100_fp8_fp4_gemm_1d1d.Fp8Fp4In 𝕜 M N K G Ks t GA GB KA),
+    let words (size : ℕ) :=
+      if t = .kGroupedContiguous then scaleWordsBefore Ks KA size G else blocksFor K (4 * size)
+    HasSizes₃ input.sfa (if t = .mGroupedMasked ∨ t = .batched then G else 1) (roundUp M 4) (words GA) ∧
+      HasSizes₃ input.sfb (if t = .normal ∨ t = .kGroupedContiguous then 1 else G) (roundUp N 4) (words GB)
 
 /-- Each of the four scales of a word is at most `2 ^ (121 - 127)`. -/
 def ScaleBytesFit {a b c : ℕ} (words : Fin a → Fin b → Fin c → ℕ) : Prop :=

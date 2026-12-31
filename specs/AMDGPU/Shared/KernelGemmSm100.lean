@@ -225,6 +225,15 @@ theorem allWords_eq {G : ℕ} (Ks : Fin G → ℕ) (alignment size : ℕ) :
   refine Finset.sum_congr rfl fun g _ => ?_
   simp [g.isLt, blocksFor, roundUp]
 
+theorem sm100_fp8_scales_expected : Sm100Fp8ScalesExpected := by
+  intro 𝕜 _ _ t M N K G Ks GA GB KA input
+  have grouped (size : ℕ) : ∑ g, ((Ks g + KA - 1) / KA * KA + 4 * size - 1) / (4 * size) =
+      scaleWordsBefore Ks KA size G :=
+    Finset.sum_congr rfl fun g _ => (ite_eq_left g.isLt).symm
+  cases t <;> first
+    | exact ⟨⟨rfl, rfl, rfl⟩, rfl, rfl, rfl⟩
+    | exact ⟨⟨rfl, rfl, grouped GA⟩, rfl, rfl, grouped GB⟩
+
 theorem sm100_fp8_pre_expected : Sm100Fp8PreExpected := by
   intro 𝕜 _ _ _ _ t M N K G Ks GA GB KA accumulate d input
   cases accumulate <;>
