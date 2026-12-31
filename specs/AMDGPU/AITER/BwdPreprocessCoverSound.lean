@@ -555,7 +555,7 @@ def EventOk (s : Shape) (l : Launch) (g : Ids) (G : Graph) (env : Env) (log : Lo
           (Active s l g m → G.value env store.offset lane = 4 * s.deltaIndex l g m) ∧
           (¬Active s l g m → records ≤ (G.value env store.offset lane).toNat)
   | none, none => match event with
-    | .access _ (.vload _ _ _ (.lds _) _) | .access _ (.store _ _ (.lds _) _) | .check _
+    | .access _ (.vload _ _ _ (.lds _) _) | .access _ (.store _ _ (.lds _) _ _) | .check _
     | .access _ (.sload ..) => True
     | _ => False
 

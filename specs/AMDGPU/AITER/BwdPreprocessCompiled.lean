@@ -360,6 +360,6 @@ theorem Compiled.correct (compiled : Compiled target words descriptor entries ma
   haveI : Nonempty (Held target a start) := ⟨⟨rowValue target a start.global, fun _ => rfl⟩⟩
   exact Machine.meets_plans_expected _ _ _ _ _ _ _ _ _ _ _ _ _ _
     (fun _ out => by simp [Decode.program, List.getElem?_eq_none out]) compiled.unspaced (fun _ _ _ => le_rfl) (choices compiled starts pre)
-    (fun _ _ => rfl) (fun _ _ _ _ joint => (joint rfl).elim) (result pre)
+    (fun _ _ => rfl) (fun _ _ _ _ _ joint => nomatch joint) (result pre)
 
 end AMDGPU.AITER.BwdPreprocess.Common

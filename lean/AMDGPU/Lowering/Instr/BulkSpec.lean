@@ -44,7 +44,7 @@ def StoreBulkExpected : Prop :=
       (∀ lane : Fin 64, w.regs.exec[lane] = true → count lane % 8 = 0 ∧ from' lane + count lane < 2 ^ 32) →
       ∃ (list : List Instr) (w' : Wave) (ops : List Pending), Walk program w list w' ∧
         Instr.wellSpaced target list = true ∧ w'.status = .running ∧ w'.pc = stop ∧ w'.vm = w.vm ∧
-        w'.lgkm = w.lgkm ++ ops ∧ (∀ op ∈ ops, ∃ words, op = .store .lds words) ∧
+        w'.lgkm = w.lgkm ++ ops ∧ (∀ op ∈ ops, ∃ words, op = .store .lds words 2) ∧
         (∀ (memory : Memory) (orders : List (List (Nat × Word))),
           List.Forall₂ (fun order op => order.Perm (Pending.written .lds op)) orders ops →
           ∀ byte, ((∃ lane : Fin 64, w.regs.exec[lane] = true ∧ from' lane ≤ byte ∧ byte < from' lane + count lane) →

@@ -101,7 +101,7 @@ structure Piece where
   data : Id
 
 def pieces : SymOp → List Piece
-  | .store low high address data => data.map fun entry => ⟨low, high, address, entry.1, 4, entry.2⟩
+  | .store low high address data _ => data.map fun entry => ⟨low, high, address, entry.1, 4, entry.2⟩
   | .nstore short low high address delta data => [⟨low, high, address, delta, if short then 2 else 1, data⟩]
   | _ => []
 

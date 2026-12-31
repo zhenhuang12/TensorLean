@@ -128,13 +128,14 @@ theorem Known.stored {lds : grid.Group → Nat → Memory} {w : grid.Group × Fi
     rw [empty] at inside
     cases inside
   cases op with
-  | store low high address data =>
+  | store low high address data words =>
     cases address with
     | buffer low' high' offset records' =>
-      have single : ∃ word, data = [(0, word)] := by
+      have single : ∃ word, data = [(0, word)] ∧ words = 1 := by
         unfold EventOk at ok
-        rcases data with _ | ⟨⟨_ | n, word⟩, _ | ⟨b, rest⟩⟩ <;> first | exact ⟨_, rfl⟩ | exact ok.elim
-      obtain ⟨word, rfl⟩ := single
+        rcases data with _ | ⟨⟨_ | n, word⟩, _ | ⟨b, rest⟩⟩ <;> rcases words with _ | _ | words <;>
+          first | exact ⟨_, rfl, rfl⟩ | exact ok.elim
+      obtain ⟨word, rfl, rfl⟩ := single
       obtain ⟨lane, m, there, inside, active, same⟩ := store_entry (known.seen w.1)
         (store := ⟨low', high', offset, records', [0], 4⟩) rfl rfl ok stored
       exact ⟨n, _, _, lane, m, word, found, rfl, ⟨interval, low, high, rfl⟩, there, inside, active, same⟩
@@ -412,7 +413,7 @@ theorem Checks.serves {variant : Variant} {config : Config} {preloaded : Nat} {t
   have some : Nonempty (History launch last.regs.graph events) := history_nonempty facts.wf time known.histories.words
   exact @Machine.meets_plans_expected _ _ _ _ some _ _ _ _ _ _ _ _ _ _ _ _
     (fun _ out => by simp [Decode.program, List.getElem?_eq_none out]) (List.isEmpty_iff.mp unspaced)
-    short family (fun _ _ => rfl) (fun _ _ _ _ joint => (joint rfl).elim) fun c => known.result checks.reduces (fun t on => group_of (s := of variant config preloaded) pre block on) c
+    short family (fun _ _ => rfl) (fun _ _ _ _ _ joint => nomatch joint) fun c => known.result checks.reduces (fun t on => group_of (s := of variant config preloaded) pre block on) c
 
 end Shape
 

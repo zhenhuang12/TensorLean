@@ -121,7 +121,7 @@ def treesOk (G : Graph) (factors : Log Factor) (target : Target) (tree : DotTree
 /-- Each entry of `Delta` that a wave stores is the word of its row, loaded from LDS after the barrier. -/
 def deltaOk (G : Graph) (log : Log (Option Wide)) (bytes : Nat) (rows : List Nat) (places : Places)
     (wave : Nat) : Event → Bool
-  | .access _ (.store _ _ (.buffer _ _ offset _) data) =>
+  | .access _ (.store _ _ (.buffer _ _ offset _) data _) =>
     match (G.wideMasked log depth offset).bind fun masked =>
         (s.wideDeltaPlace masked).map (masked.guard.on, ·), data with
     | some (on, m), [(0, stored)] =>
@@ -141,7 +141,7 @@ def scalarOk (G : Graph) (kernargBytes : Nat) : Event → Bool
   | .access _ (.sload _ low high delta count) => (delta % 4).beq 0 &&
       ((G.isSgpr 0 low && (G.isSgpr 1 high && (delta + 4 * count).ble kernargBytes)) ||
         (s.varlen && (s.rowPointer G low high && (delta + 4 * count).ble 8)))
-  | .access _ (.store low high (.buffer ..) _) => G.isOnes low && G.isOnes high
+  | .access _ (.store low high (.buffer ..) _ _) => G.isOnes low && G.isOnes high
   | _ => true
 
 /-- What a wave stores to LDS and to `Delta`. -/

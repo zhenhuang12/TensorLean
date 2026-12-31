@@ -29,7 +29,7 @@ end Code
 /-- Whether the operation accesses no LDS. -/
 def SymOp.isGlobal : SymOp → Bool
   | .sload .. | .deliver .. => true
-  | .vload _ _ _ address _ | .store _ _ address _ | .nload _ _ _ _ address _ _
+  | .vload _ _ _ address _ | .store _ _ address _ _ | .nload _ _ _ _ address _ _
   | .nstore _ _ _ address _ _ | .rmw _ _ _ address _ _ => match address with
     | .lds _ => false
     | _ => true

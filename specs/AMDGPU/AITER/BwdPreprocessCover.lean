@@ -142,7 +142,7 @@ where
 
 /-- What an event reaches, or `none` if it is no access of the source. -/
 def eventCover (G : Graph) (log : Log (Option Wide)) : Event → Option Cover
-  | .access _ (.vload _ _ _ (.lds _) _) | .access _ (.store _ _ (.lds _) _) | .check _
+  | .access _ (.vload _ _ _ (.lds _) _) | .access _ (.store _ _ (.lds _) _ _) | .check _
   | .access _ (.sload ..) => some {}
   | .access _ (.vload _ _ _ (.buffer low high offset records') deltas) =>
     s.inputCover G log low high offset records' deltas 4

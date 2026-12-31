@@ -116,7 +116,7 @@ theorem writes_zeros (list : List (Nat × Word)) (zeros : ∀ entry ∈ list, en
 
 /-- Operations that store zeros, by the bytes that they cover. -/
 def Zeroes (ops : List Pending) (covered : Nat → Prop) : Prop :=
-  (∀ op ∈ ops, ∃ words, op = .store .lds words) ∧
+  (∀ op ∈ ops, ∃ words, op = .store .lds words 2) ∧
   ∀ (memory : Memory) (orders : List (List (Nat × Word))),
     List.Forall₂ (fun order op => order.Perm (Pending.written .lds op)) orders ops →
     ∀ byte, (covered byte → landAll memory orders byte = 0) ∧ (¬covered byte → landAll memory orders byte = memory byte)
@@ -129,7 +129,7 @@ theorem Zeroes.none : Zeroes [] fun _ => False := by
 theorem Zeroes.push {ops : List Pending} {covered covered' : Nat → Prop} (zeroes : Zeroes ops covered)
     (words : List (Nat × Word)) (zeros : ∀ entry ∈ words, entry.2 = 0)
     (cover : ∀ byte, covered' byte ↔ covered byte ∨ ∃ entry ∈ words, entry.1 ≤ byte ∧ byte < entry.1 + 4) :
-    Zeroes (ops ++ [.store .lds words]) covered' := by
+    Zeroes (ops ++ [.store .lds words 2]) covered' := by
   refine ⟨fun op member => ?_, fun memory orders match_ byte => ?_⟩
   · rcases List.mem_append.mp member with before | last
     · exact zeroes.1 op before
@@ -435,13 +435,13 @@ theorem store_bulk_expected : StoreBulkExpected := by
     rintro n u ⟨t, ops, total, bulk, vm, lgkm, zeroes⟩ running' here'
     obtain ⟨r', run, after, flag⟩ := bulk_step free fits bulk
     have effect : ∀ next, (Instr.dsWrite64 v (v + 2) 0).effect u.regs next =
-        .memory .lgkm (.store .lds (bulkWords u.regs v)) := fun _ => rfl
+        .memory .lgkm (.store .lds (bulkWords u.regs v) 2) := fun _ => rfl
     obtain ⟨walk, spaced⟩ := memory_turn target u running' here' effect rfl run placed
     have zeros : ∀ lane : Fin 64, u.regs.exec[lane] = true →
         (u.regs.vgpr (v + 2))[lane] = 0 ∧ (u.regs.vgpr (v + 3))[lane] = 0 := fun lane on => by
       rw [bulk.exec, Bool.and_eq_true] at on
       exact bulk.zeros lane on.1
-    refine ⟨_, _, walk, running', rfl, ⟨t + 1, ops ++ [.store .lds (bulkWords u.regs v)], by omega, after, vm, ?_,
+    refine ⟨_, _, walk, running', rfl, ⟨t + 1, ops ++ [.store .lds (bulkWords u.regs v) 2], by omega, after, vm, ?_,
       zeroes.push _ (fun entry member => ((bulkWords_mem u.regs v zeros entry).mp member).1)
         (stored_step fits bulk)⟩, ?_, spaced⟩
     · change u.lgkm ++ _ = _

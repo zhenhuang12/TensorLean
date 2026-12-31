@@ -43,7 +43,7 @@ def lands (agent : Machine.Agent Group waves) (m : Machine Group waves)
 
 /-- An execution of `count` steps in which every LDS store left what the plan has for the next
 interval, and every joint word had it at the barrier, with the barrier interval of each workgroup and the bytes stored in it. -/
-inductive Follows (P : Plan Group waves) (joint : Group → Nat → Nat → Option Nat) (program : Program) (start : Machine Group waves) :
+inductive Follows (P : Plan Group waves) (joint : Group → Nat → Nat → Option Joint) (program : Program) (start : Machine Group waves) :
     (Group → Nat) → (Group → Nat → Prop) → Nat → Machine Group waves → Prop where
   | start : Follows P joint program start (fun _ => 0) (fun _ _ => False) 0 start
   | step {interval landed count m m' agent} (before : Follows P joint program start interval landed
@@ -87,7 +87,7 @@ theorem Follows.inv [Fintype Group] (V : P.ValidWith C program access start path
     exact keeps g byte mixed other (stored.imp_left fun h => settled g byte h mixed)
 
 /-- An execution also follows a plan that has the same LDS for what has been stored. -/
-theorem Follows.transfer {joint joint' : Group → Nat → Nat → Option Nat} {interval landed count m}
+theorem Follows.transfer {joint joint' : Group → Nat → Nat → Option Joint} {interval landed count m}
     (follows : P.Follows joint program start interval landed count m)
     (same : joint' = joint) (agree : ∀ g s byte, s < interval g ∨ (s = interval g ∧ landed g byte ∧ joint g s byte = none) →
       Q.ldsAt g (s + 1) byte = P.ldsAt g (s + 1) byte) :
@@ -147,22 +147,34 @@ theorem Choices.step [Fintype Group] (family : Choices plan cells paths program 
   by_cases opens : ∃ g, agent = .barrier g ∧ ∃ byte, (cells c).joint g (interval g) byte ≠ none
   · obtain ⟨g, rfl, joint⟩ := opens
     obtain ⟨waits, stopped, -⟩ := id acts
-    have holds : ∀ byte address, (cells c).joint g (interval g) byte = some address →
-        (cells c).joined g (interval g) address ((m.lds g).read address) ∧
-          m.lds g byte = wordByte ((m.lds g).read address) (byte - address) := by
-      intro byte address found
-      obtain ⟨address', value, joint, listed, words⟩ :=
+    -- The address of a word determines its cell, so the words that remain are a function of the address.
+    let Remains (address : Nat) (value : Word) : Prop :=
+      ∃ cell, (cells c).joint g (interval g) address = some cell ∧ (cells c).joined g (interval g) address value ∧
+        ∀ k < cell.size, m.lds g (address + k) = wordByte value k
+    classical
+    obtain ⟨word, chosen⟩ : ∃ word : Nat → Word, ∀ address, (∃ value, Remains address value) →
+        Remains address (word address) :=
+      ⟨fun address => if found : ∃ value, Remains address value then found.choose else 0, fun address found => by
+        simp only [found, dite_true]; exact found.choose_spec⟩
+    have holds : ∀ byte cell, (cells c).joint g (interval g) byte = some cell →
+        (cells c).joined g (interval g) (cell.word byte) (word (cell.word byte)) ∧
+          m.lds g byte = wordByte (word (cell.word byte)) (byte - cell.word byte) := by
+      intro byte cell found
+      obtain ⟨cell', value, joint, listed, words⟩ :=
         inv.joint_agreed V waits stopped (byte := byte) (by rw [found]; exact Option.some_ne_none _)
       cases Option.some.inj (joint.symm.trans found)
-      have here : (m.lds g).read address = value :=
-        Machine.eq_of_wordByte fun k small => (Memory.wordByte_read _ _ _ small).trans (words k small).2
-      have inside : address ≤ byte ∧ byte < address + 4 := V.joint_within g (interval g) byte address joint
-      rw [here]
-      refine ⟨listed, ?_⟩
-      rw [← (words (byte - address) (by omega)).2, Nat.add_sub_cancel' inside.1]
+      obtain ⟨width, low, high, -⟩ := V.joint_within g (interval g) byte cell found
+      have bounds := Joint.word_bounds width low high
+      have start := (words 0 (by omega)).1
+      rw [Nat.add_zero] at start
+      obtain ⟨cell', joint', listed', words'⟩ :=
+        chosen (cell.word byte) ⟨value, cell, start, listed, fun k small => (words k small).2⟩
+      cases Option.some.inj (joint'.symm.trans start)
+      refine ⟨listed', ?_⟩
+      rw [← words' (byte - cell.word byte) (by omega), Nat.add_sub_cancel' bounds.1]
     obtain ⟨⟨first, waiting⟩, -⟩ := id acts
-    obtain ⟨c', before, other, after⟩ := family.joins c g (interval g) (fun address => (m.lds g).read address)
-      (inv.barrier_interval V waiting) joint fun byte address found => (holds byte address found).1
+    obtain ⟨c', before, other, after⟩ := family.joins c g (interval g) word
+      (inv.barrier_interval V waiting) joint fun byte cell found => (holds byte cell found).1
     refine ⟨c', _, _, .step (follows.transfer (family.joint_same c c') fun h s byte known => ?_) acts
       ⟨fun _ _ _ never => never.elim, fun h same byte joined => ?_⟩⟩
     · by_cases group : h = g
@@ -174,9 +186,9 @@ theorem Choices.step [Fintype Group] (family : Choices plan cells paths program 
       · exact other byte sole
     · cases same
       rw [family.joint_same c c'] at joined
-      obtain ⟨address, found⟩ := Option.ne_none_iff_exists'.mp joined
-      rw [after byte address found]
-      exact (holds byte address found).2
+      obtain ⟨cell, found⟩ := Option.ne_none_iff_exists'.mp joined
+      rw [after byte cell found]
+      exact (holds byte cell found).2
   replace opens : ∀ g, agent = .barrier g → ∀ byte, (cells c).joint g (interval g) byte ≠ none →
       m.lds g byte = (plan c).ldsAt g (interval g + 1) byte :=
     fun g same byte joint => absurd ⟨g, same, byte, joint⟩ opens
@@ -234,7 +246,7 @@ theorem Choices.step [Fintype Group] (family : Choices plan cells paths program 
           · exact (own _ (by omega)).1
           · cases global
           · exact (mixes _ (by omega)).1
-          · exact absurd ((joins.joint low high).symm.trans sole) (Option.some_ne_none _)
+          · exact absurd sole (joins.joint low high)
         rwa [Nat.add_sub_cancel' low] at own
       have own : (plan c).Owned h i (interval h) .lds other := by
         obtain ⟨entry, inside', low, high⟩ :=
@@ -244,7 +256,7 @@ theorem Choices.step [Fintype Group] (family : Choices plan cells paths program 
           ⟨-, own⟩ | ⟨global, -⟩ | ⟨-, -, joins⟩
         · exact own
         · cases global
-        · exact absurd ((joins.joint low high).symm.trans sole) (Option.some_ne_none _)
+        · exact absurd sole (joins.joint low high)
       cases Option.some.inj (owner.symm.trans own)
       exact List.Pairwise.forall valid.onceRecent inside recent
         (fun same => landed' (same ▸ member)) other (.inl (here ▸ again)) stores' covers
@@ -281,7 +293,7 @@ theorem Choices.correct [Fintype Group] [Nonempty Choice]
     (limited : ∀ c, total (paths c) (fun _ _ => 0) start ≤ limit) :
     start.CorrectWith program access (fun byte => ∃ c, (cells c).cell byte ≠ none)
       (fun final => ∃ c, (plan c).Outcome (cells c) final) limit
-      (fun g byte => ∃ c interval, (cells c).joint g interval byte ≠ none) where
+      (fun g byte number => ∃ c interval cell, (cells c).joint g interval byte = some cell ∧ cell.number = number) where
   no_fault m h := by
     obtain ⟨c, _, _, inv⟩ := family.reachable h
     exact inv.no_fault (family.valid c)
@@ -290,7 +302,7 @@ theorem Choices.correct [Fintype Group] [Nonempty Choice]
     intro g i h' j different a ha b hb space byte shared conflict
     exact (inv.races (family.valid c) different ha hb shared conflict).imp
       (fun ⟨global, cell, same⟩ => ⟨global, ⟨c, cell⟩, same⟩)
-      fun ⟨lds, joint, same⟩ => ⟨lds, ⟨c, _, joint⟩, same⟩
+      fun ⟨lds, cell, joint, same⟩ => ⟨lds, cell.number, ⟨c, _, cell, joint, rfl⟩, same⟩
   progress m h := by
     obtain ⟨c, _, _, inv⟩ := family.reachable h
     exact inv.progress (family.valid c)
@@ -331,9 +343,9 @@ theorem single_result_expected : SingleResultExpected := by
       races := fun m r g i h j different a ha b hb space byte shared conflict => ?_
       result := fun m r finished => ?_ }⟩
   · rcases (family.correct (family.limited short)).races m r g i h j different
-      a ha b hb space byte shared conflict with ⟨-, ⟨c, cell⟩, -⟩ | ⟨-, ⟨c, _, joint⟩, -⟩
+      a ha b hb space byte shared conflict with ⟨-, ⟨c, cell⟩, -⟩ | ⟨-, _, ⟨c, _, _, joint, -⟩, -⟩
     · exact absurd (alone c byte) cell
-    · exact absurd (sole c _ _ byte) joint
+    · exact absurd (joint.symm.trans (sole c _ _ byte)) (Option.some_ne_none _)
   · obtain ⟨c, outcome⟩ := (family.correct (family.limited short)).result m r finished
     exact funext fun byte => (outcome.1 byte (alone c byte)).trans (congrFun (same c) byte)
 
@@ -387,7 +399,7 @@ theorem outcome_frame_expected : OutcomeFrameExpected := by
     Machine.finishes_of_bound correct.progress correct.terminates .start⟩
   rintro alone sole ⟨g, i, h, j, different, a, ha, b, hb, space, byte, inside, conflict⟩
   exact (correct.races m reachable g i h j different a ha b hb space byte inside conflict).elim
-    (alone byte ·.2.1) (sole g byte ·.2.1)
+    (alone byte ·.2.1) fun ⟨_, number, listed, _⟩ => sole g byte number listed
 
 end Plan
 

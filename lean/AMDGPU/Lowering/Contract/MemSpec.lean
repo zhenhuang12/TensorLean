@@ -687,7 +687,7 @@ theorem exit_program_expected : ExitProgramExpected := by
   constructor
   · refine ⟨fun _ => rfl, ⟨_, _, empty_launch⟩, ?_⟩
     · intro _ _ before _ _ start starts
-      refine Machine.meets_mono_expected _ _ _ _ _ _ _ _ _ _ _ _ (fun _ => id) (fun _ _ => False.elim)
+      refine Machine.meets_mono_expected _ _ _ _ _ _ _ _ _ _ _ _ (fun _ => id) (fun _ _ _ => False.elim)
         (fun _ => id) (Machine.meets_one_expected _ _ _ _ _ _ _ ?_)
       refine ⟨start.global, _, ⟨exit_spaced _ _, exit_correct _ (starts_ending starts)⟩, ?_, ?_⟩
       · intro _ _ _ _

@@ -55,9 +55,9 @@ theorem opValid_of_reads {op : Pending} (load : ∀ space, op.stores space = [])
   stores := by simp [load]
   plain := plain
 
-theorem opValid_of_stores {space : Space} {writes : List (Nat × Word)}
+theorem opValid_of_stores {space : Space} {writes : List (Nat × Word)} {count : Nat}
     (words : ∀ entry ∈ writes, P.WritableWord access g i interval space entry.1 entry.2) :
-    P.OpValid access g i interval (.store space writes) where
+    P.OpValid access g i interval (.store space writes count) where
   allowed := by
     refine ⟨by simp [Pending.reads], fun entry member => ?_, fun entry member => ?_⟩ <;>
     · simp only [Pending.written, Pending.stores] at member
@@ -179,7 +179,7 @@ theorem bufferStore_covers {src addr resource offset size m : Nat} {buffer : Buf
 /-- The words a paired LDS store writes. -/
 theorem dsWrite64_effect {addr data offset size : Nat} :
     ∃ writes, (Instr.dsWrite64 addr data offset).effect (T.point n).regs
-        ((T.point n).pc + size) = .memory .lgkm (.store .lds writes) ∧
+        ((T.point n).pc + size) = .memory .lgkm (.store .lds writes 2) ∧
       ∀ entry, entry ∈ writes ↔ ∃ lane,
         entry = ((T.v n addr lane).toNat + offset, T.v n data lane) ∨
         entry = ((T.v n addr lane).toNat + offset + 4, T.v n (data + 1) lane) := by
@@ -221,7 +221,7 @@ theorem dsWrite64_covers {addr data offset size m : Nat}
 theorem dsWrite_effect {align addr size : Nat} {words : List (VReg × Nat)}
     (aligned : ∀ lane, ∀ word ∈ words.head?, ((T.v n addr lane).toNat + word.2) % align = 0) :
     ∃ writes, (Instr.dsWrite align addr words).effect (T.point n).regs
-        ((T.point n).pc + size) = .memory .lgkm (.store .lds writes) ∧
+        ((T.point n).pc + size) = .memory .lgkm (.store .lds writes (align / 4)) ∧
       ∀ entry, entry ∈ writes ↔ ∃ lane, ∃ word ∈ words,
         entry = ((T.v n addr lane).toNat + word.2, T.v n word.1 lane) := by
   refine ⟨_, by simp only [Instr.effect]; exact ite_eq_left fun lane _ => aligned lane, fun entry => ?_⟩

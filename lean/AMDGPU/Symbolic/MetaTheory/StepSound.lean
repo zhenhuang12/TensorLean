@@ -455,7 +455,8 @@ theorem SymOp.denote_congr {env : Env} {G G' : Graph} {op : SymOp}
       unfold laneMask; rw [h.1, h.2.1]
     simp only [SymOp.denote]
     rw [mask]
-    exact congrArg (Pending.store _) (List.flatMap_congr fun lane _ => by rw [words])
+    refine congrArg (fun writes => Pending.store _ writes _) (List.flatMap_congr fun lane _ => ?_)
+    rw [words]
 
 theorem OpIs.mono {env : Env} {G G' : Graph} {op : SymOp} {pending : Pending}
     (h : OpIs env G op pending) (le : G.Le G') : OpIs env G' op pending where
@@ -1429,7 +1430,7 @@ theorem dsWrite_effect (align : Nat) (addr : VReg) (words : List (VReg × Nat)) 
     simp only [Instr.effect]
     rw [ite_eq_left aligned]
     simp only [SymOp.denote, exec.mask, Address.space, Address.byte?, ha.eq]
-    refine congrArg (fun writes => Effect.memory .lgkm (.store .lds writes))
+    refine congrArg (fun writes => Effect.memory .lgkm (.store .lds writes (align / 4)))
       (List.flatMap_congr fun lane _ => ?_)
     split
     · rw [filterMap_of_forall₂ (f := fun word : VReg × Nat => some
@@ -1883,7 +1884,7 @@ theorem store_effect (count : Nat) (src : VReg) (operand : AMDGPU.Address) (next
         exact forall₂_right (Q := fun entry => entry.2 < G'.size) hd (fun _ _ h => h.2.2.bound) entry
           listed
     · simp only [SymOp.denote, exec.mask, space]
-      refine congrArg (fun writes => location.issue (.store _ writes))
+      refine congrArg (fun writes => location.issue (.store _ writes _))
         (List.flatMap_congr fun lane _ => ?_)
       split
       · refine (filterMap_of_forall₂ (fun k entry h => ?_) hd).symm

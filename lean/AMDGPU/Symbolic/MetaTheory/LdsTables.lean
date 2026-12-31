@@ -9,8 +9,8 @@ namespace AMDGPU.Symbolic.LdsTables
 
 variable {Group : Type} {tables : LdsTables} {G : Graph} {events : List Event} {bounds : List Nat}
 
-theorem mem_stores {interval : Nat} {low high offset : Id} {data : List (Nat × Id)}
-    (member : Event.access interval (.store low high (.lds offset) data) ∈ events) :
+theorem mem_stores {interval : Nat} {low high offset : Id} {data : List (Nat × Id)} {words : Nat}
+    (member : Event.access interval (.store low high (.lds offset) data words) ∈ events) :
     (offset, data) ∈ stores interval events := by
   induction events with
   | nil => cases member
@@ -32,7 +32,7 @@ theorem mem_stores {interval : Nat} {low high offset : Id} {data : List (Nat × 
 
 theorem canon_sound (wf : G.Wf) {interval : Nat} (ok : tables.canonOk G interval events = true) {waves : Nat}
     (envs : Fin waves → Env) : CanonHolds G events (tables.canon interval) interval envs := by
-  intro i lane low high offset data listed entry member
+  intro i lane low high offset data words listed entry member
   have here := List.all_eq_true.mp ok lane.val (List.mem_range.mpr lane.isLt)
   simp only [force_eq, Bool.or_eq_true, Bool.and_eq_true] at here
   rcases here with same | ⟨-, agreed⟩
@@ -45,7 +45,7 @@ theorem swapped_sound (wf : G.Wf) {interval : Nat} (ok : tables.swappedOk G inte
     {envs : Fin tables.waves → Env} {atoms : Nat → Word}
     (known : ∀ i : Fin tables.waves, (tables.known i).Holds atoms (envs i))
     (numbers : ∀ i, G.Numbers tables.numbers (envs i)) : CanonHolds G events (tables.canon interval) interval envs := by
-  intro i lane low high offset data listed entry member
+  intro i lane low high offset data words listed entry member
   have wave := List.all_eq_true.mp ok i.val (List.mem_range.mpr i.isLt)
   have here := List.all_eq_true.mp wave lane.val (List.mem_range.mpr lane.isLt)
   simp only [force_eq, Bool.or_eq_true] at here

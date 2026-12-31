@@ -50,7 +50,7 @@ def depth : Nat := 40
 /-- The nodes that are addresses in LDS. -/
 def ldsNodes : List Event → List Id
   | [] => []
-  | .access _ (.vload _ _ _ (.lds offset) _) :: rest | .access _ (.store _ _ (.lds offset) _) :: rest
+  | .access _ (.vload _ _ _ (.lds offset) _) :: rest | .access _ (.store _ _ (.lds offset) _ _) :: rest
   | .access _ (.tload _ _ offset _) :: rest | .access _ (.bload _ _ offset _) :: rest
   | .check (.aligned _ _ offset _ _) :: rest =>
     let others := ldsNodes rest
@@ -72,7 +72,7 @@ def places (G : Graph) (waves : Nat) (events : List Event) : Places :=
 /-- The words that the operations of an interval store, by address and data. -/
 def ldsStores (interval : Nat) : List Event → List (Id × List (Nat × Id))
   | [] => []
-  | .access at_ (.store _ _ (.lds offset) data) :: rest =>
+  | .access at_ (.store _ _ (.lds offset) data _) :: rest =>
     bif at_.beq interval then (offset, data) :: ldsStores interval rest else ldsStores interval rest
   | _ :: rest => ldsStores interval rest
 

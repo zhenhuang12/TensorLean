@@ -39,7 +39,7 @@ namespace LdsTables
 /-- The words that the operations of an interval store, by address and data. -/
 def stores (interval : Nat) : List Event → List (Id × List (Nat × Id))
   | [] => []
-  | .access at_ (.store _ _ (.lds offset) data) :: rest =>
+  | .access at_ (.store _ _ (.lds offset) data _) :: rest =>
     bif at_.beq interval then (offset, data) :: stores interval rest else stores interval rest
   | _ :: rest => stores interval rest
 

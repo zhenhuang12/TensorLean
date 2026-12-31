@@ -233,13 +233,14 @@ theorem global_safe {Group : Type} {waves : Nat} {stores : Stores Group waves} {
         exact ⟨this, free this⟩
       | lds => cases global
       | global => exact ok.elim
-    | store low high address data =>
+    | store low high address data words =>
       cases address with
       | buffer low' high' offset records' =>
-        have single : ∃ word, data = [(0, word)] := by
+        have single : ∃ word, data = [(0, word)] ∧ words = 1 := by
           unfold EventOk at ok
-          rcases data with _ | ⟨⟨_ | n, word⟩, _ | ⟨b, rest⟩⟩ <;> first | exact ⟨_, rfl⟩ | exact ok.elim
-        obtain ⟨word, rfl⟩ := single
+          rcases data with _ | ⟨⟨_ | n, word⟩, _ | ⟨b, rest⟩⟩ <;> rcases words with _ | _ | words <;>
+            first | exact ⟨_, rfl, rfl⟩ | exact ok.elim
+        obtain ⟨word, rfl, rfl⟩ := single
         have reached := fun entry stored => store_entry (entry := entry) seen
           (store := ⟨low', high', offset, records', [0], 4⟩) rfl rfl ok stored
         refine ⟨⟨?_, ?_, ?_⟩, ?_⟩

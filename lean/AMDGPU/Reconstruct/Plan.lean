@@ -1,6 +1,7 @@
 import AMDGPU.Reconstruct.Commute
 import AMDGPU.Reconstruct.Sums
 import AMDGPU.Reconstruct.Waits
+import AMDGPU.Semantics.SameNumber
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 
 /-!
@@ -24,6 +25,41 @@ structure Plan (Group : Type) (waves : Nat) where
   /-- Global words, by address, that any wave may update with one kind of atomic operation. -/
   globalSum : Nat → Option Rmw := fun _ => none
 
+/-- An LDS cell that several waves store to with accesses of its address and width, and the format in
+which their values agree. -/
+structure Joint where
+  address : Nat
+  width : Nat := 4
+  number : Number := .fp32
+
+namespace Joint
+
+/-- The bytes of one entry of a store to the cell. -/
+def size (cell : Joint) : Nat := min 4 cell.width
+
+/-- The address of the word that contains a byte of the cell. A cell of 8 bytes has two words. -/
+def word (cell : Joint) (byte : Nat) : Nat := cell.address + (byte - cell.address) / 4 * 4
+
+theorem word_bounds {cell : Joint} {byte : Nat} (width : cell.width ≤ 4 ∨ cell.width = 8)
+    (low : cell.address ≤ byte) (high : byte < cell.address + cell.width) :
+    cell.word byte ≤ byte ∧ byte < cell.word byte + cell.size ∧ cell.address ≤ cell.word byte ∧
+      cell.word byte + cell.size ≤ cell.address + cell.width := by
+  simp only [word, size]; omega
+
+theorem word_word (cell : Joint) (byte : Nat) : cell.word (cell.word byte) = cell.word byte := by
+  simp only [word]; omega
+
+/-- Two words of a cell that have a byte in common are the same. -/
+theorem word_unique {cell : Joint} {a b byte : Nat} (first : cell.word a = a) (second : cell.word b = b)
+    (lowA : a ≤ byte) (highA : byte < a + cell.size) (lowB : b ≤ byte) (highB : byte < b + cell.size) : a = b := by
+  simp only [word, size] at *; omega
+
+theorem word_same {cell : Joint} {byte other : Nat} (word : cell.word byte = byte) (low : byte ≤ other)
+    (high : other < byte + cell.size) (inside : cell.address ≤ byte) : cell.word other = byte := by
+  simp only [Joint.word, size] at *; omega
+
+end Joint
+
 /-- Global cells that several waves may store to, all with the same address and size. The memory
 after the program holds one of the stored values there. `cell` gives the address and size of the
 cell that a byte belongs to, and `writers address` the waves that store to a cell with their values.
@@ -46,10 +82,10 @@ structure Cells (Group : Type) (waves : Nat) where
   solo : Nat → Option (Group × Fin waves) := fun _ => none
   /-- Whether waves issue such atomic operations. -/
   turns : Prop := False
-  /-- LDS words, by workgroup and barrier interval, that several waves may store to, all with the same
-  number. Nobody reads them in the interval. `joint` gives the address of the word of a byte, and
-  `joined` lists the words that are stored at an address. -/
-  joint : Group → Nat → Nat → Option Nat := fun _ _ _ => none
+  /-- LDS cells, by workgroup and barrier interval, that several waves may store to, all with the same
+  number. Nobody reads them in the interval. `joint` gives the cell of a byte, and `joined` lists the words
+  that are stored at an address. A cell of 8 bytes has two. -/
+  joint : Group → Nat → Nat → Option Joint := fun _ _ _ => none
   joined : Group → Nat → Nat → Word → Prop := fun _ _ _ _ => False
 
 namespace Cells
@@ -74,15 +110,23 @@ def Settled (C : Cells Group waves) (memory : Memory) (byte : Nat) : Prop :=
     ∀ k < size, C.cell (address + k) = some (address, size) ∧ memory
         (address + k) = wordByte value k
 
-/-- A store of `size` bytes writes exactly one joint word, with a listed value. -/
-def Joins (C : Cells Group waves) (g : Group) (interval size : Nat) (entry : Nat × Word) : Prop :=
-  size = 4 ∧ (∀ k < 4, C.joint g interval (entry.1 + k) = some entry.1) ∧
-    C.joined g interval entry.1 entry.2
+/-- An access of the store writes exactly one joint cell, and the entry is a word of it with a listed
+value. -/
+def Joins (C : Cells Group waves) (g : Group) (interval : Nat) (op : Pending) (entry : Nat × Word) : Prop :=
+  ∃ cell, cell.width = op.width ∧ cell.word entry.1 = entry.1 ∧
+    (∀ k < op.size, C.joint g interval (entry.1 + k) = some cell) ∧ C.joined g interval entry.1 entry.2 ∧
+    ∀ index, (op.stores .lds)[index]? = some entry → ∃ value, op.access? index = some (cell.address, value)
 
-/-- The joint word of a byte holds one of the listed values. -/
+/-- The values that the listed words give a joint cell. -/
+def Lists (C : Cells Group waves) (g : Group) (interval : Nat) (cell : Joint) (value : BitVec 64) : Prop :=
+  C.joined g interval cell.address (value.extractLsb' 0 32) ∧
+    (cell.width = 8 → C.joined g interval (cell.address + 4) (value.extractLsb' 32 32))
+
+/-- The word of a joint cell that contains the byte holds one of the listed values. -/
 def Agreed (C : Cells Group waves) (g : Group) (interval : Nat) (memory : Memory) (byte : Nat) : Prop :=
-  ∃ address value, C.joint g interval byte = some address ∧ C.joined g interval address value ∧
-    ∀ k < 4, C.joint g interval (address + k) = some address ∧ memory (address + k) = wordByte value k
+  ∃ cell value, C.joint g interval byte = some cell ∧ C.joined g interval (cell.word byte) value ∧
+    ∀ k < cell.size, C.joint g interval (cell.word byte + k) = some cell ∧
+      memory (cell.word byte + k) = wordByte value k
 
 end Cells
 
@@ -349,7 +393,7 @@ inductive NextWith (C : Cells Group waves) (program : Program) (access : Access)
       (reads : ∀ entry ∈ op.reads, ∀ k < op.size, P.Readable g i x op entry.1 (entry.2 + k))
       (plain : op.isLate = false := by rfl) :
       NextWith C program access g i x (P.push g x .flat op (x.pc + size))
-  /-- A store that writes shared cells, mixed LDS bytes, joint LDS words, and bytes that its wave owns. -/
+  /-- A store that writes shared cells, mixed LDS bytes, joint LDS cells, and bytes that its wave owns. -/
   | share {instr size queue op} (active : x.finished = false)
       (fetch : program x.pc = some (instr, size))
       (clear : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false)
@@ -360,7 +404,7 @@ inductive NextWith (C : Cells Group waves) (program : Program) (access : Access)
         P.target g x.interval space (entry.1 + k) = wordByte entry.2 k) ∨
         (space = .global ∧ C.Takes (g, i) op.size entry) ∨
         (space = .lds ∧ P.Mixes C g i x.interval op.size entry) ∨
-        space = .lds ∧ C.Joins g x.interval op.size entry)
+        space = .lds ∧ C.Joins g x.interval op entry)
       (plain : op.isLate = false := by rfl)
       (counted : queue = .flat → C.flats := by nofun) :
       NextWith C program access g i x (P.push g x queue op (x.pc + size))
@@ -523,24 +567,29 @@ structure ValidWith (C : Cells Group waves) (program : Program) (access : Access
       C.handed g (path.point g i n).interval byte → op.StoresAt .lds byte →
         ∀ old ∈ (path.point g i n).vm ++ (path.point g i n).lgkm, ¬old.ReadsAt .lds byte := by
           exact fun _ _ _ _ _ _ _ handed => handed.elim
-  /-- Nobody owns a joint word, so no other rule covers a store to it. -/
+  /-- Nobody owns a joint cell, so no other rule covers a store to it. -/
   joint_apart : ∀ g interval byte, C.joint g interval byte ≠ .none → P.ldsOwner g interval byte = .none := by
     exact fun _ _ _ joint => (joint rfl).elim
-  /-- A joint word has four bytes from its address. -/
-  joint_within : ∀ g interval byte address, C.joint g interval byte = some address →
-    address ≤ byte ∧ byte < address + 4 := by exact fun _ _ _ _ joint => (nomatch joint)
-  joint_same : ∀ g interval address a b, C.joined g interval address a → C.joined g interval address b →
-    F32.SameNumber a b := by exact fun _ _ _ _ _ joined => joined.elim
+  /-- A joint cell has `width` bytes from its address. -/
+  joint_within : ∀ g interval byte cell, C.joint g interval byte = some cell →
+    (cell.width ≤ 4 ∨ cell.width = 8) ∧ cell.address ≤ byte ∧ byte < cell.address + cell.width ∧
+      ∀ k < cell.width, C.joint g interval (cell.address + k) = some cell := by
+        exact fun _ _ _ _ joint => (nomatch joint)
+  /-- Any two values that the listed words give the cell are one number. For a cell of 8 bytes this covers
+  words of different stores, so a NaN of binary64 has to show in its upper word. -/
+  joint_same : ∀ g interval byte cell a b, C.joint g interval byte = some cell →
+    C.Lists g interval cell a → C.Lists g interval cell b → cell.number.Same cell.width a b := by
+      exact fun _ _ _ _ _ _ joint => (nomatch joint)
   joint_unread : ∀ g i n, n ≤ path.length g i → ∀ op ∈ (path.point g i n).recent, ∀ byte,
     op.ReadsAt .lds byte → C.joint g (path.point g i n).interval byte = .none := by
       exact fun _ _ _ _ _ _ _ _ => rfl
-  /-- A store to a joint word crosses no barrier. -/
+  /-- A store to a joint cell crosses no barrier. -/
   joint_lands : ∀ g i n, n < path.length g i →
     (path.point g i (n + 1)).interval ≠ (path.point g i n).interval →
     ∀ op ∈ (path.point g i n).carried, ∀ byte, op.StoresAt .lds byte →
       C.joint g (path.point g i n).interval byte = .none := by
         exact fun _ _ _ _ _ _ _ _ _ => rfl
-  /-- Some wave stores to a joint word before it leaves the interval. -/
+  /-- Some wave stores to every byte of a joint cell before it leaves the interval. -/
   joint_covered : ∀ g interval, interval < path.barriers g → ∀ byte, C.joint g interval byte ≠ .none →
     ∃ i n, n ≤ path.length g i ∧ (path.point g i n).interval = interval ∧
       (n < path.length g i → (path.point g i (n + 1)).interval = interval + 1) ∧
