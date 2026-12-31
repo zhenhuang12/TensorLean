@@ -41,12 +41,14 @@ theorem run_succ (code : Code) (stops : List Nat) (steps : Nat) (decisions : Lis
   rw [run]
   cases step code readbacks decisions p <;> rfl
 
-/-- The graph only grows in a run, and the events of the run are about its last graph. -/
+/-- The graph only grows in a run, the events of the run are about its last graph, and the last point
+describes registers. This does not depend on the events. -/
 theorem run_le (access : Access) (i : Fin waves) {env : Env} {code : Code} (of : code.Of program) (memory : env.Matches P g)
     {stops readbacks : List Nat} (steps : Nat) : ∀ {decisions : List Bool} {p last : SymPoint} {x : Point}
       {events : List Event}, p.Describes env x → p.finished = false →
       run code stops steps decisions p readbacks = .ok (last, events) →
-      p.regs.graph.Le last.regs.graph ∧ Bounded last.regs.graph events := by
+      p.regs.graph.Le last.regs.graph ∧ Bounded last.regs.graph events ∧
+        ∃ y, last.Describes env y := by
   induction steps with
   | zero => intro _ _ _ _ _ _ _ ok; cases ok
   | succ steps ih =>
@@ -64,10 +66,10 @@ theorem run_le (access : Access) (i : Fin waves) {env : Env} {code : Code} (of :
           cases ok
           obtain ⟨_, next⟩ := one.point
           have all := ih next (Bool.or_eq_false_iff.mp stop).1 ran
-          exact ⟨one.le.trans all.1, (one.bounded.mono all.1).append all.2⟩
+          exact ⟨one.le.trans all.1, (one.bounded.mono all.1).append all.2.1, all.2.2⟩
       · rw [stop, Bool.cond_true] at ok
         cases ok
-        exact ⟨one.le, one.bounded⟩
+        exact ⟨one.le, one.bounded, one.point⟩
 
 /-- A successful run whose events hold is a sequence of steps, and its last symbolic point describes
 the point they end in. -/

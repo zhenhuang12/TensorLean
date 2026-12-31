@@ -29,6 +29,115 @@ theorem SymPoint.iterate_start (last : SymPoint) (env : Env) (k : Nat) :
   | zero => simp [iterate]
   | succ k ih => simp only [iterate, after, ih, Nat.succ_mul, Nat.add_assoc]
 
+section Counter
+
+open Term
+
+/-- A register that a pass increments. -/
+def increment (counter : SReg) : Term :=
+  .app2 (.lanes (.bin .add)) (.app0 (.sgpr counter)) (.app0 (.const 1))
+
+/-- `s_cmp_lg_u32` of the incremented counter and a bound. -/
+def countTest (counter bound : SReg) : Term :=
+  .app2 (.lanes (.scmp .lgU32)) (increment counter) (.app0 (.sgpr bound))
+
+/-- A pass through the loop adds one to `counter` and keeps `bound`. -/
+def SymPoint.counts (last : SymPoint) (counter bound : SReg) : Bool :=
+  (match last.regs.sgpr.get counter with
+    | some id => last.regs.graph.term 2 id == increment counter
+    | none => false) &&
+  (match last.regs.sgpr.get bound with
+    | some id => last.regs.graph.term 1 id == .app0 (.sgpr bound)
+    | none => true)
+
+def Event.isDecision : Event → Bool
+  | .decided .. => true
+  | _ => false
+
+/-- Every branch that a run decided is the loop test, decided as `taken`. -/
+def decidedBy (G : Graph) (counter bound : SReg) (taken : Bool) (events : List Event) : Bool :=
+  events.all fun
+    | .decided condition taken' => taken' == taken && G.term 3 condition == countTest counter bound
+    | _ => true
+
+/-- How often a loop that continues while `counter + 1 != bound` goes back to its head. -/
+def trips (env : Env) (counter bound : SReg) : Nat :=
+  (env.regs.sgpr bound - env.regs.sgpr counter - 1).toNat
+
+theorem iterate_counter {last : SymPoint} (wf : last.regs.graph.Wf) {counter bound : SReg}
+    (counts : last.counts counter bound = true) (env : Env) (k : Nat) :
+    (last.iterate env k).regs.sgpr counter = env.regs.sgpr counter + BitVec.ofNat 32 k ∧
+      (last.iterate env k).regs.sgpr bound = env.regs.sgpr bound := by
+  simp only [SymPoint.counts, Bool.and_eq_true] at counts
+  induction k with
+  | zero => simp [SymPoint.iterate]
+  | succ k ih =>
+    simp only [SymPoint.iterate, SymPoint.after, SymRegs.values]
+    constructor
+    · have step := counts.1
+      split at step
+      · rename_i id found
+        simp only [found]
+        rw [← Graph.eval_term _ wf 2 id, beq_iff_eq.mp step]
+        simp only [increment, Term.eval, Op.eval, LaneOp.eval, BinOp.eval, List.map, ih.1]
+        rw [BitVec.add_assoc]
+        congr 1
+        apply BitVec.eq_of_toNat_eq
+        simp [BitVec.toNat_add]
+      · cases step
+    · have step := counts.2
+      split at step
+      · rename_i id found
+        simp only [found]
+        rw [← Graph.eval_term _ wf 1 id, beq_iff_eq.mp step]
+        exact ih.2
+      · rename_i found
+        simp only [found]
+        exact ih.2
+
+theorem countTest_value {env : Env} {G : Graph} (wf : G.Wf) {counter bound : SReg} {condition : Id}
+    (is : G.term 3 condition = countTest counter bound) : (G.value env condition 0 != 0) =
+      (env.regs.sgpr counter + 1 != env.regs.sgpr bound) := by
+  rw [← Graph.eval_term _ wf 3 condition, is]
+  simp only [countTest, increment, Term.eval, Op.eval, LaneOp.eval, BinOp.eval, List.map,
+    SCmp.eval, Simplify.flag_ne_zero]
+  rfl
+
+/-- The loop test holds in every pass before the last one, and fails in the last one. -/
+theorem test_iff {last : SymPoint} (wf : last.regs.graph.Wf) {counter bound : SReg}
+    (counts : last.counts counter bound = true) (env : Env) {k : Nat}
+    (le : k ≤ trips env counter bound) : ((last.iterate env k).regs.sgpr counter + 1 !=
+      (last.iterate env k).regs.sgpr bound) = decide (k < trips env counter bound) := by
+  obtain ⟨count, fixed⟩ := iterate_counter wf counts env k
+  rw [count, fixed, Bool.eq_iff_iff, bne_iff_ne, decide_eq_true_iff, ← not_iff_not, not_not]
+  have small : trips env counter bound < 2 ^ 32 := BitVec.isLt _
+  have same : env.regs.sgpr counter + BitVec.ofNat 32 k + 1 = env.regs.sgpr bound ↔
+      BitVec.ofNat 32 k = env.regs.sgpr bound - env.regs.sgpr counter - 1 := by
+    generalize BitVec.ofNat 32 k = passes
+    constructor <;> intro eq <;> bv_omega
+  rw [same, ← BitVec.toNat_inj, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)]
+  unfold trips at *
+  omega
+
+theorem decided_holds {env : Env} {G : Graph} (wf : G.Wf) {counter bound : SReg} {taken : Bool}
+    {events : List Event} (by_ : decidedBy G counter bound taken events = true)
+    (test : (env.regs.sgpr counter + 1 != env.regs.sgpr bound) = taken)
+    (holds : ∀ event ∈ events, event.isDecision = false → event.Holds P access g i env G) :
+    ∀ event ∈ events, event.Holds P access g i env G := by
+  intro event member
+  cases event with
+  | decided condition taken' =>
+    have := List.all_eq_true.mp by_ _ member
+    simp only [Bool.and_eq_true, beq_iff_eq] at this
+    obtain ⟨rfl, is⟩ := this
+    exact (countTest_value wf is).trans test
+  | _ => exact holds _ member rfl
+
+end Counter
+
+theorem launch_values (env : Env) : (SymRegs.launch []).Describes env env.regs :=
+  launch_describes [] (by simp)
+
 namespace Reaches
 
 /-- A loop of `n` iterations, for every `n`. -/
@@ -55,6 +164,103 @@ theorem loop_run {env : Env} {code : Code} (of : code.Of program) (memory : env.
       (last.iterate env n) :=
   loop (env := last.iterate env) n fun k lt =>
     segment of (memory.iterate last k) ran active (holds k lt) ok (known k lt)
+
+/-- A loop whose first pass starts at `entry`, for example with loads outstanding that the first pass
+waits for, and whose other passes start at `head`. -/
+theorem loop_from {entry head : SymPoint} {env : Nat → Env} {ops : Nat → List (Nat × Pending)} (n : Nat)
+    (first : Reaches P program access g i entry (env 0) (ops 0) head (env 1))
+    (body : ∀ k, 0 < k → k < n + 1 → Reaches P program access g i head (env k) (ops k) head (env (k + 1))) :
+    Reaches P program access g i entry (env 0) ((List.range (n + 1)).flatMap ops) head (env (n + 1)) := by
+  induction n with
+  | zero => simpa using first
+  | succ n ih =>
+    rw [List.range_succ, List.flatMap_append]
+    simpa using (ih fun k low high => body k low (by omega)).trans (body (n + 1) (by omega) (by omega))
+
+/-- Two runs that differ only in the operations outstanding at their ends. -/
+def SameRun (a b : SymPoint × List Event) : Prop :=
+  a.1.regs = b.1.regs ∧ a.1.interval = b.1.interval ∧ a.2 = b.2
+
+/-- A loop that ends with `s_cmp_lg_u32` of its counter and a conditional branch back. `again` is a pass
+that returns to the head and `exit` a pass that leaves. The first pass starts at `entry`, where other
+operations may be outstanding than at the head. The number of passes follows from the registers at the
+head, whatever they are, so the exit needs no hypothesis. What is left to prove are the events of each
+pass other than the loop test. -/
+theorem counted {env : Env} {code : Code} (of : code.Of program) (memory : env.Matches P g)
+    {stops readbacks : List Nat} {steps pc : Nat} {entry next : SymPoint}
+    {again exit firstAgain firstExit : SymPoint × List Event}
+    (plain : entry.regs = .launch []) (active : entry.finished = false)
+    (ranAgain : run code stops steps [true] { regs := .launch [], pc } readbacks = .ok again)
+    (ranExit : run code stops steps [false] { regs := .launch [], pc } readbacks = .ok exit)
+    (ranFirstAgain : run code stops steps [true] entry readbacks = .ok firstAgain)
+    (ranFirstExit : run code stops steps [false] entry readbacks = .ok firstExit)
+    (sameAgain : SameRun firstAgain again) (sameExit : SameRun firstExit exit)
+    (ok : again.1.continuesAt { regs := .launch [], pc } = true)
+    (okFirst : firstAgain.1.continuesAt { regs := .launch [], pc } = true)
+    (nextPlain : next.regs = .launch []) (leaves : exit.1.continuesAt next = true)
+    (leavesFirst : firstExit.1.continuesAt next = true) {counter bound : SReg}
+    (counts : again.1.counts counter bound = true)
+    (testAgain : decidedBy again.1.regs.graph counter bound true again.2 = true)
+    (testExit : decidedBy exit.1.regs.graph counter bound false exit.2 = true)
+    (holdsAgain : ∀ k < trips env counter bound, ∀ event ∈ again.2, event.isDecision = false →
+      event.Holds P access g i (again.1.iterate env k) again.1.regs.graph)
+    (holdsExit : ∀ event ∈ exit.2, event.isDecision = false →
+      event.Holds P access g i (again.1.iterate env (trips env counter bound)) exit.1.regs.graph) :
+    Reaches P program access g i entry env
+      ((List.range (trips env counter bound)).flatMap (fun k =>
+          operations (again.1.iterate env k) again.1.regs.graph again.2) ++
+        operations (again.1.iterate env (trips env counter bound)) exit.1.regs.graph exit.2)
+      next (exit.1.after (again.1.iterate env (trips env counter bound))) := by
+  intro x start
+  obtain ⟨again, eventsAgain⟩ := again
+  obtain ⟨exit, eventsExit⟩ := exit
+  obtain ⟨firstAgain, _⟩ := firstAgain
+  obtain ⟨firstExit, _⟩ := firstExit
+  obtain ⟨regsAgain, intervalAgain, eventsSame⟩ := sameAgain
+  obtain ⟨regsExit, intervalExit, eventsSame'⟩ := sameExit
+  dsimp only at *
+  subst eventsSame eventsSame'
+  have wf : again.regs.graph.Wf := regsAgain ▸
+    (run_le access i of memory steps start active ranFirstAgain).2.2.choose_spec.regs.wf
+  have wfExit : exit.regs.graph.Wf := regsExit ▸
+    (run_le access i of memory steps start active ranFirstExit).2.2.choose_spec.regs.wf
+  have sameAfter (env : Env) : firstAgain.after env = again.after env := by
+    simp only [SymPoint.after, regsAgain, intervalAgain]
+  have sameAfterExit (env : Env) : firstExit.after env = exit.after env := by
+    simp only [SymPoint.after, regsExit, intervalExit]
+  have events (k : Nat) (lt : k < trips env counter bound) := decided_holds wf testAgain
+    ((test_iff wf counts env lt.le).trans (by simpa using lt)) (holdsAgain k lt)
+  have eventsExit := decided_holds wfExit testExit
+    ((test_iff wf counts env (Nat.le_refl _)).trans (by simp)) holdsExit
+  have plainNext (env : Env) : next.regs.Describes env env.regs := nextPlain ▸ launch_values env
+  generalize trips env counter bound = n at *
+  cases n with
+  | zero =>
+    have all := segment (head := next) of memory ranFirstExit active (regsExit ▸ eventsExit) leavesFirst
+      (plainNext _)
+    rw [sameAfterExit, regsExit] at all
+    simp only [SymPoint.iterate, List.range_zero, List.flatMap_nil, List.nil_append]
+    exact all x start
+  | succ n =>
+    have first := segment (head := { regs := .launch [], pc }) of memory ranFirstAgain active
+      (regsAgain ▸ events 0 (by omega)) okFirst (launch_values _)
+    rw [sameAfter, regsAgain] at first
+    have back := loop_from (env := again.iterate env)
+      (ops := fun k => operations (again.iterate env k) again.regs.graph _) n first
+      fun k _ lt => segment of (memory.iterate again k) ranAgain rfl (events k lt) ok (launch_values _)
+    exact back.trans (segment (head := next) of (memory.iterate again _) ranExit rfl eventsExit leaves
+      (plainNext _)) x start
+
+/-- A loop in the body of a loop. Pass `k` of the outer loop enters the inner head, goes `inner k` times
+around the inner loop and returns to the outer head. The inner count may depend on the pass. -/
+theorem nested {outer innerHead innerEnd : SymPoint} {env : Nat → Env} {enter leave : Nat → Env}
+    {before within after : Nat → List (Nat × Pending)} (n : Nat)
+    (enters : ∀ k < n, Reaches P program access g i outer (env k) (before k) innerHead (enter k))
+    (inner : ∀ k < n, Reaches P program access g i innerHead (enter k) (within k) innerEnd (leave k))
+    (leaves : ∀ k < n, Reaches P program access g i innerEnd (leave k) (after k) outer (env (k + 1))) :
+    Reaches P program access g i outer (env 0)
+      ((List.range n).flatMap fun k => before k ++ (within k ++ after k)) outer (env n) :=
+  loop n fun k lt => (enters k lt).trans ((inner k lt).trans (leaves k lt))
 
 /-- A loop whose number of iterations is only known to be finite: an invariant holds at the head and
 a measure decreases until the exit condition holds. -/

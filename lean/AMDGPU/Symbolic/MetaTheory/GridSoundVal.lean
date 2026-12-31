@@ -433,4 +433,36 @@ theorem grid_of_run [Fintype Group] [DecidableEq Group] {start : Machine Group w
     · rw [issuedBy, ite_eq_left running]
       exact Reaches.of_run of ⟨rfl, rfl, rfl⟩ ran rfl (valid g i running)
 
+open Classical in
+/-- What the waves of a grid issue, from what a wave issues in its launch environment. -/
+noncomputable def issuedByWave (P : Plan Group waves) (start : Machine Group waves)
+    (issued : Env → List (Nat × Pending)) (g : Group) (i : Fin waves) : List (Nat × Pending) :=
+  if Machine.Runs start g i then issued (launchEnv P start g i) else []
+
+/-- `grid_of_run` for waves whose execution is composed from several runs, for example with loops. -/
+theorem grid_of_waves [Fintype Group] [DecidableEq Group] {start : Machine Group waves} {pc : Nat}
+    {last : SymPoint} {issued : Env → List (Nat × Pending)} {final : Env → Env} {barriers : Group → Nat}
+    (launch : Launched P start pc []) (finished : last.finished = true)
+    (reaches : ∀ g i, Machine.Runs start g i → Reaches P program access g i
+      { regs := .launch [], pc } (launchEnv P start g i) (issued (launchEnv P start g i)) last
+      (final (launchEnv P start g i)))
+    (within : ∀ g i, Machine.Runs start g i →
+      (final (launchEnv P start g i)).start + last.interval ≤ barriers g)
+    (covered : Covered P (issuedByWave P start issued) barriers) :
+    ∃ bound, start.Correct program access P.globalEnd bound := by
+  refine grid_sound { launch with run := fun g i => ?_ } covered
+  rcases launch.wave g i with absent | ⟨here, _⟩
+  · refine .inl ⟨absent, ite_eq_right fun running => ?_⟩
+    rw [Machine.Runs, absent] at running
+    cases running
+  · have running : Machine.Runs start g i := by rw [Machine.Runs, here]
+    have pcs : (start.wave g i).pc = pc := by rw [here]
+    refine .inr ⟨by rw [pcs]; exact here, { regs := .launch [], pc }, last, launchEnv P start g i,
+      final (launchEnv P start g i), ?_, ?_, finished, within g i running⟩
+    · exact { regs := launch_describes [] (by simp), pc := pcs, interval := rfl, vm := .nil
+              lgkm := .nil, vm_global := fun op member => absurd member List.not_mem_nil
+              finished := rfl, stores := fun entry member => absurd member List.not_mem_nil }
+    · rw [issuedByWave, ite_eq_left running]
+      exact reaches g i running
+
 end AMDGPU.Symbolic
