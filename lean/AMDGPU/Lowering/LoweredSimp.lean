@@ -43,7 +43,8 @@ def InShape : Shape → List ℤ → Prop
   | _, _ => False
 
 theorem inShape_scalar_nil : InShape .scalar [] ↔ True := Iff.rfl
-theorem inShape_scalar_cons {a : ℤ} {inner : List ℤ} : InShape .scalar (a :: inner) ↔ False := Iff.rfl
+theorem inShape_scalar_cons {a : ℤ} {inner : List ℤ} : InShape .scalar (a :: inner) ↔ False :=
+  Iff.rfl
 theorem inShape_dim_nil {size : ℕ} {rest : Fin size → Shape} : InShape (.dim size rest) [] ↔ False :=
   Iff.rfl
 theorem inShape_dim_cons {size : ℕ} {rest : Fin size → Shape} {a : ℤ} {inner : List ℤ} :
@@ -102,13 +103,10 @@ an element whose index is a variable is not known, but its start is. -/
 theorem text_var (name : String) : (Layout.Expr.var name).toString = name := rfl
 theorem text_zero : (Layout.Expr.lit 0).toString = "0" := by decide
 theorem text_one : (Layout.Expr.lit 1).toString = "1" := by decide
-theorem text_two : (Layout.Expr.lit 2).toString = "2" := by decide
 theorem text_three : (Layout.Expr.lit 3).toString = "3" := by decide
 theorem text_get : (Layout.Expr.get a b).toString = a.toString ++ "[" ++ b.toString ++ "]" := rfl
 theorem text_ite (condition : Layout.Expr) : (Layout.Expr.ite condition a b).toString =
     "(" ++ condition.toString ++ " ? " ++ a.toString ++ " : " ++ b.toString ++ ")" := rfl
-theorem text_as (target : Layout.ElemType) :
-    (Layout.Expr.as target a).toString = "as(" ++ a.toString ++ ")" := rfl
 
 end
 
@@ -509,9 +507,6 @@ theorem elementValue_int [RatCast 𝕜] (memory : Memory) (address : ℤ) (width
     elementValue (𝕜 := 𝕜) memory (some (.pointer address (.int width signed))) =
       if address < 0 then none else some (.int (loadInt memory address.toNat width signed)) :=
   read_int memory address width signed
-theorem elementValue_float {μ : Type} [MemRead μ 𝕜] (memory : μ) (address : ℤ)
-    (format : FloatFormat) : elementValue (𝕜 := 𝕜) memory (some (.pointer address (.float format))) =
-      read memory address (.float format) := rfl
 theorem elementValue_pointer [RatCast 𝕜] (memory : Memory) (address : ℤ) (target : SrcType) :
     elementValue (𝕜 := 𝕜) memory (some (.pointer address (.pointer target))) =
       if address < 0 then none else some (.pointer (loadNat memory address.toNat 8) target) :=
@@ -660,68 +655,67 @@ open Spec AMDGPU.Lowering in
 macro_rules
   | `(tactic| amd_lowered_simp [$defs,*] $[$loc]?) => `(tactic| iterate 3 (
     -- the views of the layout, and its expressions by their constructors
-    try simp (config := { maxSteps := 4000000 }) only [LaunchHolds, ExitHolds, lower,
-      expr_sub, expr_div, expr_pow, expr_ofNat,
-      expr_getElem_nat, lit_ofNat, TensorLayout.of, TensorLayout.withTolerance,
-      TensorLayout.withBuffer, TensorLayout.withAllocation, TensorLayout.withBox,
-      List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq, List.filter_cons,
-      List.filter_nil, Bool.not_false, Bool.not_true, ite_true, ite_false, Bool.false_eq_true,
-      $defs,*] $[$loc]?
+    try simp (config := { maxSteps := 4000000 }) only [LaunchHolds, ExitHolds, lower, expr_sub,
+      expr_div, expr_pow, expr_ofNat, expr_getElem_nat, lit_ofNat, TensorLayout.of,
+      TensorLayout.withTolerance, TensorLayout.withBuffer, TensorLayout.withAllocation,
+      TensorLayout.withBox, List.mem_cons, List.not_mem_nil, forall_eq_or_imp,
+      List.filter_cons, List.filter_nil, ite_true, ite_false, $defs,*] $[$loc]?
     -- shapes, also in the types and instances of the entries, down to
     -- the quantifiers over each dimension and the element of each tensor
-    try dsimp (config := { instances := true }) only [shape_dim, shape_scalar, GetElem.getElem, Layout.Expr.ofExtents] $[$loc]?
+    try dsimp (config := { instances := true }) only [shape_dim, shape_scalar, GetElem.getElem,
+      Layout.Expr.ofExtents] $[$loc]?
     try simp (config := { maxSteps := 4000000 }) only [toleranceHolds_none,
       toleranceHolds_intermediate, toleranceHolds_allclose, toleranceHolds_scaled,
       toleranceHolds_byFormat, cast_eq, forall_index_dim, forall_index_scalar, exists_index_dim,
-      exists_index_scalar, Index.toInts, inShape_scalar_nil, inShape_scalar_cons,
-      inShape_dim_nil, inShape_dim_cons, exists_prop, Fin.forall_fin_succ, IsEmpty.forall_iff, Fin.succ_zero_eq_one,
-      Fin.succ_one_eq_two, and_true] $[$loc]?
-    try dsimp (config := { instances := true }) only [entry, elementExpr, shape_dim, shape_scalar,
-      GetElem.getElem, TensorLayout.of, TensorLayout.withTolerance,
+      exists_index_scalar, Index.toInts, inShape_scalar_nil, inShape_scalar_cons, inShape_dim_nil,
+      inShape_dim_cons, exists_prop, Fin.forall_fin_succ, IsEmpty.forall_iff,
+      Fin.succ_zero_eq_one, Fin.succ_one_eq_two, and_true] $[$loc]?
+    try dsimp (config := { instances := true }) only [entry, elementExpr, shape_dim,
+      shape_scalar, GetElem.getElem, TensorLayout.of, TensorLayout.withTolerance,
       TensorLayout.withBuffer, TensorLayout.withAllocation, TensorLayout.withBox] $[$loc]?
     -- values of source expressions and stored elements
     try simp (config := { maxSteps := 4000000, decide := true }) only [ElementHolds, ScaledHolds,
-      ChoiceHolds, storedFormat, format_beq, decide_true, decide_false,
-      storedValue, elementExpr, entry, Option.isSome_some, Option.isSome_none,
-      srcValue_real, srcValue_extendedReal, srcValue_upperExtendedReal, srcValue_int, srcValue_nat,
-      srcValue_fin, srcValue_bool, srcValue_bits, srcValue_string, absent_real,
-      absent_extendedReal, absent_upperExtendedReal, absent_int, absent_nat, absent_fin,
-      absent_bool, absent_bits, absent_string, srcValue_none_real, srcValue_some_real, srcValue_none_int, srcValue_some_int,
+      ChoiceHolds, storedFormat, format_beq, decide_true, decide_false, storedValue, elementExpr,
+      entry, Option.isSome_some, Option.isSome_none, srcValue_real, srcValue_extendedReal,
+      srcValue_upperExtendedReal, srcValue_int, srcValue_nat, srcValue_fin, srcValue_bool,
+      srcValue_bits, srcValue_string, absent_real, absent_extendedReal, absent_upperExtendedReal,
+      absent_int, absent_nat, absent_fin, absent_bool, absent_bits, absent_string,
+      srcValue_none_real, srcValue_some_real, srcValue_none_int, srcValue_some_int,
       absent_none_real, absent_some_real, absent_none_int, absent_some_int, eval, srcVar,
-      Binding.ofVars, List.cons_append, List.nil_append, List.lookup, List.append_assoc,
-      List.flatMap_cons, List.flatMap_nil, elementVars, dispatchVars, ↓binding_element, text_get, text_ite,
-      text_as, text_var, text_zero, text_one, text_two,
-      text_three, Option.toList_some,
-      Option.toList_none, String.reduceAppend, String.reduceBEq, lit_ofNat, elemType,
-      Layout.ElemType.e4m3, Layout.ElemType.bf16, Layout.ElemType.f32, Layout.ElemType.u8,
-      Layout.ElemType.u32, Layout.ElemType.u64, Layout.ElemType.i32,
+      Binding.ofVars, List.cons_append, List.nil_append, List.lookup, List.flatMap_cons,
+      List.flatMap_nil, elementVars, dispatchVars, ↓binding_element, text_get, text_ite, text_var,
+      text_zero, text_one, text_three, Option.toList_some, String.reduceAppend, String.reduceBEq,
+      lit_ofNat, elemType, Layout.ElemType.e4m3, Layout.ElemType.bf16, Layout.ElemType.f32,
+      Layout.ElemType.u8, Layout.ElemType.u32, Layout.ElemType.u64, Layout.ElemType.i32,
       formatName_fp32, formatName_bf16, formatName_fp16, formatName_e4m3fn, formatName_e4m3fnuz,
-      formatName_e5m2, formatName_e5m2fnuz, load_int, load_bool, load_pointer,
-      Dispatch.value, Extent.along, deref_pointer, deref_none, deref_ite, same_ite, SrcValue.add, SrcValue.sub, SrcValue.mul,
-      SrcValue.toInt, SrcValue.toReal?, intOp, bool_toInt,
-      ↓eval_get, elementValue_int, elementValue_float, elementValue_pointer, elementValue_bool,
-      elementValue_none, elementValue_ite, ↓eval_ite, choose_none, choose_int, choose_pointer, choose_string, choose_condition,
-      compareOp_int, compareOp_pointer_int, compareOp_int_pointer, compareOp_real, compareOp_int_real,
-      compareOp_real_int, compareOp_none_left, compareOp_none_right, compareOp_ite_left,
-      compareOp_ite_right, Option.bind_eq_bind,
+      formatName_e5m2, formatName_e5m2fnuz, load_int, load_bool, load_pointer, Dispatch.value,
+      Extent.along, deref_pointer, deref_none, deref_ite, same_ite, SrcValue.add, SrcValue.sub,
+      SrcValue.mul, SrcValue.toInt, SrcValue.toReal?, intOp, bool_toInt, ↓eval_get,
+      elementValue_int, elementValue_pointer, elementValue_bool, elementValue_none,
+      elementValue_ite, ↓eval_ite, choose_none, choose_int, choose_pointer, choose_string,
+      choose_condition, compareOp_int, compareOp_pointer_int, compareOp_int_pointer,
+      compareOp_real, compareOp_int_real, compareOp_real_int, compareOp_none_left,
+      compareOp_none_right, compareOp_ite_left, compareOp_ite_right, Option.bind_eq_bind,
       Option.bind_some, Option.bind_none, Option.map_some, Option.map_none, Option.pure_def,
       SrcType.width?, floatWidth_fp32, floatWidth_bf16, floatWidth_fp16, floatWidth_e4m3fn,
       floatWidth_e4m3fnuz, floatWidth_e5m2, floatWidth_e5m2fnuz, bytes_w8, bytes_w16, bytes_w32,
-      bytes_w64, element_not_negative, same_read_int, same_read_bool, same_read_float, read_float_toReal, toReal?_ofReal,
-      read_float_eq floatWidth_fp32, read_float_eq floatWidth_bf16, read_float_eq floatWidth_fp16,
+      bytes_w64, element_not_negative, same_read_int, same_read_bool, same_read_float,
+      read_float_toReal, toReal?_ofReal, read_float_eq floatWidth_fp32,
+      read_float_eq floatWidth_bf16, read_float_eq floatWidth_fp16,
       read_float_eq floatWidth_e4m3fn, read_float_eq floatWidth_e4m3fnuz,
-      read_float_eq floatWidth_e5m2, read_float_eq floatWidth_e5m2fnuz, same_real_iff, same_int_iff,
-      same_string_iff, same_none_iff, same_none_some,
-      same_load_float floatWidth_fp32, same_load_float floatWidth_bf16, same_load_float floatWidth_fp16,
-      same_load_float floatWidth_e4m3fn, same_load_float floatWidth_e4m3fnuz,
-      same_load_float floatWidth_e5m2, same_load_float floatWidth_e5m2fnuz, ite_one_zero_eq_one, ite_one_zero_eq_zero, ite_some_eq_some, Option.some.injEq, ite_bind,
-      tmod_eq_zero_iff_dvd, ofNat_eq_natCast, ite_true, ite_false, Bool.false_eq_true,
-      Nat.cast_inj, ne_eq, not_not, ite_not, and_true, true_and, Option.getD_some, Option.getD_none,
-      implies_true, imp_false, guarded_and, $defs,*] $[$loc]?
+      read_float_eq floatWidth_e5m2, read_float_eq floatWidth_e5m2fnuz, same_real_iff,
+      same_int_iff, same_string_iff, same_none_iff, same_none_some,
+      same_load_float floatWidth_fp32, same_load_float floatWidth_bf16,
+      same_load_float floatWidth_fp16, same_load_float floatWidth_e4m3fn,
+      same_load_float floatWidth_e4m3fnuz, same_load_float floatWidth_e5m2,
+      same_load_float floatWidth_e5m2fnuz, ite_one_zero_eq_one, ite_one_zero_eq_zero,
+      ite_some_eq_some, Option.some.injEq, ite_bind, tmod_eq_zero_iff_dvd, ofNat_eq_natCast,
+      ite_true, ite_false, Nat.cast_inj, not_not, ite_not, and_true, true_and, Option.getD_some,
+      implies_true, true_implies, imp_false, guarded_and, $defs,*] $[$loc]?
     -- the library's pointwise operations at an element of a specification's tensor
-    try dsimp (config := { instances := true }) only [instScalarMul, instMulScalar, instDivScalar,
-      instAddScalar, instSubScalar, instScalarMulFun, instDivScalarFun, instErfPi, instTrigPi,
-      instTranscendentalPi, instOfScientificPi, withScalarRight, withScalarLeft,
+    try dsimp (config := { instances := true }) only [instScalarMul, instMulScalar,
+      instDivScalar, instAddScalar, instSubScalar, instScalarMulFun, instDivScalarFun, instErfPi,
+      instTrigPi, instTranscendentalPi, instOfScientificPi, withScalarRight, withScalarLeft,
       Tensor.instEntrywise, Tensor.instEntrywiseForallFin, Tensor.relu, Tensor.clamp,
       Tensor.clamp_min, Tensor.clamp_max, Tensor.sign, Tensor.softplus, Tensor.rsqrt,
       Tensor.sigmoid, Tensor.silu, Tensor.gelu_tanh, Tensor.gelu, id] $[$loc]?))
