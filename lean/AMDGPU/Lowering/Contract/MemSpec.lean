@@ -312,15 +312,15 @@ def oneGroup (kernarg : Memory) : Dispatch :=
   { groups := ⟨1, 1, 1⟩, groupSize := ⟨64, 1, 1⟩, kernargBase := 65536, kernarg }
 
 theorem oneGroup_legal (kernarg : Memory) (bytes : ℕ) (small : bytes ≤ 4096) :
-    (oneGroup kernarg).Legal { userSgprCount := 2, kernargBytes := bytes } := by
-  refine ⟨?_, ?_, ⟨rfl, show 2 ≤ 16 by decide⟩, show 65536 % 16 = 0 from rfl, ?_, ?_, by simp⟩
+    (oneGroup kernarg).Legal { userSgprCount := 2, kernargBytes := bytes, kernargAlign := 8 } := by
+  refine ⟨?_, ?_, ⟨rfl, show 2 ≤ 16 by decide⟩, show 65536 % 8 = 0 from rfl, ?_, ?_, by simp⟩
   · intro axis; cases axis <;> simp [oneGroup, Extent.along]
   · intro axis; cases axis <;> simp [oneGroup, Extent.along]
   · simp only [oneGroup]; omega
   · simp
 
 theorem oneGroup_kernarg (kernarg : Memory) (bytes : ℕ) :
-    (oneGroup kernarg).KernargIn { userSgprCount := 2, kernargBytes := bytes }
+    (oneGroup kernarg).KernargIn { userSgprCount := 2, kernargBytes := bytes, kernargAlign := 8 }
       (launchMemory bytes kernarg) := by
   intro k inside
   have inside : k < bytes := inside
@@ -580,8 +580,8 @@ theorem finishes {Group : Type} [DecidableEq Group] {waves : ℕ} {program : Pro
   exact absurd (correct.terminates run (bound + 1) first step) (by omega)
 
 theorem verified_expected : VerifiedExpected := by
-  intro program entry verified L before n size launch start starts
-  obtain ⟨after, bound, correct, post, frame⟩ := verified.correct L before launch start starts
+  intro program entry verified L before n size launch firmware waves start starts
+  obtain ⟨after, bound, correct, post, frame⟩ := verified.correct firmware L before launch waves start starts
   refine ⟨finishes correct, fun m reached =>
     ⟨correct.no_race m reached, correct.no_fault m reached, fun done => ?_⟩⟩
   rw [correct.result m reached done]
@@ -600,7 +600,7 @@ def unfinished {Group : Type} [Fintype Group] {waves : ℕ} (m : Machine Group w
   (Finset.univ.filter fun place : Group × Fin waves => (m.wave place.1 place.2).status ≠ .done).card
 
 theorem Ending.step {Group : Type} [DecidableEq Group] [Fintype Group] {waves : ℕ}
-    (some_wave : 0 < waves) {memory : Memory} {m m' : Machine Group waves} (ending : Ending memory m)
+    {memory : Memory} {m m' : Machine Group waves} (ending : Ending memory m)
     (step : m.Step exitProgram m') : Ending memory m' ∧ unfinished m' < unfinished m := by
   cases step with
   | issue g i issue =>
@@ -635,19 +635,19 @@ theorem Ending.step {Group : Type} [DecidableEq Group] [Fintype Group] {waves : 
         · simp [wave]
   | completeVm g i head => simp [(ending.idle g i).1] at head
   | completeLgkm g i member => simp [(ending.idle g i).2] at member
-  | release g arrived =>
-    have := arrived ⟨0, some_wave⟩
-    rcases ending.status g ⟨0, some_wave⟩ with other | other <;> simp [other] at this
+  | release g waiting =>
+    obtain ⟨i, waiting⟩ := waiting
+    rcases ending.status g i with other | other <;> simp [other] at waiting
 
 theorem exit_correct {Group : Type} [DecidableEq Group] [Fintype Group] {waves : ℕ}
-    (some_wave : 0 < waves) (access : Access) {start : Machine Group waves}
+    (access : Access) {start : Machine Group waves}
     (ending : Ending start.global start) :
     start.Correct exitProgram access start.global (unfinished start) := by
   have reached : ∀ m, Machine.Reachable exitProgram start m → Ending start.global m := by
     intro m reachable
     induction reachable with
     | start => exact ending
-    | step _ step previous => exact (previous.step some_wave step).1
+    | step _ step previous => exact (previous.step step).1
   refine ⟨?_, ?_, ?_, ?_, fun m reachable _ => (reached m reachable).global⟩
   · rintro m reachable g i ⟨-, fault⟩
     simp [exitProgram, Wave.outstanding, (reached m reachable).idle g i, Instr.effect] at fault
@@ -666,13 +666,13 @@ theorem exit_correct {Group : Type} [DecidableEq Group] [Fintype Group] {waves :
       | zero => rw [first]; exact ⟨ending, le_rfl⟩
       | succ k previous =>
         have previous := previous (by omega)
-        have next := previous.1.step some_wave (step k (by omega))
+        have next := previous.1.step (step k (by omega))
         exact ⟨next.1, by omega⟩
     have := (falls steps le_rfl).2
     omega
 
-theorem starts_ending {abi : Abi} {L : Dispatch} {entry : ℕ} {memory : Memory}
-    {start : Machine L.Group L.waves} (starts : L.Starts abi entry memory start) :
+theorem starts_ending {abi : Abi} {firmware : Firmware} {L : Dispatch} {entry : ℕ} {memory : Memory}
+    {waves : ℕ} {start : Machine L.Group waves} (starts : L.Starts abi firmware entry memory start) :
     Ending start.global start :=
   ⟨rfl, fun g i => (starts.wave g i).fresh.2.2, fun g i => .inl (starts.wave g i).fresh.2.1⟩
 
@@ -694,10 +694,8 @@ theorem exit_program_expected : ExitProgramExpected := by
       · intro _ _ _ _ layout given
         obtain rfl : ({} : Layout Unit Unit Unit) = layout := Option.some.inj given
         exact empty_placed _ _ _ _ _
-    · intro L before launch start starts
-      have waves : 0 < L.waves := by
-        simp [Dispatch.waves, launch.groupSize, emptyKernel, Extent.size]
-      refine ⟨start.global, _, exit_correct waves _ (starts_ending starts), ?_, ?_⟩
+    · intro _ _ before _ _ start starts
+      refine ⟨start.global, _, exit_correct _ (starts_ending starts), ?_, ?_⟩
       · intro _ _ _ _
         exact empty_lowered _ _ _ _
       · intro byte _
@@ -711,11 +709,11 @@ theorem exit_program_expected : ExitProgramExpected := by
       rw [ite_eq_right (by simp only [oneGroup]; omega)]
       exact held
     have launch := copy_launch before kernarg
-    obtain ⟨start, starts⟩ := starts_exists copyKernel.abi _ entry before launch.legal
+    obtain ⟨start, starts⟩ := starts_exists copyKernel.abi .plain _ entry before launch.legal
     obtain ⟨⟨m, reached, done⟩, right⟩ :=
-      verified_expected _ _ verified _ _ 4 (by decide) launch start starts
+      verified_expected _ _ verified _ _ 4 (by decide) launch _ _ start starts
     have copied := ((right m reached).2.2 done).1 0 (by omega)
-    have same := (exit_correct (by decide : 0 < (oneGroup copyArguments).waves)
+    have same := (exit_correct
       (copyKernel.access ℚ (oneGroup copyArguments) before) (starts_ending starts)).result m reached done
     rw [same, starts.global] at copied
     exact absurd copied (by decide)

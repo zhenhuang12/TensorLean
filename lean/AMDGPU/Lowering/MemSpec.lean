@@ -189,11 +189,12 @@ def access : Access where
 /-- No other byte changes. -/
 def frame (after : Memory) : Prop := ∀ byte, ¬S.Writable 𝕜 L before byte → after byte = before byte
 
-/-- A program meets the specification. A launch exists, and from every launch state every execution
-is free of faults, races and deadlock, ends, and leaves right results and an unchanged frame. -/
+/-- A program meets the specification. A launch exists, and from every launch state, on
+either firmware, every execution is free of faults, races and deadlock, ends, and leaves right results and an unchanged frame. -/
 structure Verified (program : Program) (entry : ℕ) : Prop where
   satisfiable : ∃ L before, S.pre 𝕜 L before
-  correct : ∀ L before, S.pre 𝕜 L before → ∀ start, L.Starts S.abi entry before start →
+  correct : ∀ firmware L before, S.pre 𝕜 L before →
+    ∀ waves (start : Machine L.Group waves), L.Starts S.abi firmware entry before start →
     ∃ after bound, start.Correct program (S.access 𝕜 L before) after bound ∧
       S.post 𝕜 L before after ∧ S.frame 𝕜 L before after
 

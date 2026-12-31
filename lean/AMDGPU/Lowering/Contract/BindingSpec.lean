@@ -2,8 +2,8 @@ import AMDGPU.Lowering.Binding
 
 /-!
 Expected behaviour of AMDGPU bindings, written from the code object metadata and the binding file
-format without importing proofs. `captured…` is the metadata of the official gfx950
-`_bwd_preprocess` code object `9367e91f…`, whose arguments are positional.
+format without importing proofs. `captured…` is the metadata of the official `_bwd_preprocess` code
+objects, gfx950's `9367e91f…` and gfx942's `bcc995a5…`, whose arguments are positional.
 -/
 
 namespace AMDGPU.Lowering.Contract
@@ -101,6 +101,9 @@ def ReadVarRejects : Prop :=
   rejected (.mkObj [("param", .str "f_param_0"), ("byteOffset", .num 0), ("srcType", type)]) ∧
   rejected (.mkObj [("tensorMap", .mkObj [("param", .str "p"), ("byteOffset", .num 0)]),
     ("field", .str "base"), ("srcType", type)]) ∧
+  -- a tensor map is not dropped where the entry also reads as an argument
+  rejected (.mkObj [("tensorMap", .mkObj [("param", .str "p"), ("byteOffset", .num 0)]),
+    ("kernarg", .num 0), ("srcType", type)]) ∧
   rejected (.mkObj [("kernarg", .num 0)]) ∧
   rejected (.mkObj [("kernarg", .num 0), ("srcType", .mkObj [("float", .str "e3m4")])]) ∧
   rejected (.mkObj [("kernarg", .num 0),
@@ -108,16 +111,20 @@ def ReadVarRejects : Prop :=
 
 /-! ### A real kernel -/
 
-/-- `.args` of the captured code object, as offset and size. -/
-def capturedArgs : List Launch.Arg :=
-  [⟨0, 8⟩, ⟨8, 8⟩, ⟨16, 8⟩, ⟨24, 4⟩, ⟨28, 4⟩, ⟨32, 4⟩, ⟨36, 4⟩, ⟨40, 4⟩, ⟨44, 4⟩, ⟨48, 4⟩,
-   ⟨52, 4⟩, ⟨56, 4⟩, ⟨64, 8⟩, ⟨72, 8⟩]
+/-- `.args` of each captured code object, as offset and size. -/
+def capturedArgs : Target → List Launch.Arg
+  | .gfx950 =>
+    [⟨0, 8⟩, ⟨8, 8⟩, ⟨16, 8⟩, ⟨24, 4⟩, ⟨28, 4⟩, ⟨32, 4⟩, ⟨36, 4⟩, ⟨40, 4⟩, ⟨44, 4⟩, ⟨48, 4⟩,
+     ⟨52, 4⟩, ⟨56, 4⟩, ⟨64, 8⟩, ⟨72, 8⟩]
+  | .gfx942 =>
+    [⟨0, 8⟩, ⟨8, 8⟩, ⟨16, 8⟩, ⟨24, 4⟩, ⟨28, 4⟩, ⟨32, 4⟩, ⟨36, 4⟩, ⟨40, 4⟩, ⟨44, 4⟩, ⟨48, 4⟩,
+     ⟨52, 4⟩, ⟨56, 4⟩, ⟨64, 8⟩, ⟨72, 8⟩]
 
 def pointerTo (format : String) : Json := .mkObj [("pointer", .mkObj [("float", .str format)])]
 def int32 : Json := .mkObj [("int", .mkObj [("width", .num 32), ("signed", .bool true)])]
 def argument (offset : ℕ) (type : Json) : Json := .mkObj [("kernarg", .num offset), ("srcType", type)]
 
-/-- Its Triton signature, in the order of `kernel.ttir`. -/
+/-- The Triton signature, the same in both captures' `kernel.ttir`. -/
 def capturedFile (vars : List (String × Json)) : Json :=
   .mkObj [("kernel", .str "_bwd_preprocess"), ("vars", .mkObj vars)]
 
@@ -134,7 +141,8 @@ def lookupIn (args : List Launch.Arg) (file : Json) (kernel name : String) : Opt
   (Binding.ofJson args file kernel).toOption.map (· name)
 
 def CapturedBindingExpected : Prop :=
-  let bound := lookupIn capturedArgs (capturedFile capturedVars) "_bwd_preprocess"
+  ∀ target : Target,
+  let bound := lookupIn (capturedArgs target) (capturedFile capturedVars) "_bwd_preprocess"
   bound "Out" = some (some (.kernarg 0 (.pointer (.float .bf16)))) ∧
   bound "DO" = some (some (.kernarg 8 (.pointer (.float .bf16)))) ∧
   bound "Delta" = some (some (.kernarg 16 (.pointer (.float .fp32)))) ∧
@@ -146,14 +154,20 @@ def CapturedBindingExpected : Prop :=
 /-- A file for another kernel, an argument in padding, past the end or across two arguments, and
 one invalid variable among valid ones are all rejected. -/
 def CapturedBindingRejects : Prop :=
+  ∀ target : Target,
   let rejects (vars : List (String × Json)) : Prop :=
-    lookupIn capturedArgs (capturedFile vars) "_bwd_preprocess" "Out" = none
-  lookupIn capturedArgs (capturedFile capturedVars) "attn_fwd" "Out" = none ∧
+    lookupIn (capturedArgs target) (capturedFile vars) "_bwd_preprocess" "Out" = none
+  lookupIn (capturedArgs target) (capturedFile capturedVars) "attn_fwd" "Out" = none ∧
   rejects [("n", argument 60 int32)] ∧ rejects [("n", argument 80 int32)] ∧
   rejects [("n", argument 26 int32)] ∧
   -- an 8-byte pointer over the two 4-byte strides
   rejects [("p", argument 24 (pointerTo "f32"))] ∧
   rejects (("bad", .null) :: capturedVars)
+
+/-- The error for a tensor map names its variable. -/
+def TensorMapNamed : Prop :=
+  ∀ (args : List Launch.Arg) (name : String) (map : Json), readEntry args (name, .mkObj [("tensorMap", map)]) =
+    .error (name ++ ": tensor maps have no AMDGPU counterpart")
 
 /-- A file of several kernels gives the named one, and an ambiguous name is rejected. -/
 def KernelEntryExpected : Prop :=
