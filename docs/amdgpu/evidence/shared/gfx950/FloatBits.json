@@ -8,22 +8,22 @@
     "RegisterFormatsExpected": {
       "outcome": "proved",
       "statement": "AMDGPU.FloatCode.RegisterFormatsExpected",
-      "theorem": "AMDGPU.FloatCode.register_formats_expected"
+      "theorem": "AMDGPU.Reconstruct.Numerics.register_formats_checked"
     },
     "RoundTripExpected": {
       "outcome": "proved",
       "statement": "AMDGPU.FloatCode.RoundTripExpected",
-      "theorem": "AMDGPU.FloatCode.round_trip_expected"
+      "theorem": "AMDGPU.Reconstruct.Numerics.round_trip_checked"
     },
     "RoundedHasCodeExpected": {
       "outcome": "proved",
       "statement": "AMDGPU.FloatCode.RoundedHasCodeExpected",
-      "theorem": "AMDGPU.FloatCode.rounded_has_code_expected"
+      "theorem": "AMDGPU.Reconstruct.Numerics.rounded_has_code_checked"
     },
     "NonFiniteCodesExpected": {
       "outcome": "proved",
       "statement": "AMDGPU.FloatCode.NonFiniteCodesExpected",
-      "theorem": "AMDGPU.FloatCode.non_finite_codes_expected"
+      "theorem": "AMDGPU.Reconstruct.Numerics.non_finite_codes_checked"
     },
     "TargetsDifferExpected": {
       "outcome": "proved",

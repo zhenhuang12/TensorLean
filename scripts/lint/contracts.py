@@ -233,10 +233,10 @@ NUMERICS = {
 }
 # Codes of every float format, and how the FP8 codes differ between the targets.
 FLOAT_CODES = {
-    "RegisterFormatsExpected": "register_formats_expected",
-    "RoundTripExpected": "round_trip_expected",
-    "RoundedHasCodeExpected": "rounded_has_code_expected",
-    "NonFiniteCodesExpected": "non_finite_codes_expected",
+    "RegisterFormatsExpected": "register_formats_checked",
+    "RoundTripExpected": "round_trip_checked",
+    "RoundedHasCodeExpected": "rounded_has_code_checked",
+    "NonFiniteCodesExpected": "non_finite_codes_checked",
 }
 TARGET_CODES = {
     "TargetsDifferExpected": "targets_differ_expected",
@@ -244,10 +244,12 @@ TARGET_CODES = {
 }
 
 
-def checks(module, namespace, theorems):
+def checks(module, namespace, theorems, proved_in=None):
     return {
         statement: Check(
-            f"{module}Spec.lean", f"{namespace}.{statement}", f"{namespace}.{theorem}"
+            f"{module}Spec.lean",
+            f"{namespace}.{statement}",
+            f"{proved_in or namespace}.{theorem}",
         )
         for statement, theorem in theorems.items()
     }
@@ -290,7 +292,12 @@ for numerics_target in ("gfx950", "gfx942"):
         )
     CONTRACTS[numerics_target, "lean/PtxSem/Semantics/FloatBits.lean"] = Contract(
         f"{numerics_folder}TargetFormats.lean",
-        checks("AMDGPU/Semantics/FloatCode", "AMDGPU.FloatCode", FLOAT_CODES)
+        checks(
+            "AMDGPU/Semantics/FloatCode",
+            "AMDGPU.FloatCode",
+            FLOAT_CODES,
+            numerics_namespace,
+        )
         | checks(f"{numerics_folder}TargetFormats", numerics_namespace, TARGET_CODES),
     )
 
