@@ -1,4 +1,4 @@
-import AMDGPU.Symbolic.Simplify.Engine
+import AMDGPU.Symbolic.Meaning.Terms
 
 /-!
 What the nodes of a graph stand for, and why adding and rewriting nodes keeps it. `build_spec` says
@@ -9,14 +9,6 @@ environment and lane.
 namespace AMDGPU.Symbolic
 
 namespace Graph
-
-/-- Operands come before the nodes that use them. -/
-def Wf (G : Graph) : Prop := ∀ id node, G.get id = some node → ∀ arg ∈ node.args, arg < id
-
-/-- `G'` has the nodes of `G` and possibly more. -/
-structure Le (G G' : Graph) : Prop where
-  size : G.size ≤ G'.size
-  get : ∀ id < G.size, G'.get id = G.get id
 
 theorem Le.refl (G : Graph) : G.Le G := ⟨Nat.le_refl _, fun _ _ => rfl⟩
 
@@ -89,10 +81,6 @@ theorem Le.value {G G' : Graph} (h : G.Le G') (id : Id) (lt : id < G.size) :
       · rename_i less; exact ih arg less (less.trans lt)
       · rfl
 
-/-- A valuation of the nodes that follows their operations. -/
-def Consistent (G : Graph) (value : Id → LaneWord) : Prop :=
-  ∀ id node, G.get id = some node → value id = node.op.eval env (node.args.map value)
-
 theorem Wf.consistent {G : Graph} (wf : G.Wf) : G.Consistent env (G.value env) :=
   fun _ _ h => value_of_get env wf h
 
@@ -103,13 +91,6 @@ theorem Consistent.const {env : Env} {G : Graph} {value : Id → LaneWord}
   split at found
   · rename_i eq; cases found; exact h _ _ eq
   · cases found
-
-/-- A node and the operation it stands for, after `G` was extended. -/
-structure Added (G : Graph) (result : Graph × Id) (expected : LaneWord) : Prop where
-  wf : result.1.Wf
-  le : G.Le result.1
-  bound : result.2 < result.1.size
-  value : result.1.value env result.2 = expected
 
 theorem push_added {G : Graph} (wf : G.Wf) (op : Op) {args : List Id}
     (bound : ∀ arg ∈ args, arg < G.size) :
@@ -125,13 +106,6 @@ theorem push_added {G : Graph} (wf : G.Wf) (op : Op) {args : List Id}
     exact List.map_congr_left fun arg member => (G.le_push op args).value env arg (bound arg member)
 
 end Graph
-
-/-- A rule keeps the value of the operation in every environment and lane, for every valuation that
-follows the graph. -/
-def Rule.Sound (rule : Rule) : Prop :=
-  ∀ (env : Env) (G : Graph) (value : Id → LaneWord) (op : Op) (args : List Id) (result : Term),
-    G.Consistent env value → rule G op args = some result →
-      result.eval env value = op.eval env (args.map value)
 
 theorem firstMatch_sound {rules : List Rule} (sound : ∀ rule ∈ rules, rule.Sound) :
     Rule.Sound fun G op args => firstMatch G op args rules := by
@@ -303,16 +277,6 @@ theorem Graph.check_sound {G : Graph} (h : G.check = true) : G.Wf := by
   have := List.all_eq_true.mp h id (List.mem_range.mpr (lt_size_of_get found))
   rw [found] at this
   exact blt_iff.mp (List.all_eq_true.mp this arg member)
-
-/-- Replace symbols by terms. -/
-def Term.subst (replace : Op → Option Term) : Term → Term
-  | .ref id => .ref id
-  | .app0 op => (replace op).getD (.app0 op)
-  | .app1 op a => .app1 op (a.subst replace)
-  | .app2 op a b => .app2 op (a.subst replace) (b.subst replace)
-  | .app3 op a b c => .app3 op (a.subst replace) (b.subst replace) (c.subst replace)
-  | .app4 op a b c d =>
-    .app4 op (a.subst replace) (b.subst replace) (c.subst replace) (d.subst replace)
 
 /-- An environment that gives the replaced symbols the values of their replacements, and agrees on
 memory, gives a term the value of the substituted one. -/

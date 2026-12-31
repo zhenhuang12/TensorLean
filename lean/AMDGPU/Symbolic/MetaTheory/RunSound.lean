@@ -10,14 +10,6 @@ namespace AMDGPU.Symbolic
 
 variable {Group : Type} {waves : Nat}
 
-/-- `count` steps in program order, and the operations they issue with their barrier intervals. -/
-inductive Steps (P : Plan Group waves) (program : Program) (access : Access) (g : Group)
-    (i : Fin waves) : Nat → Point → List (Nat × Pending) → Point → Prop where
-  | nil {x} : Steps P program access g i 0 x [] x
-  | cons {count x y z first rest} (next : P.Next program access g i x y) (emits : Emits x y first)
-      (steps : Steps P program access g i count y rest z) :
-      Steps P program access g i (count + 1) x (first ++ rest) z
-
 variable {P : Plan Group waves} {program : Program} {access : Access} {g : Group} {i : Fin waves}
 
 theorem Steps.append {m n : Nat} {x y z : Point} {first rest : List (Nat × Pending)}
@@ -111,18 +103,6 @@ theorem run_sound {env : Env} {code : Code} (of : code.Of program) (memory : env
         obtain ⟨y, next, emits, here⟩ := one.next holds
         exact ⟨1, y, by simpa using Steps.cons next emits .nil, here⟩
 
-/-- The registers that the symbolic registers stand for. -/
-def SymRegs.values (S : SymRegs) (env : Env) : Regs where
-  sgpr index := match S.sgpr.get index with
-    | some id => S.graph.value env id 0
-    | none => env.regs.sgpr index
-  vgpr index := match S.vgpr.get index with
-    | some id => Vector.ofFn (S.graph.value env id)
-    | none => env.regs.vgpr index
-  scc := match S.scc with
-    | some id => S.graph.value env id 0 != 0
-    | none => env.regs.scc
-
 theorem SymRegs.Describes.eq_values {S : SymRegs} {env : Env} {r : Regs} (h : S.Describes env r) :
     r = S.values env := by
   obtain ⟨sgpr, vgpr, scc⟩ := r
@@ -130,28 +110,18 @@ theorem SymRegs.Describes.eq_values {S : SymRegs} {env : Env} {r : Regs} (h : S.
   congr 1
   · funext index
     have := h.sgpr index
-    split at this <;> rename_i found <;> simp only [found]
+    split at this
     · rw [this.eq]
     · exact this
   · funext index
     have := h.vgpr index
-    split at this <;> rename_i found <;> simp only [found]
+    split at this
     · rw [this.eq]; exact Vector.ext fun n lt => by simp
     · exact this
   · have := h.scc
-    split at this <;> rename_i found <;> simp only [found]
+    split at this
     · rw [this.eq, Simplify.flag_ne_zero]
     · exact this
-
-/-- The environment at the end of a run, for a new run that starts there. Every register is a symbol
-again, and keeps its value. -/
-def SymPoint.after (p : SymPoint) (env : Env) : Env :=
-  { env with regs := p.regs.values env, start := env.start + p.interval }
-
-/-- Whether outstanding operations described by one list are also described by another. -/
-def continues (older older' : Bool) (dests dests' : List Dest) : Bool :=
-  (dests == dests' && (!older || older')) ||
-    (dests'.isEmpty && older' && dests.all (·.count == 0))
 
 theorem Outstanding.continues {older older' : Bool} {dests dests' : List Dest} {ops : List Pending}
     (h : Outstanding older dests ops) (ok : continues older older' dests dests' = true) :
@@ -177,20 +147,6 @@ theorem Outstanding.continues {older older' : Bool} {dests dests' : List Dest} {
           simp [is.vregs, is.sregs, none]
         · exact ih (fun dest member => stores dest (List.mem_cons_of_mem _ member)) (by simp [member])
             member
-
-/-- Whether a run may continue from `head` at the point `p`. This leaves the known registers of
-`head` to be proved. -/
-def SymPoint.continuesAt (p head : SymPoint) : Bool :=
-  p.pc == head.pc && head.interval == 0 && p.finished == head.finished &&
-    head.stores.isEmpty &&
-    continues p.olderVm head.olderVm p.vm head.vm &&
-    continues p.olderLgkm head.olderLgkm p.lgkm head.lgkm
-
-/-- From every point that `p` describes, steps lead to a point that `p'` describes. -/
-def Reaches (P : Plan Group waves) (program : Program) (access : Access) (g : Group) (i : Fin waves)
-    (p : SymPoint) (env : Env) (ops : List (Nat × Pending)) (p' : SymPoint) (env' : Env) : Prop :=
-  ∀ x, p.Describes env x →
-    ∃ count y, Steps P program access g i count x ops y ∧ p'.Describes env' y
 
 namespace Reaches
 

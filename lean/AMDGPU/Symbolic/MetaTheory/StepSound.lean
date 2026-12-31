@@ -1,3 +1,4 @@
+import AMDGPU.Symbolic.Meaning.Steps
 import AMDGPU.Symbolic.MetaTheory.BitRules
 import AMDGPU.Symbolic.MetaTheory.LaneRules
 import AMDGPU.Symbolic.SymRegs
@@ -33,11 +34,6 @@ theorem rules_sound (op : Op) : ∀ rule ∈ rules op, rule.Sound := by
     | (obtain rfl := List.mem_singleton.mp member; exact Simplify.acrossLanes_sound)
     | cases member
 
-/-- A node exists and has this value. -/
-structure Denotes (env : Env) (G : Graph) (id : Id) (value : LaneWord) : Prop where
-  bound : id < G.size
-  eq : G.value env id = value
-
 theorem Denotes.mono {env : Env} {G G' : Graph} {id : Id} {value : LaneWord}
     (h : Denotes env G id value) (le : G.Le G') : Denotes env G' id value :=
   ⟨lt_of_lt_of_le h.bound le.size, (le.value env id h.bound).trans h.eq⟩
@@ -45,19 +41,6 @@ theorem Denotes.mono {env : Env} {G G' : Graph} {id : Id} {value : LaneWord}
 theorem Denotes.congr {env : Env} {G : Graph} {id : Id} {value value' : LaneWord}
     (h : Denotes env G id value) (eq : ∀ lane, value lane = value' lane) :
     Denotes env G id value' := ⟨h.bound, h.eq.trans (funext eq)⟩
-
-/-- The symbolic registers have the values of `r` when the symbols have the values of `env`. -/
-structure SymRegs.Describes (S : SymRegs) (env : Env) (r : Regs) : Prop where
-  wf : S.graph.Wf
-  sgpr : ∀ index, match S.sgpr.get index with
-    | some id => Denotes env S.graph id fun _ => r.sgpr index
-    | none => r.sgpr index = env.regs.sgpr index
-  vgpr : ∀ index, match S.vgpr.get index with
-    | some id => Denotes env S.graph id fun lane => (r.vgpr index)[lane]
-    | none => r.vgpr index = env.regs.vgpr index
-  scc : match S.scc with
-    | some id => Denotes env S.graph id fun _ => flag r.scc
-    | none => r.scc = env.regs.scc
 
 /-- The registers described stay the same when the graph is extended. -/
 theorem SymRegs.Describes.extend {S : SymRegs} {env : Env} {r : Regs} (h : S.Describes env r)
@@ -410,106 +393,12 @@ theorem readVs_runs (list : List VReg) : Runs env r G (each readV list) fun G' i
 
 end Computations
 
-/-- A symbolic write describes a register write. -/
-inductive WriteIs (env : Env) (G : Graph) : Write → RegWrite → Prop where
-  | s {dst id value} (h : Denotes env G id fun _ => value) : WriteIs env G (.s dst id) (.s dst value)
-  | v {dst condition id mask value} (enabled : Denotes env G condition fun lane => flag mask[lane])
-      (h : Denotes env G id fun lane => value[lane]) :
-      WriteIs env G (.v dst condition id) (.v dst mask value)
-  | scc {id value} (h : Denotes env G id fun _ => flag value) : WriteIs env G (.scc id) (.scc value)
-
 theorem WriteIs.mono {env : Env} {G G' : Graph} {write : Write} {concrete : RegWrite}
     (h : WriteIs env G write concrete) (le : G.Le G') : WriteIs env G' write concrete := by
   cases h with
   | s h => exact .s (h.mono le)
   | v enabled h => exact .v (enabled.mono le) (h.mono le)
   | scc h => exact .scc (h.mono le)
-
-/-- A symbolic jump describes a program counter. -/
-inductive JumpIs (env : Env) (G : Graph) : Jump → Nat → Prop where
-  | pc {next} : JumpIs env G (.pc next) next
-  | branch {condition yes no pc} {value : Bool} (h : Denotes env G condition fun _ => flag value)
-      (eq : pc = if value then yes else no) : JumpIs env G (.branch condition yes no) pc
-
-/-- The byte address `delta` bytes after an address, or none where a buffer has no such word. -/
-def Address.byte? (env : Env) (G : Graph) (delta : Nat) (lane : Fin 64) : Address → Option Nat
-  | .lds offset => some ((G.value env offset lane).toNat + delta)
-  | .global low high offset => some
-      ((pair (G.value env low lane) (G.value env high lane)).toNat +
-        (G.value env offset lane).toNat + delta)
-  | .buffer low high offset records =>
-    if (G.value env offset lane).toNat + delta < (G.value env records lane).toNat then some
-      ((pair (G.value env low lane) (G.value env high lane)).toNat +
-        (G.value env offset lane).toNat + delta)
-    else none
-
-def Address.space : Address → Space
-  | .lds .. => .lds
-  | .global .. | .buffer .. => .global
-
-def Address.ids : Address → List Id
-  | .lds offset => [offset]
-  | .global low high offset => [low, high, offset]
-  | .buffer low high offset records => [low, high, offset, records]
-
-/-- The mask with these halves. Scalar operands are read in lane 0. -/
-def laneMask (env : Env) (G : Graph) (low high : Id) : Lanes Bool :=
-  maskOf (G.value env low 0) (G.value env high 0)
-
-/-- The word each lane of a mask writes. -/
-def laneWords (env : Env) (G : Graph) (low high : Id) (address : Address) (delta : Nat) (data : Id) :
-    List (Nat × Word) :=
-  (List.finRange 64).filterMap fun lane =>
-    if (laneMask env G low high)[lane] then
-      (address.byte? env G delta lane).map (·, G.value env data lane)
-    else none
-
-/-- The concrete operation. -/
-def SymOp.denote (env : Env) (G : Graph) : SymOp → Pending
-  | .sload dst low high delta count => .sload dst ((List.range count).map fun k =>
-      (pair (G.value env low 0) (G.value env high 0)).toNat + (delta + 4 * k))
-  | .vload dst low high address deltas => .vload address.space dst (laneMask env G low high)
-      (deltas.map fun delta => Vector.ofFn fun lane => address.byte? env G delta lane)
-  | .store low high address data =>
-    .store address.space ((List.finRange 64).flatMap fun lane =>
-      if (laneMask env G low high)[lane] then
-        data.filterMap fun entry =>
-          (address.byte? env G entry.1 lane).map (·, G.value env entry.2 lane)
-      else [])
-  | .nload form dst low high address delta old => .nload address.space form dst
-      (laneMask env G low high) (Vector.ofFn fun lane => address.byte? env G delta lane)
-      (Vector.ofFn (G.value env old))
-  | .nstore short low high address delta data =>
-    .nstore address.space short (laneWords env G low high address delta data)
-  | .rmw kind low high address delta data =>
-    .rmw address.space kind (laneWords env G low high address delta data)
-  | .tload target dst offset delta =>
-    .tload dst (Vector.ofFn fun lane => (G.value env offset lane).toNat + delta)
-      (device target).transpose16
-  | .deliver dst low high values => .deliver dst (laneMask env G low high)
-      (values.map fun id => Vector.ofFn (G.value env id))
-
-/-- The operands that have the same word in every lane. -/
-def SymOp.scalars : SymOp → List Id
-  | .sload _ low high _ _ | .vload _ low high _ _ | .store low high _ _
-  | .nload _ _ low high _ _ _ | .nstore _ low high _ _ _ | .rmw _ low high _ _ _
-  | .deliver _ low high _ => [low, high]
-  | .tload .. => []
-
-def SymOp.ids : SymOp → List Id
-  | .sload _ low high _ _ => [low, high]
-  | .vload _ low high address _ => low :: high :: address.ids
-  | .store low high address data => low :: high :: (address.ids ++ data.map Prod.snd)
-  | .nload _ _ low high address _ data | .nstore _ low high address _ data
-  | .rmw _ low high address _ data => low :: high :: data :: address.ids
-  | .tload _ _ offset _ => [offset]
-  | .deliver _ low high values => low :: high :: values
-
-/-- A symbolic operation describes a memory operation. -/
-structure OpIs (env : Env) (G : Graph) (op : SymOp) (pending : Pending) : Prop where
-  bound : ∀ id ∈ op.ids, id < G.size
-  uniform : ∀ id ∈ op.scalars, ∀ lane, G.value env id lane = G.value env id 0
-  eq : op.denote env G = pending
 
 theorem Address.byte?_congr {env : Env} {G G' : Graph} {address : Address}
     (h : ∀ id ∈ address.ids, G'.value env id = G.value env id) (delta : Nat) (lane : Fin 64) :
@@ -574,44 +463,12 @@ theorem OpIs.mono {env : Env} {G G' : Graph} {op : SymOp} {pending : Pending}
     exact h.uniform id member lane
   eq := (SymOp.denote_congr fun id member => le.value env id (h.bound id member)).trans h.eq
 
-/-- These are the second and fourth words of a raw buffer resource. -/
-def RawWords (word1 word3 : Word) : Prop := word1.extractLsb' 16 16 = 0 ∧ word3 = 0x27000
-
-def Check.ids : Check → List Id
-  | .raw word1 word3 => [word1, word3]
-  | .full low high => [low, high]
-  | .aligned low high offset _ _ => [low, high, offset]
-
-def Check.Holds (env : Env) (G : Graph) : Check → Prop
-  | .raw word1 word3 => RawWords (G.value env word1 0) (G.value env word3 0)
-  | .full low high => pair (G.value env low 0) (G.value env high 0) = BitVec.allOnes 64
-  | .aligned low high offset delta align => ∀ lane : Fin 64, (laneMask env G low high)[lane] = true →
-      ((G.value env offset lane).toNat + delta) % align = 0
-
 theorem Check.holds_congr {env : Env} {G G' : Graph} (le : G.Le G') {check : Check}
     (bound : ∀ id ∈ check.ids, id < G.size) : check.Holds env G' ↔ check.Holds env G := by
   have h : ∀ id ∈ check.ids, G'.value env id = G.value env id :=
     fun id member => le.value env id (bound id member)
   cases check <;> simp only [Check.ids, List.mem_cons, List.not_mem_nil, or_false,
     forall_eq_or_imp, forall_eq] at h <;> simp only [Check.Holds, laneMask, h]
-
-/-- The nodes of the checks are in the graph. -/
-def ChecksIn (G : Graph) (checks : List Check) : Prop := ∀ check ∈ checks, ∀ id ∈ check.ids, id < G.size
-
-/-- A symbolic effect describes an effect if its checks hold. Nothing is claimed for an instruction
-that always faults, which `step` rejects. -/
-inductive EffectIs (env : Env) (G : Graph) : SymEffect → Effect → Prop where
-  | regs {writes concrete target pc checks effect} (h : List.Forall₂ (WriteIs env G) writes concrete)
-      (next : JumpIs env G target pc) (bound : ChecksIn G checks)
-      (eq : (∀ check ∈ checks, check.Holds env G) → effect = .regs concrete pc) :
-      EffectIs env G (.regs writes target checks) effect
-  | memory {queue op pending checks effect} (h : OpIs env G op pending) (bound : ChecksIn G checks)
-      (eq : (∀ check ∈ checks, check.Holds env G) → effect = .memory queue pending) :
-      EffectIs env G (.memory queue op checks) effect
-  | wait {vm lgkm} : EffectIs env G (.wait vm lgkm) (.wait vm lgkm)
-  | barrier : EffectIs env G .barrier .barrier
-  | exit : EffectIs env G .exit .exit
-  | unsupported {effect} : EffectIs env G .unsupported effect
 
 /-- Register writes that need no check. -/
 theorem EffectIs.writes {env : Env} {G : Graph} {writes : List Write} {concrete : List RegWrite}
@@ -2073,7 +1930,6 @@ theorem atomic_effect (op : AtomicOp) (result : Option VReg) (operand : AMDGPU.A
         (List.filterMap_congr fun lane _ => ?_)
       split <;> rfl
   · exact .pure fun _ _ => .unsupported
-
 
 /-- The symbolic effect of every instruction describes its effect. -/
 theorem effect_sound (instr : Instr) (next : Nat) :

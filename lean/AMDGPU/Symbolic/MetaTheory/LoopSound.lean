@@ -13,11 +13,6 @@ namespace AMDGPU.Symbolic
 variable {Group : Type} {waves : Nat} {P : Plan Group waves} {program : Program} {access : Access}
   {g : Group} {i : Fin waves}
 
-/-- The environment at the loop head after `k` iterations that each end in `last`. -/
-def SymPoint.iterate (last : SymPoint) (env : Env) : Nat → Env
-  | 0 => env
-  | k + 1 => last.after (last.iterate env k)
-
 theorem Env.Matches.iterate {env : Env} (h : env.Matches P g) (last : SymPoint) :
     ∀ k, (last.iterate env k).Matches P g
   | 0 => h
@@ -33,37 +28,6 @@ section Counter
 
 open Term
 
-/-- A register that a pass increments. -/
-def increment (counter : SReg) : Term :=
-  .app2 (.lanes (.bin .add)) (.app0 (.sgpr counter)) (.app0 (.const 1))
-
-/-- `s_cmp_lg_u32` of the incremented counter and a bound. -/
-def countTest (counter bound : SReg) : Term :=
-  .app2 (.lanes (.scmp .lgU32)) (increment counter) (.app0 (.sgpr bound))
-
-/-- A pass through the loop adds one to `counter` and keeps `bound`. -/
-def SymPoint.counts (last : SymPoint) (counter bound : SReg) : Bool :=
-  (match last.regs.sgpr.get counter with
-    | some id => last.regs.graph.term 2 id == increment counter
-    | none => false) &&
-  (match last.regs.sgpr.get bound with
-    | some id => last.regs.graph.term 1 id == .app0 (.sgpr bound)
-    | none => true)
-
-def Event.isDecision : Event → Bool
-  | .decided .. => true
-  | _ => false
-
-/-- Every branch that a run decided is the loop test, decided as `taken`. -/
-def decidedBy (G : Graph) (counter bound : SReg) (taken : Bool) (events : List Event) : Bool :=
-  events.all fun
-    | .decided condition taken' => taken' == taken && G.term 3 condition == countTest counter bound
-    | _ => true
-
-/-- How often a loop that continues while `counter + 1 != bound` goes back to its head. -/
-def trips (env : Env) (counter bound : SReg) : Nat :=
-  (env.regs.sgpr bound - env.regs.sgpr counter - 1).toNat
-
 theorem iterate_counter {last : SymPoint} (wf : last.regs.graph.Wf) {counter bound : SReg}
     (counts : last.counts counter bound = true) (env : Env) (k : Nat) :
     (last.iterate env k).regs.sgpr counter = env.regs.sgpr counter + BitVec.ofNat 32 k ∧
@@ -77,7 +41,6 @@ theorem iterate_counter {last : SymPoint} (wf : last.regs.graph.Wf) {counter bou
     · have step := counts.1
       split at step
       · rename_i id found
-        simp only [found]
         rw [← Graph.eval_term _ wf 2 id, beq_iff_eq.mp step]
         simp only [increment, Term.eval, Op.eval, LaneOp.eval, BinOp.eval, List.map, ih.1]
         rw [BitVec.add_assoc]
@@ -88,11 +51,9 @@ theorem iterate_counter {last : SymPoint} (wf : last.regs.graph.Wf) {counter bou
     · have step := counts.2
       split at step
       · rename_i id found
-        simp only [found]
         rw [← Graph.eval_term _ wf 1 id, beq_iff_eq.mp step]
         exact ih.2
       · rename_i found
-        simp only [found]
         exact ih.2
 
 theorem countTest_value {env : Env} {G : Graph} (wf : G.Wf) {counter bound : SReg} {condition : Id}
@@ -176,10 +137,6 @@ theorem loop_from {entry head : SymPoint} {env : Nat → Env} {ops : Nat → Lis
   | succ n ih =>
     rw [List.range_succ, List.flatMap_append]
     simpa using (ih fun k low high => body k low (by omega)).trans (body (n + 1) (by omega) (by omega))
-
-/-- Two runs that differ only in the operations outstanding at their ends. -/
-def SameRun (a b : SymPoint × List Event) : Prop :=
-  a.1.regs = b.1.regs ∧ a.1.interval = b.1.interval ∧ a.2 = b.2
 
 /-- A loop that ends with `s_cmp_lg_u32` of its counter and a conditional branch back. `again` is a pass
 that returns to the head and `exit` a pass that leaves. The first pass starts at `entry`, where other

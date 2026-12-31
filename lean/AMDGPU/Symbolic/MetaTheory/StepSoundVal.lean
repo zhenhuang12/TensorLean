@@ -307,12 +307,6 @@ theorem SymOp.complete_sound {S : SymRegs} {r : Regs} (h : S.Describes env r) {o
 
 end Loads
 
-/-- What `Dest` says about an outstanding operation. -/
-structure DestIs (dest : Dest) (op : Pending) : Prop where
-  vregs : op.vregs = if dest.vector then dest.registers else []
-  sregs : op.sregs = if dest.vector then [] else dest.registers
-  scalar : op.cache = .scalar ↔ dest.vector = false
-
 theorem OpIs.dest {env : Env} {G : Graph} {op : SymOp} {pending : Pending}
     (h : OpIs env G op pending) : DestIs op.dest pending := by
   obtain ⟨_, _, rfl⟩ := h
@@ -357,11 +351,6 @@ theorem Dest.hazard_eq (dest : Dest) (instr : Instr) : dest.hazard instr =
     exact ⟨reg, ⟨reg - dest.first, by omega, by omega⟩, member⟩
   · rintro ⟨reg, ⟨k, lt, rfl⟩, member⟩
     exact ⟨by rw [Bool.eq_false_iff, ne_eq, beq_iff]; omega, _, member, by omega, by omega⟩
-
-/-- The outstanding operations are those listed, after older ones without destination registers. -/
-def Outstanding (older : Bool) (dests : List Dest) (ops : List Pending) : Prop :=
-  ∃ before after, ops = before ++ after ∧ List.Forall₂ DestIs dests after ∧
-    (older = false → before = []) ∧ ∀ op ∈ before, op.vregs = [] ∧ op.sregs = []
 
 namespace Outstanding
 
@@ -520,27 +509,7 @@ theorem no_store {dests : List Dest} {ops : List Pending} (h : Outstanding false
 
 end Outstanding
 
-/-- A symbolic point describes a point of the plan. -/
-structure SymPoint.Describes (p : SymPoint) (env : Env) (x : Point) : Prop where
-  regs : p.regs.Describes env x.regs
-  pc : x.pc = p.pc
-  interval : x.interval = env.start + p.interval
-  vm : Outstanding p.olderVm p.vm x.vm
-  lgkm : Outstanding p.olderLgkm p.lgkm x.lgkm
-  /-- Vector memory operations may stay outstanding across a barrier, because none accesses LDS. -/
-  vm_global : ∀ op ∈ x.vm, op.space = .global
-  finished : x.finished = p.finished
-  stores : ∀ entry ∈ p.stores, (∀ id ∈ entry.2.ids, id < p.regs.graph.size) ∧
-    entry.1 ≤ p.interval ∧ entry.2.denote env p.regs.graph ∈ x.issued ∧
-    (entry.1 = p.interval → entry.2.denote env p.regs.graph ∈ x.recent)
-
 variable {Group : Type} {waves : Nat}
-
-/-- The environment has the memory that the plan gives a workgroup. -/
-structure Env.Matches (env : Env) (P : Plan Group waves) (g : Group) : Prop where
-  global : env.global = P.globalStart
-  final : env.final = P.globalEnd
-  lds : env.lds = P.ldsAt g
 
 theorem Env.Matches.view {env : Env} {P : Plan Group waves} {g : Group} (h : env.Matches P g)
     (interval : Nat) : env.memory ⟨interval, false⟩ = P.view g (env.start + interval) := by
@@ -555,36 +524,6 @@ theorem Env.Matches.target {env : Env} {P : Plan Group waves} {g : Group} (h : e
   cases space
   · exact h.final
   · exact congrFun h.lds _
-
-/-- A byte that a load may read when `stores` are the stores of its wave that a wait has covered. -/
-def ReadableFrom (P : Plan Group waves) (g : Group) (i : Fin waves) (env : Env) (G : Graph)
-    (interval : Nat) (op : Pending) (stores : List (Nat × SymOp)) (space : Space) (byte : Nat) :
-    Prop :=
-  (P.Free g (env.start + interval) space byte ∧ P.target g (env.start + interval) space byte =
-    P.view g (env.start + interval) space byte) ∨
-  (op.cache = .vector ∧ P.Owned g i (env.start + interval) space byte ∧ ∃ entry ∈ stores,
-    (space = .lds → entry.1 = interval) ∧ (entry.2.denote env G).StoresAt space byte)
-
-/-- What an event requires. -/
-def Event.Holds (P : Plan Group waves) (access : Access) (g : Group) (i : Fin waves) (env : Env)
-    (G : Graph) : Event → Prop
-  | .access interval op => P.OpValid access g i (env.start + interval) (op.denote env G)
-  | .update _ op => (op.denote env G).Allowed access ∧ ∃ kind writes,
-      op.denote env G = .rmw .global kind writes ∧ ∀ entry ∈ writes, P.globalSum entry.1 = some kind
-  | .readback interval op stores => (op.denote env G).Allowed access ∧
-      ∀ entry ∈ (op.denote env G).reads, ∀ k < (op.denote env G).size,
-        ReadableFrom P g i env G interval (op.denote env G) stores entry.1 (entry.2 + k)
-  | .check required => required.Holds env G
-  | .decided condition taken => (G.value env condition 0 != 0) = taken
-
-def Event.ids : Event → List Id
-  | .access _ op | .update _ op => op.ids
-  | .readback _ op stores => op.ids ++ stores.flatMap (·.2.ids)
-  | .check required => required.ids
-  | .decided condition _ => [condition]
-
-/-- The nodes of the events are in the graph. -/
-def Bounded (G : Graph) (events : List Event) : Prop := ∀ event ∈ events, ∀ id ∈ event.ids, id < G.size
 
 theorem Bounded.mono {G G' : Graph} {events : List Event} (h : Bounded G events) (le : G.Le G') :
     Bounded G' events :=
@@ -619,12 +558,6 @@ theorem Event.holds_congr {P : Plan Group waves} {access : Access} {g : Group} {
   | decided condition taken =>
     simp only [Event.Holds, le.value env condition (bound _ (by simp [Event.ids]))]
 
-/-- The memory operations of a list of events, each with its barrier interval. -/
-def operations (env : Env) (G : Graph) (events : List Event) : List (Nat × Pending) :=
-  events.filterMap fun
-    | .access interval op | .update interval op | .readback interval op _ => some (env.start + interval, op.denote env G)
-    | _ => none
-
 theorem operations_congr {env : Env} {G G' : Graph} (le : G.Le G') {events : List Event}
     (bound : Bounded G events) : operations env G' events = operations env G events := by
   refine List.filterMap_congr fun event member => ?_
@@ -641,14 +574,6 @@ theorem operations_congr {env : Env} {G G' : Graph} (le : G.Le G') {events : Lis
 theorem operations_append (env : Env) (G : Graph) (first rest : List Event) :
     operations env G (first ++ rest) = operations env G first ++ operations env G rest :=
   List.filterMap_append ..
-
-/-- How a step changes the record of issued operations. -/
-inductive Emits (x y : Point) : List (Nat × Pending) → Prop where
-  | none (issued : y.issued = x.issued) (recent : y.recent = x.recent)
-      (interval : y.interval = x.interval) : Emits x y []
-  | one {op} (issued : y.issued = op :: x.issued) (recent : y.recent = op :: x.recent)
-      (interval : y.interval = x.interval) : Emits x y [(x.interval, op)]
-  | barrier (issued : y.issued = x.issued) (interval : y.interval = x.interval + 1) : Emits x y []
 
 /-- What evaluation decides about a check is correct. -/
 theorem Check.decided_sound {env : Env} {G : Graph} (wf : G.Wf) {check : Check}
@@ -766,28 +691,12 @@ theorem Jump.resolve_sound {P : Plan Group waves} {access : Access} {g : Group} 
 
 variable {P : Plan Group waves} {program : Program} {access : Access} {g : Group} {i : Fin waves}
 
-/-- The table holds instructions of the program. -/
-def Code.Of (code : Code) (program : Program) : Prop :=
-  ∀ pc entry, code.get pc = some (some entry) → program pc = some entry
-
 theorem kept_subset (limit : Option Nat) (ops : List Pending) :
     ∀ op ∈ Plan.kept limit ops, op ∈ ops := by
   intro op member
   cases limit with
   | none => exact member
   | some count => exact List.mem_of_mem_drop member
-
-/-- What one successful symbolic step establishes. -/
-structure Stepped (P : Plan Group waves) (program : Program) (access : Access) (g : Group)
-    (i : Fin waves) (env : Env) (p : SymPoint) (x : Point) (p' : SymPoint) (events : List Event) :
-    Prop where
-  le : p.regs.graph.Le p'.regs.graph
-  bounded : Bounded p'.regs.graph events
-  /-- This part does not depend on the events, so a whole run can be checked before them. -/
-  point : ∃ y, p'.Describes env y
-  next : (∀ event ∈ events, event.Holds P access g i env p'.regs.graph) →
-    ∃ y, P.Next program access g i x y ∧ Emits x y (operations env p'.regs.graph events) ∧
-      p'.Describes env y
 
 /-- The stores of a point, seen from a graph that extends its graph. -/
 theorem SymPoint.Describes.stores_mono {env : Env} {p : SymPoint} {x : Point}
