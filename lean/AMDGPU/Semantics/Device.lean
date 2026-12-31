@@ -1,4 +1,4 @@
-import AMDGPU.Semantics.Float32
+import AMDGPU.Semantics.Float32Value
 import AMDGPU.Target
 
 /-!
@@ -11,28 +11,61 @@ namespace AMDGPU
 
 abbrev Half := BitVec 16
 
+/-- The 8-bit formats of matrix products. Their encodings differ between the targets. -/
+inductive Fp8Kind | fp8 | bf8
+  deriving DecidableEq, Repr
+
+/-- The formats of the factors of a matrix product. -/
+inductive MatrixFormat | f32 | f16 | bf16 | fp8 (a b : Fp8Kind)
+  deriving DecidableEq, Repr
+
+/-- The operations whose NaN results `Device.nan` chooses. -/
+inductive FloatOp
+  | add | mul | fma | negate | max | min | max3 | ldexp | divScale | divFmas (scale : Bool) | divFixup
+  | floor | ceil | trunc | rndne | cvtF32F16 | dsAdd
+  deriving DecidableEq, Repr
+
+/-- Whether a binary16 code is a NaN. -/
+def Half.isNaN16 (bits : Half) : Bool := decide (0x7c00 < (bits &&& 0x7fff).toNat)
+
 structure Device where
-  /-- `V_EXP_F32`, `V_LOG_F32` and `V_RCP_F32`, documented as 1 ULP with denormals flushed. -/
+  /-- The NaN that an operation returns for its operands, where its result is a NaN. -/
+  nan : FloatOp → List Word → {bits : Word // F32.decode bits = .nan}
+  /-- The BF16 code that `V_CVT_PK_BF16_F32` returns for a NaN. -/
+  nanBf16 : Word → {bits : Half // F32.decode (bits ++ (0 : Half)) = .nan}
+  /-- The binary16 code that `V_CVT_F16_F32` returns for a NaN. -/
+  nanF16 : Word → {bits : Half // Half.isNaN16 bits}
+  /-- `V_EXP_F32`, `V_LOG_F32`, `V_RCP_F32`, `V_SQRT_F32` and `V_RSQ_F32`, documented as 1 ULP with denormals flushed. -/
   exp2 : Word → Word
   log2 : Word → Word
   recip : Word → Word
-  /-- `V_DIV_SCALE_F32` of a value, denominator and numerator where the pseudocode is unclear. -/
+  squareRoot : Word → Word
+  reciprocalSquareRoot : Word → Word
+  /-- `V_DIV_SCALE_F32` of a value, denominator and numerator where the pseudocode is unclear or a
+  device does something else. -/
   divScale : Word → Word → Word → Word × Bool
-  /-- `V_DIV_FMAS_F32` whose sum is denormal. The manual allows flushing it. -/
-  fmasDenormal : (scale : Bool) → Word → Word → Word → Word
+  /-- `V_DIV_FMAS_F32` with `VCC` set, or with a denormal sum, which the manual allows to be flushed.
+  The manual scales by 2^32. gfx942 scales the exact sum by 2^64 or 2^-64 and rounds once. -/
+  divFmas : (scale : Bool) → Word → Word → Word → Word
   /-- `UNDERFLOW_F32` of `V_DIV_FIXUP_F32`, which the manual does not define. -/
   divUnderflow : (negative : Bool) → Word
+  /-- `V_DIV_FIXUP_F32` of a NaN and an ordinary denominator and numerator. The pseudocode keeps the
+  NaN, gfx942 returns an infinity. -/
+  divFixupNaN : Word → Word → Word → Word
   /-- One element of a BF16 matrix product: the factor pairs in order of `k`, and the addend. The
   manual promises fused multiply-add, but not the order in which the matrix core adds. -/
   dot : List (Half × Half) → Word → Word
+  /-- The same for the formats of `Instr.matrix`, on codes extended with zeros. -/
+  matrix : MatrixFormat → List (Word × Word) → Word → Word
   /-- The lane and 16-bit item that `DS_READ_B64_TR_B16` moves to an item of a lane. The manual only
   says that the data is transposed. -/
   transpose16 : Fin 64 → Fin 4 → Fin 64 × Fin 4
   /-- What a D16 load leaves in the other half of its register, given that half before the load. The
-  manual says that it is preserved. LLVM does not rely on that when SRAM ECC is on. -/
+  manual says that it is preserved. LLVM does not rely on that when SRAM ECC is on, and gfx942 then
+  clears it. -/
   d16Other : Half → Half
   /-- `ADD_F32` as an atomic operation outside LDS. Section 10.3.1 says that it flushes denormals, but
-  not whether that covers operands and what sign remains. -/
+  not whether that covers operands and what sign remains. gfx942 keeps denormals. -/
   atomicAdd : Word → Word → Word
   /-- The upper halves of the addresses in the shared and the private aperture of flat memory. -/
   sharedBase : Word
@@ -40,9 +73,14 @@ structure Device where
 
 instance : Inhabited Device where
   default :=
-    { exp2 := id, log2 := id, recip := id, divScale := fun value _ _ => (value, false)
-      fmasDenormal := fun _ value _ _ => value, divUnderflow := fun _ => 0
-      dot := fun _ addend => addend, transpose16 := fun lane item => (lane, item)
+    { nan := fun _ _ => ⟨F32.canonicalNaN, by simp [F32.decode, F32.canonicalNaN]⟩
+      nanBf16 := fun _ => ⟨0x7fc0, by simp [F32.decode]⟩
+      nanF16 := fun _ => ⟨0x7e00, by decide⟩
+      exp2 := id, log2 := id, recip := id, squareRoot := id, reciprocalSquareRoot := id, divScale := fun value _ _ => (value, false)
+      divFmas := fun _ value _ _ => value, divUnderflow := fun _ => 0
+      divFixupNaN := fun value _ _ => value
+      dot := fun _ addend => addend, matrix := fun _ _ addend => addend
+      transpose16 := fun lane item => (lane, item)
       d16Other := id, atomicAdd := fun _ data => data, sharedBase := 1, privateBase := 2 }
 
 opaque device : Target → Device

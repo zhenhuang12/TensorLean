@@ -71,7 +71,8 @@ def isSignalingNaN (a : Word) : Bool := isNaN a && !a.getLsbD 22
 
 def negativeZero : Word := 0x80000000
 
-/-- `V_MIN_F32`, VOP2 10, with `WAVE_MODE.IEEE` as `ieee`. Subnormal inputs are kept. -/
+/-- `V_MIN_F32`, VOP2 10, with `WAVE_MODE.IEEE` as `ieee`. Subnormal inputs are kept. The bits of a
+NaN result only mark it, `FOp2.eval` leaves them unspecified. -/
 def minF32 (ieee : Bool) (a b : Word) : Word :=
   if ieee && isSignalingNaN a then a ||| 0x00400000
   else if ieee && isSignalingNaN b then b ||| 0x00400000
