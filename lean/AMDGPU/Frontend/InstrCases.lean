@@ -4,9 +4,9 @@ import AMDGPU.Frontend.InstrSpec
 
 namespace AMDGPU.Frontend
 
-/-- A decoding that succeeds has one or two words. -/
+/-- A decoding that succeeds has one, two or four words. -/
 def Short (result : Result (Instr × Nat)) : Prop :=
-  ∀ instr size, result = .ok (instr, size) → size = 1 ∨ size = 2
+  ∀ instr size, result = .ok (instr, size) → size = 1 ∨ size = 2 ∨ size = 4
 
 theorem Short.ite {condition : Prop} [Decidable condition] {first second : Result (Instr × Nat)}
     (yes : Short first) (no : Short second) : Short (if condition then first else second) := by
@@ -16,19 +16,23 @@ theorem Short.one (first : Result Instr) : Short (do return (← first, 1)) := b
   intro instr size h; cases first <;> cases h; exact .inl rfl
 
 theorem Short.two (first : Result Instr) : Short (do return (← first, 2)) := by
-  intro instr size h; cases first <;> cases h; exact .inr rfl
+  intro instr size h; cases first <;> cases h; exact .inr (.inl rfl)
+
+theorem Short.four (first : Result Instr) : Short (do return (← first, 4)) := by
+  intro instr size h; cases first <;> cases h; exact .inr (.inr rfl)
 
 theorem Short.error (message : String) : Short (.error message) := by
   intro instr size h; cases h
 
 theorem instruction_size {target : Target} {word : Nat} {rest : List Nat} {instr : Instr} {size : Nat}
-    (decoded : Decode.instruction target word rest = .ok (instr, size)) : size = 1 ∨ size = 2 := by
+    (decoded : Decode.instruction target word rest = .ok (instr, size)) : size = 1 ∨ size = 2 ∨ size = 4 := by
   refine (?_ : Short (Decode.instruction target word rest)) instr size decoded
   unfold Decode.instruction
-  cases rest.head? <;> dsimp only <;>
+  rcases rest with _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩ <;> dsimp only [List.head?] <;>
     repeat' first
       | apply Short.one
       | apply Short.two
+      | apply Short.four
       | apply Short.error
       | apply Short.ite
 
@@ -38,7 +42,7 @@ theorem table_entries {target : Target} : ∀ {words : List Nat} {offset skip : 
       (∀ pc < skip, table[pc]? = some none) ∧
       (skip = words.length ∨ (Decode.program table skip).isSome) ∧
       ∀ pc instr size, Decode.program table pc = some (instr, size) →
-        (size = 1 ∨ size = 2) ∧ pc + size ≤ words.length ∧
+        (size = 1 ∨ size = 2 ∨ size = 4) ∧ pc + size ≤ words.length ∧
         (∃ word rest, words.drop pc = word :: rest ∧
           Decode.instruction target word rest = .ok (instr, size)) ∧
         (∀ inside, pc < inside → inside < pc + size → Decode.program table inside = none) ∧

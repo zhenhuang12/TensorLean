@@ -44,6 +44,14 @@ def TileLayoutExpected : Prop :=
   ∀ (form : MatrixForm) (reg : Nat) (lane : Fin 64), reg < form.outputRegs →
     ∃! at_ : Fin form.side × Fin form.side, tileReg form at_.1 = reg ∧ tileLane form at_.1 at_.2 = lane
 
+/-- The offset of word `word` in part `part` of a line. The instruction takes the words of a part one after
+another, except in the deep products of 8-bit formats: there the first four words of all parts come before the
+last four (section 7.1.5.1 of the CDNA4 manual). -/
+def factorOffset (form : MatrixForm) (part word : Nat) : Nat :=
+  match form.format, form.deep with
+  | .fp8 .., true => 16 * (word / 4 * (64 / form.side) + part) + 4 * (word % 4)
+  | _, _ => part * (4 * form.inputRegs) + 4 * word
+
 /-- Loading the factors. `line` has its elements for `k = 0, 1, …` one after another in memory from address
 `rows line`. Lane `line + side * part` loads the words of part `part`. Then the instruction sees element `k` of
 the line, byte by byte, for every format. -/
@@ -51,7 +59,7 @@ def FactorLoadExpected : Prop :=
   ∀ (form : MatrixForm) (regs : Nat → Lanes Word) (rows : Nat → Nat) (memory : Memory),
     (∀ lane : Fin 64, ∀ word < form.inputRegs, ∀ byte < 4,
       wordByte (regs word)[lane] byte = memory (rows (lane.val % form.side) +
-        lane.val / form.side * (4 * form.inputRegs) + 4 * word + byte)) →
+        factorOffset form (lane.val / form.side) word + byte)) →
     ∀ line < form.side, ∀ k < form.depth, ∀ byte < form.itemBits / 8,
       wordByte (form.factor regs line k) byte = memory (rows line + k * (form.itemBits / 8) + byte)
 
