@@ -26,11 +26,12 @@ def straight : Instr → Bool
   | .nop .. | .branch .. | .endpgm | .barrier | .waitcnt .. | .smov .. | .smov64 .. | .sop2 ..
   | .sand64 .. | .scselect64 .. | .scmpEqU32 .. | .sload .. | .readfirstlane .. | .vop1 ..
   | .vop2 .. | .vop3 .. | .vcmpGtI32 .. | .vcndmask .. | .movDpp .. | .pk2 .. | .pkFma ..
-  | .bufferLoad .. | .bufferStore .. | .dsWrite64 .. | .dsRead32 .. => true
+  | .bufferLoad .. | .bufferStore .. | .dsWrite64 .. | .dsRead32 .. | .fop2 .. | .addDpp ..
+  | .dsWrite .. => true
   | _ => false
 
 def isMemory : Instr → Bool
-  | .sload .. | .bufferLoad .. | .bufferStore .. | .dsWrite64 .. | .dsRead32 .. => true
+  | .sload .. | .bufferLoad .. | .bufferStore .. | .dsWrite64 .. | .dsRead32 .. | .dsWrite .. => true
   | _ => false
 
 end Instr
@@ -73,7 +74,7 @@ def step (program : Program) (s : Position) (step : Step) : Option Position :=
     | .branch offset => some { s with pc := (next + offset).toNat }
     | .bufferLoad .. | .bufferStore .. =>
       some { s with pc := next, vm := s.vm ++ [(step.1.loadedV, step.1.loadedS)] }
-    | .sload .. | .dsWrite64 .. | .dsRead32 .. =>
+    | .sload .. | .dsWrite64 .. | .dsRead32 .. | .dsWrite .. =>
       some { s with pc := next, lgkm := s.lgkm ++ [(step.1.loadedV, step.1.loadedS)] }
     | .waitcnt vm lgkm =>
       some { s with pc := next, vm := keptOf vm s.vm, lgkm := if lgkm then [] else s.lgkm }
@@ -227,8 +228,23 @@ theorem step_sound {program : Program} {access : Access} {i : Fin waves} {x : Po
       simpa only [advance, effect] using this
     · simp [advance, effect, position, summary, Pending.vregs, Pending.sregs,
         Instr.loadedV, Instr.loadedS]
+  | dsWrite =>
+    cases h
+    obtain ⟨queue, op, effect, valid⟩ := memory rfl
+    have found := effect
+    simp only [Instr.effect] at found
+    split at found
+    case isFalse => cases found
+    simp only [Effect.memory.injEq] at found
+    obtain ⟨rfl, rfl⟩ := found
+    refine ⟨?_, ?_⟩
+    · have := Plan.Next.lgkm active fetch clear effect valid
+      simpa only [advance, effect] using this
+    · simp [advance, effect, position, summary, Pending.vregs, Pending.sregs,
+        Instr.loadedV, Instr.loadedS]
   | nop | branch | smov | smov64 | sop2 | sand64 | scselect64 | scmpEqU32 | readfirstlane | vop1
-  | vop2 | vop3 | vcmpGtI32 | vcndmask | movDpp | pk2 | pkFma =>
+  | vop2 | vop3 | vcmpGtI32 | vcndmask | movDpp | pk2 | pkFma | fop2
+  | addDpp =>
     cases h
     exact ⟨.regs active fetch clear rfl, rfl⟩
   | _ => cases straight
