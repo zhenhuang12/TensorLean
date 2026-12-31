@@ -62,7 +62,15 @@ theorem instructions_expected : InstructionsExpected := by
   revert S
   change OnlyIf (Rejected instr) (effect instr next)
   cases instr with
-  | trap => exact OnlyIf.rejected trivial
+  | trap | scmp64 | saveexec | setMode | flush | flushCompare | flushPacked | flushScale | flushFmas
+  | sdwa | cndmaskSdwa | vcmp64 | vcmpSign | madConst | permlane16Swap | vmov64 =>
+    exact OnlyIf.rejected trivial
+  | lshlAdd64 dst value shift addend =>
+    dsimp only [effect]
+    refine OnlyIf.bind fun _ => OnlyIf.bind fun _ => OnlyIf.bind fun _ => ?_
+    split
+    · rename_i large; exact OnlyIf.rejected large
+    · effects
   | permlane32Swap a b =>
     dsimp only [effect]
     split

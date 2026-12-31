@@ -5,7 +5,7 @@ import AMDGPU.Symbolic.SymRegs
 
 /-!
 The symbolic effect of an instruction describes `Instr.effect`. `Describes` relates symbolic to
-concrete registers, bit for bit and in every lane. `effect_sound` covers every instruction, for all
+concrete registers, bit for bit and in every lane. `EffectSound.effect_sound` covers every instruction, for all
 register contents, all masks and all environments.
 -/
 
@@ -1655,36 +1655,6 @@ theorem shift64_effect (op : VShift64) (dst : VReg) (amount : VSrc) (value : VSr
       Vector.getElem_ofFn]
     rfl
 
-theorem lshlAddU64_effect (shift : Fin 5) (dst : VReg) (value addend : VSrc64) (next : Nat) :
-    EffectSound env r G (.lshlAddU64 shift dst value addend) next := by
-  refine .bind active_runs fun _ mask _ hm => .bind (vsrc64_runs value) fun _ value _ hv =>
-    .bind (vsrc64_runs addend) fun _ addend _ ha => ?_
-  obtain ⟨v0, v1⟩ := hv
-  obtain ⟨a0, a1⟩ := ha
-  refine .bind (lit_runs _) fun _ amount _ hs => .bind (lit_runs _) fun _ zero _ hz =>
-    .bind (node4_runs (v0.mono (by extends)) (v1.mono (by extends)) (by known) (by known))
-      fun _ _ _ s0 =>
-    .bind (node4_runs (v0.mono (by extends)) (v1.mono (by extends)) (by known) (by known))
-      fun _ _ _ s1 =>
-    .bind (node4_runs (s0.mono (by extends)) (by known) (a0.mono (by extends)) (a1.mono (by extends)))
-      fun _ _ _ h0 =>
-    .bind (node4_runs (s0.mono (by extends)) (s1.mono (by extends)) (a0.mono (by extends))
-        (a1.mono (by extends)))
-      fun _ _ _ h1 => .pure fun G' _ => .writes (.cons (.v (by known) ?_)
-        (.cons (.v (by known) ?_) .nil)) .pc
-  all_goals
-    have amount : (pair (BitVec.ofNat 32 shift) 0).toNat % 64 = shift := by
-      simp only [Simplify.toNat_pair, BitVec.toNat_ofNat]
-      omega
-  · refine (h0.mono (by extends)).congr fun lane => ?_
-    simp only [Op.eval, List.map, LaneOp.eval, pair_half, WideOp.eval, amount, Fin.getElem_fin,
-      Vector.getElem_ofFn]
-    rfl
-  · refine (h1.mono (by extends)).congr fun lane => ?_
-    simp only [Op.eval, List.map, LaneOp.eval, pair_half, WideOp.eval, amount, Fin.getElem_fin,
-      Vector.getElem_ofFn]
-    rfl
-
 theorem madI64_effect (dst : VReg) (carry : SReg) (a b : VSrc) (c : VReg) (next : Nat) :
     EffectSound env r G (.madI64 dst carry a b c) next := by
   refine .bind active_runs fun _ mask _ hm => .bind (vsrc_runs a) fun _ _ _ ha =>
@@ -1978,84 +1948,6 @@ theorem atomic_effect (op : AtomicOp) (result : Option VReg) (operand : AMDGPU.A
         (List.filterMap_congr fun lane _ => ?_)
       split <;> rfl
   · exact .pure fun _ _ => .unsupported
-
-/-- The symbolic effect of every instruction describes its effect. -/
-theorem effect_sound (instr : Instr) (next : Nat) :
-    Runs env r G (effect instr next) fun G' e => EffectIs env G' e (instr.effect r next) := by
-  cases instr with
-  | nop states => exact nop_effect _ next
-  | branch offset => exact branch_effect _ next
-  | endpgm => exact endpgm_effect next
-  | barrier => exact barrier_effect next
-  | waitcnt vm lgkm => exact waitcnt_effect _ _ next
-  | waitLgkm count => exact waitLgkm_effect _ next
-  | waitBoth | sop1 | saddCarry | sshift64 | scmp64 | saveexec =>
-    exact .pure fun _ _ => .unsupported
-  | cbranch cond offset => exact cbranch_effect _ _ next
-  | smov dst src => exact smov_effect _ _ next
-  | smov64 dst src => exact smov64_effect _ _ next
-  | sop2 op dst a b => exact sop2_effect _ _ _ _ next
-  | sand64 dst a b => exact sand64_effect _ _ _ next
-  | sop64 op dst a b => exact sop64_effect _ _ _ _ next
-  | scselect64 dst a b => exact scselect64_effect _ _ _ next
-  | scselect32 dst a b => exact scselect32_effect _ _ _ next
-  | scmpEqU32 a b => exact scmpEqU32_effect _ _ next
-  | scmp op a b => exact scmp_effect _ _ _ next
-  | sload count dst base offset => exact sload_effect _ _ _ _ next
-  | readfirstlane dst src => exact readfirstlane_effect _ _ next
-  | readlane dst src lane => exact readlane_effect _ _ _ next
-  | writelane dst src lane => exact writelane_effect _ _ _ next
-  | vop1 op dst a => exact vop1_effect _ _ _ next
-  | vop2 op dst a b => exact vop2_effect _ _ _ _ next
-  | vop3 op dst a b c => exact vop3_effect _ _ _ _ _ next
-  | fop2 target op dst a b => exact fop2_effect _ _ _ _ _ next
-  | fop3 target op dst a b c => exact fop3_effect _ _ _ _ _ _ next
-  | fop1 target op dst a => exact fop1_effect _ _ _ _ next
-  | fclamp2 target op dst a b => exact fclamp2_effect _ _ _ _ _ next
-  | fclamp3 target op dst a b c => exact fclamp3_effect _ _ _ _ _ _ next
-  | approx target op dst a => exact approx_effect _ _ _ _ next
-  | divScale target dst mask value denominator numerator => exact divScale_effect _ _ _ _ _ _ next
-  | divFmas target dst a b c => exact divFmas_effect _ _ _ _ _ next
-  | divFixup target dst value denominator numerator => exact divFixup_effect _ _ _ _ _ next
-  | madU64 dst carry a b c => exact madU64_effect _ _ _ _ _ next
-  | vcmpGtI32 dst a b => exact vcmpGtI32_effect _ _ _ next
-  | vcmp op dst a b => exact vcmp_effect _ _ _ _ next
-  | vcndmask dst a b mask => exact vcndmask_effect _ _ _ _ next
-  | movDpp dst src select => exact movDpp_effect _ _ _ next
-  | addDpp target dst a b select => exact addDpp_effect _ _ _ _ _ next
-  | pk2 target op dst a b => exact pk2_effect _ _ _ _ _ next
-  | pkSel2 target op dst a b => exact pkSel2_effect _ _ _ _ _ next
-  | pkFma target dst a b c => exact pkFma_effect _ _ _ _ _ next
-  | pkSelFma target dst a b c => exact pkSelFma_effect _ _ _ _ _ next
-  | pkMov dst low high => exact pkMov_effect _ _ _ next
-  | permlane32Swap a b => exact permlane32Swap_effect _ _ next
-  | mfma target shape dst a b c => exact mfma_effect _ _ _ _ _ _ next
-  | matrix target form dst a b c => exact matrix_effect _ _ _ _ _ _ next
-  | bufferLoad count dst addr resource offset => exact bufferLoad_effect _ _ _ _ _ next
-  | bufferStore src addr resource offset => exact bufferStore_effect _ _ _ _ next
-  | bufferStores count src addr resource offset => exact bufferStores_effect _ _ _ _ _ next
-  | dsWrite64 addr data offset => exact dsWrite64_effect _ _ _ next
-  | dsRead32 dst addr offset => exact dsRead32_effect _ _ _ next
-  | dsRead align dst addr offsets => exact dsRead_effect _ _ _ _ next
-  | dsWrite align addr words => exact dsWrite_effect _ _ _ next
-  | dsReadTr16 target dst addr offset => exact dsReadTr16_effect _ _ _ _ next
-  | dsBpermute dst addr src offset => exact dsBpermute_effect _ _ _ _ next
-  | scratchLoad count dst slot => exact scratchLoad_effect _ _ _ next
-  | scratchStore count src slot => exact scratchStore_effect _ _ _ next
-  | trap id => exact .pure fun _ _ => .unsupported
-  | smovSharedBase target dst => exact smovSharedBase_effect _ _ next
-  | snot64 dst src => exact snot64_effect _ _ next
-  | sff1 dst src => exact sff1_effect _ _ next
-  | mbcnt upper dst a b => exact mbcnt_effect _ _ _ _ next
-  | addCarry subtract dst carryOut a b carryIn => exact addCarry_effect _ _ _ _ _ _ next
-  | shift64 op dst amount value => exact shift64_effect _ _ _ _ next
-  | lshlAddU64 shift dst value addend => exact lshlAddU64_effect _ _ _ _ next
-  | madI64 dst carry a b c => exact madI64_effect _ _ _ _ _ next
-  | load count dst address => exact load_effect _ _ _ next
-  | store count src address => exact store_effect _ _ _ next
-  | narrowLoad form dst address => exact narrowLoad_effect _ _ _ next
-  | narrowStore short upper src address => exact narrowStore_effect _ _ _ _ next
-  | atomic op result address data compare => exact atomic_effect _ _ _ _ _ next
 
 end Effects
 
