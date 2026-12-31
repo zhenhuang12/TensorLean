@@ -1264,7 +1264,7 @@ theorem container_ok {file : File} {c : Container} (read : file.container = .ok 
 
 theorem descriptorName (name : String) : File.isDescriptorName (name ++ ".kd") = true := by
   unfold File.isDescriptorName
-  rw [String.toList_append]
+  rw [String.toByteArray_append, ByteArray.data_append, Array.toList_append]
   exact List.isSuffixOf_iff_suffix.2 (List.suffix_append _ _)
 
 /-- The entry of a loaded section, by its name. -/
@@ -1323,7 +1323,7 @@ theorem place_offset {file : File} {c : Container} (read : file.container = .ok 
 
 theorem kernel_expected : KernelExpected := by
   intro file name k read
-  unfold File.kernel at read
+  unfold File.kernel File.kernelIn at read
   obtain ⟨id, target, read⟩ := Result.bind_ok read
   obtain ⟨c, contained, read⟩ := Result.bind_ok read
   obtain ⟨sectionsAt, segmentsAt, symbolsAt, _⟩ := container_ok contained

@@ -19,8 +19,9 @@ partial def littleEndian (data : ByteArray) (start stop : Nat) : Nat :=
     let middle := (start + stop) / 2
     littleEndian data start middle + littleEndian data middle stop <<< (8 * (middle - start))
 
-def outcome (file : File) (name : String) : String :=
-  match file.kernel name with
+/-- `kernel` is `file.kernel name`. -/
+def outcome (kernel : Result Kernel) : String :=
+  match kernel with
   | .error message => s!"-\tfile\t{message}"
   | .ok kernel =>
     let mode := "0x" ++ String.ofList (Nat.toDigits 16 kernel.descriptor.mode)
@@ -34,9 +35,13 @@ def main (paths : List String) : IO Unit := do
   for path in paths do
     let data ← IO.FS.readBinFile path
     let file : File := { size := data.size, bits := littleEndian data 0 data.size }
-    match file.kernelNames with
+    match (return (← file.target, ← file.container) : Result _) with
     | .error message => IO.println s!"{path}\t-\t-\tfile\t{message}"
-    | .ok names =>
-      let tasks := names.map fun name => (name, Task.spawn (prio := .dedicated) fun _ => outcome file name)
+    | .ok (id, container) =>
+      -- `File.kernel`, with the parts that all kernels share read once
+      let metadata := file.metadata container.sections id
+      let names := (container.symbols.filter (·.kind == 2)).map (·.name)
+      let tasks := names.map fun name => (name, Task.spawn fun _ =>
+        outcome (file.kernelIn id container metadata name))
       for (name, task) in tasks do
         IO.println s!"{path}\t{name}\t{task.get}"

@@ -83,7 +83,7 @@ descriptor 的舍入、非规格化、IEEE、DX10_CLAMP、TG_SPLIT 等模式及�
 - `kernel_expected`：返回的每个字段都由字节给出，descriptor 的模式、寄存器数、预装入和参数布局满足启动要求。
 - `kernel_unique_expected`：对给定文件和名称，满足该命题的 kernel 至多一个。
 - `readers_agree_expected`：任何满足同一命题的读取器，在两者都接受的文件上返回同一个 kernel。
-- `wrong_readers_expected`：把某个字段改错的 51 个读取器都不满足该命题。
+- `wrong_readers_expected`：把某个字段改错的 53 个读取器都不满足该命题。
 
 该命题约束被接受的结果。拒绝所有文件的读取器也满足它，这由各 `captured_*_expected` 排除。
 
@@ -103,7 +103,52 @@ descriptor 的舍入、非规格化、IEEE、DX10_CLAMP、TG_SPLIT 等模式及�
 
 `Captures.convertQGrad942` 和 `convertQGrad950` 是 FlashAttention CK 后端的两份官方文件，各有两个 kernel 和一个变量，来自[采集件](evidence/capture-paths.md) `ck-varlen-bwd-deterministic`。预期值取自 `llvm-readelf`。
 
-未覆盖：这两份文件的容器、符号、变量和 metadata 可读，但 `File.kernel` 在 descriptor 处拒绝，因为 `FLOAT_DENORM_MODE_32` 为 0。对其中 115 份较小的文件和 12 份 FA2 文件编译执行读取器，74 份通过，53 份因该模式被拒绝，没有一份在容器检查处失败。`DecodeMode.lean` 已有该模式的指令含义。接入还需同时放宽 `Launch.Covered`，并让 `Symbolic` 改用 `Decode.codeInMode`。`Symbolic` 现在用 `Decode.code` 解码，会按保留非规格化数解释指令。两份 268 个 kernel 的文件没有运行。
+### `MODE` 与其他生成器的对象
+
+程序在 descriptor 给出的模式中解码。`Decode.code` 的结果是 `Unmoded`，它不是程序，只有 `Decode.codeInMode` 给出程序。`Kernel.code` 取文件中 descriptor 的模式，`Lowering.Abi.mode` 没有默认值，遗漏模式的启动接口无法通过编译。
+
+| 定理 | 内容 |
+| --- | --- |
+| `moded_expected` | 每个字只有一个模式，字 0 和字 64 取 descriptor 的模式，后继指令沿用当前模式，`s_setreg` 除外。每条指令的含义取自所在模式 |
+| `modes_expected`、`accepted_modes_expected`、`descriptor_modes_expected` | 接受 `FLOAT_DENORM_MODE_32` 的 0 和 3，`IEEE`、`DX10_CLAMP` 的 0 和 1，其余值拒绝 |
+| `abi_mode_expected`、`abi_expected` | 启动接口的模式等于 descriptor 的模式 |
+| `mode_changes_expected`、`mode_refusals_expected` | 同样的字在两种模式下是两个程序。分支进入另一模式、未覆盖的模式和依赖 `IEEE`、`DX10_CLAMP` 的指令被拒绝 |
+
+冲零模式对每类指令的影响、手册依据和待测项见 [flush-mode.md](evidence/flush-mode.md)。
+
+AITER 的汇编 kernel 和新版 LLVM 另有三种形式：
+
+- `KERNARG_SIZE` 为 0。LLVM 用 0 表示未指定，此时启动接口取 metadata 的大小。非 0 时两处须相等。`unspecified_kernarg_expected`
+- `amdhsa.target` 写作 `amdgpu9.50-amd-amdhsa-unknown-gfx950`。须与 `e_flags` 的 target 和特性一致。`subarch_target_expected`
+- 指令使用 `M0`。每个 wave 都有该寄存器，不计入分配。`special_registers_expected`
+
+正例取自官方文件 `Captures.dqConvert950` 和 `Captures.opusGemm950`。
+
+### 证明模块的内存
+
+CI 的托管 runner 只有 16 GB。`Frontend.Stages` 把读取一个文件拆成容器、解码、寄存器、分支和结构化程序几步，每步只对上一步的字面结果做一次内核检查，其他证明复用这些结果。描述符名的后缀按 UTF-8 字节比较。命题没有变化。
+
+单独编译一个模块的内存峰值（GB，a16-31，`/usr/bin/time -f '%M KB' lake -d lean env lean <文件>`）。拆出的模块与原模块列在同一行：
+
+| 模块 | 改前 | 改后 |
+| --- | ---: | --- |
+| `ContainerCases` | 33.9 | 5.8，`WrongContainerCases` 4.3 |
+| `KernelCases` | 30.3 | 4.5 |
+| `TranslateCases` | 24.3 | 3.1，`WrongStructuresCases` 5.1，`WrongStructures950Cases` 5.1 |
+| `LineInfoCases` | 17.5 | 2.9 |
+| `EnvCases` | 13.7 | 5.1 |
+| `Programs.BwdNoncausal942` | 12.3 | 5.2 |
+| `InstrCases` | 10.9 | 3.3 |
+| `Programs.BwdNoncausal950` | 10.3 | 4.5 |
+| `SourceAssertsCases` | 8.8 | 4.6 |
+| `DescriptorCases` | 8.6 | 3.5 |
+| `Programs.AttnFwd942` | 7.6 | 3.8 |
+| `LaunchAbiCases` | 6.9 | 3.4 |
+| `AnchorsCases` | 6.7 | 4.8，`WrongAnchorsCases` 4.3，`WrongVariablesCases` 3.6 |
+| `Programs.AttnFwd950` | 6.4 | 3.4 |
+| `ProgramCases` | 5.6 | 5.5 |
+
+其余模块改前改后都低于 5 GB。
 
 ### 变异测试
 

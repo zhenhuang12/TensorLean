@@ -1,5 +1,6 @@
 import AMDGPU.Frontend.KernelBytesCases
 import AMDGPU.Frontend.LaunchAbiSpec
+import AMDGPU.Frontend.Stages
 
 /-! The launch interface of a kernel is the one its descriptor describes. -/
 
@@ -42,14 +43,17 @@ theorem abi_expected : AbiExpected := by
       · exact .inl rfl
       · exact .inr entered
 
+set_option Elab.async false
+set_option maxHeartbeats 8000000
+
 theorem same_abi_expected : SameAbiExpected := by
-  unfold SameAbiExpected; decide +kernel
+  decide_each [SameAbiExpected]
 
 theorem captured_abi_expected : CapturedAbiExpected := by
-  unfold CapturedAbiExpected; decide +kernel
+  decide_each [CapturedAbiExpected]
 
 theorem binding_fits_expected : BindingFitsExpected := by
-  unfold BindingFitsExpected; decide +kernel
+  decide_each [BindingFitsExpected]
 
 theorem wrong_hidden_expected : WrongHiddenExpected := by
   unfold WrongHiddenExpected; decide +kernel

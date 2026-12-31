@@ -59,7 +59,8 @@ def DescriptorModesExpected : Prop :=
 
 /-- A descriptor is refused when one word asks for something else: a private segment, a reserved
 word, split threadgroups, another rounding, flushed denormals of 16 and 64 bits or of operands
-only, a clamped FP16 overflow, a queue pointer, a wrong count of user SGPRs, a missing workgroup id or a second work-item id. So is a packet with too little LDS. -/
+only, a clamped FP16 overflow, a queue pointer, a wrong count of user SGPRs, a missing workgroup id
+or a second work-item id. So is a packet with too little LDS. -/
 def DescriptorRejects : Prop :=
   ∀ target,
     let rejects (index word : ℕ) : Prop :=

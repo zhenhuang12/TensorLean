@@ -114,7 +114,8 @@ end Allocation
 /-- What a descriptor sets that the semantics do not cover, by the name of the field. -/
 def unsupported (bits : Nat) : Option String :=
   match modes.find? (!·.holds bits) with
-  | some mode => some s!"{mode.name} is {field bits mode.low mode.width}, expected {" or ".intercalate (mode.values.map toString)}"
+  | some mode => some s!"{mode.name} is {field bits mode.low mode.width}, expected {
+      " or ".intercalate (mode.values.map toString)}"
   | none =>
     let a := Allocation.ofBits bits
     if 112 < a.sgprs then

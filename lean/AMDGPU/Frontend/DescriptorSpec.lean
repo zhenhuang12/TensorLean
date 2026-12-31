@@ -89,7 +89,8 @@ def WrongModesExpected : Prop :=
     ∀ other ∈ (List.range (2 ^ width)).filter (!values.contains ·),
       errorOf (Descriptor.decode entry.2.1
         (withField (descriptorOf entry.1 entry.2.1) (word + low) width other)) =
-        some s!"byte {entry.2.1 + 44}: descriptor field {name} is {other}, expected {" or ".intercalate (values.map toString)}"
+        some s!"byte {entry.2.1 + 44}: descriptor field {name} is {other}, expected {
+          " or ".intercalate (values.map toString)}"
 
 /-- The accepted values of the fields that are free, set in a capture, are read into the mode: those of the CK
 kernels, of AITER's assembly and of the captures themselves. -/

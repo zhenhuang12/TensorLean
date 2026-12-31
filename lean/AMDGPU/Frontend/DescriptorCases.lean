@@ -1,5 +1,11 @@
 import AMDGPU.Frontend.DescriptorSpec
 import AMDGPU.Frontend.ModeFields
+import AMDGPU.Frontend.Programs.AttnFwd942
+import AMDGPU.Frontend.Programs.AttnFwd950
+import AMDGPU.Frontend.Programs.BwdNoncausal942
+import AMDGPU.Frontend.Programs.BwdNoncausal950
+import AMDGPU.Frontend.Programs.BwdPreprocess942
+import AMDGPU.Frontend.Programs.BwdPreprocess950
 
 /-! The modes and register counts of the descriptor are read and checked as expected. -/
 
@@ -75,15 +81,39 @@ theorem registers_expected : RegistersExpected := by
 theorem captured_descriptors_expected : CapturedDescriptorsExpected := by
   unfold CapturedDescriptorsExpected; decide +kernel
 
+theorem code_accepted {file : File} {program : Loaded} (loaded : file.load = .ok program) :
+    codeAccepted file = true := by
+  unfold codeAccepted
+  rw [loaded_kernel loaded]
+  change (program.kernel.checkedCode).isOk = _
+  rw [loaded_checked loaded]
+  rfl
+
+theorem register_error {file : File} {program : Loaded} (loaded : file.load = .ok program)
+    (a : Launch.Allocation) : registerError file a = errorOf (checkRegisters a
+      program.kernel.descriptor.privateBytes program.table.length program.table) := by
+  unfold registerError
+  rw [loaded_kernel loaded]
+  change errorOf (program.kernel.code >>= _) = _
+  rw [loaded_code loaded]
+  rfl
+
+set_option Elab.async false
+set_option maxHeartbeats 8000000
+
 -- Decoding recurses once for each word, and the longest kernel has 5392.
 set_option maxRecDepth 100000
 
 -- Each part decodes a whole kernel.
-set_option maxHeartbeats 4000000 in
 theorem captured_code_expected : CapturedCodeExpected := by
   unfold CapturedCodeExpected capturedDescriptors
   simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
+  exact ⟨code_accepted Captures.attnFwd950_loaded,
+    code_accepted Captures.bwdPreprocess950_loaded,
+    code_accepted Captures.bwdNoncausal950_loaded,
+    code_accepted Captures.attnFwd942_loaded,
+    code_accepted Captures.bwdPreprocess942_loaded,
+    code_accepted Captures.bwdNoncausal942_loaded⟩
 
 theorem wrong_modes_expected : WrongModesExpected := by
   unfold WrongModesExpected; decide +kernel
@@ -98,10 +128,16 @@ theorem wrong_counts_expected : WrongCountsExpected := by
   unfold WrongCountsExpected; decide +kernel
 
 -- Each part decodes a whole kernel.
-set_option maxHeartbeats 4000000 in
-theorem wrong_registers_expected : WrongRegistersExpected := by
-  unfold WrongRegistersExpected
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
+theorem wrong_registers_expected : WrongRegistersExpected :=
+  ⟨(register_error Captures.bwdPreprocess950_loaded _).trans (by decide +kernel),
+    (register_error Captures.bwdPreprocess950_loaded _).trans (by decide +kernel),
+    (register_error Captures.bwdPreprocess942_loaded _).trans (by decide +kernel),
+    (register_error Captures.bwdPreprocess950_loaded _).trans (by decide +kernel),
+    (register_error Captures.bwdPreprocess942_loaded _).trans (by decide +kernel),
+    (register_error Captures.attnFwd950_loaded _).trans (by decide +kernel),
+    (register_error Captures.attnFwd942_loaded _).trans (by decide +kernel),
+    (register_error Captures.bwdNoncausal950_loaded _).trans (by decide +kernel),
+    (register_error Captures.bwdNoncausal942_loaded _).trans (by decide +kernel)⟩
 
 theorem special_registers_expected : SpecialRegistersExpected := by
   unfold SpecialRegistersExpected; decide +kernel

@@ -1,5 +1,11 @@
 import AMDGPU.Frontend.EnvSpec
 import AMDGPU.Frontend.ModeCases
+import AMDGPU.Frontend.Programs.AttnFwd942
+import AMDGPU.Frontend.Programs.AttnFwd950
+import AMDGPU.Frontend.Programs.BwdNoncausal942
+import AMDGPU.Frontend.Programs.BwdNoncausal950
+import AMDGPU.Frontend.Programs.BwdPreprocess942
+import AMDGPU.Frontend.Programs.BwdPreprocess950
 
 /-! Names resolve as expected, and execution stays inside accepted code. -/
 
@@ -153,20 +159,67 @@ theorem targets_expected : TargetsExpected := by
     cases own
     exact ih ((closed _ _ _ (Nat.zero_le _) here (positive _ _ _ fetch)).1 _ successor) pc same
 
+theorem captured_branches {file : File} {program : Loaded} (loaded : file.load = .ok program) :
+    capturedBranches file = .ok (branches program.table) := by
+  unfold capturedBranches
+  rw [loaded_kernel loaded]
+  change (program.kernel.code >>= _) = _
+  rw [loaded_code loaded]
+  rfl
+
+/-- What is said of another first branch, from one check for the kernel, one for the decoder and one for the
+targets. -/
+theorem wrong_branch {file : File} {program : Loaded} {start offset : Nat} {message : String}
+    (kernel : (file.patch (start + 4 * 7) 2 offset).onlyKernel.isValue
+      (program.kernel.redirect 7 offset) = true)
+    (mode : program.kernel.descriptor.mode = .standard)
+    (decoded : Result.isValue (Decode.code program.kernel.target (program.kernel.redirect 7 offset).words)
+      ⟨program.redirect 7 offset⟩ = true)
+    (kept : (program.redirect 7 offset).all (!setsMode ·) = true)
+    (rejected : errorOf ((program.kernel.redirect 7 offset).accept (program.redirect 7 offset)) =
+      some message) :
+    branchMessage file start offset = some message := by
+  unfold branchMessage
+  rw [redirect_checked kernel mode decoded kept]
+  exact rejected
+
+set_option Elab.async false
+set_option maxHeartbeats 8000000
+
 -- Decoding recurses once for each word, and the longest kernel has 5392.
 set_option maxRecDepth 100000
 
-set_option maxHeartbeats 4000000 in
-theorem captured_branches_expected : CapturedBranchesExpected := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
+theorem captured_branches_expected : CapturedBranchesExpected :=
+  ⟨(captured_branches Captures.attnFwd950_loaded).trans (by decide +kernel),
+    (captured_branches Captures.bwdPreprocess950_loaded).trans (by decide +kernel),
+    (captured_branches Captures.bwdNoncausal950_loaded).trans (by decide +kernel),
+    (captured_branches Captures.attnFwd942_loaded).trans (by decide +kernel),
+    (captured_branches Captures.bwdPreprocess942_loaded).trans (by decide +kernel),
+    (captured_branches Captures.bwdNoncausal942_loaded).trans (by decide +kernel)⟩
 
-set_option maxHeartbeats 4000000 in
 theorem wrong_branches_expected : WrongBranchesExpected := by
   unfold WrongBranchesExpected
   simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
-  refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_⟩ <;> decide +kernel
+  refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_⟩
+  · constructor <;> exact wrong_branch (program := Captures.attnFwd950Program) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  · constructor <;> exact wrong_branch (program := Captures.bwdPreprocess950Program) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  · constructor <;> exact wrong_branch (program := Captures.bwdNoncausal950Program) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  · constructor <;> exact wrong_branch (program := Captures.attnFwd942Program) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  · constructor <;> exact wrong_branch (program := Captures.bwdPreprocess942Program) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  · constructor <;> exact wrong_branch (program := Captures.bwdNoncausal942Program) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  · exact wrong_branch (program := Captures.bwdPreprocess950Program) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  · exact wrong_branch (program := Captures.bwdPreprocess942Program) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
 
 theorem wrong_arguments_expected : WrongArgumentsExpected := by
-  unfold WrongArgumentsExpected; decide +kernel
+  unfold WrongArgumentsExpected
+  refine ⟨?_, ?_, ?_⟩ <;> decide_each [argumentMessages]
 
 end AMDGPU.Frontend

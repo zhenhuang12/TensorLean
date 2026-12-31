@@ -346,8 +346,10 @@ def symbolsOf (file : File) (sections : List Section) (table : Section) (strings
     s!"byte {table.header}: sh_info of {table.name} does not count its local symbols"
   return symbols
 
-/-- `name.kd` is the descriptor of the kernel `name`. -/
-def isDescriptorName (name : String) : Bool := ".kd".toList.isSuffixOf name.toList
+/-- `name.kd` is the descriptor of the kernel `name`. The bytes are compared, since the kernel takes 2 GB to
+split a name of 376 characters into them. -/
+def isDescriptorName (name : String) : Bool :=
+  ".kd".toByteArray.data.toList.isSuffixOf name.toByteArray.data.toList
 
 /-- What the loader resolves is a kernel, its descriptor, or a variable without initial value: the
 section, type, visibility and name that each of them has. -/
@@ -383,7 +385,9 @@ def checkPairs (symbols : List Symbol) : Result Unit :=
   symbols.forM fun s =>
     let other := if isDescriptorName s.name then String.ofList (s.name.toList.take (s.name.length - 3))
       else s.name ++ ".kd"
-    require (s.kind == 1 && !isDescriptorName s.name || symbols.any (·.name == other))
+    let paired := if isDescriptorName s.name then symbols.any (·.name ++ ".kd" == s.name)
+      else symbols.any (·.name == s.name ++ ".kd")
+    require (s.kind == 1 && !isDescriptorName s.name || paired)
       s!"byte {s.entry}: symbol {s.name} without {other}"
 
 /-- The global symbols of `.symtab` are those of `.dynsym`, and its local ones have other names. -/

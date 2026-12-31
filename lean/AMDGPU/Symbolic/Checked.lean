@@ -29,7 +29,8 @@ def fullExec : List (SReg × Word) := [(execReg, 0xffffffff), (execReg + 1, 0xff
 def start (entry : Nat) : SymPoint := { regs := .launch fullExec, pc := entry }
 
 /-- The symbolic run of the decoded words. A branch on an unknown condition makes it fail. -/
-def trace (target : AMDGPU.Target) (mode : Decode.Mode) (words : List Nat) (entry : Nat) : Option (SymPoint × List Event) :=
+def trace (target : AMDGPU.Target) (mode : Decode.Mode) (words : List Nat) (entry : Nat) :
+    Option (SymPoint × List Event) :=
   match Decode.codeInMode target mode words with
   | .error _ => none
   | .ok entries =>

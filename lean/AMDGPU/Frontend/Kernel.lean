@@ -93,10 +93,11 @@ def checkDescribed (symbols : List Symbol) (metadata : List Metadata) (at_ : Nat
       require (count == 1) s!"byte {at_}: {count} metadata entries for {s.name}"
     else .ok ()
 
-/-- The kernel whose link name is `name`. -/
-def kernel (file : File) (name : String) : Result Kernel := do
-  let id ← file.target
-  let { sections, segments, symbols } ← file.container
+/-- The kernel whose link name is `name`, from what the file says of all its kernels. The metadata are used after
+the descriptor, so a wrong one is reported before them. -/
+def kernelIn (file : File) (id : TargetId) (container : Container) (all : Result (List Metadata))
+    (name : String) : Result Kernel := do
+  let { sections, segments, symbols } := container
   let (function, text) ← symbol sections symbols name 2
   let (object, _) ← symbol sections symbols (name ++ ".kd") 1
   -- code
@@ -115,7 +116,7 @@ def kernel (file : File) (name : String) : Result Kernel := do
   require (descriptor.preloadWords == 0 || 256 < size)
     s!"byte {start + 58}: no code after the 256 bytes that preloading skips"
   -- metadata
-  let all ← file.metadata sections id
+  let all ← all
   checkDescribed symbols all (← section_ sections ".note").offset
   let metadata ← match all.filter (·.symbol == name ++ ".kd") with
     | [found] => .ok found
@@ -134,6 +135,12 @@ def kernel (file : File) (name : String) : Result Kernel := do
     s!"byte {start + 48}: fewer registers allocated than the metadata requires"
   return { name, id, descriptor, descriptorWords := descriptorFile.words, metadata
            address := function.address, offset, words := (← file.slice offset size).words }
+
+/-- The kernel whose link name is `name`. -/
+def kernel (file : File) (name : String) : Result Kernel := do
+  let id ← file.target
+  let container ← file.container
+  file.kernelIn id container (file.metadata container.sections id) name
 
 /-- The link names of all kernels, in the order of the symbol table. -/
 def kernelNames (file : File) : Result (List String) := do

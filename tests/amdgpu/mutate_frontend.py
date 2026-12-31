@@ -25,6 +25,7 @@ PROOFS = [
     "KernelUniqueCases",
     "KernelCases",
     "ContainerCases",
+    "WrongContainerCases",
     "MemoryCases",
     "LoadCases",
     "ModeCases",

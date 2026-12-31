@@ -63,12 +63,23 @@ deriving instance Lean.ToExpr for Metadata
 deriving instance Lean.ToExpr for Kernel
 deriving instance Lean.ToExpr for Stmt
 deriving instance Lean.ToExpr for Loaded
+deriving instance Lean.ToExpr for Section
+deriving instance Lean.ToExpr for Segment
+deriving instance Lean.ToExpr for Symbol
+deriving instance Lean.ToExpr for Container
 
 open Lean Elab Term in
 /-- The value of `file.load` for the file at a path relative to this Lean source. -/
 elab "loaded_program% " path:str : term => do
   match (← readCodeObject path.getString).load with
   | .ok program => return toExpr program
+  | .error message => throwError "{path.getString}: {message}"
+
+open Lean Elab Term in
+/-- The value of `file.container` for the file at a path relative to this Lean source. -/
+elab "loaded_container% " path:str : term => do
+  match (← readCodeObject path.getString).container with
+  | .ok container => return toExpr container
   | .error message => throwError "{path.getString}: {message}"
 
 /-- `result = .ok value`, decided by one comparison. -/

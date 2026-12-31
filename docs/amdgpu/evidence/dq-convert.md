@@ -59,7 +59,7 @@ gfx942 的 LDS 地址寄存器没有逐个跟踪。
 
 ## gfx950 定长对象的正确性证明
 
-`Correct .gfx950 (F32.toBf16 .gfx950) words descriptor` 已对采集对象 `39fec8ed6052` 证明，范围由 [DqConvertCorrect.lean](../../../specs/AMDGPU/AITER/DqConvertCorrect.lean) 的 `Pre` 给出，即一个分片、定长、头维度 104 至 128、`Served` 成立、dQ 各行不重叠、dQ 与累加区及 kernarg 不重叠，并且派发满足 ABI 的 `Legal`。两种固件入口、所有交错均包含在内。
+`Correct .gfx950 (bf16Flushed .gfx950) words descriptor` 已对采集对象 `39fec8ed6052` 证明，范围由 [DqConvertCorrect.lean](../../../specs/AMDGPU/AITER/DqConvertCorrect.lean) 的 `Pre` 给出，即一个分片、定长、头维度 104 至 128、`Served` 成立、dQ 各行不重叠、dQ 与累加区及 kernarg 不重叠，并且派发满足 ABI 的 `Legal`。两种固件入口、所有交错均包含在内。
 
 证书模块为 `AMDGPU.gfx950.AITER.fmha_bwd_hd128_dq_convert_bf16.gfx950_39fec8ed60.Goal`，公理只有 `propext`、`Classical.choice`、`Quot.sound`。
 
@@ -74,7 +74,7 @@ gfx942 的 LDS 地址寄存器没有逐个跟踪。
 
 `WriteErrorsFit` 说明累加区的数在 BF16 可表示范围内时，`ConvertsTo` 成立，因此 gfx950 定长对象满足 `compose_expected` 的转换义务。gfx950 定长的 `storeOffset`、`loadOffset` 不再是未经证明的转写，`Internal/Addresses.lean` 从指令推出相同的地址。变长对象和 gfx942 对象仍依赖手工转写。
 
-描述符把 binary32 设为非规格化数清零，语义中的 `v_cvt_pk_bf16_f32` 则保留非规格化数。硬件在该模式下的行为没有依据也没有实测，非规格化输入的结论因此依赖这一假设。
+证书按描述符的冲零模式解码。`bf16Flushed` 先把非规格化操作数变为同号零再舍入，因此 `ConvertsTo` 的绝对误差项为 `2^-126`。手册没有写明 `v_cvt_pk_bf16_f32` 在该模式下的行为，依据是 gfx950 的实测，见 [flush-mode.md](flush-mode.md)。
 
 ## gfx942 缺少 `s_waitcnt`
 

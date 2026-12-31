@@ -15,8 +15,8 @@ def require (condition : Bool) (message : String) : Except String Unit :=
 def field (word low width : Nat) : Nat := word >>> low % 2 ^ width
 
 /-- Only descriptors are accepted that enable the kernarg pointer as the one user SGPR besides
-preloaded arguments, all three workgroup ids and one work-item id, and a mode that `Decode.codeInMode` covers. The result
-holds that mode. The error names the field. -/
+preloaded arguments, all three workgroup ids and one work-item id, and a mode that
+`Decode.codeInMode` covers. The result holds that mode. The error names the field. -/
 def ofDescriptor (descriptor : List Nat) (kernargAlign ldsBytes : Nat) : Except String Abi :=
   match descriptor with
   | [group, private_, kernarg, 0, _, _, 0, 0, 0, 0, 0, rsrc3, rsrc1, rsrc2, properties, 0] => do

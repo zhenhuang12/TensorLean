@@ -209,7 +209,8 @@ def FormatProductExpected : Prop :=
 /-- A chain of instructions of one form. -/
 def FormatChainExpected : Prop :=
   ∀ target, AlignedMatrix target target.small →
-    ∀ form : MatrixForm, form.format ≠ .f32Flush → ∀ (steps : ℕ → List (Word × Word)) (init : Word) (start : ℚ) (count : ℕ),
+    ∀ form : MatrixForm, form.format ≠ .f32Flush →
+      ∀ (steps : ℕ → List (Word × Word)) (init : Word) (start : ℚ) (count : ℕ),
     let pairs := chainPairs steps count
     let size := Factors.sizeSum target form.format pairs
     let error := Factors.error target form.format pairs.length |start| size
