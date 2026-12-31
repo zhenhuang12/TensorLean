@@ -410,9 +410,9 @@ noncomputable def issuedBy (P : Plan Group waves) (start : Machine Group waves) 
 /-- One symbolic run from launch to the program end proves the whole grid, once its events hold for
 every wave that is not absent and the plan has no other changes of memory. -/
 theorem grid_of_run [Fintype Group] [DecidableEq Group] {start : Machine Group waves} {code : Code}
-    (of : code.Of program) {known : List (SReg × Word)} {pc steps : Nat} {readbacks : List Nat}
-    {last : SymPoint} {events : List Event}
-    (ran : run code [] steps [] { regs := .launch known, pc := pc } readbacks = .ok (last, events))
+    (of : code.Of program) {known : List (SReg × Word)} {pc steps : Nat} {decisions : List Bool}
+    {readbacks : List Nat} {last : SymPoint} {events : List Event}
+    (ran : run code [] steps decisions { regs := .launch known, pc := pc } readbacks = .ok (last, events))
     (finished : last.finished = true) (launch : Launched P start pc known)
     (valid : ∀ g i, Machine.Runs start g i → ∀ event ∈ events,
       event.Holds P access g i (launchEnv P start g i) last.regs.graph)

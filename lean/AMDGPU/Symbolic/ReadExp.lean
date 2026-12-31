@@ -153,4 +153,35 @@ def Graph.termTo (G : Graph) (cut : List Id) (depth : Nat) (id : Id) : Term :=
     | _ => .ref id
   | _, _ => .ref id
 
+/-- Nodes where a tree has to end for `readMath` to compare subterms: the operands of the logarithms and
+the denominators, which occur at several depths, and the mask bits. -/
+def Graph.mathCuts (G : Graph) : List Id :=
+  (List.range G.size).filterMap fun id =>
+    match G.get id with
+    | some ⟨.lanes (.fop2 _ .ldexp), [x, _]⟩ => some x
+    | some ⟨.lanes (.divFixup _), [_, y, _]⟩ => some y
+    | some ⟨.laneBit, _⟩ => some id
+    | _ => none
+
+/-- Whether a term still has a step of a compiled exponential, logarithm or quotient. -/
+def Term.hasSteps : Term → Bool
+  | .ref _ | .app0 _ => false
+  | .app1 op a => step op || a.hasSteps
+  | .app2 op a b => step op || a.hasSteps || b.hasSteps
+  | .app3 op a b c => step op || a.hasSteps || b.hasSteps || c.hasSteps
+  | .app4 op a b c d => step op || a.hasSteps || b.hasSteps || c.hasSteps || d.hasSteps
+where
+  step : Op → Bool
+    | .lanes op => match op with
+      | .approx .. | .fop2 _ .ldexp | .divScale _ | .divScaled _ | .divFmas _ | .divFixup _ => true
+      | _ => false
+    | _ => false
+
+/-- Whether a register write is one function of mathematics, below the choice of the active lanes. -/
+def Term.writesMath (op : MathOp) (term : Term) : Bool :=
+  !term.hasSteps && match term with
+    | .app3 (.lanes .select) _ (.app1 (.lanes (.math _ op')) _) _
+    | .app3 (.lanes .select) _ (.app2 (.lanes (.math _ op')) _ _) _ => op' == op
+    | _ => false
+
 end AMDGPU.Symbolic
