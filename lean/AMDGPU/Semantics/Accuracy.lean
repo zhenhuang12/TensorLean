@@ -5,7 +5,8 @@ import Mathlib.Analysis.SpecialFunctions.Pow.Real
 /-!
 Hypotheses about `device`. The manual documents the approximate operations as accurate to 1 ULP
 with denormals flushed, and gives examples. A theorem that needs more than "some value" from such an
-instruction must assume `Approximate` for its target, and one about a matrix product `FusedDot` or `AlignedDot`.
+instruction must assume `Approximate` for its target, and one about a matrix product `AlignedDot` or
+`AlignedMatrix`.
 Nothing here is proved or an axiom: each is a proposition that a statement takes as a premise.
 -/
 
@@ -82,26 +83,42 @@ structure ApproximateRoot (device : Device) : Prop where
     device.reciprocalSquareRoot 0 = 0x7f800000 ∧
     device.reciprocalSquareRoot 0x40800000 = 0x3f000000 ∧ device.reciprocalSquareRoot 0x7f800000 = 0
 
-/-- The accumulated value of a matrix product when the products are fused into the sum one after the
-other. The manual does not give the order, so `order` is a parameter of the hypothesis. -/
-def fusedDot (order : List (Half × Half) → List (Half × Half)) (pairs : List (Half × Half))
-    (addend : Word) : Word :=
-  (order pairs).foldl (fun sum pair =>
-    F32.addValue (F32.exactMul (F32.decode (F32.ofBf16 pair.1)) (F32.decode (F32.ofBf16 pair.2)))
-      (F32.decode sum)) addend
-
-/-- Matrix products of `device` are sequential fused multiply-adds in some order that depends on the
-number of products only. This does not specify the bits of a NaN. gfx942 does not satisfy it: see
-`AlignedDot`. -/
-def FusedDot (device : Device) : Prop :=
-  ∃ order : (count : Nat) → List (Fin count), (∀ count, (order count).Perm (List.finRange count)) ∧
-    ∀ (pairs : List (Half × Half)) (addend : Word),
-      F32.decode (device.dot pairs addend) =
-        F32.decode (fusedDot (fun pairs => (order pairs.length).map pairs.get) pairs addend)
-
 /-! ### Accumulation in aligned groups
 
-What gfx942 does, found by measurement. The manual does not describe it. -/
+What gfx942 and gfx950 do, found by measurement. The manual does not describe it. No order of fused
+multiply-adds gives these results: with 1 and 3 * 2 ^ -25 as the only products that are not zero, every
+order gives 1 + 2 ^ -23 and both devices give 1. -/
+
+/-- How the products of a group are split into partial sums. Each has its own last place. -/
+inductive Grouping
+  /-- One sum of 8 products, for the 16-bit formats. -/
+  | whole
+  /-- Even and odd `k` of 16 products, for the 8-bit formats of gfx942. -/
+  | parity
+  /-- The first and the last 8 of 16 products, for the 8-bit formats of gfx950. -/
+  | halves
+  deriving DecidableEq, Repr
+
+namespace Grouping
+
+def size : Grouping → Nat
+  | .whole => 8
+  | .parity | .halves => 16
+
+/-- How many places below its largest exponent a partial sum keeps. -/
+def places : Grouping → ℤ
+  | .whole | .parity => 24
+  | .halves => 13
+
+def split {α : Type} (grouping : Grouping) (products : List α) : List (List α) :=
+  match grouping with
+  | .whole => [products]
+  | .parity =>
+    let half (parity : Nat) := (products.zipIdx.filter (·.2 % 2 = parity)).map Prod.fst
+    [half 0, half 1]
+  | .halves => [products.take 8, products.drop 8]
+
+end Grouping
 
 /-- What a code of a small format stands for. -/
 def codeValue (F : FloatFormat) (code : Nat) : Value :=
@@ -139,81 +156,87 @@ def truncateTo (grid : ℤ) (value : ℚ) : ℚ :=
 /-- The next multiple of `2 ^ grid` below. -/
 def floorTo (grid : ℤ) (value : ℚ) : ℚ := (⌊value / (2 : ℚ) ^ grid⌋ : ℚ) * (2 : ℚ) ^ grid
 
-/-- The sum of finite products without the bits more than 24 places below the largest exponent, and the
-exponent of its last place. Nothing if every product is zero. -/
-def partialSum (products : List (ℚ × ℤ)) : Option (ℚ × ℤ) :=
+/-- The sum of finite products without the bits more than `places` below the largest exponent, and that
+exponent. Nothing if every product is zero. -/
+def partialSum (places : ℤ) (products : List (ℚ × ℤ)) : Option (ℚ × ℤ) :=
   ((products.filter (·.1 ≠ 0)).map Prod.snd).max?.map fun largest =>
-    ((products.map fun product => truncateTo (largest - 24) product.1).sum, largest - 24)
+    ((products.map fun product => truncateTo (largest - places) product.1).sum, largest)
 
 /-- The sum before rounding of some partial sums and an addend. A large addend drops low bits of the
-products. With `drops`, an addend two or more places below the last one is dropped itself. -/
-def alignedSum (drops : Bool) (parts : List (List (ℚ × ℤ))) (addend : ℚ) : ℚ :=
-  let sums := parts.filterMap partialSum
+products. For the 8-bit formats an addend two or more places below the last one is dropped itself. -/
+def alignedSum (grouping : Grouping) (products : List (ℚ × ℤ)) (addend : ℚ) : ℚ :=
+  let sums := (grouping.split products).filterMap (partialSum grouping.places)
   match (sums.map Prod.snd).max? with
   | none => addend
-  | some grid =>
+  | some largest =>
+    let grid := largest - 24
     let sum := (sums.map fun part => floorTo grid part.1).sum
     if addend = 0 then sum
     else
       let leading := Int.log 2 |addend|
       let coarse := max grid (leading - 31)
-      floorTo coarse sum + if drops ∧ leading + 2 ≤ coarse then 0 else floorTo coarse addend
+      floorTo coarse sum + if grouping ≠ .whole ∧ leading + 2 ≤ coarse then 0 else floorTo coarse addend
 
-/-- One group of products added to `addend` with one rounding. An exact zero is positive. With `split`,
-the products of even and odd `k` form two partial sums. -/
-def alignedGroup (split : Bool) (addend : Word) (products : List (Value × ℤ)) : Word :=
+/-- One group of products added to `addend` with one rounding. An exact zero is positive. -/
+def alignedGroup (grouping : Grouping) (addend : Word) (products : List (Value × ℤ)) : Word :=
   let finite? : Value → Option ℚ
     | .finite negative magnitude => some (F32.signed negative magnitude)
     | _ => none
   match products.mapM fun product => (finite? product.1).map (·, product.2),
     finite? (F32.decode addend) with
-  | some terms, some start =>
-    let half (parity : Nat) := (terms.zipIdx.filter (·.2 % 2 = parity)).map Prod.fst
-    F32.ofExact (alignedSum split (if split then [half 0, half 1] else [terms]) start) false
+  | some terms, some start => F32.ofExact (alignedSum grouping terms start) false
   | _, _ =>
     ((products.map Prod.fst).filter fun value => (finite? value).isNone).foldl
       (fun sum value => F32.addValue value (F32.decode sum)) addend
 
-/-- Groups of `size` products in ascending order. -/
-def alignedGroups (size : Nat) (split : Bool) (products : List (Value × ℤ)) (addend : Word) : Word :=
+/-- One group after the other in ascending order. -/
+def alignedGroups (grouping : Grouping) (products : List (Value × ℤ)) (addend : Word) : Word :=
+  let size := grouping.size
   ((List.range ((products.length + size - 1) / size)).map fun group =>
-    (products.drop (size * group)).take size).foldl (alignedGroup split) addend
+    (products.drop (size * group)).take size).foldl (alignedGroup grouping) addend
 
 /-- BF16 products take groups of 8. -/
 def alignedDot (pairs : List (Half × Half)) (addend : Word) : Word :=
-  alignedGroups 8 false (pairs.map fun pair => codeProduct .bf16 .bf16 pair.1.toNat pair.2.toNat) addend
+  alignedGroups .whole (pairs.map fun pair => codeProduct .bf16 .bf16 pair.1.toNat pair.2.toNat) addend
 
 /-- BF16 products of `device` follow `alignedDot`, up to the bits of a NaN. -/
 def AlignedDot (device : Device) : Prop :=
   ∀ (pairs : List (Half × Half)) (addend : Word), pairs.length ∈ [8, 16] →
     F32.decode (device.dot pairs addend) = F32.decode (alignedDot pairs addend)
 
-/-- The other formats. 16-bit formats take groups of 8 as well, 8-bit formats groups of 16 with two partial
-sums. Binary32 products are fused into the sum one after the other. `small` gives the encodings of the
-8-bit formats, which `Target.fp8` and `Target.bf8` name for each target. -/
-def matrixDot (small : Fp8Kind → FloatFormat) (format : MatrixFormat) (pairs : List (Word × Word))
+/-- The partial sums of the 8-bit formats differ between the targets. -/
+def smallGrouping : Target → Grouping
+  | .gfx942 => .parity
+  | .gfx950 => .halves
+
+/-- The other formats. FP16 takes groups of 8 as well, the 8-bit formats take groups of 16. Binary32
+products are fused into the sum one after the other. `small` gives the encodings of the 8-bit formats, which
+`Target.fp8` and `Target.bf8` name for each target. -/
+def matrixDot (target : Target) (small : Fp8Kind → FloatFormat) (format : MatrixFormat) (pairs : List (Word × Word))
     (addend : Word) : Word :=
   let products (F G : FloatFormat) := pairs.map fun pair => codeProduct F G pair.1.toNat pair.2.toNat
   match format with
   | .f32 => pairs.foldl (fun sum pair => F32.addValue
       (F32.exactMul (F32.decode pair.1) (F32.decode pair.2)) (F32.decode sum)) addend
-  | .f16 => alignedGroups 8 false (products .fp16 .fp16) addend
-  | .bf16 => alignedGroups 8 false (products .bf16 .bf16) addend
-  | .fp8 a b => alignedGroups 16 true (products (small a) (small b)) addend
+  | .f16 => alignedGroups .whole (products .fp16 .fp16) addend
+  | .bf16 => alignedGroups .whole (products .bf16 .bf16) addend
+  | .fp8 a b => alignedGroups (smallGrouping target) (products (small a) (small b)) addend
 
-/-- Matrix products of `device` follow `matrixDot`, up to the bits of a NaN. -/
-def AlignedMatrix (small : Fp8Kind → FloatFormat) (device : Device) : Prop :=
+/-- Matrix products of `target` follow `matrixDot`, up to the bits of a NaN. -/
+def AlignedMatrix (target : Target) (small : Fp8Kind → FloatFormat) : Prop :=
   ∀ (form : MatrixForm) (pairs : List (Word × Word)) (addend : Word), pairs.length = form.depth →
-    F32.decode (device.matrix form.format pairs addend) =
-      F32.decode (matrixDot small form.format pairs addend)
+    F32.decode ((device target).matrix form.format pairs addend) =
+      F32.decode (matrixDot target small form.format pairs addend)
 
-/-- `DS_READ_B64_TR_B16` transposes the 4x4 blocks formed by the four items of lanes that are `stride`
-apart. The manual names no stride. -/
-def BlockTranspose (device : Device) (stride : Nat) : Prop :=
-  ∀ (lane : Fin 64) (item : Fin 4),
-    let row := lane.val / stride % 4
-    device.transpose16 lane item =
-      (Fin.ofNat 64 (lane.val - row * stride + item.val * stride), Fin.ofNat 4 row)
+/-- The lane and item from which `DS_READ_B64_TR_B16` fills an item of a lane, measured on gfx950. In
+each block of 16 lanes the four items of lanes 0 to 15 are the columns of a 16x4 matrix that is written
+back in the other order. -/
+def transposedItem (lane : Fin 64) (item : Fin 4) : Fin 64 × Fin 4 :=
+  (Fin.ofNat 64 (lane.val / 16 * 16 + lane.val % 16 / 4 + 4 * item.val), Fin.ofNat 4 lane.val)
+
+/-- The manual only says that the data is transposed. -/
+def BlockTranspose (device : Device) : Prop :=
+  ∀ (lane : Fin 64) (item : Fin 4), device.transpose16 lane item = transposedItem lane item
 
 /-- How `Approximate` enters a statement: what `V_RCP_F32` leaves in an active lane. Every use of
 `Instr.approx` has the same form. -/
