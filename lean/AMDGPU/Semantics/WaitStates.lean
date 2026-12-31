@@ -16,7 +16,7 @@ def isMfma : Instr → Bool
 /-- Vector ALU instructions, which include lane moves and matrix products. -/
 def isValu : Instr → Bool
   | .readfirstlane .. | .readlane .. | .writelane .. | .vop1 .. | .vop2 .. | .vop3 .. | .fop2 ..
-  | .fop3 .. | .vcmpGtI32 .. | .vcmp .. | .vcndmask .. | .movDpp .. | .addDpp .. | .pk2 ..
+  | .fop1 .. | .fclamp2 .. | .fclamp3 .. | .fop3 .. | .vcmpGtI32 .. | .vcmp .. | .vcndmask .. | .movDpp .. | .addDpp .. | .pk2 ..
   | .pkFma .. | .pkSel2 .. | .pkSelFma .. | .pkMov .. | .approx .. | .divScale .. | .divFmas ..
   | .divFixup .. | .madU64 .. | .madI64 .. | .mbcnt .. | .addCarry .. | .shift64 ..
   | .permlane32Swap .. | .mfma .. => true

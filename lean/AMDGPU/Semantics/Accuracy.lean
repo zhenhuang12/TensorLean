@@ -57,6 +57,29 @@ structure Approximate (device : Device) : Prop where
   rcp_examples : device.recip 0xff800000 = 0x80000000 ∧ device.recip 0x80000000 = 0xff800000 ∧
     device.recip 0 = 0x7f800000 ∧ device.recip 0x7f800000 = 0
 
+/-- What the manual says about `V_SQRT_F32` and `V_RSQ_F32`. -/
+structure ApproximateRoot (device : Device) : Prop where
+  sqrt_normal : ∀ bits value, NormalValue bits value → 0 < value →
+    WithinUlp (Real.sqrt ((value : ℚ) : ℝ)) (device.squareRoot bits)
+  rsq_normal : ∀ bits value, NormalValue bits value → 0 < value →
+    WithinUlp (1 / Real.sqrt ((value : ℚ) : ℝ)) (device.reciprocalSquareRoot bits)
+  sqrt_denormal : ∀ bits, F32.isDenormal bits →
+    device.squareRoot bits = device.squareRoot (flushed bits)
+  rsq_denormal : ∀ bits, F32.isDenormal bits →
+    device.reciprocalSquareRoot bits = device.reciprocalSquareRoot (flushed bits)
+  negative : ∀ bits value, NormalValue bits value → value < 0 →
+    F32.isNaN (device.squareRoot bits) ∧ F32.isNaN (device.reciprocalSquareRoot bits)
+  nan : ∀ bits, F32.isNaN bits →
+    F32.isNaN (device.squareRoot bits) ∧ F32.isNaN (device.reciprocalSquareRoot bits)
+  /-- The examples listed with the instructions. -/
+  sqrt_examples : F32.isNaN (device.squareRoot 0xff800000) ∧
+    device.squareRoot 0x80000000 = 0x80000000 ∧ device.squareRoot 0 = 0 ∧
+    device.squareRoot 0x40800000 = 0x40000000 ∧ device.squareRoot 0x7f800000 = 0x7f800000
+  rsq_examples : F32.isNaN (device.reciprocalSquareRoot 0xff800000) ∧
+    device.reciprocalSquareRoot 0x80000000 = 0xff800000 ∧
+    device.reciprocalSquareRoot 0 = 0x7f800000 ∧
+    device.reciprocalSquareRoot 0x40800000 = 0x3f000000 ∧ device.reciprocalSquareRoot 0x7f800000 = 0
+
 /-- The accumulated value of a matrix product when the products are fused into the sum one after the
 other. The manual does not give the order, so `order` is a parameter of the hypothesis. -/
 def fusedDot (order : List (Half × Half) → List (Half × Half)) (pairs : List (Half × Half))

@@ -302,3 +302,30 @@ scratch_load_dwordx3 v[2:4], off, off offset:16
 scratch_load_dwordx4 v[2:5], off, off
 scratch_store_dwordx3 off, v[2:4], off
 scratch_store_dwordx4 off, v[2:5], off offset:8
+v_cvt_f32_i32 v1, v2
+v_cvt_f32_i32 v1, -7
+v_cvt_f32_u32 v1, s2
+v_cvt_f32_u32_e64 v1, v2
+v_cvt_u32_f32 v1, v2
+v_cvt_u32_f32_e64 v1, -v2
+v_cvt_i32_f32 v1, v2
+v_cvt_i32_f32_e64 v1, -s2
+v_cvt_f16_f32 v1, v2
+v_cvt_f16_f32_e64 v1, -v2
+v_cvt_f32_f16 v1, v2
+v_floor_f32 v1, v2
+v_floor_f32_e64 v1, -v2
+v_ceil_f32 v1, v2
+v_trunc_f32 v1, 0x40490fdb
+v_rndne_f32 v1, v2
+v_rndne_f32_e64 v1, -v2
+v_sqrt_f32 v1, v2
+v_sqrt_f32_e64 v1, s2
+v_rsq_f32 v1, v2
+v_rsq_f32_e64 v1, v2
+v_add_f32_e64 v1, v2, v3 clamp
+v_mul_f32_e64 v1, -v2, s3 clamp
+v_max_f32_e64 v1, v2, 0 clamp
+v_min_f32_e64 v1, v2, 1.0 clamp
+v_fma_f32 v1, v2, -v3, v4 clamp
+v_max3_f32 v1, v2, v3, v4 clamp

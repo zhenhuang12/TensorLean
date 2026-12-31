@@ -52,6 +52,8 @@ class Case:
     outputs: int = 1
     inputs: str = "bits"
     is_float: bool = False
+    # Whether the results are binary16 codes, whose NaNs may differ too.
+    is_half: bool = False
     only: str | None = None
     # Whether the manual leaves the result open for these inputs of a lane.
     unclear: Callable | None = None
@@ -224,6 +226,18 @@ RCP = documented_accuracy(
     {0xFF800000: 0x80000000, 0x80000000: 0xFF800000, 0: 0x7F800000, 0x7F800000: 0},
 )
 
+# The square root of a double is exact enough here: its error is below 2^-28 ULP of binary32.
+SQRT = documented_accuracy(
+    lambda value: Fraction(math.sqrt(value)) if value > 0 else None,
+    {0xFF800000: 0xFFC00000, 0x80000000: 0x80000000, 0: 0, 0x40800000: 0x40000000,
+     0x7F800000: 0x7F800000},
+)  # fmt: skip
+RSQ = documented_accuracy(
+    lambda value: 1 / Fraction(math.sqrt(value)) if value > 0 else None,
+    {0xFF800000: 0xFFC00000, 0x80000000: 0xFF800000, 0: 0x7F800000, 0x40800000: 0x3F000000,
+     0x7F800000: 0},
+)  # fmt: skip
+
 
 def sequential(order):
     def total(products, addend):
@@ -394,6 +408,34 @@ def vector_cases():
                    "v_mov_b32 v49, s41; v_cndmask_b32 v50, v42, v43, s[40:41]", outputs=3)  # fmt: skip
 
 
+def convert_cases():
+    names = [
+        "v_cvt_f32_i32", "v_cvt_f32_u32", "v_cvt_u32_f32", "v_cvt_i32_f32", "v_floor_f32", "v_ceil_f32",
+        "v_trunc_f32", "v_rndne_f32",
+    ]  # fmt: skip
+    for name in names:
+        yield Case(name, f"{name} v48, v40; {name} v49, v41; {name} v50, v42", outputs=3,
+                   inputs="convert", is_float=True)  # fmt: skip
+    yield Case("v_cvt_f16_f32", "v_cvt_f16_f32 v48, v40; v_cvt_f16_f32 v49, v41; v_cvt_f16_f32 v50, v43",
+               outputs=3, inputs="half", is_half=True)  # fmt: skip
+    yield Case("v_cvt_f32_f16", "v_cvt_f32_f16 v48, v42; v_cvt_f32_f16 v49, v41", outputs=2, inputs="half",
+               is_float=True)  # fmt: skip
+    yield Case("v_convert_neg", "v_cvt_u32_f32_e64 v48, -v40; v_cvt_i32_f32_e64 v49, -v41; "
+               "v_floor_f32_e64 v50, -v40; v_rndne_f32_e64 v51, -v42", outputs=4, inputs="convert",
+               is_float=True)  # fmt: skip
+    yield Case(
+        "v_cvt_f16_f32_neg", "v_cvt_f16_f32_e64 v48, -v40", inputs="half", is_half=True
+    )
+    for name in ["v_add_f32_e64", "v_mul_f32_e64", "v_max_f32_e64", "v_min_f32_e64"]:
+        yield Case(f"{name}_clamp", f"{name} v48, v40, v41 clamp; {name} v49, v42, v43 clamp",
+                   outputs=2, inputs="clamp")  # fmt: skip
+    yield Case("v_fma_f32_clamp", "v_fma_f32 v48, v40, v41, v42 clamp", inputs="clamp")
+    yield Case(
+        "v_max3_f32_clamp", "v_max3_f32 v48, v40, v41, v42 clamp", inputs="clamp"
+    )
+    yield Case("v_min_f32_denormal", "v_min_f32 v48, v40, v41", is_float=True)
+
+
 def integer_cases():
     """Integer opcodes that the captured kernels do not use."""
     for name in ["v_not_b32", "v_ffbh_u32", "v_ffbh_i32"]:
@@ -514,6 +556,8 @@ def open_cases():
     yield Case("v_exp_f32_bits", "v_exp_f32 v48, v40", measure=EXP)
     yield Case("v_log_f32", "v_log_f32 v48, v40", measure=LOG)
     yield Case("v_rcp_f32", "v_rcp_f32 v48, v40", measure=RCP)
+    yield Case("v_sqrt_f32", "v_sqrt_f32 v48, v40", measure=SQRT)
+    yield Case("v_rsq_f32", "v_rsq_f32 v48, v40", measure=RSQ)
     scale = "v_div_scale_f32 v48, s[40:41], v40, v41, v42; s_nop 1; v_mov_b32 v49, s40; v_mov_b32 v50, s41"
     # The mask holds one bit for each lane, so it is only compared where no lane is unclear.
     yield Case("v_div_scale_f32_denominator", scale, inputs="divide", is_float=True, outputs=1,
@@ -866,6 +910,7 @@ def cases(target):
     groups = [
         nan_cases,
         vector_cases,
+        convert_cases,
         integer_cases,
         open_cases,
         lane_cases,
@@ -937,6 +982,21 @@ def lane_inputs(kind, wave, lane, rng):
                 words[0] = words[2]
     if kind == "nan":
         words = [nan_word(rng) for _ in words]
+    if kind in ("convert", "half", "clamp"):
+        low, high = {"convert": (100, 162), "half": (100, 145), "clamp": (118, 130)}[
+            kind
+        ]
+        words = [
+            rng.choice(SPECIAL) if rng.random() < 0.2
+            else rng.getrandbits(1) << 31 | rng.randint(low, high) << 23 | rng.getrandbits(23)
+            for _ in words
+        ]  # fmt: skip
+        # Ties of the rounding to integers and to binary16, and every kind of binary16 code.
+        words[2] = (
+            rng.getrandbits(16) if kind == "half" else bits_of(rng.randint(-99, 99) / 2)
+        )
+        if kind == "half":
+            words[3] = words[3] & 0xFFFFE000 | 0x1000
     if kind == "normal":
         words = [bits_of(rng.uniform(-2, 2) * 2.0 ** rng.randint(-8, 8)) for _ in words]
     if kind == "exponent":
@@ -1194,7 +1254,12 @@ def compare(case, device, model):
         zip(inputs, device, model, strict=True)
     ):
         same = all(
-            a == b or (case.is_float and is_nan(a) and is_nan(b))
+            a == b
+            or (case.is_float and is_nan(a) and is_nan(b))
+            or (
+                case.is_half
+                and all(0x7C00 < x & 0x7FFF and x < 1 << 16 for x in (a, b))
+            )
             for a, b in zip(seen, wanted, strict=True)
         )
         if case.unclear and case.unclear(lane):

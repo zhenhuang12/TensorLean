@@ -1,4 +1,5 @@
 import AMDGPU.Semantics.Arith
+import AMDGPU.Semantics.FloatConvert
 import AMDGPU.Semantics.Instr
 import AMDGPU.Semantics.Ops
 import Batteries.Data.BitVec.Lemmas
@@ -191,6 +192,19 @@ def FOp3.eval (target : Target) : FOp3 → Word → Word → Word → Word
   | .fma => F32.fma target
   | .max3 => F32.max3 target
 
+def FOp1.eval (target : Target) : FOp1 → Word → Word
+  | .floor => F32.toIntegral target .floor Int.floor
+  | .ceil => F32.toIntegral target .ceil Int.ceil
+  | .trunc => F32.toIntegral target .trunc fun value => if value < 0 then ⌈value⌉ else ⌊value⌋
+  | .rndne => F32.toIntegral target .rndne F32.nearestEven
+  | .cvtF32I32 => fun a => F32.ofInt a.toInt
+  | .cvtF32U32 => fun a => F32.ofInt a.toNat
+  | .cvtI32F32 => F32.toInteger (-2 ^ 31) (2 ^ 31 - 1)
+  | .cvtU32F32 => F32.toInteger 0 (2 ^ 32 - 1)
+  -- Up to GFX9, operations with 16-bit results clear the upper half (LLVM, `zeroesHigh16BitsOfDest`).
+  | .cvtF16F32 => fun a => (0 : Half) ++ F16.ofF32 target a
+  | .cvtF32F16 => F16.toF32 target
+
 def VCmp.eval : VCmp → Word → Word → Bool
   | .eqF32, a, b => F32.equal a b
   | .gtF32, a, b => F32.less b a
@@ -209,6 +223,8 @@ def ApproxOp.eval (target : Target) : ApproxOp → Word → Word
   | .exp => (device target).exp2
   | .log => (device target).log2
   | .rcp => (device target).recip
+  | .sqrt => (device target).squareRoot
+  | .rsq => (device target).reciprocalSquareRoot
 
 def PkOp2.eval (target : Target) : PkOp2 → Word → Word → Word
   | .add => F32.add target
@@ -510,6 +526,14 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
   | .writelane dst src lane =>
     .regs [.v dst (Vector.ofFn fun l => l == Fin.ofNat 64 (r.ssrc lane).toNat)
       (Vector.replicate 64 (r.ssrc src))] next
+  | .fop1 target op dst a =>
+    .regs [vector dst fun lane => op.eval target (r.fsrc target lane a)] next
+  | .fclamp2 target op dst a b =>
+    .regs [vector dst fun lane =>
+      F32.clamp (op.eval target (r.fsrc target lane a) (r.fsrc target lane b))] next
+  | .fclamp3 target op dst a b c =>
+    .regs [vector dst fun lane => F32.clamp
+      (op.eval target (r.fsrc target lane a) (r.fsrc target lane b) (r.fsrc target lane c))] next
   | .fop2 target op dst a b =>
     .regs [vector dst fun lane => op.eval target (r.fsrc target lane a) (r.fsrc target lane b)] next
   | .fop3 target op dst a b c =>

@@ -87,6 +87,11 @@ inductive VOp3
 inductive FOp2 | add | mul | max | min | ldexp
   deriving DecidableEq, Repr
 
+/-- One-operand operations with an exact definition. Integer and binary16 operands have no `NEG`. -/
+inductive FOp1
+  | floor | ceil | trunc | rndne | cvtF32I32 | cvtF32U32 | cvtI32F32 | cvtU32F32 | cvtF16F32 | cvtF32F16
+  deriving DecidableEq, Repr
+
 inductive FOp3 | fma | max3
   deriving DecidableEq, Repr
 
@@ -101,7 +106,7 @@ inductive VCmp
   deriving DecidableEq, Repr
 
 /-- Approximate operations ("trans" operations in table 12). -/
-inductive ApproxOp | exp | log | rcp
+inductive ApproxOp | exp | log | rcp | sqrt | rsq
   deriving DecidableEq, Repr
 
 inductive PkOp2 | add | mul
@@ -187,6 +192,10 @@ inductive Instr where
   | writelane (dst : VReg) (src lane : SSrc)
   | fop2 (target : Target) (op : FOp2) (dst : VReg) (a b : FSrc)
   | fop3 (target : Target) (op : FOp3) (dst : VReg) (a b c : FSrc)
+  | fop1 (target : Target) (op : FOp1) (dst : VReg) (a : FSrc)
+  /-- Results clamped to [0, 1]. -/
+  | fclamp2 (target : Target) (op : FOp2) (dst : VReg) (a b : FSrc)
+  | fclamp3 (target : Target) (op : FOp3) (dst : VReg) (a b c : FSrc)
   /-- `V_ADD_F32` with the first operand fetched from another lane. -/
   | addDpp (target : Target) (dst a b : VReg) (select : Dpp)
   | vcmp (op : VCmp) (dst : SReg) (a b : VSrc)
@@ -294,6 +303,7 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg
 /-- Vector registers an instruction writes. -/
 @[simp] def vwrites : Instr → List VReg
   | .vop1 _ dst _ | .vop2 _ dst _ _ | .vop3 _ dst _ _ _ | .vcndmask dst _ _ _ | .movDpp dst _ _
+  | .fop1 _ _ dst _ | .fclamp2 _ _ dst _ _ | .fclamp3 _ _ dst _ _ _
   | .writelane dst _ _ | .fop2 _ _ dst _ _ | .fop3 _ _ dst _ _ _ | .addDpp _ dst _ _ _
   | .approx _ _ dst _ | .divScale _ dst _ _ _ _ | .divFmas _ dst _ _ _ | .divFixup _ dst _ _ _
   | .dsRead32 dst _ _ | .dsBpermute dst _ _ _ | .mbcnt _ dst _ _ | .addCarry _ dst _ _ _ _
@@ -318,8 +328,9 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg
   | .shift64 _ _ amount value => srcRegs amount ++ srcRegs64 value
   | .vop3 _ _ a b c | .divScale _ _ _ a b c | .divFmas _ _ a b c | .divFixup _ _ a b c =>
     srcRegs a ++ srcRegs b ++ srcRegs c
-  | .fop2 _ _ _ a b => srcRegs a.source ++ srcRegs b.source
-  | .fop3 _ _ _ a b c => srcRegs a.source ++ srcRegs b.source ++ srcRegs c.source
+  | .fop1 _ _ _ a => srcRegs a.source
+  | .fop2 _ _ _ a b | .fclamp2 _ _ _ a b => srcRegs a.source ++ srcRegs b.source
+  | .fop3 _ _ _ a b c | .fclamp3 _ _ _ a b c => srcRegs a.source ++ srcRegs b.source ++ srcRegs c.source
   | .movDpp _ src _ => [src]
   | .addDpp _ _ a b _ | .permlane32Swap a b => [a, b]
   | .madU64 _ _ a b c | .madI64 _ _ a b c => c :: (c + 1) :: (srcRegs a ++ srcRegs b)
@@ -371,8 +382,9 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg
   | .shift64 _ _ amount value => scalarRegs amount ++ scalarRegs64 value
   | .vop3 _ _ a b c | .divScale _ _ _ a b c | .divFmas _ _ a b c | .divFixup _ _ a b c =>
     scalarRegs a ++ scalarRegs b ++ scalarRegs c
-  | .fop2 _ _ _ a b => scalarRegs a.source ++ scalarRegs b.source
-  | .fop3 _ _ _ a b c => scalarRegs a.source ++ scalarRegs b.source ++ scalarRegs c.source
+  | .fop1 _ _ _ a => scalarRegs a.source
+  | .fop2 _ _ _ a b | .fclamp2 _ _ _ a b => scalarRegs a.source ++ scalarRegs b.source
+  | .fop3 _ _ _ a b c | .fclamp3 _ _ _ a b c => scalarRegs a.source ++ scalarRegs b.source ++ scalarRegs c.source
   | .pkSel2 _ _ _ a b => pkScalarRegs a ++ pkScalarRegs b
   | .pkSelFma _ _ a b c => pkScalarRegs a ++ pkScalarRegs b ++ pkScalarRegs c
   | .bufferLoad _ _ _ resource _ | .bufferStore _ _ resource _

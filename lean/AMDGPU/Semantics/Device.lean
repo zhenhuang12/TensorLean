@@ -14,18 +14,25 @@ abbrev Half := BitVec 16
 /-- The operations whose NaN results `Device.nan` chooses. -/
 inductive FloatOp
   | add | mul | fma | negate | max | min | max3 | ldexp | divScale | divFmas (scale : Bool) | divFixup
-  | dsAdd
+  | floor | ceil | trunc | rndne | cvtF32F16 | dsAdd
   deriving DecidableEq, Repr
+
+/-- Whether a binary16 code is a NaN. -/
+def Half.isNaN16 (bits : Half) : Bool := decide (0x7c00 < (bits &&& 0x7fff).toNat)
 
 structure Device where
   /-- The NaN that an operation returns for its operands, where its result is a NaN. -/
   nan : FloatOp → List Word → {bits : Word // F32.decode bits = .nan}
   /-- The BF16 code that `V_CVT_PK_BF16_F32` returns for a NaN. -/
   nanBf16 : Word → {bits : Half // F32.decode (bits ++ (0 : Half)) = .nan}
-  /-- `V_EXP_F32`, `V_LOG_F32` and `V_RCP_F32`, documented as 1 ULP with denormals flushed. -/
+  /-- The binary16 code that `V_CVT_F16_F32` returns for a NaN. -/
+  nanF16 : Word → {bits : Half // Half.isNaN16 bits}
+  /-- `V_EXP_F32`, `V_LOG_F32`, `V_RCP_F32`, `V_SQRT_F32` and `V_RSQ_F32`, documented as 1 ULP with denormals flushed. -/
   exp2 : Word → Word
   log2 : Word → Word
   recip : Word → Word
+  squareRoot : Word → Word
+  reciprocalSquareRoot : Word → Word
   /-- `V_DIV_SCALE_F32` of a value, denominator and numerator where the pseudocode is unclear or a
   device does something else. -/
   divScale : Word → Word → Word → Word × Bool
@@ -58,7 +65,8 @@ instance : Inhabited Device where
   default :=
     { nan := fun _ _ => ⟨F32.canonicalNaN, by simp [F32.decode, F32.canonicalNaN]⟩
       nanBf16 := fun _ => ⟨0x7fc0, by simp [F32.decode]⟩
-      exp2 := id, log2 := id, recip := id, divScale := fun value _ _ => (value, false)
+      nanF16 := fun _ => ⟨0x7e00, by decide⟩
+      exp2 := id, log2 := id, recip := id, squareRoot := id, reciprocalSquareRoot := id, divScale := fun value _ _ => (value, false)
       divFmas := fun _ value _ _ => value, divUnderflow := fun _ => 0
       divFixupNaN := fun value _ _ => value
       dot := fun _ addend => addend, transpose16 := fun lane item => (lane, item)

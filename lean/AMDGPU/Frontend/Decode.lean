@@ -232,6 +232,29 @@ def vop2Carry? : Nat → Option (Bool × Bool)
   | 29 => some (true, true)
   | _ => none
 
+/-- One-operand float operations, which VOP3 encodes 320 higher, and whether they allow `NEG`. -/
+def vop1Float? : Nat → Option (FOp1 × Bool)
+  | 5 => some (.cvtF32I32, false)
+  | 6 => some (.cvtF32U32, false)
+  | 7 => some (.cvtU32F32, true)
+  | 8 => some (.cvtI32F32, true)
+  | 10 => some (.cvtF16F32, true)
+  | 11 => some (.cvtF32F16, false)
+  | 28 => some (.trunc, true)
+  | 29 => some (.ceil, true)
+  | 30 => some (.rndne, true)
+  | 31 => some (.floor, true)
+  | _ => none
+
+/-- Approximate operations. VOP3 encodes them 320 higher. -/
+def vop1Approx? : Nat → Option ApproxOp
+  | 32 => some .exp
+  | 33 => some .log
+  | 34 => some .rcp
+  | 36 => some .rsq
+  | 39 => some .sqrt
+  | _ => none
+
 def vop1 (target : Target) (word : Nat) (extra : Option Nat) : Result Instr :=
   let dst := field word 17 8
   let src := field word 0 9
@@ -240,15 +263,16 @@ def vop1 (target : Target) (word : Nat) (extra : Option Nat) : Result Instr :=
     let (register, select) ← dppWord control
     return .movDpp dst register select
   | 2, _, _ => return .readfirstlane (← sdst dst) (← vgprOnly src)
-  | 32, _, _ => return .approx target .exp dst (← vsrc src extra)
-  | 33, _, _ => return .approx target .log dst (← vsrc src extra)
-  | 34, _, _ => return .approx target .rcp dst (← vsrc src extra)
   | 90, _, _ => do
     requireGfx950 target "v_permlane32_swap_b32"
     return .permlane32Swap (← vgprOnly src) dst
-  | op, _, _ => match vop1Int? op with
-    | some operation => return .vop1 operation dst (← vsrc src extra)
-    | none => .error s!"VOP1 opcode {op}"
+  | op, _, _ => do
+    if let some operation := vop1Int? op then return .vop1 operation dst (← vsrc src extra)
+    if let some operation := vop1Approx? op then
+      return .approx target operation dst (← vsrc src extra)
+    if let some (operation, _) := vop1Float? op then
+      return .fop1 target operation dst ⟨← vsrc src extra, false⟩
+    .error s!"VOP1 opcode {op}"
 
 /-- The vector comparisons, whose opcodes VOPC and VOP3 share. -/
 def compare (op : Nat) (dst : SReg) (a b : VSrc) : Result Instr :=
@@ -322,18 +346,21 @@ def vop3 (target : Target) (word high : Nat) : Result Instr := do
   let int3 (op : VOp3) : Result Instr := do
     plain
     return .vop3 op dst (← vsrc sourceA none) (← vsrc sourceB none) (← vsrc sourceC none)
-  /- Float operations may negate operands. Absolute values, clamp and scaling are rejected. -/
+  /- Float operations may negate operands. Absolute values and scaling are rejected. -/
   let operand (code index : Nat) : Result FSrc :=
     return ⟨← vsrc code none, field negated index 1 == 1⟩
-  let float := require (field word 8 8 == 0 && field high 27 2 == 0) "VOP3 modifiers"
+  let float := require (field word 8 7 == 0 && field high 27 2 == 0) "VOP3 modifiers"
+  let clamped := field word 15 1 == 1
   let float2 (op : FOp2) : Result Instr := do
     float
     unused
     require (field negated 2 1 == 0) "negated third operand"
-    return .fop2 target op dst (← operand sourceA 0) (← operand sourceB 1)
+    let (a, b) := (← operand sourceA 0, ← operand sourceB 1)
+    return if clamped then .fclamp2 target op dst a b else .fop2 target op dst a b
   let float3 (op : FOp3) : Result Instr := do
     float
-    return .fop3 target op dst (← operand sourceA 0) (← operand sourceB 1) (← operand sourceC 2)
+    let (a, b, c) := (← operand sourceA 0, ← operand sourceB 1, ← operand sourceC 2)
+    return if clamped then .fclamp3 target op dst a b c else .fop3 target op dst a b c
   let withCarry := do
     require (field word 15 1 == 0 && field high 27 5 == 0) "VOP3 modifiers"
     sdst64 (field word 8 7)
@@ -423,6 +450,17 @@ def vop3 (target : Target) (word high : Nat) : Result Instr := do
       unused
       require (sourceB == 0) "second operand"
       return .vop1 operation dst (← vsrc sourceA none)
+    if let some operation := vop1Approx? (op - 320) then
+      plain
+      unused
+      require (sourceB == 0) "second operand"
+      return .approx target operation dst (← vsrc sourceA none)
+    if let some (operation, signed) := vop1Float? (op - 320) then
+      float
+      unused
+      require (sourceB == 0 && !clamped) "second operand or clamp"
+      require (negated == 0 || signed && negated == 1) "negated operand"
+      return .fop1 target operation dst (← operand sourceA 0)
     if let some (subtract, carryIn) := vop2Carry? (op - 256) then
       let carry ← withCarry
       unless carryIn do unused
@@ -755,7 +793,10 @@ def flat (target : Target) (word high : Nat) : Result Instr := do
       let value := field word 0 13
       let offset : Int := if value < 2 ^ 12 then value else value - 2 ^ 13
       if base == 127 then pure (.global (← tuple 2 (field high 0 8)) offset)
-      else pure (.globalBase (← sdst64 base) (field high 0 8) offset)
+      else
+        -- LLVM excludes EXEC from the register class of this operand.
+        require (base != execReg) "global base in EXEC"
+        pure (.globalBase (← sdst64 base) (field high 0 8) offset)
     else do
       require (field word 12 1 == 0) "FLAT offset"
       require (base == 0) "FLAT scalar address"
