@@ -1,0 +1,270 @@
+import AMDGPU.Reconstruct.StraightLineValue
+
+/-!
+A run of one wave through a fixed instruction list, with named register reads and the
+`straight_line` tactic that evaluates them. The state after a step is never expanded. The kernel
+only evaluates which instruction wrote a register last.
+-/
+
+namespace AMDGPU.StraightLine
+
+/-- One wave that starts at `first` and executes `steps` with a full `EXEC`. -/
+structure Trace (Group : Type) (waves : Nat) where
+  plan : Plan Group waves
+  group : Group
+  first : Point
+  steps : List Step
+  full : first.regs.Full
+  keepsExec : steps.all (fun step =>
+    !(step.1.definedS.contains execReg || step.1.definedS.contains (execReg + 1))) = true
+
+/-- One past the last of the first `n` steps that satisfies `writes`, or 0. -/
+def lastWriter (writes : Instr → Bool) (steps : List Step) (n : Nat) : Nat :=
+  go 0 0 (steps.take n)
+where
+  go (index last : Nat) : List Step → Nat
+    | [] => last
+    | step :: rest => go (index + 1) (if writes step.1 then index + 1 else last) rest
+
+/-- No step from `k` to `n` satisfies `writes`. -/
+def quiet (writes : Instr → Bool) (steps : List Step) (k n : Nat) : Bool :=
+  decide (k ≤ n) && ((steps.take n).drop k).all fun step => !writes step.1
+
+namespace Trace
+
+variable {Group : Type} {waves : Nat} (T : Trace Group waves)
+
+def point (n : Nat) : Point := pointAt T.plan T.group T.steps T.first n
+
+def memory (n : Nat) : Space → Memory := T.plan.view T.group (T.point n).interval
+
+def reads (n : Nat) : Reads := (T.point n).regs.reads (T.memory n)
+
+/-- Scalar register `reg` before step `n`. -/
+def s (n : Nat) (reg : SReg) : Word := (T.point n).regs.sgpr reg
+/-- Scalar pair from register `low` before step `n`. -/
+def q (n : Nat) (low : SReg) : BitVec 64 := (T.point n).regs.pair low
+/-- `SCC` before step `n`. -/
+def c (n : Nat) : Bool := (T.point n).regs.scc
+/-- One lane of vector register `reg` before step `n`. -/
+def v (n : Nat) (reg : VReg) (lane : Fin 64) : Word := ((T.point n).regs.vgpr reg)[lane]
+
+theorem reads_s (n : Nat) (reg : SReg) : (T.reads n).s reg = T.s n reg := rfl
+theorem reads_q (n : Nat) (reg : SReg) : (T.reads n).q reg = T.q n reg := rfl
+theorem reads_c (n : Nat) : (T.reads n).c = T.c n := rfl
+theorem reads_v (n : Nat) (reg : VReg) (lane : Fin 64) : (T.reads n).v reg lane = T.v n reg lane :=
+  rfl
+theorem reads_global (n : Nat) : (T.reads n).memory .global = T.plan.globalStart := rfl
+theorem reads_lds (n : Nat) :
+    (T.reads n).memory .lds = T.plan.ldsAt T.group (T.point n).interval := rfl
+
+theorem point_succ {n : Nat} {step : Step} (found : T.steps[n]? = some step) :
+    T.point (n + 1) = advance T.plan T.group (T.point n) step := pointAt_succ _ _ found
+
+/-- What no step from `k` to `n` changes is the same at both points. -/
+theorem same_of_quiet {α : Type} (read : Point → α) {writes : Instr → Bool}
+    (keep : ∀ x step, writes step.1 = false → read (advance T.plan T.group x step) = read x)
+    {k n : Nat} (h : quiet writes T.steps k n = true) : read (T.point n) = read (T.point k) := by
+  simp only [quiet, Bool.and_eq_true, decide_eq_true_eq] at h
+  obtain ⟨le, h⟩ := h
+  obtain ⟨d, rfl⟩ := Nat.exists_eq_add_of_le le
+  replace h : ∀ j, k ≤ j → j < k + d → ∀ step, T.steps[j]? = some step →
+      writes step.1 = false := by
+    intro j low high step found
+    have := List.all_eq_true.mp h step (List.mem_iff_getElem?.mpr ⟨j - k, by
+      simp [List.getElem?_drop, Nat.add_sub_cancel' low, high, found]⟩)
+    simpa using this
+  clear le
+  induction d with
+  | zero => rfl
+  | succ d ih =>
+    rw [← ih fun j low high => h j low (by omega)]
+    cases found : T.steps[k + d]? with
+    | none =>
+      have : T.point (k + (d + 1)) = T.point (k + d) := by
+        simp [Trace.point, pointAt, ← Nat.add_assoc, List.take_add_one, found]
+      rw [this]
+    | some step =>
+      rw [← Nat.add_assoc, T.point_succ found]
+      exact keep _ _ (h (k + d) (by omega) (by omega) step found)
+
+theorem full_at (n : Nat) : (T.point n).regs.Full := by
+  have kept : quiet (fun instr => instr.definedS.contains execReg ||
+      instr.definedS.contains (execReg + 1)) T.steps 0 n = true := by
+    simp only [quiet, Nat.zero_le, decide_true, Bool.true_and, List.drop_zero, List.all_eq_true]
+    intro step member
+    exact List.all_eq_true.mp T.keepsExec step (List.mem_of_mem_take member)
+  have := T.same_of_quiet (fun x => x.regs.pair execReg) (fun x step h => by
+    obtain ⟨low, high⟩ := Bool.or_eq_false_iff.mp h
+    simp only [Regs.pair, advance_sgpr_frame step (by simpa using low),
+      advance_sgpr_frame step (by simpa using high)]) kept
+  exact this.trans T.full
+
+theorem s_frame (reg : SReg) {k n : Nat}
+    (h : quiet (·.definedS.contains reg) T.steps k n = true) : T.s n reg = T.s k reg :=
+  T.same_of_quiet (·.regs.sgpr reg) (fun _ step h =>
+    advance_sgpr_frame step (by simpa using h)) h
+
+theorem q_frame (low : SReg) {k n : Nat}
+    (h : quiet (fun instr => instr.definedS.contains low || instr.definedS.contains (low + 1))
+      T.steps k n = true) : T.q n low = T.q k low :=
+  T.same_of_quiet (·.regs.pair low) (fun _ step h => by
+    obtain ⟨low, high⟩ := Bool.or_eq_false_iff.mp h
+    simp only [Regs.pair, advance_sgpr_frame step (by simpa using low),
+      advance_sgpr_frame step (by simpa using high)]) h
+
+theorem c_frame {k n : Nat} (h : quiet Instr.definesScc T.steps k n = true) : T.c n = T.c k :=
+  T.same_of_quiet (·.regs.scc) (fun _ step h => advance_scc_frame step h) h
+
+theorem v_frame (reg : VReg) (lane : Fin 64) {k n : Nat}
+    (h : quiet (·.definedV.contains reg) T.steps k n = true) : T.v n reg lane = T.v k reg lane :=
+  congrArg (·[lane]) (T.same_of_quiet (·.regs.vgpr reg) (fun _ step h =>
+    advance_vgpr_frame step (by simpa using h)) h)
+
+/-- Step `n` is `instr`, and `instr` passes `test`. -/
+def stepIs (steps : List Step) (n : Nat) (instr : Instr) (test : Instr → Bool) : Bool :=
+  match steps[n]? with
+  | some step => decide (step.1 = instr) && test instr
+  | none => false
+
+theorem stepIs_sound {steps : List Step} {n : Nat} {instr : Instr} {test : Instr → Bool}
+    (h : stepIs steps n instr test = true) :
+    ∃ size, steps[n]? = some (instr, size) ∧ test instr = true := by
+  unfold stepIs at h
+  split at h
+  · rename_i step found
+    simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    exact ⟨step.2, by rw [found, ← h.1], h.2⟩
+  · cases h
+
+theorem s_value (reg : SReg) {n : Nat} (instr : Instr)
+    (h : stepIs T.steps n instr (·.definedS.contains reg) = true) :
+    T.s (n + 1) reg = instr.scalarValue (T.reads n) reg := by
+  obtain ⟨size, found, writes⟩ := stepIs_sound h
+  rw [s, T.point_succ found]
+  exact advance_sgpr (T.full_at n) (instr, size) (by simpa using writes)
+
+theorem q_value (low : SReg) {n : Nat} (instr : Instr)
+    (h : stepIs T.steps n instr (·.definedPair == some low) = true) :
+    T.q (n + 1) low = instr.pairValue (T.reads n) := by
+  obtain ⟨size, found, writes⟩ := stepIs_sound h
+  rw [q, T.point_succ found]
+  exact advance_pair (T.full_at n) (instr, size) (by simpa using writes)
+
+theorem c_value {n : Nat} (instr : Instr) (h : stepIs T.steps n instr (·.definesScc) = true) :
+    T.c (n + 1) = instr.sccValue (T.reads n) := by
+  obtain ⟨size, found, writes⟩ := stepIs_sound h
+  rw [c, T.point_succ found]
+  exact advance_scc (instr, size) writes
+
+theorem v_value (reg : VReg) (lane : Fin 64) {n : Nat} (instr : Instr)
+    (h : stepIs T.steps n instr (·.definedV.contains reg) = true) :
+    T.v (n + 1) reg lane = instr.laneValue (T.reads n) reg lane := by
+  obtain ⟨size, found, writes⟩ := stepIs_sound h
+  rw [v, T.point_succ found]
+  exact advance_lane (T.full_at n) (instr, size) (by simpa using writes) lane
+
+end Trace
+
+section Tactic
+
+open Lean Meta Simp
+
+/-- Evaluate a closed natural number with the kernel. -/
+private def evalNat (e : Expr) : MetaM (Option Nat) := do
+  match Kernel.whnf (← getEnv) (← getLCtx) (← instantiateMVars e) with
+  | .ok value =>
+    if let some n := value.rawNatLit? then return some n
+    if value.isConstOf ``Nat.zero then return some 0
+    return none
+  | .error _ => return none
+
+/-- The instruction at index `n`, as a constructor application. -/
+private def instrAt (steps : Expr) (n : Nat) : MetaM (Option Expr) := do
+  let entry ← mkAppM ``Option.map #[← mkAppOptM ``Prod.fst #[mkConst ``Instr, mkConst ``Nat, none],
+    ← mkAppM ``getElem? #[steps, mkNatLit n]]
+  match Kernel.whnf (← getEnv) (← getLCtx) entry with
+  | .ok value =>
+    let_expr Option.some _ instr := value | return none
+    match Kernel.whnf (← getEnv) (← getLCtx) instr with
+    | .ok instr => return some instr
+    | .error _ => return none
+  | .error _ => return none
+
+/-- Move the read `e` at point `n` to its last writer, or replace it by the written value.
+`args` are the arguments of the frame and value lemmas before the indices. -/
+private def resolve (e trace n writes : Expr) (frame value : Name) (args : Array Expr)
+    (atPoint : Expr → Expr) (allowValue : Bool) : SimpM Simp.Step := do
+  let some index := (← instantiateMVars n).nat? <|> n.rawNatLit? | return .continue
+  let steps := mkProj ``Trace 3 trace
+  let some last ← evalNat (mkApp3 (mkConst ``lastWriter) writes steps (mkNatLit index))
+    | return .continue
+  let yes := mkApp2 (mkConst ``Eq.refl [1]) (mkConst ``Bool) (mkConst ``Bool.true)
+  if last < index then
+    let k := toExpr last
+    let proof := mkAppN (mkConst frame) (args ++ #[k, n, yes])
+    return .visit { expr := atPoint k, proof? := proof }
+  if !allowValue || last = 0 then return .continue
+  let some instr ← instrAt steps (last - 1) | return .continue
+  let proof := mkAppN (mkConst value) (args ++ #[toExpr (last - 1), instr, yes])
+  let some (_, _, rhs) := (← inferType proof).eq? | return .continue
+  let _ := e
+  return .visit { expr := rhs, proof? := proof }
+
+private def containsS (reg : Expr) : MetaM Expr :=
+  withLocalDeclD `instr (mkConst ``Instr) fun instr => do
+    mkLambdaFVars #[instr] (← mkAppM ``List.contains #[mkApp (mkConst ``Instr.definedS) instr, reg])
+
+private def containsV (reg : Expr) : MetaM Expr :=
+  withLocalDeclD `instr (mkConst ``Instr) fun instr => do
+    mkLambdaFVars #[instr] (← mkAppM ``List.contains #[mkApp (mkConst ``Instr.definedV) instr, reg])
+
+private def containsPair (low : Expr) : MetaM Expr :=
+  withLocalDeclD `instr (mkConst ``Instr) fun instr => do
+    let defined := mkApp (mkConst ``Instr.definedS) instr
+    mkLambdaFVars #[instr] (← mkAppM ``or #[← mkAppM ``List.contains #[defined, low],
+      ← mkAppM ``List.contains #[defined, ← mkAppM ``HAdd.hAdd #[low, toExpr 1]]])
+
+private def resolveRead (allowValue : Bool) (e : Expr) : SimpM Simp.Step := do
+  match e.getAppFnArgs with
+  | (``Trace.s, #[G, w, T, n, reg]) =>
+    resolve e T n (← containsS reg) ``Trace.s_frame ``Trace.s_value #[G, w, T, reg]
+      (fun k => mkAppN (mkConst ``Trace.s) #[G, w, T, k, reg]) allowValue
+  | (``Trace.q, #[G, w, T, n, reg]) =>
+    resolve e T n (← containsPair reg) ``Trace.q_frame ``Trace.q_value #[G, w, T, reg]
+      (fun k => mkAppN (mkConst ``Trace.q) #[G, w, T, k, reg]) allowValue
+  | (``Trace.c, #[G, w, T, n]) =>
+    resolve e T n (mkConst ``Instr.definesScc) ``Trace.c_frame ``Trace.c_value #[G, w, T]
+      (fun k => mkAppN (mkConst ``Trace.c) #[G, w, T, k]) allowValue
+  | (``Trace.v, #[G, w, T, n, reg, lane]) =>
+    resolve e T n (← containsV reg) ``Trace.v_frame ``Trace.v_value #[G, w, T, reg, lane]
+      (fun k => mkAppN (mkConst ``Trace.v) #[G, w, T, k, reg, lane]) allowValue
+  | _ => return .continue
+
+simproc_decl frameS (Trace.s _ _ _) := resolveRead false
+simproc_decl frameQ (Trace.q _ _ _) := resolveRead false
+simproc_decl frameC (Trace.c _ _) := resolveRead false
+simproc_decl frameV (Trace.v _ _ _ _) := resolveRead false
+simproc_decl valueS (Trace.s _ _ _) := resolveRead true
+simproc_decl valueQ (Trace.q _ _ _) := resolveRead true
+simproc_decl valueC (Trace.c _ _) := resolveRead true
+simproc_decl valueV (Trace.v _ _ _ _) := resolveRead true
+
+/-- Evaluate register reads of a `Trace`, stopping at the given facts. -/
+macro "straight_line" "[" facts:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
+  `(tactic| simp only [$facts,*, valueS, valueQ, valueC, valueV,
+    Instr.scalarValue, Instr.pairValue, Instr.sccValue, Instr.laneValue,
+    Reads.ssrc, Reads.ssrc64, Reads.vsrc, Reads.buffer?,
+    Trace.reads_s, Trace.reads_q, Trace.reads_c, Trace.reads_v, Trace.reads_global,
+    SOp2.eval, SOp2.carry, VOp1.eval, VOp2.eval, VOp3.eval, PkOp2.eval,
+    Nat.reduceAdd, Nat.reduceSub, Nat.reduceMul, Nat.reduceEqDiff, OfNat.ofNat_ne_ofNat,
+    ite_true, ite_false, reduceIte, Nat.add_zero, Nat.zero_add, Nat.sub_self, Nat.mul_zero,
+    BitVec.reduceToNat, Nat.reduceMod])
+
+/-- Move register reads of a `Trace` to the point after their last write. -/
+macro "straight_line_frame" "[" facts:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
+  `(tactic| simp only [$facts,*, frameS, frameQ, frameC, frameV])
+
+end Tactic
+
+end AMDGPU.StraightLine
