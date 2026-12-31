@@ -17,7 +17,8 @@ Interleaved execution of a grid of workgroups. Every wave issues in program orde
 * `s_endpgm` waits for all counters (CDNA4 ISA, `S_ENDPGM`).
 
 Outside the model: programs that break the wait states of `AMDGPU.Semantics.WaitStates`, which
-`AMDGPU.Reconstruct.SpacingSpec` reduces to a check of each path, trap handlers, context switches, tgsplit mode, and writes to the same memory by the host or another dispatch.
+`AMDGPU.Reconstruct.SpacingSpec` reduces to a check of each path, trap handlers, context switches,
+tgsplit mode, and writes to the same memory by the host or another dispatch.
 -/
 
 namespace AMDGPU

@@ -39,7 +39,8 @@ def WaitGroupExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
       ∃ op, (m.wave g i).vm = op :: (m'.wave g i).vm
 
 /-- `bar.sync` of a whole workgroup: `s_barrier` stops the wave. The wave goes on only in a step where
-every wave of its workgroup has arrived. When all have arrived, that step exists. -/
+every wave of its workgroup waits at the barrier or has ended. When that holds, the step exists and lets
+every waiting wave continue. -/
 def BarrierExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
   ∀ (program : Program) (m : Machine Group waves) (g : Group) (i : Fin waves),
     (∀ size w', (m.wave g i).status = .running →
@@ -47,9 +48,11 @@ def BarrierExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
       w' = { m.wave g i with pc := (m.wave g i).pc + size, status := .barrier }) ∧
     (∀ m', m.Step program m' → (m.wave g i).status = .barrier →
       (m'.wave g i).pc = (m.wave g i).pc ∧
-      ((m'.wave g i).status ≠ .barrier → ∀ j, (m.wave g j).status = .barrier)) ∧
-    ((∀ j, (m.wave g j).status = .barrier) →
-      ∃ m', m.Step program m' ∧ ∀ j, (m'.wave g j).status = .running)
+      ((m'.wave g i).status ≠ .barrier →
+        (m'.wave g i).status = .running ∧ ∀ j, (m.wave g j).status ≠ .running)) ∧
+    ((m.wave g i).status = .barrier → (∀ j, (m.wave g j).status ≠ .running) →
+      ∃ m', m.Step program m' ∧
+        ∀ j, (m.wave g j).status = .barrier → (m'.wave g j).status = .running)
 
 /-- Unguarded `bra`: every lane continues at the target. -/
 def BranchExpected : Prop :=

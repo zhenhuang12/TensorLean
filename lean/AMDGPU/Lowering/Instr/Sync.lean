@@ -1,30 +1,16 @@
 import AMDGPU.Lowering.Instr.SyncSpec
+import AMDGPU.Semantics.MachineBehaviour
 
 namespace AMDGPU.Lowering
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
-theorem setWave_other (m : Machine Group waves) (g h : Group) (i j : Fin waves) (w : Wave)
-    (other : (h, j) ≠ (g, i)) : (m.setWave g i w).wave h j = m.wave h j := by
-  simp only [Machine.setWave, Function.update_apply]
-  split
-  · rename_i same
-    subst same
-    have : j ≠ i := fun same => other (by rw [same])
-    simp [this]
-  · rfl
+open Machine (setWave_other complete_other openBarrier_self openBarrier_other)
 
-/-- What completing an operation does to the waves. -/
+/-- What completing an operation does to its wave. -/
 theorem complete_wave (m : Machine Group waves) (g : Group) (i : Fin waves) (op : Pending)
-    (rest : Wave) : (m.complete g i op rest).wave g i =
-      { rest with regs := rest.regs.setAll (op.regWrites (m.memory g)) } := by
-  simp [Machine.complete, setWave_wave]
-
-theorem complete_other (m : Machine Group waves) (g h : Group) (i j : Fin waves) (op : Pending)
-    (rest : Wave) (other : (h, j) ≠ (g, i)) :
-    (m.complete g i op rest).wave h j = m.wave h j := by
-  simp only [Machine.complete]
-  rw [setWave_other _ _ _ _ _ _ other]
+    (rest : Wave) (result : Completion) : (m.complete g i op rest result).wave g i =
+      { rest with regs := rest.regs.setAll (op.loaded result.views) } := m.complete_self ..
 
 /-- The outstanding operations of a wave can complete one after the other. -/
 theorem drain {program : Program} {start : Machine Group waves} (g : Group) (i : Fin waves) :
@@ -46,7 +32,7 @@ theorem drain {program : Program} {start : Machine Group waves} (g : Group) (i :
         ∀ h j, (h, j) ≠ (g, i) → m₁.wave h j = m.wave h j := by
       cases vm : (m.wave g i).vm with
       | cons op rest =>
-        refine ⟨_, .completeVm g i vm, ?_, ?_, ?_, fun h j => complete_other m g h i j op _⟩
+        refine ⟨_, .completeVm g i vm (m.allows_coherent g op), ?_, ?_, ?_, fun h j => complete_other m op _ _⟩
         · simp only [Wave.outstanding, vm, List.cons_append, List.length_cons] at length
           simpa [complete_wave, Wave.outstanding] using length
         · simp [complete_wave]
@@ -55,8 +41,8 @@ theorem drain {program : Program} {start : Machine Group waves} (g : Group) (i :
         cases lgkm : (m.wave g i).lgkm with
         | nil => simp [Wave.outstanding, vm, lgkm] at length
         | cons op rest =>
-          refine ⟨_, .completeLgkm g i (before := []) lgkm, ?_, ?_, ?_,
-            fun h j => complete_other m g h i j op _⟩
+          refine ⟨_, .completeLgkm g i (before := []) lgkm (m.allows_coherent g op), ?_, ?_, ?_,
+            fun h j => complete_other m op _ _⟩
           · simp only [Wave.outstanding, vm, lgkm, List.nil_append, List.length_cons] at length
             simpa [complete_wave, Wave.outstanding, vm] using length
           · simp [complete_wave]
@@ -90,12 +76,7 @@ theorem warp_sync_expected : WarpSyncExpected Group waves := by
     · rw [setWave_wave]; exact idle
     · rw [setWave_wave]; exact congrArg (· + size) pc
     · rw [setWave_wave]; exact status.trans running
-    · rw [setWave_other _ _ _ _ _ _ other, others h j other]
-
-/-- A wave that is not running does not issue. -/
-theorem Issue.running {program : Program} {w w' : Wave} (issue : Machine.Issue program w w') :
-    w.status = .running := by
-  cases issue <;> assumption
+    · rw [setWave_other _ _ other, others h j other]
 
 theorem wait_group_expected : WaitGroupExpected Group waves := by
   refine ⟨fun program w w' count size running fetch => ⟨fun issue => ?_, ?_⟩,
@@ -125,29 +106,30 @@ theorem wait_group_expected : WaitGroupExpected Group waves := by
           | vm => exact .inr (.inl ⟨op, rfl⟩)
           | lgkm => exact .inl rfl
         | _ => exact .inl rfl
-      · exact .inl (by rw [setWave_other _ _ _ _ _ _ same])
-    | completeVm h j head =>
+      · exact .inl (by rw [setWave_other _ _ same])
+    | completeVm h j head allowed =>
       by_cases same : (g, i) = (h, j)
       · cases same
         rw [complete_wave]
         exact .inr (.inr ⟨_, head⟩)
-      · exact .inl (by rw [complete_other _ _ _ _ _ _ _ same])
-    | completeLgkm h j member =>
+      · exact .inl (by rw [complete_other _ _ _ _ same])
+    | completeLgkm h j member allowed =>
       by_cases same : (g, i) = (h, j)
       · cases same
         rw [complete_wave]
         exact .inl rfl
-      · exact .inl (by rw [complete_other _ _ _ _ _ _ _ same])
-    | release h arrived =>
+      · exact .inl (by rw [complete_other _ _ _ _ same])
+    | release h waits arrived =>
       refine .inl ?_
       by_cases same : g = h
       · subst same
-        simp
-      · simp only [Function.update_of_ne same]
+        rw [openBarrier_self]
+        split <;> rfl
+      · rw [openBarrier_other _ same]
 
 theorem barrier_expected : BarrierExpected Group waves := by
   intro program m g i
-  refine ⟨fun size w' _ fetch issue => ?_, fun m' step waiting => ?_, fun arrived => ?_⟩
+  refine ⟨fun size w' _ fetch issue => ?_, fun m' step waiting => ?_, fun waiting arrived => ?_⟩
   · cases issue with
     | barrier _ fetch' effect => cases fetch.symm.trans fetch'; rfl
     | regs _ fetch' effect | memory _ fetch' effect | wait _ fetch' effect
@@ -158,31 +140,33 @@ theorem barrier_expected : BarrierExpected Group waves := by
     | issue h j issue =>
       by_cases same : (g, i) = (h, j)
       · cases same
-        rw [Issue.running issue] at waiting
+        rw [Machine.Issue.running issue] at waiting
         cases waiting
-      · rw [setWave_other _ _ _ _ _ _ same]
+      · rw [setWave_other _ _ same]
         exact ⟨rfl, fun moved => absurd waiting moved⟩
-    | completeVm h j head =>
+    | completeVm h j head allowed =>
       by_cases same : (g, i) = (h, j)
       · cases same
         rw [complete_wave]
         exact ⟨rfl, fun moved => absurd waiting moved⟩
-      · rw [complete_other _ _ _ _ _ _ _ same]
+      · rw [complete_other _ _ _ _ same]
         exact ⟨rfl, fun moved => absurd waiting moved⟩
-    | completeLgkm h j member =>
+    | completeLgkm h j member allowed =>
       by_cases same : (g, i) = (h, j)
       · cases same
         rw [complete_wave]
         exact ⟨rfl, fun moved => absurd waiting moved⟩
-      · rw [complete_other _ _ _ _ _ _ _ same]
+      · rw [complete_other _ _ _ _ same]
         exact ⟨rfl, fun moved => absurd waiting moved⟩
-    | release h arrived =>
+    | release h waits arrived =>
       by_cases same : g = h
       · subst same
-        exact ⟨by simp, fun _ => arrived⟩
-      · simp only [Function.update_of_ne same]
-        exact ⟨trivial, fun moved => absurd waiting moved⟩
-  · exact ⟨_, .release g arrived, fun j => by simp⟩
+        rw [openBarrier_self, ite_eq_left waiting]
+        exact ⟨rfl, fun _ => ⟨rfl, arrived⟩⟩
+      · rw [openBarrier_other _ same]
+        exact ⟨rfl, fun moved => absurd waiting moved⟩
+  · exact ⟨_, .release g ⟨i, waiting⟩ arrived, fun j here => by
+      rw [openBarrier_self, ite_eq_left here]⟩
 
 theorem branch_expected : BranchExpected := by
   intro program w w' offset size running fetch
@@ -224,25 +208,25 @@ theorem return_expected : ReturnExpected Group waves := by
   · have empty := List.append_eq_nil_iff.mp idle
     cases step with
     | issue h j issue =>
-      refine setWave_other _ _ _ _ _ _ fun same => ?_
+      refine setWave_other _ _ fun same => ?_
       cases same
-      rw [Issue.running issue] at finished
+      rw [Machine.Issue.running issue] at finished
       cases finished
-    | completeVm h j head =>
-      refine complete_other _ _ _ _ _ _ _ fun same => ?_
+    | completeVm h j head allowed =>
+      refine complete_other _ _ _ _ fun same => ?_
       cases same
       rw [empty.1] at head
       cases head
-    | completeLgkm h j member =>
-      refine complete_other _ _ _ _ _ _ _ fun same => ?_
+    | completeLgkm h j member allowed =>
+      refine complete_other _ _ _ _ fun same => ?_
       cases same
       rw [empty.2] at member
       simp at member
-    | release h arrived =>
-      have other : g ≠ h := by
-        rintro rfl
-        rw [arrived i] at finished
-        cases finished
-      simp only [Function.update_of_ne other]
+    | release h waits arrived =>
+      by_cases same : g = h
+      · subst same
+        rw [openBarrier_self, finished]
+        rfl
+      · rw [openBarrier_other _ same]
 
 end AMDGPU.Lowering
