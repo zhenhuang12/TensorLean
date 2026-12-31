@@ -67,7 +67,11 @@ def square : Build := ⟨2, 2, 128, 128, 128, 11863283 / 134217728, true⟩
 of which the last has 10. -/
 def tiled : Build := ⟨2, 2, 128, 201, 330, 11863283 / 134217728, false⟩
 
-/-- The words of `attn_fwd.kd` in `5cb9d681…`. -/
+/-- `8bc8dd85…` of gfx950 and `09bbc1c2…` of gfx942: `tiled` with one head of keys and values for both heads of
+queries. -/
+def sharedHeads : Build := { tiled with keyHeads := 1 }
+
+/-- The words of `attn_fwd.kd` in `5cb9d681…` and in `8bc8dd85…`. -/
 def tiledDescriptor : List ℕ :=
   [0x0, 0x0, 0xa8, 0x0, 0x10c0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x36, 0xaf031b, 0x3a0, 0xe0008, 0x0]
 
@@ -90,6 +94,9 @@ def BoundExpected : Prop :=
 /-- The descriptor asks for the launch state of the contract. -/
 def TiledDescriptorExpected : Prop :=
   Abi.ofDescriptor tiledDescriptor 8 32768 = .ok (tiled.memSpec ℝ).abi
+
+def SharedDescriptorExpected : Prop :=
+  Abi.ofDescriptor tiledDescriptor 8 32768 = .ok (sharedHeads.memSpec ℝ).abi
 
 /-- No entry of the layout lacks an AMDGPU counterpart. -/
 def SupportedExpected : Prop :=
