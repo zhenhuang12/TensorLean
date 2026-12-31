@@ -127,12 +127,15 @@ def sopp (word : Nat) : Result Instr :=
     return .trap imm
   | op => .error s!"SOPP opcode {op}"
 
-def sop1 (word : Nat) (literal : Option Nat) : Result Instr :=
+def sop1 (target : Target) (word : Nat) (literal : Option Nat) : Result Instr :=
   let dst := field word 16 7
   let src := field word 0 8
   match field word 8 8 with
   | 0 => return .smov (← sdst dst) (← ssrc src literal)
-  | 1 => return .smov64 (← sdst64 dst) (← ssrc64 src)
+  -- As a 32-bit operand `src_shared_base` is rejected. The manual does not say which half it gives.
+  | 1 => do
+    if src == 235 then return .smovSharedBase target (← sdst64 dst)
+    return .smov64 (← sdst64 dst) (← ssrc64 src)
   | 5 => return .snot64 (← sdst64 dst) (← ssrc64 src)
   | 17 => return .sff1 (← sdst dst) (← ssrc64 src)
   | op => .error s!"SOP1 opcode {op}"
@@ -537,8 +540,60 @@ def smem (word high : Nat) : Result Instr := do
   | 3 => load 8 4
   | op => .error s!"SMEM opcode {op}"
 
-def mubuf (word high : Nat) : Result Instr := do
-  require (field word 12 6 == 1) "MUBUF flags"
+/-- Operations with the same opcodes in MUBUF, FLAT and GLOBAL: 8- and 16-bit loads and stores. -/
+def narrowLoad? (target : Target) : Nat → Option NarrowLoad
+  | 16 => some ⟨false, false, .word⟩
+  | 17 => some ⟨false, true, .word⟩
+  | 18 => some ⟨true, false, .word⟩
+  | 19 => some ⟨true, true, .word⟩
+  | 32 => some ⟨false, false, .half target false⟩
+  | 33 => some ⟨false, false, .half target true⟩
+  | 34 => some ⟨false, true, .half target false⟩
+  | 35 => some ⟨false, true, .half target true⟩
+  | 36 => some ⟨true, false, .half target false⟩
+  | 37 => some ⟨true, false, .half target true⟩
+  | _ => none
+
+/-- Whether an 8- or 16-bit store takes 16 bits, and whether from the upper half. -/
+def narrowStore? : Nat → Option (Bool × Bool)
+  | 24 => some (false, false)
+  | 25 => some (false, true)
+  | 26 => some (true, false)
+  | 27 => some (true, true)
+  | _ => none
+
+/-- The 32-bit atomic operations of MUBUF, FLAT and GLOBAL. -/
+def atomicOp? (target : Target) : Nat → Option AtomicOp
+  | 64 => some .swap
+  | 65 => some .cmpswap
+  | 66 => some .add
+  | 67 => some .sub
+  | 68 => some .smin
+  | 69 => some .umin
+  | 70 => some .smax
+  | 71 => some .umax
+  | 72 => some .and
+  | 73 => some .or
+  | 74 => some .xor
+  | 75 => some .inc
+  | 76 => some .dec
+  | 77 => some (.addF32Global target)
+  | _ => none
+
+/-- An atomic operation whose data starts at the register `tuple` gives. A comparison value follows the
+data. Section 10.3.1 allows no result for float operations. -/
+def atomic (op : AtomicOp) (returns : Bool) (tuple : Nat → Result VReg) (result : Result VReg)
+    (address : Address) : Result Instr := do
+  if let .addF32Global _ := op then require (!returns) "result of a float atomic"
+  let data ← tuple (if op = .cmpswap then 2 else 1)
+  return .atomic op (← if returns then some <$> result else pure none) address data
+    (if op = .cmpswap then data + 1 else data)
+
+def mubuf (target : Target) (word high : Nat) : Result Instr := do
+  let op := field word 18 7
+  -- Bit 14 is SC[0], which asks an atomic operation for its result.
+  let returns := (atomicOp? target op).isSome && field word 14 1 == 1
+  require (field word 12 6 == if returns then 5 else 1) "MUBUF flags"
   require (field word 25 1 == 0) "MUBUF reserved bit"
   require (field high 21 2 == 0) "MUBUF reserved bits"
   require (field high 24 8 == 128) "MUBUF scalar offset"
@@ -547,13 +602,56 @@ def mubuf (word high : Nat) : Result Instr := do
   let data (count : Nat) := tuple count (field high 8 8) (field high 23 1 == 1)
   let resource := 4 * field high 16 5
   require (resource + 4 ≤ 102) s!"buffer resource s{resource}"
-  match field word 18 7 with
+  let location : Address := .buffer address resource offset
+  match op with
   | 20 => return .bufferLoad 1 (← data 1) address resource offset
+  | 21 => return .bufferLoad 2 (← data 2) address resource offset
+  | 22 => return .bufferLoad 3 (← data 3) address resource offset
   | 23 => return .bufferLoad 4 (← data 4) address resource offset
   | 28 => return .bufferStore (← data 1) address resource offset
   | 29 => return .bufferStores 2 (← data 2) address resource offset
+  | 30 => return .bufferStores 3 (← data 3) address resource offset
   | 31 => return .bufferStores 4 (← data 4) address resource offset
-  | op => .error s!"MUBUF opcode {op}"
+  | op =>
+    if let some form := narrowLoad? target op then return .narrowLoad form (← data 1) location
+    if let some (short, upper) := narrowStore? op then
+      return .narrowStore short upper (← data 1) location
+    if let some operation := atomicOp? target op then
+      -- The result replaces the data.
+      return (← atomic operation returns data (data (if operation = .cmpswap then 2 else 1)) location)
+    .error s!"MUBUF opcode {op}"
+
+/-- LDS atomic operations. Those with a result have opcodes 32 higher. -/
+def dsAtomic? : Nat → Option AtomicOp
+  | 0 => some .add
+  | 1 => some .sub
+  | 2 => some .rsub
+  | 3 => some .inc
+  | 4 => some .dec
+  | 5 => some .smin
+  | 6 => some .smax
+  | 7 => some .umin
+  | 8 => some .umax
+  | 9 => some .and
+  | 10 => some .or
+  | 11 => some .xor
+  | 16 => some .cmpswap
+  | 21 => some .addF32
+  | _ => none
+
+/-- The 8- and 16-bit loads of LDS, which have other opcodes than those of global memory. -/
+def dsNarrowLoad? (target : Target) : Nat → Option NarrowLoad
+  | 57 => some ⟨false, true, .word⟩
+  | 58 => some ⟨false, false, .word⟩
+  | 59 => some ⟨true, true, .word⟩
+  | 60 => some ⟨true, false, .word⟩
+  | 86 => some ⟨false, false, .half target false⟩
+  | 87 => some ⟨false, false, .half target true⟩
+  | 88 => some ⟨false, true, .half target false⟩
+  | 89 => some ⟨false, true, .half target true⟩
+  | 90 => some ⟨true, false, .half target false⟩
+  | 91 => some ⟨true, false, .half target true⟩
+  | _ => none
 
 def ds (target : Target) (word high : Nat) : Result Instr := do
   require (field word 16 1 == 0) "DS on GDS"
@@ -588,14 +686,26 @@ def ds (target : Target) (word high : Nat) : Result Instr := do
     noData
     return .dsRead (4 * count) (← result (2 * count)) address
       (offsets count (offset0 * stride) ++ offsets count (offset1 * stride))
-  let write16 (upper : Bool) : Result Instr := do
+  let narrowWrite (short upper : Bool) : Result Instr := do
     noData1
     noResult
-    return .dsWrite16 address (← data0 1) upper offset
+    return .narrowStore short upper (← data0 1) (.lds address offset)
+  let atomic (op : AtomicOp) (returns : Bool) : Result Instr := do
+    unless returns do noResult
+    let destination ← if returns then some <$> result 1 else pure none
+    if op = .cmpswap then
+      -- Here the first operand is the comparison value.
+      return .atomic op destination (.lds address offset) (← data1 1) (← data0 1)
+    noData1
+    let data ← data0 1
+    return .atomic op destination (.lds address offset) data data
   match field word 17 8 with
   | 13 => write 1
   | 14 => write2 1 4
-  | 31 => write16 false
+  | 15 => write2 1 256
+  | 78 => write2 2 8
+  | 30 => narrowWrite false false
+  | 31 => narrowWrite true false
   | 54 => do
     noData
     return .dsRead32 (← result 1) address offset
@@ -607,7 +717,10 @@ def ds (target : Target) (word high : Nat) : Result Instr := do
     noResult
     return .dsWrite64 address (← data0 2) offset
   | 79 => write2 2 512
-  | 85 => write16 true
+  | 84 => narrowWrite false true
+  | 85 => narrowWrite true true
+  | 55 => read2 1 4
+  | 56 => read2 1 256
   | 118 => read 2
   | 119 => read2 2 8
   | 120 => read2 2 512
@@ -617,7 +730,57 @@ def ds (target : Target) (word high : Nat) : Result Instr := do
     noData
     return .dsReadTr16 target (← result 2) address offset
   | 255 => read 4
-  | op => .error s!"DS opcode {op}"
+  | 45 => atomic .swap true
+  | op =>
+    if let some form := dsNarrowLoad? target op then
+      noData
+      return .narrowLoad form (← result 1) (.lds address offset)
+    if let some operation := dsAtomic? op then return (← atomic operation false)
+    if let some operation := dsAtomic? (op - 32) then
+      if 32 ≤ op then return (← atomic operation true)
+    .error s!"DS opcode {op}"
+
+/-- Flat and global memory. The cache fields must be zero, except SC[0] of an atomic operation. -/
+def flat (target : Target) (word high : Nat) : Result Instr := do
+  let op := field word 18 7
+  let returns := (atomicOp? target op).isSome && field word 16 1 == 1
+  require (field word 13 1 == 0 && field word 17 1 == 0 && field word 25 1 == 0
+    && (returns || field word 16 1 == 0)) "FLAT flags"
+  let accumulator := field high 23 1 == 1
+  let base := field high 16 7
+  let isGlobal := field word 14 2 == 2
+  let address : Address ←
+    if isGlobal then do
+      let value := field word 0 13
+      let offset : Int := if value < 2 ^ 12 then value else value - 2 ^ 13
+      if base == 127 then pure (.global (← tuple 2 (field high 0 8)) offset)
+      else pure (.globalBase (← sdst64 base) (field high 0 8) offset)
+    else do
+      require (field word 12 1 == 0) "FLAT offset"
+      require (base == 0) "FLAT scalar address"
+      pure (.flat target (← tuple 2 (field high 0 8)) (field word 0 12))
+  let result (count : Nat) := tuple count (field high 24 8) accumulator
+  let data (count : Nat) := tuple count (field high 8 8) accumulator
+  let load := require (field high 8 8 == 0) "data operand of a FLAT load"
+  let store := require (field high 24 8 == 0) "destination of a FLAT store"
+  if 20 ≤ op && op ≤ 23 then
+    load
+    let count := if op == 22 then 3 else if op == 23 then 4 else op - 19
+    return .load count (← result count) address
+  if 28 ≤ op && op ≤ 31 then
+    store
+    let count := if op == 30 then 3 else if op == 31 then 4 else op - 27
+    return .store count (← data count) address
+  if let some form := narrowLoad? target op then
+    load
+    return .narrowLoad form (← result 1) address
+  if let some (short, upper) := narrowStore? op then
+    store
+    return .narrowStore short upper (← data 1) address
+  if let some operation := atomicOp? target op then
+    unless returns do store
+    return (← atomic operation returns data (result 1) address)
+  .error s!"FLAT opcode {op}"
 
 /-- Scratch memory at a constant offset, without address registers. -/
 def scratch (word high : Nat) : Result Instr := do
@@ -636,8 +799,12 @@ def scratch (word high : Nat) : Result Instr := do
   match field word 18 7 with
   | 20 => load 1
   | 21 => load 2
+  | 22 => load 3
+  | 23 => load 4
   | 28 => store 1
   | 29 => store 2
+  | 30 => store 3
+  | 31 => store 4
   | op => .error s!"scratch opcode {op}"
 
 /-- One instruction and its size in words. `rest` holds the words after `word`. -/
@@ -657,7 +824,7 @@ def instruction (target : Target) (word : Nat) (rest : List Nat) : Result (Instr
   let vectorControl := field word 0 9 == 249 || field word 0 9 == 250
   if field word 23 9 = 0b101111111 then return (← sopp word, 1)
   else if field word 23 9 = 0b101111110 then short scalarLiteral sopc
-  else if field word 23 9 = 0b101111101 then short (field word 0 8 == 255) sop1
+  else if field word 23 9 = 0b101111101 then short (field word 0 8 == 255) (sop1 target)
   else if field word 28 4 = 0b1011 then return (← sopk word, 1)
   else if field word 30 2 = 0b10 then short scalarLiteral sop2
   else if field word 25 7 = 0b0111111 then short (vectorLiteral || vectorControl) (vop1 target)
@@ -667,9 +834,12 @@ def instruction (target : Target) (word : Nat) (rest : List Nat) : Result (Instr
   else if field word 23 9 = 0b110100111 then long (vop3p target)
   else if field word 26 6 = 0b110100 then long (vop3 target)
   else if field word 26 6 = 0b110000 then long smem
-  else if field word 26 6 = 0b111000 then long mubuf
+  else if field word 26 6 = 0b111000 then long (mubuf target)
   else if field word 26 6 = 0b110110 then long (ds target)
-  else if field word 26 6 = 0b110111 then long scratch
+  else if field word 26 6 = 0b110111 then
+    if field word 14 2 == 1 then long scratch
+    else if field word 14 2 == 3 then .error "FLAT segment"
+    else long (flat target)
   else .error s!"encoding of {word}"
 
 /-- Decode a straight sequence of words. `skip` counts words that belong to the previous

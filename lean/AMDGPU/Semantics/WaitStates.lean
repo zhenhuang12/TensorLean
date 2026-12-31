@@ -30,10 +30,11 @@ def meets (a b : List Nat) : Bool := a.any (b.contains ·)
 
 def when (condition : Bool) (states : Nat) : Nat := if condition then states else 0
 
-/-- Vector registers a buffer store of more than 64 bits reads as data. The rule exempts stores with
-an SGPR offset, which the decoder rejects. -/
+/-- Vector registers a buffer, global, flat or scratch store of more than 64 bits reads as data. The rule
+exempts buffer stores with an SGPR offset, which the decoder rejects. -/
 def wideStoreData : Instr → List VReg
-  | .bufferStores count src _ _ _ => if 3 ≤ count then block src count else []
+  | .bufferStores count src _ _ _ | .store count src _ | .scratchStore count src _ =>
+    if 3 ≤ count then block src count else []
   | _ => []
 
 /-- Table 11. Its rule for SDWA and OP_SEL covers results whose bit position changes. The decoder only
@@ -51,7 +52,8 @@ def scalarRules (first second : Instr) : Nat :=
       max (when (vgprs.contains src) 1) (when (meets sgprs (ssrcRegs lane)) 4)
     | .writelane _ _ lane => when (meets sgprs (ssrcRegs lane)) 4
     | .divFmas .. => when (meets sgprs vcc) 4
-    | .bufferLoad .. | .bufferStore .. | .bufferStores .. => when (meets sgprs second.soperands) 5
+    | .bufferLoad .. | .bufferStore .. | .bufferStores .. | .load .. | .store .. | .narrowLoad ..
+    | .narrowStore .. | .atomic .. => when (meets sgprs second.soperands) 5
     | .permlane32Swap .. => when (meets vgprs second.vreads) 2
     | _ => 0
   let constant := when (second.isValu && meets sgprs second.soperands) 2
@@ -240,8 +242,8 @@ theorem effect_successor {instr : Instr} {r : Regs} {next pc : Nat} {writes}
     (h : instr.effect r next = .regs writes pc) : pc ∈ instr.successors next := by
   cases instr
   all_goals
-    simp only [Instr.effect] at h
-    try split at h
+    simp only [Instr.effect, Location.issue] at h
+    repeat' split at h
   all_goals
     first
     | simp only [reduceCtorEq] at h

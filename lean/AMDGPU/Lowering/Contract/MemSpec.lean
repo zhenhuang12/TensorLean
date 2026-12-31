@@ -600,7 +600,7 @@ def unfinished {Group : Type} [Fintype Group] {waves : ℕ} (m : Machine Group w
   (Finset.univ.filter fun place : Group × Fin waves => (m.wave place.1 place.2).status ≠ .done).card
 
 theorem Ending.step {Group : Type} [DecidableEq Group] [Fintype Group] {waves : ℕ}
-    (some_wave : 0 < waves) {memory : Memory} {m m' : Machine Group waves} (ending : Ending memory m)
+    {memory : Memory} {m m' : Machine Group waves} (ending : Ending memory m)
     (step : m.Step exitProgram m') : Ending memory m' ∧ unfinished m' < unfinished m := by
   cases step with
   | issue g i issue =>
@@ -640,14 +640,14 @@ theorem Ending.step {Group : Type} [DecidableEq Group] [Fintype Group] {waves : 
     rcases ending.status g i with other | other <;> simp [other] at atBarrier
 
 theorem exit_correct {Group : Type} [DecidableEq Group] [Fintype Group] {waves : ℕ}
-    (some_wave : 0 < waves) (access : Access) {start : Machine Group waves}
+    (access : Access) {start : Machine Group waves}
     (ending : Ending start.global start) :
     start.Correct exitProgram access start.global (unfinished start) := by
   have reached : ∀ m, Machine.Reachable exitProgram start m → Ending start.global m := by
     intro m reachable
     induction reachable with
     | start => exact ending
-    | step _ step previous => exact (previous.step some_wave step).1
+    | step _ step previous => exact (previous.step step).1
   refine ⟨?_, ?_, ?_, ?_, fun m reachable _ => (reached m reachable).global⟩
   · rintro m reachable g i ⟨-, fault⟩
     simp [exitProgram, Wave.outstanding, (reached m reachable).idle g i, Instr.effect] at fault
@@ -666,7 +666,7 @@ theorem exit_correct {Group : Type} [DecidableEq Group] [Fintype Group] {waves :
       | zero => rw [first]; exact ⟨ending, le_rfl⟩
       | succ k previous =>
         have previous := previous (by omega)
-        have next := previous.1.step some_wave (step k (by omega))
+        have next := previous.1.step (step k (by omega))
         exact ⟨next.1, by omega⟩
     have := (falls steps le_rfl).2
     omega
@@ -695,9 +695,7 @@ theorem exit_program_expected : ExitProgramExpected := by
         obtain rfl : ({} : Layout Unit Unit Unit) = layout := Option.some.inj given
         exact empty_placed _ _ _ _ _
     · intro L before launch start starts
-      have waves : 0 < L.waves := by
-        simp [Dispatch.waves, launch.groupSize, emptyKernel, Extent.size]
-      refine ⟨start.global, _, exit_correct waves _ (starts_ending starts), ?_, ?_⟩
+      refine ⟨start.global, _, exit_correct _ (starts_ending starts), ?_, ?_⟩
       · intro _ _ _ _
         exact empty_lowered _ _ _ _
       · intro byte _
@@ -715,7 +713,7 @@ theorem exit_program_expected : ExitProgramExpected := by
     obtain ⟨⟨m, reached, done⟩, right⟩ :=
       verified_expected _ _ verified _ _ 4 (by decide) launch start starts
     have copied := ((right m reached).2.2 done).1 0 (by omega)
-    have same := (exit_correct (by decide : 0 < (oneGroup copyArguments).waves)
+    have same := (exit_correct
       (copyKernel.access ℚ (oneGroup copyArguments) before) (starts_ending starts)).result m reached done
     rw [same, starts.global] at copied
     exact absurd copied (by decide)
