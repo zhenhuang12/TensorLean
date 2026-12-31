@@ -759,11 +759,8 @@ def environment_record(target):
 # Offline check.
 
 
-def check_directory(directory):
-    """Recheck one stored case: file digests, symbols, code objects and result."""
-    sys.path.insert(0, str(LINT))
-    from isa import InstructionIndex
-
+def check_sums(directory):
+    """Every file is listed in SHA256SUMS with its digest, and none is missing."""
     listed = {}
     for line in (directory / "SHA256SUMS").read_text().splitlines():
         digest, name = line.split("  ", 1)
@@ -775,6 +772,24 @@ def check_directory(directory):
     }
     if listed != present:
         raise ValueError("files differ from SHA256SUMS")
+
+
+def check_comparison(data):
+    if data["status"] != "passed":
+        raise ValueError("recorded reference comparison failed")
+    for label, row in data["comparison"].items():
+        if label == "LSE without a visible key" and "observed_values" in row:
+            continue
+        if not row["relative_error"] <= row["relative_bound"]:
+            raise ValueError(f"recorded error exceeds its bound: {label}")
+
+
+def check_directory(directory):
+    """Recheck one stored case: file digests, symbols, code objects and result."""
+    sys.path.insert(0, str(LINT))
+    from isa import InstructionIndex
+
+    check_sums(directory)
     data = json.loads((directory / "capture.json").read_text())
     _, _, expected_symbols, targets, entry = CASES[data["case"]]
     if data["target"] not in targets or data["entry"] != entry:
@@ -791,14 +806,22 @@ def check_directory(directory):
             raise ValueError("invalid code object digest")
         folder = directory / launch["code_object_sha256"]
         launch["abi"] = inspect_kernel(folder, launch, data["target"], isa)
-    if data["status"] != "passed":
-        raise ValueError("recorded reference comparison failed")
-    for label, row in data["comparison"].items():
-        if label == "LSE without a visible key" and "observed_values" in row:
-            continue
-        if not row["relative_error"] <= row["relative_bound"]:
-            raise ValueError(f"recorded error exceeds its bound: {label}")
+    check_comparison(data)
     return data
+
+
+def report_checks(directories, check):
+    """Print one line per stored case and tell whether any was rejected."""
+    failed = False
+    for directory in directories:
+        try:
+            data = check(directory)
+            sizes = [x["abi"]["code_bytes"] for x in data["launches"]]
+            print(f"passed {directory} code bytes {sizes}")
+        except (OSError, KeyError, ValueError) as error:
+            failed = True
+            print(f"failed {directory}: {error}")
+    return failed
 
 
 def main():
@@ -808,19 +831,11 @@ def main():
     parser.add_argument("--case", action="append", choices=CASES)
     parser.add_argument("--check", type=Path, action="append")
     args = parser.parse_args()
-    failed = False
     if args.check:
-        for directory in args.check:
-            try:
-                data = check_directory(directory)
-                sizes = [x["abi"]["code_bytes"] for x in data["launches"]]
-                print(f"passed {directory} code bytes {sizes}")
-            except (OSError, KeyError, ValueError) as error:
-                failed = True
-                print(f"failed {directory}: {error}")
-        return failed
+        return report_checks(args.check, check_directory)
     if not args.target or not args.output:
         parser.error("--target and --output are required to capture")
+    failed = False
     api, environment = environment_record(args.target)
     recorder = Recorder()
     with recorder.loading():
