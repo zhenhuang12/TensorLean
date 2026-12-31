@@ -233,11 +233,11 @@ theorem quiet_nan {a : Word} (nan : F32.isNaN a = true) : Exact.ofBits (F32.quie
     rw [ite_eq_left special, ite_eq_right mantissa]
   · split at nan <;> cases nan
 
-theorem max_exact (target : Target) (a b : Word) :
-    Exact.ofBits (F32.max target a b) = exactMax (a, .ofBits a) (b, .ofBits b) := by
-  have value : Exact.ofBits (F32.max target a b) = Exact.ofBits (F32.maxValue a b) := by
-    unfold Exact.ofBits F32.max
-    rw [F32.decode_withNaN]
+theorem signaling_nan {w : Word} (h : F32.isSignaling w = true) : F32.isNaN w = true := by
+  simp only [F32.isSignaling, Bool.and_eq_true] at h; exact h.1
+
+theorem maxValue_exact (a b : Word) :
+    Exact.ofBits (F32.maxValue a b) = exactMax (a, .ofBits a) (b, .ofBits b) := by
   have open_ : exactMax (a, .ofBits a) (b, .ofBits b) =
       if F32.isSignaling a || F32.isSignaling b then .nan
       else (Exact.ofBits a).max (Exact.ofBits b) := by
@@ -246,14 +246,12 @@ theorem max_exact (target : Target) (a b : Word) :
     · exact absurd ‹_› (ofBits_defined a)
     · exact absurd ‹_› (ofBits_defined b)
     · rfl
-  have signals {w : Word} (h : F32.isSignaling w = true) : F32.isNaN w = true := by
-    simp only [F32.isSignaling, Bool.and_eq_true] at h; exact h.1
-  rw [value, open_]
+  rw [open_]
   unfold F32.maxValue
   by_cases sa : F32.isSignaling a = true
-  · simp only [sa, ite_true, Bool.true_or, quiet_nan (signals sa)]
+  · simp only [sa, ite_true, Bool.true_or, quiet_nan (signaling_nan sa)]
   by_cases sb : F32.isSignaling b = true
-  · simp only [sa, sb, ite_true, Bool.or_true, quiet_nan (signals sb), Bool.false_eq_true, ite_false]
+  · simp only [sa, sb, ite_true, Bool.or_true, quiet_nan (signaling_nan sb), Bool.false_eq_true, ite_false]
   simp only [sa, sb, Bool.or_self, Bool.false_eq_true, ite_false]
   by_cases na : F32.isNaN a = true
   · rw [ite_eq_left na, (nan_exact a).mp na]
@@ -283,6 +281,90 @@ theorem max_exact (target : Target) (a b : Word) :
     simp only [Bool.and_eq_true] at zeros
     split <;> split <;> simp only [isZero_exact zeros.1, isZero_exact zeros.2]
   · split <;> rfl
+
+theorem minF32_exact (a b : Word) :
+    Exact.ofBits (Lowering.Ops.minF32 true a b) = exactMin (a, .ofBits a) (b, .ofBits b) := by
+  have open_ : exactMin (a, .ofBits a) (b, .ofBits b) =
+      if F32.isSignaling a || F32.isSignaling b then .nan
+      else (Exact.ofBits a).min (Exact.ofBits b) := by
+    unfold exactMin
+    split
+    · exact absurd ‹_› (ofBits_defined a)
+    · exact absurd ‹_› (ofBits_defined b)
+    · rfl
+  rw [open_]
+  have value : Lowering.Ops.minF32 true a b = if F32.isSignaling a then F32.quiet a
+      else if F32.isSignaling b then F32.quiet b
+      else if F32.isNaN a then b
+      else if F32.isNaN b then a
+      else if a = 0 ∧ b = Lowering.Ops.negativeZero then b
+      else if a = Lowering.Ops.negativeZero ∧ b = 0 then a
+      else if F32.less a b then a else b := by
+    have order : Lowering.Ops.Value.less (F32.decode a) (F32.decode b) = F32.less a b := by
+      unfold F32.less
+      cases F32.decode a with
+      | inf negative => cases negative <;> cases F32.decode b <;> first | rfl | (rename_i n; cases n <;> rfl)
+      | _ => cases F32.decode b <;> rfl
+    unfold Lowering.Ops.minF32
+    rw [order]
+    rfl
+  rw [value]
+  by_cases sa : F32.isSignaling a = true
+  · simp only [sa, ite_true, Bool.true_or, quiet_nan (signaling_nan sa)]
+  by_cases sb : F32.isSignaling b = true
+  · simp only [sa, sb, ite_true, Bool.or_true, quiet_nan (signaling_nan sb), Bool.false_eq_true, ite_false]
+  simp only [sa, sb, Bool.or_self, Bool.false_eq_true, ite_false]
+  by_cases na : F32.isNaN a = true
+  · rw [ite_eq_left na, (nan_exact a).mp na]
+    cases h : Exact.ofBits b <;> first | rfl | exact absurd h (ofBits_defined b)
+  rw [ite_eq_right na]
+  by_cases nb : F32.isNaN b = true
+  · rw [ite_eq_left nb, (nan_exact b).mp nb]
+    cases h : Exact.ofBits a <;> first | rfl | exact absurd h (ofBits_defined a)
+  rw [ite_eq_right nb]
+  have na' := fun h => na ((nan_exact a).mpr h)
+  have nb' := fun h => nb ((nan_exact b).mpr h)
+  have smaller : (Exact.ofBits a).min (Exact.ofBits b) =
+      if F32.less a b then Exact.ofBits a else Exact.ofBits b := by
+    have := less_exact a b
+    unfold Exact.min
+    split
+    · exact absurd ‹_› (ofBits_defined a)
+    · exact absurd ‹_› (ofBits_defined b)
+    · exact absurd ‹_› na'
+    · exact absurd ‹_› nb'
+    · by_cases h : F32.less a b = true
+      · rw [ite_eq_left h, ite_eq_left (this.mp h)]
+      · rw [ite_eq_right h, ite_eq_right (fun l => h (this.mpr l))]
+  rw [smaller]
+  have positive : Exact.ofBits 0 = .finite 0 := isZero_exact rfl
+  have negative : Exact.ofBits Lowering.Ops.negativeZero = .finite 0 := isZero_exact rfl
+  split
+  · rename_i zeros
+    rw [zeros.1, zeros.2, positive, negative, ite_self]
+  · split
+    · rename_i zeros
+      rw [zeros.1, zeros.2, positive, negative, ite_self]
+    · split <;> rfl
+
+theorem max_exact (target : Target) (a b : Word) :
+    Exact.ofBits (F32.max target a b) = exactMax (a, .ofBits a) (b, .ofBits b) := by
+  rw [← maxValue_exact]
+  unfold Exact.ofBits F32.max
+  rw [F32.decode_withNaN]
+
+theorem max3_exact (target : Target) (a b c : Word) : Exact.ofBits (F32.max3 target a b c) =
+    exactMax (F32.maxValue a b, exactMax (a, .ofBits a) (b, .ofBits b)) (c, .ofBits c) := by
+  rw [← maxValue_exact, ← maxValue_exact]
+  unfold Exact.ofBits F32.max3
+  rw [F32.decode_withNaN]
+
+theorem min_exact (target : Target) (a b : Word) :
+    Exact.ofBits (FOp2.min.eval target a b) = exactMin (a, .ofBits a) (b, .ofBits b) := by
+  rw [← minF32_exact]
+  unfold Exact.ofBits
+  simp only [FOp2.eval]
+  rw [F32.decode_withNaN]
 
 /-- An operand whose exact readings are those of its bits. -/
 def Reading.Agrees (reading : Reading) : Prop :=
@@ -426,15 +508,19 @@ theorem LaneOp.exact_of_not_rounds {op : LaneOp} (exact : op.rounds = false) (ar
   match op, args with
   | .neg target, [a] => cases h; exact (neg_exact target a).symm
   | .fop2 target .max, [a, b] => cases h; exact (max_exact target a b).symm
+  | .fop2 target .min, [a, b] => cases h; exact (min_exact target a b).symm
+  | .fop3 target .max3, [a, b, c] => cases h; exact (max3_exact target a b c).symm
   | .neg _, [] | .neg _, _ :: _ :: _ | .fop2 _ .max, [] | .fop2 _ .max, [_]
-  | .fop2 _ .max, _ :: _ :: _ :: _ => cases h
+  | .fop2 _ .max, _ :: _ :: _ :: _ | .fop2 _ .min, [] | .fop2 _ .min, [_]
+  | .fop2 _ .min, _ :: _ :: _ :: _ | .fop3 _ .max3, [] | .fop3 _ .max3, [_] | .fop3 _ .max3, [_, _]
+  | .fop3 _ .max3, _ :: _ :: _ :: _ :: _ => cases h
   | .fadd _, _ | .fmul _, _ | .ffma _, _ | .fop2 _ .ldexp, _ | .clamp, _ | .approx .., _
   | .math .., _ | .fop1 _ .cvtF32I32, _ | .fop1 _ .cvtF32U32, _ | .fop2 _ .add, _
   | .fop2 _ .mul, _ => cases exact
   | .bin _, _ | .reverse, _ | .eq, _ | .slt, _ | .nonzero, _ | .select, _ | .wide .., _
   | .mad _, _ | .madSigned _, _ | .addCarry .., _ | .firstOne, _ | .narrow _, _ | .vop1 _, _
-  | .vop2 _, _ | .vop3 _, _ | .sop2 _, _ | .carry _, _ | .fop3 .., _ | .vcmp _, _ | .scmp _, _
-  | .divide _, _ | .divScale _, _ | .divScaled _, _ | .divFmas _, _ | .divFixup _, _ | .fop2 _ .min, _
+  | .vop2 _, _ | .vop3 _, _ | .sop2 _, _ | .carry _, _  | .vcmp _, _ | .scmp _, _
+  | .divide _, _ | .divScale _, _ | .divScaled _, _ | .divFmas _, _ | .divFixup _, _
   | .fop1 _ .floor, _ | .fop1 _ .ceil, _ | .fop1 _ .trunc, _ | .fop1 _ .rndne, _
   | .fop1 _ .cvtI32F32, _ | .fop1 _ .cvtU32F32, _ | .fop1 _ .cvtF16F32, _
   | .fop1 _ .cvtF32F16, _ => cases h

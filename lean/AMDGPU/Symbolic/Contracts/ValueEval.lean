@@ -12,8 +12,13 @@ theorem exact_maximum_expected : ExactMaximumExpected := by
     by_cases less : x < y
     · rw [max_eq_right less.le]; exact if_pos less
     · rw [max_eq_left (not_lt.mp less)]; exact if_neg less
-  simp only [LaneOp.exact, number, exactMax, quiet, quiet', Bool.or_self, Bool.false_eq_true, if_false,
-    value]
+  have value' : (Exact.finite x).min (.finite y) = .finite (min x y) := by
+    unfold Exact.min
+    by_cases less : x < y
+    · rw [min_eq_left less.le]; exact if_pos less
+    · rw [min_eq_right (not_lt.mp less)]; exact if_neg less
+  simp only [LaneOp.exact, number, exactMax, exactMin, quiet, quiet', Bool.or_self, Bool.false_eq_true,
+    if_false, value, value', and_self]
 
 theorem log_eq {base x : ℝ} (positive : 0 < x) : Exact.log base (.finite x) =
     .finite (Real.logb base x) := by

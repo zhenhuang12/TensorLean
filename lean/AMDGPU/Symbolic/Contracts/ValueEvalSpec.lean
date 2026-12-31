@@ -22,10 +22,11 @@ def ExactArithmeticExpected : Prop := ∀ (target : AMDGPU.Target) (a b c : Word
   LaneOp.exact (.fop1 target .cvtF32I32) [number a x] = some (.finite a.toInt) ∧
   LaneOp.exact (.fop1 target .cvtF32U32) [number a x] = some (.finite a.toNat)
 
-/-- The maximum of two numbers, unless an operand is a signaling NaN. -/
+/-- The maximum and minimum of two numbers, unless an operand is a signaling NaN. -/
 def ExactMaximumExpected : Prop := ∀ (target : AMDGPU.Target) (a b : Word) (x y : ℝ),
   F32.isSignaling a = false → F32.isSignaling b = false →
-    LaneOp.exact (.fop2 target .max) [number a x, number b y] = some (.finite (max x y))
+    LaneOp.exact (.fop2 target .max) [number a x, number b y] = some (.finite (max x y)) ∧
+    LaneOp.exact (.fop2 target .min) [number a x, number b y] = some (.finite (min x y))
 
 /-- The functions that the compiler builds from several instructions, with a natural logarithm. -/
 def ExactFunctionsExpected : Prop := ∀ (target : AMDGPU.Target) (a b : Word) (x y : ℝ),

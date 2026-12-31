@@ -77,6 +77,14 @@ def max : Exact → Exact → Exact
   | a, .nan => a
   | a, b => if less a b then b else a
 
+open Classical in
+/-- The smaller operand. A NaN operand is ignored. -/
+def min : Exact → Exact → Exact
+  | .undefined, _ | _, .undefined => .undefined
+  | .nan, b => b
+  | a, .nan => a
+  | a, b => if less a b then a else b
+
 /-- `x * 2 ^ power`. -/
 def scale (power : ℤ) : Exact → Exact
   | .finite x => .finite (x * 2 ^ power)
@@ -87,7 +95,7 @@ def clamp : Exact → Exact
   | .undefined => .undefined
   | .nan | .inf true => .finite 0
   | .inf false => .finite 1
-  | .finite x => .finite (Max.max 0 (min x 1))
+  | .finite x => .finite (Max.max 0 (Min.min x 1))
 
 /-- `base ^ x` for a base above 1. -/
 def power (base : ℝ) : Exact → Exact
@@ -181,6 +189,12 @@ def exactMax (a b : Word × Exact) : Exact :=
   | .undefined, _ | _, .undefined => .undefined
   | _, _ => if F32.isSignaling a.1 || F32.isSignaling b.1 then .nan else a.2.max b.2
 
+/-- `V_MIN_F32`. A signaling NaN makes the result NaN. -/
+def exactMin (a b : Word × Exact) : Exact :=
+  match a.2, b.2 with
+  | .undefined, _ | _, .undefined => .undefined
+  | _, _ => if F32.isSignaling a.1 || F32.isSignaling b.1 then .nan else a.2.min b.2
+
 /-- The operand `A[line, k]` or `B[k, line]` of a bf16 product, laid out as in `MfmaShape.factor`. -/
 def MfmaShape.exactFactor (shape : MfmaShape) (args : List Reading) (first line k : Nat) : Exact :=
   let item := k % shape.perLane
@@ -220,6 +234,9 @@ def LaneOp.exact (op : LaneOp) (args : List (Word × ExactWord)) : Option Exact 
   | .ffma _, [a, b, c] => some ((a.2.word.mul b.2.word).add c.2.word)
   | .neg _, [a] => some a.2.word.neg
   | .fop2 _ .max, [a, b] => some (exactMax (a.1, a.2.word) (b.1, b.2.word))
+  | .fop2 _ .min, [a, b] => some (exactMin (a.1, a.2.word) (b.1, b.2.word))
+  | .fop3 _ .max3, [a, b, c] => some (exactMax
+      (F32.maxValue a.1 b.1, exactMax (a.1, a.2.word) (b.1, b.2.word)) (c.1, c.2.word))
   | .fop2 _ .ldexp, [a, b] => some (a.2.word.scale b.1.toInt)
   | .fop1 _ .cvtF32I32, [a] => some (.finite a.1.toInt)
   | .fop1 _ .cvtF32U32, [a] => some (.finite a.1.toNat)
