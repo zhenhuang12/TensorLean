@@ -328,7 +328,7 @@ theorem OpIs.space {env : Env} {G : Graph} {op : SymOp} {pending : Pending}
 
 theorem OpIs.load {env : Env} {G : Graph} {op : SymOp} {pending : Pending}
     (h : OpIs env G op pending) (load : op.isLoad = true) (space : Space) :
-    pending.written space = [] ∧ pending.isAtomic = false := by
+    pending.written space = [] ∧ pending.isLate = false := by
   obtain ⟨_, _, rfl⟩ := h
   cases op <;> first | exact ⟨rfl, rfl⟩ | cases load
 
@@ -557,6 +557,7 @@ theorem Event.holds_congr {P : Plan Group waves} {access : Access} {g : Group} {
   | check required => exact Check.holds_congr le bound
   | decided condition taken =>
     simp only [Event.Holds, le.value env condition (bound _ (by simp [Event.ids]))]
+  | unwaited pc => rfl
 
 theorem operations_congr {env : Env} {G G' : Graph} (le : G.Le G') {events : List Event}
     (bound : Bounded G events) : operations env G' events = operations env G events := by
@@ -725,7 +726,7 @@ inductive MayIssue (P : Plan Group waves) (access : Access) (g : Group) (i : Fin
   | access {op} (valid : P.OpValid access g i x.interval op) : MayIssue P access g i x false op
   | readback {op} (allowed : op.Allowed access) (load : ∀ space, op.written space = [])
       (reads : ∀ entry ∈ op.reads, ∀ k < op.size, P.Readable g i x op entry.1 (entry.2 + k))
-      (plain : op.isAtomic = false) : MayIssue P access g i x true op
+      (plain : op.isLate = false) : MayIssue P access g i x true op
   | update {readback kind writes} (allowed : (Pending.rmw .global kind writes).Allowed access)
       (sums : ∀ entry ∈ writes, P.globalSum entry.1 = some kind) :
       MayIssue P access g i x readback (.rmw .global kind writes)
@@ -961,11 +962,8 @@ theorem step_sound {env : Env} {code : Code} (of : code.Of program) (memory : en
     exact ⟨le, by simp [Bounded], ⟨_, described⟩, fun _ =>
       ⟨_, .wait active fetch clear concrete, .none rfl rfl rfl, described⟩⟩
   | barrier =>
-    dsimp only at ok
-    generalize idle : (p.lgkm.isEmpty && !p.olderLgkm) = free at ok
-    cases free <;> cases ok
-    simp only [Bool.and_eq_true, List.isEmpty_iff, Bool.not_eq_true'] at idle
-    have settled : x.lgkm = [] := Outstanding.empty (by simpa [idle.1, idle.2] using h.lgkm)
+    cases ok
+    generalize idle : (p.lgkm.isEmpty && !p.olderLgkm) = free
     have later : ∀ entry ∈ p.stores, (∀ id ∈ entry.2.ids, id < S.graph.size) ∧
         entry.1 ≤ p.interval + 1 ∧ entry.2.denote env S.graph ∈ x.issued ∧
         (entry.1 = p.interval + 1 → entry.2.denote env S.graph ∈ ([] : List Pending)) := by
@@ -977,8 +975,13 @@ theorem step_sound {env : Env} {code : Code} (of : code.Of program) (memory : en
         { x with pc := x.pc + size, interval := x.interval + 1, recent := [] } :=
       { regs := describes, pc := next, interval := by simp only [h.interval]; omega, vm := h.vm
         lgkm := h.lgkm, vm_global := h.vm_global, finished := h.finished, stores := later }
-    exact ⟨le, by simp [Bounded], ⟨_, described⟩, fun _ =>
-      ⟨_, .barrier active fetch concrete settled h.vm_global, .barrier rfl rfl, described⟩⟩
+    refine ⟨le, by cases free <;> simp [Bounded, Event.ids], ⟨_, described⟩, fun holds => ?_⟩
+    cases free with
+    | false => exact (holds _ (List.mem_singleton.mpr rfl)).elim
+    | true =>
+      simp only [Bool.and_eq_true, List.isEmpty_iff, Bool.not_eq_true'] at idle
+      have settled : x.lgkm = [] := Outstanding.empty (by simpa [idle.1, idle.2] using h.lgkm)
+      exact ⟨_, .barrier active fetch concrete settled h.vm_global, .barrier rfl rfl, described⟩
   | exit =>
     cases ok
     have described : SymPoint.Describes { p with

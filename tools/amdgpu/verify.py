@@ -455,13 +455,21 @@ def remove_builds(owners):
     REBUILT.update(owners.items())
 
 
+def link_or_copy(source, target):
+    """Avoid copying large files. No build runs while the audit folder exists."""
+    try:
+        os.link(source, target)
+    except OSError:
+        shutil.copyfile(source, target)
+
+
 def collect_modules(owners, temp, packages, cwd):
     """Collect the compiled modules under one search path entry.
 
     Lean resolves a module in the first entry that contains its root directory,
     so AMDGPU modules of three packages need a common directory. Only the given
-    modules are copied, because leanchecker resolves links. Any other repository
-    module fails to import.
+    modules are included, as hard links because leanchecker resolves symbolic
+    ones. Any other repository module fails to import.
     """
     for module, package in owners.items():
         path = Path(*module.split("."))
@@ -471,7 +479,7 @@ def collect_modules(owners, temp, packages, cwd):
         target = temp / path
         target.parent.mkdir(parents=True, exist_ok=True)
         for file in source.parent.glob(source.name + ".*"):
-            shutil.copyfile(file, target.parent / file.name)
+            link_or_copy(file, target.parent / file.name)
     local = {compiled(package).resolve() for package in packages}
     search = run(["lake", "env", "printenv", "LEAN_PATH"], cwd).strip().split(":")
     dependencies = [entry for entry in search if Path(entry).resolve() not in local]
@@ -618,7 +626,15 @@ def audit_module(contract, cwd, values=None):
     records = check_axioms(output, [check.theorem for check in checks])
     if contract.capture_sha256:
         bound = [set(record["parameters"]) for record in records]
+        # The domain of a split declaration does not mention the program.
+        about_domain = {
+            check.theorem
+            for name, check in contract.checks.items()
+            if name.endswith("/domain")
+        }
         for check, names in zip(checks, bound, strict=True):
+            if check.theorem in about_domain:
+                continue
             if "capture_sha256" in values:
                 valid = bool(names)
             else:

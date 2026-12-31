@@ -1,4 +1,4 @@
-import AMDGPU.Lowering.FloatFormat
+import AMDGPU.Semantics.FloatFormat
 import AMDGPU.Semantics.Accuracy
 import AMDGPU.Symbolic.SymTerm
 

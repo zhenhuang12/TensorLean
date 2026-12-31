@@ -325,6 +325,13 @@ theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
     simp only [vreads, List.mem_cons] at vw
     simp only [Instr.effect, Regs.locate_congr (fun i hi => vw i (.inr hi)) so (exec sm), exec sm,
       vw src (.inl rfl)]
+  case ldsLoad target count addr resource =>
+    simp only [soperands, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp] at so
+    simp only [Instr.effect, Instr.transfer?, exec sm, so.1,
+      Regs.locate_congr (address := .buffer addr resource 0) vw
+        (by simpa [Instr.addressScalars] using so.2) (exec sm)]
+  case dsReadTr8 target dst addr offset =>
+    simp only [Instr.effect, Instr.byteLoad?, full sm, vw addr (by simp [vreads])]
   case atomic op result address data compare =>
     simp only [vreads, List.mem_append] at vw
     have value : a.vgpr data = b.vgpr data :=
@@ -380,7 +387,10 @@ theorem Instr.effect_memory_within {instr : Instr} {r : Regs} {next : Nat} {queu
     | (simp only [Effect.memory.injEq] at h
        obtain ⟨_, h⟩ := h
        subst h
-       simp +contextual [Pending.vregs, Pending.sregs, sregs, vregs, block])
+       first
+       | (have := (byteLoad?_full ‹_›).2
+          simp [Pending.vregs, Pending.sregs, sregs, vregs, this])
+       | simp +contextual [Pending.vregs, Pending.sregs, sregs, vregs, block])
 
 namespace Pending
 
@@ -411,6 +421,10 @@ theorem regWrites_dst {op : Pending} {memory} {write} (h : write ∈ op.regWrite
     subst h
     simp [vregs]
   | tload dst addresses source =>
+    simp only [regWrites, List.mem_cons, List.not_mem_nil, or_false] at h
+    rcases h with rfl | rfl <;> simp [vregs]
+  | fill => simp [regWrites] at h
+  | bload load =>
     simp only [regWrites, List.mem_cons, List.not_mem_nil, or_false] at h
     rcases h with rfl | rfl <;> simp [vregs]
   | deliver dst mask values =>
@@ -494,6 +508,13 @@ theorem lanewise_agree {op : Atomic} {a b : Memory}
     exact ⟨lane, List.mem_finRange _, by simp [found]⟩) (byte - address) (by omega)
   simpa [Nat.add_sub_cancel' low] using this
 
+/-- A transposed byte load depends on the eight bytes of each lane. -/
+theorem _root_.AMDGPU.ByteLoad.register_congr (load : ByteLoad) {memory memory' : Memory}
+    (upper : Bool) (same : ∀ (lane : Fin 64) (part : Fin 8),
+      memory (load.addresses[lane] + part.val) = memory' (load.addresses[lane] + part.val)) :
+    load.register memory upper = load.register memory' upper := by
+  simp only [ByteLoad.register, same]
+
 /-- Only the bytes an operation reads matter for its result. -/
 theorem regWrites_congr (op : Pending) (memory memory' : Space → Memory)
     (h : ∀ entry ∈ op.reads, ∀ k < op.size,
@@ -507,7 +528,7 @@ theorem regWrites_congr (op : Pending) (memory memory' : Space → Memory)
     simp only [Memory.read, h 3 (by omega), h 2 (by omega), h 1 (by omega)]
     rw [show memory entry.1 entry.2 = memory' entry.1 entry.2 from h 0 (by omega)]
   cases op with
-  | store | nstore | rmw | deliver => rfl
+  | store | nstore | rmw | fill | deliver => rfl
   | lanewise op =>
     have agree := lanewise_agree (a := memory op.space) (b := memory' op.space)
       fun entry read k small => by
@@ -530,6 +551,20 @@ theorem regWrites_congr (op : Pending) (memory memory' : Space → Memory)
       refine narrow_congr load _ (h (space, address) ?_)
       simp only [reads, List.mem_filterMap]
       exact ⟨lane, List.mem_finRange _, by simp_all⟩
+  | bload load =>
+    have same : ∀ upper, load.register (memory .lds) upper = load.register (memory' .lds) upper :=
+      fun upper => load.register_congr upper fun lane part => by
+        have at' : ∀ k < 8, memory .lds (load.addresses[lane] + k) =
+            memory' .lds (load.addresses[lane] + k) := by
+          intro k small
+          by_cases low : k < 4
+          · exact h (.lds, load.addresses[lane]) (List.mem_flatMap.mpr ⟨lane, by simp⟩) k low
+          · have := h (.lds, load.addresses[lane] + 4)
+              (List.mem_flatMap.mpr ⟨lane, by simp⟩) (k - 4) (show k - 4 < 4 by omega)
+            rwa [show load.addresses[lane] + 4 + (k - 4) = load.addresses[lane] + k by omega]
+              at this
+        exact at' part.val part.isLt
+    simp only [regWrites, same]
   | tload dst addresses source =>
     have same : ∀ upperWord, transposed (memory .lds) addresses source upperWord =
         transposed (memory' .lds) addresses source upperWord := by

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Run the sequences of the PTX instruction rows on a device and compare them with the PTX results.
 
   isa_rows.py --target gfx942 --output rows.json
@@ -66,18 +65,18 @@ SET_UP = "; ".join(
         "s_mov_b64 exec, s[52:53]", "s_nop 15",
     ]
 )  # fmt: skip
-FINISH = "; ".join(
-    [
-        "s_nop 15", "s_mov_b64 exec, s[96:97]", "s_nop 15", "s_waitcnt vmcnt(0) lgkmcnt(0)",
-        "v_cndmask_b32 v50, 0, 1, s[54:55]", "v_cndmask_b32 v51, 0, 1, s[92:93]",
-        "global_store_dwordx4 %8, v[48:51], off", "s_waitcnt vmcnt(0)",
-    ]
-)  # fmt: skip
+FINISH = (
+    "s_nop 15; s_mov_b64 exec, s[96:97]; s_nop 15; s_waitcnt vmcnt(0) lgkmcnt(0); "
+    "v_cndmask_b32 v50, 0, 1, s[54:55]; v_cndmask_b32 v51, 0, 1, s[92:93]; "
+    "global_store_dwordx4 %8, v[48:51], off; s_waitcnt vmcnt(0)"
+)
 
 
 def statement(code):
     inputs = ", ".join(f'"v"(r[{k}])' for k in range(WORDS))
-    return f'  asm volatile(\n{lines(code)}\n    :: {inputs}, "v"(out) : {clobbers()});\n'
+    return (
+        f'  asm volatile(\n{lines(code)}\n    :: {inputs}, "v"(out) : {clobbers()});\n'
+    )
 
 
 def kernel(name, code):
@@ -118,8 +117,13 @@ def wave_kernels(rows):
     """The kernels that need several waves or workgroups, and the trap."""
 
     def wait(name, code):
-        store = "; ".join(f"ds_write_b128 %1, v[40:43] offset:{16 * k}" for k in range(16))
-        load = "; ".join(f"ds_read_b128 v[{44 + 4 * k}:{47 + 4 * k}], %4 offset:{240 - 16 * k}" for k in range(4))
+        store = "; ".join(
+            f"ds_write_b128 %1, v[40:43] offset:{16 * k}" for k in range(16)
+        )
+        load = "; ".join(
+            f"ds_read_b128 v[{44 + 4 * k}:{47 + 4 * k}], %4 offset:{240 - 16 * k}"
+            for k in range(4)
+        )
         moves = "; ".join(f"v_mov_b32 %{k}, v{44 + k}" for k in range(4))
         return f"""__global__ void {name}(const uint32_t* words, uint32_t* errors, uint32_t round) {{
   alignas(16) __shared__ uint32_t shared[64 * 64];
@@ -156,10 +160,20 @@ def wave_kernels(rows):
     const uint32_t limit = {FIRST_COUNT}u + (round + 1) * {GROUPS};
     reached[group] = round + 1;
     asm volatile(
-{lines("v_mov_b32 v40, %0; v_mov_b32 v41, %1; v_mov_b32 v42, 1; v_mov_b32 v43, 0; v_readfirstlane_b32 s50, %2; "
-       "buffer_wbl2 sc1; s_waitcnt vmcnt(0) lgkmcnt(0); " + rows["arrive"] + "; " + rows["poll"] + "; buffer_inv sc1")}
+{
+            lines(
+                "v_mov_b32 v40, %0; v_mov_b32 v41, %1; v_mov_b32 v42, 1; v_mov_b32 v43, 0; v_readfirstlane_b32 s50, %2; "
+                "buffer_wbl2 sc1; s_waitcnt vmcnt(0) lgkmcnt(0); "
+                + rows["arrive"]
+                + "; "
+                + rows["poll"]
+                + "; buffer_inv sc1"
+            )
+        }
     :: "v"(static_cast<uint32_t>(reinterpret_cast<uint64_t>(counter))),
-       "v"(static_cast<uint32_t>(reinterpret_cast<uint64_t>(counter) >> 32)), "v"(limit) : {clobbers()});
+       "v"(static_cast<uint32_t>(reinterpret_cast<uint64_t>(counter) >> 32)), "v"(limit) : {
+            clobbers()
+        });
     uint32_t wrong = 0;
     for (uint32_t other = 0; other < {GROUPS}; ++other) {{
       const uint32_t seen = reinterpret_cast<volatile uint32_t*>(reached)[other];
@@ -180,9 +194,14 @@ __global__ void guarded_trap(uint32_t* out, uint32_t trapped) {{
 
 
 def program(rows):
-    names = [name for name in rows if name not in ("group_wait", "arrive", "poll", "guarded_trap")]
+    names = [
+        name
+        for name in rows
+        if name not in ("group_wait", "arrive", "poll", "guarded_trap")
+    ]
     launches = "\n".join(
-        f'  if (name == "{name}") {name}<<<{BLOCKS}, 64>>>(in, out, source, dump);' for name in names
+        f'  if (name == "{name}") {name}<<<{BLOCKS}, 64>>>(in, out, source, dump);'
+        for name in names
     )
     host = f"""int main(int count, char** arguments) {{
   const std::string name = arguments[1];
@@ -247,7 +266,12 @@ def program(rows):
   std::fclose(file);
 }}
 """
-    return HEADER + "".join(kernel(name, rows[name]) for name in names) + wave_kernels(rows) + host
+    return (
+        HEADER
+        + "".join(kernel(name, rows[name]) for name in names)
+        + wave_kernels(rows)
+        + host
+    )
 
 
 def float_value(word):
@@ -264,11 +288,17 @@ def reduced(operation, values):
     if operation in ("and", "or", "xor"):
         result = values[0]
         for value in values[1:]:
-            result = {"and": result & value, "or": result | value, "xor": result ^ value}[operation]
+            result = {
+                "and": result & value,
+                "or": result | value,
+                "xor": result ^ value,
+            }[operation]
         return result
     if operation.startswith("f32"):
         _, least, *magnitude = operation.split("_")
-        numbers = [float_value(value & 0x7FFFFFFF if magnitude else value) for value in values]
+        numbers = [
+            float_value(value & 0x7FFFFFFF if magnitude else value) for value in values
+        ]
         return min(numbers) if least == "min" else max(numbers)
     choose = min if operation.startswith("min") else max
     return choose(values, key=signed if operation.endswith("s32") else None)
@@ -318,12 +348,16 @@ def check_warp(name, lanes, results):
                 wrong.append((lane, "an inactive lane changed"))
             continue
         members = [
-            k for k in range(LANES) if lanes[k][4] and k // 32 == lane // 32 and lanes[k][5] == words[5]
+            k
+            for k in range(LANES)
+            if lanes[k][4] and k // 32 == lane // 32 and lanes[k][5] == words[5]
         ]
         compared += 1
         if row == "vote":
             held = [predicate(k) for k in members]
-            expected = {"all": all(held), "any": any(held), "uni": len(set(held)) == 1}[form]
+            expected = {"all": all(held), "any": any(held), "uni": len(set(held)) == 1}[
+                form
+            ]
             good = own_flag == expected
         elif row == "ballot":
             good = own == sum(2 ** (k % 32) for k in members if predicate(k))
@@ -354,14 +388,21 @@ def random_waves(name, generator):
         for _ in range(LANES):
             words = [generator.getrandbits(32) for _ in range(WORDS)]
             words[1] = generator.randrange(32) if block % 2 else words[1]
-            words[2] = generator.randrange(32) * 256 + generator.randrange(32) if block % 2 else words[2]
+            words[2] = (
+                generator.randrange(32) * 256 + generator.randrange(32)
+                if block % 2
+                else words[2]
+            )
             words[3] = int(generator.random() < (0.5, 0.95, 0.0, 1.0)[block // 8])
             words[4] = int(generator.random() < chance)
             words[5] = generator.choice(keys)
             words[6] = generator.randrange(2)
             if "f32" in name:
                 # PTX leaves NaN open.
-                words[0], words[7] = (word & ~0x800000 if word >> 23 & 255 == 255 else word for word in (words[0], words[7]))
+                words[0], words[7] = (
+                    word & ~0x800000 if word >> 23 & 255 == 255 else word
+                    for word in (words[0], words[7])
+                )
             if name == "guarded_loop":
                 words[2] = generator.randrange(1, 40)
             if name.startswith("cp_async"):
@@ -376,7 +417,9 @@ def random_waves(name, generator):
                 bits = int(name.rpartition("_")[2])
                 size = 8 * generator.randrange(32 if bits == 8 else 64)
                 words[0] = 8 * generator.randrange((SHARED - size) // 8)
-                words[1] = size + (generator.getrandbits(32 - bits) << bits if bits < 32 else 0)
+                words[1] = size + (
+                    generator.getrandbits(32 - bits) << bits if bits < 32 else 0
+                )
             lanes.append(words)
         lanes[generator.randrange(LANES)][4] = 1
         waves.append(lanes)
@@ -438,8 +481,13 @@ def run_case(binary, name, directory):
             count, mistakes = check_memory(name, block, lanes, dump, source)
         elif name == "guarded_loop":
             count = LANES
-            expected = [(lane[0] + (lane[1] * lane[2] if lane[4] else 0)) % 2**32 for lane in lanes]
-            mistakes = [(k, mine[k][0]) for k in range(LANES) if mine[k][0] != expected[k]]
+            expected = [
+                (lane[0] + (lane[1] * lane[2] if lane[4] else 0)) % 2**32
+                for lane in lanes
+            ]
+            mistakes = [
+                (k, mine[k][0]) for k in range(LANES) if mine[k][0] != expected[k]
+            ]
         else:
             count, mistakes = check_warp(name, lanes, mine)
         compared += count
@@ -448,35 +496,57 @@ def run_case(binary, name, directory):
 
 
 def main():
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawTextHelpFormatter
+    )
     parser.add_argument("--target", choices=("gfx942", "gfx950"), required=True)
     parser.add_argument("--output", type=Path, required=True)
-    parser.add_argument("--rows", type=Path, help="use sequences that RowsText.lean printed before")
+    parser.add_argument(
+        "--rows", type=Path, help="use sequences that RowsText.lean printed before"
+    )
     arguments = parser.parse_args()
     if arguments.rows:
-        rows = dict(line.split("\t") for line in arguments.rows.read_text().splitlines())
+        rows = dict(
+            line.split("\t") for line in arguments.rows.read_text().splitlines()
+        )
     else:
         rows = print_rows(arguments.target)
     with tempfile.TemporaryDirectory(dir="/tmp") as name:
         directory = Path(name)
         source, binary = directory / "rows.hip", directory / "rows"
         source.write_text(program(rows))
-        subprocess.run(["hipcc", "-O1", f"--offload-arch={arguments.target}", source, "-o", binary], check=True)
+        subprocess.run(
+            [
+                "hipcc",
+                "-O1",
+                f"--offload-arch={arguments.target}",
+                source,
+                "-o",
+                binary,
+            ],
+            check=True,
+        )
 
         def output(*command):
-            done = subprocess.run([binary, *command], stdout=subprocess.PIPE, text=True, check=True)
+            done = subprocess.run(
+                [binary, *command], stdout=subprocess.PIPE, text=True, check=True
+            )
             return done.stdout.strip()
 
         device = output("device")
         if device.split(":")[0] != arguments.target:
             raise SystemExit(f"unexpected device {device}")
         single = ("group_wait", "arrive", "poll", "guarded_trap")
-        cases = {row: run_case(binary, row, directory) for row in rows if row not in single}
+        cases = {
+            row: run_case(binary, row, directory) for row in rows if row not in single
+        }
         cases["group_wait"] = {"errors": int(output("group_wait"))}
         cases["poll"] = {"workgroups": GROUPS, "rounds": ROUNDS, "runs": 100, "first_count": FIRST_COUNT,
                          "errors": int(output("poll"))}  # fmt: skip
         passed = int(output("guarded_trap", "64"))
-        trap = subprocess.run([binary, "guarded_trap", "5"], capture_output=True, text=True, check=False)
+        trap = subprocess.run(
+            [binary, "guarded_trap", "5"], capture_output=True, text=True, check=False
+        )
         cases["guarded_trap"] = {"lanes_without_trap": passed, "status_with_trap": trap.returncode,
                                  "errors": int(passed != 64 or trap.returncode == 0)}  # fmt: skip
         old_bytes = int(output("vector_wait"))
@@ -487,7 +557,9 @@ def main():
     }  # fmt: skip
     arguments.output.write_text(json.dumps(report, indent=1) + "\n")
     failed = [name for name, case in cases.items() if case["errors"]]
-    print(f"{len(cases)} cases, {len(failed)} failed: {failed}, {old_bytes} lanes read old bytes after vmcnt(0)")
+    print(
+        f"{len(cases)} cases, {len(failed)} failed: {failed}, {old_bytes} lanes read old bytes after vmcnt(0)"
+    )
     raise SystemExit(bool(failed))
 
 

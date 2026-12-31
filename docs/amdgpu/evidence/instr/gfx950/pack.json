@@ -1,0 +1,20 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "pack"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "PackExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.PackExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Pack.pack_expected"
+    },
+    "MovExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.MovExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Pack.mov_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx950.json"
+}

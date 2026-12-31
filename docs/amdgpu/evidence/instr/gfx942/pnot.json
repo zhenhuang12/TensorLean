@@ -1,0 +1,15 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "pnot"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "PredicateExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.PredicateExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Pnot.predicate_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx942.json"
+}

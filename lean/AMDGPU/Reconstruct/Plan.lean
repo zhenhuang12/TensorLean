@@ -108,7 +108,7 @@ structure OpValid (access : Access) (g : Group) (i : Fin waves) (interval : Nat)
     P.Owned g i interval space (entry.1 + k) ∧
     P.target g interval space (entry.1 + k) = wordByte entry.2 k
   /-- Atomic operations have their own rule, `Next.update`. -/
-  plain : op.isAtomic = false := by rfl
+  plain : op.isLate = false := by rfl
 
 /-- Stores the wave has issued to a memory. LDS stores count from the last barrier on. -/
 def _root_.AMDGPU.Point.stored (x : Point) : Space → List Pending
@@ -178,7 +178,7 @@ inductive Next (program : Program) (access : Access) (g : Group) (i : Fin waves)
       (effect : instr.effect x.regs (x.pc + size) = .memory queue op)
       (allowed : op.Allowed access) (load : ∀ space, op.written space = [])
       (reads : ∀ entry ∈ op.reads, ∀ k < op.size, P.Readable g i x op entry.1 (entry.2 + k))
-      (plain : op.isAtomic = false := by rfl) (counted : queue ≠ .flat := by decide) :
+      (plain : op.isLate = false := by rfl) (counted : queue ≠ .flat := by decide) :
       Next program access g i x (P.push g x queue op (x.pc + size))
   /-- An atomic operation adds to accumulated words. -/
   | update {instr size queue kind writes} (active : x.finished = false)
@@ -237,7 +237,7 @@ inductive NextWith (C : Cells Group waves) (program : Program) (access : Access)
       (effect : instr.effect x.regs (x.pc + size) = .memory .flat op)
       (allowed : op.Allowed access) (load : ∀ space, op.written space = [])
       (reads : ∀ entry ∈ op.reads, ∀ k < op.size, P.Readable g i x op entry.1 (entry.2 + k))
-      (plain : op.isAtomic = false := by rfl) :
+      (plain : op.isLate = false := by rfl) :
       NextWith C program access g i x (P.push g x .flat op (x.pc + size))
   /-- A store that writes shared cells, mixed LDS bytes, and bytes that its wave owns. -/
   | share {instr size queue op} (active : x.finished = false)
@@ -250,7 +250,7 @@ inductive NextWith (C : Cells Group waves) (program : Program) (access : Access)
         P.target g x.interval space (entry.1 + k) = wordByte entry.2 k) ∨
         (space = .global ∧ C.Takes (g, i) op.size entry) ∨
         space = .lds ∧ P.Mixes C g i x.interval op.size entry)
-      (plain : op.isAtomic = false := by rfl)
+      (plain : op.isLate = false := by rfl)
       (counted : queue = .flat → C.flats := by nofun) :
       NextWith C program access g i x (P.push g x queue op (x.pc + size))
 

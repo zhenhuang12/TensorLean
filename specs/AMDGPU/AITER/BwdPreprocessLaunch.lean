@@ -95,14 +95,14 @@ theorem ready_of_words (pre : CapturedPre a grid kernarg memory) (full : x.regs.
 
 section
 
-variable {start : Machine grid.Group 8} {firmware : Firmware}
+variable {target : Target} {start : Machine grid.Group 8} {firmware : Firmware}
 
 /-- What the launch state of this dispatch says of wave `i` of workgroup `g`. -/
 structure Launched (firmware : Firmware) (kernarg : BitVec 64) (memory : Memory) (g : grid.Group)
     (i : Fin 8) (w : Wave) : Prop where
   pc : w.pc = capturedAbi.firstPc 0 firmware
   running : w.status = .running
-  idle : w.vm = [] ∧ w.lgkm = []
+  idle : w.vm = [] ∧ w.lgkm = [] ∧ w.flat = []
   exec : w.regs.Full
   kernarg_pointer : w.regs.pair 0 = kernarg
   preloaded : firmware = .preloading → ∀ k < 14,
@@ -168,8 +168,8 @@ def prologueTrace (P : Plan grid.Group 8) (g : grid.Group) (x : Point) (full : x
 
 theorem prologue_memory (pre : CapturedPre a grid kernarg start.global) (full : x.regs.Full)
     (pointer : x.regs.pair 0 = kernarg) {n : Nat} {step : Step} (found : prologue[n]? = some step) :
-    MemoryValid (plan rowOf a start) (access 256 a grid kernarg) g i
-      ((prologueTrace (plan rowOf a start) g x full).point n) step := by
+    MemoryValid (plan target rowOf a start) (access 256 a grid kernarg) g i
+      ((prologueTrace (plan target rowOf a start) g x full).point n) step := by
   by_cases kind : step.1.isMemory = true
   case neg => exact fun h => absurd h kind
   have places : ∀ n < prologue.length, (prologue[n]?.any fun step => step.1.isMemory) = true →
@@ -177,13 +177,13 @@ theorem prologue_memory (pre : CapturedPre a grid kernarg start.global) (full : 
   have place := places n (List.getElem?_eq_some_iff.mp found).1 (by simp [found, kind])
   simp only [List.mem_cons, List.not_mem_nil, or_false] at place
   have base (n : Nat) (h : n ∈ [0, 1, 2]) :
-      (prologueTrace (plan rowOf a start) g x full).q n 0 = kernarg := by
+      (prologueTrace (plan target rowOf a start) g x full).q n 0 = kernarg := by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at h
     rcases h with rfl | rfl | rfl <;> try straight_line_frame
     all_goals exact pointer
   rcases place with rfl | rfl | rfl <;> cases Option.some.inj found
   all_goals
-    refine (prologueTrace (plan rowOf a start) g x full).sload_valid fun k lt => ?_
+    refine (prologueTrace (plan target rowOf a start) g x full).sload_valid fun k lt => ?_
     rw [base _ (by decide)]
   · exact readable_kernarg pre g _ (k := k) (by omega)
   · exact (show kernarg.toNat + 8 + 4 * k = kernarg.toNat + 4 * (2 + k) by omega) ▸
@@ -199,14 +199,14 @@ theorem prologue_words {P : Plan grid.Group 8} (full : x.regs.Full)
   interval_cases k <;> (straight_line [pointer]; rfl)
 
 /-- Where `main` starts. -/
-noncomputable def mainStart (rowOf : Nat → Nat) (a : Args) (firmware : Firmware)
+noncomputable def mainStart (target : Target) (rowOf : Nat → Nat) (a : Args) (firmware : Firmware)
     (start : Machine grid.Group 8) (g : grid.Group) (i : Fin 8) : Point :=
-  pointAt (plan rowOf a start) g (before firmware) (launchPoint firmware start g i)
+  pointAt (plan target rowOf a start) g (before firmware) (launchPoint firmware start g i)
     (before firmware).length
 
 theorem main_ready (starts : Starts capturedAbi firmware kernarg start)
     (pre : CapturedPre a grid kernarg start.global) (g : grid.Group) (i : Fin 8) :
-    Ready a kernarg (plan rowOf a start).globalStart g i (mainStart rowOf a firmware start g i) := by
+    Ready a kernarg (plan target rowOf a start).globalStart g i (mainStart target rowOf a firmware start g i) := by
   have launch := launched starts g i
   have full : (launchPoint firmware start g i).regs.Full := launch.exec
   cases firmware with
@@ -215,9 +215,9 @@ theorem main_ready (starts : Starts capturedAbi firmware kernarg start)
       launch.group_y launch.group_z launch.workitem
     exact launch.preloaded rfl k lt
   | plain =>
-    have ready := prologue_words (kernarg := kernarg) (P := plan rowOf a start) (g := g) full
+    have ready := prologue_words (kernarg := kernarg) (P := plan target rowOf a start) (g := g) full
       launch.kernarg_pointer
-    let T := prologueTrace (plan rowOf a start) g (launchPoint .plain start g i) full
+    let T := prologueTrace (plan target rowOf a start) g (launchPoint .plain start g i) full
     have same_s (reg : SReg) (h : quiet (·.definedS.contains reg) prologue 0 5 = true) :
         T.s 5 reg = (start.wave g i).regs.sgpr reg := T.s_frame reg h
     refine ready_of_words pre (T.full_at 5) ?_ ?_ ready ?_ ?_ ?_ ?_

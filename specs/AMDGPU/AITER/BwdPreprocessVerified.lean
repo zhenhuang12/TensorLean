@@ -60,8 +60,8 @@ def operandsOf (x y : ℕ → Word) : DotTree → Reconstruct.Numerics.DotTree
   | .fused d rest => .fma (x d) (y d) (operandsOf x y rest)
   | .sum left right => .add (operandsOf x y left) (operandsOf x y right)
 
-theorem operandsOf_value (x y : ℕ → Word) (tree : DotTree) :
-    (operandsOf x y tree).value = tree.eval x y := by
+theorem operandsOf_value (target : Target) (x y : ℕ → Word) (tree : DotTree) :
+    (operandsOf x y tree).value target = tree.eval target x y := by
   induction tree <;> simp only [operandsOf, Reconstruct.Numerics.DotTree.value, DotTree.eval, *]
 
 theorem operandsOf_pairs (x y : ℕ → Word) (tree : DotTree) :
@@ -76,10 +76,11 @@ theorem sum_range (f : ℕ → ℚ) : ((List.range 128).map f).sum = ∑ d : Fin
   rfl
 
 /-- The error of the kernel's sum for inputs in the specification's range. -/
-theorem delta_error {x y : ℕ → Word} {p q : Fin 128 → ℚ}
+theorem delta_error (target : Target) {x y : ℕ → Word} {p q : Fin 128 → ℚ}
     (left : ∀ d : Fin 128, F32.number? (x d) = some (p d))
     (right : ∀ d : Fin 128, F32.number? (y d) = some (q d))
-    (small : ∀ d, |p d| ≤ 6 ∧ |q d| ≤ 6) : ∃ result, F32.number? (deltaTree.eval x y) = some result ∧
+    (small : ∀ d, |p d| ≤ 6 ∧ |q d| ≤ 6) :
+    ∃ result, F32.number? (deltaTree.eval target x y) = some result ∧
       |result - ∑ d, p d * q d| ≤ 9 / 2 ^ 24 * ∑ d, |p d * q d| + 1 / 2 ^ 142 := by
   set tree := operandsOf x y deltaTree with given
   have sums (f : Word × Word → ℚ) : (tree.pairs.map f).sum = ∑ d : Fin 128, f (x d, y d) := by
@@ -123,7 +124,7 @@ theorem delta_error {x y : ℕ → Word} {p q : Fin 128 → ℚ}
       F32.maxFinite_eq, abs_of_nonneg low]
     refine lt_of_le_of_lt (by linarith) (lt_trans top ?_)
     norm_num
-  obtain ⟨result, value, close⟩ := Reconstruct.Numerics.forward_error_expected tree finite range
+  obtain ⟨result, value, close⟩ := Reconstruct.Numerics.forward_error_expected target tree finite range
   rw [operandsOf_value] at value
   rw [exact, magnitude, growth, underflow] at close
   refine ⟨result, value, close.trans (add_le_add ?_ ?_)⟩
@@ -494,12 +495,12 @@ theorem cast_close {n : ℕ} {p q : Fin n → ℚ} {result tol floor : ℚ}
   simpa only [Rat.cast_add, Rat.cast_abs, Rat.cast_sub, sum, Rat.cast_mul] using cast
 
 /-- The value the code computes for a row is the specified one, to the tolerance. -/
-theorem delta_close {sizes : Sizes} {state : Unit}
+theorem delta_close (target : Target) {sizes : Sizes} {state : Unit}
     {input : Inputs 𝕜 sizes.batch sizes.heads sizes.queries sizes.headDim}
     (held : (memSpec 𝕜).Holds 𝕜 L before sizes state input) (t : Row L.groups)
     (active : (argsOf L).Active t) (b : Fin sizes.batch) (h : Fin sizes.heads) (m : Fin sizes.queries)
     (sameB : (t.batch : ℕ) = b) (sameH : (t.head : ℕ) = h) (sameM : (t.query : ℕ) = m) :
-    ∃ result : ℚ, F32.number? (deltaValue (argsOf L) before t) = some result ∧
+    ∃ result : ℚ, F32.number? (deltaValue target (argsOf L) before t) = some result ∧
       |(result : 𝕜) - ∑ d, input.Out b h m d * input.DO b h m d| ≤
         ((9 / 2 ^ 24 : ℚ) : 𝕜) * |(∑ d, |input.Out b h m d * input.DO b h m d| : 𝕜)| +
           ((1 / 2 ^ 142 : ℚ) : 𝕜) := by
@@ -532,7 +533,7 @@ theorem delta_close {sizes : Sizes} {state : Unit}
     simp only [sigmaRange] at one two
     exact ⟨by exact_mod_cast one, by exact_mod_cast two⟩
   unfold deltaValue
-  obtain ⟨result, value, close⟩ := delta_error
+  obtain ⟨result, value, close⟩ := delta_error target
     (x := fun d => bf16 before ((argsOf L).outAddress t + 2 * d))
     (y := fun d => bf16 before ((argsOf L).dOutAddress t + 2 * d)) left right small
   refine ⟨result, value, ?_⟩
@@ -769,7 +770,7 @@ theorem correct_suffices : CorrectSuffices := by
   refine exit_of fun b h m => ?_
   obtain ⟨-, -, -, host'⟩ := holds_iff.mp held'
   obtain ⟨t, active, sameB, sameH, sameM⟩ := row_active host' b h m
-  obtain ⟨result, value, close⟩ := delta_close held' t active b h m sameB sameH sameM
+  obtain ⟨result, value, close⟩ := delta_close target held' t active b h m sameB sameH sameM
   refine ⟨result, ?_, close⟩
   rw [← sameB, ← sameH, ← sameM, ← (places_eq host' t active).2.2]
   exact read_binary32 ((values t active).symm ▸ value)

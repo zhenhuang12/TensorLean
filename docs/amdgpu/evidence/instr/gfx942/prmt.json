@@ -1,0 +1,15 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "prmt"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "PermuteBytesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.PermuteBytesExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Prmt.permute_bytes_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx942.json"
+}

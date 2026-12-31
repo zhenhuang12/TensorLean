@@ -1,0 +1,25 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "mov"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "MovExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.MovExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Mov.mov_expected"
+    },
+    "PredicateExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.PredicateExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Mov.predicate_expected"
+    },
+    "PredicateConstantExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.PredicateConstantExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Mov.predicate_constant_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx950.json"
+}

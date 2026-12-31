@@ -106,9 +106,9 @@ def exported_names(fork, relative):
     return [f"{namespace[1]}.{alias}" for alias in aliases]
 
 
-def check_device_report(path, name, target):
-    """A record may cite a device report, which must exist and be for its target."""
-    if not isinstance(name, str) or Path(name).name != name:
+def check_device_report(path, name, target, cases):
+    """The cited report is for this target, has no failure and ran the contract's cases."""
+    if not isinstance(name, str) or Path(name).is_absolute() or ".." in name:
         raise SystemExit(f"{path}: hardware must name a report in the evidence folder")
     try:
         report = json.loads((evidence / name).read_text(encoding="utf-8"))
@@ -118,6 +118,10 @@ def check_device_report(path, name, target):
         raise SystemExit(f"{path}: device report {name} is not for {target}")
     if report.get("failures") != []:
         raise SystemExit(f"{path}: device report {name} does not state zero failures")
+    ran = report.get("cases", {})
+    for case in sorted(cases):
+        if case not in ran or ran[case].get("failure_count") != 0:
+            raise SystemExit(f"{path}: {name} has no passing case {case}")
 
 
 def check_provenance(path, kind, source, target, fork, names):
@@ -134,8 +138,11 @@ def check_provenance(path, kind, source, target, fork, names):
     unknown = record.keys() - (PRODUCTION_FIELDS if production else SHARED_FIELDS)
     if unknown:
         raise SystemExit(f"{path}: unchecked evidence fields {sorted(unknown)}")
-    if "hardware" in record:
-        check_device_report(path, record["hardware"], target)
+    cases = {
+        case for rule in contracts_for(target, source) for case in rule.device_cases
+    }
+    if cases or "hardware" in record:
+        check_device_report(path, record.get("hardware"), target, cases)
     try:
         check_contract(record, target, source, kind, names, repo)
     except ValueError as error:
@@ -150,13 +157,13 @@ def check_production(path, record, kind, target, fork, names, source):
     declarations = record.get("declarations")
     if not isinstance(declarations, dict):
         raise SystemExit(f"{path}: missing declaration mapping")
-    for name in names:
+    for name in [*names, *(name for name in declarations if name not in names)]:
         item = declarations.get(name)
         if not isinstance(item, dict):
             raise SystemExit(f"{path}: missing declaration {name}")
         if item.get("outcome") == "skip":
             fields = ("reason", "official_reference")
-        elif item.get("outcome") in ("proved", "disproved"):
+        elif item.get("outcome") in ("proved", "disproved", "served"):
             fields = ("theorem", "statement", "axioms_log")
         else:
             raise SystemExit(f"{path}: unknown result for {name}")
@@ -271,7 +278,8 @@ def write_matrix(target, entries):
     for kind, source, cell, names, contract in entries:
         state, _, ref = cell.partition("@")
         checks = contract.checks if contract else {}
-        for name in names or list(checks) or [""]:
+        extra = [name for name in checks if name not in names]
+        for name in [*names, *extra] or [""]:
             check = checks.get(name)
             outcome = statement = theorem = ""
             evidence = ref

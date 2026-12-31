@@ -1,0 +1,15 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "lop3"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "TableExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.TableExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Lop3.table_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx942.json"
+}
