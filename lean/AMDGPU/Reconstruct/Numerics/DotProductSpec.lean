@@ -17,10 +17,10 @@ inductive DotTree where
 namespace DotTree
 
 /-- What the instructions compute. -/
-def value : DotTree → Word
-  | mul a b => F32.mul a b
-  | fma a b addend => F32.fma a b addend.value
-  | add left right => F32.add left.value right.value
+def value (target : Target) : DotTree → Word
+  | mul a b => F32.mul target a b
+  | fma a b addend => F32.fma target a b (addend.value target)
+  | add left right => F32.add target (left.value target) (right.value target)
 
 /-- The factors of each product. -/
 def pairs : DotTree → List (Word × Word)
@@ -67,15 +67,15 @@ end DotTree
 /-- The result is a number within a relative error of the products' magnitudes plus the underflow
 term. -/
 def ForwardErrorExpected : Prop :=
-  ∀ tree : DotTree, tree.FiniteOperands → tree.InRange →
-    ∃ result, F32.number? tree.value = some result ∧
+  ∀ (target : Target) (tree : DotTree), tree.FiniteOperands → tree.InRange →
+    ∃ result, F32.number? (tree.value target) = some result ∧
       |result - tree.exact| ≤ (tree.growth - 1) * tree.magnitude + tree.underflow
 
 /-- The result is, up to the underflow term, the exact dot product of slightly changed products:
 product `i` is multiplied by a factor within `growth - 1` of 1. -/
 def BackwardErrorExpected : Prop :=
-  ∀ tree : DotTree, tree.FiniteOperands → tree.InRange →
-    ∃ result, F32.number? tree.value = some result ∧
+  ∀ (target : Target) (tree : DotTree), tree.FiniteOperands → tree.InRange →
+    ∃ result, F32.number? (tree.value target) = some result ∧
       ∃ factors : List ℚ, factors.length = tree.pairs.length ∧
         (∀ factor ∈ factors, |factor - 1| ≤ tree.growth - 1) ∧
         |result - (List.zipWith (fun pair factor => product pair * factor) tree.pairs factors).sum| ≤
