@@ -99,7 +99,7 @@ descriptor 的舍入、非规格化、IEEE、DX10_CLAMP、TG_SPLIT 等模式及�
 | 符号 | 核对类型、绑定、可见性、所属节和范围，互不重叠，名称不重复。每个 kernel 与其 `.kd` 成对。`.dynsym` 与 `.symtab` 的全局符号相同 |
 | metadata | `.symbol` 等于 `.name` 加 `.kd`，与符号一一对应。`.address_space` 与参数种类对应 |
 
-采集到的 120 份官方 code object 中没有重定位、`.data` 或带初值的变量。变量只有 HIP 加入的一字节 `__hip_cuid_*`，位于 `.bss`。因此 `.bss` 变量受支持，其余形式报 `section … is not supported`、`dynamic entry of type …` 或类型不符。单份文件有 1 至 6 个 kernel，另有两份各 268 个。
+采集到的 127 份官方 code object 中没有重定位、`.data` 或带初值的变量。变量只有 HIP 加入的一字节 `__hip_cuid_*`，位于 `.bss`。因此 `.bss` 变量受支持，其余形式报 `section … is not supported`、`dynamic entry of type …` 或类型不符。单份文件有 1 至 6 个 kernel，另有两份各 268 个。
 
 `Captures.convertQGrad942` 和 `convertQGrad950` 是 FlashAttention CK 后端的两份官方文件，各有两个 kernel 和一个变量，来自[采集件](evidence/capture-paths.md) `ck-varlen-bwd-deterministic`。预期值取自 `llvm-readelf`。
 
@@ -124,6 +124,29 @@ AITER 的汇编 kernel 和新版 LLVM 另有三种形式：
 
 正例取自官方文件 `Captures.dqConvert950` 和 `Captures.opusGemm950`。
 
+#### 官方对象的读取结果
+
+127 份官方文件共 748 个 kernel，由 [ReadObjects.lean](../../tests/amdgpu/ReadObjects.lean) 用编译后的同一读取函数执行（2026-12-31，a16-31）。没有 kernel 因容器、元数据或模式被拒绝。未装载的都在解码时因未覆盖的指令形式被拒绝，错误给出字的位置。这是执行结果，不是定理。
+
+| 文件 | kernel | 装载 | `0x3c0` | `0x3f0` | `0x0c0` |
+| --- | ---: | ---: | --- | --- | --- |
+| `f4ed8bd7359b`（gfx942，CK） | 268 | 66 | 66/268 | | |
+| `6a60c8f7d5f8`（gfx950，CK） | 268 | 68 | 68/268 | | |
+| 其余 125 份 | 212 | 189 | 110/118 | 72/72 | 7/22 |
+
+| 缺少的形式 | `f4ed8bd7359b` | `6a60c8f7d5f8` | 其余 |
+| --- | ---: | ---: | ---: |
+| 标量操作数 249（SDWA） | 94 | 94 | |
+| VOP2 操作码 41，含 SDWA | 68 | 68 | |
+| SOPC 操作码 17 | 28 | 26 | |
+| `SMEM` 标志位 | 12 | 12 | 2 |
+| SOP1 操作码 28 | | | 6 |
+| `MUBUF` 标志位 | | | 5 |
+| VOP3 操作码 668、669，VOP1 操作码 91 | | | 6 |
+| 写入 LDS 的读取、VOP3 修饰符、比较操作码 169 | | | 4 |
+
+每个 kernel 只计第一处拒绝，补齐一种形式后可能出现下一种。
+
 ### 证明模块的内存
 
 CI 的托管 runner 只有 16 GB。`Frontend.Stages` 把读取一个文件拆成容器、解码、寄存器、分支和结构化程序几步，每步只对上一步的字面结果做一次内核检查，其他证明复用这些结果。描述符名的后缀按 UTF-8 字节比较。命题没有变化。
@@ -147,6 +170,7 @@ CI 的托管 runner 只有 16 GB。`Frontend.Stages` 把读取一个文件拆成
 | `AnchorsCases` | 6.7 | 4.8，`WrongAnchorsCases` 4.3，`WrongVariablesCases` 3.6 |
 | `Programs.AttnFwd950` | 6.4 | 3.4 |
 | `ProgramCases` | 5.6 | 5.5 |
+| `LexFormsCases`、`LineProgramCases`、`EnvMessagesCases`、`AssertedSourceCases` | 新增或扩充 | 2.4、2.3、2.4、2.9 |
 
 其余模块改前改后都低于 5 GB。
 
@@ -159,6 +183,14 @@ python3 tests/amdgpu/mutate_frontend.py --scratch /tmp/mutants --jobs 24
 ```
 
 2026-12-31 在 a16-31 运行，66 个变异体全部被拒绝，未改动的副本构建成功。首轮有 5 个存活，即未装载节的地址、`sh_link`、`.symtab` 多出的全局符号、空参数名和 kernel 种类，已各补反例。变异体是手选的，不是对源码的穷举。
+
+上述脚本看证明是否失败，而证明脚本失败不等于命题为假。[refute_frontend.py](../../tests/amdgpu/refute_frontend.py) 因此反过来要求 Lean 证明命题的否定：每次改动读取器的一处，只重编受影响的模块，规格文件必须仍能编译，再从给定的文件或数值证明对应命题为假。同一反驳对未改动的读取器必须失败。
+
+```bash
+python3 tests/amdgpu/refute_frontend.py --scratch /tmp/refute --jobs 24
+```
+
+2026-12-31 在 a16-31 运行，90 个变异的命题全部被证明为假。它们包括评审报告中 Lex、Env、AssertedPtx 三行的全部存活变异，另有一批自拟的“多接受一种形式”，例如 ABI 版本 2、`.data` 节、可写的代码段、`DW_FORM_line_string`、弱符号和局部符号、指向代码之后的分支。报告中的 `RF_source_line_last` 只在行号超过副本时改变计数，而此时结果已经是 `none`，与原函数等价，这里改测行号等于副本长度的情形。
 
 ## Translate
 
