@@ -1,5 +1,5 @@
 import AMDGPU.Symbolic.Replay.AttnFwd942SharedFirst
-import AMDGPU.Symbolic.Softmax.NarrowLoop
+import AMDGPU.Symbolic.Softmax.NarrowOutput
 
 /-!
 The block-wise softmax in the graph of the captured gfx942 `attn_fwd` with SHA-256 `09bbc1c2…`, for the workgroups
@@ -293,6 +293,14 @@ set_option maxHeartbeats 1000000 in
 theorem loop_ok : loop.ok .gfx942 graph = true := by kernel_rfl
 
 theorem numbers_ok : loop.numbersOk graph numbers = true := by kernel_rfl
+
+/-- The words of the output that a lane stores, 2 columns each. -/
+def outputs : List Id :=
+  [12539, 12535, 12548, 12547, 12557, 12556, 12566, 12564, 12575, 12573, 12584, 12583, 12593, 12592, 12602,
+    12600, 12611, 12609, 12621, 12620, 12630, 12629, 12640, 12637, 12649, 12647, 12659, 12658, 12669, 12668,
+    12678, 12677]
+
+theorem outputs_ok : loop.outputsOk .gfx942 graph false outputs = true := by kernel_rfl
 
 /-- If every row of a wave has its queries, keys and values in LDS, none of the numbers that lanes `l` and `l + 32`
 combine in a different order is a NaN. -/

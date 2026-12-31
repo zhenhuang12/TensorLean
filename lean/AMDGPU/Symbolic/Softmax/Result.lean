@@ -104,9 +104,10 @@ theorem mass_near {lane : Fin 64} (here : lane.val % 32 = line) :
   · have : (l : ℝ) ≤ 2200 := by linarith [(abs_le.mp bound).2]
     exact_mod_cast this
 
-/-- Column `g` of group `k`, divided and rounded to bf16. -/
-theorem rounded_value {k g : ℕ} (hk : k < 4) (hg : g < 16) {lane : Fin 64} (here : lane.val % 32 = line) {c : ℕ}
+/-- Column `g` of group `k`, divided and rounded to bf16, and the quotient is a number before it is rounded. -/
+theorem rounded_quotient {k g : ℕ} (hk : k < 4) (hg : g < 16) {lane : Fin 64} (here : lane.val % 32 = line) {c : ℕ}
     (c_eq : c = 32 * k + (8 * (g / 4) + 4 * (lane / 32) + g % 4)) :
+    F32.isNaN (F32.mul target (G.value env loop.factor lane) (G.value env (nth loop.last.sums (16 * k + g)) lane)) = false ∧
     ∃ b : ℚ, F32.number? (F32.ofBf16 (F32.toBf16 target (F32.mul target (G.value env loop.factor lane)
         (G.value env (nth loop.last.sums (16 * k + g)) lane)))) = some b ∧
       |(b : ℝ) - column S (fun key => V key c) m (range (seenBefore sees (loop.blocks.length + 1))) /
@@ -168,7 +169,7 @@ theorem rounded_value {k g : ℕ} (hk : k < 4) (hg : g < 16) {lane : Fin 64} (he
     have := abs_sub_abs_le_abs_sub r (f * p)
     linarith
   obtain ⟨nb, cb⟩ := to_bf16_error target nr (by rw [F32.bf16_maxFinite]; exact rSize.trans_lt (by norm_num))
-  refine ⟨_, nb, quotient_near (p := p) (l := l) (c := f) (r := r) PS SM ge error0 error' error1 error cp cl ?_ ?_ ?_⟩
+  refine ⟨number_not_nan nr, _, nb, quotient_near (p := p) (l := l) (c := f) (r := r) PS SM ge error0 error' error1 error cp cl ?_ ?_ ?_⟩
   · have := cast_close cf
     push_cast at this
     exact this.trans (mul_le_mul_of_nonneg_right (by norm_num [divisionUnit]) (abs_nonneg _))
@@ -180,6 +181,17 @@ theorem rounded_value {k g : ℕ} (hk : k < 4) (hg : g < 16) {lane : Fin 64} (he
     push_cast at this
     exact this.trans (add_le_add (mul_le_mul_of_nonneg_right (by norm_num [bf16Unit]) (abs_nonneg _))
       (by norm_num [bf16Eta]))
+
+/-- Column `g` of group `k`, divided and rounded to bf16. -/
+theorem rounded_value {k g : ℕ} (hk : k < 4) (hg : g < 16) {lane : Fin 64} (here : lane.val % 32 = line) {c : ℕ}
+    (c_eq : c = 32 * k + (8 * (g / 4) + 4 * (lane / 32) + g % 4)) :
+    ∃ b : ℚ, F32.number? (F32.ofBf16 (F32.toBf16 target (F32.mul target (G.value env loop.factor lane)
+        (G.value env (nth loop.last.sums (16 * k + g)) lane)))) = some b ∧
+      |(b : ℝ) - column S (fun key => V key c) m (range (seenBefore sees (loop.blocks.length + 1))) /
+          mass S m (range (seenBefore sees (loop.blocks.length + 1)))| ≤
+        5 / 100 * (columnSize S (fun key => V key c) m (range (seenBefore sees (loop.blocks.length + 1))) /
+          mass S m (range (seenBefore sees (loop.blocks.length + 1)))) + 1 / 100000 :=
+  (rounded_quotient holds accurate state hk hg here c_eq).2
 
 /-- The logarithm of the sum of `e ^ score`. -/
 theorem logSum_value {lane : Fin 64} (here : lane.val % 32 = line) :
