@@ -34,6 +34,8 @@ structure Cells (Group : Type) (waves : Nat) where
   cell : Nat → Option (Nat × Nat) := fun _ => none
   writers : Nat → Group × Fin waves → Word → Prop := fun _ _ _ => False
   mixed : Group → Nat → Nat → Prop := fun _ _ _ => False
+  /-- Whether waves issue flat operations. -/
+  flats : Prop := False
 
 namespace Cells
 
@@ -63,6 +65,8 @@ structure Point where
   /-- Operations no wait has covered yet. -/
   vm : List Pending := []
   lgkm : List Pending := []
+  /-- The flat operations issued so far. An outstanding one is also in `lgkm`. -/
+  flat : List Pending := []
   issued : List Pending := []
   /-- Operations issued since the last barrier. -/
   recent : List Pending := []
@@ -129,6 +133,7 @@ def push (g : Group) (x : Point) (queue : Queue) (op : Pending) (next : Nat) : P
   match queue with
   | .vm => { y with vm := x.vm ++ [op] }
   | .lgkm => { y with lgkm := x.lgkm ++ [op] }
+  | .flat => { y with lgkm := x.lgkm ++ [op], flat := op :: x.flat }
 
 /-- The most vector memory operations a wait can leave outstanding. -/
 def kept (limit : Option Nat) (ops : List Pending) : List Pending :=
@@ -173,7 +178,7 @@ inductive Next (program : Program) (access : Access) (g : Group) (i : Fin waves)
       (effect : instr.effect x.regs (x.pc + size) = .memory queue op)
       (allowed : op.Allowed access) (load : ∀ space, op.written space = [])
       (reads : ∀ entry ∈ op.reads, ∀ k < op.size, P.Readable g i x op entry.1 (entry.2 + k))
-      (plain : op.isAtomic = false := by rfl) :
+      (plain : op.isAtomic = false := by rfl) (counted : queue ≠ .flat := by decide) :
       Next program access g i x (P.push g x queue op (x.pc + size))
   /-- An atomic operation adds to accumulated words. -/
   | update {instr size queue kind writes} (active : x.finished = false)
@@ -181,7 +186,8 @@ inductive Next (program : Program) (access : Access) (g : Group) (i : Fin waves)
       (clear : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false)
       (effect : instr.effect x.regs (x.pc + size) = .memory queue (.rmw .global kind writes))
       (allowed : (Pending.rmw .global kind writes).Allowed access)
-      (sums : ∀ entry ∈ writes, P.globalSum entry.1 = some kind) :
+      (sums : ∀ entry ∈ writes, P.globalSum entry.1 = some kind)
+      (counted : queue ≠ .flat := by decide) :
       Next program access g i x (P.push g x queue (.rmw .global kind writes) (x.pc + size))
   | wait {instr size vm lgkm} (active : x.finished = false)
       (fetch : program x.pc = some (instr, size))
@@ -224,6 +230,15 @@ def Mixes (C : Cells Group waves) (g : Group) (i : Fin waves) (interval size : N
 inductive NextWith (C : Cells Group waves) (program : Program) (access : Access) (g : Group)
     (i : Fin waves) (x : Point) : Point → Prop where
   | plan {y} (next : P.Next program access g i x y) : NextWith C program access g i x y
+  /-- A flat load. A flat store is a case of `share`. -/
+  | flatLoad {instr size op} (allows : C.flats) (active : x.finished = false)
+      (fetch : program x.pc = some (instr, size))
+      (clear : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false)
+      (effect : instr.effect x.regs (x.pc + size) = .memory .flat op)
+      (allowed : op.Allowed access) (load : ∀ space, op.written space = [])
+      (reads : ∀ entry ∈ op.reads, ∀ k < op.size, P.Readable g i x op entry.1 (entry.2 + k))
+      (plain : op.isAtomic = false := by rfl) :
+      NextWith C program access g i x (P.push g x .flat op (x.pc + size))
   /-- A store that writes shared cells, mixed LDS bytes, and bytes that its wave owns. -/
   | share {instr size queue op} (active : x.finished = false)
       (fetch : program x.pc = some (instr, size))
@@ -235,7 +250,8 @@ inductive NextWith (C : Cells Group waves) (program : Program) (access : Access)
         P.target g x.interval space (entry.1 + k) = wordByte entry.2 k) ∨
         (space = .global ∧ C.Takes (g, i) op.size entry) ∨
         space = .lds ∧ P.Mixes C g i x.interval op.size entry)
-      (plain : op.isAtomic = false := by rfl) :
+      (plain : op.isAtomic = false := by rfl)
+      (counted : queue = .flat → C.flats := by nofun) :
       NextWith C program access g i x (P.push g x queue op (x.pc + size))
 
 /-- An operation in the list stores to this byte. -/
@@ -335,6 +351,13 @@ structure ValidWith (C : Cells Group waves) (program : Program) (access : Access
       C.mixed g (path.point g i n).interval byte → op.StoresAt .lds byte →
         ∀ old ∈ (path.point g i n).recent, ¬old.StoresAt .lds byte := by
           exact fun _ _ _ _ _ _ _ mixed => mixed.elim
+  /-- While a flat operation is outstanding, a wait on `LGKM_CNT` asks for zero on both counters. -/
+  flat_waits : C.flats → ∀ g i n, n < path.length g i → ∀ instr size vm count,
+    program (path.point g i n).pc = some (instr, size) →
+    instr.effect (path.point g i n).regs ((path.point g i n).pc + size) = .wait vm (some count) →
+    (vm = some 0 ∧ count = 0) ∨
+      ∀ op ∈ (path.point g i n).lgkm, op ∉ (path.point g i n).flat :=
+          by exact fun flats => flats.elim
 
 /-- A plan with one writer for each byte has no shared cells. -/
 theorem Valid.toWith {program : Program} {access : Access} {start : Machine Group waves}

@@ -344,7 +344,7 @@ theorem elect_code : Implements electCode [.w32, .w32] 0 [.w32] fun operands _ =
       simp only [electCode]
       evaluate
       rfl
-    have again : BitVec.ofNat 32 (Width.w32.value (List.drop Width.w32.regs [lane, active])) = active := by
+    have again : BitVec.ofNat 32 (RegWidth.w32.value (List.drop RegWidth.w32.regs [lane, active])) = active := by
       change BitVec.ofNat 32 active.toNat = active
       rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
     simp only [value, again, equal_limit, low]

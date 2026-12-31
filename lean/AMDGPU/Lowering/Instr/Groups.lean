@@ -1,3 +1,4 @@
+import AMDGPU.Lowering.Instr.ReduceFloatRows
 import AMDGPU.Lowering.Instr.Collective
 import AMDGPU.Lowering.Instr.ControlRows
 import AMDGPU.Lowering.Instr.GroupsSpec
@@ -538,6 +539,32 @@ theorem reduce_groups_expected : ReduceGroupsExpected := by
       simp only [ready]
   · simp only [List.mem_cons, not_or]
     exact ⟨keyDst, key_free s key t apart⟩
+  · rw [control_vsrc s a aLoop r r' keeps, ready]
+
+theorem reduce_float_groups_expected : ReduceFloatGroupsExpected := by
+  intro target least abs t s key dst temp a value apart avoids tempAvoids tempDst keyDst keyTemp aAvoids aDst aTemp aLoop
+  refine ⟨fun r ready _ => ?_, ?_, control_free s key t apart, fun r r' keeps ready lane => ?_,
+    fun r r' keeps => funext fun lane => by rw [keeps.1 dst (by simp)]⟩
+  · obtain ⟨r', run, result, idle, keeps⟩ := reduce_float_rows_expected target least abs t dst temp a r avoids tempAvoids
+      tempDst apart.2.2.1
+    refine ⟨r', run, fun lane => ?_, fun lane on values each => ?_, idle, keeps⟩
+    · rw [← ready lane]
+      refine keeps.sameSource a (fun index same member => ?_) (fun index same member => ?_) lane
+      · rcases List.mem_cons.mp member with rfl | inside
+        · exact aDst same
+        rcases List.mem_cons.mp inside with rfl | inside
+        · exact aTemp same
+        · have := aAvoids.1 index same
+          rw [mem_vregs] at inside
+          omega
+      · have := aAvoids.2 index same
+        rw [mem_sregs] at member
+        omega
+    · dsimp only at on ⊢
+      rw [members_of] at each ⊢
+      exact result lane on values fun other inside => by rw [ready]; exact each other inside
+  · simp only [List.mem_cons, not_or]
+    exact ⟨keyDst, keyTemp, key_free s key t apart⟩
   · rw [control_vsrc s a aLoop r r' keeps, ready]
 
 theorem shuffle_groups_expected : ShuffleGroupsExpected := by

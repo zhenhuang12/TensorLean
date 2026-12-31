@@ -2,11 +2,12 @@ import AMDGPU.Lowering.Instr.MemorySpec
 import AMDGPU.Lowering.Instr.StraightSpec
 
 /-!
-The PTX rows `ld`, `ldv`, `st`, `stv`, `atom` and `cvta.shared` for every addressing form that has one
-counter: raw buffers, 64-bit global addresses with or without a scalar base, and LDS. `Regs.locate`
-gives the addresses, `LocateExpected` their values. PTX leaves misaligned accesses undefined. The
-machine reports them as `Pending.Allowed`. A flat instruction has no machine rule yet, so accesses in
-the PTX generic space are only covered where the compiler knows the space.
+The PTX rows `ld`, `ldv`, `st`, `stv`, `atom` and `cvta.shared` for every addressing form: raw buffers,
+64-bit global addresses with or without a scalar base, LDS, and flat addresses for the PTX generic
+space. `Regs.locate` gives the addresses, `LocateExpected` their values and
+`Machine.FlatWindowExpected` the window of a flat address. PTX leaves misaligned accesses undefined.
+The machine reports them as `Pending.Allowed`. A flat instruction whose lanes address both LDS and
+global memory faults.
 -/
 
 namespace AMDGPU.Lowering.Rows

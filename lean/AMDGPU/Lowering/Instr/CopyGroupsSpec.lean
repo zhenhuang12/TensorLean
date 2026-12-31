@@ -8,7 +8,8 @@ import AMDGPU.Lowering.Instr.SyncSpec
 A copy between global memory and LDS has operations in both counters. `VM_CNT` counts the accesses to global
 memory and completes them in order. `LGKM_CNT` counts the accesses to LDS. So a wait has to name both. The
 code for `wait_group n` is `s_waitcnt vmcnt(count) lgkmcnt(0)`, where `count` is at most the number of global
-accesses in the last `n` groups. `lgkmcnt(0)` also waits for the newer groups, which PTX allows, as copies may
+accesses in the last `n` groups. A copy through a flat address counts in both counters, and only a wait for 0 on
+both covers it, so `count` is 0 then. `lgkmcnt(0)` also waits for the newer groups, which PTX allows, as copies may
 complete at any time. Committing a group takes no instruction.
 -/
 
@@ -38,7 +39,7 @@ inductive Grouped (program : Program) (g : Group) (i : Fin waves) (start : Machi
   /-- Any other step. It adds no operation to the wave. -/
   | other {m m' groups} (before : Grouped program g i start m groups) (step : m.Step program m')
       (fewer : (m'.wave g i).vm.length ≤ (m.wave g i).vm.length ∧
-        (m'.wave g i).lgkm.length ≤ (m.wave g i).lgkm.length) : Grouped program g i start m' groups
+        (m'.wave g i).lgkm.length ≤ (m.wave g i).lgkm.length ∧ (m'.wave g i).flat.length ≤ (m.wave g i).flat.length) : Grouped program g i start m' groups
 
 /-- Every step of the machine continues the record. -/
 def GroupedCompleteExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
@@ -58,9 +59,9 @@ def GroupWaitExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
     Grouped program g i start m groups → (m.wave g i).status = .running →
     program (m.wave g i).pc = some (groupWait count, size) →
     let recent := groups.drop (groups.length - (n + 1))
-    count ≤ (queued .vm recent).length →
+    count ≤ (queued .vm recent).length → (queued .flat groups ≠ [] → count = 0) →
     (∀ w', Machine.Issue program (m.wave g i) w' → w' = { m.wave g i with pc := (m.wave g i).pc + size } ∧
-      w'.vm <:+ queued .vm recent ∧ w'.lgkm = [] ∧ (count = 0 → w'.outstanding = [])) ∧
+      w'.vm <:+ queued .vm recent ∧ w'.lgkm = [] ∧ w'.flat = [] ∧ (count = 0 → w'.outstanding = [])) ∧
     ∃ m', start.Reachable program m' ∧ (m'.wave g i).pc = (m.wave g i).pc + size ∧
       (m'.wave g i).status = .running ∧ ∀ h j, (h, j) ≠ (g, i) → m'.wave h j = m.wave h j
 

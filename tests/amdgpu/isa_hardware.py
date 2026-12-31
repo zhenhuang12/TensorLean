@@ -2204,7 +2204,7 @@ def predict(target, selected=None, words=None, mutant=None, library=None):
         file.write("\n".join(lines) + "\n")
         file.flush()
         subprocess.run(
-            ["lake", "build", "AMDGPU.Frontend.DecodeMode", "AMDGPU.Lowering.FloatFormat",
+            ["lake", "build", "AMDGPU.Frontend.DecodeMode", "AMDGPU.Semantics.FloatFormat",
              "AMDGPU.Semantics.Accuracy", "AMDGPU.Semantics.Atomic", "AMDGPU.Semantics.WaitStates"],
             cwd=ROOT / "lean", stdout=subprocess.DEVNULL, check=True,
         )  # fmt: skip

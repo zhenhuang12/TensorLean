@@ -1,5 +1,5 @@
 import AMDGPU.Frontend.DecodeMode
-import AMDGPU.Lowering.FloatFormat
+import AMDGPU.Semantics.FloatFormat
 import AMDGPU.Semantics.Accuracy
 import AMDGPU.Semantics.Atomic
 import AMDGPU.Semantics.Machine
@@ -245,7 +245,7 @@ def execute (code : Array (Option (Instr × Nat))) :
           .v (load.dst + 1) Pending.allLanes (load.register (memory .lds) true)]) memory
       else match effect instr regs.read next with
       | .regs writes target => execute code fuel target (regs.setAll writes) memory
-      | .memory _ op | .flat op =>
+      | .memory _ op =>
         let (regs, memory) := finish op regs memory
         execute code fuel next regs memory
       | .wait .. => execute code fuel next regs memory

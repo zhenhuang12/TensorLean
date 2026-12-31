@@ -100,7 +100,7 @@ def FinalValues (target : Target) (words descriptor : List Nat) (kernargs : List
   (EveryLaunch target words descriptor kernargs num_warps shared
     fun program grid a _ start => ∀ m, Machine.Reachable program start m → m.Finished →
       ∀ t : Row grid, a.Active t → m.global.read (a.deltaAddress t) =
-        deltaTree.eval (fun d => bf16 start.global (a.outAddress t + 2 * d))
+        deltaTree.eval target (fun d => bf16 start.global (a.outAddress t + 2 * d))
           (fun d => bf16 start.global (a.dOutAddress t + 2 * d))) ∧
   Source.Verified target words descriptor kernargs num_warps shared
 

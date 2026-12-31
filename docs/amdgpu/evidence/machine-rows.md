@@ -28,10 +28,10 @@
 | 文件 | 义务 | 已证 | 缺少 | 状态 |
 | --- | --- | --- | --- | --- |
 | [PtxSem/Semantics/Types.lean](../../../lean/PtxSem/Semantics/Types.lean) | 寄存器类别、位宽、操作数 | `SReg`、`VReg`、`SSrc`、`VSrc` 已定义 | 无预期命题。8、16 位访存有编码，缺 64、128 位操作数类别 | 部分 |
-| [PtxSem/Semantics/Syntax.lean](../../../lean/PtxSem/Semantics/Syntax.lean) | kernel 用到的每条指令和修饰符，其余拒绝 | `Instr` 与 `Decode`，逐条状态见 [instr.md](instr.md) | 指令未覆盖完。`flat` 访问能解码，但机器一律判为出错 | 部分 |
+| [PtxSem/Semantics/Syntax.lean](../../../lean/PtxSem/Semantics/Syntax.lean) | kernel 用到的每条指令和修饰符，其余拒绝 | `Instr` 与 `Decode`，逐条状态见 [instr.md](instr.md) | 指令未覆盖完 | 部分 |
 | [PtxSem/Semantics/InstrRegs.lean](../../../lean/PtxSem/Semantics/InstrRegs.lean) | 完整的读写寄存器集合 | `Instr.effect_regs_within`、`effect_memory_within`、`effect_congr` | 引理无独立预期命题 | 部分 |
 | [PtxSem/Semantics/ThreadState.lean](../../../lean/PtxSem/Semantics/ThreadState.lean) | 一个 wave 的寄存器、pc、状态、未完成操作 | `InactiveLaneExpected`、`ExecZeroExpected` | MODE 寄存器和其余用户 SGPR 未建模 | 部分 |
-| [PtxSem/Semantics/ThreadStep.lean](../../../lean/PtxSem/Semantics/ThreadStep.lean) | 每条指令的效果 | `Issue`、`Instr.effect`。原子操作的机器语义见 `AtomicOrderExpected`、`LanewiseExpected`、`CommutingExpected` | 依赖全部 `instr` 行。`flat` 访问没有完成规则，64 位原子操作未建模 | 部分 |
+| [PtxSem/Semantics/ThreadStep.lean](../../../lean/PtxSem/Semantics/ThreadStep.lean) | 每条指令的效果 | `Issue`、`Instr.effect`。原子操作的机器语义见 `AtomicOrderExpected`、`LanewiseExpected`、`CommutingExpected` | 依赖全部 `instr` 行。64 位原子操作未建模 | 部分 |
 | [PtxSem/Semantics/WarpStep.lean](../../../lean/PtxSem/Semantics/WarpStep.lean) | 跨 lane 操作 | DPP、readlane、writelane、permlane、MFMA 有语义，命题在 `Lowering/Instr/CollectiveSpec.lean` | PTX 32 lane 的 warp 与 64 lane 的 wave 的对应未逐项完成 | 部分 |
 | [PtxSem/Semantics/CTAState.lean](../../../lean/PtxSem/Semantics/CTAState.lean) | workgroup 共享的状态和未完成操作 | `VectorOrderExpected`、`LocalityExpected`、`EndExpected` | mbarrier、cluster、TMA 等状态未找到对应机制，须先裁定 | 待裁定 |
 | [PtxSem/Semantics/CTAStep.lean](../../../lean/PtxSem/Semantics/CTAStep.lean) | workgroup 的步进、屏障、出错、停滞 | `BarrierExpected`、`BarrierIgnoresCounters`、`EndExpected`、`NoStuckExpected`、`LocalityExpected` | 命名屏障、cluster 屏障、异步拷贝未找到对应机制，须先裁定 | 待裁定 |
@@ -39,7 +39,7 @@
 | [PtxSem/Semantics/Launch.lean](../../../lean/PtxSem/Semantics/Launch.lean) | 初始寄存器、编号、kernarg、网格 | `MachineLaunchSpec` 的 position、work item、exec、identifier、kernarg、start 命题 | 描述符到 `Dispatch` 的联系、其余用户 SGPR、隐藏参数 | 部分 |
 | [PtxSem/Semantics/Memory.lean](../../../lean/PtxSem/Semantics/Memory.lean) | 字节、读写、带类型的值 | `WordsExpected`、`ArrayExpected`，类型化取值在 `Lowering` | 8、16 位访存有语义，尚无独立预期命题 | 部分 |
 | [PtxSem/Semantics/MemoryCells.lean](../../../lean/PtxSem/Semantics/MemoryCells.lean) | 不同位宽的访问互相一致 | `Memory.wordByte_read`、`Memory.read_write` | 每种访问位宽的命题和证明 | 部分 |
-| [PtxSem/Semantics/Structured/Accesses.lean](../../../lean/PtxSem/Semantics/Structured/Accesses.lean) | 每一步的访问，两个可执行主体之间的竞争 | `ConflictExpected`、`FootprintExpected`，两个原子操作之间不算竞争，顺序的影响由终态唯一性检查 | `flat` 访问的完成规则。异步拷贝的访问须裁定 | 部分 |
+| [PtxSem/Semantics/Structured/Accesses.lean](../../../lean/PtxSem/Semantics/Structured/Accesses.lean) | 每一步的访问，两个可执行主体之间的竞争 | `ConflictExpected`、`FootprintExpected`，两个原子操作之间不算竞争，顺序的影响由终态唯一性检查 | 异步拷贝的访问须裁定 | 部分 |
 | [PtxSem/Semantics/Structured/CTAStep.lean](../../../lean/PtxSem/Semantics/Structured/CTAStep.lean) | 同 CTAStep，另含无死锁 | `DeadlockExpected`、`NoStuckExpected`、`PhasesExpected`、`BarrierExpected` | 同 CTAStep | 待裁定 |
 | [PtxSem/Semantics/Structured/Fairness.lean](../../../lean/PtxSem/Semantics/Structured/Fairness.lean) | 执行主体、弱公平、终止 | `AgentExpected`、`DeadlockExpected`、`NoStuckExpected`、`TerminationExpected`，复核确认与 PTX 命题逐条对应 | 命题自身无缺。登记须等底层模型的前提补齐，包括启动描述符对 `TG_SPLIT` 和浮点模式的检查、NaN 载荷。可见性依据见 [memory-model.md](memory-model.md) | 部分 |
 | [PtxSem/Semantics/Structured/GridStep.lean](../../../lean/PtxSem/Semantics/Structured/GridStep.lean) | 同 GridStep，另含网格无死锁 | `TerminationExpected`、`NoStuckExpected`、`DeadlockExpected` | 同 GridStep | 待裁定 |
@@ -84,12 +84,17 @@
 
 | 模块 | 命题 |
 | --- | --- |
-| [AMDGPU/Reconstruct/CertifiedSpec.lean](../../../lean/AMDGPU/Reconstruct/CertifiedSpec.lean) | `IssuedPathExpected`、`SpacedExpected`、`CertifiedExpected` |
+| [AMDGPU/Reconstruct/CertifiedSpec.lean](../../../lean/AMDGPU/Reconstruct/CertifiedSpec.lean) | `IssuedPathExpected`、`SpacedExpected`、`CertifiedExpected`、`CorrectCertifiedExpected`、`SharedCertifiedExpected` |
+| [AMDGPU/Reconstruct/ChoicesSpec.lean](../../../lean/AMDGPU/Reconstruct/ChoicesSpec.lean) | `ChoicesExpected`、`SingleResultExpected`、`OneChoiceExpected`、`ChoicesCertifiedExpected`、`OutcomeFrameExpected`、`PicksExpected`、`EitherLaneExpected` |
 | [AMDGPU/Reconstruct/FrameSpec.lean](../../../lean/AMDGPU/Reconstruct/FrameSpec.lean) | `FootprintExpected`、`FrameExpected`、`ChangedExpected`、`PostExpected`、`FinalUniqueExpected` |
+| [AMDGPU/Reconstruct/LanesSpec.lean](../../../lean/AMDGPU/Reconstruct/LanesSpec.lean) | `ReadExpected`、`BitwiseExpected`、`ArithmeticExpected`、`ShiftExpected`、`CompareExpected`、`SelectExpected`、`TableExpected`、`MaskExpected` |
+| [AMDGPU/Reconstruct/OutcomeSpec.lean](../../../lean/AMDGPU/Reconstruct/OutcomeSpec.lean) | `MeetsExpected`、`MeetsOneExpected`、`MeetsCorrectExpected`、`MeetsChoicesExpected`、`MeetsPlansExpected`、`MeetsFrameExpected`、`MeetsRefutationExpected`、`MixedStoreExpected`、`IssueExpected` |
 | [AMDGPU/Reconstruct/RefuteSpec.lean](../../../lean/AMDGPU/Reconstruct/RefuteSpec.lean) | `ScheduleExpected`、`RefutationExpected`、`CycleExpected`、`IssuedByExpected`、`CertificateRefutationExpected`、`WordsExpected`、`ArrayExpected` |
 | [AMDGPU/Reconstruct/RunSpec.lean](../../../lean/AMDGPU/Reconstruct/RunSpec.lean) | `NextUniqueExpected`、`ConditionalExpected`、`LoopExpected`、`CountedLoopExpected`、`PhasesExpected` |
 | [AMDGPU/Reconstruct/SequentialSpec.lean](../../../lean/AMDGPU/Reconstruct/SequentialSpec.lean) | `ReadUniqueExpected`、`SequentialExpected` |
+| [AMDGPU/Reconstruct/SharedCellsSpec.lean](../../../lean/AMDGPU/Reconstruct/SharedCellsSpec.lean) | `SharedCellsExpected`、`SingleWriterExpected`、`CorrectWithExpected`、`EitherWriterExpected` |
 | [AMDGPU/Reconstruct/SpacingSpec.lean](../../../lean/AMDGPU/Reconstruct/SpacingSpec.lean) | `IssuedExpected`、`SpacingExpected` |
+| [AMDGPU/Semantics/MachineFlatSpec.lean](../../../lean/AMDGPU/Semantics/MachineFlatSpec.lean) | `FlatWindowExpected`、`FlatEffectExpected`、`FlatWaitExpected`、`FlatOrderExpected` |
 | [AMDGPU/Semantics/MachineLaunchSpec.lean](../../../lean/AMDGPU/Semantics/MachineLaunchSpec.lean) | `PositionExpected`、`WorkItemExpected`、`ExecExpected`、`IdentifierExpected`、`KernargExpected`、`StartExpected` |
 | [AMDGPU/Semantics/MachineSpec.lean](../../../lean/AMDGPU/Semantics/MachineSpec.lean) | `BarrierExpected`、`BarrierIgnoresCounters`、`EndExpected`、`VectorOrderExpected`、`LocalityExpected`、`StaleExpected`、`OwnStoreExpected`、`EarlyExpected`、`LdsVisibleExpected`、`LaneOrderExpected`、`AtomicOrderExpected`、`LanewiseExpected`、`CommutingExpected`、`AgentExpected`、`NoStuckExpected`、`DeadlockExpected`、`TerminationExpected`、`ConflictExpected`、`InactiveLaneExpected`、`ExecZeroExpected` |
 
@@ -98,7 +103,8 @@
 ## 模型与计划的限制
 
 - 不返回旧值的整数加、减、与、或、异或、最小、最大原子操作解码为 `Pending.rmw`，可以进入 `Plan`。返回旧值的、浮点的、交换和比较交换的原子操作为 `Pending.lanewise`，机器按 lane 逐个执行，`Plan` 不接受。64 位原子操作未建模。
-- `flat` 访问同时计入两个计数器，机器还没有对应的完成规则。`Wave.Faulty` 对它成立，因此含 `flat` 的程序得不到 `Correct`，也不会无声停滞。
+- `flat` 访问单独排队，可在其他操作之前或之后完成。只有同时等待两个计数器到零才覆盖它。只等一个计数器，或先后各等一个，模型都不视为已完成。因此，靠分开的两次等待来同步 `flat` 访问的 kernel，其反证须人工核对。各 lane 同时指向 LDS 和全局内存，或指向私有内存时，机器判为出错。`Plan` 通过 `Cells.flats` 接受 `flat` 读取和写入，不接受 `flat` 原子操作。
+- 两个目标各 49 份捕获中没有 `v_mfma_i32_*_i8`，不需要对应规则。
 - `Plan` 的求和只覆盖全局内存。被累加的字在整个启动中不得读取，也不得普通写入。
 - wave 等待覆盖写入后，可用向量读取读回自己写的全局内存。读回其他 wave 写的全局内存尚不能证明，标量读取不保证看到向量写入。
 - `CycleExpected` 推翻步数上界。重复的调度若不公平，它不构成对公平终止的反证。

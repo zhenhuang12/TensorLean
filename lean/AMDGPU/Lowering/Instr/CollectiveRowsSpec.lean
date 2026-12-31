@@ -153,7 +153,7 @@ inductive Reduction | add | min | max | and | or | xor
 /-- The PTX result on the unsigned values of the members. `min` and `max` are none without members. -/
 def Reduction.result (op : Reduction) (signed : Bool) (values : List Nat) : Option Nat :=
   let reads := values.map (IntType.read ⟨signed, .w32⟩)
-  let bits (z : Int) : Nat := Width.w32.wrap z
+  let bits (z : Int) : Nat := RegWidth.w32.wrap z
   (match op with
     | .add => some reads.sum
     | .min => reads.min?

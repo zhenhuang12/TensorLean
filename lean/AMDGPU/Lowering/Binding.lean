@@ -1,5 +1,5 @@
 import AMDGPU.Frontend.Launch
-import AMDGPU.Lowering.FloatFormat
+import AMDGPU.Semantics.FloatFormat
 import Lean.Data.Json
 import Spec.Attribute
 

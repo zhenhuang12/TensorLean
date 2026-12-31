@@ -48,11 +48,13 @@ def fillBefore (temp saved below byte : Nat) (size : VSrc) : List Instr :=
 def fillAfter (saved : Nat) : List Instr := [.smov64 execReg (.reg saved)]
 
 /-- One byte of `cp.async` with a source size below the size of the copy. Each lane has its own size. The bytes
-from there on are 0, and their source is not read. -/
+from there on are 0, and their source is not read.  The load
+runs under a smaller `EXEC`, which may change the window of a flat address, so its address is not flat. -/
 def FillByteExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
   ∀ (r : Regs) (src dst : Address) (from' to' : Location) (loadQueue storeQueue : Queue) (size : VSrc)
     (byte temp saved below next next' : Nat),
     r.locate src = some from' → from'.queue = some loadQueue → r.locate dst = some to' → to'.queue = some storeQueue →
+    loadQueue ≠ .flat →
     byte < 2 ^ 32 → temp ∉ Instr.addressRegs src ++ Instr.addressRegs dst → size ≠ .vgpr temp →
     saved + 1 < below → below + 1 < execReg →
     (∀ index : Nat, index ∈ Instr.addressScalars src ++ Instr.addressScalars dst → index < saved) →

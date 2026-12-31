@@ -28,6 +28,33 @@ theorem serves_step {m m' : Machine Group waves} {agent : Machine.Agent Group wa
   | lgkm h j position =>
     obtain ⟨before, op, after, result, -, member, first, allowed, rfl⟩ := acts
     exact .completeLgkm h j member first allowed
+  | flat h j position =>
+    obtain ⟨before, op, after, result, -, member, allowed, rfl⟩ := acts
+    exact .completeFlat h j member allowed
+
+/-- A completion takes one operation from the wave. -/
+theorem serves_takes {m m' : Machine Group waves} {agent : Machine.Agent Group waves}
+    (acts : agent.Acts program m m') (serves : agent.Serves g i) :
+    ∃ before op after rest result, (m.wave g i).outstanding = before ++ op :: after ∧ rest.outstanding = before ++ after ∧
+      rest.regs = (m.wave g i).regs ∧ rest.status = (m.wave g i).status ∧ rest.pc = (m.wave g i).pc ∧
+      m.Allows g op result ∧ m' = m.complete g i op rest result := by
+  cases agent with
+  | issue | barrier => cases serves
+  | vm h j =>
+    cases serves
+    obtain ⟨op, rest, result, head, allowed, rfl⟩ := acts
+    exact ⟨[], op, rest ++ (m.wave g i).lgkm ++ (m.wave g i).flat, { m.wave g i with vm := rest }, result, by simp [Wave.outstanding, head],
+      by simp [Wave.outstanding], rfl, rfl, rfl, allowed, rfl⟩
+  | lgkm h j position =>
+    cases serves
+    obtain ⟨before, op, after, result, -, member, -, allowed, rfl⟩ := acts
+    exact ⟨(m.wave g i).vm ++ before, op, after ++ (m.wave g i).flat, { m.wave g i with lgkm := before ++ after }, result, by simp [Wave.outstanding, member],
+      by simp [Wave.outstanding], rfl, rfl, rfl, allowed, rfl⟩
+  | flat h j position =>
+    cases serves
+    obtain ⟨before, op, after, result, -, member, allowed, rfl⟩ := acts
+    exact ⟨(m.wave g i).vm ++ (m.wave g i).lgkm ++ before, op, after, { m.wave g i with flat := before ++ after }, result,
+      by simp [Wave.outstanding, member], by simp [Wave.outstanding], rfl, rfl, rfl, allowed, rfl⟩
 
 theorem Among.reachable {start m : Machine Group waves} {count : Nat} (run : Among program g i own start count m) :
     start.Reachable program m := by
@@ -65,6 +92,11 @@ theorem among_complete_expected : AmongCompleteExpected Group waves := by
     · exact .inl (run.complete (agent := .lgkm h j _) ⟨_, _, _, _, rfl, member, first, allowed, rfl⟩ here)
     · exact .inl (run.other (.completeLgkm h j member first allowed) (Machine.complete_other m _ _ _ (Ne.symm here))
         (same (Machine.complete_other m _ _ _ (Ne.symm here))))
+  | completeFlat h j member allowed =>
+    by_cases here : (h, j) = (g, i)
+    · exact .inl (run.complete (agent := .flat h j _) ⟨_, _, _, _, rfl, member, allowed, rfl⟩ here)
+    · exact .inl (run.other (.completeFlat h j member allowed) (Machine.complete_other m _ _ _ (Ne.symm here))
+        (same (Machine.complete_other m _ _ _ (Ne.symm here))))
   | release h waiting arrived =>
     by_cases here : g = h
     · subst here
@@ -89,19 +121,9 @@ theorem Among.quiet {start m : Machine Group waves} {count : Nat} (run : Among p
     rw [(ih zero).1, running] at waiting
     cases waiting
   | @complete _ m m' agent _ acts serves ih =>
-    have empty := List.append_eq_nil_iff.mp ((ih zero).1 ▸ idle)
-    cases agent with
-    | issue | barrier => cases serves
-    | vm h j =>
-      cases serves
-      obtain ⟨op, rest, result, head, -⟩ := acts
-      rw [empty.1] at head
-      cases head
-    | lgkm h j position =>
-      cases serves
-      obtain ⟨before, op, after, result, -, member, -⟩ := acts
-      rw [empty.2] at member
-      simp at member
+    obtain ⟨before, op, after, -, -, member, -⟩ := serves_takes acts serves
+    rw [(ih zero).1, idle] at member
+    simp at member
 
 /-- The first instruction of an execution. -/
 theorem Among.first {start m : Machine Group waves} {count : Nat} (run : Among program g i own start count m)
@@ -161,49 +183,23 @@ theorem Among.one {start m : Machine Group waves} {count : Nat} {op : Pending} (
       cases waiting
   | @complete _ m m' agent before acts serves ih =>
     have reached := before.reachable
+    obtain ⟨earlier, op', later, rest, result, member, left, regs, status, pc, allowed, same⟩ := serves_takes acts serves
     rcases ih zero with ⟨before, kept⟩ | ⟨-, -, idle, -⟩
-    · rw [← before] at one
-      cases agent with
-      | issue | barrier => cases serves
-      | vm h j =>
-        cases serves
-        obtain ⟨op', rest, result, head, allowed, rfl⟩ := acts
-        simp only [Wave.outstanding, head, List.cons_append, List.cons.injEq, List.append_eq_nil_iff] at one
-        obtain ⟨rfl, rfl, empty⟩ := one
-        refine .inr ⟨?_, ?_, ?_, m, _, result, reached, by rw [before], kept, allowed,
-          .completeVm g i head allowed, .start, rfl, .refl _⟩
-        · rw [complete_wave]; exact (congrArg Wave.status before).trans running
-        · rw [complete_wave, ← before]
-        · rw [complete_wave]; simp [Wave.outstanding, empty]
-      | lgkm h j position =>
-        cases serves
-        obtain ⟨earlier, op', later, result, -, member, first, allowed, rfl⟩ := acts
-        have length := congrArg List.length one
-        simp only [Wave.outstanding, member, List.length_append, List.length_cons, List.length_nil] at length
-        have none₁ : (m.wave g i).vm = [] := List.eq_nil_of_length_eq_zero (by omega)
-        have none₂ : earlier = [] := List.eq_nil_of_length_eq_zero (by omega)
-        have none₃ : later = [] := List.eq_nil_of_length_eq_zero (by omega)
-        subst none₂ none₃
-        simp only [Wave.outstanding, none₁, member, List.nil_append, List.cons.injEq, and_true] at one
-        subst one
-        refine .inr ⟨?_, ?_, ?_, m, _, result, reached, by rw [before], kept, allowed,
-          .completeLgkm g i member first allowed, .start, rfl, .refl _⟩
-        · rw [complete_wave]; exact (congrArg Wave.status before).trans running
-        · rw [complete_wave, ← before]
-        · rw [complete_wave]; simp [Wave.outstanding, none₁]
-    · have empty := List.append_eq_nil_iff.mp idle
-      cases agent with
-      | issue | barrier => cases serves
-      | vm h j =>
-        cases serves
-        obtain ⟨op, rest, result, head, -⟩ := acts
-        rw [empty.1] at head
-        cases head
-      | lgkm h j position =>
-        cases serves
-        obtain ⟨before, op, after, result, -, member, -⟩ := acts
-        rw [empty.2] at member
-        simp at member
+    · rw [← before, member] at one
+      have length := congrArg List.length one
+      simp only [List.length_append, List.length_cons, List.length_nil] at length
+      have none₁ : earlier = [] := List.eq_nil_of_length_eq_zero (by omega)
+      have none₂ : later = [] := List.eq_nil_of_length_eq_zero (by omega)
+      subst none₁ none₂
+      cases one
+      have lands := serves_step acts serves
+      subst same
+      refine .inr ⟨?_, ?_, ?_, m, rest, result, reached, by rw [regs, before], kept, allowed, lands, .start, rfl, .refl _⟩
+      · rw [complete_wave]; exact status.trans ((congrArg Wave.status before).trans running)
+      · rw [complete_wave, ← before]; exact pc
+      · rw [complete_wave]; exact left
+    · rw [idle] at member
+      simp at member
 
 /-! ### Rules -/
 
@@ -276,7 +272,7 @@ theorem Reaches.regs {start : Machine Group waves} {pc size next : Nat} {instr :
 
 /-- Straight-line register code. -/
 theorem Reaches.run {code : List Instr} {r r' : Regs} (run : Run code r r') :
-    ∀ {pc stop : Nat} {start : Machine Group waves}, Placed program pc code stop → Rests g i pc start →
+    ∀ {pc stop : Nat} {start : Machine Group waves}, PlacedAt program pc code stop → Rests g i pc start →
       (start.wave g i).regs = r →
       Reaches program g i own start code.length stop (After program g i own start r') := by
   induction run with
@@ -300,7 +296,8 @@ theorem waitAll_issue {w w' : Wave} {size : Nat} (fetch : program w.pc = some (w
     cases fetch.symm.trans fetch'
     cases effect
     have vm : w.vm = [] := List.eq_nil_of_length_eq_zero (Nat.le_zero.mp (waited.1 0 rfl))
-    exact ⟨by simp [Wave.outstanding, vm, List.eq_nil_of_length_eq_zero (Nat.le_zero.mp (waited.2 0 rfl))], rfl⟩
+    exact ⟨by simp [Wave.outstanding, vm, List.eq_nil_of_length_eq_zero (Nat.le_zero.mp (waited.2.1 0 rfl)),
+      waited.2.2 rfl rfl], rfl⟩
   | regs _ fetch' effect | memory _ fetch' effect | barrier _ fetch' effect | exit _ fetch' effect =>
     cases fetch.symm.trans fetch'
     cases effect
@@ -308,8 +305,8 @@ theorem waitAll_issue {w w' : Wave} {size : Nat} (fetch : program w.pc = some (w
 theorem waitAll_passes {w : Wave} {size : Nat} (running : w.status = .running)
     (fetch : program w.pc = some (waitAll, size)) (idle : w.outstanding = []) :
     Machine.Issue program w { w with pc := w.pc + size } := by
-  have empty := List.append_eq_nil_iff.mp idle
-  exact .wait running fetch rfl ⟨fun count _ => by simp [empty.1], fun count _ => by simp [empty.2]⟩
+  obtain ⟨⟨vm, lgkm⟩, flat⟩ : (w.vm = [] ∧ w.lgkm = []) ∧ w.flat = [] := by simpa [Wave.outstanding, and_assoc] using idle
+  exact .wait running fetch rfl ⟨fun count _ => by simp [vm], fun count _ => by simp [lgkm], fun _ _ => flat⟩
 
 /-- An outstanding operation can complete. -/
 theorem serve_one (m : Machine Group waves) {op : Pending} (one : (m.wave g i).outstanding = [op]) :
@@ -317,12 +314,16 @@ theorem serve_one (m : Machine Group waves) {op : Pending} (one : (m.wave g i).o
   cases vm : (m.wave g i).vm with
   | cons head rest => exact ⟨_, .vm g i, ⟨head, rest, _, vm, m.allows_coherent g head, rfl⟩, rfl⟩
   | nil =>
-    simp only [Wave.outstanding, vm, List.nil_append] at one
-    exact ⟨_, .lgkm g i 0, ⟨[], op, [], _, rfl, one, .inr (by simp), m.allows_coherent g op, rfl⟩, rfl⟩
+    cases lgkm : (m.wave g i).lgkm with
+    | cons head rest =>
+      exact ⟨_, .lgkm g i 0, ⟨[], head, rest, _, rfl, lgkm, .inr (by simp), m.allows_coherent g head, rfl⟩, rfl⟩
+    | nil =>
+      simp only [Wave.outstanding, vm, lgkm, List.nil_append] at one
+      exact ⟨_, .flat g i 0, ⟨[], op, [], _, rfl, one, m.allows_coherent g op, rfl⟩, rfl⟩
 
 /-- A memory operation and the wait for it. -/
 theorem Reaches.memory {start : Machine Group waves} {pc stop : Nat} {instr : Instr} {queue : Queue} {op : Pending}
-    (rests : Rests g i pc start) (placed : Placed program pc [instr, waitAll] stop)
+    (rests : Rests g i pc start) (placed : PlacedAt program pc [instr, waitAll] stop)
     (effect : ∀ next, instr.effect (start.wave g i).regs next = .memory queue op) :
     Reaches program g i own start 2 stop fun m =>
       ∃ at' rest result, Completed program g i own op start m at' rest result := by
@@ -346,9 +347,10 @@ theorem Reaches.memory {start : Machine Group waves} {pc stop : Nat} {instr : In
       rw [rests.pc] at fetch'' effect'
       cases fetch.symm.trans fetch''
       cases (effect _).symm.trans effect'
-  have empty := List.append_eq_nil_iff.mp rests.idle
+  have empty : ((start.wave g i).vm = [] ∧ (start.wave g i).lgkm = []) ∧ (start.wave g i).flat = [] := by
+    simpa [Wave.outstanding, and_assoc] using rests.idle
   have one : ({ (start.wave g i).enqueue queue op with pc := pc + size } : Wave).outstanding = [op] := by
-    cases queue <;> simp [Wave.enqueue, Wave.outstanding, empty.1, empty.2]
+    cases queue <;> simp [Wave.enqueue, Wave.outstanding, empty.1.1, empty.1.2, empty.2]
   have status : ({ (start.wave g i).enqueue queue op with pc := pc + size } : Wave).status = .running := by
     cases queue <;> exact rests.running
   have regs : ({ (start.wave g i).enqueue queue op with pc := pc + size } : Wave).regs = (start.wave g i).regs := by
@@ -404,19 +406,12 @@ theorem Reaches.memory {start : Machine Group waves} {pc stop : Nat} {instr : In
         rcases step.one (op := op) rfl (by rw [wave]; exact status) (by rw [wave]; exact one) with
           ⟨same, -⟩ | ⟨running, pc', idle, -⟩
         · have shorter : (m'.wave g i).outstanding.length + 1 = (m.wave g i).outstanding.length := by
-            cases agent with
-            | issue | barrier => cases serves
-            | vm h j =>
-              cases serves
-              obtain ⟨op, rest, result, head, -, rfl⟩ := acts
-              rw [complete_wave]
-              simp [Wave.outstanding, head]
-            | lgkm h j position =>
-              cases serves
-              obtain ⟨before, op, after, result, -, member, -, -, rfl⟩ := acts
-              rw [complete_wave]
-              simp [Wave.outstanding, member]
-              omega
+            obtain ⟨before, op, after, rest, result, member, left, -, -, -, -, rfl⟩ := serves_takes acts serves
+            rw [complete_wave, member]
+            change rest.outstanding.length + 1 = _
+            rw [left]
+            simp only [List.length_append, List.length_cons]
+            omega
           rw [same] at shorter
           omega
         · exact finish m' step running (by rw [pc', wave]) idle
@@ -449,8 +444,8 @@ theorem Reaches.loop {top branch stop turn : Nat} {state : Nat → Machine Group
 
 /-! ### Code at any place -/
 
-theorem Placed.split {first second : List Instr} : ∀ {pc stop : Nat}, Placed program pc (first ++ second) stop →
-    ∃ middle, Placed program pc first middle ∧ Placed program middle second stop := by
+theorem PlacedAt.split {first second : List Instr} : ∀ {pc stop : Nat}, PlacedAt program pc (first ++ second) stop →
+    ∃ middle, PlacedAt program pc first middle ∧ PlacedAt program middle second stop := by
   induction first with
   | nil => exact fun placed => ⟨_, .nil _, placed⟩
   | cons instr first ih =>
@@ -465,7 +460,7 @@ theorem Performs.append {first second : List Instr} {start : Machine Group waves
     (right : ∀ mid, start.Reachable program mid → between mid → Performs program g i own second mid post) :
     Performs program g i own (first ++ second) start post := by
   intro pc stop placed rests
-  obtain ⟨middle, placed₁, placed₂⟩ := Placed.split placed
+  obtain ⟨middle, placed₁, placed₂⟩ := PlacedAt.split placed
   rw [List.length_append]
   exact (left pc middle placed₁ rests).append fun mid reached rests' holds =>
     right mid reached holds middle stop placed₂ rests'

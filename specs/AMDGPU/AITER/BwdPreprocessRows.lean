@@ -168,46 +168,47 @@ def rowDOut {grid : Grid} (a : Args) (memory : Memory) (t : Row grid) : Nat → 
   factor (a.Active t) memory (a.dOutAddress t)
 
 /-- The reduced value of a row. -/
-def rowValue {grid : Grid} (a : Args) (memory : Memory) (t : Row grid) : Word :=
-  deltaTree.eval (rowOut a memory t) (rowDOut a memory t)
+def rowValue (target : Target) {grid : Grid} (a : Args) (memory : Memory) (t : Row grid) : Word :=
+  deltaTree.eval target (rowOut a memory t) (rowDOut a memory t)
 
-theorem rowValue_active {grid : Grid} (a : Args) (memory : Memory) (t : Row grid)
-    (active : a.Active t) : rowValue a memory t = deltaValue a memory t := by
+theorem rowValue_active (target : Target) {grid : Grid} (a : Args) (memory : Memory) (t : Row grid)
+    (active : a.Active t) : rowValue target a memory t = deltaValue target a memory t := by
   have factors (address : Nat) : factor (a.Active t) memory address =
       fun d => bf16 memory (address + 2 * d) := funext fun d => ite_eq_left active
   rw [rowValue, rowOut, rowDOut, factors, factors]
   rfl
 
 /-- One reduction step, from the lanes that the DPP controls select. -/
-theorem exchange_step {f : Nat → Nat → Word} {partner : Nat → Nat} {source : Fin 64 → Fin 64}
+theorem exchange_step {target : Target} {f : Nat → Nat → Word} {partner : Nat → Nat} {source : Fin 64 → Fin 64}
     (selects : ∀ l, (source l).val = 16 * (l.val / 16) + partner (l.val % 16))
     (inside : ∀ c < 16, partner c < 16) {before after : Fin 64 → Word}
     (held : ∀ l : Fin 64, before l = f (l / 16) (l % 16))
-    (step : ∀ l, after l = F32.add (before l) (before (source l))) (l : Fin 64) :
-    after l = exchange partner (f (l / 16)) (l % 16) := by
+    (step : ∀ l, after l = F32.add target (before l) (before (source l))) (l : Fin 64) :
+    after l = exchange target partner (f (l / 16)) (l % 16) := by
   have bound := inside (l % 16) (Nat.mod_lt _ (by decide))
   rw [step, held, held, selects l, show (16 * (l.val / 16) + partner (l.val % 16)) / 16 = l / 16 by omega,
     show (16 * (l.val / 16) + partner (l.val % 16)) % 16 = partner (l.val % 16) by omega]
   rfl
 
 /-- A register whose value at a later point adds the partner lane's value to the lane's own. -/
-def Adds (source : Fin 64 → Fin 64) (before after : Fin 64 → Word) : Prop :=
+def Adds (target : Target) (source : Fin 64 → Fin 64) (before after : Fin 64 → Word) : Prop :=
   ∀ value : Fin 64 → Word, (∀ l, before l = value l) →
-    ∀ l, after l = F32.add (value l) (value (source l))
+    ∀ l, after l = F32.add target (value l) (value (source l))
 
-/-- Four such steps, at distance 8, 4, 2 and 1, reduce the 16 lanes of a row. -/
-theorem reduced_row {grid : Grid} {a : Args} {memory : Memory} {t : Fin 64 → Row grid}
+/-- Four such steps, at distance 8, 4, 2 and 1, reduce the 16 lanes of a row to one value. The bits of a NaN
+may differ between the lanes. -/
+theorem reduced_row {target : Target} {grid : Grid} {a : Args} {memory : Memory} {t : Fin 64 → Row grid}
     (rows : ∀ l m : Fin 64, l.val / 16 = m.val / 16 → t l = t m)
     {lanes sum8 sum4 sum2 sum1 : Fin 64 → Word}
     (start : ∀ l : Fin 64, lanes l =
-      (laneTree (l % 16)).eval (rowOut a memory (t l)) (rowDOut a memory (t l)))
-    (step8 : Adds (Dpp.rowRor 8).source lanes sum8)
-    (step4 : Adds (fun l => Dpp.rowHalfMirror.source ((Dpp.quadPerm 3 2 1 0).source l)) sum8 sum4)
-    (step2 : Adds (Dpp.quadPerm 2 3 0 1).source sum4 sum2)
-    (step1 : Adds (Dpp.quadPerm 1 0 3 2).source sum2 sum1) (l : Fin 64) :
-    sum1 l = rowValue a memory (t l) := by
+      (laneTree (l % 16)).eval target (rowOut a memory (t l)) (rowDOut a memory (t l)))
+    (step8 : Adds target (Dpp.rowRor 8).source lanes sum8)
+    (step4 : Adds target (fun l => Dpp.rowHalfMirror.source ((Dpp.quadPerm 3 2 1 0).source l)) sum8 sum4)
+    (step2 : Adds target (Dpp.quadPerm 2 3 0 1).source sum4 sum2)
+    (step1 : Adds target (Dpp.quadPerm 1 0 3 2).source sum2 sum1) (l : Fin 64) :
+    F32.decode (sum1 l) = F32.decode (rowValue target a memory (t l)) := by
   let first (r : Nat) : Row grid := t ⟨16 * r % 64, Nat.mod_lt _ (by decide)⟩
-  let f (r c : Nat) : Word := (laneTree c).eval (rowOut a memory (first r)) (rowDOut a memory (first r))
+  let f (r c : Nat) : Word := (laneTree c).eval target (rowOut a memory (first r)) (rowDOut a memory (first r))
   have same (l : Fin 64) : first (l / 16) = t l := rows _ _ (by
     show 16 * (l.val / 16) % 64 / 16 = _
     omega)
@@ -215,14 +216,14 @@ theorem reduced_row {grid : Grid} {a : Args} {memory : Memory} {t : Fin 64 → R
     rw [start, ← same]
   have held := exchange_step ror_source (by unfold partner8; omega) held (step8 _ fun _ => rfl)
   have held := exchange_step mirror_source (by unfold partner4; omega)
-    (f := fun r => exchange partner8 (f r)) held (step4 _ fun _ => rfl)
+    (f := fun r => exchange target partner8 (f r)) held (step4 _ fun _ => rfl)
   have held := exchange_step swap2_source (by unfold partner2; omega)
-    (f := fun r => exchange partner4 (exchange partner8 (f r))) held (step2 _ fun _ => rfl)
+    (f := fun r => exchange target partner4 (exchange target partner8 (f r))) held (step2 _ fun _ => rfl)
   have held := exchange_step swap1_source (by unfold partner1; omega)
-    (f := fun r => exchange partner2 (exchange partner4 (exchange partner8 (f r)))) held
+    (f := fun r => exchange target partner2 (exchange target partner4 (exchange target partner8 (f r)))) held
     (step1 _ fun _ => rfl) l
   rw [held, rowValue, ← same l]
-  exact reduce_row _ _ (Nat.mod_lt _ (by decide))
+  exact reduce_row _ _ _ (Nat.mod_lt _ (by decide))
 
 section Plan
 
@@ -243,23 +244,23 @@ def Holds (t : Row grid) (byte : Nat) : Prop :=
 open Classical in
 /-- Wave 0 of each workgroup writes its rows of `Delta`. In the first interval the wave
 that reduces row `r` writes its value to LDS, where byte `b` belongs to row `rowOf b`. -/
-noncomputable def plan (rowOf : Nat → Nat) (a : Args) (start : Machine grid.Group 8) :
+noncomputable def plan (target : Target) (rowOf : Nat → Nat) (a : Args) (start : Machine grid.Group 8) :
     Plan grid.Group 8 where
   globalStart := start.global
   globalEnd byte := if h : ∃ t : Row grid, Holds a t byte then
-    wordByte (rowValue a start.global h.choose) (byte - a.deltaAddress h.choose) else
+    wordByte (rowValue target a start.global h.choose) (byte - a.deltaAddress h.choose) else
     start.global byte
   ldsAt g
     | 0 => start.lds g
     | _ + 1 => fun byte => if lt : byte < 256 then
-        wordByte (rowValue a start.global (row g (rowOf byte % 64) (Nat.mod_lt _ (by decide))))
+        wordByte (rowValue target a start.global (row g (rowOf byte % 64) (Nat.mod_lt _ (by decide))))
           (byte % 4) else start.lds g byte
   globalOwner byte := if h : ∃ t : Row grid, Holds a t byte then some (groupOf h.choose, 0) else none
   ldsOwner _
     | 0, byte => if byte < 256 then some ⟨rowOf byte % 32 / 4, by omega⟩ else none
     | _ + 1, _ => none
 
-variable {a start} {rowOf : Nat → Nat} {kernarg : BitVec 64}
+variable {a start} {target : Target} {rowOf : Nat → Nat} {kernarg : BitVec 64}
 
 theorem holds_unique (pre : CapturedPre a grid kernarg start.global)
     {t u : Row grid} {byte : Nat} (ht : Holds a t byte) (hu : Holds a u byte) : t = u := by
@@ -273,8 +274,8 @@ theorem holds_unique (pre : CapturedPre a grid kernarg start.global)
 
 theorem plan_written (pre : CapturedPre a grid kernarg start.global) {t : Row grid}
     (active : a.Active t) {k : Nat} (lt : k < 4) :
-    (plan rowOf a start).globalOwner (a.deltaAddress t + k) = some (groupOf t, 0) ∧
-    (plan rowOf a start).globalEnd (a.deltaAddress t + k) = wordByte (rowValue a start.global t) k := by
+    (plan target rowOf a start).globalOwner (a.deltaAddress t + k) = some (groupOf t, 0) ∧
+    (plan target rowOf a start).globalEnd (a.deltaAddress t + k) = wordByte (rowValue target a start.global t) k := by
   have holds : Holds a t (a.deltaAddress t + k) := ⟨active, by omega, by omega⟩
   have some : ∃ u, Holds a u (a.deltaAddress t + k) := ⟨t, holds⟩
   have same : some.choose = t := holds_unique pre some.choose_spec holds
@@ -283,8 +284,8 @@ theorem plan_written (pre : CapturedPre a grid kernarg start.global) {t : Row gr
   · simp only [plan, dite_eq_left some, same, Nat.add_sub_cancel_left]
 
 theorem plan_unwritten {byte : Nat} (h : ¬Written a grid byte) :
-    (plan rowOf a start).globalOwner byte = none ∧
-      (plan rowOf a start).globalEnd byte = start.global byte := by
+    (plan target rowOf a start).globalOwner byte = none ∧
+      (plan target rowOf a start).globalEnd byte = start.global byte := by
   have none : ¬∃ t : Row grid, Holds a t byte := h
   constructor <;> simp only [plan, dite_eq_right none]
 
@@ -292,13 +293,13 @@ theorem plan_unwritten {byte : Nat} (h : ¬Written a grid byte) :
 theorem readable (pre : CapturedPre a grid kernarg start.global) (g : grid.Group)
     (interval : Nat) {address : Nat} (aligned : address % 4 = 0)
     (inside : ∀ k < 4, Readable a grid kernarg (address + k)) :
-    (plan rowOf a start).ReadableWord (access 256 a grid kernarg) g interval .global address :=
+    (plan target rowOf a start).ReadableWord (access 256 a grid kernarg) g interval .global address :=
   ⟨⟨aligned, inside⟩, fun k lt =>
     plan_unwritten fun written => pre.separate _ written (inside k lt)⟩
 
 theorem readable_kernarg (pre : CapturedPre a grid kernarg start.global) (g : grid.Group)
     (interval : Nat) {k : Nat} (lt : k < 15) :
-    (plan rowOf a start).ReadableWord (access 256 a grid kernarg) g interval .global
+    (plan target rowOf a start).ReadableWord (access 256 a grid kernarg) g interval .global
       (kernarg.toNat + 4 * k) :=
   readable pre g interval (by have := pre.kernarg_aligned; omega)
     fun j lt => .inl ⟨by omega, by omega⟩
@@ -377,7 +378,7 @@ theorem load_values (found : T.steps[n]? = some (.bufferLoad 4 reg reg resource 
     Nat.add_zero, Nat.add_sub_cancel_left]
   exact load_dword _ _ _ _ (input.range t) _ k (Nat.mod_lt _ (by decide)) lt
 
-theorem load_valid (planned : T.plan = plan rowOf a start) {i : Fin 8}
+theorem load_valid (planned : T.plan = plan target rowOf a start) {i : Fin 8}
     (pre : CapturedPre a grid kernarg start.global)
     (buffer : (T.reads n).buffer? resource = some ⟨pointer.toNat, 2147483646⟩)
     (input : Input a grid kernarg pointer index) (t : Fin 64 → Row grid)
@@ -458,8 +459,8 @@ structure RowWord (rowOf : Nat → Nat) (address r : Nat) : Prop where
   bytes : ∀ k < 4, rowOf (address + k) = r
 
 theorem row_word_end {address r : Nat} (word : RowWord rowOf address r) (g : grid.Group) {k : Nat}
-    (lt : k < 4) : (plan rowOf a start).ldsAt g 1 (address + k) =
-      wordByte (rowValue a start.global (row g r word.row_lt)) k := by
+    (lt : k < 4) : (plan target rowOf a start).ldsAt g 1 (address + k) =
+      wordByte (rowValue target a start.global (row g r word.row_lt)) k := by
   have := word.inside
   have := word.aligned
   have := word.row_lt
@@ -470,11 +471,11 @@ theorem row_word_end {address r : Nat} (word : RowWord rowOf address r) (g : gri
 
 /-- The wave that reduces a row may write it. -/
 theorem row_writable {address r : Nat} (word : RowWord rowOf address r) (g : grid.Group) {i : Fin 8}
-    (own : r % 32 / 4 = i) : (plan rowOf a start).WritableWord (access 256 a grid kernarg) g i 0 .lds
-      address (rowValue a start.global (row g r word.row_lt)) := by
+    (own : r % 32 / 4 = i) : (plan target rowOf a start).WritableWord (access 256 a grid kernarg) g i 0 .lds
+      address (rowValue target a start.global (row g r word.row_lt)) := by
   have := word.inside
   refine ⟨⟨word.aligned, word.inside⟩, fun k lt => ⟨?_, row_word_end word g lt⟩⟩
-  show (plan rowOf a start).ldsOwner g 0 _ = _
+  show (plan target rowOf a start).ldsOwner g 0 _ = _
   simp only [plan]
   rw [ite_eq_left (by omega)]
   refine congrArg some (Fin.ext ?_)
@@ -482,12 +483,12 @@ theorem row_writable {address r : Nat} (word : RowWord rowOf address r) (g : gri
   rw [word.bytes k lt, own]
 
 theorem row_readable {address r : Nat} (word : RowWord rowOf address r) (g : grid.Group) :
-    (plan rowOf a start).ReadableWord (access 256 a grid kernarg) g 1 .lds address :=
+    (plan target rowOf a start).ReadableWord (access 256 a grid kernarg) g 1 .lds address :=
   ⟨⟨word.aligned, word.inside⟩, fun _ _ => ⟨rfl, rfl⟩⟩
 
 theorem row_read {address r : Nat} (word : RowWord rowOf address r) (g : grid.Group) :
-    ((plan rowOf a start).ldsAt g 1).read address =
-      rowValue a start.global (row g r word.row_lt) :=
+    ((plan target rowOf a start).ldsAt g 1).read address =
+      rowValue target a start.global (row g r word.row_lt) :=
   read_of_bytes fun _ lt => row_word_end word g lt
 
 /-! The stores to `Delta`. -/
@@ -505,8 +506,8 @@ variable (T : Trace grid.Group 8) {n source reg resource size : Nat} {i : Fin 8}
   (offset : ∀ l, T.v n reg l = entryOffset a T.group i l)
 include pre buffer offset
 
-theorem store_valid (planned : T.plan = plan rowOf a start)
-    (value : ∀ l, T.v n source l = rowValue a start.global (row T.group l l.isLt)) :
+theorem store_valid (planned : T.plan = plan target rowOf a start)
+    (value : ∀ l, T.v n source l = rowValue target a start.global (row T.group l l.isLt)) :
     MemoryValid T.plan (access 256 a grid kernarg) T.group i (T.point n)
       (.bufferStore source reg resource 0, size) := by
   refine T.bufferStore_valid buffer fun l address inside => ?_

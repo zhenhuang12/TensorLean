@@ -424,8 +424,9 @@ def Memory.updates (memory : Memory) (kind : Rmw) (list : List (Nat × Word)) : 
   list.foldl (fun memory entry =>
     memory.write entry.1 (kind.eval (memory.read entry.1) entry.2)) memory
 
-/-- The counters that track outstanding operations. -/
-inductive Queue | vm | lgkm
+/-- The counters that track an operation. Both track a flat one, and only a wait for zero on both
+covers it. -/
+inductive Queue | vm | lgkm | flat
   deriving DecidableEq, Repr
 
 /-- The addresses of a vector memory instruction. The word at `offsets + extra` of a lane is at
@@ -467,11 +468,11 @@ def Regs.locate (r : Regs) (address : Address) : Option Location :=
     let value (lane : Fin 64) := wide addr lane + BitVec.ofNat 64 offset
     let aperture (lane : Fin 64) : Word := (value lane).extractLsb' 32 32
     if ∀ lane : Fin 64, r.exec[lane] → aperture lane = (device target).sharedBase then some
-      { space := .lds, queue := none
+      { space := .lds, queue := some .flat
         offsets := Vector.ofFn fun lane => ((value lane).extractLsb' 0 32).toNat }
     else if ∀ lane : Fin 64, r.exec[lane] →
         aperture lane ≠ (device target).sharedBase ∧ aperture lane ≠ (device target).privateBase then
-      some { global value with queue := none }
+      some { global value with queue := some .flat }
     else none
 
 def NarrowLoad.size (load : NarrowLoad) : Nat := if load.short then 2 else 1
@@ -675,9 +676,6 @@ inductive Effect where
   /-- Write registers and continue at `pc`. -/
   | regs (writes : List RegWrite) (pc : Nat)
   | memory (queue : Queue) (op : Pending)
-  /-- An operation that both counters track, so only a wait for zero on both completes it. The machine
-  has no rule for it and rejects the program. -/
-  | flat (op : Pending)
   /-- Wait until the counters are at most the given values. -/
   | wait (vm lgkm : Option Nat)
   | barrier
@@ -697,7 +695,7 @@ def Atomic.pending (op : Atomic) : Pending :=
 def Location.issue (location : Location) (op : Pending) : Effect :=
   match location.queue with
   | some queue => .memory queue op
-  | none => .flat op
+  | none => .fault
 
 /-- What an instruction at `next - size` does. Program counters count 32-bit words. -/
 def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
