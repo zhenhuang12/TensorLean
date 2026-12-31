@@ -10,14 +10,24 @@ register contents, all masks and all environments.
 
 namespace AMDGPU.Symbolic
 
+theorem binRules_sound (op : BinOp) : (binRules op).Sound := by
+  intro env G value op' args result consistent found
+  unfold binRules at found
+  cases tried : mayRewrite G op args
+  · rw [tried] at found; cases found
+  · rw [tried] at found
+    refine firstMatch_sound (fun rule member => ?_) env G value op' args result consistent found
+    rcases List.mem_append.mp member with member | member
+    · exact Simplify.wordRules_sound _ rule member
+    · obtain rfl := List.mem_singleton.mp member
+      exact Simplify.lowBits_sound
+
 theorem rules_sound (op : Op) : ∀ rule ∈ rules op, rule.Sound := by
   intro rule member
   unfold rules at member
   split at member
-  · rcases List.mem_append.mp member with member | member
-    · exact Simplify.wordRules_sound _ rule member
-    · obtain rfl := List.mem_singleton.mp member
-      exact Simplify.lowBits_sound
+  · obtain rfl := List.mem_singleton.mp member
+    exact binRules_sound _
   · exact Simplify.wordRules_sound _ rule member
   all_goals first
     | (obtain rfl := List.mem_singleton.mp member; exact Simplify.acrossLanes_sound)
@@ -124,6 +134,33 @@ section Computations
 
 variable {env : Env} {r : Regs} {G : Graph}
 
+/-- Changing the table of shared nodes changes no register. -/
+theorem SymRegs.Describes.share {S : SymRegs} (h : S.Describes env r) (shared : Table Id) :
+    ({ S with shared }).Describes env r := ⟨h.wf, h.sgpr, h.vgpr, h.scc⟩
+
+/-- A node that `holds` accepts has the value of the operation. -/
+theorem holds_value {G : Graph} (wf : G.Wf) {id : Id} {op : Op} {args : List Id}
+    (h : G.holds id op args = true) : Denotes env G id (op.eval env (args.map (G.value env))) := by
+  unfold Graph.holds at h
+  split at h
+  · rename_i found
+    refine ⟨Graph.lt_size_of_get found, ?_⟩
+    rw [Graph.value_of_get env wf found, beq_iff.mp h]
+  · rename_i found
+    rw [Bool.and_eq_true, beq_iff, beq_iff] at h
+    refine ⟨Graph.lt_size_of_get found, ?_⟩
+    rw [Graph.value_of_get env wf found, h.1, h.2]
+  · rename_i low high value found
+    rw [Bool.and_eq_true, beq_iff] at h
+    refine ⟨Graph.lt_size_of_get found, ?_⟩
+    rw [Graph.value_of_get env wf found, h.1]
+    funext lane
+    have on := Simplify.allLanes_eval (wf.consistent env) h.2 lane lane
+    change _ = flag (maskOf (G.value env low lane) (G.value env high lane))[lane]
+    rw [on]
+    rfl
+  · cases h
+
 theorem node_runs {op : Op} {args : List Id} {values : List LaneWord}
     (h : List.Forall₂ (Denotes env G) args values) :
     Runs env r G (node op args) fun G' id => Denotes env G' id (op.eval env values) := by
@@ -142,8 +179,21 @@ theorem node_runs {op : Op} {args : List Id} {values : List LaneWord}
     | nil => rfl
     | cons d _ ih => rw [List.map_cons, (d.mono le).eq, ih]
   have added := Graph.build_spec rules_sound env rewriteDepth S.graph op args describes.wf bound
-  exact ⟨describes.extend added.wf added.le, added.le, added.bound, by
-    rw [← eq]; exact added.value⟩
+  have new : Outcome env r S (newNode op args S) fun G' id =>
+      Denotes env G' id (op.eval env values) :=
+    ⟨describes.extend added.wf added.le, added.le, added.bound, by
+      rw [← eq]; exact added.value⟩
+  have shared (key : Nat) : Outcome env r S (share key (newNode op args S)) fun G' id =>
+      Denotes env G' id (op.eval env values) := ⟨new.describes.share _, new.le, new.post⟩
+  unfold node
+  split
+  · exact new
+  · split
+    · exact shared _
+    · rename_i id _
+      cases holds : S.graph.holds id op args
+      · exact shared _
+      · exact ⟨describes, .refl _, by rw [← eq]; exact holds_value describes.wf holds⟩
 
 theorem node1_runs {op : Op} {a : Id} {x : LaneWord} (ha : Denotes env G a x) :
     Runs env r G (node op [a]) fun G' id => Denotes env G' id (op.eval env [x]) :=
@@ -174,6 +224,8 @@ theorem readS_runs (index : SReg) :
   intro S describes le
   have here := describes.sgpr index
   unfold readS
+  rw [force_eq]
+  dsimp only
   split at here
   · rename_i id found
     rw [found]
@@ -197,6 +249,8 @@ theorem readV_runs (index : VReg) : Runs env r G (readV index) fun G' id =>
   intro S describes le
   have here := describes.vgpr index
   unfold readV
+  rw [force_eq]
+  dsimp only
   split at here
   · rename_i id found
     rw [found]
@@ -315,9 +369,9 @@ theorem vop3Node_runs (op : VOp3) {a b c : Id} {x y z : LaneWord} (ha : Denotes 
     Runs env r G (vop3Node op a b c) fun G' id =>
       Denotes env G' id fun lane => op.eval (x lane) (y lane) (z lane) := by
   cases op with
-  | bfeI32 => exact node3_runs ha hb hc
-  | perm => exact node3_runs ha hb hc
-  | bitop3 => exact node3_runs ha hb hc
+  | bfeI32 => exact node3_runs (op := .lanes (.vop3 (.bfeI32))) ha hb hc
+  | perm => exact node3_runs (op := .lanes (.vop3 (.perm))) ha hb hc
+  | bitop3 => exact node3_runs (op := .lanes (.vop3 (.bitop3 _))) ha hb hc
   | _ => exact bin2_runs ha hb hc
 
 theorem sop2Node_runs (op : SOp2) {a b : Id} {x y : Word} (ha : Denotes env G a fun _ => x)

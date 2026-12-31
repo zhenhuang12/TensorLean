@@ -31,7 +31,7 @@ theorem grid {Group : Type} [Fintype Group] [DecidableEq Group] {waves : Nat}
     (covered : Covered P (issuedBy P machine result.1.regs.graph result.2) fun _ =>
       result.1.interval) :
     ∃ bound, machine.Correct (Decode.program entries) access P.globalEnd bound :=
-  grid_of_run (Code.of_entries entries) ran finished launch valid covered
+  grid_of_run (code_eq ▸ Code.of_entries entries) ran finished launch valid covered
 
 end AMDGPU.Symbolic.Replay.BwdPreprocess950
 
@@ -58,6 +58,6 @@ theorem grid {Group : Type} [Fintype Group] [DecidableEq Group] {waves : Nat}
     (covered : Covered P (issuedBy P machine result.1.regs.graph result.2) fun _ =>
       result.1.interval) :
     ∃ bound, machine.Correct (Decode.program entries) access P.globalEnd bound :=
-  grid_of_run (Code.of_entries entries) ran finished launch valid covered
+  grid_of_run (code_eq ▸ Code.of_entries entries) ran finished launch valid covered
 
 end AMDGPU.Symbolic.Replay.BwdPreprocess942

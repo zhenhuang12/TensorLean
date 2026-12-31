@@ -161,7 +161,8 @@ def splitWide : Rule
 /-- The rules for a word operation. -/
 def wordRules : LaneOp → List Rule
   | .bin _ => [foldConstants, constantRight, identities, chainConstants, constantLast]
-  | .select | .nonzero => [foldConstants, conditions]
+  | .select => [conditions]
+  | .nonzero => [foldConstants, conditions]
   | .eq => [foldConstants, constantRight]
   | .wide .. => [foldConstants, splitWide]
   | op => bif foldable op then [foldConstants] else []

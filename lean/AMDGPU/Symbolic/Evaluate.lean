@@ -46,12 +46,16 @@ deriving instance ToExpr for Queue
 deriving instance ToExpr for BinOp
 deriving instance ToExpr for WideOp
 deriving instance ToExpr for MadPart
+deriving instance ToExpr for MathOp
 deriving instance ToExpr for LaneOp
 deriving instance ToExpr for Op
 deriving instance ToExpr for Node
 deriving instance ToExpr for Term
 deriving instance ToExpr for Tree
 deriving instance ToExpr for Stack
+deriving instance ToExpr for LogTree
+deriving instance ToExpr for Log
+deriving instance ToExpr for Code
 deriving instance ToExpr for Table
 deriving instance ToExpr for Graph
 deriving instance ToExpr for SymRegs

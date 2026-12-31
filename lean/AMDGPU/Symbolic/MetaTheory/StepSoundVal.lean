@@ -46,10 +46,10 @@ theorem Write.apply_sound {S : SymRegs} (h : S.Describes env r) {write : Write}
     {concrete : RegWrite} (is : WriteIs env S.graph write concrete) :
     (write.apply S).1.Describes env (r.set concrete) ∧ S.graph.Le (write.apply S).1.graph := by
   cases is with
-  | s new => exact ⟨writeS_describes h new, .refl _⟩
+  | s new => simp only [Write.apply, force_eq]; exact ⟨writeS_describes h new, .refl _⟩
   | scc new => exact ⟨{ h with scc := new }, .refl _⟩
   | @v dst condition id mask value enabled new =>
-    simp only [Write.apply]
+    simp only [Write.apply, force_eq]
     split
     · rename_i one
       refine ⟨writeV_describes h (new.congr fun lane => ?_), .refl _⟩
@@ -322,6 +322,20 @@ theorem Pending.registers_of_writes {op : Pending} {space : Space} {byte : Nat}
   obtain ⟨entry, member, _⟩ := h
   cases op <;> first | exact ⟨rfl, rfl⟩ | cases member
 
+theorem Dest.hazard_eq (dest : Dest) (instr : Instr) : dest.hazard instr =
+    dest.registers.any ((bif dest.vector then instr.vregs else instr.sregs).contains ·) := by
+  unfold Dest.hazard
+  rw [force_eq]
+  generalize (bif dest.vector then instr.vregs else instr.sregs) = accessed
+  rw [Bool.eq_iff_iff]
+  simp only [Bool.and_eq_true, Bool.not_eq_true', List.any_eq_true, Nat.ble_eq, blt_iff,
+    Dest.registers, List.mem_map, List.mem_range, List.contains_iff_mem]
+  constructor
+  · rintro ⟨-, reg, member, low, high⟩
+    exact ⟨reg, ⟨reg - dest.first, by omega, by omega⟩, member⟩
+  · rintro ⟨reg, ⟨k, lt, rfl⟩, member⟩
+    exact ⟨by rw [Bool.eq_false_iff, ne_eq, beq_iff]; omega, _, member, by omega, by omega⟩
+
 /-- The outstanding operations are those listed, after older ones without destination registers. -/
 def Outstanding (older : Bool) (dests : List Dest) (ops : List Pending) : Prop :=
   ∃ before after, ops = before ++ after ∧ List.Forall₂ DestIs dests after ∧
@@ -355,7 +369,7 @@ theorem clear {older : Bool} {dests : List Dest} {ops : List Pending}
       simp only [List.any_cons, Bool.or_eq_false_iff] at none
       rcases List.mem_cons.mp member with rfl | member
       · have := none.1
-        unfold Dest.hazard at this
+        rw [Dest.hazard_eq] at this
         unfold Pending.hazard
         rw [is.vregs, is.sregs]
         cases kind : dest.vector <;> simpa [kind] using this
@@ -872,6 +886,7 @@ theorem step_sound {env : Env} {code : Code} (of : code.Of program) (memory : en
     (ok : step code readbacks decisions p = .ok (p', rest, events)) :
     Stepped P program access g i env p x p' events := by
   unfold step at ok
+  rw [force_eq] at ok
   split at ok
   · cases ok
   · cases ok

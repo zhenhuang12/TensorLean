@@ -20,11 +20,36 @@ structure SymRegs where
   sgpr : Table Id := .empty
   vgpr : Table Id := .empty
   scc : Option Id := none
+  /-- Nodes that are likely to be needed again, by `shareKey`. An entry is checked when it is used,
+  so nothing depends on this table being right. -/
+  shared : Table Id := .empty
   deriving DecidableEq, Repr
+
+/-- Whether an operand is a constant, or a sum with one where a constant of a sum can move. -/
+def movable (G : Graph) (op : BinOp) (a b : Id) : Bool :=
+  let sum (id : Id) : Bool :=
+    match G.get id with
+    | some ⟨.const _, _⟩ => true
+    | some ⟨.lanes (.bin .add), [_, y]⟩ => decide (op = .add) && (G.const? y).isSome
+    | _ => false
+  sum b || sum a
+
+/-- Whether a rule for an integer operation can apply. Where `movable` fails, only those of `.or` and
+`.sar` can. -/
+def mayRewrite (G : Graph) (op : BinOp) (args : List Id) : Bool :=
+  match op, args with
+  | .or, _ | .sar, _ => true
+  | _, [a, b] => movable G op a b
+  | _, _ => false
+
+def binRules (op : BinOp) : Rule := fun G op' args =>
+  bif mayRewrite G op args then
+    firstMatch G op' args (Simplify.wordRules (.bin op) ++ Simplify.bitRules)
+  else none
 
 /-- The rules to try for an operation, in order. -/
 def rules : Op → List Rule
-  | .lanes (.bin op) => Simplify.wordRules (.bin op) ++ Simplify.bitRules
+  | .lanes (.bin op) => [binRules op]
   | .lanes op => Simplify.wordRules op
   | .laneBit | .dpp _ | .permute _ | .firstLane | .atLane _ | .pickLane => Simplify.laneRules
   | _ => []
@@ -43,7 +68,8 @@ protected def pure (value : α) : SymM α := fun S => (S, value)
 
 protected def bind (first : SymM α) (next : α → SymM β) : SymM β := fun S =>
   match first S with
-  | (S, value) => next value S
+  -- Taking the record apart keeps the kernel from computing its fields again in every later step.
+  | (⟨graph, sgpr, vgpr, scc, shared⟩, value) => next value ⟨graph, sgpr, vgpr, scc, shared⟩
 
 instance : Monad SymM where
   pure := SymM.pure
@@ -51,20 +77,48 @@ instance : Monad SymM where
 
 end SymM
 
-def node (op : Op) (args : List Id) : SymM Id := fun S =>
+/-- The operations that `node` shares: constants and the current lane mask. -/
+def shareKey : Op → Option Nat
+  | .const value => some (value + 1)
+  | .laneBit => some 0
+  | _ => none
+
+/-- Whether a node is this operation, which `shareKey` covers. -/
+def Graph.holds (G : Graph) (id : Id) (op : Op) (args : List Id) : Bool :=
+  match op, args, G.get id with
+  | .const value, [], some ⟨.const value', []⟩ => value.beq value'
+  | .laneBit, [low, high], some ⟨.laneBit, [low', high']⟩ => low.beq low' && high.beq high'
+  | .laneBit, [low, high], some ⟨.const value, []⟩ =>
+    value.beq 1 && Simplify.allLanes G low high
+  | _, _, _ => false
+
+def newNode (op : Op) (args : List Id) : SymM Id := fun S =>
   match S.graph.build rules rewriteDepth op args with
-  | (graph, id) => ({ S with graph := graph }, id)
+  | (⟨size, nodes⟩, id) => ({ S with graph := ⟨size, nodes⟩ }, id)
+
+/-- Enter a node in the table of shared nodes. -/
+def share (key : Nat) : SymRegs × Id → SymRegs × Id
+  | (S, id) => ({ S with shared := S.shared.insert key id }, id)
+
+/-- A node for an operation, simplified by the rules, or an earlier one if it is shared. -/
+def node (op : Op) (args : List Id) : SymM Id := fun S =>
+  match shareKey op with
+  | none => newNode op args S
+  | some key =>
+    match S.shared.get key with
+    | none => share key (newNode op args S)
+    | some id => bif S.graph.holds id op args then (S, id) else share key (newNode op args S)
 
 def lit (value : Word) : SymM Id := node (.const value.toNat) []
 
-def readS (index : SReg) : SymM Id := fun S =>
+def readS (index : SReg) : SymM Id := fun S => force index fun index =>
   match S.sgpr.get index with
   | some id => (S, id)
   | none =>
     match S.graph.push (.sgpr index) [] with
     | (graph, id) => ({ S with graph := graph, sgpr := S.sgpr.insert index id }, id)
 
-def readV (index : VReg) : SymM Id := fun S =>
+def readV (index : VReg) : SymM Id := fun S => force index fun index =>
   match S.vgpr.get index with
   | some id => (S, id)
   | none =>
@@ -588,9 +642,9 @@ where
 
 /-- Write one register. A write in every lane replaces the old value. -/
 def Write.apply : Write → SymM Unit
-  | .s dst value => fun S => ({ S with sgpr := S.sgpr.insert dst value }, ())
+  | .s dst value => fun S => force dst fun dst => ({ S with sgpr := S.sgpr.insert dst value }, ())
   | .scc value => fun S => ({ S with scc := some value }, ())
-  | .v dst mask value => fun S =>
+  | .v dst mask value => fun S => force dst fun dst =>
     match S.graph.const? mask with
     | some 1 => ({ S with vgpr := S.vgpr.insert dst value }, ())
     | _ =>

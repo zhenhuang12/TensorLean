@@ -9,10 +9,22 @@ decide is returned as a list of events, and `MetaTheory.StepSoundVal` states wha
 namespace AMDGPU.Symbolic
 
 /-- Decoded instructions with their size. Entry `pc` belongs to that program counter. -/
-abbrev Code := Stack (Option (Instr × Nat))
+structure Code where
+  size : Nat
+  entries : Log (Option (Instr × Nat))
+  deriving DecidableEq, Repr
 
-def Code.ofEntries (entries : List (Option (Instr × Nat))) : Code :=
-  entries.foldr Stack.push .empty
+namespace Code
+
+def push (code : Code) (entry : Option (Instr × Nat)) : Code :=
+  force code.size fun size => ⟨size + 1, code.entries.push size entry⟩
+
+def ofEntries (entries : List (Option (Instr × Nat))) : Code := entries.foldl push ⟨0, .empty⟩
+
+def get (code : Code) (pc : Nat) : Option (Option (Instr × Nat)) :=
+  bif pc.blt code.size then code.entries.get pc else none
+
+end Code
 
 /-- What is known about an outstanding operation: the registers it will write, and with `vector` that it
 completes in issue order, which only scalar loads do not. A store has `count = 0`. -/
@@ -43,8 +55,11 @@ def SymOp.isLoad : SymOp → Bool
 
 def Dest.registers (dest : Dest) : List Nat := (List.range dest.count).map (dest.first + ·)
 
+/-- Whether the instruction accesses a register that the operation will write. -/
 def Dest.hazard (dest : Dest) (instr : Instr) : Bool :=
-  dest.registers.any ((bif dest.vector then instr.vregs else instr.sregs).contains ·)
+  !dest.count.beq 0 && force (dest.first + dest.count) fun stop =>
+    (bif dest.vector then instr.vregs else instr.sregs).any fun reg =>
+      dest.first.ble reg && reg.blt stop
 
 /-- A wave between two instructions. -/
 structure SymPoint where
@@ -160,11 +175,12 @@ def SymPoint.issue (p : SymPoint) (track readback : Bool) (regs : SymRegs) (queu
 their own wave has stored. -/
 def step (code : Code) (readbacks : List Nat) (decisions : List Bool) (p : SymPoint) :
     Except Failure (SymPoint × List Bool × List Event) :=
-  match code.get p.pc with
-  | none | some none => .error (.undefined p.pc)
+  force p.pc fun pc =>
+  match code.get pc with
+  | none | some none => .error (.undefined pc)
   | some (some (instr, size)) =>
     bif p.vm.any (·.hazard instr) || p.lgkm.any (·.hazard instr) then .error (.hazard p.pc)
-    else match effect instr (p.pc + size) p.regs with
+    else match effect instr (pc + size) p.regs with
     | (regs, .regs writes target checks) =>
       match target.resolve regs.graph decisions with
       | none => .error (.undecided p.pc)
@@ -172,16 +188,16 @@ def step (code : Code) (readbacks : List Nat) (decisions : List Bool) (p : SymPo
         .ok ({ p with regs := (applyAll writes regs).1, pc := pc }, decisions,
           openChecks regs.graph checks ++ events)
     | (regs, .memory queue op checks) =>
-      match p.issue (!readbacks.isEmpty) (readbacks.any (·.beq p.pc)) regs queue op (p.pc + size) with
+      match p.issue (!readbacks.isEmpty) (readbacks.any (·.beq p.pc)) regs queue op (pc + size) with
       | .error failure => .error failure
       | .ok (p', event) => .ok (p', decisions, openChecks regs.graph checks ++ [event])
     | (regs, .wait vm lgkm) =>
       match keptDests vm p.olderVm p.vm, keptLgkmDests lgkm p.olderLgkm p.lgkm with
       | (vm, olderVm), (lgkm, olderLgkm) =>
-        .ok ({ p with regs, pc := p.pc + size, vm, olderVm, lgkm, olderLgkm }, decisions, [])
+        .ok ({ p with regs, pc := pc + size, vm, olderVm, lgkm, olderLgkm }, decisions, [])
     | (regs, .barrier) =>
       bif p.lgkm.isEmpty && !p.olderLgkm then
-        .ok ({ p with regs, pc := p.pc + size, interval := p.interval + 1 }, decisions, [])
+        .ok ({ p with regs, pc := pc + size, interval := p.interval + 1 }, decisions, [])
       else .error (.barrier p.pc)
     | (regs, .exit) => .ok ({ p with
         regs, vm := [], lgkm := [], olderVm := false, olderLgkm := false, finished := true },
@@ -197,7 +213,11 @@ def run (code : Code) (stops : List Nat) (steps : Nat) (decisions : List Bool) (
   | steps + 1 =>
     match step code readbacks decisions p with
     | .error failure => .error failure
-    | .ok (p, decisions, events) =>
+    -- The record is taken apart for the same reason as in `SymM.bind`.
+    | .ok (⟨⟨graph, sgpr, vgpr, scc, shared⟩, pc, interval, vm, lgkm, olderVm, olderLgkm, stores,
+        finished⟩, decisions, events) =>
+      let p : SymPoint := ⟨⟨graph, sgpr, vgpr, scc, shared⟩, pc, interval, vm, lgkm, olderVm,
+        olderLgkm, stores, finished⟩
       bif p.finished || stops.any (·.beq p.pc) then .ok (p, events)
       else match run code stops steps decisions p readbacks with
         | .error failure => .error failure

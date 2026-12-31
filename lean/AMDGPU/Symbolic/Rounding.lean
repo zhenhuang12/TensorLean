@@ -17,7 +17,7 @@ def LaneOp.rounds : LaneOp → Bool
   | .vop2 .cvtPkBf16 => true
   | .vop1 _ | .vop2 _ | .vop3 _ | .sop2 _ => false
   | .fop2 .max | .fop3 .max3 => false
-  | .fop2 _ | .fop3 _ | .approx .. | .divScale _ | .divFmas _ | .divFixup _ => true
+  | .fop2 _ | .fop3 _ | .approx .. | .divScale _ | .divFmas _ | .divFixup _ | .math .. => true
 
 def Op.rounds : Op → Bool
   | .lanes op => op.rounds

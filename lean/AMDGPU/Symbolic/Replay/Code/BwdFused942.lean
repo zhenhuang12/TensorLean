@@ -689,7 +689,9 @@ evaluate_def entries := Decode.code .gfx942 words
 
 theorem decoded : Decode.code .gfx942 words = .ok entries := by kernel_rfl
 
-/-- The instructions by program counter. -/
-def code : Code := .ofEntries entries
+-- The instructions by program counter.
+evaluate_def code := (.ok (Code.ofEntries entries) : Except Unit Code)
+
+theorem code_eq : Code.ofEntries entries = code := by kernel_rfl
 
 end AMDGPU.Symbolic.Replay.BwdFused942

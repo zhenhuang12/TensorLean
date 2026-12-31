@@ -29,6 +29,18 @@ theorem Steps.append {m n : Nat} {x y z : Point} {first rest : List (Nat × Pend
     obtain ⟨count, steps⟩ := ih h'
     exact ⟨count + 1, by rw [List.append_assoc]; exact .cons next emits steps⟩
 
+theorem run_succ (code : Code) (stops : List Nat) (steps : Nat) (decisions : List Bool)
+    (p : SymPoint) (readbacks : List Nat) : run code stops (steps + 1) decisions p readbacks =
+      match step code readbacks decisions p with
+      | .error failure => .error failure
+      | .ok (p, decisions, events) =>
+        bif p.finished || stops.any (·.beq p.pc) then .ok (p, events)
+        else match run code stops steps decisions p readbacks with
+          | .error failure => .error failure
+          | .ok (last, rest) => .ok (last, events ++ rest) := by
+  rw [run]
+  cases step code readbacks decisions p <;> rfl
+
 /-- The graph only grows in a run, and the events of the run are about its last graph. -/
 theorem run_le (access : Access) (i : Fin waves) {env : Env} {code : Code} (of : code.Of program) (memory : env.Matches P g)
     {stops readbacks : List Nat} (steps : Nat) : ∀ {decisions : List Bool} {p last : SymPoint} {x : Point}
@@ -39,7 +51,7 @@ theorem run_le (access : Access) (i : Fin waves) {env : Env} {code : Code} (of :
   | zero => intro _ _ _ _ _ _ _ ok; cases ok
   | succ steps ih =>
     intro decisions p last x events h active ok
-    unfold run at ok
+    rw [run_succ] at ok
     split at ok
     · cases ok
     · rename_i p' decisions' first stepped
@@ -70,7 +82,7 @@ theorem run_sound {env : Env} {code : Code} (of : code.Of program) (memory : env
   | zero => intro _ _ _ _ _ _ _ ok; cases ok
   | succ steps ih =>
     intro decisions p last x events h active ok holds
-    unfold run at ok
+    rw [run_succ] at ok
     split at ok
     · cases ok
     · rename_i p' decisions' first stepped
@@ -260,18 +272,42 @@ theorem launch_describes {env : Env} (known : List (SReg × Word))
 /-- A table made from a list of entries holds instructions of a program that has them. -/
 theorem Code.of_entries (entries : List (Option (Instr × Nat))) :
     (Code.ofEntries entries).Of fun pc => (entries[pc]?).join := by
-  have get : ∀ (list : List (Option (Instr × Nat))) (pc : Nat),
-      (Code.ofEntries list).get pc = list[pc]? := by
+  have get : ∀ (list : List (Option (Instr × Nat))) (code : Code) (pc : Nat),
+      (list.foldl Code.push code).get pc =
+        if pc < code.size then code.get pc else list[pc - code.size]? := by
     intro list
     induction list with
-    | nil => intro pc; rfl
+    | nil =>
+      intro code pc
+      by_cases lt : pc < code.size
+      · simp [lt]
+      · simp [lt, Code.get, blt_eq_false.mpr (not_lt.mp lt)]
     | cons entry rest ih =>
-      intro pc
-      cases pc with
-      | zero => exact Stack.get_push_zero _ _
-      | succ pc => exact (Stack.get_push_succ _ _ _).trans (ih pc)
+      intro code pc
+      have size : (code.push entry).size = code.size + 1 := by simp [Code.push]
+      rw [List.foldl_cons, ih, size]
+      have entries : (code.push entry).get pc = if pc = code.size then some entry
+          else if pc < code.size then code.get pc else none := by
+        by_cases le : pc ≤ code.size
+        · have below : pc.blt (code.size + 1) = true := blt_iff.mpr (by omega)
+          simp only [Code.push, force_eq, Code.get, below, Bool.cond_true, Log.get_push _ _ _ _ le]
+          by_cases last : pc = code.size
+          · simp [last]
+          · have lt : pc < code.size := by omega
+            simp [last, lt, blt_iff.mpr lt]
+        · have above : pc.blt (code.size + 1) = false := blt_eq_false.mpr (by omega)
+          simp [Code.push, Code.get, above, show pc ≠ code.size by omega,
+            show ¬pc < code.size by omega]
+      rw [entries]
+      by_cases lt : pc < code.size
+      · simp [lt, show pc < code.size + 1 by omega, show pc ≠ code.size by omega]
+      · by_cases last : pc = code.size
+        · subst last; simp
+        · have : pc - code.size = (pc - (code.size + 1)) + 1 := by omega
+          simp [lt, show ¬pc < code.size + 1 by omega, this]
   intro pc entry found
-  rw [get] at found
-  simp [found]
+  rw [Code.ofEntries, get] at found
+  have entry : entries[pc]? = some (some entry) := by simpa using found
+  simp [entry]
 
 end AMDGPU.Symbolic

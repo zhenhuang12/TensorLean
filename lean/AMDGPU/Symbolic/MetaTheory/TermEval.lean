@@ -23,33 +23,38 @@ theorem Le.refl (G : Graph) : G.Le G := ⟨Nat.le_refl _, fun _ _ => rfl⟩
 theorem Le.trans {G G' G'' : Graph} (h : G.Le G') (h' : G'.Le G'') : G.Le G'' :=
   ⟨h.size.trans h'.size, fun id lt => (h'.get id (lt_of_lt_of_le lt h.size)).trans (h.get id lt)⟩
 
-theorem wf_empty : empty.Wf := by intro id node h; simp [get, empty, blt_eq_false.mpr] at h
+theorem wf_empty : empty.Wf := by intro id node h; simp [get, empty, force_eq, blt_eq_false.mpr] at h
 
 theorem lt_size_of_get {G : Graph} {id : Id} {node : Node} (h : G.get id = some node) :
     id < G.size := by
   unfold get at h
+  rw [force_eq] at h
   cases lt : id.blt G.size
   · simp [lt] at h
   · exact blt_iff.mp lt
 
+theorem push_eq (G : Graph) (op : Op) (args : List Id) :
+    G.push op args = (⟨G.size + 1, G.nodes.push G.size ⟨op, args⟩⟩, G.size) := force_eq _ _
+
+theorem get_eq (G : Graph) (id : Id) :
+    G.get id = bif id.blt G.size then G.nodes.get id else none := force_eq _ _
+
 theorem get_push (G : Graph) (op : Op) (args : List Id) (id : Nat) :
     (G.push op args).1.get id = if id = G.size then some ⟨op, args⟩ else G.get id := by
-  unfold get push
-  by_cases last : id = G.size
-  · subst last
-    have : G.size.blt (G.size + 1) = true := blt_iff.mpr (Nat.lt_succ_self _)
-    simp [this, Stack.get_push_zero]
-  · by_cases lt : id < G.size
-    · have h1 : id.blt (G.size + 1) = true := blt_iff.mpr (by omega)
-      have h2 : id.blt G.size = true := blt_iff.mpr (by omega)
-      have : G.size + 1 - 1 - id = G.size - 1 - id + 1 := by omega
-      simp only [h1, h2, last, Bool.cond_true, ite_false, this, Stack.get_push_succ]
-    · have h1 : id.blt (G.size + 1) = false := blt_eq_false.mpr (by omega)
-      have h2 : id.blt G.size = false := blt_eq_false.mpr (by omega)
-      simp [h1, h2, last]
+  rw [push_eq, get_eq, get_eq]
+  by_cases le : id ≤ G.size
+  · have h1 : id.blt (G.size + 1) = true := blt_iff.mpr (by omega)
+    simp only [h1, Bool.cond_true, Log.get_push _ _ _ _ le]
+    by_cases last : id = G.size
+    · simp [last]
+    · have h2 : id.blt G.size = true := blt_iff.mpr (by omega)
+      simp [last, h2]
+  · have h1 : id.blt (G.size + 1) = false := blt_eq_false.mpr (by omega)
+    have h2 : id.blt G.size = false := blt_eq_false.mpr (by omega)
+    simp [h1, h2, show id ≠ G.size by omega]
 
 theorem le_push (G : Graph) (op : Op) (args : List Id) : G.Le (G.push op args).1 where
-  size := Nat.le_succ _
+  size := by rw [push_eq]; exact Nat.le_succ _
   get id lt := by rw [get_push, ite_eq_right (Nat.ne_of_lt lt)]
 
 theorem Wf.push {G : Graph} (wf : G.Wf) (op : Op) {args : List Id}
@@ -111,10 +116,10 @@ theorem push_added {G : Graph} (wf : G.Wf) (op : Op) {args : List Id}
     G.Added env (G.push op args) (op.eval env (args.map (G.value env))) where
   wf := wf.push op bound
   le := G.le_push op args
-  bound := Nat.lt_succ_self _
+  bound := by rw [push_eq]; exact Nat.lt_succ_self _
   value := by
     have found : (G.push op args).1.get (G.push op args).2 = some ⟨op, args⟩ := by
-      rw [get_push]; exact ite_eq_left rfl
+      rw [get_push, push_eq]; exact ite_eq_left rfl
     rw [value_of_get env (wf.push op bound) found]
     congr 1
     exact List.map_congr_left fun arg member => (G.le_push op args).value env arg (bound arg member)

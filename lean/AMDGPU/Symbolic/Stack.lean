@@ -14,6 +14,16 @@ theorem beq_iff {a b : Nat} : a.beq b = true ↔ a = b := by rw [Nat.beq_eq]
 theorem blt_eq_false {a b : Nat} : a.blt b = false ↔ b ≤ a := by
   rw [Bool.eq_false_iff, ne_eq, blt_iff, Nat.not_lt]
 
+/-- `f n`, where the kernel computes `n` to a numeral before it unfolds `f`. An index that stays an
+expression is computed again at every use, which dominates the time of a long run. -/
+def force {α : Type} (n : Nat) (f : Nat → α) : α :=
+  match n with
+  | 0 => f 0
+  | n + 1 => f (n + 1)
+
+@[simp] theorem force_eq {α : Type} (n : Nat) (f : Nat → α) : force n f = f n := by
+  cases n <;> rfl
+
 inductive Tree (α : Type) where
   | leaf (value : α)
   | node (value : α) (left right : Tree α)
@@ -32,8 +42,9 @@ def Tree.get : Tree α → (size index : Nat) → Option α
   | .leaf value, _, index => bif index.beq 0 then some value else none
   | .node value left right, size, index =>
     bif index.beq 0 then some value
-    else bif index.ble (size / 2) then left.get (size / 2) (index - 1)
-    else right.get (size / 2) (index - 1 - size / 2)
+    else force (size / 2) fun size =>
+      bif index.ble size then force (index - 1) fun index => left.get size index
+      else force (index - 1 - size) fun index => right.get size index
 
 namespace Stack
 
@@ -41,7 +52,7 @@ namespace Stack
 def get : Stack α → Nat → Option α
   | .empty, _ => none
   | .tree size first rest, index =>
-    bif index.blt size then first.get size index else rest.get (index - size)
+    bif index.blt size then first.get size index else force (index - size) fun index => rest.get index
 
 def push (value : α) : Stack α → Stack α
   | .tree size first (.tree size' second rest) =>
@@ -53,8 +64,8 @@ theorem get_push_zero (value : α) (stack : Stack α) : (stack.push value).get 0
   unfold push
   split
   · rename_i size _ size' _ _
-    cases h : size.beq size' <;> simp [get, Tree.get, Nat.blt]
-  · simp [get, Tree.get, Nat.blt]
+    cases h : size.beq size' <;> simp [get, Tree.get, Nat.blt, force_eq]
+  · simp [get, Tree.get, Nat.blt, force_eq]
 
 theorem get_push_succ (value : α) (stack : Stack α) (index : Nat) :
     (stack.push value).get (index + 1) = stack.get index := by
@@ -68,7 +79,7 @@ theorem get_push_succ (value : α) (stack : Stack α) (index : Nat) :
     · exact single _
     · obtain rfl : size = size' := Nat.eq_of_beq_eq_true h
       have halved : (size + size + 1) / 2 = size := by omega
-      simp only [Bool.cond_true, get, Tree.get, halved, Nat.add_sub_cancel]
+      simp only [Bool.cond_true, get, Tree.get, force_eq, halved, Nat.add_sub_cancel]
       by_cases low : index < size
       · have : (index + 1).blt (size + size + 1) = true := by simp [Nat.blt]; omega
         have h1 : (index + 1).ble size = true := by simp; omega

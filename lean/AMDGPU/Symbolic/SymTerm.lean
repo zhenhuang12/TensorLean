@@ -1,5 +1,5 @@
 import AMDGPU.Semantics.Wave
-import AMDGPU.Symbolic.Stack
+import AMDGPU.Symbolic.Log
 
 /-!
 Symbolic terms of a wave. A term stands for one 32-bit word in each of the 64 lanes. A scalar
@@ -27,6 +27,21 @@ inductive WideOp | add | shl | shr
 
 /-- The parts of `a * b + c`, computed with 65 bits. -/
 inductive MadPart | low | high | carry
+  deriving DecidableEq, Repr
+
+/-- Mathematical functions that the compiler builds from several instructions. The step never adds
+one. `Term.readMath` puts them in place of the instructions, bit for bit. -/
+inductive MathOp
+  /-- `e ^ x` as `2 ^ (x * log₂ e)`. -/
+  | exp
+  /-- `log₂ x`, where an operand below the normal range is scaled by `2 ^ 32` first. -/
+  | log2
+  /-- `ln x`, as `log₂ x * ln 2`. -/
+  | log
+  /-- `ln x + m`, from `log₂ x + m * log₂ e`. -/
+  | logAdd
+  /-- The quotient of the first operand by the second, through a refined reciprocal. -/
+  | quotient
   deriving DecidableEq, Repr
 
 /-- Operations that act on each lane alone. From `vop1` on they are instruction operations without
@@ -67,6 +82,7 @@ inductive LaneOp where
   /-- The first operand is the lane's bit of `VCC`. -/
   | divFmas (target : AMDGPU.Target)
   | divFixup (target : AMDGPU.Target)
+  | math (target : AMDGPU.Target) (op : MathOp)
   deriving DecidableEq, Repr
 
 inductive Op where
@@ -161,6 +177,35 @@ def MadPart.eval (part : MadPart) (a b c0 c1 : Word) : Word :=
   | .high => sum.extractLsb' 32 32
   | .carry => flag sum.msb
 
+/-- The binary32 values next to `log₂ e` and `ln 2`. -/
+def log2eCode : Word := 0x3fb8aa3b
+def ln2Code : Word := 0x3f317218
+
+/-- `log₂ x` as compiled. -/
+def log2Sequence (target : AMDGPU.Target) (x : Word) : Word :=
+  let small := F32.less x 0x00800000
+  F32.add (ApproxOp.log.eval target (F32.ldexp x (if small then 32 else 0)))
+    (F32.negate (if small then 0x42000000 else 0))
+
+/-- `x / y` as compiled. -/
+def quotientSequence (target : AMDGPU.Target) (x y : Word) : Word :=
+  let scaledY := (F32.divScale target y y x).1
+  let scaledX := (F32.divScale target x y x).1
+  let estimate := ApproxOp.rcp.eval target scaledY
+  let reciprocal := F32.fma (F32.fma (F32.negate scaledY) estimate 0x3f800000) estimate estimate
+  let quotient := F32.mul scaledX reciprocal
+  let refined := F32.fma (F32.fma (F32.negate scaledY) quotient scaledX) reciprocal quotient
+  let rest := F32.fma (F32.negate scaledY) refined scaledX
+  F32.divFixup target (F32.divFmas target (F32.divScale target x y x).2 rest reciprocal refined) y x
+
+def MathOp.eval (target : AMDGPU.Target) : MathOp → List Word → Word
+  | .exp, [x] => ApproxOp.exp.eval target (F32.mul x log2eCode)
+  | .log2, [x] => log2Sequence target x
+  | .log, [x] => F32.mul (log2Sequence target x) ln2Code
+  | .logAdd, [x, m] => F32.mul (F32.fma log2eCode m (log2Sequence target x)) ln2Code
+  | .quotient, [x, y] => quotientSequence target x y
+  | _, _ => 0
+
 /-- An operation applied to the wrong number of operands gives 0. The step never builds one. -/
 def LaneOp.eval : LaneOp → List Word → Word
   | .bin op, [a, b] => op.eval a b
@@ -189,6 +234,7 @@ def LaneOp.eval : LaneOp → List Word → Word
   | .divScaled target, [a, b, c] => flag (F32.divScale target a b c).2
   | .divFmas target, [s, a, b, c] => F32.divFmas target (s != 0) a b c
   | .divFixup target, [a, b, c] => F32.divFixup target a b c
+  | .math target op, args => op.eval target args
   | _, _ => 0
 
 def maskOf (low high : Word) : Lanes Bool :=
@@ -270,8 +316,7 @@ def Term.eval (env : Env) (refs : Id → LaneWord) : Term → LaneWord
 /-- Nodes in the order they were added. The operands of a node come before it. -/
 structure Graph where
   size : Nat
-  /-- The nodes, the last one first. -/
-  nodes : Stack Node
+  nodes : Log Node
   deriving DecidableEq, Repr
 
 namespace Graph
@@ -279,10 +324,10 @@ namespace Graph
 def empty : Graph := ⟨0, .empty⟩
 
 def get (G : Graph) (id : Id) : Option Node :=
-  bif id.blt G.size then G.nodes.get (G.size - 1 - id) else none
+  force id fun id => bif id.blt G.size then G.nodes.get id else none
 
 def push (G : Graph) (op : Op) (args : List Id) : Graph × Id :=
-  (⟨G.size + 1, G.nodes.push ⟨op, args⟩⟩, G.size)
+  force G.size fun size => (⟨size + 1, G.nodes.push size ⟨op, args⟩⟩, size)
 
 /-- What a node stands for. -/
 def value (env : Env) (G : Graph) (id : Id) : LaneWord :=
