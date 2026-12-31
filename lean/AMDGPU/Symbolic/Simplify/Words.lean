@@ -159,6 +159,24 @@ def splitWide : Rule
       else none
   | _, _, _ => none
 
+/-- Whether a scalar operation leaves `SCC` as it is. The others do not read it. -/
+def keepsCarry : SOp2 → Bool
+  | .mulI32 | .mulHiU32 | .mulHiI32 => true
+  | _ => false
+
+/-- `SCC` after a scalar operation, where the operands that decide it are constants. -/
+def constantCarry : Rule
+  | G, .lanes (.carry op), [a, b, scc] =>
+    bif keepsCarry op then
+      match G.const? scc with
+      | some c => some (.app0 (.const (LaneOp.eval (.carry op) [0, 0, BitVec.ofNat 32 c]).toNat))
+      | none => none
+    else match G.const? a, G.const? b with
+      | some x, some y =>
+        some (.app0 (.const (LaneOp.eval (.carry op) [BitVec.ofNat 32 x, BitVec.ofNat 32 y, 0]).toNat))
+      | _, _ => none
+  | _, _, _ => none
+
 /-- The rules for a word operation. -/
 def wordRules : LaneOp → List Rule
   | .bin _ => [foldConstants, constantRight, identities, chainConstants, constantLast]
@@ -166,6 +184,7 @@ def wordRules : LaneOp → List Rule
   | .nonzero => [foldConstants, conditions]
   | .eq => [foldConstants, constantRight]
   | .wide .. => [foldConstants, splitWide]
+  | .carry _ => [foldConstants, constantCarry]
   | op => bif foldable op then [foldConstants] else []
 
 end AMDGPU.Symbolic.Simplify

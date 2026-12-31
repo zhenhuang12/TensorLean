@@ -47,9 +47,9 @@ def Rejected : Instr → Prop
   | .atomic op result address _ _ => result ≠ none ∨ op.rmw? = none ∨ Unplaced address
   | .lshlAdd64 _ _ shift _ => 64 ≤ shift
   -- The machine has these, the symbolic run does not yet.
-  | .scmp64 .. | .saveexec .. | .setMode .. | .flush .. | .flushCompare .. | .flushPacked ..
+  | .saveexec .. | .setMode .. | .flush .. | .flushCompare .. | .flushPacked ..
   | .flushScale .. | .flushFmas .. | .sdwa .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
-  | .madConst .. | .permlane16Swap .. | .vmov64 ..
+  | .madConst .. | .permlane16Swap ..
   | .f64 .. | .f64Scale .. | .f64Fmas .. | .cvtF32F64 .. | .cvtF64F32 .. | .vcmpLtF64 .. | .ldsLoad ..
   | .matrixScaled .. | .packFp8 .. | .unpackFp8 .. | .dsReadTr8 .. => True
   | _ => False
