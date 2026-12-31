@@ -5,7 +5,7 @@ import Mathlib.Data.Fintype.BigOperators
 /-!
 A plan describes one program run wave by wave, each in program order with loads completing at
 once. It fixes the memory every barrier interval starts with and which wave owns each written
-byte. `Plan.Valid` lists the checks. `AMDGPU.Reconstruct.Schedule` proves that they determine
+byte. Waves may end early or be absent from the launch. `Plan.Valid` lists the checks. `AMDGPU.Reconstruct.Schedule` proves that they determine
 every interleaved execution.
 -/
 
@@ -63,6 +63,30 @@ structure OpValid (access : Access) (g : Group) (i : Fin waves) (interval : Nat)
     P.Owned g i interval space (entry.1 + k) ∧
     P.target g interval space (entry.1 + k) = wordByte entry.2 k
 
+/-- Stores the wave has issued to a memory. LDS stores count from the last barrier on. -/
+def _root_.AMDGPU.Point.stored (x : Point) : Space → List Pending
+  | .global => x.issued
+  | .lds => x.recent
+
+/-- A load may read a byte that no wave writes, or one that its own wave has stored when a wait has
+covered the store. A scalar load may not do the latter, because the scalar cache is not coherent
+with vector memory. -/
+def Readable (g : Group) (i : Fin waves) (x : Point) (op : Pending) (space : Space) (byte : Nat) :
+    Prop :=
+  (P.Free g x.interval space byte ∧
+    P.target g x.interval space byte = P.view g x.interval space byte) ∨
+  (op.cache = .vector ∧ P.Owned g i x.interval space byte ∧
+    ∃ store ∈ x.stored space, store ∉ x.vm ++ x.lgkm ∧ store.WritesAt space byte)
+
+/-- Issue an operation. Every byte it may load has its planned value already. -/
+def push (g : Group) (x : Point) (queue : Queue) (op : Pending) (next : Nat) : Point :=
+  let y := { x with
+    regs := x.regs.setAll (op.regWrites (P.target g x.interval)), pc := next
+    issued := op :: x.issued, recent := op :: x.recent }
+  match queue with
+  | .vm => { y with vm := x.vm ++ [op] }
+  | .lgkm => { y with lgkm := x.lgkm ++ [op] }
+
 /-- The most operations a wait can leave outstanding. -/
 def kept (limit : Option Nat) (ops : List Pending) : List Pending :=
   match limit with
@@ -93,6 +117,14 @@ inductive Next (program : Program) (access : Access) (g : Group) (i : Fin waves)
       Next program access g i x { x with
         regs := x.regs.setAll (op.regWrites (P.view g x.interval)), pc := x.pc + size
         lgkm := x.lgkm ++ [op], issued := op :: x.issued, recent := op :: x.recent }
+  /-- A load that may also read bytes the wave stored itself. -/
+  | readback {instr size queue op} (active : x.finished = false)
+      (fetch : program x.pc = some (instr, size))
+      (clear : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false)
+      (effect : instr.effect x.regs (x.pc + size) = .memory queue op)
+      (allowed : op.Allowed access) (load : ∀ space, op.stores space = [])
+      (reads : ∀ entry ∈ op.reads, ∀ k < 4, P.Readable g i x op entry.1 (entry.2 + k)) :
+      Next program access g i x (P.push g x queue op (x.pc + size))
   | wait {instr size vm lgkm} (active : x.finished = false)
       (fetch : program x.pc = some (instr, size))
       (clear : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false)
@@ -101,9 +133,11 @@ inductive Next (program : Program) (access : Access) (g : Group) (i : Fin waves)
         pc := x.pc + size
         vm := kept vm x.vm
         lgkm := if lgkm then [] else x.lgkm }
+  /-- Global memory operations may stay outstanding across a barrier. -/
   | barrier {instr size} (active : x.finished = false)
       (fetch : program x.pc = some (instr, size))
-      (effect : instr.effect x.regs (x.pc + size) = .barrier) (idle : x.vm = [] ∧ x.lgkm = []) :
+      (effect : instr.effect x.regs (x.pc + size) = .barrier) (settled : x.lgkm = [])
+      (carried : ∀ op ∈ x.vm, op.space = .global) :
       Next program access g i x { x with
         pc := x.pc + size, interval := x.interval + 1, recent := [] }
   | exit {instr size} (active : x.finished = false)
@@ -122,25 +156,36 @@ structure Path (Group : Type) (waves : Nat) where
   length : Group → Fin waves → Nat
   barriers : Group → Nat
 
+/-- How a wave launches. An absent wave of a partial workgroup has already ended. -/
+def _root_.AMDGPU.Point.launch (x : Point) : Wave where
+  regs := x.regs
+  pc := x.pc
+  status := if x.finished then .done else .running
+
 structure Valid (program : Program) (access : Access) (start : Machine Group waves)
     (path : Path Group waves) : Prop where
-  waves_start : ∀ g i, start.wave g i = { regs := (path.point g i 0).regs, pc := (path.point g i 0).pc }
-  points_start : ∀ g i, path.point g i 0 =
-    { regs := (path.point g i 0).regs, pc := (path.point g i 0).pc }
+  waves_start : ∀ g i, start.wave g i = (path.point g i 0).launch
+  points_start : ∀ g i, path.point g i 0 = { regs := (path.point g i 0).regs
+                                             pc := (path.point g i 0).pc
+                                             finished := (path.point g i 0).finished }
   global_start : P.globalStart = start.global
   lds_start : ∀ g, P.ldsAt g 0 = start.lds g
   next : ∀ g i n, n < path.length g i →
     P.Next program access g i (path.point g i n) (path.point g i (n + 1))
   finished : ∀ g i, (path.point g i (path.length g i)).finished = true
-  /-- All waves of a workgroup pass the same number of barriers. -/
-  barriers : ∀ g i, (path.point g i (path.length g i)).interval = path.barriers g
+  /-- A wave may end early. The barriers it no longer reaches open without it. -/
+  barriers : ∀ g i, (path.point g i (path.length g i)).interval ≤ path.barriers g
+  /-- Nothing was overwritten before launch. -/
+  stale_start : ∀ cache g byte value, ¬start.stale cache g byte value := by exact fun _ _ _ _ h => h
   /-- Bytes that change are written. -/
   global_covered : ∀ byte, P.globalEnd byte = P.globalStart byte ∨
     ∃ g i, Covers (path.point g i (path.length g i)).issued .global byte
+  /-- An LDS byte that changes in an interval is written by a wave before it leaves the interval,
+  through the barrier or by ending. -/
   lds_covered : ∀ g interval, interval < path.barriers g → ∀ byte,
     P.ldsAt g (interval + 1) byte = P.ldsAt g interval byte ∨
-    ∃ i n, n < path.length g i ∧ (path.point g i n).interval = interval ∧
-      (path.point g i (n + 1)).interval = interval + 1 ∧
+    ∃ i n, n ≤ path.length g i ∧ (path.point g i n).interval = interval ∧
+      (n < path.length g i → (path.point g i (n + 1)).interval = interval + 1) ∧
       Covers (path.point g i n).recent .lds byte
 
 end Plan

@@ -1,0 +1,140 @@
+import AMDGPU.Semantics.Machine
+
+/-!
+Executions of the machine: what is proved about a launch, who takes each step, fair termination,
+and schedules that compute a concrete execution.
+-/
+
+namespace AMDGPU
+
+variable {Group : Type} [DecidableEq Group] {waves : Nat}
+
+namespace Machine
+
+/-- Every execution from `start` is free of faults and races, never gets stuck, ends within
+`bound` steps, and leaves `final` in global memory. No fairness is assumed. -/
+structure Correct (program : Program) (access : Access) (start : Machine Group waves)
+    (final : Memory) (bound : Nat) : Prop where
+  no_fault : ∀ m, Reachable program start m → ∀ g i, ¬(m.wave g i).Faulty program access
+  no_race : ∀ m, Reachable program start m → ¬m.Race
+  progress : ∀ m, Reachable program start m → ¬m.Finished → ∃ m', m.Step program m'
+  terminates : ∀ (run : Nat → Machine Group waves) (steps : Nat), run 0 = start →
+    (∀ k < steps, (run k).Step program (run (k + 1))) → steps ≤ bound
+  result : ∀ m, Reachable program start m → m.Finished → m.global = final
+
+/-- A launch: every wave is about to run, or was never created because its workgroup is partial.
+Nothing is outstanding or overwritten. -/
+structure Launched (m : Machine Group waves) : Prop where
+  status : ∀ g i, (m.wave g i).status ≠ .barrier
+  idle : ∀ g i, (m.wave g i).outstanding = []
+  stale : ∀ cache g byte value, ¬m.stale cache g byte value
+
+/-- An execution of `count` steps. -/
+inductive Steps (program : Program) (start : Machine Group waves) :
+    Nat → Machine Group waves → Prop where
+  | zero : Steps program start 0 start
+  | succ {count m m'} (steps : Steps program start count m) (step : Step program m m') :
+      Steps program start (count + 1) m'
+
+/-- What takes a step. -/
+inductive Agent (Group : Type) (waves : Nat) where
+  | issue (g : Group) (i : Fin waves)
+  /-- Completes the oldest vector memory operation. -/
+  | vm (g : Group) (i : Fin waves)
+  /-- Completes the LDS or scalar memory operation at a position of the queue. -/
+  | lgkm (g : Group) (i : Fin waves) (position : Nat)
+  | barrier (g : Group)
+
+def Agent.Acts (program : Program) (m m' : Machine Group waves) : Agent Group waves → Prop
+  | .issue g i => ∃ w, Issue program (m.wave g i) w ∧ m' = m.setWave g i w
+  | .vm g i => ∃ op rest result, (m.wave g i).vm = op :: rest ∧ m.Allows g op result ∧
+      m' = m.complete g i op { m.wave g i with vm := rest } result
+  | .lgkm g i position => ∃ before op after result, before.length = position ∧
+      (m.wave g i).lgkm = before ++ op :: after ∧ m.Allows g op result ∧
+      m' = m.complete g i op { m.wave g i with lgkm := before ++ after } result
+  | .barrier g => (∃ i, (m.wave g i).status = .barrier) ∧
+      (∀ i, (m.wave g i).status ≠ .running) ∧
+      m' = m.openBarrier g
+
+/-- The agent completes an operation of wave `i` with the property. -/
+def Agent.Completes (m : Machine Group waves) (g : Group) (i : Fin waves) (property : Pending → Prop) :
+    Agent Group waves → Prop
+  | .vm h j => (h, j) = (g, i) ∧ ∃ op, (m.wave g i).vm.head? = some op ∧ property op
+  | .lgkm h j position => (h, j) = (g, i) ∧ ∃ op, (m.wave g i).lgkm[position]? = some op ∧ property op
+  | .issue .. | .barrier .. => False
+
+/-- No agent stays able to step from some point on without stepping after it. -/
+def Fair (program : Program) (run : Nat → Machine Group waves) : Prop :=
+  ∀ (agent : Agent Group waves) (from' : Nat),
+    (∀ k, from' ≤ k → ∃ m', agent.Acts program (run k) m') →
+    ∃ k, from' ≤ k ∧ agent.Acts program (run k) (run (k + 1))
+
+/-- Something undefined is about to happen. -/
+def GoesWrong (program : Program) (access : Access) (m : Machine Group waves) : Prop :=
+  ∃ g i, (m.wave g i).Faulty program access
+
+/-- No fair run goes on forever, and a run that cannot go on has finished or goes wrong. -/
+def Terminates (program : Program) (access : Access) (start : Machine Group waves) : Prop :=
+  (¬∃ run : Nat → Machine Group waves, run 0 = start ∧
+    (∀ k, (run k).Step program (run (k + 1))) ∧ Fair program run) ∧
+  ∀ m, Reachable program start m → (∀ m', ¬m.Step program m') →
+    m.GoesWrong program access ∨ m.Finished
+
+/-- From every reachable state some execution finishes or goes wrong. -/
+def DeadlockFree (program : Program) (access : Access) (start : Machine Group waves) : Prop :=
+  ∀ m, Reachable program start m → ∃ m', Reachable program m m' ∧
+    (m'.GoesWrong program access ∨ m'.Finished)
+
+/-- An unfinished state from which nothing happens and nothing undefined is about to. -/
+def Stuck (program : Program) (access : Access) (m : Machine Group waves) : Prop :=
+  ¬m.Finished ∧ (∀ m', ¬m.Step program m') ∧ ¬m.GoesWrong program access
+
+/-! ### Schedules -/
+
+/-- The effect of issuing the current instruction, if the wave can issue it. -/
+def issue? (program : Program) (w : Wave) : Option Wave :=
+  match w.status, program w.pc with
+  | .running, some (instr, size) =>
+    match instr.effect w.regs (w.pc + size) with
+    | .regs writes pc => some { w with regs := w.regs.setAll writes, pc := pc }
+    | .memory queue op => some { w.enqueue queue op with pc := w.pc + size }
+    | .wait vm lgkm =>
+      if vm.all (w.vm.length ≤ ·) && (!lgkm || w.lgkm.isEmpty) then
+        some { w with pc := w.pc + size }
+      else none
+    | .barrier => some { w with pc := w.pc + size, status := .barrier }
+    | .exit => if w.outstanding.isEmpty then some { w with status := .done } else none
+    | .fault => none
+  | _, _ => none
+
+/-- The step of one agent on coherent memory. LDS operations complete in issue order and only
+scalar loads overtake, so every schedule is an execution the ISA allows. -/
+def act? (program : Program) (m : Machine Group waves) :
+    Agent Group waves → Option (Machine Group waves)
+  | .issue g i => (issue? program (m.wave g i)).map (m.setWave g i)
+  | .vm g i =>
+    match (m.wave g i).vm with
+    | op :: rest => some (m.complete g i op { m.wave g i with vm := rest } (m.coherent g op))
+    | [] => none
+  | .lgkm g i position =>
+    let queue := (m.wave g i).lgkm
+    match queue.drop position with
+    | op :: after =>
+      if op.space = .global ∨ ∀ old ∈ queue.take position, old.space = .global then
+        some (m.complete g i op { m.wave g i with lgkm := queue.take position ++ after }
+          (m.coherent g op))
+      else none
+    | [] => none
+  | .barrier g =>
+    if (∃ i, (m.wave g i).status = .barrier) ∧ ∀ i, (m.wave g i).status ≠ .running then
+      some (m.openBarrier g)
+    else none
+
+def run? (program : Program) (m : Machine Group waves) :
+    List (Agent Group waves) → Option (Machine Group waves)
+  | [] => some m
+  | agent :: rest => (m.act? program agent).bind (run? program · rest)
+
+end Machine
+
+end AMDGPU

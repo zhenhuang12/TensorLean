@@ -168,11 +168,14 @@ SHARED_SPEC = {
         {"SigmaRangeExpected": "sigma_range_expected"},
     ),
 }
-# The FP8 encodings differ by target. gfx942 stays unregistered until its
-# conversions have been compared on a device, see tests/amdgpu/fp8_hardware.py.
-GFX950_FORMATS = {
+# The FP8 encodings differ by target. tests/amdgpu/fp8_hardware.py compared each
+# target's conversions on a device.
+FP8_FORMATS = {
+    "gfx950": {"Gfx950Fp8Expected": "gfx950_fp8_expected"},
+    "gfx942": {"Gfx942Fp8Expected": "gfx942_fp8_expected"},
+}
+FLOAT_FORMATS = {
     "CommonFormatsExpected": "common_formats_expected",
-    "Gfx950Fp8Expected": "gfx950_fp8_expected",
     "FormatRoundExpected": "format_round_expected",
     "FormatNamesExpected": "format_names_expected",
     "SharedNameConflates": "shared_name_conflates",
@@ -200,9 +203,10 @@ for shared_name, (shared_proof, shared_theorems) in SHARED_SPEC.items():
         CONTRACTS[shared_target, f"lean/Spec/{shared_name}.lean"] = shared_contract(
             shared_proof, shared_theorems
         )
-CONTRACTS["gfx950", "lean/Spec/Numerics/FloatFormat.lean"] = shared_contract(
-    "Numerics", GFX950_FORMATS
-)
+for format_target, target_formats in FP8_FORMATS.items():
+    CONTRACTS[format_target, "lean/Spec/Numerics/FloatFormat.lean"] = shared_contract(
+        "Numerics", FLOAT_FORMATS | target_formats
+    )
 
 
 def contracts_for(target, source):
