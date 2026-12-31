@@ -1,14 +1,14 @@
 # 机器层 PTX 文件在 AMDGPU 上的义务
 
-本表对照 [coverage.tsv](../coverage.tsv) 中 52 个 `lean` 行，gfx950 与 gfx942 共用同一机器模型。模型见 [Machine.lean](../../../lean/AMDGPU/Semantics/Machine.lean)，其文件头列出手册与 LLVM 文档的依据和模型排除的行为。预期命题写在 `*Spec.lean`，证明在另一模块。
+本表对照 [coverage.tsv](../coverage.tsv) 中 52 个 `lean` 行，gfx950 与 gfx942 共用同一机器模型。模型见 [Machine.lean](../../../lean/AMDGPU/Semantics/Machine.lean)，其文件头列出模型的规则和排除的行为，[memory-model.md](memory-model.md) 逐条给出两个目标的依据和没有来源的信任假设。预期命题写在 `*Spec.lean`，证明在另一模块。
 
 ## 状态
 
 | 状态 | 含义 | 行数 |
 | --- | --- | --- |
-| 可登记 | 该文件自身的义务都有命题和证明，由负责人复核后登记 | 2 |
+| 可登记 | 该文件自身的义务都有命题和证明，由负责人复核后登记 | 1 |
 | 待裁定 | 可对应的部分见“已证”一列，其余是未找到 AMD 对应机制的内容，须由负责人裁定跳过或补证 | 14 |
-| 部分 | 有机器层定理，仍缺列出的义务 | 25 |
+| 部分 | 有机器层定理，仍缺列出的义务 | 26 |
 | 未证 | 本分支没有该行自身的定理 | 11 |
 
 除「可登记」外各行保持 `todo`。本文件不改变清单状态。
@@ -23,21 +23,21 @@
 
 | 文件 | 义务 | 已证 | 缺少 | 状态 |
 | --- | --- | --- | --- | --- |
-| [PtxSem/Semantics/Types.lean](../../../lean/PtxSem/Semantics/Types.lean) | 寄存器类别、位宽、操作数 | `SReg`、`VReg`、`SSrc`、`VSrc` 已定义 | 无预期命题。缺 8、16 位和 64、128 位操作数类别 | 部分 |
-| [PtxSem/Semantics/Syntax.lean](../../../lean/PtxSem/Semantics/Syntax.lean) | kernel 用到的每条指令和修饰符，其余拒绝 | `Instr` 与 `Decode`，逐条状态见 [instr.md](instr.md) | 指令未覆盖完，尚无解码出的原子指令 | 部分 |
+| [PtxSem/Semantics/Types.lean](../../../lean/PtxSem/Semantics/Types.lean) | 寄存器类别、位宽、操作数 | `SReg`、`VReg`、`SSrc`、`VSrc` 已定义 | 无预期命题。8、16 位访存有编码，缺 64、128 位操作数类别 | 部分 |
+| [PtxSem/Semantics/Syntax.lean](../../../lean/PtxSem/Semantics/Syntax.lean) | kernel 用到的每条指令和修饰符，其余拒绝 | `Instr` 与 `Decode`，逐条状态见 [instr.md](instr.md) | 指令未覆盖完。`flat` 访问能解码，但机器一律判为出错 | 部分 |
 | [PtxSem/Semantics/InstrRegs.lean](../../../lean/PtxSem/Semantics/InstrRegs.lean) | 完整的读写寄存器集合 | `Instr.effect_regs_within`、`effect_memory_within`、`effect_congr` | 引理无独立预期命题 | 部分 |
 | [PtxSem/Semantics/ThreadState.lean](../../../lean/PtxSem/Semantics/ThreadState.lean) | 一个 wave 的寄存器、pc、状态、未完成操作 | `InactiveLaneExpected`、`ExecZeroExpected` | MODE 寄存器和其余用户 SGPR 未建模 | 部分 |
-| [PtxSem/Semantics/ThreadStep.lean](../../../lean/PtxSem/Semantics/ThreadStep.lean) | 每条指令的效果 | `Issue`、`Instr.effect`。原子操作的机器语义见 `AtomicOrderExpected` | 依赖全部 `instr` 行。返回旧值的原子操作和浮点原子操作未建模 | 部分 |
+| [PtxSem/Semantics/ThreadStep.lean](../../../lean/PtxSem/Semantics/ThreadStep.lean) | 每条指令的效果 | `Issue`、`Instr.effect`。原子操作的机器语义见 `AtomicOrderExpected`、`LanewiseExpected`、`CommutingExpected` | 依赖全部 `instr` 行。`flat` 访问没有完成规则，64 位原子操作未建模 | 部分 |
 | [PtxSem/Semantics/WarpStep.lean](../../../lean/PtxSem/Semantics/WarpStep.lean) | 跨 lane 操作 | DPP、readlane、writelane、permlane、MFMA 有语义，命题在 `Lowering/Instr/CollectiveSpec.lean` | PTX 32 lane 的 warp 与 64 lane 的 wave 的对应未逐项完成 | 部分 |
 | [PtxSem/Semantics/CTAState.lean](../../../lean/PtxSem/Semantics/CTAState.lean) | workgroup 共享的状态和未完成操作 | `VectorOrderExpected`、`LocalityExpected`、`EndExpected` | mbarrier、cluster、TMA 等状态未找到对应机制，须先裁定 | 待裁定 |
 | [PtxSem/Semantics/CTAStep.lean](../../../lean/PtxSem/Semantics/CTAStep.lean) | workgroup 的步进、屏障、出错、停滞 | `BarrierExpected`、`BarrierIgnoresCounters`、`EndExpected`、`NoStuckExpected`、`LocalityExpected` | 命名屏障、cluster 屏障、异步拷贝未找到对应机制，须先裁定 | 待裁定 |
 | [PtxSem/Semantics/GridStep.lean](../../../lean/PtxSem/Semantics/GridStep.lean) | 多个 workgroup 在同一全局内存上交错 | `AgentExpected`、`LocalityExpected`、`StaleExpected`、`OwnStoreExpected`、`EarlyExpected`、`LaneOrderExpected`、`AtomicOrderExpected` | `clusterlaunchcontrol.try_cancel` 未找到对应机制，须先裁定 | 待裁定 |
 | [PtxSem/Semantics/Launch.lean](../../../lean/PtxSem/Semantics/Launch.lean) | 初始寄存器、编号、kernarg、网格 | `MachineLaunchSpec` 的 position、work item、exec、identifier、kernarg、start 命题 | 描述符到 `Dispatch` 的联系、其余用户 SGPR、隐藏参数 | 部分 |
-| [PtxSem/Semantics/Memory.lean](../../../lean/PtxSem/Semantics/Memory.lean) | 字节、读写、带类型的值 | `WordsExpected`、`ArrayExpected`，类型化取值在 `Lowering` | 机器只有 32 位字访问 | 部分 |
+| [PtxSem/Semantics/Memory.lean](../../../lean/PtxSem/Semantics/Memory.lean) | 字节、读写、带类型的值 | `WordsExpected`、`ArrayExpected`，类型化取值在 `Lowering` | 8、16 位访存有语义，尚无独立预期命题 | 部分 |
 | [PtxSem/Semantics/MemoryCells.lean](../../../lean/PtxSem/Semantics/MemoryCells.lean) | 不同位宽的访问互相一致 | `Memory.wordByte_read`、`Memory.read_write` | 每种访问位宽的命题和证明 | 部分 |
-| [PtxSem/Semantics/Structured/Accesses.lean](../../../lean/PtxSem/Semantics/Structured/Accesses.lean) | 每一步的访问，两个可执行主体之间的竞争 | `ConflictExpected`、`FootprintExpected`，同类原子操作不算竞争 | 8、16 位访问，`flat` 与 `global` 编码。异步拷贝的访问须裁定 | 部分 |
+| [PtxSem/Semantics/Structured/Accesses.lean](../../../lean/PtxSem/Semantics/Structured/Accesses.lean) | 每一步的访问，两个可执行主体之间的竞争 | `ConflictExpected`、`FootprintExpected`，两个原子操作之间不算竞争，顺序的影响由终态唯一性检查 | `flat` 访问的完成规则。异步拷贝的访问须裁定 | 部分 |
 | [PtxSem/Semantics/Structured/CTAStep.lean](../../../lean/PtxSem/Semantics/Structured/CTAStep.lean) | 同 CTAStep，另含无死锁 | `DeadlockExpected`、`NoStuckExpected`、`PhasesExpected`、`BarrierExpected` | 同 CTAStep | 待裁定 |
-| [PtxSem/Semantics/Structured/Fairness.lean](../../../lean/PtxSem/Semantics/Structured/Fairness.lean) | 执行主体、弱公平、终止 | `AgentExpected`、`DeadlockExpected`、`NoStuckExpected`、`TerminationExpected` | 无 | 可登记 |
+| [PtxSem/Semantics/Structured/Fairness.lean](../../../lean/PtxSem/Semantics/Structured/Fairness.lean) | 执行主体、弱公平、终止 | `AgentExpected`、`DeadlockExpected`、`NoStuckExpected`、`TerminationExpected`，复核确认与 PTX 命题逐条对应 | 命题自身无缺。登记须等底层模型的前提补齐，包括启动描述符对 `TG_SPLIT` 和浮点模式的检查、NaN 载荷。可见性依据见 [memory-model.md](memory-model.md) | 部分 |
 | [PtxSem/Semantics/Structured/GridStep.lean](../../../lean/PtxSem/Semantics/Structured/GridStep.lean) | 同 GridStep，另含网格无死锁 | `TerminationExpected`、`NoStuckExpected`、`DeadlockExpected` | 同 GridStep | 待裁定 |
 | [PtxSem/Semantics/Structured/Syntax.lean](../../../lean/PtxSem/Semantics/Structured/Syntax.lean) | 顺序、分支、循环 | `ConditionalExpected`、`LoopExpected`、`CountedLoopExpected`，顺序由 `Plan.Reaches` 的传递性给出 | 无。规则直接作用于解码后的指令，无须信任结构化翻译 | 可登记 |
 | [PtxSem/Semantics/Structured/ThreadStep.lean](../../../lean/PtxSem/Semantics/Structured/ThreadStep.lean) | 一个 wave 按程序顺序执行 | `NextUniqueExpected`、`IssuedExpected`、`ConditionalExpected`、`LoopExpected` | `sexec` 复用 `execG`，依赖全部 `instr` 行 | 部分 |
@@ -87,19 +87,20 @@
 | [AMDGPU/Reconstruct/SequentialSpec.lean](../../../lean/AMDGPU/Reconstruct/SequentialSpec.lean) | `ReadUniqueExpected`、`SequentialExpected` |
 | [AMDGPU/Reconstruct/SpacingSpec.lean](../../../lean/AMDGPU/Reconstruct/SpacingSpec.lean) | `IssuedExpected`、`SpacingExpected` |
 | [AMDGPU/Semantics/MachineLaunchSpec.lean](../../../lean/AMDGPU/Semantics/MachineLaunchSpec.lean) | `PositionExpected`、`WorkItemExpected`、`ExecExpected`、`IdentifierExpected`、`KernargExpected`、`StartExpected` |
-| [AMDGPU/Semantics/MachineSpec.lean](../../../lean/AMDGPU/Semantics/MachineSpec.lean) | `BarrierExpected`、`BarrierIgnoresCounters`、`EndExpected`、`VectorOrderExpected`、`LocalityExpected`、`StaleExpected`、`OwnStoreExpected`、`EarlyExpected`、`LdsVisibleExpected`、`LaneOrderExpected`、`AtomicOrderExpected`、`AgentExpected`、`NoStuckExpected`、`DeadlockExpected`、`TerminationExpected`、`ConflictExpected`、`InactiveLaneExpected`、`ExecZeroExpected` |
+| [AMDGPU/Semantics/MachineSpec.lean](../../../lean/AMDGPU/Semantics/MachineSpec.lean) | `BarrierExpected`、`BarrierIgnoresCounters`、`EndExpected`、`VectorOrderExpected`、`LocalityExpected`、`StaleExpected`、`OwnStoreExpected`、`EarlyExpected`、`LdsVisibleExpected`、`LaneOrderExpected`、`AtomicOrderExpected`、`LanewiseExpected`、`CommutingExpected`、`AgentExpected`、`NoStuckExpected`、`DeadlockExpected`、`TerminationExpected`、`ConflictExpected`、`InactiveLaneExpected`、`ExecZeroExpected` |
 
 `Plan.Valid.correct` 的命题与证明在 [Sound.lean](../../../lean/AMDGPU/Reconstruct/Sound.lean)。
 
 ## 模型与计划的限制
 
-- 解码器还不产生 `Pending.rmw`。返回旧值的原子操作、浮点原子操作、64 位和小于一个字的原子操作未建模。
+- 不返回旧值的整数加、减、与、或、异或、最小、最大原子操作解码为 `Pending.rmw`，可以进入 `Plan`。返回旧值的、浮点的、交换和比较交换的原子操作为 `Pending.lanewise`，机器按 lane 逐个执行，`Plan` 不接受。64 位原子操作未建模。
+- `flat` 访问同时计入两个计数器，机器还没有对应的完成规则。`Wave.Faulty` 对它成立，因此含 `flat` 的程序得不到 `Correct`，也不会无声停滞。
 - `Plan` 的求和只覆盖全局内存。被累加的字在整个启动中不得读取，也不得普通写入。
 - wave 等待覆盖写入后，可用向量读取读回自己写的全局内存。读回其他 wave 写的全局内存尚不能证明，标量读取不保证看到向量写入。
 - `CycleExpected` 推翻步数上界。重复的调度若不公平，它不构成对公平终止的反证。
-- 模型不含陷阱处理、上下文切换、tgsplit、宿主或其他 dispatch 的写入，以及 `buffer_inv` 和 `buffer_wbl2`。
+- 模型不含陷阱处理、上下文切换、`TG_SPLIT` 模式、宿主或其他 dispatch 的写入，以及 `buffer_inv` 和 `buffer_wbl2`。
 - 写入数据在发出时读取。CDNA4 手册未使用 EXP_CNT，这一点由此推断。
-- 没有做硬件对照。
+- `isa_hardware.py` 只对照单个 wave 的指令效果。并发、可见性和完成顺序没有硬件对照。
 
 ## 附录：公开声明
 
