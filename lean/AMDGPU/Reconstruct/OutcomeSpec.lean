@@ -119,7 +119,7 @@ def MixedStoreExpected : Prop :=
 /-- The point after issuing an operation, as `Next.vm` and `Next.lgkm` write it. -/
 def issue (g : Group) (x : Point) (queue : Queue) (op : Pending) (next : Nat) : Point :=
   let y := { x with
-    regs := x.regs.setAll (op.regWrites (P.view g x.interval)), pc := next
+    regs := x.regs.setAll (op.writes (P.view g x.interval)), pc := next
     issued := op :: x.issued, recent := op :: x.recent }
   match queue with
   | .vm => { y with vm := x.vm ++ [op] }

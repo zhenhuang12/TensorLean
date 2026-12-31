@@ -111,7 +111,8 @@ theorem AsyncCopy.byte_step {c : AsyncCopy} {r : Regs} {from' to' : Nat → Loca
   refine (Performs.run run₁).append fun m₁ _ after₁ => ?_
   obtain ⟨loads, effect, lands⟩ := load_byte (Group := Group) (waves := waves) r₁ (c.src k) (from' k) loadQueue c.temp 0
     located₁ queuedSrc
-  refine (Performs.memory (queue := loadQueue) (op := loads) fun _ => by rw [after₁.regs]; exact effect).append
+  refine (Performs.memory (queue := loadQueue) (op := loads) (fun _ => by rw [after₁.regs]; exact effect)
+    (Instr.narrowLoad_calm effect)).append
     fun m₂ reach₂ loaded => ?_
   obtain ⟨at₁, rest₁, result₁, done₁⟩ := loaded
   obtain ⟨visible, off, keeps₂, memory₁⟩ := lands at₁ g i rest₁ result₁ done₁.allowed
@@ -147,8 +148,8 @@ theorem AsyncCopy.byte_step {c : AsyncCopy} {r : Regs} {from' to' : Nat → Loca
       have := differ a b first second other
       simp only [placeDst a (active a first), placeDst b (active b second), Option.getD_some]
       omega)
-  refine (Performs.memory (queue := storeQueue) (op := stores) fun _ => by
-    rw [after₃.regs]; exact effect').weaken fun m₄ reach₄ stored => ?_
+  refine (Performs.memory (queue := storeQueue) (op := stores) (fun _ => by
+    rw [after₃.regs]; exact effect') (Instr.narrowStore_calm effect')).weaken fun m₄ reach₄ stored => ?_
   obtain ⟨at₂, rest₂, result₂, done₂⟩ := stored
   obtain ⟨written, away, others, -, regs⟩ := lands' at₂ g i rest₂ result₂ done₂.allowed
   rw [spaceDst] at written away others

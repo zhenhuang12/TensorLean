@@ -4,7 +4,8 @@ import AMDGPU.Semantics.MachineRun
 The state in which a dispatch starts, from the LLVM AMDGPU usage guide, "Initial Kernel Execution
 State" and "Preloaded Kernel Arguments", for targets with packed work-item IDs. The user SGPRs are
 the kernarg segment pointer, the dispatch ID if the descriptor enables it, and preloaded arguments, in
-this order. Kernels that enable others, or workgroup info, are outside this definition.
+this order. Kernels that enable others, workgroup info or a private segment are outside this definition.
+`AMDGPU.Lowering.Launch` covers a private segment.
 -/
 
 namespace AMDGPU

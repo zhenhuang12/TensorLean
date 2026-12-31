@@ -64,7 +64,7 @@ theorem machine_start_shared : MachineStartShared := by
   refine ⟨rfl, fun _ _ _ _ h => h, rfl, fun g i => ?_⟩
   obtain ⟨x, y, z⟩ := ((AMDGPU.Dispatch.position_expected d.grid).1 g g.isLt).1
   have user := supported.user
-  refine ⟨⟨⟨_, x⟩, ⟨_, y⟩, ⟨_, z⟩⟩, rfl, rfl, rfl, ⟨?_, rfl, rfl, rfl, rfl⟩, ?_, ?_, ?_, ?_⟩
+  refine ⟨⟨⟨_, x⟩, ⟨_, y⟩, ⟨_, z⟩⟩, rfl, rfl, rfl, ⟨?_, rfl, rfl, rfl, rfl⟩, ?_, fun none => absurd none (Nat.lt_irrefl 0), ?_, ?_, ?_⟩
   · simp only [AMDGPU.Dispatch.start]
     cases on : d.preloads
     · rfl

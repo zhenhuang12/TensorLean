@@ -374,7 +374,8 @@ end Loop
 /-- A memory operation and then registers, as one turn of a loop. -/
 theorem memory_turn {program : Program} (target : Target) {instr : Instr} {code : List Instr} {op : Pending}
     {queue : Queue} {r' : Regs} {pc stop : Nat} (w : Wave) (running : w.status = .running) (here : w.pc = pc)
-    (effect : ∀ next, instr.effect w.regs next = .memory queue op) (run : Run code w.regs r')
+    (effect : ∀ next, instr.effect w.regs next = .memory queue op) (calm : op.spills = [])
+    (run : Run code w.regs r')
     (placed : PlacedAt program pc (idle maxStates ++ padded target (instr :: code) ++ idle maxStates) stop) :
     Walk program w (idle maxStates ++ padded target (instr :: code) ++ idle maxStates)
         { w.enqueue queue op with regs := r', pc := stop } ∧
@@ -400,9 +401,9 @@ theorem memory_turn {program : Program} (target : Target) {instr : Instr} {code 
     have tail := ((run_idle (statesAfter target instr code) w.regs).append (padded_expected target code _ _ run).1).append
       (run_idle maxStates r')
     cases queue with
-    | vm => exact tail.walk rest { w.enqueue .vm op with pc := issueAt + size } running rfl rfl
-    | lgkm => exact tail.walk rest { w.enqueue .lgkm op with pc := issueAt + size } running rfl rfl
-    | flat => exact tail.walk rest { w.enqueue .flat op with pc := issueAt + size } running rfl rfl
+    | vm => exact tail.walk rest { w.enqueue .vm op with pc := issueAt + size } running rfl (Wave.enqueue_regs calm)
+    | lgkm => exact tail.walk rest { w.enqueue .lgkm op with pc := issueAt + size } running rfl (Wave.enqueue_regs calm)
+    | flat => exact tail.walk rest { w.enqueue .flat op with pc := issueAt + size } running rfl (Wave.enqueue_regs calm)
 
 theorem store_bulk_expected : StoreBulkExpected := by
   intro program target v s bits start top bottom stop addr size given free width apart enter loop leave w running here
@@ -435,7 +436,7 @@ theorem store_bulk_expected : StoreBulkExpected := by
     obtain ⟨r', run, after, flag⟩ := bulk_step free fits bulk
     have effect : ∀ next, (Instr.dsWrite64 v (v + 2) 0).effect u.regs next =
         .memory .lgkm (.store .lds (bulkWords u.regs v)) := fun _ => rfl
-    obtain ⟨walk, spaced⟩ := memory_turn target u running' here' effect run placed
+    obtain ⟨walk, spaced⟩ := memory_turn target u running' here' effect rfl run placed
     have zeros : ∀ lane : Fin 64, u.regs.exec[lane] = true →
         (u.regs.vgpr (v + 2))[lane] = 0 ∧ (u.regs.vgpr (v + 3))[lane] = 0 := fun lane on => by
       rw [bulk.exec, Bool.and_eq_true] at on

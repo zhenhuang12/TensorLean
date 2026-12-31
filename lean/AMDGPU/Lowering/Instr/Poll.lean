@@ -287,7 +287,9 @@ theorem issue_next {word : Word} {w w' : Wave} {phase : Nat} (common : d.Common 
     obtain ⟨op, effect, reads⟩ := d.reads_of (Group := Group) (waves := waves) w common (w.pc + d.size₀)
     have := (fetched (pc ▸ d.fetch₀)).2.1 _ _ effect
     subst this
-    exact ⟨⟨common.running, common.lgkm, common.keeps⟩, by decide, .inl ⟨by decide,
+    have regs : ({ w.enqueue .vm op with pc := w.pc + d.size₀ } : Wave).regs = w.regs :=
+      Wave.enqueue_regs (Instr.atomic_calm effect)
+    exact ⟨⟨common.running, common.lgkm, regs ▸ common.keeps⟩, by decide, .inl ⟨by decide,
       .issued (op := op) (by simp only [pc]) (by simp [Wave.enqueue, vm]) reads⟩⟩
   | @issued op pc vm reads =>
     have waited := ((fetched (pc ▸ d.fetch₁)).2.2 _ _ rfl).1.1 0 rfl

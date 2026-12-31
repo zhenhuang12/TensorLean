@@ -8,6 +8,7 @@ import AMDGPU.Semantics.Float32Value
 import AMDGPU.Semantics.FloatArith
 import AMDGPU.Semantics.FloatCode
 import AMDGPU.Semantics.FloatCodeIdioms
+import AMDGPU.Semantics.FloatCodeIdiomsField
 import AMDGPU.Semantics.FloatConvert
 import AMDGPU.Semantics.FloatFormat
 import AMDGPU.Semantics.FloatOps
