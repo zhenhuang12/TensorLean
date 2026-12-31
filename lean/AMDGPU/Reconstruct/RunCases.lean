@@ -68,7 +68,7 @@ theorem cross_barrier (i : Fin 2) : plan.Next program access () i loaded after :
   .barrier (size := 1) rfl rfl rfl rfl fun op member => by rw [List.mem_singleton.mp member]; rfl
 
 theorem wait_load (i : Fin 2) : plan.Next program access () i after waited :=
-  .wait (size := 1) (vm := some 0) (lgkm := false) rfl rfl
+  .wait (size := 1) (vm := some 0) (lgkm := none) rfl rfl
     (fun op member => by rw [List.mem_singleton.mp member]; rfl) rfl
 
 theorem finish (i : Fin 2) : plan.Next program access () i waited last :=
@@ -157,7 +157,7 @@ theorem issue_store : plan.Next program access () 0 (.initial regs 0) stored :=
   .vm (size := 1) (op := store) rfl rfl (fun _ member => nomatch member) rfl store_valid
 
 theorem wait_store : plan.Next program access () 0 stored waited :=
-  .wait (size := 1) (vm := some 0) (lgkm := false) rfl rfl
+  .wait (size := 1) (vm := some 0) (lgkm := none) rfl rfl
     (fun op member => by rw [List.mem_singleton.mp member]; rfl) rfl
 
 theorem load_reads : ∀ entry ∈ load.reads, entry = (.global, 0) := by decide

@@ -1,4 +1,5 @@
 import AMDGPU.Reconstruct.Commute
+import AMDGPU.Reconstruct.Waits
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Mathlib.Data.Fintype.BigOperators
 
@@ -87,11 +88,17 @@ def push (g : Group) (x : Point) (queue : Queue) (op : Pending) (next : Nat) : P
   | .vm => { y with vm := x.vm ++ [op] }
   | .lgkm => { y with lgkm := x.lgkm ++ [op] }
 
-/-- The most operations a wait can leave outstanding. -/
+/-- The most vector memory operations a wait can leave outstanding. -/
 def kept (limit : Option Nat) (ops : List Pending) : List Pending :=
   match limit with
   | none => ops
   | some count => ops.drop (ops.length - count)
+
+/-- The most LDS and scalar operations a wait can leave outstanding. -/
+def keptLgkm (limit : Option Nat) (ops : List Pending) : List Pending :=
+  match limit with
+  | none => ops
+  | some count => keptAtMost count ops
 
 /-- One instruction in program order. -/
 inductive Next (program : Program) (access : Access) (g : Group) (i : Fin waves) (x : Point) :
@@ -132,7 +139,7 @@ inductive Next (program : Program) (access : Access) (g : Group) (i : Fin waves)
       Next program access g i x { x with
         pc := x.pc + size
         vm := kept vm x.vm
-        lgkm := if lgkm then [] else x.lgkm }
+        lgkm := keptLgkm lgkm x.lgkm }
   /-- Global memory operations may stay outstanding across a barrier. -/
   | barrier {instr size} (active : x.finished = false)
       (fetch : program x.pc = some (instr, size))
