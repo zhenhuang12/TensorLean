@@ -7,7 +7,7 @@ Proofs for the PTX integer arithmetic. `implements` reduces each instruction to 
 computes. The rest is arithmetic on their unsigned values.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-! ### Words read by type -/
 
@@ -482,4 +482,4 @@ theorem mulLo_row (type : IntType) :
       rw [mul_wrap, wrap_wide, wrap_wide, ← Nat.cast_mul]
       rfl
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

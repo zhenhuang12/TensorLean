@@ -6,7 +6,7 @@ import AMDGPU.Semantics.FloatOps
 
 /-! Proofs for the PTX float rows and the integer conversions. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 open F32 (decode order opposite addExpected mulExpected fmaExpected decodeBf16)
 
@@ -345,4 +345,4 @@ theorem convert_integer_expected : ConvertIntegerExpected := by
         rw [wrap_readingWide]
         cases signed <;> rfl
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

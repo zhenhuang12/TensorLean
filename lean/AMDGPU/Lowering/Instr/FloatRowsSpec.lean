@@ -13,7 +13,7 @@ statement mentions the bits of a NaN.
 types have no decoded opcodes yet.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 open F32 (decode order opposite addExpected mulExpected fmaExpected decodeBf16)
 
@@ -212,4 +212,4 @@ def ConvertIntegerExpected : Prop :=
       | [a] => some ([result.wrap (source.read a)], [])
       | _ => none
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows
