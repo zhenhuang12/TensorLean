@@ -41,6 +41,7 @@ LLVM 的结论是编译器采用的规则。编译器对两个目标生成相同
 | `s_barrier` 不等待计数器，只等尚未结束的 wave | `Issue.barrier`、`Step.release` | CDNA3 4.3、`S_BARRIER` | CDNA4 4.3、`S_BARRIER` | 4.3 一致 |
 | `s_endpgm` 先等待所有计数器 | `Issue.exit` 要求没有未完成操作 | CDNA3 `S_ENDPGM` | CDNA4 `S_ENDPGM` | 无 |
 | `flat` 操作同时计入两个计数器，只能等待到零 | `Queue.flat`、`Step.completeFlat`、`Wave.waited`，命题见 [MachineFlatSpec.lean](../../../lean/AMDGPU/Semantics/MachineFlatSpec.lean) | CDNA3 10.2 | CDNA4 10.2，[SIInsertWaitcnts.cpp:2863](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIInsertWaitcnts.cpp#L2863-L2876) | 10.2 一致 |
+| 同一 lane 的 scratch 操作按发出顺序生效，读取得到先前尚未完成的写入 | `Pending.spills` 在发出时写入，命题见 [MachineScratchSpec.lean](../../../lean/AMDGPU/Semantics/MachineScratchSpec.lean) | CDNA3 4.4、10.5、10.7，AMDGPUUsage 的 GFX942 内存模型 | CDNA4 4.4、10.5、10.7 | 三节一致。最后一步是假设 11 |
 
 普通读写的 `SC0`、`SC1`、`NT` 只选择所经的缓存。模型对所有读取都允许陈旧值和未完成写入的值，覆盖每种取值，因此解码器接受这些位但不记录。原子操作的 `sc0` 表示返回旧值，`sc1` 和 `nt` 必须为零。`buffer_inv`、`buffer_wbl2` 解码为只占一个等待状态的指令，证明不能依靠它们排除陈旧值。
 
@@ -75,5 +76,6 @@ LLVM 的结论是编译器采用的规则。编译器对两个目标生成相同
 8. 同一条写入指令的多个 lane 写同一地址时，最终值是其中之一。手册没有给出顺序，模型允许任意顺序。
 9. 不含陷阱处理、上下文切换，以及宿主或其他 dispatch 对同一内存的写入。
 10. 不同 wave 用普通写入指令写同一个对齐的 1、2 或 4 字节单元时，每次写入是整体的，最终值是其中一个写入的值。LLVM 把 `store atomic monotonic` 编译为一条 `buffer/global/flat_store`，单线程和 wavefront 作用域不加位，workgroup 用 `sc0`，agent 用 `sc1`，system 两位都加（[AMDGPUUsage.md:10980](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10980-L11008)）。这说明带作用域位的单条写入不会撕裂。对不带作用域位的跨 wave 普通写入，没有找到明文保证。`Machine.CorrectWith` 依赖这一条，`Machine.Correct` 不依赖。
+11. 同一 lane 的 scratch 读取得到先前写入同一字的值，即使该写入还没有离开 `VM_CNT`。两份手册的 4.4 节规定向量读写按发出顺序返回，“including mixing reads and writes”。10.5 节规定 scratch 只计入 `VM_CNT`，10.7 节称这段内存为线程私有。手册没有直接写明读取会得到未完成写入的值。LLVM 依赖这一点：AMDGPUUsage 的 GFX942 内存模型称私有地址空间“is only accessed by a single thread, and is always write-before-read”，gfx942 的 `attn_fwd` 产物（`6a31b9f9…`）在写入（字 268、272）和读取（字 581、583）同一位置之间没有要求等待写入完成。实测依据是 `isa_hardware.py` 的 `scratch_in_order`：8 次四字写入后不经等待重叠读写，两个目标各 512 个 lane 全部符合。
 
-这些规则没有做并发硬件对照。`isa_hardware.py` 只检查单个 wave 的指令效果。
+除第 11 条的单 wave 用例外，这些规则没有做并发硬件对照。`isa_hardware.py` 只检查单个 wave 的指令效果。

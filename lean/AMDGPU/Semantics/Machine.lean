@@ -34,7 +34,10 @@ A flat operation counts in both counters, which drop separately, and is done whe
 completes in any order relative to every other operation, so "the only sensible S_WAITCNT value to
 use after FLAT instructions is zero" (CDNA3 and CDNA4 ISA, section 10.2). A single wait for zero on
 both counters covers it. The model does not count a wait for one of them, or one after the other, as
-covering it. A flat operation whose lanes address both LDS and global memory faults. * `s_barrier`
+covering it. A flat operation whose lanes address both LDS and global memory faults. * A scratch operation counts in `VM_CNT` alone (CDNA3
+and CDNA4 ISA, section 10.5). The private words are registers of the wave from `scratchReg` on. A store
+writes them when it is issued, so a later load of the lane gets the value whether the store has completed
+or not. `MachineScratchSpec` states the rule and its source. * `s_barrier`
 waits for no counter. It opens when every wave that has not ended is waiting (CDNA3 and CDNA4 ISA,
 section 4.3 and `S_BARRIER`). * `s_endpgm` waits for all counters (CDNA4 ISA, `S_ENDPGM`).
 
@@ -64,9 +67,14 @@ def Wave.outstanding (w : Wave) : List Pending := w.vm ++ w.lgkm ++ w.flat
 
 def Wave.enqueue (w : Wave) (queue : Queue) (op : Pending) : Wave :=
   match queue with
-  | .vm => { w with vm := w.vm ++ [op] }
-  | .lgkm => { w with lgkm := w.lgkm ++ [op] }
-  | .flat => { w with flat := w.flat ++ [op] }
+  | .vm => { w with regs := w.regs.setAll op.spills, vm := w.vm ++ [op] }
+  | .lgkm => { w with regs := w.regs.setAll op.spills, lgkm := w.lgkm ++ [op] }
+  | .flat => { w with regs := w.regs.setAll op.spills, flat := w.flat ++ [op] }
+
+/-- Only a scratch store changes registers when it is issued. -/
+theorem Wave.enqueue_regs {w : Wave} {queue : Queue} {op : Pending} (calm : op.spills = []) :
+    (w.enqueue queue op).regs = w.regs := by
+  cases queue <;> rw [Wave.enqueue, calm] <;> rfl
 
 /-- Whether the outstanding operations may satisfy a wait. -/
 def Wave.waited (w : Wave) (vm lgkm : Option Nat) : Prop :=
@@ -195,7 +203,8 @@ def Pending.loaded (views : Nat → Fin 64 → Memory) : Pending → List RegWri
       .v (dst + 1) allLanes (transposedFrom views addresses source true)]
   | .bload load => [.v load.dst allLanes (load.registerFrom views false),
       .v (load.dst + 1) allLanes (load.registerFrom views true)]
-  | .deliver dst mask values => values.zipIdx.map fun entry => .v (dst + entry.2) mask entry.1
+  | .deliver dst mask values =>
+    if scratchReg ≤ dst then [] else values.zipIdx.map fun entry => .v (dst + entry.2) mask entry.1
 
 /-- What the memory system chooses when an operation completes. -/
 structure Completion where
