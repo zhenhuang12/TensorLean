@@ -1,0 +1,156 @@
+import AMDGPU.Frontend.AssertedSourceSpec
+import AMDGPU.Frontend.SourceAssertsCases
+
+/-! The captured source is recovered from an annotated copy, line by line. -/
+
+namespace AMDGPU.Frontend
+
+theorem recoverSource_ok {name : String} {annotated source : List Line} {marked : List Mark}
+    (found : recoverSource name annotated = .ok (source, marked)) :
+    marks name 1 0 annotated = .ok marked ∧ unannotated annotated marked = source := by
+  unfold recoverSource at found
+  obtain ⟨_, marking, found⟩ := Result.bind_ok found
+  cases found
+  exact ⟨marking, rfl⟩
+
+theorem unannotated_cons (line : Line) (mark : Mark) (lines : List Line) (marked : List Mark) :
+    unannotated (line :: lines) (mark :: marked) =
+      if mark = .source then line :: unannotated lines marked else unannotated lines marked := by
+  cases mark <;> rfl
+
+theorem unannotated_length : ∀ {lines : List Line} {marked : List Mark},
+    marked.length = lines.length →
+      (unannotated lines marked).length = marked.countP (· = .source) := by
+  intro lines
+  induction lines with
+  | nil => intro marked same; cases marked with
+    | nil => rfl
+    | cons => cases same
+  | cons line lines ih =>
+    intro marked same
+    cases marked with
+    | nil => cases same
+    | cons mark marked =>
+      have := ih (Nat.succ.inj same)
+      rw [unannotated_cons]
+      cases mark <;> simp [this]
+
+/-- Source line `i` of the copy comes after the source lines before it. -/
+theorem unannotated_line : ∀ {lines : List Line} {marked : List Mark} {i : Nat},
+    marked[i]? = some .source → marked.length = lines.length →
+      (unannotated lines marked)[(marked.take i).countP (· = .source)]? = lines[i]? := by
+  intro lines
+  induction lines with
+  | nil => intro marked i here same; cases marked <;> cases same; cases here
+  | cons line lines ih =>
+    intro marked i here same
+    cases marked with
+    | nil => cases same
+    | cons mark marked =>
+      rw [unannotated_cons]
+      cases i with
+      | zero => cases here; rfl
+      | succ i =>
+        have := ih (i := i) here (Nat.succ.inj same)
+        cases mark <;> simpa using this
+
+/-- Every number up to the count of source lines is reached at one of them. -/
+theorem source_reached : ∀ {marked : List Mark} {number : Nat},
+    number < marked.countP (· = .source) →
+      ∃ i, marked[i]? = some .source ∧ (marked.take i).countP (· = .source) = number := by
+  intro marked
+  induction marked with
+  | nil => intro number small; cases small
+  | cons mark marked ih =>
+    intro number small
+    by_cases own : mark = .source
+    · subst own
+      cases number with
+      | zero => exact ⟨0, rfl, rfl⟩
+      | succ number =>
+        obtain ⟨i, here, count⟩ := ih (number := number) (by simpa using small)
+        exact ⟨i + 1, here, by simpa using count⟩
+    · obtain ⟨i, here, count⟩ := ih (number := number) (by simpa [own] using small)
+      exact ⟨i + 1, here, by simpa [own] using count⟩
+
+/-- The number of a source line counts the line itself and those before it. -/
+theorem sourceLine_eq {marked : List Mark} {i : Nat} (here : marked[i]? = some .source) :
+    sourceLine marked (i + 1) = some ((marked.take i).countP (· = .source) + 1) := by
+  simp [sourceLine, here, List.take_add_one]
+
+theorem recover_expected : RecoverExpected := by
+  intro name annotated source marked found
+  obtain ⟨marking, rfl⟩ := recoverSource_ok found
+  obtain ⟨length, comments⟩ := marks_lines marking
+  refine ⟨length, comments, unannotated_length length, fun other asserts read => ?_⟩
+  obtain ⟨again, marked', same, _⟩ := readSourceAsserts_ok read
+  rw [marking] at marked'
+  cases marked'
+  exact same.symm
+
+theorem plain_expected : PlainExpected := by
+  intro name lines plain
+  have marking : ∀ (lines : List Line) number, (∀ line ∈ lines, startsAssert line = false) →
+      marks name number 0 lines = .ok (lines.map fun _ => .source) := by
+    intro lines
+    induction lines with
+    | nil => intro number _; rfl
+    | cons line lines ih =>
+      intro number plain
+      unfold marks
+      rw [ih _ fun line member => plain line (List.mem_cons_of_mem _ member)]
+      simp [plain line List.mem_cons_self]
+  have kept : ∀ lines : List Line, unannotated lines (lines.map fun _ => .source) = lines := by
+    intro lines
+    induction lines with
+    | nil => rfl
+    | cons line lines ih => rw [List.map_cons, unannotated_cons, ih]; rfl
+  have same : ∀ (lines : List Line) number, firstChange number lines lines = none := by
+    intro lines
+    induction lines with
+    | nil => intro _; rfl
+    | cons line lines ih => intro number; simp [firstChange, ih]
+  have none_ : ∀ (rest source : List Line) number count, assertsFrom name source number count
+      (rest.zip (rest.map fun _ => .source)) = .ok [] := by
+    intro rest
+    induction rest with
+    | nil => intro _ _ _; rfl
+    | cons line rest ih => intro source number count; exact ih source _ _
+  unfold readSourceAsserts
+  rw [marking lines 1 plain]
+  change (match firstChange 1 (unannotated lines (lines.map fun _ => .source)) lines with
+    | some line => _
+    | none => assertsFrom name lines 1 0 (lines.zip (lines.map fun _ => .source))) = _
+  rw [kept, same, none_]
+
+theorem source_line_expected : SourceLineExpected := by
+  intro name annotated source marked found
+  obtain ⟨marking, rfl⟩ := recoverSource_ok found
+  obtain ⟨length, _⟩ := marks_lines marking
+  refine ⟨fun line number mapped => ?_, fun number positive small => ?_⟩
+  · have kept := mapped
+    unfold sourceLine at mapped
+    split at mapped
+    · cases mapped
+    · rename_i other
+      simp only [not_or, ne_eq, not_not] at other
+      obtain ⟨i, rfl⟩ : ∃ i, line = i + 1 := ⟨line - 1, by omega⟩
+      have here : marked[i]? = some .source := other.2
+      have number_ := (sourceLine_eq here).symm.trans kept
+      cases number_
+      have at_ := unannotated_line here length
+      refine ⟨by omega, by simpa using at_, ?_⟩
+      obtain ⟨inside, _⟩ := List.getElem?_eq_some_iff.1 here
+      rw [List.getElem?_eq_getElem (show i < annotated.length by omega)] at at_
+      exact (List.getElem?_eq_some_iff.1 at_).1
+  · rw [unannotated_length length] at small
+    obtain ⟨i, here, count⟩ := source_reached (marked := marked) (number := number - 1) (by omega)
+    exact ⟨i + 1, by rw [sourceLine_eq here, count]; congr 1; omega⟩
+
+theorem example_lines_expected : ExampleLinesExpected := by
+  unfold ExampleLinesExpected; decide +kernel
+
+theorem wrong_copies_expected : WrongCopiesExpected := by
+  unfold WrongCopiesExpected; decide +kernel
+
+end AMDGPU.Frontend

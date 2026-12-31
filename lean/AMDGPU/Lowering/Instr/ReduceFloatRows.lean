@@ -17,7 +17,7 @@ theorem extreme_order (target : Target) (least : Bool) (a b : Word) (p q : WithB
     (second : order (decode b) = some q) : order (decode ((extremeOp target least).eval a b)) = some (extreme least q p) := by
   cases least
   · exact ((F32.max_expected target a b).1 p q first second).1.trans (congrArg some (max_comm p q))
-  · exact (min_order target a b p q first second).trans (congrArg some (min_comm p q))
+  · exact (min_eval_order target a b p q first second).trans (congrArg some (min_comm p q))
 
 theorem unit_order (least : Bool) : ∃ unit, order (decode (extremeUnit least)) = some unit ∧
     ∀ p, extreme least p unit = p ∧ extreme least unit p = p := by

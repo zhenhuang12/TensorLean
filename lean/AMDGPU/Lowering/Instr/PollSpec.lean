@@ -1,0 +1,84 @@
+import AMDGPU.Lowering.Instr.MemoryRowsSpec
+import AMDGPU.Lowering.Instr.SyncSpec
+import AMDGPU.Semantics.MachineRun
+
+/-!
+`barrier.cluster.arrive` and `barrier.cluster.wait` through a counter in global memory, the scheme of
+`workgroup_barrier.hpp` in Composable Kernel. `inc` is a barrier of the workgroup followed by an atomic
+`+ 1` in one lane. `wait_lt` reads the counter in one lane until it has the number of arrivals, and then
+passes a barrier of the workgroup. Each round of arrivals needs a counter of its own or a higher number.
+
+Composable Kernel reads with a relaxed atomic load. A plain load of the machine may return an old value
+of the vector L1 cache forever, so the loop here reads with an atomic operation that adds 0.
+-/
+
+namespace AMDGPU.Lowering
+
+variable {Group : Type} [DecidableEq Group] {waves : Nat}
+
+/-- The word at an address in global memory. -/
+def counter (m : Machine Group waves) (place : Nat) : Nat := (m.global.read place).toNat
+
+/-- One turn of the wait: the register `blank` holds 0, `value` gets the counter. -/
+def pollTurn (blank value addr s : Nat) (limit : SSrc) : List Instr :=
+  [.atomic .add (some value) (.global addr 0) blank 0, waitAll, .readfirstlane s value,
+    .scmp .ltI32 (.reg s) limit]
+
+/-- The loop at `top`, closed by a branch back while the counter is below the limit. -/
+def PollAt (program : Program) (top stop blank value addr s : Nat) (limit : SSrc) : Prop :=
+  ∃ branch offset size, Placed program top (pollTurn blank value addr s limit) branch ∧
+    program branch = some (.cbranch .scc1 offset, size) ∧ ((branch + size : Nat) + offset).toNat = top ∧
+    branch + size = stop
+
+/-- The registers of the loop. The words `blank` and `addr` are read in every turn. -/
+def PollRegs (blank value addr s : Nat) (limit : SSrc) : Prop :=
+  value ≠ blank ∧ value ≠ addr ∧ value ≠ addr + 1 ∧ s < execReg ∧ limit ≠ .reg s
+
+/-- The wave is about to read the counter at `place`, in one lane. -/
+structure PollReady (w : Wave) (blank addr place : Nat) (lane : Fin 64) : Prop where
+  running : w.status = .running
+  idle : w.outstanding = []
+  one : ∀ other : Fin 64, w.regs.exec[other] = decide (other = lane)
+  blank : (w.regs.vgpr blank)[lane] = 0
+  place : ((w.regs.vgpr (addr + 1))[lane] ++ (w.regs.vgpr addr)[lane]).toNat = place
+
+/-- The wave has left the loop at step `n`. Between `from'` and `n` the counter was at least the limit. -/
+def PollLeft (run : Nat → Machine Group waves) (g : Group) (i : Fin waves) (from' n stop value s place : Nat)
+    (limit : Word) : Prop :=
+  let w := (run n).wave g i
+  from' ≤ n ∧ w.pc = stop ∧ w.status = .running ∧ w.outstanding = [] ∧
+    Keeps ((run from').wave g i).regs w.regs [value] [s] ∧
+    ∃ seen, from' ≤ seen ∧ seen ≤ n ∧ limit.toNat ≤ counter (run seen) place
+
+/-- The wave passes the loop only after the counter has reached the limit, whatever the other waves do. In
+a fair execution it does pass when the counter reaches the limit and does not fall below it again. The
+numbers stay below `2 ^ 31`, because `s_cmp_lt_i32` compares signed. -/
+def PollExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
+  ∀ (program : Program) (top stop blank value addr s place : Nat) (limit : SSrc) (lane : Fin 64)
+    (run : Nat → Machine Group waves) (g : Group) (i : Fin waves) (from' : Nat),
+    PollAt program top stop blank value addr s limit → PollRegs blank value addr s limit →
+    let enough := ((run from').wave g i).regs.ssrc limit
+    enough.toNat < 2 ^ 31 →
+    (∀ k, (run k).Step program (run (k + 1))) → (∀ k, counter (run k) place < 2 ^ 31) →
+    ((run from').wave g i).pc = top → PollReady ((run from').wave g i) blank addr place lane →
+    (∀ n, from' ≤ n → (∃ before, before ≤ n ∧ PollLeft run g i from' before stop value s place enough) ∨
+      ((run n).wave g i).status = .running ∧
+        ∃ passed, passed <+: pollTurn blank value addr s limit ∧ Placed program top passed ((run n).wave g i).pc) ∧
+    (Machine.Fair program run → (∃ reached, ∀ n, reached ≤ n → enough.toNat ≤ counter (run n) place) →
+      ∃ n, PollLeft run g i from' n stop value s place enough)
+
+/-- `barrier.cluster.arrive` after the barrier of the workgroup (`BarrierExpected`): in the one active lane
+the atomic adds 1 to the counter in one step, and changes nothing else. -/
+def ArriveExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
+  ∀ (r : Regs) (one addr place next : Nat) (lane : Fin 64),
+    (∀ other : Fin 64, r.exec[other] = decide (other = lane)) → (r.vgpr one)[lane] = 1 →
+    ((r.vgpr (addr + 1))[lane] ++ (r.vgpr addr)[lane]).toNat = place →
+    ∃ op, (Instr.atomic .add none (.global addr 0) one 0).effect r next = .memory .vm op ∧
+      ∀ (m : Machine Group waves) (g : Group) (i : Fin waves) (rest : Wave) (result : Completion),
+        m.Allows g op result →
+        let m' := m.complete g i op rest result
+        counter m' place = (counter m place + 1) % 2 ^ 32 ∧
+          (∀ byte, byte < place ∨ place + 4 ≤ byte → m'.global byte = m.global byte) ∧
+          m'.lds = m.lds ∧ (m'.wave g i).regs = rest.regs
+
+end AMDGPU.Lowering
