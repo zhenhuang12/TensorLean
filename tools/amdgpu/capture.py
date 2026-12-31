@@ -152,8 +152,12 @@ def check_elf(binary, target):
     return flags
 
 
-def kernel_symbols(binary, name):
-    """Resolve the function and descriptor from the actual ELF64 dynamic symbols."""
+def kernel_symbols(binary, name, unsized=False):
+    """Resolve the function and descriptor from the actual ELF64 dynamic symbols.
+
+    With unsized, a function symbol without a size, as hand-written assembly
+    leaves it, covers the rest of its section.
+    """
     table = struct.unpack_from("<Q", binary, 40)[0]
     stride, count = struct.unpack_from("<HH", binary, 58)
     if stride != 64 or table + stride * count > len(binary):
@@ -176,6 +180,8 @@ def kernel_symbols(binary, name):
                 continue
             flags, base, start, limit = sections[section_id][2:6]
             pos = start + address - base
+            if unsized and symbol == name and not length:
+                length = start + limit - pos
             if (
                 symbol in result
                 or not length
@@ -207,6 +213,45 @@ def embedded_metadata(binary):
         [tool, "--notes", "-"], input=binary, capture_output=True, check=True
     )
     return note_text(result.stdout.decode())
+
+
+def instruction_inventory(disassembly, symbol, pc, text, isa):
+    """Match the disassembly with every code byte and count the instructions."""
+    words = bytearray()
+    inventory = {}
+    for line in disassembly.splitlines():
+        match = re.search(r"// ([0-9A-Fa-f]+): ((?:[0-9A-Fa-f]{8}\b\s*)+)", line)
+        if not match:
+            continue
+        address = int(match[1], 16)
+        if pc <= address < pc + len(text):
+            if address != pc + len(words):
+                raise ValueError("non-contiguous instruction addresses")
+            encoded = b"".join(
+                int(word, 16).to_bytes(4, "little") for word in match[2].split()
+            )
+            if text[len(words) : len(words) + len(encoded)] != encoded:
+                raise ValueError(
+                    f"disassembly bytes differ from {symbol} at {address:#x}"
+                )
+            words.extend(encoded)
+            mnemonic = line.split()[0]
+            name, encoding, opcode = isa.resolve(mnemonic, encoded, address)
+            record = inventory.setdefault(
+                (mnemonic, encoding, opcode),
+                {
+                    "mnemonic": mnemonic,
+                    "xml_name": name,
+                    "encoding": encoding,
+                    "opcode": opcode,
+                    "first_pc": address,
+                    "count": 0,
+                },
+            )
+            record["count"] += 1
+    if words != text:
+        raise ValueError(f"disassembly bytes differ from {symbol} in HSACO")
+    return list(inventory.values())
 
 
 def inspect_kernel(folder, row, target, isa):
@@ -263,40 +308,7 @@ def inspect_kernel(folder, row, target, isa):
     disassembly = (folder / "disassembly.txt").read_text()
     if f"<{symbol}>:" not in disassembly or "<unknown>" in disassembly:
         raise ValueError(f"incomplete disassembly for {symbol}")
-    words = bytearray()
-    inventory = {}
-    for line in disassembly.splitlines():
-        match = re.search(r"// ([0-9A-Fa-f]+): ((?:[0-9A-Fa-f]{8}\b\s*)+)", line)
-        if not match:
-            continue
-        address = int(match[1], 16)
-        if pc <= address < pc + len(text):
-            if address != pc + len(words):
-                raise ValueError("non-contiguous instruction addresses")
-            encoded = b"".join(
-                int(word, 16).to_bytes(4, "little") for word in match[2].split()
-            )
-            if text[len(words) : len(words) + len(encoded)] != encoded:
-                raise ValueError(
-                    f"disassembly bytes differ from {symbol} at {address:#x}"
-                )
-            words.extend(encoded)
-            mnemonic = line.split()[0]
-            name, encoding, opcode = isa.resolve(mnemonic, encoded, address)
-            record = inventory.setdefault(
-                (mnemonic, encoding, opcode),
-                {
-                    "mnemonic": mnemonic,
-                    "xml_name": name,
-                    "encoding": encoding,
-                    "opcode": opcode,
-                    "first_pc": address,
-                    "count": 0,
-                },
-            )
-            record["count"] += 1
-    if words != text:
-        raise ValueError(f"disassembly bytes differ from {symbol} in HSACO")
+    inventory = instruction_inventory(disassembly, symbol, pc, text, isa)
     args = [
         (int(offset), int(size))
         for offset, size in re.findall(r"\.offset:\s+(\d+)\s+\.size:\s+(\d+)", metadata)
@@ -319,7 +331,7 @@ def inspect_kernel(folder, row, target, isa):
         "descriptor_pc": descriptor_pc,
         "entry_offset": delta,
         "args": args,
-        "instructions": list(inventory.values()),
+        "instructions": inventory,
     }
 
 
@@ -331,7 +343,9 @@ def save_kernel(group, symbol, target, output):
     directory = output / digest
     if not directory.exists():
         directory.mkdir()
-        for suffix in (".hsaco", ".amdgcn", ".json", ".ttir"):
+        # Gluon kernels start from TTGIR and have no TTIR.
+        ir = ".ttir" if ".ttir" in paths else ".ttgir"
+        for suffix in (".hsaco", ".amdgcn", ".json", ir):
             shutil.copyfile(paths[suffix], directory / ("kernel" + suffix))
         llvm = Path(os.getenv("ROCM_PATH", "/opt/rocm")) / "llvm/bin"
         for command, name in [
