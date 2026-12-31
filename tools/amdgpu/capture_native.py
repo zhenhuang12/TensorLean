@@ -5,7 +5,7 @@ Composable Kernel (CK) backend of FlashAttention. Each case runs in its own
 process, so that the HIP runtime writes its code objects and its launch log to a
 fresh directory. The kernels and their hosts stay unmodified.
 
-The ck-* cases need the CK build of the pinned FlashAttention in the environment.
+The cases that enter through flash_attn need the CK build of the pinned FlashAttention in the environment.
 They run only when named with --case.
 
     capture_native.py --target gfx950 --output DIR [--case NAME ...]
@@ -138,6 +138,67 @@ def ck_kv_cache(**options):
     return results
 
 
+def ck_deterministic_backward():
+    """The deterministic varlen backward clears its accumulator on the device."""
+
+    lengths_q, lengths_k = [1, 130, 64], [77, 256, 3]
+    offsets, ranges = capture_paths.split_sequences(lengths_q, lengths_k)
+    q, dout = [random_bf16(sum(lengths_q), 2, 128) for _ in range(2)]
+    k, v = [random_bf16(sum(lengths_k), 2, 128) for _ in range(2)]
+    inputs = [x.requires_grad_() for x in (q, k, v)]
+    out = importlib.import_module("flash_attn").flash_attn_varlen_func(
+        *(*inputs, *offsets, max(lengths_q), max(lengths_k)), deterministic=True
+    )
+    out.backward(dout)
+    expected = capture_paths.stack_reference(
+        capture_paths.attention_reference(
+            *(q[a], k[b], v[b]),
+            capture_paths.attention_mask(a.stop - a.start, b.stop - b.start),
+            128**-0.5,
+            dout[a],
+        )
+        for a, b in ranges
+    )
+    results = {"O": (out, expected[0], 1e-2)}
+    for name, x, reference in zip(("dQ", "dK", "dV"), inputs, expected[2:]):
+        results[name] = (x.grad, reference, 2e-2)
+    return results
+
+
+def masked_grouped_gemm(fp8=False):
+    """Each group multiplies its leading rows. The weights are preshuffled."""
+    import torch
+
+    counts, rows, columns, dim = [70, 0, 129, 256], 256, 512, 1024
+    groups = len(counts)
+    x, w = random_bf16(groups, rows, dim), random_bf16(groups, columns, dim)
+    real_x, real_w, scales = x.double(), w.double(), []
+    if fp8:
+        dtype = capture_paths.native_fp8()
+        x, x_scale = capture_paths.fp8_codes(x, dtype)
+        w, w_scale = capture_paths.fp8_codes(w, dtype)
+        scales = [
+            x_scale * (1 + torch.rand(groups, rows, 1, device="cuda")),
+            w_scale * (1 + torch.rand(groups, columns, 1, device="cuda")),
+        ]
+        real_x, real_w = [
+            a.double() * s.double() for a, s in zip((x, w), scales, strict=True)
+        ]
+    y = torch.zeros(groups, rows, columns, device="cuda", dtype=torch.bfloat16)
+    shuffled = importlib.import_module("aiter.ops.shuffle").shuffle_weight(
+        w, layout=(16, 16)
+    )
+    importlib.import_module("aiter.ops.deepgemm").deepgemm(
+        x, shuffled, y, torch.tensor(counts, device="cuda", dtype=torch.int32), *scales
+    )
+    expected = torch.einsum("gmk,gnk->gmn", real_x, real_w)
+    inside = torch.arange(rows)[None] < torch.tensor(counts)[:, None]
+    return {
+        "Y": (y.cpu()[inside], expected.cpu()[inside], 1e-2),
+        "Y outside the groups": (y.cpu()[~inside], None, None),
+    }
+
+
 CK_DECODE = ["ck_tile::FmhaFwdSplitKVKernel<", "ck_tile::FmhaFwdSplitKVCombineKernel<"]
 CK_ENTRY = "flash_attn.flash_attn_with_kvcache"
 # name: (function, options, part of each expected kernel name, entry point)
@@ -177,6 +238,30 @@ CASES = {
         {},
         ["void aiter::mhc_pre_gemm_sqrsum_kernel<"],
         "aiter.ops.mhc.mhc_pre_gemm_sqrsum",
+    ),
+    "ck-deepgemm-bf16": (
+        masked_grouped_gemm,
+        {},
+        ["ck_tile::GroupedFlatmmKernel<"],
+        "aiter.ops.deepgemm.deepgemm",
+    ),
+    "ck-deepgemm-fp8": (
+        masked_grouped_gemm,
+        {"fp8": True},
+        ["ck_tile::GroupedFlatmmKernel<"],
+        "aiter.ops.deepgemm.deepgemm",
+    ),
+    "ck-varlen-bwd-deterministic": (
+        ck_deterministic_backward,
+        {},
+        [
+            "ck_tile::FmhaFwdKernel<",
+            "ck_tile::FmhaBwdOGradDotOKernel<",
+            "::DqAccPrezeroKernel",
+            "ck_tile::FmhaBwdDQDKDVKernel<",
+            "ck_tile::FmhaBwdConvertQGradKernel<",
+        ],
+        "flash_attn.flash_attn_varlen_func",
     ),
     "ck-splitkv": (
         ck_kv_cache,
@@ -451,7 +536,7 @@ def run_case(name, target, result_path):
     function, options, _, entry = CASES[name]
     _, environment = capture_paths.environment_record(target)
     environment.pop("triton")
-    if entry == CK_ENTRY:
+    if entry.startswith("flash_attn."):
         for field in ("source_sha256", "source_trees"):
             environment.pop(field)
         environment["repository"] = "Dao-AILab/flash-attention"
@@ -493,7 +578,7 @@ def run_case(name, target, result_path):
     manifest = {
         **environment,
         **checkout,
-        "backend": "CK" if entry == CK_ENTRY else "assembly or HIP",
+        "backend": "CK" if entry.startswith("flash_attn.") else "assembly or HIP",
         "utc": datetime.now(timezone.utc).isoformat(),
         "case": name,
         "entry": entry,
@@ -592,7 +677,7 @@ def main():
     if args.run:
         return run_case(args.run, args.target, args.output)
     failed = False
-    default = [name for name in CASES if CASES[name][3] != CK_ENTRY]
+    default = [name for name in CASES if not CASES[name][3].startswith("flash_attn.")]
     for name in args.case or default:
         try:
             failed |= capture_case(name, args.target, args.output / name)
