@@ -81,6 +81,80 @@ theorem scaled_holds_expected : ScaledHoldsExpected := by
   · change (real a).bind SrcValue.toReal? = some b ↔ _
     simp [finite]
 
+/-! ### What the remaining terms mean -/
+
+theorem load_terms_expected : LoadTermsExpected :=
+  fun memory address => ⟨loadNat_littleEndian memory address, load_int memory address,
+    load_bool memory address, load_pointer memory address, load_float memory address⟩
+
+theorem tolerance_terms_expected : ToleranceTermsExpected := by
+  intro 𝕜 _ _ ι _ stored exact scale format holds meets every
+  have both {condition : ι → Prop} {tolerance : Option Tolerance}
+      (holdsEach : holds tolerance ↔ ∀ i, condition i) : every condition tolerance :=
+    ⟨holdsEach, (tolerance_exact ..).symm.trans holdsEach⟩
+  exact ⟨both (toleranceHolds_none ..), both (toleranceHolds_intermediate ..),
+    fun p q => both (toleranceHolds_allclose p q ..), fun p q => both (toleranceHolds_scaled p q ..),
+    fun choices => both (toleranceHolds_byFormat choices ..)⟩
+
+/-- What the tactic leaves of a stored real, as the code in the bytes. -/
+theorem stored_code (L : Dispatch) (memory : Memory) (format : FloatFormat) (bytes i : ℕ) (x : ℝ) :
+    (0 ≤ (loadNat L.kernarg 0 8 : ℤ) + (i : ℤ) * (bytes : ℤ) ∧
+      ∃ value, floatValue format (loadNat memory
+        ((loadNat L.kernarg 0 8 : ℤ) + (i : ℤ) * (bytes : ℤ)).toNat bytes) = some value ∧
+          value.cast = ExtReal.ofReal x) ↔
+      ∃ r : ℚ, (r : ℝ) = x ∧ registerValue (FloatCode.decode format (.ofNat _ (littleEndian memory
+        (((L.kernarg.read 4 ++ L.kernarg.read 0).toNat : ℤ) + bytes * (i : ℤ)).toNat bytes))) =
+          some (.ofReal r) := by
+  rw [show loadNat L.kernarg 0 8 = (L.kernarg.read 4 ++ L.kernarg.read 0).toNat from
+    loadNat_double _ _, mul_comm (i : ℤ), stored_real, loadNat_littleEndian]
+  simp only [floatValue, numberValue_eq]
+  exact and_iff_right (by positivity)
+
+theorem tolerance_views_expected : ToleranceViewsExpected := by
+  intro n p q L memory binding place code holds
+  constructor
+  · intro x s choices meets
+    have none : (∀ _ : Fin n, False) ↔ n = 0 := by
+      cases n with
+      | zero => simp
+      | succ n => exact iff_of_false (fun never => never 0) (Nat.succ_ne_zero n)
+    refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> amd_lowered_simp [meets, binding, vectorView, choices]
+    · exact forall_congr' fun i => stored_code L memory .bf16 2 i (x i)
+    · exact none
+    · exact none
+    · exact forall_congr' fun i => stored_code L memory .e5m2 1 i (x i)
+    · exact forall_congr' fun i => exists_congr fun a =>
+        and_congr_left fun _ => stored_code L memory .fp32 4 i a
+  · intro x s
+    constructor <;> amd_lowered_simp [binding, vectorView]
+    · exact forall_congr' fun i => exists_congr fun a =>
+        and_congr_left fun _ => stored_code L memory .fp32 4 i a
+    · refine forall_congr' fun i => ?_
+      have wide (address : ℕ) : loadInt memory address .w64 true =
+          (BitVec.ofNat 64 (littleEndian memory address 8)).toInt := by
+        refine loadInt_signed _ _ _ _ rfl ?_
+        have bound : loadNat memory address 8 < 2 ^ 64 := by
+          rw [loadNat_double]
+          exact BitVec.isLt _
+        rw [← loadNat_littleEndian, BitVec.toNat_ofNat, Nat.mod_eq_of_lt bound]
+        rfl
+      have same : (loadNat L.kernarg 0 8 : ℤ) + (i : ℤ) * ((8 : ℕ) : ℤ) = place 8 i := by
+        rw [loadNat_double, mul_comm]
+      have inside : 0 ≤ place 8 i := by simp only [place]; positivity
+      simp only [same, wide, inside, true_and, exists_eq_left', code]
+
+theorem wide_arguments_expected : WideArgumentsExpected := by
+  intro n k x L memory stride place
+  amd_lowered_simp []
+  have wide : loadInt L.kernarg 8 .w64 true = stride.toInt :=
+    loadInt_signed _ _ _ _ rfl (loadNat_double _ _)
+  have base : loadNat L.kernarg 0 8 = (L.kernarg.read 4 ++ L.kernarg.read 0).toNat :=
+    loadNat_double _ _
+  rw [wide, base]
+  refine and_congr_right fun _ => forall_congr' fun i => ?_
+  rw [loadInt_word, show ((L.kernarg.read 4 ++ L.kernarg.read 0).toNat : ℤ) +
+    (i : ℤ) * stride.toInt * ((4 : ℕ) : ℤ) = place i by simp only [place]; push_cast; ring]
+
 theorem feature_views_expected : FeatureViewsExpected := by
   rintro m n p q ⟨matrix, small, length, groups, bias, result⟩ L memory pointer stride holds
   have half (k : ℤ) : k * 2 = 2 * k := mul_comm k 2
