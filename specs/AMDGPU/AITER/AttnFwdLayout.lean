@@ -31,6 +31,12 @@ theorem build_expected : BuildExpected := by
     · unfold Fixed
       decide
 
+theorem mem_spec_expected : MemSpecExpected := by
+  intro 𝕜 _ _ _ target
+  exact ⟨target_descriptor_expected target, rfl, divisibility_expected, rfl, rfl⟩
+
+theorem sizes_expected : SizesExpected := fun _ _ _ _ => ⟨rfl, rfl⟩
+
 /-- An entry of plain memory or a scalar whose expressions read no cluster has nothing to reject. -/
 theorem unsupported_eq_nil {T : Type} {view : TensorLayout T} (box : view.box = none)
     (extent : view.extent = none) (swizzle : view.swizzle = none) (allocated : view.allocated = none)
@@ -78,6 +84,15 @@ theorem pre_expected : PreExpected := by
   intro B Hk G D Lq Lk input
   dsimp only [spec]
   compare_ranges
+
+theorem domain_expected : DomainExpected := by
+  intro B Hk G D Lq Lk input
+  rw [pre_expected, forward_pre_expected]
+  constructor
+  · rintro ⟨q, k, v, settings, few⟩
+    exact ⟨⟨q, k, v, few⟩, settings⟩
+  · rintro ⟨⟨q, k, v, few⟩, settings⟩
+    exact ⟨q, k, v, settings, few⟩
 
 theorem launch_expected : LaunchExpected := by
   intro B Hk G D Lq Lk
