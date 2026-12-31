@@ -11,7 +11,7 @@ are wrong for `_bwd_preprocess`.
 namespace AMDGPU.AITER.BwdPreprocess.Shared
 
 open AMDGPU.Lowering (Firmware)
-open Select
+open _root_.AMDGPU.AITER.BwdPreprocess.Select
 
 namespace Wrap
 

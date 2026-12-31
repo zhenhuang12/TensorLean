@@ -114,8 +114,8 @@ PTX 的缺陷是 `dsoftmax_sum` 的写入回绕，条件是总行数超过 `2^31
 | 检查 | 通过 | 方式 | 说明 |
 | --- | ---: | --- | --- |
 | `checkWords`，控制流、等待、寄存器和 LDS | 300 | Lean 内核 | 12 核共 17 分 53 秒，每个程序的中位数 19 秒 |
-| `Shape.check`，全局读写的掩码和地址 | @ADDR@ | 求值 | @KERNEL@ |
+| `Shape.check`，全局读写的掩码和地址 | 428 | 求值 | 12 个分片共 26 分 53 秒。内核检查尚不可行：默认递归上限下四个试验程序均失败，提高上限后第一个程序超过 64 GB 内存 |
 
 其余 128 个程序分两级汇总，有两个 barrier，两个 wave 会把同一个值写到同一个 LDS 字。`checkWords` 目前只处理一个 barrier。对 `6eca7ffa41` 已证明现有的 `Correct` 因这一写入冲突而不成立，需要允许同值写入的机器级命题。PTX 的 `BenignSharedOverlap` 允许这种情况。
 
-[BwdPreprocessAddressesSound.lean](../../../specs/AMDGPU/AITER/BwdPreprocessAddressesSound.lean) 证明通过 `Shape.check` 的读写与源码的索引和掩码一致。尚缺三步：两种固件入口到符号执行起点的状态，求和次序的检查，以及组合成 `Shared.Served`。因此这 428 个程序都还没有完整的正确性定理。
+[BwdPreprocessAddressesSound.lean](../../../specs/AMDGPU/AITER/BwdPreprocessAddressesSound.lean) 证明单个读写通过检查后与源码的索引和掩码一致，存储不超过 `2^31 - 1` 字节时地址准确，并证明预加载固件入口的状态。尚缺四步：可在内核中运行的地址检查，普通固件入口的状态，求和次序的检查，以及组合成 `Shared.Served`。因此这 428 个程序都还没有完整的正确性定理。

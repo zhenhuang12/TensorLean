@@ -237,8 +237,8 @@ theorem laneBit_of_spread {low high : Word} {lane : Fin 64} {holds : Bool}
   unfold maskOf pair
   rw [Fin.getElem_fin, Vector.getElem_ofFn, BitVec.getLsbD_append]
   split at half <;> rename_i side
-  · rw [if_pos side, half]; exact bit _ side
-  · rw [if_neg side, half]; exact bit _ (by omega)
+  · rw [ite_eq_left side, half]; exact bit _ side
+  · rw [ite_eq_right side, half]; exact bit _ (by omega)
 
 theorem Graph.guard_sound (wf : G.Wf) (holds : uniform.Holds atoms G env) (depth : Nat) :
     ∀ (fuel : Nat) (lane : Fin 64) (id : Id) (guard : Guard),

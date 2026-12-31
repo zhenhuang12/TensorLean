@@ -6,8 +6,8 @@ Whether the global accesses of a compiled `_bwd_preprocess` are those of the sou
 lane the check compares the guard and the offset of each load and store with `off_o`, `off_do`,
 `off_delta` and `mask_m` of `bwd.py:2794-2848`, as linear forms over the arguments and workgroup ids.
 
-`MetaTheory.Linear` proves that these forms have the values of the program's nodes. That the atoms stand
-for the arguments of a launch is not proved here, so no statement about launches rests on this check yet.
+`MetaTheory.Linear` proves that these forms have the values of the program's nodes, and
+`BwdPreprocessAddressesSound` that the atoms stand for the arguments of a launch.
 -/
 
 namespace AMDGPU.AITER.BwdPreprocess.Addresses

@@ -32,7 +32,7 @@ memory after the launch.
 namespace AMDGPU.AITER.BwdPreprocess.Shared
 
 open AMDGPU.Lowering (Firmware)
-open Select
+open _root_.AMDGPU.AITER.BwdPreprocess.Select
 
 /-- `NoDpsumInt32Overflow` of the four PTX Goals. `dsoftmax_sum` has a row of `seqlen_q` rounded up to a
 multiple of 128 for every batch and head, and 128 more rows per sequence for a varlen batch. -/

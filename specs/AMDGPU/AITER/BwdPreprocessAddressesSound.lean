@@ -749,7 +749,7 @@ structure Loads (s : Shape) (abi : Lowering.Abi) : Prop where
 
 /-- Firmware that preloads arguments starts every wave in the state `AtEntry` describes, at the
 instruction where the symbolic run starts. -/
-theorem atEntry_preloading {abi : Lowering.Abi} (loads : Loads s abi) (some' : 0 < s.preloaded)
+theorem atEntry_preloading {abi : Lowering.Abi} (loads : Loads s abi) (preloads : 0 < s.preloaded)
     {grid : Grid} {num_warps : Nat} {start : Machine grid.Group num_warps}
     (starts : Starts abi .preloading l.kernarg start) (global : start.global = l.memory)
     (group : grid.Group) (small : grid.y ≤ 2 ^ 16) (i : Fin num_warps)
