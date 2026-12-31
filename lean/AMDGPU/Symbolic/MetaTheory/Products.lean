@@ -97,6 +97,39 @@ theorem Graph.chain_sound (wf : G.Wf) (env : Env) {target : AMDGPU.Target} {reg 
       rcases cases4 with same | same | same | same <;> simp [same, operand] <;> exact ⟨rfl, rfl⟩
     · cases h
 
+theorem Graph.shortChain_sound (wf : G.Wf) (env : Env) {target : AMDGPU.Target} {reg : Nat} {steps : Nat → FactorIds}
+    {base : Id} (lane : Fin 64) : ∀ (count : Nat) (id : Id), G.shortChainOk target reg steps base count id = true →
+    G.value env id lane = chain (fun s => (device target).dot
+      (G.shortPairs env (steps s) (MfmaShape.m32x32x8.row reg lane) (lane % 32))) (G.value env base lane) count
+  | 0, id, h => by
+    cases Nat.eq_of_beq_eq_true h
+    rfl
+  | count + 1, id, h => by
+    unfold Graph.shortChainOk at h
+    split at h
+    · rename_i a0 a1 b0 b1 prev found
+      simp only [Bool.and_eq_true] at h
+      obtain ⟨sameTarget, sameReg, factors, rest⟩ := h
+      cases of_decide_eq_true sameTarget
+      cases Nat.eq_of_beq_eq_true sameReg
+      have factors := of_decide_eq_true factors
+      rw [value_of_get env wf found, chain, ← shortChain_sound wf env lane count prev rest]
+      simp only [Op.eval, mfmaValue, MfmaShape.result, Fin.getElem_fin, Vector.getElem_ofFn]
+      have last : (operand ([a0, a1, b0, b1, prev].map (G.value env))
+          (2 * MfmaShape.m32x32x8.inputRegs))[lane.val] = G.value env prev lane := by
+        simp [operand, MfmaShape.inputRegs, MfmaShape.perLane, MfmaShape.depth, MfmaShape.side]
+      rw [last]
+      refine congrArg (fun pairs => (device target).dot pairs (G.value env prev lane)) ?_
+      unfold Graph.shortPairs
+      refine List.map_congr_left fun k small => ?_
+      have small : k < 8 := List.mem_range.mp small
+      have cases2 : k % 4 / 2 = 0 ∨ k % 4 / 2 = 1 := by omega
+      rw [factors]
+      simp only [MfmaShape.factor, factorRegs, MfmaShape.inputRegs, MfmaShape.perLane, MfmaShape.depth, MfmaShape.side,
+        Nat.reduceMul, Nat.reduceDiv, Graph.shortHalf]
+      rcases cases2 with same | same <;> simp [same, operand] <;> exact ⟨rfl, rfl⟩
+    · cases h
+
 /-! ### The error of a chain -/
 
 theorem productSize_le {a b : Half} {x y : ℝ} (ha : IsCode a x) (hb : IsCode b y) :
