@@ -255,6 +255,8 @@ inductive Instr where
   | addCarry (subtract : Bool) (dst : VReg) (carryOut : SReg) (a b : VSrc) (carryIn : Option SReg)
   | shift64 (op : VShift64) (dst : VReg) (amount : VSrc) (value : VSrc64)
   | madI64 (dst : VReg) (carry : SReg) (a b : VSrc) (c : VReg)
+  /-- `D = (value << shift) + addend`. The ISA defines it for shifts up to 4. -/
+  | lshlAddU64 (shift : Fin 5) (dst : VReg) (value addend : VSrc64)
   | load (count : Nat) (dst : VReg) (address : Address)
   | store (count : Nat) (src : VReg) (address : Address)
   | narrowLoad (form : NarrowLoad) (dst : VReg) (address : Address)
@@ -337,7 +339,7 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
   | .atomic _ result _ _ _ => result.toList
   | .pk2 _ _ dst _ _ | .pkFma _ dst _ _ _ | .madU64 dst _ _ _ _ | .pkSel2 _ _ dst _ _
   | .pkSelFma _ dst _ _ _ | .pkMov dst _ _ | .dsReadTr16 _ dst _ _ | .shift64 _ dst _ _
-  | .madI64 dst _ _ _ _ => [dst, dst + 1]
+  | .madI64 dst _ _ _ _ | .lshlAddU64 _ dst _ _ => [dst, dst + 1]
   | .permlane32Swap a b => [a, b]
   | .mfma _ shape dst _ _ _ => block dst shape.outputRegs
   | .matrix _ form dst _ _ _ => block dst form.outputRegs
@@ -353,6 +355,7 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
   | .vop2 _ _ a b | .vcmpGtI32 _ a b | .vcndmask _ a b _ | .vcmp _ _ a b | .pkMov _ a b
   | .mbcnt _ _ a b | .addCarry _ _ _ a b _ => srcRegs a ++ srcRegs b
   | .shift64 _ _ amount value => srcRegs amount ++ srcRegs64 value
+  | .lshlAddU64 _ _ value addend => srcRegs64 value ++ srcRegs64 addend
   | .vop3 _ _ a b c | .divScale _ _ _ a b c | .divFmas _ _ a b c | .divFixup _ _ a b c =>
     srcRegs a ++ srcRegs b ++ srcRegs c
   | .fop1 _ _ _ a => srcRegs a.source
@@ -412,6 +415,7 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
   | .madU64 _ _ a b _ | .madI64 _ _ a b _ | .mbcnt _ _ a b | .addCarry _ _ _ a b _ =>
     scalarRegs a ++ scalarRegs b
   | .shift64 _ _ amount value => scalarRegs amount ++ scalarRegs64 value
+  | .lshlAddU64 _ _ value addend => scalarRegs64 value ++ scalarRegs64 addend
   | .vop3 _ _ a b c | .divScale _ _ _ a b c | .divFmas _ _ a b c | .divFixup _ _ a b c =>
     scalarRegs a ++ scalarRegs b ++ scalarRegs c
   | .fop1 _ _ _ a => scalarRegs a.source

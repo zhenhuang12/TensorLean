@@ -1637,6 +1637,36 @@ theorem shift64_effect (op : VShift64) (dst : VReg) (amount : VSrc) (value : VSr
       Vector.getElem_ofFn]
     rfl
 
+theorem lshlAddU64_effect (shift : Fin 5) (dst : VReg) (value addend : VSrc64) (next : Nat) :
+    EffectSound env r G (.lshlAddU64 shift dst value addend) next := by
+  refine .bind active_runs fun _ mask _ hm => .bind (vsrc64_runs value) fun _ value _ hv =>
+    .bind (vsrc64_runs addend) fun _ addend _ ha => ?_
+  obtain ⟨v0, v1⟩ := hv
+  obtain ⟨a0, a1⟩ := ha
+  refine .bind (lit_runs _) fun _ amount _ hs => .bind (lit_runs _) fun _ zero _ hz =>
+    .bind (node4_runs (v0.mono (by extends)) (v1.mono (by extends)) (by known) (by known))
+      fun _ _ _ s0 =>
+    .bind (node4_runs (v0.mono (by extends)) (v1.mono (by extends)) (by known) (by known))
+      fun _ _ _ s1 =>
+    .bind (node4_runs (s0.mono (by extends)) (by known) (a0.mono (by extends)) (a1.mono (by extends)))
+      fun _ _ _ h0 =>
+    .bind (node4_runs (s0.mono (by extends)) (s1.mono (by extends)) (a0.mono (by extends))
+        (a1.mono (by extends)))
+      fun _ _ _ h1 => .pure fun G' _ => .writes (.cons (.v (by known) ?_)
+        (.cons (.v (by known) ?_) .nil)) .pc
+  all_goals
+    have amount : (pair (BitVec.ofNat 32 shift) 0).toNat % 64 = shift := by
+      simp only [Simplify.toNat_pair, BitVec.toNat_ofNat]
+      omega
+  · refine (h0.mono (by extends)).congr fun lane => ?_
+    simp only [Op.eval, List.map, LaneOp.eval, pair_half, WideOp.eval, amount, Fin.getElem_fin,
+      Vector.getElem_ofFn]
+    rfl
+  · refine (h1.mono (by extends)).congr fun lane => ?_
+    simp only [Op.eval, List.map, LaneOp.eval, pair_half, WideOp.eval, amount, Fin.getElem_fin,
+      Vector.getElem_ofFn]
+    rfl
+
 theorem madI64_effect (dst : VReg) (carry : SReg) (a b : VSrc) (c : VReg) (next : Nat) :
     EffectSound env r G (.madI64 dst carry a b c) next := by
   refine .bind active_runs fun _ mask _ hm => .bind (vsrc_runs a) fun _ _ _ ha =>
@@ -1999,6 +2029,7 @@ theorem effect_sound (instr : Instr) (next : Nat) :
   | mbcnt upper dst a b => exact mbcnt_effect _ _ _ _ next
   | addCarry subtract dst carryOut a b carryIn => exact addCarry_effect _ _ _ _ _ _ next
   | shift64 op dst amount value => exact shift64_effect _ _ _ _ next
+  | lshlAddU64 shift dst value addend => exact lshlAddU64_effect _ _ _ _ next
   | madI64 dst carry a b c => exact madI64_effect _ _ _ _ _ next
   | load count dst address => exact load_effect _ _ _ next
   | store count src address => exact store_effect _ _ _ next

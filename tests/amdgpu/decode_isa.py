@@ -772,6 +772,14 @@ def translate(name, base, encoding, this_target, target, operands, found):
         return app(
             "Instr.addCarry", subtract, dst, scalar(operands[1]), *sources, carry_in
         )
+    if base == "v_lshl_add_u64":
+        wide = [
+            sub("VSrc64.vgpr", vector(value))
+            if register(value) and register(value)[0] == "v"
+            else sub("VSrc64.scalar", ssrc64(value))
+            for value in (operands[1], operands[3])
+        ]
+        return app("Instr.lshlAddU64", int(operands[2], 0), dst, *wide)
     if base in SHIFT_64:
         value = operands[2]
         is_vector = register(value) and register(value)[0] == "v"

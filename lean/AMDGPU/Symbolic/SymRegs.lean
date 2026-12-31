@@ -745,6 +745,17 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     let shifted0 ← node (.lanes (.wide (shift64Op op) false)) [low, high, amount, zero]
     let shifted1 ← node (.lanes (.wide (shift64Op op) true)) [low, high, amount, zero]
     return .regs [.v dst mask shifted0, .v (dst + 1) mask shifted1] (.pc next)
+  | .lshlAddU64 shift dst value addend => do
+    let mask ← active
+    let (low, high) ← vsrc64 value
+    let (add0, add1) ← vsrc64 addend
+    let amount ← lit (BitVec.ofNat 32 shift)
+    let zero ← lit 0
+    let shifted0 ← node (.lanes (.wide .shl false)) [low, high, amount, zero]
+    let shifted1 ← node (.lanes (.wide .shl true)) [low, high, amount, zero]
+    let sum0 ← node (.lanes (.wide .add false)) [shifted0, shifted1, add0, add1]
+    let sum1 ← node (.lanes (.wide .add true)) [shifted0, shifted1, add0, add1]
+    return .regs [.v dst mask sum0, .v (dst + 1) mask sum1] (.pc next)
   | .madI64 dst carry a b c => do
     let mask ← active
     let a ← vsrc a
