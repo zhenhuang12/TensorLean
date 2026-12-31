@@ -265,6 +265,8 @@ theorem flash2_buffers_expected : Shared.Flash2BuffersExpected := Shared.flash2_
 
 namespace AttnFwd
 theorem descriptor_expected : AITER.AttnFwd.DescriptorExpected := AITER.AttnFwd.descriptor_expected
+theorem target_descriptor_expected : AITER.AttnFwd.TargetDescriptorExpected :=
+  AITER.AttnFwd.target_descriptor_expected
 theorem vars_fit : AITER.AttnFwd.VarsFit := AITER.AttnFwd.vars_fit
 theorem binding_expected : AITER.AttnFwd.BindingExpected := AITER.AttnFwd.binding_expected
 theorem divisibility_expected : AITER.AttnFwd.DivisibilityExpected := AITER.AttnFwd.divisibility_expected
@@ -277,6 +279,8 @@ theorem launch_exists : AITER.AttnFwd.LaunchExists := AITER.AttnFwd.launch_exist
 theorem layout_expected : AITER.AttnFwd.LayoutExpected := AITER.AttnFwd.layout_expected
 theorem buffers_expected : AITER.AttnFwd.BuffersExpected := AITER.AttnFwd.buffers_expected
 theorem satisfiable_expected : AITER.AttnFwd.SatisfiableExpected := AITER.AttnFwd.satisfiable_expected
+theorem target_satisfiable_expected : AITER.AttnFwd.TargetSatisfiableExpected :=
+  AITER.AttnFwd.target_satisfiable_expected
 end AttnFwd
 end Flash2Forward
 
