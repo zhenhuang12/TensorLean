@@ -1,0 +1,429 @@
+"""The rows of `isa_rows.py` that a whole wave executes with memory: bulk and tensor copies, reductions, `ldmatrix`,
+`stmatrix`, `mma.sync`, moves of an accumulator, the mbarrier, `bar.warp.sync` and the extents of a launch.
+
+Each workgroup has one wave, 4096 bytes of global memory and 4096 bytes of LDS, all with random contents. A lane has
+operands in `v40` to `v55`, results in `v56` to `v63` and a result predicate. The expected registers and both memories
+are computed here from the PTX rules. Transfers of several lanes take effect in the order of the lanes.
+"""
+
+import struct
+
+from isa_row_values import decode, order, rounded
+
+PREFIX = "wave_"
+LANES, WORDS, RESULTS, SIZE = 64, 17, 9, 4096
+OLD = 0xDEADBEEF
+GRID, GROUP = (8, 2, 2), (8, 4, 2)
+BLOCKS = GRID[0] * GRID[1] * GRID[2]
+NO_ADDRESS = ("mma", "tile", "extent")
+MASK32, MASK64 = 2**32 - 1, 2**64 - 1
+
+
+def kernel(name, code, lines):
+    set_up = "; ".join(
+        [f"v_mov_b32 v{40 + k}, %{k}" for k in range(WORDS)]
+        + [f"v_mov_b32 v{56 + k}, {OLD:#x}" for k in range(8)]
+        + ["v_mov_b32 v39, %16", "s_mov_b64 s[30:31], -1", "s_mov_b64 s[26:27], exec", "s_mov_b64 s[40:41], %18",
+           "v_cmp_ne_u32 s[28:29], 0, v39", "s_nop 4", "s_mov_b64 exec, s[28:29]", "s_nop 15"]
+    )  # fmt: skip
+    finish = (
+        "s_nop 15; s_mov_b64 exec, s[26:27]; s_nop 15; s_waitcnt vmcnt(0) lgkmcnt(0); "
+        "v_cndmask_b32 v39, 0, 1, s[30:31]; global_store_dwordx4 %17, v[56:59], off; "
+        "global_store_dwordx4 %17, v[60:63], off offset:16; global_store_dword %17, v39, off offset:32; "
+        "s_waitcnt vmcnt(0)"
+    )
+    inputs = ", ".join(f'"v"(r[{k}])' for k in range(WORDS))
+    clobbers = ", ".join(
+        [f'"v{k}"' for k in range(39, 170)]
+        + [f'"s{k}"' for k in range(26, 100)]
+        + ['"vcc"', '"scc"', '"memory"']
+    )
+    row = name.removeprefix(PREFIX)
+    pairs, shared = ([], []) if row.startswith(NO_ADDRESS) else ([0], [2])
+    if row == "warp_sync":
+        pairs, shared = [0, 6], [2, 5]
+    addresses = "".join(
+        f"""  {{ const uint64_t place = reinterpret_cast<uint64_t>(memory) + r[{k}];
+    r[{k}] = static_cast<uint32_t>(place); r[{k + 1}] = static_cast<uint32_t>(place >> 32); }}
+"""
+        for k in pairs
+    ) + "".join(f"  r[{k}] += base;\n" for k in shared)
+    return f"""__global__ void {name}(const uint32_t* in, uint32_t* out, uint8_t* memory) {{
+  alignas(16) __shared__ uint8_t shared[{SIZE}];
+  const uint32_t lane = threadIdx.x + {GROUP[0]} * (threadIdx.y + {GROUP[1]} * threadIdx.z);
+  const uint32_t block = blockIdx.x + {GRID[0]} * (blockIdx.y + {GRID[1]} * blockIdx.z);
+  uint32_t r[{WORDS}];
+  for (uint32_t k = 0; k < {WORDS}; ++k) r[k] = in[{WORDS} * ({LANES} * block + lane) + k];
+  out += {RESULTS} * ({LANES} * block + lane);
+  memory += {2 * SIZE} * block;
+  for (uint32_t k = lane; k < {SIZE}; k += {LANES}) shared[k] = memory[{SIZE} + k];
+  __syncthreads();
+  const uint32_t base = static_cast<uint32_t>(reinterpret_cast<uint64_t>(&shared[0]));
+{addresses}  asm volatile(
+{lines(f"{set_up}; {code}; {finish}")}
+    :: {inputs}, "v"(out), "s"(__builtin_amdgcn_implicitarg_ptr()) : {clobbers});
+  __syncthreads();
+  for (uint32_t k = lane; k < {SIZE}; k += {LANES}) memory[{SIZE} + k] = shared[k];
+}}
+"""
+
+
+def host(names):
+    launches = "\n".join(
+        f'    if (name == "{name}") {name}<<<dim3({", ".join(map(str, GRID))}), dim3({", ".join(map(str, GROUP))})>>>(in, out, source);'
+        for name in names
+    )
+    return f"""  if (name.rfind("{PREFIX}", 0) == 0) {{
+    const size_t given = {4 * BLOCKS * LANES * WORDS}, taken = {4 * BLOCKS * LANES * RESULTS}, bytes = {2 * BLOCKS * SIZE};
+    std::vector<uint8_t> words(given + bytes), results(taken + bytes);
+    FILE* file = std::fopen(arguments[2], "rb");
+    if (!file || std::fread(words.data(), 1, words.size(), file) != words.size()) return 1;
+    std::fclose(file);
+    CHECK(hipMalloc(&in, given)); CHECK(hipMalloc(&out, taken)); CHECK(hipMalloc(&source, bytes));
+    CHECK(hipMemcpy(in, words.data(), given, hipMemcpyHostToDevice));
+    CHECK(hipMemcpy(source, words.data() + given, bytes, hipMemcpyHostToDevice));
+{launches}
+    CHECK(hipGetLastError());
+    CHECK(hipMemcpy(results.data(), out, taken, hipMemcpyDeviceToHost));
+    CHECK(hipMemcpy(results.data() + taken, source, bytes, hipMemcpyDeviceToHost));
+    file = std::fopen(arguments[3], "wb");
+    if (!file || std::fwrite(results.data(), 1, results.size(), file) != results.size()) return 1;
+    std::fclose(file);
+    return 0;
+  }}
+"""
+
+
+def signed(value, bits):
+    return value - 2**bits if value >> (bits - 1) else value
+
+
+def reduced(operation, bits, old, value):
+    if operation == "fadd":
+        total = sum(
+            order(decode("f64", code))[1] for code in (old, value)
+        )  # Finite operands.
+        return ("sum", rounded("f64", ("number", total < 0, abs(total))))
+    mask = 2**bits - 1
+    choose = min if operation.endswith("min") else max
+    return {
+        "add": lambda: (old + value) & mask, "inc": lambda: 0 if old >= value else old + 1,
+        "dec": lambda: value if old == 0 or old > value else old - 1,
+        "and": lambda: old & value, "or": lambda: old | value, "xor": lambda: old ^ value,
+        "umin": lambda: min(old, value), "umax": lambda: max(old, value),
+        "smin": lambda: choose(old, value, key=lambda x: signed(x, bits)),
+        "smax": lambda: choose(old, value, key=lambda x: signed(x, bits)),
+    }[operation]()  # fmt: skip
+
+
+def read(memory, place, size):
+    return int.from_bytes(memory[place : place + size], "little")
+
+
+def write(memory, place, size, value):
+    memory[place : place + size] = value.to_bytes(size, "little")
+
+
+def expected_transfer(name, words, outside, shared):
+    """One lane's transfer, on both memories."""
+    kind, form = name.split("_", 1)
+    start, place = words[0], words[2]
+    if kind == "bulk":
+        for k in range(min(words[3], 12)):
+            if form == "load":
+                shared[place + k] = outside[start + k]
+            else:
+                outside[start + k] = shared[place + k]
+    elif kind == "tensor":
+        stride = words[7] | words[8] << 32
+        for k in range(12):
+            x, y = (signed(words[3], 32) + k // 2 % 3, signed(words[4], 32) + k // 6)
+            inside = 0 <= x < words[5] and 0 <= y < words[6]
+            far = start + 2 * x + stride * y + k % 2
+            near = place + (k ^ 8)
+            if form == "load":
+                shared[near] = outside[far] if inside else 0
+            elif inside:
+                outside[far] = shared[near]
+    else:
+        operation, bits = form.split("_")
+        size = int(bits) // 8
+        for k in range(min(words[3], 3)):
+            value = read(shared, place + size * k, size)
+            old = read(outside, start + size * k, size)
+            result = reduced(operation, int(bits), old, value)
+            if isinstance(result, tuple):
+                result = encode(result[1])
+            write(outside, start + size * k, size, result)
+
+
+def encode(value):
+    number = float(value[2]) if value[0] == "number" else float("inf")
+    return struct.unpack("<Q", struct.pack("<d", -number if value[1] else number))[0]
+
+
+def matrix_half(name, addresses, lane, matrix, half):
+    """The address of a 16-bit item, by the tables of `ldmatrix` and `stmatrix` in the PTX ISA."""
+    row, column = lane // 4, 2 * (lane % 4) + half
+    if name.endswith("trans"):
+        row, column = column, row
+    return addresses[8 * matrix + row] + 2 * column
+
+
+def item(kind, words, index):
+    """Item `index` of a factor as a number."""
+    if kind == "f32":
+        return value_of("f32", words[index])
+    return value_of(kind, words[index // 2] >> 16 * (index % 2) & 0xFFFF)
+
+
+def value_of(kind, code):
+    return order(decode(kind, code))[1]
+
+
+def product_layout(shape, lane):
+    """The rows and columns of the items of A and B in a lane, by the PTX ISA."""
+    row, column = lane // 4, lane % 4
+    if shape == "k16":
+        a = [
+            (row + 8 * (k // 2 % 2), 2 * column + k % 2 + 8 * (k // 4))
+            for k in range(8)
+        ]
+        b = [(2 * column + k % 2 + 8 * (k // 2), row) for k in range(4)]
+    elif shape == "k8":
+        a = [(row + 8 * (k // 2), 2 * column + k % 2) for k in range(4)]
+        b = [(2 * column + k, row) for k in range(2)]
+    else:
+        a = [(row + 8 * (k % 2), column + 4 * (k // 2)) for k in range(4)]
+        b = [(column + 4 * k, row) for k in range(2)]
+    return a, b
+
+
+def check_product(name, lanes, results):
+    _, shape, kind, *half = name.split("_")
+    wrong = []
+    for warp in range(2):
+        left, right, start = {}, {}, {}
+        members = lanes[32 * warp : 32 * warp + 32]
+        for lane, words in enumerate(members):
+            a, b = product_layout(shape, lane)
+            left.update({place: item(kind, words[0:4], k) for k, place in enumerate(a)})
+            right.update(
+                {place: item(kind, words[4:6], k) for k, place in enumerate(b)}
+            )
+            for k in range(4):
+                place = (lane // 4 + 8 * (k // 2), 2 * (lane % 4) + k % 2)
+                start[place] = item("f16" if half else "f32", words[6:10], k)
+        depth = 16 if shape == "k16" else 8
+        for lane, words in enumerate(members):
+            found = results[32 * warp + lane]
+            size = 2 if half else 4
+            good = found[size:8] == [OLD] * (8 - size)
+            if not words[16]:
+                good = found == [OLD] * 8 + [1]
+            for k in range(4 if words[16] else 0):
+                row, column = lane // 4 + 8 * (k // 2), 2 * (lane % 4) + k % 2
+                total = start[row, column] + sum(
+                    left[row, d] * right[d, column] for d in range(depth)
+                )
+                good = good and item("f16" if half else "f32", found, k) == total
+            if not good:
+                wrong.append((32 * warp + lane, found))
+    return wrong
+
+
+def check_mbarrier(name, lanes, results, before, after):
+    """The word holds the parity of the phase and the arrivals so far."""
+    wrong = []
+    active = [lane for lane in range(LANES) if lanes[lane][16]]
+    first = lanes[active[0]]
+    expected = bytearray(before)
+    if name == "mbarrier_init":
+        for lane in active:
+            write(expected, lanes[lane][2], 4, 0)
+        wrong += [(k, r) for k, r in enumerate(results) if r != [OLD] * 8 + [1]]
+    elif name == "mbarrier_arrive":
+        limit = first[3]
+        old = read(before, first[2], 4)
+        turns = {(old + k) % (limit + 1) for k in range(len(active))}
+        write(expected, first[2], 4, (old + len(active)) % (limit + 1))
+        got = [results[lane][0] for lane in active]
+        if len(active) <= limit and (set(got) != turns or len(got) != len(turns)):
+            wrong.append((0, "turns", sorted(got)))
+        elif not set(got) <= turns:
+            wrong.append((0, "states", sorted(got)))
+        for lane in range(LANES):
+            own = results[lane]
+            if own[1:] != [OLD] * 7 + [1] or (lane not in active and own[0] != OLD):
+                wrong.append((lane, own))
+    else:
+        phase = read(before, first[2], 4) >= first[4]
+        for lane, own in enumerate(results):
+            holds = phase != bool(lanes[lane][5] & 1)
+            good = own[2:8] == [OLD] * 6
+            good = good and own[8] == (holds if lane in active else 1)
+            if not good:
+                wrong.append((lane, own))
+    if expected != after:
+        wrong.append((0, "memory"))
+    return wrong
+
+
+def check(name, block, lanes, results, before, after):
+    """`before` and `after` are the global bytes and the LDS bytes of a workgroup."""
+    outside, shared = bytearray(before[:SIZE]), bytearray(before[SIZE:])
+    if name.startswith("mma"):
+        wrong = check_product(name, lanes, results)
+    elif name.startswith("mbarrier"):
+        wrong = check_mbarrier(name, lanes, results, before[SIZE:], after[SIZE:])
+        shared = bytearray(after[SIZE:])
+    else:
+        wrong = []
+        expected = [[OLD] * 8 for _ in range(LANES)]
+        for lane, words in enumerate(lanes):
+            if name.startswith("tile"):
+                # Lane `lane` has the columns `8 * (lane // 32)` to `+ 7` of row `lane % 32`. Element (r, c) of a
+                # tile is in register `r % 4` of lane `c + 16 * (r // 4)`.
+                for k in range(8):
+                    row, column = lane % 32, 8 * (lane // 32) + k
+                    holder = (4 * (row // 16) + row % 4, column + 16 * (row % 16 // 4))
+                    if name == "tile_store":
+                        expected[holder[1]][holder[0]] = words[k]
+                    elif words[16]:
+                        expected[lane][k] = lanes[holder[1]][holder[0]]
+            elif not words[16]:
+                continue
+            elif name.startswith(("bulk", "tensor", "reduce")):
+                expected_transfer(name, words, outside, shared)
+            elif name.startswith(("ldmatrix", "stmatrix")):
+                warp = 32 * (lane // 32)
+                addresses = [lanes[warp + k][2] for k in range(32)]
+                for matrix in range(int(name.split("_")[1][1:])):
+                    places = [
+                        matrix_half(name, addresses, lane - warp, matrix, half)
+                        for half in (0, 1)
+                    ]
+                    if name.startswith("ld"):
+                        low, high = (read(shared, place, 2) for place in places)
+                        expected[lane][matrix] = low | high << 16
+                    else:
+                        for half, place in enumerate(places):
+                            value = words[3 + matrix] >> 16 * half & 0xFFFF
+                            write(shared, place, 2, value)
+            elif name == "extent":
+                expected[lane][:6] = [*GRID, *GROUP]
+        if name == "warp_sync":
+            for words in lanes:
+                if words[16]:
+                    write(outside, words[0], 4, words[3])
+                    write(shared, words[2], 4, words[4])
+            for lane, words in enumerate(lanes):
+                if words[16]:
+                    expected[lane][:2] = [
+                        read(outside, words[6], 4),
+                        read(shared, words[5], 4),
+                    ]
+        wrong = [
+            (lane, results[lane], expected[lane])
+            for lane in range(LANES)
+            if results[lane] != [*expected[lane], 1]
+        ]
+    memory = bytes(outside + shared)
+    if memory != after:
+        place = next(k for k in range(2 * SIZE) if memory[k] != after[k])
+        wrong.append(("memory", place, memory[place], after[place]))
+    return [(block, *mistake) for mistake in wrong]
+
+
+def small(kind, value):
+    if kind == "f32":
+        return struct.unpack("<I", struct.pack("<f", value))[0]
+    if kind == "f16":
+        return struct.unpack("<H", struct.pack("<e", value))[0]
+    return small("f32", value) >> 16
+
+
+def random_block(name, block, generator):
+    lanes = [[generator.getrandbits(32) for _ in range(WORDS)] for _ in range(LANES)]
+    memory = bytearray(generator.randbytes(2 * SIZE))
+    chance = (1.0, 0.7, 0.1)[block % 3]
+    for words in lanes:
+        words[16] = int(generator.random() < chance)
+    lanes[generator.randrange(LANES)][16] = 1
+    kind = name.split("_")[0]
+    if name.endswith("half"):  # PTX needs all lanes of a warp.
+        for words in lanes:
+            words[16] = 1
+    crowded = block % 2
+    slots = generator.sample(range(LANES), LANES)
+    for lane, words in enumerate(lanes):
+        slot = generator.randrange(4) if crowded else slots[lane]
+        if kind == "bulk":
+            words[0] = generator.randrange(SIZE - 12) if crowded else 64 * slot + generator.randrange(50)  # fmt: skip
+            words[2] = generator.randrange(SIZE - 12)
+            words[3] = generator.randrange(13)
+        elif kind == "tensor":
+            words[5], words[6] = generator.randrange(1, 9), generator.randrange(1, 5)
+            words[3] = generator.randrange(-4, 10) % 2**32
+            words[4] = generator.randrange(-3, 6) % 2**32
+            words[7], words[8] = 16 + 2 * generator.randrange(8), 0
+            words[0] = 2 * generator.randrange((SIZE - 160) // 2)
+            words[2] = 16 * generator.randrange(SIZE // 16)
+        elif kind == "reduce":
+            size = int(name.rpartition("_")[2]) // 8
+            words[0] = size * (generator.randrange(8) if crowded else 4 * slot)
+            words[2] = size * generator.randrange(SIZE // size - 3)
+            words[3] = generator.randrange(4)
+        elif kind in ("ldmatrix", "stmatrix"):
+            words[2] = 16 * (generator.randrange(8) if crowded else slot)
+        elif kind == "mma":
+            factor = name.split("_")[2]
+            for k in range(6):
+                if factor == "f32":
+                    words[k] = small("f32", generator.randrange(-60, 61))
+                else:
+                    low, high = (small(factor, generator.randrange(-9, 10)) for _ in range(2))  # fmt: skip
+                    words[k] = low | high << 16
+            for k in range(6, 10):
+                if name.endswith("half"):
+                    low, high = (small("f16", generator.randrange(-300, 301)) for _ in range(2))  # fmt: skip
+                    words[k] = low | high << 16
+                else:
+                    words[k] = small("f32", generator.randrange(-5000, 5001) / 4)
+        elif name == "warp_sync":
+            words[0], words[2] = 4 * slots[lane], 4 * slots[-lane]
+            words[6], words[5] = (4 * generator.randrange(LANES) for _ in range(2))
+        elif name == "mbarrier_init":
+            words[2], words[3] = 8 * slots[lane], 0
+    if kind == "mbarrier" and name != "mbarrier_init":
+        expected = generator.choice((1, 2, 5, 64, 100, 2**20 - 1))
+        place = 8 * generator.randrange(SIZE // 8)
+        word = generator.randrange(2 * expected)
+        write(memory, SIZE + place, 4, word)
+        for words in lanes:
+            words[2] = place
+            words[3] = 2 * expected - 1 if name.endswith("arrive") else 0
+            words[4] = expected
+    if name == "reduce_fadd_64":
+        for place in range(0, 2 * SIZE, 8):
+            value = generator.randrange(-(2**53), 2**53) * 2.0 ** generator.randrange(-60, -40)  # fmt: skip
+            memory[place : place + 8] = struct.pack("<d", value)
+    return lanes, memory
+
+
+def run(name, generator, execute):
+    """`execute` takes the operands and the memory as bytes and returns the results and the memory."""
+    blocks = [random_block(name, block, generator) for block in range(BLOCKS)]
+    words = [word for lanes, _ in blocks for lane in lanes for word in lane]
+    data = execute(
+        struct.pack(f"<{len(words)}I", *words) + b"".join(memory for _, memory in blocks)
+    )  # fmt: skip
+    taken = 4 * BLOCKS * LANES * RESULTS
+    results = [list(row) for row in struct.iter_unpack(f"<{RESULTS}I", data[:taken])]
+    wrong, compared = [], 0
+    for block, (lanes, memory) in enumerate(blocks):
+        after = data[taken + 2 * SIZE * block : taken + 2 * SIZE * (block + 1)]
+        mine = results[LANES * block : LANES * (block + 1)]
+        compared += sum(words[16] for words in lanes)
+        wrong += check(name, block, lanes, mine, bytes(memory), after)
+    return {"compared": compared, "errors": len(wrong), "first": wrong[:3]}

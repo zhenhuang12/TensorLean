@@ -8,10 +8,11 @@ The value of one element is `WideAtomValueExpected`.
 
 namespace AMDGPU.Lowering.Rows
 
-/-- A reduction of 64-bit elements into global memory, by an atomic operation for each. -/
+/-- A reduction of 64-bit elements into global memory, by an atomic operation for each. With an even `v` the address and the
+element are in register pairs that the instructions can name. -/
 def Transfer.wideReduceCode (c : Transfer) (op : WideAtomicOp) : List Instr :=
   [.smov64 c.entry (.reg execReg)] ++ (c.items.flatMap (fun item => c.addresses item.1 item.2 ++
-    ([.load 2 (c.v + 5) c.innerAddress, waitAll] ++ [.wideAtomic op none c.outerAddress (c.v + 5) (c.v + 5), waitAll])) ++
+    ([.load 2 (c.v + 6) c.innerAddress, waitAll] ++ [.wideAtomic op none c.outerAddress (c.v + 6) (c.v + 6), waitAll])) ++
     [.smov64 execReg (.reg c.entry)])
 
 /-- The whole reduction. `value` is the element that was loaded for a piece. An element of global memory is changed by

@@ -36,7 +36,7 @@ theorem Transfer.wide_step {c : Transfer} {r : Regs} (apart : c.Apart) (op : Wid
     let writes := r.exec[lane] = true ∧ p.inside r lane = true
     (writes → ∀ k < 8, own .global (c.outer r lane p + k)) →
     Performs program g i own (c.addresses lane p ++
-      ([.load 2 (c.v + 5) c.innerAddress, waitAll] ++ [.wideAtomic op none c.outerAddress (c.v + 5) (c.v + 5), waitAll])) m fun m' =>
+      ([.load 2 (c.v + 6) c.innerAddress, waitAll] ++ [.wideAtomic op none c.outerAddress (c.v + 6) (c.v + 6), waitAll])) m fun m' =>
       c.Kept r (m'.wave g i).regs ∧
       (writes → ∃ word : BitVec 64, (∀ k < 8, Seen program g m m' .lds (c.inner r lane p + k) (word.extractLsb' (8 * k) 8)) ∧
         m'.global.read64 (c.outer r lane p) = op.eval (m.global.read64 (c.outer r lane p)) word 0) ∧
@@ -50,13 +50,13 @@ theorem Transfer.wide_step {c : Transfer} {r : Regs} (apart : c.Apart) (op : Wid
   obtain ⟨to', found', queued', spaced', placed'⟩ := c.outer_place q
   obtain ⟨from', found, queued, spaced, placed⟩ := c.inner_place q
   obtain ⟨loads, effect, lands⟩ := load_words_expected (Group := Group) (waves := waves) q c.innerAddress from' .lgkm 2
-    (c.v + 5) 0 found queued
+    (c.v + 6) 0 found queued
   refine (Performs.memory (queue := .lgkm) (op := loads) (fun _ => by rw [after₁.regs]; exact effect)
     (Instr.load_calm effect)).append
     fun m₂ reach₂ loaded => ?_
   obtain ⟨at₁, rest₁, result₁, done₁⟩ := loaded
   obtain ⟨visible, keeps₂⟩ := load_visible (lands at₁ g i rest₁) done₁.allowed
-  replace keeps₂ : Keeps rest₁.regs ((at₁.complete g i loads rest₁ result₁).wave g i).regs [c.v + 5, c.v + 6] [] := keeps₂
+  replace keeps₂ : Keeps rest₁.regs ((at₁.complete g i loads rest₁ result₁).wave g i).regs [c.v + 6, c.v + 7] [] := keeps₂
   rw [done₁.regs, after₁.regs, ← done₁.kept] at keeps₂
   rw [← done₁.kept] at visible
   have kept₂ := ready.kept.step free keeps₂ (by simp) (by simp)
@@ -64,7 +64,7 @@ theorem Transfer.wide_step {c : Transfer} {r : Regs} (apart : c.Apart) (op : Wid
     have : index = c.v ∨ index = c.v + 1 := by simpa [Transfer.outerAddress, Instr.addressRegs] using member
     rcases this with rfl | rfl <;> simp)) (fun index _ => keeps₂.2 index List.not_mem_nil) fun _ => keeps₂.sameExec (by simp)
   obtain ⟨atoms, effect', lands'⟩ := wide_atom_row_expected (Group := Group) (waves := waves) (m₂.wave g i).regs
-    c.outerAddress to' .vm op none (c.v + 5) (c.v + 5) 0 located queued'
+    c.outerAddress to' .vm op none (c.v + 6) (c.v + 6) 0 located queued'
   have calm : atoms.spills = [] := by
     rw [wideAtomic_effect located queued'] at effect'
     cases effect'
@@ -101,16 +101,16 @@ theorem Transfer.wide_step {c : Transfer} {r : Regs} (apart : c.Apart) (op : Wid
       | first :: second :: rest, _, unique, cases_ =>
         have equal := (cases_ first (by simp)).1.trans (cases_ second (by simp)).1.symm
         exact absurd equal (List.nodup_cons.mp unique |>.1 <| by simp [·])
-    let word := (m₂.wave g i).regs.pairAt (c.v + 5) lane
+    let word := (m₂.wave g i).regs.pairAt (c.v + 6) lane
     refine ⟨word, fun k small => ?_, ?_⟩
     · have seen : ∀ part < 2, ∀ k < 4, Seen program g m m₄ .lds (c.inner r lane p + 4 * part + k)
-          (wordByte ((m₂.wave g i).regs.vgpr (c.v + 5 + part))[lane] k) := fun part inside k small => by
+          (wordByte ((m₂.wave g i).regs.vgpr (c.v + 6 + part))[lane] k) := fun part inside k small => by
         have value := visible part inside lane here (by rw [placed]; rfl) k small
         rw [placed, Option.getD_some, spaced, ready.inner on.1] at value
         exact ⟨at₁, after₁.reached.trans done₁.before,
           ((Machine.Reachable.start.step done₁.lands).trans done₁.after).trans reach₄, value⟩
-      change Seen program g m m₄ .lds _ ((((m₂.wave g i).regs.vgpr (c.v + 5 + 1))[lane] ++
-        ((m₂.wave g i).regs.vgpr (c.v + 5))[lane] : BitVec 64).extractLsb' (8 * k) 8)
+      change Seen program g m m₄ .lds _ ((((m₂.wave g i).regs.vgpr (c.v + 6 + 1))[lane] ++
+        ((m₂.wave g i).regs.vgpr (c.v + 6))[lane] : BitVec 64).extractLsb' (8 * k) 8)
       rw [pair_byte _ _ _ small]
       split_ifs with below
       · exact seen 0 (by omega) k below
@@ -134,7 +134,7 @@ theorem Transfer.wide_step {c : Transfer} {r : Regs} (apart : c.Apart) (op : Wid
     · subst equal
       rw [memory]
       have still : ∀ (order : List (Fin 64)) (before : Memory), (∀ other ∈ order, other = lane ∧ writes) →
-          order.foldl (wideAtomTurn (m₂.wave g i).regs op (to'.address 0) (c.v + 5) (c.v + 5)) before byte = before byte := by
+          order.foldl (wideAtomTurn (m₂.wave g i).regs op (to'.address 0) (c.v + 6) (c.v + 6)) before byte = before byte := by
         intro order
         induction order with
         | nil => exact fun _ _ => rfl

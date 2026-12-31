@@ -15,6 +15,7 @@ their wait states and loops. The expected results come from the PTX rules, writt
   the wait without `lgkmcnt`, which may let old bytes through. Its count is recorded and not required.
 * `poll`: rounds of a barrier between workgroups, with a counter that passes 2 ^ 32.
 * `value_*`: rows on registers only, in `isa_row_values.py`.
+* `wave_*`: rows of a whole wave with memory, in `isa_row_memory.py`.
 """
 
 import argparse
@@ -27,6 +28,7 @@ import tempfile
 from datetime import datetime, timezone
 from pathlib import Path
 
+import isa_row_memory as memory
 import isa_row_values as values
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -201,9 +203,10 @@ def program(rows):
         name
         for name in rows
         if name not in ("group_wait", "arrive", "poll", "guarded_trap")
-        and not name.startswith(values.PREFIX)
+        and not name.startswith((values.PREFIX, memory.PREFIX))
     ]
     on_registers = [name for name in rows if name.startswith(values.PREFIX)]
+    on_waves = [name for name in rows if name.startswith(memory.PREFIX)]
     register_launches = "\n".join(
         f'    if (name == "{name}") {name}<<<{BLOCKS}, 64>>>(in, out);'
         for name in on_registers
@@ -275,7 +278,7 @@ def program(rows):
     std::fclose(file);
     return 0;
   }}
-  std::vector<uint8_t> host(inputs + dumped), results(outputs + dumped);
+{memory.host(on_waves)}  std::vector<uint8_t> host(inputs + dumped), results(outputs + dumped);
   FILE* file = std::fopen(arguments[2], "rb");
   if (!file || std::fread(host.data(), 1, host.size(), file) != host.size()) return 1;
   std::fclose(file);
@@ -294,6 +297,7 @@ def program(rows):
         HEADER
         + "".join(kernel(name, rows[name]) for name in names)
         + "".join(values.kernel(name, rows[name], lines) for name in on_registers)
+        + "".join(memory.kernel(name, rows[name], lines) for name in on_waves)
         + wave_kernels(rows)
         + host
     )
@@ -477,8 +481,9 @@ def check_memory(name, block, lanes, dump, source):
 def print_rows(target):
     subprocess.run(
         ["lake", "build", *(f"AMDGPU.Lowering.Instr.{name}Spec" for name in
-                            ("AsyncCopy", "Bulk", "ByteFloat", "CopyGroups", "DivideFloat", "DoubleOrder", "Encodable",
-                             "GuardLoop", "HalfOrder", "MagnitudeRows", "Poll", "QuadBits", "QuadHigh", "Sites"))],
+                            ("ArriveRow", "AsyncCopy", "Bulk", "ByteFloat", "ConvertOnce", "CopyGroups", "DivideDouble", "DivideFloat", "DoubleOrder",
+                             "Encodable", "GuardLoop", "HalfOrder", "LaunchRows", "MagnitudeRows", "MatrixRows", "Max3Rows", "OcpBytes", "PairRows", "Poll",
+                             "QuadBits", "QuadHigh", "Sites", "WarpProductHalf", "WideReduce"))],
         cwd=ROOT / "lean", stdout=subprocess.DEVNULL, check=True,
     )  # fmt: skip
     output = subprocess.run(
@@ -490,16 +495,16 @@ def print_rows(target):
 
 def run_case(binary, name, target, directory):
     generator = random.Random(f"{name} 1")
+
+    def execute(operands):
+        (directory / "in").write_bytes(operands)
+        subprocess.run([binary, name, directory / "in", directory / "out"], check=True)
+        return (directory / "out").read_bytes()
+
+    if name.startswith(memory.PREFIX):
+        return memory.run(name.removeprefix(memory.PREFIX), generator, execute)
     if name.startswith(values.PREFIX):
         row = name.removeprefix(values.PREFIX)
-
-        def execute(operands):
-            (directory / "in").write_bytes(operands)
-            subprocess.run(
-                [binary, name, directory / "in", directory / "out"], check=True
-            )
-            return (directory / "out").read_bytes()
-
         lanes = [values.random_lane(row, generator) for _ in range(BLOCKS * LANES)]
         return values.run(lanes, row, target, execute)
     waves = random_waves(name, generator)

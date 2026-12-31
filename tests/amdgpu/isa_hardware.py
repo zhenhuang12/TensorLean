@@ -1578,7 +1578,19 @@ def wide_atomic_cases():
                "v_mov_b32 v54, v42; v_mov_b32 v55, v43; v_mov_b32 v56, v40; v_and_b32 v57, 1, v44; v_xor_b32 v57, v41, v57; "
                f"global_atomic_cmpswap_x2 v[48:49], v53, v[54:57], s[44:45] sc0 sc1{WAIT}; "
                f"global_load_dwordx2 v[50:51], v53, s[44:45]{WAIT}", outputs=4)  # fmt: skip
-    for operation in ("swap", "sub", "smin", "umin", "smax", "umax", "and", "or", "xor", "inc", "dec"):
+    for operation in (
+        "swap",
+        "sub",
+        "smin",
+        "umin",
+        "smax",
+        "umax",
+        "and",
+        "or",
+        "xor",
+        "inc",
+        "dec",
+    ):
         yield Case(f"global_atomic_{operation}_x2", f"{LANE}v_lshlrev_b32 v53, 1, v53; global_store_dwordx2 v53, v[40:41], s[44:45]{WAIT}; "
                    f"global_atomic_{operation}_x2 v[48:49], v53, v[42:43], s[44:45] sc0{WAIT}; "
                    f"global_load_dwordx2 v[50:51], v53, s[44:45]{WAIT}", outputs=4)  # fmt: skip
@@ -2016,10 +2028,15 @@ def captured_cases():
     # Loads whose destinations earlier loads have yet to write. The later values must remain.
     overwrite = ["scratch_load_dwordx4 v[48:51], off, off offset:112", "scratch_load_dwordx2 v[50:51], off, off offset:8",
                  "scratch_load_dword v50, off, off offset:64"]  # fmt: skip
-    yield Case("scratch_overwrite", f"{stores}{WAIT}; {'; '.join(overwrite)}{WAIT}", outputs=4)
+    yield Case(
+        "scratch_overwrite", f"{stores}{WAIT}; {'; '.join(overwrite)}{WAIT}", outputs=4
+    )
     yield Case("scratch_overwrite_lanes", f"{stores}{WAIT}; {overwrite[0]}; s_mov_b64 exec, 0x33333333; {overwrite[1]}; "
                f"s_mov_b64 exec, 0x55555555; {overwrite[2]}; s_mov_b64 exec, -1{WAIT}", outputs=4)  # fmt: skip
-    repeated = "; ".join(f"scratch_load_dwordx4 v[48:51], off, off offset:{4 * k}" for k in range(28, -1, -1))
+    repeated = "; ".join(
+        f"scratch_load_dwordx4 v[48:51], off, off offset:{4 * k}"
+        for k in range(28, -1, -1)
+    )
     yield Case("scratch_overwrite_run", f"{stores}; {repeated}; scratch_load_dwordx4 v[48:51], off, off offset:20{WAIT}",
                outputs=4)  # fmt: skip
 
