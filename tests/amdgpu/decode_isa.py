@@ -4,7 +4,7 @@
 The expected instruction is built from the disassembly text alone. The Lean decoder only sees the
 code words, so an error in one of them shows as a difference. A `disassembly.txt` beside the code
 object, as in the captures, is used if there is one, because the installed LLVM may not know the
-target. Its code words must match .text. `--inventory` lists the opcodes and modifiers instead.
+target. Its code words must match .text. Wait states are checked as well. `--inventory` lists the opcodes and modifiers instead.
 """
 
 import argparse
@@ -512,6 +512,7 @@ def compare(code_object):
     status, lines = decode(target, words)
     if status:
         raise ValueError(lines[0])
+    *lines, waits = lines
     if len(lines) != len(rows):
         raise ValueError(f"{len(lines)} decoded instructions, {len(rows)} disassembled")
     failures = 0
@@ -520,8 +521,8 @@ def compare(code_object):
         if normal(line) != normal(wanted):
             failures += 1
             print(f"{code_object}: {text}\n  Lean     {line}\n  expected {wanted}")
-    print(f"{target} {code_object}: {len(rows)} instructions, {failures} differences")
-    return failures
+    print(f"{target} {code_object}: {len(rows)} instructions, {failures} differences, {waits}")
+    return failures + (waits != "missing wait states: []")
 
 
 def normal(text):

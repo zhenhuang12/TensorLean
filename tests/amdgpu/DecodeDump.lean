@@ -1,6 +1,8 @@
 import AMDGPU.Frontend.Decode
+import AMDGPU.Semantics.WaitStates
 
-/-! Print the decoded instructions of a file of hexadecimal code words, one per line.
+/-! Print the decoded instructions of a file of hexadecimal code words, one per line, then the
+offsets that lack a required wait state.
 Usage: `lean --run DecodeDump.lean <gfx950|gfx942> <words>`. -/
 
 open AMDGPU
@@ -26,5 +28,7 @@ def main : List String → IO UInt32
         if let some (instr, size) := entry then
           IO.println s!"{offset} {size} {(repr instr).pretty (width := 100000)}"
         offset := offset + 1
+      let missing := Instr.unspaced target (Decode.program entries) entries.length
+      IO.println s!"missing wait states: {missing}"
       return 0
   | _ => throw (.userError "expected a target and a file of words")
