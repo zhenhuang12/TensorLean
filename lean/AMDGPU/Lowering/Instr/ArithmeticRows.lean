@@ -332,7 +332,9 @@ theorem bitwise_row (op : VOp2) (natOp : Nat → Nat → Nat) (bitOp : Bool → 
         | _ => none := by
   obtain ⟨signed, width⟩ := type
   cases width
-  · refine implements_word (by cases op <;> cases signed <;> decide) rfl (by cases op <;> cases signed <;> decide) rfl fun sources count => ?_
+  · refine implements_word
+      (by cases op <;> (try cases ‹Target›) <;> cases signed <;> decide) rfl
+      (by cases op <;> (try cases ‹Target›) <;> cases signed <;> decide) rfl fun sources count => ?_
     match sources, count with
     | [a, b], _ =>
       have result := value_bound .w16 [op.eval a b]
@@ -343,7 +345,9 @@ theorem bitwise_row (op : VOp2) (natOp : Nat → Nat → Nat) (bitOp : Bool → 
       rw [wrap_half, wrap_half,
         half_bits natOp bitOp idle spec, ← onWords]
       exact bitwise_wrap .w16 _ result
-  · refine implements_word (by cases op <;> cases signed <;> decide) rfl (by cases op <;> cases signed <;> decide) rfl fun sources count => ?_
+  · refine implements_word
+      (by cases op <;> (try cases ‹Target›) <;> cases signed <;> decide) rfl
+      (by cases op <;> (try cases ‹Target›) <;> cases signed <;> decide) rfl fun sources count => ?_
     match sources, count with
     | [a, b], _ =>
       apply word_congr
@@ -351,7 +355,9 @@ theorem bitwise_row (op : VOp2) (natOp : Nat → Nat → Nat) (bitOp : Bool → 
         (Width.wrap .w32 (IntType.read ⟨signed, .w32⟩ b.toNat)) : Nat) = (op.eval a b).toNat
       rw [wrap_word, wrap_word, ← onWords]
       exact bitwise_wrap .w32 _ (op.eval a b).isLt
-  · refine implements_word (by cases op <;> cases signed <;> decide) rfl (by cases op <;> cases signed <;> decide) rfl fun sources count => ?_
+  · refine implements_word
+      (by cases op <;> (try cases ‹Target›) <;> cases signed <;> decide) rfl
+      (by cases op <;> (try cases ‹Target›) <;> cases signed <;> decide) rfl fun sources count => ?_
     match sources, count with
     | [aLow, aHigh, bLow, bHigh], _ =>
       have result := value_bound .w64 [op.eval aLow bLow, op.eval aHigh bHigh]
