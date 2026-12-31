@@ -26,7 +26,11 @@ from capture import inspect_kernel, official_interface, save_kernel, sha256
 LINT = Path(__file__).resolve().parents[2] / "scripts/lint"
 SEED = 913
 # Values that are recorded without a reference.
-OBSERVED_ONLY = {"LSE without a visible key", "Y outside the groups"}
+OBSERVED_ONLY = {
+    "LSE without a visible key",
+    "Y outside the groups",
+    "CK validation",
+}
 FORWARD = ["attn_fwd"]
 DECODE = ["_fwd_kernel_splitK", "_splitK_reduce"]
 BACKWARD = ["attn_fwd", "_bwd_preprocess", "bwd_kernel_fused_noncausal"]
@@ -366,11 +370,14 @@ def bf16_gemm(api):
 
 
 def bf16_gemm_accumulate(api):
-    """Y += X W^T into an fp32 Y. Only the gfx950 revision has accumulate."""
+    """Y += X W^T into an fp32 Y. The pinned gfx942 revision lacks accumulate.
+
+    The default tuning needs too much LDS on gfx942 when N is no multiple of 16.
+    """
     import torch
 
-    x, w = random_bf16(200, 520), random_bf16(300, 520)
-    y = torch.randn(200, 300, device="cuda") * 32
+    x, w = random_bf16(200, 520), random_bf16(304, 520)
+    y = torch.randn(200, 304, device="cuda") * 32
     expected = y.double() + x.double() @ w.double().T
     out = aiter("gemm.basic.gemm_a16w16_atomic").gemm_a16w16_atomic(
         x, w, y=y, accumulate=True
@@ -749,7 +756,7 @@ CASES = {
         bf16_gemm_accumulate,
         {},
         ["_gemm_a16_w16_atomic_kernel"],
-        ("gfx950",),
+        BOTH,
         "gemm_a16w16_atomic",
     ),
     "gmm-bf16": (bf16_grouped_gemm, {}, ["gmm_kernel"], BOTH, "gmm"),

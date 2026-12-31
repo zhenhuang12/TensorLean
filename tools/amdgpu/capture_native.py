@@ -5,8 +5,12 @@ Composable Kernel (CK) backend of FlashAttention. Each case runs in its own
 process, so that the HIP runtime writes its code objects and its launch log to a
 fresh directory. The kernels and their hosts stay unmodified.
 
-The cases that enter through flash_attn need the CK build of the pinned FlashAttention in the environment.
-They run only when named with --case.
+Some cases run only when named with --case:
+- Those that enter through flash_attn need the CK build of the pinned
+  FlashAttention in the environment.
+- Those in REVISIONS need an AITER checkout at that newer revision.
+- Those that enter through CK's own example need its path in CK_EXAMPLE, and the
+  clean CK checkout it was built from in CK_SOURCE.
 
     capture_native.py --target gfx950 --output DIR [--case NAME ...]
     capture_native.py --check DIR
@@ -46,6 +50,9 @@ BACKWARD = [
 
 
 FLASH_ATTENTION = "928cdea0aaa96ea99a366109cc64d4207a69b84d"
+CK_REVISION = "6ea412f8eb7ee27cc0c976d6952a6d4d3e725901"
+CK_EXAMPLE = "tile_example_fmha_fwd"
+AITER_WITH_ACCUMULATION = "bd6c17ec21c6e2dfab4ada883bea90c5a0d9c9df"
 
 
 # Cases. Each function returns {output: (observed, expected, relative bound)}.
@@ -199,8 +206,94 @@ def masked_grouped_gemm(fp8=False):
     }
 
 
+def native_split_kv(num_splits):
+    """The hand-written D64 split-KV forward. The caller chooses the split count."""
+    import torch
+
+    rows, columns = 100, 16384
+    q = random_bf16(2, rows, 2, 64)
+    k, v = [random_bf16(2, columns, 2, 64) for _ in range(2)]
+    out, lse, *_ = importlib.import_module("aiter.ops.mha").flash_attn_func(
+        q, k, v, num_splits=num_splits, return_lse=True
+    )
+    mask = capture_paths.attention_mask(rows, columns)
+    expected = [
+        capture_paths.attention_reference(q[b], k[b], v[b], mask, 64**-0.5)
+        for b in range(2)
+    ]
+    return capture_paths.forward_results(
+        out, lse, [torch.stack(p) for p in zip(*expected)]
+    )
+
+
+def ck_paged_varlen(lengths_q, lengths_k):
+    """Paged varlen forward of AITER. It derives the split count from the shapes."""
+    import torch
+
+    heads, dim, page = 1, 128, 128
+    pages = [(n + page - 1) // page for n in lengths_k]
+    q = random_bf16(sum(lengths_q), heads, dim)
+    k, v = [random_bf16(sum(pages), page, heads, dim) for _ in range(2)]
+    # Physical pages in shuffled order, so the table has to be read.
+    order = torch.randperm(sum(pages)).to(torch.int32)
+    table = torch.zeros(len(pages), max(pages), dtype=torch.int32)
+    for row, part in zip(table, order.split(pages)):
+        row[: len(part)] = part
+    offsets, ranges = capture_paths.split_sequences(lengths_q, lengths_k)
+    out, lse, *_ = importlib.import_module("aiter.ops.mha").mha_varlen_fwd(
+        *(q, k, v, *offsets, max(lengths_q), max(lengths_k), min(lengths_q)),
+        *(0.0, dim**-0.5, 0.0, False, False, -1, -1, 0, True, False),
+        block_table=table.cuda(),
+    )
+    expected = []
+    for part, length, (rows, _) in zip(order.split(pages), lengths_k, ranges):
+        keys, values = [
+            x[part.long().cuda()].flatten(0, 1)[:length].contiguous() for x in (k, v)
+        ]
+        mask = capture_paths.attention_mask(rows.stop - rows.start, length)
+        expected.append(
+            capture_paths.attention_reference(q[rows], keys, values, mask, dim**-0.5)
+        )
+    return capture_paths.forward_results(
+        out, lse, capture_paths.stack_reference(expected)
+    )
+
+
+def accumulated_fp8_gemm(groups):
+    """D[g] += A[g]^T B[g] with one E8M0 scale per 128 elements along K."""
+    import torch
+
+    rows, columns, dim = 200, 300, 1024
+    codes, scales, reals = [], [], []
+    for width in (rows, columns):
+        x = (8 * torch.randn(groups * dim, width, device="cuda")).to(
+            torch.float8_e4m3fn
+        )
+        exponents = torch.randint(110, 122, (groups * dim // 128, width)).cuda()
+        real = x.double() * torch.exp2(exponents.double() - 127).repeat_interleave(
+            128, 0
+        )
+        codes.append(x)
+        scales.append(exponents.to(torch.uint8))
+        reals.append(real.view(groups, dim, width))
+    d = 32 * torch.randn(groups, rows, columns, device="cuda")
+    expected = d.double() + reals[0].transpose(1, 2) @ reals[1]
+    layout = torch.full((groups,), dim, dtype=torch.int32, device="cuda")
+    module = importlib.import_module("aiter.ops.opus.gemm_op_a8w8_blockscale_grouped")
+    module.k_grouped_fp8_blockscale_gemm_tn_contiguous(
+        *(codes[0], scales[0], codes[1], scales[1], d, layout),
+        c=d,
+        backend=module.PATH_OPUS,
+    )
+    return {"D": (d, expected, 1e-5)}
+
+
 CK_DECODE = ["ck_tile::FmhaFwdSplitKVKernel<", "ck_tile::FmhaFwdSplitKVCombineKernel<"]
 CK_ENTRY = "flash_attn.flash_attn_with_kvcache"
+ACCUMULATED_FP8 = [
+    "opus_gemm_gfx950_mxfp8_k_grouped_",
+    "opus_gemm_gfx950_mxfp8_k_grouped_",
+]
 # name: (function, options, part of each expected kernel name, entry point)
 CASES = {
     "asm-bwd": (
@@ -242,13 +335,13 @@ CASES = {
     "ck-deepgemm-bf16": (
         masked_grouped_gemm,
         {},
-        ["ck_tile::GroupedFlatmmKernel<"],
+        ["GroupedFlatmmKernel"],
         "aiter.ops.deepgemm.deepgemm",
     ),
     "ck-deepgemm-fp8": (
         masked_grouped_gemm,
         {"fp8": True},
-        ["ck_tile::GroupedFlatmmKernel<"],
+        ["GroupedFlatmmKernel"],
         "aiter.ops.deepgemm.deepgemm",
     ),
     "ck-varlen-bwd-deterministic": (
@@ -256,6 +349,7 @@ CASES = {
         {},
         [
             "ck_tile::FmhaFwdKernel<",
+            "ck_tile::FmhaBwdPrepareWorkspaceKernel<",
             "ck_tile::FmhaBwdOGradDotOKernel<",
             "::DqAccPrezeroKernel",
             "ck_tile::FmhaBwdDQDKDVKernel<",
@@ -287,15 +381,89 @@ CASES = {
         ["ck_tile::FmhaFwdAppendKVKernel<", *CK_DECODE],
         CK_ENTRY,
     ),
+    "ck-paged-varlen-many-splits": (
+        ck_paged_varlen,
+        {"lengths_q": [40], "lengths_k": [16300]},
+        CK_DECODE,
+        "aiter.ops.mha.mha_varlen_fwd",
+    ),
+    "ck-paged-varlen": (
+        ck_paged_varlen,
+        {"lengths_q": [40, 130, 1], "lengths_k": [5000, 16384, 77]},
+        CK_DECODE,
+        "aiter.ops.mha.mha_varlen_fwd",
+    ),
+    "opus-gemm-fp8-accumulate": (
+        accumulated_fp8_gemm,
+        {"groups": 1},
+        ACCUMULATED_FP8,
+        "aiter.ops.opus.k_grouped_fp8_blockscale_gemm_tn_contiguous",
+    ),
+    "opus-bmm-fp8-accumulate": (
+        accumulated_fp8_gemm,
+        {"groups": 4},
+        ACCUMULATED_FP8,
+        "aiter.ops.opus.k_grouped_fp8_blockscale_gemm_tn_contiguous",
+    ),
+    **{
+        f"native-splitkv-{n}": (
+            native_split_kv,
+            {"num_splits": n},
+            ["fmha_fwd_d64_bf16_msk0_split(", "fmha_fwd_d64_bf16_combine("],
+            "aiter.ops.mha.flash_attn_func",
+        )
+        for n in (16, 128, 256)
+    },
+    # The CK example validates its result against its own CPU reference.
+    **{
+        f"ck-example-splitkv-{n}": (
+            None,
+            {"num_splits": n, "s": 200, "s_k": 16384},
+            CK_DECODE,
+            CK_EXAMPLE,
+        )
+        for n in (16, 32, 64, 128)
+    },
 }
+
+# Cases that exist on one target only, and cases that need a newer AITER.
+SINGLE_TARGET = {
+    "native-splitkv-16": "gfx942",
+    "native-splitkv-128": "gfx942",
+    "native-splitkv-256": "gfx942",
+    "opus-gemm-fp8-accumulate": "gfx950",
+    "opus-bmm-fp8-accumulate": "gfx950",
+}
+REVISIONS = {
+    "ck-paged-varlen-many-splits": AITER_WITH_ACCUMULATION,
+    "ck-paged-varlen": AITER_WITH_ACCUMULATION,
+    "opus-gemm-fp8-accumulate": AITER_WITH_ACCUMULATION,
+    "opus-bmm-fp8-accumulate": AITER_WITH_ACCUMULATION,
+}
+
+
+def default_cases(target):
+    """The cases that the pinned AITER of the target runs without further setup."""
+    return [
+        name
+        for name, (*_, entry) in CASES.items()
+        if entry.startswith("aiter.")
+        and name not in REVISIONS
+        and SINGLE_TARGET.get(name, target) == target
+    ]
 
 
 # Launch log of the HIP runtime.
 
 
 def is_official(name):
-    # CK kernel names start with a templated return type.
-    return "aiter::" in name or "ck_tile::" in name
+    # CK kernel names start with a templated return type. The demangler of the
+    # runtime leaves names with an FP8 template argument mangled.
+    return (
+        "aiter::" in name
+        or "ck_tile::" in name
+        or name.startswith(("_ZN7ck_tile", "opus_gemm_", "fmha_fwd_d64_bf16_"))
+    )
 
 
 def dispatch_matches(names, expected):
@@ -374,7 +542,8 @@ def object_symbols(path):
     """{demangled name: symbol} of the kernels in one code object.
 
     The demanglers of LLVM and binutils place parentheses differently, and the
-    HIP runtime agrees with one or the other. Both spellings are listed.
+    HIP runtime agrees with one or the other. Both spellings are listed, and the
+    symbol itself for names the runtime cannot demangle.
     """
     table = llvm("llvm-readelf", "--dyn-symbols", "-W", path)
     symbols = re.findall(r"\s(\S+)\.kd$", table, re.MULTILINE)
@@ -386,23 +555,52 @@ def object_symbols(path):
                 [binutils], input=text, capture_output=True, check=True, text=True
             ).stdout
         )
-    return {
+    return {symbol: symbol for symbol in symbols} | {
         name: symbol
         for names in spellings
         for name, symbol in zip(names.splitlines(), symbols, strict=True)
     }
 
 
+def without_addresses(text):
+    """Clear the distance in s_getpc_b64 followed by s_add_u32 with a literal.
+
+    It is the only part of the code that depends on the position in the object.
+    """
+    words = [int.from_bytes(text[i : i + 4], "little") for i in range(0, len(text), 4)]
+    for i in range(len(words) - 2):
+        reads_pc = words[i] & 0xFF80FFFF == 0xBE801C00
+        if reads_pc and words[i + 1] & 0xFF80FF00 == 0x8000FF00:
+            words[i + 2] = 0
+    return words
+
+
+def kernel_payload(path, symbol):
+    """Code and descriptor of a kernel, independent of their addresses."""
+    (_, text), (_, descriptor) = kernel_symbols(path.read_bytes(), symbol, unsized=True)
+    return without_addresses(text), descriptor[:16] + descriptor[24:]
+
+
 def find_objects(names, dump):
-    """The dumped code object that holds each launched kernel."""
+    """{name: (code object, symbol, other code objects with the same kernel)}.
+
+    A kernel template used in two source files is compiled into two code objects.
+    The log does not tell which one runs, so both must hold the same kernel.
+    """
     found = {}
     for path in sorted(dump.glob("_code_object*.o")):
         for name, symbol in object_symbols(path).items():
             if name not in names:
                 continue
-            if name in found and sha256(found[name][0]) != sha256(path):
-                raise ValueError(f"two code objects hold {name}")
-            found[name] = (path, symbol)
+            if name not in found:
+                found[name] = (path, symbol, [])
+                continue
+            first, _, others = found[name]
+            if sha256(first) == sha256(path):
+                continue
+            if kernel_payload(first, symbol) != kernel_payload(path, symbol):
+                raise ValueError(f"two code objects hold different code for {name}")
+            others.append(sha256(path))
     if missing := set(names) - set(found):
         raise ValueError(f"no code object for {sorted(missing)}")
     return found
@@ -507,7 +705,10 @@ def checkout_record(package, ck_path, revision):
     return {
         "composable_kernel_revision": git(ck, "rev-parse", "HEAD"),
         "composable_kernel_changes": git(ck, "status", "--porcelain", "-uno"),
-        "assembly_objects": str(root / "hsa"),
+        "object_folders": [
+            str(root / "hsa"),
+            str(root / "csrc/opus_gemm/gen_co"),
+        ],
     }
 
 
@@ -535,6 +736,8 @@ def run_case(name, target, result_path):
 
     function, options, _, entry = CASES[name]
     _, environment = capture_paths.environment_record(target)
+    if environment["revision"] != REVISIONS.get(name, environment["revision"]):
+        raise ValueError(f"{name} needs AITER {REVISIONS[name]}")
     environment.pop("triton")
     if entry.startswith("flash_attn."):
         for field in ("source_sha256", "source_trees"):
@@ -591,6 +794,68 @@ def run_case(name, target, result_path):
     result_path.write_text(json.dumps(manifest))
 
 
+def example_command(binary, options):
+    """The CK example in batch mode, with validation and a single launch."""
+    arguments = {
+        "v": 1,
+        "prec": "bf16",
+        "mode": 0,
+        "b": 2,
+        "h": 2,
+        "d": 128,
+        "lse": 1,
+        "init": "uf",
+        "seed": SEED,
+        "kname": 1,
+        "warmup": 0,
+        "repeat": 1,
+        **options,
+    }
+    return [binary, *(f"-{key}={value}" for key, value in arguments.items())]
+
+
+def example_result(name, target, text):
+    """What CK's own validation printed, with the origin of the binary."""
+    agents = subprocess.check_output(["rocminfo"], text=True)
+    device = re.search(rf"amdgcn-amd-amdhsa--({target}\S*)", agents)
+    if not device:
+        raise ValueError(f"no {target} device")
+    source = Path(os.environ["CK_SOURCE"])
+    git = ["git", "-C", str(source)]
+    revision = subprocess.check_output([*git, "rev-parse", "HEAD"], text=True).strip()
+    changes = subprocess.check_output([*git, "status", "--porcelain", "-uno"])
+    if revision != CK_REVISION or changes:
+        raise ValueError(f"unexpected CK checkout {revision}")
+    passed = "valid:y" in text
+    return {
+        "target": target,
+        "target_id": device[1],
+        "repository": "ROCm/composable_kernel",
+        "revision": revision,
+        "revision_method": "git-head",
+        "binary_sha256": sha256(Path(os.environ["CK_EXAMPLE"])),
+        "backend": "CK",
+        "utc": datetime.now(timezone.utc).isoformat(),
+        "case": name,
+        "entry": CK_EXAMPLE,
+        "options": CASES[name][1],
+        "seed": SEED,
+        "reference": "CPU reference of the CK example, O within 1e-2, LSE within 1e-4",
+        "comparison": {"CK validation": {"observed_values": [text.strip()]}},
+        "status": "passed" if passed else "failed",
+    }
+
+
+def launch_log(dump):
+    """The log of the process that launched the case."""
+    # Compiler processes started by the build may leave logs of their own.
+    logs = [p.read_text(errors="replace") for p in dump.glob("hip.log*")]
+    marked = [log for log in logs if "hipMemGetInfo" in log]
+    if len(marked) != 1:
+        raise ValueError(f"expected one marked launch log, found {len(marked)}")
+    return recorded_log(marked[0])
+
+
 def capture_case(name, target, output):
     """Run one case with the HIP dump and log on, then store what it launched."""
     with tempfile.TemporaryDirectory(prefix="capture-native-") as folder:
@@ -601,30 +866,42 @@ def capture_case(name, target, output):
             "AMD_LOG_LEVEL": "4",
             "AMD_LOG_LEVEL_FILE": str(dump / "hip.log"),
         }
-        command = [sys.executable, str(Path(__file__).resolve()), "--run", name]
-        command += ["--target", target, "--output", str(result_path)]
-        subprocess.run(command, cwd=dump, env=environment, check=True)
-        manifest = json.loads(result_path.read_text())
-
-        # Compiler processes started by the build may leave logs of their own.
-        logs = [p.read_text(errors="replace") for p in dump.glob("hip.log*")]
-        marked = [log for log in logs if "hipMemGetInfo" in log]
-        if len(marked) != 1:
-            raise ValueError(f"expected one marked launch log, found {len(marked)}")
-        launches = parse_launches(recorded_log(marked[0]))
+        if CASES[name][3] == CK_EXAMPLE:
+            command = example_command(os.environ["CK_EXAMPLE"], CASES[name][1])
+            run = subprocess.run(
+                command,
+                cwd=dump,
+                env=environment,
+                capture_output=True,
+                check=False,
+                text=True,
+            )
+            manifest = example_result(name, target, run.stdout + run.stderr)
+            log = "".join(p.read_text(errors="replace") for p in dump.glob("hip.log*"))
+        else:
+            command = [sys.executable, str(Path(__file__).resolve()), "--run", name]
+            command += ["--target", target, "--output", str(result_path)]
+            subprocess.run(command, cwd=dump, env=environment, check=True)
+            manifest = json.loads(result_path.read_text())
+            log = launch_log(dump)
+        launches = parse_launches(log)
         names = [launch["name"] for launch in launches]
         if not dispatch_matches(names, CASES[name][2]):
             raise ValueError(f"unexpected dispatch: {names}")
 
         output.mkdir(parents=True)
         objects = find_objects(names, dump)
-        assembly = Path(manifest.pop("assembly_objects"))
         committed = {
-            sha256(p): str(p.relative_to(assembly)) for p in assembly.rglob("*.co")
+            sha256(p): str(p.relative_to(folder))
+            for folder in map(Path, manifest.pop("object_folders", []))
+            for p in folder.rglob("*.co")
         }
         manifest["launches"] = []
         for launch in launches:
-            record = save_object(*objects[launch["name"]], target, output)
+            path, symbol, others = objects[launch["name"]]
+            record = save_object(path, symbol, target, output)
+            if others:
+                record["same_kernel_in"] = others
             # Assembly kernels are committed as code objects. HIP kernels are built.
             source = committed.get(record["code_object_sha256"])
             manifest["launches"].append(launch | record | {"repository_object": source})
@@ -649,7 +926,11 @@ def check_directory(directory):
     if data["entry"] != entry or data["target_id"].split(":")[0] != data["target"]:
         raise ValueError("unexpected target or entry")
     if data["revision_method"] != "git-head":
-        raise ValueError("AITER revision is not verified")
+        raise ValueError("source revision is not verified")
+    if SINGLE_TARGET.get(data["case"], data["target"]) != data["target"]:
+        raise ValueError("this case does not exist on the target")
+    if data["revision"] != REVISIONS.get(data["case"], data["revision"]):
+        raise ValueError("this case needs a newer AITER")
     if not dispatch_matches([x["name"] for x in data["launches"]], expected):
         raise ValueError("missing or unexpected dispatch")
     isa = InstructionIndex(data["target"])
@@ -677,8 +958,7 @@ def main():
     if args.run:
         return run_case(args.run, args.target, args.output)
     failed = False
-    default = [name for name in CASES if not CASES[name][3].startswith("flash_attn.")]
-    for name in args.case or default:
+    for name in args.case or default_cases(args.target):
         try:
             failed |= capture_case(name, args.target, args.output / name)
         except (OSError, ValueError, subprocess.CalledProcessError) as error:

@@ -57,6 +57,12 @@ class LaunchLogTests(unittest.TestCase):
         )
         self.assertTrue(capture_native.is_official(split))
         self.assertFalse(capture_native.is_official("void at::native::reduce(int)"))
+        for name in (
+            "_ZN7ck_tile6kentryILi1ENS_19GroupedFlatmmKernelE",
+            "opus_gemm_gfx950_mxfp8_k_grouped_tn_f32",
+            "fmha_fwd_d64_bf16_combine(FmhaFwdCombineParams)",
+        ):
+            self.assertTrue(capture_native.is_official(name))
         matches = capture_native.dispatch_matches
         self.assertTrue(matches([split], ["ck_tile::Split<"]))
         self.assertFalse(matches([split, split], ["ck_tile::Split<"]))
@@ -76,7 +82,32 @@ class LaunchLogTests(unittest.TestCase):
             capture_native.parse_launches("x ShaderName : aiter::dq_shuffle\n")
 
 
+class CaseTests(unittest.TestCase):
+    def test_default_cases_need_no_further_setup(self):
+        names = capture_native.default_cases("gfx950")
+        self.assertIn("asm-bwd", names)
+        for name in ("ck-splitkv", "ck-paged-varlen", "native-splitkv-16"):
+            self.assertNotIn(name, names)
+        self.assertIn("native-splitkv-16", capture_native.default_cases("gfx942"))
+
+    def test_example_runs_with_validation_and_the_requested_splits(self):
+        command = capture_native.example_command("bin", {"num_splits": 64})
+        self.assertEqual(command[0], "bin")
+        self.assertIn("-v=1", command)
+        self.assertIn("-num_splits=64", command)
+
+
 class CodeObjectTests(unittest.TestCase):
+    def test_only_pc_relative_distances_are_cleared(self):
+        def code(distance, constant):
+            # s_getpc_b64 s[2:3], s_add_u32 s2, s2, distance, s_mov_b32 s4, constant
+            words = [0xBE821C00, 0x8002FF02, distance, 0xBE8400FF, constant]
+            return b"".join(word.to_bytes(4, "little") for word in words)
+
+        clear = capture_native.without_addresses
+        self.assertEqual(clear(code(16, 7)), clear(code(32, 7)))
+        self.assertNotEqual(clear(code(16, 7)), clear(code(16, 8)))
+
     def test_metadata_of_one_kernel_among_many(self):
         entry = capture_native.kernel_entry(METADATA, "second")
         self.assertIn(".wavefront_size: 32", entry)
