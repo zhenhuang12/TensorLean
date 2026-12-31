@@ -228,7 +228,12 @@ theorem Graph.affine_sound {env : Env} {G : Graph} (wf : G.Wf) {known : Known} {
       split at h <;> rename_i zero
       · rw [ite_eq_left zero]; exact ih _ _ _ h
       · rw [ite_eq_right zero]; exact ih _ _ _ h
-    · rename_i op args _ found
+    · rename_i a b c d found
+      obtain ⟨values, all, h⟩ := Option.bind_eq_some_iff.mp h
+      rw [value_of_get env wf found, LaneOp.affine_sound holds.product h, List.map_append,
+        ← mapM_values (fun a y => ih lane a y) all]
+      exact (mad_low _ _ _ _).trans (mad_low _ _ _ _).symm
+    · rename_i op args _ _ found
       obtain ⟨values, all, h⟩ := Option.bind_eq_some_iff.mp h
       rw [value_of_get env wf found, LaneOp.affine_sound holds.product h]
       change op.eval ((args.map (G.value env)).map (· lane)) = _
