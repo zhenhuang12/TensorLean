@@ -51,6 +51,8 @@ structure Cells (Group : Type) (waves : Nat) where
   `joined` lists the words that are stored at an address. -/
   joint : Group → Nat → Nat → Option Nat := fun _ _ _ => none
   joined : Group → Nat → Nat → Word → Prop := fun _ _ _ _ => False
+  /-- The bytes of a joint word: 4, or 2 for half words. -/
+  jointSize : Nat := 4
 
 namespace Cells
 
@@ -76,13 +78,13 @@ def Settled (C : Cells Group waves) (memory : Memory) (byte : Nat) : Prop :=
 
 /-- A store of `size` bytes writes exactly one joint word, with a listed value. -/
 def Joins (C : Cells Group waves) (g : Group) (interval size : Nat) (entry : Nat × Word) : Prop :=
-  size = 4 ∧ (∀ k < 4, C.joint g interval (entry.1 + k) = some entry.1) ∧
+  size = C.jointSize ∧ (∀ k < C.jointSize, C.joint g interval (entry.1 + k) = some entry.1) ∧
     C.joined g interval entry.1 entry.2
 
 /-- The joint word of a byte holds one of the listed values. -/
 def Agreed (C : Cells Group waves) (g : Group) (interval : Nat) (memory : Memory) (byte : Nat) : Prop :=
   ∃ address value, C.joint g interval byte = some address ∧ C.joined g interval address value ∧
-    ∀ k < 4, C.joint g interval (address + k) = some address ∧ memory (address + k) = wordByte value k
+    ∀ k < C.jointSize, C.joint g interval (address + k) = some address ∧ memory (address + k) = wordByte value k
 
 end Cells
 
@@ -526,11 +528,12 @@ structure ValidWith (C : Cells Group waves) (program : Program) (access : Access
   /-- Nobody owns a joint word, so no other rule covers a store to it. -/
   joint_apart : ∀ g interval byte, C.joint g interval byte ≠ .none → P.ldsOwner g interval byte = .none := by
     exact fun _ _ _ joint => (joint rfl).elim
-  /-- A joint word has four bytes from its address. -/
+  joint_size : C.jointSize = 4 ∨ C.jointSize = 2 := by exact .inl rfl
+  /-- A joint word has `jointSize` bytes from its address. -/
   joint_within : ∀ g interval byte address, C.joint g interval byte = some address →
-    address ≤ byte ∧ byte < address + 4 := by exact fun _ _ _ _ joint => (nomatch joint)
+    address ≤ byte ∧ byte < address + C.jointSize := by exact fun _ _ _ _ joint => (nomatch joint)
   joint_same : ∀ g interval address a b, C.joined g interval address a → C.joined g interval address b →
-    F32.SameNumber a b := by exact fun _ _ _ _ _ joined => joined.elim
+    SameStored C.jointSize a b := by exact fun _ _ _ _ _ joined => joined.elim
   joint_unread : ∀ g i n, n ≤ path.length g i → ∀ op ∈ (path.point g i n).recent, ∀ byte,
     op.ReadsAt .lds byte → C.joint g (path.point g i n).interval byte = .none := by
       exact fun _ _ _ _ _ _ _ _ => rfl

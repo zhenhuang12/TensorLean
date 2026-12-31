@@ -23,7 +23,7 @@
 
 同一条 LDS 写入的多个 lane 可以在同一地址写不同的字，例如 NaN 位未规定时的归约结果。`Choices` 为每种留下的值给出一个计划，`ChoicesExpected` 得出无出错、可推进、步数有界，LDS 无竞争，终态等于其中一个计划的终态。不排除 NaN 输入。`OutcomeFrameExpected` 给出此时的访问范围和框架条件，`SingleResultExpected` 在所有选择的全局终态相同时给出 `Machine.Correct`，`ChoicesCertifiedExpected` 加上等待状态。实例见 `EitherLaneExpected`。
 
-几个 wave 也可以在同一屏障区间向同一个 LDS 字写同一个数（`Cells.joint`、`Pending.SameWord`），对应 PTX 的 `BenignSharedOverlap`。两次操作都须是普通的 4 字节写入，地址相同，区间内无人读该字，两值满足 `F32.SameNumber`：非 NaN 时位相同，两个 NaN 的位可以不同。PTX 另外允许的 atomic 与 morally strong 情形不在内。`Machine.Harmless` 说明执行中只有这一种冲突，`CorrectWith` 与 `Meets` 的 `joined` 指出哪些字节可以如此，默认为无。正例 `JointWordExpected` 中两种 NaN 都可达。写 1 与 2、写 +0 与 −0（`OtherNumberExpected`），地址不同（`OtherAddressExpected`），宽度不同（`OtherWidthExpected`）以及第三个 wave 读该字（`ThirdReaderExpected`）都仍是竞争。
+几个 wave 也可以在同一屏障区间向同一个 LDS 字或半字写同一个数（`Cells.joint`、`Pending.SameWord`），对应 PTX 的 `BenignSharedOverlap`。两次操作都须是普通写入，宽度同为 4 或同为 2 字节，地址相同，区间内无人读该处（`SameStored`）。4 字节的两值满足 `F32.SameNumber`：非 NaN 时位相同，两个 NaN 的位可以不同。2 字节的两值须逐位相同。一个计划的宽度由 `Cells.jointSize` 给出。PTX 另外允许的 atomic 与 morally strong 情形不在内。`Machine.Harmless` 说明执行中只有这一种冲突，`CorrectWith` 与 `Meets` 的 `joined` 指出哪些字节可以如此，默认为无。正例 `JointWordExpected` 中两种 NaN 都可达。写 1 与 2、写 +0 与 −0（`OtherNumberExpected`），两个不同的半字（`OtherHalfExpected`），地址不同（`OtherAddressExpected`），宽度不同（`OtherWidthExpected`）以及第三个 wave 读该字（`ThirdReaderExpected`）都仍是竞争。
 
 `s_barrier` 不等待计数器，LDS 操作可以在屏障之后才完成。`Plan.Next.carry` 接受这种程序，条件是所写字节在下一区间仍归本 wave 且值不变，所读字节在下一区间无人写。`Plan.NextWith.carry` 另外允许本 wave 在等待覆盖读取之后改写所读字节，这些字节列在 `Cells.handed`。`CarryExpected` 给出写和读都跨过屏障且结果正确的程序，`CarryRaceExpected` 说明其他 wave 在下一区间写所读字节时有可达的竞争。
 

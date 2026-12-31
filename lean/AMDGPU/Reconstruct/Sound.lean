@@ -51,7 +51,7 @@ theorem Inv.writes [Fintype Group] (V : P.ValidWith C program access start path)
       (space = .global ∧ ¬P.Single C .global byte ∧ C.cell byte = none ∧ op.isAtomic = true) ∨
       (space = .global ∧ ∃ entry ∈ op.stores .global, entry.1 ≤ byte ∧ byte < entry.1 + op.size ∧
         C.Takes (g, i) op.size entry) ∨
-      space = .lds ∧ op.isLate = false ∧ op.size = 4 ∧ C.joint g (interval g) byte ≠ none := by
+      space = .lds ∧ op.isLate = false ∧ op.size = C.jointSize ∧ C.joint g (interval g) byte ≠ none := by
   have w := inv.wave g i
   have holds := w.holds V member
   cases atomic : op.isAtomic with
@@ -90,7 +90,7 @@ theorem Inv.races_joint [Fintype Group] (V : P.ValidWith C program access start 
     (joint : C.joint g (interval g) byte ≠ none) (conflict : a.Conflicts b .lds byte) :
     a.SameWord b byte := by
   have writes_lds : ∀ {k} {op : Pending}, op ∈ (m.wave g k).outstanding → op.WritesAt .lds byte →
-      op.isLate = false ∧ op.size = 4 := by
+      op.isLate = false ∧ op.size = C.jointSize := by
     intro k op out writes
     rcases inv.writes V out writes with ⟨sole, -⟩ | ⟨global, -⟩ | ⟨global, -⟩ | ⟨-, plain, size, -⟩
     · exact absurd sole joint
@@ -118,11 +118,12 @@ theorem Inv.races_joint [Fintype Group] (V : P.ValidWith C program access start 
   obtain ⟨writes, other, -⟩ := conflict
   obtain ⟨plainA, sizeA⟩ := writes_lds ha writes
   obtain ⟨plainB, sizeB⟩ := writes_lds hb (other.resolve_left (silent hb))
-  refine ⟨⟨plainA, plainB⟩, ⟨silent ha, silent hb⟩, ⟨sizeA, sizeB⟩, ?_⟩
+  refine ⟨⟨plainA, plainB⟩, ⟨silent ha, silent hb⟩, ⟨sizeA.trans sizeB.symm, sizeA ▸ V.joint_size⟩, ?_⟩
   intro x storedA y storedB lowA highA lowB highB
-  obtain ⟨hereA, valueA⟩ := listed ha plainA x storedA lowA (sizeA ▸ highA)
-  obtain ⟨hereB, valueB⟩ := listed hb plainB y storedB lowB (sizeB ▸ highB)
+  obtain ⟨hereA, valueA⟩ := listed ha plainA x storedA lowA highA
+  obtain ⟨hereB, valueB⟩ := listed hb plainB y storedB lowB highB
   have same := Option.some.inj (hereA.symm.trans hereB)
+  rw [sizeA]
   exact ⟨same, V.joint_same g (interval g) x.1 _ _ valueA (same ▸ valueB)⟩
 
 /-- Conflicting operations of two waves store to one shared cell, or one number to a joint word. -/

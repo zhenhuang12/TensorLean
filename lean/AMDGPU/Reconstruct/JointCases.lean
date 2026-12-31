@@ -44,6 +44,9 @@ def code (list : List Instr) : Program := fun pc => list[pc]?.map (·, 1)
 /-- Every wave stores a word. -/
 def words : Program := code [.store 1 2 (.lds 1 0), .waitcnt none true, .endpgm]
 
+/-- Every wave stores a half word. -/
+def halves : Program := code [.narrowStore true false 2 (.lds 1 0), .waitcnt none true, .endpgm]
+
 /-- Waves with `other` jump over the store of a word to a last instruction. -/
 def fork (last : Instr) : Program :=
   code [.cbranch .scc1 1, .store 1 2 (.lds 1 0), last, .waitcnt none true, .endpgm]
@@ -55,6 +58,10 @@ def isWords (writes : List (Nat × Word)) : Pending → Bool
 
 def isByte (writes : List (Nat × Word)) : Pending → Bool
   | .nstore .lds false list => decide (list = writes)
+  | _ => false
+
+def isHalf (writes : List (Nat × Word)) : Pending → Bool
+  | .nstore .lds true list => decide (list = writes)
   | _ => false
 
 def isLoad : Pending → Bool
@@ -69,6 +76,12 @@ theorem of_isWords {writes op} (h : isWords writes op = true) : op = .store .lds
 
 theorem of_isByte {writes op} (h : isByte writes op = true) : op = .nstore .lds false writes := by
   unfold isByte at h
+  split at h
+  · rw [of_decide_eq_true h]
+  · cases h
+
+theorem of_isHalf {writes op} (h : isHalf writes op = true) : op = .nstore .lds true writes := by
+  unfold isHalf at h
   split at h
   · rw [of_decide_eq_true h]
   · cases h
@@ -104,6 +117,10 @@ theorem writes_word {address byte : Nat} {value : Word} (low : address ≤ byte)
     (Pending.store .lds [(address, value)]).WritesAt .lds byte :=
   ⟨(address, value), by simp [Pending.written, Pending.stores], low, high⟩
 
+theorem writes_half {address byte : Nat} {value : Word} (low : address ≤ byte) (high : byte < address + 2) :
+    (Pending.nstore .lds true [(address, value)]).WritesAt .lds byte :=
+  ⟨(address, value), by simp [Pending.written, Pending.stores], low, high⟩
+
 end Joint
 
 open Joint in
@@ -122,9 +139,10 @@ theorem other_number_expected : OtherNumberExpected := by
     ⟨writes_word (by omega) (by omega), .inr (writes_word (by omega) (by omega)), by simp [Pending.isAtomic]⟩,
     fun same => ?_⟩
   have number := (same.same (0, pair.1) (by simp [Pending.stores]) (0, pair.2) (by simp [Pending.stores])
-    (by simp) (by simp) (by simp) (by simp)).2
+    (by simp) (by simp [Pending.size]) (by simp) (by simp [Pending.size])).2
   simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-  rcases member with rfl | rfl <;> revert number <;> unfold F32.SameNumber <;> decide +kernel
+  rcases member with rfl | rfl <;> revert number <;>
+    unfold SameStored F32.SameNumber <;> decide +kernel
 
 open Joint in
 theorem other_address_expected : OtherAddressExpected := by
@@ -139,7 +157,7 @@ theorem other_address_expected : OtherAddressExpected := by
     ⟨writes_word (by omega) (by omega), .inr (writes_word (by omega) (by omega)), by simp [Pending.isAtomic]⟩,
     fun same => ?_⟩
   have address := (same.same (0, 0) (by simp [Pending.stores]) (2, 0) (by simp [Pending.stores])
-    (by simp) (by simp) (by simp) (by simp)).1
+    (by simp) (by simp [Pending.size]) (by simp) (by simp [Pending.size])).1
   cases address
 
 open Joint in
@@ -156,7 +174,29 @@ theorem other_width_expected : OtherWidthExpected := by
   refine ⟨m, reachable, _, ha, _, hb, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩,
     ⟨writes_word (by omega) (by omega), .inr ⟨(0, 0), by simp [Pending.written, Pending.stores],
       by simp, by simp [Pending.size]⟩, by simp [Pending.isAtomic]⟩, fun same => ?_⟩
-  exact absurd same.words.2 (by simp [Pending.size])
+  exact absurd same.words.1 (by simp [Pending.size])
+
+open Joint in
+theorem other_half_expected : OtherHalfExpected := by
+  intro pair member
+  refine ⟨halves, access, launch fun i => { value := if i = 0 then pair.1 else pair.2 }, rejected (by decide) ?_⟩
+  have run : ((launch fun i : Fin 2 => { value := if i = 0 then pair.1 else pair.2 }).run? halves
+      [.issue () 0, .issue () 1]).any (fun m => (m.wave () 0).lgkm.any (isHalf [(0, pair.1)]) &&
+        (m.wave () 1).lgkm.any (isHalf [(0, pair.2)])) = true := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+    rcases member with rfl | rfl <;> decide +kernel
+  obtain ⟨m, reachable, a, ha, b, hb, first, second⟩ := reach run
+  obtain rfl := of_isHalf first
+  obtain rfl := of_isHalf second
+  refine ⟨m, reachable, _, ha, _, hb, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩,
+    ⟨writes_half (by omega) (by omega), .inr (writes_half (by omega) (by omega)), by simp [Pending.isAtomic]⟩,
+    fun same => ?_⟩
+  have number := (same.same (0, pair.1) (by simp [Pending.stores]) (0, pair.2) (by simp [Pending.stores])
+    (by simp) (by simp [Pending.size]) (by simp) (by simp [Pending.size])).2
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+  have lowest : wordByte pair.1 0 = wordByte pair.2 0 :=
+    (show ∀ k < 2, wordByte pair.1 k = wordByte pair.2 k from number) 0 (by omega)
+  rcases member with rfl | rfl <;> revert lowest <;> decide +kernel
 
 open Joint in
 theorem third_reader_expected : ThirdReaderExpected := by
@@ -176,12 +216,12 @@ theorem third_reader_expected : ThirdReaderExpected := by
       fun same => same.silent.2 (of_isLoad second)⟩
   · exact ⟨writes_word (by omega) (by omega), .inr (writes_word (by omega) (by omega)),
       by simp [Pending.isAtomic]⟩
-  · refine ⟨⟨rfl, rfl⟩, ⟨?_, ?_⟩, ⟨rfl, rfl⟩, fun x hx y hy _ _ _ _ => ?_⟩
+  · refine ⟨⟨rfl, rfl⟩, ⟨?_, ?_⟩, ⟨rfl, .inl rfl⟩, fun x hx y hy _ _ _ _ => ?_⟩
     · simp [Pending.ReadsAt, Pending.reads]
     · simp [Pending.ReadsAt, Pending.reads]
     · obtain rfl : x = (0, 0) := by simpa [Pending.stores] using hx
       obtain rfl : y = (0, 0) := by simpa [Pending.stores] using hy
-      exact ⟨rfl, rfl, fun _ => rfl⟩
+      exact ⟨rfl, by simp [SameStored, Pending.size, F32.SameNumber]⟩
 
 namespace JointWord
 
@@ -324,7 +364,9 @@ theorem next (c i : Fin 2) (n : Nat) (less : n < 7) :
       | global => simp [share, Pending.stores] at member
       | lds =>
         obtain rfl : entry = (0, number i) := by simpa [share, Pending.stores] using member
-        exact .inr (.inr (.inr ⟨rfl, rfl, fun k small => by simp [cells, point, small], rfl, rfl, i, rfl⟩))
+        exact .inr (.inr (.inr ⟨rfl, rfl, fun k small => by
+          have : k < 4 := small
+          simp [cells, point, this], rfl, rfl, i, rfl⟩))
   | 1 => exact .plan (.wait (instr := .waitcnt none true) (size := 1) rfl rfl (quiet_share i) rfl)
   | 2 => exact .plan (.barrier (instr := .barrier) (size := 1) rfl rfl rfl rfl (by simp [point]))
   | 3 =>
@@ -375,7 +417,7 @@ theorem valid (c : Fin 2) : (plan c).ValidWith cells program Joint.access start 
   joint_within _ interval byte address joint := by
     simp only [cells] at joint
     split at joint
-    · rename_i inside; cases joint; omega
+    · rename_i inside; cases joint; exact ⟨Nat.zero_le _, by simpa [cells] using inside.2⟩
     · cases joint
   joint_same := by
     rintro _ _ _ _ _ ⟨-, -, i, rfl⟩ ⟨-, -, j, rfl⟩
