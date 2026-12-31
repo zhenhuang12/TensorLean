@@ -112,18 +112,53 @@ def SOp2.eval : SOp2 → Word → Word → Word
   | .lshlB32, a, b => a <<< (b.toNat % 32)
   | .lshrB32, a, b => a >>> (b.toNat % 32)
   | .ashrI32, a, b => a.sshiftRight (b.toNat % 32)
+  | .addU32, a, b => a + b
+  | .subU32, a, b => a - b
+  | .minI32, a, b => Ops.minI32 a b
+  | .minU32, a, b => Ops.minU32 a b
+  | .maxI32, a, b => Ops.maxI32 a b
+  | .maxU32, a, b => Ops.maxU32 a b
+  | .orB32, a, b => a ||| b
+  | .xorB32, a, b => a ^^^ b
+  | .andn2B32, a, b => a &&& ~~~b
+  -- The decoder only accepts constant fields with a width below 32.
+  | .bfeU32, a, b => Ops.bfeU32 a b (b >>> 16)
+  | .bfeI32, a, b => AMDGPU.bfeI32 a b (b >>> 16)
+  | .mulHiU32, a, b => Ops.mulHiU32 a b
+  | .mulHiI32, a, b => Ops.mulHiI32 a b
+  | .lshlAddU32 shift, a, b => a <<< shift + b
 
 /-- The new `SCC`, where the operation writes it. -/
 def SOp2.carry : SOp2 → Word → Word → Bool → Bool
   | .addI32, a, b, _ => a.saddOverflow b
   | .subI32, a, b, _ => a.ssubOverflow b
-  | .mulI32, _, _, scc => scc
+  | .mulI32, _, _, scc | .mulHiU32, _, _, scc | .mulHiI32, _, _, scc => scc
+  | .addU32, a, b, _ => (Ops.addcU32 a b false).2
+  | .subU32, a, b, _ => (Ops.subbU32 a b false).2
+  -- Whether the first operand is selected.
+  | .minI32, a, b, _ => a.slt b
+  | .minU32, a, b, _ => a.ult b
+  | .maxI32, a, b, _ => b.sle a
+  | .maxU32, a, b, _ => b.ule a
+  | .lshlAddU32 shift, a, b, _ => decide (2 ^ 32 ≤ a.toNat * 2 ^ shift + b.toNat)
   | op, a, b, _ => op.eval a b != 0
 
 def SOp64.eval : SOp64 → BitVec 64 → BitVec 64 → BitVec 64
   | .or, a, b => a ||| b
   | .andn2, a, b => a &&& ~~~b
   | .xor, a, b => Ops.sXorB64 a b
+  | .nor, a, b => ~~~(a ||| b)
+  | .orn2, a, b => a ||| ~~~b
+
+def SaveOp.eval : SaveOp → BitVec 64 → BitVec 64 → BitVec 64
+  | .and, src, exec => src &&& exec
+  | .or, src, exec => src ||| exec
+  | .andn2, src, exec => src &&& ~~~exec
+
+def SOp1.eval : SOp1 → Word → Word
+  | .not, a => ~~~a
+  -- The smallest integer stays negative.
+  | .abs, a => if a.msb then -a else a
 
 def SCmp.eval : SCmp → Word → Word → Bool
   | .lgU32, a, b => a != b
@@ -131,6 +166,12 @@ def SCmp.eval : SCmp → Word → Word → Bool
   | .geI32, a, b => b.sle a
   | .ltI32, a, b => a.slt b
   | .bitcmp0, a, b => !a.getLsbD (b.toNat % 32)
+  | .bitcmp1, a, b => a.getLsbD (b.toNat % 32)
+  | .leI32, a, b => a.sle b
+  | .gtU32, a, b => b.ult a
+  | .geU32, a, b => b.ule a
+  | .ltU32, a, b => a.ult b
+  | .leU32, a, b => a.ule b
 
 def Cond.eval (cond : Cond) (r : Regs) : Bool :=
   match cond with
@@ -624,6 +665,20 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
       [Vector.ofFn fun lane => some ((r.vgpr addr)[lane].toNat + offset)])
   | .cbranch cond offset => .regs [] (if cond.eval r then (next + offset).toNat else next)
   | .waitLgkm count => .wait none (some count)
+  | .waitBoth vm lgkm => .wait (some vm) (some lgkm)
+  | .sop1 op dst a =>
+    let value := op.eval (r.ssrc a)
+    .regs [.s dst value, .scc (value != 0)] next
+  | .saddCarry subtract dst a b =>
+    let result := (if subtract then Ops.subbU32 else Ops.addcU32) (r.ssrc a) (r.ssrc b) r.scc
+    .regs [.s dst result.1, .scc result.2] next
+  | .sshift64 op dst value amount =>
+    let shifted := op.eval (r.ssrc amount) (r.ssrc64 value)
+    .regs (writeS64 dst shifted ++ [.scc (shifted != 0)]) next
+  | .scmp64 equal a b => .regs [.scc ((r.ssrc64 a == r.ssrc64 b) == equal)] next
+  | .saveexec op dst src =>
+    let value := op.eval (r.ssrc64 src) (r.pair execReg)
+    .regs (writeS64 execReg value ++ writeS64 dst (r.pair execReg) ++ [.scc (value != 0)]) next
   | .sop64 op dst a b =>
     let value := op.eval (r.ssrc64 a) (r.ssrc64 b)
     .regs (writeS64 dst value ++ [.scc (value != 0)]) next
@@ -744,13 +799,12 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
     .memory .lgkm (.deliver dst r.exec [Vector.ofFn fun lane =>
       let source := Fin.ofNat 64 (((r.vgpr addr)[lane].toNat + offset) / 4)
       if r.exec[source] then (r.vgpr src)[source] else 0])
-  -- Scratch operations return in order (section 4.4) and only their own lane sees the memory, so a
-  -- store takes effect at once and a load has read its value when it is issued.
+  -- Both scratch operations count in `VM_CNT` until they complete (section 4.4). Only their own lane
+  -- sees the memory, so a store delivers its data to the scratch registers.
   | .scratchLoad count dst slot =>
     .memory .vm (.deliver dst r.exec ((List.range count).map (r.block (scratchReg + slot) count)))
   | .scratchStore count src slot =>
-    .regs ((List.range count).map fun k =>
-      .v (scratchReg + slot + k) r.exec (r.block src count k)) next
+    .memory .vm (.deliver (scratchReg + slot) r.exec ((List.range count).map (r.block src count)))
   | .trap _ => .fault
   -- LLVM's flat address table expects the lower 48 bits of the aperture base to be zero.
   | .smovSharedBase target dst =>
