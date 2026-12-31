@@ -138,4 +138,220 @@ def NotationViewsExpected : Prop :=
       (∀ i : Fin n, holds (pointer 0 + 4 * i) (input.allocated i)) ∧
       (∀ i : Fin n, holds (pointer 8 + 4 * i) (input.boxed i)) ∧ holds (pointer 16 + 4) input.scale
 
+/-! ### Each rewriting
+
+One statement for each kind of term the tactic must take apart, about a layout that has it. -/
+
+/-- The `bytes` bytes at `address` are the code of the real `x`. -/
+def HoldsReal (memory : Memory) (format : FloatFormat) (bytes : ℕ) (address : ℤ) (x : ℝ) : Prop :=
+  0 ≤ address ∧ ∃ r : ℚ, (r : ℝ) = x ∧
+    floatValue format (loadNat memory address.toNat bytes) = some (.ofReal r)
+
+/-- The address a pointer argument holds. -/
+def pointerAt (L : Dispatch) (offset : ℕ) : ℤ := loadNat L.kernarg offset 8
+
+/-- The integers of an index are its components, and integers in a shape are bounded by each
+dimension's size, which may depend on the outer ones. -/
+def IndexTermsExpected : Prop :=
+  (∀ (m : ℕ) (n : Fin m → ℕ) (a b c : ℤ),
+    let shape : Shape := .dim m fun i => .dim (n i) fun _ => .scalar
+    (InShape shape [a, b] ↔ ∃ inA : 0 ≤ a ∧ a < m, 0 ≤ b ∧ b < n ⟨a.toNat, by omega⟩) ∧
+    ¬InShape shape [] ∧ ¬InShape shape [a] ∧ ¬InShape shape [a, b, c]) ∧
+  (∀ a : ℤ, InShape (.dim 3 fun _ => .scalar) [a] ↔ 0 ≤ a ∧ a < 3) ∧
+  (∀ (m : ℕ) (n : Fin m → ℕ) (i : Fin m) (j : Fin (n i)) (ints : List ℤ),
+    Index.toInts (shape := .dim m fun i => .dim (n i) fun _ => .scalar) ⟨i, j, ()⟩ = ints ↔
+      [(i : ℤ), (j : ℤ)] = ints) ∧
+  ∀ P : Index (.dim 3 fun _ => .dim 2 fun _ => .scalar) → Prop,
+    (∃ i, P i) ↔ ∃ (a : Fin 3) (b : Fin 2), P ⟨a, b, ()⟩
+
+/-- Every format a kernel stores, with its size and the name a binding gives it. -/
+def storedFormats : List (FloatFormat × ℕ × String) :=
+  [(.fp32, 4, "fp32"), (.bf16, 2, "bf16"), (.fp16, 2, "fp16"), (.e4m3fn, 1, "e4m3fn"),
+   (.e4m3fnuz, 1, "e4m3fnuz"), (.e5m2, 1, "e5m2"), (e5m2fnuz, 1, "e5m2fnuz")]
+
+structure FormatValues where
+  element : ℝ
+  argument : ℝ
+  name : String
+  size : ℕ
+
+/-- In each format: an element behind a pointer, a value given as an argument, and the name and size
+of the pointer's elements. -/
+def FormatViewsExpected : Prop :=
+  ∀ entry ∈ storedFormats, ∀ (values : FormatValues) (L : Dispatch) (memory : Memory),
+    lower (𝕜 := ℝ) (Binding.ofVars [("P", .kernarg 0 (.pointer (.float entry.1))),
+        ("v", .kernarg 8 (.float entry.1))]) L
+      [{ shape := .scalar, tensor := FormatValues.element, var := .var "P", f_layout := some (.lit 3) },
+       { shape := .scalar, tensor := FormatValues.argument, var := .var "v", f_layout := none },
+       { shape := .scalar, tensor := FormatValues.name, var := .var "P.dtype", f_layout := none },
+       { shape := .scalar, tensor := FormatValues.size, var := .var "P.elementBytes"
+         f_layout := none }] values memory ↔
+      HoldsReal memory entry.1 entry.2.1 (pointerAt L 0 + 3 * entry.2.1) values.element ∧
+      (∃ r : ℚ, (r : ℝ) = values.argument ∧
+        floatValue entry.1 (loadNat L.kernarg 8 entry.2.1) = some (.ofReal r)) ∧
+      entry.2.2 = values.name ∧ entry.2.1 = values.size
+
+structure EntryValues (size width : ℕ) where
+  lowest : WithBot ℝ
+  highest : WithTop ℝ
+  index : Fin size
+  bits : BitVec width
+  name : String
+  flag : Bool
+  count : ℕ
+
+/-- An entry of each type of the specification. An extended real may be the infinity its type has. -/
+def EntryViewsExpected : Prop :=
+  ∀ (size width : ℕ) (values : EntryValues size width) (L : Dispatch) (memory : Memory),
+    let holds (address : ℤ) (x : ExtReal ℝ) : Prop :=
+      0 ≤ address ∧ ∃ value : ExtReal ℚ,
+        floatValue .fp32 (loadNat memory address.toNat 4) = some value ∧ value.cast = x
+    lower (𝕜 := ℝ) (Binding.ofVars [("P", .kernarg 0 (.pointer (.float .fp32))),
+        ("k", .kernarg 8 (.int .w32 true)), ("b", .kernarg 12 (.int .w8 false)),
+        ("name", .compileTimeString "abc"), ("flag", .kernarg 13 .bool),
+        ("count", .kernarg 16 (.int .w32 false))]) L
+      [{ shape := .scalar, tensor := EntryValues.lowest, var := .var "P", f_layout := some (.lit 0) },
+       { shape := .scalar, tensor := EntryValues.highest, var := .var "P", f_layout := some (.lit 1) },
+       { shape := .scalar, tensor := EntryValues.index, var := .var "k", f_layout := none },
+       { shape := .scalar, tensor := EntryValues.bits, var := .var "b", f_layout := none },
+       { shape := .scalar, tensor := EntryValues.name, var := .var "name", f_layout := none },
+       { shape := .scalar, tensor := EntryValues.flag, var := .var "flag", f_layout := none },
+       { shape := .scalar, tensor := EntryValues.count, var := .var "count", f_layout := none }]
+      values memory ↔
+      holds (pointerAt L 0) (WithBot.map (fun x : ℝ => (x : WithTop ℝ)) values.lowest) ∧
+      holds (pointerAt L 0 + 4) (WithBot.some values.highest) ∧
+      loadInt L.kernarg 8 .w32 true = values.index.val ∧
+      loadInt L.kernarg 12 .w8 false = values.bits.toNat ∧ "abc" = values.name ∧
+      (loadNat L.kernarg 13 1 : ℤ) = (if values.flag then 1 else 0) ∧
+      loadInt L.kernarg 16 .w32 false = values.count
+
+def pointerBinding : Binding := Binding.ofVars [("F", .kernarg 0 (.pointer .bool)),
+  ("PP", .kernarg 8 (.pointer (.pointer (.float .fp32))))]
+
+/-- Flags behind a pointer are bytes. An element of an array of pointers is the pointer stored
+there, and its elements are behind that. Such a flag can also choose a place. -/
+def PointerViewsExpected : Prop :=
+  ∀ (n : ℕ) (flags : Fin n → Bool) (x : Fin n → ℝ) (L : Dispatch) (memory : Memory),
+    let base : ℤ := loadNat memory (pointerAt L 8 + 16).toNat 8
+    let flag := loadNat memory (pointerAt L 0 + 5).toNat 1
+    (lower (𝕜 := ℝ) pointerBinding L
+      [({ shape := .dim n fun _ => .scalar, tensor := Prod.fst, var := fun _ => .var "F"
+          f_layout := some fun i => .lit (i : ℕ) } : TensorLayout ((Fin n → Bool) × (Fin n → ℝ))),
+       { shape := .dim n fun _ => .scalar, tensor := Prod.snd, var := fun _ => .get (.var "PP") (.lit 2)
+         f_layout := some fun i => .lit (i : ℕ) }] (flags, x) memory ↔
+      (∀ i : Fin n, (loadNat memory (pointerAt L 0 + i).toNat 1 : ℤ) = if flags i then 1 else 0) ∧
+      ∀ i : Fin n, HoldsReal memory .fp32 4 (base + 4 * i) (x i)) ∧
+    ∀ z : ℝ, lower (𝕜 := ℝ) pointerBinding L
+      [({ shape := .scalar, tensor := id, var := .get (.var "PP") (.lit 2)
+          f_layout := some (.ite (.get (.var "F") (.lit 5)) (.lit 7) (.lit 9)) } : TensorLayout ℝ)]
+      z memory ↔
+      (flag = 0 → HoldsReal memory .fp32 4 (base + 36) z) ∧
+      (flag ≠ 0 → HoldsReal memory .fp32 4 (base + 28) z)
+
+structure ExprInput (n : ℕ) where
+  row : Tensor ℝ [n]
+
+/-- Every arithmetic operator of the layout notation, a numeral, an index and an array element. -/
+def exprViews (n : ℕ) : Option (List (TensorLayout (Unit × ExprInput n))) :=
+  with (P, stride, shift, T)
+    [ { tensor := input.row[i] var := P
+        layout := (i * stride + T[shift]) % 7 + 2 ^ shift - stride / 3 } ]
+
+/-- The place is the operators' arithmetic. A negative `shift` makes the power a real, which is no
+place. -/
+def ExprViewsExpected : Prop :=
+  ∀ (n : ℕ) (views : List (TensorLayout (Unit × ExprInput n))) (input : ExprInput n) (L : Dispatch)
+    (memory : Memory), exprViews n = some views →
+    let stride := loadInt L.kernarg 8 .w32 true
+    let shift := loadInt L.kernarg 12 .w32 true
+    let entry := loadInt memory (pointerAt L 16 + 4 * shift).toNat .w32 true
+    lower (𝕜 := ℝ) (Binding.ofVars [("P", .kernarg 0 (.pointer (.float .fp32))),
+        ("stride", .kernarg 8 (.int .w32 true)), ("shift", .kernarg 12 (.int .w32 true)),
+        ("T", .kernarg 16 (.pointer (.int .w32 true)))]) L views ((), input) memory ↔
+      ∀ i : Fin n, 0 ≤ shift ∧ HoldsReal memory .fp32 4 (pointerAt L 0 +
+        4 * ((i * stride + entry).tmod 7 + 2 ^ shift.toNat - stride.tdiv 3)) (input.row i)
+
+/-- An `i32` at a place that a condition chooses. -/
+def chosenView (condition : Layout.Expr) : TensorLayout ℤ :=
+  { shape := .scalar, tensor := id, var := .var "X"
+    f_layout := some (.ite condition (.lit 1) (.lit 2)) }
+
+def conditionBinding (r s : ℚ) : Binding := Binding.ofVars
+  [("X", .kernarg 0 (.pointer (.int .w32 true))), ("Q", .kernarg 8 (.pointer (.int .w32 true))),
+   ("a", .kernarg 16 (.int .w32 true)), ("b", .kernarg 20 (.int .w32 true)),
+   ("mode", .compileTimeString "causal"), ("empty", .compileTimeString ""),
+   ("r", .compileTimeReal r), ("s", .compileTimeReal s)]
+
+/-- `a ? b : 0`. -/
+def nestedCondition : Layout.Expr := .ite (.var "a") (.var "b") (.lit 0)
+
+/-- A condition of each kind chooses the place: a comparison, a name, a pointer, a comparison of
+reals or of a real and an integer, a variable the kernel was compiled without, a condition that is
+itself conditional, and an element of an array that is missing or itself chosen. -/
+def ConditionViewsExpected : Prop :=
+  ∀ (r s : ℚ) (z : ℤ) (L : Dispatch) (memory : Memory),
+    let a := loadInt L.kernarg 16 .w32 true
+    let b := loadInt L.kernarg 20 .w32 true
+    let holds (condition : Layout.Expr) : Prop :=
+      lower (𝕜 := ℚ) (conditionBinding r s) L [chosenView condition] z memory
+    let word (k : ℕ) : Prop := loadInt memory (loadNat L.kernarg 0 8 + 4 * k) .w32 true = z
+    let chosen (p : Prop) : Prop := (p → word 1) ∧ (¬p → word 2)
+    let third (array : ℕ) : ℤ := loadInt memory (loadNat L.kernarg array 8 + 12) .w32 true
+    (holds (.lt (.var "a") (.var "b")) ↔ chosen (a < b)) ∧
+    (holds (.var "mode") ↔ word 1) ∧ (holds (.var "empty") ↔ word 2) ∧
+    (holds (.var "Q") ↔ chosen (pointerAt L 8 ≠ 0)) ∧
+    (holds (.lt (.var "r") (.var "s")) ↔ chosen (r < s)) ∧
+    (holds (.le (.var "r") (.lit 5)) ↔ chosen (r ≤ 5)) ∧
+    (holds (.lt (.lit 5) (.var "r")) ↔ chosen (5 < r)) ∧
+    (holds (.var "missing") ↔ word 2) ∧ (holds (.lt (.var "missing") (.lit 1)) ↔ word 2) ∧
+    (holds (.le (.lit 1) (.var "missing")) ↔ word 2) ∧
+    (holds nestedCondition ↔ chosen (a ≠ 0 ∧ b ≠ 0)) ∧
+    (holds (.lt nestedCondition (.lit 4)) ↔ chosen (a ≠ 0 → b < 4)) ∧
+    (holds (.le (.lit 4) nestedCondition) ↔ chosen (a ≠ 0 ∧ 4 ≤ b)) ∧
+    (holds (.get (.var "missing") (.lit 0)) ↔ word 2) ∧
+    (holds (.get (.ite (.var "a") (.var "Q") (.var "X")) (.lit 3)) ↔
+      chosen ((a = 0 ∧ third 0 ≠ 0) ∨ (a ≠ 0 ∧ third 8 ≠ 0)))
+
+/-- A conditional integer argument may stand for a real, to a tolerance. -/
+def ConditionalArgumentExpected : Prop :=
+  ∀ (x : ℝ) (p q : ℚ) (L : Dispatch) (memory : Memory),
+    lower (𝕜 := ℝ) (Binding.ofVars [("a", .kernarg 0 (.int .w32 true)),
+        ("b", .kernarg 4 (.int .w32 true))]) L
+      [{ shape := .scalar, tensor := (id : ℝ → ℝ), var := .ite (.var "a") (.var "b") (.lit 3)
+         f_layout := none, tolerance := some (.allclose p q) }] x memory ↔
+      (loadInt L.kernarg 0 .w32 true = 0 → |3 - x| ≤ p + q * |x|) ∧
+      (loadInt L.kernarg 0 .w32 true ≠ 0 →
+        |(loadInt L.kernarg 4 .w32 true : ℝ) - x| ≤ p + q * |x|)
+
+/-- The library's operations on a vector, each with its arithmetic on an entry. -/
+noncomputable def pointwiseOperations (n : ℕ) (c d : ℝ) :
+    List ((Tensor ℝ [n] → Tensor ℝ [n]) × (ℝ → ℝ)) :=
+  [(fun x => c * x, fun t => c * t), (fun x => x * c, fun t => t * c),
+   (fun x => x / c, fun t => t / c), (fun x => x + c, fun t => t + c),
+   (fun x => x - c, fun t => t - c),
+   (fun x => (c * (fun i => x i : Fin n → ℝ) : Fin n → ℝ), fun t => c * t),
+   (fun x => ((fun i => x i : Fin n → ℝ) / c : Fin n → ℝ), fun t => t / c),
+   (fun x => exp x, exp), (fun x => log x, log), (fun x => sqrt x, sqrt), (fun x => tanh x, tanh),
+   (fun x => erf x, erf), (fun x => cos x, cos), (fun x => sin x, sin),
+   (fun _ => (0.5 : Fin n → ℝ), fun _ => 0.5),
+   (fun x => relu x, fun t => max t 0), (fun x => clamp c d x, fun t => min (max t c) d),
+   (fun x => clamp_min x c, fun t => max t c), (fun x => clamp_max x c, fun t => min t c),
+   (fun x => Tensor.sign x, fun t => if 0 < t then 1 else if t < 0 then -1 else 0),
+   (fun x => softplus c d x, fun t => if c * t > d then t else log (1 + exp (c * t)) / c),
+   (fun x i => rsqrt (x i), fun t => (sqrt t)⁻¹),
+   (fun x i => sigmoid (x i), fun t => 1 / (1 + exp (-t))),
+   (fun x i => silu (x i), fun t => t * (1 / (1 + exp (-t)))),
+   (fun x i => gelu_tanh (x i), fun t =>
+     t / 2 * (1 + tanh (sqrt (2 / Transcendental.pi) * (t + 0.044715 * t ^ 3)))),
+   (fun x i => gelu (x i), fun t => t / 2 * (1 + erf (t / sqrt 2)))]
+
+/-- A view of such a result holds the arithmetic of each entry. -/
+def PointwiseViewsExpected : Prop :=
+  ∀ (n : ℕ) (c d : ℝ), ∀ operation ∈ pointwiseOperations n c d,
+    ∀ (x : Tensor ℝ [n]) (L : Dispatch) (memory : Memory),
+      lower (𝕜 := ℝ) (Binding.ofVars [("Y", .kernarg 0 (.pointer (.float .fp32)))]) L
+        [{ shape := .dim n fun _ => .scalar, tensor := operation.1, var := fun _ => .var "Y"
+           f_layout := some fun i => .lit (i : ℕ) }] x memory ↔
+        ∀ i : Fin n, HoldsReal memory .fp32 4 (pointerAt L 0 + 4 * i) (operation.2 (x i))
+
 end AMDGPU.Lowering.Contract

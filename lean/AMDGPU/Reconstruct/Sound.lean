@@ -102,7 +102,7 @@ theorem Inv.races [Fintype Group] (V : P.ValidWith C program access start path) 
     rcases other with ⟨entry', read, rfl, low', high'⟩ | writes'
     · obtain ⟨-, fixed⟩ := (inv.wave h j).reads b hb entry' read (byte - entry'.2) (by omega)
       rw [Nat.add_sub_cancel' low'] at fixed
-      rcases fixed with ⟨free, -⟩ | ⟨-, ownB, -⟩
+      rcases fixed with (⟨free, -⟩ | ⟨-, ownB, -⟩) | ⟨lds, ownB, -⟩
       · generalize entry'.1 = space at *
         cases space with
         | global => exact Option.some_ne_none _ (ownA.symm.trans free)
@@ -110,6 +110,7 @@ theorem Inv.races [Fintype Group] (V : P.ValidWith C program access start path) 
           cases shared rfl
           exact Option.some_ne_none _ (ownA.symm.trans free)
       · exact alone ownB
+      · exact alone (lds ▸ ownB)
     · rcases inv.writes V hb writes' with ⟨-, own⟩ | ⟨accumulated, -⟩ |
         ⟨rfl, y, -, low, high, takes⟩
       · exact alone own

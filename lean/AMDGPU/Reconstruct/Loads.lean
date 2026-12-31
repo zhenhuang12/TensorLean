@@ -31,9 +31,8 @@ theorem loaded_dst {op : Pending} {views} {write} (h : write ∈ op.loaded views
     subst h
     simp [vregs]
   | lanewise op =>
-    simp only [loaded, List.mem_map, Option.mem_toList] at h
-    obtain ⟨dst, result, rfl⟩ := h
-    simpa [vregs] using result
+    obtain ⟨dst, same, value, rfl⟩ := Atomic.results_dst h
+    exact same
   | sload | vload | deliver =>
     simp only [loaded, List.mem_map] at h
     obtain ⟨entry, member, rfl⟩ := h
@@ -184,16 +183,19 @@ theorem size_pos (op : Pending) : 0 < op.size := by
   cases op with
   | nload _ load => simp only [size, NarrowLoad.size]; split <;> omega
   | nstore _ short => simp only [size]; split <;> omega
+  | lanewise op => simp only [size, Atomic.size]; split <;> omega
   | _ => simp [size]
 
-theorem size_le (op : Pending) : op.size ≤ 4 := by
+/-- A 64-bit atomic operation is the widest. -/
+theorem size_le (op : Pending) (together : op.Together) : op.size ≤ 4 := by
   cases op with
   | nload _ load => simp only [size, NarrowLoad.size]; split <;> omega
   | nstore _ short => simp only [size]; split <;> omega
+  | lanewise op => exact absurd rfl (together op)
   | _ => exact Nat.le_refl _
 
-theorem size_late {op : Pending} (atomic : op.isLate = true) : op.size = 4 := by
-  cases op <;> first | rfl | cases atomic
+theorem size_atomic {op : Pending} (atomic : op.atomic ≠ none) : op.size = 4 := by
+  cases op <;> first | rfl | exact absurd rfl atomic
 
 theorem together {op : Pending} (plain : op.isLate = false) : op.Together := by
   rintro atomic rfl; cases plain

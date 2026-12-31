@@ -218,6 +218,10 @@ inductive AtomicOp
   | pkAddBf16 (target : Target)
   deriving DecidableEq, Repr
 
+/-- Atomic operations on 64-bit words, `ADD_X2` and `CMPSWAP_X2`. -/
+inductive WideAtomicOp | add | cmpswap
+  deriving DecidableEq, Repr
+
 inductive Instr where
   /-- Idle for `states` wait states. -/
   | nop (states : Nat)
@@ -361,6 +365,8 @@ inductive Instr where
   | narrowStore (short upper : Bool) (src : VReg) (address : Address)
   /-- `compare` is only read by `cmpswap`. `result` receives the value from before the operation. -/
   | atomic (op : AtomicOp) (result : Option VReg) (address : Address) (data compare : VReg)
+  /-- The 64-bit form. `result`, `data` and `compare` are the first of two registers. -/
+  | wideAtomic (op : WideAtomicOp) (result : Option VReg) (address : Address) (data compare : VReg)
   deriving DecidableEq, Repr
 
 namespace Instr
@@ -408,6 +414,12 @@ def keptRegs (form : NarrowLoad) (dst : VReg) : List VReg :=
 def atomicRegs (op : AtomicOp) (data compare : VReg) : List VReg :=
   if op = .cmpswap then [data, compare] else [data]
 
+/-- The registers an `ADD_X2` or `CMPSWAP_X2` takes data from. -/
+def wideAtomicRegs (op : WideAtomicOp) (data compare : VReg) : List VReg :=
+  match op with
+  | .add => [data, data + 1]
+  | .cmpswap => [data, data + 1, compare, compare + 1]
+
 def optionalRegs (source : Option VSrc) : List VReg := source.elim [] srcRegs
 def optionalScalarRegs (source : Option VSrc) : List SReg := source.elim [] scalarRegs
 
@@ -442,6 +454,7 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
   | .cvtF32F64 _ _ dst _ | .flush _ _ dst _ _ _ | .flushScale _ dst _ _ _ _ | .flushFmas _ dst _ _ _
   | .narrowLoad _ dst _ | .packFp8 _ _ _ dst _ _ _ | .sdwa _ dst _ _ _ | .cndmaskSdwa dst _ _ _ | .movDppRows _ dst _ _ => [dst]
   | .atomic _ result _ _ _ => result.toList
+  | .wideAtomic _ result _ _ _ => result.toList.flatMap fun dst => [dst, dst + 1]
   | .pk2 _ _ dst _ _ | .pkFma _ dst _ _ _ | .madU64 dst _ _ _ _ | .pkSel2 _ _ dst _ _
   | .pkSelFma _ dst _ _ _ | .flushPacked _ _ dst _ _ _ | .pkMov dst _ _ | .dsReadTr16 _ dst _ _ | .shift64 _ dst _ _
   | .dsReadTr8 _ dst _ _ | .unpackFp8 _ _ dst _ _
@@ -506,6 +519,7 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
   | .narrowLoad form dst address => addressRegs address ++ keptRegs form dst
   | .narrowStore _ _ src address => src :: addressRegs address
   | .atomic op _ address data compare => addressRegs address ++ atomicRegs op data compare
+  | .wideAtomic op _ address data compare => addressRegs address ++ wideAtomicRegs op data compare
   | .dsBpermute _ addr src _ => [addr, src]
   | .scratchLoad count _ slot => block (scratchReg + slot) count
   | .scratchStore count src _ => block src count
@@ -562,7 +576,7 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
   | .bufferLoad _ _ _ resource _ | .bufferStore _ _ resource _
   | .bufferStores _ _ _ resource _ => [resource, resource + 1, resource + 2, resource + 3]
   | .load _ _ address | .store _ _ address | .narrowLoad _ _ address | .narrowStore _ _ _ address
-  | .atomic _ _ address _ _ => addressScalars address
+  | .atomic _ _ address _ _ | .wideAtomic _ _ address _ _ => addressScalars address
   | _ => []
 
 /-- Scalar registers an instruction reads as lane masks or branch conditions. -/

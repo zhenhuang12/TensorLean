@@ -1,3 +1,4 @@
+import AMDGPU.Semantics.Atomic
 import AMDGPU.Semantics.MachineSpec
 
 /-! Proofs of the expected machine behaviour. -/
@@ -530,7 +531,10 @@ theorem loaded_masked {r : Regs} {op : Pending} {views} (masked : op.Masked r) :
   | sload =>
     obtain ⟨_, -, rfl⟩ := List.mem_map.mp member
     trivial
-  | vload | deliver | lanewise =>
+  | lanewise =>
+    obtain ⟨_, -, _, rfl⟩ := Atomic.results_dst member
+    exact masked
+  | vload | deliver =>
     obtain ⟨_, -, rfl⟩ := List.mem_map.mp member
     exact masked
   | tload | bload =>
