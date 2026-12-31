@@ -663,4 +663,84 @@ theorem active_launch {m : Nat} (numbered : g.x * s.preBlock + m < 2 ^ 31)
   rw [slt_row numbered, count, exact, decide_eq_true_iff]
   exact ⟨fun h => ⟨d.batch, d.head, h⟩, fun h => h.2.2⟩
 
+omit d
+
+/-! ### The state at the entry -/
+
+/-- What the descriptor asks the firmware to load, as the shape has it. -/
+structure Loads (s : Shape) (abi : Lowering.Abi) : Prop where
+  pointer : ∀ L : Lowering.Dispatch, abi.pointerWords L =
+    [(BitVec.ofNat 64 L.kernargBase).extractLsb' 0 32, (BitVec.ofNat 64 L.kernargBase).extractLsb' 32 32]
+  offset : abi.preloadOffset = 0
+  length : abi.preloadLength = s.preloaded
+  users : abi.userSgprCount = 2 + s.preloaded
+  groups : abi.groupIdX = true ∧ abi.groupIdY = true ∧ abi.groupIdZ = true
+
+/-- Firmware that preloads arguments starts every wave in the state `AtEntry` describes, at the
+instruction where the symbolic run starts. -/
+theorem atEntry_preloading {abi : Lowering.Abi} (loads : Loads s abi) (some' : 0 < s.preloaded)
+    {grid : Grid} {num_warps : Nat} {start : Machine grid.Group num_warps}
+    (starts : Starts abi .preloading l.kernarg start) (global : start.global = l.memory)
+    (group : grid.Group) (small : grid.y ≤ 2 ^ 16) (i : Fin num_warps)
+    (rows : s.varlen = true → s.rows l ⟨group.1, group.2.1, group.2.2⟩ < 2 ^ 64)
+    {env : Env} (regs : env.regs = (start.wave group i).regs) (memory : env.global = start.global) :
+    (start.wave group i).pc = 64 ∧ s.AtEntry l ⟨group.1, group.2.1, group.2.2⟩ env i := by
+  have launch := starts.wave group i
+  have user := launch.user
+  have ids := launch.group
+  unfold Lowering.Abi.userWords at user
+  rw [loads.pointer] at user
+  unfold Lowering.Abi.groupWords at ids
+  rw [loads.groups.1, loads.groups.2.1, loads.groups.2.2, loads.users] at ids
+  refine ⟨?_, ?_⟩
+  · have := launch.fresh.1
+    unfold Lowering.Abi.firstPc at this
+    rw [loads.length, if_neg (by omega)] at this
+    exact this
+  exact {
+    kernarg := by
+      have low := user 0 _ rfl
+      have high := user 1 _ rfl
+      change _ = (BitVec.ofNat 64 l.kernarg.toNat).extractLsb' 0 32 at low
+      change _ = (BitVec.ofNat 64 l.kernarg.toNat).extractLsb' 32 32 at high
+      rw [BitVec.ofNat_toNat, BitVec.setWidth_eq] at low high
+      rw [regs, low, high]
+      apply BitVec.eq_of_toNat_eq
+      rw [pair_toNat, BitVec.extractLsb'_toNat, BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow,
+        Nat.shiftRight_eq_div_pow]
+      have := l.kernarg.isLt
+      omega
+    preloaded := fun k inside => by
+      have held := user (2 + k) (l.memory.read (l.kernarg.toNat + 4 * k)) (by
+        rw [List.getElem?_append_right (by simp)]
+        unfold Lowering.Abi.preloadWords
+        simp only [List.length_cons, List.length_nil, List.getElem?_map]
+        rw [show 2 + k - (0 + 1 + 1) = k by omega, List.getElem?_range (by rw [loads.length]; exact inside)]
+        rw [loads.offset, ← global]
+        simp only [Option.map_some, Option.some.injEq, Memory.read, dispatch]
+        simp [Nat.add_assoc])
+      rw [regs, held]
+      rfl
+    ids := fun axis inside => by
+      rw [regs]
+      interval_cases axis
+      · exact ids 0 _ rfl
+      · exact ids 1 _ rfl
+      · exact ids 2 _ rfl
+    items := fun lane => by
+      have inside : Lowering.Dispatch.workItem i lane <
+          (dispatch num_warps grid l.kernarg start.global).groupSize.size := by
+        change 64 * i.val + lane.val < 64 * num_warps * 1 * 1
+        omega
+      rw [regs, launch.item lane inside]
+      change abi.workItemWord ((64 * i.val + lane.val) % (64 * num_warps))
+        ((64 * i.val + lane.val) / (64 * num_warps) % 1)
+        ((64 * i.val + lane.val) / (64 * num_warps * 1)) = _
+      rw [Nat.mod_eq_of_lt (by omega), Nat.mod_one, Nat.mul_one, Nat.div_eq_of_lt (by omega)]
+      unfold Lowering.Abi.workItemWord
+      simp
+    global := memory.trans global
+    batch := group.2.1.isLt.trans_le small
+    rows := rows }
+
 end AMDGPU.AITER.BwdPreprocess.Addresses.Shape
