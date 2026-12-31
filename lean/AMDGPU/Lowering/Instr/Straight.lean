@@ -73,7 +73,7 @@ theorem mask_eq (r r' : Regs) (low : Nat) (lane : Fin 64) (first : r'.sgpr low =
     (second : r'.sgpr (low + 1) = r.sgpr (low + 1)) : r'.mask low lane = r.mask low lane := by
   simp [Regs.mask, Regs.pair, first, second]
 
-theorem exec_get (r : Regs) (lane : Fin 64) : r.exec[lane] = r.mask execReg lane := by
+theorem exec_mask (r : Regs) (lane : Fin 64) : r.exec[lane] = r.mask execReg lane := by
   simp [Regs.exec, Regs.mask]
 
 theorem exec_eq (r r' : Regs) (first : r'.sgpr execReg = r.sgpr execReg)
@@ -517,7 +517,7 @@ theorem writeMasks_run (place : Placement) (scratch : Nat) (free : scratch + 1 <
         have : r₃.pair dst = joined := written r₂ dst joined
         rw [this]
         simp only [joined, dst₂, scratch₂]
-      rw [exec_get]
+      rw [exec_mask]
       simp only [Regs.mask, value, kept, taken, pair₁ dst (by omega), pair₁ execReg (by omega),
         BitVec.getLsbD_or, BitVec.getLsbD_and, BitVec.getLsbD_not, lane.isLt, decide_true,
         Bool.true_and]

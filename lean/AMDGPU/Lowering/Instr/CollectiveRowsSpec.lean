@@ -130,7 +130,7 @@ def scanStep (op : VOp2) (t : Scratch) (key : Fin 64 → Nat) (lane : Fin 64) : 
 /-- Every lane of the value register gets `unit`, then the active ones the operand. -/
 def scan (op : VOp2) (unit : Word) (t : Scratch) (key : Fin 64 → Nat) (a : VSrc) : List Instr :=
   [.smov t.s (.lit unit)] ++
-    (List.finRange 64).map (fun lane => .writelane (t.v + 5) (.reg t.s) (.lit (BitVec.ofNat 32 lane))) ++
+    (List.finRange 64).map (fun lane : Fin 64 => .writelane (t.v + 5) (.reg t.s) (.lit (BitVec.ofNat 32 lane))) ++
     [.vop1 .mov (t.v + 5) a, .vop1 .mov (t.v + 7) (.scalar (.reg t.s))] ++
     (List.finRange 64).flatMap (scanStep op t key)
 

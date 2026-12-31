@@ -184,10 +184,10 @@ theorem warp_words (t : Scratch) (p : Nat) (r : Regs) (free : t.s + 16 ≤ execR
     change ((r₄.vgpr (t.v + 1))[lane]).getLsbD bit = _
     rw [keeps₄.1 _ (by simp)]
     refine value.trans ?_
-    rw [both, keeps₁.sameMask p (by simp) (by simp), ← exec_get r₁, e₁]
+    rw [both, keeps₁.sameMask p (by simp) (by simp), ← exec_mask r₁, e₁]
   · intro bit
     refine (words₄ lane (by rw [e₃]; exact active) bit).trans ?_
-    rw [← exec_get r₃, e₃]
+    rw [← exec_mask r₃, e₃]
   · refine (((keeps₁.append keeps₂).append keeps₃).append keeps₄).mono ?_ ?_ <;>
       · intro index member
         simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false, false_or] at member ⊢
