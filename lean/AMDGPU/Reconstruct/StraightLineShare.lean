@@ -131,7 +131,7 @@ def storesLds : Instr → Bool
 
 theorem effect_stores_none {instr : Instr} {r : Regs} {next : Nat} {queue op}
     (straight : instr.straight = true) (quiet : storesLds instr = false)
-    (effect : instr.effect r next = .memory queue op) : op.stores .lds = [] := by
+    (effect : instr.effect r next = .memory queue op) : op.placed .lds = [] := by
   cases instr with
   | sload | dsRead32 | bufferLoad | bufferStore =>
     simp only [Instr.effect] at effect

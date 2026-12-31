@@ -28,7 +28,7 @@ theorem crossed_of_run {program : Program} {start : Machine Unit 2} {test : Pend
 /-- The operation loads or stores the first LDS word. -/
 def loadsFirst (op : Pending) : Bool := op.reads.any (· = (.lds, 0)) && op.size == 4
 
-def storesFirst (op : Pending) : Bool := (op.stores .lds).any (·.1 = 0) && op.size == 4
+def storesFirst (op : Pending) : Bool := (op.placed .lds).any (·.1 = 0) && op.size == 4
 
 theorem loadsFirst_reads {op : Pending} (loads : loadsFirst op = true) : op.ReadsAt .lds 0 := by
   simp only [loadsFirst, Bool.and_eq_true, List.any_eq_true, decide_eq_true_eq, beq_iff_eq] at loads
@@ -214,7 +214,8 @@ theorem next (i : Fin 2) (n : Nat) (less : n < 9) :
     refine .plan (.carry (instr := .barrier) (size := 1) rfl rfl rfl fun op member => ?_)
     obtain rfl : op = share i := by
       simpa [point] using (Point.mem_carried.mp member).1
-    refine ⟨fun entry member k small => ?_, by simp [share, Pending.reads]⟩
+    refine ⟨fun entry member k small => ?_, by simp [share, Pending.reads], nofun⟩
+    rw [Pending.puts_plain rfl] at member
     obtain ⟨-, rfl⟩ := stores_own member
     exact ⟨owned i 1 .lds small, filled_own i k small⟩
   | 2 =>
@@ -239,7 +240,7 @@ theorem next (i : Fin 2) (n : Nat) (less : n < 9) :
     refine .carry (instr := .barrier) (size := 1) rfl rfl rfl fun op member => ?_
     obtain rfl : op = fetch i := by
       simpa [point] using (Point.mem_carried.mp member).1
-    refine ⟨by simp [fetch, Pending.stores], fun entry member k small => .inr ?_⟩
+    refine ⟨by simp [fetch, Pending.puts, Pending.stores], fun entry member _ k small => .inr ?_, nofun⟩
     rw [fetch_reads i entry member]
     refine ⟨owned i 2 .lds small, rfl, id, fun store member stores => ?_⟩
     obtain rfl : store = fetch i := by simpa [point] using member
@@ -276,7 +277,7 @@ theorem valid : plan.ValidWith cells program access start path where
   finished _ _ := rfl
   barriers _ _ := Nat.le_refl _
   stale_start _ _ _ _ h := h
-  reads_apart _ _ _ _ _ _ := ⟨rfl, rfl⟩
+  reads_apart _ _ _ _ _ _ := .inl ⟨rfl, rfl, rfl⟩
   stores_apart _ _ _ _ _ _ := rfl
   cells_apart _ shared := absurd rfl shared
   cells_covered _ shared := absurd rfl shared
@@ -370,7 +371,7 @@ theorem race_of_races {m : Machine Unit 2} (races : races m = true) : m.Race := 
   obtain ⟨entry, member, covers⟩ := storesFirst_stores stores
   refine ⟨(), 1, (), 0, by simp, store, by simp [Wave.outstanding, inside'], load,
     by simp [Wave.outstanding, inside], .lds, 0, fun _ => rfl,
-    ⟨entry, (Pending.plain_land plain).2 .lds ▸ member, covers⟩, .inl (loadsFirst_reads loads), ?_⟩
+    ⟨entry, (Pending.plain_land plain).2 .lds ▸ Pending.placed_plain plain ▸ member, covers⟩, .inl (loadsFirst_reads loads), ?_⟩
   rintro ⟨atomic, -⟩
   cases store with
   | rmw | lanewise => cases plain

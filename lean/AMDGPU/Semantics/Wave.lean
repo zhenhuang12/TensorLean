@@ -393,10 +393,17 @@ structure Buffer where
   base : Nat
   records : Nat
 
+/-- Loads, stores and atomic operations of whole words, halves and bytes take the format from the opcode and
+return the components in order, so the number format and the component selection in the lower 15 bits of the
+last word have no effect. The data format in the next 4 bits may be anything but 0, which marks an unbound
+resource. No field above them is set (CDNA3 and CDNA4 ISA, sections 9.1.4 and 9.1.8). -/
+def rawFormat (word3 : Word) : Bool :=
+  Nat.blt 0 (word3.toNat / 2 ^ 15) && Nat.blt (word3.toNat / 2 ^ 15) 16
+
 def Regs.buffer? (r : Regs) (resource : SReg) : Option Buffer :=
   let word1 := r.sgpr (resource + 1)
   let word3 := r.sgpr (resource + 3)
-  if word1.extractLsb' 16 16 = 0 ∧ word3 = 0x27000 then
+  if word1.extractLsb' 16 16 = 0 ∧ rawFormat word3 = true then
     some ⟨(word1.extractLsb' 0 16 ++ r.sgpr resource).toNat, (r.sgpr (resource + 2)).toNat⟩
   else none
 
@@ -621,7 +628,8 @@ structure Transfer where
 active or not. -/
 def Instr.transfer? (instr : Instr) (r : Regs) : Option Transfer :=
   match instr with
-  | .ldsLoad target count addr resource => (r.locate (.buffer addr resource 0)).map fun location =>
+  | .ldsLoad target count addr resource base =>
+    (r.locate (.bufferBase target addr resource base 0)).map fun location =>
     let bits := match target with | .gfx942 => 16 | .gfx950 => 18
     let start := (r.sgpr m0Reg).toNat % 2 ^ bits / 4 * 4
     { mask := r.exec

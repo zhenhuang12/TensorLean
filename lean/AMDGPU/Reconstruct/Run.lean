@@ -60,7 +60,7 @@ theorem Reaches.issued {x y : Point} (run : P.Reaches program access g i x y) :
     intro op member
     have := ih op member
     cases next.moves_none with
-    | @memory _ _ queue => cases queue <;> simp [push, this]
+    | @memory _ _ queue => cases queue <;> simp [emit, push, this]
     | _ => simp [this]
 
 /-- A run as a sequence of points. -/

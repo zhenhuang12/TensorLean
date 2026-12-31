@@ -89,11 +89,16 @@ theorem transfer_has (r : Regs) (buffer : Buffer) (target : Target) {count : Nat
     ∃ word, (ldsTransfer r buffer target count addr).words[k]? = some word :=
   ⟨_, List.getElem?_eq_getElem (by simpa [ldsTransfer] using small)⟩
 
+/-- Without a scalar offset the range check is the same on every device. -/
+theorem locate_unshifted (r : Regs) (target : Target) (addr : VReg) (resource : SReg) (offset : Nat) :
+    r.locate (.bufferBase target addr resource (.lit 0) offset) = r.locate (.buffer addr resource offset) := by
+  simp [Regs.locate, Regs.ssrc]
+
 theorem lds_load_effect (r : Regs) (target : Target) (count : Nat) (addr : VReg)
-    (resource : SReg) (next : Nat) :
-    (Instr.ldsLoad target count addr resource).effect r next = match r.buffer? resource with
+    (resource : SReg) (base : SSrc) (next : Nat) :
+    (Instr.ldsLoad target count addr resource base).effect r next = match r.buffer? resource with
       | none => .fault
-      | some buffer => .memory .vm (.fill (ldsTransfer r buffer target count addr)) := by
+      | some buffer => .memory .vm (.fill (ldsTransfer r (shifted target buffer (r.ssrc base).toNat) target count addr)) := by
   simp only [Instr.effect, Instr.transfer?, Regs.locate]
   cases r.buffer? resource with
   | none => rfl
@@ -102,16 +107,16 @@ theorem lds_load_effect (r : Regs) (target : Target) (count : Nat) (addr : VReg)
       (List.map_congr_left fun k _ => Prod.ext ?_ ?_)
     · apply Vector.ext
       intro lane inside
-      simp [Location.address, Buffer.address?, Nat.add_assoc]
+      simp [Location.address, Buffer.address?, shifted, Nat.add_assoc]
     · apply Vector.ext
       intro lane inside
       cases target <;> simp only [Vector.getElem_ofFn, ldsPlace]
 
 theorem lds_load_effect_expected : LdsLoadEffectExpected := by
-  intro r target count addr resource next
+  intro r target count addr resource base next
   simp only [lds_load_effect]
   refine ⟨fun none => by rw [none], fun buffer found =>
-    ⟨.fill (ldsTransfer r buffer target count addr), by rw [found], rfl, rfl, rfl, fun entry => ?_,
+    ⟨.fill (ldsTransfer r (shifted target buffer (r.ssrc base).toNat) target count addr), by rw [found], rfl, rfl, rfl, fun entry => ?_,
       rfl, fun byte => ?_⟩⟩
   · rw [fill_reads]
     constructor
@@ -120,7 +125,7 @@ theorem lds_load_effect_expected : LdsLoadEffectExpected := by
       obtain ⟨small, same⟩ := transfer_word.mp inside
       exact ⟨lane, k, active, small, global, (same lane).1.symm.trans here⟩
     · rintro ⟨lane, k, active, small, global, here⟩
-      obtain ⟨word, inside⟩ := transfer_has r buffer target addr small
+      obtain ⟨word, inside⟩ := transfer_has r (shifted target buffer (r.ssrc base).toNat) target addr small
       exact ⟨word, List.mem_of_getElem? inside, lane, active, global,
         ((transfer_word.mp inside).2 lane).1.trans here⟩
   · constructor
@@ -131,7 +136,7 @@ theorem lds_load_effect_expected : LdsLoadEffectExpected := by
       rw [(same lane).2] at low high
       exact ⟨lane, k, active, small, low, high⟩
     · rintro ⟨lane, k, active, small, low, high⟩
-      obtain ⟨word, inside⟩ := transfer_has r buffer target addr small
+      obtain ⟨word, inside⟩ := transfer_has r (shifted target buffer (r.ssrc base).toNat) target addr small
       exact ⟨(ldsPlace target r count lane k, 0), (fill_written _ _).mpr ⟨word,
         List.mem_of_getElem? inside, lane, active,
         by rw [((transfer_word.mp inside).2 lane).2]⟩, low, high⟩
@@ -193,7 +198,7 @@ theorem lds_place_unique {target : Target} {r : Regs} {count : Nat} {lane lane' 
   omega
 
 theorem lds_load_lands_expected : LdsLoadLandsExpected := by
-  intro Group _ waves m g i rest r target count addr resource next buffer op result found effect
+  intro Group _ waves m g i rest r target count addr resource base next buffer op result found effect
     allowed settled after
   rw [lds_load_effect, found] at effect
   cases effect
@@ -204,7 +209,7 @@ theorem lds_load_lands_expected : LdsLoadLandsExpected := by
     rw [this]; rfl
   have entries : ∀ entry, entry ∈ result.order .lds ↔ ∃ (lane : Fin 64) (k : Nat),
       r.exec[lane] = true ∧ k < count ∧ entry = (ldsPlace target r count lane k,
-        ((buffer.address? ((r.vgpr addr)[lane].toNat + 4 * k)).map
+        (((shifted target buffer (r.ssrc base).toNat).address? ((r.vgpr addr)[lane].toNat + 4 * k)).map
           (result.views k lane).read).getD 0) := by
     intro entry
     rw [(allowed.order .lds).mem_iff, fill_arrived]
@@ -213,20 +218,20 @@ theorem lds_load_lands_expected : LdsLoadLandsExpected := by
       obtain ⟨small, same⟩ := transfer_word.mp inside
       exact ⟨lane, k, active, small, by rw [(same lane).1, (same lane).2]⟩
     · rintro ⟨lane, k, active, small, rfl⟩
-      obtain ⟨word, inside⟩ := transfer_has r buffer target addr small
+      obtain ⟨word, inside⟩ := transfer_has r (shifted target buffer (r.ssrc base).toNat) target addr small
       have same := (transfer_word.mp inside).2 lane
       exact ⟨k, word, inside, lane, active, by rw [same.1, same.2]⟩
   refine ⟨fun lane active k small => ?_, fun byte outside => ?_, global,
     fun h other => Function.update_of_ne other .., ?_⟩
-  · have value : ((buffer.address? ((r.vgpr addr)[lane].toNat + 4 * k)).map
-        (result.views k lane).read).getD 0 = bufferWord m.global r buffer addr lane k := by
+  · have value : (((shifted target buffer (r.ssrc base).toNat).address? ((r.vgpr addr)[lane].toNat + 4 * k)).map
+        (result.views k lane).read).getD 0 = bufferWord m.global r (shifted target buffer (r.ssrc base).toNat) addr lane k := by
       unfold bufferWord
-      cases here : buffer.address? ((r.vgpr addr)[lane].toNat + 4 * k) with
+      cases here : (shifted target buffer (r.ssrc base).toNat).address? ((r.vgpr addr)[lane].toNat + 4 * k) with
       | none => rfl
       | some address =>
         have read : (Space.global, address) ∈
-            (Pending.fill (ldsTransfer r buffer target count addr)).reads := by
-          obtain ⟨word, inside⟩ := transfer_has r buffer target addr small
+            (Pending.fill (ldsTransfer r (shifted target buffer (r.ssrc base).toNat) target count addr)).reads := by
+          obtain ⟨word, inside⟩ := transfer_has r (shifted target buffer (r.ssrc base).toNat) target addr small
           exact (fill_reads _ _).mpr ⟨word, List.mem_of_getElem? inside, lane, active, rfl,
             ((transfer_word.mp inside).2 lane).1.trans here⟩
         have same : ∀ j < 4, result.views k lane (address + j) = m.global (address + j) :=
@@ -235,7 +240,7 @@ theorem lds_load_lands_expected : LdsLoadLandsExpected := by
           same 2 (by omega), same 1 (by omega), show result.views k lane address = m.global address
             from same 0 (by omega)]
     have bytes : ∀ j < 4, after.lds g (ldsPlace target r count lane k + j) =
-        wordByte (bufferWord m.global r buffer addr lane k) j := by
+        wordByte (bufferWord m.global r (shifted target buffer (r.ssrc base).toNat) addr lane k) j := by
       intro j bound
       rw [lds, ← value]
       refine put_lands _ _ j _ ((entries _).mpr ⟨lane, k, active, small, rfl⟩) bound rfl ?_ _
@@ -250,9 +255,9 @@ theorem lds_load_lands_expected : LdsLoadLandsExpected := by
   · rw [lds]
     refine put_outside _ _ _ fun entry member inside => outside ?_
     obtain ⟨lane, k, active, small, rfl⟩ := (entries entry).mp member
-    exact ((lds_load_effect_expected r target count addr resource 0).2 buffer found).elim
+    exact ((lds_load_effect_expected r target count addr resource base 0).2 buffer found).elim
       fun op holds => by
-        have same : op = .fill (ldsTransfer r buffer target count addr) := by
+        have same : op = .fill (ldsTransfer r (shifted target buffer (r.ssrc base).toNat) target count addr) := by
           have := holds.1
           rw [lds_load_effect, found] at this
           cases this; rfl
@@ -270,7 +275,7 @@ theorem lds_load_early_expected : LdsLoadEarlyExpected := by
   · exact fun same => other (Prod.ext_iff.mp same).2
   · obtain ⟨entry, inside, covers⟩ := stores
     refine ⟨entry, ?_, covers⟩
-    cases op <;> first | exact inside | simp [Pending.stores] at inside
+    cases op <;> first | exact inside | simp [Pending.placed, Pending.stores] at inside
   · exact fun both => Bool.false_ne_true both.1
 
 theorem set_vgpr (r : Regs) (dst index : VReg) (mask : Lanes Bool) (value : Lanes Word) :

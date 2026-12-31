@@ -187,6 +187,9 @@ class DecodeTests(unittest.TestCase):
                 # The decoder accepts nothing that raises EXP_CNT, so its field has no effect.
                 if text.startswith("s_waitcnt") and bit in (4, 5, 6):
                     continue
+                # Nor has a priority. Bit 16 makes it `s_sleep`.
+                if text.startswith("s_setprio") and bit in (0, 1, 16):
+                    continue
                 changed = list(words)
                 changed[bit // 32] ^= 1 << bit % 32
                 cases.append((target, changed))
