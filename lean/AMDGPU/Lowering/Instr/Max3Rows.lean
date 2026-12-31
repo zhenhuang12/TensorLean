@@ -57,33 +57,51 @@ theorem half_max_order (target : Target) (a b c : Half) {p q : WithBot (WithTop 
   have number : F16.isNaN (F16.extremum false a b) = false := decide_eq_false (order_nan result)
   simp only [F16Op.eval, number, Bool.false_eq_true, ite_false, result]
 
+theorem zero_code (x : Double) (h : F64.isZero x = true) : F64.decode x = .finite (x.getLsbD 63) 0 := by
+  have clear : x &&& 0x7fffffffffffffff = 0 := by simpa [F64.isZero] using h
+  have exponent : x.extractLsb' 52 11 = 0 := by
+    have this : (x &&& 0x7fffffffffffffff).extractLsb' 52 11 = (0 : Double).extractLsb' 52 11 := congrArg (·.extractLsb' 52 11) clear
+    rw [BitVec.extractLsb'_and, show (0x7fffffffffffffff : Double).extractLsb' 52 11 = BitVec.allOnes 11 by decide, BitVec.and_allOnes] at this
+    exact this.trans (by decide)
+  have mantissa : x.extractLsb' 0 52 = 0 := by
+    have this : (x &&& 0x7fffffffffffffff).extractLsb' 0 52 = (0 : Double).extractLsb' 0 52 := congrArg (·.extractLsb' 0 52) clear
+    rw [BitVec.extractLsb'_and, show (0x7fffffffffffffff : Double).extractLsb' 0 52 = BitVec.allOnes 52 by decide, BitVec.and_allOnes] at this
+    exact this.trans (by decide)
+  simp [F64.decode, F64.exponent, exponent, mantissa]
+
 theorem double_max_order (target : Target) (a b c : Double) {p q : WithBot (WithTop ℚ)} (first : order (F64.decode a) = some p)
     (second : order (F64.decode b) = some q) : order (F64.decode (F64Op.max.eval target a b c)) = some (p ⊔ q) := by
   have na : F64.isNaN a = false := decide_eq_false (order_nan first)
   have nb : F64.isNaN b = false := decide_eq_false (order_nan second)
-  have zero (x : Double) (h : F64.isZero x = true) : F64.decode x = .finite (x.getLsbD 63) 0 := by
-    have clear : x &&& 0x7fffffffffffffff = 0 := by simpa [F64.isZero] using h
-    have exponent : x.extractLsb' 52 11 = 0 := by
-      have this : (x &&& 0x7fffffffffffffff).extractLsb' 52 11 = (0 : Double).extractLsb' 52 11 := congrArg (·.extractLsb' 52 11) clear
-      rw [BitVec.extractLsb'_and, show (0x7fffffffffffffff : Double).extractLsb' 52 11 = BitVec.allOnes 11 by decide, BitVec.and_allOnes] at this
-      exact this.trans (by decide)
-    have mantissa : x.extractLsb' 0 52 = 0 := by
-      have this : (x &&& 0x7fffffffffffffff).extractLsb' 0 52 = (0 : Double).extractLsb' 0 52 := congrArg (·.extractLsb' 0 52) clear
-      rw [BitVec.extractLsb'_and, show (0x7fffffffffffffff : Double).extractLsb' 0 52 = BitVec.allOnes 52 by decide, BitVec.and_allOnes] at this
-      exact this.trans (by decide)
-    simp [F64.decode, F64.exponent, exponent, mantissa]
   have less := less_order a b p q first second
   simp only [F64Op.eval, F64.decode_withNaN, F64.extremum, F64.isSignaling, na, nb, Bool.false_and, Bool.or_self,
     Bool.false_eq_true, ite_false]
   split_ifs with zeros sign lt
   · rw [Bool.and_eq_true] at zeros
-    rw [first, order_finite first _ (zero a zeros.1), order_finite second _ (zero b zeros.2), sup_idem]
+    rw [first, order_finite first _ (zero_code a zeros.1), order_finite second _ (zero_code b zeros.2), sup_idem]
   · rw [Bool.and_eq_true] at zeros
-    rw [second, order_finite first _ (zero a zeros.1), order_finite second _ (zero b zeros.2), sup_idem]
+    rw [second, order_finite first _ (zero_code a zeros.1), order_finite second _ (zero_code b zeros.2), sup_idem]
   · rw [less] at lt
     rw [first, sup_eq_left.mpr (by simpa using lt)]
   · rw [less] at lt
     rw [second, sup_eq_right.mpr (le_of_lt (by simpa using lt))]
+
+theorem double_min_order (target : Target) (a b c : Double) {p q : WithBot (WithTop ℚ)} (first : order (F64.decode a) = some p)
+    (second : order (F64.decode b) = some q) : order (F64.decode (F64Op.min.eval target a b c)) = some (p ⊓ q) := by
+  have na : F64.isNaN a = false := decide_eq_false (order_nan first)
+  have nb : F64.isNaN b = false := decide_eq_false (order_nan second)
+  have less := less_order a b p q first second
+  simp only [F64Op.eval, F64.decode_withNaN, F64.extremum, F64.isSignaling, na, nb, Bool.false_and, Bool.or_self,
+    Bool.false_eq_true, ite_false, ite_true]
+  split_ifs with zeros sign lt
+  · rw [Bool.and_eq_true] at zeros
+    rw [first, order_finite first _ (zero_code a zeros.1), order_finite second _ (zero_code b zeros.2), inf_idem]
+  · rw [Bool.and_eq_true] at zeros
+    rw [second, order_finite first _ (zero_code a zeros.1), order_finite second _ (zero_code b zeros.2), inf_idem]
+  · rw [less] at lt
+    rw [first, inf_eq_left.mpr (le_of_lt (by simpa using lt))]
+  · rw [less] at lt
+    rw [second, inf_eq_right.mpr (by simpa using lt)]
 
 /-- The maximum of three numbers is one of the codes. -/
 theorem max3_code (target : Target) {a b c : Word} {p q s : WithBot (WithTop ℚ)} (first : order (decode a) = some p)

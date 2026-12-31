@@ -12,6 +12,12 @@ namespace AMDGPU
 
 namespace F64
 
+/-- The number of a code. -/
+def number? (bits : Double) : Option ℚ :=
+  match decode bits with
+  | .finite negative magnitude => some (F32.signed negative magnitude)
+  | _ => none
+
 /-- A power of two that `V_LDEXP_F64` applies. -/
 def ldexp (target : Target) (value : Double) (power : Word) : Double := F64Op.ldexp.eval target value (power.setWidth 64) 0
 

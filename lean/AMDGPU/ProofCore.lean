@@ -18,6 +18,7 @@ import AMDGPU.Lowering.Instr.CopyGroups
 import AMDGPU.Lowering.Instr.Diverge
 import AMDGPU.Lowering.Instr.Divide
 import AMDGPU.Lowering.Instr.DivideDouble
+import AMDGPU.Lowering.Instr.DoubleIntegers
 import AMDGPU.Lowering.Instr.DivideFloat
 import AMDGPU.Lowering.Instr.Double
 import AMDGPU.Lowering.Instr.DoubleOrder

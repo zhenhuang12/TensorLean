@@ -18,12 +18,6 @@ theorem two_le {a b : ℤ} (h : a ≤ b) : (2 : ℚ) ^ a ≤ 2 ^ b := zpow_le_zp
 
 theorem two_join (a b : ℤ) : (2 : ℚ) ^ a * 2 ^ b = 2 ^ (a + b) := (zpow_add₀ two_ne_zero a b).symm
 
-/-- The number of a code. -/
-def number? (bits : Double) : Option ℚ :=
-  match decode bits with
-  | .finite negative magnitude => some (signed negative magnitude)
-  | _ => none
-
 theorem number_finite {bits : Double} {x : ℚ} (h : number? bits = some x) :
     ∃ s m, decode bits = .finite s m ∧ x = signed s m := by
   unfold number? at h
@@ -275,8 +269,9 @@ theorem finite_nonneg {bits : Double} {s : Bool} {m : ℚ} (value : decode bits 
   obtain ⟨-, n, -, rfl, -⟩ := grid bits value
   exact mul_nonneg (Nat.cast_nonneg _) (zpow_nonneg (by norm_num) _)
 
-/-- Rounding keeps a number of 53 bits above the denormal range. -/
-theorem rounded_grid (s : Bool) (n : ℕ) (k : ℤ) (short : n ≤ 2 ^ 53) (low : -1022 ≤ k) (high : k ≤ 1000) :
+/-- Rounding keeps a number of 53 bits that is not too large. -/
+theorem rounded_fits (s : Bool) (n : ℕ) (k : ℤ) (short : n ≤ 2 ^ 53) (low : -1022 ≤ k)
+    (fits : (n : ℚ) * 2 ^ (k - 52) ≤ format.maxFinite) :
     rounded (signed s (n * 2 ^ (k - 52))) s = .finite s (n * 2 ^ (k - 52)) := by
   rcases Nat.eq_zero_or_pos n with rfl | positive
   · cases s <;> simp [rounded, signed]
@@ -294,18 +289,7 @@ theorem rounded_grid (s : Bool) (n : ℕ) (k : ℤ) (short : n ≤ 2 ^ 53) (low 
       rw [spacing, mul_comm, Int.cast_natCast]
     change |roundTo 53 (-1022) x| = q
     rw [abs_roundTo, abs, same]
-  have range : q ≤ format.maxFinite := by
-    rw [maxFinite_eq, ← value]
-    have first : (n : ℚ) ≤ 2 ^ 53 := by exact_mod_cast short
-    have second : (2 : ℚ) ^ (k - 52) ≤ 2 ^ (948 : ℤ) := two_le (by omega)
-    have split : (2 : ℚ) ^ (971 : ℤ) = 2 ^ (948 : ℤ) * 2 ^ (23 : ℤ) := by rw [two_join]; norm_num
-    have scale : (0 : ℚ) < 2 ^ (948 : ℤ) := by positivity
-    rw [split]
-    calc (n : ℚ) * 2 ^ (k - 52) ≤ 2 ^ 53 * 2 ^ (948 : ℤ) :=
-          mul_le_mul first second (by positivity) (by positivity)
-      _ ≤ _ := by
-        rw [mul_comm ((2 : ℚ) ^ (948 : ℤ)), ← mul_assoc]
-        exact mul_le_mul_of_nonneg_right (by norm_num) scale.le
+  have range : q ≤ format.maxFinite := value ▸ fits
   have nonzero : signed s q ≠ 0 := by
     intro zero
     have := magnitude s
@@ -314,6 +298,22 @@ theorem rounded_grid (s : Bool) (n : ℕ) (k : ℤ) (short : n ≤ 2 ^ 53) (low 
   rw [rounded, ite_eq_right nonzero, fixed _ (magnitude s), ite_eq_right (not_lt.mpr range)]
   congr 1
   cases s <;> simp [signed, pos, pos.le]
+
+/-- Rounding keeps a number of 53 bits above the denormal range. -/
+theorem rounded_grid (s : Bool) (n : ℕ) (k : ℤ) (short : n ≤ 2 ^ 53) (low : -1022 ≤ k) (high : k ≤ 1000) :
+    rounded (signed s (n * 2 ^ (k - 52))) s = .finite s (n * 2 ^ (k - 52)) := by
+  refine rounded_fits s n k short low ?_
+  rw [maxFinite_eq]
+  have first : (n : ℚ) ≤ 2 ^ 53 := by exact_mod_cast short
+  have second : (2 : ℚ) ^ (k - 52) ≤ 2 ^ (948 : ℤ) := two_le (by omega)
+  have split : (2 : ℚ) ^ (971 : ℤ) = 2 ^ (948 : ℤ) * 2 ^ (23 : ℤ) := by rw [two_join]; norm_num
+  have scale : (0 : ℚ) < 2 ^ (948 : ℤ) := by positivity
+  rw [split]
+  calc (n : ℚ) * 2 ^ (k - 52) ≤ 2 ^ 53 * 2 ^ (948 : ℤ) :=
+        mul_le_mul first second (by positivity) (by positivity)
+    _ ≤ _ := by
+      rw [mul_comm ((2 : ℚ) ^ (948 : ℤ)), ← mul_assoc]
+      exact mul_le_mul_of_nonneg_right (by norm_num) scale.le
 
 theorem decode_ldexp (target : Target) (value : Double) (power : Word) :
     decode (ldexp target value power) = match decode value with
@@ -818,7 +818,7 @@ theorem divide_double_expected : DivideDoubleExpected := by
     omega
   · intro index member
     simp only [divideSteps, List.flatMap_cons, List.flatMap_nil, LaneStep.pairs, List.append_nil, List.nil_append,
-      List.cons_append, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at member ⊢
+      List.cons_append, List.mem_cons, List.not_mem_nil, or_false] at member ⊢
     omega
 
 end Lowering.Rows
