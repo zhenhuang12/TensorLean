@@ -1294,7 +1294,7 @@ theorem name_binding_exact : NameBindingExact := by
   change Option.map _ (Except.toOption (match json.getObjVal? "kernels", textAt json "class",
     textAt json "kernel" with | _, _, _ => _)) = _
   cases list : json.getObjVal? "kernels" with
-  | error => 
+  | error =>
     have none : listAt json "kernels" = none := by simp [listAt, list]
     rw [none]
     cases textAt json "class" <;> cases textAt json "kernel" <;> rfl
