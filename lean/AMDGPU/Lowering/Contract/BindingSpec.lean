@@ -52,12 +52,14 @@ def elementNames : String × SrcVar → List (String × SrcVar)
       (name ++ ".elementBytes", .compileTime bytes)
   | _ => []
 
-/-- A name has its first binding among the kernel's variables, then among the names those add, then
-among the dispatch's. No other name is bound. -/
+/-- A name's first binding among the kernel's variables, then among the names those add, then among
+the dispatch's. -/
+def boundName (vars : List (String × SrcVar)) (name : String) : Option SrcVar :=
+  ((vars.lookup name).or ((vars.flatMap elementNames).lookup name)).or (launchNames.lookup name)
+
+/-- Every name is bound as `boundName` says, and no other name is bound. -/
 def BoundNamesExpected : Prop :=
-  ∀ (vars : List (String × SrcVar)) (name : String),
-    Binding.ofVars vars name =
-      ((vars.lookup name).or ((vars.flatMap elementNames).lookup name)).or (launchNames.lookup name)
+  ∀ (vars : List (String × SrcVar)) (name : String), Binding.ofVars vars name = boundName vars name
 
 /-- The names of real pointers. gfx942's BF8 keeps its own name. -/
 def ElementVarsExpected : Prop :=
@@ -146,6 +148,107 @@ def ReadVarRejects : Prop :=
   rejected (.mkObj [("kernarg", .num 0), ("srcType", .mkObj [("float", .str "e3m4")])]) ∧
   rejected (.mkObj [("kernarg", .num 0),
     ("srcType", .mkObj [("int", .mkObj [("width", .num 24), ("signed", .bool true)])])])
+
+/-! ### Exactly what is read
+
+Each reader succeeds on the forms below and on nothing else. A member that no form names is ignored,
+as the PTX reader ignores it. -/
+
+/-- The object has no member `field`. -/
+def Lacks (json : Json) (field : String) : Prop := ∀ value, json.getObjVal? field ≠ .ok value
+
+/-- The type a JSON value stands for. An object written as several types is a pointer first, then a
+float, then an integer. -/
+inductive ReadsType (target : Target) : Json → SrcType → Prop
+  | bool : ReadsType target (.str "bool") .bool
+  | pointer {json pointee type} (member : json.getObjVal? "pointer" = .ok pointee)
+      (read : ReadsType target pointee type) : ReadsType target json (.pointer type)
+  | float {json name format} (first : Lacks json "pointer")
+      (member : json.getObjVal? "float" = .ok (.str name))
+      (named : (name, format) ∈ formatNames ++ sharedNames target) :
+      ReadsType target json (.float format)
+  | int {json int} (width : Width) (signed : Bool)
+      (first : Lacks json "pointer") (second : Lacks json "float")
+      (member : json.getObjVal? "int" = .ok int)
+      (bits : int.getObjVal? "width" = .ok (.num width.bits))
+      (sign : int.getObjVal? "signed" = .ok (.bool signed)) :
+      ReadsType target json (.int width signed)
+
+/-- A type is read exactly where the JSON value stands for one. -/
+def ReadTypeExact : Prop :=
+  ∀ target json type, readType target json = .ok type ↔ ReadsType target json type
+
+/-- The variable a JSON value stands for. The order of the kinds is that of the PTX reader:
+`compileTime` whatever its value, `compileTimeReal` if it is a number, `compileTimeString` if it is a
+string, `tensorMap`, which has no AMDGPU variable, and an argument last. -/
+inductive ReadsVar (target : Target) (json : Json) : SrcVar → Prop
+  | compileTime (value : ℤ) (member : json.getObjVal? "compileTime" = .ok (.num value)) :
+      ReadsVar target json (.compileTime value)
+  | compileTimeReal (mantissa : ℤ) (exponent : ℕ) (first : Lacks json "compileTime")
+      (member : json.getObjVal? "compileTimeReal" = .ok (.num ⟨mantissa, exponent⟩)) :
+      ReadsVar target json (.compileTimeReal (mantissa / 10 ^ exponent))
+  | compileTimeString (name : String) (first : Lacks json "compileTime")
+      (second : ∀ number, json.getObjVal? "compileTimeReal" ≠ .ok (.num number))
+      (member : json.getObjVal? "compileTimeString" = .ok (.str name)) :
+      ReadsVar target json (.compileTimeString name)
+  | kernarg {written type} (offset : ℕ) (first : Lacks json "compileTime")
+      (second : ∀ number, json.getObjVal? "compileTimeReal" ≠ .ok (.num number))
+      (third : ∀ name, json.getObjVal? "compileTimeString" ≠ .ok (.str name))
+      (fourth : Lacks json "tensorMap")
+      (member : json.getObjVal? "kernarg" = .ok (.num offset))
+      (typed : json.getObjVal? "srcType" = .ok written) (read : ReadsType target written type) :
+      ReadsVar target json (.kernarg offset type)
+
+/-- A variable is read exactly where the JSON value stands for one. -/
+def ReadVarExact : Prop :=
+  ∀ target json var, readVar target json = .ok var ↔ ReadsVar target json var
+
+/-- The variable lies in one argument of the code object, if it is an argument. -/
+def LiesIn (args : List Launch.Arg) : SrcVar → Prop
+  | .kernarg offset type => ∃ bytes, storedBytes type = some bytes ∧
+      ∃ arg ∈ args, arg.offset ≤ offset ∧ offset + bytes ≤ arg.offset + arg.size
+  | _ => True
+
+/-- An entry is read exactly where its value stands for a variable inside the arguments. Every error
+begins with the entry's name, and goes on with the reason. -/
+def ReadEntryExact : Prop :=
+  ∀ (target : Target) (args : List Launch.Arg) (name : String) (json : Json),
+    let read := readEntry target args (name, json)
+    (∀ bound, read = .ok bound ↔
+      bound.1 = name ∧ ReadsVar target json bound.2 ∧ LiesIn args bound.2) ∧
+    (∀ message, read = .error message → ∃ reason, message = name ++ ": " ++ reason) ∧
+    (∀ reason, readVar target json = .error reason → read = .error (name ++ ": " ++ reason)) ∧
+    ∀ var, ReadsVar target json var → ¬LiesIn args var →
+      read = .error (name ++ ": outside the kernel arguments of the code object")
+
+/-- The entry of `kernel` in a file: the file itself where it lists no kernels, or the only one of
+that name in its list. A `kernels` member that is no list does not excuse a file from its name. -/
+inductive EntryOf (json : Json) (kernel : String) : Json → Prop
+  | file (single : ∀ entries, json.getObjVal? "kernels" ≠ .ok (.arr entries))
+      (named : json.getObjVal? "kernel" = .ok (.str kernel)) : EntryOf json kernel json
+  | listed {entries before entry after} (several : json.getObjVal? "kernels" = .ok (.arr entries))
+      (place : entries.toList = before ++ entry :: after)
+      (named : entry.getObjVal? "kernel" = .ok (.str kernel))
+      (only : ∀ other ∈ before ++ after, other.getObjVal? "kernel" ≠ .ok (.str kernel)) :
+      EntryOf json kernel entry
+
+/-- A file's binding is that of all variables its entry writes, and a file is rejected where the
+entry is missing or one of them cannot be read. The error names a variable that cannot. -/
+def BindingFileExact : Prop :=
+  ∀ (target : Target) (args : List Launch.Arg) (json : Json) (kernel : String),
+    (∀ binding, Binding.ofJson target args json kernel = .ok binding ↔
+      ∃ entry written vars, EntryOf json kernel entry ∧
+        entry.getObjVal? "vars" = .ok (.obj written) ∧
+        List.Forall₂ (fun source bound => bound.1 = source.1 ∧ ReadsVar target source.2 bound.2 ∧
+          LiesIn args bound.2) written.toList vars ∧
+        binding = boundName vars) ∧
+    (∀ names, Binding.namesOfFile json kernel = .ok names ↔
+      ∃ entry written, EntryOf json kernel entry ∧ entry.getObjVal? "vars" = .ok (.obj written) ∧
+        names = written.toList.map Prod.fst) ∧
+    ∀ entry written message, EntryOf json kernel entry →
+      entry.getObjVal? "vars" = .ok (.obj written) →
+      Binding.ofJson target args json kernel = .error message →
+      ∃ source ∈ written.toList, ∃ reason, message = source.1 ++ ": " ++ reason
 
 /-! ### A real kernel -/
 
@@ -440,5 +543,57 @@ def NameBindingExpected : Prop :=
   named classes perKernel "k2" = some none ∧
   named (.mkObj [("kernel", .str "f"), ("file", .str "bwd.py")]) .null "f" = some (some ("f", none)) ∧
   named (.mkObj []) .null "f" = none
+
+/-- The string or the list that is a member of an object. -/
+def textAt (json : Json) (field : String) : Option String :=
+  match json.getObjVal? field with
+  | .ok (.str text) => some text
+  | _ => none
+
+def listAt (json : Json) (field : String) : Option (List Json) :=
+  match json.getObjVal? field with
+  | .ok (.arr entries) => some entries.toList
+  | _ => none
+
+/-- The class of the first entry of a binding file that has the kernel's name and a class. -/
+def classGiven (binding : Json) (symbol : String) : Option String :=
+  ((listAt binding "kernels").getD []).findSome? fun entry =>
+    if textAt entry "kernel" = some symbol then textAt entry "class" else none
+
+/-- A symbol of a list, and one with the name its entry is listed by. -/
+def listedSymbol : Json → Option String
+  | .str symbol => some symbol
+  | _ => none
+
+def listedKernel (entry : Json) : Option (String × String) :=
+  match textAt entry "name", textAt entry "demangled" with
+  | some symbol, some listed => (entryKernelName listed).toOption.map (symbol, ·)
+  | _, _ => none
+
+/-- What any file names, in the order of the PTX reader. A `class` needs a list of symbols. Without
+one, a list names each of its entries. A file with neither, such as a Triton file whose `kernels` is
+no list, names its one `kernel` for every symbol. The source file is the member `file`. -/
+def NameBindingExact : Prop :=
+  ∀ (json binding : Json) (symbol : String),
+    let file := (textAt json "file").bind srcFile
+    namedIn json binding symbol =
+      match textAt json "class", listAt json "kernels", textAt json "kernel" with
+      | some className, some entries, _ => (entries.mapM listedSymbol).map fun symbols =>
+          if symbol ∈ symbols then some ((classGiven binding symbol).getD className, file) else none
+      | some _, none, _ => none
+      | none, some entries, _ => (entries.mapM listedKernel).map fun kernels =>
+          (kernels.lookup symbol).map fun source => (source, file)
+      | none, none, some name => some (some ((textAt binding "qualname").getD name, file))
+      | none, none, none => none
+
+/-- Only `S_` stands for the symbol's first name. Any other substitution, `S0_` and the later ones
+and `St` among them, in the place of a name is an error: at the start, after a name, and in the class
+a wrapper launches. -/
+def SubstitutionRejects : Prop :=
+  let rejected (symbol : List Char) : Prop := (entryKernelName (.ofList symbol)).toOption = none
+  (∀ (char : Char) (rest : List Char), char ≠ '_' →
+    rejected ("_ZNS".toList ++ char :: rest) ∧ rejected ("_ZN2nsS".toList ++ char :: rest)) ∧
+  ∀ (number : List Char), number ≠ [] → (∀ char ∈ number, char.isDigit ∨ char.isUpper) →
+    rejected ("_ZN7ck_tile6kentryILi1ENS".toList ++ number ++ "_3barEEEvv".toList)
 
 end AMDGPU.Lowering.Contract
