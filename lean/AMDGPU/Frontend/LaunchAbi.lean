@@ -42,6 +42,7 @@ def Kernel.abi (k : Kernel) (addedLds : Nat := 0) : Result Abi := do
       preloadLength := d.preloadWords, preloadOffset := d.preloadOffset
       groupIdX := d.groupIdX, groupIdY := d.groupIdY, groupIdZ := d.groupIdZ
       workItemId := ⟨d.workItemDims, small⟩, kernargBytes := d.kernargBytes
+      kernargAlign := k.metadata.kernargAlign
       ldsBytes := d.groupBytes + addedLds, hidden }
   else .error s!"{k.name}: ENABLE_VGPR_WORKITEM_ID is {d.workItemDims}"
 

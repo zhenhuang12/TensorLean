@@ -14,3 +14,7 @@ path = "../lean"
 [[lean_lib]]
 name = "Specs"
 globs = ["CUDA.+", "CuTe.+"]
+
+[[lean_lib]]
+name = "AMDGPUSpecs"
+globs = ["AMDGPU.AITER.+"]
