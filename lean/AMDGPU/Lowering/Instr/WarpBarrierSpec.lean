@@ -50,7 +50,7 @@ structure WordsStand (warps : Nat) (round : WarpRound) (words : Nat → Nat) : P
 
 /-- With fewer than `2 ^ 32 - 2` rounds. The initial words are 0. An arrival and the end of a warp each write its own word. A warp
 that arrived and then has the word `mine` finds all words at least that high exactly when the round of its arrival has
-ended. -/
+ended. The word of a live warp fits a register and is never the word of an ended one. -/
 def WarpBarrierExpected : Prop :=
   ∀ (warps : Nat), 0 < warps →
     WordsStand warps {} (fun _ => 0) ∧
@@ -58,7 +58,7 @@ def WarpBarrierExpected : Prop :=
       ∀ warp < warps, warp ∉ round.ended →
         WordsStand warps (round.arrive warps warp) (Function.update words warp (arriveWord warps words warp)) ∧
         WordsStand warps (round.exit warps warp) (Function.update words warp endedWord) ∧
-        (arriveWord warps words warp = round.number + 1) ∧
+        (arriveWord warps words warp = round.number + 1 ∧ arriveWord warps words warp + 1 < endedWord) ∧
         ∀ ticket ≤ round.number + 1, 0 < ticket → (ticket = round.number + 1 → round.arrived ≠ []) →
           ((∀ other < warps, ticket ≤ words other) ↔ ticket ≤ round.number)
 

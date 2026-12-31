@@ -48,7 +48,7 @@ structure Computes (c : SwapRegs) (compute : List Instr) (vregs sregs : List Nat
   same : ∀ r r', Keeps r r' (c.old :: c.seen :: vregs) (c.p :: (c.p + 1) :: execReg :: (execReg + 1) :: sregs) → valid r → valid r'
   words : ∀ index ∈ [c.seen, c.addr, c.addr + 1], index ∉ vregs
   masks : ∀ index ∈ sregs, index < execReg
-  apart : c.old ≠ c.seen ∧ c.old ≠ c.addr ∧ c.old ≠ c.addr + 1 ∧ c.seen ≠ c.addr ∧ c.seen ≠ c.addr + 1 ∧ c.old ∉ vregs
+  apart : c.old ≠ c.seen ∧ c.old ≠ c.addr ∧ c.old ≠ c.addr + 1 ∧ c.seen ≠ c.addr ∧ c.seen ≠ c.addr + 1
   free : c.p + 1 < execReg
 
 /-- Lanes change memory one after the other. A turn replaces the current word by one that stands in the relation `change` to
@@ -107,7 +107,7 @@ def SwapLoopExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
 /-- `.f32`: the sum rounded once. -/
 def SwapSumExpected : Prop :=
   ∀ (target : Target) (c : SwapRegs) (data : Nat) (word : Fin 64 → Word), c.fresh ≠ c.seen → c.fresh ≠ c.addr → c.fresh ≠ c.addr + 1 →
-    c.fresh ≠ c.old → c.fresh ≠ data → c.old ≠ data → c.seen ≠ data → c.old ≠ c.seen → c.old ≠ c.addr → c.old ≠ c.addr + 1 →
+    c.fresh ≠ data → c.old ≠ data → c.seen ≠ data → c.old ≠ c.seen → c.old ≠ c.addr → c.old ≠ c.addr + 1 →
     c.seen ≠ c.addr → c.seen ≠ c.addr + 1 → c.p + 1 < execReg →
     Computes c [.fop2 target .add c.fresh ⟨.vgpr c.seen, false⟩ ⟨.vgpr data, false⟩] [c.fresh] []
       (fun r => ∀ lane, (r.vgpr data)[lane] = word lane) fun lane old new =>

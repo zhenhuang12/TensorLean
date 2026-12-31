@@ -537,6 +537,72 @@ def encode_double(value):
     return [code & 0xFFFFFFFF, code >> 32]
 
 
+def math_range(function, x):
+    """The exact result and the error that `MathNearExpected` allows, or a special result, or `None`."""
+    if x[0] == "nan":
+        return ("nan",) if function == "tanh" else None
+    if x[0] == "inf":
+        if function == "tanh":
+            return (-1.0 if x[1] else 1.0), 2.0**-12
+        if function == "exp":
+            return ("number", False, Fraction(0)) if x[1] else x
+        if x[1]:
+            return None
+        return ("number", False, Fraction(0)) if function == "rsqrt" else x
+    value = -float(x[2]) if x[1] else float(x[2])
+    if function == "tanh":
+        return math.tanh(value), 2.0**-12 * abs(math.tanh(value)) + 2.0**-148
+    if function == "exp":
+        if value > 88 or value < -(2.0**20):
+            return None
+        return math.exp(value), (abs(value) + 1) * 2.0**-22 * math.exp(value) + 2.0**-126  # fmt: skip
+    if value == 0:
+        return {"sqrt": x, "rsqrt": ("inf", x[1])}.get(function, ("inf", True))
+    if value < 0:
+        return None
+    if function in ("lg2", "log"):
+        exact, scale = (math.log2(value), -22) if function == "lg2" else (math.log(value), -21)  # fmt: skip
+        return exact, 2.0**scale * abs(exact) + 2.0**-125
+    exact = math.sqrt(value) if function == "sqrt" else 1 / math.sqrt(value)
+    return exact, 2.0**-23 * exact
+
+
+def check_math(name, words, results):
+    _, function, kind = name.split("_")
+    if any(word != OLD for word in results[1:4]):
+        return False
+    base = kind.removesuffix("x2")
+    found = elements(kind, results[:2] + [0] * 4)
+    for (a, *_), (code, *_) in zip(elements(kind, words), found, strict=True):
+        allowed, value = math_range(function, decode(base, a)), decode(base, code)
+        if allowed is None:
+            continue
+        if isinstance(allowed[0], str):
+            good = value == allowed
+        else:
+            exact, error = allowed
+            # The computation here has an error below 2 ^ -50.
+            error += 2.0**-50 * abs(exact)
+            low, high = (Fraction(exact) + side * Fraction(error) for side in (-1, 1))
+            ends = [rounded(base, number(end, False)) for end in (low, high)]
+            good = value[0] != "nan" and order(ends[0]) <= order(value) <= order(ends[1])  # fmt: skip
+        if not good:
+            return False
+    return True
+
+
+def check_saturated(name, words, results):
+    _, source, kind = name.split("_")
+    bits = int(source[1:])
+    value = joined(words[:4]) % 2**bits
+    positive = value != 0 and not (source[0] == "s" and value >> (bits - 1))
+    one = {"f16": 0x3C00, "bf16": 0x3F80, "f32": 0x3F800000, "f64": 0x3FF00000}[kind]
+    expected = [one if positive else 0, OLD, OLD, OLD]
+    if kind == "f64":
+        expected = [0, one if positive else 0, OLD, OLD]
+    return results[:4] == expected
+
+
 def random_once(name, words, generator):
     """Operands near the middle between two results, near the ends of the integer types, and denormal results."""
     operation, *form = name.split("_")
@@ -666,6 +732,24 @@ def random_lane(name, generator):
         if operation == "bfi" and generator.randrange(4):
             words[8], words[9] = generator.randrange(140), generator.randrange(140)
         return words
+    if name.startswith("sat"):
+        for k in range(4):
+            words[k] = generator.choice((0, 0, 1, 2**31, 0x80, 0x100, 0x8000, 0x10000, words[k]))  # fmt: skip
+        return words
+    if name.startswith("math") and generator.randrange(2):
+        kind = name.rpartition("_")[2]
+        value = generator.choice((-1, 1)) * 2.0 ** generator.uniform(-24, 7)
+        if name.startswith("math_tanh") and generator.randrange(2):
+            value = generator.choice((-1, 1)) * generator.uniform(0.15, 10.5)
+        code = struct.unpack("<I", struct.pack("<f", value))[0]
+        if kind == "f32":
+            words[0] = code
+        else:
+            half = code >> 16
+            if kind.startswith("f16"):
+                half = struct.unpack("<H", struct.pack("<e", value))[0]
+            words[0] = half | half << 16
+        return words
     if name.startswith(ONCE) and random_once(name, words, generator):
         return words
     if name.startswith(("float", "byte", "unpackbytes")):
@@ -717,6 +801,10 @@ def run(lanes, name, target, execute):
             compared += 1
             if name.startswith("quad"):
                 good = check_quad(name.removeprefix("quad_"), words, results)
+            elif name.startswith("math"):
+                good = check_math(name, words, results)
+            elif name.startswith("sat"):
+                good = check_saturated(name, words, results)
             elif name.startswith(ONCE):
                 good = check_once(name, words, results)
             elif name.startswith(CONVERSIONS):

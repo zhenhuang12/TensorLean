@@ -315,8 +315,7 @@ theorem computes_block {c : SwapRegs} {compute : List Instr} {operands : List Na
     rw [mem_block] at inside
     omega
   refine ⟨run, fun r r' keeps => reads r r' fun index member => keeps.1 index ?_, fun index member => outside index ?_,
-    fun index member => ?_, ⟨apart.address.1, apart.address.2.1, apart.address.2.2.1, apart.address.2.2.2.1, apart.address.2.2.2.2,
-      outside _ (by simp)⟩, apart.free.1⟩
+    fun index member => ?_, ⟨apart.address.1, apart.address.2.1, apart.address.2.2.1, apart.address.2.2.2.1, apart.address.2.2.2.2⟩, apart.free.1⟩
   · simp only [List.mem_cons, not_or]
     exact ⟨fun same => apart.kept.1 (same ▸ member), fun same => apart.kept.2 (same ▸ member), outside index (by simp [member])⟩
   · simp only [List.mem_cons, List.not_mem_nil, or_false] at member ⊢
