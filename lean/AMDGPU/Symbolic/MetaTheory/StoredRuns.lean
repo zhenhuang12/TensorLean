@@ -264,6 +264,89 @@ theorem runStores_lds (wf : G.Wf) (h : timely G bounds events = true) (launch : 
     rw [ldsAt_succ wf h, ← ih]
     rfl
 
+/-- What a workgroup's symbolic run to the program end has to satisfy, apart from its accesses. -/
+structure Ends (code : Code) (known : List (SReg × Word)) (pc : Nat) (last : SymPoint) (events : List Event) :
+    Prop where
+  ran : ∃ steps decisions, run code [] steps decisions { regs := .launch known, pc := pc } = .ok (last, events)
+  finished : last.finished = true
+  wf : last.regs.graph.Wf
+  time : ∃ bounds, timely last.regs.graph bounds events = true
+
+/-- Symbolic runs to the program end, one for each workgroup, are correct for the grid if their accesses are
+allowed, nobody reads what is written in the same interval, and no byte is written twice. The final memory
+is what the listed stores leave. -/
+theorem grid_of_runs [Fintype Group] [DecidableEq Group] {program : Program} {access : Access}
+    {start : Machine Group waves} {code : Code} (of : code.Of program) {known : List (SReg × Word)}
+    {pc : Nat} {last : Group → SymPoint} {events : Group → List Event} {launch : Launch Group waves}
+    (ends : ∀ g, Ends code known pc (last g) (events g))
+    (enter : Entered (groupPlan launch (fun g => (last g).regs.graph) events) program access start launch pc known)
+    (oneGlobal : OneWriter (groupStores launch (fun g => (last g).regs.graph) events).global)
+    (oneLds : ∀ g interval, OneWriter ((runStores launch (last g).regs.graph (events g)).lds g interval))
+    (safe : ∀ g i, ∀ event ∈ events g, event.Safe (groupStores launch (fun g => (last g).regs.graph) events)
+      access g (storedEnv launch (last g).regs.graph (events g) g i) (last g).regs.graph) :
+    ∃ bound, start.Correct program access
+      (landed (groupStores launch (fun g => (last g).regs.graph) events).global launch.global) bound := by
+  let P := groupPlan launch (fun g => (last g).regs.graph) events
+  choose steps decisions ran using fun g => (ends g).ran
+  choose bounds time using fun g => (ends g).time
+  have wf (g) := (ends g).wf
+  let env (g : Group) (i : Fin waves) : Env := { launchEnv P start g i with regs := launch.regs g i }
+  have same (g : Group) (i : Fin waves) (interval : Nat) :
+      (env g i).SameUntil interval (storedEnv launch (last g).regs.graph (events g) g i) :=
+    ⟨rfl, rfl, rfl, rfl, ⟨rfl, rfl⟩, fun k _ => runStores_lds (wf g) (time g) launch g k⟩
+  have issued (g : Group) (i : Fin waves) (entry : Nat × Pending)
+      (listed : entry ∈ operations (storedEnv launch (last g).regs.graph (events g) g i) (last g).regs.graph
+        (events g)) : entry ∈ operations (env g i) (last g).regs.graph (events g) := by
+    rw [mem_operations (time g)] at listed ⊢
+    obtain ⟨interval, op, member, eq⟩ := listed
+    refine ⟨interval, op, member, ?_⟩
+    rw [access_env (wf g) (time g) (same g i interval) member]
+    exact eq
+  have holds (g : Group) (i : Fin waves) : ∀ event ∈ events g,
+      event.Holds P access g i (env g i) (last g).regs.graph := by
+    intro event member
+    have ok := safe g i event member
+    cases event with
+    | access interval op =>
+      have listed : (interval, op.denote (storedEnv launch (last g).regs.graph (events g) g i)
+          (last g).regs.graph) ∈
+          operations (storedEnv launch (last g).regs.graph (events g) g i) (last g).regs.graph (events g) :=
+        (mem_operations (time g)).mpr ⟨interval, op, member, by
+          rw [show (storedEnv launch (last g).regs.graph (events g) g i).start = 0 from rfl, Nat.zero_add]⟩
+      change Plan.OpValid _ access g i (0 + interval) _
+      rw [Nat.zero_add, access_env (wf g) (time g) (same g i interval) member]
+      refine Stores.opValid oneGlobal oneLds ok.1 ok.2 ?_ ?_ ?_
+      · exact fun entry stored => List.mem_flatMap.mpr ⟨_, listed, stored⟩
+      · exact fun entry stored => List.mem_flatMap.mpr ⟨_, listed, by rw [ite_eq_left rfl]; exact stored⟩
+      · exact SymOp.denote_plain (timely_access (time g) member).1
+    | check required => exact (checked_env (wf g) (time g) (same g i _) required).mpr ok
+    | decided condition taken =>
+      change (_ != _) = _
+      rw [value_env (wf g) (time g) (same g i _)]
+      exact ok
+    | update => exact ok.elim
+    | unwaited => exact ok.elim
+    | readback => exact ok.elim
+  choose before silent reaches using enter.reaches
+  refine grid_sound (P := P)
+    (ops := fun g i => before g i ++ operations (env g i) (last g).regs.graph (events g))
+    (barriers := fun g => (last g).interval) ⟨enter.global.symm, fun g => congrFun enter.lds.symm g, enter.stale,
+      fun g i => .inr ⟨enter.wave g i, { regs := .launch [], pc := (start.wave g i).pc }, last g,
+        launchEnv P start g i, env g i, ?_, ?_, (ends g).finished, (Nat.zero_add _).le⟩⟩ ?_
+  · exact { regs := launch_describes [] (by simp), pc := rfl, interval := rfl, vm := .nil
+            lgkm := .nil, vm_global := fun op member => absurd member List.not_mem_nil
+            finished := rfl, stores := fun entry member => absurd member List.not_mem_nil }
+  · exact (reaches g i).trans (Reaches.of_run of ⟨rfl, rfl, rfl⟩ (ran g) rfl (holds g i))
+  · refine Stores.covered ?_ ?_
+    · intro g i store member
+      obtain ⟨entry, listed, stored⟩ := List.mem_flatMap.mp member
+      exact ⟨entry, List.mem_append_right _ (issued g i entry listed), stored⟩
+    · intro g interval i _ store member
+      obtain ⟨entry, listed, stored⟩ := List.mem_flatMap.mp member
+      split at stored
+      · exact ⟨entry, List.mem_append_right _ (issued g i entry listed), ‹_›, stored⟩
+      · cases stored
+
 /-- One symbolic run to the program end is correct for the grid if its accesses are allowed, nobody reads
 what is written in the same interval, and no byte is written twice. The final memory is what the listed
 stores leave. -/
@@ -279,63 +362,9 @@ theorem grid_of_stores [Fintype Group] [DecidableEq Group] {program : Program} {
     (safe : ∀ g i, ∀ event ∈ events, event.Safe (runStores launch last.regs.graph events) access g
       (storedEnv launch last.regs.graph events g i) last.regs.graph) :
     ∃ bound, start.Correct program access
-      (landed (runStores launch last.regs.graph events).global launch.global) bound := by
-  let env (g : Group) (i : Fin waves) : Env :=
-    { launchEnv (runPlan launch last.regs.graph events) start g i with regs := launch.regs g i }
-  have same (g : Group) (i : Fin waves) (interval : Nat) :
-      (env g i).SameUntil interval (storedEnv launch last.regs.graph events g i) :=
-    ⟨rfl, rfl, rfl, rfl, ⟨rfl, rfl⟩, fun k _ => runStores_lds wf time launch g k⟩
-  have issued (g : Group) (i : Fin waves) (entry : Nat × Pending)
-      (listed : entry ∈ operations (storedEnv launch last.regs.graph events g i) last.regs.graph events) :
-      entry ∈ operations (env g i) last.regs.graph events := by
-    rw [mem_operations time] at listed ⊢
-    obtain ⟨interval, op, member, eq⟩ := listed
-    refine ⟨interval, op, member, ?_⟩
-    rw [access_env wf time (same g i interval) member]
-    exact eq
-  have holds (g : Group) (i : Fin waves) : ∀ event ∈ events,
-      event.Holds (runPlan launch last.regs.graph events) access g i (env g i) last.regs.graph := by
-    intro event member
-    have ok := safe g i event member
-    cases event with
-    | access interval op =>
-      have listed : (interval, op.denote (storedEnv launch last.regs.graph events g i) last.regs.graph) ∈
-          operations (storedEnv launch last.regs.graph events g i) last.regs.graph events :=
-        (mem_operations time).mpr ⟨interval, op, member, by
-          rw [show (storedEnv launch last.regs.graph events g i).start = 0 from rfl, Nat.zero_add]⟩
-      change Plan.OpValid _ access g i (0 + interval) _
-      rw [Nat.zero_add, access_env wf time (same g i interval) member]
-      refine Stores.opValid oneGlobal oneLds ok.1 ok.2 ?_ ?_ ?_
-      · exact fun entry stored => List.mem_flatMap.mpr ⟨_, listed, stored⟩
-      · exact fun entry stored => List.mem_flatMap.mpr ⟨_, listed, by rw [ite_eq_left rfl]; exact stored⟩
-      · exact SymOp.denote_plain (timely_access time member).1
-    | check required => exact (checked_env wf time (same g i _) required).mpr ok
-    | decided condition taken =>
-      change (_ != _) = _
-      rw [value_env wf time (same g i _)]
-      exact ok
-    | update => exact ok.elim
-    | unwaited => exact ok.elim
-    | readback => exact ok.elim
-  choose before silent reaches using enter.reaches
-  refine grid_sound (P := runPlan launch last.regs.graph events)
-    (ops := fun g i => before g i ++ operations (env g i) last.regs.graph events)
-    (barriers := fun _ => last.interval) ⟨enter.global.symm, fun g => congrFun enter.lds.symm g, enter.stale,
-      fun g i => .inr ⟨enter.wave g i, { regs := .launch [], pc := (start.wave g i).pc }, last,
-        launchEnv (runPlan launch last.regs.graph events) start g i, env g i, ?_, ?_, finished, (Nat.zero_add _).le⟩⟩ ?_
-  · exact { regs := launch_describes [] (by simp), pc := rfl, interval := rfl, vm := .nil
-            lgkm := .nil, vm_global := fun op member => absurd member List.not_mem_nil
-            finished := rfl, stores := fun entry member => absurd member List.not_mem_nil }
-  · exact (reaches g i).trans (Reaches.of_run of ⟨rfl, rfl, rfl⟩ ran rfl (holds g i))
-  · refine Stores.covered ?_ ?_
-    · intro g i store member
-      obtain ⟨entry, listed, stored⟩ := List.mem_flatMap.mp member
-      exact ⟨entry, List.mem_append_right _ (issued g i entry listed), stored⟩
-    · intro g interval i _ store member
-      obtain ⟨entry, listed, stored⟩ := List.mem_flatMap.mp member
-      split at stored
-      · exact ⟨entry, List.mem_append_right _ (issued g i entry listed), ‹_›, stored⟩
-      · cases stored
+      (landed (runStores launch last.regs.graph events).global launch.global) bound :=
+  grid_of_runs (last := fun _ => last) (events := fun _ => events) of
+    (fun _ => ⟨⟨_, _, ran⟩, finished, wf, _, time⟩) enter oneGlobal oneLds safe
 
 /-- A machine whose waves start the run at once. -/
 theorem Entered.at_once {program : Program} {access : Access} {start : Machine Group waves}

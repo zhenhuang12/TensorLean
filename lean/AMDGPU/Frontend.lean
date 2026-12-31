@@ -9,6 +9,7 @@ import AMDGPU.Frontend.Launch
 import AMDGPU.Frontend.LaunchAbi
 import AMDGPU.Frontend.LineInfo
 import AMDGPU.Frontend.Load
+import AMDGPU.Frontend.Memory
 import AMDGPU.Frontend.MessagePack
 import AMDGPU.Frontend.Metadata
 import AMDGPU.Frontend.Program

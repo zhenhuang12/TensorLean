@@ -82,6 +82,16 @@ noncomputable def runStores (launch : Launch Group waves) (G : Graph) (events : 
   global w := globalStoresIn (operations (storedEnv launch G events w.1 w.2) G events)
   lds g interval i := ldsStoresIn (operations (storedEnv launch G events g i) G events) interval
 
+/-- The stores when every workgroup follows a run of its own. -/
+noncomputable def groupStores (launch : Launch Group waves) (G : Group → Graph)
+    (events : Group → List Event) : Stores Group waves where
+  global w := (runStores launch (G w.1) (events w.1)).global w
+  lds g := (runStores launch (G g) (events g)).lds g
+
+noncomputable def groupPlan (launch : Launch Group waves) (G : Group → Graph)
+    (events : Group → List Event) : Plan Group waves :=
+  (groupStores launch G events).plan launch.global launch.lds
+
 /-- The plan of the stores of a run. -/
 noncomputable def runPlan (launch : Launch Group waves) (G : Graph) (events : List Event) :
     Plan Group waves :=

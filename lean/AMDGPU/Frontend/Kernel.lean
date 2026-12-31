@@ -84,26 +84,30 @@ def requireEqual (what : String) (offset : Nat) (descriptor metadata : Nat) : Re
   require (descriptor == metadata)
     s!"byte {offset}: {what} is {descriptor} in the descriptor and {metadata} in the metadata"
 
+/-- The metadata describe exactly the kernels that the symbols define. -/
+def checkDescribed (symbols : List Symbol) (metadata : List Metadata) (at_ : Nat) : Result Unit := do
+  metadata.forM fun m => require (symbols.any (·.name == m.symbol))
+    s!"byte {at_}: metadata of {m.name}, which is no kernel of the file"
+  symbols.forM fun s => if isDescriptorName s.name then
+      let count := (metadata.filter (·.symbol == s.name)).length
+      require (count == 1) s!"byte {at_}: {count} metadata entries for {s.name}"
+    else .ok ()
+
 /-- The kernel whose link name is `name`. -/
 def kernel (file : File) (name : String) : Result Kernel := do
   let id ← file.target
-  let sections ← file.sections
-  file.requireNoRelocations sections
-  let symbols ← file.symbols sections
+  let { sections, segments, symbols } ← file.container
   let (function, text) ← symbol sections symbols name 2
   let (object, _) ← symbol sections symbols (name ++ ".kd") 1
   -- code
-  require (text.kind == 1 && text.flags == 6) s!"byte {text.offset}: section {text.name} is not code"
-  require (function.address % 256 == 0) s!"symbol {name}: not aligned to 256 bytes"
+  require (function.address % 256 == 0) s!"byte {function.entry}: {name} is not aligned to 256 bytes"
   let size := codeEnd symbols function.sectionIndex function.address (text.address + text.size) -
     function.address
-  require (size % 4 == 0) s!"symbol {name}: code of {size} bytes"
-  let offset ← file.loaded function.address size true
-  require (offset == text.offset + (function.address - text.address))
-    s!"byte {offset}: section and segment of {name} differ"
+  require (size % 4 == 0) s!"byte {function.entry}: {name} has code of {size} bytes"
+  let offset ← place segments function.address size 5
   -- descriptor
-  require (object.size == 64 && object.address % 64 == 0) s!"symbol {name}.kd: size or alignment"
-  let start ← file.loaded object.address 64 false
+  require (object.address % 64 == 0) s!"byte {object.entry}: {name}.kd is not aligned to 64 bytes"
+  let start ← place segments object.address 64 4
   let descriptorFile ← file.slice start 64
   let descriptor ← Descriptor.decode start descriptorFile.bits
   require (object.address + descriptor.entryOffset == function.address)
@@ -111,7 +115,9 @@ def kernel (file : File) (name : String) : Result Kernel := do
   require (descriptor.preloadWords == 0 || 256 < size)
     s!"byte {start + 58}: no code after the 256 bytes that preloading skips"
   -- metadata
-  let metadata ← match (← file.metadata sections id).filter (·.symbol == name ++ ".kd") with
+  let all ← file.metadata sections id
+  checkDescribed symbols all (← section_ sections ".note").offset
+  let metadata ← match all.filter (·.symbol == name ++ ".kd") with
     | [found] => .ok found
     | found => .error s!"{found.length} metadata entries for {name}.kd"
   requireEqual "group segment size" start descriptor.groupBytes metadata.groupBytes
@@ -126,16 +132,19 @@ def kernel (file : File) (name : String) : Result Kernel := do
   return { name, id, descriptor, descriptorWords := descriptorFile.words, metadata
            address := function.address, offset, words := (← file.slice offset size).words }
 
-/-- The link names of all kernels: the functions with a descriptor. -/
+/-- The link names of all kernels, in the order of the symbol table. -/
 def kernelNames (file : File) : Result (List String) := do
-  let symbols ← file.symbols (← file.sections)
-  return (symbols.filter fun s => s.kind == 2 && symbols.any (·.name == s.name ++ ".kd")).map (·.name)
+  return ((← file.container).symbols.filter (·.kind == 2)).map (·.name)
 
 /-- The kernel of a file that holds one. -/
 def onlyKernel (file : File) : Result Kernel := do
   match ← file.kernelNames with
   | [name] => file.kernel name
   | names => .error s!"expected one kernel, found {names.length}"
+
+/-- The kernels of a file, in the order of the symbol table. -/
+def kernels (file : File) : Result (List Kernel) := do
+  (← file.kernelNames).mapM file.kernel
 
 end File
 

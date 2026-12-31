@@ -430,9 +430,9 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     let shifted1 ← node (.lanes (.wide (shift64Op op) true)) [low, high, amount, zero]
     let scc ← nonzero64 shifted0 shifted1
     return .regs [.s dst shifted0, .s (dst + 1) shifted1, .scc scc] (.pc next)
-  | .scmp64 .. | .saveexec .. | .setMode .. | .flush .. | .flushCompare .. | .flushPacked ..
+  | .saveexec .. | .setMode .. | .flush .. | .flushCompare .. | .flushPacked ..
   | .flushScale .. | .flushFmas .. | .sdwa .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
-  | .madConst .. | .permlane16Swap .. | .vmov64 ..
+  | .madConst .. | .permlane16Swap ..
   | .f64 .. | .f64Scale .. | .f64Fmas .. | .cvtF32F64 .. | .cvtF64F32 .. | .vcmpLtF64 .. | .ldsLoad ..
   | .matrixScaled .. | .packFp8 .. | .unpackFp8 .. | .dsReadTr8 .. | .wideAtomic .. =>
     return .unsupported
@@ -490,6 +490,15 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     let a ← ssrc a
     let b ← ssrc b
     return .regs [.scc (← node (.lanes (.scmp op)) [a, b])] (.pc next)
+  | .scmp64 equal a b => do
+    let (a0, a1) ← ssrc64 a
+    let (b0, b1) ← ssrc64 b
+    let low ← binNode .xor a0 b0
+    let high ← binNode .xor a1 b1
+    let differs ← nonzero64 low high
+    match equal with
+    | false => return .regs [.scc differs] (.pc next)
+    | true => return .regs [.scc (← binNode .xor differs (← lit 1))] (.pc next)
   | .sload count dst base offset => do
     let low ← readS base
     let high ← readS (base + 1)
@@ -789,6 +798,10 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     let shifted0 ← node (.lanes (.wide (shift64Op op) false)) [low, high, amount, zero]
     let shifted1 ← node (.lanes (.wide (shift64Op op) true)) [low, high, amount, zero]
     return .regs [.v dst mask shifted0, .v (dst + 1) mask shifted1] (.pc next)
+  | .vmov64 dst src => do
+    let mask ← active
+    let (low, high) ← vsrc64 src
+    return .regs [.v dst mask low, .v (dst + 1) mask high] (.pc next)
   | .lshlAdd64 dst value shift addend => do
     let mask ← active
     let (low, high) ← vsrc64 value
