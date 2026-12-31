@@ -44,11 +44,11 @@ def factor (shape : MfmaShape) (regs : Nat → Lanes Word) (line k : Nat) : Half
 def row (shape : MfmaShape) (reg : Nat) (lane : Fin 64) : Nat :=
   4 * (64 / shape.side) * (reg / 4) + 4 * (lane.val / shape.side) + reg % 4
 
-/-- Register `reg` of `D = A * B + C`. -/
-def result (shape : MfmaShape) (target : Target) (a b c : Nat → Lanes Word) (reg : Nat) :
-    Lanes Word :=
+/-- Register `reg` of `D = A * B + C`, where `dot` adds the products of one element to its addend. -/
+def result (shape : MfmaShape) (dot : List (Half × Half) → Word → Word)
+    (a b c : Nat → Lanes Word) (reg : Nat) : Lanes Word :=
   Vector.ofFn fun lane =>
-    (device target).dot
+    dot
       ((List.range shape.depth).map fun k =>
         (shape.factor a (shape.row reg lane) k, shape.factor b (lane.val % shape.side) k))
       (c reg)[lane]

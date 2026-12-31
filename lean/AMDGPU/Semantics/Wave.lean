@@ -439,7 +439,7 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
       | .inl first => r.block first shape.outputRegs
       | .inr value => fun _ => Vector.replicate 64 value
     .regs ((List.range shape.outputRegs).map fun reg => .v (dst + reg) Pending.allLanes
-      (shape.result target (r.block a shape.inputRegs) (r.block b shape.inputRegs) addend reg)) next
+      (shape.result (device target).dot (r.block a shape.inputRegs) (r.block b shape.inputRegs) addend reg)) next
   | .bufferStores count src addr resource offset =>
     match r.buffer? resource with
     | none => .fault

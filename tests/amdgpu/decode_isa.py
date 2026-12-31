@@ -21,7 +21,14 @@ ROOT = pathlib.Path(__file__).resolve().parents[2]
 LLVM = pathlib.Path(os.environ.get("ROCM_PATH", "/opt/rocm")) / "llvm/bin"
 LINE = re.compile(r"^\s+(\S.*?)\s*// ([0-9A-F]+):((?: [0-9A-F]{8})+)")
 ACCUMULATOR, SCRATCH = 256, 512
-NAMED = {"vcc": 106, "vcc_lo": 106, "vcc_hi": 107, "exec": 126, "exec_lo": 126, "exec_hi": 127}
+NAMED = {
+    "vcc": 106,
+    "vcc_lo": 106,
+    "vcc_hi": 107,
+    "exec": 126,
+    "exec_lo": 126,
+    "exec_hi": 127,
+}
 FLOATS = {
     "0.5": 0x3F000000, "-0.5": 0xBF000000, "1.0": 0x3F800000, "-1.0": 0xBF800000,
     "2.0": 0x40000000, "-2.0": 0xC0000000, "4.0": 0x40800000, "-4.0": 0xC0800000,
@@ -36,7 +43,10 @@ def disassemble(code_object):
         text = captured.read_text()
     else:
         text = subprocess.run(
-            [LLVM / "llvm-objdump", "-d", code_object], check=True, capture_output=True, text=True
+            [LLVM / "llvm-objdump", "-d", code_object],
+            check=True,
+            capture_output=True,
+            text=True,
         ).stdout
     rows = []
     for line in text.splitlines():
@@ -57,7 +67,14 @@ def text_section(code_object):
     with tempfile.TemporaryDirectory() as directory:
         section = pathlib.Path(directory) / "text"
         subprocess.run(
-            [LLVM / "llvm-objcopy", "-O", "binary", "--only-section=.text", code_object, section],
+            [
+                LLVM / "llvm-objcopy",
+                "-O",
+                "binary",
+                "--only-section=.text",
+                code_object,
+                section,
+            ],
             check=True,
         )
         data = section.read_bytes()
@@ -164,7 +181,9 @@ def modifiers(text):
         return ""
 
     text = re.sub(pattern, take, " " + text)
-    text = re.sub(r"\s(offen|row_half_mirror)\b", lambda m: found.update({m[1]: True}) or "", text)
+    text = re.sub(
+        r"\s(offen|row_half_mirror)\b", lambda m: found.update({m[1]: True}) or "", text
+    )
     return [part.strip() for part in text.split(",") if part.strip()], found
 
 
@@ -214,7 +233,12 @@ VECTOR_3 = {
     "v_lshl_add_u32": "lshlAdd", "v_lshl_or_b32": "lshlOr", "v_and_or_b32": "andOr",
     "v_or3_b32": "or3", "v_bfe_i32": "bfeI32", "v_perm_b32": "perm",
 }  # fmt: skip
-FLOAT_2 = {"v_add_f32": "add", "v_mul_f32": "mul", "v_max_f32": "max", "v_ldexp_f32": "ldexp"}
+FLOAT_2 = {
+    "v_add_f32": "add",
+    "v_mul_f32": "mul",
+    "v_max_f32": "max",
+    "v_ldexp_f32": "ldexp",
+}
 VECTOR_COMPARE = {
     "v_cmp_eq_u32": "eqU32", "v_cmp_eq_f32": "eqF32", "v_cmp_gt_f32": "gtF32",
     "v_cmp_neq_f32": "neqF32", "v_cmp_o_f32": "ordF32",
@@ -291,14 +315,22 @@ def lds(name, target, operands, found):
     if name in LDS_READS:
         count = LDS_READS[name]
         offsets = [offset + 4 * k for k in range(count)]
-        return app("Instr.dsRead", 4 * count, first, vector(operands[1]), listing(offsets))
+        return app(
+            "Instr.dsRead", 4 * count, first, vector(operands[1]), listing(offsets)
+        )
     if name in LDS_READ_PAIRS:
         count, stride = LDS_READ_PAIRS[name]
         offsets = [part * stride + 4 * k for part in pair for k in range(count)]
-        return app("Instr.dsRead", 4 * count, first, vector(operands[1]), listing(offsets))
+        return app(
+            "Instr.dsRead", 4 * count, first, vector(operands[1]), listing(offsets)
+        )
     if name == "ds_read_b64_tr_b16":
         return app(
-            "Instr.dsReadTr16", f"(AMDGPU.Target.{target})", first, vector(operands[1]), offset
+            "Instr.dsReadTr16",
+            f"(AMDGPU.Target.{target})",
+            first,
+            vector(operands[1]),
+            offset,
         )
     if name == "ds_bpermute_b32":
         return app("Instr.dsBpermute", *map(vector, operands), offset)
@@ -340,7 +372,11 @@ def memory(name, operands, found):
         raise ValueError("buffer address")
     if extra := operands[3].split()[1:]:
         offset = int(extra[0].removeprefix("offset:"))
-    data, address, resource = vector(operands[0]), vector(operands[1]), scalar(operands[2])
+    data, address, resource = (
+        vector(operands[0]),
+        vector(operands[1]),
+        scalar(operands[2]),
+    )
     if match[2] == "load":
         return app("Instr.bufferLoad", count, data, address, resource, offset)
     if count == 1:
@@ -391,32 +427,53 @@ def translate(name, base, encoding, this_target, target, operands, found):
     if name == "s_addk_i32":
         value = str((int(operands[1], 0) ^ 0x8000) - 0x8000)
         dst = scalar(operands[0])
-        return app("Instr.sop2", "(AMDGPU.SOp2.addI32)", dst, ssrc(operands[0]), ssrc(value))
+        return app(
+            "Instr.sop2", "(AMDGPU.SOp2.addI32)", dst, ssrc(operands[0]), ssrc(value)
+        )
     if name == "s_mov_b64":
         return app("Instr.smov64", scalar(operands[0]), ssrc64(operands[1]))
     if name in SCALAR_ALU:
         operation = f"(AMDGPU.SOp2.{SCALAR_ALU[name]})"
-        return app("Instr.sop2", operation, scalar(operands[0]), *map(ssrc, operands[1:]))
+        return app(
+            "Instr.sop2", operation, scalar(operands[0]), *map(ssrc, operands[1:])
+        )
     if name == "s_cselect_b32":
         return app("Instr.scselect32", scalar(operands[0]), *map(ssrc, operands[1:]))
     if name in ("s_and_b64", "s_cselect_b64"):
         constructor = {"s_and_b64": "sand64", "s_cselect_b64": "scselect64"}[name]
-        return app(f"Instr.{constructor}", scalar(operands[0]), *map(ssrc64, operands[1:]))
+        return app(
+            f"Instr.{constructor}", scalar(operands[0]), *map(ssrc64, operands[1:])
+        )
     if name in ("s_or_b64", "s_andn2_b64"):
         operation = f"(AMDGPU.SOp64.{name[2:-4]})"
-        return app("Instr.sop64", operation, scalar(operands[0]), *map(ssrc64, operands[1:]))
+        return app(
+            "Instr.sop64", operation, scalar(operands[0]), *map(ssrc64, operands[1:])
+        )
     if name == "s_cmp_eq_u32":
         return app("Instr.scmpEqU32", *map(ssrc, operands))
     if name in SCALAR_COMPARE:
-        return app("Instr.scmp", f"(AMDGPU.SCmp.{SCALAR_COMPARE[name]})", *map(ssrc, operands))
+        return app(
+            "Instr.scmp", f"(AMDGPU.SCmp.{SCALAR_COMPARE[name]})", *map(ssrc, operands)
+        )
     if name.startswith("s_load_dword"):
         count = int(name.partition("dwordx")[2] or 1)
         base_register = scalar(operands[1])
-        return app("Instr.sload", count, scalar(operands[0]), base_register, int(operands[2], 0))
+        return app(
+            "Instr.sload",
+            count,
+            scalar(operands[0]),
+            base_register,
+            int(operands[2], 0),
+        )
     if base == "v_readfirstlane_b32":
         return app("Instr.readfirstlane", scalar(operands[0]), vector(operands[1]))
     if name == "v_readlane_b32":
-        return app("Instr.readlane", scalar(operands[0]), vector(operands[1]), ssrc(operands[2]))
+        return app(
+            "Instr.readlane",
+            scalar(operands[0]),
+            vector(operands[1]),
+            ssrc(operands[2]),
+        )
     if name == "v_writelane_b32":
         return app("Instr.writelane", vector(operands[0]), *map(ssrc, operands[1:]))
     if base == "v_permlane32_swap_b32":
@@ -438,7 +495,9 @@ def translate(name, base, encoding, this_target, target, operands, found):
             else f"(Sum.inr {bits(constant(addend))})"
         )
         factors = map(vector, operands[:3])
-        return app("Instr.mfma", this_target, f"(AMDGPU.MfmaShape.m{shape})", *factors, addend)
+        return app(
+            "Instr.mfma", this_target, f"(AMDGPU.MfmaShape.m{shape})", *factors, addend
+        )
 
     dst = vector(operands[0])
     if encoding == "dpp":
@@ -449,10 +508,19 @@ def translate(name, base, encoding, this_target, target, operands, found):
             return app("Instr.addDpp", dst, *map(vector, operands[1:]), select)
         raise ValueError(f"DPP on {base}")
     if encoding == "sdwa":
-        selection = [found.pop(k) for k in ("dst_sel", "dst_unused", "src0_sel", "src1_sel")]
-        if base != "v_and_b32" or selection != ["DWORD", "UNUSED_PAD", "WORD_1", "DWORD"]:
+        selection = [
+            found.pop(k) for k in ("dst_sel", "dst_unused", "src0_sel", "src1_sel")
+        ]
+        if base != "v_and_b32" or selection != [
+            "DWORD",
+            "UNUSED_PAD",
+            "WORD_1",
+            "DWORD",
+        ]:
             raise ValueError(f"SDWA {base} {selection}")
-        return app("Instr.vop2", "(AMDGPU.VOp2.andWord1)", dst, *map(vsrc, operands[1:]))
+        return app(
+            "Instr.vop2", "(AMDGPU.VOp2.andWord1)", dst, *map(vsrc, operands[1:])
+        )
     if base in ("v_mov_b32", "v_accvgpr_read_b32", "v_accvgpr_write_b32"):
         return app("Instr.vop1", "(AMDGPU.VOp1.mov)", dst, vsrc(operands[1]))
     if base == "v_bfrev_b32":
@@ -468,7 +536,9 @@ def translate(name, base, encoding, this_target, target, operands, found):
         return app("Instr.vop3", operation, dst, *map(vsrc, operands[1:]))
     if base == "v_bitop3_b32":
         table = bits(int(found.pop("bitop3", "0"), 0), 8)
-        return app("Instr.vop3", f"(AMDGPU.VOp3.bitop3 {table})", dst, *map(vsrc, operands[1:]))
+        return app(
+            "Instr.vop3", f"(AMDGPU.VOp3.bitop3 {table})", dst, *map(vsrc, operands[1:])
+        )
     if base == "v_cndmask_b32":
         *sources, mask = operands[1:]
         return app("Instr.vcndmask", dst, *map(vsrc, sources), scalar(mask))
@@ -479,7 +549,9 @@ def translate(name, base, encoding, this_target, target, operands, found):
         operation = f"(AMDGPU.FOp2.{FLOAT_2[base]})"
         return app("Instr.fop2", operation, dst, *map(fsrc, operands[1:]))
     if base in ("v_fma_f32", "v_fmamk_f32", "v_fmac_f32", "v_max3_f32"):
-        operation = "(AMDGPU.FOp3.max3)" if base == "v_max3_f32" else "(AMDGPU.FOp3.fma)"
+        operation = (
+            "(AMDGPU.FOp3.max3)" if base == "v_max3_f32" else "(AMDGPU.FOp3.fma)"
+        )
         sources = operands[1:] + ([operands[0]] if base == "v_fmac_f32" else [])
         return app("Instr.fop3", operation, dst, *map(fsrc, sources))
     if base == "v_div_scale_f32":
@@ -499,9 +571,19 @@ def run_lean(*arguments, text):
     with tempfile.NamedTemporaryFile("w", suffix=".words") as file:
         file.write(text)
         file.flush()
-        command = ["lake", "env", "lean", "--run", ROOT / "tests/amdgpu/DecodeDump.lean"]
+        command = [
+            "lake",
+            "env",
+            "lean",
+            "--run",
+            ROOT / "tests/amdgpu/DecodeDump.lean",
+        ]
         result = subprocess.run(
-            [*command, *arguments, file.name], cwd=ROOT / "lean", capture_output=True, text=True
+            [*command, *arguments, file.name],
+            cwd=ROOT / "lean",
+            capture_output=True,
+            text=True,
+            check=False,
         )
     if result.stderr or result.returncode not in (0, 1):
         raise RuntimeError(result.stderr or result.stdout)
@@ -514,7 +596,10 @@ def decode(target, words):
 
 def decode_cases(cases):
     """Decoder output for each (target, words), in one run of Lean."""
-    lines = [f"{target} " + " ".join(f"{word:08x}" for word in words) for target, words in cases]
+    lines = [
+        f"{target} " + " ".join(f"{word:08x}" for word in words)
+        for target, words in cases
+    ]
     return run_lean("cases", text="\n".join(lines) + "\n")[1]
 
 
@@ -536,7 +621,9 @@ def compare(code_object):
         if normal(line) != normal(wanted):
             failures += 1
             print(f"{code_object}: {text}\n  Lean     {line}\n  expected {wanted}")
-    print(f"{target} {code_object}: {len(rows)} instructions, {failures} differences, {waits}")
+    print(
+        f"{target} {code_object}: {len(rows)} instructions, {failures} differences, {waits}"
+    )
     return failures + (waits != "missing wait states: []")
 
 
@@ -549,12 +636,16 @@ def form(text):
     """An instruction without register numbers, constants and offsets."""
     name, _, rest = text.partition(" ")
     rest = re.sub(
-        r"\b([vsa])\[(\d+):(\d+)\]", lambda m: f"{m[1]}[{int(m[3]) - int(m[2]) + 1}]", rest
+        r"\b([vsa])\[(\d+):(\d+)\]",
+        lambda m: f"{m[1]}[{int(m[3]) - int(m[2]) + 1}]",
+        rest,
     )
     rest = re.sub(r"\b([vsa])\d+\b", r"\1", rest)
     rest = re.sub(r"(offset\d?|bitop3):\w+", r"\1:N", rest)
     if not name.startswith(("s_waitcnt", "s_nop")):
-        rest = re.sub(r"(?<![\w:\[.])-?(0x[0-9a-f]+|\d+(\.\d+)?)(?![\w\].])", "const", rest)
+        rest = re.sub(
+            r"(?<![\w:\[.])-?(0x[0-9a-f]+|\d+(\.\d+)?)(?![\w\].])", "const", rest
+        )
     return f"{name} {re.sub(r'<.*>', '', rest).strip()}".strip()
 
 
@@ -571,7 +662,9 @@ def forms(code_objects):
 
 def inventory(code_objects):
     counts = collections.Counter(
-        form(text) for code_object in code_objects for _, _, text in disassemble(code_object)
+        form(text)
+        for code_object in code_objects
+        for _, _, text in disassemble(code_object)
     )
     for name, count in sorted(counts.items()):
         print(f"{count:6} {name}")
@@ -581,7 +674,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("code_objects", nargs="+", type=pathlib.Path)
     parser.add_argument("--inventory", action="store_true")
-    parser.add_argument("--forms", action="store_true", help="print one instance of each form")
+    parser.add_argument(
+        "--forms", action="store_true", help="print one instance of each form"
+    )
     arguments = parser.parse_args()
     if arguments.forms:
         forms(arguments.code_objects)

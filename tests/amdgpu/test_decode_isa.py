@@ -34,7 +34,9 @@ def disassemble_gfx942(codes):
     def octets(words):
         return tuple(word >> 8 * k & 255 for word in words for k in range(4))
 
-    lines = "\n".join(" ".join(f"{octet:#04x}" for octet in octets(words)) for words in codes)
+    lines = "\n".join(
+        " ".join(f"{octet:#04x}" for octet in octets(words)) for words in codes
+    )
     output = subprocess.run(
         [LLVM_MC, "-triple=amdgcn-amd-amdhsa", "-mcpu=gfx942", "--disassemble", "--show-encoding"],
         input=lines, capture_output=True, text=True, check=False,
@@ -43,7 +45,9 @@ def disassemble_gfx942(codes):
     for line in output.splitlines():
         if match := re.match(r"\s*(.*?)\s*[;/]+ encoding: \[(.*)\]", line):
             texts[tuple(int(octet, 16) for octet in match[2].split(","))] = match[1]
-    return {tuple(words): texts[octets(words)] for words in codes if octets(words) in texts}
+    return {
+        tuple(words): texts[octets(words)] for words in codes if octets(words) in texts
+    }
 
 
 @unittest.skipUnless(shutil.which("lake"), "needs Lean")
@@ -61,13 +65,17 @@ class DecodeTests(unittest.TestCase):
         self.assertEqual(decode_isa.normal(line), decode_isa.normal(wanted), text)
 
     def test_captured_forms(self):
-        lines = decode_isa.decode_cases([(target, words) for target, words, _ in self.forms])
+        lines = decode_isa.decode_cases(
+            [(target, words) for target, words, _ in self.forms]
+        )
         for (target, words, text), line in zip(self.forms, lines, strict=True):
             with self.subTest(target=target, text=text):
                 self.expect(target, words, text, line)
 
     def test_no_bit_is_ignored(self):
-        originals = decode_isa.decode_cases([(target, words) for target, words, _ in self.forms])
+        originals = decode_isa.decode_cases(
+            [(target, words) for target, words, _ in self.forms]
+        )
         cases, sources = [], []
         for row, (target, words, _) in enumerate(self.forms):
             for bit in range(32 * len(words)):
@@ -101,7 +109,9 @@ class DecodeTests(unittest.TestCase):
         names = ("v_bitop3_b32", "v_cvt_pk_bf16_f32", "v_permlane32_swap_b32",
                  "v_mfma_f32_32x32x16_bf16", "ds_read_b64_tr_b16")  # fmt: skip
         for name in names:
-            words = next(words for _, words, text in self.forms if text.startswith(name))
+            words = next(
+                words for _, words, text in self.forms if text.startswith(name)
+            )
             with self.subTest(name=name):
                 [line] = decode_isa.decode_cases([("gfx942", [NOP, NOP, *words])])
                 self.assertIn("error: word 2:", line)
@@ -127,7 +137,9 @@ class DecodeTests(unittest.TestCase):
             "MFMA broadcast controls": [0xD3E00100, 0x00000000],
             "encoding of": [0xC4000000, 0],
         }  # fmt: skip
-        lines = decode_isa.decode_cases([("gfx950", [NOP, NOP, *words]) for words in cases.values()])
+        lines = decode_isa.decode_cases(
+            [("gfx950", [NOP, NOP, *words]) for words in cases.values()]
+        )
         for message, line in zip(cases, lines, strict=True):
             with self.subTest(message=message):
                 self.assertRegex(line, "^error: word 2: ")
