@@ -1,0 +1,596 @@
+#!/usr/bin/env python3
+"""Compare the Lean decoder with llvm-objdump, instruction by instruction.
+
+The expected instruction is built from the disassembly text alone. The Lean decoder only sees the
+code words, so an error in one of them shows as a difference. A `disassembly.txt` beside the code
+object, as in the captures, is used if there is one, because the installed LLVM may not know the
+target. Its code words must match .text. Wait states are checked as well. `--inventory` lists the
+opcodes and modifiers instead.
+"""
+
+import argparse
+import collections
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import tempfile
+
+ROOT = pathlib.Path(__file__).resolve().parents[2]
+LLVM = pathlib.Path(os.environ.get("ROCM_PATH", "/opt/rocm")) / "llvm/bin"
+LINE = re.compile(r"^\s+(\S.*?)\s*// ([0-9A-F]+):((?: [0-9A-F]{8})+)")
+ACCUMULATOR, SCRATCH = 256, 512
+NAMED = {"vcc": 106, "vcc_lo": 106, "vcc_hi": 107, "exec": 126, "exec_lo": 126, "exec_hi": 127}
+FLOATS = {
+    "0.5": 0x3F000000, "-0.5": 0xBF000000, "1.0": 0x3F800000, "-1.0": 0xBF800000,
+    "2.0": 0x40000000, "-2.0": 0xC0000000, "4.0": 0x40800000, "-4.0": 0xC0800000,
+    "0.15915494": 0x3E22F983,
+}  # fmt: skip
+
+
+def disassemble(code_object):
+    """(word offset, words, text) of every instruction in .text."""
+    captured = pathlib.Path(code_object).with_name("disassembly.txt")
+    if captured.exists():
+        text = captured.read_text()
+    else:
+        text = subprocess.run(
+            [LLVM / "llvm-objdump", "-d", code_object], check=True, capture_output=True, text=True
+        ).stdout
+    rows = []
+    for line in text.splitlines():
+        if match := LINE.match(line):
+            words = [int(word, 16) for word in match[3].split()]
+            rows.append((int(match[2], 16) // 4, words, match[1]))
+    start = rows[0][0]
+    rows = [(offset - start, words, text) for offset, words, text in rows]
+    expected = 0
+    for offset, words, _ in rows:
+        if offset != expected:
+            raise ValueError(f"disassembly skips words before {offset}")
+        expected = offset + len(words)
+    return rows
+
+
+def text_section(code_object):
+    with tempfile.TemporaryDirectory() as directory:
+        section = pathlib.Path(directory) / "text"
+        subprocess.run(
+            [LLVM / "llvm-objcopy", "-O", "binary", "--only-section=.text", code_object, section],
+            check=True,
+        )
+        data = section.read_bytes()
+    return [int.from_bytes(data[k : k + 4], "little") for k in range(0, len(data), 4)]
+
+
+def target_of(code_object):
+    header = pathlib.Path(code_object).read_bytes()[:52]
+    return {0x4F: "gfx950", 0x4C: "gfx942"}[header[48]]
+
+
+# Constructors in the form Lean prints them.
+
+
+def app(name, *arguments):
+    return " ".join([f"AMDGPU.{name}", *map(str, arguments)])
+
+
+def sub(name, *arguments):
+    return f"({app(name, *arguments)})"
+
+
+def bits(value, width=32):
+    return f"0x{value % 2**width:0{width // 4}x}#{width}"
+
+
+def record(**fields):
+    return "{ " + ", ".join(f"{key} := {value}" for key, value in fields.items()) + " }"
+
+
+def boolean(value):
+    return "true" if value else "false"
+
+
+def register(text):
+    """(class, first index) of a register or tuple."""
+    text = text.strip()
+    if text in NAMED:
+        return "s", NAMED[text]
+    match = re.fullmatch(r"([vsa])(?:(\d+)|\[(\d+):\d+\])", text)
+    return (match[1], int(match[2] or match[3])) if match else None
+
+
+def vector(text):
+    kind, index = register(text)
+    if kind == "s":
+        raise ValueError(f"{text} is not a vector register")
+    return index + (ACCUMULATOR if kind == "a" else 0)
+
+
+def scalar(text):
+    kind, index = register(text)
+    if kind != "s":
+        raise ValueError(f"{text} is not a scalar register")
+    return index
+
+
+def constant(text, width=32):
+    text = text.strip()
+    if text in FLOATS:
+        if width != 32:
+            raise ValueError("64-bit float constant")
+        return FLOATS[text]
+    return int(text, 0) % 2**width
+
+
+def ssrc(text):
+    if register(text):
+        return sub("SSrc.reg", scalar(text))
+    return sub("SSrc.lit", bits(constant(text)))
+
+
+def ssrc64(text):
+    if register(text):
+        return sub("SSrc64.reg", scalar(text))
+    return sub("SSrc64.lit", bits(constant(text, 64), 64))
+
+
+def vsrc(text):
+    found = register(text)
+    if found and found[0] != "s":
+        return sub("VSrc.vgpr", vector(text))
+    return sub("VSrc.scalar", ssrc(text))
+
+
+def fsrc(text, flip=False):
+    text = text.strip()
+    if wrapped := re.fullmatch(r"neg\((.*)\)", text):
+        return record(source=vsrc(wrapped[1]), negative=boolean(not flip))
+    negative = bool(re.match(r"-[vs]", text))
+    return record(source=vsrc(text[negative:]), negative=boolean(negative != flip))
+
+
+def modifiers(text):
+    """Split `name:value` modifiers and flags from the operands."""
+    found = {}
+    pattern = r"\s(offset[01]?|bitop3|op_sel_hi|op_sel|neg_lo|neg_hi|quad_perm|row_ror|row_mask|bank_mask|bound_ctrl|dst_sel|dst_unused|src0_sel|src1_sel):(\[[^\]]*\]|\S+)"
+
+    def take(match):
+        value = match[2]
+        found[match[1]] = (
+            [int(x) for x in value[1:-1].split(",")] if value[0] == "[" else value
+        )
+        return ""
+
+    text = re.sub(pattern, take, " " + text)
+    text = re.sub(r"\s(offen|row_half_mirror)\b", lambda m: found.update({m[1]: True}) or "", text)
+    return [part.strip() for part in text.split(",") if part.strip()], found
+
+
+def dpp(found):
+    if found.pop("row_mask", "0xf") != "0xf" or found.pop("bank_mask", "0xf") != "0xf":
+        raise ValueError("DPP mask")
+    if found.pop("bound_ctrl", None) != "1":
+        raise ValueError("DPP without bound control")
+    if "quad_perm" in found:
+        return sub("Dpp.quadPerm", *found.pop("quad_perm"))
+    if "row_ror" in found:
+        return sub("Dpp.rowRor", found.pop("row_ror"))
+    found.pop("row_half_mirror")
+    return "(AMDGPU.Dpp.rowHalfMirror)"
+
+
+def waitcnt(text):
+    counts = {name: int(value) for name, value in re.findall(r"(\w+)\((\d+)\)", text)}
+    lgkm = counts.pop("lgkmcnt", 15)
+    vm = counts.pop("vmcnt", 63)
+    if counts:
+        raise ValueError(f"unexpected counters {counts}")
+    if lgkm not in (0, 15):
+        if vm != 63:
+            raise ValueError("combined partial wait")
+        return app("Instr.waitLgkm", lgkm)
+    return app(
+        "Instr.waitcnt", "none" if vm == 63 else f"(some {vm})", boolean(lgkm == 0)
+    )
+
+
+SCALAR_ALU = {
+    "s_add_i32": "addI32", "s_sub_i32": "subI32", "s_mul_i32": "mulI32", "s_and_b32": "andB32",
+    "s_lshl_b32": "lshlB32", "s_lshr_b32": "lshrB32", "s_ashr_i32": "ashrI32",
+}  # fmt: skip
+SCALAR_COMPARE = {
+    "s_cmp_lg_u32": "lgU32", "s_cmp_gt_i32": "gtI32", "s_cmp_ge_i32": "geI32",
+    "s_cmp_lt_i32": "ltI32", "s_bitcmp0_b32": "bitcmp0",
+}  # fmt: skip
+VECTOR_2 = {
+    "v_and_b32": "and", "v_or_b32": "or", "v_xor_b32": "xor", "v_lshlrev_b32": "lshlrev",
+    "v_lshrrev_b32": "lshrrev", "v_add_u32": "addU32", "v_mul_lo_u32": "mulLoU32",
+    "v_mul_u32_u24": "mulU24", "v_cvt_pk_bf16_f32": "cvtPkBf16",
+}  # fmt: skip
+VECTOR_3 = {
+    "v_add_lshl_u32": "addLshl", "v_add3_u32": "add3", "v_xad_u32": "xad",
+    "v_lshl_add_u32": "lshlAdd", "v_lshl_or_b32": "lshlOr", "v_and_or_b32": "andOr",
+    "v_or3_b32": "or3", "v_bfe_i32": "bfeI32", "v_perm_b32": "perm",
+}  # fmt: skip
+FLOAT_2 = {"v_add_f32": "add", "v_mul_f32": "mul", "v_max_f32": "max", "v_ldexp_f32": "ldexp"}
+VECTOR_COMPARE = {
+    "v_cmp_eq_u32": "eqU32", "v_cmp_eq_f32": "eqF32", "v_cmp_gt_f32": "gtF32",
+    "v_cmp_neq_f32": "neqF32", "v_cmp_o_f32": "ordF32",
+}  # fmt: skip
+APPROXIMATE = {"v_exp_f32": "exp", "v_log_f32": "log", "v_rcp_f32": "rcp"}
+SHAPES = {"32x32x16": 16, "32x32x8": 16, "16x16x16": 4}
+LDS_READS = {"ds_read_b64": 2, "ds_read_b128": 4}
+LDS_WRITES = {"ds_write_b32": 1, "ds_write_b128": 4}
+# Dwords of each part and the byte stride of its offset.
+LDS_READ_PAIRS = {"ds_read2_b64": (2, 8), "ds_read2st64_b64": (2, 512)}
+LDS_WRITE_PAIRS = {"ds_write2_b32": (1, 4), "ds_write2st64_b64": (2, 512)}
+
+
+def words_of(first, count, offset):
+    return [f"({first + k}, {offset + 4 * k})" for k in range(count)]
+
+
+def listing(items):
+    return "[" + ", ".join(map(str, items)) + "]"
+
+
+def pair_half(text, upper):
+    kind, index = register(text)
+    if kind == "s":
+        return sub("VSrc.scalar", sub("SSrc.reg", index + upper))
+    return sub("VSrc.vgpr", vector(text) + upper)
+
+
+def packed(operation, operands, found):
+    count = len(operands) - 1
+    select = {
+        "op_sel": [0] * count, "op_sel_hi": [1] * count,
+        "neg_lo": [0] * count, "neg_hi": [0] * count,
+    }  # fmt: skip
+    select.update({key: found.pop(key) for key in list(found) if key in select})
+    default = all(set(select[key]) == {key == "op_sel_hi"} for key in select)
+    dst = vector(operands[0])
+    kinds = {register(text)[0] for text in operands[1:]}
+    if operation == "mov":
+        if select["op_sel_hi"] != [1, 1] or any(select["neg_lo"] + select["neg_hi"]):
+            raise ValueError("modifier of v_pk_mov_b32")
+        halves = [
+            pair_half(text, upper)
+            for text, upper in zip(operands[1:], select["op_sel"], strict=True)
+        ]
+        return app("Instr.pkMov", dst, *halves)
+    if default and kinds == {"v"}:
+        sources = [vector(text) for text in operands[1:]]
+        if operation == "fma":
+            return app("Instr.pkFma", dst, *sources)
+        return app("Instr.pk2", f"(AMDGPU.PkOp2.{operation})", dst, *sources)
+
+    def half(text, upper, negative):
+        return record(source=pair_half(text, upper), negative=boolean(negative))
+
+    sources = [
+        record(
+            low=half(text, select["op_sel"][k], select["neg_lo"][k]),
+            high=half(text, select["op_sel_hi"][k], select["neg_hi"][k]),
+        )
+        for k, text in enumerate(operands[1:])
+    ]
+    if operation == "fma":
+        return app("Instr.pkSelFma", dst, *sources)
+    return app("Instr.pkSel2", f"(AMDGPU.PkOp2.{operation})", dst, *sources)
+
+
+def lds(name, target, operands, found):
+    offset = int(found.pop("offset", 0))
+    pair = [int(found.pop("offset0", 0)), int(found.pop("offset1", 0))]
+    first = vector(operands[0])
+    if name == "ds_read_b32":
+        return app("Instr.dsRead32", first, vector(operands[1]), offset)
+    if name in LDS_READS:
+        count = LDS_READS[name]
+        offsets = [offset + 4 * k for k in range(count)]
+        return app("Instr.dsRead", 4 * count, first, vector(operands[1]), listing(offsets))
+    if name in LDS_READ_PAIRS:
+        count, stride = LDS_READ_PAIRS[name]
+        offsets = [part * stride + 4 * k for part in pair for k in range(count)]
+        return app("Instr.dsRead", 4 * count, first, vector(operands[1]), listing(offsets))
+    if name == "ds_read_b64_tr_b16":
+        return app(
+            "Instr.dsReadTr16", f"(AMDGPU.Target.{target})", first, vector(operands[1]), offset
+        )
+    if name == "ds_bpermute_b32":
+        return app("Instr.dsBpermute", *map(vector, operands), offset)
+    if name in ("ds_write_b16", "ds_write_b16_d16_hi"):
+        upper = boolean(name.endswith("hi"))
+        return app("Instr.dsWrite16", first, vector(operands[1]), upper, offset)
+    if name == "ds_write_b64":
+        return app("Instr.dsWrite64", first, vector(operands[1]), offset)
+    if name in LDS_WRITES:
+        count = LDS_WRITES[name]
+        words = words_of(vector(operands[1]), count, offset)
+        return app("Instr.dsWrite", 4 * count, first, listing(words))
+    count, stride = LDS_WRITE_PAIRS[name]
+    words = [
+        word
+        for text, part in zip(operands[1:], pair, strict=True)
+        for word in words_of(vector(text), count, part * stride)
+    ]
+    return app("Instr.dsWrite", 4 * count, first, listing(words))
+
+
+def memory(name, operands, found):
+    offset = int(found.pop("offset", 0))
+    match = re.fullmatch(r"(buffer|scratch)_(load|store)_dword(?:x(\d))?", name)
+    count = int(match[3] or 1)
+    if match[1] == "scratch":
+        if offset % 4:
+            raise ValueError("unaligned scratch offset")
+        if match[2] == "load":
+            data, *address = operands
+        else:
+            first, data, last = operands
+            address = [first, last]
+        if address != ["off", "off"]:
+            raise ValueError("scratch address register")
+        kind = "scratchLoad" if match[2] == "load" else "scratchStore"
+        return app(f"Instr.{kind}", count, vector(data), offset // 4)
+    if not found.pop("offen", False) or operands[3].split()[0] != "0":
+        raise ValueError("buffer address")
+    if extra := operands[3].split()[1:]:
+        offset = int(extra[0].removeprefix("offset:"))
+    data, address, resource = vector(operands[0]), vector(operands[1]), scalar(operands[2])
+    if match[2] == "load":
+        return app("Instr.bufferLoad", count, data, address, resource, offset)
+    if count == 1:
+        return app("Instr.bufferStore", data, address, resource, offset)
+    return app("Instr.bufferStores", count, data, address, resource, offset)
+
+
+def expected(text, target):
+    """The instruction that a line of disassembly stands for, as Lean prints it."""
+    name, _, rest = text.partition(" ")
+    rest = rest.strip()
+    encoding = re.search(r"_(e32|e64|dpp|sdwa)$", name)
+    base = name[: encoding.start()] if encoding else name
+    encoding = encoding[1] if encoding else ""
+    this_target = f"(AMDGPU.Target.{target})"
+    if name == "s_nop":
+        return app("Instr.nop", int(rest, 0) + 1)
+    if name in ("s_endpgm", "s_barrier"):
+        return app(f"Instr.{name[2:]}")
+    if name == "s_waitcnt":
+        return waitcnt(rest)
+    if name == "s_branch" or name.startswith("s_cbranch_"):
+        offset = int(rest.split()[0], 0)
+        offset -= 0x10000 if offset >= 0x8000 else 0
+        if name == "s_branch":
+            return app("Instr.branch", offset)
+        return app("Instr.cbranch", f"(AMDGPU.Cond.{name[10:]})", offset)
+
+    operands, found = modifiers(rest)
+    result = translate(name, base, encoding, this_target, target, operands, found)
+    if found:
+        raise ValueError(f"unused modifiers {found}")
+    return result
+
+
+def translate(name, base, encoding, this_target, target, operands, found):
+    if name.startswith("ds_"):
+        return lds(name, target, operands, found)
+    if name.startswith(("buffer_", "scratch_")):
+        return memory(name, operands, found)
+    if name.startswith("v_pk_"):
+        return packed(name.split("_")[2], operands, found)
+    if name in ("s_mov_b32", "s_movk_i32"):
+        value = operands[1]
+        if name == "s_movk_i32":
+            value = str((int(value, 0) ^ 0x8000) - 0x8000)
+        return app("Instr.smov", scalar(operands[0]), ssrc(value))
+    if name == "s_addk_i32":
+        value = str((int(operands[1], 0) ^ 0x8000) - 0x8000)
+        dst = scalar(operands[0])
+        return app("Instr.sop2", "(AMDGPU.SOp2.addI32)", dst, ssrc(operands[0]), ssrc(value))
+    if name == "s_mov_b64":
+        return app("Instr.smov64", scalar(operands[0]), ssrc64(operands[1]))
+    if name in SCALAR_ALU:
+        operation = f"(AMDGPU.SOp2.{SCALAR_ALU[name]})"
+        return app("Instr.sop2", operation, scalar(operands[0]), *map(ssrc, operands[1:]))
+    if name == "s_cselect_b32":
+        return app("Instr.scselect32", scalar(operands[0]), *map(ssrc, operands[1:]))
+    if name in ("s_and_b64", "s_cselect_b64"):
+        constructor = {"s_and_b64": "sand64", "s_cselect_b64": "scselect64"}[name]
+        return app(f"Instr.{constructor}", scalar(operands[0]), *map(ssrc64, operands[1:]))
+    if name in ("s_or_b64", "s_andn2_b64"):
+        operation = f"(AMDGPU.SOp64.{name[2:-4]})"
+        return app("Instr.sop64", operation, scalar(operands[0]), *map(ssrc64, operands[1:]))
+    if name == "s_cmp_eq_u32":
+        return app("Instr.scmpEqU32", *map(ssrc, operands))
+    if name in SCALAR_COMPARE:
+        return app("Instr.scmp", f"(AMDGPU.SCmp.{SCALAR_COMPARE[name]})", *map(ssrc, operands))
+    if name.startswith("s_load_dword"):
+        count = int(name.partition("dwordx")[2] or 1)
+        base_register = scalar(operands[1])
+        return app("Instr.sload", count, scalar(operands[0]), base_register, int(operands[2], 0))
+    if base == "v_readfirstlane_b32":
+        return app("Instr.readfirstlane", scalar(operands[0]), vector(operands[1]))
+    if name == "v_readlane_b32":
+        return app("Instr.readlane", scalar(operands[0]), vector(operands[1]), ssrc(operands[2]))
+    if name == "v_writelane_b32":
+        return app("Instr.writelane", vector(operands[0]), *map(ssrc, operands[1:]))
+    if base == "v_permlane32_swap_b32":
+        # The first operand of the pseudocode is SRC0, which the text puts last.
+        return app("Instr.permlane32Swap", vector(operands[1]), vector(operands[0]))
+    if base.startswith("v_cmp_"):
+        dst, sources = scalar(operands[0]), list(map(vsrc, operands[1:]))
+        if base == "v_cmp_gt_i32":
+            return app("Instr.vcmpGtI32", dst, *sources)
+        return app("Instr.vcmp", f"(AMDGPU.VCmp.{VECTOR_COMPARE[base]})", dst, *sources)
+    if name.startswith("v_mfma_"):
+        shape = re.fullmatch(r"v_mfma_f32_(\w+)_bf16", name)[1]
+        if operands[0][0] != operands[3][0] and register(operands[3]):
+            raise ValueError("addend and result in different register files")
+        addend = operands[3]
+        addend = (
+            f"(Sum.inl {vector(addend)})"
+            if register(addend)
+            else f"(Sum.inr {bits(constant(addend))})"
+        )
+        factors = map(vector, operands[:3])
+        return app("Instr.mfma", this_target, f"(AMDGPU.MfmaShape.m{shape})", *factors, addend)
+
+    dst = vector(operands[0])
+    if encoding == "dpp":
+        select = dpp(found)
+        if base == "v_mov_b32":
+            return app("Instr.movDpp", dst, vector(operands[1]), select)
+        if base == "v_add_f32":
+            return app("Instr.addDpp", dst, *map(vector, operands[1:]), select)
+        raise ValueError(f"DPP on {base}")
+    if encoding == "sdwa":
+        selection = [found.pop(k) for k in ("dst_sel", "dst_unused", "src0_sel", "src1_sel")]
+        if base != "v_and_b32" or selection != ["DWORD", "UNUSED_PAD", "WORD_1", "DWORD"]:
+            raise ValueError(f"SDWA {base} {selection}")
+        return app("Instr.vop2", "(AMDGPU.VOp2.andWord1)", dst, *map(vsrc, operands[1:]))
+    if base in ("v_mov_b32", "v_accvgpr_read_b32", "v_accvgpr_write_b32"):
+        return app("Instr.vop1", "(AMDGPU.VOp1.mov)", dst, vsrc(operands[1]))
+    if base == "v_bfrev_b32":
+        return app("Instr.vop1", "(AMDGPU.VOp1.bfrev)", dst, vsrc(operands[1]))
+    if base in APPROXIMATE:
+        operation = f"(AMDGPU.ApproxOp.{APPROXIMATE[base]})"
+        return app("Instr.approx", this_target, operation, dst, vsrc(operands[1]))
+    if base in VECTOR_2:
+        operation = f"(AMDGPU.VOp2.{VECTOR_2[base]})"
+        return app("Instr.vop2", operation, dst, *map(vsrc, operands[1:]))
+    if base in VECTOR_3:
+        operation = f"(AMDGPU.VOp3.{VECTOR_3[base]})"
+        return app("Instr.vop3", operation, dst, *map(vsrc, operands[1:]))
+    if base == "v_bitop3_b32":
+        table = bits(int(found.pop("bitop3", "0"), 0), 8)
+        return app("Instr.vop3", f"(AMDGPU.VOp3.bitop3 {table})", dst, *map(vsrc, operands[1:]))
+    if base == "v_cndmask_b32":
+        *sources, mask = operands[1:]
+        return app("Instr.vcndmask", dst, *map(vsrc, sources), scalar(mask))
+    if base == "v_sub_f32":
+        sources = [fsrc(operands[1]), fsrc(operands[2], flip=True)]
+        return app("Instr.fop2", "(AMDGPU.FOp2.add)", dst, *sources)
+    if base in FLOAT_2:
+        operation = f"(AMDGPU.FOp2.{FLOAT_2[base]})"
+        return app("Instr.fop2", operation, dst, *map(fsrc, operands[1:]))
+    if base in ("v_fma_f32", "v_fmamk_f32", "v_fmac_f32", "v_max3_f32"):
+        operation = "(AMDGPU.FOp3.max3)" if base == "v_max3_f32" else "(AMDGPU.FOp3.fma)"
+        sources = operands[1:] + ([operands[0]] if base == "v_fmac_f32" else [])
+        return app("Instr.fop3", operation, dst, *map(fsrc, sources))
+    if base == "v_div_scale_f32":
+        sources = map(vsrc, operands[2:])
+        return app("Instr.divScale", this_target, dst, scalar(operands[1]), *sources)
+    if base in ("v_div_fmas_f32", "v_div_fixup_f32"):
+        constructor = "divFmas" if base == "v_div_fmas_f32" else "divFixup"
+        return app(f"Instr.{constructor}", this_target, dst, *map(vsrc, operands[1:]))
+    if base == "v_mad_u64_u32":
+        sources = [*map(vsrc, operands[2:4]), vector(operands[4])]
+        return app("Instr.madU64", dst, scalar(operands[1]), *sources)
+    raise ValueError(f"no translation for {name}")
+
+
+def run_lean(*arguments, text):
+    """Exit status and output lines of DecodeDump.lean, with `text` in a file as last argument."""
+    with tempfile.NamedTemporaryFile("w", suffix=".words") as file:
+        file.write(text)
+        file.flush()
+        command = ["lake", "env", "lean", "--run", ROOT / "tests/amdgpu/DecodeDump.lean"]
+        result = subprocess.run(
+            [*command, *arguments, file.name], cwd=ROOT / "lean", capture_output=True, text=True
+        )
+    if result.stderr or result.returncode not in (0, 1):
+        raise RuntimeError(result.stderr or result.stdout)
+    return result.returncode, result.stdout.splitlines()
+
+
+def decode(target, words):
+    return run_lean("program", target, text="\n".join(f"{word:08x}" for word in words))
+
+
+def decode_cases(cases):
+    """Decoder output for each (target, words), in one run of Lean."""
+    lines = [f"{target} " + " ".join(f"{word:08x}" for word in words) for target, words in cases]
+    return run_lean("cases", text="\n".join(lines) + "\n")[1]
+
+
+def compare(code_object):
+    target = target_of(code_object)
+    rows = disassemble(code_object)
+    words = text_section(code_object)
+    if words != [word for _, row, _ in rows for word in row]:
+        raise ValueError("the disassembly and .text differ")
+    status, lines = decode(target, words)
+    if status:
+        raise ValueError(lines[0])
+    *lines, waits = lines
+    if len(lines) != len(rows):
+        raise ValueError(f"{len(lines)} decoded instructions, {len(rows)} disassembled")
+    failures = 0
+    for (offset, row, text), line in zip(rows, lines, strict=True):
+        wanted = f"{offset} {len(row)} {expected(text, target)}"
+        if normal(line) != normal(wanted):
+            failures += 1
+            print(f"{code_object}: {text}\n  Lean     {line}\n  expected {wanted}")
+    print(f"{target} {code_object}: {len(rows)} instructions, {failures} differences, {waits}")
+    return failures + (waits != "missing wait states: []")
+
+
+def normal(text):
+    """Drop parentheses. Constructors come first and have a fixed arity, so nothing becomes equal."""
+    return text.replace("(", "").replace(")", "")
+
+
+def form(text):
+    """An instruction without register numbers, constants and offsets."""
+    name, _, rest = text.partition(" ")
+    rest = re.sub(
+        r"\b([vsa])\[(\d+):(\d+)\]", lambda m: f"{m[1]}[{int(m[3]) - int(m[2]) + 1}]", rest
+    )
+    rest = re.sub(r"\b([vsa])\d+\b", r"\1", rest)
+    rest = re.sub(r"(offset\d?|bitop3):\w+", r"\1:N", rest)
+    if not name.startswith(("s_waitcnt", "s_nop")):
+        rest = re.sub(r"(?<![\w:\[.])-?(0x[0-9a-f]+|\d+(\.\d+)?)(?![\w\].])", "const", rest)
+    return f"{name} {re.sub(r'<.*>', '', rest).strip()}".strip()
+
+
+def forms(code_objects):
+    """One instruction of each form as `target words | text`, the input of test_decode_isa.py."""
+    found = {}
+    for code_object in code_objects:
+        target = target_of(code_object)
+        for _, words, text in disassemble(code_object):
+            line = f"{target} {' '.join(f'{word:08x}' for word in words)} | {text}"
+            found.setdefault((target, form(text)), re.sub(r"\s*<.*>", "", line))
+    print("\n".join(found[key] for key in sorted(found)))
+
+
+def inventory(code_objects):
+    counts = collections.Counter(
+        form(text) for code_object in code_objects for _, _, text in disassemble(code_object)
+    )
+    for name, count in sorted(counts.items()):
+        print(f"{count:6} {name}")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("code_objects", nargs="+", type=pathlib.Path)
+    parser.add_argument("--inventory", action="store_true")
+    parser.add_argument("--forms", action="store_true", help="print one instance of each form")
+    arguments = parser.parse_args()
+    if arguments.forms:
+        forms(arguments.code_objects)
+        return 0
+    if arguments.inventory:
+        inventory(arguments.code_objects)
+        return 0
+    return int(sum(compare(code_object) for code_object in arguments.code_objects) > 0)
+
+
+if __name__ == "__main__":
+    sys.exit(main())
