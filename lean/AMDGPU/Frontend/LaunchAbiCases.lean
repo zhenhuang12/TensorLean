@@ -1,4 +1,4 @@
-import AMDGPU.Frontend.KernelCases
+import AMDGPU.Frontend.KernelBytesCases
 import AMDGPU.Frontend.LaunchAbiSpec
 
 /-! The launch interface of a kernel is the one its descriptor describes. -/
