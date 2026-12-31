@@ -148,6 +148,45 @@ theorem forward_expected : ForwardExpected := by
   · exact decide_eq_true_iff.trans
       (or_congr Iff.rfl (split_row (appended params) params.keySplit s h i).nonempty_iff)
 
+/-- The splits' outputs of `forwardScale`, for a problem whose keys are already appended. -/
+def splitMagnitude {Hk G D Dv Lq Lk Nsplit : ℕ} (attn : flash.Attn ℝ Hk G D Dv Lq Lk)
+    (keySplit : Tensor ℕ [Hk * G, Lq, Lk]) : Tensor ℝ [Nsplit, Hk * G, Lq, Dv] := fun s =>
+  let inSplit : Tensor Bool [Hk * G, Lq, Lk] := fun h i j => keySplit h i j = (s : ℕ)
+  let S : Tensor (WithBot ℝ) [Hk * G, Lq, Lk] :=
+    Tensor.masked_fill (flash.scores attn) (~(flash.visible attn ⊓ inSplit)) (⊥ : WithBot ℝ)
+  Tensor.matmul (Tensor.softmax S) (abs (Tensor.repeat_interleave attn.v G))
+
+theorem forwardScale_eq {Hk G D Dv Lq Lc Ln Ro R2 Nsplit : ℕ}
+    (params : flash.FwdIn ℝ Hk G D Dv Lq Lc Ln Ro R2 Nsplit) :
+    flash.forwardScale params = splitMagnitude (appended params) params.keySplit := by
+  obtain ⟨⟨q, k, v, qv, scale, cap, left, right, chunk⟩, knew, vnew, rotary, keySplit⟩ := params
+  cases rotary with
+  | none =>
+    change splitMagnitude ⟨fun h i => if decide (0 ≤ left ∨ 0 ≤ right ∨ 0 < chunk) then q h i else q h i,
+      fun g => Fin.append (k g) (knew g), fun g => Fin.append (v g) (vnew g), qv, scale, cap, left, right,
+      chunk⟩ keySplit = _
+    simp only [ite_self]
+    rfl
+  | some table =>
+    change splitMagnitude ⟨fun h i => if decide (0 ≤ left ∨ 0 ≤ right ∨ 0 < chunk) then
+        table.rotate (table.pos + i) (q h i) else table.rotate table.pos (q h i),
+      fun g => Fin.append (k g) (fun r => table.rotate (table.pos + r) (knew g r)),
+      fun g => Fin.append (v g) (vnew g), qv, scale, cap, left, right, chunk⟩ keySplit = _
+    have queries : (fun (h : Fin (Hk * G)) (i : Fin Lq) => if decide (0 ≤ left ∨ 0 ≤ right ∨ 0 < chunk) then
+        table.rotate (table.pos + i) (q h i) else table.rotate table.pos (q h i)) =
+        fun (h : Fin (Hk * G)) (i : Fin Lq) => rotated (some table) (if 0 ≤ left ∨ 0 ≤ right ∨ 0 < chunk then (i : ℕ) else 0) (q h i) := by
+      funext h i
+      by_cases moving : 0 ≤ left ∨ 0 ≤ right ∨ 0 < chunk <;> simp [moving, rotated]
+    rw [queries]
+    rfl
+
+theorem forward_magnitude_expected : ForwardMagnitudeExpected := by
+  intro Hk G D Dv Lq Lc Ln Ro R2 Nsplit params s h i e
+  rw [forwardScale_eq]
+  exact Finset.sum_congr (s₁ := Finset.univ) rfl fun j _ =>
+    congrArg (· * |(appended params).v (kvHead h) j e|)
+      ((split_row (appended params) params.keySplit s h i).softmax_eq j)
+
 theorem forwardProblem_eq {B Hk G D Dv Ro R2 : ℕ} {seqlen_q seqlen_k seqlen_knew numSplits : Fin B → ℕ}
     (batch : flash.BatchFwdIn ℝ B Hk G D Dv Ro R2 seqlen_q seqlen_k seqlen_knew numSplits)
     (state : flash.FwdState ℝ B Hk G D Dv seqlen_q seqlen_k seqlen_knew numSplits) (b : Fin B) :
@@ -169,6 +208,12 @@ theorem batch_forward_expected : BatchForwardExpected := by
     · rw [ite_eq_left writes, ite_eq_left (written.mp writes)]
     · rw [ite_eq_right writes, ite_eq_right (mt written.mpr writes)]
   · exact (congrArg (·.softmax_lseaccum s h i) same).trans (splits s h i).2.1
+
+theorem batch_forward_magnitude_expected : BatchForwardMagnitudeExpected := by
+  intro B Hk G D Dv Ro R2 seqlen_q seqlen_k seqlen_knew numSplits batch state
+  refine ⟨fun b s h i e => ?_, rfl, rfl, rfl⟩
+  rw [← forwardProblem_eq]
+  exact forward_magnitude_expected _ _ _ _ _ _ _ _ _ _ (batch.problem state b) s h i e
 
 theorem forward_valid_expected : ForwardValidExpected := by
   intro Hk G D Dv Lq Lc Ln Ro R2 Nsplit params
@@ -219,7 +264,38 @@ theorem gradsDS_eq (h : Fin (Hk * G)) (i : Fin Lq) (j : Fin Lk) :
       flash.dscores params.toAttn params.softmax_scale h i j := rfl
   rw [value, gradsP_eq, dscores_value, productGradient]
 
+/-- `dS` of `gradsScale`. -/
+def gradsMagnitude : Tensor ℝ [Hk * G, Lq, Lk] :=
+  gradsP params * (|params.dout| @ |Tensor.repeat_interleave params.v G|ᵀ +
+    Tensor.bcast |params.dsoftmax_sum|) * |flash.dscores params.toAttn params.softmax_scale|
+
+theorem gradsMagnitude_eq (h : Fin (Hk * G)) (i : Fin Lq) (j : Fin Lk) :
+    gradsMagnitude params h i j = productMagnitude params h i j := by
+  have value : gradsMagnitude params h i j = gradsP params h i j *
+      (∑ e, |params.dout h i e| * |params.v (kvHead h) j e| + |params.dsoftmax_sum h i|) *
+      |flash.dscores params.toAttn params.softmax_scale h i j| := rfl
+  rw [value, gradsP_eq, dscores_value, productMagnitude]
+
 end Backward
+
+theorem grads_magnitude_expected : GradsMagnitudeExpected := by
+  intro Hk G D Dv Lq Lk params
+  refine ⟨fun h i d => ?_, fun g j d => ?_, fun g j e => ?_⟩
+  · have value : (flash.gradsScale params).dq h i d =
+        (∑ j, gradsMagnitude params h i j * |params.k (kvHead h) j d|) / |params.softmax_scale| := rfl
+    simp only [value, gradsMagnitude_eq, dqMagnitude]
+  · have value : (flash.gradsScale params).dk g j d =
+        (∑ r : Fin G, fun j d => ∑ i, gradsMagnitude params (Tensor.flatIdx g r) i j *
+          |params.q (Tensor.flatIdx g r) i d| : Tensor ℝ [Lk, D]) j d := rfl
+    rw [value, Finset.sum_apply, Finset.sum_apply]
+    simp only [gradsMagnitude_eq]
+    exact sum_heads g fun h => ∑ i, productMagnitude params h i j * |params.q h i d|
+  · have value : (flash.gradsScale params).dv g j e =
+        (∑ r : Fin G, fun j e => ∑ i, gradsP params (Tensor.flatIdx g r) i j *
+          |params.dout (Tensor.flatIdx g r) i e| : Tensor ℝ [Lk, Dv]) j e := rfl
+    rw [value, Finset.sum_apply, Finset.sum_apply]
+    simp only [gradsP_eq]
+    exact sum_heads g fun h => ∑ i, probability params h i j * |params.dout h i e|
 
 theorem grads_expected : GradsExpected := by
   intro Hk G D Dv Lq Lk params
@@ -264,6 +340,25 @@ theorem backward_expected : BackwardExpected := by
   · intro old present
     exact ⟨_, by simp only [flash.backward, present, Option.map_some]; rfl,
       fun b j g e => dv_eq b g j e⟩
+
+theorem backward_magnitude_expected : BackwardMagnitudeExpected := by
+  intro B Hk G D Dv seqlen_q seqlen_k state batch b
+  obtain ⟨dq, dk, dv⟩ := grads_magnitude_expected _ _ _ _ _ _ (backwardProblem batch b)
+  obtain ⟨dq_accum, dk_accum, dv_accum, dk_out, dv_out⟩ := state
+  refine ⟨fun h i d => congrArg (|dq_accum b h i d| + ·) (dq h i d), fun g j d => ?_, fun g j e => ?_,
+    fun j g d => ?_, fun j g e => ?_⟩
+  · cases dk_accum with
+    | none => rfl
+    | some held => exact congrArg (fun x => some (|held b g j d| + x)) (dk g j d)
+  · cases dv_accum with
+    | none => rfl
+    | some held => exact congrArg (fun x => some (|held b g j e| + x)) (dv g j e)
+  · cases dk_out with
+    | none => rfl
+    | some held => exact congrArg some (dk g j d)
+  · cases dv_out with
+    | none => rfl
+    | some held => exact congrArg some (dv g j e)
 
 theorem backward_valid_expected : BackwardValidExpected := by
   intro B Hk G D Dv seqlen_q seqlen_k state batch

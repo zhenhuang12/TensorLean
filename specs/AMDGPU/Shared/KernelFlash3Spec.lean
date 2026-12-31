@@ -150,6 +150,28 @@ def BatchForwardExpected : Prop :=
       after.softmax_lseaccum b s h i =
         attentionLogSum (SeesInSplit params s h i) (score attn h i)
 
+/-! What the rounding errors of the output are relative to: the values weighted by their magnitudes. -/
+
+def outputMagnitude (params : flash.FwdIn ℝ Hk G D Dv Lq Lc Ln Ro R2 Nsplit) (s : Fin Nsplit)
+    (h : Fin (Hk * G)) (i : Fin Lq) (e : Fin Dv) : ℝ :=
+  ∑ j, attentionWeight (SeesInSplit params s h i) (score (appended params) h i) j *
+    |(appended params).v (kvHead h) j e|
+
+def ForwardMagnitudeExpected : Prop :=
+  ∀ (Hk G D Dv Lq Lc Ln Ro R2 Nsplit : ℕ) (params : flash.FwdIn ℝ Hk G D Dv Lq Lc Ln Ro R2 Nsplit)
+    (s : Fin Nsplit) (h : Fin (Hk * G)) (i : Fin Lq) (e : Fin Dv),
+    flash.forwardScale params s h i e = outputMagnitude params s h i e
+
+/-- Of the state only the outputs have a magnitude. The other fields are the state's own. -/
+def BatchForwardMagnitudeExpected : Prop :=
+  ∀ (B Hk G D Dv Ro R2 : ℕ) (seqlen_q seqlen_k seqlen_knew numSplits : Fin B → ℕ)
+    (batch : flash.BatchFwdIn ℝ B Hk G D Dv Ro R2 seqlen_q seqlen_k seqlen_knew numSplits)
+    (state : flash.FwdState ℝ B Hk G D Dv seqlen_q seqlen_k seqlen_knew numSplits),
+    (∀ b s h i e, (state.scale batch).oaccum b s h i e =
+      outputMagnitude (forwardProblem batch state b) s h i e) ∧
+    (state.scale batch).k = state.k ∧ (state.scale batch).v = state.v ∧
+    (state.scale batch).softmax_lseaccum = state.softmax_lseaccum
+
 /-- The rotary table covers every position it is read at, and rotates something. -/
 def ForwardValidExpected : Prop :=
   ∀ (Hk G D Dv Lq Lc Ln Ro R2 Nsplit : ℕ) (params : flash.FwdIn ℝ Hk G D Dv Lq Lc Ln Ro R2 Nsplit),
@@ -198,6 +220,32 @@ def GradsExpected : Prop :=
       ∑ h with kvHead h = g, ∑ i, productGradient params h i j * params.q h i d) ∧
     ∀ g j e, out.dv g j e = ∑ h with kvHead h = g, ∑ i, probability params h i j * params.dout h i e
 
+/-! What the rounding errors are relative to: the same sums with every term by its magnitude. -/
+
+def productMagnitude (params : flash.BwdIn ℝ Hk G D Dv Lq Lk) (h : Fin (Hk * G)) (i : Fin Lq)
+    (j : Fin Lk) : ℝ :=
+  probability params h i j *
+    (∑ e, |params.dout h i e| * |params.v (kvHead h) j e| + |params.dsoftmax_sum h i|) *
+    |params.softmax_scale * (if params.softcap_val = 0 then 1
+      else 1 - Real.tanh (params.softcap_val * ∑ d, params.q h i d * params.k (kvHead h) j d) ^ 2)|
+
+def dqMagnitude (params : flash.BwdIn ℝ Hk G D Dv Lq Lk) (h : Fin (Hk * G)) (i : Fin Lq) (d : Fin D) :
+    ℝ :=
+  (∑ j, productMagnitude params h i j * |params.k (kvHead h) j d|) / |params.softmax_scale|
+
+def dkMagnitude (params : flash.BwdIn ℝ Hk G D Dv Lq Lk) (g : Fin Hk) (j : Fin Lk) (d : Fin D) : ℝ :=
+  ∑ h with kvHead h = g, ∑ i, productMagnitude params h i j * |params.q h i d|
+
+def dvMagnitude (params : flash.BwdIn ℝ Hk G D Dv Lq Lk) (g : Fin Hk) (j : Fin Lk) (e : Fin Dv) : ℝ :=
+  ∑ h with kvHead h = g, ∑ i, probability params h i j * |params.dout h i e|
+
+def GradsMagnitudeExpected : Prop :=
+  ∀ (Hk G D Dv Lq Lk : ℕ) (params : flash.BwdIn ℝ Hk G D Dv Lq Lk),
+    let out := flash.gradsScale params
+    (∀ h i d, out.dq h i d = dqMagnitude params h i d) ∧
+    (∀ g j d, out.dk g j d = dkMagnitude params g j d) ∧
+    ∀ g j e, out.dv g j e = dvMagnitude params g j e
+
 variable {B : ℕ} {seqlen_q seqlen_k : Fin B → ℕ}
 
 /-- Problem `b` of a batch. The backward has no `qv` and no chunks. -/
@@ -242,6 +290,23 @@ def BackwardExpected : Prop :=
       ∀ b j g d, new b j g d = ∑ h with kvHead h = g, dk b h j d) ∧
     ∀ old, state.dv = some old → ∃ new, after.dv = some new ∧
       ∀ b j g e, new b j g e = ∑ h with kvHead h = g, dv b h j e
+
+/-- An accumulator's magnitude includes what it held. -/
+def BackwardMagnitudeExpected : Prop :=
+  ∀ (B Hk G D Dv : ℕ) (seqlen_q seqlen_k : Fin B → ℕ)
+    (state : flash.BwdState ℝ B Hk G D Dv seqlen_q seqlen_k)
+    (batch : flash.BatchBwdIn ℝ B Hk G D Dv seqlen_q seqlen_k) (b : Fin B),
+    let magnitude := state.scale batch
+    let params := backwardProblem batch b
+    (∀ h i d, magnitude.dq_accum b h i d = |state.dq_accum b h i d| + dqMagnitude params h i d) ∧
+    (∀ g j d, (magnitude.dk_accum.map fun held => held b g j d) =
+      state.dk_accum.map fun held => |held b g j d| + dkMagnitude params g j d) ∧
+    (∀ g j e, (magnitude.dv_accum.map fun held => held b g j e) =
+      state.dv_accum.map fun held => |held b g j e| + dvMagnitude params g j e) ∧
+    (∀ j g d, (magnitude.dk.map fun held => held b j g d) =
+      state.dk.map fun _ => dkMagnitude params g j d) ∧
+    ∀ j g e, (magnitude.dv.map fun held => held b j g e) =
+      state.dv.map fun _ => dvMagnitude params g j e
 
 /-- The accumulators are there exactly for grouped-query attention, `dk` and `dv` exactly without. -/
 def BackwardValidExpected : Prop :=

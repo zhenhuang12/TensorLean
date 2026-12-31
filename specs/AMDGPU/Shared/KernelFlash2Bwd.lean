@@ -110,6 +110,21 @@ theorem productGradient_eq : (input.PdS b).2.2 h i j = productGradient input b h
       flash.dscores (input.problem b) h i j := rfl
   rw [value, probability_eq, dscores_eq_deriv, productGradient]
 
+/-- A key outside the split contributes nothing to a sum over the split. -/
+theorem in_split_term (s : Fin Nsplit) (value expected factor : ℝ) (same : value = expected) :
+    (if !decide (Tensor.getOr input.keySplit j s = s) then 0 else value) * factor =
+      open Classical in
+      if ∀ inside : (j : ℕ) < Lk, input.keySplit ⟨j, inside⟩ = s then expected * factor else 0 := by
+  have selected : Tensor.getOr input.keySplit j s = s ↔
+      ∀ inside : (j : ℕ) < Lk, input.keySplit ⟨j, inside⟩ = s := by
+    by_cases inside : (j : ℕ) < Lk <;> simp [Tensor.getOr, inside]
+    rfl
+  by_cases inSplit : ∀ inside : (j : ℕ) < Lk, input.keySplit ⟨j, inside⟩ = s
+  · rw [ite_eq_left inSplit]
+    simp [selected.mpr inSplit, same]
+  · rw [ite_eq_right inSplit]
+    simp [mt selected.mp inSplit]
+
 end Gradients
 
 theorem dq_accum_expected : DqAccumExpected := by
@@ -120,16 +135,7 @@ theorem dq_accum_expected : DqAccumExpected := by
           else (input.PdS b).2.2 h i j) * input.k b j (kvHead h) d) / accumScale input := rfl
   rw [value, splitGradient]
   congr 2
-  refine Finset.sum_congr rfl fun j _ => ?_
-  have selected : Tensor.getOr input.keySplit j s = s ↔
-      ∀ inside : (j : ℕ) < Lk, input.keySplit ⟨j, inside⟩ = s := by
-    by_cases inside : (j : ℕ) < Lk <;> simp [Tensor.getOr, inside]
-    rfl
-  by_cases inSplit : ∀ inside : (j : ℕ) < Lk, input.keySplit ⟨j, inside⟩ = s
-  · rw [ite_eq_left inSplit]
-    simp [selected.mpr inSplit, productGradient_eq]
-  · rw [ite_eq_right inSplit]
-    simp [mt selected.mp inSplit]
+  exact Finset.sum_congr rfl fun j _ => in_split_term input b j s _ _ _ (productGradient_eq input b h i j)
 
 theorem dk_dv_expected : DkDvExpected := by
   intro B Hk G D Lk Nsplit seqlen_q seqlen_k state input b j h d
@@ -142,6 +148,84 @@ theorem dk_dv_expected : DkDvExpected := by
 theorem convert_dq_expected : ConvertDqExpected := by
   intro Nsplit B H D seqlen_q input b i h d
   exact Finset.mul_sum _ _ _
+
+/-! ### Magnitudes -/
+
+section Magnitudes
+
+variable {B Hk G D Lk Nsplit : ℕ} {seqlen_q seqlen_k : Fin B → ℕ}
+  (input : flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_In ℝ B Hk G D Lk Nsplit seqlen_q seqlen_k)
+  (b : Fin B)
+
+theorem productMagnitude_eq (h : Fin (Hk * G)) (i : Fin (seqlen_q b)) (j : Fin (seqlen_k b)) :
+    (input.PdSScale b).2.2 h i j = productMagnitude input b h i j := by
+  have value : (input.PdSScale b).2.2 h i j = (input.PdS b).2.1 h i j *
+      (∑ d, |input.dout b i h d| * |input.v b j (kvHead h) d| + |input.dsoftmax_sum b h i|) *
+      |flash.dscores (input.problem b) h i j| := rfl
+  rw [value, probability_eq, dscores_eq_deriv, productMagnitude]
+
+theorem dk_magnitude_eq (j : Fin (seqlen_k b)) (h : Fin (Hk * G)) (d : Fin D) :
+    input.scale.dk b j h d = dkMagnitude input b j h d :=
+  Finset.sum_congr (s₁ := Finset.univ) rfl fun i _ =>
+    congrArg (· * |input.q b i h d|) (productMagnitude_eq input b h i j)
+
+theorem dv_magnitude_eq (j : Fin (seqlen_k b)) (h : Fin (Hk * G)) (d : Fin D) :
+    input.scale.dv b j h d = dvMagnitude input b j h d :=
+  Finset.sum_congr (s₁ := Finset.univ) rfl fun i _ =>
+    congrArg (· * |input.dout b i h d|) (probability_eq input b h i j)
+
+theorem dq_magnitude_eq (state) (s : Fin Nsplit) (i : Fin (seqlen_q b)) (h : Fin (Hk * G))
+    (d : Fin D) : input.dqScale state s b i h d = dqMagnitude input state s b i h d := by
+  have value : input.dqScale state s b i h d = |state s b i h d| +
+      (∑ j : Fin (seqlen_k b), (if !decide (Tensor.getOr input.keySplit j s = s) then 0
+        else (input.PdSScale b).2.2 h i j) * |input.k b j (kvHead h) d|) / |accumScale input| := rfl
+  rw [value, dqMagnitude]
+  congr 2
+  exact Finset.sum_congr rfl fun j _ => in_split_term input b j s _ _ _ (productMagnitude_eq input b h i j)
+
+end Magnitudes
+
+/-! ### Launches and input ranges -/
+
+/-- Unfolds the shared conditions of the FlashAttention launches and compares them in order. -/
+macro "launch_conditions" : tactic =>
+  `(tactic| (
+    expand_launch
+    simp only [HeadRounded, HeadFits, QueryRows, RowsWithinTotal, accumRows, AccumTile, WithinLongest,
+      WindowMatchesBuild, EvenHead, EvenBlocks]
+    read_conditions
+    try compare_conditions))
+
+theorem dot_do_o_launch_expected : DotDoOLaunchExpected := by
+  intro B H D seqlen_q clear
+  cases clear <;> refine ⟨_, rfl, rfl, fun env state input => ⟨by passes_at 18, ?_⟩⟩ <;>
+    launch_conditions
+
+theorem dq_dk_dv_launch_expected : DqDkDvLaunchExpected := by
+  intro B Hk G D Lk Nsplit seqlen_q seqlen_k
+  refine ⟨_, rfl, rfl, fun env state input => ⟨by passes_at 28, by passes_at 29, ?_⟩⟩
+  launch_conditions
+
+theorem convert_dq_launch_expected : ConvertDqLaunchExpected := by
+  intro Nsplit B H D seqlen_q
+  refine ⟨_, rfl, rfl, fun env input => ?_⟩
+  launch_conditions
+
+theorem dot_do_o_pre_expected : DotDoOPreExpected := by
+  intro B H D seqlen_q clear state input
+  dsimp only [flash_bwd_dot_do_o_kernel_spec]
+  compare_ranges
+
+theorem dq_dk_dv_pre_expected : DqDkDvPreExpected := by
+  intro B Hk G D Lk Nsplit seqlen_q seqlen_k state input
+  dsimp only [flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_spec, SettingsInRange]
+  simp only [and_assoc]
+  compare_ranges
+
+theorem convert_dq_pre_expected : ConvertDqPreExpected := by
+  intro Nsplit B H D seqlen_q input
+  dsimp only [flash_bwd_convert_dq_kernel_spec]
+  compare_ranges
 
 /-! ### Layouts -/
 
@@ -171,15 +255,15 @@ theorem dq_dk_dv_layout_expected : DqDkDvLayoutExpected := by
   · reads_at 1; rfl
   · reads_at 2; rfl
   · reads_at 10; rfl
-  · refine reads_of 9 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl ?_ rfl ?_)
+  · refine reads_of 9 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
     · exact optional_entries input.alibi_slopes b h
     · evaluate_layout
   · reads_at 11; rfl
   · reads_at 12; rfl
   · reads_at 13; accum_order tile
-  · writes_at 0; accum_order tile
-  · writes_at 1; rfl
-  · writes_at 2; rfl
+  · writes_at 0 scaled by dq_magnitude_eq input b state s i h d; accum_order tile
+  · writes_at 1 scaled by dk_magnitude_eq input b j h d; rfl
+  · writes_at 2 scaled by dv_magnitude_eq input b j h d; rfl
 
 theorem convert_dq_layout_expected : ConvertDqLayoutExpected := by
   intro Nsplit B H D seqlen_q
@@ -187,6 +271,6 @@ theorem convert_dq_layout_expected : ConvertDqLayoutExpected := by
   intro env tiles tile input s b i h d
   refine ⟨by derives_at 1; rfl, by passes_at 3, by passes_at 2, ?_, ?_⟩
   · reads_at 0; accum_order tile
-  · writes_at 0; rfl
+  · writes_at 0 scaled by rfl; rfl
 
 end AMDGPU.Shared.Flash2

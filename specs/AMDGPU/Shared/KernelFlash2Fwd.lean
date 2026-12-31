@@ -37,19 +37,48 @@ theorem forward_expected : ForwardExpected := by
       congrArg (· * input.v b j (kvHead h) d) (row.softmax_eq j),
     row.logsumexp_top (nonempty_keys _ _ same)⟩
 
+theorem outputMagnitude_eq {Hk G D Lq Lk : ℕ} (params : flash.Attn ℝ Hk G D Lq Lk)
+    (sees : Tensor Bool [Hk * G, Lq, Lk]) (seen : Fin Lk → Prop) (h : Fin (Hk * G)) (i : Fin Lq)
+    (d : Fin D) (same : ∀ j, sees h i j = true ↔ seen j) :
+    attentionScale params sees h i d = outputMagnitude params seen h i d :=
+  Finset.sum_congr (s₁ := Finset.univ) rfl fun j _ => congrArg (· * |params.v (kvHead h) j d|)
+    ((masked_row params sees seen h i same).softmax_eq j)
+
+/-- Reads the conditions of a forward launch on top of the shared ones, and compares them in order. -/
+macro "forward_conditions" : tactic =>
+  `(tactic| (
+    simp only [HeadRounded, HeadHeld, QueryRows, KeyRows, RowsWithinTotal, LengthsRounded, WithinLongest,
+      WindowMatchesBuild, EvenHead, EvenBlocks, leftPadding, cachedLength, splitCount, pageOf,
+      SplitOptions, CacheOptions, CacheRows, PagedCache, CacheArrays]
+    read_conditions
+    try compare_conditions))
+
+theorem forward_launch_expected : ForwardLaunchExpected := by
+  intro B Hk G D seqlen_q seqlen_k
+  refine ⟨_, rfl, rfl, fun env input => ⟨by passes_at 36, by passes_at 37, by passes_at 39, ?_⟩⟩
+  expand_launch
+  forward_conditions
+
+theorem forward_pre_expected : ForwardPreExpected := by
+  intro B Hk G D seqlen_q seqlen_k input
+  dsimp only [flash_fwd_kernel_spec, SettingsInRange]
+  simp only [and_assoc]
+  compare_ranges
+
 theorem forward_layout_expected : ForwardLayoutExpected := by
   intro B Hk G D seqlen_q seqlen_k
   refine ⟨_, rfl, rfl, ?_⟩
   intro env input b i j h g d
   refine ⟨by derives_at 3; rfl, by derives_at 4; rfl, by passes_at 5, by passes_at 7, by passes_at 6,
     by derives_at 9; rfl, by derives_at 10; rfl, by passes_at 13, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · refine reads_of 54 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl ?_ rfl ?_)
+  · refine reads_of 54 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
     · exact optional_entries _ b h
     · evaluate_layout
   · reads_at 0; rfl
   · reads_at 1; rfl
   · reads_at 2; rfl
-  · writes_at 0; rfl
+  · writes_at 0 scaled by outputMagnitude_eq _ _ _ h i d
+      (visible_expected _ _ _ _ _ (input.problem b) h i); rfl
   · writes_at 1; rfl
 
 /-! ### Cache append -/
@@ -204,6 +233,19 @@ theorem split_forward_expected : SplitForwardExpected := by
   · exact (final positive h i).trans
       ((row 0).logsumexp_top (nonempty_keys _ _ (splitMask_iff cache input b 0 h i)))
 
+theorem split_magnitude_eq {B Hk G D Ln Cap Ro R2 Nsplit : ℕ} {seqlen_q : Fin B → ℕ}
+    (cache : KVCache ℝ B Hk D Cap)
+    (input : flash_fwd_splitkv_kernel_In ℝ B Hk G D Ln Cap Ro R2 seqlen_q) (s : Fin Nsplit)
+    (b : Fin B) (h : Fin (Hk * G)) (i : Fin (seqlen_q b)) (d : Fin D) :
+    flash_fwd_splitkv_kernel_scale cache input s b h i d =
+      outputMagnitude (cacheProblem cache input b) (SeesInSplit cache input s b i) h i d := by
+  have value : flash_fwd_splitkv_kernel_scale cache input s b = attentionScale
+      (builtProblem cache input b) (splitMask input b s (builtProblem cache input b)) := by
+    obtain ⟨_, _, _, _, _, _, _, _, _, _, _, rotary, _⟩ := input
+    cases rotary <;> rfl
+  rw [value, builtProblem_eq]
+  exact outputMagnitude_eq _ _ _ h i d (splitMask_iff cache input b s h i)
+
 /-- The offset of a cache row: the layout tests two conditions in one. -/
 macro "cache_offset" : tactic =>
   `(tactic| exact (ite_congr rfl (fun _ => rfl) fun _ =>
@@ -219,15 +261,15 @@ macro "split_layout " several:ident : tactic =>
       by derives_at 36 <;> rfl, by passes_at 5, by passes_at 8, by passes_at 6, by passes_at 7,
       by passes_at 39, by passes_at 14, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · refine reads_of 9 rfl
-        (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl ?_ rfl ?_)
+        (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
       · exact optional_entries _ b h
       · evaluate_layout <;> rfl
     · refine reads_of 12 rfl
-        (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl ?_ rfl ?_)
+        (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
       · exact field_entries _ _ p c
       · evaluate_layout <;> rfl
     · refine reads_of 13 rfl
-        (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl ?_ rfl ?_)
+        (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
       · exact field_entries _ _ p c
       · evaluate_layout <;> rfl
     · reads_at 0 <;> rfl
@@ -235,7 +277,7 @@ macro "split_layout " several:ident : tactic =>
     · reads_at 11 <;> rfl
     · reads_at 15 <;> cache_offset
     · reads_at 16 <;> cache_offset
-    · writes_at 0 <;> rfl))
+    · writes_at 0 scaled by split_magnitude_eq cache input s b h i d <;> rfl))
 
 theorem split_forward_layout_expected : SplitForwardLayoutExpected := by
   intro B Hk G D seqlen_q Ln Cap Ro R2 Nsplit appends
@@ -267,7 +309,36 @@ theorem split_forward_layout_expected : SplitForwardLayoutExpected := by
         · writes_at 2; cache_offset
         · writes_at 3; cache_offset
 
+theorem split_forward_launch_expected : SplitForwardLaunchExpected := by
+  intro B Hk G D seqlen_q Ln Cap Ro R2 Nsplit appends
+  cases several : decide (1 < Nsplit) <;> cases appends <;>
+  · refine ⟨_, by unfold flash_fwd_splitkv_kernel_spec; rw [several], rfl,
+      fun env cache input => ⟨by passes_at 25, by passes_at 72, by passes_at 73, by passes_at 75, ?_⟩⟩
+    expand_launch
+    simp only [decide_eq_true_eq, decide_eq_false_iff_not] at several
+    simp only [several, iff_true, iff_false]
+    forward_conditions
+    rename_i b page
+    by_cases valid : 0 ≤ input.block_table b page <;> simp [valid]
+
+theorem split_forward_pre_expected : SplitForwardPreExpected := by
+  intro B Hk G D seqlen_q Ln Cap Ro R2 Nsplit appends cache input
+  dsimp only [flash_fwd_splitkv_kernel_spec, SettingsInRange]
+  simp only [and_assoc, Nat.zero_le, true_and]
+  compare_ranges
+
 /-! ### Combine -/
+
+theorem combine_launch_expected : CombineLaunchExpected := by
+  intro Nsplit B H D Lq
+  refine ⟨_, rfl, rfl, fun env input => ?_⟩
+  expand_launch
+  forward_conditions
+
+theorem combine_pre_expected : CombinePreExpected := by
+  intro Nsplit B H D Lq input
+  dsimp only [flash_fwd_splitkv_combine_kernel_spec]
+  compare_ranges
 
 theorem combine_expected : CombineExpected := by
   intro Nsplit B H D Lq input b h i
@@ -283,7 +354,9 @@ theorem combine_layout_expected : CombineLayoutExpected := by
   refine ⟨by passes_at 6, ?_, ?_, ?_, ?_⟩
   · reads_at 0
   · reads_at 1
-  · writes_at 0
+  · writes_at 0 scaled by Finset.sum_congr (s₁ := Finset.univ) rfl fun s _ =>
+      congrArg (· * |input.oaccum s b h i d|) ((maskedRow_of_logSums (b := Lq) (n := Nsplit)
+        (fun i s => input.softmax_lseaccum s b h i) i).softmax_eq s)
   · writes_at 1; rfl
 
 end AMDGPU.Shared.Flash2

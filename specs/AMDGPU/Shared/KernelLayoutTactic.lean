@@ -1,5 +1,7 @@
 import AMDGPU.Shared.KernelLayout
+import Spec.Numerics.InputRange
 import Mathlib.Tactic.Ring
+import Mathlib.Tactic.NormNum
 import Lean.Elab.Tactic
 
 /-!
@@ -28,31 +30,51 @@ theorem entryAt?_dim {α : Type} {size : ℕ} {rest : Fin size → Shape}
 
 theorem places_of {T β : Type} {env : SourceEnv} {view : TensorLayout T} {values : T}
     {index : List ℕ} {value : β} {base offset : ℤ} {offsets : view.shape.Tensor Expr}
-    {baseExpr offsetExpr : Expr} {entry : view.α}
+    {baseExpr offsetExpr : Expr} {entry : view.α} {storage : Storage} {magnitude : Option β}
     (hasOffsets : view.f_layout = some offsets)
     (baseEntry : entryAt? view.shape view.var index = some baseExpr)
     (offsetEntry : entryAt? view.shape offsets index = some offsetExpr)
     (valueEntry : entryAt? view.shape (view.tensor values) index = some entry)
-    (same : view.α = β) (valueEq : cast same entry = value)
+    (storageEq : storageOf env view = storage) (same : view.α = β) (valueEq : cast same entry = value)
+    (magnitudeEq : (view.scale.bind fun scale => entryAt? view.shape (scale values) index).map
+      (cast same) = magnitude)
     (baseEq : exprValue env baseExpr = base) (offsetEq : exprValue env offsetExpr = offset) :
-    Places env view values index value base offset := by
-  refine ⟨?_, ?_, same, ?_⟩
+    Places env view values index value base offset storage magnitude := by
+  refine ⟨?_, ?_, storageEq, same, ?_, magnitudeEq⟩
   · rw [baseAt, baseEntry, Option.map_some, baseEq]
   · rw [offsetAt, hasOffsets, Option.bind_some, offsetEntry, Option.map_some, offsetEq]
   · rw [valueEntry, Option.map_some, valueEq]
 
+/-- `places_of` for an output with a magnitude. -/
+theorem places_scaled_of {T β : Type} {env : SourceEnv} {view : TensorLayout T} {values : T}
+    {index : List ℕ} {value magnitude : β} {base offset : ℤ} {offsets : view.shape.Tensor Expr}
+    {scale : T → view.shape.Tensor view.α} {baseExpr offsetExpr : Expr} {entry scaleEntry : view.α}
+    {storage : Storage}
+    (hasOffsets : view.f_layout = some offsets) (hasScale : view.scale = some scale)
+    (baseEntry : entryAt? view.shape view.var index = some baseExpr)
+    (offsetEntry : entryAt? view.shape offsets index = some offsetExpr)
+    (valueEntry : entryAt? view.shape (view.tensor values) index = some entry)
+    (magnitudeEntry : entryAt? view.shape (scale values) index = some scaleEntry)
+    (storageEq : storageOf env view = storage) (same : view.α = β) (valueEq : cast same entry = value)
+    (magnitudeEq : cast same scaleEntry = magnitude)
+    (baseEq : exprValue env baseExpr = base) (offsetEq : exprValue env offsetExpr = offset) :
+    Places env view values index value base offset storage (some magnitude) :=
+  places_of hasOffsets baseEntry offsetEntry valueEntry storageEq same valueEq
+    (by rw [hasScale, Option.bind_some, magnitudeEntry, Option.map_some, magnitudeEq]) baseEq offsetEq
+
 theorem reads_of {State In Out β : Type} {layout : Spec.Layout State In Out} {env : SourceEnv}
-    {state : State} {input : In} {index : List ℕ} {value : β} {base offset : ℤ} (position : ℕ)
-    {view : TensorLayout (State × In)} (found : layout.inputs[position]? = some view)
-    (places : Places env view (state, input) index value base offset) :
-    Reads layout env state input index value base offset :=
+    {state : State} {input : In} {index : List ℕ} {value : β} {base offset : ℤ} {storage : Storage}
+    (position : ℕ) {view : TensorLayout (State × In)} (found : layout.inputs[position]? = some view)
+    (places : Places env view (state, input) index value base offset storage none) :
+    Reads layout env state input index value base offset storage :=
   ⟨view, List.mem_of_getElem? found, places⟩
 
 theorem writes_of {State In Out β : Type} {layout : Spec.Layout State In Out} {env : SourceEnv}
-    {outcome : Outcome State In Out} {index : List ℕ} {value : β} {base offset : ℤ} (position : ℕ)
-    {view : TensorLayout (Outcome State In Out)} (found : layout.outputs[position]? = some view)
-    (places : Places env view outcome index value base offset) :
-    Writes layout env outcome index value base offset :=
+    {outcome : Outcome State In Out} {index : List ℕ} {value : β} {base offset : ℤ} {storage : Storage}
+    {magnitude : Option β} (position : ℕ) {view : TensorLayout (Outcome State In Out)}
+    (found : layout.outputs[position]? = some view)
+    (places : Places env view outcome index value base offset storage magnitude) :
+    Writes layout env outcome index value base offset storage magnitude :=
   ⟨view, List.mem_of_getElem? found, places⟩
 
 theorem derives_of {State In Out β : Type} {layout : Spec.Layout State In Out} {env : SourceEnv}
@@ -88,6 +110,35 @@ theorem passes_of {State In Out β : Type} {layout : Spec.Layout State In Out} {
     Passes layout state input name value :=
   ⟨view, List.mem_of_getElem? found, scalar, named, same, valueEq⟩
 
+/-- The two choices a layout makes from the width of a swizzle atom. -/
+def widthChoice (width : Expr) (at64 at32 at16 other : ℤ) : Expr :=
+  .ite (.eq (.mod width (.lit 64)) (.lit 0)) (.lit at64)
+    (.ite (.eq (.mod width (.lit 32)) (.lit 0)) (.lit at32)
+      (.ite (.eq (.mod width (.lit 16)) (.lit 0)) (.lit at16) (.lit other)))
+
+theorem value_widthChoice (env : SourceEnv) (width : Expr) (at64 at32 at16 other : ℤ) :
+    exprValue env (widthChoice width at64 at32 at16 other) =
+      if (exprValue env width).tmod 64 = 0 then at64 else if (exprValue env width).tmod 32 = 0 then at32
+      else if (exprValue env width).tmod 16 = 0 then at16 else other := by
+  by_cases by64 : (exprValue env width).tmod 64 = 0 <;>
+    by_cases by32 : (exprValue env width).tmod 32 = 0 <;>
+    by_cases by16 : (exprValue env width).tmod 16 = 0 <;>
+    simp [widthChoice, exprValue, by64, by32, by16]
+
+theorem atomStorage_of {T : Type} {env : SourceEnv} {view : TensorLayout T} {width rows : Expr}
+    {widthValue rowsValue : ℤ} {tolerance : Option Tolerance}
+    (toleranceEq : view.tolerance = tolerance)
+    (boxEq : view.box = some [widthChoice width 64 32 16 8, rows, .lit 1, .lit 1])
+    (swizzleEq : view.swizzle = some (widthChoice width 128 64 32 0))
+    (extentEq : view.extent = none) (allocatedEq : view.allocated = none)
+    (workspaceEq : view.workspace = false) (widthEq : exprValue env width = widthValue)
+    (rowsEq : exprValue env rows = rowsValue) :
+    storageOf env view = atomStorage widthValue rowsValue tolerance := by
+  subst widthEq rowsEq
+  simp only [storageOf, atomStorage, toleranceEq, boxEq, swizzleEq, extentEq, allocatedEq, workspaceEq,
+    Option.map_some, Option.map_none, List.map_cons, List.map_nil, value_widthChoice, atomElements,
+    atomBytes, exprValue]
+
 open Lean Meta Elab Tactic in
 /-- The layout expression `e` with every definition above its constructors unfolded. -/
 partial def reduceLayoutExpr (e : Lean.Expr) : MetaM Lean.Expr := do
@@ -110,6 +161,230 @@ elab "evaluate_layout" : tactic => do
   replaceMainGoal [← goal.change evaluated]
   evalTactic (← `(tactic| simp only [exprValue]))
 
+/-! ### `Launches` -/
+
+section Launches
+
+universe u
+
+variable {α : Type u} {holds : α → Prop} {first : α} {rest : List α} {p q : Prop}
+
+theorem every_skip (trivially : holds first) (others : Every holds rest ↔ q) :
+    Every holds (first :: rest) ↔ q :=
+  ⟨fun all => others.mp all.2, fun all => ⟨trivially, others.mpr all⟩⟩
+
+theorem every_none (trivially : holds first) (others : Every holds rest) :
+    Every holds (first :: rest) :=
+  ⟨trivially, others⟩
+
+theorem every_last (this : holds first ↔ p) (others : Every holds rest) :
+    Every holds (first :: rest) ↔ p :=
+  ⟨fun all => this.mp all.1, fun first_holds => ⟨this.mpr first_holds, others⟩⟩
+
+theorem every_cons (this : holds first ↔ p) (others : Every holds rest ↔ q) :
+    Every holds (first :: rest) ↔ p ∧ q :=
+  and_congr this others
+
+theorem forall_same {τ : Type} {agrees : τ = τ → Prop} : (∀ same, agrees same) ↔ agrees rfl :=
+  ⟨fun all => all rfl, fun this _ => this⟩
+
+theorem forall_extents {agrees : Fin 3 → Prop} : (∀ i, agrees i) ↔ agrees 0 ∧ agrees 1 ∧ agrees 2 :=
+  ⟨fun all => ⟨all 0, all 1, all 2⟩, fun ⟨x, y, z⟩ i => by
+    match i with
+    | 0 => exact x
+    | 1 => exact y
+    | 2 => exact z⟩
+
+end Launches
+
+/-! A condition of the source has the value `1` or `0`, and is tested against either. -/
+
+theorem value_lt_true (env : SourceEnv) (a b : Expr) : exprValue env (.lt a b) = 1 ↔ exprValue env a < exprValue env b := by
+  simp only [exprValue]; split <;> simp_all
+
+theorem value_lt_false (env : SourceEnv) (a b : Expr) : exprValue env (.lt a b) = 0 ↔ ¬exprValue env a < exprValue env b := by
+  simp only [exprValue]; split <;> simp_all
+
+theorem value_le_true (env : SourceEnv) (a b : Expr) : exprValue env (.le a b) = 1 ↔ exprValue env a ≤ exprValue env b := by
+  simp only [exprValue]; split <;> simp_all
+
+theorem value_le_false (env : SourceEnv) (a b : Expr) : exprValue env (.le a b) = 0 ↔ ¬exprValue env a ≤ exprValue env b := by
+  simp only [exprValue]; split <;> simp_all
+
+theorem value_eq_true (env : SourceEnv) (a b : Expr) : exprValue env (.eq a b) = 1 ↔ exprValue env a = exprValue env b := by
+  simp only [exprValue]; split <;> simp_all
+
+theorem value_eq_false (env : SourceEnv) (a b : Expr) : exprValue env (.eq a b) = 0 ↔ ¬exprValue env a = exprValue env b := by
+  simp only [exprValue]; split <;> simp_all
+
+theorem value_ne_true (env : SourceEnv) (a b : Expr) : exprValue env (.ne a b) = 1 ↔ exprValue env a ≠ exprValue env b := by
+  simp only [exprValue]; split <;> simp_all
+
+theorem value_ne_false (env : SourceEnv) (a b : Expr) : exprValue env (.ne a b) = 0 ↔ exprValue env a = exprValue env b := by
+  simp only [exprValue]; split <;> simp_all
+
+theorem value_and_true (env : SourceEnv) (a b : Expr) : exprValue env (.and a b) = 1 ↔ ¬exprValue env a = 0 ∧ ¬exprValue env b = 0 := by
+  simp only [exprValue]; split <;> simp_all
+
+theorem value_and_false (env : SourceEnv) (a b : Expr) : exprValue env (.and a b) = 0 ↔ ¬(¬exprValue env a = 0 ∧ ¬exprValue env b = 0) := by
+  simp only [exprValue]; split <;> simp_all
+
+theorem value_or_true (env : SourceEnv) (a b : Expr) : exprValue env (.or a b) = 1 ↔ ¬exprValue env a = 0 ∨ ¬exprValue env b = 0 := by
+  simp only [exprValue]; split <;> simp_all
+
+theorem value_or_false (env : SourceEnv) (a b : Expr) : exprValue env (.or a b) = 0 ↔ ¬(¬exprValue env a = 0 ∨ ¬exprValue env b = 0) := by
+  simp only [exprValue]; split <;> simp_all
+
+theorem value_not_true (env : SourceEnv) (a : Expr) : exprValue env (.not a) = 1 ↔ exprValue env a = 0 := by
+  simp only [exprValue]; split <;> simp_all
+
+theorem value_not_false (env : SourceEnv) (a : Expr) : exprValue env (.not a) = 0 ↔ ¬exprValue env a = 0 := by
+  simp only [exprValue]; split <;> simp_all
+
+theorem value_choice_true (env : SourceEnv) (c a b : Expr) : exprValue env (.ite c a b) = 1 ↔ (¬exprValue env c = 0 → exprValue env a = 1) ∧ (exprValue env c = 0 → exprValue env b = 1) := by
+  simp only [exprValue]; split <;> simp_all
+
+theorem value_choice_false (env : SourceEnv) (c a b : Expr) : exprValue env (.ite c a b) = 0 ↔ (¬exprValue env c = 0 → exprValue env a = 0) ∧ (exprValue env c = 0 → exprValue env b = 0) := by
+  simp only [exprValue]; split <;> simp_all
+
+theorem value_choice_holds (env : SourceEnv) (c a b : Expr) : ¬exprValue env (.ite c a b) = 0 ↔
+    (¬exprValue env c = 0 → ¬exprValue env a = 0) ∧ (exprValue env c = 0 → ¬exprValue env b = 0) := by
+  simp only [exprValue]; split <;> simp_all
+
+theorem one_eq_flag (value : Bool) : (1 : ℤ) = (if value = true then 1 else 0) ↔ value = true := by
+  cases value <;> simp
+
+theorem value_if (env : SourceEnv) (c a b : Expr) : exprValue env (.ite c a b) =
+    if exprValue env c ≠ 0 then exprValue env a else exprValue env b := rfl
+
+theorem value_lit (env : SourceEnv) (k : ℤ) : exprValue env (.lit k) = k := rfl
+theorem value_var (env : SourceEnv) (name : String) : exprValue env (.var name) = env.value name := rfl
+theorem value_get (env : SourceEnv) (name : String) (i : Expr) :
+    exprValue env (.get (.var name) i) = env.array name (exprValue env i) := rfl
+theorem value_add (env : SourceEnv) (a b : Expr) :
+    exprValue env (.add a b) = exprValue env a + exprValue env b := rfl
+theorem value_sub (env : SourceEnv) (a b : Expr) :
+    exprValue env (.sub a b) = exprValue env a - exprValue env b := rfl
+theorem value_mul (env : SourceEnv) (a b : Expr) :
+    exprValue env (.mul a b) = exprValue env a * exprValue env b := rfl
+theorem value_div (env : SourceEnv) (a b : Expr) :
+    exprValue env (.div a b) = (exprValue env a).tdiv (exprValue env b) := rfl
+theorem value_mod (env : SourceEnv) (a b : Expr) :
+    exprValue env (.mod a b) = (exprValue env a).tmod (exprValue env b) := rfl
+theorem value_pow (env : SourceEnv) (a b : Expr) :
+    exprValue env (.pow a b) = exprValue env a ^ (exprValue env b).toNat := rfl
+theorem value_as (env : SourceEnv) (type : ElemType) (a : Expr) :
+    exprValue env (.as type a) = exprValue env a := rfl
+
+open Lean Meta Elab Tactic in
+/-- The entries of `EveryEntry` one by one, with their layout expressions unfolded. -/
+partial def reduceEntries (e : Lean.Expr) : MetaM Lean.Expr := do
+  let reduced ← whnf e
+  match reduced with
+  | .forallE name type _ info =>
+    withLocalDecl name info type fun index => do
+      mkForallFVars #[index] (← reduceEntries (← instantiateForall reduced #[index]))
+  | _ =>
+    let some (type, left, right) := reduced.eq? | throwError "expected an equation, found {reduced}"
+    let expression ← reduceLayoutExpr left.appArg!
+    let left := mkApp left.appFn! expression
+    -- a condition stated as `true` is stored as `1`
+    let one ← mkNumeral type 1
+    let right ← if right.isAppOf ``ite then
+        if ← isDefEq right one then pure one else pure right
+      else pure right
+    return mkApp3 (mkConst ``Eq [1]) type left right
+
+open Lean Meta Elab Tactic in
+/-- The conditions of a list of entries, `none` without any, and a proof that they are equivalent to
+`Every predicate views`. -/
+partial def expandLaunch (predicate views : Lean.Expr) : MetaM (Option Lean.Expr × Lean.Expr) := do
+  let views ← whnf views
+  if views.isAppOf ``List.nil then return (none, mkConst ``True.intro)
+  let entry := views.getAppArgs[0]!
+  let first := views.getAppArgs[1]!
+  let later := views.getAppArgs[2]!
+  let list := #[entry, predicate, first, later]
+  let levels := [← getDecLevel entry]
+  let (rest, others) ← expandLaunch predicate later
+  let agrees ← whnf (mkApp predicate first)
+  let trivially := mkConst ``True.intro
+  if agrees.isConstOf ``True then
+    match rest with
+    | none => return (none, mkAppN (mkConst ``every_none levels) (list ++ #[trivially, others]))
+    | some conditions => return (conditions,
+        mkAppN (mkConst ``every_skip levels) (list ++ #[conditions, trivially, others]))
+  let .forallE name (.app _ type) body info := agrees | throwError "unexpected entry {agrees}"
+  let same ← mkAppOptM ``forall_same #[type, Lean.Expr.lam name (← mkEq type type) body info]
+  let entries ← whnf (body.instantiate1 (← mkEqRefl type))
+  let (condition, this) ← do
+    let three := mkApp (mkConst ``Fin) (mkNatLit 3)
+    let isExtents ← if entries.isForall then isDefEq entries.bindingDomain! three else pure false
+    if isExtents then
+      let extents := Lean.Expr.lam `i three entries.bindingBody! .default
+      let extent (i : Lean.Expr) := do reduceEntries (← instantiateForall entries #[i])
+      let x ← extent (← mkNumeral three 0)
+      let y ← extent (← mkNumeral three 1)
+      let z ← extent (← mkNumeral three 2)
+      let split ← mkAppOptM ``forall_extents #[extents]
+      pure (mkAnd x (mkAnd y z), ← mkAppM ``Iff.trans #[same, split])
+    else pure (← reduceEntries entries, same)
+  let this ← mkExpectedTypeHint this (mkIff (mkApp predicate first) condition)
+  match rest with
+  | none => return (condition,
+      mkAppN (mkConst ``every_last levels) (list ++ #[condition, this, others]))
+  | some rest => return (mkAnd condition rest,
+      mkAppN (mkConst ``every_cons levels) (list ++ #[condition, rest, this, others]))
+
+open Lean Meta Elab Tactic in
+/-- Replaces `Launches layout env state input ↔ expected` by `conditions ↔ expected`, the conditions
+of the layout in its order. -/
+elab "expand_launch" : tactic => withMainContext do
+  let mut target ← instantiateMVars (← (← getMainGoal).getType)
+  while target.isLet do
+    target := target.letBody!.instantiate1 target.letValue!
+  let goal ← (← getMainGoal).change target
+  let some (launches, expected) := target.iff? | throwError "expected an equivalence"
+  let every ← unfoldDefinition launches
+  let predicate := every.getAppArgs[1]!
+  let (some conditions, proof) ← expandLaunch predicate every.getAppArgs[2]! | throwError "no conditions"
+  let remaining ← mkFreshExprSyntheticOpaqueMVar (mkApp2 (mkConst ``Iff) conditions expected)
+  goal.assign (← mkAppM ``Iff.trans #[proof, remaining])
+  replaceMainGoal [remaining.mvarId!]
+
+/-- Both sides of `conditions ↔ expected` as comparisons of integers, in one list. -/
+macro "read_conditions" : tactic =>
+  `(tactic| simp only [↓value_lt_true, ↓value_lt_false, ↓value_le_true, ↓value_le_false, ↓value_eq_true,
+      ↓value_eq_false, ↓value_ne_true, ↓value_ne_false, ↓value_and_true, ↓value_and_false,
+      ↓value_or_true, ↓value_or_false, ↓value_not_true, ↓value_not_false, ↓value_choice_true,
+      ↓value_choice_false, ↓value_choice_holds, value_if, value_lit, value_var, value_get, value_add, value_sub, value_mul,
+      value_div, value_mod, value_pow, value_as, TensorLayout.of, cast_eq, Nat.cast_ofNat, Nat.cast_one,
+      Nat.cast_zero, Int.cast_ofNat, Int.cast_one, Int.cast_zero, Nat.cast_add, Nat.cast_mul,
+      one_ne_zero, zero_ne_one, imp_false, not_false_eq_true, ne_eq, not_not, implies_true, true_implies,
+      and_true, true_and, and_assoc, Classical.em, one_eq_flag,
+      decide_eq_true_eq, trigger,
+      GridIs, BlockIs, EndsInMemory, StridesNonnegative, StridesAligned, PointersAligned, Unused,
+      AtMostOne, Flag, IntArray, HardwareIs, FastDivisor, FastDivisors, ShapeIs, MapStrides, MapSizes,
+      EntriesFrom, zero_add, roundUp, tileCount, addressEnd, problemLength, List.forall_mem_cons,
+      List.not_mem_nil, IsEmpty.forall_iff, String.reduceAppend, Int.reducePow, Int.reduceAdd, ite_prop_iff_and,
+      add_sub_assoc, Int.reduceSub, forall_const, mul_assoc])
+
+/-- Compares the conditions of a layout with the expected ones, in order. -/
+macro "compare_conditions" : tactic =>
+  `(tactic| repeat' first
+      | exact Iff.rfl
+      | exact not_true
+      | refine and_congr ?_ ?_
+      | refine forall_congr' fun _ => ?_)
+
+/-- Compares the input ranges of a specification, unfolded, with the expected ones, in order. -/
+macro "compare_ranges" : tactic =>
+  `(tactic| repeat' first
+      | exact Iff.rfl
+      | refine and_congr ?_ ?_
+      | refine forall_congr' fun _ => ?_
+      | norm_num [Spec.Numerics.sigmaRange])
+
 /-- Turns the truncating division of natural numbers into the division of integers. -/
 macro "natural_division" : tactic =>
   `(tactic| (simp only [← Nat.cast_mul, ← Int.ofNat_tdiv, ← Int.ofNat_tmod]; push_cast))
@@ -120,7 +395,7 @@ macro "read_entry" : tactic =>
 
 /-- Reduces `Places` for a view found in the layout to the equation of its offset. -/
 macro "place_entry" : tactic =>
-  `(tactic| (refine places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl rfl ?_
+  `(tactic| (refine places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl rfl rfl rfl ?_
              evaluate_layout))
 
 /-- `reads_at n` proves `Reads` with the tensor at position `n` of the inputs. -/
@@ -130,6 +405,21 @@ macro "reads_at " position:num : tactic =>
 /-- `writes_at n` proves `Writes` with the tensor at position `n` of the outputs. -/
 macro "writes_at " position:num : tactic =>
   `(tactic| (refine writes_of $position rfl ?_; place_entry))
+
+/-- `writes_at n scaled by same` proves `Writes` for an output with a magnitude, given that the
+specification's is the expected one. -/
+macro "writes_at " position:num " scaled " "by " same:term : tactic =>
+  `(tactic| (refine writes_of $position rfl ?_
+             refine places_scaled_of rfl rfl (by read_entry) (by read_entry) (by read_entry)
+               (by read_entry) rfl rfl rfl $same rfl ?_
+             evaluate_layout))
+
+/-- `reads_map_at n box_rows same` proves `Reads` for a tensor read through a map with `atomStorage`,
+given the rows of its box. -/
+macro "reads_map_at " position:num " box_rows " rows:term : tactic =>
+  `(tactic| (refine reads_of $position rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry)
+               (atomStorage_of rfl rfl rfl rfl rfl rfl rfl $rows) rfl rfl rfl rfl ?_)
+             evaluate_layout))
 
 /-- `derives_at n` proves `Derives` with the entry at position `n` of the inputs. -/
 macro "derives_at " position:num : tactic =>

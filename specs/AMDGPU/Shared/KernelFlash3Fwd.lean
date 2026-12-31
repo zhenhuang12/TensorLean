@@ -225,15 +225,15 @@ theorem forward_layout_expected : ForwardLayoutExpected := by
     by passes_at 6, by passes_at 7, by passes_at 9, by passes_at 10, by passes_at 11, by passes_at 12,
     ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · derives_at 0; rfl
-  · refine reads_of 1 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl ?_ rfl ?_)
+  · refine reads_of 1 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
     · exact rows_first_entries _ b i h e
     · evaluate_layout; rfl
   · reads_at 13; rfl
   · reads_at 14; rfl
-  · refine reads_of 15 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl ?_ rfl ?_)
+  · refine reads_of 15 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
     · exact field_entries _ _ p c
     · evaluate_layout; rfl
-  · refine reads_of 16 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl ?_ rfl ?_)
+  · refine reads_of 16 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
     · exact field_entries _ _ p c
     · evaluate_layout; rfl
   · passes_at 17

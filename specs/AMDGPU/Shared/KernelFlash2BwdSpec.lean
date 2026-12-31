@@ -53,6 +53,25 @@ def accumOffset (env : SourceEnv) (tiles : ℕ) (b i h d : ℕ) : ℤ :=
   row * (env.value "params.h" * env.value "params.d_rounded") + h * env.value "params.d_rounded" +
     place.2
 
+/-- The rows of one split of `dq_accum`, with 128 rows of padding a problem. -/
+def accumRows (env : SourceEnv) : ℤ :=
+  if env.value "params.cu_seqlens_q" ≠ 0 then env.value "params.total_q" + 128 * env.value "params.b"
+  else env.value "params.b" * env.value "params.seqlen_q_rounded"
+
+/-- The host allocates `rows` rows of `dq_accum`, each holding every head. -/
+def accumStorage (env : SourceEnv) (rows : ℤ) (tolerance : Option Tolerance := none) : Storage where
+  tolerance := tolerance
+  allocated := some (env.value "params.dq_accum_ptr",
+    rows * env.value "params.h" * env.value "params.d_rounded")
+
+/-- The host allocates a padded row of `dsoftmax_sum` for every head of every problem. -/
+def dsoftmaxStorage (env : SourceEnv) (tolerance : Option Tolerance := none) : Storage where
+  tolerance := tolerance
+  allocated := some (env.value "params.dsoftmax_sum",
+    if env.value "params.cu_seqlens_q" ≠ 0 then
+      env.value "params.h" * (env.value "params.total_q" + 128 * env.value "params.b")
+    else env.value "params.b" * env.value "params.h" * env.value "params.seqlen_q_rounded")
+
 /-- The tile the kernels are built with: `32 * tiles` rows, two row atoms and eight warps. -/
 def HasTile (env : SourceEnv) (tiles : ℕ) : Prop :=
   0 < tiles ∧ env.value "Kernel_traits.kBlockM" = 32 * tiles ∧
@@ -81,6 +100,12 @@ def DotDoOStateExpected : Prop :=
     (input.Clear_dQaccum = true → after b i h d = 0) ∧
     (input.Clear_dQaccum = false → after b i h d = state b i h d)
 
+/-- The inputs lie within six standard deviations. -/
+def DotDoOPreExpected : Prop :=
+  ∀ (B H D : ℕ) (seqlen_q : Fin B → ℕ) (clear : Bool) (state) (input),
+    (flash_bwd_dot_do_o_kernel_spec (𝕜 := ℝ) B H D seqlen_q clear).Pre state input ↔
+      (∀ b i h d, |input.o b i h d| ≤ 6) ∧ ∀ b i h d, |input.dout b i h d| ≤ 6
+
 /-- Where `dot_do_o` reads `O`, `dO` and `dq_accum`, and writes `dsoftmax_sum`. `dq_accum` is an
 output exactly in the clearing build. -/
 def DotDoOLayoutExpected : Prop :=
@@ -102,12 +127,75 @@ def DotDoOLayoutExpected : Prop :=
         Reads layout env state input [b, i, h, d] (input.dout b i h d) (env.value "params.do_ptr")
           (rowOffset env "params.do" "params.cu_seqlens_q" b i h + d) ∧
         Reads layout env state input [b, i, h, d] (state b i h d) accum
-          (accumOffset env tiles b i h d) ∧
+          (accumOffset env tiles b i h d) (accumStorage env (accumRows env)) ∧
         Writes layout env outcome [b, h, i] (outcome.output.dsoftmax_sum b h i)
-          (env.value "params.dsoftmax_sum")
-          (dsoftmaxOffset env b h i) ∧
+          (env.value "params.dsoftmax_sum") (dsoftmaxOffset env b h i)
+          (dsoftmaxStorage env (some .intermediate)) ∧
         (clear = true → Writes layout env outcome [b, i, h, d] (outcome.state b i h d) accum
-          (accumOffset env tiles b i h d))
+          (accumOffset env tiles b i h d) (accumStorage env (accumRows env)))
+
+/-! ### Launch conditions -/
+
+/-- The host rounds a head's size up to a multiple of 32, of 64 above 128. -/
+def HeadRounded (env : SourceEnv) : Prop :=
+  env.value "params.d_rounded" =
+    if env.value "params.d" ≤ 128 then roundUp (env.value "params.d") 32
+    else roundUp (env.value "params.d") 64
+
+/-- The kernel is built for the least supported head size that holds `params.d`, a multiple of 8. -/
+def HeadFits (env : SourceEnv) : Prop :=
+  env.value "params.d" ≤ env.value "Kernel_traits.kHeadDim" ∧ (env.value "params.d").tmod 8 = 0 ∧
+    if env.value "Kernel_traits.kHeadDim" ≤ 32 then 0 ≤ env.value "params.d"
+    else if env.value "Kernel_traits.kHeadDim" ≤ 128 then
+      env.value "Kernel_traits.kHeadDim" < env.value "params.d" + 32
+    else env.value "Kernel_traits.kHeadDim" < env.value "params.d" + 64
+
+/-- With `cu_seqlens_q` given, problem `b` has the rows between two sums that do not decrease, start
+at `0` or later, and stay within `total_q`. No problem is longer than `seqlen_q`. -/
+def QueryRows (env : SourceEnv) (b : ℕ) : Prop :=
+  env.value "params.cu_seqlens_q" ≠ 0 →
+    0 ≤ env.array "params.cu_seqlens_q" b ∧
+    env.array "params.cu_seqlens_q" b ≤ env.array "params.cu_seqlens_q" (b + 1) ∧
+    env.array "params.cu_seqlens_q" (b + 1) ≤ env.value "params.total_q" ∧
+    env.array "params.cu_seqlens_q" (b + 1) - env.array "params.cu_seqlens_q" b ≤
+      env.value "params.seqlen_q"
+
+/-- The rows of all problems are within `total_q`. -/
+def RowsWithinTotal (env : SourceEnv) : Prop :=
+  env.value "params.cu_seqlens_q" ≠ 0 →
+    env.array "params.cu_seqlens_q" (env.value "params.b") ≤ env.value "params.total_q"
+
+/-- One split of `dq_accum` is two row atoms high and eight warps wide in every tile. -/
+def AccumTile (env : SourceEnv) : Prop :=
+  env.value "Kernel_traits.AtomLayoutMdQ" = 2 ∧ env.value "Kernel_traits.kNWarps" = 8
+
+/-- `dot_do_o` runs one block for each tile of queries, problem and head. Its arrays are aligned for
+copies of 16 bytes and lie in the address space. -/
+def DotDoOLaunchExpected : Prop :=
+  ∀ (B H D : ℕ) (seqlen_q : Fin B → ℕ) (clear : Bool),
+    ∃ layout, (flash_bwd_dot_do_o_kernel_spec (𝕜 := ℝ) B H D seqlen_q clear).Layout = some layout ∧
+      layout.inputs.length = 24 ∧
+      ∀ (env : SourceEnv) (state) (input),
+        Passes layout state input "params.p_dropout" (1 : ℝ) ∧
+        (Launches layout env state input ↔
+          (∀ b : Fin B, problemLength env "params.cu_seqlens_q" "params.seqlen_q" b = seqlen_q b) ∧
+          Flag (env.value "Clear_dQaccum") input.Clear_dQaccum ∧
+          Flag (env.value "Clear_dQaccum") clear ∧
+          env.value "params.b" = B ∧ env.value "params.h" = H ∧ env.value "params.d" = D ∧
+          (∀ b : Fin B, QueryRows env b) ∧
+          HeadRounded env ∧
+          env.value "params.seqlen_q_rounded" = roundUp (env.value "params.seqlen_q") 128 ∧
+          env.value "params.unpadded_lse" = (if env.value "params.cu_seqlens_q" ≠ 0 then 1 else 0) ∧
+          RowsWithinTotal env ∧
+          EndsInMemory env "params.cu_seqlens_q" (env.value "params.b" + 1) ∧
+          PointersAligned env ["params.o_ptr", "params.do_ptr", "params.dq_accum_ptr"] ∧
+          env.value "params.dq_accum_ptr" +
+            accumRows env * env.value "params.h" * env.value "params.d_rounded" ≤ addressEnd ∧
+          StridesAligned env ["params.o", "params.do"] ∧
+          StridesNonnegative env ["params.o", "params.do"] ∧
+          GridIs env (tileCount (env.value "params.seqlen_q") (env.value "Kernel_traits.kBlockM"))
+            (env.value "params.b") (env.value "params.h") ∧
+          AccumTile env ∧ HeadFits env ∧ BlockIs env (env.value "Kernel_traits.kNWarps" * 32))
 
 /-! ### `flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel` -/
 
@@ -142,7 +230,110 @@ def splitGradient (s : Fin Nsplit) (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin (
   (∑ j : Fin (seqlen_k b), if ∀ inside : (j : ℕ) < Lk, input.keySplit ⟨j, inside⟩ = s then
     productGradient input b h i j * input.k b j (kvHead h) d else 0) / accumScale input
 
+/-! What the rounding errors are relative to: the same sums with every term by its magnitude. -/
+
+def productMagnitude (b : Fin B) (h : Fin (Hk * G)) (i : Fin (seqlen_q b)) (j : Fin (seqlen_k b)) :
+    ℝ :=
+  probability input b h i j *
+    (∑ d, |input.dout b i h d| * |input.v b j (kvHead h) d| + |input.dsoftmax_sum b h i|) *
+    |deriv (fun product => softcapped input.softcap (input.scale_softmax * product))
+      (dotProduct (input.problem b) h i j)|
+
+open Classical in
+def dqMagnitude (state : Fin Nsplit → (b : Fin B) → Tensor ℝ [seqlen_q b, Hk * G, D])
+    (s : Fin Nsplit) (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin (Hk * G)) (d : Fin D) : ℝ :=
+  |state s b i h d| +
+    (∑ j : Fin (seqlen_k b), if ∀ inside : (j : ℕ) < Lk, input.keySplit ⟨j, inside⟩ = s then
+      productMagnitude input b h i j * |input.k b j (kvHead h) d| else 0) / |accumScale input|
+
+def dkMagnitude (b : Fin B) (j : Fin (seqlen_k b)) (h : Fin (Hk * G)) (d : Fin D) : ℝ :=
+  ∑ i, productMagnitude input b h i j * |input.q b i h d|
+
+def dvMagnitude (b : Fin B) (j : Fin (seqlen_k b)) (h : Fin (Hk * G)) (d : Fin D) : ℝ :=
+  ∑ i, probability input b h i j * |input.dout b i h d|
+
 end Gradients
+
+/-- The scale is a normal number up to `1`, a softcap one up to `50`, and slopes are up to `0.3`. -/
+def SettingsInRange (scale softcap : ℝ) {B H : ℕ} (slopes : Option (Tensor ℝ [B, H])) : Prop :=
+  (1 / 2 ^ 126 ≤ scale ∧ scale ≤ 1) ∧ (0 ≤ softcap ∧ softcap ≤ 50) ∧
+    (softcap = 0 ∨ 1 / 2 ^ 126 ≤ softcap) ∧
+    ∀ given, slopes = some given → ∀ b h, 0 ≤ given b h ∧ given b h ≤ 3 / 10
+
+/-- The launch starts from a cleared `dq_accum`, with inputs within six standard deviations and the
+forward's results within what such inputs can give, for at most 131072 queries and keys. -/
+def DqDkDvPreExpected : Prop :=
+  ∀ (B Hk G D Lk Nsplit : ℕ) (seqlen_q seqlen_k : Fin B → ℕ) (state) (input),
+    (flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_spec (𝕜 := ℝ) B Hk G D Lk Nsplit seqlen_q
+      seqlen_k).Pre state input ↔
+      accumScale input ≠ 0 ∧
+      (∀ b i h d, |input.q b i h d| ≤ 6) ∧ (∀ b j g d, |input.k b j g d| ≤ 6) ∧
+      (∀ b j g d, |input.v b j g d| ≤ 6) ∧
+      SettingsInRange input.scale_softmax input.softcap input.alibi_slopes ∧
+      (∀ b i h d, |input.dout b i h d| ≤ 6) ∧ (∀ b h i, |input.dsoftmax_sum b h i| ≤ 9216) ∧
+      (∀ b h i, -(5952 / 5) ≤ input.softmax_lse b h i ∧ input.softmax_lse b h i ≤ 584) ∧
+      (∀ b, seqlen_q b ≤ 2 ^ 17) ∧ (∀ b, seqlen_k b ≤ 2 ^ 17) ∧
+      ∀ s b i h d, state s b i h d = 0
+
+/-- With sequence lengths given, problem `b` is not longer than `longest`. -/
+def WithinLongest (env : SourceEnv) (seqlens longest : String) (b : ℕ) : Prop :=
+  env.value seqlens ≠ 0 → env.array seqlens (b + 1) - env.array seqlens b ≤ env.value longest
+
+/-- The build takes any window when local. Otherwise it is causal, or without a window. -/
+def WindowMatchesBuild (env : SourceEnv) : Prop :=
+  if env.value "Is_local" ≠ 0 then True
+  else if env.value "Is_causal" ≠ 0 then env.value "params.window_size_right" = 0
+  else env.value "params.window_size_left" < 0 ∧ env.value "params.window_size_right" < 0
+
+/-- A build for even heads gets exactly its head size. -/
+def EvenHead (env : SourceEnv) : Prop :=
+  env.value "Is_even_K" ≠ 0 → env.value "params.d" = env.value "Kernel_traits.kHeadDim"
+
+/-- A build for even blocks gets whole blocks of one length, without the arrays in `absent`. -/
+def EvenBlocks (env : SourceEnv) (absent : List String) : Prop :=
+  env.value "Is_even_MN" ≠ 0 → Unused env absent ∧
+    (env.value "params.seqlen_k").tmod (env.value "Kernel_traits.kBlockN") = 0 ∧
+    (env.value "params.seqlen_q").tmod (env.value "Kernel_traits.kBlockM") = 0
+
+/-- The gradient kernel runs one block for each block of keys, or for each split when the launch is
+deterministic. It has no dropout, padding or cached keys. -/
+def DqDkDvLaunchExpected : Prop :=
+  ∀ (B Hk G D Lk Nsplit : ℕ) (seqlen_q seqlen_k : Fin B → ℕ),
+    ∃ layout, (flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_spec (𝕜 := ℝ) B Hk G D Lk Nsplit seqlen_q
+        seqlen_k).Layout = some layout ∧ layout.inputs.length = 42 ∧
+      ∀ (env : SourceEnv) (state) (input),
+        Passes layout state input "params.scale_softmax_log2" (input.scale_softmax / Real.log 2) ∧
+        Passes layout state input "params.scale_softmax_rp_dropout" input.scale_softmax ∧
+        (Launches layout env state input ↔
+          (∀ b : Fin B, problemLength env "params.cu_seqlens_q" "params.seqlen_q" b = seqlen_q b) ∧
+          (∀ b : Fin B, problemLength env "params.cu_seqlens_k" "params.seqlen_k" b = seqlen_k b) ∧
+          env.value "params.window_size_left" = input.window_size_left ∧
+          env.value "params.window_size_right" = input.window_size_right ∧
+          (∀ j : Fin Lk, (if env.value "params.deterministic" ≠ 0 then
+            ((j : ℤ).tdiv (env.value "Kernel_traits.kBlockN")).tmod (env.value "gridDim.x") else 0) =
+              input.keySplit j) ∧
+          (if env.value "params.deterministic" ≠ 0 then env.value "gridDim.x" else 1) = Nsplit ∧
+          env.value "params.seqlen_k" = Lk ∧ env.value "params.b" = B ∧
+          env.value "params.h" = (Hk * G : ℕ) ∧ env.value "params.h_k" = Hk ∧
+          env.value "params.h_h_k_ratio" = G ∧ env.value "params.d" = D ∧
+          (∀ b : Fin B, WithinLongest env "params.cu_seqlens_q" "params.seqlen_q" b) ∧
+          (∀ b : Fin B, WithinLongest env "params.cu_seqlens_k" "params.seqlen_k" b) ∧
+          HeadRounded env ∧
+          env.value "params.seqlen_q_rounded" = roundUp (env.value "params.seqlen_q") 128 ∧
+          env.value "params.unpadded_lse" = (if env.value "params.cu_seqlens_q" ≠ 0 then 1 else 0) ∧
+          RowsWithinTotal env ∧
+          Unused env ["params.seqused_k", "params.leftpad_k", "params.knew_ptr", "params.seqlen_knew"] ∧
+          env.value "params.is_seqlens_k_cumulative" = 1 ∧
+          (env.value "params.deterministic" ≠ 0 → 0 < env.value "gridDim.x") ∧
+          GridIs env (if env.value "params.deterministic" ≠ 0 then env.value "gridDim.x"
+            else tileCount (env.value "params.seqlen_k") (env.value "Kernel_traits.kBlockN"))
+            (env.value "params.b") (env.value "params.h") ∧
+          AccumTile env ∧ HeadFits env ∧
+          Flag (env.value "Is_softcap") (decide (input.softcap ≠ 0)) ∧
+          WindowMatchesBuild env ∧
+          Flag (env.value "Has_alibi") input.alibi_slopes.isSome ∧
+          EvenHead env ∧ EvenBlocks env ["params.cu_seqlens_q", "params.cu_seqlens_k"] ∧
+          BlockIs env (env.value "Kernel_traits.kNWarps" * 32))
 
 /-- Each split of `dq_accum` keeps what it held and adds the gradient of its keys. -/
 def DqAccumExpected : Prop :=
@@ -160,6 +351,9 @@ def DkDvExpected : Prop :=
     output.dk b j h d = ∑ i, productGradient input b h i j * input.q b i h d ∧
     output.dv b j h d = ∑ i, probability input b h i j * input.dout b i h d
 
+/-- Gradients are stored to 7% of their magnitude, plus `1e-5`. -/
+def gradientTolerance : Tolerance := .scaled (7 / 100) (1 / 100000)
+
 /-- Where the gradient kernel reads its inputs and writes `dq_accum`, `dk` and `dv`. A deterministic
 launch deals the key blocks to the splits in turn. Any other launch has one split. -/
 def DqDkDvLayoutExpected : Prop :=
@@ -175,11 +369,14 @@ def DqDkDvLayoutExpected : Prop :=
         let read {β : Type} (index : List ℕ) (value : β) (name seqlens : String) :=
           Reads layout env state input (index ++ [d.val]) value (env.value (name ++ "_ptr"))
             (rowOffset env name seqlens (index.getD 0 0) (index.getD 1 0) (index.getD 2 0) + d)
-        let write (value : ℝ) (name : String) :=
+        let write (value : ℝ) (name : String) (magnitude : ℝ) :=
           Writes layout env outcome [b, j, h, d] value (env.value (name ++ "_ptr"))
             (rowOffset env name "params.cu_seqlens_k" b j h + d)
+            { tolerance := some gradientTolerance } (some magnitude)
         let accum := env.value "params.dq_accum_ptr"
         let split := s * env.value "params.dq_accum_split_stride"
+        let rows := (if env.value "params.deterministic" ≠ 0 then env.value "gridDim.x" else 1) *
+          accumRows env
         Derives layout env state input [b] (seqlen_q b)
           (problemLength env "params.cu_seqlens_q" "params.seqlen_q" b) ∧
         Derives layout env state input [b] (seqlen_k b)
@@ -209,14 +406,14 @@ def DqDkDvLayoutExpected : Prop :=
                 else b * env.value "params.seqlen_q")
           else (b * env.value "params.h" + h) * env.value "params.seqlen_q" + i) ∧
         Reads layout env state input [b, h, i] (input.dsoftmax_sum b h i)
-          (env.value "params.dsoftmax_sum")
-          (dsoftmaxOffset env b h i) ∧
+          (env.value "params.dsoftmax_sum") (dsoftmaxOffset env b h i) (dsoftmaxStorage env) ∧
         Reads layout env state input [s, b, i, h, d] (state s b i h d) accum
-          (split + accumOffset env tiles b i h d) ∧
+          (split + accumOffset env tiles b i h d) (accumStorage env rows) ∧
         Writes layout env outcome [s, b, i, h, d] (outcome.state s b i h d) accum
-          (split + accumOffset env tiles b i h d) ∧
-        write (outcome.output.dk b j h d) "params.dk" ∧
-        write (outcome.output.dv b j h d) "params.dv"
+          (split + accumOffset env tiles b i h d) (accumStorage env rows (some gradientTolerance))
+          (some (dqMagnitude input state s b i h d)) ∧
+        write (outcome.output.dk b j h d) "params.dk" (dkMagnitude input b j h d) ∧
+        write (outcome.output.dv b j h d) "params.dv" (dvMagnitude input b j h d)
 
 /-! ### `flash_bwd_convert_dq_kernel` -/
 
@@ -226,6 +423,47 @@ def ConvertDqExpected : Prop :=
     (d : Fin D),
     ((flash_bwd_convert_dq_kernel_spec (𝕜 := ℝ) Nsplit B H D seqlen_q).f_math () input).dq b i h d =
       ∑ s, input.scale_softmax_rp_dropout * input.dq_accum s b i h d
+
+/-- The splits are within what the gradient kernel can leave, at most 132 of them. -/
+def ConvertDqPreExpected : Prop :=
+  ∀ (Nsplit B H D : ℕ) (seqlen_q : Fin B → ℕ) (input),
+    (flash_bwd_convert_dq_kernel_spec (𝕜 := ℝ) Nsplit B H D seqlen_q).Pre () input ↔
+      (∀ s b i h d, |input.dq_accum s b i h d| ≤ 1769472) ∧
+      (0 < input.scale_softmax_rp_dropout ∧ input.scale_softmax_rp_dropout ≤ 50) ∧
+      1 ≤ Nsplit ∧ Nsplit ≤ 132
+
+/-- `convert_dq` runs one block for each tile of queries, problem and head. A deterministic launch
+has the splits after each other, any other launch has one. -/
+def ConvertDqLaunchExpected : Prop :=
+  ∀ (Nsplit B H D : ℕ) (seqlen_q : Fin B → ℕ),
+    ∃ layout, (flash_bwd_convert_dq_kernel_spec (𝕜 := ℝ) Nsplit B H D seqlen_q).Layout = some layout ∧
+      layout.inputs.length = 22 ∧
+      ∀ (env : SourceEnv) (input), Launches layout env () input ↔
+        (∀ b : Fin B, problemLength env "params.cu_seqlens_q" "params.seqlen_q" b = seqlen_q b) ∧
+        env.value "nsplits" = Nsplit ∧ env.value "params.b" = B ∧ env.value "params.h" = H ∧
+        env.value "params.d" = D ∧
+        (∀ b : Fin B, QueryRows env b) ∧
+        HeadRounded env ∧
+        env.value "params.seqlen_q_rounded" = roundUp (env.value "params.seqlen_q") 128 ∧
+        (1 ≤ env.value "nsplits" ∧ env.value "nsplits" ≤ 132) ∧
+        (if env.value "params.deterministic" ≠ 0 then
+          env.value "params.dq_accum_split_stride" =
+            accumRows env * env.value "params.h" * env.value "params.d_rounded"
+        else env.value "nsplits" = 1 ∧ env.value "params.dq_accum_split_stride" = 0) ∧
+        RowsWithinTotal env ∧
+        EndsInMemory env "params.cu_seqlens_q" (env.value "params.b" + 1) ∧
+        PointersAligned env ["params.dq_ptr", "params.dq_accum_ptr"] ∧
+        env.value "params.dq_accum_ptr" + env.value "nsplits" *
+          accumRows env * env.value "params.h" * env.value "params.d_rounded" ≤ addressEnd ∧
+        StridesAligned env ["params.dq"] ∧
+        StridesNonnegative env ["params.dq"] ∧
+        GridIs env (tileCount (env.value "params.seqlen_q") (env.value "Kernel_traits.kBlockM"))
+          (env.value "params.b") (env.value "params.h") ∧
+        AccumTile env ∧ HeadFits env ∧ BlockIs env (env.value "Kernel_traits.kNWarps" * 32)
+
+/-- An output cast to BF16 or FP16 is stored to that format's `rtol` of its magnitude, plus `1e-5`. -/
+def castTolerance (bf16 : ℚ) : Tolerance :=
+  .byFormat [(.bf16, .scaled bf16 (1 / 100000)), (.fp16, .scaled (1 / 1000) (1 / 100000))]
 
 /-- Where `convert_dq` reads `dq_accum` and writes `dq`. -/
 def ConvertDqLayoutExpected : Prop :=
@@ -241,8 +479,11 @@ def ConvertDqLayoutExpected : Prop :=
         Passes layout () input "params.scale_softmax_rp_dropout" input.scale_softmax_rp_dropout ∧
         Reads layout env () input [s, b, i, h, d] (input.dq_accum s b i h d)
           (env.value "params.dq_accum_ptr")
-          (s * env.value "params.dq_accum_split_stride" + accumOffset env tiles b i h d) ∧
+          (s * env.value "params.dq_accum_split_stride" + accumOffset env tiles b i h d)
+          (accumStorage env (env.value "nsplits" * accumRows env)) ∧
         Writes layout env outcome [b, i, h, d] (outcome.output.dq b i h d)
           (env.value "params.dq_ptr") (rowOffset env "params.dq" "params.cu_seqlens_q" b i h + d)
+          { tolerance := some (castTolerance (16 / 1000)) }
+          (some (|input.scale_softmax_rp_dropout| * ∑ s, |input.dq_accum s b i h d|))
 
 end AMDGPU.Shared.Flash2
