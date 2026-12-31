@@ -15,6 +15,7 @@ import AMDGPU.Lowering.Instr.CopyGroups
 import AMDGPU.Lowering.Instr.Diverge
 import AMDGPU.Lowering.Instr.Divide
 import AMDGPU.Lowering.Instr.Double
+import AMDGPU.Lowering.Instr.DoubleOrder
 import AMDGPU.Lowering.Instr.DoubleRows
 import AMDGPU.Lowering.Instr.ElementRows
 import AMDGPU.Lowering.Instr.FieldRows
@@ -39,6 +40,7 @@ import AMDGPU.Lowering.Instr.ProductRows
 import AMDGPU.Lowering.Instr.Quad
 import AMDGPU.Lowering.Instr.QuadBitRows
 import AMDGPU.Lowering.Instr.QuadBits
+import AMDGPU.Lowering.Instr.QuadHigh
 import AMDGPU.Lowering.Instr.ReduceFloatRows
 import AMDGPU.Lowering.Instr.Round
 import AMDGPU.Lowering.Instr.ScanRows
