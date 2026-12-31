@@ -9,7 +9,7 @@ open Instr (requiredStates wellSpaced spacedAfter providedStates maxStates requi
 theorem idle_nops (states : Nat) (small : states ≤ maxStates) :
     ∀ instr ∈ idle states, ∃ count ≤ 16, instr = .nop count := by
   intro instr member
-  have : maxStates = 18 := rfl
+  have : maxStates ≤ 32 := by decide
   unfold idle at member
   split_ifs at member
   · cases member
@@ -24,7 +24,7 @@ theorem nop_free (target : Target) (instr : Instr) (states : Nat) :
   have empty : ∀ list : List Nat, Instr.meets list [] = false := fun list => by simp [Instr.meets]
   constructor
   · simp only [requiredStates, Instr.scalarRules, Instr.matrixRules, Instr.isValu, Instr.matrix?, Instr.vreads,
-      Instr.vwrites, empty, Instr.when, Bool.false_and, Bool.and_false, Bool.false_eq_true, ite_false,
+      Instr.vwrites, Instr.loadsLds, empty, Instr.when, Bool.false_and, Bool.and_false, Bool.false_eq_true, ite_false,
       List.foldl_cons, List.foldl_nil, Option.isSome_none]
     split <;> rfl
   · cases instr <;> rfl

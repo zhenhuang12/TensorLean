@@ -9,6 +9,8 @@ set_option maxRecDepth 100000
 theorem forms_expected : FormsExpected := by
   unfold FormsExpected; decide +kernel
 
+-- Every bit of every encoding is decoded once.
+set_option maxHeartbeats 4000000 in
 theorem changed_bit_expected : ChangedBitExpected := by
   unfold ChangedBitExpected; decide +kernel
 
