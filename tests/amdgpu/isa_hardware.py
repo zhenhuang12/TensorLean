@@ -1459,7 +1459,23 @@ def double_operation_cases():
     """Binary64 comparisons, extrema, roots, rounding, scaling and conversions of 32-bit integers."""
     a, b, out = "v[40:41]", "v[42:43]", "v[48:49]"
     pairs = {"inputs": "double_pairs"}
-    names = "f eq le gt lg ge o u nge nlg ngt nle neq nlt tru".split()
+    names = [
+        "f",
+        "eq",
+        "le",
+        "gt",
+        "lg",
+        "ge",
+        "o",
+        "u",
+        "nge",
+        "nlg",
+        "ngt",
+        "nle",
+        "neq",
+        "nlt",
+        "tru",
+    ]
     for start in range(0, len(names), 5):
         code = "; ".join(
             f"v_cmp_{name}_f64 vcc, {a}, {b}; v_cndmask_b32_e64 v{48 + k}, 0, 1, vcc"
