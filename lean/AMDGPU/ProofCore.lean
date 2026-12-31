@@ -13,6 +13,7 @@ import AMDGPU.Lowering.Instr.ByteFloat
 import AMDGPU.Lowering.Instr.Collective
 import AMDGPU.Lowering.Instr.ControlRows
 import AMDGPU.Lowering.Instr.ConversionRows
+import AMDGPU.Lowering.Instr.ConvertOnce
 import AMDGPU.Lowering.Instr.Copy
 import AMDGPU.Lowering.Instr.CopyGroups
 import AMDGPU.Lowering.Instr.Diverge
@@ -58,6 +59,8 @@ import AMDGPU.Lowering.Instr.QuadBits
 import AMDGPU.Lowering.Instr.QuadHigh
 import AMDGPU.Lowering.Instr.ReduceFloatRows
 import AMDGPU.Lowering.Instr.Round
+import AMDGPU.Lowering.Instr.RoundCell
+import AMDGPU.Lowering.Instr.RoundOnce
 import AMDGPU.Lowering.Instr.ScanRows
 import AMDGPU.Lowering.Instr.Sequence
 import AMDGPU.Lowering.Instr.ShiftRows
