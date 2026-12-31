@@ -79,6 +79,14 @@ def Derives {State In Out β : Type} (layout : Spec.Layout State In Out) (env : 
     ∃ same : view.α = β,
       (entryAt? view.shape (view.tensor (state, input)) index).map (cast same) = some value
 
+/-- `Derives` for an output: after the launch the source computes `value` as `number`, a stored code
+times its scale. -/
+def Stores {State In Out β : Type} (layout : Spec.Layout State In Out) (env : SourceEnv)
+    (outcome : Outcome State In Out) (index : List ℕ) (value : β) (number : ℤ) : Prop :=
+  ∃ view ∈ layout.outputs, view.f_layout.isNone ∧ baseAt env view index = some number ∧
+    ∃ same : view.α = β,
+      (entryAt? view.shape (view.tensor outcome) index).map (cast same) = some value
+
 /-- The length of problem `b`: the difference of its offsets when `seqlens` is given, else `length`. -/
 def problemLength (env : SourceEnv) (seqlens length : String) (b : ℕ) : ℤ :=
   if env.value seqlens ≠ 0 then env.array seqlens (b + 1) - env.array seqlens b else env.value length

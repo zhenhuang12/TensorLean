@@ -57,6 +57,18 @@ theorem derives_of {State In Out β : Type} {layout : Spec.Layout State In Out} 
   ⟨view, List.mem_of_getElem? found, scalar, by rw [baseAt, baseEntry, Option.map_some, baseEq], same,
     by rw [valueEntry, Option.map_some, valueEq]⟩
 
+theorem stores_of {State In Out β : Type} {layout : Spec.Layout State In Out} {env : SourceEnv}
+    {outcome : Outcome State In Out} {index : List ℕ} {value : β} {number : ℤ} (position : ℕ)
+    {view : TensorLayout (Outcome State In Out)} {baseExpr : Expr} {entry : view.α}
+    (found : layout.outputs[position]? = some view) (scalar : view.f_layout.isNone)
+    (baseEntry : entryAt? view.shape view.var index = some baseExpr)
+    (valueEntry : entryAt? view.shape (view.tensor outcome) index = some entry)
+    (same : view.α = β) (valueEq : cast same entry = value)
+    (baseEq : exprValue env baseExpr = number) :
+    Stores layout env outcome index value number :=
+  ⟨view, List.mem_of_getElem? found, scalar, by rw [baseAt, baseEntry, Option.map_some, baseEq], same,
+    by rw [valueEntry, Option.map_some, valueEq]⟩
+
 theorem passes_of {State In Out β : Type} {layout : Spec.Layout State In Out} {state : State}
     {input : In} {name : String} {value : β} (position : ℕ)
     {view : TensorLayout (State × In)} (found : layout.inputs[position]? = some view)
@@ -112,6 +124,11 @@ macro "writes_at " position:num : tactic =>
 /-- `derives_at n` proves `Derives` with the entry at position `n` of the inputs. -/
 macro "derives_at " position:num : tactic =>
   `(tactic| (refine derives_of $position rfl rfl (by read_entry) (by read_entry) rfl rfl ?_
+             evaluate_layout))
+
+/-- `stores_at n` proves `Stores` with the entry at position `n` of the outputs. -/
+macro "stores_at " position:num : tactic =>
+  `(tactic| (refine stores_of $position rfl rfl (by read_entry) (by read_entry) rfl rfl ?_
              evaluate_layout))
 
 /-- `passes_at n` proves `Passes` with the scalar at position `n` of the inputs. -/
