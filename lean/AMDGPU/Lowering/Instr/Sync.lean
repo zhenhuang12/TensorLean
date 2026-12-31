@@ -97,6 +97,54 @@ theorem Issue.running {program : Program} {w w' : Wave} (issue : Machine.Issue p
     w.status = .running := by
   cases issue <;> assumption
 
+theorem wait_group_expected : WaitGroupExpected Group waves := by
+  refine ⟨fun program w w' count size running fetch => ⟨fun issue => ?_, ?_⟩,
+    fun program m m' g i step => ?_⟩
+  · cases issue with
+    | wait _ fetch' effect waited =>
+      cases fetch.symm.trans fetch'
+      cases effect
+      exact ⟨waited.1 count rfl, rfl⟩
+    | regs _ fetch' effect | memory _ fetch' effect | barrier _ fetch' effect
+    | exit _ fetch' effect =>
+      cases fetch.symm.trans fetch'
+      cases effect
+  · rintro ⟨few, rfl⟩
+    refine .wait running fetch rfl ⟨fun other same => ?_, fun impossible => by cases impossible⟩
+    cases same
+    exact few
+  · cases step with
+    | issue h j issue =>
+      by_cases same : (g, i) = (h, j)
+      · cases same
+        rw [setWave_wave]
+        cases issue with
+        | memory running fetch effect =>
+          rename_i instr size queue op
+          cases queue with
+          | vm => exact .inr (.inl ⟨op, rfl⟩)
+          | lgkm => exact .inl rfl
+        | _ => exact .inl rfl
+      · exact .inl (by rw [setWave_other _ _ _ _ _ _ same])
+    | completeVm h j head =>
+      by_cases same : (g, i) = (h, j)
+      · cases same
+        rw [complete_wave]
+        exact .inr (.inr ⟨_, head⟩)
+      · exact .inl (by rw [complete_other _ _ _ _ _ _ _ same])
+    | completeLgkm h j member =>
+      by_cases same : (g, i) = (h, j)
+      · cases same
+        rw [complete_wave]
+        exact .inl rfl
+      · exact .inl (by rw [complete_other _ _ _ _ _ _ _ same])
+    | release h arrived =>
+      refine .inl ?_
+      by_cases same : g = h
+      · subst same
+        simp
+      · simp only [Function.update_of_ne same]
+
 theorem barrier_expected : BarrierExpected Group waves := by
   intro program m g i
   refine ⟨fun size w' _ fetch issue => ?_, fun m' step waiting => ?_, fun arrived => ?_⟩

@@ -26,6 +26,18 @@ def WarpSyncExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
       (m'.wave g i).pc = (m.wave g i).pc + size ∧ (m'.wave g i).status = .running ∧
       ∀ h j, (h, j) ≠ (g, i) → m'.wave h j = m.wave h j
 
+/-- `s_waitcnt vmcnt(count)`, the part of `cp.async.wait_group` that concerns one wave. It passes exactly
+when at most `count` vector-memory operations are outstanding. A step of the machine only appends a new
+operation or completes the oldest, so those left are the most recent ones. -/
+def WaitGroupExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
+  (∀ (program : Program) (w w' : Wave) (count size : Nat), w.status = .running →
+    program w.pc = some (.waitcnt (some count) false, size) →
+    (Machine.Issue program w w' ↔ w.vm.length ≤ count ∧ w' = { w with pc := w.pc + size })) ∧
+  ∀ (program : Program) (m m' : Machine Group waves) (g : Group) (i : Fin waves),
+    m.Step program m' →
+    (m'.wave g i).vm = (m.wave g i).vm ∨ (∃ op, (m'.wave g i).vm = (m.wave g i).vm ++ [op]) ∨
+      ∃ op, (m.wave g i).vm = op :: (m'.wave g i).vm
+
 /-- `bar.sync` of a whole workgroup: `s_barrier` stops the wave. The wave goes on only in a step where
 every wave of its workgroup has arrived. When all have arrived, that step exists. -/
 def BarrierExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
