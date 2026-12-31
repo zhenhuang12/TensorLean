@@ -2,14 +2,14 @@ import AMDGPU.Lowering.Instr.SpacedSpec
 
 /-! Proofs for the inserted wait states. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 open Instr (requiredStates wellSpaced spacedAfter providedStates maxStates requiredStates_le)
 
 theorem idle_nops (states : Nat) (small : states ≤ maxStates) :
     ∀ instr ∈ idle states, ∃ count ≤ 16, instr = .nop count := by
   intro instr member
-  have : maxStates = 20 := rfl
+  have : maxStates ≤ 32 := by decide
   unfold idle at member
   split_ifs at member
   · cases member
@@ -23,8 +23,8 @@ theorem nop_free (target : Target) (instr : Instr) (states : Nat) :
     requiredStates target instr (.nop states) = 0 ∧ requiredStates target (.nop states) instr = 0 := by
   have empty : ∀ list : List Nat, Instr.meets list [] = false := fun list => by simp [Instr.meets]
   constructor
-  · simp only [requiredStates, Instr.scalarRules, Instr.matrixRules, Instr.isValu, Instr.loadsLds, Instr.matrix?, Instr.vreads,
-      Instr.vwrites, empty, Instr.when, Bool.false_and, Bool.and_false, Bool.false_eq_true, ite_false,
+  · simp only [requiredStates, Instr.scalarRules, Instr.matrixRules, Instr.isValu, Instr.matrix?, Instr.vreads,
+      Instr.vwrites, Instr.loadsLds, empty, Instr.when, Bool.false_and, Bool.and_false, Bool.false_eq_true, ite_false,
       List.foldl_cons, List.foldl_nil, Option.isSome_none]
     split <;> rfl
   · cases instr <;> rfl
@@ -140,4 +140,4 @@ theorem joined_expected : JoinedExpected := by
         exact spaced.imp_right fun both => ⟨both.1, ih _ both.2⟩
     exact far 0 spacedBefore.1
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

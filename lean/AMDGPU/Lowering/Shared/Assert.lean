@@ -8,6 +8,9 @@ theorem assert_values_opaque : AssertValuesOpaque := by
   unfold AssertValuesOpaque
   decide +kernel
 
+theorem assert_value_types_expected : AssertValueTypesExpected := by
+  repeat' constructor
+
 theorem source_names_expected : SourceNamesExpected := fun _ => ⟨rfl, rfl⟩
 
 theorem assert_defaults_expected : AssertDefaultsExpected := by
@@ -26,6 +29,9 @@ theorem cover_types_expected : CoverTypesExpected :=
 theorem cover_defaults_expected : CoverDefaultsExpected := by
   intro file line domain
   exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+theorem cover_writer_set_expected : CoverWriterSetExpected :=
+  ⟨fun _ _ _ => ⟨rfl, rfl, rfl, fun _ => rfl⟩, fun _ => rfl, fun _ => ⟨rfl, rfl, rfl⟩⟩
 
 theorem buffer_assert_defaults_expected : BufferAssertDefaultsExpected := by
   intro file buffer line base elements coords domain claim

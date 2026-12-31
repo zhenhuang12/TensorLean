@@ -3,7 +3,7 @@ import AMDGPU.Lowering.Instr.Layout
 
 /-! Proofs for products of matrices in tiles. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 theorem side_cases (form : MatrixForm) : form.side = 16 ∨ form.side = 32 := by
   unfold MatrixForm.side
@@ -72,8 +72,53 @@ theorem item_byte (word : Word) (bits shift byte : Nat) (inside : 8 * byte + 8 �
   congr 1
   omega
 
+/-- The deep products of 8-bit formats. -/
+theorem factor_load_deep (form : MatrixForm) (regs : Nat → Lanes Word) (rows : Nat → Nat) (memory : Memory)
+    (special : form.deep = true ∧ form.itemBits = 8)
+    (loaded : ∀ lane : Fin 64, ∀ word < form.inputRegs, ∀ byte < 4,
+      wordByte (regs word)[lane] byte = memory (rows (lane.val % form.side) +
+        factorOffset form (lane.val / form.side) word + byte))
+    (line : Nat) (row : line < form.side) (k : Nat) (inside : k < form.depth) :
+    wordByte (form.factor regs line k) 0 = memory (rows line + k) := by
+  have byte_of_word : ∀ (position : Nat) (lane : Fin 64),
+      wordByte ((regs (position * 8 / 32))[lane] >>> (position * 8 % 32) &&& BitVec.ofNat 32 (2 ^ 8 - 1)) 0 =
+        wordByte (regs (position / 4))[lane] (position % 4) := by
+    intro position lane
+    have index : position * 8 / 32 = position / 4 := by omega
+    have shift : position * 8 % 32 = 8 * (position % 4) := by omega
+    rw [index, shift, item_byte _ _ _ _ (by omega) (by omega), Nat.add_zero]
+  obtain ⟨format, large, _, clamp⟩ := form
+  obtain ⟨rfl, bits⟩ := special
+  cases format with
+  | f32 | f16 | bf16 => simp [MatrixForm.itemBits] at bits
+  | fp8 first second =>
+    simp only [MatrixForm.depth, MatrixForm.perLane, MatrixForm.side, MatrixForm.inputRegs, MatrixForm.factor,
+      MatrixForm.place, MatrixForm.itemBits, factorOffset, ite_true] at *
+    cases large <;> simp only [Bool.false_eq_true, ite_true, ite_false] at *
+    · refine (byte_of_word _ _).trans ((loaded _ _ (by omega) _ (by omega)).trans (congrArg memory ?_))
+      simp only [Fin.val_ofNat]
+      rw [show (line + 16 * (k / 16 % (64 / 16))) % 64 % 16 = line by omega]
+      omega
+    · refine (byte_of_word _ _).trans ((loaded _ _ (by omega) _ (by omega)).trans (congrArg memory ?_))
+      simp only [Fin.val_ofNat]
+      rw [show (line + 32 * (k / 16 % (64 / 32))) % 64 % 32 = line by omega]
+      omega
+
 theorem factor_load_expected : FactorLoadExpected := by
-  intro form regs rows memory plain loaded line row k deep byte small
+  intro form regs rows memory loaded line row k deep byte small
+  by_cases special : form.deep = true ∧ form.itemBits = 8
+  · rw [special.2] at small ⊢
+    obtain rfl : byte = 0 := by omega
+    simpa using factor_load_deep form regs rows memory special loaded line row k deep
+  have plain : form.deep = true → form.itemBits ≠ 8 := fun isDeep isByte => special ⟨isDeep, isByte⟩
+  have offsets : ∀ part word, factorOffset form part word = part * (4 * form.inputRegs) + 4 * word := by
+    intro part word
+    unfold factorOffset
+    split
+    · rename_i format shape
+      exact absurd (by simp [MatrixForm.itemBits, format]) (plain shape)
+    · rfl
+  simp only [offsets, ← Nat.add_assoc] at loaded
   obtain ⟨size, bits, sizes⟩ : ∃ size, form.itemBits = 8 * size ∧ (size = 1 ∨ size = 2 ∨ size = 4) := by
     unfold MatrixForm.itemBits
     split
@@ -151,4 +196,4 @@ theorem factor_load_expected : FactorLoadExpected := by
   rw [whole]
   omega
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

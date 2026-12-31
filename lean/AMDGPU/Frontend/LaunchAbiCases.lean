@@ -33,15 +33,28 @@ theorem abi_expected : AbiExpected := by
   cases made
   have entered : (if k.descriptor.preloadWords = 0 then 0 else 0 + 64) = k.preloadedEntry := by
     simp [Kernel.preloadedEntry]
-  refine ⟨kernarg, by dsimp only; rw [group], fun L => ?_, few, inside, entered, ?_⟩
+  refine ⟨kernarg, rfl, by dsimp only; rw [group], fun L => ?_, few, inside, rfl, entered,
+    fun pc => ?_⟩
   · rw [count]
-    simp only [Lowering.Abi.userWords, Lowering.halves, Descriptor.requestedSgprs,
-      List.length_append, List.length_map, List.length_range]
+    simp only [Lowering.Abi.userWords, Lowering.Abi.pointerWords, Lowering.Abi.preloadWords,
+      Lowering.halves, Descriptor.requestedSgprs, List.length_append, List.length_map,
+      List.length_range]
     cases k.descriptor.dispatchPtr <;> cases k.descriptor.queuePtr <;>
       cases k.descriptor.kernargPtr <;> cases k.descriptor.dispatchId <;>
       cases k.descriptor.privateSizeSgpr <;> simp
-  · rw [Lowering.Abi.firstPc, entered, Kernel.entryPoints, List.mem_eraseDups]
-    simp
+  · rw [Kernel.entryPoints, List.mem_eraseDups]
+    simp only [List.mem_cons, List.not_mem_nil, or_false]
+    constructor
+    · rintro (rfl | rfl)
+      · exact ⟨.plain, rfl⟩
+      · exact ⟨.preloading, entered⟩
+    · rintro ⟨firmware, rfl⟩
+      cases firmware
+      · exact .inl rfl
+      · exact .inr entered
+
+theorem same_abi_expected : SameAbiExpected := by
+  unfold SameAbiExpected; decide +kernel
 
 theorem captured_abi_expected : CapturedAbiExpected := by
   unfold CapturedAbiExpected; decide +kernel

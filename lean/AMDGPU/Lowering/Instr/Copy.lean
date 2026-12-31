@@ -4,7 +4,7 @@ import AMDGPU.Lowering.Instr.Bulk
 
 /-! Proofs for copies. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
@@ -30,7 +30,7 @@ theorem locate_congr {r r' : Regs} {address : Address} {location : Location} {qu
     have start : r'.ssrc base = r.ssrc base := by
       cases base with
       | reg index => exact scalar index (by simp [Instr.addressScalars, Instr.ssrcRegs])
-      | lit => rfl
+      | _ => rfl
     rw [← found]
     simp only [Regs.locate, same, start, vector addr (by simp [Instr.addressRegs])]
   | lds addr offset =>
@@ -271,4 +271,4 @@ theorem fill_byte_expected : FillByteExpected Group waves := by
   refine ⟨stores, effect', fun m₂ rest₂ result₂ allowed₂ => ?_⟩
   exact lands' m₂ g i rest₂ result₂ allowed₂
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

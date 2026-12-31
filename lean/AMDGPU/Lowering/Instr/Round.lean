@@ -4,7 +4,7 @@ import AMDGPU.Lowering.Instr.Phase
 
 /-! Proofs for barriers with a number and a thread count. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
@@ -97,4 +97,4 @@ theorem arrive_count_expected : ArriveCountExpected Group waves := by
       exact this
     · exact groups h same
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

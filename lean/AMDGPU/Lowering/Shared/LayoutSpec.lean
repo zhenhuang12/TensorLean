@@ -310,9 +310,27 @@ def ConditionEntriesExpected : Prop :=
       { shape := matrix n n, tensor := fun _ _ _ => true, f_layout := none
         var := fun j k => .ne (.lit (j : ℕ)) (.lit (k : ℕ)) }
 
+/-- Each comparison between two different variables, as a condition and within an `if`. `≥` and `>` are
+`≤` and `<` with their sides exchanged. -/
+def ComparisonEntriesExpected : Prop :=
+  let condition (var : Expr) : TensorLayout (Unit × Unit) :=
+    { shape := .scalar, tensor := fun _ => true, var, f_layout := none }
+  let a := Expr.var "a"
+  let b := Expr.var "b"
+  (with (a, b)
+    [ { holds := a < b }, { holds := a > b }, { holds := a ≤ b }, { holds := a ≥ b },
+      { holds := a = b }, { holds := a ≠ b }, { holds := (if a ≥ b then a else b) = 7 } ] :
+    Option (List (TensorLayout (Unit × Unit)))) =
+  some [condition (.lt a b), condition (.lt b a), condition (.le a b), condition (.le b a),
+    condition (.eq a b), condition (.ne a b), condition (.eq (.ite (.le b a) a b) (.lit 7))] ∧
+  ∀ value : String → ℤ, intValue value (.le b a) = if value "a" ≥ value "b" then 1 else 0
+
 /-- `as(p, t)` changes the element type a pointer is read as. `trigger` changes nothing. -/
 def ReadAsExpected : Prop :=
-  (∀ p : Expr, as(p, e4m3) = Expr.as (.float .e4m3fn) p ∧ as(p, i32) = Expr.as (.int 32 true) p) ∧
+  (∀ p : Expr, as(p, e4m3) = Expr.as (.float .e4m3fn) p ∧ as(p, bf16) = Expr.as (.float .bf16) p ∧
+    as(p, f32) = Expr.as (.float .fp32) p ∧ as(p, u8) = Expr.as (.int 8 false) p ∧
+    as(p, u32) = Expr.as (.int 32 false) p ∧ as(p, u64) = Expr.as (.int 64 false) p ∧
+    as(p, i32) = Expr.as (.int 32 true) p) ∧
   ∀ x : ℚ, trigger x = x
 
 /-- Each modifier sets only its own fields. -/

@@ -9,7 +9,7 @@ machine reports them as `Pending.Allowed`. A flat instruction has no machine rul
 the PTX generic space are only covered where the compiler knows the space.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
@@ -220,4 +220,4 @@ def CvtaSharedExpected : Prop :=
           ∀ lane : Fin 64, r.exec[lane] = true →
             (location.address 0)[lane] = some (r.vsrc lane low).toNat)
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

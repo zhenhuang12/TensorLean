@@ -30,7 +30,7 @@ def CodeExpected : Prop :=
 
 /-! ### The captured kernels -/
 
-/-- Words, instructions, instructions of two words, and the sum of all instruction positions. -/
+/-- Words, instructions, words beyond the first of an instruction, and the sum of all instruction positions. -/
 def tally (table : Table) : Nat × Nat × Nat × Nat :=
   table.zipIdx.foldl (fun (words, count, long, sum) (entry, pc) => match entry with
     | some (_, size) => (words + 1, count + 1, long + (size - 1), sum + pc)

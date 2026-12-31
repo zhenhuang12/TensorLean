@@ -115,15 +115,17 @@ def SrcVar.fits (args : List Launch.Arg) : SrcVar → Bool
 ```
 A file of several kernels lists such entries under `kernels`. -/
 
-/-- A format by the name `formatName` gives it, or by its short name. -/
-def readFormat : Json → Except String FloatFormat
+/-- A format by its short name, or by a name that says which FP8 or BF8 format is meant. The short
+names `e4m3` and `e5m2` are the target's own: FNUZ on gfx942 and OCP on gfx950. -/
+def readFormat (target : Target) : Json → Except String FloatFormat
   | .str "f16" | .str "fp16" => .ok .fp16
   | .str "bf16" => .ok .bf16
   | .str "f32" | .str "fp32" => .ok .fp32
   | .str "f64" => .ok ⟨11, 52, 1023, .ieee⟩
-  | .str "e4m3" | .str "e4m3fn" => .ok .e4m3fn
+  | .str "e4m3" => .ok target.fp8
+  | .str "e4m3fn" => .ok .e4m3fn
   | .str "e4m3fnuz" => .ok .e4m3fnuz
-  | .str "e5m2" => .ok .e5m2
+  | .str "e5m2" => .ok target.bf8
   | .str "e5m2fnuz" => .ok e5m2fnuz
   | json => .error s!"not a float format: {json}"
 
@@ -136,42 +138,44 @@ def readWidth (json : Json) : Except String Width := do
   | bits => .error s!"not a width: {bits}"
 
 /-- A source type with at most `depth` pointers. -/
-def readType : (depth : Nat) → Json → Except String SrcType
+def readType (target : Target) : (depth : Nat) → Json → Except String SrcType
   | _, .str "bool" => .ok .bool
   | depth, json =>
     match json.getObjVal? "pointer", json.getObjVal? "float", json.getObjVal? "int" with
-    | .ok target, _, _ =>
+    | .ok pointee, _, _ =>
       match depth with
       | 0 => .error s!"too many pointers: {json}"
-      | depth + 1 => (readType depth target).map .pointer
-    | _, .ok format, _ => (readFormat format).map .float
+      | depth + 1 => (readType target depth pointee).map .pointer
+    | _, .ok format, _ => (readFormat target format).map .float
     | _, _, .ok int => do
       return .int (← readWidth (← int.getObjVal? "width")) (← (← int.getObjVal? "signed").getBool?)
     | _, _, _ => .error s!"not a source type: {json}"
 
-def readVar (json : Json) : Except String SrcVar :=
+def readVar (target : Target) (json : Json) : Except String SrcVar :=
+  if (json.getObjVal? "tensorMap").isOk then .error "tensor maps have no AMDGPU counterpart" else
   match json.getObjVal? "kernarg", json.getObjVal? "compileTime", json.getObjVal? "compileTimeReal",
     json.getObjVal? "compileTimeString" with
   | .ok offset, _, _, _ => do
-    return .kernarg (← offset.getNat?) (← readType 8 (← json.getObjVal? "srcType"))
+    return .kernarg (← offset.getNat?) (← readType target 8 (← json.getObjVal? "srcType"))
   | _, .ok value, _, _ => return .compileTime (← value.getInt?)
   | _, _, .ok (.num value), _ => .ok (.compileTimeReal (value.mantissa / 10 ^ value.exponent))
   | _, _, _, .ok (.str name) => .ok (.compileTimeString name)
   | _, _, _, _ => .error s!"not an AMDGPU variable: {json}"
 
 /-- Read one variable and check it against the code object's arguments. -/
-def readEntry (args : List Launch.Arg) (entry : String × Json) :
+def readEntry (target : Target) (args : List Launch.Arg) (entry : String × Json) :
     Except String (String × SrcVar) :=
-  match readVar entry.2 with
+  match readVar target entry.2 with
   | .error message => .error s!"{entry.1}: {message}"
   | .ok var =>
     if var.fits args then .ok (entry.1, var)
     else .error s!"{entry.1}: outside the kernel arguments of the code object"
 
 /-- The variables of one kernel's entry. -/
-def readVars (args : List Launch.Arg) (json : Json) : Except String (List (String × SrcVar)) :=
+def readVars (target : Target) (args : List Launch.Arg) (json : Json) :
+    Except String (List (String × SrcVar)) :=
   match json.getObjVal? "vars" with
-  | .ok (.obj vars) => vars.toList.mapM (readEntry args)
+  | .ok (.obj vars) => vars.toList.mapM (readEntry target args)
   | _ => .error "`vars` is not an object"
 
 /-- The entry of `kernel` in a binding file. -/
@@ -188,52 +192,297 @@ def kernelEntry (json : Json) (kernel : String) : Except String Json :=
     | _ => .error s!"several kernels {kernel}"
   | _ => if named json then .ok json else .error s!"no kernel {kernel}"
 
-def Binding.ofJson (args : List Launch.Arg) (json : Json) (kernel : String) :
+/-- The binding of `kernel` in a binding file, for the target its code object is built for. -/
+def Binding.ofJson (target : Target) (args : List Launch.Arg) (json : Json) (kernel : String) :
     Except String Binding := do
-  return .ofVars (← readVars args (← kernelEntry json kernel))
+  return .ofVars (← readVars target args (← kernelEntry json kernel))
 
-def readBinding (path : System.FilePath) (args : List Launch.Arg) (kernel : String) :
-    IO Binding := do
-  IO.ofExcept (Binding.ofJson args (← IO.ofExcept (Json.parse (← IO.FS.readFile path))) kernel)
+/-- The source names that `kernel`'s entry in a binding file binds. -/
+def Binding.namesOfFile (json : Json) (kernel : String) : Except String (List String) := do
+  match (← kernelEntry json kernel).getObjVal? "vars" with
+  | .ok (.obj vars) => return vars.toList.map (·.1)
+  | _ => .error "`vars` is not an object"
+
+def readJson (path : System.FilePath) : IO Json := do
+  IO.ofExcept (Json.parse (← IO.FS.readFile path))
+
+def readBinding (path : System.FilePath) (target : Target) (args : List Launch.Arg)
+    (kernel : String) : IO Binding := do
+  IO.ofExcept (Binding.ofJson target args (← readJson path) kernel)
+
+/-- The source names that `kernel`'s entry in the file at `path` binds. -/
+def readBindingNames (path : System.FilePath) (kernel : String) : IO (List String) := do
+  IO.ofExcept (Binding.namesOfFile (← readJson path) kernel)
 
 /-! ### Source kernels -/
 
 /-- The source kernel of each entry symbol of a code object. -/
 abbrev NameBinding := (symbol : String) → Option SrcKernel
 
-/-- `chars` without the namespaces a demangler prints as `(anonymous namespace)::`. -/
-def dropAnonymous (chars : List Char) : List Char :=
-  let anonymous := "(anonymous namespace)::".toList
-  (List.range chars.length).foldl (fun kept _ =>
-    match (List.range kept.length).find? fun k => anonymous.isPrefixOf (kept.drop k) with
-    | some k => kept.take k ++ kept.drop (k + anonymous.length)
-    | none => kept) chars
+/-- Function templates that launch the kernel class among their template arguments. Composable
+Kernel's `kentry<[architecture,] minimum block size, Kernel, Arguments…>` is the only one an
+official AMD library enters a code object by. -/
+def kernelWrappers : List String := ["ck_tile::kentry"]
 
-/-- The qualified name in a demangled signature: `flash::flash_fwd_kernel` in
-`void flash::flash_fwd_kernel<…>(…)`. -/
-def demangledName (signature : String) : String :=
-  let chars := dropAnonymous signature.toList
-  let chars := if "void ".toList.isPrefixOf chars then chars.drop 5 else chars
-  String.ofList (chars.takeWhile fun c => c != '<' && c != '(' && c != ' ')
+/-- `(anonymous namespace)::`. Character lists are written out where every character of a name is
+compared with them, so that the kernel can compute the names. -/
+def anonymousNamespace : List Char :=
+  ['(', 'a', 'n', 'o', 'n', 'y', 'm', 'o', 'u', 's', ' ', 'n', 'a', 'm', 'e', 's', 'p', 'a', 'c', 'e',
+    ')', ':', ':']
 
-/-- A Triton code object has one entry, `{"kernel": …, "file": …}`. A HIP code object lists
-`{"name": …, "demangled": …}` under `kernels`. -/
-def NameBinding.ofJson (json : Json) : Except String NameBinding :=
-  let file := match json.getObjVal? "file" with
-    | .ok (.str file) => some file
+def openingBrackets : List Char := ['<', '(', '[', '{']
+def closingBrackets : List Char := ['>', ')', ']', '}']
+
+/-- `chars` without the namespaces a demangler prints as `(anonymous namespace)::`. The first
+`skip` characters belong to one already found. -/
+def dropAnonymous (skip : Nat) : List Char → List Char
+  | [] => []
+  | char :: rest =>
+    match skip with
+    | skip + 1 => dropAnonymous skip rest
+    | 0 =>
+      if anonymousNamespace.isPrefixOf (char :: rest) then
+        dropAnonymous (anonymousNamespace.length - 1) rest
+      else char :: dropAnonymous 0 rest
+
+/-- The qualified name a signature declares, without template arguments, and the text from its last
+template argument list on. A return type ends at a space outside brackets, the name at its
+parameters. `name` holds the characters read so far, last first, `depth` the open brackets. -/
+def declaredName (depth : Nat) (name arguments : List Char) :
+    List Char → List Char × List Char
+  | [] => (name.reverse, arguments)
+  | char :: rest =>
+    if depth = 0 then
+      if char = '(' then (name.reverse, arguments)
+      else if char = ' ' then declaredName 0 [] [] rest
+      else if char = '<' then declaredName 1 name rest rest
+      else declaredName 0 (char :: name) arguments rest
+    else if openingBrackets.contains char then declaredName (depth + 1) name arguments rest
+    else if closingBrackets.contains char then declaredName (depth - 1) name arguments rest
+    else declaredName depth name arguments rest
+
+/-- The template arguments in the text after a `<`, up to the `>` that closes it. `argument` holds
+the characters of the current one, last first. -/
+def templateArguments (depth : Nat) (argument : List Char) : List Char → List (List Char)
+  | [] => [argument.reverse]
+  | char :: rest =>
+    if depth = 0 ∧ char = '>' then [argument.reverse]
+    else if depth = 0 ∧ char = ',' then argument.reverse :: templateArguments 0 [] rest
+    else if openingBrackets.contains char then templateArguments (depth + 1) (char :: argument) rest
+    else if closingBrackets.contains char then templateArguments (depth - 1) (char :: argument) rest
+    else templateArguments depth (char :: argument) rest
+
+/-- Whether a template argument is an integer. -/
+def isInteger (argument : List Char) : Bool :=
+  let digits := argument.filter (· != ' ')
+  !digits.isEmpty && digits.all Char.isDigit
+
+/-- The name a signature declares, or for a wrapper the name of the class it launches, the template
+argument after its integer. -/
+def declaredKernel (signature : List Char) : Option (List Char) :=
+  let (name, arguments) := declaredName 0 [] [] (dropAnonymous 0 signature)
+  if kernelWrappers.contains (String.ofList name) then
+    match (templateArguments 0 [] arguments).dropWhile (!isInteger ·) with
+    | _ :: launched :: _ => some (declaredName 0 [] [] launched).1
     | _ => none
-  let entry (kernel : Json) : Except String (String × SrcKernel) := do
-    return (← (← kernel.getObjVal? "name").getStr?,
-      { srcName := demangledName (← (← kernel.getObjVal? "demangled").getStr?), file })
-  match json.getObjVal? "kernels", json.getObjVal? "kernel" with
-  | .ok (.arr kernels), _ => do
-    let entries ← kernels.toList.mapM entry
-    return fun symbol => entries.lookup symbol
-  | _, .ok (.str name) => .ok fun symbol =>
-    if symbol == name then some { srcName := name, file } else none
-  | _, _ => .error "no kernel is named"
+  else some name
 
-def readNameBinding (path : System.FilePath) : IO NameBinding := do
-  IO.ofExcept (NameBinding.ofJson (← IO.ofExcept (Json.parse (← IO.FS.readFile path))))
+/-- The source kernel's name in a demangled entry: `flash::flash_fwd_kernel` in
+`void flash::flash_fwd_kernel<…>(…)`, and for a wrapper the class it launches,
+`ck_tile::FmhaFwdKernel` in `std::enable_if<…>::type ck_tile::kentry<…, 2, ck_tile::FmhaFwdKernel<…>,
+…>(…)`. Every instance of a template has the template's name. -/
+def srcKernelName (demangled : String) : Except String String :=
+  match declaredKernel demangled.toList with
+  | some (char :: chars) => .ok (String.ofList (char :: chars))
+  | _ => .error s!"no kernel is named by {demangled}"
+
+/-! ### Mangled names
+
+The names of the Itanium C++ ABI, for entries the demangler leaves as they are. -/
+
+/-- The number `chars` begins with, and what follows it. -/
+def leadingNumber (chars : List Char) : Nat × List Char :=
+  ((chars.takeWhile Char.isDigit).foldl (fun value digit => 10 * value + (digit.toNat - '0'.toNat)) 0,
+    chars.dropWhile Char.isDigit)
+
+/-- The identifier `<length><characters>` that `chars` begins with, and what follows it. -/
+def identifier (chars : List Char) : Option (String × List Char) :=
+  let (length, rest) := leadingNumber chars
+  if length = 0 ∨ rest.length < length then none
+  else some (String.ofList (rest.take length), rest.drop length)
+
+/-- What follows the innermost open bracket's list and those around it. `open_` tells for each open
+bracket whether it is a literal, `L…E`, in which digits are a value and not a length. Encodings that
+no captured kernel uses are rejected. -/
+def skipArguments : (fuel : Nat) → (open_ : List Bool) → List Char → Option (List Char)
+  | _, [], chars => some chars
+  | 0, _, _ => none
+  | fuel + 1, literal :: outer, chars =>
+    match chars with
+    | 'E' :: rest => skipArguments fuel outer rest
+    | 'L' :: rest => skipArguments fuel (true :: literal :: outer) rest
+    | 'N' :: rest | 'I' :: rest | 'J' :: rest | 'X' :: rest =>
+      skipArguments fuel (false :: literal :: outer) rest
+    | 'P' :: rest | 'R' :: rest | 'O' :: rest | 'K' :: rest | 'V' :: rest =>
+      skipArguments fuel (literal :: outer) rest
+    -- `DF16b` and `DF16_` are floats, `DB8_` and `DU8_` integers, `Dp` a pack
+    | 'D' :: 'F' :: rest => skipArguments fuel (literal :: outer) ((leadingNumber rest).2.drop 1)
+    | 'D' :: 'B' :: rest | 'D' :: 'U' :: rest =>
+      skipArguments fuel (literal :: outer) ((leadingNumber rest).2.drop 1)
+    | 'D' :: 'p' :: rest => skipArguments fuel (literal :: outer) rest
+    -- `St` is `std`, `S…_` a substitution, `T…_` a template parameter
+    | 'S' :: 't' :: rest => skipArguments fuel (literal :: outer) rest
+    | 'S' :: rest | 'T' :: rest =>
+      skipArguments fuel (literal :: outer) ((rest.dropWhile (· != '_')).drop 1)
+    | char :: rest =>
+      if char.isDigit then
+        if literal then skipArguments fuel (literal :: outer) rest
+        else match identifier chars with
+          | some (_, rest) => skipArguments fuel (literal :: outer) rest
+          | none => none
+      else if char.isLower then skipArguments fuel (literal :: outer) rest
+      else none
+    | [] => none
+
+/-- The identifiers of a nested name after its `N`, up to its `E`, and the text from its last
+template argument list on. `S_` is the first name of the symbol, `first`. -/
+def nestedName : (fuel : Nat) → (first : Option String) → (names : List String) →
+    (arguments : List Char) → List Char → Option (List String × List Char)
+  | 0, _, _, _, _ => none
+  | fuel + 1, first, names, arguments, chars =>
+    match chars with
+    | 'E' :: _ => some (names, arguments)
+    | 'S' :: '_' :: rest =>
+      match first with
+      | some name => nestedName fuel first (names ++ [name]) arguments rest
+      | none => none
+    | 'I' :: rest =>
+      match skipArguments rest.length [false] rest with
+      | some after => nestedName fuel first names rest after
+      | none => none
+    | _ =>
+      match identifier chars with
+      | some (name, rest) => nestedName fuel first (names ++ [name]) arguments rest
+      | none => none
+
+/-- A name after `_Z` or in place of a type, nested or not. -/
+def mangledName (first : Option String) : List Char → Option (List String × List Char)
+  | 'N' :: chars => nestedName (chars.length + 1) first [] [] chars
+  | chars => (identifier chars).map fun (name, rest) => ([name], rest.drop 1)
+
+/-- A qualified name as `srcKernelName` writes it, without anonymous namespaces. -/
+def joinNames (names : List String) : String :=
+  "::".intercalate (names.filter (· != "_GLOBAL__N_1"))
+
+/-- What follows the integer a wrapper's template arguments give before the kernel. Only a class,
+the architecture, may come before it. -/
+def afterInteger (chars : List Char) : Option (List Char) :=
+  let integer : List Char → Option (List Char)
+    | 'L' :: 'i' :: digits =>
+      match digits.dropWhile Char.isDigit with
+      | 'E' :: rest => some rest
+      | _ => none
+    | _ => none
+  match chars with
+  | 'N' :: rest => (skipArguments rest.length [false] rest).bind integer
+  | _ => integer chars
+
+/-- The name after `_Z`, or for a wrapper the name of the class it launches. -/
+def mangledKernel? : List Char → Option String
+  | '_' :: 'Z' :: chars => do
+    let (names, arguments) ← mangledName none chars
+    if kernelWrappers.contains (joinNames names) then
+      let (launched, _) ← mangledName names.head? (← afterInteger arguments)
+      return joinNames launched
+    return joinNames names
+  | _ => none
+
+/-- The source kernel's name in a mangled entry, the same as in its demangled form:
+`ck_tile::GroupedFlatmmKernel` in `_ZN7ck_tile6kentryILi1ENS_19GroupedFlatmmKernelI…`. -/
+def mangledKernelName? (symbol : String) : Option String := mangledKernel? symbol.toList
+
+/-- The source kernel's name in the name a tool lists an entry by, demangled where it could. -/
+def entryKernelName (listed : String) : Except String String :=
+  if "_Z".toList.isPrefixOf listed.toList then
+    match mangledKernelName? listed with
+    | some name => .ok name
+    | none => .error s!"no kernel is named by {listed}"
+  else srcKernelName listed
+
+/-! ### Source files -/
+
+/-- The checkouts official AMD kernels are compiled from, each with the directories that hold their
+source. -/
+def sourceRoots : List (String × List String) :=
+  [("aiter", ["aiter", "csrc"]), ("composable_kernel", ["include", "library", "example"]),
+   ("flash-attention", ["csrc"])]
+
+/-- The components of a path. `component` holds the characters of the current one, last first. -/
+def pathComponents (component : List Char) : List Char → List String
+  | [] => [String.ofList component.reverse]
+  | '/' :: rest => String.ofList component.reverse :: pathComponents [] rest
+  | char :: rest => pathComponents (char :: component) rest
+
+/-- The path below the checkout, `aiter/ops/mha.py` of `/work/aiter/aiter/ops/mha.py`. -/
+def belowRoot : List String → Option (List String)
+  | root :: directory :: rest =>
+    match sourceRoots.lookup root with
+    | some directories =>
+      if directories.contains directory then some (directory :: rest)
+      else belowRoot (directory :: rest)
+    | none => belowRoot (directory :: rest)
+  | _ => none
+
+/-- A compiled file's path in its repository, as `@[kernel … in …]` writes it. A file outside the
+checkouts has none, so it matches no mark with a file. -/
+def srcFile (path : String) : Option String :=
+  (belowRoot (pathComponents [] path.toList)).map ("/".intercalate ·)
+
+def stringField? (json : Json) (field : String) : Option String :=
+  match json.getObjVal? field with
+  | .ok (.str text) => some text
+  | _ => none
+
+/-- An entry of a file of several kernels, `{"name": …, "demangled": …}`. -/
+def readKernelName (file : Option String) (entry : Json) : Except String (String × SrcKernel) := do
+  let symbol ← (← entry.getObjVal? "name").getStr?
+  let srcName ← entryKernelName (← (← entry.getObjVal? "demangled").getStr?)
+  return (symbol, { srcName, file })
+
+/-- The class a binding file gives one kernel of a class file, where it differs from the file's. -/
+def kernelClass? (bindingJson : Json) (symbol : String) : Option String :=
+  match bindingJson.getObjVal? "kernels" with
+  | .ok (.arr entries) =>
+    (entries.toList.find? fun entry => stringField? entry "kernel" == some symbol).bind
+      (stringField? · "class")
+  | _ => none
+
+/-- A code object's kernels, in one of three forms. `file` is the source file in each.
+- `{"kernel": …}` has one entry, named by its function or by the `qualname` its binding gives, a
+  method of a kernel class.
+- `{"kernels": [{"name": …, "demangled": …}, …]}` lists entries by symbol.
+- `{"class": …, "kernels": [symbol, …]}` has kernels of one class, or of the class the binding gives
+  each. -/
+def NameBinding.ofJson (json : Json) (bindingJson : Json := .null) : Except String NameBinding :=
+  let file := (stringField? json "file").bind srcFile
+  match json.getObjVal? "kernels", stringField? json "class", stringField? json "kernel" with
+  | .ok (.arr entries), some className, _ => do
+    let symbols ← entries.toList.mapM (·.getStr?)
+    return fun symbol =>
+      if symbols.contains symbol then
+        some { srcName := (kernelClass? bindingJson symbol).getD className, file }
+      else none
+  | .ok (.arr entries), none, _ => do
+    let kernels ← entries.toList.mapM (readKernelName file)
+    return fun symbol => kernels.lookup symbol
+  | _, none, some name => .ok fun symbol =>
+    if symbol == name then
+      some { srcName := (stringField? bindingJson "qualname").getD name, file }
+    else none
+  | _, _, _ => .error "no kernel is named"
+
+/-- The name binding in the file at `path`, with the binding at `bindingPath`. -/
+def readNameBinding (path bindingPath : System.FilePath) : IO NameBinding := do
+  IO.ofExcept (NameBinding.ofJson (← readJson path) (← readJson bindingPath))
 
 end AMDGPU.Lowering

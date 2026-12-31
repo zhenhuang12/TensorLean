@@ -5,7 +5,7 @@ import AMDGPU.Lowering.Instr.Walk
 
 /-! Proofs for collectives with several member masks. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 open Instr (wellSpaced maxStates)
 
@@ -588,4 +588,4 @@ theorem shuffle_groups_expected : ShuffleGroupsExpected := by
     exact ready lane
   · simp only [keeps.1 dst (by simp), control_mask s p pLoop pLow r r' keeps lane]
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

@@ -26,21 +26,21 @@ namespace Plan
 
 theorem issued_expected : IssuedExpected := by
   intro Group _ _ waves P program access start path V g i whole lists list m issued
-  suffices ∃ interval n, Inv P path interval n m ∧ list <+: whole ∧
+  suffices ∃ interval n, Inv P .none path interval n m ∧ list <+: whole ∧
       list.length = passed (n g i) (m.wave g i) from this.elim fun _ ⟨_, _, inside, _⟩ => inside
   induction issued with
   | start =>
-    refine ⟨_, _, Inv.initial V, List.nil_prefix, ?_⟩
+    refine ⟨_, _, Inv.initial V.toWith, List.nil_prefix, ?_⟩
     rw [V.waves_start]
     simp only [passed, Point.launch]
     split <;> simp_all
   | other _ acts different ih =>
     obtain ⟨interval, n, inv, inside, count⟩ := ih
-    obtain ⟨interval', n', inv', -, counts⟩ := inv.act V acts
+    obtain ⟨interval', n', inv', -, counts⟩ := inv.act V.toWith (fun _ _ _ => id) acts
     exact ⟨interval', n', inv', inside, count.trans ((counts g i).2 different).symm⟩
   | @issue list m m' instr size _ fetch acts ih =>
     obtain ⟨interval, n, inv, ⟨rest, split⟩, count⟩ := ih
-    obtain ⟨interval', n', inv', -, counts⟩ := inv.act V acts
+    obtain ⟨interval', n', inv', -, counts⟩ := inv.act V.toWith (fun _ _ _ => id) acts
     refine ⟨interval', n', inv', ?_, by
       rw [List.length_append, count, (counts g i).1 rfl]; rfl⟩
     obtain ⟨w, step, -⟩ := acts
@@ -50,7 +50,7 @@ theorem issued_expected : IssuedExpected := by
     rw [running] at status
     have here : list.length = n g i := by rw [count]; simp [passed, running]
     have small : list.length < whole.length := by
-      rw [here, lists.1]; exact running_lt V w running
+      rw [here, lists.1]; exact running_lt V.toWith w running
     have same := lists.2 _ small
     have at_pc : (path.point g i list.length).pc = (m.wave g i).pc := by
       rw [here]; exact status.1.symm

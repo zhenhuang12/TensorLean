@@ -7,7 +7,7 @@ takes apart the loaded words (`ConvertIntegerExpected`, `SplitElementsExpected`)
 words to store (`JoinElementsExpected`). The statements hold for every code that implements a result.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
@@ -104,4 +104,4 @@ def StoreConvertedExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Pr
               (fun lane => (words lane).getD 0 0) ∧
             OnlyMemory m m' g i rest location.space
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

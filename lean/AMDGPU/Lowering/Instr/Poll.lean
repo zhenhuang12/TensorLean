@@ -5,7 +5,7 @@ import AMDGPU.Lowering.Instr.Sync
 
 /-! Proofs for arrivals at a counter and for waiting on it. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
@@ -567,4 +567,4 @@ theorem poll_expected : PollExpected Group waves := by
   · obtain ⟨n, later, left⟩ := PollData.leaves (d := d) small bounds steps fair high start
     exact ⟨n, finish n later left⟩
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

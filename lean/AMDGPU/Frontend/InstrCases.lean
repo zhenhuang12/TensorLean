@@ -28,14 +28,13 @@ theorem instruction_size {target : Target} {word : Nat} {rest : List Nat} {instr
     (decoded : Decode.instruction target word rest = .ok (instr, size)) : size = 1 ∨ size = 2 ∨ size = 4 := by
   refine (?_ : Short (Decode.instruction target word rest)) instr size decoded
   unfold Decode.instruction
-  cases rest.head? <;> dsimp only <;>
+  rcases rest with _ | ⟨_, _ | ⟨_, _ | ⟨_, _⟩⟩⟩ <;> dsimp only [List.head?] <;>
     repeat' first
-      | apply Short.four
       | apply Short.one
       | apply Short.two
+      | apply Short.four
       | apply Short.error
       | apply Short.ite
-      | split
 
 theorem table_entries {target : Target} : ∀ {words : List Nat} {offset skip : Nat} {table : Table},
     Decode.table target offset skip words = .ok table →

@@ -79,13 +79,18 @@ structure Allocation where
   deriving DecidableEq, Repr
 
 /-- VCC, FLAT_SCRATCH and XNACK_MASK. The count includes them, and the hardware keeps VCC in the last
-two allocated registers (section 3.6.2), so an ordinary register may not reach them. -/
+two allocated registers (section 3.6.2), so an ordinary register may not reach them. LLVM's
+`getNumExtraSGPRs` adds 6 where `FeatureArchitectedFlatScratch` is set, and `GCNFeatures.td` sets it for
+gfx942 and gfx950 in `FeatureISAVersion9_4_Common`. -/
 def specialSgprs : Nat := 6
 
 namespace Allocation
 
-/-- The SGPR field counts blocks of 8, less one. The documented GFX9 formula only gives even values,
-but the compiler also writes odd ones, as in the captured gfx942 `bwd_kernel_fused_noncausal`. -/
+/-- The SGPR field counts blocks of 8, less one, and may be odd. LLVM fed1c49 writes it in
+`AMDGPUBaseInfo.cpp`: `getNumSGPRBlocks` is `ceil(max(1, n) / 8) - 1`, with `getSGPREncodingGranule` 8 on
+every processor. The `2 * max(0, ceil(n / 16) - 1)` that `AMDGPUUsage` gives for GFX9 rounds to the
+allocation granule of 16 and is even. The captured gfx942 `bwd_kernel_fused_noncausal` has 13. Hardware
+that rounds an odd count up only allocates more registers than are accepted here. -/
 def ofBits (bits : Nat) : Allocation where
   sgprs := 8 * (field bits (384 + 6) 4 + 1)
   vgprs := 8 * (field bits 384 6 + 1)

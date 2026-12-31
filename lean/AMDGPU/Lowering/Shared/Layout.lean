@@ -105,7 +105,10 @@ theorem launch_entries_expected : LaunchEntriesExpected :=
 
 theorem condition_entries_expected : ConditionEntriesExpected := fun _ => ⟨rfl, rfl⟩
 
-theorem read_as_expected : ReadAsExpected := ⟨fun _ => ⟨rfl, rfl⟩, fun _ => rfl⟩
+theorem comparison_entries_expected : ComparisonEntriesExpected := ⟨rfl, fun _ => rfl⟩
+
+theorem read_as_expected : ReadAsExpected :=
+  ⟨fun _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩, fun _ => rfl⟩
 
 theorem modifiers_expected : ModifiersExpected := fun _ _ _ _ _ _ _ _ => ⟨rfl, rfl, rfl, rfl⟩
 

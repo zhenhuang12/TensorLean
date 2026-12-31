@@ -7,7 +7,7 @@ old value, which says in which round it arrived. It then waits, as in `PollExpec
 reaches the end of that round.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-- A barrier of `PtxSem`: the rounds that are over, and the warps that have arrived in this one. -/
 structure Round where
@@ -51,4 +51,4 @@ def ArriveCountExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop 
           (∀ byte, byte < place ∨ place + 4 ≤ byte → m'.global byte = m.global byte) ∧
           m'.lds = m.lds ∧ Keeps rest.regs (m'.wave g i).regs [dst] []
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

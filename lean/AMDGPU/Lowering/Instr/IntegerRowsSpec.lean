@@ -6,7 +6,7 @@ Every statement gives the PTX result as a function of the unsigned operand value
 `PtxSem.Semantics.exec` does, and says that a sequence of AMDGPU instructions implements it.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-- A result of one register and no predicate. -/
 def word (value : Nat) : Option (List Nat × List Bool) := some ([value], [])
@@ -500,4 +500,4 @@ def SelectExpected : Prop :=
     | [a, b], [flag] => word (if flag then a else b)
     | _, _ => none
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

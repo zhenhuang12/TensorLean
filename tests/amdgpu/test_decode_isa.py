@@ -21,9 +21,9 @@ LLVM_MC = pathlib.Path(os.environ.get("ROCM_PATH", "/opt/rocm")) / "llvm/bin/llv
 NOP = 0xBF800000
 
 
-def read_forms():
+def read_forms(path=FORMS):
     rows = []
-    for line in FORMS.read_text().splitlines():
+    for line in path.read_text().splitlines():
         code, _, text = line.partition(" | ")
         target, *words = code.split()
         rows.append((target, [int(word, 16) for word in words], text))

@@ -14,7 +14,7 @@ subnormals, so a result here is at least as close to the exact one. The `.f64` t
 `.f16` and `.f16x2` have no decoded opcodes.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 open F32 (decode order opposite addExpected mulExpected fmaExpected decodeBf16)
 
@@ -293,4 +293,4 @@ def ConvertIntegerExpected : Prop :=
       | [a] => some ([result.wrap (source.read a)], [])
       | _ => none
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

@@ -7,7 +7,7 @@ some lanes. A pair `live` holds the lanes that have not ended. The statements na
 ends of the two sides, so a side may contain any instructions.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-- After both sides: the lanes that entered and have not ended. -/
 def rejoin (saved live : Nat) : List Instr := [.sand64 execReg (.reg saved) (.reg live)]
@@ -59,4 +59,4 @@ def EndLanesExpected : Prop :=
       (r'.scc = true ↔ ∃ lane : Fin 64, r'.exec[lane] = true) ∧
       Keeps r r' [] [temp, temp + 1, live, live + 1, execReg, execReg + 1]
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

@@ -3,7 +3,7 @@ import AMDGPU.Lowering.Instr.Copy
 
 /-! Proofs for transfers of boxes, reductions and groups of transfers. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
@@ -127,4 +127,4 @@ theorem group_count_expected : GroupCountExpected := by
     rw [← List.flatten_append, List.take_append_drop]
   exact List.suffix_of_suffix_length_le suffix_ tail short
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

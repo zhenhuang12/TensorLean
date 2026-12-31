@@ -13,7 +13,7 @@ each lane loads or stores its own 32 bits, by one 32-bit access or, with `.trans
 instruction of the 16x16 form reads another layout. The statements say where each element is in both.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-! ### `ldmatrix` and `stmatrix` -/
 
@@ -113,4 +113,4 @@ def WarpMmaResultExpected : Prop :=
       ∀ r col : Fin 16, (form.result dot a b c (outputReg r))[outputLane r col] =
         dot ((List.range 16).map fun k => (A r k, B k col)) (C r col)
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

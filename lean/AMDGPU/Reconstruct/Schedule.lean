@@ -10,10 +10,10 @@ may read either is stored by nobody, or was stored by the wave itself and has it
 
 namespace AMDGPU
 
-/-- Stores whose bytes all have the target's values leave each byte unchanged or on target. -/
+/-- Stores that all have the target's value for a byte leave it unchanged or on target. -/
 theorem Memory.put_agree (target : Memory) (size : Nat) (list : List (Nat × Word))
-    (agree : ∀ entry ∈ list, ∀ k < size, target (entry.1 + k) = wordByte entry.2 k)
-    (memory : Memory) (byte : Nat) :
+    (memory : Memory) (byte : Nat) (agree : ∀ entry ∈ list, ∀ k < size, entry.1 + k = byte →
+      target byte = wordByte entry.2 k) :
     (memory.put size list byte = memory byte ∨ memory.put size list byte = target byte) ∧
     (memory byte = target byte → memory.put size list byte = target byte) ∧
     ((∃ entry ∈ list, entry.1 ≤ byte ∧ byte < entry.1 + size) →
@@ -29,11 +29,10 @@ theorem Memory.put_agree (target : Memory) (size : Nat) (list : List (Nat × Wor
       simp only [first]
       split
       · rename_i inside
-        have := agree entry (by simp) (byte - entry.1) (by omega)
-        rwa [Nat.add_sub_cancel' inside.1, eq_comm] at this
+        exact (agree entry (by simp) (byte - entry.1) (by omega) (by omega)).symm
       · rfl
     obtain ⟨either, kept, covered⟩ :=
-      ih (fun e he => agree e (by simp [he])) first
+      ih first (fun e he => agree e (by simp [he]))
     have unfold_put : memory.put size (entry :: list) = first.put size list := rfl
     rw [unfold_put]
     rw [single] at either kept
@@ -47,33 +46,85 @@ theorem Memory.put_agree (target : Memory) (size : Nat) (list : List (Nat × Wor
       · exact absurd hb inside
       · exact covered ⟨e, he, hb⟩
 
+/-- Stores that write a cell completely or not at all leave it alone, or with one of their values.
+-/
+theorem Memory.put_cell (allowed : Word → Prop) (size address width : Nat) (list : List
+    (Nat × Word))
+    (memory : Memory) (cells : ∀ entry ∈ list, (entry.1 = address ∧ size = width ∧ allowed
+        entry.2) ∨
+      ∀ k < width, ¬(entry.1 ≤ address + k ∧ address + k < entry.1 + size)) :
+    ((∀ k < width, memory.put size list (address + k) = memory (address + k)) ∧
+        ∀ entry ∈ list, ∀ k < width, ¬(entry.1 ≤ address + k ∧ address + k < entry.1 + size)) ∨
+      ∃ value, allowed value ∧
+        ∀ k < width, memory.put size list (address + k) = wordByte value k := by
+  induction list generalizing memory with
+  | nil => exact .inl ⟨fun _ _ => rfl, by simp⟩
+  | cons entry list ih =>
+    have unfold_put : memory.put size (entry :: list) = Memory.put (fun byte =>
+      if entry.1 ≤ byte ∧ byte < entry.1 + size then wordByte entry.2 (byte - entry.1)
+      else memory byte) size list := rfl
+    rw [unfold_put]
+    rcases ih _ fun e he => cells e (by simp [he]) with ⟨same, free⟩ | written
+    · rcases cells entry (by simp) with ⟨here, rfl, value⟩ | apart
+      · refine .inr ⟨entry.2, value, fun k small => ?_⟩
+        rw [same k small, ite_eq_left (by omega)]
+        congr 1; omega
+      · refine .inl ⟨fun k small => ?_, fun e he => ?_⟩
+        · rw [same k small, ite_eq_right (apart k small)]
+        · rcases List.mem_cons.mp he with rfl | he
+          · exact apart
+          · exact free e he
+    · exact .inr written
+
 namespace Plan
 
-variable {Group : Type} {waves : Nat} {P : Plan Group waves}
+variable {Group : Type} {waves : Nat} {P : Plan Group waves} {C : Cells Group waves}
   {program : Program} {access : Access} {start : Machine Group waves} {path : Path Group waves}
 
-/-- The stores have landed, and no cache of the wave's workgroup has an older value. -/
-def Landed (plain : Nat → Prop) (now target : Memory) (old : Nat → BitVec 8 → Prop) (size : Nat)
-    (entries : List (Nat × Word)) : Prop :=
+/-- The shared cell of a byte holds a value of one of its writers. LDS has no shared cells. -/
+def _root_.AMDGPU.Cells.Rests (C : Cells Group waves) (memory : Memory) : Space → Nat → Prop
+  | .global => C.Settled memory
+  | .lds => fun _ => False
+
+/-- The stores have landed. No cache of the wave's workgroup has an older value, except of shared
+cells. -/
+def Landed (single settled : Nat → Prop) (now target : Memory) (old : Nat → BitVec 8 → Prop)
+    (size : Nat) (entries : List (Nat × Word)) : Prop :=
   ∀ entry ∈ entries, ∀ byte, entry.1 ≤ byte → byte < entry.1 + size →
-    plain byte ∧ now byte = target byte ∧ ∀ value, old byte value → value = target byte
+    (single byte ∧ now byte = target byte ∧ ∀ value, old byte value → value = target byte) ∨
+      settled byte
 
 /-- An outstanding operation stays inside the launch's memory and stores planned values to bytes its
-wave owns. -/
-structure Holds (P : Plan Group waves) (access : Access) (g : Group) (i : Fin waves)
-    (interval : Nat) (op : Pending) : Prop where
+wave owns, or a listed value to a shared cell. -/
+structure Holds (P : Plan Group waves) (C : Cells Group waves) (access : Access) (g : Group)
+    (i : Fin waves) (interval : Nat) (op : Pending) : Prop where
   allowed : op.Allowed access
-  stores : ∀ space, ∀ entry ∈ op.stores space, ∀ k < op.size,
+  stores : ∀ space, ∀ entry ∈ op.stores space, (∀ k < op.size,
     P.Owned g i interval space (entry.1 + k) ∧
-    P.target g interval space (entry.1 + k) = wordByte entry.2 k
+    P.target g interval space (entry.1 + k) = wordByte entry.2 k) ∨
+    (space = .global ∧ C.Takes (g, i) op.size entry) ∨
+    space = .lds ∧ P.Mixes C g i interval op.size entry
   updates : op.isAtomic = true → op.atomic ≠ none ∧ ∀ space, ∀ entry ∈ op.written space,
     space = .global ∧ P.globalSum entry.1 = op.atomic
 
+/-- Two operations do not both store to a mixed byte. -/
+def Once (C : Cells Group waves) (g : Group) (interval : Nat) (a b : Pending) : Prop :=
+  ∀ byte, C.mixed g interval byte → a.StoresAt .lds byte → ¬b.StoresAt .lds byte
+
+theorem Once.symm {g : Group} {interval : Nat} {a b : Pending} (once : Once C g interval a b) :
+    Once C g interval b a := fun byte mixed hb ha => once byte mixed ha hb
+
+instance {g : Group} {interval : Nat} : Std.Symm (Once C g interval) := ⟨fun _ _ => Once.symm⟩
+
 /-- Outstanding operations of a point write different registers and are valid. -/
-structure PointValid (P : Plan Group waves) (access : Access) (g : Group) (i : Fin waves)
-    (x : Point) : Prop where
+structure PointValid (P : Plan Group waves) (C : Cells Group waves) (access : Access) (g : Group)
+    (i : Fin waves) (x : Point) : Prop where
   disjoint : (x.vm ++ x.lgkm).Pairwise Pending.Disjoint
-  ops : ∀ op ∈ x.vm ++ x.lgkm, P.Holds access g i x.interval op
+  ops : ∀ op ∈ x.vm ++ x.lgkm, P.Holds C access g i x.interval op
+  once : (x.vm ++ x.lgkm).Pairwise (Once C g x.interval)
+  onceRecent : x.recent.Pairwise (Once C g x.interval)
+  /-- An outstanding LDS operation was issued since the last barrier. -/
+  recent : ∀ op ∈ x.vm ++ x.lgkm, op.space = .lds → op ∈ x.recent
 
 theorem disjoint_of_clear {instr : Instr} {r next queue op} {old : Pending}
     (effect : instr.effect r next = .memory queue op) (clear : old.hazard instr = false) :
@@ -83,18 +134,21 @@ theorem disjoint_of_clear {instr : Instr} {r next queue op} {old : Pending}
   exact ⟨fun i hi hj => h.1 i hi (h'.1 i hj), fun i hi hj => h.2 i hi (h'.2 i hj)⟩
 
 /-- Global operations stay valid in later barrier intervals. -/
-theorem Holds.across {g i interval op} (valid : P.Holds access g i interval op)
-    (global : op.space = .global) (later : Nat) : P.Holds access g i later op where
+theorem Holds.across {g i interval op} (valid : P.Holds C access g i interval op)
+    (global : op.space = .global) (later : Nat) : P.Holds C access g i later op where
   allowed := valid.allowed
   stores := by
-    rintro (_ | _) entry member k bound
-    · exact valid.stores .global entry member k bound
+    rintro (_ | _) entry member
+    · rcases valid.stores .global entry member with own | takes | ⟨lds, -⟩
+      · exact .inl own
+      · exact .inr (.inl takes)
+      · cases lds
     · rw [Pending.stores_eq_nil (by simp [global])] at member
       simp at member
   updates := valid.updates
 
 /-- A plan has no rule for atomics that run lane by lane. -/
-theorem Holds.together {g i interval op} (valid : P.Holds access g i interval op) :
+theorem Holds.together {g i interval op} (valid : P.Holds C access g i interval op) :
     op.Together := by
   rintro atomic rfl
   exact (valid.updates rfl).1 rfl
@@ -110,105 +164,157 @@ theorem barrier_no_hazard {instr : Instr} {r next} (effect : instr.effect r next
   all_goals simp only [reduceCtorEq] at effect
 
 /-- The cases of `Next` with one case for all memory operations. -/
-inductive Moves (P : Plan Group waves) (program : Program) (access : Access) (g : Group)
-    (i : Fin waves) (x : Point) : Point → Prop where
+inductive Moves (P : Plan Group waves) (C : Cells Group waves) (program : Program)
+    (access : Access) (g : Group) (i : Fin waves) (x : Point) : Point → Prop where
   | regs {instr size writes pc} (active : x.finished = false)
       (fetch : program x.pc = some (instr, size))
       (clear : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false)
       (effect : instr.effect x.regs (x.pc + size) = .regs writes pc) :
-      Moves P program access g i x { x with regs := x.regs.setAll writes, pc := pc }
+      Moves P C program access g i x { x with regs := x.regs.setAll writes, pc := pc }
   | memory {instr size queue op} (active : x.finished = false)
       (fetch : program x.pc = some (instr, size))
       (clear : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false)
       (effect : instr.effect x.regs (x.pc + size) = .memory queue op)
-      (holds : P.Holds access g i x.interval op)
-      (reads : ∀ entry ∈ op.reads, ∀ k < op.size, P.Readable g i x op entry.1 (entry.2 + k)) :
-      Moves P program access g i x (P.push g x queue op (x.pc + size))
+      (holds : P.Holds C access g i x.interval op)
+      (reads : ∀ entry ∈ op.reads, ∀ k < op.size, P.Readable g i x op entry.1 (entry.2 + k))
+      (once : ∀ old ∈ x.recent, Once C g x.interval op old) :
+      Moves P C program access g i x (P.push g x queue op (x.pc + size))
   | wait {instr size vm lgkm} (active : x.finished = false)
       (fetch : program x.pc = some (instr, size))
       (clear : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false)
       (effect : instr.effect x.regs (x.pc + size) = .wait vm lgkm) :
-      Moves P program access g i x { x with
+      Moves P C program access g i x { x with
         pc := x.pc + size, vm := kept vm x.vm, lgkm := keptLgkm lgkm x.lgkm }
   | barrier {instr size} (active : x.finished = false)
       (fetch : program x.pc = some (instr, size))
       (effect : instr.effect x.regs (x.pc + size) = .barrier) (settled : x.lgkm = [])
       (carried : ∀ op ∈ x.vm, op.space = .global) :
-      Moves P program access g i x { x with
+      Moves P C program access g i x { x with
         pc := x.pc + size, interval := x.interval + 1, recent := [] }
   | exit {instr size} (active : x.finished = false)
       (fetch : program x.pc = some (instr, size))
       (clear : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false)
       (effect : instr.effect x.regs (x.pc + size) = .exit) :
-      Moves P program access g i x { x with vm := [], lgkm := [], finished := true }
+      Moves P C program access g i x { x with vm := [], lgkm := [], finished := true }
 
-theorem Next.moves {g i x y} (next : P.Next program access g i x y) :
-    P.Moves program access g i x y := by
+theorem Next.moves {g i x y} (next : P.Next program access g i x y)
+    (once : ∀ op, y.recent = op :: x.recent → ∀ old ∈ x.recent, Once C g x.interval op old) :
+    P.Moves C program access g i x y := by
   cases next with
   | regs active fetch clear effect => exact .regs active fetch clear effect
   | wait active fetch clear effect => exact .wait active fetch clear effect
-  | barrier active fetch effect settled carried => exact .barrier active fetch effect settled carried
+  | barrier active fetch effect settled carried =>
+    exact .barrier active fetch effect settled carried
   | exit active fetch clear effect => exact .exit active fetch clear effect
   | @readback instr size queue op active fetch clear effect allowed load reads plain =>
     refine .memory active fetch clear effect ⟨allowed, fun space => ?_, fun atomic => ?_⟩ reads
+      (once op (by cases queue <;> rfl))
     · simp [← (Pending.plain_land plain).2 space, load space]
     · rw [plain] at atomic; cases atomic
-  | update active fetch clear effect allowed sums =>
+  | @update instr size queue kind writes active fetch clear effect allowed sums =>
     exact .memory active fetch clear effect
-      ⟨allowed, by simp [Pending.stores], fun _ => ⟨by simp [Pending.atomic], fun space entry member => by
+      ⟨allowed, by simp [Pending.stores], fun _ => ⟨by simp [Pending.atomic],
+          fun space entry member => by
         cases space with
         | global => exact ⟨rfl, sums entry member⟩
         | lds => simp [Pending.written] at member⟩⟩
-      (by simp [Pending.reads])
+      (by simp [Pending.reads]) (once _ (by cases queue <;> rfl))
   | vm active fetch clear effect valid | lgkm active fetch clear effect valid =>
-    have move := Moves.memory (P := P) (access := access) (g := g) (i := i) active fetch clear effect
-      ⟨valid.allowed, valid.stores, fun atomic => by
+    have move := Moves.memory (P := P) (C := C) (access := access) (g := g) (i := i) active fetch
+      clear effect ⟨valid.allowed, fun space entry member => .inl (valid.stores space entry member),
+      fun atomic => by
         rw [valid.plain] at atomic; cases atomic⟩
-      fun entry member k bound => .inl (valid.reads entry member k bound)
+      (fun entry member k bound => .inl (valid.reads entry member k bound)) (once _ rfl)
     rwa [push, Pending.regWrites_congr _ _ _ fun entry member k bound =>
       (valid.reads entry member k bound).2] at move
 
-theorem Moves.active {g i x y} (move : P.Moves program access g i x y) : x.finished = false := by
+theorem Moves.active {g i x y} (move : P.Moves C program access g i x y) : x.finished = false := by
   cases move <;> assumption
 
-theorem Next.active {g i x y} (next : P.Next program access g i x y) : x.finished = false :=
-  next.moves.active
+theorem Next.moves_none {g i x y} (next : P.Next program access g i x y) :
+    P.Moves .none program access g i x y :=
+  next.moves fun _ _ _ _ _ mixed => mixed.elim
 
-theorem Moves.interval_le {g i x y} (move : P.Moves program access g i x y) :
+theorem Next.active {g i x y} (next : P.Next program access g i x y) : x.finished = false :=
+  next.moves_none.active
+
+theorem NextWith.moves {g i x y} (next : P.NextWith C program access g i x y)
+    (once : ∀ op, y.recent = op :: x.recent → ∀ old ∈ x.recent, Once C g x.interval op old) :
+    P.Moves C program access g i x y := by
+  cases next with
+  | plan next => exact next.moves once
+  | @share instr size queue op active fetch clear effect allowed store stores plain =>
+    exact .memory active fetch clear effect
+      ⟨allowed, stores, fun atomic => by rw [plain] at atomic; cases atomic⟩ (by simp [store])
+      (once op (by cases queue <;> rfl))
+
+theorem Moves.interval_le {g i x y} (move : P.Moves C program access g i x y) :
     x.interval ≤ y.interval := by
   cases move with
   | memory => simp only [push]; split <;> exact Nat.le_refl _
   | _ => simp
 
-theorem PointValid.next {g i x y} (valid : PointValid P access g i x)
-    (move : P.Moves program access g i x y) : PointValid P access g i y := by
+theorem pairwise_push {R : Pending → Pending → Prop} (symm : ∀ a b, R a b → R b a)
+    {vm lgkm : List Pending} {op : Pending} (queue : Queue) (pair : (vm ++ lgkm).Pairwise R)
+    (apart : ∀ old ∈ vm ++ lgkm, R old op) (g : Group) {x : Point} (hv : x.vm = vm)
+    (hl : x.lgkm = lgkm) (next : Nat) :
+    ((P.push g x queue op next).vm ++ (P.push g x queue op next).lgkm).Pairwise R := by
+  subst hv hl
+  have split := List.pairwise_append.mp pair
+  cases queue with
+  | vm =>
+    simp only [push, List.append_assoc]
+    refine List.pairwise_append.mpr ⟨split.1, ?_, ?_⟩
+    · exact List.pairwise_append.mpr ⟨by simp, split.2.1, fun a ha b hb => by
+        rw [List.mem_singleton.mp ha]; exact symm _ _ (apart b (by simp [hb]))⟩
+    · intro a ha b hb
+      rcases List.mem_append.mp hb with hb | hb
+      · rw [List.mem_singleton.mp hb]; exact apart a (by simp [ha])
+      · exact split.2.2 a ha b hb
+  | lgkm =>
+    simp only [push, ← List.append_assoc]
+    exact List.pairwise_append.mpr ⟨pair, by simp, fun a ha b hb => by
+      rw [List.mem_singleton.mp hb]; exact apart a ha⟩
+
+theorem _root_.AMDGPU.Pending.StoresAt.space {op : Pending} {space : Space} {byte : Nat}
+    (stores : op.StoresAt space byte) : op.space = space := by
+  by_contra other
+  obtain ⟨entry, member, -⟩ := stores
+  rw [Pending.stores_eq_nil other] at member
+  simp at member
+
+theorem PointValid.next {g i x y} (valid : PointValid P C access g i x)
+    (move : P.Moves C program access g i x y) : PointValid P C access g i y := by
   cases move with
-  | regs => exact ⟨valid.disjoint, valid.ops⟩
-  | @memory instr size queue op active fetch clear effect holds reads =>
-    have apart := fun old h => disjoint_of_clear effect (clear old h)
-    have split := List.pairwise_append.mp valid.disjoint
-    have ops : ∀ old, old ∈ x.vm ++ x.lgkm ∨ old = op → P.Holds access g i x.interval old := by
-      rintro old (h | rfl)
+  | regs => exact { valid with }
+  | @memory instr size queue op active fetch clear effect holds reads once =>
+    have outstanding : ∀ old, old ∈ (P.push g x queue op (x.pc + size)).vm ++
+        (P.push g x queue op (x.pc + size)).lgkm → old ∈ x.vm ++ x.lgkm ∨ old = op := by
+      intro old h
+      cases queue <;> simp only [push, List.mem_append, List.mem_singleton] at h ⊢ <;> tauto
+    have interval : (P.push g x queue op (x.pc + size)).interval = x.interval := by
+      cases queue <;> rfl
+    have recent : (P.push g x queue op (x.pc + size)).recent = op :: x.recent := by
+      cases queue <;> rfl
+    refine { disjoint := ?_, ops := ?_, once := ?_, onceRecent := ?_, recent := ?_ }
+    · exact pairwise_push (fun _ _ h => h.symm) queue valid.disjoint
+        (fun old h => disjoint_of_clear effect (clear old h)) g rfl rfl _
+    · intro old h
+      rw [interval]
+      rcases outstanding old h with h | rfl
       · exact valid.ops old h
       · exact holds
-    cases queue with
-    | vm =>
-      refine ⟨?_, fun old h => ops old ?_⟩
-      · simp only [push, List.append_assoc]
-        refine List.pairwise_append.mpr ⟨split.1, ?_, ?_⟩
-        · exact List.pairwise_append.mpr ⟨by simp, split.2.1, fun a ha b hb => by
-            rw [List.mem_singleton.mp ha]; exact (apart b (by simp [hb])).symm⟩
-        · intro a ha b hb
-          rcases List.mem_append.mp hb with hb | hb
-          · rw [List.mem_singleton.mp hb]; exact apart a (by simp [ha])
-          · exact split.2.2 a ha b hb
-      · simp only [push, List.mem_append, List.mem_singleton] at h ⊢; tauto
-    | lgkm =>
-      refine ⟨?_, fun old h => ops old ?_⟩
-      · simp only [push, ← List.append_assoc]
-        exact List.pairwise_append.mpr ⟨valid.disjoint, by simp, fun a ha b hb => by
-          rw [List.mem_singleton.mp hb]; exact apart a ha⟩
-      · simp only [push, List.mem_append, List.mem_singleton] at h ⊢; tauto
+    · rw [interval]
+      refine pairwise_push (fun _ _ h => h.symm) queue valid.once (fun old h => ?_) g rfl rfl _
+      intro byte mixed stores
+      exact (once old (valid.recent old h stores.space)).symm byte mixed stores
+    · rw [interval, recent]
+      exact List.pairwise_cons.mpr ⟨once, valid.onceRecent⟩
+    · intro old h lds
+      rw [recent]
+      rcases outstanding old h with h | rfl
+      · exact List.mem_cons_of_mem _ (valid.recent old h lds)
+      · exact List.mem_cons_self
   | @wait instr size vm lgkm =>
     have sub : (kept vm x.vm).Sublist x.vm := by
       cases vm with
@@ -219,26 +325,36 @@ theorem PointValid.next {g i x y} (valid : PointValid P access g i x)
       | none => exact List.Sublist.refl _
       | some count => exact keptAtMost_sublist _ _
     exact ⟨valid.disjoint.sublist (sub.append sub'),
-      fun op h => valid.ops op ((sub.append sub').subset h)⟩
+      fun op h => valid.ops op ((sub.append sub').subset h), valid.once.sublist (sub.append sub'),
+      valid.onceRecent, fun op h => valid.recent op ((sub.append sub').subset h)⟩
   | barrier active fetch effect settled carried =>
-    refine ⟨valid.disjoint, fun op h => ?_⟩
-    have old := valid.ops op h
-    simp only [settled, List.append_nil] at h
-    exact old.across (carried op h) _
-  | exit => exact ⟨by simp, by simp⟩
+    have global : ∀ op ∈ x.vm ++ x.lgkm, op.space = .global := fun op h => by
+      rw [settled, List.append_nil] at h
+      exact carried op h
+    refine ⟨valid.disjoint, fun op h => (valid.ops op h).across (global op h) _, ?_, by simp,
+      fun op h lds => ?_⟩
+    · refine List.Pairwise.imp_of_mem (fun ha _ _ byte _ stores _ => ?_) valid.disjoint
+      have := stores.space
+      rw [global _ ha] at this
+      cases this
+    · rw [global op h] at lds
+      cases lds
+  | exit => exact ⟨by simp, by simp, by simp, valid.onceRecent, by simp⟩
 
-namespace Valid
+namespace ValidWith
 
-variable (V : P.Valid program access start path)
+variable (V : P.ValidWith C program access start path)
 include V
 
 theorem moves (g : Group) (i : Fin waves) (n : Nat) (less : n < path.length g i) :
-    P.Moves program access g i (path.point g i n) (path.point g i (n + 1)) := (V.next g i n less).moves
+    P.Moves C program access g i (path.point g i n) (path.point g i (n + 1)) :=
+        (V.next g i n less).moves fun op issued old member byte mixed stores =>
+          V.mixed_once g i n less op issued byte mixed stores old member
 
 theorem pointValid (g : Group) (i : Fin waves) (n : Nat) (le : n ≤ path.length g i) :
-    PointValid P access g i (path.point g i n) := by
+    PointValid P C access g i (path.point g i n) := by
   induction n with
-  | zero => rw [V.points_start]; exact ⟨by simp, by simp⟩
+  | zero => rw [V.points_start]; exact ⟨by simp, by simp, by simp, by simp, by simp⟩
   | succ n ih => exact (ih (by omega)).next (V.moves g i n le)
 
 theorem interval_mono (g : Group) (i : Fin waves) {a b : Nat} (le : a ≤ b)
@@ -288,33 +404,114 @@ theorem outstanding_issued (g : Group) (i : Fin waves) (n : Nat) (le : n ≤ pat
     | barrier => exact before op member
     | exit => simp at member
 
-/-- Loads and stores on the path stay away from accumulated words. -/
+/-- An operation recorded since the last barrier was issued at a point of the same interval. -/
+theorem recent_issued (g : Group) (i : Fin waves) (n : Nat) (le : n ≤ path.length g i) :
+    ∀ op ∈ (path.point g i n).recent, ∃ k < path.length g i,
+      (path.point g i (k + 1)).recent = op :: (path.point g i k).recent ∧
+        (path.point g i k).interval = (path.point g i n).interval := by
+  induction n with
+  | zero => rw [V.points_start]; simp
+  | succ n ih =>
+    have before := ih (by omega)
+    have move := V.moves g i n le
+    generalize hy : path.point g i (n + 1) = y at move
+    intro op member
+    cases move with
+    | @memory _ _ queue new =>
+      have recent : ∀ next, (P.push g (path.point g i n) queue new next).recent =
+          new :: (path.point g i n).recent := by intro; cases queue <;> rfl
+      have interval : ∀ next, (P.push g (path.point g i n) queue new next).interval =
+          (path.point g i n).interval := by intro; cases queue <;> rfl
+      rw [recent] at member
+      rw [interval]
+      rcases List.mem_cons.mp member with rfl | member
+      · exact ⟨n, le, by rw [hy, recent], rfl⟩
+      · exact before op member
+    | barrier => simp at member
+    | regs | wait | exit => exact before op member
+
+/-- Loads on the path stay away from accumulated words and shared cells. -/
 theorem plain {g : Group} {i : Fin waves} {n : Nat} (le : n ≤ path.length g i) {op : Pending}
     (issued : op ∈ (path.point g i n).issued) {space : Space} {byte : Nat}
-    (uses : op.ReadsAt space byte ∨ op.StoresAt space byte) : P.Plain space byte := by
+    (reads : op.ReadsAt space byte) : P.Single C space byte := by
   cases space with
   | lds => trivial
   | global =>
-    exact V.sums_apart g i op ((V.issued_suffix g i le (Nat.le_refl _)).subset issued) byte uses
+    exact V.reads_apart g i op ((V.issued_suffix g i le (Nat.le_refl _)).subset issued) byte reads
 
-end Valid
+/-- A byte that a wave stores to is its own, or belongs to a shared cell. -/
+theorem stored {g : Group} {i : Fin waves} {n : Nat} (le : n ≤ path.length g i) {op : Pending}
+    {interval : Nat} (issued : op ∈ (path.point g i n).issued)
+        (holds : P.Holds C access g i interval op)
+    {space : Space} {entry : Nat × Word} (member : entry ∈ op.stores space) {byte : Nat}
+    (low : entry.1 ≤ byte) (high : byte < entry.1 + op.size) :
+    (P.Single C space byte ∧ P.Owned g i interval space byte) ∨
+      space = .global ∧ C.Takes (g, i) op.size entry := by
+  rcases holds.stores space entry member with own | takes | ⟨rfl, mixes⟩
+  rotate_left
+  · exact .inr takes
+  · have owned := (mixes (byte - entry.1) (by omega)).1
+    rw [Nat.add_sub_cancel' low] at owned
+    exact .inl ⟨trivial, owned⟩
+  have owned := (own (byte - entry.1) (by omega)).1
+  left
+  rw [Nat.add_sub_cancel' low] at owned
+  refine ⟨?_, owned⟩
+  cases space with
+  | lds => trivial
+  | global =>
+    refine ⟨V.stores_apart g i op ((V.issued_suffix g i le (Nat.le_refl _)).subset issued) byte
+      ⟨entry, member, low, high⟩, ?_⟩
+    by_contra shared
+    exact Option.some_ne_none _ (owned.symm.trans (V.cells_apart byte shared).1)
+
+end ValidWith
+
+theorem Single.plain {space : Space} {byte : Nat} (single : P.Single C space byte) :
+    P.Plain space byte := by
+  cases space with
+  | lds => trivial
+  | global => exact single.1
+
+theorem _root_.AMDGPU.Cells.not_single {memory : Memory} {space : Space} {byte : Nat}
+    (shared : C.Rests memory space byte) : ¬P.Single C space byte := by
+  cases space with
+  | lds => exact shared.elim
+  | global =>
+    obtain ⟨_, _, _, _, cell, -⟩ := shared
+    exact fun single => Option.some_ne_none _ (cell.symm.trans single.2)
+
+theorem _root_.AMDGPU.Cells.Takes.not_single {wave : Group × Fin waves} {size : Nat}
+    {entry : Nat × Word} (takes : C.Takes wave size entry) {byte : Nat} (low : entry.1 ≤ byte)
+    (high : byte < entry.1 + size) : ¬P.Single C .global byte := by
+  have cell := takes.1 (byte - entry.1) (by omega)
+  rw [Nat.add_sub_cancel' low] at cell
+  exact fun single => Option.some_ne_none _ (cell.symm.trans single.2)
 
 /-- A byte of an outstanding load has its planned value, whatever the memory system chooses. Nobody
 stores to it, or the wave's own store has landed. -/
-def Fixed (P : Plan Group waves) (g : Group) (i : Fin waves) (interval : Nat)
-    (now : Space → Memory) (old : Space → Nat → BitVec 8 → Prop) (op : Pending) (space : Space)
+def Fixed (P : Plan Group waves) (C : Cells Group waves) (g : Group) (i : Fin waves)
+    (interval : Nat) (now : Space → Memory) (old : Space → Nat → BitVec 8 → Prop) (op : Pending)
+        (space : Space)
     (byte : Nat) : Prop :=
-  P.Plain space byte ∧ ((P.Free g interval space byte ∧
+  P.Single C space byte ∧ ((P.Free g interval space byte ∧
     P.target g interval space byte = P.view g interval space byte) ∨
   (op.cache = .vector ∧ P.Owned g i interval space byte ∧
     now space byte = P.target g interval space byte ∧
     ∀ value, old space byte value → value = P.target g interval space byte))
 
+/-- A store of the wave to an LDS byte has completed in this barrier interval. -/
+def Done (path : Path Group waves) (g : Group) (i : Fin waves) (interval n : Nat) (w : Wave)
+    (byte : Nat) : Prop :=
+  (path.point g i n).interval = interval ∧
+    ∃ store ∈ (path.point g i n).recent, store.StoresAt .lds byte ∧ store ∉ w.outstanding
+
 /-- How a machine's wave relates to point `n` of its path. `now` is the memory its workgroup shares
 and `old` holds what its vector cache may still return. The workgroup may be in a later barrier
 interval than a wave that has ended. -/
-structure WaveInv (P : Plan Group waves) (path : Path Group waves) (g : Group) (i : Fin waves)
-    (interval n : Nat) (now : Space → Memory) (old : Space → Nat → BitVec 8 → Prop) (w : Wave) :
+structure WaveInv (P : Plan Group waves) (C : Cells Group waves) (path : Path Group waves)
+    (g : Group) (i : Fin waves) (interval n : Nat) (now : Space → Memory)
+        (old : Space → Nat → BitVec 8 → Prop) (w : Wave) :
     Prop where
   bound : n ≤ path.length g i
   interval_le : (path.point g i n).interval ≤ interval
@@ -325,10 +522,13 @@ structure WaveInv (P : Plan Group waves) (path : Path Group waves) (g : Group) (
     (path.point g i n).regs
   landed : ∀ space, space = .global ∨ (path.point g i n).interval = interval →
     ∀ op ∈ (path.point g i n).stored space, op ∈ w.outstanding ∨
-      Landed (P.Plain space) (now space) (P.target g interval space) (old space) op.size
-        (op.stores space)
+      Landed (P.Single C space) (C.Rests (now space) space) (now space) (P.target g interval space)
+        (old space) op.size (op.stores space)
   reads : ∀ op ∈ w.outstanding, ∀ entry ∈ op.reads, ∀ k < op.size,
-    P.Fixed g i interval now old op entry.1 (entry.2 + k)
+    P.Fixed C g i interval now old op entry.1 (entry.2 + k)
+  /-- A load of a mixed byte that the wave stored itself comes after that store. -/
+  own : ∀ op ∈ w.outstanding, ∀ byte, op.ReadsAt .lds byte → C.mixed g interval byte →
+    P.Owned g i interval .lds byte → Done path g i interval n w byte
   status : match w.status with
     | .running => w.pc = (path.point g i n).pc ∧ (path.point g i n).finished = false
     | .barrier => n < path.length g i ∧ w.lgkm = [] ∧
@@ -349,14 +549,15 @@ def left (path : Path Group waves) (n : Group → Fin waves → Nat) (m : Machin
   unlanded word (path.point g i (path.length g i)).issued (path.point g i (n g i)).issued
     (m.wave g i).outstanding
 
-structure Inv [Fintype Group] (P : Plan Group waves) (path : Path Group waves)
+structure Inv [Fintype Group] (P : Plan Group waves) (C : Cells Group waves)
+    (path : Path Group waves)
     (interval : Group → Nat) (n : Group → Fin waves → Nat) (m : Machine Group waves) : Prop where
-  wave : ∀ g i, WaveInv P path g i (interval g) (n g i) (m.memory g) (m.old g) (m.wave g i)
-  global : ∀ byte, P.Plain .global byte →
+  wave : ∀ g i, WaveInv P C path g i (interval g) (n g i) (m.memory g) (m.old g) (m.wave g i)
+  global : ∀ byte, P.Single C .global byte →
     m.global byte = P.globalStart byte ∨ m.global byte = P.globalEnd byte
   lds : ∀ g byte, m.lds g byte = P.ldsAt g (interval g) byte ∨
     m.lds g byte = P.ldsAt g (interval g + 1) byte
-  stale : ∀ cache g byte value, P.Plain .global byte → m.stale cache g byte value →
+  stale : ∀ cache g byte value, P.Single C .global byte → m.stale cache g byte value →
     value = P.globalStart byte ∨ value = P.globalEnd byte
   /-- Adding what has not landed gives the planned word. -/
   sum : ∀ word kind, word % 4 = 0 → P.globalSum word = some kind →
@@ -364,7 +565,8 @@ structure Inv [Fintype Group] (P : Plan Group waves) (path : Path Group waves)
       P.globalEnd.read word
 
 theorem Inv.value [Fintype Group] {interval n} {m : Machine Group waves}
-    (inv : Inv P path interval n m) (g : Group) (space : Space) (byte : Nat) (plain : P.Plain space byte) :
+    (inv : Inv P C path interval n m) (g : Group) (space : Space) (byte : Nat)
+        (plain : P.Single C space byte) :
     m.memory g space byte = P.view g (interval g) space byte ∨
       m.memory g space byte = P.target g (interval g) space byte :=
   match space with
@@ -378,35 +580,40 @@ def weight (path : Path Group waves) (g : Group) (i : Fin waves) (n : Nat) (w : 
 /-- Instructions a wave at point `n` has issued. A wave at a barrier has issued it. -/
 def passed (n : Nat) (w : Wave) : Nat := n + if w.status = .barrier then 1 else 0
 
-/-- Bytes keep their planned value, and caches keep only values that were in memory. -/
-def Advances (P : Plan Group waves) (g : Group) (interval : Nat) (now now' : Space → Memory)
-    (old old' : Space → Nat → BitVec 8 → Prop) : Prop :=
-  ∀ space byte, P.Plain space byte →
+/-- Bytes keep their planned value, shared cells keep a value of some writer, and caches keep only
+values that were in memory. -/
+def Advances (P : Plan Group waves) (C : Cells Group waves) (g : Group) (interval : Nat)
+    (now now' : Space → Memory) (old old' : Space → Nat → BitVec 8 → Prop) : Prop :=
+  (∀ space byte, P.Single C space byte →
     (now space byte = P.target g interval space byte →
       now' space byte = P.target g interval space byte) ∧
-    ∀ value, old' space byte value → old space byte value ∨ value = now space byte
+    ∀ value, old' space byte value → old space byte value ∨ value = now space byte) ∧
+  ∀ space byte, C.Rests (now space) space byte → C.Rests (now' space) space byte
 
 theorem Landed.advance {g interval now now' old old' space size entries}
-    (landed : Landed (P.Plain space) (now space) (P.target g interval space) (old space) size entries)
-    (advances : P.Advances g interval now now' old old') :
-    Landed (P.Plain space) (now' space) (P.target g interval space) (old' space) size entries := by
+    (landed : Landed (P.Single C space) (C.Rests (now space) space) (now space)
+      (P.target g interval space) (old space) size entries)
+    (advances : P.Advances C g interval now now' old old') :
+    Landed (P.Single C space) (C.Rests (now' space) space) (now' space) (P.target g interval space)
+      (old' space) size entries := by
   intro entry member byte low high
-  obtain ⟨plain, current, cached⟩ := landed entry member byte low high
-  refine ⟨plain, (advances space byte plain).1 current, fun value h => ?_⟩
-  exact ((advances space byte plain).2 value h).elim (cached value) (·.trans current)
+  refine (landed entry member byte low high).imp ?_ (advances.2 space byte)
+  rintro ⟨plain, current, cached⟩
+  refine ⟨plain, (advances.1 space byte plain).1 current, fun value h => ?_⟩
+  exact ((advances.1 space byte plain).2 value h).elim (cached value) (·.trans current)
 
 theorem Fixed.advance {g i interval now now' old old' op space byte}
-    (fixed : P.Fixed g i interval now old op space byte)
-    (advances : P.Advances g interval now now' old old') :
-    P.Fixed g i interval now' old' op space byte :=
+    (fixed : P.Fixed C g i interval now old op space byte)
+    (advances : P.Advances C g interval now now' old old') :
+    P.Fixed C g i interval now' old' op space byte :=
   fixed.imp_right fun either => either.imp_right fun ⟨vector, owned, current, cached⟩ =>
-    ⟨vector, owned, (advances space byte fixed.1).1 current, fun value h =>
-      ((advances space byte fixed.1).2 value h).elim (cached value) (·.trans current)⟩
+    ⟨vector, owned, (advances.1 space byte fixed.1).1 current, fun value h =>
+      ((advances.1 space byte fixed.1).2 value h).elim (cached value) (·.trans current)⟩
 
 theorem WaveInv.advance {g i interval n now now' old old'} {w : Wave}
-    (inv : WaveInv P path g i interval n now old w)
-    (advances : P.Advances g interval now now' old old') :
-    WaveInv P path g i interval n now' old' w :=
+    (inv : WaveInv P C path g i interval n now old w)
+    (advances : P.Advances C g interval now now' old old') :
+    WaveInv P C path g i interval n now' old' w :=
   { inv with
     landed := fun space here op h => (inv.landed space here op h).imp_right (·.advance advances)
     reads := fun op h entry read k bound => (inv.reads op h entry read k bound).advance advances }
@@ -424,7 +631,7 @@ theorem flatMap_not_clash {ops : List Pending} {memory memory' : Space → Memor
 
 /-- The next instruction acts on the wave as on its point. -/
 theorem WaveInv.effect_eq {g i interval n now old} {w : Wave}
-    (inv : WaveInv P path g i interval n now old w) (running : w.status = .running)
+    (inv : WaveInv P C path g i interval n now old w) (running : w.status = .running)
     {instr : Instr} {size : Nat}
     (clear : ∀ op ∈ (path.point g i n).vm ++ (path.point g i n).lgkm, op.hazard instr = false) :
     instr.effect w.regs (w.pc + size) =
@@ -447,11 +654,11 @@ theorem WaveInv.effect_eq {g i interval n now old} {w : Wave}
 
 section Steps
 
-variable (V : P.Valid program access start path)
+variable (V : P.ValidWith C program access start path)
 include V
 
 theorem running_lt {g i interval n now old} {w : Wave}
-    (inv : WaveInv P path g i interval n now old w) (running : w.status = .running) :
+    (inv : WaveInv P C path g i interval n now old w) (running : w.status = .running) :
     n < path.length g i := by
   have status := inv.status
   rw [running] at status
@@ -464,27 +671,31 @@ theorem running_lt {g i interval n now old} {w : Wave}
 omit V in
 /-- What the point allows a load to read is fixed once the machine has caught up with the waits. -/
 theorem WaveInv.fixed {g i interval n now old} {w : Wave}
-    (inv : WaveInv P path g i interval n now old w)
+    (inv : WaveInv P C path g i interval n now old w)
     (here : (path.point g i n).interval = interval) {op : Pending} {space : Space} {byte : Nat}
-    (plain : P.Plain space byte) (readable : P.Readable g i (path.point g i n) op space byte) :
-    P.Fixed g i interval now old op space byte := by
+    (plain : P.Single C space byte) (readable : P.Readable g i (path.point g i n) op space byte) :
+    P.Fixed C g i interval now old op space byte := by
   refine ⟨plain, ?_⟩
   rcases readable with free | ⟨vector, owned, store, issued, waited, entry, stored, low, high⟩
   · rw [here] at free; exact .inl free
   · rw [here] at owned
     rcases inv.landed space (.inr here) store issued with out | landed
     · exact absurd ((subset_outstanding inv.vm inv.lgkm.sublist).subset out) waited
-    · exact .inr ⟨vector, owned, (landed entry stored byte low high).2⟩
+    · rcases landed entry stored byte low high with ⟨-, own⟩ | shared
+      · exact .inr ⟨vector, owned, own⟩
+      · exact absurd plain (C.not_single shared)
 
 /-- Issuing an instruction moves a wave to its next point, or to the barrier it waits at. -/
 theorem WaveInv.issue {g i interval n now old} {w w' : Wave}
-    (inv : WaveInv P path g i interval n now old w) (step : Machine.Issue program w w') :
-    ∃ n', WaveInv P path g i interval n' now old w' ∧
+    (inv : WaveInv P C path g i interval n now old w) (step : Machine.Issue program w w') :
+    ∃ n', WaveInv P C path g i interval n' now old w' ∧
       weight path g i n' w' < weight path g i n w ∧ passed n' w' = passed n w + 1 ∧
-      ∀ word, unlanded word (path.point g i (path.length g i)).issued (path.point g i n').issued
+      (∀ word, unlanded word (path.point g i (path.length g i)).issued (path.point g i n').issued
           w'.outstanding =
         unlanded word (path.point g i (path.length g i)).issued (path.point g i n).issued
-          w.outstanding := by
+          w.outstanding) ∧
+      ∀ byte, C.mixed g interval byte → Done path g i interval n w byte →
+        Done path g i interval n' w' byte := by
   have running : w.status = .running := step.running
   have lt := running_lt V inv running
   have move := V.moves g i n lt
@@ -510,10 +721,16 @@ theorem WaveInv.issue {g i interval n now old} {w w' : Wave}
     | regs _ f e =>
       obtain ⟨rfl, k⟩ := same f fetch clear
       cases e.symm.trans (k.trans effect)
+      have stay : ∀ {byte}, Done path g i interval n w byte → Done path g i interval (n + 1)
+          { w with regs := w.regs.setAll writes, pc := pc } byte := by
+        intro byte done; unfold Done; rw [hy]; exact done
       refine ⟨n + 1, ?_, by simp only [weight, Wave.outstanding, running]; omega,
-        by simp [passed, running], fun word => by rw [hy]; rfl⟩
+        by simp [passed, running], fun word => by rw [hy]; rfl, fun _ _ => stay⟩
       refine { bound := lt, interval_le := ?_, interval_eq := ?_, vm := ?_, lgkm := ?_, regs := ?_
-               landed := ?_, reads := inv.reads, status := ?_ } <;> simp only [hy, running]
+               landed := ?_, reads := inv.reads, status := ?_
+               own := fun op h byte read mixed owned => stay (inv.own op h byte read mixed owned)
+                   } <;>
+        simp only [hy, running]
       · exact inv.interval_le
       · exact fun _ => here
       · exact inv.vm
@@ -527,7 +744,7 @@ theorem WaveInv.issue {g i interval n now old} {w w' : Wave}
       · exact ⟨trivial, active⟩
     | memory _ f e | wait _ f e | barrier _ f e | exit _ f e =>
       cases e.symm.trans ((same f fetch clear).2.trans effect)
-  | @memory instr size queue op active fetch clear effect holds reads =>
+  | @memory instr size queue op active fetch clear effect holds reads once =>
     cases step with
     | memory _ f e =>
       obtain ⟨rfl, k⟩ := same f fetch clear
@@ -541,10 +758,10 @@ theorem WaveInv.issue {g i interval n now old} {w w' : Wave}
           op :: (path.point g i n).stored space := by
         intro next space; cases queue <;> cases space <;> rfl
       have fixed : ∀ entry ∈ op.reads, ∀ k < op.size,
-          P.Fixed g i interval now old op entry.1 (entry.2 + k) :=
+          P.Fixed C g i interval now old op entry.1 (entry.2 + k) :=
         fun entry read k bound => inv.fixed here (V.plain lt
           (by rw [hy]; cases queue <;> exact List.mem_cons_self)
-          (.inl ⟨entry, read, rfl, by omega, by omega⟩)) (reads entry read k bound)
+          ⟨entry, read, rfl, by omega, by omega⟩) (reads entry read k bound)
       have seen : ((w.enqueue queue op).regs.setAll ((w.enqueue queue op).outstanding.flatMap
           (·.regWrites (P.target g interval)))) =
           (path.point g i n).regs.setAll (op.regWrites (P.target g interval)) := by
@@ -555,7 +772,8 @@ theorem WaveInv.issue {g i interval n now old} {w w' : Wave}
             List.flatMap_nil, List.append_nil, Regs.setAll_append]
         | vm =>
           have apart : ∀ old ∈ w.lgkm, op.Disjoint old := fun old h =>
-            (disjoint_of_clear effect (clear old (List.mem_append_right _ (inv.lgkm.sublist.subset h)))).symm
+            (disjoint_of_clear effect (clear old (List.mem_append_right _
+                (inv.lgkm.sublist.subset h)))).symm
           simp only [Wave.enqueue, Wave.outstanding, List.flatMap_append, List.flatMap_cons,
             List.flatMap_nil, List.append_nil, Regs.setAll_append]
           exact Regs.setAll_comm _ _ _ (flatMap_not_clash apart)
@@ -564,9 +782,20 @@ theorem WaveInv.issue {g i interval n now old} {w w' : Wave}
         intro next; rw [← here]; cases queue <;> rfl
       have interval' : ∀ next, (P.push g (path.point g i n) queue op next).interval = interval := by
         intro next; rw [← here]; cases queue <;> rfl
+      have recent' : ∀ next, (P.push g (path.point g i n) queue op next).recent =
+          op :: (path.point g i n).recent := by intro next; cases queue <;> rfl
+      -- A mixed byte that has been stored is not stored again.
+      have stay : ∀ next byte, C.mixed g interval byte → Done path g i interval n w byte →
+          Done path g i interval (n + 1) { w.enqueue queue op with pc := next } byte := by
+        rintro next byte mixed ⟨-, store, member, stores, landed⟩
+        refine ⟨by rw [hy]; exact interval' _, store, ?_, stores, fun out => ?_⟩
+        · rw [hy, recent']; exact List.mem_cons_of_mem _ member
+        · rcases (outstanding store).mp out with out | rfl
+          · exact landed out
+          · exact once store member byte (here ▸ mixed) stores stores
       refine ⟨n + 1, ?_, by
         cases queue <;> simp [weight, Wave.enqueue, Wave.outstanding, running] <;> omega,
-        by cases queue <;> simp [passed, Wave.enqueue, running], fun word => ?_⟩
+        by cases queue <;> simp [passed, Wave.enqueue, running], fun word => ?_, stay _⟩
       rotate_left
       · have suffix := V.issued_suffix g i lt (Nat.le_refl _)
         rw [hy] at suffix ⊢
@@ -580,7 +809,8 @@ theorem WaveInv.issue {g i interval n now old} {w w' : Wave}
         | lgkm => simp only [Wave.enqueue, Wave.outstanding, ← List.append_assoc]
                   exact List.perm_append_singleton _ _
       refine { bound := lt, interval_le := ?_, interval_eq := ?_, vm := ?_, lgkm := ?_, regs := ?_
-               landed := ?_, reads := ?_, status := ?_ } <;> simp only [hy]
+               landed := ?_, reads := ?_, own := ?_, status := ?_ } <;>
+        try simp only [hy]
       · exact (interval' _).le
       · exact fun _ => interval' _
       · cases queue with
@@ -601,6 +831,17 @@ theorem WaveInv.issue {g i interval n now old} {w w' : Wave}
         rcases (outstanding old).mp h with h | rfl
         · exact inv.reads old h
         · exact fixed
+      · intro old h byte read mixed owned
+        rcases (outstanding old).mp h with h | rfl
+        · exact stay _ byte mixed (inv.own old h byte read mixed owned)
+        · obtain ⟨entry, member, lds, low, high⟩ := read
+          have readable := reads entry member (byte - entry.2) (by omega)
+          rw [Nat.add_sub_cancel' low, lds] at readable
+          rcases readable with ⟨free, -⟩ | ⟨-, -, store, issued', waited, stores⟩
+          · rw [here] at free
+            exact absurd (owned.symm.trans free) (by simp [Owned, Free])
+          · refine stay _ byte mixed ⟨here, store, issued', stores,
+                fun out => waited (sub.subset out)⟩
       · cases queue <;> simp only [Wave.enqueue, running, push] <;> exact ⟨by rw [pc_eq], active⟩
     | regs _ f e | wait _ f e | barrier _ f e | exit _ f e =>
       cases e.symm.trans ((same f fetch clear).2.trans effect)
@@ -609,10 +850,16 @@ theorem WaveInv.issue {g i interval n now old} {w w' : Wave}
     | wait _ f e waited =>
       obtain ⟨rfl, k⟩ := same f fetch clear
       cases e.symm.trans (k.trans effect)
+      have stay : ∀ {next byte}, Done path g i interval n w byte →
+          Done path g i interval (n + 1) { w with pc := next } byte := by
+        intro next byte done; unfold Done; rw [hy]; exact done
       refine ⟨n + 1, ?_, by simp only [weight, Wave.outstanding, running]; omega,
-        by simp [passed, running], fun word => by rw [hy]; rfl⟩
+        by simp [passed, running], fun word => by rw [hy]; rfl, fun _ _ => stay⟩
       refine { bound := lt, interval_le := ?_, interval_eq := ?_, vm := ?_, lgkm := ?_, regs := ?_
-               landed := ?_, reads := inv.reads, status := ?_ } <;> simp only [hy, running]
+               landed := ?_, reads := inv.reads, status := ?_
+               own := fun op h byte read mixed owned => stay (inv.own op h byte read mixed owned)
+                   } <;>
+        simp only [hy, running]
       · exact inv.interval_le
       · exact fun _ => here
       · cases vm with
@@ -643,7 +890,7 @@ theorem WaveInv.issue {g i interval n now old} {w w' : Wave}
       refine ⟨n, { inv with
           interval_eq := fun _ => here, status := ⟨lt, none_left, carried, ?_⟩ }, by
         simp only [weight, Wave.outstanding, running]; simp, by simp [passed, running],
-        fun _ => rfl⟩
+        fun _ => rfl, fun _ _ => id⟩
       rw [hy, ← here, pc_eq]
       simp only [settled, active]
     | regs _ f e | memory _ f e | wait _ f e | exit _ f e =>
@@ -653,15 +900,21 @@ theorem WaveInv.issue {g i interval n now old} {w w' : Wave}
     | exit _ f e idle =>
       have last : n + 1 = path.length g i := by
         rcases Nat.lt_or_ge (n + 1) (path.length g i) with h | h
-        · have := (V.next g i (n + 1) h).active
+        · have := (V.moves g i (n + 1) h).active
           rw [hy] at this
           simp at this
         · omega
       have empty := List.append_eq_nil_iff.mp idle
+      have stay : ∀ {byte}, Done path g i interval n w byte → Done path g i interval (n + 1)
+          { w with status := .done } byte := by
+        intro byte done; unfold Done; rw [hy]; exact done
       refine ⟨n + 1, ?_, by simp only [weight, Wave.outstanding, running]; simp; omega,
-        by simp [passed, running], fun word => by rw [hy]; rfl⟩
+        by simp [passed, running], fun word => by rw [hy]; rfl, fun _ _ => stay⟩
       refine { bound := lt, interval_le := ?_, interval_eq := ?_, vm := ?_, lgkm := ?_, regs := ?_
-               landed := ?_, reads := inv.reads, status := ?_ } <;> simp only [hy]
+               landed := ?_, reads := inv.reads, status := ?_
+               own := fun op h byte read mixed owned => stay (inv.own op h byte read mixed owned)
+                   } <;>
+        simp only [hy]
       · exact inv.interval_le
       · exact fun _ => here
       · rw [empty.1]
@@ -674,7 +927,7 @@ theorem WaveInv.issue {g i interval n now old} {w w' : Wave}
 
 omit V in
 /-- An atomic operation writes accumulated words only. -/
-theorem Holds.not_plain {g i interval op} (holds : P.Holds access g i interval op)
+theorem Holds.not_plain {g i interval op} (holds : P.Holds C access g i interval op)
     (atomic : op.isAtomic = true) {space : Space} {byte : Nat} (writes : op.WritesAt space byte) :
     ¬P.Plain space byte := by
   obtain ⟨entry, member, low, high⟩ := writes
@@ -688,7 +941,7 @@ theorem Holds.not_plain {g i interval op} (holds : P.Holds access g i interval o
 
 omit V in
 /-- What a valid operation does to an accumulated word it does not store to. -/
-theorem Holds.land_read {g i interval op} (holds : P.Holds access g i interval op) {word : Nat}
+theorem Holds.land_read {g i interval op} (holds : P.Holds C access g i interval op) {word : Nat}
     {kind : Rmw} (aligned : word % 4 = 0) (sum : P.globalSum word = some kind)
     (apart : ∀ k < 4, ¬op.StoresAt .global (word + k)) {order : List (Nat × Word)}
     (perm : order.Perm (op.written .global)) (memory : Memory) :
@@ -733,10 +986,35 @@ theorem Holds.land_read {g i interval op} (holds : P.Holds access g i interval o
     | _ => cases atomic
 
 omit V in
+/-- An LDS store leaves the planned value of a byte that is not mixed. -/
+theorem Holds.leaves {g i interval op} (holds : P.Holds C access g i interval op)
+    {order : List (Nat × Word)} (perm : order.Perm (op.written .lds)) (memory : Memory)
+    {byte : Nat} (single : ¬C.mixed g interval byte) (stores : op.StoresAt .lds byte) :
+    op.land memory order byte = P.target g interval .lds byte := by
+  have plain : op.isAtomic = false := by
+    obtain ⟨entry, stored, -⟩ := stores
+    cases op with
+    | rmw | lanewise => simp [Pending.stores] at stored
+    | _ => rfl
+  obtain ⟨land, written⟩ := Pending.plain_land plain
+  rw [written] at perm
+  rw [land]
+  refine (Memory.put_agree (P.target g interval .lds) op.size order memory byte
+    fun entry inside k small here => ?_).2.2 ?_
+  · rcases holds.stores .lds entry (perm.subset inside) with own | ⟨global, -⟩ | ⟨-, mixes⟩
+    · rw [← here]; exact (own k small).2
+    · cases global
+    · exact absurd (here ▸ (mixes k small).2) single
+  · obtain ⟨entry, inside, covers⟩ := stores
+    exact ⟨entry, perm.symm.subset inside, covers⟩
+
+omit V in
 /-- Stores of a valid operation keep every byte that has its planned value there. -/
-theorem Holds.agree {g i interval op} (holds : P.Holds access g i interval op) {space : Space}
+theorem Holds.agree {g i interval op} (holds : P.Holds C access g i interval op) {space : Space}
     {order : List (Nat × Word)} (perm : order.Perm (op.written space)) (memory : Memory)
-    {byte : Nat} (plain : P.Plain space byte) :
+    {byte : Nat} (plain : P.Single C space byte)
+    (settles : space = .lds → op.StoresAt .lds byte →
+      op.land memory order byte = P.target g interval .lds byte) :
     (op.land memory order byte = memory byte ∨
       op.land memory order byte = P.target g interval space byte) ∧
     (memory byte = P.target g interval space byte →
@@ -748,7 +1026,7 @@ theorem Holds.agree {g i interval op} (holds : P.Holds access g i interval op) {
       cases op with
       | rmw target kind writes =>
         refine Memory.updates_apart kind order byte memory fun entry member inside => ?_
-        exact holds.not_plain atomic ⟨entry, perm.subset member, inside⟩ plain
+        exact holds.not_plain atomic ⟨entry, perm.subset member, inside⟩ plain.plain
       | lanewise => exact absurd rfl (holds.together _)
       | _ => cases atomic
     rw [same]
@@ -758,17 +1036,98 @@ theorem Holds.agree {g i interval op} (holds : P.Holds access g i interval op) {
     | _ => cases atomic
   obtain ⟨land, written⟩ := Pending.plain_land atomic
   rw [written] at perm
+  cases space with
+  | lds =>
+    by_cases stores : op.StoresAt .lds byte
+    · have landed := settles rfl stores
+      exact ⟨.inr landed, fun _ => landed, fun _ => landed⟩
+    · have same : op.land memory order byte = memory byte := by
+        rw [land]
+        exact Memory.put_apart _ _ _ _ fun entry member inside =>
+          stores ⟨entry, perm.subset member, inside⟩
+      rw [same]
+      exact ⟨.inl rfl, id, fun h => absurd h stores⟩
+  | global =>
   rw [land]
-  obtain ⟨either, stays, lands⟩ := Memory.put_agree (P.target g interval space) op.size order
-    (fun entry member k bound => (holds.stores space entry (perm.subset member) k bound).2) memory
-    byte
+  obtain ⟨either, stays, lands⟩ := Memory.put_agree (P.target g interval .global) op.size order
+    memory byte fun entry member k bound here => by
+      rcases holds.stores .global entry (perm.subset member) with own | ⟨-, takes⟩ | ⟨lds, -⟩
+      rotate_right
+      · cases lds
+      · rw [← here]; exact (own k bound).2
+      · exact absurd plain (takes.not_single (by omega) (by omega))
   exact ⟨either, stays, fun ⟨entry, member, inside⟩ =>
     lands ⟨entry, perm.symm.subset member, inside⟩⟩
 
+/-- What a valid operation does to the shared cell of a byte. A cell that holds a value of a writer
+keeps one, and a store to the cell leaves one. -/
+theorem ValidWith.land_rests {g i n interval op} (le : n ≤ path.length g i)
+    (issued : op ∈ (path.point g i n).issued) (holds : P.Holds C access g i interval op)
+    {order : List (Nat × Word)} (perm : order.Perm (op.written .global)) (memory : Memory)
+    (byte : Nat) :
+    (C.Rests memory .global byte → C.Rests (op.land memory order) .global byte) ∧
+    ((∃ entry ∈ op.stores .global, entry.1 ≤ byte ∧ byte < entry.1 + op.size ∧
+      C.Takes (g, i) op.size entry) → C.Rests (op.land memory order) .global byte) := by
+  cases atomic : op.isAtomic with
+  | true =>
+    refine ⟨?_, fun ⟨entry, member, _⟩ => ?_⟩
+    · rintro ⟨address, size, wave, value, cell, writes, holds'⟩
+      refine ⟨address, size, wave, value, cell, writes, fun k small => ⟨(holds' k small).1, ?_⟩⟩
+      rw [← (holds' k small).2]
+      have plain := (V.cells_apart (address + k) (by rw [(holds' k small).1]; simp)).2
+      cases op with
+      | rmw target kind writes =>
+        exact Memory.updates_apart kind order _ memory fun entry member inside =>
+          holds.not_plain atomic ⟨entry, perm.subset member, inside⟩ plain
+      | lanewise => exact absurd rfl (holds.together _)
+      | _ => cases atomic
+    · cases op with
+      | rmw | lanewise => simp [Pending.stores] at member
+      | _ => cases atomic
+  | false =>
+    obtain ⟨land, written⟩ := Pending.plain_land atomic
+    rw [written] at perm
+    rw [land]
+    -- An entry writes the whole cell or stays away from it.
+    have whole : ∀ address size, (∀ k < size, C.cell (address + k) = some (address, size)) →
+        ∀ entry ∈ order, (entry.1 = address ∧ op.size = size ∧
+          ∃ wave, C.writers address wave entry.2) ∨
+          ∀ k < size, ¬(entry.1 ≤ address + k ∧ address + k < entry.1 + op.size) := by
+      intro address size cells entry member
+      by_cases touches : ∃ k < size, entry.1 ≤ address + k ∧ address + k < entry.1 + op.size
+      · obtain ⟨k, small, low, high⟩ := touches
+        rcases V.stored le issued holds (perm.subset member) low high with ⟨single, -⟩ | ⟨-, takes⟩
+        · exact absurd (single.2.symm.trans (cells k small)) (by simp)
+        · have same := takes.1 (address + k - entry.1) (by omega)
+          rw [Nat.add_sub_cancel' low, cells k small] at same
+          simp only [Option.some.injEq, Prod.mk.injEq] at same
+          exact .inl ⟨same.1.symm, same.2.symm, _, same.1 ▸ takes.2⟩
+      · exact .inr fun k small inside => touches ⟨k, small, inside⟩
+    refine ⟨?_, ?_⟩
+    · rintro ⟨address, size, wave, value, cell, writes, holds'⟩
+      rcases Memory.put_cell (fun value => ∃ wave, C.writers address wave value) op.size address
+          size
+          order memory (whole address size fun k small => (holds' k small).1) with
+        ⟨same, -⟩ | ⟨value', ⟨wave', writes'⟩, same⟩
+      · exact ⟨address, size, wave, value, cell, writes, fun k small =>
+          ⟨(holds' k small).1, (same k small).trans (holds' k small).2⟩⟩
+      · exact ⟨address, size, wave', value', cell, writes', fun k small =>
+          ⟨(holds' k small).1, same k small⟩⟩
+    · rintro ⟨entry, member, low, high, takes⟩
+      have cell := takes.1 (byte - entry.1) (by omega)
+      rw [Nat.add_sub_cancel' low] at cell
+      rcases Memory.put_cell (fun value => ∃ wave, C.writers entry.1 wave value) op.size entry.1
+          op.size order memory (whole entry.1 op.size takes.1) with
+        ⟨-, free⟩ | ⟨value', ⟨wave', writes'⟩, same⟩
+      · exact absurd ⟨by omega, by omega⟩ (free entry (perm.symm.subset member) (byte - entry.1)
+          (by omega))
+      · exact ⟨entry.1, op.size, wave', value', cell, writes', fun k small =>
+          ⟨takes.1 k small, same k small⟩⟩
+
 /-- An outstanding operation of a wave is valid in the workgroup's interval. -/
 theorem WaveInv.holds {g i interval n now old} {w : Wave}
-    (inv : WaveInv P path g i interval n now old w) {op : Pending} (member : op ∈ w.outstanding) :
-    P.Holds access g i interval op := by
+    (inv : WaveInv P C path g i interval n now old w) {op : Pending} (member : op ∈ w.outstanding) :
+    P.Holds C access g i interval op := by
   have alive : w.status ≠ .done := fun done => by
     have status := inv.status
     rw [done] at status
@@ -780,17 +1139,17 @@ theorem WaveInv.holds {g i interval n now old} {w : Wave}
 
 /-- Completing an outstanding operation keeps a wave at its point. -/
 theorem WaveInv.complete {g i interval n now now' old old'} {w : Wave}
-    {views : Nat → Fin 64 → Memory} (inv : WaveInv P path g i interval n now old w)
+    {views : Nat → Fin 64 → Memory} (inv : WaveInv P C path g i interval n now old w)
     {op : Pending} {rest : Wave} {before after : List Pending}
     (ops : w.outstanding = before ++ op :: after) (rest_ops : rest.outstanding = before ++ after)
     (vm : rest.vm <:+ w.vm) (lgkm : ∀ issued, Remains w.lgkm issued → Remains rest.lgkm issued)
     (together : op.Together) (loads : ∀ entry ∈ op.reads, ∀ k < op.size, ∀ word lane,
       views word lane (entry.2 + k) = P.target g interval entry.1 (entry.2 + k))
-    (advances : P.Advances g interval now now' old old')
-    (lands : ∀ space byte, P.Plain space byte → op.StoresAt space byte →
-      now' space byte = P.target g interval space byte ∧ ∀ value, ¬old' space byte value)
+    (advances : P.Advances C g interval now now' old old')
+    (lands : ∀ space, Landed (P.Single C space) (C.Rests (now' space) space) (now' space)
+      (P.target g interval space) (old' space) op.size (op.stores space))
     (regs : rest.regs = w.regs) (pc : rest.pc = w.pc) (status : rest.status = w.status) :
-    WaveInv P path g i interval n now' old'
+    WaveInv P C path g i interval n now' old'
         { rest with regs := rest.regs.setAll (op.loaded views) } ∧
       weight path g i n { rest with regs := rest.regs.setAll (op.loaded views) } <
         weight path g i n w := by
@@ -814,7 +1173,7 @@ theorem WaveInv.complete {g i interval n now now' old old'} {w : Wave}
   constructor
   · refine { bound := inv.bound, interval_le := inv.interval_le, interval_eq := ?_
              vm := vm.trans inv.vm, lgkm := lgkm _ inv.lgkm, regs := ?_, landed := ?_
-             reads := ?_, status := ?_ }
+             reads := ?_, own := ?_, status := ?_ }
     · simp only [status]; exact inv.interval_eq
     · rw [← inv.regs, regs, Pending.loaded_congr op _ _ together loads]
       have : Wave.outstanding { rest with
@@ -825,17 +1184,15 @@ theorem WaveInv.complete {g i interval n now now' old old'} {w : Wave}
     · intro space here o issued
       rcases inv.landed space here o issued with h | h
       · rcases split o h with rfl | h
-        · refine .inr fun entry stored byte low high => ?_
-          have plain : P.Plain space byte := by
-            cases space with
-            | lds => trivial
-            | global => exact V.plain inv.bound issued (.inr ⟨entry, stored, low, high⟩)
-          obtain ⟨current, none_old⟩ := lands space byte plain ⟨entry, stored, low, high⟩
-          exact ⟨plain, current, fun value h => absurd h (none_old value)⟩
+        · exact .inr (lands space)
         · exact .inl h
       · exact .inr (h.advance advances)
     · exact fun o h entry read k bound =>
         (inv.reads o (fewer o h) entry read k bound).advance advances
+    · intro o h byte read mixed owned
+      obtain ⟨here, store, recent, stores, landed⟩ :=
+        inv.own o (fewer o h) byte read mixed owned
+      exact ⟨here, store, recent, stores, fun out => landed (fewer store out)⟩
     · have before := inv.status
       simp only [status, pc]
       cases hs : w.status with
@@ -854,7 +1211,7 @@ theorem WaveInv.complete {g i interval n now now' old old'} {w : Wave}
     rw [fewer, status]
     exact Nat.add_lt_add_right (Nat.add_lt_add_left (Nat.lt_succ_self _) _) _
 
-theorem Inv.initial [Fintype Group] : Inv P path (fun _ => 0) (fun _ _ => 0) start := by
+theorem Inv.initial [Fintype Group] : Inv P C path (fun _ => 0) (fun _ _ => 0) start := by
   refine ⟨fun g i => ?_, fun byte _ => .inl (congrFun V.global_start byte).symm,
     fun g byte => .inl (congrFun (V.lds_start g) byte).symm, fun cache g byte value _ h =>
       absurd h (V.stale_start cache g byte value), fun word kind aligned sum => ?_⟩
@@ -869,7 +1226,8 @@ theorem Inv.initial [Fintype Group] : Inv P path (fun _ => 0) (fun _ _ => 0) sta
     rw [V.waves_start]
     refine { bound := Nat.zero_le _, interval_le := interval.le, interval_eq := fun _ => interval
              vm := List.nil_suffix, lgkm := .none _, regs := rfl, landed := ?_
-             reads := fun _ h => (by simp [Point.launch, Wave.outstanding] at h), status := ?_ }
+             reads := fun _ h => (by simp [Point.launch, Wave.outstanding] at h)
+             own := fun _ h => (by simp [Point.launch, Wave.outstanding] at h), status := ?_ }
     · rw [V.points_start]
       intro space _ op h
       cases space <;> simp [Point.stored] at h
@@ -878,14 +1236,14 @@ theorem Inv.initial [Fintype Group] : Inv P path (fun _ => 0) (fun _ _ => 0) sta
       | true =>
         have : path.length g i = 0 := by
           by_contra some
-          have := (V.next g i 0 (by omega)).active
+          have := (V.moves g i 0 (by omega)).active
           rw [ended] at this
           cases this
         simp [Point.launch, ended, this, Wave.outstanding]
 
 /-- A waiting wave still has a barrier to pass. -/
 theorem Inv.barrier_interval [Fintype Group] {interval n} {m : Machine Group waves}
-    (inv : Inv P path interval n m) {g i} (waiting : (m.wave g i).status = .barrier) :
+    (inv : Inv P C path interval n m) {g i} (waiting : (m.wave g i).status = .barrier) :
     interval g < path.barriers g := by
   have status := (inv.wave g i).status
   rw [waiting] at status
@@ -898,22 +1256,49 @@ theorem Inv.barrier_interval [Fintype Group] {interval n} {m : Machine Group wav
 variable [DecidableEq Group]
 
 omit V in
+/-- The operation that an agent completes, and what it leaves in LDS. -/
+theorem _root_.AMDGPU.Machine.Agent.Acts.completes {m m' : Machine Group waves}
+    {agent : Machine.Agent Group waves} (acts : agent.Acts program m m') {g : Group}
+    {i : Fin waves} {op : Pending} (completes : agent.Completes m g i (· = op)) :
+    op ∈ (m.wave g i).outstanding ∧ ∃ order, order.Perm (op.written .lds) ∧
+      m'.lds g = op.land (m.lds g) order := by
+  cases agent with
+  | issue | barrier => exact completes.elim
+  | vm h j =>
+    obtain ⟨same, found, first, rfl⟩ := completes
+    cases same
+    obtain ⟨op, rest, result, head, allowed, rfl⟩ := acts
+    rw [head] at first
+    cases first
+    exact ⟨by simp [Wave.outstanding, head], _, allowed.order .lds, Function.update_self ..⟩
+  | lgkm h j position =>
+    obtain ⟨same, found, first, rfl⟩ := completes
+    cases same
+    obtain ⟨before, op, after, result, rfl, split, -, allowed, rfl⟩ := acts
+    rw [split] at first
+    simp only [List.getElem?_append_right (Nat.le_refl _), Nat.sub_self,
+      List.getElem?_cons_zero, Option.some.injEq] at first
+    cases first
+    exact ⟨by simp [Wave.outstanding, split], _, allowed.order .lds, Function.update_self ..⟩
+
+omit V in
 /-- Replacing one wave, whose memory and caches may have advanced. -/
 theorem Inv.replace [Fintype Group] {interval n} {m m' : Machine Group waves}
-    (inv : Inv P path interval n m)
+    (inv : Inv P C path interval n m)
     (g : Group) (i : Fin waves) {w : Wave} {n' : Nat}
     (wave : m'.wave = Function.update m.wave g (Function.update (m.wave g) i w))
-    (new : WaveInv P path g i (interval g) n' (m'.memory g) (m'.old g) w)
-    (advances : ∀ h, P.Advances h (interval h) (m.memory h) (m'.memory h) (m.old h) (m'.old h))
-    (value : ∀ h space byte, P.Plain space byte → m'.memory h space byte = m.memory h space byte ∨
+    (new : WaveInv P C path g i (interval g) n' (m'.memory g) (m'.old g) w)
+    (advances : ∀ h, P.Advances C h (interval h) (m.memory h) (m'.memory h) (m.old h) (m'.old h))
+    (value : ∀ h space byte, P.Single C space byte → m'.memory h space byte = m.memory h space
+        byte ∨
       m'.memory h space byte = P.target h (interval h) space byte)
     (stale : ∀ cache h byte value, m'.stale cache h byte value →
       m.stale cache h byte value ∨ value = m.global byte)
     (sum : ∀ word kind, word % 4 = 0 → P.globalSum word = some kind →
       (∑ h, ∑ j, left path (Function.update n g (Function.update (n g) i n')) m' word h j).foldl
         kind.eval (m'.global.read word) = P.globalEnd.read word) :
-    Inv P path interval (Function.update n g (Function.update (n g) i n')) m' := by
-  have values : ∀ h space byte, P.Plain space byte →
+    Inv P C path interval (Function.update n g (Function.update (n g) i n')) m' := by
+  have values : ∀ h space byte, P.Single C space byte →
       m'.memory h space byte = P.view h (interval h) space byte ∨
       m'.memory h space byte = P.target h (interval h) space byte := fun h space byte plain =>
     (value h space byte plain).elim (fun same => same ▸ inv.value h space byte plain) .inr
@@ -959,7 +1344,7 @@ theorem total_setWave_lt [Fintype Group] {n} {m m' : Machine Group waves} (g : G
 omit [DecidableEq Group] in
 /-- Every value a load may return on the bytes it reads is the planned one. -/
 theorem Inv.loads [Fintype Group] {interval n} {m : Machine Group waves}
-    (inv : Inv P path interval n m)
+    (inv : Inv P C path interval n m)
     {g : Group} {i : Fin waves} {op : Pending} (member : op ∈ (m.wave g i).outstanding)
     {result : Completion} (allowed : m.Allows g op result) :
     ∀ entry ∈ op.reads, ∀ k < op.size, ∀ word lane, result.views word lane (entry.2 + k) =
@@ -971,16 +1356,46 @@ theorem Inv.loads [Fintype Group] {interval n} {m : Machine Group waves}
   have early : ∀ {h j issued value}, (op.space = .lds → h = g) →
       issued ∈ (m.wave h j).outstanding → issued.Early op.space (address + k) value →
       value = P.target g (interval g) op.space (address + k) := by
-    rintro h j issued value shared out (⟨entry, stored, offset, small, place, rfl⟩ | ⟨atomic, writes⟩)
+    rintro h j issued value shared out (⟨entry, stored, offset, small, place, rfl⟩
+        | ⟨atomic, writes⟩)
     rotate_left
-    · exact absurd plain (((inv.wave h j).holds V out).not_plain atomic writes)
-    have holds := ((inv.wave h j).holds V out).stores _ entry stored offset small
-    rw [place, ← holds.2]
+    · exact absurd plain.plain (((inv.wave h j).holds V out).not_plain atomic writes)
+    have holds : P.target h (interval h) op.space (entry.1 + offset) =
+        wordByte entry.2 offset := by
+      rcases ((inv.wave h j).holds V out).stores _ entry stored with own | ⟨global, takes⟩ |
+        ⟨lds, mixes⟩
+      · exact (own offset small).2
+      · rw [global, place] at plain
+        exact absurd plain (takes.not_single (by omega) (by omega))
+      · exfalso
+        obtain rfl := shared lds
+        obtain ⟨owner, mixed⟩ := mixes offset small
+        rw [place, lds] at fixed
+        have here : issued.StoresAt .lds (entry.1 + offset) :=
+          ⟨entry, lds ▸ stored, by omega, by omega⟩
+        rcases fixed with ⟨free, -⟩ | ⟨-, own, -⟩
+        · exact Option.some_ne_none _ (owner.symm.trans free)
+        · obtain rfl : j = i := Option.some.inj (owner.symm.trans own)
+          obtain ⟨-, store, recent, stores, landed⟩ := (inv.wave h j).own op member
+            (entry.1 + offset) ⟨(op.space, address), read, lds, by simp; omega, by simp; omega⟩
+            mixed own
+          have valid := V.pointValid h j _ (inv.wave h j).bound
+          have also := valid.recent issued ((subset_outstanding (inv.wave h j).vm
+            (inv.wave h j).lgkm.sublist).subset out) here.space
+          have interval := (inv.wave h j).interval_eq fun done => by
+            have status := (inv.wave h j).status
+            rw [done] at status
+            rw [status.2] at out
+            simp at out
+          exact List.Pairwise.forall valid.onceRecent recent also
+            (fun same => landed (same ▸ out)) _ (interval ▸ mixed) stores here
+    rw [place, ← holds]
     generalize op.space = space at *
     cases space with
     | global => rfl
     | lds => cases shared rfl; rfl
-  rcases allowed.views ((inv.wave g i).holds V member).together word lane (address + k) with now | ⟨global, cached⟩ |
+  rcases allowed.views ((inv.wave g i).holds V member).together word lane
+      (address + k) with now | ⟨global, cached⟩ |
     ⟨h, j, shared, issued, out, found⟩
   · rw [now]
     rcases fixed with ⟨-, same⟩ | ⟨-, -, current, -⟩
@@ -997,25 +1412,35 @@ theorem Inv.loads [Fintype Group] {interval n} {m : Machine Group waves}
 
 /-- Completing an operation keeps the invariant. -/
 theorem Inv.complete [Fintype Group] {interval n} {m : Machine Group waves}
-    (inv : Inv P path interval n m)
+    (inv : Inv P C path interval n m)
     {g : Group} {i : Fin waves} {op : Pending} {rest : Wave} {before after : List Pending}
     {result : Completion} (ops : (m.wave g i).outstanding = before ++ op :: after)
     (rest_ops : rest.outstanding = before ++ after) (vm : rest.vm <:+ (m.wave g i).vm)
     (lgkm : ∀ issued, Remains (m.wave g i).lgkm issued → Remains rest.lgkm issued)
     (allowed : m.Allows g op result)
     (regs : rest.regs = (m.wave g i).regs) (pc : rest.pc = (m.wave g i).pc)
-    (status : rest.status = (m.wave g i).status) :
-    ∃ n', Inv P path interval (Function.update n g (Function.update (n g) i n'))
+    (status : rest.status = (m.wave g i).status)
+    (settles : ∀ byte, op.StoresAt .lds byte →
+      (m.complete g i op rest result).lds g byte = P.ldsAt g (interval g + 1) byte) :
+    ∃ n', Inv P C path interval (Function.update n g (Function.update (n g) i n'))
         (m.complete g i op rest result) ∧
       weight path g i n' ((m.complete g i op rest result).wave g i) <
         weight path g i (n g i) (m.wave g i) ∧ n' = n g i := by
   have member : op ∈ (m.wave g i).outstanding := by rw [ops]; simp
   have holds := (inv.wave g i).holds V member
+  have issued : op ∈ (path.point g i (n g i)).issued :=
+    V.outstanding_issued g i _ (inv.wave g i).bound op
+      ((subset_outstanding (inv.wave g i).vm (inv.wave g i).lgkm.sublist).subset member)
   have here : ∀ space, (m.complete g i op rest result).memory g space =
       op.land (m.memory g space) (result.order space) := by
     rintro (_ | _)
     · rfl
     · exact Function.update_self ..
+  have settled : ∀ space byte, space = .lds → op.StoresAt .lds byte →
+      op.land (m.memory g space) (result.order space) byte = P.target g (interval g) .lds byte := by
+    rintro _ byte rfl stores
+    rw [← here]
+    exact settles byte stores
   have stale : ∀ cache h byte value, (m.complete g i op rest result).stale cache h byte value →
       m.stale cache h byte value ∨ value = m.global byte := fun _ _ _ _ old => old.1
   have cached : ∀ h space byte value, (m.complete g i op rest result).old h space byte value →
@@ -1023,7 +1448,7 @@ theorem Inv.complete [Fintype Group] {interval n} {m : Machine Group waves}
     rintro h (_ | _) byte value old
     · exact stale _ _ _ _ old
     · exact absurd old id
-  have agree : ∀ h space byte, P.Plain space byte →
+  have agree : ∀ h space byte, P.Single C space byte →
       ((m.complete g i op rest result).memory h space byte = m.memory h space byte ∨
         (m.complete g i op rest result).memory h space byte =
           P.target h (interval h) space byte) ∧
@@ -1031,7 +1456,7 @@ theorem Inv.complete [Fintype Group] {interval n} {m : Machine Group waves}
         (m.complete g i op rest result).memory h space byte =
           P.target h (interval h) space byte) := by
     intro h space byte plain
-    have own := holds.agree (allowed.order space) (m.memory g space) plain
+    have own := holds.agree (allowed.order space) (m.memory g space) plain (settled space byte)
     by_cases group : h = g
     · subst group; rw [here]; exact ⟨own.1, own.2.1⟩
     · cases space with
@@ -1040,30 +1465,39 @@ theorem Inv.complete [Fintype Group] {interval n} {m : Machine Group waves}
         have same : (m.complete g i op rest result).memory h .lds = m.memory h .lds :=
           Function.update_of_ne group ..
         rw [same]; exact ⟨.inl rfl, id⟩
-  have advances : ∀ h, P.Advances h (interval h) (m.memory h)
+  have advances : ∀ h, P.Advances C h (interval h) (m.memory h)
       ((m.complete g i op rest result).memory h) (m.old h)
       ((m.complete g i op rest result).old h) :=
-    fun h space byte plain => ⟨(agree h space byte plain).2, cached h space byte⟩
-  have lands : ∀ space byte, P.Plain space byte → op.StoresAt space byte →
-      (m.complete g i op rest result).memory g space byte = P.target g (interval g) space byte ∧
-        ∀ value, ¬(m.complete g i op rest result).old g space byte value := by
-    intro space byte plain writes
-    refine ⟨?_, fun value old => ?_⟩
-    · rw [here]
-      exact (holds.agree (allowed.order space) (m.memory g space) plain).2.2 writes
-    · cases space with
-      | global => exact old.2 ⟨rfl, rfl, writes⟩
-      | lds => exact old
+    fun h => ⟨fun space byte plain => ⟨(agree h space byte plain).2, cached h space byte⟩, by
+      rintro (_ | _) byte rests
+      · exact (V.land_rests (inv.wave g i).bound issued holds
+            (allowed.order .global) m.global byte).1 rests
+      · exact rests.elim⟩
+  have lands : ∀ space, Landed (P.Single C space)
+      (C.Rests ((m.complete g i op rest result).memory g space) space)
+      ((m.complete g i op rest result).memory g space) (P.target g (interval g) space)
+      ((m.complete g i op rest result).old g space) op.size (op.stores space) := by
+    intro space entry member byte low high
+    have writes : op.StoresAt space byte := ⟨entry, member, low, high⟩
+    rcases V.stored (inv.wave g i).bound issued holds member low high with ⟨plain, -⟩ | ⟨rfl, takes⟩
+    · refine .inl ⟨plain, ?_, fun value old => ?_⟩
+      · rw [here]
+        exact (holds.agree (allowed.order space) (m.memory g space) plain
+          (settled space byte)).2.2 writes
+      · cases space with
+        | global => exact absurd ⟨rfl, rfl, writes⟩ old.2
+        | lds => exact old.elim
+    · exact .inr ((V.land_rests (inv.wave g i).bound issued holds (allowed.order .global) m.global
+        byte).2 ⟨entry, member, low, high, takes⟩)
   obtain ⟨new, less⟩ := (inv.wave g i).complete V ops rest_ops vm lgkm
     holds.together (inv.loads V member allowed) (advances g) lands regs pc status
-  refine ⟨n g i, inv.replace g i rfl new advances (fun h space byte plain => (agree h space byte plain).1)
+  refine ⟨n g i, inv.replace g i rfl new advances (fun h space byte plain =>
+      (agree h space byte plain).1)
     stale fun word kind aligned sum => ?_, ?_, rfl⟩
-  · have issued : op ∈ (path.point g i (n g i)).issued :=
-      V.outstanding_issued g i _ (inv.wave g i).bound op
-        ((subset_outstanding (inv.wave g i).vm (inv.wave g i).lgkm.sublist).subset member)
-    have apart : ∀ k < 4, ¬op.StoresAt .global (word + k) := by
+  · have apart : ∀ k < 4, ¬op.StoresAt .global (word + k) := by
       intro k small stores
-      have plain := V.plain (inv.wave g i).bound issued (.inr stores)
+      have plain := V.stores_apart g i op
+        ((V.issued_suffix g i (inv.wave g i).bound (Nat.le_refl _)).subset issued) _ stores
       have : (word + k) / 4 * 4 = word := by omega
       simp only [Plain, this, sum] at plain
       cases plain
@@ -1094,34 +1528,93 @@ theorem passed_setWave {n : Group → Fin waves → Nat} {m m' : Machine Group w
     · simp [index]
   · simp [group]
 
-/-- A step of the machine keeps the invariant, and only issuing passes an instruction. -/
-theorem Inv.act [Fintype Group] {interval n} {m m' : Machine Group waves}
-    {agent : Machine.Agent Group waves} (inv : Inv P path interval n m)
-    (acts : agent.Acts program m m') :
-    ∃ interval' n', Inv P path interval' n' m' ∧ total path n' m' < total path n m ∧
-      ∀ h j, (agent = .issue h j →
+/-- What a step does to the barrier interval of a workgroup. -/
+def _root_.AMDGPU.Machine.Agent.opens (agent : Machine.Agent Group waves)
+    (interval : Group → Nat) : Group → Nat :=
+  match agent with
+  | .barrier g => Function.update interval g (interval g + 1)
+  | _ => interval
+
+/-- An LDS store that completes leaves what the plan has for the next interval. -/
+def Settles (P : Plan Group waves) (interval : Group → Nat) (m m' : Machine Group waves)
+    (agent : Machine.Agent Group waves) : Prop :=
+  ∀ g i op, agent.Completes m g i (· = op) → ∀ byte, op.StoresAt .lds byte →
+    m'.lds g byte = P.ldsAt g (interval g + 1) byte
+
+/-- Some wave of the workgroup has stored to an LDS byte in this barrier interval. -/
+def Settled (path : Path Group waves) (interval : Group → Nat) (n : Group → Fin waves → Nat)
+    (m : Machine Group waves) (g : Group) (byte : Nat) : Prop :=
+  ∃ i, Done path g i (interval g) (n g i) (m.wave g i) byte
+
+/-- A step of the machine keeps the invariant, and only issuing passes an instruction. A mixed byte
+counts as stored from the completion of its store to the next barrier. -/
+theorem Inv.follow [Fintype Group] {interval n} {m m' : Machine Group waves}
+    {agent : Machine.Agent Group waves} (inv : Inv P C path interval n m)
+    (acts : agent.Acts program m m') (settles : Settles P interval m m' agent) :
+    ∃ n', Inv P C path (agent.opens interval) n' m' ∧ total path n' m' < total path n m ∧
+      (∀ h j, (agent = .issue h j →
           passed (n' h j) (m'.wave h j) = passed (n h j) (m.wave h j) + 1) ∧
-        (agent ≠ .issue h j → passed (n' h j) (m'.wave h j) = passed (n h j) (m.wave h j)) := by
+        (agent ≠ .issue h j → passed (n' h j) (m'.wave h j) = passed (n h j) (m.wave h j))) ∧
+      ∀ h byte, C.mixed h (interval h) byte → agent ≠ .barrier h →
+        (Settled path interval n m h byte ∨
+          ∃ i op, agent.Completes m h i (· = op) ∧ op.StoresAt .lds byte) →
+        Settled path interval n' m' h byte := by
   have completed : ∀ {g i op rest result n'}, rest.status = (m.wave g i).status →
-      Inv P path interval (Function.update n g (Function.update (n g) i n'))
+      op ∈ (m.wave g i).outstanding → (∀ old ∈ rest.outstanding, old ∈ (m.wave g i).outstanding) →
+      (∀ old ∈ rest.outstanding, Once C g (interval g) op old) →
+      Inv P C path interval (Function.update n g (Function.update (n g) i n'))
         (m.complete g i op rest result) →
       weight path g i n' ((m.complete g i op rest result).wave g i) <
         weight path g i (n g i) (m.wave g i) ∧ n' = n g i →
-      ∃ interval' n', Inv P path interval' n' (m.complete g i op rest result) ∧
+      ∃ n', Inv P C path interval n' (m.complete g i op rest result) ∧
         total path n' (m.complete g i op rest result) < total path n m ∧
-        ∀ h j, passed (n' h j) ((m.complete g i op rest result).wave h j) =
-          passed (n h j) (m.wave h j) := by
-    rintro g i op rest result _ status new ⟨less, rfl⟩
-    rw [Machine.complete_self] at less
-    refine ⟨interval, _, new, total_setWave_lt g i rfl less, fun h j => ?_⟩
-    rw [passed_setWave g i rfl]
-    split
-    · rename_i same; cases same; simp only [passed, status]
-    · rfl
+        (∀ h j, passed (n' h j) ((m.complete g i op rest result).wave h j) =
+          passed (n h j) (m.wave h j)) ∧
+        ∀ h byte, C.mixed h (interval h) byte →
+          Settled path interval n m h byte ∨ h = g ∧ op.StoresAt .lds byte →
+          Settled path interval n' (m.complete g i op rest result) h byte := by
+    rintro g i op rest result _ status member fewer once new ⟨less, rfl⟩
+    have less' := less
+    rw [Machine.complete_self] at less'
+    refine ⟨_, new, total_setWave_lt g i rfl less', fun h j => ?_, fun h byte mixed settled => ?_⟩
+    · rw [passed_setWave g i rfl]
+      split
+      · rename_i same; cases same; simp only [passed, status]
+      · rfl
+    · simp only [Function.update_eq_self]
+      rcases settled with ⟨j, here, store, recent, stores, landed⟩ | ⟨rfl, stores⟩
+      · refine ⟨j, here, store, recent, stores, fun out => landed ?_⟩
+        by_cases same : (h, j) = (g, i)
+        · cases same
+          rw [Machine.complete_self] at out
+          exact fewer store out
+        · rwa [Machine.complete_other _ _ _ _ same] at out
+      · have w := inv.wave h i
+        refine ⟨i, w.interval_eq fun done => ?_, op,
+          (V.pointValid h i _ w.bound).recent op
+            ((subset_outstanding w.vm w.lgkm.sublist).subset member) stores.space, stores,
+          fun out => ?_⟩
+        · have status := w.status
+          rw [done] at status
+          rw [status.2] at member
+          simp at member
+        · rw [Machine.complete_self] at out
+          exact once op out byte mixed stores stores
+  have pair : ∀ g i, (m.wave g i).outstanding.Pairwise (Once C g (interval g)) := by
+    intro g i
+    have w := inv.wave g i
+    by_cases idle : (m.wave g i).outstanding = []
+    · rw [idle]; exact .nil
+    · have here := w.interval_eq fun done => by
+        have status := w.status
+        rw [done] at status
+        exact idle status.2
+      rw [← here]
+      exact (V.pointValid g i _ w.bound).once.sublist (subset_outstanding w.vm w.lgkm.sublist)
   cases agent with
   | issue g i =>
     obtain ⟨w, issue, rfl⟩ := acts
-    obtain ⟨n', new, less, count, same⟩ := (inv.wave g i).issue V issue
+    obtain ⟨n', new, less, count, same, stay⟩ := (inv.wave g i).issue V issue
     have parts : ∀ word h j, left path (Function.update n g (Function.update (n g) i n'))
         (m.setWave g i w) word h j = left path n m word h j := by
       intro word h j
@@ -1135,36 +1628,76 @@ theorem Inv.act [Fintype Group] {interval n} {m m' : Machine Group waves}
             rw [Function.update_self, Function.update_of_ne fun index => here (by rw [index])]
           · rw [Function.update_of_ne group]
         simp only [left, Machine.setWave_other _ _ here, point]
-    refine ⟨interval, _, inv.replace g i rfl new (fun _ _ _ _ => ⟨id, fun _ => .inl⟩)
+    refine ⟨_, inv.replace g i rfl new (fun _ => ⟨fun _ _ _ => ⟨id, fun _ => .inl⟩,
+        fun _ _ => id⟩)
       (fun _ _ _ _ => .inl rfl) (fun _ _ _ _ => .inl) (fun word kind aligned sum => by
         simp only [parts]; exact inv.sum word kind aligned sum),
-        total_setWave_lt g i rfl less, fun h j => ?_⟩
-    rw [passed_setWave g i rfl]
-    constructor
-    · rintro ⟨⟩
-      rw [ite_eq_left rfl, count]
-    · intro other
-      rw [ite_eq_right fun same => other (by cases same; rfl)]
+        total_setWave_lt g i rfl less, fun h j => ?_, fun h byte mixed _ settled => ?_⟩
+    · rw [passed_setWave g i rfl]
+      constructor
+      · rintro ⟨⟩
+        rw [ite_eq_left rfl, count]
+      · intro other
+        rw [ite_eq_right fun same => other (by cases same; rfl)]
+    · obtain ⟨j, done⟩ := settled.resolve_right fun ⟨_, _, never, _⟩ => never
+      refine ⟨j, ?_⟩
+      by_cases here : (h, j) = (g, i)
+      · cases here
+        rw [Machine.setWave_self, Function.update_self, Function.update_self]
+        exact stay byte mixed done
+      · have point : Function.update n g (Function.update (n g) i n') h j = n h j := by
+          by_cases group : h = g
+          · subst group
+            rw [Function.update_self, Function.update_of_ne fun index => here (by rw [index])]
+          · rw [Function.update_of_ne group]
+        rw [Machine.setWave_other _ _ here, point]
+        exact done
   | vm g i =>
     obtain ⟨op, rest, result, head, allowed, rfl⟩ := acts
     obtain ⟨n', new, less⟩ := inv.complete V (g := g) (i := i) (op := op)
       (rest := { m.wave g i with vm := rest }) (before := []) (after := rest ++ (m.wave g i).lgkm)
       (by simp [Wave.outstanding, head]) (by simp [Wave.outstanding])
       (by rw [head]; exact List.suffix_cons _ _) (fun _ => id) allowed rfl rfl rfl
-    obtain ⟨interval', n', new, less, count⟩ :=
-      completed (rest := { m.wave g i with vm := rest }) rfl new less
-    exact ⟨interval', n', new, less, fun h j => ⟨fun same => (by cases same), fun _ => count h j⟩⟩
+      (settles g i op ⟨rfl, op, by rw [head]; rfl, rfl⟩)
+    have pair := pair g i
+    simp only [Wave.outstanding, head, List.cons_append, List.pairwise_cons] at pair
+    obtain ⟨n', new, less, count, keeps⟩ :=
+      completed (rest := { m.wave g i with vm := rest }) rfl (by simp [Wave.outstanding, head])
+        (fun old h => by
+          simp only [Wave.outstanding, head, List.cons_append] at h ⊢
+          exact List.mem_cons_of_mem _ h) pair.1 new less
+    refine ⟨n', new, less, fun h j => ⟨fun same => (by cases same), fun _ => count h j⟩,
+      fun h byte mixed _ settled => keeps h byte mixed (settled.imp_right ?_)⟩
+    rintro ⟨j, op', ⟨same, found, first, rfl⟩, stores⟩
+    cases same
+    rw [head] at first
+    cases first
+    exact ⟨rfl, stores⟩
   | lgkm g i position =>
-    obtain ⟨before, op, after, result, -, split, first, allowed, rfl⟩ := acts
+    obtain ⟨before, op, after, result, rfl, split, first, allowed, rfl⟩ := acts
+    have here : (m.wave g i).lgkm[before.length]? = some op := by rw [split]; simp
     obtain ⟨n', new, less⟩ := inv.complete V (g := g) (i := i) (op := op)
       (rest := { m.wave g i with lgkm := before ++ after })
       (before := (m.wave g i).vm ++ before) (after := after)
       (by simp [Wave.outstanding, split]) (by simp [Wave.outstanding]) (List.suffix_refl _)
       (fun _ remains => remains.complete split first) allowed
-      rfl rfl rfl
-    obtain ⟨interval', n', new, less, count⟩ :=
-      completed (rest := { m.wave g i with lgkm := before ++ after }) rfl new less
-    exact ⟨interval', n', new, less, fun h j => ⟨fun same => (by cases same), fun _ => count h j⟩⟩
+      rfl rfl rfl (settles g i op ⟨rfl, op, here, rfl⟩)
+    have pair := pair g i
+    have moved : (m.wave g i).outstanding.Perm
+        (op :: Wave.outstanding { m.wave g i with lgkm := before ++ after }) := by
+      simp only [Wave.outstanding, split, ← List.append_assoc]
+      exact List.perm_middle
+    have pair := List.pairwise_cons.mp ((moved.pairwise_iff fun once => Once.symm once).mp pair)
+    obtain ⟨n', new, less, count, keeps⟩ :=
+      completed (rest := { m.wave g i with lgkm := before ++ after }) rfl
+        (moved.symm.subset List.mem_cons_self)
+        (fun old h => moved.symm.subset (List.mem_cons_of_mem _ h)) pair.1 new less
+    refine ⟨n', new, less, fun h j => ⟨fun same => (by cases same), fun _ => count h j⟩,
+      fun h byte mixed _ settled => keeps h byte mixed (settled.imp_right ?_)⟩
+    rintro ⟨j, op', ⟨same, found, first, rfl⟩, stores⟩
+    cases same
+    cases here.symm.trans first
+    exact ⟨rfl, stores⟩
   | barrier g =>
     obtain ⟨⟨first, waits⟩, stopped, rfl⟩ := acts
     have at_barrier : ∀ i, (m.wave g i).status = .barrier →
@@ -1219,12 +1752,19 @@ theorem Inv.act [Fintype Group] {interval n} {m m' : Machine Group waves}
         rcases (inv.wave g i).landed .lds (.inr before) op member with h | h
         · rw [Pending.stores_eq_nil (by simp [carried i op h])] at stored
           simp at stored
-        · exact (h entry stored byte low high).2.1
-    refine ⟨Function.update interval g (interval g + 1), Function.update n g fun i =>
+        · exact ((h entry stored byte low high).resolve_right id).2.1
+    refine ⟨Function.update n g fun i =>
       if (m.wave g i).status = .barrier then n g i + 1 else n g i,
       ⟨fun h i => ?_, inv.global, fun h byte => ?_, inv.stale, fun word kind aligned sum => ?_⟩, ?_,
       fun h j =>
-      ⟨fun same => (by cases same), fun _ => ?_⟩⟩
+      ⟨fun same => (by cases same), fun _ => ?_⟩, fun h byte _ other settled => ?_⟩
+    rotate_right
+    · have group : h ≠ g := fun same => other (by rw [same])
+      obtain ⟨j, done⟩ := settled.resolve_right fun ⟨_, _, never, _⟩ => never
+      refine ⟨j, ?_⟩
+      rw [Machine.openBarrier_other _ group, Function.update_of_ne group]
+      exact done
+    all_goals try dsimp only [Machine.Agent.opens]
     · by_cases group : h = g
       · subst group
         rw [Machine.openBarrier_self]
@@ -1234,7 +1774,11 @@ theorem Inv.act [Fintype Group] {interval n} {m m' : Machine Group waves}
         · simp only [waiting, ↓reduceIte]
           obtain ⟨small, lgkm_nil, -, next⟩ := at_barrier i waiting
           refine { bound := small, interval_le := ?_, interval_eq := ?_, vm := ?_, lgkm := ?_
-                   regs := ?_, landed := ?_, reads := ?_, status := ?_ } <;> try simp only [next]
+                   regs := ?_, landed := ?_, reads := ?_, own := fun op member _ read =>
+                     absurd (carried i op member) (by
+                       obtain ⟨entry, inside, lds, -⟩ := read
+                       rw [← Pending.reads_space inside, lds]; simp)
+                   status := ?_ } <;> try simp only [next]
           · exact Nat.le_refl _
           · exact fun _ => trivial
           · exact w.vm
@@ -1261,7 +1805,9 @@ theorem Inv.act [Fintype Group] {interval n} {m m' : Machine Group waves}
           refine { w with
             interval_le := Nat.le_succ_of_le w.interval_le
             interval_eq := fun alive => absurd done alive
-            regs := ?_, landed := ?_, reads := ?_, status := ?_ }
+            regs := ?_, landed := ?_, reads := ?_
+            own := fun op member => by rw [idle] at member; simp at member
+            status := ?_ }
           · have := w.regs
             rwa [none_out] at this ⊢
           · intro space here op member
@@ -1327,20 +1873,46 @@ theorem Inv.act [Fintype Group] {interval n} {m m' : Machine Group waves}
       · rw [Machine.openBarrier_other _ group]
         simp [group]
 
+/-- Without mixed bytes every LDS store leaves the planned value. -/
+theorem Inv.settles [Fintype Group] {interval n} {m m' : Machine Group waves}
+    {agent : Machine.Agent Group waves} (inv : Inv P C path interval n m)
+    (acts : agent.Acts program m m')
+    (single : ∀ g i op, agent.Completes m g i (· = op) → ∀ byte, op.StoresAt .lds byte →
+      ¬C.mixed g (interval g) byte) : Settles P interval m m' agent := by
+  intro g i op completes byte stores
+  obtain ⟨member, order, perm, lands⟩ := acts.completes completes
+  rw [lands]
+  exact ((inv.wave g i).holds V member).leaves perm _ (single g i op completes byte stores) stores
+
+variable (single : ∀ g interval byte, ¬C.mixed g interval byte)
+include single
+
+/-- A step of the machine keeps the invariant, and only issuing passes an instruction. -/
+theorem Inv.act [Fintype Group] {interval n} {m m' : Machine Group waves}
+    {agent : Machine.Agent Group waves} (inv : Inv P C path interval n m)
+    (acts : agent.Acts program m m') :
+    ∃ interval' n', Inv P C path interval' n' m' ∧ total path n' m' < total path n m ∧
+      ∀ h j, (agent = .issue h j →
+          passed (n' h j) (m'.wave h j) = passed (n h j) (m.wave h j) + 1) ∧
+        (agent ≠ .issue h j → passed (n' h j) (m'.wave h j) = passed (n h j) (m.wave h j)) := by
+  obtain ⟨n', new, less, count, -⟩ :=
+    inv.follow V acts (inv.settles V acts fun _ _ _ _ _ _ => single _ _ _)
+  exact ⟨_, n', new, less, count⟩
+
 theorem Inv.step [Fintype Group] {interval n} {m m' : Machine Group waves}
-    (inv : Inv P path interval n m) (step : m.Step program m') :
-    ∃ interval' n', Inv P path interval' n' m' ∧ total path n' m' < total path n m := by
+    (inv : Inv P C path interval n m) (step : m.Step program m') :
+    ∃ interval' n', Inv P C path interval' n' m' ∧ total path n' m' < total path n m := by
   obtain ⟨agent, acts⟩ := (Machine.agent_expected _ _ _ _ _).mp step
-  obtain ⟨interval', n', inv, less, -⟩ := inv.act V acts
+  obtain ⟨interval', n', inv, less, -⟩ := inv.act V single acts
   exact ⟨interval', n', inv, less⟩
 
 theorem Inv.reachable [Fintype Group] {m : Machine Group waves}
-    (reachable : Machine.Reachable program start m) : ∃ interval n, Inv P path interval n m := by
+    (reachable : Machine.Reachable program start m) : ∃ interval n, Inv P C path interval n m := by
   induction reachable with
   | start => exact ⟨_, _, Inv.initial V⟩
   | step _ step ih =>
     obtain ⟨_, _, inv⟩ := ih
-    obtain ⟨_, _, inv, -⟩ := inv.step V step
+    obtain ⟨_, _, inv, -⟩ := inv.step V single step
     exact ⟨_, _, inv⟩
 
 end Steps

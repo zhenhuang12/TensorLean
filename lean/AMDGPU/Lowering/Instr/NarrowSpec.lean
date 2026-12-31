@@ -10,7 +10,7 @@ its result are the narrow result. `NarrowCodeExpected` gives the registers for a
 `div` and `rem` are in `DivideExpected`.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-- How an operand is read: as a word, or as the low `bits` bits of one. -/
 inductive Extend | whole | low (signed : Bool)
@@ -121,4 +121,4 @@ def NarrowProductExpected : Prop :=
     (Width.wrap .w32 (read a * read b + c) : Int) % 2 ^ (2 * bits) =
       (readBits signed bits a * readBits signed bits b + c) % 2 ^ (2 * bits)
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

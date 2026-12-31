@@ -79,11 +79,17 @@ theorem Step.allowed {m m' : Machine Group waves} (step : Step program m m')
       split at member <;> exact member
     · rwa [openBarrier_other _ same] at member
 
-theorem footprint_expected : FootprintExpected := by
-  intro Group _ waves program access start m final bound launched correct reachable
+/-- Without faults every operation stays inside the launch's memory. -/
+theorem footprint_of_no_fault {start m : Machine Group waves} (launched : start.Launched)
+    (no_fault : ∀ m, Reachable program start m → ∀ g i, ¬(m.wave g i).Faulty program access)
+    (reachable : Reachable program start m) :
+    ∀ g i, ∀ op ∈ (m.wave g i).outstanding, op.Allowed access := by
   induction reachable with
   | start => intro g i op member; rw [launched.idle] at member; simp at member
-  | step before step ih => exact step.allowed (correct.no_fault _ before) ih
+  | step before step ih => exact step.allowed (no_fault _ before) ih
+
+theorem footprint_expected : FootprintExpected :=
+  fun _ _ _ _ _ _ _ _ _ launched correct => footprint_of_no_fault launched correct.no_fault
 
 omit [DecidableEq Group] in
 /-- A completed operation changes only the words it writes. -/
@@ -102,37 +108,41 @@ theorem Allows.frame {m : Machine Group waves} {g : Group} {op : Pending} {resul
     have := (allowed.2.2 entry member).2
     omega
 
+/-- Without faults memory outside the writable bytes and the LDS allocation keeps its value. -/
+theorem frame_of_no_fault {start m : Machine Group waves} (launched : start.Launched)
+    (no_fault : ∀ m, Reachable program start m → ∀ g i, ¬(m.wave g i).Faulty program access)
+    (reachable : Reachable program start m) :
+    (∀ byte, ¬access.writable byte → m.global byte = start.global byte) ∧
+      ∀ g byte, access.ldsBytes ≤ byte → m.lds g byte = start.lds g byte := by
+  induction reachable with
+  | start => exact ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
+  | @step m m' before step ih =>
+    have allowed := footprint_of_no_fault launched no_fault before
+    have landed : ∀ {g i op rest result}, op ∈ (m.wave g i).outstanding →
+        m.Allows g op result →
+        (∀ byte, ¬access.writable byte →
+          (m.complete g i op rest result).global byte = start.global byte) ∧
+        ∀ h byte, access.ldsBytes ≤ byte →
+          (m.complete g i op rest result).lds h byte = start.lds h byte := by
+      intro g i op rest result member chosen
+      refine ⟨fun byte denied => ?_, fun h byte past => ?_⟩
+      · exact ((chosen.frame (allowed g i op member) m.global byte).1 denied).trans
+          (ih.1 byte denied)
+      · simp only [complete, setWave]
+        by_cases same : h = g
+        · subst same
+          rw [Function.update_self]
+          exact ((chosen.frame (allowed h i op member) (m.lds h) byte).2 past).trans
+            (ih.2 h byte past)
+        · rw [Function.update_of_ne same]; exact ih.2 h byte past
+    cases step with
+    | issue | release => exact ih
+    | completeVm g i head chosen => exact landed (by simp [Wave.outstanding, head]) chosen
+    | completeLgkm g i split _ chosen => exact landed (by simp [Wave.outstanding, split]) chosen
+
 theorem frame_expected : FrameExpected := by
   intro Group _ waves program access start m final bound launched correct reachable
-  have keeps : ∀ m, Reachable program start m →
-      (∀ byte, ¬access.writable byte → m.global byte = start.global byte) ∧
-      ∀ g byte, access.ldsBytes ≤ byte → m.lds g byte = start.lds g byte := by
-    intro m reachable
-    induction reachable with
-    | start => exact ⟨fun _ _ => rfl, fun _ _ _ => rfl⟩
-    | @step m m' before step ih =>
-      have allowed := footprint_expected _ _ _ _ _ _ _ _ launched correct before
-      have landed : ∀ {g i op rest result}, op ∈ (m.wave g i).outstanding →
-          m.Allows g op result →
-          (∀ byte, ¬access.writable byte →
-            (m.complete g i op rest result).global byte = start.global byte) ∧
-          ∀ h byte, access.ldsBytes ≤ byte →
-            (m.complete g i op rest result).lds h byte = start.lds h byte := by
-        intro g i op rest result member chosen
-        refine ⟨fun byte denied => ?_, fun h byte past => ?_⟩
-        · exact ((chosen.frame (allowed g i op member) m.global byte).1 denied).trans
-            (ih.1 byte denied)
-        · simp only [complete, setWave]
-          by_cases same : h = g
-          · subst same
-            rw [Function.update_self]
-            exact ((chosen.frame (allowed h i op member) (m.lds h) byte).2 past).trans
-              (ih.2 h byte past)
-          · rw [Function.update_of_ne same]; exact ih.2 h byte past
-      cases step with
-      | issue | release => exact ih
-      | completeVm g i head chosen => exact landed (by simp [Wave.outstanding, head]) chosen
-      | completeLgkm g i split _ chosen => exact landed (by simp [Wave.outstanding, split]) chosen
+  have keeps := fun m => frame_of_no_fault (m := m) launched correct.no_fault
   obtain ⟨last, later, done⟩ := correct.finishes .start
   refine ⟨fun byte denied => ⟨(keeps m reachable).1 byte denied, ?_⟩, (keeps m reachable).2⟩
   rw [← correct.result last later done]

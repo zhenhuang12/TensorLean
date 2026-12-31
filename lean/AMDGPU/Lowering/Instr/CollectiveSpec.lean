@@ -6,7 +6,7 @@ by `xor` of the lane number, and reduction over a row of 16 lanes. The members o
 the active lanes. A predicate is one bit per lane in an SGPR pair.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 def execMask : SSrc64 := .reg execReg
 
@@ -96,4 +96,4 @@ def ReduceRowExpected : Prop :=
             entry.1.eval entry.2) ∧
         Keeps r r' [reg, temp] [] ∧ r'.scc = r.scc
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows
