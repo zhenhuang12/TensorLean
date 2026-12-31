@@ -245,7 +245,7 @@ theorem evaluation_order_expected : EvaluationOrderExpected := by
   intro binding L memory e missing name value absent
   simp only [value] at absent ⊢
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, fun h => ?_, fun h => ?_, ?_, ?_⟩ <;>
-    simp [eval, absent, srcVar, SrcValue.toInt, *]
+    simp [eval, srcVar, SrcValue.toInt, *]
 
 theorem real_expr_expected : RealExprExpected := by
   intro binding L memory x y k hx hy
@@ -355,12 +355,12 @@ theorem cells_read_complete : CellsReadComplete := by
       | some z =>
         simp only [value, Option.bind_some, number] at rest
         by_cases zero : z = 0
-        · simp only [zero, ne_eq, not_true_eq_false, ite_false, ite_true] at rest
-          simp only [Option.bind_eq_bind, Option.bind_some, number, zero, ne_eq, not_true_eq_false,
-            ite_true, ite_false]
-        · simp only [zero, ne_eq, not_false_eq_true, ite_false, ite_true] at rest
-          simp only [Option.bind_eq_bind, Option.bind_some, number, zero, ne_eq, not_false_eq_true,
-            ite_true, ite_false, hb rest]
+        · simp only [zero, ite_true] at rest
+          simp only [Option.bind_eq_bind, Option.bind_some, number, zero, ne_eq,
+            ite_true]
+        · simp only [zero, ite_false] at rest
+          simp only [Option.bind_eq_bind, Option.bind_some, number, zero, ne_eq,
+            ite_false, hb rest]
   | or a b ha hb =>
     intro same
     simp only [cellsRead, List.forall_mem_append] at same
@@ -375,12 +375,12 @@ theorem cells_read_complete : CellsReadComplete := by
       | some z =>
         simp only [value, Option.bind_some, number] at rest
         by_cases zero : z = 0
-        · simp only [zero, ne_eq, not_true_eq_false, ite_false, ite_true] at rest
+        · simp only [zero, ne_eq, not_true_eq_false, ite_false] at rest
           simp only [Option.bind_eq_bind, Option.bind_some, number, zero, ne_eq, not_true_eq_false,
-            ite_true, ite_false, hb rest]
-        · simp only [zero, ne_eq, not_false_eq_true, ite_false, ite_true] at rest
+            ite_false, hb rest]
+        · simp only [zero, ne_eq, not_false_eq_true, ite_true] at rest
           simp only [Option.bind_eq_bind, Option.bind_some, number, zero, ne_eq, not_false_eq_true,
-            ite_true, ite_false]
+            ite_true]
   | _ a b ha hb =>
     intro same
     simp only [cellsRead, List.forall_mem_append] at same
