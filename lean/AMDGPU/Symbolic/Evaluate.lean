@@ -3,9 +3,9 @@ import AMDGPU.Frontend.Decode
 import Lean
 
 /-!
-Evaluation of symbolic runs. `evaluated% e` computes `e` with compiled code and stands for the
-result as a literal. `by kernel_rfl` closes an equation by kernel evaluation alone. The compiled
-result is only a candidate, because the kernel computes the equation again.
+Evaluation of symbolic runs. `evaluate_def` stores the result of a computation as a literal, and
+`by kernel_rfl` proves an equation by kernel evaluation. The compiled result is only a candidate,
+because the kernel computes the equation again.
 -/
 
 namespace AMDGPU.Symbolic
@@ -40,25 +40,27 @@ deriving instance ToExpr for Dest
 deriving instance ToExpr for SymPoint
 deriving instance ToExpr for Event
 
-/-- The elements of a successful result, or an error with the reason of the failure. -/
-def orThrow {ε α : Type} [Repr ε] : Except ε α → Except String α
-  | .ok value => .ok value
-  | .error reason => .error (reprStr reason)
+/-- The type of a value that can be quoted. -/
+def typeOf {α : Type} [ToExpr α] (_ : α) : Expr := toTypeExpr α
 
-syntax (name := evaluated) "evaluated% " term : term
+/-- The value of a successful result. A failure stops the evaluation with its reason. -/
+def getOrThrow {ε α : Type} [Repr ε] : Except ε α → MetaM α
+  | .ok value => pure value
+  | .error reason => throwError "{reprStr reason}"
 
-unsafe def evaluateUnsafe (e : Expr) : TermElabM Expr := do
-  let quoted ← mkAppM ``toExpr #[e]
-  evalExpr Expr (mkConst ``Expr) quoted
-
-@[implemented_by evaluateUnsafe]
-opaque evaluate (e : Expr) : TermElabM Expr
-
-@[term_elab evaluated]
-def elabEvaluated : TermElab := fun stx expected? => do
-  let e ← elabTermEnsuringType stx[1] expected?
-  synthesizeSyntheticMVarsNoPostponing
-  evaluate (← instantiateMVars e)
+/-- `evaluate_def name := e` computes `e : Except ε α` with compiled code and defines `name : α` as
+the literal of the successful result. -/
+macro "evaluate_def " name:ident " := " value:term : command => do
+  `(run_meta do
+      let value ← getOrThrow $value
+      let declaration : Lean.DefinitionVal := {
+        name := (← Lean.getCurrNamespace) ++ $(quote name.getId)
+        levelParams := []
+        type := typeOf value
+        value := Lean.toExpr value
+        hints := .abbrev
+        safety := .safe }
+      Lean.addAndCompile (.defnDecl declaration))
 
 /-- Close `a = b` by evaluating both sides in the kernel. -/
 elab "kernel_rfl" : tactic => do
