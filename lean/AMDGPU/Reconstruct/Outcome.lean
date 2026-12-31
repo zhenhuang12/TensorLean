@@ -84,16 +84,34 @@ theorem mixed_store_expected : MixedStoreExpected := by
 
 theorem issue_expected : IssueExpected := by
   intro Group waves P C program access g i x instr size queue op active fetch clear effect valid
+      counted
   rcases valid with valid | valid
   · cases queue with
     | vm => exact .plan (.vm active fetch clear effect valid)
     | lgkm => exact .plan (.lgkm active fetch clear effect valid)
+    | flat =>
+      have same : P.issue g x .flat op (x.pc + size) = P.push g x .flat op (x.pc + size) := by
+        have writes := Pending.regWrites_congr op (P.target g x.interval) (P.view g x.interval)
+          fun entry member k bound => (valid.reads entry member k bound).2
+        simp only [issue, push, writes]
+      rw [same]
+      have kind : op.reads = [] ∨ ∀ space, op.written space = [] := by
+        cases op with
+        | store | nstore => exact .inl rfl
+        | rmw | lanewise => exact absurd valid.plain (by simp [Pending.isAtomic])
+        | _ => exact .inr fun _ => rfl
+      rcases kind with store | load
+      · exact .share active fetch clear effect valid.allowed store
+          (fun space entry member => .inl (valid.stores space entry member)) valid.plain counted
+      · exact .flatLoad (counted rfl) active fetch clear effect valid.allowed load
+          (fun entry member k bound => .inl (valid.reads entry member k bound)) valid.plain
   · have same : P.issue g x queue op (x.pc + size) = P.push g x queue op (x.pc + size) := by
       have writes := Pending.regWrites_congr op (P.view g x.interval) (P.target g x.interval)
         (by simp [valid.store])
       cases queue <;> simp only [issue, push, writes x.regs]
     rw [same]
     exact .share active fetch clear effect valid.allowed valid.store valid.stores valid.plain
+      counted
 
 
 end AMDGPU.Plan

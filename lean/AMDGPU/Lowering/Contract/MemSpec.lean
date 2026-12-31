@@ -592,7 +592,7 @@ theorem verified_expected : VerifiedExpected := by
 ended. -/
 structure Ending {Group : Type} {waves : ℕ} (memory : Memory) (m : Machine Group waves) : Prop where
   global : m.global = memory
-  idle : ∀ g i, (m.wave g i).vm = [] ∧ (m.wave g i).lgkm = []
+  idle : ∀ g i, (m.wave g i).vm = [] ∧ (m.wave g i).lgkm = [] ∧ (m.wave g i).flat = []
   status : ∀ g i, (m.wave g i).status = .running ∨ (m.wave g i).status = .done
 
 /-- The waves that have not ended. -/
@@ -634,7 +634,8 @@ theorem Ending.step {Group : Type} [DecidableEq Group] [Fintype Group] {waves : 
         · simp [running]
         · simp [wave]
   | completeVm g i head => simp [(ending.idle g i).1] at head
-  | completeLgkm g i member => simp [(ending.idle g i).2] at member
+  | completeLgkm g i member => simp [(ending.idle g i).2.1] at member
+  | completeFlat g i member => simp [(ending.idle g i).2.2] at member
   | release g waiting =>
     obtain ⟨i, atBarrier⟩ := waiting
     rcases ending.status g i with other | other <;> simp [other] at atBarrier

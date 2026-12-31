@@ -286,13 +286,13 @@ theorem sign_word (signed : Bool) (a : Word) :
 
 theorem convert_integer_expected : ConvertIntegerExpected := by
   rintro ⟨signed, width⟩ result
-  have smaller : ∀ z : ℤ, Width.wrap .w16 (Width.wrap .w32 z : ℕ) = Width.wrap .w16 z := by
+  have smaller : ∀ z : ℤ, RegWidth.wrap .w16 (RegWidth.wrap .w32 z : ℕ) = RegWidth.wrap .w16 z := by
     intro z
-    simp only [Width.wrap, Width.bits]
+    simp only [RegWidth.wrap, RegWidth.bits]
     omega
-  have half : ∀ z : ℤ, Width.wrap .w32 z % 2 ^ 16 = Width.wrap .w16 z := by
+  have half : ∀ z : ℤ, RegWidth.wrap .w32 z % 2 ^ 16 = RegWidth.wrap .w16 z := by
     intro z
-    simp only [Width.wrap, Width.bits]
+    simp only [RegWidth.wrap, RegWidth.bits]
     omega
   refine implements_word (result := fun operands => match operands with
     | [a] => some ([result.wrap (IntType.read ⟨signed, width⟩ a)], [])
@@ -343,9 +343,9 @@ theorem convert_integer_expected : ConvertIntegerExpected := by
     | [a, b], _ =>
       change some ([result.wrap (IntType.read ⟨signed, .w64⟩ (a.toNat + 2 ^ 32 * b.toNat))], []) = _
       rw [read_wide]
-      have low : Width.wrap .w32 (readingWide signed a b) = a.toNat := by
+      have low : RegWidth.wrap .w32 (readingWide signed a b) = a.toNat := by
         have := a.isLt
-        simp only [Width.wrap, Width.bits, readingWide]
+        simp only [RegWidth.wrap, RegWidth.bits, readingWide]
         omega
       cases result with
       | w16 =>

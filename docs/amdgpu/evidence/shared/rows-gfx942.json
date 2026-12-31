@@ -1,0 +1,268 @@
+{
+ "utc": "2026-12-31T14:09:42.339053+00:00",
+ "target_id": "gfx942:sramecc+:xnack-",
+ "sequences_sha256": "6d1617278aed891c5751d0427204f61daeca4787ac0112413519487acf9a72a9",
+ "cases": {
+  "vote_all": {
+   "compared": 1029,
+   "errors": 0,
+   "first": []
+  },
+  "site_vote_all": {
+   "compared": 1014,
+   "errors": 0,
+   "first": []
+  },
+  "vote_any": {
+   "compared": 1032,
+   "errors": 0,
+   "first": []
+  },
+  "site_vote_any": {
+   "compared": 1018,
+   "errors": 0,
+   "first": []
+  },
+  "vote_uni": {
+   "compared": 996,
+   "errors": 0,
+   "first": []
+  },
+  "site_vote_uni": {
+   "compared": 1021,
+   "errors": 0,
+   "first": []
+  },
+  "ballot": {
+   "compared": 1006,
+   "errors": 0,
+   "first": []
+  },
+  "site_ballot": {
+   "compared": 1022,
+   "errors": 0,
+   "first": []
+  },
+  "elect": {
+   "compared": 1014,
+   "errors": 0,
+   "first": []
+  },
+  "site_elect": {
+   "compared": 999,
+   "errors": 0,
+   "first": []
+  },
+  "redux_add": {
+   "compared": 1012,
+   "errors": 0,
+   "first": []
+  },
+  "site_redux_add": {
+   "compared": 997,
+   "errors": 0,
+   "first": []
+  },
+  "redux_min_u32": {
+   "compared": 1018,
+   "errors": 0,
+   "first": []
+  },
+  "site_redux_min_u32": {
+   "compared": 1033,
+   "errors": 0,
+   "first": []
+  },
+  "redux_min_s32": {
+   "compared": 1026,
+   "errors": 0,
+   "first": []
+  },
+  "site_redux_min_s32": {
+   "compared": 1011,
+   "errors": 0,
+   "first": []
+  },
+  "redux_max_u32": {
+   "compared": 1030,
+   "errors": 0,
+   "first": []
+  },
+  "site_redux_max_u32": {
+   "compared": 1013,
+   "errors": 0,
+   "first": []
+  },
+  "redux_max_s32": {
+   "compared": 994,
+   "errors": 0,
+   "first": []
+  },
+  "site_redux_max_s32": {
+   "compared": 1000,
+   "errors": 0,
+   "first": []
+  },
+  "redux_and": {
+   "compared": 1017,
+   "errors": 0,
+   "first": []
+  },
+  "site_redux_and": {
+   "compared": 1010,
+   "errors": 0,
+   "first": []
+  },
+  "redux_or": {
+   "compared": 1018,
+   "errors": 0,
+   "first": []
+  },
+  "site_redux_or": {
+   "compared": 1013,
+   "errors": 0,
+   "first": []
+  },
+  "redux_xor": {
+   "compared": 1020,
+   "errors": 0,
+   "first": []
+  },
+  "site_redux_xor": {
+   "compared": 1007,
+   "errors": 0,
+   "first": []
+  },
+  "redux_f32_min": {
+   "compared": 1022,
+   "errors": 0,
+   "first": []
+  },
+  "site_redux_f32_min": {
+   "compared": 981,
+   "errors": 0,
+   "first": []
+  },
+  "redux_f32_max": {
+   "compared": 1014,
+   "errors": 0,
+   "first": []
+  },
+  "site_redux_f32_max": {
+   "compared": 1006,
+   "errors": 0,
+   "first": []
+  },
+  "redux_f32_min_abs": {
+   "compared": 1026,
+   "errors": 0,
+   "first": []
+  },
+  "site_redux_f32_min_abs": {
+   "compared": 1026,
+   "errors": 0,
+   "first": []
+  },
+  "redux_f32_max_abs": {
+   "compared": 1004,
+   "errors": 0,
+   "first": []
+  },
+  "site_redux_f32_max_abs": {
+   "compared": 1015,
+   "errors": 0,
+   "first": []
+  },
+  "shfl_up": {
+   "compared": 1007,
+   "errors": 0,
+   "first": []
+  },
+  "site_shfl_up": {
+   "compared": 1016,
+   "errors": 0,
+   "first": []
+  },
+  "shfl_down": {
+   "compared": 997,
+   "errors": 0,
+   "first": []
+  },
+  "site_shfl_down": {
+   "compared": 977,
+   "errors": 0,
+   "first": []
+  },
+  "shfl_bfly": {
+   "compared": 1006,
+   "errors": 0,
+   "first": []
+  },
+  "site_shfl_bfly": {
+   "compared": 995,
+   "errors": 0,
+   "first": []
+  },
+  "shfl_idx": {
+   "compared": 1008,
+   "errors": 0,
+   "first": []
+  },
+  "site_shfl_idx": {
+   "compared": 1021,
+   "errors": 0,
+   "first": []
+  },
+  "guarded_loop": {
+   "compared": 2048,
+   "errors": 0,
+   "first": []
+  },
+  "st_bulk_8": {
+   "compared": 1016,
+   "errors": 0,
+   "first": []
+  },
+  "st_bulk_16": {
+   "compared": 1017,
+   "errors": 0,
+   "first": []
+  },
+  "st_bulk_32": {
+   "compared": 1031,
+   "errors": 0,
+   "first": []
+  },
+  "cp_async_4": {
+   "compared": 1022,
+   "errors": 0,
+   "first": []
+  },
+  "cp_async_8": {
+   "compared": 1017,
+   "errors": 0,
+   "first": []
+  },
+  "cp_async_16": {
+   "compared": 1025,
+   "errors": 0,
+   "first": []
+  },
+  "group_wait": {
+   "errors": 0
+  },
+  "poll": {
+   "workgroups": 16,
+   "rounds": 12,
+   "runs": 100,
+   "first_count": 4294967196,
+   "errors": 0
+  },
+  "guarded_trap": {
+   "lanes_without_trap": 64,
+   "status_with_trap": -6,
+   "errors": 0
+  }
+ },
+ "lanes_with_old_bytes_after_vector_wait": 409600
+}

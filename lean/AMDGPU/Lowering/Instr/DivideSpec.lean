@@ -121,9 +121,9 @@ def DivideExpected : Prop :=
     t.s + 10 ≤ execReg → (dst + t.k ≤ t.v ∨ t.v + 4 * t.k ≤ dst) →
     (∀ index : Nat, VSrc.vgpr index ∈ a ++ b → index ∉ t.vregs) →
     (∀ index : Nat, VSrc.scalar (.reg index) ∈ a ++ b → index ∉ t.sregs) →
-    Placed program begin_ (padded target (t.start signed bits a b) ++ idle Instr.maxStates) top →
+    PlacedAt program begin_ (padded target (t.start signed bits a b) ++ idle Instr.maxStates) top →
     LoopAt program top (idle Instr.maxStates ++ padded target t.turn ++ idle Instr.maxStates) bottom →
-    Placed program bottom (idle Instr.maxStates ++ padded target (t.finish remainder dst)) stop →
+    PlacedAt program bottom (idle Instr.maxStates ++ padded target (t.finish remainder dst)) stop →
     ∀ w : Wave, w.status = .running → w.pc = begin_ →
       ∃ (list : List Instr) (r' : Regs), Walk program w list { w with regs := r', pc := stop } ∧
         Instr.wellSpaced target list = true ∧

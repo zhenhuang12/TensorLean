@@ -43,7 +43,7 @@ theorem poll_spaced_expected : PollSpacedExpected := by
   have b := members second inSecond
   simp only [pollTurn, waitAll, List.cons_append, List.nil_append, List.mem_cons,
       List.not_mem_nil, or_false] at a b
-  rcases a with rfl | rfl | rfl | rfl | rfl <;> rcases b with rfl | rfl | rfl | rfl | rfl <;>
+  rcases a with rfl | rfl | rfl | rfl | rfl | rfl <;> rcases b with rfl | rfl | rfl | rfl | rfl | rfl <;>
     simp [requiredStates, Instr.scalarRules, Instr.matrixRules, Instr.isValu, Instr.matrix?,
         Instr.when,
       Instr.wideStoreData, Instr.isTrans, Instr.loadsLds, Instr.meets, Instr.vwrites,

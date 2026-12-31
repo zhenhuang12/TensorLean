@@ -15,7 +15,7 @@ variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
 /-- The agent completes an operation of wave `i`. -/
 def _root_.AMDGPU.Machine.Agent.Serves (g : Group) (i : Fin waves) : Machine.Agent Group waves → Prop
-  | .vm h j | .lgkm h j _ => (h, j) = (g, i)
+  | .vm h j | .lgkm h j _ | .flat h j _ => (h, j) = (g, i)
   | _ => False
 
 /-- The bytes of `own` are the same. -/
@@ -66,7 +66,7 @@ structure Reaches (program : Program) (g : Group) (i : Fin waves) (own : Space �
 /-- Wherever `code` is placed, a wave that is about to run it comes to its end, and `post` holds there. -/
 def Performs (program : Program) (g : Group) (i : Fin waves) (own : Space → Nat → Prop) (code : List Instr)
     (start : Machine Group waves) (post : Machine Group waves → Prop) : Prop :=
-  ∀ pc stop, Placed program pc code stop → Rests g i pc start →
+  ∀ pc stop, PlacedAt program pc code stop → Rests g i pc start →
     Reaches program g i own start code.length stop post
 
 end AMDGPU.Lowering.Rows

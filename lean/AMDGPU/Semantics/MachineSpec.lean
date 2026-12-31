@@ -59,7 +59,7 @@ def LocalityExpected : Prop :=
     match agent with
     | .issue g i => m'.global = m.global ∧ m'.lds = m.lds ∧
         ∀ h j, (h, j) ≠ (g, i) → m'.wave h j = m.wave h j
-    | .vm g i | .lgkm g i _ => (∀ h, h ≠ g → m'.lds h = m.lds h) ∧
+    | .vm g i | .lgkm g i _ | .flat g i _ => (∀ h, h ≠ g → m'.lds h = m.lds h) ∧
         ∀ h j, (h, j) ≠ (g, i) → m'.wave h j = m.wave h j
     | .barrier g => m'.global = m.global ∧ m'.lds = m.lds ∧ ∀ h, h ≠ g → m'.wave h = m.wave h
 

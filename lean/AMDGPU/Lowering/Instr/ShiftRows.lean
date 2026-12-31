@@ -4,9 +4,9 @@ import AMDGPU.Lowering.Instr.ProductRows
 
 namespace AMDGPU.Lowering.Rows
 
-theorem wide_words (value : BitVec 64) : Width.w64.value (wideWords value) = value.toNat := by
+theorem wide_words (value : BitVec 64) : RegWidth.w64.value (wideWords value) = value.toNat := by
   have := value.isLt
-  simp only [wideWords, Width.value, List.getD_cons_zero, List.getD_cons_succ, BitVec.extractLsb'_toNat,
+  simp only [wideWords, RegWidth.value, List.getD_cons_zero, List.getD_cons_succ, BitVec.extractLsb'_toNat,
     Nat.shiftRight_eq_div_pow]
   omega
 
@@ -62,7 +62,7 @@ theorem shr_word (a amount : Word) :
 
 /-- Both words of a 64-bit shift, or 0. -/
 theorem select_words (shifted : BitVec 64) (inside : Bool) :
-    Width.w64.value [if inside then shifted.extractLsb' 0 32 else 0,
+    RegWidth.w64.value [if inside then shifted.extractLsb' 0 32 else 0,
       if inside then shifted.extractLsb' 32 32 else 0] = if inside then shifted.toNat else 0 := by
   cases inside
   · rfl
@@ -88,8 +88,8 @@ theorem shr_wide (a : BitVec 64) (amount : Word) :
   · exact (Ops.wide_shift_expected.1 amount a small).2
   · rw [← shift_right_limit _ _ 64 a.isLt, Nat.min_eq_right (by omega), Nat.div_eq_of_lt a.isLt]
 
-theorem wrap_nat (width : Width) (value : Nat) : width.wrap value = value % 2 ^ width.bits := by
-  cases width <;> simp only [Width.wrap, Width.bits] <;> omega
+theorem wrap_nat (width : RegWidth) (value : Nat) : width.wrap value = value % 2 ^ width.bits := by
+  cases width <;> simp only [RegWidth.wrap, RegWidth.bits] <;> omega
 
 theorem shift_left_expected : ShiftLeftExpected := by
   intro width
@@ -102,7 +102,7 @@ theorem shift_left_expected : ShiftLeftExpected := by
         simp only [shlCode]
         evaluate
       rw [value, value_half, shl_word]
-      change Width.wrap .w16 (((a.toNat % 2 ^ 16 : Nat) : Int) * 2 ^ min amount.toNat 16) = _
+      change RegWidth.wrap .w16 (((a.toNat % 2 ^ 16 : Nat) : Int) * 2 ^ min amount.toNat 16) = _
       rw [show (((a.toNat % 2 ^ 16 : Nat) : Int) * 2 ^ min amount.toNat 16) =
         ((a.toNat % 2 ^ 16 * 2 ^ min amount.toNat 16 : Nat) : Int) by push_cast; rfl, wrap_nat]
       change _ % 2 ^ 16 = _
@@ -115,7 +115,7 @@ theorem shift_left_expected : ShiftLeftExpected := by
         simp only [shlCode]
         evaluate
       rw [value, value_word, shl_word]
-      change Width.wrap .w32 ((a.toNat : Int) * 2 ^ min amount.toNat 32) = _
+      change RegWidth.wrap .w32 ((a.toNat : Int) * 2 ^ min amount.toNat 32) = _
       rw [show ((a.toNat : Int) * 2 ^ min amount.toNat 32) =
         ((a.toNat * 2 ^ min amount.toNat 32 : Nat) : Int) by push_cast; rfl, wrap_nat]
       exact shift_left_limit _ _ 32
@@ -130,7 +130,7 @@ theorem shift_left_expected : ShiftLeftExpected := by
         simp only [shlCode]
         evaluate
       rw [value, select_words, shl_wide, mov_words]
-      change Width.wrap .w64 (((low.toNat + 2 ^ 32 * high.toNat : Nat) : Int) * 2 ^ min amount.toNat 64) = _
+      change RegWidth.wrap .w64 (((low.toNat + 2 ^ 32 * high.toNat : Nat) : Int) * 2 ^ min amount.toNat 64) = _
       rw [wide_append, show (((low.toNat + 2 ^ 32 * high.toNat : Nat) : Int) * 2 ^ min amount.toNat 64) =
         (((low.toNat + 2 ^ 32 * high.toNat) * 2 ^ min amount.toNat 64 : Nat) : Int) by push_cast; rfl,
         wrap_nat]
@@ -151,7 +151,7 @@ theorem half_bounds (a : Word) : -2 ^ 15 ≤ (extended true a).toInt ∧ (extend
   simp only [reading, ite_true] at value
   rw [value]
   have := Nat.mod_lt a.toNat (by norm_num : 0 < 2 ^ 16)
-  simp only [IntType.read, ite_true, Width.toSigned, Width.bits]
+  simp only [IntType.read, ite_true, RegWidth.toSigned, RegWidth.bits]
   split_ifs <;> omega
 
 theorem shift_right_expected : ShiftRightExpected := by
@@ -168,7 +168,7 @@ theorem shift_right_expected : ShiftRightExpected := by
       have narrowed : (extended false a).toNat = a.toNat % 2 ^ 16 :=
         Int.ofNat_inj.mp (extended_reading false a)
       rw [value, value_half, shr_word, narrowed]
-      change Width.wrap .w16 (((a.toNat % 2 ^ 16 : Nat) : Int) / 2 ^ min amount.toNat 16) = _
+      change RegWidth.wrap .w16 (((a.toNat % 2 ^ 16 : Nat) : Int) / 2 ^ min amount.toNat 16) = _
       rw [show (((a.toNat % 2 ^ 16 : Nat) : Int) / 2 ^ min amount.toNat 16) =
         ((a.toNat % 2 ^ 16 / 2 ^ min amount.toNat 16 : Nat) : Int) by push_cast; rfl, wrap_nat,
         shift_right_limit _ _ 16 (Nat.mod_lt _ (by norm_num))]
@@ -181,7 +181,7 @@ theorem shift_right_expected : ShiftRightExpected := by
         simp only [shrCode]
         evaluate
       rw [value, value_word, shr_word]
-      change Width.wrap .w32 ((a.toNat : Int) / 2 ^ min amount.toNat 32) = _
+      change RegWidth.wrap .w32 ((a.toNat : Int) / 2 ^ min amount.toNat 32) = _
       rw [show ((a.toNat : Int) / 2 ^ min amount.toNat 32) =
         ((a.toNat / 2 ^ min amount.toNat 32 : Nat) : Int) by push_cast; rfl, wrap_nat,
         shift_right_limit _ _ 32 a.isLt]
@@ -198,7 +198,7 @@ theorem shift_right_expected : ShiftRightExpected := by
         evaluate
       have bound := (high ++ low).isLt
       rw [value, select_words, shr_wide, mov_words]
-      change Width.wrap .w64 (((low.toNat + 2 ^ 32 * high.toNat : Nat) : Int) / 2 ^ min amount.toNat 64) = _
+      change RegWidth.wrap .w64 (((low.toNat + 2 ^ 32 * high.toNat : Nat) : Int) / 2 ^ min amount.toNat 64) = _
       rw [← wide_append, show ((((high ++ low).toNat : Nat) : Int) / 2 ^ min amount.toNat 64) =
         (((high ++ low).toNat / 2 ^ min amount.toNat 64 : Nat) : Int) by push_cast; rfl,
         wrap_nat, shift_right_limit _ _ 64 bound]
@@ -220,7 +220,7 @@ theorem shift_right_expected : ShiftRightExpected := by
           IntType.read ⟨true, .w16⟩ (a.toNat % 2 ^ 16) / 2 ^ min amount.toNat 16 := by
         simp only [reading, ite_true]
         exact result
-      change Width.wrap .w16 (IntType.read ⟨true, .w16⟩ (a.toNat % 2 ^ 16) / 2 ^ min amount.toNat 16) = _
+      change RegWidth.wrap .w16 (IntType.read ⟨true, .w16⟩ (a.toNat % 2 ^ 16) / 2 ^ min amount.toNat 16) = _
       exact half_of_reading typed
   · match sources, count with
     | [a, amount], _ =>
@@ -255,16 +255,16 @@ theorem shift_right_expected : ShiftRightExpected := by
       rw [limited] at shifted
       have read : (high ++ low).toInt = IntType.read ⟨true, .w64⟩ (low.toNat + 2 ^ 32 * high.toNat) := by
         rw [← wide_append, BitVec.toInt_eq_toNat_cond]
-        simp only [IntType.read, ite_true, Width.toSigned, Width.bits]
+        simp only [IntType.read, ite_true, RegWidth.toSigned, RegWidth.bits]
         split_ifs <;> omega
       rw [read] at shifted
-      change Width.wrap .w64 (IntType.read ⟨true, .w64⟩ (low.toNat + 2 ^ 32 * high.toNat) /
+      change RegWidth.wrap .w64 (IntType.read ⟨true, .w64⟩ (low.toNat + 2 ^ 32 * high.toNat) /
         2 ^ min amount.toNat 64) = (Ops.ashrrevI64 (Ops.minU32 amount 63) (high ++ low)).toNat
       rw [← shifted]
       generalize Ops.ashrrevI64 (Ops.minU32 amount 63) (high ++ low) = result
       have := result.isLt
       rw [BitVec.toInt_eq_toNat_cond]
-      simp only [Width.wrap, Width.bits]
+      simp only [RegWidth.wrap, RegWidth.bits]
       split_ifs <;> omega
 
 /-! ### `add.u16x2`, `sub.u16x2` -/
@@ -282,15 +282,15 @@ theorem half_sums_expected : HalfSumsExpected := by
     apply word_congr
     have := a.isLt
     have := b.isLt
-    have second : (List.drop Width.w32.regs [a, b]).getD 0 0 = b := rfl
+    have second : (List.drop RegWidth.w32.regs [a, b]).getD 0 0 = b := rfl
     cases subtract
     · change _ = (Ops.pkAddU16 a b).toNat
       simp only [Ops.pkAddU16, halves_value, BitVec.toNat_add, BitVec.extractLsb'_toNat,
-        Nat.shiftRight_eq_div_pow, Width.value, List.getD_cons_zero, second, Bool.false_eq_true, ite_false]
+        Nat.shiftRight_eq_div_pow, RegWidth.value, List.getD_cons_zero, second, Bool.false_eq_true, ite_false]
       omega
     · change _ = (Ops.pkSubU16 a b).toNat
       simp only [Ops.pkSubU16, halves_value, BitVec.toNat_sub, BitVec.extractLsb'_toNat,
-        Nat.shiftRight_eq_div_pow, Width.value, List.getD_cons_zero, second, ite_true]
+        Nat.shiftRight_eq_div_pow, RegWidth.value, List.getD_cons_zero, second, ite_true]
       omega
 
 /-! ### `shf` -/

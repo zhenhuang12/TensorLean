@@ -12,13 +12,13 @@ namespace AMDGPU.Lowering.Rows
 variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
 /-- The code reads the loaded registers and no others. -/
-def ReadsLoaded (place : Placement) (code : Code) (inputs : List Width) (temp count : Nat) : Prop :=
+def ReadsLoaded (place : Placement) (code : Code) (inputs : List RegWidth) (temp count : Nat) : Prop :=
   place.Fits code ∧ place.sources = (List.range count).map (fun k => .vgpr (temp + k)) ∧ count = regCount inputs ∧
     place.predicates = [] ∧ place.masks = [] ∧ code.masks = []
 
 /-- After the load of `loaded` and the code, active lanes have the results in consecutive registers from
 `place.dst`. Inactive lanes keep them. -/
-def Converted (place : Placement) (code : Code) (inputs outputs : List Width)
+def Converted (place : Placement) (code : Code) (inputs outputs : List RegWidth)
     (result : List Nat → List Bool → Option (List Nat × List Bool)) (r r' : Regs) (temps : List Nat)
     (loaded : Fin 64 → List Word) : Prop :=
   ∃ words : Fin 64 → List Word,
@@ -29,7 +29,7 @@ def Converted (place : Placement) (code : Code) (inputs outputs : List Width)
 
 /-- `ld` of whole words into registers of any type. -/
 def LoadConvertedExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
-  ∀ (code : Code) (inputs outputs : List Width) (result : List Nat → List Bool → Option (List Nat × List Bool))
+  ∀ (code : Code) (inputs outputs : List RegWidth) (result : List Nat → List Bool → Option (List Nat × List Bool))
     (r : Regs) (address : Address) (location : Location) (queue : Queue) (count temp next : Nat) (place : Placement),
     Implements code inputs 0 outputs result → r.locate address = some location → location.queue = some queue →
     ReadsLoaded place code inputs temp count →
@@ -47,7 +47,7 @@ def LoadConvertedExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Pro
 /-- `ld` of 8 and 16 bits, and `ld.v2` of 8-bit elements, which is one access of 16 bits. The loaded word is
 extended by the sign or by zeros. -/
 def LoadNarrowConvertedExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
-  ∀ (code : Code) (input : Width) (outputs : List Width)
+  ∀ (code : Code) (input : RegWidth) (outputs : List RegWidth)
     (result : List Nat → List Bool → Option (List Nat × List Bool))
     (r : Regs) (address : Address) (location : Location) (queue : Queue) (short signed : Bool) (temp next : Nat)
     (place : Placement),
@@ -68,7 +68,7 @@ def LoadNarrowConvertedExpected (Group : Type) [DecidableEq Group] (waves : Nat)
 /-- `st`, `st.v2` and `st.v4`: the code runs first, and its result registers are stored. `narrow` is the size
 of an access of 8 or 16 bits, which takes one register. The address is in other registers. -/
 def StoreConvertedExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
-  ∀ (code : Code) (inputs outputs : List Width) (result : List Nat → List Bool → Option (List Nat × List Bool))
+  ∀ (code : Code) (inputs outputs : List RegWidth) (result : List Nat → List Bool → Option (List Nat × List Bool))
     (r : Regs) (address : Address) (location : Location) (queue : Queue) (next : Nat) (place : Placement),
     Implements code inputs 0 outputs result → r.locate address = some location → location.queue = some queue →
     place.Fits code → place.sources.length = regCount inputs → place.predicates = [] → place.masks = [] →

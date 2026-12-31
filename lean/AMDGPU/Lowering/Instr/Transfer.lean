@@ -38,8 +38,8 @@ theorem load_word (r : Regs) (src : Address) (from' : Location) (queue : Queue) 
   exact ⟨fun lane on some_ => words 0 Nat.zero_lt_one lane on some_, fun lane => rest_ 0 Nat.zero_lt_one lane, keeps⟩
 
 theorem box_word_expected : BoxWordExpected Group waves := by
-  intro r src dst from' to' loadQueue storeQueue temp saved within next next' foundSrc queuedSrc foundDst queuedDst free
-    savedLow withinLow scalars inside stores' target insideSrc insideDst separate
+  intro r src dst from' to' loadQueue storeQueue temp saved within next next' foundSrc queuedSrc foundDst queuedDst inOrder
+    free savedLow withinLow scalars inside stores' target insideSrc insideDst separate
   obtain ⟨a, runA, zero, keepsA⟩ := vector_step (r := r) (instr := .vop1 .mov temp (.scalar (.lit 0)))
     (value := fun _ => 0) fun _ => rfl
   obtain ⟨b, runB, copied, keepsB⟩ := copy_pair a saved execReg
@@ -62,10 +62,11 @@ theorem box_word_expected : BoxWordExpected Group waves := by
     (fun index member => before.1 index fun here => by
       simp only [List.append_nil, List.mem_singleton] at here
       exact free index (List.mem_append_left _ member) here)
-    fun index member => before.2 index fun here => by
+    (fun index member => before.2 index fun here => by
       have := scalars index (List.mem_append_left _ member)
       simp only [List.nil_append, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at here
-      omega
+      omega)
+    fun flat => absurd flat inOrder
   obtain ⟨loads, effect, lands⟩ := load_word (Group := Group) (waves := waves) r₁ src from' loadQueue temp next located₁
     queuedSrc
   refine ⟨r₁, r₂, loads, (runA.append runB).append runC, effect, runD, fun m g i rest result allowed same => ?_⟩
@@ -80,10 +81,11 @@ theorem box_word_expected : BoxWordExpected Group waves := by
   have located₃ := locate_congr foundDst queuedDst
     (fun index member => all.1 index fun here =>
       free index (List.mem_append_right _ member) (List.mem_singleton.mp here))
-    fun index member => all.2 index fun here => by
+    (fun index member => all.2 index fun here => by
       have := scalars index (List.mem_append_right _ member)
       simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at here
-      omega
+      omega)
+    fun _ => Vector.ext fun lane bound => exec₃ ⟨lane, bound⟩
   refine ⟨Vector.ext fun lane bound => exec₃ ⟨lane, bound⟩, all, ?_⟩
   obtain ⟨stores, effect', lands'⟩ := store_seen (Group := Group) (waves := waves) _ dst to' storeQueue 1 temp next'
     located₃ queuedDst (fun lane => r.exec[lane]) exec₃
@@ -110,7 +112,7 @@ theorem reduce_word_expected : ReduceWordExpected Group waves := by
   have exec := keeps.sameExec (by simp)
   have located := locate_congr foundDst queuedDst
     (fun index member => keeps.1 index fun here => apart index member (List.mem_singleton.mp here))
-    fun index _ => keeps.2 index List.not_mem_nil
+    (fun index _ => keeps.2 index List.not_mem_nil) fun _ => exec
   refine ⟨keeps, fun lane on k small => words 0 Nat.zero_lt_one lane on (inside lane on) k small, ?_⟩
   obtain ⟨atoms, effect', lands'⟩ := atom_row_expected (Group := Group) (waves := waves) _ dst to' atomQueue op none temp 0
     next' located queuedDst

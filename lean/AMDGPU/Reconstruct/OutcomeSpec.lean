@@ -124,6 +124,7 @@ def issue (g : Group) (x : Point) (queue : Queue) (op : Pending) (next : Nat) : 
   match queue with
   | .vm => { y with vm := x.vm ++ [op] }
   | .lgkm => { y with lgkm := x.lgkm ++ [op] }
+  | .flat => { y with lgkm := x.lgkm ++ [op], flat := op :: x.flat }
 
 /-- An operation that is valid by itself, or valid as a store to shared or mixed bytes, gives the
 next point of a path with cells. -/
@@ -134,6 +135,7 @@ def IssueExpected : Prop :=
     program x.pc = some (instr, size) → (∀ old ∈ x.vm ++ x.lgkm, old.hazard instr = false) →
     instr.effect x.regs (x.pc + size) = .memory queue op →
     P.OpValid access g i x.interval op ∨ P.ShareValid C access g i x.interval op →
+    (queue = .flat → C.flats) →
     P.NextWith C program access g i x (P.issue g x queue op (x.pc + size))
 
 end AMDGPU.Plan
