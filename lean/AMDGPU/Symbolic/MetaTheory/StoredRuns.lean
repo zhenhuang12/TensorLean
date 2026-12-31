@@ -143,7 +143,7 @@ theorem access_env {env env' : Env} (wf : G.Wf) (h : timely G bounds events = tr
   exact SymOp.denote_env fun id used => Graph.value_settled same wf settled id (small id used)
 
 theorem SymOp.denote_plain {env : Env} {op : SymOp} (plain : op.adds = false) :
-    (op.denote env G).isAtomic = false := by
+    (op.denote env G).isLate = false := by
   cases op <;> first | rfl | cases plain
 
 /-- No node depends on LDS after the listed intervals or on the memory of the program end. -/

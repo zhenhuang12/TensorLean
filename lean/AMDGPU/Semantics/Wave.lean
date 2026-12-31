@@ -575,6 +575,62 @@ def AtomicOp.rmw? : AtomicOp → Option (Rmw × (Word → Word))
   | .smax => some (.smax, id)
   | _ => none
 
+/-- What a buffer load into LDS moves (sections 9.1.9 and 10.3): the word at `reads[lane]` in global memory, or
+zero if there is no address, goes to `writes[lane]` in LDS. It counts in `VM_CNT`. -/
+structure Transfer where
+  mask : Lanes Bool
+  words : List (Lanes (Option Nat) × Lanes Nat)
+
+/-- `M0` holds the LDS address of lane 0 in 16 bits on gfx942 and 18 on gfx950. The two low bits are ignored. Every lane has room for its dwords,
+active or not. -/
+def Instr.transfer? (instr : Instr) (r : Regs) : Option Transfer :=
+  match instr with
+  | .ldsLoad target count addr resource => (r.locate (.buffer addr resource 0)).map fun location =>
+    let bits := match target with | .gfx942 => 16 | .gfx950 => 18
+    let start := (r.sgpr m0Reg).toNat % 2 ^ bits / 4 * 4
+    { mask := r.exec
+      words := (List.range count).map fun k => (location.address (4 * k),
+        Vector.ofFn fun lane : Fin 64 => start + 4 * count * lane.val + 4 * k) }
+  | _ => none
+
+/-- `DS_READ_B64_TR_B8`, which counts in `LGKM_CNT` and reads LDS. `source` gives the lane and byte that each
+byte comes from. -/
+structure ByteLoad where
+  dst : VReg
+  addresses : Lanes Nat
+  source : Fin 64 → Fin 8 → Fin 64 × Fin 8
+
+/-- The lower or `upper` register of the load. -/
+def ByteLoad.register (load : ByteLoad) (memory : Memory) (upper : Bool) : Lanes Word :=
+  Vector.ofFn fun lane =>
+    let byte (index : Nat) : BitVec 8 :=
+      let source := load.source lane (Fin.ofNat 8 (4 * upper.toNat + index))
+      memory (load.addresses[source.1] + source.2.val)
+    byte 3 ++ byte 2 ++ byte 1 ++ byte 0
+
+/-- Section 11.4 requires a full wave and an address aligned to the data size. -/
+def Instr.byteLoad? (instr : Instr) (r : Regs) : Option ByteLoad :=
+  match instr with
+  | .dsReadTr8 target dst addr offset =>
+    let addresses : Lanes Nat := Vector.ofFn fun lane => (r.vgpr addr)[lane].toNat + offset
+    if r.full ∧ ∀ lane : Fin 64, addresses[lane] % 8 = 0 then some ⟨dst, addresses, (device target).transpose8⟩
+    else none
+  | _ => none
+
+theorem Instr.transfer?_mask {instr : Instr} {r : Regs} {transfer : Transfer}
+    (found : instr.transfer? r = some transfer) : transfer.mask = r.exec := by
+  cases instr <;> simp only [Instr.transfer?, reduceCtorEq] at found
+  obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp found
+  rfl
+
+theorem Instr.byteLoad?_full {target : Target} {dst addr : VReg} {offset : Nat} {r : Regs}
+    {load : ByteLoad} (found : (Instr.dsReadTr8 target dst addr offset).byteLoad? r = some load) :
+    r.full = true ∧ load.dst = dst := by
+  simp only [Instr.byteLoad?] at found
+  split at found
+  · cases found; exact ⟨And.left ‹_ ∧ _›, rfl⟩
+  · cases found
+
 /-- An issued memory operation, with word addresses. -/
 inductive Pending where
   | sload (dst : SReg) (addresses : List Nat)
@@ -588,6 +644,10 @@ inductive Pending where
   | nstore (space : Space) (short : Bool) (writes : List (Nat × Word))
   /-- `DS_READ_B64_TR_B16`. `source` gives the lane and 16-bit item that each item comes from. -/
   | tload (dst : VReg) (addresses : Lanes Nat) (source : Fin 64 → Fin 4 → Fin 64 × Fin 4)
+  /-- `DS_READ_B64_TR_B8`. -/
+  | bload (load : ByteLoad)
+  /-- A buffer load into LDS. -/
+  | fill (transfer : Transfer)
   /-- Combine each word with an operand in one step, without returning the old value. -/
   | rmw (space : Space) (kind : Rmw) (writes : List (Nat × Word))
   /-- An atomic operation that returns the old value or depends on the order of its lanes. -/
@@ -618,7 +678,7 @@ def regWrites (memory : Space → Memory) : Pending → List RegWrite
   | .vload space dst mask addresses =>
     addresses.zipIdx.map fun entry => .v (dst + entry.2) mask
       (entry.1.map fun address => (address.map (memory space).read).getD 0)
-  | .store .. | .nstore .. | .rmw .. => []
+  | .store .. | .nstore .. | .rmw .. | .fill _ => []
   -- Lanes in ascending order. A completion may choose any order.
   | .lanewise op => op.regWrites (memory op.space) (List.finRange 64)
   | .nload space load dst mask addresses old =>
@@ -627,6 +687,8 @@ def regWrites (memory : Space → Memory) : Pending → List RegWrite
   | .tload dst addresses source =>
     [.v dst allLanes (transposed (memory .lds) addresses source false),
       .v (dst + 1) allLanes (transposed (memory .lds) addresses source true)]
+  | .bload load => [.v load.dst allLanes (load.register (memory .lds) false),
+      .v (load.dst + 1) allLanes (load.register (memory .lds) true)]
   | .deliver dst mask values => values.zipIdx.map fun entry => .v (dst + entry.2) mask entry.1
 
 /-- Words read by active lanes. -/
@@ -642,6 +704,10 @@ def reads : Pending → List (Space × Nat)
     if mask[lane] then addresses[lane].map (space, ·) else none
   | .tload _ addresses _ => (List.finRange 64).flatMap fun lane =>
     [(.lds, addresses[lane]), (.lds, addresses[lane] + 4)]
+  | .bload load => (List.finRange 64).flatMap fun lane =>
+    [(.lds, load.addresses[lane]), (.lds, load.addresses[lane] + 4)]
+  | .fill transfer => transfer.words.flatMap fun word => (List.finRange 64).filterMap fun lane =>
+    if transfer.mask[lane] then word.1[lane].map (.global, ·) else none
 
 /-- The bytes read or written at each address. -/
 def size : Pending → Nat
@@ -658,6 +724,7 @@ def vregs : Pending → List VReg
   | .vload _ dst _ addresses => (List.range addresses.length).map (dst + ·)
   | .nload _ _ dst _ _ _ => [dst]
   | .tload dst _ _ => [dst, dst + 1]
+  | .bload load => [load.dst, load.dst + 1]
   | .deliver dst _ values => (List.range values.length).map (dst + ·)
   | .lanewise op => op.result.toList
   | _ => []
@@ -896,7 +963,9 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
   | .vcmpLtF64 dst a b =>
     .regs (writeS64 dst (BitVec.ofFnLE fun lane : Fin 64 =>
       r.exec[lane] && F64.less (r.fsrc64 lane a) (r.fsrc64 lane b))) next
-  | .ldsLoad .. => .fault
+  | .ldsLoad .. => match instr.transfer? r with
+    | none => .fault
+    | some transfer => .memory .vm (.fill transfer)
   | .setMode _ _ _ resolved => if resolved then .regs [] next else .fault
   | .flush target op dst a b c =>
     .regs [vector dst fun lane =>
@@ -1003,7 +1072,9 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
     if r.full ∧ ∀ lane : Fin 64, addresses[lane] % 8 = 0 then
       .memory .lgkm (.tload dst addresses (device target).transpose16)
     else .fault
-  | .dsReadTr8 .. => .fault
+  | .dsReadTr8 .. => match instr.byteLoad? r with
+    | none => .fault
+    | some byteLoad => .memory .lgkm (.bload byteLoad)
   | .dsBpermute dst addr src offset =>
     .memory .lgkm (.deliver dst r.exec [Vector.ofFn fun lane =>
       let source := Fin.ofNat 64 (((r.vgpr addr)[lane].toNat + offset) / 4)
@@ -1076,47 +1147,5 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
       { space := location.space, op, addresses := location.address 0, mask := r.exec
         data := r.vgpr data, result
         compare := if op = .cmpswap then r.vgpr compare else Vector.replicate 64 0 }
-
-/-- What a buffer load into LDS moves (sections 9.1.9 and 10.3): the word at `reads[lane]` in global memory, or
-zero if there is no address, goes to `writes[lane]` in LDS. It counts in `VM_CNT`. -/
-structure Transfer where
-  mask : Lanes Bool
-  words : List (Lanes (Option Nat) × Lanes Nat)
-
-/-- `M0` holds the LDS address of lane 0 in 16 bits on gfx942 and 18 on gfx950. The two low bits are ignored. Every lane has room for its dwords,
-active or not. -/
-def Instr.transfer? (instr : Instr) (r : Regs) : Option Transfer :=
-  match instr with
-  | .ldsLoad target count addr resource => (r.locate (.buffer addr resource 0)).map fun location =>
-    let bits := match target with | .gfx942 => 16 | .gfx950 => 18
-    let start := (r.sgpr m0Reg).toNat % 2 ^ bits / 4 * 4
-    { mask := r.exec
-      words := (List.range count).map fun k => (location.address (4 * k),
-        Vector.ofFn fun lane : Fin 64 => start + 4 * count * lane.val + 4 * k) }
-  | _ => none
-
-/-- `DS_READ_B64_TR_B8`, which counts in `LGKM_CNT` and reads LDS. `source` gives the lane and byte that each
-byte comes from. -/
-structure ByteLoad where
-  dst : VReg
-  addresses : Lanes Nat
-  source : Fin 64 → Fin 8 → Fin 64 × Fin 8
-
-/-- The lower or `upper` register of the load. -/
-def ByteLoad.register (load : ByteLoad) (memory : Memory) (upper : Bool) : Lanes Word :=
-  Vector.ofFn fun lane =>
-    let byte (index : Nat) : BitVec 8 :=
-      let source := load.source lane (Fin.ofNat 8 (4 * upper.toNat + index))
-      memory (load.addresses[source.1] + source.2.val)
-    byte 3 ++ byte 2 ++ byte 1 ++ byte 0
-
-/-- Section 11.4 requires a full wave and an address aligned to the data size. -/
-def Instr.byteLoad? (instr : Instr) (r : Regs) : Option ByteLoad :=
-  match instr with
-  | .dsReadTr8 target dst addr offset =>
-    let addresses : Lanes Nat := Vector.ofFn fun lane => (r.vgpr addr)[lane].toNat + offset
-    if r.full ∧ ∀ lane : Fin 64, addresses[lane] % 8 = 0 then some ⟨dst, addresses, (device target).transpose8⟩
-    else none
-  | _ => none
 
 end AMDGPU

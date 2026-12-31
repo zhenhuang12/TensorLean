@@ -80,7 +80,7 @@ theorem lds_byte {offset : Id} {delta : Nat} {lane : Fin 64} {address : Nat}
 structure Touches (op : Pending) (touched : Touched) : Prop where
   reads : ∀ entry ∈ op.reads, entry.1 = .lds → (entry.2, op.size) ∈ touched.reads
   writes : (entriesOf op .lds).map range = touched.writes
-  plain : (touched.reads ≠ [] ∨ touched.writes ≠ []) → op.isAtomic = false
+  plain : (touched.reads ≠ [] ∨ touched.writes ≠ []) → op.isLate = false
 
 theorem isGlobal_touches {op : SymOp} (h : op.isGlobal = true) :
     Touches (op.denote env G) ⟨[], []⟩ := by

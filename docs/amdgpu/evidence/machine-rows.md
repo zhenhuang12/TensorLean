@@ -100,12 +100,14 @@
 | [AMDGPU/Semantics/MachineFlatSpec.lean](../../../lean/AMDGPU/Semantics/MachineFlatSpec.lean) | `FlatWindowExpected`、`FlatEffectExpected`、`FlatWaitExpected`、`FlatOrderExpected` |
 | [AMDGPU/Semantics/MachineLaunchSpec.lean](../../../lean/AMDGPU/Semantics/MachineLaunchSpec.lean) | `PositionExpected`、`WorkItemExpected`、`ExecExpected`、`IdentifierExpected`、`KernargExpected`、`StartExpected` |
 | [AMDGPU/Semantics/MachineSpec.lean](../../../lean/AMDGPU/Semantics/MachineSpec.lean) | `BarrierExpected`、`BarrierIgnoresCounters`、`EndExpected`、`VectorOrderExpected`、`LocalityExpected`、`StaleExpected`、`OwnStoreExpected`、`EarlyExpected`、`LdsVisibleExpected`、`LaneOrderExpected`、`AtomicOrderExpected`、`LanewiseExpected`、`CommutingExpected`、`AgentExpected`、`NoStuckExpected`、`DeadlockExpected`、`TerminationExpected`、`ConflictExpected`、`InactiveLaneExpected`、`ExecZeroExpected` |
+| [AMDGPU/Semantics/MachineTransferSpec.lean](../../../lean/AMDGPU/Semantics/MachineTransferSpec.lean) | `LdsLoadEffectExpected`、`LdsLoadLandsExpected`、`LdsLoadEarlyExpected`、`ByteLoadExpected` |
 
 `Plan.Valid.correct` 的命题与证明在 [Sound.lean](../../../lean/AMDGPU/Reconstruct/Sound.lean)。
 
 ## 模型与计划的限制
 
-- 不返回旧值的整数加、减、与、或、异或、最小、最大原子操作解码为 `Pending.rmw`，可以进入 `Plan`。返回旧值的、浮点的、交换和比较交换的原子操作为 `Pending.lanewise`，机器按 lane 逐个执行，`Plan` 不接受。64 位原子操作未建模。
+- 不返回旧值的整数加、减、与、或、异或、最小、最大原子操作解码为 `Pending.rmw`，可以进入 `Plan`。返回旧值的、浮点的、交换和比较交换的原子操作为 `Pending.lanewise`，机器按 lane 逐个执行，`Plan` 不接受。64 位原子操作（捕获中的 `global_atomic_add_x2`、`global_atomic_cmpswap_x2`）和 `s_atomic_swap` 不被解码，机器没有对应规则。
+- 缓冲区到 LDS 的直接加载为 `Pending.fill`，在 `VM_CNT` 队列中按序完成，完成前它要写的 LDS 字节可为任意值。`DS_READ_B64_TR_B8` 为 `Pending.bload`。两者有机器规则和 `MachineTransferSpec` 中的命题。`Plan` 不接受 `Pending.fill`，符号执行也不接受这两条指令，因此使用它们的 kernel 还不能得到证书。
 - `flat` 访问单独排队，可在其他操作之前或之后完成。只有同时等待两个计数器到零才覆盖它。只等一个计数器，或先后各等一个，模型都不视为已完成。因此，靠分开的两次等待来同步 `flat` 访问的 kernel，其反证须人工核对。各 lane 同时指向 LDS 和全局内存，或指向私有内存时，机器判为出错。`Plan` 通过 `Cells.flats` 接受 `flat` 读取和写入，不接受 `flat` 原子操作。
 - 两个目标各 49 份捕获中没有 `v_mfma_i32_*_i8`，不需要对应规则。
 - `Plan` 的求和只覆盖全局内存。被累加的字在整个启动中不得读取，也不得普通写入。

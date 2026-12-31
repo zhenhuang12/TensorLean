@@ -141,7 +141,7 @@ theorem Choices.step [Fintype Group] (family : Choices plan cells paths program 
   · exact ⟨c, _, _, follows.step acts (inv.settles V acts single)⟩
   simp only [not_forall, not_not] at single
   obtain ⟨g, i, op, completes, byte, stores, mixed⟩ := single
-  obtain ⟨member, order, perm, left⟩ := acts.completes completes
+  obtain ⟨member, views, order, arrives, left⟩ := acts.completes completes
   have w := inv.wave g i
   have here := w.interval_eq fun done => by
     have status := w.status
@@ -149,15 +149,16 @@ theorem Choices.step [Fintype Group] (family : Choices plan cells paths program 
     rw [status.2] at member
     simp at member
   have holds := w.holds V member
+  have perm := arrives.trans (.of_eq (holds.arrived _ _))
   have valid := V.pointValid g i _ w.bound
   have recent := valid.recent op ((subset_outstanding w.vm w.lgkm.sub).subset member)
     stores.space
   obtain ⟨k, small, issued, same⟩ := V.recent_issued g i _ w.bound op recent
   have at_interval : ((paths c).point g i k).interval = interval g := same.trans here
-  have plain : op.isAtomic = false := by
+  have plain : op.isLate = false := by
     obtain ⟨entry, stored, -⟩ := stores
     cases op with
-    | rmw | lanewise => simp [Pending.stores] at stored
+    | rmw | lanewise | fill => simp [Pending.stores] at stored
     | _ => rfl
   obtain ⟨land, written⟩ := Pending.plain_land plain
   have perm' := perm

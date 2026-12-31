@@ -497,7 +497,7 @@ theorem regs_masked {instr : Instr} {r : Regs} {next pc : Nat} {writes}
 /-- The lanes an operation returns values for. -/
 def _root_.AMDGPU.Pending.Masked (r : Regs) : Pending → Prop
   | .vload _ _ mask _ | .nload _ _ _ mask .. | .deliver _ mask _ => mask = r.exec
-  | .tload .. => r.full = true
+  | .tload .. | .bload _ => r.full = true
   | .lanewise op => op.mask = r.exec
   | _ => True
 
@@ -515,13 +515,14 @@ theorem memory_masked {instr : Instr} {r : Regs} {next : Nat} {queue op}
        first
        | exact trivial
        | exact rfl
-       | exact And.left ‹_ ∧ _›)
+       | exact And.left ‹_ ∧ _›
+       | exact (Instr.byteLoad?_full ‹_›).1)
 
 theorem loaded_masked {r : Regs} {op : Pending} {views} (masked : op.Masked r) :
     ∀ write ∈ op.loaded views, write.Masked r.exec := by
   intro write member
   cases op with
-  | store | nstore | rmw => simp [Pending.loaded] at member
+  | store | nstore | rmw | fill => simp [Pending.loaded] at member
   | nload =>
     simp only [Pending.loaded, List.mem_singleton] at member
     subst member
@@ -532,7 +533,7 @@ theorem loaded_masked {r : Regs} {op : Pending} {views} (masked : op.Masked r) :
   | vload | deliver | lanewise =>
     obtain ⟨_, -, rfl⟩ := List.mem_map.mp member
     exact masked
-  | tload =>
+  | tload | bload =>
     simp only [Pending.loaded, List.mem_cons, List.not_mem_nil, or_false] at member
     rcases member with rfl | rfl <;> exact (full_exec masked).symm
 
@@ -566,7 +567,11 @@ theorem exec_zero_expected : ExecZeroExpected := by
     | simp only [reduceCtorEq] at effect
     | (simp only [Effect.memory.injEq] at effect
        obtain ⟨-, rfl⟩ := effect
-       refine .inr ⟨?_, fun space => ?_⟩ <;>
+       first
+       | exact absurd (Instr.byteLoad?_full ‹_›).1 (by simp [partial'])
+       | refine .inr ⟨?_, fun space => ?_⟩ <;>
+         simp +contextual [Pending.reads, Instr.transfer?_mask ‹_›, Pending.written, off']
+       | refine .inr ⟨?_, fun space => ?_⟩ <;>
          simp [Pending.reads, Pending.written, Pending.stores, Atomic.address?, off'])
 
 end AMDGPU.Machine

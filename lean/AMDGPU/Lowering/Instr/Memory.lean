@@ -1,6 +1,7 @@
 import AMDGPU.Lowering.Instr.MemorySpec
 import AMDGPU.Lowering.Instr.Sync
 import AMDGPU.Semantics.MemoryBytes
+import AMDGPU.Reconstruct.Loads
 
 namespace AMDGPU.Lowering.Rows
 
@@ -45,7 +46,7 @@ theorem complete_no_stores (m : Machine Group waves) (g : Group) (i : Fin waves)
     (m.complete g i op rest result).global = m.global ∧
       (m.complete g i op rest result).lds = m.lds := by
   have order space : result.order space = [] :=
-    List.perm_nil.mp ((allowed.order space).trans (.of_eq (none space)))
+    List.perm_nil.mp ((allowed.order space).trans (.of_eq (Pending.arrived_nil (none space) _)))
   have same (memory : Memory) : op.land memory [] = memory := by cases op <;> rfl
   simp [Machine.complete, Machine.setWave, order, same]
 
