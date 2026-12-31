@@ -57,7 +57,7 @@ taskset -c 0-3 nice -n 19 python3 scripts/lint/coverage.py --proofs "$proof_chec
 
 每个 `(target, source)` 先在主仓 [contracts.py](../../scripts/lint/contracts.py) 登记由规格独立确定的 `Contract`。七类均要指定证明模块和预期子义务。一个 `Check` 指定主仓命题模块、命题名、定理名及结论方向。按 PTX 声明或独立子义务键逐条登记。生产入口允许按已有官方依据登记 `Skip`。局部验证通过后仍保持 `todo`，全部适用子义务经独立回放通过后才可结项。登记新合同时需审查输入域、程序语义、执行量词和误差界，禁止从证书或清单反向生成命题。
 
-验证器按行分别导入证书，用 Lean 核对命题和定理的所属模块、定理类型与公理，拒绝重复复用同一个定理名。共享证明需要逐个实例化。生产合同另填 `capture_sha256`，由 `capture_digest` 从已校验的采集结果计算，覆盖源码、目标、输入配置、启动顺序、所有代码对象 SHA-256、ABI 和指令清单。生产命题接受该摘要作为参数，必须把摘要对应的实际程序纳入规格。全量签收时重新实测并比对。审查合同定义时须确认命题确实约束了该程序，类型检查本身无法排除忽略参数的定义。
+验证器按行分别导入证书，用 Lean 核对命题和定理的所属模块、定理类型与公理，拒绝重复复用同一个定理名。共享证明需要逐个实例化。生产合同另填 `capture_sha256`，由 `capture_digest` 从已校验的采集结果计算，覆盖源码、目标、输入配置、启动顺序、所有代码对象 SHA-256、ABI 和指令清单。生产命题接受该摘要作为参数，必须把摘要对应的实际程序纳入规格。全量签收时重新实测并比对。审查合同定义时须确认命题确实约束了该程序，`verify.py` 拒绝语法上未使用参数的定义，但无法识别 `words = words` 一类恒真的使用，这一点由合同评审负责。
 
 | 字段 | 内容 |
 | --- | --- |
@@ -142,6 +142,7 @@ git -C proofs diff --name-status 948dc9e985b96bd908e6a716c627393b2a728504 HEAD
 | `python3 tools/amdgpu/verify.py --target gfx950 --case fa2-launch` | 离线读取固定摘要的 [官方 FA2 采集包](evidence/fa2-delta.md)，复核 ELF 及反汇编，生成每个描述符的 Lean 检查和错误输入负测 |
 | `python3 tools/amdgpu/verify.py --target gfx950 --hardware` | 用 ROCm 版 PyTorch、Triton 3.8、固定 AITER 与 LLVM 在真机执行一组 BF16 FA2 前后向，检查 Delta，导出实测调用与产物。需要 `/opt/rocm/llvm/bin` 或匹配的 `ROCM_PATH` |
 | `python3 tools/amdgpu/verify.py --target gfx950 --check-capture /path/to/run` | 无 GPU 复核已有采集的来源字段、目标、固定样例配置、三次启动顺序、HSACO 哈希、代码字节、入口与参数区间。外部目录须另行核实来源和保管链，数值结果须由硬件命令复现 |
+| `python3 tools/amdgpu/verify.py --target gfx950 --check-capture /path/to/run --source /path/to/aiter` | 另核对归档源码与采集记录的摘要、固定的源码树标识，以及 TTIR 中的源码位置。见 [源码与采集件的对应](frontend.md#源码与采集件的对应) |
 | `python3 tools/amdgpu/verify.py --target gfx950 --case fa2-launch --capture-dir /path/to/run` | 对本次实机采集的描述符运行 Lean 正反例，报告保留清单摘要和实际启动的代码对象摘要 |
 | `python3 tools/amdgpu/verify.py --target gfx950 --replay-passed --proofs proofs` | 执行四项 lint，逐行回放所有 `pass` 合同。零行可通过此检查。缺定理、命题类型或公理错误、缺登记的证书文件均失败。未完成的入口列入 `pending`，结果始终为 `signed_off=false` |
 | `python3 tools/amdgpu/verify.py --target gfx950 --offline --proofs proofs` | 另执行两种局部检查。自动识别尚未完成的 Goal、BugDisproof，允许对应行保持 `todo`。外部阻塞可在 `blocked` 的 JSON 中登记 `target`、`sources`、`certificate`。存在未结项、待验证证书或空生产证书仓时保留回放记录，报告 `failed` 并非零退出 |
@@ -151,7 +152,7 @@ git -C proofs diff --name-status 948dc9e985b96bd908e6a716c627393b2a728504 HEAD
 
 ### FP8 实机对照
 
-在 ROCm 设备上运行 `python3 tests/amdgpu/fp8_hardware.py --target gfx950 --output /tmp/fp8.json`。它解码全部 256 个编码，并对每个有限值、相邻值中点及中点两侧的 FP32 输入做编码，核对就近取偶。结果与 [Lean 中的格式](../../lean/AMDGPU/Lowering/FloatFormat.lean) 使用同一组参数。[gfx950](evidence/fp8-gfx950.json) 与 [gfx942](evidence/fp8-gfx942.json) 的结果均无差异。
+在 ROCm 设备上运行 `python3 tests/amdgpu/fp8_hardware.py --target gfx950 --output /tmp/fp8.json`。它解码全部 256 个编码，并对每个有限值、相邻值中点及中点两侧的 FP32 输入做编码，核对就近取偶。结果与 [Lean 中的格式](../../lean/AMDGPU/Semantics/FloatFormat.lean) 使用同一组参数。[gfx950](evidence/fp8-gfx950.json) 与 [gfx942](evidence/fp8-gfx942.json) 的结果均无差异。
 
 ### CI
 

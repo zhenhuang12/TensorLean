@@ -9,11 +9,12 @@ register always holds a code, so these statements give the exact result rounded 
 with subnormals kept. They also cover infinities, NaN and the sign of zero where the ISA fixes them. No
 statement mentions the bits of a NaN.
 
-`.ftz` is not covered: the kernels run with `FP32_DENORM = 3`. The `.f64`, `.f16` and packed `.f16x2`
-types have no decoded opcodes yet.
+`PtxSem` drops `.ftz` as it drops rounding. The kernels run with `FP32_DENORM = 3`, which keeps
+subnormals, so a result here is at least as close to the exact one. The `.f64` type and arithmetic on
+`.f16` and `.f16x2` have no decoded opcodes.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 open F32 (decode order opposite addExpected mulExpected fmaExpected decodeBf16)
 
@@ -67,6 +68,27 @@ def FloatSaturateExpected : Prop :=
         .fop2 target .min dst ⟨.vgpr dst, false⟩ ⟨.scalar (.lit 0x3f800000), false⟩] r dst [] fun lane value =>
       ∀ p, order (decode (r.vsrc lane a)) = some p →
         order (decode value) = some ((p ⊔ ((0 : ℚ) : WithTop ℚ)) ⊓ ((1 : ℚ) : WithTop ℚ))
+
+/-- The interval [0, 1]. PTX gives 0 for a NaN (`.sat`, PTX ISA 9.7.3). -/
+def Saturated (exact value : Word) : Prop :=
+  (∀ p, order (decode exact) = some p →
+    order (decode value) = some ((p ⊔ ((0 : ℚ) : WithTop ℚ)) ⊓ ((1 : ℚ) : WithTop ℚ))) ∧
+  (decode exact = .nan → value = 0)
+
+/-- `.sat` by the output modifier `CLAMP`, in one instruction. `exact` is the result without `.sat`. -/
+def FloatClampExpected : Prop :=
+  ∀ (target : Target) (dst : Nat) (a b c : VSrc) (r : Regs),
+    (∀ op : FloatBinary, let instr := match op with
+        | .add => Instr.fclamp2 target .add dst ⟨a, false⟩ ⟨b, false⟩
+        | .sub => .fclamp2 target .add dst ⟨a, false⟩ ⟨b, true⟩
+        | .mul => .fclamp2 target .mul dst ⟨a, false⟩ ⟨b, false⟩
+        | .min => .fclamp2 target .min dst ⟨a, false⟩ ⟨b, false⟩
+        | .max => .fclamp2 target .max dst ⟨a, false⟩ ⟨b, false⟩
+      FloatResult [instr] r dst [] fun lane value =>
+        ∃ exact, op.Result (r.vsrc lane a) (r.vsrc lane b) exact ∧ Saturated exact value) ∧
+    FloatResult [.fclamp3 target .fma dst ⟨a, false⟩ ⟨b, false⟩ ⟨c, false⟩] r dst [] fun lane value =>
+      ∃ exact, decode exact = fmaExpected (decode (r.vsrc lane a)) (decode (r.vsrc lane b))
+        (decode (r.vsrc lane c)) ∧ Saturated exact value
 
 /-- The magnitude of a value. -/
 def magnitudeValue : Value → Value
@@ -196,10 +218,64 @@ def FloatPredicateExpected : Prop :=
         some ([], [holds, !holds])
       | _ => none
 
+/-! ### Conversions between floats and integers -/
+
+/-- The rounding modes `.rni`, `.rzi`, `.rmi` and `.rpi`. -/
+inductive IntegerRound | nearest | zero | down | up
+  deriving DecidableEq, Repr
+
+def IntegerRound.opcode : IntegerRound → FOp1
+  | .nearest => .rndne
+  | .zero => .trunc
+  | .down => .floor
+  | .up => .ceil
+
+/-- `z` is the integer to which the mode takes `x`. The nearest one is even when two are equally near. -/
+def IntegerRound.Takes (mode : IntegerRound) (x : ℚ) (z : ℤ) : Prop :=
+  match mode with
+  | .nearest => |x - z| ≤ 1 / 2 ∧ (|x - z| = 1 / 2 → z % 2 = 0)
+  | .zero => |(z : ℚ)| ≤ |x| ∧ |x| < |(z : ℚ)| + 1 ∧ 0 ≤ x * z
+  | .down => (z : ℚ) ≤ x ∧ x < z + 1
+  | .up => x ≤ z ∧ (z : ℚ) < x + 1
+
+/-- `cvt{.rni|.rzi|.rmi|.rpi}.f32.f32`: an integral value, exact. -/
+def FloatIntegralExpected : Prop :=
+  ∀ (target : Target) (mode : IntegerRound) (dst : Nat) (a : VSrc) (r : Regs),
+    FloatResult [.fop1 target mode.opcode dst ⟨a, false⟩] r dst [] fun lane value =>
+      (∀ x, F32.number? (r.vsrc lane a) = some x → ∃ z : ℤ, mode.Takes x z ∧ F32.number? value = some (z : ℚ)) ∧
+      (∀ negative, decode (r.vsrc lane a) = .inf negative → decode value = .inf negative) ∧
+      (decode (r.vsrc lane a) = .nan → decode value = .nan)
+
+def integerFromFloat (target : Target) (mode : IntegerRound) (signed : Bool) (dst : Nat) (a : VSrc) :
+    List Instr :=
+  [.fop1 target mode.opcode dst ⟨a, false⟩,
+    .fop1 target (if signed then .cvtI32F32 else .cvtU32F32) dst ⟨.vgpr dst, false⟩]
+
+/-- `cvt{.rni|.rzi|.rmi|.rpi}.{s32|u32}.f32`: the integer of the mode, clamped to the type. A NaN gives
+0, where PTX leaves `PtxSem` undefined. -/
+def FloatToIntegerExpected : Prop :=
+  ∀ (target : Target) (mode : IntegerRound) (signed : Bool) (dst : Nat) (a : VSrc) (r : Regs),
+    let low : ℤ := if signed then -2 ^ 31 else 0
+    let high : ℤ := if signed then 2 ^ 31 - 1 else 2 ^ 32 - 1
+    FloatResult (integerFromFloat target mode signed dst a) r dst [] fun lane value =>
+      (∀ x, F32.number? (r.vsrc lane a) = some x →
+        ∃ z : ℤ, mode.Takes x z ∧ value = BitVec.ofInt 32 (max low (min high z))) ∧
+      (∀ negative, decode (r.vsrc lane a) = .inf negative →
+        value = BitVec.ofInt 32 (if negative then low else high)) ∧
+      (decode (r.vsrc lane a) = .nan → value = 0)
+
+/-- `cvt.rn.f32.{s32|u32}`: the integer rounded once to nearest even. Every 32-bit integer is in range. -/
+def IntegerToFloatExpected : Prop :=
+  ∀ (target : Target) (signed : Bool) (dst : Nat) (a : VSrc) (r : Regs),
+    FloatResult [.fop1 target (if signed then .cvtF32I32 else .cvtF32U32) dst ⟨a, false⟩] r dst []
+      fun lane value =>
+        let exact : ℤ := if signed then (r.vsrc lane a).toInt else (r.vsrc lane a).toNat
+        F32.number? value = some (Spec.Numerics.FloatFormat.fp32.round (exact : ℚ))
+
 /-! ### Integer conversions -/
 
 /-- `cvt` between integer types: the source is read by its type and reduced to the width of the result. -/
-def convertInteger (source : IntType) (result : Width) : Code :=
+def convertInteger (source : IntType) (result : RegWidth) : Code :=
   let low : Step := match source.width with
     | .w16 => if source.signed then .op3 .bfeI32 (.src 0) (.lit 0) (.lit 16) else .op2 .and (.lit 0xffff) (.src 0)
     | _ => .op1 .mov (.src 0)
@@ -211,10 +287,10 @@ def convertInteger (source : IntType) (result : Width) : Code :=
   | _ => { steps := [low], words := [.tmp 0] }
 
 def ConvertIntegerExpected : Prop :=
-  ∀ (source : IntType) (result : Width),
+  ∀ (source : IntType) (result : RegWidth),
     Implements (convertInteger source result) [source.width] 0 [result] fun operands _ =>
       match operands with
       | [a] => some ([result.wrap (source.read a)], [])
       | _ => none
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

@@ -12,8 +12,9 @@ the cases. It is an independent check of instructions and contains no library ke
 
 The model must give the same bits, except that any NaN equals any other NaN where a case is marked
 as a float case. The report then counts where the bits of the NaNs come from, which the model leaves to
-`Device.nan`. Where the ISA manual leaves a result open the report holds measurements instead: these
-decide which hypothesis of AMDGPU/Semantics/Accuracy.lean the device supports.
+`Device.nan`. Where the model leaves other bits to `device`, the case names them, all others are compared,
+and `measure` checks the open ones against what AMDGPU/Semantics/Accuracy.lean supposes or Device.lean
+remarks. The report also holds the measurements.
 """
 
 import argparse
@@ -32,6 +33,8 @@ from collections.abc import Callable
 from datetime import datetime, timezone
 from fractions import Fraction
 from pathlib import Path
+
+import isa_launch
 
 ROOT = Path(__file__).resolve().parents[2]
 LLVM_MC = Path(os.environ.get("ROCM_PATH", "/opt/rocm")) / "llvm/bin/llvm-mc"
@@ -52,15 +55,25 @@ class Case:
     outputs: int = 1
     inputs: str = "bits"
     is_float: bool = False
+    # Whether pairs of results are binary64 codes, whose NaNs may differ too.
+    is_double: bool = False
     # Whether the results are binary16 codes, whose NaNs may differ too.
     is_half: bool = False
+    # Whether each half of a result is a BF16 code, whose NaNs may differ too.
+    is_bf16: bool = False
     only: str | None = None
-    # Whether the manual leaves the result open for these inputs of a lane.
+    # Whether the model leaves the whole result to `device` for these inputs of a lane.
     unclear: Callable | None = None
-    # Replaces the comparison with Lean: (inputs, outputs) of all waves to (failures, measurements).
+    # The bits that the model leaves to `device`: (lane, first lane of the wave) to a mask for each output.
+    open_bits: Callable | None = None
+    # The model only applies `device` to a value that it computes. Gives these values for the inputs of a lane.
+    # The default `Device` returns them, so the model must print them. `measure` checks the device.
+    operand: Callable | None = None
+    # The hypothesis that the device acts as the model does on this other code.
+    reference: str | None = None
+    # Checks the device by itself, against a hypothesis of Accuracy.lean, a remark in Device.lean or another
+    # implementation: (inputs, outputs) of all waves to (failures, measurements).
     measure: Callable | None = None
-    # Compare with Lean although `measure` is given.
-    compared: bool = False
     # Count where the bits of a NaN in the first output come from, among this many inputs.
     operands: int = 0
     # Whether the model gives the case a meaning.
@@ -199,6 +212,16 @@ def documented_accuracy(function, special):
         return failures, {"largest_error_ulp": worst, "denormal_flushed": flushing}
 
     return measure
+
+
+def handed_to_device(operation):
+    """What IsaRun prints for an approximate operation: its operand, marked with the operation."""
+    mark = APPROXIMATE.index(operation) + 1 << 8 | 0xA5
+    return lambda lane: [lane[0] ^ mark]
+
+
+# In the order of `mark` in IsaRun.lean.
+APPROXIMATE = ["exp", "log", "rcp", "sqrt", "rsq", "rcp_iflag"]
 
 
 def exp2(value):
@@ -397,6 +420,7 @@ def vector_cases():
         "v_cvt_pk_bf16",
         "v_cvt_pk_bf16_f32 v48, v40, v41",
         only="gfx950",
+        is_bf16=True,
         measure=bf16_pair,
     )
     yield Case("v_mad_u64_u32", "v_mad_u64_u32 v[48:49], s[40:41], v40, v41, v[42:43]; s_nop 1; "
@@ -473,7 +497,7 @@ def wide_cases():
                outputs=2, is_float=True)  # fmt: skip
     yield Case("v_bitop3_b16", "v_bitop3_b16 v48, v40, v41, v42 bitop3:0x28; v_mov_b32 v49, v43; "
                "v_bitop3_b16 v49, v40, v41, 1 bitop3:0xe4", outputs=2, only="gfx950",
-               measure=bitop3_half)  # fmt: skip
+               measure=bitop3_half, open_bits=lambda *_: [0xFFFF0000] * 2)  # fmt: skip
     parts = ["DWORD", "WORD_0", "WORD_1", "BYTE_0", "BYTE_1", "BYTE_2", "BYTE_3"]
     for index, part in enumerate(parts):
         other = parts[(index + 3) % len(parts)]
@@ -500,7 +524,7 @@ def wide_cases():
 
 
 def bitop3_half(inputs, outputs):
-    """The truth table on the lower halves. The manual does not mention the upper one."""
+    """The truth table on the lower halves. The manual does not mention the upper one, which gfx950 keeps."""
     failures, uppers = [], Counter()
     for lane, results in zip(inputs, outputs, strict=True):
         for table, third, before, result in [
@@ -514,10 +538,11 @@ def bitop3_half(inputs, outputs):
             if result & 0xFFFF != wanted:
                 failures.append(f"{lane[:3]}: {result:#010x}")
             kept = result >> 16 == before >> 16
-            uppers[
-                "zero" if result < 1 << 16 else "preserved" if kept else "other"
-            ] += 1
-    return failures, {"upper_half": dict(uppers)}
+            if not kept:
+                failures.append(f"upper half {before >> 16:#06x}: {result:#010x}")
+            if before >> 16:
+                uppers["preserved" if kept else "other"] += 1
+    return failures, {"upper_half_that_was_not_zero": dict(uppers)}
 
 
 def convert_cases():
@@ -607,6 +632,15 @@ def bf16_pair(inputs, outputs):
     return failures, {}
 
 
+def bf16_pair_flushed(inputs, outputs):
+    """The same with binary32 denormals flushed."""
+    flushed = [
+        [word & 1 << 31 if is_denormal(word) else word for word in lane]
+        for lane in inputs
+    ]
+    return bf16_pair(flushed, outputs)
+
+
 def bf16_payloads(inputs, outputs):
     failures, _ = bf16_pair(inputs, outputs)
     found = Counter()
@@ -636,9 +670,12 @@ def nan_origin(operands, result):
 
 
 def scaled_fmas(inputs, outputs):
-    """How the result with VCC set is scaled. The manual says 2^32 after rounding."""
-    found = Counter()
+    """How the result with VCC set is scaled. The manual says 2^32 after rounding. Both devices do what
+    `Device.divFmas` remarks."""
+    failures, found = [], Counter()
     for lane, [result] in zip(inputs, outputs, strict=True):
+        if fma_is_nan(lane) != is_nan(result):
+            failures.append(f"{lane[:3]}: {result:#010x}, NaN or not")
         if not all(map(is_finite, lane[:3])):
             continue
         total = exact(lane[0]) * exact(lane[1]) + exact(lane[2])
@@ -650,12 +687,23 @@ def scaled_fmas(inputs, outputs):
         for name, value in candidates.items():
             seen = value == exact(result) if is_finite(result) else abs(value) >= 2**128
             found[name] += seen
+        if not seen:
+            failures.append(f"{lane[:3]}: {result:#010x}, not 2^64 or 2^-64")
         found["finite inputs"] += 1
-    return [], {"scaled": dict(found)}
+    return failures, {"scaled": dict(found)}
+
+
+def fma_is_nan(lane):
+    a, b, c = (abs(to_float(word)) for word in lane[:3])
+    negative = (lane[0] ^ lane[1] ^ lane[2]) >> 31
+    infinite = math.inf in (a, b)
+    return math.isnan(a * b) or math.isnan(c) or infinite and c == math.inf and bool(negative)
 
 
 def masked_product(inputs, outputs):
-    """Which lanes a product writes. Registers v48 to v51 hold zeros before."""
+    """Which lanes a product writes. Registers v48 to v51 hold zeros before. The manual says that EXEC is ignored,
+    but on both devices the second factor counts as zero in inactive lanes, and a column of the result keeps the
+    zeros if none of the lanes with its second factor is active. The model has no result unless all are active."""
     written = Counter(
         index % LANES for index, words in enumerate(outputs) if any(words)
     )
@@ -664,13 +712,13 @@ def masked_product(inputs, outputs):
 
 def open_cases():
     """Operations whose result the manual bounds or leaves open in part."""
-    yield Case("v_exp_f32", "v_exp_f32 v48, v40", inputs="exponent", measure=EXP)
-    yield Case("v_exp_f32_bits", "v_exp_f32 v48, v40", measure=EXP)
-    yield Case("v_log_f32", "v_log_f32 v48, v40", measure=LOG)
-    yield Case("v_rcp_f32", "v_rcp_f32 v48, v40", measure=RCP)
-    yield Case("v_rcp_iflag_f32", "v_rcp_iflag_f32 v48, v40", measure=RCP)
-    yield Case("v_sqrt_f32", "v_sqrt_f32 v48, v40", measure=SQRT)
-    yield Case("v_rsq_f32", "v_rsq_f32 v48, v40", measure=RSQ)
+    yield Case("v_exp_f32", "v_exp_f32 v48, v40", inputs="exponent", measure=EXP, operand=handed_to_device("exp"))
+    yield Case("v_exp_f32_bits", "v_exp_f32 v48, v40", measure=EXP, operand=handed_to_device("exp"))
+    yield Case("v_log_f32", "v_log_f32 v48, v40", measure=LOG, operand=handed_to_device("log"))
+    yield Case("v_rcp_f32", "v_rcp_f32 v48, v40", measure=RCP, operand=handed_to_device("rcp"))
+    yield Case("v_rcp_iflag_f32", "v_rcp_iflag_f32 v48, v40", measure=RCP, operand=handed_to_device("rcp_iflag"))
+    yield Case("v_sqrt_f32", "v_sqrt_f32 v48, v40", measure=SQRT, operand=handed_to_device("sqrt"))
+    yield Case("v_rsq_f32", "v_rsq_f32 v48, v40", measure=RSQ, operand=handed_to_device("rsq"))
     scale = "v_div_scale_f32 v48, s[40:41], v40, v41, v42; s_nop 1; v_mov_b32 v49, s40; v_mov_b32 v50, s41"
     # The mask holds one bit for each lane, so it is only compared where no lane is unclear.
     yield Case("v_div_scale_f32_denominator", scale, inputs="divide", is_float=True, outputs=1,
@@ -686,6 +734,8 @@ def open_cases():
         "v_div_fmas_f32_scaled",
         f"s_mov_b64 vcc, -1; s_nop 4; {fmas}",
         measure=scaled_fmas,
+        operand=lambda lane: lane[:1],
+        is_float=True,
     )
     yield Case("v_div_fixup_f32", "v_div_fixup_f32 v48, v40, v41, v42", is_float=True,
                unclear=fixup_unclear)  # fmt: skip
@@ -722,7 +772,7 @@ def lane_cases():
 
 
 def maximum_flag(signed):
-    """The maximum, and SCC where the operands differ."""
+    """The maximum, and SCC. The manual sets SCC for equal operands, but `Device.maxTie` is false on both devices."""
 
     def measure(inputs, outputs):
         failures, ties = [], Counter()
@@ -733,7 +783,7 @@ def maximum_flag(signed):
             for value, _, flag in outputs[start : start + LANES]:
                 if a == b:
                     ties[f"SCC = {flag}"] += 1
-                if value != max(a, b) & 0xFFFFFFFF or (a != b and flag != (a > b)):
+                if value != max(a, b) & 0xFFFFFFFF or flag != (a > b):
                     failures.append(f"max({a}, {b}) = {value:#x}, SCC = {flag}")
         return failures, {"equal_operands": dict(ties)}
 
@@ -753,9 +803,10 @@ def scalar_cases():
         clear = "s_mov_b32 s51, 0; s_cmp_eq_u32 s51, 0; "
         yield Case(name, f"{load}{clear}{name} s50, s40, s41{flag}{result}", outputs=3)
     for name in ["s_max_i32", "s_max_u32"]:
-        # SCC for equal operands is open.
+        # The model leaves SCC for equal operands to `device`.
         yield Case(name, f"{load}s_mov_b32 s51, 0; {name} s50, s40, s41{flag}{result}", outputs=3,
-                   measure=maximum_flag(name == "s_max_i32"))  # fmt: skip
+                   measure=maximum_flag(name == "s_max_i32"),
+                   open_bits=lambda _, first: [0, 0, 1 if first[0] == first[1] else 0])  # fmt: skip
     for name in ["s_addc_u32", "s_subb_u32"]:
         for carry in (0, 1):
             yield Case(f"{name}_{carry}", f"{load}s_mov_b32 s51, 0; s_cmp_eq_u32 s51, {1 - carry}; "
@@ -848,36 +899,32 @@ def memory_cases():
     yield Case("s_load", "s_load_dwordx4 s[48:51], s[44:45], 0x20; s_load_dword s52, s[44:45], 0x3fc"
                f"{WAIT}; s_nop 1; v_mov_b32 v48, s48; v_mov_b32 v49, s51; v_mov_b32 v50, s52", outputs=3)  # fmt: skip
     yield Case("ds_read_b64_tr_b16", f"ds_write_b64 v42, v[44:45]{WAIT}; "
-               f"ds_read_b64_tr_b16 v[48:49], v42{WAIT}", outputs=2, only="gfx950", measure=transpose,
-               compared=True, **lane)  # fmt: skip
+               f"ds_read_b64_tr_b16 v[48:49], v42{WAIT}", outputs=2, only="gfx950", measure=transpose, **lane)  # fmt: skip
 
 
-def d16_halves(short, signed):
-    """The loaded half must be right. The manual says that the other half is preserved."""
-
-    def measure(inputs, outputs):
-        failures, others = [], {"preserved": 0, "zero": 0, "other": 0}
-        for lane, results in zip(inputs, outputs, strict=True):
-            loaded = lane[0] & (0xFFFF if short else 0xFF)
-            if signed and loaded & 0x80:
-                loaded |= 0xFF00
-            before = lane[1]
-            pairs = [
-                (results[0] & 0xFFFF, results[0] >> 16, before >> 16),
-                (results[1] >> 16, results[1] & 0xFFFF, before & 0xFFFF),
-            ]
-            for half, other, kept in pairs:
-                if half != loaded:
-                    failures.append(f"{lane[0]:#010x}: {half:#06x}")
-                kind = "preserved" if other == kept else "other" if other else "zero"
+def d16_halves(inputs, outputs):
+    """The other half of the register that a D16 load writes. The manual says that it is preserved. Both devices
+    clear it, with SRAM ECC on (`Device.d16Other`)."""
+    failures, others = [], Counter()
+    for lane, results in zip(inputs, outputs, strict=True):
+        for other, before in [
+            (results[0] >> 16, lane[1] >> 16),
+            (results[1] & 0xFFFF, lane[1] & 0xFFFF),
+        ]:
+            if other:
+                failures.append(f"{before:#06x}: {other:#06x}")
+            # A half that was zero before does not tell the two apart.
+            if before:
+                kind = "preserved" if other == before else "other" if other else "cleared"
                 others[kind] += 1
-        return failures, {"other_half": others}
+    return failures, {"other_half_that_was_not_zero": dict(others)}
 
-    return measure
+
+D16 = {"measure": d16_halves, "open_bits": lambda *_: [0xFFFF0000, 0x0000FFFF]}
 
 
 def global_add_f32(inputs, outputs):
-    """Exact unless a denormal is involved. Those results are only counted."""
+    """Rounded once. The manual says that denormals are flushed, but both devices keep them (`Device.atomicAdd`)."""
     failures, denormal = [], {"kept": 0, "flushed": 0, "other": 0}
     for lane, [result] in zip(inputs, outputs, strict=True):
         a, b = lane[0], lane[1]
@@ -905,6 +952,8 @@ def global_add_f32(inputs, outputs):
                 else "other"
             )
             denormal[kind] += 1
+            if kind != "kept":
+                failures.append(f"denormal {a:#010x} + {b:#010x}: {result:#010x}")
         elif abs(rounded) >= Fraction(2) ** 128:
             if result != (0x7F800000 if rounded > 0 else 0xFF800000):
                 failures.append(f"{a:#010x} + {b:#010x}: {result:#010x}")
@@ -932,13 +981,12 @@ def access_cases():
     for name in ["u8", "i8", "u16"]:
         yield Case(f"ds_read_{name}_d16", f"{LANE}ds_write_b32 v53, v40{WAIT}; v_mov_b32 v48, v41; "
                    f"v_mov_b32 v49, v41; ds_read_{name}_d16 v48, v53{WAIT}; ds_read_{name}_d16_hi v49, v53{WAIT}",
-                   outputs=2, measure=d16_halves(name == "u16", name == "i8"))  # fmt: skip
-    for name, short in [("ubyte", False), ("short", True)]:
+                   outputs=2, **D16)  # fmt: skip
+    for name in ("ubyte", "short"):
         yield Case(f"global_load_{name}_d16",
                    f"{LANE}global_store_dword v53, v40, s[44:45]{WAIT}; v_mov_b32 v48, v41; v_mov_b32 v49, v41; "
                    f"global_load_{name}_d16 v48, v53, s[44:45]{WAIT}; "
-                   f"global_load_{name}_d16_hi v49, v53, s[44:45]{WAIT}", outputs=2,
-                   measure=d16_halves(short, False))  # fmt: skip
+                   f"global_load_{name}_d16_hi v49, v53, s[44:45]{WAIT}", outputs=2, **D16)  # fmt: skip
     for name, factor in [("b8", 1), ("b8_d16_hi", 1), ("b16", 2), ("b16_d16_hi", 2)]:
         yield Case(f"ds_write_{name}", f"{LANE}v_mul_u32_u24 v50, {factor}, v52; ds_write_{name} v50, v40{WAIT}; "
                    f"ds_read_b32 v48, v53{WAIT}")  # fmt: skip
@@ -1013,7 +1061,8 @@ def atomic_cases():
                f"flat_load_dword v49, v[54:55]{WAIT}", outputs=2)  # fmt: skip
     yield Case("global_atomic_add_f32",
                f"{LANE}global_store_dword v53, v40, s[44:45]{WAIT}; global_atomic_add_f32 v53, v41, s[44:45]{WAIT}; "
-               f"global_load_dword v48, v53, s[44:45]{WAIT}", measure=global_add_f32)  # fmt: skip
+               f"global_load_dword v48, v53, s[44:45]{WAIT}", measure=global_add_f32,
+               operand=lambda lane: lane[1:2])  # fmt: skip
 
 
 def matrix_cases():
@@ -1021,14 +1070,14 @@ def matrix_cases():
     for kind in ["bf16_small", "bf16"]:
         yield Case(f"v_mfma_16x16x16_{kind}",
                    f"v_mfma_f32_16x16x16_bf16 v[48:51], v[40:41], v[42:43], v[44:47]{SETTLE}",
-                   outputs=4, inputs=kind, measure=square, compared=True)  # fmt: skip
+                   outputs=4, inputs=kind, measure=square)  # fmt: skip
         yield Case(f"v_mfma_32x32x8_{kind}",
                    f"v_mfma_f32_32x32x8_bf16 v[48:63], v[40:41], v[42:43], 1.0{SETTLE}",
-                   outputs=16, inputs=kind, compared=True,
+                   outputs=16, inputs=kind,
                    measure=matrix(32, 8, 0, 2, Fraction(1)))  # fmt: skip
         yield Case(f"v_mfma_32x32x16_{kind}",
                    f"v_mfma_f32_32x32x16_bf16 v[48:63], v[40:43], v[44:47], 1.0{SETTLE}", outputs=16,
-                   inputs=f"{kind}_halves", only="gfx950", compared=True,
+                   inputs=f"{kind}_halves", only="gfx950",
                    measure=matrix(32, 16, 0, 4, Fraction(1)))  # fmt: skip
     # The manual does not say what a destination that overlaps an operand receives.
     move = "; ".join(f"v_mov_b32 v{48 + k}, v{40 + k}" for k in range(8))
@@ -1041,7 +1090,7 @@ def matrix_cases():
         results = "; ".join(f"v_mov_b32 v{48 + k}, v{first + k}" for k in range(4))
         yield Case(f"v_mfma_16x16x16_overlap_{name}",
                    f"v_mfma_f32_16x16x16_bf16 {copy}, v[40:41], v[42:43], v[44:47]{SETTLE}; {results}",
-                   outputs=4, inputs="bf16_small", measure=square, compared=True)  # fmt: skip
+                   outputs=4, inputs="bf16_small", measure=square)  # fmt: skip
     yield Case("copy_after_mfma", move, outputs=8)
     for kind in ("spread", "extreme"):
         for shape, a, b in [
@@ -1079,14 +1128,28 @@ def matrix_cases():
     for shape, kind in [("16x16x16", "bf16"), ("16x16x16", "f16"), ("16x16x32", "bf8_bf8")]:  # fmt: skip
         yield Case(f"v_mfma_{shape}_{kind}_order",
                    f"v_mfma_f32_{shape}_{kind} v[48:51], v[40:41], v[42:43], 0{SETTLE}; s_nop 3",
-                   outputs=4, inputs=f"order_{kind}", measure=fused_order, compared=True)  # fmt: skip
-    # The manual says that EXEC is ignored.
+                   outputs=4, inputs=f"order_{kind}", measure=fused_order)  # fmt: skip
+    # Products with bits below 2 ** -31, and no addend.
+    for shape, size in [("16x16x32", 4), ("32x32x16", 16)]:
+        yield Case(f"v_mfma_{shape}_bf8_bf8_tiny",
+                   f"v_mfma_f32_{shape}_bf8_bf8 v[48:{47 + size}], v[40:41], v[42:43], 0{SETTLE}; s_nop 3",
+                   outputs=size, inputs="tiny_bf8", is_float=True)  # fmt: skip
     clear = "; ".join(f"v_mov_b32 v{register}, 0" for register in range(48, 52))
     product = "v_mfma_f32_16x16x16_bf16 v[48:51], v[40:41], v[42:43], v[44:47]"
-    for name, mask in [("no_exec", "0"), ("partial_exec", "0xffff")]:
+    whole = "s_mov_b64 exec, -1"
+    for name, low, high in [("no_exec", 0, 0), ("partial_exec", 0xFFFF, 0), ("some_exec", 0x5A3C0FF1, 0x80F0C396)]:  # fmt: skip
+        mask = low | high << 32
+        # The columns of the result without an active lane.
+        idle = sum(1 << lane for lane in range(LANES) if not mask >> lane % 16 & 0x0001000100010001)
+        zeros = [
+            f"s_mov_b32 exec_lo, {lanes & 0xFFFFFFFF:#x}; s_mov_b32 exec_hi, {lanes >> 32:#x}; "
+            + "; ".join(f"v_mov_b32 v{register}, 0" for register in registers)
+            for lanes, registers in ((~mask & 2**64 - 1, (42, 43)), (idle, range(48, 52)))
+        ]
         yield Case(f"v_mfma_16x16x16_{name}",
-                   f"{clear}; s_mov_b64 exec, {mask}; s_nop 1; {product}; s_mov_b64 exec, -1; s_nop 15",
-                   outputs=4, inputs="bf16_small", modeled=False, measure=masked_product)  # fmt: skip
+                   f"{clear}; s_mov_b32 exec_lo, {low:#x}; s_mov_b32 exec_hi, {high:#x}; s_nop 1; {product}; {whole}; s_nop 15",
+                   outputs=4, inputs="bf16_small", measure=masked_product,
+                   reference=f"{zeros[0]}; {whole}; s_nop 1; {product}{SETTLE}; {zeros[1]}; {whole}")  # fmt: skip
 
 
 FLUSH = "s_setreg_imm32_b32 hwreg(HW_REG_MODE, 4, 2), 0; s_nop 3; "
@@ -1102,19 +1165,23 @@ def flush_cases():
         r"v_div_(scale|fixup)_f32\w*|v_div_fmas_f32_plain"
     )
     independent = (
-        r"v_cvt_(f32_i32|f32_u32|i32_f32|u32_f32|f16_f32|f32_f16|pk_bf16)|global_atomic_add_f32|"
+        r"v_cvt_(f32_i32|f32_u32|i32_f32|u32_f32|f16_f32|f32_f16|pk_bf16|f32_f64|f64_f32)|global_atomic_add_f32|"
         r"v_mfma_(16x16x16_extreme|32x32x8_extreme|16x16x4_f32|32x32x2_f32|16x16x16_f16|16x16x32_fp8_bf8)"
     )
-    for group in (vector_cases, convert_cases, wide_cases, open_cases, atomic_cases, matrix_cases):  # fmt: skip
+    for group in (vector_cases, convert_cases, wide_cases, open_cases, atomic_cases, matrix_cases, double_cases):  # fmt: skip
         for case in group():
             if re.fullmatch(f"{dependent}|{independent}", case.name):
                 unclear = case.unclear
                 if case.name.startswith("v_div"):
                     unclear = denormal_or(case)
-                yield dataclasses.replace(case, name=f"{case.name}_flush", code=FLUSH + case.code + KEEP, unclear=unclear)  # fmt: skip
+                # The measurements of these cases hold with denormals kept.
+                measured = (
+                    {"measure": bf16_pair_flushed} if "pk_bf16" in case.name else {}
+                )
+                yield dataclasses.replace(case, name=f"{case.name}_flush", code=FLUSH + case.code + KEEP, unclear=unclear, **measured)  # fmt: skip
     code = "v_mul_f32 v48, v40, v41; v_fma_f32 v49, v40, v41, v42"
     yield Case("v_mul_fma_f32_smallest_flush", FLUSH + code + KEEP, inputs="smallest", outputs=2,
-               measure=flushed_products)  # fmt: skip
+               measure=flushed_products, open_bits=smallest_product)  # fmt: skip
 
 
 def denormal_or(case):
@@ -1149,6 +1216,506 @@ def flushed_products(inputs, outputs):
     return failures, {}
 
 
+def smallest_product(lane, _):
+    """The model leaves to `Device.tiny` whether a result that rounds to 2 ** -126 becomes zero."""
+    product = Fraction(to_float(lane[0])) * Fraction(to_float(lane[1]))
+    return [0xFFFFFFFF if abs(round32(product)) == Fraction(2) ** -126 else 0] * 2
+
+
+def overflow_mode(value):
+    return f"s_setreg_imm32_b32 hwreg(HW_REG_MODE, 23, 1), {value}; s_nop 2"
+
+
+def fp8_open(scaled, clamp, places=((0, 0), (8, 1))):
+    """The bits of FP8 results that depend on `device`: the sign of a NaN, and the code of an infinity without a
+    scale when `clamp` is set. `places` has the first bit of each code and its operand."""
+
+    def open_bits(lane, _):
+        field = lane[2] >> 23 & 0xFF if scaled else 127
+        mask = 0
+        for bit, word in places:
+            if not is_finite(lane[word]) or field == 255:
+                infinite = clamp and not scaled and not is_nan(lane[word])
+                mask |= (0xFF if infinite else 0x80) << bit
+            elif not clamp and abs(exact(lane[word])) * Fraction(2) ** (127 - field) >= 464:
+                mask |= 0x80 << bit
+        return [mask]
+
+    return open_bits
+
+
+def fp8_specials(high, scaled):
+    """The codes that NaNs and infinities of the first operand give. Without a scale all are NaNs."""
+
+    def measure(inputs, outputs):
+        failures, seen = [], Counter()
+        for lane, [word] in zip(inputs, outputs, strict=True):
+            if not is_finite(lane[0]) and not (scaled and lane[2] >> 23 & 0xFF == 255):
+                sign = "-" if lane[0] >> 31 else "+"
+                kind = "NaN" if is_nan(lane[0]) else "infinity"
+                code = word >> 16 * high & 0xFF
+                seen[f"{sign}{kind}: {code:#04x}"] += 1
+                if not scaled and code not in (0x7F, 0x80, 0xFF):
+                    failures.append(f"{lane[0]:#010x}: {code:#04x}")
+        return failures, {"codes_of_special_operands": dict(sorted(seen.items()))}
+
+    return measure
+
+
+def fp8_cases():
+    for high in (False, True):
+        for clamp in (0, 1):
+            suffix = ("_high" if high else "") + ("_ovfl" if clamp else "")
+            places = ((16, 0), (24, 1)) if high else ((0, 0), (8, 1))
+            start = f"{overflow_mode(clamp)}; v_mov_b32 v48, v47; "
+            end = f"; {overflow_mode(0)}"
+            yield Case(f"v_cvt_pk_fp8_f32{suffix}",
+                       f"{start}v_cvt_pk_fp8_f32 v48, v40, v41{' op_sel:[0,0,1]' if high else ''}{end}",
+                       inputs="near_fp8", open_bits=fp8_open(False, clamp, places), measure=fp8_specials(high, False))  # fmt: skip
+            yield Case(f"v_cvt_scalef32_pk_fp8_f32{suffix}",
+                       f"{start}v_cvt_scalef32_pk_fp8_f32 v48, v40, v41, v42{' op_sel:[0,0,0,1]' if high else ''}{end}",
+                       inputs="near_fp8", open_bits=fp8_open(True, clamp, places), measure=fp8_specials(high, True), only="gfx950")  # fmt: skip
+    # Both halves right after each other, as the captured kernels have them.
+    yield Case("v_cvt_pk_fp8_f32_pair", f"{overflow_mode(1)}; v_cvt_pk_fp8_f32 v48, v40, v41; "
+               f"v_cvt_pk_fp8_f32 v48, v41, v40 op_sel:[0,0,1]; {overflow_mode(0)}", inputs="near_fp8",
+               open_bits=fp8_open(False, 1, ((0, 0), (8, 1), (16, 1), (24, 0))))  # fmt: skip
+    yield Case("v_cvt_pk_bf16_f32_ovfl", f"{overflow_mode(1)}; v_cvt_pk_bf16_f32 v48, v40, v41; {overflow_mode(0)}",
+               inputs="near_infinity", only="gfx950", is_bf16=True)  # fmt: skip
+    yield Case("v_cvt_pk_f32_fp8", "v_cvt_pk_f32_fp8 v[48:49], v40; v_cvt_pk_f32_fp8_sdwa v[50:51], v40 src0_sel:WORD_1",
+               outputs=4, is_float=True)  # fmt: skip
+    yield Case("v_cvt_scalef32_pk_f32_fp8", "v_cvt_scalef32_pk_f32_fp8 v[48:49], v40, v42; "
+               "v_cvt_scalef32_pk_f32_fp8 v[50:51], v40, v42 op_sel:[1,0,0]; v_cvt_scalef32_pk_f32_fp8 v[52:53], v40, 1.0",
+               outputs=6, inputs="near_fp8", is_float=True, only="gfx950")  # fmt: skip
+    yield Case("ds_read_b64_tr_b8", f"ds_write_b64 v42, v[44:45]{WAIT}; ds_read_b64_tr_b8 v[48:49], v42{WAIT}",
+               outputs=2, only="gfx950", inputs="lane")  # fmt: skip
+
+    # The second factor holds the bytes of the first in another order, the addend comes from the same words.
+    setup = "; ".join(f"v_alignbit_b32 v{64 + k}, v{40 + k}, v{40 + k}, 8" for k in range(8)) + "; "
+    setup += "; ".join(
+        f"v_cvt_f32_i32 v{72 + k}, v{40 + k % 8}; v_mul_f32 v{72 + k}, {(103 - k % 8 * 2) << 23:#x}, v{72 + k}"
+        for k in range(16)
+    )  # fmt: skip
+    # Scales from 2^-7 to 2^8, or any.
+    near = "; ".join(f"v_and_b32 v{k}, 0x0f0f0f0f, v{k - 42}; v_add_u32 v{k}, 0x78787878, v{k}" for k in (88, 89))
+    whole = "v_mov_b32 v88, v46; v_mov_b32 v89, v47"
+    settle = "; s_nop 15; s_nop 7"
+    common = {"inputs": "bytes_fp8", "is_float": True}
+    for shape, size, formats in [("16x16x128", 4, ["", " cbsz:1", " blgp:1", " cbsz:1 blgp:1"]), ("32x32x64", 16, ["", " cbsz:1 blgp:1"])]:  # fmt: skip
+        dst, c = f"v[48:{47 + size}]", f"v[72:{71 + size}]"
+        for form in formats:
+            name = "_".join("bf8" if key in form else "fp8" for key in ("cbsz", "blgp"))
+            yield Case(f"v_mfma_{shape}_{name}", f"{setup}; s_nop 1; v_mfma_f32_{shape}_f8f6f4 {dst}, v[40:47], v[64:71], {c}{form}{settle}",
+                       outputs=size, only="gfx950", **common)  # fmt: skip
+        if size == 16:
+            copy = "; ".join(f"v_mov_b32 v{48 + k}, v{64 + k}" for k in range(8))
+            yield Case(f"v_mfma_{shape}_fp8_fp8_overlap", f"{setup}; {copy}; s_nop 1; v_mfma_f32_{shape}_f8f6f4 {dst}, v[40:47], "
+                       f"v[48:55], {c}{settle}", outputs=size, only="gfx950", **common)  # fmt: skip
+        for name, scales, controls in [("low", near, " op_sel_hi:[0,0,0]"), ("mixed", near, " op_sel:[1,0,0] op_sel_hi:[0,1,0]"),
+                                       ("any", whole, " op_sel:[1,1,0] op_sel_hi:[1,1,0]")]:  # fmt: skip
+            if name == "mixed" or size == 4:
+                yield Case(f"v_mfma_scale_{shape}_{name}", f"{setup}; {scales}; s_nop 1; v_mfma_scale_f32_{shape}_f8f6f4 {dst}, v[40:47], "
+                           f"v[64:71], {c}, v88, v89{controls}{settle}", outputs=size, only="gfx950", **common)  # fmt: skip
+    # Results in the range of binary32 do not depend on FP16_OVFL.
+    products = [("v_mfma_f32_32x32x64_f8f6f4 v[48:63], v[40:47], v[64:71], v[72:87]", "gfx950"),
+                ("v_mfma_scale_f32_16x16x128_f8f6f4 v[48:51], v[40:47], v[64:71], v[72:75], v88, v89 op_sel_hi:[0,0,0]", "gfx950"),
+                ("v_mfma_f32_32x32x16_fp8_fp8 v[48:63], v[40:41], v[64:65], v[72:87]", None)]  # fmt: skip
+    for code, only in products:
+        yield Case(f"{'_'.join(code.split()[0].split('_')[:2])}_{code.split('_f32_')[1].split()[0]}_ovfl{'_scale' if 'scale' in code else ''}",
+                   f"{overflow_mode(1)}; {setup}; {near}; s_nop 1; {code}{settle}; {overflow_mode(0)}",
+                   outputs=16 if "32x32" in code else 4, only=only, **common)  # fmt: skip
+
+
+def double_of(low, high):
+    return struct.unpack("<d", struct.pack("<II", low, high))[0]
+
+
+def double_word(rng, spread):
+    """The two words of a binary64 number, with special values unless `spread` limits the exponent."""
+    if spread or rng.random() < 0.6:
+        width = spread or 60
+        value = (
+            rng.choice([-1, 1]) * rng.uniform(1, 2) * 2.0 ** rng.randint(-width, width)
+        )
+    else:
+        value = rng.choice([0.0, -0.0, math.inf, -math.inf, math.nan, 5e-324, 2.0**-1022, 1.7e308, 1e-310,
+                            2.0**-1060, 2.0**127.9, 1e39, 2.0**-140, 2.0**-150, 1.0])  # fmt: skip
+    return struct.unpack("<II", struct.pack("<d", value))
+
+
+def ordinary_double(low, high):
+    return 640 <= high >> 20 & 0x7FF <= 1406
+
+
+def double_division_unclear(lane):
+    """Operands of a binary64 division step to which the model gives no result."""
+    value, denominator, numerator = (double_of(*lane[k : k + 2]) for k in (0, 2, 4))
+    if any(math.isnan(x) or math.isinf(x) or x == 0 for x in (denominator, numerator)):
+        return False
+    return math.isnan(value) or not (
+        ordinary_double(*lane[2:4]) and ordinary_double(*lane[4:6])
+    )
+
+
+def reciprocal64_error(inputs, outputs):
+    """The largest error of V_RCP_F64 in units of the last place, for finite operands."""
+    worst = Fraction(0)
+    for lane, seen in zip(inputs, outputs, strict=True):
+        operand, result = double_of(*lane[:2]), double_of(*seen)
+        if math.isfinite(operand) and operand and math.isfinite(result) and result:
+            wanted = 1 / Fraction(operand)
+            unit = Fraction(math.ulp(float(wanted)))
+            worst = max(worst, abs(Fraction(result) - wanted) / unit)
+    limit = 2**29
+    failures = [] if worst <= limit else [f"error of {float(worst)} ULP"]
+    return failures, {"largest_error_ulp": float(worst), "documented_ulp": limit}
+
+
+def double_cases():
+    a, b, c, out = "v[40:41]", "v[42:43]", "v[44:45]", "v[48:49]"
+    common = {"inputs": "double", "outputs": 2, "is_double": True}
+    yield Case("v_add_f64", f"v_add_f64 {out}, {a}, -{b}", **common)
+    yield Case("v_mul_f64", f"v_mul_f64 {out}, {a}, {b}", **common)
+    yield Case("v_fma_f64", f"v_fma_f64 {out}, -{a}, {b}, {c}", **common)
+    yield Case("v_fma_f64_constant", f"v_fma_f64 {out}, {a}, {b}, 1.0", **common)
+    yield Case(
+        "v_fmac_f64", f"v_mov_b64 {out}, {c}; v_fmac_f64 {out}, {a}, {b}", **common
+    )
+    yield Case("v_cvt_f32_f64", f"v_cvt_f32_f64 v48, {a}; v_cvt_f32_f64 v49, {b}", inputs="double",
+               outputs=2, is_float=True)  # fmt: skip
+    yield Case("v_cvt_f64_f32", f"v_cvt_f64_f32 {out}, v40", outputs=2, is_double=True)
+    yield Case("v_cmp_lt_f64", f"v_cmp_lt_f64 vcc, 0, {a}; s_nop 1; v_mov_b32 v48, vcc_lo; v_mov_b32 v49, vcc_hi; "
+               f"v_cmp_lt_f64 vcc, {a}, {b}; s_nop 1; v_mov_b32 v50, vcc_lo; v_mov_b32 v51, vcc_hi",
+               inputs="double", outputs=4)  # fmt: skip
+    yield Case("v_rcp_f64", f"v_rcp_f64 {out}, {a}", inputs="double", outputs=2, is_double=True,
+               operand=lambda lane: lane[:2], measure=reciprocal64_error)  # fmt: skip
+    yield Case("v_div_scale_f64", f"v_div_scale_f64 {out}, vcc, {b}, {b}, {c}; s_nop 1; v_mov_b32 v50, vcc_lo; "
+               "v_mov_b32 v51, vcc_hi", inputs="double_ordinary", outputs=4)  # fmt: skip
+    yield Case("v_div_scale_f64_numerator", f"v_div_scale_f64 {out}, vcc, {c}, {b}, {c}",
+               inputs="double_ordinary", outputs=2)  # fmt: skip
+    yield Case("v_div_fmas_f64", f"s_mov_b64 vcc, 0; s_nop 4; v_div_fmas_f64 {out}, {a}, {b}, {c}",
+               inputs="double_ordinary", outputs=2)  # fmt: skip
+    yield Case("v_div_fixup_f64", f"v_div_fixup_f64 {out}, {a}, {b}, {c}", unclear=double_division_unclear,
+               **common)  # fmt: skip
+
+
+def packed_bf16_add(inputs, outputs):
+    """Memory after BUFFER_ATOMIC_PK_ADD_BF16 or its global form: the sum rounded once with denormals kept."""
+    failures, kinds = [], Counter()
+    for lane, [result] in zip(inputs, outputs, strict=True):
+        for shift in (0, 16):
+            a, b, seen = (word >> shift & 0xFFFF for word in (lane[0], lane[1], result))
+            words = [a << 16, b << 16]
+            if not all(is_finite(word) for word in words):
+                kinds["special"] += 1
+                continue
+            total = sum(exact(word) for word in words)
+            step = ulp(total) * 2**16 if total else Fraction(1)
+            wanted = round(total / step) * step
+            same = is_finite(seen << 16) and exact(seen << 16) == wanted
+            tiny = (
+                any(is_denormal(word) for word in words)
+                or abs(wanted) < Fraction(2) ** -126
+            )
+            large = abs(wanted) >= Fraction(2) ** 128
+            kind = "denormal" if tiny and total else "overflow" if large else "ordinary"
+            kinds[f"{kind} {'rounded once' if same else 'other'}"] += 1
+            if kind == "ordinary" and not same:
+                failures.append(f"{a:#06x} + {b:#06x}: {seen:#06x}")
+    return failures, {"bf16_sums": dict(sorted(kinds.items()))}
+
+
+def transfer_cases():
+    lane = {"inputs": "lane"}
+    yield Case(
+        "buffer_scalar_offset",
+        f"s_mov_b32 s50, 32; buffer_store_dword v44, v41, s[44:47], s50 offen{WAIT}; "
+        f"buffer_load_dword v48, v41, s[44:47], 0 offen offset:32{WAIT}; "
+        f"buffer_load_dwordx4 v[52:55], v41, s[44:47], s50 offen offset:16{WAIT}",
+        outputs=8,
+        **lane,
+    )
+    # Byte 1020 is in range by itself, but not with the scalar offset.
+    yield Case("buffer_scalar_offset_range", "s_mov_b32 s50, 4; s_sub_u32 s44, s44, s50; s_subb_u32 s45, s45, 0; "
+               f"v_mov_b32 v50, 1020; buffer_load_dwordx4 v[48:51], v50, s[44:47], s50 offen{WAIT}",
+               outputs=4, **lane)  # fmt: skip
+    yield Case("buffer_cache_controls", f"buffer_store_dword v44, v41, s[44:47], 0 offen sc0 nt sc1{WAIT}; "
+               f"buffer_wbl2 sc1{WAIT}; buffer_inv sc1{WAIT}; "
+               f"buffer_load_dword v48, v41, s[44:47], 0 offen sc0 nt sc1{WAIT}", **lane)  # fmt: skip
+    read = f"ds_read_b32 v48, v41{WAIT}; ds_read_b32 v49, v41 offset:256{WAIT}; ds_read_b32 v50, v41 offset:512{WAIT}"
+    for name, code in [
+        ("dword", "s_mov_b32 m0, 256; s_nop 0; buffer_load_dword v42, s[44:47], 0 offen lds"),
+        ("dword_unaligned_m0", "s_mov_b32 m0, 0xff000103; s_nop 0; buffer_load_dword v42, s[44:47], 0 offen lds"),
+        ("dword_exec", ("s_mov_b32 exec_lo, 0x5a3c0ff1; s_mov_b32 m0, 256; s_nop 0; "
+                       "buffer_load_dword v42, s[44:47], 0 offen lds; s_mov_b64 exec, -1")),
+        ("dwordx4", "s_mov_b32 m0, 64; v_lshrrev_b32 v51, 1, v41; s_nop 0; buffer_load_dwordx4 v51, s[44:47], 0 offen lds"),
+        ("dword_range", ("s_mov_b32 m0, 0; v_add_u32 v51, 0x3e0, v41; s_nop 0; "
+                        "buffer_load_dword v51, s[44:47], 0 offen lds")),
+    ]:  # fmt: skip
+        yield Case(
+            f"buffer_lds_{name}",
+            f"{code}{WAIT}; {read}; v_mov_b32 v51, 0",
+            outputs=3,
+            only="gfx950" if name == "dwordx4" else None,
+            **lane,
+        )
+    store = f"v_mov_b32 v50, 4 ; v_mbcnt_lo_u32_b32 v51, -1, 0; v_mbcnt_hi_u32_b32 v51, -1, v51; v_lshlrev_b32 v51, 2, v51; buffer_store_dword v40, v51, s[44:47], 0 offen{WAIT}; "  # fmt: skip
+    load = f"{WAIT}; buffer_load_dword v48, v51, s[44:47], 0 offen{WAIT}"
+    yield Case("buffer_atomic_pk_add_bf16", f"{store}buffer_atomic_pk_add_bf16 v41, v51, s[44:47], 0 offen{load}",
+               inputs="bf16_sums", measure=packed_bf16_add, operand=lambda lane: lane[1:2], only="gfx950")  # fmt: skip
+    address = "v_add_u32 v52, s44, v51; v_mov_b32 v53, s45; "
+    yield Case("global_atomic_pk_add_bf16", f"{store}{address}global_atomic_pk_add_bf16 v[52:53], v41, off{load}",
+               inputs="bf16_sums", measure=packed_bf16_add, operand=lambda lane: lane[1:2])  # fmt: skip
+
+
+def branch_cases():
+    """Every conditional branch, taken and not taken. The branch skips the first of two moves."""
+    settings = {
+        "scc0": ["s_cmp_eq_u32 0, 1", "s_cmp_eq_u32 0, 0"], "scc1": ["s_cmp_eq_u32 0, 0", "s_cmp_eq_u32 0, 1"],
+        "vccz": ["s_mov_b64 vcc, 0", "s_mov_b64 vcc, 1"], "vccnz": ["s_mov_b64 vcc, 1", "s_mov_b64 vcc, 0"],
+        "execz": ["s_mov_b64 exec, 0", "s_mov_b64 exec, -1"], "execnz": ["s_mov_b64 exec, -1", "s_mov_b64 exec, 0"],
+    }  # fmt: skip
+    for condition, (taken, passed) in settings.items():
+        parts = []
+        for index, setting in enumerate((taken, passed)):
+            register = f"s{50 + index}"
+            parts += [f"s_mov_b32 {register}, 1", setting, "s_nop 4", f"s_cbranch_{condition} 1",
+                      f"s_mov_b32 {register}, 2"]  # fmt: skip
+        yield Case(f"s_cbranch_{condition}", "; ".join(parts) + "; s_mov_b64 exec, -1; s_nop 4; "
+                   "v_mov_b32 v48, s50; v_mov_b32 v49, s51", outputs=2)  # fmt: skip
+    yield Case("s_cbranch_loop", "s_mov_b32 s50, 5; s_mov_b32 s51, 0; s_add_u32 s51, s51, s50; s_add_i32 s50, s50, -1; "
+               "s_cmp_lg_u32 s50, 0; s_cbranch_scc1 -4; s_branch 1; s_mov_b32 s51, 0; v_mov_b32 v48, s51")  # fmt: skip
+
+
+def sequence_cases():
+    """The instruction sequences of docs/amdgpu/evidence/instr.md, with all lanes, one warp and few lanes active."""
+    lane = "v_mbcnt_lo_u32_b32 v58, -1, 0; v_mbcnt_hi_u32_b32 v58, -1, v58; "
+    masks = {"all": (-1, -1), "warp": (-1, 0), "sparse": (0x00410012, 0x80000100)}
+    results = "s_mov_b64 exec, -1; s_nop 4; "
+    for name, (low, high) in masks.items():
+        start = (
+            "v_and_b32 v59, 3, v40; v_cmp_ne_u32 s[50:51], 0, v59; "
+            f"s_mov_b32 exec_lo, {low}; s_mov_b32 exec_hi, {high}; s_nop 4; "
+        )
+        # A predicate that some lanes have, one that every active lane has and one that none has.
+        votes, moves = [], []
+        for index, predicate in enumerate(["s[50:51]", "exec", "0"]):
+            votes.append(
+                f"s_mov_b64 s[52:53], {predicate}; s_and_b64 s[54:55], s[52:53], exec; "
+                "s_cselect_b32 s56, -1, 0; s_cmp_eq_u64 s[54:55], exec; s_cselect_b32 s57, -1, 0; "
+                "s_and_b64 s[54:55], s[52:53], exec; s_cselect_b32 s58, s57, -1; "
+                f"v_writelane_b32 v60, s56, {3 * index}; v_writelane_b32 v60, s57, {3 * index + 1}; "
+                f"v_writelane_b32 v60, s58, {3 * index + 2}"
+            )
+        moves = "v_mov_b32 v48, v60"
+        yield Case(f"vote_{name}", f"v_mov_b32 v60, 7; {start}{'; '.join(votes)}; {results}{moves}; v_mov_b32 v60, 0; "
+                   "v_mov_b32 v59, 0")  # fmt: skip
+        yield Case(f"ballot_{name}", f"{start}s_and_b64 s[52:53], s[50:51], exec; {results}v_mov_b32 v48, s52; "
+                   "v_mov_b32 v49, s53; v_mov_b32 v59, 0", outputs=2)  # fmt: skip
+        yield Case(f"elect_{name}", f"{lane}{start}v_cmp_lt_u32 vcc, 31, v58; v_mov_b32 v56, exec_lo; "
+                   "v_mov_b32 v57, exec_hi; v_cndmask_b32 v56, v56, v57, vcc; v_bfrev_b32 v56, v56; "
+                   "v_ffbh_u32 v48, v56; v_and_b32 v57, 31, v58; v_cmp_eq_u32 s[52:53], v48, v57; "
+                   f"{results}v_mov_b32 v49, s52; v_mov_b32 v50, s53", outputs=3)  # fmt: skip
+        reductions = {"add_u32": 0, "min_i32": 0x7FFFFFFF, "max_u32": 0, "xor_b32": 0}
+        for operation, unit in reductions.items():
+            scan = "; ".join(
+                f"v_readlane_b32 s52, v59, {index}; s_nop 1; v_{operation} v57, s52, v56; "
+                f"v_cmp_eq_u32 s[54:55], v58, {index // 32}; s_nop 1; v_cndmask_b32 v56, v56, v57, s[54:55]"
+                for index in range(64)
+            )
+            yield Case(f"redux_{operation}_{name}", f"{lane}v_lshrrev_b32 v58, 5, v58; {start}"
+                       f"s_mov_b64 s[56:57], exec; s_mov_b64 exec, -1; v_mov_b32 v59, {unit:#x}; "
+                       "s_mov_b64 exec, s[56:57]; s_nop 4; "
+                       f"v_mov_b32 v59, v40; v_mov_b32 v56, {unit:#x}; s_nop 1; {scan}; {results}"
+                       "v_mov_b32 v48, v56")  # fmt: skip
+        for distance, control in [(1, "quad_perm:[1,0,3,2]"), (3, "quad_perm:[3,2,1,0]"), (7, "row_half_mirror"), (8, "row_ror:8")]:  # fmt: skip
+            yield Case(f"butterfly_{distance}_{name}",
+                       f"{start}v_mov_b32_dpp v48, v40 {control} row_mask:0xf bank_mask:0xf bound_ctrl:1; "
+                       "s_mov_b64 exec, -1")  # fmt: skip
+        yield Case(f"v_cmp_inactive_{name}", f"s_mov_b64 s[52:53], -1; {start}v_cmp_gt_i32 s[52:53], v40, v41; "
+                   f"v_cmp_lt_f32 s[54:55], v40, v41; {results}v_mov_b32 v48, s52; v_mov_b32 v49, s53; "
+                   "v_mov_b32 v50, s54; v_mov_b32 v51, s55", outputs=4)  # fmt: skip
+    yield Case("src_shared_base", "s_mov_b64 s[50:51], src_shared_base; v_mov_b32 v48, s50; v_mov_b32 v49, s51",
+               outputs=2, measure=shared_base, open_bits=lambda *_: [0, 0xFFFFFFFF])  # fmt: skip
+    yield Case("brev_b64", "v_mov_b32 v48, v40; v_mov_b32 v49, v41; v_bfrev_b32 v50, v49; v_bfrev_b32 v49, v48; "
+               "v_mov_b32 v48, v50", outputs=2)  # fmt: skip
+    steps = []
+    for source, first in (("v40", 50), ("v41", 54)):
+        steps.append(
+            f"v_lshrrev_b32 v{first}, 16, {source}; v_and_b32 v{first}, 1, v{first}; "
+            f"v_add3_u32 v{first}, {source}, v57, v{first}; v_lshrrev_b32 v{first}, 16, v{first}; "
+            f"v_cmp_u_f32 vcc, {source}, {source}; v_mov_b32 v{first + 1}, 0x7fc0; "
+            f"v_cndmask_b32 v{first}, v{first}, v{first + 1}, vcc"
+        )
+    yield Case("round_bf16_integer", "v_mov_b32 v57, 0x7fff; " + "; ".join(steps) + "; "
+               "v_lshl_or_b32 v48, v54, 16, v50", inputs="halfway", measure=bf16_pair)  # fmt: skip
+
+
+def division_code(bits, signed):
+    """`start`, `turn` and `finish` of AMDGPU/Lowering/Instr/DivideSpec.lean, with the quotient from v48 and the
+    remainder from v52 on."""
+    count = max(bits // 32, 1)
+    value, rest, divisor, difference = (64 + k * count for k in range(4))
+    carry, borrow, sign_a, sign_b = (f"s[{first}:{first + 1}]" for first in (48, 50, 52, 54))
+    code = []
+
+    def chain(operation, mask, dst, a, b):
+        for k in range(count):
+            first, second = (0 if x is None else f"v{x + k}" for x in (a, b))
+            code.append(f"v_{operation}_co_u32_e64 v{dst + k}, {mask}, {first}, {second}, {mask}")
+            code.append("s_nop 1")
+
+    def choose(mask, dst, no, yes):
+        code.extend(f"v_cndmask_b32_e64 v{dst + k}, v{no + k}, v{yes + k}, {mask}" for k in range(count))
+
+    def negate(mask, x):
+        code.append(f"s_mov_b64 {carry}, 0")
+        chain("subb", carry, difference, None, x)
+        choose(mask, x, x, difference)
+
+    for k in range(count):
+        code += [f"v_mov_b32 v{value + k}, v{40 + k}", f"v_mov_b32 v{divisor + k}, v{44 + k}",
+                 f"v_mov_b32 v{rest + k}, 0"]  # fmt: skip
+    kind = "i32" if signed else "u32"
+    if bits < 32:
+        code += [f"v_bfe_{kind} v{x}, v{x}, 0, {bits}" for x in (value, divisor)]
+    for mask, x in ((sign_a, value), (sign_b, divisor)):
+        code += [f"v_cmp_lt_{kind}_e64 {mask}, v{x + count - 1}, 0", "s_nop 1"]
+    negate(sign_a, value)
+    negate(sign_b, divisor)
+    top = f".Ltop_{kind}_{bits}"
+    code += [f"s_mov_b32 s56, {32 * count}", f"{top}:", f"s_mov_b64 {carry}, 0"]
+    chain("addc", carry, value, value, value)
+    chain("addc", carry, rest, rest, rest)
+    code.append(f"s_mov_b64 {borrow}, 0")
+    chain("subb", borrow, difference, rest, divisor)
+    code += [f"s_andn2_b64 {borrow}, {borrow}, {carry}", f"s_andn2_b64 {carry}, exec, {borrow}"]
+    choose(borrow, rest, difference, rest)
+    chain("addc", carry, value, value, None)
+    code += ["s_sub_i32 s56, s56, 1", "s_cmp_lg_u32 s56, 0", f"s_cbranch_scc1 {top}",
+             f"s_xor_b64 {sign_b}, {sign_a}, {sign_b}"]  # fmt: skip
+    for mask, x, dst in ((sign_b, value, 48), (sign_a, rest, 52)):
+        negate(mask, x)
+        code += [f"v_mov_b32 v{dst + k}, v{x + k}" for k in range(count)]
+    return "; ".join(code)
+
+
+def exact_division(bits, signed):
+    """Quotient and remainder rounded toward zero, in integers of Python."""
+    count = max(bits // 32, 1)
+
+    def read(words):
+        number = sum(word << 32 * k for k, word in enumerate(words[:count])) % 2**bits
+        return number - 2**bits if signed and number >> bits - 1 else number
+
+    def measure(inputs, outputs):
+        failures, divided = [], 0
+        for index, (lane, seen) in enumerate(zip(inputs, outputs, strict=True)):
+            x, y = read(lane), read(lane[4:])
+            if y == 0 or signed and x == -(2 ** (bits - 1)) and y == -1:
+                continue
+            divided += 1
+            quotient = abs(x) // abs(y) * (1 if (x < 0) == (y < 0) else -1)
+            wanted = [quotient, x - quotient * y]
+            if [read(seen), read(seen[4:])] != wanted:
+                failures.append(f"lane {index}: {x} / {y} gives {read(seen)}, {read(seen[4:])}")
+        return failures, {"defined_divisions": divided}
+
+    return measure
+
+
+def group_loop(body):
+    """The loop of AMDGPU/Lowering/Instr/GroupsSpec.lean over the keys in v59."""
+    return (
+        "s_mov_b64 s[54:55], exec; s_mov_b64 s[52:53], exec; .Lgroup_NAME:; v_readfirstlane_b32 s48, v59; s_nop 1; "
+        f"v_cmp_eq_u32_e64 s[50:51], v59, s48; s_mov_b64 exec, s[50:51]; s_nop 4; {body}; "
+        "s_mov_b64 exec, s[52:53]; s_andn2_b64 s[52:53], exec, s[50:51]; s_mov_b64 exec, s[52:53]; "
+        "s_cbranch_scc1 .Lgroup_NAME; s_mov_b64 exec, s[54:55]; s_nop 4"
+    )
+
+
+def rewritten_store(inputs, outputs):
+    """How many lanes stored the new data with the first of two stores. The second one must be right."""
+    failures = [f"lane {index}" for index, (lane, seen) in enumerate(zip(inputs, outputs, strict=True))
+                if seen[4:] != lane[4:]]  # fmt: skip
+    return failures, {"first_store_differs": sum(seen[:4] != lane[:4] for lane, seen in zip(inputs, outputs, strict=True))}
+
+
+def routine_cases():
+    """The loops and longer sequences of docs/amdgpu/evidence/instr.md."""
+    for bits in (8, 16, 32, 64, 128):
+        for signed in (False, True):
+            yield Case(f"divide_{'s' if signed else 'u'}{bits}", division_code(bits, signed), outputs=8,
+                       inputs=f"division_{bits}", measure=exact_division(bits, signed))  # fmt: skip
+    masks = {"all": (-1, -1), "warp": (-1, 0), "sparse": (0x00410012, 0x80000100)}
+    for name, (low, high) in masks.items():
+        active = f"s_mov_b32 exec_lo, {low}; s_mov_b32 exec_hi, {high}; s_nop 4; "
+        scan = "; ".join(
+            f"v_readlane_b32 s42, v60, {index}; s_nop 1; v_add_u32 v62, s42, v61; "
+            f"v_cmp_eq_u32 vcc, {index // 32}, v63; s_nop 1; v_cndmask_b32 v61, v61, v62, vcc"
+            for index in range(64)
+        )
+        body = (
+            # Ballot, vote.any, the leader and whether the lane is the leader, and a sum.
+            "s_and_b64 s[42:43], s[40:41], exec; v_cmp_lt_u32 vcc, 31, v58; v_mov_b32 v56, s42; v_mov_b32 v57, s43; "
+            "s_nop 1; v_cndmask_b32 v48, v56, v57, vcc; v_cmp_ne_u32 s[42:43], 0, v48; s_nop 1; "
+            "v_cndmask_b32_e64 v49, 0, 1, s[42:43]; v_mov_b32 v56, exec_lo; v_mov_b32 v57, exec_hi; "
+            "v_cndmask_b32 v56, v56, v57, vcc; v_bfrev_b32 v56, v56; v_ffbh_u32 v50, v56; v_and_b32 v57, 31, v58; "
+            "v_cmp_eq_u32 s[42:43], v50, v57; s_nop 1; v_cndmask_b32_e64 v51, 0, 1, s[42:43]; "
+            "s_mov_b64 s[56:57], exec; s_mov_b64 exec, -1; v_mov_b32 v60, 0; s_mov_b64 exec, s[56:57]; s_nop 4; "
+            f"v_mov_b32 v60, v40; v_mov_b32 v61, 0; s_nop 1; {scan}; v_mov_b32 v52, v61"
+        )
+        yield Case(f"group_loop_{name}",
+                   "v_mbcnt_lo_u32_b32 v58, -1, 0; v_mbcnt_hi_u32_b32 v58, -1, v58; v_lshrrev_b32 v63, 5, v58; "
+                   f"v_and_b32 v59, 3, v42; v_and_b32 v56, 1, v41; v_cmp_eq_u32 s[40:41], 1, v56; {active}"
+                   f"{group_loop(body).replace('NAME', name)}; s_mov_b64 exec, -1", outputs=5)  # fmt: skip
+        # Two rounds of arrivals at a barrier of 40, whose counter also holds the phase.
+        yield Case(f"ds_inc_arrivals_{name}",
+                   f"v_mov_b32 v56, 16; v_mov_b32 v57, 79; v_mov_b32 v58, 0; {active}"
+                   f"ds_inc_rtn_u32 v49, v56, v57{WAIT}; ds_inc_rtn_u32 v50, v56, v57{WAIT}; s_mov_b64 exec, 1; s_nop 4; "
+                   f"ds_add_rtn_u32 v59, v56, v58{WAIT}; v_readfirstlane_b32 s50, v59; s_mov_b64 exec, -1; s_nop 4; "
+                   "v_mov_b32 v48, s50", outputs=3)  # fmt: skip
+    for name, load, store, read in [
+        ("dword", "global_load_dword", "ds_write_b32", "ds_read_b32"),
+        ("byte", "global_load_ubyte", "ds_write_b8", "ds_read_u8"),
+    ]:
+        yield Case(f"copy_or_zero_{name}",
+                   f"{LANE}ds_write_b32 v53, v41{WAIT}; global_store_dword v53, v40, s[44:45]{WAIT}; v_and_b32 v59, 7, v42; "
+                   f"v_mov_b32 v50, 0; s_mov_b64 s[50:51], exec; v_cmp_lt_u32_e64 s[52:53], 3, v59; "
+                   f"s_and_b64 exec, exec, s[52:53]; s_nop 4; {load} v50, v53, s[44:45]; s_mov_b64 exec, s[50:51]{WAIT}; "
+                   f"{store} v53, v50{WAIT}; {read} v48, v53{WAIT}; ds_read_b32 v49, v53{WAIT}", outputs=3)  # fmt: skip
+    for kind, shift in [("u32", "lshrrev"), ("i32", "ashrrev")]:
+        yield Case(f"narrow_arithmetic_{kind[0]}8",
+                   f"v_bfe_{kind} v56, v40, 0, 8; v_bfe_{kind} v57, v41, 0, 8; v_mul_lo_u32 v48, v56, v57; "
+                   "v_lshrrev_b32 v49, 8, v48; v_add_u32 v50, v56, v57; v_sub_u32 v51, v56, v57; "
+                   f"v_min_{kind} v52, v56, v57; v_max_{kind} v53, v56, v57; v_and_b32 v58, 7, v57; "
+                   f"v_{shift}_{'b32' if kind == 'u32' else 'i32'} v54, v58, v56; "
+                   f"v_cmp_lt_{kind} vcc, v56, v57; s_nop 1; v_cndmask_b32 v55, 0, v42, vcc", outputs=8)  # fmt: skip
+    yield Case("v_cvt_f16_f32_near", "; ".join(f"v_cvt_f16_f32 v{48 + k}, v{40 + k}" for k in range(8)),
+               outputs=8, inputs="near_f16", is_half=True)  # fmt: skip
+    for block in range(8):
+        yield Case(f"v_cvt_f32_f16_codes_{block}", "; ".join(
+            f"v_lshrrev_b32 v56, 16, v{40 + k}; v_cvt_f32_f16 v{64 + 2 * k}, v{40 + k}; v_cvt_f32_f16 v{65 + 2 * k}, v56"
+            for k in range(8)) + "; " + "; ".join(f"v_mov_b32 v{48 + k}, v{64 + k}" for k in range(16)),
+            outputs=16, inputs=f"codes_f16_{block}", is_float=True)  # fmt: skip
+    for states in (0, 1):
+        space = "s_nop 0; " if states else ""
+        rewrite = "; ".join(f"v_mov_b32 v{43 - k}, v{47 - k}" for k in range(4))
+        yield Case(f"ds_write_b128_rewritten_{states}",
+                   f"{LANE}v_lshlrev_b32 v59, 4, v52; ds_write_b128 v59, v[40:43]; {space}{rewrite}; "
+                   f"ds_write_b128 v59, v[40:43] offset:1024{WAIT}; ds_read_b128 v[48:51], v59{WAIT}; "
+                   f"ds_read_b128 v[52:55], v59 offset:1024{WAIT}", outputs=8,
+                   measure=rewritten_store, modeled=states == 1)  # fmt: skip
+
+
+def shared_base(inputs, outputs):
+    """The low word is zero in every lane, and all lanes read the same high word."""
+    high = {seen[1] for seen in outputs}
+    failures = (
+        [] if {seen[0] for seen in outputs} == {0} and len(high) == 1 else ["differs"]
+    )
+    return failures, {"high_word": sorted(f"{word:#010x}" for word in high)}
+
+
 def nan_cases():
     """Operands that are mostly NaNs, infinities and zeros. The names end in the operand order."""
     sources = {
@@ -1180,7 +1747,7 @@ def nan_cases():
         operands = len(re.findall(r"_(?:neg)?[abc](?![a-z0-9])", name)) or 2
         yield Case(f"nan_{name}", code, inputs="nan", is_float=True, operands=operands)
     yield Case("nan_v_cvt_pk_bf16_f32", "v_cvt_pk_bf16_f32 v48, v40, v41", inputs="nan",
-               measure=bf16_payloads, only="gfx950")  # fmt: skip
+               measure=bf16_payloads, is_bf16=True, only="gfx950")  # fmt: skip
 
 
 def cases(target):
@@ -1198,6 +1765,12 @@ def cases(target):
         atomic_cases,
         matrix_cases,
         flush_cases,
+        double_cases,
+        fp8_cases,
+        transfer_cases,
+        branch_cases,
+        sequence_cases,
+        routine_cases,
     ]
     found = [
         case for group in groups for case in group() if case.only in (None, target)
@@ -1290,6 +1863,78 @@ def lane_inputs(kind, wave, lane, rng):
             words = [words[0], words[0], words[1], *words[3:]]
             if kind == "divide_numerator":
                 words[0] = words[2]
+    if kind.startswith("double"):
+        spread = 100 if kind == "double_ordinary" else 0
+        words = [word for _ in range(4) for word in double_word(rng, spread)]
+        if rng.random() < 0.2:
+            words[4:6] = double_word(rng, 0) if not spread else words[4:6]
+    if kind == "near_fp8":
+        # Numbers in and around the range of FP8 that are close to a code or halfway between two.
+        for k in range(2):
+            if rng.random() < 0.8:
+                middle = rng.choice([-1, 1]) * rng.randint(16, 31) / 16 * 2.0 ** rng.randint(-13, 10)
+                words[k] = bits_of(middle) + rng.choice([0, 0, -1, 1, rng.randint(-1 << 20, 1 << 20)])
+            elif rng.random() < 0.7:
+                words[k] = rng.choice(SPECIAL)
+        field = rng.choice([0, 1, 254, 255, 127, 127, rng.randint(100, 150), rng.randint(118, 136)])
+        words[2] = field << 23 | rng.getrandbits(23) | rng.getrandbits(1) << 31
+    if kind == "near_infinity" and rng.random() < 0.8:
+        words[:2] = [rng.getrandbits(1) << 31 | rng.choice([0x7F7F7FFF, 0x7F7F8000, 0x7F7F8001, 0x7F7FFFFF, 0x7F800000])
+                     for _ in range(2)]  # fmt: skip
+    if kind == "bytes_fp8":
+        # Finite numbers in FP8 and BF8 of both targets.
+        finite = [code for code in range(256) if code & 0x7F < 0x7C and code != 0x80]
+        words = [sum(rng.choice(finite) << 8 * k for k in range(4)) for _ in words]
+    if kind == "bf16_sums":
+        first = rng.getrandbits(32) if rng.random() < 0.1 else None
+        words[:2] = [
+            rng.getrandbits(1) << 31 | rng.randint(120, 134) << 23 | rng.getrandbits(7) << 16
+            | rng.getrandbits(1) << 15 | rng.randint(120, 134) << 7 | rng.getrandbits(7) for _ in range(2)
+        ]  # fmt: skip
+        words[0] = words[0] if first is None else first
+        if rng.random() < 0.1:
+            words[1] = rng.getrandbits(32) & 0x81FF81FF
+            words[0] &= 0x81FF81FF
+    if kind == "halfway":
+        # Exactly halfway between BF16 codes, special values and random bits.
+        words[:2] = [
+            rng.choice(
+                [
+                    rng.getrandbits(16) << 16 | 0x8000,
+                    rng.choice(SPECIAL),
+                    rng.getrandbits(32),
+                ]
+            )
+            for _ in range(2)
+        ]
+    if kind.startswith("division"):
+        bits = int(kind.split("_")[1])
+        count = max(bits // 32, 1)
+
+        def number(choices):
+            wide = rng.getrandbits(rng.randint(1, bits))
+            value = rng.choice([wide, *choices]) % 2**bits
+            # Bits above the type are arbitrary.
+            value |= rng.getrandbits(32) << bits
+            return [value >> 32 * k & 0xFFFFFFFF for k in range(count)]
+
+        top = 1 << bits - 1
+        words[:count] = number([rng.getrandbits(bits), -1, top, top - 1])
+        words[4 : 4 + count] = number(
+            [rng.getrandbits(bits), 1, -1, top, top + rng.getrandbits(bits - 1)]
+        )
+    if kind == "near_f16":
+        # Around the middle between two binary16 codes. The last middle is 65520.
+        for k in range(INPUTS):
+            code = rng.choice([rng.randrange(0x7C00), rng.randrange(0x400), 0x7BFF, 0, 0x3FF])
+            step = 2.0 ** (max(code >> 10, 1) - 25)
+            low = (code & 0x3FF | (0x400 if code >> 10 else 0)) * step
+            words[k] = bits_of(low + step / 2) + rng.choice([-1, 0, 0, 1]) | rng.getrandbits(1) << 31
+            if rng.random() < 0.05:
+                words[k] = rng.choice(SPECIAL)
+    if kind.startswith("codes_f16"):
+        first = 8192 * int(kind.rsplit("_", 1)[1]) + 16 * index
+        words = [first + 2 * k | first + 2 * k + 1 << 16 for k in range(INPUTS)]
     if kind == "smallest":
         # Factors near 1 or 1/2, and numbers around the smallest normal one and its double.
         words[0] = rng.choice([0x3F800000, 0xBF800000, 0x3F000000]) + rng.randint(-3, 3)
@@ -1346,6 +1991,12 @@ def lane_inputs(kind, wave, lane, rng):
             pair = [one | (small | mantissa) << 2 * width, one | small << 2 * width]
             for first, value in zip((0, 2), pair, strict=True):
                 words[first], words[first + 1] = value & 0xFFFFFFFF, value >> 32
+    if kind == "tiny_bf8":
+        # Exponent fields 0 to 2.
+        words = [
+            sum((rng.randrange(12) | rng.getrandbits(1) << 7) << 8 * k for k in range(4))
+            for _ in words
+        ]
     if kind.startswith("matrix"):
         words = matrix_words(kind, wave, words, rng)
     if kind.startswith("bf16"):
@@ -1383,7 +2034,7 @@ def digest(target):
 
 def probe_source(target):
     selected = cases(target)
-    clobbers = [f"v{k}" for k in range(40, 64)] + [f"s{k}" for k in range(40, 60)]
+    clobbers = [f"v{k}" for k in range(40, 96)] + [f"s{k}" for k in range(40, 60)]
     clobbers += [f"a{k}" for k in range(4)] + ["vcc", "scc", "memory"]
     lines = [
         "// Generated by tests/amdgpu/isa_hardware.py. Not a library kernel.",
@@ -1515,24 +2166,36 @@ def assemble(target, code):
     )  # fmt: skip
     if output.returncode:
         raise ValueError(output.stderr)
-    words = []
-    for encoding in re.findall(r"encoding: \[(.*?)\]", output.stdout):
-        octets = bytes(int(octet, 16) for octet in encoding.split(","))
+    words, labels, branches = [], {}, []
+    for line in output.stdout.splitlines():
+        if label := re.match(r"(\S+):$", line.strip()):
+            labels[label[1]] = len(words)
+        if not (encoding := re.search(r"encoding: \[(.*?)\]", line)):
+            continue
+        octets = encoding[1].split(",")
+        if octets[0] == "A":
+            # The low half of a branch to a label is filled in below.
+            branches.append((len(words), line.split()[1]))
+            octets[:2] = ["0", "0"]
+        octets = bytes(int(octet, 16) for octet in octets)
         words += [
             int.from_bytes(octets[k : k + 4], "little")
             for k in range(0, len(octets), 4)
         ]
+    for place, label in branches:
+        words[place] |= labels[label] - place - 1 & 0xFFFF
     return words
 
 
-def predict(target):
-    """Outputs of the model for every case, as lists of lanes."""
-    selected = [case for case in cases(target) if case.modeled]
+def predict(target, selected=None, words=None, mutant=None, library=None):
+    """Outputs of the model as lists of lanes, for the given cases or all of the target. `words` has their assembled
+    code, if LLVM should not be asked. `mutant` names a wrong rule of IsaRun.lean, and `library` is a directory of
+    compiled modules that replace those of the build."""
+    selected = [case for case in selected or cases(target) if case.modeled]
     lines = [target]
     for case in selected:
-        lines.append(
-            "case " + " ".join(f"{word:x}" for word in assemble(target, case.code))
-        )
+        code = words[case.name] if words else assemble(target, case.reference or case.code)
+        lines.append("case " + " ".join(f"{word:x}" for word in code))
         for wave in wave_inputs(case):
             lines.append(
                 "wave " + " ".join(f"{word:x}" for lane in wave for word in lane)
@@ -1541,12 +2204,14 @@ def predict(target):
         file.write("\n".join(lines) + "\n")
         file.flush()
         subprocess.run(
-            ["lake", "build", "AMDGPU.Frontend.DecodeMode", "AMDGPU.Lowering.FloatFormat",
+            ["lake", "build", "AMDGPU.Frontend.DecodeMode", "AMDGPU.Semantics.FloatFormat",
              "AMDGPU.Semantics.Accuracy", "AMDGPU.Semantics.Atomic", "AMDGPU.Semantics.WaitStates"],
             cwd=ROOT / "lean", stdout=subprocess.DEVNULL, check=True,
         )  # fmt: skip
+        command = f'LEAN_PATH="{library}:$LEAN_PATH" ' if library else ""
         output = subprocess.run(
-            ["lake", "env", "lean", "--run", ROOT / "tests/amdgpu/IsaRun.lean", file.name],
+            ["lake", "env", "sh", "-c", command + 'exec lean --run "$@"', "sh",
+             ROOT / "tests/amdgpu/IsaRun.lean", file.name, *([mutant] if mutant else [])],
             cwd=ROOT / "lean", capture_output=True, text=True, check=False,
         )  # fmt: skip
     if output.returncode or output.stderr:
@@ -1565,36 +2230,68 @@ def predict(target):
     return results
 
 
+def canonical_doubles(words):
+    """The words of binary64 results with one code for every NaN."""
+    result = []
+    for low, high in zip(words[::2], words[1::2], strict=True):
+        nan = (high & 0x7FFFFFFF) << 32 | low > 0x7FF0 << 48
+        result += [0, 0x7FF80000] if nan else [low, high]
+    return result
+
+
+def equal_words(case, seen, wanted):
+    """Whether two results agree, up to the bits of a NaN where the case has float results."""
+    if case.is_double:
+        return canonical_doubles(seen) == canonical_doubles(wanted)
+    if case.is_bf16:
+        seen, wanted = ([word >> shift & 0xFFFF for word in words for shift in (0, 16)] for words in (seen, wanted))  # fmt: skip
+    return all(
+        a == b
+        or (case.is_float and is_nan(a) and is_nan(b))
+        or (case.is_half and all(0x7C00 < x & 0x7FFF and x < 1 << 16 for x in (a, b)))
+        or (case.is_bf16 and all(0x7F80 < x & 0x7FFF for x in (a, b)))
+        for a, b in zip(seen, wanted, strict=True)
+    )
+
+
 def compare(case, device, model):
-    """Failures and measurements of one case."""
+    """Failures and measurements of one case. `model` is None where the model has no result for the code."""
     inputs = [lane for wave in wave_inputs(case) for lane in wave]
     failures, measured = case.measure(inputs, device) if case.measure else ([], {})
-    if case.measure and not case.compared:
-        return failures, measured
-    unclear, unclear_equal = 0, 0
+    if (model is None) == case.modeled:
+        raise ValueError(f"{case.name}: the result of the model is missing or unexpected")
+    if model is None:
+        if not case.measure:
+            raise ValueError(f"{case.name} checks nothing")
+        return failures, {**measured, "compared_with_model": 0}
+    counts = Counter()
     if case.operands:
         origins = Counter(
             nan_origin(lane[: case.operands], seen[0])
             for lane, seen in zip(inputs, device, strict=True)
             if is_nan(seen[0])
         )
-        measured = {"nan_results": dict(sorted(origins.items()))}
+        measured = {**measured, "nan_results": dict(sorted(origins.items()))}
     for index, (lane, seen, wanted) in enumerate(
         zip(inputs, device, model, strict=True)
     ):
-        same = all(
-            a == b
-            or (case.is_float and is_nan(a) and is_nan(b))
-            or (
-                case.is_half
-                and all(0x7C00 < x & 0x7FFF and x < 1 << 16 for x in (a, b))
-            )
-            for a, b in zip(seen, wanted, strict=True)
-        )
+        handed = case.operand(lane) if case.operand else None
+        if handed is not None:
+            counts["left_to_device"] += 1
+            if not equal_words(case, wanted, handed):
+                failures.append(f"lane {index}: the model applies the device to {wanted[0]:#010x}, not {handed[0]:#010x}")  # fmt: skip
+            continue
+        if case.open_bits:
+            masks = case.open_bits(lane, inputs[index - index % LANES])
+            counts["with_open_bits"] += any(masks)
+            seen, wanted = ([word & ~mask for word, mask in zip(words, masks, strict=True)] for words in (seen, wanted))  # fmt: skip
+        same = equal_words(case, seen, wanted)
         if case.unclear and case.unclear(lane):
-            unclear += 1
-            unclear_equal += same
-        elif not same:
+            counts["left_to_device"] += 1
+            counts["left_to_device_equal"] += same
+            continue
+        counts["compared"] += 1
+        if not same:
             shown = [
                 " ".join(f"{word:08x}" for word in words)
                 for words in (lane, seen, wanted)
@@ -1602,9 +2299,80 @@ def compare(case, device, model):
             failures.append(
                 f"lane {index}: inputs {shown[0]}, device {shown[1]}, model {shown[2]}"
             )
-    if case.unclear:
-        measured = {**measured, "open_inputs": unclear, "open_equal": unclear_equal}
-    return failures, measured
+    names = ("left_to_device", "left_to_device_equal", "with_open_bits")
+    return failures, {**measured, "compared_with_model": counts["compared"],
+                      **{name: counts[name] for name in names if counts[name]}}  # fmt: skip
+
+
+def accuracy_failures(section):
+    """What contradicts `Approximate`, `ApproximateRoot`, `ApproximateInteger` or `DivisionEstimate`."""
+    failures = []
+
+    def require(condition, text):
+        if not condition:
+            failures.append(text)
+
+    names = {f"v_{name}_f32" for name in APPROXIMATE}
+    require(set(section["operations"]) == names, "the operations are not those of the model")
+    examples = {"v_exp_f32": EXP, "v_log_f32": LOG, "v_rcp_f32": RCP, "v_sqrt_f32": SQRT, "v_rsq_f32": RSQ}
+    for name, row in section["operations"].items():
+        error = row["error_from_exact_ulp"]
+        require(-1 <= error["lowest"] <= error["highest"] <= 1, f"{name}: more than 1 ULP")
+        require(row["normal_operands_and_results"] > 0, f"{name}: no operands")
+        require(row["unexpected"]["count"] == 0, f"{name}: unexpected result at {row['unexpected']['at']}")
+        for group, count, good in [
+            ("denormal_operands", 2 * (2**23 - 1), "same_as_zero"),
+            ("nan_operands", 2 * (2**23 - 1), "nan"),
+        ]:
+            require(row[group]["count"] == row[group][good] == count, f"{name}: {group}")
+        negative = 254 * 2**23 if name in ("v_log_f32", "v_sqrt_f32", "v_rsq_f32") else 0
+        require(row["negative_operands"] == {"count": negative, "nan": negative}, f"{name}: negative operands")
+        tiny = row["result_below_normal_range"]
+        require(tiny["zero"] + tiny["nonzero"] == tiny["operands"], f"{name}: tiny results")
+        if name in examples:
+            inputs = [[int(bits, 16)] for bits in row["results"]]
+            outputs = [[int(bits, 16)] for bits in row["results"].values()]
+            found, _ = examples[name](inputs, outputs)
+            failures += [f"{name}: {failure}" for failure in found]
+    estimate = section["unsigned_division_estimate"]
+    require(estimate["divisors"] == 2**32 - 1, "not every divisor was tried")
+    require(estimate["largest_product_minus_2^32"] < 0, "an estimate is too large")
+    require(estimate["largest_2^32_minus_product_minus_divisor"] <= 2**11, "an estimate is too small")
+    return failures
+
+
+def launch_failures(section):
+    """What contradicts the initial registers of MachineLaunch.lean or the MODE of an accepted descriptor."""
+    failures = [text for dispatch in section["dispatches"] for text in dispatch["failures"]]
+    shapes = [[list(grid), list(items)] for grid, items in isa_launch.SHAPES]
+    if [[row["workgroups"], row["work_items"]] for row in section["dispatches"]] != shapes:
+        failures.append("the dispatches are not those of isa_launch.py")
+    for row in section["dispatches"]:
+        if row["waves"] != math.prod(row["workgroups"]) * -(-math.prod(row["work_items"]) // LANES):
+            failures.append(f"{row['waves']} waves for {row['work_items']}")
+    if section["mode_register"] != [f"{isa_launch.MODE:#010x}"]:
+        failures.append(f"MODE at entry is {section['mode_register']}")
+    return failures
+
+
+def waves_failures(section):
+    """What contradicts the barrier and counter rules of the machine."""
+    failures = [name for name in ("barrier", "counter", "poll") if section[name]["errors"]]
+    barrier = section["barrier"]
+    if barrier["waves_per_stage"] != barrier["expected_waves"] or section["rounds"] < 1:
+        failures.append("waves are missing at a stage")
+    return failures
+
+
+SECTIONS = {
+    "accuracy": accuracy_failures,
+    "launch": launch_failures,
+    "waves": waves_failures,
+}
+
+
+def result_digest(outputs):
+    return hashlib.sha256(json.dumps(outputs).encode()).hexdigest()
 
 
 def check(raw):
@@ -1613,17 +2381,14 @@ def check(raw):
         raise SystemExit("the raw results belong to other cases")
     model = predict(target)
     report = {key: raw[key] for key in ("utc", "target", "target_id", "cases_sha256")}
-    report["raw_sha256"] = hashlib.sha256(
-        json.dumps(raw["results"]).encode()
-    ).hexdigest()
+    report["raw_sha256"] = result_digest(raw["results"])
     report["cases"] = {}
     for case in cases(target):
-        failures, measured = compare(
-            case, raw["results"][case.name], model.get(case.name)
-        )
+        outputs = raw["results"][case.name]
+        failures, measured = compare(case, outputs, model.get(case.name))
         report["cases"][case.name] = {
-            "code": case.code, "lanes": LANES * WAVES, "failure_count": len(failures),
-            "failures": failures[:8], **measured,
+            "code": case.code, "lanes": LANES * WAVES, "outputs_sha256": result_digest(outputs),
+            "failure_count": len(failures), "failures": failures[:8], **measured,
         }  # fmt: skip
     report["failed_cases"] = [
         name for name, row in report["cases"].items() if row["failure_count"]
@@ -1643,8 +2408,10 @@ def main():
             command.add_argument("--output", type=Path, required=True)
     command = commands.add_parser("check")
     command.add_argument("raw", type=Path)
-    command.add_argument("--accuracy", type=Path, help="output of isa_accuracy.py")
-    command.add_argument("--launch", type=Path, help="output of isa_launch.py")
+    for name in SECTIONS:
+        command.add_argument(
+            f"--{name}", type=Path, required=True, help=f"output of isa_{name}.py"
+        )
     command.add_argument("--output", type=Path, required=True)
     arguments = parser.parse_args()
     if arguments.command == "build":
@@ -1659,14 +2426,23 @@ def main():
         arguments.output.write_text(json.dumps(run(arguments.target)) + "\n")
     else:
         report = check(json.loads(arguments.raw.read_text()))
-        for name in ("accuracy", "launch"):
-            if path := getattr(arguments, name):
-                report[name] = json.loads(path.read_text())
-                if report[name]["target_id"] != report["target_id"]:
-                    raise SystemExit(f"{path} belongs to another target")
+        report["failed_sections"] = {}
+        for name, find in SECTIONS.items():
+            path = getattr(arguments, name)
+            report[name] = json.loads(path.read_text())
+            if report[name]["target_id"] != report["target_id"]:
+                raise SystemExit(f"{path} belongs to another target")
+            if failures := find(report[name]):
+                report["failed_sections"][name] = failures
+        # `scripts/lint/coverage.py` only accepts a cited report without failures.
+        report["failures"] = report["failed_cases"] + [
+            f"{name}: {text}"
+            for name, texts in report["failed_sections"].items()
+            for text in texts
+        ]
         arguments.output.write_text(json.dumps(report, indent=2) + "\n")
-        print(f"{len(report['cases'])} cases, failed: {report['failed_cases']}")
-        raise SystemExit(bool(report["failed_cases"]))
+        print(f"{len(report['cases'])} cases, failures: {report['failures']}")
+        raise SystemExit(bool(report["failures"]))
 
 
 if __name__ == "__main__":

@@ -1,3 +1,4 @@
+import AMDGPU.Symbolic.MetaTheory.Representable
 import AMDGPU.Symbolic.MetaTheory.TermEval
 import AMDGPU.Symbolic.Rounding
 import AMDGPU.Symbolic.ValueEval
@@ -134,6 +135,90 @@ theorem ldexp_rounds (target : Target) (a power : Word) :
           F32.signed negative magnitude * 2 ^ power.toInt := by
         cases negative <;> simp [F32.signed]
       simp only [F32.ofValue, this]
+
+/-- `V_DIV_SCALE_F32` rounds its exact reading once, for every operand and device. -/
+theorem divScale_rounds (target : Target) (a d n : Word) :
+    RoundsTo (.divScale a (F32.divScale target a d n).1 (.ofBits a)) (F32.divScale target a d n).1 := by
+  generalize (F32.divScale target a d n).1 = result
+  unfold Exact.divScale
+  split
+  · rename_i same; rw [same]; exact holds_itself a
+  · split
+    · rename_i scaled
+      obtain ⟨value, exact, decoded⟩ := ldexp_rounds .gfx950 a 64
+      refine ⟨value, exact, ?_⟩
+      rw [← decoded, scaled, F32.ldexp, F32.decode_withNaN]
+      rfl
+    · exact holds_itself result
+
+/-- `V_DIV_FMAS_F32` without scaling rounds the exact sum once, unless the result is denormal. -/
+theorem divFmas_rounds (target : Target) (a b c : Word)
+    (normal : F32.isDenormal (F32.fma target a b c) = false) :
+    RoundsTo (((Exact.ofBits a).mul (.ofBits b)).add (.ofBits c)) (F32.divFmas target false a b c) := by
+  obtain ⟨value, exact, decoded⟩ := fma_rounds target a b c
+  refine ⟨value, exact, ?_⟩
+  simp only [F32.divFmas, normal, Bool.or_self, Bool.false_eq_true, ite_false]
+  rw [F32.decode_withNaN, decoded]
+
+/-- `V_DIV_FIXUP_F32` gives its exact reading, where the denominator is not zero and the quotient is not
+far below the binary32 range. A NaN from the steps before is left to the device. -/
+theorem divFixup_exact (target : Target) (value d n : Word) (nonzero : Exact.ofBits d ≠ .finite 0)
+    (exponents : F32.exponent d ≤ F32.exponent n + 150) {v : ℝ} (number : Exact.ofBits value = .finite v) :
+    Exact.ofBits (F32.divFixup target value d n) =
+      .fixup (.ofBits value) (.ofBits d) (.ofBits n) := by
+  obtain ⟨special, regular⟩ := F32.div_fixup_expected target value d n
+  have holdsN := decode_nonneg n
+  have holdsD := decode_nonneg d
+  have holdsV := decode_nonneg value
+  rw [number]
+  unfold Exact.ofBits at nonzero number ⊢
+  have zero {s : Bool} {x : ℚ} : ((F32.signed s x : ℚ) : ℝ) = 0 ↔ x = 0 := by
+    cases s <;> simp [F32.signed]
+  have sign {s : Bool} {x : ℚ} (nonneg : 0 ≤ x) (ne : x ≠ 0) :
+      decide (((F32.signed s x : ℚ) : ℝ) < 0) = s := by
+    rw [Bool.eq_iff_iff, decide_eq_true_iff, Rat.cast_lt_zero]
+    exact signed_neg_iff nonneg ne
+  cases dn : F32.decode n with
+  | nan =>
+    rw [special .nan (by rw [dn]; rfl)]
+    cases F32.decode d <;> rfl
+  | inf a =>
+    cases dd : F32.decode d with
+    | nan => rw [special .nan (by rw [dn, dd]; rfl)]; rfl
+    | inf b => rw [special .nan (by rw [dn, dd]; rfl)]; rfl
+    | finite b y =>
+      rw [dd] at nonzero holdsD
+      have ne : y ≠ 0 := fun eq => nonzero (by simp only [Exact.ofValue, eq, signed_zero, Rat.cast_zero])
+      rw [special (.inf (a ^^ b)) (by rw [dn, dd]; rfl)]
+      simp only [Exact.ofValue, Exact.fixup, Exact.div, zero, ne, ite_false, sign holdsD ne]
+  | finite a x =>
+    rw [dn] at holdsN
+    cases dd : F32.decode d with
+    | nan => rw [special .nan (by rw [dn, dd]; rfl)]; rfl
+    | inf b =>
+      rw [special (.finite (a ^^ b) 0) (by rw [dn, dd]; rfl)]
+      simp only [Exact.ofValue, Exact.fixup, Exact.div, signed_zero, Rat.cast_zero]
+    | finite b y =>
+      rw [dd] at nonzero holdsD
+      have ne : y ≠ 0 := fun eq => nonzero (by simp only [Exact.ofValue, eq, signed_zero, Rat.cast_zero])
+      by_cases none : x = 0
+      · rw [special (.finite (a ^^ b) 0) (by rw [dn, dd]; simp [F32.specialQuotient, ne, none])]
+        simp only [Exact.ofValue, Exact.fixup, Exact.div, signed_zero, Rat.cast_zero, zero, none, ne,
+          true_or, ite_true, ite_false, zero_div]
+      · cases dv : F32.decode value with
+        | nan => rw [dv] at number; cases number
+        | inf => rw [dv] at number; cases number
+        | finite s m =>
+          rw [dv] at number holdsV
+          replace holdsV : 0 ≤ m := holdsV
+          cases number
+          rw [regular a b x y dn dd none ne exponents s m dv]
+          simp only [Exact.ofValue, Exact.fixup, zero, none, ne, or_self, ite_false, sign holdsN none,
+            sign holdsD ne]
+          have size : |((F32.signed s m : ℚ) : ℝ)| = m := by
+            rw [← Rat.cast_abs, abs_signed holdsV]
+          rw [size]
+          cases a <;> cases b <;> simp [F32.signed]
 
 /-- The conversions from integers round the integer once. -/
 theorem ofInt_rounds (value : ℤ) : RoundsTo (.finite value) (F32.ofInt value) := by
@@ -510,20 +595,26 @@ theorem LaneOp.exact_of_not_rounds {op : LaneOp} (exact : op.rounds = false) (ar
   | .fop2 target .max, [a, b] => cases h; exact (max_exact target a b).symm
   | .fop2 target .min, [a, b] => cases h; exact (min_exact target a b).symm
   | .fop3 target .max3, [a, b, c] => cases h; exact (max3_exact target a b c).symm
+  | .fop1 target .floor, [a] => cases h; exact (floor_exact target a).symm
+  | .fop1 target .ceil, [a] => cases h; exact (ceil_exact target a).symm
+  | .fop1 target .trunc, [a] => cases h; exact (trunc_exact target a).symm
+  | .fop1 target .rndne, [a] => cases h; exact (rndne_exact target a).symm
+  | .fop1 target .cvtF32F16, [a] => cases h; exact (cvtF32F16_exact target a).symm
+  | .fop1 _ .floor, [] | .fop1 _ .floor, _ :: _ :: _ | .fop1 _ .ceil, [] | .fop1 _ .ceil, _ :: _ :: _
+  | .fop1 _ .trunc, [] | .fop1 _ .trunc, _ :: _ :: _ | .fop1 _ .rndne, [] | .fop1 _ .rndne, _ :: _ :: _
+  | .fop1 _ .cvtF32F16, [] | .fop1 _ .cvtF32F16, _ :: _ :: _
   | .neg _, [] | .neg _, _ :: _ :: _ | .fop2 _ .max, [] | .fop2 _ .max, [_]
   | .fop2 _ .max, _ :: _ :: _ :: _ | .fop2 _ .min, [] | .fop2 _ .min, [_]
   | .fop2 _ .min, _ :: _ :: _ :: _ | .fop3 _ .max3, [] | .fop3 _ .max3, [_] | .fop3 _ .max3, [_, _]
   | .fop3 _ .max3, _ :: _ :: _ :: _ :: _ => cases h
   | .fadd _, _ | .fmul _, _ | .ffma _, _ | .fop2 _ .ldexp, _ | .clamp, _ | .approx .., _
   | .math .., _ | .fop1 _ .cvtF32I32, _ | .fop1 _ .cvtF32U32, _ | .fop2 _ .add, _
-  | .fop2 _ .mul, _ => cases exact
+  | .fop2 _ .mul, _ | .divScale _, _ | .divFmas _, _ | .divFixup _, _ => cases exact
   | .bin _, _ | .reverse, _ | .eq, _ | .slt, _ | .nonzero, _ | .select, _ | .wide .., _
   | .mad _, _ | .madSigned _, _ | .addCarry .., _ | .firstOne, _ | .narrow _, _ | .vop1 _, _
   | .vop2 _, _ | .vop3 _, _ | .sop2 _, _ | .carry _, _  | .vcmp _, _ | .scmp _, _
-  | .divide _, _ | .divScale _, _ | .divScaled _, _ | .divFmas _, _ | .divFixup _, _
-  | .fop1 _ .floor, _ | .fop1 _ .ceil, _ | .fop1 _ .trunc, _ | .fop1 _ .rndne, _
-  | .fop1 _ .cvtI32F32, _ | .fop1 _ .cvtU32F32, _ | .fop1 _ .cvtF16F32, _
-  | .fop1 _ .cvtF32F16, _ => cases h
+  | .divide _, _ | .divScaled _, _ | .fop1 _ .cvtI32F32, _ | .fop1 _ .cvtU32F32, _
+  | .fop1 _ .cvtF16F32, _ => cases h
 
 /-- An operation that does not round keeps the agreement of all readings. -/
 theorem Op.exact_of_not_rounds {env : Env} {op : Op} (exact : op.rounds = false)
@@ -537,6 +628,7 @@ theorem Op.exact_of_not_rounds {env : Env} {op : Op} (exact : op.rounds = false)
     split
     · exact agree b (by simp) lane
     · exact agree a (by simp) lane
+  · cases exact
   · cases exact
   · rename_i a b
     split
@@ -565,7 +657,7 @@ theorem Op.exact_of_not_rounds {env : Env} {op : Op} (exact : op.rounds = false)
     congr 1
     · exact permHalf_eq _ _ _ _ (perm_low _ _ _) rfl
     · exact permHalf_eq _ _ _ _ (perm_high _ _ _) rfl
-  · rename_i op _ _ _ _ _
+  · rename_i op _ _ _ _ _ _
     have same : (args.map fun arg => (arg.bits lane, arg.exact lane)) =
         (args.map (·.bits lane)).map fun bits => (bits, .ofBits bits) := by
       rw [List.map_map]

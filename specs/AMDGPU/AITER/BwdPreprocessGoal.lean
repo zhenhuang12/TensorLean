@@ -61,13 +61,14 @@ def Terminates : Prop :=
       ∀ m, Machine.Reachable program start m →
         ∃ m', Machine.Reachable program m m' ∧ m'.Finished
 
-/-- Every global store goes to the exact address of an active `Delta` entry. The index does not wrap
-at 32 bits, which is what goes wrong in FlashAttention issue 3162. -/
+/-- Every global store or atomic stays inside one active `Delta` entry. A 4-byte one is therefore at the
+entry's exact address. The index does not wrap at 32 bits, which is what goes wrong in FlashAttention issue 3162. -/
 def WritesLand : Prop :=
   EveryLaunch target words descriptor kernargs num_warps shared
     fun program grid a _ start => ∀ m, Machine.Reachable program start m →
-      ∀ g i, ∀ op ∈ (m.wave g i).outstanding, ∀ entry ∈ op.stores .global,
-        ∃ t : Row grid, a.Active t ∧ (entry.1 : Int) = a.delta.toNat + 4 * a.deltaIndex t
+      ∀ g i, ∀ op ∈ (m.wave g i).outstanding, ∀ entry ∈ op.written .global,
+        ∃ t : Row grid, a.Active t ∧ (a.delta.toNat + 4 * a.deltaIndex t : Int) ≤ entry.1 ∧
+          (entry.1 + op.size : Int) ≤ a.delta.toNat + 4 * a.deltaIndex t + 4
 
 /-- In every reachable state the outstanding operations stay inside the launch's memory, and every
 byte outside the active `Delta` entries has its initial value. Any `count` words apart from those
@@ -99,7 +100,7 @@ def FinalValues (target : Target) (words descriptor : List Nat) (kernargs : List
   (EveryLaunch target words descriptor kernargs num_warps shared
     fun program grid a _ start => ∀ m, Machine.Reachable program start m → m.Finished →
       ∀ t : Row grid, a.Active t → m.global.read (a.deltaAddress t) =
-        deltaTree.eval (fun d => bf16 start.global (a.outAddress t + 2 * d))
+        deltaTree.eval target (fun d => bf16 start.global (a.outAddress t + 2 * d))
           (fun d => bf16 start.global (a.dOutAddress t + 2 * d))) ∧
   Source.Verified target words descriptor kernargs num_warps shared
 

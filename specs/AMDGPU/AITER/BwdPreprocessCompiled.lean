@@ -27,48 +27,48 @@ structure Compiled (target : Target) (words descriptor : List Nat) (entries : Li
   memory : ∀ {grid : Grid} {a : Args} {start : Machine grid.Group 8} {kernarg : BitVec 64}
     {g : grid.Group} {i : Fin 8} {x : Point}, Ready a kernarg start.global g i x →
     CapturedPre a grid kernarg start.global → ∀ n step, main[n]? = some step →
-      MemoryValid (plan rowOf a start) (access 256 a grid kernarg) g i
-        (pointAt (plan rowOf a start) g main x n) step
+      MemoryValid (plan target rowOf a start) (access 256 a grid kernarg) g i
+        (pointAt (plan target rowOf a start) g main x n) step
   /-- Some wave writes each byte of LDS before the barrier. -/
   shares : ∀ {grid : Grid} (a : Args) (start : Machine grid.Group 8) {kernarg : BitVec 64}
     (g : grid.Group) (byte : Nat), byte < 256 → ∃ i : Fin 8, ∀ x : Point,
       Ready a kernarg start.global g i x → ∃ n < main.length,
-        (pointAt (plan rowOf a start) g main x n).interval = 0 ∧
-        (pointAt (plan rowOf a start) g main x (n + 1)).interval = 1 ∧
-        Plan.Covers (pointAt (plan rowOf a start) g main x n).recent .lds byte
+        (pointAt (plan target rowOf a start) g main x n).interval = 0 ∧
+        (pointAt (plan target rowOf a start) g main x (n + 1)).interval = 1 ∧
+        Plan.Covers (pointAt (plan target rowOf a start) g main x n).recent .lds byte
   /-- Wave 0 stores the active entries of its workgroup. -/
   stores : ∀ {grid : Grid} {a : Args} {start : Machine grid.Group 8} {kernarg : BitVec 64}
     {g : grid.Group} {x : Point}, Ready a kernarg start.global g 0 x →
     CapturedPre a grid kernarg start.global → ∀ t, a.Active t → groupOf t = g → ∀ byte,
       a.deltaAddress t ≤ byte → byte < a.deltaAddress t + 4 →
-        Plan.Covers (pointAt (plan rowOf a start) g main x main.length).issued .global byte
+        Plan.Covers (pointAt (plan target rowOf a start) g main x main.length).issued .global byte
 
 variable {target : Target} {words descriptor : List Nat} {entries : List (Option Step)}
   {main : List Step} {rowOf : Nat → Nat} {grid : Grid} {a : Args} {kernarg : BitVec 64}
   {start : Machine grid.Group 8} {firmware : Firmware}
 
 /-- Every wave runs the prologue, if entered there, and then `main`. -/
-noncomputable def path (main : List Step) (rowOf : Nat → Nat) (a : Args) (firmware : Firmware)
+noncomputable def path (target : Target) (main : List Step) (rowOf : Nat → Nat) (a : Args) (firmware : Firmware)
     (start : Machine grid.Group 8) : Plan.Path grid.Group 8 where
   point g i :=
-    pointAt (plan rowOf a start) g (before firmware ++ main) (launchPoint firmware start g i)
+    pointAt (plan target rowOf a start) g (before firmware ++ main) (launchPoint firmware start g i)
   length _ _ := (before firmware ++ main).length
   barriers _ := 1
 
 /-- A point in `main`, seen from the launch. -/
 theorem path_main (g : grid.Group) (i : Fin 8) (n : Nat) :
-    (path main rowOf a firmware start).point g i ((before firmware).length + n) =
-      pointAt (plan rowOf a start) g main (mainStart rowOf a firmware start g i) n :=
-  pointAt_append (plan rowOf a start) g (before firmware) main (launchPoint firmware start g i) n
+    (path target main rowOf a firmware start).point g i ((before firmware).length + n) =
+      pointAt (plan target rowOf a start) g main (mainStart target rowOf a firmware start g i) n :=
+  pointAt_append (plan target rowOf a start) g (before firmware) main (launchPoint firmware start g i) n
 
 theorem steps_memory (compiled : Compiled target words descriptor entries main rowOf)
     (starts : Starts capturedAbi firmware kernarg start)
     (pre : CapturedPre a grid kernarg start.global) (g : grid.Group) (i : Fin 8) (n : Nat)
     (step : Step) (found : (before firmware ++ main)[n]? = some step) :
-    MemoryValid (plan rowOf a start) (access 256 a grid kernarg) g i
-      (pointAt (plan rowOf a start) g (before firmware ++ main) (launchPoint firmware start g i) n)
+    MemoryValid (plan target rowOf a start) (access 256 a grid kernarg) g i
+      (pointAt (plan target rowOf a start) g (before firmware ++ main) (launchPoint firmware start g i) n)
       step := by
-  have ready := main_ready (rowOf := rowOf) starts pre g i
+  have ready := main_ready (target := target) (rowOf := rowOf) starts pre g i
   by_cases early : n < (before firmware).length
   · rw [pointAt_append_left _ _ _ _ _ early.le]
     rw [List.getElem?_append_left early] at found
@@ -79,24 +79,24 @@ theorem steps_memory (compiled : Compiled target words descriptor entries main r
       exact prologue_memory (x := launchPoint .plain start g i) (n := n) (g := g) (i := i) pre
         launch.exec launch.kernarg_pointer found
   · rw [List.getElem?_append_right (Nat.le_of_not_lt early)] at found
-    have same := path_main (main := main) (rowOf := rowOf) (a := a) (firmware := firmware)
+    have same := path_main (target := target) (main := main) (rowOf := rowOf) (a := a) (firmware := firmware)
       (start := start) g i
       (n - (before firmware).length)
     rw [Nat.add_sub_cancel' (Nat.le_of_not_lt early)] at same
-    change MemoryValid _ _ _ _ ((path main rowOf a firmware start).point g i n) step
+    change MemoryValid _ _ _ _ ((path target main rowOf a firmware start).point g i n) step
     rw [same]
     exact compiled.memory ready pre _ _ found
 
 theorem valid (compiled : Compiled target words descriptor entries main rowOf)
     (starts : Starts capturedAbi firmware kernarg start)
     (pre : CapturedPre a grid kernarg start.global) :
-    (plan rowOf a start).Valid (Decode.program entries) (access 256 a grid kernarg) start
-      (path main rowOf a firmware start) := by
+    (plan target rowOf a start).Valid (Decode.program entries) (access 256 a grid kernarg) start
+      (path target main rowOf a firmware start) := by
   obtain ⟨last, position⟩ := compiled.position firmware
-  have run (g : grid.Group) (i : Fin 8) := run_sound (P := plan rowOf a start) (g := g) (i := i)
+  have run (g : grid.Group) (i : Fin 8) := run_sound (P := plan target rowOf a start) (g := g) (i := i)
     (x := launchPoint firmware start g i) position (steps_memory compiled starts pre g i)
   have final (g : grid.Group) (i : Fin 8) := (run g i).2
-  have ready (g : grid.Group) (i : Fin 8) := main_ready (rowOf := rowOf) starts pre g i
+  have ready (g : grid.Group) (i : Fin 8) := main_ready (target := target) (rowOf := rowOf) starts pre g i
   exact {
     waves_start := fun g i => by
       have launch := launched starts g i
@@ -112,11 +112,11 @@ theorem valid (compiled : Compiled target words descriptor entries main rowOf)
     finished := fun g i => congrArg Position.finished (final g i)
     barriers := fun g i => (congrArg Position.interval (final g i)).le
     stale_start := starts.coherent
-    global_covered := fun byte => by
+    global_covered := fun byte _ => by
       by_cases written : Written a grid byte
       · obtain ⟨t, active, low, high⟩ := written
         refine .inr ⟨groupOf t, 0, ?_⟩
-        have length : (path main rowOf a firmware start).length (groupOf t) 0 =
+        have length : (path target main rowOf a firmware start).length (groupOf t) 0 =
             (before firmware).length + main.length := List.length_append
         rw [length, path_main]
         exact compiled.stores (ready _ 0) pre t active rfl byte low high
@@ -134,14 +134,14 @@ theorem valid (compiled : Compiled target words descriptor entries main rowOf)
         · rw [Nat.add_assoc, path_main]; exact next
         · rw [path_main]; exact covered
       · refine .inl ?_
-        show (plan rowOf a start).ldsAt g 1 byte = _
+        show (plan target rowOf a start).ldsAt g 1 byte = _
         simp only [plan]
         rw [dite_eq_right inside] }
 
 theorem result (pre : CapturedPre a grid kernarg start.global) :
-    IsResult a grid start.global (plan rowOf a start).globalEnd := by
+    IsResult target a grid start.global (plan target rowOf a start).globalEnd := by
   refine ⟨fun t active => ?_, fun byte unwritten => (plan_unwritten unwritten).2⟩
-  rw [← rowValue_active a start.global t active]
+  rw [← rowValue_active target a start.global t active]
   exact read_of_bytes fun k lt => (plan_written pre active lt).2
 
 /-- No fault, no race, progress, termination, final values and frame, for either firmware entry. -/

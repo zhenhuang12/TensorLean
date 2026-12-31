@@ -2,7 +2,7 @@ import AMDGPU.Lowering.Instr.ShiftRows
 
 /-! Proofs for the PTX `popc`, `clz`, `bfind` and `lop3`. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-! ### `popc` -/
 
@@ -198,7 +198,7 @@ theorem find_bit_expected : FindBitExpected := by
         (signless signed a a).toNat 32 (by omega) rfl (by omega) (signless signed a a).isLt (by
           intro nonzero
           rw [zeros, ite_eq_right fun same => nonzero ((toNat_zero _).mp same)])
-      have sign : a.toNat.testBit (Width.w32.bits - 1) = decide (2 ^ 31 ≤ a.toNat) := sign_bit 31 a.toNat a.isLt
+      have sign : a.toNat.testBit (RegWidth.w32.bits - 1) = decide (2 ^ 31 ≤ a.toNat) := sign_bit 31 a.toNat a.isLt
       have zero : (0 : Word).toNat = 0 := rfl
       rw [value]
       simp only [value_word, equal_limit, zero, decide_eq_true_eq]
@@ -310,4 +310,4 @@ theorem table_expected : TableExpected := by
       cases a.getLsbD i <;> cases b.getLsbD i <;> cases c.getLsbD i <;> rfl
     · rw [decide_eq_false bound, Bool.false_and, BitVec.getLsbD_of_ge _ _ (by omega)]
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

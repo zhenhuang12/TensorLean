@@ -1,5 +1,9 @@
 // Opcodes the decoder supports beyond the captured kernels. Input of test_decode_isa.py.
 s_trap 2
+s_waitcnt 0
+s_waitcnt expcnt(0)
+s_waitcnt vmcnt(1) expcnt(3)
+s_waitcnt vmcnt(0) lgkmcnt(0) expcnt(6)
 s_not_b64 s[2:3], vcc
 s_not_b64 s[2:3], -1
 s_ff1_i32_b64 s4, exec
@@ -387,3 +391,31 @@ v_mov_b32_dpp v1, v2 row_bcast:15 row_mask:0xf bank_mask:0xf bound_ctrl:1
 v_rcp_iflag_f32 v1, v2
 s_setreg_imm32_b32 hwreg(HW_REG_MODE, 4, 2), 3
 s_setreg_imm32_b32 hwreg(HW_REG_MODE, 23, 1), 1
+buffer_load_dword v3, s[4:7], 0 offen lds
+buffer_load_dwordx4 v[8:11], v3, s[4:7], s9 offen offset:256
+buffer_store_dwordx4 v[8:11], v3, s[4:7], s9 offen
+buffer_load_dwordx4 v[8:11], v3, s[4:7], 0 offen sc0 nt sc1
+flat_load_dword v3, v[4:5] sc0 sc1
+global_store_dword v[4:5], v3, off nt
+buffer_inv sc1
+buffer_wbl2 sc1
+global_atomic_pk_add_bf16 v[4:5], v3, off offset:4
+v_add_f64 v[4:5], v[6:7], -v[8:9]
+v_mul_f64 v[4:5], v[6:7], 1.0
+v_fma_f64 v[4:5], -v[6:7], v[8:9], v[10:11]
+v_fmac_f64_e32 v[4:5], v[6:7], v[8:9]
+v_rcp_f64_e32 v[4:5], v[6:7]
+v_cvt_f32_f64_e32 v4, v[6:7]
+v_cvt_f64_f32_e32 v[4:5], v6
+v_div_scale_f64 v[4:5], vcc, 1.0, v[6:7], 1.0
+v_div_fmas_f64 v[4:5], v[6:7], v[8:9], v[10:11]
+v_div_fixup_f64 v[4:5], v[6:7], v[8:9], 1.0
+v_cmp_lt_f64_e32 vcc, 0, v[4:5]
+v_cvt_pk_fp8_f32 v3, v4, v5
+v_cvt_pk_fp8_f32 v3, v4, v5 op_sel:[0,0,1]
+v_cvt_pk_f32_fp8_e32 v[4:5], v6
+v_cvt_pk_f32_fp8_sdwa v[4:5], v6 src0_sel:WORD_1
+buffer_load_dwordx4 v[8:11], v3, s[4:7], 64 offen offset:16
+buffer_store_dwordx4 v[8:11], v3, s[4:7], 32 offen
+buffer_load_ushort v8, v3, s[4:7], s9 offen
+buffer_atomic_add v8, v3, s[4:7], 4 offen

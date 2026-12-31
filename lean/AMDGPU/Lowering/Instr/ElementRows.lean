@@ -4,7 +4,7 @@ import AMDGPU.Lowering.Instr.FloatRows
 
 /-! Proofs for narrow vector elements and for the rounding to `.bf16`. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-! ### Elements out of words -/
 
@@ -66,21 +66,21 @@ theorem element_reading (signed short : Bool) (a : Word) (position : Nat)
 /-- An element in a register of 16 or 32 bits. -/
 theorem element_word (signed short : Bool) (a : Word) (position : Nat)
     (place : position = 0 ∨ position = 16 ∨ (short = false ∧ (position = 8 ∨ position = 24))) :
-    Width.wrap .w32 (elementValue signed (if short then 16 else 8)
+    RegWidth.wrap .w32 (elementValue signed (if short then 16 else 8)
         (a.toNat / 2 ^ position % 2 ^ (if short then 16 else 8))) =
       (elementWord signed short a position).toNat := by
   rw [← element_reading signed short a position place, wrap_reading]
 
 theorem element_half (signed short : Bool) (a : Word) (position : Nat)
     (place : position = 0 ∨ position = 16 ∨ (short = false ∧ (position = 8 ∨ position = 24))) :
-    Width.wrap .w16 (elementValue signed (if short then 16 else 8)
+    RegWidth.wrap .w16 (elementValue signed (if short then 16 else 8)
         (a.toNat / 2 ^ position % 2 ^ (if short then 16 else 8))) =
       (elementWord signed short a position).toNat % 2 ^ 16 := by
   rw [← element_reading signed short a position place, wrap_reading_half]
 
 theorem element_wide (signed short : Bool) (a : Word) (position : Nat)
     (place : position = 0 ∨ position = 16 ∨ (short = false ∧ (position = 8 ∨ position = 24))) :
-    Width.wrap .w64 (elementValue signed (if short then 16 else 8)
+    RegWidth.wrap .w64 (elementValue signed (if short then 16 else 8)
         (a.toNat / 2 ^ position % 2 ^ (if short then 16 else 8))) =
       (elementWord signed short a position).toNat +
         2 ^ 32 * (if signed then VOp2.ashrrev.eval 31 (elementWord signed short a position) else 0).toNat := by
@@ -199,16 +199,16 @@ theorem join_halves (a b : Word) :
     and_half]
 
 /-- The low bits of a register's value are those of its first word. -/
-theorem value_low (source : Width) (words : List Word) :
+theorem value_low (source : RegWidth) (words : List Word) :
     source.value words % 2 ^ 16 = (words.getD 0 0).toNat % 2 ^ 16 ∧
       source.value words % 2 ^ 8 = (words.getD 0 0).toNat % 2 ^ 8 := by
   generalize first : (words.getD 0 0).toNat = low
-  cases source <;> simp only [Width.value, first]
+  cases source <;> simp only [RegWidth.value, first]
   · omega
   · trivial
   · omega
 
-theorem values_replicate (source : Width) (n index : Nat) (small : index < n) (words : List Word) :
+theorem values_replicate (source : RegWidth) (n index : Nat) (small : index < n) (words : List Word) :
     (values (List.replicate n source) words).getD index 0 =
       source.value (words.drop (index * source.regs)) := by
   induction n generalizing index words with
@@ -277,14 +277,14 @@ def roundedBf16 (word : Word) : Word :=
 theorem rounded_bf16 (word : Word) : RoundsToBf16 word ((roundedBf16 word).extractLsb' 0 16) ∧
     (roundedBf16 word).toNat < 2 ^ 16 := by
   cases nan : F32.isNaN word
-  · have same : (roundedBf16 word).extractLsb' 0 16 = F32.toBf16 .gfx942 word := by
+  · have same : (roundedBf16 word).extractLsb' 0 16 = F32.toBf16 .gfx950 word := by
       simp only [roundedBf16, nan, F32.toBf16, Bool.or_self, Bool.false_eq_true, ite_false]
       change ((word + 0x7fff + (1 &&& (word >>> 16))) >>> 16).extractLsb' 0 16 = _
       rw [BitVec.and_comm]
       generalize word + 0x7fff + (word >>> 16 &&& 1) = sum
       apply BitVec.eq_of_toNat_eq
       simp [BitVec.extractLsb'_toNat]
-    refine ⟨same ▸ rounds_to_bf16 .gfx942 word, ?_⟩
+    refine ⟨same ▸ rounds_to_bf16 _ word, ?_⟩
     simp only [roundedBf16, nan, Bool.or_self, Bool.false_eq_true, ite_false]
     change ((word + 0x7fff + (1 &&& (word >>> 16))) >>> 16).toNat < _
     generalize word + 0x7fff + (1 &&& (word >>> 16)) = sum
@@ -298,6 +298,14 @@ theorem rounded_bf16 (word : Word) : RoundsToBf16 word ((roundedBf16 word).extra
     unfold RoundsToBf16
     rw [decoded]
     decide +kernel
+
+theorem pack_words_expected : PackWordsExpected := by
+  refine implements (by decide) rfl (by decide) ?_
+  intro sources bits count none expected found
+  match sources, count with
+  | [a, b], _ =>
+    cases found
+    exact ⟨rfl, rfl⟩
 
 theorem round_bf16_expected : RoundBf16Expected := by
   refine ⟨fun word => (roundedBf16 word).extractLsb' 0 16, fun word => (rounded_bf16 word).1, ?_, ?_⟩
@@ -325,4 +333,4 @@ theorem round_bf16_expected : RoundBf16Expected := by
         Nat.mod_eq_of_lt high, Nat.mod_eq_of_lt low]
       rw [Nat.add_comm]
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

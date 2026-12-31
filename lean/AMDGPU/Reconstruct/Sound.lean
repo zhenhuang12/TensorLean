@@ -18,7 +18,7 @@ theorem Inv.no_fault [Fintype Group] (V : P.ValidWith C program access start pat
   have move := V.moves g i _ (running_lt V w running)
   have status := w.status
   rw [running] at status
-  have sub := subset_outstanding w.vm w.lgkm.sublist
+  have sub := subset_outstanding w.vm w.lgkm.sub
   have quiet : ∀ {instr : Instr},
       (∀ op ∈ (path.point g i (n g i)).vm ++ (path.point g i (n g i)).lgkm,
         op.hazard instr = false) →
@@ -59,7 +59,7 @@ theorem Inv.writes [Fintype Group] (V : P.ValidWith C program access start path)
     obtain ⟨entry, stored, low, high⟩ := writes
     rw [(Pending.plain_land atomic).2] at stored
     rcases V.stored w.bound (V.outstanding_issued g i _ w.bound op
-      ((subset_outstanding w.vm w.lgkm.sublist).subset member)) holds stored low high with
+      ((subset_outstanding w.vm w.lgkm.sub).subset member)) holds stored low high with
       own | ⟨rfl, takes⟩
     · exact .inl own
     · exact .inr (.inr ⟨rfl, entry, stored, low, high, takes⟩)
@@ -143,7 +143,11 @@ theorem Inv.progress [Fintype Group] (V : P.ValidWith C program access start pat
       cases hl : (m.wave g i).lgkm with
       | cons op rest =>
         exact ⟨_, .completeLgkm g i (before := []) hl (.inr (by simp)) (m.allows_coherent g op)⟩
-      | nil => simp [Wave.outstanding, hv, hl] at some
+      | nil =>
+        cases hf : (m.wave g i).flat with
+        | cons op rest =>
+          exact ⟨_, .completeFlat g i (before := []) hf (m.allows_coherent g op)⟩
+        | nil => simp [Wave.outstanding, hv, hl, hf] at some
   simp only [Machine.Finished, not_forall] at unfinished
   obtain ⟨g, i, unfinished⟩ := unfinished
   by_cases run : ∃ j, (m.wave g j).status = .running
@@ -164,8 +168,8 @@ theorem Inv.progress [Fintype Group] (V : P.ValidWith C program access start pat
       rw [← status.1] at fetch
       by_cases idle : (m.wave g j).outstanding = []
       · refine ⟨_, .issue g j (.wait running fetch ((w.effect_eq running clear).trans effect) ?_)⟩
-        have := List.append_eq_nil_iff.mp idle
-        exact ⟨by simp [this.1], by simp [this.2]⟩
+        simp only [Wave.outstanding, List.append_eq_nil_iff] at idle
+        exact ⟨by simp [idle.1.1], by simp [idle.1.2], fun _ _ => idle.2⟩
       · exact drain g j idle
     | barrier _ fetch effect =>
       rw [← status.1] at fetch

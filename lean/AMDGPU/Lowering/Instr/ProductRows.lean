@@ -5,11 +5,11 @@ Proofs for the PTX `mul.hi`, `min`, `max`, `max.relu`, `neg`, `abs`, `not`, `mul
 `mad.wide` and `addc`.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
-theorem value_half (a : Word) : Width.w16.value [a] = a.toNat % 2 ^ 16 := rfl
-theorem value_word (a : Word) : Width.w32.value [a] = a.toNat := rfl
-theorem value_wide (low high : Word) : Width.w64.value [low, high] = low.toNat + 2 ^ 32 * high.toNat := rfl
+theorem value_half (a : Word) : RegWidth.w16.value [a] = a.toNat % 2 ^ 16 := rfl
+theorem value_word (a : Word) : RegWidth.w32.value [a] = a.toNat := rfl
+theorem value_wide (low high : Word) : RegWidth.w64.value [low, high] = low.toNat + 2 ^ 32 * high.toNat := rfl
 
 section StepEval
 
@@ -136,35 +136,35 @@ theorem sign_select (high value : Word) :
   · simp
 
 theorem signed_high (a b : Nat) (smallA : a < 2 ^ 64) (smallB : b < 2 ^ 64) :
-    Width.wrap .w64 (Width.toSigned .w64 a * Width.toSigned .w64 b / 2 ^ 64) =
+    RegWidth.wrap .w64 (RegWidth.toSigned .w64 a * RegWidth.toSigned .w64 b / 2 ^ 64) =
       ((((a * b / 2 ^ 64 : Nat) : Int) - (if 2 ^ 63 ≤ a then b else 0 : Nat)) -
         (if 2 ^ 63 ≤ b then a else 0 : Nat)) % 2 ^ 64 := by
-  have expand : Width.toSigned .w64 a * Width.toSigned .w64 b = ((a * b : Nat) : Int) +
+  have expand : RegWidth.toSigned .w64 a * RegWidth.toSigned .w64 b = ((a * b : Nat) : Int) +
       2 ^ 64 * (-((if 2 ^ 63 ≤ a then b else 0 : Nat) : Int) - (if 2 ^ 63 ≤ b then a else 0 : Nat) +
         (if 2 ^ 63 ≤ a ∧ 2 ^ 63 ≤ b then 2 ^ 64 else 0)) := by
-    simp only [Width.toSigned, Width.bits]
+    simp only [RegWidth.toSigned, RegWidth.bits]
     norm_num only
     by_cases ha : 9223372036854775808 ≤ a <;> by_cases hb : 9223372036854775808 ≤ b <;>
       simp only [ha, hb, ite_true, ite_false, and_self, and_true, and_false] <;>
       push_cast <;> ring
   rw [expand, Int.add_mul_ediv_left _ _ (by norm_num)]
-  simp only [Width.wrap, Width.bits]
+  simp only [RegWidth.wrap, RegWidth.bits]
   generalize a * b = p
   split_ifs <;> omega
 
 theorem unsigned_high_wide (aLow aHigh bLow bHigh : Word) :
-    Width.wrap .w64 (IntType.read ⟨false, .w64⟩ (Width.w64.value [aLow, aHigh]) *
-      IntType.read ⟨false, .w64⟩ (Width.w64.value [bLow, bHigh]) / 2 ^ 64) =
-        Width.w64.value [(highProduct aLow aHigh bLow bHigh).1, (highProduct aLow aHigh bLow bHigh).2] := by
-  have product : Width.w64.value
+    RegWidth.wrap .w64 (IntType.read ⟨false, .w64⟩ (RegWidth.w64.value [aLow, aHigh]) *
+      IntType.read ⟨false, .w64⟩ (RegWidth.w64.value [bLow, bHigh]) / 2 ^ 64) =
+        RegWidth.w64.value [(highProduct aLow aHigh bLow bHigh).1, (highProduct aLow aHigh bLow bHigh).2] := by
+  have product : RegWidth.w64.value
       [(highProduct aLow aHigh bLow bHigh).1, (highProduct aLow aHigh bLow bHigh).2] =
-        Width.w64.value [aLow, aHigh] * Width.w64.value [bLow, bHigh] / 2 ^ 64 :=
+        RegWidth.w64.value [aLow, aHigh] * RegWidth.w64.value [bLow, bHigh] / 2 ^ 64 :=
     high_product aLow aHigh bLow bHigh
   have small := Nat.mul_lt_mul'' (value_bound .w64 [aLow, aHigh]) (value_bound .w64 [bLow, bHigh])
   rw [product]
-  generalize Width.w64.value [aLow, aHigh] = a at *
-  generalize Width.w64.value [bLow, bHigh] = b at *
-  simp only [IntType.read, Bool.false_eq_true, ite_false, Width.wrap, Width.bits] at *
+  generalize RegWidth.w64.value [aLow, aHigh] = a at *
+  generalize RegWidth.w64.value [bLow, bHigh] = b at *
+  simp only [IntType.read, Bool.false_eq_true, ite_false, RegWidth.wrap, RegWidth.bits] at *
   rw [← Nat.cast_mul]
   generalize a * b = p at *
   omega
@@ -184,27 +184,27 @@ def signedHighProduct (aLow aHigh bLow bHigh : Word) : Word × Word :=
 theorem sign_select_wide (low high x y : Word) :
     (VOp2.and.eval (VOp2.ashrrev.eval 31 high) x).toNat +
         2 ^ 32 * (VOp2.and.eval (VOp2.ashrrev.eval 31 high) y).toNat =
-      if 2 ^ 63 ≤ Width.w64.value [low, high] then Width.w64.value [x, y] else 0 := by
+      if 2 ^ 63 ≤ RegWidth.w64.value [low, high] then RegWidth.w64.value [x, y] else 0 := by
   have := low.isLt
   rw [sign_select, sign_select]
-  simp only [Width.value, List.getD_cons_zero, List.getD_cons_succ]
+  simp only [RegWidth.value, List.getD_cons_zero, List.getD_cons_succ]
   split_ifs <;> omega
 
 theorem signed_high_wide (aLow aHigh bLow bHigh : Word) :
-    Width.wrap .w64 (IntType.read ⟨true, .w64⟩ (Width.w64.value [aLow, aHigh]) *
-      IntType.read ⟨true, .w64⟩ (Width.w64.value [bLow, bHigh]) / 2 ^ 64) =
-        Width.w64.value
+    RegWidth.wrap .w64 (IntType.read ⟨true, .w64⟩ (RegWidth.w64.value [aLow, aHigh]) *
+      IntType.read ⟨true, .w64⟩ (RegWidth.w64.value [bLow, bHigh]) / 2 ^ 64) =
+        RegWidth.w64.value
           [(signedHighProduct aLow aHigh bLow bHigh).1, (signedHighProduct aLow aHigh bLow bHigh).2] := by
   have product : (highProduct aLow aHigh bLow bHigh).1.toNat +
       2 ^ 32 * (highProduct aLow aHigh bLow bHigh).2.toNat =
-        Width.w64.value [aLow, aHigh] * Width.w64.value [bLow, bHigh] / 2 ^ 64 :=
+        RegWidth.w64.value [aLow, aHigh] * RegWidth.w64.value [bLow, bHigh] / 2 ^ 64 :=
     high_product aLow aHigh bLow bHigh
   have result := signed_high _ _ (value_bound .w64 [aLow, aHigh]) (value_bound .w64 [bLow, bHigh])
   have selectA := sign_select_wide aLow aHigh bLow bHigh
   have selectB := sign_select_wide bLow bHigh aLow aHigh
   apply Int.ofNat_inj.mp
   refine Eq.trans result ?_
-  simp only [signedHighProduct, Width.value, List.getD_cons_zero, List.getD_cons_succ] at product selectA selectB ⊢
+  simp only [signedHighProduct, RegWidth.value, List.getD_cons_zero, List.getD_cons_succ] at product selectA selectB ⊢
   generalize highProduct aLow aHigh bLow bHigh = high at *
   generalize VOp2.and.eval (VOp2.ashrrev.eval 31 aHigh) bLow = maskLowA at *
   generalize VOp2.and.eval (VOp2.ashrrev.eval 31 aHigh) bHigh = maskHighA at *
@@ -239,13 +239,13 @@ theorem mulHi_row (type : IntType) :
         refine (onNarrow_eval signed a b [] _ 3).trans ?_
         cases signed <;> evaluate
       rw [value, value_half]
-      change Width.wrap .w16 (IntType.read ⟨signed, .w16⟩ (a.toNat % 2 ^ 16) *
+      change RegWidth.wrap .w16 (IntType.read ⟨signed, .w16⟩ (a.toNat % 2 ^ 16) *
         IntType.read ⟨signed, .w16⟩ (b.toNat % 2 ^ 16) / 2 ^ 16) = _
       rw [show VOp2.lshrrev.eval 16 (VOp2.mulLoU32.eval (extended signed a) (extended signed b)) =
         VOp2.mulLoU32.eval (extended signed a) (extended signed b) >>> 16 from rfl,
         BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow]
       have := (VOp2.mulLoU32.eval (extended signed a) (extended signed b)).isLt
-      simp only [Width.wrap, Width.bits] at product ⊢
+      simp only [RegWidth.wrap, RegWidth.bits] at product ⊢
       omega
   · match sources, count with
     | [a, b], _ =>
@@ -256,11 +256,11 @@ theorem mulHi_row (type : IntType) :
         simp only [Binary.code, oneOp]
         evaluate
       rw [value, value_word]
-      change Width.wrap .w32 (IntType.read ⟨signed, .w32⟩ a.toNat * IntType.read ⟨signed, .w32⟩ b.toNat / 2 ^ 32) = _
+      change RegWidth.wrap .w32 (IntType.read ⟨signed, .w32⟩ a.toNat * IntType.read ⟨signed, .w32⟩ b.toNat / 2 ^ 32) = _
       rw [reading_word, reading_word]
       have := (VOp2.mulLoU32.eval a b).isLt
       have := ((if signed then VOp2.mulHiI32 else .mulHiU32).eval a b).isLt
-      simp only [Width.wrap, Width.bits] at product ⊢
+      simp only [RegWidth.wrap, RegWidth.bits] at product ⊢
       omega
   · match sources, count with
     | [aLow, aHigh, bLow, bHigh], _ =>
@@ -284,14 +284,14 @@ theorem mulHi_row (type : IntType) :
 /-! ### `min`, `max`, `max.relu` -/
 
 theorem half_of_reading {signed : Bool} {result : Word} {value : Int} (same : reading signed result = value) :
-    Width.wrap .w16 value = result.toNat % 2 ^ 16 := by rw [← same, wrap_reading_half]
+    RegWidth.wrap .w16 value = result.toNat % 2 ^ 16 := by rw [← same, wrap_reading_half]
 
 theorem word_of_reading {signed : Bool} {result : Word} {value : Int} (same : reading signed result = value) :
-    Width.wrap .w32 value = result.toNat := by rw [← same, wrap_reading]
+    RegWidth.wrap .w32 value = result.toNat := by rw [← same, wrap_reading]
 
 theorem wide_of_reading {signed : Bool} {low high : Word} {value : Int}
     (same : readingWide signed low high = value) :
-    Width.wrap .w64 value = low.toNat + 2 ^ 32 * high.toNat := by rw [← same, wrap_readingWide]
+    RegWidth.wrap .w64 value = low.toNat + 2 ^ 32 * high.toNat := by rw [← same, wrap_readingWide]
 
 /-- Choosing both words by one mask chooses the value. -/
 theorem select_wide (signed : Bool) (mask : Bool) (aLow aHigh bLow bHigh : Word) :
@@ -454,8 +454,8 @@ theorem abs_word (a : Word) : (VOp2.maxI32.eval a (VOp2.subU32.eval 0 a)).toNat 
   (Ops.sub_expected a a).2.2
 
 theorem abs_wide (low high : Word) :
-    Width.wrap .w64 |IntType.read ⟨true, .w64⟩ (Width.w64.value [low, high])| =
-      Width.w64.value [if (VCmp.i32 .lt).eval high 0 then (Ops.subbU32 0 low false).1 else low,
+    RegWidth.wrap .w64 |IntType.read ⟨true, .w64⟩ (RegWidth.w64.value [low, high])| =
+      RegWidth.w64.value [if (VCmp.i32 .lt).eval high 0 then (Ops.subbU32 0 low false).1 else low,
         if (VCmp.i32 .lt).eval high 0 then
           (Ops.subbU32 0 high (Ops.subbU32 0 low false).2).1 else high] := by
   have value := (difference_wide 0 0 low high false).1
@@ -465,9 +465,9 @@ theorem abs_wide (low high : Word) :
   have := high.isLt
   simp only [zero, Bool.toNat_false] at value
   have read := read_wide true low high
-  simp only [Width.value, List.getD_cons_zero, List.getD_cons_succ]
+  simp only [RegWidth.value, List.getD_cons_zero, List.getD_cons_succ]
   rw [read, sign]
-  simp only [decide_eq_true_eq, readingWide, reading, ite_true, Width.wrap, Width.bits]
+  simp only [decide_eq_true_eq, readingWide, reading, ite_true, RegWidth.wrap, RegWidth.bits]
   generalize (Ops.subbU32 0 low false).1 = x at *
   generalize (Ops.subbU32 0 high (Ops.subbU32 0 low false).2).1 = y at *
   have cases := toInt_cases high
@@ -510,7 +510,7 @@ theorem unary_expected : UnaryExpected := by
     | [a], _ =>
       apply word_congr
       have read := extended_reading signed a
-      change Width.wrap .w16 |IntType.read ⟨signed, .w16⟩ (a.toNat % 2 ^ 16)| = _
+      change RegWidth.wrap .w16 |IntType.read ⟨signed, .w16⟩ (a.toNat % 2 ^ 16)| = _
       rw [← read]
       cases signed
       · have value : ((Unary.abs.code ⟨false, .w16⟩).eval [a] []).1 =
@@ -530,7 +530,7 @@ theorem unary_expected : UnaryExpected := by
           evaluate
         rw [value, value_half]
         rw [abs_word]
-        simp only [Width.wrap, Width.bits, reading, ite_true]
+        simp only [RegWidth.wrap, RegWidth.bits, reading, ite_true]
         rw [Int.abs_eq_natAbs]
         omega
   · match sources, count with
@@ -541,7 +541,7 @@ theorem unary_expected : UnaryExpected := by
         have := a.isLt
         rw [abs_of_nonneg (Int.natCast_nonneg _)]
         omega
-      · change Width.wrap .w32 |IntType.read ⟨true, .w32⟩ a.toNat| =
+      · change RegWidth.wrap .w32 |IntType.read ⟨true, .w32⟩ a.toNat| =
           (VOp2.maxI32.eval a (VOp2.subU32.eval 0 a)).toNat
         rw [reading_word, abs_word]
         change ((|a.toInt|) % 2 ^ 32).toNat = _
@@ -604,9 +604,9 @@ theorem mul_wide_expected : MulWideExpected := by
           [(VOp2.mulLoU32.eval (extended signed a) (extended signed b))] := by cases signed <;> rfl
       rw [value, value_word]
       have := (VOp2.mulLoU32.eval (extended signed a) (extended signed b)).isLt
-      change Width.wrap .w32 (IntType.read ⟨signed, .w16⟩ (a.toNat % 2 ^ 16) *
+      change RegWidth.wrap .w32 (IntType.read ⟨signed, .w16⟩ (a.toNat % 2 ^ 16) *
         IntType.read ⟨signed, .w16⟩ (b.toNat % 2 ^ 16)) = _
-      simp only [Width.wrap, Width.bits] at product ⊢
+      simp only [RegWidth.wrap, RegWidth.bits] at product ⊢
       omega
   · match sources, count with
     | [a, b], _ =>
@@ -634,9 +634,9 @@ theorem mad_wide_expected : MadWideExpected := by
       rw [BitVec.toNat_add]
       have := (VOp2.mulLoU32.eval (extended signed a) (extended signed b)).isLt
       have := c.isLt
-      change Width.wrap .w32 (IntType.read ⟨signed, .w16⟩ (a.toNat % 2 ^ 16) *
+      change RegWidth.wrap .w32 (IntType.read ⟨signed, .w16⟩ (a.toNat % 2 ^ 16) *
         IntType.read ⟨signed, .w16⟩ (b.toNat % 2 ^ 16) + c.toNat) = _
-      simp only [Width.wrap, Width.bits] at product ⊢
+      simp only [RegWidth.wrap, RegWidth.bits] at product ⊢
       omega
   · match sources, count with
     | [a, b, cLow, cHigh], _ =>
@@ -650,11 +650,11 @@ theorem mad_wide_expected : MadWideExpected := by
           [(Ops.addcU32 low cLow false).1,
             (Ops.addcU32 high cHigh (Ops.addcU32 low cLow false).2).1] := by cases signed <;> rfl
       rw [evaluated, value_wide, sum]
-      change Width.wrap .w64 (IntType.read ⟨signed, .w32⟩ a.toNat * IntType.read ⟨signed, .w32⟩ b.toNat +
+      change RegWidth.wrap .w64 (IntType.read ⟨signed, .w32⟩ a.toNat * IntType.read ⟨signed, .w32⟩ b.toNat +
         ((cLow.toNat + 2 ^ 32 * cHigh.toNat : Nat) : Int)) = _
       change low.toNat + 2 ^ 32 * high.toNat = _ at product
       rw [product]
-      simp only [Width.wrap, Width.bits, Bool.toNat_false]
+      simp only [RegWidth.wrap, RegWidth.bits, Bool.toNat_false]
       omega
 
 theorem mad_low_expected : MadLowExpected := by
@@ -722,7 +722,7 @@ theorem add_carry_expected : AddCarryExpected := by
         have difference := sub_borrow a b (carryIn && flag)
         simp only [carry]
         change [((if subtract then Ops.subbU32 else Ops.addcU32) a b (carryIn && flag)).1.toNat] =
-          [Width.wrap .w32 _] ∧ _ = (if carryOut then [_] else [])
+          [RegWidth.wrap .w32 _] ∧ _ = (if carryOut then [_] else [])
         cases subtract
         · simp only [Bool.false_eq_true, ite_false, sum.1, sum.2]
           refine ⟨?_, ?_⟩
@@ -755,7 +755,7 @@ theorem add_carry_expected : AddCarryExpected := by
         simp only [carry]
         change [(op aLow bLow (carryIn && flag)).1.toNat +
           2 ^ 32 * (op aHigh bHigh (op aLow bLow (carryIn && flag)).2).1.toNat] =
-            [Width.wrap .w64 _] ∧ _ = (if carryOut then [_] else [])
+            [RegWidth.wrap .w64 _] ∧ _ = (if carryOut then [_] else [])
         cases subtract
         · simp only [op, Bool.false_eq_true, ite_false, sum.1, sum.2]
           refine ⟨?_, ?_⟩
@@ -804,4 +804,4 @@ theorem binary_expected : BinaryExpected := by
     obtain ⟨signed, width⟩ := type
     cases width <;> exact row
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

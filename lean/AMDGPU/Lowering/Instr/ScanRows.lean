@@ -2,7 +2,7 @@ import AMDGPU.Lowering.Instr.VoteRows
 
 /-! Reading a register of every lane in turn, and the PTX `redux` on the warps of a wave. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 theorem ofNat_lane (lane : Fin 64) : Fin.ofNat 64 (BitVec.ofNat 32 lane.val).toNat = lane := by
   apply Fin.ext
@@ -240,13 +240,13 @@ theorem sum_words (signed : Bool) (words : List Word) (total : Word) :
     have value : (VOp2.addU32.eval word total).toNat = (word.toNat + total.toNat) % 2 ^ 32 :=
       BitVec.toNat_add word total
     have own := wrap_reading signed word
-    simp only [Width.wrap, Width.bits] at own
+    simp only [RegWidth.wrap, RegWidth.bits] at own
     rw [List.foldl_cons, step, value, List.map_cons, List.sum_cons]
     omega
 
-theorem wrap_natural (word : Word) : Width.wrap .w32 (word.toNat : Int) = word.toNat := by
+theorem wrap_natural (word : Word) : RegWidth.wrap .w32 (word.toNat : Int) = word.toNat := by
   have := word.isLt
-  simp only [Width.wrap, Width.bits]
+  simp only [RegWidth.wrap, RegWidth.bits]
   omega
 
 theorem reduce_words (op : Reduction) (signed : Bool) (words : List Word) (some_ : words ≠ []) :
@@ -255,7 +255,7 @@ theorem reduce_words (op : Reduction) (signed : Bool) (words : List Word) (some_
   have back := fun word : Word => wrap_reading signed word
   have bitwise : ∀ (whole : Nat → Nat → Nat) (combine : Word → Word → Word),
       (∀ a b, (combine b a).toNat = whole a.toNat b.toNat) → ∀ total : Word,
-      ((words.map (reading signed)).foldl (fun a b => (whole (Width.w32.wrap a) (Width.w32.wrap b) : Int))
+      ((words.map (reading signed)).foldl (fun a b => (whole (RegWidth.w32.wrap a) (RegWidth.w32.wrap b) : Int))
         (total.toNat : Int) % 2 ^ 32).toNat =
         (words.foldl (fun total word => combine word total) total).toNat := by
     intro whole combine same total
@@ -359,4 +359,4 @@ theorem reduce_rows_expected : ReduceRowsExpected := by
       simp only [mem_sregs]
       omega
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

@@ -160,46 +160,64 @@ theorem swap1_source : ∀ l : Fin 64,
   decide +kernel
 
 /-- One reduction step on the lanes of a row. -/
-def exchange (partner : Nat → Nat) (f : Nat → Word) (c : Nat) : Word :=
-  F32.add (f c) (f (partner c))
+def exchange (target : Target) (partner : Nat → Nat) (f : Nat → Word) (c : Nat) : Word :=
+  F32.add target (f c) (f (partner c))
 
-/-- Every lane ends with the same bits, because binary32 addition commutes. -/
-theorem reduce_row (x y : Nat → Word) {c : Nat} (lt : c < 16) :
-    exchange partner1 (exchange partner2 (exchange partner4 (exchange partner8
-      fun lane => (laneTree lane).eval x y))) c = deltaTree.eval x y := by
-  generalize h : (fun lane => (laneTree lane).eval x y) = f
-  have eval : deltaTree.eval x y =
-      exchange partner1 (exchange partner2 (exchange partner4 (exchange partner8 f))) 0 := by
+/-- The same step on the values of the lanes. -/
+def exchangeValue (partner : Nat → Nat) (f : Nat → Value) (c : Nat) : Value :=
+  F32.decode (F32.addValue (f c) (f (partner c)))
+
+theorem decode_exchange (target : Target) (partner : Nat → Nat) (f : Nat → Word) :
+    (fun c => F32.decode (exchange target partner f c)) =
+      exchangeValue partner fun c => F32.decode (f c) :=
+  funext fun _ => F32.decode_add ..
+
+/-- Every lane ends with the same value, because binary32 addition commutes. The bits of a NaN may differ
+between lanes, because the target may choose them by the order of the operands. -/
+theorem reduce_row (target : Target) (x y : Nat → Word) {c : Nat} (lt : c < 16) :
+    F32.decode (exchange target partner1 (exchange target partner2 (exchange target partner4
+      (exchange target partner8 fun lane => (laneTree lane).eval target x y))) c) =
+      F32.decode (deltaTree.eval target x y) := by
+  generalize h : (fun lane => (laneTree lane).eval target x y) = words
+  have eval : deltaTree.eval target x y = exchange target partner1 (exchange target partner2
+      (exchange target partner4 (exchange target partner8 words))) 0 := by
     subst h; rfl
-  rw [eval]
-  clear eval h
-  have comm8 : ∀ c < 16, exchange partner8 f (partner8 c) = exchange partner8 f c := by
+  have values (c : Nat) : F32.decode (exchange target partner1 (exchange target partner2
+      (exchange target partner4 (exchange target partner8 words))) c) =
+      exchangeValue partner1 (exchangeValue partner2 (exchangeValue partner4
+        (exchangeValue partner8 fun c => F32.decode (words c)))) c := by
+    rw [← decode_exchange target, ← decode_exchange target, ← decode_exchange target,
+      ← decode_exchange target]
+  rw [eval, values, values]
+  clear eval h values
+  generalize (fun c => F32.decode (words c)) = f
+  have comm8 : ∀ c < 16, exchangeValue partner8 f (partner8 c) = exchangeValue partner8 f c := by
     intro c lt
-    rw [exchange, exchange, F32.add_comm, show partner8 (partner8 c) = c by
+    rw [exchangeValue, exchangeValue, F32.addValue_comm, show partner8 (partner8 c) = c by
       simp only [partner8]; omega]
-  generalize exchange partner8 f = f at comm8
-  have comm4 : ∀ c < 16, exchange partner4 f (partner4 c) = exchange partner4 f c ∧
-      exchange partner4 f (partner8 c) = exchange partner4 f c := by
+  generalize exchangeValue partner8 f = f at comm8
+  have comm4 : ∀ c < 16, exchangeValue partner4 f (partner4 c) = exchangeValue partner4 f c ∧
+      exchangeValue partner4 f (partner8 c) = exchangeValue partner4 f c := by
     intro c lt
     constructor
-    · rw [exchange, exchange, F32.add_comm, show partner4 (partner4 c) = c by
+    · rw [exchangeValue, exchangeValue, F32.addValue_comm, show partner4 (partner4 c) = c by
         simp only [partner4]; omega]
-    · rw [exchange, exchange, comm8 c lt, show partner4 (partner8 c) = partner8 (partner4 c) by
+    · rw [exchangeValue, exchangeValue, comm8 c lt, show partner4 (partner8 c) = partner8 (partner4 c) by
         simp only [partner4, partner8]; omega, comm8 _ (by simp only [partner4]; omega)]
-  generalize exchange partner4 f = f at comm4
-  have comm2 : ∀ c < 16, exchange partner2 f (partner2 c) = exchange partner2 f c ∧
-      exchange partner2 f (partner4 c) = exchange partner2 f c ∧
-      exchange partner2 f (partner8 c) = exchange partner2 f c := by
+  generalize exchangeValue partner4 f = f at comm4
+  have comm2 : ∀ c < 16, exchangeValue partner2 f (partner2 c) = exchangeValue partner2 f c ∧
+      exchangeValue partner2 f (partner4 c) = exchangeValue partner2 f c ∧
+      exchangeValue partner2 f (partner8 c) = exchangeValue partner2 f c := by
     intro c lt
     have bound : partner2 c < 16 := by simp only [partner2]; omega
     refine ⟨?_, ?_, ?_⟩
-    · rw [exchange, exchange, F32.add_comm, show partner2 (partner2 c) = c by
+    · rw [exchangeValue, exchangeValue, F32.addValue_comm, show partner2 (partner2 c) = c by
         simp only [partner2]; omega]
-    · rw [exchange, exchange, (comm4 c lt).1, show partner2 (partner4 c) = partner4 (partner2 c) by
+    · rw [exchangeValue, exchangeValue, (comm4 c lt).1, show partner2 (partner4 c) = partner4 (partner2 c) by
         simp only [partner2, partner4]; omega, (comm4 _ bound).1]
-    · rw [exchange, exchange, (comm4 c lt).2, show partner2 (partner8 c) = partner8 (partner2 c) by
+    · rw [exchangeValue, exchangeValue, (comm4 c lt).2, show partner2 (partner8 c) = partner8 (partner2 c) by
         simp only [partner2, partner8]; omega, (comm4 _ bound).2]
-  generalize exchange partner2 f = f at comm2
+  generalize exchangeValue partner2 f = f at comm2
   have h1 : f 2 = f 0 ∧ f 4 = f 0 ∧ f 8 = f 0 := ⟨(comm2 0 lt.pos).1, (comm2 0 lt.pos).2.1, (comm2 0 lt.pos).2.2⟩
   have even : ∀ c < 16, c % 2 = 0 → f c = f 0 := by
     intro c lt even
@@ -219,11 +237,11 @@ theorem reduce_row (x y : Nat → Word) {c : Nat} (lt : c < 16) :
     norm_num at z a b c4
     interval_cases c <;> first | omega | grind
   rcases Nat.mod_two_eq_zero_or_one c with h | h
-  · rw [exchange, exchange, even c lt h, odd (partner1 c) (by simp only [partner1]; omega)
+  · rw [exchangeValue, exchangeValue, even c lt h, odd (partner1 c) (by simp only [partner1]; omega)
       (by simp only [partner1]; omega)]
     rfl
-  · rw [exchange, exchange, odd c lt h, even (partner1 c) (by simp only [partner1]; omega)
-      (by simp only [partner1]; omega), F32.add_comm]
+  · rw [exchangeValue, exchangeValue, odd c lt h, even (partner1 c) (by simp only [partner1]; omega)
+      (by simp only [partner1]; omega), F32.addValue_comm]
     rfl
 
 /-! Work-item indices. Lane `l` of wave `i` is work-item `64 * i + l`. -/

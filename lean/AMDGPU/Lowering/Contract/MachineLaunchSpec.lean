@@ -14,10 +14,12 @@ def sharedDispatch (d : AMDGPU.Dispatch) : Dispatch where
   groupSize := ⟨d.workgroup.x, d.workgroup.y, d.workgroup.z⟩
   kernargBase := d.kernarg.toNat
   kernarg offset := d.memory (d.kernarg.toNat + offset)
+  dispatchId := d.dispatchId.getD 0
 
-/-- The kernarg pointer, the preloaded words and all three workgroup ids. -/
+/-- The kernarg pointer, the dispatch ID if enabled, the preloaded words and all three workgroup ids. -/
 def sharedAbi (d : AMDGPU.Dispatch) : Abi where
-  userSgprCount := 2 + d.preloadWords
+  userSgprCount := d.userCount
+  dispatchId := d.dispatchId.isSome
   preloadLength := d.preloadWords
   preloadOffset := d.preloadOffset
   workItemId := ⟨min d.itemDims 2, by omega⟩

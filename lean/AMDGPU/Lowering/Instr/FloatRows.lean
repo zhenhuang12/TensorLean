@@ -6,7 +6,7 @@ import AMDGPU.Semantics.FloatOps
 
 /-! Proofs for the PTX float rows and the integer conversions. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 open F32 (decode order opposite addExpected mulExpected fmaExpected decodeBf16)
 
@@ -27,11 +27,9 @@ theorem Writes.inactive {r r' : Regs} {dst : Nat} {value : Fin 64 → Word} (wri
     rfl
   · rw [keeps.1 index (by simpa using same)]
 
-/-- `V_MIN_F32` on the number line. -/
-theorem min_order (target : Target) (a b : Word) (p q : WithBot (WithTop ℚ)) (first : order (decode a) = some p)
-    (second : order (decode b) = some q) : order (decode (FOp2.min.eval target a b)) = some (p ⊓ q) := by
-  change order (decode (F32.withNaN target .min [a, b] (Ops.minF32 true a b))) = _
-  rw [F32.decode_withNaN]
+/-- `V_MIN_F32` on the number line, without the bits of a NaN. -/
+theorem min_order (a b : Word) (p q : WithBot (WithTop ℚ)) (first : order (decode a) = some p)
+    (second : order (decode b) = some q) : order (decode (Ops.minF32 true a b)) = some (p ⊓ q) := by
   have less : ∀ x y : Value, Ops.Value.less x y = F32.lessValue x y := by
     intro x y
     rcases x with _ | ⟨_ | _⟩ | _ <;> rcases y with _ | ⟨_ | _⟩ | _ <;> rfl
@@ -50,33 +48,35 @@ theorem min_order (target : Target) (a b : Word) (p q : WithBot (WithTop ℚ)) (
   · have : q ≤ p := not_lt.mp fun below => notFirst ⟨p, q, first, second, below⟩
     rw [second, inf_eq_right.mpr this]
 
+theorem min_eval_order (target : Target) (a b : Word) (p q : WithBot (WithTop ℚ))
+    (first : order (decode a) = some p) (second : order (decode b) = some q) :
+    order (decode (FOp2.min.eval target a b)) = some (p ⊓ q) := by
+  change order (decode (F32.withNaN target .min [a, b] (Ops.minF32 true a b))) = _
+  rw [F32.decode_withNaN]
+  exact min_order a b p q first second
+
 theorem float_binary_expected : FloatBinaryExpected := by
   intro target op dst a b r
   cases op with
-  | add => exact float_result (fun _ => rfl) fun lane => F32.add_expected target _ _
+  | add => exact float_result (fun _ => rfl) fun lane => F32.add_expected _ _ _
   | sub =>
     refine float_result (fun _ => rfl) fun lane => ?_
     change decode (F32.add target (r.vsrc lane a) (F32.negate target (r.vsrc lane b))) = _
     rw [F32.add_expected, F32.decode_negate]
-  | mul => exact float_result (fun _ => rfl) fun lane => F32.mul_expected target _ _
-  | min => exact float_result (fun _ => rfl) fun lane p q first second => min_order target _ _ p q first second
+  | mul => exact float_result (fun _ => rfl) fun lane => F32.mul_expected _ _ _
+  | min => exact float_result (fun _ => rfl) fun lane p q first second => min_eval_order target _ _ p q first second
   | max => exact float_result (fun _ => rfl) fun lane p q first second =>
       ((F32.max_expected target _ _).1 p q first second).1
 
-theorem float_fma_expected : FloatFmaExpected := fun target _ _ _ _ _ =>
-  float_result (fun _ => rfl) fun _ => F32.fma_expected target _ _ _
+theorem float_fma_expected : FloatFmaExpected := fun _ _ _ _ _ _ =>
+  float_result (fun _ => rfl) fun _ => F32.fma_expected _ _ _ _
 
-/-- The maximum of two codes, before the choice of a NaN. -/
-theorem max_value_order (a b : Word) (p q : WithBot (WithTop ℚ)) (first : order (decode a) = some p)
-    (second : order (decode b) = some q) : order (decode (F32.maxValue a b)) = some (p ⊔ q) := by
-  have result := ((F32.max_expected .gfx942 a b).1 p q first second).1
-  rwa [F32.max, F32.decode_withNaN] at result
-
-theorem float_max3_expected : FloatMax3Expected := fun target _ _ _ _ _ =>
-  float_result (fun _ => rfl) fun _ p q s first second third => by
-    change order (decode (F32.max3 target _ _ _)) = _
-    rw [F32.max3, F32.decode_withNaN]
-    exact max_value_order _ _ _ _ (max_value_order _ _ _ _ first second) third
+theorem float_max3_expected : FloatMax3Expected := by
+  intro target dst a b c r
+  refine float_result (fun _ => rfl) fun lane p q s first second third => ?_
+  change order (decode (F32.withNaN target .max3 _ (F32.maxValue (F32.maxValue _ _) _))) = _
+  rw [F32.decode_withNaN]
+  exact ((F32.maxValue_cases _ _).1 _ _ ((F32.maxValue_cases _ _).1 p q first second).1 third).1
 
 theorem one_order : order (decode 0x3f800000) = some (((1 : ℚ) : WithTop ℚ) : WithBot (WithTop ℚ)) := by
   simp [F32.decode, F32.order, F32.signed]
@@ -102,7 +102,7 @@ theorem float_saturate_expected : FloatSaturateExpected := by
     | false =>
       simp only [Bool.false_eq_true, ite_false]
       rw [writes₂.inactive keeps₂ lane (by rw [same]; exact active), writes₁.inactive keeps₁ lane active]
-  · exact min_order target _ _ _ _ ((F32.max_expected target _ _).1 _ _ first zero_order).1 one_order
+  · exact min_eval_order target _ _ _ _ ((F32.max_expected target _ _).1 _ _ first zero_order).1 one_order
 
 theorem decode_magnitude (bits : Word) : decode (0x7fffffff &&& bits) = magnitudeValue (decode bits) := by
   have exponent : ((0x7fffffff : Word) &&& bits).extractLsb' 23 8 = bits.extractLsb' 23 8 := by
@@ -286,13 +286,13 @@ theorem sign_word (signed : Bool) (a : Word) :
 
 theorem convert_integer_expected : ConvertIntegerExpected := by
   rintro ⟨signed, width⟩ result
-  have smaller : ∀ z : ℤ, Width.wrap .w16 (Width.wrap .w32 z : ℕ) = Width.wrap .w16 z := by
+  have smaller : ∀ z : ℤ, RegWidth.wrap .w16 (RegWidth.wrap .w32 z : ℕ) = RegWidth.wrap .w16 z := by
     intro z
-    simp only [Width.wrap, Width.bits]
+    simp only [RegWidth.wrap, RegWidth.bits]
     omega
-  have half : ∀ z : ℤ, Width.wrap .w32 z % 2 ^ 16 = Width.wrap .w16 z := by
+  have half : ∀ z : ℤ, RegWidth.wrap .w32 z % 2 ^ 16 = RegWidth.wrap .w16 z := by
     intro z
-    simp only [Width.wrap, Width.bits]
+    simp only [RegWidth.wrap, RegWidth.bits]
     omega
   refine implements_word (result := fun operands => match operands with
     | [a] => some ([result.wrap (IntType.read ⟨signed, width⟩ a)], [])
@@ -343,9 +343,9 @@ theorem convert_integer_expected : ConvertIntegerExpected := by
     | [a, b], _ =>
       change some ([result.wrap (IntType.read ⟨signed, .w64⟩ (a.toNat + 2 ^ 32 * b.toNat))], []) = _
       rw [read_wide]
-      have low : Width.wrap .w32 (readingWide signed a b) = a.toNat := by
+      have low : RegWidth.wrap .w32 (readingWide signed a b) = a.toNat := by
         have := a.isLt
-        simp only [Width.wrap, Width.bits, readingWide]
+        simp only [RegWidth.wrap, RegWidth.bits, readingWide]
         omega
       cases result with
       | w16 =>
@@ -358,4 +358,4 @@ theorem convert_integer_expected : ConvertIntegerExpected := by
         rw [wrap_readingWide]
         cases signed <;> rfl
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

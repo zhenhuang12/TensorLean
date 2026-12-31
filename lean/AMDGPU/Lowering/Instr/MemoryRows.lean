@@ -6,7 +6,7 @@ import AMDGPU.Lowering.Instr.ArithmeticRows
 
 /-! Proofs for the PTX memory rows. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
@@ -563,7 +563,7 @@ theorem cvta_shared_expected : CvtaSharedExpected := by
       intro lane active
       rw [e₄] at active
       rw [words lane active, BitVec.add_zero, append_high]
-    refine ⟨{ space := .lds, queue := none, offsets := Vector.ofFn fun lane =>
+    refine ⟨{ space := .lds, queue := some .flat, offsets := Vector.ofFn fun lane =>
       ((((r₄.vgpr (dst + 1))[lane] ++ (r₄.vgpr dst)[lane]) + BitVec.ofNat 64 0).extractLsb' 0 32).toNat }, ?_, rfl,
       fun lane active => ?_⟩
     · simp only [Regs.locate]
@@ -574,4 +574,4 @@ theorem cvta_shared_expected : CvtaSharedExpected := by
     simp only [Fin.getElem_fin] at pair
     rw [pair, BitVec.add_zero, append_low]
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

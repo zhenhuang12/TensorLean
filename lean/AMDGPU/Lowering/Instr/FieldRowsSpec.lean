@@ -6,7 +6,7 @@ statement gives the result as a function of the unsigned operand values, as `Ptx
 does.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-- `bfe`: `length` bits of `a` from `position`, within the width. For a signed type the bits above
 are copies of the top bit of the field, or of the sign of `a` for a field past the top. -/
@@ -56,7 +56,7 @@ def FieldExtractExpected : Prop :=
       | _ => none
 
 /-- A mask of the field and `a` moved to it, then `v_bfi_b32` for each word. -/
-def bfiCode : Width → Code
+def bfiCode : RegWidth → Code
   | .w64 =>
     { steps := [.op2 .and (.lit 255) (.src 4), .op2 .and (.lit 255) (.src 5), .op2 .minU32 (.tmp 1) (.lit 64),
         .op2 .subU32 (.lit 64) (.tmp 2), .op1 .mov (.lit (-1)), .op1 .mov (.lit (-1)),
@@ -78,7 +78,7 @@ def bfiCode : Width → Code
 
 /-- `b` with the bits from `position` on taken from `a`, for every position and length modulo 256. -/
 def FieldInsertExpected : Prop :=
-  ∀ width : Width, width ≠ .w16 →
+  ∀ width : RegWidth, width ≠ .w16 →
     Implements (bfiCode width) [width, width, .w32, .w32] 0 [width] fun operands _ =>
       match operands with
       | [a, b, position, length] => word (ofBits width.bits fun i =>
@@ -111,4 +111,4 @@ def PermuteBytesExpected : Prop :=
         sum + (if select ≥ 8 then (if byte ≥ 128 then 255 else 0) else byte) * 256 ^ i)
     | _ => none
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

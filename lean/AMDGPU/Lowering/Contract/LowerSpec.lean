@@ -1,5 +1,6 @@
 import AMDGPU.Lowering.Lower
 import AMDGPU.Lowering.Shared.DivmodSpec
+import AMDGPU.Semantics.FloatCodeSpec
 import Mathlib.Algebra.Order.Ring.Rat
 import Mathlib.Basic.Real.Basic
 
@@ -14,7 +15,7 @@ open Spec Spec.Numerics Layout
 
 /-! ### Stored values -/
 
-/-- The value the hardware semantics gives a binary32 register. -/
+/-- The number a hardware value stands for. A NaN is none. -/
 def registerValue : Value → Option (ExtReal ℚ)
   | .nan => none
   | .inf negative => some (if negative then ⊥ else ⊤)
@@ -23,6 +24,11 @@ def registerValue : Value → Option (ExtReal ℚ)
 /-- Stored binary32 codes mean what the instruction semantics computes with, for every code. -/
 def Binary32Expected : Prop :=
   ∀ word : Word, floatValue .fp32 word.toNat = registerValue (F32.decode word)
+
+/-- Every code of every format means what the instruction semantics decodes it to. -/
+def EveryCodeExpected : Prop :=
+  ∀ (format : FloatFormat) (code : BitVec (FloatCode.width format)),
+    floatValue format code.toNat = registerValue (FloatCode.decode format code)
 
 /-- One, the extremes and the special codes of each narrow format. The FNUZ formats have no
 infinity and one NaN, at negative zero. OCP E4M3 has no infinity. -/
@@ -278,5 +284,49 @@ def ViewListExpected : Prop :=
     let address := (L.kernarg.read 12 ++ L.kernarg.read 8).toNat + 4
     (lower (𝕜 := ℚ) binding L [scalar, optional] (z, given) memory ↔
       (L.kernarg.read 0).toInt = z ∧ ∀ y, given = some y → (memory.read address).toInt = y)
+
+/-- Element `i` of a binary32 vector behind the pointer argument at offset 0, as the word there. -/
+def StoredWord (L : Dispatch) (memory : Memory) (i : ℕ) (stored : ℚ) : Prop :=
+  registerValue (F32.decode (memory.read
+    ((L.kernarg.read 4 ++ L.kernarg.read 0).toNat + 4 * i))) = some (.ofReal stored)
+
+/-- A bound relative to a scale takes each element's scale from the specification's values. Without
+a scale only the floor is left. The specified value enters the bound nowhere else. -/
+def ScaledViewExpected : Prop :=
+  ∀ (n : ℕ) (exact scale : Fin n → ℝ) (tol floor : ℚ) (L : Dispatch) (memory : Memory),
+    let binding := Binding.ofVars [("Y", .kernarg 0 (.pointer (.float .fp32)))]
+    let view (scale : Option ((Fin n → ℝ) × (Fin n → ℝ) → Fin n → ℝ)) :
+        TensorLayout ((Fin n → ℝ) × (Fin n → ℝ)) :=
+      { shape := .dim n fun _ => .scalar, tensor := Prod.fst, var := fun _ => .var "Y"
+        f_layout := some fun i => .lit (i : ℕ), tolerance := some (.scaled tol floor), scale }
+    (lower (𝕜 := ℝ) binding L [view (some Prod.snd)] (exact, scale) memory ↔
+      ∀ i : Fin n, ∃ stored : ℚ, StoredWord L memory i stored ∧
+        |stored - exact i| ≤ tol * |scale i| + floor) ∧
+    (lower (𝕜 := ℝ) binding L [view none] (exact, scale) memory ↔
+      ∀ i : Fin n, ∃ stored : ℚ, StoredWord L memory i stored ∧ |stored - exact i| ≤ floor)
+
+/-- A tolerance by format is chosen for each element by the pointer it is stored through. Here
+element 0 is behind a binary32 pointer and element 1 behind a BF16 pointer. A format without a
+choice, here FP16, must hold the value exactly. -/
+def ByFormatViewExpected : Prop :=
+  ∀ (exact scale : Fin 2 → ℝ) (tol floor atol rtol : ℚ) (L : Dispatch) (memory : Memory),
+    let binding (second : FloatFormat) := Binding.ofVars
+      [("Y", .kernarg 0 (.pointer (.float .fp32))), ("Z", .kernarg 8 (.pointer (.float second)))]
+    let view : TensorLayout ((Fin 2 → ℝ) × (Fin 2 → ℝ)) :=
+      { shape := .dim 2 fun _ => .scalar, tensor := Prod.fst
+        var := fun i => if i = 0 then .var "Y" else .var "Z", f_layout := some fun _ => .lit 0
+        tolerance := some (.byFormat [(.bf16, .allclose atol rtol), (.fp32, .scaled tol floor)])
+        scale := some Prod.snd }
+    let half : BitVec 16 :=
+      let address := (L.kernarg.read 12 ++ L.kernarg.read 8).toNat
+      memory (address + 1) ++ memory address
+    let first := ∃ stored : ℚ, StoredWord L memory 0 stored ∧
+      |stored - exact 0| ≤ tol * |scale 0| + floor
+    (lower (𝕜 := ℝ) (binding .bf16) L [view] (exact, scale) memory ↔ first ∧
+      ∃ stored : ℚ, registerValue (FloatCode.decode .bf16 half) = some (.ofReal stored) ∧
+        |stored - exact 1| ≤ atol + rtol * |exact 1|) ∧
+    (lower (𝕜 := ℝ) (binding .fp16) L [view] (exact, scale) memory ↔ first ∧
+      ∃ stored : ℚ, registerValue (FloatCode.decode .fp16 half) = some (.ofReal stored) ∧
+        stored = exact 1)
 
 end AMDGPU.Lowering.Contract

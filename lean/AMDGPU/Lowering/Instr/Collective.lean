@@ -2,7 +2,7 @@ import AMDGPU.Lowering.Instr.CollectiveSpec
 import AMDGPU.Lowering.Instr.Integer
 import Mathlib.Data.List.Perm.Basic
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 theorem keeps_sand64 (r : Regs) (dst : Nat) (value : BitVec 64) (flag : Bool) :
     Keeps r (r.setAll (writeS64 dst value ++ [.scc flag])) [] [dst, dst + 1] := by
@@ -40,16 +40,16 @@ theorem Keeps.trans {r r' r'' : Regs} {vregs sregs : List Nat} (left : Keeps r r
     fun index outside => (right.2 index outside).trans (left.2 index outside)⟩
 
 /-- Two register pairs share no register. -/
-def Apart (a b : Nat) : Prop := a + 1 < b ∨ b + 1 < a
+def PairsApart (a b : Nat) : Prop := a + 1 < b ∨ b + 1 < a
 
 theorem Keeps.pair {r r' : Regs} {dst low : Nat} (keeps : Keeps r r' [] [dst, dst + 1])
-    (apart : Apart dst low) : r'.pair low = r.pair low := by
-  unfold Apart at apart
+    (apart : PairsApart dst low) : r'.pair low = r.pair low := by
+  unfold PairsApart at apart
   simp only [Regs.pair]
   rw [keeps.2 low (by simp; omega), keeps.2 (low + 1) (by simp; omega)]
 
 theorem Keeps.ssrc64 {r r' : Regs} {dst : Nat} (keeps : Keeps r r' [] [dst, dst + 1])
-    {source : SSrc64} (apart : ∀ low : Nat, source = .reg low → Apart dst low) :
+    {source : SSrc64} (apart : ∀ low : Nat, source = .reg low → PairsApart dst low) :
     r'.ssrc64 source = r.ssrc64 source := by
   cases source with
   | reg low => exact keeps.pair (apart low rfl)
@@ -154,7 +154,7 @@ theorem vote_all_run (dst temp : Nat) (p : SSrc64) (r : Regs) (regs : VoteRegs d
         else 0) ∧
       Keeps r r' [] [dst, dst + 1, temp, temp + 1] := by
   obtain ⟨dstLow, tempLow, apart, -⟩ := regs
-  have apartExec : Apart temp execReg := Or.inl tempLow
+  have apartExec : PairsApart temp execReg := Or.inl tempLow
   obtain ⟨r₁, run₁, pair₁, -, keeps₁⟩ := and_step r temp p execMask
   have exec₁ : r₁.pair execReg = r.pair execReg := keeps₁.pair apartExec
   obtain ⟨r₂, run₂, pair₂, -, keeps₂⟩ :=
@@ -332,4 +332,4 @@ theorem reduce_row_expected : ReduceRowExpected := by
   · exact reduce_row _ _ BitVec.and_assoc BitVec.and_comm (fun _ => BitVec.and_allOnes) reg temp r
       distinct full
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

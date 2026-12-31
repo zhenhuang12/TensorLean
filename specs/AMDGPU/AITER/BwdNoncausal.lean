@@ -302,6 +302,12 @@ def parameters : List (String × SrcType) :=
 
 def BindingExpected : Prop := BoundInOrder vars parameters arguments
 
+/-- `kernel.ttir` marks every pointer, every stride and both lengths with `tt.divisibility = 16`: all
+parameters but the two floats. -/
+def DivisibilityExpected : Prop :=
+  divisibleBy = (parameters.filter fun parameter => parameter.1 ∉ ["sm_scale", "dropout_p"]).map
+    fun parameter => (parameter.1, 16)
+
 /-- The rows of every tensor are contiguous, there are 2 heads of 128 numbers and blocks of 64 keys, and
 no window, mask or option. The kernel is launched as `num_warps = 4` waves of 64 work-items. -/
 def BuildExpected : Prop :=
@@ -417,6 +423,10 @@ def LaunchExists : Prop :=
       | .compileTime k => env.value entry.1 == k
       | _ => true) = true ∧
     ∀ entry ∈ divisibleBy, (entry.2 : ℤ) ∣ env.value entry.1
+
+/-- No tensor's padding but its own may be touched. -/
+def BuffersExpected : Prop :=
+  ∀ B Hk G D Lq Lk : ℕ, BuffersNamed (spec (𝕜 := ℝ) B Hk G D Lq Lk)
 
 /-- Where the kernel reads and writes, and to which tolerance: the PTX kernel's. -/
 def LayoutExpected : Prop :=

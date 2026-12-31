@@ -53,6 +53,48 @@ def AssertValuesOpaque : Prop :=
     ("Spec.valueOfWrite", "String → ℕ → String → ℕ → ℕ → ℤ"),
     ("Spec.valueOperandAt", "ℕ → ℕ → ℤ")]
 
+/-- A machine value named at the type it is ascribed. -/
+structure Named {α : Type} (value : α) : Prop where
+
+/-- The same values as terms. Each name must exist at its type wherever this statement is checked, so
+a replay of the compiled files also fails when `Spec.Assert` changes one. -/
+def AssertValueTypesExpected : Prop :=
+  Named (Spec.arrivalPhase : ℕ → ℤ) ∧
+  Named (Spec.arrivalPhaseOf : String → ℕ → String → ℕ → ℤ) ∧
+  Named (Spec.blockIdx : ℕ → ℤ) ∧
+  Named (Spec.completedPhases : ℕ → ℤ) ∧
+  Named (Spec.completedPhasesOf : String → ℕ → String → ℕ → ℤ) ∧
+  Named (Spec.ctaOperandAt : ℕ → ℕ → ℤ) ∧
+  Named (Spec.current : ℕ → ℤ) ∧
+  Named (Spec.currentOf : String → ℕ → String → ℕ → ℤ) ∧
+  Named (Spec.exactValueAt : ℕ → WithBot ℝ) ∧
+  Named (Spec.executions : ℕ → ℤ) ∧
+  Named (Spec.executionsIn : String → ℕ → ℤ) ∧
+  Named (Spec.executionsOf : String → ℕ → String → ℕ → ℤ) ∧
+  Named (Spec.executionsPerTile : String → ℕ → String → ℕ → ℤ) ∧
+  Named (Spec.fieldAt : ℕ → ℕ → ℤ) ∧
+  Named (Spec.finalOf : String → ℕ → String → ℕ → ℕ → ℤ) ∧
+  Named (Spec.gridDim : ℕ → ℤ) ∧
+  Named (Spec.loopIteration : ℤ) ∧
+  Named (Spec.operandAt : ℕ → ℕ → ℤ) ∧
+  Named (Spec.ownIndex : ℤ) ∧
+  Named (Spec.registerAtPtx : ℕ → ℕ → ℤ) ∧
+  Named (Spec.registerOf : String → ℕ → String → ℕ → ℕ → ℤ) ∧
+  Named (Spec.src : String → ℤ) ∧
+  Named (Spec.srcAt : String → ℤ → ℤ) ∧
+  Named (Spec.swizzle : ℕ → ℕ → ℤ → ℤ → ℤ) ∧
+  Named (Spec.threadIdx : ℕ → ℤ) ∧
+  Named (Spec.tileIteration : ℤ) ∧
+  Named (Spec.valueAt : ℕ → ℤ) ∧
+  Named (Spec.valueAtIteration : String → ℕ → String → ℕ → ℤ) ∧
+  Named (Spec.valueAtIterationInCta : String → ℕ → String → ℕ → ℕ → ℤ) ∧
+  Named (Spec.valueAtIterationPtx : ℕ → ℤ) ∧
+  Named (Spec.valueAtWrite : ℕ → ℕ → ℤ) ∧
+  Named (Spec.valueIn : String → ℕ → ℤ) ∧
+  Named (Spec.valueOf : String → ℕ → String → ℕ → ℤ) ∧
+  Named (Spec.valueOfWrite : String → ℕ → String → ℕ → ℕ → ℤ) ∧
+  Named (Spec.valueOperandAt : ℕ → ℕ → ℤ)
+
 /-- A kernel parameter and a compiled constant are both the source variable of that name. -/
 def SourceNamesExpected : Prop := ∀ name : String, param name = src name ∧ constant name = src name
 

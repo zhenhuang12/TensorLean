@@ -10,7 +10,7 @@ Each step puts its results in fresh temporaries, and the destination is written 
 therefore be the destination registers in any order.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-- A word operand of a step: a source word of the PTX instruction, an earlier result, or a constant. -/
 inductive Arg | src (index : Nat) | tmp (index : Nat) | lit (value : Word)
@@ -149,36 +149,36 @@ def sregs (code : Code) : List Nat :=
 end Placement
 
 /-- Widths of the integer types that the PTX ISA gives these instructions. -/
-inductive Width | w16 | w32 | w64
+inductive RegWidth | w16 | w32 | w64
   deriving DecidableEq, Repr
 
-def Width.bits : Width → Nat | .w16 => 16 | .w32 => 32 | .w64 => 64
+def RegWidth.bits : RegWidth → Nat | .w16 => 16 | .w32 => 32 | .w64 => 64
 
 /-- VGPRs of a register. -/
-def Width.regs : Width → Nat | .w16 | .w32 => 1 | .w64 => 2
+def RegWidth.regs : RegWidth → Nat | .w16 | .w32 => 1 | .w64 => 2
 
 /-- The unsigned value of a register, given its words. -/
-def Width.value (width : Width) (words : List Word) : Nat :=
+def RegWidth.value (width : RegWidth) (words : List Word) : Nat :=
   match width with
   | .w16 => (words.getD 0 0).toNat % 2 ^ 16
   | .w32 => (words.getD 0 0).toNat
   | .w64 => (words.getD 0 0).toNat + 2 ^ 32 * (words.getD 1 0).toNat
 
 /-- The values of consecutive registers. -/
-def values : List Width → List Word → List Nat
+def values : List RegWidth → List Word → List Nat
   | [], _ => []
   | width :: rest, words => width.value words :: values rest (words.drop width.regs)
 
-def regCount (widths : List Width) : Nat := (widths.map Width.regs).sum
+def regCount (widths : List RegWidth) : Nat := (widths.map RegWidth.regs).sum
 
 /-- An instruction type: a width, and whether its integers are signed. -/
 structure IntType where
   signed : Bool
-  width : Width
+  width : RegWidth
   deriving DecidableEq, Repr
 
 /-- The signed reading of an unsigned value. -/
-def Width.toSigned (width : Width) (value : Nat) : Int :=
+def RegWidth.toSigned (width : RegWidth) (value : Nat) : Int :=
   if 2 ^ (width.bits - 1) ≤ value then (value : Int) - 2 ^ width.bits else value
 
 /-- An operand read by type. -/
@@ -186,7 +186,7 @@ def IntType.read (type : IntType) (value : Nat) : Int :=
   if type.signed then type.width.toSigned value else value
 
 /-- An integer reduced to the width of a register. -/
-def Width.wrap (width : Width) (value : Int) : Nat := (value % 2 ^ width.bits).toNat
+def RegWidth.wrap (width : RegWidth) (value : Int) : Nat := (value % 2 ^ width.bits).toNat
 
 /-- `code` implements a PTX instruction with operands of the widths `inputs`, `predicates` predicate
 operands, and the given results. `result` gets the unsigned operand values of a lane, and gives the
@@ -194,7 +194,7 @@ unsigned results and the result predicates. It is `none` where PTX leaves the in
 
 Active lanes get the results. Inactive lanes keep the destination registers and their predicate bits.
 Nothing else changes but the temporaries and `SCC`, which PTX does not have. -/
-def Implements (code : Code) (inputs : List Width) (predicates : Nat) (outputs : List Width)
+def Implements (code : Code) (inputs : List RegWidth) (predicates : Nat) (outputs : List RegWidth)
     (result : List Nat → List Bool → Option (List Nat × List Bool)) : Prop :=
   code.words.length = regCount outputs ∧ code.Allocatable ∧
   ∀ (place : Placement) (r : Regs), place.Fits code → place.sources.length = regCount inputs →
@@ -211,4 +211,4 @@ def Implements (code : Code) (inputs : List Width) (predicates : Nat) (outputs :
         r'.mask low lane = if r.exec[lane] then (masks lane).getD index false else r.mask low lane) ∧
       Keeps r r' (place.vregs code) (place.sregs code)
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

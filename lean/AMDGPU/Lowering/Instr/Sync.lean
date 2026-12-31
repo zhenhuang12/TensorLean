@@ -1,7 +1,7 @@
 import AMDGPU.Lowering.Instr.SyncSpec
 import AMDGPU.Semantics.MachineBehaviour
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
@@ -40,12 +40,23 @@ theorem drain {program : Program} {start : Machine Group waves} (g : Group) (i :
         · simp [complete_wave]
       | nil =>
         cases lgkm : (m.wave g i).lgkm with
-        | nil => simp [Wave.outstanding, vm, lgkm] at length
+        | nil =>
+          cases flat : (m.wave g i).flat with
+          | nil => simp [Wave.outstanding, vm, lgkm, flat] at length
+          | cons op rest =>
+            refine ⟨_, .completeFlat g i (before := []) flat (m.allows_coherent g op), ?_, ?_, ?_,
+              fun h j => complete_other m op _ _⟩
+            · simp only [Wave.outstanding, vm, lgkm, flat, List.nil_append, List.length_cons]
+                at length
+              simpa [complete_wave, Wave.outstanding, vm, lgkm] using length
+            · simp [complete_wave]
+            · simp [complete_wave]
         | cons op rest =>
           refine ⟨_, .completeLgkm g i (before := []) lgkm (.inr (by simp))
             (m.allows_coherent g op), ?_, ?_, ?_,
             fun h j => complete_other m op _ _⟩
-          · simp only [Wave.outstanding, vm, lgkm, List.nil_append, List.length_cons] at length
+          · simp only [Wave.outstanding, vm, lgkm, List.nil_append, List.cons_append,
+              List.length_cons] at length
             simpa [complete_wave, Wave.outstanding, vm] using length
           · simp [complete_wave]
           · simp [complete_wave]
@@ -64,17 +75,19 @@ theorem warp_sync_expected : WarpSyncExpected Group waves := by
       have vm : (m.wave g i).vm = [] :=
         List.eq_nil_of_length_eq_zero (Nat.le_zero.mp (waited.1 0 rfl))
       exact ⟨by simp [Wave.outstanding, vm,
-        List.eq_nil_of_length_eq_zero (Nat.le_zero.mp (waited.2 0 rfl))], rfl⟩
+        List.eq_nil_of_length_eq_zero (Nat.le_zero.mp (waited.2.1 0 rfl)),
+        waited.2.2 rfl rfl], rfl⟩
     | regs _ fetch' effect | memory _ fetch' effect | barrier _ fetch' effect
     | exit _ fetch' effect =>
       cases fetch.symm.trans fetch'
       cases effect
   · obtain ⟨m₁, reachable₁, idle, pc, status, others⟩ := drain g i _ m reachable rfl
     have empty := List.append_eq_nil_iff.mp idle
+    have first := List.append_eq_nil_iff.mp empty.1
     have fetch₁ : program (m₁.wave g i).pc = some (waitAll, size) := by rw [pc]; exact fetch
     have step := Machine.Step.issue (program := program) g i
       (Machine.Issue.wait (status.trans running) fetch₁ rfl
-        ⟨fun count _ => by simp [empty.1], fun count _ => by simp [empty.2]⟩)
+        ⟨fun count _ => by simp [first.1], fun count _ => by simp [first.2], fun _ _ => empty.2⟩)
     refine ⟨_, reachable₁.step step, ?_, ?_, ?_, fun h j other => ?_⟩
     · rw [setWave_wave]; exact idle
     · rw [setWave_wave]; exact congrArg (· + size) pc
@@ -94,7 +107,8 @@ theorem wait_group_expected : WaitGroupExpected Group waves := by
       cases fetch.symm.trans fetch'
       cases effect
   · rintro ⟨few, rfl⟩
-    refine .wait running fetch rfl ⟨fun other same => ?_, fun _ impossible => by simp at impossible⟩
+    refine .wait running fetch rfl ⟨fun other same => ?_, fun _ impossible => by simp at impossible,
+      fun _ impossible => by simp at impossible⟩
     cases same
     exact few
   · cases step with
@@ -107,7 +121,7 @@ theorem wait_group_expected : WaitGroupExpected Group waves := by
           rename_i instr size queue op
           cases queue with
           | vm => exact .inr (.inl ⟨op, rfl⟩)
-          | lgkm => exact .inl rfl
+          | lgkm | flat => exact .inl rfl
         | _ => exact .inl rfl
       · exact .inl (by rw [setWave_other _ _ same])
     | completeVm h j head allowed =>
@@ -116,7 +130,7 @@ theorem wait_group_expected : WaitGroupExpected Group waves := by
         rw [complete_wave]
         exact .inr (.inr ⟨_, head⟩)
       · exact .inl (by rw [complete_other _ _ _ _ same])
-    | completeLgkm h j member first allowed =>
+    | completeLgkm h j member | completeFlat h j member =>
       by_cases same : (g, i) = (h, j)
       · cases same
         rw [complete_wave]
@@ -154,7 +168,7 @@ theorem barrier_expected : BarrierExpected Group waves := by
         exact ⟨rfl, fun moved => absurd waiting moved⟩
       · rw [complete_other _ _ _ _ same]
         exact ⟨rfl, fun moved => absurd waiting moved⟩
-    | completeLgkm h j member first allowed =>
+    | completeLgkm h j member | completeFlat h j member =>
       by_cases same : (g, i) = (h, j)
       · cases same
         rw [complete_wave]
@@ -218,9 +232,14 @@ theorem return_expected : ReturnExpected Group waves := by
     | completeVm h j head allowed =>
       refine complete_other _ _ _ _ fun same => ?_
       cases same
-      rw [empty.1] at head
+      rw [(List.append_eq_nil_iff.mp empty.1).1] at head
       cases head
     | completeLgkm h j member first allowed =>
+      refine complete_other _ _ _ _ fun same => ?_
+      cases same
+      rw [(List.append_eq_nil_iff.mp empty.1).2] at member
+      simp at member
+    | completeFlat h j member allowed =>
       refine complete_other _ _ _ _ fun same => ?_
       cases same
       rw [empty.2] at member
@@ -232,4 +251,4 @@ theorem return_expected : ReturnExpected Group waves := by
         rfl
       · rw [openBarrier_other _ same]
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

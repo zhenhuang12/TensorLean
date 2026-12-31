@@ -7,6 +7,14 @@ obligation of a load or store to its words. Coverage lemmas record that a store 
 
 namespace AMDGPU
 
+/-- An operation reads or writes one, two or four bytes at each address. -/
+theorem Pending.size_cases (op : Pending) : op.size = 1 ∨ op.size = 2 ∨ op.size = 4 := by
+  unfold Pending.size
+  split
+  · unfold NarrowLoad.size; split <;> simp
+  · split <;> simp
+  · simp
+
 namespace Plan
 
 variable {Group : Type} {waves : Nat} (P : Plan Group waves) (access : Access) (g : Group)
