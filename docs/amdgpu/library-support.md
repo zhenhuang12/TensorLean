@@ -76,9 +76,21 @@ FA2 的 `flash_bwd_dot_do_o_kernel` 规格同时规定逐行 `sum(dO * O)` 和�
 
 `skip@fa3-scheduler`。对应 `prepare_varlen_num_blocks_kernel` (12/1)。v3 拒绝传入 scheduler metadata，`get_scheduler_metadata` 直接抛出未实现。未找到等价写回动态分片数、块数、排序索引、L2 head 数和 semaphore 的官方实现。[原规格](../../specs/CUDA/flash_attention_3/src/hopper/flash_prepare_scheduler.lean) · [v3 实现，gfx950](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/interface_v3.py#L620) · [v3 实现，gfx942](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/interface_v3.py#L620)
 
-### dg-einsum
+### f3-combine-fp32
 
-`skip@dg-einsum`。对应 `sm90_bmn_bnk_mn_gemm_impl` 和 `sm100_bmn_bnk_mn_gemm_impl` (各 1/0)。原规格跨批求和并原地累加到同一二维 D。所查官方 grouped 路径分别写各组结果，未找到该 DeepGEMM einsum 对应入口。[原规格](../../specs/CUDA/deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bmk_bnk_mn.lean) · [CK 分派](https://github.com/ROCm/aiter/blob/bd6c17ec21c6e2dfab4ada883bea90c5a0d9c9df/csrc/ck_deepgemm/deepgemm.cu#L89) · OPUS 文件只见于 `bd6c17ec`。[OPUS 合同](https://github.com/ROCm/aiter/blob/bd6c17ec21c6e2dfab4ada883bea90c5a0d9c9df/aiter/ops/opus/gemm_op_a16w16_grouped.py#L3)
+`skip@f3-combine-fp32`。gfx950 和 gfx942 跳过 `FlashAttnFwdCombine` 中输出为 FP32 的 18 个 Goal 和 2 个 BugDisproof。CK 与 AITER 的合并 kernel 只写 BF16 或 FP16，AITER 原生分支的 FP32 输出没有调用方。检索范围、拒绝位置和重开条件见 [f3-combine-fp32](evidence/skips/f3-combine-fp32.md)。
+
+### f3-varlen-append
+
+`skip@f3-varlen-append`。gfx950 和 gfx942 跳过 `FlashAttnFwdSm90/b1c44e7c77` 的 BugDisproof。AITER 拒绝变长解码，CK 的 KV 追加只支持定长。依据见 [f3-varlen-append](evidence/skips/f3-varlen-append.md)。
+
+### dg-fp8-accumulate-gfx942
+
+`skip@dg-fp8-accumulate-gfx942`。仅 gfx942 跳过 2 个 Goal 和 2 个 BugDisproof。累加到 FP32 的官方 FP8 分块缩放 GEMM 只支持 gfx950。依据见 [dg-fp8-accumulate-gfx942](evidence/skips/dg-fp8-accumulate-gfx942.md)。
+
+### 已重开的 dg-einsum
+
+原先跳过 `sm90_bmn_bnk_mn_gemm_impl` 和 `sm100_bmn_bnk_mn_gemm_impl`，两架构现均改回 `todo`。官方 `gemm_a16w16_atomic(accumulate=True)` 对 BF16 输入计算 `Y += X Wᵀ` 并累加到 FP32，两架构均已采集 (`gemm-bf16-accumulate`)。依次启动 S 次即得到原规格的跨批求和。证明须覆盖这一组合。[原规格](../../specs/CUDA/deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bmk_bnk_mn.lean)
 
 ### dg-layout
 

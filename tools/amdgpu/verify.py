@@ -205,6 +205,26 @@ def check_capture(directory, target):
     return data
 
 
+def launch_descriptor(directory, launch):
+    """The 64-byte kernel descriptor of a launch as one little-endian number."""
+    binary = (directory / launch["code_object_sha256"] / "kernel.hsaco").read_bytes()
+    _, (_, descriptor) = kernel_symbols(binary, launch["symbol"])
+    return int.from_bytes(descriptor, "little")
+
+
+# Name and lowest bit in the descriptor of each mode the semantics fix.
+DESCRIPTOR_MODES = [
+    ("TG_SPLIT", 352 + 16),
+    ("FLOAT_ROUND_MODE_32", 384 + 12),
+    ("FLOAT_ROUND_MODE_16_64", 384 + 14),
+    ("FLOAT_DENORM_MODE_32", 384 + 16),
+    ("FLOAT_DENORM_MODE_16_64", 384 + 18),
+    ("ENABLE_DX10_CLAMP", 384 + 21),
+    ("ENABLE_IEEE_MODE", 384 + 23),
+    ("FP16_OVFL", 384 + 26),
+]
+
+
 def launch_checks(target, directory=None):
     with tempfile.TemporaryDirectory(prefix="tensorlean-launch-", dir="/tmp") as temp:
         if directory is None:
@@ -224,6 +244,7 @@ def launch_checks(target, directory=None):
         names = []
         for i, launch in enumerate(data["launches"]):
             abi = launch["abi"]
+            descriptor = launch_descriptor(directory, launch)
             args = ", ".join(f"⟨{offset}, {size}⟩" for offset, size in abi["args"])
             fields = [
                 launch["elf_flags"],
@@ -233,6 +254,7 @@ def launch_checks(target, directory=None):
                 abi["entry_pc"],
                 abi["code_bytes"],
                 abi["kernarg_bytes"],
+                descriptor,
             ]
             values = ", ".join(str(n) for n in fields)
             name = f"launch_{i}"
@@ -249,6 +271,14 @@ def launch_checks(target, directory=None):
                     f"example : check .{target} {{d{i} with args := [⟨0, 8⟩, ⟨4, 8⟩]}} = false := by decide",
                     f"#print axioms {name}",
                 ]
+            )
+            # Flipping the lowest bit of a mode field gives a value that is not covered, and
+            # clearing the VGPR count leaves ACCUM_OFFSET past the allocation.
+            wrong = {field: descriptor ^ 1 << low for field, low in DESCRIPTOR_MODES}
+            wrong["VGPR count"] = descriptor & ~(63 << 384)
+            declarations.extend(
+                f"example : check .{target} {{d{i} with bits := {bits}}} = false := by decide -- {field}"
+                for field, bits in wrong.items()
             )
         check = Path(temp) / "LaunchAudit.lean"
         check.write_text("\n".join(declarations) + "\n")
@@ -279,6 +309,8 @@ def launch_checks(target, directory=None):
                 "entryPC",
                 "kernargBytes",
                 "overlapping args",
+                "VGPR count",
+                *[field for field, _ in DESCRIPTOR_MODES],
             ],
             "lean": version,
             "axioms": result.strip(),
@@ -320,6 +352,18 @@ def local_modules(entry, packages):
 
 def compiled(package):
     return package / ".lake/build/lib/lean"
+
+
+REBUILT = set()
+
+
+def remove_builds(owners):
+    """Force one rebuild from source per run, since Lake trusts its own records."""
+    for module, package in owners.items() - REBUILT:
+        output = compiled(package) / Path(*module.split("."))
+        for file in output.parent.glob(output.name + ".*"):
+            file.unlink()
+    REBUILT.update(owners.items())
 
 
 def collect_modules(owners, temp, packages, cwd):
@@ -376,6 +420,7 @@ def auditCheck (env : Environment) (values : Json) (module : Name) (check : Json
   unless proof.levelParams.isEmpty && definition.levelParams.isEmpty do
     throw <| .userError s!"unexpected universe parameters of {thm} or {stmt}"
   let mut type := definition.type
+  let mut body := definition.value
   let mut parameters : Array (Name × Expr) := #[]
   while type.isForall do
     let name := type.bindingName!
@@ -383,6 +428,12 @@ def auditCheck (env : Environment) (values : Json) (module : Name) (check : Json
     | .ok value => parameters := parameters.push (name, value)
     | .error message =>
       throw <| .userError s!"cannot bind parameter {name} of {stmt} to the captured program: {message}"
+    -- A statement that names the captured program and then ignores it proves nothing about it.
+    if let .lam _ _ inner _ := body then
+      unless inner.hasLooseBVar 0 do
+        throw <| .userError s!"{stmt} does not use its parameter {name}"
+      body := inner
+    else throw <| .userError s!"{stmt} hides its parameter {name}"
     type := type.bindingBody!
   unless type == mkSort .zero do throw <| .userError s!"{stmt} is not a proposition"
   let actual := proof.type.getAppArgs
@@ -452,6 +503,7 @@ def audit_module(contract, cwd, values=None):
             for check in checks
         ],
     }
+    remove_builds(owners)
     run(["lake", "build", "+" + module], cwd)
     with tempfile.TemporaryDirectory(prefix="tensorlean-audit-", dir="/tmp") as name:
         temp = Path(name)
@@ -466,12 +518,15 @@ def audit_module(contract, cwd, values=None):
     records = check_axioms(output, [check.theorem for check in checks])
     if contract.capture_sha256:
         bound = [set(record["parameters"]) for record in records]
-        if "capture_sha256" in values:
-            valid = all(bound)
-        else:
-            valid = any({"words", "descriptor"} <= names for names in bound)
-        if not valid:
-            raise ValueError(f"no statement of {module} binds the captured program")
+        for check, names in zip(checks, bound, strict=True):
+            if "capture_sha256" in values:
+                valid = bool(names)
+            else:
+                valid = {"words", "descriptor"} <= names
+            if not valid:
+                raise ValueError(
+                    f"{check.statement} does not bind the captured program"
+                )
     return records, owners
 
 
