@@ -114,13 +114,28 @@ theorem Steps.points {g : Group} {i : Fin waves} {count : Nat} {x y : Point}
 
 section Stores
 
+/-- The low `size` bytes of a word, stored from an address on. -/
+structure Stored where
+  address : Nat
+  size : Nat
+  value : Word
+
 /-- An entry writes a byte. -/
-def At (entry : Nat × Word) (byte : Nat) : Prop := entry.1 ≤ byte ∧ byte < entry.1 + 4
+def At (entry : Stored) (byte : Nat) : Prop :=
+  entry.address ≤ byte ∧ byte < entry.address + entry.size
 
 /-- The byte an entry writes. -/
-def byteOf (entry : Nat × Word) (byte : Nat) : BitVec 8 := wordByte entry.2 (byte - entry.1)
+def byteOf (entry : Stored) (byte : Nat) : BitVec 8 := wordByte entry.value (byte - entry.address)
 
-variable {ι : Type} (stores : ι → List (Nat × Word))
+/-- What an operation stores. -/
+def entriesOf (op : Pending) (space : Space) : List Stored :=
+  (op.stores space).map fun entry => ⟨entry.1, op.size, entry.2⟩
+
+theorem storesAt_iff {op : Pending} {space : Space} {byte : Nat} :
+    op.StoresAt space byte ↔ ∃ entry ∈ entriesOf op space, At entry byte := by
+  simp [Pending.StoresAt, entriesOf, At]
+
+variable {ι : Type} (stores : ι → List Stored)
 
 /-- No byte has two writers or gets two values. -/
 def OneWriter : Prop := ∀ i j, ∀ a ∈ stores i, ∀ b ∈ stores j, ∀ byte, At a byte → At b byte →
@@ -138,7 +153,7 @@ noncomputable def writer (byte : Nat) : Option ι :=
 
 variable {stores}
 
-theorem landed_written (one : OneWriter stores) (memory : Memory) {i : ι} {entry : Nat × Word}
+theorem landed_written (one : OneWriter stores) (memory : Memory) {i : ι} {entry : Stored}
     (member : entry ∈ stores i) {byte : Nat} (covers : At entry byte) :
     landed stores memory byte = byteOf entry byte := by
   have h : ∃ value, ∃ i, ∃ entry ∈ stores i, At entry byte ∧ byteOf entry byte = value :=
@@ -160,7 +175,7 @@ theorem landed_cases (memory : Memory) (byte : Nat) : landed stores memory byte 
   · exact .inr h
   · exact .inl (landed_frame memory fun i entry member covers => h ⟨i, entry, member, covers⟩)
 
-theorem writer_written (one : OneWriter stores) {i : ι} {entry : Nat × Word}
+theorem writer_written (one : OneWriter stores) {i : ι} {entry : Stored}
     (member : entry ∈ stores i) {byte : Nat} (covers : At entry byte) :
     writer stores byte = some i := by
   have h : ∃ i, ∃ entry ∈ stores i, At entry byte := ⟨i, entry, member, covers⟩
@@ -178,8 +193,8 @@ end Stores
 
 /-- What each wave stores, LDS by barrier interval. -/
 structure Stores (Group : Type) (waves : Nat) where
-  global : Group × Fin waves → List (Nat × Word)
-  lds : Group → Nat → Fin waves → List (Nat × Word)
+  global : Group × Fin waves → List Stored
+  lds : Group → Nat → Fin waves → List Stored
 
 /-- The plan in which these stores are the only changes of memory. -/
 noncomputable def Stores.plan (stores : Stores Group waves) (global : Memory)
@@ -190,23 +205,25 @@ noncomputable def Stores.plan (stores : Stores Group waves) (global : Memory)
   globalOwner := writer stores.global
   ldsOwner g interval := writer (stores.lds g interval)
 
-/-- No store of the grid covers a byte of the word that is read. LDS words are only compared with
+/-- No store of the grid covers one of the `size` bytes that are read. LDS bytes are only compared with
 the stores of the same workgroup and barrier interval. -/
-def Stores.Unwritten (stores : Stores Group waves) (g : Group) (interval address : Nat) :
+def Stores.Unwritten (stores : Stores Group waves) (g : Group) (interval address size : Nat) :
     Space → Prop
-  | .global => ∀ w, ∀ entry ∈ stores.global w, ∀ k < 4, ¬At entry (address + k)
-  | .lds => ∀ i, ∀ entry ∈ stores.lds g interval i, ∀ k < 4, ¬At entry (address + k)
+  | .global => ∀ w, ∀ entry ∈ stores.global w, ∀ k < size, ¬At entry (address + k)
+  | .lds => ∀ i, ∀ entry ∈ stores.lds g interval i, ∀ k < size, ¬At entry (address + k)
 
-/-- An operation is valid in the plan of the stores if it is allowed, reads words that no wave writes
+/-- An operation is valid in the plan of the stores if it is allowed, reads bytes that no wave writes
 in this interval, and stores what the list says. -/
 theorem Stores.opValid {stores : Stores Group waves} {global : Memory} {lds : Group → Memory}
     (oneGlobal : OneWriter stores.global) (oneLds : ∀ g interval, OneWriter (stores.lds g interval))
     {g : Group} {i : Fin waves} {interval : Nat} {op : Pending} (allowed : op.Allowed access)
-    (reads : ∀ entry ∈ op.reads, stores.Unwritten g interval entry.2 entry.1)
-    (toGlobal : ∀ entry ∈ op.stores .global, entry ∈ stores.global (g, i))
-    (toLds : ∀ entry ∈ op.stores .lds, entry ∈ stores.lds g interval i) :
+    (reads : ∀ entry ∈ op.reads, stores.Unwritten g interval entry.2 op.size entry.1)
+    (toGlobal : ∀ entry ∈ entriesOf op .global, entry ∈ stores.global (g, i))
+    (toLds : ∀ entry ∈ entriesOf op .lds, entry ∈ stores.lds g interval i)
+    (plain : op.isAtomic = false) :
     (stores.plan global lds).OpValid access g i interval op where
   allowed := allowed
+  plain := plain
   reads := by
     rintro ⟨space, address⟩ member k lt
     have free := reads _ member
@@ -219,13 +236,14 @@ theorem Stores.opValid {stores : Stores Group waves} {global : Memory} {lds : Gr
       exact ⟨writer_free free, landed_frame _ free⟩
   stores := by
     intro space entry member k lt
-    have covers : At entry (entry.1 + k) := ⟨by omega, by omega⟩
-    have byte : byteOf entry (entry.1 + k) = wordByte entry.2 k := by
+    have covers : At ⟨entry.1, op.size, entry.2⟩ (entry.1 + k) :=
+      ⟨Nat.le_add_right _ _, Nat.add_lt_add_left lt _⟩
+    have byte : byteOf ⟨entry.1, op.size, entry.2⟩ (entry.1 + k) = wordByte entry.2 k := by
       rw [byteOf, Nat.add_sub_cancel_left]
     cases space
-    · have listed := toGlobal entry member
+    · have listed := toGlobal _ (List.mem_map_of_mem member)
       exact ⟨writer_written oneGlobal listed covers, (landed_written oneGlobal _ listed covers).trans byte⟩
-    · have listed := toLds entry member
+    · have listed := toLds _ (List.mem_map_of_mem member)
       exact ⟨writer_written (oneLds g interval) listed covers,
         (landed_written (oneLds g interval) _ listed covers).trans byte⟩
 
@@ -247,31 +265,39 @@ structure WaveRuns (P : Plan Group waves) (program : Program) (access : Access)
         Reaches P program access g i p env (ops g i) last env' ∧
         last.finished = true ∧ env'.start + last.interval ≤ barriers g
 
-/-- Every changed byte is stored by a listed operation. -/
+/-- Every changed byte is stored by a listed operation, and accumulated words end with the operands of
+the listed updates. The last two fields only matter for a plan with accumulated words. -/
 structure Covered (P : Plan Group waves) (ops : Group → Fin waves → List (Nat × Pending))
     (barriers : Group → Nat) : Prop where
-  global : ∀ byte, P.globalEnd byte = P.globalStart byte ∨
-    ∃ g i, ∃ entry ∈ ops g i, entry.2.WritesAt .global byte
+  global : ∀ byte, P.Plain .global byte → P.globalEnd byte = P.globalStart byte ∨
+    ∃ g i, ∃ entry ∈ ops g i, entry.2.StoresAt .global byte
   lds : ∀ g interval, interval < barriers g → ∀ byte,
     P.ldsAt g (interval + 1) byte = P.ldsAt g interval byte ∨
-      ∃ i, ∃ entry ∈ ops g i, entry.1 = interval ∧ entry.2.WritesAt .lds byte
+      ∃ i, ∃ entry ∈ ops g i, entry.1 = interval ∧ entry.2.StoresAt .lds byte
+  sums_apart : ∀ g i, ∀ entry ∈ ops g i, ∀ byte,
+    entry.2.ReadsAt .global byte ∨ entry.2.StoresAt .global byte → P.Plain .global byte := by
+      exact fun _ _ _ _ _ _ => rfl
+  sums : ∀ [Fintype Group] word kind, word % 4 = 0 → P.globalSum word = some kind →
+    P.globalEnd.read word = (∑ g, ∑ i, contributions word ((ops g i).map Prod.snd)).foldl kind.eval
+      (P.globalStart.read word) := by
+        intro _ _ _ _ sum; cases sum
 
 /-- The plan of the stores is covered if every listed store is issued. -/
 theorem Stores.covered {stores : Stores Group waves} {global : Memory} {lds : Group → Memory}
     {ops : Group → Fin waves → List (Nat × Pending)} {barriers : Group → Nat}
     (issuedGlobal : ∀ g i, ∀ store ∈ stores.global (g, i),
-      ∃ entry ∈ ops g i, store ∈ entry.2.stores .global)
+      ∃ entry ∈ ops g i, store ∈ entriesOf entry.2 .global)
     (issuedLds : ∀ g interval i, interval < barriers g → ∀ store ∈ stores.lds g interval i,
-      ∃ entry ∈ ops g i, entry.1 = interval ∧ store ∈ entry.2.stores .lds) :
+      ∃ entry ∈ ops g i, entry.1 = interval ∧ store ∈ entriesOf entry.2 .lds) :
     Covered (stores.plan global lds) ops barriers where
-  global byte := (landed_cases (stores := stores.global) global byte).imp id
+  global byte _ := (landed_cases (stores := stores.global) global byte).imp id
     fun ⟨(g, i), store, member, covers⟩ => by
       obtain ⟨entry, issued, stored⟩ := issuedGlobal g i store member
-      exact ⟨g, i, entry, issued, store, stored, covers⟩
+      exact ⟨g, i, entry, issued, storesAt_iff.mpr ⟨store, stored, covers⟩⟩
   lds g interval lt byte := (landed_cases (stores := stores.lds g interval) _ byte).imp id
     fun ⟨i, store, member, covers⟩ => by
       obtain ⟨entry, issued, same, stored⟩ := issuedLds g interval i lt store member
-      exact ⟨i, entry, issued, same, store, stored, covers⟩
+      exact ⟨i, entry, issued, same, storesAt_iff.mpr ⟨store, stored, covers⟩⟩
 
 /-- Symbolic runs give a path through the plan. -/
 theorem WaveRuns.valid {start : Machine Group waves}
@@ -296,6 +322,9 @@ theorem WaveRuns.valid {start : Machine Group waves}
         final.interval.trans_le interval⟩
   choose count x y point points launch fresh finished interval using all
   have first : ∀ g i, point g i 0 = x g i := fun g i => (points g i).first
+  have ended : ∀ g i, (point g i (count g i)).issued = ((ops g i).map Prod.snd).reverse := by
+    intro g i
+    rw [(points g i).last, (points g i).issued, fresh g i, List.append_nil]
   refine ⟨{ point := point, length := count, barriers := barriers }, ?_⟩
   exact {
     waves_start := fun g i => by dsimp only; rw [first]; exact launch g i
@@ -306,7 +335,18 @@ theorem WaveRuns.valid {start : Machine Group waves}
     finished := fun g i => by dsimp only; rw [(points g i).last]; exact finished g i
     barriers := fun g i => by dsimp only; rw [(points g i).last]; exact interval g i
     stale_start := h.stale_start
-    global_covered := fun byte => (covered.global byte).imp id
+    sums_apart := fun g i op member byte touches => by
+      dsimp only at member
+      rw [ended, List.mem_reverse] at member
+      obtain ⟨entry, listed, rfl⟩ := List.mem_map.mp member
+      exact covered.sums_apart g i entry listed byte touches
+    sums := fun word kind aligned sum => by
+      rw [covered.sums word kind aligned sum]
+      refine congrArg (Multiset.foldl kind.eval _) ?_
+      refine Finset.sum_congr rfl fun g _ => Finset.sum_congr rfl fun i _ => ?_
+      rw [ended]
+      exact contributions_perm word (List.reverse_perm _).symm
+    global_covered := fun byte plain => (covered.global byte plain).imp id
       fun ⟨g, i, entry, member, store, stored, covers⟩ => by
         refine ⟨g, i, entry.2, ?_, store, stored, covers⟩
         dsimp only

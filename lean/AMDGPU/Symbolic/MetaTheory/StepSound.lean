@@ -362,18 +362,19 @@ theorem vop2Node_runs (op : VOp2) {a b : Id} {x y : LaneWord} (ha : Denotes env 
   | andWord1 =>
     exact .bind (lit_runs _) fun _ _ _ h16 => .bind (bin_runs (by known) h16) fun _ _ _ h0 =>
       bin_runs h0 (by known)
+  | subU32 => exact bin_runs ha hb
+  | ashrrev => exact bin_runs hb ha
+  | and | or | xor | addU32 | mulLoU32 => exact bin_runs ha hb
   | cvtPkBf16 => exact node2_runs (op := .lanes (.vop2 .cvtPkBf16)) ha hb
-  | _ => exact bin_runs ha hb
+  | _ => exact node2_runs (op := .lanes (.vop2 _)) ha hb
 
 theorem vop3Node_runs (op : VOp3) {a b c : Id} {x y z : LaneWord} (ha : Denotes env G a x)
     (hb : Denotes env G b y) (hc : Denotes env G c z) :
     Runs env r G (vop3Node op a b c) fun G' id =>
       Denotes env G' id fun lane => op.eval (x lane) (y lane) (z lane) := by
   cases op with
-  | bfeI32 => exact node3_runs (op := .lanes (.vop3 (.bfeI32))) ha hb hc
-  | perm => exact node3_runs (op := .lanes (.vop3 (.perm))) ha hb hc
-  | bitop3 => exact node3_runs (op := .lanes (.vop3 (.bitop3 _))) ha hb hc
-  | _ => exact bin2_runs ha hb hc
+  | addLshl | add3 | xad | lshlAdd | lshlOr | andOr | or3 => exact bin2_runs ha hb hc
+  | _ => exact node3_runs (op := .lanes (.vop3 _)) ha hb hc
 
 theorem sop2Node_runs (op : SOp2) {a b : Id} {x y : Word} (ha : Denotes env G a fun _ => x)
     (hb : Denotes env G b fun _ => y) : Runs env r G (sop2Node op a b) fun G' id =>
@@ -455,12 +456,12 @@ def Address.ids : Address → List Id
 def laneMask (env : Env) (G : Graph) (low high : Id) : Lanes Bool :=
   maskOf (G.value env low 0) (G.value env high 0)
 
-/-- The 16-bit stores of a `storeHalf`. -/
-def halfStores (mask : Lanes Bool) (offset data : LaneWord) (upper : Bool) (delta : Nat) :
-    List (Nat × Half) :=
+/-- The word each lane of a mask writes. -/
+def laneWords (env : Env) (G : Graph) (low high : Id) (address : Address) (delta : Nat) (data : Id) :
+    List (Nat × Word) :=
   (List.finRange 64).filterMap fun lane =>
-    if mask[lane] then some ((offset lane).toNat + delta,
-      (data lane).extractLsb' (if upper then 16 else 0) 16)
+    if (laneMask env G low high)[lane] then
+      (address.byte? env G delta lane).map (·, G.value env data lane)
     else none
 
 /-- The concrete operation. -/
@@ -475,9 +476,13 @@ def SymOp.denote (env : Env) (G : Graph) : SymOp → Pending
         data.filterMap fun entry =>
           (address.byte? env G entry.1 lane).map (·, G.value env entry.2 lane)
       else [])
-  | .storeHalf low high offset data upper delta => .store .lds
-      ((pairHalves (halfStores (laneMask env G low high) (G.value env offset) (G.value env data)
-        upper delta)).getD [])
+  | .nload form dst low high address delta old => .nload address.space form dst
+      (laneMask env G low high) (Vector.ofFn fun lane => address.byte? env G delta lane)
+      (Vector.ofFn (G.value env old))
+  | .nstore short low high address delta data =>
+    .nstore address.space short (laneWords env G low high address delta data)
+  | .rmw kind low high address delta data =>
+    .rmw address.space kind (laneWords env G low high address delta data)
   | .tload target dst offset delta =>
     .tload dst (Vector.ofFn fun lane => (G.value env offset lane).toNat + delta)
       (device target).transpose16
@@ -487,14 +492,16 @@ def SymOp.denote (env : Env) (G : Graph) : SymOp → Pending
 /-- The operands that have the same word in every lane. -/
 def SymOp.scalars : SymOp → List Id
   | .sload _ low high _ _ | .vload _ low high _ _ | .store low high _ _
-  | .storeHalf low high _ _ _ _ | .deliver _ low high _ => [low, high]
+  | .nload _ _ low high _ _ _ | .nstore _ low high _ _ _ | .rmw _ low high _ _ _
+  | .deliver _ low high _ => [low, high]
   | .tload .. => []
 
 def SymOp.ids : SymOp → List Id
   | .sload _ low high _ _ => [low, high]
   | .vload _ low high address _ => low :: high :: address.ids
   | .store low high address data => low :: high :: (address.ids ++ data.map Prod.snd)
-  | .storeHalf low high offset data _ _ => [low, high, offset, data]
+  | .nload _ _ low high address _ data | .nstore _ low high address _ data
+  | .rmw _ low high address _ data => low :: high :: data :: address.ids
   | .tload _ _ offset _ => [offset]
   | .deliver _ low high values => low :: high :: values
 
@@ -510,20 +517,27 @@ theorem Address.byte?_congr {env : Env} {G G' : Graph} {address : Address}
   cases address <;> simp only [Address.ids, List.mem_cons, List.not_mem_nil, or_false,
     forall_eq_or_imp, forall_eq] at h <;> simp only [Address.byte?, h]
 
+theorem laneWords_congr {env : Env} {G G' : Graph} {low high data : Id} {address : Address}
+    {delta : Nat} (h0 : G'.value env low = G.value env low) (h1 : G'.value env high = G.value env high)
+    (h2 : G'.value env data = G.value env data)
+    (h : ∀ id ∈ address.ids, G'.value env id = G.value env id) :
+    laneWords env G' low high address delta data = laneWords env G low high address delta data := by
+  have mask : laneMask env G' low high = laneMask env G low high := by
+    unfold laneMask; rw [h0, h1]
+  unfold laneWords
+  rw [mask, h2]
+  exact List.filterMap_congr fun lane _ => by rw [Address.byte?_congr h]
+
 theorem SymOp.scalars_subset (op : SymOp) : op.scalars ⊆ op.ids := by
   cases op <;> simp [SymOp.scalars, SymOp.ids]
 
 theorem SymOp.denote_congr {env : Env} {G G' : Graph} {op : SymOp}
     (h : ∀ id ∈ op.ids, G'.value env id = G.value env id) : op.denote env G' = op.denote env G := by
   cases op with
-  | storeHalf low high offset data upper delta =>
-    simp only [SymOp.ids, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp,
-      forall_eq] at h
-    obtain ⟨h0, h1, h2, h3⟩ := h
-    have mask : laneMask env G' low high = laneMask env G low high := by
-      unfold laneMask; rw [h0, h1]
-    simp only [SymOp.denote]
-    rw [mask, h2, h3]
+  | nload | nstore | rmw =>
+    simp only [SymOp.ids, List.mem_cons, forall_eq_or_imp] at h
+    simp only [SymOp.denote, laneWords_congr h.1 h.2.1 h.2.2.1 h.2.2.2, laneMask, h.1, h.2.1, h.2.2.1,
+      Address.byte?_congr h.2.2.2]
   | sload | tload =>
     simp only [SymOp.ids, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp,
       forall_eq] at h
@@ -567,15 +581,12 @@ def Check.ids : Check → List Id
   | .raw word1 word3 => [word1, word3]
   | .full low high => [low, high]
   | .aligned low high offset _ _ => [low, high, offset]
-  | .paired low high offset data _ _ => [low, high, offset, data]
 
 def Check.Holds (env : Env) (G : Graph) : Check → Prop
   | .raw word1 word3 => RawWords (G.value env word1 0) (G.value env word3 0)
   | .full low high => pair (G.value env low 0) (G.value env high 0) = BitVec.allOnes 64
   | .aligned low high offset delta align => ∀ lane : Fin 64, (laneMask env G low high)[lane] = true →
       ((G.value env offset lane).toNat + delta) % align = 0
-  | .paired low high offset data upper delta => (pairHalves (halfStores (laneMask env G low high)
-      (G.value env offset) (G.value env data) upper delta)).isSome = true
 
 theorem Check.holds_congr {env : Env} {G G' : Graph} (le : G.Le G') {check : Check}
     (bound : ∀ id ∈ check.ids, id < G.size) : check.Holds env G' ↔ check.Holds env G := by
@@ -668,12 +679,13 @@ theorem writeMask_runs {dst : SReg} {condition : Id} {value : Fin 64 → Bool}
 theorem SOp64.half_eval (op : SOp64) (high : Bool) (x y : BitVec 64) : half high (op.eval x y) =
     match op with
     | .or => half high x ||| half high y
+    | .xor => half high x ^^^ half high y
     | .andn2 => half high x &&& (half high y ^^^ 0xffffffff) := by
   have ones : (0xffffffff : Word) = BitVec.allOnes 32 := by decide
   apply BitVec.eq_of_getLsbD_eq
   intro i hi
   have wide : (if high then 32 else 0) + i < 64 := by split <;> omega
-  cases op <;> simp only [SOp64.eval, ones, Simplify.getLsbD_half, BitVec.getLsbD_and,
+  cases op <;> simp only [SOp64.eval, Lowering.Ops.sXorB64, ones, Simplify.getLsbD_half, BitVec.getLsbD_and,
     BitVec.getLsbD_or, BitVec.getLsbD_xor, BitVec.getLsbD_not, BitVec.getLsbD_allOnes, hi, wide,
     decide_true, Bool.true_and, Bool.xor_true]
 
@@ -684,7 +696,7 @@ theorem sop64Half_runs (op : SOp64) (high : Bool) {a b : Id} {x y : BitVec 64}
   rw [show (fun _ : Fin 64 => half high (op.eval x y)) = fun _ => _ from
     funext fun _ => SOp64.half_eval op high x y]
   cases op with
-  | or => exact bin_runs ha hb
+  | or | xor => exact bin_runs ha hb
   | andn2 =>
     exact .bind (lit_runs _) fun _ _ _ h1 => .bind (bin_runs (by known) h1) fun _ _ _ h2 =>
       bin_runs (by known) h2
@@ -716,7 +728,16 @@ theorem vcmpNode_runs (op : VCmp) {a b : Id} {x y : LaneWord} (ha : Denotes env 
     (hb : Denotes env G b y) : Runs env r G (effect.vcmpNode op a b) fun G' id =>
       Denotes env G' id fun lane => flag (op.eval (x lane) (y lane)) := by
   cases op with
-  | eqU32 => exact node2_runs (op := .lanes .eq) ha hb
+  | i32 compare =>
+    cases compare with
+    | eq => exact node2_runs (op := .lanes .eq) ha hb
+    | lt => exact node2_runs (op := .lanes .slt) ha hb
+    | gt => exact node2_runs (op := .lanes .slt) hb ha
+    | _ => exact node2_runs (op := .lanes (.vcmp _)) ha hb
+  | u32 compare =>
+    cases compare with
+    | eq => exact node2_runs (op := .lanes .eq) ha hb
+    | _ => exact node2_runs (op := .lanes (.vcmp _)) ha hb
   | _ => exact node2_runs (op := .lanes (.vcmp _)) ha hb
 
 /-- The masked base of a raw buffer is the base of the semantics. -/
@@ -1504,27 +1525,6 @@ theorem dsWrite_effect (align : Nat) (addr : VReg) (words : List (VReg × Nat)) 
       exact (congrFun List.filterMap_eq_map' words).symm
     · rfl
 
-theorem dsWrite16_effect (addr : VReg) (data : VReg) (upper : Bool) (offset : Nat) (next : Nat) :
-    EffectSound env r G (.dsWrite16 addr data upper offset) next := by
-  refine .bind execMask_runs fun _ mask _ h => ?_
-  obtain ⟨low, high⟩ := h
-  refine .bind (readV_runs _) fun _ address _ ha => .bind (readV_runs _) fun _ word _ hd =>
-    .pure fun G' _ => ?_
-  have exec : ExecIs env r G' mask.1 mask.2 := ⟨low.mono (by extends), high.mono (by extends)⟩
-  have ha : Denotes env G' address _ := ha.mono (by extends)
-  have hd : Denotes env G' word _ := hd.mono (by extends)
-  refine .memory ⟨?_, exec.uniform, rfl⟩ ?_ ?_
-  · simp [SymOp.ids, exec.low.bound, exec.high.bound, ha.bound, hd.bound]
-  · simp [ChecksIn, Check.ids, exec.low.bound, exec.high.bound, ha.bound, hd.bound]
-  · intro holds
-    have paired := holds _ (List.mem_singleton_self _)
-    simp only [Check.Holds, exec.mask, ha.eq, hd.eq] at paired
-    obtain ⟨list, eq⟩ := Option.isSome_iff_exists.mp paired
-    have eq' := eq
-    unfold halfStores at eq'
-    simp only [Instr.effect, SymOp.denote, exec.mask, ha.eq, hd.eq, eq, Option.getD_some]
-    rw [eq']
-
 theorem dsReadTr16_effect (target : Target) (dst : VReg) (addr : VReg) (offset : Nat) (next : Nat) :
     EffectSound env r G (.dsReadTr16 target dst addr offset) next := by
   refine .bind execMask_runs fun _ mask _ h => ?_
@@ -1595,6 +1595,440 @@ theorem scratchStore_effect (count : Nat) (src : VReg) (slot : Nat) (next : Nat)
     .pure fun G' le => .writes (List.forall₂_map_right_iff.mpr
       (List.Forall₂.flip (h.imp fun _ _ w => w.mono le))) .pc
 
+theorem smovSharedBase_effect (target : Target) (dst : SReg) (next : Nat) :
+    EffectSound env r G (.smovSharedBase target dst) next := by
+  refine .bind (lit_runs _) fun _ low _ h0 => .bind (node_runs .nil) fun _ high _ h1 =>
+    .pure fun G' _ => .writes (writeS64_is ((h0.mono (by extends)).congr fun _ => ?_)
+      ((h1.mono (by extends)).congr fun _ => ?_)) .pc
+  · exact (Simplify.half_pair false 0 _).symm
+  · exact (Simplify.half_pair true 0 _).symm
+
+theorem half_not (high : Bool) (x : BitVec 64) : half high x ^^^ 0xffffffff = half high (~~~x) := by
+  rw [show (0xffffffff : Word) = BitVec.allOnes 32 by decide]
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  have wide : (if high then 32 else 0) + i < 64 := by split <;> omega
+  simp only [Simplify.getLsbD_half, BitVec.getLsbD_xor, BitVec.getLsbD_not, BitVec.getLsbD_allOnes,
+    hi, wide, decide_true, Bool.true_and, Bool.xor_true]
+
+theorem snot64_effect (dst : SReg) (src : SSrc64) (next : Nat) :
+    EffectSound env r G (.snot64 dst src) next := by
+  refine .bind (ssrc64_runs src) fun _ a _ ha => ?_
+  obtain ⟨a0, a1⟩ := ha
+  refine .bind (lit_runs _) fun _ ones _ hl =>
+    .bind (bin_runs (a0.mono (by extends)) hl) fun _ low _ h0 =>
+    .bind (bin_runs (a1.mono (by extends)) (by known)) fun _ high _ h1 => ?_
+  have h0 := h0.congr fun _ => half_not false _
+  have h1 := h1.congr fun _ => half_not true _
+  exact .bind (nonzero64_runs (h0.mono (by extends)) h1) fun _ scc _ h2 => .pure fun G' _ =>
+    .writes (.cons (.s (h0.mono (by extends))) (.cons (.s (h1.mono (by extends)))
+      (.cons (.scc (h2.mono (by extends))) .nil))) .pc
+
+/-- A 64-bit value from its halves. -/
+theorem pair_half (x : BitVec 64) : pair (half false x) (half true x) = x := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro i hi
+  rw [pair, BitVec.getLsbD_append]
+  split
+  · rename_i low
+    rw [Simplify.getLsbD_half]
+    simp [low]
+  · rename_i high
+    rw [Simplify.getLsbD_half]
+    simp [show i - 32 < 32 by omega, show 32 + (i - 32) = i by omega]
+
+theorem sff1_effect (dst : SReg) (src : SSrc64) (next : Nat) :
+    EffectSound env r G (.sff1 dst src) next := by
+  refine .bind (ssrc64_runs src) fun _ a _ ha => ?_
+  obtain ⟨a0, a1⟩ := ha
+  refine .bind (node2_runs a0 a1) fun _ value _ h => .pure fun G' _ =>
+    .writes (.cons (.s ((h.mono (by extends)).congr fun _ => ?_)) .nil) .pc
+  simp only [Op.eval, List.map, LaneOp.eval, pair_half]
+
+theorem mbcnt_effect (upper : Bool) (dst : VReg) (a b : VSrc) (next : Nat) :
+    EffectSound env r G (.mbcnt upper dst a b) next := by
+  refine .bind active_runs fun _ mask _ hm => .bind (vsrc_runs a) fun _ a _ ha =>
+    .bind (vsrc_runs b) fun _ b _ hb => .bind (node2_runs (by known) (by known))
+    fun _ value _ hv => .pure fun G' _ => .writes (.cons (.v (by known) ?_) .nil) .pc
+  exact (hv.mono (by extends)).congr fun _ => by simp [Op.eval]
+
+theorem carryNode_runs (carryIn : Option SReg) : Runs env r G (carryNode carryIn) fun G' id =>
+    Denotes env G' id fun lane => flag (r.carry carryIn lane) := by
+  cases carryIn with
+  | none => exact lit_runs 0
+  | some mask =>
+    exact .bind (readS_runs _) fun _ _ _ h0 => .bind (readS_runs _) fun _ _ _ h1 =>
+      (node2_runs (by known) h1).weaken fun _ _ h => h.congr fun lane => by
+        simp only [Op.eval, maskOf, Fin.getElem_fin, Vector.getElem_ofFn]
+        rfl
+
+theorem addCarry_effect (subtract : Bool) (dst : VReg) (carryOut : SReg) (a b : VSrc)
+    (carryIn : Option SReg) (next : Nat) :
+    EffectSound env r G (.addCarry subtract dst carryOut a b carryIn) next := by
+  refine .bind active_runs fun _ mask _ hm => .bind (vsrc_runs a) fun _ x _ ha =>
+    .bind (vsrc_runs b) fun _ y _ hb => .bind (carryNode_runs carryIn) fun G1 carry _ hc =>
+    .bind (post := fun G' id => Denotes env G' id fun lane =>
+      ((if subtract then Lowering.Ops.subbU32 else Lowering.Ops.addcU32) (r.vsrc lane a)
+        (r.vsrc lane b) (r.carry carryIn lane)).1) ?_ fun _ value _ h0 =>
+    .bind (node3_runs (by known) (by known) (by known)) fun _ out _ h1 =>
+    .bind (writeActiveMask_runs (value := fun lane =>
+      ((if subtract then Lowering.Ops.subbU32 else Lowering.Ops.addcU32) (r.vsrc lane a)
+        (r.vsrc lane b) (r.carry carryIn lane)).2) (by known) (h1.congr fun lane => ?_))
+    fun _ _ _ h2 => .pure fun G' le =>
+    .writes (.cons (.v (by known) ((h0.mono (by extends)).congr fun _ => by simp))
+      (h2.imp fun _ _ w => w.mono le)) .pc
+  · have ha : Denotes env G1 x _ := ha.mono (by extends)
+    have hb : Denotes env G1 y _ := hb.mono (by extends)
+    cases carryIn with
+    | none =>
+      cases subtract with
+      | false =>
+        refine (bin_runs ha hb).weaken fun _ _ h => h.congr fun lane => ?_
+        apply BitVec.eq_of_toNat_eq
+        simp [BinOp.eval, Lowering.Ops.addcU32, Regs.carry, BitVec.toNat_add]
+      | true =>
+        refine (bin_runs ha hb).weaken fun _ _ h => h.congr fun lane => ?_
+        simp [BinOp.eval, Lowering.Ops.subbU32, Regs.carry]
+    | some low =>
+      cases subtract <;>
+      · refine (node3_runs (op := .lanes (.addCarry _ false)) ha hb hc).weaken fun _ _ h =>
+          h.congr fun lane => ?_
+        simp only [Op.eval, List.map, LaneOp.eval, addCarryValue, Simplify.flag_ne_zero]
+        rfl
+  · simp only [Op.eval, List.map, LaneOp.eval, addCarryValue, Simplify.flag_ne_zero, ite_true]
+
+theorem vsrc64_runs (source : VSrc64) : Runs env r G (effect.vsrc64 source) fun G' ids =>
+    Denotes env G' ids.1 (fun lane => half false (r.vsrc64 lane source)) ∧
+      Denotes env G' ids.2 (fun lane => half true (r.vsrc64 lane source)) := by
+  cases source with
+  | vgpr low =>
+    refine .bind (readV_runs low) fun _ _ _ h0 => .bind (readV_runs _) fun _ _ _ h1 =>
+      .pure fun _ _ => ⟨(h0.mono (by extends)).congr fun lane => ?_,
+        (h1.mono (by extends)).congr fun lane => ?_⟩
+    · exact (Simplify.half_pair false _ _).symm
+    · exact (Simplify.half_pair true _ _).symm
+  | scalar source => exact ssrc64_runs source
+
+theorem shift64_eval (op : VShift64) (x : BitVec 64) (amount : Word) :
+    (effect.shift64Op op).eval x (pair amount 0) = op.eval amount x := by
+  have nat : (pair amount 0).toNat = amount.toNat := by simp [Simplify.toNat_pair]
+  cases op <;> simp only [effect.shift64Op, WideOp.eval, nat] <;> rfl
+
+theorem shift64_effect (op : VShift64) (dst : VReg) (amount : VSrc) (value : VSrc64) (next : Nat) :
+    EffectSound env r G (.shift64 op dst amount value) next := by
+  refine .bind active_runs fun _ mask _ hm => .bind (vsrc_runs amount) fun _ amount _ ha =>
+    .bind (vsrc64_runs value) fun _ value _ hv => ?_
+  obtain ⟨v0, v1⟩ := hv
+  refine .bind (lit_runs _) fun _ zero _ hz =>
+    .bind (node4_runs (v0.mono (by extends)) (v1.mono (by extends)) (by known) (by known))
+      fun _ _ _ h0 =>
+    .bind (node4_runs (v0.mono (by extends)) (v1.mono (by extends)) (by known) (by known))
+      fun _ _ _ h1 => .pure fun G' _ => .writes (.cons (.v (by known) ?_)
+        (.cons (.v (by known) ?_) .nil)) .pc
+  · refine (h0.mono (by extends)).congr fun lane => ?_
+    simp only [Op.eval, List.map, LaneOp.eval, pair_half, shift64_eval, Fin.getElem_fin,
+      Vector.getElem_ofFn]
+    rfl
+  · refine (h1.mono (by extends)).congr fun lane => ?_
+    simp only [Op.eval, List.map, LaneOp.eval, pair_half, shift64_eval, Fin.getElem_fin,
+      Vector.getElem_ofFn]
+    rfl
+
+theorem madI64_effect (dst : VReg) (carry : SReg) (a b : VSrc) (c : VReg) (next : Nat) :
+    EffectSound env r G (.madI64 dst carry a b c) next := by
+  refine .bind active_runs fun _ mask _ hm => .bind (vsrc_runs a) fun _ _ _ ha =>
+    .bind (vsrc_runs b) fun _ _ _ hb => .bind (readV_runs c) fun _ _ _ h0 =>
+    .bind (readV_runs _) fun _ _ _ h1 =>
+    .bind (node4_runs (by known) (by known) (by known) (by known)) fun _ low _ hl =>
+    .bind (node4_runs (by known) (by known) (by known) (by known)) fun _ high _ hh =>
+    .bind (node4_runs (by known) (by known) (by known) (by known)) fun _ out _ ho =>
+    .bind (writeActiveMask_runs (value := fun lane => Lowering.Ops.madI64Carry (r.vsrc lane a)
+      (r.vsrc lane b) ((r.vgpr (c + 1))[lane] ++ (r.vgpr c)[lane])) (by known)
+      (ho.congr fun _ => by
+        simp only [Op.eval, List.map, LaneOp.eval, MadPart.evalSigned, pair])) fun _ _ _ h2 => .pure fun G' le =>
+    .writes (.cons (.v (by known) ?_) (.cons (.v (by known) ?_)
+      (h2.imp fun _ _ w => w.mono le))) .pc
+  · exact (hl.mono (by extends)).congr fun _ => by simp [Op.eval, LaneOp.eval, MadPart.evalSigned, half, pair]
+  · exact (hh.mono (by extends)).congr fun _ => by simp [Op.eval, LaneOp.eval, MadPart.evalSigned, half, pair]
+
+/-- The sum of two 64-bit values, by halves. -/
+theorem add64_runs {low high : Id} {x : Fin 64 → BitVec 64} (value : BitVec 64)
+    (h0 : Denotes env G low fun lane => half false (x lane))
+    (h1 : Denotes env G high fun lane => half true (x lane)) :
+    Runs env r G (add64 low high value) fun G' ids =>
+      Denotes env G' ids.1 (fun lane => half false (x lane + value)) ∧
+        Denotes env G' ids.2 (fun lane => half true (x lane + value)) := by
+  unfold add64
+  split
+  · rename_i zero
+    subst zero
+    exact .pure fun _ le => ⟨(h0.mono le).congr fun _ => by simp, (h1.mono le).congr fun _ => by simp⟩
+  · refine .bind (lit_runs _) fun _ _ _ c0 => .bind (lit_runs _) fun _ _ _ c1 =>
+      .bind (node4_runs (by known) (by known) (by known) (by known)) fun _ _ _ s0 =>
+      .bind (node4_runs (by known) (by known) (by known) (by known)) fun _ _ _ s1 =>
+      .pure fun _ _ => ⟨(s0.mono (by extends)).congr fun _ => ?_,
+        (s1.mono (by extends)).congr fun _ => ?_⟩ <;>
+    simp only [Op.eval, List.map, LaneOp.eval, pair_half, WideOp.eval]
+
+/-- What `locate` returns. A place that is not supported says nothing. -/
+def PlaceIs (env : Env) (r : Regs) (operand : AMDGPU.Address) (G : Graph) : Option Place → Prop
+  | none => True
+  | some place => (∀ id ∈ place.address.ids, id < G.size) ∧ ChecksIn G place.checks ∧
+    ∃ location : Location, location.space = place.address.space ∧
+      location.queue = some place.address.queue ∧
+      (∀ extra (lane : Fin 64), (location.address extra)[lane] =
+        place.address.byte? env G (place.delta + extra) lane) ∧
+      ((∀ check ∈ place.checks, check.Holds env G) → r.locate operand = some location)
+
+theorem PlaceIs.mono {operand : AMDGPU.Address} {G G' : Graph} {place : Place}
+    (h : PlaceIs env r operand G (some place)) (le : G.Le G') :
+    PlaceIs env r operand G' (some place) := by
+  obtain ⟨bound, inside, location, space, queue, byte, found⟩ := h
+  refine ⟨fun id member => lt_of_lt_of_le (bound id member) le.size,
+    fun check member id used => lt_of_lt_of_le (inside check member id used) le.size, location, space,
+    queue, fun extra lane => ?_, fun holds => found fun check member =>
+      (Check.holds_congr le (inside check member)).mp (holds check member)⟩
+  rw [byte, Address.byte?_congr fun id member => le.value env id (bound id member)]
+
+theorem Location.address_get (location : Location) (extra : Nat) (lane : Fin 64) :
+    (location.address extra)[lane] = if location.limit.all (location.offsets[lane] + extra < ·) then
+      some (location.start + location.offsets[lane] + extra) else none := by
+  simp [Location.address]
+
+theorem global_place {operand : AMDGPU.Address} {low high zero : Id} {x : Fin 64 → BitVec 64}
+    (h0 : Denotes env G low fun lane => half false (x lane))
+    (h1 : Denotes env G high fun lane => half true (x lane))
+    (h2 : Denotes env G zero fun _ => 0)
+    (found : r.locate operand = some
+      { space := .global, queue := some .vm, offsets := Vector.ofFn fun lane => (x lane).toNat }) :
+    PlaceIs env r operand G (some ⟨.global low high zero, 0, []⟩) := by
+  refine ⟨by simp [Address.ids, h0.bound, h1.bound, h2.bound], by simp [ChecksIn], _, rfl, rfl, ?_,
+    fun _ => found⟩
+  intro extra lane
+  rw [Location.address_get]
+  simp [Address.byte?, h0.eq, h1.eq, h2.eq, pair_half]
+
+theorem locate_runs (operand : AMDGPU.Address) :
+    Runs env r G (locate operand) (PlaceIs env r operand) := by
+  cases operand with
+  | buffer addr resource offset =>
+    refine .bind (bufferAddress_runs addr resource) fun G1 result _ h => .pure fun G' le => ?_
+    suffices all : PlaceIs env r (.buffer addr resource offset) G1
+        (some ⟨result.1, offset, [result.2]⟩) from all.mono le
+    refine ⟨h.bound, h.checked, {
+      space := .global
+      queue := some .vm
+      start := (pair (r.sgpr resource) (r.sgpr (resource + 1) &&& 0xffff)).toNat
+      limit := some (r.sgpr (resource + 2)).toNat
+      offsets := Vector.ofFn fun lane => (r.vgpr addr)[lane].toNat + offset }, h.space.symm, ?_, ?_, ?_⟩
+    · have := h.space
+      cases kind : result.1 <;> simp [kind, Address.space, Address.queue] at this ⊢
+    · intro extra lane
+      rw [h.byte, Location.address_get, Buffer.address?]
+      simp [Nat.add_assoc]
+    · intro holds
+      have raw := h.raw (holds _ (List.mem_singleton_self _))
+      simp only [Regs.locate, buffer?_of_raw raw, Option.map_some]
+  | lds addr offset =>
+    refine .bind (readV_runs addr) fun _ _ _ h => .pure fun G' le => ?_
+    have h := h.mono le
+    refine ⟨by simp [Address.ids, h.bound], by simp [ChecksIn], _, rfl, rfl, ?_, fun _ => rfl⟩
+    intro extra lane
+    rw [Location.address_get]
+    simp [Address.byte?, h.eq, Nat.add_assoc]
+  | global addr offset =>
+    refine .bind (readV_runs addr) fun _ _ _ h0 => .bind (readV_runs _) fun _ _ _ h1 =>
+      .bind (add64_runs (x := fun lane => (r.vgpr (addr + 1))[lane] ++ (r.vgpr addr)[lane]) _
+        ((h0.mono (by extends)).congr fun _ => (Simplify.half_pair false _ _).symm)
+        (h1.congr fun _ => (Simplify.half_pair true _ _).symm)) fun _ sum _ h2 => ?_
+    obtain ⟨s0, s1⟩ := h2
+    exact .bind (lit_runs _) fun _ _ _ hz => .pure fun _ _ => global_place (s0.mono (by extends))
+      (s1.mono (by extends)) (hz.mono (by extends)) rfl
+  | globalBase base addr offset =>
+    refine .bind (readS_runs base) fun _ _ _ h0 => .bind (readS_runs _) fun _ _ _ h1 =>
+      .bind (add64_runs (x := fun _ => r.pair base) _
+        ((h0.mono (by extends)).congr fun _ => (half_regs_pair r base false).symm)
+        (h1.congr fun _ => (half_regs_pair r base true).symm)) fun _ sum _ h2 => ?_
+    obtain ⟨s0, s1⟩ := h2
+    refine .bind (readV_runs addr) fun _ _ _ ha => .bind (lit_runs _) fun _ _ _ hz =>
+      .bind (node4_runs (s0.mono (by extends)) (s1.mono (by extends)) (by known) (by known))
+        fun _ _ _ t0 =>
+      .bind (node4_runs (s0.mono (by extends)) (s1.mono (by extends)) (by known) (by known))
+        fun _ _ _ t1 => .pure fun _ _ => global_place
+          (x := fun lane => r.pair base + (r.vgpr addr)[lane].setWidth 64 + BitVec.ofInt 64 offset)
+          ((t0.mono (by extends)).congr fun lane => ?_) ((t1.mono (by extends)).congr fun lane => ?_)
+          (hz.mono (by extends)) rfl <;>
+    · have wide : pair (r.vgpr addr)[lane] 0 = (r.vgpr addr)[lane].setWidth 64 := by
+        apply BitVec.eq_of_toNat_eq
+        have := (r.vgpr addr)[lane].isLt
+        rw [Simplify.toNat_pair, BitVec.toNat_setWidth, Nat.mod_eq_of_lt (by omega)]
+        simp
+      simp only [Op.eval, List.map, LaneOp.eval, pair_half, WideOp.eval, wide]
+      rw [BitVec.add_assoc, BitVec.add_comm (BitVec.ofInt 64 offset), ← BitVec.add_assoc]
+  | flat => exact .pure fun _ _ => trivial
+
+/-- The effect of an instruction whose place is known. -/
+theorem issue_place {operand : AMDGPU.Address} {place : Place} {op : SymOp} {pending : Pending}
+    {location : Location} {body : Location → Effect}
+    (queue : location.queue = some place.address.queue) (isOp : OpIs env G op pending)
+    (inside : ChecksIn G place.checks)
+    (found : (∀ check ∈ place.checks, check.Holds env G) → r.locate operand = some location)
+    (eq : body location = location.issue pending) :
+    EffectIs env G (.memory place.address.queue op place.checks)
+      (match r.locate operand with | none => .fault | some location => body location) := by
+  refine .memory isOp inside fun holds => ?_
+  rw [found holds]
+  dsimp only
+  rw [eq, Location.issue, queue]
+
+theorem load_effect (count : Nat) (dst : VReg) (operand : AMDGPU.Address) (next : Nat) :
+    EffectSound env r G (.load count dst operand) next := by
+  refine .bind execMask_runs fun _ mask _ h => ?_
+  obtain ⟨low, high⟩ := h
+  refine .bind (locate_runs operand) fun G1 found _ h => ?_
+  cases found with
+  | none => exact .pure fun _ _ => .unsupported
+  | some place =>
+    refine .pure fun G' le => ?_
+    have exec : ExecIs env r G' mask.1 mask.2 := ⟨low.mono (by extends), high.mono (by extends)⟩
+    obtain ⟨bound, inside, location, space, queue, byte, found⟩ := h.mono le
+    refine issue_place queue ⟨?_, exec.uniform, rfl⟩ inside found ?_
+    · simp only [SymOp.ids, List.mem_cons, forall_eq_or_imp]
+      exact ⟨exec.low.bound, exec.high.bound, bound⟩
+    · simp only [SymOp.denote, exec.mask, space, List.map_map]
+      refine congrArg (fun list => location.issue (.vload _ _ _ list))
+        (List.map_congr_left fun k _ => ?_)
+      exact Vector.ext fun n lt => by simpa using byte (4 * k) ⟨n, lt⟩
+
+/-- The words of `narrowStore` and `atomic`. -/
+theorem laneWords_eq {mask : Id × Id} {place : Place} {location : Location} {data : Id}
+    {value : LaneWord} (exec : ExecIs env r G mask.1 mask.2) (hd : Denotes env G data value)
+    (byte : ∀ extra (lane : Fin 64), (location.address extra)[lane] =
+      place.address.byte? env G (place.delta + extra) lane) :
+    laneWords env G mask.1 mask.2 place.address place.delta data = (List.finRange 64).filterMap
+      fun lane => if r.exec[lane] then (location.address 0)[lane].map (·, value lane) else none := by
+  unfold laneWords
+  rw [exec.mask, hd.eq]
+  exact List.filterMap_congr fun lane _ => by rw [byte 0 lane, Nat.add_zero]
+
+theorem store_effect (count : Nat) (src : VReg) (operand : AMDGPU.Address) (next : Nat) :
+    EffectSound env r G (.store count src operand) next := by
+  refine .bind execMask_runs fun _ mask _ h => ?_
+  obtain ⟨low, high⟩ := h
+  refine .bind (locate_runs operand) fun G1 found _ h => ?_
+  cases found with
+  | none => exact .pure fun _ _ => .unsupported
+  | some place =>
+    refine .bind (each_runs (post := fun (k : Nat) G' (entry : Nat × Id) => k < count ∧
+        entry.1 = place.delta + 4 * k ∧
+        Denotes env G' entry.2 fun lane => (r.vgpr (src + k))[lane])
+      (fun _ _ _ _ le h => ⟨h.1, h.2.1, h.2.2.mono le⟩) fun k member G2 _ =>
+        .bind (readV_runs _) fun _ _ _ h => .pure fun _ le =>
+          ⟨List.mem_range.mp member, rfl, h.mono le⟩) fun _ data _ hd => .pure fun G' le => ?_
+    have exec : ExecIs env r G' mask.1 mask.2 := ⟨low.mono (by extends), high.mono (by extends)⟩
+    have hd := hd.imp fun (k : Nat) (entry : Nat × Id) h =>
+      And.intro h.1 (And.intro h.2.1 (h.2.2.mono le))
+    obtain ⟨bound, inside, location, space, queue, byte, found⟩ := h.mono (G' := G') (by extends)
+    refine issue_place queue ⟨?_, exec.uniform, rfl⟩ inside found ?_
+    · simp only [SymOp.ids, List.mem_cons, List.mem_append, forall_eq_or_imp]
+      refine ⟨exec.low.bound, exec.high.bound, ?_⟩
+      rintro id (member | member)
+      · exact bound id member
+      · obtain ⟨entry, listed, rfl⟩ := List.mem_map.mp member
+        exact forall₂_right (Q := fun entry => entry.2 < G'.size) hd (fun _ _ h => h.2.2.bound) entry
+          listed
+    · simp only [SymOp.denote, exec.mask, space]
+      refine congrArg (fun writes => location.issue (.store _ writes))
+        (List.flatMap_congr fun lane _ => ?_)
+      split
+      · refine (filterMap_of_forall₂ (fun k entry h => ?_) hd).symm
+        rw [h.2.1, h.2.2.eq, Regs.block, ite_eq_left h.1, byte]
+      · rfl
+
+theorem narrowLoad_effect (form : NarrowLoad) (dst : VReg) (operand : AMDGPU.Address) (next : Nat) :
+    EffectSound env r G (.narrowLoad form dst operand) next := by
+  refine .bind execMask_runs fun _ mask _ h => ?_
+  obtain ⟨low, high⟩ := h
+  refine .bind (locate_runs operand) fun G1 found _ h => ?_
+  cases found with
+  | none => exact .pure fun _ _ => .unsupported
+  | some place =>
+    refine .bind (post := fun G' id => Denotes env G' id fun lane => (match form.place with
+          | .word => Vector.replicate 64 (0 : Word)
+          | .half .. => r.vgpr dst)[lane]) ?_ fun _ old _ hold => .pure fun G' le => ?_
+    · unfold effect.oldNode
+      cases form.place with
+      | word => exact (lit_runs 0).weaken fun _ _ h => h.congr fun lane => by simp
+      | half => exact readV_runs dst
+    have exec : ExecIs env r G' mask.1 mask.2 := ⟨low.mono (by extends), high.mono (by extends)⟩
+    have hold : Denotes env G' old _ := hold.mono le
+    obtain ⟨bound, inside, location, space, queue, byte, found⟩ := h.mono (G' := G') (by extends)
+    refine issue_place queue ⟨?_, exec.uniform, rfl⟩ inside found ?_
+    · simp only [SymOp.ids, List.mem_cons, forall_eq_or_imp]
+      exact ⟨exec.low.bound, exec.high.bound, hold.bound, bound⟩
+    · simp only [SymOp.denote, exec.mask, space, hold.eq]
+      refine congrArg₂ (fun addresses old => location.issue (.nload _ _ _ _ addresses old)) ?_ ?_
+      · exact Vector.ext fun n lt => by simpa using byte 0 ⟨n, lt⟩
+      · exact Vector.ext fun n lt => by rw [Vector.getElem_ofFn]; rfl
+
+theorem narrowStore_effect (short upper : Bool) (src : VReg) (operand : AMDGPU.Address) (next : Nat) :
+    EffectSound env r G (.narrowStore short upper src operand) next := by
+  refine .bind execMask_runs fun _ mask _ h => ?_
+  obtain ⟨low, high⟩ := h
+  refine .bind (locate_runs operand) fun G1 found _ h => ?_
+  cases found with
+  | none => exact .pure fun _ _ => .unsupported
+  | some place =>
+    refine .bind (readV_runs src) fun _ word _ hw => .bind (post := fun G' id => Denotes env G' id
+      fun lane => (r.vgpr src)[lane] >>> (if upper then 16 else 0)) ?_ fun _ data _ hd =>
+      .pure fun G' le => ?_
+    · cases upper with
+      | false => exact .pure fun _ le => (hw.mono le).congr fun _ => by simp
+      | true =>
+        refine .bind (lit_runs _) fun _ _ _ h16 =>
+          (bin_runs (op := .shr) (hw.mono (by extends)) h16).weaken fun _ _ h => h.congr fun _ => ?_
+        simp [BinOp.eval]
+    have exec : ExecIs env r G' mask.1 mask.2 := ⟨low.mono (by extends), high.mono (by extends)⟩
+    have hd : Denotes env G' data _ := hd.mono le
+    obtain ⟨bound, inside, location, space, queue, byte, found⟩ := h.mono (G' := G') (by extends)
+    refine issue_place queue ⟨?_, exec.uniform, rfl⟩ inside found ?_
+    · simp only [SymOp.ids, List.mem_cons, forall_eq_or_imp]
+      exact ⟨exec.low.bound, exec.high.bound, hd.bound, bound⟩
+    · simp only [SymOp.denote, laneWords_eq exec hd byte, space]
+
+theorem rmwOperand_runs {op : AtomicOp} {kind : Rmw} {operand : Word → Word}
+    (known : op.rmw? = some (kind, operand)) {data : Id} {x : LaneWord} (h : Denotes env G data x) :
+    Runs env r G (rmwOperand op data) fun G' id => Denotes env G' id fun lane => operand (x lane) := by
+  cases op <;> cases known
+  case sub =>
+    exact .bind (lit_runs _) fun _ _ _ hz => (bin_runs hz (by known)).weaken fun _ _ h =>
+      h.congr fun _ => by simp [BinOp.eval]
+  all_goals exact .pure fun _ le => h.mono le
+
+theorem atomic_effect (op : AtomicOp) (result : Option VReg) (operand : AMDGPU.Address)
+    (data compare : VReg) (next : Nat) :
+    EffectSound env r G (.atomic op result operand data compare) next := by
+  refine .bind execMask_runs fun _ mask _ h => ?_
+  obtain ⟨low, high⟩ := h
+  refine .bind (locate_runs operand) fun G1 found _ h => ?_
+  split
+  · rename_i kind combine place known
+    refine .bind (readV_runs data) fun _ word _ hw => .bind (rmwOperand_runs known hw)
+      fun _ value _ hd => .pure fun G' le => ?_
+    have exec : ExecIs env r G' mask.1 mask.2 := ⟨low.mono (by extends), high.mono (by extends)⟩
+    have hd : Denotes env G' value _ := hd.mono le
+    obtain ⟨bound, inside, location, space, queue, byte, found⟩ := h.mono (G' := G') (by extends)
+    refine issue_place queue ⟨?_, exec.uniform, rfl⟩ inside found ?_
+    · simp only [SymOp.ids, List.mem_cons, forall_eq_or_imp]
+      exact ⟨exec.low.bound, exec.high.bound, hd.bound, bound⟩
+    · simp only [SymOp.denote, laneWords_eq exec hd byte, space, Atomic.pending, known,
+        Atomic.address?]
+      refine congrArg (fun writes => location.issue (.rmw _ _ writes))
+        (List.filterMap_congr fun lane _ => ?_)
+      split <;> rfl
+  · exact .pure fun _ _ => .unsupported
+
+
 /-- The symbolic effect of every instruction describes its effect. -/
 theorem effect_sound (instr : Instr) (next : Nat) :
     Runs env r G (effect instr next) fun G' e => EffectIs env G' e (instr.effect r next) := by
@@ -1648,11 +2082,23 @@ theorem effect_sound (instr : Instr) (next : Nat) :
   | dsRead32 dst addr offset => exact dsRead32_effect _ _ _ next
   | dsRead align dst addr offsets => exact dsRead_effect _ _ _ _ next
   | dsWrite align addr words => exact dsWrite_effect _ _ _ next
-  | dsWrite16 addr data upper offset => exact dsWrite16_effect _ _ _ _ next
   | dsReadTr16 target dst addr offset => exact dsReadTr16_effect _ _ _ _ next
   | dsBpermute dst addr src offset => exact dsBpermute_effect _ _ _ _ next
   | scratchLoad count dst slot => exact scratchLoad_effect _ _ _ next
   | scratchStore count src slot => exact scratchStore_effect _ _ _ next
+  | trap id => exact .pure fun _ _ => .unsupported
+  | smovSharedBase target dst => exact smovSharedBase_effect _ _ next
+  | snot64 dst src => exact snot64_effect _ _ next
+  | sff1 dst src => exact sff1_effect _ _ next
+  | mbcnt upper dst a b => exact mbcnt_effect _ _ _ _ next
+  | addCarry subtract dst carryOut a b carryIn => exact addCarry_effect _ _ _ _ _ _ next
+  | shift64 op dst amount value => exact shift64_effect _ _ _ _ next
+  | madI64 dst carry a b c => exact madI64_effect _ _ _ _ _ next
+  | load count dst address => exact load_effect _ _ _ next
+  | store count src address => exact store_effect _ _ _ next
+  | narrowLoad form dst address => exact narrowLoad_effect _ _ _ next
+  | narrowStore short upper src address => exact narrowStore_effect _ _ _ _ next
+  | atomic op result address data compare => exact atomic_effect _ _ _ _ _ next
 
 end Effects
 

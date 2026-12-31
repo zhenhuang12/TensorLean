@@ -359,6 +359,8 @@ def toInt64? : (depth : Nat) → Reader → Term → Term → Option Int
         (toInt64? depth .unsigned b.1 b.2).bind fun n => reader.check 64 (x * 2 ^ (n.toNat % 64))
     | some (.shr, a, b) => (toInt64? depth .unsigned a.1 a.2).bind fun x =>
         (toInt64? depth .unsigned b.1 b.2).bind fun n => reader.check 64 (x / 2 ^ (n.toNat % 64))
+    | some (.sar, a, b) => (toInt64? depth .signed a.1 a.2).bind fun x =>
+        (toInt64? depth .unsigned b.1 b.2).bind fun n => reader.check 64 (x / 2 ^ (n.toNat % 64))
     | none =>
       if high = .app0 (.const 0) then low.toInt? env value lane .unsigned
       else some (reader.read (pairBits env value lane low high))
@@ -373,6 +375,8 @@ def toInt64 : (depth : Nat) → Reader → Term → Term → Int
       toInt64 depth reader a.1 a.2 * 2 ^ ((toInt64 depth .unsigned b.1 b.2).toNat % 64)
     | some (.shr, a, b) =>
       toInt64 depth .unsigned a.1 a.2 / 2 ^ ((toInt64 depth .unsigned b.1 b.2).toNat % 64)
+    | some (.sar, a, b) =>
+      toInt64 depth .signed a.1 a.2 / 2 ^ ((toInt64 depth .unsigned b.1 b.2).toNat % 64)
     | none =>
       if high = .app0 (.const 0) then low.toInt env value lane .unsigned
       else reader.read (pairBits env value lane low high)
@@ -390,6 +394,9 @@ def noWrap64 : (depth : Nat) → Reader → Term → Term → Prop
           2 ^ ((toInt64 env value lane depth .unsigned b.1 b.2).toNat % 64))
     | some (.shr, a, b) => noWrap64 depth .unsigned a.1 a.2 ∧ noWrap64 depth .unsigned b.1 b.2 ∧
         reader.Fits 64 (toInt64 env value lane depth .unsigned a.1 a.2 /
+          2 ^ ((toInt64 env value lane depth .unsigned b.1 b.2).toNat % 64))
+    | some (.sar, a, b) => noWrap64 depth .signed a.1 a.2 ∧ noWrap64 depth .unsigned b.1 b.2 ∧
+        reader.Fits 64 (toInt64 env value lane depth .signed a.1 a.2 /
           2 ^ ((toInt64 env value lane depth .unsigned b.1 b.2).toNat % 64))
     | none => high = .app0 (.const 0) → low.noWrap env value lane .unsigned
 
@@ -453,6 +460,13 @@ theorem toInt64?_eval : ∀ {depth : Nat} {reader : Reader} {low high : Term} {r
       rw [wide?_bits found]
       simp only [WideOp.eval]
       rw [read_unsigned (ih hy), ofInt_shr, ← ih hx]; rfl
+    · rename_i a b found
+      obtain ⟨x, hx, h⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨y, hy, h⟩ := Option.bind_eq_some_iff.mp h
+      refine read_of_check (by decide) ?_ h
+      rw [wide?_bits found]
+      simp only [WideOp.eval]
+      rw [read_unsigned (ih hy), ofInt_sar, ← ih hx]; rfl
     · split at h
       · rename_i zero
         subst zero
@@ -472,6 +486,7 @@ theorem toInt64?_of_noWrap64 : ∀ {depth : Nat} {reader : Reader} {low high : T
     unfold noWrap64 at h
     unfold toInt64? toInt64
     split at h <;> rename_i found
+    · simp [ih h.1, ih h.2.1, Reader.check, h.2.2]
     · simp [ih h.1, ih h.2.1, Reader.check, h.2.2]
     · simp [ih h.1, ih h.2.1, Reader.check, h.2.2]
     · simp [ih h.1, ih h.2.1, Reader.check, h.2.2]

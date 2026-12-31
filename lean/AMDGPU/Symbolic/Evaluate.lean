@@ -25,7 +25,15 @@ deriving instance ToExpr for SOp64
 deriving instance ToExpr for SCmp
 deriving instance ToExpr for FOp2
 deriving instance ToExpr for FOp3
+deriving instance ToExpr for Lowering.Ops.Compare
 deriving instance ToExpr for VCmp
+deriving instance ToExpr for VSrc64
+deriving instance ToExpr for VShift64
+deriving instance ToExpr for AMDGPU.Address
+deriving instance ToExpr for AMDGPU.Place
+deriving instance ToExpr for NarrowLoad
+deriving instance ToExpr for AtomicOp
+deriving instance ToExpr for Rmw
 deriving instance ToExpr for ApproxOp
 deriving instance ToExpr for VOp1
 deriving instance ToExpr for VOp2

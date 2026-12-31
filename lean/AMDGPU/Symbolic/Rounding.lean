@@ -13,10 +13,11 @@ namespace AMDGPU.Symbolic
 def LaneOp.rounds : LaneOp → Bool
   | .fadd | .fmul | .ffma => true
   | .bin _ | .reverse | .eq | .slt | .nonzero | .select | .wide .. | .carry _ => false
+  | .madSigned _ | .addCarry .. | .firstOne | .narrow _ => false
   | .neg | .mad _ | .vcmp _ | .scmp _ | .divScaled _ => false
   | .vop2 .cvtPkBf16 => true
   | .vop1 _ | .vop2 _ | .vop3 _ | .sop2 _ => false
-  | .fop2 .max | .fop3 .max3 => false
+  | .fop2 .max | .fop2 .min | .fop3 .max3 => false
   | .fop2 _ | .fop3 _ | .approx .. | .divScale _ | .divFmas _ | .divFixup _ | .math .. => true
 
 def Op.rounds : Op → Bool

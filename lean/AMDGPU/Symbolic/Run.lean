@@ -39,19 +39,26 @@ def SymOp.dest : SymOp → Dest
   | .vload dst _ _ _ deltas => ⟨true, dst, deltas.length⟩
   | .tload _ dst _ _ => ⟨true, dst, 2⟩
   | .deliver dst _ _ values => ⟨true, dst, values.length⟩
-  | .store .. | .storeHalf .. => ⟨true, 0, 0⟩
+  | .nload _ dst .. => ⟨true, dst, 1⟩
+  | .store .. | .nstore .. | .rmw .. => ⟨true, 0, 0⟩
 
 /-- Whether the operation accesses no LDS. -/
 def SymOp.isGlobal : SymOp → Bool
   | .sload .. | .deliver .. => true
-  | .vload _ _ _ address _ | .store _ _ address _ => match address with
+  | .vload _ _ _ address _ | .store _ _ address _ | .nload _ _ _ _ address _ _
+  | .nstore _ _ _ address _ _ | .rmw _ _ _ address _ _ => match address with
     | .lds _ => false
     | _ => true
-  | .storeHalf .. | .tload .. => false
+  | .tload .. => false
 
 def SymOp.isLoad : SymOp → Bool
-  | .store .. | .storeHalf .. => false
+  | .store .. | .nstore .. | .rmw .. => false
   | _ => true
+
+/-- Whether the operation is an atomic update, which has its own rule in the plan. -/
+def SymOp.isUpdate : SymOp → Bool
+  | .rmw .. => true
+  | _ => false
 
 def Dest.registers (dest : Dest) : List Nat := (List.range dest.count).map (dest.first + ·)
 
@@ -80,6 +87,8 @@ structure SymPoint where
 inductive Event where
   /-- The operation has to be a valid access of the plan. -/
   | access (interval : Nat) (op : SymOp)
+  /-- The atomic update has to change only accumulated words of the plan. -/
+  | update (interval : Nat) (op : SymOp)
   /-- The load may also read bytes that its wave wrote with one of these stores. -/
   | readback (interval : Nat) (op : SymOp) (stores : List (Nat × SymOp))
   /-- The instruction needs this to have an effect. -/
@@ -100,7 +109,6 @@ def Check.decided (G : Graph) : Check → Bool
   | .full low high => Simplify.allLanes G low high
   | .aligned _ _ offset delta align => (delta % align).beq 0 &&
       (2 ^ Simplify.lowZeros G Simplify.analysisDepth offset % align).beq 0
-  | .paired .. => false
 
 /-- The checks that evaluation leaves open. -/
 def openChecks (G : Graph) : List Check → List Event
@@ -161,11 +169,13 @@ def SymPoint.settled (p : SymPoint) : Bool :=
 def SymPoint.issue (p : SymPoint) (track readback : Bool) (regs : SymRegs) (queue : Queue)
     (op : SymOp) (next : Nat) : Except Failure (SymPoint × Event) :=
   bif readback && !(p.settled && op.isLoad) then .error (.unsettled p.pc)
+  else bif op.isUpdate && !op.isGlobal then .error (.unsupported p.pc)
   else
     let p' := { p with
       regs := (op.complete ⟨p.interval, readback⟩ regs).1, pc := next
       stores := bif track && !op.isLoad then (p.interval, op) :: p.stores else p.stores }
-    let event := bif readback then .readback p.interval op p.stores else .access p.interval op
+    let event := bif readback then .readback p.interval op p.stores
+      else bif op.isUpdate then .update p.interval op else .access p.interval op
     match queue with
     | .vm => bif op.isGlobal then .ok ({ p' with vm := p.vm ++ [op.dest] }, event)
       else .error (.unsupported p.pc)

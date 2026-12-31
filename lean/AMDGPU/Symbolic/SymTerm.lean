@@ -22,7 +22,7 @@ inductive BinOp | add | mul | and | or | shl | shr | xor | sub | sar
   deriving DecidableEq, Repr
 
 /-- Operations on 64-bit pairs. Shifts use six bits. -/
-inductive WideOp | add | shl | shr
+inductive WideOp | add | shl | shr | sar
   deriving DecidableEq, Repr
 
 /-- The parts of `a * b + c`, computed with 65 bits. -/
@@ -64,6 +64,15 @@ inductive LaneOp where
   | neg
   /-- The last operand is the 64-bit addend, given by its halves. -/
   | mad (part : MadPart)
+  /-- `mad` for signed factors. -/
+  | madSigned (part : MadPart)
+  /-- The sum or difference with a carry in, which is not 0 where it is set. With `out` it is 1 where
+  the operation carries out. -/
+  | addCarry (subtract out : Bool)
+  /-- The lowest one bit of a 64-bit value, or -1. -/
+  | firstOne
+  /-- The register after an 8- or 16-bit load, from the loaded word and the register before. -/
+  | narrow (form : NarrowLoad)
   | vop1 (op : VOp1)
   | vop2 (op : VOp2)
   | vop3 (op : VOp3)
@@ -101,6 +110,10 @@ inductive Op where
   | lanes (op : LaneOp)
   /-- The lane's bit of a 64-bit mask, given by its halves. -/
   | laneBit
+  /-- `V_MBCNT`: the one bits of the first operand that belong to lower lanes, plus the second. -/
+  | lowerLanes (upper : Bool)
+  /-- The upper half of the first flat address of LDS. -/
+  | sharedBase (target : AMDGPU.Target)
   /-- One half of the mask of the lanes where the operand is not 0. -/
   | mask (high : Bool)
   /-- The operand in the lane that `select` names, or 0 where the mask disables that lane. -/
@@ -163,6 +176,7 @@ def WideOp.eval : WideOp → BitVec 64 → BitVec 64 → BitVec 64
   | .add, a, b => a + b
   | .shl, a, b => a <<< (b.toNat % 64)
   | .shr, a, b => a >>> (b.toNat % 64)
+  | .sar, a, b => a.sshiftRight (b.toNat % 64)
 
 /-- The 64-bit value of two halves. -/
 def pair (low high : Word) : BitVec 64 := high ++ low
@@ -176,6 +190,17 @@ def MadPart.eval (part : MadPart) (a b c0 c1 : Word) : Word :=
   | .low => sum.extractLsb' 0 32
   | .high => sum.extractLsb' 32 32
   | .carry => flag sum.msb
+
+/-- `MadPart.eval` for signed factors. -/
+def MadPart.evalSigned (part : MadPart) (a b c0 c1 : Word) : Word :=
+  match part with
+  | .low => half false (Lowering.Ops.madI64I32 a b (pair c0 c1))
+  | .high => half true (Lowering.Ops.madI64I32 a b (pair c0 c1))
+  | .carry => flag (Lowering.Ops.madI64Carry a b (pair c0 c1))
+
+def addCarryValue (subtract out : Bool) (a b : Word) (carry : Bool) : Word :=
+  let result := (if subtract then Lowering.Ops.subbU32 else Lowering.Ops.addcU32) a b carry
+  if out then flag result.2 else result.1
 
 /-- The binary32 values next to `log₂ e` and `ln 2`. -/
 def log2eCode : Word := 0x3fb8aa3b
@@ -220,6 +245,10 @@ def LaneOp.eval : LaneOp → List Word → Word
   | .ffma, [a, b, c] => F32.fma a b c
   | .neg, [a] => F32.negate a
   | .mad part, [a, b, c0, c1] => part.eval a b c0 c1
+  | .madSigned part, [a, b, c0, c1] => part.evalSigned a b c0 c1
+  | .addCarry subtract out, [a, b, c] => addCarryValue subtract out a b (c != 0)
+  | .firstOne, [low, high] => Lowering.Ops.sFf1I32B64 (pair low high)
+  | .narrow form, [bits, old] => form.value bits old
   | .vop1 op, [a] => op.eval a
   | .vop2 op, [a, b] => op.eval a b
   | .vop3 op, [a, b, c] => op.eval a b c
@@ -269,6 +298,9 @@ def Op.eval (env : Env) : Op → List LaneWord → LaneWord
   | .laneParam index, [] => env.laneParam index
   | .lanes op, args => fun lane => op.eval (args.map (· lane))
   | .laneBit, [low, high] => fun lane => flag (maskOf (low lane) (high lane))[lane]
+  | .lowerLanes upper, [a, b] => fun lane =>
+    Lowering.Ops.mbcntU32B32 upper lane.val (a lane) (b lane)
+  | .sharedBase target, [] => fun _ => (device target).sharedBase
   | .mask high, [a] => fun _ => half high (BitVec.ofFnLE fun lane : Fin 64 => a lane != 0)
   | .dpp select, [low, high, a] => fun lane =>
     if (maskOf (low lane) (high lane))[select.source lane] then a (select.source lane) else 0

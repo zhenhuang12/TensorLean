@@ -22,7 +22,7 @@ def constants (G : Graph) : List Id → Option (List Nat)
 /-- Operations that are evaluated on constants. Floating point stays symbolic. -/
 def foldable : LaneOp → Bool
   | .bin _ | .reverse | .eq | .slt | .nonzero | .select | .wide .. | .mad _ | .carry _ | .scmp _
-  | .sop2 _ | .vop1 _ | .vop3 _ => true
+  | .sop2 _ | .vop1 _ | .vop3 _ | .madSigned _ | .addCarry .. | .firstOne => true
   | .vop2 op => op != .cvtPkBf16
   | _ => false
 

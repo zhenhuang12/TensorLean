@@ -283,7 +283,27 @@ theorem SymOp.complete_sound {S : SymRegs} {r : Regs} (h : S.Describes env r) {o
     have written := applyAll_sound outcome.describes outcome.post
     exact ⟨written.1, outcome.le.trans written.2⟩
   | store => exact ⟨h, .refl _⟩
-  | storeHalf => exact ⟨h, .refl _⟩
+  | nstore => exact ⟨h, .refl _⟩
+  | rmw => exact ⟨h, .refl _⟩
+  | nload form dst low high address delta old =>
+    simp only [SymOp.ids, List.mem_cons, forall_eq_or_imp] at bound
+    have hold : Denotes env S.graph old (S.graph.value env old) := ⟨bound.2.2.1, rfl⟩
+    have loaded : Runs env r S.graph (do
+        let mask ← node .laneBit [low, high]
+        let bits ← address.load view delta
+        let value ← node (.lanes (.narrow form)) [bits, old]
+        pure [Write.v dst mask value]) fun G' writes =>
+          List.Forall₂ (WriteIs env G') writes (((SymOp.nload form dst low high address delta
+            old).denote env S.graph).regWrites (env.memory view)) :=
+      .bind (laneBit_runs (by simp [bound.1, bound.2.1]) uniform) fun G1 _ le enabled =>
+        .bind (Address.load_runs (fun id member => lt_of_lt_of_le (bound.2.2.2 id member) le.size) view
+          delta) fun _ _ _ bits => .bind (node2_runs bits (by known)) fun _ _ _ value =>
+        .pure fun G' _ => .cons (.v (by known) ((value.mono (by extends)).congr fun lane => by
+          simp only [Op.eval, List.map, LaneOp.eval, Fin.getElem_fin, Vector.getElem_ofFn,
+            Address.byte?_congr fun id member => le.value env id (bound.2.2.2 id member)])) .nil
+    have outcome := loaded S h (.refl _)
+    have written := applyAll_sound outcome.describes outcome.post
+    exact ⟨written.1, outcome.le.trans written.2⟩
 
 end Loads
 
@@ -306,19 +326,21 @@ theorem OpIs.space {env : Env} {G : Graph} {op : SymOp} {pending : Pending}
   cases op with
   | vload _ _ _ address => cases address <;> first | rfl | cases global
   | store _ _ address => cases address <;> first | rfl | cases global
-  | storeHalf => cases global
+  | nload _ _ _ _ address => cases address <;> first | rfl | cases global
+  | nstore _ _ _ address => cases address <;> first | rfl | cases global
+  | rmw _ _ _ address => cases address <;> first | rfl | cases global
   | tload => cases global
   | _ => rfl
 
 theorem OpIs.load {env : Env} {G : Graph} {op : SymOp} {pending : Pending}
     (h : OpIs env G op pending) (load : op.isLoad = true) (space : Space) :
-    pending.stores space = [] := by
+    pending.written space = [] ∧ pending.isAtomic = false := by
   obtain ⟨_, _, rfl⟩ := h
-  cases op <;> first | rfl | cases load
+  cases op <;> first | exact ⟨rfl, rfl⟩ | cases load
 
 /-- An operation that stores writes no register. -/
 theorem Pending.registers_of_writes {op : Pending} {space : Space} {byte : Nat}
-    (h : op.WritesAt space byte) : op.vregs = [] ∧ op.sregs = [] := by
+    (h : op.StoresAt space byte) : op.vregs = [] ∧ op.sregs = [] := by
   obtain ⟨entry, member, _⟩ := h
   cases op <;> first | exact ⟨rfl, rfl⟩ | cases member
 
@@ -541,20 +563,22 @@ def ReadableFrom (P : Plan Group waves) (g : Group) (i : Fin waves) (env : Env) 
   (P.Free g (env.start + interval) space byte ∧ P.target g (env.start + interval) space byte =
     P.view g (env.start + interval) space byte) ∨
   (op.cache = .vector ∧ P.Owned g i (env.start + interval) space byte ∧ ∃ entry ∈ stores,
-    (space = .lds → entry.1 = interval) ∧ (entry.2.denote env G).WritesAt space byte)
+    (space = .lds → entry.1 = interval) ∧ (entry.2.denote env G).StoresAt space byte)
 
 /-- What an event requires. -/
 def Event.Holds (P : Plan Group waves) (access : Access) (g : Group) (i : Fin waves) (env : Env)
     (G : Graph) : Event → Prop
   | .access interval op => P.OpValid access g i (env.start + interval) (op.denote env G)
+  | .update _ op => (op.denote env G).Allowed access ∧ ∃ kind writes,
+      op.denote env G = .rmw .global kind writes ∧ ∀ entry ∈ writes, P.globalSum entry.1 = some kind
   | .readback interval op stores => (op.denote env G).Allowed access ∧
-      ∀ entry ∈ (op.denote env G).reads, ∀ k < 4,
+      ∀ entry ∈ (op.denote env G).reads, ∀ k < (op.denote env G).size,
         ReadableFrom P g i env G interval (op.denote env G) stores entry.1 (entry.2 + k)
   | .check required => required.Holds env G
   | .decided condition taken => (G.value env condition 0 != 0) = taken
 
 def Event.ids : Event → List Id
-  | .access _ op => op.ids
+  | .access _ op | .update _ op => op.ids
   | .readback _ op stores => op.ids ++ stores.flatMap (·.2.ids)
   | .check required => required.ids
   | .decided condition _ => [condition]
@@ -576,6 +600,8 @@ theorem Event.holds_congr {P : Plan Group waves} {access : Access} {g : Group} {
   cases event with
   | access interval op =>
     simp only [Event.Holds, SymOp.denote_congr fun id member => le.value env id (bound id member)]
+  | update interval op =>
+    simp only [Event.Holds, SymOp.denote_congr fun id member => le.value env id (bound id member)]
   | readback interval op stores =>
     have same : op.denote env G' = op.denote env G := SymOp.denote_congr fun id member =>
       le.value env id (bound id (List.mem_append_left _ member))
@@ -584,9 +610,9 @@ theorem Event.holds_congr {P : Plan Group waves} {access : Access} {g : Group} {
         (bound id (List.mem_append_right _ (List.mem_flatMap.mpr ⟨entry, listed, member⟩)))
     have written : ∀ interval space byte,
         (∃ entry ∈ stores, (space = .lds → entry.1 = interval) ∧
-          (entry.2.denote env G').WritesAt space byte) ↔
+          (entry.2.denote env G').StoresAt space byte) ↔
         ∃ entry ∈ stores, (space = .lds → entry.1 = interval) ∧
-          (entry.2.denote env G).WritesAt space byte := fun interval space byte =>
+          (entry.2.denote env G).StoresAt space byte := fun interval space byte =>
       exists_congr fun entry => and_congr_right fun listed => by rw [stored entry listed]
     simp only [Event.Holds, ReadableFrom, same, written]
   | check required => exact Check.holds_congr le bound
@@ -596,7 +622,7 @@ theorem Event.holds_congr {P : Plan Group waves} {access : Access} {g : Group} {
 /-- The memory operations of a list of events, each with its barrier interval. -/
 def operations (env : Env) (G : Graph) (events : List Event) : List (Nat × Pending) :=
   events.filterMap fun
-    | .access interval op | .readback interval op _ => some (env.start + interval, op.denote env G)
+    | .access interval op | .update interval op | .readback interval op _ => some (env.start + interval, op.denote env G)
     | _ => none
 
 theorem operations_congr {env : Env} {G G' : Graph} (le : G.Le G') {events : List Event}
@@ -604,6 +630,8 @@ theorem operations_congr {env : Env} {G G' : Graph} (le : G.Le G') {events : Lis
   refine List.filterMap_congr fun event member => ?_
   cases event with
   | access interval op =>
+    simp only [SymOp.denote_congr fun id used => le.value env id (bound _ member id used)]
+  | update interval op =>
     simp only [SymOp.denote_congr fun id used => le.value env id (bound _ member id used)]
   | readback interval op stores =>
     simp only [SymOp.denote_congr fun id used => le.value env id
@@ -658,7 +686,6 @@ theorem Check.decided_sound {env : Env} {G : Graph} (wf : G.Wf) {check : Check}
     have zeros := (Simplify.lowZeros_sound consistent lane Simplify.analysisDepth offset).2
     exact Nat.mod_eq_zero_of_dvd (Nat.dvd_add ((Nat.dvd_of_mod_eq_zero ok.2).trans zeros)
       (Nat.dvd_of_mod_eq_zero ok.1))
-  | paired => cases ok
 
 theorem openChecks_bounded {G : Graph} : ∀ {checks : List Check}, ChecksIn G checks →
     Bounded G (openChecks G checks)
@@ -782,6 +809,17 @@ def issued (view : Space → Memory) (x : Point) (queue : Queue) (op : Pending) 
   | .vm => { y with vm := x.vm ++ [op] }
   | .lgkm => { y with lgkm := x.lgkm ++ [op] }
 
+/-- Why the plan has a rule for issuing an operation. -/
+inductive MayIssue (P : Plan Group waves) (access : Access) (g : Group) (i : Fin waves) (x : Point) :
+    (readback : Bool) → Pending → Prop where
+  | access {op} (valid : P.OpValid access g i x.interval op) : MayIssue P access g i x false op
+  | readback {op} (allowed : op.Allowed access) (load : ∀ space, op.written space = [])
+      (reads : ∀ entry ∈ op.reads, ∀ k < op.size, P.Readable g i x op entry.1 (entry.2 + k))
+      (plain : op.isAtomic = false) : MayIssue P access g i x true op
+  | update {readback kind writes} (allowed : (Pending.rmw .global kind writes).Allowed access)
+      (sums : ∀ entry ∈ writes, P.globalSum entry.1 = some kind) :
+      MayIssue P access g i x readback (.rmw .global kind writes)
+
 theorem issue_sound {env : Env} (memory : env.Matches P g) {p p' : SymPoint} {x : Point}
     (h : p.Describes env x) {track readback : Bool} {S : SymRegs} (describes : S.Describes env x.regs)
     (le : p.regs.graph.Le S.graph) {queue : Queue} {op : SymOp} {pending : Pending}
@@ -791,15 +829,14 @@ theorem issue_sound {env : Env} (memory : env.Matches P g) {p p' : SymPoint} {x 
       operations env S.graph [event] = [(x.interval, pending)] ∧
       p'.Describes env (issued (if readback then P.target g x.interval else P.view g x.interval) x
         queue pending next) ∧
-      (event.Holds P access g i env S.graph → if readback then pending.Allowed access ∧
-          (∀ space, pending.stores space = []) ∧
-          ∀ entry ∈ pending.reads, ∀ k < 4, P.Readable g i x pending entry.1 (entry.2 + k)
-        else P.OpValid access g i x.interval pending) := by
+      (event.Holds P access g i env S.graph → MayIssue P access g i x readback pending) := by
   unfold SymPoint.issue at ok
   simp only [Bool.cond_eq_ite] at ok
   split at ok
   · cases ok
   rename_i fits
+  split at ok
+  · cases ok
   have done := SymOp.complete_sound describes is ⟨p.interval, readback⟩
   have view : env.memory ⟨p.interval, readback⟩ =
       if readback then P.target g x.interval else P.view g x.interval := by
@@ -828,7 +865,8 @@ theorem issue_sound {env : Env} (memory : env.Matches P g) {p p' : SymPoint} {x 
   have described : p'.Describes env (issued (if readback then P.target g x.interval
       else P.view g x.interval) x queue pending next) ∧
       p'.regs = (op.complete ⟨p.interval, readback⟩ S).1 ∧
-      event = if readback then .readback p.interval op p.stores else .access p.interval op := by
+      event = if readback then .readback p.interval op p.stores
+        else if op.isUpdate then .update p.interval op else .access p.interval op := by
     cases queue
     · dsimp only at ok
       split at ok
@@ -850,22 +888,32 @@ theorem issue_sound {env : Env} (memory : env.Matches P g) {p p' : SymPoint} {x 
   · intro event member id used
     obtain rfl := List.mem_singleton.mp member
     cases readback
-    · exact is.bound id used
+    · cases kind : op.isUpdate <;> rw [kind] at used <;> exact is.bound id used
     · rcases List.mem_append.mp used with used | used
       · exact is.bound id used
       · obtain ⟨entry, listed, used⟩ := List.mem_flatMap.mp used
         exact (h.stores_mono le entry listed).1 id used
-  · cases readback <;> simp [operations, h.interval, is.eq]
+  · cases readback
+    · cases kind : op.isUpdate <;> simp [operations, h.interval, is.eq]
+    · simp [operations, h.interval, is.eq]
   · cases readback
     · intro holds
-      simpa only [Bool.false_eq_true, ite_false, Event.Holds, is.eq, ← h.interval] using holds
+      cases kind : op.isUpdate
+      · rw [kind] at holds
+        exact .access (by
+          simpa only [Bool.false_eq_true, ite_false, Event.Holds, is.eq, ← h.interval] using holds)
+      · rw [kind] at holds
+        simp only [Bool.false_eq_true, ite_false, ite_true, Event.Holds, is.eq] at holds
+        obtain ⟨allowed, kind, writes, rfl, sums⟩ := holds
+        exact .update allowed sums
     · intro holds
       simp only [Bool.true_and, Bool.not_eq_true', Bool.not_eq_false, Bool.and_eq_true] at fits
       obtain ⟨settled, load⟩ := fits
       simp only [SymPoint.settled, Bool.and_eq_true, Bool.not_eq_true'] at settled
       obtain ⟨⟨⟨olderVm, olderLgkm⟩, vm⟩, lgkm⟩ := settled
       simp only [ite_true, Event.Holds, is.eq] at holds
-      refine ⟨holds.1, is.load load, fun entry member k lt => ?_⟩
+      refine .readback holds.1 (fun space => (is.load load space).1) (fun entry member k lt => ?_)
+        (is.load load .global).2
       rcases holds.2 entry member k lt with free | ⟨vector, owned, store, listed, same, writes⟩
       · exact .inl (by rw [h.interval]; exact free)
       · refine .inr ⟨vector, by rw [h.interval]; exact owned, store.2.denote env S.graph, ?_, ?_,
@@ -959,15 +1007,16 @@ theorem step_sound {env : Env} {code : Code} (of : code.Of program) (memory : en
     have valid := done.2.2.2.2 (holds event (by simp))
     refine ⟨_, ?_, ?_, done.2.2.2.1⟩
     · rw [← next]
-      cases readback
-      · have valid : P.OpValid access g i x.interval pending := valid
+      cases valid with
+      | access valid =>
         cases queue
         · exact .vm active fetch clear effect_eq valid
         · exact .lgkm active fetch clear effect_eq valid
-      · have valid : pending.Allowed access ∧ (∀ space, pending.stores space = []) ∧
-            ∀ entry ∈ pending.reads, ∀ k < 4, P.Readable g i x pending entry.1 (entry.2 + k) := valid
-        have all := Plan.Next.readback (P := P) active fetch clear effect_eq valid.1 valid.2.1
-          valid.2.2
+      | readback allowed load reads plain =>
+        have all := Plan.Next.readback (P := P) active fetch clear effect_eq allowed load reads plain
+        cases queue <;> exact all
+      | update allowed sums =>
+        have all := Plan.Next.update (P := P) (g := g) (i := i) active fetch clear effect_eq allowed sums
         cases queue <;> exact all
     · rw [operations_congr done.1 bound, operations_append, openChecks_operations, done.2.2.1]
       cases queue <;> exact .one rfl rfl rfl
