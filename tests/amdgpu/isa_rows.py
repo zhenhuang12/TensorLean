@@ -521,9 +521,9 @@ def check_memory(name, block, lanes, dump, source):
 def print_rows(target):
     subprocess.run(
         ["lake", "build", *(f"AMDGPU.Lowering.Instr.{name}Spec" for name in
-                            ("ArriveRow", "AsyncCopy", "Bulk", "ByteFloat", "ConvertFloat", "ConvertOnce", "CopyGroups", "DivideDouble", "DivideFloat", "DoubleOrder",
-                             "Encodable", "GuardLoop", "HalfOrder", "LaunchRows", "MagnitudeRows", "MatrixRows", "Max3Rows", "OcpBytes", "PairRows", "Poll",
-                             "QuadBits", "QuadHigh", "Sites", "WarpProductHalf", "WideReduce"))],
+                            ("ArriveRow", "AsyncCopy", "Bulk", "ByteFloat", "ConvertFloat", "ConvertOnce", "ConvertSat", "CopyGroups", "DivideDouble", "DivideFloat", "DoubleOrder",
+                             "Encodable", "GuardLoop", "HalfOrder", "LaunchRows", "MagnitudeRows", "MathRows", "MatrixRows", "Max3Rows", "OcpBytes", "PairRows", "Poll",
+                             "QuadBits", "QuadHigh", "Sites", "SwapLoop", "WarpProductHalf", "WideReduce"))],
         cwd=ROOT / "lean", stdout=subprocess.DEVNULL, check=True,
     )  # fmt: skip
     output = subprocess.run(

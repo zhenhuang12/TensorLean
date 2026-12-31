@@ -43,6 +43,11 @@ import AMDGPU.Lowering.Instr.LaneSteps
 import AMDGPU.Lowering.Instr.LaunchRows
 import AMDGPU.Lowering.Instr.Layout
 import AMDGPU.Lowering.Instr.MagnitudeRows
+import AMDGPU.Lowering.Instr.MathNear
+import AMDGPU.Lowering.Instr.MathRows
+import AMDGPU.Lowering.Instr.MathRowsSpec
+import AMDGPU.Lowering.Instr.MatrixOrder
+import AMDGPU.Lowering.Instr.MatrixOrderSpec
 import AMDGPU.Lowering.Instr.MatrixRows
 import AMDGPU.Lowering.Instr.Max3Rows
 import AMDGPU.Lowering.Instr.Memory

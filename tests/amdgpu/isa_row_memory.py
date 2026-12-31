@@ -269,6 +269,69 @@ def check_mbarrier(name, lanes, results, before, after):
     return wrong
 
 
+def swapped(name, words, old):
+    """The word after the operation of a lane on the word `old`."""
+    operation, type_ = name.split("_")[2:]
+    if type_ == "f32":
+        total = order(decode("f32", old))[1] + order(decode("f32", words[4]))[1]
+        return small("f32", float(rounded_number("f32", total)))
+    bits = 16 if type_ in ("f16", "bf16") else int(type_[1:])
+    mask, shift = 2**bits - 1, words[3]
+    a, b, c = old >> shift & mask, words[4] & mask, words[5] & mask
+    if operation == "fadd":
+        total = value_of(type_, a) + value_of(type_, b)
+        new = small(type_, float(rounded_number(type_, total)))
+    elif operation in ("exch", "cas"):
+        new = b if operation == "exch" else c if a == b else a
+    else:
+        choice = {"min": "smin", "max": "smax"} if type_[0] == "s" else {"min": "umin", "max": "umax"}  # fmt: skip
+        new = reduced(choice.get(operation, operation), bits, a, b)
+    return old & ~(mask << shift) | new << shift
+
+
+def rounded_number(kind, exact):
+    value = rounded(kind, ("number", exact < 0, abs(exact)))
+    return -value[2] if value[1] else value[2]
+
+
+def in_turns(name, start, final, waiting):
+    """Whether lanes with the words `(operands, seen)` can change the word one after the other from `start` to `final`."""
+    reached = {(start, frozenset(range(len(waiting))))}
+    for _ in waiting:
+        following = set()
+        for current, left in reached:
+            for index in left:
+                words, seen = waiting[index]
+                if seen == current:
+                    following.add((swapped(name, words, current), left - {index}))
+        reached = following
+    return any(current == final for current, _ in reached)
+
+
+def check_swap(name, lanes, results, before, after):
+    start = 0 if "global" in name else SIZE
+    field = 0 if start == 0 else 2
+    wrong = [
+        (lane, own)
+        for lane, own in enumerate(results)
+        if own[1:] != [OLD] * 7 + [1] or (not lanes[lane][16] and own[0] != OLD)
+    ]
+    expected = bytearray(before)
+    for place in {words[field] for words in lanes if words[16]}:
+        waiting = [
+            (words, own[0])
+            for words, own in zip(lanes, results, strict=True)
+            if words[16] and words[field] == place
+        ]
+        old, new = (read(memory, start + place, 4) for memory in (before, after))
+        write(expected, start + place, 4, new)
+        if not in_turns(name, old, new, waiting):
+            wrong.append(("order", place, old, new))
+    if expected != after:
+        wrong.append(("memory", "outside"))
+    return wrong
+
+
 def check(name, block, lanes, results, before, after):
     """`before` and `after` are the global bytes and the LDS bytes of a workgroup."""
     outside, shared = bytearray(before[:SIZE]), bytearray(before[SIZE:])
@@ -277,6 +340,9 @@ def check(name, block, lanes, results, before, after):
     elif name.startswith("mbarrier"):
         wrong = check_mbarrier(name, lanes, results, before[SIZE:], after[SIZE:])
         shared = bytearray(after[SIZE:])
+    elif name.startswith("swap"):
+        wrong = check_swap(name, lanes, results, before, after)
+        outside, shared = bytearray(after[:SIZE]), bytearray(after[SIZE:])
     else:
         wrong = []
         expected = [[OLD] * 8 for _ in range(LANES)]
@@ -374,6 +440,15 @@ def random_block(name, block, generator):
             words[0] = size * (generator.randrange(8) if crowded else 4 * slot)
             words[2] = size * generator.randrange(SIZE // size - 3)
             words[3] = generator.randrange(4)
+        elif kind == "swap":
+            type_ = name.rpartition("_")[2]
+            bits = 32 if type_ == "f32" else 16 if type_.endswith("16") else 8
+            words[0] = words[2] = 4 * (generator.randrange(12) if crowded else slot)
+            words[3] = bits * generator.randrange(32 // bits)
+            if type_.endswith("8") and generator.randrange(2):
+                words[4] = generator.randrange(4)
+            if "fadd" in name:
+                words[4] = small(type_, generator.randrange(-4096, 4096) / 64)
         elif kind in ("ldmatrix", "stmatrix"):
             words[2] = 16 * (generator.randrange(8) if crowded else slot)
         elif kind == "mma":
@@ -404,6 +479,14 @@ def random_block(name, block, generator):
             words[2] = place
             words[3] = 2 * expected - 1 if name.endswith("arrive") else 0
             words[4] = expected
+    if name.startswith("swap") and "fadd" in name:
+        type_ = name.rpartition("_")[2]
+        size = 4 if type_ == "f32" else 2
+        for place in range(0, 2 * SIZE, size):
+            write(memory, place, size, small(type_, generator.randrange(-(2**11), 2**11) / 16))  # fmt: skip
+    if name.startswith("swap") and name.endswith("8"):
+        for place in range(2 * SIZE):
+            memory[place] = memory[place] % 4 if generator.randrange(2) else memory[place]  # fmt: skip
     if name == "reduce_fadd_64":
         for place in range(0, 2 * SIZE, 8):
             value = generator.randrange(-(2**53), 2**53) * 2.0 ** generator.randrange(-60, -40)  # fmt: skip

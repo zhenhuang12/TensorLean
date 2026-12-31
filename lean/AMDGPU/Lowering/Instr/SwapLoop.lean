@@ -96,7 +96,7 @@ theorem swap_try {c : SwapRegs} {compute : List Instr} {vregs sregs : List Nat} 
     (state : SwapState program g i c vregs sregs change start m done) :
     Performs program g i own (c.turn compute) m fun m' => ∃ done', SwapState program g i c vregs sregs change start m' done' ∧
       ((m'.wave g i).regs.scc = true ↔ ∃ lane : Fin 64, (m'.wave g i).regs.exec[lane] = true) := by
-  obtain ⟨oldSeen, oldAddr, oldHigh, seenAddr, seenHigh, oldFree⟩ := computes.apart
+  obtain ⟨oldSeen, oldAddr, oldHigh, seenAddr, seenHigh⟩ := computes.apart
   have free := computes.free
   let first := (start.wave g i).regs
   let r := (m.wave g i).regs
@@ -261,8 +261,8 @@ theorem swap_loop_expected : SwapLoopExpected Group waves := by
         cases on
 
 theorem swap_sum_expected : SwapSumExpected := by
-  intro target c data word a₁ a₂ a₃ a₄ a₅ a₆ a₇ a₈ a₉ a₁₀ a₁₁ a₁₂ free
-  refine ⟨fun r valid => ?_, fun r r' keeps valid lane => ?_, ?_, by simp, ⟨a₈, a₉, a₁₀, a₁₁, a₁₂, by simpa using Ne.symm a₄⟩, free⟩
+  intro target c data word a₁ a₂ a₃ a₅ a₆ a₇ a₈ a₉ a₁₀ a₁₁ a₁₂ free
+  refine ⟨fun r valid => ?_, fun r r' keeps valid lane => ?_, ?_, by simp, ⟨a₈, a₉, a₁₀, a₁₁, a₁₂⟩, free⟩
   · obtain ⟨r', run, writes, keeps⟩ := vector_step (r := r)
       (instr := .fop2 target .add c.fresh ⟨.vgpr c.seen, false⟩ ⟨.vgpr data, false⟩)
       (value := fun lane => FOp2.add.eval target (r.vgpr c.seen)[lane] (r.vgpr data)[lane]) fun _ => rfl

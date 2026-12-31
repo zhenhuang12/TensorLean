@@ -13,7 +13,10 @@ import AMDGPU.Lowering.Instr.GuardLoopSpec
 import AMDGPU.Lowering.Instr.HalfOrderSpec
 import AMDGPU.Lowering.Instr.LaunchRowsSpec
 import AMDGPU.Lowering.Instr.MagnitudeRowsSpec
+import AMDGPU.Lowering.Instr.ConvertSatSpec
+import AMDGPU.Lowering.Instr.MathRowsSpec
 import AMDGPU.Lowering.Instr.MatrixRowsSpec
+import AMDGPU.Lowering.Instr.SwapLoopSpec
 import AMDGPU.Lowering.Instr.Max3RowsSpec
 import AMDGPU.Lowering.Instr.OcpBytesSpec
 import AMDGPU.Lowering.Instr.PairRowsSpec
@@ -210,6 +213,7 @@ def text (label : String) : Instr → Option String
   | .fop2 _ op dst a b => do
     let name ← match op with
       | .min => some "v_min_f32" | .max => some "v_max_f32" | .add => some "v_add_f32" | .mul => some "v_mul_f32"
+      | .ldexp => some "v_ldexp_f32"
       | _ => none
     some s!"{name} v{dst}, {fsrc a}, {fsrc b}"
   | .fop3 _ .fma dst a b c => some s!"v_fma_f32 v{dst}, {fsrc a}, {fsrc b}, {fsrc c}"
@@ -270,6 +274,12 @@ def text (label : String) : Instr → Option String
     let name := match space, short with
       | "ds", false => "ds_write_b8" | "ds", true => "ds_write_b16" | _, false => "global_store_byte" | _, true => "global_store_short"
     some s!"{name} {addr}, v{src}{offset}"
+  | .atomic .cmpswap (some dst) (.global addr offset) data compare => do
+    -- The code word has room for one register pair.
+    guard (compare = data + 1)
+    some s!"global_atomic_cmpswap v{dst}, {vectorPair addr}, {vectorPair data}, off offset:{offset} sc0"
+  | .atomic .cmpswap (some dst) (.lds addr offset) data compare => do
+    some s!"ds_cmpst_rtn_b32 v{dst}, v{addr}, v{compare}, v{data} offset:{offset}"
   | .atomic op result address data _ => do
     let (globalName, sharedName) ← atomicOp op
     match address, result with
@@ -420,6 +430,21 @@ def printConversions (target : Target) : IO Unit := do
     for source in short do
       for result in short do
         printValue target s!"unary_{name}_{elementName source}x2_{elementName result}x2" (packedUnaryCode target op source result 54 a 64 36)
+  for (name, op) in [("exp", MathRow.exp), ("lg2", .log2), ("log", .log), ("sqrt", .sqrt), ("rsqrt", .rsqrt), ("tanh", .tanh)] do
+    for element in single do
+      printValue target s!"math_{name}_{elementName element}" (mathCode target op element false 54 a 64 36)
+    for element in short do
+      printValue target s!"math_{name}_{elementName element}x2" (packedMath target op element 54 a 64 36)
+  -- `cvt.sat` from an integer, whose words are at `v40`. The result of `.f64` has the high word in `v55`.
+  let zero : VSrc := .scalar (.lit 0)
+  for signed in [false, true] do
+    for (bits, above, words) in [(8, 24, (zero, zero, zero, a)), (16, 16, (zero, zero, zero, a)), (32, 0, (zero, zero, zero, a)),
+        (64, 0, (zero, zero, a, .vgpr 41)), (128, 0, (a, .vgpr 41, b, .vgpr 43))] do
+      for result in single ++ [.f64] do
+        let (low, dst) := if result = .f64 then ([Instr.vop1 .mov 54 zero], 55) else ([], 54)
+        printValue target s!"sat_{signedName signed}{bits}_{elementName result}"
+          (positiveCode signed above words.1 words.2.1 words.2.2.1 words.2.2.2 64 36 ++
+            ([.vcndmask dst zero (.scalar (.lit result.oneWord)) 36] ++ low))
   for signed in [false, true] do
     for (width, bits) in [(ShortWidth.w8, 8), (.w16, 16), (.w32, 32)] do
       for mode in rounds do
@@ -530,6 +555,25 @@ def printTransfers (target : Target) : IO Unit := do
       ("umax", .umax), ("and", .and), ("or", .or), ("xor", .xor), ("fadd", .addF64 target)] do
     printWave target s!"reduce_{name}_64" ((line 8 3).wideReduceCode op)
 
+/-- Atomic operations by a loop with `cmpswap`. The address is `v[40:41]` or `v42`, the bit offset of the element `v43`, and the
+operands are `v44` and `v45`. The word before the change goes to `v56`. The global `cmpswap` reads the new word and the word
+to compare from one register pair, so `seen` follows `fresh`. -/
+def printSwaps (target : Target) : IO Unit := do
+  let loop (name : String) (regs : SwapRegs) (compute : List Instr) : IO Unit :=
+    printLoop s!"wave_{name}" ([.smov64 58 (.reg execReg), .vop1 .mov regs.seen (.vgpr 56)] ++ idle Instr.maxStates)
+      (idle Instr.maxStates ++ paddedParts target (encodable 160 (regs.turn compute)) ++ idle Instr.maxStates ++ [.cbranch .scc1 0])
+      ([.smov64 execReg (.reg 58)] ++ idle Instr.maxStates ++ [.vop1 .mov 56 (.vgpr regs.seen)])
+  for (space, place) in [(Space.global, "global"), (.lds, "lds")] do
+    let regs (fresh : Nat) : SwapRegs := { space, addr := if space = .lds then 42 else 40, seen := fresh + 1, fresh, old := 90, p := 60 }
+    for (name, op) in [("add", Lowering.Rows.Atom.add), ("inc", .inc), ("dec", .dec), ("min", .min), ("max", .max), ("and", .and),
+        ("or", .or), ("xor", .xor), ("exch", .exch), ("cas", .cas)] do
+      for (width, bits) in [(ShortWidth.w8, 8), (.w16, 16)] do
+        for signed in [false, true] do
+          loop s!"swap_{place}_{name}_{signedName signed}{bits}" (regs 70) (shortCode op width signed 71 43 44 45 64 62)
+    for element in [Element.f16, .bf16] do
+      loop s!"swap_{place}_fadd_{elementName element}" (regs 78) (halfSumCode target element 79 43 44 65 62)
+    loop s!"swap_{place}_fadd_f32" (regs 70) [.fop2 target .add 70 ⟨.vgpr 71, false⟩ ⟨.vgpr 44, false⟩]
+
 def printWarps (target : Target) : IO Unit := do
   for trans in [false, true] do
     let suffix := if trans then "_trans" else ""
@@ -622,5 +666,6 @@ def main (arguments : List String) : IO Unit := do
   printConversions target
   printDoubles target
   printTransfers target
+  printSwaps target
   printWarps target
   printSynchronization target

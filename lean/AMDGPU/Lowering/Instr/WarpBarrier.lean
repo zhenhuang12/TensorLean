@@ -43,7 +43,7 @@ theorem warp_barrier_expected : WarpBarrierExpected := by
     · rw [if_neg before] at mine
       rw [if_pos fun other inside => by rw [mine]; exact least other inside, mine]
   refine ⟨settled (fun other inside alive' => ?_) (fun other inside gone => ?_),
-    settled (fun other inside alive' => ?_) (fun other inside gone => ?_), value, fun ticket high positive arrived => ?_⟩
+    settled (fun other inside alive' => ?_) (fun other inside gone => ?_), ⟨value, by omega⟩, fun ticket high positive arrived => ?_⟩
   · by_cases same : other = warp
     · subst same
       rw [Function.update_self, value, if_pos (by simp)]
