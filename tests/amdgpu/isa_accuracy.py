@@ -7,7 +7,8 @@
 V_RCP_F32, V_RCP_IFLAG_F32, V_SQRT_F32 and V_RSQ_F32 as hypotheses. The probe runs all 2^32 operands and compares with
 80-bit libm results, whose own error is below 2^-38 ULP of binary32. It reports two distances. One is
 from the exact result, in units of the binary32 spacing at the exact result. The other counts
-binary32 values between the result and the correctly rounded one.
+binary32 values between the result and the correctly rounded one. The last sweep checks the hypothesis
+`DivisionEstimate` for every divisor.
 """
 
 import argparse
@@ -37,6 +38,10 @@ __global__ void sweep(uint32_t* results, uint32_t first) {
   if constexpr (Op == 3) asm volatile("v_sqrt_f32 %0, %1" : "=v"(y) : "v"(x));
   if constexpr (Op == 4) asm volatile("v_rsq_f32 %0, %1" : "=v"(y) : "v"(x));
   if constexpr (Op == 5) asm volatile("v_rcp_iflag_f32 %0, %1" : "=v"(y) : "v"(x));
+  // The estimate of 2^32 / x with which LLVM starts an unsigned division.
+  if constexpr (Op == 6)
+    asm volatile("v_cvt_f32_u32 %0, %1\n v_rcp_iflag_f32 %0, %0\n s_nop 0\n v_mul_f32 %0, 0x4f7ffffe, %0\n"
+                 "v_cvt_u32_f32 %0, %0" : "=&v"(y) : "v"(x));
   results[offset] = y;
 }
 
@@ -187,7 +192,26 @@ int main() {
                 totals.denormal, totals.denormal_as_zero, totals.nan, totals.nan_kept, totals.nan_quieted,
                 totals.negative, totals.negative_nan, totals.unexpected, totals.unexpected_at);
   }
-  std::printf("}}\n");
+  // Both distances of divisor * estimate from 2^32, over all divisors.
+  int64_t above = INT64_MIN, below = INT64_MIN;
+  for (uint32_t part = 0; part < 64; ++part) {
+    const uint32_t first = part * chunk;
+    sweep<6><<<chunk / 256, 256>>>(results, first);
+    if (failed(hipGetLastError()) ||
+        failed(hipMemcpy(host.data(), results, 4ull * chunk, hipMemcpyDeviceToHost)))
+      return 1;
+#pragma omp parallel for reduction(max : above, below)
+    for (uint32_t k = 0; k < chunk; ++k) {
+      const uint64_t divisor = first + k;
+      if (divisor == 0) continue;
+      const int64_t excess = static_cast<int64_t>(divisor * host[k] - (1ull << 32));
+      above = std::max(above, excess);
+      below = std::max(below, -excess - static_cast<int64_t>(divisor));
+    }
+  }
+  std::printf("}, \"unsigned_division_estimate\": {\"divisors\": 4294967295, "
+              "\"largest_product_minus_2^32\": %ld, \"largest_2^32_minus_product_minus_divisor\": %ld}}\n",
+              above, below);
 }
 """
 

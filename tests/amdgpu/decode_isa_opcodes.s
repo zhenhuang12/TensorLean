@@ -407,3 +407,11 @@ v_div_scale_f64 v[4:5], vcc, 1.0, v[6:7], 1.0
 v_div_fmas_f64 v[4:5], v[6:7], v[8:9], v[10:11]
 v_div_fixup_f64 v[4:5], v[6:7], v[8:9], 1.0
 v_cmp_lt_f64_e32 vcc, 0, v[4:5]
+v_cvt_pk_fp8_f32 v3, v4, v5
+v_cvt_pk_fp8_f32 v3, v4, v5 op_sel:[0,0,1]
+v_cvt_pk_f32_fp8_e32 v[4:5], v6
+v_cvt_pk_f32_fp8_sdwa v[4:5], v6 src0_sel:WORD_1
+buffer_load_dwordx4 v[8:11], v3, s[4:7], 64 offen offset:16
+buffer_store_dwordx4 v[8:11], v3, s[4:7], 32 offen
+buffer_load_ushort v8, v3, s[4:7], s9 offen
+buffer_atomic_add v8, v3, s[4:7], 4 offen

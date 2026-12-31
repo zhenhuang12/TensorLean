@@ -223,7 +223,7 @@ def fsrc(text, flip=False):
 def modifiers(text):
     """Split `name:value` modifiers and flags from the operands."""
     found = {}
-    pattern = r"\s(offset[01]?|bitop3|op_sel_hi|op_sel|neg_lo|neg_hi|quad_perm|row_ror|row_shr|row_bcast|row_mask|bank_mask|bound_ctrl|dst_sel|dst_unused|src0_sel|src1_sel):(\[[^\]]*\]|\S+)"
+    pattern = r"\s(offset[01]?|bitop3|op_sel_hi|op_sel|neg_lo|neg_hi|quad_perm|row_ror|row_shr|row_bcast|row_mask|bank_mask|bound_ctrl|dst_sel|dst_unused|src0_sel|src1_sel|cbsz|blgp):(\[[^\]]*\]|\S+)"
 
     def take(match):
         value = match[2]
@@ -484,7 +484,27 @@ def matrix_form(shape, elements):
         element = f"AMDGPU.MatrixFormat.{elements}"
     deep = len(kinds) == 1 and shape in ("16x16x32", "32x32x16")
     large = boolean(shape.startswith("32"))
-    return record(format=element, large=large, deep=boolean(deep))
+    return record(format=element, large=large, deep=boolean(deep), clamp="false")
+
+
+def small_matrix(name, this_target, operands, found):
+    """A product whose controls CBSZ and BLGP name the formats of its factors, with or without scales."""
+    kinds = {"0": "AMDGPU.Fp8Kind.fp8", "1": "AMDGPU.Fp8Kind.bf8"}
+    first, second = (kinds[found.pop(key, "0")] for key in ("cbsz", "blgp"))
+    form = record(
+        format=f"(AMDGPU.MatrixFormat.fp8 {first} {second})",
+        large=boolean("32x32x64" in name), deep="true", clamp="false",
+    )  # fmt: skip
+    if operands[0][0] != operands[3][0] and register(operands[3]):
+        raise ValueError("addend and result in different register files")
+    addend = operands[3]
+    addend = f"(Sum.inl {vector(addend)})" if register(addend) else f"(Sum.inr {bits(constant(addend))})"  # fmt: skip
+    factors = [*map(vector, operands[:3]), addend]
+    if "_scale_" not in name:
+        return app("Instr.matrix", this_target, form, *factors)
+    low, high = found.pop("op_sel", [0, 0, 0]), found.pop("op_sel_hi", [1, 1, 1])
+    scales = [f"({vector(operands[4 + k])}, {low[k] + 2 * high[k]})" for k in (0, 1)]
+    return app("Instr.matrixScaled", this_target, form, *factors, *scales)
 
 
 def packed(operation, target, operands, found):
@@ -549,6 +569,8 @@ def lds(name, target, operands, found):
         return app(
             "Instr.dsRead", 4 * count, first, vector(operands[1]), listing(offsets)
         )
+    if name == "ds_read_b64_tr_b8":
+        return app("Instr.dsReadTr8", f"(AMDGPU.Target.{target})", vector(operands[0]), vector(operands[1]), offset)  # fmt: skip
     if name == "ds_read_b64_tr_b16":
         return app(
             "Instr.dsReadTr16",
@@ -624,7 +646,7 @@ def memory(name, target, operands, found):
             f"(AMDGPU.Target.{target})",
             address,
             resource,
-            scalar(base),
+            ssrc(base),
             offset,
         )
         return app(f"Instr.{match[2]}", count, data, location)
@@ -637,9 +659,13 @@ def memory(name, target, operands, found):
 
 def buffer_other(name, target, operands, offset, found):
     returns = bool(found.pop("sc0", False))
-    if not found.pop("offen", False) or operands[3] != "0":
+    if not found.pop("offen", False):
         raise ValueError("buffer address")
-    location = sub("Address.buffer", vector(operands[1]), scalar(operands[2]), offset)
+    address, resource = vector(operands[1]), scalar(operands[2])
+    if operands[3] == "0":
+        location = sub("Address.buffer", address, resource, offset)
+    else:
+        location = sub("Address.bufferBase", f"(AMDGPU.Target.{target})", address, resource, ssrc(operands[3]), offset)  # fmt: skip
     if not name.startswith("buffer_atomic_"):
         return narrow(name, target, operands[0], location)
     data = vector(operands[0])
@@ -830,6 +856,17 @@ def translate(name, base, encoding, this_target, target, operands, found):
             else VECTOR_COMPARE[base]
         )
         return app("Instr.vcmp", f"(AMDGPU.VCmp.{comparison})", dst, *sources)
+    if name.endswith("_f8f6f4"):
+        return small_matrix(name, this_target, operands, found)
+    if name in ("v_cvt_pk_fp8_f32", "v_cvt_scalef32_pk_fp8_f32"):
+        upper = "op_sel" in found and found.pop("op_sel")[-1] == 1
+        scale = f"(some {vsrc(operands[3])})" if len(operands) == 4 else "none"
+        return app("Instr.packFp8", this_target, "false", boolean(upper), *map(vector, operands[:3]), scale)  # fmt: skip
+    if base in ("v_cvt_pk_f32_fp8", "v_cvt_scalef32_pk_f32_fp8"):
+        upper = found.pop("src0_sel", "WORD_0") == "WORD_1"
+        upper |= "op_sel" in found and found.pop("op_sel")[0] == 1
+        scale = f"(some {vsrc(operands[2])})" if len(operands) == 3 else "none"
+        return app("Instr.unpackFp8", this_target, boolean(upper), *map(vector, operands[:2]), scale)  # fmt: skip
     if name.startswith("v_mfma_"):
         shape, elements = re.fullmatch(r"v_mfma_f32_([0-9x]+)_(\w+)", name).groups()
         if operands[0][0] != operands[3][0] and register(operands[3]):
@@ -1033,7 +1070,9 @@ def run_lean(*arguments, text):
             text=True,
             check=False,
         )
-    if result.stderr or result.returncode not in (0, 1):
+    # A wrapper that queues Lean processes reports its waiting on stderr.
+    errors = [line for line in result.stderr.splitlines() if line[:7] != "[guard]"]
+    if errors or result.returncode not in (0, 1):
         raise RuntimeError(result.stderr or result.stdout)
     return result.returncode, result.stdout.splitlines()
 

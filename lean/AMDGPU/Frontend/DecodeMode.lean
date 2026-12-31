@@ -52,6 +52,8 @@ def flushed : Instr → Result Instr
   | .divFixup target dst a b c => return .flush target .divFixup dst ⟨a, false⟩ ⟨b, false⟩ ⟨c, false⟩
   | .cvtF32F64 target _ dst a => return .cvtF32F64 target true dst a
   | .cvtF64F32 target _ dst a => return .cvtF64F32 target true dst a
+  | .vop2 (.cvtPkBf16Clamp _) .. => .error "conversion with flushed denormals and FP16_OVFL"
+  | .packFp8 .. | .unpackFp8 .. => .error "FP8 conversion with flushed denormals"
   | .addDpp .. => .error "DPP addition with flushed denormals"
   | .atomic (.addF32 _) .. => .error "LDS float addition with flushed denormals"
   | instr => return instr
@@ -66,17 +68,24 @@ def needsIeee : Instr → Bool
   | .fop3 _ op _ _ _ _ => op ≠ .fma
   | _ => false
 
-/-- Whether the result depends on `FP16_OVFL`. -/
-def needsOverflowMode : Instr → Bool
-  | .fop1 _ .cvtF16F32 _ _ | .vop2 (.cvtPkBf16 _) _ _ _ | .mfma .. | .matrix .. => true
-  | _ => false
+/-- An instruction with `FP16_OVFL` set. -/
+def clamped : Instr → Result Instr
+  | .packFp8 target _ upper dst a b scale => return .packFp8 target true upper dst a b scale
+  | .matrix target form dst a b c => do
+    require (form.format matches .fp8 ..) "matrix product with FP16_OVFL"
+    return .matrix target { form with clamp := true } dst a b c
+  | .matrixScaled target form dst a b c scaleA scaleB =>
+    return .matrixScaled target { form with clamp := true } dst a b c scaleA scaleB
+  | .vop2 (.cvtPkBf16 target) dst a b => return .vop2 (.cvtPkBf16Clamp target) dst a b
+  | .fop1 _ .cvtF16F32 _ _ | .mfma .. => .error "conversion with FP16_OVFL"
+  | instr => return instr
 
 /-- The meaning of an instruction in a mode. -/
 def inMode (mode : Mode) (instr : Instr) : Result Instr := do
   require (field mode 0 4 == 0) "rounding mode"
   require (field mode 6 2 == 3) "denormal mode of binary16 and binary64"
   require (field mode 8 2 == 3 || !needsIeee instr) "minimum, maximum or clamp without IEEE and DX10_CLAMP"
-  require (field mode 23 1 == 0 || !needsOverflowMode instr) "conversion with FP16_OVFL"
+  let instr ← if field mode 23 1 = 1 then clamped instr else pure instr
   match instr, field mode 4 2 with
   | .setMode offset width value _, _ => return .setMode offset width value true
   | _, 3 => return instr

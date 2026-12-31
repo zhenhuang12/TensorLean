@@ -121,6 +121,8 @@ inductive VOp2
   | cvtPkBf16 (target : Target)
   /-- With binary32 denormals flushed, as gfx950 does in that mode. -/
   | cvtPkBf16Flush (target : Target)
+  /-- With `FP16_OVFL` set. -/
+  | cvtPkBf16Clamp (target : Target)
   | minI32 | maxI32 | minU32 | maxU32 | ashrrev | subU32 | mulHiU32 | mulHiI32 | bcnt | bfm
   | pkAddU16 | pkSubU16 | mulI24 | lshlrevB16 | lshrrevB16 | addU16 | subU16
   /-- `V_SUB_U32` with `CLAMP`: zero in place of a negative difference. -/
@@ -185,7 +187,7 @@ inductive Dpp where
 inductive Address where
   | buffer (addr : VReg) (resource : SReg) (offset : Nat)
   /-- With an offset from a scalar register. -/
-  | bufferBase (target : Target) (addr : VReg) (resource base : SReg) (offset : Nat)
+  | bufferBase (target : Target) (addr : VReg) (resource : SReg) (base : SSrc) (offset : Nat)
   | lds (addr : VReg) (offset : Nat)
   /-- `addr` is the first register of a 64-bit address. -/
   | global (addr : VReg) (offset : Int)
@@ -321,11 +323,21 @@ inductive Instr where
   /-- `D = A * B + C`. Without a register, `C` is a constant. -/
   | mfma (target : Target) (shape : MfmaShape) (dst a b : VReg) (c : VReg ⊕ Word)
   | matrix (target : Target) (form : MatrixForm) (dst a b : VReg) (c : VReg ⊕ Word)
+  /-- `V_MFMA_SCALE_F32_*`: each scale is a byte of a register. -/
+  | matrixScaled (target : Target) (form : MatrixForm) (dst a b : VReg) (c : VReg ⊕ Word)
+    (scaleA scaleB : VReg × Fin 4)
+  /-- `V_CVT_PK_FP8_F32` and, with a scale, `V_CVT_SCALEF32_PK_FP8_F32`. The result goes to the lower or `upper`
+  half of `dst`. `clamp` is `FP16_OVFL`. -/
+  | packFp8 (target : Target) (clamp upper : Bool) (dst a b : VReg) (scale : Option VSrc)
+  /-- `V_CVT_PK_F32_FP8` and, with a scale, `V_CVT_SCALEF32_PK_F32_FP8` of one half of `src`. -/
+  | unpackFp8 (target : Target) (upper : Bool) (dst src : VReg) (scale : Option VSrc)
   | bufferStores (count : Nat) (src addr : VReg) (resource : SReg) (offset : Nat)
   /-- LDS words at `offsets` from the address, each part aligned to `align` bytes. -/
   | dsRead (align : Nat) (dst addr : VReg) (offsets : List Nat)
   | dsWrite (align : Nat) (addr : VReg) (words : List (VReg × Nat))
   | dsReadTr16 (target : Target) (dst addr : VReg) (offset : Nat)
+  /-- Its meaning is `Instr.byteLoad?`. The machine has no rule for it, so its effect is a fault. -/
+  | dsReadTr8 (target : Target) (dst addr : VReg) (offset : Nat)
   | dsBpermute (dst addr src : VReg) (offset : Nat)
   /-- `slot` counts dwords of scratch memory. -/
   | scratchLoad (count : Nat) (dst : VReg) (slot : Nat)
@@ -383,7 +395,7 @@ def addressRegs : Address → List VReg
 
 def addressScalars : Address → List SReg
   | .buffer _ resource _ => [resource, resource + 1, resource + 2, resource + 3]
-  | .bufferBase _ _ resource base _ => [base, resource, resource + 1, resource + 2, resource + 3]
+  | .bufferBase _ _ resource base _ => ssrcRegs base ++ [resource, resource + 1, resource + 2, resource + 3]
   | .globalBase base _ _ => [base, base + 1]
   | _ => []
 
@@ -395,6 +407,9 @@ def keptRegs (form : NarrowLoad) (dst : VReg) : List VReg :=
 
 def atomicRegs (op : AtomicOp) (data compare : VReg) : List VReg :=
   if op = .cmpswap then [data, compare] else [data]
+
+def optionalRegs (source : Option VSrc) : List VReg := source.elim [] srcRegs
+def optionalScalarRegs (source : Option VSrc) : List SReg := source.elim [] scalarRegs
 
 def subRegs (operand : SubSrc) : List VReg := srcRegs operand.source
 def subScalarRegs (operand : SubSrc) : List SReg := scalarRegs operand.source
@@ -425,15 +440,16 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
   | .approx _ _ dst _ | .divScale _ dst _ _ _ _ | .divFmas _ dst _ _ _ | .divFixup _ dst _ _ _
   | .dsRead32 dst _ _ | .dsBpermute dst _ _ _ | .mbcnt _ dst _ _ | .addCarry _ dst _ _ _ _
   | .cvtF32F64 _ _ dst _ | .flush _ _ dst _ _ _ | .flushScale _ dst _ _ _ _ | .flushFmas _ dst _ _ _
-  | .narrowLoad _ dst _ | .sdwa _ dst _ _ _ | .cndmaskSdwa dst _ _ _ | .movDppRows _ dst _ _ => [dst]
+  | .narrowLoad _ dst _ | .packFp8 _ _ _ dst _ _ _ | .sdwa _ dst _ _ _ | .cndmaskSdwa dst _ _ _ | .movDppRows _ dst _ _ => [dst]
   | .atomic _ result _ _ _ => result.toList
   | .pk2 _ _ dst _ _ | .pkFma _ dst _ _ _ | .madU64 dst _ _ _ _ | .pkSel2 _ _ dst _ _
   | .pkSelFma _ dst _ _ _ | .flushPacked _ _ dst _ _ _ | .pkMov dst _ _ | .dsReadTr16 _ dst _ _ | .shift64 _ dst _ _
+  | .dsReadTr8 _ dst _ _ | .unpackFp8 _ _ dst _ _
   | .f64 _ _ dst _ _ _ | .f64Scale _ dst _ _ _ _ | .f64Fmas _ dst _ _ _ | .cvtF64F32 _ _ dst _
   | .madI64 dst _ _ _ _ | .vmov64 dst _ | .lshlAdd64 dst _ _ _ | .madConst _ dst _ _ _ _ => [dst, dst + 1]
   | .permlane32Swap a b | .permlane16Swap a b => [a, b]
   | .mfma _ shape dst _ _ _ => block dst shape.outputRegs
-  | .matrix _ form dst _ _ _ => block dst form.outputRegs
+  | .matrix _ form dst _ _ _ | .matrixScaled _ form dst _ _ _ _ _ => block dst form.outputRegs
   | .bufferLoad count dst _ _ _ | .scratchLoad count dst _ | .load count dst _ => block dst count
   | .dsRead _ dst _ offsets => block dst offsets.length
   | .scratchStore count _ slot => block (scratchReg + slot) count
@@ -474,8 +490,13 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
     block a shape.inputRegs ++ block b shape.inputRegs ++ addendRegs shape c
   | .matrix _ form _ a b c =>
     block a form.inputRegs ++ block b form.inputRegs ++ addendBlock form.outputRegs c
-  | .bufferLoad _ _ addr _ _ | .ldsLoad _ _ addr _ | .dsRead32 _ addr _ | .dsRead _ _ addr _ | .dsReadTr16 _ _ addr _ =>
-    [addr]
+  | .matrixScaled _ form _ a b c scaleA scaleB => scaleA.1 :: scaleB.1 ::
+    (block a form.inputRegs ++ block b form.inputRegs ++ addendBlock form.outputRegs c)
+  -- The other half of the result keeps its value.
+  | .packFp8 _ _ _ dst a b scale => dst :: a :: b :: optionalRegs scale
+  | .unpackFp8 _ _ _ src scale => src :: optionalRegs scale
+  | .bufferLoad _ _ addr _ _ | .ldsLoad _ _ addr _ | .dsRead32 _ addr _ | .dsRead _ _ addr _ | .dsReadTr16 _ _ addr _
+  | .dsReadTr8 _ _ addr _ => [addr]
   | .bufferStore src addr _ _ => [src, addr]
   | .bufferStores count src addr _ _ => addr :: block src count
   | .dsWrite64 addr data _ => [addr, data, data + 1]
@@ -524,6 +545,7 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
     scalarRegs64 a.source ++ scalarRegs64 b.source ++ scalarRegs64 c.source
   | .cvtF32F64 _ _ _ a => scalarRegs64 a.source
   | .cvtF64F32 _ _ _ a => scalarRegs a
+  | .packFp8 _ _ _ _ _ _ scale | .unpackFp8 _ _ _ _ scale => optionalScalarRegs scale
   | .vcmpLtF64 _ a b => scalarRegs64 a.source ++ scalarRegs64 b.source
   | .lshlAdd64 _ a _ b | .vcmp64 _ _ _ a b => scalarRegs64 a ++ scalarRegs64 b
   | .vcmpSign _ _ a b | .flushCompare _ _ a b => scalarRegs a.source ++ scalarRegs b.source

@@ -1164,6 +1164,105 @@ def flushed_products(inputs, outputs):
     return failures, {}
 
 
+def overflow_mode(value):
+    return f"s_setreg_imm32_b32 hwreg(HW_REG_MODE, 23, 1), {value}; s_nop 2"
+
+
+def fp8_open(scaled, clamp):
+    """Lanes in which the bits of an FP8 result depend on `device`: a NaN, or an infinity that `clamp` leaves open.
+    The largest FP8 number is 240 on gfx942."""
+
+    def unclear(lane):
+        field = lane[2] >> 23 & 0xFF if scaled else 127
+        for word in lane[:2]:
+            if not is_finite(word) or field == 255:
+                return True
+            if not clamp and abs(exact(word)) * Fraction(2) ** (127 - field) >= 240:
+                return True
+        return False
+
+    return unclear
+
+
+def fp8_specials(high, scaled):
+    """The codes that NaNs and infinities of the first operand give."""
+
+    def measure(inputs, outputs):
+        seen = Counter()
+        for lane, [word] in zip(inputs, outputs, strict=True):
+            if not is_finite(lane[0]) and not (scaled and lane[2] >> 23 & 0xFF == 255):
+                sign = "-" if lane[0] >> 31 else "+"
+                kind = "NaN" if is_nan(lane[0]) else "infinity"
+                seen[f"{sign}{kind}: {word >> 16 * high & 0xFF:#04x}"] += 1
+        return [], {"codes_of_special_operands": dict(sorted(seen.items()))}
+
+    return measure
+
+
+def fp8_cases():
+    for high in (False, True):
+        for clamp in (0, 1):
+            suffix = ("_high" if high else "") + ("_ovfl" if clamp else "")
+            start = f"{overflow_mode(clamp)}; v_mov_b32 v48, v47; "
+            end = f"; {overflow_mode(0)}"
+            yield Case(f"v_cvt_pk_fp8_f32{suffix}",
+                       f"{start}v_cvt_pk_fp8_f32 v48, v40, v41{' op_sel:[0,0,1]' if high else ''}{end}",
+                       inputs="near_fp8", unclear=fp8_open(False, clamp), measure=fp8_specials(high, False),
+                       compared=True)  # fmt: skip
+            yield Case(f"v_cvt_scalef32_pk_fp8_f32{suffix}",
+                       f"{start}v_cvt_scalef32_pk_fp8_f32 v48, v40, v41, v42{' op_sel:[0,0,0,1]' if high else ''}{end}",
+                       inputs="near_fp8", unclear=fp8_open(True, clamp), measure=fp8_specials(high, True),
+                       compared=True, only="gfx950")  # fmt: skip
+    # Both halves right after each other, as the captured kernels have them.
+    yield Case("v_cvt_pk_fp8_f32_pair", f"{overflow_mode(1)}; v_cvt_pk_fp8_f32 v48, v40, v41; "
+               f"v_cvt_pk_fp8_f32 v48, v41, v40 op_sel:[0,0,1]; {overflow_mode(0)}", inputs="near_fp8",
+               unclear=fp8_open(False, 1))  # fmt: skip
+    yield Case("v_cvt_pk_bf16_f32_ovfl", f"{overflow_mode(1)}; v_cvt_pk_bf16_f32 v48, v40, v41; {overflow_mode(0)}",
+               inputs="near_infinity", only="gfx950", unclear=lambda lane: any(map(is_nan, lane[:2])))  # fmt: skip
+    yield Case("v_cvt_pk_f32_fp8", "v_cvt_pk_f32_fp8 v[48:49], v40; v_cvt_pk_f32_fp8_sdwa v[50:51], v40 src0_sel:WORD_1",
+               outputs=4, is_float=True)  # fmt: skip
+    yield Case("v_cvt_scalef32_pk_f32_fp8", "v_cvt_scalef32_pk_f32_fp8 v[48:49], v40, v42; "
+               "v_cvt_scalef32_pk_f32_fp8 v[50:51], v40, v42 op_sel:[1,0,0]; v_cvt_scalef32_pk_f32_fp8 v[52:53], v40, 1.0",
+               outputs=6, inputs="near_fp8", is_float=True, only="gfx950")  # fmt: skip
+    yield Case("ds_read_b64_tr_b8", f"ds_write_b64 v42, v[44:45]{WAIT}; ds_read_b64_tr_b8 v[48:49], v42{WAIT}",
+               outputs=2, only="gfx950", inputs="lane")  # fmt: skip
+
+    # The second factor holds the bytes of the first in another order, the addend comes from the same words.
+    setup = "; ".join(f"v_alignbit_b32 v{64 + k}, v{40 + k}, v{40 + k}, 8" for k in range(8)) + "; "
+    setup += "; ".join(
+        f"v_cvt_f32_i32 v{72 + k}, v{40 + k % 8}; v_mul_f32 v{72 + k}, {(103 - k % 8 * 2) << 23:#x}, v{72 + k}"
+        for k in range(16)
+    )  # fmt: skip
+    # Scales from 2^-7 to 2^8, or any.
+    near = "; ".join(f"v_and_b32 v{k}, 0x0f0f0f0f, v{k - 42}; v_add_u32 v{k}, 0x78787878, v{k}" for k in (88, 89))
+    whole = "v_mov_b32 v88, v46; v_mov_b32 v89, v47"
+    settle = "; s_nop 15; s_nop 7"
+    common = {"inputs": "bytes_fp8", "is_float": True}
+    for shape, size, formats in [("16x16x128", 4, ["", " cbsz:1", " blgp:1", " cbsz:1 blgp:1"]), ("32x32x64", 16, ["", " cbsz:1 blgp:1"])]:  # fmt: skip
+        dst, c = f"v[48:{47 + size}]", f"v[72:{71 + size}]"
+        for form in formats:
+            name = "_".join("bf8" if key in form else "fp8" for key in ("cbsz", "blgp"))
+            yield Case(f"v_mfma_{shape}_{name}", f"{setup}; s_nop 1; v_mfma_f32_{shape}_f8f6f4 {dst}, v[40:47], v[64:71], {c}{form}{settle}",
+                       outputs=size, only="gfx950", **common)  # fmt: skip
+        if size == 16:
+            copy = "; ".join(f"v_mov_b32 v{48 + k}, v{64 + k}" for k in range(8))
+            yield Case(f"v_mfma_{shape}_fp8_fp8_overlap", f"{setup}; {copy}; s_nop 1; v_mfma_f32_{shape}_f8f6f4 {dst}, v[40:47], "
+                       f"v[48:55], {c}{settle}", outputs=size, only="gfx950", **common)  # fmt: skip
+        for name, scales, controls in [("low", near, " op_sel_hi:[0,0,0]"), ("mixed", near, " op_sel:[1,0,0] op_sel_hi:[0,1,0]"),
+                                       ("any", whole, " op_sel:[1,1,0] op_sel_hi:[1,1,0]")]:  # fmt: skip
+            if name == "mixed" or size == 4:
+                yield Case(f"v_mfma_scale_{shape}_{name}", f"{setup}; {scales}; s_nop 1; v_mfma_scale_f32_{shape}_f8f6f4 {dst}, v[40:47], "
+                           f"v[64:71], {c}, v88, v89{controls}{settle}", outputs=size, only="gfx950", **common)  # fmt: skip
+    # Results in the range of binary32 do not depend on FP16_OVFL.
+    products = [("v_mfma_f32_32x32x64_f8f6f4 v[48:63], v[40:47], v[64:71], v[72:87]", "gfx950"),
+                ("v_mfma_scale_f32_16x16x128_f8f6f4 v[48:51], v[40:47], v[64:71], v[72:75], v88, v89 op_sel_hi:[0,0,0]", "gfx950"),
+                ("v_mfma_f32_32x32x16_fp8_fp8 v[48:63], v[40:41], v[64:65], v[72:87]", None)]  # fmt: skip
+    for code, only in products:
+        yield Case(f"{'_'.join(code.split()[0].split('_')[:2])}_{code.split('_f32_')[1].split()[0]}_ovfl{'_scale' if 'scale' in code else ''}",
+                   f"{overflow_mode(1)}; {setup}; {near}; s_nop 1; {code}{settle}; {overflow_mode(0)}",
+                   outputs=16 if "32x32" in code else 4, only=only, **common)  # fmt: skip
+
+
 def double_of(low, high):
     return struct.unpack("<d", struct.pack("<II", low, high))[0]
 
@@ -1448,6 +1547,7 @@ def cases(target):
         matrix_cases,
         flush_cases,
         double_cases,
+        fp8_cases,
         transfer_cases,
         branch_cases,
         sequence_cases,
@@ -1548,6 +1648,23 @@ def lane_inputs(kind, wave, lane, rng):
         words = [word for _ in range(4) for word in double_word(rng, spread)]
         if rng.random() < 0.2:
             words[4:6] = double_word(rng, 0) if not spread else words[4:6]
+    if kind == "near_fp8":
+        # Numbers in and around the range of FP8 that are close to a code or halfway between two.
+        for k in range(2):
+            if rng.random() < 0.8:
+                middle = rng.choice([-1, 1]) * rng.randint(16, 31) / 16 * 2.0 ** rng.randint(-13, 10)
+                words[k] = bits_of(middle) + rng.choice([0, 0, -1, 1, rng.randint(-1 << 20, 1 << 20)])
+            elif rng.random() < 0.7:
+                words[k] = rng.choice(SPECIAL)
+        field = rng.choice([0, 1, 254, 255, 127, 127, rng.randint(100, 150), rng.randint(118, 136)])
+        words[2] = field << 23 | rng.getrandbits(23) | rng.getrandbits(1) << 31
+    if kind == "near_infinity" and rng.random() < 0.8:
+        words[:2] = [rng.getrandbits(1) << 31 | rng.choice([0x7F7F7FFF, 0x7F7F8000, 0x7F7F8001, 0x7F7FFFFF, 0x7F800000])
+                     for _ in range(2)]  # fmt: skip
+    if kind == "bytes_fp8":
+        # Finite numbers in FP8 and BF8 of both targets.
+        finite = [code for code in range(256) if code & 0x7F < 0x7C and code != 0x80]
+        words = [sum(rng.choice(finite) << 8 * k for k in range(4)) for _ in words]
     if kind == "bf16_sums":
         first = rng.getrandbits(32) if rng.random() < 0.1 else None
         words[:2] = [
@@ -1663,7 +1780,7 @@ def digest(target):
 
 def probe_source(target):
     selected = cases(target)
-    clobbers = [f"v{k}" for k in range(40, 64)] + [f"s{k}" for k in range(40, 60)]
+    clobbers = [f"v{k}" for k in range(40, 96)] + [f"s{k}" for k in range(40, 60)]
     clobbers += [f"a{k}" for k in range(4)] + ["vcc", "scc", "memory"]
     lines = [
         "// Generated by tests/amdgpu/isa_hardware.py. Not a library kernel.",

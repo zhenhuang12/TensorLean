@@ -72,6 +72,13 @@ def toBf16 (target : Target) (bits : Word) : Half :=
   if isNaN bits then ((device target).nanBf16 bits).val
   else (bits + 0x7fff + (bits >>> 16 &&& 1)).extractLsb' 16 16
 
+/-- The same with `FP16_OVFL` set, where a finite operand gets no infinity. -/
+def toBf16Clamped (target : Target) (bits : Word) : Half :=
+  let result := toBf16 target bits
+  if result &&& 0x7fff = 0x7f80 ∧ bits &&& 0x7fffffff ≠ 0x7f800000 then
+    (device target).bf16Overflow (bits.getLsbD 31)
+  else result
+
 /-- BF16 is the upper half of a binary32 code. -/
 def ofBf16 (bits : Half) : Word := bits ++ (0 : Half)
 

@@ -22,7 +22,7 @@ inductive MatrixFormat | f32 | f16 | bf16 | fp8 (a b : Fp8Kind)
 /-- The operations whose NaN results `Device.nan` chooses. -/
 inductive FloatOp
   | add | mul | fma | negate | max | min | max3 | ldexp | divScale | divFmas (scale : Bool) | divFixup
-  | floor | ceil | trunc | rndne | cvtF32F16 | cvtF32F64 | dsAdd | subrev | maximum3
+  | floor | ceil | trunc | rndne | cvtF32F16 | cvtF32F64 | cvtF32Fp8 | dsAdd | subrev | maximum3
   deriving DecidableEq, Repr
 
 /-- Whether a binary16 code is a NaN. -/
@@ -75,9 +75,25 @@ structure Device where
   dot : List (Half × Half) → Word → Word
   /-- The same for the formats of `Instr.matrix`, on codes extended with zeros. -/
   matrix : MatrixFormat → List (Word × Word) → Word → Word
+  /-- The same with `FP16_OVFL` set, which replaces infinities that result from overflow. The manual does not say
+  what happens to one that comes from an operand, or after which additions the test is made. -/
+  clampedMatrix : MatrixFormat → List (Word × Word) → Word → Word
+  /-- An element of a product with block scales: the factor pairs, the two scales of every 32 pairs, and the
+  addend. `clamp` is `FP16_OVFL`. -/
+  scaledMatrix : (clamp : Bool) → MatrixFormat → List (Word × Word) → List (Word × Word) → Word → Word
+  /-- What `V_CVT_PK_BF16_F32` returns with `FP16_OVFL` set for a number that rounds beyond the finite range. The
+  manual names only FP16. gfx950 returns the largest finite value. -/
+  bf16Overflow : (negative : Bool) → Half
+  /-- Whether gfx950 returns the negative NaN of FP8 for a binary32 operand. -/
+  fp8NanNegative : Word → Bool
+  /-- `V_CVT_PK_FP8_F32` of an infinity with `FP16_OVFL` set. Table 33 of the CDNA4 manual asks for the largest
+  finite value. Both devices return a NaN. -/
+  fp8Infinity : (negative : Bool) → BitVec 8
   /-- The lane and 16-bit item that `DS_READ_B64_TR_B16` moves to an item of a lane. The manual only
   says that the data is transposed. -/
   transpose16 : Fin 64 → Fin 4 → Fin 64 × Fin 4
+  /-- The same for the bytes of `DS_READ_B64_TR_B8`. -/
+  transpose8 : Fin 64 → Fin 8 → Fin 64 × Fin 8
   /-- What a D16 load leaves in the other half of its register, given that half before the load. The
   manual says that it is preserved. LLVM does not rely on that when SRAM ECC is on, and both devices then
   clear it. -/
@@ -109,7 +125,9 @@ instance : Inhabited Device where
       recip64 := id, division64 := fun _ _ => (0, false)
       divFixupNaN := fun value _ _ => value, tiny := fun _ _ => false, divFlushed := fun _ _ => (0, false)
       dot := fun _ addend => addend, matrix := fun _ _ addend => addend
-      transpose16 := fun lane item => (lane, item)
+      clampedMatrix := fun _ _ addend => addend, scaledMatrix := fun _ _ _ _ addend => addend
+      bf16Overflow := fun negative => if negative then 0xff7f else 0x7f7f, fp8NanNegative := fun _ => false, fp8Infinity := fun _ => 0
+      transpose16 := fun lane item => (lane, item), transpose8 := fun lane item => (lane, item)
       d16Other := id, atomicAdd := fun _ data => data, atomicAddBf16 := fun _ data => data, scalarOffsetChecked := true, maxTie := false, sharedBase := 1, privateBase := 2 }
 
 opaque device : Target → Device

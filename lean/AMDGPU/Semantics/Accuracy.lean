@@ -89,6 +89,20 @@ structure ApproximateInteger (device : Device) : Prop where
   normal : ∀ bits value, NormalValue bits value →
     WithinUlp (1 / ((value : ℚ) : ℝ)) (device.recipInteger bits)
 
+/-- The estimate of `2 ^ 32 / divisor` with which LLVM starts an unsigned division: `V_CVT_F32_U32`,
+`V_RCP_IFLAG_F32`, a multiplication by `2 ^ 32 - 512` and `V_CVT_U32_F32`. -/
+def divisionEstimate (target : Target) (divisor : Word) : Word :=
+  FOp1.eval target .cvtU32F32 (F32.mul target 0x4f7ffffe
+    (ApproxOp.eval target .rcpIflag (FOp1.eval target .cvtF32U32 divisor)))
+
+/-- The estimate is never too large, and too small by at most one unit and a relative error of 2^-21. An error of 1
+ULP in `V_RCP_IFLAG_F32` would not exclude an estimate that is too large. Both devices satisfy this for every
+divisor: the product stays 59 or more below `2 ^ 32`, and 775 replaces `2 ^ 11`. -/
+def DivisionEstimate (target : Target) : Prop :=
+  ∀ divisor : Word, divisor ≠ 0 →
+    divisor.toNat * (divisionEstimate target divisor).toNat < 2 ^ 32 ∧
+    2 ^ 32 ≤ divisor.toNat * (divisionEstimate target divisor).toNat + divisor.toNat + 2 ^ 11
+
 /-! ### Accumulation in aligned groups
 
 What gfx942 and gfx950 do, found by measurement. The manual does not describe it. No order of fused
@@ -236,6 +250,42 @@ def AlignedMatrix (target : Target) (small : Fp8Kind → FloatFormat) : Prop :=
     F32.decode ((device target).matrix form.format pairs addend) =
       F32.decode (matrixDot target small form.format pairs addend)
 
+/-- With `FP16_OVFL` set, products of `target` that stay finite are the same. One that overflows after some group
+of products does not become finite again. -/
+def ClampedMatrix (target : Target) (small : Fp8Kind → FloatFormat) : Prop :=
+  ∀ (form : MatrixForm) (pairs : List (Word × Word)) (addend : Word), pairs.length = form.depth →
+    (F32.decode (matrixDot target small form.format pairs addend)).number?.isSome →
+    F32.decode ((device target).clampedMatrix form.format pairs addend) =
+      F32.decode (matrixDot target small form.format pairs addend)
+
+/-- A product under the two scales of its block, which are biased exponents. 255 is a NaN. -/
+def scaledProduct (product : Value × ℤ) (scale : Word × Word) : Value × ℤ :=
+  if scale.1 = 255 ∨ scale.2 = 255 then (.nan, 0)
+  else
+    let exponent : ℤ := scale.1.toNat + scale.2.toNat - 254
+    match product.1 with
+    | .finite negative magnitude => (.finite negative (magnitude * (2 : ℚ) ^ exponent), product.2 + exponent)
+    | value => (value, product.2)
+
+/-- `V_MFMA_SCALE_F32_*`: the groups of the 8-bit formats, with scaled products. -/
+def scaledDot (target : Target) (small : Fp8Kind → FloatFormat) (format : MatrixFormat)
+    (pairs scales : List (Word × Word)) (addend : Word) : Word :=
+  match format with
+  | .fp8 a b =>
+    alignedGroups (smallGrouping target) (pairs.zipIdx.map fun (pair, k) =>
+      scaledProduct (codeProduct (small a) (small b) pair.1.toNat pair.2.toNat) (scales.getD (k / 32) (127, 127))) addend
+  | _ => addend
+
+/-- Products with block scales follow `scaledDot`, up to the bits of a NaN and, with `FP16_OVFL` set, as long as
+they stay finite. -/
+def AlignedScaledMatrix (target : Target) (small : Fp8Kind → FloatFormat) : Prop :=
+  ∀ (form : MatrixForm) (pairs scales : List (Word × Word)) (addend : Word), pairs.length = form.depth →
+    (F32.decode ((device target).scaledMatrix false form.format pairs scales addend) =
+      F32.decode (scaledDot target small form.format pairs scales addend)) ∧
+    ((F32.decode (scaledDot target small form.format pairs scales addend)).number?.isSome →
+      F32.decode ((device target).scaledMatrix true form.format pairs scales addend) =
+        F32.decode (scaledDot target small form.format pairs scales addend))
+
 /-- The lane and item from which `DS_READ_B64_TR_B16` fills an item of a lane, measured on gfx950. In
 each block of 16 lanes the four items of lanes 0 to 15 are the columns of a 16x4 matrix that is written
 back in the other order. -/
@@ -245,6 +295,14 @@ def transposedItem (lane : Fin 64) (item : Fin 4) : Fin 64 × Fin 4 :=
 /-- The manual only says that the data is transposed. -/
 def BlockTranspose (device : Device) : Prop :=
   ∀ (lane : Fin 64) (item : Fin 4), device.transpose16 lane item = transposedItem lane item
+
+/-- The lane and byte from which `DS_READ_B64_TR_B8` fills a byte of a lane, measured on gfx950. Each half of a
+block of 16 lanes receives the even or the odd lanes of the block. -/
+def transposedByte (lane : Fin 64) (item : Fin 8) : Fin 64 × Fin 8 :=
+  (Fin.ofNat 64 (lane.val / 16 * 16 + lane.val % 16 / 8 + 2 * item.val), Fin.ofNat 8 lane.val)
+
+def ByteTranspose (device : Device) : Prop :=
+  ∀ (lane : Fin 64) (item : Fin 8), device.transpose8 lane item = transposedByte lane item
 
 /-- How `Approximate` enters a statement: what `V_RCP_F32` leaves in an active lane. Every use of
 `Instr.approx` has the same form. -/

@@ -415,6 +415,12 @@ def vop1 (target : Target) (word : Nat) (extra : Option Nat) : Result Instr :=
   | 15, _, _ => return .cvtF32F64 target false dst (← fsrc64 src)
   | 16, _, _ => return .cvtF64F32 target false (← vgprPair (256 + dst)) (← vsrc src extra)
   | 37, _, _ => return .f64 target .rcp (← vgprPair (256 + dst)) (← fsrc64 src) ⟨.scalar (.lit 0), false⟩ ⟨.scalar (.lit 0), false⟩
+  -- The other fields of the SDWA word are fixed (table 31).
+  | 86, 249, some control => do
+    let upper := field control 16 8 == 5
+    require (field control 8 8 == 6 && field control 24 8 == 0 && (upper || field control 16 8 == 4)) "SDWA fields of v_cvt_pk_f32_fp8"
+    return .unpackFp8 target upper (← vgprPair (256 + dst)) (field control 0 8) none
+  | 86, _, _ => return .unpackFp8 target false (← vgprPair (256 + dst)) (← vgprOnly src) none
   | 82, _, _ => return .vop1 .mov (accReg + dst) (.vgpr (accReg + (← vgprOnly src)))
   | 89, _, _ => do
     requireGfx950 target "v_permlane16_swap_b32"
@@ -520,6 +526,11 @@ def vop2 (target : Target) (word : Nat) (extra : Option Nat) : Result Instr :=
       return operation.instr dst vccReg (← vsrc source extra) b
         (if operation.carryIn then some vccReg else none)
     | _, _ => .error s!"VOP2 opcode {op}"
+
+/-- The scale of an FP8 conversion: a VGPR or a float constant (section 7.3 of the CDNA4 manual). -/
+def scaleSource (code : Nat) : Result VSrc := do
+  require (256 ≤ code || 240 ≤ code && code ≤ 247) s!"scale {code}"
+  vsrc code none
 
 def vop3 (target : Target) (word high : Nat) : Result Instr := do
   let dst := field word 0 8
@@ -661,6 +672,19 @@ def vop3 (target : Target) (word high : Nat) : Result Instr := do
   | 616 => do
     requireGfx950 target "v_cvt_pk_bf16_f32"
     int2 (.cvtPkBf16 target)
+  | 674 | 565 => do
+    -- `OP_SEL[3]` selects the half of the result. The operands are VGPRs (section 7.3).
+    require (field word 8 6 == 0 && field word 15 1 == 0 && field high 27 5 == 0) "VOP3 modifiers"
+    let scaled := field word 16 10 == 565
+    if scaled then requireGfx950 target "v_cvt_scalef32_pk_fp8_f32" else unused
+    let scale ← if scaled then some <$> scaleSource sourceC else pure none
+    return .packFp8 target false (field word 14 1 == 1) dst (← vgprOnly sourceA) (← vgprOnly sourceB) scale
+  | 569 => do
+    requireGfx950 target "v_cvt_scalef32_pk_f32_fp8"
+    require (field word 8 3 == 0 && field word 12 4 == 0 && field high 27 5 == 0) "VOP3 modifiers"
+    unused
+    return .unpackFp8 target (field word 11 1 == 1) (← vgprPair (256 + dst)) (← vgprOnly sourceA)
+      (some (← scaleSource sourceB))
   | 645 => int2 .mulLoU32
   | 646 => int2 .mulHiU32
   | 647 => int2 .mulHiI32
@@ -770,7 +794,7 @@ def packed (target : Target) (word high : Nat) : Result Instr := do
 overlaps an operand other than the addend itself. The compiler emits that for the 4-register result
 only, so a 16-register result with such an overlap is rejected. -/
 def matrix (inputRegs outputRegs : Nat) (build : (dst a b : VReg) → VReg ⊕ Word → Instr)
-    (word high : Nat) : Result Instr := do
+    (word high : Nat) (overlap : Bool := false) : Result Instr := do
   require (field word 8 7 == 0 && field high 29 3 == 0) "MFMA broadcast controls"
   let accumulator := field word 15 1 == 1
   let input (code : Nat) (accumulator : Bool) : Result VReg := do
@@ -779,7 +803,7 @@ def matrix (inputRegs outputRegs : Nat) (build : (dst a b : VReg) → VReg ⊕ W
   let a ← input (field high 0 9) (field high 27 1 == 1)
   let b ← input (field high 9 9) (field high 28 1 == 1)
   let overlapAllowed := outputRegs == 4
-  require (overlapAllowed || disjoint dst outputRegs a inputRegs && disjoint dst outputRegs b inputRegs)
+  require (overlap || overlapAllowed || disjoint dst outputRegs a inputRegs && disjoint dst outputRegs b inputRegs)
     "MFMA destination overlaps a factor"
   let source := field high 18 9
   if 256 ≤ source then
@@ -813,6 +837,38 @@ def matrixForm? : Nat → Option MatrixForm
   | 119 => some { format := .fp8 .fp8 .fp8, large := true }
   | _ => none
 
+/-- `V_MFMA_F32_*_F8F6F4` and its form with scales, which sets `ABID[0]`. `CBSZ` and `BLGP` name the formats of the
+factors. The manual does not forbid a result that overlaps a factor. A captured kernel has one with 32 rows, and
+gfx950 then returns what it returns for separate registers. -/
+def smallMatrix (target : Target) (scaled : Bool)
+    (build : MatrixForm → (dst a b : VReg) → VReg ⊕ Word → Instr) (word high : Nat) : Result Instr := do
+  let op := field word 16 7
+  requireGfx950 target s!"v_mfma with VOP3P opcode {op}"
+  require (op == 45 || op == 46) s!"VOP3P opcode {op} after scales"
+  require (field word 11 4 == scaled.toNat) "MFMA scale control"
+  let kind (code : Nat) : Result Fp8Kind :=
+    match code with
+    | 0 => return .fp8
+    | 1 => return .bf8
+    | _ => .error s!"matrix format {code}"
+  let a ← kind (field word 8 3)
+  let b ← kind (field high 29 3)
+  let form : MatrixForm := { format := .fp8 a b, large := op == 46, deep := true }
+  matrix form.inputRegs form.outputRegs (build form) (word - 2 ^ 8 * field word 8 7) (high % 2 ^ 29)
+    (overlap := true)
+
+/-- `V_MFMA_SCALE_F32_*` (section 7.2.1 of the CDNA4 manual). The first two words hold the scales, the others are
+those of a product. -/
+def scaledMatrix (target : Target) (word high second secondHigh : Nat) : Result Instr := do
+  require (field word 0 11 == 0 && field word 13 3 == 0 && field high 18 9 == 0 && field high 29 3 == 0) "fields of matrix scales"
+  require (field second 23 9 == 0b110100111) "encoding after matrix scales"
+  let scale (index : Nat) : Result (VReg × Fin 4) :=
+    return (← vgprOnly (field high (9 * index) 9),
+      Fin.ofNat 4 (field word (11 + index) 1 + 2 * field high (27 + index) 1))
+  let scaleA ← scale 0
+  let scaleB ← scale 1
+  smallMatrix target true (fun form dst a b c => .matrixScaled target form dst a b c scaleA scaleB) second secondHigh
+
 def vop3p (target : Target) (word high : Nat) : Result Instr :=
   let accMove := do
     require (field word 8 8 == 0x40 && field high 9 23 == 3 <<< 18) "VOP3P modifiers"
@@ -835,6 +891,7 @@ def vop3p (target : Target) (word high : Nat) : Result Instr :=
   | 89 => do
     accMove
     return .vop1 .mov (accReg + field word 0 8) (← vsrc (field high 0 9) none)
+  | 45 | 46 => smallMatrix target false (.matrix target) word high
   | 96 => mfma target .m32x32x8 word high
   | 97 => mfma target .m16x16x16 word high
   | op =>
@@ -945,12 +1002,14 @@ def mubuf (target : Target) (word high : Nat) : Result Instr := do
       requireGfx950 target "buffer_load_dwordx4 into LDS"
       return .ldsLoad target 4 address resource
     .error s!"MUBUF opcode {op} into LDS"
+  -- A register or an integer from 0 to 64.
+  require (scalar < 102 || 128 ≤ scalar && scalar ≤ 192) "MUBUF scalar offset"
+  let location : Address ←
+    if scalar == 128 then pure (.buffer address resource offset)
+    else (Address.bufferBase target address resource · offset) <$> ssrc scalar none
   if scalar != 128 then
-    require (scalar < 102 && op ∈ [20, 21, 22, 23, 28, 29, 30, 31]) "MUBUF scalar offset"
-    let location : Address := .bufferBase target address resource scalar offset
-    if op < 28 then return .load (op - 19) (← data (op - 19)) location
-    return .store (op - 27) (← data (op - 27)) location
-  let location : Address := .buffer address resource offset
+    if 20 ≤ op && op ≤ 23 then return .load (op - 19) (← data (op - 19)) location
+    if 28 ≤ op && op ≤ 31 then return .store (op - 27) (← data (op - 27)) location
   match op with
   | 20 => return .bufferLoad 1 (← data 1) address resource offset
   | 21 => return .bufferLoad 2 (← data 2) address resource offset
@@ -1077,6 +1136,10 @@ def ds (target : Target) (word high : Nat) : Result Instr := do
     requireGfx950 target "ds_read_b64_tr_b16"
     noData
     return .dsReadTr16 target (← result 2) address offset
+  | 226 => do
+    requireGfx950 target "ds_read_b64_tr_b8"
+    noData
+    return .dsReadTr8 target (← result 2) address offset
   | 255 => read 4
   | 45 => atomic .swap true
   | op =>
@@ -1184,6 +1247,10 @@ def instruction (target : Target) (word : Nat) (rest : List Nat) : Result (Instr
   else if field word 25 7 = 0b0111110 then short vectorLiteral vopc
   else if field word 31 1 = 0 then
     short (vectorLiteral || vectorControl || field word 25 6 == 23) (vop2 target)
+  else if field word 16 16 = 0b1101001110101100 then
+    match rest with
+    | high :: second :: secondHigh :: _ => return (← scaledMatrix target word high second secondHigh, 4)
+    | _ => .error "truncated instruction"
   else if field word 23 9 = 0b110100111 then long (vop3p target)
   else if field word 26 6 = 0b110100 then long (vop3 target)
   else if field word 26 6 = 0b110000 then long smem
