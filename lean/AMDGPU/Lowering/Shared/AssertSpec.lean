@@ -1,0 +1,132 @@
+import Spec.Assert
+import AMDGPU.Lowering.Shared.Reflect
+
+/-!
+Expected behaviour of source-line assertions, written from their meaning without importing proofs.
+An assertion that sets only its place and its claim must claim exactly that for every proof and
+every kernel of the file, and must leave the obligation to prove it in place.
+-/
+
+namespace AMDGPU.Shared
+
+open Spec Spec.Numerics
+
+/-! ### Values an assertion names -/
+
+/-- The machine values an assertion names are opaque: no proof can use a value for them, so a claim
+about them holds only where an execution establishes it. -/
+def AssertValuesOpaque : Prop :=
+  (opaque_constants% Spec.Assert) = [
+    ("Spec.arrivalPhase", "ℕ → ℤ"),
+    ("Spec.arrivalPhaseOf", "String → ℕ → String → ℕ → ℤ"),
+    ("Spec.blockIdx", "ℕ → ℤ"),
+    ("Spec.completedPhases", "ℕ → ℤ"),
+    ("Spec.completedPhasesOf", "String → ℕ → String → ℕ → ℤ"),
+    ("Spec.ctaOperandAt", "ℕ → ℕ → ℤ"),
+    ("Spec.current", "ℕ → ℤ"),
+    ("Spec.currentOf", "String → ℕ → String → ℕ → ℤ"),
+    ("Spec.exactValueAt", "ℕ → WithBot ℝ"),
+    ("Spec.executions", "ℕ → ℤ"),
+    ("Spec.executionsIn", "String → ℕ → ℤ"),
+    ("Spec.executionsOf", "String → ℕ → String → ℕ → ℤ"),
+    ("Spec.executionsPerTile", "String → ℕ → String → ℕ → ℤ"),
+    ("Spec.fieldAt", "ℕ → ℕ → ℤ"),
+    ("Spec.finalOf", "String → ℕ → String → ℕ → ℕ → ℤ"),
+    ("Spec.gridDim", "ℕ → ℤ"),
+    ("Spec.loopIteration", "ℤ"),
+    ("Spec.operandAt", "ℕ → ℕ → ℤ"),
+    ("Spec.ownIndex", "ℤ"),
+    ("Spec.registerAtPtx", "ℕ → ℕ → ℤ"),
+    ("Spec.registerOf", "String → ℕ → String → ℕ → ℕ → ℤ"),
+    ("Spec.src", "String → ℤ"),
+    ("Spec.srcAt", "String → ℤ → ℤ"),
+    ("Spec.swizzle", "ℕ → ℕ → ℤ → ℤ → ℤ"),
+    ("Spec.threadIdx", "ℕ → ℤ"),
+    ("Spec.tileIteration", "ℤ"),
+    ("Spec.valueAt", "ℕ → ℤ"),
+    ("Spec.valueAtIteration", "String → ℕ → String → ℕ → ℤ"),
+    ("Spec.valueAtIterationInCta", "String → ℕ → String → ℕ → ℕ → ℤ"),
+    ("Spec.valueAtIterationPtx", "ℕ → ℤ"),
+    ("Spec.valueAtWrite", "ℕ → ℕ → ℤ"),
+    ("Spec.valueIn", "String → ℕ → ℤ"),
+    ("Spec.valueOf", "String → ℕ → String → ℕ → ℤ"),
+    ("Spec.valueOfWrite", "String → ℕ → String → ℕ → ℕ → ℤ"),
+    ("Spec.valueOperandAt", "ℕ → ℕ → ℤ")]
+
+/-- A kernel parameter and a compiled constant are both the source variable of that name. -/
+def SourceNamesExpected : Prop := ∀ name : String, param name = src name ∧ constant name = src name
+
+/-! ### Assertions -/
+
+/-- An assertion with only a place and a claim is a cut of its line's own value for every proof of
+every kernel of the file. It has no contract, so it must be proved, and no case split, abstraction,
+range or numeric assumption is added. -/
+def AssertDefaultsExpected : Prop :=
+  ∀ (file : String) (line : ℕ) (claim : ℤ → Prop),
+    let written : KernelAssert := { file, line, holds := claim }
+    written.holds = claim ∧ written.contract = none ∧ written.goal = .holds ∧
+    written.proveBy = .integers ∧ written.proofs = [] ∧ written.kernels = [] ∧
+    written.signed = true ∧ written.operand = none ∧ written.final = none ∧
+    written.inlinedAt = none ∧ written.ptx = [] ∧ written.load = none ∧ written.write = none ∧
+    written.cases = [] ∧ written.facts = [] ∧ written.before = none ∧
+    written.holdsExact.isNone ∧ written.exactRange = none ∧ written.zeroOrAtLeast = none ∧
+    written.ghost = false ∧ written.openBranch = false ∧ written.shift = false ∧
+    written.weightedAverage = false ∧ written.readsInDomain = false ∧
+    written.expandReads = false ∧ written.byBitvector = false ∧ written.stepwise = false
+
+/-- The second event of an order names a line, the related threads and no proof hint. -/
+def BeforeDefaultsExpected : Prop :=
+  ∀ (file : String) (line : ℕ) (threads : ℕ → ℕ → Bool),
+    let written : Before := { file, line, threads }
+    written.inlinedAt = none ∧ written.via = [] ∧ written.threads = threads
+
+/-- The goals, provers and proofs are pairwise different choices, and an unspecified choice is the
+ordinary one. -/
+def AssertChoicesExpected : Prop :=
+  (default : AssertGoal) = .holds ∧ (default : AssertProver) = .integers ∧
+  ([.holds, .finalValue, .tiles, .countOrder, .splitIterations, .splitTiles, .through, .readCells,
+    .invariant, .count, .runOrder] : List AssertGoal).Pairwise (fun a b => (a == b) = false) ∧
+  ([.dlf, .race, .functional, .numerics] : List AssertUse).Pairwise (fun a b => (a == b) = false) ∧
+  ((AssertProver.integers == .rewrite) = false)
+
+/-! ### Covers -/
+
+/-- A cover relates `n` integers: its domain is a proposition of them, its witness a workgroup and an
+iteration, its facts proved propositions, its writers conditions with the tuples that write. -/
+def CoverTypesExpected : Prop :=
+  CoverDomain 0 = Prop ∧ CoverDomain 2 = (ℤ → ℤ → Prop) ∧
+  CoverWitness 0 = (ℤ × ℤ) ∧ CoverWitness 2 = (ℤ → ℤ → ℤ × ℤ) ∧
+  CoverFacts 0 = List { p : Prop // p } ∧ CoverFacts 2 = (ℤ → ℤ → List { p : Prop // p }) ∧
+  CoverWriters 0 = List (Prop × List ℤ) ∧ CoverWriters 2 = (ℤ → ℤ → List (Prop × List ℤ))
+
+/-- A cover with only values and a domain claims neither uniqueness nor a loop, and carries no
+witness: the claim is still to be proved. -/
+def CoverDefaultsExpected : Prop :=
+  ∀ (file : String) (line : ℕ) (domain : ℤ → Prop),
+    let place : CoverAt := { file, line }
+    let written : KernelCover := { values := [[place]], domain := domain }
+    place.inlinedAt = none ∧ place.ptx = [] ∧ written.domain = domain ∧
+    written.bijective = false ∧ written.perIteration = false ∧ written.witness.isNone ∧
+    written.facts.isNone ∧ written.writers.isNone
+
+/-! ### Shared buffers -/
+
+/-- A buffer assertion without a format or width is of binary32 elements of four bytes. -/
+def BufferAssertDefaultsExpected : Prop :=
+  ∀ (file buffer : String) (line : ℕ) (base elements : ℤ) (coords : ℤ → Fin 1 → ℤ)
+    (domain : (Fin 1 → ℤ) → Prop) (claim : (Fin 1 → ℤ) → ℚ → Prop),
+    let written : KernelBufferAssert ℚ 1 :=
+      { file, line, buffer, base, elements, coords, domain, holds := claim }
+    written.width = 4 ∧ written.format = .fp32 ∧
+    8 * written.width = 1 + written.format.ebits + written.format.mbits ∧
+    written.holds = claim ∧ written.domain = domain ∧ written.coords = coords ∧
+    written.readsInDomain = false ∧ written.ptx = []
+
+/-- Assertions over a specification are functions of its state and inputs, in that order. -/
+def AssertsOverSpecExpected : Prop :=
+  ∀ (In Out State : Type) (spec : KernelSpec In Out State),
+    Asserts spec = (State → In → List KernelAssert) ∧
+    Covers spec = (State → In → List KernelCover) ∧
+    BufferAsserts spec ℚ 2 = (State → In → List (KernelBufferAssert ℚ 2))
+
+end AMDGPU.Shared
