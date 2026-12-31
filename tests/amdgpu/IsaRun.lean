@@ -1,4 +1,5 @@
 import AMDGPU.Frontend.Decode
+import AMDGPU.Lowering.FloatFormat
 import AMDGPU.Semantics.Accuracy
 import AMDGPU.Semantics.Atomic
 import AMDGPU.Semantics.WaitStates
@@ -44,6 +45,10 @@ def startMemory : Space → Memory
 def finish (op : Pending) (regs : Regs) (memory : Space → Memory) : Regs × (Space → Memory) :=
   (regs.setAll (op.regWrites memory), fun space => (memory space).writes (op.stores space))
 
+def small (target : Target) : Fp8Kind → Spec.Numerics.FloatFormat
+  | .fp8 => target.fp8
+  | .bf8 => target.bf8
+
 /-- `Instr.effect`, with `alignedDot` and `matrixDot` in place of the undocumented accumulation. -/
 def effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
   match instr with
@@ -61,7 +66,7 @@ def effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
       | .inr value => fun _ => Vector.replicate 64 value
     if r.full then
       .regs ((List.range form.outputRegs).map fun reg => .v (dst + reg) Pending.allLanes
-        (form.result (matrixDot target form.format) (r.block a form.inputRegs) (r.block b form.inputRegs)
+        (form.result (matrixDot (small target) form.format) (r.block a form.inputRegs) (r.block b form.inputRegs)
           addend reg)) next
     else .fault
   | _ => instr.effect r next

@@ -1,4 +1,3 @@
-import AMDGPU.Lowering.FloatFormat
 import AMDGPU.Semantics.Wave
 import Mathlib.Analysis.SpecialFunctions.Log.Base
 import Mathlib.Analysis.SpecialFunctions.Pow.Real
@@ -190,12 +189,10 @@ def AlignedDot (device : Device) : Prop :=
     F32.decode (device.dot pairs addend) = F32.decode (alignedDot pairs addend)
 
 /-- The other formats. 16-bit formats take groups of 8 as well, 8-bit formats groups of 16 with two partial
-sums. Binary32 products are fused into the sum one after the other. -/
-def matrixDot (target : Target) (format : MatrixFormat) (pairs : List (Word × Word)) (addend : Word) :
-    Word :=
-  let small (kind : Fp8Kind) : FloatFormat := match kind with
-    | .fp8 => target.fp8
-    | .bf8 => target.bf8
+sums. Binary32 products are fused into the sum one after the other. `small` gives the encodings of the
+8-bit formats, which `Target.fp8` and `Target.bf8` name for each target. -/
+def matrixDot (small : Fp8Kind → FloatFormat) (format : MatrixFormat) (pairs : List (Word × Word))
+    (addend : Word) : Word :=
   let products (F G : FloatFormat) := pairs.map fun pair => codeProduct F G pair.1.toNat pair.2.toNat
   match format with
   | .f32 => pairs.foldl (fun sum pair => F32.addValue
@@ -204,11 +201,11 @@ def matrixDot (target : Target) (format : MatrixFormat) (pairs : List (Word × W
   | .bf16 => alignedGroups 8 false (products .bf16 .bf16) addend
   | .fp8 a b => alignedGroups 16 true (products (small a) (small b)) addend
 
-/-- Matrix products of a target follow `matrixDot`, up to the bits of a NaN. -/
-def AlignedMatrix (target : Target) : Prop :=
+/-- Matrix products of `device` follow `matrixDot`, up to the bits of a NaN. -/
+def AlignedMatrix (small : Fp8Kind → FloatFormat) (device : Device) : Prop :=
   ∀ (form : MatrixForm) (pairs : List (Word × Word)) (addend : Word), pairs.length = form.depth →
-    F32.decode ((device target).matrix form.format pairs addend) =
-      F32.decode (matrixDot target form.format pairs addend)
+    F32.decode (device.matrix form.format pairs addend) =
+      F32.decode (matrixDot small form.format pairs addend)
 
 /-- `DS_READ_B64_TR_B16` transposes the 4x4 blocks formed by the four items of lanes that are `stride`
 apart. The manual names no stride. -/
