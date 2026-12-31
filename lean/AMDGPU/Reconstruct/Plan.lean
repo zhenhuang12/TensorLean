@@ -66,13 +66,13 @@ def Plain : Space → Nat → Prop
 structure OpValid (access : Access) (g : Group) (i : Fin waves) (interval : Nat) (op : Pending) :
     Prop where
   allowed : op.Allowed access
-  reads : ∀ entry ∈ op.reads, ∀ k < 4, P.Free g interval entry.1 (entry.2 + k) ∧
+  reads : ∀ entry ∈ op.reads, ∀ k < op.size, P.Free g interval entry.1 (entry.2 + k) ∧
     P.target g interval entry.1 (entry.2 + k) = P.view g interval entry.1 (entry.2 + k)
-  stores : ∀ space, ∀ entry ∈ op.stores space, ∀ k < 4,
+  stores : ∀ space, ∀ entry ∈ op.stores space, ∀ k < op.size,
     P.Owned g i interval space (entry.1 + k) ∧
     P.target g interval space (entry.1 + k) = wordByte entry.2 k
   /-- Atomic operations have their own rule, `Next.update`. -/
-  plain : op.atomic = none := by rfl
+  plain : op.isAtomic = false := by rfl
 
 /-- Stores the wave has issued to a memory. LDS stores count from the last barrier on. -/
 def _root_.AMDGPU.Point.stored (x : Point) : Space → List Pending
@@ -140,7 +140,8 @@ inductive Next (program : Program) (access : Access) (g : Group) (i : Fin waves)
       (clear : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false)
       (effect : instr.effect x.regs (x.pc + size) = .memory queue op)
       (allowed : op.Allowed access) (load : ∀ space, op.written space = [])
-      (reads : ∀ entry ∈ op.reads, ∀ k < 4, P.Readable g i x op entry.1 (entry.2 + k)) :
+      (reads : ∀ entry ∈ op.reads, ∀ k < op.size, P.Readable g i x op entry.1 (entry.2 + k))
+      (plain : op.isAtomic = false := by rfl) :
       Next program access g i x (P.push g x queue op (x.pc + size))
   /-- An atomic operation adds to accumulated words. -/
   | update {instr size queue kind writes} (active : x.finished = false)
@@ -173,7 +174,7 @@ inductive Next (program : Program) (access : Access) (g : Group) (i : Fin waves)
 
 /-- An operation in the list stores to this byte. -/
 def Covers (ops : List Pending) (space : Space) (byte : Nat) : Prop :=
-  ∃ op ∈ ops, ∃ entry ∈ op.stores space, entry.1 ≤ byte ∧ byte < entry.1 + 4
+  ∃ op ∈ ops, ∃ entry ∈ op.stores space, entry.1 ≤ byte ∧ byte < entry.1 + op.size
 
 /-- The points each wave passes, from its launch state to its end. -/
 structure Path (Group : Type) (waves : Nat) where

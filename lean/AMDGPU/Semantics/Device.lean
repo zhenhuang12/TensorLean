@@ -28,12 +28,22 @@ structure Device where
   /-- The lane and 16-bit item that `DS_READ_B64_TR_B16` moves to an item of a lane. The manual only
   says that the data is transposed. -/
   transpose16 : Fin 64 → Fin 4 → Fin 64 × Fin 4
+  /-- What a D16 load leaves in the other half of its register, given that half before the load. The
+  manual says that it is preserved. LLVM does not rely on that when SRAM ECC is on. -/
+  d16Other : Half → Half
+  /-- `ADD_F32` as an atomic operation outside LDS. Section 10.3.1 says that it flushes denormals, but
+  not whether that covers operands and what sign remains. -/
+  atomicAdd : Word → Word → Word
+  /-- The upper halves of the addresses in the shared and the private aperture of flat memory. -/
+  sharedBase : Word
+  privateBase : Word
 
 instance : Inhabited Device where
   default :=
     { exp2 := id, log2 := id, recip := id, divScale := fun value _ _ => (value, false)
       fmasDenormal := fun _ value _ _ => value, divUnderflow := fun _ => 0
-      dot := fun _ addend => addend, transpose16 := fun lane item => (lane, item) }
+      dot := fun _ addend => addend, transpose16 := fun lane item => (lane, item)
+      d16Other := id, atomicAdd := fun _ data => data, sharedBase := 1, privateBase := 2 }
 
 opaque device : Target → Device
 

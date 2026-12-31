@@ -95,7 +95,7 @@ theorem vload_lands (m : Machine Group waves) (g : Group) (i : Fin waves) (rest 
     split
     · cases address word lane with
       | none => rfl
-      | some place => exact loadedWord_read m g .vector space _ (allowed.views word lane) place
+      | some place => exact loadedWord_read m g .vector space _ (allowed.views nofun word lane) place
     · rfl
   · rw [complete_wave, writes]
     refine outside index ?_
@@ -166,7 +166,7 @@ theorem load_param_expected : LoadParamExpected Group waves := by
     have value := inside word (by omega)
     simp only [Nat.add_zero] at value
     simp only [value]
-    simpa [values, addresses] using loadedWord_read m g .scalar .global _ (allowed.views word 0) _
+    simpa [values, addresses] using loadedWord_read m g .scalar .global _ (allowed.views nofun word 0) _
   · rw [complete_wave, writes]
     exact congrFun vgpr index
   · rw [complete_wave, writes]

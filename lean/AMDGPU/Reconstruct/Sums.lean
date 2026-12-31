@@ -18,11 +18,17 @@ theorem Rmw.eval_right_comm (kind : Rmw) (word a b : Word) :
   · rw [BitVec.add_assoc, BitVec.add_comm a, ← BitVec.add_assoc]
   · rw [BitVec.and_assoc, BitVec.and_comm a, ← BitVec.and_assoc]
   · rw [BitVec.or_assoc, BitVec.or_comm a, ← BitVec.or_assoc]
+  · rw [BitVec.xor_assoc, BitVec.xor_comm a, ← BitVec.xor_assoc]
   all_goals
-    apply BitVec.eq_of_toNat_eq
-    simp only [BitVec.le_def]
-    repeat' split
-    all_goals omega
+    first
+    | apply BitVec.eq_of_toNat_eq
+      simp only [BitVec.le_def]
+      repeat' split
+      all_goals omega
+    | apply BitVec.eq_of_toInt_eq
+      simp only [BitVec.sle, decide_eq_true_eq]
+      repeat' split
+      all_goals omega
 
 instance (kind : Rmw) : RightCommutative kind.eval := ⟨kind.eval_right_comm⟩
 
@@ -41,6 +47,16 @@ theorem writes_apart (list : List (Nat × Word)) (byte : Nat) :
     intro memory apart
     exact (ih _ fun other member => apart other (by simp [member])).trans
       (write_apart _ _ _ _ (apart entry (by simp)))
+
+theorem put_apart (size : Nat) (list : List (Nat × Word)) (byte : Nat) :
+    ∀ memory : Memory, (∀ entry ∈ list, ¬(entry.1 ≤ byte ∧ byte < entry.1 + size)) →
+      memory.put size list byte = memory byte := by
+  induction list with
+  | nil => exact fun _ _ => rfl
+  | cons entry list ih =>
+    intro memory apart
+    exact (ih _ fun other member => apart other (by simp [member])).trans
+      (ite_eq_right (apart entry (by simp)))
 
 theorem updates_apart (kind : Rmw) (list : List (Nat × Word)) (byte : Nat) :
     ∀ memory : Memory, (∀ entry ∈ list, ¬(entry.1 ≤ byte ∧ byte < entry.1 + 4)) →
@@ -91,6 +107,122 @@ theorem Machine.atomic_order_expected : Machine.AtomicOrderExpected := by
     Memory.updates_read _ _ aligned _ _ first, Memory.updates_read _ _ aligned _ _ second,
     ← List.foldl_append, ← List.foldl_append]
   exact List.perm_append_comm.foldl_eq _
+
+/-! ### Lanes of an atomic instruction -/
+
+namespace Atomic
+
+/-- The entry of `Pending.written` for a lane. -/
+def turn (op : Atomic) (lane : Fin 64) : Nat × Word :=
+  ((op.address? lane).getD 0, BitVec.ofNat 32 lane)
+
+theorem written_turns (op : Atomic) :
+    (Pending.lanewise op).written op.space = op.lanes.map op.turn := by
+  simp only [Pending.written, ite_true, lanes]
+  induction List.finRange 64 with
+  | nil => rfl
+  | cons lane rest ih =>
+    cases found : op.address? lane <;> simp [found, ih, turn]
+
+theorem lanesOf_turns (op : Atomic) (lanes : List (Fin 64)) :
+    lanesOf (lanes.map op.turn) = lanes := by
+  rw [lanesOf, List.map_map]
+  refine (List.map_congr_left fun lane _ => ?_).trans (List.map_id _)
+  apply Fin.ext
+  simp only [Function.comp_apply, turn, Fin.ofNat, BitVec.toNat_ofNat, id]
+  omega
+
+theorem rmw?_eval {op : AtomicOp} {kind : Rmw} {operand : Word → Word}
+    (found : op.rmw? = some (kind, operand)) (old data compare : Word) :
+    op.eval old data compare = kind.eval old (operand data) := by
+  cases op <;> simp only [AtomicOp.rmw?, Option.some.injEq, Prod.mk.injEq, reduceCtorEq] at found
+  all_goals
+    obtain ⟨rfl, rfl⟩ := found
+    simp only [AtomicOp.eval, Rmw.eval, id]
+  · exact BitVec.sub_eq_add_neg ..
+  · by_cases same : old = data
+    · simp [same]
+    · have : old.toInt ≠ data.toInt := fun equal => same (BitVec.toInt_inj.mp equal)
+      simp only [BitVec.slt, BitVec.sle, decide_eq_true_eq]
+      split <;> split <;> first | rfl | (exfalso; omega)
+  · by_cases same : old = data
+    · simp [same]
+    · have : old.toNat ≠ data.toNat := fun equal => same (BitVec.toNat_inj.mp equal)
+      simp only [BitVec.ult, BitVec.le_def, decide_eq_true_eq]
+      split <;> split <;> first | rfl | (exfalso; omega)
+  · by_cases same : old = data
+    · simp [same]
+    · have : old.toInt ≠ data.toInt := fun equal => same (BitVec.toInt_inj.mp equal)
+      simp only [BitVec.sle, decide_eq_true_eq]
+      split <;> split <;> first | rfl | (exfalso; omega)
+  · by_cases same : old = data
+    · simp [same]
+    · have : old.toNat ≠ data.toNat := fun equal => same (BitVec.toNat_inj.mp equal)
+      simp only [BitVec.ule, BitVec.le_def, decide_eq_true_eq]
+      split <;> split <;> first | rfl | (exfalso; omega)
+
+end Atomic
+
+theorem Machine.lanewise_expected : Machine.LanewiseExpected := by
+  intro Group waves m g op
+  refine ⟨fun result allowed => ?_, fun lanes perm => ?_⟩
+  · refine ⟨lanesOf (result.order op.space), ?_, rfl, ?_⟩
+    · have := (allowed.order op.space).map fun entry => (Fin.ofNat 64 entry.2.toNat : Fin 64)
+      rw [op.written_turns] at this
+      exact this.trans (.of_eq (op.lanesOf_turns op.lanes))
+    · simp only [Pending.loaded, Atomic.regWrites]
+      refine List.map_congr_left fun dst _ => congrArg _ (congrArg _ (funext fun lane => ?_))
+      rw [allowed.turns op rfl 0 lane]
+      rfl
+  · refine ⟨{ views := fun _ lane => op.run (m.memory g op.space) (lanes.takeWhile (· ≠ lane))
+              order := fun space => if space = op.space then lanes.map op.turn else [] },
+      ⟨fun plain => absurd rfl (plain op), ?_, fun space => ?_⟩, ?_, rfl⟩
+    · rintro _ ⟨rfl⟩ k lane
+      simp only [Pending.space, ite_true, op.lanesOf_turns]
+    · by_cases here : space = op.space
+      · subst here
+        rw [op.written_turns]
+        simpa only [ite_true] using perm.map op.turn
+      · simp [Pending.written, here, Ne.symm here]
+    · simp only [Pending.land, ite_true, op.lanesOf_turns]
+
+theorem Machine.commuting_expected : Machine.CommutingExpected := by
+  intro op space kind writes found
+  unfold Atomic.pending at found
+  split at found
+  · rename_i kind' operand none_returned known
+    cases found
+    refine ⟨none_returned, rfl, fun aligned memory lanes order perm order_perm word whole => ?_⟩
+    let entry (lane : Fin 64) : Option (Nat × Word) :=
+      (op.address? lane).map (·, operand op.data[lane])
+    have run : ∀ (lanes : List (Fin 64)) memory,
+        op.run memory lanes = memory.updates kind (lanes.filterMap entry) := by
+      intro lanes
+      induction lanes with
+      | nil => exact fun _ => rfl
+      | cons lane rest ih =>
+        intro memory
+        refine (ih _).trans ?_
+        cases address : op.address? lane with
+        | none => simp [entry, address, Atomic.step]
+        | some place =>
+          simp [entry, address, Atomic.step, Memory.updates, Atomic.rmw?_eval known]
+    have whole_words : ∀ x ∈ (List.finRange 64).filterMap entry, x.1 % 4 = 0 := by
+      intro x member
+      obtain ⟨lane, -, same⟩ := List.mem_filterMap.mp member
+      obtain ⟨place, address, rfl⟩ := Option.map_eq_some_iff.mp same
+      exact aligned lane place address
+    have active : op.lanes.filterMap entry = (List.finRange 64).filterMap entry := by
+      simp only [Atomic.lanes]
+      induction List.finRange 64 with
+      | nil => rfl
+      | cons lane rest ih =>
+        cases address : op.address? lane <;> simpa [address, entry] using ih
+    have same := (perm.filterMap entry).trans (.of_eq active)
+    rw [run, Memory.updates_read _ _ whole _ _ fun x member => whole_words x (same.subset member),
+      Memory.updates_read _ _ whole _ _ fun x member => whole_words x (order_perm.subset member)]
+    exact ((same.trans order_perm.symm).filterMap _).foldl_eq _
+  · cases found
 
 namespace Pending
 

@@ -42,6 +42,7 @@ theorem issue?_sound {w w' : Wave} (h : issue? program w = some w') : Issue prog
         exact .exit running fetch ‹_› (List.isEmpty_iff.mp idle)
       · cases h
     · cases h
+    · cases h
   · cases h
 
 theorem act?_acts {m m' : Machine Group waves} {agent : Agent Group waves}

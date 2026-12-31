@@ -113,7 +113,7 @@ def issue? (program : Program) (w : Wave) : Option Wave :=
       else none
     | .barrier => some { w with pc := w.pc + size, status := .barrier }
     | .exit => if w.outstanding.isEmpty then some { w with status := .done } else none
-    | .fault => none
+    | .fault | .flat _ => none
   | _, _ => none
 
 /-- The step of one agent on coherent memory. LDS operations complete in issue order and only

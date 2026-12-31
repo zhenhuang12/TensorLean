@@ -49,29 +49,24 @@ theorem Inv.writes [Fintype Group] (V : P.Valid program access start path) {inte
     {m : Machine Group waves} (inv : Inv P path interval n m) {g i op}
     (member : op ∈ (m.wave g i).outstanding) {space byte} (writes : op.WritesAt space byte) :
     (P.Plain space byte ∧ P.Owned g i (interval g) space byte) ∨
-      (¬P.Plain space byte ∧ op.atomic ≠ none ∧ space = .global ∧
-        P.globalSum (byte / 4 * 4) = op.atomic) := by
+      (¬P.Plain space byte ∧ op.isAtomic = true) := by
   have w := inv.wave g i
   have holds := w.holds V member
-  by_cases atomic : op.atomic = none
-  · obtain ⟨entry, stored, low, high⟩ := writes
+  cases atomic : op.isAtomic with
+  | false =>
+    obtain ⟨entry, stored, low, high⟩ := writes
     rw [(Pending.plain_land atomic).2] at stored
     have owned := (holds.stores space entry stored (byte - entry.1) (by omega)).1
     rw [Nat.add_sub_cancel' low] at owned
     refine .inl ⟨?_, owned⟩
     exact V.plain w.bound (V.outstanding_issued g i _ w.bound op
       ((subset_outstanding w.vm w.lgkm.sublist).subset member)) (.inr ⟨entry, stored, low, high⟩)
-  · refine .inr ⟨holds.not_plain atomic writes, atomic, ?_⟩
-    obtain ⟨entry, inside, low, high⟩ := writes
-    obtain ⟨rfl, sum⟩ := holds.updates atomic space entry inside
-    have aligned := (holds.allowed.2.1 entry inside).1
-    rw [show byte / 4 * 4 = entry.1 by omega]
-    exact ⟨rfl, sum⟩
+  | true => exact .inr ⟨holds.not_plain atomic writes, rfl⟩
 
 theorem Inv.no_race [Fintype Group] (V : P.Valid program access start path) {interval n}
     {m : Machine Group waves} (inv : Inv P path interval n m) : ¬m.Race := by
-  rintro ⟨g, i, h, j, different, a, ha, b, hb, space, byte, shared, writes, other⟩
-  rcases inv.writes V ha writes with ⟨plain, ownA⟩ | ⟨accumulated, atomic, -, kindA⟩
+  rintro ⟨g, i, h, j, different, a, ha, b, hb, space, byte, shared, writes, other, mixed⟩
+  rcases inv.writes V ha writes with ⟨plain, ownA⟩ | ⟨accumulated, atomic⟩
   · -- The second wave cannot own the byte too.
     have alone : ¬P.Owned h j (interval h) space byte := by
       intro ownB
@@ -80,7 +75,7 @@ theorem Inv.no_race [Fintype Group] (V : P.Valid program access start path) {int
       | lds =>
         cases shared rfl
         exact different (congrArg (Prod.mk g) (Option.some.inj (ownA.symm.trans ownB)))
-    rcases other with ⟨entry', read, rfl, low', high'⟩ | ⟨writes', -⟩
+    rcases other with ⟨entry', read, rfl, low', high'⟩ | writes'
     · obtain ⟨-, fixed⟩ := (inv.wave h j).reads b hb entry' read (byte - entry'.2) (by omega)
       rw [Nat.add_sub_cancel' low'] at fixed
       rcases fixed with ⟨free, -⟩ | ⟨-, ownB, -⟩
@@ -92,13 +87,13 @@ theorem Inv.no_race [Fintype Group] (V : P.Valid program access start path) {int
           exact Option.some_ne_none _ (ownA.symm.trans free)
       · exact alone ownB
     · exact (inv.writes V hb writes').elim (alone ·.2) (·.1 plain)
-  · rcases other with ⟨entry', read, rfl, low', high'⟩ | ⟨writes', unlike⟩
+  · rcases other with ⟨entry', read, rfl, low', high'⟩ | writes'
     · have plain := ((inv.wave h j).reads b hb entry' read (byte - entry'.2) (by omega)).1
       rw [Nat.add_sub_cancel' low'] at plain
       exact accumulated plain
-    · rcases inv.writes V hb writes' with ⟨plain, -⟩ | ⟨-, -, -, kindB⟩
+    · rcases inv.writes V hb writes' with ⟨plain, -⟩ | ⟨-, atomic'⟩
       · exact accumulated plain
-      · exact unlike ⟨atomic, kindA.symm.trans kindB⟩
+      · exact mixed ⟨atomic, atomic'⟩
 
 variable [DecidableEq Group]
 

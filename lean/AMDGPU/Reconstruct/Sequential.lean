@@ -21,8 +21,9 @@ theorem Holds.land_order {g i interval op} (holds : P.Holds access g i interval 
   by_cases writes : op.WritesAt space byte
   swap
   · rw [Pending.land_apart one memory writes, Pending.land_apart two memory writes]
-  by_cases atomic : op.atomic = none
-  · have stores : op.StoresAt space byte := by
+  cases atomic : op.isAtomic with
+  | false =>
+    have stores : op.StoresAt space byte := by
       obtain ⟨entry, member, inside⟩ := writes
       exact ⟨entry, (Pending.plain_land atomic).2 space ▸ member, inside⟩
     have here : P.Plain space byte := by
@@ -30,16 +31,19 @@ theorem Holds.land_order {g i interval op} (holds : P.Holds access g i interval 
       | lds => trivial
       | global => exact plain byte stores
     rw [(holds.agree one memory here).2.2 stores, (holds.agree two memory here).2.2 stores]
-  · obtain ⟨entry, member, low, high⟩ := writes
-    obtain ⟨rfl, sum⟩ := holds.updates atomic space entry member
+  | true =>
+    obtain ⟨entry, member, low, high⟩ := writes
+    obtain ⟨known, words⟩ := holds.updates atomic
+    obtain ⟨rfl, sum⟩ := words space entry member
     have aligned := (holds.allowed.2.1 entry member).1
-    obtain ⟨kind, found⟩ := Option.ne_none_iff_exists'.mp atomic
+    rw [Pending.size_atomic atomic] at aligned high
+    obtain ⟨kind, found⟩ := Option.ne_none_iff_exists'.mp known
     rw [found] at sum
     have apart : ∀ k < 4, ¬op.StoresAt .global (entry.1 + k) := by
       rintro k - ⟨stored, inside, -⟩
       cases op with
-      | rmw => simp [Pending.stores] at inside
-      | _ => exact atomic rfl
+      | rmw | lanewise => simp [Pending.stores] at inside
+      | _ => cases atomic
     have words := (holds.land_read aligned sum apart one memory).trans
       (holds.land_read aligned sum apart two memory).symm
     have bytes := congrArg (wordByte · (byte - entry.1)) words
@@ -57,15 +61,22 @@ theorem read_unique_expected : ReadUniqueExpected := by
   let result : Completion :=
     { m.coherent g op with
       views := fun _ _ byte => if byte = address + k then value else m.memory g op.space byte }
+  have together := ((inv.wave g i).holds valid member).together
   have allowed : m.Allows g op result := by
-    refine ⟨fun _ _ byte => ?_, (m.allows_coherent g op).order⟩
+    refine ⟨fun _ _ _ byte => ?_, fun atomic same => absurd same (together atomic),
+      (m.allows_coherent g op).order⟩
     by_cases same : byte = address + k
     · subst same; simpa only [result, ite_true] using visible
-    · simp only [result, ite_eq_right same]; exact (m.allows_coherent g op).views 0 0 byte
+    · simp only [result, ite_eq_right same]; exact .inl rfl
   have chosen := inv.loads valid member allowed _ read k small 0 0
-  have current := inv.loads valid member (m.allows_coherent g op) _ read k small 0 0
-  simp only [result, ite_true] at chosen
-  exact chosen.trans current.symm
+  have current : m.memory g op.space (address + k) =
+      P.target g (interval g) op.space (address + k) := by
+    have := inv.loads valid member (m.allows_coherent g op) _ read k small 0 0
+    cases op with
+    | lanewise atomic => exact absurd rfl (together atomic)
+    | _ => exact this
+  have picked : result.views 0 0 (address + k) = value := ite_eq_left rfl
+  exact picked.symm.trans (chosen.trans current.symm)
 
 /-- Whatever the memory system chooses, an operation completes as on coherent memory. -/
 theorem Inv.sequential (valid : P.Valid program access start path) {interval n}
@@ -84,8 +95,8 @@ theorem Inv.sequential (valid : P.Valid program access start path) {interval n}
   have lds := holds.land_order plain (allowed.order .lds) (coherent.order .lds) (m.lds g)
   have regs : rest.regs.setAll (op.loaded result.views) =
       rest.regs.setAll (op.loaded (m.coherent g op).views) := by
-    rw [Pending.loaded_congr op _ _ (inv.loads valid member allowed),
-      Pending.loaded_congr op _ _ (inv.loads valid member coherent)]
+    rw [Pending.loaded_congr op _ _ holds.together (inv.loads valid member allowed),
+      Pending.loaded_congr op _ _ holds.together (inv.loads valid member coherent)]
   simp only [Machine.complete, global, lds, regs]
 
 theorem sequential_expected : SequentialExpected := by

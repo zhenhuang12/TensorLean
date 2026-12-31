@@ -95,7 +95,7 @@ LDS. LDS has no cache, so its other visible value is the current one. -/
 def EarlyExpected : Prop :=
   ∀ (Group : Type) (waves : Nat) (m : Machine Group waves) (g h : Group)
     (i : Fin waves) (space : Space) (op : Pending), (space = .lds → h = g) →
-    op ∈ (m.wave h i).outstanding → ∀ entry ∈ op.stores space, ∀ k < 4,
+    op ∈ (m.wave h i).outstanding → ∀ entry ∈ op.stores space, ∀ k < op.size,
       ∀ cache, m.Visible g cache space (entry.1 + k) (wordByte entry.2 k)
 
 def LdsVisibleExpected : Prop :=
@@ -118,6 +118,31 @@ def AtomicOrderExpected : Prop :=
     (∀ entry ∈ a ++ b, entry.1 % 4 = 0) → ∀ word, word % 4 = 0 →
     ((memory.updates kind a).updates kind b).read word =
       ((memory.updates kind b).updates kind a).read word
+
+/-- The lanes an atomic operation runs for. -/
+def _root_.AMDGPU.Atomic.lanes (op : Atomic) : List (Fin 64) :=
+  (List.finRange 64).filter fun lane => (op.address? lane).isSome
+
+/-- An atomic that returns the old value or depends on order runs its lanes one after the other on
+the current memory, in any order and with nothing in between. Each lane returns the value it found. -/
+def LanewiseExpected : Prop :=
+  ∀ (Group : Type) (waves : Nat) (m : Machine Group waves) (g : Group) (op : Atomic),
+    let memory := m.memory g op.space
+    (∀ result, m.Allows g (.lanewise op) result → ∃ lanes, lanes.Perm op.lanes ∧
+      (Pending.lanewise op).land memory (result.order op.space) = op.run memory lanes ∧
+      (Pending.lanewise op).loaded result.views = op.regWrites memory lanes) ∧
+    ∀ lanes, lanes.Perm op.lanes → ∃ result, m.Allows g (.lanewise op) result ∧
+      (Pending.lanewise op).land memory (result.order op.space) = op.run memory lanes ∧
+      (Pending.lanewise op).loaded result.views = op.regWrites memory lanes
+
+/-- An atomic that completes as one commuting operation leaves what its lanes leave in any order. -/
+def CommutingExpected : Prop :=
+  ∀ (op : Atomic) (space : Space) (kind : Rmw) (writes : List (Nat × Word)),
+    op.pending = .rmw space kind writes → op.result = none ∧ space = op.space ∧
+    ((∀ lane address, op.address? lane = some address → address % 4 = 0) →
+      ∀ (memory : Memory) (lanes : List (Fin 64)) (order : List (Nat × Word)),
+        lanes.Perm op.lanes → order.Perm writes → ∀ word, word % 4 = 0 →
+        (op.run memory lanes).read word = (memory.updates kind order).read word)
 
 /-! ### PtxSem/Semantics/Structured/Fairness.lean, Structured/GridStep.lean
 

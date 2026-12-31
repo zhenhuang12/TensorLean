@@ -1,7 +1,9 @@
 import AMDGPU.Semantics.Wave
 
 /-!
-Interleaved execution of a grid of workgroups. Every wave issues in program order.
+Interleaved execution of a grid of workgroups. Every wave issues in program order. The rules are the
+same for gfx942 and gfx950. `docs/amdgpu/evidence/memory-model.md` gives the source of each rule for
+each target and the assumptions that have no source.
 
 * Outstanding vector memory, loads and stores alike, leaves `VM_CNT` in issue order (CDNA4 ISA,
   section 4.4). LDS operations of a wave complete in issue order, scalar loads in any order, and
@@ -11,29 +13,37 @@ Interleaved execution of a grid of workgroups. Every wave issues in program orde
   says that partial results return at different times. A longer load may therefore still be
   outstanding with a count of 1, so a wait for `n` may pass when at most `n` operations are left.
 * Completion order is not visibility order. L2 channels have separate request queues and L1 caches
-  are not coherent between compute units (LLVM AMDGPU usage, memory model GFX942). A loaded byte is
-  therefore any value of `Machine.Visible`: the current one, a store that has not completed, or, in
+  are not coherent between compute units (LLVM AMDGPU usage, memory model GFX942, which LLVM also
+  applies to gfx950). A loaded byte is therefore any value of `Machine.Visible`: the current one, a store that has not completed, or, in
   global memory, a value the byte held earlier that a cache may still have. Each lane and word is
   loaded independently.
 * A vector load does not return a value that was replaced before its own workgroup last completed a
   store to the byte. The workgroup's waves share one vector L1, and "no special action is required
   for coherence between the lanes of a single wavefront" or "between wavefronts in the same
-  work-group" (same section). The CDNA4 ISA, section 9.1.10, has stores write through that cache.
-  A load that overlaps such a store may see the older value, which `Machine.Race` reports.
+  work-group" (same section). A store leaves `VM_CNT` once its data is in the L2 cache (CDNA3 and
+  CDNA4 ISA, section 4.4). A load that overlaps such a store may see the older value, which
+  `Machine.Race` reports.
 * "The scalar and vector L1 caches are not coherent" (same section), so a scalar load may return any
   value the byte held since launch, even one its own wave replaced.
 * The words of one store land in any order, so lanes that store to one address leave any of their
   values.
 * An atomic operation reads and writes each of its words in one step. Atomics run in LDS and in the
   L2 cache (CDNA4 ISA, section 9.2) and bypass the L1 cache (LLVM, same section), so completing one
-  does not refresh what vector loads of its workgroup may return.
+  does not refresh what vector loads of its workgroup may return. An operation that returns nothing
+  and does not depend on the order of its lanes is `Pending.rmw`. The others are `Pending.lanewise`,
+  whose lanes take turns in any order.
+* An 8- or 16-bit access reads or writes only its own bytes.
+* A flat operation counts in both counters and may complete out of order with either (CDNA3 and
+  CDNA4 ISA, section 10.2). No rule describes that yet, so `Wave.Faulty` holds for it.
 * `s_barrier` waits for no counter. It opens when every wave that has not ended is waiting (CDNA3
   and CDNA4 ISA, section 4.3 and `S_BARRIER`).
 * `s_endpgm` waits for all counters (CDNA4 ISA, `S_ENDPGM`).
 
 Outside the model: programs that break the wait states of `AMDGPU.Semantics.WaitStates`, which
 `AMDGPU.Reconstruct.SpacingSpec` reduces to a check of each path, trap handlers, context switches,
-tgsplit mode, and writes to the same memory by the host or another dispatch.
+`TG_SPLIT` mode, in which the waves of a workgroup may run on different compute units, and writes to
+the same memory by the host or another dispatch. The launch check has to reject a descriptor that
+sets `TG_SPLIT`.
 -/
 
 namespace AMDGPU
@@ -77,42 +87,56 @@ structure Machine (Group : Type) (waves : Nat) where
 /-- The memory an operation accesses. `deliver` accesses none. -/
 def Pending.space : Pending → Space
   | .sload .. | .deliver .. => .global
-  | .vload space .. | .store space _ | .rmw space .. => space
+  | .vload space .. | .nload space .. | .store space _ | .nstore space .. | .rmw space .. => space
   | .tload .. => .lds
+  | .lanewise op => op.space
 
 def Pending.cache : Pending → Cache
   | .sload .. => .scalar
   | _ => .vector
 
-/-- The kind of an atomic operation. -/
+/-- The kind of an atomic operation whose order does not matter. -/
 def Pending.atomic : Pending → Option Rmw
   | .rmw _ kind _ => some kind
   | _ => none
 
-/-- Words an operation changes, with the stored value or the operand. -/
+def Pending.isAtomic : Pending → Bool
+  | .rmw .. | .lanewise _ => true
+  | _ => false
+
+/-- Values an operation writes, by address: the stored value, the operand, or the lane whose turn it
+is when an atomic runs lane by lane. -/
 def Pending.written (space : Space) : Pending → List (Nat × Word)
   | .rmw target _ writes => if target = space then writes else []
+  | .lanewise op => if op.space = space then (List.finRange 64).filterMap fun lane =>
+      (op.address? lane).map (·, BitVec.ofNat 32 lane) else []
   | op => op.stores space
+
+/-- The lanes that `written` lists. -/
+def lanesOf (order : List (Nat × Word)) : List (Fin 64) :=
+  order.map fun entry => Fin.ofNat 64 entry.2.toNat
 
 /-- Apply the written words in the given order. -/
 def Pending.land (op : Pending) (memory : Memory) (order : List (Nat × Word)) : Memory :=
   match op with
   | .rmw _ kind _ => memory.updates kind order
-  | _ => memory.writes order
+  | .lanewise op => op.run memory (lanesOf order)
+  | .store .. => memory.writes order
+  | _ => memory.put op.size order
 
 def Pending.StoresAt (op : Pending) (space : Space) (byte : Nat) : Prop :=
-  ∃ entry ∈ op.stores space, entry.1 ≤ byte ∧ byte < entry.1 + 4
+  ∃ entry ∈ op.stores space, entry.1 ≤ byte ∧ byte < entry.1 + op.size
 
 def Pending.WritesAt (op : Pending) (space : Space) (byte : Nat) : Prop :=
-  ∃ entry ∈ op.written space, entry.1 ≤ byte ∧ byte < entry.1 + 4
+  ∃ entry ∈ op.written space, entry.1 ≤ byte ∧ byte < entry.1 + op.size
 
 /-- A value that an outstanding operation may already show. For an atomic it can be anything. -/
 def Pending.Early (op : Pending) (space : Space) (byte : Nat) (value : BitVec 8) : Prop :=
-  (∃ entry ∈ op.stores space, ∃ k < 4, byte = entry.1 + k ∧ value = wordByte entry.2 k) ∨
-    op.atomic ≠ none ∧ op.WritesAt space byte
+  (∃ entry ∈ op.stores space, ∃ k < op.size, byte = entry.1 + k ∧ value = wordByte entry.2 k) ∨
+    op.isAtomic ∧ op.WritesAt space byte
 
 def Pending.ReadsAt (op : Pending) (space : Space) (byte : Nat) : Prop :=
-  ∃ entry ∈ op.reads, entry.1 = space ∧ entry.2 ≤ byte ∧ byte < entry.2 + 4
+  ∃ entry ∈ op.reads, entry.1 = space ∧ entry.2 ≤ byte ∧ byte < entry.2 + op.size
 
 /-- A register of a transposed load when word `k` of a lane is read from `views k lane`. -/
 def Pending.transposedFrom (views : Nat → Fin 64 → Memory) (addresses : Lanes Nat)
@@ -123,14 +147,20 @@ def Pending.transposedFrom (views : Nat → Fin 64 → Memory) (addresses : Lane
         addresses[(source lane index).1] (source lane index).2
     if upperWord then half 3 ++ half 2 else half 1 ++ half 0
 
-/-- Register writes of a completed load when word `k` of a lane is read from `views k lane`. -/
+/-- Register writes of a completed load when word `k` of a lane is read from `views k lane`. A lane
+of an atomic takes its turn on `views 0 lane`. -/
 def Pending.loaded (views : Nat → Fin 64 → Memory) : Pending → List RegWrite
   | .sload dst addresses =>
     addresses.zipIdx.map fun entry => .s (dst + entry.2) ((views entry.2 0).read entry.1)
   | .vload _ dst mask addresses =>
     addresses.zipIdx.map fun entry => .v (dst + entry.2) mask
       (Vector.ofFn fun lane => (entry.1[lane].map (views entry.2 lane).read).getD 0)
-  | .store .. | .rmw .. => []
+  | .nload _ load dst mask addresses old =>
+    [.v dst mask (Vector.ofFn fun lane =>
+      load.value ((addresses[lane].map (views 0 lane).read).getD 0) old[lane])]
+  | .store .. | .nstore .. | .rmw .. => []
+  | .lanewise op => op.result.toList.map fun dst =>
+    .v dst op.mask (Vector.ofFn fun lane => (op.step (views 0 lane) lane).2)
   | .tload dst addresses source =>
     [.v dst allLanes (transposedFrom views addresses source false),
       .v (dst + 1) allLanes (transposedFrom views addresses source true)]
@@ -159,17 +189,29 @@ def Visible (m : Machine Group waves) (g : Group) (cache : Cache) (space : Space
 /-- The completions of `op` that the memory system may choose. -/
 structure Allows (m : Machine Group waves) (g : Group) (op : Pending) (result : Completion) :
     Prop where
-  views : ∀ k lane byte, m.Visible g op.cache op.space byte (result.views k lane byte)
+  views : (∀ atomic, op ≠ .lanewise atomic) → ∀ k lane byte,
+    m.Visible g op.cache op.space byte (result.views k lane byte)
+  /-- The lanes of an atomic take turns on the current memory, in the order in which they write. -/
+  turns : ∀ atomic, op = .lanewise atomic → ∀ k lane, result.views k lane =
+    atomic.run (m.memory g op.space) ((lanesOf (result.order op.space)).takeWhile (· ≠ lane))
   order : ∀ space, (result.order space).Perm (op.written space)
 
 /-- The completion that reads the current memory and stores in lane order. -/
 def coherent (m : Machine Group waves) (g : Group) (op : Pending) : Completion where
-  views _ _ := m.memory g op.space
+  views _ lane := match op with
+    | .lanewise atomic => atomic.run (m.memory g op.space)
+      ((lanesOf (op.written op.space)).takeWhile (· ≠ lane))
+    | _ => m.memory g op.space
   order := op.written
 
 theorem allows_coherent (m : Machine Group waves) (g : Group) (op : Pending) :
     m.Allows g op (m.coherent g op) :=
-  ⟨fun _ _ _ => .inl rfl, fun _ => .refl _⟩
+  { views := fun plain _ _ _ => by
+      cases op with
+      | lanewise atomic => exact absurd rfl (plain atomic)
+      | _ => exact .inl rfl
+    turns := by rintro atomic rfl _ _; rfl
+    order := fun _ => .refl _ }
 
 variable [DecidableEq Group]
 
@@ -245,11 +287,11 @@ def Finished (m : Machine Group waves) : Prop := ∀ g i, (m.wave g i).status = 
 
 end Machine
 
-/-- Two operations conflict on a byte when the first writes it, unless both are atomics of one kind.
-Those commute, so their order does not matter. -/
+/-- Two operations conflict on a byte when the first writes it and not both are atomic. Atomics take
+effect one after the other. If their order shows in the final memory, `Machine.Correct` fails. -/
 def Pending.Conflicts (a b : Pending) (space : Space) (byte : Nat) : Prop :=
-  a.WritesAt space byte ∧
-    (b.ReadsAt space byte ∨ b.WritesAt space byte ∧ ¬(a.atomic ≠ none ∧ a.atomic = b.atomic))
+  a.WritesAt space byte ∧ (b.ReadsAt space byte ∨ b.WritesAt space byte) ∧
+    ¬(a.isAtomic ∧ b.isAtomic)
 
 /-- Two waves have conflicting operations outstanding. LDS bytes are only shared within a
 workgroup. -/
@@ -264,13 +306,14 @@ structure Access where
   writable : Nat → Prop
   ldsBytes : Nat
 
-/-- Every accessed word is aligned and allowed. -/
+/-- Every access is aligned and allowed. -/
 def Pending.Allowed (access : Access) (op : Pending) : Prop :=
-  (∀ entry ∈ op.reads, entry.2 % 4 = 0 ∧ match entry.1 with
-    | .global => ∀ k < 4, access.readable (entry.2 + k)
-    | .lds => entry.2 + 4 ≤ access.ldsBytes) ∧
-  (∀ entry ∈ op.written .global, entry.1 % 4 = 0 ∧ ∀ k < 4, access.writable (entry.1 + k)) ∧
-  (∀ entry ∈ op.written .lds, entry.1 % 4 = 0 ∧ entry.1 + 4 ≤ access.ldsBytes)
+  (∀ entry ∈ op.reads, entry.2 % op.size = 0 ∧ match entry.1 with
+    | .global => ∀ k < op.size, access.readable (entry.2 + k)
+    | .lds => entry.2 + op.size ≤ access.ldsBytes) ∧
+  (∀ entry ∈ op.written .global, entry.1 % op.size = 0 ∧
+    ∀ k < op.size, access.writable (entry.1 + k)) ∧
+  (∀ entry ∈ op.written .lds, entry.1 % op.size = 0 ∧ entry.1 + op.size ≤ access.ldsBytes)
 
 /-- The next instruction is undefined, uses a register before its load completes, faults, or
 accesses memory the launch does not allow. -/
@@ -280,7 +323,8 @@ def Wave.Faulty (program : Program) (access : Access) (w : Wave) : Prop :=
   | some (instr, size) =>
     (∃ op ∈ w.outstanding, op.hazard instr) ∨
     match instr.effect w.regs (w.pc + size) with
-    | .fault => True
+    -- The machine has no rule for a flat operation.
+    | .fault | .flat _ => True
     | .memory _ op => ¬op.Allowed access
     | _ => False
 

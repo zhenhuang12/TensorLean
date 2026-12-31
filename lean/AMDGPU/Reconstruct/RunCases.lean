@@ -128,6 +128,10 @@ def load : Pending :=
   .vload .global 2 regs.exec [Vector.ofFn fun lane : Fin 64 =>
     (⟨0, 64⟩ : Buffer).address? ((regs.vgpr 1)[lane].toNat + 0 + 4 * 0)]
 
+@[simp] theorem store_size : store.size = 4 := rfl
+
+@[simp] theorem load_size : load.size = 4 := rfl
+
 def stored : Point := { regs, pc := 1, vm := [store], issued := [store], recent := [store] }
 
 def waited : Point := { stored with pc := 2, vm := [] }
@@ -150,6 +154,7 @@ theorem store_valid : plan.OpValid access () 0 0 store where
   stores := by
     rintro (_ | _) entry member k bound
     · obtain rfl := List.mem_singleton.mp member
+      rw [store_size] at bound
       refine ⟨ite_eq_left (by simpa using bound), ?_⟩
       simp [Plan.target, plan, Memory.write, bound]
     · cases member

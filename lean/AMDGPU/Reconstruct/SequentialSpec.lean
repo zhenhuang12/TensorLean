@@ -29,7 +29,7 @@ def ReadUniqueExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] [Fintype Group] (waves : Nat) (P : Plan Group waves)
     (program : Program) (access : Access) (start m : Machine Group waves) (path : Path Group waves),
     P.Valid program access start path → Machine.Reachable program start m →
-    ∀ g i, ∀ op ∈ (m.wave g i).outstanding, ∀ entry ∈ op.reads, ∀ k < 4, ∀ value,
+    ∀ g i, ∀ op ∈ (m.wave g i).outstanding, ∀ entry ∈ op.reads, ∀ k < op.size, ∀ value,
       m.Visible g op.cache entry.1 (entry.2 + k) value → value = m.memory g entry.1 (entry.2 + k)
 
 /-- Every step of every execution is a step on coherent memory, atomic operations included. -/

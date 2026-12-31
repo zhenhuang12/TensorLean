@@ -16,28 +16,24 @@ theorem Regs.setAll_map_congr {α : Type} (first second : α → RegWrite) (list
 
 namespace Pending
 
-/-- With one coherent memory a completed load is `regWrites`. -/
-theorem loaded_coherent (op : Pending) (memory : Space → Memory) :
-    op.loaded (fun _ _ => memory op.space) = op.regWrites memory := by
-  cases op with
-  | sload | store | rmw | deliver => simp only [loaded, regWrites, space]
-  | tload => rfl
-  | vload space dst mask addresses =>
-    simp only [loaded, regWrites, Pending.space]
-    refine List.map_congr_left fun entry _ => ?_
-    refine congrArg (RegWrite.v _ _) (Vector.ext fun lane bound => ?_)
-    simp only [Vector.getElem_ofFn, Vector.getElem_map, Fin.getElem_fin]
-
 theorem loaded_dst {op : Pending} {views} {write} (h : write ∈ op.loaded views) :
     match write with
     | .s dst _ => dst ∈ op.sregs
     | .v dst _ _ => dst ∈ op.vregs
     | .scc _ => False := by
   cases op with
-  | store | rmw => simp [loaded] at h
+  | store | nstore | rmw => simp [loaded] at h
   | tload =>
     simp only [loaded, List.mem_cons, List.not_mem_nil, or_false] at h
     rcases h with rfl | rfl <;> simp [vregs]
+  | nload =>
+    simp only [loaded, List.mem_singleton] at h
+    subst h
+    simp [vregs]
+  | lanewise op =>
+    simp only [loaded, List.mem_map, Option.mem_toList] at h
+    obtain ⟨dst, result, rfl⟩ := h
+    simpa [vregs] using result
   | sload | vload | deliver =>
     simp only [loaded, List.mem_map] at h
     obtain ⟨entry, member, rfl⟩ := h
@@ -45,36 +41,53 @@ theorem loaded_dst {op : Pending} {views} {write} (h : write ∈ op.loaded views
     simp only [sregs, vregs, List.mem_map, List.mem_range]
     exact ⟨entry.2, by simpa using this, rfl⟩
 
+/-- Not a lane-by-lane atomic, whose lanes see each other's effects. -/
+def Together (op : Pending) : Prop := ∀ atomic, op ≠ .lanewise atomic
+
 theorem loaded_congr (op : Pending) (views : Nat → Fin 64 → Memory) (memory : Space → Memory)
-    (h : ∀ entry ∈ op.reads, ∀ k < 4, ∀ word lane,
+    (together : op.Together)
+    (h : ∀ entry ∈ op.reads, ∀ k < op.size, ∀ word lane,
       views word lane (entry.2 + k) = memory entry.1 (entry.2 + k)) (r : Regs) :
     r.setAll (op.loaded views) = r.setAll (op.regWrites memory) := by
-  have word : ∀ entry ∈ op.reads, ∀ k lane,
+  have word (four : op.size = 4) : ∀ entry ∈ op.reads, ∀ k lane,
       (views k lane).read entry.2 = (memory entry.1).read entry.2 := by
     intro entry member k lane
     have h := fun offset bound => h entry member offset bound k lane
+    rw [four] at h
     have zero := h 0 (by omega)
     simp only [Nat.add_zero] at zero
     simp only [Memory.read, h 3 (by omega), h 2 (by omega), h 1 (by omega), zero]
   cases op with
-  | store | rmw | deliver => simp only [loaded, regWrites]
+  | lanewise op => exact absurd rfl (together op)
+  | store | nstore | rmw | deliver => simp only [loaded, regWrites]
   | tload dst addresses source =>
     have item : ∀ (lane : Fin 64) (part : Fin 4) k,
         item (views k lane) addresses[lane] part = item (memory .lds) addresses[lane] part := by
       intro lane part k
       have small : part.val / 2 = 0 ∨ part.val / 2 = 1 := by omega
-      have low := word (.lds, addresses[lane]) (List.mem_flatMap.mpr ⟨lane, by simp⟩) k lane
-      have high := word (.lds, addresses[lane] + 4) (List.mem_flatMap.mpr ⟨lane, by simp⟩) k lane
+      have low := word rfl (.lds, addresses[lane]) (List.mem_flatMap.mpr ⟨lane, by simp⟩) k lane
+      have high := word rfl (.lds, addresses[lane] + 4) (List.mem_flatMap.mpr ⟨lane, by simp⟩) k lane
       simp only at low high
       rcases small with zero | one
       · simp only [Pending.item, zero, Nat.mul_zero, Nat.add_zero, low]
       · simp only [Pending.item, one, Nat.mul_one, high]
     simp only [loaded, regWrites, transposedFrom, transposed, item]
+  | nload space load dst mask addresses old =>
+    simp only [loaded, regWrites, Regs.setAll, List.foldl_cons, List.foldl_nil, Regs.set]
+    rw [mergeLanes_congr]
+    intro lane active
+    simp only [Fin.getElem_fin, Vector.getElem_ofFn]
+    cases found : addresses[lane.val] with
+    | none => rfl
+    | some address =>
+      refine narrow_congr load _ fun k small => h (space, address) ?_ k small 0 lane
+      simp only [reads, List.mem_filterMap]
+      exact ⟨lane, List.mem_finRange _, by simp_all⟩
   | sload dst addresses =>
     congr 1
     refine List.map_congr_left fun entry member => ?_
     have := List.fst_mem_of_mem_zipIdx member
-    rw [word (.global, entry.1) (by simpa [reads] using this)]
+    rw [word rfl (.global, entry.1) (by simpa [reads] using this)]
   | vload space dst mask addresses =>
     have single : ∀ entry ∈ addresses.zipIdx, ∀ r : Regs,
         r.set (.v (dst + entry.2) mask
@@ -89,7 +102,7 @@ theorem loaded_congr (op : Pending) (views : Nat → Fin 64 → Memory) (memory 
       cases found : entry.1[lane.val] with
       | none => rfl
       | some address =>
-        refine word (space, address) ?_ _ _
+        refine word rfl (space, address) ?_ _ _
         simp only [reads, List.mem_flatMap, List.mem_filterMap]
         refine ⟨entry.1, List.fst_mem_of_mem_zipIdx member, lane, List.mem_finRange _, ?_⟩
         rw [ite_eq_left active]
@@ -99,7 +112,11 @@ theorem loaded_congr (op : Pending) (views : Nat → Fin 64 → Memory) (memory 
 
 theorem reads_space {op : Pending} {entry} (h : entry ∈ op.reads) : entry.1 = op.space := by
   cases op with
-  | store | rmw | deliver => simp [reads] at h
+  | store | nstore | rmw | deliver => simp [reads] at h
+  | lanewise op =>
+    obtain ⟨_, -, found⟩ := List.mem_filterMap.mp h
+    obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp found
+    rfl
   | tload =>
     simp only [reads, List.mem_flatMap, List.mem_cons, List.not_mem_nil, or_false] at h
     obtain ⟨_, -, rfl | rfl⟩ := h <;> rfl
@@ -107,6 +124,13 @@ theorem reads_space {op : Pending} {entry} (h : entry ∈ op.reads) : entry.1 = 
     simp only [reads, List.mem_map] at h
     obtain ⟨_, -, rfl⟩ := h
     rfl
+  | nload =>
+    simp only [reads, List.mem_filterMap] at h
+    obtain ⟨lane, -, h⟩ := h
+    split at h
+    · obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp h
+      rfl
+    · cases h
   | vload space dst mask addresses =>
     simp only [reads, List.mem_flatMap, List.mem_filterMap] at h
     obtain ⟨lanes, -, lane, -, h⟩ := h
@@ -115,37 +139,50 @@ theorem reads_space {op : Pending} {entry} (h : entry ∈ op.reads) : entry.1 = 
       rfl
     · cases h
 
-/-- A load depends only on the bytes it reads. -/
-theorem regWrites_agree (op : Pending) (memory memory' : Space → Memory) (r : Regs)
-    (h : ∀ entry ∈ op.reads, ∀ k < 4,
-      memory entry.1 (entry.2 + k) = memory' entry.1 (entry.2 + k)) :
-    r.setAll (op.regWrites memory) = r.setAll (op.regWrites memory') := by
-  rw [← loaded_coherent op memory]
-  refine loaded_congr op _ memory' (fun entry read k bound _ _ => ?_) r
-  rw [← h entry read k bound, reads_space read]
-
 /-- Operations on global memory see the same memory in every barrier interval. -/
 theorem regWrites_global {op : Pending} (h : op.space = .global) {memory memory' : Space → Memory}
     (same : memory .global = memory' .global) : op.regWrites memory = op.regWrites memory' := by
   cases op with
-  | store | rmw | deliver => simp only [regWrites]
+  | store | nstore | rmw | deliver => simp only [regWrites]
   | tload => cases h
+  | lanewise op =>
+    simp only [Pending.space] at h
+    simp only [regWrites, h, same]
   | sload => simp only [regWrites, same]
-  | vload space =>
+  | vload space | nload space =>
     simp only [Pending.space] at h
     simp only [regWrites, h, same]
 
 theorem stores_eq_nil {op : Pending} {space} (h : op.space ≠ space) : op.stores space = [] := by
   cases op with
-  | store target => exact ite_eq_right h
+  | store | nstore => exact ite_eq_right h
   | _ => rfl
 
-/-- An operation that is not atomic writes what it stores. -/
-theorem plain_land {op : Pending} (plain : op.atomic = none) :
-    op.land = Memory.writes ∧ ∀ space, op.written space = op.stores space := by
+theorem size_pos (op : Pending) : 0 < op.size := by
   cases op with
-  | rmw => cases plain
-  | _ => exact ⟨rfl, fun _ => rfl⟩
+  | nload _ load => simp only [size, NarrowLoad.size]; split <;> omega
+  | nstore _ short => simp only [size]; split <;> omega
+  | _ => simp [size]
+
+theorem size_le (op : Pending) : op.size ≤ 4 := by
+  cases op with
+  | nload _ load => simp only [size, NarrowLoad.size]; split <;> omega
+  | nstore _ short => simp only [size]; split <;> omega
+  | _ => exact Nat.le_refl _
+
+theorem size_atomic {op : Pending} (atomic : op.isAtomic = true) : op.size = 4 := by
+  cases op <;> first | rfl | cases atomic
+
+theorem together {op : Pending} (plain : op.isAtomic = false) : op.Together := by
+  rintro atomic rfl; cases plain
+
+/-- An operation that is not atomic writes what it stores. -/
+theorem plain_land {op : Pending} (plain : op.isAtomic = false) :
+    (∀ memory order, op.land memory order = memory.put op.size order) ∧
+      ∀ space, op.written space = op.stores space := by
+  cases op with
+  | rmw | lanewise => cases plain
+  | _ => exact ⟨fun _ _ => rfl, fun _ => rfl⟩
 
 end Pending
 

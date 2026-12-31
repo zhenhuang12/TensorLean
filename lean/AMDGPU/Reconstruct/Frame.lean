@@ -1,4 +1,5 @@
 import AMDGPU.Reconstruct.FrameSpec
+import AMDGPU.Reconstruct.Loads
 import AMDGPU.Reconstruct.Sums
 
 /-! The footprint and frame of a correct launch. -/
@@ -9,11 +10,21 @@ namespace AMDGPU
 theorem Pending.land_apart {op : Pending} {space : Space} {order : List (Nat × Word)}
     (perm : order.Perm (op.written space)) (memory : Memory) {byte : Nat}
     (apart : ¬op.WritesAt space byte) : op.land memory order byte = memory byte := by
-  have outside : ∀ entry ∈ order, ¬(entry.1 ≤ byte ∧ byte < entry.1 + 4) :=
+  have outside : ∀ entry ∈ order, ¬(entry.1 ≤ byte ∧ byte < entry.1 + op.size) :=
     fun entry member inside => apart ⟨entry, perm.subset member, inside⟩
   cases op with
   | rmw => exact Memory.updates_apart _ _ _ _ outside
-  | _ => exact Memory.writes_apart _ _ _ outside
+  | store => exact Memory.writes_apart _ _ _ outside
+  | lanewise op =>
+    by_cases here : op.space = space
+    · refine Atomic.run_untouched (fun ⟨lane, address, found, inside⟩ => ?_) _ _
+      refine apart ⟨(address, BitVec.ofNat 32 lane), ?_, inside⟩
+      simp only [written, here, ite_true, List.mem_filterMap]
+      exact ⟨lane, List.mem_finRange _, by simp [found]⟩
+    · simp only [written, here, ite_false, List.perm_nil] at perm
+      rw [perm]
+      rfl
+  | _ => exact Memory.put_apart _ _ _ _ outside
 
 namespace Machine
 

@@ -379,6 +379,50 @@ def vector_cases():
                    "v_mov_b32 v49, s41; v_cndmask_b32 v50, v42, v43, s[40:41]", outputs=3)  # fmt: skip
 
 
+def integer_cases():
+    """Integer opcodes that the captured kernels do not use."""
+    for name in ["v_not_b32", "v_ffbh_u32", "v_ffbh_i32"]:
+        yield Case(name, f"{name} v48, v40")
+        yield Case(f"{name}_small", f"{name} v48, v41", inputs="shift")
+    for name in ["v_min_i32", "v_max_i32", "v_min_u32", "v_max_u32", "v_ashrrev_i32", "v_sub_u32",
+                 "v_mul_hi_u32", "v_mul_hi_i32", "v_bcnt_u32_b32", "v_bfm_b32", "v_pk_add_u16",
+                 "v_pk_sub_u16"]:  # fmt: skip
+        yield Case(name, f"{name} v48, v40, v41")
+    yield Case("v_min_f32", "v_min_f32 v48, v40, v41", is_float=True)
+    for name in ["v_bfe_u32", "v_bfi_b32", "v_alignbit_b32"]:
+        yield Case(name, f"{name} v48, v40, v41, v42")
+        yield Case(f"{name}_small", f"{name} v48, v40, v41, v42", inputs="shift")
+    for name in ["v_lshlrev_b64", "v_lshrrev_b64", "v_ashrrev_i64"]:
+        yield Case(name, f"{name} v[48:49], v42, v[40:41]", outputs=2)
+        yield Case(
+            f"{name}_small",
+            f"{name} v[48:49], v42, v[40:41]",
+            outputs=2,
+            inputs="shift",
+        )
+    flags = "; s_nop 1; v_mov_b32 v50, s40; v_mov_b32 v51, s41"
+    yield Case(
+        "v_mad_i64_i32",
+        f"v_mad_i64_i32 v[48:49], s[40:41], v40, v41, v[42:43]{flags}",
+        outputs=4,
+    )
+    # 64-bit sums and differences of v[40:41] and v[42:43].
+    for low, high in [("add", "addc"), ("sub", "subb")]:
+        yield Case(f"v_{high}_co_u32", f"v_{low}_co_u32 v48, vcc, v40, v42; "
+                   f"v_{high}_co_u32 v49, s[40:41], v41, v43, vcc{flags}", outputs=4)  # fmt: skip
+    # Lanes outside EXEC get a zero carry bit.
+    yield Case("v_add_co_u32_exec", "s_mov_b64 exec, 48; v_add_co_u32 v48, s[40:41], v40, v41; "
+               f"s_mov_b64 exec, -1{flags}", outputs=4)  # fmt: skip
+    for name in ["lt_i32", "eq_i32", "le_i32", "ne_i32", "ge_i32", "lt_u32", "le_u32", "gt_u32",
+                 "ne_u32", "ge_u32", "u_f32"]:  # fmt: skip
+        yield Case(
+            f"v_cmp_{name}", f"v_cmp_{name} s[40:41], v40, v41{flags}", outputs=4
+        )
+    yield Case("v_mbcnt", "v_readfirstlane_b32 s40, v40; v_readfirstlane_b32 s41, v41; s_nop 1; "
+               "v_mbcnt_lo_u32_b32 v48, s40, v42; v_mbcnt_hi_u32_b32 v48, s41, v48; "
+               "v_mbcnt_lo_u32_b32 v49, -1, 0; v_mbcnt_hi_u32_b32 v49, -1, v49", outputs=2)  # fmt: skip
+
+
 def bf16_pair(inputs, outputs):
     """Round to nearest even. The manual does not name the NaN payload."""
     failures = []
@@ -449,10 +493,15 @@ def scalar_cases():
                  "s_mul_i32"]:  # fmt: skip
         clear = "s_mov_b32 s51, 0; s_cmp_eq_u32 s51, 0; "
         yield Case(name, f"{load}{clear}{name} s50, s40, s41{flag}{result}", outputs=3)
-    for name in ["s_and_b64", "s_or_b64", "s_andn2_b64"]:
+    for name in ["s_and_b64", "s_or_b64", "s_andn2_b64", "s_xor_b64"]:
         yield Case(
             name, f"{load}{name} s[50:51], s[40:41], s[42:43]{flag}{result}", outputs=3
         )
+    yield Case(
+        "s_not_b64", f"{load}s_not_b64 s[50:51], s[40:41]{flag}{result}", outputs=3
+    )
+    yield Case("s_ff1_i32_b64", f"{load}s_ff1_i32_b64 s50, s[40:41]; s_ff1_i32_b64 s51, 0; "
+               f"s_mov_b32 s52, 0{result}", outputs=3)  # fmt: skip
     for name in ["s_cmp_lg_u32", "s_cmp_gt_i32", "s_cmp_ge_i32", "s_cmp_lt_i32", "s_cmp_eq_u32",
                  "s_bitcmp0_b32"]:  # fmt: skip
         yield Case(name, f"{load}{name} s40, s41; s_cselect_b32 s50, s42, s43; "
@@ -478,7 +527,7 @@ def memory_cases():
     yield Case("ds_st64", f"ds_write2st64_b64 v42, v[44:45], v[46:47] offset0:1 offset1:2{WAIT}; "
                f"ds_read2st64_b64 v[48:51], v42 offset0:2 offset1:1{WAIT}", outputs=4, **lane)  # fmt: skip
     # Lanes 2k and 2k+1 write the halves of word k.
-    yield Case("ds_write_b16", f"v_lshlrev_b32 v50, 1, v40; ds_write_b16_d16_hi v50, v44{WAIT}; "
+    yield Case("ds_write_b16_upper", f"v_lshlrev_b32 v50, 1, v40; ds_write_b16_d16_hi v50, v44{WAIT}; "
                f"ds_read_b32 v48, v41{WAIT}; v_mov_b32 v50, 0", **lane)  # fmt: skip
     yield Case(
         "ds_bpermute",
@@ -496,6 +545,170 @@ def memory_cases():
     yield Case("ds_read_b64_tr_b16", f"ds_write_b64 v42, v[44:45]{WAIT}; "
                f"ds_read_b64_tr_b16 v[48:49], v42{WAIT}", outputs=2, only="gfx950", measure=transpose,
                **lane)  # fmt: skip
+
+
+def d16_halves(short, signed):
+    """The loaded half must be right. The manual says that the other half is preserved."""
+
+    def measure(inputs, outputs):
+        failures, others = [], {"preserved": 0, "zero": 0, "other": 0}
+        for lane, results in zip(inputs, outputs, strict=True):
+            loaded = lane[0] & (0xFFFF if short else 0xFF)
+            if signed and loaded & 0x80:
+                loaded |= 0xFF00
+            before = lane[1]
+            pairs = [
+                (results[0] & 0xFFFF, results[0] >> 16, before >> 16),
+                (results[1] >> 16, results[1] & 0xFFFF, before & 0xFFFF),
+            ]
+            for half, other, kept in pairs:
+                if half != loaded:
+                    failures.append(f"{lane[0]:#010x}: {half:#06x}")
+                kind = "preserved" if other == kept else "other" if other else "zero"
+                others[kind] += 1
+        return failures, {"other_half": others}
+
+    return measure
+
+
+def global_add_f32(inputs, outputs):
+    """Exact unless a denormal is involved. Those results are only counted."""
+    failures, denormal = [], {"kept": 0, "flushed": 0, "other": 0}
+    for lane, [result] in zip(inputs, outputs, strict=True):
+        a, b = lane[0], lane[1]
+        if not is_finite(a) or not is_finite(b):
+            infinities = {word for word in (a, b) if not is_finite(word)}
+            wanted = infinities.pop() if len(infinities) == 1 else 0x7FC00000
+            if result != wanted and not (is_nan(result) and is_nan(wanted)):
+                failures.append(f"{a:#010x} + {b:#010x}: {result:#010x}")
+            continue
+        total = exact(a) + exact(b)
+        rounded = round32(total)
+        if is_denormal(a) or is_denormal(b) or 0 < abs(rounded) < Fraction(2) ** -126:
+            values = [
+                Fraction(0) if is_denormal(word) else exact(word) for word in (a, b)
+            ]
+            flushed = round32(sum(values))
+            if abs(flushed) < Fraction(2) ** -126:
+                flushed = Fraction(0)
+            value = exact(result) if is_finite(result) else None
+            kind = (
+                "kept"
+                if value == rounded
+                else "flushed"
+                if value == flushed
+                else "other"
+            )
+            denormal[kind] += 1
+        elif abs(rounded) >= Fraction(2) ** 128:
+            if result != (0x7F800000 if rounded > 0 else 0xFF800000):
+                failures.append(f"{a:#010x} + {b:#010x}: {result:#010x}")
+        elif not is_finite(result) or exact(result) != rounded:
+            failures.append(f"{a:#010x} + {b:#010x}: {result:#010x}")
+    return failures, {"denormal": denormal}
+
+
+# v52 holds the lane and v53 four times the lane.
+LANE = "v_mbcnt_lo_u32_b32 v52, -1, 0; v_mbcnt_hi_u32_b32 v52, -1, v52; v_lshlrev_b32 v53, 2, v52; "
+# v[54:55] holds s[44:45] + v53.
+POINTER = "v_add_co_u32 v54, vcc, s44, v53; v_mov_b32 v55, s45; v_addc_co_u32 v55, vcc, 0, v55, vcc; "
+
+
+def access_cases():
+    """8- and 16-bit accesses, global and flat addresses. The inputs v40 and v41 are arbitrary words."""
+    for name, factor in [("u8", 1), ("i8", 1), ("u16", 2), ("i16", 2)]:
+        yield Case(f"ds_read_{name}", f"{LANE}ds_write_b32 v53, v40{WAIT}; v_mul_u32_u24 v50, {factor}, v52; "
+                   f"ds_read_{name} v48, v50{WAIT}")  # fmt: skip
+    for name, factor in [("ubyte", 1), ("sbyte", 1), ("ushort", 2), ("sshort", 2)]:
+        yield Case(f"buffer_load_{name}",
+                   f"{LANE}buffer_store_dword v40, v53, s[44:47], 0 offen{WAIT}; v_mul_u32_u24 v50, {factor}, v52; "
+                   f"buffer_load_{name} v48, v50, s[44:47], 0 offen{WAIT}; "
+                   f"global_load_{name} v49, v50, s[44:45]{WAIT}", outputs=2)  # fmt: skip
+    for name in ["u8", "i8", "u16"]:
+        yield Case(f"ds_read_{name}_d16", f"{LANE}ds_write_b32 v53, v40{WAIT}; v_mov_b32 v48, v41; "
+                   f"v_mov_b32 v49, v41; ds_read_{name}_d16 v48, v53{WAIT}; ds_read_{name}_d16_hi v49, v53{WAIT}",
+                   outputs=2, measure=d16_halves(name == "u16", name == "i8"))  # fmt: skip
+    for name, short in [("ubyte", False), ("short", True)]:
+        yield Case(f"global_load_{name}_d16",
+                   f"{LANE}global_store_dword v53, v40, s[44:45]{WAIT}; v_mov_b32 v48, v41; v_mov_b32 v49, v41; "
+                   f"global_load_{name}_d16 v48, v53, s[44:45]{WAIT}; "
+                   f"global_load_{name}_d16_hi v49, v53, s[44:45]{WAIT}", outputs=2,
+                   measure=d16_halves(short, False))  # fmt: skip
+    for name, factor in [("b8", 1), ("b8_d16_hi", 1), ("b16", 2), ("b16_d16_hi", 2)]:
+        yield Case(f"ds_write_{name}", f"{LANE}v_mul_u32_u24 v50, {factor}, v52; ds_write_{name} v50, v40{WAIT}; "
+                   f"ds_read_b32 v48, v53{WAIT}")  # fmt: skip
+    for name, factor in [
+        ("byte", 1),
+        ("byte_d16_hi", 1),
+        ("short", 2),
+        ("short_d16_hi", 2),
+    ]:
+        yield Case(f"global_store_{name}",
+                   f"{LANE}v_mul_u32_u24 v50, {factor}, v52; global_store_{name} v50, v40, s[44:45]{WAIT}; "
+                   f"buffer_store_{name} v41, v50, s[44:47], 0 offen offset:512{WAIT}; "
+                   f"global_load_dword v48, v53, s[44:45]{WAIT}; "
+                   f"global_load_dword v49, v53, s[44:45] offset:512{WAIT}", outputs=2)  # fmt: skip
+    yield Case("global_pair", f"{LANE}{POINTER}global_store_dword v[54:55], v40, off offset:4{WAIT}; "
+               f"global_load_dwordx3 v[48:50], v[54:55], off offset:4{WAIT}; "
+               f"global_load_dword v51, v53, s[44:45] offset:8{WAIT}", outputs=4)  # fmt: skip
+    yield Case("global_negative_offset", f"{LANE}{POINTER}global_load_dwordx2 v[48:49], v[54:55], off offset:4{WAIT}; "
+               f"v_add_u32 v50, 64, v53; global_load_dword v50, v50, s[44:45] offset:-64{WAIT}", outputs=3)  # fmt: skip
+    yield Case("flat_global", f"{LANE}{POINTER}flat_store_dword v[54:55], v40 offset:16{WAIT}; "
+               f"flat_load_dwordx2 v[48:49], v[54:55] offset:16{WAIT}", outputs=2)  # fmt: skip
+    # The upper half of the aperture address is not an output, because the model leaves it open.
+    yield Case("flat_lds", f"{LANE}s_mov_b64 s[50:51], src_shared_base; v_mov_b32 v55, s51; v_mov_b32 v54, v53; "
+               f"flat_store_dword v[54:55], v40 offset:8{WAIT}; ds_read_b32 v48, v53 offset:8{WAIT}; "
+               f"flat_load_dword v49, v[54:55]{WAIT}; v_mov_b32 v50, s50", outputs=3)  # fmt: skip
+
+
+def atomic_cases():
+    """v48 receives the value before the operation and v49 the value after it."""
+    lds = ["add_u32", "sub_u32", "rsub_u32", "inc_u32", "dec_u32", "min_i32", "max_i32", "min_u32",
+           "max_u32", "and_b32", "or_b32", "xor_b32", "wrxchg_b32", "add_f32"]  # fmt: skip
+    for name in lds:
+        operation, kind = name.rsplit("_", 1)
+        yield Case(f"ds_{name}", f"{LANE}ds_write_b32 v53, v40{WAIT}; ds_{operation}_rtn_{kind} v48, v53, v41{WAIT}; "
+                   f"ds_read_b32 v49, v53{WAIT}", outputs=2, is_float=kind == "f32")  # fmt: skip
+    for name in [
+        "add",
+        "swap",
+        "sub",
+        "smin",
+        "umin",
+        "smax",
+        "umax",
+        "and",
+        "or",
+        "xor",
+        "inc",
+        "dec",
+    ]:
+        yield Case(f"global_atomic_{name}",
+                   f"{LANE}global_store_dword v53, v40, s[44:45]{WAIT}; "
+                   f"global_atomic_{name} v48, v53, v41, s[44:45] sc0{WAIT}; "
+                   f"buffer_load_dword v49, v53, s[44:47], 0 offen{WAIT}", outputs=2)  # fmt: skip
+    yield Case("buffer_atomic_add", f"{LANE}v_mov_b32 v48, v41; "
+               f"buffer_atomic_add v48, v53, s[44:47], 0 offen sc0{WAIT}; "
+               f"buffer_load_dword v49, v53, s[44:47], 0 offen{WAIT}", outputs=2)  # fmt: skip
+    # Even lanes compare with the value in memory.
+    choose = "v_and_b32 v50, 1, v52; v_cmp_eq_u32 vcc, 0, v50; v_cndmask_b32 v51, v42, v40, vcc; "
+    yield Case("ds_cmpst", f"{LANE}{choose}ds_write_b32 v53, v40{WAIT}; ds_cmpst_rtn_b32 v48, v53, v51, v41{WAIT}; "
+               f"ds_read_b32 v49, v53{WAIT}", outputs=2)  # fmt: skip
+    yield Case("global_atomic_cmpswap",
+               f"{LANE}{choose}v_mov_b32 v50, v41; global_store_dword v53, v40, s[44:45]{WAIT}; "
+               f"global_atomic_cmpswap v48, v53, v[50:51], s[44:45] sc0{WAIT}; "
+               f"global_load_dword v49, v53, s[44:45]{WAIT}", outputs=2)  # fmt: skip
+    # All lanes update one word. The sum does not depend on their order.
+    yield Case("ds_add_contended", f"v_mov_b32 v50, 0; ds_add_u32 v50, v40 offset:16{WAIT}; "
+               f"ds_read_b32 v48, v50 offset:16{WAIT}")  # fmt: skip
+    yield Case("global_atomic_add_contended",
+               f"v_mov_b32 v50, 0; global_atomic_add v50, v40, s[44:45] offset:16{WAIT}; "
+               f"global_load_dword v48, v50, s[44:45] offset:16{WAIT}")  # fmt: skip
+    yield Case("flat_atomic_add", f"{LANE}{POINTER}flat_atomic_add v48, v[54:55], v40 sc0{WAIT}; "
+               f"flat_load_dword v49, v[54:55]{WAIT}", outputs=2)  # fmt: skip
+    yield Case("global_atomic_add_f32",
+               f"{LANE}global_store_dword v53, v40, s[44:45]{WAIT}; global_atomic_add_f32 v53, v41, s[44:45]{WAIT}; "
+               f"global_load_dword v48, v53, s[44:45]{WAIT}", measure=global_add_f32)  # fmt: skip
 
 
 def matrix_cases():
@@ -532,10 +745,13 @@ def matrix_cases():
 def cases(target):
     groups = [
         vector_cases,
+        integer_cases,
         open_cases,
         lane_cases,
         scalar_cases,
         memory_cases,
+        access_cases,
+        atomic_cases,
         matrix_cases,
     ]
     found = [

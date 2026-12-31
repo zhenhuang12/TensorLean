@@ -237,7 +237,8 @@ theorem lane_order_expected : LaneOrderExpected := by
   intro Group waves m g address a b
   refine ⟨⟨fun _ _ => m.global,
       fun space => (Pending.store .global [(address, b), (address, a)]).written space⟩,
-    m.coherent g _, ⟨fun _ _ _ => .inl rfl, fun space => ?_⟩, m.allows_coherent g _, ?_, ?_⟩
+    m.coherent g _, ⟨fun _ _ _ _ => .inl rfl, nofun, fun space => ?_⟩,
+    m.allows_coherent g _, ?_, ?_⟩
   · cases space
     · exact List.Perm.swap ..
     · exact .refl _
@@ -306,7 +307,7 @@ theorem no_stuck_expected : NoStuckExpected := by
       | exit =>
         exact stopped _ (.issue g i (.exit running fetch effect (by
           simp [Wave.outstanding, idle g i])))
-      | fault => exact fine ⟨g, i, running, by simp [fetch, effect]⟩
+      | fault | flat => exact fine ⟨g, i, running, by simp [fetch, effect]⟩
   simp only [Finished, not_forall] at unfinished
   obtain ⟨g, i, unfinished⟩ := unfinished
   refine stopped _ (.release g ⟨i, ?_⟩ (halted g))
@@ -439,8 +440,8 @@ theorem regs_masked {instr : Instr} {r : Regs} {next pc : Nat} {writes}
   cases instr
   case writelane | mfma => exact absurd trivial respects
   all_goals
-    simp only [Instr.effect, writeS64] at effect
-    try split at effect
+    simp only [Instr.effect, writeS64, Location.issue, Atomic.pending] at effect
+    repeat' split at effect
   all_goals
     first
     | simp only [reduceCtorEq] at effect
@@ -457,16 +458,17 @@ theorem full_exec {r : Regs} (full : r.full = true) : r.exec = Pending.allLanes 
 
 /-- The lanes an operation returns values for. -/
 def _root_.AMDGPU.Pending.Masked (r : Regs) : Pending → Prop
-  | .vload _ _ mask _ | .deliver _ mask _ => mask = r.exec
+  | .vload _ _ mask _ | .nload _ _ _ mask .. | .deliver _ mask _ => mask = r.exec
   | .tload .. => r.full = true
+  | .lanewise op => op.mask = r.exec
   | _ => True
 
 theorem memory_masked {instr : Instr} {r : Regs} {next : Nat} {queue op}
     (effect : instr.effect r next = .memory queue op) : op.Masked r := by
   cases instr
   all_goals
-    simp only [Instr.effect] at effect
-    try split at effect
+    simp only [Instr.effect, Location.issue, Atomic.pending] at effect
+    repeat' split at effect
   all_goals
     first
     | simp only [reduceCtorEq] at effect
@@ -481,11 +483,15 @@ theorem loaded_masked {r : Regs} {op : Pending} {views} (masked : op.Masked r) :
     ∀ write ∈ op.loaded views, write.Masked r.exec := by
   intro write member
   cases op with
-  | store | rmw => simp [Pending.loaded] at member
+  | store | nstore | rmw => simp [Pending.loaded] at member
+  | nload =>
+    simp only [Pending.loaded, List.mem_singleton] at member
+    subst member
+    exact masked
   | sload =>
     obtain ⟨_, -, rfl⟩ := List.mem_map.mp member
     trivial
-  | vload | deliver =>
+  | vload | deliver | lanewise =>
     obtain ⟨_, -, rfl⟩ := List.mem_map.mp member
     exact masked
   | tload =>
@@ -513,20 +519,16 @@ theorem exec_zero_expected : ExecZeroExpected := by
     simp [Pending.allLanes] at this
   cases instr
   case sload => cases effect; exact .inl ⟨_, _, rfl⟩
-  case dsWrite16 =>
-    simp only [Instr.effect, Fin.getElem_fin, off', Bool.false_eq_true, ite_false] at effect
-    have : (List.finRange 64).filterMap (fun _ => (none : Option (Nat × Half))) = [] := by simp
-    rw [this] at effect
-    cases effect
-    exact .inr ⟨rfl, fun space => by cases space <;> rfl⟩
   all_goals
-    simp only [Instr.effect, partial', Bool.false_eq_true, false_and, ite_false] at effect
-    try split at effect
+    simp only [Instr.effect, partial', Bool.false_eq_true, false_and, ite_false, Location.issue,
+      Atomic.pending] at effect
+    repeat' split at effect
   all_goals
     first
     | simp only [reduceCtorEq] at effect
     | (simp only [Effect.memory.injEq] at effect
        obtain ⟨-, rfl⟩ := effect
-       refine .inr ⟨?_, fun space => ?_⟩ <;> simp [Pending.reads, Pending.written, Pending.stores, off'])
+       refine .inr ⟨?_, fun space => ?_⟩ <;>
+         simp [Pending.reads, Pending.written, Pending.stores, Atomic.address?, off'])
 
 end AMDGPU.Machine
