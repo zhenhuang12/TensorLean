@@ -19,6 +19,8 @@
 
 `Lowering/MemSpec.lean` 的 `MemSpec.Verified` 目前只使用 `Machine.Correct`，经它陈述的证书仍可遗漏等待状态，须增加 `target` 参数并改用 `Machine.Meets`。
 
+`FootprintCertSpec` 从符号执行得到的程序推导 LDS 的读写范围。`check` 只计算一次，成立时直接给出整个网格的 `Machine.Correct`，指针、长度、步长和内存内容都任意。它检查每个屏障区间内的越界、两个 wave 写同一字节、读到本区间写入的字节。同一 wave 在一个区间内两次写入的字节列在 `twice`，须另证两次的值相等。全局访问、分支和缓冲区描述符的条件留给调用者。gfx950 实际 `attn_fwd` 的回放见 [AttnFwd950.lean](../../../lean/AMDGPU/Reconstruct/Replay/AttnFwd950.lean)，内核检查 4 个 wave 约 64 秒，LDS 改为 30000 字节或漏列第 8 区间时被拒绝。
+
 同一条 LDS 写入的多个 lane 可以在同一地址写不同的字，例如 NaN 位未规定时的归约结果。`Choices` 为每种留下的值给出一个计划，`ChoicesExpected` 得出无出错、可推进、步数有界，LDS 无竞争，终态等于其中一个计划的终态。不排除 NaN 输入。`OutcomeFrameExpected` 给出此时的访问范围和框架条件，`SingleResultExpected` 在所有选择的全局终态相同时给出 `Machine.Correct`，`ChoicesCertifiedExpected` 加上等待状态。实例见 `EitherLaneExpected`。
 
 规格允许多个终态时，证书用 `Machine.Meets` 陈述，对每个可能的终态要求 `post`，并包含等待状态。`MeetsCorrectExpected`、`MeetsChoicesExpected`、`MeetsPlansExpected` 由单一计划或计划族得到它，`MeetsFrameExpected` 给出框架条件，`MeetsRefutationExpected` 说明具体调度如何推翻它。
@@ -86,6 +88,7 @@
 | --- | --- |
 | [AMDGPU/Reconstruct/CertifiedSpec.lean](../../../lean/AMDGPU/Reconstruct/CertifiedSpec.lean) | `IssuedPathExpected`、`SpacedExpected`、`CertifiedExpected`、`CorrectCertifiedExpected`、`SharedCertifiedExpected` |
 | [AMDGPU/Reconstruct/ChoicesSpec.lean](../../../lean/AMDGPU/Reconstruct/ChoicesSpec.lean) | `ChoicesExpected`、`SingleResultExpected`、`OneChoiceExpected`、`ChoicesCertifiedExpected`、`OutcomeFrameExpected`、`PicksExpected`、`EitherLaneExpected` |
+| [AMDGPU/Reconstruct/FootprintCertSpec.lean](../../../lean/AMDGPU/Reconstruct/FootprintCertSpec.lean) | `ValuesExpected`、`CheckExpected` |
 | [AMDGPU/Reconstruct/FrameSpec.lean](../../../lean/AMDGPU/Reconstruct/FrameSpec.lean) | `FootprintExpected`、`FrameExpected`、`ChangedExpected`、`PostExpected`、`FinalUniqueExpected` |
 | [AMDGPU/Reconstruct/LanesSpec.lean](../../../lean/AMDGPU/Reconstruct/LanesSpec.lean) | `ReadExpected`、`BitwiseExpected`、`ArithmeticExpected`、`ShiftExpected`、`CompareExpected`、`SelectExpected`、`TableExpected`、`MaskExpected` |
 | [AMDGPU/Reconstruct/OutcomeSpec.lean](../../../lean/AMDGPU/Reconstruct/OutcomeSpec.lean) | `MeetsExpected`、`MeetsOneExpected`、`MeetsCorrectExpected`、`MeetsChoicesExpected`、`MeetsPlansExpected`、`MeetsFrameExpected`、`MeetsRefutationExpected`、`MixedStoreExpected`、`IssueExpected` |
