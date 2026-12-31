@@ -35,16 +35,31 @@ theorem mapM_translate {table : Table} : ∀ {entries : List Nat} {structured : 
     · exact found
     · exact all entry member
 
-theorem load_expected : LoadExpected := by
-  intro file accepted
-  have made := get_ok accepted
-  generalize file.load.get accepted = program at made
-  unfold File.load at made
-  obtain ⟨kernel, only, made⟩ := Result.bind_ok made
+theorem kernel_load {kernel : Kernel} {program : Loaded} (made : kernel.load = .ok program) :
+    program.kernel = kernel ∧ kernel.checkedCode = .ok program.table ∧
+    program.structured.map (·.1) = kernel.entryPoints ∧
+    ∀ entry ∈ program.structured, translate program.table entry.1 = .ok entry.2 := by
+  unfold Kernel.load at made
   obtain ⟨table, code, made⟩ := Result.bind_ok made
   obtain ⟨structured, statements, made⟩ := Result.bind_ok made
   cases made
-  refine ⟨?_, code, mapM_translate statements⟩
+  exact ⟨rfl, code, mapM_translate statements⟩
+
+theorem load_kernel_expected : LoadKernelExpected := by
+  intro file name accepted
+  obtain ⟨kernel, read, made⟩ := Result.bind_ok (get_ok accepted)
+  obtain ⟨same, checked⟩ := kernel_load made
+  dsimp only
+  rw [same]
+  exact ⟨read, checked⟩
+
+theorem load_expected : LoadExpected := by
+  intro file accepted
+  obtain ⟨kernel, only, made⟩ := Result.bind_ok (get_ok accepted)
+  obtain ⟨same, checked⟩ := kernel_load made
+  dsimp only
+  rw [same]
+  refine ⟨?_, checked⟩
   unfold File.onlyKernel at only
   obtain ⟨names, found, only⟩ := Result.bind_ok only
   split at only

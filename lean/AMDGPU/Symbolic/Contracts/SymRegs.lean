@@ -62,8 +62,8 @@ theorem instructions_expected : InstructionsExpected := by
   revert S
   change OnlyIf (Rejected instr) (effect instr next)
   cases instr with
-  | trap | scmp64 | saveexec | setMode | flush | flushCompare | flushPacked | flushScale | flushFmas
-  | sdwa | cndmaskSdwa | vcmp64 | vcmpSign | madConst | permlane16Swap | vmov64 | f64 | f64Scale | f64Fmas
+  | trap | saveexec | setMode | flush | flushCompare | flushPacked | flushScale | flushFmas
+  | sdwa | cndmaskSdwa | vcmp64 | vcmpSign | madConst | permlane16Swap | f64 | f64Scale | f64Fmas
   | cvtF32F64 | cvtF64F32 | vcmpLtF64 | ldsLoad | matrixScaled | packFp8 | unpackFp8 | dsReadTr8 =>
     exact OnlyIf.rejected trivial
   | lshlAdd64 dst value shift addend =>

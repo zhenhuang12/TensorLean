@@ -81,6 +81,6 @@ def UnsupportedNeverVerified : Prop :=
     ((∃ view ∈ layout.inputs, ∃ feature, Describes view feature) ∨
       ∃ view ∈ layout.outputs, ∃ feature, Describes view feature) →
     (∃ first rest, S.check sizes = .error (first :: rest)) ∧
-      ∀ program entry, ¬S.Verified ℚ program entry
+      ∀ target program entry, ¬S.Verified ℚ target program entry
 
 end AMDGPU.Lowering.Contract

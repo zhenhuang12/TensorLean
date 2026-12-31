@@ -16,8 +16,9 @@ def SymbolExpected : Prop :=
   ∀ (sections : List Section) (symbols : List Symbol) (name : String) (kind : Nat) (s : Symbol)
     (owner : Section), File.symbol sections symbols name kind = .ok (s, owner) →
     s ∈ symbols ∧ s.name = name ∧ (∀ other ∈ symbols, other.name = name → other = s) ∧
-    s.kind = kind ∧ s.binding = 1 ∧ sections[s.sectionIndex]? = some owner ∧ 0 < s.size ∧
-    owner.address ≤ s.address ∧ s.address + s.size ≤ owner.address + owner.size
+    s.kind = kind ∧ s.binding = 1 ∧ sections[s.sectionIndex]? = some owner ∧
+    owner.address ≤ s.address ∧ s.address < owner.address + owner.size ∧
+    s.address + s.size ≤ owner.address + owner.size
 
 /-- Execution of accepted code from either entry point never leaves its instructions, whichever way
 its branches go. No branch names a word in front of the code, which the semantics would take as word

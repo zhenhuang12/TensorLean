@@ -43,11 +43,11 @@ def UnwaitedExpected : Prop := ∀ (Group : Type) (waves : Nat) (P : Plan Group 
 
 /-- The symbolic run of these words from the first one: whether the program ended, and the barriers that
 were passed with LDS or scalar operations outstanding. -/
-def runWords (target : AMDGPU.Target) (words : List Nat) : Except Failure (Bool × List Nat) :=
+def runWords (target : AMDGPU.Target) (words : List Nat) (steps : Nat := 100) : Except Failure (Bool × List Nat) :=
   match Decode.code target words with
   | .error _ => .error (.undefined 0)
   | .ok entries =>
-    (run (Code.ofEntries entries) [] 100 [] { regs := .launch [], pc := 0 }).map fun result =>
+    (run (Code.ofEntries entries) [] steps [] { regs := .launch [], pc := 0 }).map fun result =>
       (result.1.finished, result.2.filterMap fun
         | .unwaited pc => some pc
         | _ => none)

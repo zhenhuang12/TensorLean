@@ -1,0 +1,72 @@
+import AMDGPU.Symbolic.Meaning.LaneSymmetry
+import AMDGPU.Symbolic.Meaning.StoredWords
+
+/-!
+The use of LDS by a run with any number of barriers. A kernel describes it by tables: the number that each
+address node has in every lane, and which lane stores which word in each interval. `LdsTables.check` compares
+the tables with the run, and `MetaTheory.LdsTables` proves what a successful check means for every launch.
+No table is trusted.
+-/
+
+namespace AMDGPU.Symbolic
+
+structure LdsTables where
+  waves : Nat := 4
+  /-- Bytes of LDS of one workgroup. -/
+  bytes : Nat := 32768
+  /-- What wave `wave` knows before the run. -/
+  known : Nat → Known
+  /-- How deep an address may be nested. -/
+  depth : Nat := 60
+  /-- The numbers of the address nodes. -/
+  places : Places
+  /-- The intervals in which LDS is written. -/
+  storing : List Nat
+  /-- How many words from address 0 on an interval stores. -/
+  words : Nat → Nat
+  /-- The store of each word of an interval. -/
+  writer : Nat → Nat → Site
+  /-- The lane that `writer` names among those that store the same word. -/
+  canon : Nat → Nat → Nat := fun _ lane => lane
+
+namespace LdsTables
+
+/-- The words that the operations of an interval store, by address and data. -/
+def stores (interval : Nat) : List Event → List (Id × List (Nat × Id))
+  | [] => []
+  | .access at_ (.store _ _ (.lds offset) data) :: rest =>
+    bif at_.beq interval then (offset, data) :: stores interval rest else stores interval rest
+  | _ :: rest => stores interval rest
+
+/-- The lane that `canon` names computes the same values as the storing lane. -/
+def canonOk (tables : LdsTables) (G : Graph) (interval : Nat) (events : List Event) : Bool :=
+  (List.range 64).all fun lane => force (tables.canon interval lane) fun other =>
+    other.beq lane || (other.blt 64 && (stores interval events).all fun store => store.2.all fun entry =>
+      G.agree tables.depth (Fin.ofNat 64 other) (Fin.ofNat 64 lane) entry.2 entry.2)
+
+/-- Whether an event is an operation of LDS or of private memory, or a check of an address, which `check`
+covers. The others are operations of global memory and the conditions that the run assumes. -/
+def covers : Event → Bool
+  | .access _ (.deliver ..) => true
+  | .access _ op => !op.isGlobal
+  | .check _ => true
+  | _ => false
+
+def checkInterval (tables : LdsTables) (G : Graph) (events : List Event) (interval : Nat) : Bool :=
+  storesOk G tables.places tables.waves tables.bytes events (tables.writer interval) (tables.canon interval)
+      interval &&
+    writersOk tables.places tables.waves (tables.words interval) (stores interval events)
+      (tables.writer interval) &&
+    listedOk events (stores interval events) interval && tables.canonOk G interval events
+
+/-- All facts about LDS of a run. -/
+def check (tables : LdsTables) (G : Graph) (events : List Event) : Bool :=
+  placesOk G tables.known tables.depth tables.waves tables.places &&
+    events.all (ldsEventSpares tables.storing) &&
+    (events.all fun event => !covers event ||
+      ldsEventOk G tables.places tables.waves tables.bytes tables.storing event) &&
+    tables.storing.all (tables.checkInterval G events)
+
+end LdsTables
+
+end AMDGPU.Symbolic

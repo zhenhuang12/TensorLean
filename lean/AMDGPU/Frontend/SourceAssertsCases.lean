@@ -183,6 +183,7 @@ elab "kernel_rfl" : tactic => Lean.Elab.Tactic.liftMetaTactic fun goal => do
 theorem example_expected : ExampleExpected := by
   unfold ExampleExpected; kernel_rfl
 
+set_option maxHeartbeats 4000000 in
 theorem captured_places_expected : CapturedPlacesExpected := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
 

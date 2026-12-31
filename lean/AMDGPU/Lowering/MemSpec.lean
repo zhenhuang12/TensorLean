@@ -1,11 +1,12 @@
 import AMDGPU.Lowering.LoweredSpec
 import AMDGPU.Lowering.Unsupported
-import AMDGPU.Reconstruct.Sound
+import AMDGPU.Reconstruct.OutcomeSpec
 
 /-!
 What a certificate assumes of a launch and the memory at launch (`pre`), what the kernel may touch
 (`access`), and what it must establish of memory at exit (`post`, `frame`). `Verified` states these
-obligations for every interleaved execution of a program. A specification with an entry that has no
+obligations for every interleaved execution of a program on a target, together with the wait states
+that the target requires. A specification with an entry that has no
 AMDGPU counterpart is rejected with the entry's position (`MemSpec.check`).
 
 The kernarg segment is global memory on AMDGPU, so `pre` also says that memory holds it and that no
@@ -197,14 +198,16 @@ def access : Access where
 /-- No other byte changes. -/
 def frame (after : Memory) : Prop := ∀ byte, ¬S.Writable 𝕜 L before byte → after byte = before byte
 
-/-- A program meets the specification. Every entry has an AMDGPU counterpart, a launch exists, and from every launch state, on
-either firmware, every execution is free of faults, races and deadlock, ends, and leaves right results and an unchanged frame. -/
-structure Verified (program : Program) (entry : ℕ) : Prop where
+/-- A program meets the specification on `target`. Every entry has an AMDGPU counterpart, a launch
+exists, and from every launch state, on either firmware, every execution respects the wait states, is
+free of faults, races and deadlock, ends, and leaves right results and an unchanged frame. Executions
+may end in different memories. -/
+structure Verified (target : Target) (program : Program) (entry : ℕ) : Prop where
   supported : ∀ sizes, S.check sizes = .ok ()
   satisfiable : ∃ L before, S.pre 𝕜 L before
   correct : ∀ firmware L before, S.pre 𝕜 L before →
     ∀ waves (start : Machine L.Group waves), L.Starts S.abi firmware entry before start →
-    ∃ after bound, start.Correct program (S.access 𝕜 L before) after bound ∧
+    start.Meets target program (S.access 𝕜 L before) (fun _ => False) fun after =>
       S.post 𝕜 L before after ∧ S.frame 𝕜 L before after
 
 end MemSpec

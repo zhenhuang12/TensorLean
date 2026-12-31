@@ -50,8 +50,8 @@ def CertifiedExpected : Prop :=
     ∃ bound, start.Certified target program access P.globalEnd bound
 
 /-- One check of the program adds the wait states to every launch that is proved correct, together
-with whatever else is proved of the final memory. This is the form of
-`Lowering.MemSpec.Verified.correct`. -/
+with whatever else is proved of the final memory. `Machine.meets_one_expected` turns it into the form
+of `Lowering.MemSpec.Verified.correct`. -/
 def CorrectCertifiedExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (target : Target) (program : Program)
     (length : Nat) (access : Access) (start : Machine Group waves) (holds : Memory → Prop),

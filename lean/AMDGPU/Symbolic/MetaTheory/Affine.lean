@@ -139,6 +139,16 @@ theorem constants_value {atoms : Nat → Word} : ∀ {args : List Affine} {words
     obtain ⟨word, first, words, others, rfl⟩ := h
     rw [List.map_cons, x.value_constant atoms first, constants_value others]
 
+/-- The low half of a 64-bit multiply-add only depends on the low half of the addend. -/
+theorem mad_low (a b c0 c1 : Word) : MadPart.low.eval a b c0 c1 = a * b + c0 := by
+  apply BitVec.eq_of_toNat_eq
+  simp only [MadPart.eval, BitVec.extractLsb'_toNat, BitVec.toNat_add, BitVec.toNat_mul, BitVec.toNat_setWidth,
+    BitVec.toNat_append, Nat.shiftRight_zero]
+  rw [← Nat.shiftLeft_add_eq_or_of_lt c0.isLt, Nat.shiftLeft_eq, Nat.mod_eq_of_lt (show a.toNat < 2 ^ 65 by omega),
+    Nat.mod_eq_of_lt (show b.toNat < 2 ^ 65 by omega)]
+  generalize a.toNat * b.toNat = product
+  omega
+
 theorem LaneOp.affine_sound {atoms : Nat → Word} {product : Nat → Nat → Option Nat}
     (products : ∀ a b c, product a b = some c → atoms a * atoms b = atoms c) {op : LaneOp}
     {args : List Affine} {x : Affine} (h : op.affine product args = some x) :
@@ -160,6 +170,9 @@ theorem LaneOp.affine_sound {atoms : Nat → Word} {product : Nat → Nat → Op
       congr 1
       apply BitVec.eq_of_toNat_eq
       simp [BitVec.toNat_twoPow]
+    · obtain ⟨product, multiplied, rfl⟩ := Option.map_eq_some_iff.mp h
+      rw [Affine.value_add, Affine.value_mul atoms products multiplied]
+      exact (mad_low _ _ _ _).symm
     · cases h
 
 theorem Graph.isSgpr_value (env : Env) {G : Graph} (wf : G.Wf) {index : Nat} {id : Id}
