@@ -13,6 +13,7 @@ import contextlib
 import hashlib
 import importlib
 import importlib.metadata
+import importlib.util
 import json
 import os
 import re
@@ -354,7 +355,9 @@ def bf16_grouped_gemm(api):
     counts = [70, 0, 129]
     x, w = random_bf16(sum(counts), 512), random_bf16(len(counts), 512, 256)
     sizes = torch.tensor(counts, device="cuda", dtype=torch.int32)
-    out = aiter("gemm.grouped.gmm").gmm(x, w, sizes)
+    # The gfx942 revision keeps the module one level up.
+    moved = importlib.util.find_spec("aiter.ops.triton.gmm") is None
+    out = aiter("gemm.grouped.gmm" if moved else "gmm").gmm(x, w, sizes)
     return {"Y": (out, grouped_reference(x, w, counts), 1e-2)}, None
 
 
@@ -519,7 +522,7 @@ CASES = {
         ("gfx950",),
         "gemm_a16w16_atomic",
     ),
-    "gmm-bf16": (bf16_grouped_gemm, {}, ["gmm_kernel"], ("gfx950",), "gmm"),
+    "gmm-bf16": (bf16_grouped_gemm, {}, ["gmm_kernel"], BOTH, "gmm"),
     "grouped-gemm-fp8": (
         fp8_grouped_gemm,
         {},
