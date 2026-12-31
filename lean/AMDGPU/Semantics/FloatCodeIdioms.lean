@@ -243,6 +243,52 @@ theorem number?_eq_decode (bits : Word) : number? bits = decodeF32 bits.toNat :=
   simp only [number?, decode, decodeF32, sign, exponent, mantissa]
   split_ifs <;> simp_all [signed] <;> first | (left; ring) | ring
 
+theorem exponent_mask_expected : ExponentMaskExpected := by
+  intro bits
+  have code : (VOp2.and.eval 0x7f800000 bits).toNat = bits.toNat &&& 0x7F800000 := by
+    rw [VOp2.eval, BitVec.toNat_and, Nat.and_comm]
+    rfl
+  rw [code, and_expMask]
+  rfl
+
+theorem exponent_shift_expected : ExponentShiftExpected := by
+  intro bits
+  have code : (VOp2.and.eval 255 (VOp2.lshrrev.eval 23 bits)).toNat =
+      bits.toNat / 2 ^ 23 &&& 255 := by
+    simp only [VOp2.eval]
+    rw [BitVec.toNat_and, BitVec.toNat_ushiftRight, Nat.and_comm, Nat.shiftRight_eq_div_pow]
+    rfl
+  rw [code, shr_and_expField]
+  rfl
+
+theorem reduction_offset_expected : ReductionOffsetExpected := by
+  intro bits
+  have mask (t : ℕ) : t &&& 0xFF800000 = t / 2 ^ 23 % 2 ^ 9 * 2 ^ 23 := FloatCode.and_field t 23 9
+  have base : reductionBase.toNat = 0x3F2AAAAB := rfl
+  have maskValue : (0xff800000 : Word).toNat = 0xFF800000 := rfl
+  rw [reductionOffset, VOp2.eval, BitVec.toNat_and, BitVec.toNat_sub, Nat.and_comm, maskValue, mask,
+    reductionExponent, base]
+  have := bits.isLt
+  omega
+
+theorem reduction_range_expected : ReductionRangeExpected := by
+  intro bits
+  have offset := reduction_offset_expected bits
+  have base : reductionBase.toNat = 0x3F2AAAAB := rfl
+  have reduced : ((bits - reductionOffset bits).toNat : ℤ) =
+      bits.toNat - reductionExponent bits * 2 ^ 23 := by
+    rw [BitVec.toNat_sub]
+    simp only [reductionExponent, base] at *
+    have := bits.isLt
+    have := (reductionOffset bits).isLt
+    omega
+  refine ⟨reduced, ?_⟩
+  simp only [reductionExponent, base] at *
+  omega
+
+theorem natural_code_expected : NaturalCodeExpected := fun n =>
+  ⟨and_expMask n, shr_and_expField n, logRed_and n, logRed_range n⟩
+
 theorem exponent_floor_expected : ExponentFloorExpected := by
   intro bits y h
   rw [number?_eq_decode] at h

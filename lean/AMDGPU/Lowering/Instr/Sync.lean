@@ -32,7 +32,8 @@ theorem drain {program : Program} {start : Machine Group waves} (g : Group) (i :
         ∀ h j, (h, j) ≠ (g, i) → m₁.wave h j = m.wave h j := by
       cases vm : (m.wave g i).vm with
       | cons op rest =>
-        refine ⟨_, .completeVm g i vm (m.allows_coherent g op), ?_, ?_, ?_, fun h j => complete_other m op _ _⟩
+        refine ⟨_, .completeVm g i vm (m.allows_coherent g op), ?_, ?_, ?_,
+          fun h j => complete_other m op _ _⟩
         · simp only [Wave.outstanding, vm, List.cons_append, List.length_cons] at length
           simpa [complete_wave, Wave.outstanding] using length
         · simp [complete_wave]
@@ -41,7 +42,8 @@ theorem drain {program : Program} {start : Machine Group waves} (g : Group) (i :
         cases lgkm : (m.wave g i).lgkm with
         | nil => simp [Wave.outstanding, vm, lgkm] at length
         | cons op rest =>
-          refine ⟨_, .completeLgkm g i (before := []) lgkm (.inr (by simp)) (m.allows_coherent g op), ?_, ?_, ?_,
+          refine ⟨_, .completeLgkm g i (before := []) lgkm (.inr (by simp))
+            (m.allows_coherent g op), ?_, ?_, ?_,
             fun h j => complete_other m op _ _⟩
           · simp only [Wave.outstanding, vm, lgkm, List.nil_append, List.length_cons] at length
             simpa [complete_wave, Wave.outstanding, vm] using length

@@ -1,13 +1,18 @@
 import AMDGPU.Frontend.Decode
+import AMDGPU.Lowering.FloatFormat
+import AMDGPU.Semantics.Accuracy
+import AMDGPU.Semantics.Atomic
+import AMDGPU.Semantics.Machine
 import AMDGPU.Semantics.WaitStates
+import Std.Data.HashMap
 
 /-! Execute straight-line code of one wave with the modeled effects, for `isa_hardware.py`.
 
 The input file names the target, then alternates `case <words>` and `wave <words>` lines. A wave line
 holds `v40` to `v47` of lane 0, of lane 1 and so on. Each wave prints `v48` to `v63` in the same order.
 Global memory from `region` holds the values the device probe stores there, and LDS holds zeros. Every
-memory operation completes when it is issued. A matrix product adds its products in ascending order, which
-only matters for inputs whose sums round. -/
+memory operation completes when it is issued. A matrix product follows `alignedDot` or `matrixDot`, and a
+transposing load `transposedItem`. -/
 
 open AMDGPU
 
@@ -40,21 +45,72 @@ def startMemory : Space → Memory
     else 0
   | .lds => fun _ => 0
 
+/-- Memory with its written bytes in a table. A definition whose result is itself a function runs again
+at every read, so the results below are structures. -/
+structure Stored where
+  memory : Memory
+
+/-- `new`, which differs from `old` in the bytes `op` writes. -/
+def tabulate (op : Pending) (space : Space) (old new : Memory) : Stored :=
+  let written := (op.written space).flatMap fun entry => (List.range op.size).map (entry.1 + ·)
+  let table : Std.HashMap Nat (BitVec 8) := .ofList (written.map fun byte => (byte, new byte))
+  ⟨fun byte => table[byte]?.getD (old byte)⟩
+
+/-- Complete an operation with its lanes in ascending order. -/
 def finish (op : Pending) (regs : Regs) (memory : Space → Memory) : Regs × (Space → Memory) :=
-  (regs.setAll (op.regWrites memory), fun space => (memory space).writes (op.stores space))
+  match op with
+  | .lanewise atomic =>
+    -- The result of `op.regWrites` and `op.land`, with one pass over the lanes.
+    let (updated, returned) := (List.finRange 64).foldl (fun (memory, returned) lane =>
+      let (memory, value) := atomic.step memory lane
+      (memory, returned.push value)) (memory atomic.space, #[])
+    let writes := atomic.result.toList.map fun dst =>
+      .v dst atomic.mask (Vector.ofFn fun lane : Fin 64 => returned.getD lane.val 0)
+    let updated := tabulate op atomic.space (memory atomic.space) updated
+    (regs.setAll writes, fun space => if space = atomic.space then updated.memory else memory space)
+  | _ =>
+    let land (space : Space) : Stored :=
+      -- Entries of commuting operations are applied one at a time, for the same reason.
+      let steps := match op with
+        | .rmw target kind writes =>
+          if target = space then writes.map fun entry => Pending.rmw target kind [entry]
+          else []
+        | _ => [op]
+      steps.foldl (fun stored (step : Pending) =>
+        tabulate step space stored.memory (step.land stored.memory (step.written space)))
+        ⟨memory space⟩
+    let global := land .global
+    let lds := land .lds
+    (regs.setAll (op.regWrites memory), fun | .global => global.memory | .lds => lds.memory)
 
-def ascending (pairs : List (Half × Half)) (addend : Word) : Word :=
-  pairs.foldl (fun sum pair => F32.fma (F32.ofBf16 pair.1) (F32.ofBf16 pair.2) sum) addend
+def small (target : Target) : Fp8Kind → Spec.Numerics.FloatFormat
+  | .fp8 => target.fp8
+  | .bf8 => target.bf8
 
-/-- `Instr.effect`, with `ascending` in place of the undocumented accumulation. -/
+/-- `Instr.effect`, with `alignedDot`, `matrixDot` and `transposedItem` in place of what the manual leaves open. -/
 def effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
   match instr with
   | .mfma _ shape dst a b c =>
     let addend : Nat → Lanes Word := match c with
       | .inl first => r.block first shape.outputRegs
       | .inr value => fun _ => Vector.replicate 64 value
-    .regs ((List.range shape.outputRegs).map fun reg => .v (dst + reg) Pending.allLanes
-      (shape.result ascending (r.block a shape.inputRegs) (r.block b shape.inputRegs) addend reg)) next
+    if r.full then
+      .regs ((List.range shape.outputRegs).map fun reg => .v (dst + reg) Pending.allLanes
+        (shape.result alignedDot (r.block a shape.inputRegs) (r.block b shape.inputRegs) addend reg)) next
+    else .fault
+  | .matrix target form dst a b c =>
+    let addend : Nat → Lanes Word := match c with
+      | .inl first => r.block first form.outputRegs
+      | .inr value => fun _ => Vector.replicate 64 value
+    if r.full then
+      .regs ((List.range form.outputRegs).map fun reg => .v (dst + reg) Pending.allLanes
+        (form.result (matrixDot target (small target) form.format) (r.block a form.inputRegs) (r.block b form.inputRegs)
+          addend reg)) next
+    else .fault
+  | .dsReadTr16 .. =>
+    match instr.effect r next with
+    | .memory counter (.tload dst addresses _) => .memory counter (.tload dst addresses transposedItem)
+    | other => other
   | _ => instr.effect r next
 
 def execute : List (Instr × Nat) → (pc : Nat) → Regs → (Space → Memory) → Except String Regs
@@ -64,6 +120,9 @@ def execute : List (Instr × Nat) → (pc : Nat) → Regs → (Space → Memory)
     match effect instr regs next with
     | .regs writes _ => execute rest next (regs.setAll writes) memory
     | .memory _ op =>
+      let (regs, memory) := finish op regs memory
+      execute rest next regs memory
+    | .flat op =>
       let (regs, memory) := finish op regs memory
       execute rest next regs memory
     | .wait .. => execute rest next regs memory

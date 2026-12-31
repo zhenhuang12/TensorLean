@@ -53,8 +53,8 @@ def last : Point := { waited with finished := true }
 
 theorem load_valid (i : Fin 2) : plan.OpValid access () i 0 load where
   allowed := by
-    refine ⟨fun entry member => ⟨?_, ?_⟩, by simp [load, Pending.stores], by
-      simp [load, Pending.stores]⟩
+    refine ⟨fun entry member => ⟨?_, ?_⟩, by simp [load, Pending.written, Pending.stores], by
+      simp [load, Pending.written, Pending.stores]⟩
     · have : ∀ entry ∈ load.reads, entry.2 % 4 = 0 := by decide
       exact this entry member
     · rw [Pending.reads_space member]; exact fun _ _ => trivial
@@ -90,7 +90,7 @@ theorem phases : plan.Phases program access start (fun _ _ => 1)
     obtain rfl : k = 0 := by omega
     exact ⟨cross_barrier i, rfl, rfl⟩
   finished _ _ := ⟨rfl, rfl⟩
-  global_covered _ := .inl rfl
+  global_covered _ _ := .inl rfl
   lds_covered _ _ _ _ _ := .inl rfl
 
 example : ∃ bound, start.Correct program access (fun _ => 0) bound :=
@@ -128,6 +128,10 @@ def load : Pending :=
   .vload .global 2 regs.exec [Vector.ofFn fun lane : Fin 64 =>
     (⟨0, 64⟩ : Buffer).address? ((regs.vgpr 1)[lane].toNat + 0 + 4 * 0)]
 
+@[simp] theorem store_size : store.size = 4 := rfl
+
+@[simp] theorem load_size : load.size = 4 := rfl
+
 def stored : Point := { regs, pc := 1, vm := [store], issued := [store], recent := [store] }
 
 def waited : Point := { stored with pc := 2, vm := [] }
@@ -142,13 +146,15 @@ def absent : Point := { regs, pc := 0, finished := true }
 
 theorem store_valid : plan.OpValid access () 0 0 store where
   allowed := by
-    refine ⟨by simp [store, Pending.reads], fun entry member => ?_, by simp [store, Pending.stores]⟩
+    refine ⟨by simp [store, Pending.reads], fun entry member => ?_,
+      by simp [store, Pending.written, Pending.stores]⟩
     obtain rfl := List.mem_singleton.mp member
     exact ⟨rfl, fun k bound => by simpa [access] using bound⟩
   reads := by simp [store, Pending.reads]
   stores := by
     rintro (_ | _) entry member k bound
     · obtain rfl := List.mem_singleton.mp member
+      rw [store_size] at bound
       refine ⟨ite_eq_left (by simpa using bound), ?_⟩
       simp [Plan.target, plan, Memory.write, bound]
     · cases member
@@ -165,7 +171,8 @@ theorem load_reads : ∀ entry ∈ load.reads, entry = (.global, 0) := by decide
 theorem issue_load : plan.Next program access () 0 waited loaded :=
   .readback (size := 1) (queue := .vm) (op := load) rfl rfl (fun _ member => nomatch member) rfl
     ⟨fun entry member => by rw [load_reads entry member]; exact ⟨rfl, fun k bound => by
-        simpa [access] using bound⟩, by simp [load, Pending.stores], by simp [load, Pending.stores]⟩
+        simpa [access] using bound⟩, by simp [load, Pending.written, Pending.stores],
+        by simp [load, Pending.written, Pending.stores]⟩
     (fun _ => rfl) fun entry member k bound => by
       rw [load_reads entry member]
       refine .inr ⟨rfl, ite_eq_left (by simpa using bound), store, List.mem_singleton.mpr rfl,
@@ -194,7 +201,7 @@ theorem phases : plan.Phases program access start (fun _ i => if i = 0 then 1 el
     match i, k with
     | 0, 0 => exact ⟨cross_barrier, rfl, rfl⟩
   finished _ i := by match i with | 0 => exact ⟨rfl, rfl⟩ | 1 => exact ⟨rfl, rfl⟩
-  global_covered byte := by
+  global_covered byte _ := by
     by_cases inside : byte < 4
     · refine .inr ⟨(), 0, 0, Nat.zero_le _, store, ?_, (0, 1), List.mem_singleton.mpr rfl, ?_⟩
       · simp [loaded, push, waited, stored]

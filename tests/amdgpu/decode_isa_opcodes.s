@@ -1,0 +1,345 @@
+// Opcodes the decoder supports beyond the captured kernels. Input of test_decode_isa.py.
+s_trap 2
+s_not_b64 s[2:3], vcc
+s_not_b64 s[2:3], -1
+s_ff1_i32_b64 s4, exec
+s_ff1_i32_b64 s4, 0
+s_xor_b64 s[2:3], s[4:5], -1
+v_not_b32 v1, v2
+v_not_b32 v1, s2
+v_not_b32 v1, 0x12345678
+v_not_b32_e64 v1, v2
+v_mov_b32_e64 v1, s2
+v_ffbh_u32 v1, v2
+v_ffbh_i32 v1, v2
+v_ffbh_i32_e64 v1, -1
+v_min_f32 v1, v2, v3
+v_min_f32 v1, -v2, s3
+v_max_f32 v1, v2, s3
+v_min_i32 v1, v2, v3
+v_max_i32 v1, 64, v3
+v_min_u32 v1, v2, s3
+v_max_u32 v1, v2, v3
+v_ashrrev_i32 v1, 31, v3
+v_ashrrev_i32 v1, v2, s3
+v_sub_u32 v1, 0, v3
+v_sub_u32 v1, v3, s3
+v_lshlrev_b32 v1, v3, 1
+v_add_co_u32 v1, vcc, v2, v3
+v_add_co_u32 v1, s[4:5], v2, s6
+v_sub_co_u32 v1, vcc, 0x12345, v3
+v_sub_co_u32 v1, s[4:5], v2, v3
+v_addc_co_u32 v1, vcc, 0, v3, vcc
+v_addc_co_u32 v1, s[4:5], v2, 0, s[6:7]
+v_subb_co_u32 v1, vcc, v2, v3, vcc
+v_subb_co_u32 v1, s[4:5], v2, v3, vcc
+v_cmp_u_f32 vcc, v1, v2
+v_cmp_u_f32 s[4:5], v1, s2
+v_cmp_lt_i32 vcc, v1, v2
+v_cmp_eq_i32 vcc, v1, v2
+v_cmp_le_i32 vcc, v1, v2
+v_cmp_ne_i32 s[4:5], v1, v2
+v_cmp_ge_i32 vcc, 5, v2
+v_cmp_lt_u32 vcc, v1, v2
+v_cmp_eq_u32 vcc, v1, v2
+v_cmp_le_u32 vcc, v1, v2
+v_cmp_gt_u32 s[4:5], v1, v2
+v_cmp_ne_u32 vcc, 0x80, v2
+v_cmp_ge_u32 vcc, v1, v2
+v_pk_add_u16 v1, v2, v3
+v_pk_add_u16 v1, s2, v3
+v_pk_sub_u16 v1, v2, v3
+v_bfe_u32 v1, v2, 8, 5
+v_bfi_b32 v1, v2, v3, v4
+v_bfi_b32 v1, s2, v3, v4
+v_alignbit_b32 v1, v2, v3, v4
+v_alignbit_b32 v1, v2, v3, 7
+v_mad_i64_i32 v[2:3], s[4:5], v4, v5, v[6:7]
+v_mad_i64_i32 v[2:3], vcc, v4, 3, v[6:7]
+v_mul_hi_u32 v1, v2, v3
+v_mul_hi_i32 v1, v2, s3
+v_bcnt_u32_b32 v1, v2, 0
+v_mbcnt_lo_u32_b32 v1, -1, 0
+v_mbcnt_hi_u32_b32 v1, exec_hi, v1
+v_bfm_b32 v1, 5, v2
+v_lshlrev_b64 v[2:3], 3, v[4:5]
+v_lshlrev_b64 v[2:3], v1, s[4:5]
+v_lshrrev_b64 v[2:3], v1, v[4:5]
+v_ashrrev_i64 v[2:3], s1, v[4:5]
+v_ashrrev_i64 v[2:3], v1, -1
+s_mov_b64 s[2:3], src_shared_base
+global_load_dword v6, v[2:3], off offset:-16
+global_load_dword v6, v4, s[2:3] offset:20
+flat_load_dword v6, v[2:3] offset:4095
+buffer_load_dword v6, v2, s[4:7], 0 offen offset:4
+global_load_dwordx2 v[6:7], v[2:3], off offset:-16
+global_load_dwordx2 v[6:7], v4, s[2:3] offset:20
+flat_load_dwordx2 v[6:7], v[2:3] offset:4095
+buffer_load_dwordx2 v[6:7], v2, s[4:7], 0 offen offset:4
+global_load_dwordx3 v[6:8], v[2:3], off offset:-16
+global_load_dwordx3 v[6:8], v4, s[2:3] offset:20
+flat_load_dwordx3 v[6:8], v[2:3] offset:4095
+buffer_load_dwordx3 v[6:8], v2, s[4:7], 0 offen offset:4
+global_load_dwordx4 v[6:9], v[2:3], off offset:-16
+global_load_dwordx4 v[6:9], v4, s[2:3] offset:20
+flat_load_dwordx4 v[6:9], v[2:3] offset:4095
+buffer_load_dwordx4 v[6:9], v2, s[4:7], 0 offen offset:4
+global_load_ubyte v6, v[2:3], off offset:-16
+global_load_ubyte v6, v4, s[2:3] offset:20
+flat_load_ubyte v6, v[2:3] offset:4095
+buffer_load_ubyte v6, v2, s[4:7], 0 offen offset:4
+global_load_sbyte v6, v[2:3], off offset:-16
+global_load_sbyte v6, v4, s[2:3] offset:20
+flat_load_sbyte v6, v[2:3] offset:4095
+buffer_load_sbyte v6, v2, s[4:7], 0 offen offset:4
+global_load_ushort v6, v[2:3], off offset:-16
+global_load_ushort v6, v4, s[2:3] offset:20
+flat_load_ushort v6, v[2:3] offset:4095
+buffer_load_ushort v6, v2, s[4:7], 0 offen offset:4
+global_load_sshort v6, v[2:3], off offset:-16
+global_load_sshort v6, v4, s[2:3] offset:20
+flat_load_sshort v6, v[2:3] offset:4095
+buffer_load_sshort v6, v2, s[4:7], 0 offen offset:4
+global_load_ubyte_d16 v6, v[2:3], off offset:-16
+global_load_ubyte_d16 v6, v4, s[2:3] offset:20
+flat_load_ubyte_d16 v6, v[2:3] offset:4095
+buffer_load_ubyte_d16 v6, v2, s[4:7], 0 offen offset:4
+global_load_ubyte_d16_hi v6, v[2:3], off offset:-16
+global_load_ubyte_d16_hi v6, v4, s[2:3] offset:20
+flat_load_ubyte_d16_hi v6, v[2:3] offset:4095
+buffer_load_ubyte_d16_hi v6, v2, s[4:7], 0 offen offset:4
+global_load_sbyte_d16 v6, v[2:3], off offset:-16
+global_load_sbyte_d16 v6, v4, s[2:3] offset:20
+flat_load_sbyte_d16 v6, v[2:3] offset:4095
+buffer_load_sbyte_d16 v6, v2, s[4:7], 0 offen offset:4
+global_load_sbyte_d16_hi v6, v[2:3], off offset:-16
+global_load_sbyte_d16_hi v6, v4, s[2:3] offset:20
+flat_load_sbyte_d16_hi v6, v[2:3] offset:4095
+buffer_load_sbyte_d16_hi v6, v2, s[4:7], 0 offen offset:4
+global_load_short_d16 v6, v[2:3], off offset:-16
+global_load_short_d16 v6, v4, s[2:3] offset:20
+flat_load_short_d16 v6, v[2:3] offset:4095
+buffer_load_short_d16 v6, v2, s[4:7], 0 offen offset:4
+global_load_short_d16_hi v6, v[2:3], off offset:-16
+global_load_short_d16_hi v6, v4, s[2:3] offset:20
+flat_load_short_d16_hi v6, v[2:3] offset:4095
+buffer_load_short_d16_hi v6, v2, s[4:7], 0 offen offset:4
+global_store_dword v[2:3], v6, off offset:4095
+global_store_dword v4, v6, s[2:3]
+flat_store_dword v[2:3], v6
+buffer_store_dword v6, v2, s[4:7], 0 offen
+global_store_dwordx2 v[2:3], v[6:7], off offset:4095
+global_store_dwordx2 v4, v[6:7], s[2:3]
+flat_store_dwordx2 v[2:3], v[6:7]
+buffer_store_dwordx2 v[6:7], v2, s[4:7], 0 offen
+global_store_dwordx3 v[2:3], v[6:8], off offset:4095
+global_store_dwordx3 v4, v[6:8], s[2:3]
+flat_store_dwordx3 v[2:3], v[6:8]
+buffer_store_dwordx3 v[6:8], v2, s[4:7], 0 offen
+global_store_dwordx4 v[2:3], v[6:9], off offset:4095
+global_store_dwordx4 v4, v[6:9], s[2:3]
+flat_store_dwordx4 v[2:3], v[6:9]
+buffer_store_dwordx4 v[6:9], v2, s[4:7], 0 offen
+global_store_byte v[2:3], v6, off offset:4095
+global_store_byte v4, v6, s[2:3]
+flat_store_byte v[2:3], v6
+buffer_store_byte v6, v2, s[4:7], 0 offen
+global_store_byte_d16_hi v[2:3], v6, off offset:4095
+global_store_byte_d16_hi v4, v6, s[2:3]
+flat_store_byte_d16_hi v[2:3], v6
+buffer_store_byte_d16_hi v6, v2, s[4:7], 0 offen
+global_store_short v[2:3], v6, off offset:4095
+global_store_short v4, v6, s[2:3]
+flat_store_short v[2:3], v6
+buffer_store_short v6, v2, s[4:7], 0 offen
+global_store_short_d16_hi v[2:3], v6, off offset:4095
+global_store_short_d16_hi v4, v6, s[2:3]
+flat_store_short_d16_hi v[2:3], v6
+buffer_store_short_d16_hi v6, v2, s[4:7], 0 offen
+global_atomic_swap v[2:3], v6, off
+global_atomic_swap v1, v[2:3], v6, off sc0
+global_atomic_swap v1, v4, v6, s[2:3] offset:8 sc0
+flat_atomic_swap v[2:3], v6
+flat_atomic_swap v1, v[2:3], v6 sc0
+buffer_atomic_swap v6, v2, s[4:7], 0 offen
+buffer_atomic_swap v6, v2, s[4:7], 0 offen sc0
+global_atomic_cmpswap v[2:3], v[6:7], off
+global_atomic_cmpswap v1, v[2:3], v[6:7], off sc0
+global_atomic_cmpswap v1, v4, v[6:7], s[2:3] offset:8 sc0
+flat_atomic_cmpswap v[2:3], v[6:7]
+flat_atomic_cmpswap v1, v[2:3], v[6:7] sc0
+buffer_atomic_cmpswap v[6:7], v2, s[4:7], 0 offen
+buffer_atomic_cmpswap v[6:7], v2, s[4:7], 0 offen sc0
+global_atomic_add v[2:3], v6, off
+global_atomic_add v1, v[2:3], v6, off sc0
+global_atomic_add v1, v4, v6, s[2:3] offset:8 sc0
+flat_atomic_add v[2:3], v6
+flat_atomic_add v1, v[2:3], v6 sc0
+buffer_atomic_add v6, v2, s[4:7], 0 offen
+buffer_atomic_add v6, v2, s[4:7], 0 offen sc0
+global_atomic_sub v[2:3], v6, off
+global_atomic_sub v1, v[2:3], v6, off sc0
+global_atomic_sub v1, v4, v6, s[2:3] offset:8 sc0
+flat_atomic_sub v[2:3], v6
+flat_atomic_sub v1, v[2:3], v6 sc0
+buffer_atomic_sub v6, v2, s[4:7], 0 offen
+buffer_atomic_sub v6, v2, s[4:7], 0 offen sc0
+global_atomic_smin v[2:3], v6, off
+global_atomic_smin v1, v[2:3], v6, off sc0
+global_atomic_smin v1, v4, v6, s[2:3] offset:8 sc0
+flat_atomic_smin v[2:3], v6
+flat_atomic_smin v1, v[2:3], v6 sc0
+buffer_atomic_smin v6, v2, s[4:7], 0 offen
+buffer_atomic_smin v6, v2, s[4:7], 0 offen sc0
+global_atomic_umin v[2:3], v6, off
+global_atomic_umin v1, v[2:3], v6, off sc0
+global_atomic_umin v1, v4, v6, s[2:3] offset:8 sc0
+flat_atomic_umin v[2:3], v6
+flat_atomic_umin v1, v[2:3], v6 sc0
+buffer_atomic_umin v6, v2, s[4:7], 0 offen
+buffer_atomic_umin v6, v2, s[4:7], 0 offen sc0
+global_atomic_smax v[2:3], v6, off
+global_atomic_smax v1, v[2:3], v6, off sc0
+global_atomic_smax v1, v4, v6, s[2:3] offset:8 sc0
+flat_atomic_smax v[2:3], v6
+flat_atomic_smax v1, v[2:3], v6 sc0
+buffer_atomic_smax v6, v2, s[4:7], 0 offen
+buffer_atomic_smax v6, v2, s[4:7], 0 offen sc0
+global_atomic_umax v[2:3], v6, off
+global_atomic_umax v1, v[2:3], v6, off sc0
+global_atomic_umax v1, v4, v6, s[2:3] offset:8 sc0
+flat_atomic_umax v[2:3], v6
+flat_atomic_umax v1, v[2:3], v6 sc0
+buffer_atomic_umax v6, v2, s[4:7], 0 offen
+buffer_atomic_umax v6, v2, s[4:7], 0 offen sc0
+global_atomic_and v[2:3], v6, off
+global_atomic_and v1, v[2:3], v6, off sc0
+global_atomic_and v1, v4, v6, s[2:3] offset:8 sc0
+flat_atomic_and v[2:3], v6
+flat_atomic_and v1, v[2:3], v6 sc0
+buffer_atomic_and v6, v2, s[4:7], 0 offen
+buffer_atomic_and v6, v2, s[4:7], 0 offen sc0
+global_atomic_or v[2:3], v6, off
+global_atomic_or v1, v[2:3], v6, off sc0
+global_atomic_or v1, v4, v6, s[2:3] offset:8 sc0
+flat_atomic_or v[2:3], v6
+flat_atomic_or v1, v[2:3], v6 sc0
+buffer_atomic_or v6, v2, s[4:7], 0 offen
+buffer_atomic_or v6, v2, s[4:7], 0 offen sc0
+global_atomic_xor v[2:3], v6, off
+global_atomic_xor v1, v[2:3], v6, off sc0
+global_atomic_xor v1, v4, v6, s[2:3] offset:8 sc0
+flat_atomic_xor v[2:3], v6
+flat_atomic_xor v1, v[2:3], v6 sc0
+buffer_atomic_xor v6, v2, s[4:7], 0 offen
+buffer_atomic_xor v6, v2, s[4:7], 0 offen sc0
+global_atomic_inc v[2:3], v6, off
+global_atomic_inc v1, v[2:3], v6, off sc0
+global_atomic_inc v1, v4, v6, s[2:3] offset:8 sc0
+flat_atomic_inc v[2:3], v6
+flat_atomic_inc v1, v[2:3], v6 sc0
+buffer_atomic_inc v6, v2, s[4:7], 0 offen
+buffer_atomic_inc v6, v2, s[4:7], 0 offen sc0
+global_atomic_dec v[2:3], v6, off
+global_atomic_dec v1, v[2:3], v6, off sc0
+global_atomic_dec v1, v4, v6, s[2:3] offset:8 sc0
+flat_atomic_dec v[2:3], v6
+flat_atomic_dec v1, v[2:3], v6 sc0
+buffer_atomic_dec v6, v2, s[4:7], 0 offen
+buffer_atomic_dec v6, v2, s[4:7], 0 offen sc0
+global_atomic_add_f32 v[2:3], v6, off
+flat_atomic_add_f32 v[2:3], v6
+buffer_atomic_add_f32 v6, v2, s[4:7], 0 offen
+global_store_dword v[2:3], a5, off
+ds_read_u8 v1, v2 offset:6
+ds_read_i8 v1, v2 offset:6
+ds_read_u16 v1, v2 offset:6
+ds_read_i16 v1, v2 offset:6
+ds_read_u8_d16 v1, v2 offset:6
+ds_read_u8_d16_hi v1, v2 offset:6
+ds_read_i8_d16 v1, v2 offset:6
+ds_read_i8_d16_hi v1, v2 offset:6
+ds_read_u16_d16 v1, v2 offset:6
+ds_read_u16_d16_hi v1, v2 offset:6
+ds_write_b8 v1, v2 offset:6
+ds_write_b16 v1, v2 offset:6
+ds_write_b8_d16_hi v1, v2 offset:6
+ds_write_b16_d16_hi v1, v2 offset:6
+ds_add_u32 v1, v2
+ds_add_rtn_u32 v3, v1, v2 offset:8
+ds_sub_u32 v1, v2
+ds_sub_rtn_u32 v3, v1, v2 offset:8
+ds_rsub_u32 v1, v2
+ds_rsub_rtn_u32 v3, v1, v2 offset:8
+ds_inc_u32 v1, v2
+ds_inc_rtn_u32 v3, v1, v2 offset:8
+ds_dec_u32 v1, v2
+ds_dec_rtn_u32 v3, v1, v2 offset:8
+ds_min_i32 v1, v2
+ds_min_rtn_i32 v3, v1, v2 offset:8
+ds_max_i32 v1, v2
+ds_max_rtn_i32 v3, v1, v2 offset:8
+ds_min_u32 v1, v2
+ds_min_rtn_u32 v3, v1, v2 offset:8
+ds_max_u32 v1, v2
+ds_max_rtn_u32 v3, v1, v2 offset:8
+ds_and_b32 v1, v2
+ds_and_rtn_b32 v3, v1, v2 offset:8
+ds_or_b32 v1, v2
+ds_or_rtn_b32 v3, v1, v2 offset:8
+ds_xor_b32 v1, v2
+ds_xor_rtn_b32 v3, v1, v2 offset:8
+ds_add_f32 v1, v2
+ds_add_rtn_f32 v3, v1, v2 offset:8
+ds_cmpst_b32 v1, v2, v3
+ds_cmpst_rtn_b32 v4, v1, v2, v3
+ds_wrxchg_rtn_b32 v3, v1, v2
+ds_read2_b32 v[2:3], v1 offset1:1
+ds_read2st64_b32 v[2:3], v1 offset1:1
+ds_write2st64_b32 v1, v2, v3 offset1:1
+ds_write2_b64 v1, v[2:3], v[4:5] offset1:1
+scratch_load_dwordx3 v[2:4], off, off offset:16
+scratch_load_dwordx4 v[2:5], off, off
+scratch_store_dwordx3 off, v[2:4], off
+scratch_store_dwordx4 off, v[2:5], off offset:8
+v_cvt_f32_i32 v1, v2
+v_cvt_f32_i32 v1, -7
+v_cvt_f32_u32 v1, s2
+v_cvt_f32_u32_e64 v1, v2
+v_cvt_u32_f32 v1, v2
+v_cvt_u32_f32_e64 v1, -v2
+v_cvt_i32_f32 v1, v2
+v_cvt_i32_f32_e64 v1, -s2
+v_cvt_f16_f32 v1, v2
+v_cvt_f16_f32_e64 v1, -v2
+v_cvt_f32_f16 v1, v2
+v_floor_f32 v1, v2
+v_floor_f32_e64 v1, -v2
+v_ceil_f32 v1, v2
+v_trunc_f32 v1, 0x40490fdb
+v_rndne_f32 v1, v2
+v_rndne_f32_e64 v1, -v2
+v_sqrt_f32 v1, v2
+v_sqrt_f32_e64 v1, s2
+v_rsq_f32 v1, v2
+v_rsq_f32_e64 v1, v2
+v_add_f32_e64 v1, v2, v3 clamp
+v_mul_f32_e64 v1, -v2, s3 clamp
+v_max_f32_e64 v1, v2, 0 clamp
+v_min_f32_e64 v1, v2, 1.0 clamp
+v_fma_f32 v1, v2, -v3, v4 clamp
+v_max3_f32 v1, v2, v3, v4 clamp
+v_mfma_f32_16x16x4_f32 v[8:11], v2, v4, v[8:11]
+v_mfma_f32_16x16x4_f32 v[8:11], v2, a4, 1.0
+v_mfma_f32_32x32x2_f32 v[16:31], v2, v4, v[16:31]
+v_mfma_f32_32x32x2_f32 a[16:31], v2, v4, a[32:47]
+v_mfma_f32_32x32x8_f16 v[16:31], v[2:3], v[4:5], 0
+v_mfma_f32_16x16x16_f16 v[8:11], v[2:3], v[4:5], v[12:15]
+v_mfma_f32_16x16x32_bf8_bf8 v[8:11], v[2:3], v[4:5], v[12:15]
+v_mfma_f32_16x16x32_bf8_fp8 v[8:11], v[2:3], v[4:5], v[8:11]
+v_mfma_f32_16x16x32_fp8_bf8 v[8:11], a[2:3], v[4:5], 0
+v_mfma_f32_16x16x32_fp8_fp8 v[8:11], v[2:3], v[4:5], -4.0
+v_mfma_f32_32x32x16_bf8_bf8 v[16:31], v[2:3], v[4:5], v[16:31]
+v_mfma_f32_32x32x16_bf8_fp8 v[16:31], v[2:3], v[4:5], v[32:47]
+v_mfma_f32_32x32x16_fp8_bf8 v[16:31], v[2:3], v[4:5], 0
+v_mfma_f32_32x32x16_fp8_fp8 a[16:31], v[2:3], a[4:5], a[16:31]

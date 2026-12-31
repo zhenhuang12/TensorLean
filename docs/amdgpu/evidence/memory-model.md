@@ -1,0 +1,77 @@
+# gfx942 与 gfx950 的内存模型依据
+
+[Machine.lean](../../../lean/AMDGPU/Semantics/Machine.lean) 用同一套规则描述两个目标。LLVM 的 AMDGPUUsage 只有 GFX942 的内存模型一节，没有 gfx950 的专节。本文逐条给出 gfx950 的依据，并与 gfx942 对照。
+
+**结论** 机器模型包含的可见性、完成顺序、等待和屏障规则，在所查资料中两个目标没有差别，因此 `Machine` 不带目标参数。差别在 LDS 容量、LDS 直接加载、GWS 和等待状态，见“差别”一节。没有来源的内容列在“信任假设”一节。
+
+## 资料
+
+| 资料 | 版本 |
+| --- | --- |
+| LLVM | 提交 `fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a`，与 [离线资料](../isa/README.md) 相同。行号以该提交为准 |
+| CDNA4 手册（gfx950） | 2025-08-05，600 页，PDF 的 SHA-256 为 `c459fb8db759006da52df57b5d7b913686ed7a68b52dc76e3f557f553a5d667f` |
+| CDNA3 手册（gfx942） | 2025-08-05，553 页，PDF 的 SHA-256 为 `0cec4237cd93ce7dd76ee8502771429eb2308ab47dfa389f5bcc34f5903a6e2a` |
+
+LLVM 的结论是编译器采用的规则。编译器对两个目标生成相同的同步代码，说明 LLVM 认为同一套规则对 gfx950 足够。它不是硬件的直接规格。
+
+## LLVM 怎样处理 gfx950
+
+- `gfx950` 使用 `FeatureISAVersion9_5_0`。该特性集和 gfx942 的特性集都从 `FeatureISAVersion9_4_Common` 展开，因此都含 `FeatureGFX940Insts`、`FeatureGFX90AInsts`、`FeatureBufferInvInst`、`FeatureTgSplitSupport` 和 `FeatureBackOffBarrier`。[GCNProcessors.td:158](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/GCNProcessors.td#L158)，[GCNFeatures.td:2235](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/GCNFeatures.td#L2235-L2240)，[GCNFeatures.td:2283](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/GCNFeatures.td#L2283-L2284)，[GCNFeatures.td:2306](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/GCNFeatures.td#L2306-L2307)，[GCNFeatures.td:2329](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/GCNFeatures.td#L2329)
+- `SICacheControl::create` 只看代次。GFX10 之前的目标都用 `SIGfx6CacheControl`，两个目标走同一个类。[SIMemoryLegalizer.cpp:950](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIMemoryLegalizer.cpp#L950-L957)
+- `SIMemoryLegalizer.cpp` 和 `SIInsertWaitcnts.cpp` 中没有 `GFX950` 条件。前者只检查两个目标共有的 `hasGFX940Insts`、`hasGFX90AInsts`、`hasBufferInvInst` 和 `hasTgSplitSupport`。
+- 等待计数器的位宽只取决于主版本号 9。`vmcnt` 有 6 位，`lgkmcnt` 有 4 位。[AMDGPUBaseInfo.cpp:71](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/Utils/AMDGPUBaseInfo.cpp#L71-L100)
+
+## 逐条对照
+
+手册的对照方法是取出两份手册的同名小节，去掉分页，逐词比较。“一致”表示该小节除表和图的编号外全文相同。
+
+| 规则 | 模型中的位置 | gfx942 | gfx950 | 差别 |
+| --- | --- | --- | --- | --- |
+| 向量读写按发出顺序完成，读写混合也如此 | `Step.completeVm` 只完成队首 | CDNA3 4.4，[AMDGPUUsage.md:10736](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10736-L10741) | CDNA4 4.4，[GCNFeatures.td:1417](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/GCNFeatures.td#L1417-L1418)，[GCNFeatures.td:1905](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/GCNFeatures.td#L1905) | 无 |
+| 写入到达 L2 后才减 `VM_CNT` | `complete` 同时更新内存并移出队列 | CDNA3 4.4 | CDNA4 4.4 | 无 |
+| 同一 wave 的 LDS 操作按发出顺序完成，标量读取可乱序，两类之间也可乱序 | `Step.completeLgkm` 的 `first` | CDNA3 4.4，[AMDGPUUsage.md:10723](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10723-L10725) | CDNA4 4.4，[SIMemoryLegalizer.cpp:1213](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIMemoryLegalizer.cpp#L1213-L1229) | 无。CDNA3 另有 GWS 的例子 |
+| `LGKM_CNT` 对一个字的标量读取计 1，更长的计 2，部分结果可先返回 | `Pending.lgkmCount`、`Wave.waited` | CDNA3 4.4、8.3 | CDNA4 4.4、8.3 | 8.3 一致 |
+| 等待使计数不高于给定值 | `Issue.wait` | CDNA3 4.4 | CDNA4 4.4，[SIMemoryLegalizer.cpp:1254](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIMemoryLegalizer.cpp#L1254-L1264) | 无 |
+| 同一工作组的 wave 共用向量 L1，组内无须刷新 | `complete` 清除本组向量缓存的旧值 | [AMDGPUUsage.md:10743](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10743-L10751) | [SIMemoryLegalizer.cpp:1200](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIMemoryLegalizer.cpp#L1200-L1207)，[SIMemoryLegalizer.cpp:992](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIMemoryLegalizer.cpp#L992-L1001) | 无 |
+| 其他工作组可能读到旧值，须 `buffer_inv sc1` 才能排除 | `Machine.stale`、`Visible` | [AMDGPUUsage.md:10752](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10752-L10754)，CDNA3 9.1.10.2 | CDNA4 9.1.10.2 表 49，[SIMemoryLegalizer.cpp:1342](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIMemoryLegalizer.cpp#L1342-L1351) | 9.1.10 一致。AMDGPUUsage 的正文此处写 `sc0`，代码和两份手册的 `BUFFER_INV` 表都表明非 `TG_SPLIT` 时须用 `sc1` |
+| 不同 L1 的操作可在 L2 前重排 | `Visible` 允许看到未完成的写入 | [AMDGPUUsage.md:10772](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10772-L10778) | 没有 gfx950 专门的说明 | 见假设 2 |
+| 标量 L1 与向量 L1 不一致 | `Cache.scalar` 的旧值从不清除 | [AMDGPUUsage.md:10760](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10760-L10763) | 没有 gfx950 专门的说明 | 模型取更弱的保证，不依赖一致性 |
+| 全局原子操作绕过 L1，`sc0` 表示返回旧值，`sc1` 为 0 时作用域为设备 | 原子操作读写当前内存，完成时不清除旧值 | [AMDGPUUsage.md:10755](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10755-L10758)，CDNA3 9.1.10.2 | CDNA4 9.1.10.2，[SIMemoryLegalizer.cpp:1079](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIMemoryLegalizer.cpp#L1079-L1093) | 9.1.10 一致 |
+| `s_barrier` 不等待计数器，只等尚未结束的 wave | `Issue.barrier`、`Step.release` | CDNA3 4.3、`S_BARRIER` | CDNA4 4.3、`S_BARRIER` | 4.3 一致 |
+| `s_endpgm` 先等待所有计数器 | `Issue.exit` 要求没有未完成操作 | CDNA3 `S_ENDPGM` | CDNA4 `S_ENDPGM` | 无 |
+| `flat` 操作同时计入两个计数器，只能等待到零 | `Effect.flat`，`Wave.Faulty` 拒绝 | CDNA3 10.2 | CDNA4 10.2，[SIInsertWaitcnts.cpp:2863](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIInsertWaitcnts.cpp#L2863-L2876) | 10.2 一致 |
+
+读写指令的 SC 位和 NT 位必须为零，否则解码器拒绝。唯一的例外是原子操作的 `sc0`。因此模型只需描述 wave 作用域的读写和设备作用域的原子操作。`buffer_inv`、`buffer_wbl2` 不被解码。
+
+机器的队列没有长度上限。硬件计数器满时停止发出指令，这只会减少可能的交错，所以模型包含硬件的行为。
+
+## 差别
+
+| 内容 | gfx942 | gfx950 | 处理 |
+| --- | --- | --- | --- |
+| LDS 容量 | 64 KiB，32 个 bank。CDNA3 11.1，[GCNFeatures.td:2309](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/GCNFeatures.td#L2309-L2312) | 160 KiB，64 个 bank。CDNA4 11.1，[GCNFeatures.td:2285](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/GCNFeatures.td#L2285-L2288) | 机器检查的是派发声明的 `Access.ldsBytes`，越界判为出错。声明值不得超过目标容量，这一检查属于启动描述符。bank 数只影响时间 |
+| 从全局内存直接加载到 LDS | 一个字以内 | 另有 3 个和 4 个字的形式。[FLATInstructions.td:1237](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/FLATInstructions.td#L1237-L1245)，[BUFInstructions.td:1165](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/BUFInstructions.td#L1165-L1168) | 两个目标都拒绝。MUBUF 与 FLAT 的 `lds` 位须为零，`GLOBAL_LOAD_LDS_*` 的 opcode 不被解码 |
+| GWS | 手册描述 GWS，并用 `EXP_CNT` 跟踪 | 手册删去 GWS，`EXP_CNT` 未使用 | 两个目标都不解码 GWS |
+| 等待状态 | CDNA3 4.5 | CDNA4 4.5 | [WaitStates.lean](../../../lean/AMDGPU/Semantics/WaitStates.lean) 带目标参数，`Machine.Certified` 要求满足 |
+
+## TG_SPLIT
+
+机器模型不含 `TG_SPLIT` 模式。该模式允许一个工作组的 wave 位于不同 CU，此时不能使用 LDS 和 `s_barrier`，组内也不再共用 L1（[AMDGPUUsage.md:7833](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L7833-L7836)，[AMDGPUUsage.md:10747](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10747-L10751)）。模型中组内可见性的规则在该模式下不成立。
+
+启动检查因此必须拒绝 `compute_pgm_rsrc3` 第 16 位为 1 的描述符。这一检查写在 `work-frontend` 分支的 `AMDGPU/Frontend/Launch.lean`，名为 `TG_SPLIT`，要求该位为 0，不满足时 `Launch.check` 失败。它在该分支的提交 `d80d2f0` 中，截至本文写成时尚未合入集成分支。合入之前，证书须另行确认该位为 0。
+
+## 信任假设
+
+以下内容没有找到来源，或来源不足以直接推出模型的规则。它们是证书结论的前提。
+
+1. AMDGPUUsage 对 GFX942 缓存结构的描述也适用于 gfx950。间接依据是上面的共用代码和相同的手册小节。没有 AMD 或 LLVM 的文字直接这样说。
+2. gfx950 的 L2 分通道排队，不同 L1 的请求可重排。模型允许这种重排，所以若 gfx950 实际更强，结论仍成立。模型没有列出的更弱行为则不受此保护。
+3. 内存按设备作用域保持一致。一个设备含多个 L2 时，这要求运行时使用 [AMDGPUUsage.md:10786](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10786-L10792) 所述的 MTYPE 和探测机制。模型只有一份全局内存，没有描述跨 L2 的写回顺序。
+4. 全局原子操作在所用内存上确实是原子的，包括多个 L2 的配置。手册称 `sc1` 为 0 时是“device scope atomic”，没有说明对远端或细粒度内存的限制。
+5. dispatch 结束后，已完成的写入对下一个使用者可见。模型的终态是全部写入完成后的内存，没有描述命令处理器的写回和 L2 刷新。
+6. 向量读取不会返回 `Visible` 以外的值。资料说明了可能出现旧值，没有给出旧值的完整界限。模型允许该字节自启动以来持有过的值，减去本工作组覆盖过的值。
+7. 写入数据在发出时已读出，之后改写源寄存器不影响写入。LLVM 只对 Sea Islands 之前的目标等待 `EXP_CNT`（[GCNSubtarget.h:463](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/GCNSubtarget.h#L463-L465)），CDNA4 手册称 `EXP_CNT` 未使用。等待状态表另行规定了紧随其后的改写。
+8. 同一条写入指令的多个 lane 写同一地址时，最终值是其中之一。手册没有给出顺序，模型允许任意顺序。
+9. 不含陷阱处理、上下文切换，以及宿主或其他 dispatch 对同一内存的写入。
+
+这些规则没有做并发硬件对照。`isa_hardware.py` 只检查单个 wave 的指令效果。

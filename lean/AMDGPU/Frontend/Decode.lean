@@ -121,14 +121,23 @@ def sopp (word : Nat) : Result Instr :=
       return .waitcnt (if vm = 63 then none else some vm) (lgkm == 0)
     require (vm == 63) s!"s_waitcnt vmcnt({vm}) lgkmcnt({lgkm})"
     return .waitLgkm lgkm
+  | 18 => do
+    -- Trap 0 is reserved for the hardware.
+    require (0 < imm && imm < 256) s!"s_trap {imm}"
+    return .trap imm
   | op => .error s!"SOPP opcode {op}"
 
-def sop1 (word : Nat) (literal : Option Nat) : Result Instr :=
+def sop1 (target : Target) (word : Nat) (literal : Option Nat) : Result Instr :=
   let dst := field word 16 7
   let src := field word 0 8
   match field word 8 8 with
   | 0 => return .smov (← sdst dst) (← ssrc src literal)
-  | 1 => return .smov64 (← sdst64 dst) (← ssrc64 src)
+  -- As a 32-bit operand `src_shared_base` is rejected. The manual does not say which half it gives.
+  | 1 => do
+    if src == 235 then return .smovSharedBase target (← sdst64 dst)
+    return .smov64 (← sdst64 dst) (← ssrc64 src)
+  | 5 => return .snot64 (← sdst64 dst) (← ssrc64 src)
+  | 17 => return .sff1 (← sdst dst) (← ssrc64 src)
   | op => .error s!"SOP1 opcode {op}"
 
 def sopk (word : Nat) : Result Instr := do
@@ -165,6 +174,7 @@ def sop2 (word : Nat) (literal : Option Nat) : Result Instr :=
   | 12 => word32 .andB32
   | 13 => return .sand64 (← sdst64 dst) (← ssrc64 a) (← ssrc64 b)
   | 15 => return .sop64 .or (← sdst64 dst) (← ssrc64 a) (← ssrc64 b)
+  | 17 => return .sop64 .xor (← sdst64 dst) (← ssrc64 a) (← ssrc64 b)
   | 19 => return .sop64 .andn2 (← sdst64 dst) (← ssrc64 a) (← ssrc64 b)
   | 28 => word32 .lshlB32
   | 30 => word32 .lshrB32
@@ -187,6 +197,70 @@ def dppWord (control : Nat) : Result (VReg × Dpp) := do
   require (field control 24 8 == 255) "DPP bank or row mask"
   return (field control 0 8, ← dppControl (field control 8 9))
 
+/-- Integer operations of VOP1. VOP3 encodes them as well, 320 higher. -/
+def vop1Int? : Nat → Option VOp1
+  | 1 => some .mov
+  | 43 => some .not
+  | 44 => some .bfrev
+  | 45 => some .ffbhU32
+  | 47 => some .ffbhI32
+  | _ => none
+
+/-- Integer operations of VOP2. VOP3 encodes them as well, 256 higher. -/
+def vop2Int? : Nat → Option VOp2
+  | 8 => some .mulU24
+  | 12 => some .minI32
+  | 13 => some .maxI32
+  | 14 => some .minU32
+  | 15 => some .maxU32
+  | 16 => some .lshrrev
+  | 17 => some .ashrrev
+  | 18 => some .lshlrev
+  | 19 => some .and
+  | 20 => some .or
+  | 21 => some .xor
+  | 52 => some .addU32
+  | 53 => some .subU32
+  | _ => none
+
+/-- Whether a carry operation subtracts and whether it takes a carry in. VOP3 encodes these operations
+as well, 256 higher. -/
+def vop2Carry? : Nat → Option (Bool × Bool)
+  | 25 => some (false, false)
+  | 26 => some (true, false)
+  | 28 => some (false, true)
+  | 29 => some (true, true)
+  | _ => none
+
+/-- One-operand float operations, which VOP3 encodes 320 higher, and whether they allow `NEG`. -/
+def vop1Float? : Nat → Option (FOp1 × Bool)
+  | 5 => some (.cvtF32I32, false)
+  | 6 => some (.cvtF32U32, false)
+  | 7 => some (.cvtU32F32, true)
+  | 8 => some (.cvtI32F32, true)
+  | 10 => some (.cvtF16F32, true)
+  | 11 => some (.cvtF32F16, false)
+  | 28 => some (.trunc, true)
+  | 29 => some (.ceil, true)
+  | 30 => some (.rndne, true)
+  | 31 => some (.floor, true)
+  | _ => none
+
+/-- Constants of a binary16 operand have binary16 encodings, which the model does not have. -/
+def requireF16Register (op : FOp1) (source : VSrc) : Result Unit :=
+  match op, source with
+  | .cvtF32F16, .scalar (.lit _) => .error "constant as a binary16 operand"
+  | _, _ => .ok ()
+
+/-- Approximate operations. VOP3 encodes them 320 higher. -/
+def vop1Approx? : Nat → Option ApproxOp
+  | 32 => some .exp
+  | 33 => some .log
+  | 34 => some .rcp
+  | 36 => some .rsq
+  | 39 => some .sqrt
+  | _ => none
+
 def vop1 (target : Target) (word : Nat) (extra : Option Nat) : Result Instr :=
   let dst := field word 17 8
   let src := field word 0 9
@@ -194,27 +268,35 @@ def vop1 (target : Target) (word : Nat) (extra : Option Nat) : Result Instr :=
   | 1, 250, some control => do
     let (register, select) ← dppWord control
     return .movDpp dst register select
-  | 1, _, _ => return .vop1 .mov dst (← vsrc src extra)
-  | 44, _, _ => return .vop1 .bfrev dst (← vsrc src extra)
   | 2, _, _ => return .readfirstlane (← sdst dst) (← vgprOnly src)
-  | 32, _, _ => return .approx target .exp dst (← vsrc src extra)
-  | 33, _, _ => return .approx target .log dst (← vsrc src extra)
-  | 34, _, _ => return .approx target .rcp dst (← vsrc src extra)
   | 90, _, _ => do
     requireGfx950 target "v_permlane32_swap_b32"
     return .permlane32Swap (← vgprOnly src) dst
-  | op, _, _ => .error s!"VOP1 opcode {op}"
+  | op, _, _ => do
+    if let some operation := vop1Int? op then return .vop1 operation dst (← vsrc src extra)
+    if let some operation := vop1Approx? op then
+      return .approx target operation dst (← vsrc src extra)
+    if let some (operation, _) := vop1Float? op then
+      let source ← vsrc src extra
+      requireF16Register operation source
+      return .fop1 target operation dst ⟨source, false⟩
+    .error s!"VOP1 opcode {op}"
 
 /-- The vector comparisons, whose opcodes VOPC and VOP3 share. -/
 def compare (op : Nat) (dst : SReg) (a b : VSrc) : Result Instr :=
+  let integer (index : Nat) : Lowering.Ops.Compare :=
+    match index with | 0 => .lt | 1 => .eq | 2 => .le | 3 => .gt | 4 => .ne | _ => .ge
   match op with
   | 66 => .ok (.vcmp .eqF32 dst a b)
   | 68 => .ok (.vcmp .gtF32 dst a b)
   | 71 => .ok (.vcmp .ordF32 dst a b)
+  | 72 => .ok (.vcmp .unordF32 dst a b)
   | 77 => .ok (.vcmp .neqF32 dst a b)
   | 196 => .ok (.vcmpGtI32 dst a b)
-  | 202 => .ok (.vcmp .eqU32 dst a b)
-  | op => .error s!"comparison opcode {op}"
+  | op =>
+    if 193 ≤ op ∧ op ≤ 198 then .ok (.vcmp (.i32 (integer (op - 193))) dst a b)
+    else if 201 ≤ op ∧ op ≤ 206 then .ok (.vcmp (.u32 (integer (op - 201))) dst a b)
+    else .error s!"comparison opcode {op}"
 
 def vopc (word : Nat) (literal : Option Nat) : Result Instr := do
   compare (field word 17 8) vccReg (← vsrc (field word 0 9) literal) (.vgpr (field word 9 8))
@@ -226,38 +308,36 @@ def andSdwa (dst b control : Nat) : Result Instr := do
   require (field control 24 8 == 6) "SDWA second operand"
   return .vop2 .andWord1 dst (.vgpr (field control 0 8)) (.vgpr b)
 
-def vop2 (word : Nat) (extra : Option Nat) : Result Instr :=
+def vop2 (target : Target) (word : Nat) (extra : Option Nat) : Result Instr :=
   let dst := field word 17 8
   let source := field word 0 9
   let second := field word 9 8
   let b : VSrc := .vgpr second
-  let plain (op : VOp2) : Result Instr := return .vop2 op dst (← vsrc source extra) b
   let float (op : FOp2) (negative : Bool := false) : Result Instr :=
-    return .fop2 op dst ⟨← vsrc source extra, false⟩ ⟨b, negative⟩
+    return .fop2 target op dst ⟨← vsrc source extra, false⟩ ⟨b, negative⟩
   match field word 25 6, source, extra with
   | 1, 250, some control => do
     let (register, select) ← dppWord control
-    return .addDpp dst register second select
+    return .addDpp target dst register second select
   | 19, 249, some control => andSdwa dst second control
   | op, 249, _ | op, 250, _ => .error s!"SDWA or DPP on VOP2 opcode {op}"
   | 0, _, _ => return .vcndmask dst (← vsrc source extra) b vccReg
   | 1, _, _ => float .add
   | 2, _, _ => float .add (negative := true)
   | 5, _, _ => float .mul
-  | 8, _, _ => plain .mulU24
+  | 10, _, _ => float .min
   | 11, _, _ => float .max
-  | 16, _, _ => plain .lshrrev
-  | 18, _, _ => plain .lshlrev
-  | 19, _, _ => plain .and
-  | 20, _, _ => plain .or
-  | 21, _, _ => plain .xor
   | 23, _, some factor => do
     require (source != 255) "v_fmamk_f32 with a second literal"
-    return .fop3 .fma dst ⟨← vsrc source none, false⟩ ⟨.scalar (.lit (BitVec.ofNat 32 factor)), false⟩
-      ⟨b, false⟩
-  | 52, _, _ => plain .addU32
-  | 59, _, _ => return .fop3 .fma dst ⟨← vsrc source extra, false⟩ ⟨b, false⟩ ⟨.vgpr dst, false⟩
-  | op, _, _ => .error s!"VOP2 opcode {op}"
+    return .fop3 target .fma dst ⟨← vsrc source none, false⟩
+      ⟨.scalar (.lit (BitVec.ofNat 32 factor)), false⟩ ⟨b, false⟩
+  | 59, _, _ =>
+    return .fop3 target .fma dst ⟨← vsrc source extra, false⟩ ⟨b, false⟩ ⟨.vgpr dst, false⟩
+  | op, _, _ => match vop2Int? op, vop2Carry? op with
+    | some operation, _ => return .vop2 operation dst (← vsrc source extra) b
+    | _, some (subtract, carryIn) =>
+      return .addCarry subtract dst vccReg (← vsrc source extra) b (if carryIn then some vccReg else none)
+    | _, _ => .error s!"VOP2 opcode {op}"
 
 def vop3 (target : Target) (word high : Nat) : Result Instr := do
   let dst := field word 0 8
@@ -274,29 +354,43 @@ def vop3 (target : Target) (word high : Nat) : Result Instr := do
   let int3 (op : VOp3) : Result Instr := do
     plain
     return .vop3 op dst (← vsrc sourceA none) (← vsrc sourceB none) (← vsrc sourceC none)
-  /- Float operations may negate operands. Absolute values, clamp and scaling are rejected. -/
+  /- Float operations may negate operands. Absolute values and scaling are rejected. -/
   let operand (code index : Nat) : Result FSrc :=
     return ⟨← vsrc code none, field negated index 1 == 1⟩
-  let float := require (field word 8 8 == 0 && field high 27 2 == 0) "VOP3 modifiers"
+  let float := require (field word 8 7 == 0 && field high 27 2 == 0) "VOP3 modifiers"
+  let clamped := field word 15 1 == 1
   let float2 (op : FOp2) : Result Instr := do
     float
     unused
     require (field negated 2 1 == 0) "negated third operand"
-    return .fop2 op dst (← operand sourceA 0) (← operand sourceB 1)
+    let (a, b) := (← operand sourceA 0, ← operand sourceB 1)
+    return if clamped then .fclamp2 target op dst a b else .fop2 target op dst a b
   let float3 (op : FOp3) : Result Instr := do
     float
-    return .fop3 op dst (← operand sourceA 0) (← operand sourceB 1) (← operand sourceC 2)
+    let (a, b, c) := (← operand sourceA 0, ← operand sourceB 1, ← operand sourceC 2)
+    return if clamped then .fclamp3 target op dst a b c else .fop3 target op dst a b c
   let withCarry := do
     require (field word 15 1 == 0 && field high 27 5 == 0) "VOP3 modifiers"
     sdst64 (field word 8 7)
+  let shift (op : VShift64) : Result Instr := do
+    plain
+    unused
+    let value : VSrc64 ←
+      if 256 ≤ sourceB then .vgpr <$> vgprPair sourceB else .scalar <$> ssrc64 sourceB
+    return .shift64 op (← vgprPair (256 + dst)) (← vsrc sourceA none) value
   match field word 16 10 with
   | 256 => do
     plain
     return .vcndmask dst (← vsrc sourceA none) (← vsrc sourceB none) (← sdst64 sourceC)
   | 257 => float2 .add
   | 261 => float2 .mul
+  | 266 => float2 .min
+  | 267 => float2 .max
+  | 456 => int3 .bfeU32
   | 457 => int3 .bfeI32
+  | 458 => int3 .bfi
   | 459 => float3 .fma
+  | 462 => int3 .alignbit
   | 467 => float3 .max3
   | 478 => do
     plain
@@ -311,6 +405,10 @@ def vop3 (target : Target) (word high : Nat) : Result Instr := do
   | 488 => do
     let carry ← withCarry
     return .madU64 (← vgprPair (256 + dst)) carry (← vsrc sourceA none) (← vsrc sourceB none)
+      (← vgprPair sourceC)
+  | 489 => do
+    let carry ← withCarry
+    return .madI64 (← vgprPair (256 + dst)) carry (← vsrc sourceA none) (← vsrc sourceB none)
       (← vgprPair sourceC)
   | 493 => int3 .perm
   | 499 => int3 .xad
@@ -329,8 +427,10 @@ def vop3 (target : Target) (word high : Nat) : Result Instr := do
       (← vsrc sourceC none)
   | 616 => do
     requireGfx950 target "v_cvt_pk_bf16_f32"
-    int2 .cvtPkBf16
+    int2 (.cvtPkBf16 target)
   | 645 => int2 .mulLoU32
+  | 646 => int2 .mulHiU32
+  | 647 => int2 .mulHiI32
   | 648 => do
     plain
     float2 .ldexp
@@ -342,7 +442,40 @@ def vop3 (target : Target) (word high : Nat) : Result Instr := do
     plain
     unused
     return .writelane dst (← ssrc sourceA none) (← ssrc sourceB none)
+  | 651 => int2 .bcnt
+  | 652 | 653 => do
+    plain
+    unused
+    return .mbcnt (field word 16 10 == 653) dst (← vsrc sourceA none) (← vsrc sourceB none)
+  | 655 => shift .lshl
+  | 656 => shift .lshr
+  | 657 => shift .ashr
+  | 659 => int2 .bfm
   | op => do
+    if let some operation := vop2Int? (op - 256) then return (← int2 operation)
+    if let some operation := vop1Int? (op - 320) then
+      plain
+      unused
+      require (sourceB == 0) "second operand"
+      return .vop1 operation dst (← vsrc sourceA none)
+    if let some operation := vop1Approx? (op - 320) then
+      plain
+      unused
+      require (sourceB == 0) "second operand"
+      return .approx target operation dst (← vsrc sourceA none)
+    if let some (operation, signed) := vop1Float? (op - 320) then
+      float
+      unused
+      require (sourceB == 0 && !clamped) "second operand or clamp"
+      require (negated == 0 || signed && negated == 1) "negated operand"
+      let source ← operand sourceA 0
+      requireF16Register operation source.source
+      return .fop1 target operation dst source
+    if let some (subtract, carryIn) := vop2Carry? (op - 256) then
+      let carry ← withCarry
+      unless carryIn do unused
+      return .addCarry subtract dst carry (← vsrc sourceA none) (← vsrc sourceB none)
+        (← if carryIn then some <$> sdst64 sourceC else pure none)
     require (64 ≤ op && op < 256) s!"VOP3 opcode {op}"
     plain
     unused
@@ -354,7 +487,7 @@ def half (code : Nat) (upper negative : Bool) : Result FSrc := do
   return ⟨.scalar (.reg ((← sdst64 code) + upper.toNat)), negative⟩
 
 /-- Packed operations on register pairs. -/
-def packed (word high : Nat) : Result Instr := do
+def packed (target : Target) (word high : Nat) : Result Instr := do
   let op := field word 16 7
   let dst ← vgprPair (256 + field word 0 8)
   let sourceA := field high 0 9
@@ -377,46 +510,78 @@ def packed (word high : Nat) : Result Instr := do
   match op with
   | 48 =>
     if default && 256 ≤ sourceC then
-      return .pkFma dst (← vgprPair sourceA) (← vgprPair sourceB) (← vgprPair sourceC)
-    return .pkSelFma dst (← operand sourceA 0) (← operand sourceB 1) (← operand sourceC 2)
+      return .pkFma target dst (← vgprPair sourceA) (← vgprPair sourceB) (← vgprPair sourceC)
+    return .pkSelFma target dst (← operand sourceA 0) (← operand sourceB 1) (← operand sourceC 2)
   | 51 => do
     require (selectHigh == 7 && negateLow == 0 && negateHigh == 0) "VOP3P modifiers"
     return .pkMov dst (← half sourceA (bit selectLow 0) false).source
       (← half sourceB (bit selectLow 1) false).source
   | 49 | 50 =>
     let operation : PkOp2 := if op = 49 then .mul else .add
-    if default then return .pk2 operation dst (← vgprPair sourceA) (← vgprPair sourceB)
-    return .pkSel2 operation dst (← operand sourceA 0) (← operand sourceB 1)
+    if default then return .pk2 target operation dst (← vgprPair sourceA) (← vgprPair sourceB)
+    return .pkSel2 target operation dst (← operand sourceA 0) (← operand sourceB 1)
   | op => .error s!"VOP3P opcode {op}"
 
 /-- Matrix products without broadcast. The manual does not say what happens when the destination
 overlaps an operand other than the addend itself. The compiler emits that for the 4-register result
 only, so a 16-register result with such an overlap is rejected. -/
-def mfma (target : Target) (shape : MfmaShape) (word high : Nat) : Result Instr := do
+def matrix (inputRegs outputRegs : Nat) (build : (dst a b : VReg) → VReg ⊕ Word → Instr)
+    (word high : Nat) : Result Instr := do
   require (field word 8 7 == 0 && field high 29 3 == 0) "MFMA broadcast controls"
   let accumulator := field word 15 1 == 1
   let input (code : Nat) (accumulator : Bool) : Result VReg := do
-    tuple shape.inputRegs (← vgprOnly code) accumulator
-  let dst ← tuple shape.outputRegs (field word 0 8) accumulator
+    tuple inputRegs (← vgprOnly code) accumulator
+  let dst ← tuple outputRegs (field word 0 8) accumulator
   let a ← input (field high 0 9) (field high 27 1 == 1)
   let b ← input (field high 9 9) (field high 28 1 == 1)
-  let overlapAllowed := shape.outputRegs == 4
-  require (overlapAllowed || disjoint dst shape.outputRegs a shape.inputRegs
-    && disjoint dst shape.outputRegs b shape.inputRegs) "MFMA destination overlaps a factor"
+  let overlapAllowed := outputRegs == 4
+  require (overlapAllowed || disjoint dst outputRegs a inputRegs && disjoint dst outputRegs b inputRegs)
+    "MFMA destination overlaps a factor"
   let source := field high 18 9
   if 256 ≤ source then
-    let c ← tuple shape.outputRegs (source - 256) accumulator
-    require (overlapAllowed || c == dst || disjoint dst shape.outputRegs c shape.outputRegs)
+    let c ← tuple outputRegs (source - 256) accumulator
+    require (overlapAllowed || c == dst || disjoint dst outputRegs c outputRegs)
       "MFMA destination overlaps the addend"
-    return .mfma target shape dst a b (.inl c)
+    return build dst a b (.inl c)
   match inline32? source with
-  | some value => return .mfma target shape dst a b (.inr value)
+  | some value => return build dst a b (.inr value)
   | none => .error s!"MFMA addend {source}"
+
+def mfma (target : Target) (shape : MfmaShape) : (word high : Nat) → Result Instr :=
+  matrix shape.inputRegs shape.outputRegs (.mfma target shape)
+
+/-- The products of `Instr.matrix`. Those marked `deep` exist on gfx950 only. -/
+def matrixForm? : Nat → Option MatrixForm
+  | 53 => some { format := .bf16, large := false, deep := true }
+  | 68 => some { format := .f32, large := true }
+  | 69 => some { format := .f32, large := false }
+  | 76 => some { format := .f16, large := true }
+  | 77 => some { format := .f16, large := false }
+  | 84 => some { format := .f16, large := false, deep := true }
+  | 85 => some { format := .f16, large := true, deep := true }
+  | 112 => some { format := .fp8 .bf8 .bf8, large := false }
+  | 113 => some { format := .fp8 .bf8 .fp8, large := false }
+  | 114 => some { format := .fp8 .fp8 .bf8, large := false }
+  | 115 => some { format := .fp8 .fp8 .fp8, large := false }
+  | 116 => some { format := .fp8 .bf8 .bf8, large := true }
+  | 117 => some { format := .fp8 .bf8 .fp8, large := true }
+  | 118 => some { format := .fp8 .fp8 .bf8, large := true }
+  | 119 => some { format := .fp8 .fp8 .fp8, large := true }
+  | _ => none
 
 def vop3p (target : Target) (word high : Nat) : Result Instr :=
   let accMove := do
     require (field word 8 8 == 0x40 && field high 9 23 == 3 <<< 18) "VOP3P modifiers"
+  /- Packed 16-bit operations on registers, with the halves in place. -/
+  let halves (op : VOp2) : Result Instr := do
+    require (field word 8 8 == 0x40 && field high 18 14 == 3 <<< 9) "VOP3P modifiers"
+    let register (code : Nat) : Result VSrc := do
+      require (256 ≤ code || isSReg code) s!"packed operand {code}"
+      vsrc code none
+    return .vop2 op (field word 0 8) (← register (field high 0 9)) (← register (field high 9 9))
   match field word 16 7 with
+  | 10 => halves .pkAddU16
+  | 11 => halves .pkSubU16
   | 55 => do
     requireGfx950 target "v_mfma_f32_32x32x16_bf16"
     mfma target .m32x32x16 word high
@@ -428,7 +593,12 @@ def vop3p (target : Target) (word high : Nat) : Result Instr :=
     return .vop1 .mov (accReg + field word 0 8) (← vsrc (field high 0 9) none)
   | 96 => mfma target .m32x32x8 word high
   | 97 => mfma target .m16x16x16 word high
-  | _ => packed word high
+  | op =>
+    match matrixForm? op with
+    | none => packed target word high
+    | some form => do
+      if form.deep then requireGfx950 target s!"v_mfma with VOP3P opcode {op}"
+      matrix form.inputRegs form.outputRegs (.matrix target form) word high
 
 def smem (word high : Nat) : Result Instr := do
   require (field word 13 5 == 16) "SMEM flags"
@@ -447,8 +617,60 @@ def smem (word high : Nat) : Result Instr := do
   | 3 => load 8 4
   | op => .error s!"SMEM opcode {op}"
 
-def mubuf (word high : Nat) : Result Instr := do
-  require (field word 12 6 == 1) "MUBUF flags"
+/-- Operations with the same opcodes in MUBUF, FLAT and GLOBAL: 8- and 16-bit loads and stores. -/
+def narrowLoad? (target : Target) : Nat → Option NarrowLoad
+  | 16 => some ⟨false, false, .word⟩
+  | 17 => some ⟨false, true, .word⟩
+  | 18 => some ⟨true, false, .word⟩
+  | 19 => some ⟨true, true, .word⟩
+  | 32 => some ⟨false, false, .half target false⟩
+  | 33 => some ⟨false, false, .half target true⟩
+  | 34 => some ⟨false, true, .half target false⟩
+  | 35 => some ⟨false, true, .half target true⟩
+  | 36 => some ⟨true, false, .half target false⟩
+  | 37 => some ⟨true, false, .half target true⟩
+  | _ => none
+
+/-- Whether an 8- or 16-bit store takes 16 bits, and whether from the upper half. -/
+def narrowStore? : Nat → Option (Bool × Bool)
+  | 24 => some (false, false)
+  | 25 => some (false, true)
+  | 26 => some (true, false)
+  | 27 => some (true, true)
+  | _ => none
+
+/-- The 32-bit atomic operations of MUBUF, FLAT and GLOBAL. -/
+def atomicOp? (target : Target) : Nat → Option AtomicOp
+  | 64 => some .swap
+  | 65 => some .cmpswap
+  | 66 => some .add
+  | 67 => some .sub
+  | 68 => some .smin
+  | 69 => some .umin
+  | 70 => some .smax
+  | 71 => some .umax
+  | 72 => some .and
+  | 73 => some .or
+  | 74 => some .xor
+  | 75 => some .inc
+  | 76 => some .dec
+  | 77 => some (.addF32Global target)
+  | _ => none
+
+/-- An atomic operation whose data starts at the register `tuple` gives. A comparison value follows the
+data. Section 10.3.1 allows no result for float operations. -/
+def atomic (op : AtomicOp) (returns : Bool) (tuple : Nat → Result VReg) (result : Result VReg)
+    (address : Address) : Result Instr := do
+  if let .addF32Global _ := op then require (!returns) "result of a float atomic"
+  let data ← tuple (if op = .cmpswap then 2 else 1)
+  return .atomic op (← if returns then some <$> result else pure none) address data
+    (if op = .cmpswap then data + 1 else data)
+
+def mubuf (target : Target) (word high : Nat) : Result Instr := do
+  let op := field word 18 7
+  -- Bit 14 is SC[0], which asks an atomic operation for its result.
+  let returns := (atomicOp? target op).isSome && field word 14 1 == 1
+  require (field word 12 6 == if returns then 5 else 1) "MUBUF flags"
   require (field word 25 1 == 0) "MUBUF reserved bit"
   require (field high 21 2 == 0) "MUBUF reserved bits"
   require (field high 24 8 == 128) "MUBUF scalar offset"
@@ -457,13 +679,56 @@ def mubuf (word high : Nat) : Result Instr := do
   let data (count : Nat) := tuple count (field high 8 8) (field high 23 1 == 1)
   let resource := 4 * field high 16 5
   require (resource + 4 ≤ 102) s!"buffer resource s{resource}"
-  match field word 18 7 with
+  let location : Address := .buffer address resource offset
+  match op with
   | 20 => return .bufferLoad 1 (← data 1) address resource offset
+  | 21 => return .bufferLoad 2 (← data 2) address resource offset
+  | 22 => return .bufferLoad 3 (← data 3) address resource offset
   | 23 => return .bufferLoad 4 (← data 4) address resource offset
   | 28 => return .bufferStore (← data 1) address resource offset
   | 29 => return .bufferStores 2 (← data 2) address resource offset
+  | 30 => return .bufferStores 3 (← data 3) address resource offset
   | 31 => return .bufferStores 4 (← data 4) address resource offset
-  | op => .error s!"MUBUF opcode {op}"
+  | op =>
+    if let some form := narrowLoad? target op then return .narrowLoad form (← data 1) location
+    if let some (short, upper) := narrowStore? op then
+      return .narrowStore short upper (← data 1) location
+    if let some operation := atomicOp? target op then
+      -- The result replaces the data.
+      return (← atomic operation returns data (data (if operation = .cmpswap then 2 else 1)) location)
+    .error s!"MUBUF opcode {op}"
+
+/-- LDS atomic operations. Those with a result have opcodes 32 higher. -/
+def dsAtomic? (target : Target) : Nat → Option AtomicOp
+  | 0 => some .add
+  | 1 => some .sub
+  | 2 => some .rsub
+  | 3 => some .inc
+  | 4 => some .dec
+  | 5 => some .smin
+  | 6 => some .smax
+  | 7 => some .umin
+  | 8 => some .umax
+  | 9 => some .and
+  | 10 => some .or
+  | 11 => some .xor
+  | 16 => some .cmpswap
+  | 21 => some (.addF32 target)
+  | _ => none
+
+/-- The 8- and 16-bit loads of LDS, which have other opcodes than those of global memory. -/
+def dsNarrowLoad? (target : Target) : Nat → Option NarrowLoad
+  | 57 => some ⟨false, true, .word⟩
+  | 58 => some ⟨false, false, .word⟩
+  | 59 => some ⟨true, true, .word⟩
+  | 60 => some ⟨true, false, .word⟩
+  | 86 => some ⟨false, false, .half target false⟩
+  | 87 => some ⟨false, false, .half target true⟩
+  | 88 => some ⟨false, true, .half target false⟩
+  | 89 => some ⟨false, true, .half target true⟩
+  | 90 => some ⟨true, false, .half target false⟩
+  | 91 => some ⟨true, false, .half target true⟩
+  | _ => none
 
 def ds (target : Target) (word high : Nat) : Result Instr := do
   require (field word 16 1 == 0) "DS on GDS"
@@ -498,14 +763,26 @@ def ds (target : Target) (word high : Nat) : Result Instr := do
     noData
     return .dsRead (4 * count) (← result (2 * count)) address
       (offsets count (offset0 * stride) ++ offsets count (offset1 * stride))
-  let write16 (upper : Bool) : Result Instr := do
+  let narrowWrite (short upper : Bool) : Result Instr := do
     noData1
     noResult
-    return .dsWrite16 address (← data0 1) upper offset
+    return .narrowStore short upper (← data0 1) (.lds address offset)
+  let atomic (op : AtomicOp) (returns : Bool) : Result Instr := do
+    unless returns do noResult
+    let destination ← if returns then some <$> result 1 else pure none
+    if op = .cmpswap then
+      -- Here the first operand is the comparison value.
+      return .atomic op destination (.lds address offset) (← data1 1) (← data0 1)
+    noData1
+    let data ← data0 1
+    return .atomic op destination (.lds address offset) data data
   match field word 17 8 with
   | 13 => write 1
   | 14 => write2 1 4
-  | 31 => write16 false
+  | 15 => write2 1 256
+  | 78 => write2 2 8
+  | 30 => narrowWrite false false
+  | 31 => narrowWrite true false
   | 54 => do
     noData
     return .dsRead32 (← result 1) address offset
@@ -517,7 +794,10 @@ def ds (target : Target) (word high : Nat) : Result Instr := do
     noResult
     return .dsWrite64 address (← data0 2) offset
   | 79 => write2 2 512
-  | 85 => write16 true
+  | 84 => narrowWrite false true
+  | 85 => narrowWrite true true
+  | 55 => read2 1 4
+  | 56 => read2 1 256
   | 118 => read 2
   | 119 => read2 2 8
   | 120 => read2 2 512
@@ -527,7 +807,60 @@ def ds (target : Target) (word high : Nat) : Result Instr := do
     noData
     return .dsReadTr16 target (← result 2) address offset
   | 255 => read 4
-  | op => .error s!"DS opcode {op}"
+  | 45 => atomic .swap true
+  | op =>
+    if let some form := dsNarrowLoad? target op then
+      noData
+      return .narrowLoad form (← result 1) (.lds address offset)
+    if let some operation := dsAtomic? target op then return (← atomic operation false)
+    if let some operation := dsAtomic? target (op - 32) then
+      if 32 ≤ op then return (← atomic operation true)
+    .error s!"DS opcode {op}"
+
+/-- Flat and global memory. The cache fields must be zero, except SC[0] of an atomic operation. -/
+def flat (target : Target) (word high : Nat) : Result Instr := do
+  let op := field word 18 7
+  let returns := (atomicOp? target op).isSome && field word 16 1 == 1
+  require (field word 13 1 == 0 && field word 17 1 == 0 && field word 25 1 == 0
+    && (returns || field word 16 1 == 0)) "FLAT flags"
+  let accumulator := field high 23 1 == 1
+  let base := field high 16 7
+  let isGlobal := field word 14 2 == 2
+  let address : Address ←
+    if isGlobal then do
+      let value := field word 0 13
+      let offset : Int := if value < 2 ^ 12 then value else value - 2 ^ 13
+      if base == 127 then pure (.global (← tuple 2 (field high 0 8)) offset)
+      else
+        -- LLVM excludes EXEC from the register class of this operand.
+        require (base != execReg) "global base in EXEC"
+        pure (.globalBase (← sdst64 base) (field high 0 8) offset)
+    else do
+      require (field word 12 1 == 0) "FLAT offset"
+      require (base == 0) "FLAT scalar address"
+      pure (.flat target (← tuple 2 (field high 0 8)) (field word 0 12))
+  let result (count : Nat) := tuple count (field high 24 8) accumulator
+  let data (count : Nat) := tuple count (field high 8 8) accumulator
+  let load := require (field high 8 8 == 0) "data operand of a FLAT load"
+  let store := require (field high 24 8 == 0) "destination of a FLAT store"
+  if 20 ≤ op && op ≤ 23 then
+    load
+    let count := if op == 22 then 3 else if op == 23 then 4 else op - 19
+    return .load count (← result count) address
+  if 28 ≤ op && op ≤ 31 then
+    store
+    let count := if op == 30 then 3 else if op == 31 then 4 else op - 27
+    return .store count (← data count) address
+  if let some form := narrowLoad? target op then
+    load
+    return .narrowLoad form (← result 1) address
+  if let some (short, upper) := narrowStore? op then
+    store
+    return .narrowStore short upper (← data 1) address
+  if let some operation := atomicOp? target op then
+    unless returns do store
+    return (← atomic operation returns data (result 1) address)
+  .error s!"FLAT opcode {op}"
 
 /-- Scratch memory at a constant offset, without address registers. -/
 def scratch (word high : Nat) : Result Instr := do
@@ -546,8 +879,12 @@ def scratch (word high : Nat) : Result Instr := do
   match field word 18 7 with
   | 20 => load 1
   | 21 => load 2
+  | 22 => load 3
+  | 23 => load 4
   | 28 => store 1
   | 29 => store 2
+  | 30 => store 3
+  | 31 => store 4
   | op => .error s!"scratch opcode {op}"
 
 /-- One instruction and its size in words. `rest` holds the words after `word`. -/
@@ -567,19 +904,22 @@ def instruction (target : Target) (word : Nat) (rest : List Nat) : Result (Instr
   let vectorControl := field word 0 9 == 249 || field word 0 9 == 250
   if field word 23 9 = 0b101111111 then return (← sopp word, 1)
   else if field word 23 9 = 0b101111110 then short scalarLiteral sopc
-  else if field word 23 9 = 0b101111101 then short (field word 0 8 == 255) sop1
+  else if field word 23 9 = 0b101111101 then short (field word 0 8 == 255) (sop1 target)
   else if field word 28 4 = 0b1011 then return (← sopk word, 1)
   else if field word 30 2 = 0b10 then short scalarLiteral sop2
   else if field word 25 7 = 0b0111111 then short (vectorLiteral || vectorControl) (vop1 target)
   else if field word 25 7 = 0b0111110 then short vectorLiteral vopc
   else if field word 31 1 = 0 then
-    short (vectorLiteral || vectorControl || field word 25 6 == 23) vop2
+    short (vectorLiteral || vectorControl || field word 25 6 == 23) (vop2 target)
   else if field word 23 9 = 0b110100111 then long (vop3p target)
   else if field word 26 6 = 0b110100 then long (vop3 target)
   else if field word 26 6 = 0b110000 then long smem
-  else if field word 26 6 = 0b111000 then long mubuf
+  else if field word 26 6 = 0b111000 then long (mubuf target)
   else if field word 26 6 = 0b110110 then long (ds target)
-  else if field word 26 6 = 0b110111 then long scratch
+  else if field word 26 6 = 0b110111 then
+    if field word 14 2 == 1 then long scratch
+    else if field word 14 2 == 3 then .error "FLAT segment"
+    else long (flat target)
   else .error s!"encoding of {word}"
 
 /-- Decode a straight sequence of words. `skip` counts words that belong to the previous
