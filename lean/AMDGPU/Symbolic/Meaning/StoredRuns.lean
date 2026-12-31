@@ -18,14 +18,19 @@ def Op.settledBy (interval : Nat) : Op → Bool
 def Graph.settledBy (G : Graph) (interval size : Nat) : Bool :=
   (List.range size).all fun id => (G.get id).all fun node => node.op.settledBy interval
 
+/-- The operation is an atomic update. -/
+def SymOp.adds : SymOp → Bool
+  | .rmw .. => true
+  | _ => false
+
 /-- Every event is a plain access, a check or a decision, and what an operation of an interval uses is among
-the first `bounds[interval]` nodes, which are settled by it. -/
+the first `bounds[interval]` nodes, which are settled by it. No node reads the memory of the program end. -/
 def timely (G : Graph) (bounds : List Nat) (events : List Event) : Bool :=
   bounds.zipIdx.all (fun entry => entry.1.ble G.size && G.settledBy entry.2 entry.1) &&
-    events.all fun
-      | .access interval op => (bounds[interval]?).any fun bound => op.ids.all (·.blt bound)
+    (G.settledBy bounds.length G.size && events.all fun
+      | .access interval op => !op.adds && (bounds[interval]?).any fun bound => op.ids.all (·.blt bound)
       | .check _ | .decided .. => true
-      | .update .. | .readback .. => false
+      | .update .. | .readback .. => false)
 
 /-- What an operation of `ops` stores to LDS in an interval. -/
 def ldsStoresIn (ops : List (Nat × Pending)) (interval : Nat) : List Stored :=
