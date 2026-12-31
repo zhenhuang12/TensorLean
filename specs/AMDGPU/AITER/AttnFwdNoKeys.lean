@@ -10,6 +10,8 @@ import AMDGPU.Shared.KernelFlash2Fwd
 accepts it: `attention_forward_prefill_triton_impl` asks only for a positive `max_seqlens_k`
 (`fwd_prefill.py`, "Write zeros to LSE"). This file states the difference for a compiled varlen kernel
 with 2 heads of 128 numbers, `MAX_SEQLENS_Q = 130` and `MAX_SEQLENS_K = 77`, and gives a launch that shows it.
+In the launch no sequence has a key. `MAX_SEQLENS_K` stays 77, because the caller passes it and AITER does
+not compare it with `cu_seqlens_k`.
 -/
 
 namespace AMDGPU.AITER.AttnFwd.NoKeys
