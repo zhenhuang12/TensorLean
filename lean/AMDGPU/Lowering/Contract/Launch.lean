@@ -19,23 +19,59 @@ theorem group_toNat {n : ℕ} (bound : n < 2 ^ 32) (k : Fin n) : (BitVec.ofNat 3
   simp only [BitVec.toNat_ofNat]
   exact Nat.mod_eq_of_lt (k.isLt.trans bound)
 
+theorem captured_object_expected : CapturedObjectExpected := by
+  intro target other
+  cases target <;> cases other <;> decide
+
+theorem captured_descriptor_expected : CapturedDescriptorExpected := by
+  intro target
+  cases target <;> rfl
+
+theorem descriptor_rejects : DescriptorRejects := by
+  intro target
+  cases target <;> exact ⟨rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl, rfl⟩
+
+/-- `EXEC` as one number. -/
+theorem exec_all {regs : Regs} (all : ∀ lane : Fin 64, regs.exec[lane] = true) :
+    regs.pair execReg = BitVec.allOnes 64 := by
+  apply BitVec.eq_of_getLsbD_eq
+  intro bit bound
+  have := all ⟨bit, bound⟩
+  simp only [Regs.exec, Fin.getElem_fin, Vector.getElem_ofFn] at this
+  rw [this, BitVec.getLsbD_allOnes, decide_eq_true bound]
+
 theorem captured_registers_expected : CapturedRegistersExpected := by
-  intro L entry index group wave legal starts
-  have low := starts.user 0 _ rfl
-  have high := starts.user 1 _ rfl
+  intro firmware L entry index group wave legal starts
+  have low : wave.regs.sgpr 0 = _ := starts.user 0 _ (by cases firmware <;> rfl)
+  have high : wave.regs.sgpr 1 = _ := starts.user 1 _ (by cases firmware <;> rfl)
   have base : L.kernargBase < 2 ^ 64 := by
     have := legal.addressable
     simp only [capturedAbi] at this
     omega
-  refine ⟨?_, fun k bound => ?_, ?_, ?_, ?_, starts.fresh.1, starts.fresh.2.1, ?_⟩
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, starts.fresh.2.1, ?_, fun size small => ⟨?_, fun lane => ?_⟩⟩
   · rw [Regs.pair, low, high, append_halves, BitVec.toNat_ofNat, Nat.mod_eq_of_lt base]
-  · have := starts.user (2 + k) (L.kernarg.read (4 * k))
+  · rintro rfl k bound
+    have := starts.user (2 + k) (L.kernarg.read (4 * k))
     apply this
     interval_cases k <;> rfl
   · exact (congrArg _ (starts.group 0 _ rfl)).trans (group_toNat (legal.groups .x).2 _)
   · exact (congrArg _ (starts.group 1 _ rfl)).trans (group_toNat (legal.groups .y).2 _)
   · exact (congrArg _ (starts.group 2 _ rfl)).trans (group_toNat (legal.groups .z).2 _)
+  · rw [starts.fresh.1]
+    cases firmware <;> rfl
   · simp [Wave.outstanding, starts.fresh.2.2.1, starts.fresh.2.2.2]
+  · refine exec_all fun lane => ?_
+    rw [starts.exec lane, size]
+    simp only [Dispatch.workItem, Extent.size]
+    exact decide_eq_true (by omega)
+  · have active : Dispatch.workItem index lane < L.groupSize.size := by
+      rw [size]
+      simp only [Dispatch.workItem, Extent.size]
+      omega
+    rw [starts.item lane active]
+    simp only [Abi.workItemWord, capturedAbi, Dispatch.itemX, size, Dispatch.workItem]
+    simp
+    omega
 
 theorem full_registers_expected : FullRegistersExpected := by
   intro L privateSize entry index group wave legal starts
@@ -54,8 +90,7 @@ theorem full_registers_expected : FullRegistersExpected := by
 
 theorem entry_expected : EntryExpected := by
   intro abi entry
-  unfold Abi.firstPc
-  constructor <;> intro length <;> split <;> omega
+  refine ⟨rfl, ?_, ?_⟩ <;> simp only [Abi.firstPc] <;> intro length <;> split <;> omega
 
 theorem work_items_expected : WorkItemsExpected := by
   intro abi L legal
@@ -179,58 +214,88 @@ theorem hidden_args_expected : HiddenArgsExpected := fun _ _ legal _ _ =>
 theorem below_exec {n : ℕ} (small : n < 20) : ¬n = execReg ∧ ¬n = execReg + 1 := by
   constructor <;> rintro rfl <;> exact absurd small (by decide)
 
-theorem starts_exists : StartsExists := by
-  intro abi L entry memory legal
-  let exec (index : ℕ) : BitVec 64 :=
+/-- The registers of a launched wave, with `rest` where the ABI says nothing. -/
+def launchRegs (abi : Abi) (firmware : Firmware) (L : Dispatch) (rest : ℕ → Word) (group : L.Group)
+    (index : ℕ) : Regs :=
+  let exec : BitVec 64 :=
     BitVec.ofFnLE fun lane : Fin 64 => decide (Dispatch.workItem index lane < L.groupSize.size)
-  let sgpr (group : L.Group) (index : ℕ) (k : ℕ) : Word :=
-    if k = execReg then (exec index).extractLsb' 0 32
-    else if k = execReg + 1 then (exec index).extractLsb' 32 32
-    else if k < abi.userSgprCount then (abi.userWords L).getD k 0
-    else (abi.groupWords group.1 group.2.1 group.2.2).getD (k - abi.userSgprCount) 0
-  let regs (group : L.Group) (index : ℕ) : Regs :=
-    { sgpr := sgpr group index, scc := false
-      vgpr := fun _ => Vector.ofFn fun lane =>
-        let item := Dispatch.workItem index lane
-        abi.workItemWord (L.itemX item) (L.itemY item) (L.itemZ item) }
-  refine ⟨{ global := memory, lds := fun _ _ => 0
-            wave := fun group index => { regs := regs group index, pc := abi.firstPc entry } },
-    rfl, fun group index => ⟨⟨rfl, rfl, rfl, rfl⟩, ?_, ?_, ?_, ?_⟩⟩
-  · intro k word found
+  { sgpr := fun (k : ℕ) =>
+      if k = execReg then exec.extractLsb' 0 32
+      else if k = execReg + 1 then exec.extractLsb' 32 32
+      else if k < abi.userSgprCount then (abi.userWords L firmware)[k]?.getD (rest k)
+      else (abi.groupWords group.1 group.2.1 group.2.2)[k - abi.userSgprCount]?.getD (rest k)
+    vgpr := fun _ => Vector.ofFn fun lane =>
+      let item := Dispatch.workItem index lane
+      abi.workItemWord (L.itemX item) (L.itemY item) (L.itemZ item)
+    scc := false }
+
+def launchState (abi : Abi) (firmware : Firmware) (L : Dispatch) (entry : ℕ) (memory : Memory)
+    (rest : ℕ → Word) : Machine L.Group L.waves where
+  global := memory
+  lds _ _ := 0
+  wave group index :=
+    { regs := launchRegs abi firmware L rest group index, pc := abi.firstPc entry firmware }
+
+theorem starts_launchState {abi : Abi} {firmware : Firmware} {L : Dispatch} (entry : ℕ)
+    (memory : Memory) (rest : ℕ → Word) (legal : L.Legal abi) :
+    L.Starts abi firmware entry memory (launchState abi firmware L entry memory rest) := by
+  refine ⟨rfl, rfl, fun _ _ _ _ stale => stale, fun group index => ⟨⟨rfl, rfl, rfl, rfl⟩, ?_, ?_, ?_, ?_⟩⟩
+  · intro (k : ℕ) word found
     obtain ⟨bound, value⟩ := List.getElem?_eq_some_iff.mp found
-    have count := legal.userSgprs
-    have : k < abi.userSgprCount := count.1 ▸ bound
-    simp only [regs, sgpr]
-    rw [ite_eq_right (below_exec (n := k) (by omega)).1, ite_eq_right (below_exec (n := k) (by omega)).2,
-      ite_eq_left this]
-    simp [List.getD, found]
-  · intro k word found
+    obtain ⟨count, small⟩ := legal.userSgprs
+    have shorter : (abi.userWords L firmware).length ≤ (abi.userWords L .preloading).length := by
+      cases firmware <;> simp [Abi.userWords]
+    have : k < abi.userSgprCount := by omega
+    simp only [launchState, launchRegs]
+    rw [ite_eq_right (below_exec (n := k) (by omega)).1,
+      ite_eq_right (below_exec (n := k) (by omega)).2, ite_eq_left this, found, Option.getD_some]
+  · intro (k : ℕ) word found
     obtain ⟨bound, value⟩ := List.getElem?_eq_some_iff.mp found
     have count := legal.userSgprs.2
     have short : (abi.groupWords group.1 group.2.1 group.2.2).length ≤ 3 := by
       simp only [Abi.groupWords, List.length_append]
       split <;> split <;> split <;> simp
-    simp only [regs, sgpr]
+    simp only [launchState, launchRegs]
     rw [ite_eq_right (below_exec (n := abi.userSgprCount + k) (by omega)).1,
       ite_eq_right (below_exec (n := abi.userSgprCount + k) (by omega)).2,
-      ite_eq_right (show ¬abi.userSgprCount + k < abi.userSgprCount by omega)]
-    simp [List.getD, found]
+      ite_eq_right (show ¬abi.userSgprCount + k < abi.userSgprCount by omega),
+      Nat.add_sub_cancel_left, found, Option.getD_some]
   · intro lane
-    have whole : (regs group index).pair execReg = exec index := by
-      have low : (regs group index).sgpr execReg = (exec index).extractLsb' 0 32 := by
-        simp [regs, sgpr]
-      have high : (regs group index).sgpr (execReg + 1) = (exec index).extractLsb' 32 32 := by
-        simp [regs, sgpr]
-      rw [Regs.pair, low, high]
+    have whole : (launchRegs abi firmware L rest group index).pair execReg = BitVec.ofFnLE
+        fun lane : Fin 64 => decide (Dispatch.workItem index lane < L.groupSize.size) := by
+      rw [Regs.pair]
+      simp only [launchRegs, ite_true, Nat.succ_ne_self, ite_false]
       exact append_halves _
-    simp only [Regs.exec, whole, exec]
+    simp only [launchState, Regs.exec, whole]
     simp
   · intro lane _
-    simp [regs]
+    simp [launchState, launchRegs]
+
+theorem starts_exists : StartsExists := fun _ _ _ entry memory legal =>
+  ⟨_, starts_launchState entry memory (fun _ => 0) legal⟩
+
+theorem plain_registers_free : PlainRegistersFree := by
+  intro L entry memory left legal
+  refine ⟨_, starts_launchState entry memory (fun k => left (k - 2)) legal,
+    fun group index (k : ℕ) (bound : k < 14) => ?_⟩
+  simp only [launchState, launchRegs]
+  rw [ite_eq_right (below_exec (n := 2 + k) (by omega)).1,
+    ite_eq_right (below_exec (n := 2 + k) (by omega)).2,
+    ite_eq_left (show 2 + k < capturedAbi.userSgprCount by simp only [capturedAbi]; omega)]
+  have : (capturedAbi.userWords L .plain)[2 + k]? = none :=
+    List.getElem?_eq_none (show 2 ≤ 2 + k by omega)
+  rw [this, Option.getD_none, Nat.add_sub_cancel_left]
+
+theorem starts_fresh : StartsFresh := by
+  intro abi firmware L entry memory waves start starts
+  refine ⟨⟨fun g i => ?_, fun g i => ?_, starts.coherent⟩, starts.global, starts.count⟩
+  · rw [(starts.wave g i).fresh.2.1]; decide
+  · simp [Wave.outstanding, (starts.wave g i).fresh.2.2.1, (starts.wave g i).fresh.2.2.2]
 
 theorem captured_dispatch_legal : CapturedDispatchLegal := by
-  intro kernarg base aligned bound
-  refine ⟨?_, ?_, ⟨rfl, by decide⟩, aligned, ?_, by decide, by simp [capturedAbi]⟩
+  intro kernarg base bound
+  refine ⟨fun legal => legal.aligned, fun aligned =>
+    ⟨?_, ?_, ⟨rfl, by decide⟩, aligned, ?_, by decide, by simp [capturedAbi]⟩⟩
   · intro axis; cases axis <;> simp [Extent.along]
   · intro axis; cases axis <;> simp [Extent.along]
   · simp only [capturedAbi]

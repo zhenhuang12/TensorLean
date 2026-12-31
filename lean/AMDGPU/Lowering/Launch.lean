@@ -7,7 +7,13 @@ hardware initializes, and global memory. The register order is the "SGPR Registe
 the "Packed Work-Item ID Method" of LLVM's AMDGPUUsage, which apply to gfx942 and gfx950. Both have
 architected flat scratch, so no private segment buffer or flat scratch init is passed.
 
+`Dispatch.Starts` is the only definition of a launch state. Specifications and certificates use it.
 Every register the ABI does not initialize is unconstrained, as is LDS.
+
+Trusted assumption, `Dispatch.workItem`: lane `lane` of wave `wave` runs the work-item with flattened
+id `64 * wave + lane`, x fastest. AMDGPUUsage ("work-item id in X dimension of work-group for
+wavefront lane") and the CDNA manuals (section 3.13) say that `v0` holds the ids of a lane's
+work-item. Neither says which work-item a lane runs, and no other source is cited here.
 -/
 
 namespace AMDGPU.Lowering
@@ -43,7 +49,16 @@ inductive HiddenArg where
   | groupSize (axis : Axis)
   | remainder (axis : Axis)
 
-/-- The kernel descriptor's fields that decide the initial registers, and the segment sizes. -/
+/-- Whether the packet processor's firmware preloads kernel arguments into user SGPRs. -/
+inductive Firmware
+  /-- Enters at the kernel symbol, where the first 256 bytes of code load the arguments. -/
+  | plain
+  /-- Preloads the arguments and skips those 256 bytes. -/
+  | preloading
+  deriving DecidableEq, Repr
+
+/-- The kernel descriptor's fields that decide the initial registers, and the segments' sizes and
+alignment. -/
 structure Abi where
   userSgprCount : Nat
   dispatchPtr : Bool := false
@@ -60,6 +75,11 @@ structure Abi where
   /-- `enable_vgpr_workitem_id`: 0 passes x, 1 also y, 2 also z -/
   workItemId : Fin 3 := 0
   kernargBytes : Nat
+  /-- `.kernarg_segment_align` of the metadata, "the maximum byte alignment of arguments in the
+  kernarg segment". A host that follows `hsa.h` aligns to "the maximum of 16 and the maximum alignment
+  of any of the kernel arguments", which is a multiple of it. -/
+  kernargAlign : Nat
+  /-- `group_segment_size` of the dispatch packet: the descriptor's fixed size and what the host adds -/
   ldsBytes : Nat := 0
   hidden : List (HiddenArg × Nat) := []
 
@@ -69,14 +89,22 @@ namespace Abi
 
 variable (abi : Abi) (L : Dispatch)
 
-/-- The user SGPRs, from SGPR 0. -/
-def userWords : List Word :=
+/-- The user SGPRs that every firmware sets, from SGPR 0. -/
+def pointerWords : List Word :=
   (if abi.dispatchPtr then halves L.dispatchPtr else []) ++
   (if abi.queuePtr then halves L.queuePtr else []) ++
   (if abi.kernargPtr then halves (BitVec.ofNat 64 L.kernargBase) else []) ++
   (if abi.dispatchId then halves L.dispatchId else []) ++
-  abi.privateSegmentSize.toList ++
+  abi.privateSegmentSize.toList
+
+/-- The words of the kernarg segment that preloading firmware puts in the next user SGPRs. -/
+def preloadWords : List Word :=
   (List.range abi.preloadLength).map fun k => L.kernarg.read (4 * (abi.preloadOffset + k))
+
+/-- The user SGPRs with a known value. Without preloading, those reserved for arguments have none. -/
+def userWords : Firmware → List Word
+  | .plain => abi.pointerWords L
+  | .preloading => abi.pointerWords L ++ abi.preloadWords L
 
 /-- The workgroup id SGPRs, which follow the user SGPRs. -/
 def groupWords (x y z : Nat) : List Word :=
@@ -89,9 +117,11 @@ def workItemWord (x y z : Nat) : Word :=
   BitVec.ofNat 32 (x + (if 0 < abi.workItemId.val then 2 ^ 10 * y else 0) +
     if 1 < abi.workItemId.val then 2 ^ 20 * z else 0)
 
-/-- The first instruction, in 32-bit words, of a kernel whose entry is at `entry`. Firmware that
-preloads kernel arguments skips the 256 bytes that load them for other firmware. -/
-def firstPc (entry : Nat) : Nat := if abi.preloadLength = 0 then entry else entry + 64
+/-- The first instruction, in 32-bit words, of a kernel whose symbol is at `entry`. "If the
+kernarg_preload_spec_length is non-zero, the CP firmware will append an additional 256 bytes". -/
+def firstPc (entry : Nat) : Firmware → Nat
+  | .plain => entry
+  | .preloading => if abi.preloadLength = 0 then entry else entry + 64
 
 end Abi
 
@@ -104,8 +134,7 @@ abbrev Group := Fin L.groups.x × Fin L.groups.y × Fin L.groups.z
 /-- Waves of 64 lanes per workgroup. The last one may be partial. -/
 def waves : Nat := (L.groupSize.size + 63) / 64
 
-/-- The work-item in lane `lane` of wave `wave`, x fastest. The LLVM ABI gives each lane its id but
-not this numbering, which the SPI hardware applies and cross-lane operations depend on. -/
+/-- The flattened id of the work-item in lane `lane` of wave `wave`: the trusted lane numbering. -/
 def workItem (wave : Nat) (lane : Fin 64) : Nat := 64 * wave + lane.val
 
 def itemX (item : Nat) : Nat := item % L.groupSize.x
@@ -126,8 +155,8 @@ descriptor says, and the kernarg segment is aligned and in the address space. -/
 structure Legal (abi : Abi) : Prop where
   groups : ∀ axis, 0 < L.groups.along axis ∧ L.groups.along axis < 2 ^ 32
   groupSize : ∀ axis, 0 < L.groupSize.along axis ∧ L.groupSize.along axis ≤ 1024
-  userSgprs : (abi.userWords L).length = abi.userSgprCount ∧ abi.userSgprCount ≤ 16
-  aligned : L.kernargBase % 16 = 0
+  userSgprs : (abi.userWords L .preloading).length = abi.userSgprCount ∧ abi.userSgprCount ≤ 16
+  aligned : L.kernargBase % abi.kernargAlign = 0
   addressable : L.kernargBase + abi.kernargBytes ≤ 2 ^ 64
   preload : 4 * (abi.preloadOffset + abi.preloadLength) ≤ abi.kernargBytes
   hidden : ∀ entry ∈ abi.hidden,
@@ -139,10 +168,10 @@ def KernargIn (abi : Abi) (memory : Memory) : Prop :=
   ∀ k < abi.kernargBytes, memory (L.kernargBase + k) = L.kernarg k
 
 /-- A wave as the hardware launches it. -/
-structure WaveStarts (abi : Abi) (entry : Nat) (group : L.Group) (index : Nat) (wave : Wave) :
-    Prop where
-  fresh : wave.pc = abi.firstPc entry ∧ wave.status = .running ∧ wave.vm = [] ∧ wave.lgkm = []
-  user : ∀ k word, (abi.userWords L)[k]? = some word → wave.regs.sgpr k = word
+structure WaveStarts (abi : Abi) (firmware : Firmware) (entry : Nat) (group : L.Group)
+    (index : Nat) (wave : Wave) : Prop where
+  fresh : wave.pc = abi.firstPc entry firmware ∧ wave.status = .running ∧ wave.vm = [] ∧ wave.lgkm = []
+  user : ∀ k word, (abi.userWords L firmware)[k]? = some word → wave.regs.sgpr k = word
   group : ∀ k word, (abi.groupWords group.1 group.2.1 group.2.2)[k]? = some word →
     wave.regs.sgpr (abi.userSgprCount + k) = word
   exec : ∀ lane : Fin 64, wave.regs.exec[lane] = decide (workItem index lane < L.groupSize.size)
@@ -151,11 +180,15 @@ structure WaveStarts (abi : Abi) (entry : Nat) (group : L.Group) (index : Nat) (
       let item := workItem index lane
       abi.workItemWord (L.itemX item) (L.itemY item) (L.itemZ item)
 
-/-- The machine at launch, from global memory `memory`. -/
-structure Starts (abi : Abi) (entry : Nat) (memory : Memory) (start : Machine L.Group L.waves) :
-    Prop where
+/-- The machine at launch, from global memory `memory`. Caches hold no earlier values: "the scalar
+and vector caches are invalidated between kernel dispatches by CP" (AMDGPUUsage, memory model
+GFX942). -/
+structure Starts (abi : Abi) (firmware : Firmware) (entry : Nat) (memory : Memory)
+    {waves : Nat} (start : Machine L.Group waves) : Prop where
+  count : waves = L.waves
   global : start.global = memory
-  wave : ∀ group (index : Fin L.waves), L.WaveStarts abi entry group index (start.wave group index)
+  coherent : ∀ cache group byte value, ¬start.stale cache group byte value
+  wave : ∀ group (index : Fin waves), L.WaveStarts abi firmware entry group index (start.wave group index)
 
 end Dispatch
 
