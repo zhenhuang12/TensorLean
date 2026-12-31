@@ -27,6 +27,7 @@ import AMDGPU.Lowering.Instr.Gather
 import AMDGPU.Lowering.Instr.Groups
 import AMDGPU.Lowering.Instr.GuardLoop
 import AMDGPU.Lowering.Instr.Half
+import AMDGPU.Lowering.Instr.HalfOrder
 import AMDGPU.Lowering.Instr.Integer
 import AMDGPU.Lowering.Instr.Layout
 import AMDGPU.Lowering.Instr.MatrixRows
