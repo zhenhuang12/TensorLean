@@ -426,6 +426,30 @@ global_atomic_cmpswap_x2 v[2:3], v[6:9], off
 global_atomic_cmpswap_x2 v[0:1], v3, v[4:7], s[4:5] offset:24 sc0 sc1
 flat_atomic_add_x2 v[4:5], v[2:3], v[6:7] sc0
 flat_atomic_cmpswap_x2 v[2:3], v[6:9]
+global_atomic_swap_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+global_atomic_sub_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+global_atomic_smin_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+global_atomic_umin_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+global_atomic_smax_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+global_atomic_umax_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+global_atomic_and_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+global_atomic_or_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+global_atomic_xor_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+global_atomic_inc_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+global_atomic_dec_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+global_atomic_add_f64 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+flat_atomic_swap_x2 v[2:3], v[6:7]
+flat_atomic_sub_x2 v[2:3], v[6:7]
+flat_atomic_smin_x2 v[2:3], v[6:7]
+flat_atomic_umin_x2 v[2:3], v[6:7]
+flat_atomic_smax_x2 v[2:3], v[6:7]
+flat_atomic_umax_x2 v[2:3], v[6:7]
+flat_atomic_and_x2 v[2:3], v[6:7]
+flat_atomic_or_x2 v[2:3], v[6:7]
+flat_atomic_xor_x2 v[2:3], v[6:7]
+flat_atomic_inc_x2 v[2:3], v[6:7]
+flat_atomic_dec_x2 v[2:3], v[6:7]
+flat_atomic_add_f64 v[2:3], v[6:7]
 global_atomic_add v1, v[2:3], v6, off sc0 sc1
 buffer_atomic_add v6, v2, s[4:7], 0 offen sc1
 v_cmp_f_f64_e32 vcc, v[2:3], v[4:5]

@@ -1578,6 +1578,13 @@ def wide_atomic_cases():
                "v_mov_b32 v54, v42; v_mov_b32 v55, v43; v_mov_b32 v56, v40; v_and_b32 v57, 1, v44; v_xor_b32 v57, v41, v57; "
                f"global_atomic_cmpswap_x2 v[48:49], v53, v[54:57], s[44:45] sc0 sc1{WAIT}; "
                f"global_load_dwordx2 v[50:51], v53, s[44:45]{WAIT}", outputs=4)  # fmt: skip
+    for operation in ("swap", "sub", "smin", "umin", "smax", "umax", "and", "or", "xor", "inc", "dec"):
+        yield Case(f"global_atomic_{operation}_x2", f"{LANE}v_lshlrev_b32 v53, 1, v53; global_store_dwordx2 v53, v[40:41], s[44:45]{WAIT}; "
+                   f"global_atomic_{operation}_x2 v[48:49], v53, v[42:43], s[44:45] sc0{WAIT}; "
+                   f"global_load_dwordx2 v[50:51], v53, s[44:45]{WAIT}", outputs=4)  # fmt: skip
+    yield Case("global_atomic_add_f64", f"{LANE}v_lshlrev_b32 v53, 1, v53; global_store_dwordx2 v53, v[40:41], s[44:45]{WAIT}; "
+               f"global_atomic_add_f64 v53, v[42:43], s[44:45]{WAIT}; global_load_dwordx2 v[48:49], v53, s[44:45]{WAIT}",
+               inputs="double", outputs=2, is_double=True)  # fmt: skip
     yield Case("atomic_scope_bit", f"{LANE}global_store_dword v53, v40, s[44:45]{WAIT}; global_atomic_add v48, v53, v41, s[44:45] sc0 sc1{WAIT}; "
                f"buffer_atomic_add v42, v53, s[44:47], 0 offen sc1{WAIT}; global_load_dword v49, v53, s[44:45]{WAIT}", outputs=2)  # fmt: skip
 

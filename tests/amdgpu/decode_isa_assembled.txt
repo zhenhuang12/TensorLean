@@ -425,6 +425,30 @@ gfx942 dd848000 007f0602 | global_atomic_cmpswap_x2 v[2:3], v[6:9], off
 gfx942 df858018 00040403 | global_atomic_cmpswap_x2 v[0:1], v3, v[4:7], s[4:5] offset:24 sc0 sc1
 gfx942 dd890000 04000602 | flat_atomic_add_x2 v[4:5], v[2:3], v[6:7] sc0
 gfx942 dd840000 00000602 | flat_atomic_cmpswap_x2 v[2:3], v[6:9]
+gfx942 dd818008 047f0602 | global_atomic_swap_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+gfx942 dd8d8008 047f0602 | global_atomic_sub_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+gfx942 dd918008 047f0602 | global_atomic_smin_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+gfx942 dd958008 047f0602 | global_atomic_umin_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+gfx942 dd998008 047f0602 | global_atomic_smax_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+gfx942 dd9d8008 047f0602 | global_atomic_umax_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+gfx942 dda18008 047f0602 | global_atomic_and_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+gfx942 dda58008 047f0602 | global_atomic_or_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+gfx942 dda98008 047f0602 | global_atomic_xor_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+gfx942 ddad8008 047f0602 | global_atomic_inc_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+gfx942 ddb18008 047f0602 | global_atomic_dec_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+gfx942 dd3d8008 047f0602 | global_atomic_add_f64 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+gfx942 dd800000 00000602 | flat_atomic_swap_x2 v[2:3], v[6:7]
+gfx942 dd8c0000 00000602 | flat_atomic_sub_x2 v[2:3], v[6:7]
+gfx942 dd900000 00000602 | flat_atomic_smin_x2 v[2:3], v[6:7]
+gfx942 dd940000 00000602 | flat_atomic_umin_x2 v[2:3], v[6:7]
+gfx942 dd980000 00000602 | flat_atomic_smax_x2 v[2:3], v[6:7]
+gfx942 dd9c0000 00000602 | flat_atomic_umax_x2 v[2:3], v[6:7]
+gfx942 dda00000 00000602 | flat_atomic_and_x2 v[2:3], v[6:7]
+gfx942 dda40000 00000602 | flat_atomic_or_x2 v[2:3], v[6:7]
+gfx942 dda80000 00000602 | flat_atomic_xor_x2 v[2:3], v[6:7]
+gfx942 ddac0000 00000602 | flat_atomic_inc_x2 v[2:3], v[6:7]
+gfx942 ddb00000 00000602 | flat_atomic_dec_x2 v[2:3], v[6:7]
+gfx942 dd3c0000 00000602 | flat_atomic_add_f64 v[2:3], v[6:7]
 gfx942 df098000 017f0602 | global_atomic_add v1, v[2:3], v6, off sc0 sc1
 gfx942 e1089000 80010602 | buffer_atomic_add v6, v2, s[4:7], 0 offen sc1
 gfx942 7cc00902 | v_cmp_f_f64_e32 vcc, v[2:3], v[4:5]
@@ -915,6 +939,30 @@ gfx950 dd848000 007f0602 | global_atomic_cmpswap_x2 v[2:3], v[6:9], off
 gfx950 df858018 00040403 | global_atomic_cmpswap_x2 v[0:1], v3, v[4:7], s[4:5] offset:24 sc0 sc1
 gfx950 dd890000 04000602 | flat_atomic_add_x2 v[4:5], v[2:3], v[6:7] sc0
 gfx950 dd840000 00000602 | flat_atomic_cmpswap_x2 v[2:3], v[6:9]
+gfx950 dd818008 047f0602 | global_atomic_swap_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+gfx950 dd8d8008 047f0602 | global_atomic_sub_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+gfx950 dd918008 047f0602 | global_atomic_smin_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+gfx950 dd958008 047f0602 | global_atomic_umin_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+gfx950 dd998008 047f0602 | global_atomic_smax_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+gfx950 dd9d8008 047f0602 | global_atomic_umax_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+gfx950 dda18008 047f0602 | global_atomic_and_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+gfx950 dda58008 047f0602 | global_atomic_or_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+gfx950 dda98008 047f0602 | global_atomic_xor_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+gfx950 ddad8008 047f0602 | global_atomic_inc_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+gfx950 ddb18008 047f0602 | global_atomic_dec_x2 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+gfx950 dd3d8008 047f0602 | global_atomic_add_f64 v[4:5], v[2:3], v[6:7], off offset:8 sc0
+gfx950 dd800000 00000602 | flat_atomic_swap_x2 v[2:3], v[6:7]
+gfx950 dd8c0000 00000602 | flat_atomic_sub_x2 v[2:3], v[6:7]
+gfx950 dd900000 00000602 | flat_atomic_smin_x2 v[2:3], v[6:7]
+gfx950 dd940000 00000602 | flat_atomic_umin_x2 v[2:3], v[6:7]
+gfx950 dd980000 00000602 | flat_atomic_smax_x2 v[2:3], v[6:7]
+gfx950 dd9c0000 00000602 | flat_atomic_umax_x2 v[2:3], v[6:7]
+gfx950 dda00000 00000602 | flat_atomic_and_x2 v[2:3], v[6:7]
+gfx950 dda40000 00000602 | flat_atomic_or_x2 v[2:3], v[6:7]
+gfx950 dda80000 00000602 | flat_atomic_xor_x2 v[2:3], v[6:7]
+gfx950 ddac0000 00000602 | flat_atomic_inc_x2 v[2:3], v[6:7]
+gfx950 ddb00000 00000602 | flat_atomic_dec_x2 v[2:3], v[6:7]
+gfx950 dd3c0000 00000602 | flat_atomic_add_f64 v[2:3], v[6:7]
 gfx950 df098000 017f0602 | global_atomic_add v1, v[2:3], v6, off sc0 sc1
 gfx950 e1089000 80010602 | buffer_atomic_add v6, v2, s[4:7], 0 offen sc1
 gfx950 7cc00902 | v_cmp_f_f64_e32 vcc, v[2:3], v[4:5]

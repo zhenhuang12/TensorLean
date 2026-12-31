@@ -116,8 +116,12 @@ def old (c : Nat) : Word × Word := (0xffffffff, BitVec.ofNat 32 c)
 
 def new (op : WideAtomicOp) (c : Nat) : Word × Word :=
   match op with
-  | .add => (0, BitVec.ofNat 32 (c + 1))
+  | .add | .addF64 _ => (0, BitVec.ofNat 32 (c + 1))
   | .cmpswap => if c = 0 then (1, 0) else old c
+  | .sub | .xor => (0xfffffffe, BitVec.ofNat 32 c)
+  | .smax | .umax | .or => old c
+  | .swap | .smin | .umin | .and | .dec => (1, 0)
+  | .inc => (0, 0)
 
 def input : Memory := zero.put 4 (cellWords 0 old)
 
@@ -191,18 +195,18 @@ theorem results (op : WideAtomicOp) (i : Fin 2) (next : Nat) :
     Instr.effect (.store 2 10 (.global 12 0)) (loaded op i) next = .memory .vm (result i) := by
   refine congrArg (fun writes => Effect.memory .vm (.store .global writes)) ?_
   revert i
-  cases op <;> decide +kernel
+  rcases op with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | (_ | _) <;> decide +kernel
 
 theorem quiet : ∀ (i : Fin 2), (∀ op, (update op i).hazard (.waitcnt (some 0) false) = false) ∧
     (result i).hazard .endpgm = false := by
   refine fun i => ⟨fun op => ?_, ?_⟩
-  · cases op <;> revert i <;> decide +kernel
+  · rcases op with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | (_ | _) <;> revert i <;> decide +kernel
   · revert i; decide +kernel
 
 /-- The cells of a wave. -/
 theorem places (op : WideAtomicOp) : ∀ (i : Fin 2) (lane : Fin 64), (atomic op i).address? lane =
     if lane.val < 2 then some (16 * i.val + 8 * lane.val) else none := by
-  cases op <;> decide +kernel
+  rcases op with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | (_ | _) <;> decide +kernel
 
 theorem place_of {op : WideAtomicOp} {i : Fin 2} {lane : Fin 64} {place : Nat}
     (found : (atomic op i).address? lane = some place) :
@@ -237,12 +241,12 @@ theorem owner_cell {i : Fin 2} {byte : Nat} (low : 16 * i.val ≤ byte) (high : 
 theorem end_cells (op : WideAtomicOp) : ∀ (i : Fin 2) (lane : Fin 64), lane.val < 2 → ∀ k < 8,
     output op (16 * i.val + 8 * lane.val + k) =
       ((atomic op i).step input lane).1 (16 * i.val + 8 * lane.val + k) := by
-  cases op <;> decide +kernel
+  rcases op with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | (_ | _) <;> decide +kernel
 
 theorem stored_own (op : WideAtomicOp) : ∀ (i : Fin 2), ∀ entry ∈ wrote i,
     32 + 16 * i.val ≤ entry.1 ∧ entry.1 + 4 ≤ 48 + 16 * i.val ∧ entry.1 % 4 = 0 ∧
       ∀ k < 4, output op (entry.1 + k) = wordByte entry.2 k := by
-  cases op <;> decide +kernel
+  rcases op with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | (_ | _) <;> decide +kernel
 
 theorem next (op : WideAtomicOp) (i : Fin 2) (n : Nat) (less : n < 4) :
     (plan op).NextWith cells (program op) access () i (point op i n) (point op i (n + 1)) := by
@@ -469,7 +473,7 @@ theorem solo_atomic_expected : SoloAtomicExpected := by
   obtain ⟨bound, correct⟩ := single_result_expected Unit Unit 2 _ _ _ _ _ _ 4 (output op)
     (fun _ _ _ => Nat.le_refl _) (one_choice_expected _ _ _ _ _ _ _ _ (fun _ _ _ => id)
       (valid op)) (fun _ _ => rfl) (fun _ => rfl)
-  exact ⟨program op, access, start, output op, rfl, ⟨bound, correct⟩, by cases op <;> decide +kernel⟩
+  exact ⟨program op, access, start, output op, rfl, ⟨bound, correct⟩, by rcases op with _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | _ | (_ | _) <;> decide +kernel⟩
 
 open SoloAtomic in
 theorem shared_atomic_expected : SharedAtomicExpected := by

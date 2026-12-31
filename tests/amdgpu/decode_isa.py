@@ -493,11 +493,14 @@ def flat_memory(name, target, operands, found):
 
 
 def atomic(operation, target, result, location, data):
-    if operation.endswith("_x2"):
+    if operation.endswith("_x2") or operation == "add_f64":
         operation = operation.removesuffix("_x2")
+        constructor = operation
+        if operation == "add_f64":
+            constructor = f"addF64 (AMDGPU.Target.{target})"
         return app(
             "Instr.wideAtomic",
-            f"AMDGPU.WideAtomicOp.{operation}",
+            f"(AMDGPU.WideAtomicOp.{constructor})",
             result,
             location,
             data,

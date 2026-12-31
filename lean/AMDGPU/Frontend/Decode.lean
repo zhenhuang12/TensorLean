@@ -1095,10 +1095,22 @@ def atomicOp? (target : Target) : Nat → Option AtomicOp
   | 82 => some (.pkAddBf16 target)
   | _ => none
 
-/-- The 64-bit atomic operations of FLAT and GLOBAL that the captured kernels use. -/
-def wideAtomicOp? : Nat → Option WideAtomicOp
+/-- The 64-bit atomic operations of FLAT and GLOBAL. -/
+def wideAtomicOp? (target : Target) : Nat → Option WideAtomicOp
+  | 79 => some (.addF64 target)
+  | 96 => some .swap
   | 97 => some .cmpswap
   | 98 => some .add
+  | 99 => some .sub
+  | 100 => some .smin
+  | 101 => some .umin
+  | 102 => some .smax
+  | 103 => some .umax
+  | 104 => some .and
+  | 105 => some .or
+  | 106 => some .xor
+  | 107 => some .inc
+  | 108 => some .dec
   | _ => none
 
 /-- An atomic operation whose data starts at the register `tuple` gives. A comparison value follows the
@@ -1298,7 +1310,7 @@ def ds (target : Target) (word high : Nat) : Result Instr := do
 widens its scope (see `mubuf`). -/
 def flat (target : Target) (word high : Nat) : Result Instr := do
   let op := field word 18 7
-  let isAtomic := (atomicOp? target op).isSome || (wideAtomicOp? op).isSome
+  let isAtomic := (atomicOp? target op).isSome || (wideAtomicOp? target op).isSome
   let returns := isAtomic && field word 16 1 == 1
   require (field word 13 1 == 0) "FLAT flags"
   -- See `mubuf` for the cache controls of loads and stores.
@@ -1340,7 +1352,7 @@ def flat (target : Target) (word high : Nat) : Result Instr := do
   if let some operation := atomicOp? target op then
     unless returns do store
     return (← atomic operation returns data (result 1) address)
-  if let some operation := wideAtomicOp? op then
+  if let some operation := wideAtomicOp? target op then
     unless returns do store
     let first ← data (if operation = .cmpswap then 4 else 2)
     return .wideAtomic operation (← if returns then some <$> result 2 else pure none) address first

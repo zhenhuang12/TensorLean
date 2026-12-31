@@ -82,6 +82,8 @@ import AMDGPU.Lowering.Instr.Walk
 import AMDGPU.Lowering.Instr.WarpProduct
 import AMDGPU.Lowering.Instr.WarpProductHalf
 import AMDGPU.Lowering.Instr.WarpWords
+import AMDGPU.Lowering.Instr.WideAtom
+import AMDGPU.Lowering.Instr.WideReduce
 import AMDGPU.Lowering.Launch
 import AMDGPU.Lowering.Lower
 import AMDGPU.Lowering.LoweredSimp

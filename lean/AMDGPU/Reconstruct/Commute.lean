@@ -373,14 +373,14 @@ theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
     simp only [vreads, List.mem_append] at vw
     have located := Regs.locate_congr (fun i hi => vw i (.inl hi)) so (exec sm)
     cases op with
-    | add =>
-      simp only [Instr.effect, located, exec sm, vw data (.inr (by simp [wideAtomicRegs])),
-        vw (data + 1) (.inr (by simp [wideAtomicRegs]))]
     | cmpswap =>
       simp only [Instr.effect, located, exec sm, vw data (.inr (by simp [wideAtomicRegs])),
         vw (data + 1) (.inr (by simp [wideAtomicRegs])),
         vw compare (.inr (by simp [wideAtomicRegs])),
         vw (compare + 1) (.inr (by simp [wideAtomicRegs]))]
+    | _ =>
+      simp only [Instr.effect, located, exec sm, vw data (.inr (by simp [wideAtomicRegs])),
+        vw (data + 1) (.inr (by simp [wideAtomicRegs]))]
   -- `smasks` lists `EXEC` alone, or after another mask.
   all_goals
     first

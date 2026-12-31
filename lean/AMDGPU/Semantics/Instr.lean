@@ -218,8 +218,10 @@ inductive AtomicOp
   | pkAddBf16 (target : Target)
   deriving DecidableEq, Repr
 
-/-- Atomic operations on 64-bit words, `ADD_X2` and `CMPSWAP_X2`. -/
-inductive WideAtomicOp | add | cmpswap
+/-- Atomic operations on 64-bit words, the `_X2` ones and `ADD_F64`. -/
+inductive WideAtomicOp
+  | add | cmpswap | swap | sub | smin | umin | smax | umax | and | or | xor | inc | dec
+  | addF64 (target : Target)
   deriving DecidableEq, Repr
 
 /-- An operand of a binary16 operation: one half of a register or constant. -/
@@ -433,11 +435,11 @@ def keptRegs (form : NarrowLoad) (dst : VReg) : List VReg :=
 def atomicRegs (op : AtomicOp) (data compare : VReg) : List VReg :=
   if op = .cmpswap then [data, compare] else [data]
 
-/-- The registers an `ADD_X2` or `CMPSWAP_X2` takes data from. -/
+/-- The registers a 64-bit atomic operation takes data from. -/
 def wideAtomicRegs (op : WideAtomicOp) (data compare : VReg) : List VReg :=
   match op with
-  | .add => [data, data + 1]
   | .cmpswap => [data, data + 1, compare, compare + 1]
+  | _ => [data, data + 1]
 
 def optionalRegs (source : Option VSrc) : List VReg := source.elim [] srcRegs
 def optionalScalarRegs (source : Option VSrc) : List SReg := source.elim [] scalarRegs

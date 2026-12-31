@@ -548,6 +548,18 @@ def WideAtomicOp.eval (op : WideAtomicOp) (old data compare : BitVec 64) : BitVe
   match op with
   | .add => old + data
   | .cmpswap => if old = compare then data else old
+  | .swap => data
+  | .sub => old - data
+  | .smin => if old.sle data then old else data
+  | .umin => if old.ule data then old else data
+  | .smax => if data.sle old then old else data
+  | .umax => if data.ule old then old else data
+  | .and => old &&& data
+  | .or => old ||| data
+  | .xor => old ^^^ data
+  | .inc => if data.ule old then 0 else old + 1
+  | .dec => if old = 0 ∨ data.ult old then data else old - 1
+  | .addF64 target => F64.withNaN target .add [old, data] (F64.addValue (F64.decode old) (F64.decode data))
 
 namespace Atomic
 
@@ -1253,7 +1265,7 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
         { space := location.space, addresses := location.address 0, mask := r.exec, result
           action := .wide op (pair data)
             (match op with
-              | .add => Vector.replicate 64 0
-              | .cmpswap => pair compare) }
+              | .cmpswap => pair compare
+              | _ => Vector.replicate 64 0) }
 
 end AMDGPU
