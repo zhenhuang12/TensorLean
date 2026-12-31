@@ -216,6 +216,22 @@ def SiteReduceExpected : Prop :=
           op.result signed ((together r members lane).map fun other => (value other).toNat) =
             some ((r'.vgpr dst)[lane]).toNat
 
+/-- `redux.sync.min|max{.abs}.f32` at several sites. -/
+def SiteReduceFloatExpected : Prop :=
+  ∀ (target : Target) (least abs : Bool) (t : Scratch) (regs : MeetingRegs) (sites : List SyncSite),
+    LoopApart regs.s regs.c t → t.Avoids (.vgpr (regs.c + 4)) → t.Avoids (.vgpr (regs.c + 1)) →
+    t.Avoids (.vgpr (regs.c + 2)) → (∀ site ∈ sites, site.words.length = 1 ∧ site.dst.isSome) →
+    Meets regs (reduceFloat target least abs t (regs.c + 4) (regs.c + 2) (.vgpr (regs.c + 1)))
+      ((regs.c + 4) :: (regs.c + 2) :: t.vregs) t.sregs sites fun r r' =>
+      ∀ (members value : Fin 64 → Word) (values : Fin 64 → WithBot (WithTop ℚ)),
+        (∀ lane site, WaitsAt sites r lane site → members lane = r.vsrc lane site.members ∧
+          ∀ a, site.words = [a] → value lane = r.vsrc lane a) →
+        (∀ lane : Fin 64, r.exec[lane] = true → F32.order (F32.decode
+          (if abs then 0x7fffffff &&& value lane else value lane)) = some (values lane)) →
+        ∀ lane site, WaitsAt sites r lane site → ∀ dst, site.dst = some dst →
+          F32.order (F32.decode (r'.vgpr dst)[lane]) =
+            if least then ((together r members lane).map values).min? else ((together r members lane).map values).max?
+
 /-- `elect.sync` at several sites. The group has one leader, wherever it waits. -/
 def SiteElectExpected : Prop :=
   ∀ (t : Scratch) (regs : MeetingRegs) (sites : List SyncSite), LoopApart regs.s regs.c t →

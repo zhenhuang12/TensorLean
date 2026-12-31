@@ -109,6 +109,26 @@ theorem site_reduce_expected : SiteReduceExpected := by
   rw [← ready other, (given other site' waits').2 a found]
   exact congrArg _ ((facts other site' waits').2.1.1 (regs.c + 1, a) (by simp [SyncSite.site, found])).symm
 
+theorem site_reduce_float_expected : SiteReduceFloatExpected := by
+  intro target least abs t regs sites apart avoids avoidsSource avoidsTemp shape
+  refine meets_of (Value := Fin 64 → Word) ⟨fun value => reduce_float_groups_expected target least abs t regs.s regs.c
+    (regs.c + 4) (regs.c + 2) (.vgpr (regs.c + 1)) value apart avoids avoidsTemp (by omega) (by omega) (by omega)
+    avoidsSource (by simp) (by simp) (fun _ same => by cases same),
+    fun r => ⟨fun lane => r.vsrc lane (.vgpr (regs.c + 1)), fun _ => rfl⟩⟩ ?_
+  intro r gathered done final value place facts ready holds members operand values given numbers lane site waits dst same
+  obtain ⟨on, -, delivered⟩ := facts lane site waits
+  rw [delivered.1 (dst, .vgpr (regs.c + 4)) (by simp [SyncSite.site, same])]
+  refine holds members (fun lane site waits => (given lane site waits).1) lane on lane (by simp [on]) values
+    fun other inside => ?_
+  have live := (together_active inside).1
+  obtain ⟨site', waits'⟩ := place other live
+  obtain ⟨a, found⟩ := List.length_eq_one_iff.mp (shape site' waits'.1).1
+  have moved : value other = operand other := by
+    rw [← ready other, (given other site' waits').2 a found]
+    exact (facts other site' waits').2.1.1 (regs.c + 1, a) (by simp [SyncSite.site, found])
+  rw [moved]
+  exact numbers other live
+
 set_option maxHeartbeats 1600000 in
 theorem site_elect_expected : SiteElectExpected := by
   intro t regs sites apart avoids apartFlag low loopFlag shape
