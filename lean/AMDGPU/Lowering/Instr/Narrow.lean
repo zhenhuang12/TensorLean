@@ -90,7 +90,7 @@ theorem extend_all (bits : Nat) (small : bits = 8 ∨ bits = 16) (operands : Lis
       omega
 
 theorem regCount_words (count : Nat) : regCount (List.replicate count .w32) = count := by
-  simp [regCount, Width.regs]
+  simp [regCount, RegWidth.regs]
 
 theorem values_words (words : List Word) : values (List.replicate words.length .w32) words = words.map BitVec.toNat := by
   induction words with
@@ -135,7 +135,7 @@ theorem read_extended (signed : Bool) (bits : Nat) (small : bits = 8 ∨ bits = 
   simp only [Extend.value]
   generalize readBits signed bits word = z at range ⊢
   obtain ⟨least, most, high, positive⟩ := range
-  simp only [IntType.read, Width.toSigned, Width.bits]
+  simp only [IntType.read, RegWidth.toSigned, RegWidth.bits]
   cases signed
   · have := positive rfl
     simp only [Bool.false_eq_true, ite_false]
@@ -158,8 +158,8 @@ theorem wide_low (signed : Bool) (bits : Nat) (small : bits = 8 ∨ bits = 16) (
 
 /-- Reducing to a word first does not change the low bits. -/
 theorem low_wrap (bits : Nat) (small : bits = 8 ∨ bits = 16) (z : Int) :
-    (Width.wrap .w32 z : Int) % 2 ^ bits = z % 2 ^ bits := by
-  simp only [Width.wrap, Width.bits]
+    (RegWidth.wrap .w32 z : Int) % 2 ^ bits = z % 2 ^ bits := by
+  simp only [RegWidth.wrap, RegWidth.bits]
   rcases small with rfl | rfl <;> omega
 
 /-- A bit of the extended word is a bit of the operand or a copy of its sign. -/
@@ -188,18 +188,18 @@ theorem narrow_product_expected : NarrowProductExpected := by
   intro bits a b c signed small read
   simp only [read, read_extended signed bits small]
   generalize readBits signed bits a * readBits signed bits b + c = z
-  simp only [Width.wrap, Width.bits]
+  simp only [RegWidth.wrap, RegWidth.bits]
   rcases small with rfl | rfl <;> omega
 
 /-- A bitwise operation on extended words. -/
 theorem low_bitwise (natOp : Nat → Nat → Nat) (bitOp : Bool → Bool → Bool) (idle : bitOp false false = false)
     (spec : ∀ x y i, (natOp x y).testBit i = bitOp (x.testBit i) (y.testBit i)) (bits : Nat)
     (small : bits = 8 ∨ bits = 16) (x y : Int) :
-    (Width.wrap .w32 (natOp (Width.wrap .w32 x) (Width.wrap .w32 y) : Nat) : Int) % 2 ^ bits =
+    (RegWidth.wrap .w32 (natOp (RegWidth.wrap .w32 x) (RegWidth.wrap .w32 y) : Nat) : Int) % 2 ^ bits =
       ((natOp (x % 2 ^ bits).toNat (y % 2 ^ bits).toNat : Nat) : Int) % 2 ^ bits := by
   have cast : ((2 ^ bits : Nat) : Int) = 2 ^ bits := by push_cast; rfl
-  have part : ∀ z : Int, (z % 2 ^ bits).toNat = Width.wrap .w32 z % 2 ^ bits := fun z => by
-    simp only [Width.wrap, Width.bits]
+  have part : ∀ z : Int, (z % 2 ^ bits).toNat = RegWidth.wrap .w32 z % 2 ^ bits := fun z => by
+    simp only [RegWidth.wrap, RegWidth.bits]
     rcases small with rfl | rfl <;> omega
   rw [low_wrap bits small, part, part, ← cast, ← Int.natCast_mod, ← Int.natCast_mod]
   congr 1
@@ -278,7 +278,7 @@ theorem narrow_value_expected : NarrowValueExpected := by
     | _ => exact lowEq _
   · rw [readEq, readEq, Binary.at]
     generalize readBits signed bits a * readBits signed bits b = z
-    simp only [Width.wrap, Width.bits]
+    simp only [RegWidth.wrap, RegWidth.bits]
     rcases small with rfl | rfl <;> omega
   · rw [lowEq]
     have := congruent signed

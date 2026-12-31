@@ -9,6 +9,7 @@ import AMDGPU.Semantics.FloatArith
 import AMDGPU.Semantics.FloatCode
 import AMDGPU.Semantics.FloatCodeIdioms
 import AMDGPU.Semantics.FloatConvert
+import AMDGPU.Semantics.FloatFormat
 import AMDGPU.Semantics.FloatOps
 import AMDGPU.Semantics.FloatRound
 import AMDGPU.Semantics.Instr

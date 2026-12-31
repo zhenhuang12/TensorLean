@@ -39,7 +39,7 @@ LLVM 的结论是编译器采用的规则。编译器对两个目标生成相同
 | 全局原子操作绕过 L1，`sc0` 表示返回旧值，`sc1` 为 0 时作用域为设备 | 原子操作读写当前内存，完成时不清除旧值 | [AMDGPUUsage.md:10755](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10755-L10758)，CDNA3 9.1.10.2 | CDNA4 9.1.10.2，[SIMemoryLegalizer.cpp:1079](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIMemoryLegalizer.cpp#L1079-L1093) | 9.1.10 一致 |
 | `s_barrier` 不等待计数器，只等尚未结束的 wave | `Issue.barrier`、`Step.release` | CDNA3 4.3、`S_BARRIER` | CDNA4 4.3、`S_BARRIER` | 4.3 一致 |
 | `s_endpgm` 先等待所有计数器 | `Issue.exit` 要求没有未完成操作 | CDNA3 `S_ENDPGM` | CDNA4 `S_ENDPGM` | 无 |
-| `flat` 操作同时计入两个计数器，只能等待到零 | `Effect.flat`，`Wave.Faulty` 拒绝 | CDNA3 10.2 | CDNA4 10.2，[SIInsertWaitcnts.cpp:2863](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIInsertWaitcnts.cpp#L2863-L2876) | 10.2 一致 |
+| `flat` 操作同时计入两个计数器，只能等待到零 | `Queue.flat`、`Step.completeFlat`、`Wave.waited`，命题见 [MachineFlatSpec.lean](../../../lean/AMDGPU/Semantics/MachineFlatSpec.lean) | CDNA3 10.2 | CDNA4 10.2，[SIInsertWaitcnts.cpp:2863](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIInsertWaitcnts.cpp#L2863-L2876) | 10.2 一致 |
 
 普通读写的 `SC0`、`SC1`、`NT` 只选择所经的缓存。模型对所有读取都允许陈旧值和未完成写入的值，覆盖每种取值，因此解码器接受这些位但不记录。原子操作的 `sc0` 表示返回旧值，`sc1` 和 `nt` 必须为零。`buffer_inv`、`buffer_wbl2` 解码为只占一个等待状态的指令，证明不能依靠它们排除陈旧值。
 

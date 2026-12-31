@@ -44,23 +44,41 @@ theorem work_item_expected : WorkItemExpected := by
     have := lane.isLt
     refine Prod.ext (Fin.ext ?_) (Fin.ext ?_) <;> simp only <;> omega
 
+theorem two_le_start (d : Dispatch) : 2 ≤ d.preloadStart := by
+  unfold preloadStart; split <;> omega
+
+theorem start_le_count (d : Dispatch) : d.preloadStart ≤ d.userCount := Nat.le_add_right _ _
+
+theorem halves_append (value : BitVec 64) :
+    value.extractLsb' 32 32 ++ value.extractLsb' 0 32 = value := by
+  apply BitVec.eq_of_getElem_eq
+  intro bit bound
+  simp only [BitVec.getElem_append, BitVec.getElem_extractLsb']
+  split
+  · rw [BitVec.getLsbD_eq_getElem (by omega)]; congr 1; omega
+  · rw [BitVec.getLsbD_eq_getElem (by omega)]; congr 1; omega
+
 theorem kernarg_expected : KernargExpected := by
   intro d supported rest g i
-  constructor
+  refine ⟨?_, fun id enabled => ?_, fun on k small => ?_⟩
   · simp only [Regs.pair, regs, Nat.zero_add, ite_true, one_ne_zero, ite_false]
-    apply BitVec.eq_of_getElem_eq
-    intro bit bound
-    simp only [BitVec.getElem_append, BitVec.getElem_extractLsb']
-    split
-    · rw [BitVec.getLsbD_eq_getElem (by omega)]; congr 1; omega
-    · rw [BitVec.getLsbD_eq_getElem (by omega)]; congr 1; omega
-  · intro on k small
+    exact halves_append _
+  · have start : d.preloadStart = 4 := by simp [preloadStart, enabled]
+    have low : (d.regs rest g i).sgpr 2 = id.extractLsb' 0 32 := by
+      simp only [regs, start, enabled, Option.getD_some]; rfl
+    have high : (d.regs rest g i).sgpr (2 + 1) = id.extractLsb' 32 32 := by
+      simp only [regs, start, enabled, Option.getD_some]; rfl
+    rw [Regs.pair, low, high]
+    exact halves_append _
+  · have := d.two_le_start
+    have : d.preloadStart + k < d.userCount := Nat.add_lt_add_left small _
     simp only [regs, on, ite_true, SReg]
     split_ifs <;> first | omega | contradiction | rw [Nat.add_sub_cancel_left]
 
 theorem exec_expected : ExecExpected := by
   intro d supported rest g i lane
   have user := supported.user
+  have := d.start_le_count
   have pair : (d.regs rest g i).pair execReg = d.execMask i := by
     have low : (d.regs rest g i).sgpr execReg = (d.execMask i).extractLsb' 0 32 := by
       simp only [regs, execReg, SReg]
@@ -69,18 +87,15 @@ theorem exec_expected : ExecExpected := by
       simp only [regs, execReg, SReg]
       split_ifs <;> first | omega | contradiction | rfl
     rw [Regs.pair, low, high]
-    apply BitVec.eq_of_getElem_eq
-    intro bit bound
-    simp only [BitVec.getElem_append, BitVec.getElem_extractLsb']
-    split
-    · rw [BitVec.getLsbD_eq_getElem (by omega)]; congr 1; omega
-    · rw [BitVec.getLsbD_eq_getElem (by omega)]; congr 1; omega
+    exact halves_append _
   simp only [Regs.exec, pair, execMask, Fin.getElem_fin, Vector.getElem_ofFn]
   simp
 
 theorem identifier_expected : IdentifierExpected := by
   intro d supported rest g i
   obtain ⟨user, -, ⟨gx, gy, gz⟩, wx, wy, wz⟩ := supported
+  have := d.two_le_start
+  have := d.start_le_count
   obtain ⟨insideX, insideY, insideZ⟩ := ((position_expected d.grid).1 g g.isLt).1
   refine ⟨?_, ?_, ?_, ?_⟩
   iterate 3

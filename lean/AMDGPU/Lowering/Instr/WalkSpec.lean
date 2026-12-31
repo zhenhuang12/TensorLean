@@ -24,7 +24,7 @@ def WalkReachableExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Pro
 
 /-- A loop that is entered at the top and closed by `s_cbranch_scc1`. -/
 structure LoopAt (program : Program) (top : Nat) (body : List Instr) (stop : Nat) : Prop where
-  body : ∃ branch offset size, Placed program top body branch ∧
+  body : ∃ branch offset size, PlacedAt program top body branch ∧
     program branch = some (.cbranch .scc1 offset, size) ∧
     ((branch + size : Nat) + offset).toNat = top ∧ branch + size = stop
 

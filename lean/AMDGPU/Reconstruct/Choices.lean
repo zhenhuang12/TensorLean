@@ -115,7 +115,7 @@ theorem completes_unique {agent : Machine.Agent Group waves} {m : Machine Group 
     (second : agent.Completes m h j (· = op')) : h = g ∧ j = i ∧ op' = op := by
   cases agent with
   | issue | barrier => exact first.elim
-  | vm | lgkm =>
+  | vm | lgkm | flat =>
     obtain ⟨same, a, found, rfl⟩ := first
     obtain ⟨same', b, found', rfl⟩ := second
     cases same
@@ -150,7 +150,7 @@ theorem Choices.step [Fintype Group] (family : Choices plan cells paths program 
     simp at member
   have holds := w.holds V member
   have valid := V.pointValid g i _ w.bound
-  have recent := valid.recent op ((subset_outstanding w.vm w.lgkm.sublist).subset member)
+  have recent := valid.recent op ((subset_outstanding w.vm w.lgkm.sub).subset member)
     stores.space
   obtain ⟨k, small, issued, same⟩ := V.recent_issued g i _ w.bound op recent
   have at_interval : ((paths c).point g i k).interval = interval g := same.trans here
@@ -205,7 +205,7 @@ theorem Choices.step [Fintype Group] (family : Choices plan cells paths program 
       have own : (plan c).Owned h i (interval h) .lds other := by
         obtain ⟨entry, inside', low, high⟩ := covers
         rcases V.stored w.bound (V.outstanding_issued h i _ w.bound op
-          ((subset_outstanding w.vm w.lgkm.sublist).subset member)) holds inside' low high with
+          ((subset_outstanding w.vm w.lgkm.sub).subset member)) holds inside' low high with
           ⟨-, own⟩ | ⟨global, -⟩
         · exact own
         · cases global

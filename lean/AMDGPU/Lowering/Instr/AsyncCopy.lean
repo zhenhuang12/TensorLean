@@ -63,15 +63,17 @@ theorem AsyncCopy.Kept.srcSize {c : AsyncCopy} {r q : Regs} (kept : c.Kept r q) 
 
 theorem AsyncCopy.Kept.located {c : AsyncCopy} {r q : Regs} (kept : c.Kept r q) (apart : c.Apart) {address : Address}
     {location : Location} {queue : Queue} (found : r.locate address = some location)
-    (queued : location.queue = some queue) (vector : c.temp ∉ Instr.addressRegs address)
+    (queued : location.queue = some queue) (inOrder : queue ≠ .flat) (vector : c.temp ∉ Instr.addressRegs address)
     (scalar : ∀ index ∈ Instr.addressScalars address, index < c.entry) : q.locate address = some location :=
   locate_congr found queued
     (fun index member => kept.keeps.1 index fun here => vector (List.mem_singleton.mp here ▸ member))
-    fun index member => kept.keeps.2 index (sregs_low apart (scalar index member))
+    (fun index member => kept.keeps.2 index (sregs_low apart (scalar index member))) fun flat => absurd flat inOrder
 
 /-- What the row needs to know of the addresses. -/
 structure AsyncCopy.Places (c : AsyncCopy) (r : Regs) (from' to' : Nat → Location) (loadQueue storeQueue : Queue)
     (fromSpace toSpace : Space) (source target : Fin 64 → Nat) : Prop where
+  srcOrder : loadQueue ≠ .flat
+  dstOrder : storeQueue ≠ .flat
   src : ∀ k < c.size, r.locate (c.src k) = some (from' k) ∧ (from' k).queue = some loadQueue ∧
     (from' k).space = fromSpace ∧ ∀ lane : Fin 64, r.exec[lane] = true → k < (r.vsrc lane c.srcSize).toNat →
       ((from' k).address 0)[lane] = some (source lane + k)
@@ -104,7 +106,7 @@ theorem AsyncCopy.byte_step {c : AsyncCopy} {r : Regs} {from' to' : Nat → Loca
       have := apart.entry
       omega)
   have kept₁ := kept.step apart keeps₁ (by simp) (by simp)
-  have located₁ := kept₁.located apart foundSrc queuedSrc vector.1 fun index member =>
+  have located₁ := kept₁.located apart foundSrc queuedSrc places.srcOrder vector.1 fun index member =>
     scalar index (List.mem_append_left _ member)
   refine (Performs.run run₁).append fun m₁ _ after₁ => ?_
   obtain ⟨loads, effect, lands⟩ := load_byte (Group := Group) (waves := waves) r₁ (c.src k) (from' k) loadQueue c.temp 0
@@ -121,7 +123,7 @@ theorem AsyncCopy.byte_step {c : AsyncCopy} {r : Regs} {from' to' : Nat → Loca
   have exec₃ : ∀ lane : Fin 64, r₃.exec[lane] = turn lane := fun lane => by
     rw [exec_mask, restored, keeps₂.sameMask c.saved (by simp) (by simp), saved, exec]
   refine (Performs.run run₃).append fun m₃ reach₃ after₃ => ?_
-  have located₃ := kept₃.located apart foundDst queuedDst vector.2 fun index member =>
+  have located₃ := kept₃.located apart foundDst queuedDst places.dstOrder vector.2 fun index member =>
     scalar index (List.mem_append_right _ member)
   have reached₂ : m.Reachable program m₂ := after₁.reached.trans reach₂
   obtain ⟨stores, effect', lands'⟩ := store_byte (Group := Group) (waves := waves) r₃ (c.dst k) (to' k) storeQueue c.temp 0
@@ -266,8 +268,8 @@ theorem Copied.earlier {start start' m : Machine Group waves} {space : Space} {s
 
 theorem async_copy_expected : AsyncCopyExpected Group waves := by
   intro program g i own start c turns from' to' loadQueue storeQueue fromSpace toSpace source target r active count apart
-    small src dst aligned owned covered differ
-  have places : c.Places r from' to' loadQueue storeQueue fromSpace toSpace source target := ⟨src, dst⟩
+    small srcOrder dstOrder src dst aligned owned covered differ
+  have places : c.Places r from' to' loadQueue storeQueue fromSpace toSpace source target := ⟨srcOrder, dstOrder, src, dst⟩
   have e := apart.entry
   have s := apart.saved
   have b := apart.below

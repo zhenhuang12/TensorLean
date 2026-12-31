@@ -79,7 +79,8 @@ def AsyncCopyExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
     let r := (start.wave g i).regs
     let active (lane : Fin 64) := r.exec[lane] = true
     let count (lane : Fin 64) := (r.vsrc lane c.srcSize).toNat
-    c.Apart → c.size ≤ 2 ^ 32 →
+    -- The code has the lanes of one turn only, which could change the window of a flat address.
+    c.Apart → c.size ≤ 2 ^ 32 → loadQueue ≠ .flat → storeQueue ≠ .flat →
     (∀ k < c.size, r.locate (c.src k) = some (from' k) ∧ (from' k).queue = some loadQueue ∧
       (from' k).space = fromSpace ∧
       ∀ lane, active lane → k < count lane → ((from' k).address 0)[lane] = some (source lane + k)) →

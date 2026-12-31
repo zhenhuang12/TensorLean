@@ -20,7 +20,11 @@ def Machine.Agent.Sequential {Group : Type} [DecidableEq Group] {waves : Nat} (p
       (m.wave g i).lgkm = before ++ op :: after ∧
       (op.cache = .scalar ∨ ∀ old ∈ before, old.cache = .scalar) ∧
       m' = m.complete g i op { m.wave g i with lgkm := before ++ after } (m.coherent g op)
-  | agent => agent.Acts program m m'
+  | .flat g i position => ∃ before op after, before.length = position ∧
+      (m.wave g i).flat = before ++ op :: after ∧
+      m' = m.complete g i op { m.wave g i with flat := before ++ after } (m.coherent g op)
+  | .issue g i => Agent.Acts program m m' (.issue g i)
+  | .barrier g => Agent.Acts program m m' (.barrier g)
 
 namespace Plan
 

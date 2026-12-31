@@ -85,6 +85,10 @@ theorem end_expected : EndExpected := by
       refine complete_other _ _ _ _ fun same => ?_
       cases same
       simp [Wave.outstanding, split] at none_left
+    | completeFlat g i split =>
+      refine complete_other _ _ _ _ fun same => ?_
+      cases same
+      simp [Wave.outstanding, split] at none_left
     | release g =>
       by_cases same : h = g
       · subst same; rw [openBarrier_self, ended]; rfl
@@ -103,7 +107,7 @@ theorem end_expected : EndExpected := by
             rw [setWave_self] at ended ⊢
             exact issue.ended_idle ended
           · rw [setWave_other _ _ same] at ended; exact absurd ended before
-        | completeVm g i | completeLgkm g i =>
+        | completeVm g i | completeLgkm g i | completeFlat g i =>
           by_cases same : (h, j) = (g, i)
           · cases same
             rw [complete_self] at ended; exact absurd ended before
@@ -130,6 +134,7 @@ theorem vector_order_expected : VectorOrderExpected := by
         cases queue
         · exact .inr (.inr ⟨op, rfl⟩)
         · exact .inl rfl
+        · exact .inl rfl
       | _ => exact .inl rfl
     · rw [setWave_other _ _ same]; exact .inl rfl
   | completeVm g i head =>
@@ -138,7 +143,7 @@ theorem vector_order_expected : VectorOrderExpected := by
       rw [complete_self]
       exact .inr (.inl ⟨_, head⟩)
     · rw [complete_other _ _ _ _ same]; exact .inl rfl
-  | completeLgkm g i =>
+  | completeLgkm g i | completeFlat g i =>
     by_cases same : (h, j) = (g, i)
     · cases same
       rw [complete_self]
@@ -165,6 +170,10 @@ theorem locality_expected : LocalityExpected := by
     obtain ⟨before, op, after, result, -, -, -, -, rfl⟩ := acts
     exact ⟨fun h other => Function.update_of_ne other .., fun h j other =>
       complete_other _ _ _ _ other⟩
+  | flat g i position =>
+    obtain ⟨before, op, after, result, -, -, -, rfl⟩ := acts
+    exact ⟨fun h other => Function.update_of_ne other .., fun h j other =>
+      complete_other _ _ _ _ other⟩
   | barrier g =>
     obtain ⟨-, -, rfl⟩ := acts
     exact ⟨rfl, rfl, fun h other => openBarrier_other _ other⟩
@@ -180,7 +189,7 @@ theorem stale_expected : StaleExpected := by
     | step _ step ih =>
       cases step with
       | issue | release => exact ih
-      | completeVm | completeLgkm => exact .inr ⟨ih.elim .inr .inl, by simp⟩
+      | completeVm | completeLgkm | completeFlat => exact .inr ⟨ih.elim .inr .inl, by simp⟩
   · intro agent acts value old
     cases agent with
     | issue => obtain ⟨_, -, rfl⟩ := acts; exact .inl old
@@ -193,6 +202,12 @@ theorem stale_expected : StaleExpected := by
       · exact .inl (.inr ⟨old.symm, fun h => own h.2⟩)
     | lgkm h i position =>
       obtain ⟨before, op, after, result, length, split, -, -, rfl⟩ := acts
+      by_cases own : g = h ∧ op.StoresAt .global byte
+      · obtain ⟨rfl, writes⟩ := own
+        exact .inr ⟨i, rfl, op, by rw [split]; simp [← length], writes⟩
+      · exact .inl (.inr ⟨old.symm, fun h => own h.2⟩)
+    | flat h i position =>
+      obtain ⟨before, op, after, result, length, split, -, rfl⟩ := acts
       by_cases own : g = h ∧ op.StoresAt .global byte
       · obtain ⟨rfl, writes⟩ := own
         exact .inr ⟨i, rfl, op, by rw [split]; simp [← length], writes⟩
@@ -254,6 +269,7 @@ theorem agent_expected : AgentExpected := by
     | completeVm g i head allowed => exact ⟨.vm g i, _, _, _, head, allowed, rfl⟩
     | completeLgkm g i split first allowed =>
       exact ⟨.lgkm g i _, _, _, _, _, rfl, split, first, allowed, rfl⟩
+    | completeFlat g i split allowed => exact ⟨.flat g i _, _, _, _, _, rfl, split, allowed, rfl⟩
     | release g waiting stopped => exact ⟨.barrier g, waiting, stopped, rfl⟩
   · rintro ⟨agent, acts⟩
     cases agent with
@@ -262,6 +278,9 @@ theorem agent_expected : AgentExpected := by
     | lgkm g i position =>
       obtain ⟨_, _, _, _, -, split, first, allowed, rfl⟩ := acts
       exact .completeLgkm g i split first allowed
+    | flat g i position =>
+      obtain ⟨_, _, _, _, -, split, allowed, rfl⟩ := acts
+      exact .completeFlat g i split allowed
     | barrier g => obtain ⟨waiting, stopped, rfl⟩ := acts; exact .release g waiting stopped
 
 theorem Reachable.cases_head {a b : Machine Group waves} (h : Reachable program a b) :
@@ -279,9 +298,10 @@ theorem deadlock_expected : DeadlockExpected := by
 
 theorem no_stuck_expected : NoStuckExpected := by
   rintro Group _ waves program access m ⟨unfinished, stopped, fine⟩
-  have idle : ∀ g i, (m.wave g i).vm = [] ∧ (m.wave g i).lgkm = [] := by
+  have idle : ∀ g i, (m.wave g i).vm = [] ∧ (m.wave g i).lgkm = [] ∧
+      (m.wave g i).flat = [] := by
     intro g i
-    constructor
+    refine ⟨?_, ?_, ?_⟩
     · cases queue : (m.wave g i).vm with
       | nil => rfl
       | cons op rest => exact absurd (.completeVm g i queue (m.allows_coherent g op)) (stopped _)
@@ -290,6 +310,10 @@ theorem no_stuck_expected : NoStuckExpected := by
       | cons op rest =>
         exact absurd (.completeLgkm g i (before := []) queue (.inr (by simp))
           (m.allows_coherent g op)) (stopped _)
+    · cases queue : (m.wave g i).flat with
+      | nil => rfl
+      | cons op rest =>
+        exact absurd (.completeFlat g i (before := []) queue (m.allows_coherent g op)) (stopped _)
   have halted : ∀ g i, (m.wave g i).status ≠ .running := by
     intro g i running
     cases fetch : program (m.wave g i).pc with
@@ -300,14 +324,15 @@ theorem no_stuck_expected : NoStuckExpected := by
       | regs => exact stopped _ (.issue g i (.regs running fetch effect))
       | memory => exact stopped _ (.issue g i (.memory running fetch effect))
       | wait =>
-        refine stopped _ (.issue g i (.wait running fetch effect ⟨?_, ?_⟩))
+        refine stopped _ (.issue g i (.wait running fetch effect ⟨?_, ?_,
+            fun _ _ => (idle g i).2.2⟩))
         · simp [(idle g i).1]
-        · simp [(idle g i).2]
+        · simp [(idle g i).2.1]
       | barrier => exact stopped _ (.issue g i (.barrier running fetch effect))
       | exit =>
         exact stopped _ (.issue g i (.exit running fetch effect (by
           simp [Wave.outstanding, idle g i])))
-      | fault | flat => exact fine ⟨g, i, running, by simp [fetch, effect]⟩
+      | fault => exact fine ⟨g, i, running, by simp [fetch, effect]⟩
   simp only [Finished, not_forall] at unfinished
   obtain ⟨g, i, unfinished⟩ := unfinished
   refine stopped _ (.release g ⟨i, ?_⟩ (halted g))

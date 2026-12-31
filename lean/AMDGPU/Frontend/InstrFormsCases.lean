@@ -14,6 +14,9 @@ set_option maxHeartbeats 4000000 in
 theorem changed_bit_expected : ChangedBitExpected := by
   unfold ChangedBitExpected; decide +kernel
 
+theorem export_count_expected : ExportCountExpected := by
+  unfold ExportCountExpected; decide +kernel
+
 theorem only_gfx950_expected : OnlyGfx950Expected := by
   unfold OnlyGfx950Expected Rejected; decide +kernel
 

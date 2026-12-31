@@ -117,11 +117,15 @@ def advance (x : Point) (step : Step) : Point :=
   | .memory .lgkm op => { x with
       regs := x.regs.setAll (op.regWrites (P.view g x.interval)), pc := next
       lgkm := x.lgkm ++ [op], issued := op :: x.issued, recent := op :: x.recent }
+  | .memory .flat op => { x with
+      regs := x.regs.setAll (op.regWrites (P.view g x.interval)), pc := next
+      lgkm := x.lgkm ++ [op], flat := op :: x.flat, issued := op :: x.issued
+      recent := op :: x.recent }
   | .wait vm lgkm => { x with
       pc := next, vm := Plan.kept vm x.vm, lgkm := Plan.keptLgkm lgkm x.lgkm }
   | .barrier => { x with pc := next, interval := x.interval + 1, recent := [] }
   | .exit => { x with vm := [], lgkm := [], finished := true }
-  | .flat _ | .fault => x
+  | .fault => x
 
 /-- The point after the first `n` steps. -/
 def pointAt (steps : List Step) (x : Point) (n : Nat) : Point :=

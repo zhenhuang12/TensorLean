@@ -51,6 +51,11 @@ theorem Agent.keeps_pc {m m' : Machine Group waves} {agent : Agent Group waves}
     by_cases same : (g, i) = (h, j)
     · cases same; rw [complete_self]; exact ⟨rfl, .rfl⟩
     · rw [complete_other _ _ _ _ same]; exact ⟨rfl, .rfl⟩
+  | flat h j position =>
+    obtain ⟨before, op, after, result, -, -, -, rfl⟩ := acts
+    by_cases same : (g, i) = (h, j)
+    · cases same; rw [complete_self]; exact ⟨rfl, .rfl⟩
+    · rw [complete_other _ _ _ _ same]; exact ⟨rfl, .rfl⟩
   | barrier h =>
     obtain ⟨-, -, rfl⟩ := acts
     by_cases same : g = h

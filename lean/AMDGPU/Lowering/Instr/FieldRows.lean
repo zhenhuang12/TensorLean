@@ -230,13 +230,13 @@ theorem join_select (a : BitVec 64) (inside : Bool) :
 theorem same_select {α : Type} (choice : Bool) (a : α) : (if choice then a else a) = a := by
   cases choice <;> rfl
 
-theorem fieldValue_eq (signed : Bool) (width : Width) (a : BitVec width.bits) (p l : Nat) (positive : 0 < l) :
+theorem fieldValue_eq (signed : Bool) (width : RegWidth) (a : BitVec width.bits) (p l : Nat) (positive : 0 < l) :
     width.wrap (fieldValue ⟨signed, width⟩ a.toNat p l) =
       (if signed then ((a.sshiftRight p) <<< (width.bits - min l width.bits)).sshiftRight
           (width.bits - min l width.bits)
         else ((a >>> p) <<< (width.bits - min l width.bits)) >>> (width.bits - min l width.bits)).toNat := by
   have value := trimmed signed a p l (by cases width <;> decide) positive
-  rw [Width.wrap, fieldValue]
+  rw [RegWidth.wrap, fieldValue]
   exact (congrArg Int.toNat value).symm.trans (Int.toNat_natCast _)
 
 theorem field_extract_expected : FieldExtractExpected := by
@@ -272,7 +272,7 @@ theorem field_extract_expected : FieldExtractExpected := by
           rfl
       rw [value]
       simp only [value_word, equal_limit, zero, decide_eq_true_eq]
-      change Width.wrap .w32 (fieldValue ⟨signed, .w32⟩ a.toNat (position.toNat % 256) (length.toNat % 256)) = _
+      change RegWidth.wrap .w32 (fieldValue ⟨signed, .w32⟩ a.toNat (position.toNat % 256) (length.toNat % 256)) = _
       rw [← pValue, ← lValue]
       by_cases none : l.toNat = 0
       · rw [ite_eq_left none, none, field_none]
@@ -281,9 +281,9 @@ theorem field_extract_expected : FieldExtractExpected := by
         refine (fieldValue_eq signed .w32 a p.toNat l.toNat (by omega)).trans ?_
         have small : k.toNat % 32 = 32 - min l.toNat 32 := by omega
         cases signed
-        · simp only [Bool.false_eq_true, ite_false, VOp2.eval, small, Width.bits]
+        · simp only [Bool.false_eq_true, ite_false, VOp2.eval, small, RegWidth.bits]
           rfl
-        · simp only [ite_true, VOp2.eval, Ops.ashrrevI32, small, Width.bits]
+        · simp only [ite_true, VOp2.eval, Ops.ashrrevI32, small, RegWidth.bits]
           rfl
   | w64 =>
     refine implements_word (by cases signed <;> decide) rfl (by cases signed <;> decide) rfl
@@ -317,7 +317,7 @@ theorem field_extract_expected : FieldExtractExpected := by
           rfl
       rw [value]
       simp only [equal_limit, zero, decide_eq_true_eq]
-      change Width.wrap .w64 (fieldValue ⟨signed, .w64⟩ (low.toNat + 2 ^ 32 * high.toNat)
+      change RegWidth.wrap .w64 (fieldValue ⟨signed, .w64⟩ (low.toNat + 2 ^ 32 * high.toNat)
         (position.toNat % 256) (length.toNat % 256)) = _
       rw [← pValue, ← lValue, ← wide_append]
       by_cases none : l.toNat = 0
@@ -330,9 +330,9 @@ theorem field_extract_expected : FieldExtractExpected := by
         simp only [result]
         cases signed
         · simp only [Bool.false_eq_true, ite_false, VShift64.eval, Ops.lshrrevB64, Ops.lshlrevB64, small,
-            Width.bits]
+            RegWidth.bits]
           rfl
-        · simp only [ite_true, VShift64.eval, Ops.ashrrevI64, Ops.lshlrevB64, small, Width.bits]
+        · simp only [ite_true, VShift64.eval, Ops.ashrrevI64, Ops.lshlrevB64, small, RegWidth.bits]
           rfl
 
 /-! ### `bfi` -/
@@ -429,11 +429,11 @@ theorem field_insert_expected : FieldInsertExpected := by
       change _ = BitVec.getLsbD _ i
       by_cases bound : i < 32
       · rw [insert_bit a b mask p.toNat l.toNat i bound maskValue, pValue, lValue,
-          show decide (i < Width.w32.bits) = true from decide_eq_true bound, Bool.true_and]
+          show decide (i < RegWidth.w32.bits) = true from decide_eq_true bound, Bool.true_and]
         change (if position.toNat % 256 ≤ i ∧ i < position.toNat % 256 + length.toNat % 256 then
           a.toNat.testBit (i - position.toNat % 256) else b.toNat.testBit i) = _
         rfl
-      · rw [show decide (i < Width.w32.bits) = false from decide_eq_false bound, Bool.false_and,
+      · rw [show decide (i < RegWidth.w32.bits) = false from decide_eq_false bound, Bool.false_and,
           BitVec.getLsbD_of_ge _ _ (by omega)]
   | w64 =>
     refine implements_word (by decide) rfl (by decide) rfl fun sources count => ?_
@@ -505,7 +505,7 @@ theorem field_insert_expected : FieldInsertExpected := by
         · simp [first, bound]
         · simp [first, bound, show i - 32 < 32 by omega, show 32 + (i - 32) = i by omega]
       rw [value]
-      have packed : Width.w64.value [Ops.bfiB32 (mask.extractLsb' 0 32) (moved.extractLsb' 0 32) bLow,
+      have packed : RegWidth.w64.value [Ops.bfiB32 (mask.extractLsb' 0 32) (moved.extractLsb' 0 32) bLow,
           Ops.bfiB32 (mask.extractLsb' 32 32) (moved.extractLsb' 32 32) bHigh] =
             ((mask &&& (a <<< p.toNat)) ||| (~~~mask &&& b)).toNat := by
         rw [← whole, wide_append]
@@ -517,10 +517,10 @@ theorem field_insert_expected : FieldInsertExpected := by
       change _ = BitVec.getLsbD _ i
       by_cases bound : i < 64
       · rw [insert_bit a b mask p.toNat l.toNat i bound maskValue, pValue, lValue,
-          show decide (i < Width.w64.bits) = true from decide_eq_true bound, Bool.true_and,
+          show decide (i < RegWidth.w64.bits) = true from decide_eq_true bound, Bool.true_and,
           show a.toNat = _ from wide_append aLow aHigh, show b.toNat = _ from wide_append bLow bHigh]
         rfl
-      · rw [show decide (i < Width.w64.bits) = false from decide_eq_false bound, Bool.false_and,
+      · rw [show decide (i < RegWidth.w64.bits) = false from decide_eq_false bound, Bool.false_and,
           BitVec.getLsbD_of_ge _ _ (by omega)]
 
 /-! ### `prmt` -/

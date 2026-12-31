@@ -16,11 +16,13 @@ def boxBefore (temp saved within : Nat) : List Instr :=
   [.vop1 .mov temp (.scalar (.lit 0)), .smov64 saved (.reg execReg), .sand64 execReg (.reg execReg) (.reg within)]
 
 /-- One word of a box in each active lane, as `cp.async.bulk.tensor` loads it: the element in global memory, or
-0 outside the tensor, where no memory is read. -/
+0 outside the tensor, where no memory is read.  The load
+runs under a smaller `EXEC`, which may change the window of a flat address, so its address is not flat. -/
 def BoxWordExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
   ∀ (r : Regs) (src dst : Address) (from' to' : Location) (loadQueue storeQueue : Queue)
     (temp saved within next next' : Nat),
     r.locate src = some from' → from'.queue = some loadQueue → r.locate dst = some to' → to'.queue = some storeQueue →
+    loadQueue ≠ .flat →
     (∀ index : Nat, index ∈ Instr.addressRegs src ++ Instr.addressRegs dst → index ≠ temp) →
     saved + 1 < within → within + 1 < execReg →
     (∀ index : Nat, index ∈ Instr.addressScalars src ++ Instr.addressScalars dst → index < saved) →

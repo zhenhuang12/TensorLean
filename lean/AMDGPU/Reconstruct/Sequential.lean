@@ -91,7 +91,7 @@ theorem Inv.sequential (valid : P.Valid program access start path) {interval n}
   have wave := inv.wave g i
   have holds := wave.holds valid.toWith member
   have issued := valid.toWith.outstanding_issued g i _ wave.bound op
-    ((subset_outstanding wave.vm wave.lgkm.sublist).subset member)
+    ((subset_outstanding wave.vm wave.lgkm.sub).subset member)
   have plain : ∀ byte, op.StoresAt .global byte → P.Plain .global byte :=
     fun byte stores => valid.sums_apart g i op
       ((valid.toWith.issued_suffix g i wave.bound (Nat.le_refl _)).subset issued) byte (.inr stores)
@@ -122,6 +122,13 @@ theorem sequential_expected : SequentialExpected := by
         inv.sequential valid (by simp [Wave.outstanding, split]) allowed _⟩
     · rintro ⟨before, op, after, place, split, first, rfl⟩
       exact ⟨before, op, after, _, place, split, first, m.allows_coherent g op, rfl⟩
+  | flat g i position =>
+    constructor
+    · rintro ⟨before, op, after, result, place, split, allowed, rfl⟩
+      exact ⟨before, op, after, place, split,
+        inv.sequential valid (by simp [Wave.outstanding, split]) allowed _⟩
+    · rintro ⟨before, op, after, place, split, rfl⟩
+      exact ⟨before, op, after, _, place, split, m.allows_coherent g op, rfl⟩
 
 end Plan
 

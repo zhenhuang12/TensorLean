@@ -533,6 +533,9 @@ theorem position_other {Group : Type} [DecidableEq Group] {waves : Nat} {program
   | lgkm h j k =>
     obtain ⟨before, op, after, result, _, _, _, _, rfl⟩ := acts
     exact completes _ _ _ _ _ rfl rfl
+  | flat h j k =>
+    obtain ⟨before, op, after, result, _, _, _, rfl⟩ := acts
+    exact completes _ _ _ _ _ rfl rfl
   | barrier h =>
     obtain ⟨_, _, rfl⟩ := acts
     simp only [Machine.openBarrier, Function.update_apply]
@@ -577,6 +580,7 @@ theorem visited_expected : VisitedExpected := by
       | completeVm h j head allowed => exact ⟨.vm h j, _, _, _, head, allowed, rfl⟩
       | completeLgkm h j member first allowed =>
         exact ⟨.lgkm h j _, _, _, _, _, rfl, member, first, allowed, rfl⟩
+      | completeFlat h j member allowed => exact ⟨.flat h j _, _, _, _, _, rfl, member, allowed, rfl⟩
       | release h waiting arrived => exact ⟨.barrier h, waiting, arrived, rfl⟩
     by_cases same : agent = .issue g i
     · subst same; exact ⟨_, .issue visited acts⟩

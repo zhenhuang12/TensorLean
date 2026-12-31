@@ -8,12 +8,12 @@ namespace AMDGPU.Lowering.Rows
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
-/-- An address that is not flat depends on its own registers only. -/
+/-- An address depends on its own registers, and a flat one also on `EXEC`. -/
 theorem locate_congr {r r' : Regs} {address : Address} {location : Location} {queue : Queue}
     (found : r.locate address = some location) (queued : location.queue = some queue)
     (vector : ∀ index ∈ Instr.addressRegs address, r'.vgpr index = r.vgpr index)
-    (scalar : ∀ index ∈ Instr.addressScalars address, r'.sgpr index = r.sgpr index) :
-    r'.locate address = some location := by
+    (scalar : ∀ index ∈ Instr.addressScalars address, r'.sgpr index = r.sgpr index)
+    (exec : queue = .flat → r'.exec = r.exec) : r'.locate address = some location := by
   cases address with
   | buffer addr resource offset =>
     have same : r'.buffer? resource = r.buffer? resource := by
@@ -44,8 +44,12 @@ theorem locate_congr {r r' : Regs} {address : Address} {location : Location} {qu
     simp only [Regs.locate, Regs.pair, vector addr (by simp [Instr.addressRegs]),
       scalar base (by simp [Instr.addressScalars]), scalar (base + 1) (by simp [Instr.addressScalars])]
   | flat target addr offset =>
-    simp only [Regs.locate] at found
-    split_ifs at found <;> cases found <;> cases queued
+    have isFlat : queue = .flat := by
+      simp only [Regs.locate] at found
+      split_ifs at found <;> cases found <;> cases queued <;> rfl
+    rw [← found]
+    simp only [Regs.locate, exec isFlat, vector addr (by simp [Instr.addressRegs]),
+      vector (addr + 1) (by simp [Instr.addressRegs])]
 
 theorem getD_of_isSome {value : Option Nat} (some_ : value.isSome) : value = some (value.getD 0) := by
   cases value with
@@ -111,7 +115,7 @@ theorem copy_words_expected : CopyWordsExpected Group waves := by
       have := apart index member
       have := List.mem_range.mp small
       have : temp + j = index := here
-      omega) fun index _ => keeps.2 index List.not_mem_nil
+      omega) (fun index _ => keeps.2 index List.not_mem_nil) fun _ => exec
   refine ⟨keeps, ?_⟩
   obtain ⟨stores, effect', lands'⟩ := store_seen (Group := Group) (waves := waves) _ dst to' storeQueue count temp next'
     located queuedDst (fun lane => r.exec[lane]) (fun lane => by rw [exec])
@@ -226,7 +230,7 @@ theorem fill_start (r : Regs) (temp saved below byte : Nat) (size : VSrc) (small
     rw [exec_mask, both, ← exec_mask, less, execC, execB, sizeKept]
     have eval : (VCmp.u32 .lt).eval (b.vsrc lane (.scalar (.lit (BitVec.ofNat 32 byte)))) (r.vsrc lane size) =
         decide (byte < (r.vsrc lane size).toNat) := by
-      change (compareOp false .lt).eval (BitVec.ofNat 32 byte) _ = _
+      change (compareFor false .lt).eval (BitVec.ofNat 32 byte) _ = _
       rw [compare_reading, compareValue]
       simp only [reading, Bool.false_eq_true, ite_false, BitVec.toNat_ofNat, Nat.mod_eq_of_lt small]
       exact decide_eq_decide.mpr Nat.cast_lt
@@ -242,7 +246,7 @@ theorem fill_start (r : Regs) (temp saved below byte : Nat) (size : VSrc) (small
 
 theorem fill_byte_expected : FillByteExpected Group waves := by
   intro r src dst from' to' loadQueue storeQueue size byte temp saved below next next' foundSrc queuedSrc foundDst queuedDst
-    small free sizeFree savedLow belowLow scalars sizeScalar loads' stores' target insideSrc insideDst separate
+    inOrder small free sizeFree savedLow belowLow scalars sizeScalar loads' stores' target insideSrc insideDst separate
   obtain ⟨r₁, runD, active, zero, kept, before⟩ := fill_start r temp saved below byte size small sizeFree savedLow
     belowLow sizeScalar
   obtain ⟨r₂, runE, restored, keepsE⟩ := copy_pair r₁ execReg saved
@@ -258,7 +262,8 @@ theorem fill_byte_expected : FillByteExpected Group waves := by
     (fun index member => before.1 index fun here => by
       simp only [List.mem_singleton] at here
       exact free (List.mem_append_left _ (here ▸ member)))
-    fun index member => before.2 index (by simpa using scalarFree index (List.mem_append_left _ member))
+    (fun index member => before.2 index (by simpa using scalarFree index (List.mem_append_left _ member)))
+    fun flat => absurd flat inOrder
   obtain ⟨loads, effect, lands⟩ := load_byte (Group := Group) (waves := waves) r₁ src from' loadQueue temp next located₁
     queuedSrc
   refine ⟨r₁, r₂, loads, runD, effect, runE, fun m g i rest result allowed same => ?_⟩
@@ -273,7 +278,8 @@ theorem fill_byte_expected : FillByteExpected Group waves := by
   have located₃ := locate_congr foundDst queuedDst
     (fun index member => all.1 index fun here =>
       free (List.mem_append_right _ (List.mem_singleton.mp here ▸ member)))
-    fun index member => all.2 index (scalarFree index (List.mem_append_right _ member))
+    (fun index member => all.2 index (scalarFree index (List.mem_append_right _ member)))
+    fun _ => Vector.ext fun lane bound => exec₃ ⟨lane, bound⟩
   refine ⟨Vector.ext fun lane bound => exec₃ ⟨lane, bound⟩, all, ?_⟩
   obtain ⟨stores, effect', lands'⟩ := store_byte (Group := Group) (waves := waves) _ dst to' storeQueue temp next'
     located₃ queuedDst (fun lane => r.exec[lane]) exec₃

@@ -718,6 +718,7 @@ def issued (view : Space → Memory) (x : Point) (queue : Queue) (op : Pending) 
   match queue with
   | .vm => { y with vm := x.vm ++ [op] }
   | .lgkm => { y with lgkm := x.lgkm ++ [op] }
+  | .flat => { y with lgkm := x.lgkm ++ [op], flat := op :: x.flat }
 
 /-- Why the plan has a rule for issuing an operation. -/
 inductive MayIssue (P : Plan Group waves) (access : Access) (g : Group) (i : Fin waves) (x : Point) :
@@ -729,6 +730,17 @@ inductive MayIssue (P : Plan Group waves) (access : Access) (g : Group) (i : Fin
   | update {readback kind writes} (allowed : (Pending.rmw .global kind writes).Allowed access)
       (sums : ∀ entry ∈ writes, P.globalSum entry.1 = some kind) :
       MayIssue P access g i x readback (.rmw .global kind writes)
+
+/-- The symbolic run rejects flat operations. -/
+theorem issue_counted {p p' : SymPoint} {track readback : Bool} {S : SymRegs} {queue : Queue}
+    {op : SymOp} {next : Nat} {event : Event}
+    (ok : p.issue track readback S queue op next = .ok (p', event)) : queue ≠ .flat := by
+  rintro rfl
+  unfold SymPoint.issue at ok
+  simp only [Bool.cond_eq_ite] at ok
+  split at ok
+  · cases ok
+  · split at ok <;> cases ok
 
 theorem issue_sound {env : Env} (memory : env.Matches P g) {p p' : SymPoint} {x : Point}
     (h : p.Describes env x) {track readback : Bool} {S : SymRegs} (describes : S.Describes env x.regs)
@@ -793,6 +805,7 @@ theorem issue_sound {env : Env} (memory : env.Matches P g) {p p' : SymPoint} {x 
     · cases ok
       exact ⟨{ h with
         regs := done.1, pc := rfl, lgkm := h.lgkm.push is.dest, stores := stores }, rfl, rfl⟩
+    · cases ok
   obtain ⟨described, regs, rfl⟩ := described
   refine ⟨regs ▸ done.2, ?_, ?_, described, ?_⟩
   · intro event member id used
@@ -904,6 +917,7 @@ theorem step_sound {env : Env} {code : Code} (of : code.Of program) (memory : en
     rename_i p'' event issue
     cases ok
     generalize readbacks.any (·.beq p.pc) = readback at issue
+    have counted := issue_counted issue
     have done := issue_sound (P := P) (access := access) (g := g) (i := i) memory h describes le isOp
       issue
     have bound : Bounded S.graph (openChecks S.graph checks ++ [event]) :=
@@ -922,11 +936,14 @@ theorem step_sound {env : Env} {code : Code} (of : code.Of program) (memory : en
         cases queue
         · exact .vm active fetch clear effect_eq valid
         · exact .lgkm active fetch clear effect_eq valid
+        · exact absurd rfl counted
       | readback allowed load reads plain =>
         have all := Plan.Next.readback (P := P) active fetch clear effect_eq allowed load reads plain
+          counted
         cases queue <;> exact all
       | update allowed sums =>
         have all := Plan.Next.update (P := P) (g := g) (i := i) active fetch clear effect_eq allowed sums
+          counted
         cases queue <;> exact all
     · rw [operations_congr done.1 bound, operations_append, openChecks_operations, done.2.2.1]
       cases queue <;> exact .one rfl rfl rfl

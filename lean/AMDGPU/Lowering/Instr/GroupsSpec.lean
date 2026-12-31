@@ -55,10 +55,10 @@ def GroupLoopExpected : Prop :=
   ∀ {Out : Type} (program : Program) (target : Target) (s key start top bottom stop : Nat)
     (body : List Instr) (vregs sregs : List Nat) (operands : Regs → Prop) (out : Regs → Fin 64 → Out)
     (result : RowResult Out), s + 8 ≤ execReg → RowBody s key body vregs sregs operands out result →
-    Placed program start (padded target (groupStart s) ++ idle Instr.maxStates) top →
+    PlacedAt program start (padded target (groupStart s) ++ idle Instr.maxStates) top →
     LoopAt program top (idle Instr.maxStates ++ padded target (groupTurn s key body) ++ idle Instr.maxStates)
       bottom →
-    Placed program bottom (idle Instr.maxStates ++ groupEnd s) stop →
+    PlacedAt program bottom (idle Instr.maxStates ++ groupEnd s) stop →
     ∀ w : Wave, w.status = .running → w.pc = start → operands w.regs →
       (∃ lane : Fin 64, w.regs.exec[lane] = true) →
       ∃ (list : List Instr) (r' : Regs), Walk program w list { w with regs := r', pc := stop } ∧
@@ -145,6 +145,20 @@ def ReduceGroupsExpected : Prop :=
       { holds := fun active out => ∀ lane, active lane = true →
           op.result signed ((membersOf active lane).map fun other => (value other).toNat) =
             some (out lane).toNat
+        only := fun _ _ _ same given lane on => (same lane on) ▸ given lane on }
+
+/-- `redux.sync.min|max{.abs}.f32` with several member masks. NaN is undefined in PTX. -/
+def ReduceFloatGroupsExpected : Prop :=
+  ∀ (target : Target) (least abs : Bool) (t : Scratch) (s key dst temp : Nat) (a : VSrc) (value : Fin 64 → Word),
+    LoopApart s key t → t.Avoids (.vgpr dst) → t.Avoids (.vgpr temp) → temp ≠ dst → key ≠ dst → key ≠ temp →
+    t.Avoids a → a ≠ .vgpr dst → a ≠ .vgpr temp → sourceApart s a →
+    RowBody s key (reduceFloat target least abs t dst temp a) (dst :: temp :: t.vregs) t.sregs
+      (fun r => ∀ lane, r.vsrc lane a = value lane) (fun r lane => (r.vgpr dst)[lane])
+      { holds := fun active out => ∀ lane, active lane = true → ∀ values : Fin 64 → WithBot (WithTop ℚ),
+          (∀ other ∈ membersOf active lane, F32.order (F32.decode
+            (if abs then 0x7fffffff &&& value other else value other)) = some (values other)) →
+          F32.order (F32.decode (out lane)) =
+            if least then ((membersOf active lane).map values).min? else ((membersOf active lane).map values).max?
         only := fun _ _ _ same given lane on => (same lane on) ▸ given lane on }
 
 /-- `shfl.sync` with several member masks. -/
