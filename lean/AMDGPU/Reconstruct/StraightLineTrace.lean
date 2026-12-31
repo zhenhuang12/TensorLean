@@ -121,6 +121,8 @@ theorem v_frame (reg : VReg) (lane : Fin 64) {k n : Nat}
   congrArg (·[lane]) (T.same_of_quiet (·.regs.vgpr reg) (fun _ step h =>
     advance_vgpr_frame step (by simpa using h)) h)
 
+def instrOf (steps : List Step) (n : Nat) : Option Instr := steps[n]?.map (·.1)
+
 /-- Step `n` is `instr`, and `instr` passes `test`. -/
 def stepIs (steps : List Step) (n : Nat) (instr : Instr) (test : Instr → Bool) : Bool :=
   match steps[n]? with
@@ -181,15 +183,11 @@ private def evalNat (e : Expr) : MetaM (Option Nat) := do
 
 /-- The instruction at index `n`, as a constructor application. -/
 private def instrAt (steps : Expr) (n : Nat) : MetaM (Option Expr) := do
-  let entry ← mkAppM ``Option.map #[← mkAppOptM ``Prod.fst #[mkConst ``Instr, mkConst ``Nat, none],
-    ← mkAppM ``getElem? #[steps, mkNatLit n]]
-  match Kernel.whnf (← getEnv) (← getLCtx) entry with
-  | .ok value =>
-    let_expr Option.some _ instr := value | return none
-    match Kernel.whnf (← getEnv) (← getLCtx) instr with
-    | .ok instr => return some instr
-    | .error _ => return none
-  | .error _ => return none
+  let whnf (e : Expr) : MetaM (Option Expr) := do
+    return (Kernel.whnf (← getEnv) (← getLCtx) e).toOption
+  let some entry ← whnf (mkApp2 (mkConst ``Trace.instrOf) steps (mkNatLit n)) | return none
+  let_expr Option.some _ instr := entry | return none
+  whnf instr
 
 /-- Move the read `e` at point `n` to its last writer, or replace it by the written value.
 `args` are the arguments of the frame and value lemmas before the indices. -/
@@ -251,19 +249,22 @@ simproc_decl valueC (Trace.c _ _) := resolveRead true
 simproc_decl valueV (Trace.v _ _ _ _) := resolveRead true
 
 /-- Evaluate register reads of a `Trace`, stopping at the given facts. -/
-macro "straight_line" "[" facts:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
-  `(tactic| simp only [$facts,*, valueS, valueQ, valueC, valueV,
-    Instr.scalarValue, Instr.pairValue, Instr.sccValue, Instr.laneValue,
+syntax "straight_line" (" [" Lean.Parser.Tactic.simpLemma,+ "]")? : tactic
+
+macro_rules
+  | `(tactic| straight_line) => `(tactic| straight_line [ite_true])
+  | `(tactic| straight_line [$facts,*]) => `(tactic| simp only [$facts,*, valueS, valueQ, valueC,
+    valueV, Instr.scalarValue, Instr.pairValue, Instr.sccValue, Instr.laneValue,
     Reads.ssrc, Reads.ssrc64, Reads.vsrc, Reads.buffer?,
     Trace.reads_s, Trace.reads_q, Trace.reads_c, Trace.reads_v, Trace.reads_global,
     SOp2.eval, SOp2.carry, VOp1.eval, VOp2.eval, VOp3.eval, PkOp2.eval,
-    Nat.reduceAdd, Nat.reduceSub, Nat.reduceMul, Nat.reduceEqDiff, OfNat.ofNat_ne_ofNat,
-    ite_true, ite_false, reduceIte, Nat.add_zero, Nat.zero_add, Nat.sub_self, Nat.mul_zero,
-    BitVec.reduceToNat, Nat.reduceMod])
+    Nat.reduceAdd, Nat.reduceSub, Nat.reduceMul, Nat.reduceEqDiff, Nat.reduceMod,
+    ite_true, ite_false, Nat.add_zero, Nat.zero_add, Nat.sub_self, Nat.mul_zero,
+    BitVec.reduceToNat])
 
 /-- Move register reads of a `Trace` to the point after their last write. -/
-macro "straight_line_frame" "[" facts:Lean.Parser.Tactic.simpLemma,* "]" : tactic =>
-  `(tactic| simp only [$facts,*, frameS, frameQ, frameC, frameV])
+macro "straight_line_frame" : tactic =>
+  `(tactic| simp only [frameS, frameQ, frameC, frameV])
 
 end Tactic
 

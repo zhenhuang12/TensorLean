@@ -42,6 +42,7 @@ structure Position where
   finished : Bool := false
   vm : List (List VReg × List SReg) := []
   lgkm : List (List VReg × List SReg) := []
+  deriving DecidableEq
 
 def keptOf {α : Type} (limit : Option Nat) (ops : List α) : List α :=
   match limit with
