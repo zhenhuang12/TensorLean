@@ -1,0 +1,118 @@
+name: AMDGPU verification
+
+on:
+  pull_request:
+  push:
+    branches: [amdgpu, main]
+  workflow_dispatch:
+    inputs:
+      mode:
+        type: choice
+        options: [checks, ptx, hardware, full]
+        default: checks
+        required: true
+      target:
+        type: choice
+        options: [gfx950, gfx942]
+        default: gfx950
+        required: true
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - &main-checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - &proof-revision
+        name: Resolve proof gitlink
+        id: gitlink
+        run: echo "revision=$(git rev-parse HEAD:proofs)" >> "$GITHUB_OUTPUT"
+      - &proof-checkout
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: zhenhuang12/TensorLean.proof
+          ref: ${{ steps.gitlink.outputs.revision }}
+          path: proofs
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Locate LLVM for embedded AMDGPU metadata
+        run: |
+          test -x /usr/lib/llvm-18/bin/llvm-readobj
+          echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
+      - name: Check references, coverage and imports
+        run: python3 -B scripts/lint/pre_commit.py --proofs proofs
+      - name: Install the pinned Lean toolchain
+        working-directory: ${{ runner.temp }}
+        run: |
+          curl -fsSL https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz -o elan.tar.gz
+          echo '797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4  elan.tar.gz' | sha256sum -c -
+          tar -xzf elan.tar.gz elan-init
+          ./elan-init -y --default-toolchain none --no-modify-path
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+      - name: Compile and kernel-check all AMD modules
+        env:
+          MATHLIB_NO_CACHE_ON_UPDATE: '1'
+          LEAN_NUM_THREADS: '4'
+        run: |
+          lake -d lean build AMDGPUCore
+          lake -d lean env leanchecker AMDGPU
+          python3 -m unittest discover -s tests/amdgpu
+      - name: Check vector copy and both captured FA2 launch ABIs
+        run: |
+          for target in gfx950 gfx942
+          do
+            python3 tools/amdgpu/verify.py --target "$target" --case vector-copy
+            python3 tools/amdgpu/verify.py --target "$target" --case fa2-launch
+          done
+
+  replay:
+    if: github.event_name == 'workflow_dispatch' && inputs.mode == 'ptx'
+    needs: checks
+    runs-on: [self-hosted, linux, tensorlean-ptx]
+    timeout-minutes: 4320
+    env:
+      LEAN_NUM_THREADS: '4'
+      TMPDIR: /tmp
+    steps:
+      - *main-checkout
+      - *proof-revision
+      - *proof-checkout
+      - run: lake -d lean exe cache get
+      - run: python3 tools/amdgpu/replay_ptx.py --proofs proofs --output "$RUNNER_TEMP/ptx-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: always()
+        with:
+          name: ptx-replay
+          path: ${{ runner.temp }}/ptx-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error
+
+  device:
+    if: github.event_name == 'workflow_dispatch' && (inputs.mode == 'hardware' || inputs.mode == 'full')
+    needs: checks
+    runs-on: [self-hosted, linux, "${{ inputs.target }}"]
+    timeout-minutes: 4320
+    env:
+      LEAN_NUM_THREADS: '4'
+      TMPDIR: /tmp
+      TARGET: ${{ inputs.target }}
+      MODE: ${{ inputs.mode }}
+    steps:
+      - *main-checkout
+      - *proof-revision
+      - *proof-checkout
+      - if: inputs.mode == 'full'
+        run: lake -d lean exe cache get
+      - run: python3 tools/amdgpu/verify.py --target "$TARGET" "--$MODE" --proofs proofs --output "$RUNNER_TEMP/amd-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        if: always()
+        with:
+          name: ${{ inputs.mode }}-${{ inputs.target }}
+          path: ${{ runner.temp }}/amd-${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: error

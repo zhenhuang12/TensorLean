@@ -39,3 +39,8 @@ leanOptions = { autoImplicit = false }
 [[lean_lib]]
 name = "ProofCore"
 leanOptions = { autoImplicit = false }
+
+[[lean_lib]]
+name = "AMDGPUCore"
+globs = ["AMDGPU.+"]
+leanOptions = { autoImplicit = false }

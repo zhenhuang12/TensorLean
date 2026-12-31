@@ -1,0 +1,46 @@
+============================= test session starts ==============================
+platform linux -- Python 3.12.3, pytest-9.0.3, pluggy-1.7.0 -- /opt/venv/bin/python3
+cachedir: .pytest_cache
+rootdir: /sgl-workspace/aiter
+configfile: pyproject.toml
+plugins: platformdirs-4.14.9, anyio-4.16.0
+collecting ... collected 29 items
+
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[1-128-128-8-8-64-True-False-False-WINDOW_SIZE0] PASSED [  3%]
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[2-256-256-16-4-128-False-False-False-WINDOW_SIZE1] PASSED [  6%]
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[1-128-128-8-8-64-True-True-False-WINDOW_SIZE2] PASSED [ 10%]
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[1-128-128-8-8-64-True-False-True-WINDOW_SIZE3] PASSED [ 13%]
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[1-128-128-8-8-64-True-True-True-WINDOW_SIZE4] PASSED [ 17%]
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[1-128-128-8-8-64-True-False-True-WINDOW_SIZE5] PASSED [ 20%]
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[1-128-128-8-8-64-True-True-True-WINDOW_SIZE6] PASSED [ 24%]
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[1-128-128-8-8-64-False-False-True-WINDOW_SIZE7] PASSED [ 27%]
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[1-128-128-8-8-64-False-True-True-WINDOW_SIZE8] PASSED [ 31%]
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[1-128-128-8-8-64-False-False-True-WINDOW_SIZE9] PASSED [ 34%]
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[1-128-128-8-8-64-False-False-True-WINDOW_SIZE10] PASSED [ 37%]
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[1-128-128-8-8-64-False-True-True-WINDOW_SIZE11] PASSED [ 41%]
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[1-128-256-8-8-64-True-False-True-WINDOW_SIZE12] PASSED [ 44%]
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[1-128-256-8-8-64-True-True-True-WINDOW_SIZE13] PASSED [ 48%]
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[1-128-256-8-8-64-False-False-True-WINDOW_SIZE14] PASSED [ 51%]
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[1-128-256-8-8-64-False-False-True-WINDOW_SIZE15] PASSED [ 55%]
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[2-128-128-16-4-64-True-False-True-WINDOW_SIZE16] PASSED [ 58%]
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[2-128-128-16-4-64-False-True-True-WINDOW_SIZE17] PASSED [ 62%]
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[1-4096-4096-8-8-64-True-False-True-WINDOW_SIZE18] PASSED [ 65%]
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[1-4096-4096-8-8-64-True-True-True-WINDOW_SIZE19] PASSED [ 68%]
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[1-4096-4096-8-8-64-False-False-True-WINDOW_SIZE20] PASSED [ 72%]
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[2-4096-4096-16-4-64-True-False-True-WINDOW_SIZE21] PASSED [ 75%]
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[1-4096-8192-8-8-64-True-False-True-WINDOW_SIZE22] PASSED [ 79%]
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[1-1023-1023-8-8-64-True-False-True-WINDOW_SIZE23] PASSED [ 82%]
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[1-1025-1025-8-8-64-False-False-True-WINDOW_SIZE24] PASSED [ 86%]
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[1-4097-4097-8-8-64-True-False-True-WINDOW_SIZE25] PASSED [ 89%]
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[1-1024-1024-8-8-64-False-False-True-WINDOW_SIZE26] PASSED [ 93%]
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[1-4096-4096-8-8-128-True-False-True-WINDOW_SIZE27] PASSED [ 96%]
+../../../sgl-workspace/aiter/op_tests/triton_tests/attention/test_mha_dao_ai.py::test_mha_dao_ai[2-4096-4096-8-1-64-True-False-True-WINDOW_SIZE28] PASSED [100%]
+
+=============================== warnings summary ===============================
+../../../opt/venv/lib/python3.12/site-packages/Cython/Distutils/old_build_ext.py:15
+../../../opt/venv/lib/python3.12/site-packages/Cython/Distutils/old_build_ext.py:15
+  /opt/venv/lib/python3.12/site-packages/Cython/Distutils/old_build_ext.py:15: DeprecationWarning: dep_util is Deprecated. Use functions from setuptools instead.
+    from distutils.dep_util import newer, newer_group
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+======================= 29 passed, 2 warnings in 45.82s ========================

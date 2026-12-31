@@ -1,0 +1,405 @@
+"""Check the PTX baseline inventory and AMDGPU progress ledger offline."""
+
+import argparse
+import csv
+import hashlib
+import json
+import re
+import subprocess
+import sys
+from collections import Counter
+from pathlib import Path
+
+from baseline import MAIN, PROOFS, check_inputs, worktree_files
+from contracts import CONTRACTS, Skip, check_contract
+from layout import PROVIDERS, proof_error
+
+from lean import code_only
+
+targets = ["gfx950", "gfx942", "gfx1250"]
+repo = Path(__file__).resolve().parents[2]
+root = repo / "docs/amdgpu"
+evidence = (root / "evidence").resolve()
+support = (root / "library-support.md").read_text(encoding="utf-8").splitlines()
+KINDS = ("lean", "instr", "specs", "lowered", "shared", "goal", "disproof")
+STATES = ("todo", "partial", "blocked", "skip", "pass")
+
+
+def skip_reason(source, target):
+    if target not in {"gfx950", "gfx942"}:
+        return None
+    if source.startswith("proofs/FA4/") or "/flash_attention_4/" in source:
+        return "fa4"
+    if "/prepare_varlen_num_blocks_kernel/" in source:
+        return "fa3-scheduler"
+    if "/flash_attention_3/" in source and "/flash_prepare_scheduler" in source:
+        return "fa3-scheduler"
+    if "bmk_bnk_mn" in source or "bmn_bnk_mn" in source:
+        return "dg-einsum"
+    if "/smxx_layout" in source or source.startswith(
+        (
+            "proofs/DeepGEMM/pack_fp32_into_ue8m0/",
+            "proofs/DeepGEMM/transpose_and_pack_fp32_into_ue8m0/",
+            "proofs/DeepGEMM/transpose_fp32/",
+        )
+    ):
+        return "dg-layout"
+    return None
+
+
+def exported_names(fork, relative):
+    entry = fork / relative
+    if not entry.is_file():
+        raise SystemExit(f"missing PTX entry: {entry}")
+    code = code_only(entry.read_text(encoding="utf-8"))
+    names = re.findall(r"^\s*#check\s+@(\S+)", code, re.MULTILINE)
+    if names:
+        return names
+
+    # Six DeepGEMM entries expose the declarations via the imported module.
+    module = relative.parent / "Internal/Disproof/Disproof.lean"
+    expected = ".".join(module.with_suffix("").parts)
+    if relative.name != "BugDisproof.lean" or code.strip() != f"import {expected}":
+        raise SystemExit(f"{entry}: no exported declarations")
+    body = code_only((fork / module).read_text(encoding="utf-8"))
+    namespace = re.search(r"^namespace (\S+)", body, re.MULTILINE)
+    aliases = re.findall(r"^#print axioms (\S+)", body, re.MULTILINE)
+    if not namespace or not aliases:
+        raise SystemExit(f"{module}: missing re-exported declarations")
+    return [f"{namespace[1]}.{alias}" for alias in aliases]
+
+
+def check_provenance(path, kind, source, target, fork, names):
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+    except ValueError as error:
+        raise SystemExit(f"{path}: invalid JSON: {error}")
+    if not isinstance(record, dict) or record.get("target") != target:
+        raise SystemExit(f"{path}: expected evidence for {target}")
+    sources = record.get("sources")
+    if not isinstance(sources, list) or source not in sources:
+        raise SystemExit(f"{path}: missing coverage key {source}")
+    try:
+        check_contract(record, target, source, kind, names, repo)
+    except ValueError as error:
+        raise SystemExit(f"{path}: {error}") from error
+    if kind not in {"goal", "disproof"}:
+        return
+    declarations = record.get("declarations")
+    if not isinstance(declarations, dict):
+        raise SystemExit(f"{path}: missing declaration mapping")
+    for name in names:
+        item = declarations.get(name)
+        if not isinstance(item, dict):
+            raise SystemExit(f"{path}: missing declaration {name}")
+        if item.get("outcome") == "skip":
+            fields = ("reason", "official_reference")
+        elif item.get("outcome") in ("proved", "disproved"):
+            fields = ("theorem", "statement", "axioms_log")
+        else:
+            raise SystemExit(f"{path}: unknown result for {name}")
+        for field in fields:
+            if not isinstance(item.get(field), str) or not item[field].strip():
+                raise SystemExit(f"{path}: missing {field} for {name}")
+    if all(declarations[name]["outcome"] == "skip" for name in names):
+        raise SystemExit(f"{path}: no applicable declarations for {source}")
+    certificate = record.get("certificate")
+    if not isinstance(certificate, str):
+        raise SystemExit(f"{path}: missing AMD certificate")
+    relative = Path(certificate)
+    expected = {"Goal.lean"} if kind == "goal" else {"Goal.lean", "BugDisproof.lean"}
+    if (
+        proof_error(relative)
+        or relative.parts[:2] != ("AMDGPU", target)
+        or ".." in relative.parts
+        or relative.name not in expected
+    ):
+        raise SystemExit(f"{path}: invalid certificate path {certificate}")
+    entry = (fork / relative).resolve()
+    if (
+        fork.resolve() / "AMDGPU" / target not in entry.parents
+        or not entry.is_file()
+        or not entry.stat().st_size
+    ):
+        raise SystemExit(f"{path}: missing or misdirected certificate {certificate}")
+    launches = record.get("launches")
+    if not isinstance(launches, list) or not launches:
+        raise SystemExit(f"{path}: missing production launches")
+    for launch in launches:
+        if (
+            not isinstance(launch, dict)
+            or not isinstance(launch.get("repository"), str)
+            or launch["repository"] not in PROVIDERS[relative.parts[2]]
+        ):
+            raise SystemExit(f"{path}: unknown production provider")
+        for key in ("entry", "backend", "symbol", "dispatch_log"):
+            if not isinstance(launch.get(key), str) or not launch[key].strip():
+                raise SystemExit(f"{path}: missing launch field {key}")
+        for key, length in (("revision", 40), ("code_object_sha256", 64)):
+            value = launch.get(key)
+            if not isinstance(value, str) or not re.fullmatch(
+                f"[0-9a-f]{{{length}}}", value
+            ):
+                raise SystemExit(f"{path}: invalid {key}")
+
+
+def check_status(kind, source, cell, target, line, fork, names):
+    location = f"coverage.tsv:{line} {target}"
+    if cell == "todo":
+        return "todo"
+    if target == "gfx1250":
+        raise SystemExit(f"{location}: deferred target must stay todo")
+    state, _, ref = cell.partition("@")
+    if state == "skip":
+        if (
+            kind in {"lean", "instr"}
+            or ref != skip_reason(source, target)
+            or f"### {ref}" not in support
+        ):
+            raise SystemExit(f"{location}: invalid skip for {source}")
+        return state
+    path = (evidence / ref).resolve()
+    if (
+        state not in {"partial", "blocked", "pass"}
+        or Path(ref).is_absolute()
+        or evidence not in path.parents
+    ):
+        raise SystemExit(f"{location}: invalid status or evidence reference")
+    if not path.is_file() or not path.stat().st_size:
+        raise SystemExit(f"{location}: missing evidence {ref}")
+    if state == "pass":
+        check_provenance(path, kind, source, target, fork, names)
+    return state
+
+
+def compare(label, expected, actual):
+    if expected != actual:
+        missing = sorted(expected - actual)[:5]
+        extra = sorted(actual - expected)[:5]
+        raise SystemExit(
+            f"{label} inventory mismatch: missing={missing}, extra={extra}"
+        )
+
+
+def totals(target, kinds):
+    result = {s: sum(counts[target, k, s] for k in kinds) for s in STATES}
+    result["total"] = sum(result.values())
+    result["applicable"] = result["total"] - result["skip"]
+    result["open"] = result["applicable"] - result["pass"]
+    return result
+
+
+def write_matrix(target, entries):
+    writer = csv.writer(sys.stdout, delimiter="\t", lineterminator="\n")
+    writer.writerow(
+        [
+            "target",
+            "kind",
+            "source",
+            "obligation",
+            "state",
+            "outcome",
+            "statement",
+            "theorem",
+            "module",
+            "evidence",
+        ]
+    )
+    for kind, source, cell, names in entries:
+        state, _, ref = cell.partition("@")
+        contract = CONTRACTS.get((target, source))
+        checks = contract.checks if contract else {}
+        for name in names or list(checks) or [""]:
+            check = checks.get(name)
+            outcome = statement = theorem = ""
+            evidence = ref
+            item_state = state
+            if isinstance(check, Skip):
+                if state == "pass":
+                    item_state = "skip"
+                evidence = f"{check.reason} {check.official_reference}"
+            elif check:
+                statement = check.statement
+                theorem = check.theorem
+                if state == "pass":
+                    outcome = check.outcome
+            writer.writerow(
+                [
+                    target,
+                    kind,
+                    source,
+                    name,
+                    item_state,
+                    outcome,
+                    statement,
+                    theorem,
+                    contract.module if contract else "",
+                    evidence,
+                ]
+            )
+
+
+def check_sources(ledger):
+    current = worktree_files(repo, "lean/*.lean", "specs/*.lean")
+    ptx = {
+        p for p in current if Path(p).parts[1].split(".")[0] not in {"Common", "AMDGPU"}
+    }
+    compare("lean/specs", ledger["lean"] | ledger["specs"], ptx)
+    syntax = code_only(
+        (repo / "lean/PtxSem/Semantics/Syntax.lean").read_text(encoding="utf-8")
+    )
+    body = syntax.partition("inductive Instr where")[2].partition(
+        "structure Guard where"
+    )[0]
+    constructors = set(re.findall(r"^\s*\|\s+(\w+)", body, re.MULTILINE))
+    compare("Instr", ledger["instr"], constructors)
+
+
+parser = argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--proofs", type=Path, help="local TensorLean.proof checkout")
+mode = parser.add_mutually_exclusive_group()
+mode.add_argument(
+    "--matrix",
+    choices=targets,
+    help="export each source obligation and its AMD evidence as TSV",
+)
+mode.add_argument(
+    "--json",
+    action="store_true",
+    help="emit declared coverage by target, kind and exported PTX obligation",
+)
+mode.add_argument(
+    "--list-exports",
+    action="store_true",
+    help="print source and PTX declaration names as TSV",
+)
+mode.add_argument(
+    "--require-complete", choices=targets, help="fail on any open row for this target"
+)
+args = parser.parse_args()
+
+fork = args.proofs or repo / "proofs"
+if args.proofs is None and not (fork / ".git").exists():
+    fork = Path.home() / "TensorLean.proof"
+if not (fork / ".git").exists():
+    raise SystemExit("missing proof fork or initialized submodule")
+
+keys = []
+exports = []
+ledger = {}
+proof_files = set()
+instances = set()
+counts = Counter()
+matrix = []
+with (root / "coverage.tsv").open(encoding="utf-8", newline="") as stream:
+    rows = csv.reader(stream, delimiter="\t")
+    if next(rows, []) != ["kind", "source", *targets]:
+        raise SystemExit("unexpected coverage header")
+    for line, row in enumerate(rows, 2):
+        if len(row) != 5:
+            raise SystemExit(f"line {line}: invalid column count")
+        kind, source, *cells = row
+        ledger.setdefault(kind, set()).add(source)
+        keys.append(f"{kind}\t{source}\n")
+        names = []
+        if source.startswith("proofs/"):
+            path = Path(source).relative_to("proofs")
+            proof_files.add(path)
+            if kind in {"goal", "disproof"}:
+                instances.add(path.parent)
+                names = exported_names(fork, path)
+                exports.extend(f"{source}\t{name}\n" for name in names)
+        for target, cell in zip(targets, cells):
+            state = check_status(kind, source, cell, target, line, fork, names)
+            if target == args.matrix:
+                matrix.append((kind, source, cell, names))
+            counts[target, kind, state] += 1
+            for name in names:
+                export_state = state
+                if state == "pass" and isinstance(
+                    CONTRACTS[target, source].checks[name], Skip
+                ):
+                    export_state = "skip"
+                counts[target, "exports", export_state] += 1
+
+digest = hashlib.sha256("".join(sorted(keys)).encode()).hexdigest()
+if digest != "854fbf6f67681f32bde2d006765b9e3dfed4cabcb859d3aad0774655e3f9f1d6":
+    raise SystemExit("baseline key mismatch")
+
+export_digest = hashlib.sha256("".join(sorted(exports)).encode()).hexdigest()
+if export_digest != "9fce22bf9a2fa6cd328d3b0fcd155308d13dce141c59fe89eb8434cf354b4ea6":
+    raise SystemExit("PTX export mismatch: check #check and re-exported declarations")
+
+check_sources(ledger)
+base = PROOFS
+try:
+    check_inputs(repo, fork)
+except (ValueError, OSError, subprocess.CalledProcessError) as error:
+    raise SystemExit(f"baseline validation failed: {error}") from error
+try:
+    paths = subprocess.check_output(
+        ["git", "-C", fork, "ls-tree", "-r", "--name-only", base], text=True
+    ).splitlines()
+except subprocess.CalledProcessError:
+    raise SystemExit(f"cannot read pinned proof revision {base} in {fork}")
+modules = {Path(p) for p in paths if p.endswith(".lean")}
+inputs = {p for p in paths if p.endswith((".lean", ".ptx"))}
+current = worktree_files(fork, "*.lean", "*.ptx")
+compare(
+    "PTX proof checkout",
+    inputs,
+    {p for p in current if p != "AMDGPU.lean" and not p.startswith("AMDGPU/")},
+)
+unassigned = {p for p in modules - proof_files if Path(*p.parts[:3]) not in instances}
+if len(modules) != 6349 or len(instances) != 186 or proof_files - modules or unassigned:
+    raise SystemExit(f"proof inventory mismatch: {proof_files - modules}, {unassigned}")
+if args.matrix:
+    write_matrix(args.matrix, matrix)
+    raise SystemExit(0)
+if args.list_exports:
+    print("source\tdeclaration")
+    print("".join(sorted(exports)), end="")
+    raise SystemExit(0)
+summary = {
+    target: {
+        "deferred": target == "gfx1250",
+        "rows": totals(target, KINDS),
+        "exports": totals(target, ["exports"]),
+        "kinds": {kind: totals(target, [kind]) for kind in KINDS},
+    }
+    for target in targets
+}
+if args.json:
+    print(
+        json.dumps(
+            {
+                "scope": "declared coverage",
+                "baseline": {"main": MAIN, "proofs": PROOFS},
+                "ptx_modules": len(modules),
+                "targets": summary,
+            },
+            indent=2,
+        )
+    )
+    raise SystemExit(0)
+print(
+    f"{fork}: {len(modules)} PTX Lean files, {len(instances)} instance directories, {len(exports)} exports"
+)
+for target in targets:
+    if args.require_complete and target != args.require_complete:
+        continue
+    if summary[target]["deferred"]:
+        print(f"{target}: deferred")
+        continue
+    for kind in KINDS:
+        print(target, kind, " ".join(f"{s}={counts[target, kind, s]}" for s in STATES))
+    for key in ("rows", "exports"):
+        data = summary[target][key]
+        print(
+            f"{target} declared {key}: {data['pass']}/{data['applicable']} applicable, "
+            f"{data['skip']} skip, {data['open']} open"
+        )
+if args.require_complete:
+    pending = summary[args.require_complete]["rows"]["open"]
+    if pending:
+        raise SystemExit(f"{args.require_complete}: {pending} open rows")

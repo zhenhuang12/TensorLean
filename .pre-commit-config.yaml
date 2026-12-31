@@ -1,0 +1,19 @@
+default_install_hook_types: [pre-commit, pre-merge-commit]
+repos:
+  - repo: local
+    hooks:
+      - id: tensorlean-lint
+        name: TensorLean ISA, layout, coverage and Lean imports
+        entry: python3 -B scripts/lint/pre_commit.py
+        language: system
+        stages: [pre-commit, pre-merge-commit]
+        pass_filenames: false
+        always_run: true
+        require_serial: true
+      - id: tensorlean-upstream
+        name: Compare fetched upstream main with the PTX baseline
+        entry: python3 -B scripts/lint/upstream.py
+        language: system
+        stages: [manual]
+        pass_filenames: false
+        always_run: true

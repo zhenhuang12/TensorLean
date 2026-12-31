@@ -1,3 +1,4 @@
 [submodule "proofs"]
 	path = proofs
-	url = https://github.com/TensorLean/TensorLean.proof.git
+	url = https://github.com/zhenhuang12/TensorLean.proof.git
+	branch = amdgpu
