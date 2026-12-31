@@ -16,7 +16,8 @@ structure SourceEnv where
   value : String → ℤ
   array : String → ℤ → ℤ
 
-/-- The integer value of a layout expression. A condition is true when it is nonzero. -/
+/-- The integer value of a layout expression, as `Spec.Lowering` reads it: division rounds towards
+zero, and a condition is true when it is nonzero. -/
 def exprValue (env : SourceEnv) : Expr → ℤ
   | .var name => env.value name
   | .get (.var name) i => env.array name (exprValue env i)
@@ -25,8 +26,8 @@ def exprValue (env : SourceEnv) : Expr → ℤ
   | .add a b => exprValue env a + exprValue env b
   | .sub a b => exprValue env a - exprValue env b
   | .mul a b => exprValue env a * exprValue env b
-  | .div a b => exprValue env a / exprValue env b
-  | .mod a b => exprValue env a % exprValue env b
+  | .div a b => (exprValue env a).tdiv (exprValue env b)
+  | .mod a b => (exprValue env a).tmod (exprValue env b)
   | .ite c a b => if exprValue env c ≠ 0 then exprValue env a else exprValue env b
   | .lt a b => if exprValue env a < exprValue env b then 1 else 0
   | .le a b => if exprValue env a ≤ exprValue env b then 1 else 0
@@ -69,6 +70,18 @@ def Reads {State In Out β : Type} (layout : Spec.Layout State In Out) (env : So
 def Writes {State In Out β : Type} (layout : Spec.Layout State In Out) (env : SourceEnv)
     (outcome : Outcome State In Out) (index : List ℕ) (value : β) (base offset : ℤ) : Prop :=
   ∃ view ∈ layout.outputs, Places env view outcome index value base offset
+
+/-- Entry `index` of one of the inputs is `value`, and the source computes it as the number `number`
+from its arguments: a length, a count, or the split a key belongs to. -/
+def Derives {State In Out β : Type} (layout : Spec.Layout State In Out) (env : SourceEnv)
+    (state : State) (input : In) (index : List ℕ) (value : β) (number : ℤ) : Prop :=
+  ∃ view ∈ layout.inputs, view.f_layout.isNone ∧ baseAt env view index = some number ∧
+    ∃ same : view.α = β,
+      (entryAt? view.shape (view.tensor (state, input)) index).map (cast same) = some value
+
+/-- The length of problem `b`: the difference of its offsets when `seqlens` is given, else `length`. -/
+def problemLength (env : SourceEnv) (seqlens length : String) (b : ℕ) : ℤ :=
+  if env.value seqlens ≠ 0 then env.array seqlens (b + 1) - env.array seqlens b else env.value length
 
 /-- One of the scalar arguments of the kernel, the source variable `name`, is `value`. -/
 def Passes {State In Out β : Type} (layout : Spec.Layout State In Out) (state : State) (input : In)

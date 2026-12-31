@@ -43,15 +43,34 @@ theorem accum_place_expected : AccumPlaceExpected := by
       (n : ℤ) / 32 = n' / 32 := by omega
   constructor <;> omega
 
+theorem HasTile.naturals {env : SourceEnv} {tiles : ℕ} (tile : HasTile env tiles) :
+    env.value "Kernel_traits.kBlockM" = (32 * tiles : ℕ) ∧
+      env.value "Kernel_traits.AtomLayoutMdQ" = (2 : ℕ) ∧
+      env.value "Kernel_traits.kNWarps" = (8 : ℕ) := by
+  obtain ⟨-, blockM, rowAtoms, warps⟩ := tile
+  exact ⟨by push_cast; exact blockM, rowAtoms, warps⟩
+
+theorem accumOffset_eq {env : SourceEnv} {tiles : ℕ} (tile : HasTile env tiles) (b i h d : ℕ) :
+    accumOffset env tiles b i h d =
+      (paddedStart env b + (i : ℤ) / (32 * tiles) * (32 * tiles) +
+        ((i : ℤ) % (32 * tiles) / 16 % 2 + 2 * ((d : ℤ) / 8 % 4) + 8 * ((d : ℤ) % 2) +
+          16 * ((i : ℤ) % (32 * tiles) / 8 % 2) + 32 * ((i : ℤ) % (32 * tiles) / 32))) *
+        (env.value "params.h" * env.value "params.d_rounded") + h * env.value "params.d_rounded" +
+      (4 * ((i : ℤ) % (32 * tiles) % 8) + (d : ℤ) / 2 % 4 + 32 * ((d : ℤ) / 32)) := by
+  have positive := tile.1
+  rw [accumOffset, accumPlace_digits _ _ _ (Int.emod_nonneg _ (by omega))
+    (Int.emod_lt_of_pos _ (by omega))]
+
 /-- Closes the equation between a layout's offset in `dq_accum` and `accumOffset`. -/
 macro "accum_order " tile:ident : tactic =>
   `(tactic| (
-    obtain ⟨positive, blockM, rowAtoms, warps⟩ := $tile
-    simp only [accumOffset, blockM, rowAtoms, warps]
-    rw [accumPlace_digits _ _ _ (Int.emod_nonneg _ (by omega)) (Int.emod_lt_of_pos _ (by omega))]
-    simp only [paddedStart]
-    push_cast
-    ring_nf))
+    obtain ⟨blockM, rowAtoms, warps⟩ := HasTile.naturals $tile
+    rw [accumOffset_eq $tile]
+    simp only [blockM, rowAtoms, warps, paddedStart]
+    natural_division
+    norm_num
+    ring_nf
+    try exact Or.inl trivial))
 
 /-! ### Values -/
 
@@ -129,12 +148,12 @@ theorem convert_dq_expected : ConvertDqExpected := by
 theorem dot_do_o_layout_expected : DotDoOLayoutExpected := by
   intro B H D seqlen_q clear
   cases clear <;> refine ⟨_, rfl, rfl, ?_⟩ <;> intro env tiles tile state input b i h d
-  · refine ⟨by passes_at 3, by passes_at 4, ?_, ?_, ?_, ?_, by simp⟩
+  · refine ⟨by derives_at 2; rfl, by passes_at 3, by passes_at 4, ?_, ?_, ?_, ?_, by simp⟩
     · reads_at 0; rfl
     · reads_at 1; rfl
     · reads_at 23; accum_order tile
     · writes_at 0; rfl
-  · refine ⟨by passes_at 3, by passes_at 4, ?_, ?_, ?_, ?_, fun _ => ?_⟩
+  · refine ⟨by derives_at 2; rfl, by passes_at 3, by passes_at 4, ?_, ?_, ?_, ?_, fun _ => ?_⟩
     · reads_at 0; rfl
     · reads_at 1; rfl
     · reads_at 23; accum_order tile
@@ -145,7 +164,8 @@ theorem dq_dk_dv_layout_expected : DqDkDvLayoutExpected := by
   intro B Hk G D Lk Nsplit seqlen_q seqlen_k
   refine ⟨_, rfl, rfl, ?_⟩
   intro env tiles tile state input s b i j h g d
-  refine ⟨?_, ?_, ?_, ?_, by passes_at 5, by passes_at 8, by passes_at 6, by passes_at 7,
+  refine ⟨by derives_at 3; rfl, by derives_at 4; rfl, by derives_at 15; rfl,
+    fun key => by derives_at 14; rfl, ?_, ?_, ?_, ?_, by passes_at 5, by passes_at 8, by passes_at 6, by passes_at 7,
     ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   · reads_at 0; rfl
   · reads_at 1; rfl
@@ -165,7 +185,7 @@ theorem convert_dq_layout_expected : ConvertDqLayoutExpected := by
   intro Nsplit B H D seqlen_q
   refine ⟨_, rfl, rfl, ?_⟩
   intro env tiles tile input s b i h d
-  refine ⟨by passes_at 2, ?_, ?_⟩
+  refine ⟨by derives_at 1; rfl, by passes_at 3, by passes_at 2, ?_, ?_⟩
   · reads_at 0; accum_order tile
   · writes_at 0; rfl
 

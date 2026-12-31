@@ -93,6 +93,8 @@ def DotDoOLayoutExpected : Prop :=
         let outcome : Outcome _ _ _ :=
           ⟨state, input, spec.f_machine state input, spec.f_math state input⟩
         let accum := env.value "params.dq_accum_ptr"
+        Derives layout env state input [b] (seqlen_q b)
+          (problemLength env "params.cu_seqlens_q" "params.seqlen_q" b) ∧
         Passes layout state input "Clear_dQaccum" input.Clear_dQaccum ∧
         Passes layout state input "Clear_dQaccum" clear ∧
         Reads layout env state input [b, i, h, d] (input.o b i h d) (env.value "params.o_ptr")
@@ -158,7 +160,8 @@ def DkDvExpected : Prop :=
     output.dk b j h d = ∑ i, productGradient input b h i j * input.q b i h d ∧
     output.dv b j h d = ∑ i, probability input b h i j * input.dout b i h d
 
-/-- Where the gradient kernel reads its inputs and writes `dq_accum`, `dk` and `dv`. -/
+/-- Where the gradient kernel reads its inputs and writes `dq_accum`, `dk` and `dv`. A deterministic
+launch deals the key blocks to the splits in turn. Any other launch has one split. -/
 def DqDkDvLayoutExpected : Prop :=
   ∀ (B Hk G D Lk Nsplit : ℕ) (seqlen_q seqlen_k : Fin B → ℕ),
     let spec := flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_spec (𝕜 := ℝ) B Hk G D Lk Nsplit
@@ -177,6 +180,16 @@ def DqDkDvLayoutExpected : Prop :=
             (rowOffset env name "params.cu_seqlens_k" b j h + d)
         let accum := env.value "params.dq_accum_ptr"
         let split := s * env.value "params.dq_accum_split_stride"
+        Derives layout env state input [b] (seqlen_q b)
+          (problemLength env "params.cu_seqlens_q" "params.seqlen_q" b) ∧
+        Derives layout env state input [b] (seqlen_k b)
+          (problemLength env "params.cu_seqlens_k" "params.seqlen_k" b) ∧
+        Derives layout env state input [] Nsplit
+          (if env.value "params.deterministic" ≠ 0 then env.value "gridDim.x" else 1) ∧
+        (∀ key : Fin Lk, Derives layout env state input [key] (input.keySplit key)
+          (if env.value "params.deterministic" ≠ 0 then
+            ((key : ℤ).tdiv (env.value "Kernel_traits.kBlockN")).tmod (env.value "gridDim.x")
+          else 0)) ∧
         read [b, i, h] (input.q b i h d) "params.q" "params.cu_seqlens_q" ∧
         read [b, j, g] (input.k b j g d) "params.k" "params.cu_seqlens_k" ∧
         read [b, j, g] (input.v b j g d) "params.v" "params.cu_seqlens_k" ∧
@@ -222,6 +235,9 @@ def ConvertDqLayoutExpected : Prop :=
       ∀ (env : SourceEnv) (tiles : ℕ), HasTile env tiles →
       ∀ (input) (s : Fin Nsplit) (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin H) (d : Fin D),
         let outcome : Outcome _ _ _ := ⟨(), input, (), spec.f_math () input⟩
+        Derives layout env () input [b] (seqlen_q b)
+          (problemLength env "params.cu_seqlens_q" "params.seqlen_q" b) ∧
+        Passes layout () input "nsplits" Nsplit ∧
         Passes layout () input "params.scale_softmax_rp_dropout" input.scale_softmax_rp_dropout ∧
         Reads layout env () input [s, b, i, h, d] (input.dq_accum s b i h d)
           (env.value "params.dq_accum_ptr")

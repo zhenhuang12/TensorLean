@@ -45,6 +45,18 @@ theorem writes_of {State In Out β : Type} {layout : Spec.Layout State In Out} {
     Writes layout env outcome index value base offset :=
   ⟨view, List.mem_of_getElem? found, places⟩
 
+theorem derives_of {State In Out β : Type} {layout : Spec.Layout State In Out} {env : SourceEnv}
+    {state : State} {input : In} {index : List ℕ} {value : β} {number : ℤ} (position : ℕ)
+    {view : TensorLayout (State × In)} {baseExpr : Expr} {entry : view.α}
+    (found : layout.inputs[position]? = some view) (scalar : view.f_layout.isNone)
+    (baseEntry : entryAt? view.shape view.var index = some baseExpr)
+    (valueEntry : entryAt? view.shape (view.tensor (state, input)) index = some entry)
+    (same : view.α = β) (valueEq : cast same entry = value)
+    (baseEq : exprValue env baseExpr = number) :
+    Derives layout env state input index value number :=
+  ⟨view, List.mem_of_getElem? found, scalar, by rw [baseAt, baseEntry, Option.map_some, baseEq], same,
+    by rw [valueEntry, Option.map_some, valueEq]⟩
+
 theorem passes_of {State In Out β : Type} {layout : Spec.Layout State In Out} {state : State}
     {input : In} {name : String} {value : β} (position : ℕ)
     {view : TensorLayout (State × In)} (found : layout.inputs[position]? = some view)
@@ -76,6 +88,10 @@ elab "evaluate_layout" : tactic => do
   replaceMainGoal [← goal.change evaluated]
   evalTactic (← `(tactic| simp only [exprValue]))
 
+/-- Turns the truncating division of natural numbers into the division of integers. -/
+macro "natural_division" : tactic =>
+  `(tactic| (simp only [← Nat.cast_mul, ← Int.ofNat_tdiv, ← Int.ofNat_tmod]; push_cast))
+
 /-- Reads one entry off a shape, one index at a time. -/
 macro "read_entry" : tactic =>
   `(tactic| ((repeat refine (entryAt?_dim _ _ _).trans ?_); exact rfl))
@@ -92,6 +108,11 @@ macro "reads_at " position:num : tactic =>
 /-- `writes_at n` proves `Writes` with the tensor at position `n` of the outputs. -/
 macro "writes_at " position:num : tactic =>
   `(tactic| (refine writes_of $position rfl ?_; place_entry))
+
+/-- `derives_at n` proves `Derives` with the entry at position `n` of the inputs. -/
+macro "derives_at " position:num : tactic =>
+  `(tactic| (refine derives_of $position rfl rfl (by read_entry) (by read_entry) rfl rfl ?_
+             evaluate_layout))
 
 /-- `passes_at n` proves `Passes` with the scalar at position `n` of the inputs. -/
 macro "passes_at " position:num : tactic =>
