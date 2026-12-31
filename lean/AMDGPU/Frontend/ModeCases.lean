@@ -237,7 +237,7 @@ theorem abi_mode_expected : AbiModeExpected := by
   split at read
   swap
   · cases read
-  iterate 4 obtain ⟨_, _, read⟩ := Result.bind_ok read
+  iterate 3 obtain ⟨_, _, read⟩ := Result.bind_ok read
   obtain ⟨_, denormals, read⟩ := Result.bind_ok read
   have denormals := require_ok denormals
   iterate 7 obtain ⟨_, _, read⟩ := Result.bind_ok read

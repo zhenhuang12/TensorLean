@@ -32,19 +32,19 @@ import AMDGPU.Frontend.Programs.BwdPreprocess950
 
 | PTX 声明 | 对证书作者的保证 | AMD 对应 |
 | --- | --- | --- |
-| `Tok`、`LTok`、`isWordChar`、`digitVal`、`natIn`、`literal?`、`takeWord`、`tokLine`、`tokens` | 文本变为带行号的记号，非法字符报错 | `File`、`field`、`read`、`slice`、`words`、`bytes`、`sections`、`symbols`。`field_expected`、`read_expected`、`lists_expected`、`slice_expected` 说明每个数是哪些字节，越界读取报出字节位置 |
-| `tokens` 返回的 `.version`、`.target` 头 | 目标可知 | `File.target`，接受 code object V5 和 V6，未知处理器和未知标志位报错。`captured_files_expected`、`wrong_files_expected` |
-| 记号流中没有的内容报错 | 文件只有一种读法 | `File.container`，见[容器](#容器)。`wrong_sections_expected`、`unsupported_sections_expected`、`wrong_segments_expected`、`wrong_dynamic_expected`、`wrong_symbols_expected`、`wrong_static_expected` |
-| `lineLocs`、`lineChains` | 每行指令的源码位置和内联调用链 | `File.lineInfo`、`LineInfo.location`、`sites`、`chain`。`ranges_expected`、`location_expected`、`sites_expected`、`captured_lines_expected`、`wrong_lines_expected` |
+| `Tok`、`LTok`、`isWordChar`、`digitVal`、`natIn`、`literal?`、`takeWord`、`tokLine`、`tokens` | 文本变为带行号的记号，非法字符报错 | `File`、`field`、`read`、`slice`、`words`、`bytes`、`sections`、`symbols`。`field_expected`、`read_expected`、`lists_expected`、`slice_expected` 说明每个数是哪些字节，越界读取报出字节位置。`slice_expected` 是充要条件：区间在文件内时才有结果，且结果只含这些字节 |
+| `tokens` 返回的 `.version`、`.target` 头 | 目标可知 | `File.target`。`header_expected` 是充要条件：头部的 12 个固定字段、ABI 版本 3 或 4、`e_flags` 的处理器和特性都符合 [LexFormsSpec](../../lean/AMDGPU/Frontend/LexFormsSpec.lean) 中独立写出的表。`captured_files_expected`、`wrong_files_expected` |
+| 记号流中没有的内容报错 | 文件只有一种读法 | `File.container`，见[容器](#容器)。`section_check_expected`、`section_forms_expected`、`segment_forms_expected`：对任意文件，读取成功则每个节的名字、类型、标志、地址和每个段的类型、标志都在独立的表中，段内容在文件内且装载地址递增。反例见 `wrong_sections_expected`、`unsupported_sections_expected`、`wrong_segments_expected`、`wrong_dynamic_expected`、`wrong_symbols_expected`、`wrong_static_expected` |
+| `lineLocs`、`lineChains` | 每行指令的源码位置和内联调用链 | `File.lineInfo`、`LineInfo.location`、`sites`、`chain`。`line_table_expected`、`line_program_expected`、`attribute_forms_expected`、`unit_expected`：对任意字节，读取成功则行号程序的每个操作、标准操作码表、文件号、属性 form 和编译单元头都属于 [LineProgramSpec](../../lean/AMDGPU/Frontend/LineProgramSpec.lean) 按 DWARF 4 写出的规则。`ranges_expected`、`location_expected`、`sites_expected`、`captured_lines_expected`、`wrong_lines_expected` |
 
 ## Env
 
 | PTX 声明 | 保证 | AMD 对应 |
 | --- | --- | --- |
 | `POp` | 操作数的语法 | 无文本操作数，由 `Decode.instruction` 从编码字段直接得到 |
-| `RegDecl`、`index?`、`reg?`、`reg`、`regOrSink`、`opnd` | 只引用已声明的寄存器 | `checkRegisters`、`registers_expected`：寄存器都在 descriptor 分配的范围内 |
-| `sym`、`addr` | 符号与参数名解析为地址 | `File.symbols`、`File.symbol`（`symbol_expected`、`two_kernel_containers_expected`、`wrong_pairs_expected`、`wrong_symbols_expected`）、`Kernel.argument`、`argumentNamed`（`argument_expected`） |
-| `label` | 分支目标存在 | `checkTargets`（`targets_expected`）：执行始终停留在指令起点，负目标被拒绝 |
+| `RegDecl`、`index?`、`reg?`、`reg`、`regOrSink`、`opnd` | 只引用已声明的寄存器 | `checkRegisters`、`registers_expected`：寄存器都在 descriptor 分配的范围内。`register_messages_expected`：第一个越界寄存器连同字的位置和名字报出 |
+| `sym`、`addr` | 符号与参数名解析为地址 | `File.symbols`、`File.symbol`（`symbol_expected` 是充要条件，`symbol_messages_expected` 给出每种拒绝的消息，另有 `two_kernel_containers_expected`、`wrong_pairs_expected`、`wrong_symbols_expected`）、`Kernel.argument`、`argumentNamed`（`argument_expected`、`argument_messages_expected`） |
+| `label` | 分支目标存在 | `checkTargets`（`targets_expected`）：执行始终停留在指令起点，`s_branch` 和 `s_cbranch` 都不能指向代码之前。`target_messages_expected`、`entry_messages_expected`：拒绝时报出字的位置 |
 
 ## Instr
 
@@ -94,7 +94,7 @@ descriptor 的舍入、非规格化、IEEE、DX10_CLAMP、TG_SPLIT 等模式及�
 | 内容 | 要求 |
 | --- | --- |
 | 节 | 名称不重复，类型和标志与 `sectionForms` 一致。装载的节有序、不重叠，位置和权限与所在的段一致 |
-| 段 | 类型已知，装载的段有序、不重叠。`PT_DYNAMIC`、`PT_NOTE` 与对应的节一致 |
+| 段 | 类型和标志与 `segmentForms` 一致，装载的段有序、不重叠。`PT_DYNAMIC`、`PT_NOTE` 与对应的节一致 |
 | 动态表 | 恰有 `DT_SYMTAB`、`DT_SYMENT`、`DT_STRTAB`、`DT_STRSZ`、`DT_GNU_HASH`、`DT_HASH` 和结尾，值与各节一致 |
 | 符号 | 核对类型、绑定、可见性、所属节和范围，互不重叠，名称不重复。每个 kernel 与其 `.kd` 成对。`.dynsym` 与 `.symtab` 的全局符号相同 |
 | metadata | `.symbol` 等于 `.name` 加 `.kd`，与符号一一对应。`.address_space` 与参数种类对应 |
@@ -186,7 +186,7 @@ python3 tests/amdgpu/mutate_frontend.py --scratch /tmp/mutants --jobs 24
 
 | PTX 声明 | 保证 | AMD 对应 |
 | --- | --- | --- |
-| `moduleIdFree`、`isLocationLine`、`assertedDifferences` | 加入断言后编译出的 PTX 与原 PTX 相同，行号可对应 | 副本不参与编译，被验证的始终是采集件。`recoverSource`、`recover_expected`、`plain_expected`、`source_line_expected`、`wrong_copies_expected`：除去断言注释后与采集源码逐行相同。采集源码与采集件的关系见[源码与采集件的对应](#源码与采集件的对应) |
+| `moduleIdFree`、`isLocationLine`、`assertedDifferences` | 加入断言后编译出的 PTX 与原 PTX 相同，行号可对应 | 副本不参与编译，被验证的始终是采集件。`recoverSource`、`recover_expected`、`recover_complete_expected`、`marks_expected`、`plain_expected`、`source_line_expected`、`wrong_copies_expected`、`wrong_recovers_expected`：除去断言注释后与采集源码逐行相同，无错误的副本都能还原，否则报出第一处错误的行号。采集源码与采集件的关系见[源码与采集件的对应](#源码与采集件的对应) |
 
 ## Anchors（一份采集件未完成）
 

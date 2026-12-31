@@ -179,7 +179,7 @@ theorem table {file : File} {s : Section} (accepted : (file.lineTable s).isOk = 
 theorem form {file : File} {offset kind number next : Nat}
     (accepted : file.formValue offset kind = .ok (number, next))
     (wrong : kind ∉ [0x01, 0x05, 0x06, 0x07, 0x0b, 0x0c, 0x0e, 0x13, 0x17, 0x0f, 0x19, 0x08, 0x18]) :
-    ¬FormsExpected := by
+    ¬AttributeFormsExpected := by
   intro holds
   rcases holds _ _ _ _ _ accepted with ⟨_, fixed, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩ | ⟨rfl, _⟩
   · simp only [fixedForms, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at fixed

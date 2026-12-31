@@ -72,6 +72,23 @@ theorem read_format_rejects : ReadFormatRejects := by
   unfold readFormat
   split <;> simp_all [Except.toOption]
 
+theorem read_width_rejects : ReadWidthRejects := by
+  intro target bits signed other
+  obtain ⟨message, unknown⟩ : ∃ message, readWidth (.num bits) = .error message := by
+    have number : (Json.num bits).getNat? = .ok bits := rfl
+    unfold readWidth
+    simp only [number, bind, Except.bind]
+    split
+    · exact absurd rfl (other .w8)
+    · exact absurd rfl (other .w16)
+    · exact absurd rfl (other .w32)
+    · exact absurd rfl (other .w64)
+    · exact ⟨_, rfl⟩
+  rw [readType]
+  change ((readWidth (.num bits)).bind _).toOption = none
+  rw [unknown]
+  rfl
+
 theorem read_var_expected : ReadVarExpected := by
   intro target
   refine ⟨fun offset json type written => ?_, fun _ => rfl, fun _ _ => rfl, fun _ => rfl⟩

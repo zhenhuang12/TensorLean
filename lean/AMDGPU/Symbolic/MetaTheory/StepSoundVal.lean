@@ -198,7 +198,7 @@ theorem laneBit_runs {r : Regs} {G : Graph} {low high : Id} (bound : ∀ id ∈ 
 /-- Completing a symbolic operation does the register writes of the operation. -/
 theorem SymOp.complete_sound {S : SymRegs} {r : Regs} (h : S.Describes env r) {op : SymOp}
     {pending : Pending} (is : OpIs env S.graph op pending) (view : View) :
-    (op.complete view S).1.Describes env (r.setAll (pending.regWrites (env.memory view))) ∧
+    (op.complete view S).1.Describes env (r.setAll (pending.writes (env.memory view))) ∧
       S.graph.Le (op.complete view S).1.graph := by
   obtain ⟨bound, uniform, rfl⟩ := is
   cases op with
@@ -212,7 +212,8 @@ theorem SymOp.complete_sound {S : SymRegs} {r : Regs} (h : S.Describes env r) {o
         rw [uniform low (by simp [SymOp.scalars]), uniform high (by simp [SymOp.scalars])])
       zero.post count 0 zero.describes (.refl _)
     refine ⟨?_, zero.le.trans all.2⟩
-    simp only [SymOp.denote, Pending.regWrites, zipIdx_range]
+    simp only [SymOp.denote, Pending.writes, Pending.spills, Pending.regWrites, List.nil_append,
+      zipIdx_range]
     exact all.1
   | vload dst low high address deltas =>
     simp only [SymOp.ids, List.mem_cons, forall_eq_or_imp] at bound
@@ -230,11 +231,12 @@ theorem SymOp.complete_sound {S : SymRegs} {r : Regs} (h : S.Describes env r) {o
       (fun id member => lt_of_lt_of_le (bound.2.2 id member) condition.le.size) condition.post
       deltas 0 condition.describes (.refl _)
     refine ⟨?_, condition.le.trans all.2⟩
-    have writes : ((SymOp.vload dst low high address deltas).denote env S.graph).regWrites
+    have writes : ((SymOp.vload dst low high address deltas).denote env S.graph).writes
         (env.memory view) = deltas.zipIdx.map fun entry => .v (dst + entry.2)
           (laneMask env S.graph low high) (Vector.ofFn fun lane => ((address.byte? env S'.graph
             entry.1 lane).map (env.memory view address.space).read).getD 0) := by
-      simp only [SymOp.denote, Pending.regWrites, List.zipIdx_map, List.map_map, same]
+      simp only [SymOp.denote, Pending.writes, Pending.spills, Pending.regWrites, List.nil_append,
+        List.zipIdx_map, List.map_map, same]
       refine List.map_congr_left fun entry _ => ?_
       refine congrArg (RegWrite.v _ _) (Vector.ext fun n lt => ?_)
       simp only [Vector.getElem_map, Vector.getElem_ofFn, Prod.map]
@@ -253,10 +255,10 @@ theorem SymOp.complete_sound {S : SymRegs} {r : Regs} (h : S.Describes env r) {o
       (fun id member => lt_of_lt_of_le (bound.2.2 id member) condition.le.size) condition.describes
       (.refl _)
     refine ⟨?_, condition.le.trans all.2⟩
-    have writes : ((SymOp.deliver dst low high values).denote env S.graph).regWrites
+    have writes : ((SymOp.deliver dst low high values).denote env S.graph).writes
         (env.memory view) = values.zipIdx.map fun entry => .v (dst + entry.2)
           (laneMask env S.graph low high) (Vector.ofFn (S'.graph.value env entry.1)) := by
-      simp only [SymOp.denote, Pending.regWrites, List.zipIdx_map, List.map_map]
+      simp only [SymOp.denote, Pending.writes_deliver, List.zipIdx_map, List.map_map]
       refine List.map_congr_left fun entry member => ?_
       have used := bound.2.2 entry.1 (List.fst_mem_of_mem_zipIdx member)
       simp only [Function.comp_apply, Prod.map, condition.le.value env entry.1 used]
@@ -272,7 +274,7 @@ theorem SymOp.complete_sound {S : SymRegs} {r : Regs} (h : S.Describes env r) {o
         let upper ← node (.readTransposed target view.lds delta true) [offset]
         pure [Write.v dst all lower, Write.v (dst + 1) all upper]) fun G' writes =>
           List.Forall₂ (WriteIs env G') writes (((SymOp.tload target dst offset delta).denote env
-            S.graph).regWrites (env.memory view)) :=
+            S.graph).writes (env.memory view)) :=
       .bind (lit_runs _) fun _ _ _ one => .bind (node1_runs (by known)) fun _ _ _ lower =>
         .bind (node1_runs (by known)) fun _ _ _ upper => .pure fun G' _ => by
           have all : Denotes env G' _ fun lane => flag Pending.allLanes[lane] :=
@@ -294,7 +296,7 @@ theorem SymOp.complete_sound {S : SymRegs} {r : Regs} (h : S.Describes env r) {o
         let value ← node (.lanes (.narrow form)) [bits, old]
         pure [Write.v dst mask value]) fun G' writes =>
           List.Forall₂ (WriteIs env G') writes (((SymOp.nload form dst low high address delta
-            old).denote env S.graph).regWrites (env.memory view)) :=
+            old).denote env S.graph).writes (env.memory view)) :=
       .bind (laneBit_runs (by simp [bound.1, bound.2.1]) uniform) fun G1 _ le enabled =>
         .bind (Address.load_runs (fun id member => lt_of_lt_of_le (bound.2.2.2 id member) le.size) view
           delta) fun _ _ _ bits => .bind (node2_runs bits (by known)) fun _ _ _ value =>
@@ -313,6 +315,7 @@ theorem OpIs.dest {env : Env} {G : Graph} {op : SymOp} {pending : Pending}
   cases op <;> constructor <;>
     simp [SymOp.dest, SymOp.denote, Pending.vregs, Pending.sregs, Dest.registers, Pending.cache,
       List.range_succ]
+  split <;> rfl
 
 theorem OpIs.space {env : Env} {G : Graph} {op : SymOp} {pending : Pending}
     (h : OpIs env G op pending) (global : op.isGlobal = true) : pending.space = .global := by
@@ -713,7 +716,7 @@ theorem SymPoint.Describes.stores_mono {env : Env} {p : SymPoint} {x : Point}
 /-- `Plan.push` for a load that reads the start of the interval, as in `Plan.Next.vm`. -/
 def issued (view : Space → Memory) (x : Point) (queue : Queue) (op : Pending) (next : Nat) : Point :=
   let y := { x with
-    regs := x.regs.setAll (op.regWrites view), pc := next
+    regs := x.regs.setAll (op.writes view), pc := next
     issued := op :: x.issued, recent := op :: x.recent }
   match queue with
   | .vm => { y with vm := x.vm ++ [op] }

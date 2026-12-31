@@ -250,7 +250,7 @@ theorem line_table_expected : LineTableExpected := by
 
 /-! ### Debugging entries -/
 
-theorem forms_expected : FormsExpected := by
+theorem attribute_forms_expected : AttributeFormsExpected := by
   intro file offset form value next read
   have fixed {width : Nat} (known : (form, width) ∈ fixedForms)
       (read : (do return (← file.read offset width, offset + width) : Result (Nat × Nat)) = .ok (value, next)) :

@@ -9,7 +9,7 @@ namespace AMDGPU.Frontend
 theorem abi_expected : AbiExpected := by
   intro file name k addedLds abi read made
   obtain ⟨_, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _, _,
-    _, _, _, _, _, _, group, _, kernarg, _, _, _, _, ⟨_, _, _, _, _, count, few, _, inside, _⟩, _⟩
+    _, _, _, _, _, _, group, private_, kernarg, _, _, _, _, ⟨_, _, _, _, _, count, few, _, inside, _⟩, _⟩
     :=
     kernel_expected file name k read
   unfold Kernel.abi at made
@@ -23,7 +23,7 @@ theorem abi_expected : AbiExpected := by
   have inside : 4 * (k.descriptor.preloadOffset + k.descriptor.preloadWords) ≤
       k.metadata.kernargBytes := by
     rcases kernarg with unspecified | same <;> omega
-  refine ⟨rfl, rfl, by dsimp only; rw [group], rfl, fun L => ?_, few, inside, rfl, entered,
+  refine ⟨rfl, rfl, by dsimp only; rw [group], private_, rfl, fun L => ?_, few, inside, rfl, entered,
     fun pc => ?_⟩
   · rw [count]
     simp only [Lowering.Abi.userWords, Lowering.Abi.pointerWords, Lowering.Abi.preloadWords,

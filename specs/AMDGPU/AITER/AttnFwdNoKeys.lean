@@ -30,6 +30,7 @@ def launchAbi (descriptor : List Nat) : Except String Abi := do
       userSgprCount := d.userSgprs, dispatchPtr := d.dispatchPtr, queuePtr := d.queuePtr
       kernargPtr := d.kernargPtr, dispatchId := d.dispatchId
       privateSegmentSize := if d.privateSizeSgpr then some (BitVec.ofNat 32 d.privateBytes) else none
+      privateBytes := d.privateBytes
       preloadLength := d.preloadWords, preloadOffset := d.preloadOffset
       groupIdX := d.groupIdX, groupIdY := d.groupIdY, groupIdZ := d.groupIdZ
       workItemId := ⟨d.workItemDims, small⟩, kernargBytes := d.kernargBytes

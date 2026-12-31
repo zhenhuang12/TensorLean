@@ -352,12 +352,12 @@ MUTANTS = {
     ),
     "form-strx1": (
         [("LineInfo", "| 0x0b | 0x0c => return", "| 0x0b | 0x0c | 0x1a => return")],
-        "FormsExpected",
+        "AttributeFormsExpected",
         FORM.format("0x1a", 1, 1),
     ),
     "form-reference": (
         [("LineInfo", "| 0x01 | 0x07 => return", "| 0x01 | 0x07 | 0x20 => return")],
-        "FormsExpected",
+        "AttributeFormsExpected",
         FORM.format("0x20", 1, 8),
     ),
     "form-line-string": (
@@ -368,7 +368,7 @@ MUTANTS = {
                 "| 0x06 | 0x0e | 0x13 | 0x17 | 0x1f => return",
             )
         ],
-        "FormsExpected",
+        "AttributeFormsExpected",
         FORM.format("0x1f", 1, 4),
     ),
     # names

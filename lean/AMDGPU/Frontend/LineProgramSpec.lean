@@ -171,7 +171,7 @@ def FormIs (file : File) (offset form value next : Nat) : Prop :=
   form = 0x08 ∧ value = 0 ∧ (∃ text, NameAt file offset text ∧ next = offset + text.length + 1) ∨
   form = 0x18 ∧ value = 0 ∧ ∃ size after, UnsignedAt file offset size after ∧ next = after + size
 
-def FormsExpected : Prop :=
+def AttributeFormsExpected : Prop :=
   ∀ (file : File) (offset form value next : Nat), file.formValue offset form = .ok (value, next) →
     FormIs file offset form value next
 

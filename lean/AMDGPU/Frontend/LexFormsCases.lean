@@ -175,7 +175,7 @@ theorem section_forms_expected : SectionFormsExpected := by
 
 /-! ### Segments -/
 
-theorem ordered_ok : ∀ {segments : List Segment} {stop : Nat}, File.requireOrdered stop segments = .ok () →
+theorem segments_ordered : ∀ {segments : List Segment} {stop : Nat}, File.requireOrdered stop segments = .ok () →
     (∀ s ∈ segments, stop ≤ s.address) ∧
       segments.Pairwise fun a b => a.address + a.memory ≤ b.address := by
   intro segments
@@ -208,7 +208,7 @@ theorem segment_forms_expected : SegmentFormsExpected := by
   obtain rfl := (read_ok countAt).2
   obtain ⟨length, each⟩ := mapM_range all
   refine ⟨length, ?_, fun index s here => ?_⟩
-  · have := (ordered_ok ordered).2
+  · have := (segments_ordered ordered).2
     simpa only [show File.isLoad = fun s => decide (s.kind = 1) from rfl] using this
   have made := each index s here
   unfold File.segment at made

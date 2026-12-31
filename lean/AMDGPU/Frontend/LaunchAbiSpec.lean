@@ -18,33 +18,35 @@ def AbiExpected : Prop :=
   ∀ (file : File) (name : String) (k : Kernel) (addedLds : Nat) (abi : Abi),
     file.kernel name = .ok k → k.abi addedLds = .ok abi →
     abi.kernargBytes = k.metadata.kernargBytes ∧ abi.kernargAlign = k.metadata.kernargAlign ∧
-    abi.ldsBytes = k.metadata.groupBytes + addedLds ∧ abi.mode = k.descriptor.mode ∧
+    abi.ldsBytes = k.metadata.groupBytes + addedLds ∧ abi.privateBytes = k.metadata.privateBytes ∧
+    abi.mode = k.descriptor.mode ∧
     (∀ L : Dispatch, (abi.userWords L .preloading).length = abi.userSgprCount) ∧
     abi.userSgprCount ≤ 16 ∧ 4 * (abi.preloadOffset + abi.preloadLength) ≤ abi.kernargBytes ∧
     abi.firstPc 0 .plain = k.plainEntry ∧ abi.firstPc 0 .preloading = k.preloadedEntry ∧
     ∀ pc, pc ∈ k.entryPoints ↔ ∃ firmware, abi.firstPc 0 firmware = pc
 
 /-- The interface of the captured kernels: the kernarg pointer in `s0` and `s1`, then 14 preloaded
-words, then the workgroup ids. Only the kernarg size differs. -/
-def capturedAbi (kernargBytes ldsBytes : Nat) : Abi :=
-  { userSgprCount := 16, preloadLength := 14, kernargBytes, kernargAlign := 8, ldsBytes
+words, then the workgroup ids. The kernarg size differs, and gfx942's `attn_fwd` has a
+private segment. -/
+def capturedAbi (kernargBytes ldsBytes privateBytes : Nat) : Abi :=
+  { userSgprCount := 16, preloadLength := 14, kernargBytes, kernargAlign := 8, ldsBytes, privateBytes
     mode := .standard }
 
 /-- What `Abi` holds, as values that can be compared. -/
 def abiFields (abi : Abi) : List Nat × List Bool × Option (BitVec 32) × Nat :=
   ([abi.userSgprCount, abi.preloadLength, abi.preloadOffset, abi.workItemId, abi.kernargBytes,
-      abi.kernargAlign, abi.ldsBytes, abi.mode],
+      abi.kernargAlign, abi.ldsBytes, abi.privateBytes, abi.mode],
     [abi.dispatchPtr, abi.queuePtr, abi.kernargPtr, abi.dispatchId, abi.groupIdX, abi.groupIdY,
       abi.groupIdZ], abi.privateSegmentSize, abi.hidden.length)
 
 /-- The group memory of 256, 16384 and 32768 bytes is the `shared` entry of each capture's
 `kernel.json`, which Triton's launcher adds to the packet. -/
 def CapturedAbiExpected : Prop :=
-  ∀ entry ∈ [(Captures.attnFwd950, 168, 32768), (Captures.bwdPreprocess950, 80, 256),
-      (Captures.bwdNoncausal950, 232, 16384), (Captures.attnFwd942, 168, 32768),
-      (Captures.bwdPreprocess942, 80, 256), (Captures.bwdNoncausal942, 232, 16384)],
-    let (file, kernargBytes, added) := entry
-    (file.onlyKernel >>= (·.abi added)).map abiFields = .ok (abiFields (capturedAbi kernargBytes added))
+  ∀ entry ∈ [(Captures.attnFwd950, 168, 32768, 0), (Captures.bwdPreprocess950, 80, 256, 0),
+      (Captures.bwdNoncausal950, 232, 16384, 0), (Captures.attnFwd942, 168, 32768, 180),
+      (Captures.bwdPreprocess942, 80, 256, 0), (Captures.bwdNoncausal942, 232, 16384, 0)],
+    let (file, kernargBytes, added, privateBytes) := entry
+    (file.onlyKernel >>= (·.abi added)).map abiFields = .ok (abiFields (capturedAbi kernargBytes added privateBytes))
 
 /-- `Abi.ofDescriptor`, which certificates use on the descriptor's words, gives the same interface for
 the captured `_bwd_preprocess`, and its input is the descriptor in the file. -/

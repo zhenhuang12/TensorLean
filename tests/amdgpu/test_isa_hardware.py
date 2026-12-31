@@ -31,10 +31,14 @@ open AMDGPU.Frontend
 def kept : File := code_object% "kept.hsaco"
 def flushing : File := code_object% "flushing.hsaco"
 def operands : File := code_object% "operands.hsaco"
+def private_ : File := code_object% "private.hsaco"
 def answer (file : File) : String := match file.onlyKernel with | .ok _ => "accepted" | .error message => message
 #eval answer kept
 #eval answer flushing
 #eval answer operands
+#eval match private_.onlyKernel >>= (·.abi) with
+  | .ok abi => s!"{abi.privateBytes} {abi.userSgprCount}"
+  | .error message => message
 """
 
 # Each mutant with a case that must fail, on every target that has the case.
@@ -146,6 +150,8 @@ class Reports(unittest.TestCase):
                 (report["launch"], "mode_register", ["0x000003c0"]),
                 (report["launch"], "dispatches", report["launch"]["dispatches"][1:]),
                 (report["launch"]["dispatches"][0], "failures", ["wave 0"]),
+                (report["launch"]["dispatches"][-1], "private_bytes", 0),
+                (report["launch"]["flat_scratch"], "waves", 0),
             ],
             "waves": [
                 (report["waves"]["poll"], "errors", 1),
@@ -169,9 +175,11 @@ class LaunchProbe(unittest.TestCase):
         source = isa_launch.assembly("gfx942")
         flushing = source.replace("denorm_mode_32 3", "denorm_mode_32 0")
         operands = source.replace("denorm_mode_32 3", "denorm_mode_32 1")
+        private = isa_launch.assembly("gfx942", isa_launch.PRIVATE)
+        files = {"kept": source, "flushing": flushing, "operands": operands, "private": private}
         with tempfile.TemporaryDirectory(dir="/tmp") as directory:
             directory = Path(directory)
-            for name, text in (("kept", source), ("flushing", flushing), ("operands", operands)):
+            for name, text in files.items():
                 (directory / f"{name}.s").write_text(text)
                 isa_launch.assemble(CLANG, "gfx942", directory / f"{name}.s", directory / f"{name}.hsaco")  # fmt: skip
             program = directory / "Probe.lean"
@@ -180,9 +188,10 @@ class LaunchProbe(unittest.TestCase):
                 ["lake", "env", "lean", program], cwd=hardware.ROOT / "lean",
                 capture_output=True, text=True, check=False,
             )  # fmt: skip
-        *accepted, rejected = output.stdout.splitlines()
+        *accepted, rejected, interface = output.stdout.splitlines()
         self.assertEqual(accepted, ['"accepted"'] * 2)
         self.assertIn("FLOAT_DENORM_MODE_32 is 1, expected 0 or 3", rejected)
+        self.assertEqual(interface, '"180 6"')
 
 
 class Comparison(unittest.TestCase):
