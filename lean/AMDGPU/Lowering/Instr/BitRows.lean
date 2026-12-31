@@ -2,7 +2,7 @@ import AMDGPU.Lowering.Instr.ShiftRows
 
 /-! Proofs for the PTX `popc`, `clz`, `bfind` and `lop3`. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-! ### `popc` -/
 
@@ -310,4 +310,4 @@ theorem table_expected : TableExpected := by
       cases a.getLsbD i <;> cases b.getLsbD i <;> cases c.getLsbD i <;> rfl
     · rw [decide_eq_false bound, Bool.false_and, BitVec.getLsbD_of_ge _ _ (by omega)]
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

@@ -5,7 +5,7 @@ Proofs for the PTX `mul.hi`, `min`, `max`, `max.relu`, `neg`, `abs`, `not`, `mul
 `mad.wide` and `addc`.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 theorem value_half (a : Word) : RegWidth.w16.value [a] = a.toNat % 2 ^ 16 := rfl
 theorem value_word (a : Word) : RegWidth.w32.value [a] = a.toNat := rfl
@@ -804,4 +804,4 @@ theorem binary_expected : BinaryExpected := by
     obtain ⟨signed, width⟩ := type
     cases width <;> exact row
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

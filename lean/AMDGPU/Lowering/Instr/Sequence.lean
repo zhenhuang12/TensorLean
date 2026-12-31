@@ -5,7 +5,7 @@ Straight-line instruction sequences. `Run` follows `Instr.effect` on one wave. `
 such a run into steps of the interleaved machine, with every other wave and all memory untouched.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-- `code` only writes registers and takes `r` to `r'`, wherever it is placed. -/
 inductive Run : List Instr → Regs → Regs → Prop where
@@ -135,4 +135,4 @@ theorem run_single {instr : Instr} {r : Regs} {writes : List RegWrite}
     (effect : ∀ next, instr.effect r next = .regs writes next) : Run [instr] r (r.setAll writes) :=
   .cons effect (.nil _)
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

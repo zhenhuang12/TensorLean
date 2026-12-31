@@ -9,7 +9,7 @@ An address of a box element is the base plus a sum of coordinates times strides,
 compute. An element outside the tensor has no address. The code for the bounds leaves its lanes in a mask.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-- The code before and after the load of one word: the lanes of the mask `within` load, the others keep 0. -/
 def boxBefore (temp saved within : Nat) : List Instr :=
@@ -86,4 +86,4 @@ def GroupCountExpected : Prop :=
     let last := groups.drop (groups.length - n)
     vm.length ≤ last.flatten.length ↔ vm <:+ last.flatten
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

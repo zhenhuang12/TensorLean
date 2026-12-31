@@ -10,7 +10,7 @@ members of an operation are therefore the active lanes of the same warp.
 Inactive lanes keep their destination registers and predicates.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-- The active lanes in the warp of `lane`, in ascending order. -/
 def members (r : Regs) (lane : Fin 64) : List (Fin 64) :=
@@ -267,4 +267,4 @@ def ShuffleRowExpected : Prop :=
         (r.exec[lane] = false → (r'.vgpr dst)[lane] = (r.vgpr dst)[lane])) ∧
       Keeps r r' (dst :: t.vregs) (p :: (p + 1) :: t.sregs)
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

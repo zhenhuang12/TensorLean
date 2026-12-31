@@ -3,7 +3,7 @@ import AMDGPU.Lowering.Instr.Straight
 
 /-! Steps shared by the warp operations: the lane number and the words of lane masks. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 theorem Keeps.refl (r : Regs) : Keeps r r [] [] := ⟨fun _ _ => rfl, fun _ _ => rfl⟩
 
@@ -193,4 +193,4 @@ theorem warp_words (t : Scratch) (p : Nat) (r : Regs) (free : t.s + 16 ≤ execR
         simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false, false_or] at member ⊢
         omega
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

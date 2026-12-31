@@ -425,11 +425,14 @@ def dispatch(args):
 
 def wrap(args):
     """Rows from element 2^31 on read what lies 2^32 elements before them. `Out` and `DO` are placed in
-    larger tensors, so that this is known memory: 2 and 3 where the inputs hold 1."""
+    larger tensors, so that this is known memory: 2 and 3 where the inputs hold 1. The varlen batch
+    has the same rows, as two sequences packed one after the other."""
     import torch
 
-    batch, queries, heads, head = shape = (2, 65600, 128, 128)
-    before, count = 2**31 + 2**20, batch * queries * heads * head
+    batch, queries, heads, head = 2, 65600, 128, 128
+    shape = (batch * queries, heads, head) if args.packed else (batch, queries, heads, head)
+    count = batch * queries * heads * head
+    before = 2**31 + 2**20
 
     def placed(outside):
         whole = torch.full(
@@ -438,28 +441,44 @@ def wrap(args):
         whole[before:] = 1.0
         return whole[before:].view(shape)
 
+    def zeros(rows):
+        sizes = (batch * rows, heads, head) if args.packed else (batch, rows, heads, head)
+        return torch.zeros(sizes, device="cuda", dtype=torch.bfloat16)
+
     out, d_out = placed(2.0), placed(3.0)
-    zeros = lambda rows: torch.zeros(
-        batch, rows, heads, head, device="cuda", dtype=torch.bfloat16
-    )
-    lse = torch.zeros(batch, heads, queries, device="cuda")
-    options = (None, 0.0, head**-0.5, False, -1, -1, 0.0, False)
-    launches = Observer().observe(
-        lambda: official_backward().bwd(
-            *(d_out, zeros(queries), zeros(16), zeros(16), out, lse),
-            *(None, None, None),
-            *options,
+    inputs = (d_out, zeros(queries), zeros(16), zeros(16), out)
+    window = (-1, -1, 0.0, False)
+    if args.packed:
+        lse = torch.zeros(heads, batch * queries, device="cuda")
+        offsets = [
+            torch.tensor([0, rows, 2 * rows], device="cuda").int()
+            for rows in (queries, 16)
+        ]
+        call = lambda api: api.varlen_bwd(
+            *(*inputs, lse, None, None, None, *offsets, None, queries, 16),
+            *(0.0, head**-0.5, False, False, *window),
         )
-    )
+    else:
+        lse = torch.zeros(batch, heads, queries, device="cuda")
+        call = lambda api: api.bwd(
+            *(*inputs, lse, None, None, None, None, 0.0, head**-0.5, False, *window),
+        )
+    launches = Observer().observe(lambda: call(official_backward()))
     arguments, kernel = launches[-1]
-    index = sum(
+    # Delta has the queries last, and the rows of a packed batch after the heads.
+    axis = lambda size, stride, view: (
         torch.arange(size, device="cuda").view(view) * stride
-        for size, stride, view in (
-            (batch, out.stride(0), (-1, 1, 1)),
-            (heads, out.stride(2), (1, -1, 1)),
-            (queries, out.stride(1), (1, 1, -1)),
-        )
     )
+    if args.packed:
+        index = axis(heads, out.stride(1), (-1, 1)) + axis(
+            batch * queries, out.stride(0), (1, -1)
+        )
+    else:
+        index = (
+            axis(batch, out.stride(0), (-1, 1, 1))
+            + axis(heads, out.stride(2), (1, -1, 1))
+            + axis(queries, out.stride(1), (1, 1, -1))
+        )
 
     def values(rows):
         found = arguments["Delta"][rows].unique(return_counts=True)
@@ -485,6 +504,7 @@ def main():
     parser.add_argument("--target", choices=CONFIGS, required=True)
     parser.add_argument("--aiter", required=True, help="a clean AITER worktree")
     parser.add_argument("--processes", type=int, default=16)
+    parser.add_argument("--packed", action="store_true", help="wrap: a varlen batch")
     args = parser.parse_args()
     sys.path.insert(0, args.aiter)
     globals()[args.mode](args)

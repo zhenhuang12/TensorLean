@@ -71,6 +71,75 @@ def LoadIndexWraps (target : Target) (words descriptor : List Nat) (kernargs : L
 
 namespace Wrap
 
+section
+
+variable {Group : Type} [DecidableEq Group] {waves : Nat}
+
+/-- After the schedule the wave's next instruction loads from global memory at `byte`. -/
+def LoadsNext (program : Program) (start : Machine Group waves)
+    (schedule : List (Machine.Agent Group waves)) (g : Group) (i : Fin waves) (byte : Nat) : Bool :=
+  match start.run? program schedule with
+  | none => false
+  | some m =>
+    let wave := m.wave g i
+    match wave.status, program wave.pc with
+    | .running, some (instr, size) =>
+      match instr.effect wave.regs (wave.pc + size) with
+      | .memory _ op => op.reads.contains (.global, byte) && decide (0 < op.size)
+      | _ => false
+    | _, _ => false
+
+theorem loadsNext_cases {program : Program} {start : Machine Group waves}
+    {schedule : List (Machine.Agent Group waves)} {g : Group} {i : Fin waves} {byte : Nat}
+    (next : LoadsNext program start schedule g i byte = true) :
+    ∃ m, Machine.Reachable program start m ∧ (m.wave g i).status = .running ∧
+      ∃ instr size queue op, program (m.wave g i).pc = some (instr, size) ∧
+        instr.effect (m.wave g i).regs ((m.wave g i).pc + size) = .memory queue op ∧
+        (Space.global, byte) ∈ op.reads ∧ 0 < op.size := by
+  unfold LoadsNext at next
+  split at next
+  · cases next
+  rename_i m ran
+  refine ⟨m, (Machine.schedule_expected _ _ _ _ _ _ ran).reachable, ?_⟩
+  dsimp only at next
+  split at next
+  · rename_i instr size running fetch
+    split at next
+    · rename_i queue op effect
+      obtain ⟨member, size⟩ : (Space.global, byte) ∈ op.reads ∧ 0 < op.size := by simpa using next
+      exact ⟨running, instr, _, queue, op, fetch, effect, member, size⟩
+    · cases next
+  · cases next
+
+/-- Some reachable state has that load outstanding. -/
+theorem loadsNext_sound {program : Program} {start : Machine Group waves}
+    {schedule : List (Machine.Agent Group waves)} {g : Group} {i : Fin waves} {byte : Nat}
+    (next : LoadsNext program start schedule g i byte = true) :
+    ∃ m, Machine.Reachable program start m ∧ ∃ op ∈ (m.wave g i).outstanding,
+      op.ReadsAt .global byte := by
+  obtain ⟨m, reachable, running, instr, size, queue, op, fetch, effect, member, positive⟩ :=
+    loadsNext_cases next
+  refine ⟨_, reachable.step (.issue g i (.memory running fetch effect)), op, ?_,
+    ⟨_, member, rfl, le_rfl, Nat.lt_add_of_pos_right positive⟩⟩
+  simp only [Machine.setWave, Function.update_self]
+  cases queue <;> simp [Wave.enqueue, Wave.outstanding]
+
+/-- A correct launch is allowed to read there. -/
+theorem loadsNext_readable {program : Program} {start : Machine Group waves}
+    {schedule : List (Machine.Agent Group waves)} {g : Group} {i : Fin waves} {byte : Nat}
+    (next : LoadsNext program start schedule g i byte = true) {access : Access} {final : Memory}
+    {bound : Nat} (correct : start.Correct program access final bound) : access.readable byte := by
+  obtain ⟨m, reachable, running, instr, size, queue, op, fetch, effect, member, positive⟩ :=
+    loadsNext_cases next
+  by_contra forbidden
+  refine correct.no_fault m reachable g i ⟨running, ?_⟩
+  rw [fetch]
+  refine .inr ?_
+  rw [effect]
+  exact fun allowed => forbidden ((allowed.1 _ member).2 0 positive)
+
+end
+
 open Lowering Lowering.Contract Common Source
 
 def grid : Grid := { x := 1025, y := 2, z := 128 }
@@ -182,16 +251,7 @@ def loaded (count : Nat) : List (Machine.Agent grid.Group 8) :=
 /-- What a schedule has to end in: the next instruction loads from the wrapped address. -/
 def AboutToLoad (program : Program) (firmware : Firmware)
     (schedule : List (Machine.Agent grid.Group 8)) : Bool :=
-  match (start firmware).run? program schedule with
-  | none => false
-  | some m =>
-    let wave := m.wave group 0
-    match wave.status, program wave.pc with
-    | .running, some (instr, size) =>
-      match instr.effect wave.regs (wave.pc + size) with
-      | .memory _ op => op.reads.contains (.global, wrapped) && decide (0 < op.size)
-      | _ => false
-    | _, _ => false
+  LoadsNext program (start firmware) schedule group 0 wrapped
 
 /-- A schedule up to that load proves the defect. -/
 theorem load_index_wraps {target : Target} {words descriptor : List Nat}
@@ -203,32 +263,10 @@ theorem load_index_wraps {target : Target} {words descriptor : List Nat}
   refine ⟨grid, args, kernarg, start firmware, 65600, 4299161600, 4299161600, 67174400, legal,
     starts firmware, storage, contiguous, ?_⟩
   obtain ⟨schedule, about⟩ := reaches firmware
-  unfold AboutToLoad at about
-  split at about
-  · cases about
-  rename_i m ran
-  have reachable := (Machine.schedule_expected _ _ _ _ _ _ ran).reachable
-  dsimp only at about
-  split at about
-  · rename_i instr size running fetch
-    split at about
-    · rename_i queue op effect
-      obtain ⟨member, size⟩ : (Space.global, wrapped) ∈ op.reads ∧ 0 < op.size := by simpa using about
-      constructor
-      · refine ⟨_, reachable.step (.issue group 0 (.memory running fetch effect)), row, row_active,
-          by decide, group, 0, op, ?_, wrapped, ⟨_, member, rfl, le_rfl, Nat.lt_add_of_pos_right size⟩, by decide,
-          by decide, not_readable⟩
-        simp only [Machine.setWave, Function.update_self]
-        cases queue <;> simp [Wave.enqueue, Wave.outstanding]
-      · rintro ⟨final, bound, correct⟩
-        refine correct.no_fault m reachable group 0 ⟨running, ?_⟩
-        rw [fetch]
-        refine .inr ?_
-        rw [effect]
-        intro allowed
-        exact not_readable ((allowed.1 _ member).2 0 size)
-    · cases about
-  · cases about
+  obtain ⟨m, reachable, op, member, reads⟩ := loadsNext_sound about
+  exact ⟨⟨m, reachable, row, row_active, by decide, group, 0, op, member, wrapped, reads, by decide,
+    by decide, not_readable⟩, fun ⟨_, _, correct⟩ => not_readable
+      (loadsNext_readable about correct)⟩
 
 end Wrap
 

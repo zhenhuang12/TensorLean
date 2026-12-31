@@ -1,7 +1,7 @@
 import AMDGPU.Lowering.Instr.MoveSpec
 import Mathlib.Tactic.IntervalCases
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 @[simp] theorem vsrc_scalar (r : Regs) (lane : Fin 64) (source : SSrc) :
     r.vsrc lane (.scalar source) = r.ssrc source := rfl
@@ -227,4 +227,4 @@ theorem cvta_to_shared_expected : CvtaToSharedExpected := by
     simp only [address, base, append_toNat, zero] at *
     omega
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

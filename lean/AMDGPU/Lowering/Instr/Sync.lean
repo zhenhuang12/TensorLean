@@ -1,7 +1,7 @@
 import AMDGPU.Lowering.Instr.SyncSpec
 import AMDGPU.Semantics.MachineBehaviour
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
@@ -251,4 +251,4 @@ theorem return_expected : ReturnExpected Group waves := by
         rfl
       · rw [openBarrier_other _ same]
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

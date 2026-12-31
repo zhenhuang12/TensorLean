@@ -112,7 +112,7 @@ theorem valid (compiled : Compiled target words descriptor entries main rowOf)
     finished := fun g i => congrArg Position.finished (final g i)
     barriers := fun g i => (congrArg Position.interval (final g i)).le
     stale_start := starts.coherent
-    global_covered := fun byte => by
+    global_covered := fun byte _ => by
       by_cases written : Written a grid byte
       · obtain ⟨t, active, low, high⟩ := written
         refine .inr ⟨groupOf t, 0, ?_⟩

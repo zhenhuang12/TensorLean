@@ -2,7 +2,7 @@ import AMDGPU.Lowering.Instr.ShiftRows
 
 /-! Proofs for the PTX `setp`, `and.pred`, `or.pred`, `xor.pred`, `not.pred`, `mov.pred` and `selp`. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-- An instruction with one result predicate and no register. -/
 theorem implements_bit {code : Code} {inputs : List RegWidth} {predicates : Nat}
@@ -123,4 +123,4 @@ theorem select_expected : SelectExpected := by
         cases found
         cases flag <;> exact ⟨rfl, rfl⟩
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

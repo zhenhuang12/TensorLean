@@ -3,7 +3,7 @@ import AMDGPU.Lowering.Instr.Spaced
 
 /-! Proofs for walks and loops. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 open Instr (wellSpaced maxStates)
 
@@ -128,4 +128,4 @@ theorem loop_expected : LoopExpected := by
     simp_all
   rwa [← same]
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

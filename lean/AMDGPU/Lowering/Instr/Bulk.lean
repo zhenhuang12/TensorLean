@@ -3,7 +3,7 @@ import AMDGPU.Lowering.Instr.Groups
 
 /-! Proof for `st.bulk`. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 open Instr (wellSpaced maxStates)
 
@@ -485,4 +485,4 @@ theorem store_bulk_expected : StoreBulkExpected := by
         rw [List.mem_append]
         exact fun member => member.elim outside away))
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

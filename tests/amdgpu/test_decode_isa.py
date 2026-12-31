@@ -21,9 +21,9 @@ LLVM_MC = pathlib.Path(os.environ.get("ROCM_PATH", "/opt/rocm")) / "llvm/bin/llv
 NOP = 0xBF800000
 
 
-def read_forms():
+def read_forms(path=FORMS):
     rows = []
-    for line in FORMS.read_text().splitlines():
+    for line in path.read_text().splitlines():
         code, _, text = line.partition(" | ")
         target, *words = code.split()
         rows.append((target, [int(word, 16) for word in words], text))
@@ -83,6 +83,16 @@ def disassemble(target, codes):
     }
 
 
+def cache_controls(text):
+    """The bits SC0, SC1 and NT of loads and stores, which the memory model does not need. BUFFER_INV and
+    BUFFER_WBL2, which differ in bit 18, have no meaning in it either."""
+    if text.startswith(("buffer_inv", "buffer_wbl2")):
+        return (14, 15, 18)
+    if re.match(r"buffer_(load|store)", text):
+        return (14, 15, 17)
+    return (16, 17, 25) if re.match(r"(global|flat)_(load|store)", text) else ()
+
+
 @unittest.skipUnless(shutil.which("lake"), "needs Lean")
 class DecodeTests(unittest.TestCase):
     @classmethod
@@ -122,8 +132,10 @@ class DecodeTests(unittest.TestCase):
             [(target, words) for target, words, _ in forms]
         )
         cases, sources = [], []
-        for row, (target, words, _) in enumerate(forms):
+        for row, (target, words, text) in enumerate(forms):
             for bit in range(32 * len(words)):
+                if bit in cache_controls(text):
+                    continue
                 changed = list(words)
                 changed[bit // 32] ^= 1 << bit % 32
                 cases.append((target, changed))
@@ -181,6 +193,8 @@ class DecodeTests(unittest.TestCase):
             "s_waitcnt with an export count": [0xBF8CC06F],
             "s_nop 16": [0xBF800010],
             "MUBUF flags": [0xE0502000, 0x80000000],
+            "operands of a load into LDS": [0xE0511001, 0x80000000],
+            "MUBUF opcode 21 into LDS": [0xE0551000, 0x80000000],
             "MUBUF reserved bits": [0xE0501000, 0x80200000],
             "SMEM flags": [0xC0030000, 0],
             "DS on GDS": [0xD86D0000, 0],

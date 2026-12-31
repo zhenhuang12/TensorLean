@@ -1269,8 +1269,8 @@ theorem matrix_effect (target : AMDGPU.Target) (form : MatrixForm) (dst a b : VR
   refine .bind execMask_runs fun _ _ _ h => ?_
   obtain ⟨low, high⟩ := h
   refine .bind (matrixWrites_runs (result := fun reg =>
-      form.result ((device target).matrix form.format) (r.block a form.inputRegs)
-        (r.block b form.inputRegs) (matrixAddend r form.outputRegs c) reg) fun reg => ?_)
+      form.result ((if form.clamp then (device target).clampedMatrix else (device target).matrix) form.format)
+        (r.block a form.inputRegs) (r.block b form.inputRegs) (matrixAddend r form.outputRegs c) reg) fun reg => ?_)
     fun _ writes _ h => .pure fun G' le => ?_
   · obtain ⟨first, second, third⟩ :=
       matrixArgs_eq (r := r) form.inputRegs a b (matrixAddend r form.outputRegs c reg)
@@ -1786,7 +1786,7 @@ theorem locate_runs (operand : AMDGPU.Address) :
         simp
       simp only [Op.eval, List.map, LaneOp.eval, pair_half, WideOp.eval, wide]
       rw [BitVec.add_assoc, BitVec.add_comm (BitVec.ofInt 64 offset), ← BitVec.add_assoc]
-  | flat => exact .pure fun _ _ => trivial
+  | bufferBase | flat => exact .pure fun _ _ => trivial
 
 /-- The effect of an instruction whose place is known. -/
 theorem issue_place {operand : AMDGPU.Address} {place : Place} {op : SymOp} {pending : Pending}

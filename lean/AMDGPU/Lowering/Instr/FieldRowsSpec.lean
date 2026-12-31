@@ -6,7 +6,7 @@ statement gives the result as a function of the unsigned operand values, as `Ptx
 does.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-- `bfe`: `length` bits of `a` from `position`, within the width. For a signed type the bits above
 are copies of the top bit of the field, or of the sign of `a` for a field past the top. -/
@@ -111,4 +111,4 @@ def PermuteBytesExpected : Prop :=
         sum + (if select ≥ 8 then (if byte ≥ 128 then 255 else 0) else byte) * 256 ^ i)
     | _ => none
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

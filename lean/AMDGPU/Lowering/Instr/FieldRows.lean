@@ -3,7 +3,7 @@ import AMDGPU.Lowering.Instr.BitRows
 
 /-! Proofs for the PTX `bfe`, `bfi` and `prmt`. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-! ### `bfe` -/
 
@@ -696,4 +696,4 @@ theorem permute_bytes_expected : PermuteBytesExpected := by
       let byte := (b.toNat * 2 ^ 32 + a.toNat) / 256 ^ (c.toNat / 16 ^ j % 16 % 8) % 256
       if c.toNat / 16 ^ j % 16 ≥ 8 then (if byte ≥ 128 then 255 else 0) else byte
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

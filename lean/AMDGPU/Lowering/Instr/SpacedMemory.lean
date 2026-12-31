@@ -3,7 +3,7 @@ import AMDGPU.Lowering.Instr.Spaced
 
 /-! Proofs for the wait states of sequences that access memory or repeat. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 open Instr (requiredStates wellSpaced spacedAfter)
 
@@ -46,7 +46,8 @@ theorem poll_spaced_expected : PollSpacedExpected := by
   rcases a with rfl | rfl | rfl | rfl | rfl <;> rcases b with rfl | rfl | rfl | rfl | rfl <;>
     simp [requiredStates, Instr.scalarRules, Instr.matrixRules, Instr.isValu, Instr.matrix?,
         Instr.when,
-      Instr.wideStoreData, Instr.isTrans, Instr.meets, Instr.vwrites, Instr.soperands,
+      Instr.wideStoreData, Instr.isTrans, Instr.loadsLds, Instr.meets, Instr.vwrites,
+          Instr.soperands,
           Instr.addressScalars]
 
 /-- Between instructions of copies only a store asks for a state. -/
@@ -57,7 +58,7 @@ theorem copy_states (target : Target) (first second : CopyStep) (a b : Instr) (i
   rcases inA with rfl | rfl | rfl | rfl <;> rcases inB with rfl | rfl | rfl | rfl <;>
     simp [requiredStates, Instr.scalarRules, Instr.matrixRules, Instr.isValu, Instr.matrix?,
         Instr.when,
-      Instr.isTrans, Instr.wideStoreData, meets_nil] <;>
+      Instr.isTrans, Instr.loadsLds, Instr.wideStoreData, meets_nil] <;>
     repeat (split <;> try omega)
 
 theorem copies_spaced_expected : CopiesSpacedExpected := by
@@ -94,8 +95,18 @@ theorem copies_spaced_expected : CopiesSpacedExpected := by
         (by simp [CopyStep.code]) (by intros; simp [waitAll]) _ ?_, waits,
       idle_ _ (by simp [CopyStep.code]) (by intros; simp) _ ?_, ih⟩ <;>
     · intro b member
-      simp only [CopyStep.code, List.mem_cons, List.not_mem_nil, or_false] at member ⊢
-      tauto
+      simp only [CopyStep.code, List.mem_cons, List.not_mem_nil, or_false, or_assoc] at member ⊢
+      first
+        | exact .inr member
+        | exact .inr (.inr member)
+        | exact .inr (.inr (.inr (.inr member)))
+
+/-- A store of one dword needs no state for its data. -/
+theorem narrow_store_data (temp : Nat) (dst : Address) :
+    Instr.wideStoreData (.store 1 temp dst) = [] := by
+  cases dst with
+  | bufferBase target addr resource base offset => cases base <;> rfl
+  | _ => rfl
 
 theorem transfers_spaced_expected : TransfersSpacedExpected := by
   intro target src dst temp saved
@@ -108,7 +119,9 @@ theorem transfers_spaced_expected : TransfersSpacedExpected := by
       rcases inSecond with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
       simp [requiredStates, Instr.scalarRules, Instr.matrixRules, Instr.isValu, Instr.matrix?,
           Instr.when,
-        Instr.isTrans, Instr.movesResult, Instr.wideStoreData, Instr.swrites, meets_nil]
+        Instr.isTrans, Instr.loadsLds, Instr.movesResult, ↓narrow_store_data, Instr.wideStoreData,
+            Instr.swrites,
+            meets_nil]
   · have free : ∀ address, address = src ∨ address = dst →
         Instr.meets [below, below + 1] (Instr.addressScalars address) = false :=
             fun address which => by
@@ -123,7 +136,8 @@ theorem transfers_spaced_expected : TransfersSpacedExpected := by
     refine spaced_of_pairs _ _ ?_
     simp [fillBefore, fillAfter, waitAll, requiredStates, Instr.scalarRules, Instr.matrixRules,
         Instr.isValu,
-      Instr.matrix?, Instr.when, Instr.isTrans, Instr.movesResult, Instr.wideStoreData,
+      Instr.matrix?, Instr.when, Instr.isTrans, Instr.loadsLds, Instr.movesResult,
+          ↓narrow_store_data, Instr.wideStoreData,
           Instr.swrites, Instr.soperands, meets_nil, freeSrc,
       freeDst]
   · refine spaced_of_free _ _ fun first inFirst second inSecond => ?_
@@ -131,8 +145,9 @@ theorem transfers_spaced_expected : TransfersSpacedExpected := by
     rcases inFirst with rfl | rfl | rfl <;> rcases inSecond with rfl | rfl | rfl <;>
       simp [requiredStates, Instr.scalarRules, Instr.matrixRules, Instr.isValu, Instr.matrix?,
           Instr.when,
-        Instr.isTrans, Instr.movesResult, Instr.wideStoreData, meets_nil]
+        Instr.isTrans, Instr.loadsLds, Instr.movesResult, ↓narrow_store_data, Instr.wideStoreData,
+            meets_nil]
 
 theorem padded_spaced_expected : PaddedSpacedExpected := padded_spaced
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

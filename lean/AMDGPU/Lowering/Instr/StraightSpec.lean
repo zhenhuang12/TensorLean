@@ -10,7 +10,7 @@ Each step puts its results in fresh temporaries, and the destination is written 
 therefore be the destination registers in any order.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-- A word operand of a step: a source word of the PTX instruction, an earlier result, or a constant. -/
 inductive Arg | src (index : Nat) | tmp (index : Nat) | lit (value : Word)
@@ -211,4 +211,4 @@ def Implements (code : Code) (inputs : List RegWidth) (predicates : Nat) (output
         r'.mask low lane = if r.exec[lane] then (masks lane).getD index false else r.mask low lane) ∧
       Keeps r r' (place.vregs code) (place.sregs code)
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

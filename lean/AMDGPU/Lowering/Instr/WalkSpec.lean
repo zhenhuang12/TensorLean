@@ -6,7 +6,7 @@ registers. `Walk` also follows branches, issues memory operations and records wh
 the wait states of a loop can be checked on every path that is taken.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-- The wave issues `list` in order. Other waves and completions of memory operations are not part of a
 walk. -/
@@ -38,4 +38,4 @@ def LoopExpected : Prop :=
         ∃ (list : List Instr) (r' : Regs), Walk program w list { w with regs := r', pc := stop } ∧
           state 0 r' ∧ Instr.wellSpaced target list = true
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

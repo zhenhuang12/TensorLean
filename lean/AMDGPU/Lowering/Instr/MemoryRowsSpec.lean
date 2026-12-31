@@ -10,7 +10,7 @@ The machine reports them as `Pending.Allowed`. A flat instruction whose lanes ad
 global memory faults.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
@@ -221,4 +221,4 @@ def CvtaSharedExpected : Prop :=
           ∀ lane : Fin 64, r.exec[lane] = true →
             (location.address 0)[lane] = some (r.vsrc lane low).toNat)
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

@@ -3,7 +3,7 @@ import AMDGPU.Lowering.Instr.Transfer
 
 /-! Proofs for accesses with the code before or after them. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
@@ -155,4 +155,4 @@ theorem store_converted_expected : StoreConvertedExpected Group waves := by
     rw [landed lane stored k small]
     exact congrArg (wordByte · k) ((writes 0 some_).active lane stored.1)
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

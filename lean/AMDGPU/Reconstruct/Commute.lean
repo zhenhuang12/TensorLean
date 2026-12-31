@@ -107,11 +107,21 @@ theorem Regs.locate_congr {a b : Regs} {address : Address}
     (hv : ∀ i ∈ Instr.addressRegs address, a.vgpr i = b.vgpr i)
     (hs : ∀ i ∈ Instr.addressScalars address, a.sgpr i = b.sgpr i) (exec : a.exec = b.exec) :
     a.locate address = b.locate address := by
-  cases address <;>
+  cases address with
+  | bufferBase target addr resource base offset =>
+    have scalar : a.ssrc base = b.ssrc base := by
+      cases base with
+      | reg index => exact hs index (by simp [Instr.addressScalars, Instr.ssrcRegs])
+      | lit => rfl
+    simp only [Instr.addressRegs, Instr.addressScalars, List.mem_append, List.mem_cons, List.not_mem_nil, or_false,
+      forall_eq, or_imp, forall_and] at hv hs
+    simp only [Regs.locate, Regs.buffer?, hv, hs, scalar]
+  | _ =>
     simp only [Instr.addressRegs, Instr.addressScalars, List.mem_cons, List.not_mem_nil, or_false,
-      forall_eq_or_imp, forall_eq] at hv hs <;>
+      forall_eq_or_imp, forall_eq] at hv hs
     simp only [Regs.locate, Regs.buffer?, Regs.pair, hv, hs, exec]
 
+set_option maxHeartbeats 800000 in
 theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
     (hs : ∀ i ∈ instr.sregs, a.sgpr i = b.sgpr i) (hv : ∀ i ∈ instr.vregs, a.vgpr i = b.vgpr i)
     (hc : a.scc = b.scc) : instr.effect a next = instr.effect b next := by
@@ -144,6 +154,10 @@ theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
     rintro (i | s) lane h h'
     · simp only [Regs.vsrc64, h i (by simp [srcRegs64]), h (i + 1) (by simp [srcRegs64])]
     · exact ssrc64 s h'
+  have fsrc64 : ∀ (f : FSrc64) (lane : Fin 64), (∀ i ∈ srcRegs64 f.source, a.vgpr i = b.vgpr i) →
+      (∀ i ∈ scalarRegs64 f.source, a.sgpr i = b.sgpr i) → a.fsrc64 lane f = b.fsrc64 lane f := by
+    intro f lane h h'
+    simp only [Regs.fsrc64, vsrc64 f.source lane h h']
   have fsrc : ∀ (target : Target) (f : FSrc) (lane : Fin 64), (∀ i ∈ srcRegs f.source, a.vgpr i = b.vgpr i) →
       (∀ i ∈ scalarRegs f.source, a.sgpr i = b.sgpr i) → a.fsrc target lane f = b.fsrc target lane f := by
     intro target f lane h h'
@@ -185,6 +199,30 @@ theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
     cases c with
     | inl first => simp only [block first _ fun i hi => vw i (.inr hi)]
     | inr => rfl
+  case matrixScaled target form dst x y c scaleA scaleB =>
+    simp only [vreads, List.mem_cons, List.mem_append] at vw
+    simp only [Instr.effect, full sm, vw scaleA.1 (.inl rfl), vw scaleB.1 (.inr (.inl rfl)),
+      block x _ fun i hi => vw i (.inr (.inr (.inl (.inl hi)))),
+      block y _ fun i hi => vw i (.inr (.inr (.inl (.inr hi))))]
+    cases c with
+    | inl first => simp only [block first _ fun i hi => vw i (.inr (.inr (.inr hi)))]
+    | inr => rfl
+  case packFp8 target clamp upper dst x y scale =>
+    simp only [vreads, List.mem_cons] at vw
+    have same : ∀ lane, scale.map (a.vsrc lane) = scale.map (b.vsrc lane) := by
+      intro lane
+      cases scale with
+      | none => rfl
+      | some source => exact congrArg some (vsrc source lane (fun i hi => vw i (.inr (.inr (.inr hi)))) so)
+    simp only [Instr.effect, vw dst (.inl rfl), vw x (.inr (.inl rfl)), vw y (.inr (.inr (.inl rfl))), same, exec sm]
+  case unpackFp8 target upper dst src scale =>
+    simp only [vreads, List.mem_cons] at vw
+    have same : ∀ lane, scale.map (a.vsrc lane) = scale.map (b.vsrc lane) := by
+      intro lane
+      cases scale with
+      | none => rfl
+      | some source => exact congrArg some (vsrc source lane (fun i hi => vw i (.inr hi)) so)
+    simp only [Instr.effect, vw src (.inl rfl), same, exec sm]
   case bufferStores count src addr resource offset =>
     simp only [vreads, List.mem_cons] at vw
     simp only [Instr.effect, vw addr (.inl rfl), block src count fun i hi => vw i (.inr hi),
@@ -220,6 +258,31 @@ theorem Instr.effect_congr (instr : Instr) (a b : Regs) (next : Nat)
     simp only [Instr.effect, Regs.signSrc, exec sm,
       vsrc x.source _ (fun i hi => vw i (.inl hi)) fun i hi => so i (.inl hi),
       vsrc y.source _ (fun i hi => vw i (.inr hi)) fun i hi => so i (.inr hi)]
+  case f64 target op dst x y z =>
+    simp only [soperands, vreads, List.mem_append] at so vw
+    simp only [Instr.effect, exec sm,
+      fsrc64 x _ (fun i hi => vw i (.inl (.inl hi))) fun i hi => so i (.inl (.inl hi)),
+      fsrc64 y _ (fun i hi => vw i (.inl (.inr hi))) fun i hi => so i (.inl (.inr hi)),
+      fsrc64 z _ (fun i hi => vw i (.inr hi)) fun i hi => so i (.inr hi)]
+  case f64Scale target dst mask x y z =>
+    simp only [soperands, vreads, List.mem_append] at so vw
+    simp only [Instr.effect, exec sm,
+      fsrc64 x _ (fun i hi => vw i (.inl (.inl hi))) fun i hi => so i (.inl (.inl hi)),
+      fsrc64 y _ (fun i hi => vw i (.inl (.inr hi))) fun i hi => so i (.inl (.inr hi)),
+      fsrc64 z _ (fun i hi => vw i (.inr hi)) fun i hi => so i (.inr hi)]
+  case f64Fmas target dst x y z =>
+    simp only [soperands, vreads, List.mem_append] at so vw
+    simp only [Instr.effect, Regs.mask, Regs.pair, sm vccReg (by simp), sm (vccReg + 1) (by simp),
+      exec fun i hi => sm i (by simp_all),
+      fsrc64 x _ (fun i hi => vw i (.inl (.inl hi))) fun i hi => so i (.inl (.inl hi)),
+      fsrc64 y _ (fun i hi => vw i (.inl (.inr hi))) fun i hi => so i (.inl (.inr hi)),
+      fsrc64 z _ (fun i hi => vw i (.inr hi)) fun i hi => so i (.inr hi)]
+  case cvtF32F64 target dst x => simp only [Instr.effect, exec sm, fsrc64 x _ vw so]
+  case vcmpLtF64 dst x y =>
+    simp only [soperands, vreads, List.mem_append] at so vw
+    simp only [Instr.effect, exec sm,
+      fsrc64 x _ (fun i hi => vw i (.inl hi)) fun i hi => so i (.inl hi),
+      fsrc64 y _ (fun i hi => vw i (.inr hi)) fun i hi => so i (.inr hi)]
   case flushCompare op dst x y =>
     simp only [soperands, vreads, List.mem_append] at so vw
     simp only [Instr.effect, Regs.signSrc, exec sm,

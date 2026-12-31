@@ -41,7 +41,7 @@ LLVM 的结论是编译器采用的规则。编译器对两个目标生成相同
 | `s_endpgm` 先等待所有计数器 | `Issue.exit` 要求没有未完成操作 | CDNA3 `S_ENDPGM` | CDNA4 `S_ENDPGM` | 无 |
 | `flat` 操作同时计入两个计数器，只能等待到零 | `Queue.flat`、`Step.completeFlat`、`Wave.waited`，命题见 [MachineFlatSpec.lean](../../../lean/AMDGPU/Semantics/MachineFlatSpec.lean) | CDNA3 10.2 | CDNA4 10.2，[SIInsertWaitcnts.cpp:2863](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIInsertWaitcnts.cpp#L2863-L2876) | 10.2 一致 |
 
-读写指令的 SC 位和 NT 位必须为零，否则解码器拒绝。唯一的例外是原子操作的 `sc0`。因此模型只需描述 wave 作用域的读写和设备作用域的原子操作。`buffer_inv`、`buffer_wbl2` 不被解码。
+普通读写的 `SC0`、`SC1`、`NT` 只选择所经的缓存。模型对所有读取都允许陈旧值和未完成写入的值，覆盖每种取值，因此解码器接受这些位但不记录。原子操作的 `sc0` 表示返回旧值，`sc1` 和 `nt` 必须为零。`buffer_inv`、`buffer_wbl2` 解码为只占一个等待状态的指令，证明不能依靠它们排除陈旧值。
 
 机器的队列没有长度上限。硬件计数器满时停止发出指令，这只会减少可能的交错，所以模型包含硬件的行为。
 

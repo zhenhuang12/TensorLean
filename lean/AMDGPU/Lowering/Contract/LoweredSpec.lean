@@ -37,6 +37,48 @@ theorem computes_expected : ComputesExpected := by
     subst sameA
     exact right positive
 
+theorem launch_meaning_expected : LaunchMeaningExpected := by
+  intro 𝕜 State In Out _ _ spec layout binding L state input memory given
+  simp [LaunchHolds, given, lower]
+
+theorem exit_meaning_expected : ExitMeaningExpected := by
+  intro 𝕜 State In Out μ _ _ _ spec layout binding L state input memory given
+  simp [ExitHolds, given, lower]
+
+theorem computes_meaning_expected : ComputesMeaningExpected := fun _ _ _ _ _ _ _ _ _ _ _ _ _ =>
+  Iff.rfl
+
+theorem number_at (memory : Memory) (L : Dispatch) (offset index : ℕ) (x : ℝ) :
+    (0 ≤ (loadNat L.kernarg offset 8 : ℤ) + (index : ℤ) * ((4 : ℕ) : ℤ) ∧
+      ∃ value, floatValue .fp32 (loadNat memory
+        ((loadNat L.kernarg offset 8 : ℤ) + (index : ℤ) * ((4 : ℕ) : ℤ)).toNat 4) = some value ∧
+          value.cast = ExtReal.ofReal x) ↔
+      ∃ stored : ℚ, (stored : ℝ) = x ∧ HoldsNumber memory (address L offset) index stored := by
+  have place : ((loadNat L.kernarg offset 8 : ℤ) + (index : ℤ) * ((4 : ℕ) : ℤ)).toNat =
+      address L offset + 4 * index := by
+    rw [loadNat_address]
+    omega
+  rw [stored_real, place, loadNat_word]
+  exact and_iff_right (by positivity)
+
+theorem float_computes_expected : FloatComputesExpected := by
+  intro n tol floor L before after
+  unfold Computes
+  amd_lowered_simp [accumulateSpec, accumulateBinding, floatsAt]
+  simp only [number_at, exists_stored]
+  constructor
+  · intro right y x holdsY holdsX j
+    obtain ⟨stored, holds, close⟩ := right (fun j => y j) (fun j => x j)
+      ⟨fun j => ⟨y j, rfl, holdsY j⟩, fun j => ⟨x j, rfl, holdsX j⟩⟩ j
+    exact ⟨stored, holds, by exact_mod_cast close⟩
+  · rintro right y x ⟨holdsY, holdsX⟩ j
+    choose y' sameY holdsY using holdsY
+    choose x' sameX holdsX using holdsX
+    obtain ⟨stored, holds, close⟩ := right y' x' holdsY holdsX j
+    refine ⟨stored, holds, ?_⟩
+    rw [← sameY, ← sameX]
+    exact_mod_cast close
+
 theorem no_layout_expected : NoLayoutExpected := by
   intro State In Out spec binding L state input memory missing
   simp [LaunchHolds, ExitHolds, missing]

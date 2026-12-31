@@ -349,7 +349,8 @@ def Address.queue : Address → Queue
   | .lds _ => .lgkm
   | .global .. | .buffer .. => .vm
 
-/-- The place an address operand names. The machine has no rule for flat operations. -/
+/-- The place an address operand names. The machine has no rule for flat operations.
+Buffers with an offset from a scalar register are not supported yet. -/
 def locate : AMDGPU.Address → SymM (Option Place)
   | .buffer addr resource offset => do
     let (address, check) ← bufferAddress addr resource
@@ -369,7 +370,7 @@ def locate : AMDGPU.Address → SymM (Option Place)
     let sum0 ← node (.lanes (.wide .add false)) [low, high, addr, zero]
     let sum1 ← node (.lanes (.wide .add true)) [low, high, addr, zero]
     return some ⟨.global sum0 sum1 zero, 0, []⟩
-  | .flat .. => return none
+  | .bufferBase .. | .flat .. => return none
 
 /-- The operand that `AtomicOp.rmw?` combines with the word in memory. -/
 def rmwOperand (op : AtomicOp) (data : Id) : SymM Id :=
@@ -431,7 +432,9 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     return .regs [.s dst shifted0, .s (dst + 1) shifted1, .scc scc] (.pc next)
   | .scmp64 .. | .saveexec .. | .setMode .. | .flush .. | .flushCompare .. | .flushPacked ..
   | .flushScale .. | .flushFmas .. | .sdwa .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
-  | .madConst .. | .permlane16Swap .. | .vmov64 .. => return .unsupported
+  | .madConst .. | .permlane16Swap .. | .vmov64 ..
+  | .f64 .. | .f64Scale .. | .f64Fmas .. | .cvtF32F64 .. | .cvtF64F32 .. | .vcmpLtF64 .. | .ldsLoad ..
+  | .matrixScaled .. | .packFp8 .. | .unpackFp8 .. | .dsReadTr8 .. => return .unsupported
   | .cbranch cond offset => do
     let target := (next + offset).toNat
     match cond with

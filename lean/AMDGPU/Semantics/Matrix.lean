@@ -64,11 +64,13 @@ example : ∀ shape ∈ [m32x32x16, m32x32x8, m16x16x16], ∀ i < shape.side, �
 end MfmaShape
 
 /-- A matrix product with one block. `large` selects 32 rows and columns over 16. `deep` selects the
-shapes of 16-bit formats that only gfx950 has, with twice as many products for each element. -/
+shapes that only gfx950 has, with twice as many products for each element in 16-bit formats and four times
+as many in 8-bit formats. `clamp` is `FP16_OVFL`. -/
 structure MatrixForm where
   format : MatrixFormat
   large : Bool
   deep : Bool := false
+  clamp : Bool := false
   deriving DecidableEq, Repr
 
 namespace MatrixForm
@@ -86,7 +88,7 @@ def perLane (form : MatrixForm) : Nat :=
   match form.format with
   | .f32 => 1
   | .f16 | .bf16 => if form.deep then 8 else 4
-  | .fp8 .. => 8
+  | .fp8 .. => if form.deep then 32 else 8
 
 def depth (form : MatrixForm) : Nat := form.perLane * 64 / form.side
 def inputRegs (form : MatrixForm) : Nat := form.perLane * form.itemBits / 32
@@ -94,15 +96,22 @@ def outputRegs (form : MatrixForm) : Nat := form.side * form.side / 64
 
 /-- Passes of 4 cycles, from table 28. -/
 def passes (form : MatrixForm) : Nat :=
-  match form.format, form.large with
-  | .f32, true => 16
-  | .f32, false | _, true => 8
-  | _, false => 4
+  match form.format, form.large, form.deep with
+  | .f32, true, _ | .fp8 .., true, true => 16
+  | .f32, false, _ | .fp8 .., false, true | _, true, _ => 8
+  | _, false, _ => 4
+
+/-- Where a lane holds the value for `k`, and in which group of `side` lanes. The deep products of 8-bit formats
+fill half of the registers of all groups first (section 7.1.5.1 of the CDNA4 manual). -/
+def place (form : MatrixForm) (k : Nat) : Nat × Nat :=
+  match form.format, form.deep with
+  | .fp8 .., true => (k % 16 + 16 * (k / 16 / (64 / form.side)), k / 16 % (64 / form.side))
+  | _, _ => (k % form.perLane, k / form.perLane)
 
 /-- `A[line, k]` or `B[k, line]`, laid out as in `MfmaShape.factor`. -/
 def factor (form : MatrixForm) (regs : Nat → Lanes Word) (line k : Nat) : Word :=
-  let bit := k % form.perLane * form.itemBits
-  let lane := Fin.ofNat 64 (line + form.side * (k / form.perLane))
+  let bit := (form.place k).1 * form.itemBits
+  let lane := Fin.ofNat 64 (line + form.side * (form.place k).2)
   (regs (bit / 32))[lane] >>> (bit % 32) &&& BitVec.ofNat 32 (2 ^ form.itemBits - 1)
 
 /-- The row of an element of the result, as in `MfmaShape.row`. -/
@@ -116,6 +125,23 @@ def result (form : MatrixForm) (dot : List (Word × Word) → Word → Word)
     dot
       ((List.range form.depth).map fun k =>
         (form.factor a (form.row reg lane) k, form.factor b (lane.val % form.side) k))
+      (c reg)[lane]
+
+/-- The scale of row or column `line` for products `32 * block` to `32 * block + 31` (section 7.2.1 of the CDNA4
+manual): byte `part` of a register. -/
+def scale (form : MatrixForm) (source : Lanes Word) (part : Fin 4) (line block : Nat) : Word :=
+  (source[Fin.ofNat 64 (line + form.side * block)].extractLsb' (8 * part.val) 8).setWidth 32
+
+/-- `MatrixForm.result` for a product with block scales. -/
+def scaledResult (form : MatrixForm) (dot : List (Word × Word) → List (Word × Word) → Word → Word)
+    (a b c : Nat → Lanes Word) (scaleA scaleB : Lanes Word × Fin 4) (reg : Nat) : Lanes Word :=
+  Vector.ofFn fun lane =>
+    dot
+      ((List.range form.depth).map fun k =>
+        (form.factor a (form.row reg lane) k, form.factor b (lane.val % form.side) k))
+      ((List.range (form.depth / 32)).map fun block =>
+        (form.scale scaleA.1 scaleA.2 (form.row reg lane) block,
+          form.scale scaleB.1 scaleB.2 (lane.val % form.side) block))
       (c reg)[lane]
 
 end MatrixForm

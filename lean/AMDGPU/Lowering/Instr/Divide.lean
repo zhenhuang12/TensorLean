@@ -5,7 +5,7 @@ import AMDGPU.Lowering.Instr.Walk
 
 /-! Proof for `div` and `rem`. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 open Instr (wellSpaced maxStates)
 
@@ -662,11 +662,11 @@ theorem sourceNumber_registers (r : Regs) (lane : Fin 64) (k : Nat) : ∀ first 
 theorem Keeps.sourceNumber {r r' : Regs} {vregs sregs : List Nat} (keeps : Keeps r r' vregs sregs) (lane : Fin 64)
     (list : List VSrc) (vector : ∀ index : Nat, VSrc.vgpr index ∈ list → index ∉ vregs)
     (scalar : ∀ index : Nat, VSrc.scalar (.reg index) ∈ list → index ∉ sregs) :
-    sourceNumber r' lane list = AMDGPU.Lowering.sourceNumber r lane list := by
+    sourceNumber r' lane list = AMDGPU.Lowering.Rows.sourceNumber r lane list := by
   induction list with
   | nil => rfl
   | cons first list step =>
-    rw [AMDGPU.Lowering.sourceNumber, AMDGPU.Lowering.sourceNumber,
+    rw [AMDGPU.Lowering.Rows.sourceNumber, AMDGPU.Lowering.Rows.sourceNumber,
       step (fun index member => vector index (List.mem_cons_of_mem _ member))
         (fun index member => scalar index (List.mem_cons_of_mem _ member)),
       keeps.sameSource first (fun index same => vector index (same ▸ List.mem_cons_self))
@@ -929,4 +929,4 @@ theorem divide_expected : DivideExpected := by
     simp only [on, ite_true] at value bound
     exact signed_result remainder (32 * t.k) bits inside x y bound _ value
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

@@ -5,10 +5,10 @@ import AMDGPU.Symbolic.SymTerm
 /-!
 The exact reading of a term. `Graph.value` gives the bits that the hardware computes. `Graph.exact`
 reads the same term with real arithmetic: sums, products, conversions, matrix products and the
-approximate functions are not rounded, in any format. A register is read as one binary32 value and as
-two bf16 values, so a pair that a conversion packed keeps both exact values until it is taken apart.
-A choice and a move between lanes pass the exact values on. Integer operations have no exact reading
-other than that of their bits.
+approximate functions are not rounded, in any format. A register is read as one binary32 value, as two
+bf16 values and as one binary16 value, so a pair that a conversion packed keeps both exact values until it is taken apart.
+A choice and a move between lanes pass the exact values on. Integer operations, conversions to an integer
+included, have no exact reading other than that of their bits.
 -/
 
 namespace AMDGPU.Symbolic
@@ -125,6 +125,42 @@ def sqrt : Exact → Exact
   | .inf false => .inf false
   | .finite x => if x < 0 then .nan else .finite (Real.sqrt x)
 
+/-- An operation that rounds to an integer. NaN and the infinities pass. -/
+def integral (round : ℝ → ℤ) : Exact → Exact
+  | .finite x => .finite (round x)
+  | other => other
+
+/-- The next integer towards zero. -/
+def truncate (x : ℝ) : ℤ := if x < 0 then ⌈x⌉ else ⌊x⌋
+
+/-- The integer that a conversion between `low` and `high` gives: towards zero, saturating, and 0 for a
+NaN. -/
+def toInteger (low high : ℤ) : Exact → ℤ
+  | .undefined | .nan => 0
+  | .inf negative => if negative then low else high
+  | .finite x => Max.max low (Min.min high (truncate x))
+
+/-- `V_DIV_SCALE_F32` returns its operand or `2 ^ 64` times the operand. The bits show which. Any other
+result is a choice of the device and has the value of its bits. -/
+def divScale (operand result : Word) (exact : Exact) : Exact :=
+  if result = operand then exact
+  else if result = F32.scale operand 64 then exact.scale 64
+  else ofBits result
+
+/-- `V_DIV_FIXUP_F32`: the special quotients, and otherwise the magnitude of `value` with the sign of
+the quotient. -/
+def fixup (value denominator numerator : Exact) : Exact :=
+  match numerator, denominator with
+  | .finite x, .finite y =>
+    if x = 0 ∨ y = 0 then div numerator denominator
+    else
+      let negative := decide (x < 0) ^^ decide (y < 0)
+      match value with
+      | .finite v => .finite (if negative then -|v| else |v|)
+      | .inf _ => .inf negative
+      | other => other
+  | _, _ => div numerator denominator
+
 /-- `Exact` functions for the operations that the compiler builds from several instructions. -/
 def math : MathOp → List Exact → Exact
   | .exp, [x] => power (Real.exp 1) x
@@ -154,18 +190,21 @@ end Exact
 def RoundsTo (exact : Exact) (bits : Word) : Prop :=
   ∃ value : Value, Exact.ofValue value = exact ∧ F32.decode bits = F32.decode (F32.ofValue value)
 
-/-- The exact readings of a register: as one binary32 value, and as two bf16 values. -/
+/-- The exact readings of a register: as one binary32 value, as two bf16 values, and as one binary16
+value in the lower half. -/
 structure ExactWord where
   word : Exact
   low : Exact
   high : Exact
+  half : Exact
 
 noncomputable section
 
 def ExactWord.ofBits (bits : Word) : ExactWord :=
   { word := .ofBits bits
     low := .ofBits (F32.ofBf16 (bits.extractLsb' 0 16))
-    high := .ofBits (F32.ofBf16 (bits.extractLsb' 16 16)) }
+    high := .ofBits (F32.ofBf16 (bits.extractLsb' 16 16))
+    half := .ofCode .fp16 (bits.extractLsb' 0 16).toNat }
 
 /-- An operand with its bits and its exact readings. -/
 structure Reading where
@@ -241,6 +280,17 @@ def LaneOp.exact (op : LaneOp) (args : List (Word × ExactWord)) : Option Exact 
   | .fop2 _ .ldexp, [a, b] => some (a.2.word.scale b.1.toInt)
   | .fop1 _ .cvtF32I32, [a] => some (.finite a.1.toInt)
   | .fop1 _ .cvtF32U32, [a] => some (.finite a.1.toNat)
+  | .fop1 _ .cvtF32F16, [a] => some a.2.half
+  | .fop1 _ .floor, [a] => some (a.2.word.integral Int.floor)
+  | .fop1 _ .ceil, [a] => some (a.2.word.integral Int.ceil)
+  | .fop1 _ .trunc, [a] => some (a.2.word.integral Exact.truncate)
+  | .fop1 _ .rndne, [a] => some (a.2.word.integral Spec.Numerics.roundEven)
+  | .divScale target, [a, d, n] =>
+    some (.divScale a.1 (F32.divScale target a.1 d.1 n.1).1 a.2.word)
+  -- With a flag set the instruction scales by a power of two that the device chooses.
+  | .divFmas _, [flag, a, b, c] =>
+    if flag.1 = 0 then some ((a.2.word.mul b.2.word).add c.2.word) else none
+  | .divFixup _, [a, d, n] => some (.fixup a.2.word d.2.word n.2.word)
   | .clamp, [a] => some a.2.word.clamp
   | .approx _ op, [a] => some (.approx op a.2.word)
   | .math _ op, args => some (.math op (args.map (·.2.word)))
@@ -253,6 +303,7 @@ def Op.exact (env : Env) (op : Op) (args : List Reading) : Fin 64 → ExactWord 
   | .lanes .select, [c, a, b] => if c.bits lane = 0 then b.exact lane else a.exact lane
   | .lanes (.vop2 (.cvtPkBf16 _)), [a, b] =>
     { bits with low := (a.exact lane).word, high := (b.exact lane).word }
+  | .lanes (.fop1 _ .cvtF16F32), [a] => { bits with half := (a.exact lane).word }
   | .lanes (.bin .shl), [a, b] =>
     if b.bits lane = 16 then { bits with word := (a.exact lane).low, high := (a.exact lane).low }
     else bits

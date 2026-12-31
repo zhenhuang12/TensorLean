@@ -4,7 +4,7 @@ import Mathlib.Data.Fintype.Prod
 
 /-! Proofs for the layouts of the matrix instructions. -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
@@ -171,4 +171,4 @@ theorem warp_mma_result_expected : WarpMmaResultExpected := by
     (output_place form small r col).2 (A r) (B · col) _
     (fun k inside => ⟨(factors r k inside).1, (factors col k inside).2⟩) (accumulator r col)
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

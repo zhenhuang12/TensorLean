@@ -2,7 +2,7 @@ import AMDGPU.Lowering.Instr.CollectiveSpec
 import AMDGPU.Lowering.Instr.Integer
 import Mathlib.Data.List.Perm.Basic
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 theorem keeps_sand64 (r : Regs) (dst : Nat) (value : BitVec 64) (flag : Bool) :
     Keeps r (r.setAll (writeS64 dst value ++ [.scc flag])) [] [dst, dst + 1] := by
@@ -332,4 +332,4 @@ theorem reduce_row_expected : ReduceRowExpected := by
   · exact reduce_row _ _ BitVec.and_assoc BitVec.and_comm (fun _ => BitVec.and_allOnes) reg temp r
       distinct full
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows

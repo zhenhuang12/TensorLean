@@ -8,7 +8,7 @@ vector, so one access of `LoadWordsExpected` or `LoadNarrowExpected` reads all i
 take the elements out of the loaded words, or put them into the words to be stored.
 -/
 
-namespace AMDGPU.Lowering
+namespace AMDGPU.Lowering.Rows
 
 /-- The elements of a narrow vector: `count` of them with `size` bits each. -/
 structure Elements where
@@ -112,4 +112,4 @@ def RoundBf16Expected : Prop :=
           some ([2 ^ 16 * (round (BitVec.ofNat 32 a)).toNat + (round (BitVec.ofNat 32 b)).toNat], [])
         | _ => none
 
-end AMDGPU.Lowering
+end AMDGPU.Lowering.Rows
