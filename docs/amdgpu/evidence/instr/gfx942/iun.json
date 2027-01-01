@@ -1,0 +1,31 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "iun"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "UnaryExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.UnaryExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Iun.unary_expected"
+    },
+    "NarrowCodeExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.NarrowCodeExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Iun.narrow_code_expected"
+    },
+    "NarrowValueExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.NarrowValueExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Iun.narrow_value_expected"
+    },
+    "QuadUnaryExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.QuadUnaryExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Iun.quad_unary_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx942.json",
+  "hardware_rows": "shared/rows-gfx942.json"
+}

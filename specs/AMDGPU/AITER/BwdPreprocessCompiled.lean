@@ -15,7 +15,7 @@ open StraightLine Lowering Lowering.Contract Source
 structure Compiled (target : Target) (words descriptor : List Nat) (entries : List (Option Step))
     (main : List Step) (rowOf : Nat → Nat) : Prop where
   abi : launchAbi descriptor 256 = .ok capturedAbi
-  decoded : Decode.code target words = .ok entries
+  decoded : Decode.codeInMode target .standard words = .ok entries
   /-- Program counters, barrier intervals and register hazards from either entry. -/
   position : ∀ firmware, ∃ pc, Position.run (Decode.program entries)
     { pc := capturedAbi.firstPc 0 firmware } (before firmware ++ main) =

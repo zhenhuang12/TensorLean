@@ -19,7 +19,9 @@ MASK = 2**128 - 1
 # Exponent bits, fraction bits.
 FORMATS = {"f16": (5, 10), "bf16": (8, 7), "f32": (8, 23), "f64": (11, 52)}
 INTEGERS = {
-    f"{sign}{bits}": (sign == "s", bits) for sign in "su" for bits in (8, 16, 32, 64)
+    f"{sign}{bits}": (sign == "s", bits)
+    for sign in "su"
+    for bits in (8, 16, 32, 64, 128)
 }
 
 
@@ -404,7 +406,7 @@ def bounds(type_):
 
 def read_integer(type_, words):
     signed, bits = INTEGERS[type_]
-    value = (words[0] | words[1] << 32) % 2**bits
+    value = joined(words[:4]) % 2**bits
     return value - 2**bits if signed and value >> (bits - 1) else value
 
 
@@ -451,10 +453,10 @@ def check_double_quotient(p, q, value):
 
 def check_once(name, words, results):
     operation, *form = name.split("_")
-    two = form[-1] in ("f64", "s64", "u64")
-    if any(word != OLD for word in results[2 if two else 1 : 4]):
+    written = {"f64": 2, "s64": 2, "u64": 2, "s128": 4, "u128": 4}.get(form[-1], 1)
+    if any(word != OLD for word in results[written:4]):
         return False
-    code = results[0] | (results[1] << 32 if two else 0)
+    code = joined(results[:written])
     if operation == "div":
         a, b, _ = elements("f64", words)[0]
         return check_double_quotient(decode("f64", a), decode("f64", b), decode("f64", code))  # fmt: skip
@@ -529,7 +531,7 @@ def check_once(name, words, results):
         value = low if x[1] else high
     else:
         value = max(low, min(high, integral(mode, Fraction(order(x)[1]))))
-    return code == value % 2 ** (64 if two else 32)
+    return code == value % 2 ** (32 * written)
 
 
 def encode_double(value):
@@ -610,9 +612,12 @@ def random_once(name, words, generator):
         bits = INTEGERS[form[0]][1]
         value = generator.getrandbits(generator.randrange(1, 26))
         value = (value << generator.randrange(max(bits - 8, 1))) + generator.randrange(-1, 2)  # fmt: skip
-        value = value % 2**64 if generator.randrange(3) else generator.getrandbits(64)
-        value = -value % 2**64 if generator.randrange(2) else value
-        words[0], words[1] = value & 0xFFFFFFFF, value >> 32
+        size = max(bits, 64)
+        value = (
+            value % 2**size if generator.randrange(3) else generator.getrandbits(size)
+        )
+        value = -value % 2**size if generator.randrange(2) else value
+        words[: size // 32] = [value >> 32 * k & 0xFFFFFFFF for k in range(size // 32)]
         return True
     if operation == "ocpunpack":
         return True
@@ -638,15 +643,20 @@ def random_once(name, words, generator):
     if operation == "modify" and form[0] == "f64" and form[3] != "f64":
         return random_once(f"once_f64_{form[3]}", words, generator)
     if operation in ("clamp", "integral") and form[1] == "f64":
-        bits = generator.randrange(1, 68)
+        wide = form[-1] in ("s128", "u128")
+        bits = generator.randrange(1, 132 if wide else 68)
         value = float(generator.getrandbits(bits)) + generator.choice((-1, -0.5, 0, 0.25, 0.5, 0.75, 1))  # fmt: skip
         if generator.randrange(3) == 0:
-            edge = 2.0 ** generator.choice((7, 8, 15, 16, 31, 32, 63, 64))
+            edge = 2.0 ** generator.choice(
+                (127, 128) if wide else (7, 8, 15, 16, 31, 32, 63, 64)
+            )
             value = generator.choice((edge, edge - 1, edge - 0.5, edge + 0.5, edge + 1, math.nextafter(edge, 0)))  # fmt: skip
         words[:2] = encode_double(sign * value)
         return True
     if operation == "clamp" and form[1] in ("f32", "bf16"):
-        exponent = 127 + generator.randrange(-2, 67)
+        exponent = 127 + generator.randrange(
+            -2, 128 if form[2] in ("s128", "u128") else 67
+        )
         words[0] = (sign < 0) << 31 | exponent << 23 | generator.getrandbits(23)
         words[0] >>= 0 if form[1] == "f32" else 16
         return True
@@ -815,4 +825,4 @@ def run(lanes, name, target, execute):
             good = results == [OLD] * 4 + [1, 1]
         if not good:
             wrong.append((place, words, results))
-    return {"compared": compared, "errors": len(wrong), "first": wrong[:3]}
+    return {"compared": compared, "failure_count": len(wrong), "first": wrong[:3]}

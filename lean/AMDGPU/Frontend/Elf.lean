@@ -21,14 +21,23 @@ structure TargetId where
   sramecc : Option Bool
   deriving DecidableEq, Repr
 
-/-- The target as `amdhsa.target` writes it. -/
-def TargetId.name (id : TargetId) : String :=
+/-- The processor and the target features, which end the target name. -/
+def TargetId.processor (id : TargetId) : String :=
   let feature (name : String) : Option Bool → String
     | none => ""
     | some true => ":" ++ name ++ "+"
     | some false => ":" ++ name ++ "-"
-  "amdgcn-amd-amdhsa--" ++ (match id.target with | .gfx950 => "gfx950" | .gfx942 => "gfx942") ++
+  (match id.target with | .gfx950 => "gfx950" | .gfx942 => "gfx942") ++
     feature "sramecc" id.sramecc ++ feature "xnack" id.xnack
+
+/-- The target as `amdhsa.target` writes it. -/
+def TargetId.name (id : TargetId) : String :=
+  "amdgcn-amd-amdhsa--" ++ id.processor
+
+/-- The target as newer LLVM versions write it, with the subarchitecture in the triple. -/
+def TargetId.subarchName (id : TargetId) : String :=
+  (match id.target with | .gfx950 => "amdgpu9.50" | .gfx942 => "amdgpu9.42") ++
+    "-amd-amdhsa-unknown-" ++ id.processor
 
 /-- `EF_AMDGPU_FEATURE_*_V4`: 1 any, 2 off, 3 on. Both targets support both features, so 0 is wrong. -/
 def featureMode (name : String) : Nat → Result (Option Bool)
@@ -212,8 +221,10 @@ def section_ (sections : List Section) (name : String) : Result Section :=
   | [] => .error s!"byte 40: no section {name}"
   | _ => .error s!"byte 40: several sections {name}"
 
-/-- `PT_LOAD`, `PT_DYNAMIC`, `PT_NOTE`, `PT_PHDR`, `PT_GNU_STACK` and `PT_GNU_RELRO`. -/
-def segmentKinds : List Nat := [1, 2, 4, 6, 0x6474e551, 0x6474e552]
+/-- `PT_LOAD`, `PT_DYNAMIC`, `PT_NOTE`, `PT_PHDR`, `PT_GNU_STACK` and `PT_GNU_RELRO`, with the flags each may
+have. No memory is writable and executable. -/
+def segmentForms : List (Nat × List Nat) :=
+  [(1, [4, 5, 6]), (2, [6]), (4, [4]), (6, [4]), (0x6474e551, [6]), (0x6474e552, [4])]
 
 def segment (file : File) (offset : Nat) : Result Segment := do
   let header ← file.read offset 56
@@ -221,7 +232,8 @@ def segment (file : File) (offset : Nat) : Result Segment := do
   let result : Segment :=
     { kind := field 0 4, flags := field 4 4, offset := field 8 8, address := field 16 8
       size := field 32 8, memory := field 40 8, header := offset }
-  require (segmentKinds.contains result.kind) s!"byte {offset}: segment of type {result.kind}"
+  require ((segmentForms.lookup result.kind).any (·.contains result.flags))
+    s!"byte {offset}: segment of type {result.kind} with flags {result.flags}"
   require (result.offset + result.size ≤ file.size && result.size ≤ result.memory)
     s!"byte {offset}: segment past the end of the file or larger than its memory"
   return result
@@ -337,8 +349,10 @@ def symbolsOf (file : File) (sections : List Section) (table : Section) (strings
     s!"byte {table.header}: sh_info of {table.name} does not count its local symbols"
   return symbols
 
-/-- `name.kd` is the descriptor of the kernel `name`. -/
-def isDescriptorName (name : String) : Bool := ".kd".toList.isSuffixOf name.toList
+/-- `name.kd` is the descriptor of the kernel `name`. The bytes are compared, since the kernel takes 2 GB to
+split a name of 376 characters into them. -/
+def isDescriptorName (name : String) : Bool :=
+  ".kd".toByteArray.data.toList.isSuffixOf name.toByteArray.data.toList
 
 /-- What the loader resolves is a kernel, its descriptor, or a variable without initial value: the
 section, type, visibility and name that each of them has. -/
@@ -374,7 +388,9 @@ def checkPairs (symbols : List Symbol) : Result Unit :=
   symbols.forM fun s =>
     let other := if isDescriptorName s.name then String.ofList (s.name.toList.take (s.name.length - 3))
       else s.name ++ ".kd"
-    require (s.kind == 1 && !isDescriptorName s.name || symbols.any (·.name == other))
+    let paired := if isDescriptorName s.name then symbols.any (·.name ++ ".kd" == s.name)
+      else symbols.any (·.name == s.name ++ ".kd")
+    require (s.kind == 1 && !isDescriptorName s.name || paired)
       s!"byte {s.entry}: symbol {s.name} without {other}"
 
 /-- The global symbols of `.symtab` are those of `.dynsym`, and its local ones have other names. -/

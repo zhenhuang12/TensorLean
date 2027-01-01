@@ -28,8 +28,9 @@ def keepsSgpr (S : SymRegs) (index : Nat) : Bool :=
   | none => true
 
 /-- The symbolic run from the kernel's symbol to its main entry. -/
-def prologue (target : AMDGPU.Target) (words : List Nat) (entry : Nat) : Option (SymPoint × List Event) :=
-  match Decode.code target words with
+def prologue (target : AMDGPU.Target) (mode : Decode.Mode) (words : List Nat) (entry : Nat) :
+    Option (SymPoint × List Event) :=
+  match Decode.codeInMode target mode words with
   | .error _ => none
   | .ok entries =>
     match run (Code.ofEntries entries) [entry] (words.length + 1) [] { regs := .launch [], pc := 0 } with
@@ -48,8 +49,9 @@ def loadsArguments (entry preloaded bytes : Nat) (last : SymPoint) (events : Lis
     ([0, 1, 2 + preloaded, 3 + preloaded, 4 + preloaded, execReg, execReg + 1].all (keepsSgpr last.regs) &&
       (last.regs.vgpr.get 0).isNone)
 
-def prologueOk (target : AMDGPU.Target) (words : List Nat) (entry preloaded bytes : Nat) : Bool :=
-  match prologue target words entry with
+def prologueOk (target : AMDGPU.Target) (mode : Decode.Mode) (words : List Nat) (entry preloaded bytes : Nat) :
+    Bool :=
+  match prologue target mode words entry with
   | none => false
   | some (last, events) => loadsArguments entry preloaded bytes last events
 

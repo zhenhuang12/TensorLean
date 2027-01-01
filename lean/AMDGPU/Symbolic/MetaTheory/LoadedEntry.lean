@@ -24,9 +24,9 @@ structure Loads (memory : Memory) (base preloaded : Nat) (before after : Regs) :
 noncomputable def loadedRegs (last : SymPoint) (start : Machine Group waves) (g : Group) (i : Fin waves) : Regs :=
   last.regs.values (waveEnv start.global (start.wave g i).regs fun _ => start.lds g)
 
-theorem prologue_some {target : AMDGPU.Target} {words : List Nat} {entry : Nat}
-    {result : SymPoint × List Event} (h : prologue target words entry = some result) :
-    ∃ entries, Decode.code target words = .ok entries ∧
+theorem prologue_some {target : AMDGPU.Target} {mode : Decode.Mode} {words : List Nat} {entry : Nat}
+    {result : SymPoint × List Event} (h : prologue target mode words entry = some result) :
+    ∃ entries, Decode.codeInMode target mode words = .ok entries ∧
       run (Code.ofEntries entries) [entry] (words.length + 1) [] { regs := .launch [], pc := 0 } = .ok result := by
   unfold prologue at h
   split at h

@@ -1,0 +1,31 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "cpAsync"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "CopyWordsEverywhereExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.CopyWordsEverywhereExpected",
+      "theorem": "AMDGPU.Lowering.Rows.CpAsync.copy_words_everywhere_expected"
+    },
+    "FillByteEverywhereExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.FillByteEverywhereExpected",
+      "theorem": "AMDGPU.Lowering.Rows.CpAsync.fill_byte_everywhere_expected"
+    },
+    "AsyncCopyEverywhereExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.AsyncCopyEverywhereExpected",
+      "theorem": "AMDGPU.Lowering.Rows.CpAsync.async_copy_everywhere_expected"
+    },
+    "AsyncCopyTurnsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.AsyncCopyTurnsExpected",
+      "theorem": "AMDGPU.Lowering.Rows.CpAsync.async_copy_turns_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx950.json",
+  "hardware_rows": "shared/rows-gfx950.json"
+}

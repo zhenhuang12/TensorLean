@@ -614,46 +614,49 @@ theorem lower_noDigit {char : Char} (lower : char.isLower = true) : char.isDigit
   omega
 
 /-- A part begins with no letter that opens or closes a bracket. -/
-theorem part_first {literal : Bool} {text : List Char} (part : ArgumentPart literal text) :
+theorem part_first {text : List Char} {place : Place} (part : ArgumentPart text place) :
     ∃ char rest, text = char :: rest ∧ char ∉ "ELNIJX".toList := by
   have digit {char : Char} (read : char.isDigit = true) : char ∉ "ELNIJX".toList := by
     intro mem
     simp only [String.reduceToList, List.mem_cons, List.not_mem_nil, or_false] at mem
     rcases mem with rfl | rfl | rfl | rfl | rfl | rfl <;> exact absurd read (by decide)
   cases part with
-  | @letter _ char read =>
+  | @qualifier char read =>
     refine ⟨char, [], rfl, fun mem => ?_⟩
     simp only [String.reduceToList, List.mem_cons, List.not_mem_nil, or_false] at mem read
     rcases mem with rfl | rfl | rfl | rfl | rfl | rfl <;> exact absurd read (by decide)
-  | digit value => exact ⟨_, [], rfl, digit value⟩
+  | @letter char read =>
+    refine ⟨char, [], rfl, fun mem => ?_⟩
+    simp only [String.reduceToList, List.mem_cons, List.not_mem_nil, or_false] at mem
+    rcases mem with rfl | rfl | rfl | rfl | rfl | rfl <;> exact absurd read (by decide)
   | name written =>
     obtain ⟨digits, rfl, ⟨given, number⟩, -⟩ := written
     obtain ⟨first, rest, rfl⟩ := List.exists_cons_of_ne_nil given
     exact ⟨first, _, rfl, digit (number first (by simp))⟩
   | pack | std | float | integer | substitution | parameter => exact ⟨_, _, rfl, by decide⟩
 
-theorem skipToken_other {char : Char} (other : char ≠ 'D' ∧ char ≠ 'S' ∧ char ≠ 'T') (literal : Bool)
-    (rest : List Char) : skipToken literal (char :: rest) =
-      if char.isLower || ['P', 'R', 'O', 'K', 'V'].contains char then some rest
-      else if char.isDigit then
-        if literal then some rest else (identifier (char :: rest)).map (·.2)
-      else none := by
+theorem skipToken_other {char : Char} (other : char ≠ 'D' ∧ char ≠ 'S' ∧ char ≠ 'T')
+    (rest : List Char) : skipToken (char :: rest) =
+      if ['P', 'R', 'O', 'K', 'V', 'r', 'u'].contains char then some (.type, rest)
+      else if char.isLower then some (.value, rest)
+      else (identifier (char :: rest)).map fun (_, rest) => (.named, rest) := by
   unfold skipToken
   split <;> rename_i same <;> cases same <;> first | rfl | simp at other
 
-theorem skipToken_substitution {char : Char} (other : char ≠ 't') (literal : Bool)
-    (rest : List Char) : skipToken literal ('S' :: char :: rest) =
-      afterMark ['_'] ((char :: rest).dropWhile fun char => char.isDigit || char.isUpper) := by
+theorem skipToken_substitution {char : Char} (other : char ≠ 't')
+    (rest : List Char) : skipToken ('S' :: char :: rest) =
+      (afterMark ['_'] ((char :: rest).dropWhile fun char => char.isDigit || char.isUpper)).map
+        (.named, ·) := by
   unfold skipToken
   split <;> rename_i same <;> cases same <;> first | rfl | exact absurd rfl other | simp_all
 
 /-- Digits are the first letter of no other encoding. -/
 theorem digit_letter {char : Char} (digit : char.isDigit = true) :
     (char ≠ 'D' ∧ char ≠ 'S' ∧ char ≠ 'T') ∧
-      (char.isLower || ['P', 'R', 'O', 'K', 'V'].contains char) = false := by
+      ['P', 'R', 'O', 'K', 'V', 'r', 'u'].contains char = false ∧ char.isLower = false := by
   have other : char ≠ 'D' ∧ char ≠ 'S' ∧ char ≠ 'T' ∧ char ≠ 'P' ∧ char ≠ 'R' ∧ char ≠ 'O' ∧
-      char ≠ 'K' ∧ char ≠ 'V' := by
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> rintro rfl <;> exact absurd digit (by decide)
+      char ≠ 'K' ∧ char ≠ 'V' ∧ char ≠ 'r' ∧ char ≠ 'u' := by
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> rintro rfl <;> exact absurd digit (by decide)
   have noLower : char.isLower = false := by
     rw [Bool.eq_false_iff]
     intro lower
@@ -661,9 +664,9 @@ theorem digit_letter {char : Char} (digit : char.isDigit = true) :
     cases digit
   simp [other, noLower]
 
-theorem skipToken_iff (literal : Bool) (chars after : List Char) :
-    skipToken literal chars = some after ↔
-      ∃ text, ArgumentPart literal text ∧ chars = text ++ after := by
+theorem skipToken_iff (chars after : List Char) (place : Place) :
+    skipToken chars = some (place, after) ↔
+      ∃ text, ArgumentPart text place ∧ chars = text ++ after := by
   have markF : ∀ mark ∈ ['b', '_', 'x'], mark.isDigit = false := by decide
   have markB : ∀ mark ∈ ['_'], mark.isDigit = false := by decide
   constructor
@@ -672,161 +675,261 @@ theorem skipToken_iff (literal : Bool) (chars after : List Char) :
     split at read
     · cases read; exact ⟨_, .pack, rfl⟩
     · cases read; exact ⟨_, .std, rfl⟩
-    · obtain ⟨digits, mark, size, kind, rfl⟩ := (number_mark_iff markF _ _).mp read
+    · obtain ⟨_, read, same⟩ := Option.map_eq_some_iff.mp read
+      cases same
+      obtain ⟨digits, mark, size, kind, rfl⟩ := (number_mark_iff markF _ _).mp read
       exact ⟨_, .float size kind, by simp⟩
-    · obtain ⟨digits, mark, size, kind, rfl⟩ := (number_mark_iff markB _ _).mp read
+    · obtain ⟨_, read, same⟩ := Option.map_eq_some_iff.mp read
+      cases same
+      obtain ⟨digits, mark, size, kind, rfl⟩ := (number_mark_iff markB _ _).mp read
       obtain rfl := List.mem_singleton.mp kind
       exact ⟨_, .integer (kind := 'B') (by decide) size, by simp⟩
-    · obtain ⟨digits, mark, size, kind, rfl⟩ := (number_mark_iff markB _ _).mp read
+    · obtain ⟨_, read, same⟩ := Option.map_eq_some_iff.mp read
+      cases same
+      obtain ⟨digits, mark, size, kind, rfl⟩ := (number_mark_iff markB _ _).mp read
       obtain rfl := List.mem_singleton.mp kind
       exact ⟨_, .integer (kind := 'U') (by decide) size, by simp⟩
-    · obtain ⟨place, all, rfl⟩ := (run_mark_iff _ (by decide) _ _).mp read
+    · obtain ⟨_, read, same⟩ := Option.map_eq_some_iff.mp read
+      cases same
+      obtain ⟨place, all, rfl⟩ := (run_mark_iff _ (by decide) _ _).mp read
       exact ⟨_, .substitution (place := place) (by simpa using all), by simp⟩
-    · obtain ⟨place, all, rfl⟩ := (run_mark_iff _ (by decide) _ _).mp read
+    · obtain ⟨_, read, same⟩ := Option.map_eq_some_iff.mp read
+      cases same
+      obtain ⟨place, all, rfl⟩ := (run_mark_iff _ (by decide) _ _).mp read
       exact ⟨_, .parameter (place := place) all, by simp⟩
     · rename_i char rest _ _ _ _ _ _ _
-      split_ifs at read with letter digit value
+      split_ifs at read with qualifier letter
       · cases read
-        exact ⟨[char], .letter (by simpa using letter), rfl⟩
+        exact ⟨[char], .qualifier (by simpa using qualifier), rfl⟩
       · cases read
-        subst value
-        exact ⟨[char], .digit digit, rfl⟩
+        refine ⟨[char], .letter letter ⟨?_, ?_⟩, rfl⟩ <;> rintro rfl <;> exact qualifier (by decide)
       · simp only [Option.map_eq_some_iff] at read
-        obtain ⟨⟨name, after⟩, read, rfl⟩ := read
+        obtain ⟨⟨name, after⟩, read, same⟩ := read
+        cases same
         obtain ⟨text, written, same⟩ := (identifier_iff _ _ _).mp read
-        rw [Bool.eq_false_iff.mpr value]
         exact ⟨text, .name written, same⟩
     · cases read
   · rintro ⟨text, part, rfl⟩
     cases part with
-    | @letter _ char read =>
+    | @qualifier char read =>
       have other : char ≠ 'D' ∧ char ≠ 'S' ∧ char ≠ 'T' := by
         simp only [String.reduceToList, List.mem_cons, List.not_mem_nil, or_false] at read
         refine ⟨?_, ?_, ?_⟩ <;> rintro rfl <;> exact absurd read (by decide)
-      have read : (char.isLower || ['P', 'R', 'O', 'K', 'V'].contains char) = true := by
-        simpa using read
+      have read : ['P', 'R', 'O', 'K', 'V', 'r', 'u'].contains char = true := by simpa using read
       rw [List.singleton_append, skipToken_other other, ite_eq_left read]
-    | @digit char value =>
-      have letter := digit_letter value
-      rw [List.singleton_append, skipToken_other letter.1, letter.2]
-      simp [value]
+    | @letter char read own =>
+      have other : ∀ upper ∈ ['D', 'S', 'T', 'P', 'R', 'O', 'K', 'V'], char ≠ upper := by
+        rintro upper mem rfl
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at mem
+        rcases mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> exact absurd read (by decide)
+      rw [List.singleton_append, skipToken_other ⟨other _ (by simp), other _ (by simp), other _ (by simp)⟩,
+        ite_eq_right, ite_eq_left read]
+      simp [own, other 'P' (by simp), other 'R' (by simp), other 'O' (by simp), other 'K' (by simp),
+        other 'V' (by simp)]
     | @name text name written =>
       have read := (identifier_iff (text ++ after) after name).mpr ⟨text, written, rfl⟩
       obtain ⟨digits, rfl, ⟨given, number⟩, -⟩ := written
       obtain ⟨char, rest, rfl⟩ := List.exists_cons_of_ne_nil given
-      have value := number char (by simp)
-      have letter := digit_letter value
+      have letter := digit_letter (number char (by simp))
       simp only [List.cons_append] at read ⊢
-      rw [skipToken_other letter.1, letter.2, read]
-      simp [value]
+      rw [skipToken_other letter.1, letter.2.1, letter.2.2, read]
+      rfl
     | pack | std => rfl
     | float size kind =>
       simp only [List.cons_append, List.append_assoc, List.nil_append]
-      exact (number_mark_iff markF _ _).mpr ⟨_, _, size, by simpa using kind, rfl⟩
+      exact Option.map_eq_some_iff.mpr
+        ⟨_, (number_mark_iff markF _ _).mpr ⟨_, _, size, by simpa using kind, rfl⟩, rfl⟩
     | integer sign size =>
       simp only [String.reduceToList, List.mem_cons, List.not_mem_nil, or_false] at sign
       simp only [List.cons_append, List.append_assoc, List.nil_append]
       rcases sign with rfl | rfl <;>
-        exact (number_mark_iff markB _ _).mpr ⟨_, _, size, by simp, rfl⟩
-    | @substitution _ place read =>
+        exact Option.map_eq_some_iff.mpr
+          ⟨_, (number_mark_iff markB _ _).mpr ⟨_, _, size, by simp, rfl⟩, rfl⟩
+    | @substitution place read =>
       have run := (run_mark_iff (fun char => char.isDigit || char.isUpper) (by decide)
         (place ++ '_' :: after) after).mpr ⟨place, by simpa using read, rfl⟩
       simp only [List.cons_append, List.append_assoc, List.nil_append]
       cases place with
-      | nil => exact run
+      | nil => exact Option.map_eq_some_iff.mpr ⟨_, run, rfl⟩
       | cons char rest =>
         have other : char ≠ 't' := by
           rintro rfl; exact absurd (read 't' (by simp)) (by decide)
         rw [List.cons_append, skipToken_substitution other]
-        exact run
-    | @parameter _ place read =>
+        exact Option.map_eq_some_iff.mpr ⟨_, run, rfl⟩
+    | @parameter place read =>
       simp only [List.cons_append, List.append_assoc, List.nil_append]
-      exact (run_mark_iff Char.isDigit (by decide) _ after).mpr ⟨place, read, rfl⟩
+      exact Option.map_eq_some_iff.mpr
+        ⟨_, (run_mark_iff Char.isDigit (by decide) _ after).mpr ⟨place, read, rfl⟩, rfl⟩
 
-theorem skipArguments_step (fuel : ℕ) (literal : Bool) (outer : List Bool) {char : Char}
+theorem skipArguments_step (fuel : ℕ) (outer : List Place) {char : Char}
     {rest : List Char} (other : char ∉ "ELNIJX".toList) :
-    skipArguments (fuel + 1) (literal :: outer) (char :: rest) =
-      (skipToken literal (char :: rest)).bind (skipArguments fuel (literal :: outer)) := by
+    skipArguments (fuel + 1) (.list :: outer) (char :: rest) =
+      (skipToken (char :: rest)).bind fun (_, rest) => skipArguments fuel (.list :: outer) rest := by
   simp only [String.reduceToList, List.mem_cons, List.not_mem_nil, or_false, not_or] at other
   simp only [skipArguments]
   split <;> simp_all
 
-theorem skipArguments_bracket (fuel : ℕ) (literal : Bool) (outer : List Bool) {char : Char}
+theorem skipArguments_type (fuel : ℕ) (outer : List Place) {char : Char}
+    {rest : List Char} (other : char ≠ 'N') :
+    skipArguments (fuel + 1) (.type :: outer) (char :: rest) =
+      (skipToken (char :: rest)).bind fun (place, rest) => skipArguments fuel (place :: outer) rest := by
+  simp only [skipArguments]
+  split <;> simp_all
+
+theorem skipArguments_bracket (fuel : ℕ) (outer : List Place) {char : Char}
     (rest : List Char) (opens : char ∈ "NIJX".toList) :
-    skipArguments (fuel + 1) (literal :: outer) (char :: rest) =
-      skipArguments fuel (false :: literal :: outer) rest := by
+    skipArguments (fuel + 1) (.list :: outer) (char :: rest) =
+      skipArguments fuel (.list :: .list :: outer) rest := by
   simp only [String.reduceToList, List.mem_cons, List.not_mem_nil, or_false] at opens
   rcases opens with rfl | rfl | rfl | rfl <;> rfl
 
+theorem skipArguments_character (fuel : ℕ) {place : Place} (behind : place = .named ∨ place = .value)
+    (outer : List Place) {char : Char} (rest : List Char)
+    (read : char.isDigit = true ∨ char.isLower = true) :
+    skipArguments (fuel + 1) (place :: outer) (char :: rest) = skipArguments fuel (.value :: outer) rest := by
+  have other : char ≠ 'E' ∧ char ≠ 'I' := by
+    refine ⟨?_, ?_⟩ <;> rintro rfl <;> exact absurd read (by decide)
+  have letter : (char.isDigit || char.isLower) = true := by simpa using read
+  rcases behind with rfl | rfl <;>
+  · simp only [skipArguments]
+    split
+    · simp_all
+    · simp_all
+    · rename_i same
+      cases same
+      rw [ite_eq_left letter]
+    · simp_all
+
 /-- What a bracket holds is skipped in no more steps than it has characters. -/
-theorem skipArguments_inside {literal : Bool} {text : List Char} (inside : Inside literal text) :
+theorem skipArguments_inside {place : Place} {text : List Char} (inside : Inside place text) :
     ∃ steps ≤ text.length, ∀ fuel outer rest,
-      skipArguments (fuel + steps) (literal :: outer) (text ++ rest) = skipArguments fuel outer rest := by
+      skipArguments (fuel + steps) (place :: outer) (text ++ rest) = skipArguments fuel outer rest := by
+  have join {opening : Char} {text rest : List Char} {before inner behind : Place}
+      (opens : ∀ fuel outer after, skipArguments (fuel + 1) (before :: outer) (opening :: after) =
+        skipArguments fuel (inner :: behind :: outer) after)
+      (first : ∃ steps ≤ text.length, ∀ fuel outer rest,
+        skipArguments (fuel + steps) (inner :: outer) (text ++ rest) = skipArguments fuel outer rest)
+      (second : ∃ steps ≤ rest.length, ∀ fuel outer after,
+        skipArguments (fuel + steps) (behind :: outer) (rest ++ after) = skipArguments fuel outer after) :
+      ∃ steps ≤ (opening :: (text ++ rest)).length, ∀ fuel outer after,
+        skipArguments (fuel + steps) (before :: outer) (opening :: (text ++ rest) ++ after) =
+          skipArguments fuel outer after := by
+    obtain ⟨one, sizeOne, first⟩ := first
+    obtain ⟨two, sizeTwo, second⟩ := second
+    refine ⟨two + one + 1, by simp; omega, fun fuel outer after => ?_⟩
+    rw [← Nat.add_assoc, ← Nat.add_assoc, List.cons_append, List.append_assoc, opens, first, second]
   induction inside with
   | close => exact ⟨1, le_rfl, fun _ _ _ => rfl⟩
-  | @literal _ text rest _ _ first second =>
-    obtain ⟨one, sizeOne, first⟩ := first
-    obtain ⟨two, sizeTwo, second⟩ := second
-    refine ⟨two + one + 1, by simp; omega, fun fuel outer after => ?_⟩
-    rw [← Nat.add_assoc, ← Nat.add_assoc, List.cons_append, List.append_assoc]
-    change skipArguments (fuel + two + one) (true :: _ :: outer) _ = _
-    rw [first, second]
-  | @bracket _ opening text rest opens _ _ first second =>
-    obtain ⟨one, sizeOne, first⟩ := first
-    obtain ⟨two, sizeTwo, second⟩ := second
-    refine ⟨two + one + 1, by simp; omega, fun fuel outer after => ?_⟩
-    rw [← Nat.add_assoc, ← Nat.add_assoc, List.cons_append, List.append_assoc,
-      skipArguments_bracket _ _ _ _ opens, first, second]
-  | @part literal text rest read _ ih =>
+  | closeLiteral behind => rcases behind with rfl | rfl <;> exact ⟨1, le_rfl, fun _ _ _ => rfl⟩
+  | literal _ _ first second | nested _ _ first second | arguments _ _ first second =>
+    exact join (fun _ _ _ => rfl) first second
+  | bracket opens _ _ first second => exact join (fun _ _ _ => skipArguments_bracket _ _ _ opens) first second
+  | @part text place rest read _ ih =>
     obtain ⟨steps, size, ih⟩ := ih
     obtain ⟨char, tail, rfl, other⟩ := part_first read
     refine ⟨steps + 1, by simp; omega, fun fuel outer after => ?_⟩
-    rw [← Nat.add_assoc, List.append_assoc, List.cons_append, skipArguments_step _ _ _ other,
-      ← List.cons_append, (skipToken_iff literal _ (rest ++ after)).mpr ⟨_, read, rfl⟩,
-      Option.bind_some, ih]
+    rw [← Nat.add_assoc, List.append_assoc, List.cons_append, skipArguments_step _ _ other,
+      ← List.cons_append, (skipToken_iff _ (rest ++ after) place).mpr ⟨_, read, rfl⟩,
+      Option.bind_some]
+    exact ih _ _ _
+  | @type text place rest read _ ih =>
+    obtain ⟨steps, size, ih⟩ := ih
+    obtain ⟨char, tail, rfl, other⟩ := part_first read
+    refine ⟨steps + 1, by simp; omega, fun fuel outer after => ?_⟩
+    rw [← Nat.add_assoc, List.append_assoc, List.cons_append,
+      skipArguments_type _ _ (by rintro rfl; exact other (by decide)),
+      ← List.cons_append, (skipToken_iff _ (rest ++ after) place).mpr ⟨_, read, rfl⟩,
+      Option.bind_some]
+    exact ih _ _ _
+  | character behind read _ ih =>
+    obtain ⟨steps, size, ih⟩ := ih
+    refine ⟨steps + 1, by simp; omega, fun fuel outer after => ?_⟩
+    rw [← Nat.add_assoc, List.cons_append, skipArguments_character _ behind _ _ read, ih]
 
-theorem inside_of_skipArguments : ∀ (limit fuel : ℕ), fuel ≤ limit → ∀ literal outer chars after,
-    skipArguments fuel (literal :: outer) chars = some after →
-      ∃ text rest, ∃ less < fuel, Inside literal text ∧ chars = text ++ rest ∧
+theorem inside_of_skipArguments : ∀ (limit fuel : ℕ), fuel ≤ limit → ∀ place outer chars after,
+    skipArguments fuel (place :: outer) chars = some after →
+      ∃ text rest, ∃ less < fuel, Inside place text ∧ chars = text ++ rest ∧
         skipArguments less outer rest = some after
   | _, 0, _, _, _, _, _, read => by simp [skipArguments] at read
   | 0, _ + 1, small, _, _, _, _, _ => by omega
-  | limit + 1, fuel + 1, small, literal, outer, chars, after, read => by
+  | limit + 1, fuel + 1, small, place, outer, chars, after, read => by
     have small : fuel ≤ limit := by omega
+    have split {opening : Char} {inner behind : Place} {chars : List Char}
+        (joined : ∀ {text rest}, Inside inner text → Inside behind rest →
+          Inside place (opening :: (text ++ rest)))
+        (read : skipArguments fuel (inner :: behind :: outer) chars = some after) :
+        ∃ text rest, ∃ less < fuel + 1, Inside place text ∧ opening :: chars = text ++ rest ∧
+          skipArguments less outer rest = some after := by
+      obtain ⟨text, tail, one, lessOne, inside, rfl, next⟩ :=
+        inside_of_skipArguments limit fuel small _ _ _ _ read
+      obtain ⟨later, rest, two, lessTwo, insideLater, rfl, last⟩ :=
+        inside_of_skipArguments limit one (by omega) _ _ _ _ next
+      exact ⟨opening :: (text ++ later), rest, two, by omega, joined inside insideLater, by simp, last⟩
+    have value (behind : place = .named ∨ place = .value) {char : Char} {chars : List Char}
+        (letter : char.isDigit = true ∨ char.isLower = true)
+        (read : skipArguments (fuel + 1) (place :: outer) (char :: chars) = some after) :
+        ∃ text rest, ∃ less < fuel + 1, Inside place text ∧ char :: chars = text ++ rest ∧
+          skipArguments less outer rest = some after := by
+      rw [skipArguments_character _ behind _ _ letter] at read
+      obtain ⟨later, rest, less, lessThan, inside, rfl, last⟩ :=
+        inside_of_skipArguments limit fuel small _ _ _ _ read
+      exact ⟨char :: later, rest, less, by omega, .character behind letter inside, rfl, last⟩
     cases chars with
-    | nil => simp [skipArguments, skipToken] at read
+    | nil => cases place <;> simp [skipArguments, skipToken] at read
     | cons char chars =>
-      by_cases closes : char = 'E'
-      · subst closes
-        exact ⟨['E'], chars, fuel, by omega, .close, rfl, read⟩
-      by_cases value : char = 'L'
-      · subst value
-        obtain ⟨text, tail, one, lessOne, inside, rfl, next⟩ :=
-          inside_of_skipArguments limit fuel small _ _ _ _ read
-        obtain ⟨later, rest, two, lessTwo, insideLater, rfl, last⟩ :=
-          inside_of_skipArguments limit one (by omega) _ _ _ _ next
-        exact ⟨'L' :: (text ++ later), rest, two, by omega, .literal inside insideLater, by simp, last⟩
-      by_cases opens : char ∈ "NIJX".toList
-      · rw [skipArguments_bracket _ _ _ _ opens] at read
-        obtain ⟨text, tail, one, lessOne, inside, rfl, next⟩ :=
-          inside_of_skipArguments limit fuel small _ _ _ _ read
-        obtain ⟨later, rest, two, lessTwo, insideLater, rfl, last⟩ :=
-          inside_of_skipArguments limit one (by omega) _ _ _ _ next
-        exact ⟨char :: (text ++ later), rest, two, by omega, .bracket opens inside insideLater,
-          by simp, last⟩
-      · have other : char ∉ "ELNIJX".toList := by
-          simp only [String.reduceToList, List.mem_cons, List.not_mem_nil, or_false, not_or] at opens ⊢
-          tauto
-        rw [skipArguments_step _ _ _ other, Option.bind_eq_some_iff] at read
-        obtain ⟨middle, token, next⟩ := read
-        obtain ⟨text, part, same⟩ := (skipToken_iff _ _ _).mp token
-        obtain ⟨later, rest, less, lessThan, inside, rfl, last⟩ :=
-          inside_of_skipArguments limit fuel small _ _ _ _ next
-        exact ⟨text ++ later, rest, less, by omega, .part part inside, by simp [same], last⟩
+      cases place with
+      | list =>
+        by_cases closes : char = 'E'
+        · subst closes
+          exact ⟨['E'], chars, fuel, by omega, .close, rfl, read⟩
+        by_cases opensLiteral : char = 'L'
+        · subst opensLiteral
+          exact split .literal read
+        by_cases opens : char ∈ "NIJX".toList
+        · rw [skipArguments_bracket _ _ _ opens] at read
+          exact split (.bracket opens) read
+        · have other : char ∉ "ELNIJX".toList := by
+            simp only [String.reduceToList, List.mem_cons, List.not_mem_nil, or_false, not_or] at opens ⊢
+            tauto
+          rw [skipArguments_step _ _ other, Option.bind_eq_some_iff] at read
+          obtain ⟨⟨place, middle⟩, token, next⟩ := read
+          obtain ⟨text, part, same⟩ := (skipToken_iff _ _ _).mp token
+          obtain ⟨later, rest, less, lessThan, inside, rfl, last⟩ :=
+            inside_of_skipArguments limit fuel small _ _ _ _ next
+          exact ⟨text ++ later, rest, less, by omega, .part part inside, by simp [same], last⟩
+      | type =>
+        by_cases opens : char = 'N'
+        · subst opens
+          exact split .nested read
+        · rw [skipArguments_type _ _ opens, Option.bind_eq_some_iff] at read
+          obtain ⟨⟨place, middle⟩, token, next⟩ := read
+          obtain ⟨text, part, same⟩ := (skipToken_iff _ _ _).mp token
+          obtain ⟨later, rest, less, lessThan, inside, rfl, last⟩ :=
+            inside_of_skipArguments limit fuel small _ _ _ _ next
+          exact ⟨text ++ later, rest, less, by omega, .type part inside, by simp [same], last⟩
+      | named =>
+        by_cases closes : char = 'E'
+        · subst closes
+          exact ⟨['E'], chars, fuel, by omega, .closeLiteral (.inl rfl), rfl, read⟩
+        by_cases opens : char = 'I'
+        · subst opens
+          exact split .arguments read
+        · by_cases letter : char.isDigit = true ∨ char.isLower = true
+          · exact value (.inl rfl) letter read
+          · simp only [skipArguments] at read
+            split at read <;> simp_all
+      | value =>
+        by_cases closes : char = 'E'
+        · subst closes
+          exact ⟨['E'], chars, fuel, by omega, .closeLiteral (.inr rfl), rfl, read⟩
+        · by_cases letter : char.isDigit = true ∨ char.isLower = true
+          · exact value (.inr rfl) letter read
+          · simp only [skipArguments] at read
+            split at read <;> simp_all
 
 theorem skipArguments_iff (chars after : List Char) :
-    skipArguments chars.length [false] chars = some after ↔
-      ∃ text, Inside false text ∧ chars = text ++ after := by
+    skipArguments chars.length [.list] chars = some after ↔
+      ∃ text, Inside .list text ∧ chars = text ++ after := by
   constructor
   · intro read
     obtain ⟨text, rest, less, -, inside, rfl, read⟩ :=
@@ -861,7 +964,7 @@ theorem nestedName_identifier (fuel : ℕ) (first : Option String) (names : List
   split <;> simp_all
 
 theorem nestedName_list (fuel : ℕ) (first : Option String) {names : List String}
-    (given : names ≠ []) (arguments : List Char) {inner : List Char} (inside : Inside false inner)
+    (given : names ≠ []) (arguments : List Char) {inner : List Char} (inside : Inside .list inner)
     (rest : List Char) : nestedName (fuel + 1) first names arguments ('I' :: (inner ++ rest)) =
       nestedName fuel first names inner rest := by
   have read := (skipArguments_iff (inner ++ rest) rest).mpr ⟨inner, inside, rfl⟩

@@ -31,7 +31,7 @@ def decodeCase (line : String) : IO String := do
     let target ← targetOf name
     match Decode.code target (words.map hexadecimal) with
     | .error message => return s!"error: {message}"
-    | .ok entries => return "; ".intercalate (entries.filterMap fun entry =>
+    | .ok ⟨entries⟩ => return "; ".intercalate (entries.filterMap fun entry =>
         entry.map fun (instr, size) => s!"{size} {render instr}")
 
 def main : List String → IO UInt32
@@ -41,7 +41,7 @@ def main : List String → IO UInt32
     | .error message =>
       IO.println s!"error: {message}"
       return 1
-    | .ok entries =>
+    | .ok ⟨entries⟩ =>
       let mut offset := 0
       for entry in entries do
         if let some (instr, size) := entry then

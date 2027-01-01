@@ -5,6 +5,7 @@ import AMDGPU.Lowering.Instr.ByteFloatSpec
 import AMDGPU.Lowering.Instr.CopyGroupsSpec
 import AMDGPU.Lowering.Instr.ConvertFloatSpec
 import AMDGPU.Lowering.Instr.ConvertOnceSpec
+import AMDGPU.Lowering.Instr.CountBarrierSpec
 import AMDGPU.Lowering.Instr.DivideDoubleSpec
 import AMDGPU.Lowering.Instr.DivideFloatSpec
 import AMDGPU.Lowering.Instr.DoubleOrderSpec
@@ -22,6 +23,7 @@ import AMDGPU.Lowering.Instr.OcpBytesSpec
 import AMDGPU.Lowering.Instr.PairRowsSpec
 import AMDGPU.Lowering.Instr.PollSpec
 import AMDGPU.Lowering.Instr.QuadBitsSpec
+import AMDGPU.Lowering.Instr.QuadFloatSpec
 import AMDGPU.Lowering.Instr.QuadHighSpec
 import AMDGPU.Lowering.Instr.SharedPollSpec
 import AMDGPU.Lowering.Instr.SitesSpec
@@ -51,7 +53,7 @@ def ssrc : SSrc → String
 
 def ssrc64 : SSrc64 → Option String
   | .reg low => some (pair low)
-  | .lit value => if value = BitVec.allOnes 64 then some "-1" else none
+  | .lit value => if value = BitVec.allOnes 64 then some "-1" else if value = 0 then some "0" else none
 
 def vsrc : VSrc → String
   | .vgpr index => s!"v{index}"
@@ -173,6 +175,8 @@ def text (label : String) : Instr → Option String
   | .smov dst src => some s!"s_mov_b32 {scalar dst}, {ssrc src}"
   | .smov64 dst src => do some s!"s_mov_b64 {pair dst}, {← ssrc64 src}"
   | .sop2 .subU32 dst a b => some s!"s_sub_u32 {scalar dst}, {ssrc a}, {ssrc b}"
+  | .sop2 .lshlB32 dst a b => some s!"s_lshl_b32 {scalar dst}, {ssrc a}, {ssrc b}"
+  | .sop2 .minU32 dst a b => some s!"s_min_u32 {scalar dst}, {ssrc a}, {ssrc b}"
   | .sand64 dst a b => do some s!"s_and_b64 {pair dst}, {← ssrc64 a}, {← ssrc64 b}"
   | .sop64 op dst a b => do
     let name ← match op with
@@ -247,6 +251,7 @@ def text (label : String) : Instr → Option String
   | .cvtF32F64 _ false dst a => do some s!"v_cvt_f32_f64 v{dst}, {← fsrc64 a}"
   | .cvtF64F32 _ false dst a => some s!"v_cvt_f64_f32 {vectorPair dst}, {vsrc a}"
   | .vcmpLtF64 dst a b => do some s!"v_cmp_lt_f64 {pair dst}, {← fsrc64 a}, {← fsrc64 b}"
+  | .vcmpF64 6 dst a b => do some s!"v_cmp_ge_f64 {pair dst}, {← fsrc64 a}, {← fsrc64 b}"
   | .pkSel2 _ .add dst a b => packed "v_pk_add_f32" dst [a, b]
   | .pkSel2 _ .mul dst a b => packed "v_pk_mul_f32" dst [a, b]
   | .pkSelFma _ dst a b c => packed "v_pk_fma_f32" dst [a, b, c]
@@ -491,6 +496,17 @@ def printDoubles (target : Target) : IO Unit := do
         printValue target s!"once_{signedName signed}{width.bits}_{elementName result}"
           (fromShort target width signed result 54 (.vgpr 40) 64 36)
       printValue target s!"once_{signedName signed}64_{elementName result}" (fromWide target signed result 54 40 64 36)
+  for signed in [false, true] do
+    for result in [Element.f32, .f16, .bf16] do
+      printValue target s!"once_{signedName signed}128_{elementName result}"
+        (quadToDouble target signed false 40 64 60 ++ narrowOnce target result 54 64 60)
+    printValue target s!"once_{signedName signed}128_f64"
+      (quadToDouble target signed true 40 64 60 ++ copyWords 54 [.vgpr 64, .vgpr 65])
+    for mode in rounds do
+      printValue target s!"clamp_{roundName mode}_f64_{signedName signed}128" (doubleToQuad target mode signed 54 40 64 60)
+      for source in [Element.f32, .f16, .bf16] do
+        printValue target s!"clamp_{roundName mode}_{elementName source}_{signedName signed}128"
+          (widenElement target source 82 (.vgpr 40) (.vgpr 41) ++ doubleToQuad target mode signed 54 82 64 60)
   for mode in rounds do
     printValue target s!"integral_{roundName mode}_f64"
       [.f64 target mode.opcode64 54 (doubleRegister 40) (doubleLiteral 0) (doubleLiteral 0)]
@@ -663,9 +679,10 @@ def main (arguments : List String) : IO Unit := do
   -- Counter address `v[40:41]`, a one in `v42`, a zero in `v43`, the limit in `s50`.
   IO.println s!"arrive\t{← printAll "arrive" "" [.atomic .add none (.global 40 0) 42 0]}"
   printLoop "poll" [.nop 1] (pollTurn 43 44 40 52 (.reg 50) ++ [.cbranch .scc1 0]) [.nop 1]
-  -- `barrier.sync id, 64`. Limit `v43`, address `v42`, a zero in `v44`, the start of the round in `s50`.
-  IO.println s!"count_arrive\t{← printAll "count_arrive" "" (padded target (arriveCode (some 46) 43 42))}"
-  printLoop "count_wait" [.nop 1] (roundTurn 44 45 42 54 2 (.reg 50) ++ [.cbranch .scc1 0]) [.nop 1]
+  -- `barrier.sync id, count` with 2 arrivals in a round, which `s51` holds. Limit `v43`, address `v42`, a zero in `v44`.
+  let barrier : CountRegs := { blank := 44, limit := 43, addr := 42, old := 46, expected := 51, s := 54, t := 55, base := 50 }
+  printLoop "count_sync" (padded target (arriveCode (some 46) 43 42 ++ barrier.origin 2) ++ [.nop 1])
+    (barrier.turn ++ [.cbranch .scc1 0]) [.nop 1]
   printQuads target
   printFloats target
   printConversions target

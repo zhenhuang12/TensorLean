@@ -605,7 +605,7 @@ theorem exec_zero_expected : ExecZeroExpected := by
     rw [full_exec (by simpa using full)] at this
     simp [Pending.allLanes] at this
   cases instr
-  case sload => cases effect; exact .inl ⟨_, _, rfl⟩
+  case sload | sloadOffset => cases effect; exact .inl ⟨_, _, rfl⟩
   all_goals
     simp only [Instr.effect, partial', Bool.false_eq_true, false_and, ite_false, Location.issue,
       Atomic.pending] at effect

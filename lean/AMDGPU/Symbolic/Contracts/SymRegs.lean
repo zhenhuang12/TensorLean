@@ -44,7 +44,7 @@ theorem located {address : AMDGPU.Address} {next : Option Place → SymM SymEffe
   | none =>
     refine unplaced ?_
     cases address with
-    | flat | bufferBase => trivial
+    | flat | bufferBase | bufferIndex => trivial
     | _ => cases found
   | some place => rw [found] at same; exact h place _ same
 
@@ -62,8 +62,10 @@ theorem instructions_expected : InstructionsExpected := by
   revert S
   change OnlyIf (Rejected instr) (effect instr next)
   cases instr with
-  | trap | saveexec | flush | flushCompare | flushPacked | flushScale | flushFmas
-  | cndmaskSdwa | vcmp64 | vcmpSign | madConst | permlane16Swap | f64 | f64Scale | f64Fmas
+  | trap | saveexec
+  | cvtSdwa | vcmpSdwa | cndmaskSign | movDppKeep | fop2Dpp | fmaMix | indexOn
+  | movIndexed | sloadOffset | dsPermute
+  | cndmaskSdwa | vcmp64 | vcmpSign | madConst | f64 | f64Scale | f64Fmas
   | cvtF32F64 | cvtF64F32 | vcmpLtF64 | ldsLoad | matrixScaled | unpackFp8
   | wideAtomic | f64Ldexp | cvtIntF64 | cvtF64Int | vcmpF64 | f16 | pkF16 | packBf8 =>
     exact OnlyIf.rejected trivial
@@ -77,7 +79,7 @@ theorem instructions_expected : InstructionsExpected := by
     cases resolved
     · exact OnlyIf.rejected rfl
     · exact OnlyIf.pure (by simp)
-  | permlane32Swap a b =>
+  | permlane32Swap a b | permlane16Swap a b | flushCompare op dst a b =>
     dsimp only [effect]
     split
     · rename_i same; exact OnlyIf.rejected same

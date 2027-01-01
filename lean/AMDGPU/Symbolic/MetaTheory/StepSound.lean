@@ -1811,7 +1811,7 @@ theorem locate_runs (operand : AMDGPU.Address) :
         simp
       simp only [Op.eval, List.map, LaneOp.eval, pair_half, WideOp.eval, wide]
       rw [BitVec.add_assoc, BitVec.add_comm (BitVec.ofInt 64 offset), ← BitVec.add_assoc]
-  | bufferBase | flat => exact .pure fun _ _ => trivial
+  | bufferBase | bufferIndex | flat => exact .pure fun _ _ => trivial
 
 /-- The effect of an instruction whose place is known. -/
 theorem issue_place {operand : AMDGPU.Address} {place : Place} {op : SymOp} {pending : Pending}

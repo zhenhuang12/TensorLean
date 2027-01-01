@@ -189,7 +189,7 @@ are allocated. -/
 def Serves (limit : Launch → Prop) (variant : Variant) (config : Config) (target : Target)
     (words descriptor : List Nat) (kernargs : List (Nat × Nat)) (num_warps shared : Nat) : Prop :=
   config.numWarps = num_warps ∧
-  ∃ entries abi trees, Decode.code target words = .ok entries ∧
+  ∃ entries abi trees, Decode.codeInMode target abi.mode words = .ok entries ∧
     launchAbi descriptor shared = .ok abi ∧ (∀ query, Reduces (trees query)) ∧
     ∀ firmware : Firmware,
       let path := executed (Decode.program entries) words.length (abi.firstPc 0 firmware)
@@ -220,7 +220,7 @@ def IndexWraps (target : Target) (words descriptor : List Nat) (kernargs : List 
     (num_warps shared : Nat) : Prop :=
   ∃ variant ∈ reachable, variant ∉ served ∧ ∃ config ∈ allConfigs target,
     config.numWarps = num_warps ∧
-    ∃ entries abi, Decode.code target words = .ok entries ∧ launchAbi descriptor shared = .ok abi ∧
+    ∃ entries abi, Decode.codeInMode target abi.mode words = .ok entries ∧ launchAbi descriptor shared = .ok abi ∧
       ∀ firmware : Firmware, ∃ (l : Launch) (start : Machine (l.grid config.preBlock).Group num_warps),
         select l.call = some variant ∧ l.Pre kernargs abi.kernargBytes ∧ ¬l.Within2GB ∧
         (dispatch num_warps (l.grid config.preBlock) l.kernarg start.global).Legal abi ∧

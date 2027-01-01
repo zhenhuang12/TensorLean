@@ -84,7 +84,7 @@ theorem Checks.longest {share : Nat} {tree : DotTree} {rows : List Nat} (varlen 
     (checks : s.Checks target words descriptor kernargs kernargBytes shared share last events tree rows)
     (abi : launchAbi descriptor' shared = .ok ((s.withLongest one).abi kernargBytes' shared))
     (arguments : ∃ hidden, kernargs' = (s.withLongest one).kernargs ++ hidden)
-    (prologue : prologueOk target words 64 s.preloaded kernargBytes' = true)
+    (prologue : prologueOk target .standard words 64 s.preloaded kernargBytes' = true)
     (more : Nat.ble kernargBytes kernargBytes' = true) :
     (s.withLongest one).Accepted target words descriptor' kernargs' kernargBytes' shared :=
   Shape.Checks.accepted (share := share) (tree := tree) (rows := rows) {
@@ -103,7 +103,7 @@ theorem RoundChecks.longest {places : Places} {rounds : List Round} {reduction :
       reduction sums)
     (abi : launchAbi descriptor' shared = .ok ((s.withLongest one).abi kernargBytes' shared))
     (arguments : ∃ hidden, kernargs' = (s.withLongest one).kernargs ++ hidden)
-    (prologue : prologueOk target words 64 s.preloaded kernargBytes' = true)
+    (prologue : prologueOk target .standard words 64 s.preloaded kernargBytes' = true)
     (more : Nat.ble kernargBytes kernargBytes' = true) :
     (s.withLongest one).Accepted target words descriptor' kernargs' kernargBytes' shared :=
   Shape.RoundChecks.accepted (places := places) (rounds := rounds) (reduction := reduction) (sums := sums) {
@@ -135,7 +135,7 @@ theorem Checks.share {s' : Shape} {share : Nat} {tree : DotTree} {rows : List Na
     (same : s' = s ∨ s.varlen = true ∧ s' = s.withLongest s'.oneLongest)
     (abi : launchAbi descriptor' shared = .ok (s'.abi kernargBytes' shared))
     (arguments : ∃ hidden, kernargs' = s'.kernargs ++ hidden)
-    (prologue : prologueOk target words 64 s'.preloaded kernargBytes' = true)
+    (prologue : prologueOk target .standard words 64 s'.preloaded kernargBytes' = true)
     (more : Nat.ble kernargBytes kernargBytes' = true) :
     s'.Accepted target words descriptor' kernargs' kernargBytes' shared := by
   rcases same with rfl | ⟨varlen, same⟩
@@ -150,7 +150,7 @@ theorem RoundChecks.share {s' : Shape} {places : Places} {rounds : List Round} {
     (same : s' = s ∨ s.varlen = true ∧ s' = s.withLongest s'.oneLongest)
     (abi : launchAbi descriptor' shared = .ok (s'.abi kernargBytes' shared))
     (arguments : ∃ hidden, kernargs' = s'.kernargs ++ hidden)
-    (prologue : prologueOk target words 64 s'.preloaded kernargBytes' = true)
+    (prologue : prologueOk target .standard words 64 s'.preloaded kernargBytes' = true)
     (more : Nat.ble kernargBytes kernargBytes' = true) :
     s'.Accepted target words descriptor' kernargs' kernargBytes' shared := by
   rcases same with rfl | ⟨varlen, same⟩

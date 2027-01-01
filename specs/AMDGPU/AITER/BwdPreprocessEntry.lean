@@ -20,6 +20,7 @@ def abi (s : Shape) (kernargBytes shared : Nat) : Lowering.Abi where
   kernargBytes
   kernargAlign := 8
   ldsBytes := shared
+  mode := .standard
 
 /-- What a wave has in its registers on any firmware. -/
 structure Fresh (s : Shape) (l : Launch) (g : Ids) (wave : Nat) (regs : Regs) : Prop where
@@ -135,8 +136,8 @@ structure Prepared (s : Shape) (l : Launch) {grid : Grid} {num_warps : Nat} (sta
 /-- **Entry.** Both firmwares bring every wave to the main code in the same state. -/
 theorem prepared {target : Target} {words : List Nat} {entries : List (Option (Instr × Nat))}
     {kernargs : List (Nat × Nat)}
-    (decoded : Decode.code target words = .ok entries) (preloads : 0 < s.preloaded)
-    (ok : prologueOk target words 64 s.preloaded kernargBytes = true) (pre : l.Pre kernargs kernargBytes)
+    (decoded : Decode.codeInMode target .standard words = .ok entries) (preloads : 0 < s.preloaded)
+    (ok : prologueOk target .standard words 64 s.preloaded kernargBytes = true) (pre : l.Pre kernargs kernargBytes)
     (seen : ∀ g : grid.Group, Seen s l ⟨g.1, g.2.1, g.2.2⟩) (global : start.global = l.memory)
     (starts : Starts (s.abi kernargBytes shared) firmware l.kernarg start) :
     ∃ launch, Prepared s l start launch ∧ ∀ (P : Plan grid.Group num_warps) (C : Cells grid.Group num_warps), P.globalStart = start.global →

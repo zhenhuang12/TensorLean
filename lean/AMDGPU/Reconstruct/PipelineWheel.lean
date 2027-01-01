@@ -551,6 +551,48 @@ theorem busy_rest (neat : W.Neat) (turns i : Nat) (hi : i < W.period.waves.lengt
   rw [wave_entries neat]
   rfl
 
+/-- The bytes that the waves use are apart, for every number of turns. -/
+theorem apart_of {width : Nat} (neat : W.Neat) (plan : W.period.check width = true) (apart : W.period.apartCheck W.duty width = true) (turns : Nat) :
+    ∀ i j k l space byte a b, i ≠ j → k ≤ ((W.turning turns).wave ((W.turning turns).site i)).acts.length →
+      l ≤ ((W.turning turns).wave ((W.turning turns).site j)).acts.length →
+      (space = .lds → ((W.turning turns).site i).1 = ((W.turning turns).site j).1) → (W.turning turns).uses i k space byte a →
+      (W.turning turns).uses j l space byte b → a.Clashes b →
+      Apart (W.turning turns).listing.model (W.turning turns).listing.plan (i, k) (j, l) ∨
+        Apart (W.turning turns).listing.model (W.turning turns).listing.plan (j, l) (i, k) := by
+  have same := turning_listing neat turns
+  have positive : 0 < width := by
+    simp only [Period.check, Bool.and_eq_true, decide_eq_true_eq] at plan
+    exact plan.1.1.1.1.1.1
+  have order : W.period.Order W.duty width := Period.order_of_check positive (fun i j => by
+    rw [Bool.eq_iff_iff]; simp only [duty, beq_iff_eq]; exact eq_comm) apart
+  intro i j k l space byte a b other hk hl near first second clash
+  have low (i : (W.turning turns).Index) : i.val < groups * waves := by have := i.isLt; simpa [Setup.listing] using this
+  have site (i : (W.turning turns).Index) : (W.turning turns).site i = finProdFinEquiv.symm ⟨i.val, low i⟩ := rfl
+  have busy_ (i : (W.turning turns).Index) (k : Nat) : W.busy turns i.val k = (W.turning turns).ranges ((W.turning turns).site i) k := by
+    rw [site, busy, dite_eq_left (low i)]
+  obtain ⟨x, mx, sx, lx, hx, ux⟩ := (ranges_iff ..).1 first
+  obtain ⟨y, my, sy, ly, hy, uy⟩ := (ranges_iff ..).1 second
+  have counts (i : (W.turning turns).Index) : ((W.turning turns).wave ((W.turning turns).site i)).acts.length = W.period.count turns 0 (turns + 2) i.val := by
+    have := run_count neat ⟨i.val, low i⟩ turns
+    rw [site, Plain.acts, List.length_map]
+    exact this.symm
+  have length : W.period.waves.length = groups * waves := period_length
+  have group (i : (W.turning turns).Index) : (((W.turning turns).site i).1).val = i.val / waves := rfl
+  have meet : Period.clash (W.duty.near i.val j.val) (W.busy turns i.val k) (W.busy turns j.val l) = true := by
+    rw [busy_, busy_]
+    refine Period.clash_iff.2 ⟨x, mx, y, my, (meets_iff (ranges_some mx) (ranges_some my)).2 ⟨sx.trans sy.symm, fun lds => ?_, ⟨byte, ⟨lx, hx⟩, ly, hy⟩, .inl ?_⟩⟩
+    · have := congrArg Fin.val (near (sx.symm.trans lds))
+      rw [group, group] at this
+      simpa [duty] using this
+    · rw [ux, uy]; exact clash
+  have := order.apart (fun i k => busy_work neat turns i k) (busy_rest neat turns) (by rw [length]; exact low i) (by rw [length]; exact low j)
+    (fun h => other (Fin.ext h)) (by rw [← counts]; exact hk) (by rw [← counts]; exact hl) meet
+  rw [← same] at this
+  have back {i j : (W.turning turns).Index} {k l : Nat} (h : Period.Ahead (W.turning turns).listing (i.val, k) (j.val, l)) :
+      Apart (W.turning turns).listing.model (W.turning turns).listing.plan (i, k) (j, l) :=
+    ⟨l - 1, by have := h.1; simp only at this ⊢; omega, (led_before (a := (i, k)) (b := (j, l - 1))).1 h.2⟩
+  exact this.imp back back
+
 theorem right_of_check {width : Nat} (ok : W.check width = true) {turns : Nat} (small : turns < 2 ^ 32) : (W.turning turns).Right := by
   simp only [check, Bool.and_eq_true, counters_iff, List.all_eq_true, List.mem_flatMap, List.mem_map, List.mem_finRange, true_and, good_iff, lays_iff,
     decide_eq_true_eq, bne_iff_ne, Bool.not_eq_true', ← Bool.not_eq_true, List.contains_iff_mem, List.isEmpty_iff] at ok
@@ -558,12 +600,7 @@ theorem right_of_check {width : Nat} (ok : W.check width = true) {turns : Nat} (
   have each (i : Fin groups × Fin waves) := all i ⟨i.1, i.2, rfl⟩
   have neat : W.Neat := ⟨fun i => (each i).1.2.1, fun i => (each i).1.2.2⟩
   have same := turning_listing neat turns
-  have positive : 0 < width := by
-    simp only [Period.check, Bool.and_eq_true, decide_eq_true_eq] at plan
-    exact plan.1.1.1.1.1.1
-  have order : W.period.Order W.duty width := Period.order_of_check positive (fun i j => by
-    rw [Bool.eq_iff_iff]; simp only [duty, beq_iff_eq]; exact eq_comm) apart
-  refine ⟨fits, fun i fact mem => ?_, fun i => ?_, fun i => (each i).2, same ▸ period_expected _ _ plan turns, ?_⟩
+  refine ⟨fits, fun i fact mem => ?_, fun i => ?_, fun i => (each i).2, same ▸ period_expected _ _ plan turns, apart_of neat plan apart turns⟩
   · rcases List.mem_cons.1 mem with rfl | mem
     · exact (each i).1.1.1.1.1 (W.source, 0) List.mem_cons_self
     · exact (each i).1.1.1.1.1 fact (List.mem_cons_of_mem _ mem)
@@ -571,33 +608,6 @@ theorem right_of_check {width : Nat} (ok : W.check width = true) {turns : Nat} (
     refine ⟨pre.add _ one, ⟨low, high, List.not_mem_nil, ?_, List.mem_cons_self, small, body.add _ two⟩, post.add _ three⟩
     change W.index ∉ (W.source, _).1 :: (W.facts i).map Prod.fst
     exact fun mem => (List.mem_cons.1 mem).elim other fun mem => free (by simpa using mem)
-  · intro i j k l space byte a b other hk hl near first second clash
-    have low (i : (W.turning turns).Index) : i.val < groups * waves := by have := i.isLt; simpa [Setup.listing] using this
-    have site (i : (W.turning turns).Index) : (W.turning turns).site i = finProdFinEquiv.symm ⟨i.val, low i⟩ := rfl
-    have busy_ (i : (W.turning turns).Index) (k : Nat) : W.busy turns i.val k = (W.turning turns).ranges ((W.turning turns).site i) k := by
-      rw [site, busy, dite_eq_left (low i)]
-    obtain ⟨x, mx, sx, lx, hx, ux⟩ := (ranges_iff ..).1 first
-    obtain ⟨y, my, sy, ly, hy, uy⟩ := (ranges_iff ..).1 second
-    have counts (i : (W.turning turns).Index) : ((W.turning turns).wave ((W.turning turns).site i)).acts.length = W.period.count turns 0 (turns + 2) i.val := by
-      have := run_count neat ⟨i.val, low i⟩ turns
-      rw [site, Plain.acts, List.length_map]
-      exact this.symm
-    have length : W.period.waves.length = groups * waves := period_length
-    have group (i : (W.turning turns).Index) : (((W.turning turns).site i).1).val = i.val / waves := rfl
-    have meet : Period.clash (W.duty.near i.val j.val) (W.busy turns i.val k) (W.busy turns j.val l) = true := by
-      rw [busy_, busy_]
-      refine Period.clash_iff.2 ⟨x, mx, y, my, (meets_iff (ranges_some mx) (ranges_some my)).2 ⟨sx.trans sy.symm, fun lds => ?_, ⟨byte, ⟨lx, hx⟩, ly, hy⟩, .inl ?_⟩⟩
-      · have := congrArg Fin.val (near (sx.symm.trans lds))
-        rw [group, group] at this
-        simpa [duty] using this
-      · rw [ux, uy]; exact clash
-    have := order.apart (fun i k => busy_work neat turns i k) (busy_rest neat turns) (by rw [length]; exact low i) (by rw [length]; exact low j)
-      (fun h => other (Fin.ext h)) (by rw [← counts]; exact hk) (by rw [← counts]; exact hl) meet
-    rw [← same] at this
-    have back {i j : (W.turning turns).Index} {k l : Nat} (h : Period.Ahead (W.turning turns).listing (i.val, k) (j.val, l)) :
-        Apart (W.turning turns).listing.model (W.turning turns).listing.plan (i, k) (j, l) :=
-      ⟨l - 1, by have := h.1; simp only at this ⊢; omega, (led_before (a := (i, k)) (b := (j, l - 1))).1 h.2⟩
-    exact this.imp back back
 
 end Wheel
 

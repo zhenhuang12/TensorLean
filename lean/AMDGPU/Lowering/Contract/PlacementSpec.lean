@@ -29,7 +29,7 @@ def signedArgument (L : Dispatch) (offset : ℕ) : ℤ := (L.kernarg.read offset
 
 /-- The segment that holds `bytes` bytes of arguments. -/
 def placementAbi (bytes : ℕ) : Abi :=
-  { userSgprCount := 2, kernargBytes := bytes, kernargAlign := 8 }
+  { userSgprCount := 2, kernargBytes := bytes, kernargAlign := 8, mode := .standard }
 
 /-! ### Elements -/
 

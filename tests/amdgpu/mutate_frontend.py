@@ -1,9 +1,9 @@
 """Weaken or falsify one step of the AMDGPU kernel reader at a time and build its proofs.
 
-Each mutant changes one place in Elf, Metadata, Kernel, Memory or Load. The implementation must still
-compile, and a proof about given files or values must fail. `KernelBytesCases` alone is not enough, since
-the script of a proof about every file may fail although the statement holds. A copy without a change must
-build.
+Each mutant changes one place in the reader of files, modes and registers. The implementation must still
+compile, and a theorem about given files or values must fail, which `decide +kernel` evaluates. A failure of
+other proofs is not enough, since the script of a proof about every file may fail although the statement
+holds. A copy without a change must build.
 
     mutate_frontend.py --scratch /tmp/mutants --jobs 12 [name ...]
 
@@ -20,19 +20,47 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 FRONTEND = Path("AMDGPU/Frontend")
-# Modules whose theorems evaluate the reader on given files or values.
-EXAMPLES = ("KernelCases", "ContainerCases", "LoadCases", "Programs.")
 PROOFS = [
     "KernelBytesCases",
     "KernelUniqueCases",
     "KernelCases",
     "ContainerCases",
+    "WrongContainerCases",
     "MemoryCases",
     "LoadCases",
+    "ModeCases",
+    "InModeCases",
+    "DescriptorCases",
+    "LaunchAbiCases",
+    "AlignedAnchorsCases",
+    "CapturedAlignedAnchorsCases",
+    "PlacedAlignedCases",
+    "WrongAlignedAnchorsCases",
 ]
 
 # name: (module, text, replacement). The text occurs once in the module.
 MUTANTS = {
+    # locations of a compilation with some other instructions
+    "aligned-words": (
+        "Anchors",
+        "match alignedDifference k.words other.words parts with",
+        "match (none : Option Nat) with",
+    ),
+    "aligned-order": (
+        "Anchors",
+        "require (alignedFrom k.words.length other.words.length 0 0 parts)",
+        "require true",
+    ),
+    "aligned-place": (
+        "Anchors",
+        "part.start + (start - part.other), part.start + (stop - part.other)",
+        "start, stop",
+    ),
+    "aligned-range": (
+        "Anchors",
+        "let start := max range.start part.other\n",
+        "let start := range.start\n",
+    ),
     # sections
     "section-type": (
         "Elf",
@@ -73,7 +101,7 @@ MUTANTS = {
     # segments
     "segment-type": (
         "Elf",
-        "require (segmentKinds.contains result.kind)",
+        "require ((segmentForms.lookup result.kind).any (·.contains result.flags))",
         "require true",
     ),
     "segment-order": ("Elf", "  requireOrdered 0 (found.filter isLoad)\n", ""),
@@ -228,7 +256,11 @@ MUTANTS = {
         'require (symbol == name ++ ".kd")',
         "require true",
     ),
-    "metadata-target": ("Metadata", "require (target == some id.name)", "require true"),
+    "metadata-target": (
+        "Metadata",
+        "require (target == some id.name || target == some id.subarchName)",
+        "require true",
+    ),
     "metadata-key": ("Metadata", "require (known.contains key)", "require true"),
     "metadata-vendor": (
         "Metadata",
@@ -263,11 +295,6 @@ MUTANTS = {
         "Kernel",
         "descriptor.privateBytes metadata.privateBytes",
         "metadata.privateBytes metadata.privateBytes",
-    ),
-    "kernel-kernarg-size": (
-        "Kernel",
-        "descriptor.kernargBytes metadata.kernargBytes",
-        "metadata.kernargBytes metadata.kernargBytes",
     ),
     "kernel-wave-size": (
         "Kernel",
@@ -325,10 +352,50 @@ MUTANTS = {
         "s.kind == 1 && !File.isDescriptorName s.name",
         "s.kind == 1",
     ),
-    "load-unchecked": (
-        "Load",
-        "let table ← kernel.checkedCode",
-        "let table ← kernel.code",
+    # modes
+    "mode-interface": ("LaunchAbi", "mode := d.mode", "mode := .standard"),
+    "mode-ignored": (
+        "DecodeMode",
+        "match inMode vgprs mode instr with",
+        "match inMode vgprs .standard instr with",
+    ),
+    "mode-binary64": ("DecodeMode", "require (field mode 6 2 == 3)", "require true"),
+    "mode-rounding": ("DecodeMode", "require (field mode 0 4 == 0)", "require true"),
+    "mode-ieee": (
+        "DecodeMode",
+        "require (field mode 8 2 == 3 || !needsIeee instr)",
+        "require true",
+    ),
+    # producers other than Triton
+    "kernarg-unspecified": (
+        "Kernel",
+        "require (descriptor.kernargBytes == 0 || descriptor.kernargBytes == metadata.kernargBytes)",
+        "require (descriptor.kernargBytes == metadata.kernargBytes)",
+    ),
+    "kernarg-unchecked": (
+        "Kernel",
+        "require (descriptor.kernargBytes == 0 || descriptor.kernargBytes == metadata.kernargBytes)",
+        "require true",
+    ),
+    "kernarg-interface": (
+        "LaunchAbi",
+        "kernargBytes := k.metadata.kernargBytes",
+        "kernargBytes := d.kernargBytes",
+    ),
+    "target-subarch": (
+        "Elf",
+        '| .gfx950 => "amdgpu9.50"',
+        '| .gfx950 => "amdgpu9.40"',
+    ),
+    "register-m0": (
+        "Registers",
+        "[vccReg, vccReg + 1, m0Reg, execReg, execReg + 1]",
+        "[vccReg, vccReg + 1, execReg, execReg + 1]",
+    ),
+    "register-special": (
+        "Registers",
+        "[vccReg, vccReg + 1, m0Reg, execReg, execReg + 1]",
+        "[vccReg, vccReg + 1, m0Reg, m0Reg + 1, execReg, execReg + 1]",
     ),
 }
 
@@ -345,6 +412,25 @@ def failed_modules(output: str) -> list[str]:
         r"^✖ \[\d+/\d+\] Building AMDGPU\.Frontend\.(\S+)", output, re.MULTILINE
     )
     return sorted(set(found))
+
+
+def fails_example(copy: Path, output: str) -> bool:
+    """Whether a theorem fails that evaluates the reader on given files or values."""
+    for path, line in re.findall(
+        r"^error: (AMDGPU/\S+\.lean):(\d+):\d+", output, re.MULTILINE
+    ):
+        if path.startswith("AMDGPU/Frontend/Programs/"):
+            return True
+        source = (copy / path).read_text().splitlines()
+        start = int(line) - 1
+        while start > 0 and not source[start].startswith("theorem "):
+            start -= 1
+        stop = start + 1
+        while stop < len(source) and not re.match(r"theorem |end |/--", source[stop]):
+            stop += 1
+        if any(re.search(r"decide \+kernel|decide_parts|decide_each", text) for text in source[start:stop]):
+            return True
+    return False
 
 
 def run(name: str, scratch: Path) -> tuple[bool, str]:
@@ -367,6 +453,7 @@ def run(name: str, scratch: Path) -> tuple[bool, str]:
     )
     output = build.stdout + build.stderr
     (scratch / f"{name}.log").write_text(output)
+    example = fails_example(copy, output)
     shutil.rmtree(copy)
     if name == "unchanged":
         return (
@@ -381,9 +468,7 @@ def run(name: str, scratch: Path) -> tuple[bool, str]:
         for module in failed
     ):
         return False, f"no verdict, fails in {', '.join(failed) or 'no module'}"
-    return any(
-        module.startswith(EXAMPLES) for module in failed
-    ), "rejected by " + ", ".join(failed)
+    return example, "rejected by " + ", ".join(failed)
 
 
 def main() -> int:

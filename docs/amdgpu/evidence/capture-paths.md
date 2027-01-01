@@ -7,7 +7,7 @@
 | gfx950 | MI355X，SaFE `crusoe-hyperloom-dev` | `v1.0.0-rocm10-mi35x` | `581579ab`，干净 worktree | 镜像摘要见 [fa2-delta.md](fa2-delta.md) |
 | gfx942 | MI300X，GPU 7 | `9ff1dae50b3f` | `e7d2453f`，干净 worktree | `--network none` 容器 |
 
-CK 的 `ck-splitkv*`、`ck-varlen-bwd-deterministic` 和 `ck-example-*` 用例使用 Dao-AILab/flash-attention `928cdea0aaa96ea99a366109cc64d4207a69b84d` 和 CK 子模块 `6ea412f8eb7ee27cc0c976d6952a6d4d3e725901`，在同一镜像内以 `OPT_DIM=128 GPU_ARCHS=<gfx>` 编译，其余选项为默认值。`ck-example-*` 启动同一 CK 提交的 `tile_example_fmha_fwd`。`ck-deepgemm-*` 使用镜像提交的 AITER。
+CK 的 `ck-splitkv*`、`ck-bwd-deterministic*`、`ck-varlen-bwd-deterministic*` 和 `ck-example-*` 用例使用 Dao-AILab/flash-attention `928cdea0aaa96ea99a366109cc64d4207a69b84d` 和 CK 子模块 `6ea412f8eb7ee27cc0c976d6952a6d4d3e725901`，在同一镜像内以 `OPT_DIM=128 GPU_ARCHS=<gfx>` 编译，其余选项为默认值。`ck-example-*` 启动同一 CK 提交的 `tile_example_fmha_fwd`。`ck-deepgemm-*` 使用镜像提交的 AITER。
 
 下列用例使用 AITER `bd6c17ec21c6e2dfab4ada883bea90c5a0d9c9df`（CK `43648b36`），因为镜像提交没有对应功能或调用失败：`ck-paged-varlen`、`ck-paged-varlen-many-splits`、gfx950 的 `opus-*`、gfx942 的 `gemm-bf16-accumulate`。每例的 `capture.json` 记录实际提交。
 
@@ -33,6 +33,8 @@ python3 tools/amdgpu/capture_paths.py --check <目录>/<用例>
 python3 tools/amdgpu/capture_pack.py <采集目录>/gfx950 captures-gfx950.zip
 python3 tools/amdgpu/capture_pack.py --check docs/amdgpu/evidence/captures-*.zip
 ```
+
+`ck-bwd-deterministic`、`ck-bwd-deterministic-head-104` 和 `ck-varlen-bwd-deterministic-head-104` 目前只有 gfx942 的结果，保存在 [captures-gfx942-dq.zip](captures-gfx942-dq.zip)。
 
 ## 结果
 
@@ -101,6 +103,8 @@ python3 tools/amdgpu/capture_pack.py --check docs/amdgpu/evidence/captures-*.zip
 | `asm-bwd-unequal` | `fmha_fwd_hd128_bf16_rtna` `5a82037e8a11`<br>`fmha_bwd_hd128_odo_bf16` `5561f3959987`<br>`fmha_bwd_hd128_bf16_a32_rtna_psskddv` `e51047868e16`<br>`fmha_bwd_hd128_dq_convert_bf16_rtna` `89093b168d14` | O 2.2e-03，LSE 4.6e-08，dQ 2.4e-03，dK 2.4e-03，dV 2.3e-03 |
 | `asm-fwd-causal-masked-rows` | `fmha_fwd_hd128_bf16_causal_rtna` `e2b65a55f340` | O 1.9e-03，LSE 4.9e-08，无可见 key 的行 LSE 为 -inf |
 | `asm-varlen-bwd` | `fmha_fwd_hd128_bf16_rtna_group` `f8d7e1dfc530`<br>`fmha_bwd_hd128_odo_bf16_group` `fdd909ba09f6`<br>`fmha_bwd_hd128_bf16_a32_rtna_pssk_group` `d41a29cb4fcb`<br>`fmha_bwd_hd128_dq_convert_bf16_rtna_group` `2aea173b4ca7` | O 1.8e-03，LSE 4.6e-08，dQ 3.2e-03，dK 3.3e-03，dV 2.5e-03 |
+| `ck-bwd-deterministic` | `FmhaFwdKernel` `7fa27385bf09`<br>`FmhaBwdPrepareWorkspaceKernel` `6d5ea33fee34`<br>`FmhaBwdOGradDotOKernel` `65770a2d9c81`<br>`FmhaBwdDQDKDVKernel` `f0544d8367b2`<br>`FmhaBwdConvertQGradKernel` `e8a5f072b704` | O 2.3e-03，dQ 2.4e-03，dK 2.4e-03，dV 2.3e-03 |
+| `ck-bwd-deterministic-head-104` | `FmhaFwdKernel` `7fa27385bf09`<br>`FmhaBwdPrepareWorkspaceKernel` `6d5ea33fee34`<br>`FmhaBwdOGradDotOKernel` `dfda89a285cc`<br>`FmhaBwdDQDKDVKernel` `a393b74ed376`<br>`FmhaBwdConvertQGradKernel` `75247336e71c` | O 2.3e-03，dQ 2.4e-03，dK 2.4e-03，dV 2.3e-03 |
 | `ck-deepgemm-bf16` | `GroupedFlatmmKernel` `2ffaf84f6e72` | Y 3.3e-03，组外的 Y 0.0 |
 | `ck-deepgemm-fp8` | `GroupedFlatmmKernel` `39e81ccf5dc2` | Y 3.3e-03，组外的 Y 0.0 |
 | `ck-example-splitkv-128` | `FmhaFwdSplitKVKernel` `3d3fd3bc7f8e`<br>`FmhaFwdSplitKVCombineKernel` `8b653c6c773d` | CK 自带的 CPU 对照 通过 |
@@ -114,6 +118,7 @@ python3 tools/amdgpu/capture_pack.py --check docs/amdgpu/evidence/captures-*.zip
 | `ck-splitkv-empty-keys` | `FmhaFwdSplitKVKernel` `6ac2b64bcd1a`<br>`FmhaFwdSplitKVCombineKernel` `989bec416f4b` | O 2.1e-03，LSE 3.3e-08，无可见 key 的行 LSE 为 -inf，K 缓存 逐位相等，V 缓存 逐位相等 |
 | `ck-splitkv-one-split` | `FmhaFwdSplitKVKernel` `6ac2b64bcd1a`<br>`FmhaFwdSplitKVCombineKernel` `989bec416f4b` | O 2.2e-03，LSE 4.3e-08，K 缓存 逐位相等，V 缓存 逐位相等 |
 | `ck-varlen-bwd-deterministic` | `FmhaFwdKernel` `8fbf0d661ff5`<br>`FmhaBwdPrepareWorkspaceKernel` `0cba104a0263`<br>`FmhaBwdOGradDotOKernel` `53dd611e1aca`<br>`DqAccPrezeroKernel` `23589d1c64f1`<br>`FmhaBwdDQDKDVKernel` `23589d1c64f1`<br>`FmhaBwdConvertQGradKernel` `7f3ed231fdd9` | O 1.8e-03，dQ 3.2e-03，dK 3.3e-03，dV 2.5e-03 |
+| `ck-varlen-bwd-deterministic-head-104` | `FmhaFwdKernel` `8fbf0d661ff5`<br>`FmhaBwdPrepareWorkspaceKernel` `0cba104a0263`<br>`FmhaBwdOGradDotOKernel` `c82213a90efe`<br>`DqAccPrezeroKernel` `61dc9b68bfa1`<br>`FmhaBwdDQDKDVKernel` `61dc9b68bfa1`<br>`FmhaBwdConvertQGradKernel` `893867edebfb` | O 1.8e-03，dQ 3.2e-03，dK 3.3e-03，dV 2.2e-03 |
 | `fa2-bwd` | `attn_fwd` `74faf337e9ff`<br>`_bwd_preprocess` `bcc995a5579e`<br>`bwd_kernel_fused_noncausal` `869899245727` | O 2.2e-03，LSE 5.0e-08，Delta 4.7e-08，dQ 2.4e-03，dK 2.3e-03，dV 2.3e-03 |
 | `fa2-bwd-causal` | `attn_fwd` `77bda050bce2`<br>`_bwd_preprocess` `bcc995a5579e`<br>`bwd_kernel_fused_causal` `49b8fcad6589` | O 2.2e-03，LSE 5.4e-08，Delta 4.6e-08，dQ 2.4e-03，dK 2.3e-03，dV 2.3e-03 |
 | `fa2-fwd` | `attn_fwd` `74faf337e9ff` | O 2.2e-03，LSE 4.9e-08 |

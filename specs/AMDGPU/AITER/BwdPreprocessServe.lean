@@ -24,7 +24,7 @@ def pathOk (target : Target) (program : Program) (length pc : Nat) : Bool :=
 
 /-- Control flow of the decoded words from both entries, and the wait states of the whole code. -/
 def codeOk (target : Target) (words : List Nat) : Bool :=
-  match Decode.code target words with
+  match Decode.codeInMode target .standard words with
   | .error _ => false
   | .ok entries =>
     let code := Code.ofEntries entries
@@ -38,7 +38,7 @@ structure Common (s : Shape) (target : Target) (words descriptor : List Nat) (ke
   abi : launchAbi descriptor shared = .ok (s.abi kernargBytes shared)
   arguments : ∃ hidden, kernargs = s.kernargs ++ hidden
   code : codeOk target words = true
-  prologue : prologueOk target words 64 s.preloaded kernargBytes = true
+  prologue : prologueOk target .standard words 64 s.preloaded kernargBytes = true
   preloads : 0 < s.preloaded
   finished : last.finished = true
   timely : ∃ bounds, timely last.regs.graph bounds events = true
@@ -54,9 +54,9 @@ structure Checks (s : Shape) (target : Target) (words descriptor : List Nat) (ke
   abi : launchAbi descriptor shared = .ok (s.abi kernargBytes shared)
   arguments : ∃ hidden, kernargs = s.kernargs ++ hidden
   code : codeOk target words = true
-  prologue : prologueOk target words 64 s.preloaded kernargBytes = true
+  prologue : prologueOk target .standard words 64 s.preloaded kernargBytes = true
   preloads : 0 < s.preloaded
-  lds : checkWords target { waves := s.waves, bytes := shared, share } words = true
+  lds : checkWords target .standard { waves := s.waves, bytes := shared, share } words = true
   addresses : s.Covered target words last events
   scalar : events.all (s.scalarOk last.regs.graph kernargBytes) = true
   reduces : ∀ wave < s.waves, s.waveReduces last.regs.graph target shared tree rows events wave = true

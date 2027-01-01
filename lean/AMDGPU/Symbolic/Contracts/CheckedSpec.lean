@@ -10,9 +10,9 @@ or in the layout.
 namespace AMDGPU.Symbolic.Checked
 
 def SoundExpected : Prop :=
-  ∀ (target : AMDGPU.Target) (layout : Layout) (words : List Nat),
-    checkWords target layout words = true →
-    ∃ entries last events, Facts target layout words entries last events
+  ∀ (target : AMDGPU.Target) (mode : Decode.Mode) (layout : Layout) (words : List Nat),
+    checkWords target mode layout words = true →
+    ∃ entries last events, Facts target mode layout words entries last events
 
 /-- The code that loads preloaded arguments, which the check skips. -/
 def skipped : List Nat := List.replicate 64 0xbf800000
@@ -26,26 +26,26 @@ def exchange (shift wait barrier : Nat) : List Nat :=
 def good : List Nat := exchange 2 0xbf8cc07f 0xbf8a0000
 
 /-- Two waves with 128 words are accepted. -/
-def Accepts : Prop := ∀ target, checkWords target { waves := 2, bytes := 512 } good = true
+def Accepts : Prop := ∀ target, checkWords target .standard { waves := 2, bytes := 512 } good = true
 
 def Refuses : Prop :=
   ∀ target,
     -- The store is not known to have landed at the barrier.
-    checkWords target { waves := 2, bytes := 512 } (exchange 2 0xbf800000 0xbf8a0000) = false ∧
+    checkWords target .standard { waves := 2, bytes := 512 } (exchange 2 0xbf800000 0xbf8a0000) = false ∧
     -- Without a barrier the read meets the stores of other lanes.
-    checkWords target { waves := 2, bytes := 512 } (exchange 2 0xbf8cc07f 0xbf800000) = false ∧
+    checkWords target .standard { waves := 2, bytes := 512 } (exchange 2 0xbf8cc07f 0xbf800000) = false ∧
     -- Addresses that are not multiples of 4.
-    checkWords target { waves := 2, bytes := 512 } (exchange 1 0xbf8cc07f 0xbf8a0000) = false ∧
+    checkWords target .standard { waves := 2, bytes := 512 } (exchange 1 0xbf8cc07f 0xbf8a0000) = false ∧
     -- Eight bytes apart, half of the lanes leave the allocation and words are missing.
-    checkWords target { waves := 2, bytes := 512 } (exchange 3 0xbf8cc07f 0xbf8a0000) = false ∧
+    checkWords target .standard { waves := 2, bytes := 512 } (exchange 3 0xbf8cc07f 0xbf8a0000) = false ∧
     -- An allocation that is too small, and one with words that nobody stores.
-    checkWords target { waves := 2, bytes := 508 } good = false ∧
-    checkWords target { waves := 2, bytes := 516 } good = false ∧
+    checkWords target .standard { waves := 2, bytes := 508 } good = false ∧
+    checkWords target .standard { waves := 2, bytes := 516 } good = false ∧
     -- One wave stores only half of the words.
-    checkWords target { waves := 1, bytes := 512 } good = false ∧
+    checkWords target .standard { waves := 1, bytes := 512 } good = false ∧
     -- The lanes of a group do not store the same word.
-    checkWords target { waves := 2, bytes := 512, share := 2 } good = false ∧
+    checkWords target .standard { waves := 2, bytes := 512, share := 2 } good = false ∧
     -- The program does not end.
-    checkWords target { waves := 2, bytes := 512 } (good.dropLast) = false
+    checkWords target .standard { waves := 2, bytes := 512 } (good.dropLast) = false
 
 end AMDGPU.Symbolic.Checked

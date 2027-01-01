@@ -239,7 +239,7 @@ theorem variables_expected : VariablesExpected := by
 theorem kernel_function {file : File} {name : String} {k : Kernel} (read : file.kernel name = .ok k) :
     file.target = .ok k.id ∧ ∃ c s, file.container = .ok c ∧ s ∈ c.symbols ∧ s.name = name ∧
       s.address = k.address := by
-  unfold File.kernel at read
+  unfold File.kernel File.kernelIn at read
   obtain ⟨id, target, read⟩ := Result.bind_ok read
   obtain ⟨c, contained, read⟩ := Result.bind_ok read
   obtain ⟨_, _, symbolsAt, _⟩ := container_ok contained

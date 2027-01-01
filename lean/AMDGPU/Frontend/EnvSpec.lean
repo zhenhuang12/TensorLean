@@ -10,15 +10,31 @@ of the kernarg segment, and a symbol an entry of the dynamic symbol table. No pr
 
 namespace AMDGPU.Frontend
 
-/-- A symbol is found only if it is the one global definition of its name and kind, and it lies in its
+/-- A symbol is found exactly if it is the one global definition of its name and kind, and it lies in its
 section. -/
 def SymbolExpected : Prop :=
   ∀ (sections : List Section) (symbols : List Symbol) (name : String) (kind : Nat) (s : Symbol)
-    (owner : Section), File.symbol sections symbols name kind = .ok (s, owner) →
-    s ∈ symbols ∧ s.name = name ∧ (∀ other ∈ symbols, other.name = name → other = s) ∧
+    (owner : Section), File.symbol sections symbols name kind = .ok (s, owner) ↔
+    symbols.filter (·.name = name) = [s] ∧
     s.kind = kind ∧ s.binding = 1 ∧ sections[s.sectionIndex]? = some owner ∧
     owner.address ≤ s.address ∧ s.address < owner.address + owner.size ∧
     s.address + s.size ≤ owner.address + owner.size
+
+/-- What is said of a name without such a definition. -/
+def SymbolMessagesExpected : Prop :=
+  ∀ (sections : List Section) (symbols : List Symbol) (name : String) (kind : Nat),
+    let named := symbols.filter (·.name = name)
+    let message := errorOf (File.symbol sections symbols name kind)
+    (named = [] → message = some s!"no symbol {name}") ∧
+    (2 ≤ named.length → message = some s!"several symbols {name}") ∧
+    ∀ s, named = [s] →
+      (sections[s.sectionIndex]? = none → message = some s!"symbol {name}: undefined") ∧
+      ∀ owner, sections[s.sectionIndex]? = some owner →
+        (¬(s.kind = kind ∧ s.binding = 1) → message = some s!"symbol {name}: kind or binding") ∧
+        (s.kind = kind → s.binding = 1 →
+          ¬(owner.address ≤ s.address ∧ s.address < owner.address + owner.size ∧
+            s.address + s.size ≤ owner.address + owner.size) →
+          message = some s!"symbol {name}: outside its section")
 
 /-- Execution of accepted code from either entry point never leaves its instructions, whichever way
 its branches go. No branch names a word in front of the code, which the semantics would take as word
@@ -27,13 +43,113 @@ def TargetsExpected : Prop :=
   ∀ (k : Kernel) (table : Table), k.checkedCode = .ok table →
     ∀ entry ∈ k.entryPoints, ∀ list pc, Flow (Decode.program table) entry list (some pc) →
       ∃ instr size, Decode.program table pc = some (instr, size) ∧
-        ∀ target, branchTarget? instr (pc + size) = some target → 0 ≤ target
+        (∀ offset, instr = .branch offset → 0 ≤ (pc + size : ℤ) + offset) ∧
+        ∀ condition offset, instr = .cbranch condition offset → 0 ≤ (pc + size : ℤ) + offset
+
+/-- What the check of the branches says of each instruction of `code`, given with the words `rest` behind its
+first one. The words of an instruction behind the first one have no entry. An instruction without fault leaves
+the result to those behind it. -/
+def TargetMessagesExpected : Prop :=
+  ∀ (code rest : Table), checkTargets code [] = .ok () ∧
+    checkTargets code (none :: rest) = checkTargets code rest ∧
+    ∀ (instr : Instr) (size : Nat), 0 < size →
+      let result := checkTargets code (some (instr, size) :: rest)
+      let pc := code.length - (rest.length + 1)
+      let next := pc + size
+      let start (pc : Nat) : Prop := (Decode.program code pc).isSome
+      let nowhere (target : Nat) : Result Unit :=
+        .error s!"word {pc}: continues at word {target}, which is not an instruction"
+      let ahead : Result Unit := .error s!"word {pc}: branches in front of the code"
+      match instr with
+      | .endpgm => result = checkTargets code rest
+      | .branch offset =>
+        ((next : ℤ) + offset < 0 → result = ahead) ∧
+        ∀ target : Nat, (next : ℤ) + offset = target →
+          (¬start target → result = nowhere target) ∧ (start target → result = checkTargets code rest)
+      | .cbranch _ offset =>
+        ((next : ℤ) + offset < 0 → result = ahead) ∧
+        ∀ target : Nat, (next : ℤ) + offset = target →
+          (¬start next → result = nowhere next) ∧
+          (start next → ¬start target → result = nowhere target) ∧
+          (start next → start target → result = checkTargets code rest)
+      | _ =>
+        ((∃ entry, rest[size - 1]? = some (some entry)) → result = checkTargets code rest) ∧
+        ((¬∃ entry, rest[size - 1]? = some (some entry)) →
+          result = .error s!"word {pc}: does not continue at an instruction")
+
+/-- An entry point beside the instructions is reported, the first one of them. -/
+def EntryMessagesExpected : Prop :=
+  ∀ (k : Kernel) (table : Table) (before after : List Nat) (pc : Nat), k.code = .ok table →
+    checkRegisters k.descriptor.registers k.descriptor.privateBytes table.length table = .ok () →
+    k.entryPoints = before ++ pc :: after →
+    (∀ other ∈ before, (Decode.program (withoutPadding table) other).isSome) →
+    Decode.program (withoutPadding table) pc = none →
+    errorOf k.checkedCode = some s!"word {pc}: entry point inside an instruction"
+
+/-- What the check of the registers says of each instruction, given with the entries `rest` behind it in a
+table of `size` words. The first register that is not there is named, and scalar ones come first. -/
+def RegisterMessagesExpected : Prop :=
+  ∀ (a : Launch.Allocation) (privateBytes size : Nat) (rest : Table),
+    checkRegisters a privateBytes size [] = .ok () ∧
+    checkRegisters a privateBytes size (none :: rest) = checkRegisters a privateBytes size rest ∧
+    ∀ (instr : Instr) (own : Nat),
+      let result := checkRegisters a privateBytes size (some (instr, own) :: rest)
+      let pc := size - (rest.length + 1)
+      let scalar (r : Nat) : Prop := r ∈ [106, 107, 124, 126, 127] ∨ r < 102 ∧ r + 6 < a.sgprs
+      let vector (r : Nat) : Prop :=
+        r < 256 ∧ r < a.accumOffset ∧ r < a.vgprs ∨
+        256 ≤ r ∧ r < 512 ∧ a.accumOffset + (r - 256) < a.vgprs ∨
+        512 ≤ r ∧ 4 * (r - 512) + 4 ≤ privateBytes
+      let name (r : Nat) : String :=
+        if r < 256 then s!"v{r}" else if r < 512 then s!"a{r - 256}" else s!"private word {r - 512}"
+      (∀ before r after, instr.sregs = before ++ r :: after → (∀ other ∈ before, scalar other) → ¬scalar r →
+        result = .error s!"word {pc}: s{r} is not among the {a.sgprs} allocated SGPRs, {6} of them special") ∧
+      ((∀ r ∈ instr.sregs, scalar r) →
+        (∀ before r after, instr.vregs = before ++ r :: after → (∀ other ∈ before, vector other) →
+          ¬vector r → result = .error s!"word {pc}: {name r} is not allocated ({a.vgprs} VGPRs, \
+            ACCUM_OFFSET {a.accumOffset}, {privateBytes} private bytes)") ∧
+        ((∀ r ∈ instr.vregs, vector r) → result = checkRegisters a privateBytes size rest))
+
+/-! The checks above look at `Instr.sregs` and `Instr.vregs`. These lists are complete: whatever an instruction
+reads or writes is in them. -/
+
+/-- An instruction does the same in two states that agree on the registers it names and on `SCC`. -/
+def NamedReadsExpected : Prop :=
+  ∀ (instr : Instr) (a b : Regs) (next : Nat),
+    (∀ r ∈ instr.sregs, a.sgpr r = b.sgpr r) → (∀ r ∈ instr.vregs, a.vgpr r = b.vgpr r) → a.scc = b.scc →
+    instr.effect a next = instr.effect b next
+
+/-- An instruction writes only registers that it names. -/
+def NamedWritesExpected : Prop :=
+  ∀ (instr : Instr) (r : Regs) (next pc : Nat) (writes : List RegWrite),
+    instr.effect r next = .regs writes pc →
+    (∀ dst value, .s dst value ∈ writes → dst ∈ instr.sregs) ∧
+    ∀ dst mask value, .v dst mask value ∈ writes → dst ∈ instr.vregs
+
+/-- The registers that a memory operation still reads or writes after its issue are named too. -/
+def NamedMemoryExpected : Prop :=
+  ∀ (instr : Instr) (r : Regs) (next : Nat) (queue : Queue) (op : Pending),
+    instr.effect r next = .memory queue op →
+    (∀ i ∈ op.vregs, i ∈ instr.vregs) ∧ ∀ i ∈ op.sregs, i ∈ instr.sregs
 
 /-- An argument is found by its position, and by its name only if one argument has it. -/
 def ArgumentExpected : Prop :=
   ∀ (k : Kernel) (p : Param),
     (∀ index, k.argument index = .ok p ↔ k.params[index]? = some p) ∧
     ∀ name, k.argumentNamed name = .ok p ↔ k.params.filter (·.name == some name) = [p]
+
+/-- What is said of an argument that is not there, or whose name several have. -/
+def ArgumentMessagesExpected : Prop :=
+  ∀ (k : Kernel),
+    (∀ index, k.params.length ≤ index →
+      errorOf (k.argument index) =
+        some s!"{k.name}: no argument {index}, the kernel has {k.params.length}") ∧
+    ∀ name, let named := k.params.filter (·.name = some name)
+      let message := errorOf (k.argumentNamed name)
+      (named = [] → (∀ p ∈ k.params, p.name = none) →
+        message = some s!"{k.name}: no argument {name}, the metadata names no arguments") ∧
+      (named = [] → (∃ p ∈ k.params, p.name ≠ none) → message = some s!"{k.name}: no argument {name}") ∧
+      (2 ≤ named.length → message = some s!"{k.name}: several arguments {name}")
 
 /-! ### The captured kernels -/
 

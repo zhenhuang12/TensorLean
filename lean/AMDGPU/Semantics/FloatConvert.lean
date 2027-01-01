@@ -70,6 +70,10 @@ def ofF32 (target : Target) (bits : Word) : Half :=
 def toF32 (target : Target) (bits : Word) : Word :=
   F32.withNaN target .cvtF32F16 [bits] (F32.ofValue (decode (bits.extractLsb' 0 16)))
 
+/-- An operand of `V_PACK_B32_F16`. -/
+def packed (target : Target) (bits : Half) : Half :=
+  if Half.isNaN16 bits && !bits.getLsbD 9 then ((device target).nanPack bits).val else bits
+
 /-- Round an exact result. An exact zero takes the sign `zeroNegative`. -/
 def ofExact (exact : ℚ) (zeroNegative : Bool) : Half :=
   if exact = 0 then encode zeroNegative 0

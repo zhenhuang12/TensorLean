@@ -34,10 +34,10 @@ theorem places_of_table {G : Graph} {waves : Nat} {events : List Event} {table :
   subst h
   simp only [places, NumberTable.places, numberTable, List.map_map, Function.comp_def]
 
-theorem checkWords_of_tables {target : AMDGPU.Target} {words : List Nat} {waves bytes share : Nat}
+theorem checkWords_of_tables {target : AMDGPU.Target} {mode : Decode.Mode} {words : List Nat} {waves bytes share : Nat}
     {last : SymPoint} {events : List Event} {table : NumberTable} {located : List (Nat × Site)}
     {writers : List Site}
-    (traced : trace target words 64 = some (last, events))
+    (traced : trace target mode words 64 = some (last, events))
     (plain : plainOk last events = true)
     (numbered : numberTable last.regs.graph waves events = table)
     (sited : addressed table.places (sites waves share (ldsStores 0 events)) = located)
@@ -47,7 +47,7 @@ theorem checkWords_of_tables {target : AMDGPU.Target} {words : List Nat} {waves 
     (written : writersOk table.places waves (bytes / 4) (ldsStores 0 events) (writerIn writers) = true)
     (each : (events.all fun event => isGlobal event ||
       ldsEventOk last.regs.graph table.places waves bytes [0] event) = true) :
-    checkWords target { waves, bytes, share } words = true := by
+    checkWords target mode { waves, bytes, share } words = true := by
   have same : writerTable { waves, bytes, share } last.regs.graph events = writers := by
     subst named sited
     unfold writerTable

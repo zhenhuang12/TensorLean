@@ -1,5 +1,7 @@
 import AMDGPU.Frontend.KernelBytesSpec
 import AMDGPU.Frontend.LexCases
+import AMDGPU.Frontend.ModeFields
+import AMDGPU.Frontend.ResultList
 
 /-! What the reader returns for a kernel is what the bytes of the file say. -/
 
@@ -8,32 +10,6 @@ namespace AMDGPU.Frontend
 open Bytes
 
 /-! ### Steps of the reader -/
-
-theorem mapM_pairs {α β : Type} {step : α → Result β} : ∀ {list : List α} {found : List β},
-    list.mapM step = .ok found → List.Forall₂ (fun a b => step a = .ok b) list found := by
-  intro list
-  induction list with
-  | nil => intro found made; cases made; exact .nil
-  | cons first rest ih =>
-    intro found made
-    rw [List.mapM_cons] at made
-    obtain ⟨own, here, made⟩ := Result.bind_ok made
-    obtain ⟨later, tail, made⟩ := Result.bind_ok made
-    cases made
-    exact .cons here (ih tail)
-
-/-- The results for the numbers below `count`, by their position. -/
-theorem mapM_range {β : Type} {step : Nat → Result β} {count : Nat} {found : List β}
-    (made : (List.range count).mapM step = .ok found) :
-    found.length = count ∧ ∀ index value, found[index]? = some value → step index = .ok value := by
-  have all := mapM_pairs made
-  have same := all.length_eq
-  rw [List.length_range] at same
-  refine ⟨same.symm, fun index value here => ?_⟩
-  obtain ⟨small, rfl⟩ := List.getElem?_eq_some_iff.1 here
-  have := List.forall₂_iff_get.1 all
-  have := this.2 index (by simpa [same] using small) small
-  simpa using this
 
 theorem forM_ok {α : Type} {step : α → Result Unit} : ∀ {list : List α},
     list.forM step = .ok () → ∀ a ∈ list, step a = .ok () := by
@@ -101,7 +77,7 @@ theorem terminated_name {file : File} {stop : Nat} : ∀ {fuel offset : Nat} {by
       cases read
       have small := of_decide_eq_true (require_ok small)
       have same := toNat_ofNat _ small
-      exact ⟨same.symm, by rw [same]; exact positive, ih later⟩
+      exact ⟨same.symm, by rw [same]; exact ⟨positive, small⟩, ih later⟩
 
 theorem nameAt_ok {file : File} {table size index : Nat} {name : String}
     (read : file.nameAt table size index = .ok name) : NameAt file (table + index) name.toList := by
@@ -119,11 +95,11 @@ theorem name_unique {file : File} : ∀ {first second : List Char} {offset : Nat
     intro second offset one two
     cases second with
     | nil => rfl
-    | cons char rest => exact absurd (two.1.symm.trans one) two.2.1
+    | cons char rest => exact absurd (two.1.symm.trans one) two.2.1.1
   | cons char rest ih =>
     intro second offset one two
     cases second with
-    | nil => exact absurd (one.1.symm.trans two) one.2.1
+    | nil => exact absurd (one.1.symm.trans two) one.2.1.1
     | cons other later =>
       rw [Char.toNat_inj.1 (one.1.symm.trans two.1), ih one.2.2 two.2.2]
 
@@ -534,7 +510,7 @@ theorem descriptor_ok {start bits : Nat} {d : Descriptor} (decoded : Descriptor.
   repeat obtain ⟨_, _, decoded⟩ := Result.bind_ok decoded
   cases decoded
   simp only [descriptorOf, Launch.Allocation.ofBits, Launch.field, Nat.shiftRight_eq_div_pow]
-  simp only [beq_eq_decide, Nat.mul_add, Nat.mul_one]
+  simp only [beq_eq_decide, Nat.mul_add, Nat.mul_one, mode_fields]
 
 theorem descriptor_covered {start bits : Nat} {d : Descriptor}
     (decoded : Descriptor.decode start bits = .ok d) : DescriptorCovered bits d := by
@@ -567,6 +543,7 @@ theorem descriptor_covered {start bits : Nat} {d : Descriptor}
   obtain ⟨modes, scalar, vector⟩ := covered
   simp only [Launch.modes, List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true,
     Launch.field, Nat.shiftRight_eq_div_pow] at modes
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at modes
   have first := beq_iff_eq.1 (require_ok first)
   have second := beq_iff_eq.1 (require_ok second)
   have trap := beq_iff_eq.1 (require_ok trap)
@@ -590,7 +567,7 @@ theorem descriptor_covered {start bits : Nat} {d : Descriptor}
   simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, decide_eq_true_eq] at users pointer privates
   have users' := users.1
   unfold Descriptor.requestedSgprs at users'
-  refine ⟨?_, scalar, vector, dims, ?_, users.2, ?_, preload, ?_⟩
+  refine ⟨?_, modes.2.2.2.2.2.2.1, scalar, vector, dims, ?_, users.2, ?_, preload, ?_⟩
   · simp only [fixedFields, List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
     -- bits 6 to 31 of the first word and 24 to 31 of the second are several fields of the reader
     have third_word : bits / 2 ^ 358 % 2 ^ 26 = 0 := by
@@ -604,9 +581,9 @@ theorem descriptor_covered {start bits : Nat} {d : Descriptor}
       have c := modes.2.2.2.2.2.2.2.2.2.2.2.2.2.2.1
       have d := modes.2.2.2.2.2.2.2.2.2.2.2.2.2.2.2
       omega
-    obtain ⟨_, _, _, priority, round, roundWide, denorm, denormWide, priv, clamp, debug, ieee, _⟩ := modes
-    exact ⟨first, second, third_word, priority, round, roundWide, denorm, denormWide, priv, clamp, debug,
-      ieee, first_word, trap, info, watch, group, exceptions, buffer, scratch, third, narrow, fourth, fifth⟩
+    obtain ⟨_, _, _, priority, round, roundWide, _, denormWide, priv, _, debug, _⟩ := modes
+    exact ⟨first, second, third_word, priority, round, roundWide, denormWide, priv, debug, first_word, trap,
+      info, watch, group, exceptions, buffer, scratch, third, narrow, fourth, fifth⟩
   · dsimp only at users' ⊢
     omega
   · simpa using pointer
@@ -616,7 +593,7 @@ theorem descriptor_covered {start bits : Nat} {d : Descriptor}
 
 theorem slice_bytes {file part : File} {offset count : Nat} (sliced : file.slice offset count = .ok part) :
     part.bytes.length = count ∧ ∀ i < count, part.bytes[i]? = some (file.field (offset + i) 1) := by
-  obtain ⟨_, size, fields⟩ := slice_expected _ _ _ _ sliced
+  obtain ⟨_, size, _, fields⟩ := (slice_expected _ _ _ _).1 sliced
   obtain ⟨length, _, each, _⟩ := lists_expected part
   refine ⟨length.trans size, fun i small => ?_⟩
   rw [each i (by omega), fields i 1 (by omega)]
@@ -1247,16 +1224,20 @@ theorem metadata_ok {file : File} {sections : List Section} {id : TargetId} {all
   split at read
   · rename_i old
     obtain ⟨_, missing, read⟩ := Result.bind_ok read
-    refine ⟨.inr ⟨?_, ?_⟩, rest rfl read⟩
+    refine ⟨.inr (.inr ⟨?_, ?_⟩), rest rfl read⟩
     · rw [beq_iff_eq.1 old] at versions; exact versions
     · rw [Option.isNone_iff_eq_none.1 (require_ok missing)] at named; exact named
   · rename_i new
     obtain ⟨_, same, read⟩ := Result.bind_ok read
-    refine ⟨.inl ⟨?_, ?_⟩, rest rfl read⟩
-    · have known := require_ok known
-      rw [Bool.or_eq_true, beq_iff_eq] at known
-      rw [known.resolve_right new] at versions; exact versions
-    · rw [beq_iff_eq.1 (require_ok same)] at named; exact named
+    have known := require_ok known
+    rw [Bool.or_eq_true, beq_iff_eq] at known
+    rw [known.resolve_right new] at versions
+    have same := require_ok same
+    rw [Bool.or_eq_true, beq_iff_eq, beq_iff_eq] at same
+    refine ⟨?_, rest rfl read⟩
+    rcases same with rfl | rfl
+    · exact .inl ⟨versions, named⟩
+    · exact .inr (.inl ⟨versions, named⟩)
 
 /-! ### The kernel -/
 
@@ -1283,7 +1264,7 @@ theorem container_ok {file : File} {c : Container} (read : file.container = .ok 
 
 theorem descriptorName (name : String) : File.isDescriptorName (name ++ ".kd") = true := by
   unfold File.isDescriptorName
-  rw [String.toList_append]
+  rw [String.toByteArray_append, ByteArray.data_append, Array.toList_append]
   exact List.isSuffixOf_iff_suffix.2 (List.suffix_append _ _)
 
 /-- The entry of a loaded section, by its name. -/
@@ -1342,7 +1323,7 @@ theorem place_offset {file : File} {c : Container} (read : file.container = .ok 
 
 theorem kernel_expected : KernelExpected := by
   intro file name k read
-  unfold File.kernel at read
+  unfold File.kernel File.kernelIn at read
   obtain ⟨id, target, read⟩ := Result.bind_ok read
   obtain ⟨c, contained, read⟩ := Result.bind_ok read
   obtain ⟨sectionsAt, segmentsAt, symbolsAt, _⟩ := container_ok contained
@@ -1417,7 +1398,7 @@ theorem kernel_expected : KernelExpected := by
   -- the code
   have ends := code_ends (tableIndex := tableIndex) length each checked textAt textHigh
   have codeSize := beq_iff_eq.1 (require_ok whole)
-  obtain ⟨codeFits, codeLength, codeBytes⟩ := slice_expected _ _ _ _ codeSliced
+  obtain ⟨codeFits, codeLength, _, codeBytes⟩ := (slice_expected _ _ _ _).1 codeSliced
   obtain ⟨_, wordCount, _, wordBytes⟩ := lists_expected code
   generalize File.codeEnd c.symbols function.sectionIndex function.address
     (text.address + text.size) = stop at ends codeSize codeLength codeFits codeBytes placed codeSliced preloads
@@ -1444,7 +1425,7 @@ theorem kernel_expected : KernelExpected := by
         · simp [Section.isLoaded, List.mem_singleton.1 same])
     (by simp [Section.isZero, rodataKind]) rodataLow objectBounds startAt
   -- the descriptor
-  obtain ⟨descriptorFits, descriptorSize, descriptorBytes⟩ := slice_expected _ _ _ _ sliced
+  obtain ⟨descriptorFits, descriptorSize, _, descriptorBytes⟩ := (slice_expected _ _ _ _).1 sliced
   obtain ⟨_, descriptorCount, _, descriptorWords⟩ := lists_expected descriptorFile
   have descriptorBits : descriptorFile.bits = file.field start 64 := by
     obtain ⟨bits, taken, made⟩ := Result.bind_ok sliced
@@ -1464,6 +1445,8 @@ theorem kernel_expected : KernelExpected := by
     have := own.2.2.symm.trans metadataNamed
     rw [← String.toList_inj, String.toList_append, String.toList_append] at this
     exact String.toList_inj.1 (List.append_cancel_right this)
+  have kernarg := require_ok kernarg
+  rw [Bool.or_eq_true, beq_iff_eq, beq_iff_eq] at kernarg
   have counts := require_ok counts
   simp only [Bool.and_eq_true, decide_eq_true_eq] at counts
   refine ⟨extentOf function.sectionIndex text, extentOf object.sectionIndex rodata,
@@ -1474,7 +1457,7 @@ theorem kernel_expected : KernelExpected := by
     descriptorFits, descriptorIs, ?_, beq_iff_eq.1 (require_ok enters), noted _, targeted,
     ⟨kernels, index, kernels[index]'(by omega), kernelsAt, List.getElem?_eq_getElem _, own.2.1,
       metadataNamed, fun other value there symbol => ?_⟩,
-    linked, requireEqual_ok group, requireEqual_ok privates, requireEqual_ok kernarg, ?_,
+    linked, requireEqual_ok group, requireEqual_ok privates, kernarg, ?_,
     beq_iff_eq.1 (require_ok stack), counts.1, counts.2,
     descriptorBits ▸ descriptor_covered decoded, ?_⟩
   · dsimp only

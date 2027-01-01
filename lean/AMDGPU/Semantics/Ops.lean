@@ -95,7 +95,17 @@ def subU16 (a b : Word) : Word := wide16 (a.extractLsb' 0 16 - b.extractLsb' 0 1
 def lshlrevB16 (amount a : Word) : Word := wide16 (a.extractLsb' 0 16 <<< (amount.toNat % 16))
 def lshrrevB16 (amount a : Word) : Word := wide16 (a.extractLsb' 0 16 >>> (amount.toNat % 16))
 
+/-- `V_MUL_LO_U16`, VOP2 41. -/
+def mulLoU16 (a b : Word) : Word := wide16 (a.extractLsb' 0 16 * b.extractLsb' 0 16)
+
 /-! ### VOP3, section 12.11 -/
+
+/-- The distance of two unsigned 16-bit numbers. -/
+def distance16 (a b : BitVec 16) : Word := wide16 (if b.ult a then a - b else b - a)
+
+/-- `V_SAD_U16`, VOP3 475. -/
+def sadU16 (a b c : Word) : Word :=
+  c + distance16 (a.extractLsb' 0 16) (b.extractLsb' 0 16) + distance16 (a.extractLsb' 16 16) (b.extractLsb' 16 16)
 
 /-- `V_MED3_I32`, VOP3 471. -/
 def med3I32 (a b c : Word) : Word :=
@@ -185,6 +195,10 @@ def cmpU32 : Compare → Word → Word → Bool
   | .ne, a, b => a != b
   | .ge, a, b => b.ule a
 
+/-- `V_CMP_{LT,EQ,LE,GT,NE,GE}_U16`, VOPC 169 to 174, on the lower halves. -/
+def cmpU16 (compare : Compare) (a b : Word) : Bool :=
+  cmpU32 compare (wide16 (a.extractLsb' 0 16)) (wide16 (b.extractLsb' 0 16))
+
 /-- `V_CMP_*_I64` and `V_CMP_*_U64`, VOPC 225 to 230 and 233 to 238. -/
 def cmp64 (signed : Bool) : Compare → BitVec 64 → BitVec 64 → Bool
   | .lt, a, b => if signed then a.slt b else a.ult b
@@ -201,6 +215,9 @@ def cmpUnorderedF32 (a b : Word) : Bool := isNaN a || isNaN b
 /-! ### SOP1 and SOP2, sections 12.3 and 12.1
 
 `SCC` becomes whether the result is nonzero. -/
+
+/-- `S_BITSET1_B32`, SOP1 26: the destination with one bit set. It leaves `SCC` alone. -/
+def sBitset1B32 (old bit : Word) : Word := old ||| (1 : Word) <<< (bit.toNat % 32)
 
 /-- `S_NOT_B64`, SOP1 5. -/
 def sNotB64 (a : BitVec 64) : BitVec 64 := ~~~a

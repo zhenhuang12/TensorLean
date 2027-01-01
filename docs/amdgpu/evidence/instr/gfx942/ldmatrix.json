@@ -1,0 +1,36 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "ldmatrix"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "MatrixLayoutExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.MatrixLayoutExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ldmatrix.matrix_layout_expected"
+    },
+    "MatrixLoadEverywhereExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.MatrixLoadEverywhereExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ldmatrix.matrix_load_everywhere_expected"
+    },
+    "ShuffleRowExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ShuffleRowExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ldmatrix.shuffle_row_expected"
+    },
+    "LoadNarrowEverywhereExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.LoadNarrowEverywhereExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ldmatrix.load_narrow_everywhere_expected"
+    },
+    "LoadMatrixRowEverywhereExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.LoadMatrixRowEverywhereExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ldmatrix.load_matrix_row_everywhere_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx942.json",
+  "hardware_rows": "shared/rows-gfx942.json"
+}

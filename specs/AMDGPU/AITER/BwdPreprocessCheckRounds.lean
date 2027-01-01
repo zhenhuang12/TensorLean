@@ -178,7 +178,7 @@ macro "check_rounds_join " name:ident waves:num rounds:num shape:term:max target
         $(← eachOf ((List.range terms.rounds.size).map fun index => part s!"stored{index}"))
         $(part "widths") $(part "spares") $(part "loaded")),
     ← `(theorem $(part "code") : Shape.codeOk $target $words = true := by kernel_rfl),
-    ← `(theorem $(part "prologue") : prologueOk $target $words 64 (Shape.preloaded $shape) $kernargBytes = true := by
+    ← `(theorem $(part "prologue") : prologueOk $target .standard $words 64 (Shape.preloaded $shape) $kernargBytes = true := by
       kernel_rfl),
     ← `(theorem $(part "whole") : Reduction.whole $reduction ($last).interval $found = true := by kernel_rfl),
     ← `(theorem $(part "scalar") : ($events).all (Shape.scalarOk $shape $G $kernargBytes) = true := by kernel_rfl),

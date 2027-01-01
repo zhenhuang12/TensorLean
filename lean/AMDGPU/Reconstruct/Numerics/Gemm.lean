@@ -117,7 +117,7 @@ theorem gemm_bf16_expected : GemmBf16Expected := by
   exact abs_le_termSize (term .bf16 .bf16 (pair.1.toNat, pair.2.toNat))
 
 theorem gemm_format_fp32_expected : GemmFormatFp32Expected := by
-  intro target aligned form steps init old count pairs size bound lengths hinit finite range
+  intro target aligned form kept steps init old count pairs size bound lengths hinit finite range
   have sizeNonneg : 0 ≤ Factors.sizeSum target form.format pairs := Factors.sizeSum_nonneg ..
   have error : Factors.error target form.format pairs.length |old| (Factors.sizeSum target form.format pairs) ≤
       bound.1 * size + bound.2 := by
@@ -125,7 +125,7 @@ theorem gemm_format_fp32_expected : GemmFormatFp32Expected := by
     cases Factors.grouping target form.format with
     | none => exact le_rfl
     | some grouping => exact alignedError_le grouping _ (abs_nonneg _)
-  obtain ⟨r, value, close⟩ := format_chain_expected target aligned form steps init old count lengths hinit
+  obtain ⟨r, value, close⟩ := format_chain_expected target aligned form kept steps init old count lengths hinit
     finite (noOverflow_mono range (by
       rw [abs_of_nonneg (add_nonneg (add_nonneg (abs_nonneg _) sizeNonneg)
         (Factors.error_nonneg _ _ _ (abs_nonneg _) sizeNonneg))]
@@ -133,10 +133,10 @@ theorem gemm_format_fp32_expected : GemmFormatFp32Expected := by
   exact ⟨r, value, close.trans error⟩
 
 theorem gemm_format_bf16_expected : GemmFormatBf16Expected := by
-  intro target aligned form steps init old count pairs size grouping bound result lengths hinit finite range
+  intro target aligned form kept steps init old count pairs size grouping bound result lengths hinit finite range
   have sizeNonneg : 0 ≤ size := add_nonneg (abs_nonneg _) (Factors.sizeSum_nonneg ..)
   obtain ⟨tolerance, floor⟩ := gemmFp32Bound_nonneg grouping pairs.length
-  refine converted_error target ?_ range (gemm_format_fp32_expected target aligned form steps init old count
+  refine converted_error target ?_ range (gemm_format_fp32_expected target aligned form kept steps init old count
     lengths hinit finite (noOverflow_of_bf16 (by positivity) range))
   exact (abs_add_le _ _).trans (add_le_add le_rfl
     (abs_sum_le_sizes _ _ _ fun pair _ => Factors.abs_product_le_size target form.format pair))

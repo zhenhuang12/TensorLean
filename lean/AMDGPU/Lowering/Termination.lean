@@ -235,7 +235,13 @@ theorem Known.Holds.raw {k : Known} {r : Regs} (holds : k.Holds r) {resource : S
       have here : r.sgpr (resource + 3) = value := holds.find found
       rw [here]; exact format
     · cases format
-  exact ⟨_, by unfold Regs.buffer?; exact ite_eq_left ⟨one, three⟩⟩
+  have two : (r.sgpr (resource + 1)).extractLsb' 30 2 = 0 := by
+    ext k small
+    have bit := congrArg (·.getLsbD (14 + k)) one
+    simp only [BitVec.getLsbD_extractLsb', BitVec.getElem_extractLsb'] at bit ⊢
+    rw [decide_eq_true (by omega), Bool.true_and, ← Nat.add_assoc] at bit
+    simpa using bit
+  exact ⟨_, by unfold Regs.buffer?; exact ite_eq_left ⟨two, three⟩⟩
 
 /-- The alignment facts hold, and no outstanding operation will write their registers. -/
 structure Known.Aligned (k : Known) (r : Regs) : Prop where

@@ -17,7 +17,7 @@ open _root_.AMDGPU.AITER.BwdPreprocess.Select
 /-- The launch that shows that the code object is used is the caller's. -/
 theorem terminates_everywhere {target : Target} {words descriptor : List Nat} {kernargs : List (Nat × Nat)}
     {shared : Nat} {entries : List (Option (Instr × Nat))} {abi : Lowering.Abi} {variant : Variant} {config : Config}
-    (decoded : Decode.code target words = .ok entries) (launchable : launchAbi descriptor shared = .ok abi)
+    (decoded : Decode.codeInMode target abi.mode words = .ok entries) (launchable : launchAbi descriptor shared = .ok abi)
     (listed : variant ∈ reachable) (known : config ∈ allConfigs target) {limit : Launch → Prop}
     (used : ∀ firmware : Firmware, ∃ (l : Launch) (start : Machine (l.grid config.preBlock).Group config.numWarps),
       Applies limit variant abi firmware kernargs l start)

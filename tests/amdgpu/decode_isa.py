@@ -275,7 +275,7 @@ def modifiers(text):
     text = re.sub(r"\blit\((\S+?)\)", r"\1", text)
     text = re.sub(pattern, take, " " + text)
     text = re.sub(
-        r"\s(offen|lds|row_half_mirror|sc0|clamp)\b",
+        r"\s(offen|idxen|lds|row_half_mirror|row_mirror|sc0|clamp)\b",
         lambda m: found.update({m[1]: True}) or "",
         text,
     )
@@ -285,8 +285,6 @@ def modifiers(text):
 def dpp(found):
     if found.pop("bank_mask", "0xf") != "0xf":
         raise ValueError("DPP mask")
-    if found.pop("bound_ctrl", None) != "1":
-        raise ValueError("DPP without bound control")
     if "quad_perm" in found:
         return sub("Dpp.quadPerm", *found.pop("quad_perm"))
     if "row_ror" in found:
@@ -295,6 +293,8 @@ def dpp(found):
         return sub("Dpp.rowShr", found.pop("row_shr"))
     if "row_bcast" in found:
         return f"(AMDGPU.Dpp.rowBcast{found.pop('row_bcast')})"
+    if found.pop("row_mirror", False):
+        return "(AMDGPU.Dpp.rowMirror)"
     found.pop("row_half_mirror")
     return "(AMDGPU.Dpp.rowHalfMirror)"
 
@@ -345,14 +345,15 @@ VECTOR_2 = {
     "v_sub_u32": "subU32", "v_add_i32": "addU32", "v_sub_i32": "subU32", "v_mul_hi_u32": "mulHiU32", "v_mul_hi_i32": "mulHiI32",
     "v_bcnt_u32_b32": "bcnt", "v_bfm_b32": "bfm", "v_pk_add_u16": "pkAddU16",
     "v_pk_sub_u16": "pkSubU16", "v_mul_i32_i24": "mulI24", "v_lshlrev_b16": "lshlrevB16",
-    "v_lshrrev_b16": "lshrrevB16", "v_add_u16": "addU16", "v_sub_u16": "subU16",
+    "v_lshrrev_b16": "lshrrevB16", "v_add_u16": "addU16", "v_sub_u16": "subU16", "v_mul_lo_u16": "mulLoU16",
+    "v_pack_b32_f16": "packB32F16", "v_cvt_pk_f16_f32": "cvtPkF16F32",
 }  # fmt: skip
 VECTOR_3 = {
     "v_add_lshl_u32": "addLshl", "v_add3_u32": "add3", "v_xad_u32": "xad",
     "v_lshl_add_u32": "lshlAdd", "v_lshl_or_b32": "lshlOr", "v_and_or_b32": "andOr",
     "v_or3_b32": "or3", "v_bfe_i32": "bfeI32", "v_perm_b32": "perm", "v_bfe_u32": "bfeU32",
     "v_bfi_b32": "bfi", "v_alignbit_b32": "alignbit", "v_min3_i32": "min3I32",
-    "v_med3_i32": "med3I32", "v_mad_u32_u24": "madU24",
+    "v_med3_i32": "med3I32", "v_mad_u32_u24": "madU24", "v_sad_u16": "sadU16",
 }  # fmt: skip
 FLOAT_2 = {
     "v_add_f32": "add", "v_mul_f32": "mul", "v_max_f32": "max", "v_min_f32": "min",
@@ -376,6 +377,7 @@ FLOAT_1 = {
     "v_floor_f32": "floor", "v_ceil_f32": "ceil", "v_trunc_f32": "trunc", "v_rndne_f32": "rndne",
     "v_cvt_f32_i32": "cvtF32I32", "v_cvt_f32_u32": "cvtF32U32", "v_cvt_i32_f32": "cvtI32F32",
     "v_cvt_u32_f32": "cvtU32F32", "v_cvt_f16_f32": "cvtF16F32", "v_cvt_f32_f16": "cvtF32F16",
+    "v_cvt_f32_bf16": "cvtF32Bf16",
 }  # fmt: skip
 SHAPES = {"32x32x16": 16, "32x32x8": 16, "16x16x16": 4}
 LDS_READS = {"ds_read_b64": 2, "ds_read_b128": 4}
@@ -643,8 +645,9 @@ def lds(name, target, operands, found):
             vector(operands[1]),
             offset,
         )
-    if name == "ds_bpermute_b32":
-        return app("Instr.dsBpermute", *map(vector, operands), offset)
+    if permute := re.fullmatch(r"ds_(bp|p)ermute_b32", name):
+        kind = {"bp": "Bp", "p": "P"}[permute[1]]
+        return app(f"Instr.ds{kind}ermute", *map(vector, operands), offset)
     if is_lds_atomic(name):
         return lds_atomic(name, target, operands, offset)
     if NARROW_LOAD.fullmatch(name):
@@ -686,6 +689,11 @@ def memory(name, target, operands, found):
             raise ValueError("scratch address register")
         kind = "scratchLoad" if match[2] == "load" else "scratchStore"
         return app(f"Instr.{kind}", count, vector(data), offset // 4)
+    if found.pop("idxen", False):
+        if offset or operands[3] != "0" or found.pop("lds", False):
+            raise ValueError("offset of an indexed buffer access")
+        location = sub("Address.bufferIndex", vector(operands[1]), scalar(operands[2]), 4 * count)
+        return app(f"Instr.{match[2]}", count, vector(operands[0]), location)
     if not found.pop("offen", False):
         raise ValueError("buffer address")
     if found.pop("lds", False):
@@ -762,6 +770,13 @@ def expected(text, target):
             re.fullmatch(r"hwreg\(HW_REG_MODE, (\d+), (\d+)\), (\d+)", rest).groups(),
         )
         return app("Instr.setMode", offset, width, value, "false")
+    if name == "s_set_gpr_idx_off":
+        return app("Instr.setMode", 27, 1, 0, "false")
+    if name == "s_set_gpr_idx_on":
+        index, operand = rest.split(", ")
+        if operand != "gpr_idx(SRC0)":
+            raise ValueError(f"VGPR indexing of {operand}")
+        return app("Instr.indexOn", ssrc(index))
     if name == "s_nop":
         return app("Instr.nop", int(rest, 0) + 1)
     if name == "s_trap":
@@ -840,6 +855,11 @@ def translate(name, base, encoding, this_target, target, operands, found):
         return app("Instr.smovSharedBase", this_target, scalar(operands[0]))
     if name == "s_mov_b64":
         return app("Instr.smov64", scalar(operands[0]), ssrc64(operands[1]))
+    if name == "s_bitset1_b32":
+        dst, bit = operands
+        return app(
+            "Instr.sop2", "(AMDGPU.SOp2.bitset1B32)", scalar(dst), ssrc(dst), ssrc(bit)
+        )
     if name in SCALAR_ALU:
         operation = f"(AMDGPU.SOp2.{SCALAR_ALU[name]})"
         if name.startswith("s_max_"):
@@ -872,6 +892,15 @@ def translate(name, base, encoding, this_target, target, operands, found):
     if name.startswith("s_load_dword"):
         count = int(name.partition("dwordx")[2] or 1)
         base_register = scalar(operands[1])
+        if register(operands[2]):
+            return app(
+                "Instr.sloadOffset",
+                count,
+                scalar(operands[0]),
+                base_register,
+                scalar(operands[2]),
+                int(str(found.pop("offset", 0)), 0),
+            )
         return app(
             "Instr.sload",
             count,
@@ -914,13 +943,21 @@ def translate(name, base, encoding, this_target, target, operands, found):
             )
         if base == "v_cmp_lt_f64":
             return app("Instr.vcmpLtF64", dst, *map(fsrc64, operands[1:]))
+        if encoding == "sdwa":
+            comparison = re.fullmatch(r"v_cmp_(lt|eq|le|gt|ne|ge)_u16", base)[1]
+            operation = f"(AMDGPU.VCmp.u16 (AMDGPU.Lowering.Ops.Compare.{comparison}))"
+            sources = [
+                sdwa_source(text, found.pop(key))
+                for text, key in zip(operands[1:], ("src0_sel", "src1_sel"), strict=True)
+            ]
+            return app("Instr.vcmpSdwa", operation, dst, *sources)
         if double := re.fullmatch(r"v_cmp_(\w+)_f64", base):
-            accept = f"(BitVec.ofNat 4 {DOUBLE_COMPARE[double[1]]})"
+            accept = f"0x{DOUBLE_COMPARE[double[1]]:x}#4"
             return app("Instr.vcmpF64", accept, dst, *map(fsrc64, operands[1:]))
         sources = list(map(vsrc, operands[1:]))
         if base == "v_cmp_gt_i32":
             return app("Instr.vcmpGtI32", dst, *sources)
-        integer = re.fullmatch(r"v_cmp_(lt|eq|le|gt|ne|ge)_([iu]32)", base)
+        integer = re.fullmatch(r"v_cmp_(lt|eq|le|gt|ne|ge)_([iu]32|u16)", base)
         comparison = (
             f"{integer[2]} (AMDGPU.Lowering.Ops.Compare.{integer[1]})"
             if integer
@@ -962,12 +999,20 @@ def translate(name, base, encoding, this_target, target, operands, found):
     dst = vector(operands[0])
     if encoding == "dpp":
         rows = found.pop("row_mask", "0xf")
+        bound = found.pop("bound_ctrl", None) == "1"
         select = dpp(found)
-        if base == "v_mov_b32" and rows != "0xf":
+        if base == "v_mov_b32" and rows != "0xf" and bound:
             mask = bits(int(rows, 0), 4)
             return app("Instr.movDppRows", mask, dst, vector(operands[1]), select)
         if rows != "0xf":
             raise ValueError("DPP row mask")
+        if base == "v_mov_b32" and not bound:
+            return app("Instr.movDppKeep", dst, vector(operands[1]), select)
+        if base in ("v_add_f32", "v_subrev_f32") and not bound:
+            operation = f"(AMDGPU.FOp2.{FLOAT_2[base]})"
+            return app("Instr.fop2Dpp", this_target, "false", "true", operation, dst, *map(vector, operands[1:]), select)  # fmt: skip
+        if not bound:
+            raise ValueError("DPP without bound control")
         if base == "v_mov_b32":
             return app("Instr.movDpp", dst, vector(operands[1]), select)
         if base == "v_add_f32":
@@ -975,6 +1020,12 @@ def translate(name, base, encoding, this_target, target, operands, found):
                 "Instr.addDpp", this_target, dst, *map(vector, operands[1:]), select
             )
         raise ValueError(f"DPP on {base}")
+    if encoding == "sdwa" and base in ("v_cvt_f32_f16", "v_cvt_f32_u32"):
+        if (found.pop("dst_sel"), found.pop("dst_unused")) != ("DWORD", "UNUSED_PAD"):
+            raise ValueError("SDWA result of a conversion")
+        operation = f"(AMDGPU.FOp1.{FLOAT_1[base]})"
+        source = sdwa_source(operands[1], found.pop("src0_sel"))
+        return app("Instr.cvtSdwa", this_target, operation, dst, source)
     if encoding == "sdwa":
         selection = [
             found.pop(k) for k in ("dst_sel", "dst_unused", "src0_sel", "src1_sel")
@@ -1085,7 +1136,7 @@ def translate(name, base, encoding, this_target, target, operands, found):
         return app("Instr.approx", this_target, operation, dst, vsrc(operands[1]))
     if base in VECTOR_2:
         constructor = VECTOR_2[base]
-        if constructor == "cvtPkBf16":
+        if constructor in ("cvtPkBf16", "packB32F16", "cvtPkF16F32"):
             constructor += f" {this_target}"
         operation = f"(AMDGPU.VOp2.{constructor})"
         return app("Instr.vop2", operation, dst, *map(vsrc, operands[1:]))
@@ -1103,7 +1154,21 @@ def translate(name, base, encoding, this_target, target, operands, found):
         )
     if base == "v_cndmask_b32":
         *sources, mask = operands[1:]
+        if any(re.match(r"\||-[vs|]", text) for text in sources):
+            return app(
+                "Instr.cndmaskSign", dst, *map(sign_source, sources), scalar(mask)
+            )
         return app("Instr.vcndmask", dst, *map(vsrc, sources), scalar(mask))
+    if base == "v_fma_mix_f32":
+        halves = found.pop("op_sel_hi", [0, 0, 0])
+        uppers = found.pop("op_sel", [0, 0, 0])
+        sources = []
+        for text, half, upper in zip(operands[1:], halves, uppers, strict=True):
+            negative = bool(re.match(r"-[vs]", text))
+            chosen = f"(some {boolean(upper)})" if half else "none"
+            source = vsrc(text[negative:])
+            sources.append(record(source=source, half=chosen, negative=boolean(negative)))  # fmt: skip
+        return app("Instr.fmaMix", this_target, "false", dst, *sources)
     if base == "v_sub_f32":
         sources = [fsrc(operands[1]), fsrc(operands[2], flip=True)]
         return app("Instr.fop2", this_target, "(AMDGPU.FOp2.add)", dst, *sources)

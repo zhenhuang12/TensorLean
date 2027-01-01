@@ -449,6 +449,11 @@ def KernelNameExpected : Prop :=
   mangledKernelName? "_ZN12_GLOBAL__N_1E" = none ∧
   (srcKernelName "").toOption = none ∧ (srcKernelName "void ck_tile::kentry<1>(int)").toOption = none ∧
   (srcKernelName "void ck_tile::kentry<ns::A, ns::B>(int)").toOption = none ∧
+  -- a literal's type may be an enumeration without a namespace, whose name has a length like any other
+  mangledKernelName? "_ZN2ns3fooIL2EE1EE3barEv" = some "ns::foo::bar" ∧
+  mangledKernelName? "_ZN7ck_tile6kentryINS_8gfx950_tELi2EN2ns3fooIL2EE2EEEJEEEvDpT2_" = some "ns::foo" ∧
+  mangledKernelName? "_ZN2ns3fooILNS_2EEE1ELin5ELPKi0ELSt4byte1EL3BoxIiE0EE3barEv" = some "ns::foo::bar" ∧
+  mangledKernelName? "_ZN2ns3fooIL1EE3barEv" = none ∧ mangledKernelName? "_ZN2ns3fooIL12EE3barEv" = none ∧
   mangledKernelName? "_bwd_preprocess" = none ∧ mangledKernelName? "_ZN9short" = none ∧
   mangledKernelName? "_ZNS_3barEv" = none ∧ mangledKernelName? "_ZN2nsS_3barEv" = none ∧ mangledKernelName? "_ZN2ns3fooIZ4mainE" = none ∧
   mangledKernelName? "_ZN7ck_tile6kentryIfEEvv" = none ∧
@@ -563,39 +568,53 @@ def SourceName (text : List Char) (name : String) : Prop :=
   ∃ digits, text = digits ++ name.toList ∧ Number digits ∧ decimal digits = name.length ∧
     IsName name.toList
 
-/-- The parts of a template argument that have no bracket of their own. A digit in a literal is a part
-of its value. Outside one, digits are the length of a name. -/
-inductive ArgumentPart : (literal : Bool) → List Char → Prop
-  /-- a builtin type, the letter of an operator, or a pointer, reference or qualifier -/
-  | letter {literal char} (read : char.isLower = true ∨ char ∈ "PROKV".toList) :
-      ArgumentPart literal [char]
-  | digit {char} (value : char.isDigit = true) : ArgumentPart true [char]
-  | name {text name} (written : SourceName text name) : ArgumentPart false text
+/-- The parts of a template argument that have no bracket of their own. Digits are the length of a name. In
+the type of a literal, `after` is the place behind the part: more of the type, the arguments of the named type
+or the value, or the value. -/
+inductive ArgumentPart : List Char → (after : Place) → Prop
+  /-- a pointer, a reference or a qualifier, or `u` before the name of a vendor's type -/
+  | qualifier {char} (read : char ∈ "PROKVru".toList) : ArgumentPart [char] .type
+  /-- a builtin type, or a letter of an operator -/
+  | letter {char} (read : char.isLower = true) (own : char ≠ 'r' ∧ char ≠ 'u') : ArgumentPart [char] .value
+  | name {text name} (written : SourceName text name) : ArgumentPart text .named
   /-- a pack expansion -/
-  | pack {literal} : ArgumentPart literal "Dp".toList
-  /-- `std` -/
-  | std {literal} : ArgumentPart literal "St".toList
+  | pack : ArgumentPart "Dp".toList .type
+  /-- `std`, before a name in it -/
+  | std : ArgumentPart "St".toList .type
   /-- `DF16b`, `DF16_` and `DF32x` -/
-  | float {literal digits mark} (size : Number digits) (kind : mark ∈ "b_x".toList) :
-      ArgumentPart literal ('D' :: 'F' :: (digits ++ [mark]))
+  | float {digits mark} (size : Number digits) (kind : mark ∈ "b_x".toList) :
+      ArgumentPart ('D' :: 'F' :: (digits ++ [mark])) .value
   /-- `_BitInt(8)` and `unsigned _BitInt(8)` -/
-  | integer {literal kind digits} (sign : kind ∈ "BU".toList) (size : Number digits) :
-      ArgumentPart literal ('D' :: kind :: (digits ++ ['_']))
-  | substitution {literal place} (read : ∀ char ∈ place, char.isDigit = true ∨ char.isUpper = true) :
-      ArgumentPart literal ('S' :: (place ++ ['_']))
-  | parameter {literal place} (read : ∀ char ∈ place, char.isDigit = true) :
-      ArgumentPart literal ('T' :: (place ++ ['_']))
+  | integer {kind digits} (sign : kind ∈ "BU".toList) (size : Number digits) :
+      ArgumentPart ('D' :: kind :: (digits ++ ['_'])) .value
+  | substitution {place} (read : ∀ char ∈ place, char.isDigit = true ∨ char.isUpper = true) :
+      ArgumentPart ('S' :: (place ++ ['_'])) .named
+  | parameter {place} (read : ∀ char ∈ place, char.isDigit = true) :
+      ArgumentPart ('T' :: (place ++ ['_'])) .named
 
-/-- What a bracket holds, with the `E` that closes it. `L` opens a literal. `N`, `I`, `J` and `X` open
-a nested name, a template argument list, a pack and an expression. -/
-inductive Inside : (literal : Bool) → List Char → Prop
-  | close {literal} : Inside literal ['E']
-  | literal {literal text rest} (value : Inside true text) (after : Inside literal rest) :
-      Inside literal ('L' :: (text ++ rest))
-  | bracket {literal opening text rest} (opens : opening ∈ "NIJX".toList) (list : Inside false text)
-      (after : Inside literal rest) : Inside literal (opening :: (text ++ rest))
-  | part {literal text rest} (read : ArgumentPart literal text) (after : Inside literal rest) :
-      Inside literal (text ++ rest)
+/-- What a bracket holds from a place on, with the `E` that closes it. `L` opens a literal, a type and then a
+value of digits and lower-case letters. `N`, `I`, `J` and `X` open a nested name, a template argument list, a pack
+and an expression. -/
+inductive Inside : Place → List Char → Prop
+  | close : Inside .list ['E']
+  | literal {text rest} (written : Inside .type text) (after : Inside .list rest) :
+      Inside .list ('L' :: (text ++ rest))
+  | bracket {opening text rest} (opens : opening ∈ "NIJX".toList) (list : Inside .list text)
+      (after : Inside .list rest) : Inside .list (opening :: (text ++ rest))
+  | part {text place rest} (read : ArgumentPart text place) (after : Inside .list rest) :
+      Inside .list (text ++ rest)
+  /-- a literal whose type is a nested name -/
+  | nested {text rest} (name : Inside .list text) (value : Inside .value rest) :
+      Inside .type ('N' :: (text ++ rest))
+  | type {text place rest} (read : ArgumentPart text place) (after : Inside place rest) :
+      Inside .type (text ++ rest)
+  /-- the template arguments of a literal's type -/
+  | arguments {text rest} (list : Inside .list text) (value : Inside .value rest) :
+      Inside .named ('I' :: (text ++ rest))
+  | character {place char rest} (behind : place = .named ∨ place = .value)
+      (read : char.isDigit = true ∨ char.isLower = true) (after : Inside .value rest) :
+      Inside place (char :: rest)
+  | closeLiteral {place} (behind : place = .named ∨ place = .value) : Inside place ['E']
 
 /-- The parts of a nested name, their identifiers, and the template argument list at the end with its
 `E`. `S_` stands for the first name of the symbol, `first`. -/
@@ -606,7 +625,7 @@ inductive NestedParts (first : Option String) : List Char → List String → Li
   | substitution {text names list name} (before : NestedParts first text names list)
       (is : first = some name) : NestedParts first (text ++ ['S', '_']) (names ++ [name]) []
   | list {text names list inner} (before : NestedParts first text names list) (after : names ≠ [])
-      (inside : Inside false inner) : NestedParts first (text ++ 'I' :: inner) names inner
+      (inside : Inside .list inner) : NestedParts first (text ++ 'I' :: inner) names inner
 
 /-- A name in a symbol, its identifiers, and the template argument list a nested one ends with. -/
 inductive MangledName (first : Option String) : List Char → List String → List Char → Prop

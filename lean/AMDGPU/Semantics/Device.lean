@@ -15,14 +15,15 @@ abbrev Half := BitVec 16
 inductive Fp8Kind | fp8 | bf8
   deriving DecidableEq, Repr
 
-/-- The formats of the factors of a matrix product. -/
-inductive MatrixFormat | f32 | f16 | bf16 | fp8 (a b : Fp8Kind)
+/-- The formats of the factors of a matrix product. `f32Flush` are binary32 factors in a mode that flushes
+their denormals. -/
+inductive MatrixFormat | f32 | f32Flush | f16 | bf16 | fp8 (a b : Fp8Kind)
   deriving DecidableEq, Repr
 
 /-- The operations whose NaN results `Device.nan` chooses. -/
 inductive FloatOp
   | add | mul | fma | negate | max | min | max3 | ldexp | divScale | divFmas (scale : Bool) | divFixup
-  | floor | ceil | trunc | rndne | cvtF32F16 | cvtF32F64 | cvtF32Fp8 | dsAdd | subrev | maximum3
+  | floor | ceil | trunc | rndne | cvtF32F16 | cvtF32Bf16 | cvtF32F64 | cvtF32Fp8 | dsAdd | subrev | maximum3
   deriving DecidableEq, Repr
 
 /-- Binary16 operations. -/
@@ -39,6 +40,8 @@ structure Device where
   nanBf16 : Word → {bits : Half // F32.decode (bits ++ (0 : Half)) = .nan}
   /-- The binary16 code that `V_CVT_F16_F32` returns for a NaN. -/
   nanF16 : Word → {bits : Half // Half.isNaN16 bits}
+  /-- What `V_PACK_B32_F16` returns for a signaling NaN. The manual copies the operand, gfx942 makes it quiet. -/
+  nanPack : Half → {bits : Half // Half.isNaN16 bits}
   /-- The NaN of a binary16 operation. -/
   nanHalf : F16Op → List Half → {bits : Half // Half.isNaN16 bits}
   /-- The upper half of the register after `V_ADD_F16` and the other binary16 operations with two operands, given
@@ -133,6 +136,7 @@ instance : Inhabited Device where
     { nan := fun _ _ => ⟨F32.canonicalNaN, by simp [F32.decode, F32.canonicalNaN]⟩
       nanBf16 := fun _ => ⟨0x7fc0, by simp [F32.decode]⟩
       nanF16 := fun _ => ⟨0x7e00, by decide⟩
+      nanPack := fun _ => ⟨0x7e00, by decide⟩
       nanHalf := fun _ _ => ⟨0x7e00, by decide⟩, f16Other := id
       bf8NaN := fun _ => ⟨0x7e, by decide⟩, bf8Infinity := fun _ => 0
       exp2 := id, log2 := id, recip := id, squareRoot := id, reciprocalSquareRoot := id

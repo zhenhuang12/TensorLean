@@ -1,0 +1,45 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "redux"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "ReduceRowsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ReduceRowsExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Redux.reduce_rows_expected"
+    },
+    "ReduceFloatRowsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ReduceFloatRowsExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Redux.reduce_float_rows_expected"
+    },
+    "ReduceGroupsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ReduceGroupsExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Redux.reduce_groups_expected"
+    },
+    "GroupLoopExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.GroupLoopExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Redux.group_loop_expected"
+    },
+    "ReduceFloatGroupsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ReduceFloatGroupsExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Redux.reduce_float_groups_expected"
+    },
+    "SiteReduceExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.SiteReduceExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Redux.site_reduce_expected"
+    },
+    "SiteReduceFloatExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.SiteReduceFloatExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Redux.site_reduce_float_expected"
+    }
+  },
+  "hardware_rows": "shared/rows-gfx950.json"
+}

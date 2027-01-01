@@ -103,7 +103,7 @@ theorem contiguous :
   apart := apart
 
 theorem stores_zero {target : Target} {words descriptor : List Nat} {entries : List (Option (Instr × Nat))}
-    {abi : Abi} (decoded : Decode.code target words = .ok entries)
+    {abi : Abi} (decoded : Decode.codeInMode target abi.mode words = .ok entries)
     (launch : launchAbi descriptor = .ok abi) (legal : (dispatch 4 grid kernarg memory).Legal abi)
     (ends : ∀ firmware, endsWithZero (Decode.program entries) abi firmware = true) :
     StoresZero target words descriptor := by

@@ -244,7 +244,7 @@ def MfmaShape.exactFactor (shape : MfmaShape) (args : List Reading) (first line 
 
 /-- The formats of both factors. -/
 def factorFormats (target : AMDGPU.Target) : MatrixFormat → FloatFormat × FloatFormat
-  | .f32 => (.fp32, .fp32)
+  | .f32 | .f32Flush => (.fp32, .fp32)
   | .f16 => (.fp16, .fp16)
   | .bf16 => (.bf16, .bf16)
   | .fp8 a b => (small a, small b)
@@ -254,7 +254,7 @@ where
     | .bf8 => target.bf8
 
 /-- One factor of a product of `Instr.matrix`, laid out as in `MatrixForm.factor`. Binary16 and 8-bit
-codes are read from the bits. -/
+codes are read from the bits. Nothing is said of binary32 factors in a mode that flushes them. -/
 def MatrixForm.exactFactor (form : MatrixForm) (format : FloatFormat) (args : List Reading)
     (first line k : Nat) : Exact :=
   let bit := k % form.perLane * form.itemBits
@@ -262,6 +262,7 @@ def MatrixForm.exactFactor (form : MatrixForm) (format : FloatFormat) (args : Li
   let register := reading args (first + bit / 32)
   match form.format with
   | .f32 => (register.exact lane).word
+  | .f32Flush => .undefined
   | .bf16 => if bit % 32 = 0 then (register.exact lane).low else (register.exact lane).high
   | .f16 | .fp8 .. => .ofCode format
       (register.bits lane >>> (bit % 32) &&& BitVec.ofNat 32 (2 ^ form.itemBits - 1)).toNat

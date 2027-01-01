@@ -121,4 +121,30 @@ def NarrowProductExpected : Prop :=
     (RegWidth.wrap .w32 (read a * read b + c) : Int) % 2 ^ (2 * bits) =
       (readBits signed bits a * readBits signed bits b + c) % 2 ^ (2 * bits)
 
+/-! ### `add`, `sub`, `mul.lo`, `mul.hi`, `min`, `max`, `max.relu`, `and`, `or` and `xor` -/
+
+/-- The code on extended operands. `mul.hi` moves the product down by the width, any other operation is its code for 32
+bits. -/
+def Binary.narrowCode (op : Binary) (signed : Bool) (bits : Nat) : Code :=
+  match op with
+  | .mulHi => { steps := [.op2 .mulLoU32 (.src 0) (.src 1), .op2 .lshrrev (.lit (BitVec.ofNat 32 bits)) (.tmp 0)], words := [.tmp 1] }
+  | _ => op.code ⟨signed, .w32⟩
+
+def narrowBinary (op : Binary) (signed : Bool) (bits dst : Nat) (a b : VSrc) (temp p : Nat) : List Instr :=
+  let place : Placement :=
+    { sources := [.vgpr temp, .vgpr (temp + 1)], predicates := [], dst, masks := [], temp := temp + 2, maskTemp := p }
+  extendAll bits temp [(.low signed, a), (.low signed, b)] ++ place.instrs (op.narrowCode signed bits)
+
+/-- The whole row for the types of 8 and 16 bits. The low bits of the result register are the PTX result. Four temporaries
+start at `temp`. -/
+def NarrowBinaryExpected : Prop :=
+  ∀ (op : Binary) (signed : Bool) (bits dst : Nat) (a b : VSrc) (temp p : Nat) (r : Regs), bits = 8 ∨ bits = 16 →
+    p + 2 ≤ execReg → (dst < temp ∨ temp + 4 ≤ dst) →
+    (∀ index : Nat, VSrc.vgpr index ∈ [a, b] → index < temp ∨ temp + 2 ≤ index) →
+    ∃ (r' : Regs) (value : Fin 64 → Word), Run (narrowBinary op signed bits dst a b temp p) r r' ∧ Writes r r' dst value ∧
+      (∀ lane : Fin 64, r.exec[lane] = true →
+        ((value lane).toNat : Int) % 2 ^ bits =
+          op.at bits (readBits signed bits (r.vsrc lane a).toNat) (readBits signed bits (r.vsrc lane b).toNat) % 2 ^ bits) ∧
+      Keeps r r' (dst :: (List.range 4).map (temp + ·)) [p, p + 1]
+
 end AMDGPU.Lowering.Rows

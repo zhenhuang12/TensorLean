@@ -313,7 +313,7 @@ def oneGroup (kernarg : Memory) : Dispatch :=
   { groups := ⟨1, 1, 1⟩, groupSize := ⟨64, 1, 1⟩, kernargBase := 65536, kernarg }
 
 theorem oneGroup_legal (kernarg : Memory) (bytes : ℕ) (small : bytes ≤ 4096) :
-    (oneGroup kernarg).Legal { userSgprCount := 2, kernargBytes := bytes, kernargAlign := 8 } := by
+    (oneGroup kernarg).Legal { userSgprCount := 2, kernargBytes := bytes, kernargAlign := 8, mode := .standard } := by
   refine ⟨?_, ?_, ⟨rfl, show 2 ≤ 16 by decide⟩, show 65536 % 8 = 0 from rfl, ?_, ?_, by simp⟩
   · intro axis; cases axis <;> simp [oneGroup, Extent.along]
   · intro axis; cases axis <;> simp [oneGroup, Extent.along]
@@ -321,7 +321,7 @@ theorem oneGroup_legal (kernarg : Memory) (bytes : ℕ) (small : bytes ≤ 4096)
   · simp
 
 theorem oneGroup_kernarg (kernarg : Memory) (bytes : ℕ) :
-    (oneGroup kernarg).KernargIn { userSgprCount := 2, kernargBytes := bytes, kernargAlign := 8 }
+    (oneGroup kernarg).KernargIn { userSgprCount := 2, kernargBytes := bytes, kernargAlign := 8, mode := .standard }
       (launchMemory bytes kernarg) := by
   intro k inside
   have inside : k < bytes := inside

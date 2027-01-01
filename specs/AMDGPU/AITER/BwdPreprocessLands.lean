@@ -88,7 +88,7 @@ theorem applies (firmware : Firmware) :
   starts := Lowering.Contract.starts_launchState 0 _ _ legal
 
 theorem not_writes_land {target : Target} {words descriptor : List Nat}
-    {entries : List (Option (Instr × Nat))} (decoded : Decode.code target words = .ok entries)
+    {entries : List (Option (Instr × Nat))} (decoded : Decode.codeInMode target .standard words = .ok entries)
     (launchable : launchAbi descriptor 256 = .ok Lowering.Contract.capturedAbi)
     (evidence : ∀ firmware, ∃ first second, ∀ i, stores (Decode.program entries) firmware first second i = true)
     {config : Config} (known : config ∈ allConfigs target) (waves : config.numWarps = 8) (block : config.preBlock = 64) :

@@ -1,4 +1,4 @@
-import AMDGPU.Frontend.Decode
+import AMDGPU.Frontend.DecodeMode
 import AMDGPU.Frontend.Descriptor
 import AMDGPU.Frontend.Metadata
 import AMDGPU.Frontend.Targets
@@ -32,8 +32,8 @@ def target (k : Kernel) : Target := k.id.target
 
 def params (k : Kernel) : List Param := k.metadata.params
 
-/-- The instruction table: one entry for each word, empty inside an instruction. -/
-def code (k : Kernel) : Result Table := Decode.code k.target k.words
+/-- The instruction table in the mode of the descriptor: one entry for each word, empty inside an instruction. -/
+def code (k : Kernel) : Result Table := Decode.codeInMode k.target k.descriptor.mode k.words
 
 /-- First instruction, in words from the symbol, for firmware that does not preload arguments. -/
 def plainEntry (_ : Kernel) : Nat := 0
@@ -93,10 +93,11 @@ def checkDescribed (symbols : List Symbol) (metadata : List Metadata) (at_ : Nat
       require (count == 1) s!"byte {at_}: {count} metadata entries for {s.name}"
     else .ok ()
 
-/-- The kernel whose link name is `name`. -/
-def kernel (file : File) (name : String) : Result Kernel := do
-  let id ← file.target
-  let { sections, segments, symbols } ← file.container
+/-- The kernel whose link name is `name`, from what the file says of all its kernels. The metadata are used after
+the descriptor, so a wrong one is reported before them. -/
+def kernelIn (file : File) (id : TargetId) (container : Container) (all : Result (List Metadata))
+    (name : String) : Result Kernel := do
+  let { sections, segments, symbols } := container
   let (function, text) ← symbol sections symbols name 2
   let (object, _) ← symbol sections symbols (name ++ ".kd") 1
   -- code
@@ -115,14 +116,17 @@ def kernel (file : File) (name : String) : Result Kernel := do
   require (descriptor.preloadWords == 0 || 256 < size)
     s!"byte {start + 58}: no code after the 256 bytes that preloading skips"
   -- metadata
-  let all ← file.metadata sections id
+  let all ← all
   checkDescribed symbols all (← section_ sections ".note").offset
   let metadata ← match all.filter (·.symbol == name ++ ".kd") with
     | [found] => .ok found
     | found => .error s!"{found.length} metadata entries for {name}.kd"
   requireEqual "group segment size" start descriptor.groupBytes metadata.groupBytes
   requireEqual "private segment size" (start + 4) descriptor.privateBytes metadata.privateBytes
-  requireEqual "kernarg segment size" (start + 8) descriptor.kernargBytes metadata.kernargBytes
+  -- LLVM leaves the size unspecified with 0. AITER's assembly kernels do so.
+  require (descriptor.kernargBytes == 0 || descriptor.kernargBytes == metadata.kernargBytes)
+    s!"byte {start + 8}: kernarg segment size is {descriptor.kernargBytes} in the descriptor and {
+      metadata.kernargBytes} in the metadata"
   requireEqual "wavefront size" (start + 57) id.target.lanes metadata.waveSize
   require (descriptor.dynamicStack == metadata.dynamicStack)
     s!"byte {start + 57}: descriptor and metadata disagree about a dynamic stack"
@@ -131,6 +135,12 @@ def kernel (file : File) (name : String) : Result Kernel := do
     s!"byte {start + 48}: fewer registers allocated than the metadata requires"
   return { name, id, descriptor, descriptorWords := descriptorFile.words, metadata
            address := function.address, offset, words := (← file.slice offset size).words }
+
+/-- The kernel whose link name is `name`. -/
+def kernel (file : File) (name : String) : Result Kernel := do
+  let id ← file.target
+  let container ← file.container
+  file.kernelIn id container (file.metadata container.sections id) name
 
 /-- The link names of all kernels, in the order of the symbol table. -/
 def kernelNames (file : File) : Result (List String) := do

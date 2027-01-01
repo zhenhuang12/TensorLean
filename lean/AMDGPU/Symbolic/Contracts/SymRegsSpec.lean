@@ -33,7 +33,7 @@ def RegisterValuesExpected : Prop := ∀ (env : Env) (r : Regs) (S : SymRegs), S
 
 /-- Addresses without a symbolic place. The machine has a rule for `bufferBase`, the symbolic run does not yet. -/
 def Unplaced : AMDGPU.Address → Prop
-  | .flat .. | .bufferBase .. => True
+  | .flat .. | .bufferBase .. | .bufferIndex .. => True
   | _ => False
 
 /-- The instructions without a symbolic effect: traps, unplaced addresses, a swap of a register with itself,
@@ -41,7 +41,8 @@ and atomics that return a value or whose lanes do not commute. No rule of `Plan.
 either, apart from the swap. -/
 def Rejected : Instr → Prop
   | .trap _ => True
-  | .permlane32Swap a b => a = b
+  | .permlane32Swap a b | .permlane16Swap a b => a = b
+  | .flushCompare op _ a b => op ≠ .unordF32 ∨ a.absolute ∨ a.negative ∨ b.absolute ∨ b.negative
   | .load _ _ address | .store _ _ address | .narrowLoad _ _ address | .narrowStore _ _ _ address =>
     Unplaced address
   | .atomic op result address _ _ => result ≠ none ∨ op.rmw? = none ∨ Unplaced address
@@ -49,9 +50,10 @@ def Rejected : Instr → Prop
   -- The decoder has not found the mode of the instructions that follow, and the machine faults.
   | .setMode _ _ _ resolved => resolved = false
   -- The machine has these, the symbolic run does not yet.
-  | .saveexec .. | .flush .. | .flushCompare .. | .flushPacked ..
-  | .flushScale .. | .flushFmas .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
-  | .madConst .. | .permlane16Swap ..
+  | .cvtSdwa .. | .vcmpSdwa .. | .cndmaskSign .. | .movDppKeep .. | .fop2Dpp .. | .fmaMix .. | .indexOn ..
+  | .movIndexed .. | .sloadOffset .. | .dsPermute ..
+  | .saveexec .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
+  | .madConst ..
   | .f64 .. | .f64Scale .. | .f64Fmas .. | .cvtF32F64 .. | .cvtF64F32 .. | .vcmpLtF64 .. | .ldsLoad ..
   | .f64Ldexp .. | .cvtIntF64 .. | .cvtF64Int .. | .vcmpF64 .. | .f16 .. | .pkF16 .. | .packBf8 ..
   | .matrixScaled .. | .unpackFp8 .. | .wideAtomic .. => True

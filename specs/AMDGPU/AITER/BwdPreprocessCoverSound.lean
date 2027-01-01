@@ -991,7 +991,7 @@ theorem covers_sound {G : Graph} (ordered : Checked.ordered G = true) (small : s
 /-- The check of a program, wave by wave. -/
 structure Covered (s : Shape) (target : Target) (words : List Nat) (last : SymPoint)
     (events : List Event) : Prop where
-  traced : trace target words 64 = some (last, events)
+  traced : trace target .standard words 64 = some (last, events)
   preloaded : s.preloaded.ble 16 = true
   ordered : Checked.ordered last.regs.graph = true
   waves : ∃ covers cover, List.Forall₂ (fun wave cover =>

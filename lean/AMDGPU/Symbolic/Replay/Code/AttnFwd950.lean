@@ -283,9 +283,9 @@ def words : List Nat :=
    3212836864, 3212836864, 3212836864, 3212836864, 3212836864, 3212836864, 3212836864,
    3212836864, 3212836864, 3212836864, 3212836864, 3212836864]
 
-evaluate_def entries := Decode.code .gfx950 words
+evaluate_def entries := Decode.codeInMode .gfx950 .standard words
 
-theorem decoded : Decode.code .gfx950 words = .ok entries := by kernel_rfl
+theorem decoded : Decode.codeInMode .gfx950 .standard words = .ok entries := by kernel_rfl
 
 -- The instructions by program counter.
 evaluate_def code := (.ok (Code.ofEntries entries) : Except Unit Code)

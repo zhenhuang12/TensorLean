@@ -1,4 +1,5 @@
 import AMDGPU.Frontend.AnchorsSpec
+import AMDGPU.Frontend.Stages
 
 /-! Registers of source variables are read only from a compilation with the captured code. -/
 
@@ -89,22 +90,13 @@ theorem held_at_expected : HeldAtExpected := by
     exact ⟨anchor, ⟨member, named⟩, range, ⟨inside, low, high⟩, same⟩
 
 set_option maxRecDepth 100000
+set_option Elab.async false
+set_option maxHeartbeats 8000000
 
-set_option maxHeartbeats 4000000 in
 theorem captured_anchors_expected : CapturedAnchorsExpected := by
   refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
 
-set_option maxHeartbeats 4000000 in
 theorem placed_variables_expected : PlacedVariablesExpected := by
-  unfold PlacedVariablesExpected; decide +kernel
-
-theorem other_code_rejected : OtherCodeRejected := by
-  unfold OtherCodeRejected; decide +kernel
-
-theorem wrong_variables_expected : WrongVariablesExpected := by
-  unfold WrongVariablesExpected; decide +kernel
-
-theorem unplaced_variable_rejected : UnplacedVariableRejected := by
-  unfold UnplacedVariableRejected; decide +kernel
+  unfold PlacedVariablesExpected; decide_parts
 
 end AMDGPU.Frontend

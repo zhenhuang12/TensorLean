@@ -14,11 +14,11 @@ namespace Bytes
 
 /-! ### ELF -/
 
-/-- The characters are at byte `offset`, with a zero byte behind them. -/
+/-- The ASCII characters are at byte `offset`, with a zero byte behind them. -/
 def NameAt (file : File) : Nat → List Char → Prop
   | offset, [] => file.field offset 1 = 0
   | offset, char :: rest =>
-    file.field offset 1 = char.toNat ∧ char.toNat ≠ 0 ∧ NameAt file (offset + 1) rest
+    file.field offset 1 = char.toNat ∧ (char.toNat ≠ 0 ∧ char.toNat < 128) ∧ NameAt file (offset + 1) rest
 
 /-- Byte of a section header: `e_shoff` is at 40 and a header has 64 bytes. -/
 def sectionHeader (file : File) (index : Nat) : Nat := file.field 40 8 + 64 * index
@@ -98,6 +98,8 @@ def descriptorOf (bits : Nat) : Descriptor :=
     entryOffset := if field 128 64 < 2 ^ 63 then field 128 64 else (field 128 64 : Int) - 2 ^ 64
     registers :=
       { sgprs := 8 * field 390 4 + 8, vgprs := 8 * field 384 6 + 8, accumOffset := 4 * field 352 6 + 4 }
+    -- `FLOAT_ROUND_MODE` and `FLOAT_DENORM_MODE`, `ENABLE_DX10_CLAMP`, `ENABLE_IEEE_MODE`, `FP16_OVFL`
+    mode := field 396 8 + 2 ^ 8 * field 405 1 + 2 ^ 9 * field 407 1 + 2 ^ 23 * field 410 1
     usesScratch := flag 416, userSgprs := field 417 5, groupIdX := flag 423, groupIdY := flag 424
     groupIdZ := flag 425, workItemDims := field 427 2, dispatchPtr := flag 449, queuePtr := flag 450
     kernargPtr := flag 451, dispatchId := flag 452, privateSizeSgpr := flag 454
@@ -105,19 +107,21 @@ def descriptorOf (bits : Nat) : Descriptor :=
 
 /-- Lowest bit, width and value of every field that has one value. `compute_pgm_rsrc3`: nothing above
 `ACCUM_OFFSET`, so no `TG_SPLIT`. `compute_pgm_rsrc1`: no `PRIORITY`, rounding to nearest even for both
-widths, denormals kept for both, not privileged, `DX10_CLAMP`, no debug mode, `IEEE`, nothing above.
+widths, denormals of 16 and 64 bits kept, not privileged, no debug mode, nothing above.
 `compute_pgm_rsrc2`: no trap handler, workgroup information, exceptions or group memory. Properties: no
 private segment buffer, no flat scratch, waves of 64. The rest is reserved. -/
 def fixedFields : List (Nat × Nat × Nat) :=
-  [(96, 32, 0), (192, 160, 0), (358, 26, 0), (394, 2, 0), (396, 2, 0), (398, 2, 0), (400, 2, 3),
-    (402, 2, 3), (404, 1, 0), (405, 1, 1), (406, 1, 0), (407, 1, 1), (408, 8, 0), (422, 1, 0),
+  [(96, 32, 0), (192, 160, 0), (358, 26, 0), (394, 2, 0), (396, 2, 0), (398, 2, 0),
+    (402, 2, 3), (404, 1, 0), (406, 1, 0), (408, 8, 0), (422, 1, 0),
     (426, 1, 0), (429, 2, 0), (431, 9, 0), (440, 8, 0), (448, 1, 0), (453, 1, 0), (455, 3, 0),
     (458, 1, 0), (460, 4, 0), (480, 32, 0)]
 
-/-- The descriptor is one that the semantics cover: the fixed fields have their values, the register counts
+/-- The descriptor is one that the semantics cover: the fixed fields have their values, denormals
+of binary32 are all kept or all flushed, the register counts
 are possible, and the user registers are exactly those of the enabled fields. -/
 def DescriptorCovered (bits : Nat) (d : Descriptor) : Prop :=
   (∀ entry ∈ fixedFields, bits / 2 ^ entry.1 % 2 ^ entry.2.1 = entry.2.2) ∧
+  (bits / 2 ^ 400 % 4 = 0 ∨ bits / 2 ^ 400 % 4 = 3) ∧
   d.registers.sgprs ≤ 112 ∧ d.registers.accumOffset ≤ d.registers.vgprs ∧ d.workItemDims ≤ 2 ∧
   d.userSgprs = 2 * d.dispatchPtr.toNat + 2 * d.queuePtr.toNat + 2 * d.kernargPtr.toNat +
     2 * d.dispatchId.toNat + d.privateSizeSgpr.toNat + d.preloadWords ∧
@@ -273,6 +277,7 @@ def MetadataNote (file : File) (note : Extent) (top : Value) : Prop :=
 /-- The metadata name the target of `e_flags`. Version 1.0 has no target. -/
 def TargetNamed (top : Value) (id : TargetId) : Prop :=
   Has top "amdhsa.version" (.array [.int 1, .int 2]) ∧ Has top "amdhsa.target" (.text id.name) ∨
+  Has top "amdhsa.version" (.array [.int 1, .int 2]) ∧ Has top "amdhsa.target" (.text id.subarchName) ∨
   Has top "amdhsa.version" (.array [.int 1, .int 0]) ∧ MayHave top "amdhsa.target" none
 
 /-- `metadata` is the only entry for the descriptor `symbol`. -/
@@ -308,7 +313,8 @@ def KernelIs (file : File) (name : String) (k : Kernel) : Prop :=
     MetadataNote file note top ∧ TargetNamed top k.id ∧ DescribedBy top (name ++ ".kd") k.metadata ∧
     k.metadata.name = name ∧ k.descriptor.groupBytes = k.metadata.groupBytes ∧
     k.descriptor.privateBytes = k.metadata.privateBytes ∧
-    k.descriptor.kernargBytes = k.metadata.kernargBytes ∧ k.metadata.waveSize = 64 ∧
+    (k.descriptor.kernargBytes = 0 ∨ k.descriptor.kernargBytes = k.metadata.kernargBytes) ∧
+    k.metadata.waveSize = 64 ∧
     k.descriptor.dynamicStack = k.metadata.dynamicStack ∧
     k.metadata.sgprs ≤ k.descriptor.registers.sgprs ∧
     k.metadata.vgprs ≤ k.descriptor.registers.vgprs ∧

@@ -1,0 +1,30 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "ldv"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "LoadWordsEverywhereExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.LoadWordsEverywhereExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ldv.load_words_everywhere_expected"
+    },
+    "LoadConvertedEverywhereExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.LoadConvertedEverywhereExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ldv.load_converted_everywhere_expected"
+    },
+    "LoadNarrowConvertedEverywhereExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.LoadNarrowConvertedEverywhereExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ldv.load_narrow_converted_everywhere_expected"
+    },
+    "SplitElementsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.SplitElementsExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ldv.split_elements_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx942.json"
+}

@@ -1,0 +1,15 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "cvtaShared"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "CvtaSharedExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.CvtaSharedExpected",
+      "theorem": "AMDGPU.Lowering.Rows.CvtaShared.cvta_shared_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx950.json"
+}
