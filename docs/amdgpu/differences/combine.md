@@ -44,7 +44,7 @@ gfx942 正态分布输入未通过 CK 检查的运行数随分片数增加。失
 | --- | ---: | ---: | ---: | ---: | ---: |
 | 未通过 / 总数 | 2 / 24 | 2 / 48 | 2 / 48 | 6 / 48 | 各 8 / 48 |
 
-**9 至 128 个分片需要你特别留意。** FlashAttention 官方的 CK 后端[拒绝 8 个以上分片](https://github.com/Dao-AILab/flash-attention/blob/928cdea0aaa96ea99a366109cc64d4207a69b84d/csrc/flash_attn_ck/mha_fwd_kvcache.cpp#L480-L481)，注释写明合并 kernel 会「silently returns wrong results」。我们的测试没有复现错误结果，原因也没有查明。这些分片数只能从 CK 示例入口或 AITER 的变长分页入口启动。涉及 FlashAttention-2 的 `fa2-k4` 至 `fa2-k7`，以及 FlashAttention-3 的全部范围。
+**9 至 128 个分片需要你特别留意。** FlashAttention 官方的 CK 后端[拒绝 8 个以上分片](https://github.com/Dao-AILab/flash-attention/blob/928cdea0aaa96ea99a366109cc64d4207a69b84d/csrc/flash_attn_ck/mha_fwd_kvcache.cpp#L480-L481)，注释写明合并 kernel 会「silently returns wrong results」。我们的测试没有复现错误结果，原因也没有查明。这些分片数能从 CK 示例入口启动。AITER 的变长分页入口也能启动，实测用的是 AITER `bd6c17ec21c6e2dfab4ada883bea90c5a0d9c9df` 附带的 CK `43648b36`，与本页固定的 CK 提交不同，数据见 [combine-splits.md](../evidence/combine-splits.md)。涉及 FlashAttention-2 的 `fa2-k4` 至 `fa2-k7`，以及 FlashAttention-3 的全部范围。
 
 命令和数据见 [combine-splits.md](../evidence/combine-splits.md) 与 [capture-paths.md](../evidence/capture-paths.md)。证明若需要放宽 PTX 的误差界，会作为另一类差异提交。
 
