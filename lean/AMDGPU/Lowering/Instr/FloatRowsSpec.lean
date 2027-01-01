@@ -145,8 +145,8 @@ def RoundsToBf16 (word : Word) (half : Half) : Prop :=
 
 /-- `cvt.rn.bf16x2.f32 dst, a, b` on gfx950: `a` goes to the upper half, so the operands are exchanged. -/
 def FloatPackBf16Expected : Prop :=
-  ∀ (target : Target) (dst : Nat) (a b : VSrc) (r : Regs),
-    FloatResult [.vop2 (.cvtPkBf16 target) dst b a] r dst [] fun lane value =>
+  ∀ (dst : Nat) (a b : VSrc) (r : Regs),
+    FloatResult [.vop2 (.cvtPkBf16 .gfx950) dst b a] r dst [] fun lane value =>
       RoundsToBf16 (r.vsrc lane a) (value.extractLsb' 16 16) ∧
         RoundsToBf16 (r.vsrc lane b) (value.extractLsb' 0 16)
 

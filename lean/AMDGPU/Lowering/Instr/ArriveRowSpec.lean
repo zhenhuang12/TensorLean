@@ -96,4 +96,25 @@ def SettleExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
     (∀ op ∈ (start.wave g i).outstanding, ∀ (q : Regs) views, keep q → keep (q.setAll (op.loaded views))) →
     Reaches program g i own start 1 (pc + size) fun m => keep (m.wave g i).regs
 
+/-- `cp.async.mbarrier.arrive` without `.noinc` first raises the pending count, so that its own arrival does not count
+toward the arrivals of the phase. -/
+def Phase.announce (p : Phase) : Phase := { p with pending := p.pending + 1 }
+
+/-- `cp.async.mbarrier.arrive.shared.b64` without `.noinc`: the row is the wait for the copies, and the barrier gets
+nothing. The wave starts with any operations outstanding. The wait ends in one step, from `before` to `after`, in which
+memory does not change. All the copies are complete in `before`. PTX may raise the count and arrive in that same step,
+which leaves the phase as it was: `arrive` does not complete it, because the phase is open. An arrival that PTX makes after
+this instruction then also comes after the copies here. -/
+def AnnouncedArrivalExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
+  ∀ (program : Program) (g : Group) (i : Fin waves) (own : Space → Nat → Prop) (start : Machine Group waves)
+    (keep : Regs → Prop) (place pc stop : Nat), PlacedAt program pc [waitAll] stop →
+    (start.wave g i).status = .running → (start.wave g i).pc = pc → keep (start.wave g i).regs →
+    (∀ op ∈ (start.wave g i).outstanding, ∀ (q : Regs) views, keep q → keep (q.setAll (op.loaded views))) →
+    Reaches program g i own start 1 stop fun m =>
+      keep (m.wave g i).regs ∧
+      ∃ before after, Takes program start m before after ∧ (before.wave g i).outstanding = [] ∧
+        after.lds = before.lds ∧ after.global = before.global ∧
+        ∀ p : Phase, p.Valid → p.announce.arrive 1 = p ∧
+          (((before.lds g).read place).toNat = p.word → ((after.lds g).read place).toNat = (p.announce.arrive 1).word)
+
 end AMDGPU.Lowering.Rows

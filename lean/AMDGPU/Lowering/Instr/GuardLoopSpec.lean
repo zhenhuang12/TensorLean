@@ -48,20 +48,18 @@ def guardedTrap (temp p id : Nat) (skip : Int) : List Instr :=
   [.sand64 temp (.reg p) (.reg execReg), .cbranch .scc0 skip, .trap id]
 
 /-- The kernel aborts exactly when an active lane has the predicate. Otherwise the wave goes on behind the trap
-with its registers. -/
+with its registers. `trap` is the place of `s_trap`, and `skip` is the distance from there to `stop`. -/
 def GuardedTrapExpected : Prop :=
-  ∀ (program : Program) (access : Access) (temp p id start size size' size'' : Nat) (skip : Int),
-    program start = some (.sand64 temp (.reg p) (.reg execReg), size) →
-    program (start + size) = some (.cbranch .scc0 skip, size') →
-    program (start + size + size') = some (.trap id, size'') →
-    ((start + size + size' : Nat) + skip).toNat = start + size + size' + size'' →
+  ∀ (program : Program) (access : Access) (temp p id start trap stop : Nat) (skip : Int),
+    PlacedAt program start (guardedTrap temp p id skip) stop →
+    PlacedAt program start ((guardedTrap temp p id skip).take 2) trap → (trap + skip).toNat = stop →
     ∀ w : Wave, w.status = .running → w.pc = start →
       ∃ (r' : Regs), Keeps w.regs r' [] [temp, temp + 1] ∧
-        let guards := [Instr.sand64 temp (.reg p) (.reg execReg), .cbranch .scc0 skip]
+        let guards := (guardedTrap temp p id skip).take 2
         ((∃ lane : Fin 64, w.regs.exec[lane] = true ∧ w.regs.mask p lane = true) →
-          ∃ w', Walk program w guards w' ∧ w' = { w with regs := r', pc := start + size + size' } ∧
+          ∃ w', Walk program w guards w' ∧ w' = { w with regs := r', pc := trap } ∧
             w'.Faulty program access ∧ ∀ w'', ¬Machine.Issue program w' w'') ∧
         ((∀ lane : Fin 64, w.regs.exec[lane] = true → w.regs.mask p lane = false) →
-          Walk program w guards { w with regs := r', pc := start + size + size' + size'' })
+          Walk program w guards { w with regs := r', pc := stop })
 
 end AMDGPU.Lowering.Rows

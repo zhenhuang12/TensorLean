@@ -2,6 +2,7 @@ import AMDGPU.Lowering.Instr.NarrowSpec
 import AMDGPU.Lowering.Instr.Divide
 import AMDGPU.Lowering.Instr.FieldRows
 import AMDGPU.Lowering.Instr.BitRows
+import AMDGPU.Lowering.Instr.ProductRows
 
 /-! Proofs for the integer instructions on 8 and 16 bits. -/
 
@@ -396,5 +397,94 @@ theorem narrow_value_expected : NarrowValueExpected := by
     have := Bool.toNat_le flag
     omega
   · rw [wideEq, wideEq]
+
+/-- What the code of `mul.hi` gives for extended operands. -/
+def highPart (signed : Bool) (bits : Nat) (operands : List Nat) (_ : List Bool) : Option (List Nat × List Bool) :=
+  match operands with
+  | [x, y] => word (RegWidth.wrap .w32 (IntType.read ⟨signed, .w32⟩ x * IntType.read ⟨signed, .w32⟩ y) / 2 ^ bits)
+  | _ => none
+
+theorem high_part (bits : Nat) (small : bits = 8 ∨ bits = 16) (signed : Bool) :
+    Implements (Binary.narrowCode .mulHi signed bits) [.w32, .w32] 0 [.w32] (highPart signed bits) := by
+  refine implements_word (by rcases small with rfl | rfl <;> cases signed <;> decide) rfl
+    (by rcases small with rfl | rfl <;> cases signed <;> decide) rfl
+    fun sources count => ?_
+  match sources, count with
+  | [a, b], _ =>
+    apply word_congr
+    have value : ((Binary.narrowCode .mulHi signed bits).eval [a, b] []).1 =
+        [VOp2.lshrrev.eval (BitVec.ofNat 32 bits) (VOp2.mulLoU32.eval a b)] := by
+      simp only [Binary.narrowCode]
+      evaluate
+    have amount : (BitVec.ofNat 32 bits).toNat % 32 = bits := by rcases small with rfl | rfl <;> rfl
+    have product := product_wide signed a b
+    rw [value, value_word]
+    change RegWidth.wrap .w32 (IntType.read ⟨signed, .w32⟩ a.toNat * IntType.read ⟨signed, .w32⟩ b.toNat) / 2 ^ bits =
+      ((VOp2.mulLoU32.eval a b) >>> ((BitVec.ofNat 32 bits).toNat % 32)).toNat
+    rw [amount, BitVec.toNat_ushiftRight, Nat.shiftRight_eq_div_pow, reading_word, reading_word]
+    have := (VOp2.mulLoU32.eval a b).isLt
+    congr 1
+    simp only [RegWidth.wrap, RegWidth.bits] at product ⊢
+    omega
+
+theorem narrow_binary_expected : NarrowBinaryExpected := by
+  intro op signed bits dst a b temp p r small free apart sources
+  let place : Placement :=
+    { sources := [.vgpr temp, .vgpr (temp + 1)], predicates := [], dst, masks := [], temp := temp + 2, maskTemp := p }
+  have shape : (op.narrowCode signed bits).words.length = 1 ∧ (op.narrowCode signed bits).temps ≤ 2 ∧
+      (op.narrowCode signed bits).maskTemps = 0 ∧ (op.narrowCode signed bits).masks = [] := by
+    cases op <;> cases signed <;> exact ⟨rfl, by simp [Binary.narrowCode, Binary.code, oneOp, Code.temps, Step.words], rfl, rfl⟩
+  obtain ⟨one, few, none_, noMasks⟩ := shape
+  have fits : place.Fits (op.narrowCode signed bits) := by
+    refine ⟨fun index member => .inl ?_, fun index member => ?_, fun _ member => absurd member List.not_mem_nil, ?_,
+      fun _ member => absurd member List.not_mem_nil, .nil, ?_⟩
+    · have register : index = temp ∨ index = temp + 1 :=
+        (List.mem_pair.mp member).imp VSrc.vgpr.inj VSrc.vgpr.inj
+      change index < temp + 2
+      omega
+    · simp [place] at member
+    · rw [one]
+      change dst + 1 ≤ temp + 2 ∨ temp + 2 + _ ≤ dst
+      omega
+    · rw [none_]
+      exact free
+  have run := fun (result : List Nat → List Bool → Option (List Nat × List Bool))
+      (implemented : Implements (op.narrowCode signed bits) [.w32, .w32] 0 [.w32] result) =>
+    narrow_code_expected bits (op.narrowCode signed bits) [(.low signed, a), (.low signed, b)] [.w32] result temp place r small
+      implemented fits rfl rfl (by rw [noMasks]) sources (by rw [one]; change dst + 1 ≤ temp ∨ temp + 2 ≤ dst; omega)
+  have regs : ∀ index, index ∈ (List.range 2).map (temp + ·) ++ place.vregs (op.narrowCode signed bits) →
+      index ∈ dst :: (List.range 4).map (temp + ·) := fun index member => by
+    simp only [Placement.vregs, one, List.mem_append, List.mem_cons, List.mem_map, List.mem_range, place] at member ⊢
+    rcases member with ⟨k, _, rfl⟩ | ⟨k, _, rfl⟩ | ⟨k, _, rfl⟩
+    · exact .inr ⟨k, by omega, rfl⟩
+    · exact .inl (by omega)
+    · exact .inr ⟨k + 2, by omega, by omega⟩
+  have scalars : place.sregs (op.narrowCode signed bits) = [p, p + 1] := by
+    simp [Placement.sregs, none_, place, List.range_succ]
+  have finish : ∀ result : List Nat → List Bool → Option (List Nat × List Bool),
+      Implements (op.narrowCode signed bits) [.w32, .w32] 0 [.w32] result →
+      (∀ x y : Word, ∃ z : Nat, result [(Extend.low signed).value bits x.toNat, (Extend.low signed).value bits y.toNat] [] = word z ∧
+        (z : Int) % 2 ^ bits = op.at bits (readBits signed bits x.toNat) (readBits signed bits y.toNat) % 2 ^ bits) →
+      ∃ (r' : Regs) (value : Fin 64 → Word), Run (narrowBinary op signed bits dst a b temp p) r r' ∧ Writes r r' dst value ∧
+        (∀ lane : Fin 64, r.exec[lane] = true → ((value lane).toNat : Int) % 2 ^ bits =
+          op.at bits (readBits signed bits (r.vsrc lane a).toNat) (readBits signed bits (r.vsrc lane b).toNat) % 2 ^ bits) ∧
+        Keeps r r' (dst :: (List.range 4).map (temp + ·)) [p, p + 1] := fun result implemented meaning => by
+    obtain ⟨r', words, masks, run', correct, writes, -, keeps⟩ := run result implemented
+    refine ⟨r', fun lane => (words lane).getD 0 0, run', writes 0 (by omega), fun lane on => ?_,
+      keeps.mono regs (by rw [scalars])⟩
+    obtain ⟨z, found, equal⟩ := meaning (r.vsrc lane a) (r.vsrc lane b)
+    have first := (correct lane on _ found).1
+    have first : ((words lane).getD 0 0).toNat = z := (List.cons.inj first).1
+    rw [first]
+    exact equal
+  by_cases isHigh : op = .mulHi
+  · subst isHigh
+    refine finish _ (high_part bits small signed) fun x y => ⟨_, rfl, ?_⟩
+    have := (narrow_value_expected bits x.toNat y.toNat 0 0 0 small x.isLt y.isLt (by omega)).2.2.1 signed
+    exact_mod_cast this
+  · have same : op.narrowCode signed bits = op.code ⟨signed, .w32⟩ := by
+      cases op <;> first | rfl | exact absurd rfl isHigh
+    refine finish _ (same ▸ binary_expected op ⟨signed, .w32⟩) fun x y => ⟨_, rfl, ?_⟩
+    exact (narrow_value_expected bits x.toNat y.toNat 0 0 0 small x.isLt y.isLt (by omega)).2.1 op signed isHigh
 
 end AMDGPU.Lowering.Rows
