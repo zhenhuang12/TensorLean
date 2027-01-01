@@ -35,62 +35,6 @@
       "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean"
     ]
   },
-  "Triton `attn_fwd` 的头数、长度、头维度、比例和选项在编译时固定": {
-    "targets": [
-      "gfx950",
-      "gfx942"
-    ],
-    "goals": [
-      "proofs/FA2/flash_fwd_kernel/b211300add/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_7e0b7a03f1/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_ee82cff400/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm90_865a5c6c44/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/e222ebdbde/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_1baba86277/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_ae8a308958/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm90_7a73229ae3/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/d2d2148642/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_025ad74804/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_ed948d0176/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm90_420008ed0f/Goal.lean"
-    ]
-  },
-  "Triton `attn_fwd` 只接受非负且被 16 整除的步长，每块存储小于 2 GiB": {
-    "targets": [
-      "gfx950",
-      "gfx942"
-    ],
-    "goals": [
-      "proofs/FA2/flash_fwd_kernel/b211300add/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_7e0b7a03f1/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_ee82cff400/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm90_865a5c6c44/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/e222ebdbde/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_1baba86277/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_ae8a308958/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm90_7a73229ae3/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/d2d2148642/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_025ad74804/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_ed948d0176/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm90_420008ed0f/Goal.lean"
-    ]
-  },
-  "Triton `attn_fwd` 在没有可见 key 的行上写 0 或 -∞，forward-lse 页只写了汇编和 CK": {
-    "targets": [
-      "gfx950",
-      "gfx942"
-    ],
-    "goals": [
-      "proofs/FA2/flash_fwd_kernel/e222ebdbde/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_1baba86277/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_ae8a308958/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm90_7a73229ae3/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/d2d2148642/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_025ad74804/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_ed948d0176/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm90_420008ed0f/Goal.lean"
-    ]
-  },
   "Triton `bwd_kernel_fused_noncausal` 的头数和选项在编译时固定，长度、步长、指针被 16 整除，每块存储小于 2 GiB": {
     "targets": [
       "gfx950",
@@ -123,24 +67,12 @@
       "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean"
     ]
   },
-  "设备前提：近似指令的误差、点积和转换的舍入、非规格化数清零、转置载入": {
+  "汇编和 CK 路线的设备前提：近似指令的误差、点积和转换的舍入、非规格化数清零、转置载入": {
     "targets": [
       "gfx950",
       "gfx942"
     ],
     "goals": [
-      "proofs/FA2/flash_fwd_kernel/b211300add/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_7e0b7a03f1/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_ee82cff400/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm90_865a5c6c44/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/e222ebdbde/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_1baba86277/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_ae8a308958/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm90_7a73229ae3/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/d2d2148642/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_025ad74804/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_ed948d0176/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm90_420008ed0f/Goal.lean",
       "proofs/FA2/flash_fwd_splitkv_kernel/fd22aafdb1/Goal.lean",
       "proofs/FA2/flash_fwd_splitkv_kernel/sm100_52e23ef9e4/Goal.lean",
       "proofs/FA2/flash_fwd_splitkv_kernel/sm100_834ddf47d7/Goal.lean",
@@ -153,18 +85,6 @@
       "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_eb7de73db1/Goal.lean",
       "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_73490b0a0e/Goal.lean",
       "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_82bb0af90f/Goal.lean",
-      "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_34d799a439/Goal.lean",
-      "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_92dafa3090/Goal.lean",
-      "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_0a3cf1ea0b/Goal.lean",
-      "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_8a6783f887/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/cc284c516e/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_007c00fefd/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_f1c1de48c8/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_2547bedbce/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_5be3ae0a6d/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_c537daee20/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_1eb1a555e6/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean",
       "proofs/FA3/FlashAttnBwdPreprocess/e518ceb6a5/Goal.lean",
       "proofs/FA3/FlashAttnBwdPreprocess/sm90_86c56b7081/Goal.lean",
       "proofs/FA3/FlashAttnBwdPostprocessConvertdQ/f3c61f769c/Goal.lean",
@@ -229,6 +149,17 @@
       "proofs/FA3/FlashAttnFwdCombine/sm90_09fc0f6038/Goal.lean",
       "proofs/FA3/FlashAttnFwdCombine/sm90_52cb2de993/Goal.lean",
       "proofs/FA3/FlashAttnFwdCombine/sm90_7a73de08a7/Goal.lean"
+    ]
+  },
+  "CK 转换 kernel 的设备前提：舍入和非规格化数清零": {
+    "targets": [
+      "gfx942"
+    ],
+    "goals": [
+      "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_34d799a439/Goal.lean",
+      "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_92dafa3090/Goal.lean",
+      "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_0a3cf1ea0b/Goal.lean",
+      "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_8a6783f887/Goal.lean"
     ]
   },
   "反向 dQ 的分片：PTX 按 keySplit 分到 Nsplit 份，AITER 汇编只有一份，CK 按 CU 数分任务": {

@@ -18,28 +18,6 @@
       "included": "除下列情形外没有数据竞争：同一工作组的两个 wave 以相同地址、相同宽度向 LDS 写入相同的数，且都不读取该位置。",
       "excluded": "要求两个 wave 的重叠写入连 NaN 的位也相同，或要求完全没有重叠写入。"
     },
-    "fa2-forward": {
-      "targets": [
-        "gfx950",
-        "gfx942"
-      ],
-      "goals": [
-        "proofs/FA2/flash_fwd_kernel/b211300add/Goal.lean",
-        "proofs/FA2/flash_fwd_kernel/sm100_7e0b7a03f1/Goal.lean",
-        "proofs/FA2/flash_fwd_kernel/sm100_ee82cff400/Goal.lean",
-        "proofs/FA2/flash_fwd_kernel/sm90_865a5c6c44/Goal.lean",
-        "proofs/FA2/flash_fwd_kernel/e222ebdbde/Goal.lean",
-        "proofs/FA2/flash_fwd_kernel/sm100_1baba86277/Goal.lean",
-        "proofs/FA2/flash_fwd_kernel/sm100_ae8a308958/Goal.lean",
-        "proofs/FA2/flash_fwd_kernel/sm90_7a73229ae3/Goal.lean",
-        "proofs/FA2/flash_fwd_kernel/d2d2148642/Goal.lean",
-        "proofs/FA2/flash_fwd_kernel/sm100_025ad74804/Goal.lean",
-        "proofs/FA2/flash_fwd_kernel/sm100_ed948d0176/Goal.lean",
-        "proofs/FA2/flash_fwd_kernel/sm90_420008ed0f/Goal.lean"
-      ],
-      "included": "除下列情形外没有数据竞争：同一工作组的两个 wave 以相同地址、相同宽度向 LDS 写入相同的数，且都不读取该位置。",
-      "excluded": "要求两个 wave 的重叠写入连 NaN 的位也相同，或要求完全没有重叠写入。"
-    },
     "fa2-backward": {
       "targets": [
         "gfx950",

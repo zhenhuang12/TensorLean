@@ -18,6 +18,15 @@
 | CK `FmhaFwdKernel` | `d ≤ 128` 的 4 个 | LSE = `-∞` | 实测，[源码 383](https://github.com/ROCm/composable_kernel/blob/6ea412f8eb7ee27cc0c976d6952a6d4d3e725901/include/ck_tile/ops/fmha/pipeline/block_fmha_pipeline_qr_ks_vs_async.hpp#L383) |
 | CK `FmhaFwdSplitKVKernel` 接合并 kernel | 单分片的 4 个 | LSE = `-∞`，O = 0 | 由源码得出，[分片 306–317](https://github.com/ROCm/composable_kernel/blob/6ea412f8eb7ee27cc0c976d6952a6d4d3e725901/include/ck_tile/ops/fmha/pipeline/block_fmha_fwd_splitkv_pipeline_qr_ks_vs.hpp#L306-L317)，合并见 [combine.md](combine.md) |
 
+首批前向证书使用 AITER Triton 的 `attn_fwd`（见 [forward-fixed-shape.md](forward-fixed-shape.md)），它在这些行上的行为如下。已有证书的三组定长形状中每个 query 都有可见的 key，不会出现这种行。
+
+| AITER Triton `attn_fwd` | 结果 | 官方代码 |
+| --- | --- | --- |
+| 整个 query 块都没有可见 key | LSE = `0`，O = 0 | [gfx950 981–1011](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/fwd_prefill.py#L981-L1011)、[gfx942 1114–1144](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/fwd_prefill.py#L1114-L1144) |
+| 块内部分 query 没有可见 key | LSE = `-∞`，O = 0 | [gfx950 1286–1306](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/fwd_prefill.py#L1286-L1306)、[gfx942 1419–1439](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/fwd_prefill.py#L1419-L1439) |
+
+变长入口只要求 `max_seqlens_k > 0`，会接受其中某条序列没有 key 的批次（[gfx950 1415](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/fwd_prefill.py#L1415)、[gfx942 1548](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/fwd_prefill.py#L1548)）。
+
 ## 实测
 
 | 用例 | gfx950 | gfx942 |
@@ -25,11 +34,13 @@
 | 汇编，因果掩码遮住全部 key，`asm-fwd-causal-masked-rows` | `-∞` | `-∞` |
 | 汇编变长，`d = 128`，一条序列没有 key | 没有实测 | LSE = `-∞`，O = 0 |
 | CK `FmhaFwdKernel` 变长，`d = 104`，一条序列没有 key | 没有实测 | LSE = `-∞` |
+| Triton 变长，一条序列没有 key，`fa2-varlen-fwd-empty-keys` | `0.0` | `0.0` |
+| Triton，因果掩码遮住全部 key，`fa2-fwd-causal-masked-rows` | `-∞` 与 `0.0` | `-∞` 与 `0.0` |
 | CK 单分片加合并，一条序列没有 key | 没有实测 | 没有实测 |
 
 有可见 key 的行，LSE 相对误差不超过 7.9e-8。数据见 [capture-paths.md](../evidence/capture-paths.md) 和 [routes.md](../evidence/routes.md#边界实测)。
 
-这 12 个 Goal 原先考虑的 AITER Triton `attn_fwd` 在同样的行上写 `0` 或 `-∞`。它的长度是编译期常量，已不再使用，见 [routes.md](../evidence/routes.md#推荐)。
+对 Triton 的两个变长对象，证书仓有反证：一条序列有 130 个 query 而没有 key 时，LSE 写为 `0`。
 
 ## 各 Goal 的范围
 
