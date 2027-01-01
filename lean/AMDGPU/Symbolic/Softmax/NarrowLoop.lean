@@ -21,6 +21,12 @@ namespace NarrowLoop
 def ok (loop : NarrowLoop) (target : AMDGPU.Target) (G : Graph) : Bool :=
   loop.valuesOk target G && (loop.shared.ok G && loop.all.all fun block => block.narrowOk target G loop.shared)
 
+theorem ok_of_parts {loop : NarrowLoop} {target : AMDGPU.Target} {G : Graph} (values : loop.valuesOk target G = true)
+    (shared : loop.shared.ok G = true)
+    (blocks : (loop.all.all fun block => block.narrowOk target G loop.shared) = true) : loop.ok target G = true := by
+  unfold ok
+  simp only [values, shared, blocks, Bool.and_self]
+
 /-- The operand `k` of a node. -/
 def operandOf (G : Graph) (id : Id) (k : ℕ) : Id :=
   match G.get id with
@@ -36,19 +42,19 @@ def numbersOk (loop : NarrowLoop) (G : Graph) (numbers : List Id) : Bool :=
 
 end NarrowLoop
 
-variable {target : AMDGPU.Target} {G : Graph} {env : Env} {i : ℕ} {Q K V : Rows} {loop : NarrowLoop} {sees : ℕ → ℕ}
+variable {target : AMDGPU.Target} {G : Graph} {env : Env} {i : ℕ} {Q K V : Rows} {loop : NarrowLoop} {sees : ℕ → Bool}
   {line : ℕ}
 
-/-- A row of a wave with the keys and values of all blocks. The row sees the first `sees k` keys of block `k`. -/
+/-- A row of a wave with the keys and values of all blocks. `sees` says which keys the row sees. -/
 structure NarrowLoop.Holds (loop : NarrowLoop) (target : AMDGPU.Target) (G : Graph) (env : Env) (i : ℕ) (Q K V : Rows)
-    (sees : ℕ → ℕ) (line : ℕ) : Prop where
+    (sees : ℕ → Bool) (line : ℕ) : Prop where
   wf : G.Wf
   ok : loop.ok target G = true
   few : loop.blocks.length < 31
-  small : seenBefore sees (loop.blocks.length + 1) ≤ 2048
-  seen : 0 < sees 0
+  small : (seenKeys sees loop.reach).card ≤ 2048
+  unseen : ∀ key < loop.origin, sees key = false
   rows : ∀ (prior rest : List Block) (block : Block), loop.all = prior ++ block :: rest →
-    NarrowRow target loop.shared block G env i Q K V (seenBefore sees prior.length) (sees prior.length) line
+    NarrowRow target loop.shared block G env i Q K V sees (loop.origin + sizeOf prior) line
 
 theorem NarrowLoop.Holds.values (holds : loop.Holds target G env i Q K V sees line)
     (close : ChainCloseBy (device target) 8) (hides : ChainHides (device target) 8) :
@@ -60,7 +66,7 @@ theorem NarrowLoop.Holds.values (holds : loop.Holds target G env i Q K V sees li
     exact (Bool.and_eq_true_iff.mp ok).1
   few := holds.few
   small := holds.small
-  seen := holds.seen
+  unseen := holds.unseen
   rows prior rest block equal := (holds.rows prior rest block equal).values close hides
 
 /-- A register with a number or `-∞` is no NaN. -/
@@ -125,10 +131,8 @@ theorem combined_not_nan {lane : Fin 64} (holds : loop.Holds target G env i Q K 
           rcases halves_of_row lane with ⟨own, other⟩ | ⟨own, other⟩
           · exact .inl ⟨by rw [← own], by rw [other]⟩
           · exact .inr ⟨by rw [← own], by rw [other]⟩
-        have best := after.best
-        rw [show seenBefore sees (prior.length + 1) = seenBefore sees prior.length + sees prior.length from
-          sum_range_succ _ _] at best
-        obtain ⟨_, number, -⟩ := abstract_.block_mass accurate after.top best here order
+        obtain ⟨_, -, weights, light⟩ := abstract_.weights_near accurate after.top after.best
+        obtain ⟨_, number, -⟩ := abstract_.block_mass weights light here order
         rw [Graph.value_of_get env row.wf inner]
         exact number_not_nan number
       · cases ok

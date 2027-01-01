@@ -1,0 +1,11 @@
+import AMDGPU.Symbolic.Replay.AttnFwd942DenseFirst.Run
+
+/-! The lanes of wave 2 that store one log-sum-exp store the same number, part 1. -/
+
+namespace AMDGPU.Symbolic.Replay.AttnFwd942Dense.First
+
+set_option maxRecDepth 1000000
+
+theorem lanes2Part1 : tables.lanesOk graph 26 result.2 2 43 11 = true := by kernel_rfl
+
+end AMDGPU.Symbolic.Replay.AttnFwd942Dense.First

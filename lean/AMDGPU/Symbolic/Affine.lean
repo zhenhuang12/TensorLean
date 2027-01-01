@@ -90,6 +90,12 @@ def Graph.isSgpr (G : Graph) (index : Nat) (id : Id) : Bool :=
   | some ⟨.sgpr index', []⟩ => index' == index
   | _ => false
 
+/-- The node is one bit of a mask. -/
+def Graph.isBit (G : Graph) (id : Id) : Bool :=
+  match G.get id with
+  | some ⟨.laneBit, [_, _]⟩ => true
+  | _ => false
+
 /-- The value of a node in one lane as a linear form. The first argument bounds the depth. -/
 def Graph.affine (G : Graph) (known : Known) : Nat → Fin 64 → Id → Option Affine
   | 0, _, _ => none
@@ -108,6 +114,13 @@ def Graph.affine (G : Graph) (known : Known) : Nat → Fin 64 → Id → Option 
     | some ⟨.lanes (.mad .low), [a, b, c, _]⟩ =>
       ([a, b, c].mapM (G.affine known depth lane)).bind fun values =>
         (LaneOp.mad .low).affine known.product (values ++ [⟨0, []⟩])
+    -- A product leaves `SCC` as it is.
+    | some ⟨.lanes (.carry .mulI32), [_, _, before]⟩ =>
+      (G.affine known depth lane before).bind fun x => x.constant?.map fun word => ⟨(flag (word != 0)).toNat, []⟩
+    -- A mask that a full one is joined with.
+    | some ⟨.lanes (.bin .or), [bit, one]⟩ =>
+      if G.isBit bit && G.const? one == some 1 then some ⟨1, []⟩
+      else ([bit, one].mapM (G.affine known depth lane)).bind ((LaneOp.bin .or).affine known.product)
     | some ⟨.lanes op, args⟩ => (args.mapM (G.affine known depth lane)).bind (op.affine known.product)
     | _ => none
 

@@ -1,7 +1,7 @@
 import AMDGPU.AITER.AttnFwdShared.Contract
 
 /-!
-What the captured build has to leave in memory, written out: softmax attention over all 128 keys and its
+What a build has to leave in memory, written out: softmax attention over the keys that a query sees and its
 log-sum-exp. `exits_of` turns numbers in the output cells into the contract's postcondition.
 -/
 
@@ -19,14 +19,31 @@ def scoreScale : ℝ := 11863283 / 134217728
 def rowScore (input : Input share queries keys B) (b : Fin B) (i : Fin queries) (h : Fin 2) (j : Fin keys) : ℝ :=
   scoreScale * ∑ d, input.q b i (share.query h) d * input.k b j (share.key h) d
 
+/-- The dense builds let every query see every key. -/
+def allKeys (keys : ℕ) (_row key : ℕ) : Bool := key.blt keys
+
+/-- The keys that a query sees under a causal mask: those up to its own row plus the number of keys less the number of
+queries. -/
+def causalKeys (queries keys row key : ℕ) : Bool := key.blt keys && (key + queries).ble (row + keys)
+
+variable (sees : ℕ → ℕ → Bool)
+
+/-- `e ^ score` for a key that the query sees, and 0 for another one. -/
+def rowMass (input : Input share queries keys B) (b : Fin B) (i : Fin queries) (h : Fin 2) (j : Fin keys) : ℝ :=
+  if sees i j = true then Real.exp (rowScore input b i h j) else 0
+
 def rowSum (input : Input share queries keys B) (b : Fin B) (i : Fin queries) (h : Fin 2) : ℝ :=
-  ∑ j, Real.exp (rowScore input b i h j)
+  ∑ j, rowMass sees input b i h j
 
 def rowOutput (input : Input share queries keys B) (b : Fin B) (i : Fin queries) (h : Fin 2) (d : Fin 128) : ℝ :=
-  ∑ j, Real.exp (rowScore input b i h j) / rowSum input b i h * input.v b j (share.key h) d
+  ∑ j, rowMass sees input b i h j / rowSum sees input b i h * input.v b j (share.key h) d
 
 def rowMagnitude (input : Input share queries keys B) (b : Fin B) (i : Fin queries) (h : Fin 2) (d : Fin 128) : ℝ :=
-  ∑ j, Real.exp (rowScore input b i h j) / rowSum input b i h * |input.v b j (share.key h) d|
+  ∑ j, rowMass sees input b i h j / rowSum sees input b i h * |input.v b j (share.key h) d|
+
+variable {sees}
+
+theorem allKeys_sees (row : ℕ) (key : Fin keys) : allKeys keys row key = true := Nat.ble_eq.mpr key.isLt
 
 section
 
@@ -53,30 +70,30 @@ theorem score_eq (b : Fin B) (i : Fin queries) (j : Fin keys) (h : Fin 2) :
 
 theorem mass_eq (b : Fin B) (i : Fin queries) (j : Fin keys) (h : Fin 2) :
     visibleMass (Sees (input.problem b) i) (score (input.problem b) (share.query h) i) j =
-      Real.exp (rowScore input b i h j) := by
-  rw [visibleMass, ite_eq_left (sees_all launch b i j), score_eq launch]
+      rowMass (allKeys keys) input b i h j := by
+  rw [visibleMass, ite_eq_left (sees_all launch b i j), score_eq launch, rowMass, ite_eq_left (allKeys_sees _ _)]
 
 theorem weight_eq (b : Fin B) (i : Fin queries) (j : Fin keys) (h : Fin 2) :
     attentionWeight (Sees (input.problem b) i) (score (input.problem b) (share.query h) i) j =
-      Real.exp (rowScore input b i h j) / rowSum input b i h := by
+      rowMass (allKeys keys) input b i h j / rowSum (allKeys keys) input b i h := by
   rw [attentionWeight, mass_eq launch]
   exact congrArg _ (Finset.sum_congr rfl fun k _ => mass_eq launch b i k h)
 
 theorem output_eq (b : Fin B) (i : Fin queries) (h : Fin 2) (d : Fin 128) :
-    ((spec (𝕜 := ℝ) B share.keyHeads share.group 128 queries keys).f_math () input).o b i (share.query h) d = rowOutput input b i h d := by
+    ((spec (𝕜 := ℝ) B share.keyHeads share.group 128 queries keys).f_math () input).o b i (share.query h) d = rowOutput (allKeys keys) input b i h d := by
   rw [(result_expected B share.keyHeads share.group 128 queries keys input b i (share.query h)).1 d, rowOutput]
   exact Finset.sum_congr rfl fun j _ => congrArg (· * _) (weight_eq launch b i j h)
 
 theorem logSum_eq (someKeys : 0 < keys) (b : Fin B) (i : Fin queries) (h : Fin 2) :
     ((spec (𝕜 := ℝ) B share.keyHeads share.group 128 queries keys).f_math () input).softmax_lse b (share.query h) i =
-      ((Real.log (rowSum input b i h) : ℝ) : WithBot ℝ) := by
+      ((Real.log (rowSum (allKeys keys) input b i h) : ℝ) : WithBot ℝ) := by
   rw [(result_expected B share.keyHeads share.group 128 queries keys input b i (share.query h)).2, attentionLogSum,
     ite_eq_left ⟨⟨0, someKeys⟩, sees_all launch b i _⟩]
   exact congrArg (fun x : ℝ => ((Real.log x : ℝ) : WithBot ℝ))
     (Finset.sum_congr rfl fun k _ => mass_eq launch b i k h)
 
 theorem magnitude_eq (b : Fin B) (i : Fin queries) (h : Fin 2) (d : Fin 128) :
-    input.scale b i (share.query h) d = rowMagnitude input b i h d := by
+    input.scale b i (share.query h) d = rowMagnitude (allKeys keys) input b i h d := by
   refine (outputMagnitude_eq _ _ (Sees (input.problem b) i) (share.query h) i d
     (visible_expected _ _ _ _ _ (input.problem b) (share.query h) i)).trans ?_
   rw [outputMagnitude, rowMagnitude]
@@ -124,10 +141,10 @@ theorem read_near {format : FloatFormat} {width : Width} (wide : floatWidth? for
 
 /-- Memory holds the specified output if every element is within its bound. -/
 theorem exits_of (someKeys : 0 < keys) {before after : Memory} {input : Input share queries keys B} (launch : Launched L before queries keys B input)
-    (o : ∀ x : Place 2 queries B, Near .bf16 2 after (oCell L x) (rowOutput input x.1 x.2.1 x.2.2.1 x.2.2.2)
-      (5 / 100 * |rowMagnitude input x.1 x.2.1 x.2.2.1 x.2.2.2| + 1 / 100000))
-    (l : ∀ x : Row queries B, Near .fp32 4 after (lCell L x) (Real.log (rowSum input x.1 x.2.2 x.2.1))
-      (2 / 100 + 13 / 10000000 * |Real.log (rowSum input x.1 x.2.2 x.2.1)|)) :
+    (o : ∀ x : Place 2 queries B, Near .bf16 2 after (oCell L x) (rowOutput (allKeys keys) input x.1 x.2.1 x.2.2.1 x.2.2.2)
+      (5 / 100 * |rowMagnitude (allKeys keys) input x.1 x.2.1 x.2.2.1 x.2.2.2| + 1 / 100000))
+    (l : ∀ x : Row queries B, Near .fp32 4 after (lCell L x) (Real.log (rowSum (allKeys keys) input x.1 x.2.2 x.2.1))
+      (2 / 100 + 13 / 10000000 * |Real.log (rowSum (allKeys keys) input x.1 x.2.2 x.2.1)|)) :
     ExitHolds ℝ (spec (𝕜 := ℝ) B share.keyHeads share.group 128 queries keys) (bindingOf (dense share queries keys divide)) L () input after := by
   intro view member
   rcases List.mem_cons.mp (List.mem_filter.mp member).1 with rfl | second
@@ -150,7 +167,7 @@ theorem exits_of (someKeys : 0 < keys) {before after : Memory} {input : Input sh
     rintro ⟨b, h', i, ⟨⟩⟩
     obtain ⟨h, rfl⟩ : ∃ h, h' = share.query h := ⟨Fin.cast share.heads h', rfl⟩
     obtain ⟨x, stored, close⟩ := read_near floatWidth_fp32 (l (b, h, i))
-    refine ⟨x, Real.log (rowSum input b i h), ?_, ?_, ?_⟩
+    refine ⟨x, Real.log (rowSum (allKeys keys) input b i h), ?_, ?_, ?_⟩
     · exact (congrArg (deref after) (eval_lse (build := dense share queries keys divide) (memory := after) _ _ _)).trans stored
     · refine (srcValue_extendedReal _).trans ?_
       have value := logSum_eq launch someKeys b i h

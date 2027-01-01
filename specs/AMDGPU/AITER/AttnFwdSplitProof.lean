@@ -11,22 +11,16 @@ open CUDA.flash_attention_2.src.csrc.flash_attn.src
 open flash_fwd_launch_template
 
 theorem parts_expected : PartsExpected := by
-  intro B Hk G D seqlen_q seqlen_k input spec
-  have value (b h i) := (forward_expected B Hk G D seqlen_q seqlen_k input b i h).2
-  refine ⟨?_, ?_, ?_, ?_⟩
-  · rw [← and_or_left]
-    refine (and_iff_left ?_).symm
-    by_cases served : Served input
-    · exact .inl served
-    · refine .inr ?_
-      simpa only [Served, Exceeded, not_forall, not_exists] using served
-  · rintro ⟨served, b, i, none⟩
-    obtain ⟨j, sees⟩ := served b i
-    exact none j sees
-  · intro served b h i
-    exact ⟨_, (value b h i).trans (ite_eq_left (served b i))⟩
-  · rintro ⟨b, i, none⟩
-    exact ⟨b, i, fun h => (value b h i).trans (ite_eq_right (not_exists.mpr none))⟩
+  intro B Hk G D seqlen_q seqlen_k input output
+  have value (b i h) := forward_expected B Hk G D seqlen_q seqlen_k input b i h
+  refine ⟨fun b i h => ⟨fun served => ?_, fun unserved => ⟨?_, fun d => ?_⟩⟩, Iff.rfl, ?_, ?_⟩
+  · exact ⟨_, (value b i h).2.trans (ite_eq_left served)⟩
+  · exact (value b i h).2.trans (ite_eq_right unserved)
+  · refine ((value b i h).1 d).trans (Finset.sum_eq_zero fun j _ => ?_)
+    have hidden : ¬Sees (input.problem b) i j := fun sees => unserved ⟨j, sees⟩
+    simp [attentionWeight, visibleMass, hidden]
+  · simp only [Exceeded, RowServed, not_exists]
+  · simp only [Served, Exceeded, not_forall, not_exists]
 
 theorem empty_sequence_expected : EmptySequenceExpected := by
   intro B Hk G D seqlen_q seqlen_k input b some none

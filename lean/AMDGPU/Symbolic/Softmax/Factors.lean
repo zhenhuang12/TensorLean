@@ -29,7 +29,7 @@ structure Wave (shared : Shared) (G : Graph) (env : Env) (i : ℕ) (Q : Rows) : 
   small : i < 4
   place : ∀ (lane : Fin 64), ∀ entry ∈ places shared.lds, (G.value env entry.1 lane).toNat = entry.2 i lane
   own : shared.lds.own.length = 8
-  common : shared.lds.common.length = 8
+  common : ∀ k, (shared.lds.group k).common.length = 8
   q : Holds (env.lds shared.qInterval) 128 8 Q
   sizeQ : ∀ r c, |Q r c| ≤ 6
 
@@ -62,16 +62,14 @@ theorem mem_nth {list : List Id} {s : ℕ} (small : s < list.length) : (nth list
 theorem Wave.own_place (wave : Wave shared G env i Q) {s : ℕ} (small : s < 8) (lane : Fin 64) :
     (G.value env (nth shared.lds.own s) lane).toNat = readPlace s i lane :=
   wave.place lane (nth shared.lds.own s, readPlace s)
-    (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
-      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_append_left _
-        (List.mem_map.mpr ⟨_, mem_nth (wave.own ▸ small), rfl⟩))))))))
+    (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_append_left _
+      (List.mem_map.mpr ⟨_, mem_nth (wave.own ▸ small), rfl⟩)))))
 
-theorem Wave.common_place (wave : Wave shared G env i Q) {s : ℕ} (small : s < 8) (lane : Fin 64) :
-    (G.value env (nth shared.lds.common s) lane).toNat = readPlace s 0 lane :=
-  wave.place lane (nth shared.lds.common s, fun _ => readPlace s 0)
-    (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
-      (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_append_right _
-        (List.mem_map.mpr ⟨_, mem_nth (wave.common ▸ small), rfl⟩))))))))
+theorem Wave.common_place (wave : Wave shared G env i Q) (group : ℕ) {s : ℕ} (small : s < 8) (lane : Fin 64) :
+    (G.value env (nth (shared.lds.group group).common s) lane).toNat = readPlace s 0 lane :=
+  wave.place lane (nth (shared.lds.group group).common s, fun _ => readPlace s 0)
+    (group_places _ group (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _
+      (List.mem_map.mpr ⟨_, mem_nth (wave.common group ▸ small), rfl⟩)))))
 
 theorem q_factor (wf : G.Wf) (wave : Wave shared G env i Q) (ok : shared.ok G = true) {s line k : ℕ} (hs : s < 8)
     (hline : line < 32) (hk : k < 16) :
@@ -94,7 +92,7 @@ theorem q_factor (wf : G.Wf) (wave : Wave shared G env i Q) (ok : shared.ok G = 
 variable {target : AMDGPU.Target} {block : Block}
 
 theorem k_factor (wf : G.Wf) (wave : Wave shared G env i Q) (ok : block.readsOk target G shared = true)
-    (tile : Holds (env.lds block.kInterval) 64 8 K) {n s line k : ℕ} (hn : n < 2)
+    (tile : Holds (env.lds block.kInterval) block.size 8 K) {n s line k : ℕ} (hn : n < block.groups)
     (seen : 32 * n < block.keys) (hs : s < 8) (hline : line < 32) (hk : k < 16) :
     IsCode (G.half env (four (nth block.kRegs (8 * n + s))) line k) (K (32 * n + line) (16 * s + k)) := by
   have r : k % 8 / 2 < 4 := by omega
@@ -102,11 +100,11 @@ theorem k_factor (wf : G.Wf) (wave : Wave shared G env i Q) (ok : block.readsOk 
     (List.mem_range.mpr hn))).resolve_left fun above => Nat.not_le_of_lt seen (Nat.le_of_ble_eq_true above)
   have reads := readsLds_value wf wave.start (List.all_eq_true.mp (List.all_eq_true.mp listed s
     (List.mem_range.mpr hs)) (k % 8 / 2) (List.mem_range.mpr r)) (Fin.ofNat 64 (line + 32 * (k / 8)))
-  have address := wave.common_place hs (Fin.ofNat 64 (line + 32 * (k / 8)))
+  have address := wave.common_place block.addresses hs (Fin.ofNat 64 (line + 32 * (k / 8)))
   rw [lane_of hline hk] at address
   unfold Graph.half
   rw [four_get _ r, reads, address]
-  have there := tile (32 * n + line) (16 * s + k) (by omega) (by omega)
+  have there := tile (32 * n + line) (16 * s + k) (by unfold Block.size; omega) (by omega)
   rw [show (16 * s + k) / 8 = 2 * s + k / 8 by omega, show (16 * s + k) % 8 = k % 8 by omega,
     show (16 * s + k) % 2 = k % 8 % 2 by omega, show (32 * n + line) % 16 = line % 16 by omega] at there
   unfold readPlace swizzled
@@ -147,9 +145,9 @@ theorem item_word (memory : Memory) (address : ℕ) {c : ℕ} (small : c < 4) :
   rw [show (Fin.ofNat 4 c).val = c from Nat.mod_eq_of_lt small]
 
 theorem v_factor (wf : G.Wf) (wave : Wave shared G env i Q) (transpose : BlockTranspose (device target))
-    (ok : block.readsOk target G shared = true) (tile : Holds (env.lds block.vInterval) 64 4 V) {n s line k : ℕ}
-    (hn : n < 4) (hs : s < 4) (hline : line < 32) (hk : k < 16) :
-    IsCode (G.half env (block.vRegs.getD (4 * n + s) []) line k) (V (stepKey s k) (32 * n + line)) := by
+    (ok : block.readsOk target G shared = true) (tile : Holds (env.lds block.vInterval) block.size 4 V) {n s line k : ℕ}
+    (hn : n < 4) (hs : s < 2 * block.groups) (hline : line < 32) (hk : k < 16) :
+    IsCode (G.half env (block.vRegs.getD (2 * block.groups * n + s) []) line k) (V (stepKey s k) (32 * n + line)) := by
   have r : k % 8 / 2 < 4 := by omega
   have found := of_decide_eq_true (List.all_eq_true.mp (List.all_eq_true.mp (List.all_eq_true.mp
     (Bool.and_eq_true_iff.mp ok).2 n (List.mem_range.mpr hn)) s (List.mem_range.mpr hs)) (k % 8 / 2)
@@ -170,11 +168,11 @@ theorem v_factor (wf : G.Wf) (wave : Wave shared G env i Q) (transpose : BlockTr
     simp only [transposedItem, laneValue]
     exact Fin.ext (by simp; omega)
   have address := wave.place (transposedItem lane (Fin.ofNat 4 (2 * (k % 8 / 2 % 2) + k % 8 % 2))).1
-    (shared.lds.transposed, fun _ lane => swizzled8 (lane % 16 / 4 + 4 * (lane / 32)) (lane % 4 + 4 * (lane / 16 % 2)))
-    (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
+    ((shared.lds.group block.addresses).transposed, fun _ lane => swizzled8 (lane % 16 / 4 + 4 * (lane / 32)) (lane % 4 + 4 * (lane / 16 % 2)))
+    (group_places _ _ (List.mem_cons_of_mem _ (List.mem_cons_of_mem _ List.mem_cons_self)))
   simp only [Fin.getElem_fin, Vector.getElem_ofFn, Fin.eta]
   rw [address, column, item_word _ _ (by omega), source]
-  have there := tile (stepKey s k) (32 * n + line) (by unfold stepKey; omega) (by omega)
+  have there := tile (stepKey s k) (32 * n + line) (by unfold stepKey Block.size; omega) (by omega)
   have row : stepKey s k % 16 = 8 * (k % 8 / 4) + (4 * (k / 8) + k % 4) := by unfold stepKey; omega
   rw [show (32 * n + line) / 4 = 8 * n + line / 4 by omega, row, block_xor n hn _ (by omega) _ (by omega) _ (by omega),
     show (32 * n + line) % 4 = line % 4 by omega, show (32 * n + line) % 2 = line % 4 % 2 by omega] at there

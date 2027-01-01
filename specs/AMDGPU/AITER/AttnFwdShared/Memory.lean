@@ -1,4 +1,5 @@
 import AMDGPU.AITER.AttnFwdShared.Stores
+import AMDGPU.Symbolic.MetaTheory.LdsHistories
 
 /-!
 The runs of the grid have no conflicting accesses and stay inside what a launch allows, for every group and
@@ -16,19 +17,36 @@ attribute [local irreducible] cell lseCell stride pointer
 /-- The run of a workgroup, whose second id is its tile. -/
 abbrev Object.runOf (object : Object) {L : Dispatch} (g : L.Group) : Run := object.run g.2.1
 
+/-- What all workgroups store if LDS has the history `history`. -/
+abbrev Object.storesUnder (object : Object) {L : Dispatch} (launch : Launch L.Group 4)
+    (history : L.Group → ℕ → Memory) : Stores L.Group 4 :=
+  groupStoresUnder launch (fun g => (object.runOf g).graph) (fun g => (object.runOf g).events) history
+
+/-- LDS of each workgroup if no word is stored with two values. -/
+noncomputable abbrev Object.settled (object : Object) {L : Dispatch} (launch : Launch L.Group 4) (g : L.Group) :
+    ℕ → Memory :=
+  ldsAt launch.global (object.runOf g).graph (object.runOf g).events (launch.regs g) (launch.lds g)
+
 /-- The registers and memories that the run of a workgroup describes. -/
 noncomputable abbrev Object.env (object : Object) {L : Dispatch} (launch : Launch L.Group 4) (g : L.Group)
     (i : Fin 4) : Env :=
-  storedEnv launch (object.runOf g).graph (object.runOf g).events g i
+  historyEnv launch g i (object.settled launch g)
 
 /-- What all workgroups store. -/
 noncomputable abbrev Object.stores (object : Object) {L : Dispatch} (launch : Launch L.Group 4) :
     Stores L.Group 4 :=
-  groupStores launch (fun g => (object.runOf g).graph) fun g => (object.runOf g).events
+  object.storesUnder launch (object.settled launch)
 
 /-- The registers of all waves are as the main code expects them. -/
 def Prepared (object : Object) (L : Dispatch) (before : Memory) (launch : Launch L.Group 4) : Prop :=
   launch.global = before ∧ ∀ g (i : Fin 4), Ready L before g.1 g.2.1 g.2.2 i (object.env launch g i)
+
+/-- The registers do not depend on LDS. -/
+theorem Prepared.under {object : Object} {L : Dispatch} {before : Memory} {launch : Launch L.Group 4}
+    (ready : Prepared object L before launch) (g : L.Group) (lds : ℕ → Memory) (i : Fin 4) :
+    Ready L before g.1 g.2.1 g.2.2 i (historyEnv launch g i lds) :=
+  let here := ready.2 g i
+  ⟨here.global, here.base, here.args, here.first, here.second, here.third, here.item⟩
 
 /-- What the object is proved to do. -/
 noncomputable abbrev Object.spec (object : Object) : MemSpec :=
@@ -56,7 +74,7 @@ theorem Run.lds_safe {Group : Type} {run : Run} {tile : ℕ} {G : Group → Grap
   LdsTables.covers_safe (groupStores_lds launch G events g).symm covered (lds.safe i event listed covered)
 
 variable {object : Object} {L : Dispatch} {before : Memory} {queries keys B : ℕ} {divide : Bool}
-  {input : Input object.share object.queries object.keys B} {launch : Launch L.Group 4}
+  {input : Input object.share object.queries object.keys B} {launch : Launch L.Group 4} {history : L.Group → ℕ → Memory}
 
 theorem oCell_eq {z r x c : ℕ} (hz : z < B) (hr : r < queries) (hx : x < 2) (hc : c < 128) :
     oCell L ((⟨z, hz⟩, ⟨r, hr⟩, ⟨x, hx⟩, ⟨c, hc⟩) : Place 2 queries B) = cell L 32 76 80 84 z r x c := by
@@ -95,11 +113,11 @@ theorem lds_safe (ready : Prepared object L before launch) (g : L.Group) (i : Fi
 
 include facts in
 theorem global_written (ready : Prepared object L before launch) {w : L.Group × Fin 4} {entry : Stored}
-    (member : entry ∈ (object.stores launch).global w) :
-    Written (object.runOf w.1) object.queries L w.1.1 w.1.2.1 w.1.2.2 w.2 (object.env launch w.1 w.2) entry := by
+    (member : entry ∈ (object.storesUnder launch history).global w) :
+    Written (object.runOf w.1) object.queries L w.1.1 w.1.2.1 w.1.2.2 w.2 (historyEnv launch w.1 w.2 (history w.1)) entry := by
   obtain ⟨two, inside, small⟩ := ids launched place w.1
-  have here := ready.2 w.1 w.2
-  change entry ∈ globalStoresIn (operations (object.env launch w.1 w.2) _ _) at member
+  have here := ready.under w.1 (history w.1) w.2
+  change entry ∈ globalStoresIn (operations (historyEnv launch w.1 w.2 (history w.1)) _ _) at member
   exact stored_written (runs_facts facts launched w.1) launched place here inside small two member
 
 omit launched place in
@@ -112,12 +130,12 @@ theorem written_cell {run : Run} {queries x y z i : ℕ} {env : Env} {entry : St
   | output k j lane address width kSmall jSmall row there =>
     dsimp only at low high
     by_cases first : byte < address + 2
-    · refine .inl ⟨(⟨z, inside⟩, ⟨128 * y + (32 * i + lane % 32), row⟩, ⟨x, two⟩,
-        ⟨columnOf run.nodes.width k j lane, by have := columnOf_small width kSmall jSmall lane.isLt; omega⟩), ?_⟩
+    · refine .inl ⟨(⟨z, inside⟩, ⟨128 * y + (storedRow run.nodes.rowwise k i lane), row⟩, ⟨x, two⟩,
+        ⟨columnOf run.nodes.rowwise run.nodes.width k j lane, by have := columnOf_small width kSmall jSmall lane.isLt; omega⟩), ?_⟩
       rw [oCell_eq, ← there]
       omega
-    · refine .inl ⟨(⟨z, inside⟩, ⟨128 * y + (32 * i + lane % 32), row⟩, ⟨x, two⟩,
-        ⟨columnOf run.nodes.width k j lane + 1, columnOf_small width kSmall jSmall lane.isLt⟩), ?_⟩
+    · refine .inl ⟨(⟨z, inside⟩, ⟨128 * y + (storedRow run.nodes.rowwise k i lane), row⟩, ⟨x, two⟩,
+        ⟨columnOf run.nodes.rowwise run.nodes.width k j lane + 1, columnOf_small width kSmall jSmall lane.isLt⟩), ?_⟩
       rw [oCell_eq, cell_next, ← there]
       omega
   | sum lane address first row there =>
@@ -140,7 +158,7 @@ include facts in
 /-- A byte of an input or of the arguments is not stored. -/
 theorem input_unwritten (ready : Prepared object L before launch) {a : ℤ} (cell : InputCell L object.share object.queries object.keys B a) {byte : ℕ}
     (low : a ≤ byte) (high : byte < a + 2) (w : L.Group × Fin 4) :
-    ∀ entry ∈ (object.stores launch).global w, ¬At entry byte := by
+    ∀ entry ∈ (object.storesUnder launch history).global w, ¬At entry byte := by
   intro entry member at_
   obtain ⟨two, inside, -⟩ := ids launched place w.1
   rcases written_cell two inside (global_written facts launched place ready member) at_ with ⟨p, l, h⟩ | ⟨r, l, h⟩
@@ -149,7 +167,7 @@ theorem input_unwritten (ready : Prepared object L before launch) {a : ℤ} (cel
 
 include facts in
 theorem kernarg_unwritten (ready : Prepared object L before launch) {k : ℕ} (small : k < 168) (w : L.Group × Fin 4) :
-    ∀ entry ∈ (object.stores launch).global w, ¬At entry (L.kernargBase + k) := by
+    ∀ entry ∈ (object.storesUnder launch history).global w, ¬At entry (L.kernargBase + k) := by
   intro entry member at_
   obtain ⟨two, inside, -⟩ := ids launched place w.1
   rcases written_cell two inside (global_written facts launched place ready member) at_ with ⟨p, l, h⟩ | ⟨r, l, h⟩
@@ -157,7 +175,7 @@ theorem kernarg_unwritten (ready : Prepared object L before launch) {k : ℕ} (s
   · rcases place.rowKernarg r k small with apart | apart <;> simp only [Width.bytes] at apart <;> omega
 
 include facts in
-theorem oneGlobal (ready : Prepared object L before launch) : OneWriter (object.stores launch).global := by
+theorem oneGlobal (ready : Prepared object L before launch) : OneWriter (object.storesUnder launch history).global := by
   intro v w a memberA b memberB byte atA atB
   obtain ⟨twoV, insideV, -⟩ := ids launched place v.1
   obtain ⟨twoW, insideW, -⟩ := ids launched place w.1
@@ -198,15 +216,20 @@ theorem oneGlobal (ready : Prepared object L before launch) : OneWriter (object.
       obtain ⟨la, ha⟩ := atA
       obtain ⟨lb, hb⟩ := atB
       dsimp only at la ha lb hb
-      obtain ⟨first, third, row, column⟩ := elements twoV twoW insideV insideW (r := 128 * v.1.2.1 + (32 * v.2 + lane % 32))
-        (r' := 128 * w.1.2.1 + (32 * w.2 + lane' % 32)) (c := columnOf (object.runOf v.1).nodes.width k j lane)
-        (c' := columnOf (object.runOf w.1).nodes.width k' j' lane')
+      obtain ⟨first, third, row, column⟩ := elements twoV twoW insideV insideW (r := 128 * v.1.2.1 + (storedRow (object.runOf v.1).nodes.rowwise k v.2 lane))
+        (r' := 128 * w.1.2.1 + (storedRow (object.runOf w.1).nodes.rowwise k' w.2 lane')) (c := columnOf (object.runOf v.1).nodes.rowwise (object.runOf v.1).nodes.width k j lane)
+        (c' := columnOf (object.runOf w.1).nodes.rowwise (object.runOf w.1).nodes.width k' j' lane')
         row row' (columnOf_small width kSmall jSmall lane.isLt) (columnOf_small width' kSmall' jSmall' lane'.isLt)
         columnOf_even columnOf_even (by omega) (by omega) (by omega) (by omega)
-      have wave : v.2.val = w.2.val := by omega
-      cases groups first (by omega) third wave
-      obtain ⟨rfl, rfl, half⟩ := columnOf_injective width jSmall jSmall' lane.isLt lane'.isLt column
-      obtain rfl : lane = lane' := Fin.ext (by omega)
+      have low := storedRow_small width kSmall v.2.isLt lane.isLt
+      have low' := storedRow_small width' kSmall' w.2.isLt lane'.isLt
+      have group : v.1 = w.1 := Prod.ext (Fin.ext first) (Prod.ext (Fin.ext (by omega)) (Fin.ext third))
+      obtain ⟨g, i⟩ := v
+      obtain ⟨g', i'⟩ := w
+      obtain rfl : g = g' := group
+      obtain ⟨wave, rfl, rfl, sameLane⟩ := spot_injective width i.isLt i'.isLt jSmall jSmall' lane.isLt lane'.isLt (Nat.add_left_cancel row) column
+      obtain rfl : i = i' := Fin.ext wave
+      obtain rfl : lane = lane' := Fin.ext sameLane
       obtain rfl : address = address' := by exact_mod_cast there.trans there'.symm
       exact ⟨rfl, rfl⟩
     | sum lane' address' first' row' there' =>
@@ -222,11 +245,11 @@ theorem oneGlobal (ready : Prepared object L before launch) : OneWriter (object.
         dsimp only at la ha
         exfalso
         by_cases half : byte < address + 2
-        · have apart := place.outputRow (⟨_, insideV⟩, ⟨128 * v.1.2.1 + (32 * v.2 + lane % 32), row⟩, ⟨_, twoV⟩,
+        · have apart := place.outputRow (⟨_, insideV⟩, ⟨128 * v.1.2.1 + (storedRow (object.runOf v.1).nodes.rowwise k v.2 lane), row⟩, ⟨_, twoV⟩,
             ⟨_, Nat.lt_of_succ_lt small⟩) r
           rw [oCell_eq, ← there] at apart
           rcases apart with apart | apart <;> simp only [Width.bytes] at apart <;> omega
-        · have apart := place.outputRow (⟨_, insideV⟩, ⟨128 * v.1.2.1 + (32 * v.2 + lane % 32), row⟩, ⟨_, twoV⟩,
+        · have apart := place.outputRow (⟨_, insideV⟩, ⟨128 * v.1.2.1 + (storedRow (object.runOf v.1).nodes.rowwise k v.2 lane), row⟩, ⟨_, twoV⟩,
             ⟨_, small⟩) r
           rw [oCell_eq, cell_next, ← there] at apart
           rcases apart with apart | apart <;> simp only [Width.bytes] at apart <;> omega
@@ -239,11 +262,11 @@ theorem oneGlobal (ready : Prepared object L before launch) : OneWriter (object.
       obtain ⟨lb, hb⟩ := atB
       dsimp only at la ha lb hb
       by_cases half : byte < address' + 2
-      · have apart := place.outputRow (⟨_, insideW⟩, ⟨128 * w.1.2.1 + (32 * w.2 + lane' % 32), row'⟩, ⟨_, twoW⟩,
+      · have apart := place.outputRow (⟨_, insideW⟩, ⟨128 * w.1.2.1 + (storedRow (object.runOf w.1).nodes.rowwise k' w.2 lane'), row'⟩, ⟨_, twoW⟩,
           ⟨_, Nat.lt_of_succ_lt small⟩) (⟨_, insideV⟩, ⟨_, twoV⟩, ⟨128 * v.1.2.1 + (64 * v.2 + lane), row⟩)
         rw [oCell_eq, lCell_eq, ← there', ← there] at apart
         rcases apart with apart | apart <;> simp only [Width.bytes] at apart <;> omega
-      · have apart := place.outputRow (⟨_, insideW⟩, ⟨128 * w.1.2.1 + (32 * w.2 + lane' % 32), row'⟩, ⟨_, twoW⟩,
+      · have apart := place.outputRow (⟨_, insideW⟩, ⟨128 * w.1.2.1 + (storedRow (object.runOf w.1).nodes.rowwise k' w.2 lane'), row'⟩, ⟨_, twoW⟩,
           ⟨_, small⟩) (⟨_, insideV⟩, ⟨_, twoV⟩, ⟨128 * v.1.2.1 + (64 * v.2 + lane), row⟩)
         rw [oCell_eq, cell_next, lCell_eq, ← there', ← there] at apart
         rcases apart with apart | apart <;> simp only [Width.bytes] at apart <;> omega
@@ -270,11 +293,11 @@ theorem global_safe_of {run : Run} (wf : run.graph.Wf) {event : Event} {g : L.Gr
     (written : ∀ {interval op}, event = .access interval op →
       ∀ {entry}, entry ∈ entriesOf (op.denote env run.graph) .global →
         Written run object.queries L g.1 g.2.1 g.2.2 i env entry) :
-    event.Safe (object.stores launch) (object.spec.access ℝ L before) g env run.graph := by
+    event.Safe (object.storesUnder launch history) (object.spec.access ℝ L before) g env run.graph := by
   have store {interval low high base top offset records data} (same : event = .access interval
       (.store low high (.buffer base top offset records) data)) (one : run.graph.isOnes low = true)
       (two' : run.graph.isOnes high = true) :
-      event.Safe (object.stores launch) (object.spec.access ℝ L before) g env run.graph := by
+      event.Safe (object.storesUnder launch history) (object.spec.access ℝ L before) g env run.graph := by
     subst same
     refine store_safe fun lane entry listed byte found => ?_
     have stored : ⟨byte, 4, run.graph.value env entry.2 lane⟩ ∈ entriesOf
@@ -300,7 +323,7 @@ theorem input_free (ready : Prepared object L before launch) {byte : ℕ} {base 
     (cells : InputCell L object.share object.queries object.keys B (cell L base oz oh om z r x c) ∧ InputCell L object.share object.queries object.keys B (cell L base oz oh om z r x (c + 1 : ℕ)))
     (address : (byte : ℤ) = cell L base oz oh om z r x c) :
     (∀ k < 4, (object.spec.access ℝ L before).readable (byte + k)) ∧
-      ∀ w, ∀ entry ∈ (object.stores launch).global w, ∀ k < 4, ¬At entry (byte + k) := by
+      ∀ w, ∀ entry ∈ (object.storesUnder launch history).global w, ∀ k < 4, ¬At entry (byte + k) := by
   have part (k : ℕ) (small : k < 4) : ∃ a, InputCell L object.share object.queries object.keys B a ∧ a ≤ (byte + k : ℕ) ∧ ((byte + k : ℕ) : ℤ) < a + 2 := by
     by_cases first : k < 2
     · exact ⟨_, cells.1, by rw [← address]; omega⟩
@@ -315,25 +338,29 @@ theorem input_free (ready : Prepared object L before launch) {byte : ℕ} {base 
     obtain ⟨a, inside, low, high⟩ := part k small
     exact input_unwritten facts launched place ready inside low high w entry member
 
-include facts lds in
-theorem all_safe (ready : Prepared object L before launch) (g : L.Group) (i : Fin 4) :
-    ∀ event ∈ (object.runOf g).events, event.Safe (object.stores launch) (object.spec.access ℝ L before) g
-      (object.env launch g i) (object.runOf g).graph := by
+include facts in
+/-- Operations on global memory are safe under every history of LDS. -/
+theorem safe_of_covered (ready : Prepared object L before launch) (g : L.Group) (i : Fin 4)
+    (covered : ∀ event ∈ (object.runOf g).events, LdsTables.covers event = true →
+      event.Safe (object.storesUnder launch history) (object.spec.access ℝ L before) g (historyEnv launch g i (history g))
+        (object.runOf g).graph) :
+    ∀ event ∈ (object.runOf g).events, event.Safe (object.storesUnder launch history) (object.spec.access ℝ L before) g
+      (historyEnv launch g i (history g)) (object.runOf g).graph := by
   intro event listed
   obtain ⟨two, inside, small⟩ := ids launched place g
   have run := runs_facts facts launched g
   have wf := run.ends.wf
-  have here := ready.2 g i
+  have here := ready.under g (history g) i
   have kind := List.all_eq_true.mp run.classified event listed
   have load {offsets : List Id} {form : ℕ → ℕ → ℕ → Affine}
       (entries : ∀ entry ∈ offsets.zipIdx, (entry.1, form entry.2) ∈
         (object.runOf g).forms object.share.group object.queries object.keys g.2.1 g.1) (k id : ℕ) (found : offsets[k]? = some id)
-      (lane : Fin 64) : (object.runOf g).graph.value (object.env launch g i) id lane =
+      (lane : Fin 64) : (object.runOf g).graph.value (historyEnv launch g i (history g)) id lane =
         (form k i lane).value (atoms L g.2.2) :=
     forms_value run place.kernarg two rfl here (entries _ (mem_zipIdx found)) lane
   simp only [Bool.or_eq_true] at kind
-  rcases kind with covered | argument | q | k | v | stored | decided
-  · exact lds_safe lds launched place ready g i listed covered
+  rcases kind with local' | argument | q | k | v | stored | decided
+  · exact covered event listed local'
   · refine argument_safe wf here.base ?_ (fun byte inside => ⟨place.readKernarg byte inside, fun w =>
       kernarg_unwritten facts launched place ready inside w⟩) argument
     have := place.legal.aligned
@@ -374,10 +401,16 @@ theorem all_safe (ready : Prepared object L before launch) (g : L.Group) (i : Fi
       cases taken <;> rfl
     · cases decided
 
+include facts lds in
+theorem all_safe (ready : Prepared object L before launch) (g : L.Group) (i : Fin 4) :
+    ∀ event ∈ (object.runOf g).events, event.Safe (object.stores launch) (object.spec.access ℝ L before) g
+      (object.env launch g i) (object.runOf g).graph :=
+  safe_of_covered facts launched place ready g i fun _ listed => lds_safe lds launched place ready g i listed
+
 include facts in
 /-- Only bytes of the outputs change. -/
 theorem frame_kept (ready : Prepared object L before launch) :
-    object.spec.frame ℝ L before (landed (object.stores launch).global launch.global) := by
+    object.spec.frame ℝ L before (landed (object.storesUnder launch history).global launch.global) := by
   intro byte free
   refine (landed_frame launch.global fun w entry member at_ => ?_).trans (congrFun ready.1 byte)
   obtain ⟨two, inside, -⟩ := ids launched place w.1
@@ -389,11 +422,13 @@ end
 
 /-- Runs whose tables take no fact about the calculated values for granted. -/
 theorem Object.lds_of_check (facts : object.Facts)
+    (checked : ∀ tile < (object.queries + 127) / 128,
+      ((object.run tile).tables tile).check (object.run tile).graph (object.run tile).events = true)
     (plain : ∀ tile < (object.queries + 127) / 128, (object.run tile).lds.numbers = []) : object.LdsHolds := by
   intro L before B input launch launched place ready g access size
   have run := runs_facts facts launched g
   obtain ⟨bounds, time⟩ := run.ends.time
-  exact LdsTables.check_sound run.ends.wf time run.lds launch size (fun i => bare_holds (ready.2 g i))
+  exact LdsTables.check_sound run.ends.wf time (checked _ (lt_of_lt_of_eq g.2.1.isLt launched.gridY)) launch size (fun i => bare_holds (ready.2 g i))
     (plain _ (lt_of_lt_of_eq g.2.1.isLt launched.gridY))
 
 end AMDGPU.AITER.AttnFwdShared

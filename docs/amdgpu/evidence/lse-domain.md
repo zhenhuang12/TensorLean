@@ -45,3 +45,21 @@ FA2 的 8 个实例和 `FA3/FlashAttnBwdSm90` 的 8 个实例都有 `assumedFloa
 | `Certified` | 在 `memSpec` 的全部启动上证明遵守等待状态、无故障、无竞争、终止和 frame。在 `toleranceMemSpec` 上再证明结果 | 证书待写 |
 
 `P ≤ 1025/1024` 写成对所有 `(b, h, i, j)` 的条件，遮盖位置的概率为 0。PTX 的假设加在线程执行到的每个 `exp` 上，下界 0 对 `exp` 恒成立。
+
+## forward 中看不到键的行
+
+`flash_fwd_kernel_spec` 对看不到任何键的行要求 `softmax_lse = +∞`。causal 且查询比键长时，这样的行必然存在。采集归档有两个这样的 `attn_fwd` 对象，gfx950 `30535f6b…` 和 gfx942 `69a85111…`，都是 330 个查询、201 个键。查询 `i` 能看到的键是 `j ≤ i - 129`，所以查询 0 到 128 看不到键。
+
+AITER 把查询按 128 行分块。第 0 块没有可见键，kernel 提前退出，给 128 行写 `0.0`。查询 128 在第 1 块。
+
+| 声明 | 内容 |
+| --- | --- |
+| `Goal.stores_zero` | 对构建服务的每次合法启动、两种固件和任意交错，运行必定结束。结束时每个 batch 和 head 的前 128 行 LSE 都是 `0.0`，规格要求 `+∞`，因此结果不满足规格 |
+| `Goal.not_verified` | 该对象不满足 `Causal.memSpec` 的 `Verified` |
+| `Goal.data_race_free`、`fault_free`、`terminates`、`frame`、`spaced` | 对同样的启动成立，没有设备事实前提 |
+
+这两个对象的每次合法启动都含看不到键的行，所以没有一次启动满足规格。`Goal.verified_outside` 在全部合法启动上证明其余内容：等待状态、无故障、无竞争、终止、访存、frame、全部行的 `O`，以及能看到键的行的 LSE。看不到键的行（查询 0 到 128）的 LSE 值不陈述。命题为 `VerifiedOutside`，在 [AttnFwdRows.lean](../../../specs/AMDGPU/AITER/AttnFwdRows.lean)，不陈述的字节由 `Causal.UnservedByte` 给出。没有这样的字节时，它与 `Verified` 等价（`OutsideExpected`）。看不到键的行的 `O` 规格值是 0，第 0 块直接写 0，第 1 块的首行由误差界得到。`verified_outside` 的设备前提与同架构其他证书相同。
+
+不陈述这些行的 LSE 是与 PTX 命题的差别，由用户决定如何处理，见 [forward-lse.md](../differences/forward-lse.md)。规格在 [AttnFwdCausal.lean](../../../specs/AMDGPU/AITER/AttnFwdCausal.lean)，与 PTX 规格的数学函数、输入范围的关系见 `Causal.domain_expected`。
+
+gfx942 `77bda050…` 服务 201 个查询、330 个键的 causal 启动。查询 `i` 看到 `j ≤ i + 129` 的键，每行都有可见键，`Goal.verified` 对全部合法启动证明同一个 `Causal.memSpec` 的 `Verified`，前提是 `Approximate` 和 `AlignedDot`。PTX 定理没有这两条设备前提，输入长度也不固定为 201 和 330，两者都是与 PTX 命题的差别，待用户决定。

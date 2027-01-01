@@ -47,7 +47,7 @@ def Known.items (wave : Nat) : Known where
 
 /-- The tables of a run, given the address nodes and which interval stores what. -/
 def xorTables (places : List (Id × XorMap)) (storing : List (Nat × XorStores))
-    (swapped : List Nat := []) (numbers : List Id := []) : LdsTables where
+    (swapped : List Nat := []) (numbers links : List Id := []) : LdsTables where
   known := .items
   places := places.map fun entry => (entry.1, fun wave lane => entry.2.at_ (64 * wave + lane))
   storing := storing.map Prod.fst
@@ -56,6 +56,7 @@ def xorTables (places : List (Id × XorMap)) (storing : List (Nat × XorStores))
   canon interval lane := lane % (storesIn interval).lanes
   swapped
   numbers
+  links
 where
   storesIn (interval : Nat) : XorStores :=
     match storing.find? fun entry => entry.1.beq interval with
