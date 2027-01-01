@@ -52,25 +52,22 @@ theorem diverge_expected : DivergeExpected := by
       | false => rfl
 
 theorem end_lanes_expected : EndLanesExpected := by
-  intro temp live p r tempLow liveLow pLow apart
+  intro temp live p r tempLow liveLow apart
   obtain ⟨a, runA, ending, keepsA⟩ := and_pair r temp p execReg
-  obtain ⟨b, runB, rest, keepsB⟩ := without_pair a live live temp
-  obtain ⟨c, runC, left, flag, keepsC⟩ := without_lanes b execReg execReg temp
+  obtain ⟨b, runB, rest, keepsB⟩ := without_pair a execReg execReg temp
+  obtain ⟨c, runC, left, flag, keepsC⟩ := without_lanes b live live temp
+  have live₂ : ∀ lane, b.mask live lane = r.mask live lane := fun lane => by
+    rw [keepsB.sameMask live (away_from execReg live (by omega)).1 (away_from execReg live (by omega)).2,
+      keepsA.sameMask live (away_from temp live (by omega)).1 (away_from temp live (by omega)).2]
   have temp₂ : ∀ lane, b.mask temp lane = (r.mask p lane && r.mask execReg lane) := fun lane => by
-    rw [keepsB.sameMask temp (away_from live temp (by omega)).1 (away_from live temp (by omega)).2, ending]
-  have exec₂ : ∀ lane, b.mask execReg lane = r.mask execReg lane := fun lane => by
-    rw [keepsB.sameMask execReg (away_from live execReg (by omega)).1 (away_from live execReg (by omega)).2,
-      keepsA.sameMask execReg (away_from temp execReg (by omega)).1 (away_from temp execReg (by omega)).2]
-  have active : ∀ lane : Fin 64, c.exec[lane] = (b.mask execReg lane && !b.mask temp lane) := fun lane => by
-    rw [exec_mask, left]
+    rw [keepsB.sameMask temp (away_from execReg temp (by omega)).1 (away_from execReg temp (by omega)).2, ending]
   refine ⟨c, (runA.append runB).append runC, fun lane => ?_, fun lane => ?_, ?_,
     ((keepsA.append keepsB).append keepsC).mono (by simp) (by simp)⟩
-  · rw [active, temp₂, exec₂, exec_mask]
+  · rw [exec_mask, exec_mask, keepsC.sameMask execReg (away_from live execReg (by omega)).1 (away_from live execReg (by omega)).2, rest, ending,
+      keepsA.sameMask execReg (away_from temp execReg (by omega)).1 (away_from temp execReg (by omega)).2]
     cases r.mask execReg lane <;> simp
-  · rw [keepsC.sameMask live (away_from execReg live (by omega)).1 (away_from execReg live (by omega)).2, rest,
-      keepsA.sameMask live (away_from temp live (by omega)).1 (away_from temp live (by omega)).2, ending,
-      exec_mask, Bool.and_comm (r.mask p lane)]
+  · rw [left, live₂, temp₂, exec_mask, Bool.and_comm (r.mask p lane)]
   · rw [flag]
-    exact exists_congr fun lane => by rw [active]
+    exact exists_congr fun lane => by rw [left]
 
 end AMDGPU.Lowering.Rows

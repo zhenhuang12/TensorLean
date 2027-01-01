@@ -533,4 +533,14 @@ theorem listing_cases_expected : ListingCasesExpected := by
   unfold ListingCasesExpected
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
 
+theorem numbered_expected : NumberedExpected := by
+  refine ⟨fun ι _ M P own i k o p h => ?_, by decide +kernel, fun own => ?_⟩
+  · obtain ⟨same, first | ⟨earlier, less, p', act, near⟩⟩ := own i k o p h
+    · exact ⟨same, .inl first⟩
+    · exact ⟨same, .inr ⟨(i, earlier), .inl ⟨p', act⟩, near, earlier, less, .inl rfl⟩⟩
+  · obtain ⟨-, first | ⟨earlier, less, p', act, -⟩⟩ := own ⟨1, by decide⟩ 1 0 1 rfl
+    · cases first
+    · obtain rfl : earlier = 0 := by omega
+      cases act
+
 end AMDGPU.Pipeline

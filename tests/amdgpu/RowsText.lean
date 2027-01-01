@@ -31,6 +31,7 @@ import AMDGPU.Lowering.Instr.PollSpec
 import AMDGPU.Lowering.Instr.QuadBitsSpec
 import AMDGPU.Lowering.Instr.QuadFloatSpec
 import AMDGPU.Lowering.Instr.QuadHighSpec
+import AMDGPU.Lowering.Instr.ReturnRowSpec
 import AMDGPU.Lowering.Instr.SharedPollSpec
 import AMDGPU.Lowering.Instr.SitesSpec
 import AMDGPU.Lowering.Instr.WarpProductHalfSpec
@@ -724,7 +725,14 @@ def main (arguments : List String) : IO Unit := do
                               temp := 64, entry := 56, saved := 58, below := 60 }
     IO.println s!"cp_async_{size}\t{← printAll "cp_async" "" (padded target (copy.code turns))}"
   -- `s[50:51]` holds the lanes that end, and the wave ends at `2` with its last lane.
-  IO.println s!"end_lanes\t{← printAll "end_lanes" "2f" (padded target (endLanes 56 54 50) ++ [.nop 1, .cbranch .scc0 0])}"
+  IO.println s!"end_lanes\t{← printAll "end_lanes" "2f" (returnCode target 56 54 50 ++ [.cbranch .scc0 0])}"
+  -- The sides of a branch on `s[50:51]`. On both the lanes of `s[48:49]` end. In `end_side_exec` the branch asks for active lanes instead of live ones.
+  IO.println s!"side_first\t{← printAll "side_first" "" (sideCode target 58 50 true)}"
+  IO.println s!"side_other\t{← printAll "side_other" "" (sideCode target 58 50 false)}"
+  IO.println s!"side_join\t{← printAll "side_join" "" (padded target (rejoin 58 54) ++ idle Instr.maxStates)}"
+  IO.println s!"end_side\t{← printAll "end_side" "2f" (returnCode target 56 54 48 ++ [.cbranch .scc0 0])}"
+  let onlyExec : List Instr := [.sand64 56 (.reg 48) (.reg execReg), .sop64 .andn2 54 (.reg 54) (.reg 56), .sop64 .andn2 execReg (.reg execReg) (.reg 56)]
+  IO.println s!"end_side_exec\t{← printAll "end_side_exec" "2f" (padded target onlyExec ++ idle Instr.maxStates ++ [.cbranch .scc0 0])}"
   IO.println s!"announced\t{← printAll "announced" "" [waitAll]}"
   IO.println s!"group_wait\t{← printAll "group_wait" "" [groupWait 0]}"
   IO.println s!"group_wait_2\t{← printAll "group_wait_2" "" [groupWait 2]}"

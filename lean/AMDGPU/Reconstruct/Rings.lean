@@ -467,6 +467,41 @@ theorem Ordered.scheduled (O : R.Ordered rank) : R.model.Scheduled R.plan where
       obtain ⟨before, rfl, arrive⟩ := O.pair i k b n here
       exact ⟨before, rfl, ⟨1, act_at arrive⟩, by rw [num_at arrive, num_at here]; rfl⟩
 
+theorem rings_numbered_expected : RingsNumberedExpected := by
+  intro ι _ _ R rank O i k o p h
+  refine ⟨(O.scheduled.parity i k o p h).1, ?_⟩
+  obtain ⟨job, here, same⟩ := at_act h
+  rw [num_at here]
+  cases job with
+  | fill | free | meet | pass => cases same
+  | take r n =>
+    cases same
+    obtain ⟨consumer, inside⟩ := (O.take i r n).mp here.mem
+    have positive := O.slots r
+    by_cases first : n / R.slots r = 0
+    · exact .inl first
+    obtain ⟨m, rfl⟩ : ∃ m, n = m + R.slots r := ⟨n - R.slots r, by have := (Nat.div_pos_iff.mp (Nat.pos_of_ne_zero first)).2; omega⟩
+    obtain ⟨t, take⟩ := find ((O.take i r m).mpr ⟨consumer, by omega⟩)
+    obtain ⟨⟨q, producer⟩, -⟩ := O.served r (by omega)
+    refine .inr ⟨t, O.place take here ?_, m / R.slots r % 2, by rw [act_at take]; simp only [act, Nat.add_mod_right], ?_⟩
+    · exact (O.usage i r m consumer (by omega)).trans ((O.again i q r m consumer producer inside).trans
+        ((O.filling q r _ producer (by omega) inside).trans (O.passed q i r _ producer consumer inside)))
+    · rw [num_at take, phase, phase, Nat.add_div_right _ positive]
+  | reserve r n =>
+    cases same
+    obtain ⟨producer, low, inside⟩ := (O.reserve i r n).mp here.mem
+    have positive := O.slots r
+    by_cases first : n / R.slots r - 1 = 0
+    · exact .inl first
+    have twice : 2 * R.slots r ≤ n := (Nat.le_div_iff_mul_le positive).mp (by omega)
+    obtain ⟨m, rfl⟩ : ∃ m, n = m + R.slots r := ⟨n - R.slots r, by omega⟩
+    obtain ⟨v, reserve⟩ := find ((O.reserve i r m).mpr ⟨producer, by omega, by omega⟩)
+    obtain ⟨-, c, consumer⟩ := O.served r (by omega)
+    refine .inr ⟨v, O.place reserve here ?_, (m / R.slots r - 1) % 2, by rw [act_at reserve]; simp only [act, Nat.add_mod_right], ?_⟩
+    · exact (O.filling i r m producer (by omega) (by omega)).trans ((O.passed i c r m producer consumer (by omega)).trans
+        ((O.usage c r m consumer (by omega)).trans (O.again c i r m consumer producer inside)))
+    · rw [num_at reserve, phase, phase, Nat.add_div_right _ positive]; omega
+
 end AMDGPU.Pipeline.Rings
 
 namespace AMDGPU.Pipeline

@@ -89,6 +89,7 @@ import AMDGPU.Lowering.Instr.QuadFloat
 import AMDGPU.Lowering.Instr.QuadHigh
 import AMDGPU.Lowering.Instr.QuadInteger
 import AMDGPU.Lowering.Instr.ReduceFloatRows
+import AMDGPU.Lowering.Instr.ReturnRow
 import AMDGPU.Lowering.Instr.Round
 import AMDGPU.Lowering.Instr.RoundCell
 import AMDGPU.Lowering.Instr.RoundFacts

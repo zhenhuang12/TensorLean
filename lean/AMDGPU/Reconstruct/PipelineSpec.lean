@@ -145,7 +145,19 @@ structure Scheduled : Prop where
   round : ∀ i k o, M.act (i, k) = some (.round o) →
     ∃ before, k = before + 1 ∧ M.Arrives o (i, before) ∧ P.num (i, before) = P.num (i, k)
 
+/-- The condition of this name in the PTX model. A wave that waits for a parity has waited itself for the phase before. `Scheduled.parity` also
+accepts a wait of another wave that comes before, as `WellNumberedHB` does. -/
+def WellNumbered : Prop :=
+  ∀ i k o p, M.act (i, k) = some (.parity o p) → p % 2 = P.num (i, k) % 2 ∧
+    (P.num (i, k) = 0 ∨ ∃ earlier < k, ∃ p', M.act (i, earlier) = some (.parity o p') ∧ P.num (i, k) ≤ P.num (i, earlier) + 1)
+
 end Model
+
+/-- No sequence of actions is longer than the lists. So there is none without end, whether fair or not. With `FinishesExpected` it can go on until
+all have finished. This is `SyncModel.Terminates`, where a wave that looks at a phase in vain takes no step. -/
+def BoundedExpected : Prop :=
+  ∀ (ι : Type) [Fintype ι] [DecidableEq ι] (M : Model ι) (run : Nat → State ι) (n : Nat), run 0 = .start ι →
+    (∀ k < n, ∃ i, M.StepBy i (run k) (run (k + 1))) → n ≤ ∑ i, (M.prog i).length
 
 /-- In every reachable state a wait is over only when all arrivals of its phase have been made, although the wave
 sees no more than a parity. An arrival counts for the phase that the plan gives it. The order of the plan is

@@ -240,7 +240,7 @@ theorem straight [Fintype Group] {program : Program} {C : Counters Group} {routi
     ∃ flat place begin stages, Straight program C routine start site P flat place begin stages := by
   obtain ⟨flat, place, begin, same, unrolls, moves, ready, quiet, works⟩ := routine_expected Group waves program C routine kept facts start launch
   choose inside serial using works
-  obtain ⟨stages, counters, sites, prog, obeys, own⟩ := work_expected Group waves ι flat begin C site (fun i => (routine (site i)).acts)
+  obtain ⟨stages, counters, sites, prog, obeys, -, own⟩ := work_expected Group waves ι flat begin C site (fun i => (routine (site i)).acts)
     (fun i k => ((routine (site i)).piece k).1) (fun i k => ((routine (site i)).piece k).2) (fun i => inside (site i)) launch.fits site.injective
     (fun i => (fit_works (launch.fit (site i))).2) (fun i k _ => serial (site i) k)
     ⟨fun i => ready.laid (site i), fun i => ready.between (site i), ready.zero, ready.clean⟩

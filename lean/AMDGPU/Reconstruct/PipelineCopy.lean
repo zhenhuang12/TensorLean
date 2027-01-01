@@ -389,12 +389,19 @@ theorem copy_turn {r : Regs} (all : All r) (offsets : Offsets r) (place : Nat) :
 
 attribute [irreducible] startCode turnCode
 
+theorem complete_kept {m : Machine Group waves} {g : Group} {i : Fin waves} {op : Pending} {rest : Wave} {result : Completion} (allowed : m.Allows g op result)
+    {space : Space} {byte : Nat} (apart : ¬op.WritesAt space byte) : (m.complete g i op rest result).memory g space byte = m.memory g space byte := by
+  cases space with
+  | global => exact allowed.kept apart
+  | lds => exact (congrFun (Function.update_self ..) byte).trans (Pending.land_apart (allowed.order .lds) (m.lds g) apart)
+
 /-- The store of the tile. -/
 theorem tile_stored {program : Program} {g : Group} {i : Fin waves} {own : Space → Nat → Prop} {m : Machine Group waves} {place : Nat}
     {space : Space} (all : All (m.wave g i).regs) (aimed : Aimed place (m.wave g i).regs) (reached : Copy.Reached space place)
     (owned : ∀ byte, place ≤ byte → byte < place + 256 → own space byte) :
-    Performs program g i own [.store 1 12 (tileAddress space), waitAll] m fun m' => ∀ lane : Fin 64, ∀ k < 4,
-      m'.memory g space (place + 4 * lane + k) = wordByte ((m.wave g i).regs.vgpr 12)[lane] k := by
+    Performs program g i own [.store 1 12 (tileAddress space), waitAll] m fun m' => (∀ lane : Fin 64, ∀ k < 4,
+      m'.memory g space (place + 4 * lane + k) = wordByte ((m.wave g i).regs.vgpr 12)[lane] k) ∧
+      ∀ space' byte, own space' byte → ¬(space' = space ∧ place ≤ byte ∧ byte < place + 256) → m'.memory g space' byte = m.memory g space' byte := by
   obtain ⟨location', queue', located', queued', here', address'⟩ := aimed.located reached
   obtain ⟨stores, effect₅, lands₅⟩ := store_words_expected (Group := Group) (waves := waves) (m.wave g i).regs (tileAddress space) location' queue' 1 12 0
     located' queued' (by
@@ -413,8 +420,16 @@ theorem tile_stored {program : Program} {g : Group} {i : Fin waves} {own : Space
     simp only [Instr.effect, located', Location.issue, queued'] at effect₅
     injection effect₅ with _ same
     rw [← same]; rfl
-  refine (Performs.memory (queue := queue') (op := stores) effect₅' calm').weaken fun m₄ _ stored lane k small => ?_
+  refine (Performs.memory (queue := queue') (op := stores) effect₅' calm').weaken fun m₄ _ stored => ?_
   obtain ⟨at₂, rest₂, result₂, done₂⟩ := stored
+  refine ⟨fun lane k small => ?_, fun space' byte mine away => ?_⟩
+  swap
+  · obtain ⟨_, op, effect, -, -, -, writes, -⟩ := tile_store (Group := Group) (waves := waves) aimed reached
+    obtain rfl : op = stores := by
+      have := (effect 0).symm.trans (effect₅' 0)
+      injection this
+    rw [(done₂.same' _ _ mine).1, complete_kept done₂.allowed fun touched => away (writes _ _ touched)]
+    exact (done₂.same _ _ mine).1
   obtain ⟨⟨written, -⟩, -⟩ := lands₅ at₂ g i rest₂ result₂ done₂.allowed
   have value := written (lane, 0) ⟨all lane, by simp [address']⟩ k small
   simp only [Fin.isValue, Fin.val_zero, Nat.mul_zero, address', Option.getD_some, Nat.add_zero, here'] at value
@@ -427,7 +442,7 @@ theorem copied_expected : CopiedExpected := by
   rw [code_split]
   refine (Performs.run run₁).append fun m₁ _ after₁ => ?_
   rw [← after₁.regs] at all₁ offsets₁ aimed₁
-  obtain ⟨queue, loads, effect, calm, -, -, -, lands⟩ := tile_load (Group := Group) (waves := waves) all₁ aimed₁ fits.1
+  obtain ⟨queue, loads, effect, calm, -, silent, -, lands⟩ := tile_load (Group := Group) (waves := waves) all₁ aimed₁ fits.1
   refine (Performs.memory (queue := queue) (op := loads) effect calm).append fun m₂ reach₂ loaded => ?_
   obtain ⟨at₁, rest₁, result₁, done₁⟩ := loaded
   obtain ⟨keeps, words⟩ := lands at₁ g i rest₁ result₁ done₁.allowed
@@ -438,10 +453,14 @@ theorem copied_expected : CopiedExpected := by
   refine (Performs.run run₃).append fun m₃ reach₃ after₃ => ?_
   rw [← after₃.regs] at all₃ aimed₃ data
   refine (tile_stored all₃ aimed₃ fits.2 owned).append fun m₄ reach₄ stored => ?_
-  refine (Performs.run (run_single fun _ => rfl)).weaken fun m₅ reach₅ after₅ lane less k small => ?_
+  refine (Performs.run (run_single fun _ => rfl)).weaken fun m₅ reach₅ after₅ => ?_
+  refine ⟨fun lane less k small => ?_, fun space byte mine away => ?_⟩
+  swap
+  · rw [(after₅.same _ _ mine).1, stored.2 _ _ mine away, (after₃.same _ _ mine).1, (done₁.same' _ _ mine).1, complete_kept done₁.allowed (silent _ _),
+      (done₁.same _ _ mine).1, (after₁.same _ _ mine).1]
   refine ⟨at₁, after₁.reached.trans done₁.before,
     (Machine.Reachable.start.step done₁.lands).trans (done₁.after.trans (reach₃.trans (reach₄.trans reach₅))), ?_⟩
-  have value := stored ⟨lane, less⟩ k small
+  have value := stored.1 ⟨lane, less⟩ k small
   rw [data] at value
   rw [(after₅.same _ _ (owned (c.last + 4 * lane + k) (by omega) (by omega))).1, value]
   exact words ⟨lane, less⟩ k small

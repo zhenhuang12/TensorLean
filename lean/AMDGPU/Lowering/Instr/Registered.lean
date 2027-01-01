@@ -51,6 +51,7 @@ import AMDGPU.Lowering.Instr.QuadHigh
 import AMDGPU.Lowering.Instr.QuadInteger
 import AMDGPU.Lowering.Instr.ReduceFloatRows
 import AMDGPU.Lowering.Instr.RegisteredSpec
+import AMDGPU.Lowering.Instr.ReturnRow
 import AMDGPU.Lowering.Instr.RoundOnce
 import AMDGPU.Lowering.Instr.ScanRows
 import AMDGPU.Lowering.Instr.SharedPoll
@@ -525,6 +526,8 @@ namespace Ret
 theorem return_everywhere_expected : ReturnEverywhereExpected := fun _ _ _ => Rows.return_expected
 theorem guard_lanes_expected : GuardLanesExpected := Rows.guard_lanes_expected
 theorem end_lanes_expected : EndLanesExpected := Rows.end_lanes_expected
+theorem return_row_everywhere_expected : ReturnRowEverywhereExpected := fun _ _ _ => Rows.return_row_expected
+theorem return_on_side_everywhere_expected : ReturnOnSideEverywhereExpected := fun _ _ _ => Rows.return_on_side_expected
 end Ret
 
 namespace MovSReg64

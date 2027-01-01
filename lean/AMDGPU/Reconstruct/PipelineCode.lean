@@ -19,7 +19,8 @@ theorem code_expected : CodeExpected := by
 
 theorem ready_expected : ReadyExpected := by
   intro Group _ _ waves C prog
-  obtain ⟨program, start, ready, quiet, -⟩ := work_ready_expected Group waves C (fun _ _ => []) prog fun _ _ _ member => nomatch member
+  obtain ⟨program, start, ready, quiet, -, -⟩ := work_ready_expected Group waves C (fun _ _ => []) prog (fun _ => 0) (fun _ _ _ member => nomatch member) fun _ _ _ => by
+    rw [read_bytes _ _ 0 fun k _ => by interval_cases k <;> rfl]; rfl
   refine ⟨program, start, ⟨fun i => ?_, fun i => (ready.between i).running, fun i => (ready.between i).idle, fun i => (ready.between i).one,
     fun i => (ready.between i).ticket, ready.zero, ready.clean⟩, quiet⟩
   rw [← (no_work_expected Group waves C i.1 (prog i)).1]
@@ -45,15 +46,37 @@ theorem streams_end_expected : StreamsEndExpected := by
   exact ends
 
 theorem counters_expected : CountersExpected := by
-  intro ι _ S Group home few
+  intro ι _ S Group home small
   let acts := Finset.univ.biUnion fun i => (S.program.model.prog i).toFinset.image Act.counter
   let C : Counters Group := ⟨acts.sup id + 1, fun _ => home, fun o => 4 * o, fun o => S.program.model.need o 0⟩
-  refine ⟨C, fun _ => rfl, fun i a mem => ?_, fun _ _ => rfl, fun _ => rfl, fun room => ⟨fun o less => ⟨?_, ?_, ?_⟩, fun o _ o' _ other _ => ?_⟩⟩
+  refine ⟨C, fun _ => rfl, fun i a mem => ?_, fun _ _ => rfl, fun _ => rfl, fun room => ⟨fun o less => ⟨?_, ?_, ?_⟩, fun o _ o' _ other _ => ?_⟩, fun K valid few => ?_⟩
   · refine Nat.lt_succ_of_le (Finset.le_sup (f := id) (Finset.mem_biUnion.mpr ⟨i, Finset.mem_univ _, Finset.mem_image.mpr ⟨a, ?_, rfl⟩⟩))
     exact List.mem_toFinset.mpr mem
   · exact Nat.lt_of_lt_of_le Nat.one_pos (Nat.le_max_left _ _)
-  · exact max_lt (by decide) (lt_of_le_of_lt (Finset.card_le_univ _) few)
+  · exact max_lt (by decide) (lt_of_le_of_lt (Finset.card_le_univ _) small)
   · refine lt_of_lt_of_le (show 4 * o < 4 * C.number by omega) room
   · show 4 * o + 4 ≤ 4 * o' ∨ 4 * o' + 4 ≤ 4 * o; omega
+  · refine Nat.succ_le_succ (Finset.sup_le fun o member => ?_)
+    obtain ⟨i, -, member⟩ := Finset.mem_biUnion.mp member
+    obtain ⟨a, listed, rfl⟩ := Finset.mem_image.mp member
+    have listed : a ∈ (S.program.jobs i).map S.program.act := List.mem_toFinset.mp listed
+    obtain ⟨job, done, rfl⟩ := List.mem_map.mp listed
+    have ring {r n : Nat} (inside : n < S.program.items r) : 3 * Nat.pair r (n % S.program.slots r) + 1 ≤ 3 * max S.rings K ^ 2 := by
+      obtain ⟨known, -⟩ := S.items_iff.mp inside
+      have slot : n % S.program.slots r < K := (Nat.mod_lt n (valid.slots r)).trans_le (few r known)
+      have := Nat.pair_lt_max_add_one_sq r (n % S.program.slots r)
+      have := Nat.pow_le_pow_left (show max r (n % S.program.slots r) + 1 ≤ max S.rings K by omega) 2
+      omega
+    have barrier {b n : Nat} (inside : n < S.program.rounds b) : 3 * b + 2 ≤ 3 * S.barriers := by
+      have := (S.rounds_iff.mp inside).1
+      omega
+    simp only [id]
+    cases job with
+    | reserve r n => have := ring ((S.reserve_mem valid).mp done).2.2; simp only [Rings.act, Act.counter, Rings.empty]; omega
+    | fill r n => have := ring (S.fill_mem.mp done).2; simp only [Rings.act, Act.counter, Rings.full]; omega
+    | take r n => have := ring (S.take_mem.mp done).2; simp only [Rings.act, Act.counter, Rings.full]; omega
+    | free r n => have := ring (S.free_mem.mp done).2; simp only [Rings.act, Act.counter, Rings.empty]; omega
+    | meet b n => have := barrier (S.meet_mem.1.mp done).2; simp only [Rings.act, Act.counter, Rings.meeting]; omega
+    | pass b n => have := barrier (S.meet_mem.2.mp done).2; simp only [Rings.act, Act.counter, Rings.meeting]; omega
 
 end AMDGPU.Pipeline
