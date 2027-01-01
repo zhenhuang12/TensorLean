@@ -273,7 +273,7 @@ instr	fmax3	todo	todo	todo
 instr	trap	pass@instr/gfx950/trap.json	pass@instr/gfx942/trap.json	todo
 instr	noEffect	todo	todo	todo
 instr	bra	pass@instr/gfx950/bra.json	pass@instr/gfx942/bra.json	todo
-instr	ret	todo	todo	todo
+instr	ret	todo	pass@instr/gfx942/ret.json	todo
 disproof	proofs/DeepGEMM/pack_fp32_into_ue8m0/sm100_cfe0c7309e/BugDisproof.lean	skip@dg-layout	skip@dg-layout	todo
 goal	proofs/DeepGEMM/pack_fp32_into_ue8m0/sm100_cfe0c7309e/Goal.lean	skip@dg-layout	skip@dg-layout	todo
 disproof	proofs/DeepGEMM/pack_fp32_into_ue8m0/sm90_572964f7c0/BugDisproof.lean	skip@dg-layout	skip@dg-layout	todo

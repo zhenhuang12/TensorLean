@@ -1,0 +1,36 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "ret"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "ReturnEverywhereExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ReturnEverywhereExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ret.return_everywhere_expected"
+    },
+    "GuardLanesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.GuardLanesExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ret.guard_lanes_expected"
+    },
+    "EndLanesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.EndLanesExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ret.end_lanes_expected"
+    },
+    "ReturnRowEverywhereExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ReturnRowEverywhereExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ret.return_row_everywhere_expected"
+    },
+    "ReturnOnSideEverywhereExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ReturnOnSideEverywhereExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ret.return_on_side_everywhere_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx942.json",
+  "hardware_rows": "shared/rows-gfx942.json"
+}
