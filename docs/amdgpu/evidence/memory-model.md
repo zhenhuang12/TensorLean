@@ -73,6 +73,82 @@ LLVM 直接依赖这一点。两个目标都从 `FeatureGFX9` 得到 `FeatureVme
 
 设备用例为 `isa_hardware.py` 的 `scratch_overwrite*`、`buffer_overwrite*`、`global_overwrite*`、`global_buffer_overwrite*` 和 `buffer_global_overwrite*`。gfx942 上各跑 20 轮，每轮 512 个 lane，结果都与模型一致。gfx950 尚未实测。
 
+## 已登记命题对“普通写入立即可见”的依赖
+
+`Machine` 在普通写入完成时更新唯一的一份 `global`，之后所有 workgroup 的原子操作都从它读取，派发的终态也取自它。信任假设第 3 条的反例表明设备不是这样。本节查明 `a94cb32d` 中登记的命题哪些依赖这一点。
+
+**查询方法** 从 `contracts.py`、`lean_rows.py` 和 `instructions.py` 取出全部 513 个不同的命题，两个目标的 214 行都在内。对每个命题在 Lean 环境中求定义闭包，展开定义、结构和归纳类型，不进入定理的证明。闭包含 `Machine.global`、`complete`、`Allows`、`Step` 或 `Visible` 的有 54 个，下面逐个阅读原文判断。另有 21 个只用到 `Machine.Issue` 等单个 wave 的定义或空间的匹配函数，其余 438 个不含机器的定义，都不受影响。闭包在主机 smc300x-ccs-aus-a16-31 上计算。
+
+**须退回的行**，两个目标相同，共 11 行：`DlfDrf/MqaPipe.lean`、`DlfDrf/PipeDlf.lean`、`GridBridge.lean`、`Summary.lean`、`cpAsync`、`ld`、`ldmatrix`、`ldv`、`st`、`stmatrix`、`stv`。
+
+| 命题 | 登记在 | 依赖之处 |
+| --- | --- | --- |
+| `AsyncCopyEverywhereExpected` | `cpAsync` | 同 `CopyWords`，结尾的 `m.memory` 在目的地为全局内存时是共享的那一份 |
+| `CopyWordsEverywhereExpected` | `cpAsync` | 复制的目的地在全局内存时同上，来源在全局内存时依赖 `Visible` 列全读到的值 |
+| `FillByteEverywhereExpected` | `cpAsync` | 同 `CopyWords` |
+| `LoadConvertedEverywhereExpected` | `ld`、`ldv` | 同 `LoadWords` |
+| `LoadNarrowConvertedEverywhereExpected` | `ld`、`ldv` | 同 `LoadWords` |
+| `LoadNarrowEverywhereExpected` | `ld`、`ldmatrix` | 同 `LoadWords` |
+| `LoadWordsEverywhereExpected` | `ld`、`ldv` | 断言读到的字节是 `Visible` 值。两个 workgroup 先后普通写入同一字节时，后写的 workgroup 可能再读到先写的值，`Visible` 没有列出 |
+| `StoreConvertedEverywhereExpected` | `st`、`stv` | 同上，先转换后写入 |
+| `StoreNarrowEverywhereExpected` | `st`、`stmatrix` | 同上，8 位和 16 位写入 |
+| `StoreWordsEverywhereExpected` | `st`、`stmatrix`、`stv` | 完成一次普通全局写入后，`m'.global` 立即等于写入值，这份内存对所有 workgroup 相同 |
+| `Machine.FinalUniqueExpected` | `GridBridge.lean` | 同 `PostExpected`，唯一性来自这份共享内存 |
+| `Machine.FrameExpected` | `GridBridge.lean` | 同 `PostExpected`，只有 `final` 一项与此有关 |
+| `Machine.PostExpected` | `GridBridge.lean` | 对任意程序把 `m.global` 当作派发结束后的内存。两个 workgroup 经原子计数器同步后先后普通写入同一字节时，`m.global` 只有后写的值，设备上可能留下先写的值 |
+| `Machine.TerminationExpected` | `DlfDrf/PipeDlf.lean` | 结论 `m'.global = final` 同 `PostExpected` |
+| `Pipeline.OneWriterExpected` | `DlfDrf/MqaPipe.lean` | 断言全局字节只在写入方的步骤中改变，其他 workgroup 看到的改变实际发生在写回时 |
+| `Pipeline.RoutineEndsExpected` | `DlfDrf/MqaPipe.lean` | 无死锁和终止只依赖原子计数器，不受影响。无竞争一项允许经计数器交接普通写入的全局数据，没有要求写回 |
+| `Summary.SummaryExpected` | `GridBridge.lean`、`Summary.lean` | 结论是 `Correct` 或 `Meets`，用 `m.global` 表示终态。前提保证每个字只有一个写入方，所以推断修正后仍成立，须重证 |
+| `Symbolic.Contracts.ComposedGridExpected` | `GridBridge.lean` | 结论是 `Correct` 或 `Meets`，用 `m.global` 表示终态。前提保证每个字只有一个写入方，所以推断修正后仍成立，须重证 |
+| `Symbolic.Contracts.GridExpected` | `GridBridge.lean` | 结论是 `Correct` 或 `Meets`，用 `m.global` 表示终态。前提保证每个字只有一个写入方，所以推断修正后仍成立，须重证 |
+| `Timeline.FlowGridExpected` | `GridBridge.lean` | 结论是 `Correct` 或 `Meets`，用 `m.global` 表示终态。前提保证每个字只有一个写入方，所以推断修正后仍成立，须重证 |
+| `Timeline.FlowMeetsExpected` | `GridBridge.lean` | 结论是 `Correct` 或 `Meets`，用 `m.global` 表示终态。前提保证每个字只有一个写入方，所以推断修正后仍成立，须重证 |
+| `Timeline.PathsGridExpected` | `GridBridge.lean` | 结论是 `Correct` 或 `Meets`，用 `m.global` 表示终态。前提保证每个字只有一个写入方，所以推断修正后仍成立，须重证 |
+| `Timeline.PathsMeetsExpected` | `GridBridge.lean`、`Summary.lean` | 结论是 `Correct` 或 `Meets`，用 `m.global` 表示终态。前提保证每个字只有一个写入方，所以推断修正后仍成立，须重证 |
+| `Timeline.Rows.RowsGridExpected` | `GridBridge.lean`、`Summary.lean` | 结论是 `Correct` 或 `Meets`，用 `m.global` 表示终态。前提保证每个字只有一个写入方，所以推断修正后仍成立，须重证 |
+
+不受影响的命题如下。
+
+| 命题 | 登记在 | 理由 |
+| --- | --- | --- |
+| `ClusterCountEverywhereExpected` | `movSReg` | 同 `ExtentRegister` |
+| `ExtentRegisterEverywhereExpected` | `movSReg` | 前提直接约束标量读取，写入方不在命题内 |
+| `GroupWaitEverywhereExpected` | `bulkCommit`、`bulkWait`、`cpAsyncCommit`、`cpAsyncWaitAll`、`cpAsyncWait` | 只涉及本 wave 的队列和等待 |
+| `GroupedCompleteEverywhereExpected` | `bulkCommit`、`cpAsyncCommit` | 同 `GroupWait` |
+| `LoadMatrixRowEverywhereExpected` | `ldmatrix` | 只访问 LDS |
+| `LoadParamEverywhereExpected` | `ld`、`movSReg` | 标量读取可以返回该字节持有过的每个值，已经包含旧值 |
+| `MatrixLoadEverywhereExpected` | `ldmatrix` | 只访问 LDS |
+| `MatrixOrderEverywhereExpected` | `wgmmaCommit`、`wgmmaFence`、`wgmmaWait` | 只涉及寄存器指令 |
+| `ReturnEverywhereExpected` | `ret` | 只涉及本 wave 的状态 |
+| `SharedAfterWaitEverywhereExpected` | `bulkWait`、`cpAsyncWaitAll`、`cpAsyncWait` | 只涉及 LDS |
+| `StoreMatrixRowEverywhereExpected` | `stmatrix` | 只写 LDS，并断言自己的全局字节没有被改 |
+| `WalkReachableEverywhereExpected` | `bra` | 只涉及本 wave 的寄存器步骤 |
+| `WarpSyncEverywhereExpected` | `warpSync` | 同 `GroupWait` |
+| `Machine.ChangedExpected` | `GridBridge.lean` | 只断言改变的字节曾有未完成的写入，写回不产生新的写入方 |
+| `Machine.NoStuckExpected` | `DlfDrf/PipeDlf.lean` | 只涉及能否前进，与内存的值无关 |
+| `Pipeline.FwdPipe2DExpected` | `DlfDrf/FwdPipe2D.lean` | 同 `RingLoopExpected` |
+| `Pipeline.GearedEndsExpected` | `DlfDrf/PipeDlf.lean` | 轮询的计数器只用原子操作访问，结论不含内存的值 |
+| `Pipeline.Mqa2LoopModelExpected` | `DlfDrf/Mqa2LoopModel.lean` | 同 `RingLoopExpected` |
+| `Pipeline.MqaPipeModelExpected` | `DlfDrf/MqaPipeModel.lean` | 同 `RingLoopExpected` |
+| `Pipeline.RingLoopExpected` | `DlfDrf/MqaPipe.lean` | 全局内存只有用原子操作访问的计数器 |
+| `Pipeline.RoutineExpected` | `DlfDrf/MqaPipe.lean` | 只把带循环的程序对应到直线程序 |
+| `Plan.CarryRaceExpected` | `DlfDrf/NestedBarLoopDrf.lean` | 只有一个 workgroup，字节在 LDS |
+| `Separation.CheckExpected` | `DlfDrf/TileModeDrf.lean` | 只用启动时的内存或计划中的内存，不含机器的步骤 |
+| `Separation.RoutesExpected` | `DlfDrf/TileModeDrf.lean` | 只用启动时的内存或计划中的内存，不含机器的步骤 |
+| `Summary.ElementExpected` | `GridBridge.lean`、`Summary.lean` | 只用启动时的内存或计划中的内存，不含机器的步骤 |
+| `Summary.FinalMemoryExpected` | `Summary.lean` | 只用启动时的内存或计划中的内存，不含机器的步骤 |
+| `Summary.WritesExpected` | `Summary.lean` | 只用启动时的内存或计划中的内存，不含机器的步骤 |
+| `Timeline.ContentExpected` | `GridBridge.lean` | 只用启动时的内存或计划中的内存，不含机器的步骤 |
+| `Timeline.LdsLeavesExpected` | `GridBridge.lean` | 只用启动时的内存或计划中的内存，不含机器的步骤 |
+| `Timeline.PathStoresExpected` | `GridBridge.lean`、`Summary.lean` | 只用启动时的内存或计划中的内存，不含机器的步骤 |
+
+“先写的值在后写之后仍可能出现”由多个 L2 各自写回推断，写清单时还没有设备用例。反例第 3 条只覆盖原子读取。
+
+`stmatrix` 和 `ldmatrix` 本身只访问 LDS，退回是因为它们登记的 `StoreWords`、`StoreNarrow` 和 `LoadNarrow` 也对全局内存下结论。若改为登记只含 LDS 的命题，这两行就不受影响。
+
+没有登记但同样受影响的有 `Lowering.Rows.ClusterSyncExpected`、`Pipeline.RemoteExpected`、`Pipeline.AddZeroExpected`，以及全部以 `Machine.Meets` 陈述的生产 Goal。推断生产 Goal 的全局字都只有一个写入方或允许其中任一写入的值，修正后结论不变，但终态的定义会变，须重放。
+
 ## 差别
 
 | 内容 | gfx942 | gfx950 | 处理 |
