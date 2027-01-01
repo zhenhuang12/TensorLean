@@ -233,7 +233,39 @@ theorem Graph.affine_sound {env : Env} {G : Graph} (wf : G.Wf) {known : Known} {
       rw [value_of_get env wf found, LaneOp.affine_sound holds.product h, List.map_append,
         ← mapM_values (fun a y => ih lane a y) all]
       exact (mad_low _ _ _ _).trans (mad_low _ _ _ _).symm
-    · rename_i op args _ _ found
+    · rename_i a b before found
+      obtain ⟨test, known, h⟩ := Option.bind_eq_some_iff.mp h
+      obtain ⟨word, constant, rfl⟩ := Option.map_eq_some_iff.mp h
+      rw [value_of_get env wf found]
+      change flag (G.value env before lane != 0) = _
+      rw [ih _ _ _ known, test.value_constant atoms constant]
+      simp [Affine.value]
+    · rename_i bit one found
+      split at h
+      · rename_i test
+        cases h
+        rw [Bool.and_eq_true, beq_iff_eq] at test
+        rw [value_of_get env wf found]
+        change G.value env bit lane ||| G.value env one lane = _
+        rw [(wf.consistent env).const test.2]
+        have small : G.value env bit lane = 0 ∨ G.value env bit lane = 1 := by
+          have is := test.1
+          unfold Graph.isBit at is
+          split at is
+          · rename_i low high got
+            rw [value_of_get env wf got]
+            change flag _ = 0 ∨ flag _ = 1
+            unfold flag
+            split <;> simp
+          · cases is
+        rcases small with zero | one <;> simp [*, Affine.value]
+      · obtain ⟨values, all, h⟩ := Option.bind_eq_some_iff.mp h
+        rw [value_of_get env wf found, LaneOp.affine_sound holds.product h]
+        change (LaneOp.bin .or).eval (([bit, one].map (G.value env)).map (· lane)) = _
+        congr 1
+        rw [List.map_map]
+        exact mapM_values (fun a y => ih lane a y) all
+    · rename_i op args _ _ _ _ found
       obtain ⟨values, all, h⟩ := Option.bind_eq_some_iff.mp h
       rw [value_of_get env wf found, LaneOp.affine_sound holds.product h]
       change op.eval ((args.map (G.value env)).map (· lane)) = _

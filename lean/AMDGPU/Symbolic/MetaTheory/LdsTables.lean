@@ -52,8 +52,10 @@ theorem swapped_sound (wf : G.Wf) {interval : Nat} (ok : tables.swappedOk G inte
   have self : Fin.ofNat 64 lane.val = lane := Fin.ext (Nat.mod_eq_of_lt lane.isLt)
   rcases here with same | agreed
   · rw [Nat.eq_of_beq_eq_true same, self]
-  · have agree := List.all_eq_true.mp (List.all_eq_true.mp agreed _ (mem_stores listed)) entry member
-    have equal := Graph.agreeNumbers_sound wf (known i) (numbers i) _ _ _ _ _ agree
+  · rw [Bool.and_eq_true] at agreed
+    have links := Graph.agreeLinks_sound wf (known i) (numbers i) (by simp) agreed.1
+    have agree := List.all_eq_true.mp (List.all_eq_true.mp agreed.2 _ (mem_stores listed)) entry member
+    have equal := Graph.agreeNumbers_sound wf (known i) (numbers i) (isLink_sound links) _ _ _ _ _ agree
     rwa [self] at equal
 
 /-- The covered operations read no global memory. -/
@@ -142,7 +144,7 @@ theorem check_sound_before (wf : G.Wf) (time : timely G bounds events = true) (o
   obtain ⟨⟨⟨numbers, spares⟩, rest⟩, intervals⟩ := ok
   have hold : tables.places.Hold G (storedEnv launch G events g) := Places.hold wf numbers known
   have each {interval} (listed : interval ∈ tables.storing) := List.all_eq_true.mp intervals interval listed
-  unfold checkInterval at each
+  unfold checkInterval writersListed at each
   simp only [Bool.and_eq_true] at each
   refine ⟨fun i event member covered => ?_, fun interval fixed => ?_, fun interval listed fixed word small => ?_, hold⟩
   · refine lds_event_safe launch time spares size g i hold ?_
@@ -175,7 +177,7 @@ theorem check_sound_given (wf : G.Wf) (time : timely G bounds events = true) (ok
   unfold check at ok
   simp only [Bool.and_eq_true] at ok
   have each {interval} (listed : interval ∈ tables.storing) := List.all_eq_true.mp ok.2 interval listed
-  unfold checkInterval at each
+  unfold checkInterval writersListed at each
   simp only [Bool.and_eq_true] at each
   refine ⟨before.safe, fun interval => ?_, fun interval listed word small => ?_, before.places⟩ <;>
     cases fixed : tables.swapped.contains interval

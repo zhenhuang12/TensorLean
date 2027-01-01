@@ -45,3 +45,17 @@ FA2 的 8 个实例和 `FA3/FlashAttnBwdSm90` 的 8 个实例都有 `assumedFloa
 | `Certified` | 在 `memSpec` 的全部启动上证明遵守等待状态、无故障、无竞争、终止和 frame。在 `toleranceMemSpec` 上再证明结果 | 证书待写 |
 
 `P ≤ 1025/1024` 写成对所有 `(b, h, i, j)` 的条件，遮盖位置的概率为 0。PTX 的假设加在线程执行到的每个 `exp` 上，下界 0 对 `exp` 恒成立。
+
+## forward 中看不到键的行
+
+`flash_fwd_kernel_spec` 对看不到任何键的行要求 `softmax_lse = +∞`。causal 且查询比键长时，这样的行必然存在。采集归档有两个这样的 `attn_fwd` 对象，gfx950 `30535f6b…` 和 gfx942 `69a85111…`，都是 330 个查询、201 个键。查询 `i` 能看到的键是 `j ≤ i - 129`，所以查询 0 到 128 看不到键。
+
+AITER 把查询按 128 行分块。第 0 块没有可见键，kernel 提前退出，给 128 行写 `0.0`。查询 128 在第 1 块。
+
+| 声明 | 内容 |
+| --- | --- |
+| `Goal.stores_zero` | 对构建服务的每次合法启动、两种固件和任意交错，运行必定结束。结束时每个 batch 和 head 的前 128 行 LSE 都是 `0.0`，规格要求 `+∞`，因此结果不满足规格 |
+| `Goal.not_verified` | 该对象不满足 `Causal.memSpec` 的 `Verified` |
+| `Goal.data_race_free`、`fault_free`、`terminates`、`frame`、`spaced` | 对同样的启动成立，没有设备事实前提 |
+
+这两个对象的每次合法启动都含看不到键的行，所以按 served 与 exceeded 拆分时 served 部分为空。规格在 [AttnFwdCausal.lean](../../../specs/AMDGPU/AITER/AttnFwdCausal.lean)，与 PTX 规格的数学函数、输入范围的关系见 `Causal.domain_expected`。

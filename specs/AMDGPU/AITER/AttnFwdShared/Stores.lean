@@ -9,48 +9,72 @@ set_option maxRecDepth 100000
 open Symbolic Lowering AMDGPU.AITER.AttnFwd Run
 
 /-- The first of the two columns that word `j` of store `k` has, if a store has `width` words. -/
-def columnOf (width k j lane : ℕ) : ℕ := 2 * (width * (2 * k + lane / 32)) + 2 * j
+def columnOf (rowwise : Bool) (width k j lane : ℕ) : ℕ := storedColumn rowwise width k lane + 2 * j
 
 section
 
-variable {width k j lane : ℕ} (two : width = 2 ∨ width = 4)
+variable {rowwise : Bool} {width k j i lane : ℕ} (shape : width = 2 ∧ rowwise = false ∨ width = 4)
 
-include two
+include shape
 
 theorem columnOf_small (kSmall : k < 32 / width) (jSmall : j < width) (laneSmall : lane < 64) :
-    columnOf width k j lane + 1 < 128 := by
-  unfold columnOf
-  rcases two with rfl | rfl <;> omega
+    columnOf rowwise width k j lane + 1 < 128 := by
+  unfold columnOf storedColumn
+  rcases shape with ⟨rfl, rfl⟩ | rfl
+  · simp only [cond_false]
+    omega
+  · cases rowwise <;> simp only [cond_false, cond_true] <;> omega
 
-omit two in
-theorem columnOf_even : columnOf width k j lane % 2 = 0 := by
-  unfold columnOf
-  omega
+omit shape in
+theorem columnOf_even : columnOf rowwise width k j lane % 2 = 0 := by
+  unfold columnOf storedColumn
+  cases rowwise <;> simp only [cond_false, cond_true] <;> omega
 
-theorem columnOf_injective {k' j' lane' : ℕ} (jSmall : j < width) (jSmall' : j' < width) (laneSmall : lane < 64)
-    (laneSmall' : lane' < 64) (same : columnOf width k j lane = columnOf width k' j' lane') :
-    k = k' ∧ j = j' ∧ lane / 32 = lane' / 32 := by
-  unfold columnOf at same
-  rcases two with rfl | rfl <;> omega
+theorem storedRow_small (kSmall : k < 32 / width) (iSmall : i < 4) (laneSmall : lane < 64) :
+    storedRow rowwise k i lane < 128 := by
+  unfold storedRow stacked
+  rcases shape with ⟨rfl, rfl⟩ | rfl
+  · simp only [cond_false]
+    omega
+  · cases rowwise <;> simp only [cond_false, cond_true] <;> omega
 
-/-- Every column is one of a store. -/
-theorem columnOf_store (column line : ℕ) (small : column < 128) (lineSmall : line < 32) :
-    ∃ k < 32 / width, ∃ j < width, ∃ lane < 64, lane % 32 = line ∧ columnOf width k j lane + column % 2 = column := by
-  simp only [columnOf]
-  rcases two with rfl | rfl
-  · exact ⟨column / 8, by omega, column % 4 / 2, by omega, 32 * (column / 4 % 2) + line, by omega, by omega, by omega⟩
-  · exact ⟨column / 16, by omega, column % 8 / 2, by omega, 32 * (column / 8 % 2) + line, by omega, by omega, by omega⟩
+/-- A row and a column name the word of a store and its lane. -/
+theorem spot_injective {k' j' i' lane' : ℕ} (iSmall : i < 4) (iSmall' : i' < 4) (jSmall : j < width) (jSmall' : j' < width)
+    (laneSmall : lane < 64) (laneSmall' : lane' < 64) (row : storedRow rowwise k i lane = storedRow rowwise k' i' lane')
+    (column : columnOf rowwise width k j lane = columnOf rowwise width k' j' lane') :
+    i = i' ∧ k = k' ∧ j = j' ∧ lane = lane' := by
+  unfold columnOf storedColumn at column
+  unfold storedRow stacked at row
+  rcases shape with ⟨rfl, rfl⟩ | rfl
+  · simp only [cond_false] at row column
+    omega
+  · cases rowwise <;> simp only [cond_false, cond_true] at row column <;> omega
+
+/-- Every row and column is one of a store. -/
+theorem spot_store (row column : ℕ) (rowSmall : row < 128) (small : column < 128) :
+    ∃ i < 4, ∃ k < 32 / width, ∃ j < width, ∃ lane < 64, storedRow rowwise k i lane = row ∧
+      columnOf rowwise width k j lane + column % 2 = column := by
+  simp only [columnOf, storedColumn, storedRow, stacked]
+  rcases shape with ⟨rfl, rfl⟩ | rfl
+  · simp only [cond_false]
+    exact ⟨row / 32, by omega, column / 8, by omega, column % 4 / 2, by omega, 32 * (column / 4 % 2) + row % 32, by omega,
+      by omega, by omega⟩
+  · cases rowwise <;> simp only [cond_false, cond_true]
+    · exact ⟨row / 32, by omega, column / 16, by omega, column % 8 / 2, by omega, 32 * (column / 8 % 2) + row % 32, by omega,
+        by omega, by omega⟩
+    · exact ⟨row % 16 / 4, by omega, row / 16, by omega, column % 8 / 2, by omega, 16 * (row % 4) + column / 8, by omega,
+        by omega, by omega⟩
 
 end
 
 /-- A word that wave `i` of group `(x, y, z)` stores: two elements of the output, or one row of the
 log-sum-exp. -/
 inductive Written (run : Run) (queries : ℕ) (L : Dispatch) (x y z i : ℕ) (env : Env) : Stored → Prop where
-  | output (k j : ℕ) (lane : Fin 64) (address : ℕ) (width : run.nodes.width = 2 ∨ run.nodes.width = 4)
+  | output (k j : ℕ) (lane : Fin 64) (address : ℕ) (width : run.nodes.width = 2 ∧ run.nodes.rowwise = false ∨ run.nodes.width = 4)
       (kSmall : k < run.stores) (jSmall : j < run.nodes.width)
-      (row : 128 * y + (32 * i + lane % 32) < queries)
+      (row : 128 * y + (storedRow run.nodes.rowwise k i lane) < queries)
       (place : (address : ℤ) =
-        cell L 32 76 80 84 z (128 * y + (32 * i + lane % 32) : ℕ) x (columnOf run.nodes.width k j lane))
+        cell L 32 76 80 84 z (128 * y + (storedRow run.nodes.rowwise k i lane) : ℕ) x (columnOf run.nodes.rowwise run.nodes.width k j lane))
       (aligned : address % 4 = 0) :
       Written run queries L x y z i env ⟨address, 4, run.graph.value env (run.oWord k j) lane⟩
   | sum (lane : Fin 64) (address : ℕ) (first : i ≤ 1) (row : 128 * y + (64 * i + lane) < queries)
@@ -73,10 +97,10 @@ include facts launch place ready inside zSmall two
 theorem output_byte {base top records k j : ℕ} (first : run.graph.isSgpr 10 base = true)
     (second : isMasked run.graph 11 top = true) (limited : isRecords run.graph records = true) (kSmall : k < run.stores)
     (jSmall : j < run.nodes.width) (lane : Fin 64) :
-    if 128 * y + (32 * i.val + lane % 32) < queries then
+    if 128 * y + (storedRow run.nodes.rowwise k i lane) < queries then
       ∃ byte, (Symbolic.Address.buffer base top (run.oOffset k) records).byte? env run.graph (4 * j) lane = some byte ∧
         (byte : ℤ) =
-          cell L 32 76 80 84 z (128 * y + (32 * i + lane % 32) : ℕ) x (columnOf run.nodes.width k j lane) ∧
+          cell L 32 76 80 84 z (128 * y + (storedRow run.nodes.rowwise k i lane) : ℕ) x (columnOf run.nodes.rowwise run.nodes.width k j lane) ∧
         byte % 4 = 0
     else (Symbolic.Address.buffer base top (run.oOffset k) records).byte? env run.graph (4 * j) lane = none := by
   have wf := facts.ends.wf
@@ -84,7 +108,7 @@ theorem output_byte {base top records k j : ℕ} (first : run.graph.isSgpr 10 ba
     rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (facts.stored ▸ kSmall)]
     rfl
   have form := forms_value facts place.kernarg two rfl ready (id := run.oOffset k)
-    (form := storeForm run.nodes.width queries (128 * y) x k) (by
+    (form := storeForm run.nodes.rowwise run.nodes.width queries (128 * y) x k) (by
       refine List.mem_append_right _ (List.mem_append_right _ (List.mem_append_right _ (List.mem_append_left _ ?_)))
       exact List.mem_map.mpr ⟨_, mem_zipIdx found, rfl⟩) lane
   have t : Tensor L 2 B queries z 32 76 80 84 12 13 31 := tensorO launch place
@@ -94,8 +118,9 @@ theorem output_byte {base top records k j : ℕ} (first : run.graph.isSgpr 10 ba
   · rename_i row
     rw [ite_eq_left (blt_iff.mpr row)] at form
     have small := columnOf_small facts.width kSmall jSmall lane.isLt
-    unfold columnOf at small
-    exact t.byte (j := j) (column := 2 * (run.nodes.width * (2 * k + lane.val / 32))) wf inside zSmall two row (by omega) (by omega)
+    have even := columnOf_even (rowwise := run.nodes.rowwise) (width := run.nodes.width) (k := k) (j := j) (lane := lane)
+    unfold columnOf at small even
+    exact t.byte (j := j) (column := storedColumn run.nodes.rowwise run.nodes.width k lane) wf inside zSmall two row (by omega) (by omega)
       (base_value wf (k := 8) ready (by decide) t.low first second lane) limited form
   · rename_i row
     rw [ite_eq_right (by rwa [blt_iff])] at form
@@ -223,9 +248,9 @@ theorem stored_written {entry : Stored} (member : entry ∈ globalStoresIn (oper
 
 /-- Every word of the output is stored, with the value of its node. -/
 theorem output_stored {k j : ℕ} (kSmall : k < run.stores) (jSmall : j < run.nodes.width) (lane : Fin 64)
-    (row : 128 * y + (32 * i.val + lane % 32) < queries) :
+    (row : 128 * y + (storedRow run.nodes.rowwise k i lane) < queries) :
     ∃ address : ℕ, (address : ℤ) =
-        cell L 32 76 80 84 z (128 * y + (32 * i + lane % 32) : ℕ) x (columnOf run.nodes.width k j lane) ∧
+        cell L 32 76 80 84 z (128 * y + (storedRow run.nodes.rowwise k i lane) : ℕ) x (columnOf run.nodes.rowwise run.nodes.width k j lane) ∧
       ⟨address, 4, run.graph.value env (run.oWord k j) lane⟩ ∈
         globalStoresIn (operations env run.graph run.events) := by
   obtain ⟨bounds, time⟩ := facts.ends.time
