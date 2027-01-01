@@ -243,6 +243,47 @@ class ProgramTests(unittest.TestCase):
                 verify.select_dispatch(bindings, SOURCE, self.data, programs)
 
 
+class AssemblyTests(unittest.TestCase):
+    """AITER's assembly objects have no launch file and no size for the function symbol."""
+
+    SYMBOL = "_ZN5aiter30fmha_bwd_hd128_dq_convert_bf16E"
+
+    def setUp(self):
+        self.folder = temporary(self)
+        archive = ROOT / "docs/amdgpu/evidence/captures-gfx950.zip"
+        with ZipFile(archive) as captures:
+            names = captures.namelist()
+            (name,) = [n for n in names if n.startswith("objects/39fec8ed60")]
+            self.binary = captures.read(name)
+        (self.folder / "kernel.hsaco").write_bytes(self.binary)
+
+    def read(self, target="gfx950"):
+        return verify.read_program(self.folder, self.SYMBOL, target)
+
+    def test_launch_comes_from_the_metadata(self):
+        program, words = self.read()
+        self.assertEqual((program["num_warps"], program["shared"]), (4, 40960))
+        self.assertEqual(program["descriptor"][:3], [40960, 0, 0])
+        self.assertEqual(program["kernarg_bytes"], 192)
+        self.assertEqual(
+            program["text_sha256"],
+            hashlib.sha256(
+                b"".join(word.to_bytes(4, "little") for word in words)
+            ).hexdigest(),
+        )
+
+    def test_wrong_target(self):
+        with self.assertRaisesRegex(ValueError, "do not match gfx942"):
+            self.read("gfx942")
+
+    def test_missing_launch_file_of_a_triton_kernel(self):
+        other = self.folder / "triton"
+        extract_kernel("fa2-delta-gfx950-git-head.zip", other)
+        (other / "kernel.json").unlink()
+        with self.assertRaisesRegex(ValueError, "inconsistent launch metadata"):
+            verify.read_program(other, SYMBOL, "gfx950")
+
+
 class CertificateFixture(unittest.TestCase):
     def setUp(self):
         self.root = temporary(self)

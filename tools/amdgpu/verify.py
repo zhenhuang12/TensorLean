@@ -699,10 +699,18 @@ def executable_code(binary, pc):
 
 
 def read_program(folder, symbol, target):
-    """Read what a launch executes from the HSACO and its Triton launch file."""
+    """Read what a launch executes from the HSACO and its Triton launch file.
+
+    AITER's assembly has no launch file and function symbols without a size. Its
+    metadata fixes the workgroup, and its host code asks for no dynamic LDS.
+    """
     binary = (folder / "kernel.hsaco").read_bytes()
     check_elf(binary, target)
-    (pc, _), (descriptor_pc, descriptor) = kernel_symbols(binary, symbol)
+    launch_file = folder / "kernel.json"
+    assembly = not launch_file.exists()
+    (pc, _), (descriptor_pc, descriptor) = kernel_symbols(
+        binary, symbol, unsized=assembly
+    )
     code = executable_code(binary, pc)
     if (
         file_bytes(binary, pc, len(code)) != code
@@ -727,7 +735,12 @@ def read_program(folder, symbol, target):
     )
     if len(arguments) != note.count(".value_kind:"):
         raise ValueError("incomplete kernarg metadata")
-    config = json.loads((folder / "kernel.json").read_text())
+    workgroup = int(field(".max_flat_workgroup_size"))
+    group_bytes = int(field(".group_segment_fixed_size"))
+    if assembly:
+        config = {"num_warps": workgroup // 64, "shared": group_bytes}
+    else:
+        config = json.loads(launch_file.read_text())
     program = {
         "symbol": symbol,
         "target": target,
@@ -736,7 +749,7 @@ def read_program(folder, symbol, target):
         "kernargs": [[int(offset), int(size)] for offset, size, _ in arguments],
         "kernarg_kinds": [kind for _, _, kind in arguments],
         "kernarg_bytes": int(field(".kernarg_segment_size")),
-        "group_bytes": int(field(".group_segment_fixed_size")),
+        "group_bytes": group_bytes,
         "private_bytes": int(field(".private_segment_fixed_size")),
         "wavefront_size": int(field(".wavefront_size")),
         "num_warps": config["num_warps"],
@@ -744,11 +757,14 @@ def read_program(folder, symbol, target):
     }
     if (
         field(".symbol") != symbol + ".kd"
-        or field("amdhsa.target") != "amdgcn-amd-amdhsa--" + target
+        # The assembly leaves this entry out. The ELF flags name its target.
+        or (not assembly or "amdhsa.target:" in note)
+        and field("amdhsa.target") != "amdgcn-amd-amdhsa--" + target
         or program["wavefront_size"] != 64
-        or program["num_warps"] * 64 != int(field(".max_flat_workgroup_size"))
-        or program["descriptor"][:3]
-        != [program[f"{name}_bytes"] for name in ("group", "private", "kernarg")]
+        or program["num_warps"] * 64 != workgroup
+        or program["descriptor"][:2] != [group_bytes, program["private_bytes"]]
+        # The assembly sets no KERNARG_SIZE. Only the metadata gives it.
+        or program["descriptor"][2] != (0 if assembly else program["kernarg_bytes"])
     ):
         raise ValueError(f"inconsistent launch metadata for {symbol}")
     return program, list(struct.unpack(f"<{len(code) // 4}I", code))

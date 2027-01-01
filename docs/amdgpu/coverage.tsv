@@ -118,7 +118,7 @@ lean	lean/Reconstruct/TermEquiv.lean	todo	todo	todo
 lean	lean/Spec.lean	pass@shared/gfx950/Umbrella.json	pass@shared/gfx942/Umbrella.json	todo
 lean	lean/Spec/Assert.lean	pass@shared/gfx950/Assert.json	pass@shared/gfx942/Assert.json	todo
 lean	lean/Spec/Attribute.lean	pass@shared/gfx950/Attribute.json	pass@shared/gfx942/Attribute.json	todo
-lean	lean/Spec/Lowering/Binding.lean	todo	todo	todo
+lean	lean/Spec/Lowering/Binding.lean	pass@shared/gfx950/Binding.json	pass@shared/gfx942/Binding.json	todo
 lean	lean/Spec/Lowering/FastDivmodV2.lean	pass@shared/gfx950/FastDivmodV2.json	pass@shared/gfx942/FastDivmodV2.json	todo
 lean	lean/Spec/Lowering/Layout.lean	pass@shared/gfx950/Layout.json	pass@shared/gfx942/Layout.json	todo
 lean	lean/Spec/Lowering/Lower.lean	pass@shared/gfx950/Lower.json	pass@shared/gfx942/Lower.json	todo
@@ -217,7 +217,7 @@ instr	redux	pass@instr/gfx950/redux.json	pass@instr/gfx942/redux.json	todo
 instr	ldmatrix	todo	todo	todo
 instr	stmatrix	todo	todo	todo
 instr	movSReg	pass@instr/gfx950/movSReg.json	pass@instr/gfx942/movSReg.json	todo
-instr	movSReg64	todo	todo	todo
+instr	movSReg64	pass@instr/gfx950/movSReg64.json	pass@instr/gfx942/movSReg64.json	todo
 instr	mapa	todo	todo	todo
 instr	setp	pass@instr/gfx950/setp.json	pass@instr/gfx942/setp.json	todo
 instr	fsetp	pass@instr/gfx950/fsetp.json	pass@instr/gfx942/fsetp.json	todo
@@ -235,7 +235,7 @@ instr	selp	pass@instr/gfx950/selp.json	pass@instr/gfx942/selp.json	todo
 instr	pbin	pass@instr/gfx950/pbin.json	pass@instr/gfx942/pbin.json	todo
 instr	pnot	pass@instr/gfx950/pnot.json	pass@instr/gfx942/pnot.json	todo
 instr	fbin	todo	todo	todo
-instr	ffma	todo	todo	todo
+instr	ffma	pass@instr/gfx950/ffma.json	pass@instr/gfx942/ffma.json	todo
 instr	ffmaMix	pass@instr/gfx950/ffmaMix.json	pass@instr/gfx942/ffmaMix.json	todo
 instr	fun1	todo	todo	todo
 instr	cvt	pass@instr/gfx950/cvt.json	pass@instr/gfx942/cvt.json	todo

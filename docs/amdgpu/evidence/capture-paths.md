@@ -36,6 +36,20 @@ python3 tools/amdgpu/capture_pack.py --check docs/amdgpu/evidence/captures-*.zip
 
 `ck-bwd-deterministic`、`ck-bwd-deterministic-head-104` 和 `ck-varlen-bwd-deterministic-head-104` 目前只有 gfx942 的结果，保存在 [captures-gfx942-dq.zip](captures-gfx942-dq.zip)。
 
+### 带 `verified_revision` 的采集
+
+生产合同要求记录中有 `verified_revision`，上面的包没有这个字段。采集工具现在写出它，并在核对时要求它等于 `revision`。首批证书用到的对象于 2027-01-01 重新采集，存入 [captures-gfx950-verified.zip](captures-gfx950-verified.zip) 和 [captures-gfx942-verified.zip](captures-gfx942-verified.zip)，核实方式都是 `git-head`。
+
+| 目标 | 用例 | 证书的对象 |
+| --- | --- | --- |
+| gfx950 | `fa2-fwd` | `attn_fwd` `5cb9d681ad92` |
+| gfx950 | `fa3-bwd-shared-heads` | `attn_fwd` `8bc8dd855819` |
+| gfx950 | `asm-bwd-unequal` | `fmha_bwd_hd128_dq_convert_bf16` `39fec8ed6052` |
+| gfx942 | `fa2-fwd` | `attn_fwd` `74faf337e9` |
+| gfx942 | `fa3-bwd-shared-heads` | `attn_fwd` `09bbc1c2e3` |
+
+五个对象的 HSACO 与证书目录中的逐字节相同。AITER 的路径写在 Triton 对象的调试字符串中，worktree 必须放在 `/tmp/aiter-clean`，否则机器字相同而 HSACO 摘要不同。gfx942 的 `fa3-bwd-shared-heads` 这次由自动调优选了另一份 `_bwd_preprocess`（`868984f5e1`），原先是 `bcc995a5579e`。
+
 ## 结果
 
 误差为相对 Frobenius 误差。带 `…` 的符号省略了调优参数后缀，全名见 `capture.json`。
