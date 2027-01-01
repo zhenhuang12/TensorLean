@@ -93,8 +93,8 @@ def SomeLaunchFails (limit : Launch → Prop) (property : Property) (target : Ta
 of a NaN. The PTX Goals admit the same case (`BenignSharedOverlap`). -/
 def Benign (a b : Pending) (space : Space) (byte : Nat) : Prop :=
   space = .lds ∧ ¬a.ReadsAt .lds byte ∧ ¬b.ReadsAt .lds byte ∧
-    ∃ x ∈ a.stores .lds, ∃ y ∈ b.stores .lds, x.1 = y.1 ∧ a.size = 4 ∧ b.size = 4 ∧
-      x.1 ≤ byte ∧ byte < x.1 + 4 ∧ F32.SameNumber x.2 y.2
+    ∃ x ∈ a.stores .lds, ∃ y ∈ b.stores .lds, x.1 = y.1 ∧ a.size = b.size ∧ (a.size = 4 ∨ a.size = 2) ∧
+      x.1 ≤ byte ∧ byte < x.1 + a.size ∧ SameStored a.size x.2 y.2
 
 /-- In every reachable state conflicting operations of two waves are benign, and an unfinished
 workgroup can go on. -/
