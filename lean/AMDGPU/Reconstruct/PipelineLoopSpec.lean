@@ -113,7 +113,7 @@ def RoutineEndsExpected : Prop :=
     M.Scheduled P →
     (∀ m, start.Reachable program m → (∀ m', ¬m.Step program m') → m.Finished) ∧
     (∀ run, Execution program start run → Machine.Fair program run → ∃ n, ∀ k, n ≤ k → (run k).Finished) ∧
-    ((∀ i j k l space byte a b, i ≠ j → (space = .lds → (site i).1 = (site j).1) → routineUses C routine (site i) k space byte a →
+    ((∀ i j k l space byte a b, i ≠ j → k ≤ (M.prog i).length → l ≤ (M.prog j).length → (space = .lds → (site i).1 = (site j).1) → routineUses C routine (site i) k space byte a →
       routineUses C routine (site j) l space byte b → a.Clashes b → Apart M P (i, k) (j, l) ∨ Apart M P (j, l) (i, k)) →
       ∀ m, start.Reachable program m → ¬m.Race)
 
