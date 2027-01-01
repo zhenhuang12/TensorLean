@@ -11,7 +11,7 @@
 
 本页只处理这一个原因。同一个 Goal 的其他差异另行提交，全部获批后才能登记为「用户已批准的差异」。
 
-存储超过 `2^31 - 1` 字节的启动是另一类差异，说明页 `bwd-preprocess-storage` 在证书仓的合流分支。步长超出 32 位的启动见 [bwd-preprocess-strides.md](bwd-preprocess-strides.md)。
+存储超过 `2^31 - 1` 字节的启动是另一类差异，见 [bwd-preprocess-storage.md](bwd-preprocess-storage.md)。步长超出 32 位的启动见 [bwd-preprocess-strides.md](bwd-preprocess-strides.md)。
 
 ## PTX 要求
 
