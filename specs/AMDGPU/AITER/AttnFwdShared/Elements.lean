@@ -47,7 +47,7 @@ def rowsAt (run : Run) (use : TileUse) (interval count index first : Nat) (offse
 def valuesAt (run : Run) (use : TileUse) (interval count index first : Nat) (offsets : List Id) : Bool :=
   (use.exchanges.map Prod.fst).contains (interval - 1) && ((1).ble interval &&
     match exchangeIn use.exchanges (interval - 1) with
-    | .values words => words.length.beq count && run.wordsOk index first offsets words
+    | .values words _ => words.length.beq count && run.wordsOk index first offsets words
     | _ => false)
 
 end Run
@@ -219,8 +219,8 @@ theorem holds_rows (facts : (use.tables tile).Facts run.graph run.events launch 
 
 /-- The values, which are stored in blocks of 8 bytes. -/
 theorem holds_values (facts : (use.tables tile).Facts run.graph run.events launch access g) {n : ℕ}
-    {words : List Id} {rows : Rows} (storing : n ∈ use.exchanges.map Prod.fst)
-    (exchange : exchangeIn use.exchanges n = .values words)
+    {words : List Id} {group : ℕ} {rows : Rows} (storing : n ∈ use.exchanges.map Prod.fst)
+    (exchange : exchangeIn use.exchanges n = .values words group)
     (loaded : Loaded run (storedEnv launch run.graph run.events g) words rows) (i : Fin 4) :
     Holds ((storedEnv launch run.graph run.events g i).lds (n + 1)) (16 * words.length) 4 rows := by
   intro row column rowSmall columnSmall
@@ -234,8 +234,8 @@ theorem holds_values (facts : (use.tables tile).Facts run.graph run.events launc
   have r : word / 64 = row := by simp only [word]; omega
   have b : word / 2 % 32 = block := by simp only [word]; omega
   have j : word % 2 = column % 4 / 2 := by simp only [word]; omega
-  have site : site use.nodes (.values words) word = ⟨row % 16 / 4, 16 * (row % 4) + column / 4 / 2,
-      if (column / 4 % 2).beq 0 then use.nodes.halves.1 else use.nodes.halves.2,
+  have site : site use.nodes (.values words group) word = ⟨row % 16 / 4, 16 * (row % 4) + column / 4 / 2,
+      if (column / 4 % 2).beq 0 then (use.nodes.group group).halves.1 else (use.nodes.group group).halves.2,
       4096 * (row / 16) + 4 * (column % 4 / 2),
       nth words (row / 16) + 2 * (column / 4 % 2) + column % 4 / 2⟩ := by
     unfold Tiles.site
@@ -309,7 +309,7 @@ theorem values_at (facts : (use.tables tile).Facts run.graph run.events launch a
   simp only [Bool.and_eq_true] at ok
   obtain ⟨storing, positive, ok⟩ := ok
   split at ok
-  · rename_i words exchange
+  · rename_i words group exchange
     rw [Bool.and_eq_true] at ok
     rw [← Nat.eq_of_beq_eq_true ok.1]
     have there := holds_values facts (by simpa using storing) exchange (loaded words ok.2) i

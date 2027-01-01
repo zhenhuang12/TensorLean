@@ -137,6 +137,14 @@ def maskedRowsDescriptor : Target → List ℕ
 /-- `6f1baa86…` of gfx950 and `77bda050…` of gfx942: 201 queries in 2 tiles and 330 keys. -/
 def tiled : Build := Build.tiled
 
+/-- The words of `attn_fwd.kd` in `6f1baa86…` of gfx950, with 36 bytes of private segment for each work-item, and in
+`77bda050…` of gfx942, with 284. -/
+def tiledDescriptor : Target → List ℕ
+  | .gfx950 =>
+    [0x0, 0x24, 0xa8, 0x0, 0x10c0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x3f, 0xaf035f, 0x3a1, 0xe0008, 0x0]
+  | .gfx942 =>
+    [0x0, 0x11c, 0xa8, 0x0, 0x10c0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x0, 0x3f, 0xaf031f, 0x3a1, 0xe0008, 0x0]
+
 /-! ### Expected statements -/
 
 /-- Only the mask differs from the bindings of `Build.vars`. -/
@@ -148,6 +156,10 @@ def BoundExpected : Prop :=
 def DescriptorExpected : Prop :=
   Abi.ofDescriptor (maskedRowsDescriptor .gfx950) 8 32768 = .ok (memSpec maskedRows 68 ℝ).abi ∧
     Abi.ofDescriptor (maskedRowsDescriptor .gfx942) 8 32768 = .ok (memSpec maskedRows 296 ℝ).abi
+
+def TiledDescriptorExpected : Prop :=
+  Abi.ofDescriptor (tiledDescriptor .gfx950) 8 32768 = .ok (memSpec tiled 36 ℝ).abi ∧
+    Abi.ofDescriptor (tiledDescriptor .gfx942) 8 32768 = .ok (memSpec tiled 284 ℝ).abi
 
 /-- No entry of the layout lacks an AMDGPU counterpart. -/
 def SupportedExpected : Prop :=

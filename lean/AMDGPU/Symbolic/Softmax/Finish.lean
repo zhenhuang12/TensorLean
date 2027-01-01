@@ -73,9 +73,13 @@ def outputTerm (target : AMDGPU.Target) (factor : Id) (sums : List Id) (k j : �
 structure BlockLoop where
   blocks : List Block
   last : Block
+  /-- The first key of the first block. No row sees a key before it. -/
+  origin : ℕ := 0
   factor : Id
   /-- The logarithm of the sum of the weights, before the lanes are rearranged. -/
   logSum : Id
+  /-- The test for a row without keys that the factor and the logarithm use. -/
+  mask : Id := last.mask
 
 /-- The nodes of a whole softmax on gfx950. -/
 structure Loop extends BlockLoop where
@@ -102,12 +106,16 @@ def firstBlock (loop : BlockLoop) : Block := loop.blocks.headD loop.last
 
 def all (loop : BlockLoop) : List Block := loop.blocks ++ [loop.last]
 
+/-- The first key behind the last block. -/
+def reach (loop : BlockLoop) : ℕ := loop.origin + (loop.all.map Block.size).sum
+
 /-- The sequence of blocks, the factor and the logarithm. No instruction shape occurs. -/
 def valuesOk (loop : BlockLoop) (target : AMDGPU.Target) (G : Graph) : Bool :=
   startOk G loop.firstBlock &&
     (linked loop.firstBlock.before loop.firstBlock.massBefore loop.firstBlock.sumsBefore loop.all &&
-      (G.matches (factorTerm target loop.last.mass loop.last.mask) loop.factor &&
-        isOne G (logTerms target loop.last.mass loop.last.mask loop.last.top) loop.logSum))
+      (G.matches (factorTerm target loop.last.mass loop.mask) loop.factor &&
+        (isOne G (logTerms target loop.last.mass loop.mask loop.last.top) loop.logSum &&
+          isOne G (maskTerms loop.last.top) loop.mask)))
 
 end BlockLoop
 
@@ -134,59 +142,58 @@ end Loop
 
 /-! ### The induction -/
 
-variable {target : AMDGPU.Target} {G : Graph} {env : Env} {S : ℕ → ℝ} {V : Rows} {line : ℕ}
+variable {target : AMDGPU.Target} {G : Graph} {env : Env} {S : ℕ → ℝ} {V : Rows} {sees : ℕ → Bool} {line : ℕ}
 
-/-- The keys of all blocks of a list. -/
-def keysOf (blocks : List Block) : ℕ := (blocks.map Block.keys).sum
+/-- The number of keys of all blocks of a list, seen or not. -/
+def sizeOf (blocks : List Block) : ℕ := (blocks.map Block.size).sum
 
-/-- The number of keys that a row sees in the first `count` blocks. -/
-def seenBefore (sees : ℕ → ℕ) (count : ℕ) : ℕ := ∑ k ∈ range count, sees k
+theorem sizeOf_append (prior rest : List Block) : sizeOf (prior ++ rest) = sizeOf prior + sizeOf rest := by simp [sizeOf]
 
-theorem seenBefore_succ (sees : ℕ → ℕ) (count : ℕ) :
-    seenBefore sees (count + 1) = sees 0 + seenBefore (fun k => sees (k + 1)) count := by
-  rw [seenBefore, sum_range_succ', add_comm]
-  rfl
-
-/-- The state before each block, for a kernel that processes `prior ++ block :: rest`. The row sees the first
-`sees k` keys of block `k`. -/
-theorem linked_state (accurate : Approximate (device target)) : ∀ (prior : List Block) (sees : ℕ → ℕ) (count n : ℕ)
+/-- The state before each block, for a kernel that processes `prior ++ block :: rest`. -/
+theorem linked_state (accurate : Approximate (device target)) : ∀ (prior : List Block) (count n : ℕ)
     (top massId : Id) (sums : List Id) (block : Block) (rest : List Block),
     linked top massId sums (prior ++ block :: rest) = true →
-    count + prior.length < 32 → n + seenBefore sees prior.length ≤ 2048 → 0 < n + sees 0 →
+    count + prior.length < 32 → (seenKeys sees (n + sizeOf prior)).card ≤ 2048 →
     (∀ (before after : List Block) (block' : Block), prior ++ block :: rest = before ++ block' :: after →
-      BlockRow target block' G env S V (n + seenBefore sees before.length) (sees before.length) line) →
-    (∃ m, State G env S V line count n top massId sums m) →
-    ∃ m, State G env S V line (count + prior.length) (n + seenBefore sees prior.length) block.before block.massBefore
+      BlockRow target block' G env S V sees (n + sizeOf before) line) →
+    (∃ m, State G env S V line count (seenKeys sees n) top massId sums m) →
+    ∃ m, State G env S V line (count + prior.length) (seenKeys sees (n + sizeOf prior)) block.before block.massBefore
       block.sumsBefore m
-  | [], sees, count, n, top, massId, sums, block, rest, link, few, small, seen, rows, state => by
+  | [], count, n, top, massId, sums, block, rest, link, few, small, rows, state => by
     simp only [List.nil_append, linked, Bool.and_eq_true] at link
     cases Nat.eq_of_beq_eq_true link.1
     cases Nat.eq_of_beq_eq_true link.2.1
     cases of_decide_eq_true link.2.2.1
-    simpa [seenBefore] using state
-  | first :: prior, sees, count, n, top, massId, sums, block, rest, link, few, small, seen, rows, ⟨m, state⟩ => by
+    simpa [sizeOf] using state
+  | first :: prior, count, n, top, massId, sums, block, rest, link, few, small, rows, ⟨m, state⟩ => by
     simp only [List.cons_append, linked, Bool.and_eq_true] at link
     cases Nat.eq_of_beq_eq_true link.1
     cases Nat.eq_of_beq_eq_true link.2.1
     cases of_decide_eq_true link.2.2.1
+    have size (blocks : List Block) : n + sizeOf (first :: blocks) = n + first.size + sizeOf blocks := by
+      simp [sizeOf, Nat.add_assoc]
     have row := rows [] (prior ++ block :: rest) first rfl
-    simp only [List.length_cons, List.length_nil, seenBefore_succ] at few small row ⊢
-    rw [show n + seenBefore sees 0 = n by simp [seenBefore]] at row
-    obtain ⟨m', next⟩ := row.step accurate (blocks := count) (by omega) (by omega) seen state
-    obtain ⟨m'', final⟩ := linked_state accurate prior (fun k => sees (k + 1)) (count + 1) (n + sees 0) first.top
-      first.mass first.sums block rest link.2.2.2 (by omega) (by omega) (by omega)
-      (fun before after block' equal => by
-        have := rows (first :: before) after block' (by rw [List.cons_append, equal, List.cons_append])
-        rwa [List.length_cons, seenBefore_succ, ← Nat.add_assoc] at this)
+    rw [size] at small ⊢
+    simp only [List.length_cons] at few ⊢
+    have less : (seenKeys sees n).card ≤ 2048 := (Finset.card_le_card (seenKeys_mono (by omega))).trans small
+    obtain ⟨m', next⟩ := row.step accurate (blocks := count) (by omega) less state
+    obtain ⟨m'', final⟩ := linked_state accurate prior (count + 1) (n + first.size) first.top
+      first.mass first.sums block rest link.2.2.2 (by omega) small
+      (fun before after block' equal => size before ▸ rows (first :: before) after block' (by
+        rw [List.cons_append, equal, List.cons_append]))
       ⟨_, next⟩
-    exact ⟨m'', by rwa [show count + 1 + prior.length = count + (prior.length + 1) by omega, Nat.add_assoc n] at final⟩
+    exact ⟨m'', by rwa [show count + 1 + prior.length = count + (prior.length + 1) by omega] at final⟩
 
 /-- What holds before the first block. -/
-theorem start_state (wf : G.Wf) {block : Block} (ok : startOk G block = true) (S : ℕ → ℝ) :
-    State G env S V line 0 0 block.before block.massBefore block.sumsBefore ⊥ := by
+theorem start_state (wf : G.Wf) {block : Block} (ok : startOk G block = true) (S : ℕ → ℝ) {origin : ℕ}
+    (unseen : ∀ key < origin, sees key = false) :
+    State G env S V line 0 (seenKeys sees origin) block.before block.massBefore block.sumsBefore ⊥ := by
   unfold startOk at ok
   simp only [Bool.and_eq_true] at ok
-  refine ⟨fun key inside => Nat.not_lt_zero key inside, fun lane _ => ?_, fun lane _ => ?_, fun lane _ k hk g hg => ?_⟩
+  refine ⟨(fun key inside => by
+    obtain ⟨small, seen⟩ := mem_seenKeys.mp inside
+    rw [unseen key small] at seen
+    cases seen), fun lane _ => ?_, fun lane _ => ?_, fun lane _ k hk g hg => ?_⟩
   · rw [Graph.matches_sound wf env _ _ ok.1]
     exact BlockRow.negInf_level env lane
   · rcases Bool.or_eq_true_iff.mp ok.2.1 with one | zero
