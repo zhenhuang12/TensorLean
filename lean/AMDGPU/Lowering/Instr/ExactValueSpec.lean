@@ -40,7 +40,8 @@ namespace Lowering.Rows
 
 inductive ExactOp
   | add | sub | mul | div | min | max | smallerMagnitude | fma | max3
-  /-- The operand itself, in another format. With `.rni` and the like it is the operand rounded to an integer. -/
+  /-- The operand itself, in another format. With `.rni` and the like the operand of the step is the integer that the
+  register was rounded to. -/
   | convert
   /-- An integer operand as a number. -/
   | fromInteger
@@ -78,12 +79,13 @@ inductive ExactRow | ffma | ffmaMix | fbin | fmax3 | cvt | cvtPack | cvtFromF8x2
 /-- The formats of a register of `.f16`, `.bf16`, `.f32` and `.f64`. A packed type has two elements. -/
 def registerFormats : List FloatFormat := [.fp16, .bf16, .fp32, ⟨11, 52, 1023, .ieee⟩]
 
-/-- The steps of a row, with every form that PTX parses and its formats. -/
+/-- The steps of a row, with every form that PTX parses and its formats. Of `fbin`, PTX parses `.sat` with `add`, `sub` and `mul` only. -/
 def ExactRow.Has (row : ExactRow) (step : ExactStep) : Prop :=
   match row with
   | .ffma => step.op = .fma ∧ step.result ∈ registerFormats ∧ step.source = step.result ∧ step.addend = step.result
   | .ffmaMix => step.op = .fma ∧ step.source ∈ [.fp16, .bf16] ∧ step.addend = .fp32 ∧ step.result = .fp32
-  | .fbin => step.op ∈ [.add, .sub, .mul, .div, .min, .max, .smallerMagnitude] ∧ step.result ∈ registerFormats ∧ step.source = step.result
+  | .fbin => step.op ∈ [.add, .sub, .mul, .div, .min, .max, .smallerMagnitude] ∧ step.result ∈ registerFormats ∧ step.source = step.result ∧
+      (step.sat = true → step.op ∈ [.add, .sub, .mul])
   | .fmax3 => step.op = .max3 ∧ step.sat = false ∧ step.result ∈ registerFormats ∧ step.source = step.result ∧ step.addend = step.result
   | .cvt => (step.op = .convert ∧ step.source ∈ registerFormats ∨ step.op = .fromInteger) ∧ step.result ∈ registerFormats
   | .cvtPack => step.op = .convert ∧ step.sat = false ∧ step.source = .fp32 ∧ step.result ∈ [.fp16, .bf16]
