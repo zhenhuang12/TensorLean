@@ -139,8 +139,8 @@ lean	lean/Spec/TensorOps/Random.lean	pass@shared/gfx950/Random.json	pass@shared/
 lean	lean/Spec/TensorOps/Reduction.lean	pass@shared/gfx950/Reduction.json	pass@shared/gfx942/Reduction.json	todo
 lean	lean/Spec/TensorOps/Sorting.lean	pass@shared/gfx950/Sorting.json	pass@shared/gfx942/Sorting.json	todo
 lean	lean/Spec/TensorOps/Tensor.lean	pass@shared/gfx950/Tensor.json	pass@shared/gfx942/Tensor.json	todo
-specs	specs/CUDA/deepgemm/src/deep_gemm/include/deep_gemm/common/types.lean	todo	todo	todo
-specs	specs/CUDA/deepgemm/src/deep_gemm/include/deep_gemm/epilogue/operators.lean	todo	todo	todo
+specs	specs/CUDA/deepgemm/src/deep_gemm/include/deep_gemm/common/types.lean	pass@shared/gfx950/GemmTypes.json	pass@shared/gfx942/GemmTypes.json	todo
+specs	specs/CUDA/deepgemm/src/deep_gemm/include/deep_gemm/epilogue/operators.lean	pass@shared/gfx950/Epilogue.json	pass@shared/gfx942/Epilogue.json	todo
 specs	specs/CUDA/deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bf16_gemm.lean	todo	todo	todo
 specs	specs/CUDA/deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bmk_bnk_mn.lean	todo	todo	todo
 specs	specs/CUDA/deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_fp8_fp4_gemm_1d1d.lean	todo	todo	todo

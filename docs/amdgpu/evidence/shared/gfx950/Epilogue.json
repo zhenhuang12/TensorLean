@@ -1,0 +1,19 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "specs/CUDA/deepgemm/src/deep_gemm/include/deep_gemm/epilogue/operators.lean"
+  ],
+  "certificate": "AMDGPU/Shared/KernelRegistered.lean",
+  "declarations": {
+    "EpilogueExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.Gemm.EpilogueExpected",
+      "theorem": "AMDGPU.Shared.Rows.Epilogue.epilogue_expected"
+    },
+    "Sm100OperandsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.Gemm.Sm100OperandsExpected",
+      "theorem": "AMDGPU.Shared.Rows.Epilogue.sm100_operands_expected"
+    }
+  }
+}

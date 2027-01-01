@@ -1,0 +1,54 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "specs/CUDA/deepgemm/src/deep_gemm/include/deep_gemm/common/types.lean"
+  ],
+  "certificate": "AMDGPU/Shared/KernelRegistered.lean",
+  "declarations": {
+    "GemmTypeExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.Gemm.GemmTypeExpected",
+      "theorem": "AMDGPU.Shared.Rows.GemmTypes.gemm_type_expected"
+    },
+    "GemmExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.Gemm.GemmExpected",
+      "theorem": "AMDGPU.Shared.Rows.GemmTypes.gemm_expected"
+    },
+    "WrittenExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.Gemm.WrittenExpected",
+      "theorem": "AMDGPU.Shared.Rows.GemmTypes.written_expected"
+    },
+    "StoredExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.Gemm.StoredExpected",
+      "theorem": "AMDGPU.Shared.Rows.GemmTypes.stored_expected"
+    },
+    "GroupStartExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.Gemm.GroupStartExpected",
+      "theorem": "AMDGPU.Shared.Rows.GemmTypes.group_start_expected"
+    },
+    "ValidExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.Gemm.ValidExpected",
+      "theorem": "AMDGPU.Shared.Rows.GemmTypes.valid_expected"
+    },
+    "WithinExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.Gemm.WithinExpected",
+      "theorem": "AMDGPU.Shared.Rows.GemmTypes.within_expected"
+    },
+    "MagnitudesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.Gemm.MagnitudesExpected",
+      "theorem": "AMDGPU.Shared.Rows.GemmTypes.magnitudes_expected"
+    },
+    "IfAccumExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Shared.Gemm.IfAccumExpected",
+      "theorem": "AMDGPU.Shared.Rows.GemmTypes.if_accum_expected"
+    }
+  }
+}

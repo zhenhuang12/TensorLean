@@ -1,4 +1,4 @@
-"""The reviewed statements of the Lean modules that have their own AMD counterpart."""
+"""The reviewed statements about the Lean modules and the specifications of PTX."""
 
 # PTX module: the statements about its AMD counterpart, by the module that defines them.
 LEAN_ROWS = {
@@ -132,4 +132,28 @@ LEAN_ROWS = {
         ),
         "AMDGPU/Reconstruct/LoopedGlobalSpec.lean": ("Timeline.LoopedGlobalExpected",),
     },
+}
+
+# PTX specification: the namespace of its registered theorems, the module that defines the statements, and the statements.
+SPEC_ROWS = {
+    "specs/CUDA/deepgemm/src/deep_gemm/include/deep_gemm/common/types.lean": (
+        "GemmTypes",
+        "AMDGPU/Shared/KernelGemmSpec.lean",
+        (
+            "Gemm.GemmTypeExpected",
+            "Gemm.GemmExpected",
+            "Gemm.WrittenExpected",
+            "Gemm.StoredExpected",
+            "Gemm.GroupStartExpected",
+            "Gemm.ValidExpected",
+            "Gemm.WithinExpected",
+            "Gemm.MagnitudesExpected",
+            "Gemm.IfAccumExpected",
+        ),
+    ),
+    "specs/CUDA/deepgemm/src/deep_gemm/include/deep_gemm/epilogue/operators.lean": (
+        "Epilogue",
+        "AMDGPU/Shared/KernelGemmSpec.lean",
+        ("Gemm.EpilogueExpected", "Gemm.Sm100OperandsExpected"),
+    ),
 }

@@ -12,7 +12,7 @@ from instructions import (
     STATEMENT_MODULES,
     TARGET_INSTRUCTIONS,
 )
-from lean_rows import LEAN_ROWS
+from lean_rows import LEAN_ROWS, SPEC_ROWS
 
 from lean import code_only
 
@@ -635,6 +635,19 @@ for lean_source, lean_modules in LEAN_ROWS.items():
     for lean_target in ("gfx950", "gfx942"):
         CONTRACTS[lean_target, lean_source] = Contract(
             f"AMDGPU/{lean_part}/Registered.lean", lean_checks
+        )
+for spec_source, (spec_name, spec_module, spec_statements) in SPEC_ROWS.items():
+    spec_checks = {
+        statement.split(".")[-1]: Check(
+            spec_module,
+            f"AMDGPU.Shared.{statement}",
+            f"AMDGPU.Shared.Rows.{spec_name}.{theorem_name(statement)}",
+        )
+        for statement in spec_statements
+    }
+    for spec_target in ("gfx950", "gfx942"):
+        CONTRACTS[spec_target, spec_source] = Contract(
+            "AMDGPU/Shared/KernelRegistered.lean", spec_checks
         )
 for row, shared_parts in INSTRUCTIONS.items():
     row_namespace = f"AMDGPU.Lowering.Rows.{row[0].upper()}{row[1:]}"
