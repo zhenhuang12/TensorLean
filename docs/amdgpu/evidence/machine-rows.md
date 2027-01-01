@@ -6,8 +6,8 @@
 
 | 状态 | 含义 | 行数 |
 | --- | --- | --- |
-| 可登记 | 该文件自身的义务都有命题和证明，由负责人复核后登记 | 7 |
-| 部分 | 有机器层定理，仍缺列出的义务 | 38 |
+| 可登记 | 该文件自身的义务都有命题和证明，由负责人复核后登记 | 8 |
+| 部分 | 有机器层定理，仍缺列出的义务 | 37 |
 | 未证 | 本分支没有该行自身的定理 | 7 |
 
 除「可登记」外各行保持 `todo`。本文件不改变清单状态。
@@ -76,7 +76,7 @@ gfx950 捕获的 `attn_fwd` 按 `s17`（128 行一块的块号）分成两条路
 | [Reconstruct/DlfDrf/DrfModel.lean](../../../lean/Reconstruct/DlfDrf/DrfModel.lean) | 无竞争程序顺序一致，读值与终值唯一 | `ReadUniqueExpected`、`SequentialExpected`、`FinalUniqueExpected`、`AtomicOrderExpected` | LLVM 公理化内存模型与 `Machine.Visible` 之间没有形式化联系，机器模型按文档条文人工核对 | 部分 |
 | [Reconstruct/DlfDrf/FwdPipe2D.lean](../../../lean/Reconstruct/DlfDrf/FwdPipe2D.lean) | 二维流水线无死锁、终止、无竞争 | `FwdPipe2DExpected` | 无 | 可登记 |
 | [Reconstruct/DlfDrf/LoopDrf.lean](../../../lean/Reconstruct/DlfDrf/LoopDrf.lean) | 循环内双缓冲的无竞争 | `LoopedExpected`、`LoopsExpected` | `parts` 还拒绝跨屏障未完成的访问 | 部分 |
-| [Reconstruct/DlfDrf/MbarSyncReplay.lean](../../../lean/Reconstruct/DlfDrf/MbarSyncReplay.lean) | 全局写分离 | `RegionsExpected` | 带循环程序的全局写检查 | 部分 |
+| [Reconstruct/DlfDrf/MbarSyncReplay.lean](../../../lean/Reconstruct/DlfDrf/MbarSyncReplay.lean) | 带循环程序的全局写单写者 | `Separation.RunsExpected`、`PassesExpected`、`LoopedGlobalExpected`（各循环次数任意，同一工作组的 wave 可在不同轮离开循环，写入都在输出张量之内）、`Separation.DecisionExpected`（iff）、`RowsExpected`、`RowsCheckedExpected`（解码后的带循环程序，1 个接受例、4 个拒绝例） | 无。例子为验证器测试程序，真实 kernel 的带循环回放还没有 | 可登记 |
 | [Reconstruct/DlfDrf/Mqa2LoopModel.lean](../../../lean/Reconstruct/DlfDrf/Mqa2LoopModel.lean) | 两层循环流水线无死锁、终止、无竞争 | `Mqa2LoopModelExpected`、`NestExpected` | 无 | 可登记 |
 | [Reconstruct/DlfDrf/MqaPipe.lean](../../../lean/Reconstruct/DlfDrf/MqaPipe.lean) | 启动时给出次数的流水线无死锁、无竞争、单写者 | `RoutineExpected`、`RoutineEndsExpected`、`OneWriterExpected`、`TransportExpected`、`RingLoopExpected` | 无 | 可登记 |
 | [Reconstruct/DlfDrf/MqaPipeModel.lean](../../../lean/Reconstruct/DlfDrf/MqaPipeModel.lean) | 多环流水线无死锁、终止、无竞争 | `MqaPipeModelExpected` | 无 | 可登记 |
@@ -123,7 +123,7 @@ gfx950 捕获的 `attn_fwd` 按 `s17`（128 行一块的块号）分成两条路
 | DlfDrf/MqaPipe | `allCtasDeadlockFreeRV_of_conditions`、`trackedDRFUnderRV_of_parts` | `RoutineEndsExpected`、`OneWriterExpected`、`TransportExpected` | `RunVal` 的次数对应启动时的寄存器值，结论直接针对 `Machine` 的执行。PTX 的 warp 内屏障和拷贝线程并入一个 wave，每 wave 64 个 lane 拷贝 256 字节 |
 | DlfDrf/LoopDrf | `DrfSummary.trackedSharedDRF_of_loopDrfCase`、`globalOneWriter_of_disjointModes_allocOnly` | `LoopedExpected`、`LoopsExpected` | `parts` 还拒绝跨屏障未完成的访问 |
 | DlfDrf/PipeDrf2D | `trackedSharedDRF_of_case2DFast`、`periodic_drf2DFast` | `LoopsExpected` | 循环内再含循环待补 |
-| DlfDrf/MbarSyncReplay | `checkGlobalWritesUniformSpanBytesFast`、`globalOneWriter_of_uniformSpanBytes_writtenBuffers_pre` | `RegionsExpected`、`Separation.CheckExpected` | 带循环程序的全局写检查待补 |
+| DlfDrf/MbarSyncReplay | `checkGlobalWritesUniformSpanBytesFast`、`globalOneWriter_of_uniformSpanBytes_writtenBuffers_pre` | `LoopedGlobalExpected`、`Separation.DecisionExpected` | PTX 检查同一视图的写入跨度与字节数一致。AMD 检查每个地址属于张量的哪个元素，并要求张量互不重叠。循环轮次由张量坐标区分 |
 
 尚缺的序列，由指令行补：
 
@@ -153,6 +153,8 @@ gfx950 捕获的 `attn_fwd` 按 `s17`（128 行一块的块号）分成两条路
 | [AMDGPU/Reconstruct/LanesSpec.lean](../../../lean/AMDGPU/Reconstruct/LanesSpec.lean) | `ReadExpected`、`BitwiseExpected`、`ArithmeticExpected`、`ShiftExpected`、`CompareExpected`、`SelectExpected`、`TableExpected`、`MaskExpected` |
 | [AMDGPU/Reconstruct/LdsTimelineSpec.lean](../../../lean/AMDGPU/Reconstruct/LdsTimelineSpec.lean) | `DecisionExpected`、`CheckExpected`、`ExamplesExpected` |
 | [AMDGPU/Reconstruct/LoopNestSpec.lean](../../../lean/AMDGPU/Reconstruct/LoopNestSpec.lean) | `NestExpected`、`WrittenExpected` |
+| [AMDGPU/Reconstruct/LoopedGlobalCasesSpec.lean](../../../lean/AMDGPU/Reconstruct/LoopedGlobalCasesSpec.lean) | `RowsCheckedExpected`、`RowsExpected` |
+| [AMDGPU/Reconstruct/LoopedGlobalSpec.lean](../../../lean/AMDGPU/Reconstruct/LoopedGlobalSpec.lean) | `PassesExpected`、`LoopedGlobalExpected` |
 | [AMDGPU/Reconstruct/LoopedLdsSpec.lean](../../../lean/AMDGPU/Reconstruct/LoopedLdsSpec.lean) | `FactsExpected`、`CommonExpected`、`LoopedExpected` |
 | [AMDGPU/Reconstruct/OutcomeSpec.lean](../../../lean/AMDGPU/Reconstruct/OutcomeSpec.lean) | `MeetsExpected`、`MeetsMonoExpected`、`MeetsOneExpected`、`MeetsCorrectExpected`、`MeetsChoicesExpected`、`MeetsPlansExpected`、`MeetsFrameExpected`、`MeetsRefutationExpected`、`MixedStoreExpected`、`IssueExpected` |
 | [AMDGPU/Reconstruct/PipelineBytesSpec.lean](../../../lean/AMDGPU/Reconstruct/PipelineBytesSpec.lean) | `BytesExpected`、`SpreadExpected`、`BytesCasesExpected` |
@@ -175,7 +177,7 @@ gfx950 捕获的 `attn_fwd` 按 `s17`（128 行一块的块号）分成两条路
 | [AMDGPU/Reconstruct/RingsSpec.lean](../../../lean/AMDGPU/Reconstruct/RingsSpec.lean) | `RingsExpected`、`SlotsExpected` |
 | [AMDGPU/Reconstruct/RunSpec.lean](../../../lean/AMDGPU/Reconstruct/RunSpec.lean) | `NextUniqueExpected`、`ConditionalExpected`、`LoopExpected`、`CountedLoopExpected`、`PhasesExpected` |
 | [AMDGPU/Reconstruct/RunUsesSpec.lean](../../../lean/AMDGPU/Reconstruct/RunUsesSpec.lean) | `PartsExpected`、`AfterExpected`、`IterateExpected` |
-| [AMDGPU/Reconstruct/SeparationSpec.lean](../../../lean/AMDGPU/Reconstruct/SeparationSpec.lean) | `RegionsExpected`、`CandidatesExpected`、`DecisionExpected`、`LaunchUniformExpected`、`CheckExpected`、`RoutesExpected` |
+| [AMDGPU/Reconstruct/SeparationSpec.lean](../../../lean/AMDGPU/Reconstruct/SeparationSpec.lean) | `RegionsExpected`、`CandidatesExpected`、`DecisionExpected`、`LaunchUniformExpected`、`CheckExpected`、`RoutesExpected`、`RunsExpected` |
 | [AMDGPU/Reconstruct/SequentialSpec.lean](../../../lean/AMDGPU/Reconstruct/SequentialSpec.lean) | `ReadUniqueExpected`、`SequentialExpected` |
 | [AMDGPU/Reconstruct/SharedCellsSpec.lean](../../../lean/AMDGPU/Reconstruct/SharedCellsSpec.lean) | `SharedCellsExpected`、`SingleWriterExpected`、`CorrectWithExpected`、`EitherWriterExpected` |
 | [AMDGPU/Reconstruct/SoloAtomicSpec.lean](../../../lean/AMDGPU/Reconstruct/SoloAtomicSpec.lean) | `AtomicNextExpected`、`SoloAtomicExpected`、`SharedAtomicExpected` |

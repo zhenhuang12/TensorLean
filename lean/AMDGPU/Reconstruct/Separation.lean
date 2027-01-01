@@ -413,29 +413,20 @@ theorem entry_piece {env : Env} {G : Graph} {op : SymOp} {entry : Stored}
     · cases stored
   | _ => cases stored
 
-theorem global_piece {Group : Type} {waves : Nat} {start : Machine Group waves} {G : Graph}
-    {events : List Event} {g : Group} {i : Fin waves} {entry : Stored}
-    (member : entry ∈ (Footprint.allStores start G events).global (g, i)) :
-    Machine.Runs start g i ∧ ∃ (n : Fin (globalPieces events).length) (lane : Fin 64),
+theorem run_piece {env : Env} {G : Graph} {events : List Event} {entry : Stored}
+    (member : entry ∈ (operations env G events).flatMap fun issued => entriesOf issued.2 .global) :
+    ∃ (n : Fin (globalPieces events).length) (lane : Fin 64),
       let piece := (globalPieces events)[n]
-      let env := storeEnv start G events g i
       (laneMask env G piece.maskLow piece.maskHigh)[lane] = true ∧
       piece.address.byte? env G piece.delta lane = some entry.address ∧
       entry = ⟨entry.address, piece.size, G.value env piece.data lane⟩ := by
-  simp only [Footprint.allStores] at member
-  split at member
-  swap
-  · cases member
-  rename_i runs
-  refine ⟨runs, ?_⟩
   obtain ⟨issued, inside, member⟩ := List.mem_flatMap.mp member
   obtain ⟨event, listed, found⟩ := List.mem_filterMap.mp inside
-  have reached (op : SymOp) (same : issued.2 = op.denote (storeEnv start G events g i) G)
+  have reached (op : SymOp) (same : issued.2 = op.denote env G)
       (within : ∀ piece ∈ pieces op, piece ∈ events.flatMap fun
         | .access _ op | .update _ op | .readback _ op _ => pieces op
         | _ => []) : ∃ (n : Fin (globalPieces events).length) (lane : Fin 64),
       let piece := (globalPieces events)[n]
-      let env := storeEnv start G events g i
       (laneMask env G piece.maskLow piece.maskHigh)[lane] = true ∧
       piece.address.byte? env G piece.delta lane = some entry.address ∧
       entry = ⟨entry.address, piece.size, G.value env piece.data lane⟩ := by
@@ -452,6 +443,22 @@ theorem global_piece {Group : Type} {waves : Nat} {start : Machine Group waves} 
   all_goals
     subst found
     exact reached _ rfl fun piece own => List.mem_flatMap.mpr ⟨_, listed, own⟩
+
+theorem global_piece {Group : Type} {waves : Nat} {start : Machine Group waves} {G : Graph}
+    {events : List Event} {g : Group} {i : Fin waves} {entry : Stored}
+    (member : entry ∈ (Footprint.allStores start G events).global (g, i)) :
+    Machine.Runs start g i ∧ ∃ (n : Fin (globalPieces events).length) (lane : Fin 64),
+      let piece := (globalPieces events)[n]
+      let env := storeEnv start G events g i
+      (laneMask env G piece.maskLow piece.maskHigh)[lane] = true ∧
+      piece.address.byte? env G piece.delta lane = some entry.address ∧
+      entry = ⟨entry.address, piece.size, G.value env piece.data lane⟩ := by
+  simp only [Footprint.allStores] at member
+  split at member
+  swap
+  · cases member
+  rename_i runs
+  exact ⟨runs, run_piece member⟩
 
 /-! ### The check -/
 
@@ -745,65 +752,121 @@ theorem piece_address {env : Env} {G : Graph} (wf : G.Wf) {forms : Log (Option W
     simp only [Option.some.injEq] at stored
     omega
 
-theorem routes_expected : RoutesExpected := by
-  intro Group waves start take sites atoms regions G wf computed passed layout placed dims groups
-  have parts (g : Group) := (decision_expected _ _ _ _ _ _ _ _).mp (passed g)
-  have known (g : Group) (i : Fin waves) (runs : Machine.Runs start g i) :
-      Wide.Known? (atoms g) (storeEnv start (G g) (take g).events g i) (G g) ((sites g).forms i) :=
-    computed g i ▸ Wide.wides_known (wf g i runs) ((layout g).uniform i runs)
-  let stored (g : Group) (i : Fin waves) (entry : Stored) (n : Nat) (lane : Fin 64) (tensor : Tensor) (region : Region) :
+theorem offset_append : ∀ {axes outer : List Axis} {xs ys : List Nat}, xs.length = axes.length →
+    offset (axes ++ outer) (xs ++ ys) = offset axes xs + offset outer ys
+  | [], _, [], _, _ => by simp [offset]
+  | axis :: axes, outer, x :: xs, ys, same => by
+    simp only [List.cons_append, offset, offset_append (Nat.succ.inj same), Nat.add_assoc]
+  | [], _, _ :: _, _, same => by cases same
+  | _ :: _, _, [], _, same => by cases same
+
+theorem inRange_left : ∀ {axes outer : List Axis} {xs ys : List Nat}, xs.length = axes.length →
+    InRange (axes ++ outer) (xs ++ ys) → InRange axes xs
+  | [], _, [], _, _, _ => trivial
+  | _ :: _, _, _ :: _, _, same, inside => ⟨inside.1, inRange_left (Nat.succ.inj same) inside.2⟩
+  | [], _, _ :: _, _, same, _ => by cases same
+  | _ :: _, _, [], _, same, _ => by cases same
+
+theorem indices_length {atoms : Nat → Word} : ∀ {dims : List Dim} {digits : List Nat}, fits dims digits = true →
+    (indices atoms dims digits).length = dims.length
+  | [], [], _ => rfl
+  | _ :: _, _ :: _, inside => by
+    simp only [fits, Bool.and_eq_true] at inside
+    simp only [indices, List.length_cons, indices_length inside.2]
+  | [], _ :: _, h => by simp [fits] at h
+  | _ :: _, [], h => by simp [fits] at h
+
+theorem runs_expected : RunsExpected := by
+  intro Key waves runs env G events sites atoms outer regions wf computed passed layout nested apart distinct
+  have parts (k : Key) := (decision_expected _ _ _ _ _ _ _ _).mp (passed k)
+  have known (k : Key) (i : Fin waves) (on : runs k i) :
+      Wide.Known? (atoms k) (env k i) (G k) ((sites k).forms i) :=
+    computed k i ▸ Wide.wides_known (wf k i on) ((layout k).uniform i on)
+  let stored (k : Key) (i : Fin waves) (entry : Stored) (n : Nat) (lane : Fin 64) (tensor : Tensor) (region : Region) :
       Prop :=
-    (∃ piece, (globalPieces (take g).events)[n]? = some piece ∧
-      silent (G g) ((sites g).forms i) (sites g).fuel piece lane = false ∧
-      entry = ⟨region.base + offset region.axes (indices (atoms g) tensor.dims ((sites g).place i n lane).2),
-        region.size, (G g).value (storeEnv start (G g) (take g).events g i) piece.data lane⟩) ∧
-    (sites g).tensors[((sites g).place i n lane).1]? = some tensor ∧
-    regions[((sites g).place i n lane).1]? = some region ∧ fits tensor.dims ((sites g).place i n lane).2 = true ∧
-    InRange region.axes (indices (atoms g) tensor.dims ((sites g).place i n lane).2)
+    let index := indices (atoms k) tensor.dims ((sites k).place i n lane).2 ++ outer k ((sites k).place i n lane).1
+    (∃ piece, (globalPieces (events k))[n]? = some piece ∧
+      silent (G k) ((sites k).forms i) (sites k).fuel piece lane = false ∧
+      entry = ⟨region.base + offset region.axes index, region.size, (G k).value (env k i) piece.data lane⟩) ∧
+    (sites k).tensors[((sites k).place i n lane).1]? = some tensor ∧
+    regions[((sites k).place i n lane).1]? = some region ∧ fits tensor.dims ((sites k).place i n lane).2 = true ∧
+    InRange region.axes index
   -- What the check says about one stored value.
-  have located (w : Group × Fin waves) (entry : Stored)
-      (member : entry ∈ (Footprint.routeStores start take).global w) :
+  have located (w : Key × Fin waves) (entry : Stored)
+      (member : entry ∈ runStores (runs w.1 w.2) (env w.1 w.2) (G w.1) (events w.1)) :
       ∃ n lane tensor region, stored w.1 w.2 entry n lane tensor region := by
-    obtain ⟨g, i⟩ := w
-    change entry ∈ (Footprint.allStores start (G g) (take g).events).global (g, i) at member
-    obtain ⟨runs, n, lane, enabled, address, value⟩ := global_piece member
-    have listed : (globalPieces (take g).events)[n.val]? = some (globalPieces (take g).events)[n] :=
+    obtain ⟨k, i⟩ := w
+    simp only [runStores] at member
+    split at member
+    swap
+    · cases member
+    rename_i on
+    obtain ⟨n, lane, enabled, address, value⟩ := run_piece member
+    have listed : (globalPieces (events k))[n.val]? = some (globalPieces (events k))[n] :=
       List.getElem?_eq_getElem n.isLt
-    have loud := not_silent (fuel := (sites g).fuel) (wf g i runs) (known g i runs) enabled address
-    obtain ⟨_, found', site⟩ := (parts g).1 i n lane ⟨_, listed, loud⟩
+    have loud := not_silent (fuel := (sites k).fuel) (wf k i on) (known k i on) enabled address
+    obtain ⟨_, found', site⟩ := (parts k).1 i n lane ⟨_, listed, loud⟩
     cases listed.symm.trans found'
-    obtain ⟨tensor, found, -⟩ := pieceAt_fits site
-    have lengths := congrArg List.length (layout g).size
+    obtain ⟨tensor, found, digits⟩ := pieceAt_fits site
+    have lengths := congrArg List.length (layout k).size
     simp only [List.length_map] at lengths
-    obtain ⟨region, foundRegion⟩ : ∃ region, regions[((sites g).place i n lane).1]? = some region :=
+    obtain ⟨region, foundRegion⟩ : ∃ region, regions[((sites k).place i n lane).1]? = some region :=
       ⟨_, List.getElem?_eq_getElem (lengths ▸ (List.getElem?_eq_some_iff.mp found).1)⟩
     have size : region.size = tensor.size := by
-      have := congrArg (·[((sites g).place i n lane).1]?) (layout g).size
+      have := congrArg (·[((sites k).place i n lane).1]?) (layout k).size
       simpa [foundRegion, found] using this
-    have inside := (layout g).inside i runs n _ listed lane tensor region found foundRegion enabled ⟨_, address⟩
-    obtain ⟨digits, address, size⟩ := piece_address (wf g i runs) (known g i runs) ((layout g).uniform i runs).product
-      site found size
-      (fun pointer member => (layout g).base i runs _ tensor region found foundRegion pointer member lane)
-      ((layout g).strides _ tensor region found foundRegion)
-      (placed.nested region (List.mem_of_getElem? foundRegion)).2 inside address
-    exact ⟨n, lane, tensor, region, ⟨_, listed, loud, by rw [value, address, size]⟩, found, foundRegion, digits, inside⟩
+    have inside := (layout k).inside i on n _ listed lane tensor region found foundRegion enabled ⟨_, address⟩
+    obtain ⟨strides, small⟩ := (layout k).strides _ tensor region found foundRegion
+    have long : (indices (atoms k) tensor.dims ((sites k).place i n lane).2).length =
+        (region.axes.take tensor.dims.length).length := by
+      rw [indices_length digits]; simpa using congrArg List.length strides
+    have split : region.axes = region.axes.take tensor.dims.length ++ region.axes.drop tensor.dims.length :=
+      (List.take_append_drop _ _).symm
+    have inner := inside
+    rw [split] at inner
+    -- The part of the tensor to which the pointer leads.
+    obtain ⟨-, address, size⟩ := piece_address
+      (region := ⟨region.base + offset (region.axes.drop tensor.dims.length) (outer k ((sites k).place i n lane).1),
+        region.size, region.axes.take tensor.dims.length⟩)
+      (wf k i on) (known k i on) ((layout k).uniform i on).product site found size
+      (fun pointer member => (layout k).base i on _ tensor region found foundRegion pointer member lane)
+      strides small (inRange_left long inner) address
+    refine ⟨n, lane, tensor, region, ⟨_, listed, loud, ?_⟩, found, foundRegion, digits, inside⟩
+    have whole := offset_append (outer := region.axes.drop tensor.dims.length)
+      (ys := outer k ((sites k).place i n lane).1) long
+    rw [← split] at whole
+    have total : region.base + offset (region.axes.drop tensor.dims.length) (outer k ((sites k).place i n lane).1) +
+        offset (region.axes.take tensor.dims.length) (indices (atoms k) tensor.dims ((sites k).place i n lane).2) =
+        region.base + offset region.axes (indices (atoms k) tensor.dims ((sites k).place i n lane).2 ++
+          outer k ((sites k).place i n lane).1) := by rw [whole]; omega
+    exact value.trans (by rw [address, size, total])
+  constructor
+  swap
+  · intro k i entry member
+    obtain ⟨n, lane, tensor, region, ⟨_, -, -, rfl⟩, -, found, -, inside⟩ := located (k, i) entry member
+    have := offset_span (size := region.size) inside
+    refine ⟨region, List.mem_of_getElem? found, Nat.le_add_right _ _, ?_⟩
+    dsimp only [Region.end] at this ⊢
+    omega
   classical
   -- The place of a stored value in the tensors.
-  let spot (w : Group × Fin waves) (entry : Stored) : Nat × List Nat :=
-    if member : entry ∈ (Footprint.routeStores start take).global w then
+  let spot (w : Key × Fin waves) (entry : Stored) : Nat × List Nat :=
+    if member : entry ∈ runStores (runs w.1 w.2) (env w.1 w.2) (G w.1) (events w.1) then
       let n := (located w entry member).choose
       let lane := (located w entry member).choose_spec.choose
       let tensor := (located w entry member).choose_spec.choose_spec.choose
-      (((sites w.1).place w.2 n lane).1, indices (atoms w.1) tensor.dims ((sites w.1).place w.2 n lane).2)
+      (((sites w.1).place w.2 n lane).1, indices (atoms w.1) tensor.dims ((sites w.1).place w.2 n lane).2 ++
+        outer w.1 ((sites w.1).place w.2 n lane).1)
     else (0, [])
-  have spotted (w : Group × Fin waves) (entry : Stored)
-      (member : entry ∈ (Footprint.routeStores start take).global w) :
+  have spotted (w : Key × Fin waves) (entry : Stored)
+      (member : entry ∈ runStores (runs w.1 w.2) (env w.1 w.2) (G w.1) (events w.1)) :
       ∃ n lane tensor region, stored w.1 w.2 entry n lane tensor region ∧
         spot w entry = (((sites w.1).place w.2 n lane).1,
-          indices (atoms w.1) tensor.dims ((sites w.1).place w.2 n lane).2) := by
+          indices (atoms w.1) tensor.dims ((sites w.1).place w.2 n lane).2 ++
+            outer w.1 ((sites w.1).place w.2 n lane).1) := by
     obtain ⟨region, facts⟩ := (located w entry member).choose_spec.choose_spec.choose_spec
     exact ⟨_, _, _, region, facts, dite_eq_left member⟩
-  refine regions_expected _ _ regions spot (fun region member => (placed.nested region member).1) placed.apart ?_ ?_
+  refine regions_expected _ _ regions spot nested apart ?_ ?_
   · intro w entry member
     obtain ⟨n, lane, tensor, region, ⟨⟨_, -, -, value⟩, -, found, -, inside⟩, equal⟩ := spotted w entry member
     rw [equal]
@@ -815,13 +878,12 @@ theorem routes_expected : RoutesExpected := by
       spotted w b right
     rw [equalA, equalB, Prod.mk.injEq] at same
     obtain ⟨number, digits⟩ := same
-    have shape : tensor.dims = tensor'.dims := by
-      have := congrArg (·[((sites v.1).place v.2 n lane).1]?) (dims v.1 w.1)
-      rw [List.getElem?_map, List.getElem?_map, foundA, number, foundB] at this
-      exact Option.some.inj this
+    obtain ⟨shape, coordinates⟩ := distinct v.1 w.1 _ tensor tensor' ⟨v.2, n, lane, piece, pieceA, loudA, rfl⟩
+      ⟨w.2, n', lane', piece', pieceB, loudB, number.symm⟩ foundA (number ▸ foundB)
     rw [shape] at fitsA digits
-    obtain ⟨equal, coordinates⟩ := indices_unique fitsA fitsB digits
-    have together : v.1 = w.1 := groups v.1 w.1 tensor (List.mem_of_getElem? foundA) (shape ▸ coordinates)
+    obtain ⟨digits, outside⟩ := List.append_inj digits ((indices_length fitsA).trans (indices_length fitsB).symm)
+    obtain ⟨equal, same⟩ := indices_unique fitsA fitsB digits
+    have together : v.1 = w.1 := coordinates (shape ▸ same) (number ▸ outside)
     obtain ⟨g, i⟩ := v
     obtain ⟨h, j⟩ := w
     dsimp only at together
@@ -832,6 +894,33 @@ theorem routes_expected : RoutesExpected := by
     cases foundA.symm.trans foundB
     cases regionA.symm.trans regionB
     exact ⟨rfl, by rw [valueA, valueB]⟩
+
+theorem routes_expected : RoutesExpected := by
+  intro Group waves start take sites atoms regions G wf computed passed layout placed dims groups
+  have all := (runs_expected Group waves (Machine.Runs start)
+    (fun g => storeEnv start (G g) (take g).events g) G (fun g => (take g).events) sites atoms (fun _ _ => []) regions
+    wf computed passed (fun g => ?_) (fun region member => (placed.nested region member).1) placed.apart ?_).1
+  · exact all
+  · have whole (n : Nat) (tensor : Tensor) (region : Region) (found : (sites g).tensors[n]? = some tensor)
+        (foundRegion : regions[n]? = some region) : region.axes.length = tensor.dims.length := by
+      simpa using (congrArg List.length ((layout g).strides n tensor region found foundRegion)).symm
+    refine ⟨(layout g).uniform, (layout g).size, ?_, ?_, ?_⟩
+    · intro i on n tensor region found foundRegion pointer member lane
+      rw [(layout g).base i on n tensor region found foundRegion pointer member lane,
+        List.drop_eq_nil_of_le (Nat.le_of_eq (whole n tensor region found foundRegion))]
+      rfl
+    · intro n tensor region found foundRegion
+      rw [List.take_of_length_le (Nat.le_of_eq (whole n tensor region found foundRegion))]
+      exact ⟨(layout g).strides n tensor region found foundRegion,
+        (placed.nested region (List.mem_of_getElem? foundRegion)).2⟩
+    · intro i on n piece listed lane tensor region found foundRegion enabled address
+      rw [List.append_nil]
+      exact (layout g).inside i on n piece listed lane tensor region found foundRegion enabled address
+  · intro g h number tensor tensor' _ _ found found'
+    refine ⟨?_, fun same _ => groups g h tensor (List.mem_of_getElem? found) same⟩
+    have := congrArg (·[number]?) (dims g h)
+    rw [List.getElem?_map, List.getElem?_map, found, found'] at this
+    exact Option.some.inj this
 
 theorem check_expected : CheckExpected := by
   intro Group waves start G events uniforms forms fuel tensors place atoms regions wf computed passed layout
