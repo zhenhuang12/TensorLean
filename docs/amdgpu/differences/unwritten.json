@@ -1,24 +1,4 @@
 {
-  "bwd-preprocess-storage": {
-    "reason": "`_bwd_preprocess` 的存储超过 2^31 - 1 字节。页面 bwd-preprocess-storage 在证书仓的合流分支，合流后删去本条",
-    "scopes": [
-      {
-        "targets": [
-          "gfx950",
-          "gfx942"
-        ],
-        "goals": [
-          "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
-          "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
-          "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean",
-          "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean"
-        ],
-        "kernels": [
-          "AITER/_bwd_preprocess"
-        ]
-      }
-    ]
-  },
   "dq-convert-gfx942-wait": {
     "reason": "gfx942 的 `dq_convert` 汇编对象在读回写入寄存器前就使用该寄存器，缺少 s_waitcnt，证书是反证",
     "scopes": [
@@ -34,6 +14,25 @@
         ],
         "kernels": [
           "AITER/fmha_bwd_hd128_dq_convert_bf16_rtna"
+        ]
+      }
+    ]
+  },
+  "dq-convert-structure": {
+    "reason": "PTX 的 `all_structural` 还陈述视图形式、输出位置、读取落点、唯一写者和元素写全，AMD 的对应命题只陈述写入落在 dQ 的一行内",
+    "scopes": [
+      {
+        "targets": [
+          "gfx950"
+        ],
+        "goals": [
+          "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_34d799a439/Goal.lean",
+          "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_92dafa3090/Goal.lean",
+          "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_0a3cf1ea0b/Goal.lean",
+          "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_8a6783f887/Goal.lean"
+        ],
+        "kernels": [
+          "AITER/fmha_bwd_hd128_dq_convert_bf16"
         ]
       }
     ]
@@ -266,7 +265,7 @@
     ]
   },
   "result-form-asm-ck": {
-    "reason": "汇编和 CK 路线的数值命题约束派发结束后的值，PTX 约束每次写出的值，部分 Goal 另有固定求和式",
+    "reason": "汇编和 CK 路线的数值命题约束派发结束后的值，PTX 约束每次写出的值，部分 Goal 另有固定求和式。竞争、终止和内存保护的陈述对象也与 PTX 不同，见 execution-form",
     "scopes": [
       {
         "targets": [

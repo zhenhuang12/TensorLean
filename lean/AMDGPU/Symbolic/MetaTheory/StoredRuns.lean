@@ -109,7 +109,8 @@ theorem SymOp.denote_env {G : Graph} {env env' : Env} {op : SymOp}
       unfold laneMask; rw [same.1, same.2.1]
     simp only [SymOp.denote]
     rw [mask]
-    exact congrArg (Pending.store _) (List.flatMap_congr fun lane _ => by rw [words])
+    refine congrArg (fun writes => Pending.store _ writes _) (List.flatMap_congr fun lane _ => ?_)
+    rw [words]
 
 section
 

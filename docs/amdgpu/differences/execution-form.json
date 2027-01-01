@@ -1,0 +1,87 @@
+{
+  "title": "竞争、终止和内存保护的陈述对象",
+  "modules": [
+    "AMDGPU/Shared/ExecutionForm.lean"
+  ],
+  "scopes": {
+    "fa2-delta": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/_bwd_preprocess"
+      ],
+      "included": "从 ABI 启动状态出发的每个可达状态：同一次启动的所有执行在同一步数内结束，不同 wave 的未完成操作不冲突（lds-same-value 允许的 LDS 写入除外），输出以外的字节保持初值。",
+      "excluded": "PTX 的下列结论没有对应：同步计划的六项条件，从其他起点出发的无死锁结论，全局内存的唯一写入者，内存事件图的顺序一致性与读取来源，同一 wave 内不同 lane 的比较，以及任意 CTA 子集和任意初始寄存器上的内存保护。"
+    },
+    "fa2-convert-gfx950": {
+      "targets": [
+        "gfx950"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_34d799a439/Goal.lean",
+        "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_92dafa3090/Goal.lean",
+        "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_0a3cf1ea0b/Goal.lean",
+        "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_8a6783f887/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_bwd_hd128_dq_convert_bf16"
+      ],
+      "included": "从 ABI 启动状态出发的每个可达状态：同一次启动的所有执行在同一步数内结束，不同 wave 的未完成操作不冲突（lds-same-value 允许的 LDS 写入除外），输出以外的字节保持初值。",
+      "excluded": "PTX 的下列结论没有对应：同步计划的六项条件，从其他起点出发的无死锁结论，全局内存的唯一写入者，内存事件图的顺序一致性与读取来源，同一 wave 内不同 lane 的比较，以及任意 CTA 子集和任意初始寄存器上的内存保护。"
+    },
+    "fa2-forward": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_fwd_kernel/b211300add/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_7e0b7a03f1/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_ee82cff400/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm90_865a5c6c44/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/e222ebdbde/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_1baba86277/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_ae8a308958/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm90_7a73229ae3/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/d2d2148642/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_025ad74804/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_ed948d0176/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm90_420008ed0f/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/attn_fwd"
+      ],
+      "included": "从 ABI 启动状态出发的每个可达状态：同一次启动的所有执行在同一步数内结束，不同 wave 的未完成操作不冲突（lds-same-value 允许的 LDS 写入除外），输出以外的字节保持初值。",
+      "excluded": "PTX 的下列结论没有对应：同步计划的六项条件，从其他起点出发的无死锁结论，全局内存的唯一写入者，内存事件图的顺序一致性与读取来源，同一 wave 内不同 lane 的比较，以及任意 CTA 子集和任意初始寄存器上的内存保护。"
+    },
+    "fa2-backward": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/cc284c516e/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_007c00fefd/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_f1c1de48c8/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_2547bedbce/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_5be3ae0a6d/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_c537daee20/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_1eb1a555e6/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/bwd_kernel_fused_noncausal"
+      ],
+      "included": "从 ABI 启动状态出发的每个可达状态：同一次启动的所有执行在同一步数内结束，不同 wave 的未完成操作不冲突（lds-same-value 允许的 LDS 写入除外），输出以外的字节保持初值。",
+      "excluded": "PTX 的下列结论没有对应：同步计划的六项条件，从其他起点出发的无死锁结论，全局内存的唯一写入者，内存事件图的顺序一致性与读取来源，同一 wave 内不同 lane 的比较，以及任意 CTA 子集和任意初始寄存器上的内存保护。"
+    }
+  }
+}

@@ -174,29 +174,37 @@ theorem Allows.current {m : Machine Group waves} {g : Group} {op : Pending} {res
     simp only [Machine.found, atomic, Bool.cond_true]
     exact (allowed.base byte).elim id fun h => current _ h.2
 
-theorem write_back_expected : WriteBackExpected := by
-  intro Group _ waves program m m₁ m₂ m₃ m₄ g i j store byte stores only stored covered back after
-  have quiet : ∀ {a b : Machine Group waves}, Undisturbed program byte a b → (∀ value, ¬a.stale (.late j) g byte value) →
-      ∀ value, ¬b.stale (.late j) g byte value := fun run none =>
-    run.keeps (fun m => ∀ value, ¬m.stale (.late j) g byte value) none (fun _ _ _ old h => by rw [old]; exact h)
-      fun _ _ _ _ _ _ h _ silent value old => old.1.elim (h value) fun own => silent own.2.writes
-  obtain ⟨before, early⟩ : Undisturbed program byte m₁ m₂ ∧ ∀ value, ¬m₂.stale (.late j) g byte value := by
-    rcases covered with ⟨rfl, ordered, before⟩ | ⟨start, issued, launched, reached, before, none, later⟩
-    · refine ⟨before, quiet before ?_⟩
-      obtain ⟨rest, result, -, rfl⟩ := stored
-      exact fun value old => (old.2.1 rfl stores).elim (· rfl) ordered
-    · exact ⟨before.trans later, quiet later fun value old => none ((marks_wait launched (before.reachable reached) g j byte value).1 old)⟩
-  have mine := before.private (stored.private stores only)
+/-- Marks of stores that a write-back misses come only with a store. -/
+theorem Undisturbed.covers {program : Program} {byte : Nat} {m m' : Machine Group waves} (run : Undisturbed program byte m m') {g : Group}
+    {j : Fin waves} (none : ∀ value, ¬m.stale (.late j) g byte value) : ∀ value, ¬m'.stale (.late j) g byte value :=
+  run.keeps (fun m => ∀ value, ¬m.stale (.late j) g byte value) none (fun _ _ _ old h => by rw [old]; exact h)
+    fun _ _ _ _ _ _ h _ silent value old => old.1.elim (h value) fun own => silent own.2.writes
+
+/-- A write-back that misses no store of the byte makes it the same for everybody. -/
+theorem Private.written_back {m m' : Machine Group waves} {g : Group} {j : Fin waves} {byte : Nat} (mine : m.Private g byte)
+    (early : ∀ value, ¬m.stale (.late j) g byte value) (back : m.Finishes m' g j (.cacheControl .writeBack)) :
+    m'.Settled byte ∧ m'.global byte = m.global byte := by
   obtain ⟨rest, result, allowed, rfl⟩ := back
   have silent : ¬(Pending.cacheControl .writeBack).WritesAt .global byte := fun ⟨_, member, _⟩ => by cases member
-  have mine' : (m₂.complete g j (.cacheControl .writeBack) rest result).Private g byte := mine.quiet allowed silent
-  have clean : ∀ h value, ¬(m₂.complete g j (.cacheControl .writeBack) rest result).dirty h byte value := by
+  have mine' : (m.complete g j (.cacheControl .writeBack) rest result).Private g byte := mine.quiet allowed silent
+  have clean : ∀ h value, ¬(m.complete g j (.cacheControl .writeBack) rest result).dirty h byte value := by
     rintro h value (⟨-, never, -⟩ | ⟨dirty, kept⟩)
     · exact silent never.writes
     · obtain ⟨rfl, -⟩ := mine.own h value dirty
       exact kept ⟨rfl, .inr ⟨rfl, ⟨value, dirty⟩, fun h value dirty => (mine.own h value dirty).1, early⟩⟩
-  have settled := after.settled ⟨clean, fun value old => (mine'.behind value old).resolve_right fun ⟨own, dirty⟩ => clean g own dirty⟩
-  have same : m₄.global byte = m₁.global byte := after.global.trans ((allowed.kept silent).trans before.global)
+  exact ⟨⟨clean, fun value old => (mine'.behind value old).resolve_right fun ⟨own, dirty⟩ => clean g own dirty⟩, allowed.kept silent⟩
+
+theorem write_back_expected : WriteBackExpected := by
+  intro Group _ waves program m m₁ m₂ m₃ m₄ g i j store byte stores only stored covered back after
+  obtain ⟨before, early⟩ : Undisturbed program byte m₁ m₂ ∧ ∀ value, ¬m₂.stale (.late j) g byte value := by
+    rcases covered with ⟨rfl, ordered, before⟩ | ⟨start, issued, launched, reached, before, none, later⟩
+    · refine ⟨before, before.covers ?_⟩
+      obtain ⟨rest, result, -, rfl⟩ := stored
+      exact fun value old => (old.2.1 rfl stores).elim (· rfl) ordered
+    · exact ⟨before.trans later, later.covers fun value old => none ((marks_wait launched (before.reachable reached) g j byte value).1 old)⟩
+  obtain ⟨settled, same⟩ := (before.private (stored.private stores only)).written_back early back
+  have settled := after.settled settled
+  have same := after.global.trans (same.trans before.global)
   exact ⟨settled, same, fun h op result allowed => (allowed.current (settled.current h)).trans same⟩
 
 theorem late_store_expected : LateStoreExpected := by
@@ -210,34 +218,42 @@ theorem own_atomic_expected : OwnAtomicExpected := by
   intro Group _ waves program m m₁ m₂ g i store byte stores only stored before op result allowed
   exact (allowed.current (before.private (stored.private stores only)).current).trans before.global
 
-theorem invalidate_expected : InvalidateExpected := by
-  intro Group _ waves program start issued m m₁ m₂ h j byte launched reached settled none before done after value seen
-  have known : m.Settled byte ∧ m.global byte = issued.global byte ∧ ∀ value, m.stale (.kept j) h byte value → value = m.global byte :=
-    before.keeps (fun m' => m'.Settled byte ∧ m'.global byte = issued.global byte ∧ ∀ value, m'.stale (.kept j) h byte value → value = m'.global byte)
-      ⟨settled, rfl, fun value old => (none ((marks_wait launched reached h j byte value).2 old)).elim⟩
-      (fun _ _ same old h => by unfold Settled dirty behind at h ⊢; rw [same, old]; exact h)
+/-- What a load may return after an invalidation of its workgroup that was issued when the workgroup already found the last value. -/
+theorem visible_acquired {program : Program} {start issued m m₁ m₂ : Machine Group waves} {h : Group} {j : Fin waves} {byte : Nat}
+    (launched : start.Launched) (reached : Reachable program start issued) (found : issued.Private h byte)
+    (none : .cacheControl .invalidate ∉ (issued.wave h j).outstanding) (before : Undisturbed program byte issued m)
+    (done : m.Finishes m₁ h j (.cacheControl .invalidate)) (after : Undisturbed program byte m₁ m₂) {value : BitVec 8}
+    (seen : m₂.Visible h .vector .global byte value) :
+    value = issued.global byte ∨ ∃ g i, ∃ op ∈ (m₂.wave g i).outstanding, op.Early .global byte value := by
+  have known : m.Private h byte ∧ m.global byte = issued.global byte ∧ ∀ value, m.stale (.kept j) h byte value → value = m.global byte :=
+    before.keeps (fun m' => m'.Private h byte ∧ m'.global byte = issued.global byte ∧ ∀ value, m'.stale (.kept j) h byte value → value = m'.global byte)
+      ⟨found, rfl, fun value old => (none ((marks_wait launched reached h j byte value).2 old)).elim⟩
+      (fun _ _ same old ⟨mine, now, kept⟩ => ⟨mine.of_same same old, by rw [same]; exact now, by rw [same, old]; exact kept⟩)
       fun m' g i op rest result known allowed silent => by
         have kept : (m'.complete g i op rest result).global byte = m'.global byte := allowed.kept silent
-        refine ⟨known.1.complete allowed fun stores => silent stores.writes, kept.trans known.2.1, fun value old => ?_⟩
+        refine ⟨known.1.quiet allowed silent, kept.trans known.2.1, fun value old => ?_⟩
         rw [kept]
-        exact old.1.elim (known.2.2 value) known.1.held
+        exact old.1.elim (known.2.2 value) (known.1.current value)
   obtain ⟨rest, result, allowed, rfl⟩ := done
   have silent : ¬(Pending.cacheControl .invalidate).WritesAt .global byte := fun ⟨_, member, _⟩ => by cases member
-  have settled' := known.1.complete (i := j) (rest := rest) allowed fun stores => silent stores.writes
   have kept : (m.complete h j (.cacheControl .invalidate) rest result).global byte = m.global byte := allowed.kept silent
   have same : m₂.global byte = issued.global byte := after.global.trans (kept.trans known.2.1)
-  have fresh : m₂.Settled byte ∧ ∀ value, m₂.stale .vector h byte value → value = m₂.global byte :=
-    after.keeps (fun m' => m'.Settled byte ∧ ∀ value, m'.stale .vector h byte value → value = m'.global byte)
-      ⟨settled', fun value old => (known.2.2 value (old.2.2 rfl rfl)).trans kept.symm⟩
-      (fun _ _ same old h => by unfold Settled dirty behind at h ⊢; rw [same, old]; exact h)
-      fun m' g i op rest result known allowed silent => ⟨known.1.complete allowed fun stores => silent stores.writes, fun value old => by
+  have fresh : m₂.Private h byte ∧ ∀ value, m₂.stale .vector h byte value → value = m₂.global byte :=
+    after.keeps (fun m' => m'.Private h byte ∧ ∀ value, m'.stale .vector h byte value → value = m'.global byte)
+      ⟨known.1.quiet allowed silent, fun value old => (known.2.2 value (old.2.2 rfl rfl)).trans kept.symm⟩
+      (fun _ _ same old ⟨mine, held⟩ => ⟨mine.of_same same old, by rw [same, old]; exact held⟩)
+      fun m' g i op rest result known allowed silent => ⟨known.1.quiet allowed silent, fun value old => by
         rw [show (m'.complete g i op rest result).global byte = m'.global byte from allowed.kept silent]
-        exact old.1.elim (known.2 value) known.1.held⟩
+        exact old.1.elim (known.2 value) (known.1.current value)⟩
   rcases seen with now | ⟨-, held | old⟩ | ⟨g, i, -, op, member, early⟩
   · exact .inl (now.trans same)
-  · exact .inl ((fresh.1.held held).trans same)
+  · exact .inl ((fresh.1.current value held).trans same)
   · exact .inl ((fresh.2 value old).trans same)
   · exact .inr ⟨g, i, op, member, early⟩
+
+theorem invalidate_expected : InvalidateExpected := by
+  intro Group _ waves program start issued m m₁ m₂ h j byte launched reached settled none before done after value seen
+  exact visible_acquired launched reached (settled.private h) none before done after seen
 
 theorem old_load_expected : OldLoadExpected := by
   rintro Group _ waves program m m₁ g h i op byte other - ⟨rest, result, -, rfl⟩

@@ -37,7 +37,7 @@ private def numbered (G : Graph) (events : List Event) : List Id :=
     | some ⟨.lanes (.fmul _), [_, base]⟩ => [base]
     | _ => []
   let stored := events.flatMap fun
-    | .access _ (.store low high (.lds offset) _) | .access _ (.nstore _ low high (.lds offset) _ _) => [low, high, offset]
+    | .access _ (.store low high (.lds offset) _ _) | .access _ (.nstore _ low high (.lds offset) _ _) => [low, high, offset]
     | _ => []
   (arguments ++ stored).eraseDups
 

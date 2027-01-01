@@ -30,20 +30,21 @@ structure Choices {Group Choice : Type} {waves : Nat} (plan : Choice → Plan Gr
         (plan c').ldsAt h interval = (plan c).ldsAt h interval) ∧
       (plan c').ldsAt g (((path c).point g i n).interval + 1) =
         ((plan c).ldsAt g (((path c).point g i n).interval + 1)).put op.size order
-  /-- Every choice has the same joint words. -/
+  /-- Every choice has the same joint cells. -/
   joint_same : ∀ c c', (cells c').joint = (cells c).joint := by exact fun _ _ => rfl
-  /-- Each joint word may end the interval with any of the values that are stored to it. For every
+  /-- Each word of a joint cell may end the interval with any of the values that are stored to it. For every
   combination some choice has the LDS that results, with the same LDS up to the start of the interval and
   in other workgroups. -/
   joins : ∀ c g interval (value : Nat → Word), interval < (path c).barriers g →
     (∃ byte, (cells c).joint g interval byte ≠ none) →
-    (∀ byte address, (cells c).joint g interval byte = some address →
-      (cells c).joined g interval address (value address)) →
+    (∀ byte cell, (cells c).joint g interval byte = some cell →
+      (cells c).joined g interval (cell.word byte) (value (cell.word byte))) →
     ∃ c', (∀ h s, h ≠ g ∨ s ≤ interval → (plan c').ldsAt h s = (plan c).ldsAt h s) ∧
       (∀ byte, (cells c).joint g interval byte = none →
         (plan c').ldsAt g (interval + 1) byte = (plan c).ldsAt g (interval + 1) byte) ∧
-      ∀ byte address, (cells c).joint g interval byte = some address →
-        (plan c').ldsAt g (interval + 1) byte = wordByte (value address) (byte - address) := by
+      ∀ byte cell, (cells c).joint g interval byte = some cell →
+        (plan c').ldsAt g (interval + 1) byte =
+          wordByte (value (cell.word byte)) (byte - cell.word byte) := by
           exact fun _ _ _ _ _ ⟨_, joint⟩ => (joint rfl).elim
 
 /-- Every execution of a family of plans is free of faults, makes progress and ends. The only conflicts
@@ -57,7 +58,7 @@ def ChoicesExpected : Prop :=
     Choices plan cells path program access start →
     ∃ bound, start.CorrectWith program access (fun byte => ∃ c, (cells c).cell byte ≠ none)
       (fun final => ∃ c, (plan c).Outcome (cells c) final) bound
-      (fun g byte => ∃ c interval, (cells c).joint g interval byte ≠ none)
+      (fun g byte number => ∃ c interval cell, (cells c).joint g interval byte = some cell ∧ cell.number = number)
 
 /-- If every choice leaves the same global memory and no cell is shared and no word joint, the launch has the one
 result that a single plan gives. This is the case where the stored values that differ do not reach
@@ -92,7 +93,7 @@ def ChoicesCertifiedExpected : Prop :=
     ∃ bound, start.CertifiedWith target program access
       (fun byte => ∃ c, (cells c).cell byte ≠ none)
       (fun final => ∃ c, (plan c).Outcome (cells c) final) bound
-      (fun g byte => ∃ c interval, (cells c).joint g interval byte ≠ none)
+      (fun g byte number => ∃ c interval cell, (cells c).joint g interval byte = some cell ∧ cell.number = number)
 
 /-- What `CorrectWith` says of memory, whatever its outcome is: no operation leaves the allowed
 bytes, the others keep their value in every state, and some execution finishes. Without shared and
@@ -100,13 +101,13 @@ joined bytes no race is reachable. -/
 def OutcomeFrameExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (program : Program) (access : Access)
     (start : Machine Group waves) (shared : Nat → Prop) (outcome : Memory → Prop) (bound : Nat)
-    (joined : Group → Nat → Prop),
+    (joined : Group → Nat → Number → Prop),
     start.Launched → start.CorrectWith program access shared outcome bound joined →
     (∀ m, Machine.Reachable program start m →
       (∀ g i, ∀ op ∈ (m.wave g i).outstanding, op.Allowed access) ∧
       (∀ byte, ¬access.writable byte → m.global byte = start.global byte) ∧
       (∀ g byte, access.ldsBytes ≤ byte → m.lds g byte = start.lds g byte) ∧
-      ((∀ byte, ¬shared byte) → (∀ g byte, ¬joined g byte) → ¬m.Race)) ∧
+      ((∀ byte, ¬shared byte) → (∀ g byte number, ¬joined g byte number) → ¬m.Race)) ∧
     ∃ m, Machine.Reachable program start m ∧ m.Finished
 
 /-- What a store leaves when its lanes meet only at equal addresses, for every landing order: each

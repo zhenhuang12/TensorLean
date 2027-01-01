@@ -11,6 +11,7 @@ import AMDGPU.Lowering.Instr.ConvertOnce
 import AMDGPU.Lowering.Instr.ConvertSat
 import AMDGPU.Lowering.Instr.Copy
 import AMDGPU.Lowering.Instr.CopyGroups
+import AMDGPU.Lowering.Instr.CrossGroup
 import AMDGPU.Lowering.Instr.Diverge
 import AMDGPU.Lowering.Instr.Divide
 import AMDGPU.Lowering.Instr.DoubleIntegers
@@ -133,6 +134,10 @@ theorem load_converted_everywhere_expected : LoadConvertedEverywhereExpected :=
 theorem load_narrow_converted_everywhere_expected : LoadNarrowConvertedEverywhereExpected :=
   fun _ _ _ => Rows.load_narrow_converted_expected
 theorem convert_integer_expected : ConvertIntegerExpected := Rows.convert_integer_expected
+theorem load_words_handed_expected : LoadWordsHandedExpected := Rows.load_words_handed_expected
+theorem load_narrow_handed_expected : LoadNarrowHandedExpected := Rows.load_narrow_handed_expected
+theorem acquire_code_expected : AcquireCodeExpected := Rows.acquire_code_expected
+theorem sample_shared_expected : Machine.SampleSharedExpected := Machine.sample_shared_expected
 end Ld
 
 namespace Ldv
@@ -142,6 +147,9 @@ theorem load_converted_everywhere_expected : LoadConvertedEverywhereExpected :=
 theorem load_narrow_converted_everywhere_expected : LoadNarrowConvertedEverywhereExpected :=
   fun _ _ _ => Rows.load_narrow_converted_expected
 theorem split_elements_expected : SplitElementsExpected := Rows.split_elements_expected
+theorem load_words_handed_expected : LoadWordsHandedExpected := Rows.load_words_handed_expected
+theorem load_narrow_handed_expected : LoadNarrowHandedExpected := Rows.load_narrow_handed_expected
+theorem acquire_code_expected : AcquireCodeExpected := Rows.acquire_code_expected
 end Ldv
 
 namespace St
@@ -150,6 +158,11 @@ theorem store_words_everywhere_expected : StoreWordsEverywhereExpected := fun _ 
 theorem store_narrow_everywhere_expected : StoreNarrowEverywhereExpected := fun _ _ _ => Rows.store_narrow_expected
 theorem store_converted_everywhere_expected : StoreConvertedEverywhereExpected :=
   fun _ _ _ => Rows.store_converted_expected
+theorem store_words_for_all_expected : StoreWordsForAllExpected := Rows.store_words_for_all_expected
+theorem store_narrow_for_all_expected : StoreNarrowForAllExpected := Rows.store_narrow_for_all_expected
+theorem release_code_expected : ReleaseCodeExpected := Rows.release_code_expected
+theorem one_group_expected : Machine.OneGroupExpected := Machine.one_group_expected
+theorem sample_shared_expected : Machine.SampleSharedExpected := Machine.sample_shared_expected
 end St
 
 namespace Stv
@@ -157,6 +170,9 @@ theorem join_elements_expected : JoinElementsExpected := Rows.join_elements_expe
 theorem store_converted_everywhere_expected : StoreConvertedEverywhereExpected :=
   fun _ _ _ => Rows.store_converted_expected
 theorem store_words_everywhere_expected : StoreWordsEverywhereExpected := fun _ _ _ => Rows.store_words_expected
+theorem store_words_for_all_expected : StoreWordsForAllExpected := Rows.store_words_for_all_expected
+theorem store_narrow_for_all_expected : StoreNarrowForAllExpected := Rows.store_narrow_for_all_expected
+theorem release_code_expected : ReleaseCodeExpected := Rows.release_code_expected
 end Stv
 
 namespace StBulk
@@ -368,6 +384,11 @@ theorem copy_words_everywhere_expected : CopyWordsEverywhereExpected := fun _ _ 
 theorem fill_byte_everywhere_expected : FillByteEverywhereExpected := fun _ _ _ => Rows.fill_byte_expected
 theorem async_copy_everywhere_expected : AsyncCopyEverywhereExpected := fun _ _ _ => Rows.async_copy_expected
 theorem async_copy_turns_expected : AsyncCopyTurnsExpected := Rows.async_copy_turns_expected
+theorem performs_leaves_expected : PerformsLeavesExpected := Rows.performs_leaves_expected
+theorem store_words_for_all_expected : StoreWordsForAllExpected := Rows.store_words_for_all_expected
+theorem store_narrow_for_all_expected : StoreNarrowForAllExpected := Rows.store_narrow_for_all_expected
+theorem release_code_expected : ReleaseCodeExpected := Rows.release_code_expected
+theorem acquire_code_expected : AcquireCodeExpected := Rows.acquire_code_expected
 end CpAsync
 
 namespace CpAsyncCommit
@@ -406,7 +427,6 @@ namespace Ldmatrix
 theorem matrix_layout_expected : MatrixLayoutExpected := Rows.matrix_layout_expected
 theorem matrix_load_everywhere_expected : MatrixLoadEverywhereExpected := fun _ _ _ => Rows.matrix_load_expected
 theorem shuffle_row_expected : ShuffleRowExpected := Rows.shuffle_row_expected
-theorem load_narrow_everywhere_expected : LoadNarrowEverywhereExpected := fun _ _ _ => Rows.load_narrow_expected
 theorem load_matrix_row_everywhere_expected : LoadMatrixRowEverywhereExpected :=
   fun _ _ _ => Rows.load_matrix_row_expected
 end Ldmatrix
@@ -414,8 +434,6 @@ end Ldmatrix
 namespace Stmatrix
 theorem matrix_layout_expected : MatrixLayoutExpected := Rows.matrix_layout_expected
 theorem shuffle_row_expected : ShuffleRowExpected := Rows.shuffle_row_expected
-theorem store_words_everywhere_expected : StoreWordsEverywhereExpected := fun _ _ _ => Rows.store_words_expected
-theorem store_narrow_everywhere_expected : StoreNarrowEverywhereExpected := fun _ _ _ => Rows.store_narrow_expected
 theorem store_matrix_row_everywhere_expected : StoreMatrixRowEverywhereExpected :=
   fun _ _ _ => Rows.store_matrix_row_expected
 end Stmatrix

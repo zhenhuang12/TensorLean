@@ -11,7 +11,14 @@ from collections import Counter
 from pathlib import Path
 
 from baseline import MAIN, PROOFS, check_inputs, worktree_files
-from contracts import Skip, check_contract, contracts_for, proof_records
+from contracts import (
+    Skip,
+    check_code_objects,
+    check_contract,
+    code_objects,
+    contracts_for,
+    proof_records,
+)
 from differences import Differences
 from layout import PROVIDERS, proof_error
 
@@ -26,6 +33,8 @@ KINDS = ("lean", "instr", "specs", "lowered", "shared", "goal", "disproof")
 # `review`: proved with a difference from PTX that awaits the user. `approved`: the user approved it.
 PROVED = ("pass", "review", "approved")
 STATES = ("todo", "blocked", "skip", *PROVED)
+# `served` and `restricted` hold on a part of the PTX domain. Only `served` comes with a refutation on the rest.
+OUTCOMES = ("proved", "disproved", "served", "restricted")
 
 SHARED_FIELDS = {
     "target",
@@ -35,7 +44,12 @@ SHARED_FIELDS = {
     "hardware",
     "hardware_rows",
 }
-PRODUCTION_FIELDS = SHARED_FIELDS | {"launches", "program", "variants"}
+PRODUCTION_FIELDS = SHARED_FIELDS | {
+    "launches",
+    "program",
+    "variants",
+    "code_objects",
+}
 
 # Instances without an official AMD implementation, reviewed one by one.
 # docs/amdgpu/evidence/skips has the search behind each entry.
@@ -163,6 +177,10 @@ def check_provenance(path, kind, source, target, fork, names):
         return
     for _, variant in proof_records(record, target, source):
         check_production(path, variant, kind, target, fork, names, source)
+    try:
+        check_code_objects(fork, rules)
+    except ValueError as error:
+        raise SystemExit(f"{path}: {error}") from error
 
 
 def check_production(path, record, kind, target, fork, names, source):
@@ -175,7 +193,7 @@ def check_production(path, record, kind, target, fork, names, source):
             raise SystemExit(f"{path}: missing declaration {name}")
         if item.get("outcome") == "skip":
             fields = ("reason", "official_reference")
-        elif item.get("outcome") in ("proved", "disproved", "served"):
+        elif item.get("outcome") in OUTCOMES:
             fields = ("theorem", "statement", "axioms_log")
         else:
             raise SystemExit(f"{path}: unknown result for {name}")
@@ -289,11 +307,16 @@ def write_matrix(target, entries):
             "module",
             "evidence",
             "capture_sha256",
+            "code_objects",
         ]
     )
     for kind, source, cell, names, contract in entries:
         state, _, ref = cell.partition("@")
         checks = contract.checks if contract else {}
+        objects = " ".join(
+            f"{count['registered']}/{count['required']}"
+            for count in code_objects(contracts_for(target, source)).values()
+        )
         extra = [name for name in checks if name not in names]
         for name in [*names, *extra] or [""]:
             check = checks.get(name)
@@ -322,6 +345,7 @@ def write_matrix(target, entries):
                     contract.module if contract else "",
                     evidence,
                     contract.capture_sha256 if contract else "",
+                    objects,
                 ]
             )
 
@@ -383,6 +407,8 @@ ledger = {}
 proof_files = set()
 instances = set()
 counts = Counter()
+outcomes = Counter()
+incomplete = {target: {} for target in targets}
 matrix = []
 with (root / "coverage.tsv").open(encoding="utf-8", newline="") as stream:
     rows = csv.reader(stream, delimiter="\t")
@@ -409,10 +435,16 @@ with (root / "coverage.tsv").open(encoding="utf-8", newline="") as stream:
                 for contract in rules or (None,):
                     matrix.append((kind, source, cell, names, contract))
             counts[target, kind, state] += 1
+            if state in PROVED:
+                for folder, count in code_objects(rules).items():
+                    if count["registered"] != count["required"]:
+                        incomplete[target].setdefault(source, {})[folder] = count
             for name in names:
                 export_state = state
                 if state in PROVED and isinstance(rules[0].checks[name], Skip):
                     export_state = "skip"
+                elif state in PROVED:
+                    outcomes[target, rules[0].checks[name].outcome] += 1
                 counts[target, "exports", export_state] += 1
 
 digest = hashlib.sha256("".join(sorted(keys)).encode()).hexdigest()
@@ -459,6 +491,8 @@ summary = {
         "rows": totals(target, KINDS),
         "exports": totals(target, ["exports"]),
         "kinds": {kind: totals(target, [kind]) for kind in KINDS},
+        "outcomes": {name: outcomes[target, name] for name in OUTCOMES},
+        "incomplete_rows": incomplete[target],
     }
     for target in targets
 }
@@ -494,6 +528,16 @@ for target in targets:
             f"{data['review']} awaiting the user's approval, {data['approved']} approved differences, "
             f"{data['skip']} skip, {data['open']} open"
         )
+    print(
+        f"{target} exports by outcome:",
+        " ".join(f"{name}={outcomes[target, name]}" for name in OUTCOMES),
+    )
+    for source, folders in incomplete[target].items():
+        for folder, count in folders.items():
+            print(
+                f"{target} incomplete {source}: {count['registered']} of {count['required']} "
+                f"code objects of {folder} registered"
+            )
 if args.require_complete:
     pending = summary[args.require_complete]["rows"]["open"]
     if pending:

@@ -88,7 +88,7 @@ theorem Elements.word_of {deltas : List Nat} (inside : place.inside deltas = tru
 theorem Event.site?_cases {event : Event} {site : ElementSite} (h : event.site? G forms at_ buffers = some site) :
     (∃ interval dst low high address deltas, event = .access interval (.vload dst low high address deltas) ∧
       G.locate forms at_ buffers address deltas = some site.place ∧ site.stores = false) ∨
-    ∃ interval low high address, event = .access interval (.store low high address site.words) ∧
+    ∃ interval low high address words, event = .access interval (.store low high address site.words words) ∧
       G.locate forms at_ buffers address (site.words.map (·.1)) = some site.place ∧ site.stores = true := by
   unfold Event.site? at h
   split at h
@@ -96,7 +96,7 @@ theorem Event.site?_cases {event : Event} {site : ElementSite} (h : event.site? 
     · obtain ⟨place, found, rfl⟩ := Option.map_eq_some_iff.mp h
       exact .inl ⟨_, _, _, _, _, _, rfl, found, rfl⟩
     · obtain ⟨place, found, rfl⟩ := Option.map_eq_some_iff.mp h
-      exact .inr ⟨_, _, _, _, rfl, found, rfl⟩
+      exact .inr ⟨_, _, _, _, _, rfl, found, rfl⟩
     · cases h
   · cases h
 
@@ -110,13 +110,13 @@ theorem site_store (wf : G.Wf) (known : Known? atoms env G forms) (eq : launchAt
     {setting : Setting} (tensors : TensorsHold setting atoms) {event : Event} {site : ElementSite}
     (found : event.site? G forms setting.coordinates setting.tensors = some site) (stores : site.stores = true)
     (few : 64 * (atoms site.place.block).toNat + 64 ≤ 2 ^ 31) {low high : Id} {address : Address}
-    {interval : Nat} (same : event = .access interval (.store low high address site.words))
+    {interval words : Nat} (same : event = .access interval (.store low high address site.words words))
     (full : fullMask forms low high = true) {entry : Stored} :
-    entry ∈ entriesOf ((SymOp.store low high address site.words).denote env G) .global ↔
+    entry ∈ entriesOf ((SymOp.store low high address site.words words).denote env G) .global ↔
       ∃ lane : Fin 64, site.place.rowAt atoms lane < (atoms site.place.buffer.rows).toNat ∧ ∃ word ∈ site.words,
         entry = ⟨site.place.buffer.pointer atoms + site.place.total setting.coordinates atoms lane + word.1, 4,
           G.value env word.2 lane⟩ := by
-  rcases Event.site?_cases found with ⟨_, _, _, _, _, _, -, -, other⟩ | ⟨_, _, _, _, here, located, -⟩
+  rcases Event.site?_cases found with ⟨_, _, _, _, _, _, -, -, other⟩ | ⟨_, _, _, _, _, here, located, -⟩
   · rw [stores] at other; cases other
   rw [same] at here
   cases here

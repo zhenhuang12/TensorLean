@@ -312,7 +312,7 @@ theorem store_shared_expected : StoreSharedExpected Group waves := by
     generalize (r.vgpr data)[lane] = low
     generalize (r.vgpr (data + 1))[lane] = high
     cases r.exec[lane] <;> simp [eq_comm]
-  refine ⟨.store .lds list, rfl, fun m g i rest result allowed => ⟨?_, fun h other => ?_, ?_, ?_⟩⟩
+  refine ⟨.store .lds list 2, rfl, fun m g i rest result allowed => ⟨?_, fun h other => ?_, ?_, ?_⟩⟩
   · rw [complete_lds, Function.update_self]
     exact stores_land (m.lds g) _ stores address value
       (fun entry => (allowed.order .lds).mem_iff.trans (entries entry)) apart

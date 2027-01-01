@@ -95,17 +95,17 @@ theorem placed_store (wf : G.Wf) (known : Known? atoms env G forms) (eq : launch
     rw [none]
     exact List.not_mem_nil
   cases op with
-  | store low high address data =>
+  | store low high address data words =>
     have outside (full : fullMask forms low high = true)
         (found : (G.locate forms setting.coordinates setting.tensors address (data.map (·.1))).isSome = true) :
-        ∃ site, (Event.access interval (.store low high address data)).site? G forms setting.coordinates setting.tensors =
+        ∃ site, (Event.access interval (.store low high address data words)).site? G forms setting.coordinates setting.tensors =
           some site ∧ site.stores = true ∧ site.place.buffer ∈ setting.tensors ∧ ∃ lane : Fin 64, ∃ word ∈ site.words,
             site.place.rowAt atoms lane < (atoms site.place.buffer.rows).toNat ∧
             site.place.inside (site.words.map (·.1)) = true ∧
             entry = ⟨site.place.buffer.pointer atoms + site.place.total setting.coordinates atoms lane + word.1, 4,
               G.value env word.2 lane⟩ := by
       obtain ⟨place, located⟩ := Option.isSome_iff_exists.mp found
-      have found : (Event.access interval (.store low high address data)).site? G forms setting.coordinates
+      have found : (Event.access interval (.store low high address data words)).site? G forms setting.coordinates
           setting.tensors = some ⟨place, true, data⟩ :=
         congrArg (Option.map fun place => (⟨place, true, data⟩ : ElementSite)) located
       obtain ⟨inBuffers, inside, -, -⟩ := G.locate_sound wf known eq located

@@ -1,4 +1,5 @@
 import AMDGPU.AITER.BwdPreprocessArgs
+import AMDGPU.AITER.BwdPreprocessPhases
 import AMDGPU.AITER.BwdPreprocessSource
 import AMDGPU.Lowering.Contract.Launch
 import AMDGPU.Reconstruct.Refute
@@ -55,7 +56,8 @@ theorem _root_.AMDGPU.AITER.BwdPreprocess.shared_store_refutes : SharedStoreRefu
   obtain ⟨_, right⟩ := (correct .plain).2.2 grid a kernarg start starts pre
   refine (right.correct.races m reachable g i g j (fun same => different (Prod.mk.inj same).2) x hx y hy .lds byte
     (fun _ => rfl) ⟨(written_of_stores storesX).1, .inr (written_of_stores storesY).1,
-      fun both => absurd both.1 (by simp [(written_of_stores storesX).2])⟩).elim (·.2.1) (·.2.1)
+      fun both => absurd both.1 (by simp [(written_of_stores storesX).2])⟩).elim (·.2.1)
+        fun ⟨_, _, listed, _⟩ => listed
 
 /-! ### One launch of one workgroup with 16 rows -/
 
@@ -125,62 +127,61 @@ theorem pre : Pre Source.capturedKernargs args grid kernarg memory := by
       rw [(index u).2.1] at high
       omega
 
-/-- After the schedule waves 0 and 1 have stores to one LDS address outstanding. -/
-def StoresMeet {waves : Nat} (program : Program) (first : Machine grid.Group waves)
-    (schedule : List (Machine.Agent grid.Group waves)) (g : grid.Group) (i j : Fin waves) : Bool :=
-  match first.run? program schedule with
-  | none => false
-  | some m => (m.wave g i).outstanding.any fun x => (m.wave g j).outstanding.any fun y =>
-      (x.placed .lds).any fun a => (y.placed .lds).any fun b => a.1.beq b.1
-
-theorem storesMeet_sound {waves : Nat} {program : Program} {first : Machine grid.Group waves}
-    {schedule : List (Machine.Agent grid.Group waves)} {g : grid.Group} {i j : Fin waves}
-    (meet : StoresMeet program first schedule g i j = true) :
-    ∃ m, Machine.Reachable program first m ∧ ∃ x ∈ (m.wave g i).outstanding,
-      ∃ y ∈ (m.wave g j).outstanding, ∃ byte, x.StoresAt .lds byte ∧ y.StoresAt .lds byte := by
-  unfold StoresMeet at meet
-  split at meet
-  · cases meet
-  rename_i m ran
-  simp only [List.any_eq_true] at meet
-  obtain ⟨x, hx, y, hy, a, ha, b, hb, same⟩ := meet
-  have positive (op : Pending) : 0 < op.size := by
-    cases op <;> simp only [Pending.size, NarrowLoad.size, Atomic.size] <;> (try split) <;> omega
-  refine ⟨m, (Machine.schedule_expected _ _ _ _ _ _ ran).reachable, x, hx, y, hy, a.1,
-    ⟨a, ha, le_rfl, Nat.lt_add_of_pos_right (positive x)⟩, ⟨b, hb, ?_, ?_⟩⟩
-  · exact (Nat.eq_of_beq_eq_true same).ge
-  · rw [Nat.eq_of_beq_eq_true same]; exact Nat.lt_add_of_pos_right (positive y)
-
 def group : grid.Group := (⟨0, by decide⟩, ⟨0, by decide⟩, ⟨0, by decide⟩)
 
-/-- What one wave does, as counts of instructions issued before each memory operation completes. The
-operation completes at once, so waits pass. `true` stands for the vector memory queue. -/
-def alone {waves : Nat} (wave : Fin waves) (steps : List (Nat × Bool)) :
-    List (Machine.Agent grid.Group waves) :=
-  steps.flatMap fun step => List.replicate step.1 (.issue group wave) ++
-    [if step.2 then .vm group wave else .lgkm group wave 0]
+/-- What one wave does, as counts of instructions issued before each memory operation completes, and the
+count issued after the last one. The operation completes at once, so waits pass. `true` stands for the vector
+memory queue. -/
+def turn (steps : List (Nat × Bool)) (rest : Nat) : List Machine.Act :=
+  (steps.flatMap fun step => List.replicate step.1 .issue ++ [if step.2 then .vm else .lgkm 0]) ++
+    List.replicate rest .issue
 
-/-- Every wave runs to its barrier, one after the other, and the barrier opens. -/
-def interval (waves : Nat) (steps : List (Nat × Bool)) (rest : Nat) :
-    List (Machine.Agent grid.Group waves) :=
-  ((List.finRange waves).flatMap fun wave =>
-    alone wave steps ++ List.replicate rest (.issue group wave)) ++ [.barrier group]
+/-- The wave has a store to this LDS address outstanding. -/
+def storesTo (address : Nat) (w : Wave) : Bool :=
+  w.outstanding.any fun op => (op.placed .lds).any fun entry => entry.1.beq address
+
+/-- Wave `i` passes its barriers whatever LDS holds, and waves 0 and 1 then have a store to `address`
+outstanding. Each wave is evaluated on its own, which bounds the memory of a build. -/
+def Arrives (program : Program) (shared : Nat) (firmware : Firmware) (address : Nat)
+    (acts : Fin 4 → List (List Machine.Act)) (i : Fin 4) : Prop :=
+  (fun found => Machine.phases program (start shared firmware).global
+    (fun w => (2).ble i.val || storesTo address w) (acts i) found ((start shared firmware).wave group i)) =
+      fun _ => true
+
+theorem stores_meet {program : Program} {shared : Nat} {firmware : Firmware} {address count : Nat}
+    {acts : Fin 4 → List (List Machine.Act)} (length : ∀ i, (acts i).length = count + 1)
+    (arrives : ∀ i, Arrives program shared firmware address acts i) :
+    ∃ m, Machine.Reachable program (start shared firmware) m ∧ ∃ x ∈ (m.wave group 0).outstanding,
+      ∃ y ∈ (m.wave group 1).outstanding, ∃ byte, x.StoresAt .lds byte ∧ y.StoresAt .lds byte := by
+  obtain ⟨schedule, m, ran, good⟩ := Machine.phases_run (g := group) (by decide) count acts _ length
+    fun i found => congrFun (arrives i) found
+  have positive (op : Pending) : 0 < op.size := by
+    cases op <;> simp only [Pending.size, NarrowLoad.size, Atomic.size] <;> (try split) <;> omega
+  have stored {i : Fin 4} (holds : storesTo address (m.wave group i) = true) :
+      ∃ x ∈ (m.wave group i).outstanding, x.StoresAt .lds address := by
+    simp only [storesTo, List.any_eq_true] at holds
+    obtain ⟨x, hx, a, ha, same⟩ := holds
+    exact ⟨x, hx, a, ha, (Nat.eq_of_beq_eq_true same).le,
+      by rw [Nat.eq_of_beq_eq_true same]; exact Nat.lt_add_of_pos_right (positive x)⟩
+  obtain ⟨x, hx, storesX⟩ := stored (i := 0) (good 0)
+  obtain ⟨y, hy, storesY⟩ := stored (i := 1) (good 1)
+  exact ⟨m, (Machine.schedule_expected _ _ _ _ _ _ ran).reachable, x, hx, y, hy, address, storesX, storesY⟩
 
 theorem waves_share_store {target : Target} {words descriptor : List Nat} {shared : Nat}
     {entries : List (Option (Instr × Nat))} (decoded : Decode.codeInMode target .standard words = .ok entries)
     (launch : launchAbi descriptor shared = .ok (abi shared))
     (legal : (dispatch 4 grid kernarg memory).Legal (abi shared))
-    (reaches : ∀ firmware, ∃ schedule, ∃ i j : Fin 4, i ≠ j ∧
-      StoresMeet (Decode.program entries) (start shared firmware) schedule group i j = true) :
+    (reaches : ∀ firmware, ∃ address count acts, (∀ i, (acts i).length = count + 1) ∧
+      ∀ i, Arrives (Decode.program entries) shared firmware address acts i) :
     WavesShareStore target words descriptor Source.capturedKernargs 4 shared := by
   refine ⟨entries, abi shared, decoded, launch, fun firmware => ?_⟩
-  obtain ⟨schedule, i, j, different, meet⟩ := reaches firmware
-  obtain ⟨m, reachable, x, hx, y, hy, byte, both⟩ := storesMeet_sound meet
+  obtain ⟨address, count, acts, length, arrives⟩ := reaches firmware
+  obtain ⟨m, reachable, x, hx, y, hy, byte, both⟩ := stores_meet length arrives
   let row : Row grid :=
     { batch := ⟨0, by decide⟩, head := ⟨0, by decide⟩, query := ⟨0, by decide⟩ }
   exact ⟨grid, args, kernarg, start shared firmware, legal,
     Contract.starts_launchState 0 memory _ legal, pre, ⟨row, show (0 : Int) < 16 by decide⟩,
-    m, reachable, group, i, j, different, x, hx, y, hy, byte, both⟩
+    m, reachable, group, 0, 1, by decide, x, hx, y, hy, byte, both⟩
 
 end SharedStore
 

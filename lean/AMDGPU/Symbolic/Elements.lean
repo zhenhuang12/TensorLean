@@ -116,8 +116,19 @@ def Check.placed (forms : Log (Option Wide)) (short : List Nat) : Check → Bool
     | some ⟨numbers, []⟩ => (List.range 64).all fun lane => ((Lanes.lane numbers lane + delta) % align).beq 0
     | _ => false
 
-/-- Every global access has a place, except loads of the arguments through `s[0:1]`, and all checks hold. Tests are
-proved elsewhere. -/
+/-- The words of a lane form accesses of `words` words, each in order from an address that is a multiple of its
+width. -/
+def cellsAligned (forms : Log (Option Wide)) (offset : Id) (data : List (Nat × Id)) (words : Nat) : Bool :=
+  match (forms.get offset).join with
+  | some ⟨numbers, []⟩ => (words.beq 2 || words.beq 4) && ((data.length % words).beq 0 &&
+    (List.range (data.length / words)).all fun access =>
+      let first := (data.getD (words * access) (0, 0)).1
+      (List.range words).all (fun word => (data.getD (words * access + word) (0, 0)).1.beq (first + 4 * word)) &&
+        (List.range 64).all fun lane => ((Lanes.lane numbers lane + first) % (4 * words)).beq 0)
+  | _ => false
+
+/-- Every global access has a place, except loads of the arguments through `s[0:1]`, and all checks hold. Accesses
+that store several words to LDS are aligned. Tests are proved elsewhere. -/
 def Event.placed (G : Graph) (forms : Log (Option Wide)) (at_ : Coordinates) (buffers : List RowTensor)
     (short : List Nat) (arguments : Nat) : Event → Bool
   | .access _ op => match op with
@@ -126,8 +137,8 @@ def Event.placed (G : Graph) (forms : Log (Option Wide)) (at_ : Coordinates) (bu
     | .vload _ low high address deltas => match address with
       | .lds _ => true
       | _ => fullMask forms low high && (G.locate forms at_ buffers address deltas).isSome
-    | .store low high address data => match address with
-      | .lds _ => true
+    | .store low high address data words => match address with
+      | .lds offset => words.beq 1 || cellsAligned forms offset data words
       | _ => fullMask forms low high && (G.locate forms at_ buffers address (data.map (·.1))).isSome
     | .nload _ _ _ _ address _ _ | .nstore _ _ _ address _ _ => match address with
       | .lds _ => true

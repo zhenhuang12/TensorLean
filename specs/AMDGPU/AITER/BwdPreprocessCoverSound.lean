@@ -81,7 +81,7 @@ theorem wideInput_stands {first : Nat} (small : first + 2 < 100) (m d : LaneWord
   have two : BitVec.ofNat 32 2 = (2 : Word) := rfl
   have products : ∀ axis delta : Nat, axis < 10 → delta < 3 →
       s.atoms l g (pairAtom (group axis) (first + delta)) =
-        BitVec.ofNat 32 (g.get axis) * word l (first + delta) := by
+        BitVec.ofNat 32 (g.get axis) * s.word l (first + delta) := by
     intro axis delta smallAxis smallDelta
     rw [pairAtom_value (by unfold group; omega) (by omega), group_value axis smallAxis,
       argument_atom (by omega)]
@@ -107,7 +107,7 @@ theorem wideInput_stands {first : Nat} (small : first + 2 < 100) (m d : LaneWord
       rw [products 1 0 (by omega) (by omega), products 2 1 (by omega) (by omega),
         products 0 2 (by omega) (by omega), pairAtom_value (by decide) (by omega), argument_atom small,
         BitVec.ofNat_mul, two]
-      change 2 * (BitVec.ofNat 32 g.batch * word l (first + 0) + _ + _ + _) = _
+      change 2 * (BitVec.ofNat 32 g.batch * s.word l (first + 0) + _ + _ + _) = _
       change _ = _ + (2 * (BitVec.ofNat 32 g.batch * _) + (2 * (BitVec.ofNat 32 g.head * _) +
         (_ * (BitVec.ofNat 32 g.x * _) + _))) + _
       ring
@@ -118,7 +118,7 @@ theorem wideInput_stands {first : Nat} (small : first + 2 < 100) (m d : LaneWord
         (d lane + d lane)
       rw [products 1 0 (by omega) (by omega), products 2 1 (by omega) (by omega),
         products 0 2 (by omega) (by omega), argument_atom small, BitVec.ofNat_mul, two]
-      change 2 * (BitVec.ofNat 32 g.batch * word l (first + 0) + _ + _ + _) = _
+      change 2 * (BitVec.ofNat 32 g.batch * s.word l (first + 0) + _ + _ + _) = _
       change _ = _ + (2 * (BitVec.ofNat 32 g.batch * _) + (2 * (BitVec.ofNat 32 g.head * _) +
         (_ * (BitVec.ofNat 32 g.x * _) + _))) + _
       ring
@@ -130,7 +130,7 @@ theorem wideDelta_stands (small : s.afterH < 100) (m : LaneWord) :
   have afterB : s.afterB < 100 := by unfold Shape.afterB; split <;> omega
   have product : ∀ (axis index : Nat) (one : Bool), axis < 10 → index < 100 →
       s.atoms l g (if one then group axis else pairAtom (group axis) index) =
-        BitVec.ofNat 32 (g.get axis) * given (l := l) one index := by
+        BitVec.ofNat 32 (g.get axis) * s.given l one index := by
     intro axis index one smallAxis smallIndex
     unfold given
     cases one
@@ -186,6 +186,35 @@ theorem shr_words (a b : LaneWord) :
     Lanes.shr (ofWords a) (ofWords b) = ofWords fun lane => BinOp.shr.eval (a lane) (b lane) :=
   shift_expected.2 a b
 
+/-- Rows behind the first one of their workgroup are not active if the sequences have length 1. -/
+theorem beyondOne_sound (rows : Rows s l g) {on : Fin 64 → Bool} {row count : Wide} {a b m : LaneWord}
+    (standsA : Wide.Stands (s.atoms l g) row a) (standsB : Wide.Stands (s.atoms l g) count b)
+    (h : s.beyondOne (ofWords fun lane => flag (on lane)) row count (ofWords m) = true) {lane : Fin 64}
+    (active : on lane = true) (inside : (m lane).toNat < s.preBlock) :
+    (a lane).slt (b lane) = true ↔ Active s l g (m lane).toNat := by
+  unfold beyondOne at h
+  simp only [Bool.and_eq_true] at h
+  obtain ⟨⟨one, dense⟩, counts, numbers, behind⟩ := h
+  have dense : s.varlen = false := by simpa using dense
+  have countValue := agree_sound standsB
+    (explicit_stands (fun _ => 0) [] zero_words rfl fun lane => (BitVec.zero_add _).symm) counts active
+  rw [show s.wideRow 0 = s.wideRow (ofWords fun _ => 0) from congrArg _ zero_words] at numbers
+  have rowValue := agree_sound standsA (wideRow_stands fun _ => 0) numbers active
+  have behind := List.all_eq_true.mp behind lane.val (List.mem_range.mpr lane.isLt)
+  rw [read_expected, read_expected, active] at behind
+  have positive : (m lane).toNat ≠ 0 := by
+    intro zero
+    rw [zero] at behind
+    exact absurd behind (by decide)
+  have numbered := rows.numbered
+  unfold Active rowCount given
+  rw [rowValue, countValue, dense, one, if_neg (by decide), if_pos rfl]
+  rw [slt_row (by change g.x * s.preBlock + 0 < _; omega), slt_row (by omega), decide_eq_true_iff, decide_eq_true_iff]
+  have zero : (0 : Word).toInt = 0 := by decide
+  have unit : (1 : Word).toInt = 1 := by decide
+  rw [zero, unit]
+  omega
+
 theorem guarded_sound (rows : Rows s l g) {masked : WideMasked} {value : LaneWord}
     {holds : Fin 64 → Bool} {offset outside : LaneWord}
     (stands : masked.Stands (s.atoms l g) value holds offset outside) {m : LaneWord}
@@ -222,6 +251,12 @@ theorem guarded_sound (rows : Rows s l g) {masked : WideMasked} {value : LaneWor
     rw [some] at test
     obtain ⟨a, b, standsA, standsB, test⟩ := test
     refine ⟨fun off => by rw [test, off]; rfl, fun active inside => ?_⟩
+    rw [Bool.or_eq_true] at h
+    rcases h with h | h
+    swap
+    · rw [sameOn] at h
+      rw [test, active, Bool.true_and]
+      exact beyondOne_sound rows standsA standsB h active inside
     simp only [Bool.and_eq_true] at h
     obtain ⟨⟨counts, numbers⟩, near⟩ := h
     obtain ⟨⟨r, terms⟩, sameR, -, -⟩ := id standsA
@@ -516,7 +551,7 @@ def load? : Event → Option Load
 def loadPlace (s : Shape) (G : Graph) (log : Log (Option Wide)) (load : Load) (lane : Fin 64) :
     Option (Nat × Nat × Nat) :=
   (s.pointer G load.low load.high).bind fun pointer =>
-    (G.wideMasked log depth load.offset).bind fun masked =>
+    (G.wideMasked log guardDepth load.offset).bind fun masked =>
       (s.wideInputPlace (strides pointer) masked).bind fun place =>
         (lanePlace masked.guard.on place.1 place.2 lane).map (pointer, ·)
 
@@ -528,14 +563,14 @@ def store? : Event → Option Load
 /-- The row whose `Delta` entry each lane stores. -/
 def storePlace (s : Shape) (G : Graph) (log : Log (Option Wide)) (store : Load) (lane : Fin 64) :
     Option Nat :=
-  (G.wideMasked log depth store.offset).bind fun masked => (s.wideDeltaPlace masked).bind fun m =>
+  (G.wideMasked log guardDepth store.offset).bind fun masked => (s.wideDeltaPlace masked).bind fun m =>
     (lanePlace masked.guard.on m 0 lane).map (·.1)
 
 /-- The buffer starts at an argument pointer and has the number of records of the source. -/
 structure Buffer (s : Shape) (l : Launch) (G : Graph) (env : Env) (load : Load) (pointer : Nat) : Prop where
   records : ∀ lane, G.value env load.records lane = BitVec.ofNat 32 records
-  low : ∀ lane, G.value env load.low lane = word l pointer
-  high : ∀ lane, G.value env load.high lane = word l (pointer + 1) &&& 0xffff
+  low : ∀ lane, G.value env load.low lane = s.word l pointer
+  high : ∀ lane, G.value env load.high lane = s.word l (pointer + 1) &&& 0xffff
 
 /-- An event is an access of the source in every lane, or no access of global memory by offset. -/
 def EventOk (s : Shape) (l : Launch) (g : Ids) (G : Graph) (env : Env) (log : Log (Option Wide))
@@ -555,7 +590,7 @@ def EventOk (s : Shape) (l : Launch) (g : Ids) (G : Graph) (env : Env) (log : Lo
           (Active s l g m → G.value env store.offset lane = 4 * s.deltaIndex l g m) ∧
           (¬Active s l g m → records ≤ (G.value env store.offset lane).toNat)
   | none, none => match event with
-    | .access _ (.vload _ _ _ (.lds _) _) | .access _ (.store _ _ (.lds _) _) | .check _
+    | .access _ (.vload _ _ _ (.lds _) _) | .access _ (.store _ _ (.lds _) _ _) | .check _
     | .access _ (.sload ..) => True
     | _ => False
 

@@ -1,5 +1,6 @@
 import AMDGPU.Reconstruct.PipelineRunSpec
 import AMDGPU.Semantics.MachineSpec
+import AMDGPU.Semantics.SharingSpec
 
 /-! Expected statements for data that waves pass to each other by polled counters.
 
@@ -10,11 +11,30 @@ rows of `Lowering/Instr` ask for with `own`, and that the reader finds what the 
 
 A copy to the shared memory of another CTA (`AsyncOp.smemCopy`) goes through global memory here. The reader's vector cache may keep old
 bytes, so it reads with an atomic operation that adds 0, as the loop of `PollSpec` does. The writer's L2 cache has to write its stores
-back before the arrival (`Machine.WriteBackExpected`), after which every workgroup finds them (`Machine.Settled`). -/
+back before the arrival (`Machine.WriteBackExpected`), after which every workgroup finds them (`Machine.Settled`). A reader that uses
+loads also needs an invalidation after its wait (`CrossGroupExpected`). -/
 
 namespace AMDGPU.Pipeline
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat} {ι : Type} [Fintype ι] [DecidableEq ι]
+
+/-- A byte of global memory that wave `i` hands to wave `j` in an execution. `i` has done `first n` actions at step `n` and arrives with
+action `k`. `j` has done `second n`, and reads after `l` of them.
+* At step `s` no store of `i` to the byte is outstanding until the arrival, and no other workgroup has one that is not written back.
+* A write-back of `i` that was issued after `s` completes in step `b`, before the arrival.
+
+Then every workgroup finds the byte from there to the last read of `j`. After an invalidation of `j` that was issued at step `a` or later,
+when `j` was past its wait, and completes in step `c`, its loads return only this value. -/
+def Handing (run : Nat → Machine Group waves) (i j : Group × Fin waves) (first second : Nat → Nat) (k l byte : Nat) : Prop :=
+  ∀ s b, first s = k → (run s).Private i.1 byte →
+    (∀ n, s ≤ n → first n = k → ∀ op ∈ ((run n).wave i.1 i.2).outstanding, ¬op.WritesAt .global byte) →
+    .cacheControl .writeBack ∉ ((run s).wave i.1 i.2).outstanding → s ≤ b → first (b + 1) = k →
+    (run b).Finishes (run (b + 1)) i.1 i.2 (.cacheControl .writeBack) →
+    ∀ later, b < later → second later ≤ l →
+      (run later).Settled byte ∧ (run later).global byte = (run s).global byte ∧
+      ∀ a c, l ≤ second a → .cacheControl .invalidate ∉ ((run a).wave j.1 j.2).outstanding → a ≤ c → c < later →
+        (run c).Finishes (run (c + 1)) j.1 j.2 (.cacheControl .invalidate) →
+        ∀ value, (run later).Visible j.1 .vector .global byte value ↔ value = (run s).global byte
 
 /-- `uses i k` lists the bytes that wave `i` may have operations on after `k` actions, as in `SeparateExpected`. Waves
 outside the pipeline do not write bytes that it uses. -/
@@ -90,6 +110,20 @@ def RemoteExpected : Prop :=
         ∀ n later, k < (follow n).pos i → n ≤ later → (follow later).pos j ≤ l → (space = .global → (run n).Settled byte) →
           (run later).memory (S.site j).1 space byte = (run n).memory (S.site j).1 space byte ∧
           (space = .global → (run later).Settled byte)
+
+/-- The same for bytes of global memory that wave `i` writes with plain stores and that wave `j`, in any workgroup, reads with loads.
+Before its arrival `i` waits for its stores, writes them back and waits for that. After its wait `j` invalidates the L1 cache of its
+workgroup. Then a load of `j` returns what `i` left, and nothing else. -/
+def CrossGroupExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (ι : Type) [Fintype ι] [DecidableEq ι] (program : Program)
+    (start : Machine Group waves) (S : Stages Group waves ι) (P : Model.Plan ι) (uses : ι → Nat → Space → Nat → Use → Prop),
+    start.Launched → Obeys program start S → S.model.Scheduled P → Covers program start S uses →
+    ∀ run, Execution program start run → ∃ follow : Nat → State ι, S.model.Run follow ∧
+      (∀ n i, S.stage i ((follow n).pos i) ((follow n).ticket i) (S.wave (run n) i)) ∧
+      ∀ i k j l byte, uses j l .global byte .read → Apart S.model P (i, k) (j, l) →
+        (∀ h q use, uses h q .global byte use → use ≠ .read →
+          h = i ∧ q ≤ k ∨ Apart S.model P (h, q) (i, k) ∨ h = j ∧ l < q ∨ Apart S.model P (j, l) (h, q)) →
+        Handing run (S.site i) (S.site j) (fun n => (follow n).pos i) (fun n => (follow n).pos j) k l byte
 
 /-- Adding 0 leaves all of memory, and each active lane gets the word that is in memory when the operation completes, whatever the L1 caches of the
 workgroup hold. In global memory that needs a word whose stores by other workgroups are written back. -/

@@ -1153,7 +1153,7 @@ theorem work_ready_expected : WorkReadyExpected := by
     rw [read_bytes _ _ 0 fun k _ => by interval_cases k <;> rfl]; rfl
   refine ⟨layout all, { global := fun _ => 0, lds := fun _ _ => 0, wave := fun g i => { regs := regs, pc := pc (g, i) } },
     ⟨fun i => laid i, fun _ => ⟨rfl, rfl, ⟨0, ?_⟩, rfl⟩, fun o _ => ?_, fun _ _ _ _ _ => Machine.settled_of_stale (fun _ _ _ _ => id) _⟩,
-    fun m m' agent _ acts none_ => ?_⟩
+    fun m m' agent _ acts none_ => ?_, fun _ _ => nofun, fun _ _ => rfl, fun _ _ _ _ => id⟩
   · show ∀ other : Fin 64, regs.exec[other] = decide (other = 0)
     decide
   · unfold Counters.word Counters.memory

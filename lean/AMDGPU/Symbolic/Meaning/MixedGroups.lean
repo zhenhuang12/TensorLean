@@ -43,4 +43,7 @@ structure MixedGroupFacts (launch : Launch Group waves) (access : Access) (G : G
   /-- No LDS operation crosses a barrier. -/
   waited : ∀ g pc interval older ops, Event.unwaited pc interval older ops ∉ events g
 
+/-- Every LDS store may meet lanes with other values. Only one wave stores to a word in an interval. -/
+def mixedCells {Group : Type} {waves : Nat} : Cells Group waves := { mixed := fun _ _ _ => True }
+
 end AMDGPU.Symbolic

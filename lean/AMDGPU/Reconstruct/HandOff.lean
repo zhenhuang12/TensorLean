@@ -1,3 +1,4 @@
+import AMDGPU.Lowering.Instr.CrossGroup
 import AMDGPU.Lowering.Instr.Phase
 import AMDGPU.Reconstruct.Coherence
 import AMDGPU.Reconstruct.HandOffSpec
@@ -8,14 +9,6 @@ import AMDGPU.Reconstruct.PipelineRun
 set_option linter.unusedSectionVars false
 
 namespace AMDGPU
-
-/-- An operation may only show a value early where it writes. -/
-theorem Pending.Early.writesAt {op : Pending} {space : Space} {byte : Nat} {value : BitVec 8} (early : op.Early space byte value) :
-    op.WritesAt space byte := by
-  rcases early with ⟨entry, stored, k, small, rfl, -⟩ | ⟨-, writes⟩
-  · refine ⟨entry, ?_, Nat.le_add_right _ _, by omega⟩
-    cases op <;> first | exact stored | simp [Pending.stores] at stored
-  · exact writes
 
 namespace Pipeline
 
@@ -187,6 +180,75 @@ theorem remote_expected : RemoteExpected := by
     · subst global
       exact (between obeys plan covers E read _ others (arrived.trans_le (follow_grows obeys E i after)) still h w nofun op member
         stores.writes).1 rfl stores
+
+/-- Steps without an operation outstanding that writes the byte. -/
+theorem undisturbed_trace {run : Nat → Machine Group waves} (steps : Machine.Trace program run) {byte first last : Nat} (after : first ≤ last)
+    (quiet : ∀ n, first ≤ n → n < last → ∀ h w, ∀ op ∈ ((run n).wave h w).outstanding, ¬op.WritesAt .global byte) :
+    (run first).Undisturbed program byte (run last) := by
+  induction last, after using Nat.le_induction with
+  | base => exact .start
+  | succ last after ih =>
+    have before := ih fun n low high => quiet n low (Nat.lt_succ_of_lt high)
+    rcases steps last with same | step
+    · rw [same]; exact before
+    · exact before.trans (Lowering.Rows.undisturbed_of_step step (quiet last after (Nat.lt_succ_self _)))
+
+/-- What `Handing` needs of an execution. `quiet` is what the plan gives. -/
+theorem handing {run : Nat → Machine Group waves} (E : Execution program start run) (launched : start.Launched) {i j : Group × Fin waves}
+    {first second : Nat → Nat} {k l byte : Nat} (grows : Monotone first) (grows' : Monotone second)
+    (past : ∀ n, l ≤ second n → k < first n)
+    (quiet : ∀ n, k ≤ first n → second n ≤ l →
+      (first n = k → ∀ op ∈ ((run n).wave i.1 i.2).outstanding, ¬op.WritesAt .global byte) →
+      ∀ h w, ∀ op ∈ ((run n).wave h w).outstanding, ¬op.WritesAt .global byte) :
+    Handing run i j first second k l byte := by
+  intro s b here mine waited none issued arrives back later after before
+  have calm : ∀ n, s ≤ n → n ≤ later → ∀ h w, ∀ op ∈ ((run n).wave h w).outstanding, ¬op.WritesAt .global byte :=
+    fun n low high => quiet n (here ▸ grows low) ((grows' high).trans before) (waited n low)
+  have still : ∀ {from' to'}, s ≤ from' → from' ≤ to' → to' ≤ later → (run from').Undisturbed program byte (run to') :=
+    fun low span high => undisturbed_trace E.step span fun n low' high' => calm n (low.trans low') (high'.le.trans high)
+  have released : ∀ n, b < n → n ≤ later → (run n).Settled byte ∧ (run n).global byte = (run s).global byte := fun n low high => by
+    obtain ⟨settled, same, -⟩ := Machine.release_acquire_expected Group waves program (run s) (run n) i.1 byte
+      ⟨⟨start, launched, E.reachable s⟩, mine, i.2, run b, none, still le_rfl issued (by omega), run (b + 1), back, still (by omega) low high⟩
+    exact ⟨settled, same⟩
+  obtain ⟨settled, same⟩ := released later after le_rfl
+  refine ⟨settled, same, fun a c waits none' order order' done value => ⟨fun seen => ?_, fun now => .inl (now.trans same.symm)⟩⟩
+  have late : b < a := by
+    by_contra early
+    have := grows (show a ≤ b + 1 by omega)
+    have := past a waits
+    omega
+  obtain ⟨settled', same'⟩ := released a late (by omega)
+  rcases Machine.visible_acquired launched (E.reachable a) (settled'.private j.1) none' (still (by omega) order (by omega)) done
+    (still (by omega) order' le_rfl) seen with now | ⟨g, w, op, member, early⟩
+  · exact now.trans same'
+  · exact absurd early.writesAt (calm later (by omega) le_rfl g w op member)
+
+/-- From the last action of `i` before its arrival until the last read of `j`, nobody else is where it writes the byte. -/
+theorem only_writer {s : State ι} (order : ∀ a b, S.model.Before P a b → s.Performed b → s.Performed a) {i j i' : ι} {k l byte : Nat} {use : Use}
+    (others : ∀ h q use, uses h q .global byte use → use ≠ .read →
+      h = i ∧ q ≤ k ∨ Apart S.model P (h, q) (i, k) ∨ h = j ∧ l < q ∨ Apart S.model P (j, l) (h, q))
+    (arrives : k ≤ s.pos i) (before : s.pos j ≤ l) (write : uses i' (s.pos i') .global byte use) (plain : use ≠ .read) : i' = i ∧ s.pos i = k := by
+  rcases others i' _ _ write plain with ⟨rfl, early⟩ | first | ⟨rfl, late⟩ | after
+  · exact ⟨rfl, Nat.le_antisymm early arrives⟩
+  · exact absurd (not_yet order first arrives) (lt_irrefl _)
+  · omega
+  · exact absurd (not_yet order after le_rfl) (by omega)
+
+theorem cross_group_expected : CrossGroupExpected := by
+  intro Group _ waves ι _ _ program start S P uses launched obeys plan covers run E
+  refine ⟨fun n => (follow obeys E n).1, follow_run obeys E, fun n => (follow obeys E n).2.stage, ?_⟩
+  intro i k j l byte read apart others
+  have order (n : Nat) := (ordered_expected _ _ P plan _ (follow_reachable obeys E n)).2.2.2
+  refine handing E launched (fun _ _ => follow_grows obeys E i) (fun _ _ => follow_grows obeys E j) (fun n past => not_yet (order n) apart past) ?_
+  intro n arrives before own h w op member writes
+  by_cases inside : ∃ i', S.site i' = (h, w)
+  · obtain ⟨i', here⟩ := inside
+    have wave : S.wave (run n) i' = (run n).wave h w := by unfold Stages.wave; rw [here]
+    have write := (covers.own i' _ _ _ ((follow obeys E n).2.stage i') op (wave ▸ member) .global byte).1 writes
+    obtain ⟨rfl, last⟩ := only_writer (order n) others arrives before write (of_write op)
+    exact own last op (by rw [here]; exact member) writes
+  · push Not at inside
+    exact absurd writes (covers.outside _ (E.reachable n) h w inside op member j l .global byte _ read nofun)
 
 theorem hand_off_expected : HandOffExpected := by
   intro Group _ waves ι _ _ program start S P uses obeys plan covers run E

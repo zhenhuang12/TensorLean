@@ -333,7 +333,8 @@ theorem right_ends {groups waves : Nat} {S : Setup groups waves} (right : S.Righ
   obtain ⟨stops, ends, races⟩ := routine_ends_expected (Fin groups) waves S.program S.counters _ _ _ start S.Index S.site _ launch scheduled
   have writers := one_writer_expected (Fin groups) waves S.program S.counters _ _ _ start S.Index S.site _ launch scheduled
   refine ⟨stops, ends, races fun i j k l space byte a b other hk hl near first second clash => ?_, fun m reached g space byte none =>
-    (writers m reached).2 g space byte fun i k use near used => ?_⟩
+    (writers m reached).2.1 g space byte fun i k use near used => ?_, fun m reached g byte mine none =>
+    (writers m reached).2.2 g byte mine fun i k use other used => ?_⟩
   · rw [uses_iff] at first second
     rw [model_eq] at hk hl ⊢
     rw [site_prog] at hk hl
@@ -341,8 +342,46 @@ theorem right_ends {groups waves : Nat} {S : Setup groups waves} (right : S.Righ
   · refine none (S.site.symm i) k use (by rw [Equiv.apply_symm_apply]; exact near) ((uses_iff ..).1 ?_)
     rw [Equiv.apply_symm_apply]
     exact used
+  · refine none (S.site.symm i) k use (by rw [Equiv.apply_symm_apply]; exact other) ((uses_iff ..).1 ?_)
+    rw [Equiv.apply_symm_apply]
+    exact used
 
 theorem setup_ends_expected : SetupEndsExpected := fun groups waves S accepted _ begins => right_ends ((setup_expected groups waves S).1 accepted) begins
+
+theorem setup_begins_expected : SetupBeginsExpected := by
+  classical
+  intro groups waves S accepted single
+  have right := (setup_expected groups waves S).1 accepted
+  let regs (i : Fin groups × Fin waves) : Regs := ⟨fun index => if index = execReg then 1 else
+    if known : ∃ fact ∈ S.facts i, fact.1 = index then known.choose.2 else 0, fun _ => Vector.replicate 64 0, false⟩
+  have blank (i : Fin groups × Fin waves) {index : Nat} (out : index ≤ 2 ∨ execReg ≤ index) : ¬∃ fact ∈ S.facts i, fact.1 = index :=
+    fun ⟨fact, member, same⟩ => by
+      obtain ⟨low, high⟩ := right.sources i fact member
+      subst same
+      exact out.elim (fun small => absurd low (Nat.not_lt.mpr small)) fun large => absurd high (Nat.not_lt.mpr large)
+  have lane (i : Fin groups × Fin waves) : ∀ other : Fin 64, (regs i).exec[other] = decide (other = 0) := by
+    have same : (regs i).exec = (⟨fun index => if index = execReg then 1 else 0, fun _ => Vector.replicate 64 0, false⟩ : Regs).exec := by
+      simp only [Regs.exec, Regs.pair, regs]
+      rw [dite_eq_right (blank i (index := execReg + 1) (.inr (Nat.le_succ _)))]
+      rfl
+    rw [same]; decide
+  let start : Machine (Fin groups) waves := { global := fun _ => 0, lds := fun _ _ => 0, wave := fun g i => { regs := regs (g, i), pc := S.pc (g, i) } }
+  have launched : start.Launched := ⟨fun _ _ => nofun, fun _ _ => rfl, fun _ _ _ _ => id⟩
+  have zero (place : Nat) : (Memory.read (fun _ => 0) place).toNat = 0 := by
+    rw [Lowering.Rows.read_bytes _ _ 0 fun k _ => by interval_cases k <;> rfl]; rfl
+  refine ⟨start, ⟨fun _ => rfl, fun i => ⟨rfl, rfl, ⟨0, lane i⟩, ?_⟩, fun i fact member => ?_, fun o _ => ?_, fun _ _ _ _ _ =>
+    Machine.settled_of_stale launched.stale _⟩, launched, ?_⟩
+  · show (if (0 : Nat) = execReg then 1 else _) = _
+    rw [ite_eq_right (by decide)]
+    exact dite_eq_right (blank i (index := 0) (.inl (by decide)))
+  · show (if fact.1 = execReg then 1 else _) = _
+    have known : ∃ other ∈ S.facts i, other.1 = fact.1 := ⟨fact, member, rfl⟩
+    rw [ite_eq_right (Nat.ne_of_lt (right.sources i fact member).2), dite_eq_left known]
+    exact congrArg Prod.snd (single i _ known.choose_spec.1 _ member known.choose_spec.2)
+  · unfold Counters.word Counters.memory
+    cases S.counters.home o <;> exact zero _
+  · obtain ⟨run, first, steps, fair⟩ := Machine.fair_run_expected (Fin groups) waves S.program start
+    exact ⟨run, ⟨first, steps⟩, fair⟩
 
 theorem setup_cases_expected : SetupCasesExpected := by
   unfold SetupCasesExpected

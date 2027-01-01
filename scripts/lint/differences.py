@@ -22,7 +22,7 @@ from datetime import date, datetime, timezone
 from itertools import product
 from pathlib import Path
 
-from contracts import Check, contracts_for
+from contracts import Check, check_complete, contracts_for
 from required import kernel_targets, required_differences
 
 from lean import code_only
@@ -273,6 +273,8 @@ class Differences:
             raise ValueError(f"{source}: no contract for {target}")
         for rule in rules:
             self.check_rule(state, production, target, source, rule)
+        if state != "review":
+            check_complete(rules)
         if state != "pass" and not any(rule.differences for rule in rules):
             raise ValueError(f"{source}: no difference to approve")
 
@@ -284,8 +286,11 @@ class Differences:
             )
         names = set(rule.differences or ())
         checks = [check for check in rule.checks.values() if isinstance(check, Check)]
-        if not names and any(check.outcome == "served" for check in checks):
-            raise ValueError(f"{source}: a served result is a difference from PTX")
+        partial = {check.outcome for check in checks} & {"served", "restricted"}
+        if partial and not names:
+            raise ValueError(
+                f"{source}: a {partial.pop()} result is a difference from PTX"
+            )
 
         scopes, unwritten, kernel = {}, [], None
         if production:

@@ -123,7 +123,9 @@ steps and completions:
 * some step is possible until all waves have ended, and every fair execution comes to that end,
 * no two waves ever have conflicting operations outstanding,
 * from the step at which a producer says that its slot is full until the consumer has read it, the tile is what the producer
-left, and no load can return anything else. -/
+left, and no load can return anything else,
+* the dispatch leaves the last value of each byte of global memory, in whatever order the caches are written back. The tiles stay in
+one workgroup, so this needs no write-back in the code. -/
 def TilesPass {ι : Type} [Fintype ι] [DecidableEq ι] (S : Streams ι) : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat)
     (site : ι → Group × Fin waves) (C : Counters Group) (T : Tiles ι), C.Fits → Function.Bijective site →
@@ -135,6 +137,7 @@ def TilesPass {ι : Type} [Fintype ι] [DecidableEq ι] (S : Streams ι) : Prop 
       (∀ m, start.Reachable program m → (∀ m', ¬m.Step program m') → m.Finished) ∧
       (∀ run, Execution program start run → Machine.Fair program run → ∃ n, ∀ k, n ≤ k → (run k).Finished) ∧
       (∀ m, start.Reachable program m → ¬m.Race) ∧
+      (∀ m, start.Reachable program m → ∀ byte, start.Settled byte → ∀ memory, m.Leaves memory → memory byte = m.global byte) ∧
       ∀ run, Execution program start run → ∃ follow : Nat → State ι, S.program.model.Run follow ∧
         ∀ p c r n a b byte, (S.program.jobs p)[a]? = some (.fill r n) → (S.program.jobs c)[b]? = some (.take r n) →
           T.slot r (n % S.slots r) p ≤ byte → byte < T.slot r (n % S.slots r) p + 256 →
@@ -163,13 +166,14 @@ def PackedExpected : Prop :=
     high + 256 * (S.rings * M * Fintype.card ι * (1 + Fintype.card ι)) ≤ 2 ^ 64 → (packed S K M low high).Apart S C
 
 /-- So programs for the pipelines of `KernelsExpected` exist for all numbers of waves, tiles, blocks, groups and tasks that fit in memory, with
-such data, from a state that meets the conditions of `TilesPassExpected`. -/
+such data, from a launch that meets the conditions of `TilesPassExpected`. Some fair execution of it exists. -/
 def TilesRun {ι : Type} [Fintype ι] [DecidableEq ι] (S : Streams ι) : Prop :=
   ∀ (waves : Nat) (site : ι ≃ Unit × Fin waves) (T : Tiles ι),
     Fintype.card ι < 2 ^ 31 → ∃ (C : Counters Unit) (program : Program) (start : Machine Unit waves),
       (∀ o, C.home o = some ()) ∧ (∀ o, C.place o = 4 * o) ∧ (4 * C.number ≤ 2 ^ 32 → C.Fits) ∧
       (∀ i, ∀ a ∈ S.program.model.prog i, a.counter < C.number) ∧ (∀ o phase, C.expected o = S.program.model.need o phase) ∧
-      WorkReady program C site (fun i k => copies (T.list S i k)) S.program.model.prog start ∧ Quiet program C site start
+      WorkReady program C site (fun i k => copies (T.list S i k)) S.program.model.prog start ∧ Quiet program C site start ∧
+      start.Launched ∧ ∃ run, Execution program start run ∧ Machine.Fair program run
 
 def TilesRunExpected : Prop := ∀ (ι : Type) [Fintype ι] [DecidableEq ι] (S : Streams ι), TilesRun S
 

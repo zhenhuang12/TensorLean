@@ -15,11 +15,11 @@ theorem outside_expected : OutsideExpected := by
   constructor
   · rintro ⟨supported, satisfiable, correct⟩
     refine ⟨supported, satisfiable, fun firmware L before pre waves start starts => ?_⟩
-    exact Machine.meets_mono_expected _ _ _ _ _ _ _ _ _ _ _ _ (fun _ => id) (fun _ _ => id)
+    exact Machine.meets_mono_expected _ _ _ _ _ _ _ _ _ _ _ _ (fun _ => id) (fun _ _ _ => id)
       (fun after holds => ⟨⟨after, fun _ _ => rfl, holds.1⟩, holds.2⟩) (correct firmware L before pre waves start starts)
   · rintro none ⟨supported, satisfiable, correct⟩
     refine ⟨supported, satisfiable, fun firmware L before pre waves start starts => ?_⟩
-    refine Machine.meets_mono_expected _ _ _ _ _ _ _ _ _ _ _ _ (fun _ => id) (fun _ _ => id) ?_
+    refine Machine.meets_mono_expected _ _ _ _ _ _ _ _ _ _ _ _ (fun _ => id) (fun _ _ _ => id) ?_
       (correct firmware L before pre waves start starts)
     rintro after ⟨⟨accepted, same, holds⟩, frame⟩
     obtain rfl : accepted = after := funext fun byte => same byte (none L before pre byte)

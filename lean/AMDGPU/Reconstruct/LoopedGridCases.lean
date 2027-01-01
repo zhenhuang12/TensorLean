@@ -1,3 +1,4 @@
+import AMDGPU.Frontend.DecodeMode
 import AMDGPU.Reconstruct.FlowGrid
 import AMDGPU.Reconstruct.LoopedGlobalCases
 import AMDGPU.Reconstruct.LoopedGridCasesSpec

@@ -112,7 +112,8 @@ REQUIRED = [
     (
         "triton-forward",
         {
-            FORWARD: "address-space device-premises forward-fixed-shape layout ptx-defects result-form",
+            FORWARD: "address-space device-premises execution-form forward-fixed-shape layout ptx-defects"
+            " result-form",
             "forward-varlen forward-any-dim": "forward-lse",
             "forward-bugs paged-bug": "?bug-rows",
         },
@@ -120,16 +121,16 @@ REQUIRED = [
     (
         "triton-delta",
         {
-            "delta-keep": "address-space bwd-preprocess-objects bwd-preprocess-strides layout lds-same-value"
-            " ptx-defects result-form ?bwd-preprocess-storage",
+            "delta-keep": "address-space bwd-preprocess-launch bwd-preprocess-objects bwd-preprocess-storage"
+            " bwd-preprocess-strides execution-form layout lds-same-value ptx-defects result-form",
             "delta-bug preprocess-bug": "?bug-rows",
         },
     ),
     (
         "triton-backward",
         {
-            BACKWARD: "address-space backward-fixed-shape device-premises dq-scale layout lds-same-value"
-            " probability-range ptx-defects result-form",
+            BACKWARD: "address-space backward-fixed-shape device-premises dq-scale execution-form layout"
+            " lds-same-value probability-range ptx-defects result-form",
             "backward-bug": "?bug-rows",
         },
     ),
@@ -183,7 +184,10 @@ REQUIRED = [
     ("asm-backward-a16 asm-backward-causal-a16", {PLAIN: "accumulator-order"}),
     (
         "asm-convert",
-        {"convert-fa2": "address-space dq-convert-range dq-scale layout result-form"},
+        {
+            "convert-fa2": "address-space dq-convert-range dq-scale execution-form layout result-form"
+            " ?dq-convert-structure"
+        },
     ),
     ("asm-convert-gfx942", {"convert-fa2": "?dq-convert-gfx942-wait"}),
     (

@@ -14,11 +14,11 @@ namespace AMDGPU.Machine
 
 /-- Every execution of the launch respects the wait states of `target`, is free of faults, makes
 progress and ends within a common bound, and each final memory satisfies `post`. Waves may only
-conflict by storing to one cell at bytes of `shared`, or one number to an LDS word at bytes of `joined`.
+conflict by storing to one cell at bytes of `shared`, or one number to an LDS cell at bytes of `joined`.
 Without `joined`, `fun _ => False` excludes every race. -/
 def Meets {Group : Type} [DecidableEq Group] {waves : Nat} (target : Target) (program : Program)
     (access : Access) (start : Machine Group waves) (shared : Nat → Prop) (post : Memory → Prop)
-    (joined : Group → Nat → Prop := fun _ _ => False) : Prop :=
+    (joined : Group → Nat → Number → Prop := fun _ _ _ => False) : Prop :=
   ∃ bound, start.CertifiedWith target program access shared post bound joined
 
 /-- What `Meets` says without the structure around it. An execution finishes, so the claim about
@@ -27,26 +27,26 @@ order that happens, and `global` is one such memory (`leaves_global`). -/
 def MeetsExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (target : Target) (program : Program)
     (access : Access) (start : Machine Group waves) (shared : Nat → Prop) (post : Memory → Prop)
-    (joined : Group → Nat → Prop), start.Meets target program access shared post joined →
+    (joined : Group → Nat → Number → Prop), start.Meets target program access shared post joined →
     start.Spaced target program ∧ (∃ m, Reachable program start m ∧ m.Finished) ∧
       (∀ m, Reachable program start m → (∀ g i, ¬(m.wave g i).Faulty program access) ∧
         ((∀ byte, ¬shared byte) → m.Harmless) ∧
-        ((∀ byte, ¬shared byte) → (∀ g byte, ¬joined g byte) → ¬m.Race) ∧ (m.Finished → ∀ memory, m.Leaves memory → post memory))
+        ((∀ byte, ¬shared byte) → (∀ g byte number, ¬joined g byte number) → ¬m.Race) ∧ (m.Finished → ∀ memory, m.Leaves memory → post memory))
 
 /-- The specification also holds for what the dispatch leaves in memory, in whatever order the L2 caches of the
 workgroups are written back after it. -/
 def MeetsLeavesExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (target : Target) (program : Program)
     (access : Access) (start : Machine Group waves) (shared : Nat → Prop) (post : Memory → Prop)
-    (joined : Group → Nat → Prop), start.Meets target program access shared post joined →
+    (joined : Group → Nat → Number → Prop), start.Meets target program access shared post joined →
     ∀ m, Reachable program start m → m.Finished → ∀ memory, m.Leaves memory → post memory
 
 /-- A longer list of shared or joined bytes and a weaker claim are easier to meet. -/
 def MeetsMonoExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (target : Target) (program : Program)
     (access : Access) (start : Machine Group waves) (shared shared' : Nat → Prop)
-    (post post' : Memory → Prop) (joined joined' : Group → Nat → Prop),
-    (∀ byte, shared byte → shared' byte) → (∀ g byte, joined g byte → joined' g byte) →
+    (post post' : Memory → Prop) (joined joined' : Group → Nat → Number → Prop),
+    (∀ byte, shared byte → shared' byte) → (∀ g byte number, joined g byte number → joined' g byte number) →
     (∀ memory, post memory → post' memory) → start.Meets target program access shared post joined →
     start.Meets target program access shared' post' joined'
 
@@ -76,7 +76,7 @@ def MeetsChoicesExpected : Prop :=
     (∀ c g i, (path c).length g i ≤ steps) → Plan.Choices plan cells path program access start →
     (∀ c final, (plan c).Outcome (cells c) final → post final) →
     start.Meets target program access (fun byte => ∃ c, (cells c).cell byte ≠ none) post
-      (fun g byte => ∃ c interval, (cells c).joint g interval byte ≠ none)
+      (fun g byte number => ∃ c interval cell, (cells c).joint g interval byte = some cell ∧ cell.number = number)
 
 /-- Without shared cells the final memory of a choice is the one its plan names. `joined` lists at least
 the bytes of the joint words. -/
@@ -85,11 +85,11 @@ def MeetsPlansExpected : Prop :=
     (plan : Choice → Plan Group waves) (cells : Choice → Cells Group waves)
     (path : Choice → Plan.Path Group waves) (target : Target) (program : Program) (length : Nat)
     (access : Access) (start : Machine Group waves) (steps : Nat) (post : Memory → Prop)
-    (joined : Group → Nat → Prop),
+    (joined : Group → Nat → Number → Prop),
     (∀ pc, length ≤ pc → program pc = none) → Instr.unspaced target program length = [] →
     (∀ c g i, (path c).length g i ≤ steps) → Plan.Choices plan cells path program access start →
     (∀ c byte, (cells c).cell byte = none) →
-    (∀ c g interval byte, (cells c).joint g interval byte ≠ none → joined g byte) →
+    (∀ c g interval byte cell, (cells c).joint g interval byte = some cell → joined g byte cell.number) →
     (∀ c, post (plan c).globalEnd) →
     start.Meets target program access (fun _ => False) post joined
 
@@ -98,7 +98,7 @@ value in every outcome. -/
 def MeetsFrameExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (target : Target) (program : Program)
     (access : Access) (start : Machine Group waves) (shared : Nat → Prop) (post : Memory → Prop)
-    (joined : Group → Nat → Prop),
+    (joined : Group → Nat → Number → Prop),
     start.Launched → start.Meets target program access shared post joined →
     start.Meets target program access shared (fun after =>
       post after ∧ ∀ byte, ¬access.writable byte → after byte = start.global byte) joined
@@ -107,10 +107,10 @@ def MeetsFrameExpected : Prop :=
 only refutes it if no byte is shared or joined. -/
 def MeetsRefutationExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (target : Target) (program : Program)
-    (access : Access) (shared : Nat → Prop) (post : Memory → Prop) (joined : Group → Nat → Prop)
+    (access : Access) (shared : Nat → Prop) (post : Memory → Prop) (joined : Group → Nat → Number → Prop)
     (start m : Machine Group waves)
     (schedule : List (Agent Group waves)), start.run? program schedule = some m →
-    (m.GoesWrong program access ∨ (m.Race ∧ (∀ byte, ¬shared byte) ∧ ∀ g byte, ¬joined g byte) ∨
+    (m.GoesWrong program access ∨ (m.Race ∧ (∀ byte, ¬shared byte) ∧ ∀ g byte number, ¬joined g byte number) ∨
       (m.Finished ∧ ∃ memory, m.Leaves memory ∧ ¬post memory) ∨
       ∃ g i, Instr.wellSpaced target (start.issuedBy program g i schedule) = false) →
     ¬start.Meets target program access shared post joined
@@ -122,7 +122,7 @@ namespace AMDGPU.Plan
 variable {Group : Type} {waves : Nat} (P : Plan Group waves)
 
 /-- A store that `NextWith.share` accepts: to bytes its wave owns with the planned value, to shared
-global cells, to mixed LDS bytes, or to joint LDS words. -/
+global cells, to mixed LDS bytes, or to joint LDS cells. -/
 structure ShareValid (C : Cells Group waves) (access : Access) (g : Group) (i : Fin waves)
     (interval : Nat) (op : Pending) : Prop where
   allowed : op.Allowed access
@@ -132,17 +132,17 @@ structure ShareValid (C : Cells Group waves) (access : Access) (g : Group) (i : 
     P.target g interval space (entry.1 + k) = wordByte entry.2 k) ∨
     (space = .global ∧ C.Takes (g, i) op.size entry) ∨
     (space = .lds ∧ P.Mixes C g i interval op.size entry) ∨
-    space = .lds ∧ C.Joins g interval op.size entry
+    space = .lds ∧ C.Joins g interval op entry
   plain : op.isLate = false := by rfl
 
 /-- An LDS store of whole words by the waves that own them, where lanes may meet with different
 values. This is what a certificate shows of each lane. -/
 def MixedStoreExpected : Prop :=
   ∀ (Group : Type) (waves : Nat) (P : Plan Group waves) (C : Cells Group waves) (access : Access)
-    (g : Group) (i : Fin waves) (interval : Nat) (writes : List (Nat × Word)),
+    (g : Group) (i : Fin waves) (interval : Nat) (writes : List (Nat × Word)) (words : Nat),
     (∀ entry ∈ writes, entry.1 % 4 = 0 ∧ entry.1 + 4 ≤ access.ldsBytes ∧
       ∀ k < 4, P.Owned g i interval .lds (entry.1 + k) ∧ C.mixed g interval (entry.1 + k)) →
-    P.ShareValid C access g i interval (.store .lds writes)
+    P.ShareValid C access g i interval (.store .lds writes words)
 
 /-- The point after issuing an operation, as `Next.vm` and `Next.lgkm` write it. -/
 def issue (g : Group) (x : Point) (queue : Queue) (op : Pending) (next : Nat) : Point :=

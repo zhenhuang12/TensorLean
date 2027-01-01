@@ -1,0 +1,189 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean"
+  ],
+  "certificate": "AMDGPU/gfx942/AITER/_bwd_preprocess/gfx942_bcc995a557/Goal.lean",
+  "code_objects": {
+    "AMDGPU/gfx942/AITER/_bwd_preprocess": {
+      "registered": 1,
+      "required": 464
+    }
+  },
+  "declarations": {
+    "FA_2.flash_bwd_dot_do_o_kernel.sm100_f64cc1f00b.Concrete.sgrid_frame_and_footprint": {
+      "outcome": "restricted",
+      "statement": "AMDGPU.AITER.BwdPreprocess.PlacedGoal.FrameAndFootprint",
+      "theorem": "AMDGPU.gfx942.AITER._bwd_preprocess.gfx942_bcc995a557.Served.Placed.sm100_f64cc1f00b.frame_and_footprint",
+      "axioms_log": "docs/amdgpu/evidence/bwd-preprocess/axioms-gfx942.jsonl"
+    },
+    "FA_2.flash_bwd_dot_do_o_kernel.sm100_f64cc1f00b.DLF.dlf_all_ctas": {
+      "outcome": "restricted",
+      "statement": "AMDGPU.AITER.BwdPreprocess.PlacedGoal.Terminates",
+      "theorem": "AMDGPU.gfx942.AITER._bwd_preprocess.gfx942_bcc995a557.Served.Placed.sm100_f64cc1f00b.dlf_all_ctas",
+      "axioms_log": "docs/amdgpu/evidence/bwd-preprocess/axioms-gfx942.jsonl"
+    },
+    "FA_2.flash_bwd_dot_do_o_kernel.sm100_f64cc1f00b.DRF.drf_holds": {
+      "outcome": "restricted",
+      "statement": "AMDGPU.AITER.BwdPreprocess.PlacedGoal.DataRaceFree",
+      "theorem": "AMDGPU.gfx942.AITER._bwd_preprocess.gfx942_bcc995a557.Served.Placed.sm100_f64cc1f00b.drf_holds",
+      "axioms_log": "docs/amdgpu/evidence/bwd-preprocess/axioms-gfx942.jsonl"
+    },
+    "FA_2.flash_bwd_dot_do_o_kernel.sm100_f64cc1f00b.Functional.final_values": {
+      "outcome": "restricted",
+      "statement": "AMDGPU.AITER.BwdPreprocess.PlacedGoal.FinalValues",
+      "theorem": "AMDGPU.gfx942.AITER._bwd_preprocess.gfx942_bcc995a557.Served.Placed.sm100_f64cc1f00b.final_values",
+      "axioms_log": "docs/amdgpu/evidence/bwd-preprocess/axioms-gfx942.jsonl"
+    },
+    "FA_2.flash_bwd_dot_do_o_kernel.sm100_f64cc1f00b.Numerics.write_fits": {
+      "outcome": "restricted",
+      "statement": "AMDGPU.AITER.BwdPreprocess.PlacedGoal.WriteErrorsFit",
+      "theorem": "AMDGPU.gfx942.AITER._bwd_preprocess.gfx942_bcc995a557.Served.Placed.sm100_f64cc1f00b.write_fits",
+      "axioms_log": "docs/amdgpu/evidence/bwd-preprocess/axioms-gfx942.jsonl"
+    },
+    "FA_2.flash_bwd_dot_do_o_kernel.sm100_f64cc1f00b.Structural.not_writes_land_issue3162": {
+      "outcome": "restricted",
+      "statement": "AMDGPU.AITER.BwdPreprocess.PlacedGoal.WritesLand",
+      "theorem": "AMDGPU.gfx942.AITER._bwd_preprocess.gfx942_bcc995a557.Served.Placed.sm100_f64cc1f00b.writes_land",
+      "axioms_log": "docs/amdgpu/evidence/bwd-preprocess/axioms-gfx942.jsonl"
+    }
+  },
+  "launches": [
+    {
+      "repository": "ROCm/aiter",
+      "revision": "e7d2453f25e5aaeea72a3a40b284ba453e026624",
+      "entry": "aiter.ops.triton._triton_kernels.flash_attn_triton_amd.interface_v2",
+      "backend": "triton",
+      "symbol": "attn_fwd",
+      "code_object_sha256": "6a31b9f9563e4de3df75acaea41ab1ea79fcb5064d4264f7ed5e4f48456a676e",
+      "dispatch_log": "docs/amdgpu/evidence/fa2-delta-gfx942-git-head.zip capture.json launches[0]"
+    },
+    {
+      "repository": "ROCm/aiter",
+      "revision": "e7d2453f25e5aaeea72a3a40b284ba453e026624",
+      "entry": "aiter.ops.triton._triton_kernels.flash_attn_triton_amd.interface_v2",
+      "backend": "triton",
+      "symbol": "_bwd_preprocess",
+      "code_object_sha256": "bcc995a5579e9871d4de104901840e53f5dd3a117408f78b26a30af7ef8354c2",
+      "dispatch_log": "docs/amdgpu/evidence/fa2-delta-gfx942-git-head.zip capture.json launches[1]"
+    },
+    {
+      "repository": "ROCm/aiter",
+      "revision": "e7d2453f25e5aaeea72a3a40b284ba453e026624",
+      "entry": "aiter.ops.triton._triton_kernels.flash_attn_triton_amd.interface_v2",
+      "backend": "triton",
+      "symbol": "bwd_kernel_fused_noncausal",
+      "code_object_sha256": "365b305ca99f99f01b883a89731f503ade8dc7fc079d1ecd473f193f36b9d878",
+      "dispatch_log": "docs/amdgpu/evidence/fa2-delta-gfx942-git-head.zip capture.json launches[2]"
+    }
+  ],
+  "program": {
+    "symbol": "_bwd_preprocess",
+    "target": "gfx942",
+    "text_sha256": "b6befa67f38b3f290f74c815caaf33dbbec33cfb64a749d67a4ba967ae36884e",
+    "descriptor": [
+      0,
+      0,
+      80,
+      0,
+      4352,
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      7,
+      11469589,
+      928,
+      917512,
+      0
+    ],
+    "kernargs": [
+      [
+        0,
+        8
+      ],
+      [
+        8,
+        8
+      ],
+      [
+        16,
+        8
+      ],
+      [
+        24,
+        4
+      ],
+      [
+        28,
+        4
+      ],
+      [
+        32,
+        4
+      ],
+      [
+        36,
+        4
+      ],
+      [
+        40,
+        4
+      ],
+      [
+        44,
+        4
+      ],
+      [
+        48,
+        4
+      ],
+      [
+        52,
+        4
+      ],
+      [
+        56,
+        4
+      ],
+      [
+        64,
+        8
+      ],
+      [
+        72,
+        8
+      ]
+    ],
+    "kernarg_kinds": [
+      "global_buffer",
+      "global_buffer",
+      "global_buffer",
+      "by_value",
+      "by_value",
+      "by_value",
+      "by_value",
+      "by_value",
+      "by_value",
+      "by_value",
+      "by_value",
+      "by_value",
+      "global_buffer",
+      "global_buffer"
+    ],
+    "kernarg_bytes": 80,
+    "group_bytes": 0,
+    "private_bytes": 0,
+    "wavefront_size": 64,
+    "num_warps": 8,
+    "shared": 256,
+    "places": [
+      [
+        1082,
+        1
+      ]
+    ]
+  }
+}

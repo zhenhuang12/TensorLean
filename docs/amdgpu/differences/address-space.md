@@ -30,6 +30,7 @@ Triton 和汇编的 kernel 都经缓冲描述符访问这些缓冲区。代码�
 汇编对象取自 AITER `581579ab`（gfx950）和 `e7d2453f`（gfx942）的 `hsa/`。表中是数据缓冲区的第一处，kernarg 指针的清除不计。变长和因果对象也有同样的指令，反汇编中没有 `global` 或 `flat` 访问。汇编 kernel 在清除之后才加上序列、头和行的偏移，所以缓冲区的末尾也不能越过 `2^48`。
 
 CK 把 64 位指针直接写入描述符的前 8 字节，不清除高位（[52–76](https://github.com/ROCm/composable_kernel/blob/6ea412f8eb7ee27cc0c976d6952a6d4d3e725901/include/ck_tile/core/arch/amd_buffer_addressing.hpp#L52-L76)）。高 16 位因此落入步长等字段，地址达到 `2^48` 时访问的位置不可预期（推断）。
+
 地址达到 `2^48` 时，访问会落到清掉高位后的地址。这一结论由手册和反汇编得出，没有实测。推断是 PyTorch 在这两种设备上不会分配这样的地址，没有查证驱动的分配范围。
 
 ## 各 Goal 的范围
@@ -55,6 +56,8 @@ CK 把 64 位指针直接写入描述符的前 8 字节，不清除高位（[52�
 | `ck-combine` | 两者 | CK 合并 kernel | [combine.md](combine.md) 的 50 个 | `EndsBelow48` |
 
 汇编和 CK 的范围还没有证书。`fa2-forward` 和 `fa2-backward` 另要求每块存储小于 2 GiB，属于别的差异，因此这里只限制起始地址。证书中的对应条件是 `Launch.Pre.addresses`、`DqConvert.Pre` 的三个 `_end` 字段，以及两个 `spec` 布局中的 `2 ^ 48` 条款。
+
+`fa2-delta` 登记用的命题约束 O、dO、Delta 的首地址加整块存储的长度，变长时也约束 `cu_seqlens_q`。四者都不超过 `2^48`。参数区的地址没有这个上界。首批两份证书另有一组直接以 kernel 参数为前提的命题，只要求三个首地址低于 `2^48`，不保证末端也低于它：首地址为 `2^48 - 16` 的一行有 256 字节，会越过界限。因此只有登记用的命题符合本页的 `EndsBelow48`。
 
 ## 实现名
 
