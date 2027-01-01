@@ -164,6 +164,6 @@
 
 - `sm100_fp8_fp4_gemm_1d1d` 的布局没有绑定 `epilogue.alpha`，也没有 cluster 条件。这是 PTX 规格原文的写法，见 [fp8-alpha-cluster.md](fp8-alpha-cluster.md)。
 - AITER backward 的结果误差界只在每个概率不超过 `1025/1024` 的启动上陈述，与 PTX 证书的假设相同，见 [lse-domain.md](lse-domain.md)。
-- 两个 AITER 规格是布局与命题，尚无机器码证书。
+- 两个 AITER 规格是布局与命题。机器码证书在证书仓，不在本表范围内。
 
 逐声明映射和登记项见 [specs-registration.md](specs-registration.md)。

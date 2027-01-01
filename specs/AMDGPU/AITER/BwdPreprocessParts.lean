@@ -162,11 +162,8 @@ theorem benign_of_sameWord {a b : Pending} {space : Space} {byte : Nat} {joined 
   have storesB := (Pending.plain_land same.plain.2).2 .lds
   rw [storesA] at hx
   rw [storesB] at hy
-  rw [same.words.1] at highX
-  rw [same.words.2] at highY
   have value := same.same x hx y hy lowX highX lowY highY
-  exact ⟨rfl, same.silent.1, same.silent.2, x, hx, y, hy, value.1, same.words.1, same.words.2, lowX, highX,
-    value.2⟩
+  exact ⟨rfl, same.silent.1, same.silent.2, x, hx, y, hy, value.1, same.words.1, same.words.2, lowX, highX, value.2⟩
 
 /-- **All declarations of a Goal** for one code object of the served part. -/
 theorem Part.of_serves {variant : Variant} {config : Config} {target : Target} {words descriptor : List Nat}

@@ -220,8 +220,6 @@ def LoopedExpected : Prop := ∀ (waves limit registers reach : Nat) (twin : Fin
     ∀ b ∈ issuedThrough (program.map Prod.fst) counts (env j), a.1 = b.1 → Meet a.2 b.2 →
       a.2 = b.2 ∧ twin i = twin j ∧ a.2.reads = []) ∧
   (∀ i, (issuedThrough (program.map Prod.fst) counts (env i)).Pairwise fun a b => a.1 = b.1 → ¬Meet a.2 b.2) ∧
-  ∀ i, ∀ entry ∈ issuedThrough (program.map Prod.fst) counts (env i),
-    (∀ read ∈ entry.2.reads, read.1 = .lds → read.2 % entry.2.size = 0 ∧ read.2 + entry.2.size ≤ limit) ∧
-    ∀ store ∈ entry.2.stores .lds, store.1 % entry.2.size = 0 ∧ store.1 + entry.2.size ≤ limit
+  ∀ i, ∀ entry ∈ issuedThrough (program.map Prod.fst) counts (env i), Tidy limit entry.2
 
 end AMDGPU.Timeline

@@ -307,4 +307,15 @@ theorem run_sound_with {env : Env} {code : Code} (of : code.Of program) (memory 
       obtain ⟨y, next, emits, here⟩ := step_sound_with (C := C) of memory h active stepped holds
       exact ⟨1, by omega, y, by simpa using StepsBy.cons next emits .nil, here⟩
 
+/-- Runs whose stores may write `C` are paths of `NextSettled`. -/
+theorem Code.Of.runsWith {code : Code} (of : code.Of program) (P : Plan Group waves) (C : Cells Group waves)
+    (access : Access) (g : Group) (i : Fin waves) :
+    RunsBy code (P.NextSettled C program access g i) (fun env G event => event.HoldsWith P C access g i env G)
+      (fun env => env.Matches P g) where
+  run memory h active ran holds := by
+    obtain ⟨count, -, y, steps, final⟩ := run_sound_with of memory _ h active ran holds
+    exact ⟨count, y, steps, final⟩
+  after p memory := memory.after p
+  decided test := test
+
 end AMDGPU.Symbolic

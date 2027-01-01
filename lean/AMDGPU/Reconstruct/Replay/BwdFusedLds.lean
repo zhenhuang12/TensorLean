@@ -241,9 +241,7 @@ theorem lds (h : Start env) :
     (∀ i j, i ≠ j → ∀ a ∈ Loops950.issued (env i), ∀ b ∈ Loops950.issued (env j), a.1 = b.1 → Meet a.2 b.2 →
       a.2 = b.2 ∧ i.val % 2 = j.val % 2 ∧ a.2.reads = []) ∧
     (∀ i, (Loops950.issued (env i)).Pairwise fun a b => a.1 = b.1 → ¬Meet a.2 b.2) ∧
-    ∀ i, ∀ entry ∈ Loops950.issued (env i),
-      (∀ read ∈ entry.2.reads, read.1 = .lds → read.2 % entry.2.size = 0 ∧ read.2 + entry.2.size ≤ ldsSize) ∧
-      ∀ store ∈ entry.2.stores .lds, store.1 % entry.2.size = 0 ∧ store.1 + entry.2.size ≤ ldsSize := by
+    ∀ i, ∀ entry ∈ Loops950.issued (env i), Tidy ldsSize entry.2 := by
   have all := looped_expected 4 ldsSize 512 1 twin program env
     [1, trips (head₁ (env 0)) 91 9, 1, 1, trips (head₂ (env 0)) 28 13, 1, 1] (by decide) fit (by decide) (by
       have checked := List.all_eq_true.mp brief_checked

@@ -305,11 +305,27 @@ def SymPoint.continuesAt (p head : SymPoint) : Bool :=
     continues p.olderVm head.olderVm p.vm head.vm &&
     continues p.olderLgkm head.olderLgkm p.lgkm head.lgkm
 
-/-- From every point that `p` describes, steps lead to a point that `p'` describes. -/
+/-- From every point that `p` describes, steps of `next` lead to a point that `p'` describes. -/
+def ReachesBy (next : Point → Point → Prop) (p : SymPoint) (env : Env) (ops : List (Nat × Pending)) (p' : SymPoint)
+    (env' : Env) : Prop :=
+  ∀ x, p.Describes env x → ∃ count y, StepsBy next count x ops y ∧ p'.Describes env' y
+
+/-- `ReachesBy` for the steps of a plan. -/
 def Reaches (P : Plan Group waves) (program : Program) (access : Access) (g : Group) (i : Fin waves)
     (p : SymPoint) (env : Env) (ops : List (Nat × Pending)) (p' : SymPoint) (env' : Env) : Prop :=
-  ∀ x, p.Describes env x →
-    ∃ count y, Steps P program access g i count x ops y ∧ p'.Describes env' y
+  ReachesBy (P.Next program access g i) p env ops p' env'
+
+/-- Symbolic runs of the code are paths of `next`, if `holds` is true of their events and `fits` of the environment. -/
+structure RunsBy (code : Code) (next : Point → Point → Prop) (holds : Env → Graph → Event → Prop)
+    (fits : Env → Prop) : Prop where
+  run : ∀ {env : Env} {stops readbacks : List Nat} {steps : Nat} {decisions : List Bool} {p last : SymPoint}
+    {events : List Event} {x : Point}, fits env → p.Describes env x → p.finished = false →
+    run code stops steps decisions p readbacks = .ok (last, events) →
+    (∀ event ∈ events, holds env last.regs.graph event) →
+    ∃ count y, StepsBy next count x (operations env last.regs.graph events) y ∧ last.Describes env y
+  after : ∀ {env : Env} (p : SymPoint), fits env → fits (p.after env)
+  decided : ∀ {env : Env} {G : Graph} {condition : Id} {taken : Bool},
+    (G.value env condition 0 != 0) = taken → holds env G (.decided condition taken)
 
 /-! ### Loops -/
 
