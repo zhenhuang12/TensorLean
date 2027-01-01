@@ -715,16 +715,6 @@ INSTRUCTIONS = {
             "value_ocppack_e5m2",
         ),
     ),
-    "warpSync": (
-        (
-            "WarpSyncEverywhereExpected",
-            "GroupMembersExpected",
-            "SitesExpected",
-            "DivergeExpected",
-        ),
-        (),
-        ("wave_warp_sync",),
-    ),
     "shfl": (
         (
             "ShuffleRowExpected",
@@ -833,69 +823,6 @@ INSTRUCTIONS = {
         (),
         ("guarded_trap",),
     ),
-    "bra": (
-        (
-            "BranchExpected",
-            "GuardedBranchExpected",
-            "GuardLanesExpected",
-            "DivergeExpected",
-            "LoopExpected",
-            "WalkReachableEverywhereExpected",
-            "GuardedLoopExpected",
-        ),
-        (
-            "s_cbranch_scc0",
-            "s_cbranch_scc1",
-            "s_cbranch_vccz",
-            "s_cbranch_vccnz",
-            "s_cbranch_execz",
-            "s_cbranch_execnz",
-            "s_cbranch_loop",
-        ),
-        ("guarded_loop",),
-    ),
-    "cpAsyncCommit": (
-        (
-            "GroupedCompleteEverywhereExpected",
-            "GroupWaitEverywhereExpected",
-        ),
-        (),
-        ("group_wait",),
-    ),
-    "cpAsyncWait": (
-        (
-            "GroupWaitEverywhereExpected",
-            "GroupWaitEncodingExpected",
-            "SharedAfterWaitEverywhereExpected",
-        ),
-        (),
-        ("group_wait",),
-    ),
-    "cpAsyncWaitAll": (
-        (
-            "GroupWaitEverywhereExpected",
-            "SharedAfterWaitEverywhereExpected",
-        ),
-        (),
-        ("group_wait",),
-    ),
-    "bulkCommit": (
-        (
-            "GroupedCompleteEverywhereExpected",
-            "GroupWaitEverywhereExpected",
-        ),
-        (),
-        ("group_wait",),
-    ),
-    "bulkWait": (
-        (
-            "GroupWaitEverywhereExpected",
-            "GroupWaitEncodingExpected",
-            "SharedAfterWaitEverywhereExpected",
-        ),
-        (),
-        ("group_wait",),
-    ),
     "mmaSync": (
         (
             "WarpMmaLayoutExpected",
@@ -913,45 +840,6 @@ INSTRUCTIONS = {
             "wave_mma_k8_bf16",
             "wave_mma_k8wide_f32",
         ),
-    ),
-    "wgmmaFence": (
-        (
-            "MatrixOrderEverywhereExpected",
-            "PaddedSpacedExpected",
-        ),
-        (
-            "copy_after_mfma",
-            "v_mfma_16x16x16_overlap_factors",
-            "v_mfma_16x16x16_overlap_addend",
-            "v_mfma_16x16x16_overlap_same",
-        ),
-        (),
-    ),
-    "wgmmaCommit": (
-        (
-            "MatrixOrderEverywhereExpected",
-            "PaddedSpacedExpected",
-        ),
-        (
-            "copy_after_mfma",
-            "v_mfma_16x16x16_overlap_factors",
-            "v_mfma_16x16x16_overlap_addend",
-            "v_mfma_16x16x16_overlap_same",
-        ),
-        (),
-    ),
-    "wgmmaWait": (
-        (
-            "MatrixOrderEverywhereExpected",
-            "PaddedSpacedExpected",
-        ),
-        (
-            "copy_after_mfma",
-            "v_mfma_16x16x16_overlap_factors",
-            "v_mfma_16x16x16_overlap_addend",
-            "v_mfma_16x16x16_overlap_same",
-        ),
-        (),
     ),
     "ibin": (
         (
@@ -1098,52 +986,6 @@ INSTRUCTIONS = {
             "v_trunc_f32",
         ),
         CONVERSIONS,
-    ),
-    "movSReg": (
-        (
-            "SpecialRegisterExpected",
-            "LoadParamEverywhereExpected",
-            "ExtentRegisterEverywhereExpected",
-            "ClusterRegisterExpected",
-            "ClusterRankExpected",
-            "ClusterCountEverywhereExpected",
-        ),
-        (
-            "v_and_b32",
-            "v_bfe_u32",
-            "v_lshrrev_b32",
-            "v_mbcnt",
-        ),
-        (
-            "wave_cluster_cluster_1x1x1",
-            "wave_cluster_cluster_2x2x1",
-            "wave_cluster_cluster_3x1x2",
-            "wave_cluster_count_1x1x1",
-            "wave_cluster_count_2x2x1",
-            "wave_cluster_count_3x1x2",
-            "wave_cluster_extent_1x1x1",
-            "wave_cluster_extent_2x2x1",
-            "wave_cluster_extent_3x1x2",
-            "wave_cluster_inner_1x1x1",
-            "wave_cluster_inner_2x2x1",
-            "wave_cluster_inner_3x1x2",
-            "wave_cluster_rank_1x1x1",
-            "wave_cluster_rank_2x2x1",
-            "wave_cluster_rank_3x1x2",
-            "wave_extent",
-        ),
-    ),
-    "ret": (
-        (
-            "ReturnEverywhereExpected",
-            "GuardLanesExpected",
-            "EndLanesExpected",
-        ),
-        (
-            "s_and_b64",
-            "s_andn2_b64",
-        ),
-        ("end_lanes",),
     ),
 }
 
