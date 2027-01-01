@@ -15,14 +15,21 @@ structure Choices where
   table : NodeTable
   never : Option (SReg × SReg) := none
 
+/-- The node without selections whose condition holds in all lanes by its number. -/
+def Graph.enabled (G : Graph) (table : NodeTable) : Nat → Id → Id
+  | 0, id => id
+  | fuel + 1, id => match G.get id with
+    | some ⟨.lanes .select, [condition, a, _]⟩ => bif table.holds condition then G.enabled table fuel a else id
+    | _ => id
+
 /-- Whether a condition holds in all lanes or in none. A sum of the tensor `sums` is not `-∞`. -/
 def Graph.chosen (G : Graph) (choices : Choices) (sums condition : Nat) : Option Bool :=
   bif choices.table.holds condition then some true
   else match G.get condition with
-    | some ⟨.lanes .nonzero, [compared]⟩ => match G.get compared with
+    | some ⟨.lanes .nonzero, [compared]⟩ => match G.get (G.enabled choices.table 2 compared) with
       | some ⟨.lanes (.vcmp .neqF32), [infinity, sum]⟩ =>
         bif (choices.table.number infinity).any (·.beq (0xff800000 * Lanes.ones)) &&
-          (entryOf choices.table.loads sum).any (·.tensor.beq sums) then some true else none
+          (entryOf choices.table.loads (G.enabled choices.table 2 sum)).any (·.tensor.beq sums) then some true else none
       | _ => none
     | some ⟨.laneBit, [low, high]⟩ => choices.never.bind fun never =>
       bif G.isSgpr never.1 low && G.isSgpr never.2 high then some false else none
@@ -65,31 +72,6 @@ def Graph.gradientOf (G : Graph) (choices : Choices) (sums : Nat) (id : Id) : Op
       | _ => none
     | _ => none
   | _ => none
-
-/-- A node has the number of a query of `tensor` in each lane. It is loaded with these rows, or it is a register that
-holds the rows `rightRow`. -/
-def Graph.seriesFits (G : Graph) (table : NodeTable) (held : List (VReg × Nat)) (wave tensor : Nat) (id : Id)
-    (row : Nat → Nat) : Bool :=
-  match entryOf table.loads id with
-  | some load => load.tensor.beq tensor && (List.range 64).all fun lane =>
-      ((Lanes.lane load.column lane + load.delta) / 4).beq (row lane)
-  | none => match G.get id with
-    | some ⟨.vgpr register, []⟩ => (entryOf held register).any (·.beq tensor) &&
-        (List.range 64).all fun lane => (rightRow wave lane).beq (row lane)
-    | _ => false
-
-/-- A comparison of rows with the number of rows. Lane by lane the row is `64 * block + digit`. -/
-structure RowTest where
-  digit : Nat
-  block : Nat
-  rows : Nat
-
-def RowTest.shown (test : RowTest) (G : Graph) (forms : Log (Option Wide)) (id : Id) : Bool :=
-  match G.get id with
-  | some ⟨.lanes .slt, [row, limit]⟩ =>
-    (forms.get row).join == some ⟨test.digit, [(test.block, 64 * Lanes.ones)]⟩ &&
-      (forms.get limit).join == some (Wide.same ⟨0, [(test.rows, 1)]⟩) && (⟨test.digit, []⟩ : Wide).packed
-  | _ => false
 
 /-- The node of `p`, if the node is `p` where a mask in two registers and a comparison hold, and 0 elsewhere. The
 second part is the node of the comparison. -/
