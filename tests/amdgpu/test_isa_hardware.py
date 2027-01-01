@@ -21,7 +21,8 @@ import isa_hardware as hardware
 import isa_launch
 
 SHARED = hardware.ROOT / "docs/amdgpu/evidence/shared"
-ACCURACY = hardware.ROOT / "lean/AMDGPU/Semantics/Accuracy.lean"
+# The modules with the rules, each after those that it imports.
+RULES = ["DevicePremises", "Accuracy"]
 COMPILED = hardware.ROOT / "lean/.lake/build/lib/lean/AMDGPU"
 TARGETS = ("gfx942", "gfx950")
 CLANG = Path(os.environ.get("ROCM_PATH", "/opt/rocm")) / "llvm/bin/clang"
@@ -301,22 +302,25 @@ class Comparison(unittest.TestCase):
                         )
 
     def test_rule_mutants(self):
-        source = ACCURACY.read_text()
+        sources = {name: (hardware.ROOT / f"lean/AMDGPU/Semantics/{name}.lean").read_text() for name in RULES}  # fmt: skip
         for mutant, (old, new, name, targets) in RULE_MUTANTS.items():
-            self.assertEqual(source.count(old), 1, mutant)
+            self.assertEqual(sum(source.count(old) for source in sources.values()), 1, mutant)  # fmt: skip
             with tempfile.TemporaryDirectory(dir="/tmp") as directory:
                 # Lean takes every AMDGPU module from the first directory that has one, so link the others.
                 library = Path(directory) / "AMDGPU"
                 shutil.copytree(COMPILED, library, copy_function=os.symlink)
-                for compiled in library.glob("Semantics/Accuracy.*"):
-                    compiled.unlink()
-                module = library / "Semantics/Accuracy.lean"
-                module.write_text(source.replace(old, new))
-                subprocess.run(
-                    ["lake", "env", "lean", "-R", directory, module, "-o", module.with_suffix(".olean"),
-                     "-i", module.with_suffix(".ilean")],
-                    cwd=hardware.ROOT / "lean", stdout=subprocess.DEVNULL, check=True,
-                )  # fmt: skip
+                changed = [old in source for source in sources.values()].index(True)
+                for rule in RULES[changed:]:
+                    for compiled in library.glob(f"Semantics/{rule}.*"):
+                        compiled.unlink()
+                for rule in RULES[changed:]:
+                    module = library / f"Semantics/{rule}.lean"
+                    module.write_text(sources[rule].replace(old, new))
+                    subprocess.run(
+                        ["lake", "env", "lean", "-R", directory, module, "-o", module.with_suffix(".olean"),
+                         "-i", module.with_suffix(".ilean")],
+                        cwd=hardware.ROOT / "lean", stdout=subprocess.DEVNULL, check=True,
+                    )  # fmt: skip
                 for target in targets:
                     with self.subTest(mutant=mutant, target=target):
                         model = self.predict(target, [name], library=directory)
