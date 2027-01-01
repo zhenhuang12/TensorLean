@@ -65,12 +65,12 @@ def LocalityExpected : Prop :=
 
 /-! ### PtxSem/Semantics/Structured/Accesses.lean, visibility
 
-A load may return stale and early values. The LLVM memory model requires `buffer_inv sc0` and
-`buffer_wbl2` for more, and the modeled instructions have neither. -/
+A load may return stale and early values. `MachineCoherenceSpec` says what `buffer_wbl2` and `buffer_inv` change
+about that. -/
 
 /-- Every value a global byte ever held stays visible to scalar loads, also after the store that
 replaced it completed. For vector loads of a workgroup it stays visible until that workgroup
-completes a store to the byte. -/
+completes a store to the byte or an invalidation. -/
 def StaleExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (program : Program)
     (m m' : Machine Group waves) (g : Group) (byte : Nat),
@@ -78,17 +78,17 @@ def StaleExpected : Prop :=
     ∀ agent : Agent Group waves, agent.Acts program m m' →
       ∀ value, value = m.global byte ∨ m.stale .vector g byte value →
         (value = m'.global byte ∨ m'.stale .vector g byte value) ∨
-          ∃ i, agent.Completes m g i fun op => op.StoresAt .global byte
+          ∃ i, agent.Completes m g i fun op => op.StoresAt .global byte ∨ op = .cacheControl .invalidate
 
-/-- Once a workgroup has completed a store to a byte, its vector loads return the byte in memory or
-that of a store still outstanding. -/
+/-- Once a workgroup has completed a store to a byte, its vector loads return that value, one that another
+workgroup stored before and that may still be written back over it, or that of a store still outstanding. -/
 def OwnStoreExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (m : Machine Group waves) (g : Group)
     (i : Fin waves) (op : Pending) (rest : Wave) (result : Completion) (byte : Nat),
     op.StoresAt .global byte →
     let m' := m.complete g i op rest result
     ∀ value, m'.Visible g .vector .global byte value → value = m'.global byte ∨
-      ∃ h j, ∃ op ∈ (m'.wave h j).outstanding, op.Early .global byte value
+      (∃ h, h ≠ g ∧ m.dirty h byte value) ∨ ∃ h j, ∃ op ∈ (m'.wave h j).outstanding, op.Early .global byte value
 
 /-- A store is visible before it completes, to every workgroup in global memory and to its own in
 LDS. LDS has no cache, so its other visible value is the current one. -/
@@ -123,17 +123,26 @@ def AtomicOrderExpected : Prop :=
 def _root_.AMDGPU.Atomic.lanes (op : Atomic) : List (Fin 64) :=
   (List.finRange 64).filter fun lane => (op.address? lane).isSome
 
+/-- Memory as an atomic operation may find it: the current one, and at its words in global memory any value that other
+L2 caches have not written back yet or that they will overwrite. -/
+def Finds {Group : Type} {waves : Nat} (m : Machine Group waves) (g : Group) (op : Pending) (memory : Memory) : Prop :=
+  ∀ byte, memory byte = m.memory g op.space byte ∨
+    op.space = .global ∧ op.WritesAt .global byte ∧ m.Held g byte (memory byte)
+
 /-- An atomic that returns the old value or depends on order runs its lanes one after the other on
-the current memory, in any order and with nothing in between. Each lane returns the value it found. -/
+the memory it finds, in any order and with nothing in between. Each lane returns the value it found. -/
 def LanewiseExpected : Prop :=
   ∀ (Group : Type) (waves : Nat) (m : Machine Group waves) (g : Group) (op : Atomic),
-    let memory := m.memory g op.space
-    (∀ result, m.Allows g (.lanewise op) result → ∃ lanes, lanes.Perm op.lanes ∧
-      (Pending.lanewise op).land memory (result.order op.space) = op.run memory lanes ∧
+    (∀ result, m.Allows g (.lanewise op) result → ∃ memory lanes, m.Finds g (.lanewise op) memory ∧
+      lanes.Perm op.lanes ∧
+      (Pending.lanewise op).land (m.found g (.lanewise op) result op.space) (result.order op.space) =
+        op.run memory lanes ∧
       (Pending.lanewise op).loaded result.views = op.regWrites memory lanes) ∧
-    ∀ lanes, lanes.Perm op.lanes → ∃ result, m.Allows g (.lanewise op) result ∧
-      (Pending.lanewise op).land memory (result.order op.space) = op.run memory lanes ∧
-      (Pending.lanewise op).loaded result.views = op.regWrites memory lanes
+    ∀ memory lanes, m.Finds g (.lanewise op) memory → lanes.Perm op.lanes →
+      ∃ result, m.Allows g (.lanewise op) result ∧
+        (Pending.lanewise op).land (m.found g (.lanewise op) result op.space) (result.order op.space) =
+          op.run memory lanes ∧
+        (Pending.lanewise op).loaded result.views = op.regWrites memory lanes
 
 /-- An atomic that completes as one commuting operation leaves what its lanes leave in any order. -/
 def CommutingExpected : Prop :=
@@ -176,7 +185,7 @@ def TerminationExpected : Prop :=
     start.Terminates program access ∧ start.DeadlockFree program access ∧
     (∀ m, Reachable program start m → ¬m.GoesWrong program access) ∧
     ∀ m, Reachable program start m → ∃ m', Reachable program m m' ∧ m'.Finished ∧
-      m'.global = final
+      m'.global = final ∧ ∀ memory, m'.Leaves memory → memory = final
 
 /-! ### PtxSem/Semantics/Structured/Accesses.lean, races
 

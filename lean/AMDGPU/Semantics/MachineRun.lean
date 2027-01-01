@@ -22,6 +22,8 @@ structure Correct (program : Program) (access : Access) (start : Machine Group w
   terminates : ∀ (run : Nat → Machine Group waves) (steps : Nat), run 0 = start →
     (∀ k < steps, (run k).Step program (run (k + 1))) → steps ≤ bound
   result : ∀ m, Reachable program start m → m.Finished → m.global = final
+  /-- In whatever order the L2 caches are written back after the dispatch. -/
+  leaves : ∀ m, Reachable program start m → m.Finished → ∀ memory, m.Leaves memory → memory = final
 
 /-- Two operations store to one global cell that contains the byte, with the same address and size,
 and the second does not read it. -/
@@ -67,13 +69,20 @@ structure CorrectWith (program : Program) (access : Access) (start : Machine Gro
   terminates : ∀ (run : Nat → Machine Group waves) (steps : Nat), run 0 = start →
     (∀ k < steps, (run k).Step program (run (k + 1))) → steps ≤ bound
   result : ∀ m, Reachable program start m → m.Finished → outcome m.global
+  leaves : ∀ m, Reachable program start m → m.Finished → ∀ memory, m.Leaves memory → outcome memory
 
 /-- A launch: every wave is about to run, or was never created because its workgroup is partial.
-Nothing is outstanding or overwritten. -/
+Nothing is outstanding or overwritten, and no L2 cache holds a store from before the launch (`Cache.l2`). -/
 structure Launched (m : Machine Group waves) : Prop where
   status : ∀ g i, (m.wave g i).status ≠ .barrier
   idle : ∀ g i, (m.wave g i).outstanding = []
   stale : ∀ cache g byte value, ¬m.stale cache g byte value
+
+omit [DecidableEq Group] in
+/-- Without values in any cache, every workgroup finds what `global` has. -/
+theorem settled_of_stale {m : Machine Group waves} (stale : ∀ cache g byte value, ¬m.stale cache g byte value)
+    (byte : Nat) : m.Settled byte :=
+  ⟨fun h value => stale .l2 h byte value, fun value ⟨g, old⟩ => (stale .memory g byte value old).elim⟩
 
 /-- An execution of `count` steps. -/
 inductive Steps (program : Program) (start : Machine Group waves) :

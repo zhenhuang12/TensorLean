@@ -272,6 +272,12 @@ inductive Next (program : Program) (access : Access) (g : Group) (i : Fin waves)
       (sums : ∀ entry ∈ writes, P.globalSum entry.1 = some kind)
       (counted : queue ≠ .flat := by decide) :
       Next program access g i x (P.push g x queue (.rmw .global kind writes) (x.pc + size))
+  /-- `buffer_wbl2` or `buffer_inv`. Nothing that a plan allows depends on it. -/
+  | cacheControl {instr size action} (active : x.finished = false)
+      (fetch : program x.pc = some (instr, size))
+      (clear : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false)
+      (effect : instr.effect x.regs (x.pc + size) = .memory .vm (.cacheControl action)) :
+      Next program access g i x (P.push g x .vm (.cacheControl action) (x.pc + size))
   | wait {instr size vm lgkm} (active : x.finished = false)
       (fetch : program x.pc = some (instr, size))
       (clear : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false)

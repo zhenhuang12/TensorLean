@@ -1,5 +1,6 @@
 import AMDGPU.Lowering.Instr.MemoryRowsSpec
 import AMDGPU.Lowering.Instr.Memory
+import AMDGPU.Reconstruct.Coherence
 import AMDGPU.Lowering.Instr.Move
 import AMDGPU.Lowering.Instr.WarpWords
 import AMDGPU.Lowering.Instr.ArithmeticRows
@@ -136,8 +137,16 @@ theorem bytes_land {Index : Type} (size : Nat) (memory : Memory) (list : List (N
     omega
 
 theorem complete_memory (m : Machine Group waves) (g : Group) (i : Fin waves) (op : Pending) (rest : Wave)
-    (result : Completion) (space : Space) :
+    (result : Completion) (plain : op.isAtomic = false) (space : Space) :
     (m.complete g i op rest result).memory g space = op.land (m.memory g space) (result.order space) := by
+  cases space with
+  | global => simp only [Machine.complete, Machine.memory, Machine.setWave, Machine.found, plain, Bool.cond_false]
+  | lds => exact Function.update_self ..
+
+/-- The same for every operation, on the memory that it finds. -/
+theorem complete_found (m : Machine Group waves) (g : Group) (i : Fin waves) (op : Pending) (rest : Wave)
+    (result : Completion) (space : Space) :
+    (m.complete g i op rest result).memory g space = op.land (m.found g op result space) (result.order space) := by
   cases space with
   | global => rfl
   | lds => exact Function.update_self ..
@@ -148,7 +157,12 @@ theorem complete_only (m : Machine Group waves) (g : Group) (i : Fin waves) (op 
     (∀ other, other ≠ space → (m.complete g i op rest result).memory g other = m.memory g other) ∧
       ∀ h, h ≠ g → (m.complete g i op rest result).lds h = m.lds h := by
   refine ⟨fun other apart => ?_, fun h other => Function.update_of_ne other ..⟩
-  rw [complete_memory, List.perm_nil.mp ((allowed.order other).trans (.of_eq (Pending.arrived_nil (none other apart) _))), same]
+  cases other with
+  | lds =>
+    rw [complete_found, List.perm_nil.mp ((allowed.order .lds).trans (.of_eq (Pending.arrived_nil (none .lds apart) _))), same]
+    rfl
+  | global =>
+    exact funext fun byte => allowed.kept fun ⟨_, member, _⟩ => by simp [none .global apart] at member
 
 theorem store_words_expected : StoreWordsExpected Group waves := by
   intro r address location queue count src next located queued place stores target apart
@@ -186,7 +200,7 @@ theorem store_words_expected : StoreWordsExpected Group waves := by
   obtain ⟨others, groups⟩ := complete_only m g i op rest result allowed location.space
     (fun other apart => ite_eq_right (Ne.symm apart)) fun _ => rfl
   refine ⟨?_, others, groups, by rw [complete_wave]; rfl⟩
-  rw [complete_memory]
+  rw [complete_memory _ _ _ _ _ _ rfl]
   exact bytes_land 4 _ (result.order location.space) stores target _ (fun entry =>
     ((allowed.order location.space).mem_iff.trans (by change _ ∈ op.written _ ↔ _; rw [written])).trans (entries entry)) apart
 
@@ -208,7 +222,7 @@ theorem store_narrow_expected : StoreNarrowExpected Group waves := by
   obtain ⟨others, groups⟩ := complete_only m g i op rest result allowed location.space
     (fun other apart => ite_eq_right (Ne.symm apart)) fun _ => rfl
   refine ⟨?_, others, groups, by rw [complete_wave]; rfl⟩
-  rw [complete_memory]
+  rw [complete_memory _ _ _ _ _ _ rfl]
   exact bytes_land size _ (result.order location.space) stores target _ (fun entry =>
     ((allowed.order location.space).mem_iff.trans (by change _ ∈ op.written _ ↔ _; rw [written])).trans (entries entry)) apart
 
@@ -349,18 +363,19 @@ theorem atomic_run (r : Regs) (location : Location) (op : AtomicOp) (dst : Optio
     rw [List.foldl_cons, List.foldl_cons, first, later]
 
 /-- What completing the operation does. -/
-def AtomLands (m m' : Machine Group waves) (g : Group) (i : Fin waves) (rest : Wave) (r : Regs)
+def AtomLands (pending : Pending) (m m' : Machine Group waves) (g : Group) (i : Fin waves) (rest : Wave) (r : Regs)
     (location : Location) (op : AtomicOp) (dst : Option Nat) (data compare : Nat) : Prop :=
   let turn := atomTurn r op (location.address 0) data compare
-  ∃ order : List (Fin 64), order.Perm (atomLanes r (location.address 0)) ∧
-    m'.memory g location.space = order.foldl turn (m.memory g location.space) ∧
+  ∃ (memory : Memory) (order : List (Fin 64)), m.Finds g pending memory ∧
+    ((∀ byte, pending.WritesAt .global byte → m.Settled byte) → memory = m.memory g location.space) ∧ order.Perm (atomLanes r (location.address 0)) ∧
+    m'.memory g location.space = order.foldl turn memory ∧
     (∀ other, other ≠ location.space → m'.memory g other = m.memory g other) ∧
     (∀ h, h ≠ g → m'.lds h = m.lds h) ∧
     (∀ register, dst = some register → ∀ lane : Fin 64,
       ((m'.wave g i).regs.vgpr register)[lane] =
         if r.exec[lane] then
           match (location.address 0)[lane] with
-          | some place => ((order.takeWhile (· ≠ lane)).foldl turn (m.memory g location.space)).read place
+          | some place => ((order.takeWhile (· ≠ lane)).foldl turn memory).read place
           | none => 0
         else (rest.regs.vgpr register)[lane]) ∧
     Keeps rest.regs (m'.wave g i).regs dst.toList []
@@ -393,15 +408,15 @@ theorem rmw_lands (m : Machine Group waves) (g : Group) (i : Fin waves) (rest : 
     (location : Location) (op : AtomicOp) (data compare : Nat) (kind : Rmw) (operand : Word → Word)
     (found : op.rmw? = some (kind, operand)) (result : Completion)
     (allowed : m.Allows g (rmwPending r location kind operand data) result) :
-    AtomLands m (m.complete g i (rmwPending r location kind operand data) rest result) g i rest r location op
+    AtomLands (rmwPending r location kind operand data) m (m.complete g i (rmwPending r location kind operand data) rest result) g i rest r location op
       none data compare := by
   obtain ⟨order, perm, same⟩ := perm_of_map (rmwEntry r (location.address 0) operand data)
     (atomLanes r (location.address 0)) (result.order location.space)
     ((allowed.order location.space).trans (.of_eq (ite_eq_left rfl)))
   obtain ⟨others, groups⟩ := complete_only m g i _ rest result allowed location.space
     (fun other apart => ite_eq_right (Ne.symm apart)) fun _ => rfl
-  refine ⟨order, perm, ?_, others, groups, nofun, ?_⟩
-  · rw [complete_memory, same]
+  refine ⟨_, order, allowed.finds, allowed.finds.eq, perm, ?_, others, groups, nofun, ?_⟩
+  · rw [complete_found, same]
     exact rmw_run r (location.address 0) op kind operand found data compare order
       (fun lane member => perm.mem_iff.mp member) _
   · rw [complete_wave]
@@ -410,7 +425,7 @@ theorem rmw_lands (m : Machine Group waves) (g : Group) (i : Fin waves) (rest : 
 theorem lanewise_lands (m : Machine Group waves) (g : Group) (i : Fin waves) (rest : Wave) (r : Regs)
     (location : Location) (op : AtomicOp) (dst : Option Nat) (data compare : Nat) (result : Completion)
     (allowed : m.Allows g (.lanewise (atomicOf r location op dst data compare)) result) :
-    AtomLands m (m.complete g i (.lanewise (atomicOf r location op dst data compare)) rest result) g i rest r
+    AtomLands (.lanewise (atomicOf r location op dst data compare)) m (m.complete g i (.lanewise (atomicOf r location op dst data compare)) rest result) g i rest r
       location op dst data compare := by
   let entry (lane : Fin 64) : Nat × Word := (((location.address 0)[lane]).getD 0, BitVec.ofNat 32 lane.val)
   have written : (Pending.lanewise (atomicOf r location op dst data compare)).written location.space =
@@ -427,10 +442,11 @@ theorem lanewise_lands (m : Machine Group waves) (g : Group) (i : Fin waves) (re
     (atomLanes_mem r _ lane (perm.mem_iff.mp member)).1
   obtain ⟨others, groups⟩ := complete_only m g i _ rest result allowed location.space
     (fun other apart => ite_eq_right (Ne.symm apart)) fun _ => rfl
-  refine ⟨order, perm, ?_, others, groups, fun register some_ lane => ?_, ?_⟩
-  · rw [complete_memory]
+  refine ⟨_, order, allowed.finds, allowed.finds.eq, perm, ?_, others, groups, fun register some_ lane => ?_, ?_⟩
+  · rw [complete_found]
     change (atomicOf r location op dst data compare).run _ (lanesOf (result.order location.space)) = _
     rw [numbers, atomic_run r location op dst data compare order on]
+    rfl
   · subst some_
     have value : (((m.complete g i (.lanewise (atomicOf r location op (some register) data compare)) rest
         result).wave g i).regs.vgpr register)[lane] = if r.exec[lane] then
@@ -446,11 +462,12 @@ theorem lanewise_lands (m : Machine Group waves) (g : Group) (i : Fin waves) (re
     | false => simp only [Bool.false_eq_true, ite_false]
     | true =>
       have views : result.views 0 lane = (atomicOf r location op (some register) data compare).run
-          (m.memory g location.space) ((lanesOf (result.order location.space)).takeWhile (· ≠ lane)) :=
+          (m.found g (.lanewise (atomicOf r location op (some register) data compare)) result location.space) ((lanesOf (result.order location.space)).takeWhile (· ≠ lane)) :=
         allowed.turns _ rfl 0 lane
       rw [numbers, atomic_run r location op (some register) data compare _
         fun other member => on other (List.takeWhile_subset _ member)] at views
       rw [atomic_step r location op (some register) data compare lane active, views]
+      rfl
   · rw [complete_wave]
     cases dst with
     | none => exact ⟨fun _ _ => rfl, fun _ _ => rfl⟩

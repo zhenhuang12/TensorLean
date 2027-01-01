@@ -25,13 +25,19 @@ theorem meets_mono_expected : MeetsMonoExpected := by
       (correct.races m reachable g i h j different a ha b hb space byte inside conflict).imp
         (fun ⟨global, listed, same⟩ => ⟨global, more byte listed, same⟩)
         fun ⟨lds, listed, same⟩ => ⟨lds, words g byte listed, same⟩
-    result := fun m reachable finished => weaker _ (correct.result m reachable finished) }⟩
+    result := fun m reachable finished => weaker _ (correct.result m reachable finished)
+    leaves := fun m reachable finished memory left => weaker _ (correct.leaves m reachable finished memory left) }⟩
+
+theorem meets_leaves_expected : MeetsLeavesExpected := by
+  rintro Group _ waves target program access start shared post joined ⟨bound, -, correct⟩
+  exact correct.leaves
 
 theorem meets_one_expected : MeetsOneExpected := by
   rintro Group _ waves target program access start post ⟨final, bound, certified, holds⟩
   have correct := (Plan.correct_with_expected _ _ _ _ _ _ _).mpr certified.correct
   exact ⟨bound, certified.spaced, { correct with
-    result := fun m reachable finished => correct.result m reachable finished ▸ holds }⟩
+    result := fun m reachable finished => correct.result m reachable finished ▸ holds
+    leaves := fun m reachable finished memory left => correct.leaves m reachable finished memory left ▸ holds }⟩
 
 theorem meets_correct_expected : MeetsCorrectExpected :=
   fun _ _ _ _ _ _ _ _ _ inside checked correct => meets_one_expected _ _ _ _ _ _ _
@@ -43,7 +49,9 @@ theorem meets_choices_expected : MeetsChoicesExpected := by
   have correct := family.correct (family.limited short)
   exact ⟨_, spaced_expected _ _ _ _ _ _ inside checked, { correct with
     result := fun m reachable finished =>
-      (correct.result m reachable finished).elim fun c outcome => holds c _ outcome }⟩
+      (correct.result m reachable finished).elim fun c outcome => holds c _ outcome
+    leaves := fun m reachable finished memory left =>
+      (correct.leaves m reachable finished memory left).elim fun c outcome => holds c _ outcome }⟩
 
 theorem meets_plans_expected : MeetsPlansExpected := by
   intro Group Choice _ _ _ waves plan cells path target program length access start steps post
@@ -62,7 +70,9 @@ theorem meets_frame_expected : MeetsFrameExpected := by
   rintro Group _ waves target program access start shared post joined launched ⟨bound, spaced, correct⟩
   exact ⟨bound, spaced, { correct with
     result := fun m reachable finished => ⟨correct.result m reachable finished,
-      (frame_of_no_fault launched correct.no_fault reachable).1⟩ }⟩
+      (frame_of_no_fault launched correct.no_fault reachable).1⟩
+    leaves := fun m reachable finished memory left => ⟨correct.leaves m reachable finished memory left,
+      fun _ => kept_of_no_fault launched correct.no_fault reachable left⟩ }⟩
 
 theorem meets_refutation_expected : MeetsRefutationExpected := by
   intro Group _ waves target program access shared post joined start m schedule run wrong meets

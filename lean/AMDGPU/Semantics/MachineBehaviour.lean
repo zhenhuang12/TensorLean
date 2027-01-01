@@ -217,47 +217,60 @@ theorem locality_expected : LocalityExpected := by
     obtain ⟨-, -, rfl⟩ := acts
     exact ⟨rfl, rfl, fun h other => openBarrier_other _ other⟩
 
+omit [DecidableEq Group] in
+/-- An operation that stores to a byte writes it. -/
+theorem _root_.AMDGPU.Pending.StoresAt.writes {op : Pending} {space : Space} {byte : Nat}
+    (stores : op.StoresAt space byte) : op.WritesAt space byte := by
+  obtain ⟨entry, member, inside⟩ := stores
+  refine ⟨entry, ?_, inside⟩
+  cases op <;> first | exact member | simp [Pending.placed, Pending.stores] at member
+
 theorem stale_expected : StaleExpected := by
   intro Group _ waves program m m' g byte
   constructor
   · intro reachable
     suffices m.global byte = m'.global byte ∨ m'.stale .scalar g byte (m.global byte) from
-      this.imp id fun old => .inl ⟨rfl, old⟩
+      this.imp id fun old => .inl ⟨rfl, .inr old⟩
     induction reachable with
     | start => exact .inl rfl
     | step _ step ih =>
       cases step with
       | issue | release => exact ih
-      | completeVm | completeLgkm | completeFlat => exact .inr ⟨ih.elim .inr .inl, by simp⟩
+      | completeVm | completeLgkm | completeFlat => exact .inr ⟨ih.elim (fun same => .inr (.inl same)) .inl, by simp⟩
   · intro agent acts value old
     cases agent with
     | issue => obtain ⟨_, -, rfl⟩ := acts; exact .inl old
     | barrier => obtain ⟨-, -, rfl⟩ := acts; exact .inl old
     | vm h i =>
       obtain ⟨op, rest, result, head, -, rfl⟩ := acts
-      by_cases own : g = h ∧ op.StoresAt .global byte
+      by_cases own : g = h ∧ (op.StoresAt .global byte ∨ op = .cacheControl .invalidate)
       · obtain ⟨rfl, writes⟩ := own
         exact .inr ⟨i, rfl, op, by rw [head]; rfl, writes⟩
-      · exact .inl (.inr ⟨old.symm, fun h => own h.2⟩)
+      · exact .inl (.inr ⟨old.symm.imp id .inl, fun h => own h.2⟩)
     | lgkm h i position =>
       obtain ⟨before, op, after, result, length, split, -, -, rfl⟩ := acts
-      by_cases own : g = h ∧ op.StoresAt .global byte
+      by_cases own : g = h ∧ (op.StoresAt .global byte ∨ op = .cacheControl .invalidate)
       · obtain ⟨rfl, writes⟩ := own
         exact .inr ⟨i, rfl, op, by rw [split]; simp [← length], writes⟩
-      · exact .inl (.inr ⟨old.symm, fun h => own h.2⟩)
+      · exact .inl (.inr ⟨old.symm.imp id .inl, fun h => own h.2⟩)
     | flat h i position =>
       obtain ⟨before, op, after, result, length, split, -, rfl⟩ := acts
-      by_cases own : g = h ∧ op.StoresAt .global byte
+      by_cases own : g = h ∧ (op.StoresAt .global byte ∨ op = .cacheControl .invalidate)
       · obtain ⟨rfl, writes⟩ := own
         exact .inr ⟨i, rfl, op, by rw [split]; simp [← length], writes⟩
-      · exact .inl (.inr ⟨old.symm, fun h => own h.2⟩)
+      · exact .inl (.inr ⟨old.symm.imp id .inl, fun h => own h.2⟩)
 
 theorem own_store_expected : OwnStoreExpected := by
   rintro Group _ waves m g i op rest result byte writes m' value
-    (now | ⟨-, -, kept⟩ | ⟨h, j, -, early⟩)
+    (now | ⟨-, (now | ⟨clean, -⟩ | ⟨h, old⟩) | ⟨-, kept⟩⟩ | ⟨h, j, -, early⟩)
   · exact .inl now
-  · exact absurd ⟨rfl, rfl, writes⟩ kept
-  · exact .inr ⟨h, j, early⟩
+  · exact .inl now
+  · exact absurd (.inl ⟨rfl, writes, rfl⟩) (clean _)
+  · rcases old with ⟨-, -, now⟩ | ⟨old, kept⟩
+    · exact .inl now
+    · exact .inr (.inl ⟨h, fun same => kept ⟨same, .inl writes.writes⟩, old⟩)
+  · exact absurd ⟨rfl, rfl, .inl writes⟩ kept
+  · exact .inr (.inr ⟨h, j, early⟩)
 
 theorem early_expected : EarlyExpected :=
   fun _ _ _ _ h i _ op shared issued entry stored k small _ =>
@@ -290,8 +303,8 @@ theorem _root_.AMDGPU.Memory.read_write (memory : Memory) (address : Nat) (value
 theorem lane_order_expected : LaneOrderExpected := by
   intro Group waves m g address a b
   refine ⟨⟨fun _ _ => m.global,
-      fun space => (Pending.store .global [(address, b), (address, a)]).written space⟩,
-    m.coherent g _, ⟨fun _ _ _ _ => .inl rfl, nofun, fun space => ?_⟩,
+      fun space => (Pending.store .global [(address, b), (address, a)]).written space, m.global⟩,
+    m.coherent g _, ⟨fun _ _ _ _ => .inl rfl, nofun, fun _ => .inl rfl, fun space => ?_⟩,
     m.allows_coherent g _, ?_, ?_⟩
   · cases space
     · exact List.Perm.swap ..
@@ -465,7 +478,8 @@ theorem termination_expected : TerminationExpected := by
     exact correct.no_fault m reachable g i fault
   · intro m reachable
     obtain ⟨m', later, done⟩ := correct.finishes reachable
-    exact ⟨m', later, done, correct.result m' (reachable.trans later) done⟩
+    exact ⟨m', later, done, correct.result m' (reachable.trans later) done,
+      correct.leaves m' (reachable.trans later) done⟩
 
 /-- An upcoming operation can be made outstanding without disturbing the other waves. -/
 theorem Upcoming.issue {m : Machine Group waves} {g i op}
@@ -561,7 +575,7 @@ theorem loaded_masked {r : Regs} {op : Pending} {views} (masked : op.Masked r) :
     ∀ write ∈ op.loaded views, write.Masked r.exec := by
   intro write member
   cases op with
-  | store | nstore | rmw | fill => simp [Pending.loaded] at member
+  | store | nstore | rmw | fill | cacheControl => simp [Pending.loaded] at member
   | nload =>
     simp only [Pending.loaded, List.mem_singleton] at member
     subst member

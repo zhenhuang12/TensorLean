@@ -414,6 +414,7 @@ def matrixWrites (op : Nat → Op) (inputRegs outputRegs : Nat) (dst a b : VReg)
 def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
   match instr with
   | .nop _ => return .regs [] (.pc next)
+  | .cacheControl _ => return .unsupported
   | .branch offset => return .regs [] (.pc (next + offset).toNat)
   | .endpgm => return .exit
   | .barrier => return .barrier

@@ -62,8 +62,8 @@ def wideAtomTurn (r : Regs) (op : WideAtomicOp) (addresses : Lanes (Option Nat))
       (op.eval (memory.read64 place) (r.pairAt data lane) (if op = .cmpswap then r.pairAt compare lane else 0))
   | none => memory
 
-/-- The active lanes take turns in some order, each in one step, on the memory at completion. A lane gets the 64 bits
-from before its turn. -/
+/-- The active lanes take turns in some order, each in one step, on the memory that the operation finds. Where
+no workgroup has a store that is not written back, that is the current memory. A lane gets the 64 bits from before its turn. -/
 def WideAtomRowExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
   ∀ (r : Regs) (address : Address) (location : Location) (queue : Queue) (op : WideAtomicOp)
     (dst : Option Nat) (data compare next : Nat),
@@ -73,9 +73,11 @@ def WideAtomRowExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop 
       ∀ (m : Machine Group waves) (g : Group) (i : Fin waves) (rest : Wave) (result : Completion),
         m.Allows g pending result →
         let m' := m.complete g i pending rest result
-        ∃ order : List (Fin 64),
+        ∃ (memory : Memory) (order : List (Fin 64)),
+          m.Finds g pending memory ∧
+          ((∀ byte, pending.WritesAt .global byte → m.Settled byte) → memory = m.memory g location.space) ∧
           order.Perm ((List.finRange 64).filter fun lane => r.exec[lane] && (location.address 0)[lane].isSome) ∧
-          m'.memory g location.space = order.foldl turn (m.memory g location.space) ∧
+          m'.memory g location.space = order.foldl turn memory ∧
           (∀ other, other ≠ location.space → m'.memory g other = m.memory g other) ∧
           (∀ h, h ≠ g → m'.lds h = m.lds h) ∧
           (∀ register, dst = some register → ∀ lane : Fin 64,
@@ -83,7 +85,7 @@ def WideAtomRowExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop 
               if r.exec[lane] then
                 match (location.address 0)[lane] with
                 | some place =>
-                  ((order.takeWhile (· ≠ lane)).foldl turn (m.memory g location.space)).read64 place
+                  ((order.takeWhile (· ≠ lane)).foldl turn memory).read64 place
                 | none => 0
               else rest.regs.pairAt register lane) ∧
           Keeps rest.regs (m'.wave g i).regs (dst.toList.flatMap fun register => [register, register + 1]) []

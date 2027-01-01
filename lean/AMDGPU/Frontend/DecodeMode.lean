@@ -71,7 +71,7 @@ def flushed (own : Instr) : Result Instr :=
     | .f32 => .matrix target { form with format := .f32Flush } dst a b c
     | _ => .matrix target form dst a b c
   -- Integers, moves, memory, binary64, binary16, and operations that treat denormals alike in every mode.
-  | .nop .. | .branch .. | .endpgm .. | .barrier .. | .waitcnt .. | .waitLgkm .. | .waitBoth .. | .smov ..
+  | .nop .. | .cacheControl .. | .branch .. | .endpgm .. | .barrier .. | .waitcnt .. | .waitLgkm .. | .waitBoth .. | .smov ..
   | .smov64 .. | .sop1 .. | .sop2 .. | .sop64 .. | .sand64 .. | .snot64 .. | .sff1 .. | .scselect32 ..
   | .scselect64 .. | .scmp .. | .scmpEqU32 .. | .scmp64 .. | .saddCarry .. | .sshift64 .. | .saveexec ..
   | .sload .. | .sloadOffset .. | .smovSharedBase .. | .trap .. | .cbranch .. | .setMode .. | .indexOn ..
@@ -128,6 +128,7 @@ def indexed (vgprs : Nat) : Instr → Result Instr
   | .indexOn src => return .indexOn src
   | .setMode offset width value _ => return .setMode offset width value true
   | .nop states => return .nop states
+  | .cacheControl op => return .cacheControl op
   | _ => .error "instruction with VGPR indexing"
 
 /-- The meaning of an instruction in a mode. -/

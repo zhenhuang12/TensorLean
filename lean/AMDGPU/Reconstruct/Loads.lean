@@ -23,7 +23,7 @@ theorem loaded_dst {op : Pending} {views} {write} (h : write ∈ op.loaded views
     | .v dst _ _ => dst ∈ op.vregs
     | .scc _ => False := by
   cases op with
-  | store | nstore | rmw | fill => simp [loaded] at h
+  | store | nstore | rmw | fill | cacheControl => simp [loaded] at h
   | tload | bload =>
     simp only [loaded, List.mem_cons, List.not_mem_nil, or_false] at h
     rcases h with rfl | rfl <;> simp [vregs]
@@ -68,7 +68,7 @@ theorem loaded_congr (op : Pending) (views : Nat → Fin 64 → Memory) (memory 
     simp only [Memory.read, h 3 (by omega), h 2 (by omega), h 1 (by omega), zero]
   cases op with
   | lanewise op => exact absurd rfl (together op)
-  | store | nstore | rmw | fill | deliver => simp only [loaded, regWrites]
+  | store | nstore | rmw | fill | deliver | cacheControl => simp only [loaded, regWrites]
   | bload load =>
     have same : ∀ upper, load.registerFrom views upper = load.register (memory .lds) upper := by
       intro upper
@@ -136,7 +136,7 @@ theorem loaded_congr (op : Pending) (views : Nat → Fin 64 → Memory) (memory 
 
 theorem reads_space {op : Pending} {entry} (h : entry ∈ op.reads) : entry.1 = op.space := by
   cases op with
-  | store | nstore | rmw | deliver => simp [reads] at h
+  | store | nstore | rmw | deliver | cacheControl => simp [reads] at h
   | lanewise op =>
     obtain ⟨_, -, found⟩ := List.mem_filterMap.mp h
     obtain ⟨_, -, rfl⟩ := Option.map_eq_some_iff.mp found
@@ -174,7 +174,7 @@ theorem reads_space {op : Pending} {entry} (h : entry ∈ op.reads) : entry.1 = 
 theorem regWrites_global {op : Pending} (h : op.space = .global) {memory memory' : Space → Memory}
     (same : memory .global = memory' .global) : op.regWrites memory = op.regWrites memory' := by
   cases op with
-  | store | nstore | rmw | fill | deliver => simp only [regWrites]
+  | store | nstore | rmw | fill | deliver | cacheControl => simp only [regWrites]
   | tload | bload => cases h
   | lanewise op =>
     simp only [Pending.space] at h
@@ -340,7 +340,7 @@ theorem writes_stores {op : Pending} (plain : op.isAtomic = false) {space : Spac
 theorem late_writes {op : Pending} (late : op.isLate = true) {space : Space} {byte : Nat}
     (writes : op.WritesAt space byte) : op.StoresAt space byte ∨ op.isAtomic = true := by
   cases op with
-  | fill => exact .inl writes
+  | fill | cacheControl => exact .inl writes
   | rmw | lanewise => exact .inr rfl
   | _ => cases late
 

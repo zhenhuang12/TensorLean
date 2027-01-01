@@ -83,19 +83,24 @@ def Wave.waited (w : Wave) (vm lgkm : Option Nat) : Prop :=
       (vm = some 0 → lgkm = some 0 → w.flat = [])
 
 /-- The L1 cache a load goes through. -/
-inductive Cache | scalar | vector
+inductive Cache | scalar | vector | l2 | memory
   deriving DecidableEq, Repr
 
+/-- Global memory has one value per byte only where no L2 cache holds a store that is not written back. `global`
+is what the operation that completed last has left, and `stale` lists what else the memory system may still bring up. -/
 structure Machine (Group : Type) (waves : Nat) where
   global : Memory
   lds : Group → Memory
   wave : Group → Fin waves → Wave
-  /-- Earlier values of a global byte that a cache serving a workgroup may still return. -/
+  /-- Values of a global byte by the place that has them. `.scalar` and `.vector` are earlier values that a cache
+  serving the workgroup may still return. `.l2` is what the workgroup has stored and its L2 cache may not have written
+  back (`Machine.dirty`). `.memory` are values that the memory behind the L2 caches may hold instead of `global`
+  (`Machine.behind`), and the workgroup does not matter for them. -/
   stale : Cache → Group → Nat → BitVec 8 → Prop := fun _ _ _ _ => False
 
 /-- The memory an operation accesses, or reads if it moves words. `deliver` accesses none. -/
 def Pending.space : Pending → Space
-  | .sload .. | .deliver .. | .fill _ => .global
+  | .sload .. | .deliver .. | .fill _ | .cacheControl _ => .global
   | .vload space .. | .nload space .. | .store space _ | .nstore space .. | .rmw space .. => space
   | .tload .. | .bload _ => .lds
   | .lanewise op => op.space
@@ -113,9 +118,9 @@ def Pending.isAtomic : Pending → Bool
   | .rmw .. | .lanewise _ => true
   | _ => false
 
-/-- What the operation writes depends on memory when it completes. -/
+/-- What the operation does depends on memory when it completes. -/
 def Pending.isLate : Pending → Bool
-  | .rmw .. | .lanewise _ | .fill _ => true
+  | .rmw .. | .lanewise _ | .fill _ | .cacheControl _ => true
   | _ => false
 
 /-- Values an operation writes, by address: the stored value, the operand, the lane whose turn it
@@ -200,7 +205,7 @@ def Pending.loaded (views : Nat → Fin 64 → Memory) : Pending → List RegWri
   | .nload _ load dst mask addresses old =>
     [.v dst mask (Vector.ofFn fun lane =>
       load.value ((addresses[lane].map (views 0 lane).read).getD 0) old[lane])]
-  | .store .. | .nstore .. | .rmw .. | .fill _ => []
+  | .store .. | .nstore .. | .rmw .. | .fill _ | .cacheControl _ => []
   | .lanewise op => op.results (views 0)
   | .tload dst addresses source =>
     [.v dst allLanes (transposedFrom views addresses source false),
@@ -215,6 +220,8 @@ structure Completion where
   views : Nat → Fin 64 → Memory
   /-- The order in which the written words land. -/
   order : Space → List (Nat × Word)
+  /-- Global memory as an atomic operation finds it. -/
+  base : Memory
 
 variable {Group : Type} {waves : Nat}
 
@@ -224,20 +231,44 @@ def memory (m : Machine Group waves) (g : Group) : Space → Memory
   | .global => m.global
   | .lds => m.lds g
 
+/-- The value of a global byte that a workgroup has stored and that its L2 cache may not have written back. -/
+def dirty (m : Machine Group waves) (g : Group) : Nat → BitVec 8 → Prop := m.stale .l2 g
+
+/-- Values other than `global` that the memory behind the L2 caches may hold. -/
+def behind (m : Machine Group waves) (byte : Nat) (value : BitVec 8) : Prop := ∃ g, m.stale .memory g byte value
+
+/-- Values of a global byte that an access of workgroup `g` may find in its L2 cache or behind it. Every workgroup
+may have an L2 cache of its own. Its own store hides what is behind the cache until it is written back. What another
+workgroup has stored may be written back at any time. -/
+def Held (m : Machine Group waves) (g : Group) (byte : Nat) (value : BitVec 8) : Prop :=
+  value = m.global byte ∨ ((∀ own, ¬m.dirty g byte own) ∧ m.behind byte value) ∨ ∃ h, m.dirty h byte value
+
+/-- Every workgroup finds the value of `global` for the byte. -/
+def Settled (m : Machine Group waves) (byte : Nat) : Prop :=
+  (∀ h value, ¬m.dirty h byte value) ∧ ∀ value, m.behind byte value → value = m.global byte
+
 /-- Values a load of workgroup `g` through `cache` may return for a byte. LDS has no cache. -/
 def Visible (m : Machine Group waves) (g : Group) (cache : Cache) (space : Space) (byte : Nat)
     (value : BitVec 8) : Prop :=
-  value = m.memory g space byte ∨ (space = .global ∧ m.stale cache g byte value) ∨
+  value = m.memory g space byte ∨ (space = .global ∧ (m.Held g byte value ∨ m.stale cache g byte value)) ∨
   ∃ h j, (space = .lds → h = g) ∧ ∃ op ∈ (m.wave h j).outstanding, op.Early space byte value
+
+/-- The memory that an operation changes. An atomic operation runs behind the L2 caches of other workgroups, so it
+may miss what they have not written back. -/
+def found (m : Machine Group waves) (g : Group) (op : Pending) (result : Completion) : Space → Memory
+  | .global => bif op.isAtomic then result.base else m.global
+  | .lds => m.lds g
 
 /-- The completions of `op` that the memory system may choose. -/
 structure Allows (m : Machine Group waves) (g : Group) (op : Pending) (result : Completion) :
     Prop where
   views : (∀ atomic, op ≠ .lanewise atomic) → ∀ k lane byte,
     m.Visible g op.cache op.space byte (result.views k lane byte)
-  /-- The lanes of an atomic take turns on the current memory, in the order in which they write. -/
+  /-- The lanes of an atomic take turns on the memory it finds, in the order in which they write. -/
   turns : ∀ atomic, op = .lanewise atomic → ∀ k lane, result.views k lane =
-    atomic.run (m.memory g op.space) ((lanesOf (result.order op.space)).takeWhile (· ≠ lane))
+    atomic.run (m.found g op result op.space) ((lanesOf (result.order op.space)).takeWhile (· ≠ lane))
+  base : ∀ byte, result.base byte = m.global byte ∨
+    op.WritesAt .global byte ∧ m.Held g byte (result.base byte)
   order : ∀ space, (result.order space).Perm (op.arrived result.views space)
 
 /-- The completion that reads the current memory and stores in lane order. -/
@@ -247,6 +278,13 @@ def coherent (m : Machine Group waves) (g : Group) (op : Pending) : Completion w
       ((lanesOf (op.written op.space)).takeWhile (· ≠ lane))
     | _ => m.memory g op.space
   order space := op.arrived (fun _ _ => m.global) space
+  base := m.global
+
+theorem found_coherent (m : Machine Group waves) (g : Group) (op : Pending) (space : Space) :
+    m.found g op (m.coherent g op) space = m.memory g space := by
+  cases space with
+  | lds => rfl
+  | global => cases h : op.isAtomic <;> simp [found, h, coherent, memory]
 
 theorem allows_coherent (m : Machine Group waves) (g : Group) (op : Pending) :
     m.Allows g op (m.coherent g op) :=
@@ -254,7 +292,8 @@ theorem allows_coherent (m : Machine Group waves) (g : Group) (op : Pending) :
       cases op with
       | lanewise atomic => exact absurd rfl (plain atomic)
       | _ => exact .inl rfl
-    turns := by rintro atomic rfl _ _; rfl
+    turns := by rintro atomic rfl _ _; rw [found_coherent]; rfl
+    base := fun _ => .inl rfl
     order := fun _ => by cases op <;> exact .refl _ }
 
 variable [DecidableEq Group]
@@ -263,15 +302,28 @@ def setWave (m : Machine Group waves) (g : Group) (i : Fin waves) (w : Wave) :
     Machine Group waves :=
   { m with wave := Function.update m.wave g (Function.update (m.wave g) i w) }
 
-/-- Complete `op` of wave `i`, whose remaining state is `rest`. -/
+/-- `op` writes a byte of the L2 cache of `g` back for good. Where another workgroup has a store that may not be written
+back either, the order of the two write-backs is open, and nothing is known about the byte. -/
+def Cleans (m : Machine Group waves) (g : Group) (op : Pending) (byte : Nat) : Prop :=
+  op = .cacheControl .writeBack ∧ (∃ value, m.dirty g byte value) ∧ ∀ h value, m.dirty h byte value → h = g
+
+/-- Complete `op` of wave `i`, whose remaining state is `rest`. A store stays in the L2 cache of its workgroup. An
+atomic operation writes that cache back at its words and runs behind it. -/
 def complete (m : Machine Group waves) (g : Group) (i : Fin waves) (op : Pending) (rest : Wave)
     (result : Completion) : Machine Group waves :=
+  let now := op.land (m.found g op result .global) (result.order .global)
   let landed := { m with
-    global := op.land m.global (result.order .global)
+    global := now
     lds := Function.update m.lds g (op.land (m.lds g) (result.order .lds))
     stale := fun cache h byte value =>
-      (m.stale cache h byte value ∨ value = m.global byte) ∧
-        ¬(cache = Cache.vector ∧ h = g ∧ op.StoresAt .global byte) }
+      match cache with
+      | .l2 => (h = g ∧ op.StoresAt .global byte ∧ value = now byte) ∨
+          m.dirty h byte value ∧ ¬(h = g ∧ (op.WritesAt .global byte ∨ m.Cleans g op byte))
+      | .memory => (op.StoresAt .global byte ∧ (m.behind byte value ∨ value = m.global byte ∨ m.dirty g byte value)) ∨
+          (m.Cleans g op byte ∧ m.dirty g byte value) ∨
+          ¬op.WritesAt .global byte ∧ ¬m.Cleans g op byte ∧ m.behind byte value
+      | cache => (m.stale cache h byte value ∨ m.Held h byte value) ∧
+          ¬(cache = Cache.vector ∧ h = g ∧ (op.StoresAt .global byte ∨ op = Pending.cacheControl .invalidate)) }
   landed.setWave g i { rest with regs := rest.regs.setAll (op.loaded result.views) }
 
 /-- Let the waiting waves of a workgroup continue. -/
@@ -331,6 +383,20 @@ inductive Reachable (program : Program) (start : Machine Group waves) :
       Reachable program start m'
 
 def Finished (m : Machine Group waves) : Prop := ∀ g i, (m.wave g i).status = .done
+
+/-- Global memory once the caches have been written back after the dispatch. The workgroups of `order` are the last
+whose caches write the word `4 * word` back, each the bytes it has stored. -/
+def Leaves (m : Machine Group waves) (memory : Memory) : Prop :=
+  ∀ word, ∃ order : List Group, ∀ k < 4, let byte := 4 * word + k
+    (∃ before h after, order = before ++ h :: after ∧ m.dirty h byte (memory byte) ∧
+      ∀ later ∈ after, ∀ value, ¬m.dirty later byte value) ∨
+    (∀ h ∈ order, ∀ value, ¬m.dirty h byte value) ∧
+      (memory byte = m.global byte ∨ (∀ h value, ¬m.dirty h byte value) ∧ m.behind byte (memory byte))
+
+omit [DecidableEq Group] in
+/-- The values of `global` are always a possible outcome. -/
+theorem leaves_global (m : Machine Group waves) : m.Leaves m.global :=
+  fun _ => ⟨[], fun _ _ => .inr ⟨nofun, .inl rfl⟩⟩
 
 end Machine
 

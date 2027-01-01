@@ -567,7 +567,7 @@ theorem regWrites_dst {op : Pending} {memory} {write} (h : write ∈ op.regWrite
     | .v dst _ _ => dst ∈ op.vregs
     | .scc _ => False := by
   cases op with
-  | store | nstore | rmw => simp [regWrites] at h
+  | store | nstore | rmw | cacheControl => simp [regWrites] at h
   | lanewise op =>
     obtain ⟨dst, same, value, rfl⟩ := Atomic.results_dst h
     exact same
@@ -696,7 +696,7 @@ theorem regWrites_congr (op : Pending) (memory memory' : Space → Memory)
     simp only [Memory.read, h 3 (by omega), h 2 (by omega), h 1 (by omega)]
     rw [show memory entry.1 entry.2 = memory' entry.1 entry.2 from h 0 (by omega)]
   cases op with
-  | store | nstore | rmw | fill | deliver => rfl
+  | store | nstore | rmw | fill | deliver | cacheControl => rfl
   | lanewise op =>
     have agree := lanewise_agree (a := memory op.space) (b := memory' op.space)
       fun entry read k small => by

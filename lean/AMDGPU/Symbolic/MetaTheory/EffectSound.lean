@@ -321,6 +321,7 @@ theorem effect_sound (instr : Instr) (next : Nat) :
     Runs env r G (effect instr next) fun G' e => EffectIs env G' e (instr.effect r next) := by
   cases instr with
   | nop states => exact nop_effect _ next
+  | cacheControl => exact .pure fun _ _ => .unsupported
   | branch offset => exact branch_effect _ next
   | endpgm => exact endpgm_effect next
   | barrier => exact barrier_effect next

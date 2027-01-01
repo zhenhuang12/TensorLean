@@ -50,7 +50,7 @@ def Rejected : Instr → Prop
   -- The decoder has not found the mode of the instructions that follow, and the machine faults.
   | .setMode _ _ _ resolved => resolved = false
   -- The machine has these, the symbolic run does not yet.
-  | .cvtSdwa .. | .vcmpSdwa .. | .cndmaskSign .. | .movDppKeep .. | .fop2Dpp .. | .fmaMix .. | .indexOn ..
+  | .cacheControl .. | .cvtSdwa .. | .vcmpSdwa .. | .cndmaskSign .. | .movDppKeep .. | .fop2Dpp .. | .fmaMix .. | .indexOn ..
   | .movIndexed .. | .sloadOffset .. | .dsPermute ..
   | .saveexec .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
   | .madConst ..

@@ -32,6 +32,14 @@ def MeetsExpected : Prop :=
         ((∀ byte, ¬shared byte) → m.Harmless) ∧
         ((∀ byte, ¬shared byte) → (∀ g byte, ¬joined g byte) → ¬m.Race) ∧ (m.Finished → post m.global))
 
+/-- The specification also holds for what the dispatch leaves in memory, in whatever order the L2 caches of the
+workgroups are written back after it. -/
+def MeetsLeavesExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (target : Target) (program : Program)
+    (access : Access) (start : Machine Group waves) (shared : Nat → Prop) (post : Memory → Prop)
+    (joined : Group → Nat → Prop), start.Meets target program access shared post joined →
+    ∀ m, Reachable program start m → m.Finished → ∀ memory, m.Leaves memory → post memory
+
 /-- A longer list of shared or joined bytes and a weaker claim are easier to meet. -/
 def MeetsMonoExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (target : Target) (program : Program)

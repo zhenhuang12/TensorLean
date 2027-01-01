@@ -752,6 +752,8 @@ inductive Pending where
   /-- Known values that arrive later, one register each. With `dst` in scratch memory it is a scratch
   store, whose values are `spills`. -/
   | deliver (dst : VReg) (mask : Lanes Bool) (values : List (Lanes Word))
+  /-- A write-back or an invalidation. It counts in `VM_CNT` and returns an acknowledgement. -/
+  | cacheControl (op : CacheOp)
 
 namespace Pending
 
@@ -786,7 +788,7 @@ def regWrites (memory : Space → Memory) : Pending → List RegWrite
   | .vload space dst mask addresses =>
     addresses.zipIdx.map fun entry => .v (dst + entry.2) mask
       (entry.1.map fun address => (address.map (memory space).read).getD 0)
-  | .store .. | .nstore .. | .rmw .. | .fill _ => []
+  | .store .. | .nstore .. | .rmw .. | .fill _ | .cacheControl _ => []
   -- Lanes in ascending order. A completion may choose any order.
   | .lanewise op => op.regWrites (memory op.space) (List.finRange 64)
   | .nload space load dst mask addresses old =>
@@ -809,7 +811,7 @@ def reads : Pending → List (Space × Nat)
   | .vload space _ mask addresses => addresses.flatMap fun lanes =>
     (List.finRange 64).filterMap fun lane =>
       if mask[lane] then lanes[lane].map (space, ·) else none
-  | .store .. | .nstore .. | .rmw .. | .deliver .. => []
+  | .store .. | .nstore .. | .rmw .. | .deliver .. | .cacheControl _ => []
   | .lanewise op => (List.finRange 64).filterMap fun lane =>
     (op.address? lane).map (op.space, ·)
   | .nload space _ _ mask addresses _ => (List.finRange 64).filterMap fun lane =>
@@ -887,6 +889,7 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
   let vector (dst : VReg) (value : Fin 64 → Word) : RegWrite := .v dst r.exec (Vector.ofFn value)
   match instr with
   | .nop _ => .regs [] next
+  | .cacheControl op => .memory .vm (.cacheControl op)
   | .branch offset => .regs [] (next + offset).toNat
   | .endpgm => .exit
   | .barrier => .barrier
