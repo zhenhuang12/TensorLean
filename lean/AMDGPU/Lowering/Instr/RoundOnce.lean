@@ -461,10 +461,17 @@ theorem f16_large (m : ℚ) (large : m = F32.codeMagnitude 0x7f7fffff ∨ 2 ^ (1
   refine lt_of_lt_of_le ?_ side
   norm_num [FloatFormat.maxFinite, FloatFormat.fp16, FloatFormat.emax]
 
-/-- Both 16-bit types round the word as they round the operand. -/
-theorem odd_word (target : Target) (high low : Word) :
-    F16.roundValue (F32.decode (oddWord target high low)) = F16.roundValue (F64.decode (high ++ low)) ∧
-    F32.roundBf16 (F32.decode (oddWord target high low)) = F32.roundBf16 (F64.decode (high ++ low)) := by
+/-- The word keeps a special value and the sign. Otherwise its code is exact, or its last bit is set and the number is between
+its neighbours, or the number is too large for binary32. -/
+theorem odd_word_parts (target : Target) (high low : Word) :
+    (F64.decode (high ++ low) = .nan → F32.decode (oddWord target high low) = .nan) ∧
+    (∀ s, F64.decode (high ++ low) = .inf s → F32.decode (oddWord target high low) = .inf s) ∧
+    (∀ s, F64.decode (high ++ low) = .finite s 0 → F32.decode (oddWord target high low) = .finite s 0) ∧
+    ∀ s m, F64.decode (high ++ low) = .finite s m → 0 < m → high.getLsbD 31 = s ∧ ∃ code < 0x7f800000,
+      oddWord target high low = BitVec.ofNat 32 code ||| 0x80000000 &&& high ∧
+      (m < 2 ^ (128 : ℤ) ∧ (F32.codeMagnitude code = m ∨
+        code % 2 = 1 ∧ F32.codeMagnitude (code - 1) < m ∧ m < F32.codeMagnitude (code + 1)) ∨
+      2 ^ (128 : ℤ) ≤ m ∧ code = 0x7f7fffff) := by
   have clear : ((0x7fffffff &&& high) ++ low : Double) = (high ++ low) &&& 0x7fffffffffffffff := by
     apply BitVec.eq_of_getLsbD_eq
     intro i inside
@@ -487,72 +494,86 @@ theorem odd_word (target : Target) (high low : Word) :
   have top : (high ++ low : Double).getLsbD 63 = high.getLsbD 31 := by
     rw [BitVec.getLsbD_append, ite_eq_right (by decide)]
   have signs := F32.decode_sign (F64.oddMagnitude target ((0x7fffffff &&& high) ++ low)) high
-  change _ ∧ _
+  have special (value : F32.decode (F64.toF32 target ((0x7fffffff &&& high) ++ low)) = F64.decode ((0x7fffffff &&& high) ++ low)) :
+      F64.oddMagnitude target ((0x7fffffff &&& high) ++ low) = F64.toF32 target ((0x7fffffff &&& high) ++ low) := by
+    have wide := F64.double_expected.2.2.2.1 target (F64.toF32 target ((0x7fffffff &&& high) ++ low))
+    rw [value] at wide
+    have same : ∀ x y : Double, F64.decode x = F64.decode y → F64.less x y = false := fun x y h => by
+      rw [F64.less, h]
+      rcases F64.decode y with _ | (_ | _) | _ <;> simp
+    rw [F64.oddMagnitude]
+    simp only [same _ _ wide, same _ _ wide.symm, Bool.false_eq_true, ite_false]
+    exact BitVec.or_zero.trans (BitVec.sub_zero ..)
   rw [oddWord]
-  generalize ((0x7fffffff &&& high) ++ low : Double) = x at magnitude signs
+  generalize ((0x7fffffff &&& high) ++ low : Double) = x at magnitude signs special
   have near := F64.double_expected.2.2.2.2 target x
-  have wide := F64.double_expected.2.2.2.1 target (F64.toF32 target x)
-  cases value : F64.decode (high ++ low) with
-  | nan =>
+  refine ⟨fun value => ?_, fun s value => ?_, fun s value => ?_, fun s m value positive => ?_⟩
+  · rw [value] at magnitude
+    simp only [magnitude, magnitudeValue, Exact.of, Exact.round] at near
+    exact signs.1 (special (near.trans magnitude.symm) ▸ near)
+  · have sign := F64.sign_of (.inl value)
     rw [value] at magnitude
     simp only [magnitude, magnitudeValue, Exact.of, Exact.round] at near
-    have odd : F64.oddMagnitude target x = F64.toF32 target x := by
-      have up : F64.less x (F64.ofF32 target (F64.toF32 target x)) = false := by rw [F64.less, magnitude]; rfl
-      have down : F64.less (F64.ofF32 target (F64.toF32 target x)) x = false := by rw [F64.less, wide, near]
-      rw [F64.oddMagnitude]
-      simp only [up, down, Bool.false_eq_true, ite_false]
-      exact BitVec.or_zero.trans (BitVec.sub_zero ..)
-    rw [signs.1 (odd ▸ near)]
-    exact ⟨rfl, rfl⟩
-  | inf s =>
-    have sign := F64.sign_of (.inl value)
+    rw [signs.2.1 (special (near.trans magnitude.symm) ▸ near), ← top, sign]
+  · have sign := F64.sign_of (.inr ⟨0, value⟩)
     rw [value] at magnitude
-    simp only [magnitude, magnitudeValue, Exact.of, Exact.round] at near
-    have odd : F64.oddMagnitude target x = F64.toF32 target x := by
-      have up : F64.less x (F64.ofF32 target (F64.toF32 target x)) = false := by rw [F64.less, magnitude, wide, near]; rfl
-      have down : F64.less (F64.ofF32 target (F64.toF32 target x)) x = false := by rw [F64.less, magnitude, wide, near]; rfl
-      rw [F64.oddMagnitude]
-      simp only [up, down, Bool.false_eq_true, ite_false]
-      exact BitVec.or_zero.trans (BitVec.sub_zero ..)
-    rw [signs.2.1 (odd ▸ near), ← top, sign]
-    exact ⟨rfl, rfl⟩
-  | finite s m =>
-    have sign := F64.sign_of (.inr ⟨m, value⟩)
-    have nonneg := F64.finite_nonneg value
+    simp only [magnitude, magnitudeValue, Exact.of, Exact.round, F32.signed, Bool.false_eq_true, ite_false, F32.rounded, ite_true] at near
+    rw [signs.2.2 0 (special (near.trans magnitude.symm) ▸ near), ← top, sign]
+  · have sign := F64.sign_of (.inr ⟨m, value⟩)
     rw [value] at magnitude
     simp only [magnitudeValue] at magnitude
-    have code_ (code : ℕ) (small : code < 0x7f800000) (word : F64.oddMagnitude target x = BitVec.ofNat 32 code) :
-        F32.decode (F64.oddMagnitude target x ||| 0x80000000 &&& high) = .finite s (F32.codeMagnitude code) := by
-      rw [signs.2.2 _ (word ▸ F32.decode_code code small), ← top, sign]
-    rcases nonneg.eq_or_lt with zero | positive
-    · subst zero
-      simp only [magnitude, Exact.of, Exact.round, F32.signed, Bool.false_eq_true, ite_false, F32.rounded, ite_true] at near
-      have odd : F64.oddMagnitude target x = F64.toF32 target x := by
-        have up : F64.less x (F64.ofF32 target (F64.toF32 target x)) = false := by rw [F64.less, magnitude, wide, near]; simp
-        have down : F64.less (F64.ofF32 target (F64.toF32 target x)) x = false := by rw [F64.less, magnitude, wide, near]; simp
-        rw [F64.oddMagnitude]
-        simp only [up, down, Bool.false_eq_true, ite_false]
-        exact BitVec.or_zero.trans (BitVec.sub_zero ..)
-      rw [signs.2.2 0 (odd ▸ near), ← top, sign]
+    refine ⟨top.symm.trans sign, ?_⟩
+    rcases lt_or_ge m (2 ^ (128 : ℤ)) with range | large
+    · obtain ⟨code, small, word, near⟩ := F64.odd_code target magnitude positive range
+      exact ⟨code, small, by rw [word], .inl ⟨range, near⟩⟩
+    · exact ⟨0x7f7fffff, by norm_num, by rw [F64.odd_large target magnitude large]; rfl, .inr ⟨large, rfl⟩⟩
+
+/-- A number and its code round to the same number of 16 bits. -/
+theorem odd_rounds {code : ℕ} {m : ℚ} (small : code < 0x7f800000) (positive : 0 < m) (some_ : 0 < F32.codeMagnitude code)
+    (near : m < 2 ^ (128 : ℤ) ∧ (F32.codeMagnitude code = m ∨
+        code % 2 = 1 ∧ F32.codeMagnitude (code - 1) < m ∧ m < F32.codeMagnitude (code + 1)) ∨
+      2 ^ (128 : ℤ) ≤ m ∧ code = 0x7f7fffff) (s : Bool) :
+    F16.roundValue (.finite s (F32.codeMagnitude code)) = F16.roundValue (.finite s m) ∧
+      F32.roundBf16 (.finite s (F32.codeMagnitude code)) = F32.roundBf16 (.finite s m) := by
+  rcases near with ⟨range, near⟩ | ⟨large, rfl⟩
+  · have cell16 := round_cell (p := 11) (emin := -14) (by norm_num) positive some_
+      (F64.odd_cell small range (by norm_num) (by norm_num) near)
+    have cell8 := round_cell (p := 8) (emin := -126) (by norm_num) positive some_
+      (F64.odd_cell small range (by norm_num) (by norm_num) near)
+    have same16 : FloatFormat.fp16.round m = FloatFormat.fp16.round (F32.codeMagnitude code) := cell16
+    have same8 : FloatFormat.bf16.round m = FloatFormat.bf16.round (F32.codeMagnitude code) := cell8
+    simp only [F16.roundValue, F16.rounded, F32.roundBf16, same16, same8, and_self]
+  · simp only [F16.roundValue, F16.rounded, F32.roundBf16, bf16_large _ (.inl rfl), bf16_large m (.inr large),
+      f16_large _ (.inl rfl), f16_large m (.inr large), ite_true, and_self]
+
+theorem odd_positive {code : ℕ} {m : ℚ} (positive : 0 < m)
+    (near : m < 2 ^ (128 : ℤ) ∧ (F32.codeMagnitude code = m ∨
+        code % 2 = 1 ∧ F32.codeMagnitude (code - 1) < m ∧ m < F32.codeMagnitude (code + 1)) ∨
+      2 ^ (128 : ℤ) ≤ m ∧ code = 0x7f7fffff) : 0 < F32.codeMagnitude code := by
+  have some_ (h : 0 < code) : 0 < F32.codeMagnitude code := by
+    have : F32.codeMagnitude 0 < F32.codeMagnitude code := F32.codeMagnitude_mono h
+    simpa [F32.codeMagnitude] using this
+  rcases near with ⟨-, same | ⟨odd, -, -⟩⟩ | ⟨-, rfl⟩
+  · rwa [same]
+  · exact some_ (by omega)
+  · exact some_ (by norm_num)
+
+/-- Both 16-bit types round the word as they round the operand. -/
+theorem odd_word (target : Target) (high low : Word) :
+    F16.roundValue (F32.decode (oddWord target high low)) = F16.roundValue (F64.decode (high ++ low)) ∧
+    F32.roundBf16 (F32.decode (oddWord target high low)) = F32.roundBf16 (F64.decode (high ++ low)) := by
+  obtain ⟨nan, inf, zero, number⟩ := odd_word_parts target high low
+  cases value : F64.decode (high ++ low) with
+  | nan => rw [nan value]; exact ⟨rfl, rfl⟩
+  | inf s => rw [inf s value]; exact ⟨rfl, rfl⟩
+  | finite s m =>
+    rcases (F64.finite_nonneg value).eq_or_lt with none_ | positive
+    · subst none_
+      rw [zero s value]
       exact ⟨rfl, rfl⟩
-    · rcases lt_or_ge m (2 ^ (128 : ℤ)) with range | large
-      · obtain ⟨code, small, word, near⟩ := F64.odd_code target magnitude positive range
-        have some_ : 0 < F32.codeMagnitude code := by
-          rcases near with same | ⟨odd, -, -⟩
-          · rwa [same]
-          · have : F32.codeMagnitude 0 < F32.codeMagnitude code := F32.codeMagnitude_mono (by omega)
-            simpa [F32.codeMagnitude] using this
-        rw [code_ code small word]
-        have cell16 := round_cell (p := 11) (emin := -14) (by norm_num) positive some_
-          (F64.odd_cell small range (by norm_num) (by norm_num) near)
-        have cell8 := round_cell (p := 8) (emin := -126) (by norm_num) positive some_
-          (F64.odd_cell small range (by norm_num) (by norm_num) near)
-        have same16 : FloatFormat.fp16.round m = FloatFormat.fp16.round (F32.codeMagnitude code) := cell16
-        have same8 : FloatFormat.bf16.round m = FloatFormat.bf16.round (F32.codeMagnitude code) := cell8
-        simp only [F16.roundValue, F16.rounded, F32.roundBf16, same16, same8, and_self]
-      · rw [code_ 0x7f7fffff (by norm_num) (F64.odd_large target magnitude large)]
-        simp only [F16.roundValue, F16.rounded, F32.roundBf16, bf16_large _ (.inl rfl), bf16_large m (.inr large),
-          f16_large _ (.inl rfl), f16_large m (.inr large), ite_true, and_self]
+    · obtain ⟨sign, code, small, word, near⟩ := number s m value positive
+      rw [word, (F32.decode_sign _ high).2.2 _ (F32.decode_code code small), sign]
+      exact odd_rounds small positive (odd_positive positive near) near s
 
 def roundOddSteps (target : Target) (temp p : Nat) : List LaneStep :=
   let magnitude : FSrc64 := ⟨.vgpr (temp + 2), false⟩
