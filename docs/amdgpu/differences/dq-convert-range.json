@@ -1,0 +1,24 @@
+{
+  "title": "`dq_convert` 的启动范围",
+  "modules": [
+    "AMDGPU/AITER/DqConvertDomain.lean"
+  ],
+  "scopes": {
+    "fa2-convert-gfx950": {
+      "targets": [
+        "gfx950"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_34d799a439/Goal.lean",
+        "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_92dafa3090/Goal.lean",
+        "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_0a3cf1ea0b/Goal.lean",
+        "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_8a6783f887/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_bwd_hd128_dq_convert_bf16"
+      ],
+      "included": "满足 DqConvert.Served 的定长启动：AITER 选中 dq_convert，每行的 32 位偏移没有回绕，并且 dQ 的各行互不重叠。",
+      "excluded": "变长启动。Lq 不超过 16、Lk 不超过 256 或确定性的启动。偏移回绕或行重叠的启动。b = 0 的启动。"
+    }
+  }
+}

@@ -65,9 +65,21 @@ taskset -c 0-3 nice -n 19 python3 scripts/lint/coverage.py --proofs "$proof_chec
 | `review` | 命题已证明并可回放，合同列出的差异尚待用户审批 |
 | `approved` | 合同列出的每类差异都有有效批准，且批准包含该 Goal 所在的范围 |
 
-生产合同必须填写 `differences`。遗漏该字段、`served` 结果未列差异、有差异却记 `pass`，Goal 不在合同所列类的范围内，以及某类的范围包含该 Goal 而合同没有列出，都会被 [清单检查](../../scripts/lint/coverage.py) 拒绝。一行有多个配置时，任一配置有差异，整行就按差异处理。
+差异按「架构、Goal、kernel」登记。同一个 Goal 可以由两条官方路线承接，它们的差异分开计算。合同的 kernel 取自证明模块的路径 `AMDGPU/<gfx>/<provider>/<kernel>/<实例>/Goal.lean` 或 `BugDisproof.lean`。[清单检查](../../scripts/lint/coverage.py) 在以下情况报错：
 
-每类差异在 `differences/` 有两个文件。`<类>.md` 是中文说明，`<类>.json` 的字段为 `title`、`modules`（范围的 Lean 定义）和 `scopes`。每个范围写明 `targets`、`goals`、`included`、`excluded`。合同的命题模块必须导入这些范围定义。已知但还没有说明页的差异登记在 `differences/unwritten.json`，相关 Goal 不得记为 `pass` 或 `approved`。
+- 生产行没有合同，合同没有填写 `differences`，或 `goal`、`disproof` 合同的模块不符合上述路径。
+- `served` 结果没有列差异，或有差异却记 `pass`。
+- 某类的一个范围同时包含合同的架构、Goal 和 kernel，而合同没有列出该类。
+- 合同列出了一类，而该类没有这样的范围。
+- Goal 在说明页或 `unwritten.json` 中出现，却没有任何条目同时符合合同的架构和 kernel。
+
+一行有多个配置时，每个配置的合同单独检查，一个配置列出的类不能抵消另一个配置的遗漏。任一配置有差异，整行就按差异处理。
+
+每类差异在 `differences/` 有两个文件。`<类>.md` 是中文说明，`<类>.json` 的字段为 `title`、`modules`（范围的 Lean 定义）和 `scopes`。每个范围写明 `targets`、`goals`、`kernels`、`included`、`excluded`。同一架构、Goal 和 kernel 在一类内只能属于一个范围。合同的命题模块必须导入这些范围定义。
+
+已知但还没有说明页的差异登记在 `differences/unwritten.json`，每条原因写明 `targets`、`goals`、`kernels`。符合条目的合同不得记为 `pass` 或 `approved`。
+
+`kernels` 是 `<provider>/<kernel>` 的列表，与证书目录同名。还没有证书的路线用官方符号名。名字必须出现在 [isa-kernels.tsv](evidence/isa-kernels.tsv)，或列在差异检查的 `UNCAPTURED` 中，后者是没有采集的 AITER 代码对象的符号。
 
 批准记录 `approvals/<类>.json` 只由用户填写，字段如下。
 

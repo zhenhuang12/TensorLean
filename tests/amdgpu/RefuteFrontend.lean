@@ -328,3 +328,15 @@ theorem codeLine {line : Line}
   rfl
 
 def plainCopy : List Line := ["x = 1".toList, "y = 2".toList]
+
+/-- Close `a = b` with `rfl`, which only the kernel checks. `decide +kernel` evaluates a false claim again outside the kernel
+to explain it, which does not end in useful time for the reader of annotated copies. -/
+elab "kernel_rfl" : tactic => Lean.Elab.Tactic.liftMetaTactic fun goal => do
+  let some (_, left, _) := (← Lean.Meta.whnfR (← goal.getType)).eq?
+    | throwError "kernel_rfl: not an equation"
+  goal.assign (← Lean.Meta.mkEqRefl left)
+  return []
+
+/-- The reader refuses the lines that end in blanks. -/
+theorem blanksRefused (refused : (readSourceAsserts "a.py" (["a = 1  ", "b = 2 \t", "c = 3 "].map (·.toList)) blankExample).isOk = false) :
+    ¬ExampleExpected := fun holds => by rw [holds.2] at refused; cases refused

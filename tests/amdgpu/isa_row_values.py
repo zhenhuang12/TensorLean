@@ -363,8 +363,7 @@ def check_conversion(target, name, words, results):
         return result == value % 2**32
     if operation == "float":
         value = words[0] - 2**32 * (form[0] == "s32" and words[0] >> 31)
-        value = rounded("f32", number(Fraction(value), False))
-        expected = rounded(form[1], value)
+        expected = rounded(form[1], number(Fraction(value), False))
         return decode(form[1], elements(form[1], [result] + [0] * 5)[0][0]) == expected
     if operation == "minabs":
         kind, base = form[0], form[0].removesuffix("x2")

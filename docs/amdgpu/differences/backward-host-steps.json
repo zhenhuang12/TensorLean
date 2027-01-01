@@ -1,0 +1,71 @@
+{
+  "title": "由宿主完成的清零与求和",
+  "modules": [
+    "AMDGPU/Shared/HostSteps.lean"
+  ],
+  "scopes": {
+    "fa2-dot-clear": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_c606f5f821/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_eb7de73db1/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_73490b0a0e/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_82bb0af90f/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_bwd_hd128_odo_bf16",
+        "AITER/fmha_bwd_hd128_odo_bf16_group",
+        "CK/FmhaBwdOGradDotOKernel"
+      ],
+      "included": "首个反向 kernel 的 Delta。累加区在启动时已全为 0。",
+      "excluded": "累加区由该 kernel 清零。"
+    },
+    "fa3-preprocess": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA3/FlashAttnBwdPreprocess/e518ceb6a5/Goal.lean",
+        "proofs/FA3/FlashAttnBwdPreprocess/sm90_86c56b7081/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_bwd_hd128_odo_bf16",
+        "AITER/fmha_bwd_hd128_odo_bf16_group",
+        "CK/FmhaBwdOGradDotOKernel"
+      ],
+      "included": "首个反向 kernel 的 Delta。累加区在启动时已全为 0。",
+      "excluded": "累加区由该 kernel 清零。"
+    },
+    "fa3-grouped": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA3/FlashAttnBwdSm90/b2656a37e7/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_56970d1c5e/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_0b2555204f/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_4a765dea3e/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_bwd_hd128_bf16_a32_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a32_psskddv_group",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv_group",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group",
+        "AITER/fmha_bwd_hd128_bf16_causal_br_a32_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_causal_br_a32_rtna_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a16_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_causal_br_a16_psskddv",
+        "CK/FmhaBwdDQDKDVKernel"
+      ],
+      "included": "每个查询头的 bf16 dK、dV。",
+      "excluded": "按 KV 头求和的 fp32 dk_accum、dv_accum。"
+    }
+  }
+}

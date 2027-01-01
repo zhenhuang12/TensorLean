@@ -88,53 +88,6 @@ LEAN_ROWS = {
             "Plan.CountedLoopExpected",
         ),
     },
-    "lean/Reconstruct/GridBridge.lean": {
-        "AMDGPU/Reconstruct/FrameSpec.lean": (
-            "Machine.PostExpected",
-            "Machine.FrameExpected",
-            "Machine.ChangedExpected",
-            "Machine.FinalUniqueExpected",
-        ),
-        "AMDGPU/Symbolic/Contracts/GridSoundValSpec.lean": (
-            "Symbolic.Contracts.GridExpected",
-            "Symbolic.Contracts.ComposedGridExpected",
-        ),
-        "AMDGPU/Reconstruct/SummarySpec.lean": (
-            "Summary.SummaryExpected",
-            "Summary.ElementExpected",
-        ),
-        "AMDGPU/Reconstruct/FlowGridSpec.lean": (
-            "Timeline.PathsGridExpected",
-            "Timeline.PathsMeetsExpected",
-            "Timeline.FlowGridExpected",
-            "Timeline.FlowMeetsExpected",
-            "Timeline.ContentExpected",
-            "Timeline.LeavesExpected",
-            "Timeline.LdsLeavesExpected",
-            "Timeline.PathStoresExpected",
-        ),
-        "AMDGPU/Reconstruct/LoopedGridCasesSpec.lean": (
-            "Timeline.Rows.RowsGridExpected",
-            "Timeline.Rows.WholeCheckedExpected",
-        ),
-    },
-    "lean/Reconstruct/Summary.lean": {
-        "AMDGPU/Reconstruct/SummarySpec.lean": (
-            "Summary.SummaryExpected",
-            "Summary.WritesExpected",
-            "Summary.FinalMemoryExpected",
-            "Summary.ElementExpected",
-        ),
-        "AMDGPU/Reconstruct/FlowGridSpec.lean": (
-            "Timeline.PathStoresExpected",
-            "Timeline.LeavesExpected",
-            "Timeline.PathsMeetsExpected",
-        ),
-        "AMDGPU/Reconstruct/SeparationSpec.lean": ("Separation.RunElementExpected",),
-        "AMDGPU/Reconstruct/LoopedGridCasesSpec.lean": (
-            "Timeline.Rows.RowsGridExpected",
-        ),
-    },
     "lean/Reconstruct/DlfDrf/BarSyncLoopDrf.lean": {
         "AMDGPU/Reconstruct/WalkSpec.lean": (
             "Timeline.WalkExpected",
@@ -196,41 +149,6 @@ LEAN_ROWS = {
             "Separation.RunsExpected",
         ),
         "AMDGPU/Reconstruct/LoopedGlobalSpec.lean": ("Timeline.LoopedGlobalExpected",),
-    },
-    "lean/Reconstruct/DlfDrf/PipeDlf.lean": {
-        "AMDGPU/Reconstruct/PipelineGearSpec.lean": (
-            "Pipeline.TrainExpected",
-            "Pipeline.TrainFinishesExpected",
-            "Pipeline.TrainCasesExpected",
-            "Pipeline.GearedExpected",
-            "Pipeline.GearedEndsExpected",
-            "Pipeline.GearedCasesExpected",
-        ),
-        "AMDGPU/Reconstruct/PipelineBytesSpec.lean": (
-            "Pipeline.BytesExpected",
-            "Pipeline.SpreadExpected",
-            "Pipeline.BytesCasesExpected",
-        ),
-        "AMDGPU/Reconstruct/PipelinePeriodSpec.lean": ("Pipeline.PeriodExpected",),
-        "AMDGPU/Reconstruct/PipelineCheckSpec.lean": ("Pipeline.ListingExpected",),
-        "AMDGPU/Reconstruct/PipelineSpec.lean": (
-            "Pipeline.FinishesExpected",
-            "Pipeline.CircularExpected",
-            "Pipeline.LappingExpected",
-        ),
-        "AMDGPU/Semantics/MachineSpec.lean": (
-            "Machine.NoStuckExpected",
-            "Machine.TerminationExpected",
-        ),
-    },
-    "lean/Reconstruct/DlfDrf/MqaPipe.lean": {
-        "AMDGPU/Reconstruct/PipelineLoopSpec.lean": (
-            "Pipeline.RoutineExpected",
-            "Pipeline.RoutineEndsExpected",
-            "Pipeline.OneWriterExpected",
-            "Pipeline.RingLoopExpected",
-        ),
-        "AMDGPU/Reconstruct/PipelineSpec.lean": ("Pipeline.TransportExpected",),
     },
     "lean/Reconstruct/DlfDrf/FwdPipe2D.lean": {
         "AMDGPU/Reconstruct/PipelineRowsSpec.lean": ("Pipeline.FwdPipe2DExpected",),
