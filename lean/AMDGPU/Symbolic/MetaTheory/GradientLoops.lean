@@ -50,7 +50,7 @@ theorem Graph.enabled_sound (wf : G.Wf) (right : table.Right G env) (lane : Fin 
 
 variable {scores : Scores} {m q : Nat → ℚ}
 
-private theorem not_infinite {bits : Word} {value : ℚ} (number : F32.number? bits = some value) :
+theorem not_infinite {bits : Word} {value : ℚ} (number : F32.number? bits = some value) :
     F32.equal 0xff800000 bits = false := by
   obtain ⟨sign, magnitude, decoded, -⟩ := decode_of_number number
   have bottom : F32.decode (0xff800000 : Word) = .inf true := by decide
@@ -285,6 +285,32 @@ theorem Graph.maskedOf_sound (wf : G.Wf) {mask : SReg × SReg} {id weight compar
     · cases found
   · cases found
 
+/-- A comparison of rows in a block with the number of rows. -/
+theorem below_rows {atoms : Nat → Word} {forms : Log (Option Wide)} (known : Wide.Known? atoms env G forms)
+    {row limit block rows digit : Nat} (form : (forms.get row).join = some ⟨digit, [(block, 64 * ones)]⟩)
+    (bound : (forms.get limit).join = some (Wide.same ⟨0, [(rows, 1)]⟩)) (packed : (⟨digit, []⟩ : Wide).packed = true)
+    (few : 64 * (atoms block).toNat + 64 ≤ 2 ^ 31) (small : (atoms rows).toNat < 2 ^ 31) (lane : Fin 64)
+    (digitSmall : Lanes.lane digit lane < 64) :
+    (G.value env row lane).slt (G.value env limit lane) =
+      decide (64 * (atoms block).toNat + Lanes.lane digit lane < (atoms rows).toNat) := by
+  obtain ⟨words, digitEq, digitAt⟩ := Elements.packed_words packed
+  have place : G.value env row lane = words lane + 64 * atoms block := by
+    have coefficient : 64 * ones = ofWords fun _ => (64 : Word) := Elements.small_words (by decide)
+    have stands : Wide.Stands atoms ⟨digit, [(block, 64 * ones)]⟩ fun lane => words lane + 64 * atoms block :=
+      ⟨⟨words, [(block, fun _ => 64)]⟩, digitEq, by rw [coefficient]; rfl, fun lane => by
+        simp [Wide.Form.sum, BitVec.add_comm]⟩
+    exact congrFun ((known _ _ form).unique stands) lane
+  have limitEq : G.value env limit lane = atoms rows := by
+    rw [(known _ _ bound).unique (Wide.same_stands _)]
+    simp [Affine.value]
+  have wordSmall : (words lane).toNat < 64 := by rw [← digitAt]; exact digitSmall
+  have number : (G.value env row lane).toNat = 64 * (atoms block).toNat + Lanes.lane digit lane := by
+    rw [place, digitAt, BitVec.toNat_add, BitVec.toNat_mul]
+    show ((words lane).toNat + 64 * (atoms block).toNat % 2 ^ 32) % 2 ^ 32 = _
+    omega
+  rw [limitEq, BitVec.slt_eq_decide, BitVec.toInt_eq_toNat_of_lt (by omega), BitVec.toInt_eq_toNat_of_lt (by omega), number]
+  exact decide_eq_decide.mpr (by omega)
+
 /-- A gradient in the second loop, whose weight is 0 for the keys behind the end. -/
 theorem Graph.hiddenFits_sound {atoms : Nat → Word} {forms : Log (Option Wide)} (wf : G.Wf)
     (known : Wide.Known? atoms env G forms) (holds : scores.Hold G env m q) {mask : SReg × SReg} {block rows : Nat}
@@ -305,7 +331,7 @@ theorem Graph.hiddenFits_sound {atoms : Nat → Word} {forms : Log (Option Wide)
     split at fits
     · rename_i row limit node
       rw [Bool.and_eq_true, beq_iff_eq] at fits
-      have bound := (known _ _ fits.1).unique (Wide.same_stands _)
+      have bound := fits.1
       have fits := fits.2
       split at fits
       · rename_i digit atom factor form
@@ -314,39 +340,16 @@ theorem Graph.hiddenFits_sound {atoms : Nat → Word} {forms : Log (Option Wide)
         obtain rfl := Nat.eq_of_beq_eq_true same
         rw [Nat.eq_of_beq_eq_true scaled] at form
         have near := Nat.eq_of_beq_eq_true (List.all_eq_true.mp near lane (List.mem_range.mpr lane.isLt))
-        obtain ⟨words, digitEq, digitAt⟩ := Elements.packed_words packed
-        have place : G.value env row lane = words lane + 64 * atoms atom := by
-          have coefficient : 64 * ones = ofWords fun _ => (64 : Word) := Elements.small_words (by decide)
-          have stands : Wide.Stands atoms ⟨digit, [(atom, 64 * ones)]⟩ fun lane => words lane + 64 * atoms atom :=
-            ⟨⟨words, [(atom, fun _ => 64)]⟩, digitEq, by rw [coefficient]; rfl, fun lane => by
-              simp [Wide.Form.sum, BitVec.add_comm]⟩
-          exact congrFun ((known _ _ form).unique stands) lane
-        have limitEq : G.value env limit lane = atoms rows := by
-          rw [bound]
-          simp [Affine.value]
-        have digitSmall : (words lane).toNat < 64 := by rw [← digitAt]; omega
-        have number : (G.value env row lane).toNat = 64 * (atoms atom).toNat + Lanes.lane digit lane := by
-          rw [place, digitAt, BitVec.toNat_add, BitVec.toNat_mul]
-          show ((words lane).toNat + 64 * (atoms atom).toNat % 2 ^ 32) % 2 ^ 32 = _
-          omega
+        have less := below_rows known form bound packed few small lane (by omega)
         have compare : G.value env compared lane = 0 ↔ ¬64 * (atoms atom).toNat + key lane < (atoms rows).toNat := by
           rw [← Graph.enabled_sound wf holds.right lane 2 compared, Graph.value_of_get env wf node]
           show flag ((G.value env row lane).slt (G.value env limit lane)) = 0 ↔ _
-          rw [limitEq]
-          have slt : (G.value env row lane).slt (atoms rows) = true ↔
-              (G.value env row lane).toNat < (atoms rows).toNat := by
-            rw [BitVec.slt_eq_decide, decide_eq_true_eq, BitVec.toInt_eq_toNat_of_lt (by omega),
-              BitVec.toInt_eq_toNat_of_lt (by omega)]
-            omega
-          rw [number] at slt
-          cases test : (G.value env row lane).slt (atoms rows) with
-          | true =>
-            have := slt.mp test
+          rw [less]
+          by_cases below : 64 * (atoms atom).toNat + Lanes.lane digit lane < (atoms rows).toNat
+          · rw [decide_eq_true below]
             refine iff_of_false (by decide) (not_not.mpr ?_)
             omega
-          | false =>
-            have : ¬64 * (atoms atom).toNat + Lanes.lane digit lane < (atoms rows).toNat := fun less =>
-              Bool.false_ne_true (test.symm.trans (slt.mpr less))
+          · rw [decide_eq_false below]
             refine iff_of_true rfl ?_
             omega
         split
