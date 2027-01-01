@@ -5,6 +5,8 @@ One entry of `REQUIRED` names a family of kernels and, for groups of PTX goals, 
 kernels and goals add up. `differences.py` compares this table with the pages in both directions, so renaming a kernel,
 deleting a page or deleting an unwritten entry needs an edit here as well. A goal and kernel without an entry cannot be
 registered. Give a certificate without any difference an entry with an empty string.
+
+`ROWS` has the classes of the rows that are not goals. A row without an entry has no difference.
 """
 
 BOTH = "gfx950 gfx942"
@@ -244,6 +246,21 @@ REQUIRED = [
         },
     ),
 ]
+
+# `lean` and `instr` rows of `coverage.tsv` with a difference, and their classes. They hold for both targets.
+ROWS = {
+    "bar": "barrier-late-wait barrier-shared-wave",
+    "cpAsyncArrive": "expect-after-copy",
+}
+
+
+def row_differences(rows=ROWS):
+    """(target, no kernel, row) to the classes, in the form of `required_differences`."""
+    return {
+        (target, "", row): set(classes.split())
+        for row, classes in rows.items()
+        for target in BOTH.split()
+    }
 
 
 def kernel_targets(kernels=KERNELS):

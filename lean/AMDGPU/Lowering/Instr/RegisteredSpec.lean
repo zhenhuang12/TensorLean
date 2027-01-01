@@ -1,8 +1,11 @@
 import AMDGPU.Lowering.Instr.AccessSpec
+import AMDGPU.Lowering.Instr.AnnouncedRunSpec
 import AMDGPU.Lowering.Instr.AsyncCopySpec
+import AMDGPU.Lowering.Instr.BarRowSpec
 import AMDGPU.Lowering.Instr.ClusterRowsSpec
 import AMDGPU.Lowering.Instr.CopyGroupsSpec
 import AMDGPU.Lowering.Instr.CopySpec
+import AMDGPU.Lowering.Instr.CountRunSpec
 import AMDGPU.Lowering.Instr.LaunchRowsSpec
 import AMDGPU.Lowering.Instr.LayoutSpec
 import AMDGPU.Lowering.Instr.MatrixOrderSpec
@@ -11,6 +14,8 @@ import AMDGPU.Lowering.Instr.MemoryRowsSpec
 import AMDGPU.Lowering.Instr.MemorySpec
 import AMDGPU.Lowering.Instr.SyncSpec
 import AMDGPU.Lowering.Instr.WalkSpec
+import AMDGPU.Reconstruct.BarrierMemorySpec
+import AMDGPU.Reconstruct.NumberedRunSpec
 
 /-! The statements of registered instructions that hold for a grid, stated for every grid. -/
 
@@ -107,5 +112,45 @@ def ClusterCountEverywhereExpected : Prop :=
 /-- `ReturnExpected` for every grid. -/
 def ReturnEverywhereExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat), ReturnExpected Group waves
+
+/-- `BarRowExpected` for every grid. -/
+def BarRowEverywhereExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] (waves : Nat), BarRowExpected Group waves
+
+/-- `CountTotalExpected` for every grid. -/
+def CountTotalEverywhereExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] (waves : Nat), CountTotalExpected Group waves
+
+/-- `CountRowExpected` for every grid. -/
+def CountRowEverywhereExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] (waves : Nat), CountRowExpected Group waves
+
+/-- `NumberedRunExpected` for every grid. -/
+def NumberedRunEverywhereExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] (waves : Nat), NumberedRunExpected Group waves
+
+/-- `SharedWaveExpected` for every grid. -/
+def SharedWaveEverywhereExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] (waves : Nat), SharedWaveExpected Group waves
+
+/-- `FoundLaterExpected` for every grid. -/
+def FoundLaterEverywhereExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] (waves : Nat), FoundLaterExpected Group waves
+
+/-- `BarrierHandOffExpected` for every grid. -/
+def BarrierHandOffEverywhereExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] (waves : Nat), BarrierHandOffExpected Group waves
+
+/-- `AnnouncedRunExpected` for every grid. -/
+def AnnouncedRunEverywhereExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] (waves : Nat), AnnouncedRunExpected Group waves
+
+/-- `PlannedRunExpected` for every grid. -/
+def PlannedRunEverywhereExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] (waves : Nat), PlannedRunExpected Group waves
+
+/-- `NoincArriveExpected` for every grid. -/
+def NoincArriveEverywhereExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] (waves : Nat), NoincArriveExpected Group waves
 
 end AMDGPU.Lowering.Rows

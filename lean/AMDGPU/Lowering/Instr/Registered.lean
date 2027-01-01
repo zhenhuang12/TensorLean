@@ -1,5 +1,7 @@
 import AMDGPU.Lowering.Instr.Access
+import AMDGPU.Lowering.Instr.AnnouncedRun
 import AMDGPU.Lowering.Instr.AsyncCopy
+import AMDGPU.Lowering.Instr.BarRow
 import AMDGPU.Lowering.Instr.BitRows
 import AMDGPU.Lowering.Instr.Bulk
 import AMDGPU.Lowering.Instr.ByteFloat
@@ -11,6 +13,7 @@ import AMDGPU.Lowering.Instr.ConvertOnce
 import AMDGPU.Lowering.Instr.ConvertSat
 import AMDGPU.Lowering.Instr.Copy
 import AMDGPU.Lowering.Instr.CopyGroups
+import AMDGPU.Lowering.Instr.CountRun
 import AMDGPU.Lowering.Instr.CrossGroup
 import AMDGPU.Lowering.Instr.Diverge
 import AMDGPU.Lowering.Instr.Divide
@@ -34,6 +37,7 @@ import AMDGPU.Lowering.Instr.Max3Rows
 import AMDGPU.Lowering.Instr.Memory
 import AMDGPU.Lowering.Instr.MemoryRows
 import AMDGPU.Lowering.Instr.Move
+import AMDGPU.Lowering.Instr.NamedBarrier
 import AMDGPU.Lowering.Instr.Narrow
 import AMDGPU.Lowering.Instr.OcpBytes
 import AMDGPU.Lowering.Instr.OnceRows
@@ -49,6 +53,7 @@ import AMDGPU.Lowering.Instr.ReduceFloatRows
 import AMDGPU.Lowering.Instr.RegisteredSpec
 import AMDGPU.Lowering.Instr.RoundOnce
 import AMDGPU.Lowering.Instr.ScanRows
+import AMDGPU.Lowering.Instr.SharedPoll
 import AMDGPU.Lowering.Instr.ShiftRows
 import AMDGPU.Lowering.Instr.ShuffleRows
 import AMDGPU.Lowering.Instr.SiteRows
@@ -58,8 +63,13 @@ import AMDGPU.Lowering.Instr.Sync
 import AMDGPU.Lowering.Instr.UnaryRows
 import AMDGPU.Lowering.Instr.VoteRows
 import AMDGPU.Lowering.Instr.Walk
+import AMDGPU.Lowering.Instr.WarpBarrier
 import AMDGPU.Lowering.Instr.WarpProduct
 import AMDGPU.Lowering.Instr.WarpProductHalf
+import AMDGPU.Reconstruct.BarrierMemory
+import AMDGPU.Reconstruct.CountRunEnds
+import AMDGPU.Reconstruct.NoincArriveEnds
+import AMDGPU.Reconstruct.NumberedRunEnds
 
 /-!
 One theorem for each statement of a registered PTX instruction. Several instructions share a statement, and
@@ -536,5 +546,35 @@ theorem ideal_short_expected : IdealShortExpected := Rows.ideal_short_expected
 theorem ideal_packed_expected : IdealPackedExpected := Rows.ideal_packed_expected
 theorem rounded_held_expected : RoundedHeldExpected := Rows.rounded_held_expected
 end Ffma
+
+namespace Bar
+theorem bar_row_everywhere_expected : BarRowEverywhereExpected := fun _ _ _ => Rows.bar_row_expected
+theorem bar_row_ends_expected : BarRowEndsExpected := Rows.bar_row_ends_expected
+theorem named_barrier_expected : NamedBarrierExpected := Rows.named_barrier_expected
+theorem named_arrivals_expected : NamedArrivalsExpected := Rows.named_arrivals_expected
+theorem round_total_expected : RoundTotalExpected := Rows.round_total_expected
+theorem history_expected : HistoryExpected := Rows.history_expected
+theorem count_total_everywhere_expected : CountTotalEverywhereExpected := fun _ _ _ => Rows.count_total_expected
+theorem count_row_everywhere_expected : CountRowEverywhereExpected := fun _ _ _ => Rows.count_row_expected
+theorem count_run_ends_expected : CountRunEndsExpected := Rows.count_run_ends_expected
+theorem warp_barrier_expected : WarpBarrierExpected := Rows.warp_barrier_expected
+theorem barrier_levels_expected : BarrierLevelsExpected := Rows.barrier_levels_expected
+theorem numbered_run_everywhere_expected : NumberedRunEverywhereExpected := fun _ _ _ => Rows.numbered_run_expected
+theorem shared_wave_everywhere_expected : SharedWaveEverywhereExpected := fun _ _ _ => Rows.shared_wave_expected
+theorem numbered_run_ends_expected : NumberedRunEndsExpected := Rows.numbered_run_ends_expected
+theorem found_later_everywhere_expected : FoundLaterEverywhereExpected := fun _ _ _ => Rows.found_later_expected
+theorem one_writer_expected : OneWriterExpected := Rows.one_writer_expected
+theorem barrier_hand_off_everywhere_expected : BarrierHandOffEverywhereExpected := fun _ _ _ => Rows.barrier_hand_off_expected
+end Bar
+
+namespace CpAsyncArrive
+theorem noinc_arrive_everywhere_expected : NoincArriveEverywhereExpected := fun _ _ _ => Rows.noinc_arrive_expected
+theorem noinc_arrive_ends_expected : NoincArriveEndsExpected := Rows.noinc_arrive_ends_expected
+theorem announced_run_everywhere_expected : AnnouncedRunEverywhereExpected := fun _ _ _ => Rows.announced_run_expected
+theorem planned_expected : PlannedExpected := Rows.planned_expected
+theorem planned_run_everywhere_expected : PlannedRunEverywhereExpected := fun _ _ _ => Rows.planned_run_expected
+theorem announced_run_ends_expected : AnnouncedRunEndsExpected := Rows.announced_run_ends_expected
+theorem phase_may_end_expected : PhaseMayEndExpected := Rows.phase_may_end_expected
+end CpAsyncArrive
 
 end AMDGPU.Lowering.Rows

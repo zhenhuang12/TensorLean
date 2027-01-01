@@ -1,0 +1,19 @@
+{
+  "title": "拷贝先完成、后执行 expect_tx 时的 cp.async.mbarrier.arrive",
+  "modules": [
+    "AMDGPU/Lowering/Instr/AnnouncedRunSpec.lean"
+  ],
+  "scopes": {
+    "cpAsyncArrive": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "rows": [
+        "cpAsyncArrive"
+      ],
+      "included": ".noinc 形式的全部程序，以及不带 .noinc 的形式中发出该指令时相位仍缺到达或缺字节的程序。每个拷贝都先 expect_tx 后完成的程序都在内。",
+      "excluded": "不带 .noinc 的形式中，待到达数已为 0，缺少的字节由负值经 expect_tx 加回 0，相位尚未结束，此时发出该指令的程序。"
+    }
+  }
+}

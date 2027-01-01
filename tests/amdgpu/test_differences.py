@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/lint"))
 import contracts
 from differences import Differences, is_symbol
-from required import GOALS, group_sources, required_differences
+from required import GOALS, ROWS, group_sources, required_differences
 
 GOAL = "proofs/FA3/flash_fwd_combine_kernel/fixture/Goal.lean"
 OTHER = "proofs/FA3/flash_fwd_combine_kernel/other/Goal.lean"
@@ -132,6 +132,40 @@ class DifferenceTests(unittest.TestCase):
         self.rejects(
             "must state its differences", "pass", replace(self.equal, differences=None)
         )
+
+    def test_row_without_a_kernel(self):
+        """An instruction names its row, lists the classes of it, and one of its statements has to import the scope."""
+        fields = ("targets", "included", "excluded")
+        part = {key: self.scope["scopes"]["first"][key] for key in fields} | {"rows": ["bar"]}
+        self.write("docs/amdgpu/differences/late.md", "The page of the row.\n")
+        late = self.scope | {"scopes": {"bar": part}}
+        self.write("docs/amdgpu/differences/late.json", json.dumps(late))
+        self.write("specs/AMDGPU/Apart.lean", "def Apart := True\n")
+        apart = contracts.Check("AMDGPU/Apart.lean", "Test.Apart", "Test.apart")
+        checks = self.equal.checks | {"apart": apart}
+        rule = contracts.Contract("AMDGPU/Row.lean", checks, differences=("late",))
+
+        def check(state, rule, row="bar"):
+            self.differences.check_row(state, "instr", "gfx950", row, (rule,))
+
+        def rejects(message, *arguments):
+            with self.assertRaisesRegex(ValueError, message):
+                check(*arguments)
+
+        self.check_all_rejects(r"has \['late'\] beyond")
+        self.required["gfx950", "", "bar"] = {"late"}
+        self.differences.check_all()
+        check("review", rule)
+        rejects("need the approval", "pass", rule)
+        rejects("has not approved", "approved", rule)
+        rejects("must list", "pass", replace(rule, differences=()))
+        rejects("must list", "pass", replace(rule, differences=None))
+        rejects("outside the scopes", "review", rule, "ret")
+        check("pass", replace(rule, differences=()), "ret")
+        rejects("does not import the scope", "review", replace(rule, checks={"apart": apart}))
+        late["scopes"]["bar"]["kernels"] = [KERNEL]
+        self.write("docs/amdgpu/differences/late.json", json.dumps(late))
+        self.check_all_rejects("needs exactly")
 
     def write_unwritten(self, kernel=KERNEL):
         part = {"targets": ["gfx950"], "goals": [GOAL, OTHER], "kernels": [kernel]}
@@ -411,7 +445,7 @@ class RequiredTableTests(unittest.TestCase):
         rows = {field for line in table.splitlines() for field in line.split("\t")}
         sources = [source for group in GOALS for source in group_sources(group)]
         self.assertEqual(len(sources), len(set(sources)))
-        self.assertEqual(set(sources) - rows, set())
+        self.assertEqual({*sources, *ROWS} - rows, set())
         self.differences.check_all()
 
     def test_every_route_states_its_ranges(self):
@@ -434,7 +468,7 @@ class RequiredTableTests(unittest.TestCase):
         entries |= {f"`{name}`": entry["scopes"] for name, entry in unwritten.items()}
         for name, scopes in entries.items():
             with self.subTest(name=name):
-                goals = {goal for scope in scopes for goal in scope["goals"]}
+                goals = {goal for scope in scopes for goal in scope.get("goals", scope.get("rows"))}
                 self.assertEqual(overview.count(f"| {name} | {len(goals)} |"), 1)
 
     def test_kernel_renamed_to_another_official_kernel(self):

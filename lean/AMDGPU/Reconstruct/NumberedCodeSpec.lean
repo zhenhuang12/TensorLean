@@ -10,7 +10,7 @@ that arrives looks at the words of all warps, one after the other. If none is be
 arrived in this round before, and its word stays. Then it waits until no warp is behind it. All looks are atomic operations, so they do not race with
 the changes.
 
-One lane acts for the warp, which is alone in its wave. -/
+One lane acts for the warp. A wave with two warps runs the arrival for each of them and then waits once. -/
 
 namespace AMDGPU.Lowering.Rows
 

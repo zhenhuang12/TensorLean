@@ -130,12 +130,19 @@ import AMDGPU.Lowering.LoweredSimp
 import AMDGPU.Lowering.LoweredSpec
 import AMDGPU.Lowering.MemSpec
 import AMDGPU.Lowering.Unsupported
+import AMDGPU.Reconstruct.BarrierMemory
+import AMDGPU.Reconstruct.BarrierMemorySpec
 import AMDGPU.Reconstruct.Certified
 import AMDGPU.Reconstruct.Commute
+import AMDGPU.Reconstruct.CountRunEnds
+import AMDGPU.Reconstruct.CountRunEndsSpec
 import AMDGPU.Reconstruct.Frame
 import AMDGPU.Reconstruct.Loads
+import AMDGPU.Reconstruct.NoincArriveEnds
+import AMDGPU.Reconstruct.NoincArriveEndsSpec
 import AMDGPU.Reconstruct.NumberedRun
 import AMDGPU.Reconstruct.NumberedRunEnds
+import AMDGPU.Reconstruct.NumberedRunEndsSpec
 import AMDGPU.Reconstruct.NumberedRunSpec
 import AMDGPU.Reconstruct.Numerics.Aligned
 import AMDGPU.Reconstruct.Numerics.Approximate
@@ -153,6 +160,7 @@ import AMDGPU.Reconstruct.Numerics.StandardModel
 import AMDGPU.Reconstruct.Numerics.TargetFormats
 import AMDGPU.Reconstruct.Numerics.TensorCore
 import AMDGPU.Reconstruct.Numerics.Widening
+import AMDGPU.Reconstruct.PlainCode
 import AMDGPU.Reconstruct.Plan
 import AMDGPU.Reconstruct.Refute
 import AMDGPU.Reconstruct.Run
