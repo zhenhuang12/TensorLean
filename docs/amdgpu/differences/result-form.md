@@ -12,7 +12,7 @@
 - `final_values` 把每次写出的值表示为 PTX 程序自己的求和式，只有 `flash_bwd_dot_do_o_kernel` 和 `flash_bwd_convert_dq_kernel` 有这一条。
 - `sgrid_frame_and_footprint` 对每个可达状态陈述内存保护，并约束还在途中的异步操作，例如 [1451–1455](../../../proofs/FA2/flash_fwd_kernel/d2d2148642/Internal/Concrete/Concrete.lean#L1451)。
 - `flash_bwd_convert_dq_kernel` 的 `all_structural` 合并七个结论：`view_forms`、`output_places`、`cuts_hold`、`writes_land`、`read_events_land`、`one_writer`、`elements_written`（[3363–3365](../../../proofs/FA2/flash_bwd_convert_dq_kernel/sm90_0a3cf1ea0b/Internal/Structural/Structural.lean#L3363)）。
-- Delta 在规格中的容差是 `.intermediate`（[190](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template.lean#L190)），没有数值要求。误差界来自 PTX 证书。
+- Delta 在规格中的容差是 `.intermediate`（[299](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template.lean#L299)），没有数值要求。误差界来自 PTX 证书。
 
 ## AMD 的实际行为
 

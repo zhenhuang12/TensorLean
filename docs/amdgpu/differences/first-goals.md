@@ -1,19 +1,21 @@
 # 首批两份 `_bwd_preprocess` 证书
 
-涉及 FlashAttention-2 `flash_bwd_dot_do_o_kernel` 的 4 个 Goal：`d091f5de45`、`sm90_0fe11858d3`、`sm100_2f93d3fb32`、`sm100_f64cc1f00b`。每个架构登记 1 份代码对象，这 4 行在两个架构上都还没有完成。
+涉及 FlashAttention-2 `flash_bwd_dot_do_o_kernel` 的 4 个 Goal：`d091f5de45`、`sm90_0fe11858d3`、`sm100_2f93d3fb32`、`sm100_f64cc1f00b`。每个架构拟登记 1 份代码对象。登记后这 4 行在两个架构上仍未完成。
 
-| 架构 | 代码对象 | 配置 (`PRE_BLOCK`, `waves_per_eu`, `num_stages`, `num_warps`) | 已登记 / 共需 |
+| 架构 | 代码对象 | 配置 (`PRE_BLOCK`, `waves_per_eu`, `num_stages`, `num_warps`) | 拟登记 / 共需 |
 | --- | --- | --- | --- |
 | gfx950 | `9367e91f00` | (64, 2, 2, 8)、(64, 2, 1, 8) | 1 / 232 |
 | gfx942 | `bcc995a557` | (64, 2, 2, 8) | 1 / 464 |
 
 ## 已证明
 
-范围是 AITER 选中该对象的启动：头维度 128，只有定长输入，序列长度 `L > 1`，O 和 dO 的六个步长都被 16 整除，batch 和头数小于 65536。`L` 不必被 16 整除。另须满足下一节各页列出的启动条件。`Launch.pre_iff` 证明命题中的 `Launch.Pre` 恰好由 PTX 的前提、`bwd-preprocess-launch`、地址上界、步长宽度和「参数按 ABI 传入」组成，代码对象和存储上限由命题另外写出。在这个范围内，六条声明都已证明：
+这 4 个 Goal 对应 `Clear_dQaccum = false`、`p_dropout = 1`。输入 O 和 dO 为 BF16，结果 Delta 为连续存放的 FP32。
+
+范围是 AITER 选中该对象的启动：头维度 128，只有定长输入，序列长度 `L > 1`，O 和 dO 的 batch、头、query 六个步长非负且都被 16 整除，头维度方向步长为 1，batch 和头数从 1 到 65535。grid 为 `(⌈L/64⌉, B, H)`，每个 workgroup 有 8 个 wave、512 个 work-item。Delta 不超过 `2^31 - 1` 字节，所以 `B·H·L` 不超过 536870911。`L` 不必被 16 整除。另须满足下一节各页列出的启动条件。PTX 的前提由手写的 `PtxConditions` 表示，与 PTX 规格由人工核对。`Launch.pre_iff` 证明命题中的 `Launch.Pre` 恰好由 PTX 的前提、`bwd-preprocess-launch`、地址上界、步长宽度和「参数按 ABI 传入」组成，代码对象和存储上限由命题另外写出。在这个范围内，六条声明都已证明：
 
 - 不同 wave 没有数据竞争，`lds-same-value` 所述的 LDS 写入除外。每次启动的全部执行都在有限步内结束。
-- 每次对全局内存的写入都落在 Delta 的有效元素内。这些元素以外的全局内存保持初值。dQ 累加区不传给 kernel，它与有效的 Delta 元素不相交时也保持初值。
-- 派发结束后，每个有效的 Delta 元素等于 `Σ dO * O` 按某个次序求值的结果。对上表每个配置各存在一组次序，它只随行号变化，该配置的所有启动和两种固件共用。输入绝对值不超过 6 时，误差满足 PTX 证书的界。
+- 每个未完成的全局写入按至多 4 字节分块，每块都落在某个有效的 Delta 元素内。这些元素以外的全局内存保持初值。dQ 累加区不传给 kernel，它与有效的 Delta 元素不相交时也保持初值。
+- 派发结束后，每个有效的 Delta 元素等于 `Σ dO * O` 按某个次序求值的结果。对上表每个配置各存在一组次序，它只随行号变化，该配置的所有启动和两种固件共用。某一行的 O 和 dO 都有限且绝对值不超过 6 时，该行的误差满足 PTX 证书的界。命题约束的是结束时的值，不能推出每个元素必有一次写入，也不能推出只有一个写入者。
 
 命题对上表每个配置和两种固件分别成立，并各给出一个满足前提的启动，用来说明命题不空。它是 `B = H = 1`、`L = 2` 的启动，没有在设备上运行。设备样本为 `L = 128`、2 个头，两个架构的最大绝对误差都是 4.8e-7。
 
@@ -26,15 +28,15 @@ PTX 的 `not_writes_land_issue3162` 用一个变长启动证明越界写入：`B
 | 类别 | 内容 | 当前摘要 |
 | --- | --- | --- |
 | [address-space](address-space.md) | 三块存储的结束地址都不超过 `2^48` | `1200f06a1e5aaffa0ce88c0348b7fcb45daae1c5efa1c96eadc56f79d5d67ecb` |
-| [bwd-preprocess-launch](bwd-preprocess-launch.md) | grid 非空，Delta 指针被 16 整除，Delta 存储恰好分配，并与输入和参数区分离 | `97e1b1cca89ecd100aafb8abd5054e3b2bfdee3be84949b2e401d81680f86779` |
-| [bwd-preprocess-objects](bwd-preprocess-objects.md) | 一行由多份代码对象承接，哪次启动选中哪份以编译实测为依据 | `b8e650aaf9d0f7566c8563d4cfc0130a750137febb41f009f4791508e38b0827` |
-| [bwd-preprocess-storage](bwd-preprocess-storage.md) | O、dO、Delta 的存储各不超过 `2^31 - 1` 字节 | `a5f6efb19c46ef6c8f043872a904c84a8cc7f012ff83c1202c2fd16a11fe92c2` |
-| [bwd-preprocess-strides](bwd-preprocess-strides.md) | 步长和长度参数都在 32 位有符号范围内 | `d7ea895b86516f3dd9f751d628c69270ebce64fa48930cd6145c12ebc2d31e1e` |
-| [execution-form](execution-form.md) | 竞争、终止和内存保护对从启动可达的状态陈述。读取来源、唯一写入者和同一 wave 内的 lane 没有单独的结论 | `77b2b9e542e2142225059c8ca2b864156396276f99c3a185412a6a2de6c56aed` |
+| [bwd-preprocess-launch](bwd-preprocess-launch.md) | grid 非空，Delta 指针被 16 整除，Delta 存储恰好分配，并与输入和参数区分离 | `2d14c4884c5d0558ac449b524acd6589f994897d49e026871035d4ec2d31b932` |
+| [bwd-preprocess-objects](bwd-preprocess-objects.md) | 一行由多份代码对象承接，哪次启动选中哪份以编译实测为依据 | `e2ede4ad2271072eba16bfed11a3d7dca645af2e813d048e45a0a343bb91c00f` |
+| [bwd-preprocess-storage](bwd-preprocess-storage.md) | O、dO、Delta 的存储各不超过 `2^31 - 1` 字节 | `1cfd9947515b41846317cf3e49ad52fad4479d197cf59c5407f3e93fd71d5aa7` |
+| [bwd-preprocess-strides](bwd-preprocess-strides.md) | 步长和长度参数都在 32 位有符号范围内 | `b7f6f0e40fb7837bdf9ec96147d18769f9b71e88a25c2080e43369e4e33f878c` |
+| [execution-form](execution-form.md) | 竞争、终止和内存保护对从启动可达的状态陈述。读取来源、唯一写入者和同一 wave 内的 lane 没有单独的结论 | `b5ac4845e79fe27e5918a2f3a99159fca43c9d13ff364c5bab0ea9971393c895` |
 | [layout](layout.md) | Delta 按 AMD 的布局存放，行数不取整到 128 的倍数 | `f806b80fb43406d9438467b403e8d548742e3caa89455c271af778c6b4295a22` |
-| [lds-same-value](lds-same-value.md) | 允许同一工作组的两个 wave 同时向同一 LDS 地址写同一个数 | `c85ac21aa730182a317c29c7bc06bf507a93f36debdf04232f842aebc4accd48` |
-| [ptx-defects](ptx-defects.md) | PTX 证明存在越界写入。这里证明范围内没有越界写入 | `849fe44957658e9b8622cc727c5d12aab3b7b319f21774e27e40f62e2a13cafc` |
-| [result-form](result-form.md) | 约束派发结束后的值，求和次序不同，NaN 的位不限 | `d02fa76be88de217979d6f58e5222eeecfa45d7e64dcbb3a3bf564bff2f6eae6` |
+| [lds-same-value](lds-same-value.md) | 允许同一工作组的两个 wave 同时向同一 LDS 地址写同一个数 | `3c53a361cda257f545abf31eafc2236eace651a5ab74b9c9343fe5774e7f781c` |
+| [ptx-defects](ptx-defects.md) | PTX 证明存在越界写入。这里证明范围内没有越界写入 | `f493f0dfdc5db5f665bb36d8bb28cdaf34a0a17b841c5a3b30109faf170c9d7a` |
+| [result-form](result-form.md) | 约束派发结束后的值，求和次序不同，NaN 的位不限 | `d6a8a2854e7b5402aabd97db123a3db74c8d816e5c98eb420e06f8e0fd8f7c32` |
 
 ## 由你决定
 

@@ -133,7 +133,8 @@ class SignoffTests(unittest.TestCase):
             places=((0, 0),),
             configs=((64, 2, 2, 8),),
             archive="capture.zip",
-            archive_digest="c" * 64,
+            ttir_sha256="d" * 64,
+            archive_sha256="c" * 64,
             launches=(tuple(launch.values()),),
         )
         record |= {
@@ -161,7 +162,13 @@ class SignoffTests(unittest.TestCase):
                     contracts.check_contract(
                         record | {"code_objects": stated}, *arguments
                     )
-        for field in ("configs", "archive", "archive_digest", "launches"):
+        for field in (
+            "configs",
+            "ttir_sha256",
+            "archive",
+            "archive_sha256",
+            "launches",
+        ):
             with (
                 self.subTest(field=field),
                 self.assertRaisesRegex(ValueError, "contract must"),

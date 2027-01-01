@@ -368,6 +368,51 @@ class RegisteredDeltaTests(unittest.TestCase):
             ]
             self.assertEqual(listed, list(configs))
 
+    @staticmethod
+    def other_modules(source):
+        """Modules whose rows do not advance by the length of the range `offs_m`."""
+        comment = "// %offs_m_0 = tt.make_range {end = 64 : i32, start = 0 : i32}\n"
+        step = source.replace("%c64_i32 = arith.constant 64", "%c64_i32 = arith.constant 128")
+        renamed = source.replace("%offs_m_0", "%rr").replace(
+            "%rr = tt.make_range {end = 64", "%rr = tt.make_range {end = 128"
+        )
+        assert source not in (step, renamed)
+        return step, comment + renamed, comment + step
+
+    def test_comments_and_locations_do_not_change_the_module(self):
+        for _, _, _, folder in self.cases():
+            path = folder / "kernel.ttir"
+            source, expected = path.read_text(), verify.launch_config(folder)
+            comment = "// %offs_m_0 = tt.make_range {end = 64 : i32, start = 0 : i32}\n"
+            path.write_text(comment + source.replace("/tmp/", "/elsewhere/"))
+            self.assertEqual(verify.launch_config(folder), expected)
+            path.write_text(source)
+
+    def test_archive_is_the_registered_file(self):
+        for rule, record, proofs, _ in self.cases():
+            with ZipFile(ROOT / rule.archive) as archive:
+                files = {name: archive.read(name) for name in archive.namelist()}
+            first, _, last = (launch[5] for launch in rule.launches)
+            edits = [
+                (f"{digest}/kernel.json", key)
+                for digest in (first, last)
+                for key in ("shared", "waves_per_eu")
+            ]
+            for name, key in [*edits, ("capture.json", "max_abs_error")]:
+                data = json.loads(files[name])
+                changed = files | {name: json.dumps({**data, key: 1}).encode()}
+                path = self.root / "changed.zip"
+                with ZipFile(path, "w") as archive:
+                    for file, content in changed.items():
+                        archive.writestr(file, content)
+                # Path concatenation keeps an absolute path, so the contract reads the changed file.
+                self.reject(
+                    "archived capture differs",
+                    replace(rule, archive=str(path)),
+                    record,
+                    proofs,
+                )
+
     def test_launch_config_is_a_registered_one(self):
         for rule, record, proofs, folder in self.cases():
             launch_file, ttir = folder / "kernel.json", folder / "kernel.ttir"
@@ -393,6 +438,9 @@ class RegisteredDeltaTests(unittest.TestCase):
                 re.sub(r"(%offs_m\w* = tt\.make_range \{end = )64", r"\g<1>128", source)
             )
             self.reject("launch config", rule, record, proofs)
+            for changed in self.other_modules(source):
+                ttir.write_text(changed)
+                self.reject("Triton module differs|one row range", rule, record, proofs)
             ttir.write_text(source + "\n")
             self.reject("kernel.ttir differs", rule, record, proofs)
             ttir.write_text(source)
@@ -415,6 +463,18 @@ class RegisteredDeltaTests(unittest.TestCase):
             sample.write_text(json.dumps({**original, "num_ctas": 2}))
             with self.assertRaisesRegex(ValueError, "num_ctas is 2"):
                 verify.check_capture(directory, target)
+            sample.write_text(json.dumps({**original, "waves_per_eu": 2.0}))
+            with self.assertRaisesRegex(ValueError, "must be integers"):
+                verify.check_capture(directory, target)
+            sample.write_text(json.dumps(original))
+            ttir = sample.with_name("kernel.ttir")
+            for changed in self.other_modules(ttir.read_text()):
+                ttir.write_text(changed)
+                with self.assertRaisesRegex(
+                    ValueError, "Triton module differs|one row range"
+                ):
+                    data = verify.check_capture(directory, target)
+                    verify.match_capture(rule, record, data)
 
     def test_evidence_has_the_archived_launches(self):
         for rule, record, proofs, _ in self.cases():
@@ -432,7 +492,7 @@ class RegisteredDeltaTests(unittest.TestCase):
                     contracts.check_launches(rule, {"launches": launches})
             self.reject(
                 "archived capture differs",
-                replace(rule, archive_digest="0" * 64),
+                replace(rule, archive_sha256="0" * 64),
                 record,
                 proofs,
             )

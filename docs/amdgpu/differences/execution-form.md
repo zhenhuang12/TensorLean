@@ -18,9 +18,9 @@
 
 | | PTX `drf_holds`（[ProofTrack.lean 2575](../../../lean/Reconstruct/DlfDrf/ProofTrack.lean#L2575)） | AMD `DataRaceFree` |
 | --- | --- | --- |
-| 共享内存 | 每两次访问有先后次序，或字节不重叠，或属于允许的重叠 | 任何可达状态中，两个 wave 没有互相冲突的未完成操作。未结束时总有下一步 |
+| 共享内存 | 每两次访问有先后次序，或字节不重叠，或属于允许的重叠 | 任何可达状态中，两个 wave 没有互相冲突的未完成操作，[同一个数的 LDS 写入](lds-same-value.md)除外。未结束时总有下一步 |
 | 全局内存 | 每个字节只有一个写入者，以 `WritesPlaced` 为前提 | 同上，对全局内存也成立 |
-| 内存事件图 | 每个合法的图有一个顺序一致的执行，各种次序的结果相同，每次读取来自初值或最后一次写 | 没有对应的命题 |
+| 内存事件图 | 满足 `PTXValid`、`SyncModelEmbed` 和 `SpoKernelDRFCond` 的每个图有一个顺序一致的执行，各种次序的结果相同，每次读取来自初值或最后一次写 | 没有对应的命题 |
 
 AMD 没有陈述的内容：
 
@@ -39,7 +39,7 @@ AMD 没有陈述的内容：
 | 前提 | cluster 为 1，内存单元不超过 8 字节，没有跨边界的成对单元，输出区已分离，部分 Goal 另有防回绕条件。Delta 的 4 个 Goal 还要求定长（[709–723](../../../proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Internal/Concrete/Concrete.lean#L709)） | 各实现自己的启动范围。内存按字节建模，不需要单元条件 |
 | 结论 | 输出以外的内存不变，途中的异步操作在允许范围内 | 同样的两项，并对每种缓存写回次序成立 |
 
-AMD 没有对 CTA 子集或任意初始寄存器作陈述。整个 grid 的可达状态包含只有一部分 workgroup 已经前进的情形。
+AMD 没有对 CTA 子集或任意初始寄存器作陈述。AMD 的起点是 `Starts` 描述的启动状态，执行按 `Machine.Step` 前进。`Dispatch.Legal` 的其他条件不在命题中，例如没有单独要求 `kernargBase + 80 ≤ 2^64`。整个 grid 的可达状态包含只有一部分 workgroup 已经前进的情形。
 
 ## 与登记命题的关系
 

@@ -59,10 +59,12 @@ class Contract:
     places: tuple[tuple[int, int], ...] | None = None
     # The launch settings of those configs: PRE_BLOCK, waves_per_eu, num_stages and num_warps.
     configs: tuple[tuple[int, int, int, int], ...] | None = None
-    # The archived capture that recorded the program: its path, its `capture_digest`, and every launch in order
+    # The digest of `verify.plain_ttir`, the Triton module that all these configs compile.
+    ttir_sha256: str | None = None
+    # The archived capture that recorded the program: its path, the digest of the file, and every launch in order
     # with the fields of `LAUNCH_FIELDS`.
     archive: str | None = None
-    archive_digest: str | None = None
+    archive_sha256: str | None = None
     launches: tuple[tuple[str, ...], ...] | None = None
 
 
@@ -143,12 +145,14 @@ def check_program(contract, program, code_object):
         raise ValueError(f"program differs from the contract: {changed}")
 
 
-def check_config(contract, config):
-    """The settings a kernel was compiled and launched with belong to a registered config."""
+def check_config(contract, config, ttir_sha256):
+    """The settings and the Triton module a kernel was compiled from belong to a registered config."""
     if contract.configs is not None and config not in contract.configs:
         raise ValueError(
             f"launch config {config} is none of the contract: {contract.configs}"
         )
+    if contract.ttir_sha256 is not None and ttir_sha256 != contract.ttir_sha256:
+        raise ValueError("the Triton module differs from the contract")
 
 
 def check_launches(contract, record):
@@ -690,7 +694,8 @@ BWD_PREPROCESS_OBJECTS = {
         # Dense, head size 128, strides of the inputs divisible by 16, in the configs (64, 2, 2, 8) and (64, 2, 1, 8).
         "places": ((1082, 0), (1082, 1)),
         "archive": "docs/amdgpu/evidence/fa2-delta-gfx950-git-head.zip",
-        "archive_digest": "21bcda9d259514a9936b01c7e7a4b3190a8a3f38cfa2c63ab7a9fd8895df5691",
+        "archive_sha256": "a525ccab9b39ca17c90fca280005a3daaf050316317e24d4c46dd0b560604d53",
+        "ttir_sha256": "b41e361bf276b2720dbf3efdaa18dc4674ce5121932bb3159bff7a363fbc18b7",
     },
     "gfx942": {
         "capture_sha256": "2f03ee0cd9225c2e8e85c8466684bb870661c895435abdb8000ee60cc14d6945",
@@ -716,7 +721,8 @@ BWD_PREPROCESS_OBJECTS = {
         # The same variant in the config (64, 2, 2, 8).
         "places": ((1082, 1),),
         "archive": "docs/amdgpu/evidence/fa2-delta-gfx942-git-head.zip",
-        "archive_digest": "a0ada373c9379b176a6e2f31ab9700a8399900bdbfb8c6d0e329257510a7d6fa",
+        "archive_sha256": "1f7f983d5e363d77d0ae2f8f8893f909d1c31e81ccf289fe6233b03927669e2d",
+        "ttir_sha256": "b41e361bf276b2720dbf3efdaa18dc4674ce5121932bb3159bff7a363fbc18b7",
     },
 }
 # The AITER revision of each archived capture and the code objects it launched, in order.
@@ -918,11 +924,16 @@ def check_binding(contract, record, kind, names, root):
                 raise ValueError("evidence needs one launch of the program")
             check_program(contract, program, launched[0])
         if code_objects([contract]):
-            if not (contract.places and contract.configs and "program" in record):
+            if not (
+                contract.places
+                and contract.configs
+                and contract.ttir_sha256
+                and "program" in record
+            ):
                 raise ValueError(
                     "contract must name the variants and configs of its program"
                 )
-            if not (contract.archive and contract.archive_digest and contract.launches):
+            if not (contract.archive and contract.archive_sha256 and contract.launches):
                 raise ValueError("contract must fix the capture of its program")
         check_launches(contract, record)
         if required_checks(names, contract.checks) != contract.checks.keys():
