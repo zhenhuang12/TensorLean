@@ -1,0 +1,98 @@
+import AMDGPU.Lowering.Instr.AsyncCopySpec
+import AMDGPU.Lowering.Instr.BarRowSpec
+import AMDGPU.Lowering.Instr.CopyGroupsSpec
+import AMDGPU.Lowering.Instr.TensorRowSpec
+import AMDGPU.Lowering.Instr.WarpBarrierSpec
+import AMDGPU.Lowering.Instr.WarpProductSpec
+import AMDGPU.Reconstruct.HandOffSpec
+import AMDGPU.Reconstruct.StepRulesSpec
+import AMDGPU.Semantics.MachineSpec
+
+/-! Expected statements for `CTAState` and `CTAStep`: what stands for each part of the state of a CTA, and for each rule.
+
+The ISA has no mbarrier, no numbered barrier and no copy engine. Their state is in words of LDS or global memory, and their rules are
+sequences of instructions. Each field names the declaration of PTX that it is about. The fields are about the interleaved machine, with any
+steps of other waves in between, unless they are about numbers alone.
+
+Three parts of the state have no sequence yet and no field here: the allocator of tensor memory with its pairs of CTAs (`tmemLive`,
+`tmemClosed`, `pairHalves`), and `clcFailed`, which only marks programs that PTX leaves undefined. -/
+
+namespace AMDGPU.Pipeline
+
+open Lowering.Rows
+
+/-- `CTAState`. -/
+structure CtaStateRow (Group : Type) [DecidableEq Group] (waves : Nat) : Prop where
+  /-- `shared`: a load of LDS returns what is in it or what a store on its way will write. -/
+  shared : Machine.LdsVisibleExpected
+  /-- `global`: an old value stays visible to a cache until the workgroup has stored to the byte. -/
+  global : Machine.StaleExpected
+  /-- `inflight`: the vector memory operations of a wave, oldest first. -/
+  inflight : Machine.VectorOrderExpected
+  /-- The groups of `cp.async`: which operations were issued in which group. -/
+  groups : GroupedCompleteExpected Group waves
+  /-- `mbar`: the word of `mbarrier.init`, and what an arrival makes of a word. -/
+  mbarInit : InitRowExpected Group waves
+  mbar : PhaseWordExpected
+  /-- `MBar.tx`: bytes that are missing are arrivals that are missing. -/
+  tx : DeferredArrivalExpected
+  /-- `bars` with a thread count, and without. -/
+  bars : NamedBarrierExpected
+  barsAll : WarpBarrierExpected
+  /-- `clusterGen`, `clusterWarps`, `clusterArrival`: the rounds of the cluster barrier in one global counter. -/
+  cluster : RoundsExpected
+  /-- `tmem`: each element of an accumulator has its own place in the registers. -/
+  tmem : TileHolderExpected
+  /-- `Status.exited`: a wave that has ended has nothing outstanding and never changes. -/
+  exited : Machine.EndExpected
+
+/-- `CTAStep`, `CTAGoesWrong` and `CTAStuck`. -/
+structure CtaStepRow (Group : Type) [DecidableEq Group] (waves : Nat) : Prop where
+  /-- `thread` and `warp`: a step belongs to one wave or to the barrier of one workgroup, and changes nothing of the others. -/
+  steps : Machine.AgentExpected
+  own : Machine.LocalityExpected
+  /-- `barFire` for `bar.sync` and the barrier 0: `s_barrier` for a whole workgroup. It opens exactly when a wave has arrived and all
+  others have arrived or ended. -/
+  barFire : Machine.BarrierExpected
+  barRow : BarRowExpected Group waves
+  /-- `barFire` with a thread count: arrivals in turn, each of which may end the round. -/
+  barCount : NamedArrivalsExpected
+  /-- `clusterFire`: a workgroup arrives in one step, and passes the wait only after all have arrived. -/
+  clusterArrive : ArriveExpected Group waves
+  clusterFire : PollExpected Group waves
+  /-- `thread` for `mbarrier.arrive` and `mbarrier.try_wait`. -/
+  arrive : ArriveRowExpected Group waves
+  test : TestRowExpected Group waves
+  /-- Any number of arrivals and waits of any waves: an execution of the machine is a sequence of the rules of PTX. -/
+  rules : StepRulesExpected
+  enabled : EnabledExpected
+  /-- `asyncComplete` for `asyncCopy`, and the waits for its groups. -/
+  asyncCopy : AsyncCopyExpected Group waves
+  waitGroup : EveryWaitExpected Group waves
+  /-- `asyncComplete` for `bulkCopy`, `bulkStore`, `tensorLoad` and `tensorStore`. -/
+  transfer : TensorRowExpected Group waves
+  /-- `asyncComplete` for `bulkReduce`, and for `tensorStore` with `add`. -/
+  reduce : TensorReduceExpected Group waves
+  /-- `asyncComplete` for `wgmma` and `tcMma`. The matrix instructions work in the order of issue. -/
+  product : WarpProductExpected
+  /-- `asyncComplete` for `tcLd` and `tcSt`. -/
+  tileLoad : TileLoadExpected
+  tileStore : TileStoreExpected
+  /-- After `asyncComplete` and the arrival, a wave that has seen the end of the phase reads what was copied. This covers
+  `cpAsyncArrive` and `tcCommit` too. -/
+  handOff : HandOffExpected
+  owned : OwnedExpected
+  /-- `asyncComplete` for `smemCopy`, through global memory. -/
+  remote : RemoteExpected
+  addZero : AddZeroExpected
+  /-- `CTAGoesWrong`: with a plan no phase gets too many arrivals, and no two waves have conflicting operations outstanding. -/
+  noExcess : NoExcessExpected
+  separate : SeparateExpected
+  /-- `CTAStuck`: the machine always has a step before the end. A deadlock at counters is a loop, and a program with a plan has none. -/
+  notStuck : Machine.NoStuckExpected
+  ends : EndsExpected
+
+def CtaStateExpected : Prop := ∀ (Group : Type) [DecidableEq Group] (waves : Nat), CtaStateRow Group waves
+def CtaStepExpected : Prop := ∀ (Group : Type) [DecidableEq Group] (waves : Nat), CtaStepRow Group waves
+
+end AMDGPU.Pipeline
