@@ -6,14 +6,14 @@
 
 | 状态 | 含义 | 行数 |
 | --- | --- | --- |
-| 已登记 | 命题、证明和设备用例经独立复核，清单为 `pass` | 63 |
+| 已登记 | 命题、证明和设备用例经独立复核，清单为 `pass` | 56 |
 | 待复审 | 有命题、证明和设备用例，尚未复核 | 4 |
-| 待登记 | 有命题和证明，复核未通过或尚未复核 | 1 |
+| 待登记 | 有命题和证明，复核未通过或尚未复核，或依赖[须修正的内存模型](memory-model.md) | 8 |
 | 部分 | 有证明，仍缺表中所列子义务 | 9 |
 | 替代 | gfx942 和 gfx950 没有对应机制，该行给证书的保证已有用其他指令实现的命题和证明，尚缺的部分列在表中，依据见 [skips](skips) | 14 |
 | 无对应 | 没有对应机制，也没有给出全部保证的证明，由用户决定处理方式 | 8 |
 
-登记内容在 [instructions.py](../../../scripts/lint/instructions.py)，清单状态以 `coverage.tsv` 为准。其余 36 行为 `todo`。
+登记内容在 [instructions.py](../../../scripts/lint/instructions.py)，清单状态以 `coverage.tsv` 为准。其余 43 行为 `todo`。
 
 ## 约定
 
@@ -32,10 +32,10 @@
 
 | 行 | PTX 行为 | AMD 对应 | gfx942 与 gfx950 | 命题 | 缺少与说明 | 硬件用例 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `ld` | 对齐读取 8 至 128 位，窄整数按类型扩展，空间为 global、shared、param、generic | `buffer_load_*`、`global_load_*`、`ds_read_*`、`s_load_*`、`flat_load_*` | 相同 | `LocateExpected`、`LoadWordsExpected`、`LoadNarrowExpected`、`LoadParamExpected`、`LoadConvertedExpected`、`LoadNarrowConvertedExpected`、`ConvertIntegerExpected` | PTX 未定义：地址未对齐、读未写过的内存。generic 地址由 `LocateExpected` 的 `flat` 形式给出，同一条指令的 lane 不能既读 LDS 又读 global | `global_pair` `global_negative_offset` `buffer_dword` `buffer_x2` `buffer_x4` `ds_b64` `ds_b128` `s_load` `ds_read_u8/i8/u16/i16` `buffer_load_ubyte/sbyte/ushort/sshort` `flat_global` `flat_lds` | 已登记 |
-| `ldv` | 一次读取 2 或 4 个元素，按整个向量对齐 | `buffer_load_dwordx2/x4`、`ds_read_b64`、`ds_read_b128` | 相同 | `LoadWordsExpected`、`LoadConvertedExpected`、`LoadNarrowConvertedExpected`、`SplitElementsExpected` | PTX 未定义：未按整个向量对齐。generic 地址同 `ld` | 同 `ld`，另加 `v_bfe_u32` `v_bfe_i32` | 已登记 |
-| `st` | 对齐写入寄存器低位，写 `.param` 为 UB | `buffer_store_*`、`global_store_*`、`ds_write_*` | 相同 | `LocateExpected`、`StoreWordsExpected`、`StoreNarrowExpected`、`StoreConvertedExpected` | 命题要求各 lane 写入的字节不重叠。generic 地址同 `ld` | `buffer_dword` `buffer_x2` `buffer_x4` `ds_b64` `ds_b128` `ds_write_b8` `ds_write_b16` `global_store_byte` `global_store_short` `global_pair` | 已登记 |
-| `stv` | 一次写入 2 或 4 个元素 | `buffer_store_dwordx4`、`ds_write_b64`、`ds_write_b128` | 相同 | `JoinElementsExpected`、`StoreConvertedExpected`、`StoreWordsExpected` | 命题要求各 lane 写入的字节不重叠。generic 地址同 `ld` | 同 `st`，另加 `v_lshl_or_b32` | 已登记 |
+| `ld` | 对齐读取 8 至 128 位，窄整数按类型扩展，空间为 global、shared、param、generic | `buffer_load_*`、`global_load_*`、`ds_read_*`、`s_load_*`、`flat_load_*` | 相同 | `LocateExpected`、`LoadWordsExpected`、`LoadNarrowExpected`、`LoadParamExpected`、`LoadConvertedExpected`、`LoadNarrowConvertedExpected`、`ConvertIntegerExpected` | PTX 未定义：地址未对齐、读未写过的内存。generic 地址由 `LocateExpected` 的 `flat` 形式给出，同一条指令的 lane 不能既读 LDS 又读 global | `global_pair` `global_negative_offset` `buffer_dword` `buffer_x2` `buffer_x4` `ds_b64` `ds_b128` `s_load` `ds_read_u8/i8/u16/i16` `buffer_load_ubyte/sbyte/ushort/sshort` `flat_global` `flat_lds` | 待登记 |
+| `ldv` | 一次读取 2 或 4 个元素，按整个向量对齐 | `buffer_load_dwordx2/x4`、`ds_read_b64`、`ds_read_b128` | 相同 | `LoadWordsExpected`、`LoadConvertedExpected`、`LoadNarrowConvertedExpected`、`SplitElementsExpected` | PTX 未定义：未按整个向量对齐。generic 地址同 `ld` | 同 `ld`，另加 `v_bfe_u32` `v_bfe_i32` | 待登记 |
+| `st` | 对齐写入寄存器低位，写 `.param` 为 UB | `buffer_store_*`、`global_store_*`、`ds_write_*` | 相同 | `LocateExpected`、`StoreWordsExpected`、`StoreNarrowExpected`、`StoreConvertedExpected` | 命题要求各 lane 写入的字节不重叠。generic 地址同 `ld` | `buffer_dword` `buffer_x2` `buffer_x4` `ds_b64` `ds_b128` `ds_write_b8` `ds_write_b16` `global_store_byte` `global_store_short` `global_pair` | 待登记 |
+| `stv` | 一次写入 2 或 4 个元素 | `buffer_store_dwordx4`、`ds_write_b64`、`ds_write_b128` | 相同 | `JoinElementsExpected`、`StoreConvertedExpected`、`StoreWordsExpected` | 命题要求各 lane 写入的字节不重叠。generic 地址同 `ld` | 同 `st`，另加 `v_lshl_or_b32` | 待登记 |
 | `stBulk` | 把一段共享内存清零，大小为 8 的倍数 | `ds_write_b64/b128` 写零的循环 | 相同 | `StoreBulkExpected` | 长度寄存器先按 `w8`、`w16` 或 `w32` 取低位，高位可为任意值。PTX 未定义：长度不是 8 的倍数或超过 16777216 | `st_bulk_8` `st_bulk_16` `st_bulk_32`，低位以外填随机值 | 已登记 |
 | `cvtaToGlobal` | generic 地址转 global，值不变 | 逐字 `v_mov_b32`。LLVM 规定 global 地址用作 flat 地址时值相同 | 相同 | `MovExpected` | 无 | `s_vmov` | 已登记 |
 | `cvtaParam` | 参数地址，值不变 | 同上，kernarg 位于 global 地址空间 | 相同 | `MovExpected` | 无 | `s_vmov` | 已登记 |
@@ -120,7 +120,7 @@
 
 | 行 | PTX 行为 | AMD 对应 | gfx942 与 gfx950 | 命题 | 缺少与说明 | 硬件用例 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `cpAsync` | 异步拷贝 4、8、16 字节到共享内存，`srcSize` 之后补零 | `buffer_load_dword ... lds`，或 `buffer_load` 加 `ds_write` | LDS 直读每次最多 4 字节，gfx950 另有 12 和 16 字节 | `CopyWordsExpected`、`FillByteExpected`、`AsyncCopyExpected`、`AsyncCopyTurnsExpected` | 拷贝与补零为同一命题。`AsyncCopyTurnsExpected` 让 lane 依次执行，允许目标重叠。序列经寄存器中转。PTX 未定义：大小不是 4、8、16，未对齐，`srcSize` 大于大小 | `cp_async_4` `cp_async_8` `cp_async_16` `buffer_lds_*` | 已登记 |
+| `cpAsync` | 异步拷贝 4、8、16 字节到共享内存，`srcSize` 之后补零 | `buffer_load_dword ... lds`，或 `buffer_load` 加 `ds_write` | LDS 直读每次最多 4 字节，gfx950 另有 12 和 16 字节 | `CopyWordsExpected`、`FillByteExpected`、`AsyncCopyExpected`、`AsyncCopyTurnsExpected` | 拷贝与补零为同一命题。`AsyncCopyTurnsExpected` 让 lane 依次执行，允许目标重叠。序列经寄存器中转。PTX 未定义：大小不是 4、8、16，未对齐，`srcSize` 大于大小 | `cp_async_4` `cp_async_8` `cp_async_16` `buffer_lds_*` | 待登记 |
 | `cpAsyncCommit` | 把未提交的拷贝归为一组 | 无指令。编译器记录每组的访存条数 | 相同 | `GroupedCompleteExpected`、`GroupWaitExpected` | 不发指令。`Grouped` 记录各组在两个计数器中的操作 | `group_wait` | 已登记 |
 | `cpAsyncWait` | 等到只剩最近 `n` 组 | `s_waitcnt vmcnt(count) lgkmcnt(0)` | 相同 | `GroupWaitExpected`、`GroupWaitEncodingExpected`、`SharedAfterWaitExpected` | `count` 不超过最近 `n` 组的 global 访存数，也不超过 62（`GroupWaitEncodingExpected`，63 时计数饱和）。经 flat 地址的拷贝要求 `count = 0`。LGKM 不按序完成，`lgkmcnt(0)` 也等待较新的组，PTX 允许。其他 wave 在随后的 barrier 之后读到新值见 `SharedAfterWaitExpected` | `group_wait`。只等 `vmcnt(0)` 时 gfx942 有 409600 个、gfx950 有 815104 个 lane 读到旧字节 `group_wait_2` | 已登记 |
 | `cpAsyncWaitAll` | 等全部拷贝完成 | `s_waitcnt vmcnt(0) lgkmcnt(0)` | 相同 | `GroupWaitExpected`、`SharedAfterWaitExpected` | `count = 0` 的情形，返回时该 wave 没有未完成的访存 | `group_wait` | 已登记 |
@@ -143,8 +143,8 @@ AMD 的矩阵单元按 wave64 组织，由 `v_mfma_*` 从 VGPR 读取，累加�
 
 | 行 | PTX 行为 | AMD 对应 | gfx942 与 gfx950 | 命题 | 缺少与说明 | 硬件用例 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `ldmatrix` | 每 lane 一个行地址，读 8x8 的 b16 矩阵并分发，可转置 | `ds_read_b64` 与 `ds_read_b128` 逐 lane 读取，转置用 `ds_read_b64_tr_b16` | 转置读取仅 gfx950 | `MatrixLayoutExpected`、`MatrixLoadExpected`、`ShuffleRowExpected`、`LoadNarrowExpected`、`LoadMatrixRowExpected` | 含 `.trans`，整行为同一命题 | `ds_b64` `ds_b128` `ds_read_b64_tr_b16`（gfx950）。`wave_ldmatrix_*` | 已登记 |
-| `stmatrix` | 逆操作 | `ds_write_b64`、`ds_write_b128`、`ds_write_b16` 逐 lane 写入 | 相同 | `MatrixLayoutExpected`、`ShuffleRowExpected`、`StoreWordsExpected`、`StoreNarrowExpected`、`StoreMatrixRowExpected` | 含 `.trans`，整行为同一命题 | `ds_b64` `ds_b128`。`wave_stmatrix_*` | 已登记 |
+| `ldmatrix` | 每 lane 一个行地址，读 8x8 的 b16 矩阵并分发，可转置 | `ds_read_b64` 与 `ds_read_b128` 逐 lane 读取，转置用 `ds_read_b64_tr_b16` | 转置读取仅 gfx950 | `MatrixLayoutExpected`、`MatrixLoadExpected`、`ShuffleRowExpected`、`LoadNarrowExpected`、`LoadMatrixRowExpected` | 含 `.trans`，整行为同一命题 | `ds_b64` `ds_b128` `ds_read_b64_tr_b16`（gfx950）。`wave_ldmatrix_*` | 待登记 |
+| `stmatrix` | 逆操作 | `ds_write_b64`、`ds_write_b128`、`ds_write_b16` 逐 lane 写入 | 相同 | `MatrixLayoutExpected`、`ShuffleRowExpected`、`StoreWordsExpected`、`StoreNarrowExpected`、`StoreMatrixRowExpected` | 含 `.trans`，整行为同一命题 | `ds_b64` `ds_b128`。`wave_stmatrix_*` | 待登记 |
 | `mmaSync` | 16x8 乘加，f16、bf16、tf32，累加器 f32 或 f16 | `v_mfma_f32_16x16x16_*`、`v_mfma_f32_32x32x8_*`，gfx950 另有 `v_mfma_f32_32x32x16_bf16` | tf32 对应的 `xf32` 仅 CDNA3 手册有。gfx950 用 f32 MFMA | `WarpMmaLayoutExpected`、`WarpMmaResultExpected`、`WarpProductExpected`、`WarpProductHalfExpected` | 三种形状，f32 与 f16 累加器均有整行命题，f16 累加器精确展宽，结果再舍入一次。单条指令的精度由 `AlignedMatrix` 给出 | `wave_mma_*` | 已登记 |
 | `wgmma` | 64xN 乘加，操作数在共享内存或寄存器，异步 | 先 `ds_read` 到 VGPR，再 `v_mfma_*`，含 fp8 与 `v_mfma_i32_*` | fp8 编码不同，见 `cvtFromF8x2` | `TiledProductExpected`、`TileLayoutExpected`、`FactorLoadExpected` | 8 位整数形式没有机器规则。描述符的地址计算、累加器布局和 `negA`、`negB`、`scaleD` 没有命题，swizzle 由程序自定布局代替 | `matrix_cases` | 部分 |
 | `wgmmaFence` | 建立寄存器访问次序 | 硬件互锁与编译器插入的 `s_nop` | 等待周期表需按架构核对 | `MatrixOrderExpected`、`PaddedSpacedExpected` | 不发指令。矩阵指令在发出的那一步读写寄存器，不进入任何计数器，因此对任意 `n` 都成立。所需间隔由 `WaitStates.lean` 检查 | `copy_after_mfma` `v_mfma_16x16x16_overlap_*` | 已登记 |
