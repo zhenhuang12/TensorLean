@@ -114,10 +114,13 @@ theorem reduce_word_expected : ReduceWordExpected Group waves := by
     (fun index member => keeps.1 index fun here => apart index member (List.mem_singleton.mp here))
     (fun index _ => keeps.2 index List.not_mem_nil) fun _ => exec
   refine ⟨keeps, fun lane on k small => words 0 Nat.zero_lt_one lane on (inside lane on) k small, ?_⟩
-  obtain ⟨atoms, effect', lands'⟩ := atom_row_expected (Group := Group) (waves := waves) _ dst to' atomQueue op none temp 0
+  obtain ⟨atoms, effect', writes, lands'⟩ := atom_row_settled (Group := Group) (waves := waves) _ dst to' atomQueue op none temp 0
     next' located queuedDst
-  refine ⟨atoms, effect', fun m₂ rest₂ result₂ allowed₂ => ?_⟩
-  obtain ⟨order, perm, memory, others, groups, -⟩ := lands' m₂ g i rest₂ result₂ allowed₂
+  refine ⟨atoms, effect', fun m₂ rest₂ result₂ allowed₂ current => ?_⟩
+  obtain ⟨order, perm, memory, others, groups, -⟩ := lands' m₂ g i rest₂ result₂ allowed₂ fun byte write => by
+    obtain ⟨space, lane, on, place, found, low, high⟩ := writes _ _ write
+    rw [← Nat.add_sub_cancel' low]
+    exact current space.symm lane (by rw [← exec]; exact on) place found _ (by omega)
   rw [exec] at perm
   exact ⟨⟨order, perm, memory⟩, others, groups⟩
 

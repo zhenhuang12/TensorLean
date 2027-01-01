@@ -62,7 +62,7 @@ theorem acts {value : Word} {op : AtomicOp} {dst : Option Nat} {data place pc st
     (placed : PlacedAt program pc (c.aim space place ++ [.atomic op dst (wordAddress space c.addr) data 0, waitAll]) stop)
     (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live own g i run k) (rests : Rests g i pc (run k))
     (ready : c.Ready ((run k).wave g i).regs lane) (holds : LaneIs ((run k).wave g i).regs data lane value) (away : data ∉ [c.addr, c.addr + 1])
-    (plain : op ≠ .cmpswap) :
+    (plain : op ≠ .cmpswap) (clean : Clean run k space place) :
     let Done (m t : Nat) : Prop := k < t ∧ t < m ∧ Stay live own g run k t ∧ Stay live own g run (t + 1) m ∧
       WordStep g space place (op.eval (((run t).memory g space).read place) value 0) (run t) (run (t + 1))
     Course program g i run k stop (fun m => Stay live own g run k m ∨ ∃ t, Done m t) ends fun m => Rests g i stop (run m) ∧
@@ -83,7 +83,7 @@ theorem acts {value : Word} {op : AtomicOp} {dst : Option Nat} {data place pc st
     have step := took.lands.step
     rw [value', none_] at step
     exact ⟨by have := took.after; omega, took.before, kept₁.trans took.first, took.last, step⟩
-  refine (Course.atom (op := op) (dst := dst) (data := data) (compare := 0) steps (alone.later after₁) atom rests₁ ready₁.one here).weaken
+  refine (Course.atom (op := op) (dst := dst) (data := data) (compare := 0) steps (alone.later after₁) atom rests₁ ready₁.one here (clean.later after₁)).weaken
     (fun m after₂ there => ?_) fun m _ there => there.elim (fun kept => .inl (kept₁.trans kept)) fun ⟨t, took⟩ => .inr ⟨t, all m t took⟩
   obtain ⟨rests₂, t, took, regs₂⟩ := there
   have keeps₂ := took.lands.keeps
@@ -93,7 +93,7 @@ theorem acts {value : Word} {op : AtomicOp} {dst : Option Nat} {data place pc st
 /-- The value is what the word had at step `t`. -/
 theorem loads {place pc stop k : Nat} {space : Space} (apart : c.Apart) (fits : Fits space place) (placed : PlacedAt program pc (c.load space place) stop)
     (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live own g i run k) (rests : Rests g i pc (run k))
-    (ready : c.Ready ((run k).wave g i).regs lane) :
+    (ready : c.Ready ((run k).wave g i).regs lane) (clean : Clean run k space place) :
     Course program g i run k stop (fun m => Stay live own g run k m) ends fun m => Rests g i stop (run m) ∧
       Keeps ((run k).wave g i).regs ((run m).wave g i).regs c.vector [] ∧ Stay live own g run k m ∧
       ∃ t, k < t ∧ t < m ∧ Stay live own g run k t ∧ LaneIs ((run m).wave g i).regs c.value lane (((run t).memory g space).read place) := by
@@ -101,8 +101,8 @@ theorem loads {place pc stop k : Nat} {space : Space} (apart : c.Apart) (fits : 
       WordStep g space place (AtomicOp.add.eval (((run t).memory g space).read place) 0 0) (run t) (run (t + 1)) →
       Stay live own g run k m := fun m t ⟨_, _, first, last, step⟩ => by
     rw [show AtomicOp.add.eval (((run t).memory g space).read place) 0 0 = ((run t).memory g space).read place from BitVec.add_zero _] at step
-    exact (first.next fun _ => same_memory step.still.1 step.still.2).trans last
-  refine (acts (op := .add) (dst := some c.value) (data := c.blank) apart fits placed steps alone rests ready ready.blank apart.blank (by decide)).weaken
+    exact (first.next fun _ => step.quiet).trans last
+  refine (acts (op := .add) (dst := some c.value) (data := c.blank) apart fits placed steps alone rests ready ready.blank apart.blank (by decide) clean).weaken
     (fun m _ there => ?_) fun m _ there => there.elim id fun ⟨t, done⟩ => all m t done
   obtain ⟨rests', keeps, t, done, value⟩ := there
   exact ⟨rests', keeps, all m t done, t, done.1, done.2.1, done.2.2.1, value _ rfl⟩
@@ -122,7 +122,8 @@ theorem WordStep.except {space : Space} {place : Nat} {word : Word} {before afte
 theorem stores {value : Word} {place register pc stop k : Nat} {space : Space} (apart : c.Apart) (fits : Fits space place)
     (placed : PlacedAt program pc (c.store space place register) stop) (steps : ∀ k, (run k).Step program (run (k + 1)))
     (alone : Alone live own g i run k) (rests : Rests g i pc (run k)) (ready : c.Ready ((run k).wave g i).regs lane)
-    (holds : LaneIs ((run k).wave g i).regs register lane value) (away : register ∉ [c.addr, c.addr + 1]) (owns : Owns own space place) :
+    (holds : LaneIs ((run k).wave g i).regs register lane value) (away : register ∉ [c.addr, c.addr + 1]) (owns : Owns own space place)
+    (clean : Clean run k space place) :
     Course program g i run k stop (fun m => Stay live (Except' own space place) g run k m) ends fun m => Rests g i stop (run m) ∧
       Keeps ((run k).wave g i).regs ((run m).wave g i).regs [c.addr, c.addr + 1] [] ∧ Stay live (Except' own space place) g run k m ∧
       (Lives live k m → ((run m).memory g space).read place = value) := by
@@ -130,7 +131,7 @@ theorem stores {value : Word} {place register pc stop k : Nat} {space : Space} (
       WordStep g space place (AtomicOp.swap.eval (((run t).memory g space).read place) value 0) (run t) (run (t + 1)) →
       Stay live (Except' own space place) g run k m := fun m t ⟨_, _, first, last, step⟩ =>
     ((first.fewer fun _ _ inside => inside.1).next fun _ => WordStep.except step).trans (last.fewer fun _ _ inside => inside.1)
-  refine (acts (op := .swap) (dst := none) (data := register) apart fits placed steps alone rests ready holds away (by decide)).weaken
+  refine (acts (op := .swap) (dst := none) (data := register) apart fits placed steps alone rests ready holds away (by decide) clean).weaken
     (fun m _ there => ?_) fun m _ there => there.elim (fun kept => kept.fewer fun _ _ inside => inside.1) fun ⟨t, done⟩ => all m t done
   obtain ⟨rests', keeps, t, done, -⟩ := there
   refine ⟨rests', keeps.mono (by simp) (by simp), all m t done, fun lives => ?_⟩
@@ -146,6 +147,7 @@ theorem copies {from' to' : Space × Nat} {words k pc : Nat} {source : Nat → W
     (fits : ∀ w < words, Fits from'.1 (from'.2 + 4 * w)) (fits' : ∀ w < words, Fits to'.1 (to'.2 + 4 * w))
     (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live own g i run k) (rests : Rests g i pc (run k))
     (ready : c.Ready ((run k).wave g i).regs lane) (owns : ∀ w < words, Owns own to'.1 (to'.2 + 4 * w))
+    (clean : ∀ w < words, Clean run k from'.1 (from'.2 + 4 * w) ∧ Clean run k to'.1 (to'.2 + 4 * w))
     (reads : known → ∀ j, k ≤ j → Stay live (Outside own to'.1 to'.2 words) g run k j → Lives live k j → ∀ w < words,
       ((run j).memory g from'.1).read (from'.2 + 4 * w) = source w) :
     ∀ n ≤ words, ∀ stop, PlacedAt program pc (c.copy from' to' n) stop →
@@ -175,13 +177,14 @@ theorem copies {from' to' : Space × Nat} {words k pc : Nat} {source : Nat → W
     refine Course.append (ih (by omega) middle first) (by omega) fun k₁ after₁ there => ?_
     obtain ⟨rests₁, keeps₁, kept₁, done₁⟩ := there
     have ready₁ := ready.keep apart keeps₁ (List.Subset.refl _) (by simp)
-    refine Course.append ((loads apart (fits n (by omega)) load steps (alone.later after₁) rests₁ ready₁).weaken (fun _ _ there => there)
+    refine Course.append ((loads apart (fits n (by omega)) load steps (alone.later after₁) rests₁ ready₁
+      ((clean n (by omega)).1.later after₁)).weaken (fun _ _ there => there)
       fun _ _ kept => kept₁.trans (kept.fewer fun _ _ inside => inside.1)) (by omega) fun k₂ after₂ there => ?_
     obtain ⟨rests₂, keeps₂, kept₂, t, from_, before, until_, value⟩ := there
     have ready₂ := ready₁.keep apart keeps₂ (List.Subset.refl _) (by simp)
     have kept₂' := kept₁.trans (kept₂.fewer fun _ _ inside => inside.1)
     refine (stores apart (fits' n (by omega)) store steps (alone.later (by omega)) rests₂ ready₂ value (by have := apart.value; simp at this ⊢; tauto)
-      (owns n (by omega))).weaken (fun m after₃ there => ?_) fun _ _ kept => kept₂'.trans (kept.fewer inWord)
+      (owns n (by omega)) ((clean n (by omega)).2.later (by omega))).weaken (fun m after₃ there => ?_) fun _ _ kept => kept₂'.trans (kept.fewer inWord)
     obtain ⟨rests₃, keeps₃, kept₃, stored⟩ := there
     refine ⟨rests₃, ((keeps₁.append keeps₂).append keeps₃).mono (by simp [WordRegs.vector]) (by simp), kept₂'.trans (kept₃.fewer inWord), fun is lives w small => ?_⟩
     rcases Nat.lt_or_ge w n with old | new
@@ -255,9 +258,9 @@ theorem waits {place pc stop k limit : Nat} {total : Nat → Nat} (apart : c.Apa
       (AtomicOp.compared .add ((run j).wave g i).regs 0 lane) ((run j).wave g i).regs) → Stay live own g run j m := fun m t took => by
     have step := took.lands.step
     rw [ready₂.blank, show AtomicOp.add.eval (((run t).memory g .global).read place) 0 _ = ((run t).memory g .global).read place from BitVec.add_zero _] at step
-    exact (took.first.next fun _ => same_memory step.still.1 step.still.2).trans took.last
+    exact (took.first.next fun _ => step.quiet).trans took.last
   refine Course.append ((Course.atom (space := .global) (data := c.blank) (compare := 0) (op := .add) (dst := some c.value) steps
-    (alone.later (by omega)) atom rests₂ ready₂.one here₂).weaken (fun _ _ there => there) fun m _ there => kept₂.trans (there.elim id fun ⟨t, took⟩ => still m t took))
+    (alone.later (by omega)) atom rests₂ ready₂.one here₂ fun _ n _ b small => totals.settled n b small).weaken (fun _ _ there => there) fun m _ there => kept₂.trans (there.elim id fun ⟨t, took⟩ => still m t took))
     (by omega) fun k₃ after₃ there => ?_
   obtain ⟨rests₃, seen, took, regs₃⟩ := there
   have from_ := took.after

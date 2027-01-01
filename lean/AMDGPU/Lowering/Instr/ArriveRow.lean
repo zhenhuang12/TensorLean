@@ -160,8 +160,8 @@ theorem arrive_row_expected : ArriveRowExpected Group waves := by
     exact ⟨exec.trans holds.1, (same limit (by simp)).trans holds.2.1, (same addr (by simp)).trans holds.2.2⟩
   obtain ⟨exec, sameLimit, sameAddr⟩ := holds
   obtain ⟨location, located, space, queue, address⟩ := lds_place (mid.wave g i).regs addr
-  obtain ⟨op, effect, lands⟩ := atom_row_expected (Group := Group) (waves := waves) (mid.wave g i).regs (.lds addr 0) location
-    .lgkm .inc dst limit 0 0 located queue
+  obtain ⟨op, effect, lands⟩ := atom_row_lds (Group := Group) (waves := waves) (mid.wave g i).regs (.lds addr 0) location
+    .lgkm .inc dst limit 0 0 located queue space
   have effect' : ∀ next, (Instr.atomic .inc dst (.lds addr 0) limit 0).effect (mid.wave g i).regs next = .memory .lgkm op := by
     intro next
     rw [← effect]
@@ -244,16 +244,16 @@ theorem init_row_expected : InitRowExpected Group waves := by
   · obtain ⟨blank, -, owned⟩ := operands lane on
     have value : (m.lds g).read (place lane) = 0 := by
       refine read_bytes _ _ _ fun k small => ?_
-      refine (done.same' .lds _ (owned k small)).trans ?_
+      refine ((done.same' .lds _ (owned k small)).1).trans ?_
       have byte := written (lane, 0) ⟨on, by simp [address]⟩ k small
       simp only [Fin.val_eq_zero, Nat.mul_zero, Nat.add_zero, address, Option.getD_some, blank] at byte
       exact byte
     rw [value]
     simp [Phase.word, Phase.init]
-  · refine (done.same' .lds byte mine).trans ((away byte ?_).trans (done.same .lds byte mine))
+  · refine ((done.same' .lds byte mine).1).trans ((away byte ?_).trans ((done.same .lds byte mine).1))
     rintro ⟨lane, k⟩ ⟨on, -⟩
     simpa [address, place] using outside lane on
-  · refine (done.same' .global byte mine).trans ((congrFun (other .global (by decide)) byte).trans (done.same .global byte mine))
+  · refine ((done.same' .global byte mine).1).trans ((congrFun (other .global (by decide)) byte).trans ((done.same .global byte mine).1))
   · have same : (m.wave g i).regs = r := by rw [done.kept, regs, done.regs]
     rw [same]
     exact .refl r
@@ -343,8 +343,7 @@ theorem test_row_expected : TestRowExpected Group waves := by
       exact word
     rw [after.regs, result lane, on, ite_eq_left rfl, number, count, (phase_word_expected phase valid none_).2.2.2.2.2.2.2]
   · rw [after.regs, result lane, off, ite_eq_right Bool.false_ne_true]
-  · intro space byte mine
-    refine (after.same space byte mine).trans ((done.same' space byte mine).trans (Eq.trans ?_ (done.same space byte mine)))
+  · refine (done.own_same fun space byte _ => ?_).trans after.same
     cases space
     · exact congrFun global byte
     · exact congrFun (congrFun lds g) byte

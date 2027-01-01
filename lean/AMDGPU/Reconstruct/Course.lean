@@ -32,11 +32,13 @@ def Alone (live : Nat → Prop) (own : Space → Nat → Prop) (g : Group) (i : 
 theorem Alone.later {k k' : Nat} (alone : Alone live own g i run k) (after : k ≤ k') : Alone live own g i run k' :=
   fun j from_ => alone j (after.trans from_)
 
-theorem OwnSame.self (m : Machine Group waves) : OwnSame own g m m := fun _ _ _ => rfl
+theorem OwnSame.self (m : Machine Group waves) : OwnSame own g m m := .refl m
 
-theorem same_memory {m m' : Machine Group waves} (lds : m'.lds = m.lds) (global : m'.global = m.global) : OwnSame own g m m' := fun space byte _ => by
+theorem same_memory {m m' : Machine Group waves} (lds : m'.lds = m.lds) (global : m'.global = m.global ∧ ∀ byte, m.Private g byte → m'.Private g byte) :
+    OwnSame own g m m' := fun space byte _ => by
+  refine ⟨?_, fun _ => global.2 byte⟩
   cases space
-  · exact congrFun global byte
+  · exact congrFun global.1 byte
   · exact congrFun (congrFun lds g) byte
 
 /-- `live` holds from step `a` until just before step `b`. -/
@@ -186,7 +188,7 @@ theorem Course.issue {k pc size : Nat} {instr : Instr} {w w' : Wave} {ends : Pro
         · rw [equal, setWave_wave]
           exact only _ issue
         · rw [equal]
-          exact same_memory rfl rfl
+          exact issue_same _ _ _ _
       · exact there
   exact ⟨n, by omega, there⟩
 
@@ -271,8 +273,8 @@ theorem Course.memory {k pc stop : Nat} {instr : Instr} {queue : Queue} {op : Pe
     {lands : Machine Group waves → Machine Group waves → Prop} (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live own g i run k)
     (placed : PlacedAt program pc [instr, waitAll] stop) (rests : Rests g i pc (run k)) (regs : ((run k).wave g i).regs = r)
     (effect : ∀ next, instr.effect r next = .memory queue op) (calm : op.spills = [])
-    (effects : ∀ (m : Machine Group waves) (rest : Wave) (result : Completion), m.Allows g op result → rest.regs = r →
-      lands m (m.complete g i op rest result)) :
+    (effects : ∀ (t : Nat) (rest : Wave) (result : Completion), k ≤ t → (run t).Allows g op result → rest.regs = r →
+      lands (run t) ((run t).complete g i op rest result)) :
     Course program g i run k stop (fun n => Stay live own g run k n ∨ ∃ t, Took live own g run k n t lands) ends fun n => Rests g i stop (run n) ∧
       ∃ t, Took live own g run k n t lands ∧ ((run n).wave g i).regs = ((run (t + 1)).wave g i).regs := by
   cases placed with
@@ -341,7 +343,7 @@ theorem Course.memory {k pc stop : Nat} {instr : Instr} {queue : Queue} {op : Pe
         have idle' : ((run (n + 1)).wave g i).outstanding = [] := by rw [wave]; exact left
         refine .inl (.inr ⟨⟨by rw [wave]; exact status.trans running', by rw [wave]; exact pc', idle'⟩, n, ⟨by omega, by omega, ?_, kept, .self _⟩, rfl⟩)
         rw [equal]
-        exact effects _ rest result allowed (regs₁.trans regs')
+        exact effects n rest result (by omega) allowed (regs₁.trans regs')
     · rcases wave_step_memory (g := g) (i := i) (steps n) resting.running with still | ⟨issued, lds, global⟩ | ⟨agent, acts, serves⟩
       · exact .inl (.inr ⟨⟨by rw [still]; exact resting.running, by rw [still]; exact resting.pc, by rw [still]; exact resting.idle⟩,
           t, ⟨took.after, by have := took.before; omega, took.lands, took.first, took.last.next (alone n (by omega) still)⟩, by rw [still]; exact regs₂⟩)
@@ -378,18 +380,20 @@ theorem Course.atom {k pc stop : Nat} {space : Space} {lane : Fin 64} {place add
     {ends : Prop} (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live own g i run k)
     (placed : PlacedAt program pc [.atomic op dst (wordAddress space addr) data compare, waitAll] stop) (rests : Rests g i pc (run k))
     (one : ∀ other : Fin 64, ((run k).wave g i).regs.exec[other] = decide (other = lane))
-    (here : wordPlace space ((run k).wave g i).regs addr lane = place) :
+    (here : wordPlace space ((run k).wave g i).regs addr lane = place) (clean : Clean run k space place) :
     let lands := Lands g i space place lane op dst (((run k).wave g i).regs.vgpr data)[lane]
       (AtomicOp.compared op ((run k).wave g i).regs compare lane) ((run k).wave g i).regs
     Course program g i run k stop (fun n => Stay live own g run k n ∨ ∃ t, Took live own g run k n t lands) ends fun n => Rests g i stop (run n) ∧
       ∃ t, Took live own g run k n t lands ∧ ((run n).wave g i).regs = ((run (t + 1)).wave g i).regs := by
   obtain ⟨queue, pending, always, calm, lands⟩ := atom_lands Group waves (op := op) (dst := dst) (data := data) (compare := compare) one here
-  exact Course.memory steps alone placed rests rfl always calm fun m rest result allowed same => lands m g i rest result allowed same
+  exact Course.memory steps alone placed rests rfl always calm fun t rest result after allowed same =>
+    lands (run t) g i rest result allowed same fun global b small => (clean global t after b small).current g
 
 /-- The word is outside of `own`, so these bytes stay all the time. -/
 theorem WordStep.same {space : Space} {place : Nat} {word : Word} {before after : Machine Group waves}
     (step : WordStep g space place word before after) (outside : ∀ byte, own space byte → byte < place ∨ place + 4 ≤ byte) :
     OwnSame own g before after := fun space' byte inside => by
+  refine ⟨?_, fun _ => step.fresh byte⟩
   by_cases equal : space' = space
   · subst equal
     exact step.place.2 byte (outside byte inside)
@@ -399,8 +403,8 @@ theorem Course.apart {k pc stop : Nat} {space : Space} {lane : Fin 64} {place ad
     {ends : Prop} (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live own g i run k)
     (placed : PlacedAt program pc [.atomic op dst (wordAddress space addr) data compare, waitAll] stop) (rests : Rests g i pc (run k))
     (one : ∀ other : Fin 64, ((run k).wave g i).regs.exec[other] = decide (other = lane))
-    (here : wordPlace space ((run k).wave g i).regs addr lane = place) (outside : ∀ byte, own space byte → byte < place ∨ place + 4 ≤ byte) :
-    Course program g i run k stop (fun n => Stay live own g run k n) ends fun n => Rests g i stop (run n) ∧
+    (here : wordPlace space ((run k).wave g i).regs addr lane = place) (outside : ∀ byte, own space byte → byte < place ∨ place + 4 ≤ byte)
+    (clean : Clean run k space place) : Course program g i run k stop (fun n => Stay live own g run k n) ends fun n => Rests g i stop (run n) ∧
       Stay live own g run k n ∧ ∃ t, k < t ∧ t < n ∧ Stay live own g run k t ∧
         Lands g i space place lane op dst (((run k).wave g i).regs.vgpr data)[lane]
           (AtomicOp.compared op ((run k).wave g i).regs compare lane) ((run k).wave g i).regs (run t) (run (t + 1)) ∧
@@ -408,7 +412,7 @@ theorem Course.apart {k pc stop : Nat} {space : Space} {lane : Fin 64} {place ad
   have all : ∀ n t, Took live own g run k n t (Lands g i space place lane op dst (((run k).wave g i).regs.vgpr data)[lane]
       (AtomicOp.compared op ((run k).wave g i).regs compare lane) ((run k).wave g i).regs) → Stay live own g run k n := fun n t took =>
     (took.first.next fun _ => took.lands.step.same outside).trans took.last
-  exact (Course.atom steps alone placed rests one here).weaken
+  exact (Course.atom steps alone placed rests one here clean).weaken
     (fun n _ there => let ⟨rests', t, took, regs⟩ := there; ⟨rests', all n t took, t, took.after, took.before, took.first, took.lands, regs⟩)
     fun n _ there => there.elim id fun ⟨t, took⟩ => all n t took
 

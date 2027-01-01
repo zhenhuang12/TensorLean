@@ -117,6 +117,8 @@ structure PairRules (c : PairRegs) (run : Nat → Machine Group waves) (asked an
     OwnSame (fun space byte => WordAt .global c.ask space byte ∨ WordAt .lds targetFollow space byte) follower.1 (run k) (run (k + 1))
   asks : Totals run c.ask asked
   answers : Totals run c.answer answered
+  /-- Only atomic operations change the word of the columns. -/
+  columns : Clean run 0 .global c.columns
   ask : asked goFollow = before
   answer : 512 * round ≤ answered goLead ∧ answered goLead < 512 * (round + 1)
   /-- While a warp waits, the word that it waits for is close to what it waits for, as the next operation takes both warps. -/

@@ -69,10 +69,11 @@ theorem round_expected : RoundExpected := by
 theorem arrive_count_expected : ArriveCountExpected Group waves := by
   intro r amount addr dst place next lane single word
   obtain ⟨location, located, space, queue, address⟩ := located_place r addr place lane word
-  obtain ⟨op, effect, lands⟩ := atom_row_expected (Group := Group) (waves := waves) r (.global addr 0) location .vm
+  obtain ⟨op, effect, writes, lands⟩ := atom_row_settled (Group := Group) (waves := waves) r (.global addr 0) location .vm
     .add (some dst) amount 0 next located queue
-  refine ⟨op, effect, fun m g i rest result allowed => ?_⟩
+  refine ⟨op, effect, fun m g i rest result allowed settled => ?_⟩
   obtain ⟨order, perm, memory, other, groups, values, keeps⟩ := lands m g i rest result allowed
+    (settled_word single address writes settled g)
   have one := one_turn r lane _ place single address order perm
   rw [one, space] at memory
   have written : (m.complete g i op rest result).global =

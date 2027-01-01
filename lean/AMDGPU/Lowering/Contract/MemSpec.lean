@@ -571,6 +571,7 @@ theorem verified_expected : VerifiedExpected := by
 ended. -/
 structure Ending {Group : Type} {waves : ℕ} (memory : Memory) (m : Machine Group waves) : Prop where
   global : m.global = memory
+  settled : ∀ byte, m.Settled byte
   idle : ∀ g i, (m.wave g i).vm = [] ∧ (m.wave g i).lgkm = [] ∧ (m.wave g i).flat = []
   status : ∀ g i, (m.wave g i).status = .running ∨ (m.wave g i).status = .done
 
@@ -597,7 +598,7 @@ theorem Ending.step {Group : Type} [DecidableEq Group] [Fintype Group] {waves : 
           · subst index; simp [Machine.setWave]
           · simp [Machine.setWave, index]
         · simp [Machine.setWave, group]
-      refine ⟨⟨ending.global, fun h j => ?_, fun h j => ?_⟩, ?_⟩
+      refine ⟨⟨ending.global, ending.settled, fun h j => ?_, fun h j => ?_⟩, ?_⟩
       · rw [wave]; split
         · exact ending.idle g i
         · exact ending.idle h j
@@ -628,7 +629,8 @@ theorem exit_correct {Group : Type} [DecidableEq Group] [Fintype Group] {waves :
     induction reachable with
     | start => exact ending
     | step _ step previous => exact (previous.step step).1
-  refine ⟨?_, ?_, ?_, ?_, fun m reachable _ => (reached m reachable).global⟩
+  refine ⟨?_, ?_, ?_, ?_, fun m reachable _ => (reached m reachable).global, fun m reachable _ memory left =>
+    (funext fun byte => ((reached m reachable).settled byte).stays left).trans (reached m reachable).global⟩
   · rintro m reachable g i ⟨-, fault⟩
     simp [exitProgram, Wave.Blocked, (reached m reachable).idle g i, Instr.effect] at fault
   · rintro m reachable ⟨g, i, _, _, _, op, member, _⟩
@@ -654,7 +656,7 @@ theorem exit_correct {Group : Type} [DecidableEq Group] [Fintype Group] {waves :
 theorem starts_ending {abi : Abi} {firmware : Firmware} {L : Dispatch} {entry : ℕ} {memory : Memory}
     {waves : ℕ} {start : Machine L.Group waves} (starts : L.Starts abi firmware entry memory start) :
     Ending start.global start :=
-  ⟨rfl, fun g i => (starts.wave g i).fresh.2.2, fun g i => .inl (starts.wave g i).fresh.2.1⟩
+  ⟨rfl, Machine.settled_of_stale starts.coherent, fun g i => (starts.wave g i).fresh.2.2, fun g i => .inl (starts.wave g i).fresh.2.1⟩
 
 theorem empty_lowered {T : Type} (binding : Binding) (L : Dispatch) (values : T) (memory : Memory) :
     lower (𝕜 := ℚ) binding L [] values memory := fun _ member => absurd member List.not_mem_nil

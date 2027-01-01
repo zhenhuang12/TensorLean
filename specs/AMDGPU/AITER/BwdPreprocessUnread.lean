@@ -92,7 +92,7 @@ theorem Agree.complete {m n : Machine Group waves} (agree : Agree hidden m n)
   refine ⟨?_, ?_, fun byte shown => ?_⟩
   · simp only [Machine.complete, setWave, regs, agree.wave]
   · simp only [Machine.complete, setWave, order, agree.lds]
-  · simp only [Machine.complete, setWave, order]
+  · simp only [Machine.complete, setWave, order, Machine.found, Pending.isAtomic_late plain, Bool.cond_false]
     exact land_same plain _ (agree.global byte shown)
 
 theorem Agree.act {m n m' : Machine Group waves} (agree : Agree hidden m n)

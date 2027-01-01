@@ -1,3 +1,4 @@
+import AMDGPU.Semantics.MachineSpec
 import AMDGPU.Lowering.Instr.MemorySpec
 import AMDGPU.Lowering.Instr.StraightSpec
 
@@ -172,8 +173,10 @@ def atomTurn (r : Regs) (op : AtomicOp) (addresses : Lanes (Option Nat)) (data c
       (op.eval (memory.read place) (r.vgpr data)[lane] (if op = .cmpswap then (r.vgpr compare)[lane] else 0))
   | none => memory
 
-/-- `atom` and `red`: the active lanes take turns in some order, each in one step, on the memory at
-completion. A lane gets the word from before its turn. `red` has no destination. -/
+/-- `atom` and `red`: the active lanes take turns in some order, each in one step, on the memory that
+the operation finds. Where no other
+workgroup has a store that is not written back, that is the current memory. A lane gets the
+word from before its turn. `red` has no destination. -/
 def AtomRowExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
   ∀ (r : Regs) (address : Address) (location : Location) (queue : Queue) (op : AtomicOp)
     (dst : Option Nat) (data compare next : Nat),
@@ -183,9 +186,11 @@ def AtomRowExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
       ∀ (m : Machine Group waves) (g : Group) (i : Fin waves) (rest : Wave) (result : Completion),
         m.Allows g pending result →
         let m' := m.complete g i pending rest result
-        ∃ order : List (Fin 64),
+        ∃ (memory : Memory) (order : List (Fin 64)),
+          m.Finds g pending memory ∧
+          ((∀ byte, pending.WritesAt .global byte → m.Current g byte) → memory = m.memory g location.space) ∧
           order.Perm ((List.finRange 64).filter fun lane => r.exec[lane] && (location.address 0)[lane].isSome) ∧
-          m'.memory g location.space = order.foldl turn (m.memory g location.space) ∧
+          m'.memory g location.space = order.foldl turn memory ∧
           (∀ other, other ≠ location.space → m'.memory g other = m.memory g other) ∧
           (∀ h, h ≠ g → m'.lds h = m.lds h) ∧
           (∀ register, dst = some register → ∀ lane : Fin 64,
@@ -193,7 +198,7 @@ def AtomRowExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
               if r.exec[lane] then
                 match (location.address 0)[lane] with
                 | some place =>
-                  ((order.takeWhile (· ≠ lane)).foldl turn (m.memory g location.space)).read place
+                  ((order.takeWhile (· ≠ lane)).foldl turn memory).read place
                 | none => 0
               else (rest.regs.vgpr register)[lane]) ∧
           Keeps rest.regs (m'.wave g i).regs dst.toList []

@@ -1243,12 +1243,12 @@ def atomic (op : AtomicOp) (returns : Bool) (tuple : Nat → Result VReg) (resul
 
 def mubuf (target : Target) (word high : Nat) : Result Instr := do
   let op := field word 18 7
-  /- `BUFFER_WBL2` and `BUFFER_INV` write back and invalidate caches. The memory model allows for stale values
-  with or without them, so they only pass a wait state. Their count in `VM_CNT` is dropped, which makes a
-  partial wait complete fewer of the other operations. -/
+  /- `BUFFER_WBL2` and `BUFFER_INV` act on the caches only with `SC1` set, in bit 15. Otherwise they pass a wait
+  state, and their count in `VM_CNT` is dropped, which makes a partial wait complete fewer of the other
+  operations. `SC0` adds the case of a single L2 cache, where nothing has to be done. -/
   if op = 40 || op = 41 then
     require (field word 0 14 == 0 && field word 16 2 == 0 && field word 25 1 == 0 && high == 0) "cache control operands"
-    return .nop 1
+    return if field word 15 1 == 1 then .cacheControl (if op = 40 then .writeBack else .invalidate) else .nop 1
   let isAtomic := (atomicOp? target op).isSome
   -- Bit 14 is SC[0], which asks an atomic operation for its result.
   let returns := isAtomic && field word 14 1 == 1

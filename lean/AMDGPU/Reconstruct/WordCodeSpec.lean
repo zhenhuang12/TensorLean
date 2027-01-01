@@ -24,6 +24,8 @@ structure Totals {Group : Type} {waves : Nat} (run : Nat → Machine Group waves
   word : ∀ k, counter (run k) place = total k % 2 ^ 32
   rises : ∀ k, total k ≤ total (k + 1)
   slow : ∀ k, total (k + 1) < total k + 2 ^ 32
+  /-- Only atomic operations change the word, so every workgroup finds its last value. -/
+  settled : ∀ k, ∀ b < 4, (run k).Settled (place + b)
 
 /-- The two numbers are close enough to be compared by the sign of the difference of their words. -/
 def NearCount (a b : Nat) : Prop := a < b + 2 ^ 31 ∧ b < a + 2 ^ 31

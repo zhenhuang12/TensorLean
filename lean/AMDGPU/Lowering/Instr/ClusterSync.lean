@@ -130,11 +130,19 @@ theorem arrival_expected : ArrivalExpected := by
 
 /-- An arrival adds 1 to the counter. -/
 theorem arrival_lands {m : Machine Group waves} {g : Group} {i : Fin waves} {place : Nat} {rest : Wave} {result : Completion}
-    (allowed : m.Allows g (arrival place) result) :
+    (allowed : m.Allows g (arrival place) result) (settled : ∀ k < 4, m.Settled (place + k)) :
     counter (m.complete g i (arrival place) rest result) place = (counter m place + 1) % 2 ^ 32 := by
   have order : result.order .global = [(place, 1)] := List.perm_singleton.mp (allowed.order .global)
   have written : (m.complete g i (arrival place) rest result).global = m.global.write place (m.global.read place + 1) := by
-    rw [complete_global, order]
+    have found : m.found g (arrival place) result = m.memory g := allowed.found fun _ byte writes => by
+      obtain ⟨entry, member, low, high⟩ := writes
+      obtain rfl := List.mem_singleton.1 member
+      have high : byte < place + 4 := high
+      have low : place ≤ byte := low
+      have := settled (byte - place) (by omega)
+      rwa [Nat.add_sub_cancel' low] at this
+    show (arrival place).land (m.found g (arrival place) result .global) (result.order .global) = _
+    rw [found, order]
     rfl
   have back : (m.global.write place (m.global.read place + 1)).read place = m.global.read place + 1 :=
     read_bytes _ _ _ fun k small => by
@@ -206,6 +214,22 @@ theorem loop_arrives {top blank value addr s : Nat} {limit : SSrc} {stop pc : Na
       cases fetched
       simp [pollTurn, arriveInstr, waitAll] at member
 
+/-- The counter is always written back, as no plain store goes to it. -/
+theorem counter_settled (C : ClusterRun program run place site) (n : Nat) : ∀ k < 4, (run n).Settled (place + k) := by
+  induction n with
+  | zero => exact C.settled
+  | succ n step =>
+    refine fun k small => (step k small).step (C.steps n) fun h j op member stores => ?_
+    rcases C.own n h j op member with ⟨rfl, -⟩ | calm
+    · obtain ⟨entry, stored, -⟩ := stores
+      cases stored
+    · exact (calm _ (by omega) (by omega)).1 rfl stores
+
+theorem counter_bytes (C : ClusterRun program run place site) (n byte : Nat) (low : place ≤ byte) (high : byte < place + 4) :
+    (run n).Settled byte := by
+  have := counter_settled C n (byte - place) (by omega)
+  rwa [Nat.add_sub_cancel' low] at this
+
 /-- The wait of a member up to step `last`, while its last arrival is the one of the round. -/
 theorem waits_until (C : ClusterRun program run place site) {last : Nat} (sound : ∀ k ≤ last, Sound program run place site k)
     {member : Fin members} {from' stop value s : Nat} (after : from' ≤ last) (same : came from' member = came last member)
@@ -221,7 +245,7 @@ theorem waits_until (C : ClusterRun program run place site) {last : Nat} (sound 
     ((waveAt (run from') (site member)).regs.ssrc (.lit 0))
   let done := fun k => if k ≤ last then enough ≤ arrivals k else ¬low k = true
   have general := poll_general (space := .global) (test := .ltI32) (edge := .lit 0) (done := done) loop regs (by simp) C.steps
-    (g := (site member).1) (i := (site member).2) (from' := from') ?_ pc ready.running ready.idle ready.one ready.blank ready.place
+    (g := (site member).1) (i := (site member).2) (from' := from') ?_ (fun _ k _ => counter_bytes C k) pc ready.running ready.idle ready.one ready.blank ready.place
   · rcases general.1 last after with ⟨before, early, left⟩ | ⟨running, passed, prefix_, placed⟩
     · left
       obtain ⟨later, pc', running, idle, keeps, seen, late, upTo, over⟩ := left
@@ -394,7 +418,7 @@ theorem sound_step (C : ClusterRun program run place site) {n : Nat} (sound : �
       refine ⟨?_, ?_, fun member => ?_, fun member late => ?_, fun member late => ?_⟩
       · rw [all]
         exact .arrive who now.arrivals (now.ready who (by omega))
-      · rw [total, after, arrival_lands allowed, now.counted, Nat.mod_add_mod]
+      · rw [total, after, arrival_lands allowed (counter_settled C n), now.counted, Nat.mod_add_mod]
       all_goals by_cases same : member = who
       · rw [same, gone]; omega
       · rw [foreign member same]; exact now.one member
@@ -407,8 +431,8 @@ theorem sound_step (C : ClusterRun program run place site) {n : Nat} (sound : �
         exact (now.ready member late).trans (Nat.le_succ _)
     · have other : op ≠ arrival place := by
         rintro rfl
-        have lands := arrival_lands (i := j) (rest := rest) allowed
-        rw [counter_same fun byte low high => calm byte low high (run n) h j rest result allowed] at lands
+        have lands := arrival_lands (i := j) (rest := rest) allowed (counter_settled C n)
+        rw [counter_same fun byte low high => (calm byte low high).2 (run n) h j rest result allowed fun _ => counter_bytes C n byte low high] at lands
         have := ((run n).global.read place).isLt
         unfold counter at lands
         omega
@@ -421,7 +445,7 @@ theorem sound_step (C : ClusterRun program run place site) {n : Nat} (sound : �
       have all : came (n + 1) = came n := funext fun member => by rw [landed_succ, way, Nat.sub_self, Nat.add_zero]
       refine ⟨all ▸ now.arrivals, ?_, fun member => way member ▸ now.one member, fun member late => ?_, fun member late => ?_⟩
       · rw [all, ← now.counted, after]
-        exact counter_same fun byte low high => calm byte low high (run n) h j rest result allowed
+        exact counter_same fun byte low high => (calm byte low high).2 (run n) h j rest result allowed fun _ => counter_bytes C n byte low high
       · obtain ⟨tail, before⟩ := now.head member (way member ▸ late)
         by_cases here : site member = (h, j)
         · rw [waveAt, here] at before ⊢
@@ -536,7 +560,7 @@ theorem leaves_fair (C : ClusterRun program run place site) (fair : Machine.Fair
   let enough := came from' member * members
   have counts : Counts run place enough from' (fun k => ∑ other, came k other)
       (fun n => PollLeft run (site member).1 (site member).2 from' n stop value s (fun k => ∑ other, came k other) enough) :=
-    ⟨fun k _ => (sound_always C k).counted, fun k later _ => by
+    ⟨fun k _ => (sound_always C k).counted, fun k _ => counter_bytes C k, fun k later _ => by
       obtain ⟨-, above, below, -⟩ := rounds_expected _ (sound_always C k).arrivals member
       rw [inside k later] at above below
       have few := C.few
@@ -556,14 +580,18 @@ theorem leaves_fair (C : ClusterRun program run place site) (fair : Machine.Fair
 /-! ### Memory -/
 
 theorem untouched_same (steps : ∀ k, (run k).Step program (run (k + 1))) {since t byte : Nat} (later : since ≤ t)
-    (untouched : Untouched run since t byte) (g : Group) : (run t).global byte = (run since).global byte := by
+    (settled : (run since).Settled byte) (untouched : Untouched run since t byte) (g : Group) :
+    (run t).global byte = (run since).global byte ∧ (run t).Settled byte := by
   induction t, later using Nat.le_induction with
-  | base => rfl
+  | base => exact ⟨rfl, settled⟩
   | succ t later step =>
-    rw [← step fun k after before => untouched k after (by omega)]
+    obtain ⟨same, settled⟩ := step fun k after before => untouched k after (by omega)
+    refine ⟨?_, settled.step (steps t) fun h j op member stores =>
+      (untouched t later (by omega) h j op member stores.writes).1 rfl stores⟩
+    rw [← same]
     by_contra changed
     obtain ⟨h, i, -, -, op, member, writes, wrong⟩ := Pipeline.changed_step (steps t) (g := g) (space := .global) changed
-    exact wrong (untouched t later (by omega) h i op member writes)
+    exact wrong (fun _ => settled) (untouched t later (by omega) h i op member writes)
 
 end Cluster
 
@@ -589,13 +617,13 @@ theorem cluster_sync_expected : ClusterSyncExpected Group waves := by
   obtain ⟨since, early, issue, same⟩ := issued_before C (member := other) (n := k) (by omega)
   have same : arrived since other = arrived k other := same
   obtain ⟨fetch, idle, -⟩ := C.code since other issue
-  refine ⟨since, by omega, by omega, idle, fetch, fun t later => ⟨fun byte untouched =>
-    untouched_same C.steps later untouched (site other).1, fun r dst blank addr offset next zeros => ?_⟩⟩
+  refine ⟨since, by omega, by omega, idle, fetch, fun t later => ⟨fun byte settled untouched =>
+    untouched_same C.steps later settled untouched (site other).1, fun r dst blank addr offset next zeros => ?_⟩⟩
   obtain ⟨op, effect, -, reads⟩ := Pipeline.add_zero_expected Group waves r (.global addr offset) _ .vm dst blank next rfl rfl zeros
   refine ⟨op, _, rfl, effect, fun g i rest result allowed lane word on address untouched => ?_⟩
-  rw [reads (run t) g i rest result allowed lane word on address]
-  have bytes : ∀ k < 4, (run t).global (word + k) = (run since).global (word + k) := fun k small =>
-    untouched_same C.steps later (untouched k small) g
+  have kept (k : Nat) (small : k < 4) := untouched_same C.steps later (untouched k small).1 (untouched k small).2 g
+  rw [reads (run t) g i rest result allowed lane word on address fun _ k small => (kept k small).2.current g]
+  have bytes : ∀ k < 4, (run t).global (word + k) = (run since).global (word + k) := fun k small => (kept k small).1
   change (run t).global.read word = _
   rw [Memory.read, Memory.read, bytes 3 (by omega), bytes 2 (by omega), bytes 1 (by omega)]
   exact congrArg _ (bytes 0 (by omega))

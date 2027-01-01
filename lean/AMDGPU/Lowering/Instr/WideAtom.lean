@@ -106,10 +106,11 @@ theorem wide_atom_row_expected : WideAtomRowExpected Group waves := by
     (atomLanes_mem r _ lane (perm.mem_iff.mp member)).1
   obtain ⟨others, groups⟩ := complete_only m g i _ rest result allowed location.space
     (fun other apart => ite_eq_right (Ne.symm apart)) fun _ => rfl
-  refine ⟨order, by rwa [atomLanes_eq] at perm, ?_, others, groups, fun register some_ lane => ?_, ?_⟩
-  · rw [complete_memory]
+  refine ⟨_, order, allowed.finds, allowed.finds.eq, by rwa [atomLanes_eq] at perm, ?_, others, groups, fun register some_ lane => ?_, ?_⟩
+  · rw [complete_found]
     change atomic.run _ (lanesOf (result.order location.space)) = _
     rw [numbers, wide_run r location op dst data compare order on]
+    rfl
   · subst some_
     have value : ((m.complete g i (.lanewise atomic) rest result).wave g i).regs.pairAt register lane =
         if r.exec[lane] then
@@ -125,7 +126,7 @@ theorem wide_atom_row_expected : WideAtomRowExpected Group waves := by
     cases active : r.exec[lane] with
     | false => simp only [Bool.false_eq_true, ite_false]
     | true =>
-      have views : result.views 0 lane = atomic.run (m.memory g location.space)
+      have views : result.views 0 lane = atomic.run (m.found g (.lanewise atomic) result location.space)
           ((lanesOf (result.order location.space)).takeWhile (· ≠ lane)) := allowed.turns _ rfl 0 lane
       rw [numbers, wide_run r location op (some register) data compare _
         fun other member => on other (List.takeWhile_subset _ member)] at views
@@ -141,5 +142,18 @@ theorem wide_atom_row_expected : WideAtomRowExpected Group waves := by
         or_false, not_or] at outside
       change ((rest.regs.set (.v register r.exec _)).set (.v (register + 1) r.exec _)).vgpr index = _
       rw [vgpr_set_v, ite_eq_right outside.2, vgpr_set_v, ite_eq_right outside.1]
+
+/-- The bytes that an atomic operation writes, which runs lane by lane. -/
+theorem lanewise_writes {op : Atomic} {space : Space} {byte : Nat} (writes : (Pending.lanewise op).WritesAt space byte) :
+    space = op.space ∧ ∃ lane place, op.address? lane = some place ∧ place ≤ byte ∧ byte < place + op.size := by
+  obtain ⟨entry, member, near⟩ := writes
+  simp only [Pending.written] at member
+  by_cases same : op.space = space
+  · rw [ite_eq_left same] at member
+    obtain ⟨lane, -, found⟩ := List.mem_filterMap.mp member
+    obtain ⟨place, address, rfl⟩ := Option.map_eq_some_iff.mp found
+    exact ⟨same.symm, lane, place, address, near⟩
+  · rw [ite_eq_right same] at member
+    cases member
 
 end AMDGPU.Lowering.Rows

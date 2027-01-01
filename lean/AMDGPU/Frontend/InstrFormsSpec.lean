@@ -21,11 +21,12 @@ def flipBit (words : List Nat) (bit : Nat) : List Nat :=
   words.modify (bit / 32) (· ^^^ 2 ^ (bit % 32))
 
 /-- Bit `bit` is `SC0`, `SC1` or `NT` of a MUBUF or global access (CDNA3 ISA, sections 13.3.6 and 13.4).
-They choose the caches the access uses. The memory model allows for every choice. Bit 18 tells `BUFFER_WBL2`
-(opcode 40) from `BUFFER_INV` (opcode 41), which act on the caches alone. -/
+They choose the caches the access uses. The memory model allows for every choice. `BUFFER_WBL2` (opcode 40) and
+`BUFFER_INV` (opcode 41) do nothing without `SC1`, so bit 18 tells nothing there, and with it `SC1` has a meaning. -/
 def CacheControl (words : List Nat) (bit : Nat) : Prop :=
-  (words.headD 0 / 2 ^ 26 = 0x38 ∧ bit ∈ [14, 15, 17]) ∨ (words.headD 0 / 2 ^ 26 = 0x37 ∧ bit ∈ [16, 17, 25]) ∨
-    (words.headD 0 / 2 ^ 26 = 0x38 ∧ words.headD 0 / 2 ^ 19 % 64 = 20 ∧ bit = 18)
+  (words.headD 0 / 2 ^ 26 = 0x38 ∧ bit ∈ [14, 17]) ∨
+    (words.headD 0 / 2 ^ 26 = 0x38 ∧ words.headD 0 / 2 ^ 19 % 64 ≠ 20 ∧ bit = 15) ∨ (words.headD 0 / 2 ^ 26 = 0x37 ∧ bit ∈ [16, 17, 25]) ∨
+    (words.headD 0 / 2 ^ 26 = 0x38 ∧ words.headD 0 / 2 ^ 19 % 64 = 20 ∧ words.headD 0 / 2 ^ 15 % 2 = 0 ∧ bit = 18)
 
 instance (words : List Nat) (bit : Nat) : Decidable (CacheControl words bit) := by
   unfold CacheControl; infer_instance

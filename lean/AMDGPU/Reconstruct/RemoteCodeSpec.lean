@@ -82,6 +82,8 @@ structure RemoteRules (p : RemotePlaces) (run : Nat → Machine Group waves) (se
     (∀ b', goTake < b' → b' ≤ k → ¬Rests receiver.1 receiver.2 stopTake (run b')) →
     ∀ w < p.words, (run (k + 1)).global.read (p.buffer + 4 * w) = (run k).global.read (p.buffer + 4 * w)
   totals : Totals run p.sent total
+  /-- Only atomic operations change the buffer, so every workgroup finds its last words. -/
+  buffer : ∀ w < p.words, Clean run 0 .global (p.buffer + 4 * w)
   sent : total goSend = round
   near : ∀ k, goTake ≤ k → (∀ b, goTake < b → b ≤ k → ¬Rests receiver.1 receiver.2 stopTake (run b)) → NearCount (total k) (round + 1)
   takes : ∀ k, goTake ≤ k → (run (k + 1)).wave receiver.1 receiver.2 = (run k).wave receiver.1 receiver.2 →
@@ -139,7 +141,7 @@ def decodeAnswer (word : Nat → Word) : Option Nat := if word 1 = 1 then some (
 def AnswerExpected : Prop :=
   ∀ clusters number, number < 2 ^ 32 → decodeAnswer (answerWord clusters number) = if number < clusters then some number else none
 
-/-- Take a number from the counter of the launch, write the answer to the LDS of the workgroup, and arrive at the mbarrier. -/
+/-- Take a number from the counter of the launch, which only atomic operations change, write the answer to the LDS of the workgroup, and arrive at the mbarrier. -/
 def RemoteRegs.request (c : RemoteRegs) (counter clusters dst bar : Nat) : List Instr :=
   (c.aim .global counter ++ [.atomic .add (some c.value) (.global c.addr 0) c.one 0, waitAll]) ++
     (([.readfirstlane c.t c.value, .scmp .ltU32 (.reg c.t) (.lit (BitVec.ofNat 32 clusters)), .scselect32 c.want (.lit 1) (.lit 0)] ++
@@ -155,7 +157,7 @@ def TryCancelExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
     (lane : Fin 64), c.Apart → c.want < execReg → Positive program → place + 4 ≤ 2 ^ 64 → dst + 16 ≤ 2 ^ 32 → bar + 4 ≤ 2 ^ 32 →
     (bar + 4 ≤ dst ∨ dst + 16 ≤ bar) → clusters < 2 ^ 32 → PlacedAt program pc (c.request place clusters dst bar) stop →
     (∀ k, (run k).Step program (run (k + 1))) → Rests g i pc (run from') → c.Ready ((run from').wave g i).regs lane →
-    (((run from').wave g i).regs.vgpr c.limit)[lane] = phaseLimit expected →
+    (((run from').wave g i).regs.vgpr c.limit)[lane] = phaseLimit expected → Clean run from' .global place →
     (∀ k, from' ≤ k → (run (k + 1)).wave g i = (run k).wave g i → (∀ b, from' < b → b ≤ k → ¬Rests g i stop (run b)) →
       OwnSame (Words .lds dst 4) g (run k) (run (k + 1))) →
     let answered (b : Nat) : Prop := Rests g i stop (run b) ∧ ∃ claim t, from' ≤ claim ∧ claim < t ∧ t < b ∧

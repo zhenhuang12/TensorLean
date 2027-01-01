@@ -71,13 +71,29 @@ theorem word_place (space : Space) (r : Regs) (addr : Nat) : ∃ location queue,
     rw [Option.some.inj (found.symm.trans found')]
     exact address
 
+omit [DecidableEq Group] in
+/-- An atomic operation of one lane writes one word. -/
+theorem settled_word {r : Regs} {lane : Fin 64} {location : Location} {place : Nat} {pending : Pending} {m : Machine Group waves}
+    (single : ∀ other : Fin 64, r.exec[other] = decide (other = lane)) (address : (location.address 0)[lane] = some place)
+    (writes : ∀ space byte, pending.WritesAt space byte → space = location.space ∧ ∃ lane : Fin 64, r.exec[lane] = true ∧
+      ∃ place, (location.address 0)[lane] = some place ∧ place ≤ byte ∧ byte < place + 4)
+    (settled : ∀ byte, place ≤ byte → byte < place + 4 → m.Settled byte) (g : Group) :
+    ∀ byte, pending.WritesAt .global byte → m.Current g byte := by
+  intro byte write
+  obtain ⟨-, other, on, place', found, low, high⟩ := writes _ _ write
+  rw [single, decide_eq_true_eq] at on
+  rw [on, address] at found
+  cases found
+  exact (settled byte low high).current g
+
 theorem arrive_expected : ArriveExpected Group waves := by
   intro r one addr place next lane single value word
   obtain ⟨location, located, space, queue, address⟩ := located_place r addr place lane word
-  obtain ⟨op, effect, lands⟩ := atom_row_expected (Group := Group) (waves := waves) r (.global addr 0) location .vm
+  obtain ⟨op, effect, writes, lands⟩ := atom_row_settled (Group := Group) (waves := waves) r (.global addr 0) location .vm
     .add none one 0 next located queue
-  refine ⟨op, effect, fun m g i rest result allowed => ?_⟩
+  refine ⟨op, effect, fun m g i rest result allowed settled => ?_⟩
   obtain ⟨order, perm, memory, other, groups, -, keeps⟩ := lands m g i rest result allowed
+    (settled_word single address writes settled g)
   rw [one_turn r lane _ place single address order perm, space] at memory
   have written : (m.complete g i op rest result).global =
       m.global.write place (m.global.read place + 1) := by
@@ -182,6 +198,7 @@ def low (word : Word) : Bool := d.test.eval (word - d.limit) (d.first.ssrc d.edg
 /-- A completion puts the counter in the register `value`. -/
 def Reads (Group : Type) [DecidableEq Group] (waves : Nat) (op : Pending) : Prop :=
   ∀ (m : Machine Group waves) (g : Group) (i : Fin waves) (rest : Wave) (result : Completion), m.Allows g op result →
+    (d.space = .global → ∀ byte, d.place ≤ byte → byte < d.place + 4 → m.Settled byte) →
     (((m.complete g i op rest result).wave g i).regs.vgpr d.value)[d.lane] = (m.memory g d.space).read d.place ∧
       Keeps rest.regs ((m.complete g i op rest result).wave g i).regs [d.value] []
 
@@ -246,9 +263,9 @@ theorem reads_of (w : Wave) (common : d.Common w) (next : Nat) : ∃ queue op,
   obtain ⟨location, queue, located, space, queued, address⟩ := word_place d.space w.regs d.addr
   have address := address d.lane
   rw [word] at address
-  obtain ⟨op, effect, lands⟩ := atom_row_expected (Group := Group) (waves := waves) w.regs (wordAddress d.space d.addr) location
+  obtain ⟨op, effect, writes, lands⟩ := atom_row_settled (Group := Group) (waves := waves) w.regs (wordAddress d.space d.addr) location
     queue .add (some d.value) d.blank 0 next located queued
-  refine ⟨queue, op, effect, fun idle => ?_, fun m g i rest result allowed => ?_⟩
+  refine ⟨queue, op, effect, fun idle => ?_, fun m g i rest result allowed settled => ?_⟩
   · unfold Queue at idle ⊢
     cases same : d.space <;> rw [same] at idle located
     · obtain ⟨other, found, -, vm, -⟩ := located_place w.regs d.addr _ d.lane rfl
@@ -259,7 +276,8 @@ theorem reads_of (w : Wave) (common : d.Common w) (next : Nat) : ∃ queue op,
       cases (located.symm.trans found)
       cases queued.symm.trans lgkm
       exact ⟨idle.1, by simp [Wave.enqueue, idle.2.1], idle.2.2⟩
-  obtain ⟨order, perm, -, -, -, values, keeps⟩ := lands m g i rest result allowed
+  obtain ⟨order, perm, -, -, -, values, keeps⟩ := lands m g i rest result allowed fun byte write =>
+    settled_word single address writes (settled (space.symm.trans (writes _ _ write).1.symm)) g byte write
   refine ⟨?_, keeps⟩
   have on : w.regs.exec[d.lane] = true := by rw [single, decide_eq_true rfl]
   rw [values d.value rfl d.lane, on, ite_eq_left rfl, address,
@@ -412,9 +430,11 @@ def Next (since n phase : Nat) : Prop :=
     phase = 6 ∧ ((d.In run g i since (n + 1) 0 ∧ ∃ seen, since ≤ seen ∧ ¬done seen) ∨
       d.Left run done g i since (n + 1))
 
-/-- The test of the loop goes back exactly while the wait is not over, for the word at any step from `since` to `last`. -/
+/-- The test of the loop goes back exactly while the wait is not over, for the word at any step from `since` to `last`.
+Every workgroup finds the word of the machine. -/
 def Counted (since last : Nat) : Prop :=
-  ∀ k, since ≤ k → k ≤ last → (d.low (((run k).memory g d.space).read d.place) = true ↔ ¬done k)
+  ∀ k, since ≤ k → k ≤ last → (d.low (((run k).memory g d.space).read d.place) = true ↔ ¬done k) ∧
+    (d.space = .global → ∀ byte, d.place ≤ byte → byte < d.place + 4 → (run k).Settled byte)
 
 variable {run done g i} {d}
 
@@ -430,7 +450,7 @@ theorem after_issue {since n phase : Nat} (counts : d.Counted run done g since n
     exact ⟨when_, after, by omega, same⟩
   · obtain ⟨when_, after, before, same⟩ := seen (by omega)
     refine .inr ⟨last, ?_⟩
-    have test := counts when_ after before
+    have test := (counts when_ after before).1
     rw [← same] at test
     by_cases over : done when_
     · rw [ite_eq_right fun low => test.mp low over] at turn
@@ -552,7 +572,7 @@ theorem queue_step {n : Nat} {ops : List Pending} (queue : d.Queue ((run n).wave
       cases before <;> cases member
     · exact .inl (other _ h j _ same)
 
-theorem after_complete {since n phase : Nat} (after : since ≤ n) (inside : d.In run g i since n phase) {op rest result}
+theorem after_complete {since n phase : Nat} (counts : d.Counted run done g since n) (after : since ≤ n) (inside : d.In run g i since n phase) {op rest result}
     (served : d.Served (run := run) (g := g) (i := i) n op rest result) :
     phase = 1 ∧ d.Next run done g i since n phase := by
   obtain ⟨common, word, at_, -⟩ := inside
@@ -560,7 +580,7 @@ theorem after_complete {since n phase : Nat} (after : since ≤ n) (inside : d.I
   cases at_ with
   | @issued op' pc vm reads =>
     obtain ⟨rfl, -⟩ := List.cons.inj (vm.unique queue)
-    obtain ⟨value, keeps⟩ := reads (run n) g i rest result allowed
+    obtain ⟨value, keeps⟩ := reads (run n) g i rest result allowed (counts n after le_rfl).2
     have wave := complete_wave (run n) g i op' rest result
     rw [← same] at value keeps wave
     refine ⟨rfl, .inl ⟨by decide, ⟨?_, ?_⟩, _, .loaded ?_ ?_ value, fun _ => ⟨n, after, by omega, rfl⟩⟩⟩
@@ -588,7 +608,7 @@ theorem stay_or_next {since n phase : Nat} (counts : d.Counted run done g since 
     obtain ⟨when_, from_, before, value⟩ := seen late
     exact ⟨when_, from_, by omega, value⟩
   · exact .inr (after_issue counts inside issue)
-  · exact .inr (after_complete after inside served).2
+  · exact .inr (after_complete counts after inside served).2
 
 /-- Until it has left the loop, the wave is in one of the phases. -/
 theorem stays {since : Nat}
@@ -633,7 +653,7 @@ theorem advance {since k phase : Nat} (counts : ∀ last, d.Counted run done g s
           cases at_ with
           | issued pc vm => exact ⟨_, vm⟩
         obtain ⟨rest, result, served⟩ := server_serves queue act
-        exact ⟨n, rfl, (after_complete (after.trans later) here served).2⟩
+        exact ⟨n, rfl, (after_complete (counts n) (after.trans later) here served).2⟩
     · refine eventually fair (.issue g i) k (fun n => d.In run g i since n phase) _ inside
         (fun n later here => (stay_or_next (counts n) (after.trans later) (steps n) here).imp_right fun next =>
           ⟨n, rfl, next⟩) (fun n later here => ?_) fun n later here act => ?_
@@ -720,6 +740,7 @@ theorem poll_general {program : Program} {top stop blank value addr s place : Na
     (counts : ∀ n, from' ≤ n → (∀ before, from' ≤ before → before ≤ n → ¬LeftAt run g i from' before stop value s done) →
       ∀ k, from' ≤ k → k ≤ n → (test.eval ((((run k).memory g space).read place) - ((run from').wave g i).regs.ssrc limit)
         (((run from').wave g i).regs.ssrc edge) = true ↔ ¬done k))
+    (settled : space = .global → ∀ k, from' ≤ k → ∀ byte, place ≤ byte → byte < place + 4 → (run k).Settled byte)
     (pc : ((run from').wave g i).pc = top) (running : ((run from').wave g i).status = .running)
     (idle : ((run from').wave g i).outstanding = [])
     (one : ∀ other : Fin 64, ((run from').wave g i).regs.exec[other] = decide (other = lane))
@@ -765,7 +786,8 @@ theorem poll_general {program : Program} {top stop blank value addr s place : Na
     exact ⟨later, ⟨running, keeps⟩, at_, d.queue_idle ⟨vector.1, vector.2, both.2⟩, seen⟩
   have counted : ∀ n, from' ≤ n → (∀ before, from' ≤ before → before ≤ n → ¬d.Left run done g i from' before) →
       d.Counted run done g from' n := fun n later none =>
-    counts n later fun before from_ early gone => none before from_ early (back_ before gone).2
+    fun k after before => ⟨counts n later (fun before from_ early gone => none before from_ early (back_ before gone).2) k after before,
+      fun global => settled global k after⟩
   refine ⟨fun n later => ?_, fun fair ⟨reached, high⟩ => ?_⟩
   · rcases PollData.stays (d := d) counted steps start n later with ⟨before, from_, early, gone⟩ |
       ⟨phase, common, word, at_, -⟩
@@ -797,7 +819,7 @@ theorem poll_general {program : Program} {top stop blank value addr s place : Na
 theorem poll_expected : PollExpected Group waves := by
   intro program top stop blank value addr s place enough limit lane run arrivals g i from' left loop regs wanted steps
     counts pc ready
-  refine poll_general (space := .global) (test := .ltI32) (edge := .lit 0) loop regs (by simp) steps ?_ pc ready.running ready.idle ready.one
+  refine poll_general (space := .global) (test := .ltI32) (edge := .lit 0) loop regs (by simp) steps ?_ (fun _ => counts.settled) pc ready.running ready.idle ready.one
     ready.blank ready.place
   intro n later none k after before
   have here := counts.counter k after

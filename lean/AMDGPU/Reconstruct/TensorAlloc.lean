@@ -278,7 +278,7 @@ theorem same_columns {m m' : Machine Group waves} {place : Nat} (global : m'.glo
 theorem tries {live : Nat → Prop} {own : Space → Nat → Prop} {run : Nat → Machine Group waves} {k pc stop : Nat} {ends : Prop} (apart : c.Apart) {units place : Nat} (known : units ∈ unitCounts)
     (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live own g i run k)
     (outside : ∀ byte, own .global byte → byte < place ∨ place + 4 ≤ byte) (placed : PlacedAt program pc (c.turn which) stop) (rests : Rests g i pc (run k))
-    (ready : c.Ready ((run k).wave g i).regs lane place (32 * units)) :
+    (ready : c.Ready ((run k).wave g i).regs lane place (32 * units)) (clean : Clean run k .global place) :
     Course program g i run k stop (fun n => Stay live own g run k n) ends fun n => Rests g i stop (run n) ∧ Stay live own g run k n ∧
       ∃ seen swap, Tried g i c which units place run k n seen swap := by
   have single : Single ((run k).wave g i).regs lane := ⟨ready.one⟩
@@ -289,7 +289,7 @@ theorem tries {live : Nat → Prop} {own : Space → Nat → Prop} {run : Nat �
   have low₃ := placed₃.rises
   have low₄ := placed₄.rises
   refine Course.append (Course.apart (space := .global) (data := c.blank) (compare := 0) (op := .add) (dst := some c.old) steps alone placed₁ rests
-    ready.one ready.place outside) (by omega) fun k₁ after₁ there => ?_
+    ready.one ready.place outside clean) (by omega) fun k₁ after₁ there => ?_
   obtain ⟨rests₁, kept₁, seen, before₁, later₁, -, look, regs₁⟩ := there
   have keeps₁ := look.keeps
   have old₁ := look.old _ rfl
@@ -305,7 +305,7 @@ theorem tries {live : Nat → Prop} {own : Space → Nat → Prop} {run : Nat �
   rw [← regs₂] at planned
   have ready₂ := ready₁.keep apart planned.keeps (by simp [AllocRegs.vector]) (by simp)
   refine Course.append ((Course.apart (space := .global) (data := c.fresh) (compare := c.seen) (op := .cmpswap) (dst := some c.old) steps
-    (alone.later (by omega)) placed₃ rests₂ ready₂.one ready₂.place outside).weaken (fun _ _ there => there) fun _ _ kept => kept₂.trans kept)
+    (alone.later (by omega)) placed₃ rests₂ ready₂.one ready₂.place outside (clean.later (by omega))).weaken (fun _ _ there => there) fun _ _ kept => kept₂.trans kept)
     (by omega) fun k₃ after₃ there => ?_
   obtain ⟨rests₃, kept₃, swap, before₃, later₃, -, land, regs₃⟩ := there
   have kept₃ := kept₂.trans kept₃
@@ -358,7 +358,7 @@ def Settles (run : Nat → Machine Group waves) (which : Option Bool) (place n :
 theorem allocates {live : Nat → Prop} {own : Space → Nat → Prop} {run : Nat → Machine Group waves} {n place from' top stop : Nat} (apart : c.Apart) (valid : ValidColumns n)
     (placed : c.AllocAt program which top stop) (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live own g i run from')
     (outside : ∀ byte, own .global byte → byte < place ∨ place + 4 ≤ byte) (rests : Rests g i top (run from'))
-    (ready : c.Ready ((run from').wave g i).regs lane place n) :
+    (ready : c.Ready ((run from').wave g i).regs lane place n) (clean : Clean run from' .global place) :
     Course program g i run from' stop (fun n => Stay live own g run from' n) (Settles run which place n) fun m => Rests g i stop (run m) ∧
       Stay live own g run from' m ∧ ∃ t, Allocated g i c which n place run from' m t := by
   obtain ⟨units, known, rfl⟩ := valid.units
@@ -377,7 +377,7 @@ theorem allocates {live : Nat → Prop} {own : Space → Nat → Prop} {run : Na
       (fun n => Stay live own g run from' n) True fun n => k < n ∧ (won n ∨ state n ∧ ¬late k) := by
     rintro k after ⟨rests', kept, keeps⟩
     refine Course.append ((tries (which := which) apart known steps (alone.later after) outside body rests'
-      (ready.keep apart keeps (List.Subset.refl _) (List.Subset.refl _))).weaken (fun _ _ there => there) fun _ _ kept' => kept.trans kept')
+      (ready.keep apart keeps (List.Subset.refl _) (List.Subset.refl _)) (clean.later after)).weaken (fun _ _ there => there) fun _ _ kept' => kept.trans kept')
       (by omega) fun m from₁ there => ?_
     obtain ⟨rests₁, kept₁, seen, swap, tried⟩ := there
     have kept₁ := kept.trans kept₁
@@ -446,8 +446,8 @@ theorem allocates {live : Nat → Prop} {own : Space → Nat → Prop} {run : Na
     exact ⟨lowest_of columns known small fits least, new ▸ columns.alloc known small fits⟩
 
 theorem alloc_expected : AllocExpected Group waves := by
-  intro program g i run c which n place from' top stop lane apart valid placed steps rests ready behind
-  have course := allocates (live := fun _ => True) (own := fun _ _ => False) apart valid placed steps (fun _ _ _ _ _ _ never => never.elim) (fun _ never => never.elim) rests ready
+  intro program g i run c which n place from' top stop lane apart valid placed steps rests ready clean behind
+  have course := allocates (live := fun _ => True) (own := fun _ _ => False) apart valid placed steps (fun _ _ _ _ _ _ never => never.elim) (fun _ never => never.elim) rests ready clean
   have done : ∀ k, from' ≤ k → (Rests g i stop (run k) ∧ Stay (fun _ => True) (fun _ _ => False) g run from' k ∧
       ∃ t, Allocated g i c which n place run from' k t) → behind k := fun k after there => by
     obtain ⟨rests', -, t, all⟩ := there
@@ -509,12 +509,12 @@ theorem Columns.free {live : Live} {word word' : Word} {first units : Nat} (colu
   exact columns.dealloc known small aligned held
 
 theorem dealloc_expected : DeallocExpected Group waves := by
-  intro program g i own start c which n place lane apart valid ready
+  intro program g i own start c which n place lane apart valid ready clean
   obtain ⟨units, known, rfl⟩ := valid.units
   obtain ⟨r, line, fresh, ready', -⟩ := AllocRegs.free_run (which := which) apart known _ ready
   refine (Performs.run line).append fun m₁ steps₁ after₁ => ?_
   rw [← after₁.regs] at fresh ready'
-  refine (performs_atom (space := .global) ready'.one ready'.place).weaken fun m _ done => ?_
+  refine (performs_atom (space := .global) ready'.one ready'.place (clean.later steps₁)).weaken fun m _ done => ?_
   obtain ⟨before, after, atoms⟩ := done
   have step := atoms.step
   refine ⟨before, after, atoms.takes.widen steps₁ .start, ?_, step.place.2, fun live columns => ?_⟩

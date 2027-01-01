@@ -1,7 +1,7 @@
 import AMDGPU.Lowering.Instr.MemorySpec
 import AMDGPU.Lowering.Instr.Sync
 import AMDGPU.Semantics.MemoryBytes
-import AMDGPU.Reconstruct.Loads
+import AMDGPU.Reconstruct.Frame
 
 namespace AMDGPU.Lowering.Rows
 
@@ -48,7 +48,9 @@ theorem complete_no_stores (m : Machine Group waves) (g : Group) (i : Fin waves)
   have order space : result.order space = [] :=
     List.perm_nil.mp ((allowed.order space).trans (.of_eq (Pending.arrived_nil (none space) _)))
   have same (memory : Memory) : op.land memory [] = memory := by cases op <;> rfl
-  simp [Machine.complete, Machine.setWave, order, same]
+  have silent (space : Space) (byte : Nat) : ¬op.WritesAt space byte :=
+    fun ⟨_, member, _⟩ => by simp [none] at member
+  exact ⟨funext fun byte => allowed.kept (silent .global byte), by simp [Machine.complete, Machine.setWave, order, same]⟩
 
 omit [DecidableEq Group] in
 /-- A word read from allowed views is a loaded word. -/
@@ -259,8 +261,9 @@ theorem stores_land {Index : Type} (memory : Memory) (list : List (Nat × Word))
     omega
 
 theorem complete_global (m : Machine Group waves) (g : Group) (i : Fin waves) (op : Pending)
-    (rest : Wave) (result : Completion) :
-    (m.complete g i op rest result).global = op.land m.global (result.order .global) := rfl
+    (rest : Wave) (result : Completion) (plain : op.isAtomic = false) :
+    (m.complete g i op rest result).global = op.land m.global (result.order .global) := by
+  simp [Machine.complete, Machine.setWave, Machine.found, plain]
 
 theorem complete_lds (m : Machine Group waves) (g : Group) (i : Fin waves) (op : Pending)
     (rest : Wave) (result : Completion) : (m.complete g i op rest result).lds =
@@ -283,7 +286,7 @@ theorem store_global_expected : StoreGlobalExpected Group waves := by
     cases r.exec[lane] <;> by_cases inside : place < buffer.records <;> simp [inside]
   refine ⟨.store .global list, by simp only [Instr.effect, valid]; rfl,
     fun m g i rest result allowed => ⟨?_, ?_, ?_⟩⟩
-  · rw [complete_global]
+  · rw [complete_global _ _ _ _ _ _ rfl]
     exact stores_land m.global _ stores address _
       (fun entry => (allowed.order .global).mem_iff.trans (entries entry)) apart
   · rw [complete_lds, List.perm_nil.mp (allowed.order .lds)]
@@ -314,7 +317,7 @@ theorem store_shared_expected : StoreSharedExpected Group waves := by
     exact stores_land (m.lds g) _ stores address value
       (fun entry => (allowed.order .lds).mem_iff.trans (entries entry)) apart
   · rw [complete_lds, Function.update_of_ne other]
-  · rw [complete_global, List.perm_nil.mp (allowed.order .global)]
+  · rw [complete_global _ _ _ _ _ _ rfl, List.perm_nil.mp (allowed.order .global)]
     rfl
   · rw [complete_wave]
     rfl

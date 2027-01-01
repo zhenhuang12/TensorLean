@@ -51,7 +51,8 @@ def BoxWordExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
             OnlyMemory m₂ m₃ g i rest₂ to'.space
 
 /-- `cp.reduce.async.bulk` and `cp.reduce.async.bulk.tensor`, one word for each active lane: a load, and after
-it an atomic operation with the loaded word. The lanes take turns in some order, as in `AtomRowExpected`. -/
+it an atomic operation with the loaded word. The lanes take turns in some order, as in `AtomRowExpected`, where the workgroup finds the last value
+of each word. -/
 def ReduceWordExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
   ∀ (r : Regs) (src dst : Address) (from' to' : Location) (loadQueue atomQueue : Queue) (op : AtomicOp)
     (temp next next' : Nat),
@@ -68,6 +69,8 @@ def ReduceWordExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :
             (wordByte (r₁.vgpr temp)[lane] k)) ∧
         ∃ atoms, (Instr.atomic op none dst temp 0).effect r₁ next' = .memory atomQueue atoms ∧
           ∀ (m₂ : Machine Group waves) (rest₂ : Wave) (result₂ : Completion), m₂.Allows g atoms result₂ →
+            (to'.space = .global → ∀ lane : Fin 64, r.exec[lane] = true → ∀ place, (to'.address 0)[lane] = some place →
+              ∀ k < 4, m₂.Current g (place + k)) →
             let m₃ := m₂.complete g i atoms rest₂ result₂
             (∃ order : List (Fin 64),
               order.Perm ((List.finRange 64).filter fun lane => r.exec[lane] && (to'.address 0)[lane].isSome) ∧

@@ -60,12 +60,14 @@ variable {Group : Type} [DecidableEq Group] {waves : Nat} {ι : Type} [Fintype �
 structure Linked (S : Stages Group waves ι) (m : Machine Group waves) (s : State ι) : Prop where
   stage : ∀ i, S.stage i (s.pos i) (s.ticket i) (S.wave m i)
   word : ∀ o < S.counters.number, S.counters.word m o = S.model.count s o % (2 * S.counters.expected o)
+  clean : S.counters.Clean m
 
 /-- What the completion of operations needs. -/
 structure Core (program : Program) (start : Machine Group waves) (S : Stages Group waves ι) : Prop where
   expected : ∀ o < S.counters.number, 0 < S.counters.expected o
-  complete : ∀ i k t m m' agent, start.Reachable program m → S.counters.InRange m → S.stage i k t (S.wave m i) →
-    Machine.Agent.Acts program m m' agent → agent.Serves (S.site i).1 (S.site i).2 → Turn S i k t m m'
+  complete : ∀ i k t m m' agent, start.Reachable program m → S.counters.InRange m → S.counters.Clean m → S.stage i k t (S.wave m i) →
+    Machine.Agent.Acts program m m' agent → agent.Serves (S.site i).1 (S.site i).2 →
+    Turn S i k t m m' ∧ S.counters.Clean m'
 
 theorem Obeys.core (obeys : Obeys program start S) : Core program start S := ⟨obeys.expected, obeys.complete⟩
 
@@ -85,6 +87,7 @@ theorem Linked.first (obeys : Obeys program start S) : Linked S start (.start ι
     have : S.model.count (.start ι) o = 0 := by
       exact Finset.sum_eq_zero fun e member => absurd (Finset.mem_filter.mp member).2 (Nat.not_lt_zero _)
     rw [obeys.zero o known, this, Nat.zero_mod]
+  clean := obeys.clean
 
 /-- The agent acts for wave `i`. -/
 def Concerns (S : Stages Group waves ι) (i : ι) (agent : Machine.Agent Group waves) : Prop :=
@@ -104,6 +107,7 @@ theorem Linked.serve (obeys : Core program start S) {m m' : Machine Group waves}
     (acts : agent.Acts program m m') {i : ι} (serves : agent.Serves (S.site i).1 (S.site i).2)
     (others : ∀ j, j ≠ i → S.wave m' j = S.wave m j) : ∃ s', Linked S m' s' ∧ Moves S i m m' s s' ∧
       (s' = s ∨ ∃ a, S.model.act (i, s.pos i) = some a ∧ a.counter < S.counters.number ∧ s' = S.model.advance i s) := by
+  obtain ⟨turn, clean⟩ := obeys.complete i _ _ m m' agent reachable (h.range obeys) h.clean (h.stage i) acts serves
   -- The model does the action.
   have go {a : Act} (act : S.model.act (i, s.pos i) = some a) (inside : a.counter < S.counters.number) (enabled : S.model.Enabled i s)
       (stage : S.stage i (s.pos i + 1) ((S.model.advance i s).ticket i) (S.wave m' i))
@@ -111,7 +115,7 @@ theorem Linked.serve (obeys : Core program start S) {m m' : Machine Group waves}
         (S.counters.word m o + S.model.amount o (i, s.pos i)) % (2 * S.counters.expected o)) :
       ∃ s', Linked S m' s' ∧ Moves S i m m' s s' ∧
         (s' = s ∨ ∃ a, S.model.act (i, s.pos i) = some a ∧ a.counter < S.counters.number ∧ s' = S.model.advance i s) := by
-    refine ⟨S.model.advance i s, ⟨fun j => ?_, fun o known => ?_⟩, .inl ⟨enabled, rfl⟩, .inr ⟨a, act, inside, rfl⟩⟩
+    refine ⟨S.model.advance i s, ⟨fun j => ?_, fun o known => ?_, clean⟩, .inl ⟨enabled, rfl⟩, .inr ⟨a, act, inside, rfl⟩⟩
     · by_cases same : j = i
       · subst same
         have position : (S.model.advance j s).pos j = s.pos j + 1 := Function.update_self (β := fun _ : ι => Nat) ..
@@ -129,11 +133,11 @@ theorem Linked.serve (obeys : Core program start S) {m m' : Machine Group waves}
     · rw [words o known, h.word o known, count_advance act, Nat.mod_add_mod]
   have quiet (words : ∀ o < S.counters.number, S.counters.word m' o = S.counters.word m o)
       (stage : S.stage i (s.pos i) (s.ticket i) (S.wave m' i)) : Linked S m' s := by
-    refine ⟨fun j => ?_, fun o known => (words o known).trans (h.word o known)⟩
+    refine ⟨fun j => ?_, fun o known => (words o known).trans (h.word o known), clean⟩
     by_cases same : j = i
     · subst same; exact stage
     · rw [others j same]; exact h.stage j
-  rcases obeys.complete i _ _ m m' agent reachable (h.range obeys) (h.stage i) acts serves with
+  rcases turn with
     ⟨same, stage, less⟩ | ⟨o, amount, known, act, value, same, stage⟩ | ⟨o, p, known, act, same, over, again⟩
   · exact ⟨s, quiet same stage, .inr ⟨rfl, .inl less⟩, .inl rfl⟩
   · refine go act known (by unfold Enabled; rw [act]; trivial) ?_ fun o' known' => ?_
@@ -178,11 +182,11 @@ theorem Linked.step (obeys : Obeys program start S) {m m' : Machine Group waves}
   have local_ := Machine.locality_expected Group waves program m m' agent acts
   have differ {i j : ι} (other : j ≠ i) : S.site j ≠ S.site i := fun same => other (obeys.apart same)
   -- The step concerns none of the waves.
-  have away (words : ∀ o < S.counters.number, S.counters.word m' o = S.counters.word m o) (same : ∀ i, S.wave m' i = S.wave m i) :
+  have away (words : (∀ o < S.counters.number, S.counters.word m' o = S.counters.word m o) ∧ (S.counters.Clean m → S.counters.Clean m')) (same : ∀ i, S.wave m' i = S.wave m i) :
       ∃ s', Linked S m' s' ∧ (s' = s ∨ ∃ i, S.model.StepBy i s s') ∧
         ∀ i, (S.wave m' i = S.wave m i ∧ s'.pos i = s.pos i) ∨
           (∃ agent, Concerns S i agent ∧ agent.Acts program m m') ∧ Moves S i m m' s s' :=
-    ⟨s, ⟨fun i => by rw [same]; exact h.stage i, fun o known => (words o known).trans (h.word o known)⟩, .inl rfl, fun i => .inl ⟨same i, rfl⟩⟩
+    ⟨s, ⟨fun i => by rw [same]; exact h.stage i, fun o known => (words.1 o known).trans (h.word o known), words.2 h.clean⟩, .inl rfl, fun i => .inl ⟨same i, rfl⟩⟩
   have completes (h' : Group) (j' : Fin waves) (serves : ∀ g j, agent.Serves g j ↔ (h', j') = (g, j))
       (local_ : ∀ h j, (h, j) ≠ (h', j') → m'.wave h j = m.wave h j) :
       ∃ s', Linked S m' s' ∧ (s' = s ∨ ∃ i, S.model.StepBy i s s') ∧
@@ -207,7 +211,8 @@ theorem Linked.step (obeys : Obeys program start S) {m m' : Machine Group waves}
   | lgkm h' i position => exact completes h' i (fun _ _ => Iff.rfl) local_.2
   | flat h' i position => exact completes h' i (fun _ _ => Iff.rfl) local_.2
   | barrier h' =>
-    refine away (fun o _ => word_same _ local_.1 local_.2.1 o) fun i => ?_
+    have keeps : S.counters.Clean m → S.counters.Clean m' := by obtain ⟨-, -, rfl⟩ := acts; exact id
+    refine away ⟨fun o _ => word_same _ local_.1 local_.2.1 o, keeps⟩ fun i => ?_
     obtain ⟨-, -, rfl⟩ := acts
     have waits : (S.wave m i).status ≠ .barrier := by
       rcases obeys.awake i _ _ _ (h.stage i) with ⟨done, -⟩ | ⟨running, -⟩
@@ -226,7 +231,7 @@ theorem Linked.step (obeys : Obeys program start S) {m m' : Machine Group waves}
       obtain ⟨w, issue, rfl⟩ := acts
       have self := Machine.setWave_self m (S.site i).1 (S.site i).2 w
       obtain ⟨stage, less⟩ := obeys.issue i _ _ _ _ (h.stage i) issue
-      refine ⟨s, ⟨fun j => ?_, fun o known => (words o).trans (h.word o known)⟩, .inl rfl, fun j => ?_⟩
+      refine ⟨s, ⟨fun j => ?_, fun o known => (words o).trans (h.word o known), h.clean⟩, .inl rfl, fun j => ?_⟩
       · by_cases same : j = i
         · subst same; rw [show S.wave _ j = _ from self]; exact stage
         · rw [show S.wave _ j = _ from local_.2.2 _ _ (differ same)]; exact h.stage j
@@ -235,10 +240,12 @@ theorem Linked.step (obeys : Obeys program start S) {m m' : Machine Group waves}
           exact .inr ⟨⟨_, .inl rfl, w, issue, rfl⟩, .inr ⟨rfl, .inl (by rw [show S.wave _ j = _ from self]; exact less)⟩⟩
         · exact .inl ⟨local_.2.2 _ _ (differ same), rfl⟩
     · push Not at here
-      exact away (fun o _ => words o) fun i => local_.2.2 _ _ (here i)
+      have keeps : S.counters.Clean m → S.counters.Clean m' := by obtain ⟨-, -, rfl⟩ := acts; exact id
+      exact away ⟨fun o _ => words o, keeps⟩ fun i => local_.2.2 _ _ (here i)
 
 theorem alone_expected : AloneExpected := by
-  intro Group _ waves ι program C site covers m m' agent acts none_ o known
+  intro Group _ waves ι program C site covers m m' agent acts none_
+  refine ⟨fun o known => ?_, fun _ o known home => by obtain ⟨g, here, -⟩ := covers o known; rw [here] at home; cases home⟩
   obtain ⟨g, home, all⟩ := covers o known
   have local_ := Machine.locality_expected Group waves program m m' agent acts
   have completes (h' : Group) (j' : Fin waves) (serves : ∀ g j, agent.Serves g j ↔ (h', j') = (g, j))

@@ -65,10 +65,10 @@ theorem Transfer.wide_step {c : Transfer} {r : Regs} (apart : c.Apart) (op : Wid
     rcases this with rfl | rfl <;> simp)) (fun index _ => keeps₂.2 index List.not_mem_nil) fun _ => keeps₂.sameExec (by simp)
   obtain ⟨atoms, effect', lands'⟩ := wide_atom_row_expected (Group := Group) (waves := waves) (m₂.wave g i).regs
     c.outerAddress to' .vm op none (c.v + 6) (c.v + 6) 0 located queued'
-  have calm : atoms.spills = [] := by
+  have form : atoms = .lanewise (wideAtomicOf (m₂.wave g i).regs to' op none (c.v + 6) (c.v + 6)) := by
     rw [wideAtomic_effect located queued'] at effect'
-    cases effect'
-    rfl
+    exact (Effect.memory.inj effect').2.symm
+  have calm : atoms.spills = [] := by rw [form]; rfl
   have only : ∀ other : Fin 64, q.exec[other] = true → other = lane ∧ writes := fun other on => by
     rw [ready.exec] at on
     simp only [Bool.and_eq_true, decide_eq_true_eq] at on
@@ -77,13 +77,24 @@ theorem Transfer.wide_step {c : Transfer} {r : Regs} (apart : c.Apart) (op : Wid
     obtain ⟨-, -, global, lds⟩ := lands at₁ g i rest₁ result₁ done₁.allowed
     intro space
     cases space <;> simp only [Machine.memory, global, lds]
-  refine (Performs.memory (queue := .vm) (op := atoms) (fun _ => effect') calm).weaken fun m₄ reach₄ stored => ?_
+  refine Performs.assume fun fresh => (Performs.memory (queue := .vm) (op := atoms) (fun _ => effect') calm).weaken
+    fun m₄ reach₄ stored => ?_
   obtain ⟨at₂, rest₂, result₂, done₂⟩ := stored
-  obtain ⟨order, perm, memory, others, -, -, keeps₄⟩ := lands' at₂ g i rest₂ result₂ done₂.allowed
+  obtain ⟨found₂, order, -, current, perm, memory, others, -, -, keeps₄⟩ := lands' at₂ g i rest₂ result₂ done₂.allowed
+  obtain rfl := current fun byte write => by
+    rw [form] at write
+    obtain ⟨-, other, place, found, low, high⟩ := lanewise_writes write
+    simp only [Atomic.address?, wideAtomicOf] at found
+    split_ifs at found with on_
+    obtain ⟨rfl, yes⟩ := only other (by rw [← keeps₂.sameExec (by simp)]; exact on_)
+    rw [placed', ready.outer yes.1] at found
+    cases found
+    rw [← Nat.add_sub_cancel' low]
+    exact (fresh.keeps done₂.same).current (owned yes _ (by change byte < _ + 8 at high; omega))
   rw [keeps₂.sameExec (by simp)] at perm
   rw [spaced'] at memory others
   have same : ∀ space byte, own space byte → at₂.memory g space byte = m.memory g space byte := fun space byte mine => by
-    rw [done₂.same _ _ mine, done₁.same' _ _ mine, loads_only, done₁.same _ _ mine, after₁.same _ _ mine]
+    rw [(done₂.same _ _ mine).1, (done₁.same' _ _ mine).1, loads_only, (done₁.same _ _ mine).1, (after₁.same _ _ mine).1]
   have kept₄ : c.Kept r (m₄.wave g i).regs := by
     rw [done₂.regs, ← done₂.kept] at keeps₄
     exact kept₂.step free keeps₄ (by simp) (by simp)
@@ -126,10 +137,10 @@ theorem Transfer.wide_step {c : Transfer} {r : Regs} (apart : c.Apart) (op : Wid
         read64_same fun k small => same _ _ (owned on k small)
       have new : (m₄.memory g .global).read64 (c.outer r lane p) =
           ((at₂.complete g i atoms rest₂ result₂).memory g .global).read64 (c.outer r lane p) :=
-        read64_same fun k small => done₂.same' _ _ (owned on k small)
+        read64_same fun k small => (done₂.same' _ _ (owned on k small)).1
       change (m₄.memory g .global).read64 _ = op.eval ((m.memory g .global).read64 _) word 0
       rw [new, turned, Memory.write64, Machine.read64_write, old]
-  · rw [done₂.same' _ _ mine, ← same space byte mine]
+  · rw [(done₂.same' _ _ mine).1, ← same space byte mine]
     by_cases equal : space = .global
     · subst equal
       rw [memory]
@@ -170,7 +181,7 @@ theorem wide_reduce_expected : WideReduceExpected Group waves := by
   refine (Performs.each c.items _ (fun done m => c.Kept r (m.wave g i).regs ∧ State done m) m₀ ?_ ?_).append
     fun m₁ reach₁ holds => ?_
   · refine ⟨after₀.regs ▸ kept₀, still (m := start) ⟨⟨[], rfl, fun _ member => absurd member List.not_mem_nil, fun _ _ _ => rfl⟩,
-      fun _ _ => rfl⟩ reach₀ after₀.same⟩
+      fun _ _ => rfl⟩ reach₀ fun space byte mine => (after₀.same space byte mine).1⟩
   · rintro done ⟨lane, p⟩ rest split m reached ⟨kept, state⟩
     have member : (lane, p) ∈ c.items := by rw [split]; simp
     refine (Transfer.wide_step apart op plain lane p (Transfer.item_piece member) m kept
@@ -212,7 +223,7 @@ theorem wide_reduce_expected : WideReduceExpected Group waves := by
   · obtain ⟨kept, state⟩ := holds
     obtain ⟨r₂, run₂, exec, keeps⟩ := Transfer.kept_end kept
     refine (Performs.run run₂).weaken fun m₂ reach₂ after₂ => ?_
-    obtain ⟨words, lds⟩ := still state reach₂ after₂.same
+    obtain ⟨words, lds⟩ := still state reach₂ fun space byte mine => (after₂.same space byte mine).1
     exact ⟨words, lds, by rw [after₂.regs, exec], by rw [after₂.regs]; exact keeps⟩
 
 end AMDGPU.Lowering.Rows

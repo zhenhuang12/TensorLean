@@ -34,7 +34,7 @@ def MulticastExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
     (place + 4 ≤ p.buffer ∨ p.buffer + 16 ≤ place) → (place + 4 ≤ p.sent ∨ p.sent + 4 ≤ place) →
     c.Apart → c.want < execReg → PlacedAt program pc (c.request place clusters p.dst p.bar ++ c.send p) stop →
     Rests g i pc (run from') → c.Ready ((run from').wave g i).regs lane →
-    (((run from').wave g i).regs.vgpr c.limit)[lane] = phaseLimit expected →
+    (((run from').wave g i).regs.vgpr c.limit)[lane] = phaseLimit expected → Clean run from' .global place →
     (∀ r, (regs r).Apart ∧ (regs r).Receives p program (pcTake r) (stopTake r) ∧ Rests (who r).1 (who r).2 (pcTake r) (run (goTake r)) ∧
       (regs r).Ready ((run (goTake r)).wave (who r).1 (who r).2).regs (lanes r) ∧
       (((run (goTake r)).wave (who r).1 (who r).2).regs.vgpr (regs r).limit)[lanes r] = phaseLimit (phases r) ∧

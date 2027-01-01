@@ -109,7 +109,7 @@ def flushRule : Instr → ModeRule
   | .matrix .. => .same
   -- Instructions that have their mode already.
   | .flush .. | .flushCompare .. | .flushPacked .. | .flushScale .. | .flushFmas .. | .movIndexed .. => .rejected
-  | .nop .. | .branch .. | .endpgm .. | .barrier .. | .waitcnt .. | .smov .. | .smov64 .. | .sop2 ..
+  | .nop .. | .cacheControl .. | .branch .. | .endpgm .. | .barrier .. | .waitcnt .. | .smov .. | .smov64 .. | .sop2 ..
   | .sand64 .. | .scselect64 .. | .scmpEqU32 .. | .sload .. | .readfirstlane .. | .vop1 .. | .vop3 ..
   | .vcmpGtI32 .. | .vcndmask .. | .movDpp .. | .bufferLoad .. | .bufferStore .. | .dsWrite64 .. | .dsRead32 ..
   | .cbranch .. | .waitLgkm .. | .waitBoth .. | .sop1 .. | .saddCarry .. | .sshift64 .. | .scmp64 ..
@@ -133,7 +133,7 @@ def dependsOnIeee : Instr → Bool
   | .f64 .. => false
   | .f16 _ .max .. | .f16 _ .min .. | .pkF16 _ .max .. | .pkF16 _ .min .. => true
   | .f16 .. | .pkF16 .. => false
-  | .nop .. | .branch .. | .endpgm .. | .barrier .. | .waitcnt .. | .smov .. | .smov64 .. | .sop2 ..
+  | .nop .. | .cacheControl .. | .branch .. | .endpgm .. | .barrier .. | .waitcnt .. | .smov .. | .smov64 .. | .sop2 ..
   | .sand64 .. | .scselect64 .. | .scmpEqU32 .. | .sload .. | .readfirstlane .. | .vop1 .. | .vop3 ..
   | .vcmpGtI32 .. | .vcndmask .. | .movDpp .. | .bufferLoad .. | .bufferStore .. | .dsWrite64 .. | .dsRead32 ..
   | .cbranch .. | .waitLgkm .. | .waitBoth .. | .sop1 .. | .saddCarry .. | .sshift64 .. | .scmp64 ..
@@ -163,7 +163,7 @@ def overflowRule : Instr → ModeRule
   | .vop2 (.cvtPkBf16 target) dst a b => .becomes (.vop2 (.cvtPkBf16Clamp target) dst a b)
   | .vop2 (.cvtPkF16F32 _) .. | .fop1 _ .cvtF16F32 .. | .cvtSdwa _ .cvtF16F32 .. | .f16 .. | .pkF16 .. => .rejected
   | .vop2 .. | .fop1 .. | .cvtSdwa .. | .sdwa .. => .same
-  | .nop .. | .branch .. | .endpgm .. | .barrier .. | .waitcnt .. | .smov .. | .smov64 .. | .sop2 ..
+  | .nop .. | .cacheControl .. | .branch .. | .endpgm .. | .barrier .. | .waitcnt .. | .smov .. | .smov64 .. | .sop2 ..
   | .sand64 .. | .scselect64 .. | .scmpEqU32 .. | .sload .. | .readfirstlane .. | .vop1 .. | .vop3 ..
   | .vcmpGtI32 .. | .vcndmask .. | .movDpp .. | .bufferLoad .. | .bufferStore .. | .dsWrite64 .. | .dsRead32 ..
   | .cbranch .. | .waitLgkm .. | .waitBoth .. | .sop1 .. | .saddCarry .. | .sshift64 .. | .scmp64 ..
@@ -184,7 +184,7 @@ def overflowRule : Instr → ModeRule
 def indexRule (vgprs : Nat) : Instr → ModeRule
   | .vop1 .mov dst (.vgpr src) =>
     if dst < accReg ∧ src < accReg then .becomes (.movIndexed vgprs dst src) else .rejected
-  | .indexOn _ | .setMode .. | .nop _ => .same
+  | .indexOn _ | .setMode .. | .nop _ | .cacheControl _ => .same
   | _ => .rejected
 
 /-- `S_SETREG` has a meaning in every mode that is modeled, since the modes behind it follow it. -/

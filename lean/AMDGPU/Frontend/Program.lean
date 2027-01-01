@@ -57,6 +57,7 @@ deriving instance Lean.ToExpr for Fp8Kind
 deriving instance Lean.ToExpr for MatrixFormat
 deriving instance Lean.ToExpr for MatrixForm
 deriving instance Lean.ToExpr for Sum
+deriving instance Lean.ToExpr for CacheOp
 deriving instance Lean.ToExpr for Instr
 deriving instance Lean.ToExpr for TargetId
 deriving instance Lean.ToExpr for Launch.Allocation

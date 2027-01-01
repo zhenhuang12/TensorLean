@@ -209,7 +209,8 @@ theorem either_writer_expected : EitherWriterExpected := by
         refine .inl ⟨global, ?_, same⟩
         by_contra large
         exact cell (by simp [cells, large])
-      result := fun m r finished => outcome (correct.result m r finished) }
+      result := fun m r finished => outcome (correct.result m r finished)
+      leaves := fun m r finished memory left => outcome (correct.leaves m r finished memory left) }
   · obtain ⟨m, reached, -, waves⟩ := both
     refine ⟨m, reached, (), 0, (), 1, by simp, store 0,
         by rw [waves]; exact List.mem_singleton.mpr rfl,

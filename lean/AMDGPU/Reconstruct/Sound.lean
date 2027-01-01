@@ -344,6 +344,15 @@ theorem Inv.result [Fintype Group] (V : P.ValidWith C program access start path)
       · exact same
       · exact absurd (alone.symm.trans cell) (by simp)
 
+omit [DecidableEq Group] in
+/-- The same in whatever order the L2 caches are written back after the program. -/
+theorem Inv.leaves [Fintype Group] (V : P.ValidWith C program access start path) {interval n}
+    {m : Machine Group waves} (inv : Inv P C path interval n m) (finished : m.Finished) {memory : Memory}
+    (leaves : m.Leaves memory) : P.Outcome C memory := by
+  have result := inv.result V finished
+  exact ⟨fun byte alone => (inv.coherent.stays leaves alone).trans (result.1 byte alone),
+    fun byte shared => inv.coherent.rests leaves (result.2 byte shared) fun _ _ cell => (V.cell_word cell).2.2⟩
+
 /-- A plan without mixed or joint LDS bytes describes every execution. `Choices.correct` covers the others.
 -/
 theorem ValidWith.correct [Fintype Group] (V : P.ValidWith C program access start path)
@@ -371,6 +380,7 @@ theorem ValidWith.correct [Fintype Group] (V : P.ValidWith C program access star
     obtain ⟨_, _, _, le⟩ := this steps (Nat.le_refl _)
     omega
   result m h := by obtain ⟨_, _, inv⟩ := Inv.reachable V single sole h; exact inv.result V
+  leaves m h finished _ := by obtain ⟨_, _, inv⟩ := Inv.reachable V single sole h; exact inv.leaves V finished
 
 omit [DecidableEq Group] in
 theorem Outcome.eq {memory : Memory} (outcome : P.Outcome .none memory) : memory = P.globalEnd :=
@@ -386,7 +396,8 @@ theorem Valid.correct [Fintype Group] (V : P.Valid program access start path) :
         (·.2.1 rfl) (·.2.1)
     progress := h.progress
     terminates := h.terminates
-    result := fun m reachable finished => (h.result m reachable finished).eq }
+    result := fun m reachable finished => (h.result m reachable finished).eq
+    leaves := fun m reachable finished memory left => (h.leaves m reachable finished memory left).eq }
 
 end Plan
 

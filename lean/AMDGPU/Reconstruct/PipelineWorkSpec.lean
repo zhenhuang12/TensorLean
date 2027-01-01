@@ -58,6 +58,7 @@ structure WorkReady (program : Program) (C : Counters Group) (site : ι → Grou
   laid : ∀ i, Lays program (start.wave (site i).1 (site i).2).pc (workCode C (work i) 0 (prog i))
   between : ∀ i, Between 0 (start.wave (site i).1 (site i).2)
   zero : ∀ o < C.number, C.word start o = 0
+  clean : C.Clean start
 
 /-- What wave `i` uses after `k` actions: the bytes of its work and the counter of its next action. -/
 def workUses (C : Counters Group) (uses : ι → Nat → Space → Nat → Use → Prop) (prog : ι → List Act) (i : ι) (k : Nat) (space : Space)

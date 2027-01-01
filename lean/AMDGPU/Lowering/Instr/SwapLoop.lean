@@ -79,7 +79,9 @@ theorem swap_turns (r : Regs) (addresses : Lanes (Option Nat)) (fresh seen : Nat
 theorem swap_try {c : SwapRegs} {compute : List Instr} {vregs sregs : List Nat} {valid : Regs → Prop}
     {change : Fin 64 → Word → Word → Prop} (computes : Computes c compute vregs sregs valid change)
     {start m : Machine Group waves} {done : List (Fin 64 × Word)} (ready : valid (start.wave g i).regs)
-    (state : SwapState program g i c vregs sregs change start m done) :
+    (state : SwapState program g i c vregs sregs change start m done)
+    (clean : ∀ lane : Fin 64, (start.wave g i).regs.exec[lane] = true →
+      AlwaysClean program m c.space (wordPlace c.space (start.wave g i).regs c.addr lane)) :
     Performs program g i own (c.turn compute) m fun m' => ∃ done', SwapState program g i c vregs sregs change start m' done' ∧
       ((m'.wave g i).regs.scc = true ↔ ∃ lane : Fin 64, (m'.wave g i).regs.exec[lane] = true) := by
   obtain ⟨oldSeen, oldAddr, oldHigh, seenAddr, seenHigh⟩ := computes.apart
@@ -101,7 +103,7 @@ theorem swap_try {c : SwapRegs} {compute : List Instr} {vregs sregs : List Nat} 
         exact ⟨Ne.symm oldHigh, Ne.symm seenHigh, this⟩)))
   refine (Performs.run run₁).append fun mid _ after => ?_
   obtain ⟨location, queue, located, space, queued, address⟩ := word_place c.space r₁ c.addr
-  obtain ⟨op, effect, lands⟩ := atom_row_expected (Group := Group) (waves := waves) r₁ (wordAddress c.space c.addr) location queue
+  obtain ⟨op, effect, writes, lands⟩ := atom_row_settled (Group := Group) (waves := waves) r₁ (wordAddress c.space c.addr) location queue
     .cmpswap (some c.old) c.fresh c.seen 0 located queued
   have effect' : ∀ next, (Instr.atomic .cmpswap (some c.old) (wordAddress c.space c.addr) c.fresh c.seen).effect
       (mid.wave g i).regs next = .memory queue op := by
@@ -110,7 +112,13 @@ theorem swap_try {c : SwapRegs} {compute : List Instr} {vregs sregs : List Nat} 
     simp only [Instr.effect]
   refine (Performs.memory effect' (Instr.atomic_calm (effect' 0))).append fun last _ finished => ?_
   obtain ⟨at', rest, result, finished⟩ := finished
-  obtain ⟨order, perm, memory, other, groups, values, keeps₂⟩ := lands at' g i rest result finished.allowed
+  obtain ⟨order, perm, memory, other, groups, values, keeps₂⟩ := lands at' g i rest result finished.allowed fun byte write => by
+    obtain ⟨global, lane, on, place, found, low, high⟩ := writes _ _ write
+    rw [address, places] at found
+    cases found
+    rw [exec₁, state.active, Bool.and_eq_true] at on
+    rw [← Nat.add_sub_cancel' low]
+    exact (clean lane on.1 (space.symm.trans global.symm) at' (after.reached.trans finished.before) _ (by omega)).current g
   have active := active_order _ _ (fun lane => by rw [address]; rfl) order perm
   rw [space] at memory values other
   rw [← finished.kept, finished.regs, after.regs] at keeps₂ values
@@ -207,7 +215,7 @@ theorem swap_try {c : SwapRegs} {compute : List Instr} {vregs sregs : List Nat} 
     exact exists_congr fun lane => by rw [exec_mask, both]
 
 theorem swap_loop_expected : SwapLoopExpected Group waves := by
-  intro program g i own start c compute vregs sregs valid change top stop computes loop rests ready some_ tries
+  intro program g i own start c compute vregs sregs valid change top stop computes loop rests fresh ready some_ clean tries
   obtain ⟨branch, offset, size, placed, fetch, back, rfl⟩ := loop.body
   have begin : SwapState program g i c vregs sregs change start start [] :=
     ⟨.start, List.nodup_nil, by simp, by simp, fun _ _ => rfl, (Keeps.refl _).mono (by simp) (by simp)⟩
@@ -222,7 +230,8 @@ theorem swap_loop_expected : SwapLoopExpected Group waves := by
     obtain ⟨used, mid, done, few, before, after, state, out⟩ := step issued m run (by omega)
     rcases out with left | ⟨rfl, top_, -⟩
     · exact ⟨used, mid, done, by omega, before, after, state, .inl left⟩
-    have turn := (swap_try (own := own) computes ready state _ _ placed top_).passes _ m after (by omega)
+    have turn := (swap_try (own := own) computes ready state
+      (fun lane on => (clean lane on).later before.reachable) _ _ placed top_ (before.fresh fresh)).passes _ m after (by omega)
     obtain ⟨end_, first, second, rests', done', state', flag⟩ := turn
     have effect : (Instr.cbranch .scc1 offset).effect (end_.wave g i).regs (branch + size) =
         .regs [] (if (end_.wave g i).regs.scc then top else branch + size) := by

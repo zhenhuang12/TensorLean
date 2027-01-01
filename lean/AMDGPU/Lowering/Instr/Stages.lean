@@ -47,10 +47,12 @@ theorem Comes.weaken {from' pc : Nat} {code : List Instr} {goal goal' : Nat → 
 
 /-- What a step does to a running wave. An issue leaves memory. -/
 theorem wave_step_memory {m m' : Machine Group waves} (step : m.Step program m') (running : (m.wave g i).status = .running) :
-    m'.wave g i = m.wave g i ∨ (Machine.Issue program (m.wave g i) (m'.wave g i) ∧ m'.lds = m.lds ∧ m'.global = m.global) ∨
+    m'.wave g i = m.wave g i ∨ (Machine.Issue program (m.wave g i) (m'.wave g i) ∧ m'.lds = m.lds ∧ m'.global = m.global ∧
+        ∀ byte, m.Private g byte → m'.Private g byte) ∨
       ∃ agent : Machine.Agent Group waves, agent.Acts program m m' ∧ agent.Serves g i := by
   have idle : ∀ issued, Among program g i (fun _ _ => False) m issued m' → issued = 0 ∨ issued = 1 →
-      m'.wave g i = m.wave g i ∨ (Machine.Issue program (m.wave g i) (m'.wave g i) ∧ m'.lds = m.lds ∧ m'.global = m.global) ∨
+      m'.wave g i = m.wave g i ∨ (Machine.Issue program (m.wave g i) (m'.wave g i) ∧ m'.lds = m.lds ∧ m'.global = m.global ∧
+        ∀ byte, m.Private g byte → m'.Private g byte) ∨
         ∃ agent : Machine.Agent Group waves, agent.Acts program m m' ∧ agent.Serves g i := fun _ _ _ => by
     have apart : ∀ (m : Machine Group waves) (h : Group) (j : Fin waves) (w : Wave), (h, j) ≠ (g, i) →
         (m.setWave h j w).wave g i = m.wave g i := by
@@ -65,7 +67,7 @@ theorem wave_step_memory {m m' : Machine Group waves} (step : m.Step program m')
       by_cases same : (h, j) = (g, i)
       · cases same
         rw [setWave_wave]
-        exact .inr (.inl ⟨issue, rfl, rfl⟩)
+        exact .inr (.inl ⟨issue, rfl, rfl, fun _ mine => ⟨mine.own, mine.behind⟩⟩)
       · exact .inl (apart _ h j _ same)
     | release h waiting arrived =>
       by_cases same : h = g
@@ -204,8 +206,8 @@ theorem Comes.memory {k pc stop : Nat} {instr : Instr} {queue : Queue} {op : Pen
     {lands : Machine Group waves → Machine Group waves → Prop} (steps : ∀ k, (run k).Step program (run (k + 1)))
     (placed : PlacedAt program pc [instr, waitAll] stop) (rests : Rests g i pc (run k)) (regs : ((run k).wave g i).regs = r)
     (effect : ∀ next, instr.effect r next = .memory queue op) (calm : op.spills = [])
-    (effects : ∀ (m : Machine Group waves) (rest : Wave) (result : Completion), m.Allows g op result → rest.regs = r →
-      lands m (m.complete g i op rest result)) :
+    (effects : ∀ (t : Nat) (rest : Wave) (result : Completion), k ≤ t → (run t).Allows g op result → rest.regs = r →
+      lands (run t) ((run t).complete g i op rest result)) :
     Comes program g i run k pc [instr, waitAll] fun n => Rests g i stop (run n) ∧ ∃ t, k < t ∧ t < n ∧
       ((run t).wave g i).outstanding = [op] ∧ ((run t).wave g i).regs = r ∧ ((run (t + 1)).wave g i).outstanding = [] ∧
       lands (run t) (run (t + 1)) ∧ ((run n).wave g i).regs = ((run (t + 1)).wave g i).regs := by
@@ -277,7 +279,7 @@ theorem Comes.memory {k pc stop : Nat} {instr : Instr} {queue : Queue} {op : Pen
         refine .inl (.inr ⟨⟨by rw [wave]; exact status.trans running', by rw [wave]; exact pc', idle'⟩, n, by omega, by omega,
           by rw [here]; exact pending, by rw [here]; exact regs', idle', ?_, rfl⟩)
         rw [equal]
-        exact effects _ rest result allowed (regs₁.trans regs')
+        exact effects n rest result (by omega) allowed (regs₁.trans regs')
     · rcases wave_step (g := g) (i := i) (steps n) resting.running with still | issued | ⟨agent, acts, serves⟩
       · exact .inl (.inr ⟨⟨by rw [still]; exact resting.running, by rw [still]; exact resting.pc, by rw [still]; exact resting.idle⟩,
           t, early, by omega, by rw [still]; exact facts⟩)
