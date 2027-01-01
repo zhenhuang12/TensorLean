@@ -1,0 +1,266 @@
+{
+  "utc": "2027-01-01T06:18:56.000365+00:00",
+  "host": "smc300x-ccs-aus-a16-40",
+  "target_id": "gfx942:sramecc+:xnack-",
+  "pairs": 48,
+  "rounds": 400,
+  "runs": 10,
+  "cases": {
+    "handoff": {
+      "allowed": [
+        0,
+        1
+      ],
+      "one_xcc": {
+        "1": 96000
+      },
+      "two_xccs": {
+        "0": 70459,
+        "1": 25541
+      }
+    },
+    "handoff_writeback": {
+      "allowed": [
+        1
+      ],
+      "one_xcc": {
+        "1": 96000
+      },
+      "two_xccs": {
+        "1": 96000
+      }
+    },
+    "handoff_cached": {
+      "allowed": [
+        1
+      ],
+      "one_xcc": {
+        "1": 96000
+      },
+      "two_xccs": {
+        "1": 96000
+      }
+    },
+    "handoff_invalidate": {
+      "allowed": [
+        0,
+        1
+      ],
+      "one_xcc": {
+        "1": 96000
+      },
+      "two_xccs": {
+        "0": 27120,
+        "1": 68880
+      }
+    },
+    "handoff_wide_store": {
+      "allowed": [
+        0,
+        1
+      ],
+      "one_xcc": {
+        "1": 96000
+      },
+      "two_xccs": {
+        "1": 96000
+      }
+    },
+    "load": {
+      "allowed": [
+        0,
+        1
+      ],
+      "one_xcc": {
+        "0": 96000
+      },
+      "two_xccs": {
+        "0": 96000
+      }
+    },
+    "load_writeback": {
+      "allowed": [
+        0,
+        1
+      ],
+      "one_xcc": {
+        "0": 96000
+      },
+      "two_xccs": {
+        "0": 96000
+      }
+    },
+    "load_invalidate": {
+      "allowed": [
+        0,
+        1
+      ],
+      "one_xcc": {
+        "1": 96000
+      },
+      "two_xccs": {
+        "0": 96000
+      }
+    },
+    "load_synchronized": {
+      "allowed": [
+        1
+      ],
+      "one_xcc": {
+        "1": 96000
+      },
+      "two_xccs": {
+        "1": 96000
+      }
+    },
+    "overwrite": {
+      "allowed": [
+        1,
+        2
+      ],
+      "one_xcc": {
+        "2": 96000
+      },
+      "two_xccs": {
+        "1": 3481,
+        "2": 92519
+      }
+    },
+    "overwrite_writeback": {
+      "allowed": [
+        2
+      ],
+      "one_xcc": {
+        "2": 96000
+      },
+      "two_xccs": {
+        "2": 96000
+      }
+    },
+    "overwrite_late": {
+      "allowed": [
+        1,
+        2
+      ],
+      "one_xcc": {
+        "2": 96000
+      },
+      "two_xccs": {
+        "1": 1224,
+        "2": 94776
+      }
+    },
+    "own_late": {
+      "allowed": [
+        1,
+        2
+      ],
+      "one_xcc": {
+        "2": 96000
+      },
+      "two_xccs": {
+        "1": 396,
+        "2": 95604
+      }
+    },
+    "atomic_late": {
+      "allowed": [
+        1,
+        16,
+        17
+      ],
+      "one_xcc": {
+        "17": 96000
+      },
+      "two_xccs": {
+        "1": 3540,
+        "17": 92460
+      }
+    },
+    "atomic_seen": {
+      "allowed": [
+        0,
+        1
+      ],
+      "one_xcc": {
+        "1": 96000
+      },
+      "two_xccs": {
+        "0": 3740,
+        "1": 92260
+      }
+    },
+    "own_atomic": {
+      "allowed": [
+        1
+      ],
+      "one_xcc": {
+        "1": 96000
+      },
+      "two_xccs": {
+        "1": 96000
+      }
+    },
+    "own_load": {
+      "allowed": [
+        0,
+        1
+      ],
+      "one_xcc": {
+        "1": 96000
+      },
+      "two_xccs": {
+        "1": 96000
+      }
+    },
+    "neighbours": {
+      "allowed": [
+        513
+      ],
+      "one_xcc": {
+        "513": 96000
+      },
+      "two_xccs": {
+        "513": 96000
+      }
+    },
+    "neighbour_atomic": {
+      "allowed": [
+        2
+      ],
+      "one_xcc": {
+        "2": 96000
+      },
+      "two_xccs": {
+        "2": 96000
+      }
+    },
+    "workgroup_atomic": {
+      "allowed": [
+        1
+      ],
+      "one_xcc": {
+        "1": 192000
+      },
+      "two_xccs": {}
+    },
+    "workgroup_load": {
+      "allowed": [
+        1
+      ],
+      "one_xcc": {
+        "1": 192000
+      },
+      "two_xccs": {}
+    },
+    "next_dispatch": {
+      "allowed": [
+        1
+      ],
+      "one_xcc": {},
+      "two_xccs": {
+        "1": 192000
+      }
+    }
+  }
+}
