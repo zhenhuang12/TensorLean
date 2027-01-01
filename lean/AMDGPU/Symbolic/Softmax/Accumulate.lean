@@ -106,9 +106,9 @@ def MassNear (score : ℕ → ℝ) (blocks : ℕ) (T : Finset ℕ) : WithBot ℚ
   | ⊥, l => |(l : ℝ)| ≤ 1
   | (m : ℚ), l => |(l : ℝ) - mass score m T| ≤ massError blocks * mass score m T
 
-/-- `s` is the weighted sum of the values of the keys `T`. -/
+/-- `s` is the weighted sum of the values of the keys `T`, and almost 0 without any. -/
 def ColumnNear (score value : ℕ → ℝ) (blocks : ℕ) (T : Finset ℕ) : WithBot ℚ → ℚ → Prop
-  | ⊥, s => |(s : ℝ)| ≤ 1
+  | ⊥, s => |(s : ℝ)| ≤ 1 / 10 ^ 12
   | (m : ℚ), s => |(s : ℝ) - column score value m T| ≤
       columnError blocks * columnSize score value m T + columnFloor blocks
 

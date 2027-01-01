@@ -24,16 +24,18 @@ open AMDGPU.Shared AMDGPU.Shared.Flash2 AMDGPU.Lowering
 open CUDA.flash_attention_2.src.csrc.flash_attn.src
 open flash_fwd_launch_template
 
-/-- The specification's domain is the disjoint union of the two parts. On the first one every log-sum-exp is
-a number. On the second one a query exists whose log-sum-exp is `+∞` for every head. -/
+/-- What the specification asks for, row by row. A row that sees a key has a number as its log-sum-exp for every head.
+A row that sees none has `+∞` and the output 0. A launch is in the first part if all its rows are of the first kind, and
+in the second part if one is of the second kind, so every launch is in one of them. -/
 def PartsExpected : Prop :=
   ∀ (B Hk G D : ℕ) (seqlen_q seqlen_k : Fin B → ℕ) (input),
-    let spec := flash_fwd_kernel_spec (𝕜 := ℝ) B Hk G D seqlen_q seqlen_k
-    (spec.Pre () input ↔ (spec.Pre () input ∧ Served input) ∨ (spec.Pre () input ∧ Exceeded input)) ∧
-    ¬(Served input ∧ Exceeded input) ∧
-    (Served input → ∀ b h i, ∃ x : ℝ, (spec.f_math () input).softmax_lse b h i = x) ∧
-    (Exceeded input → ∃ (b : Fin B) (i : Fin (seqlen_q b)), ∀ h : Fin (Hk * G),
-      (spec.f_math () input).softmax_lse b h i = ⊤)
+    let output := (flash_fwd_kernel_spec (𝕜 := ℝ) B Hk G D seqlen_q seqlen_k).f_math () input
+    (∀ (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin (Hk * G)),
+      (RowServed input b i → ∃ x : ℝ, output.softmax_lse b h i = x) ∧
+      (¬RowServed input b i → output.softmax_lse b h i = ⊤ ∧ ∀ d, output.o b i h d = 0)) ∧
+    (Served input ↔ ∀ b i, RowServed input b i) ∧
+    (Exceeded input ↔ ∃ b i, ¬RowServed input b i) ∧
+    (Exceeded input ↔ ¬Served input)
 
 /-- A sequence with queries and without keys lies in the second part, whatever the inputs hold. -/
 def EmptySequenceExpected : Prop :=
