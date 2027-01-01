@@ -54,12 +54,16 @@ end
 theorem prologue_arguments_load : Checked.loadsArguments 64 14 168 prologue.1 prologue.2 = true := by kernel_rfl
 
 /-- From every launch state, on both firmwares and in every interleaving, the kernel has its wait states, is free of
-faults and races, ends in a bounded number of steps and changes only bytes of the outputs. -/
-theorem Object.meets_frame (facts : object.Facts) (once : object.StoresOnce) {firmware : Firmware} {L : Dispatch}
+faults and races, ends in a bounded number of steps and leaves a memory with every property that what its workgroups
+store has under each history of LDS. -/
+theorem Object.meets_result (facts : object.Facts) (once : object.StoresOnce) {firmware : Firmware} {L : Dispatch}
     {before : Memory} (pre : object.spec.pre ℝ L before) {waves : ℕ} (start : Machine L.Group waves)
-    (starts : L.Starts abi firmware 0 before start) :
-    start.Meets object.target (Decode.program object.entries) (object.spec.access ℝ L before) (fun _ => False)
-      (object.spec.frame ℝ L before) := by
+    (starts : L.Starts abi firmware 0 before start) {result : Memory → Prop}
+    (kept : ∀ {B : ℕ} {input : Input object.share object.queries object.keys B} {launch : Launch L.Group 4}
+      {history : L.Group → ℕ → Memory}, Launched L before object.queries object.keys B input →
+      Placement L before object.share object.queries object.keys object.divide B → Prepared object L before launch →
+      result (landed (object.storesUnder launch history).global launch.global)) :
+    start.Meets object.target (Decode.program object.entries) (object.spec.access ℝ L before) (fun _ => False) result := by
   obtain ⟨B, input, holds⟩ := launch_of_pre pre
   have launched := AttnFwdShared.launched holds
   have place := placement pre holds
@@ -97,7 +101,15 @@ theorem Object.meets_frame (facts : object.Facts) (once : object.StoresOnce) {fi
     group_history_nonempty (fun g => (ends g).wf) (fun g => (ends g).time) mixed.words
   obtain ⟨length, outside, unspaced⟩ := facts.spaced
   refine Machine.meets_plans_expected _ _ _ _ _ _ _ _ _ _ _ _ _ _ outside unspaced short family (fun _ _ => rfl)
-    (fun _ _ _ _ joint => absurd rfl joint) fun c => frame_kept facts launched place ready (history := c.1)
+    (fun _ _ _ _ joint => absurd rfl joint) fun c => kept launched place ready (history := c.1)
+
+/-- The kernel changes only bytes of the outputs. -/
+theorem Object.meets_frame (facts : object.Facts) (once : object.StoresOnce) {firmware : Firmware} {L : Dispatch}
+    {before : Memory} (pre : object.spec.pre ℝ L before) {waves : ℕ} (start : Machine L.Group waves)
+    (starts : L.Starts abi firmware 0 before start) :
+    start.Meets object.target (Decode.program object.entries) (object.spec.access ℝ L before) (fun _ => False)
+      (object.spec.frame ℝ L before) :=
+  object.meets_result facts once pre start starts fun launched place ready => frame_kept facts launched place ready
 
 section
 

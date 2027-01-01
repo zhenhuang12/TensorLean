@@ -25,6 +25,9 @@ structure Nodes where
   o : List (Id × List Id)
   /-- How many words a store of the output has, 2 or 4. -/
   width : Nat := 4
+  /-- Whether a store of the output has 16 rows of 8 columns for each lane, like the loads. Tiles without a visible key
+  store their zeros so. Otherwise a store has 2 lanes for each of 128 rows. -/
+  rowwise : Bool := false
   /-- The offset and the word of the log-sum-exp. -/
   sum : Id × Id
 
@@ -85,11 +88,18 @@ def loadForm (place : Nat → Nat → Nat → Nat) (limit first head rows batch 
   let row := first + place k wave lane
   if row.blt limit then rowForm 2 head rows batch x row (8 * (lane % 16)) else outside
 
-/-- Store `k` of `width` words: row `first + 32 * wave + lane % 32`, and `2 * width` columns from
-`2 * width * (2 * k + lane / 32)` on. -/
-def storeForm (width limit first x k wave lane : Nat) : Affine :=
-  let row := first + (32 * wave + lane % 32)
-  if row.blt limit then rowForm 2 12 13 31 x row (2 * (width * (2 * k + lane / 32))) else outside
+/-- The row of the tile that a lane stores. -/
+def storedRow (rowwise : Bool) (k wave lane : Nat) : Nat :=
+  bif rowwise then stacked k wave lane else 32 * wave + lane % 32
+
+/-- The first of the `2 * width` columns that a lane stores. -/
+def storedColumn (rowwise : Bool) (width k lane : Nat) : Nat :=
+  bif rowwise then 8 * (lane % 16) else 2 * (width * (2 * k + lane / 32))
+
+/-- Store `k` of `width` words. -/
+def storeForm (rowwise : Bool) (width limit first x k wave lane : Nat) : Affine :=
+  let row := first + storedRow rowwise k wave lane
+  if row.blt limit then rowForm 2 12 13 31 x row (storedColumn rowwise width k lane) else outside
 
 /-- Waves 0 and 1 store the log-sum-exp. -/
 def sumForm (limit first x wave lane : Nat) : Affine :=
@@ -110,7 +120,7 @@ def forms (run : Run) (group queries keys tile x : Nat) : Forms :=
   run.nodes.q.zipIdx.map (fun entry => (entry.1, loadForm stacked queries (128 * tile) 3 4 22 x entry.2)) ++
     (run.nodes.k.zipIdx.map (fun entry => (entry.1, loadForm stacked keys 0 6 7 25 (x / group) entry.2)) ++
       (run.nodes.v.zipIdx.map (fun entry => (entry.1, loadForm run.valueRow keys 0 9 10 28 (x / group) entry.2)) ++
-        (run.nodes.o.zipIdx.map (fun entry => (entry.1.1, storeForm run.nodes.width queries (128 * tile) x entry.2)) ++
+        (run.nodes.o.zipIdx.map (fun entry => (entry.1.1, storeForm run.nodes.rowwise run.nodes.width queries (128 * tile) x entry.2)) ++
           ((run.nodes.sum.1, sumForm queries (128 * tile) x) ::
             run.decisions.map fun entry => (entry.1, fun _ _ => ⟨entry.2.toNat, []⟩)))))
 
@@ -193,10 +203,10 @@ def boundOf (events : List Event) (interval : Nat) : Nat :=
 /-- What the evaluation of a run decides. -/
 structure Facts (code : Code) (group queries keys tile : Nat) (run : Run) : Prop where
   ends : Ends code AttnFwdShared.known 64 run.last run.events
-  lds : (run.tables tile).check run.graph run.events = true
+  lds : (run.tables tile).sitesOk run.graph run.events = true
   forms : ∀ x < 2, formsOk run.graph (known x tile) 80 4 (run.forms group queries keys tile x) = true
   classified : run.classified = true
-  width : run.nodes.width = 2 ∨ run.nodes.width = 4
+  width : run.nodes.width = 2 ∧ run.nodes.rowwise = false ∨ run.nodes.width = 4
   stored : run.nodes.o.length = run.stores
   complete : run.complete = true
 

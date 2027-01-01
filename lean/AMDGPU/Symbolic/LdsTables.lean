@@ -93,6 +93,15 @@ def check (tables : LdsTables) (G : Graph) (events : List Event) : Bool :=
       ldsEventOk G tables.places tables.waves tables.bytes tables.storing event) &&
     tables.storing.all (tables.checkInterval G events)
 
+/-- `check` without the comparison of what several lanes store in one word. It decides who stores each word, and
+that every access is aligned, in bounds and free of races. -/
+def sitesOk (tables : LdsTables) (G : Graph) (events : List Event) : Bool :=
+  placesOk G tables.known tables.depth tables.waves tables.places &&
+    events.all (ldsEventSpares tables.storing) &&
+    (events.all fun event => !covers event ||
+      ldsEventOk G tables.places tables.waves tables.bytes tables.storing event) &&
+    tables.storing.all (tables.writersListed G events)
+
 /-- No two stores of an interval have a word at the same address node and distance. -/
 def onceOk (tables : LdsTables) (events : List Event) : Bool :=
   tables.storing.all fun interval => distinct (stores interval events)

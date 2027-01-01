@@ -130,12 +130,12 @@ theorem written_cell {run : Run} {queries x y z i : ℕ} {env : Env} {entry : St
   | output k j lane address width kSmall jSmall row there =>
     dsimp only at low high
     by_cases first : byte < address + 2
-    · refine .inl ⟨(⟨z, inside⟩, ⟨128 * y + (32 * i + lane % 32), row⟩, ⟨x, two⟩,
-        ⟨columnOf run.nodes.width k j lane, by have := columnOf_small width kSmall jSmall lane.isLt; omega⟩), ?_⟩
+    · refine .inl ⟨(⟨z, inside⟩, ⟨128 * y + (storedRow run.nodes.rowwise k i lane), row⟩, ⟨x, two⟩,
+        ⟨columnOf run.nodes.rowwise run.nodes.width k j lane, by have := columnOf_small width kSmall jSmall lane.isLt; omega⟩), ?_⟩
       rw [oCell_eq, ← there]
       omega
-    · refine .inl ⟨(⟨z, inside⟩, ⟨128 * y + (32 * i + lane % 32), row⟩, ⟨x, two⟩,
-        ⟨columnOf run.nodes.width k j lane + 1, columnOf_small width kSmall jSmall lane.isLt⟩), ?_⟩
+    · refine .inl ⟨(⟨z, inside⟩, ⟨128 * y + (storedRow run.nodes.rowwise k i lane), row⟩, ⟨x, two⟩,
+        ⟨columnOf run.nodes.rowwise run.nodes.width k j lane + 1, columnOf_small width kSmall jSmall lane.isLt⟩), ?_⟩
       rw [oCell_eq, cell_next, ← there]
       omega
   | sum lane address first row there =>
@@ -216,15 +216,20 @@ theorem oneGlobal (ready : Prepared object L before launch) : OneWriter (object.
       obtain ⟨la, ha⟩ := atA
       obtain ⟨lb, hb⟩ := atB
       dsimp only at la ha lb hb
-      obtain ⟨first, third, row, column⟩ := elements twoV twoW insideV insideW (r := 128 * v.1.2.1 + (32 * v.2 + lane % 32))
-        (r' := 128 * w.1.2.1 + (32 * w.2 + lane' % 32)) (c := columnOf (object.runOf v.1).nodes.width k j lane)
-        (c' := columnOf (object.runOf w.1).nodes.width k' j' lane')
+      obtain ⟨first, third, row, column⟩ := elements twoV twoW insideV insideW (r := 128 * v.1.2.1 + (storedRow (object.runOf v.1).nodes.rowwise k v.2 lane))
+        (r' := 128 * w.1.2.1 + (storedRow (object.runOf w.1).nodes.rowwise k' w.2 lane')) (c := columnOf (object.runOf v.1).nodes.rowwise (object.runOf v.1).nodes.width k j lane)
+        (c' := columnOf (object.runOf w.1).nodes.rowwise (object.runOf w.1).nodes.width k' j' lane')
         row row' (columnOf_small width kSmall jSmall lane.isLt) (columnOf_small width' kSmall' jSmall' lane'.isLt)
         columnOf_even columnOf_even (by omega) (by omega) (by omega) (by omega)
-      have wave : v.2.val = w.2.val := by omega
-      cases groups first (by omega) third wave
-      obtain ⟨rfl, rfl, half⟩ := columnOf_injective width jSmall jSmall' lane.isLt lane'.isLt column
-      obtain rfl : lane = lane' := Fin.ext (by omega)
+      have low := storedRow_small width kSmall v.2.isLt lane.isLt
+      have low' := storedRow_small width' kSmall' w.2.isLt lane'.isLt
+      have group : v.1 = w.1 := Prod.ext (Fin.ext first) (Prod.ext (Fin.ext (by omega)) (Fin.ext third))
+      obtain ⟨g, i⟩ := v
+      obtain ⟨g', i'⟩ := w
+      obtain rfl : g = g' := group
+      obtain ⟨wave, rfl, rfl, sameLane⟩ := spot_injective width i.isLt i'.isLt jSmall jSmall' lane.isLt lane'.isLt (Nat.add_left_cancel row) column
+      obtain rfl : i = i' := Fin.ext wave
+      obtain rfl : lane = lane' := Fin.ext sameLane
       obtain rfl : address = address' := by exact_mod_cast there.trans there'.symm
       exact ⟨rfl, rfl⟩
     | sum lane' address' first' row' there' =>
@@ -240,11 +245,11 @@ theorem oneGlobal (ready : Prepared object L before launch) : OneWriter (object.
         dsimp only at la ha
         exfalso
         by_cases half : byte < address + 2
-        · have apart := place.outputRow (⟨_, insideV⟩, ⟨128 * v.1.2.1 + (32 * v.2 + lane % 32), row⟩, ⟨_, twoV⟩,
+        · have apart := place.outputRow (⟨_, insideV⟩, ⟨128 * v.1.2.1 + (storedRow (object.runOf v.1).nodes.rowwise k v.2 lane), row⟩, ⟨_, twoV⟩,
             ⟨_, Nat.lt_of_succ_lt small⟩) r
           rw [oCell_eq, ← there] at apart
           rcases apart with apart | apart <;> simp only [Width.bytes] at apart <;> omega
-        · have apart := place.outputRow (⟨_, insideV⟩, ⟨128 * v.1.2.1 + (32 * v.2 + lane % 32), row⟩, ⟨_, twoV⟩,
+        · have apart := place.outputRow (⟨_, insideV⟩, ⟨128 * v.1.2.1 + (storedRow (object.runOf v.1).nodes.rowwise k v.2 lane), row⟩, ⟨_, twoV⟩,
             ⟨_, small⟩) r
           rw [oCell_eq, cell_next, ← there] at apart
           rcases apart with apart | apart <;> simp only [Width.bytes] at apart <;> omega
@@ -257,11 +262,11 @@ theorem oneGlobal (ready : Prepared object L before launch) : OneWriter (object.
       obtain ⟨lb, hb⟩ := atB
       dsimp only at la ha lb hb
       by_cases half : byte < address' + 2
-      · have apart := place.outputRow (⟨_, insideW⟩, ⟨128 * w.1.2.1 + (32 * w.2 + lane' % 32), row'⟩, ⟨_, twoW⟩,
+      · have apart := place.outputRow (⟨_, insideW⟩, ⟨128 * w.1.2.1 + (storedRow (object.runOf w.1).nodes.rowwise k' w.2 lane'), row'⟩, ⟨_, twoW⟩,
           ⟨_, Nat.lt_of_succ_lt small⟩) (⟨_, insideV⟩, ⟨_, twoV⟩, ⟨128 * v.1.2.1 + (64 * v.2 + lane), row⟩)
         rw [oCell_eq, lCell_eq, ← there', ← there] at apart
         rcases apart with apart | apart <;> simp only [Width.bytes] at apart <;> omega
-      · have apart := place.outputRow (⟨_, insideW⟩, ⟨128 * w.1.2.1 + (32 * w.2 + lane' % 32), row'⟩, ⟨_, twoW⟩,
+      · have apart := place.outputRow (⟨_, insideW⟩, ⟨128 * w.1.2.1 + (storedRow (object.runOf w.1).nodes.rowwise k' w.2 lane'), row'⟩, ⟨_, twoW⟩,
           ⟨_, small⟩) (⟨_, insideV⟩, ⟨_, twoV⟩, ⟨128 * v.1.2.1 + (64 * v.2 + lane), row⟩)
         rw [oCell_eq, cell_next, lCell_eq, ← there', ← there] at apart
         rcases apart with apart | apart <;> simp only [Width.bytes] at apart <;> omega
@@ -417,11 +422,13 @@ end
 
 /-- Runs whose tables take no fact about the calculated values for granted. -/
 theorem Object.lds_of_check (facts : object.Facts)
+    (checked : ∀ tile < (object.queries + 127) / 128,
+      ((object.run tile).tables tile).check (object.run tile).graph (object.run tile).events = true)
     (plain : ∀ tile < (object.queries + 127) / 128, (object.run tile).lds.numbers = []) : object.LdsHolds := by
   intro L before B input launch launched place ready g access size
   have run := runs_facts facts launched g
   obtain ⟨bounds, time⟩ := run.ends.time
-  exact LdsTables.check_sound run.ends.wf time run.lds launch size (fun i => bare_holds (ready.2 g i))
+  exact LdsTables.check_sound run.ends.wf time (checked _ (lt_of_lt_of_eq g.2.1.isLt launched.gridY)) launch size (fun i => bare_holds (ready.2 g i))
     (plain _ (lt_of_lt_of_eq g.2.1.isLt launched.gridY))
 
 end AMDGPU.AITER.AttnFwdShared

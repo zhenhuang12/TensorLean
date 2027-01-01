@@ -95,20 +95,20 @@ structure Histories (tables : LdsTables) (G : Graph) (events : List Event) (laun
   safe : ∀ lds (stores : Stores Group tables.waves), stores.lds g = historyStores launch G events g lds →
     ∀ i, ∀ event ∈ events, covers event = true → event.Safe stores access g (historyEnv launch g i lds) G
 
-theorem check_histories (wf : G.Wf) (time : timely G bounds events = true) (ok : tables.check G events = true)
+theorem check_histories (wf : G.Wf) (time : timely G bounds events = true) (ok : tables.sitesOk G events = true)
     (once : tables.onceOk events = true) (launch : Launch Group tables.waves) {access : Access}
     (size : access.ldsBytes = tables.bytes) {g : Group} {atoms : Nat → Word}
     (known : ∀ lds, ∀ i : Fin tables.waves, (tables.known i).Holds atoms (historyEnv launch g i lds)) :
     Histories tables G events launch access g := by
-  unfold check at ok
+  unfold sitesOk at ok
   simp only [Bool.and_eq_true] at ok
   obtain ⟨⟨⟨numbers, spares⟩, rest⟩, intervals⟩ := ok
   have hold (lds) : tables.places.Hold G fun i => historyEnv launch g i lds := Places.hold wf numbers (known lds)
   have sites (interval) (listed : interval ∈ tables.storing) := by
     have each := List.all_eq_true.mp intervals interval listed
-    unfold checkInterval writersListed at each
+    unfold writersListed at each
     simp only [Bool.and_eq_true] at each
-    exact each.1.1.1
+    exact each.1.1
   have spared {interval : Nat} (free : interval ∉ tables.storing) {lds : Nat → Memory} {i : Fin tables.waves}
       {entry : Stored} (member : entry ∈ historyStores launch G events g lds interval i) : False := by
     obtain ⟨op, there, stored⟩ := (mem_ldsStoresIn rfl time).mp member

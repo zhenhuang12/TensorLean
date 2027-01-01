@@ -80,6 +80,25 @@ def accessesOk (tables : LdsTables) (G : Graph) (events : List Event) : Bool :=
   events.all fun event => ldsEventSpares tables.storing event && (!covers event ||
     ldsEventOk G tables.places tables.waves tables.bytes tables.storing event)
 
+theorem sites_of_parts (places : placesOk G tables.known tables.depth tables.waves tables.places = true)
+    (accesses : tables.accessesOk G events = true)
+    (intervals : tables.storing.all (tables.writersListed G events) = true) : tables.sitesOk G events = true := by
+  unfold accessesOk at accesses
+  simp only [List.all_eq_true, Bool.and_eq_true] at accesses
+  unfold sitesOk
+  simp only [Bool.and_eq_true]
+  exact ⟨⟨⟨places, List.all_eq_true.mpr fun event member => (accesses event member).1⟩,
+    List.all_eq_true.mpr fun event member => (accesses event member).2⟩, intervals⟩
+
+theorem sites_of_check (ok : tables.check G events = true) : tables.sitesOk G events = true := by
+  unfold check at ok
+  unfold sitesOk
+  simp only [Bool.and_eq_true] at ok ⊢
+  refine ⟨ok.1, List.all_eq_true.mpr fun interval member => ?_⟩
+  have each := List.all_eq_true.mp ok.2 interval member
+  unfold checkInterval at each
+  exact (Bool.and_eq_true_iff.mp each).1
+
 theorem check_of_parts (places : placesOk G tables.known tables.depth tables.waves tables.places = true)
     (accesses : tables.accessesOk G events = true)
     (intervals : tables.storing.all (tables.checkInterval G events) = true) : tables.check G events = true := by
