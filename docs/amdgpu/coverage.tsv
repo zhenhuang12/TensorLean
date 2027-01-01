@@ -63,11 +63,11 @@ lean	lean/Reconstruct/DlfDrf/FwdPipe2D.lean	pass@shared/gfx950/FwdPipe2D.json	pa
 lean	lean/Reconstruct/DlfDrf/LoopDrf.lean	todo	todo	todo
 lean	lean/Reconstruct/DlfDrf/MbarSyncReplay.lean	pass@shared/gfx950/MbarSyncReplay.json	pass@shared/gfx942/MbarSyncReplay.json	todo
 lean	lean/Reconstruct/DlfDrf/Mqa2LoopModel.lean	pass@shared/gfx950/Mqa2LoopModel.json	pass@shared/gfx942/Mqa2LoopModel.json	todo
-lean	lean/Reconstruct/DlfDrf/MqaPipe.lean	pass@shared/gfx950/MqaPipe.json	pass@shared/gfx942/MqaPipe.json	todo
+lean	lean/Reconstruct/DlfDrf/MqaPipe.lean	todo	todo	todo
 lean	lean/Reconstruct/DlfDrf/MqaPipeModel.lean	pass@shared/gfx950/MqaPipeModel.json	pass@shared/gfx942/MqaPipeModel.json	todo
 lean	lean/Reconstruct/DlfDrf/NestedBarLoopDrf.lean	pass@shared/gfx950/NestedBarLoopDrf.json	pass@shared/gfx942/NestedBarLoopDrf.json	todo
 lean	lean/Reconstruct/DlfDrf/PipeBridge.lean	todo	todo	todo
-lean	lean/Reconstruct/DlfDrf/PipeDlf.lean	pass@shared/gfx950/PipeDlf.json	pass@shared/gfx942/PipeDlf.json	todo
+lean	lean/Reconstruct/DlfDrf/PipeDlf.lean	todo	todo	todo
 lean	lean/Reconstruct/DlfDrf/PipeDrf2D.lean	todo	todo	todo
 lean	lean/Reconstruct/DlfDrf/ProofTrack.lean	todo	todo	todo
 lean	lean/Reconstruct/DlfDrf/SimdVec.lean	todo	todo	todo
@@ -79,7 +79,7 @@ lean	lean/Reconstruct/FinalValue.lean	todo	todo	todo
 lean	lean/Reconstruct/FootprintCert.lean	todo	todo	todo
 lean	lean/Reconstruct/FootprintCertExt.lean	todo	todo	todo
 lean	lean/Reconstruct/FootprintCertT.lean	todo	todo	todo
-lean	lean/Reconstruct/GridBridge.lean	pass@shared/gfx950/GridBridge.json	pass@shared/gfx942/GridBridge.json	todo
+lean	lean/Reconstruct/GridBridge.lean	todo	todo	todo
 lean	lean/Reconstruct/Numerics/Approximate.lean	todo	todo	todo
 lean	lean/Reconstruct/Numerics/BoxCond.lean	todo	todo	todo
 lean	lean/Reconstruct/Numerics/BwdReplay.lean	todo	todo	todo
@@ -111,7 +111,7 @@ lean	lean/Reconstruct/StmtElab.lean	todo	todo	todo
 lean	lean/Reconstruct/StructuralCert.lean	todo	todo	todo
 lean	lean/Reconstruct/StructuralReplay.lean	todo	todo	todo
 lean	lean/Reconstruct/StructuralTactic.lean	todo	todo	todo
-lean	lean/Reconstruct/Summary.lean	pass@shared/gfx950/Summary.json	pass@shared/gfx942/Summary.json	todo
+lean	lean/Reconstruct/Summary.lean	todo	todo	todo
 lean	lean/Reconstruct/SummaryTactic.lean	todo	todo	todo
 lean	lean/Reconstruct/Tactic.lean	todo	todo	todo
 lean	lean/Reconstruct/TermEquiv.lean	todo	todo	todo
@@ -175,10 +175,10 @@ specs	specs/CuTe/flash_attention_4/src/flash_attn/cute/flash_fwd_combine.lean	sk
 specs	specs/CuTe/flash_attention_4/src/flash_attn/cute/flash_fwd_sm90.lean	skip@fa4	skip@fa4	todo
 specs	specs/CuTe/flash_attention_4/src/flash_attn/cute/prepare_scheduler.lean	skip@fa4	skip@fa4	todo
 specs	specs/CuTe/flash_attention_4/tests/cute/mask_mod_definitions.lean	skip@fa4	skip@fa4	todo
-instr	ld	pass@instr/gfx950/ld.json	pass@instr/gfx942/ld.json	todo
-instr	ldv	pass@instr/gfx950/ldv.json	pass@instr/gfx942/ldv.json	todo
-instr	st	pass@instr/gfx950/st.json	pass@instr/gfx942/st.json	todo
-instr	stv	pass@instr/gfx950/stv.json	pass@instr/gfx942/stv.json	todo
+instr	ld	todo	todo	todo
+instr	ldv	todo	todo	todo
+instr	st	todo	todo	todo
+instr	stv	todo	todo	todo
 instr	stBulk	pass@instr/gfx950/stBulk.json	pass@instr/gfx942/stBulk.json	todo
 instr	cvtaToGlobal	pass@instr/gfx950/cvtaToGlobal.json	pass@instr/gfx942/cvtaToGlobal.json	todo
 instr	bar	todo	todo	todo
@@ -194,7 +194,7 @@ instr	clcTryCancel	todo	todo	todo
 instr	clcIsCanceled	todo	todo	todo
 instr	clcFirstCtaid	todo	todo	todo
 instr	tmaStore	todo	todo	todo
-instr	cpAsync	pass@instr/gfx950/cpAsync.json	pass@instr/gfx942/cpAsync.json	todo
+instr	cpAsync	todo	todo	todo
 instr	cpAsyncCommit	pass@instr/gfx950/cpAsyncCommit.json	pass@instr/gfx942/cpAsyncCommit.json	todo
 instr	cpAsyncWait	pass@instr/gfx950/cpAsyncWait.json	pass@instr/gfx942/cpAsyncWait.json	todo
 instr	cpAsyncArrive	todo	todo	todo
@@ -214,8 +214,8 @@ instr	warpSync	pass@instr/gfx950/warpSync.json	pass@instr/gfx942/warpSync.json	t
 instr	vote	pass@instr/gfx950/vote.json	pass@instr/gfx942/vote.json	todo
 instr	ballot	pass@instr/gfx950/ballot.json	pass@instr/gfx942/ballot.json	todo
 instr	redux	pass@instr/gfx950/redux.json	pass@instr/gfx942/redux.json	todo
-instr	ldmatrix	pass@instr/gfx950/ldmatrix.json	pass@instr/gfx942/ldmatrix.json	todo
-instr	stmatrix	pass@instr/gfx950/stmatrix.json	pass@instr/gfx942/stmatrix.json	todo
+instr	ldmatrix	todo	todo	todo
+instr	stmatrix	todo	todo	todo
 instr	movSReg	pass@instr/gfx950/movSReg.json	pass@instr/gfx942/movSReg.json	todo
 instr	movSReg64	todo	todo	todo
 instr	mapa	todo	todo	todo
