@@ -28,14 +28,14 @@ theorem onWay_idle {place : Nat} {w : Wave} (idle : w.outstanding = []) : onWay 
   rw [onWay, idle]
   rfl
 
-/-- What a step does to the queues of the waves and to global memory. -/
+/-- What a step does to the queues of the waves and to memory. -/
 inductive Move (program : Program) (m m' : Machine Group waves) : Prop where
   | quiet (waves : ∀ h j, (m'.wave h j).vm = (m.wave h j).vm ∧ (m'.wave h j).outstanding = (m.wave h j).outstanding)
-      (global : m'.global = m.global)
+      (global : m'.global = m.global) (lds : m'.lds = m.lds)
   | issue (h : Group) (j : Fin waves) (op : Pending) (rest : List Pending) (issue : Machine.Issue program (m.wave h j) (m'.wave h j))
       (added : (m'.wave h j).outstanding.Perm (op :: (m.wave h j).outstanding)) (vm : (m'.wave h j).vm = (m.wave h j).vm ++ rest)
       (queued : (m.wave h j).outstanding = [] → rest = [] ∨ rest = [op])
-      (others : ∀ h' j', (h', j') ≠ (h, j) → m'.wave h' j' = m.wave h' j') (global : m'.global = m.global)
+      (others : ∀ h' j', (h', j') ≠ (h, j) → m'.wave h' j' = m.wave h' j') (global : m'.global = m.global) (lds : m'.lds = m.lds)
   | complete (h : Group) (j : Fin waves) (op : Pending) (rest : Wave) (result : Completion) (allowed : m.Allows h op result)
       (after : m' = m.complete h j op rest result) (taken : (m.wave h j).outstanding.Perm (op :: rest.outstanding))
       (vm : rest.vm = (m.wave h j).vm ∨ (m.wave h j).vm = op :: rest.vm)
@@ -48,7 +48,7 @@ theorem move_of {program : Program} {m m' : Machine Group waves} (step : m.Step 
       Machine.setWave_other m w other
     have whole := issue
     have quiet (vm : w.vm = (m.wave h j).vm) (all : w.outstanding = (m.wave h j).outstanding) : Move program m (m.setWave h j w) := by
-      refine .quiet (fun h' j' => ?_) rfl
+      refine .quiet (fun h' j' => ?_) rfl rfl
       by_cases same : (h', j') = (h, j)
       · cases same
         rw [here]
@@ -60,16 +60,16 @@ theorem move_of {program : Program} {m m' : Machine Group waves} (step : m.Step 
     | @memory instr size queue op running fetch effect =>
       cases queue with
       | vm =>
-        refine .issue h j op [op] (here.symm ▸ whole) (here.symm ▸ ?_) (here.symm ▸ rfl) (fun _ => .inr rfl) others rfl
+        refine .issue h j op [op] (here.symm ▸ whole) (here.symm ▸ ?_) (here.symm ▸ rfl) (fun _ => .inr rfl) others rfl rfl
         simp only [Wave.outstanding, Wave.enqueue, List.append_assoc]
         exact List.perm_middle
       | lgkm =>
-        refine .issue h j op [] (here.symm ▸ whole) (here.symm ▸ ?_) (here.symm ▸ (List.append_nil _).symm) (fun _ => .inl rfl) others rfl
+        refine .issue h j op [] (here.symm ▸ whole) (here.symm ▸ ?_) (here.symm ▸ (List.append_nil _).symm) (fun _ => .inl rfl) others rfl rfl
         simp only [Wave.outstanding, Wave.enqueue]
         rw [← List.append_assoc, List.append_assoc]
         exact List.perm_middle
       | flat =>
-        refine .issue h j op [] (here.symm ▸ whole) (here.symm ▸ ?_) (here.symm ▸ (List.append_nil _).symm) (fun _ => .inl rfl) others rfl
+        refine .issue h j op [] (here.symm ▸ whole) (here.symm ▸ ?_) (here.symm ▸ (List.append_nil _).symm) (fun _ => .inl rfl) others rfl rfl
         simp only [Wave.outstanding, Wave.enqueue]
         rw [← List.append_assoc]
         exact (List.perm_append_singleton ..)
@@ -88,7 +88,7 @@ theorem move_of {program : Program} {m m' : Machine Group waves} (step : m.Step 
     rw [← List.append_assoc, ← List.append_assoc]
     exact List.perm_middle
   | release h =>
-    refine .quiet (fun h' j' => ?_) rfl
+    refine .quiet (fun h' j' => ?_) rfl rfl
     by_cases same : h' = h
     · subst same
       rw [Machine.openBarrier_self]
@@ -266,7 +266,7 @@ theorem sound_start (C : ClusterRun program run place site) : Sound program run 
 theorem sound_step (C : ClusterRun program run place site) {n : Nat} (sound : ∀ k ≤ n, Sound program run place site k) :
     Sound program run place site (n + 1) := by
   have now := sound n le_rfl
-  rcases move_of (C.steps n) with ⟨same, global⟩ | ⟨h, j, op, rest, issue, added, vm, queued, others, global⟩ |
+  rcases move_of (C.steps n) with ⟨same, global, -⟩ | ⟨h, j, op, rest, issue, added, vm, queued, others, global, -⟩ |
     ⟨h, j, op, rest, result, allowed, after, taken, vm⟩
   · have way : ∀ member, (sent (n + 1) member) = sent n member := fun member => onWay_perm (.of_eq (same _ _).2)
     have all : came (n + 1) = came n := funext fun member => by rw [landed_succ, way, Nat.sub_self, Nat.add_zero]

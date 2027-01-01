@@ -124,11 +124,11 @@ def Behind (run : Nat → Machine Group waves) (arrivals : Nat → Nat) (g : Gro
     (sync = true → ∃ seen, t < seen ∧ seen ≤ n ∧ (arrivals t / expected + 1) * expected ≤ arrivals seen)
 
 /-- The wave starts with any operations outstanding that leave the operands alone. The word counts the arrivals of all warps, one
-at a time. While the wave waits, the others do fewer than `period` arrivals after the start of the round, so that the word tells
-the round from later ones.
+at a time. `CountRowExpected` derives this from the run.
 
 The wave is inside the row until it is behind it, so it never passes a barrier whose round has not ended. In a fair run it
-gets behind the row, for `barrier.sync` if its round ends. -/
+gets behind the row, for `barrier.sync` if its round ends and the wave, while it still waits after that, does not fall a whole `period`
+behind. A wave that is not served for that many arrivals finds the word of its own round again. -/
 def CountBarrierExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
   ∀ (program : Program) (g : Group) (i : Fin waves) (run : Nat → Machine Group waves) (arrivals : Nat → Nat) (c : CountRegs)
     (sync : Bool) (m expected place from' pc stop : Nat) (lane : Fin 64),
@@ -145,14 +145,13 @@ def CountBarrierExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop
     (r.sgpr c.expected).toNat = expected →
     (∀ k, from' ≤ k → (((run k).lds g).read place).toNat = arrivals k % (2 ^ m * expected) ∧
       (arrivals (k + 1) = arrivals k ∨ arrivals (k + 1) = arrivals k + 1)) →
-    (sync = true → ∀ t k, Arrives run arrivals g i from' t → t < k → (∀ n, n ≤ k → ¬behind n) →
-      arrivals k < arrivals t / expected * expected + 2 ^ m * expected) →
     (∀ n, from' ≤ n → (∃ before, before ≤ n ∧ behind before) ∨
       ((run n).wave g i).status = .running ∧ ∃ passed, passed <+: c.code sync m ∧
         PlacedAt program pc passed ((run n).wave g i).pc) ∧
     (Machine.Fair program run →
       (sync = true → ∀ t, Arrives run arrivals g i from' t → (∀ n, n ≤ t → ¬behind n) →
-        ∃ n, t < n ∧ (arrivals t / expected + 1) * expected ≤ arrivals n) →
+        ∃ n, t < n ∧ (arrivals t / expected + 1) * expected ≤ arrivals n ∧ ∀ k, n ≤ k → (∀ j, j ≤ k → ¬behind j) →
+          arrivals k < arrivals t / expected * expected + 2 ^ m * expected) →
       ∃ n, behind n)
 
 end AMDGPU.Lowering.Rows
