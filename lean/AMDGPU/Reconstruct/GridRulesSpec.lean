@@ -1,4 +1,5 @@
 import AMDGPU.Lowering.Instr.FairRowSpec
+import AMDGPU.Reconstruct.ClaimSpec
 import AMDGPU.Reconstruct.CtaRulesSpec
 import AMDGPU.Reconstruct.PipelineCodeSpec
 
@@ -9,7 +10,7 @@ so there is no structured form of it. What the structured files add are deadlock
 
 gfx942 and gfx950 cannot cancel the launch of a workgroup. The rule `GridStep.clc` gives each cluster that has not started to at most one
 request. An atomic counter does the same: the number that it hands out names a cluster, and the program runs the work of a
-cluster only for the claim that got its number. `LaunchPhase.canceled` is then a number that was handed out. The answer reaches the
+cluster only for the claim that got its number. `LaunchPhase.canceled` is then a number that was handed out. The canceled workgroup itself does start on AMD, see `ClaimSpec`. The answer reaches the
 other workgroups of a cluster (`multicast`) by `CtaStepRow.remote`. -/
 
 namespace AMDGPU.Pipeline
@@ -29,6 +30,10 @@ structure GridStepRow (Group : Type) [DecidableEq Group] (waves : Nat) : Prop wh
   /-- `GridStep.clc`: a claim is one atomic step that hands out the old number. No two claims get one cluster, and the claims take all. -/
   claim : AtomRowExpected Group waves
   claims : ClaimsExpected Group waves
+  /-- `LaunchPhase`: whatever PTX cancels, the work of each cluster is done once, and the claims do the same work. -/
+  canceling : CancelingWorkExpected
+  extremes : CancelingExtremesExpected
+  claimed : ClaimedWorkExpected Group waves
   /-- `Launch.clcResponse`: the first workgroup of the cluster with a number. -/
   response : ClusterNumberExpected
   /-- `GridGoesWrong`: without races outstanding operations do not conflict, and neither do the next ones. -/
