@@ -30,20 +30,20 @@ theorem arrives {bar expected pc stop k : Nat} (apart : c.Apart) (fits : bar < 2
   exact (congrArg BitVec.toNat step.place.1).trans word
 
 /-- From step `s` on the buffer has the source, and `sent` has the next number. -/
-structure Filled (p : RemotePlaces) (run : Nat → Machine Group waves) (source : Nat → Word) (round k m s : Nat) : Prop where
+structure Filled (p : RemotePlaces) (run : Nat → Machine Group waves) (total : Nat → Nat) (source : Nat → Word) (round k m s : Nat) : Prop where
   order : k < s ∧ s < m
-  before : ∀ j, k ≤ j → j ≤ s → counter (run j) p.sent = round
+  before : ∀ j, k ≤ j → j ≤ s → total j = round
   after : ∀ j, s < j → j ≤ m → ∀ w < p.words, (run j).global.read (p.buffer + 4 * w) = source w
-  next : counter (run (s + 1)) p.sent = round + 1
+  next : total (s + 1) = round + 1
 
-theorem sends {pc stop k round : Nat} (apart : c.Apart) (legal : Legal p) (placed : PlacedAt program pc (c.send p) stop) (small : round + 1 < 2 ^ 32)
+theorem sends {pc stop k round : Nat} {total : Nat → Nat} (apart : c.Apart) (legal : Legal p) (placed : PlacedAt program pc (c.send p) stop)
     (steps : ∀ k, (run k).Step program (run (k + 1)))
     (alone : Alone live (fun space byte => Words .lds p.src p.words space byte ∨ Words .global p.buffer p.words space byte ∨
       WordAt .global p.sent space byte) g i run k)
-    (rests : Rests g i pc (run k)) (ready : c.Ready ((run k).wave g i).regs lane) (sent : counter (run k) p.sent = round) :
+    (rests : Rests g i pc (run k)) (ready : c.Ready ((run k).wave g i).regs lane) (totals : Totals run p.sent total) (sent : total k = round) :
     let source (w : Nat) : Word := ((run k).lds g).read (p.src + 4 * w)
-    Course program g i run k stop (fun m => Lives live k m → counter (run m) p.sent = round ∨ ∃ s, Filled p run source round k m s) ends fun m =>
-      Rests g i stop (run m) ∧ (Lives live k m → ∃ s, Filled p run source round k m s) := by
+    Course program g i run k stop (fun m => Lives live k m → total m = round ∨ ∃ s, Filled p run total source round k m s) ends fun m =>
+      Rests g i stop (run m) ∧ (Lives live k m → ∃ s, Filled p run total source round k m s) := by
   intro source
   obtain ⟨middle, copy, signal⟩ := placed.split
   have low := signal.rises
@@ -53,9 +53,9 @@ theorem sends {pc stop k round : Nat} (apart : c.Apart) (legal : Legal p) (place
       WordAt .global p.sent space byte) .global p.buffer p.words .global (p.sent + x) := fun x less =>
     ⟨.inr (.inr ⟨rfl, by omega, by omega⟩), fun inside => by have := inside.2.1; have := inside.2.2; have := legal.apart; omega⟩
   have still : ∀ m, Stay live (Outside (fun space byte => Words .lds p.src p.words space byte ∨ Words .global p.buffer p.words space byte ∨
-      WordAt .global p.sent space byte) .global p.buffer p.words) g run k m → Lives live k m → ∀ j, k ≤ j → j ≤ m → counter (run j) p.sent = round :=
-    fun m stay lives j after before =>
-      (congrArg BitVec.toNat (stay.read (space := .global) inSent after before (lives.part le_rfl before))).trans sent
+      WordAt .global p.sent space byte) .global p.buffer p.words) g run k m → Lives live k m → ∀ j, k ≤ j → j ≤ m → total j = round :=
+    fun m stay lives j after before => (totals.still after fun q low high => congrArg BitVec.toNat
+      (stay.read (space := .global) inSent low (high.trans before) (lives.part le_rfl (high.trans before)))).trans sent
   have fits : ∀ w < p.words, Fits .lds (p.src + 4 * w) := fun w few => by
     change p.src + 4 * w < 2 ^ 32
     have := legal.src
@@ -78,7 +78,7 @@ theorem sends {pc stop k round : Nat} (apart : c.Apart) (legal : Legal p) (place
       WordAt .global p.sent space byte) g run k₁ s ∧ Stay live (fun space byte => Words .lds p.src p.words space byte ∨
       Words .global p.buffer p.words space byte ∨ WordAt .global p.sent space byte) g run (s + 1) m ∧
       WordStep g .global p.sent (AtomicOp.add.eval (((run s).memory g .global).read p.sent) 1 0)
-        (run s) (run (s + 1)) → Lives live k m → Filled p run source round k m s := by
+        (run s) (run (s + 1)) → Lives live k m → Filled p run total source round k m s := by
     rintro m s ⟨from_, before, first, last, step⟩ lives
     have before' := still s (kept₁.trans (first.fewer fun _ _ inside => inside.1)) (lives.part le_rfl (by omega))
     have inBuffer : ∀ w < p.words, Owns (fun space byte => Words .lds p.src p.words space byte ∨ Words .global p.buffer p.words space byte ∨
@@ -93,11 +93,13 @@ theorem sends {pc stop k round : Nat} (apart : c.Apart) (legal : Legal p) (place
           have := legal.apart
           omega) fun x less => ⟨rfl, by omega, by omega⟩
       exact (last.read (inBuffer w small) after upto (lives.part (by omega) upto)).trans (c'.trans (b.trans a))
-    · refine (congrArg BitVec.toNat step.place.1).trans ?_
-      change ((run s).global.read p.sent + 1#32).toNat = _
-      rw [BitVec.toNat_add]
-      change (counter (run s) p.sent + 1) % 2 ^ 32 = _
-      rw [before' s (by omega) le_rfl, Nat.mod_eq_of_lt small]
+    · have new : counter (run (s + 1)) p.sent = (counter (run s) p.sent + 1) % 2 ^ 32 :=
+        (congrArg BitVec.toNat step.place.1).trans (BitVec.toNat_add ..)
+      have old := before' s (by omega) le_rfl
+      have := totals.rises s
+      have := totals.slow s
+      rw [totals.word, totals.word] at new
+      omega
   refine (WordRegs.acts (space := .global) (op := .add) (dst := none) (data := c.one) apart.words (show p.sent < 2 ^ 64 by omega) signal steps
     (alone.later after₁) rests₁ ready₁ one (by simp at away ⊢; tauto) (by decide)).weaken (fun m after₂ there => ?_) fun m after₂ there lives => ?_
   · obtain ⟨rests₂, -, s, done, -⟩ := there
@@ -107,24 +109,21 @@ theorem sends {pc stop k round : Nat} (apart : c.Apart) (legal : Legal p) (place
     · exact .inr ⟨s, filled m s done lives⟩
 
 /-- The receiver. `source` is what the buffer has once `sent` has the next number. -/
-theorem receives {pc stop k round expected : Nat} {source : Nat → Word} (apart : c.Apart) (legal : Legal p) (placed : c.Receives p program pc stop)
+theorem receives {pc stop k round expected : Nat} {total : Nat → Nat} {source : Nat → Word} (apart : c.Apart) (legal : Legal p) (placed : c.Receives p program pc stop)
     (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live (Words .lds p.dst p.words) g i run k) (rests : Rests g i pc (run k))
     (ready : c.Ready ((run k).wave g i).regs lane) (limit : LaneIs ((run k).wave g i).regs c.limit lane (phaseLimit expected))
-    (want : (((run k).wave g i).regs.sgpr c.want).toNat = round + 1) (rises : ∀ k, counter (run k) p.sent ≤ counter (run (k + 1)) p.sent)
-    (reads : ∀ j, k ≤ j → round + 1 ≤ counter (run j) p.sent → Lives live k j → ∀ w < p.words, (run j).global.read (p.buffer + 4 * w) = source w) :
-    Course program g i run k stop (fun _ => True) (∃ reached, ∀ j, reached ≤ j → round + 1 ≤ counter (run j) p.sent) fun m => Rests g i stop (run m) ∧
-      (Lives live k m → ∃ t, k ≤ t ∧ t < m ∧ round + 1 ≤ counter (run t) p.sent ∧ ArrivesAt g p.bar expected (run t) (run (t + 1)) ∧
+    (want : (((run k).wave g i).regs.sgpr c.want).toNat = (round + 1) % 2 ^ 32) (totals : Totals run p.sent total)
+    (near : ∀ j, k ≤ j → live j → Near (total j) (round + 1))
+    (reads : ∀ j, k ≤ j → round + 1 ≤ total j → Lives live k j → ∀ w < p.words, (run j).global.read (p.buffer + 4 * w) = source w) :
+    Course program g i run k stop (fun _ => True) (∃ reached, ∀ j, reached ≤ j → round + 1 ≤ total j ∧ Near (total j) (round + 1)) fun m => Rests g i stop (run m) ∧
+      (Lives live k m → ∃ t, k ≤ t ∧ t < m ∧ round + 1 ≤ total t ∧ ArrivesAt g p.bar expected (run t) (run (t + 1)) ∧
         ∀ w < p.words, ((run t).lds g).read (p.dst + 4 * w) = source w) := by
   obtain ⟨middle, wait, placed⟩ := placed
   obtain ⟨middle', copy, arrive⟩ := placed.split
   have low := copy.rises
   have low' := arrive.rises
   have away := apart.kept c.limit (by simp)
-  have up : ∀ a b, a ≤ b → counter (run a) p.sent ≤ counter (run b) p.sent := fun a b before => by
-    induction b, before using Nat.le_induction with
-    | base => exact le_rfl
-    | succ b _ step => exact step.trans (rises b)
-  refine Course.append ((WordRegs.waits apart.words (show p.sent < 2 ^ 64 by have := legal.sent; omega) wait steps alone rests ready.words want).weaken
+  refine Course.append ((WordRegs.waits apart.words (show p.sent < 2 ^ 64 by have := legal.sent; omega) wait steps alone rests ready.words want totals near).weaken
     (fun _ _ there => there) fun _ _ _ => trivial) (by omega) fun k₁ after₁ there => ?_
   obtain ⟨rests₁, -, keeps₁, seen, from_, before, came, -⟩ := there
   have ready₁ := ready.words.keep apart.words keeps₁ (List.Subset.refl _) (by simpa using apart.words.below)
@@ -136,9 +135,9 @@ theorem receives {pc stop k round expected : Nat} {source : Nat → Word} (apart
     change p.dst + 4 * w < 2 ^ 32
     have := legal.dst
     omega
-  have copied := WordRegs.copies (ends := ∃ reached, ∀ j, reached ≤ j → round + 1 ≤ counter (run j) p.sent) (from' := (.global, p.buffer)) (to' := (.lds, p.dst)) (source := source) (known := Lives live k k₁) apart.words
+  have copied := WordRegs.copies (ends := ∃ reached, ∀ j, reached ≤ j → round + 1 ≤ total j ∧ Near (total j) (round + 1)) (from' := (.global, p.buffer)) (to' := (.lds, p.dst)) (source := source) (known := Lives live k k₁) apart.words
     fits fits' steps (alone.later after₁) rests₁ ready₁ (fun w few x less => ⟨rfl, by omega, by omega⟩)
-    (fun known j after _ lives w few => reads j (by omega) (came.trans (up seen j (by omega))) (fun q low high =>
+    (fun known j after _ lives w few => reads j (by omega) ((came known).trans (totals.up (by omega))) (fun q low high =>
       (Nat.lt_or_ge q k₁).elim (known q low) fun late => lives q late high) w few) p.words le_rfl middle' copy
   refine Course.append (copied.weaken (fun _ _ there => there) fun _ _ _ => trivial) (by omega) fun k₂ after₂ there => ?_
   obtain ⟨rests₂, keeps₂, -, done⟩ := there
@@ -147,7 +146,7 @@ theorem receives {pc stop k round expected : Nat} {source : Nat → Word} (apart
   refine (arrives apart (show p.bar < 2 ^ 32 by have := legal.bar; omega) arrive steps (alone.later (by omega)) rests₂ ready₂ limit₂).weaken
     (fun m after₃ there => ?_) fun _ _ _ => trivial
   obtain ⟨rests₃, t, from', before', kept, step⟩ := there
-  refine ⟨rests₃, fun lives => ⟨t, by omega, before', came.trans (up seen t (by omega)), step, fun w small => ?_⟩⟩
+  refine ⟨rests₃, fun lives => ⟨t, by omega, before', (came (lives.part le_rfl (by omega))).trans (totals.up (by omega)), step, fun w small => ?_⟩⟩
   have here := done (lives.part le_rfl (by omega)) (lives.part after₁ (by omega)) w small
   exact (kept.read (space := .lds) (fun x less => ⟨rfl, by omega, by omega⟩) kept.le le_rfl (lives.part (by omega) (by omega))).trans here
 
@@ -155,19 +154,15 @@ end RemoteRegs
 
 open RemoteRegs in
 theorem remote_copy_expected : RemoteCopyExpected Group waves := by
-  intro program run c c' p sender receiver round expected goSend goTake pcSend pcTake stopSend stopTake laneSend laneTake apart apart' legal positive small
+  intro program run c c' p total sender receiver round expected goSend goTake pcSend pcTake stopSend stopTake laneSend laneTake apart apart' legal positive
     sending receiving steps restsSend readySend restsTake readyTake limit want rules taken
-  have up : ∀ a b, a ≤ b → counter (run a) p.sent ≤ counter (run b) p.sent := fun a b before => by
-    induction b, before using Nat.le_induction with
-    | base => exact le_rfl
-    | succ b _ step => exact step.trans (rules.rises b)
-  have send := fun ends => (sends (ends := ends) apart legal sending small steps rules.sends restsSend readySend rules.sent).strip positive
-  have late : ∀ j, round + 1 ≤ counter (run j) p.sent → goSend < j := fun j some_ => by
+  have send := fun ends => Course.strip (ends := ends) positive (sends apart legal sending steps rules.sends restsSend readySend rules.totals rules.sent)
+  have late : ∀ j, round + 1 ≤ total j → goSend < j := fun j some_ => by
     by_contra early
-    have := up j goSend (by omega)
+    have := rules.totals.up (a := j) (b := goSend) (by omega)
     have := rules.sent
     omega
-  have reads : ∀ j, goTake ≤ j → round + 1 ≤ counter (run j) p.sent → Lives (NotYet receiver.1 receiver.2 run goTake stopTake) goTake j →
+  have reads : ∀ j, goTake ≤ j → round + 1 ≤ total j → Lives (NotYet receiver.1 receiver.2 run goTake stopTake) goTake j →
       ∀ w < p.words, (run j).global.read (p.buffer + 4 * w) = ((run goSend).lds sender.1).read (p.src + 4 * w) := fun j _ some_ lives w small' => by
     have after := late j some_
     rcases (send True).safe j (Nat.le_of_lt after) with ⟨b, -, before, rests, s, filled⟩ | ⟨-, early | ⟨s, filled⟩⟩
@@ -183,16 +178,17 @@ theorem remote_copy_expected : RemoteCopyExpected Group waves := by
       exact (all j before le_rfl).trans here
     · omega
     · exact filled.after j filled.order.2 le_rfl w small'
-  have take := Course.strip (during := fun _ => True) positive ((receives apart' legal receiving steps rules.takes restsTake readyTake limit want rules.rises
-    reads).weaken (fun _ _ there => there) fun _ _ _ _ => trivial)
-  have done : ∀ b, (Rests receiver.1 receiver.2 stopTake (run b) ∧ ∃ t, goTake ≤ t ∧ t < b ∧ round + 1 ≤ counter (run t) p.sent ∧
+  have take := Course.strip (during := fun _ => True) (ends := ∃ reached, ∀ j, reached ≤ j → round + 1 ≤ total j) positive
+    ((receives apart' legal receiving steps rules.takes restsTake readyTake limit want rules.totals rules.near reads).weaken (fun _ _ there => there)
+      (fun _ _ _ _ => trivial) fun ⟨never, reached, all⟩ => ⟨max reached goTake, fun j after => ⟨all j (by omega), rules.near j (by omega) (never j (by omega))⟩⟩)
+  have done : ∀ b, (Rests receiver.1 receiver.2 stopTake (run b) ∧ ∃ t, goTake ≤ t ∧ t < b ∧ round + 1 ≤ total t ∧
       ArrivesAt receiver.1 p.bar expected (run t) (run (t + 1)) ∧
       ∀ w < p.words, ((run t).lds receiver.1).read (p.dst + 4 * w) = ((run goSend).lds sender.1).read (p.src + 4 * w)) → taken b :=
     fun b ⟨rests, t, from_, before, some_, step, data⟩ => ⟨rests, t, late t some_, from_, before, step, data⟩
   refine ⟨fun k after => ((send True).safe k after).imp (fun ⟨b, low, before, there⟩ => ⟨b, low, before, there.1⟩) fun inside => inside.1.1,
     fun k after => (take.safe k after).imp (fun ⟨b, _, before, there⟩ => ⟨b, before, done b there⟩) fun inside => inside.1.1, fun fair => ?_⟩
   obtain ⟨b, low, rests, s, filled⟩ := (send True).fair fair trivial
-  obtain ⟨b', -, there⟩ := take.fair fair ⟨s + 1, fun j after => filled.next.ge.trans (up _ j after)⟩
+  obtain ⟨b', -, there⟩ := take.fair fair ⟨s + 1, fun j after => filled.next.ge.trans (rules.totals.up after)⟩
   exact ⟨⟨b, low, rests⟩, b', done b' there⟩
 
 theorem mapa_expected : MapaExpected := by
@@ -326,7 +322,7 @@ theorem try_cancel_expected : TryCancelExpected Group waves := by
         have d := kept₇.read (others (dst + 12) 2 (by omega) (by omega)) kept₇.le le_rfl (part _ _ (by omega) (by omega))
         exact d.trans (word₂ (part _ _ (by omega) (by omega)))
       | 3, _ => exact word₃ (part _ _ (by omega) (by omega))
-  have course := course.strip positive
+  have course := Course.strip (ends := True) positive (course.weaken (fun _ _ there => there) (fun _ _ kept => kept) fun _ => trivial)
   refine ⟨fun k after => (course.safe k after).imp (fun ⟨b, _, before, there⟩ => ⟨b, before, there⟩) fun inside => inside.1.1, fun fair => ?_⟩
   obtain ⟨b, -, there⟩ := course.fair fair trivial
   exact ⟨b, there⟩

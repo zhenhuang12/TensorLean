@@ -100,7 +100,7 @@ def NotYet (g : Group) (i : Fin waves) (run : Nat → Machine Group waves) (k st
 
 /-- What holds as long as the wave has not been at the end holds until the first time that it is there. -/
 theorem Course.strip {k stop : Nat} {during goal : Nat → Prop} {ends : Prop} (positive : Positive program)
-    (course : Course program g i run k stop (fun m => Lives (NotYet g i run k stop) k m → during m) ends
+    (course : Course program g i run k stop (fun m => Lives (NotYet g i run k stop) k m → during m) ((∀ q, k ≤ q → NotYet g i run k stop q) ∧ ends)
       fun m => Rests g i stop (run m) ∧ (Lives (NotYet g i run k stop) k m → goal m)) :
     Course program g i run k stop during ends fun m => Rests g i stop (run m) ∧ goal m := by
   have lives : ∀ m, (∀ j, k ≤ j → j < m → ((run j).wave g i).pc < stop) → Lives (NotYet g i run k stop) k m := fun m low q from_ before b after upto rests => by
@@ -114,11 +114,18 @@ theorem Course.strip {k stop : Nat} {during goal : Nat → Prop} {ends : Prop} (
     · have here := inside n after le_rfl
       exact .inr ⟨here.1, here.2 (lives n fun j low high => (inside j low (by omega)).1.2.2 positive)⟩
   · intro fair done
-    obtain ⟨n, after, holds⟩ := course.fair fair done
+    obtain ⟨n, after, rests⟩ : ∃ n, k ≤ n ∧ Rests g i stop (run n) := by
+      by_cases never : ∀ q, k ≤ q → NotYet g i run k stop q
+      · obtain ⟨n, after, holds⟩ := course.fair fair ⟨never, done⟩
+        exact ⟨n, after, holds.1⟩
+      · unfold NotYet at never
+        push Not at never
+        obtain ⟨_, _, b, after, _, rests⟩ := never
+        exact ⟨b, after.le, rests⟩
     rcases course.first n after with ⟨m, from_, before, holds, inside⟩ | inside
     · exact ⟨m, from_, holds.1, holds.2 (lives m fun j low high => (inside j low high).1.2.2 positive)⟩
     · have := (inside n after le_rfl).1.2.2 positive
-      have := holds.1.pc
+      have := rests.pc
       omega
 
 theorem Course.append {from' high high' : Nat} {during goal between : Nat → Prop} {ends : Prop}

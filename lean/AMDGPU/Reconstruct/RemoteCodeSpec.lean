@@ -69,10 +69,11 @@ structure Ready (r : Regs) (lane : Fin 64) : Prop where
 end RemoteRegs
 
 /-- What both may assume of each other and of all others. Until the sender is past its code, nobody else writes the source, the buffer and `sent`. From then
-until the receiver is past its code, nobody writes the buffer. `sent` never decreases, and had the number `round` when the sender began. Until the receiver
-is past its code, nobody else writes the destination. Others may arrive at the mbarrier. -/
-structure RemoteRules (p : RemotePlaces) (run : Nat → Machine Group waves) (sender receiver : Group × Fin waves) (round goSend goTake stopSend stopTake : Nat) :
-    Prop where
+until the receiver is past its code, nobody writes the buffer. The total of `sent` was `round` when the sender began, for any `round`. While the receiver waits
+it is less than `2 ^ 31` away from `round + 1`, as the next copies over this buffer come after this one. Until the receiver is past its code, nobody else
+writes the destination. Others may arrive at the mbarrier. -/
+structure RemoteRules (p : RemotePlaces) (run : Nat → Machine Group waves) (sender receiver : Group × Fin waves) (total : Nat → Nat)
+    (round goSend goTake stopSend stopTake : Nat) : Prop where
   sends : ∀ k, goSend ≤ k → (run (k + 1)).wave sender.1 sender.2 = (run k).wave sender.1 sender.2 →
     (∀ b, goSend < b → b ≤ k → ¬Rests sender.1 sender.2 stopSend (run b)) →
     OwnSame (fun space byte => Words .lds p.src p.words space byte ∨ Words .global p.buffer p.words space byte ∨ WordAt .global p.sent space byte)
@@ -80,8 +81,9 @@ structure RemoteRules (p : RemotePlaces) (run : Nat → Machine Group waves) (se
   held : ∀ k b, goSend < b → b ≤ k → Rests sender.1 sender.2 stopSend (run b) →
     (∀ b', goTake < b' → b' ≤ k → ¬Rests receiver.1 receiver.2 stopTake (run b')) →
     ∀ w < p.words, (run (k + 1)).global.read (p.buffer + 4 * w) = (run k).global.read (p.buffer + 4 * w)
-  sent : counter (run goSend) p.sent = round
-  rises : ∀ k, counter (run k) p.sent ≤ counter (run (k + 1)) p.sent
+  totals : Totals run p.sent total
+  sent : total goSend = round
+  near : ∀ k, goTake ≤ k → (∀ b, goTake < b → b ≤ k → ¬Rests receiver.1 receiver.2 stopTake (run b)) → Near (total k) (round + 1)
   takes : ∀ k, goTake ≤ k → (run (k + 1)).wave receiver.1 receiver.2 = (run k).wave receiver.1 receiver.2 →
     (∀ b, goTake < b → b ≤ k → ¬Rests receiver.1 receiver.2 stopTake (run b)) →
     OwnSame (Words .lds p.dst p.words) receiver.1 (run k) (run (k + 1))
@@ -97,15 +99,15 @@ structure ArrivesAt (g : Group) (bar expected : Nat) (before after : Machine Gro
 /-- `cp.async.bulk` between two CTAs. The sender goes on whatever the receiver does. The receiver is past its code only after one step in which it arrives at the
 mbarrier, and in that step the destination has the words that the source had when the sender began. In a fair run both get past their code. -/
 def RemoteCopyExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
-  ∀ (program : Program) (run : Nat → Machine Group waves) (c c' : RemoteRegs) (p : RemotePlaces) (sender receiver : Group × Fin waves)
+  ∀ (program : Program) (run : Nat → Machine Group waves) (c c' : RemoteRegs) (p : RemotePlaces) (total : Nat → Nat) (sender receiver : Group × Fin waves)
     (round expected goSend goTake pcSend pcTake stopSend stopTake : Nat) (laneSend laneTake : Fin 64),
-    c.Apart → c'.Apart → RemoteRegs.Legal p → Positive program → round + 1 < 2 ^ 32 →
+    c.Apart → c'.Apart → RemoteRegs.Legal p → Positive program →
     PlacedAt program pcSend (c.send p) stopSend → c'.Receives p program pcTake stopTake → (∀ k, (run k).Step program (run (k + 1))) →
     Rests sender.1 sender.2 pcSend (run goSend) → c.Ready ((run goSend).wave sender.1 sender.2).regs laneSend →
     Rests receiver.1 receiver.2 pcTake (run goTake) → c'.Ready ((run goTake).wave receiver.1 receiver.2).regs laneTake →
     (((run goTake).wave receiver.1 receiver.2).regs.vgpr c'.limit)[laneTake] = phaseLimit expected →
-    (((run goTake).wave receiver.1 receiver.2).regs.sgpr c'.want).toNat = round + 1 →
-    RemoteRules p run sender receiver round goSend goTake stopSend stopTake →
+    (((run goTake).wave receiver.1 receiver.2).regs.sgpr c'.want).toNat = (round + 1) % 2 ^ 32 →
+    RemoteRules p run sender receiver total round goSend goTake stopSend stopTake →
     let taken (b : Nat) : Prop := Rests receiver.1 receiver.2 stopTake (run b) ∧ ∃ t, goSend < t ∧ goTake ≤ t ∧ t < b ∧
       ArrivesAt receiver.1 p.bar expected (run t) (run (t + 1)) ∧
       ∀ w < p.words, ((run t).lds receiver.1).read (p.dst + 4 * w) = ((run goSend).lds sender.1).read (p.src + 4 * w)

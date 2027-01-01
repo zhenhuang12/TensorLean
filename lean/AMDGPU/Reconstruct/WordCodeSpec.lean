@@ -8,7 +8,16 @@ namespace AMDGPU.Lowering.Rows
 /-- A byte of the word at a place of one of the spaces. -/
 def WordAt (space : Space) (place : Nat) (space' : Space) (byte : Nat) : Prop := space' = space ∧ place ≤ byte ∧ byte < place + 4
 
-/-- The registers: `blank` holds 0, `addr` and `addr + 1` get addresses, `value` gets what is read, and the SGPR `t` what a wait has seen. The
+/-- `total` counts without a bound what the word at `place` of global memory counts modulo `2 ^ 32`. It never decreases, and no step adds `2 ^ 32`. -/
+structure Totals {Group : Type} {waves : Nat} (run : Nat → Machine Group waves) (place : Nat) (total : Nat → Nat) : Prop where
+  word : ∀ k, counter (run k) place = total k % 2 ^ 32
+  rises : ∀ k, total k ≤ total (k + 1)
+  slow : ∀ k, total (k + 1) < total k + 2 ^ 32
+
+/-- The two numbers are close enough to be compared by the sign of the difference of their words. -/
+def Near (a b : Nat) : Prop := a < b + 2 ^ 31 ∧ b < a + 2 ^ 31
+
+/-- The registers: `blank` holds 0, `addr` and `addr + 1` get addresses, `value` gets what is read, and the SGPR `t` how far a word that ended a wait was past `want`. The
 SGPR `want` is what a wait is for. -/
 structure WordRegs where
   blank : Nat
@@ -48,9 +57,10 @@ def store (space : Space) (place register : Nat) : List Instr :=
 def copy (from' to' : Space × Nat) (words : Nat) : List Instr :=
   (List.range words).flatMap fun k => c.load from'.1 (from'.2 + 4 * k) ++ c.store to'.1 (to'.2 + 4 * k) c.value
 
-/-- Wait until a word of global memory is at least `want`. -/
+/-- Wait until a word of global memory has come to `want`. The word may wrap: the test is the sign of the difference, which `t` has at the end. -/
 def turn : List Instr :=
-  [.atomic .add (some c.value) (.global c.addr 0) c.blank 0, waitAll] ++ [.readfirstlane c.t c.value, .scmp .ltU32 (.reg c.t) (.reg c.want)]
+  [.atomic .add (some c.value) (.global c.addr 0) c.blank 0, waitAll] ++
+    [.readfirstlane c.t c.value, .sop2 .subU32 c.t (.reg c.t) (.reg c.want), .scmp .ltI32 (.reg c.t) (.lit 0)]
 
 def Waits (program : Program) (place pc stop : Nat) : Prop := ∃ top, PlacedAt program pc (c.aim .global place) top ∧ LoopAt program top c.turn stop
 

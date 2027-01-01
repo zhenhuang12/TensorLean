@@ -195,20 +195,50 @@ theorem copies {from' to' : Space × Nat} {words k pc : Nat} {source : Nat → W
       rw [stored (lives.part (by omega) le_rfl)]
       exact reads is t (by omega) (kept₁.trans (until_.fewer fun _ _ inside => inside.1)) (lives.part le_rfl (by omega)) n (by omega)
 
-/-- The wait. The register `t` has the value of the word that ended it, which was seen at step `seen`. -/
-theorem waits {place pc stop k limit : Nat} (apart : c.Apart) (fits : Fits .global place) (placed : c.Waits program place pc stop)
+theorem _root_.AMDGPU.Lowering.Rows.Totals.up {place : Nat} {total : Nat → Nat} (totals : Totals run place total) {a b : Nat} (before : a ≤ b) :
+    total a ≤ total b := by
+  induction b, before using Nat.le_induction with
+  | base => exact le_rfl
+  | succ b _ step => exact step.trans (totals.rises b)
+
+/-- As long as the word stays, so does its total. -/
+theorem _root_.AMDGPU.Lowering.Rows.Totals.still {place : Nat} {total : Nat → Nat} (totals : Totals run place total) {a b : Nat} (before : a ≤ b)
+    (same : ∀ j, a ≤ j → j ≤ b → counter (run j) place = counter (run a) place) : total b = total a := by
+  induction b, before using Nat.le_induction with
+  | base => rfl
+  | succ b after step =>
+    have old := step fun j low high => same j low (by omega)
+    have word := totals.word (b + 1)
+    have word' := totals.word b
+    have := totals.rises b
+    have := totals.slow b
+    rw [same (b + 1) (by omega) le_rfl] at word
+    rw [same b after (by omega)] at word'
+    omega
+
+/-- The sign of the difference of two words compares their totals. -/
+theorem behind_iff {v w : Word} {a b : Nat} (word : v.toNat = a % 2 ^ 32) (word' : w.toNat = b % 2 ^ 32) (near : Near a b) :
+    (v - w).slt 0#32 = true ↔ a < b := by
+  obtain ⟨above, below⟩ := near
+  rw [BitVec.slt_zero_eq_msb, BitVec.msb_eq_decide, BitVec.toNat_sub, word, word', decide_eq_true_eq]
+  omega
+
+/-- The wait. The word that ended it was seen at step `seen`, and the register `t` has how far it was past `want`. -/
+theorem waits {place pc stop k limit : Nat} {total : Nat → Nat} (apart : c.Apart) (fits : Fits .global place) (placed : c.Waits program place pc stop)
     (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live own g i run k) (rests : Rests g i pc (run k))
-    (ready : c.Ready ((run k).wave g i).regs lane) (want : (((run k).wave g i).regs.sgpr c.want).toNat = limit) :
-    Course program g i run k stop (fun m => Stay live own g run k m) (∃ reached, ∀ j, reached ≤ j → limit ≤ counter (run j) place) fun m =>
+    (ready : c.Ready ((run k).wave g i).regs lane) (want : (((run k).wave g i).regs.sgpr c.want).toNat = limit % 2 ^ 32)
+    (totals : Totals run place total) (near : ∀ j, k ≤ j → live j → Near (total j) limit) :
+    Course program g i run k stop (fun m => Stay live own g run k m) (∃ reached, ∀ j, reached ≤ j → limit ≤ total j ∧ Near (total j) limit) fun m =>
       Rests g i stop (run m) ∧ Stay live own g run k m ∧ Keeps ((run k).wave g i).regs ((run m).wave g i).regs c.vector [c.t] ∧
-      ∃ seen, k ≤ seen ∧ seen < m ∧ limit ≤ counter (run seen) place ∧ (((run m).wave g i).regs.sgpr c.t).toNat = counter (run seen) place := by
+      ∃ seen, k ≤ seen ∧ seen < m ∧ (Lives live k m → limit ≤ total seen) ∧
+        ((run m).wave g i).regs.sgpr c.t = (run seen).global.read place - ((run k).wave g i).regs.sgpr c.want := by
   obtain ⟨top, aim, branch, offset, size, body, fetch, back, rfl⟩ := placed
   have low := body.rises
   have below : ∀ index ∈ [c.t], index < execReg := by simpa using apart.below
   obtain ⟨r₁, line, here, keeps₁⟩ := aim_run (c := c) .global place fits ((run k).wave g i).regs ⟨ready.one⟩
   have value' := apart.value
   simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at value'
-  let late (j : Nat) : Prop := ∀ j', j ≤ j' → limit ≤ counter (run j') place
+  let late (j : Nat) : Prop := ∀ j', j ≤ j' → limit ≤ total j' ∧ Near (total j') limit
   let state (j : Nat) : Prop := Rests g i top (run j) ∧ Stay live own g run k j ∧ wordPlace .global ((run j).wave g i).regs c.addr lane = place ∧
     Keeps ((run k).wave g i).regs ((run j).wave g i).regs c.vector [c.t]
   refine Course.append ((Course.line line steps alone aim rests rfl).weaken (fun _ _ there => there) fun _ _ kept => kept)
@@ -241,41 +271,45 @@ theorem waits {place pc stop k limit : Nat} (apart : c.Apart) (fits : Fits .glob
   have here₃ : wordPlace .global ((run k₃).wave g i).regs c.addr lane = place :=
     (place_keep keeps₃ .global (by simpa using Ne.symm value'.2.1) (by simpa using Ne.symm value'.2.2)).trans here₂
   obtain ⟨r₄, run₄, value₄, keeps₄⟩ := lane_step c.t c.value ((run k₃).wave g i).regs lane ready₃.one
-  obtain ⟨r₅, run₅, flag, keeps₅⟩ := scalar_compare .ltU32 (.reg c.t) (.reg c.want) r₄
+  obtain ⟨r₄', run₄', value₄', keeps₄'⟩ := scalar_step .subU32 c.t (.reg c.t) (.reg c.want) r₄
+  obtain ⟨r₅, run₅, flag, keeps₅⟩ := scalar_compare .ltI32 (.reg c.t) (.lit 0) r₄'
   have kept₃ := kept₂.trans kept₃
-  refine Course.append ((Course.line (run₄.append run₅) steps (alone.later (by omega)) compare rests₃ rfl).weaken (fun _ _ there => there)
+  refine Course.append ((Course.line ((run₄.append run₄').append run₅) steps (alone.later (by omega)) compare rests₃ rfl).weaken (fun _ _ there => there)
     fun _ _ kept => kept₃.trans kept) (by omega) fun k₅ after₅ there => ?_
   obtain ⟨rests₅, regs₅, kept₅⟩ := there
   have kept₅ := kept₃.trans kept₅
   refine (Course.branch steps (alone.later (by omega)) fetch rests₅).weaken (fun m after₆ there => ?_) fun _ _ kept => kept₅.trans kept
   obtain ⟨later, rests₆, regs₆, kept₆⟩ := there
   have kept₆ := kept₅.trans kept₆
-  have t₅ : ((run m).wave g i).regs.sgpr c.t = (run seen).global.read place := by
-    rw [regs₆, regs₅, keeps₅.2 _ (by simp), value₄, value]
-    rfl
-  have all₅ := (all₃.append (keeps₄.append keeps₅)).mono (v' := c.vector) (s' := [c.t]) (by clear * -; intro x; simp) (by clear * -; intro x; simp)
-  rw [← regs₅, ← regs₆] at all₅
-  have want₄ : (r₄.sgpr c.want).toNat = limit := by
+  have want₄ : r₄.sgpr c.want = ((run k).wave g i).regs.sgpr c.want := by
     rw [keeps₄.2 _ (by simpa using apart.want), all₃.2 _ (by simpa using apart.want)]
-    exact want
-  have flag' : ((run k₅).wave g i).regs.scc = true ↔ counter (run seen) place < limit := by
-    rw [regs₅, flag]
-    change BitVec.ult (r₄.sgpr c.t) (r₄.sgpr c.want) = true ↔ _
-    rw [ult_nat, want₄, value₄, value]
+  have t₄ : r₄'.sgpr c.t = (run seen).global.read place - ((run k).wave g i).regs.sgpr c.want := by
+    rw [value₄']
+    change r₄.sgpr c.t - r₄.sgpr c.want = _
+    rw [want₄, value₄, value]
     rfl
+  have t₅ : ((run m).wave g i).regs.sgpr c.t = (run seen).global.read place - ((run k).wave g i).regs.sgpr c.want := by
+    rw [regs₆, regs₅, keeps₅.2 _ (by simp), t₄]
+  have all₅ := (all₃.append ((keeps₄.append keeps₄').append keeps₅)).mono (v' := c.vector) (s' := [c.t]) (by clear * -; intro x; simp) (by clear * -; intro x; simp)
+  rw [← regs₅, ← regs₆] at all₅
+  have flag' : Near (total seen) limit → (((run k₅).wave g i).regs.scc = true ↔ total seen < limit) := fun close => by
+    rw [regs₅, flag]
+    change BitVec.slt (r₄'.sgpr c.t) 0#32 = true ↔ _
+    rw [t₄]
+    exact behind_iff (totals.word seen) want close
   refine ⟨by omega, ?_⟩
   cases scc : ((run k₅).wave g i).regs.scc with
   | false =>
     rw [scc] at rests₆ flag'
-    refine .inl ⟨rests₆, kept₆, all₅, seen, by omega, by omega, ?_, congrArg BitVec.toNat t₅⟩
-    exact Nat.not_lt.mp fun less => absurd (flag'.mpr less) (by decide)
+    refine .inl ⟨rests₆, kept₆, all₅, seen, by omega, by omega, fun lives => ?_, t₅⟩
+    exact Nat.not_lt.mp fun less => absurd ((flag' (near seen (by omega) (lives seen (by omega) (by omega)))).mpr less) (by decide)
   | true =>
     rw [scc] at rests₆
     refine .inr ⟨⟨by rw [← back]; exact rests₆, kept₆, ?_, all₅⟩, fun late' => ?_⟩
     · rw [regs₆, regs₅]
-      exact (place_keep (keeps₄.append keeps₅) .global (by simp) (by simp)).trans here₃
-    · have := flag'.mp scc
-      have := late' seen (by omega)
+      exact (place_keep ((keeps₄.append keeps₄').append keeps₅) .global (by simp) (by simp)).trans here₃
+    · obtain ⟨enough, close⟩ := late' seen (by omega)
+      have := (flag' close).mp scc
       omega
 
 end WordRegs
