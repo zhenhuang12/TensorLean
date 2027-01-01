@@ -164,38 +164,44 @@ theorem complete_only (m : Machine Group waves) (g : Group) (i : Fin waves) (op 
   | global =>
     exact funext fun byte => allowed.kept fun ⟨_, member, _⟩ => by simp [none .global apart] at member
 
-theorem store_words_expected : StoreWordsExpected Group waves := by
-  intro r address location queue count src next located queued place stores target apart
+/-- The words that a store has, by lane and position. -/
+theorem store_words_entries {r : Regs} {address : Address} {location : Location} {queue : Queue} (count src next : Nat)
+    (located : r.locate address = some location) (queued : location.queue = some queue) :
+    ∃ list, (Instr.store count src address).effect r next = .memory queue (.store location.space list count) ∧
+      ∀ entry, entry ∈ list ↔ ∃ index : Fin 64 × Fin count,
+        (r.exec[index.1] = true ∧ ((location.address (4 * index.2.val))[index.1]).isSome) ∧
+        (((location.address (4 * index.2.val))[index.1]).getD 0, (r.vgpr (src + index.2.val))[index.1]) = entry := by
   let list := (List.finRange 64).flatMap fun lane =>
     if r.exec[lane] then (List.range count).filterMap fun k =>
       (location.address (4 * k))[lane].map (·, (r.block src count k)[lane])
     else []
-  have entries : ∀ entry, entry ∈ list ↔ ∃ index : Fin 64 × Fin count, stores index ∧
-      (target index, (r.vgpr (src + index.2.val))[index.1]) = entry := by
-    intro entry
-    simp only [list, List.mem_flatMap, List.mem_finRange, true_and, Prod.exists]
-    refine exists_congr fun lane => ?_
-    cases active : r.exec[lane] with
-    | false =>
-      simp only [Bool.false_eq_true, ite_false, List.not_mem_nil, false_iff]
-      rintro ⟨k, ⟨on, _⟩, _⟩
-      cases active.symm.trans on
-    | true =>
-      simp only [ite_true, List.mem_filterMap, List.mem_range, stores, target, place, active, true_and]
-      constructor
-      · rintro ⟨k, small, value⟩
-        obtain ⟨found, here, same⟩ := Option.map_eq_some_iff.mp value
-        refine ⟨⟨k, small⟩, by simp only [here, Option.isSome_some], ?_⟩
-        rw [← same]
-        simp only [here, Option.getD_some, Regs.block, small, ite_true]
-      · rintro ⟨k, some_, same⟩
-        obtain ⟨found, here⟩ := Option.isSome_iff_exists.mp some_
-        refine ⟨k, k.isLt, ?_⟩
-        rw [← same]
-        simp only [here, Option.getD_some, Option.map_some, Regs.block, k.isLt, ite_true]
+  refine ⟨list, by simp only [Instr.effect, located, Location.issue, queued]; rfl, fun entry => ?_⟩
+  simp only [list, List.mem_flatMap, List.mem_finRange, true_and, Prod.exists]
+  refine exists_congr fun lane => ?_
+  cases active : r.exec[lane] with
+  | false =>
+    simp only [Bool.false_eq_true, ite_false, List.not_mem_nil, false_iff]
+    rintro ⟨k, ⟨on, _⟩, _⟩
+    exact Bool.false_ne_true (active.symm.trans on)
+  | true =>
+    simp only [ite_true, List.mem_filterMap, List.mem_range, active, true_and]
+    constructor
+    · rintro ⟨k, small, value⟩
+      obtain ⟨found, here, same⟩ := Option.map_eq_some_iff.mp value
+      refine ⟨⟨k, small⟩, by simp only [here, Option.isSome_some], ?_⟩
+      rw [← same]
+      simp only [here, Option.getD_some, Regs.block, small, ite_true]
+    · rintro ⟨k, some_, same⟩
+      obtain ⟨found, here⟩ := Option.isSome_iff_exists.mp some_
+      refine ⟨k, k.isLt, ?_⟩
+      rw [← same]
+      simp only [here, Option.getD_some, Option.map_some, Regs.block, k.isLt, ite_true]
+
+theorem store_words_expected : StoreWordsExpected Group waves := by
+  intro r address location queue count src next located queued place stores target apart
+  obtain ⟨list, effect, entries⟩ := store_words_entries count src next located queued
   let op : Pending := .store location.space list count
-  refine ⟨op, by simp only [Instr.effect, located, Location.issue, queued]; rfl,
-    fun m g i rest result allowed => ?_⟩
+  refine ⟨op, effect, fun m g i rest result allowed => ?_⟩
   have written : op.written location.space = list := ite_eq_left rfl
   obtain ⟨others, groups⟩ := complete_only m g i op rest result allowed location.space
     (fun other apart => ite_eq_right (Ne.symm apart)) fun _ => rfl
@@ -204,20 +210,24 @@ theorem store_words_expected : StoreWordsExpected Group waves := by
   exact bytes_land 4 _ (result.order location.space) stores target _ (fun entry =>
     ((allowed.order location.space).mem_iff.trans (by change _ ∈ op.written _ ↔ _; rw [written])).trans (entries entry)) apart
 
-theorem store_narrow_expected : StoreNarrowExpected Group waves := by
-  intro r address location queue short src next located queued size stores target apart
+theorem store_narrow_entries {r : Regs} {address : Address} {location : Location} {queue : Queue} (short : Bool) (src next : Nat)
+    (located : r.locate address = some location) (queued : location.queue = some queue) :
+    ∃ list, (Instr.narrowStore short false src address).effect r next = .memory queue (.nstore location.space short list) ∧
+      ∀ entry, entry ∈ list ↔ ∃ lane : Fin 64, (r.exec[lane] = true ∧ (location.address 0)[lane].isSome) ∧
+        ((location.address 0)[lane].getD 0, (r.vgpr src)[lane]) = entry := by
   let list := (List.finRange 64).filterMap fun lane =>
     if r.exec[lane] then (location.address 0)[lane].map (·, (r.vgpr src)[lane] >>> 0) else none
-  have entries : ∀ entry, entry ∈ list ↔ ∃ lane : Fin 64, stores lane ∧
-      (target lane, (r.vgpr src)[lane]) = entry := by
-    intro entry
-    simp only [list, List.mem_filterMap, List.mem_finRange, true_and]
-    refine exists_congr fun lane => ?_
-    simp only [stores, target, BitVec.ushiftRight_zero]
-    cases r.exec[lane] <;> cases (location.address 0)[lane] <;> simp
+  refine ⟨list, by simp only [Instr.effect, located, Location.issue, queued]; rfl, fun entry => ?_⟩
+  simp only [list, List.mem_filterMap, List.mem_finRange, true_and]
+  refine exists_congr fun lane => ?_
+  simp only [BitVec.ushiftRight_zero]
+  cases r.exec[lane] <;> cases (location.address 0)[lane] <;> simp
+
+theorem store_narrow_expected : StoreNarrowExpected Group waves := by
+  intro r address location queue short src next located queued size stores target apart
+  obtain ⟨list, effect, entries⟩ := store_narrow_entries short src next located queued
   let op : Pending := .nstore location.space short list
-  refine ⟨op, by simp only [Instr.effect, located, Location.issue, queued]; rfl,
-    fun m g i rest result allowed => ?_⟩
+  refine ⟨op, effect, fun m g i rest result allowed => ?_⟩
   have written : op.written location.space = list := ite_eq_left rfl
   obtain ⟨others, groups⟩ := complete_only m g i op rest result allowed location.space
     (fun other apart => ite_eq_right (Ne.symm apart)) fun _ => rfl

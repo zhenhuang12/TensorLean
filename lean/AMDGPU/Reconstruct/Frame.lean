@@ -159,14 +159,6 @@ theorem frame_of_no_fault {start m : Machine Group waves} (launched : start.Laun
     | completeLgkm g i split _ chosen | completeFlat g i split chosen =>
       exact landed (by simp [Wave.outstanding, split]) chosen
 
-theorem frame_expected : FrameExpected := by
-  intro Group _ waves program access start m final bound launched correct reachable
-  have keeps := fun m => frame_of_no_fault (m := m) launched correct.no_fault
-  obtain ⟨last, later, done⟩ := correct.finishes .start
-  refine ⟨fun byte denied => ⟨(keeps m reachable).1 byte denied, ?_⟩, (keeps m reachable).2⟩
-  rw [← correct.result last later done]
-  exact (keeps last later).1 byte denied
-
 theorem changed_expected : ChangedExpected := by
   intro Group _ waves program start m reachable g space byte
   induction reachable with

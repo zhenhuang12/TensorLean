@@ -146,9 +146,54 @@ LLVM 直接依赖这一点。两个目标都从 `FeatureGFX9` 得到 `FeatureVme
 
 “先写的值在后写之后仍可能出现”由多个 L2 各自写回推断，写清单时还没有设备用例。反例第 3 条只覆盖原子读取。
 
-`stmatrix` 和 `ldmatrix` 本身只访问 LDS，退回是因为它们登记的 `StoreWords`、`StoreNarrow` 和 `LoadNarrow` 也对全局内存下结论。若改为登记只含 LDS 的命题，这两行就不受影响。
+`stmatrix` 和 `ldmatrix` 本身只访问 LDS，退回是因为它们登记的 `StoreWords`、`StoreNarrow` 和 `LoadNarrow` 也对全局内存下结论。现在这两行只登记 LDS 的命题，整行由 `MatrixLoadExpected`、`LoadMatrixRowExpected` 和 `StoreMatrixRowExpected` 给出。
+
+### 修正之后的命题
+
+退回的行在定稿模型上按下表补充。写回可能留下的每一种内存都用 `Machine.Leaves` 表示。
+
+| 行 | 派发留下的内存 | 其他 workgroup 的读取 |
+| --- | --- | --- |
+| `st`、`stv` | `StoreWordsForAllExpected`、`StoreNarrowForAllExpected`：没有别的 workgroup 留有未写回的写入时，写入完成后 `Leaves` 只含写入值，不需要写回 | 同两条命题：`Released` 之后所有 workgroup 的原子操作读到写入值，再经 `Acquired` 后普通读取也读到。序列为 `ReleaseCodeExpected` |
+| `ld`、`ldv` | 不写内存 | `LoadWordsHandedExpected`、`LoadNarrowHandedExpected`：字节已写回且读取方已失效时读到最后值。序列为 `AcquireCodeExpected` |
+| `cpAsync` | `PerformsLeavesExpected`：用 `Performs` 陈述的结论对每种 `Leaves` 成立 | 目的地在全局内存时同 `st`，来源在全局内存时同 `ld` |
+| `GridBridge`、`Summary` | `PostExpected`、`FrameExpected`、`LeftExpected`，以及结论为 `Correct` 或 `Meets` 的各条，都对每种 `Leaves` 陈述 | 不涉及，单写者的字节没有其他 workgroup 读取 |
+| `PipeDlf` | `TerminationExpected` 和 `Setup.Ends` 对每种 `Leaves` 陈述 | 不涉及，`Setup.Ends` 的说明指向 `CrossGroupExpected` |
+| `MqaPipe`、`FwdPipe2D`、`MqaPipeModel`、`Mqa2LoopModel` | `OneWriterExpected` 和 `TilesPass` 对每种 `Leaves` 陈述 | `RoutineCrossGroupExpected`：写入方在到达前写回、读取方在等待后失效时，读到写入方最后的值。`TwoGroupsExpected` 给出满足全部前提的程序 |
+
+`SampleSharedExpected` 是一个字、两个 workgroup 的例子：写回之后普通读取仍可能得到旧值，失效之后只得到新值。
 
 没有登记但同样受影响的有 `Lowering.Rows.ClusterSyncExpected`、`Pipeline.RemoteExpected`、`Pipeline.AddZeroExpected`，以及全部以 `Machine.Meets` 陈述的生产 Goal。推断生产 Goal 的全局字都只有一个写入方或允许其中任一写入的值，修正后结论不变，但终态的定义会变，须重放。
+
+## 假设 14 的范围
+
+假设 14 只在一种程序上起作用：一条全局原子操作发出时，同一 wave 先发出的 `VM_CNT` 操作还没有完成，并且其他 wave 根据这条原子操作的结果决定自己何时访问前面那些操作的字节。
+
+**证书** 现有证书都不依赖它。用 `isa_inventory.py` 的提取方法反汇编两个采集包中被启动的 126 个 kernel，按静态控制流求每条全局原子操作和缓存指令处可能未完成的 `VM_CNT` 操作。`FmhaBwdOGradDotO` 中经 `s_swappc_b64` 的间接调用没有跟入。`_bwd_preprocess`、`attn_fwd`、`bwd_kernel_fused_noncausal`、`dq_convert` 和 CK `FmhaBwdConvertQGrad` 的产物没有全局原子操作、`buffer_wbl2` 和 `buffer_inv`。有这些指令的 kernel 如下，目前都没有证书。
+
+| kernel | gfx942 | gfx950 | 原子操作或写回处未完成的操作 | 是否依赖假设 14 |
+| --- | --- | --- | --- | --- |
+| CK `FmhaBwdDQDKDV`，group 模式 | `23589d1c64f1` | `343c2f4e1340` | 同一 wave 更早的 `buffer_atomic_add_f32`，最多 15 条 | 否。原子操作只做累加，不返回旧值 |
+| CK `GroupedFlatmm`，BF16 | `2ffaf84f6e72` | `5c18722895f2` | `buffer_load_dwordx4`、`buffer_store_dwordx2`、更早的 `*_atomic_pk_add_bf16` | 否，同上 |
+| CK `GroupedFlatmm`，FP8 | `39e81ccf5dc2` | `82c6c45717f7` | 前一条 `*_atomic_pk_add_bf16` | 否，同上 |
+| CK `FmhaBwdOGradDotO` | `53dd611e1aca` | `73ed0b05944c` | 4 条 `buffer_store_dword` | 否，同上 |
+| Opus 的 MXFP8 矩阵乘 | 没有采集 | `477c26f8abcc` | `buffer_wbl2 sc1`（0xedb4）处有 48 条 `buffer_store` | 否。写回之后、发出信号之前有等待 |
+
+前四行的“否”是按指令得出的推断：没有指令读回累加的字，程序内没有 wave 根据它决定次序。Opus 是其中唯一在 workgroup 之间传递信号的 kernel，代码为 `buffer_wbl2 sc1`、`s_waitcnt vmcnt(0)`、`s_barrier`、`flat_store_dword sc1`。读取方轮询 `flat_load_dword sc1`，每次都等待两个计数器，离开循环后执行 `buffer_inv sc1`（0xa640）。这与 AMDGPUUsage 的 release 和 acquire 序列一致。`buffer_wbl2` 前不等待同一 wave 的写入也是该序列的规定，所以 `WriteBackExpected` 中同一 wave 的情形有单独的依据，不属于假设 14。
+
+**行的命题** 由行给出指令序列的命题都不依赖它，因为序列在全局原子操作之前已有 `s_waitcnt`，或者前提要求 wave 没有未完成的操作。
+
+| 命题 | 原子操作之前的等待 |
+| --- | --- |
+| `Pipeline` 的全部命题，包括 `RoutineEndsExpected`、`OneWriterExpected`、`RoutineCrossGroupExpected`、`TwoGroupsExpected`、`SetupEndsExpected`、`GearedEndsExpected` 和三个模型的命题 | `Serial.leave` 要求每段工作结束时没有未完成的操作。`touch` 在原子操作之后执行 `waitAll`，`Copy.code` 和 `control` 以 `waitAll` 结尾 |
+| `ClusterSyncExpected`、`PollExpected` | `ClusterRun.code` 要求到达时没有未完成的操作，`PollReady.idle` 要求轮询开始时没有，每一轮以 `waitAll` 等待 |
+| `ArriveRowExpected`、`CountBarrier`、`AsyncCopy` 之后的到达 | `arriveCode` 以 `waitAll` 开头 |
+| `RemoteCodeSpec`、`NumberedCodeSpec`、`WordCodeSpec`、`TensorPairSpec`、`TensorAllocSpec` | 起点是没有未完成操作的 `Rests`，复制和每条原子操作之后都有 `waitAll` |
+| `ReleaseCodeExpected`、`AcquireCodeExpected` | 序列本身以 `waitAll` 结尾 |
+
+**对任意程序的命题** `PostExpected`、`TerminationExpected`、`FinalUniqueExpected`、`FrameExpected`、`GridExpected`、`SummaryExpected` 及同类命题的结论说的是 `Machine` 的执行。它们的前提若由 `Plan` 得到，也不涉及假设 14：`Plan` 不把原子操作当作同步，一个 wave 写入的全局字节不允许其他 wave 读取，多个 wave 都更新的字只能由同一种原子操作累加。直接对一个未等待就发信号的程序证明 `Machine.Correct` 时，结论才依赖假设 14。现有登记中没有这样的使用。
+
+因此假设 14 可以从现有全部证书和上表各行的前提中去掉。它只保留给今后对“未等待就发信号”的程序使用机器模型的证明。本节的前两部分是对指令和定义逐个核对的结果，没有写成 Lean 定理。
 
 ## 差别
 
@@ -199,7 +244,20 @@ LLVM 直接依赖这一点。两个目标都从 `FeatureGFX9` 得到 `FeatureVme
 - **失效清除哪些值。** 清除发出前可能在 L1 中的值。`Cache.kept` 记录失效期间同组其他 wave 可能重新载入的值，失效完成后仍允许读到。
 - **一次写回写哪些字节。** 同一 workgroup 最后一次写入同一单元的字节一起写回（`Machine.Tied`），单元是该写入的 1、2 或 4 个对齐字节。不同写入的字节可以分开写回，也可能只有一部分更早写回过。共享单元保持完整，依据是假设 10。
 
-用例在 [isa_memory.py](../../../tests/amdgpu/isa_memory.py)，共 44 类，结果在 [memory-gfx942.json](shared/memory-gfx942.json)，主机为 smc300x-ccs-aus-a16-40 的 GPU 7，所有值都在模型允许的集合内。允许的集合写在脚本中，是人工从模型得出的，`SampleExpected`、`HiddenExpected` 和 `MixedExpected` 对应的用例另有 Lean 证明。gfx950 只测过 `cluster_sync` 和 `cluster_sync_writeback`，`isa_memory.py` 尚未在 gfx950 上运行。
+用例在 [isa_memory.py](../../../tests/amdgpu/isa_memory.py)，共 44 类，结果在 [memory-gfx942.json](shared/memory-gfx942.json)，主机为 smc300x-ccs-aus-a16-40 的 GPU 7，所有值都在模型允许的集合内。允许的集合写在脚本中，是人工从模型得出的，`SampleExpected`、`HiddenExpected` 和 `MixedExpected` 对应的用例另有 Lean 证明。gfx950 只测过 `cluster_sync` 和 `cluster_sync_writeback`，`isa_memory.py` 尚未在 gfx950 上运行，见下。
+
+### gfx950 缺少的证据
+
+以下规则在 gfx950 上没有设备结果，现有依据只有文档和 gfx942 的用例。
+
+| 规则 | 用例 |
+| --- | --- |
+| 原子操作和普通读取可能读到其他 workgroup 写回前的值，写回、失效各自排除哪些值 | `isa_memory.py` 的 `handoff*`、`load*`、`own_atomic`。gfx950 只测过 `isa_rows.py` 的 `cluster_sync`、`cluster_sync_writeback` |
+| 写回不遮住其他 workgroup 的值，后写的值可能被先写的值取代 | `isa_memory.py` 的 `hidden_*`、`overwrite*` |
+| 一次写回写哪些字节 | `isa_memory.py` 的 `mixed_*` |
+| `VM_CNT` 操作不经等待时的次序（假设 14） | `isa_memory.py` 的 `*_order`、`busy_*` |
+| 同类读取覆盖同一寄存器 | `isa_hardware.py` 的 `scratch_overwrite*`、`buffer_overwrite*`、`global_overwrite*`、`global_buffer_overwrite*`、`buffer_global_overwrite*` |
+| 计数器的原子读取（假设 13） | `isa_waves.py` 的 `fresh`、`turns`、`claims` |
 
 ## 派发结束后的写回
 
@@ -253,5 +311,7 @@ LLVM 直接依赖这一点。两个目标都从 `FeatureGFX9` 得到 `FeatureVme
     两份手册的 4.4 节规定向量读写按发出顺序返回，没有说明其他计算单元看到它们生效的顺序。AMDGPUUsage 说明 L2 各通道的队列相互独立，不同计算单元之间的定序需要 `s_waitcnt vmcnt(0)`（[AMDGPUUsage.md:10772](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10772-L10778)），因此这条规则可能比硬件强，模型也不把这些程序报告为竞争。程序在原子操作之前执行 `s_waitcnt vmcnt(0)` 时不依赖它。
 
     用例 `atomic_order`、`atomic_read_order`、`load_order`、`writeback_order` 和对应的 `busy_*` 在同 XCC 和异 XCC 各 96000 次，都没有看到乱序。评审另测了两个原子操作，各 640000 次，也没有看到。没有放宽的原因是 `Plan` 和它的可靠性证明都以 `VM_CNT` 队列按序完成为基础。
+
+    依赖它的命题和证书见“假设 14 的范围”一节。
 
 除第 3 条、第 5 条、第 11 条、第 13 条和第 14 条外，这些规则没有做针对性的硬件对照。`isa_hardware.py` 只检查单个 wave 的指令效果。

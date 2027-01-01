@@ -193,16 +193,26 @@ end Setup
 def SetupExpected : Prop := ∀ (groups waves : Nat) (S : Setup groups waves), S.check = true ↔ S.Right
 
 /-- From `start` the program is never stuck before its end, ends in every fair execution, and has no race. Only the waves that the setup
-names change a byte. -/
+names change a byte. Where these are in one workgroup, the dispatch leaves the last value of a byte of global memory, in whatever order the
+caches are written back. The copies have no cache instructions, so nothing is said of what a wave of another workgroup reads of it
+(`CrossGroupExpected`). -/
 def Setup.Ends {groups waves : Nat} (S : Setup groups waves) (start : Machine (Fin groups) waves) : Prop :=
   (∀ m, start.Reachable S.program m → (∀ m', ¬m.Step S.program m') → m.Finished) ∧
   (∀ run, Execution S.program start run → Machine.Fair S.program run → ∃ n, ∀ k, n ≤ k → (run k).Finished) ∧
   (∀ m, start.Reachable S.program m → ¬m.Race) ∧
-  ∀ m, start.Reachable S.program m → ∀ g space byte,
-    (∀ i k use, (space = .lds → (S.site i).1 = g) → S.uses i k space byte use → use = .read) → m.memory g space byte = start.memory g space byte
+  (∀ m, start.Reachable S.program m → ∀ g space byte,
+    (∀ i k use, (space = .lds → (S.site i).1 = g) → S.uses i k space byte use → use = .read) → m.memory g space byte = start.memory g space byte) ∧
+  ∀ m, start.Reachable S.program m → ∀ g byte, start.Private g byte →
+    (∀ i k use, (S.site i).1 ≠ g → S.uses i k .global byte use → use = .read) → ∀ memory, m.Leaves memory → memory byte = m.global byte
 
 /-- This holds for every accepted setup. -/
 def SetupEndsExpected : Prop := ∀ (groups waves : Nat) (S : Setup groups waves), S.check = true → ∀ start, S.Begins start → S.Ends start
+
+/-- Such a start exists unless the facts give one register two values, and it has a fair execution. So `Ends` is about something. -/
+def SetupBeginsExpected : Prop :=
+  ∀ (groups waves : Nat) (S : Setup groups waves), S.check = true →
+    (∀ i, ∀ a ∈ S.facts i, ∀ b ∈ S.facts i, a.1 = b.1 → a = b) →
+    ∃ start, S.Begins start ∧ start.Launched ∧ ∃ run, Execution S.program start run ∧ Machine.Fair S.program run
 
 /-! ### Examples -/
 

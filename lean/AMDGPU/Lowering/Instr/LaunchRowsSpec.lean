@@ -39,13 +39,28 @@ def ExtentRegisterExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Pr
 def _root_.AMDGPU.Lowering.Abi.dispatchIdAt (abi : Abi) : Nat :=
   2 * (abi.dispatchPtr.toNat + abi.queuePtr.toNat + abi.kernargPtr.toNat)
 
-/-- `mov.u64 dst, %gridid`: the ID of the dispatch, the same in every lane of every wave. The registers of the launch still
-hold it. -/
+/-- The special registers that a PTX instruction can name. -/
+inductive Special
+  | tid (axis : Axis) | ntid (axis : Axis) | ctaid (axis : Axis) | nctaid (axis : Axis) | laneid
+  | clusterRank | clusterCtaid (axis : Axis) | clusterSize | clusterNctaid (axis : Axis)
+  | clusterid (axis : Axis) | nclusterid (axis : Axis)
+  | gridid
+  deriving DecidableEq
+
+/-- `mov.u64 dst, source`. Only `%gridid` has 64 bits, so every other source is refused. -/
+def wideRegisterCode (abi : Abi) (dst : Nat) : Special → Option (List Instr)
+  | .gridid => some [.vop1 .mov dst (.scalar (.reg abi.dispatchIdAt)), .vop1 .mov (dst + 1) (.scalar (.reg (abi.dispatchIdAt + 1)))]
+  | _ => none
+
+/-- `mov.u64 dst, source` has code only for `%gridid`. The code gives every active lane the ID of this dispatch, while the
+registers of the launch still hold it. Nothing is said about the IDs of other dispatches. -/
 def GridNumberExpected : Prop :=
+  (∀ (abi : Abi) (dst : Nat) (source : Special), wideRegisterCode abi dst source = none ↔ source ≠ .gridid) ∧
   ∀ (d : Lowering.Dispatch) (abi : Abi) (firmware : Firmware) (entry : Nat) (group : d.Group) (index : Nat) (wave : Wave)
-    (r : Regs) (dst : Nat), abi.dispatchId = true → d.WaveStarts abi firmware entry group index wave →
+    (r : Regs) (dst : Nat) (source : Special) (code : List Instr), wideRegisterCode abi dst source = some code →
+    abi.dispatchId = true → d.WaveStarts abi firmware entry group index wave →
     (∀ k < 2, r.sgpr (abi.dispatchIdAt + k) = wave.regs.sgpr (abi.dispatchIdAt + k)) →
-    ∃ r', Run [.vop1 .mov dst (.scalar (.reg abi.dispatchIdAt)), .vop1 .mov (dst + 1) (.scalar (.reg (abi.dispatchIdAt + 1)))] r r' ∧
+    ∃ r', Run code r r' ∧
       (∀ lane : Fin 64, r.exec[lane] = true → ((r'.vgpr (dst + 1))[lane] ++ (r'.vgpr dst)[lane] : BitVec 64) = d.dispatchId) ∧
       Keeps r r' [dst, dst + 1] []
 

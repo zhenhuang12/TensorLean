@@ -19,7 +19,7 @@ theorem code_expected : CodeExpected := by
 
 theorem ready_expected : ReadyExpected := by
   intro Group _ _ waves C prog
-  obtain ⟨program, start, ready, quiet⟩ := work_ready_expected Group waves C (fun _ _ => []) prog fun _ _ _ member => nomatch member
+  obtain ⟨program, start, ready, quiet, -⟩ := work_ready_expected Group waves C (fun _ _ => []) prog fun _ _ _ member => nomatch member
   refine ⟨program, start, ⟨fun i => ?_, fun i => (ready.between i).running, fun i => (ready.between i).idle, fun i => (ready.between i).one,
     fun i => (ready.between i).ticket, ready.zero, ready.clean⟩, quiet⟩
   rw [← (no_work_expected Group waves C i.1 (prog i)).1]
