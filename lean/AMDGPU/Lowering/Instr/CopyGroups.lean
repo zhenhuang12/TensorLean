@@ -176,4 +176,19 @@ theorem shared_after_wait_expected : SharedAfterWaitExpected Group waves := by
   · rw [here rfl, idle j] at member
     cases member
 
+theorem every_wait_expected : EveryWaitExpected Group waves := by
+  intro program g i start m groups n count size grouped running recent choice
+  have bounds : count ≤ 62 ∧ count ≤ (queued .vm recent).length ∧ (queued .flat groups ≠ [] → count = 0) := by
+    rcases choice with rfl | rfl
+    · exact ⟨Nat.zero_le _, Nat.zero_le _, fun _ => rfl⟩
+    · unfold waitCount
+      by_cases flat : queued .flat groups = []
+      · simp only [flat, ne_eq, not_true_eq_false, decide_false, Bool.false_eq_true, ite_false]
+        exact ⟨min_le_right _ _, min_le_left _ _, fun h => h.elim⟩
+      · simp [flat]
+  refine ⟨group_wait_encoding_expected.1 count bounds.1, fun fetch => ?_⟩
+  obtain ⟨after, reach⟩ := group_wait_expected program g i start m groups n count size grouped running fetch
+    bounds.2.1 bounds.2.2
+  exact ⟨fun w' step => ⟨(after w' step).2.1, (after w' step).2.2.1, (after w' step).2.2.2.1⟩, reach⟩
+
 end AMDGPU.Lowering.Rows

@@ -44,13 +44,13 @@
 | `init` | 写 0 | `PhaseWordExpected` |
 | `arrive` | `ds_inc_u32`，界限 `2e - 1`，`e` 为期望数 | `PhaseWordExpected`、`PhaseArriveExpected` |
 | `try_wait.parity` | `ds_add_rtn_u32` 加 0，再与 `e` 比较 | `PhaseTestExpected` |
-| `expect_tx` 与拷贝完成 | 发起拷贝的 wave 等写入完成后再到达 | `DeferredArrivalExpected` |
+| `expect_tx` 与拷贝完成 | 发起拷贝的 wave 等写入完成后再到达 | `DeferredArrivalExpected`、`TransferArriveExpected` |
 | `inval` | 不需要指令，该字可作他用 | `PhaseWordExpected` |
 
 ## 尚缺
 
 - 到达返回的旧相位只给出奇偶，不给出相位序号。PtxSem 中只有 `try_wait.parity` 使用它，也只看奇偶。
-- 轮询 LDS 字的进展没有单独陈述。`PollExpected` 针对显存计数器。
+- 循环 `try_wait` 在公平执行下的结束由 `FairLoopExpected` 给出，条件是每轮在相位结束后离开循环。
 - 这是推导出的做法，没有找到 gfx942 或 gfx950 的官方 kernel 使用它。
 
 ## 重查条件

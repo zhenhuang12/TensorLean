@@ -2,8 +2,8 @@ import AMDGPU.Semantics.MachineRun
 import AMDGPU.Semantics.MachineSpec
 
 /-!
-Expected behaviour of `ADD_X2` and `CMPSWAP_X2` (CDNA3 and CDNA4, table of FLAT and GLOBAL opcodes, 97 and
-98). Each active lane reads and replaces 64 bits in one step. The manual gives no order between lanes.
+Expected behaviour of the 64-bit atomic operations (CDNA3 and CDNA4, table of FLAT and GLOBAL opcodes, 79 and
+96 to 108). Each active lane reads and replaces 64 bits in one step. The manual gives no order between lanes.
 -/
 
 namespace AMDGPU
@@ -21,6 +21,18 @@ def WideAtomicOp.leaves (op : WideAtomicOp) (r : Regs) (data compare : VReg) (la
   match op with
   | .add => old + r.pairAt data lane
   | .cmpswap => if old = r.pairAt compare lane then r.pairAt data lane else old
+  | .swap => r.pairAt data lane
+  | .sub => old - (r.pairAt data lane)
+  | .smin => if old.sle (r.pairAt data lane) then old else (r.pairAt data lane)
+  | .umin => if old.ule (r.pairAt data lane) then old else (r.pairAt data lane)
+  | .smax => if (r.pairAt data lane).sle old then old else (r.pairAt data lane)
+  | .umax => if (r.pairAt data lane).ule old then old else (r.pairAt data lane)
+  | .and => old &&& (r.pairAt data lane)
+  | .or => old ||| (r.pairAt data lane)
+  | .xor => old ^^^ (r.pairAt data lane)
+  | .inc => if (r.pairAt data lane).ule old then 0 else old + 1
+  | .dec => if old = 0 ∨ (r.pairAt data lane).ult old then (r.pairAt data lane) else old - 1
+  | .addF64 target => F64.withNaN target .add [old, (r.pairAt data lane)] (F64.addValue (F64.decode old) (F64.decode (r.pairAt data lane)))
 
 namespace Machine
 

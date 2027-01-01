@@ -8,7 +8,7 @@ returned values, and for `CMPSWAP_X2` the final value, depend on the order. -/
 
 namespace AMDGPU.Plan
 
-/-- A wave continues past `ADD_X2` or `CMPSWAP_X2` with the launch values of its cells. -/
+/-- A wave continues past a 64-bit atomic operation with the launch values of its cells. -/
 def AtomicNextExpected : Prop := ∀ (Group : Type) (waves : Nat) (P : Plan Group waves)
     (C : Cells Group waves) (program : Program) (access : Access) (g : Group) (i : Fin waves) (x : Point)
     (op : WideAtomicOp) (first data compare : VReg) (address : Address) (location : Location)
@@ -30,7 +30,7 @@ def AtomicNextExpected : Prop := ∀ (Group : Type) (waves : Nat) (P : Plan Grou
 
 /-- Two waves with two lanes each update four adjacent cells and store what they found. Cell `c` starts
 with `c` in its upper word and an all-ones lower word. Every lane adds 1, or replaces the value 0xffffffff
-by 1. All executions end with the same memory. -/
+by 1. The other operations take 1 as their operand. All executions end with the same memory. -/
 def SoloAtomicExpected : Prop := ∀ op : WideAtomicOp,
   ∃ (program : Program) (access : Access) (start : Machine Unit 2) (final : Memory),
     program 0 = some (.wideAtomic op (some 10) (.global 1 0) 4 8, 1) ∧
@@ -38,8 +38,13 @@ def SoloAtomicExpected : Prop := ∀ op : WideAtomicOp,
     ∀ c < 4, start.global.read64 (8 * c) = BitVec.ofNat 64 (c * 2 ^ 32 + 0xffffffff) ∧
       final.read64 (32 + 8 * c) = start.global.read64 (8 * c) ∧
       final.read64 (8 * c) = match op with
-        | .add => BitVec.ofNat 64 ((c + 1) * 2 ^ 32)
+        -- The operands of `ADD_F64` are denormal numbers, whose sum is that of their codes.
+        | .add | .addF64 _ => BitVec.ofNat 64 ((c + 1) * 2 ^ 32)
         | .cmpswap => if c = 0 then 1 else start.global.read64 (8 * c)
+        | .sub | .xor => BitVec.ofNat 64 (c * 2 ^ 32 + 0xfffffffe)
+        | .smax | .umax | .or => start.global.read64 (8 * c)
+        | .swap | .smin | .umin | .and | .dec => 1
+        | .inc => 0
 
 /-- Two lanes that replace 0 in one cell by different values leave either of them, so the launch is not
 correct for any final memory. -/

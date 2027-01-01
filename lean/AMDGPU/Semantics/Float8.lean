@@ -41,6 +41,26 @@ def ofF32 (target : Target) (clamp : Bool) (scale : Option Word) (bits : Word) :
     else if clamp then encode target negative target.fp8.maxFinite
     else nan target bits
 
+/-- `f32_to_bf8`, rounded to nearest even. A number beyond the finite range becomes an infinity, or the largest
+finite value with `clamp`. gfx942 has no code for an infinity and returns its NaN. -/
+def bf8OfF32 (target : Target) (clamp : Bool) (bits : Word) : BitVec 8 :=
+  let code (negative : Bool) (magnitude : ℚ) : BitVec 8 :=
+    (FloatCode.encode target.bf8 negative magnitude).setWidth 8
+  let infinite (negative : Bool) : BitVec 8 :=
+    match target with
+    | .gfx942 => 0x80
+    | .gfx950 => if negative then 0xfc else 0x7c
+  match F32.decode bits with
+  | .nan => match target with
+    | .gfx942 => 0x80
+    | .gfx950 => ((device target).bf8NaN bits).val
+  | .inf negative => if clamp then (device target).bf8Infinity negative else infinite negative
+  | .finite negative magnitude =>
+    let rounded := target.bf8.round magnitude
+    if rounded ≤ target.bf8.maxFinite then code negative rounded
+    else if clamp then code negative target.bf8.maxFinite
+    else infinite negative
+
 /-- `fp8_to_f32` and `fp8_to_f32_scale`. The result is exact unless it leaves the range of binary32. -/
 def toF32 (target : Target) (scale : Option Word) (code : BitVec 8) : Word :=
   F32.withNaN target .cvtF32Fp8 [code.setWidth 32, scale.getD 0] <| F32.ofValue <|

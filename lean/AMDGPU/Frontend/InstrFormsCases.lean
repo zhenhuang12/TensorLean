@@ -16,7 +16,7 @@ theorem changed_bit_expected : ChangedBitExpected := by
   simp only [InstrForms.captured, InstrForms.assembled, List.cons_append, List.nil_append,
     List.forall_mem_cons]
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
-    ?_, ?_, by simp⟩ <;> decide +kernel
+    ?_, ?_, ?_, ?_, ?_, by simp⟩ <;> decide +kernel
 
 theorem export_count_expected : ExportCountExpected := by
   unfold ExportCountExpected; decide +kernel
