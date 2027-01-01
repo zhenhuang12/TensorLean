@@ -433,7 +433,7 @@ def skipArguments : (fuel : Nat) → (open_ : List Place) → List Char → Opti
     match chars with
     | 'E' :: rest => skipArguments fuel outer rest
     | 'L' :: rest => skipArguments fuel (.type :: .list :: outer) rest
-    | 'N' :: rest | 'I' :: rest | 'J' :: rest | 'X' :: rest =>
+    | 'N' :: rest | 'I' :: rest | 'J' :: rest =>
       skipArguments fuel (.list :: .list :: outer) rest
     | chars => (skipToken chars).bind fun (_, rest) => skipArguments fuel (.list :: outer) rest
   | fuel + 1, .type :: outer, chars =>

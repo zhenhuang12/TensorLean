@@ -3,12 +3,19 @@ import AMDGPU.Lowering.Instr.AsyncCopy
 import AMDGPU.Lowering.Instr.BitRows
 import AMDGPU.Lowering.Instr.Bulk
 import AMDGPU.Lowering.Instr.ByteFloat
+import AMDGPU.Lowering.Instr.ClusterRows
 import AMDGPU.Lowering.Instr.ControlRows
 import AMDGPU.Lowering.Instr.ConversionRows
+import AMDGPU.Lowering.Instr.ConvertFloat
+import AMDGPU.Lowering.Instr.ConvertOnce
+import AMDGPU.Lowering.Instr.ConvertSat
 import AMDGPU.Lowering.Instr.Copy
 import AMDGPU.Lowering.Instr.CopyGroups
 import AMDGPU.Lowering.Instr.Diverge
+import AMDGPU.Lowering.Instr.Divide
+import AMDGPU.Lowering.Instr.DoubleIntegers
 import AMDGPU.Lowering.Instr.DoubleOrder
+import AMDGPU.Lowering.Instr.DoubleRows
 import AMDGPU.Lowering.Instr.ElementRows
 import AMDGPU.Lowering.Instr.FieldRows
 import AMDGPU.Lowering.Instr.FloatRows
@@ -16,6 +23,7 @@ import AMDGPU.Lowering.Instr.Groups
 import AMDGPU.Lowering.Instr.GuardLoop
 import AMDGPU.Lowering.Instr.Half
 import AMDGPU.Lowering.Instr.HalfOrder
+import AMDGPU.Lowering.Instr.LaunchRows
 import AMDGPU.Lowering.Instr.Layout
 import AMDGPU.Lowering.Instr.MatrixOrder
 import AMDGPU.Lowering.Instr.MatrixRows
@@ -30,8 +38,12 @@ import AMDGPU.Lowering.Instr.PredicateRows
 import AMDGPU.Lowering.Instr.ProductRows
 import AMDGPU.Lowering.Instr.Quad
 import AMDGPU.Lowering.Instr.QuadBitRows
+import AMDGPU.Lowering.Instr.QuadFloat
+import AMDGPU.Lowering.Instr.QuadHigh
+import AMDGPU.Lowering.Instr.QuadInteger
 import AMDGPU.Lowering.Instr.ReduceFloatRows
 import AMDGPU.Lowering.Instr.RegisteredSpec
+import AMDGPU.Lowering.Instr.RoundOnce
 import AMDGPU.Lowering.Instr.ScanRows
 import AMDGPU.Lowering.Instr.ShiftRows
 import AMDGPU.Lowering.Instr.ShuffleRows
@@ -39,6 +51,7 @@ import AMDGPU.Lowering.Instr.SiteRows
 import AMDGPU.Lowering.Instr.Sites
 import AMDGPU.Lowering.Instr.SpacedMemory
 import AMDGPU.Lowering.Instr.Sync
+import AMDGPU.Lowering.Instr.UnaryRows
 import AMDGPU.Lowering.Instr.VoteRows
 import AMDGPU.Lowering.Instr.Walk
 import AMDGPU.Lowering.Instr.WarpProduct
@@ -419,5 +432,66 @@ namespace WgmmaWait
 theorem matrix_order_everywhere_expected : MatrixOrderEverywhereExpected := fun _ _ _ => Rows.matrix_order_expected
 theorem padded_spaced_expected : PaddedSpacedExpected := Rows.padded_spaced_expected
 end WgmmaWait
+
+namespace Ibin
+theorem binary_expected : BinaryExpected := Rows.binary_expected
+theorem divide_expected : DivideExpected := Rows.divide_expected
+theorem narrow_code_expected : NarrowCodeExpected := Rows.narrow_code_expected
+theorem narrow_value_expected : NarrowValueExpected := Rows.narrow_value_expected
+theorem narrow_binary_expected : NarrowBinaryExpected := Rows.narrow_binary_expected
+theorem quad_plain_expected : QuadPlainExpected := Rows.quad_plain_expected
+theorem quad_sign_free_expected : QuadSignFreeExpected := Rows.quad_sign_free_expected
+theorem quad_choice_expected : QuadChoiceExpected := Rows.quad_choice_expected
+theorem quad_high_expected : QuadHighExpected := Rows.quad_high_expected
+end Ibin
+
+namespace Cvt
+theorem convert_integer_expected : ConvertIntegerExpected := Rows.convert_integer_expected
+theorem float_integral_expected : FloatIntegralExpected := Rows.float_integral_expected
+theorem float_to_integer_expected : FloatToIntegerExpected := Rows.float_to_integer_expected
+theorem integer_to_float_expected : IntegerToFloatExpected := Rows.integer_to_float_expected
+theorem float_widen_bf16_expected : FloatWidenBf16Expected := Rows.float_widen_bf16_expected
+theorem round_bf16_expected : RoundBf16Expected := Rows.round_bf16_expected
+theorem widen_half_expected : WidenHalfExpected := Rows.widen_half_expected
+theorem narrow_half_expected : NarrowHalfExpected := Rows.narrow_half_expected
+theorem float_clamp_expected : FloatClampExpected := Rows.float_clamp_expected
+theorem unary_element_expected : UnaryElementExpected := Rows.unary_element_expected
+theorem packed_unary_expected : PackedUnaryExpected := Rows.packed_unary_expected
+theorem to_integer_expected : ToIntegerExpected := Rows.to_integer_expected
+theorem convert_byte_expected : ConvertByteExpected := Rows.convert_byte_expected
+theorem double_convert_expected : DoubleConvertExpected := Rows.double_convert_expected
+theorem convert_float_expected : ConvertFloatExpected := Rows.convert_float_expected
+theorem convert_to_double_expected : ConvertToDoubleExpected := Rows.convert_to_double_expected
+theorem from_double_expected : FromDoubleExpected := Rows.from_double_expected
+theorem from_short_expected : FromShortExpected := Rows.from_short_expected
+theorem from_wide_expected : FromWideExpected := Rows.from_wide_expected
+theorem double_to_short_expected : DoubleToShortExpected := Rows.double_to_short_expected
+theorem element_to_wide_expected : ElementToWideExpected := Rows.element_to_wide_expected
+theorem double_integral_expected : DoubleIntegralExpected := Rows.double_integral_expected
+theorem double_to_word_expected : DoubleToWordExpected := Rows.double_to_word_expected
+theorem double_to_pair_expected : DoubleToPairExpected := Rows.double_to_pair_expected
+theorem word_to_double_expected : WordToDoubleExpected := Rows.word_to_double_expected
+theorem pair_to_double_expected : PairToDoubleExpected := Rows.pair_to_double_expected
+theorem narrow_once_expected : NarrowOnceExpected := Rows.narrow_once_expected
+theorem convert_sat_expected : ConvertSatExpected := Rows.convert_sat_expected
+theorem from_quad_expected : FromQuadExpected := Rows.from_quad_expected
+theorem to_quad_expected : ToQuadExpected := Rows.to_quad_expected
+end Cvt
+
+namespace MovSReg
+theorem special_register_expected : SpecialRegisterExpected := Rows.special_register_expected
+theorem load_param_everywhere_expected : LoadParamEverywhereExpected := fun _ _ _ => Rows.load_param_expected
+theorem extent_register_everywhere_expected : ExtentRegisterEverywhereExpected :=
+  fun _ _ _ => Rows.extent_register_expected
+theorem cluster_register_expected : ClusterRegisterExpected := Rows.cluster_register_expected
+theorem cluster_rank_expected : ClusterRankExpected := Rows.cluster_rank_expected
+theorem cluster_count_everywhere_expected : ClusterCountEverywhereExpected := fun _ _ _ => Rows.cluster_count_expected
+end MovSReg
+
+namespace Ret
+theorem return_everywhere_expected : ReturnEverywhereExpected := fun _ _ _ => Rows.return_expected
+theorem guard_lanes_expected : GuardLanesExpected := Rows.guard_lanes_expected
+theorem end_lanes_expected : EndLanesExpected := Rows.end_lanes_expected
+end Ret
 
 end AMDGPU.Lowering.Rows

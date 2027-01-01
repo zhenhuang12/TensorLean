@@ -1,12 +1,14 @@
 import AMDGPU.Lowering.Instr.AccessSpec
 import AMDGPU.Lowering.Instr.AsyncCopySpec
-import AMDGPU.Lowering.Instr.CopySpec
+import AMDGPU.Lowering.Instr.ClusterRowsSpec
 import AMDGPU.Lowering.Instr.CopyGroupsSpec
+import AMDGPU.Lowering.Instr.CopySpec
+import AMDGPU.Lowering.Instr.LaunchRowsSpec
 import AMDGPU.Lowering.Instr.LayoutSpec
 import AMDGPU.Lowering.Instr.MatrixOrderSpec
 import AMDGPU.Lowering.Instr.MatrixRowsSpec
-import AMDGPU.Lowering.Instr.MemorySpec
 import AMDGPU.Lowering.Instr.MemoryRowsSpec
+import AMDGPU.Lowering.Instr.MemorySpec
 import AMDGPU.Lowering.Instr.SyncSpec
 import AMDGPU.Lowering.Instr.WalkSpec
 
@@ -93,5 +95,17 @@ def WalkReachableEverywhereExpected : Prop :=
 /-- `WarpSyncExpected` for every grid. -/
 def WarpSyncEverywhereExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat), WarpSyncExpected Group waves
+
+/-- `ExtentRegisterExpected` for every grid. -/
+def ExtentRegisterEverywhereExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] (waves : Nat), ExtentRegisterExpected Group waves
+
+/-- `ClusterCountExpected` for every grid. -/
+def ClusterCountEverywhereExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] (waves : Nat), ClusterCountExpected Group waves
+
+/-- `ReturnExpected` for every grid. -/
+def ReturnEverywhereExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] (waves : Nat), ReturnExpected Group waves
 
 end AMDGPU.Lowering.Rows

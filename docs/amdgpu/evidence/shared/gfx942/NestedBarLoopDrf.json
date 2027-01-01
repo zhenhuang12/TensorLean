@@ -1,0 +1,59 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "lean/Reconstruct/DlfDrf/NestedBarLoopDrf.lean"
+  ],
+  "certificate": "AMDGPU/Reconstruct/Registered.lean",
+  "declarations": {
+    "WalkExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.WalkExpected",
+      "theorem": "AMDGPU.Registered.NestedBarLoopDrf.walk_expected"
+    },
+    "FlowExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.FlowExpected",
+      "theorem": "AMDGPU.Registered.NestedBarLoopDrf.flow_expected"
+    },
+    "FlowsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.FlowsExpected",
+      "theorem": "AMDGPU.Registered.NestedBarLoopDrf.flows_expected"
+    },
+    "CrossedExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.CrossedExpected",
+      "theorem": "AMDGPU.Registered.NestedBarLoopDrf.crossed_expected"
+    },
+    "OlderExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.OlderExpected",
+      "theorem": "AMDGPU.Registered.NestedBarLoopDrf.older_expected"
+    },
+    "CarriesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.CarriesExpected",
+      "theorem": "AMDGPU.Registered.NestedBarLoopDrf.carries_expected"
+    },
+    "EventsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.EventsExpected",
+      "theorem": "AMDGPU.Registered.NestedBarLoopDrf.events_expected"
+    },
+    "InnerExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.Inner.InnerExpected",
+      "theorem": "AMDGPU.Registered.NestedBarLoopDrf.inner_expected"
+    },
+    "InnerCheckedExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.Inner.InnerCheckedExpected",
+      "theorem": "AMDGPU.Registered.NestedBarLoopDrf.inner_checked_expected"
+    },
+    "CarryRaceExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Plan.CarryRaceExpected",
+      "theorem": "AMDGPU.Registered.NestedBarLoopDrf.carry_race_expected"
+    }
+  }
+}

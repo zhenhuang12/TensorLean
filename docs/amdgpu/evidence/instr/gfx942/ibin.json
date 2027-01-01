@@ -1,0 +1,56 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "ibin"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "BinaryExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.BinaryExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ibin.binary_expected"
+    },
+    "DivideExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.DivideExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ibin.divide_expected"
+    },
+    "NarrowCodeExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.NarrowCodeExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ibin.narrow_code_expected"
+    },
+    "NarrowValueExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.NarrowValueExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ibin.narrow_value_expected"
+    },
+    "NarrowBinaryExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.NarrowBinaryExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ibin.narrow_binary_expected"
+    },
+    "QuadPlainExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.QuadPlainExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ibin.quad_plain_expected"
+    },
+    "QuadSignFreeExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.QuadSignFreeExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ibin.quad_sign_free_expected"
+    },
+    "QuadChoiceExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.QuadChoiceExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ibin.quad_choice_expected"
+    },
+    "QuadHighExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.QuadHighExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ibin.quad_high_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx942.json",
+  "hardware_rows": "shared/rows-gfx942.json"
+}
