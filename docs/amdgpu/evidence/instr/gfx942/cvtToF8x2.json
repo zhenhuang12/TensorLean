@@ -1,0 +1,15 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "cvtToF8x2"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "PackOcpExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.PackOcpExpected",
+      "theorem": "AMDGPU.Lowering.Rows.CvtToF8x2.pack_ocp_expected"
+    }
+  },
+  "hardware_rows": "shared/rows-gfx942.json"
+}

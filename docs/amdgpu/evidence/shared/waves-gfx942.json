@@ -1,0 +1,73 @@
+{
+  "utc": "2026-12-31T23:57:43.400481+00:00",
+  "host": "smc300x-ccs-aus-a16-40",
+  "gpu": 7,
+  "target_id": "gfx942:sramecc+:xnack-",
+  "rounds": 200,
+  "barrier": {
+    "waves": 8,
+    "stages": 12,
+    "workgroups": 4,
+    "errors": 0,
+    "waves_per_stage": [
+      6400,
+      5932,
+      5464,
+      5000,
+      4532,
+      4068,
+      3600,
+      3132,
+      2668,
+      2200,
+      1736,
+      1268
+    ],
+    "expected_waves": [
+      6400,
+      5932,
+      5464,
+      5000,
+      4532,
+      4068,
+      3600,
+      3132,
+      2668,
+      2200,
+      1736,
+      1268
+    ]
+  },
+  "counter": {
+    "workgroups": 16,
+    "errors": 0
+  },
+  "poll": {
+    "workgroups": 16,
+    "waves": 2,
+    "limits": [
+      "register",
+      "literal"
+    ],
+    "errors": 0
+  },
+  "turns": {
+    "workgroups": 64,
+    "errors": 0
+  },
+  "claims": {
+    "workgroups": 64,
+    "waves": 2,
+    "clusters": 150,
+    "errors": 0
+  },
+  "fresh": {
+    "workgroups": 64,
+    "errors": 0,
+    "plain_loads": 12600,
+    "old_plain_loads": {
+      "after_atomic": 6300,
+      "after_store": 6300
+    }
+  }
+}

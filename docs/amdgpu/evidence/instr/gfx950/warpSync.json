@@ -1,0 +1,30 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "warpSync"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "WarpSyncEverywhereExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.WarpSyncEverywhereExpected",
+      "theorem": "AMDGPU.Lowering.Rows.WarpSync.warp_sync_everywhere_expected"
+    },
+    "GroupMembersExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.GroupMembersExpected",
+      "theorem": "AMDGPU.Lowering.Rows.WarpSync.group_members_expected"
+    },
+    "SitesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.SitesExpected",
+      "theorem": "AMDGPU.Lowering.Rows.WarpSync.sites_expected"
+    },
+    "DivergeExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.DivergeExpected",
+      "theorem": "AMDGPU.Lowering.Rows.WarpSync.diverge_expected"
+    }
+  },
+  "hardware_rows": "shared/rows-gfx950.json"
+}

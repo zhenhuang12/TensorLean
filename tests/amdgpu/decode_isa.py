@@ -952,7 +952,7 @@ def translate(name, base, encoding, this_target, target, operands, found):
             ]
             return app("Instr.vcmpSdwa", operation, dst, *sources)
         if double := re.fullmatch(r"v_cmp_(\w+)_f64", base):
-            accept = f"(BitVec.ofNat 4 {DOUBLE_COMPARE[double[1]]})"
+            accept = f"0x{DOUBLE_COMPARE[double[1]]:x}#4"
             return app("Instr.vcmpF64", accept, dst, *map(fsrc64, operands[1:]))
         sources = list(map(vsrc, operands[1:]))
         if base == "v_cmp_gt_i32":

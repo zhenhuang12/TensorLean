@@ -153,17 +153,18 @@ structure PollData where
   place : Nat
   bound : SSrc
   test : SCmp
-  edge : Word
+  edge : SSrc
   lane : Fin 64
   first : Regs
   fetch₀ : program top = some (.atomic .add (some value) (wordAddress space addr) blank 0, size₀)
   fetch₁ : program (top + size₀) = some (waitAll, size₁)
   fetch₂ : program (top + size₀ + size₁) = some (.readfirstlane s value, size₂)
   fetch₃ : program (top + size₀ + size₁ + size₂) = some (.sop2 .subU32 s (.reg s) bound, size₃)
-  fetch₄ : program (top + size₀ + size₁ + size₂ + size₃) = some (.scmp test (.reg s) (.lit edge), size₄)
+  fetch₄ : program (top + size₀ + size₁ + size₂ + size₃) = some (.scmp test (.reg s) edge, size₄)
   fetch₅ : program (top + size₀ + size₁ + size₂ + size₃ + size₄) = some (.cbranch .scc1 offset, size)
   back : ((top + size₀ + size₁ + size₂ + size₃ + size₄ + size : Nat) + offset).toNat = top
   regs : PollRegs blank value addr s bound
+  free : edge ≠ .reg s
   one : ∀ other : Fin 64, first.exec[other] = decide (other = lane)
   isZero : (first.vgpr blank)[lane] = 0
   isPlace : wordPlace space first addr lane = place
@@ -176,7 +177,7 @@ variable (d : PollData)
 def limit : Word := d.first.ssrc d.bound
 
 /-- The test of the loop for a counter that was read. -/
-def low (word : Word) : Bool := d.test.eval (word - d.limit) d.edge
+def low (word : Word) : Bool := d.test.eval (word - d.limit) (d.first.ssrc d.edge)
 
 /-- A completion puts the counter in the register `value`. -/
 def Reads (Group : Type) [DecidableEq Group] (waves : Nat) (op : Pending) : Prop :=
@@ -348,8 +349,15 @@ theorem issue_next {word : Word} {w w' : Wave} {phase : Nat} (common : d.Common 
     have := (fetched (pc ▸ d.fetch₄)).1 _ _ rfl
     subst this
     refine ⟨⟨common.running, common.keeps⟩, by decide, .inl ⟨by decide, .compared (by simp only [pc]) vm ?_⟩⟩
-    change d.test.eval (w.regs.sgpr d.s) d.edge = _
-    rw [value]
+    have kept : w.regs.ssrc d.edge = d.first.ssrc d.edge := by
+      have apart := d.free
+      cases same : d.edge with
+      | lit => rfl
+      | reg index =>
+        rw [same] at apart
+        exact common.keeps.2 index (by simpa using apart)
+    change d.test.eval (w.regs.sgpr d.s) (w.regs.ssrc d.edge) = _
+    rw [value, kept]
     rfl
   | compared pc vm value =>
     have := (fetched (pc ▸ d.fetch₅)).1 _ _ rfl
@@ -693,9 +701,9 @@ end Run
 end PollData
 
 /-- One turn of a loop that reads a word, subtracts `limit` and compares. -/
-def turnOf (space : Space) (test : SCmp) (edge : Word) (blank value addr s : Nat) (limit : SSrc) : List Instr :=
+def turnOf (space : Space) (test : SCmp) (edge : SSrc) (blank value addr s : Nat) (limit : SSrc) : List Instr :=
   [.atomic .add (some value) (wordAddress space addr) blank 0, waitAll, .readfirstlane s value,
-    .sop2 .subU32 s (.reg s) limit, .scmp test (.reg s) (.lit edge)]
+    .sop2 .subU32 s (.reg s) limit, .scmp test (.reg s) edge]
 
 /-- The wave has left the loop at step `n`, and the wait was over at a step from `from'` to `n`. -/
 def LeftAt (run : Nat → Machine Group waves) (g : Group) (i : Fin waves) (from' n stop value s : Nat) (done : Nat → Prop) : Prop :=
@@ -704,14 +712,14 @@ def LeftAt (run : Nat → Machine Group waves) (g : Group) (i : Fin waves) (from
     Keeps ((run from').wave g i).regs w.regs [value] [s] ∧ ∃ seen, from' ≤ seen ∧ seen ≤ n ∧ done seen
 
 /-- A wait in one lane, whose test goes back exactly while `done` does not hold. -/
-theorem poll_general {program : Program} {top stop blank value addr s place : Nat} {space : Space} {test : SCmp} {edge : Word}
+theorem poll_general {program : Program} {top stop blank value addr s place : Nat} {space : Space} {test : SCmp} {edge : SSrc}
     {limit : SSrc} {lane : Fin 64} {run : Nat → Machine Group waves} {done : Nat → Prop} {g : Group} {i : Fin waves} {from' : Nat}
     (loop : ∃ branch offset size, PlacedAt program top (turnOf space test edge blank value addr s limit) branch ∧
       program branch = some (.cbranch .scc1 offset, size) ∧ ((branch + size : Nat) + offset).toNat = top ∧ branch + size = stop)
-    (regs : PollRegs blank value addr s limit) (steps : ∀ k, (run k).Step program (run (k + 1)))
+    (regs : PollRegs blank value addr s limit) (free : edge ≠ .reg s) (steps : ∀ k, (run k).Step program (run (k + 1)))
     (counts : ∀ n, from' ≤ n → (∀ before, from' ≤ before → before ≤ n → ¬LeftAt run g i from' before stop value s done) →
-      ∀ k, from' ≤ k → k ≤ n → (test.eval ((((run k).memory g space).read place) - ((run from').wave g i).regs.ssrc limit) edge = true ↔
-        ¬done k))
+      ∀ k, from' ≤ k → k ≤ n → (test.eval ((((run k).memory g space).read place) - ((run from').wave g i).regs.ssrc limit)
+        (((run from').wave g i).regs.ssrc edge) = true ↔ ¬done k))
     (pc : ((run from').wave g i).pc = top) (running : ((run from').wave g i).status = .running)
     (idle : ((run from').wave g i).outstanding = [])
     (one : ∀ other : Fin 64, ((run from').wave g i).regs.exec[other] = decide (other = lane))
@@ -728,7 +736,7 @@ theorem poll_general {program : Program} {top stop blank value addr s place : Na
         program (top + size₀) = some (waitAll, size₁) ∧
         program (top + size₀ + size₁) = some (.readfirstlane s value, size₂) ∧
         program (top + size₀ + size₁ + size₂) = some (.sop2 .subU32 s (.reg s) limit, size₃) ∧
-        program (top + size₀ + size₁ + size₂ + size₃) = some (.scmp test (.reg s) (.lit edge), size₄) ∧
+        program (top + size₀ + size₁ + size₂ + size₃) = some (.scmp test (.reg s) edge, size₄) ∧
         branch = top + size₀ + size₁ + size₂ + size₃ + size₄ := by
     unfold turnOf at placed
     cases placed with
@@ -741,7 +749,7 @@ theorem poll_general {program : Program} {top stop blank value addr s place : Na
               exact ⟨_, _, _, _, _, a, b, c, e, f, rfl⟩
   let d : PollData := { program, top, size₀, size₁, size₂, size₃, size₄, size, offset, blank, value, addr, s, space, place, test, edge
                         bound := limit, lane, first := ((run from').wave g i).regs
-                        fetch₀, fetch₁, fetch₂, fetch₃, fetch₄, fetch₅, back, regs
+                        fetch₀, fetch₁, fetch₂, fetch₃, fetch₄, fetch₅, back, regs, free
                         one, isZero, isPlace }
   have empty := List.append_eq_nil_iff.mp idle
   have first := List.append_eq_nil_iff.mp empty.1
@@ -789,7 +797,7 @@ theorem poll_general {program : Program} {top stop blank value addr s place : Na
 theorem poll_expected : PollExpected Group waves := by
   intro program top stop blank value addr s place enough limit lane run arrivals g i from' left loop regs wanted steps
     counts pc ready
-  refine poll_general (space := .global) (test := .ltI32) (edge := 0) loop regs steps ?_ pc ready.running ready.idle ready.one
+  refine poll_general (space := .global) (test := .ltI32) (edge := .lit 0) loop regs (by simp) steps ?_ pc ready.running ready.idle ready.one
     ready.blank ready.place
   intro n later none k after before
   have here := counts.counter k after

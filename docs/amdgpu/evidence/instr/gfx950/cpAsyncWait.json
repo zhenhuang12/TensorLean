@@ -1,0 +1,25 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "cpAsyncWait"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "GroupWaitEverywhereExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.GroupWaitEverywhereExpected",
+      "theorem": "AMDGPU.Lowering.Rows.CpAsyncWait.group_wait_everywhere_expected"
+    },
+    "GroupWaitEncodingExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.GroupWaitEncodingExpected",
+      "theorem": "AMDGPU.Lowering.Rows.CpAsyncWait.group_wait_encoding_expected"
+    },
+    "SharedAfterWaitEverywhereExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.SharedAfterWaitEverywhereExpected",
+      "theorem": "AMDGPU.Lowering.Rows.CpAsyncWait.shared_after_wait_everywhere_expected"
+    }
+  },
+  "hardware_rows": "shared/rows-gfx950.json"
+}

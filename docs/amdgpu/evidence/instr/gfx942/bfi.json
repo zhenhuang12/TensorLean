@@ -1,0 +1,21 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "bfi"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "FieldInsertExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.FieldInsertExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Bfi.field_insert_expected"
+    },
+    "QuadFieldExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.QuadFieldExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Bfi.quad_field_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx942.json",
+  "hardware_rows": "shared/rows-gfx942.json"
+}

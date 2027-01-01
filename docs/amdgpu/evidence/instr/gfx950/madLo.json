@@ -1,0 +1,31 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "madLo"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "MadLowExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.MadLowExpected",
+      "theorem": "AMDGPU.Lowering.Rows.MadLo.mad_low_expected"
+    },
+    "NarrowCodeExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.NarrowCodeExpected",
+      "theorem": "AMDGPU.Lowering.Rows.MadLo.narrow_code_expected"
+    },
+    "NarrowValueExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.NarrowValueExpected",
+      "theorem": "AMDGPU.Lowering.Rows.MadLo.narrow_value_expected"
+    },
+    "QuadMadExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.QuadMadExpected",
+      "theorem": "AMDGPU.Lowering.Rows.MadLo.quad_mad_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx950.json",
+  "hardware_rows": "shared/rows-gfx950.json"
+}

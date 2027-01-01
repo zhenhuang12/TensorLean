@@ -107,9 +107,9 @@ def UnsupportedFormsExpected : Prop := Rejected .gfx950 [
   ([0x7d880cf9, 0x0506000a], "word 1: SDWA on comparison opcode 196"),
   ([0x520406f9, 0x06050402], "word 1: SDWA on VOP2 opcode 41"),
   -- The constants of 16-bit operands have other values than those of 32-bit ones.
-  ([0x7d5204f2], "word 1: float constant as a 16-bit operand"),
+  ([0x7d5204f2], "word 1: float constant as a 16-bit integer operand"),
   ([0x7d5204ff, 0x00010000], "word 1: literal wider than its 16-bit operand"),
-  ([0xd2a00001, 0x000204f2], "word 1: float constant as a 16-bit operand"),
+  ([0xd2a00001, 0x000204f2], "word 1: float constant as a 16-bit integer operand"),
   ([0xd3a00001, 0x0c1204f2], "word 1: constant as a binary16 operand"),
   ([0xd3a00101, 0x1c120702], "word 1: clamp or absolute value of v_fma_mix_f32"),
   ([0xd3a02001, 0x04120702], "word 1: upper half of a binary32 operand"),

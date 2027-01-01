@@ -102,10 +102,14 @@ def tuple (count index : Nat) (accumulator : Bool := false) : Result VReg := do
 def disjoint (first firstCount second secondCount : Nat) : Bool :=
   decide (first + firstCount ≤ second ∨ second + secondCount ≤ first)
 
-/-- A 16-bit operand. The inline float constants are binary16 numbers there, which the model does not have, and a
-literal has no use for an upper half. -/
+/-- The operand table (section 6.2) gives an inline float constant one value per precision, and does not say
+which one a 16-bit integer operand takes. LLVM does not allow these constants there. -/
+def requireHalfInteger (code : Nat) : Result Unit :=
+  require (code < 240 || 248 < code) "float constant as a 16-bit integer operand"
+
+/-- A 16-bit integer operand. A literal has no use for an upper half. -/
 def requireShort (code : Nat) (literal : Option Nat) : Result Unit := do
-  require (code < 240 || 248 < code) "float constant as a 16-bit operand"
+  requireHalfInteger code
   require (code != 255 || literal.getD 0 < 2 ^ 16) "literal wider than its 16-bit operand"
 
 def signed16 (value : Nat) : Int := if value < 2 ^ 15 then value else value - 2 ^ 16
@@ -374,6 +378,9 @@ def vop2Int? : Nat → Option VOp2
   | 52 => some .addU32
   | 53 => some .subU32
   | _ => none
+
+/-- The 16-bit integer operations of `vop2Int?`. -/
+def halfInteger (op : Nat) : Bool := 38 ≤ op && op ≤ 43
 
 /-- What an operation with a carry out does. -/
 structure CarryOp where
@@ -651,7 +658,10 @@ def vop2 (target : Target) (word : Nat) (extra : Option Nat) : Result Instr :=
         (← halfSource (256 + second) none false negateB) noHalf
     match vop2Int? op, vop2Carry? op with
     | some operation, _ => do
-      if 38 ≤ op && op ≤ 43 then requireShort source extra
+      -- LLVM accepts a literal whose upper half a 16-bit operation ignores. It has no use, so reject it.
+      if halfInteger op then
+        require (extra.getD 0 < 2 ^ 16) "literal wider than its 16-bit operand"
+        requireHalfInteger source
       return .vop2 operation dst (← vsrc source extra) b
     | _, some operation =>
       return operation.instr dst vccReg (← vsrc source extra) b
@@ -801,7 +811,10 @@ def vop3 (target : Target) (word high : Nat) : Result Instr := do
     -- The truth table is stored in OMOD, ABS and NEG.
     let table := 64 * field high 27 2 + 8 * field word 8 3 + negated
     let table := BitVec.ofNat 8 table
-    let operation := if field word 16 10 == 564 then .bitop3 table else .bitop3Half target table
+    let halves := field word 16 10 == 563
+    if halves then
+      for source in [sourceA, sourceB, sourceC] do requireHalfInteger source
+    let operation := if halves then .bitop3Half target table else .bitop3 table
     return .vop3 operation dst (← vsrc sourceA none) (← vsrc sourceB none)
       (← vsrc sourceC none)
   | 616 => do
@@ -876,9 +889,9 @@ def vop3 (target : Target) (word high : Nat) : Result Instr := do
   | 669 => int2 .subU32
   | op => do
     if let some operation := vop2Int? (op - 256) then
-      if 294 ≤ op && op ≤ 299 then
-        requireShort sourceA none
-        requireShort sourceB none
+      if halfInteger (op - 256) then
+        requireHalfInteger sourceA
+        requireHalfInteger sourceB
       return (← int2 operation)
     if let some operation := vop1Int? (op - 320) then
       plain
@@ -887,10 +900,11 @@ def vop3 (target : Target) (word high : Nat) : Result Instr := do
       return .vop1 operation dst (← vsrc sourceA none)
     if let some (operation, negateA, negateB) := vop2Half? (op - 256) then
       if 256 ≤ op then
-        require (field word 8 3 == 0 && field word 13 3 == 0 && field high 27 2 == 0 && negated < 4) "VOP3 modifiers"
+        -- Their entries in section 12.11 do not use `OP_SEL`, unlike that of `V_FMA_F16`.
+        require (field word 8 8 == 0 && field high 27 2 == 0 && negated < 4) "VOP3 modifiers"
         unused
         let part (code index : Nat) (negate : Bool) : Result HalfSrc :=
-          halfSource code none (field word (11 + index) 1 == 1) ((field negated index 1 == 1) != negate)
+          halfSource code none false ((field negated index 1 == 1) != negate)
         return .f16 target operation false dst (← part sourceA 0 negateA) (← part sourceB 1 negateB) noHalf
     if 320 ≤ op then
       if let some result := oneDouble? target (op - 320) dst sourceA (negated == 1) none then
