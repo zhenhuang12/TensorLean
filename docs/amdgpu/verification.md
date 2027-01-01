@@ -216,9 +216,31 @@ git -C proofs diff --name-status 948dc9e985b96bd908e6a716c627393b2a728504 HEAD
 
 ### CI
 
-CPU 任务先用 `lake -d lean exe cache get` 取得 Mathlib 缓存，再执行 `lake -d lean build AMDGPUCore` 和 `lake -d lean env leanchecker AMDGPU`，覆盖夹具未导入的 AMD 模块。随后在 gfx950、gfx942 上分别执行 `--replay-passed`，任一架构失败即阻止检查通过。两份报告随 `contract-replay` 归档。AMD 和 Common 源码禁止用 `debug.skipKernelTC`、`unsafe`、`native_decide` 绕开内核复查。
+[工作流](../../.github/workflows/amdgpu.yml) 在 GitHub 托管 CPU runner（4 核、16 GB）上把检查分给多个任务，每个任务用两个 Lean 线程，单个模块的内存峰值须低于 7 GB。
 
-[工作流](../../.github/workflows/amdgpu.yml) 从主仓提交读取 `proofs` 的 gitlink，按这个 SHA 检出用户的 [公开证书 fork](https://github.com/zhenhuang12/TensorLean.proof)。两仓适配分支均为 `amdgpu`。`.gitmodules` 的 `branch` 供显式更新远端版本时使用，常规检出和 CI 按 gitlink 固定版本。证书升级时先确保该提交可在 fork 取得，并保留固定基线的历史。PR 和推送到 `amdgpu`、`main` 时，GitHub 托管 CPU runner 会运行 lint、依赖越界与采集篡改回归测试、两个目标的局部 Lean 检查。
+| 任务 | 内容 | 依赖 |
+| --- | --- | --- |
+| `lint` | [pre_commit.py](../../scripts/lint/pre_commit.py) 的四项离线检查 | 无 |
+| `compile` | `lake -d lean build AMDGPUCore`，编译结果打包为 `amdgpu-build` | `lint` |
+| `kernel-check` | 6 片，各自取得编译结果，用 [kernel_check.py](../../tools/amdgpu/kernel_check.py) 运行 `leanchecker` | `compile` |
+| `tests` | 取得编译结果，运行 `tests/amdgpu` 的全部单测 | `compile` |
+| `contracts` | 每个架构一个任务，从源码重编合同涉及的模块，运行 `--replay-passed` 和两个局部用例 | `lint` |
+| `checks` | 以上任务全部成功才通过，手动的 PTX 与设备任务依赖它 | 以上全部 |
+
+Lean 任务先用 `lake -d lean exe cache get` 取得 Mathlib 缓存。各片互不重叠，合起来包含 `lean/AMDGPU` 的每个模块，包括夹具未导入的模块。某片实际复查的模块与应查的不一致，或有模块未编译时，该片失败。两份回放报告归档为 `contract-replay-gfx950` 和 `contract-replay-gfx942`。AMD 和 Common 源码禁止用 `debug.skipKernelTC`、`unsafe`、`native_decide` 绕开内核复查。
+
+时限按 2027-01-01 在 a16-31 上的实测推算。测量限制为 4 个硬件线程、16 GB 内存和 2 个 Lean 线程，均未触发 OOM。同一项合同回放在 GitHub 用 160 秒，在 a16-31 用 135 秒，因此实测秒数乘以 1.19，再加 10 分钟准备时间。这个比例只测过一次，10 分钟是估计值。
+
+| 任务 | a16-31 实测 | 内存峰值 | 推算时长 | 时限 | 余量 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `compile` | 7068 秒 | 12.8 GB | 150 分钟 | 240 分钟 | 37% |
+| `kernel-check`，最慢的一片 | 3504 秒 | 13.9 GB（六片中最高） | 80 分钟 | 120 分钟 | 33% |
+| `tests` | 757 秒 | 2.3 GB | 25 分钟 | 45 分钟 | 44% |
+| `contracts`，每个架构 | 尚未测完，按模块大小折算不超过 7900 秒 | 尚未测完 | 167 分钟 | 300 分钟 | 44% |
+
+内存峰值是整个 cgroup 的用量，包含文件缓存。
+
+工作流从主仓提交读取 `proofs` 的 gitlink，按这个 SHA 检出用户的 [公开证书 fork](https://github.com/zhenhuang12/TensorLean.proof)。两仓适配分支均为 `amdgpu`。`.gitmodules` 的 `branch` 供显式更新远端版本时使用，常规检出和 CI 按 gitlink 固定版本。证书升级时先确保该提交可在 fork 取得，并保留固定基线的历史。PR 和推送到 `amdgpu`、`main` 时，GitHub 托管 CPU runner 会运行 lint、依赖越界与采集篡改回归测试、两个目标的局部 Lean 检查。
 
 手动 `workflow_dispatch` 可选 `ptx`、`hardware` 和 `full`。PTX 回放需要 Linux 自托管 runner 标签 `tensorlean-ptx`，设备任务需要 `gfx950` 或 `gfx942`。2026-12-30 UTC 查询用户 fork 时，自托管 runner 数为 0。手动触发前需在仓库注册对应 runner。PTX 和 full 需要本地大容量磁盘、固定 Lean 工具链以及项目依赖。设备任务需要上述 GPU 运行环境。手动任务上传实际日志或采集包。自动 PR 检查通过只代表局部检查成功。
 
