@@ -44,7 +44,7 @@ PTX 的 `sgrid_frame_and_footprint` 另有前提 `B * H * seqlen_q_rounded < 2^3
 | F8 | 结果 | LSE 为 `+∞` | `stores_zero`、`not_verified`。每次合法启动都有 128 行写成 `0`。没有证明 `O` 和其余行的 LSE |
 | F9 | 比例 | `scale_softmax` 是输入 | 编译时固定为 `11863283 / 134217728`，即 fp32 的 `128^(-1/2)`，见 [forward-fixed-shape.md](../differences/forward-fixed-shape.md) |
 
-`AttnFwdGoal` 的命题以代码字、描述符、参数位置、wave 数和 LDS 大小为参数。访问范围和内存保护（`FrameAndFootprint`）在每个可达状态成立，与 PTX 的 `sgrid_frame_and_footprint` 一致，不再是差异。无竞争由 `DataRaceFree` 陈述，不允许任何竞争。`verified` 自身不排除 LDS 同值写入。
+`AttnFwdGoal` 的命题以代码字、描述符、参数位置、wave 数和 LDS 大小为参数。访问范围和内存保护（`FrameAndFootprint`）在每个可达状态成立，并对缓存写回可能留下的每份内存（`Machine.Leaves`）陈述，与 PTX 的 `sgrid_frame_and_footprint` 一致，不再是差异。`final_values` 的结果也对写回后的每份内存陈述。无竞争由 `DataRaceFree` 陈述，不允许任何竞争。`verified` 自身不排除 LDS 同值写入。
 
 `b211300add`、`sm100_7e0b7a03f1`、`sm100_ee82cff400`、`sm90_865a5c6c44` 要求长度为块大小的倍数，只有 128 × 128 的 `89051081`、`6a31b9f9` 对应它们。`77bda050` 只作附加证书，不登记。
 
@@ -92,7 +92,7 @@ PTX 的 `sgrid_frame_and_footprint` 另有前提 `B * H * seqlen_q_rounded < 2^3
 | B16 | 头维度 | 规格允许的各值 | 固定为 128 |
 | B17 | 可选功能 | 窗口、ALiBi、softcap | 没有窗口、ALiBi、softcap 和 dropout |
 
-`BwdNoncausalGoal` 的访问范围和内存保护在每个可达状态成立，与 PTX 一致。`sm90_1eb1a555e6`、`sm90_4c8bf76e69` 的 `drf_holds` 排除一切竞争，AMD 的 `SharedDataRaceFree` 比它弱，即 B15。
+`BwdNoncausalGoal` 的访问范围和内存保护在每个可达状态成立，也对写回后的每份内存陈述，与 PTX 一致。`sm90_1eb1a555e6`、`sm90_4c8bf76e69` 的 `drf_holds` 排除一切竞争，AMD 的 `SharedDataRaceFree` 比它弱，即 B15。
 
 ## `dq_convert`：1 个 Goal
 

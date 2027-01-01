@@ -233,7 +233,8 @@ theorem admitted (fits : c.Fits) :
   · obtain ⟨bound, correct⟩ := choices_expected _ _ _ _ _ _ _ _ _ 3 (fun _ _ _ => Nat.le_refl _) (family fits)
     refine ⟨bound, { correct with
       races := fun m r g i h j different a ha b hb space byte shared conflict => ?_
-      result := fun m r finished => ?_ }⟩
+      result := fun m r finished => ?_
+      leaves := fun m r finished memory left => ?_ }⟩
     · rcases correct.races m r g i h j different a ha b hb space byte shared conflict with
         ⟨-, ⟨_, cell⟩, -⟩ | ⟨lds, _, ⟨_, _, _, joint, rfl⟩, same⟩
       · exact absurd rfl cell
@@ -244,6 +245,8 @@ theorem admitted (fits : c.Fits) :
           exact .inr ⟨lds, _, ⟨here.2, rfl⟩, same⟩
         · cases joint
     · obtain ⟨_, outcome⟩ := correct.result m r finished
+      exact funext fun byte => outcome.1 byte rfl
+    · obtain ⟨_, outcome⟩ := correct.leaves m r finished memory left
       exact funext fun byte => outcome.1 byte rfl
   · obtain ⟨m, reachable, a, ha, b, hb, first, second⟩ := Joint.reach fits.races
     obtain rfl := fits.known _ _ first
