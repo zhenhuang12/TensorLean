@@ -1,0 +1,30 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "cvtPack"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "RoundBf16Expected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.RoundBf16Expected",
+      "theorem": "AMDGPU.Lowering.Rows.CvtPack.round_bf16_expected"
+    },
+    "PackHalfExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.PackHalfExpected",
+      "theorem": "AMDGPU.Lowering.Rows.CvtPack.pack_half_expected"
+    },
+    "PackWordsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.PackWordsExpected",
+      "theorem": "AMDGPU.Lowering.Rows.CvtPack.pack_words_expected"
+    },
+    "ExactValueExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ExactValueExpected",
+      "theorem": "AMDGPU.Lowering.Rows.CvtPack.exact_value_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx942.json"
+}

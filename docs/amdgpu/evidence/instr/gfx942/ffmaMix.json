@@ -1,0 +1,45 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "ffmaMix"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "FloatFmaMixExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.FloatFmaMixExpected",
+      "theorem": "AMDGPU.Lowering.Rows.FfmaMix.float_fma_mix_expected"
+    },
+    "FmaHalfExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.FmaHalfExpected",
+      "theorem": "AMDGPU.Lowering.Rows.FfmaMix.fma_half_expected"
+    },
+    "FloatClampExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.FloatClampExpected",
+      "theorem": "AMDGPU.Lowering.Rows.FfmaMix.float_clamp_expected"
+    },
+    "FloatSaturateExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.FloatSaturateExpected",
+      "theorem": "AMDGPU.Lowering.Rows.FfmaMix.float_saturate_expected"
+    },
+    "IdealMixedExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.IdealMixedExpected",
+      "theorem": "AMDGPU.Lowering.Rows.FfmaMix.ideal_mixed_expected"
+    },
+    "RoundedHeldExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.RoundedHeldExpected",
+      "theorem": "AMDGPU.Lowering.Rows.FfmaMix.rounded_held_expected"
+    },
+    "ExactValueExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ExactValueExpected",
+      "theorem": "AMDGPU.Lowering.Rows.FfmaMix.exact_value_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx942.json"
+}

@@ -1,0 +1,41 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "fsetp"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "FloatPredicateExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.FloatPredicateExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fsetp.float_predicate_expected"
+    },
+    "CompareHalfExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.CompareHalfExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fsetp.compare_half_expected"
+    },
+    "HalfPredicateExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.HalfPredicateExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fsetp.half_predicate_expected"
+    },
+    "DoublePredicateExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.DoublePredicateExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fsetp.double_predicate_expected"
+    },
+    "PairPredicateExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.PairPredicateExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fsetp.pair_predicate_expected"
+    },
+    "ExactValueExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ExactValueExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fsetp.exact_value_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx942.json",
+  "hardware_rows": "shared/rows-gfx942.json"
+}

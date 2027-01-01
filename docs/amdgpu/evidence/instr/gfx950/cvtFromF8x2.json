@@ -1,0 +1,26 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "cvtFromF8x2"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "UnpackOcpExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.UnpackOcpExpected",
+      "theorem": "AMDGPU.Lowering.Rows.CvtFromF8x2.unpack_ocp_expected"
+    },
+    "UnpackShortFloatsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.UnpackShortFloatsExpected",
+      "theorem": "AMDGPU.Lowering.Rows.CvtFromF8x2.unpack_short_floats_expected"
+    },
+    "ExactValueExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ExactValueExpected",
+      "theorem": "AMDGPU.Lowering.Rows.CvtFromF8x2.exact_value_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx950.json",
+  "hardware_rows": "shared/rows-gfx950.json"
+}

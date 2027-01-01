@@ -1,0 +1,36 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "fmax3"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "FloatMax3Expected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.FloatMax3Expected",
+      "theorem": "AMDGPU.Lowering.Rows.Fmax3.float_max3_expected"
+    },
+    "DoubleMax3Expected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.DoubleMax3Expected",
+      "theorem": "AMDGPU.Lowering.Rows.Fmax3.double_max3_expected"
+    },
+    "HalfMax3Expected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.HalfMax3Expected",
+      "theorem": "AMDGPU.Lowering.Rows.Fmax3.half_max3_expected"
+    },
+    "PairMax3Expected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.PairMax3Expected",
+      "theorem": "AMDGPU.Lowering.Rows.Fmax3.pair_max3_expected"
+    },
+    "ExactValueExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ExactValueExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fmax3.exact_value_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx942.json",
+  "hardware_rows": "shared/rows-gfx942.json"
+}

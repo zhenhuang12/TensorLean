@@ -220,7 +220,7 @@ instr	movSReg	todo	todo	todo
 instr	movSReg64	pass@instr/gfx950/movSReg64.json	pass@instr/gfx942/movSReg64.json	todo
 instr	mapa	todo	todo	todo
 instr	setp	todo	todo	todo
-instr	fsetp	todo	todo	todo
+instr	fsetp	review@instr/gfx950/fsetp.json	review@instr/gfx942/fsetp.json	todo
 instr	ibin	todo	todo	todo
 instr	iun	pass@instr/gfx950/iun.json	pass@instr/gfx942/iun.json	todo
 instr	shl	pass@instr/gfx950/shl.json	pass@instr/gfx942/shl.json	todo
@@ -235,13 +235,13 @@ instr	selp	pass@instr/gfx950/selp.json	pass@instr/gfx942/selp.json	todo
 instr	pbin	pass@instr/gfx950/pbin.json	pass@instr/gfx942/pbin.json	todo
 instr	pnot	pass@instr/gfx950/pnot.json	pass@instr/gfx942/pnot.json	todo
 instr	fbin	todo	todo	todo
-instr	ffma	todo	todo	todo
-instr	ffmaMix	todo	todo	todo
+instr	ffma	review@instr/gfx950/ffma.json	review@instr/gfx942/ffma.json	todo
+instr	ffmaMix	review@instr/gfx950/ffmaMix.json	review@instr/gfx942/ffmaMix.json	todo
 instr	fun1	todo	todo	todo
 instr	cvt	todo	todo	todo
-instr	cvtPack	todo	todo	todo
-instr	cvtFromF8x2	todo	todo	todo
-instr	cvtToF8x2	todo	todo	todo
+instr	cvtPack	review@instr/gfx950/cvtPack.json	review@instr/gfx942/cvtPack.json	todo
+instr	cvtFromF8x2	review@instr/gfx950/cvtFromF8x2.json	review@instr/gfx942/cvtFromF8x2.json	todo
+instr	cvtToF8x2	review@instr/gfx950/cvtToF8x2.json	review@instr/gfx942/cvtToF8x2.json	todo
 instr	pack	pass@instr/gfx950/pack.json	pass@instr/gfx942/pack.json	todo
 instr	unpack	pass@instr/gfx950/unpack.json	pass@instr/gfx942/unpack.json	todo
 instr	wgmma	todo	todo	todo
@@ -269,7 +269,7 @@ instr	bfind	pass@instr/gfx950/bfind.json	pass@instr/gfx942/bfind.json	todo
 instr	mmaSync	todo	todo	todo
 instr	clusterArrive	todo	todo	todo
 instr	clusterWait	todo	todo	todo
-instr	fmax3	todo	todo	todo
+instr	fmax3	review@instr/gfx950/fmax3.json	review@instr/gfx942/fmax3.json	todo
 instr	trap	pass@instr/gfx950/trap.json	pass@instr/gfx942/trap.json	todo
 instr	noEffect	todo	todo	todo
 instr	bra	pass@instr/gfx950/bra.json	pass@instr/gfx942/bra.json	todo
