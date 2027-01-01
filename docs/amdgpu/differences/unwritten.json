@@ -1,16 +1,4 @@
 {
-  "`_bwd_preprocess` 的存储超过 2^31 - 1 字节。页面 bwd-preprocess-storage 在证书仓的分支，合流后删去本条": {
-    "targets": [
-      "gfx950",
-      "gfx942"
-    ],
-    "goals": [
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean"
-    ]
-  },
   "`_bwd_preprocess` 步长超出 32 位的启动尚未证明": {
     "targets": [
       "gfx950",
@@ -18,9 +6,9 @@
     ],
     "goals": [
       "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
+      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean",
       "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean"
+      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean"
     ]
   },
   "`_bwd_preprocess` 的每个证书只覆盖选中该代码对象的启动，启动到代码对象的对应由编译器实测得出": {
@@ -390,18 +378,6 @@
     ]
   },
   "`_bwd_preprocess` 的地址低于 2^48": {
-    "targets": [
-      "gfx950",
-      "gfx942"
-    ],
-    "goals": [
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean"
-    ]
-  },
-  "`_bwd_preprocess` 步长超出 32 位的启动尚未证明": {
     "targets": [
       "gfx950",
       "gfx942"
