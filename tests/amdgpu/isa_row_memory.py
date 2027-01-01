@@ -509,4 +509,4 @@ def run(name, generator, execute):
         mine = results[LANES * block : LANES * (block + 1)]
         compared += sum(words[16] for words in lanes)
         wrong += check(name, block, lanes, mine, bytes(memory), after)
-    return {"compared": compared, "errors": len(wrong), "first": wrong[:3]}
+    return {"compared": compared, "failure_count": len(wrong), "first": wrong[:3]}

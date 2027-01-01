@@ -1,0 +1,21 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "clz"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "CountZerosExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.CountZerosExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Clz.count_zeros_expected"
+    },
+    "QuadCountExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.QuadCountExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Clz.quad_count_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx942.json",
+  "hardware_rows": "shared/rows-gfx942.json"
+}

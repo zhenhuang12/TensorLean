@@ -1,0 +1,20 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "trap"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "TrapExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.TrapExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Trap.trap_expected"
+    },
+    "GuardedTrapExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.GuardedTrapExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Trap.guarded_trap_expected"
+    }
+  },
+  "hardware_rows": "shared/rows-gfx950.json"
+}

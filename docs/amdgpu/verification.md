@@ -57,6 +57,8 @@ taskset -c 0-3 nice -n 19 python3 scripts/lint/coverage.py --proofs "$proof_chec
 
 每个 `(target, source)` 先在主仓 [contracts.py](../../scripts/lint/contracts.py) 登记由规格独立确定的 `Contract`。七类均要指定证明模块和预期子义务。一个 `Check` 指定主仓命题模块、命题名、定理名及结论方向。按 PTX 声明或独立子义务键逐条登记。生产入口允许按已有官方依据登记 `Skip`。局部验证通过后仍保持 `todo`，全部适用子义务经独立回放通过后才可结项。登记新合同时需审查输入域、程序语义、执行量词和误差界，禁止从证书或清单反向生成命题。
 
+`instr` 行的命题和设备用例登记在 [instructions.py](../../scripts/lint/instructions.py)。证据的 `hardware` 引用 `isa_hardware.py` 的单条指令报告，`hardware_rows` 引用 `isa_rows.py` 的整行序列报告。登记的每个用例都须在同架构报告中存在且 `failure_count` 为 0。
+
 验证器按行分别导入证书，用 Lean 核对命题和定理的所属模块、定理类型与公理，拒绝重复复用同一个定理名。共享证明需要逐个实例化。生产合同另填 `capture_sha256`，由 `capture_digest` 从已校验的采集结果计算，覆盖源码、目标、输入配置、启动顺序、所有代码对象 SHA-256、ABI 和指令清单。生产命题接受该摘要作为参数，必须把摘要对应的实际程序纳入规格。全量签收时重新实测并比对。审查合同定义时须确认命题确实约束了该程序，`verify.py` 拒绝语法上未使用参数的定义，但无法识别 `words = words` 一类恒真的使用，这一点由合同评审负责。
 
 | 字段 | 内容 |
