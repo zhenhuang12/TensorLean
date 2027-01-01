@@ -181,4 +181,61 @@ theorem bar_row_expected : BarRowExpected Group waves := by
         decide
       · exact arrived₁ j inside
 
+/-! ### A run that ends -/
+
+namespace BarEnd
+
+def rowProgram : Program := fun pc => (barCode ++ [.endpgm])[pc]?.map (·, 1)
+
+def wave (pc : Nat) (status : Status) : Wave := { regs := { sgpr := fun _ => 0, vgpr := fun _ => Vector.replicate 64 0, scc := false }, pc, status }
+
+/-- Wave 1 has ended, and wave 0 is at `pc`. -/
+def state (pc : Nat) (status : Status) : Machine Unit 2 where
+  global _ := 0
+  lds _ _ := 0
+  wave _ i := if i = 0 then wave pc status else wave 0 .done
+
+theorem moved (pc pc' : Nat) (status status' : Status) : (state pc status).setWave () 0 (wave pc' status') = state pc' status' := by
+  unfold state Machine.setWave
+  congr 1
+  funext g i
+  match i with
+  | 0 | 1 => rfl
+
+theorem opens (pc : Nat) : (state pc .barrier).openBarrier () = state pc .running := by
+  unfold state Machine.openBarrier
+  congr 1
+  funext g i
+  match i with
+  | 0 | 1 => rfl
+
+end BarEnd
+
+open BarEnd in
+theorem bar_row_ends_expected : BarRowEndsExpected := by
+  have first : (state 0 .running).Step rowProgram (state 1 .running) := by
+    rw [← moved 0 1 .running .running]
+    exact .issue () 0 (.wait (w := wave 0 .running) (instr := waitAll) (size := 1) rfl rfl rfl (by simp [Wave.waited, wave]))
+  have second : (state 1 .running).Step rowProgram (state 2 .barrier) := by
+    rw [← moved 1 2 .running .barrier]
+    exact .issue () 0 (.barrier (w := wave 1 .running) (instr := .barrier) (size := 1) rfl rfl rfl)
+  have third : (state 2 .barrier).Step rowProgram (state 2 .running) := by
+    rw [← opens]
+    exact .release () ⟨0, rfl⟩ fun i => by
+      match i with
+      | 0 | 1 => exact nofun
+  have fourth : (state 2 .running).Step rowProgram (state 2 .done) := by
+    rw [← moved 2 2 .running .done]
+    exact .issue () 0 (.exit (w := wave 2 .running) (instr := .endpgm) (size := 1) rfl rfl rfl rfl)
+  have opened := ((Machine.Reachable.start.step first).step second).step third
+  refine ⟨rowProgram, state 0 .running, (· = 0), fun _ => 2, ⟨0, rfl⟩, ⟨1, by decide⟩, fun i => ?_, ⟨_, opened, fun i => ?_⟩, _, opened.step fourth, fun g i => ?_⟩
+  · match i with
+    | 0 => exact ⟨fun _ => .waits rfl (.cons (size := 1) rfl (.cons (size := 1) rfl (.nil _))), fun other => (other rfl).elim⟩
+    | 1 => exact ⟨fun same => absurd same (by decide), fun _ => ⟨rfl, rfl⟩⟩
+  · match i with
+    | 0 => exact ⟨fun _ => ⟨rfl, rfl, rfl⟩, fun other => (other rfl).elim⟩
+    | 1 => exact ⟨fun same => absurd same (by decide), fun _ => ⟨rfl, rfl⟩⟩
+  · match i with
+    | 0 | 1 => rfl
+
 end AMDGPU.Lowering.Rows

@@ -145,52 +145,17 @@ theorem WarpRegs.At.clean (at_ : c.At base) (place : Nat) : Clean run 0 c.space 
   rw [at_.space] at global
   cases global
 
-/-- The bytes of the word stay in step `n`. -/
-def SameWord (run : Nat → Machine Group waves) (g : Group) (base n warp : Nat) : Prop :=
-  ∀ byte, base + 4 * warp ≤ byte → byte < base + 4 * warp + 4 → (run (n + 1)).lds g byte = (run n).lds g byte
-
 theorem SameWord.word {n : Nat} (same : SameWord run g base n warp) : barWord run g base (n + 1) warp = barWord run g base n warp := by
   unfold barWord Memory.read
   rw [same _ (by omega) (by omega), same _ (by omega) (by omega), same _ (by omega) (by omega), same _ le_rfl (by omega)]
 
-/-- At most one word changes in a step, by an operation of its warp, which is in the code of the barrier. -/
-theorem NumberedRun.step (R : NumberedRun program run g base warps site) (n : Nat) : (∀ warp < warps, SameWord run g base n warp) ∨
-    ∃ warp < warps, (∃ from', InCode program run g (site warp) base (·.arrive warps warp) from' n ∨
-        InCode program run g (site warp) base (·.leave warp) from' n) ∧
-      (∀ other < warps, other ≠ warp → SameWord run g base n other) ∧ (run (n + 1)).wave g (site warp) ≠ (run n).wave g (site warp) := by
-  rcases move_trace R.steps n with ⟨-, -, lds⟩ | ⟨_, _, _, _, -, -, -, -, -, -, lds⟩ | ⟨h, j, op, rest, result, allowed, after, taken, -⟩
-  · exact .inl fun warp _ byte _ _ => by rw [lds]
-  · exact .inl fun warp _ byte _ _ => by rw [lds]
-  by_cases here : h = g
-  swap
-  · refine .inl fun warp _ byte _ _ => ?_
-    rw [after, complete_lds, Function.update_of_ne (Ne.symm here)]
-  subst here
-  have uses := R.own n j op (taken.mem_iff.mpr List.mem_cons_self)
-  have calm : ∀ warp, (∀ byte, base + 4 * warp ≤ byte → byte < base + 4 * warp + 4 → Pipeline.Leaves Group waves op .lds byte) →
-      SameWord run h base n warp := fun warp leaves byte low high => by
-    rw [after]
-    exact (leaves byte low high).2 (run n) h j rest result allowed nofun
-  by_cases all : ∀ warp < warps, ∀ byte, base + 4 * warp ≤ byte → byte < base + 4 * warp + 4 → Pipeline.Leaves Group waves op .lds byte
-  · exact .inl fun warp small => calm warp (all warp small)
-  push Not at all
-  obtain ⟨warp, small, byte, low, high, changes⟩ := all
-  obtain ⟨rfl, visit⟩ := (uses warp small).resolve_left fun leaves => changes (leaves byte low high)
-  refine .inr ⟨warp, small, visit, fun other inside apart => ?_, fun same => ?_⟩
-  · exact calm other ((uses other inside).resolve_right fun there => apart (R.apart _ inside _ small there.1.symm))
-  · have queue := (complete_queues (run n) h (site warp) op rest result).2
-    rw [← after, same, ] at queue
-    have size := taken.length_eq
-    rw [queue, List.length_cons] at size
-    omega
-
-theorem NumberedRun.kept (R : NumberedRun program run g base warps site) (small : warp < warps) {n : Nat}
+theorem BarrierWords.kept (R : BarrierWords program run g base warps site) (small : warp < warps) {n : Nat}
     (same : (run (n + 1)).wave g (site warp) = (run n).wave g (site warp)) : SameWord run g base n warp := by
-  rcases R.step n with all | ⟨other, _, -, others, changes⟩
+  rcases R.own n with all | ⟨other, _, -, others, changes⟩
   · exact all warp small
   · exact others warp small fun equal => changes (equal ▸ same)
 
-theorem NumberedRun.alone (R : NumberedRun program run g base warps site) (small : warp < warps) (at_ : c.At base) (k : Nat) :
+theorem BarrierWords.alone (R : BarrierWords program run g base warps site) (small : warp < warps) (at_ : c.At base) (k : Nat) :
     Alone live (Mine c warp) g (site warp) run k := by
   rintro j - same - space byte ⟨equal, low, high⟩
   have place : c.place warp = base + 4 * warp := by rw [WarpRegs.place, at_.base]
@@ -216,18 +181,18 @@ theorem InCode.start {code : WarpRegs → List Instr} {from' n : Nat} (visit : I
   exact ⟨c, pc, stop, lane, at_, placed, rests, ready, le_rfl, fun b low high => by omega⟩
 
 /-- A change in the code of the arrival. -/
-theorem NumberedRun.arrival (R : NumberedRun program run g base warps site) (small : warp < warps) {from' n : Nat}
+theorem BarrierWords.arrival (R : BarrierWords program run g base warps site) (small : warp < warps) {from' n : Nat}
     (visit : InCode program run g (site warp) base (·.arrive warps warp) from' n)
     (changed : barWord run g base (n + 1) warp ≠ barWord run g base n warp)
     (levels : known → ∀ c : WarpRegs, c.At base → Levels c run g warps (barOver run g base) (barLevel run g base))
+    (even : known → barWord run g base from' warp % 2 = 0)
     (near : known → ∀ j, from' ≤ j → j ≤ n → Nearby warps (barOver run g base j) (barLevel run g base j) (barLevel run g base from' warp)) :
     (∀ j, from' ≤ j → j ≤ n → barWord run g base j warp = barWord run g base from' warp) ∧
       barWord run g base (n + 1) warp = (barWord run g base n warp + 2) % 2 ^ 32 ∧
       (known → ∀ other < warps, Level (barOver run g base) (barLevel run g base) (barLevel run g base from' warp) n other) := by
-  have even := R.last from' warp small (.inl visit.start)
   obtain ⟨c, pc, stop, lane, at_, placed, rests, ready, after, inside⟩ := visit
   have course := (arrive_parts (known := known) (live := (· ≤ n)) (ends := True) at_.apart small (at_.bound R.bound) (fun is => levels is c at_) (fun _ _ => at_.clean _) placed R.steps
-    (R.alone small at_ from') rests ready (fun _ => by unfold barOver; omega) near).weaken
+    (R.alone small at_ from') rests ready (fun is => by have := even is; unfold barOver; omega) near).weaken
       (goal' := fun m => Rests g (site warp) stop (run m) ∧ ∃ t, Once (· ≤ n) c warp g run
         (Adds known (· ≤ n) c warps warp g run (barOver run g base) (barLevel run g base) from') from' m t)
       (fun _ _ there => ⟨there.1, there.2.2⟩) fun _ _ there => there
@@ -243,22 +208,27 @@ theorem NumberedRun.arrival (R : NumberedRun program run g base warps site) (sma
   · exact ⟨next, fun is => all is fun q _ high => high.le⟩
 
 /-- A change in the code of the end. -/
-theorem NumberedRun.departure (R : NumberedRun program run g base warps site) (small : warp < warps) {from' n : Nat}
+theorem BarrierWords.departure (R : BarrierWords program run g base warps site) (small : warp < warps) {from' n : Nat}
     (visit : InCode program run g (site warp) base (·.leave warp) from' n)
     (changed : barWord run g base (n + 1) warp ≠ barWord run g base n warp) :
     barWord run g base n warp % 2 = 0 ∧ barWord run g base (n + 1) warp = barWord run g base n warp + 1 := by
-  have even := R.last from' warp small (.inr visit.start)
   obtain ⟨c, pc, stop, lane, at_, placed, rests, ready, after, inside⟩ := visit
-  obtain ⟨stay, step⟩ := change_at (leave_parts (live := (· ≤ n)) (ends := True) at_.apart small (at_.bound R.bound) (at_.clean _) placed R.steps
+  obtain ⟨-, step⟩ := change_at (leave_parts (live := (· ≤ n)) (ends := True) at_.apart small (at_.bound R.bound) (at_.clean _) placed R.steps
     (R.alone small at_ from') rests ready) after inside (by rw [at_.word, at_.word]; exact changed)
-  have words := stay_word stay (fun q _ high => high.le) n after le_rfl
-  rw [at_.word, at_.word] at words
-  have now : barWord run g base n warp % 2 = 0 := by rw [words]; exact even
-  refine ⟨now, ?_⟩
   have next : barWord run g base (n + 1) warp = (((run n).memory g c.space).read (c.place warp) ||| 1#32).toNat := by
     rw [← at_.word]
     exact congrArg BitVec.toNat step.place.1
   have word : (((run n).memory g c.space).read (c.place warp)).toNat = barWord run g base n warp := (at_.word n warp)
+  have now : barWord run g base n warp % 2 = 0 := by
+    by_contra odd
+    refine changed (next.trans ((congrArg BitVec.toNat (BitVec.eq_of_getLsbD_eq fun index _ => ?_)).trans word))
+    rw [BitVec.getLsbD_or]
+    cases index with
+    | zero =>
+      rw [BitVec.getLsbD, word, Nat.testBit_zero, decide_eq_true (by omega : barWord run g base n warp % 2 = 1)]
+      rfl
+    | succ index => simp
+  refine ⟨now, ?_⟩
   have bits : ((run n).memory g c.space).read (c.place warp) &&& 1#32 = 0#32 := BitVec.eq_of_toNat_eq (by
     rw [BitVec.toNat_and, word, show (1#32).toNat = 1 from rfl, Nat.and_one_is_mod, now]
     rfl)
@@ -268,6 +238,26 @@ theorem NumberedRun.departure (R : NumberedRun program run g base warps site) (s
   omega
 
 /-- How the words change in a step. -/
+theorem BarrierWords.change (R : BarrierWords program run g base warps site) (n : Nat) :
+    (∀ warp < warps, barWord run g base (n + 1) warp = barWord run g base n warp) ∨
+      ∃ warp < warps, barWord run g base (n + 1) warp ≠ barWord run g base n warp ∧
+        (∀ other < warps, other ≠ warp → barWord run g base (n + 1) other = barWord run g base n other) ∧ ∃ from',
+        (InCode program run g (site warp) base (·.arrive warps warp) from' n ∧
+          (∀ j, from' ≤ j → j ≤ n → barWord run g base j warp = barWord run g base from' warp) ∧
+          barWord run g base (n + 1) warp = (barWord run g base n warp + 2) % 2 ^ 32) ∨
+        (InCode program run g (site warp) base (·.leave warp) from' n ∧ barWord run g base n warp % 2 = 0 ∧
+          barWord run g base (n + 1) warp = barWord run g base n warp + 1) := by
+  rcases R.own n with all | ⟨warp, small, ⟨from', visit⟩, others, -⟩
+  · exact .inl fun warp small => (all warp small).word
+  by_cases same : barWord run g base (n + 1) warp = barWord run g base n warp
+  · refine .inl fun other inside => ?_
+    by_cases equal : other = warp
+    · exact equal ▸ same
+    · exact (others other inside equal).word
+  refine .inr ⟨warp, small, same, fun other inside equal => (others other inside equal).word, from', ?_⟩
+  exact visit.imp (fun visit => ⟨visit, (R.arrival (known := False) small visit same False.elim False.elim False.elim).1,
+    (R.arrival (known := False) small visit same False.elim False.elim False.elim).2.1⟩) fun visit => ⟨visit, R.departure small visit same⟩
+
 theorem NumberedRun.change (R : NumberedRun program run g base warps site) (n : Nat) :
     (∀ warp < warps, barWord run g base (n + 1) warp = barWord run g base n warp) ∨
       ∃ warp < warps, barWord run g base n warp % 2 = 0 ∧
@@ -275,20 +265,12 @@ theorem NumberedRun.change (R : NumberedRun program run g base warps site) (n : 
         (InCode program run g (site warp) base (·.arrive warps warp) from' n ∧
           barWord run g base (n + 1) warp = (barWord run g base n warp + 2) % 2 ^ 32) ∨
         (InCode program run g (site warp) base (·.leave warp) from' n ∧ barWord run g base (n + 1) warp = barWord run g base n warp + 1) := by
-  rcases R.step n with all | ⟨warp, small, ⟨from', visit⟩, others, -⟩
-  · exact .inl fun warp small => (all warp small).word
-  by_cases same : barWord run g base (n + 1) warp = barWord run g base n warp
-  · refine .inl fun other inside => ?_
-    by_cases equal : other = warp
-    · exact equal ▸ same
-    · exact (others other inside equal).word
-  refine .inr ⟨warp, small, ?_, fun other inside equal => (others other inside equal).word, from', ?_⟩
-  · rcases visit with visit | visit
-    · rw [(R.arrival (known := False) small visit same False.elim False.elim).1 n (by obtain ⟨_, _, _, _, _, _, _, _, after, _⟩ := visit; exact after) le_rfl]
-      exact R.last from' warp small (.inl visit.start)
-    · exact (R.departure small visit same).1
-  · exact visit.imp (fun visit => ⟨visit, (R.arrival (known := False) small visit same False.elim False.elim).2.1⟩)
-      fun visit => ⟨visit, (R.departure small visit same).2⟩
+  rcases R.toBarrierWords.change n with all | ⟨warp, small, -, others, from', ⟨visit, still, word⟩ | ⟨visit, even, word⟩⟩
+  · exact .inl all
+  · refine .inr ⟨warp, small, ?_, others, from', .inl ⟨visit, word⟩⟩
+    rw [still n (by obtain ⟨_, _, _, _, _, _, _, _, after, _⟩ := visit; exact after) le_rfl]
+    exact R.last from' warp small (.inl visit.start)
+  · exact .inr ⟨warp, small, even, others, from', .inr ⟨visit, word⟩⟩
 
 theorem NumberedRun.levels (R : NumberedRun program run g base warps site) (c : WarpRegs) (at_ : c.At base) :
     Levels c run g warps (barOver run g base) (barLevel run g base) := by
@@ -404,7 +386,7 @@ theorem NumberedRun.turn (R : NumberedRun program run g base warps site) {n : Na
     ⟨by unfold barOver; rw [others other inside apart], barLevel_same (others other inside apart)⟩
   rcases visit with ⟨visit, word⟩ | ⟨visit, word⟩
   · have changed : barWord run g base (n + 1) warp ≠ barWord run g base n warp := by omega
-    have words := (R.arrival (known := False) small visit changed False.elim False.elim).1
+    have words := (R.arrival (known := False) small visit changed False.elim False.elim False.elim).1
     have after : from' ≤ n := by obtain ⟨_, _, _, _, _, _, _, _, after, _⟩ := visit; exact after
     have first : ¬barOver run g base from' warp := by
       have := R.last from' warp small (.inl visit.start)
@@ -414,7 +396,7 @@ theorem NumberedRun.turn (R : NumberedRun program run g base warps site) {n : Na
       levels.still small first low fun j' low' high' => by
         rw [(someRegs_at base).word, (someRegs_at base).word]
         exact words j' low' (high'.trans high)
-    have all := (R.arrival (known := True) small visit changed (fun _ => R.levels) fun _ j low high other inside there => by
+    have all := (R.arrival (known := True) small visit changed (fun _ => R.levels) (fun _ => R.last from' warp small (.inl visit.start)) fun _ j low high other inside there => by
       obtain ⟨round', stands'⟩ := before j high
       have own := still j low high
       have := stands'.near inside small there own.1
@@ -503,25 +485,25 @@ theorem NumberedRun.arrives (R : NumberedRun program run g base warps site) {rou
   · exact .inl next
   · exact (arrives.over.2 gone).elim
 
-/-- In `barrier.sync` the number of the warp rises at most by 1, and the warp does not end. -/
-theorem NumberedRun.within (R : NumberedRun program run g base warps site) (small : warp < warps) (at_ : c.At base) {from' pc top stop : Nat}
-    (placed : PlacedAt program pc (c.arrive warps warp) top) (waits' : c.Waits program (List.range warps) top stop)
-    (rests : Rests g (site warp) pc (run from')) (ready : c.toWordRegs.Ready ((run from').wave g (site warp)).regs lane) {k : Nat} (after : from' ≤ k)
-    (lives : Lives (NotYet g (site warp) run from' stop) from' k) :
-    ¬barOver run g base k warp ∧ barLevel run g base from' warp ≤ barLevel run g base k warp ∧
-      barLevel run g base k warp ≤ barLevel run g base from' warp + 1 := by
+/-- From step `from'` to step `m` the number of the warp rises at most by 1, and the warp does not end. -/
+def AtMostOne (run : Nat → Machine Group waves) (g : Group) (base warp from' m : Nat) : Prop :=
+  ¬barOver run g base m warp ∧ barLevel run g base from' warp ≤ barLevel run g base m warp ∧ barLevel run g base m warp ≤ barLevel run g base from' warp + 1
+
+theorem NumberedRun.arrival_bound (R : NumberedRun program run g base warps site) (small : warp < warps) (at_ : c.At base) {from' pc top : Nat}
+    (placed : PlacedAt program pc (c.arrive warps warp) top) (rests : Rests g (site warp) pc (run from'))
+    (ready : c.toWordRegs.Ready ((run from').wave g (site warp)).regs lane) :
+    Course program g (site warp) run from' top (AtMostOne run g base warp from') False fun m => Rests g (site warp) top (run m) ∧
+      from' < m ∧ AtMostOne run g base warp from' m ∧ c.Kept ((run from').wave g (site warp)).regs ((run m).wave g (site warp)).regs := by
   have levels := R.levels c at_
   have here : ¬barOver run g base from' warp := by
     have := R.last from' warp small (.inl ⟨c, pc, top, lane, at_, placed, rests, ready, le_rfl, fun b low high => by omega⟩)
     unfold barOver
     omega
-  let Bound (m : Nat) : Prop := ¬barOver run g base m warp ∧ barLevel run g base from' warp ≤ barLevel run g base m warp ∧
-    barLevel run g base m warp ≤ barLevel run g base from' warp + 1
   have stays {a b : Nat} (stay : Stay (fun _ => True) (Mine c warp) g run a b) (there : ¬barOver run g base a warp) :
       ¬barOver run g base b warp ∧ barLevel run g base b warp = barLevel run g base a warp :=
     levels.still small there stay.le (stay_word stay fun _ _ _ => trivial)
   have once : ∀ m t, Once (fun _ => True) c warp g run
-      (Adds False (fun _ => True) c warps warp g run (barOver run g base) (barLevel run g base) from') from' m t → Bound m := by
+      (Adds False (fun _ => True) c warps warp g run (barOver run g base) (barLevel run g base) from') from' m t → AtMostOne run g base warp from' m := by
     rintro m t ⟨-, -, first, last, more, step, added⟩
     have old := stays first here
     have word : c.word (run (t + 1)) g warp = (c.word (run t) g warp + more.toNat) % 2 ^ 32 :=
@@ -536,35 +518,155 @@ theorem NumberedRun.within (R : NumberedRun program run g base warps site) (smal
         exact ⟨this.1, by omega, by omega⟩
     have new := stays last this.1
     exact ⟨new.1, by omega, by omega⟩
-  have course : Course program g (site warp) run from' stop Bound False fun m => Rests g (site warp) stop (run m) ∧ from' < m ∧ Bound m := by
-    refine Course.append ((arrive_parts (known := False) (live := fun _ => True) (ends := False) at_.apart small (at_.bound R.bound) False.elim (fun _ _ => at_.clean _) placed R.steps
-      (R.alone small at_ from') rests ready False.elim False.elim).weaken (fun _ _ there => there) fun m _ there => there.elim (fun stay => ?_)
-        fun ⟨t, done⟩ => once m t done) (waits_rise _ _ _ waits') fun k₁ after₁ there => ?_
-    · have := stays stay here
-      exact ⟨this.1, by omega, by omega⟩
-    · obtain ⟨rests₁, keeps₁, t, done⟩ := there
-      have bound₁ := once k₁ t done
-      have later : from' < k₁ := by have := done.1; have := done.2.1; omega
-      have bounds : ∀ m, Stay (fun _ => True) (Mine c warp) g run k₁ m → Bound m := fun m stay => by
-        have := stays stay bound₁.1
-        have := bound₁.2
-        exact ⟨by tauto, by omega, by omega⟩
-      have ready₁ := ready.keep at_.apart.words keeps₁ (by clear * -; intro x; simp [WordRegs.vector]) at_.apart.below
-      refine (waits (ticket := 0) at_.apart (at_.bound R.bound) levels R.steps (List.range warps) (fun _ => List.mem_range.mp) False k₁ top stop
-        (R.alone small at_ k₁) waits' rests₁ ready₁ False.elim False.elim).weaken (fun m _ there => ⟨there.1, ?_, bounds m there.2.1⟩)
-          (fun m _ stay => bounds m stay) False.elim
-      have := there.2.1.le
-      omega
-  rcases course.safe k after with ⟨b, -, high, there, later, bound⟩ | ⟨-, bound⟩
-  · rcases Nat.lt_or_ge b k with early | late
+  refine (arrive_parts (known := False) (live := fun _ => True) (ends := False) at_.apart small (at_.bound R.bound) False.elim (fun _ _ => at_.clean _) placed R.steps
+    (R.alone small at_ from') rests ready False.elim False.elim).weaken (fun m _ there => ?_) fun m _ there => there.elim (fun stay => ?_)
+      fun ⟨t, done⟩ => once m t done
+  · obtain ⟨rests₁, keeps₁, t, done⟩ := there
+    exact ⟨rests₁, by have := done.1; have := done.2.1; omega, once m t done, keeps₁⟩
+  · have := stays stay here
+    exact ⟨this.1, by omega, by omega⟩
+
+/-- What holds inside holds as long as the wave has not been at the end. -/
+theorem Course.inside {from' stop k : Nat} {during goal : Nat → Prop} {ends : Prop} (course : Course program g i run from' stop during ends goal)
+    (at_end : ∀ m, goal m → Rests g i stop (run m) ∧ from' < m ∧ during m) (after : from' ≤ k) (lives : Lives (NotYet g i run from' stop) from' k) : during k := by
+  rcases course.safe k after with ⟨b, -, high, there⟩ | ⟨-, bound⟩
+  · obtain ⟨there, later, bound⟩ := at_end b there
+    rcases Nat.lt_or_ge b k with early | late
     · exact (lives b later.le early b later le_rfl there).elim
     · cases (by omega : b = k)
       exact bound
   · exact bound
 
-theorem numbered_run_expected : NumberedRunExpected Group waves := by
-  intro program run g base warps site R
-  obtain ⟨rounds, first, stands⟩ := R.stands
+theorem NumberedRun.sync_bound (R : NumberedRun program run g base warps site) (small : warp < warps) (at_ : c.At base) {from' pc top stop : Nat}
+    (placed : PlacedAt program pc (c.arrive warps warp) top) (waits' : c.Waits program (List.range warps) top stop)
+    (rests : Rests g (site warp) pc (run from')) (ready : c.toWordRegs.Ready ((run from').wave g (site warp)).regs lane) :
+    Course program g (site warp) run from' stop (AtMostOne run g base warp from') False fun m => Rests g (site warp) stop (run m) ∧
+      from' < m ∧ AtMostOne run g base warp from' m := by
+  have levels := R.levels c at_
+  refine Course.append ((R.arrival_bound small at_ placed rests ready).weaken (fun _ _ there => there) fun _ _ there => there)
+    (waits_rise _ _ _ waits') fun k₁ after₁ there => ?_
+  obtain ⟨rests₁, later, bound₁, keeps₁⟩ := there
+  have bounds : ∀ m, Stay (fun _ => True) (Mine c warp) g run k₁ m → AtMostOne run g base warp from' m := fun m stay => by
+    have := levels.still small bound₁.1 stay.le (stay_word stay fun _ _ _ => trivial)
+    have := bound₁.2
+    exact ⟨by tauto, by omega, by omega⟩
+  have ready₁ := ready.keep at_.apart.words keeps₁ (by clear * -; intro x; simp [WordRegs.vector]) at_.apart.below
+  refine (waits (ticket := 0) at_.apart (at_.bound R.bound) levels R.steps (List.range warps) (fun _ => List.mem_range.mp) False k₁ top stop
+    (R.alone small at_ k₁) waits' rests₁ ready₁ False.elim False.elim).weaken (fun m _ there => ⟨there.1, ?_, bounds m there.2.1⟩)
+      (fun m _ stay => bounds m stay) False.elim
+  have := there.2.1.le
+  omega
+
+/-- In the code the numbers of all warps are close to the one that the warp began with, and to the one that it has after its arrival. -/
+theorem LevelsStand.nearby {round : WarpRound} {from' j ticket : Nat} (stands : LevelsStand warps round (barOver run g base j) (barLevel run g base j))
+    (small : warp < warps) (own : AtMostOne run g base warp from' j) (low : barLevel run g base from' warp ≤ ticket)
+    (high : ticket ≤ barLevel run g base from' warp + 1) : Nearby warps (barOver run g base j) (barLevel run g base j) ticket := fun other inside alive => by
+  have := stands.near inside small alive own.1
+  have := stands.near small inside own.1 alive
+  have := own.2
+  omega
+
+/-! ### How a round ends -/
+
+theorem settle_cases (round : WarpRound) : round.settle warps = round ∨ round.Done warps ∧ round.settle warps = { round with number := round.number + 1, arrived := [] } := by
+  unfold WarpRound.settle
+  split_ifs with done
+  · exact .inr ⟨done, rfl⟩
+  · exact .inl rfl
+
+/-- How the barrier changes. -/
+def BarrierMoves (program : Program) (run : Nat → Machine Group waves) (g : Group) (base warps : Nat) (site : Nat → Fin waves) (rounds : Nat → WarpRound) : Prop :=
+  ∀ n, rounds (n + 1) = rounds n ∨ ∃ warp < warps, warp ∉ (rounds n).ended ∧ ∃ from',
+    (InCode program run g (site warp) base (·.arrive warps warp) from' n ∧ rounds (n + 1) = (rounds n).arrive warps warp) ∨
+      (InCode program run g (site warp) base (·.leave warp) from' n ∧ rounds (n + 1) = (rounds n).exit warps warp)
+
+/-- In step `s` the warp arrives in the round `number`. -/
+def Came (program : Program) (run : Nat → Machine Group waves) (g : Group) (base warps : Nat) (site : Nat → Fin waves) (rounds : Nat → WarpRound)
+    (warp number s : Nat) : Prop := ∃ from', InCode program run g (site warp) base (·.arrive warps warp) from' s ∧ (rounds s).number = number ∧
+  rounds (s + 1) = (rounds s).arrive warps warp
+
+def Went (program : Program) (run : Nat → Machine Group waves) (g : Group) (base warps : Nat) (site : Nat → Fin waves) (rounds : Nat → WarpRound)
+    (warp s : Nat) : Prop := ∃ from', InCode program run g (site warp) base (·.leave warp) from' s ∧ rounds (s + 1) = (rounds s).exit warps warp
+
+theorem came_or_went {rounds : Nat → WarpRound} (first : rounds 0 = {}) (moves : BarrierMoves program run g base warps site rounds) (n : Nat) :
+    (∀ warp ∈ (rounds n).arrived, ∃ s < n, Came program run g base warps site rounds warp (rounds n).number s) ∧
+      ∀ warp ∈ (rounds n).ended, ∃ s < n, Went program run g base warps site rounds warp s := by
+  induction n with
+  | zero => rw [first]; exact ⟨nofun, nofun⟩
+  | succ n before =>
+    rcases moves n with same | ⟨warp, small, alive, from', ⟨visit, next⟩ | ⟨visit, next⟩⟩
+    · rw [same]
+      exact ⟨fun warp member => let ⟨s, low, came⟩ := before.1 warp member; ⟨s, by omega, came⟩,
+        fun warp member => let ⟨s, low, went⟩ := before.2 warp member; ⟨s, by omega, went⟩⟩
+    · have ended : (rounds (n + 1)).ended = (rounds n).ended := by
+        rw [next, WarpRound.arrive]
+        rcases settle_cases (warps := warps) { rounds n with arrived := (rounds n).arrived ++ [warp] } with same | ⟨-, same⟩ <;> rw [same]
+      refine ⟨fun other member => ?_, fun other member => ?_⟩
+      · rw [next, WarpRound.arrive] at member ⊢
+        rcases settle_cases (warps := warps) { rounds n with arrived := (rounds n).arrived ++ [warp] } with same | ⟨-, same⟩ <;> rw [same] at member ⊢
+        · rcases List.mem_append.mp member with old | new
+          · obtain ⟨s, low, came⟩ := before.1 other old
+            exact ⟨s, by omega, came⟩
+          · cases List.mem_singleton.mp new
+            exact ⟨n, by omega, from', visit, rfl, next⟩
+        · cases member
+      · rw [ended] at member
+        obtain ⟨s, low, went⟩ := before.2 other member
+        exact ⟨s, by omega, went⟩
+    · refine ⟨fun other member => ?_, fun other member => ?_⟩
+      · rw [next, WarpRound.exit] at member ⊢
+        rcases settle_cases (warps := warps) { rounds n with ended := (rounds n).ended ++ [warp] } with same | ⟨-, same⟩ <;> rw [same] at member ⊢
+        · obtain ⟨s, low, came⟩ := before.1 other member
+          exact ⟨s, by omega, came⟩
+        · cases member
+      · have ended : (rounds (n + 1)).ended = (rounds n).ended ++ [warp] := by
+          rw [next, WarpRound.exit]
+          rcases settle_cases (warps := warps) { rounds n with ended := (rounds n).ended ++ [warp] } with same | ⟨-, same⟩ <;> rw [same]
+        rw [ended] at member
+        rcases List.mem_append.mp member with old | new
+        · obtain ⟨s, low, went⟩ := before.2 other old
+          exact ⟨s, by omega, went⟩
+        · cases List.mem_singleton.mp new
+          exact ⟨n, by omega, from', visit, next⟩
+
+/-- When a round ends, each warp has arrived in it or has ended. -/
+theorem round_full {rounds : Nat → WarpRound} (first : rounds 0 = {}) (moves : BarrierMoves program run g base warps site rounds) {n : Nat}
+    (more : (rounds n).number < (rounds (n + 1)).number) (small : warp < warps) : ∃ s ≤ n,
+    Came program run g base warps site rounds warp (rounds n).number s ∨ Went program run g base warps site rounds warp s := by
+  obtain ⟨arrived, ended⟩ := came_or_went first moves n
+  rcases moves n with same | ⟨other, _, -, from', ⟨visit, next⟩ | ⟨visit, next⟩⟩
+  · rw [same] at more
+    omega
+  · have equal := next
+    rw [WarpRound.arrive] at equal
+    rcases settle_cases (warps := warps) { rounds n with arrived := (rounds n).arrived ++ [other] } with same | ⟨done, -⟩
+    · rw [equal, same] at more
+      exact (lt_irrefl _ more).elim
+    rcases done.2 warp small with gone | here
+    · obtain ⟨s, low, went⟩ := ended warp gone
+      exact ⟨s, low.le, .inr went⟩
+    · rcases List.mem_append.mp here with old | new
+      · obtain ⟨s, low, came⟩ := arrived warp old
+        exact ⟨s, low.le, .inl came⟩
+      · cases List.mem_singleton.mp new
+        exact ⟨n, le_rfl, .inl ⟨from', visit, rfl, next⟩⟩
+  · have equal := next
+    rw [WarpRound.exit] at equal
+    rcases settle_cases (warps := warps) { rounds n with ended := (rounds n).ended ++ [other] } with same | ⟨done, -⟩
+    · rw [equal, same] at more
+      exact (lt_irrefl _ more).elim
+    rcases done.2 warp small with gone | here
+    · rcases List.mem_append.mp gone with old | new
+      · obtain ⟨s, low, went⟩ := ended warp old
+        exact ⟨s, low.le, .inr went⟩
+      · cases List.mem_singleton.mp new
+        exact ⟨n, le_rfl, .inr ⟨from', visit, next⟩⟩
+    · obtain ⟨s, low, came⟩ := arrived warp here
+      exact ⟨s, low.le, .inl came⟩
+
+theorem NumberedRun.barrier (R : NumberedRun program run g base warps site) {rounds : Nat → WarpRound} (first : rounds 0 = {})
+    (stands : ∀ n, LevelsStand warps (rounds n) (barOver run g base n) (barLevel run g base n) ∧
+      Turn program run g base warps site n (rounds n) (rounds (n + 1))) : BarrierRun program run g base warps site rounds := by
   have rises : ∀ a b, a ≤ b → (rounds a).number ≤ (rounds b).number := fun a b before => by
     induction b, before using Nat.le_induction with
     | base => exact le_rfl
@@ -573,10 +675,34 @@ theorem numbered_run_expected : NumberedRunExpected Group waves := by
       Rests g (site warp) pc (run from') → c.toWordRegs.Ready ((run from').wave g (site warp)).regs lane →
       let past (n : Nat) : Prop := Rests g (site warp) stop (run n) ∧ warp ∈ (rounds n).ended
       (∀ n, from' ≤ n → (∃ b ≤ n, past b) ∨ ((run n).wave g (site warp)).status = .running) ∧ (Machine.Fair program run → ∃ n, past n) := ?_
-  refine ⟨rounds, first, fun n => ?_, ?_, leaves, fun n warp small done => ?_⟩
-  · rcases (stands n).2 with ⟨same, -⟩ | ⟨warp, small, alive, -, from', visit⟩
+  have moves : BarrierMoves program run g base warps site rounds := fun n => by
+    rcases (stands n).2 with ⟨same, -⟩ | ⟨warp, small, alive, -, from', visit⟩
     · exact .inl same
     · exact .inr ⟨warp, small, alive, from', visit.imp_right fun ⟨there, _, next⟩ => ⟨there, next⟩⟩
+  refine ⟨first, moves, fun n more warp small => ?_, ?_, ?_, leaves, fun n warp small done => ?_⟩
+  · obtain ⟨s, low, ⟨from', there⟩ | ⟨from', there⟩⟩ := round_full first moves more small
+    · exact ⟨s, low, from', .inl there⟩
+    · exact ⟨s, low, from', .inr there⟩
+  · intro warp small c from' pc stop lane at_ placed rests ready past
+    have levels := R.levels c at_
+    have here : ¬barOver run g base from' warp := by
+      have := R.last from' warp small (.inl ⟨c, pc, stop, lane, at_, placed, rests, ready, le_rfl, fun b low high => by omega⟩)
+      unfold barOver
+      omega
+    let live := NotYet g (site warp) run from' stop
+    have within : ∀ k, from' ≤ k → Lives live from' k → AtMostOne run g base warp from' k := fun k after lives =>
+      (R.arrival_bound small at_ placed rests ready).inside (fun _ there => ⟨there.1, there.2.1, there.2.2.1⟩) after lives
+    have early {q : Nat} (there : live q) : Lives live from' q := fun q' _ high b low high' => there b low (by omega)
+    have course := Course.strip (during := fun _ => True) (ends := True) R.positive ((arrives_course (live := live)
+      (ends := (∀ q, from' ≤ q → live q) ∧ True) at_.apart small (at_.bound R.bound) levels placed R.steps (R.alone small at_ from') rests ready here
+        fun j after there => (stands j).1.nearby small (within j after (early there)) le_rfl (Nat.le_succ _)).weaken
+          (goal' := fun m => Rests g (site warp) stop (run m) ∧ (Lives live from' m → past m)) (fun m _ there => ⟨there.1, fun lives => ?_⟩) fun _ _ _ _ => trivial)
+    · refine ⟨fun n after => (course.safe n after).imp (fun ⟨b, _, before, there⟩ => ⟨b, before, there.2⟩) fun inside => inside.1.1, fun fair => ?_⟩
+      obtain ⟨b, -, there⟩ := course.fair fair trivial
+      exact ⟨b, there.2⟩
+    · obtain ⟨rests₁, keeps₁, arrived⟩ := there
+      obtain ⟨-, t, low, high, -, arrives, -⟩ := arrived lives
+      exact ⟨rests₁, keeps₁, t, low, high, (R.arrives small at_ stands arrives).1⟩
   · intro warp small c from' pc top stop lane at_ placed waits' rests ready past
     have levels := R.levels c at_
     have bound := at_.bound R.bound
@@ -585,16 +711,13 @@ theorem numbered_run_expected : NumberedRunExpected Group waves := by
       unfold barOver
       omega
     let live := NotYet g (site warp) run from' stop
-    have within : ∀ k, from' ≤ k → Lives live from' k → ¬barOver run g base k warp ∧ barLevel run g base from' warp ≤ barLevel run g base k warp ∧
-        barLevel run g base k warp ≤ barLevel run g base from' warp + 1 := fun k after lives => R.within small at_ placed waits' rests ready after lives
+    have within : ∀ k, from' ≤ k → Lives live from' k → AtMostOne run g base warp from' k := fun k after lives =>
+      (R.sync_bound small at_ placed waits' rests ready).inside (fun _ there => there) after lives
     have early {q : Nat} (there : live q) : Lives live from' q := fun q' _ high b low high' => there b low (by omega)
     have near : ∀ j, from' ≤ j → live j → ∀ ticket, barLevel run g base from' warp ≤ ticket → ticket ≤ barLevel run g base from' warp + 1 →
-        Nearby warps (barOver run g base j) (barLevel run g base j) ticket := fun j after there ticket low high other inside alive => by
-      have own := within j after (early there)
-      have := (stands j).1.near inside small alive own.1
-      have := (stands j).1.near small inside own.1 alive
-      omega
-    let Ends : Prop := ∀ t, from' ≤ t → ArrivesIn warps rounds warp t → ∃ later, (rounds t).number < (rounds later).number
+        Nearby warps (barOver run g base j) (barLevel run g base j) ticket := fun j after there ticket low high =>
+      (stands j).1.nearby small (within j after (early there)) low high
+    let Ends : Prop := ∀ t, from' ≤ t → live t → ArrivesIn warps rounds warp t → ∃ later, (rounds t).number < (rounds later).number
     have course : Course program g (site warp) run from' stop (fun _ => True) ((∀ q, from' ≤ q → live q) ∧ Ends)
         fun m => Rests g (site warp) stop (run m) ∧ (Lives live from' m → past m) := by
       refine Course.append (arrives_course at_.apart small bound levels placed R.steps (R.alone small at_ from') rests ready here
@@ -618,7 +741,7 @@ theorem numbered_run_expected : NumberedRunExpected Group waves := by
       · have lives₁ : Lives live from' k₁ := fun q low _ => never q low
         obtain ⟨-, t, low, -, -, arrives, same⟩ := arrived lives₁
         obtain ⟨arrivesIn, number⟩ := R.arrives small at_ stands arrives
-        obtain ⟨later, ended⟩ := ends t low arrivesIn
+        obtain ⟨later, ended⟩ := ends t low (never t low) arrivesIn
         refine ⟨lives₁, max later from', fun j after => ⟨never j (by omega), fun other inside => ((stands j).1.least inside).imp_right fun enough => ?_⟩⟩
         have := rises later j (by omega)
         omega
@@ -626,7 +749,7 @@ theorem numbered_run_expected : NumberedRunExpected Group waves := by
     refine ⟨fun n after => (course.safe n after).imp (fun ⟨b, _, before, there⟩ => ⟨b, before, there.2⟩) fun inside => inside.1.1, fun fair ends => ?_⟩
     obtain ⟨b, -, there⟩ := course.fair fair ends
     exact ⟨b, there.2⟩
-  · obtain ⟨c, pc, stop, _, from', lane, at_, placed, -, after, rests, ready⟩ := R.ends n warp small done
+  · obtain ⟨c, pc, stop, _, _, from', lane, _, at_, placed, -, -, after, rests, ready⟩ := R.ends n warp small done
     rcases (leaves warp small c from' pc stop lane at_ placed rests ready).1 n after with ⟨b, before, -, gone⟩ | running
     · have over : ∀ k, b ≤ k → barOver run g base k warp := fun k after => by
         induction k, after using Nat.le_induction with
@@ -657,5 +780,51 @@ theorem numbered_run_expected : NumberedRunExpected Group waves := by
       exact ((stands n).1.live warp small alive).1 later
     exact ⟨fun n after => (whole.1 n after).imp_left fun ⟨b, before, rests', t, low, high, over, _⟩ => ⟨b, before, gone b ⟨rests', t, low, high, over⟩⟩,
       fun fair => let ⟨b, rests', t, low, high, over, _⟩ := whole.2 fair; ⟨b, gone b ⟨rests', t, low, high, over⟩⟩⟩
+
+theorem numbered_run_expected : NumberedRunExpected Group waves := fun _ _ _ _ _ _ R =>
+  let ⟨rounds, first, stands⟩ := R.stands
+  ⟨rounds, R.barrier first stands⟩
+
+theorem BarrierRun.rises {rounds : Nat → WarpRound} (B : BarrierRun program run g base warps site rounds) {a b : Nat} (before : a ≤ b) :
+    (rounds a).number ≤ (rounds b).number := by
+  have settles (round : WarpRound) : round.number ≤ (round.settle warps).number := by
+    rcases settle_cases (warps := warps) round with same | ⟨-, same⟩ <;> rw [same]
+    exact Nat.le_succ _
+  induction b, before using Nat.le_induction with
+  | base => exact le_rfl
+  | succ b _ step =>
+    refine step.trans ?_
+    rcases B.moves b with same | ⟨warp, -, -, _, ⟨-, next⟩ | ⟨-, next⟩⟩
+    · rw [same]
+    · rw [next]; exact settles { rounds b with arrived := (rounds b).arrived ++ [warp] }
+    · rw [next]; exact settles { rounds b with ended := (rounds b).ended ++ [warp] }
+
+theorem shared_wave_expected : SharedWaveExpected Group waves := by
+  intro program run g base warps site rounds B one small two small' shared c from' pc middle top stop lane at_ first second waits' rests ready past
+  obtain ⟨safe, fair⟩ := B.arrival one small c from' pc middle lane at_ first rests ready
+  -- From the second arrival on.
+  have rest (k : Nat) (rests₁ : Rests g (site one) middle (run k)) (keeps₁ : c.Kept ((run from').wave g (site one)).regs ((run k).wave g (site one)).regs) :=
+    B.sync two small' c k middle top stop lane at_ second waits' (shared ▸ rests₁)
+      (shared ▸ ready.keep at_.apart.words keeps₁ (by clear * -; intro x; simp [WordRegs.vector]) at_.apart.below)
+  have join {k n : Nat} (keeps₁ : c.Kept ((run from').wave g (site one)).regs ((run k).wave g (site one)).regs)
+      (came : ∃ s, from' ≤ s ∧ s < k ∧ ArrivesIn warps rounds one s)
+      (there : Rests g (site two) stop (run n) ∧ c.Kept ((run k).wave g (site two)).regs ((run n).wave g (site two)).regs ∧
+        ∃ t, k ≤ t ∧ t < n ∧ ArrivesIn warps rounds two t ∧ (rounds t).number < (rounds n).number) : past n := by
+    obtain ⟨s, low, high, arrives⟩ := came
+    obtain ⟨rests₂, keeps₂, t, low', high', arrives', ended⟩ := there
+    rw [← shared] at rests₂ keeps₂
+    exact ⟨rests₂, (keeps₁.append keeps₂).mono (by clear * -; intro x; simp; tauto) (by clear * -; intro x; simp [WarpRegs.scalar]; tauto),
+      s, t, low, by omega, high', arrives, arrives', (B.rises (by omega)).trans_lt ended, ended⟩
+  refine ⟨fun n after => ?_, fun run_fair ends => ?_⟩
+  · rcases safe n after with ⟨k, before, rests₁, keeps₁, came⟩ | running
+    · rcases (rest k rests₁ keeps₁).1 n before with ⟨b, low, there⟩ | running
+      · exact .inl ⟨b, low, join keeps₁ came there⟩
+      · exact .inr (shared ▸ running)
+    · exact .inr running
+  · obtain ⟨k, rests₁, keeps₁, came⟩ := fair run_fair
+    have later : from' ≤ k := let ⟨_, low, high, _⟩ := came; low.trans high.le
+    obtain ⟨n, there⟩ := (rest k rests₁ keeps₁).2 run_fair fun t after lives arrives =>
+      ends k t later after rests₁ (shared ▸ lives) arrives
+    exact ⟨n, join keeps₁ came there⟩
 
 end AMDGPU.Lowering.Rows
