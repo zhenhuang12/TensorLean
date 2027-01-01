@@ -51,3 +51,11 @@ LSE 取精确值时，每个 `P` 都不超过 1。LSE 比精确值小不超过�
 | 范围 | 架构 | Goal |
 | --- | --- | --- |
 | `fa2-backward` | 两者，gfx942 还没有证书 | `cc284c516e`、`sm100_007c00fefd`、`sm100_f1c1de48c8`、`sm90_2547bedbce`、`sm100_5be3ae0a6d`、`sm100_c537daee20`、`sm90_1eb1a555e6`、`sm90_4c8bf76e69` |
+
+## 实现名
+
+范围只适用于下列 kernel 的证书。名字是证书目录中的 `<提供方>/<kernel>`，还没有证书的实现用官方符号名，gfx942 的汇编对象名含 `rtna`。
+
+| 范围 | kernel |
+| --- | --- |
+| `fa2-backward` | `AITER/bwd_kernel_fused_noncausal` |

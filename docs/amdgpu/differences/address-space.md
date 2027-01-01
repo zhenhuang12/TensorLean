@@ -34,3 +34,14 @@ PTX 规格的地址是 64 位，只要求缓冲区不超出 `2^64`，例如 [前
 | `fa2-backward` | 两者 | AITER `bwd_kernel_fused_noncausal` | `cc284c516e`、`sm100_007c00fefd`、`sm100_f1c1de48c8`、`sm90_2547bedbce`、`sm100_5be3ae0a6d`、`sm100_c537daee20`、`sm90_1eb1a555e6`、`sm90_4c8bf76e69` | `StartsBelow48` |
 
 后两个范围另要求每块存储小于 2 GiB，属于别的差异，因此这里只限制起始地址。证书中的对应条件是 `Launch.Pre.addresses`、`DqConvert.Pre` 的三个 `_end` 字段，以及两个 `spec` 布局中的 `2 ^ 48` 条款。
+
+## 实现名
+
+范围只适用于下列 kernel 的证书。名字是证书目录中的 `<提供方>/<kernel>`，还没有证书的实现用官方符号名，gfx942 的汇编对象名含 `rtna`。
+
+| 范围 | kernel |
+| --- | --- |
+| `fa2-delta` | `AITER/_bwd_preprocess` |
+| `fa2-convert-gfx950` | `AITER/fmha_bwd_hd128_dq_convert_bf16` |
+| `fa2-forward` | `AITER/attn_fwd` |
+| `fa2-backward` | `AITER/bwd_kernel_fused_noncausal` |

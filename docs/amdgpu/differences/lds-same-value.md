@@ -40,3 +40,12 @@ Triton 编译的 kernel 在汇总或转置数据时，让多个 wave 把同一�
 | `fa2-backward` | AITER `bwd_kernel_fused_noncausal` | `cc284c516e`、`sm100_007c00fefd`、`sm100_f1c1de48c8`、`sm90_2547bedbce`、`sm100_5be3ae0a6d`、`sm100_c537daee20`、`sm90_1eb1a555e6`、`sm90_4c8bf76e69` | `safe` 要求每一位相同，`results` 允许任一格式的数 |
 
 gfx950 与 gfx942 相同。`dq_convert` 和定长 `attn_fwd` 的证书证明没有任何竞争，不在本页。
+
+## 实现名
+
+范围只适用于下列 kernel 的证书。名字是证书目录中的 `<提供方>/<kernel>`，还没有证书的实现用官方符号名，gfx942 的汇编对象名含 `rtna`。
+
+| 范围 | kernel |
+| --- | --- |
+| `fa2-delta` | `AITER/_bwd_preprocess` |
+| `fa2-backward` | `AITER/bwd_kernel_fused_noncausal` |

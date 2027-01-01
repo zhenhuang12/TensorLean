@@ -72,3 +72,11 @@
 | `fa2-backward-varlen` | `sm100_5be3ae0a6d`、`sm100_c537daee20`、`sm90_1eb1a555e6`、`sm90_4c8bf76e69` | (2, 2) | 定长，`Lq`、`Lk` 被 16 整除 |
 
 两行都适用于 gfx950 `811b8721` 和 gfx942 `365b305c`。
+
+## 实现名
+
+范围只适用于下列 kernel 的证书。名字是证书目录中的 `<提供方>/<kernel>`，还没有证书的实现用官方符号名，gfx942 的汇编对象名含 `rtna`。
+
+| 范围 | kernel |
+| --- | --- |
+| `fa2-backward-even`、`fa2-backward-varlen` | `AITER/bwd_kernel_fused_noncausal` |

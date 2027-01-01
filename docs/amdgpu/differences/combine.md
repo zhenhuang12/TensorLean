@@ -78,3 +78,11 @@ FlashAttention-3，共 36 个。Goal 后面是 PTX 的 tile 与输出类型。�
 | `fa3-varlen-k6` | `e02261e118` (8, 128) BF16、`f45c31a177` (16, 64) FP16、`sm90_3e63ee1cdd` (16, 64) BF16、`sm90_8ced5dee2d` (8, 128) FP16 | 2 至 64 | 无 |
 | `fa3-varlen-k7` | `c9cda20d0f` (8, 128) BF16、`e2742d61c4` (16, 64) FP16、`sm90_0586ad3ee5` (16, 64) BF16、`sm90_79d0a375cc` (8, 128) FP16 | 2 至 128 | 无 |
 | `fa3-varlen-k8` | `e190de16ea` (16, 64) BF16、`sm90_09fc0f6038` (16, 64) FP16、`sm90_52cb2de993` (8, 128) BF16、`sm90_7a73de08a7` (8, 128) FP16 | 2 至 128 | 129 至 256 个分片 |
+
+## 实现名
+
+范围只适用于下列 kernel 的证书。名字是证书目录中的 `<提供方>/<kernel>`，还没有证书的实现用官方符号名，gfx942 的汇编对象名含 `rtna`。
+
+| 范围 | kernel |
+| --- | --- |
+| `fa2-k1`、`fa2-k2`、`fa2-k3`、`fa2-k4`、`fa2-k5`、`fa2-k6`、`fa2-k7`、`fa3-fixed-k4`、`fa3-fixed-k5`、`fa3-fixed-k6`、`fa3-fixed-k7`、`fa3-fixed-k8`、`fa3-varlen-k4`、`fa3-varlen-k5`、`fa3-varlen-k6`、`fa3-varlen-k7`、`fa3-varlen-k8` | `CK/FmhaFwdSplitKVCombineKernel` |

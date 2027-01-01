@@ -15,6 +15,9 @@
         "proofs/FA2/flash_fwd_kernel/sm100_ee82cff400/Goal.lean",
         "proofs/FA2/flash_fwd_kernel/sm90_865a5c6c44/Goal.lean"
       ],
+      "kernels": [
+        "AITER/attn_fwd"
+      ],
       "included": "2 个查询头、2 个 KV 头、头维度 128、Lq = Lk = 128、比例为 fp32 的 128^(-1/2)，batch 任意，步长被 16 整除，每块存储小于 2 GiB。",
       "excluded": "其余启动，即其他头数、长度、头维度或比例，步长不被 16 整除，或存储达到 2 GiB。"
     },
@@ -32,6 +35,9 @@
         "proofs/FA2/flash_fwd_kernel/sm100_025ad74804/Goal.lean",
         "proofs/FA2/flash_fwd_kernel/sm100_ed948d0176/Goal.lean",
         "proofs/FA2/flash_fwd_kernel/sm90_420008ed0f/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/attn_fwd"
       ],
       "included": "头维度 128、定长，(HQ, HK, Lq, Lk) 为 (2, 2, 128, 128)、(2, 2, 201, 330) 或 (2, 1, 201, 330)，比例为 fp32 的 128^(-1/2)，batch 任意，步长被 16 整除，每块存储小于 2 GiB。",
       "excluded": "其余启动，即变长，其他头数、长度、头维度或比例，步长不被 16 整除，或存储达到 2 GiB。"

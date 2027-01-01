@@ -19,6 +19,12 @@
         "proofs/FA2/flash_fwd_kernel/sm100_ae8a308958/Goal.lean",
         "proofs/FA2/flash_fwd_kernel/sm90_7a73229ae3/Goal.lean"
       ],
+      "kernels": [
+        "AITER/fmha_fwd_hd128_bf16",
+        "AITER/fmha_fwd_hd128_bf16_group",
+        "AITER/fmha_fwd_hd128_bf16_rtna",
+        "AITER/fmha_fwd_hd128_bf16_rtna_group"
+      ],
       "included": "满足 Flash2.AsmForwardOffsets 的启动：Q、K、V、O 的序列偏移（字节）的低 32 位加头偏移小于 2^32，LSE 的序列偏移加头偏移小于 2^32，一个序列和头内的行偏移小于 2^32，各步长小于 2^31 个元素和 2^32 字节。",
       "excluded": "其余启动，即上述任一项超出界限。"
     },
@@ -32,6 +38,9 @@
         "proofs/FA2/flash_fwd_kernel/sm100_025ad74804/Goal.lean",
         "proofs/FA2/flash_fwd_kernel/sm100_ed948d0176/Goal.lean",
         "proofs/FA2/flash_fwd_kernel/sm90_420008ed0f/Goal.lean"
+      ],
+      "kernels": [
+        "CK/FmhaFwdKernel"
       ],
       "included": "满足 Flash2.CkForwardOffsets 的启动：各步长小于 2^31 个元素，行数乘行步长小于 2^31 个元素。",
       "excluded": "其余启动，即上述任一项达到 2^31。"
@@ -51,6 +60,9 @@
         "proofs/FA2/flash_fwd_splitkv_kernel/sm100_d50681e4d7/Goal.lean",
         "proofs/FA2/flash_fwd_splitkv_kernel/sm90_099a264c7d/Goal.lean"
       ],
+      "kernels": [
+        "CK/FmhaFwdSplitKVKernel"
+      ],
       "included": "满足 Flash2.CkSplitOffsets 的启动：各步长、行数乘行步长、首末分片的偏移、页表中的序列偏移都小于 2^31 个元素。",
       "excluded": "其余启动，即上述任一项达到 2^31。"
     },
@@ -62,7 +74,15 @@
         "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_c606f5f821/Goal.lean",
         "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_eb7de73db1/Goal.lean",
         "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_73490b0a0e/Goal.lean",
-        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_82bb0af90f/Goal.lean"
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_82bb0af90f/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_bwd_hd128_odo_bf16",
+        "AITER/fmha_bwd_hd128_odo_bf16_group"
       ],
       "included": "满足 Flash2.DotOffsetsGfx950 的启动：O、dO 的步长小于 2^31 个元素和 2^32 字节，128 行小于 2^32 字节，Delta 的头偏移加行偏移小于 2^32 字节。",
       "excluded": "其余启动，即上述任一项超出界限。"
@@ -75,7 +95,15 @@
         "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_c606f5f821/Goal.lean",
         "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_eb7de73db1/Goal.lean",
         "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_73490b0a0e/Goal.lean",
-        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_82bb0af90f/Goal.lean"
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_82bb0af90f/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_bwd_hd128_odo_bf16",
+        "AITER/fmha_bwd_hd128_odo_bf16_group"
       ],
       "included": "满足 Flash2.DotOffsetsGfx942 的启动：O、dO、Delta 各自的序列、头、行偏移之和小于 2^32 字节，步长小于 2^31 个元素和 2^32 字节。",
       "excluded": "其余启动，即上述任一项超出界限。"
@@ -95,11 +123,21 @@
         "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_1eb1a555e6/Goal.lean",
         "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean"
       ],
+      "kernels": [
+        "AITER/fmha_bwd_hd128_bf16_a32_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a16_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a32_psskddv_group",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv_group",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group"
+      ],
       "included": "满足 Flash2.BackwardOffsets 的启动：Q、dO 的头偏移和行偏移各小于 2^32 字节，K、V、dK、dV 的头偏移加行偏移小于 2^32 字节，LSE 和 Delta 的序列、头、行偏移之和小于 2^32 字节，累加区一个序列和头的大小小于 2^32 字节。",
       "excluded": "其余启动，即上述任一项超出界限。"
     },
     "fa2-convert": {
       "targets": [
+        "gfx950",
         "gfx942"
       ],
       "goals": [
@@ -107,6 +145,9 @@
         "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_92dafa3090/Goal.lean",
         "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_0a3cf1ea0b/Goal.lean",
         "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_8a6783f887/Goal.lean"
+      ],
+      "kernels": [
+        "CK/FmhaBwdConvertQGradKernel"
       ],
       "included": "满足 Flash2.ConvertOffsets 的启动：dQ 的步长和行数乘行步长小于 2^31 个元素，分片数乘行数乘 128 小于 2^31。",
       "excluded": "其余启动，即上述任一项达到 2^31。"
@@ -119,6 +160,10 @@
         "proofs/FA3/FlashAttnBwdPreprocess/e518ceb6a5/Goal.lean",
         "proofs/FA3/FlashAttnBwdPreprocess/sm90_86c56b7081/Goal.lean"
       ],
+      "kernels": [
+        "AITER/fmha_bwd_hd128_odo_bf16",
+        "AITER/fmha_bwd_hd128_odo_bf16_group"
+      ],
       "included": "满足 Flash3.DotOffsetsGfx950 的启动，条件同 fa2-dot-gfx950。",
       "excluded": "其余启动。"
     },
@@ -129,6 +174,10 @@
       "goals": [
         "proofs/FA3/FlashAttnBwdPreprocess/e518ceb6a5/Goal.lean",
         "proofs/FA3/FlashAttnBwdPreprocess/sm90_86c56b7081/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_bwd_hd128_odo_bf16",
+        "AITER/fmha_bwd_hd128_odo_bf16_group"
       ],
       "included": "满足 Flash3.DotOffsetsGfx942 的启动，条件同 fa2-dot-gfx942。",
       "excluded": "其余启动。"
@@ -144,6 +193,18 @@
         "proofs/FA3/FlashAttnBwdSm90/sm90_54aefe98c6/Goal.lean",
         "proofs/FA3/FlashAttnBwdSm90/sm90_56970d1c5e/Goal.lean"
       ],
+      "kernels": [
+        "AITER/fmha_bwd_hd128_bf16_a32_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a16_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a32_psskddv_group",
+        "AITER/fmha_bwd_hd128_bf16_causal_br_a32_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_causal_br_a16_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv_group",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group",
+        "AITER/fmha_bwd_hd128_bf16_causal_br_a32_rtna_psskddv"
+      ],
       "included": "满足 Flash3.BackwardOffsets 的启动，条件同 fa2-backward。",
       "excluded": "其余启动。"
     },
@@ -158,6 +219,9 @@
         "proofs/FA3/FlashAttnBwdSm90/sm90_0fb4469546/Goal.lean",
         "proofs/FA3/FlashAttnBwdSm90/sm90_4a765dea3e/Goal.lean"
       ],
+      "kernels": [
+        "CK/FmhaBwdDQDKDVKernel"
+      ],
       "included": "满足 Flash3.CkBackwardOffsets 的启动：各步长、行数乘行步长、Lq 乘 128 都小于 2^31 个元素。",
       "excluded": "其余启动，即上述任一项达到 2^31。"
     },
@@ -171,6 +235,9 @@
         "proofs/FA3/FlashAttnBwdPostprocessConvertdQ/sm90_10e19f702e/Goal.lean",
         "proofs/FA3/FlashAttnBwdPostprocessConvertdQ/sm90_62eda604ba/Goal.lean"
       ],
+      "kernels": [
+        "CK/FmhaBwdConvertQGradKernel"
+      ],
       "included": "满足 Flash3.ConvertOffsets 的启动，条件同 fa2-convert，分片数为 1。",
       "excluded": "其余启动。"
     },
@@ -181,6 +248,10 @@
       "goals": [
         "proofs/FA3/FlashAttnFwdSm90/sm90_8a3789d9a6/Goal.lean"
       ],
+      "kernels": [
+        "AITER/fmha_fwd_hd128_fp8_gfx950",
+        "AITER/fmha_fwd_hd128_fp8_group_gfx950"
+      ],
       "included": "满足 Flash3.Fp8OffsetsGfx950 的启动：K、V 的序列偏移和头偏移各小于 2^32 字节，Q、O、LSE 的序列偏移加头偏移小于 2^32 字节，行偏移小于 2^32 字节。",
       "excluded": "其余启动，即上述任一项超出界限。"
     },
@@ -190,6 +261,10 @@
       ],
       "goals": [
         "proofs/FA3/FlashAttnFwdSm90/sm90_8a3789d9a6/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_fwd_hd128_fp8",
+        "AITER/fmha_fwd_hd128_fp8_group"
       ],
       "included": "满足 Flash3.Fp8OffsetsGfx942 的启动：条件同 fa2-forward-asm，另要求 descale 的偏移小于 2^32 字节。",
       "excluded": "其余启动，即上述任一项超出界限。"

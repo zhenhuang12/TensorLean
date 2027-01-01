@@ -52,3 +52,12 @@
 | `fa2-one-split` | `sm100_72990c81bf`、`sm90_48a997bdd5`、`sm100_d50681e4d7`、`sm90_099a264c7d` | 同上 | 同上 |
 
 `flash_fwd_kernel` 的另外 4 个 Goal（`b211300add`、`sm100_7e0b7a03f1`、`sm100_ee82cff400`、`sm90_865a5c6c44`）要求定长且 `seqlen_k > 0`，没有本页的差异。多分片的 `flash_fwd_splitkv_kernel` 在空行上本来就要求 `-∞`，也没有差异。
+
+## 实现名
+
+范围只适用于下列 kernel 的证书。名字是证书目录中的 `<提供方>/<kernel>`，还没有证书的实现用官方符号名，gfx942 的汇编对象名含 `rtna`。
+
+| 范围 | kernel |
+| --- | --- |
+| `fa2-forward` | `AITER/fmha_fwd_hd128_bf16`、`AITER/fmha_fwd_hd128_bf16_group`、`AITER/fmha_fwd_hd128_bf16_rtna`、`AITER/fmha_fwd_hd128_bf16_rtna_group`、`CK/FmhaFwdKernel`、`AITER/attn_fwd` |
+| `fa2-one-split` | `CK/FmhaFwdSplitKVKernel`、`CK/FmhaFwdSplitKVCombineKernel` |

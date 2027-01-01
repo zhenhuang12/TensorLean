@@ -37,7 +37,7 @@ AMD 没有同名参数。变长模式分别接收物理起点和实际长度，�
 
 PTX 的转换 kernel 计算 `dQ = c * Σ 累加区`，[FA2](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template.lean#L656)、[FA3](../../../specs/CUDA/flash_attention_3/src/hopper/flash_bwd_postprocess_kernel.lean#L47)。CK 的 `FmhaBwdConvertQGradKernel` 只求和并转换类型，没有比例参数（[参数 2837–2883](https://github.com/ROCm/composable_kernel/blob/6ea412f8eb7ee27cc0c976d6952a6d4d3e725901/include/ck_tile/ops/fmha/kernel/fmha_bwd_kernel.hpp#L2837-L2883)、[计算 38–62](https://github.com/ROCm/composable_kernel/blob/6ea412f8eb7ee27cc0c976d6952a6d4d3e725901/include/ck_tile/ops/fmha/pipeline/block_fmha_bwd_convert_dq.hpp#L38-L62)）。
 
-官方的 AMD 反向在写累加区之前已经乘了 `c`，所以整个反向的 dQ 仍然正确。单独看转换 kernel，它只等于 `c = 1` 的 PTX kernel。主 kernel 累加值的差异尚未成文，见 [unwritten.json](unwritten.json)。
+官方的 AMD 反向在写累加区之前已经乘了 `c`，所以整个反向的 dQ 仍然正确。单独看转换 kernel，它只等于 `c = 1` 的 PTX kernel。汇编和 CK 主 kernel 累加值的差异尚未成文，见 [unwritten.json](unwritten.json)。
 
 `seqused`（FA3 转换）不属于差异。CK 变长模式有 `seqlen_q_ptr` 参数，可以直接给出实际行数（[2877–2879](https://github.com/ROCm/composable_kernel/blob/6ea412f8eb7ee27cc0c976d6952a6d4d3e725901/include/ck_tile/ops/fmha/kernel/fmha_bwd_kernel.hpp#L2877-L2879)）。FlashAttention 的宿主目前传空指针（[153–156](https://github.com/Dao-AILab/flash-attention/blob/928cdea0aaa96ea99a366109cc64d4207a69b84d/csrc/flash_attn_ck/mha_varlen_bwd.cpp#L153-L156)），此用法没有实测。
 
@@ -84,7 +84,7 @@ PTX 的 [预处理](../../../specs/CUDA/flash_attention_3/src/hopper/flash_bwd_p
 | `fa2-forward-asm` | 两者 | `e222ebdbde`、`sm100_1baba86277`、`sm100_ae8a308958`、`sm90_7a73229ae3` | `Flash2.StartsServed Flash2.asmArrays` | `b > 1`，给出 `cu_seqlens_q`、`cu_seqlens_k`、`leftpad_k`、`seqused_k` 之一，并且没有数组的一侧序列间隔不是相同的整数行 |
 | `fa2-forward-ck` | 两者 | `d2d2148642`、`sm100_025ad74804`、`sm100_ed948d0176`、`sm90_420008ed0f` | `Flash2.StartsServed Flash2.ckArrays` | 同上，`seqused_k` 除外 |
 | `fa2-backward-varlen` | 两者 | `sm100_5be3ae0a6d`、`sm100_c537daee20`、`sm90_1eb1a555e6`、`sm90_4c8bf76e69` | `Flash2.BackwardStartsServed` | `b > 1` 且只给 `cu_seqlens_k`。`b > 1`、只给 `cu_seqlens_q`，并且 K、V、dK、dV 的序列间隔不是相同的整数行 |
-| `fa2-convert` | gfx942 | `sm100_34d799a439`、`sm100_92dafa3090`、`sm90_0a3cf1ea0b`、`sm90_8a6783f887` | `Flash2.ConvertServed` | `c ≠ 1` |
+| `fa2-convert` | 两者 | `sm100_34d799a439`、`sm100_92dafa3090`、`sm90_0a3cf1ea0b`、`sm90_8a6783f887` | `Flash2.ConvertServed` | `c ≠ 1` |
 | `fa3-convert` | 两者 | `f3c61f769c`、`sm90_10e19f702e`、`sm90_62eda604ba` | `Flash3.ConvertServed` | `c ≠ 1` |
 | `fa3-heads-gfx950` | gfx950 | `e518ceb6a5`、`sm90_86c56b7081`、`a432c8a67d`、`b2656a37e7`、`sm90_54aefe98c6`、`sm90_56970d1c5e` | `Flash3.HeadServed true` | `d ≠ d_v`，`d ≤ 64` |
 | `fa3-heads-gfx942` | gfx942 | 同上 6 个 | `Flash3.HeadServed false` | `d ≠ d_v`，`d < 64` |
@@ -92,3 +92,18 @@ PTX 的 [预处理](../../../specs/CUDA/flash_attention_3/src/hopper/flash_bwd_p
 | `fa3-fp8-gfx942` | gfx942 | 同上 1 个 | `Flash3.Fp8Served false` | `d` 或 `d_v` 不为 128，页表，`b > 1` 的 `kv_batch_idx`，头数比不是 2 的幂 |
 
 `flash_fwd_kernel` 中 `Is_even_MN = 1` 的 4 个 Goal 和 `flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel` 中同样的 4 个 Goal 不允许给出任何长度数组，没有本页的差异。
+
+## 实现名
+
+范围只适用于下列 kernel 的证书。名字是证书目录中的 `<提供方>/<kernel>`，还没有证书的实现用官方符号名，gfx942 的汇编对象名含 `rtna`。
+
+| 范围 | kernel |
+| --- | --- |
+| `fa2-forward-asm` | `AITER/fmha_fwd_hd128_bf16`、`AITER/fmha_fwd_hd128_bf16_group`、`AITER/fmha_fwd_hd128_bf16_rtna`、`AITER/fmha_fwd_hd128_bf16_rtna_group` |
+| `fa2-forward-ck` | `CK/FmhaFwdKernel` |
+| `fa2-backward-varlen` | `AITER/fmha_bwd_hd128_bf16_a32_psskddv`、`AITER/fmha_bwd_hd128_bf16_a16_psskddv`、`AITER/fmha_bwd_hd128_bf16_a32_psskddv_group`、`AITER/fmha_bwd_hd128_bf16_a32_rtna`、`AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv`、`AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv_group`、`AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group` |
+| `fa2-convert`、`fa3-convert` | `CK/FmhaBwdConvertQGradKernel` |
+| `fa3-heads-gfx950` | `AITER/fmha_bwd_hd128_odo_bf16`、`AITER/fmha_bwd_hd128_odo_bf16_group`、`AITER/fmha_bwd_hd128_bf16_a32_psskddv`、`AITER/fmha_bwd_hd128_bf16_a16_psskddv`、`AITER/fmha_bwd_hd128_bf16_a32_psskddv_group`、`AITER/fmha_bwd_hd128_bf16_causal_br_a32_psskddv`、`AITER/fmha_bwd_hd128_bf16_causal_br_a16_psskddv` |
+| `fa3-heads-gfx942` | `AITER/fmha_bwd_hd128_odo_bf16`、`AITER/fmha_bwd_hd128_odo_bf16_group`、`AITER/fmha_bwd_hd128_bf16_a32_rtna`、`AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv`、`AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv_group`、`AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group`、`AITER/fmha_bwd_hd128_bf16_causal_br_a32_rtna_psskddv` |
+| `fa3-fp8-gfx950` | `AITER/fmha_fwd_hd128_fp8_gfx950`、`AITER/fmha_fwd_hd128_fp8_group_gfx950` |
+| `fa3-fp8-gfx942` | `AITER/fmha_fwd_hd128_fp8`、`AITER/fmha_fwd_hd128_fp8_group` |

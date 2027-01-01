@@ -38,3 +38,12 @@
 | `fa2-backward` | 两者 | `cc284c516e`、`sm100_007c00fefd`、`sm100_f1c1de48c8`、`sm90_2547bedbce`、`sm100_5be3ae0a6d`、`sm100_c537daee20`、`sm90_1eb1a555e6`、`sm90_4c8bf76e69` | 分片数大于 1，fp32 累加区的状态。gfx942 还没有证书 |
 
 gfx942 的 `flash_bwd_convert_dq_kernel` 不在本页。AITER 的 gfx942 `dq_convert` 有使用未完成读取的反证，见 [dq-convert.md](../evidence/dq-convert.md#gfx942-缺少-s_waitcnt)，推荐路线是 CK，它的比例差异在 [parameters.md](parameters.md)。
+
+## 实现名
+
+范围只适用于下列 kernel 的证书。名字是证书目录中的 `<提供方>/<kernel>`，还没有证书的实现用官方符号名，gfx942 的汇编对象名含 `rtna`。
+
+| 范围 | kernel |
+| --- | --- |
+| `fa2-convert-gfx950` | `AITER/fmha_bwd_hd128_dq_convert_bf16` |
+| `fa2-backward` | `AITER/bwd_kernel_fused_noncausal` |

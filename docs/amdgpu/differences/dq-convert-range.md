@@ -48,3 +48,11 @@ gfx942 的数据见 [dq-convert.md](../evidence/dq-convert.md#gfx942-实测)。
 | 范围 | Goal | 定义 |
 | --- | --- | --- |
 | `fa2-convert-gfx950` | `sm100_34d799a439`、`sm100_92dafa3090`、`sm90_0a3cf1ea0b`、`sm90_8a6783f887` | `DqConvert.Served .gfx950`，定长，`Pre.apart` |
+
+## 实现名
+
+范围只适用于下列 kernel 的证书。名字是证书目录中的 `<提供方>/<kernel>`，还没有证书的实现用官方符号名，gfx942 的汇编对象名含 `rtna`。
+
+| 范围 | kernel |
+| --- | --- |
+| `fa2-convert-gfx950` | `AITER/fmha_bwd_hd128_dq_convert_bf16` |
