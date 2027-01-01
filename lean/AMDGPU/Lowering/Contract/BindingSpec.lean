@@ -203,14 +203,18 @@ inductive HasArgument : Ptx.Field → SrcType → Prop
       HasArgument (.stride k elementBytes) type
   | dim (k : ℕ) {type} (known : PtxWritten type) : HasArgument (.dim k) type
 
-/-- The type of the argument for a field. A stride and an extent are integers in PTX whatever the type of the variable, so a type
-that is no integer gives only the width. -/
-inductive ArgumentType : Ptx.Field → SrcType → SrcType → Prop
-  | base (type : SrcType) : ArgumentType .base type type
-  | integer {field} (count : field ≠ .base) (width : Width) (signed : Bool) :
-      ArgumentType field (.int width signed) (.int width signed)
-  | other {field type width} (count : field ≠ .base) (none_ : ∀ width signed, type ≠ .int width signed)
-      (wide : type.width? = some width) : ArgumentType field type (.int width false)
+/-- The type of the argument for a field of an entry. A stride and an extent are integers in PTX whatever the type of the variable.
+The entry may give the integer type. Otherwise it is that of the variable, or an unsigned one of 64 bits if the variable has no
+integer type. -/
+inductive ArgumentType (target : Target) (json : Json) : Ptx.Field → SrcType → SrcType → Prop
+  | base (type : SrcType) (own : Lacks json "kernargType") : ArgumentType target json .base type type
+  | given {field type written} (count : field ≠ .base) (member : json.getObjVal? "kernargType" = .ok written)
+      (width : Width) (signed : Bool) (reads : ReadsType target written (.int width signed)) :
+      ArgumentType target json field type (.int width signed)
+  | integer {field} (count : field ≠ .base) (own : Lacks json "kernargType") (width : Width) (signed : Bool) :
+      ArgumentType target json field (.int width signed) (.int width signed)
+  | other {field type} (count : field ≠ .base) (own : Lacks json "kernargType") (none_ : ∀ width signed, type ≠ .int width signed) :
+      ArgumentType target json field type (.int .w64 false)
 
 /-- The field of a descriptor that an entry names: the parameter and the offset of the descriptor and the field as in a PTX
 binding, and the offset and the type of the argument. -/
@@ -220,7 +224,8 @@ structure ReadsDescriptor (target : Target) (json : Json) (descriptor : Descript
   field : ∃ field, json.getObjVal? "field" = .ok field ∧ ReadsField field descriptor.field
   offset : json.getObjVal? "kernarg" = .ok (.num descriptor.offset)
   type : ∃ type, json.getObjVal? "srcType" = .ok type ∧ ReadsType target type descriptor.type
-  argument : HasArgument descriptor.field descriptor.type
+  has : HasArgument descriptor.field descriptor.type
+  argument : ArgumentType target json descriptor.field descriptor.type descriptor.argument
 
 /-- The variable a JSON value stands for. The order of the kinds is that of the PTX reader:
 `compileTime` whatever its value, `compileTimeReal` if it is a number, `compileTimeString` if it is a
@@ -238,9 +243,8 @@ inductive ReadsVar (target : Target) (json : Json) : SrcVar → Prop
   | tensorMap {descriptor : DescriptorField} (first : Lacks json "compileTime")
       (second : ∀ number, json.getObjVal? "compileTimeReal" ≠ .ok (.num number))
       (third : ∀ name, json.getObjVal? "compileTimeString" ≠ .ok (.str name))
-      (read : ReadsDescriptor target json descriptor) {held : SrcType}
-      (argument : ArgumentType descriptor.field descriptor.type held) :
-      ReadsVar target json (.kernarg descriptor.offset held)
+      (read : ReadsDescriptor target json descriptor) :
+      ReadsVar target json (.kernarg descriptor.offset descriptor.argument)
   | kernarg {written type} (offset : ℕ) (first : Lacks json "compileTime")
       (second : ∀ number, json.getObjVal? "compileTimeReal" ≠ .ok (.num number))
       (third : ∀ name, json.getObjVal? "compileTimeString" ≠ .ok (.str name))
@@ -295,12 +299,26 @@ inductive EntryOf (json : Json) : (kernel : Option String) → Json → Prop
 def IsDescriptor (target : Target) (json : Json) (descriptor : DescriptorField) : Prop :=
   ReadsDescriptor target json descriptor ∧ ReadsVar target json (.kernarg descriptor.offset descriptor.argument)
 
-/-- Entries for the same field of a descriptor have the same argument. A stride or an extent of another type may have its own, and
-the targets of pointers to a base may differ. -/
+/-- The variable uses the byte at `address` of the kernarg segment. -/
+def Covers : SrcVar → ℕ → Prop
+  | .kernarg offset type, address => ∃ bytes, storedBytes type = some bytes ∧ offset ≤ address ∧ address < offset + bytes
+  | _, _ => False
+
+/-- Two entries for fields of descriptors can have their values at once. Entries for the same field have the same argument. A stride
+or an extent of another type may have its own, and the targets of pointers to a base may differ. Arguments with a common byte are
+for the same field and start together, so that one number gives the bytes of both. -/
+structure Together (one other : DescriptorField) : Prop where
+  base : one.SameField other → one.field = .base → one.offset = other.offset
+  typed : one.SameField other → one.type = other.type → one.offset = other.offset ∧ one.argument = other.argument
+  shared : ∀ address, Covers one.var address → Covers other.var address → one.SameField other ∧ one.offset = other.offset
+
+/-- No bytes of the arguments have to hold two values: the fields of descriptors fit together, and plain arguments have no byte of
+theirs. -/
 def OneArgument (target : Target) (written : List (String × Json)) : Prop :=
-  ∀ first ∈ written, ∀ second ∈ written, ∀ one other, IsDescriptor target first.2 one → IsDescriptor target second.2 other →
-    one.name = other.name → one.byteOffset = other.byteOffset → one.field = other.field →
-    (one.field = .base ∨ one.type = other.type) → one.offset = other.offset
+  ∀ first ∈ written, ∀ second ∈ written, ∀ one, IsDescriptor target first.2 one →
+    (∀ other, IsDescriptor target second.2 other → Together one other) ∧
+    ∀ offset type, Lacks second.2 "tensorMap" → ReadsVar target second.2 (.kernarg offset type) →
+      ∀ address, Covers one.var address → ¬Covers (.kernarg offset type) address
 
 /-- The extents of a cluster that the entry of a kernel gives, all positive. An entry without them has none. -/
 inductive ClusterOf (json : Json) : List (String × SrcVar) → Prop
@@ -311,7 +329,7 @@ inductive ClusterOf (json : Json) : List (String × SrcVar) → Prop
       ClusterOf json [("clusterDim.x", .compileTime x), ("clusterDim.y", .compileTime y), ("clusterDim.z", .compileTime z)]
 
 /-- A file's binding is that of all variables its entry writes and of the extents of its cluster. A file is rejected where the
-entry is missing, where one of them cannot be read, and where two variables give a field of a descriptor different arguments. The
+entry is missing, where one of them cannot be read, and where the arguments of two variables do not fit together. The
 error names a variable or the cluster. -/
 def BindingFileExact : Prop :=
   ∀ (target : Target) (args : List Launch.Arg) (json : Json) (kernel : Option String),
@@ -392,29 +410,39 @@ def TensorMapNamed : Prop :=
     readEntry target args (name, .mkObj [("tensorMap", map)]) = .error (name ++ ": a field of a tensor map without an AMDGPU argument")
 
 /-- CUTLASS's `tma_load_a` in an AMDGPU kernel with the address at 0, the stride at 8 and the extent at 12, and clusters of two
-workgroups. A stride that the source takes for a float is still an integer, as in PTX. Each change of an entry makes it one that
-the mapping does not cover, and the file is rejected: a base that is no pointer, a target that PTX has no format for, a stride in
-elements of no bytes, a stride of a type that PTX does not have, an unknown field, no argument, an argument outside the code
-object, the same field at two places, and a cluster without workgroups or an axis. -/
+workgroups. A stride that the source takes for a float is still an integer, as in PTX, by default of 64 bits. An argument of one
+byte is read where the entry says so, and a second variable for the same field may use the same argument. Each change of an entry
+makes it one that the mapping does not cover, and the file is rejected: a base that is no pointer, a target that PTX has no format
+for, a stride in elements of no bytes, a stride of a type that PTX does not have, an unknown field, no argument, an argument outside
+the code object, the same field at two places, a cluster without workgroups or an axis, an extent of type `bool` in one byte, an
+argument for a count that is no integer, a base address with an argument type, and bytes that two different values need: of an
+extent and a stride, of two extents, of an extent and a plain argument, and of one extent at two offsets. -/
 def TensorMapFileExpected : Prop :=
   ∀ target : Target,
-  let args : List Launch.Arg := [⟨0, 8⟩, ⟨8, 4⟩, ⟨12, 4⟩]
+  let args : List Launch.Arg := [⟨0, 8⟩, ⟨8, 4⟩, ⟨12, 4⟩, ⟨16, 8⟩, ⟨24, 1⟩]
   let map (field : Json) (offset : ℕ) (type : Json) : Json :=
     .mkObj [("tensorMap", .mkObj [("param", .str "params"), ("byteOffset", .num 32)]), ("field", field),
       ("kernarg", .num offset), ("srcType", type)]
+  let held (field : Json) (offset : ℕ) (type argument : Json) : Json :=
+    .mkObj [("tensorMap", .mkObj [("param", .str "params"), ("byteOffset", .num 32)]), ("field", field),
+      ("kernarg", .num offset), ("srcType", type), ("kernargType", argument)]
+  let unsigned (bits : ℕ) : Json := .mkObj [("int", .mkObj [("width", .num bits), ("signed", .bool false)])]
+  let f32 : Json := .mkObj [("float", .str "f32")]
   let stride (bytes : ℕ) : Json := .mkObj [("stride", .num 0), ("elementBytes", .num bytes)]
   let extent : Json := .mkObj [("dim", .num 1)]
   let cluster (x : ℕ) : Json := .mkObj [("x", .num x), ("y", .num 1), ("z", .num 1)]
   let file (vars : List (String × Json)) (extents : Json) : Json := .mkObj [("vars", .mkObj vars), ("clusterDim", extents)]
   let vars := [("ptr_A", map (.str "base") 0 (pointerTo "bf16")), ("dA[0]", map (stride 2) 8 int32), ("shape_A", map extent 12 int32),
-    ("real", map (stride 2) 12 (.mkObj [("float", .str "f32")]))]
+    ("real", map (stride 2) 16 f32), ("flag", held (.mkObj [("dim", .num 0)]) 24 (.str "bool") (unsigned 8)),
+    ("again", map extent 12 (unsigned 32))]
   let bound (name : String) := (Binding.ofJson target args (file vars (cluster 2))).toOption.map (· name)
   let rejects (vars : List (String × Json)) (extents : Json) : Prop :=
     (Binding.ofJson target args (file vars extents)).toOption.isNone
   (bound "ptr_A" = some (some (.kernarg 0 (.pointer (.float .bf16)))) ∧
     bound "ptr_A.dtype" = some (some (.compileTimeString "bf16")) ∧ bound "ptr_A.elementBytes" = some (some (.compileTime 2)) ∧
     bound "dA[0]" = some (some (.kernarg 8 (.int .w32 true))) ∧ bound "shape_A" = some (some (.kernarg 12 (.int .w32 true))) ∧
-    bound "real" = some (some (.kernarg 12 (.int .w32 false))) ∧
+    bound "real" = some (some (.kernarg 16 (.int .w64 false))) ∧ bound "flag" = some (some (.kernarg 24 (.int .w8 false))) ∧
+    bound "again" = some (some (.kernarg 12 (.int .w32 false))) ∧
     bound "clusterDim.x" = some (some (.compileTime 2)) ∧ bound "clusterDim.z" = some (some (.compileTime 1))) ∧
   rejects [("p", map (.str "base") 8 int32)] (cluster 2) ∧
   rejects [("p", map (.str "base") 0 (pointerTo "e4m3fnuz"))] (cluster 2) ∧
@@ -423,9 +451,15 @@ def TensorMapFileExpected : Prop :=
   rejects [("s", map (.str "stride") 8 int32)] (cluster 2) ∧
   rejects [("s", .mkObj [("tensorMap", .mkObj [("param", .str "params"), ("byteOffset", .num 32)]), ("field", extent),
     ("srcType", int32)])] (cluster 2) ∧
-  rejects [("s", map extent 16 int32)] (cluster 2) ∧
+  rejects [("s", map extent 28 int32)] (cluster 2) ∧
   rejects [("s", map extent 8 int32), ("t", map extent 12 int32)] (cluster 2) ∧
-  rejects vars (cluster 0) ∧ rejects vars (.mkObj [("x", .num 2), ("y", .num 1)])
+  rejects vars (cluster 0) ∧ rejects vars (.mkObj [("x", .num 2), ("y", .num 1)]) ∧
+  rejects [("s", map extent 24 (.str "bool"))] (cluster 2) ∧ rejects [("s", held extent 12 int32 f32)] (cluster 2) ∧
+  rejects [("p", held (.str "base") 0 (pointerTo "bf16") (unsigned 64))] (cluster 2) ∧
+  rejects [("s", map extent 12 int32), ("t", held (stride 2) 12 f32 (unsigned 32))] (cluster 2) ∧
+  rejects [("s", map extent 12 int32), ("t", map (.mkObj [("dim", .num 0)]) 12 int32)] (cluster 2) ∧
+  rejects [("s", map extent 12 int32), ("n", argument 12 int32)] (cluster 2) ∧
+  rejects [("s", held extent 16 int32 (unsigned 64)), ("t", held extent 20 (unsigned 32) (unsigned 32))] (cluster 2)
 
 /-- A file of several kernels gives the named one, the first if there are more. -/
 def KernelEntryExpected : Prop :=

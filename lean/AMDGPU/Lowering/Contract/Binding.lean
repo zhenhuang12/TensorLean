@@ -111,7 +111,8 @@ theorem captured_binding_rejects : CapturedBindingRejects := by
 
 theorem tensor_map_file_expected : TensorMapFileExpected := by
   intro target
-  cases target <;> refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
+  cases target <;> refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+    decide +kernel
 
 theorem kernel_entry_expected : KernelEntryExpected := fun _ => ⟨rfl, rfl, rfl, rfl, rfl⟩
 
@@ -1065,7 +1066,7 @@ theorem in_ptx_iff (type : SrcType) : type.inPtx = true ↔ PtxWritten type := b
 
 theorem has_argument_iff (descriptor : DescriptorField) :
     descriptor.hasArgument = true ↔ HasArgument descriptor.field descriptor.type := by
-  obtain ⟨name, byteOffset, field, offset, type⟩ := descriptor
+  obtain ⟨name, byteOffset, field, offset, type, argument⟩ := descriptor
   constructor
   · intro holds
     cases field <;> cases type <;> simp only [DescriptorField.hasArgument, Bool.false_eq_true] at holds
@@ -1110,19 +1111,69 @@ theorem read_field_iff (json : Json) (field : Ptx.Field) : readField json = some
       · exact absurd ‹_› (first _)
       · simp [(natMember_iff ..).mpr member, (natMember_iff ..).mpr bytes]
 
+theorem read_argument_iff (target : Target) (json : Json) (field : Ptx.Field) (type held : SrcType) :
+    readArgument target json field type = some held ↔ ArgumentType target json field type held := by
+  have count (other : field ≠ .base) : (match json.getObjVal? "kernargType" with
+      | .error _ => some type.counted
+      | .ok given => match readType target given with
+        | .ok (.int width signed) => some (.int width signed)
+        | _ => none) = some held ↔ ArgumentType target json field type held := by
+    constructor
+    · intro read
+      split at read
+      · cases read
+        cases type with
+        | int width signed => exact .integer other (lacks_error ‹_›) width signed
+        | _ => exact .other other (lacks_error ‹_›) (by simp)
+      · split at read <;> cases read
+        exact .given other ‹_› _ _ ((read_type_exact ..).mp ‹_›)
+    · intro argument
+      cases argument with
+      | base => exact absurd rfl other
+      | given _ member width signed reads => rw [member]; simp only [(read_type_exact ..).mpr reads]
+      | integer _ own =>
+        obtain ⟨_, missing⟩ := (lacks_iff ..).mp own
+        rw [missing]; rfl
+      | other _ own none_ =>
+        obtain ⟨_, missing⟩ := (lacks_iff ..).mp own
+        rw [missing]
+        cases type with
+        | int width signed => exact absurd rfl (none_ width signed)
+        | _ => rfl
+  cases field with
+  | base =>
+    unfold readArgument
+    constructor
+    · intro read
+      cases member : json.getObjVal? "kernargType" with
+      | error => rw [member] at read; cases read; exact .base _ (lacks_error member)
+      | ok => rw [member] at read; cases read
+    · intro argument
+      cases argument with
+      | base _ own =>
+        obtain ⟨_, missing⟩ := (lacks_iff ..).mp own
+        rw [missing]
+      | given other => exact absurd rfl other
+      | integer other => exact absurd rfl other
+      | other other => exact absurd rfl other
+  | stride k elementBytes =>
+    rw [← count (by simp)]; unfold readArgument; cases json.getObjVal? "kernargType" <;> rfl
+  | dim k =>
+    rw [← count (by simp)]; unfold readArgument; cases json.getObjVal? "kernargType" <;> rfl
+
 theorem read_descriptor_iff (target : Target) (json : Json) (descriptor : DescriptorField) :
     readDescriptor target json = some descriptor ↔ ReadsDescriptor target json descriptor := by
   unfold readDescriptor
   simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, toOption_some, natMember_iff, getStr_iff, read_field_iff,
-    read_type_exact target, Option.ite_none_right_eq_some, Option.some.injEq]
+    read_type_exact target, read_argument_iff, Option.ite_none_right_eq_some, Option.some.injEq]
   constructor
   · rintro ⟨map, mapped, _, param, name, rfl, byteOffset, place, field, written, named, readsField, offset, argument,
-      type, typed, kind, readsType, holds, rfl⟩
+      type, typed, kind, readsType, held, isHeld, holds, rfl⟩
     exact ⟨⟨map, mapped, param, place⟩, ⟨field, written, readsField⟩, argument, ⟨type, typed, readsType⟩,
-      (has_argument_iff _).mp holds⟩
-  · rintro ⟨⟨map, mapped, param, place⟩, ⟨field, written, readsField⟩, argument, ⟨type, typed, readsType⟩, holds⟩
+      (has_argument_iff _).mp holds, isHeld⟩
+  · rintro ⟨⟨map, mapped, param, place⟩, ⟨field, written, readsField⟩, argument, ⟨type, typed, readsType⟩, holds, isHeld⟩
     exact ⟨map, mapped, _, param, _, rfl, _, place, field, written, _, readsField, _, argument, type, typed, _, readsType,
-      (has_argument_iff _).mpr holds, rfl⟩
+      _, isHeld, (has_argument_iff _).mpr holds, rfl⟩
 
 /-- Every type of a PTX binding file has a width. -/
 theorem written_width {type : SrcType} (written : PtxWritten type) : ∃ width, type.width? = some width := by
@@ -1131,37 +1182,6 @@ theorem written_width {type : SrcType} (written : PtxWritten type) : ∃ width, 
     simp only [ptxFormats, List.mem_cons, List.not_mem_nil, or_false] at known
     rcases known with rfl | rfl | rfl | rfl | rfl | rfl <;> exact ⟨_, rfl⟩
   | _ => exact ⟨_, rfl⟩
-
-theorem argument_iff {descriptor : DescriptorField} (holds : HasArgument descriptor.field descriptor.type)
-    (held : SrcType) :
-    ArgumentType descriptor.field descriptor.type held ↔ held = descriptor.argument := by
-  obtain ⟨name, byteOffset, field, offset, type⟩ := descriptor
-  have count (other : field ≠ .base) (known : PtxWritten type) :
-      ArgumentType field type held ↔ held = type.counted := by
-    obtain ⟨width, wide⟩ := written_width known
-    constructor
-    · intro argument
-      cases argument with
-      | base => exact absurd rfl other
-      | integer => rfl
-      | other _ none_ wide =>
-        cases type with
-        | int width signed => exact absurd rfl (none_ width signed)
-        | _ => rw [SrcType.counted, wide, Option.getD_some]; simp
-    · rintro rfl
-      cases type with
-      | int width signed => exact .integer other width signed
-      | _ => rw [SrcType.counted, wide, Option.getD_some]; exact .other other (by simp) wide; simp
-  cases holds with
-  | base known =>
-    constructor
-    · intro argument
-      cases argument with
-      | base => rfl
-      | other other => exact absurd rfl other
-    · rintro rfl; exact .base _
-  | stride k some_ known => exact count (by simp) known
-  | dim k known => exact count (by simp) known
 
 theorem read_var_exact : ReadVarExact := by
   intro target json var
@@ -1184,8 +1204,7 @@ theorem read_var_exact : ReadVarExact := by
       exact .compileTimeString _ first second member
     · rename_i first second third
       split at read <;> cases read
-      have reads := (read_descriptor_iff ..).mp ‹_›
-      exact .tensorMap first second third reads ((argument_iff reads.argument _).mpr rfl)
+      exact .tensorMap first second third ((read_descriptor_iff ..).mp ‹_›)
     · rename_i member first second third fourth
       simp only [bind, pure, Except.pure, bind_ok] at read
       obtain ⟨offset, number, written, typed, type, read, same⟩ := read
@@ -1207,11 +1226,10 @@ theorem read_var_exact : ReadVarExact := by
     | compileTimeString name first second member =>
       rw [member]
       split <;> simp_all [Lacks]
-    | @tensorMap descriptor first second third read _ argument =>
-      obtain rfl := (argument_iff read.argument _).mp argument
+    | @tensorMap descriptor first second third read =>
       obtain ⟨map, member, _⟩ := read.map
       rw [member, (read_descriptor_iff ..).mpr read]
-      split <;> simp_all [Lacks]
+      split <;> simp_all [Lacks, DescriptorField.var]
     | @kernarg written type offset first second third fourth member typed read =>
       rw [member]
       have read := (read_type_exact target written type).mpr read
@@ -1229,7 +1247,7 @@ theorem tensor_map_named : TensorMapNamed := by
     cases member
   have read : readVar target (.mkObj [("tensorMap", map)]) = .error "a field of a tensor map without an AMDGPU argument" := by
     change (match readDescriptor target (.mkObj [("tensorMap", map)]) with
-      | some descriptor => .ok (.kernarg descriptor.offset descriptor.argument)
+      | some descriptor => .ok descriptor.var
       | none => .error "a field of a tensor map without an AMDGPU argument" : Except String SrcVar) = _
     rw [none_]
   unfold readEntry
@@ -1406,12 +1424,11 @@ theorem descriptor_iff (target : Target) (json : Json) (descriptor : DescriptorF
       have reads := (read_descriptor_iff ..).mp is
       refine ⟨reads, ?_⟩
       cases (read_var_exact target json _).mp read with
-      | tensorMap first second third other argument =>
+      | tensorMap first second third other =>
         have same := (read_descriptor_iff ..).mpr other
         rw [is] at same
         cases same
-        obtain rfl := (argument_iff other.argument _).mp argument
-        exact .tensorMap first second third other argument
+        exact .tensorMap first second third other
       | kernarg _ _ _ _ fourth =>
         obtain ⟨map, member, _⟩ := reads.map
         exact absurd member (fourth map)
@@ -1420,25 +1437,81 @@ theorem descriptor_iff (target : Target) (json : Json) (descriptor : DescriptorF
     rw [(read_var_exact ..).mpr read]
     exact (read_descriptor_iff ..).mpr reads
 
-/-- No two of the entries give a field different arguments. -/
+theorem covers_iff (offset : ℕ) (type : SrcType) (address : ℕ) :
+    Covers (.kernarg offset type) address ↔
+      ∃ width, type.width? = some width ∧ offset ≤ address ∧ address < offset + width.bytes := by
+  rw [Covers, ← width_expected.1]
+  cases type.width? <;> simp
+
+theorem overlaps_iff (first second : SrcVar) :
+    first.overlaps second = true ↔ ∃ address, Covers first address ∧ Covers second address := by
+  cases first with
+  | kernarg offset type =>
+    cases second with
+    | kernarg other kind =>
+      simp only [covers_iff, SrcVar.overlaps]
+      cases type.width? with
+      | none => simp
+      | some width =>
+        cases kind.width? with
+        | none => simp
+        | some wide =>
+          have some_ (width : Width) : 0 < width.bytes := by cases width <;> decide
+          simp only [decide_eq_true_eq, Option.some.injEq, exists_eq_left']
+          constructor
+          · rintro ⟨before, after⟩
+            have := some_ width
+            have := some_ wide
+            exact ⟨max offset other, by omega, by omega⟩
+          · rintro ⟨address, first, second⟩; omega
+    | _ => simp [SrcVar.overlaps, Covers]
+  | _ => simp [SrcVar.overlaps, Covers]
+
+theorem agrees_iff (one other : DescriptorField) : one.agrees other = true ↔ Together one other := by
+  simp only [DescriptorField.agrees, decide_eq_true_eq, overlaps_iff]
+  constructor
+  · rintro ⟨own, shared⟩
+    exact ⟨fun same => (own same).1, fun same => (own same).2, fun address first second => shared ⟨address, first, second⟩⟩
+  · rintro ⟨base, typed, shared⟩
+    exact ⟨fun same => ⟨base same, typed same⟩, fun ⟨address, first, second⟩ => shared address first second⟩
+
+/-- The arguments of the entries fit together. -/
 theorem no_clash_iff (target : Target) (written : List (String × Json)) :
     (written.find? fun entry => written.any fun other => clashes target entry.2 other.2) = none ↔ OneArgument target written := by
   simp only [List.find?_eq_none, List.any_eq_true, not_exists, not_and, OneArgument]
   refine forall₂_congr fun first _ => forall₂_congr fun second _ => ?_
-  simp only [← descriptor_iff]
+  simp only [← descriptor_iff, ← read_var_exact target, ← agrees_iff]
   unfold clashes
   cases descriptorOf target first.2 with
   | none => simp
   | some one =>
-    cases descriptorOf target second.2 with
-    | none => simp
+    simp only [Option.some.injEq, forall_eq']
+    cases isOther : descriptorOf target second.2 with
     | some other =>
-      simp only [DescriptorField.agrees, Bool.not_eq_true', decide_eq_false_iff_not, not_not, Option.some.injEq]
-      constructor
-      · rintro agrees _ _ rfl rfl name place field type
-        exact agrees ⟨name, place, field, type⟩
-      · rintro agrees ⟨name, place, field, type⟩
-        exact agrees _ _ rfl rfl name place field type
+      have map := ((descriptor_iff ..).mp isOther).1.map
+      have held (lacks : Lacks second.2 "tensorMap") : False := by
+        obtain ⟨map, member, _⟩ := map
+        exact lacks map member
+      simp only [Bool.not_eq_true', Bool.not_eq_false, Option.some.injEq, forall_eq']
+      exact ⟨fun agrees => ⟨agrees, fun _ _ lacks => (held lacks).elim⟩, fun both => both.1⟩
+    | none =>
+      simp only [reduceCtorEq, false_implies, implies_true, true_and]
+      cases read : readVar target second.2 with
+      | error => simp
+      | ok var =>
+        simp only [overlaps_iff, not_exists, not_and, Except.ok.injEq]
+        constructor
+        · rintro apart offset type _ rfl; exact apart
+        · intro apart address first second
+          cases var with
+          | kernarg offset type =>
+            refine apart offset type ?_ rfl address first second
+            cases (read_var_exact ..).mp read with
+            | tensorMap noTime noReal noName reads =>
+              rw [(descriptor_iff ..).mpr ⟨reads, .tensorMap noTime noReal noName reads⟩] at isOther
+              cases isOther
+            | kernarg _ _ _ _ lacks => exact lacks
+          | _ => exact second
 
 theorem read_vars_iff {target : Target} {args : List Launch.Arg} {entry : Json} {written : Std.TreeMap.Raw String Json}
     (object : entry.getObjVal? "vars" = .ok (.obj written)) (vars : List (String × SrcVar)) :
@@ -1542,7 +1615,7 @@ theorem binding_file_exact : BindingFileExact := by
         simp only at vars
         split at vars <;> cases vars
         rename_i source found
-        exact ⟨source.1, listed source (List.mem_of_find?_eq_some found), "a field of a tensor map with two arguments",
+        exact ⟨source.1, listed source (List.mem_of_find?_eq_some found), "a field of a tensor map with two arguments or with bytes of another variable",
           by simp [toString, String.append_assoc]⟩
 
 theorem textAt_eq (json : Json) (field : String) : stringField? json field = textAt json field := rfl

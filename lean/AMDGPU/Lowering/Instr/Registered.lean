@@ -20,6 +20,7 @@ import AMDGPU.Lowering.Instr.DoubleRows
 import AMDGPU.Lowering.Instr.ElementArithmetic
 import AMDGPU.Lowering.Instr.ElementRows
 import AMDGPU.Lowering.Instr.ExactDivideRow
+import AMDGPU.Lowering.Instr.ExactValue
 import AMDGPU.Lowering.Instr.FieldRows
 import AMDGPU.Lowering.Instr.FloatRows
 import AMDGPU.Lowering.Instr.GroupProduct
@@ -215,6 +216,7 @@ theorem shift_right_expected : ShiftRightExpected := Rows.shift_right_expected
 theorem narrow_code_expected : NarrowCodeExpected := Rows.narrow_code_expected
 theorem narrow_value_expected : NarrowValueExpected := Rows.narrow_value_expected
 theorem quad_shift_expected : QuadShiftExpected := Rows.quad_shift_expected
+theorem exact_value_expected : ExactValueExpected := Rows.exact_value_expected
 end Shr
 
 namespace Bfe
@@ -222,6 +224,7 @@ theorem field_extract_expected : FieldExtractExpected := Rows.field_extract_expe
 theorem narrow_code_expected : NarrowCodeExpected := Rows.narrow_code_expected
 theorem narrow_value_expected : NarrowValueExpected := Rows.narrow_value_expected
 theorem quad_field_expected : QuadFieldExpected := Rows.quad_field_expected
+theorem exact_value_expected : ExactValueExpected := Rows.exact_value_expected
 end Bfe
 
 namespace Bfi
@@ -277,6 +280,7 @@ theorem set_predicate_expected : SetPredicateExpected := Rows.set_predicate_expe
 theorem narrow_code_expected : NarrowCodeExpected := Rows.narrow_code_expected
 theorem narrow_value_expected : NarrowValueExpected := Rows.narrow_value_expected
 theorem quad_predicate_expected : QuadPredicateExpected := Rows.quad_predicate_expected
+theorem exact_value_expected : ExactValueExpected := Rows.exact_value_expected
 end Setp
 
 namespace Fsetp
@@ -285,6 +289,7 @@ theorem compare_half_expected : CompareHalfExpected := Rows.compare_half_expecte
 theorem half_predicate_expected : HalfPredicateExpected := Rows.half_predicate_expected
 theorem double_predicate_expected : DoublePredicateExpected := Rows.double_predicate_expected
 theorem pair_predicate_expected : PairPredicateExpected := Rows.pair_predicate_expected
+theorem exact_value_expected : ExactValueExpected := Rows.exact_value_expected
 end Fsetp
 
 namespace FfmaMix
@@ -294,12 +299,14 @@ theorem float_clamp_expected : FloatClampExpected := Rows.float_clamp_expected
 theorem float_saturate_expected : FloatSaturateExpected := Rows.float_saturate_expected
 theorem ideal_mixed_expected : IdealMixedExpected := Rows.ideal_mixed_expected
 theorem rounded_held_expected : RoundedHeldExpected := Rows.rounded_held_expected
+theorem exact_value_expected : ExactValueExpected := Rows.exact_value_expected
 end FfmaMix
 
 namespace Fmax3
 theorem float_max3_expected : FloatMax3Expected := Rows.float_max3_expected
 theorem double_max3_expected : DoubleMax3Expected := Rows.double_max3_expected
 theorem half_max3_expected : HalfMax3Expected := Rows.half_max3_expected
+theorem exact_value_expected : ExactValueExpected := Rows.exact_value_expected
 end Fmax3
 
 namespace CvtPack
@@ -307,15 +314,18 @@ theorem round_bf16_expected : RoundBf16Expected := Rows.round_bf16_expected
 theorem pack_half_expected : PackHalfExpected := Rows.pack_half_expected
 theorem pack_words_expected : PackWordsExpected := Rows.pack_words_expected
 theorem float_pack_bf16_expected : FloatPackBf16Expected := Rows.float_pack_bf16_expected
+theorem exact_value_expected : ExactValueExpected := Rows.exact_value_expected
 end CvtPack
 
 namespace CvtFromF8x2
 theorem unpack_ocp_expected : UnpackOcpExpected := Rows.unpack_ocp_expected
 theorem unpack_short_floats_expected : UnpackShortFloatsExpected := Rows.unpack_short_floats_expected
+theorem exact_value_expected : ExactValueExpected := Rows.exact_value_expected
 end CvtFromF8x2
 
 namespace CvtToF8x2
 theorem pack_ocp_expected : PackOcpExpected := Rows.pack_ocp_expected
+theorem exact_value_expected : ExactValueExpected := Rows.exact_value_expected
 end CvtToF8x2
 
 namespace WarpSync
@@ -361,6 +371,7 @@ theorem group_loop_expected : GroupLoopExpected := Rows.group_loop_expected
 theorem reduce_float_groups_expected : ReduceFloatGroupsExpected := Rows.reduce_float_groups_expected
 theorem site_reduce_expected : SiteReduceExpected := Rows.site_reduce_expected
 theorem site_reduce_float_expected : SiteReduceFloatExpected := Rows.site_reduce_float_expected
+theorem exact_value_expected : ExactValueExpected := Rows.exact_value_expected
 end Redux
 
 namespace Trap
@@ -443,6 +454,7 @@ theorem warp_mma_layout_expected : WarpMmaLayoutExpected := Rows.warp_mma_layout
 theorem warp_mma_result_expected : WarpMmaResultExpected := Rows.warp_mma_result_expected
 theorem warp_product_expected : WarpProductExpected := Rows.warp_product_expected
 theorem warp_product_half_expected : WarpProductHalfExpected := Rows.warp_product_half_expected
+theorem exact_value_expected : ExactValueExpected := Rows.exact_value_expected
 end MmaSync
 
 namespace WgmmaFence
@@ -470,6 +482,7 @@ theorem quad_plain_expected : QuadPlainExpected := Rows.quad_plain_expected
 theorem quad_sign_free_expected : QuadSignFreeExpected := Rows.quad_sign_free_expected
 theorem quad_choice_expected : QuadChoiceExpected := Rows.quad_choice_expected
 theorem quad_high_expected : QuadHighExpected := Rows.quad_high_expected
+theorem exact_value_expected : ExactValueExpected := Rows.exact_value_expected
 end Ibin
 
 namespace Cvt
@@ -503,6 +516,7 @@ theorem narrow_once_expected : NarrowOnceExpected := Rows.narrow_once_expected
 theorem convert_sat_expected : ConvertSatExpected := Rows.convert_sat_expected
 theorem from_quad_expected : FromQuadExpected := Rows.from_quad_expected
 theorem to_quad_expected : ToQuadExpected := Rows.to_quad_expected
+theorem exact_value_expected : ExactValueExpected := Rows.exact_value_expected
 end Cvt
 
 namespace MovSReg
@@ -539,6 +553,7 @@ theorem ideal_pair_expected : IdealPairExpected := Rows.ideal_pair_expected
 theorem ideal_short_expected : IdealShortExpected := Rows.ideal_short_expected
 theorem ideal_packed_expected : IdealPackedExpected := Rows.ideal_packed_expected
 theorem rounded_held_expected : RoundedHeldExpected := Rows.rounded_held_expected
+theorem exact_value_expected : ExactValueExpected := Rows.exact_value_expected
 end Ffma
 
 namespace Fbin
@@ -563,12 +578,14 @@ theorem ideal_pair_expected : IdealPairExpected := Rows.ideal_pair_expected
 theorem ideal_short_expected : IdealShortExpected := Rows.ideal_short_expected
 theorem ideal_packed_expected : IdealPackedExpected := Rows.ideal_packed_expected
 theorem rounded_held_expected : RoundedHeldExpected := Rows.rounded_held_expected
+theorem exact_value_expected : ExactValueExpected := Rows.exact_value_expected
 end Fbin
 
 namespace Wgmma
 theorem group_product_everywhere_expected : GroupProductEverywhereExpected := fun _ _ _ => Rows.group_product_expected
 theorem group_value_expected : GroupValueExpected := Rows.group_value_expected
 theorem factor_code_expected : FactorCodeExpected := Rows.factor_code_expected
+theorem exact_value_expected : ExactValueExpected := Rows.exact_value_expected
 end Wgmma
 
 end AMDGPU.Lowering.Rows
