@@ -15,7 +15,7 @@ LANES, WORDS, RESULTS, SIZE = 64, 17, 9, 4096
 OLD = 0xDEADBEEF
 GRID, GROUP = (8, 2, 2), (8, 4, 2)
 BLOCKS = GRID[0] * GRID[1] * GRID[2]
-NO_ADDRESS = ("mma", "tile", "extent")
+NO_ADDRESS = ("mma", "tile", "extent", "cluster")
 MASK32, MASK64 = 2**32 - 1, 2**64 - 1
 
 
@@ -24,6 +24,7 @@ def kernel(name, code, lines):
         [f"v_mov_b32 v{40 + k}, %{k}" for k in range(WORDS)]
         + [f"v_mov_b32 v{56 + k}, {OLD:#x}" for k in range(8)]
         + ["v_mov_b32 v39, %16", "s_mov_b64 s[30:31], -1", "s_mov_b64 s[26:27], exec", "s_mov_b64 s[40:41], %18",
+           "s_mov_b32 s42, %19", "s_mov_b32 s43, %20", "s_mov_b32 s44, %21",
            "v_cmp_ne_u32 s[28:29], 0, v39", "s_nop 4", "s_mov_b64 exec, s[28:29]", "s_nop 15"]
     )  # fmt: skip
     finish = (
@@ -61,7 +62,8 @@ def kernel(name, code, lines):
   const uint32_t base = static_cast<uint32_t>(reinterpret_cast<uint64_t>(&shared[0]));
 {addresses}  asm volatile(
 {lines(f"{set_up}; {code}; {finish}")}
-    :: {inputs}, "v"(out), "s"(__builtin_amdgcn_implicitarg_ptr()) : {clobbers});
+    :: {inputs}, "v"(out), "s"(__builtin_amdgcn_implicitarg_ptr()),
+       "s"(blockIdx.x), "s"(blockIdx.y), "s"(blockIdx.z) : {clobbers});
   __syncthreads();
   for (uint32_t k = lane; k < {SIZE}; k += {LANES}) memory[{SIZE} + k] = shared[k];
 }}
@@ -378,6 +380,9 @@ def check(name, block, lanes, results, before, after):
                             write(shared, place, 2, value)
             elif name == "extent":
                 expected[lane][:6] = [*GRID, *GROUP]
+            elif name.startswith("cluster"):
+                found = cluster_registers(name, block)
+                expected[lane][: len(found)] = found
         if name == "warp_sync":
             for words in lanes:
                 if words[16]:
@@ -399,6 +404,20 @@ def check(name, block, lanes, results, before, after):
         place = next(k for k in range(2 * SIZE) if memory[k] != after[k])
         wrong.append(("memory", place, memory[place], after[place]))
     return [(block, *mistake) for mistake in wrong]
+
+
+def cluster_registers(name, block):
+    """The PTX values for clusters of `size` workgroups, in the workgroup with the number `block`."""
+    _, form, extent = name.split("_")
+    size = [int(count) for count in extent.split("x")]
+    place = [block % GRID[0], block // GRID[0] % GRID[1], block // (GRID[0] * GRID[1])]
+    inner = [position % count for position, count in zip(place, size, strict=True)]
+    return {
+        "rank": [inner[0] + size[0] * (inner[1] + size[1] * inner[2]), size[0] * size[1] * size[2]],
+        "inner": inner, "extent": size,
+        "cluster": [position // count for position, count in zip(place, size, strict=True)],
+        "count": [whole // count for whole, count in zip(GRID, size, strict=True)],
+    }[form]  # fmt: skip
 
 
 def small(kind, value):

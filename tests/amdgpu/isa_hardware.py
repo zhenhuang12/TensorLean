@@ -1710,15 +1710,22 @@ def overwrite_cases():
         ("global_buffer", from_address, through_buffer),
         ("buffer_global", through_buffer, from_address),
     ]:
-        loads = [first.format(4, "v[48:51]", 32), second.format(2, "v[50:51]", 4), first.format(3, "v[48:50]", 16)]
+        loads = [
+            first.format(4, "v[48:51]", 32),
+            second.format(2, "v[50:51]", 4),
+            first.format(3, "v[48:50]", 16),
+        ]
         yield Case(f"{name}_overwrite", f"{fill}{'; '.join(loads)}{WAIT}", **lane)
         yield Case(f"{name}_overwrite_lanes", f"{fill}{loads[0]}; s_mov_b64 exec, 0x33333333; {loads[1]}; "
                    f"s_mov_b64 exec, 0x55555555; {loads[2]}; s_mov_b64 exec, -1{WAIT}", **lane)  # fmt: skip
     # The same load for a few lanes at a time, as in a loop over the values of a resource.
     turns = "; ".join(
-        f"s_mov_b32 exec_lo, {0x11111111 << k:#x}; s_mov_b32 exec_hi, exec_lo; {through_buffer.format(4, 'v[48:51]', 16 * k)}" for k in range(4)
+        f"s_mov_b32 exec_lo, {0x11111111 << k:#x}; s_mov_b32 exec_hi, exec_lo; {through_buffer.format(4, 'v[48:51]', 16 * k)}"
+        for k in range(4)
     )
-    yield Case("buffer_overwrite_turns", f"{fill}{turns}; s_mov_b64 exec, -1{WAIT}", **lane)
+    yield Case(
+        "buffer_overwrite_turns", f"{fill}{turns}; s_mov_b64 exec, -1{WAIT}", **lane
+    )
 
 
 def branch_cases():
@@ -2878,6 +2885,14 @@ def launch_failures(section):
     waves = sum(row["waves"] for row in section["dispatches"] if row["private_bytes"])
     if section["flat_scratch"]["waves"] != waves:
         failures.append("FLAT_SCRATCH was not read in every wave")
+    # Every lane reads the index of the packet, which the host knows.
+    numbered = section["dispatch_id"]["dispatches"]
+    if [row["lanes"] for row in numbered] != [64 * n for n in isa_launch.NUMBERED]:
+        failures.append("the numbered dispatches are not those of isa_launch.py")
+    if len({row["id"] for row in numbered}) != len(numbered) or any(
+        row["wrong_lanes"] for row in numbered
+    ):
+        failures.append("a lane did not read the ID of its dispatch")
     return failures
 
 

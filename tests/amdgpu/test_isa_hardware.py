@@ -157,6 +157,8 @@ class Reports(unittest.TestCase):
                 (report["launch"]["dispatches"][0], "failures", ["wave 0"]),
                 (report["launch"]["dispatches"][-1], "private_bytes", 0),
                 (report["launch"]["flat_scratch"], "waves", 0),
+                (report["launch"]["dispatch_id"]["dispatches"][1], "wrong_lanes", 1),
+                (report["launch"]["dispatch_id"]["dispatches"][1], "id", 0),
             ],
             "waves": [
                 (report["waves"]["poll"], "errors", 1),
