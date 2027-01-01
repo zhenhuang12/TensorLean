@@ -109,11 +109,9 @@ theorem captured_binding_rejects : CapturedBindingRejects := by
   intro target
   cases target <;> refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
 
-theorem tensor_map_named : TensorMapNamed := by
-  intro target args name map
-  change Except.error (name ++ ": " ++ _) = _
-  rw [String.append_assoc]
-  rfl
+theorem tensor_map_file_expected : TensorMapFileExpected := by
+  intro target
+  cases target <;> refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
 
 theorem kernel_entry_expected : KernelEntryExpected := fun _ => ⟨rfl, rfl, rfl, rfl, rfl⟩
 
@@ -210,6 +208,30 @@ theorem names_written (kernel : String) (written : List (String × Json)) : ∃ 
       Std.TreeMap.Raw.mem_ofList]
     simp
 
+/-- The variables that an entry gives are its members, each read on its own. -/
+theorem readVars_entries {target : Target} {args : List Launch.Arg} {entry : Json} {vars : List (String × SrcVar)}
+    (read : readVars target args entry = .ok vars) : ∃ written, entry.getObjVal? "vars" = .ok (.obj written) ∧
+      written.toList.mapM (readEntry target args) = .ok vars := by
+  unfold readVars at read
+  split at read
+  · rename_i written object
+    refine ⟨written, object, ?_⟩
+    simp only [bind, Except.bind] at read
+    split at read
+    · cases read
+    · rename_i each
+      split at read <;> cases read
+      exact each
+  · cases read
+
+theorem readCluster_names {entry : Json} {cluster : List (String × SrcVar)} (read : readCluster entry = .ok cluster) :
+    cluster = [] ∨ cluster.map Prod.fst = ["clusterDim.x", "clusterDim.y", "clusterDim.z"] := by
+  unfold readCluster at read
+  split at read
+  · cases read; exact .inl rfl
+  · split at read <;> cases read
+    exact .inr rfl
+
 theorem names_of_file_expected : NamesOfFileExpected := by
   refine ⟨rfl, rfl, rfl, names_written, fun target args json kernel binding read => ?_⟩
   unfold Binding.ofJson at read
@@ -218,23 +240,21 @@ theorem names_of_file_expected : NamesOfFileExpected := by
   | error => rw [found] at read; cases read
   | ok entry =>
     rw [found] at read
-    simp only [readVars, bind, Except.bind] at read ⊢
-    cases object : entry.getObjVal? "vars" with
-    | error => rw [object] at read; cases read
-    | ok value =>
-      rw [object] at read
-      cases value with
-      | obj vars =>
-        cases bound : vars.toList.mapM (readEntry target args) with
-        | error => simp only [bound] at read; cases read
-        | ok pairs =>
-          simp only [bound] at read
-          cases read
-          refine ⟨pairs, ?_, rfl, fun name listed => ?_⟩
-          · rw [show pairs.map Prod.fst = _ from mapM_names bound]; rfl
-          · simp only [Binding.ofVars, List.append_assoc]
-            exact lookup_isSome listed
-      | _ => cases read
+    simp only [bind, Except.bind] at read ⊢
+    cases vars : readVars target args entry with
+    | error => rw [vars] at read; cases read
+    | ok pairs =>
+      cases cluster : readCluster entry with
+      | error => rw [vars, cluster] at read; cases read
+      | ok extents =>
+        rw [vars, cluster] at read
+        cases read
+        refine ⟨pairs, extents, ?_, readCluster_names cluster, rfl, fun name listed => ?_⟩
+        · obtain ⟨written, object, bound⟩ := readVars_entries vars
+          rw [object, show pairs.map Prod.fst = _ from mapM_names bound]
+          rfl
+        · simp only [Binding.ofVars, List.append_assoc]
+          exact lookup_isSome listed
 
 theorem file_readers_expected : FileReadersExpected := by
   intro path bindingPath target args kernel symbol parsed
@@ -1009,6 +1029,100 @@ theorem read_type_exact : ReadTypeExact := by
     simp only [bits, sign, bind, Except.bind, (read_width_iff _ _).mpr rfl]
     rfl
 
+/-! #### Fields of descriptors -/
+
+theorem getStr_iff (json : Json) (text : String) : json.getStr? = .ok text ↔ json = .str text := by
+  constructor
+  · intro read
+    unfold Json.getStr? at read
+    split at read
+    · cases read; rfl
+    · cases read
+  · rintro rfl; rfl
+
+theorem toOption_some {ε α : Type} (read : Except ε α) (value : α) : read.toOption = some value ↔ read = .ok value := by
+  cases read <;> simp [Except.toOption]
+
+theorem natMember_iff (json : Json) (member : String) (number : ℕ) :
+    natMember? json member = some number ↔ json.getObjVal? member = .ok (.num number) := by
+  unfold natMember?
+  cases json.getObjVal? member with
+  | error => simp
+  | ok value => simp only [toOption_some, getNat_iff, Except.ok.injEq]
+
+theorem in_ptx_iff (type : SrcType) : type.inPtx = true ↔ PtxWritten type := by
+  induction type with
+  | float format =>
+    refine ⟨fun known => .float (of_decide_eq_true known), fun written => ?_⟩
+    cases written with
+    | float known => exact decide_eq_true known
+  | int width signed => exact iff_of_true rfl (.int width signed)
+  | bool => exact iff_of_true rfl .bool
+  | pointer target known =>
+    refine ⟨fun inPtx => .pointer (known.mp inPtx), fun written => ?_⟩
+    cases written with
+    | pointer written => exact known.mpr written
+
+theorem has_argument_iff (descriptor : DescriptorField) :
+    descriptor.hasArgument = true ↔ HasArgument descriptor.field descriptor.type := by
+  obtain ⟨name, byteOffset, field, offset, type⟩ := descriptor
+  constructor
+  · intro holds
+    cases field <;> cases type <;> simp only [DescriptorField.hasArgument, Bool.false_eq_true, bne_iff_ne] at holds
+    · exact .base ((in_ptx_iff _).mp holds)
+    · exact .stride _ holds _ _
+    · exact .dim _ _ _
+  · intro holds
+    cases holds with
+    | base known => exact (in_ptx_iff _).mpr known
+    | stride k some_ width signed => exact bne_iff_ne.mpr some_
+    | dim k width signed => rfl
+
+theorem read_field_iff (json : Json) (field : Ptx.Field) : readField json = some field ↔ ReadsField json field := by
+  constructor
+  · intro read
+    unfold readField at read
+    split at read
+    · cases read; exact .base rfl
+    · rename_i k member
+      obtain ⟨number, is, rfl⟩ := Option.map_eq_some_iff.mp read
+      rw [toOption_some, getNat_iff] at is
+      subst is
+      exact .dim number member
+    · rename_i missing
+      simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, natMember_iff, Option.some.injEq] at read
+      obtain ⟨k, stride, bytes, elementBytes, rfl⟩ := read
+      exact .stride k bytes (fun value member => missing value member) stride elementBytes
+  · intro reads
+    unfold readField
+    cases reads with
+    | base is => subst is; rfl
+    | dim k member =>
+      rw [member]
+      split
+      · cases member
+      · simp_all [toOption_some, getNat_iff]
+      · simp_all
+    | stride k elementBytes first member bytes =>
+      split
+      · cases member
+      · exact absurd ‹_› (first _)
+      · simp [(natMember_iff ..).mpr member, (natMember_iff ..).mpr bytes]
+
+theorem read_descriptor_iff (target : Target) (json : Json) (descriptor : DescriptorField) :
+    readDescriptor target json = some descriptor ↔ ReadsDescriptor target json descriptor := by
+  unfold readDescriptor
+  simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, toOption_some, natMember_iff, getStr_iff, read_field_iff,
+    read_type_exact target, Option.ite_none_right_eq_some, Option.some.injEq]
+  constructor
+  · rintro ⟨map, mapped, _, param, name, rfl, byteOffset, place, field, written, named, readsField, offset, argument,
+      type, typed, kind, readsType, holds, rfl⟩
+    exact ⟨⟨map, mapped, param, place⟩, ⟨field, written, readsField⟩, argument, ⟨type, typed, readsType⟩,
+      (has_argument_iff _).mp holds⟩
+  · rintro ⟨⟨map, mapped, param, place⟩, ⟨field, written, readsField⟩, argument, ⟨type, typed, readsType⟩, holds⟩
+    exact ⟨map, mapped, _, param, _, rfl, _, place, field, written, _, readsField, _, argument, type, typed, _, readsType,
+      (has_argument_iff _).mpr holds, rfl⟩
+
 theorem read_var_exact : ReadVarExact := by
   intro target json var
   constructor
@@ -1028,7 +1142,9 @@ theorem read_var_exact : ReadVarExact := by
     · rename_i member first second
       cases read
       exact .compileTimeString _ first second member
-    · cases read
+    · rename_i first second third
+      split at read <;> cases read
+      exact .tensorMap first second third ((read_descriptor_iff ..).mp ‹_›)
     · rename_i member first second third fourth
       simp only [bind, pure, Except.pure, bind_ok] at read
       obtain ⟨offset, number, written, typed, type, read, same⟩ := read
@@ -1050,6 +1166,10 @@ theorem read_var_exact : ReadVarExact := by
     | compileTimeString name first second member =>
       rw [member]
       split <;> simp_all [Lacks]
+    | @tensorMap descriptor first second third read =>
+      obtain ⟨map, member, _⟩ := read.map
+      rw [member, (read_descriptor_iff ..).mpr read]
+      split <;> simp_all [Lacks]
     | @kernarg written type offset first second third fourth member typed read =>
       rw [member]
       have read := (read_type_exact target written type).mpr read
@@ -1057,6 +1177,22 @@ theorem read_var_exact : ReadVarExact := by
       subst_vars
       simp only [bind, Except.bind, (getNat_iff _ _).mpr rfl, read]
       rfl
+
+theorem tensor_map_named : TensorMapNamed := by
+  intro target args name map
+  have none_ : readDescriptor target (.mkObj [("tensorMap", map)]) = none := by
+    rw [Option.eq_none_iff_forall_ne_some]
+    intro descriptor read
+    obtain ⟨_, member, _⟩ := ((read_descriptor_iff ..).mp read).field
+    cases member
+  have read : readVar target (.mkObj [("tensorMap", map)]) = .error "a field of a tensor map without an AMDGPU argument" := by
+    change (match readDescriptor target (.mkObj [("tensorMap", map)]) with
+      | some descriptor => .ok (.kernarg descriptor.offset descriptor.type)
+      | none => .error "a field of a tensor map without an AMDGPU argument" : Except String SrcVar) = _
+    rw [none_]
+  unfold readEntry
+  rw [read]
+  simp [toString, String.append_assoc]
 
 theorem fits_iff (args : List Launch.Arg) (var : SrcVar) : var.fits args = true ↔ LiesIn args var := by
   cases var with
@@ -1218,35 +1354,110 @@ theorem mapM_error {α β ε : Type} (read : α → Except ε β) : ∀ (list : 
         exact ⟨bad, List.mem_cons_of_mem _ listed, reason⟩
       | ok values => rw [first, later] at failed; cases failed
 
-theorem read_vars_eq {target : Target} {args : List Launch.Arg} {entry : Json}
-    {written : Std.TreeMap.Raw String Json} (object : entry.getObjVal? "vars" = .ok (.obj written)) :
-    readVars target args entry = written.toList.mapM (readEntry target args) := by
+theorem descriptor_iff (target : Target) (json : Json) (descriptor : DescriptorField) :
+    descriptorOf target json = some descriptor ↔ IsDescriptor target json descriptor := by
+  unfold descriptorOf IsDescriptor
+  constructor
+  · intro is
+    split at is
+    · rename_i offset type read
+      have reads := (read_descriptor_iff ..).mp is
+      refine ⟨reads, ?_⟩
+      cases (read_var_exact target json _).mp read with
+      | tensorMap first second third other =>
+        have same := (read_descriptor_iff ..).mpr other
+        rw [is] at same
+        cases same
+        exact .tensorMap first second third other
+      | kernarg _ _ _ _ fourth =>
+        obtain ⟨map, member, _⟩ := reads.map
+        exact absurd member (fourth map)
+    · cases is
+  · rintro ⟨reads, read⟩
+    rw [(read_var_exact ..).mpr read]
+    exact (read_descriptor_iff ..).mpr reads
+
+/-- No two of the entries give a field different arguments. -/
+theorem no_clash_iff (target : Target) (written : List (String × Json)) :
+    (written.find? fun entry => written.any fun other => clashes target entry.2 other.2) = none ↔ OneArgument target written := by
+  simp only [List.find?_eq_none, List.any_eq_true, not_exists, not_and, OneArgument]
+  refine forall₂_congr fun first _ => forall₂_congr fun second _ => ?_
+  simp only [← descriptor_iff]
+  unfold clashes
+  cases descriptorOf target first.2 with
+  | none => simp
+  | some one =>
+    cases descriptorOf target second.2 with
+    | none => simp
+    | some other =>
+      simp only [DescriptorField.agrees, Bool.not_eq_true', decide_eq_false_iff_not, not_not, Option.some.injEq]
+      constructor
+      · rintro agrees _ _ rfl rfl name place field
+        exact agrees ⟨name, place, field⟩
+      · rintro agrees ⟨name, place, field⟩
+        exact agrees _ _ rfl rfl name place field
+
+theorem read_vars_iff {target : Target} {args : List Launch.Arg} {entry : Json} {written : Std.TreeMap.Raw String Json}
+    (object : entry.getObjVal? "vars" = .ok (.obj written)) (vars : List (String × SrcVar)) :
+    readVars target args entry = .ok vars ↔
+      written.toList.mapM (readEntry target args) = .ok vars ∧ OneArgument target written.toList := by
+  rw [← no_clash_iff]
   unfold readVars
   rw [object]
+  simp only [bind, Except.bind]
+  cases written.toList.mapM (readEntry target args) with
+  | error => simp
+  | ok =>
+    simp only
+    split
+    · rename_i found
+      simp [found]
+    · rename_i found
+      simp only [found, and_true]
+
+theorem read_cluster_iff (json : Json) (cluster : List (String × SrcVar)) :
+    readCluster json = .ok cluster ↔ ClusterOf json cluster := by
+  constructor
+  · intro read
+    unfold readCluster at read
+    split at read
+    · cases read; exact .none (lacks_error ‹_›)
+    · rename_i extents member
+      split at read <;> cases read
+      rename_i x y z alongX alongY alongZ
+      rw [natMember_iff] at alongX alongY alongZ
+      exact .given member ⟨alongX, alongY, alongZ⟩ ⟨x.succ_pos, y.succ_pos, z.succ_pos⟩
+  · intro given
+    unfold readCluster
+    cases given with
+    | none lacks =>
+      obtain ⟨_, missing⟩ := (lacks_iff ..).mp lacks
+      rw [missing]
+    | @given extents x y z member along positive =>
+      obtain ⟨alongX, alongY, alongZ⟩ := along
+      rw [← natMember_iff] at alongX alongY alongZ
+      obtain ⟨x, rfl⟩ := Nat.exists_eq_succ_of_ne_zero positive.1.ne'
+      obtain ⟨y, rfl⟩ := Nat.exists_eq_succ_of_ne_zero positive.2.1.ne'
+      obtain ⟨z, rfl⟩ := Nat.exists_eq_succ_of_ne_zero positive.2.2.ne'
+      simp only [member, alongX, alongY, alongZ]
 
 theorem binding_file_exact : BindingFileExact := by
   intro target args json kernel
   refine ⟨fun binding => ?_, fun names => ?_, fun entry written message given object failed => ?_⟩
   · unfold Binding.ofJson
-    simp only [bind, pure, Except.pure, bind_ok, kernel_entry_iff]
+    simp only [bind, pure, Except.pure, bind_ok, kernel_entry_iff, read_cluster_iff]
     constructor
-    · rintro ⟨entry, given, vars, read, same⟩
+    · rintro ⟨entry, given, vars, read, cluster, extents, same⟩
       cases same
-      cases object : entry.getObjVal? "vars" with
-      | error => simp [readVars, object] at read
-      | ok value =>
-        cases value with
-        | obj written =>
-          rw [read_vars_eq object, mapM_ok_iff] at read
-          refine ⟨entry, written, vars, given, object, read.imp fun source bound found => ?_,
-            funext (bound_names_expected vars)⟩
-          exact ((read_entry_exact target args source.1 source.2).1 bound).mp found
-        | _ => simp [readVars, object] at read
-    · rintro ⟨entry, written, vars, given, object, read, rfl⟩
-      refine ⟨entry, given, vars, ?_, congrArg _ (funext (bound_names_expected vars))⟩
-      rw [read_vars_eq object, mapM_ok_iff]
-      exact read.imp fun source bound found =>
-        ((read_entry_exact target args source.1 source.2).1 bound).mpr found
+      obtain ⟨written, object, _⟩ := readVars_entries read
+      rw [read_vars_iff object, mapM_ok_iff] at read
+      refine ⟨entry, written, vars, given, object, read.1.imp fun source bound found => ?_, read.2, cluster, extents,
+        funext (bound_names_expected _)⟩
+      exact ((read_entry_exact target args source.1 source.2).1 bound).mp found
+    · rintro ⟨entry, written, vars, given, object, read, one, cluster, extents, rfl⟩
+      refine ⟨entry, given, vars, ?_, cluster, extents, congrArg _ (funext (bound_names_expected _))⟩
+      rw [read_vars_iff object, mapM_ok_iff]
+      exact ⟨read.imp fun source bound found => ((read_entry_exact target args source.1 source.2).1 bound).mpr found, one⟩
   · unfold Binding.namesOfFile
     simp only [bind, pure, Except.pure, bind_ok, kernel_entry_iff]
     constructor
@@ -1259,15 +1470,37 @@ theorem binding_file_exact : BindingFileExact := by
   · unfold Binding.ofJson at failed
     rw [(kernel_entry_iff ..).mpr given] at failed
     change (readVars target args entry).bind _ = _ at failed
-    rw [read_vars_eq object] at failed
-    cases read : written.toList.mapM (readEntry target args) with
-    | ok => rw [read] at failed; cases failed
+    cases vars : readVars target args entry with
+    | ok bound =>
+      rw [vars] at failed
+      change (readCluster entry).bind _ = _ at failed
+      unfold readCluster at failed
+      split at failed
+      · cases failed
+      · split at failed <;> cases failed
+        exact ⟨"clusterDim", by simp, "not three positive numbers of workgroups", rfl⟩
     | error other =>
-      rw [read] at failed
+      rw [vars] at failed
       cases failed
-      obtain ⟨source, listed, reason⟩ := mapM_error _ _ _ read
-      exact ⟨source, listed,
-        (read_entry_exact target args source.1 source.2).2.1 _ reason⟩
+      unfold readVars at vars
+      rw [object] at vars
+      simp only [bind, Except.bind] at vars
+      have listed (source : String × Json) (member : source ∈ written.toList) :
+          source.1 ∈ "clusterDim" :: written.toList.map Prod.fst :=
+        List.mem_cons_of_mem _ (List.mem_map_of_mem member)
+      cases read : written.toList.mapM (readEntry target args) with
+      | error reason =>
+        rw [read] at vars
+        cases vars
+        obtain ⟨source, member, reason⟩ := mapM_error _ _ _ read
+        exact ⟨source.1, listed source member, (read_entry_exact target args source.1 source.2).2.1 _ reason⟩
+      | ok =>
+        rw [read] at vars
+        simp only at vars
+        split at vars <;> cases vars
+        rename_i source found
+        exact ⟨source.1, listed source (List.mem_of_find?_eq_some found), "a field of a tensor map with two arguments",
+          by simp [toString, String.append_assoc]⟩
 
 theorem textAt_eq (json : Json) (field : String) : stringField? json field = textAt json field := rfl
 

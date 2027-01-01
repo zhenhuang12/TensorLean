@@ -329,3 +329,9 @@ end AMDGPU.Lowering.Ptx
 #print axioms AMDGPU.Lowering.Ptx.file_values
 #print axioms AMDGPU.Lowering.Ptx.width_read
 #print axioms AMDGPU.Lowering.Ptx.format_read
+#print axioms AMDGPU.Lowering.Contract.ptx_values_expected
+#print axioms AMDGPU.Lowering.Contract.ptx_passed_expected
+#print axioms AMDGPU.Lowering.Contract.ptx_file_expected
+#print axioms AMDGPU.Lowering.Contract.ptx_read_expected
+#print axioms AMDGPU.Lowering.Contract.tensor_map_file_expected
+#print axioms AMDGPU.Lowering.Contract.binding_file_exact

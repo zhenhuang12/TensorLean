@@ -132,8 +132,28 @@ theorem bound_in_file {vars : List (String × Ptx.Var)} {name : String} {var : P
     rcases named with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;>
       exact typed rfl
 
+/-- Every type of a PTX binding file has a width. -/
+theorem written_width {type : SrcType} (written : PtxWritten type) : ∃ width, type.width? = some width := by
+  cases written with
+  | float known =>
+    simp only [ptxFormats, List.mem_cons, List.not_mem_nil, or_false] at known
+    rcases known with rfl | rfl | rfl | rfl | rfl | rfl <;> exact ⟨_, rfl⟩
+  | _ => exact ⟨_, rfl⟩
+
+/-- The names that a pointer adds are constants. -/
+theorem element_not_launch {vars : List (String × Ptx.Var)} {name : String} {launch : Ptx.LaunchVar}
+    (member : (name, Ptx.Var.launch launch) ∈ vars.flatMap ptxElementNames) : False := by
+  obtain ⟨⟨_, source⟩, _, named⟩ := List.mem_flatMap.mp member
+  unfold ptxElementNames at named
+  split at named
+  · rename_i target _
+    cases target <;> simp at named
+  · rename_i target _
+    cases target <;> simp at named
+  · cases named
+
 theorem ptx_passed_expected : PtxPassedExpected := by
-  intro 𝕜 _ vars launch block start size extent passed blocks small grid
+  intro 𝕜 _ vars launch block start args size extent passed blocks small grid
   let keys := vars.filterMap fieldKey
   let argument (key : String × ℕ × Ptx.Field) : ℕ := size + 8 * keys.idxOf key
   let placement : Placement :=
@@ -176,7 +196,44 @@ theorem ptx_passed_expected : PtxPassedExpected := by
       simp only [placement, is, Option.map_some, Option.bind_some, argumentValue, L, MemRead.load, SrcType.width?, Width.bytes,
         argument, load, SrcType.decode]
       rfl
-  refine ⟨placement, L, fun name var bound => ?_⟩
+  have field_fits (key : String × ℕ × Ptx.Field) (member : key ∈ keys) (type : SrcType) (wide : type.width? = some .w64) :
+      (SrcVar.kernarg (argument key) type).fits (args ++ (List.range keys.length).map fun k => ⟨size + 8 * k, 8⟩) = true := by
+    rw [fits_expected.1]
+    exact ⟨.w64, wide, _, List.mem_append_right _ (List.mem_map_of_mem (List.mem_range.mpr (List.idxOf_lt_length_of_mem member))),
+      le_rfl, le_rfl⟩
+  refine ⟨placement, L, keys.length, fun name var bound => ?_, ?_⟩
+  rotate_left
+  · rintro ⟨name, var⟩ member written placed is
+    cases var with
+    | param param offset type =>
+      simp only [Ptx.Var.place, placement, Option.map_eq_some_iff] at is
+      obtain ⟨_, ⟨first, starts, rfl⟩, rfl⟩ := is
+      obtain ⟨width, wide⟩ := written_width (written type rfl)
+      obtain ⟨arg, listed, place⟩ := passed.inside _ _ _ (List.mem_map_of_mem (f := Prod.snd) member) _ starts _ wide
+      exact (fits_expected.1 _ _ _).mpr ⟨width, wide, arg, List.mem_append_left _ listed, place⟩
+    | descriptor param offset field type =>
+      have key : (param, offset, field) ∈ keys := List.mem_filterMap.mpr ⟨_, member, rfl⟩
+      cases field with
+      | base =>
+        cases type with
+        | pointer target =>
+          simp only [Ptx.Var.place, placement, Option.map_eq_some_iff] at is
+          obtain ⟨_, ⟨_, _, rfl⟩, rfl⟩ := is
+          exact field_fits _ key _ rfl
+        | _ => cases is
+      | stride k elementBytes =>
+        cases elementBytes with
+        | zero => cases is
+        | succ =>
+          simp only [Ptx.Var.place, placement, Option.map_eq_some_iff] at is
+          obtain ⟨_, ⟨_, _, rfl⟩, rfl⟩ := is
+          exact field_fits _ key _ rfl
+      | dim k =>
+        simp only [Ptx.Var.place, placement, Option.map_eq_some_iff] at is
+        obtain ⟨_, ⟨_, _, rfl⟩, rfl⟩ := is
+        exact field_fits _ key _ rfl
+    | launch var => cases var <;> cases is <;> rfl
+    | _ => cases is; rfl
   cases var with
   | param param offset type =>
     have member := List.mem_map_of_mem (f := Prod.snd) (bound_in_file bound (by simp [Ptx.Var.type?]))
@@ -189,7 +246,8 @@ theorem ptx_passed_expected : PtxPassedExpected := by
       | none => rfl
       | some width =>
         simp only [Option.bind_some]
-        rw [load_block (passed.inside _ _ _ member _ ‹_› _ width)]
+        obtain ⟨arg, listed, _, ends⟩ := passed.inside _ _ _ member _ ‹_› _ width
+        rw [load_block (ends.trans (passed.within arg listed))]
   | descriptor param offset field type =>
     have member := bound_in_file bound (by simp [Ptx.Var.type?])
     cases field with
@@ -394,6 +452,263 @@ theorem ptx_file_expected : PtxFileExpected := by
       simp [clusterVars, dispatchVars, List.lookup_cons, beq_eq_false_iff_ne.mpr, known]
   rw [← names]
   rcases launch with none_ | none_ <;> simp only [none_, Option.none_or]
+
+/-! ### Files that are read -/
+
+theorem reads_unique {target : Target} {json : Json} {first second : SrcVar} (one : ReadsVar target json first)
+    (other : ReadsVar target json second) : first = second := by
+  have same := (read_var_exact ..).mpr one
+  rw [(read_var_exact ..).mpr other] at same
+  cases same; rfl
+
+/-- The PTX variable that an entry stands for. -/
+def standsFor (target : Target) (json : Json) : Ptx.Var :=
+  match descriptorOf target json, readVar target json with
+  | some descriptor, _ => .descriptor descriptor.name descriptor.byteOffset descriptor.field descriptor.type
+  | none, .ok (.kernarg offset type) => .param "" offset type
+  | none, .ok (.compileTime value) => .compileTime value
+  | none, .ok (.compileTimeReal value) => .compileTimeReal value
+  | none, .ok (.compileTimeString name) => .compileTimeString name
+  | _, _ => .compileTime 0
+
+/-- Each field of a descriptor at the argument of the first entry that names it. -/
+def placementOf (target : Target) (written : List (String × Json)) (cluster : Extent) : Placement :=
+  let argument (name : String) (byteOffset : ℕ) (field : Ptx.Field) : Option DescriptorField :=
+    (written.filterMap fun source => descriptorOf target source.2).find? fun descriptor =>
+      decide (descriptor.name = name ∧ descriptor.byteOffset = byteOffset ∧ descriptor.field = field)
+  { param := fun _ offset => some offset
+    base := fun name byteOffset => (argument name byteOffset .base).map DescriptorField.offset
+    count := fun name byteOffset field => (argument name byteOffset field).bind fun descriptor =>
+      match descriptor.type with
+      | .int width signed => some ⟨descriptor.offset, width, signed⟩
+      | _ => none
+    cluster }
+
+theorem descriptor_placed {target : Target} {written : List (String × Json)} (one : OneArgument target written) (cluster : Extent)
+    {source : String × Json} (member : source ∈ written) {descriptor : DescriptorField}
+    (is : IsDescriptor target source.2 descriptor) :
+    (Ptx.Var.descriptor descriptor.name descriptor.byteOffset descriptor.field descriptor.type).place
+      (placementOf target written cluster) = some (.kernarg descriptor.offset descriptor.type) := by
+  have found : ∃ first, (written.filterMap fun source => descriptorOf target source.2).find? (fun other =>
+      decide (other.name = descriptor.name ∧ other.byteOffset = descriptor.byteOffset ∧ other.field = descriptor.field)) =
+        some first ∧ first.offset = descriptor.offset ∧ (first.field = .base ∨ first.type = descriptor.type) ∧
+        first.field = descriptor.field := by
+    have known : descriptor ∈ written.filterMap fun source => descriptorOf target source.2 :=
+      List.mem_filterMap.mpr ⟨source, member, (descriptor_iff ..).mpr is⟩
+    have some_ := List.find?_isSome (p := fun other : DescriptorField =>
+      decide (other.name = descriptor.name ∧ other.byteOffset = descriptor.byteOffset ∧ other.field = descriptor.field)).mpr
+        ⟨descriptor, known, by simp⟩
+    obtain ⟨first, found⟩ := Option.isSome_iff_exists.mp some_
+    have keyed := List.find?_some found
+    simp only [decide_eq_true_eq] at keyed
+    obtain ⟨name, place, field⟩ := keyed
+    obtain ⟨other, listed, isFirst⟩ := List.mem_filterMap.mp (List.mem_of_find?_eq_some found)
+    obtain ⟨offset, type⟩ := one other listed source member _ _ ((descriptor_iff ..).mp isFirst) is name place field
+    exact ⟨first, found, offset, type, field⟩
+  obtain ⟨first, found, offset, type, field⟩ := found
+  obtain ⟨name, byteOffset, kind, place, bits⟩ := descriptor
+  have argument := is.1.argument
+  simp only at found offset type field argument ⊢
+  cases argument with
+  | base known => simp only [Ptx.Var.place, placementOf, found, Option.map_some, offset]
+  | @stride k elementBytes some_ width signed =>
+    obtain ⟨bytes, rfl⟩ := Nat.exists_eq_succ_of_ne_zero some_
+    have same := type.resolve_left (by simp [field])
+    simp only [Ptx.Var.place, placementOf, found, Option.bind_some, same, Option.map_some, offset]
+  | dim k width signed =>
+    have same := type.resolve_left (by simp [field])
+    simp only [Ptx.Var.place, placementOf, found, Option.bind_some, same, Option.map_some, offset]
+
+theorem entry_placed {target : Target} {written : List (String × Json)} (one : OneArgument target written) (cluster : Extent)
+    {source : String × Json} (member : source ∈ written) {read : SrcVar} (reads : ReadsVar target source.2 read) :
+    StandsFor target source.2 (standsFor target source.2) ∧
+      (standsFor target source.2).place (placementOf target written cluster) = some read := by
+  have isRead := (read_var_exact ..).mpr reads
+  unfold standsFor
+  cases descriptor : descriptorOf target source.2 with
+  | some found =>
+    have is := (descriptor_iff ..).mp descriptor
+    exact ⟨.descriptor is, by rw [reads_unique reads is.2]; exact descriptor_placed one cluster member is⟩
+  | none =>
+    simp only [isRead]
+    cases reads with
+    | compileTime value first => exact ⟨.compileTime (.compileTime value first), rfl⟩
+    | compileTimeReal mantissa exponent first second =>
+      exact ⟨.compileTimeReal (.compileTimeReal mantissa exponent first second), rfl⟩
+    | compileTimeString name first second third => exact ⟨.compileTimeString (.compileTimeString name first second third), rfl⟩
+    | tensorMap first second third is =>
+      have other := (descriptor_iff ..).mpr ⟨is, .tensorMap first second third is⟩
+      rw [descriptor] at other
+      cases other
+    | kernarg offset first second third plain place typed type =>
+      exact ⟨.argument plain (.kernarg offset first second third plain place typed type), rfl⟩
+
+theorem placed_map {target : Target} {placement : Placement} {written : List (String × Json)} {bound : List (String × SrcVar)}
+    (read : List.Forall₂ (fun source var => var.1 = source.1 ∧ ReadsVar target source.2 var.2) written bound)
+    (each : ∀ source ∈ written, ∀ read, ReadsVar target source.2 read → (standsFor target source.2).place placement = some read) :
+    PlacedAs placement (written.map fun source => (source.1, standsFor target source.2)) bound := by
+  induction read with
+  | nil => exact .nil
+  | cons same _ known =>
+    exact .cons ⟨same.1, each _ List.mem_cons_self _ same.2⟩ (known fun source member => each source (List.mem_cons_of_mem _ member))
+
+theorem entries_read {target : Target} {written : List (String × Json)} {bound : List (String × SrcVar)}
+    (read : List.Forall₂ (fun source var => ReadsVar target source.2 var.2) written bound) :
+    ∀ source ∈ written, ∃ read, ReadsVar target source.2 read := by
+  induction read with
+  | nil => simp
+  | cons first _ known =>
+    intro source member
+    rcases List.mem_cons.mp member with rfl | member
+    · exact ⟨_, first⟩
+    · exact known source member
+
+theorem PlacedAs.mapM {placement : Placement} {vars : List (String × Ptx.Var)} {placed : List (String × SrcVar)}
+    (placedAs : PlacedAs placement vars placed) :
+    vars.mapM (fun var => (var.2.place placement).map (var.1, ·)) = some placed := by
+  induction placedAs with
+  | nil => rfl
+  | cons same _ known =>
+    rw [List.mapM_cons, same.2, known, ← same.1]
+    rfl
+
+theorem standsFor_type {target : Target} {json : Json} {var : Ptx.Var} (stands : StandsFor target json var)
+    (plain : Lacks json "tensorMap" → ∀ offset type, ReadsVar target json (.kernarg offset type) → PtxWritten type) :
+    ∀ type, var.type? = some type → PtxWritten type := by
+  intro type typed
+  cases stands with
+  | @descriptor descriptor is =>
+    cases typed
+    have argument := is.1.argument
+    obtain ⟨_, _, field, _, type⟩ := descriptor
+    simp only at argument ⊢
+    cases argument with
+    | base known => exact .pointer known
+    | _ => exact .int _ _
+  | argument lacks reads => cases typed; exact plain lacks _ _ reads
+  | _ => cases typed
+
+theorem ptx_read_expected : PtxReadExpected := by
+  intro target args json kernel entry written binding given object read plain
+  obtain ⟨entry', written', bound, given', object', reads, one, cluster, extents, rfl⟩ :=
+    ((binding_file_exact target args json kernel).1 binding).mp read
+  have sameEntry := (kernel_entry_iff ..).mpr given
+  rw [(kernel_entry_iff ..).mpr given'] at sameEntry
+  cases sameEntry
+  rw [object] at object'
+  cases object'
+  rw [show boundName (bound ++ cluster) = Binding.ofVars (bound ++ cluster) from (funext (bound_names_expected _)).symm]
+  let vars := written.toList.map fun source => (source.1, standsFor target source.2)
+  have read_ := entries_read (reads.imp fun _ _ held => held.2.1)
+  have filed (extent : Extent) : FilePlaced target written.toList (placementOf target written.toList extent) vars := by
+    unfold FilePlaced
+    rw [List.forall₂_map_right_iff, List.forall₂_same]
+    intro source member
+    obtain ⟨_, reads⟩ := read_ source member
+    exact ⟨rfl, (entry_placed one extent member reads).1, fun read reads => (entry_placed one extent member reads).2⟩
+  have placedAs (extent : Extent) : PlacedAs (placementOf target written.toList extent) vars bound :=
+    placed_map (reads.imp fun _ _ held => ⟨held.1, held.2.1⟩) fun source member read reads =>
+      (entry_placed one extent member reads).2
+  have types : ∀ var ∈ vars, ∀ type, var.2.type? = some type → PtxWritten type := by
+    intro var member
+    obtain ⟨source, listed, rfl⟩ := List.mem_map.mp member
+    obtain ⟨_, reads⟩ := read_ source listed
+    exact standsFor_type (entry_placed one ⟨1, 1, 1⟩ listed reads).1 (plain source listed)
+  have whole (extent : Extent) : Binding.ofVars (bound ++ clusterVars (placementOf target written.toList extent)) =
+      Binding.ofPtx (placementOf target written.toList extent) (ptxBinding vars) :=
+    ptx_file_expected _ vars _ types (by unfold placeVars; rw [(placedAs extent).mapM]; rfl)
+  constructor
+  · intro x y z has
+    refine ⟨_, vars, filed ⟨x, y, z⟩, rfl, ?_⟩
+    rw [← whole]
+    have same := (read_cluster_iff ..).mpr extents
+    rw [(read_cluster_iff ..).mpr has] at same
+    cases same
+    rfl
+  · intro lacks
+    have empty : cluster = [] := by
+      have same := (read_cluster_iff ..).mpr extents
+      rw [(read_cluster_iff ..).mpr (.none lacks)] at same
+      cases same; rfl
+    subst empty
+    refine ⟨_, vars, filed ⟨1, 1, 1⟩, fun name => ?_⟩
+    have own := ((placedAs ⟨1, 1, 1⟩).lookup name).2
+    have elements := (((placedAs ⟨1, 1, 1⟩).elements types).lookup name).2
+    have notLaunch (axis : Axis) : vars.lookup name ≠ some (.launch (.cluster axis)) := by
+      intro is
+      obtain ⟨before, after, split_, _⟩ := List.lookup_eq_some_iff.mp is
+      have member : (name, Ptx.Var.launch (.cluster axis)) ∈ vars := by rw [split_]; simp
+      obtain ⟨source, listed, same⟩ := List.mem_map.mp member
+      obtain ⟨_, reads⟩ := read_ source listed
+      have stands := (entry_placed one ⟨1, 1, 1⟩ listed reads).1
+      rw [(Prod.mk.inj same).2] at stands
+      cases stands
+    have bindingEq : Binding.ofVars (bound ++ []) name =
+        ((bound.lookup name).or ((bound.flatMap elementVars).lookup name)).or (dispatchVars.lookup name) := by
+      simp [Binding.ofVars, List.lookup_append, Option.or_assoc]
+    have ptxEq : ptxBinding vars name =
+        ((vars.lookup name).or ((vars.flatMap ptxElementNames).lookup name)).or (ptxLaunchNames.lookup name) := by
+      simp [ptxBinding, List.lookup_append, Option.or_assoc]
+    by_cases named : name ∈ ["clusterDim.x", "clusterDim.y", "clusterDim.z"]
+    · have noElement := element_not_cluster (vars := bound) named
+      rw [noElement] at elements
+      have noPtxElement : (vars.flatMap ptxElementNames).lookup name = none := by simpa using elements
+      cases found : bound.lookup name with
+      | none =>
+        rw [found] at own
+        have noVar : vars.lookup name = none := by simpa using own
+        have unbound : Binding.ofVars (bound ++ []) name = none := by
+          rw [bindingEq, found, noElement]
+          simp only [List.mem_cons, List.not_mem_nil, or_false] at named
+          rcases named with rfl | rfl | rfl <;> rfl
+        refine ⟨fun _ => unbound, fun other => ?_⟩
+        exfalso
+        rw [ptxEq, noVar, noPtxElement] at other
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at named
+        rcases named with rfl | rfl | rfl
+        · exact other .x rfl
+        · exact other .y rfl
+        · exact other .z rfl
+      | some value =>
+        rw [found] at own
+        obtain ⟨var, isVar⟩ := Option.isSome_iff_exists.mp own
+        refine ⟨fun ⟨axis, is⟩ => ?_, fun _ => ?_⟩
+        · rw [ptxEq, isVar] at is
+          exact absurd (isVar.trans is) (notLaunch axis)
+        · rw [← whole, bindingEq, found]
+          simp [Binding.ofVars, List.lookup_append, found]
+    · have noCluster : (clusterVars (placementOf target written.toList ⟨1, 1, 1⟩)).lookup name = none := by
+        simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at named
+        simp [clusterVars, List.lookup_cons, beq_eq_false_iff_ne.mpr, named]
+      refine ⟨fun ⟨axis, is⟩ => ?_, fun _ => ?_⟩
+      · exfalso
+        obtain ⟨before, after, split_, _⟩ := List.lookup_eq_some_iff.mp is
+        have member : (name, Ptx.Var.launch (.cluster axis)) ∈ vars ++ vars.flatMap ptxElementNames ++ ptxLaunchNames := by
+          rw [split_]; simp
+        cases own_ : vars.lookup name with
+        | some var => rw [ptxEq, own_] at is; exact notLaunch axis (own_.trans is)
+        | none =>
+          cases element : (bound.flatMap elementVars).lookup name with
+          | some value =>
+            obtain ⟨var, isVar⟩ := Option.isSome_iff_exists.mp (elements.trans (by rw [element]; rfl))
+            have placed := (((placedAs ⟨1, 1, 1⟩).elements types).lookup name).1
+            rw [ptxEq, own_, isVar] at is
+            obtain ⟨before, after, split_, _⟩ := List.lookup_eq_some_iff.mp (isVar.trans is)
+            have member : (name, Ptx.Var.launch (.cluster axis)) ∈ vars.flatMap ptxElementNames := by rw [split_]; simp
+            exact element_not_launch member
+          | none =>
+            rw [element] at elements
+            have noElement : (vars.flatMap ptxElementNames).lookup name = none := by simpa using elements
+            rw [ptxEq, own_, noElement] at is
+            obtain ⟨before, after, split_, _⟩ := List.lookup_eq_some_iff.mp is
+            have member : (name, Ptx.Var.launch (.cluster axis)) ∈ ptxLaunchNames := by
+              rw [split_]; simp
+            simp only [ptxLaunchNames, List.mem_cons, Prod.mk.injEq, List.not_mem_nil, or_false] at member
+            simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at named
+            simp_all
+      · rw [← whole, bindingEq]
+        simp [Binding.ofVars, List.lookup_append, List.flatMap_append, noCluster, show
+          (clusterVars (placementOf target written.toList ⟨1, 1, 1⟩)).flatMap elementVars = [] from rfl, Option.or_assoc]
 
 theorem ptx_types_written_expected : PtxTypesWrittenExpected := by
   intro target type written

@@ -17,13 +17,6 @@ open Spec.Numerics (FloatFormat)
 
 namespace Ptx
 
-/-- A field of a tensor map descriptor. A stride is that of dimension `k + 1`, in elements of `elementBytes` bytes. -/
-inductive Field where
-  | base
-  | stride (k elementBytes : ℕ)
-  | dim (k : ℕ)
-  deriving DecidableEq
-
 /-- The special registers that every PTX binding names. -/
 inductive LaunchVar where
   | grid (axis : Axis)

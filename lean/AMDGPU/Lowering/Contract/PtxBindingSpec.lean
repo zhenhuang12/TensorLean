@@ -117,41 +117,37 @@ def PtxValuesExpected : Prop :=
     Passes binding placement launch L →
     ∀ name, srcVar (𝕜 := 𝕜) (Binding.ofPtx placement binding) L name = (binding name).bind launch.value
 
-/-- A parameter block of `size` bytes, where each parameter starts, and the variables that lie in it. A PTX launch that passes it
-gives each variable the value of its bytes. -/
+/-- A parameter block of `size` bytes with the arguments `args`, where each parameter starts, and the variables that lie in it.
+Each lies in one argument. A PTX launch that passes the block gives each variable the value of its bytes. -/
 structure BlockPassed [RatCast 𝕜] (vars : List Ptx.Var) (launch : Ptx.Launch 𝕜) (block : Memory) (start : String → Option ℕ)
-    (size : ℕ) : Prop where
+    (args : List Launch.Arg) (size : ℕ) : Prop where
+  within : ∀ arg ∈ args, arg.offset + arg.size ≤ size
   inside : ∀ name offset type, .param name offset type ∈ vars → ∀ first, start name = some first →
-    ∀ width, type.width? = some width → first + offset + width.bytes ≤ size
+    ∀ width, type.width? = some width → ∃ arg ∈ args, arg.offset ≤ first + offset ∧
+      first + offset + width.bytes ≤ arg.offset + arg.size
   value : ∀ name offset type, .param name offset type ∈ vars →
     launch.param name offset type = (start name).bind fun first => MemRead.load block (first + offset) type
-
-/-- Every launch has a dispatch that gets the same arguments: the parameter block as it is, and behind it the base addresses,
-strides and extents of the descriptors. They and the number of the launch have at most 64 bits. -/
-def PtxPassedExpected : Prop :=
-  ∀ {𝕜 : Type} [Field 𝕜] (vars : List (String × Ptx.Var)) (launch : Ptx.Launch 𝕜) (block : Memory) (start : String → Option ℕ)
-    (size : ℕ) (extent : Extent), BlockPassed (vars.map Prod.snd) launch block start size → launch.block = some extent →
-    (∀ name offset map, launch.descriptor name offset = some map →
-      map.base < 2 ^ 64 ∧ (∀ bytes ∈ map.strides, bytes < 2 ^ 64) ∧ ∀ count ∈ map.dims, count < 2 ^ 64) →
-    launch.gridId < 2 ^ 64 →
-    ∃ placement L, Passes (ptxBinding vars) placement launch L
-
-/-! ### Binding files -/
-
-/-- The formats that a PTX binding file writes. -/
-def ptxFormats : List FloatFormat := [.fp16, .bf16, .fp32, ⟨11, 52, 1023, .ieee⟩, .e4m3fn, .e5m2]
-
-/-- A type that a PTX binding file writes. -/
-inductive PtxWritten : SrcType → Prop
-  | float {format} (known : format ∈ ptxFormats) : PtxWritten (.float format)
-  | int (width : Width) (signed : Bool) : PtxWritten (.int width signed)
-  | bool : PtxWritten .bool
-  | pointer {type} (target : PtxWritten type) : PtxWritten (.pointer type)
 
 /-- The type of a variable, if it has one. -/
 def _root_.AMDGPU.Lowering.Ptx.Var.type? : Ptx.Var → Option SrcType
   | .param _ _ type | .descriptor _ _ _ type => some type
   | _ => none
+
+/-- Every launch has a dispatch that gets the same arguments: the parameter block as it is, and behind it eight bytes for each
+base address, stride and extent of a descriptor. They and the number of the launch have at most 64 bits. Each variable that has
+an argument lies in one of these, as the reader of a binding file demands. -/
+def PtxPassedExpected : Prop :=
+  ∀ {𝕜 : Type} [Field 𝕜] (vars : List (String × Ptx.Var)) (launch : Ptx.Launch 𝕜) (block : Memory) (start : String → Option ℕ)
+    (args : List Launch.Arg) (size : ℕ) (extent : Extent), BlockPassed (vars.map Prod.snd) launch block start args size →
+    launch.block = some extent →
+    (∀ name offset map, launch.descriptor name offset = some map →
+      map.base < 2 ^ 64 ∧ (∀ bytes ∈ map.strides, bytes < 2 ^ 64) ∧ ∀ count ∈ map.dims, count < 2 ^ 64) →
+    launch.gridId < 2 ^ 64 →
+    ∃ placement L, ∃ fields : ℕ, Passes (ptxBinding vars) placement launch L ∧
+      ∀ var ∈ vars, (∀ type, var.2.type? = some type → PtxWritten type) → ∀ placed, var.2.place placement = some placed →
+        placed.fits (args ++ (List.range fields).map fun k => ⟨size + 8 * k, 8⟩) = true
+
+/-! ### Binding files -/
 
 /-- The variables placed one by one have the binding that places every name of the PTX one: the names that pointers add, also the
 base addresses of descriptors, and those of the launch and its clusters. -/
@@ -159,6 +155,44 @@ def PtxFileExpected : Prop :=
   ∀ (placement : Placement) (vars : List (String × Ptx.Var)) (placed : List (String × SrcVar)),
     (∀ var ∈ vars, ∀ type, var.2.type? = some type → PtxWritten type) → placeVars placement vars = some placed →
     Binding.ofVars placed = Binding.ofPtx placement (ptxBinding vars)
+
+/-- The PTX variable that an entry of a binding file for AMDGPU stands for. A field of a descriptor is the field of the same
+name, offset and kind. The bytes of a plain argument are a parameter's, called `""`, at the same offset. -/
+inductive StandsFor (target : Target) (json : Json) : Ptx.Var → Prop
+  | descriptor {descriptor} (is : IsDescriptor target json descriptor) :
+      StandsFor target json (.descriptor descriptor.name descriptor.byteOffset descriptor.field descriptor.type)
+  | argument {offset type} (plain : Lacks json "tensorMap") (reads : ReadsVar target json (.kernarg offset type)) :
+      StandsFor target json (.param "" offset type)
+  | compileTime {value} (reads : ReadsVar target json (.compileTime value)) : StandsFor target json (.compileTime value)
+  | compileTimeReal {value} (reads : ReadsVar target json (.compileTimeReal value)) :
+      StandsFor target json (.compileTimeReal value)
+  | compileTimeString {name} (reads : ReadsVar target json (.compileTimeString name)) :
+      StandsFor target json (.compileTimeString name)
+
+/-- The placement puts what each entry stands for where the entry says. -/
+def FilePlaced (target : Target) (written : List (String × Json)) (placement : Placement) (vars : List (String × Ptx.Var)) :
+    Prop :=
+  List.Forall₂ (fun source var => var.1 = source.1 ∧ StandsFor target source.2 var.2 ∧
+    ∀ read, ReadsVar target source.2 read → var.2.place placement = some read) written vars
+
+/-- A binding that is read is the one that a placement gives the PTX variables of the file. With the extents of a cluster it has
+every name. Without them it has every name but those of the cluster, which are then unbound. The types of plain arguments are those
+that PTX has, so the FNUZ formats, which no PTX variable has, are left out. -/
+def PtxReadExpected : Prop :=
+  ∀ (target : Target) (args : List Launch.Arg) (json : Json) (kernel : Option String) (entry : Json)
+    (written : Std.TreeMap.Raw String Json) (binding : Binding),
+    EntryOf json kernel entry → entry.getObjVal? "vars" = .ok (.obj written) →
+    Binding.ofJson target args json kernel = .ok binding →
+    (∀ source ∈ written.toList, Lacks source.2 "tensorMap" → ∀ offset type, ReadsVar target source.2 (.kernarg offset type) →
+      PtxWritten type) →
+    (∀ x y z : ℕ, ClusterOf entry [("clusterDim.x", .compileTime x), ("clusterDim.y", .compileTime y),
+        ("clusterDim.z", .compileTime z)] →
+      ∃ placement vars, FilePlaced target written.toList placement vars ∧ placement.cluster = ⟨x, y, z⟩ ∧
+        binding = Binding.ofPtx placement (ptxBinding vars)) ∧
+    (Lacks entry "clusterDim" → ∃ placement vars, FilePlaced target written.toList placement vars ∧ ∀ name,
+      ((∃ axis, ptxBinding vars name = some (.launch (.cluster axis))) → binding name = none) ∧
+      ((∀ axis, ptxBinding vars name ≠ some (.launch (.cluster axis))) →
+        binding name = Binding.ofPtx placement (ptxBinding vars) name))
 
 /-- Each type of a PTX binding file can be written in one for each target, so each placed variable can. `e4m3fn` and `e5m2ocp` are
 the formats of PTX on both targets. -/
