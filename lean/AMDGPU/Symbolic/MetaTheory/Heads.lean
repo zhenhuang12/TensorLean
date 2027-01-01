@@ -29,6 +29,12 @@ theorem zero_stands : Stands atoms ⟨0, []⟩ fun _ => 0 := by
   have := constant_stands (atoms := atoms) fun _ => 0
   rwa [← zero_words] at this
 
+theorem items_stands (first : Nat) : Stands atoms (items first) fun lane => BitVec.ofNat 32 (first + lane.val) := by
+  have words : (items first).constant = ofWords fun lane => BitVec.ofNat 32 (first + lane.val) :=
+    pack_eq fun lane => by rw [BitVec.toNat_ofNat]
+  rw [show items first = ⟨(items first).constant, []⟩ from rfl, words]
+  exact constant_stands _
+
 theorem gain_stands (advances : Advances pass atoms next) {atom : Nat} {coefficient : LaneWord} {part : Wide}
     (h : gain pass (atom, ofWords coefficient) = some part) :
     Stands atoms part fun lane => coefficient lane * (next atom - atoms atom) := by
