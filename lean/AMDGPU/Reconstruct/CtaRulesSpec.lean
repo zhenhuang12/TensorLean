@@ -6,6 +6,7 @@ import AMDGPU.Lowering.Instr.CopyGroupsSpec
 import AMDGPU.Lowering.Instr.TensorRowSpec
 import AMDGPU.Lowering.Instr.WarpBarrierSpec
 import AMDGPU.Lowering.Instr.WarpProductSpec
+import AMDGPU.Reconstruct.BarHistorySpec
 import AMDGPU.Reconstruct.FailureSpec
 import AMDGPU.Reconstruct.HandOffSpec
 import AMDGPU.Reconstruct.NumberedCodeSpec
@@ -44,8 +45,13 @@ structure CtaStateRow (Group : Type) [DecidableEq Group] (waves : Nat) : Prop wh
   mbar : PhaseWordExpected
   /-- `MBar.tx`: bytes that are missing are arrivals that are missing. -/
   tx : DeferredArrivalExpected
+  /-- Any history of the operations on one mbarrier, `mbarrier.expect_tx` and `mbarrier.inval` among them, and where PTX goes wrong. -/
+  mbarHistory : BarHistoryExpected Group waves
+  excess : ExcessExpected
   /-- `bars` with a thread count, and without. -/
   bars : NamedBarrierExpected
+  /-- Rounds of one barrier with different thread counts. -/
+  barsVaried : CountedRoundsExpected
   barsAll : BarrierLevelsExpected
   /-- `tmemLive`: the live allocations of two CTAs in one word of global memory. -/
   columns : ColumnsExpected

@@ -10,6 +10,7 @@ import AMDGPU.Lowering.Instr.TensorRow
 import AMDGPU.Lowering.Instr.TileMove
 import AMDGPU.Lowering.Instr.WarpBarrier
 import AMDGPU.Lowering.Instr.WarpProduct
+import AMDGPU.Reconstruct.BarHistory
 import AMDGPU.Reconstruct.CtaRulesSpec
 import AMDGPU.Reconstruct.Failure
 import AMDGPU.Reconstruct.HandOff
@@ -33,7 +34,10 @@ theorem cta_state_expected : CtaStateExpected := fun _ _ _ =>
     mbarInit := init_row_expected
     mbar := phase_word_expected
     tx := deferred_arrival_expected
+    mbarHistory := bar_history_expected
+    excess := excess_expected
     bars := named_barrier_expected
+    barsVaried := counted_rounds_expected
     barsAll := barrier_levels_expected
     columns := columns_expected
     closed := alloc_fails_expected
