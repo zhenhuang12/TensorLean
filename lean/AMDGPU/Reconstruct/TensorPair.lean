@@ -50,9 +50,9 @@ theorem aim_run (place : Nat) (small : place < 2 ^ 64) (r : Regs) (single : Sing
 theorem awaits {place pc stop k n round target : Nat} {total : Nat → Nat} (apart : c.Apart) (small : place < 2 ^ 64) (placed : c.Awaits program place pc stop)
     (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live own g i run k) (rests : Rests g i pc (run k))
     (ready : c.Ready ((run k).wave g i).regs lane n round target) (totals : Totals run place total)
-    (near : ∀ j, k ≤ j → live j → Near (total j) (512 * (round + 1))) :
+    (near : ∀ j, k ≤ j → live j → NearCount (total j) (512 * (round + 1))) :
     Course program g i run k stop (fun m => Stay live own g run k m)
-      (∃ reached, ∀ j, reached ≤ j → 512 * (round + 1) ≤ total j ∧ Near (total j) (512 * (round + 1))) fun m =>
+      (∃ reached, ∀ j, reached ≤ j → 512 * (round + 1) ≤ total j ∧ NearCount (total j) (512 * (round + 1))) fun m =>
       Rests g i stop (run m) ∧ Stay live own g run k m ∧ Keeps ((run k).wave g i).regs ((run m).wave g i).regs [c.addr, c.addr + 1, c.old] [c.t] ∧
       ∃ seen, k ≤ seen ∧ seen < m ∧ (Lives live k m → 512 * (round + 1) ≤ total seen) ∧
         ((run m).wave g i).regs.sgpr c.t = (run seen).global.read place - ((run k).wave g i).regs.sgpr c.want :=
@@ -223,11 +223,11 @@ theorem leads {op : AllocOp} {asked answered : Nat → Nat} {pc stop k n held ro
     (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live (Two c.answer target) g i run k)
     (rests : Rests g i pc (run k)) (ready : c.Ready ((run k).wave g i).regs lane n round target) (small : held < 512)
     (holds : op = .dealloc → (((run k).wave g i).regs.sgpr c.best).toNat = held) (asks : Totals run c.ask asked)
-    (answers : Totals run c.answer answered) (near : ∀ j, k ≤ j → live j → Near (asked j) (512 * (round + 1)))
+    (answers : Totals run c.answer answered) (near : ∀ j, k ≤ j → live j → NearCount (asked j) (512 * (round + 1)))
     (low : 512 * round ≤ answered k ∧ answered k < 512 * (round + 1)) :
     Course program g i run k stop
       (fun m => Lives live k m → (∀ j, k ≤ j → j ≤ m → answered j < 512 * (round + 1)) ∨ ∃ t s first, Answer c op run asked answered n held round k m t s first)
-      ((∃ reached, ∀ j, reached ≤ j → 512 * (round + 1) ≤ asked j ∧ Near (asked j) (512 * (round + 1))) ∧ (op = .alloc → Settles run none c.columns n)) fun m =>
+      ((∃ reached, ∀ j, reached ≤ j → 512 * (round + 1) ≤ asked j ∧ NearCount (asked j) (512 * (round + 1))) ∧ (op = .alloc → Settles run none c.columns n)) fun m =>
       Rests g i stop (run m) ∧ (Lives live k m → ∃ t s first, Answer c op run asked answered n held round k m t s first ∧
         (op = .alloc → (((run m).lds g).read target).toNat = first)) := by
   obtain ⟨middle, work, last, wait, doing, answer, closing⟩ := placed
@@ -383,8 +383,8 @@ theorem follows {known : Prop} {op : AllocOp} {asked answered : Nat → Nat} {mi
     (wait : c.Awaits program c.answer middle last) (closing : PlacedAt program last (if op = .alloc then c.deliver c.t else []) stop)
     (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live (Two c.ask target) g i run k) (rests : Rests g i middle (run k))
     (ready : c.Ready ((run k).wave g i).regs lane n round target) (asks : Totals run c.ask asked) (answers : Totals run c.answer answered)
-    (near : ∀ j, k ≤ j → live j → Near (answered j) (512 * (round + 1))) (ask : known → asked k = 512 * (round + 1)) :
-    Course program g i run k stop (fun _ => True) (∃ reached, ∀ j, reached ≤ j → 512 * (round + 1) ≤ answered j ∧ Near (answered j) (512 * (round + 1)))
+    (near : ∀ j, k ≤ j → live j → NearCount (answered j) (512 * (round + 1))) (ask : known → asked k = 512 * (round + 1)) :
+    Course program g i run k stop (fun _ => True) (∃ reached, ∀ j, reached ≤ j → 512 * (round + 1) ≤ answered j ∧ NearCount (answered j) (512 * (round + 1)))
       fun m => Rests g i stop (run m) ∧ (known → Lives live k m → Taken c op g run asked answered round k target m) := by
   have owns := two_global c.ask target
   have rise := closing.rises
@@ -533,7 +533,7 @@ theorem paired_expected : PairedExpected Group waves := by
     have := closing.rises
     omega
   have inner : Course program follower.1 follower.2 run goFollow stopFollow (fun _ => True)
-      (∃ reached, ∀ j, reached ≤ j → 512 * (round + 1) ≤ answered j ∧ Near (answered j) (512 * (round + 1)))
+      (∃ reached, ∀ j, reached ≤ j → 512 * (round + 1) ≤ answered j ∧ NearCount (answered j) (512 * (round + 1)))
       fun m => Rests follower.1 follower.2 stopFollow (run m) ∧ (Lives (NotYet follower.1 follower.2 run goFollow stopFollow) goFollow m →
         Taken c op follower.1 run asked answered round goFollow targetFollow m) :=
     (sig _).append high fun k after there => (follows apart wait closing steps (Alone.later rules.follows after) there.1

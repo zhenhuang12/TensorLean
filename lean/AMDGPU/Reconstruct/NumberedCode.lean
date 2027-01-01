@@ -139,7 +139,7 @@ theorem gap_sign {v m : Word} {number ticket : Nat} {gone : Prop} (ended : gone 
   · have zero_ : v &&& 1#32 = 0#32 := BitVec.eq_of_toNat_eq (by rw [bit, live over, BitVec.toNat_ofNat]; omega)
     have ones : (0#32 - 1#32 : Word) = BitVec.allOnes 32 := by decide
     rw [zero_, ones, BitVec.and_allOnes, WordRegs.behind_iff (a := 2 * number) (b := 2 * ticket) (live over) own
-      (by have := near over; unfold Near; omega)]
+      (by have := near over; unfold NearCount; omega)]
     simp only [over, not_false_eq_true, true_and]
     omega
 

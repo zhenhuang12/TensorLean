@@ -217,7 +217,7 @@ theorem _root_.AMDGPU.Lowering.Rows.Totals.still {place : Nat} {total : Nat → 
     omega
 
 /-- The sign of the difference of two words compares their totals. -/
-theorem behind_iff {v w : Word} {a b : Nat} (word : v.toNat = a % 2 ^ 32) (word' : w.toNat = b % 2 ^ 32) (near : Near a b) :
+theorem behind_iff {v w : Word} {a b : Nat} (word : v.toNat = a % 2 ^ 32) (word' : w.toNat = b % 2 ^ 32) (near : NearCount a b) :
     (v - w).slt 0#32 = true ↔ a < b := by
   obtain ⟨above, below⟩ := near
   rw [BitVec.slt_zero_eq_msb, BitVec.msb_eq_decide, BitVec.toNat_sub, word, word', decide_eq_true_eq]
@@ -227,8 +227,8 @@ theorem behind_iff {v w : Word} {a b : Nat} (word : v.toNat = a % 2 ^ 32) (word'
 theorem waits {place pc stop k limit : Nat} {total : Nat → Nat} (apart : c.Apart) (fits : Fits .global place) (placed : c.Waits program place pc stop)
     (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live own g i run k) (rests : Rests g i pc (run k))
     (ready : c.Ready ((run k).wave g i).regs lane) (want : (((run k).wave g i).regs.sgpr c.want).toNat = limit % 2 ^ 32)
-    (totals : Totals run place total) (near : ∀ j, k ≤ j → live j → Near (total j) limit) :
-    Course program g i run k stop (fun m => Stay live own g run k m) (∃ reached, ∀ j, reached ≤ j → limit ≤ total j ∧ Near (total j) limit) fun m =>
+    (totals : Totals run place total) (near : ∀ j, k ≤ j → live j → NearCount (total j) limit) :
+    Course program g i run k stop (fun m => Stay live own g run k m) (∃ reached, ∀ j, reached ≤ j → limit ≤ total j ∧ NearCount (total j) limit) fun m =>
       Rests g i stop (run m) ∧ Stay live own g run k m ∧ Keeps ((run k).wave g i).regs ((run m).wave g i).regs c.vector [c.t] ∧
       ∃ seen, k ≤ seen ∧ seen < m ∧ (Lives live k m → limit ≤ total seen) ∧
         ((run m).wave g i).regs.sgpr c.t = (run seen).global.read place - ((run k).wave g i).regs.sgpr c.want := by
@@ -238,7 +238,7 @@ theorem waits {place pc stop k limit : Nat} {total : Nat → Nat} (apart : c.Apa
   obtain ⟨r₁, line, here, keeps₁⟩ := aim_run (c := c) .global place fits ((run k).wave g i).regs ⟨ready.one⟩
   have value' := apart.value
   simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at value'
-  let late (j : Nat) : Prop := ∀ j', j ≤ j' → limit ≤ total j' ∧ Near (total j') limit
+  let late (j : Nat) : Prop := ∀ j', j ≤ j' → limit ≤ total j' ∧ NearCount (total j') limit
   let state (j : Nat) : Prop := Rests g i top (run j) ∧ Stay live own g run k j ∧ wordPlace .global ((run j).wave g i).regs c.addr lane = place ∧
     Keeps ((run k).wave g i).regs ((run j).wave g i).regs c.vector [c.t]
   refine Course.append ((Course.line line steps alone aim rests rfl).weaken (fun _ _ there => there) fun _ _ kept => kept)
@@ -292,7 +292,7 @@ theorem waits {place pc stop k limit : Nat} {total : Nat → Nat} (apart : c.Apa
     rw [regs₆, regs₅, keeps₅.2 _ (by simp), t₄]
   have all₅ := (all₃.append ((keeps₄.append keeps₄').append keeps₅)).mono (v' := c.vector) (s' := [c.t]) (by clear * -; intro x; simp) (by clear * -; intro x; simp)
   rw [← regs₅, ← regs₆] at all₅
-  have flag' : Near (total seen) limit → (((run k₅).wave g i).regs.scc = true ↔ total seen < limit) := fun close => by
+  have flag' : NearCount (total seen) limit → (((run k₅).wave g i).regs.scc = true ↔ total seen < limit) := fun close => by
     rw [regs₅, flag]
     change BitVec.slt (r₄'.sgpr c.t) 0#32 = true ↔ _
     rw [t₄]

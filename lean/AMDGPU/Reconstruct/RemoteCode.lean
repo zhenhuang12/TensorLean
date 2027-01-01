@@ -118,9 +118,9 @@ theorem receives {pc stop k round expected : Nat} {total : Nat → Nat} {source 
     (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live (Words .lds p.dst p.words) g i run k) (rests : Rests g i pc (run k))
     (ready : c.Ready ((run k).wave g i).regs lane) (limit : LaneIs ((run k).wave g i).regs c.limit lane (phaseLimit expected))
     (want : (((run k).wave g i).regs.sgpr c.want).toNat = (round + 1) % 2 ^ 32) (totals : Totals run p.sent total)
-    (near : ∀ j, k ≤ j → live j → Near (total j) (round + 1))
+    (near : ∀ j, k ≤ j → live j → NearCount (total j) (round + 1))
     (reads : ∀ j, k ≤ j → round + 1 ≤ total j → Lives live k j → ∀ w < p.words, (run j).global.read (p.buffer + 4 * w) = source w) :
-    Course program g i run k stop (fun _ => True) (∃ reached, ∀ j, reached ≤ j → round + 1 ≤ total j ∧ Near (total j) (round + 1)) fun m => Rests g i stop (run m) ∧
+    Course program g i run k stop (fun _ => True) (∃ reached, ∀ j, reached ≤ j → round + 1 ≤ total j ∧ NearCount (total j) (round + 1)) fun m => Rests g i stop (run m) ∧
       (Lives live k m → ∃ t, k ≤ t ∧ t < m ∧ round + 1 ≤ total t ∧ ArrivesAt g p.bar expected (run t) (run (t + 1)) ∧
         ∀ w < p.words, ((run t).lds g).read (p.dst + 4 * w) = source w) := by
   obtain ⟨middle, wait, placed⟩ := placed
@@ -140,7 +140,7 @@ theorem receives {pc stop k round expected : Nat} {total : Nat → Nat} {source 
     change p.dst + 4 * w < 2 ^ 32
     have := legal.dst
     omega
-  have copied := WordRegs.copies (ends := ∃ reached, ∀ j, reached ≤ j → round + 1 ≤ total j ∧ Near (total j) (round + 1)) (from' := (.global, p.buffer)) (to' := (.lds, p.dst)) (source := source) (known := Lives live k k₁) apart.words
+  have copied := WordRegs.copies (ends := ∃ reached, ∀ j, reached ≤ j → round + 1 ≤ total j ∧ NearCount (total j) (round + 1)) (from' := (.global, p.buffer)) (to' := (.lds, p.dst)) (source := source) (known := Lives live k k₁) apart.words
     fits fits' steps (alone.later after₁) rests₁ ready₁ (fun w few x less => ⟨rfl, by omega, by omega⟩)
     (fun known j after _ lives w few => reads j (by omega) ((came known).trans (totals.up (by omega))) (fun q low high =>
       (Nat.lt_or_ge q k₁).elim (known q low) fun late => lives q late high) w few) p.words le_rfl middle' copy

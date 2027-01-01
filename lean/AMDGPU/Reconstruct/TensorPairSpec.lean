@@ -120,9 +120,9 @@ structure PairRules (c : PairRegs) (run : Nat → Machine Group waves) (asked an
   ask : asked goFollow = before
   answer : 512 * round ≤ answered goLead ∧ answered goLead < 512 * (round + 1)
   /-- While a warp waits, the word that it waits for is close to what it waits for, as the next operation takes both warps. -/
-  nearAsk : ∀ k, goLead ≤ k → (∀ b, goLead < b → b ≤ k → ¬Rests leader.1 leader.2 stopLead (run b)) → Near (asked k) (512 * (round + 1))
+  nearAsk : ∀ k, goLead ≤ k → (∀ b, goLead < b → b ≤ k → ¬Rests leader.1 leader.2 stopLead (run b)) → NearCount (asked k) (512 * (round + 1))
   nearAnswer : ∀ k, goFollow ≤ k → (∀ b, goFollow < b → b ≤ k → ¬Rests follower.1 follower.2 stopFollow (run b)) →
-    Near (answered k) (512 * (round + 1))
+    NearCount (answered k) (512 * (round + 1))
   held : ∀ k b, goLead < b → b ≤ k → Rests leader.1 leader.2 stopLead (run b) → 512 * (round + 1) ≤ answered k →
     asked k ≤ 512 * (round + 1) → counter (run (k + 1)) c.answer = counter (run k) c.answer
 

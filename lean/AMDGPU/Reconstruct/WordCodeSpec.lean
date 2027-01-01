@@ -22,7 +22,7 @@ structure Totals {Group : Type} {waves : Nat} (run : Nat → Machine Group waves
   slow : ∀ k, total (k + 1) < total k + 2 ^ 32
 
 /-- The two numbers are close enough to be compared by the sign of the difference of their words. -/
-def Near (a b : Nat) : Prop := a < b + 2 ^ 31 ∧ b < a + 2 ^ 31
+def NearCount (a b : Nat) : Prop := a < b + 2 ^ 31 ∧ b < a + 2 ^ 31
 
 /-- The registers: `blank` holds 0, `addr` and `addr + 1` get addresses, `value` gets what is read, and the SGPR `t` how far a word that ended a wait was past `want`. The
 SGPR `want` is what a wait is for. -/

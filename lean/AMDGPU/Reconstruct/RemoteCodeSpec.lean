@@ -83,7 +83,7 @@ structure RemoteRules (p : RemotePlaces) (run : Nat → Machine Group waves) (se
     ∀ w < p.words, (run (k + 1)).global.read (p.buffer + 4 * w) = (run k).global.read (p.buffer + 4 * w)
   totals : Totals run p.sent total
   sent : total goSend = round
-  near : ∀ k, goTake ≤ k → (∀ b, goTake < b → b ≤ k → ¬Rests receiver.1 receiver.2 stopTake (run b)) → Near (total k) (round + 1)
+  near : ∀ k, goTake ≤ k → (∀ b, goTake < b → b ≤ k → ¬Rests receiver.1 receiver.2 stopTake (run b)) → NearCount (total k) (round + 1)
   takes : ∀ k, goTake ≤ k → (run (k + 1)).wave receiver.1 receiver.2 = (run k).wave receiver.1 receiver.2 →
     (∀ b, goTake < b → b ≤ k → ¬Rests receiver.1 receiver.2 stopTake (run b)) →
     OwnSame (Words .lds p.dst p.words) receiver.1 (run k) (run (k + 1))

@@ -204,7 +204,7 @@ theorem PlacedAt.rises {code : List Instr} {pc stop : Nat} (placed : PlacedAt pr
   | nil => exact le_rfl
   | cons _ _ ih => omega
 
-theorem PlacedAt.unique {code : List Instr} {pc stop stop' : Nat} (left : PlacedAt program pc code stop) (right : PlacedAt program pc code stop') :
+theorem PlacedAt.same_stop {code : List Instr} {pc stop stop' : Nat} (left : PlacedAt program pc code stop) (right : PlacedAt program pc code stop') :
     stop = stop' := by
   induction left with
   | nil => cases right; rfl
@@ -224,7 +224,7 @@ theorem inside_low {pc stop : Nat} {code : List Instr} {w : Wave} (placed : Plac
     w.status = .running ∧ w.pc ≤ stop := by
   obtain ⟨running, passed, ⟨rest, rfl⟩, here⟩ := inside
   obtain ⟨middle, first, second⟩ := placed.split
-  cases first.unique here
+  cases first.same_stop here
   exact ⟨running, second.rises⟩
 
 theorem Comes.goes {run : Nat → Machine Group waves} {from' pc stop : Nat} {code : List Instr} {ends : Prop} {goal : Nat → Prop}
