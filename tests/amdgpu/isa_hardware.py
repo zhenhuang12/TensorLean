@@ -3023,6 +3023,14 @@ def launch_failures(section):
     waves = sum(row["waves"] for row in section["dispatches"] if row["private_bytes"])
     if section["flat_scratch"]["waves"] != waves:
         failures.append("FLAT_SCRATCH was not read in every wave")
+    # Every lane reads the index of the packet, which the host knows.
+    numbered = section["dispatch_id"]["dispatches"]
+    if [row["lanes"] for row in numbered] != [64 * n for n in isa_launch.NUMBERED]:
+        failures.append("the numbered dispatches are not those of isa_launch.py")
+    if len({row["id"] for row in numbered}) != len(numbered) or any(
+        row["wrong_lanes"] for row in numbered
+    ):
+        failures.append("a lane did not read the ID of its dispatch")
     return failures
 
 

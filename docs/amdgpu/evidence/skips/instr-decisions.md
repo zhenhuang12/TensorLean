@@ -1,6 +1,6 @@
-# 替代与无对应行的裁定材料
+# 替代与无对应行的差异材料
 
-[instr.md](../instr.md) 中 14 个「替代」行和 8 个「无对应」行的逐行依据，供负责人裁定。检索范围、版本和命中结果见各主题文件：[instr-mbarrier](instr-mbarrier.md)、[instr-bulk-copy](instr-bulk-copy.md)、[instr-tensor-memory](instr-tensor-memory.md)、[instr-cluster](instr-cluster.md)、[instr-cluster-launch](instr-cluster-launch.md)。
+[instr.md](../instr.md) 中 14 个「替代」行和 8 个「无对应」行的逐行依据，供用户决定。检索范围、版本和命中结果见各主题文件：[instr-mbarrier](instr-mbarrier.md)、[instr-bulk-copy](instr-bulk-copy.md)、[instr-tensor-memory](instr-tensor-memory.md)、[instr-cluster](instr-cluster.md)、[instr-cluster-launch](instr-cluster-launch.md)。
 
 PTX 行为取自 `lean/PtxSem/Semantics` 的单步规则，表中给出规则所在的构造子。命题 `XYExpected` 在 [Lowering/Instr](../../../../lean/AMDGPU/Lowering/Instr) 的 `*Spec.lean`，定理名为 `x_y_expected`。手册章节号在 CDNA3（gfx942）与 CDNA4（gfx950）相同时只写一个。
 
@@ -38,11 +38,11 @@ PTX 行为取自 `lean/PtxSem/Semantics` 的单步规则，表中给出规则所
 | `tcDealloc` | `allocOp`：归还一段列，否则为 UB | 无 | 同上 | 随 `tcAlloc` |
 | `tcRelinquish` | `allocOp`：此后再分配为 UB | 无 | 同上 | 随 `tcAlloc` |
 
-## 供裁定的问题
+## 待用户决定的问题
 
 1. 「替代」行是否接受以可观测结果为准的命题。若接受，`tmaStore` 仍须补上短类型和浮点 `.add` 与整段坐标的合成，`cpAsyncBulk`、`tmaLoad`、`tmaStore`、`bulkStore`、`bulkReduce` 须决定运行时长度的静态上界是否可以接受。
 2. 8 个「无对应」行是否按架构记为 skip。没有找到 gfx942 或 gfx950 的官方 kernel 使用等价机制。`clc*` 三行另有计数器分派的命题，可作为替代。
-3. `atom` 的 `.b128`（`exch`、`cas`）没有 128 位原子指令，10.3.1 与 12.12 的原子最宽为 64 位。PtxSem 要求单步读改写，用锁字实现会增加 PTX 程序没有的内存对象。该子义务也需要裁定。
+3. `atom` 的 `.b128`（`exch`、`cas`）没有 128 位原子指令，10.3.1 与 12.12 的原子最宽为 64 位。PtxSem 要求单步读改写，用锁字实现会增加 PTX 程序没有的内存对象。该子义务也待决定。
 4. `fun1` 的 f64 `ex2`、`lg2`、`tanh`。`Frontend/Instr.lean` 对任意浮点类型接受这些名字，PtxSem 以精确实数计算，没有给出 f64 的误差界。PTX 指令手册中这三条指令没有 f64 形式，这一点取自本文作者对手册的了解，未在仓库内找到离线副本核对。
 
 ## 重查条件
