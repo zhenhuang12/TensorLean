@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -43,7 +44,7 @@ def extract_kernel(archive, folder):
         data = json.loads(source.read("capture.json"))
         digest = data["launches"][1]["code_object_sha256"]
         folder.mkdir(parents=True)
-        for name in ("kernel.hsaco", "kernel.json"):
+        for name in ("kernel.hsaco", "kernel.json", "kernel.ttir"):
             (folder / name).write_bytes(source.read(f"{digest}/{name}"))
     return data
 
@@ -301,7 +302,20 @@ class RegisteredDeltaTests(unittest.TestCase):
                 )
                 (folder / "uses.json").write_text(json.dumps(places))
                 program, _ = verify.read_program(folder, SYMBOL, target)
-                record = {"program": program, "launches": data["launches"]}
+                archive = f"docs/amdgpu/evidence/fa2-delta-{target}-git-head.zip"
+                launches = [
+                    {
+                        **{
+                            key: data[key]
+                            for key in ("repository", "revision", "entry", "backend")
+                        },
+                        "symbol": launch["symbol"],
+                        "code_object_sha256": launch["code_object_sha256"],
+                        "dispatch_log": f"{archive} capture.json launches[{index}]",
+                    }
+                    for index, launch in enumerate(data["launches"])
+                ]
+                record = {"program": program, "launches": launches}
                 with self.subTest(target=target, goal=goal):
                     yield rule, record, self.root / target / goal, folder
 
@@ -343,6 +357,85 @@ class RegisteredDeltaTests(unittest.TestCase):
             uses.unlink()
             del record["program"]["places"]
             self.reject("differs from the contract", rule, record, proofs)
+
+    def test_configs_are_those_of_the_lean_table(self):
+        text = (ROOT / "specs/AMDGPU/AITER/BwdPreprocessSelect.lean").read_text()
+        table = text.split("def allConfigs", 1)[1].split("/--", 1)[0]
+        for target, configs in contracts.BWD_PREPROCESS_CONFIGS.items():
+            (row,) = re.findall(rf"\| \.{target} => \[(.*)\]", table)
+            listed = [
+                tuple(map(int, config.split(","))) for config in re.findall("⟨(.*?)⟩", row)
+            ]
+            self.assertEqual(listed, list(configs))
+
+    def test_launch_config_is_a_registered_one(self):
+        for rule, record, proofs, folder in self.cases():
+            launch_file, ttir = folder / "kernel.json", folder / "kernel.ttir"
+            original, source = launch_file.read_text(), ttir.read_text()
+            for key, value in (("num_stages", 9), ("num_ctas", 2), ("waves_per_eu", 5)):
+                launch_file.write_text(
+                    json.dumps({**json.loads(original), key: value})
+                )
+                self.reject("launch config|num_ctas is 2", rule, record, proofs)
+            # gfx950 compiles (64, 2, 1, 8) to the same object, gfx942 does not.
+            launch_file.write_text(
+                json.dumps({**json.loads(original), "num_stages": 1})
+            )
+            known = (64, 2, 1, 8) in rule.configs
+            self.reject(
+                "kernel.json differs" if known else "launch config",
+                rule,
+                record,
+                proofs,
+            )
+            launch_file.write_text(original)
+            ttir.write_text(
+                re.sub(r"(%offs_m\w* = tt\.make_range \{end = )64", r"\g<1>128", source)
+            )
+            self.reject("launch config", rule, record, proofs)
+            ttir.write_text(source + "\n")
+            self.reject("kernel.ttir differs", rule, record, proofs)
+            ttir.write_text(source)
+            verify.bound_program(rule, record, proofs)
+
+    def test_new_capture_has_a_registered_config(self):
+        for rule, record, _, folder in self.cases():
+            target = record["program"]["target"]
+            directory = self.root / "capture" / folder.relative_to(self.root)
+            with ZipFile(ROOT / rule.archive) as archive:
+                archive.extractall(directory)
+            verify.match_capture(rule, record, verify.check_capture(directory, target))
+            sample = directory / rule.code_object_sha256 / "kernel.json"
+            original = json.loads(sample.read_text())
+            for key, value in (("num_stages", 9), ("waves_per_eu", 5)):
+                sample.write_text(json.dumps({**original, key: value}))
+                data = verify.check_capture(directory, target)
+                with self.assertRaisesRegex(ValueError, "launch config"):
+                    verify.match_capture(rule, record, data)
+            sample.write_text(json.dumps({**original, "num_ctas": 2}))
+            with self.assertRaisesRegex(ValueError, "num_ctas is 2"):
+                verify.check_capture(directory, target)
+
+    def test_evidence_has_the_archived_launches(self):
+        for rule, record, proofs, _ in self.cases():
+            chain = record["launches"]
+            altered = [chain[1:2], chain[::-1], [*chain, chain[0]]]
+            for index in range(len(chain)):
+                for field in contracts.LAUNCH_FIELDS:
+                    changed = json.loads(json.dumps(chain))
+                    changed[index][field] = "0" * 64
+                    altered.append(changed)
+            for launches in altered:
+                with self.assertRaises(ValueError):
+                    verify.bound_program(rule, {**record, "launches": launches}, proofs)
+                with self.assertRaisesRegex(ValueError, "launches differ"):
+                    contracts.check_launches(rule, {"launches": launches})
+            self.reject(
+                "archived capture differs",
+                replace(rule, archive_digest="0" * 64),
+                record,
+                proofs,
+            )
 
     def test_evidence_has_the_registered_program_and_theorems(self):
         for rule, record, _, _ in self.cases():

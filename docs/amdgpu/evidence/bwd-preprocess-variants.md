@@ -179,7 +179,7 @@ PTX 的缺陷是 `dsoftmax_sum` 的写入回绕，条件是总行数超过 `2^31
 | gfx942 | 180 | 4 | 720 | 464 |
 | gfx950 | 180 | 3 | 540 | 232 |
 
-每个组合恰好归一份证书，由证书中的 `uses` 列出。自动调优按计时选择配置，同一次调用可能选中任一配置，所以每个配置都要覆盖。
+每个组合恰好归一份证书，由证书中的 `uses` 列出。组合对应的 HSACO 在 gfx950 有 360 份，在 gfx942 有 720 份。代码字、描述符和参数都相同的 HSACO 共用一份证书，例如 gfx950 位置 (3,0) 的 `8d843e695f` 和 (4,1) 的 `bf725dad37`。设备归档中每个架构各有 128 对这样的 HSACO，逐字段比对相同。gfx942 的配置 (64,1,1,8) 和 (128,2,1,4) 没有设备归档，也没有这项逐字段比对。登记变长证书时，要按位置保存各 HSACO 的摘要，并核对程序等价。自动调优按计时选择配置，同一次调用可能选中任一配置，所以每个配置都要覆盖。
 
 ### 登记方式
 
@@ -224,7 +224,7 @@ gfx942 的其余 232 份对应配置 (64,1,1,8) 和 (128,2,1,4)。AITER 只在�
 
 - 描述符第 5 个字取 HSACO 中的真实入口偏移，为 4160、4288 或 4352。
 - 登记的命题在 [BwdPreprocessPlacedGoal.lean](../../../specs/AMDGPU/AITER/BwdPreprocessPlacedGoal.lean)。它们与 [BwdPreprocessSharedGoal.lean](../../../specs/AMDGPU/AITER/BwdPreprocessSharedGoal.lean) 的六个命题范围相同，区别是后者写「存在一组版本和配置」，前者对合同列出的每一组成立。参数都从代码对象读出，`places` 取自证书目录的 `uses.json`，计入合同摘要。
-- 合同另外固定完整 HSACO 的 SHA-256、描述符的 16 个字、`places` 和六个定理名，见 [contracts.py](../../../scripts/lint/contracts.py) 的 `BWD_PREPROCESS_OBJECTS`。测试用官方采集包和离线编译表核对这些值，不读证书。
+- 合同另外固定完整 HSACO 的 SHA-256、描述符的 16 个字、`places`、对应的启动配置、归档采集的摘要和其中三次启动、六个定理名，见 [contracts.py](../../../scripts/lint/contracts.py) 的 `BWD_PREPROCESS_OBJECTS`。测试用官方采集包和离线编译表核对这些值，不读证书。
 - 目前只有 gfx950 `9367e91f00` 和 gfx942 `bcc995a557` 有这种形式的定理，由 `place_goals` 生成。其余证书只有 `SharedGoal` 的命题和 `serves_places`，登记前要同样生成。
 - 这些证书没有按对象给出 `/exceeded` 和 `/domain`，六个声明都记 `restricted`。
 

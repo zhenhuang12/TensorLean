@@ -36,7 +36,15 @@ ROOT = Path(__file__).resolve().parents[2]
 LINT = ROOT / "scripts/lint"
 sys.path.insert(0, str(LINT))
 from baseline import identities
-from contracts import Skip, capture_digest, check_program, proof_records
+from contracts import (
+    LAUNCH_FIELDS,
+    Skip,
+    capture_digest,
+    check_config,
+    check_launches,
+    check_program,
+    proof_records,
+)
 from isa import InstructionIndex
 
 from lean import code_only, imported_modules
@@ -186,6 +194,7 @@ def check_capture(directory, target):
     ):
         raise ValueError("unexpected FA2 Delta sample configuration")
     isa = InstructionIndex(target)
+    data["launch_configs"] = {}
     for row in data["launches"]:
         digest = row["code_object_sha256"]
         if not re.fullmatch("[a-f0-9]{64}", digest):
@@ -195,6 +204,8 @@ def check_capture(directory, target):
         for filename in ("kernel.amdgcn", "kernel.ttir"):
             if not (folder / filename).stat().st_size:
                 raise ValueError(f"empty {filename}")
+        if row["symbol"] == "_bwd_preprocess":
+            data["launch_configs"][row["symbol"]] = launch_config(folder)
     if (
         data.get("source_trees") != SOURCE_TREES[data["revision"]]
         and sha256(directory / "capture.json") != LEGACY_MANIFESTS[target]
@@ -207,6 +218,31 @@ def check_capture(directory, target):
     if data.get("verified_revision") != verified:
         raise ValueError("inconsistent AITER revision evidence")
     return data
+
+
+def launch_config(folder):
+    """PRE_BLOCK, waves_per_eu, num_stages and num_warps that `_bwd_preprocess` was compiled with.
+
+    The launch file has all but PRE_BLOCK, which is the length of the row range `offs_m` in the source.
+    """
+    settings = json.loads((folder / "kernel.json").read_text())
+    if settings["num_ctas"] != 1:
+        raise ValueError(f"{folder}: num_ctas is {settings['num_ctas']}, expected 1")
+    ttir = folder / "kernel.ttir"
+    if not ttir.is_file():
+        raise ValueError(f"{folder}: no kernel.ttir to read PRE_BLOCK from")
+    blocks = re.findall(
+        r"%offs_m\w* = tt\.make_range \{end = (\d+) : i32, start = 0 : i32\}",
+        ttir.read_text(),
+    )
+    if len(blocks) != 1:
+        raise ValueError(f"{folder}: expected one row range in kernel.ttir")
+    return (
+        int(blocks[0]),
+        settings["waves_per_eu"],
+        settings["num_stages"],
+        settings["num_warps"],
+    )
 
 
 def check_locations(ttir, symbol, read):
@@ -815,9 +851,44 @@ def bound_program(contract, record, proofs):
     if program_digest(program) != contract.capture_sha256:
         raise ValueError("captured program differs from the contract")
     check_program(contract, program, code_object)
+    if contract.configs is not None:
+        check_config(contract, launch_config(folder))
+    if contract.archive is not None:
+        check_archive(contract, record, folder, target)
     # `File` in the Lean front end: the size and the bytes as one little-endian number.
     file = {"size": len(binary), "bits": binary[::-1].hex()}
     return {**program, "words": words, "file": file}
+
+
+def check_archive(contract, record, folder, target):
+    """Compare the archived capture with the contract, the evidence and the files of the certificate."""
+    check_launches(contract, record)
+    with tempfile.TemporaryDirectory(prefix="tensorlean-archive-", dir="/tmp") as name:
+        directory = Path(name)
+        with ZipFile(ROOT / contract.archive) as archive:
+            archive.extractall(directory)
+        data = check_capture(directory, target)
+        if capture_digest(data) != contract.archive_digest:
+            raise ValueError("archived capture differs from the contract")
+        require_verified_revision(data)
+        launches = tuple(
+            tuple(
+                {
+                    **data,
+                    **row,
+                    "dispatch_log": f"{contract.archive} capture.json launches[{index}]",
+                }[field]
+                for field in LAUNCH_FIELDS
+            )
+            for index, row in enumerate(data["launches"])
+        )
+        if launches != contract.launches:
+            raise ValueError("archived launches differ from the contract")
+        check_config(contract, data["launch_configs"][record["program"]["symbol"]])
+        for file in ("kernel.hsaco", "kernel.json", "kernel.ttir"):
+            archived = directory / contract.code_object_sha256 / file
+            if (folder / file).read_bytes() != archived.read_bytes():
+                raise ValueError(f"{file} differs from the archived capture")
 
 
 def require_verified_revision(data):
@@ -836,6 +907,8 @@ def match_capture(contract, record, data):
         if not data or capture_digest(data) != contract.capture_sha256:
             raise ValueError("program or launch configuration differs from contract")
         keys.append("code_object_sha256")
+    elif contract.configs is not None:
+        check_config(contract, data["launch_configs"][record["program"]["symbol"]])
     require_verified_revision(data)
     expected = [tuple(row[k] for k in keys) for row in record["launches"]]
     actual = [tuple({**data, **row}[k] for k in keys) for row in data["launches"]]

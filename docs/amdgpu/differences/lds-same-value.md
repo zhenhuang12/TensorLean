@@ -2,14 +2,14 @@
 
 状态由 `python3 scripts/lint/differences.py` 显示。涉及 FlashAttention-2 的 12 个 Goal，只针对下表列出的实现的证书。
 
-请你审批的是「没有数据竞争」在 AMD 上的例外。命题允许同一工作组的两个 wave 同时向同一 LDS 地址写入同一个数，其他竞争一律禁止。不排除任何输入。
+请你审批的是「没有数据竞争」在 AMD 上的例外。命题允许同一工作组的两个 wave 同时向同一 LDS 地址写入同一个数，不同 wave 的其他未完成操作都不得冲突。不排除任何输入。
 
-「同一个数」的 Lean 定义是 [Float32Same.lean](../../../lean/AMDGPU/Semantics/Float32Same.lean) 的 `F32.SameNumber`：两个 binary32 数逐位相同，或者都是 NaN。`+0` 与 `-0` 的位不同，不算同一个数。本页的摘要锁定这个定义。同一地址、同一宽度、都不读取三项条件，`_bwd_preprocess` 写在 [BwdPreprocessSplit.lean](../../../specs/AMDGPU/AITER/BwdPreprocessSplit.lean) 的 `Benign` 中，反向写在 [MachineRun.lean](../../../lean/AMDGPU/Semantics/MachineRun.lean) 的 `Pending.SameWord` 中。两者不在摘要内，由合同评审核对。
+「同一个数」的 Lean 定义是 [Float32Same.lean](../../../lean/AMDGPU/Semantics/Float32Same.lean) 的 `F32.SameNumber`：两个 binary32 数逐位相同，或者都是 NaN。`+0` 与 `-0` 的位不同，不算同一个数。`_bwd_preprocess` 的 `Benign` 把写入按每 4 字节一个 binary32 数比较，用的是同一条件（`Number.fp32.Same`）。本页的摘要锁定 `F32.SameNumber`。同一地址、同一宽度、都不读取三项条件，`_bwd_preprocess` 写在 [BwdPreprocessSplit.lean](../../../specs/AMDGPU/AITER/BwdPreprocessSplit.lean) 的 `Benign` 中，反向写在 [MachineRun.lean](../../../lean/AMDGPU/Semantics/MachineRun.lean) 的 `Pending.SameWord` 中。两者不在摘要内，由合同评审核对。
 
 首批两份 `_bwd_preprocess` 证书（gfx950 `9367e91f`、gfx942 `bcc995a5`）有两组命题：
 
 - 直接以 kernel 参数为前提的一组证明完全没有竞争。
-- 登记用的一组（`Goal.Uniform`）与其余证书共用命题，采用本页放宽的形式。
+- 登记用的一组（`Goal.lean` 的 `Served.Placed`，命题在 [BwdPreprocessPlacedGoal.lean](../../../specs/AMDGPU/AITER/BwdPreprocessPlacedGoal.lean)）采用本页放宽的形式。未登记的 `Uniform` 一组也采用它。
 
 本页只处理这一个原因。同一个 Goal 的其他差异另行提交，全部获批后才能登记为「用户已批准的差异」。
 

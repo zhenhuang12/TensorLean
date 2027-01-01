@@ -20,7 +20,7 @@
 | --- | --- | --- |
 | 终态 | 全部 | AMD 命题陈述派发结束后内存中的值，对每个活动的输出元素都成立 |
 | 结构结论 | `fa2-convert-gfx950` | `all_structural` 对应的 `WritesLand` 只陈述写入落在 dQ 的行内，相当于七个结论中的 `writes_land` |
-| 求和次序 | `fa2-delta` | `Σ dO * O` 按编译器选定的次序求值。登记用的命题说存在一种求和次序，它只随行号变化，对所有启动相同，每个乘积恰好出现一次，一条路径上至多 10 次舍入 |
+| 求和次序 | `fa2-delta` | `Σ dO * O` 按编译器选定的次序求值。登记用的命题对每个登记的版本和配置说存在一种求和次序，它只随行号变化，同一版本和配置的所有启动和两种固件共用，每个乘积恰好出现一次，一条路径上至多 10 次舍入。不同配置的次序可以不同，命题不说它们相同。BF16 输入先精确扩为 binary32，乘加可以合并为一次舍入 |
 | 误差界 | `fa2-delta` | 与 PTX 证书相同的界 `33554433 / 2^48 * abs(Σ dO * O) + 415615587582005 / 2^57`，另有 `10.001 / 2^24 * Σ abs(dO * O) + 1 / 2^142`。前提是该行的输入都有限，绝对值不超过 6，与 PTX 规格的输入范围相同 |
 | NaN 的位 | `fa2-delta` | 结果为 NaN 时只要求是 NaN，不限制它的位 |
 | 非规格化数 | `fa2-convert-gfx950` | 描述符要求 binary32 非规格化数清零，所以绝对误差项为 `2^-126` |
@@ -29,7 +29,7 @@
 `fa2-delta` 的 PTX `final_values` 在 `d091f5de45` 和 `sm90_0fe11858d3` 中另有前提 `SafeFromIssue3162`，AMD 命题没有这一前提，代之以存储大小的范围。
 
 - **首批两份 `_bwd_preprocess` 证书**另有一组直接以 kernel 参数为前提的命题，写法不同：求和次序是写定的 `deltaTree`，第二个误差界的系数为 9，并合取一份源规格 `Source.Verified`。登记用的命题没有这三项。
-- **写出与写入者**：只看结束时的值，不能推出某个元素确实被写过，因为初值可能恰好等于结果。也不能推出只有一个写入者，或逐条写指令与 PTX 对齐。两份首批证书的内部引理 `Compiled.stores`（[BwdPreprocessCompiled.lean](../../../specs/AMDGPU/AITER/BwdPreprocessCompiled.lean)）证明 wave 0 写出本组的每个活动元素，登记的命题不含它。
+- **写出与写入者**：只看结束时的值，不能推出某个元素确实被写过，因为初值可能恰好等于结果。也不能推出只有一个写入者，或逐条写指令与 PTX 对齐。两份首批证书的内部引理 `Compiled.stores`（[BwdPreprocessCompiled.lean](../../../specs/AMDGPU/AITER/BwdPreprocessCompiled.lean)）证明 wave 0 的写入计划覆盖本组的每个活动元素。它经 `Valid` 的 `global_covered` 用于直接版的正确性证明，没有单独推出每次执行都有对应的写事件。登记的命题不含它。
 - **内存保护**：命题 `FrameAndFootprint` 约束每个可达状态和在途的操作。它在主仓提交 `0158dc5f` 和其 `proofs` 提交 `5cce6d45` 中，较早的 `frame` 和 `sound` 只约束派发结束时的内存，不用于登记。与 PTX 的其他不同见 [execution-form.md](execution-form.md)。
 - **`dq_convert` 的结构结论**：`view_forms`、`output_places`、`cuts_hold` 描述 PTX 程序自己的符号摘要，AMD 没有对应的命题。读取落点由无故障的结论覆盖。写全和唯一写入者没有单独陈述。这项差异仍在 [unwritten.json](unwritten.json) 的 `dq-convert-structure` 中。
 

@@ -30,7 +30,7 @@
 
 - **空的启动**没有 Delta 元素，也没有 workgroup，PTX 的各项结论在这里没有实际内容。
 - **带偏移的视图**：Triton 判断大小时用整块存储（`python/triton/backends/amd/compiler.py` 224–225，`untyped_storage().size()`），Lean 也沿用它，并从视图的首地址起算。视图有偏移时，Lean 的区间会超出真实存储的末端，所以个别实际合法的启动也被排除。
-- **已证明条件没有遗漏**：[BwdPreprocessLaunchRangeProof.lean](../../../specs/AMDGPU/AITER/BwdPreprocessLaunchRangeProof.lean) 的 `Launch.pre_iff` 证明，登记用命题的前提 `Launch.Pre` 恰好等于 PTX 已有的条件、本页的条件、[地址上界](address-space.md)和[步长宽度](bwd-preprocess-strides.md)合在一起。存储上限见 [bwd-preprocess-storage.md](bwd-preprocess-storage.md)，代码对象的选择见 [bwd-preprocess-objects.md](bwd-preprocess-objects.md)。
+- **AMD 前提的分解**：[BwdPreprocessLaunchRangeProof.lean](../../../specs/AMDGPU/AITER/BwdPreprocessLaunchRangeProof.lean) 的 `Launch.pre_iff` 证明，登记用命题的前提 `Launch.Pre` 恰好由五部分组成：PTX 已有的条件、本页的条件、[地址上界](address-space.md)、[步长宽度](bwd-preprocess-strides.md)，以及参数按代码对象的参数表存放（`Passed`）。其中「PTX 已有的条件」是手写的 `PtxConditions`，对照 PTX 规格由人工核对，没有证明它与 PTX 规格等价。存储上限见 [bwd-preprocess-storage.md](bwd-preprocess-storage.md)，代码对象的选择见 [bwd-preprocess-objects.md](bwd-preprocess-objects.md)。
 
 首批两份证书另有一组命题（`BwdPreprocessGoal.lean` 的前半部分），直接以 kernel 参数为前提，条件与本页不同：指针被 4 整除，只要求活动的 Delta 字节与可读字节不相交。本页针对登记用的命题。
 

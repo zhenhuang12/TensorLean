@@ -10,8 +10,8 @@
 
 | | PTX `dlf_all_ctas` | AMD `Terminates` |
 | --- | --- | --- |
-| 起点 | 每个 CTA，以及任意与同步模型对应（`SyncBridge`）的状态 | 整个 grid 在 ABI 规定的启动状态 |
-| 结论 | 同步计划的六项条件、无死锁、模型终止。对应的状态都不死锁（[Summary.lean 6799](../../../lean/Reconstruct/DlfDrf/Summary.lean#L6799)） | 所有执行共用一个步数上界，公平与否都算。每个可达状态都能走到全部 wave 结束 |
+| 起点 | 每个 CTA，以及任意与同步模型对应（`SyncBridge`）的状态 | 整个 grid 在 ABI 规定的启动状态，含缓存与内存一致 |
+| 结论 | 同步计划的六项条件、无死锁、模型终止。对应的状态都不死锁（[Summary.lean 6799](../../../lean/Reconstruct/DlfDrf/Summary.lean#L6799)） | 每次启动的所有执行共用一个步数上界，公平与否都算。每个可达状态都能走到全部 wave 结束 |
 | AMD 没有的部分 | | 六项同步条件。从其他起点出发的结论，这些起点未必从启动可达 |
 
 ## 数据竞争
@@ -35,7 +35,7 @@ AMD 没有陈述的内容：
 
 | | PTX `sgrid_frame_and_footprint` | AMD `FrameAndFootprint` |
 | --- | --- | --- |
-| 执行的范围 | 任意不超过总数的 `m` 个 CTA，初始寄存器任意 | 整个 grid，初始寄存器按 ABI |
+| 执行的范围 | 任意不超过总数的 `m` 个 CTA，初始寄存器任意。Delta 的 4 个 Goal 每个 CTA 为 256 个线程 | 整个 grid，初始寄存器按 ABI。首批两份 Delta 证书每个 workgroup 为 512 个 work-item |
 | 前提 | cluster 为 1，内存单元不超过 8 字节，没有跨边界的成对单元，输出区已分离，部分 Goal 另有防回绕条件。Delta 的 4 个 Goal 还要求定长（[709–723](../../../proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Internal/Concrete/Concrete.lean#L709)） | 各实现自己的启动范围。内存按字节建模，不需要单元条件 |
 | 结论 | 输出以外的内存不变，途中的异步操作在允许范围内 | 同样的两项，并对每种缓存写回次序成立 |
 

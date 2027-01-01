@@ -57,6 +57,24 @@ class Contract:
     code_object_sha256: str | None = None
     descriptor: tuple[int, ...] | None = None
     places: tuple[tuple[int, int], ...] | None = None
+    # The launch settings of those configs: PRE_BLOCK, waves_per_eu, num_stages and num_warps.
+    configs: tuple[tuple[int, int, int, int], ...] | None = None
+    # The archived capture that recorded the program: its path, its `capture_digest`, and every launch in order
+    # with the fields of `LAUNCH_FIELDS`.
+    archive: str | None = None
+    archive_digest: str | None = None
+    launches: tuple[tuple[str, ...], ...] | None = None
+
+
+LAUNCH_FIELDS = (
+    "repository",
+    "revision",
+    "entry",
+    "backend",
+    "symbol",
+    "code_object_sha256",
+    "dispatch_log",
+)
 
 
 def split_parts(name):
@@ -123,6 +141,26 @@ def check_program(contract, program, code_object):
     ]
     if changed:
         raise ValueError(f"program differs from the contract: {changed}")
+
+
+def check_config(contract, config):
+    """The settings a kernel was compiled and launched with belong to a registered config."""
+    if contract.configs is not None and config not in contract.configs:
+        raise ValueError(
+            f"launch config {config} is none of the contract: {contract.configs}"
+        )
+
+
+def check_launches(contract, record):
+    """The evidence names exactly the launches of the archived capture, in their order."""
+    if contract.launches is None:
+        return
+    found = tuple(
+        tuple(launch.get(field) for field in LAUNCH_FIELDS)
+        for launch in record["launches"]
+    )
+    if found != contract.launches:
+        raise ValueError("launches differ from the contract")
 
 
 def check_complete(rules):
@@ -621,6 +659,11 @@ BWD_PREPROCESS = {
     "Numerics.write_fits": ("WriteErrorsFit", "write_fits"),
     "Structural.not_writes_land_issue3162": ("WritesLand", "writes_land"),
 }
+# The configs by position, `allConfigs` of BwdPreprocessSelect.lean.
+BWD_PREPROCESS_CONFIGS = {
+    "gfx950": ((64, 2, 2, 8), (64, 2, 1, 8), (64, 2, 2, 4)),
+    "gfx942": ((64, 1, 1, 8), (64, 2, 2, 8), (128, 2, 1, 4), (64, 1, 1, 4)),
+}
 # The registered code objects. `CODE_OBJECTS` has how many a row needs.
 BWD_PREPROCESS_OBJECTS = {
     "gfx950": {
@@ -646,6 +689,8 @@ BWD_PREPROCESS_OBJECTS = {
         ),
         # Dense, head size 128, strides of the inputs divisible by 16, in the configs (64, 2, 2, 8) and (64, 2, 1, 8).
         "places": ((1082, 0), (1082, 1)),
+        "archive": "docs/amdgpu/evidence/fa2-delta-gfx950-git-head.zip",
+        "archive_digest": "21bcda9d259514a9936b01c7e7a4b3190a8a3f38cfa2c63ab7a9fd8895df5691",
     },
     "gfx942": {
         "capture_sha256": "2f03ee0cd9225c2e8e85c8466684bb870661c895435abdb8000ee60cc14d6945",
@@ -670,8 +715,65 @@ BWD_PREPROCESS_OBJECTS = {
         ),
         # The same variant in the config (64, 2, 2, 8).
         "places": ((1082, 1),),
+        "archive": "docs/amdgpu/evidence/fa2-delta-gfx942-git-head.zip",
+        "archive_digest": "a0ada373c9379b176a6e2f31ab9700a8399900bdbfb8c6d0e329257510a7d6fa",
     },
 }
+# The AITER revision of each archived capture and the code objects it launched, in order.
+BWD_PREPROCESS_LAUNCHES = {
+    "gfx950": (
+        "581579ab51ca26ddd4a08a6aa6aa983a78aaf276",
+        (
+            (
+                "attn_fwd",
+                "89051081f695920de5b59db97489221025abc3c8953715e4e111353a943b64d0",
+            ),
+            (
+                "_bwd_preprocess",
+                "9367e91f005b3459cb85b609aead299a62ffafcb97aa2bf3bc87e95ab5d6743c",
+            ),
+            (
+                "bwd_kernel_fused_noncausal",
+                "811b872114935b811701d97af9e587400d85339ac9fe5c2dc7339ded5f54723c",
+            ),
+        ),
+    ),
+    "gfx942": (
+        "e7d2453f25e5aaeea72a3a40b284ba453e026624",
+        (
+            (
+                "attn_fwd",
+                "6a31b9f9563e4de3df75acaea41ab1ea79fcb5064d4264f7ed5e4f48456a676e",
+            ),
+            (
+                "_bwd_preprocess",
+                "bcc995a5579e9871d4de104901840e53f5dd3a117408f78b26a30af7ef8354c2",
+            ),
+            (
+                "bwd_kernel_fused_noncausal",
+                "365b305ca99f99f01b883a89731f503ade8dc7fc079d1ecd473f193f36b9d878",
+            ),
+        ),
+    ),
+}
+for delta_target, (delta_revision, delta_chain) in BWD_PREPROCESS_LAUNCHES.items():
+    delta_object = BWD_PREPROCESS_OBJECTS[delta_target]
+    delta_object["configs"] = tuple(
+        BWD_PREPROCESS_CONFIGS[delta_target][config]
+        for _, config in delta_object["places"]
+    )
+    delta_object["launches"] = tuple(
+        (
+            "ROCm/aiter",
+            delta_revision,
+            "aiter.ops.triton._triton_kernels.flash_attn_triton_amd.interface_v2",
+            "triton",
+            delta_symbol,
+            delta_digest,
+            f"{delta_object['archive']} capture.json launches[{delta_index}]",
+        )
+        for delta_index, (delta_symbol, delta_digest) in enumerate(delta_chain)
+    )
 # Names that Lean quotes in the PTX declarations of an instance.
 BWD_PREPROCESS_GOALS = {
     "d091f5de45": {"Functional": "«d091f5de45»", "Structural": "«d091f5de45»"},
@@ -815,10 +917,14 @@ def check_binding(contract, record, kind, names, root):
             if len(launched) != 1:
                 raise ValueError("evidence needs one launch of the program")
             check_program(contract, program, launched[0])
-        if code_objects([contract]) and not (contract.places and "program" in record):
-            raise ValueError(
-                "contract must name the variants and configs of its program"
-            )
+        if code_objects([contract]):
+            if not (contract.places and contract.configs and "program" in record):
+                raise ValueError(
+                    "contract must name the variants and configs of its program"
+                )
+            if not (contract.archive and contract.archive_digest and contract.launches):
+                raise ValueError("contract must fix the capture of its program")
+        check_launches(contract, record)
         if required_checks(names, contract.checks) != contract.checks.keys():
             raise ValueError("contract does not cover the PTX declarations")
         for name in names:
