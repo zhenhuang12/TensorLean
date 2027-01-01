@@ -76,46 +76,49 @@ end Order
 
 variable {S : Streams ι} {T : Tiles ι} {C : Counters Group}
 
-def InTile (place byte : Nat) : Prop := place ≤ byte ∧ byte < place + 256
+def InTile (place parts byte : Nat) : Prop := place ≤ byte ∧ byte < place + 256 * parts
 
 /-- The bytes that wave `i` uses after `k` actions. -/
 inductive Using (S : Streams ι) (T : Tiles ι) (i : ι) (k : Nat) : Space → Nat → Use → Prop
-  | slotRead {b r n p byte} (here : k = b + 1) (at_ : S.program.At i b (.take r n)) (from_ : S.producer p r = true) (inside : InTile (T.slot r (n % S.slots r) p) byte) :
+  | slotRead {b r n p byte} (here : k = b + 1) (at_ : S.program.At i b (.take r n)) (from_ : S.producer p r = true) (inside : InTile (T.slot r (n % S.slots r) p) (T.parts r) byte) :
       Using S T i k .lds byte .read
-  | sinkWrite {b r n p byte} (here : k = b + 1) (at_ : S.program.At i b (.take r n)) (from_ : S.producer p r = true) (inside : InTile (T.sink i r n p) byte) :
+  | sinkWrite {b r n p byte} (here : k = b + 1) (at_ : S.program.At i b (.take r n)) (from_ : S.producer p r = true) (inside : InTile (T.sink i r n p) (T.parts r) byte) :
       Using S T i k .global byte .write
-  | sourceRead {r n byte} (at_ : S.program.At i k (.fill r n)) (inside : InTile (T.source r n i) byte) : Using S T i k .global byte .read
-  | slotWrite {r n byte} (at_ : S.program.At i k (.fill r n)) (inside : InTile (T.slot r (n % S.slots r) i) byte) :
+  | sourceRead {r n byte} (at_ : S.program.At i k (.fill r n)) (inside : InTile (T.source r n i) (T.parts r) byte) : Using S T i k .global byte .read
+  | slotWrite {r n byte} (at_ : S.program.At i k (.fill r n)) (inside : InTile (T.slot r (n % S.slots r) i) (T.parts r) byte) :
       Using S T i k .lds byte .write
 
 /-- The copies of a wave. -/
 theorem copy_cases {i : ι} {k : Nat} {c : Copy} (member : c ∈ T.list S i k) :
-    (∃ b r n p, k = b + 1 ∧ S.program.At i b (.take r n) ∧ S.producer p r = true ∧ c = ⟨.lds, T.slot r (n % S.slots r) p, .global, T.sink i r n p⟩) ∨
-      ∃ r n, S.program.At i k (.fill r n) ∧ c = ⟨.global, T.source r n i, .lds, T.slot r (n % S.slots r) i⟩ := by
+    (∃ b r n p q, k = b + 1 ∧ S.program.At i b (.take r n) ∧ S.producer p r = true ∧ q < T.parts r ∧
+        c = ⟨.lds, T.slot r (n % S.slots r) p + 256 * q, .global, T.sink i r n p + 256 * q⟩) ∨
+      ∃ r n q, S.program.At i k (.fill r n) ∧ q < T.parts r ∧ c = ⟨.global, T.source r n i + 256 * q, .lds, T.slot r (n % S.slots r) i + 256 * q⟩ := by
   rcases List.mem_append.mp member with member | member
   · split_ifs at member with zero
     · cases member
     · unfold Tiles.get at member
       split at member
       · rename_i r n at_
-        obtain ⟨p, chosen, rfl⟩ := List.mem_map.mp member
-        exact .inl ⟨k - 1, r, n, p, by omega, at_, (Finset.mem_filter.mp (Finset.mem_toList.mp chosen)).2, rfl⟩
+        obtain ⟨⟨p, q⟩, chosen, rfl⟩ := List.mem_map.mp member
+        obtain ⟨chosen, piece⟩ := List.mem_product.mp chosen
+        exact .inl ⟨k - 1, r, n, p, q, by omega, at_, (Finset.mem_filter.mp (Finset.mem_toList.mp chosen)).2, List.mem_range.mp piece, rfl⟩
       · cases member
   · unfold Tiles.give at member
     split at member
     · rename_i r n at_
-      exact .inr ⟨r, n, at_, List.mem_singleton.mp member⟩
+      obtain ⟨q, piece, rfl⟩ := List.mem_map.mp member
+      exact .inr ⟨r, n, q, at_, List.mem_range.mp piece, rfl⟩
     · cases member
 
 theorem using_of_copies {i : ι} {k : Nat} {space : Space} {byte : Nat} {use : Use} (h : copiesUse (T.list S i k) space byte use) :
     Using S T i k space byte use := by
   obtain ⟨c, member, uses⟩ := h
-  rcases copy_cases member with ⟨b, r, n, p, here, at_, from_, rfl⟩ | ⟨r, n, at_, rfl⟩ <;>
-    rcases uses with ⟨rfl, rfl, low, high⟩ | ⟨rfl, rfl, low, high⟩
-  · exact .slotRead here at_ from_ ⟨low, high⟩
-  · exact .sinkWrite here at_ from_ ⟨low, high⟩
-  · exact .sourceRead at_ ⟨low, high⟩
-  · exact .slotWrite at_ ⟨low, high⟩
+  rcases copy_cases member with ⟨b, r, n, p, q, here, at_, from_, piece, rfl⟩ | ⟨r, n, q, at_, piece, rfl⟩ <;>
+    rcases uses with ⟨rfl, rfl, low, high⟩ | ⟨rfl, rfl, low, high⟩ <;> dsimp only at low high
+  · exact .slotRead here at_ from_ ⟨by omega, by omega⟩
+  · exact .sinkWrite here at_ from_ ⟨by omega, by omega⟩
+  · exact .sourceRead at_ ⟨by omega, by omega⟩
+  · exact .slotWrite at_ ⟨by omega, by omega⟩
 
 theorem Streams.ring_take {i : ι} {k r n : Nat} (h : S.program.At i k (.take r n)) : r < S.rings ∧ n < S.total r :=
   S.items_iff.mp (S.take_mem.mp h.mem).2
@@ -126,21 +129,23 @@ theorem Streams.ring_fill {i : ι} {k r n : Nat} (h : S.program.At i k (.fill r 
 theorem copies_good (valid : S.Valid) (apart : T.Apart S C) (g : Group) (i : ι) (k : Nat) :
     ∀ c ∈ T.list S i k, c.Fits ∧ c.Clear C g := by
   intro c member
-  rcases copy_cases member with ⟨b, r, n, p, here, at_, from_, rfl⟩ | ⟨r, n, at_, rfl⟩
+  rcases copy_cases member with ⟨b, r, n, p, q, here, at_, from_, piece, rfl⟩ | ⟨r, n, q, at_, piece, rfl⟩
   · obtain ⟨ring, item⟩ := S.ring_take at_
     have slot := Nat.mod_lt n (valid.slots r)
-    have reached := apart.reached r ring
+    have reached := apart.reached r ring q piece
     refine ⟨⟨reached.1 _ slot p, (reached.2 n item p).2 i⟩, fun o known _ same => ?_⟩
     have far := apart.counters o known r ring
     split_ifs at same far with home
-    exact (far n item p).2 i
+    have := (far n item p).2 i
+    dsimp only; omega
   · obtain ⟨ring, item⟩ := S.ring_fill at_
     have slot := Nat.mod_lt n (valid.slots r)
-    have reached := apart.reached r ring
+    have reached := apart.reached r ring q piece
     refine ⟨⟨(reached.2 n item i).1, reached.1 _ slot i⟩, fun o known _ same => ?_⟩
     have far := apart.counters o known r ring
     split_ifs at same far with home
-    exact far _ slot i
+    have := far _ slot i
+    dsimp only; omega
 
 /-- A tile in use has no byte of a counter in the same memory. -/
 theorem using_no_counter (valid : S.Valid) (apart : T.Apart S C) {i : ι} {k : Nat} {space : Space} {byte : Nat} {use : Use}
@@ -174,7 +179,7 @@ theorem using_no_counter (valid : S.Valid) (apart : T.Apart S C) {i : ι} {k : N
 
 /-- Bytes of two slots are the same only if the slots are. -/
 theorem slot_same (valid : S.Valid) (apart : T.Apart S C) {r n r' n' byte : Nat} {p p' : ι} (ring : r < S.rings) (ring' : r' < S.rings)
-    (inside : InTile (T.slot r (n % S.slots r) p) byte) (inside' : InTile (T.slot r' (n' % S.slots r') p') byte) :
+    (inside : InTile (T.slot r (n % S.slots r) p) (T.parts r) byte) (inside' : InTile (T.slot r' (n' % S.slots r') p') (T.parts r') byte) :
     r = r' ∧ n % S.slots r = n' % S.slots r' ∧ p = p' := by
   by_contra other
   have far := apart.slots r ring _ (Nat.mod_lt n (valid.slots r)) p r' ring' _ (Nat.mod_lt n' (valid.slots r')) p' fun same => other
@@ -188,8 +193,8 @@ theorem using_planned (valid : S.Valid) (apart : T.Apart S C) {i j : ι} {k l : 
     Apart S.program.model S.program.plan (i, k) (j, l) ∨ Apart S.program.model S.program.plan (j, l) (i, k) := by
   have O := Streams.ordered valid
   have slots {p c : ι} {u v r n r' n' q : Nat} {p' : ι} (fill : S.program.At p u (.fill r n)) (here : v = q + 1)
-      (take : S.program.At c q (.take r' n')) (inside : InTile (T.slot r (n % S.slots r) p) byte)
-      (inside' : InTile (T.slot r' (n' % S.slots r') p') byte) :
+      (take : S.program.At c q (.take r' n')) (inside : InTile (T.slot r (n % S.slots r) p) (T.parts r) byte)
+      (inside' : InTile (T.slot r' (n' % S.slots r') p') (T.parts r') byte) :
       Apart S.program.model S.program.plan (p, u) (c, v) ∨ Apart S.program.model S.program.plan (c, v) (p, u) := by
     subst here
     obtain ⟨rfl, same, -⟩ := slot_same valid apart (S.ring_fill fill).1 (S.ring_take take).1 inside inside'
@@ -228,60 +233,90 @@ abbrev tileUses (S : Streams ι) (T : Tiles ι) (C : Counters Group) : ι → Na
   workUses C (fun i k => copiesUse (T.list S i k)) S.program.model.prog
 
 /-- The copies that take a tile. Those behind it have other places. -/
-theorem list_take {c p : ι} {b r n : Nat} (take : S.program.At c b (.take r n)) (from_ : S.producer p r = true) : ∃ before after,
-    T.list S c (b + 1) = before ++ ⟨.lds, T.slot r (n % S.slots r) p, .global, T.sink c r n p⟩ :: after ∧
-      ∀ c' ∈ after, c'.target = .lds ∨ ∃ p', p' ≠ p ∧ S.producer p' r = true ∧ c'.last = T.sink c r n p' := by
-  have chosen {q : ι} : q ∈ (Finset.univ.filter fun p => S.producer p r = true).toList ↔ S.producer q r = true := by simp
-  have once := Finset.nodup_toList (Finset.univ.filter fun p => S.producer p r = true)
-  obtain ⟨before, after, split⟩ := List.append_of_mem (chosen.mpr from_)
-  have all : ∀ q ∈ after, S.producer q r = true := fun q member => chosen.mp (by rw [split]; exact List.mem_append_right _ (.tail _ member))
+theorem list_take {c p : ι} {b r n q : Nat} (take : S.program.At c b (.take r n)) (from_ : S.producer p r = true) (piece : q < T.parts r) :
+    ∃ before after, T.list S c (b + 1) =
+        before ++ ⟨.lds, T.slot r (n % S.slots r) p + 256 * q, .global, T.sink c r n p + 256 * q⟩ :: after ∧
+      ∀ c' ∈ after, c'.target = .lds ∨ ∃ p' q', (p', q') ≠ (p, q) ∧ S.producer p' r = true ∧ q' < T.parts r ∧
+        c'.last = T.sink c r n p' + 256 * q' := by
+  let pieces := (Finset.univ.filter fun p => S.producer p r = true).toList.product (List.range (T.parts r))
+  have chosen {x : ι × Nat} : x ∈ pieces ↔ S.producer x.1 r = true ∧ x.2 < T.parts r := by
+    obtain ⟨p, q⟩ := x
+    simp [pieces, List.mem_product]
+  have once : pieces.Nodup := (Finset.nodup_toList _).product List.nodup_range
+  obtain ⟨before, after, split⟩ := List.append_of_mem (chosen.mpr (show S.producer (p, q).1 r = true ∧ (p, q).2 < T.parts r from ⟨from_, piece⟩))
+  have all : ∀ x ∈ after, S.producer x.1 r = true ∧ x.2 < T.parts r := fun x member =>
+    chosen.mp (by rw [split]; exact List.mem_append_right _ (.tail _ member))
   rw [split] at once
-  have apart : p ∉ after := (List.nodup_cons.mp (List.nodup_append.mp once).2.1).1
+  have apart : (p, q) ∉ after := (List.nodup_cons.mp (List.nodup_append.mp once).2.1).1
   have at_ : (S.program.jobs c)[b + 1 - 1]? = some (.take r n) := take
-  refine ⟨before.map fun p => ⟨.lds, T.slot r (n % S.slots r) p, .global, T.sink c r n p⟩,
-    (after.map fun p => ⟨.lds, T.slot r (n % S.slots r) p, .global, T.sink c r n p⟩) ++ T.give S c (S.program.jobs c)[b + 1]?, ?_, ?_⟩
+  let copy (x : ι × Nat) : Copy := ⟨.lds, T.slot r (n % S.slots r) x.1 + 256 * x.2, .global, T.sink c r n x.1 + 256 * x.2⟩
+  refine ⟨before.map copy, after.map copy ++ T.give S c (S.program.jobs c)[b + 1]?, ?_, ?_⟩
   · unfold Tiles.list
     rw [ite_eq_right (Nat.succ_ne_zero b), at_]
-    simp only [Tiles.get, split, List.map_append, List.map_cons, List.append_assoc, List.cons_append]
+    change pieces.map copy ++ _ = _
+    rw [split, List.map_append, List.map_cons, List.append_assoc, List.cons_append]
   · intro c' member
     rcases List.mem_append.mp member with member | member
-    · obtain ⟨q, inside, rfl⟩ := List.mem_map.mp member
-      exact .inr ⟨q, fun same => apart (same ▸ inside), all q inside, rfl⟩
+    · obtain ⟨x, inside, rfl⟩ := List.mem_map.mp member
+      exact .inr ⟨x.1, x.2, fun same => apart (same ▸ inside), (all x inside).1, (all x inside).2, rfl⟩
     · unfold Tiles.give at member
       split at member
-      · rw [List.mem_singleton.mp member]; exact .inl rfl
+      · obtain ⟨_, -, rfl⟩ := List.mem_map.mp member
+        exact .inl rfl
       · cases member
 
-theorem list_fill {p : ι} {a r n : Nat} (fill : S.program.At p a (.fill r n)) : ∃ before,
-    T.list S p a = before ++ [⟨.global, T.source r n p, .lds, T.slot r (n % S.slots r) p⟩] := by
+/-- The copies that fill a slot. -/
+theorem list_fill {p : ι} {a r n q : Nat} (fill : S.program.At p a (.fill r n)) (piece : q < T.parts r) : ∃ before after,
+    T.list S p a = before ++ ⟨.global, T.source r n p + 256 * q, .lds, T.slot r (n % S.slots r) p + 256 * q⟩ :: after ∧
+      ∀ c' ∈ after, ∃ q', q' ≠ q ∧ c'.last = T.slot r (n % S.slots r) p + 256 * q' := by
+  obtain ⟨before, after, split⟩ := List.append_of_mem (List.mem_range.mpr piece)
+  have once := split ▸ List.nodup_range (n := T.parts r)
+  have apart : q ∉ after := (List.nodup_cons.mp (List.nodup_append.mp once).2.1).1
   have at_ : (S.program.jobs p)[a]? = some (.fill r n) := fill
-  exact ⟨_, by unfold Tiles.list; rw [at_]; rfl⟩
+  let copy (q : Nat) : Copy := ⟨.global, T.source r n p + 256 * q, .lds, T.slot r (n % S.slots r) p + 256 * q⟩
+  refine ⟨(if a = 0 then [] else T.get S p (S.program.jobs p)[a - 1]?) ++ before.map copy, after.map copy, ?_, fun c' member => ?_⟩
+  · unfold Tiles.list
+    rw [at_]
+    change _ ++ (List.range (T.parts r)).map copy = _
+    rw [split, List.map_append, List.map_cons, List.append_assoc]
+  · obtain ⟨q', inside, rfl⟩ := List.mem_map.mp member
+    exact ⟨q', fun same => apart (same ▸ inside), rfl⟩
+
+/-- The piece of a tile that has the byte. -/
+theorem InTile.piece {place parts byte : Nat} (inside : InTile place parts byte) :
+    ∃ q < parts, place + 256 * q ≤ byte ∧ byte < place + 256 * q + 256 := by
+  obtain ⟨low, high⟩ := inside
+  exact ⟨(byte - place) / 256, by omega, by omega, by omega⟩
 
 theorem copies_of_using {i : ι} {k : Nat} {space : Space} {byte : Nat} {use : Use} (h : Using S T i k space byte use) :
     copiesUse (T.list S i k) space byte use := by
   cases h with
   | slotRead here take from_ inside =>
     subst here
-    obtain ⟨before, after, split, -⟩ := list_take (T := T) take from_
-    exact ⟨_, split ▸ List.mem_append_right _ (.head _), .inl ⟨rfl, rfl, inside.1, inside.2⟩⟩
+    obtain ⟨q, piece, low, high⟩ := inside.piece
+    obtain ⟨before, after, split, -⟩ := list_take take from_ piece
+    exact ⟨_, split ▸ List.mem_append_right _ (.head _), .inl ⟨rfl, rfl, low, high⟩⟩
   | sinkWrite here take from_ inside =>
     subst here
-    obtain ⟨before, after, split, -⟩ := list_take (T := T) take from_
-    exact ⟨_, split ▸ List.mem_append_right _ (.head _), .inr ⟨rfl, rfl, inside.1, inside.2⟩⟩
+    obtain ⟨q, piece, low, high⟩ := inside.piece
+    obtain ⟨before, after, split, -⟩ := list_take take from_ piece
+    exact ⟨_, split ▸ List.mem_append_right _ (.head _), .inr ⟨rfl, rfl, low, high⟩⟩
   | sourceRead fill inside =>
-    obtain ⟨before, split⟩ := list_fill (T := T) fill
-    exact ⟨_, split ▸ List.mem_append_right _ (.head _), .inl ⟨rfl, rfl, inside.1, inside.2⟩⟩
+    obtain ⟨q, piece, low, high⟩ := inside.piece
+    obtain ⟨before, after, split, -⟩ := list_fill fill piece
+    exact ⟨_, split ▸ List.mem_append_right _ (.head _), .inl ⟨rfl, rfl, low, high⟩⟩
   | slotWrite fill inside =>
-    obtain ⟨before, split⟩ := list_fill (T := T) fill
-    exact ⟨_, split ▸ List.mem_append_right _ (.head _), .inr ⟨rfl, rfl, inside.1, inside.2⟩⟩
+    obtain ⟨q, piece, low, high⟩ := inside.piece
+    obtain ⟨before, after, split, -⟩ := list_fill fill piece
+    exact ⟨_, split ▸ List.mem_append_right _ (.head _), .inr ⟨rfl, rfl, low, high⟩⟩
 
 theorem copies_own (valid : S.Valid) (apart : T.Apart S C) (g : Group) (i : ι) (k : Nat) : ∀ c ∈ T.list S i k, c.Fits ∧
     ∀ byte, c.last ≤ byte → byte < c.last + 256 → Using S T i k c.target byte .write := by
   intro c member
   refine ⟨(copies_good valid apart g i k c member).1, fun byte low high => ?_⟩
-  rcases copy_cases member with ⟨b, r, n, p, here, at_, from_, rfl⟩ | ⟨r, n, at_, rfl⟩
-  · exact .sinkWrite here at_ from_ ⟨low, high⟩
-  · exact .slotWrite at_ ⟨low, high⟩
+  rcases copy_cases member with ⟨b, r, n, p, q, here, at_, from_, piece, rfl⟩ | ⟨r, n, q, at_, piece, rfl⟩ <;> dsimp only at low high
+  · exact .sinkWrite here at_ from_ ⟨by omega, by omega⟩
+  · exact .slotWrite at_ ⟨by omega, by omega⟩
 
 /-- The code of the waves in a launch, and what its proofs give. -/
 structure TilesIn (S : Streams ι) (T : Tiles ι) (C : Counters Group) (site : ι → Group × Fin waves) (program : Program) (start : Machine Group waves)
@@ -442,23 +477,30 @@ theorem arrives (P : TilesIn S T C site program start stages) (launched : start.
     T.Arrives S run fun n => (follow P.obeys E n).1 := by
   intro c r n p b take from_ byte small k past clear
   dsimp only at past clear
+  obtain ⟨q, piece, x, short, rfl⟩ : ∃ q < T.parts r, ∃ x < 256, byte = 256 * q + x := ⟨byte / 256, by omega, byte % 256, by omega, by omega⟩
   obtain ⟨ring, item⟩ := S.ring_take take
   obtain ⟨a, fill⟩ := find (S.fill_mem.mpr ⟨from_, S.items_iff.mpr ⟨ring, item⟩⟩)
   -- The consumer copies the tile.
   obtain ⟨n₁, before₁, here₁, next₁⟩ := last_at (pos := fun n => (follow P.obeys E n).1.pos c) rfl (P.tracked E c).next past
-  obtain ⟨front, back, split, others⟩ := list_take (T := T) take from_
-  have sink : Using S T c (b + 1) .global (T.sink c r n p + byte) .write := .sinkWrite rfl take from_ ⟨Nat.le_add_right _ _, by omega⟩
+  obtain ⟨front, back, split, others⟩ := list_take take from_ piece
+  have sink : Using S T c (b + 1) .global (T.sink c r n p + (256 * q + x)) .write := .sinkWrite rfl take from_ ⟨Nat.le_add_right _ _, by omega⟩
   obtain ⟨inside, from', m, order₁, order₂, count₁, count₂, pc₁, pc₂, seen, reach₁, reach₂, value⟩ := P.lands launched E (i := c) (n := n₁) (by omega)
-    (by rw [here₁]; exact split) small (fun c' member target => by
-      rcases others c' member with lds | ⟨p', other, from', place⟩
+    (by rw [here₁]; exact split) short (fun c' member target => by
+      rcases others c' member with lds | ⟨p', q', other, from', piece', place⟩
       · have same := target.1
         rw [lds] at same; cases same
-      · have far := clear b p' _ le_rfl (by omega) (fun same => other (congrArg Prod.snd same)) ⟨r, n, take, from', rfl⟩
-        have := target.2
-        rw [place] at this; dsimp only at this; omega)
+      · have near := target.2
+        rw [place] at near; dsimp only at near
+        by_cases same : p' = p
+        · subst same
+          have : q' ≠ q := fun same => other (by rw [same])
+          omega
+        · have far := clear b p' _ _ le_rfl (by omega) (fun equal => same (congrArg Prod.snd equal)) ⟨r, n, take, from', rfl, rfl⟩
+          omega)
+  simp only [Nat.add_assoc] at value
   rw [here₁] at inside count₁ count₂ pc₁ pc₂
   -- It found in the slot what was there when it began.
-  have found : (run m).global (T.sink c r n p + byte) = (run from').lds (site c).1 (T.slot r (n % S.slots r) p + byte) := by
+  have found : (run m).global (T.sink c r n p + (256 * q + x)) = (run from').lds (site c).1 (T.slot r (n % S.slots r) p + (256 * q + x)) := by
     obtain ⟨run', E', s, t, early, late, same, seen', last⟩ := through E reach₁ reach₂
     have count {n' : Nat} {m' : Nat} (equal : run' n' = run m') (at_ : (follow P.obeys E m').1.pos c = b + 1)
         (pc : ((run m').wave (site c).1 (site c).2).pc = workAt C (fun k => copies (T.list S c k)) (S.program.model.prog c)
@@ -474,24 +516,28 @@ theorem arrives (P : TilesIn S T C site program start stages) (launched : start.
     have first := count same count₁ (.inl pc₁)
     have final := count last count₂ (.inr pc₂)
     have grows := follow_grows P.obeys E' c late
-    obtain ⟨passed, kept⟩ := P.held E' p c r n a b (T.slot r (n % S.slots r) p + byte) fill take (Nat.le_add_right _ _) (by omega)
+    obtain ⟨passed, kept⟩ := P.held E' p c r n a b (T.slot r (n % S.slots r) p + (256 * q + x)) fill take (Nat.le_add_right _ _) (by omega)
     dsimp only at passed kept
     have := ((kept from' s (passed from' (by omega)) early (by omega)).2 .vector _).mp (by rw [seen']; exact value)
     rw [same] at this
     exact this
   -- The producer put it there.
-  obtain ⟨passed, kept⟩ := P.held E p c r n a b (T.slot r (n % S.slots r) p + byte) fill take (Nat.le_add_right _ _) (by omega)
+  obtain ⟨passed, kept⟩ := P.held E p c r n a b (T.slot r (n % S.slots r) p + (256 * q + x)) fill take (Nat.le_add_right _ _) (by omega)
   dsimp only at passed kept
   obtain ⟨n₂, before₂, here₂, next₂⟩ := last_at (pos := fun n => (follow P.obeys E n).1.pos p) rfl (P.tracked E p).next (passed from' (by omega))
-  obtain ⟨front', split'⟩ := list_fill (T := T) fill
+  obtain ⟨front', back', split', others'⟩ := list_fill fill piece
   obtain ⟨-, from₂, m₂, -, order₃, -, count₃, -, pc₃, seen₂, reach₃, -, value₂⟩ := P.lands launched E (i := p) (n := n₂) (by omega)
-    (by rw [here₂]; exact split') small (fun c' member => by cases member)
+    (by rw [here₂]; exact split') short (fun c' member target => by
+      obtain ⟨q', other, place⟩ := others' c' member
+      have near := target.2
+      rw [place] at near; dsimp only at near; omega)
+  simp only [Nat.add_assoc] at value₂
   rw [here₂] at count₃ pc₃
-  have slot : Using S T p a .lds (T.slot r (n % S.slots r) p + byte) .write := .slotWrite fill ⟨Nat.le_add_right _ _, by omega⟩
-  have given : (run m₂).lds (site p).1 (T.slot r (n % S.slots r) p + byte) = start.global (T.source r n p + byte) := by
-    refine (untouched launched ((E.reachable from₂).trans reach₃) (byte := T.source r n p + byte) fun m reached h w op member writes => ?_).2 _ _ value₂
+  have slot : Using S T p a .lds (T.slot r (n % S.slots r) p + (256 * q + x)) .write := .slotWrite fill ⟨Nat.le_add_right _ _, by omega⟩
+  have given : (run m₂).lds (site p).1 (T.slot r (n % S.slots r) p + (256 * q + x)) = start.global (T.source r n p + (256 * q + x)) := by
+    refine (untouched launched ((E.reachable from₂).trans reach₃) (byte := T.source r n p + (256 * q + x)) fun m reached h w op member writes => ?_).2 _ _ value₂
     obtain ⟨s, -, stage, -⟩ := passed_expected Group waves ι program start stages _ P.obeys P.scheduled_ m reached
-    have source : Using S T p a .global (T.source r n p + byte) .read := .sourceRead fill ⟨Nat.le_add_right _ _, by omega⟩
+    have source : Using S T p a .global (T.source r n p + (256 * q + x)) .read := .sourceRead fill ⟨Nat.le_add_right _ _, by omega⟩
     obtain ⟨i, use, -, plain, use_ | ⟨o, known, here, low, high⟩⟩ := P.writer stage member writes
     · cases use_ with
       | sourceRead => exact plain rfl
@@ -500,7 +546,7 @@ theorem arrives (P : TilesIn S T C site program start stages) (launched : start.
         have := inside'.1; have := inside'.2
         unfold Blocks at far; omega
     · exact using_no_counter P.valid P.apart source known here low high
-  have stays : (run (n₂ + 1)).lds (site p).1 (T.slot r (n % S.slots r) p + byte) = (run m₂).lds (site p).1 (T.slot r (n % S.slots r) p + byte) := by
+  have stays : (run (n₂ + 1)).lds (site p).1 (T.slot r (n % S.slots r) p + (256 * q + x)) = (run m₂).lds (site p).1 (T.slot r (n % S.slots r) p + (256 * q + x)) := by
     refine kept_trace E.step (g := (site p).1) (space := .lds) (by omega) fun n' low high h w shared op member writes => ?_
     have same : (follow P.obeys E n').1.pos p = a := by
       have := follow_grows P.obeys E p low
@@ -529,7 +575,7 @@ theorem arrives (P : TilesIn S T C site program start stages) (launched : start.
         · cases same
           have wave : ((run n').wave h w) = (run n').wave (site i).1 (site i).2 := by rw [here]
           exact P.calm E count₂ pc₂ low at_ sink op (wave ▸ member) writes
-        · have := clear b' p' _ (by omega) (by omega) same ⟨r', n'', take', from'', rfl⟩
+        · have := clear b' p' _ _ (by omega) (by omega) same ⟨r', n'', take', from'', rfl, rfl⟩
           omega
       · have far := P.apart.sinks i r' (S.ring_take take').1 n'' (S.ring_take take').2 p' c r ring n item p mine
         unfold Blocks at far; omega
@@ -554,7 +600,7 @@ theorem copied (P : TilesIn S T C site program start stages) (launched : start.L
     | ended _ _ all => exact all
     | before running | within running | behind _ _ running => rw [done] at running; cases running
   rw [P.arrives launched E c r n p b take producer byte small k (by have := free.inside; dsimp only; omega) ?_, E.start]
-  rintro b' p' place - - other ⟨r', n', take', producer', rfl⟩
+  rintro b' p' place parts - - other ⟨r', n', take', producer', rfl, rfl⟩
   have far := once c r' (S.ring_take take').1 n' (S.ring_take take').2 p' r ring n item p fun same => other (by
     cases same; rw [P.ordered.once take take'])
   unfold Blocks at far; omega
@@ -629,8 +675,13 @@ theorem digit_same {a a' W p p' : Nat} (low : p < W) (low' : p' < W) (same : a *
   subst whole
   exact ⟨rfl, by omega⟩
 
+/-- Tiles with room for `P` pieces each. -/
+theorem blocks_scaled {base a b P m n : Nat} (differ : a ≠ b) (first : m ≤ P) (second : n ≤ P) : Blocks (base + 256 * (a * P)) m (base + 256 * (b * P)) n := by
+  unfold Blocks
+  rcases Nat.lt_or_gt_of_ne differ with less | less <;> have := Nat.mul_le_mul_right P (Nat.succ_le_of_lt less) <;> rw [Nat.succ_mul] at this <;> omega
+
 theorem packed_expected : PackedExpected := by
-  intro ι _ S Group C K M low high small lowWhole highWhole below lowRoom highRoom
+  intro ι _ S Group C parts K M P low high small lowWhole highWhole below lowRoom highRoom
   let W := Fintype.card ι
   let number (i : ι) : Nat := Fintype.equivFin ι i
   have inside (i : ι) : number i < W := (Fintype.equivFin ι i).isLt
@@ -638,54 +689,53 @@ theorem packed_expected : PackedExpected := by
   have slot_lt {r s : Nat} (p : ι) (hr : r < S.rings) (hs : s < S.slots r) : (r * K + s) * W + number p < S.rings * K * W :=
     digit_lt (digit_lt hr (hs.trans_le (small r hr).1)) (inside p)
   have source_lt {r n : Nat} (p : ι) (hr : r < S.rings) (hn : n < S.total r) : (r * M + n) * W + number p < S.rings * M * W :=
-    digit_lt (digit_lt hr (hn.trans_le (small r hr).2)) (inside p)
+    digit_lt (digit_lt hr (hn.trans_le (small r hr).2.1)) (inside p)
   have sink_lt {r n : Nat} (p j : ι) (hr : r < S.rings) (hn : n < S.total r) :
       ((r * M + n) * W + number p) * W + number j < S.rings * M * W * W := digit_lt (source_lt p hr hn) (inside j)
-  have room : high + 256 * (S.rings * M * W) + 256 * (S.rings * M * W * W) ≤ 2 ^ 64 := by
+  have room : high + 256 * ((S.rings * M * W + S.rings * M * W * W) * P) ≤ 2 ^ 64 := by
     refine le_trans (Nat.le_of_eq ?_) highRoom
-    change _ = high + 256 * (S.rings * M * W * (1 + W))
+    change _ = high + 256 * (S.rings * M * W * (1 + W) * P)
     ring
-  have reach {space : Space} {base x limit : Nat} (whole : 256 ∣ base) (room : base + 256 * limit ≤ if space = .lds then 2 ^ 32 else 2 ^ 64)
-      (less : x < limit) : Copy.Reached space (base + 256 * x) := by
-    obtain ⟨q, rfl⟩ := whole
-    refine ⟨by omega, lt_of_lt_of_le ?_ room⟩
-    omega
+  have reach {space : Space} {base x limit q : Nat} (whole : 256 ∣ base) (room : base + 256 * (limit * P) ≤ if space = .lds then 2 ^ 32 else 2 ^ 64)
+      (less : x < limit) (piece : q < P) : Copy.Reached space (base + 256 * (x * P) + 256 * q) := by
+    obtain ⟨y, rfl⟩ := whole
+    have := digit_lt less piece
+    exact ⟨by omega, lt_of_lt_of_le (by omega) room⟩
   refine ⟨⟨fun r hr s hs p r' hr' s' hs' p' other => ?_, fun j r hr n hn p j' r' hr' n' hn' p' other => ?_, fun r hr n hn p j r' hr' n' hn' p' => ?_,
-    fun o known r hr => ?_, fun r hr => ⟨fun s hs p => ?_, fun n hn p => ⟨?_, fun j => ?_⟩⟩⟩,
+    fun o known r hr => ?_, fun r hr q piece => ⟨fun s hs p => ?_, fun n hn p => ⟨?_, fun j => ?_⟩⟩⟩,
     fun j r hr n hn p r' hr' n' hn' p' other => ?_⟩
   · have differ : (r * K + s) * W + number p ≠ (r' * K + s') * W + number p' := fun same => by
       obtain ⟨row, last⟩ := digit_same (inside p) (inside p') same
       obtain ⟨rfl, rfl⟩ := digit_same (hs.trans_le (small r hr).1) (hs'.trans_le (small r' hr').1) row
       exact other (by rw [number_same last])
-    change Blocks (low + 256 * ((r * K + s) * W + number p)) (low + 256 * ((r' * K + s') * W + number p'))
-    unfold Blocks; omega
+    exact blocks_scaled differ (small r hr).2.2 (small r' hr').2.2
   · have differ : ((r * M + n) * W + number p) * W + number j ≠ ((r' * M + n') * W + number p') * W + number j' := fun same =>
       other (number_same (digit_same (inside j) (inside j') same).2)
-    change Blocks (high + 256 * (S.rings * M * W + ((r * M + n) * W + number p) * W + number j))
-      (high + 256 * (S.rings * M * W + ((r' * M + n') * W + number p') * W + number j'))
-    unfold Blocks; omega
+    have apart : S.rings * M * W + ((r * M + n) * W + number p) * W + number j ≠ S.rings * M * W + ((r' * M + n') * W + number p') * W + number j' := by omega
+    exact blocks_scaled apart (small r hr).2.2 (small r' hr').2.2
   · have less := source_lt p hr hn
-    change Blocks (high + 256 * ((r * M + n) * W + number p)) (high + 256 * (S.rings * M * W + ((r' * M + n') * W + number p') * W + number j))
-    unfold Blocks; omega
+    have apart : (r * M + n) * W + number p ≠ S.rings * M * W + ((r' * M + n') * W + number p') * W + number j := by omega
+    exact blocks_scaled apart (small r hr).2.2 (small r' hr').2.2
   · have near := below o known
     split_ifs at near ⊢ with home
     · intro s _ p
       exact .inl (near.trans (Nat.le_add_right _ _))
     · exact fun n _ p => ⟨.inl (near.trans (Nat.le_add_right _ _)), fun j => .inl (near.trans (Nat.le_add_right _ _))⟩
-  · exact reach lowWhole lowRoom (slot_lt p hr hs)
-  · exact reach highWhole (limit := S.rings * M * W) (by simp only [reduceCtorEq, ite_false]; omega) (source_lt p hr hn)
+  · exact reach lowWhole lowRoom (slot_lt p hr hs) (piece.trans_le (small r hr).2.2)
+  · refine reach highWhole (limit := S.rings * M * W + S.rings * M * W * W) (by simpa only [reduceCtorEq, ite_false] using room) ?_ (piece.trans_le (small r hr).2.2)
+    exact (source_lt p hr hn).trans_le (Nat.le_add_right _ _)
   · have := sink_lt p j hr hn
-    change Copy.Reached .global (high + 256 * (S.rings * M * W + ((r * M + n) * W + number p) * W + number j))
-    exact reach highWhole (limit := S.rings * M * W + S.rings * M * W * W) (by simp only [reduceCtorEq, ite_false]; omega) (by omega)
+    have below : S.rings * M * W + ((r * M + n) * W + number p) * W + number j < S.rings * M * W + S.rings * M * W * W := by omega
+    exact reach highWhole (by simpa only [reduceCtorEq, ite_false] using room) below
+      (piece.trans_le (small r hr).2.2)
   · have differ : (r * M + n) * W + number p ≠ (r' * M + n') * W + number p' := fun same => by
       obtain ⟨row, last⟩ := digit_same (inside p) (inside p') same
-      obtain ⟨rfl, rfl⟩ := digit_same (hn.trans_le (small r hr).2) (hn'.trans_le (small r' hr').2) row
+      obtain ⟨rfl, rfl⟩ := digit_same (hn.trans_le (small r hr).2.1) (hn'.trans_le (small r' hr').2.1) row
       exact other (by rw [number_same last])
     have differ' : ((r * M + n) * W + number p) * W + number j ≠ ((r' * M + n') * W + number p') * W + number j := fun same =>
       differ (digit_same (inside j) (inside j) same).1
-    change Blocks (high + 256 * (S.rings * M * W + ((r * M + n) * W + number p) * W + number j))
-      (high + 256 * (S.rings * M * W + ((r' * M + n') * W + number p') * W + number j))
-    unfold Blocks; omega
+    have apart : S.rings * M * W + ((r * M + n) * W + number p) * W + number j ≠ S.rings * M * W + ((r' * M + n') * W + number p') * W + number j := by omega
+    exact blocks_scaled apart (small r hr).2.2 (small r' hr').2.2
 
 theorem tiles_run_expected : TilesRunExpected := by
   intro ι _ _ S waves site T content few
@@ -704,11 +754,11 @@ theorem tiles_run_expected : TilesRunExpected := by
     exact ⟨run, ⟨first, steps⟩, fair⟩
 
 theorem delivers_expected : DeliversExpected := by
-  intro ι _ _ S valid waves site K M low high content few small lowWhole highWhole behind lowRoom highRoom
+  intro ι _ _ S valid waves site parts K M P low high content few small lowWhole highWhole behind lowRoom highRoom
   obtain ⟨C, program, start, home, place, fits, known, sizes, ready, quiet, launched, global, number, run, E, F⟩ :=
-    tiles_run_expected ι S waves site (packed S K M low high) content few
+    tiles_run_expected ι S waves site (packed S parts K M P low high) content few
   have count := number K valid fun r ring => (small r ring).1
-  obtain ⟨apart, once⟩ := packed_expected ι S Unit C K M low high small lowWhole highWhole (fun o less => by
+  obtain ⟨apart, once⟩ := packed_expected ι S Unit C parts K M P low high small lowWhole highWhole (fun o less => by
     rw [home, place]; show 4 * o + 4 ≤ low; omega) lowRoom highRoom
   have passes := tiles_pass_expected ι S valid Unit waves site C _ (fits (by omega)) site.bijective (fun _ _ => rfl)
     (fun i a member => ⟨known i a member, fun _ _ => rfl⟩) sizes apart program start ready quiet
@@ -726,7 +776,7 @@ theorem misread_expected : MisreadExpected := fun _ _ _ _ _ other _ _ wrong c r 
   differ ((wrong c r p consumer producer ring n item byte small).symm.trans (right c r (other p) consumer producer' ring n item byte small))
 
 theorem shared_slot_expected : SharedSlotExpected := by
-  intro _ S _ T C r s s' p ring inside inside' other same apart
+  intro _ S _ T C r s s' p ring inside inside' some_ other same apart
   have far := apart.slots r ring s inside p r ring s' inside' p fun equal => other (congrArg (·.2.1) equal)
   rw [same] at far
   unfold Blocks at far; omega

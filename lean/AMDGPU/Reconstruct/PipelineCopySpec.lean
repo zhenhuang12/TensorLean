@@ -3,7 +3,7 @@ import AMDGPU.Reconstruct.StreamsSpec
 
 /-! Expected statements for work that copies tiles, and for pipelines whose waves copy tiles through ring buffers.
 
-A tile is 64 words, one for each lane. A producer copies tiles from global memory to a slot in LDS before it says that the slot is
+A tile has any number of pieces of 64 words, one for each lane. A producer copies tiles from global memory to a slot in LDS before it says that the slot is
 full. A consumer copies them from the slot to global memory of its own after it has waited, and then frees the slot. All 64 lanes
 work, and one lane stands for the wave in the synchronization. -/
 
@@ -77,13 +77,15 @@ def CopiedExpected : Prop :=
 /-! ### Rings that hold tiles -/
 
 /-- Where the tiles are. Each producer of a ring has a tile of its own in every slot, and each consumer one in global memory for
-every tile that it takes. -/
+every tile that it takes. The tiles of ring `r` have `parts r` pieces of 256 bytes. -/
 structure Tiles (ι : Type) where
+  parts : Nat → Nat
   slot : Nat → Nat → ι → Nat
   source : Nat → Nat → ι → Nat
   sink : ι → Nat → Nat → ι → Nat
 
-def Blocks (a b : Nat) : Prop := a + 256 ≤ b ∨ b + 256 ≤ a
+/-- `m` pieces at `a` and `n` pieces at `b` have no byte in common. -/
+def Blocks (a m b n : Nat) : Prop := a + 256 * m ≤ b ∨ b + 256 * n ≤ a
 
 namespace Tiles
 
@@ -91,13 +93,13 @@ variable [Fintype ι] (T : Tiles ι) (S : Streams ι)
 
 /-- What a producer does before it says that the slot is full. -/
 def give (i : ι) : Option Job → List Copy
-  | some (.fill r n) => [⟨.global, T.source r n i, .lds, T.slot r (n % S.slots r) i⟩]
+  | some (.fill r n) => (List.range (T.parts r)).map fun q => ⟨.global, T.source r n i + 256 * q, .lds, T.slot r (n % S.slots r) i + 256 * q⟩
   | _ => []
 
 /-- What a consumer does when it finds the slot full. -/
 noncomputable def get (j : ι) : Option Job → List Copy
-  | some (.take r n) => (Finset.univ.filter fun p => S.producer p r = true).toList.map fun p =>
-      ⟨.lds, T.slot r (n % S.slots r) p, .global, T.sink j r n p⟩
+  | some (.take r n) => ((Finset.univ.filter fun p => S.producer p r = true).toList.product (List.range (T.parts r))).map fun piece =>
+      ⟨.lds, T.slot r (n % S.slots r) piece.1 + 256 * piece.2, .global, T.sink j r n piece.1 + 256 * piece.2⟩
   | _ => []
 
 /-- The copies of wave `i` between its actions `k - 1` and `k`. -/
@@ -107,26 +109,30 @@ noncomputable def list (i : ι) (k : Nat) : List Copy :=
 /-- The tiles in use do not overlap each other or the counters. -/
 structure Apart (C : Counters Group) : Prop where
   slots : ∀ r < S.rings, ∀ s < S.slots r, ∀ p, ∀ r' < S.rings, ∀ s' < S.slots r', ∀ p', (r, s, p) ≠ (r', s', p') →
-    Blocks (T.slot r s p) (T.slot r' s' p')
-  sinks : ∀ j, ∀ r < S.rings, ∀ n < S.total r, ∀ p j', ∀ r' < S.rings, ∀ n' < S.total r', ∀ p', j ≠ j' → Blocks (T.sink j r n p) (T.sink j' r' n' p')
-  sources : ∀ r < S.rings, ∀ n < S.total r, ∀ p j, ∀ r' < S.rings, ∀ n' < S.total r', ∀ p', Blocks (T.source r n p) (T.sink j r' n' p')
+    Blocks (T.slot r s p) (T.parts r) (T.slot r' s' p') (T.parts r')
+  sinks : ∀ j, ∀ r < S.rings, ∀ n < S.total r, ∀ p j', ∀ r' < S.rings, ∀ n' < S.total r', ∀ p', j ≠ j' →
+    Blocks (T.sink j r n p) (T.parts r) (T.sink j' r' n' p') (T.parts r')
+  sources : ∀ r < S.rings, ∀ n < S.total r, ∀ p j, ∀ r' < S.rings, ∀ n' < S.total r', ∀ p',
+    Blocks (T.source r n p) (T.parts r) (T.sink j r' n' p') (T.parts r')
   counters : ∀ o < C.number, ∀ r < S.rings,
-    (if (C.home o).isSome then ∀ s < S.slots r, ∀ p, C.place o + 4 ≤ T.slot r s p ∨ T.slot r s p + 256 ≤ C.place o
-      else ∀ n < S.total r, ∀ p, (C.place o + 4 ≤ T.source r n p ∨ T.source r n p + 256 ≤ C.place o) ∧
-        ∀ j, C.place o + 4 ≤ T.sink j r n p ∨ T.sink j r n p + 256 ≤ C.place o)
-  reached : ∀ r < S.rings, (∀ s < S.slots r, ∀ p, Copy.Reached .lds (T.slot r s p)) ∧
-    ∀ n < S.total r, ∀ p, Copy.Reached .global (T.source r n p) ∧ ∀ j, Copy.Reached .global (T.sink j r n p)
+    (if (C.home o).isSome then ∀ s < S.slots r, ∀ p, C.place o + 4 ≤ T.slot r s p ∨ T.slot r s p + 256 * T.parts r ≤ C.place o
+      else ∀ n < S.total r, ∀ p, (C.place o + 4 ≤ T.source r n p ∨ T.source r n p + 256 * T.parts r ≤ C.place o) ∧
+        ∀ j, C.place o + 4 ≤ T.sink j r n p ∨ T.sink j r n p + 256 * T.parts r ≤ C.place o)
+  reached : ∀ r < S.rings, ∀ q < T.parts r, (∀ s < S.slots r, ∀ p, Copy.Reached .lds (T.slot r s p + 256 * q)) ∧
+    ∀ n < S.total r, ∀ p, Copy.Reached .global (T.source r n p + 256 * q) ∧ ∀ j, Copy.Reached .global (T.sink j r n p + 256 * q)
 
-/-- The place of the tile that consumer `c` takes with action `b` from producer `p`. -/
-def Takes (c : ι) (b : Nat) (p : ι) (place : Nat) : Prop := ∃ r n, (S.program.jobs c)[b]? = some (.take r n) ∧ S.producer p r = true ∧ place = T.sink c r n p
+/-- Consumer `c` takes a tile of producer `p` with action `b`, and writes `parts` pieces to `place`. -/
+def Takes (c : ι) (b : Nat) (p : ι) (place parts : Nat) : Prop :=
+  ∃ r n, (S.program.jobs c)[b]? = some (.take r n) ∧ S.producer p r = true ∧ place = T.sink c r n p ∧ parts = T.parts r
 
 /-- A consumer has a place of its own for each tile. -/
 def Once : Prop :=
-  ∀ c, ∀ r < S.rings, ∀ n < S.total r, ∀ p, ∀ r' < S.rings, ∀ n' < S.total r', ∀ p', (r, n, p) ≠ (r', n', p') → Blocks (T.sink c r n p) (T.sink c r' n' p')
+  ∀ c, ∀ r < S.rings, ∀ n < S.total r, ∀ p, ∀ r' < S.rings, ∀ n' < S.total r', ∀ p', (r, n, p) ≠ (r', n', p') →
+    Blocks (T.sink c r n p) (T.parts r) (T.sink c r' n' p') (T.parts r')
 
 /-- Each consumer of a ring has the tile of each item and each producer, as it was in global memory at the start. -/
 def Copied (start m : Machine Group waves) : Prop :=
-  ∀ c r p, S.consumer c r = true → S.producer p r = true → r < S.rings → ∀ n < S.total r, ∀ byte < 256,
+  ∀ c r p, S.consumer c r = true → S.producer p r = true → r < S.rings → ∀ n < S.total r, ∀ byte < 256 * T.parts r,
     m.global (T.sink c r n p + byte) = start.global (T.source r n p + byte)
 
 /-- `follow` says for each step of the machine how many actions each wave has done. It is the count that the program counters show. -/
@@ -139,7 +145,7 @@ structure Follows [DecidableEq ι] (C : Counters Group) (site : ι → Group × 
 can return anything else. -/
 def Held (site : ι → Group × Fin waves) (run : Nat → Machine Group waves) (follow : Nat → State ι) : Prop :=
   ∀ p c r n a b byte, (S.program.jobs p)[a]? = some (.fill r n) → (S.program.jobs c)[b]? = some (.take r n) →
-    T.slot r (n % S.slots r) p ≤ byte → byte < T.slot r (n % S.slots r) p + 256 →
+    T.slot r (n % S.slots r) p ≤ byte → byte < T.slot r (n % S.slots r) p + 256 * T.parts r →
     (∀ k, b < (follow k).pos c → a < (follow k).pos p) ∧
     ∀ k later, a < (follow k).pos p → k ≤ later → (follow later).pos c ≤ b + 1 →
       (run later).lds (site c).1 byte = (run k).lds (site c).1 byte ∧
@@ -148,9 +154,9 @@ def Held (site : ι → Group × Fin waves) (run : Nat → Machine Group waves) 
 /-- Once consumer `c` has done an action after the one that takes a tile, it has the tile as it was in global memory at the start. That lasts until
 `c` takes another tile to this place. -/
 def Arrives (run : Nat → Machine Group waves) (follow : Nat → State ι) : Prop :=
-  ∀ c r n p b, (S.program.jobs c)[b]? = some (.take r n) → S.producer p r = true → ∀ byte < 256, ∀ k, b + 1 < (follow k).pos c →
-    (∀ b' p' place, b ≤ b' → b' < (follow k).pos c → (b', p') ≠ (b, p) → T.Takes S c b' p' place →
-      T.sink c r n p + byte < place ∨ place + 256 ≤ T.sink c r n p + byte) →
+  ∀ c r n p b, (S.program.jobs c)[b]? = some (.take r n) → S.producer p r = true → ∀ byte < 256 * T.parts r, ∀ k, b + 1 < (follow k).pos c →
+    (∀ b' p' place parts, b ≤ b' → b' < (follow k).pos c → (b', p') ≠ (b, p) → T.Takes S c b' p' place parts →
+      T.sink c r n p + byte < place ∨ place + 256 * parts ≤ T.sink c r n p + byte) →
     (run k).global (T.sink c r n p + byte) = (run 0).global (T.source r n p + byte)
 
 end Tiles
@@ -199,7 +205,7 @@ def OverwrittenExpected : Prop :=
   ∀ (ι : Type) [Fintype ι] [DecidableEq ι] (S : Streams ι) (Group : Type) [DecidableEq Group] (waves : Nat) (T : Tiles ι)
     (site : ι → Group × Fin waves) (run : Nat → Machine Group waves) (follow : Nat → State ι) (p c : ι) (r n a b byte k later : Nat),
     (S.program.jobs p)[a]? = some (.fill r n) → (S.program.jobs c)[b]? = some (.take r n) →
-    T.slot r (n % S.slots r) p ≤ byte → byte < T.slot r (n % S.slots r) p + 256 → a < (follow k).pos p → k ≤ later → (follow later).pos c ≤ b + 1 →
+    T.slot r (n % S.slots r) p ≤ byte → byte < T.slot r (n % S.slots r) p + 256 * T.parts r → a < (follow k).pos p → k ≤ later → (follow later).pos c ≤ b + 1 →
     (run later).lds (site c).1 byte ≠ (run k).lds (site c).1 byte → ¬T.Held S site run follow
 
 /-- A program whose consumers read the slot of another producer. It is the program of `T` with other places for the tiles that they write. So
@@ -210,29 +216,30 @@ def Tiles.misread (T : Tiles ι) (other : ι → ι) : Tiles ι := { T with sink
 def MisreadExpected : Prop :=
   ∀ (ι : Type) (S : Streams ι) (Group : Type) (waves : Nat) (T : Tiles ι) (other : ι → ι) (start m : Machine Group waves),
     (T.misread other).Copied S start m → ∀ c r p n byte, S.consumer c r = true → S.producer p r = true → S.producer (other p) r = true → r < S.rings →
-    n < S.total r → byte < 256 → start.global (T.source r n p + byte) ≠ start.global (T.source r n (other p) + byte) → ¬T.Copied S start m
+    n < S.total r → byte < 256 * T.parts r → start.global (T.source r n p + byte) ≠ start.global (T.source r n (other p) + byte) → ¬T.Copied S start m
 
 /-- Two items at once in one place are not accepted. -/
 def SharedSlotExpected : Prop :=
   ∀ (ι : Type) (S : Streams ι) (Group : Type) (T : Tiles ι) (C : Counters Group) (r s s' : Nat) (p : ι), r < S.rings → s < S.slots r → s' < S.slots r →
-    s ≠ s' → T.slot r s p = T.slot r s' p → ¬T.Apart S C
+    0 < T.parts r → s ≠ s' → T.slot r s p = T.slot r s' p → ¬T.Apart S C
 
-/-- Tiles one after the other, with room for `K` slots and `M` items in each ring. -/
-noncomputable def packed (S : Streams ι) [Fintype ι] (K M low high : Nat) : Tiles ι :=
+/-- Tiles one after the other, with room for `K` slots and `M` items in each ring, and for `P` pieces in each tile. -/
+noncomputable def packed (S : Streams ι) [Fintype ι] (parts : Nat → Nat) (K M P low high : Nat) : Tiles ι :=
   let W := Fintype.card ι
   let number (i : ι) : Nat := Fintype.equivFin ι i
   let all := S.rings * M * W
-  { slot := fun r s p => low + 256 * ((r * K + s) * W + number p)
-    source := fun r n p => high + 256 * ((r * M + n) * W + number p)
-    sink := fun j r n p => high + 256 * (all + ((r * M + n) * W + number p) * W + number j) }
+  { parts
+    slot := fun r s p => low + 256 * (((r * K + s) * W + number p) * P)
+    source := fun r n p => high + 256 * (((r * M + n) * W + number p) * P)
+    sink := fun j r n p => high + 256 * ((all + ((r * M + n) * W + number p) * W + number j) * P) }
 
 /-- They fit for every loop, if the sizes stay below those of the address spaces. -/
 def PackedExpected : Prop :=
-  ∀ (ι : Type) [Fintype ι] (S : Streams ι) (Group : Type) (C : Counters Group) (K M low high : Nat),
-    (∀ r < S.rings, S.slots r ≤ K ∧ S.total r ≤ M) → 256 ∣ low → 256 ∣ high →
+  ∀ (ι : Type) [Fintype ι] (S : Streams ι) (Group : Type) (C : Counters Group) (parts : Nat → Nat) (K M P low high : Nat),
+    (∀ r < S.rings, S.slots r ≤ K ∧ S.total r ≤ M ∧ parts r ≤ P) → 256 ∣ low → 256 ∣ high →
     (∀ o < C.number, C.place o + 4 ≤ if (C.home o).isSome then low else high) →
-    low + 256 * (S.rings * K * Fintype.card ι) ≤ 2 ^ 32 →
-    high + 256 * (S.rings * M * Fintype.card ι * (1 + Fintype.card ι)) ≤ 2 ^ 64 → (packed S K M low high).Apart S C ∧ (packed S K M low high).Once S
+    low + 256 * (S.rings * K * Fintype.card ι * P) ≤ 2 ^ 32 → high + 256 * (S.rings * M * Fintype.card ι * (1 + Fintype.card ι) * P) ≤ 2 ^ 64 →
+    (packed S parts K M P low high).Apart S C ∧ (packed S parts K M P low high).Once S
 
 /-- So programs for the pipelines of `KernelsExpected` exist for all numbers of waves, tiles, blocks, groups and tasks that fit in memory, with
 such data and any contents of global memory, from a launch that meets the conditions of `TilesPassExpected`. Some fair execution of it exists. -/
@@ -256,9 +263,10 @@ def Delivers {ι : Type} [Fintype ι] [DecidableEq ι] (S : Streams ι) {waves :
 
 /-- All conditions of `TilesPassExpected` together are met by the tiles of `packed` wherever they fit. `low` is the place behind the counters in LDS. -/
 def DeliversExpected : Prop :=
-  ∀ (ι : Type) [Fintype ι] [DecidableEq ι] (S : Streams ι), S.Valid → ∀ (waves : Nat) (site : ι ≃ Unit × Fin waves) (K M low high : Nat) (content : Memory),
-    Fintype.card ι < 2 ^ 31 → (∀ r < S.rings, S.slots r ≤ K ∧ S.total r ≤ M) → 256 ∣ low → 256 ∣ high → 4 * S.counters K ≤ low →
-    low + 256 * (S.rings * K * Fintype.card ι) ≤ 2 ^ 32 → high + 256 * (S.rings * M * Fintype.card ι * (1 + Fintype.card ι)) ≤ 2 ^ 64 →
-    Delivers S site (packed S K M low high) content
+  ∀ (ι : Type) [Fintype ι] [DecidableEq ι] (S : Streams ι), S.Valid → ∀ (waves : Nat) (site : ι ≃ Unit × Fin waves) (parts : Nat → Nat)
+    (K M P low high : Nat) (content : Memory), Fintype.card ι < 2 ^ 31 → (∀ r < S.rings, S.slots r ≤ K ∧ S.total r ≤ M ∧ parts r ≤ P) →
+    256 ∣ low → 256 ∣ high → 4 * S.counters K ≤ low →
+    low + 256 * (S.rings * K * Fintype.card ι * P) ≤ 2 ^ 32 → high + 256 * (S.rings * M * Fintype.card ι * (1 + Fintype.card ι) * P) ≤ 2 ^ 64 →
+    Delivers S site (packed S parts K M P low high) content
 
 end AMDGPU.Pipeline

@@ -1,8 +1,8 @@
 {
- "utc": "2027-01-01T11:29:59.207038+00:00",
+ "utc": "2027-01-01T12:43:20.707102+00:00",
  "target": "gfx942",
  "target_id": "gfx942:sramecc+:xnack-",
- "sequences_sha256": "bde65dd604a8181ec398c54ca5d56bbc8c8c4b6c54b27a5c2f8c4f09ec72445e",
+ "sequences_sha256": "3df59ca167600e15781fb076c46dfc9f266b008f5255005f0b26e7032992c770",
  "cases": {
   "vote_all": {
    "compared": 1029,
@@ -5015,6 +5015,15 @@
    "failure_count": 0,
    "first": []
   },
+  "end_side": {
+   "compared": 2080,
+   "failure_count": 0,
+   "first": []
+  },
+  "end_side_mutant": {
+   "wrong_words": 542,
+   "failure_count": 0
+  },
   "poll": {
    "workgroups": 16,
    "rounds": 12,
@@ -5087,10 +5096,10 @@
   },
   "numbered_mutants": {
    "old_words_found": {
-    "numbered_without_wait_0": 2150340,
+    "numbered_without_wait_0": 2150321,
     "numbered_without_wait_1": 2388344,
-    "numbered_without_wait_2": 2299268,
-    "numbered_without_wait_3": 2110499,
+    "numbered_without_wait_2": 2299275,
+    "numbered_without_wait_3": 2110675,
     "numbered_always_counted": 1258750
    },
    "failure_count": 0
@@ -5103,5 +5112,5 @@
  },
  "failures": [],
  "lanes_with_old_bytes_after_vector_wait": 409600,
- "old_reads_without_writeback": 16278
+ "old_reads_without_writeback": 16308
 }
