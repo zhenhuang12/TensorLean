@@ -59,15 +59,21 @@ theorem BlockLoop.Values.after (holds : loop.Values target G env S V sees line) 
   have few := holds.few
   exact (holds.rows prior rest block split).step accurate (by omega) (holds.less split) state
 
+/-- What the kernel holds at the end. -/
+theorem BlockLoop.Values.reached (holds : loop.Values target G env S V sees line) (accurate : Approximate (device target)) :
+    ∃ m, State G env S V line (loop.blocks.length + 1) (seenKeys sees loop.reach) loop.last.top
+      loop.last.mass loop.last.sums m := by
+  have state := holds.after accurate (prior := loop.blocks) (rest := []) rfl
+  have all : loop.reach = loop.origin + sizeOf loop.blocks + loop.last.size := by
+    simp [BlockLoop.reach, BlockLoop.all, sizeOf, Nat.add_assoc]
+  rwa [← all] at state
+
 /-- What the kernel holds at the end for a row that sees a key. The largest score is then a number. -/
 theorem BlockLoop.Values.final (holds : loop.Values target G env S V sees line) (accurate : Approximate (device target))
     (some_ : (seenKeys sees loop.reach).Nonempty) :
     ∃ m : ℚ, State G env S V line (loop.blocks.length + 1) (seenKeys sees loop.reach) loop.last.top
       loop.last.mass loop.last.sums m := by
-  obtain ⟨m, state⟩ := holds.after accurate (prior := loop.blocks) (rest := []) rfl
-  have all : loop.reach = loop.origin + sizeOf loop.blocks + loop.last.size := by
-    simp [BlockLoop.reach, BlockLoop.all, sizeOf, Nat.add_assoc]
-  rw [← all] at state
+  obtain ⟨m, state⟩ := holds.reached accurate
   cases m with
   | bot => exact absurd (best_empty state.best) some_.ne_empty
   | coe m => exact ⟨m, state⟩
@@ -184,17 +190,6 @@ theorem rounded_quotient {k g : ℕ} (hk : k < 4) (hg : g < 16) {lane : Fin 64} 
     push_cast at this
     exact this.trans (add_le_add (mul_le_mul_of_nonneg_right (by norm_num [bf16Unit]) (abs_nonneg _))
       (by norm_num [bf16Eta]))
-
-/-- Column `g` of group `k`, divided and rounded to bf16. -/
-theorem rounded_value {k g : ℕ} (hk : k < 4) (hg : g < 16) {lane : Fin 64} (here : lane.val % 32 = line) {c : ℕ}
-    (c_eq : c = 32 * k + (8 * (g / 4) + 4 * (lane / 32) + g % 4)) :
-    ∃ b : ℚ, F32.number? (F32.ofBf16 (F32.toBf16 target (F32.mul target (G.value env loop.factor lane)
-        (G.value env (nth loop.last.sums (16 * k + g)) lane)))) = some b ∧
-      |(b : ℝ) - column S (fun key => V key c) m (seenKeys sees loop.reach) /
-          mass S m (seenKeys sees loop.reach)| ≤
-        5 / 100 * (columnSize S (fun key => V key c) m (seenKeys sees loop.reach) /
-          mass S m (seenKeys sees loop.reach)) + 1 / 100000 :=
-  (rounded_quotient holds accurate state hk hg here c_eq).2
 
 /-- The logarithm of the sum of `e ^ score`. -/
 theorem logSum_value {lane : Fin 64} (here : lane.val % 32 = line) :
@@ -328,6 +323,61 @@ theorem logSum_eq (S : ℕ → ℝ) (m : ℚ) {T : Finset ℕ} (some_ : T.Nonemp
   rw [mass_eq, Real.log_mul this.ne' (Real.exp_pos _).ne', Real.log_exp]
   ring
 
+/-- The quotient in a row that sees no key. The kernel divides by 1, and the weighted sum is almost 0. -/
+theorem BlockLoop.Values.empty_quotient (holds : loop.Values target G env S V sees line)
+    (state : State G env S V line (loop.blocks.length + 1) (seenKeys sees loop.reach) loop.last.top
+      loop.last.mass loop.last.sums ⊥) {k g : ℕ} (hk : k < 4) (hg : g < 16) {lane : Fin 64} (here : lane.val % 32 = line) :
+    F32.isNaN (F32.mul target (G.value env loop.factor lane) (G.value env (nth loop.last.sums (16 * k + g)) lane)) = false ∧
+    ∃ b : ℚ, F32.number? (F32.ofBf16 (F32.toBf16 target (F32.mul target (G.value env loop.factor lane)
+        (G.value env (nth loop.last.sums (16 * k + g)) lane)))) = some b ∧ |(b : ℝ)| ≤ 1 / 100000 := by
+  have ok := holds.ok
+  unfold BlockLoop.valuesOk at ok
+  simp only [Bool.and_eq_true] at ok
+  obtain ⟨p, np, near⟩ := state.sums lane here k hk g hg
+  change |(p : ℝ)| ≤ 1 / 10 ^ 12 at near
+  have near : |1 * p| ≤ 1 / 10 ^ 12 := by
+    rw [one_mul]
+    exact (Rat.cast_le (K := ℝ)).mp (by push_cast; exact near)
+  have closed := BlockRow.mask_hides holds.wf ok.2.2.2.2 (state.top lane here)
+  have one : F32.number? (G.value env loop.factor lane) = some 1 := by
+    rw [Graph.matches_sound holds.wf env _ _ ok.2.2.1]
+    simp only [factorTerm, oneTerm, Term.eval, Op.eval, LaneOp.eval, List.map_cons, List.map_nil, closed]
+    exact number?_one
+  obtain ⟨r, nr, cr⟩ := (operation_error_expected target _ _ _ _ _ _ one np np).2.1
+    (noOverflow_of_real (near.trans (by norm_num)))
+  have product : |r| ≤ 1 / 10 ^ 11 := by
+    have := rounded_below cr near (e := 1 / 10 ^ 12) (by norm_num [unit32, eta32])
+    have := abs_sub_abs_le_abs_sub r (1 * p)
+    linarith
+  obtain ⟨nb, cb⟩ := to_bf16_error target nr (by rw [F32.bf16_maxFinite]; exact product.trans_lt (by norm_num))
+  refine ⟨number_not_nan nr, _, nb, ?_⟩
+  have scaled := mul_le_mul_of_nonneg_left product (show 0 ≤ bf16Unit by norm_num [bf16Unit])
+  have error : bf16Unit * (1 / 10 ^ 11) + bf16Eta ≤ 1 / 10 ^ 7 := by norm_num [bf16Unit, bf16Eta]
+  have := abs_sub_abs_le_abs_sub (Spec.Numerics.FloatFormat.bf16.round r) r
+  have : |Spec.Numerics.FloatFormat.bf16.round r| ≤ 1 / 100000 := by linarith
+  have := (Rat.cast_le (K := ℝ)).mpr this
+  push_cast at this
+  exact this
+
+/-- Column `g` of group `k`, divided and rounded to bf16. A row that sees no key has the mean 0. -/
+theorem BlockLoop.Values.mean_near (holds : loop.Values target G env S V sees line) (accurate : Approximate (device target))
+    {k g : ℕ} (hk : k < 4) (hg : g < 16) {lane : Fin 64} (here : lane.val % 32 = line) {c : ℕ}
+    (c_eq : c = 32 * k + (8 * (g / 4) + 4 * (lane / 32) + g % 4)) :
+    F32.isNaN (F32.mul target (G.value env loop.factor lane) (G.value env (nth loop.last.sums (16 * k + g)) lane)) = false ∧
+    ∃ b : ℚ, F32.number? (F32.ofBf16 (F32.toBf16 target (F32.mul target (G.value env loop.factor lane)
+        (G.value env (nth loop.last.sums (16 * k + g)) lane)))) = some b ∧
+      |(b : ℝ) - mean S (fun key => V key c) (seenKeys sees loop.reach)| ≤
+        5 / 100 * meanSize S (fun key => V key c) (seenKeys sees loop.reach) + 1 / 100000 := by
+  obtain ⟨m, state⟩ := holds.reached accurate
+  cases m with
+  | bot =>
+    obtain ⟨number, b, found, near⟩ := holds.empty_quotient state hk hg here
+    refine ⟨number, b, found, ?_⟩
+    simpa [best_empty state.best, mean, meanSize] using near
+  | coe m =>
+    have quotient := rounded_quotient holds accurate state hk hg here c_eq
+    rwa [column_eq, columnSize_eq] at quotient
+
 theorem BlockLoop.Values.logSum {lane : Fin 64} (holds : loop.Values target G env S V sees (lane % 32))
     (accurate : Approximate (device target)) (some_ : (seenKeys sees loop.reach).Nonempty) :
     ∃ s : ℚ, F32.number? (G.value env loop.logSum lane) = some s ∧
@@ -406,7 +456,7 @@ theorem Loop.Holds.values (holds : loop.Holds target G env i Q K V sees line) (c
 /-- The bf16 number in half `e` of word `j` of store `k`: column `8 * (2 * k + lane / 32) + 2 * j + e`. -/
 theorem Loop.output_value {lane : Fin 64} (holds : loop.Holds target G env i Q K V sees (lane % 32))
     (close : ChainClose (device target)) (accurate : Approximate (device target))
-    (transpose : BlockTranspose (device target)) (some_ : (seenKeys sees loop.reach).Nonempty)
+    (transpose : BlockTranspose (device target))
     {k j e c : ℕ} (hk : k < 8) (hj : j < 4) (he : e < 2)
     (c_eq : c = 8 * (2 * k + lane / 32) + 2 * j + e) :
     ∃ b : ℚ, F32.number? (F32.ofBf16 ((G.value env (nth loop.outputs (4 * k + j)) lane).extractLsb' (16 * e) 16)) =
@@ -414,14 +464,12 @@ theorem Loop.output_value {lane : Fin 64} (holds : loop.Holds target G env i Q K
       |(b : ℝ) - mean (score Q K (32 * i + lane % 32)) (fun key => V key c) (seenKeys sees loop.reach)| ≤
         5 / 100 * meanSize (score Q K (32 * i + lane % 32)) (fun key => V key c) (seenKeys sees loop.reach) +
           1 / 100000 := by
-  obtain ⟨m, state⟩ := (holds.values close transpose).final accurate some_
   obtain ⟨from_, at_, word⟩ := output_half holds.wf holds.ok env lane hk hj he
-  obtain ⟨b, number, near⟩ := rounded_value (holds.values close transpose) accurate state (k := k / 2)
+  obtain ⟨-, b, number, near⟩ := (holds.values close transpose).mean_near accurate (k := k / 2)
     (g := 8 * (k % 2) + (4 * (lane / 32) + 2 * (j % 2)) + e) (by omega) (by omega) (lane := from_) (by omega) (c := c)
     (by omega)
   rw [show 16 * (k / 2) + (8 * (k % 2) + (4 * (lane.val / 32) + 2 * (j % 2)) + e) =
     8 * k + (4 * (lane.val / 32) + 2 * (j % 2)) + e by omega, ← word] at number
-  rw [column_eq, columnSize_eq] at near
   exact ⟨b, number, near⟩
 
 /-- The logarithm of the sum of `e ^ score`. -/

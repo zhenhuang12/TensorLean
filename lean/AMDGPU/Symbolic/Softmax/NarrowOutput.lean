@@ -38,17 +38,16 @@ weighted mean of the values that row `32 * i + lane % 32` sees. -/
 theorem NarrowLoop.output_value {swapped : Bool} {outputs : List Id} (ok : loop.outputsOk target G swapped outputs = true) {lane : Fin 64}
     (holds : loop.Holds target G env i Q K V sees (lane % 32)) (close : ChainCloseBy (device target) 8)
     (hides : ChainHides (device target) 8) (accurate : Approximate (device target))
-    (some_ : (seenKeys sees loop.reach).Nonempty) {n g e c : ℕ} (hn : n < 4)
+    {n g e c : ℕ} (hn : n < 4)
     (hg : g < 8) (he : e < 2) (c_eq : c = 32 * n + 8 * (g / 2) + 4 * (lane / 32) + 2 * (g % 2) + e) :
     ∃ b : ℚ, F32.number? (F32.ofBf16 ((G.value env (nth outputs (8 * n + g)) lane).extractLsb' (16 * e) 16)) = some b ∧
       |(b : ℝ) - mean (score Q K (32 * i + lane % 32)) (fun key => V key c) (seenKeys sees loop.reach)| ≤
         5 / 100 * meanSize (score Q K (32 * i + lane % 32)) (fun key => V key c)
           (seenKeys sees loop.reach) + 1 / 100000 := by
   have values := holds.values close hides
-  obtain ⟨m, state⟩ := values.final accurate some_
   have packed := List.all_eq_true.mp ok (8 * n + g) (List.mem_range.mpr (by omega))
   have number (s : ℕ) (hs : s < 2) :=
-    rounded_quotient values accurate state (k := n) (g := 2 * g + s) hn (by omega) (lane := lane) rfl rfl
+    values.mean_near accurate (k := n) (g := 2 * g + s) hn (by omega) (lane := lane) rfl rfl
   have place (s : ℕ) : 16 * n + (2 * g + s) = 2 * (8 * n + g) + s := by omega
   simp only [place] at number
   have value := congrFun (Graph.matches_sound holds.wf env _ _ packed) lane
@@ -60,7 +59,6 @@ theorem NarrowLoop.output_value {swapped : Bool} {outputs : List Id} (ok : loop.
     (by rw [first]; exact (number 0 (by decide)).1) (by rw [second]; exact (number 1 (by decide)).1)
   rw [first, second] at both
   obtain ⟨-, b, found, near⟩ := number e he
-  rw [column_eq, columnSize_eq] at near
   refine ⟨b, ?_, ?_⟩
   · rw [value, both, ← found]
     interval_cases e
