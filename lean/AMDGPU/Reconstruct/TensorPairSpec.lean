@@ -1,4 +1,5 @@
 import AMDGPU.Lowering.Instr.PollSpec
+import AMDGPU.Reconstruct.NumberedCodeSpec
 import AMDGPU.Reconstruct.TensorAllocSpec
 
 /-! Expected statements for `tcgen05.alloc`, `tcgen05.dealloc` and `tcgen05.relinquish_alloc_permit` with `.cta_group::2`, which a warp of each
@@ -102,14 +103,16 @@ structure PairStep (c : PairRegs) (op : AllocOp) (run : Nat → Machine Group wa
 /-- A word of 4 bytes at a place of one of the spaces. -/
 def WordAt (space : Space) (place : Nat) (space' : Space) (byte : Nat) : Prop := space' = space ∧ place ≤ byte ∧ byte < place + 4
 
-/-- What the two warps may assume of each other and of all others. Only the leader writes `answer` and its target, and only the follower writes
-`ask` and its target. Neither of the words ever decreases, and before the operation they are from the operation before. Once the leader is past
-the operation it answers again only after the follower has asked again. -/
-structure PairRules (c : PairRegs) (run : Nat → Machine Group waves) (leader follower : Group × Fin waves) (round goLead goFollow stopLead : Nat)
+/-- What the two warps may assume of each other and of all others. Until the leader is past the operation, only the leader writes `answer` and its
+target. Until the follower is past it, only the follower writes `ask` and its target. Neither of the two words ever decreases, and before the
+operation they are from the operation before. Once the leader is past the operation, `answer` changes only after the follower has asked again. -/
+structure PairRules (c : PairRegs) (run : Nat → Machine Group waves) (leader follower : Group × Fin waves) (round goLead goFollow stopLead stopFollow : Nat)
     (targetLead targetFollow : Nat) : Prop where
   leads : ∀ k, goLead ≤ k → (run (k + 1)).wave leader.1 leader.2 = (run k).wave leader.1 leader.2 →
+    (∀ b, goLead < b → b ≤ k → ¬Rests leader.1 leader.2 stopLead (run b)) →
     OwnSame (fun space byte => WordAt .global c.answer space byte ∨ WordAt .lds targetLead space byte) leader.1 (run k) (run (k + 1))
   follows : ∀ k, goFollow ≤ k → (run (k + 1)).wave follower.1 follower.2 = (run k).wave follower.1 follower.2 →
+    (∀ b, goFollow < b → b ≤ k → ¬Rests follower.1 follower.2 stopFollow (run b)) →
     OwnSame (fun space byte => WordAt .global c.ask space byte ∨ WordAt .lds targetFollow space byte) follower.1 (run k) (run (k + 1))
   ask : counter (run goFollow) c.ask = 512 * round
   answer : counter (run goLead) c.answer < 512 * (round + 1)
@@ -123,13 +126,13 @@ run both get past it. An `alloc` needs for this that the word of the columns in 
 def PairedExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
   ∀ (program : Program) (run : Nat → Machine Group waves) (c : PairRegs) (op : AllocOp) (leader follower : Group × Fin waves)
     (n held round goLead goFollow pcLead pcFollow stopLead stopFollow targetLead targetFollow : Nat) (laneLead laneFollow : Fin 64),
-    c.Apart → ValidColumns n → c.Leads program op pcLead stopLead → c.Follows program op pcFollow stopFollow → 512 * (round + 2) ≤ 2 ^ 32 →
+    c.Apart → Positive program → ValidColumns n → c.Leads program op pcLead stopLead → c.Follows program op pcFollow stopFollow → 512 * (round + 2) ≤ 2 ^ 32 →
     (∀ k, (run k).Step program (run (k + 1))) →
     Rests leader.1 leader.2 pcLead (run goLead) → c.Ready ((run goLead).wave leader.1 leader.2).regs laneLead n round targetLead →
     Rests follower.1 follower.2 pcFollow (run goFollow) →
     c.Ready ((run goFollow).wave follower.1 follower.2).regs laneFollow n round targetFollow →
     held < 512 → (op = .dealloc → (((run goLead).wave leader.1 leader.2).regs.sgpr c.best).toNat = held) →
-    PairRules c run leader follower round goLead goFollow stopLead targetLead targetFollow →
+    PairRules c run leader follower round goLead goFollow stopLead stopFollow targetLead targetFollow →
     let past (wave : Group × Fin waves) (stop target first k : Nat) : Prop := Rests wave.1 wave.2 stop (run k) ∧
       (op = .alloc → (((run k).lds wave.1).read target).toNat = first)
     (((∀ k, goLead ≤ k → ((run k).wave leader.1 leader.2).status = .running) ∧

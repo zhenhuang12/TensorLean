@@ -87,6 +87,9 @@ structure Acts (r : Regs) (lane : Fin 64) : Prop where
 
 end WarpRegs
 
+/-- Instructions take space, as all decoded ones do. -/
+def Positive (program : Program) : Prop := ∀ pc entry, program pc = some entry → 0 < entry.2
+
 /-- The bytes of a word belong to `own`. -/
 def Owns (own : Space → Nat → Prop) (space : Space) (place : Nat) : Prop := ∀ k < 4, own space (place + k)
 
