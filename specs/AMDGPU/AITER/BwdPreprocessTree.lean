@@ -33,7 +33,7 @@ def wordPlaces (G : Graph) (log : Log (Option Wide)) (id : Id) : Option Factor :
   match G.get id with
   | some ⟨.readBuffer false delta, [low, high, offset, records']⟩ =>
     bif G.const? records' == some records && (delta % 2).beq 0 then
-      (s.pointer G low high).bind fun pointer => (G.wideMasked log depth offset).bind fun masked =>
+      (s.pointer G low high).bind fun pointer => (G.wideMasked log guardDepth offset).bind fun masked =>
         bif pointer.beq 0 || pointer.beq 2 then
           (s.wideInputPlace (strides pointer) masked).map fun place =>
             ⟨pointer, masked.guard.on, place.1, place.2, delta / 2⟩
@@ -79,15 +79,28 @@ def isProduct (G : Graph) (factors : Log Factor) (x y lane m d : Nat) : Bool :=
   (s.isElement G factors 0 x lane m d && s.isElement G factors 2 y lane m d) ||
     (s.isElement G factors 2 x lane m d && s.isElement G factors 0 y lane m d)
 
+/-- The node and the lane whose value a node takes in this lane, for a node that only moves values. -/
+def source (G : Graph) (id : Id) (lane : Nat) : Option (Id × Nat) :=
+  match G.get id with
+  | some ⟨.permute select, [a]⟩ =>
+    let lane := Fin.ofNat 64 lane
+    bif select.inRange lane then force (select.source lane).val fun lane => some (a, lane) else none
+  | some ⟨.atLane from', [a]⟩ => some (a, from'.val)
+  | some ⟨.lanes .select, [condition, a, b]⟩ =>
+    match G.get condition with
+    | some ⟨.laneBit, [low, high]⟩ =>
+      match G.const? low, G.const? high with
+      | some low, some high => some (bif (pair (BitVec.ofNat 32 low) (BitVec.ofNat 32 high)).getLsbD lane then a else b, lane)
+      | _, _ => none
+    | _ => none
+  | _ => none
+
 /-- The node computes the tree for row `m` in this lane. -/
 def agrees (G : Graph) (factors : Log Factor) (target : Target) (m : Nat) :
     Nat → DotTree → Id → Nat → Bool
   | 0, _, _, _ => false
   | fuel + 1, tree, id, lane =>
     match G.get id with
-    | some ⟨.permute select, [a]⟩ =>
-      let lane := Fin.ofNat 64 lane
-      select.inRange lane && force (select.source lane).val (agrees G factors target m fuel tree a)
     | some ⟨.lanes (.fadd target'), [a, b]⟩ =>
       match tree with
       | .sum left right => decide (target' = target) &&
@@ -103,10 +116,12 @@ def agrees (G : Graph) (factors : Log Factor) (target : Target) (m : Nat) :
       | .fused d rest => decide (target' = target) && (s.isProduct G factors a b lane m d &&
           agrees G factors target m fuel rest c lane)
       | _ => false
-    | _ => false
+    | _ => match source G id lane with
+      | some (a, lane) => agrees G factors target m fuel tree a lane
+      | none => false
 
 /-- How many nodes lie between a stored word and a factor at most. -/
-def height : Nat := 24
+def height : Nat := 40
 
 /-- Every word that a wave stores to LDS before the barrier is the tree of its row. `rows` names the row
 of each word of LDS. -/
@@ -118,15 +133,15 @@ def treesOk (G : Graph) (factors : Log Factor) (target : Target) (tree : DotTree
         m.blt s.preBlock && s.agrees G factors target m height tree word.2 lane
     | none => false
 
-/-- Each entry of `Delta` that a wave stores is the word of its row, loaded from LDS after the barrier. -/
+/-- Each entry of `Delta` that a wave stores is the word of its row, loaded from LDS in interval `final`. -/
 def deltaOk (G : Graph) (log : Log (Option Wide)) (bytes : Nat) (rows : List Nat) (places : Places)
-    (wave : Nat) : Event → Bool
-  | .access _ (.store _ _ (.buffer _ _ offset _) data) =>
-    match (G.wideMasked log depth offset).bind fun masked =>
+    (wave final : Nat) : Event → Bool
+  | .access _ (.store _ _ (.buffer _ _ offset _) data _) =>
+    match (G.wideMasked log guardDepth offset).bind fun masked =>
         (s.wideDeltaPlace masked).map (masked.guard.on, ·), data with
     | some (on, m), [(0, stored)] =>
       match G.get stored with
-      | some ⟨.readLds 1 delta, [address]⟩ => (List.range 64).all fun lane => force lane fun lane =>
+      | some ⟨.readLds interval delta, [address]⟩ => interval.beq final && (List.range 64).all fun lane => force lane fun lane =>
           bif (Lanes.lane on lane).beq 0 then true
           else match places.at_ address wave lane with
             | some start => force (start + delta) fun byte => (byte % 4).beq 0 && ((byte + 4).ble bytes &&
@@ -141,7 +156,7 @@ def scalarOk (G : Graph) (kernargBytes : Nat) : Event → Bool
   | .access _ (.sload _ low high delta count) => (delta % 4).beq 0 &&
       ((G.isSgpr 0 low && (G.isSgpr 1 high && (delta + 4 * count).ble kernargBytes)) ||
         (s.varlen && (s.rowPointer G low high && (delta + 4 * count).ble 8)))
-  | .access _ (.store low high (.buffer ..) _) => G.isOnes low && G.isOnes high
+  | .access _ (.store low high (.buffer ..) _ _) => G.isOnes low && G.isOnes high
   | _ => true
 
 /-- What a wave stores to LDS and to `Delta`. -/
@@ -150,7 +165,7 @@ def waveReduces (G : Graph) (target : Target) (bytes : Nat) (tree : DotTree) (ro
   let log := G.wides (s.uniform G wave)
   let places := Checked.places G s.waves events
   s.treesOk G (s.factors G log) target tree rows places (ldsStores 0 events) wave &&
-    events.all (s.deltaOk G log bytes rows places wave)
+    events.all (s.deltaOk G log bytes rows places wave 1)
 
 end Shape
 
@@ -169,8 +184,8 @@ partial def findTree (G : Graph) (factors : Log Factor) (id : Id) (lane : Fin 64
   let product (a : Id) : Nat × Nat := match element a with
     | some d => (d, zeros)
     | none => (zeros, zeros + 1)
+  if let some (a, lane) := source G id lane then findTree G factors a (Fin.ofNat 64 lane) zeros else
   match G.get id with
-  | some ⟨.permute select, [a]⟩ => findTree G factors a (select.source lane) zeros
   | some ⟨.lanes (.fadd _), [a, b]⟩ => do
     let (left, zeros) ← findTree G factors a lane zeros
     let (right, zeros) ← findTree G factors b lane zeros
@@ -184,8 +199,8 @@ partial def findTree (G : Graph) (factors : Log Factor) (id : Id) (lane : Fin 64
 
 /-- The row that a node reduces in one lane. -/
 partial def findRow (G : Graph) (factors : Log Factor) (id : Id) (lane : Fin 64) : Option Nat :=
+  if let some (a, lane) := source G id lane then findRow G factors a (Fin.ofNat 64 lane) else
   match G.get id with
-  | some ⟨.permute select, [a]⟩ => findRow G factors a (select.source lane)
   | some ⟨.lanes (.fadd _), [a, b]⟩ => (findRow G factors a lane).or (findRow G factors b lane)
   | some ⟨.lanes _, [a, _]⟩ | some ⟨.lanes _, [a, _, _]⟩ => (factors.get a).bind fun factor =>
       if Lanes.lane factor.on lane = 0 then none else some (Lanes.lane factor.m lane)

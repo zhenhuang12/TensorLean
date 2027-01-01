@@ -11,6 +11,7 @@ import unittest
 from dataclasses import replace
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/lint"))
@@ -132,6 +133,31 @@ class DifferenceTests(unittest.TestCase):
         self.rejects(
             "must state its differences", "pass", replace(self.equal, differences=None)
         )
+
+    def test_restricted_is_never_a_pass(self):
+        checks = {"thm": replace(self.equal.checks["thm"], outcome="restricted")}
+        restricted = replace(self.served, checks=checks)
+        self.check("review", restricted)
+        self.rejects("need the approval", "pass", restricted)
+        self.rejects("has not approved this difference", "approved", restricted)
+        self.approve()
+        self.check("approved", restricted)
+        self.rejects("need the approval", "pass", restricted)
+        for state in ("pass", "review", "approved"):
+            silent = replace(restricted, differences=())
+            self.rejects("restricted result is a difference", state, silent, goal=OTHER)
+
+    def test_row_without_every_code_object_stays_in_review(self):
+        other = replace(self.served, module=certificate(instance="other"))
+        plain = replace(self.equal, module=certificate(instance="other"))
+        self.approve()
+        with patch.dict(contracts.CODE_OBJECTS, {f"AMDGPU/gfx950/{KERNEL}": 2}):
+            self.check("review", self.served)
+            self.rejects("1 of 2 code objects", "approved", self.served)
+            self.rejects("1 of 2 code objects", "approved", self.served, self.served)
+            self.rejects("1 of 2 code objects", "pass", self.equal, goal=OTHER)
+            self.check("approved", self.served, other)
+            self.check("pass", self.equal, plain, goal=OTHER)
 
     def write_unwritten(self, kernel=KERNEL):
         part = {"targets": ["gfx950"], "goals": [GOAL, OTHER], "kernels": [kernel]}

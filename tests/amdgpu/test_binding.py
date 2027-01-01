@@ -2,11 +2,13 @@
 
 import hashlib
 import json
+import re
 import shutil
 import subprocess
 import sys
 import tempfile
 import unittest
+from dataclasses import replace
 from pathlib import Path
 from unittest.mock import patch
 from zipfile import ZipFile
@@ -42,9 +44,20 @@ def extract_kernel(archive, folder):
         data = json.loads(source.read("capture.json"))
         digest = data["launches"][1]["code_object_sha256"]
         folder.mkdir(parents=True)
-        for name in ("kernel.hsaco", "kernel.json"):
+        for name in ("kernel.hsaco", "kernel.json", "kernel.ttir"):
             (folder / name).write_bytes(source.read(f"{digest}/{name}"))
     return data
+
+
+def fixed_program(folder, program):
+    """The fields of a contract that fix this program."""
+    places = program.get("places")
+    return {
+        "capture_sha256": verify.program_digest(program),
+        "code_object_sha256": verify.sha256(folder / "kernel.hsaco"),
+        "descriptor": tuple(program["descriptor"]),
+        "places": places and tuple(map(tuple, places)),
+    }
 
 
 class LakeTests(unittest.TestCase):
@@ -162,7 +175,7 @@ class ProgramTests(unittest.TestCase):
         self.data = extract_kernel("fa2-delta-gfx950-git-head.zip", self.folder)
         self.program, self.words = verify.read_program(self.folder, SYMBOL, "gfx950")
         self.contract = contracts.Contract(
-            f"{INSTANCE}/Goal.lean", {}, verify.program_digest(self.program)
+            f"{INSTANCE}/Goal.lean", {}, **fixed_program(self.folder, self.program)
         )
         self.record = {"program": self.program, "launches": self.data["launches"]}
 
@@ -243,6 +256,369 @@ class ProgramTests(unittest.TestCase):
                 verify.select_dispatch(bindings, SOURCE, self.data, programs)
 
 
+class UsesTests(unittest.TestCase):
+    """`uses.json` says which variants and configs compile to the code object."""
+
+    def test_uses_belong_to_the_program(self):
+        folder = temporary(self) / "kernel"
+        extract_kernel("fa2-delta-gfx950-git-head.zip", folder)
+        plain, _ = verify.read_program(folder, SYMBOL, "gfx950")
+        self.assertNotIn("places", plain)
+        digests = {verify.program_digest(plain)}
+        for places in ([[2, 0]], [[2, 1]]):
+            (folder / "uses.json").write_text(json.dumps(places))
+            program, _ = verify.read_program(folder, SYMBOL, "gfx950")
+            self.assertEqual(program["places"], places)
+            digests.add(verify.program_digest(program))
+        self.assertEqual(len(digests), 3)
+
+
+class RegisteredDeltaTests(unittest.TestCase):
+    """The contracts of `_bwd_preprocess` against the official captures, without reading a certificate."""
+
+    def setUp(self):
+        self.root = temporary(self)
+        with ZipFile(
+            ROOT / "docs/amdgpu/evidence/bwd-preprocess-variants.zip"
+        ) as archive:
+            self.tables = {
+                target: json.loads(archive.read(f"table-{target}.json"))
+                for target in ("gfx950", "gfx942")
+            }
+
+    def cases(self):
+        for target, table in self.tables.items():
+            for goal in contracts.BWD_PREPROCESS_GOALS:
+                source = f"proofs/FA2/flash_bwd_dot_do_o_kernel/{goal}/Goal.lean"
+                (rule,) = contracts.contracts_for(target, source)
+                folder = self.root / target / goal / Path(rule.module).parent
+                data = extract_kernel(f"fa2-delta-{target}-git-head.zip", folder)
+                digest = verify.sha256(folder / "kernel.hsaco")
+                places = sorted(
+                    [variant, config]
+                    for config, row in enumerate(table)
+                    for variant, compiled in enumerate(row)
+                    if compiled == digest
+                )
+                (folder / "uses.json").write_text(json.dumps(places))
+                program, _ = verify.read_program(folder, SYMBOL, target)
+                archive = f"docs/amdgpu/evidence/fa2-delta-{target}-git-head.zip"
+                launches = [
+                    {
+                        **{
+                            key: data[key]
+                            for key in ("repository", "revision", "entry", "backend")
+                        },
+                        "symbol": launch["symbol"],
+                        "code_object_sha256": launch["code_object_sha256"],
+                        "dispatch_log": f"{archive} capture.json launches[{index}]",
+                    }
+                    for index, launch in enumerate(data["launches"])
+                ]
+                record = {"program": program, "launches": launches}
+                with self.subTest(target=target, goal=goal):
+                    yield rule, record, self.root / target / goal, folder
+
+    def reject(self, message, *arguments):
+        with self.assertRaisesRegex(ValueError, message):
+            verify.bound_program(*arguments)
+
+    def test_contracts_fix_the_official_program(self):
+        for rule, record, proofs, _ in self.cases():
+            verify.bound_program(rule, record, proofs)
+            for name, value in (
+                ("capture_sha256", "0" * 64),
+                ("code_object_sha256", "0" * 64),
+                ("code_object_sha256", None),
+                (
+                    "descriptor",
+                    (
+                        *rule.descriptor[:11],
+                        rule.descriptor[11] ^ 1,
+                        *rule.descriptor[12:],
+                    ),
+                ),
+                ("descriptor", None),
+                ("places", rule.places[:-1]),
+                ("places", (*rule.places, (1082, 2))),
+                ("places", None),
+            ):
+                other = replace(rule, **{name: value})
+                self.reject("from the contract", other, record, proofs)
+
+    def test_places_of_the_certificate_are_the_registered_ones(self):
+        for rule, record, proofs, folder in self.cases():
+            uses = folder / "uses.json"
+            places = record["program"].pop("places")
+            for changed in ([], places[:-1], [*places, [1082, 2]], [[0, 0]]):
+                uses.write_text(json.dumps(changed))
+                record["program"]["places"] = changed
+                self.reject("differs from the contract", rule, record, proofs)
+            uses.unlink()
+            del record["program"]["places"]
+            self.reject("differs from the contract", rule, record, proofs)
+
+    def test_configs_are_those_of_the_lean_table(self):
+        text = (ROOT / "specs/AMDGPU/AITER/BwdPreprocessSelect.lean").read_text()
+        table = text.split("def allConfigs", 1)[1].split("/--", 1)[0]
+        for target, configs in contracts.BWD_PREPROCESS_CONFIGS.items():
+            (row,) = re.findall(rf"\| \.{target} => \[(.*)\]", table)
+            listed = [
+                tuple(map(int, config.split(","))) for config in re.findall("⟨(.*?)⟩", row)
+            ]
+            self.assertEqual(listed, list(configs))
+
+    @staticmethod
+    def other_modules(source):
+        """Modules with other rows, or with operations between what looks like comments and locations."""
+        comment = "// %offs_m_0 = tt.make_range {end = 64 : i32, start = 0 : i32}\n"
+        step = source.replace("%c64_i32 = arith.constant 64", "%c64_i32 = arith.constant 128")
+        renamed = source.replace("%offs_m_0", "%rr").replace(
+            "%rr = tt.make_range {end = 64", "%rr = tt.make_range {end = 128"
+        )
+        assert source not in (step, renamed)
+        (store,) = re.findall(r"^ *tt\.store .*\n", source, re.MULTILINE)
+        zero = "    %zeros = arith.constant dense<0.000000e+00> : tensor<64xf32>\n"
+        zero += store.replace("%delta_30", "%zeros").replace(" loc(#loc29)", "")
+        never = "    %never = arith.constant false\n    scf.if %never {\n"
+        begin, end = "    // loc(\n", "    // )\n"
+        hidden = [
+            source.replace(store, store + begin + zero + end),
+            source.replace(
+                store, store.replace("loc(#loc29)", 'loc("a(")') + zero + end
+            ),
+            source.replace(
+                store, begin + never + end + store + begin + "    }\n" + end
+            ),
+            source.replace("module {\n", "#loc990 = loc(unknown) module {}\nmodule {\n"),
+            source.replace(store, store.replace("\n", " // behind an operation\n")),
+        ]
+        return step, comment + renamed, comment + step, *hidden
+
+    def test_comments_and_locations_do_not_change_the_module(self):
+        for _, _, _, folder in self.cases():
+            path = folder / "kernel.ttir"
+            source, expected = path.read_text(), verify.launch_config(folder)
+            comment = "// %offs_m_0 = tt.make_range {end = 64 : i32, start = 0 : i32}\n"
+            path.write_text(comment + source.replace("/tmp/", "/else(1)/"))
+            self.assertEqual(verify.launch_config(folder), expected)
+            path.write_text(source)
+
+    def test_archive_is_the_registered_file(self):
+        for rule, record, proofs, _ in self.cases():
+            with ZipFile(ROOT / rule.archive) as archive:
+                files = {name: archive.read(name) for name in archive.namelist()}
+            first, _, last = (launch[5] for launch in rule.launches)
+            edits = [
+                (f"{digest}/kernel.json", key)
+                for digest in (first, last)
+                for key in ("shared", "waves_per_eu")
+            ]
+            for name, key in [*edits, ("capture.json", "max_abs_error")]:
+                data = json.loads(files[name])
+                changed = files | {name: json.dumps({**data, key: data[key] + 1}).encode()}
+                path = self.root / "changed.zip"
+                with ZipFile(path, "w") as archive:
+                    for file, content in changed.items():
+                        archive.writestr(file, content)
+                # Path concatenation keeps an absolute path, so the contract reads the changed file.
+                self.reject(
+                    "archived capture differs",
+                    replace(rule, archive=str(path)),
+                    record,
+                    proofs,
+                )
+
+    def test_launch_config_is_a_registered_one(self):
+        for rule, record, proofs, folder in self.cases():
+            launch_file, ttir = folder / "kernel.json", folder / "kernel.ttir"
+            original, source = launch_file.read_text(), ttir.read_text()
+            for key, value in (("num_stages", 9), ("num_ctas", 2), ("waves_per_eu", 5)):
+                launch_file.write_text(
+                    json.dumps({**json.loads(original), key: value})
+                )
+                self.reject("launch config|num_ctas is 2", rule, record, proofs)
+            # gfx950 compiles (64, 2, 1, 8) to the same object, gfx942 does not.
+            launch_file.write_text(
+                json.dumps({**json.loads(original), "num_stages": 1})
+            )
+            known = (64, 2, 1, 8) in rule.configs
+            self.reject(
+                "kernel.json differs" if known else "launch config",
+                rule,
+                record,
+                proofs,
+            )
+            launch_file.write_text(original)
+            ttir.write_text(
+                re.sub(r"(%offs_m\w* = tt\.make_range \{end = )64", r"\g<1>128", source)
+            )
+            self.reject("launch config", rule, record, proofs)
+            for changed in self.other_modules(source):
+                ttir.write_text(changed)
+                self.reject("Triton module differs|one row range", rule, record, proofs)
+            ttir.write_text(source + "\n")
+            self.reject("kernel.ttir differs", rule, record, proofs)
+            ttir.write_text(source)
+            verify.bound_program(rule, record, proofs)
+
+    def test_new_capture_has_a_registered_config(self):
+        for rule, record, _, folder in self.cases():
+            target = record["program"]["target"]
+            directory = self.root / "capture" / folder.relative_to(self.root)
+            with ZipFile(ROOT / rule.archive) as archive:
+                archive.extractall(directory)
+            verify.match_capture(rule, record, verify.check_capture(directory, target))
+            sample = directory / rule.code_object_sha256 / "kernel.json"
+            original = json.loads(sample.read_text())
+            for key, value in (("num_stages", 9), ("waves_per_eu", 5)):
+                sample.write_text(json.dumps({**original, key: value}))
+                data = verify.check_capture(directory, target)
+                with self.assertRaisesRegex(ValueError, "launch config"):
+                    verify.match_capture(rule, record, data)
+            sample.write_text(json.dumps({**original, "num_ctas": 2}))
+            with self.assertRaisesRegex(ValueError, "num_ctas is 2"):
+                verify.check_capture(directory, target)
+            sample.write_text(json.dumps({**original, "waves_per_eu": 2.0}))
+            with self.assertRaisesRegex(ValueError, "must be integers"):
+                verify.check_capture(directory, target)
+            sample.write_text(json.dumps(original))
+            ttir = sample.with_name("kernel.ttir")
+            for changed in self.other_modules(ttir.read_text()):
+                ttir.write_text(changed)
+                with self.assertRaisesRegex(
+                    ValueError, "Triton module differs|one row range"
+                ):
+                    data = verify.check_capture(directory, target)
+                    verify.match_capture(rule, record, data)
+
+    def test_evidence_has_the_archived_launches(self):
+        for rule, record, proofs, _ in self.cases():
+            chain = record["launches"]
+            altered = [chain[1:2], chain[::-1], [*chain, chain[0]]]
+            for index in range(len(chain)):
+                for field in contracts.LAUNCH_FIELDS:
+                    changed = json.loads(json.dumps(chain))
+                    changed[index][field] = "0" * 64
+                    altered.append(changed)
+            for launches in altered:
+                with self.assertRaises(ValueError):
+                    verify.bound_program(rule, {**record, "launches": launches}, proofs)
+                with self.assertRaisesRegex(ValueError, "launches differ"):
+                    contracts.check_launches(rule, {"launches": launches})
+            self.reject(
+                "archived capture differs",
+                replace(rule, archive_sha256="0" * 64),
+                record,
+                proofs,
+            )
+
+    def test_evidence_has_the_registered_program_and_theorems(self):
+        for rule, record, _, _ in self.cases():
+            record["certificate"] = rule.module
+            record["declarations"] = {
+                name: {
+                    "statement": check.statement,
+                    "theorem": check.theorem,
+                    "outcome": "restricted",
+                }
+                for name, check in rule.checks.items()
+            }
+            names = list(rule.checks)
+            self.assertEqual(len(names), 6)
+
+            def check(changed, rule=rule, names=names):
+                contracts.check_binding(rule, changed, "goal", names, ROOT)
+
+            check(record)
+            for name in names:
+                for field, value in (
+                    ("theorem", rule.checks[name].theorem.replace("Placed.", "")),
+                    ("theorem", rule.checks[names[names.index(name) - 1]].theorem),
+                    (
+                        "statement",
+                        rule.checks[name].statement.replace("Placed", "Shared"),
+                    ),
+                    ("outcome", "proved"),
+                ):
+                    changed = json.loads(json.dumps(record))
+                    changed["declarations"][name][field] = value
+                    with self.assertRaisesRegex(
+                        ValueError, "unapproved statement or theorem"
+                    ):
+                        check(changed)
+            for field, value in (("places", [[0, 0]]), ("descriptor", [0] * 16)):
+                changed = json.loads(json.dumps(record))
+                changed["program"][field] = value
+                with self.assertRaisesRegex(ValueError, rf"contract: \['{field}'\]"):
+                    check(changed)
+            changed = json.loads(json.dumps(record))
+            changed["launches"][1]["code_object_sha256"] = "0" * 64
+            with self.assertRaisesRegex(ValueError, "code_object_sha256"):
+                check(changed)
+            changed["launches"] = []
+            with self.assertRaisesRegex(ValueError, "one launch of the program"):
+                check(changed)
+            del record["program"]
+            with self.assertRaisesRegex(
+                ValueError, "must name the variants and configs"
+            ):
+                check(record)
+
+    def test_run_matches_a_program_without_its_places(self):
+        for rule, record, _, _ in self.cases():
+            run = {k: v for k, v in record["program"].items() if k != "places"}
+            bindings = [(rule, record)]
+            self.assertEqual(
+                verify.select_dispatch(bindings, SOURCE, None, [run]), bindings
+            )
+            with self.assertRaisesRegex(ValueError, "unregistered dispatch"):
+                verify.select_dispatch(
+                    bindings, SOURCE, None, [{**run, "num_warps": 4}]
+                )
+
+
+class AssemblyTests(unittest.TestCase):
+    """AITER's assembly objects have no launch file and no size for the function symbol."""
+
+    SYMBOL = "_ZN5aiter30fmha_bwd_hd128_dq_convert_bf16E"
+
+    def setUp(self):
+        self.folder = temporary(self)
+        archive = ROOT / "docs/amdgpu/evidence/captures-gfx950.zip"
+        with ZipFile(archive) as captures:
+            names = captures.namelist()
+            (name,) = [n for n in names if n.startswith("objects/39fec8ed60")]
+            self.binary = captures.read(name)
+        (self.folder / "kernel.hsaco").write_bytes(self.binary)
+
+    def read(self, target="gfx950"):
+        return verify.read_program(self.folder, self.SYMBOL, target)
+
+    def test_launch_comes_from_the_metadata(self):
+        program, words = self.read()
+        self.assertEqual((program["num_warps"], program["shared"]), (4, 40960))
+        self.assertEqual(program["descriptor"][:3], [40960, 0, 0])
+        self.assertEqual(program["kernarg_bytes"], 192)
+        self.assertEqual(
+            program["text_sha256"],
+            hashlib.sha256(
+                b"".join(word.to_bytes(4, "little") for word in words)
+            ).hexdigest(),
+        )
+
+    def test_wrong_target(self):
+        with self.assertRaisesRegex(ValueError, "do not match gfx942"):
+            self.read("gfx942")
+
+    def test_missing_launch_file_of_a_triton_kernel(self):
+        other = self.folder / "triton"
+        extract_kernel("fa2-delta-gfx950-git-head.zip", other)
+        (other / "kernel.json").unlink()
+        with self.assertRaisesRegex(ValueError, "inconsistent launch metadata"):
+            verify.read_program(other, SYMBOL, "gfx950")
+
+
 class CertificateFixture(unittest.TestCase):
     def setUp(self):
         self.root = temporary(self)
@@ -281,7 +657,7 @@ class CertificateFixture(unittest.TestCase):
         self.contract = contracts.Contract(
             f"{INSTANCE}/Goal.lean",
             {"goal": contracts.Check(STATEMENT, "Test.Runs", "Test.runs")},
-            verify.program_digest(self.program),
+            **fixed_program(self.folder, self.program),
         )
         replacement = patch.object(verify, "ROOT", self.root)
         replacement.start()
@@ -406,6 +782,35 @@ class CertificateTests(CertificateFixture):
             STATEMENT, "Test.Safe", "Test.safe"
         )
         self.reject("Test.Safe does not bind the captured program", ValueError)
+
+    def test_every_statement_names_the_variants_and_configs(self):
+        """A statement that some variant and config has the property does not cover all that are registered."""
+        self.certify()
+        self.contract = replace(self.contract, places=((1082, 0), (1082, 1)))
+        self.reject("Test.Runs does not name the variants and configs", ValueError)
+        path = self.root / "specs" / STATEMENT
+        path.write_text(
+            path.read_text()
+            .replace(
+                "(num_warps : Nat) :", "(num_warps : Nat) (places : List (Nat × Nat)) :"
+            )
+            .replace("num_warps = 8", "num_warps = 8 ∧ places ≠ []")
+        )
+        self.program["places"] = [[1082, 0], [1082, 1]]
+        for listed, message in (
+            ("[(1082, 0), (1082, 1)]", None),
+            ("[(1082, 0)]", "type mismatch: places in Test.runs"),
+            ("[(1082, 0), (1082, 2)]", "type mismatch: places in Test.runs"),
+        ):
+            self.certify(
+                theorem=f"theorem Test.runs : Test.Runs words descriptor .gfx950 kernargs 8 {listed} := by\n"
+                "  unfold Test.Runs; decide +kernel\n"
+            )
+            with self.subTest(listed=listed):
+                if message:
+                    self.reject(message)
+                else:
+                    self.audit()
 
     def test_stale_build_output(self):
         self.certify()

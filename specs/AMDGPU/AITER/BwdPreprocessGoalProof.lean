@@ -42,7 +42,7 @@ include correct satisfiable
 
 theorem data_race_free : DataRaceFree target words descriptor kernargs num_warps shared :=
   every_launch correct satisfiable fun _ _ _ _ _ _ launch _ meets m reachable =>
-    ⟨((Plan.outcome_frame_expected _ _ _ _ _ _ _ _ _ launch meets).1 m reachable).2.2.2 (fun _ => id) fun _ _ => id, meets.no_fault m reachable, meets.progress m reachable⟩
+    ⟨((Plan.outcome_frame_expected _ _ _ _ _ _ _ _ _ launch meets).1 m reachable).2.2.2 (fun _ => id) fun _ _ _ => id, meets.no_fault m reachable, meets.progress m reachable⟩
 
 theorem terminates : Terminates target words descriptor kernargs num_warps shared :=
   every_launch correct satisfiable fun _ _ _ _ _ bound _ _ meets => by
@@ -72,11 +72,14 @@ theorem writes_land : WritesLand target words descriptor kernargs num_warps shar
 theorem frame_and_footprint : FrameAndFootprint target words descriptor kernargs num_warps shared := by
   refine every_launch correct satisfiable ?_
   intro program grid a kernarg start bound launch pre meets m reachable
-  obtain ⟨inside, kept, -⟩ := (Plan.outcome_frame_expected _ _ _ _ _ _ _ _ _ launch meets).1 m reachable
-  refine ⟨inside, kept, fun accumulator count apart k small => ?_⟩
+  obtain ⟨inside, -, -⟩ := (Plan.outcome_frame_expected _ _ _ _ _ _ _ _ _ launch meets).1 m reachable
+  refine ⟨inside, fun memory left => ?_⟩
+  have kept (byte : Nat) (outside : ¬Written a grid byte) : memory byte = start.global byte :=
+    Machine.kept_of_no_fault launch meets.no_fault reachable left outside
+  refine ⟨kept, fun accumulator count apart k small => ?_⟩
   have byte (j : Nat) (lt : j < 4) := kept (accumulator + 4 * k + j) (apart _ (by omega) (by omega))
   simp only [Memory.read, byte 3 (by omega), byte 2 (by omega), byte 1 (by omega),
-    show m.global (accumulator + 4 * k) = _ from byte 0 (by omega), Nat.add_zero]
+    show memory (accumulator + 4 * k) = _ from byte 0 (by omega), Nat.add_zero]
 
 omit correct satisfiable in
 theorem tree_exact (R : Type) [CommSemiring R] (x y : Nat → R) :
@@ -89,10 +92,10 @@ theorem tree_exact (R : Type) [CommSemiring R] (x y : Nat → R) :
 
 theorem values : EveryLaunch target words descriptor kernargs num_warps shared
     fun program grid a _ start => ∀ m, Machine.Reachable program start m → m.Finished →
-      ∀ t : Row grid, a.Active t →
-        F32.SameNumber (m.global.read (a.deltaAddress t)) (deltaValue target a start.global t) :=
-  every_launch correct satisfiable fun _ _ _ _ _ _ _ _ meets m reachable done t active =>
-    (meets.result m reachable done).1 t active
+      ∀ memory, m.Leaves memory → ∀ t : Row grid, a.Active t →
+        F32.SameNumber (memory.read (a.deltaAddress t)) (deltaValue target a start.global t) :=
+  every_launch correct satisfiable fun _ _ _ _ _ _ _ _ meets m reachable done memory left t active =>
+    (meets.leaves m reachable done memory left).1 t active
 
 theorem final_values (verified : Source.Verified target words descriptor kernargs num_warps shared) :
     FinalValues target words descriptor kernargs num_warps shared :=
@@ -140,8 +143,8 @@ theorem write_errors_fit : WriteErrorsFit target words descriptor kernargs num_w
   refine ⟨stored.1, ?_⟩
   obtain ⟨_, entries, abi, decoded, launch, sizes, runs⟩ := stored
   refine ⟨entries, abi, decoded, launch, sizes, ?_⟩
-  intro firmware grid a kernarg start starts pre m reachable done t active p q left right small
-  exact fits_of_eq (runs firmware grid a kernarg start starts pre m reachable done t active)
+  intro firmware grid a kernarg start starts pre m reachable done memory leaves t active p q left right small
+  exact fits_of_eq (runs firmware grid a kernarg start starts pre m reachable done memory leaves t active)
     (delta_fits target a start.global t left right small)
 
 end AMDGPU.AITER.BwdPreprocess.Goal

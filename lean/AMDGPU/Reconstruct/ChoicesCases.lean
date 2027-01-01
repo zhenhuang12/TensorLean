@@ -294,9 +294,9 @@ theorem either_lane_expected : EitherLaneExpected := by
     result := fun m r finished => holds _ (correct.result m r finished)
     leaves := fun m r finished memory left => holds _ (correct.leaves m r finished memory left) }⟩, ?_⟩
   · rcases correct.races m r g i h j different a ha b hb space byte shared conflict with
-      ⟨-, ⟨_, cell⟩, -⟩ | ⟨-, ⟨_, _, joint⟩, -⟩
+      ⟨-, ⟨_, cell⟩, -⟩ | ⟨-, _, ⟨_, _, _, joint, -⟩, -⟩
     · exact absurd rfl cell
-    · exact absurd rfl joint
+    · cases joint
   · intro value member
     rcases List.mem_cons.mp member with rfl | member
     · exact reaches_value reaches_landed (schedule := rest) (by decide +kernel)

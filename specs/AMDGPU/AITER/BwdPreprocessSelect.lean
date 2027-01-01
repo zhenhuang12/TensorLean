@@ -103,6 +103,22 @@ structure InDomain (call : Call) : Prop where
   dOutStrides : ∀ s ∈ [call.dOutStrides.batch, call.dOutStrides.head, call.dOutStrides.query],
     0 ≤ s ∧ s % 8 = 0
 
+/-- The strides of the inputs in the order of the signature. -/
+def Arguments.strides (a : Arguments) : List Int :=
+  [a.outStrides.batch, a.outStrides.head, a.outStrides.query, a.dOutStrides.batch, a.dOutStrides.head,
+    a.dOutStrides.query]
+
+/-- Which strides of the inputs are passed in 64 bits: bit `k` is set for stride `k` of the signature. -/
+def wideBits : List Int → Nat
+  | [] => 0
+  | stride :: rest => (if 2 ^ 31 ≤ stride then 1 else 0) + 2 * wideBits rest
+
+def Call.wide (call : Call) : Nat := wideBits call.arguments.strides
+
+/-- The lengths and the strides of `Delta` fit 32 bits. Strides of the inputs may be larger. -/
+def Arguments.LengthsFit (a : Arguments) : Prop :=
+  ∀ value ∈ [a.deltaBatch, a.deltaHead, a.longest], -2 ^ 31 ≤ value ∧ value < 2 ^ 31
+
 /-- Every integer argument fits 32 bits. -/
 def Arguments.Fit (a : Arguments) : Prop :=
   ∀ value ∈ [a.outStrides.batch, a.outStrides.head, a.outStrides.query, a.dOutStrides.batch,
@@ -140,7 +156,8 @@ structure Variant where
 
 /-- Whether Triton knows every stride to be a multiple of 16. -/
 def Strides.divisible (s : Strides) : Bool :=
-  [s.batch, s.head, s.query].all fun stride => IntKind.of stride = .int32 true
+  [s.batch, s.head, s.query].all fun stride =>
+    decide (IntKind.of stride = .int32 true) || decide (IntKind.of stride = .int64 true)
 
 def headDim? (value : Nat) : Option HeadDim :=
   if value = 104 then some .d104 else if value = 112 then some .d112
@@ -158,7 +175,8 @@ def Call.lengths (call : Call) : Lengths :=
         IntKind.of a.longest = .int32 true then .multiple
     else .general
 
-/-- The variant of a call, if AITER has the head size and all integers fit 32 bits. -/
+/-- The variant of a call, if AITER has the head size and the lengths fit 32 bits. The code object of a call with
+larger strides depends on `Call.wide` too. -/
 def select (call : Call) : Option Variant :=
   let a := call.arguments
   (headDim? call.headDim).map fun headDim =>
@@ -207,10 +225,9 @@ def allConfigs : Target → List Config
   | .gfx942 => [⟨64, 1, 1, 8⟩, ⟨64, 2, 2, 8⟩, ⟨128, 2, 1, 4⟩, ⟨64, 1, 1, 4⟩]
   | .gfx950 => [⟨64, 2, 2, 8⟩, ⟨64, 2, 1, 8⟩, ⟨64, 2, 2, 4⟩]
 
-/-- Every launch in the domain whose integers fit 32 bits selects a listed variant, and its config is
-listed too. -/
+/-- Every launch in the domain selects a listed variant, and its config is listed too. -/
 def Covers : Prop :=
-  (∀ call, InDomain call → call.arguments.Fit → ∃ variant ∈ variants, select call = some variant) ∧
+  (∀ call, InDomain call → ∃ variant ∈ variants, select call = some variant) ∧
   ∀ target cuCount tune, ∀ config ∈ configs target cuCount tune, config ∈ allConfigs target
 
 /-- No listed variant is superfluous: some launch in the domain selects it. -/
@@ -246,6 +263,8 @@ def Call.Holds (call : Call) (pointer : Pointer) (strides : Strides) : Prop :=
 /-- A call whose launch the PTX Goals would describe. -/
 structure InPtxDomain (call : Call) : Prop extends InDomain call where
   gridLimit : call.batch < 2 ^ 16 ∧ call.heads < 2 ^ 16
+  /-- PTX passes the lengths and `cu_seqlens_q`, which counts the rows, as signed 32-bit integers. -/
+  lengths : call.longest < 2 ^ 31 ∧ ∀ packed ∈ call.packed, packed.1 < 2 ^ 31
   allocated : call.delta.storageBytes = 4 * call.deltaElements
   outHolds : call.Holds call.out call.outStrides
   dOutHolds : call.Holds call.dOut call.dOutStrides
@@ -271,7 +290,7 @@ def ReachableExact : Prop :=
 
 /-- A launch selects a served variant exactly if its three storages have at most `2^31 - 1` bytes. -/
 def ServedExact : Prop :=
-  ∀ call, InPtxDomain call → call.arguments.Fit → ∀ variant, select call = some variant →
+  ∀ call, InPtxDomain call → ∀ variant, select call = some variant →
     (variant ∈ served ↔ call.out.storageBytes ≤ 2 ^ 31 - 1 ∧ call.dOut.storageBytes ≤ 2 ^ 31 - 1 ∧
       call.delta.storageBytes ≤ 2 ^ 31 - 1)
 

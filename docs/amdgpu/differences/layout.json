@@ -128,8 +128,8 @@
         "AITER/fmha_bwd_hd128_odo_bf16_group",
         "AITER/_bwd_preprocess"
       ],
-      "included": "本类不排除启动。中间量按 AMD 的布局存放：Delta 在 Workspace.rowPlace。",
-      "excluded": "把这些中间量放在 PTX 布局的位置，以及 PTX 为取整和间隔多留的行和列。"
+      "included": "本类不排除启动。Delta 在 Workspace.rowPlace。kernel 不接收 dQ 累加区，与活动 Delta 元素不相交的累加区保持初值。",
+      "excluded": "把 Delta 放在 PTX 布局的位置，以及 PTX 为取整和间隔多留的行。把累加区作为 kernel 参数的陈述。"
     },
     "fa2-backward": {
       "targets": [

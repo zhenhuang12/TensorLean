@@ -105,9 +105,9 @@ theorem mem_ldsStoresIn {env : Env} {bounds : List Nat} {events : List Event} (s
     rw [start, Nat.zero_add, ite_eq_left rfl]
     exact stored
 
-theorem mem_storeEntries {env : Env} {low high : Id} {address : Address} {data : List (Nat × Id)}
+theorem mem_storeEntries {env : Env} {low high : Id} {address : Address} {data : List (Nat × Id)} {words : Nat}
     {entry : Stored} :
-    entry ∈ entriesOf ((SymOp.store low high address data).denote env G) address.space ↔
+    entry ∈ entriesOf ((SymOp.store low high address data words).denote env G) address.space ↔
       ∃ lane, (laneMask env G low high)[lane] = true ∧ ∃ word ∈ data, ∃ byte,
         address.byte? env G word.1 lane = some byte ∧ entry = ⟨byte, 4, G.value env word.2 lane⟩ := by
   simp only [entriesOf, SymOp.denote, Pending.stores, ite_true, Pending.size, List.mem_map, List.mem_flatMap,
@@ -128,7 +128,7 @@ theorem mem_storeEntries {env : Env} {low high : Id} {address : Address} {data :
 theorem sparesLds_entries {env : Env} {op : SymOp} (spares : op.sparesLds = true) :
     entriesOf (op.denote env G) .lds = [] := by
   cases op with
-  | store low high address data =>
+  | store low high address data words =>
     cases address with
     | lds => cases spares
     | _ => rfl
@@ -149,7 +149,7 @@ theorem op_lane (hold : places.Hold G envs)
     (ok : storesOk G places waves bytes events writer canon interval = true) {i : Fin waves}
     {entry : Stored} {op : SymOp} (listed : .access interval op ∈ events)
     (stored : entry ∈ entriesOf (op.denote (envs i) G) .lds) :
-    ∃ low high offset data, op = .store low high (.lds offset) data ∧ ∃ word lane, ∃ stored ∈ data,
+    ∃ low high offset data words, op = .store low high (.lds offset) data words ∧ ∃ word lane, ∃ stored ∈ data,
       entry = ⟨4 * word, 4, G.value (envs i) stored.2 lane⟩ ∧
       writer word = ⟨i, canon lane, offset, stored.1, stored.2⟩ ∧ 4 * word + 4 ≤ bytes ∧
       ∃ base, places.at_ offset i lane = some base ∧ base + stored.1 = 4 * word := by
@@ -160,7 +160,7 @@ theorem op_lane (hold : places.Hold G envs)
     rw [sparesLds_entries spares] at stored
     cases stored
   cases op with
-  | store low high address data =>
+  | store low high address data words =>
     cases address with
     | lds offset =>
       simp only [Bool.and_eq_true] at checked
@@ -180,7 +180,7 @@ theorem op_lane (hold : places.Hold G envs)
         rw [lds_byte, hold i lane offset base place] at found
         cases found
         have four : 4 * ((base + word.1) / 4) = base + word.1 := by omega
-        exact ⟨low, high, offset, data, rfl, (base + word.1) / 4, lane, word, inData, by rw [four],
+        exact ⟨low, high, offset, data, words, rfl, (base + word.1) / 4, lane, word, inData, by rw [four],
           Site.eq_of_same same, by omega, base, place, four.symm⟩
       · cases here
     | _ => exact (other rfl).elim
@@ -195,12 +195,12 @@ theorem stores_site (time : timely G bounds events = true)
     ∃ word, entry = ⟨4 * word, 4, (writer word).value G envs⟩ ∧ (writer word).wave = i ∧
       4 * word + 4 ≤ bytes := by
   obtain ⟨op, listed, stored⟩ := (mem_ldsStoresIn (start i) time).mp member
-  obtain ⟨low, high, offset, data, rfl, word, lane, data_, inData, rfl, site, inside⟩ :=
+  obtain ⟨low, high, offset, data, words, rfl, word, lane, data_, inData, rfl, site, inside⟩ :=
     op_lane hold ok listed stored
   refine ⟨word, ?_, by rw [site], inside.1⟩
   rw [site]
   simp only [Site.value, Fin.is_lt, dite_true, Fin.eta]
-  rw [canonical i lane low high offset data listed data_ inData]
+  rw [canonical i lane low high offset data words listed data_ inData]
 
 theorem stores_oneWriter (time : timely G bounds events = true)
     (start : ∀ i, (envs i).start = 0) (hold : places.Hold G envs)
@@ -339,11 +339,11 @@ theorem vload_safe {dst : VReg} {low high : Id} {address : Address} {deltas : Li
     exact free
 
 /-- A store is safe if each enabled lane stores aligned words where it may. -/
-theorem store_safe {low high : Id} {address : Address} {data : List (Nat × Id)}
+theorem store_safe {low high : Id} {address : Address} {data : List (Nat × Id)} {words : Nat}
     (each : ∀ lane, ∀ entry ∈ data, ∀ byte, address.byte? env G entry.1 lane = some byte →
       byte % 4 = 0 ∧ Access.Stores access byte address.space) :
-    Event.Safe stores access g env G (.access interval (.store low high address data)) := by
-  have all : ∀ space, ∀ entry ∈ ((SymOp.store low high address data).denote env G).written space,
+    Event.Safe stores access g env G (.access interval (.store low high address data words)) := by
+  have all : ∀ space, ∀ entry ∈ ((SymOp.store low high address data words).denote env G).written space,
       space = address.space ∧ entry.1 % 4 = 0 ∧ Access.Stores access entry.1 address.space := by
     intro space entry member
     simp only [SymOp.denote, Pending.written, Pending.stores] at member
@@ -481,7 +481,7 @@ theorem lds_event_safe_of {Group : Type} {stores : Stores Group waves} {bytes : 
       exact ⟨Nat.eq_of_beq_eq_true here.1, Nat.ble_eq.mp here.2⟩
     · cases here
   · refine ⟨⟨?_, ?_, ?_⟩, ?_⟩ <;> intro entry member <;> cases member
-  · rename_i interval low high offset data
+  · rename_i interval low high offset data words
     simp only [Bool.and_eq_true] at ok
     refine store_safe fun lane entry listed byte found => ?_
     have here := lanes ok.2.2.2 lane

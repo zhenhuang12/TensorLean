@@ -156,7 +156,7 @@ def NodeTable.full (table : NodeTable) (id : Id) : Bool := (table.number id).any
 
 /-- The event stores the half in `interval`. -/
 def StoredHalf.storedBy (stored : StoredHalf) (table : NodeTable) (interval : Nat) : Event → Bool
-  | .access at_ (.store low high (.lds offset) data) => at_.beq interval && (offset.beq stored.offset &&
+  | .access at_ (.store low high (.lds offset) data _) => at_.beq interval && (offset.beq stored.offset &&
       ((table.full low && table.full high) && (stored.half.blt 2 &&
         data.any fun entry => entry.1.beq stored.delta && entry.2.beq stored.data)))
   | .access at_ (.nstore true low high (.lds offset) delta data) => at_.beq interval && (offset.beq stored.offset &&
@@ -166,7 +166,7 @@ def StoredHalf.storedBy (stored : StoredHalf) (table : NodeTable) (interval : Na
 /-- All halves that are stored in `interval`. -/
 def storedHalves (interval : Nat) (events : List Event) : List StoredHalf :=
   events.flatMap fun
-    | .access at_ (.store _ _ (.lds offset) data) => bif at_.beq interval then
+    | .access at_ (.store _ _ (.lds offset) data _) => bif at_.beq interval then
         data.flatMap fun entry => [⟨offset, entry.1, entry.2, 0⟩, ⟨offset, entry.1, entry.2, 1⟩] else []
     | .access at_ (.nstore _ _ _ (.lds offset) delta data) => bif at_.beq interval then [⟨offset, delta, data, 0⟩] else []
     | _ => []

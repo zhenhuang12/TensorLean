@@ -13,6 +13,10 @@ namespace AMDGPU.AITER.BwdPreprocess.Addresses
 
 open Symbolic Symbolic.Checked
 
+/-- How many instructions may lie between a comparison and the use of its result. A kernel computes the first
+element of up to 128 rows in between. -/
+def guardDepth : Nat := 140
+
 /-- What the check is told about a code object. A wrong entry makes the check fail. -/
 structure Shape where
   waves : Nat
@@ -27,18 +31,45 @@ structure Shape where
   blocks : Bool
   /-- Number of argument dwords that the firmware may preload, as the descriptor has it. -/
   preloaded : Nat
+  /-- Which strides of the inputs are passed in 64 bits, as in `Call.wide`. -/
+  wide : Nat := 0
   deriving Repr
 
 namespace Shape
 
 variable (s : Shape)
 
-/-- An argument in dwords of the kernarg segment, or the constant 1. -/
+/-! Arguments are numbered by their dwords in a kernarg segment whose strides all take 32 bits. `position` is
+the dword where an argument is. -/
+
 def afterB : Nat := if s.oneB then 12 else 13
 def afterH : Nat := if s.oneH then s.afterB else s.afterB + 1
 /-- `cu_seqlens_q` is aligned to 8 bytes. -/
 def offsets : Nat := (s.afterH + 1) / 2 * 2
 def longest : Nat := if s.varlen then s.offsets + 2 else s.afterH
+
+/-- The first place from `start` on for stride `k`. One of 64 bits is aligned to 8 bytes. -/
+def strideFrom (k start : Nat) : Nat := if s.wide.testBit k then (start + 1) / 2 * 2 else start
+def strideSize (k : Nat) : Nat := if s.wide.testBit k then 2 else 1
+
+/-- The dword where stride `k` is. -/
+def strideAt : Nat → Nat
+  | 0 => s.strideFrom 0 6
+  | k + 1 => s.strideFrom (k + 1) (strideAt k + s.strideSize k)
+
+def position (index : Nat) : Nat :=
+  if s.wide = 0 ∨ index < 6 then index
+  else if index < 12 then s.strideAt (index - 6)
+  else
+    let after := s.strideAt 5 + s.strideSize 5
+    if s.varlen = true ∧ s.offsets ≤ index then (after + (s.afterH - 12) + 1) / 2 * 2 + (index - s.offsets)
+    else after + (index - 12)
+
+/-- The number of the argument at a dword. Of a stride only the low dword has one, and the padding in front of
+`cu_seqlens_q` has none. -/
+def numbered (dword : Nat) : Option Nat :=
+  bif s.wide.beq 0 then some dword else (List.range 18).find? fun index =>
+    (s.position index).beq dword && !(s.varlen && (s.afterH.ble index && index.blt s.offsets))
 
 /-- Atoms for the workgroup ids and for `q_start` and `q_end`. -/
 def group (axis : Nat) : Nat := 100 + axis
@@ -49,13 +80,13 @@ def qEnd : Nat := 111
 def product (a b : Nat) : Option Nat :=
   if a < 200 ∧ b < 200 then some (1000 + 200 * min a b + max a b) else none
 
-/-- The dword of the kernarg segment that a node reads. -/
+/-- The number of the argument that a node reads. -/
 def argument (G : Graph) (id : Id) : Option Nat :=
   match G.get id with
-  | some ⟨.sgpr index, []⟩ => if 2 ≤ index ∧ index < 2 + s.preloaded then some (index - 2) else none
+  | some ⟨.sgpr index, []⟩ => if 2 ≤ index ∧ index < 2 + s.preloaded then s.numbered (index - 2) else none
   | some ⟨.readGlobal false delta, [low, high, offset]⟩ =>
     if G.isSgpr 0 low && G.isSgpr 1 high && G.const? offset == some 0 && delta % 4 == 0 && delta < 400 then
-      some (delta / 4) else none
+      s.numbered (delta / 4) else none
   | _ => none
 
 /-- Whether a pointer is `cu_seqlens_q + 4 * batch`, as 64-bit addition with a carry. -/

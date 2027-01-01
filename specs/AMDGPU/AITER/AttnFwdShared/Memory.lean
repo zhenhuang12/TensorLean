@@ -294,14 +294,14 @@ theorem global_safe_of {run : Run} (wf : run.graph.Wf) {event : Event} {g : L.Gr
       ∀ {entry}, entry ∈ entriesOf (op.denote env run.graph) .global →
         Written run object.queries L g.1 g.2.1 g.2.2 i env entry) :
     event.Safe (object.storesUnder launch history) (object.spec.access ℝ L before) g env run.graph := by
-  have store {interval low high base top offset records data} (same : event = .access interval
-      (.store low high (.buffer base top offset records) data)) (one : run.graph.isOnes low = true)
+  have store {interval low high base top offset records data words} (same : event = .access interval
+      (.store low high (.buffer base top offset records) data words)) (one : run.graph.isOnes low = true)
       (two' : run.graph.isOnes high = true) :
       event.Safe (object.storesUnder launch history) (object.spec.access ℝ L before) g env run.graph := by
     subst same
     refine store_safe fun lane entry listed byte found => ?_
     have stored : ⟨byte, 4, run.graph.value env entry.2 lane⟩ ∈ entriesOf
-        ((SymOp.store low high (.buffer base top offset records) data).denote env run.graph) .global :=
+        ((SymOp.store low high (.buffer base top offset records) data words).denote env run.graph) .global :=
       mem_storeEntries.mpr ⟨lane, full_mask wf env one two' lane, entry, listed, byte, found, rfl⟩
     exact written_allowed place two inside (written rfl stored)
   rcases Bool.or_eq_true_iff.mp ok with some | fine

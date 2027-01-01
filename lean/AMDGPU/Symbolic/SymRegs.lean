@@ -174,7 +174,8 @@ number of bytes after the address. -/
 inductive SymOp where
   | sload (dst : SReg) (low high : Id) (delta count : Nat)
   | vload (dst : VReg) (low high : Id) (address : Address) (deltas : List Nat)
-  | store (low high : Id) (address : Address) (data : List (Nat × Id))
+  /-- One access has `words` of the words. -/
+  | store (low high : Id) (address : Address) (data : List (Nat × Id)) (words : Nat := 1)
   /-- An 8- or 16-bit load. `old` is the register before it. -/
   | nload (form : NarrowLoad) (dst : VReg) (low high : Id) (address : Address) (delta : Nat) (old : Id)
   /-- Store the lowest 8 or, with `short`, 16 bits. -/
@@ -818,7 +819,7 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     let addr ← readV addr
     let first ← readV data
     let second ← readV (data + 1)
-    return .memory .lgkm (.store low high (.lds addr) [(offset, first), (offset + 4, second)])
+    return .memory .lgkm (.store low high (.lds addr) [(offset, first), (offset + 4, second)] 2)
   | .dsRead32 dst addr offset => do
     let (low, high) ← execMask
     let addr ← readV addr
@@ -832,7 +833,7 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     let (low, high) ← execMask
     let addr ← readV addr
     let data ← each (fun word => do return (word.2, ← readV word.1)) words
-    return .memory .lgkm (.store low high (.lds addr) data)
+    return .memory .lgkm (.store low high (.lds addr) data (align / 4))
       (alignment low high addr align (words.map Prod.snd))
   | .dsReadTr16 target dst addr offset => do
     let (low, high) ← execMask
@@ -932,7 +933,7 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     | none => return .unsupported
     | some place =>
       let data ← each (fun k => do return (place.delta + 4 * k, ← readV (src + k))) (List.range count)
-      return .memory place.address.queue (.store low high place.address data) place.checks
+      return .memory place.address.queue (.store low high place.address data count) place.checks
   | .narrowLoad form dst address => do
     let (low, high) ← execMask
     match ← locate address with

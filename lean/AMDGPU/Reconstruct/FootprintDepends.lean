@@ -171,7 +171,8 @@ theorem denote_env {env env' : Env} {G : Graph} {op : SymOp}
           bytes fun id m => h.2.2 id (.inl m)]
     simp only [SymOp.denote]
     rw [mask h.1 h.2.1]
-    exact congrArg (Pending.store _) (List.flatMap_congr fun lane _ => by rw [words])
+    refine congrArg (fun writes => Pending.store _ writes _) (List.flatMap_congr fun lane _ => ?_)
+    rw [words]
 
 /-- What `early` establishes for an event with an operation. -/
 theorem early_ids {G : Graph} (wf : G.Wf) {intervals interval : Nat} {op : SymOp}

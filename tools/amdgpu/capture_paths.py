@@ -988,6 +988,7 @@ def environment_record(target):
         "backend": "triton",
         "revision": revision,
         "revision_method": method,
+        "verified_revision": revision,
         "source_sha256": hashes,
         "source_trees": trees,
     }
@@ -1009,6 +1010,15 @@ def check_sums(directory):
     }
     if listed != present:
         raise ValueError("files differ from SHA256SUMS")
+
+
+def check_revision(data, methods):
+    """Captures before 2027 have no verified_revision, which production contracts require."""
+    if (
+        data["revision_method"] not in methods
+        or data.get("verified_revision", data["revision"]) != data["revision"]
+    ):
+        raise ValueError("source revision is not verified")
 
 
 def check_comparison(data):
@@ -1033,8 +1043,7 @@ def check_directory(directory):
         raise ValueError("unexpected target or entry")
     if data["target_id"].split(":")[0] != data["target"]:
         raise ValueError("capture target mismatch")
-    if data["revision_method"] not in {"git-head", "pep610"}:
-        raise ValueError("AITER revision is not verified")
+    check_revision(data, {"git-head", "pep610"})
     if not symbols_match([x["symbol"] for x in data["launches"]], expected_symbols):
         raise ValueError("missing or unexpected dispatch")
     isa = InstructionIndex(data["target"])

@@ -258,7 +258,7 @@ theorem output_stored {k j : ℕ} (kSmall : k < run.stores) (jSmall : j < run.no
     (Bool.and_eq_true_iff.mp facts.complete).1 k (List.mem_range.mpr kSmall))
   unfold outputIs at ok
   split at ok
-  · rename_i interval low high base top offset records data
+  · rename_i interval low high base top offset records data words
     simp only [Bool.and_eq_true] at ok
     obtain ⟨ones, ones', first, second, limited, here, data⟩ := ok
     cases Nat.eq_of_beq_eq_true here
@@ -279,7 +279,7 @@ theorem sum_stored (wave : i.val ≤ 1) (lane : Fin 64) (row : 128 * y + (64 * i
   obtain ⟨event, listed, ok⟩ := List.any_eq_true.mp (Bool.and_eq_true_iff.mp facts.complete).2
   unfold sumIs at ok
   split at ok
-  · rename_i interval low high base top offset records data
+  · rename_i interval low high base top offset records data words
     simp only [Bool.and_eq_true] at ok
     obtain ⟨ones, ones', first, second, limited, offset, data⟩ := ok
     cases Nat.eq_of_beq_eq_true offset

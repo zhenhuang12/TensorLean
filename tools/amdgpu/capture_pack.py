@@ -10,7 +10,7 @@ the compiler IR are left out, their digests stay in SHA256SUMS. The same input
 and zlib version give the same archive.
 
 The check restores each case, disassembles its code objects again and applies
-the checks of capture_paths.py or capture_native.py. It needs an LLVM that
+the checks of capture_paths.py, capture_variants.py or capture_native.py. It needs an LLVM that
 supports the target. That of the capture image does, see ROCM_PATH.
 """
 
@@ -25,6 +25,7 @@ from pathlib import Path
 
 import capture_native
 import capture_paths
+import capture_variants
 from capture import sha256
 
 STORED = {"capture.json", "SHA256SUMS", "metadata.txt", "kernel.json"}
@@ -97,8 +98,12 @@ def check_archive(archive):
         for case in cases:
             data = json.loads((case / "capture.json").read_text())
             restore_case(case, root / OBJECTS, data["target"])
-            known = case.name in capture_paths.CASES
-            tool = capture_paths if known else capture_native
+            if case.name.startswith(capture_variants.PREFIX):
+                tool = capture_variants
+            elif case.name in capture_paths.CASES:
+                tool = capture_paths
+            else:
+                tool = capture_native
             if data["case"] != case.name:
                 raise ValueError(f"{case.name} holds the case {data['case']}")
             tool.check_directory(case)

@@ -63,8 +63,8 @@ theorem spared_entries {events : List Event} (spares : events.all (ldsEventSpare
   simp only [ldsEventSpares, free, Bool.false_or] at this
   exact sparesLds_entries this
 
-theorem mem_ldsStores {interval : Nat} {low high offset : Id} {data : List (Nat × Id)} :
-    ∀ {events : List Event}, .access interval (.store low high (.lds offset) data) ∈ events →
+theorem mem_ldsStores {interval : Nat} {low high offset : Id} {data : List (Nat × Id)} {words : Nat} :
+    ∀ {events : List Event}, .access interval (.store low high (.lds offset) data words) ∈ events →
       (offset, data) ∈ ldsStores interval events
   | [], member => by cases member
   | event :: rest, member => by
@@ -74,7 +74,7 @@ theorem mem_ldsStores {interval : Nat} {low high offset : Id} {data : List (Nat 
       cases event with
       | access at_ op =>
         cases op with
-        | store _ _ address _ =>
+        | store _ _ address _ _ =>
           cases address with
           | lds =>
             simp only [ldsStores]
@@ -100,7 +100,7 @@ theorem once_sound {G : Graph} {waves bytes : Nat} {bounds : List Nat} {places :
       cases event with
       | access at_ op =>
         cases op with
-        | store _ _ address _ =>
+        | store _ _ address _ _ =>
           cases address with
           | lds =>
             simp only [ldsStores] at once
@@ -138,9 +138,9 @@ theorem once_sound {G : Graph} {waves bytes : Nat} {bounds : List Nat} {places :
           · rw [spared_entries spares here zero] at memberA
             cases memberA
           subst zero
-          obtain ⟨_, _, offset, data, rfl, word, lane, stored, inData, rfl, site, -⟩ :=
+          obtain ⟨_, _, offset, data, _, rfl, word, lane, stored, inData, rfl, site, -⟩ :=
             op_lane hold ok here memberA
-          obtain ⟨_, _, offset', data', rfl, word', lane', stored', inData', rfl, site', -⟩ :=
+          obtain ⟨_, _, offset', data', _, rfl, word', lane', stored', inData', rfl, site', -⟩ :=
             op_lane hold ok there memberB
           obtain rfl : word = word' := by
             obtain ⟨h1, h2⟩ := coversA
@@ -185,7 +185,7 @@ theorem checkWords_sound {target : AMDGPU.Target} {mode : Decode.Mode} {layout :
       swap
       · rw [spared_entries spares event first] at inOp; cases inOp
       subst first
-      obtain ⟨_, _, offset, data, rfl, word, lane, stored, inData, rfl, site, -, start, place, sum⟩ :=
+      obtain ⟨_, _, offset, data, _, rfl, word, lane, stored, inData, rfl, site, -, start, place, sum⟩ :=
         op_lane (hold g lds) sites event inOp
       have site : writerOf layout last.regs.graph events word = _ := site
       exact ⟨rfl, word, lane, by rw [site], (offset, data), mem_ldsStores event, stored, inData, start, place,

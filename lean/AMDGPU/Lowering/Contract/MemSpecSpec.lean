@@ -126,7 +126,7 @@ def ReadCellExpected : Prop :=
 /-! ### Verified programs -/
 
 /-- What a verified copy kernel gives for any interleaving of any launch on any firmware: the wait
-states of the target, no fault, no race but stores of one number to an LDS word, an end, and after every end the copy with all other bytes
+states of the target, no fault, no race but stores of one number to an LDS cell, an end, and after every end the copy with all other bytes
 unchanged, in whatever order the caches are written back. -/
 def VerifiedExpected : Prop :=
   ∀ (target : Target) (program : Program) (entry : ℕ), copyKernel.Verified ℚ target program entry →

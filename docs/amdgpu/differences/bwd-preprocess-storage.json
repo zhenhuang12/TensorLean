@@ -1,0 +1,25 @@
+{
+  "title": "`_bwd_preprocess` 在存储超过 2^31 - 1 字节时的结果",
+  "modules": [
+    "AMDGPU/AITER/BwdPreprocessStorage.lean"
+  ],
+  "scopes": {
+    "fa2-delta": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/_bwd_preprocess"
+      ],
+      "included": "Out、DO、Delta 三个存储都不超过 2^31 - 1 字节。",
+      "excluded": "Out、DO、Delta 中至少一个存储超过 2^31 - 1 字节。"
+    }
+  }
+}

@@ -192,7 +192,7 @@ def DenseExpected : Prop :=
     ∀ after, (memSpec build privateBytes ℝ).frame ℝ L before after ↔ (build.memSpec ℝ).frame ℝ L before after
 
 /-- `program` ends every launch of the build with a wrong log-sum-exp. In each batch and head the first `zeros`
-queries see no key, so the specification asks for `+∞`, and memory holds the bits of `0.0` there. -/
+queries see no key, so the specification asks for `+∞`, and the memory that the dispatch leaves holds the bits of `0.0` there. -/
 def StoresZero (build : Build) (privateBytes zeros : ℕ) (program : Program) (entry : ℕ) : Prop :=
   0 < zeros ∧
   ∀ firmware L before, (memSpec build privateBytes ℝ).pre ℝ L before →
@@ -202,14 +202,14 @@ def StoresZero (build : Build) (privateBytes zeros : ℕ) (program : Program) (e
         (((memSpec build privateBytes ℝ).spec sizes).f_math () input).softmax_lse b h i = ⊤) ∧
     ∀ waves (start : Machine L.Group waves), L.Starts { abi with privateBytes } firmware entry before start →
       (∃ m, Machine.Reachable program start m ∧ m.Finished) ∧
-      ∀ m, Machine.Reachable program start m → m.Finished →
+      ∀ m, Machine.Reachable program start m → m.Finished → ∀ memory, m.Leaves memory →
         (∀ sizes state input, (memSpec build privateBytes ℝ).Holds ℝ L before sizes state input →
           ∀ (b : Fin sizes.batch) (h : Fin (sizes.keyHeads * sizes.group)) (i : Fin sizes.queries), i < zeros →
             ∃ address : ℕ, eval (𝕜 := ℝ) (.ofVars (vars build)) L before (.add (.var "LSE") (.add (.add
                 (.mul (.lit b) (.var "stride_lse_z")) (.mul (.lit h) (.var "stride_lse_h")))
                 (.mul (.lit i) (.var "stride_lse_m")))) = some (.pointer address (.float .fp32)) ∧
-              m.global.read address = 0) ∧
-        ¬(memSpec build privateBytes ℝ).post ℝ L before m.global
+              memory.read address = 0) ∧
+        ¬(memSpec build privateBytes ℝ).post ℝ L before memory
 
 end AMDGPU.AITER.AttnFwd.Causal
 

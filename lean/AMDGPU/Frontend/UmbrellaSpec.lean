@@ -32,8 +32,9 @@ def SemanticsUmbrellaExpected : Prop :=
     "AMDGPU.Semantics.FloatRound", "AMDGPU.Semantics.Instr", "AMDGPU.Semantics.Machine",
     "AMDGPU.Semantics.MachineBehaviour", "AMDGPU.Semantics.MachineLaunch",
     "AMDGPU.Semantics.MachineRun", "AMDGPU.Semantics.Matrix", "AMDGPU.Semantics.MemoryBytes",
-    "AMDGPU.Semantics.Ops", "AMDGPU.Semantics.VectorCopy", "AMDGPU.Semantics.WaitStates",
-    "AMDGPU.Semantics.Wave", "AMDGPU.Target"]
+    "AMDGPU.Semantics.Ops", "AMDGPU.Semantics.SameNumber", "AMDGPU.Semantics.VectorCopy",
+    "AMDGPU.Semantics.WaitStates", "AMDGPU.Semantics.WaitStatesNear", "AMDGPU.Semantics.Wave",
+    "AMDGPU.Target"]
 
 /-- `import AMDGPU.ProofCore` brings both, the specifications, the lowering with every instruction row,
 and the replay. -/

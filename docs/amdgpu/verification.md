@@ -68,13 +68,24 @@ taskset -c 0-3 nice -n 19 python3 scripts/lint/coverage.py --proofs "$proof_chec
 差异按「架构、Goal、kernel」登记。同一个 Goal 可以由两条官方路线承接，它们的差异分开计算。合同的 kernel 取自证明模块的路径 `AMDGPU/<gfx>/<provider>/<kernel>/<实例>/Goal.lean` 或 `BugDisproof.lean`。[清单检查](../../scripts/lint/coverage.py) 在以下情况报错：
 
 - 生产行没有合同，合同没有填写 `differences`，或 `goal`、`disproof` 合同的模块不符合上述路径。
-- `served` 结果没有列差异，或有差异却记 `pass`。
+- `served` 或 `restricted` 结果没有列差异，或有差异却记 `pass`。
+- 一行由多个代码对象承接，合同没有登记齐，却记 `pass` 或 `approved`。
 - 某类的一个范围同时包含合同的架构、Goal 和 kernel，而合同没有列出该类。
 - 合同列出了一类，而该类没有这样的范围。
 - [required.py](../../scripts/lint/required.py) 没有合同的架构、kernel 和 Goal 的条目。
 - 说明页和 `unwritten.json` 与 `required.py` 不一致，缺少或多出都报错。
 
 一行有多个配置时，每个配置的合同单独检查，一个配置列出的类不能抵消另一个配置的遗漏。任一配置有差异，整行就按差异处理。
+
+每条声明的结论类别如下，[清单检查](../../scripts/lint/coverage.py) 按类别分开计数。
+
+| `outcome` | 已证明的内容 | 可用的状态 |
+| --- | --- | --- |
+| `proved`、`disproved` | 在 PTX 声明的整个定义域上的证明或反证 | 全部 |
+| `served` | 在部分定义域上的证明，以及其余部分上的反证 | `review`、`approved` |
+| `restricted` | 在所列差异页的范围内的证明。对其余部分不作声明 | `review`、`approved` |
+
+Triton 把一个 kernel 编译成许多代码对象时，一行需要每个对象各一份合同，数目登记在 `contracts.py` 的 `CODE_OBJECTS`。登记齐以前该行只能是 `review`。清单检查逐行打印「已登记几份、共几份」，`--json` 在 `incomplete_rows` 中列出，矩阵在 `code_objects` 列中列出。
 
 每类差异在 `differences/` 有两个文件。`<类>.md` 是中文说明，`<类>.json` 的字段为 `title`、`modules`（范围的 Lean 定义）和 `scopes`。每个范围写明 `targets`、`goals`、`kernels`、`included`、`excluded`。同一架构、Goal 和 kernel 在一类内只能属于一个范围。合同的命题模块必须导入这些范围定义。
 
@@ -109,8 +120,10 @@ taskset -c 0-3 nice -n 19 python3 scripts/lint/coverage.py --proofs "$proof_chec
 | 字段 | 内容 |
 | --- | --- |
 | `target`、`sources` | 与列名一致的目标字符串，以及包含所有对应 `source` 原路径的数组 |
-| `declarations` | 以 `--list-exports` 输出的完整 PTX 声明名为键，每个值给出 `outcome`。官方程序只在部分定义域内正确时，声明本身记 `served`，另加 `<声明>/exceeded`（`disproved`，在其余定义域上的反证）和 `<声明>/domain`（`proved`，两部分的并集等于 PTX 声明的定义域），三条都须通过回放。含 `served` 的行属于与 PTX 的差异，只能登记为 `review` 或 `approved`。对 `proved`、`disproved` 或 `served`，提供 AMD 的 `theorem`、`statement`、`axioms_log`。`statement` 是独立定义的预期命题的 Lean 全名，回放时按 `example : statement := @theorem` 核对。对 `skip` 提供 `reason` 和 `official_reference`。这些字段均为非空字符串。整行全跳过禁止记 pass |
+| `declarations` | 以 `--list-exports` 输出的完整 PTX 声明名为键，每个值给出 `outcome`。官方程序只在部分定义域内正确时，声明本身记 `served`，另加 `<声明>/exceeded`（`disproved`，在其余定义域上的反证）和 `<声明>/domain`（`proved`，两部分的并集等于 PTX 声明的定义域），三条都须通过回放。只在合同所列差异页的范围内已证、对其余部分没有结论时记 `restricted`，不加这两条。含 `served` 或 `restricted` 的行属于与 PTX 的差异，只能登记为 `review` 或 `approved`。对 `proved`、`disproved`、`served` 或 `restricted`，提供 AMD 的 `theorem`、`statement`、`axioms_log`。`statement` 是独立定义的预期命题的 Lean 全名，回放时按 `example : statement := @theorem` 核对。对 `skip` 提供 `reason` 和 `official_reference`。这些字段均为非空字符串。整行全跳过禁止记 pass |
 | `certificate` | 非生产行填写相对主仓 `lean/` 或 `specs/` 的模块路径。生产行填写相对证书仓的 `AMDGPU/<gfx>/<provider>/<kernel>/<instance>/Goal.lean` 或同目录 `BugDisproof.lean`。文件必须存在、非空且属于对应目标。原 Goal 对应 Goal。原 BugDisproof 若改由安全性证明覆盖，使用 Goal 并记录差异 |
+| `code_objects` | 只用于 [contracts.py](../../scripts/lint/contracts.py) 的 `CODE_OBJECTS` 所列的 kernel，其他行不写。键是 kernel 的证书目录，值为 `registered`（本行已登记的代码对象数）和 `required`（本行共需的数目），须与合同一致。`required` 另与证书仓该目录的 `all_served/AllServed.lean` 核对 |
+| `program` | 从代码对象读出的描述符、参数区、wave 数、LDS 大小和 `places`。合同另行固定完整 HSACO 的 SHA-256、描述符、`places` 和定理名，证据或证书中的任一值不同都报错。一行需要多个代码对象时，每条命题都须以 `places` 为参数，只写「存在某个版本和配置」的命题会被拒绝 |
 | `launches` | 非空数组，每个实际启动的相关 kernel 一条记录 |
 | 每条的 `repository`、`revision` | 官方仓库 `owner/repo` 和 40 位小写 Git SHA。新增提供方时在 [支持表](library-support.md) 补充依据并同步维护 lint |
 | 每条的 `entry`、`backend`、`symbol`、`dispatch_log` | 调用入口、实际后端、kernel 符号和可复查的分派日志位置，均为非空字符串 |

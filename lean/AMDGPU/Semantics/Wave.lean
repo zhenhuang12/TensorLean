@@ -733,7 +733,8 @@ inductive Pending where
   | sload (dst : SReg) (addresses : List Nat)
   /-- Word `k` of each lane goes to register `dst + k`. A missing address reads zero. -/
   | vload (space : Space) (dst : VReg) (mask : Lanes Bool) (addresses : List (Lanes (Option Nat)))
-  | store (space : Space) (writes : List (Nat × Word))
+  /-- One access of a lane has `words` words, which follow each other in `writes`. -/
+  | store (space : Space) (writes : List (Nat × Word)) (words : Nat := 1)
   /-- An 8- or 16-bit load from byte addresses. -/
   | nload (space : Space) (load : NarrowLoad) (dst : VReg) (mask : Lanes Bool)
     (addresses : Lanes (Option Nat)) (old : Lanes Word)
@@ -830,9 +831,14 @@ def size : Pending → Nat
   | .lanewise op => op.size
   | _ => 4
 
+/-- The bytes of one access of a lane. `size` divides an access of several words. -/
+def width : Pending → Nat
+  | .store _ _ words => 4 * words
+  | op => op.size
+
 /-- Values stored, by address. An operation stores the low `size` bytes. -/
 def stores (space : Space) : Pending → List (Nat × Word)
-  | .store target writes | .nstore target _ writes => if target = space then writes else []
+  | .store target writes _ | .nstore target _ writes => if target = space then writes else []
   | _ => []
 
 /-- Vector registers the operation writes when it completes. -/
@@ -960,7 +966,7 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
       let address := (r.vgpr addr)[lane].toNat + offset
       if r.exec[lane] then
         [(address, (r.vgpr data)[lane]), (address + 4, (r.vgpr (data + 1))[lane])]
-      else []))
+      else []) 2)
   | .dsRead32 dst addr offset =>
     .memory .lgkm (.vload .lds dst r.exec
       [Vector.ofFn fun lane => some ((r.vgpr addr)[lane].toNat + offset)])
@@ -1243,7 +1249,7 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
       .memory .lgkm (.store .lds ((List.finRange 64).flatMap fun lane =>
         if r.exec[lane] then words.map fun word =>
           ((r.vgpr addr)[lane].toNat + word.2, (r.vgpr word.1)[lane])
-        else []))
+        else []) (align / 4))
     else .fault
   -- Section 11.4 requires a full wave and an address aligned to the data size.
   | .dsReadTr16 target dst addr offset =>
@@ -1308,7 +1314,7 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
     | some location => location.issue (.store location.space ((List.finRange 64).flatMap fun lane =>
       if r.exec[lane] then (List.range count).filterMap fun k =>
         (location.address (4 * k))[lane].map (·, (r.block src count k)[lane])
-      else []))
+      else []) count)
   | .narrowLoad form dst address =>
     match r.locate address with
     | none => .fault
