@@ -1,8 +1,8 @@
 {
- "utc": "2027-01-01T12:03:27.255945+00:00",
+ "utc": "2027-01-01T13:48:30.175929+00:00",
  "target": "gfx942",
  "target_id": "gfx942:sramecc+:xnack-",
- "sequences_sha256": "825b6340cc059868e00e510183b0181e7e711a0a76adf9a83cb61db4bb26063e",
+ "sequences_sha256": "571cb34498e58adb116ba0846cda3ec7ebef95c7866ca10df8057f779ce6328c",
  "cases": {
   "vote_all": {
    "compared": 1029,
@@ -5160,12 +5160,26 @@
    ],
    "failure_count": 0
   },
+  "numbered_shared_wave": {
+   "waves": 2,
+   "warps": 4,
+   "rounds": [
+    64,
+    40
+   ],
+   "workgroups": 64,
+   "first_words": [
+    0,
+    4294967264
+   ],
+   "failure_count": 0
+  },
   "numbered_mutants": {
    "old_words_found": {
-    "numbered_without_wait_0": 2150353,
-    "numbered_without_wait_1": 2388367,
-    "numbered_without_wait_2": 2299267,
-    "numbered_without_wait_3": 2110631,
+    "numbered_without_wait_0": 2150293,
+    "numbered_without_wait_1": 2388380,
+    "numbered_without_wait_2": 2299228,
+    "numbered_without_wait_3": 2110531,
     "numbered_always_counted": 1258750
    },
    "failure_count": 0
@@ -5178,5 +5192,5 @@
  },
  "failures": [],
  "lanes_with_old_bytes_after_vector_wait": 409600,
- "old_reads_without_writeback": 16343
+ "old_reads_without_writeback": 16388
 }

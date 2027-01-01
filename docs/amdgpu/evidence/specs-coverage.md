@@ -1,6 +1,6 @@
 # `specs` 行的规格与独立命题
 
-[specs-coverage.tsv](specs-coverage.tsv) 逐条列出 21 个规格文件和两个 AITER 规格中的定义、布局条目与结构字段，以及约束它的定理和被拒绝的错误改动数。两个架构共用这些命题，因为 21 个文件的传递 import 不含 PTX 语义、前端或重建模块。**21 行均保持 `todo`。** 这里只证明规格本身符合预期，未证明任何 AMD 机器码。
+[specs-coverage.tsv](specs-coverage.tsv) 逐条列出 23 个规格文件和两个 AITER 规格中的定义、布局条目与结构字段，以及约束它的定理和被拒绝的错误改动数。两个架构共用这些命题，因为 23 个文件的传递 import 不含 PTX 语义、前端或重建模块。**23 行均保持 `todo`。** 这里只证明规格本身符合预期，未证明任何 AMD 机器码。
 
 ## 方法
 
@@ -42,11 +42,13 @@
 | `BwdNoncausal` | `AMDGPU.AITER.BwdNoncausal` 的 19 条命题 | 359 | 17 | 2 | 0 |
 | `flash_fwd_combine_kernel` | `KernelFlash3Fwd`：`Combine`、`CombineKeep`、`CombineMagnitude`、`CombinePre`、`CombineLaunch`、`CombineLayout`、`Flash3Buffers` | 146 | 3 | 1 | 0 |
 | `flash_fwd_kernel_sm90` | `KernelFlash3Fwd`：`ForwardState`、`ForwardPre`、`ForwardLaunch`、`ForwardLayout`、`Flash3Buffers` | 457 | 4 | 1 | 0 |
-| 合计 | | 6852 | 309 | 48 | 0 |
+| `sm90_bmk_bnk_mn` | `KernelGemmBatched`：`Batched`、`BatchedPre`、`BatchedLaunch`、`BatchedLayout`、`BatchedBuffers` | 107 | 18 | 4 | 0 |
+| `sm100_bmk_bnk_mn` | `KernelGemmBatched`：同上 | 111 | 16 | 6 | 0 |
+| 合计 | | 7070 | 343 | 58 | 0 |
 
 ## 仍被接受的改动
 
-等价的改动由 [KernelEquivalent.lean](../../../specs/AMDGPU/Shared/KernelEquivalent.lean) 证明：改动前后的定义相等，或条件等价。此外有 20 条改动在略去部分证明时被接受（FA3 forward 12 条、FA3 backward 6 条、FA2 split-KV 2 条），按完整证明重跑后全部被拒绝。
+两个 `bmk` 文件的 10 处等价改动按算术判定，其余等价的改动由 [KernelEquivalent.lean](../../../specs/AMDGPU/Shared/KernelEquivalent.lean) 证明：改动前后的定义相等，或条件等价。此外有 20 条改动在略去部分证明时被接受（FA3 forward 12 条、FA3 backward 6 条、FA2 split-KV 2 条），按完整证明重跑后全部被拒绝。
 
 | 位置 | 定义 | 改动 | 原文 | 判定 |
 | --- | --- | --- | --- | --- |
@@ -93,6 +95,16 @@
 | `flash.lean` 134 | `forward` | token 0 | `0` | 等价，`forward_start` |
 | `flash.lean` 164 | `forwardScale` | token 0 | `0` | 等价，`forward_scale_start` |
 | `flash.lean` 362 | `problem` | value | `none` | 等价，`no_qv` |
+| `sm90_bmk_bnk_mn.lean` 38 | `sm90_bmn_bnk_mn_gemm_impl_spec` | token = | `=` | 等价，自然数上 `x = 0` 与 `x ≤ 0` 相同 |
+| `sm90_bmk_bnk_mn.lean` 38 | `sm90_bmn_bnk_mn_gemm_impl_spec` | token = | `=` | 等价，自然数上 `x = 0` 与 `x ≤ 0` 相同 |
+| `sm90_bmk_bnk_mn.lean` 60 | `sm90_bmn_bnk_mn_gemm_impl_spec` | token 128 | `128` | 等价，改为 129 后整数商不变 |
+| `sm90_bmk_bnk_mn.lean` 66 | `sm90_bmn_bnk_mn_gemm_impl_spec` | token 128 | `128` | 等价，改为 129 后整数商不变 |
+| `sm100_bmk_bnk_mn.lean` 36 | `sm100_bmn_bnk_mn_gemm_impl_spec` | token = | `=` | 等价，自然数上 `x = 0` 与 `x ≤ 0` 相同 |
+| `sm100_bmk_bnk_mn.lean` 36 | `sm100_bmn_bnk_mn_gemm_impl_spec` | token = | `=` | 等价，自然数上 `x = 0` 与 `x ≤ 0` 相同 |
+| `sm100_bmk_bnk_mn.lean` 58 | `sm100_bmn_bnk_mn_gemm_impl_spec` | token 128 | `128` | 等价，改为 129 后整数商不变 |
+| `sm100_bmk_bnk_mn.lean` 64 | `sm100_bmn_bnk_mn_gemm_impl_spec` | token 128 | `128` | 等价，改为 129 后整数商不变 |
+| `sm100_bmk_bnk_mn.lean` 73 | `sm100_bmn_bnk_mn_gemm_impl_spec` | token 128 | `128` | 等价，改为 129 后整数商不变 |
+| `sm100_bmk_bnk_mn.lean` 100 | `sm100_bmn_bnk_mn_gemm_impl_spec` | token 128 | `128` | 等价，改为 129 后整数商不变 |
 | `AttnFwd.lean` 60 | `Outputs` | token 1600000 | `1600000` | `maxHeartbeats` 数值，只影响编译时限 |
 | `BwdNoncausal.lean` 61 | `flash` | token 0 | `0` | 等价，`one_split` |
 | `BwdNoncausal.lean` 94 | `ProbabilityInRange` | token 1600000 | `1600000` | `maxHeartbeats` 数值，只影响编译时限 |
@@ -101,7 +113,7 @@
 
 ## 评审后重跑的改动
 
-上面的统计取自增加输入数、独立操作数和 `MemSpec` 命题之前。补充命题后在 a16-31 上重跑了下列改动。「否定」指在改动后的规格上由 Lean 内核检查了命题的否定。「剩余目标」指证明留下的目标是假的等式或等价。
+两个 `bmk` 文件的 252 处改动于 2027-01-01 在 a16-31 上检验，未改动的对照通过。其余文件的统计取自增加输入数、独立操作数和 `MemSpec` 命题之前。补充命题后在 a16-31 上重跑了下列改动。「否定」指在改动后的规格上由 Lean 内核检查了命题的否定。「剩余目标」指证明留下的目标是假的等式或等价。
 
 | 改动 | 结果 | 依据 |
 | --- | --- | --- |
@@ -160,8 +172,12 @@
 
 `KernelRegistered` 传递导入的 `AMDGPU.Shared.Kernel*` 和 `AMDGPU.AITER.*` 模块共 43 个。其中 1081 条具名定理（375 条 `_expected`，含按行重述的 202 条）只依赖 `propext`、`Classical.choice` 和 `Quot.sound`。它们的传递 import 不含 `PtxSem`、`Frontend`、`Reconstruct` 和 `ProofCore`。
 
+两个 `bmk` 文件的 `KernelGemmBatched` 在此之后加入。2027-01-01 在 a16-31 上重新核对了 `KernelRegistered`，共 212 条按行登记的定理，逐条与所登记的命题类型一致，公理同上。`KernelGemmBatched` 和 `KernelRegistered` 另通过 `leanchecker`。
+
 ## 缺口
 
+- README 对 `specs` 行还要求绑定到等价的 AMD 任务并核验输入域。只有 FA2 的 `flash_fwd_launch_template` 和 `flash_bwd_launch_template` 两行含 AITER 规格的绑定命题，且只对应 Triton 的已采集变体。其余 21 行只有关于 PTX 规格本身的命题。
+- 两个 `bmk` 规格在一次启动中对全部批次求和。官方 `gemm_a16w16_atomic` 每次启动处理一个批次，跨批求和的组合尚未陈述。
 - `sm100_fp8_fp4_gemm_1d1d` 的布局没有绑定 `epilogue.alpha`，也没有 cluster 条件。这是 PTX 规格原文的写法，见 [fp8-alpha-cluster.md](fp8-alpha-cluster.md)。
 - AITER backward 的结果误差界只在每个概率不超过 `1025/1024` 的启动上陈述，与 PTX 证书的假设相同，见 [lse-domain.md](lse-domain.md)。
 - 两个 AITER 规格是布局与命题。机器码证书在证书仓，不在本表范围内。

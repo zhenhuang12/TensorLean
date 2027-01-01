@@ -1,4 +1,4 @@
-# 21 个 `specs` 行的映射与登记建议
+# 23 个 `specs` 行的映射与登记建议
 
 本文列出每个 PTX 声明对应的 AMD 命题，以及 `scripts/lint/contracts.py` 可用的登记项。命题 `X` 指 `XExpected`，带点的名称以所在行开头。「依据」一列的含义：
 
@@ -9,10 +9,10 @@
 
 ## 登记建议
 
-gfx950 和 gfx942 使用相同的登记项。21 个规格文件的传递 import 不含 PTX 语义，关于它们的命题也不含目标参数。AITER 命题中与目标有关的部分对两个目标一并陈述。
+gfx950 和 gfx942 使用相同的登记项。23 个规格文件的传递 import 不含 PTX 语义，关于它们的命题也不含目标参数。AITER 命题中与目标有关的部分对两个目标一并陈述。
 
 - 登记模块为 `specs/AMDGPU/Shared/KernelRegistered.lean`，构建目标为 `lake -d specs build AMDGPU.Shared.KernelRegistered`。
-- 每行有自己的命名空间 `AMDGPU.Shared.Rows.<Row>`。模块共声明 202 条定理，全名互不重复。
+- 每行有自己的命名空间 `AMDGPU.Shared.Rows.<Row>`。模块共声明 212 条定理，全名互不重复。
 - 每条登记为 `Check(命题模块, 命题全名, 定理全名)`，三项取自下文「登记项」。
 - `flash_fwd_launch_template` 和 `flash_bwd_launch_template` 两行另含 AITER `attn_fwd` 与 `bwd_kernel_fused_noncausal` 的规格命题。这两组同时陈述 gfx950 和 gfx942 的描述符。
 - gfx942 `attn_fwd` 的描述符要求每个 work-item 180 字节私有段。它的规格是 `AttnFwd.targetMemSpec .gfx942`，与 `memSpec` 只差这一项 ABI，由 `AttnFwd.TargetDescriptorExpected` 和 `AttnFwd.TargetSatisfiableExpected` 陈述。
@@ -212,6 +212,24 @@ gfx950 和 gfx942 使用相同的登记项。21 个规格文件的传递 import 
 | `HcPrenormIn.abs` | 定义 | `PrenormLayout` | 错误改动 |
 | `hcPrenormGemm` | 定义 | `Prenorm` | 错误改动 |
 | `sm90_tf32_hc_prenorm_gemm_impl_spec` | 定义 | `Prenorm`、`PrenormInput`、`PrenormLayout`、`PrenormLaunch`、`LogitsBuffers` | 引用 |
+
+### `sm100_bmk_bnk_mn`（`Sm100BmkBnkMn`）
+
+源文件 `specs/CUDA/deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bmk_bnk_mn.lean`
+
+| PTX 声明 | 种类 | AMD 命题 | 依据 |
+| --- | --- | --- | --- |
+| `sm100_bmn_bnk_mn_gemm_impl_In` | 结构 | `Batched`、`BatchedPre`、`BatchedLayout` | 引用 |
+| `sm100_bmn_bnk_mn_gemm_impl_spec` | 定义 | `Batched`、`BatchedPre`、`BatchedLaunch`、`BatchedLayout`、`BatchedBuffers` | 引用 |
+
+### `sm90_bmk_bnk_mn`（`Sm90BmkBnkMn`）
+
+源文件 `specs/CUDA/deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_bmk_bnk_mn.lean`
+
+| PTX 声明 | 种类 | AMD 命题 | 依据 |
+| --- | --- | --- | --- |
+| `sm90_bmn_bnk_mn_gemm_impl_In` | 结构 | `Batched`、`BatchedPre`、`BatchedLayout` | 引用 |
+| `sm90_bmn_bnk_mn_gemm_impl_spec` | 定义 | `Batched`、`BatchedPre`、`BatchedLaunch`、`BatchedLayout`、`BatchedBuffers` | 引用 |
 
 ### `flash`（`Flash2Problem`）
 
@@ -495,6 +513,26 @@ gfx950 和 gfx942 使用相同的登记项。21 个规格文件的传递 import 
 | `AMDGPU.Shared.Gemm.PrenormLayoutExpected` | `AMDGPU/Shared/KernelGemmPrenormSpec.lean` | `AMDGPU.Shared.Rows.Sm90Tf32HcPrenormGemm.prenorm_layout_expected` |
 | `AMDGPU.Shared.Gemm.PrenormLaunchExpected` | `AMDGPU/Shared/KernelGemmPrenormSpec.lean` | `AMDGPU.Shared.Rows.Sm90Tf32HcPrenormGemm.prenorm_launch_expected` |
 | `AMDGPU.Shared.LogitsBuffersExpected` | `AMDGPU/Shared/KernelBuffersSpec.lean` | `AMDGPU.Shared.Rows.Sm90Tf32HcPrenormGemm.logits_buffers_expected` |
+
+### `Sm100BmkBnkMn`
+
+| 命题 | 命题模块 | 定理 |
+| --- | --- | --- |
+| `AMDGPU.Shared.Gemm.BatchedExpected` | `AMDGPU/Shared/KernelGemmBatchedSpec.lean` | `AMDGPU.Shared.Rows.Sm100BmkBnkMn.batched_expected` |
+| `AMDGPU.Shared.Gemm.BatchedPreExpected` | `AMDGPU/Shared/KernelGemmBatchedSpec.lean` | `AMDGPU.Shared.Rows.Sm100BmkBnkMn.batched_pre_expected` |
+| `AMDGPU.Shared.Gemm.BatchedLaunchExpected` | `AMDGPU/Shared/KernelGemmBatchedSpec.lean` | `AMDGPU.Shared.Rows.Sm100BmkBnkMn.batched_launch_expected` |
+| `AMDGPU.Shared.Gemm.BatchedLayoutExpected` | `AMDGPU/Shared/KernelGemmBatchedSpec.lean` | `AMDGPU.Shared.Rows.Sm100BmkBnkMn.batched_layout_expected` |
+| `AMDGPU.Shared.Gemm.BatchedBuffersExpected` | `AMDGPU/Shared/KernelGemmBatchedSpec.lean` | `AMDGPU.Shared.Rows.Sm100BmkBnkMn.batched_buffers_expected` |
+
+### `Sm90BmkBnkMn`
+
+| 命题 | 命题模块 | 定理 |
+| --- | --- | --- |
+| `AMDGPU.Shared.Gemm.BatchedExpected` | `AMDGPU/Shared/KernelGemmBatchedSpec.lean` | `AMDGPU.Shared.Rows.Sm90BmkBnkMn.batched_expected` |
+| `AMDGPU.Shared.Gemm.BatchedPreExpected` | `AMDGPU/Shared/KernelGemmBatchedSpec.lean` | `AMDGPU.Shared.Rows.Sm90BmkBnkMn.batched_pre_expected` |
+| `AMDGPU.Shared.Gemm.BatchedLaunchExpected` | `AMDGPU/Shared/KernelGemmBatchedSpec.lean` | `AMDGPU.Shared.Rows.Sm90BmkBnkMn.batched_launch_expected` |
+| `AMDGPU.Shared.Gemm.BatchedLayoutExpected` | `AMDGPU/Shared/KernelGemmBatchedSpec.lean` | `AMDGPU.Shared.Rows.Sm90BmkBnkMn.batched_layout_expected` |
+| `AMDGPU.Shared.Gemm.BatchedBuffersExpected` | `AMDGPU/Shared/KernelGemmBatchedSpec.lean` | `AMDGPU.Shared.Rows.Sm90BmkBnkMn.batched_buffers_expected` |
 
 ### `Flash2Problem`
 

@@ -5,8 +5,8 @@ import AMDGPU.Lowering.Instr.BarRowSpec
 import AMDGPU.Lowering.Instr.ClusterRowsSpec
 import AMDGPU.Lowering.Instr.CopyGroupsSpec
 import AMDGPU.Lowering.Instr.CopySpec
-import AMDGPU.Lowering.Instr.GroupProductSpec
 import AMDGPU.Lowering.Instr.CountRunSpec
+import AMDGPU.Lowering.Instr.GroupProductSpec
 import AMDGPU.Lowering.Instr.LaunchRowsSpec
 import AMDGPU.Lowering.Instr.LayoutSpec
 import AMDGPU.Lowering.Instr.MatrixOrderSpec

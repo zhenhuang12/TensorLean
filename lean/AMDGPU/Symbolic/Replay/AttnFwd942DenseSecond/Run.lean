@@ -1,6 +1,6 @@
-import AMDGPU.Symbolic.Contracts.LdsUse
 import AMDGPU.Symbolic.MetaTheory.Chunks
-import AMDGPU.Symbolic.Replay.Code.AttnFwd942Dense
+import AMDGPU.Symbolic.Replay.AttnFwd942DenseSecond.Run.Part2
+import AMDGPU.Symbolic.XorTables
 
 /-!
 The use of LDS by the captured gfx942 `attn_fwd` with SHA-256 `74faf337…`, for the workgroups whose waves take the
@@ -11,11 +11,13 @@ namespace AMDGPU.Symbolic.Replay.AttnFwd942Dense.Second
 
 set_option maxRecDepth 1000000
 
-def decisions : List Bool := [false]
-
 evaluate_def result := run code [] 60000 decisions Contracts.LdsUse.start
 
-theorem ran : run code [] 60000 decisions Contracts.LdsUse.start = .ok (result.1, result.2) := by kernel_rfl
+theorem ran : run code [] 60000 decisions Contracts.LdsUse.start = .ok (result.1, result.2) := by
+  have last : part2.1 = result.1 := by kernel_rfl
+  have events : part0.2.2 ++ (part1.2.2 ++ part2.2) = result.2 := by kernel_rfl
+  rw [← last, ← events]
+  exact run_of_advance (run_of_advance part2_ran part1_ran) part0_ran
 
 def graph : Graph := result.1.regs.graph
 

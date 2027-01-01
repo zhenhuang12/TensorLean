@@ -56,11 +56,11 @@ AMD 的证明与 PTX 的 Goal 有 28 类差异，另有 5 类只涉及指令行�
 
 | 类别 | 行数 | 架构 | 行 | 差异 | 主要风险 | 是否批准 |
 | --- | --- | --- | --- | --- | --- | --- |
+| [exact-values](exact-values.md) | 16 | 两者 | 12 个浮点指令行和 4 个整数指令行，见该页 | 格式不能表示的结果，PTX 保留精确值，AMD 存舍入后的数 | 比较和取整的结果可能与 PTX 不同，由此改变程序的分支 | 由你决定 |
 | [barrier-shared-wave](barrier-shared-wave.md) | 1 | 两者 | `bar` | 513 至 1024 个线程的 CTA 中，同一 wave 的两个 warp 须一起等待 | 一个 warp 等待时另一个须先继续的程序可能不结束 | 由你决定 |
 | [barrier-late-wait](barrier-late-wait.md) | 1 | 两者 | `bar` | 带线程数的形式，等待的 wave 不得落后一个计数周期 | 落后整个周期时该 wave 继续等待，不会提前离开 | 由你决定 |
 | [expect-after-copy](expect-after-copy.md) | 1 | 两者 | `cpAsyncArrive` | 排除拷贝先完成、后 `expect_tx` 且相位已不缺任何到达时发出的指令 | PTX 的相位在此结束，AMD 的字不变，等待该相位的线程可能不再继续 | 由你决定 |
 | [pipeline-waves](pipeline-waves.md) | 3 | 两者 | `FwdPipe2D`、`MqaPipeModel`、`Mqa2LoopModel` | 流水线按 wave 和计数器陈述，没有 PTX 线程动作表的逐项对应 | 拷贝与生产者异步完成的程序不在范围内 | 由你决定 |
-| [exact-values](exact-values.md) | 11 | 两者 | 11 个浮点指令行，见该页 | 格式不能表示的结果，PTX 保留精确值，AMD 存舍入后的数 | 比较和取整的结果可能与 PTX 不同，由此改变程序的分支 | 由你决定 |
 
 ## 还没有成文的差异
 
