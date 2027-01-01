@@ -19,32 +19,8 @@
         "proofs/FA2/flash_fwd_kernel/sm90_420008ed0f/Goal.lean",
         "proofs/FA2/flash_fwd_kernel/sm90_7a73229ae3/Goal.lean"
       ],
-      "included": "每条序列的每个 query 至少有一个可见 key。",
-      "excluded": "某条序列有 query，但没有 key。"
-    },
-    "fa2-one-split": {
-      "targets": [
-        "gfx950",
-        "gfx942"
-      ],
-      "goals": [
-        "proofs/FA2/flash_fwd_splitkv_kernel/sm100_72990c81bf/Goal.lean",
-        "proofs/FA2/flash_fwd_splitkv_kernel/sm90_48a997bdd5/Goal.lean"
-      ],
-      "included": "每条序列的每个 query 至少有一个可见 key。",
-      "excluded": "某条序列有 query，但缓存中没有 key。"
-    },
-    "fa2-one-split-even": {
-      "targets": [
-        "gfx950",
-        "gfx942"
-      ],
-      "goals": [
-        "proofs/FA2/flash_fwd_splitkv_kernel/sm100_d50681e4d7/Goal.lean",
-        "proofs/FA2/flash_fwd_splitkv_kernel/sm90_099a264c7d/Goal.lean"
-      ],
-      "included": "seqlen_k > 0。",
-      "excluded": "seqlen_k = 0，即整个缓存为空。"
+      "included": "有可见 key 的行的 LSE，以及全部启动上的其他命题（无竞争、终止、访存、内存保护、O）。",
+      "excluded": "没有可见 key 的行的 LSE。"
     }
   }
 }
