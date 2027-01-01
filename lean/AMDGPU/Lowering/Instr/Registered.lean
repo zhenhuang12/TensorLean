@@ -8,6 +8,7 @@ import AMDGPU.Lowering.Instr.ByteFloat
 import AMDGPU.Lowering.Instr.ClusterRows
 import AMDGPU.Lowering.Instr.ControlRows
 import AMDGPU.Lowering.Instr.ConversionRows
+import AMDGPU.Lowering.Instr.ConvertCell
 import AMDGPU.Lowering.Instr.ConvertFloat
 import AMDGPU.Lowering.Instr.ConvertOnce
 import AMDGPU.Lowering.Instr.ConvertSat
@@ -513,6 +514,7 @@ theorem unary_element_expected : UnaryElementExpected := Rows.unary_element_expe
 theorem packed_unary_expected : PackedUnaryExpected := Rows.packed_unary_expected
 theorem to_integer_expected : ToIntegerExpected := Rows.to_integer_expected
 theorem convert_byte_expected : ConvertByteExpected := Rows.convert_byte_expected
+theorem convert_cell_expected : ConvertCellExpected := Rows.convert_cell_expected
 theorem double_convert_expected : DoubleConvertExpected := Rows.double_convert_expected
 theorem convert_float_expected : ConvertFloatExpected := Rows.convert_float_expected
 theorem convert_to_double_expected : ConvertToDoubleExpected := Rows.convert_to_double_expected

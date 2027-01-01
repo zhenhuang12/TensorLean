@@ -5,6 +5,7 @@ import AMDGPU.Lowering.Instr.ByteFloatSpec
 import AMDGPU.Lowering.Instr.CopyGroupsSpec
 import AMDGPU.Lowering.Instr.ClusterRowsSpec
 import AMDGPU.Lowering.Instr.ClusterSyncSpec
+import AMDGPU.Lowering.Instr.ConvertCellSpec
 import AMDGPU.Lowering.Instr.ConvertFloatSpec
 import AMDGPU.Lowering.Instr.ConvertOnceSpec
 import AMDGPU.Lowering.Instr.CountBarrierSpec
@@ -488,6 +489,14 @@ def printConversions (target : Target) : IO Unit := do
       printValue target s!"float_{signedName signed}32_{elementName result}" (fromIntegerCode target signed result 54 a 64 36)
     for result in [RegWidth.w16, .w32, .w64] do
       printCode target s!"byte_{signedName signed}8_{result.bits}" (convertByte signed result) 1
+  let widths := [IntegerWidth.w8, .w16, .w32, .w64, .w128]
+  let kindName (kind : IntegerKind) := s!"{signedName kind.signed}{kind.width.bits}"
+  let kinds := [false, true].flatMap fun signed => widths.map (IntegerKind.mk signed)
+  for source in kinds do
+    for result in kinds do
+      for register in widths do
+        if 32 ≤ register.bits ∧ result.width.bits ≤ register.bits then
+          printCode target s!"cell_{kindName source}_{kindName result}_{register.bits}" (convertCell source result register.regs) source.width.regs
   for sat in [false, true] do
     let suffix := if sat then "_sat" else ""
     for element in single do

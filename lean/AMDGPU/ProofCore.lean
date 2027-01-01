@@ -16,6 +16,7 @@ import AMDGPU.Lowering.Instr.ClusterSync
 import AMDGPU.Lowering.Instr.Collective
 import AMDGPU.Lowering.Instr.ControlRows
 import AMDGPU.Lowering.Instr.ConversionRows
+import AMDGPU.Lowering.Instr.ConvertCell
 import AMDGPU.Lowering.Instr.ConvertFloat
 import AMDGPU.Lowering.Instr.ConvertFloatSpec
 import AMDGPU.Lowering.Instr.ConvertOnce

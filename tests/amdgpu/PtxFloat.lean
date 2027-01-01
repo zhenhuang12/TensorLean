@@ -1,3 +1,4 @@
+import AMDGPU.Lowering.Instr.ConvertCellSpec
 import AMDGPU.Lowering.Instr.ConvertFloatSpec
 import AMDGPU.Lowering.Instr.Ideal
 import AMDGPU.Lowering.Instr.OcpBytesSpec
@@ -846,6 +847,182 @@ theorem integer_step (L : Launch 𝕜) (tid : Nat) (r : Option PtxSem.Semantics.
         "cvt of a non-integer into a wider register" fun held => .next (th.set dst held).next sh := by
   simp only [exec, PtxSem.Semantics.CTy.width, PtxSem.Semantics.CTy.ity, low, withSome, plain, Bool.false_eq_true, ite_false,
     Val.bits?]
+
+/-! ### Integers of every width -/
+
+def IntegerWidth.ptx : IntegerWidth → PtxSem.Semantics.Width
+  | .w8 => .w8
+  | .w16 => .w16
+  | .w32 => .w32
+  | .w64 => .w64
+  | .w128 => .w128
+
+/-- The PTX type of a kind. -/
+def IntegerKind.ptx (kind : IntegerKind) : PtxSem.Semantics.CTy := .int kind.signed kind.width.ptx
+
+/-- The integer that `ConvertCellExpected` leaves in the words of the destination, for the words of the operand. -/
+def cellResult (source result : IntegerKind) (target : IntegerWidth) (words : List Nat) : ℤ :=
+  joinWords (splitWords target.regs (result.read (source.read (joinWords words))))
+
+theorem ptx_bits (width : IntegerWidth) : width.ptx.bits = width.bits := by cases width <;> rfl
+
+theorem join_split (width : IntegerWidth) (z : ℤ) : joinWords (splitWords width.regs z) % 2 ^ width.bits = z % 2 ^ width.bits := by
+  cases width <;> simp [joinWords, splitWords, IntegerWidth.regs, IntegerWidth.bits, List.range_succ] <;> omega
+
+theorem read_range (kind : IntegerKind) (x : ℤ) :
+    kind.read x = if kind.signed then PtxSem.Semantics.toSigned kind.width.ptx (x % 2 ^ kind.width.bits) else x % 2 ^ kind.width.bits := by
+  obtain ⟨signed, width⟩ := kind
+  cases signed <;> cases width <;>
+    simp [IntegerKind.read, PtxSem.Semantics.toSigned, IntegerWidth.bits, IntegerWidth.ptx, PtxSem.Semantics.Width.bits] <;>
+    exact ite_congr rfl (fun _ => rfl) fun _ => rfl
+
+theorem read_modulo (kind : IntegerKind) (x : ℤ) : kind.read x % 2 ^ kind.width.bits = x % 2 ^ kind.width.bits := by
+  obtain ⟨signed, width⟩ := kind
+  cases signed <;> cases width <;> simp only [IntegerKind.read, IntegerWidth.bits, Bool.false_eq_true, false_and, true_and, ite_false] <;>
+    (try split_ifs) <;> omega
+
+omit [Field 𝕜] [LinearOrder 𝕜] [IsStrictOrderedRing 𝕜] [FloorRing 𝕜] [Spec.Transcendental 𝕜] in
+/-- PTX extends the integer of the result type to the register as `cellResult` has it. -/
+theorem cell_widen (source result : IntegerKind) (target : IntegerWidth) (fits : result.width.bits ≤ target.bits) (words : List Nat) :
+    (result.ptx.ity.widen target.ptx (.int (source.read (joinWords words) % 2 ^ result.width.ptx.bits)) : Option (Val 𝕜)) =
+      some (.int (cellResult source result target words % 2 ^ target.bits)) := by
+  rw [cellResult, join_split, ptx_bits]
+  have read := read_range result (source.read (joinWords words))
+  by_cases same : target = result.width
+  · subst same
+    have equal : result.width.ptx = result.ptx.ity.width := rfl
+    unfold PtxSem.Semantics.ITy.widen
+    rw [ite_eq_left equal, read_modulo]
+  · have apart : target.ptx ≠ result.ptx.ity.width := fun equal => same (by
+      change target.ptx = result.width.ptx at equal
+      revert equal; cases target <;> cases result.width <;> simp [IntegerWidth.ptx])
+    have wider : result.ptx.ity.width.bits < target.ptx.bits := by
+      change result.width.ptx.bits < target.ptx.bits
+      rw [ptx_bits, ptx_bits]
+      refine lt_of_le_of_ne fits fun equal => same ?_
+      revert equal; cases target <;> cases result.width <;> simp [IntegerWidth.bits]
+    unfold PtxSem.Semantics.ITy.widen
+    rw [ite_eq_right apart]
+    dsimp only
+    rw [ite_eq_left wider, ptx_bits, read]
+    obtain ⟨signed, width⟩ := result
+    cases signed <;> rfl
+
+omit [IsStrictOrderedRing 𝕜] in
+/-- `cvt` between integer types, for an operand whose register has the bits of `words`. The registers may be wider than the types. The
+PTX register gets the integer that the AMDGPU words are. -/
+theorem convert_cell_step (L : Launch 𝕜) (tid : Nat) (r : Option PtxSem.Semantics.IRnd) (m : FMods) (source result : IntegerKind)
+    (held target : IntegerWidth) (wide : source.width.bits ≤ held.bits) (fits : result.width.bits ≤ target.bits) (dst : Reg (.bits target.ptx))
+    (a : Operand (.bits held.ptx)) (th : Thread 𝕜) (sh : CTAShared 𝕜) (plain : m.sat = false) (words : List Nat)
+    (operand : th.eval a = .int (joinWords words % 2 ^ held.bits)) :
+    exec L tid (.cvt r m result.ptx source.ptx target.ptx held.ptx dst a) th sh =
+      .next (th.set dst (.int (cellResult source result target words % 2 ^ target.bits))).next sh := by
+  have low : Val.chop held.ptx source.width.ptx (th.eval a) = some (.int (joinWords words % 2 ^ source.width.bits) : Val 𝕜) := by
+    rw [operand, narrow_operand held.ptx source.width.ptx (by rw [ptx_bits, ptx_bits]; exact wide) _ (Int.emod_nonneg _ (by positivity))
+      (by rw [ptx_bits]; exact Int.emod_lt_of_pos _ (by positivity)), ptx_bits, Int.emod_emod_of_dvd _ (pow_dvd_pow 2 wide)]
+  have step := integer_step L tid r m source.signed result.signed source.width.ptx result.width.ptx target.ptx held.ptx dst a th sh plain low
+  rw [← read_range] at step
+  have widened := cell_widen (𝕜 := 𝕜) source result target fits words
+  exact step.trans (by rw [show (⟨if result.signed then .s else .u, result.width.ptx⟩ : PtxSem.Semantics.ITy) = result.ptx.ity from rfl, widened]; rfl)
+
+omit [IsStrictOrderedRing 𝕜] in
+/-- An operand that PTX keeps as a number or as a pair, with the bits of `words` in the low part of its register. Where neither of the
+rules of `convert_keeps_number` and `convert_keeps_low` holds, the result is the same as for the integer of these bits. -/
+theorem convert_cell_bits (L : Launch 𝕜) (tid : Nat) (r : Option PtxSem.Semantics.IRnd) (m : FMods) (source result : IntegerKind)
+    (held target : IntegerWidth) (fits : result.width.bits ≤ target.bits) (dst : Reg (.bits target.ptx)) (a : Operand (.bits held.ptx))
+    (th : Thread 𝕜) (sh : CTAShared 𝕜) (plain : m.sat = false) (words : List Nat) {v : Val 𝕜}
+    (low : Val.chop held.ptx source.width.ptx (th.eval a) = some v) (bits : v.bits? source.width.ptx = some (joinWords words % 2 ^ source.width.bits))
+    (number : ∀ f x, v = .num f x → ¬(source.signed = false ∧ f.regWidth? = some source.width.ptx ∧ source.width.ptx.double? = some result.width.ptx))
+    (pair : ∀ lo hi, v = .pair lo hi → result.width.ptx.double? ≠ some source.width.ptx) :
+    exec L tid (.cvt r m result.ptx source.ptx target.ptx held.ptx dst a) th sh =
+      .next (th.set dst (.int (cellResult source result target words % 2 ^ target.bits))).next sh := by
+  have widened := cell_widen (𝕜 := 𝕜) source result target fits words
+  rw [read_range source] at widened
+  cases v with
+  | int z =>
+    simp only [exec, IntegerKind.ptx, PtxSem.Semantics.CTy.width, low, withSome, plain, Bool.false_eq_true, ite_false, bits]
+    simp only [IntegerKind.ptx] at widened
+    rw [widened]
+  | num f x =>
+    simp only [exec, IntegerKind.ptx, PtxSem.Semantics.CTy.width, low, withSome, plain, Bool.false_eq_true, ite_false, bits, number f x rfl]
+    simp only [IntegerKind.ptx] at widened
+    rw [widened]
+  | pair lo hi =>
+    simp only [exec, IntegerKind.ptx, PtxSem.Semantics.CTy.width, low, withSome, plain, Bool.false_eq_true, ite_false, bits, pair lo hi rfl]
+    simp only [IntegerKind.ptx] at widened
+    rw [widened]
+
+omit [IsStrictOrderedRing 𝕜] in
+/-- A zero extension to twice the width keeps a number that has no code of its own. The AMDGPU register then has the code of the
+operand in its low half and zero in the other, `cell_extends`. -/
+theorem convert_keeps_number (L : Launch 𝕜) (tid : Nat) (r : Option PtxSem.Semantics.IRnd) (m : FMods) (source result : IntegerKind)
+    (held : IntegerWidth) (dst : Reg (.bits result.width.ptx)) (a : Operand (.bits held.ptx)) (th : Thread 𝕜) (sh : CTAShared 𝕜) (plain : m.sat = false)
+    {f : FloatFormat} {x : ExtReal 𝕜} (low : Val.chop held.ptx source.width.ptx (th.eval a) = some (.num f x)) (zero : source.signed = false)
+    (size : f.regWidth? = some source.width.ptx) (double : source.width.ptx.double? = some result.width.ptx) :
+    exec L tid (.cvt r m result.ptx source.ptx result.width.ptx held.ptx dst a) th sh = .next (th.set dst (.pair (.num f x) (.int 0))).next sh := by
+  simp only [exec, IntegerKind.ptx, PtxSem.Semantics.CTy.width, PtxSem.Semantics.CTy.ity, low, withSome, plain, Bool.false_eq_true, ite_false, zero, size, double,
+    and_self, ite_true, PtxSem.Semantics.ITy.widen]
+
+omit [IsStrictOrderedRing 𝕜] in
+/-- A truncation to half the width keeps the low half of a pair. The AMDGPU register then has the code of that half, `cell_cuts`. -/
+theorem convert_keeps_low (L : Launch 𝕜) (tid : Nat) (r : Option PtxSem.Semantics.IRnd) (m : FMods) (source result : IntegerKind)
+    (held : IntegerWidth) (dst : Reg (.bits result.width.ptx)) (a : Operand (.bits held.ptx)) (th : Thread 𝕜) (sh : CTAShared 𝕜) (plain : m.sat = false)
+    {lo hi : Val 𝕜} (low : Val.chop held.ptx source.width.ptx (th.eval a) = some (.pair lo hi))
+    (half : result.width.ptx.double? = some source.width.ptx) :
+    exec L tid (.cvt r m result.ptx source.ptx result.width.ptx held.ptx dst a) th sh = .next (th.set dst lo).next sh := by
+  simp only [exec, IntegerKind.ptx, PtxSem.Semantics.CTy.width, PtxSem.Semantics.CTy.ity, low, withSome, plain, Bool.false_eq_true, ite_false, half,
+    ite_true, PtxSem.Semantics.ITy.widen]
+
+/-- The bits after a zero extension are those of the operand, with zeros above. -/
+theorem cell_extends (source result : IntegerKind) (zero : source.signed = false) (wider : source.width.bits ≤ result.width.bits) (words : List Nat) :
+    cellResult source result result.width words % 2 ^ result.width.bits = joinWords words % 2 ^ source.width.bits := by
+  rw [cellResult, join_split, read_modulo, read_range, zero]
+  exact Int.emod_eq_of_lt (Int.emod_nonneg _ (by positivity))
+    (lt_of_lt_of_le (Int.emod_lt_of_pos _ (by positivity)) (pow_le_pow_right₀ (by norm_num) wider))
+
+/-- The bits after a truncation are the low ones of the operand. -/
+theorem cell_cuts (source result : IntegerKind) (narrower : result.width.bits ≤ source.width.bits) (words : List Nat) :
+    cellResult source result result.width words % 2 ^ result.width.bits = joinWords words % 2 ^ result.width.bits := by
+  have divides : (2 : ℤ) ^ result.width.bits ∣ 2 ^ source.width.bits := pow_dvd_pow 2 narrower
+  rw [cellResult, join_split, read_modulo, ← Int.emod_emod_of_dvd _ divides, read_modulo, Int.emod_emod_of_dvd _ divides]
+
+omit [IsStrictOrderedRing 𝕜] in
+/-- Every `cvt` that PTX refuses, whatever the other operands are. There is `.sat` between integers, a source without the low bits, a
+register narrower than the type of the result, a conversion to an integer without its rounding, a packed result, and an integer source
+without exact bits. -/
+theorem convert_refused (L : Launch 𝕜) (tid : Nat) (r : Option PtxSem.Semantics.IRnd) (m : FMods) (dt st : PtxSem.Semantics.CTy)
+    (dw sw : PtxSem.Semantics.Width) (dst : Reg (.bits dw)) (a : Operand (.bits sw)) (th : Thread 𝕜) (sh : CTAShared 𝕜)
+    (case : (∃ s w s' w', dt = .int s w ∧ st = .int s' w' ∧ m.sat = true) ∨ Val.chop sw st.width (th.eval a) = none ∨
+      dw.bits < dt.width.bits ∨ (∃ s w u, dt = .int s w ∧ st = .flt u ∧ r = none) ∨ (∃ t, dt = .flt t ∧ t.packed = true) ∨
+      (∃ s w z f, dt = .flt f ∧ st = .int s w ∧ Val.chop sw w (th.eval a) = some z ∧ z.bits? w = none)) :
+    ∃ why, exec L tid (.cvt r m dt st dw sw dst a) th sh = .wrong why := by
+  have narrow (v : Val 𝕜) (small : dw.bits < dt.width.bits) : dt.ity.widen dw v = none := by
+    have width : dt.ity.width = dt.width := by cases dt <;> rfl
+    unfold PtxSem.Semantics.ITy.widen
+    rw [width, ite_eq_right (fun same => by rw [same] at small; exact lt_irrefl _ small)]
+    cases v with
+    | int z => exact ite_eq_right (not_lt.mpr (le_of_lt small))
+    | _ => rfl
+  simp only [exec]
+  cases low : Val.chop sw st.width (th.eval a) with
+  | none => exact ⟨_, rfl⟩
+  | some v =>
+    rcases case with ⟨s, w, s', w', rfl, rfl, sat⟩ | missing | small | ⟨s, w, u, rfl, rfl, rfl⟩ | ⟨t, rfl, packed⟩ | ⟨s, w, z, f, rfl, rfl, here, lacks⟩
+    · simp only [withSome, sat, ite_true]; exact ⟨_, rfl⟩
+    · rw [low] at missing; cases missing
+    · simp only [withSome, narrow _ small]
+      cases dt <;> cases st <;> cases v <;> simp only <;> repeat' (first | exact ⟨_, rfl⟩ | split)
+    · simp only [withSome]; exact ⟨_, rfl⟩
+    · cases st <;> simp only [withSome, packed, ite_true] <;> exact ⟨_, rfl⟩
+    · rw [show PtxSem.Semantics.CTy.width (.int s w) = w from rfl, here] at low
+      obtain rfl := Option.some.inj low
+      simp only [withSome, PtxSem.Semantics.CTy.width, lacks]
+      split_ifs <;> exact ⟨_, rfl⟩
+
+/-- The values of the review. -/
+example : cellResult ⟨true, .w32⟩ ⟨false, .w8⟩ .w32 [0xffffffff] = 255 := by decide
+example : cellResult ⟨false, .w32⟩ ⟨true, .w8⟩ .w64 [0x80] = 0xffffffffffffff80 := by decide
+example : cellResult ⟨true, .w8⟩ ⟨false, .w16⟩ .w32 [0x80] = 0xff80 := by decide
 
 /-! ### Packed conversions -/
 
@@ -2048,3 +2225,10 @@ end AMDGPU.Lowering.Rows
 #print axioms AMDGPU.Lowering.Rows.redux_integer_refused
 #print axioms AMDGPU.Lowering.Rows.redux_integer_agrees
 #print axioms AMDGPU.Lowering.Rows.redux_float_agrees
+#print axioms AMDGPU.Lowering.Rows.convert_cell_step
+#print axioms AMDGPU.Lowering.Rows.convert_cell_bits
+#print axioms AMDGPU.Lowering.Rows.convert_keeps_number
+#print axioms AMDGPU.Lowering.Rows.convert_keeps_low
+#print axioms AMDGPU.Lowering.Rows.cell_extends
+#print axioms AMDGPU.Lowering.Rows.cell_cuts
+#print axioms AMDGPU.Lowering.Rows.convert_refused
