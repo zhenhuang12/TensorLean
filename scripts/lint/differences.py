@@ -4,10 +4,11 @@
   differences.py <class>    print the digest that an approval of this class must name
 
 `docs/amdgpu/differences/<class>.json` defines the scope of a class and `<class>.md` explains it.
-`docs/amdgpu/differences/unwritten.json` lists known differences without a page, by reason. They block
+`docs/amdgpu/differences/unwritten.json` lists known differences without a page, by a short name. They block
 `pass` and `approved`.
 Both name the official kernels that they are about as `<provider>/<kernel>`, the folders of the certificates. A
 contract is checked against the entries for its own kernel, so two routes to one goal keep their own differences.
+`required.py` fixes which of them every kernel and goal must have. A missing or an additional one is an error.
 `docs/amdgpu/approvals/<class>.json` is written by the user only. This script can check that an approval
 is complete and still fits the scope. It cannot check who wrote it, so it prints the recorded words and the commit.
 """
@@ -22,29 +23,30 @@ from itertools import product
 from pathlib import Path
 
 from contracts import Check, contracts_for
+from required import kernel_targets, required_differences
 
-from layout import PROVIDERS
 from lean import code_only
 
 ROOT = Path(__file__).resolve().parents[2]
 SCOPE_FIELDS = {"title", "modules", "scopes"}
 ROW_FIELDS = {"targets", "goals", "kernels"}
 PART_FIELDS = ROW_FIELDS | {"included", "excluded"}
+REASON_FIELDS = {"reason", "scopes"}
 APPROVAL_FIELDS = {"difference", "scopes", "quote", "date", "scope_sha256"}
 
 CERTIFICATE = re.compile(
     r"AMDGPU/(?P<target>gfx\w+)/(?P<kernel>\w+/\w+)/[\w-]+/(Goal|BugDisproof)\.lean"
 )
-# Official kernels that the pages name and no capture of docs/amdgpu/evidence/isa-kernels.tsv has. The symbols are
-# those of the code objects in hsa/ of ROCm/aiter.
+# Official kernels of `required.py` without a capture in docs/amdgpu/evidence/isa-kernels.tsv. The symbols are those of
+# the code objects in hsa/ of ROCm/aiter.
 UNCAPTURED = {
-    "fmha_bwd_hd128_bf16_a32_rtna",
-    "fmha_bwd_hd128_bf16_a32_rtna_psskddv_group",
-    "fmha_bwd_hd128_bf16_causal_br_a32_psskddv",
-    "fmha_fwd_hd128_fp8",
-    "fmha_fwd_hd128_fp8_gfx950",
-    "fmha_fwd_hd128_fp8_group",
-    "fmha_fwd_hd128_fp8_group_gfx950",
+    ("gfx942", "AITER/fmha_bwd_hd128_bf16_a32_rtna"),
+    ("gfx942", "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv_group"),
+    ("gfx950", "AITER/fmha_bwd_hd128_bf16_causal_br_a32_psskddv"),
+    ("gfx942", "AITER/fmha_fwd_hd128_fp8"),
+    ("gfx950", "AITER/fmha_fwd_hd128_fp8_gfx950"),
+    ("gfx942", "AITER/fmha_fwd_hd128_fp8_group"),
+    ("gfx950", "AITER/fmha_fwd_hd128_fp8_group_gfx950"),
 }
 
 
@@ -79,17 +81,22 @@ def certified_kernel(module, target):
     return match["kernel"]
 
 
-def applies(part, target, source, kernel):
-    return (
-        target in part["targets"]
-        and source in part["goals"]
-        and kernel in part["kernels"]
-    )
+def is_symbol(name, symbol):
+    """Whether a code object symbol is that of `<provider>/<kernel>`."""
+    provider, _, kernel = name.partition("/")
+    mangled = f"{len(kernel)}{kernel}"
+    if provider == "AITER":
+        return symbol in {kernel, f"_ZN5aiter{mangled}E"}
+    entry = rf"_ZN7ck_tile6kentryI(NS_\d+gfx\w+?_tE)?Li\dENS_{mangled}I"
+    return provider == "CK" and re.match(entry, symbol) is not None
 
 
 class Differences:
-    def __init__(self, root=ROOT):
+    def __init__(self, root=ROOT, required=None, targets=None):
+        """Tests pass their own `required` table and the targets of its kernels."""
         self.root = root
+        self.required = required_differences() if required is None else required
+        self.targets = kernel_targets() if targets is None else targets
         self.folder = root / "docs/amdgpu/differences"
         self.approvals = root / "docs/amdgpu/approvals"
 
@@ -97,23 +104,36 @@ class Differences:
         names = {path.stem for path in self.folder.glob("*.json")}
         return sorted(names - {"unwritten"})
 
-    def check_kernels(self, path, names):
-        """Reject a kernel that no official code object has, since a misspelled one would match no contract."""
-        table = self.root / "docs/amdgpu/evidence/isa-kernels.tsv"
-        symbols = {
-            line.split("\t")[2]
-            for line in table.read_text(encoding="utf-8").splitlines()[1:]
-        }
-        for name in names:
-            provider, _, kernel = name.partition("/")
-            mangled = f"{len(kernel)}{kernel}"
-            if (
-                provider not in PROVIDERS
-                or not re.fullmatch(r"\w+", kernel)
-                or kernel not in symbols | UNCAPTURED
-                and not any(mangled in symbol for symbol in symbols)
-            ):
+    def rows(self, path, part):
+        """The (target, kernel, source) of a scope. A kernel counts only on the targets that it is built for."""
+        for name in part["kernels"]:
+            if name not in self.targets:
                 raise ValueError(f"{path}: unknown official kernel {name}")
+            if not self.targets[name] & set(part["targets"]):
+                raise ValueError(f"{path}: {name} is not built for {part['targets']}")
+        return {
+            (target, name, source)
+            for target, name, source in product(
+                part["targets"], part["kernels"], part["goals"]
+            )
+            if target in self.targets[name]
+        }
+
+    def check_targets(self):
+        """Every kernel of `required.py` is in a captured or listed official code object for its target."""
+        table = self.root / "docs/amdgpu/evidence/isa-kernels.tsv"
+        captured = [
+            line.split("\t")
+            for line in table.read_text(encoding="utf-8").splitlines()[1:]
+        ]
+        for name, targets in self.targets.items():
+            for target in targets:
+                if (target, name) not in UNCAPTURED and not any(
+                    row[0] == target and is_symbol(name, row[2]) for row in captured
+                ):
+                    raise ValueError(
+                        f"{table}: no official code object of {name} for {target}"
+                    )
 
     def reasons(self):
         """The known differences that no page explains yet."""
@@ -121,11 +141,42 @@ class Differences:
         if not path.is_file():
             return {}
         reasons = json.loads(path.read_text(encoding="utf-8"))
-        for reason, part in reasons.items():
-            if part.keys() != ROW_FIELDS or not all(map(is_names, part.values())):
-                raise ValueError(f"{path}: {reason} needs exactly {sorted(ROW_FIELDS)}")
-            self.check_kernels(path, part["kernels"])
+        for name, reason in reasons.items():
+            if reason.keys() != REASON_FIELDS or not is_text(reason["reason"]):
+                raise ValueError(
+                    f"{path}: {name} needs exactly {sorted(REASON_FIELDS)}"
+                )
+            for part in reason["scopes"]:
+                if part.keys() != ROW_FIELDS or not all(map(is_names, part.values())):
+                    raise ValueError(
+                        f"{path}: {name} needs exactly {sorted(ROW_FIELDS)}"
+                    )
         return reasons
+
+    def recorded(self):
+        """What `required.py` fixes, as the pages and `unwritten.json` have it."""
+        found = {}
+        for name in self.names():
+            for part in self.scope(name)["scopes"].values():
+                for row in self.rows(self.folder / f"{name}.json", part):
+                    found.setdefault(row, set()).add(name)
+        for name, reason in self.reasons().items():
+            for part in reason["scopes"]:
+                for row in self.rows(self.folder / "unwritten.json", part):
+                    found.setdefault(row, set()).add(f"?{name}")
+        return found
+
+    def check_required(self):
+        """The pages and `unwritten.json` record exactly the differences of `required.py`."""
+        found = self.recorded()
+        for row in sorted(found.keys() | self.required.keys()):
+            target, kernel, source = row
+            recorded, required = found.get(row, set()), self.required.get(row, set())
+            if recorded != required:
+                raise ValueError(
+                    f"{source}: {kernel} for {target} lacks {sorted(required - recorded)} "
+                    f"and has {sorted(recorded - required)} beyond required.py"
+                )
 
     def scope(self, name):
         path = self.folder / f"{name}.json"
@@ -146,8 +197,7 @@ class Differences:
                 raise ValueError(f"{path}: {key} does not state both parts")
             if not all(is_names(part[field]) for field in ROW_FIELDS):
                 raise ValueError(f"{path}: {key} has no targets, goals or kernels")
-            self.check_kernels(path, part["kernels"])
-            rows = set(product(part["targets"], part["goals"], part["kernels"]))
+            rows = self.rows(path, part)
             if seen & rows:
                 raise ValueError(
                     f"{path}: {key} repeats a goal and kernel of another scope"
@@ -232,35 +282,28 @@ class Differences:
             raise ValueError(
                 f"{source}: the contract must state its differences from PTX"
             )
-        kernel = certified_kernel(rule.module, target) if production else None
         names = set(rule.differences or ())
         checks = [check for check in rule.checks.values() if isinstance(check, Check)]
         if not names and any(check.outcome == "served" for check in checks):
             raise ValueError(f"{source}: a served result is a difference from PTX")
 
-        parts = [
-            (name, key, part)
-            for name in self.names()
-            for key, part in self.scope(name)["scopes"].items()
-        ]
-        reasons = self.reasons()
-        scopes = {
-            name: key
-            for name, key, part in parts
-            if applies(part, target, source, kernel)
-        }
-        unwritten = [
-            reason
-            for reason, part in reasons.items()
-            if applies(part, target, source, kernel)
-        ]
-        known = any(
-            source in part["goals"]
-            for part in [part for _, _, part in parts] + list(reasons.values())
-        )
-        if known and not scopes and not unwritten:
-            raise ValueError(
-                f"{source}: has known differences, but none names {kernel} for {target}"
+        scopes, unwritten, kernel = {}, [], None
+        if production:
+            kernel = certified_kernel(rule.module, target)
+            row = (target, kernel, source)
+            if row not in self.required:
+                raise ValueError(
+                    f"{source}: required.py has no entry for {kernel} on {target}"
+                )
+            self.check_required()
+            scopes = {
+                name: key
+                for name in self.names()
+                for key, part in self.scope(name)["scopes"].items()
+                if row in self.rows(name, part)
+            }
+            unwritten = sorted(
+                name for name in self.required[row] if name.startswith("?")
             )
         if scopes.keys() - names:
             raise ValueError(
@@ -299,7 +342,8 @@ class Differences:
     def check_all(self):
         """Describe every class. An approval without a class, or one that no longer holds, is an error."""
         names = self.names()
-        self.reasons()
+        self.check_targets()
+        self.check_required()
         for path in sorted(self.approvals.glob("*")):
             if path.suffix != ".json" or path.stem not in names:
                 raise ValueError(f"{path}: no such difference")
@@ -314,6 +358,8 @@ class Differences:
                 f"difference {name}: scopes {record['scopes']} approved {record['date']}, "
                 f"{self.commit(self.approvals / f'{name}.json')}: {record['quote']}"
             )
+        for name, reason in self.reasons().items():
+            result.append(f"difference {name}: no page yet, {reason['reason']}")
         return result
 
 
