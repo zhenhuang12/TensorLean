@@ -7,7 +7,7 @@
 1. **前向 LSE**：kernel 的输出位置与 PTX 不同，无法直接写成 PTX 布局的启动被排除。
 2. **反向的中间量**：Delta（`dO · O`）和 dQ 累加区只在反向的几个 kernel 之间传递，AMD 用自己的布局。审批后，Lean 命题只改变它们的存放位置，数值、无竞争、终止、访存范围和内存保护仍须在全部启动上证明。
 
-位置和范围的 Lean 定义是 [LayoutServed.lean](../../../specs/AMDGPU/Shared/LayoutServed.lean)。合并 kernel 的 LSE 布局写在 [combine.md](combine.md)。累加区的比例因子（累加前还是转换时乘 `c`）、清零由哪个 kernel 完成、各分片的内容都是另外的差异，尚未成文，见 [unwritten.json](unwritten.json)。
+位置和范围的 Lean 定义是 [LayoutServed.lean](../../../specs/AMDGPU/Shared/LayoutServed.lean)。合并 kernel 的 LSE 布局写在 [combine.md](combine.md)。累加区的比例因子（累加前还是转换时乘 `c`）和分片写在 [dq-scale.md](dq-scale.md)，该页只覆盖首批 Triton 反向和 gfx950 `dq_convert` 的证书。汇编和 CK 反向的比例与分片、清零由哪个 kernel 完成都尚未成文，见 [unwritten.json](unwritten.json)。
 
 ## 前向 LSE
 

@@ -1,0 +1,36 @@
+{
+  "title": "Triton 反向 kernel 的头数在编译时固定",
+  "modules": [
+    "AMDGPU/AITER/BwdNoncausal.lean"
+  ],
+  "scopes": {
+    "fa2-backward-even": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/cc284c516e/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_007c00fefd/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_f1c1de48c8/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_2547bedbce/Goal.lean"
+      ],
+      "included": "2 个查询头、2 个 KV 头。步长非负且被 16 整除，9 个指针按 16 字节对齐，每块存储小于 2 GiB，batch 任意。",
+      "excluded": "其他头数，包括全部 GQA 和 MQA。步长为负或不被 16 整除，指针没有对齐，或存储达到 2 GiB。"
+    },
+    "fa2-backward-varlen": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_5be3ae0a6d/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_c537daee20/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_1eb1a555e6/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean"
+      ],
+      "included": "定长，2 个查询头、2 个 KV 头，Lq 与 Lk 都被 16 整除。步长非负且被 16 整除，9 个指针按 16 字节对齐，每块存储小于 2 GiB，batch 任意。",
+      "excluded": "变长，其他头数，包括全部 GQA 和 MQA。长度不被 16 整除，步长为负或不被 16 整除，指针没有对齐，或存储达到 2 GiB。"
+    }
+  }
+}
