@@ -25,6 +25,7 @@ import AMDGPU.Lowering.Instr.Groups
 import AMDGPU.Lowering.Instr.GuardLoop
 import AMDGPU.Lowering.Instr.Half
 import AMDGPU.Lowering.Instr.HalfOrder
+import AMDGPU.Lowering.Instr.Ideal
 import AMDGPU.Lowering.Instr.LaunchRows
 import AMDGPU.Lowering.Instr.Layout
 import AMDGPU.Lowering.Instr.MatrixOrder
@@ -287,6 +288,8 @@ theorem float_fma_mix_expected : FloatFmaMixExpected := Rows.float_fma_mix_expec
 theorem fma_half_expected : FmaHalfExpected := Rows.fma_half_expected
 theorem float_clamp_expected : FloatClampExpected := Rows.float_clamp_expected
 theorem float_saturate_expected : FloatSaturateExpected := Rows.float_saturate_expected
+theorem ideal_mixed_expected : IdealMixedExpected := Rows.ideal_mixed_expected
+theorem rounded_held_expected : RoundedHeldExpected := Rows.rounded_held_expected
 end FfmaMix
 
 namespace Fmax3
@@ -526,6 +529,12 @@ theorem element_arithmetic_expected : ElementArithmeticExpected := Rows.element_
 theorem pair_arithmetic_expected : PairArithmeticExpected := Rows.pair_arithmetic_expected
 theorem once_row_expected : OnceRowExpected := Rows.once_row_expected
 theorem packed_once_expected : PackedOnceExpected := Rows.packed_once_expected
+theorem ideal_word_expected : IdealWordExpected := Rows.ideal_word_expected
+theorem ideal_double_expected : IdealDoubleExpected := Rows.ideal_double_expected
+theorem ideal_pair_expected : IdealPairExpected := Rows.ideal_pair_expected
+theorem ideal_short_expected : IdealShortExpected := Rows.ideal_short_expected
+theorem ideal_packed_expected : IdealPackedExpected := Rows.ideal_packed_expected
+theorem rounded_held_expected : RoundedHeldExpected := Rows.rounded_held_expected
 end Ffma
 
 end AMDGPU.Lowering.Rows
