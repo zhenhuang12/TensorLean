@@ -148,7 +148,7 @@ def issuedThrough : List (Stretch waves) → List Nat → Env → List (Nat × P
   | _, _, _ => []
 
 def isStore : SymOp → Bool
-  | .store _ _ (.lds _) _ | .nstore _ _ _ (.lds _) _ _ => true
+  | .store _ _ (.lds _) _ _ | .nstore _ _ _ (.lds _) _ _ => true
   | _ => false
 
 /-- The operations of a run that are LDS stores and have the same operands in the wave and its twin. -/

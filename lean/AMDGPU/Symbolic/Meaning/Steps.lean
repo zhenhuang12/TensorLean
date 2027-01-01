@@ -82,12 +82,12 @@ def SymOp.denote (env : Env) (G : Graph) : SymOp → Pending
       (pair (G.value env low 0) (G.value env high 0)).toNat + (delta + 4 * k))
   | .vload dst low high address deltas => .vload address.space dst (laneMask env G low high)
       (deltas.map fun delta => Vector.ofFn fun lane => address.byte? env G delta lane)
-  | .store low high address data =>
+  | .store low high address data words =>
     .store address.space ((List.finRange 64).flatMap fun lane =>
       if (laneMask env G low high)[lane] then
         data.filterMap fun entry =>
           (address.byte? env G entry.1 lane).map (·, G.value env entry.2 lane)
-      else [])
+      else []) words
   | .nload form dst low high address delta old => .nload address.space form dst
       (laneMask env G low high) (Vector.ofFn fun lane => address.byte? env G delta lane)
       (Vector.ofFn (G.value env old))
@@ -105,7 +105,7 @@ def SymOp.denote (env : Env) (G : Graph) : SymOp → Pending
 
 /-- The operands that have the same word in every lane. -/
 def SymOp.scalars : SymOp → List Id
-  | .sload _ low high _ _ | .vload _ low high _ _ | .store low high _ _
+  | .sload _ low high _ _ | .vload _ low high _ _ | .store low high _ _ _
   | .nload _ _ low high _ _ _ | .nstore _ low high _ _ _ | .rmw _ low high _ _ _
   | .deliver _ low high _ => [low, high]
   | .tload .. | .bload .. => []
@@ -113,7 +113,7 @@ def SymOp.scalars : SymOp → List Id
 def SymOp.ids : SymOp → List Id
   | .sload _ low high _ _ => [low, high]
   | .vload _ low high address _ => low :: high :: address.ids
-  | .store low high address data => low :: high :: (address.ids ++ data.map Prod.snd)
+  | .store low high address data _ => low :: high :: (address.ids ++ data.map Prod.snd)
   | .nload _ _ low high address _ data | .nstore _ low high address _ data
   | .rmw _ low high address _ data => low :: high :: data :: address.ids
   | .tload _ _ offset _ | .bload _ _ offset _ => [offset]

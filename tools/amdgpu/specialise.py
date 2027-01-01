@@ -6,12 +6,14 @@ if the worktree has the same path.
 
     specialise.py table --target gfx942 --aiter /tmp/aiter-clean > table.json
     specialise.py exhaustive --target gfx942 --aiter /tmp/aiter-clean
+    specialise.py wide --target gfx942 --aiter /tmp/aiter-clean > wide.jsonl
     specialise.py dispatch --target gfx942 --aiter /tmp/aiter-clean > runs.jsonl
     specialise.py wrap --target gfx942 --aiter /tmp/aiter-clean
 
 `table` compiles one member of each variant that specs/AMDGPU/AITER/BwdPreprocessSelect.lean lists, in
 its order. `exhaustive` compiles every combination of 32-bit argument kinds and checks that the
-variant determines the code object. `dispatch` launches the kernel through AITER for many inputs and
+variant determines the code object. `wide` compiles the combinations with 64-bit integers that occur without
+a large storage. `dispatch` launches the kernel through AITER for many inputs and
 prints the variant, config and digest of each launch. `wrap` calls AITER with 2^31 elements.
 """
 
@@ -38,7 +40,7 @@ KERNEL = "_bwd_preprocess"
 
 
 # Argument kinds: "1" is a constant, "D" is divisible by 16, "N" is not. Pointers add "S" for
-# `tt.pointer_range`.
+# `tt.pointer_range`. "WD" and "WN" are 64-bit integers.
 
 
 def variants():
@@ -136,6 +138,39 @@ def combinations():
                     )
 
 
+def wide_combinations(head):
+    """Every combination with a 64-bit integer where no storage has more than 2^31 - 1 bytes.
+
+    Such an integer is the stride of a dimension with one element, any stride of a batch without rows, or
+    the `max_seqlen_q` of a varlen batch."""
+    narrow, every = ("D", "N"), ("D", "N", "WD", "WN")
+    near = (True, True, True)
+    # Kinds of the two Delta strides, and which of the head and query strides may be wide.
+    dense = [
+        *(("1", "1", True, True), ("D", "1", False, True), ("N", "1", False, True)),
+        *(("D", "D", True, False), ("N", "N", True, False), ("D", "N", False, False)),
+    ]
+    for batch, longest, heads, queries in dense:
+        axes = (every, every if heads else narrow, every if queries else narrow)
+        for strides in itertools.product(*axes, *axes):
+            if any(kind[0] == "W" for kind in strides):
+                yield make_kinds(
+                    *(head, near, strides[:3], strides[3:]),
+                    *(batch, longest, longest, None),
+                )
+    for rows, queries in (("1", True), ("D", True), ("D", False), ("N", False)):
+        axes = (every, every if queries else narrow)
+        for strides in itertools.product(*axes, *axes):
+            for longest in ("1", *every):
+                if not any(kind[0] == "W" for kind in (*strides, longest)):
+                    continue
+                for offsets in ("DS", "NS", "D", "N"):
+                    yield make_kinds(
+                        *(head, near, ("D", *strides[:2])),
+                        *(("D", *strides[2:]), "D", rows, longest, offsets),
+                    )
+
+
 # Compilation with Triton's own code, for a device that need not be present.
 
 
@@ -193,7 +228,8 @@ def compile_kinds(kernel, target, kinds, config):
             bound[name] = 1
             specialization.append(("constexpr", 1))
         else:
-            specialization.append((types_of.get(name, "i32"), kind.replace("N", "")))
+            type_ = types_of.get(name, "i64" if "W" in kind else "i32")
+            specialization.append((type_, kind.strip("WN")))
     device = GPUTarget("hip", target, 64)
     options, signature, constants, attributes = kernel.fn._pack_args(
         make_backend(device), options, bound, specialization, None
@@ -277,6 +313,16 @@ def exhaustive(args):
         print(place, len(kinds), "combinations", len(by_variant), "variants")
         json.dump([by_variant[v].copy().pop() for v in variants()], sys.stdout)
         print()
+
+
+def wide(args):
+    """One line for each combination: its kinds and the digest for each config."""
+    for head in HEADS if args.head is None else [args.head]:
+        kinds = list(wide_combinations(head))
+        digests = compile_configs(args.target, kinds, args.processes)
+        for index, kind in enumerate(kinds):
+            json.dump([kind, [column[index] for column in digests]], sys.stdout)
+            print()
 
 
 # Launches through AITER.
@@ -502,10 +548,11 @@ def wrap(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("mode", choices=("table", "exhaustive", "dispatch", "wrap"))
+    parser.add_argument("mode", choices=("table", "exhaustive", "wide", "dispatch", "wrap"))
     parser.add_argument("--target", choices=CONFIGS, required=True)
     parser.add_argument("--aiter", required=True, help="a clean AITER worktree")
     parser.add_argument("--processes", type=int, default=16)
+    parser.add_argument("--head", type=int, choices=HEADS, help="wide: one head size")
     parser.add_argument("--packed", action="store_true", help="wrap: a varlen batch")
     args = parser.parse_args()
     sys.path.insert(0, args.aiter)

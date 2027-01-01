@@ -151,22 +151,82 @@ theorem Launch.entry_error (l : Launch) (few : l.call.headDim ≤ 128) {tree : D
 
 /-! ### The declarations -/
 
+/-- An access covers the bytes of its entries. -/
+theorem access_covers {op : Pending} {space : Space} {index byte : Nat} {x : Nat × Word}
+    {address : Nat} {value : BitVec 128} (stored : (op.stores space)[index]? = some x)
+    (found : op.access? index = some (address, value)) (low : x.1 ≤ byte) (high : byte < x.1 + op.size) :
+    address ≤ byte ∧ byte < address + op.width := by
+  unfold Pending.access? at found
+  split at found
+  · obtain ⟨entry, here, same⟩ := Option.map_eq_some_iff.mp found
+    cases same
+    simp only [Pending.stores] at stored
+    split at stored
+    · cases here.symm.trans stored
+      exact ⟨low, by simpa [Pending.size, Pending.width] using high⟩
+    · simp at stored
+  · obtain ⟨entry, here, same⟩ := Option.map_eq_some_iff.mp found
+    cases same
+    simp only [Pending.stores] at stored
+    split at stored
+    · cases here.symm.trans stored
+      exact ⟨low, high⟩
+    · simp at stored
+  · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at found
+    obtain ⟨first, here, second, next, same⟩ := found
+    split at same <;> rename_i follows
+    swap
+    · cases same
+    cases same
+    simp only [Pending.stores] at stored
+    split at stored
+    · simp only [Pending.size, Pending.width] at high ⊢
+      rcases Nat.mod_two_eq_zero_or_one index with even | odd
+      · rw [show index / 2 * 2 = index by omega] at here
+        cases here.symm.trans stored
+        omega
+      · rw [show index / 2 * 2 + 1 = index by omega] at next
+        cases next.symm.trans stored
+        omega
+    · simp at stored
+  · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at found
+    obtain ⟨first, here, second, next, third, after, last, final, same⟩ := found
+    split at same <;> rename_i follows
+    swap
+    · cases same
+    cases same
+    simp only [Pending.stores] at stored
+    split at stored
+    · simp only [Pending.size, Pending.width] at high ⊢
+      have cases : index % 4 = 0 ∨ index % 4 = 1 ∨ index % 4 = 2 ∨ index % 4 = 3 := by omega
+      rcases cases with rest | rest | rest | rest
+      · rw [show index / 4 * 4 = index by omega] at here
+        cases here.symm.trans stored; omega
+      · rw [show index / 4 * 4 + 1 = index by omega] at next
+        cases next.symm.trans stored; omega
+      · rw [show index / 4 * 4 + 2 = index by omega] at after
+        cases after.symm.trans stored; omega
+      · rw [show index / 4 * 4 + 3 = index by omega] at final
+        cases final.symm.trans stored; omega
+    · simp at stored
+  · cases found
+
 /-- What the machine admits is what the declarations admit. -/
-theorem benign_of_sameWord {a b : Pending} {space : Space} {byte : Nat} {joined : Prop}
-    (conflict : a.Conflicts b space byte) (same : space = .lds ∧ joined ∧ a.SameWord b byte) :
-    Benign a b space byte := by
-  obtain ⟨rfl, -, same⟩ := same
+theorem benign_of_sameWord {a b : Pending} {space : Space} {byte : Nat} (conflict : a.Conflicts b space byte)
+    (same : space = .lds ∧ ∃ number, number = .fp32 ∧ a.SameWord b byte number) : Benign a b space byte := by
+  obtain ⟨rfl, _, rfl, same⟩ := same
   obtain ⟨⟨x, hx, lowX, highX⟩, other, -⟩ := conflict
   obtain ⟨y, hy, lowY, highY⟩ := other.resolve_left same.silent.2
-  have storesA := (Pending.plain_land same.plain.1).2 .lds
-  have storesB := (Pending.plain_land same.plain.2).2 .lds
-  rw [storesA] at hx
-  rw [storesB] at hy
-  rw [same.words.1] at highX
-  rw [same.words.2] at highY
-  have value := same.same x hx y hy lowX highX lowY highY
-  exact ⟨rfl, same.silent.1, same.silent.2, x, hx, y, hy, value.1, same.words.1, same.words.2, lowX, highX,
-    value.2⟩
+  rw [(Pending.plain_land same.plain.1).2 .lds] at hx
+  rw [(Pending.plain_land same.plain.2).2 .lds] at hy
+  obtain ⟨i, _, foundX⟩ := List.getElem_of_mem hx
+  obtain ⟨j, _, foundY⟩ := List.getElem_of_mem hy
+  have foundX := List.getElem?_eq_some_iff.mpr ⟨_, foundX⟩
+  have foundY := List.getElem?_eq_some_iff.mpr ⟨_, foundY⟩
+  obtain ⟨address, v, w, left, right, value⟩ := same.same i j x y foundX foundY lowX highX lowY highY
+  have covered := access_covers foundX left lowX highX
+  exact ⟨rfl, same.silent.1, same.silent.2, same.width, i, j, address, v, w, left, right, covered.1, covered.2,
+    value⟩
 
 /-- **All declarations of a Goal** for one code object of the served part. -/
 theorem Part.of_serves {variant : Variant} {config : Config} {target : Target} {words descriptor : List Nat}
@@ -176,12 +236,12 @@ theorem Part.of_serves {variant : Variant} {config : Config} {target : Target} {
       ∃ (l : Launch) (start : Machine (l.grid config.preBlock).Group config.numWarps),
         Applies Launch.Within2GB variant abi firmware kernargs l start) :
     Part Launch.Within2GB target words descriptor kernargs config.numWarps shared := by
-  obtain ⟨-, entries, abi, tree, decoded, launchable, reduces, runs⟩ := serves
+  obtain ⟨-, entries, abi, trees, decoded, launchable, reduces, runs⟩ := serves
   have every (property : Property)
       (implied : ∀ (firmware : Firmware) (l : Launch) (start : Machine (l.grid config.preBlock).Group config.numWarps)
         (bound : Nat), Applies Launch.Within2GB variant abi firmware kernargs l start → start.Launched →
         start.CorrectWith (Decode.program entries) (l.access abi.kernargBytes shared) (fun _ => False)
-          (l.IsResult target tree) bound (fun _ _ => True) →
+          (l.IsResult target trees) bound (fun _ _ number => number = .fp32) →
         property ⟨target, Decode.program entries, l, l.access abi.kernargBytes shared, _, start⟩) :
       EveryLaunch Launch.Within2GB property target words descriptor kernargs config.numWarps shared :=
     ⟨variant, List.mem_of_mem_filter member, config, listed, rfl, entries, abi, decoded, launchable,
@@ -216,10 +276,10 @@ theorem Part.of_serves {variant : Variant} {config : Config} {target : Target} {
       have byte (j : Nat) (lt : j < 4) := kept (accumulator + 4 * k + j) (apart _ (by omega) (by omega))
       simp only [Memory.read, byte 3 (by omega), byte 2 (by omega), byte 1 (by omega),
         show m.global (accumulator + 4 * k) = _ from byte 0 (by omega), Nat.add_zero]
-    final_values := ⟨tree, reduces, every (HoldsTree tree) fun _ _ _ _ _ _ correct m reachable done =>
+    final_values := ⟨trees, reduces, every (HoldsTree trees) fun _ _ _ _ _ _ correct m reachable done =>
       (correct.result m reachable done).1⟩
     write_fits := every WriteErrorsFit fun _ l _ _ applies _ correct m reachable done t active p q left right
         small => Goal.fits_of_eq ((correct.result m reachable done).1 t active)
-      (l.entry_error applies.pre.domain.headDim.2.1 reduces target t p q left right small) }
+      (l.entry_error applies.pre.domain.headDim.2.1 (reduces _) target t p q left right small) }
 
 end AMDGPU.AITER.BwdPreprocess.Shared

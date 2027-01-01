@@ -24,16 +24,19 @@ def Ids.get (g : Ids) : Nat → Nat
   | 0 => g.x | 1 => g.batch | _ => g.head
 
 /-- A dword of the kernarg segment. -/
-def word (l : Launch) (index : Nat) : Word := l.memory.read (l.kernarg.toNat + 4 * index)
+def dword (l : Launch) (index : Nat) : Word := l.memory.read (l.kernarg.toNat + 4 * index)
 
 variable (s : Shape) (l : Launch) (g : Ids)
 
+/-- The dword of an argument. -/
+def word (index : Nat) : Word := dword l (s.position index)
+
 /-- `cu_seqlens_q + batch` as the kernel receives it. -/
-def rows : Nat := (pair (word l s.offsets) (word l (s.offsets + 1))).toNat + 4 * g.batch
+def rows : Nat := (pair (s.word l s.offsets) (s.word l (s.offsets + 1))).toNat + 4 * g.batch
 
 /-- Atoms that are no products. -/
 def base (atom : Nat) : Word :=
-  if atom < 100 then word l atom
+  if atom < 100 then s.word l atom
   else if atom < 110 then BitVec.ofNat 32 (g.get (atom - 100))
   else l.memory.read (s.rows l g + 4 * (atom - 110))
 
@@ -44,7 +47,7 @@ def atoms (atom : Nat) : Word :=
 /-- A wave of a workgroup where the symbolic run starts. -/
 structure AtEntry (env : Env) (wave : Nat) : Prop where
   kernarg : pair (env.regs.sgpr 0) (env.regs.sgpr 1) = l.kernarg
-  preloaded : ∀ k : Nat, k < s.preloaded → env.regs.sgpr (2 + k) = word l k
+  preloaded : ∀ k : Nat, k < s.preloaded → env.regs.sgpr (2 + k) = dword l k
   ids : ∀ axis : Nat, axis < 3 → env.regs.sgpr (2 + s.preloaded + axis) = BitVec.ofNat 32 (g.get axis)
   items : ∀ lane : Fin 64, (env.regs.vgpr 0)[lane] = BitVec.ofNat 32 (64 * wave + lane)
   global : env.global = l.memory
@@ -79,34 +82,50 @@ theorem const_value (wf : G.Wf) {id value : Nat} (h : (G.const? id == some value
   · rename_i found; cases h; rw [Graph.value_of_get env wf found]; rfl
   · cases h
 
+theorem numbered_position {dword index : Nat} (h : s.numbered dword = some index) (small : dword < 100) :
+    index < 100 ∧ s.position index = dword := by
+  unfold numbered at h
+  cases narrow : s.wide.beq 0 with
+  | true =>
+    rw [narrow, Bool.cond_true] at h
+    cases h
+    exact ⟨small, by unfold position; exact if_pos (.inl (Nat.eq_of_beq_eq_true narrow))⟩
+  | false =>
+    rw [narrow, Bool.cond_false] at h
+    have found := List.find?_some h
+    rw [Bool.and_eq_true] at found
+    have := List.mem_range.mp (List.mem_of_find?_eq_some h)
+    exact ⟨by omega, Nat.eq_of_beq_eq_true found.1⟩
+
 theorem argument_value (wf : G.Wf) (entry : s.AtEntry l g env wave) (small : s.preloaded ≤ 16)
     {id index : Nat} (h : s.argument G id = some index) :
-    index < 100 ∧ ∀ lane, G.value env id lane = word l index := by
+    index < 100 ∧ ∀ lane, G.value env id lane = s.word l index := by
   unfold argument at h
   split at h
   · rename_i sgpr found
     split at h
     · rename_i inside
-      cases h
       unfold SReg at *
-      refine ⟨by omega, fun lane => ?_⟩
+      obtain ⟨bound, place⟩ := numbered_position h (by omega)
+      refine ⟨bound, fun lane => ?_⟩
       rw [Graph.value_of_get env wf found]
-      change env.regs.sgpr sgpr = _
-      rw [← entry.preloaded _ (by omega), Nat.add_sub_cancel' inside.1]
+      change env.regs.sgpr sgpr = dword l (s.position index)
+      rw [place, ← entry.preloaded _ (by omega), Nat.add_sub_cancel' inside.1]
     · cases h
   · rename_i delta low high offset found
     split at h
     · rename_i checks
-      cases h
       simp only [Bool.and_eq_true, decide_eq_true_eq, beq_iff_eq (α := Nat)] at checks
       obtain ⟨⟨⟨⟨first, second⟩, zero⟩, multiple⟩, bound⟩ := checks
-      refine ⟨by omega, fun lane => ?_⟩
+      obtain ⟨inside, place⟩ := numbered_position h (by omega)
+      refine ⟨inside, fun lane => ?_⟩
       rw [Graph.value_of_get env wf found]
       change env.global.read ((pair (G.value env low lane) (G.value env high lane)).toNat +
         (G.value env offset lane).toNat + delta) = _
       rw [G.isSgpr_value env wf first, G.isSgpr_value env wf second, const_value wf zero,
         entry.kernarg, entry.global]
-      unfold word
+      unfold word dword
+      rw [place]
       congr 1
       change _ + 0 + delta = _
       omega
@@ -194,7 +213,7 @@ theorem rowPointer_value (wf : G.Wf) (entry : s.AtEntry l g env wave) (small : s
           rw [batchValue, const_value wf isTwo]
           rfl
         have carryValue : G.value env carry lane =
-            flag (Lowering.Ops.addcU32 (word l s.offsets) (BitVec.ofNat 32 g.batch <<< 2) false).2 := by
+            flag (Lowering.Ops.addcU32 (s.word l s.offsets) (BitVec.ofNat 32 g.batch <<< 2) false).2 := by
           rw [Graph.value_of_get env wf atCarry]
           change flag (Lowering.Ops.addcU32 (G.value env pointer' lane) (G.value env shifted' lane) false).2 = _
           rw [(argument_value wf entry small (eq_of_beq first)).2, shiftedValue]
@@ -205,13 +224,13 @@ theorem rowPointer_value (wf : G.Wf) (entry : s.AtEntry l g env wave) (small : s
             ((pair (G.value env two' lane) (G.value env zero lane)).toNat % 64)) = _
           rw [batchValue, signValue, const_value wf isTwo', const_value wf isZero]
           rfl
-        have lowValue : G.value env low lane = word l s.offsets + BitVec.ofNat 32 g.batch <<< 2 := by
+        have lowValue : G.value env low lane = s.word l s.offsets + BitVec.ofNat 32 g.batch <<< 2 := by
           rw [Graph.value_of_get env wf atLow]
           change G.value env pointer' lane + G.value env shifted' lane = _
           rw [(argument_value wf entry small (eq_of_beq first)).2, shiftedValue]
-        have highValue : G.value env high lane = addCarryValue false false (word l (s.offsets + 1))
+        have highValue : G.value env high lane = addCarryValue false false (s.word l (s.offsets + 1))
             (half true ((pair (BitVec.ofNat 32 g.batch) 0) <<< 2))
-            (flag (Lowering.Ops.addcU32 (word l s.offsets) (BitVec.ofNat 32 g.batch <<< 2) false).2 != 0) := by
+            (flag (Lowering.Ops.addcU32 (s.word l s.offsets) (BitVec.ofNat 32 g.batch <<< 2) false).2 != 0) := by
           rw [Graph.value_of_get env wf atHigh]
           change addCarryValue false false (G.value env upper lane) (G.value env shiftedUpper lane)
             (G.value env carry lane != 0) = _
@@ -281,17 +300,17 @@ def rowOf (m : Nat) : Launch.Row := ⟨g.batch, g.head, g.x * s.preBlock + m⟩
 /-- `q_start`, or 0 for a dense batch, as the kernel has it. -/
 def startWord : Word := if s.varlen then s.atoms l g qStart else 0
 
-theorem argument_atom {index : Nat} (bound : index < 100) : s.atoms l g index = word l index := by
+theorem argument_atom {index : Nat} (bound : index < 100) : s.atoms l g index = s.word l index := by
   unfold atoms base; rw [if_pos (by omega), if_pos bound]
 
 /-- A stride of `Delta` or a length as the source has it: an argument, or 1. -/
-def given (one : Bool) (index : Nat) : Word := if one then 1 else word l index
+def given (s : Shape) (l : Launch) (one : Bool) (index : Nat) : Word := if one then 1 else s.word l index
 
 /-! ### What an accepted access does -/
 
 /-- The number of rows of the sequence, as the kernel has it. -/
 def rowCount (s : Shape) (l : Launch) (g : Ids) : Word :=
-  if s.varlen then s.atoms l g qEnd - s.atoms l g qStart else given (l := l) s.oneLongest s.longest
+  if s.varlen then s.atoms l g qEnd - s.atoms l g qStart else s.given l s.oneLongest s.longest
 
 /-- Row `m` of the workgroup is active. -/
 def Active (s : Shape) (l : Launch) (g : Ids) (m : Nat) : Prop :=
@@ -313,13 +332,13 @@ theorem slt_row {n : Nat} (small : n < 2 ^ 31) (count : Word) :
 
 /-- The index of element `d` of row `m` in 32 bits, with strides in the arguments from `first` on. -/
 def inputIndex (s : Shape) (l : Launch) (g : Ids) (first m d : Nat) : Word :=
-  BitVec.ofNat 32 g.batch * word l first + BitVec.ofNat 32 g.head * word l (first + 1) +
-    (s.startWord (l := l) (g := g) + BitVec.ofNat 32 (g.x * s.preBlock + m)) * word l (first + 2) +
+  BitVec.ofNat 32 g.batch * s.word l first + BitVec.ofNat 32 g.head * s.word l (first + 1) +
+    (s.startWord (l := l) (g := g) + BitVec.ofNat 32 (g.x * s.preBlock + m)) * s.word l (first + 2) +
     BitVec.ofNat 32 d
 
 def deltaIndex (s : Shape) (l : Launch) (g : Ids) (m : Nat) : Word :=
-  BitVec.ofNat 32 g.batch * given (l := l) s.oneB 12 +
-    BitVec.ofNat 32 g.head * given (l := l) s.oneH s.afterB +
+  BitVec.ofNat 32 g.batch * s.given l s.oneB 12 +
+    BitVec.ofNat 32 g.head * s.given l s.oneH s.afterB +
     (s.startWord (l := l) (g := g) + BitVec.ofNat 32 (g.x * s.preBlock + m))
 
 /-! ### The same for the call of AITER -/
@@ -329,17 +348,17 @@ structure Describes (s : Shape) (l : Launch) (g : Ids) : Prop where
   batch : g.batch < l.call.batch
   head : g.head < l.call.heads
   varlen : s.varlen = l.call.packed.isSome
-  out : word l 6 = BitVec.ofInt 32 l.call.arguments.outStrides.batch ∧
-    word l 7 = BitVec.ofInt 32 l.call.arguments.outStrides.head ∧
-    word l 8 = BitVec.ofInt 32 l.call.arguments.outStrides.query
-  dOut : word l 9 = BitVec.ofInt 32 l.call.arguments.dOutStrides.batch ∧
-    word l 10 = BitVec.ofInt 32 l.call.arguments.dOutStrides.head ∧
-    word l 11 = BitVec.ofInt 32 l.call.arguments.dOutStrides.query
-  delta : given (l := l) s.oneB 12 = BitVec.ofInt 32 l.call.arguments.deltaBatch ∧
-    given (l := l) s.oneH s.afterB = BitVec.ofInt 32 l.call.arguments.deltaHead
-  longest : s.varlen = false → given (l := l) s.oneLongest s.longest = BitVec.ofInt 32 l.call.longest
+  out : s.word l 6 = BitVec.ofInt 32 l.call.arguments.outStrides.batch ∧
+    s.word l 7 = BitVec.ofInt 32 l.call.arguments.outStrides.head ∧
+    s.word l 8 = BitVec.ofInt 32 l.call.arguments.outStrides.query
+  dOut : s.word l 9 = BitVec.ofInt 32 l.call.arguments.dOutStrides.batch ∧
+    s.word l 10 = BitVec.ofInt 32 l.call.arguments.dOutStrides.head ∧
+    s.word l 11 = BitVec.ofInt 32 l.call.arguments.dOutStrides.query
+  delta : s.given l s.oneB 12 = BitVec.ofInt 32 l.call.arguments.deltaBatch ∧
+    s.given l s.oneH s.afterB = BitVec.ofInt 32 l.call.arguments.deltaHead
+  longest : s.varlen = false → s.given l s.oneLongest s.longest = BitVec.ofInt 32 l.call.longest
   offsets : ∀ packed ∈ l.call.packed,
-    (pair (word l s.offsets) (word l (s.offsets + 1))).toNat = packed.2.address
+    (pair (s.word l s.offsets) (s.word l (s.offsets + 1))).toNat = packed.2.address
 
 variable (d : Describes s l g)
 include d
@@ -357,9 +376,9 @@ theorem startWord_offset : s.startWord (l := l) (g := g) = BitVec.ofInt 32 (l.of
     exact (BitVec.ofInt_toInt).symm
 
 theorem inputIndex_launch (strides : Select.Strides) {first : Nat}
-    (held : word l first = BitVec.ofInt 32 strides.batch ∧
-      word l (first + 1) = BitVec.ofInt 32 strides.head ∧
-      word l (first + 2) = BitVec.ofInt 32 strides.query) (m k : Nat) :
+    (held : s.word l first = BitVec.ofInt 32 strides.batch ∧
+      s.word l (first + 1) = BitVec.ofInt 32 strides.head ∧
+      s.word l (first + 2) = BitVec.ofInt 32 strides.query) (m k : Nat) :
     s.inputIndex l g first m k =
       BitVec.ofInt 32 (l.index strides (rowOf (s := s) (g := g) m) + k) := by
   unfold inputIndex Launch.index rowOf
@@ -418,8 +437,8 @@ omit d
 /-- The base of an accepted buffer is an argument pointer, of whose second dword 16 bits are kept. -/
 theorem pointer_value (wf : G.Wf) (entry : s.AtEntry l g env wave) (small : s.preloaded ≤ 16)
     {low high : Id} {first : Nat} (h : s.pointer G low high = some first) (lane : Fin 64) :
-    G.value env low lane = word l first ∧
-      G.value env high lane = word l (first + 1) &&& 0xffff := by
+    G.value env low lane = s.word l first ∧
+      G.value env high lane = s.word l (first + 1) &&& 0xffff := by
   unfold pointer at h
   obtain ⟨index, isLow, h⟩ := Option.bind_eq_some_iff.mp h
   split at h
@@ -464,9 +483,9 @@ theorem entry_offset {index : Int} (low : 0 ≤ index) (high : 4 * index < 2 ^ 3
 /-- **Served storages.** Element `k` of an active row of an input whose view lies in a storage of at
 most `2^31 - 1` bytes is loaded from its place. -/
 theorem input_address (d : Describes s l g) (strides : Select.Strides) {first : Nat}
-    (held : word l first = BitVec.ofInt 32 strides.batch ∧
-      word l (first + 1) = BitVec.ofInt 32 strides.head ∧
-      word l (first + 2) = BitVec.ofInt 32 strides.query) {m k storage : Nat}
+    (held : s.word l first = BitVec.ofInt 32 strides.batch ∧
+      s.word l (first + 1) = BitVec.ofInt 32 strides.head ∧
+      s.word l (first + 2) = BitVec.ofInt 32 strides.query) {m k storage : Nat}
     (positive : 0 ≤ l.index strides (rowOf (s := s) (g := g) m))
     (inside : 2 * (l.index strides (rowOf (s := s) (g := g) m) + k) < storage)
     (limit : storage ≤ 2 ^ 31 - 1) :

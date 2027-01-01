@@ -55,7 +55,8 @@ theorem _root_.AMDGPU.AITER.BwdPreprocess.shared_store_refutes : SharedStoreRefu
   obtain ⟨_, right⟩ := (correct .plain).2.2 grid a kernarg start starts pre
   refine (right.correct.races m reachable g i g j (fun same => different (Prod.mk.inj same).2) x hx y hy .lds byte
     (fun _ => rfl) ⟨(written_of_stores storesX).1, .inr (written_of_stores storesY).1,
-      fun both => absurd both.1 (by simp [(written_of_stores storesX).2])⟩).elim (·.2.1) (·.2.1)
+      fun both => absurd both.1 (by simp [(written_of_stores storesX).2])⟩).elim (·.2.1)
+        fun ⟨_, _, listed, _⟩ => listed
 
 /-! ### One launch of one workgroup with 16 rows -/
 

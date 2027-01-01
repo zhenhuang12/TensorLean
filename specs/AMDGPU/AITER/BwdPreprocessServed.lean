@@ -72,16 +72,20 @@ def dOutAddress (t : Row) : Nat :=
   l.call.dOut.address + 2 * (l.index l.call.arguments.dOutStrides t).toNat
 def deltaAddress (t : Row) : Nat := l.call.delta.address + 4 * (l.deltaIndex t).toNat
 
-/-- Size and value of the arguments in the order of the signature. The value 1 is compiled in. -/
+/-- Size and value of an integer argument. The value 1 is compiled in, and values beyond 32 bits take 64. -/
+def integer (value : Int) : Option (Nat × Nat) :=
+  match IntKind.of value with
+  | .one => none
+  | .int32 _ => some (4, (BitVec.ofInt 32 value).toNat)
+  | .int64 _ => some (8, (BitVec.ofInt 64 value).toNat)
+
+/-- Size and value of the arguments in the order of the signature. -/
 def fields : List (Nat × Nat) :=
   let a := l.call.arguments
-  let integers (values : List Int) : List (Nat × Nat) :=
-    (values.filter fun value => IntKind.of value ≠ .one).map fun value =>
-      (4, (BitVec.ofInt 32 value).toNat)
   [(8, l.call.out.address), (8, l.call.dOut.address), (8, l.call.delta.address)] ++
-    integers [a.outStrides.batch, a.outStrides.head, a.outStrides.query, a.dOutStrides.batch,
+    List.filterMap integer [a.outStrides.batch, a.outStrides.head, a.outStrides.query, a.dOutStrides.batch,
       a.dOutStrides.head, a.dOutStrides.query, a.deltaBatch, a.deltaHead] ++
-    (l.call.packed.map fun packed => (8, packed.2.address)).toList ++ integers [a.longest]
+    (l.call.packed.map fun packed => (8, packed.2.address)).toList ++ List.filterMap integer [a.longest]
 
 /-- Memory holds every argument, little endian, at the offset that `kernargs` gives it. Two hidden
 pointers follow, which the code does not use. -/
@@ -101,7 +105,8 @@ def grid (preBlock : Nat) : Grid :=
 /-- What holds of every launch AITER makes in the PTX domain, whatever the size of its storages. -/
 structure Pre (kernargs : List (Nat × Nat)) (kernargBytes : Nat) : Prop where
   domain : InPtxDomain l.call
-  fit : l.call.arguments.Fit
+  /-- A stride of an input may take 64 bits. `passed` then asks for 8 bytes at its offset. -/
+  fit : l.call.arguments.LengthsFit
   passed : l.Passed kernargs
   kernarg_aligned : l.kernarg.toNat % 8 = 0
   /-- Addresses have 48 bits. -/
@@ -151,10 +156,11 @@ def access (kernargBytes shared : Nat) : Access where
 def element (address d : Nat) : Word :=
   if d < l.call.headDim then bf16 l.memory (address + 2 * d) else 0
 
-/-- What `Delta` holds after the launch: the sum that `tree` describes, up to the bits of a NaN. -/
-def IsResult (target : Target) (tree : DotTree) (final : Memory) : Prop :=
+/-- What `Delta` holds after the launch: for each query the sum that its tree describes, up to the bits of a
+NaN. -/
+def IsResult (target : Target) (trees : Nat → DotTree) (final : Memory) : Prop :=
   (∀ t, l.Active t → F32.SameNumber (final.read (l.deltaAddress t))
-    (tree.eval target (l.element (l.outAddress t)) (l.element (l.dOutAddress t)))) ∧
+    ((trees t.query).eval target (l.element (l.outAddress t)) (l.element (l.dOutAddress t)))) ∧
   ∀ byte, ¬l.Written byte → final byte = l.memory byte
 
 end Launch
@@ -170,16 +176,21 @@ structure Reduces (tree : DotTree) : Prop where
   once : tree.indices.Perm (List.range 128)
   depth : tree.roundings ≤ 10
 
+instance (tree : DotTree) : Decidable (Reduces tree) :=
+  decidable_of_iff (tree.indices.Perm (List.range 128) ∧ tree.roundings ≤ 10)
+    ⟨fun both => ⟨both.1, both.2⟩, fun reduces => ⟨reduces.once, reduces.depth⟩⟩
+
 /-- The code object serves the calls that select `variant` and meet `limit`: on either firmware every
 such launch keeps the wait states, has no fault, always progresses, ends within a bound, and leaves
 `Delta` with the reduced sums and every other byte as it was. It has no race, except that waves may store one
-number to one LDS word (`Pending.SameWord`). The order of the reduction is the same for all
-launches. The wave count of the config is `num_warps`, and `shared` bytes of LDS are allocated. -/
+binary32 number to one LDS cell (`Pending.SameWord`). The order of the reduction depends on the query at
+most, and is the same for all launches. The wave count of the config is `num_warps`, and `shared` bytes of LDS
+are allocated. -/
 def Serves (limit : Launch → Prop) (variant : Variant) (config : Config) (target : Target)
     (words descriptor : List Nat) (kernargs : List (Nat × Nat)) (num_warps shared : Nat) : Prop :=
   config.numWarps = num_warps ∧
-  ∃ entries abi tree, Decode.codeInMode target abi.mode words = .ok entries ∧
-    launchAbi descriptor shared = .ok abi ∧ Reduces tree ∧
+  ∃ entries abi trees, Decode.codeInMode target abi.mode words = .ok entries ∧
+    launchAbi descriptor shared = .ok abi ∧ (∀ query, Reduces (trees query)) ∧
     ∀ firmware : Firmware,
       let path := executed (Decode.program entries) words.length (abi.firstPc 0 firmware)
       path.getLast? = some .endpgm ∧ Instr.wellSpaced target path = true ∧
@@ -187,7 +198,7 @@ def Serves (limit : Launch → Prop) (variant : Variant) (config : Config) (targ
         select l.call = some variant → l.Pre kernargs abi.kernargBytes → limit l →
         start.global = l.memory → Starts abi firmware l.kernarg start →
         start.Meets target (Decode.program entries) (l.access abi.kernargBytes shared)
-          (fun _ => False) (l.IsResult target tree) (fun _ _ => True)
+          (fun _ => False) (l.IsResult target trees) (fun _ _ number => number = .fp32)
 
 /-- **Served part.** The code object is one that a call with storages below 2 GB selects, for a config
 AITER uses, and it computes `Delta` for all those calls. -/
@@ -221,12 +232,27 @@ def IndexWraps (target : Target) (words descriptor : List Nat) (kernargs : List 
         ¬∃ cells outcome bound joined, start.CorrectWith (Decode.program entries)
           (l.access abi.kernargBytes shared) cells outcome bound joined
 
+/-- The served part of one target. `program` gives the code object that AITER launches for a config and a variant. -/
+def ServedOn (target : Target) (program : Config → Variant → List Nat × List Nat × List (Nat × Nat) × Nat) :
+    Prop :=
+  ∀ config ∈ allConfigs target, ∀ variant ∈ served,
+    let (words, descriptor, kernargs, shared) := program config variant
+    Serves Launch.Within2GB variant config target words descriptor kernargs config.numWarps shared
+
 /-- Every code object of the served part, one for each variant and config. `program` is the table of
 captured code objects. -/
 def AllServed (program : Target → Config → Variant →
     List Nat × List Nat × List (Nat × Nat) × Nat) : Prop :=
-  ∀ target, ∀ config ∈ allConfigs target, ∀ variant ∈ served,
-    let (words, descriptor, kernargs, shared) := program target config variant
-    Serves Launch.Within2GB variant config target words descriptor kernargs config.numWarps shared
+  ∀ target, ServedOn target (program target)
+
+namespace Sample
+
+/-- Byte `k` of the arguments, given by size and value with their offsets. -/
+def argumentByte (arguments : List ((Nat × Nat) × (Nat × Nat))) (k : Nat) : BitVec 8 :=
+  match arguments.find? fun entry => decide (entry.2.1 ≤ k ∧ k < entry.2.1 + entry.1.1) with
+  | some entry => BitVec.ofNat 8 (entry.1.2 / 2 ^ (8 * (k - entry.2.1)))
+  | none => 0
+
+end Sample
 
 end AMDGPU.AITER.BwdPreprocess.Shared

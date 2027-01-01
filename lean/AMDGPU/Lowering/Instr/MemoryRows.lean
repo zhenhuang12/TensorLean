@@ -179,7 +179,7 @@ theorem store_words_expected : StoreWordsExpected Group waves := by
         refine ⟨k, k.isLt, ?_⟩
         rw [← same]
         simp only [here, Option.getD_some, Option.map_some, Regs.block, k.isLt, ite_true]
-  let op : Pending := .store location.space list
+  let op : Pending := .store location.space list count
   refine ⟨op, by simp only [Instr.effect, located, Location.issue, queued]; rfl,
     fun m g i rest result allowed => ?_⟩
   have written : op.written location.space = list := ite_eq_left rfl

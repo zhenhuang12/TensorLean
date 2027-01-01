@@ -89,12 +89,14 @@ def SomeLaunchFails (limit : Launch → Prop) (property : Property) (target : Ta
       Applies limit variant abi firmware kernargs l start ∧ ¬property
         ⟨target, Decode.program entries, l, l.access abi.kernargBytes shared, _, start⟩
 
-/-- Two waves store the same number to one LDS word. The order of such stores shows at most in the bits
-of a NaN. The PTX Goals admit the same case (`BenignSharedOverlap`). -/
+/-- Two waves store the same binary32 numbers to one LDS cell, each with an access of the same address and
+width that covers the byte. The order of such stores shows at most in the bits of a NaN. The PTX Goals
+admit the same case (`BenignSharedOverlap`). -/
 def Benign (a b : Pending) (space : Space) (byte : Nat) : Prop :=
   space = .lds ∧ ¬a.ReadsAt .lds byte ∧ ¬b.ReadsAt .lds byte ∧
-    ∃ x ∈ a.stores .lds, ∃ y ∈ b.stores .lds, x.1 = y.1 ∧ a.size = 4 ∧ b.size = 4 ∧
-      x.1 ≤ byte ∧ byte < x.1 + 4 ∧ F32.SameNumber x.2 y.2
+    a.width = b.width ∧ ∃ i j address v w, a.access? i = some (address, v) ∧
+      b.access? j = some (address, w) ∧ address ≤ byte ∧ byte < address + a.width ∧
+      Number.fp32.Same a.width v w
 
 /-- In every reachable state conflicting operations of two waves are benign, and an unfinished
 workgroup can go on. -/
@@ -132,17 +134,18 @@ def FrameAndFootprint : Property := fun s =>
       ∀ k < count, m.global.read (accumulator + 4 * k) = s.start.global.read (accumulator + 4 * k)
 
 /-- An entry holds the rounded evaluation of a sum that has each product of the row once. The bits of
-a NaN are left open. The tree is the same for all launches (`FinalValues`). -/
-def HoldsTree (tree : DotTree) : Property := fun s =>
+a NaN are left open. The order may depend on the query, since the compiler does not treat all rows of a block
+alike, and is the same for all launches (`FinalValues`). -/
+def HoldsTree (trees : Nat → DotTree) : Property := fun s =>
   ∀ m, Machine.Reachable s.program s.start m → m.Finished →
     ∀ t, s.launch.Active t → F32.SameNumber (m.global.read (s.launch.deltaAddress t))
-      (tree.eval s.target (s.launch.element (s.launch.outAddress t))
+      ((trees t.query).eval s.target (s.launch.element (s.launch.outAddress t))
         (s.launch.element (s.launch.dOutAddress t)))
 
 def FinalValues (limit : Launch → Prop) (target : Target) (words descriptor : List Nat)
     (kernargs : List (Nat × Nat)) (num_warps shared : Nat) : Prop :=
-  ∃ tree, Reduces tree ∧
-    EveryLaunch limit (HoldsTree tree) target words descriptor kernargs num_warps shared
+  ∃ trees, (∀ query, Reduces (trees query)) ∧
+    EveryLaunch limit (HoldsTree trees) target words descriptor kernargs num_warps shared
 
 /-- The estimate `d_21` of the stores in the four PTX certificates' `Internal/Numerics/WriteFits.lean`,
 after the scaling by `p_dropout = 1`. -/

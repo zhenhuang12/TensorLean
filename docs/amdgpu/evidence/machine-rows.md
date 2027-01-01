@@ -151,7 +151,7 @@ gfx950 捕获的 `attn_fwd` 按 `s17`（128 行一块的块号）分成两条路
 | [AMDGPU/Reconstruct/FrameSpec.lean](../../../lean/AMDGPU/Reconstruct/FrameSpec.lean) | `FootprintExpected`、`FrameExpected`、`ChangedExpected`、`PostExpected`、`FinalUniqueExpected` |
 | [AMDGPU/Reconstruct/GridRulesSpec.lean](../../../lean/AMDGPU/Reconstruct/GridRulesSpec.lean) | `GridStepExpected`、`StructuredCtaExpected`、`StructuredGridExpected` |
 | [AMDGPU/Reconstruct/HandOffSpec.lean](../../../lean/AMDGPU/Reconstruct/HandOffSpec.lean) | `OwnedExpected`、`HandOffExpected`、`RemoteExpected`、`AddZeroExpected` |
-| [AMDGPU/Reconstruct/JointSpec.lean](../../../lean/AMDGPU/Reconstruct/JointSpec.lean) | `JointWordExpected`、`OtherNumberExpected`、`OtherAddressExpected`、`OtherWidthExpected`、`ThirdReaderExpected` |
+| [AMDGPU/Reconstruct/JointSpec.lean](../../../lean/AMDGPU/Reconstruct/JointSpec.lean) | `JointWordExpected`、`JointCellExpected`、`FormatExpected`、`OtherNumberExpected`、`OtherHalfExpected`、`OtherAddressExpected`、`ShiftedPairExpected`、`OtherWidthExpected`、`OtherPairWidthExpected`、`ThirdReaderExpected` |
 | [AMDGPU/Reconstruct/LanesSpec.lean](../../../lean/AMDGPU/Reconstruct/LanesSpec.lean) | `ReadExpected`、`BitwiseExpected`、`ArithmeticExpected`、`ShiftExpected`、`CompareExpected`、`SelectExpected`、`TableExpected`、`MaskExpected` |
 | [AMDGPU/Reconstruct/LdsTimelineSpec.lean](../../../lean/AMDGPU/Reconstruct/LdsTimelineSpec.lean) | `DecisionExpected`、`CheckExpected`、`ExamplesExpected` |
 | [AMDGPU/Reconstruct/LoopNestSpec.lean](../../../lean/AMDGPU/Reconstruct/LoopNestSpec.lean) | `NestExpected`、`WrittenExpected` |
@@ -226,7 +226,7 @@ gfx950 捕获的 `attn_fwd` 按 `s17`（128 行一块的块号）分成两条路
 - 缓冲区到 LDS 的直接加载为 `Pending.fill`，在 `VM_CNT` 队列中按序完成，完成前它要写的 LDS 字节可为任意值。`DS_READ_B64_TR_B8` 为 `Pending.bload`。两者有机器规则和 `MachineTransferSpec` 中的命题。`Plan` 对两者的规则见 `FillSpec`。符号执行接受 `DS_READ_B64_TR_B8`，不接受缓冲区到 LDS 的直接加载，因此用到后者的 kernel 还不能得到证书。
 - `flat` 访问单独排队，可在其他操作之前或之后完成。只有同时等待两个计数器到零才覆盖它。只等一个计数器，或先后各等一个，模型都不视为已完成。因此，靠分开的两次等待来同步 `flat` 访问的 kernel，其反证须人工核对。各 lane 同时指向 LDS 和全局内存，或指向私有内存时，机器判为出错。`Plan` 通过 `Cells.flats` 接受 `flat` 读取和写入，不接受 `flat` 原子操作。
 - 两个目标各 49 份捕获中没有 `v_mfma_i32_*_i8`，不需要对应规则。
-- 两个 wave 可在同一区间向同一 LDS 单元写相同的数，`bwd_kernel_fused_noncausal` 的两个循环都如此，其中一处用 `DS_WRITE_B16`，单元为 2 字节。`Machine.CorrectWith` 的 `joined` 接受两个 wave 写相同的 4 字节数，见 `JointSpec`，半字还不接受。
+- 两个 wave 可在同一区间向同一 LDS 单元写相同的数，`bwd_kernel_fused_noncausal` 的两个循环都如此，其中一处用 `DS_WRITE_B16`，单元为 2 字节。`Machine.CorrectWith` 的 `joined` 按字节和格式列出这样的单元，接受地址相同、宽度同为 1、2、4、8 或 16 字节（PTX 的各个 `Width`）、数值相同的写入，96 位写入不接受。数值按列出的格式比较，格式为 `bits`、`fp16`、`bf16`、`fp32` 或 `fp64`，编码相等或两边都是该格式的 NaN 才算相同，见 `Number.Same` 和 `JointSpec`。PTX 另外接受的原子访问和 morally strong 访问不在其中。
 - `Plan` 的求和只覆盖全局内存。被累加的字在整个启动中不得读取，也不得普通写入。
 - wave 等待覆盖写入后，可用向量读取读回自己写的全局内存。读回其他 wave 写的全局内存尚不能证明，标量读取不保证看到向量写入。
 - `CycleExpected` 推翻步数上界。重复的调度若不公平，它不构成对公平终止的反证。

@@ -12,10 +12,10 @@ theorem meets_expected : MeetsExpected := by
     fun m reachable => ⟨correct.no_fault m reachable, ?_, ?_, correct.result m reachable⟩⟩
   · intro alone g i h j different a ha b hb space byte inside conflict
     exact (correct.races m reachable g i h j different a ha b hb space byte inside conflict).elim
-      (fun shared => absurd shared.2.1 (alone byte)) fun ⟨lds, _, same⟩ => ⟨lds, same⟩
+      (fun shared => absurd shared.2.1 (alone byte)) fun ⟨lds, _, same⟩ => ⟨lds, _, same.2⟩
   rintro alone sole ⟨g, i, h, j, different, a, ha, b, hb, space, byte, inside, conflict⟩
   exact (correct.races m reachable g i h j different a ha b hb space byte inside conflict).elim
-    (alone byte ·.2.1) (sole g byte ·.2.1)
+    (alone byte ·.2.1) fun ⟨_, number, listed, _⟩ => sole g byte number listed
 
 theorem meets_mono_expected : MeetsMonoExpected := by
   rintro Group _ waves target program access start shared shared' post post' joined joined' more words weaker
@@ -24,7 +24,7 @@ theorem meets_mono_expected : MeetsMonoExpected := by
     races := fun m reachable g i h j different a ha b hb space byte inside conflict =>
       (correct.races m reachable g i h j different a ha b hb space byte inside conflict).imp
         (fun ⟨global, listed, same⟩ => ⟨global, more byte listed, same⟩)
-        fun ⟨lds, listed, same⟩ => ⟨lds, words g byte listed, same⟩
+        fun ⟨lds, number, listed, same⟩ => ⟨lds, number, words g byte number listed, same⟩
     result := fun m reachable finished => weaker _ (correct.result m reachable finished) }⟩
 
 theorem meets_one_expected : MeetsOneExpected := by
@@ -56,7 +56,8 @@ theorem meets_plans_expected : MeetsPlansExpected := by
     races := fun m r g i h j different a ha b hb space byte shared conflict => ?_ }⟩
   exact (correct.races m r g i h j different a ha b hb space byte shared conflict).imp
     (fun ⟨_, ⟨c, cell⟩, _⟩ => absurd (alone c byte) cell)
-    fun ⟨lds, ⟨c, interval, joint⟩, same⟩ => ⟨lds, listed c g interval byte joint, same⟩
+    fun ⟨lds, number, ⟨c, interval, cell, joint, eq⟩, same⟩ =>
+      ⟨lds, number, eq ▸ listed c g interval byte cell joint, same⟩
 
 theorem meets_frame_expected : MeetsFrameExpected := by
   rintro Group _ waves target program access start shared post joined launched ⟨bound, spaced, correct⟩
@@ -82,7 +83,7 @@ end AMDGPU.Machine
 namespace AMDGPU.Plan
 
 theorem mixed_store_expected : MixedStoreExpected := by
-  intro Group waves P C access g i interval writes words
+  intro Group waves P C access g i interval writes count words
   refine { allowed := ⟨by simp [Pending.reads], ?_, ?_⟩, store := rfl, stores := ?_ }
   · intro entry member; simp [Pending.written, Pending.stores] at member
   · intro entry member
