@@ -823,6 +823,27 @@ INSTRUCTIONS = {
         (),
         ("guarded_trap",),
     ),
+    "bra": (
+        (
+            "BranchExpected",
+            "GuardedBranchExpected",
+            "GuardLanesExpected",
+            "DivergeExpected",
+            "LoopExpected",
+            "WalkReachableEverywhereExpected",
+            "GuardedLoopExpected",
+        ),
+        (
+            "s_cbranch_scc0",
+            "s_cbranch_scc1",
+            "s_cbranch_vccz",
+            "s_cbranch_vccnz",
+            "s_cbranch_execz",
+            "s_cbranch_execnz",
+            "s_cbranch_loop",
+        ),
+        ("guarded_loop",),
+    ),
     "mmaSync": (
         (
             "WarpMmaLayoutExpected",

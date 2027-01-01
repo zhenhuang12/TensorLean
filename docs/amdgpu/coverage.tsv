@@ -272,7 +272,7 @@ instr	clusterWait	todo	todo	todo
 instr	fmax3	pass@instr/gfx950/fmax3.json	pass@instr/gfx942/fmax3.json	todo
 instr	trap	pass@instr/gfx950/trap.json	pass@instr/gfx942/trap.json	todo
 instr	noEffect	todo	todo	todo
-instr	bra	todo	todo	todo
+instr	bra	pass@instr/gfx950/bra.json	pass@instr/gfx942/bra.json	todo
 instr	ret	todo	todo	todo
 disproof	proofs/DeepGEMM/pack_fp32_into_ue8m0/sm100_cfe0c7309e/BugDisproof.lean	skip@dg-layout	skip@dg-layout	todo
 goal	proofs/DeepGEMM/pack_fp32_into_ue8m0/sm100_cfe0c7309e/Goal.lean	skip@dg-layout	skip@dg-layout	todo

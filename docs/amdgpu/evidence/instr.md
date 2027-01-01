@@ -6,14 +6,14 @@
 
 | 状态 | 含义 | 行数 |
 | --- | --- | --- |
-| 已登记 | 命题、证明和设备用例经独立复核，清单为 `pass` | 44 |
+| 已登记 | 命题、证明和设备用例经独立复核，清单为 `pass` | 45 |
 | 待复审 | 有命题、证明和设备用例，尚未复核 | 16 |
-| 待登记 | 有命题和证明，复核未通过或尚未复核，或依赖[须修正的内存模型](memory-model.md) | 8 |
+| 待登记 | 有命题和证明，复核未通过或尚未复核，或依赖[须修正的内存模型](memory-model.md) | 7 |
 | 部分 | 有证明，仍缺表中所列子义务 | 9 |
 | 替代 | gfx942 和 gfx950 没有对应机制，该行给证书的保证已有用其他指令实现的命题和证明，尚缺的部分列在表中，依据见 [skips](skips) | 14 |
 | 无对应 | 没有对应机制，也没有给出全部保证的证明，由用户决定处理方式 | 8 |
 
-登记内容在 [instructions.py](../../../scripts/lint/instructions.py)，清单状态以 `coverage.tsv` 为准。其余 55 行为 `todo`。
+登记内容在 [instructions.py](../../../scripts/lint/instructions.py)，清单状态以 `coverage.tsv` 为准。其余 54 行为 `todo`。
 
 ## 约定
 
@@ -113,7 +113,7 @@
 | `redux` | 成员的 add、min、max、and、or、xor，f32 的 min、max | 证明的序列用 `v_writelane_b32` 填单位元，再用 `v_readlane_b32` 逐个合并。官方 kernel 用 DPP 归约 | 跨行交换仅 gfx950 有 | `ReduceRowsExpected`、`ReduceFloatRowsExpected`、`ReduceGroupsExpected`、`GroupLoopExpected`、`ReduceFloatGroupsExpected`、`SiteReduceExpected`、`SiteReduceFloatExpected` | 命题 `SitesExpected` 覆盖在不同指令处等待的 lane，前提是 wave 已把它们带到汇合处（`DivergeExpected`）。若某 lane 要等另一 lane 在本次汇合之后才到达，须在那里再汇合一次。PTX 未定义：执行指令的 lane 不在自己的 mask 中，f32 操作数为 NaN。[PtxFloat.lean](../../../tests/amdgpu/PtxFloat.lean) 的 `redux_step`、`redux_result`、`redux_refused` 证明 f32 的结果与 PTX 语义相等，且只有成员含 NaN 时 PTX 语义为错误 | `redux_*` `site_redux_*` | 已登记 |
 | `trap` | kernel 中止 | `s_trap 2`，需 trap handler | 相同，SOPP 18 | `TrapExpected`、`GuardedTrapExpected` | 带守卫的形式与循环合成一个命题 | `guarded_trap`，触发的一例在单独进程中运行 | 已登记 |
 | `noEffect` | nanosleep、membar、prefetch、griddepcontrol 等，对模型状态无影响 | `s_nop`、`s_sleep` 或省略。membar 用 `s_waitcnt` 加缓存写回与失效 | 作用域位的编码需按架构核对 | `NoEffectExpected`、`WarpSyncExpected` | `membar` 的缓存写回与失效。PtxSem 中这些指令不改变状态 | 缺 | 部分 |
-| `bra` | 跳到目标，可带守卫 | `s_branch`。守卫一致时用 `s_cbranch_*`，不一致时改写 `EXEC` | 相同 | `BranchExpected`、`GuardedBranchExpected`、`GuardLanesExpected`、`DivergeExpected`、`LoopExpected`、`WalkReachableExpected`、`GuardedLoopExpected` | 带守卫的跳转与循环合成一个命题 | `guarded_loop` `s_cbranch_*` | 待复审 |
+| `bra` | 跳到目标，可带守卫 | `s_branch`。守卫一致时用 `s_cbranch_*`，不一致时改写 `EXEC` | 相同 | `BranchExpected`、`GuardedBranchExpected`、`GuardLanesExpected`、`DivergeExpected`、`LoopExpected`、`WalkReachableExpected`、`GuardedLoopExpected` | 带守卫的跳转与循环合成一个命题 | `guarded_loop` `s_cbranch_*` | 已登记 |
 | `ret` | 线程退出，可带守卫 | 全部 lane 退出用 `s_endpgm`，部分退出用 `EXEC` 屏蔽到末尾 | 相同 | `ReturnExpected`、`GuardLanesExpected`、`EndLanesExpected` | 各 lane 可在不同时刻退出，最后一个 lane 退出时 wave 结束 | `end_lanes` `s_and_b64` `s_andn2_b64` | 待复审 |
 
 ## 异步拷贝
