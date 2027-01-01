@@ -1,4 +1,5 @@
 import AMDGPU.AITER.AttnFwdNoKeys
+import AMDGPU.AITER.AttnFwdServed
 
 /-!
 The domain of `flash_fwd_kernel_spec` in two parts, for the contracts of `attn_fwd`.
@@ -21,16 +22,6 @@ namespace AMDGPU.AITER.AttnFwd.Split
 open AMDGPU.Shared AMDGPU.Shared.Flash2 AMDGPU.Lowering
 open CUDA.flash_attention_2.src.csrc.flash_attn.src
 open flash_fwd_launch_template
-
-variable {B Hk G D : ℕ} {seqlen_q seqlen_k : Fin B → ℕ}
-
-/-- Every query sees a key. -/
-def Served (input : flash.BatchAttn ℝ B Hk G D seqlen_q seqlen_k) : Prop :=
-  ∀ (b : Fin B) (i : Fin (seqlen_q b)), ∃ j, Sees (input.problem b) i j
-
-/-- Some query sees no key. -/
-def Exceeded (input : flash.BatchAttn ℝ B Hk G D seqlen_q seqlen_k) : Prop :=
-  ∃ (b : Fin B) (i : Fin (seqlen_q b)), ∀ j, ¬Sees (input.problem b) i j
 
 /-- The specification's domain is the disjoint union of the two parts. On the first one every log-sum-exp is
 a number. On the second one a query exists whose log-sum-exp is `+∞` for every head. -/

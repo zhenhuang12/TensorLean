@@ -42,6 +42,9 @@ class Contract:
     # single instructions, `row_cases` in the one of whole sequences.
     device_cases: tuple[str, ...] = ()
     row_cases: tuple[str, ...] = ()
+    # Classes of docs/amdgpu/differences that separate the statements from the PTX ones. A
+    # production contract must state them, `()` if every statement is the PTX one.
+    differences: tuple[str, ...] | None = None
 
 
 def split_parts(name):
