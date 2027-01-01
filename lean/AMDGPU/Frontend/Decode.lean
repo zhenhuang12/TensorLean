@@ -1252,7 +1252,7 @@ def mubuf (target : Target) (word high : Nat) : Result Instr := do
   let isAtomic := (atomicOp? target op).isSome
   -- Bit 14 is SC[0], which asks an atomic operation for its result.
   let returns := isAtomic && field word 14 1 == 1
-  -- Bit 15 is SC[1], device scope if 0 and system scope if 1. The machine runs both on current memory.
+  -- Bit 15 is SC[1], device scope if 0 and system scope if 1. The machine runs both on a value of `Machine.Held`.
   if op = 82 then requireGfx950 target "buffer_atomic_pk_add_bf16"
   let intoLds := field word 16 1 == 1
   -- Bit 12 takes an offset from the VGPR and bit 13 an index.

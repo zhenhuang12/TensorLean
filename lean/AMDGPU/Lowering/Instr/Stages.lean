@@ -67,7 +67,7 @@ theorem wave_step_memory {m m' : Machine Group waves} (step : m.Step program m')
       by_cases same : (h, j) = (g, i)
       · cases same
         rw [setWave_wave]
-        exact .inr (.inl ⟨issue, rfl, rfl, fun _ mine => ⟨mine.own, mine.behind⟩⟩)
+        exact .inr (.inl ⟨issue, rfl, rfl, fun _ mine => ⟨mine.own, mine.mine, mine.behind⟩⟩)
       · exact .inl (apart _ h j _ same)
     | release h waiting arrived =>
       by_cases same : h = g

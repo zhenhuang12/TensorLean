@@ -31,7 +31,7 @@ theorem Fresh.current {m : Machine Group waves} (fresh : Fresh own g m) {byte : 
 
 /-- Issuing changes no cache. -/
 theorem issue_same (m : Machine Group waves) (h : Group) (j : Fin waves) (w : Wave) : OwnSame own g m (m.setWave h j w) :=
-  fun space _ _ => ⟨congrFun (setWave_memory m h j w space) _, fun _ mine => ⟨mine.own, mine.behind⟩⟩
+  fun space _ _ => ⟨congrFun (setWave_memory m h j w space) _, fun _ mine => ⟨mine.own, mine.mine, mine.behind⟩⟩
 
 omit [DecidableEq Group] in
 theorem Clean.later {run : Nat → Machine Group waves} {k k' : Nat} {space : Space} {place : Nat} (clean : Clean run k space place)
@@ -124,7 +124,7 @@ theorem Among.fresh {start m : Machine Group waves} {count : Nat} (run : Among p
     obtain ⟨_, _, _, _, _, -, -, -, -, -, allowed, rfl⟩ := serves_takes acts serves
     exact fun byte mine => (ih byte mine).complete allowed
   | other _ _ _ same ih => exact ih.keeps same
-  | release _ _ _ ih => exact fun byte mine => ⟨(ih byte mine).own, (ih byte mine).behind⟩
+  | release _ _ _ ih => exact fun byte mine => ⟨(ih byte mine).own, (ih byte mine).mine, (ih byte mine).behind⟩
 
 theorem Among.trans {a b c : Machine Group waves} {first second : Nat} (left : Among program g i own a first b)
     (right : Among program g i own b second c) : Among program g i own a (first + second) c := by

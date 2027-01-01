@@ -119,7 +119,7 @@ theorem refutation_expected : RefutationExpected := by
   cases violation with
   | faulty wrong => exact wrong.elim fun g ⟨i, fault⟩ => correct.no_fault m reachable g i fault
   | race race => exact correct.no_race m reachable race
-  | wrong finished value => exact value (correct.result m reachable finished ▸ meets)
+  | wrong finished left value => exact value (correct.leaves m reachable finished _ left ▸ meets)
 
 theorem cycle_expected : CycleExpected := by
   rintro Group _ waves program access start m prefix' cycle before around nonempty

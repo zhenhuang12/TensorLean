@@ -20,7 +20,7 @@ def GridExpected : Prop := ∀ (Group : Type) [Fintype Group] [DecidableEq Group
   Covered P (issuedBy P start last.regs.graph events) (fun _ => last.interval) →
     ∃ bound, start.Correct program access P.globalEnd bound
 
-/-- Whenever such a grid has finished, every byte that a wave stores holds the byte of the value its term
+/-- Whenever such a grid has finished and the caches have been written back in some order, every byte that a wave stores holds the byte of the value its term
 has, every word it stores is that value, and every byte that no wave stores is unchanged. -/
 def FinalMemoryExpected : Prop := ∀ (Group : Type) [Fintype Group] [DecidableEq Group] (waves : Nat)
     (P : Plan Group waves) (program : Program) (access : Access) (start : Machine Group waves) (code : Code) (known : List (SReg × Word)) (pc steps : Nat) (decisions : List Bool)
@@ -31,15 +31,15 @@ def FinalMemoryExpected : Prop := ∀ (Group : Type) [Fintype Group] [DecidableE
   (∀ g i, Machine.Runs start g i → ∀ event ∈ events,
     event.Holds P access g i (launchEnv P start g i) last.regs.graph) →
   Covered P (issuedBy P start last.regs.graph events) (fun _ => last.interval) →
-    ∀ m, Machine.Reachable program start m → m.Finished →
+    ∀ m, Machine.Reachable program start m → m.Finished → ∀ memory, m.Leaves memory →
       (∀ g i, Machine.Runs start g i → ∀ interval op, Event.access interval op ∈ events →
         let pending := op.denote (launchEnv P start g i) last.regs.graph
         ∀ entry ∈ pending.stores .global,
-          (∀ k < pending.size, m.global (entry.1 + k) = wordByte entry.2 k) ∧
-          (pending.size = 4 → m.global.read entry.1 = entry.2)) ∧
+          (∀ k < pending.size, memory (entry.1 + k) = wordByte entry.2 k) ∧
+          (pending.size = 4 → memory.read entry.1 = entry.2)) ∧
       ∀ byte, P.Plain .global byte →
         (∀ g i, ∀ entry ∈ issuedBy P start last.regs.graph events g i, ¬entry.2.StoresAt .global byte) →
-          m.global byte = start.global byte
+          memory byte = start.global byte
 
 /-- Waves whose execution is composed from several runs, for example through loops with a number of passes
 that depends on the wave. -/

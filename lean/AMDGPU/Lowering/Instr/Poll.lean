@@ -73,27 +73,27 @@ theorem word_place (space : Space) (r : Regs) (addr : Nat) : ∃ location queue,
 
 omit [DecidableEq Group] in
 /-- An atomic operation of one lane writes one word. -/
-theorem settled_word {r : Regs} {lane : Fin 64} {location : Location} {place : Nat} {pending : Pending} {m : Machine Group waves}
+theorem current_word {r : Regs} {lane : Fin 64} {location : Location} {place : Nat} {pending : Pending} {m : Machine Group waves}
     (single : ∀ other : Fin 64, r.exec[other] = decide (other = lane)) (address : (location.address 0)[lane] = some place)
     (writes : ∀ space byte, pending.WritesAt space byte → space = location.space ∧ ∃ lane : Fin 64, r.exec[lane] = true ∧
       ∃ place, (location.address 0)[lane] = some place ∧ place ≤ byte ∧ byte < place + 4)
-    (settled : ∀ byte, place ≤ byte → byte < place + 4 → m.Settled byte) (g : Group) :
+    {g : Group} (current : ∀ byte, place ≤ byte → byte < place + 4 → m.Current g byte) :
     ∀ byte, pending.WritesAt .global byte → m.Current g byte := by
   intro byte write
   obtain ⟨-, other, on, place', found, low, high⟩ := writes _ _ write
   rw [single, decide_eq_true_eq] at on
   rw [on, address] at found
   cases found
-  exact (settled byte low high).current g
+  exact current byte low high
 
 theorem arrive_expected : ArriveExpected Group waves := by
   intro r one addr place next lane single value word
   obtain ⟨location, located, space, queue, address⟩ := located_place r addr place lane word
   obtain ⟨op, effect, writes, lands⟩ := atom_row_settled (Group := Group) (waves := waves) r (.global addr 0) location .vm
     .add none one 0 next located queue
-  refine ⟨op, effect, fun m g i rest result allowed settled => ?_⟩
+  refine ⟨op, effect, fun m g i rest result allowed current => ?_⟩
   obtain ⟨order, perm, memory, other, groups, -, keeps⟩ := lands m g i rest result allowed
-    (settled_word single address writes settled g)
+    (current_word single address writes current)
   rw [one_turn r lane _ place single address order perm, space] at memory
   have written : (m.complete g i op rest result).global =
       m.global.write place (m.global.read place + 1) := by
@@ -277,7 +277,7 @@ theorem reads_of (w : Wave) (common : d.Common w) (next : Nat) : ∃ queue op,
       cases queued.symm.trans lgkm
       exact ⟨idle.1, by simp [Wave.enqueue, idle.2.1], idle.2.2⟩
   obtain ⟨order, perm, -, -, -, values, keeps⟩ := lands m g i rest result allowed fun byte write =>
-    settled_word single address writes (settled (space.symm.trans (writes _ _ write).1.symm)) g byte write
+    current_word single address writes (fun byte low high => (settled (space.symm.trans (writes _ _ write).1.symm) byte low high).current g) byte write
   refine ⟨?_, keeps⟩
   have on : w.regs.exec[d.lane] = true := by rw [single, decide_eq_true rfl]
   rw [values d.value rfl d.lane, on, ite_eq_left rfl, address,
