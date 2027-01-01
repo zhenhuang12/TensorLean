@@ -1,6 +1,8 @@
 import AMDGPU.Lowering.Instr.FairRowSpec
 import AMDGPU.Reconstruct.ClaimSpec
 import AMDGPU.Reconstruct.CtaRulesSpec
+import AMDGPU.Reconstruct.FailureSpec
+import AMDGPU.Reconstruct.MulticastSpec
 import AMDGPU.Reconstruct.PipelineCodeSpec
 
 /-! Expected statements for `GridStep`, `Structured/CTAStep` and `Structured/GridStep`.
@@ -10,8 +12,8 @@ so there is no structured form of it. What the structured files add are deadlock
 
 gfx942 and gfx950 cannot cancel the launch of a workgroup. The rule `GridStep.clc` gives each cluster that has not started to at most one
 request. An atomic counter does the same: the number that it hands out names a cluster, and the program runs the work of a
-cluster only for the claim that got its number. `LaunchPhase.canceled` is then a number that was handed out. The canceled workgroup itself does start on AMD, see `ClaimSpec`. The answer reaches the
-other workgroups of a cluster (`multicast`) by `CtaStepRow.smemCopy`. These statements are not those of PTX, see `machine-rows.md`. -/
+cluster only for the claim that got its number. `LaunchPhase.canceled` is then a number that was handed out. The canceled workgroup itself does start on AMD, see `ClaimSpec`. With `multicast` one
+workgroup asks for its cluster, and the answer goes to all others through global memory. These statements are not those of PTX, see `machine-rows.md`. -/
 
 namespace AMDGPU.Pipeline
 
@@ -32,7 +34,10 @@ structure GridStepRow (Group : Type) [DecidableEq Group] (waves : Nat) : Prop wh
   /-- The code of `try_cancel`, with the answer and the arrival, and what `query_cancel` reads from the answer. -/
   request : TryCancelExpected Group waves
   answer : AnswerExpected
+  multicast : MulticastExpected Group waves
   claims : ClaimsExpected Group waves
+  /-- After `2 ^ 32` claims the numbers start again, so the bound of `claims` is that of the code. -/
+  wrap : ClaimsWrapExpected Group waves
   /-- `LaunchPhase`: whatever PTX cancels, the work of each cluster is done once, and the claims do the same work. -/
   canceling : CancelingWorkExpected
   extremes : CancelingExtremesExpected

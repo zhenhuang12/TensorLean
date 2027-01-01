@@ -6,6 +6,7 @@ import AMDGPU.Lowering.Instr.CopyGroupsSpec
 import AMDGPU.Lowering.Instr.TensorRowSpec
 import AMDGPU.Lowering.Instr.WarpBarrierSpec
 import AMDGPU.Lowering.Instr.WarpProductSpec
+import AMDGPU.Reconstruct.FailureSpec
 import AMDGPU.Reconstruct.HandOffSpec
 import AMDGPU.Reconstruct.NumberedCodeSpec
 import AMDGPU.Reconstruct.PipelineMixedWorkSpec
@@ -21,8 +22,8 @@ sequences of instructions. Each field names the declaration of PTX that it is ab
 steps of other waves in between, unless they are about numbers alone.
 
 These statements are not those of PTX. A sequence stands for an instruction only for programs that use it as its statement asks: one lane acts for a
-warp that is alone in its wave, and a copy between two workgroups needs code in both. `clcFailed` has no field. It only marks programs that PTX leaves
-undefined. The differences are listed by row in `docs/amdgpu/evidence/machine-rows.md`. -/
+warp that is alone in its wave, and a copy between two workgroups needs code in both. `tmemClosed` and `clcFailed` are no words in
+memory. They come from the history of the operations. The differences are listed by row in `docs/amdgpu/evidence/machine-rows.md`. -/
 
 namespace AMDGPU.Pipeline
 
@@ -46,8 +47,11 @@ structure CtaStateRow (Group : Type) [DecidableEq Group] (waves : Nat) : Prop wh
   /-- `bars` with a thread count, and without. -/
   bars : NamedBarrierExpected
   barsAll : BarrierLevelsExpected
-  /-- `tmemLive`: the live allocations of two CTAs in one word of global memory. `relinquish` leaves it, so `tmemClosed` has no counterpart. -/
+  /-- `tmemLive`: the live allocations of two CTAs in one word of global memory. -/
   columns : ColumnsExpected
+  /-- `tmemClosed`: which allocations of a history come after a `relinquish`. As long as none does, the word has the allocations of PTX. -/
+  closed : AllocFailsExpected
+  history : AllocHistoryExpected Group waves
   /-- `clusterGen`, `clusterWarps`, `clusterArrival`: the rounds of the cluster barrier in one global counter. -/
   cluster : RoundsExpected
   /-- `Launch.rankOf` and the other cluster registers, and the addresses of `mapa`. -/
@@ -120,6 +124,8 @@ structure CtaStepRow (Group : Type) [DecidableEq Group] (waves : Nat) : Prop whe
   owned : OwnedExpected
   /-- `asyncComplete` for `smemCopy`, through global memory: the code of both workgroups, and the rules for waves that do so repeatedly. -/
   smemCopy : RemoteCopyExpected Group waves
+  /-- `clcFailed`: a request after a failed one fails as well. -/
+  lateRequest : LateRequestExpected Group waves
   remote : RemoteExpected
   addZero : AddZeroExpected
   /-- `CTAGoesWrong`: with a plan no phase gets too many arrivals, and no two waves have conflicting operations outstanding. -/

@@ -11,6 +11,7 @@ import AMDGPU.Lowering.Instr.TileMove
 import AMDGPU.Lowering.Instr.WarpBarrier
 import AMDGPU.Lowering.Instr.WarpProduct
 import AMDGPU.Reconstruct.CtaRulesSpec
+import AMDGPU.Reconstruct.Failure
 import AMDGPU.Reconstruct.HandOff
 import AMDGPU.Reconstruct.NumberedCode
 import AMDGPU.Reconstruct.PipelineMixedWork
@@ -35,6 +36,8 @@ theorem cta_state_expected : CtaStateExpected := fun _ _ _ =>
     bars := named_barrier_expected
     barsAll := barrier_levels_expected
     columns := columns_expected
+    closed := alloc_fails_expected
+    history := alloc_history_expected
     cluster := rounds_expected
     clusterRank := cluster_rank_expected
     clusterRegister := cluster_register_expected
@@ -82,6 +85,7 @@ theorem cta_step_expected : CtaStepExpected := fun _ _ _ =>
     handOff := hand_off_expected
     owned := owned_expected
     smemCopy := remote_copy_expected
+    lateRequest := late_request_expected
     remote := remote_expected
     addZero := add_zero_expected
     noExcess := no_excess_expected

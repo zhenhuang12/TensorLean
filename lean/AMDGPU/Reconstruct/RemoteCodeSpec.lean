@@ -148,8 +148,8 @@ def RemoteRegs.request (c : RemoteRegs) (counter clusters dst bar : Nat) : List 
         (c.store .lds (dst + 8) c.blank ++ (c.store .lds (dst + 12) c.blank ++ c.arrive bar))))
 
 /-- `clusterlaunchcontrol.try_cancel` of one CTA. In one step the wave takes the number that the counter has, and in a later one it arrives at the mbarrier, when the
-answer is in LDS. By `ClaimsExpected` each number comes once. With `multicast` the answer goes on to the other CTAs of the cluster as in
-`RemoteCopyExpected`, with 4 words and one receiver for each CTA. `ClaimSpec` has what this cannot do: a cluster whose number was taken still starts. -/
+answer is in LDS. By `ClaimsExpected` each number comes once. `MulticastExpected` sends the answer on to the other CTAs of the
+cluster. `ClaimSpec` has what this cannot do: a cluster whose number was taken still starts. -/
 def TryCancelExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
   ∀ (program : Program) (g : Group) (i : Fin waves) (run : Nat → Machine Group waves) (c : RemoteRegs) (place clusters dst bar expected from' pc stop : Nat)
     (lane : Fin 64), c.Apart → c.want < execReg → Positive program → place + 4 ≤ 2 ^ 64 → dst + 16 ≤ 2 ^ 32 → bar + 4 ≤ 2 ^ 32 →
