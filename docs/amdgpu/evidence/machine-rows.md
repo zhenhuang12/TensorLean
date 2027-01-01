@@ -104,13 +104,13 @@ gfx950 捕获的 `attn_fwd` 按 `s17`（128 行一块的块号）分成两条路
 | ThreadStep、Structured/ThreadStep | 无 | 1. 依赖全部 `instr` 行，其余 64 位原子操作未解码 | 1. 能，随 `instr` 行完成 |
 | WarpStep | 1. 32 lane 的 warp 对应 64 lane 的 wave | 1. 跨 lane 操作的对应未逐项完成 | 1. 能 |
 | CTAState | 1. mbarrier、编号屏障、cluster 屏障和分配器的状态存在内存字中。字只保存相位奇偶和本相位已到达数，`BarHistoryExpected` 证明它对任意操作历史给出与 PTX 相同的 `try_wait` 结果<br>2. 缺少的字节记为缺少的到达，拷贝由发出它的 wave 完成。`expect_tx` 不发指令，它少于每相位约定次数时由一次补足的到达代替<br>3. `tmemClosed`、`clcFailed` 和 mbarrier 的未定义操作由操作历史给出，不占内存<br>4. 未完成操作按 wave 排队，没有 workgroup 级的队列 | 无 | 无 |
-| CTAStep | 1. 代替指令的序列。字一级的命题对任意代码成立，整段代码的命题只对所写的序列成立<br>2. 一个 lane 代表一个 warp，并独占一个 wave<br>3. `smemCopy` 经全局内存中转，目标 workgroup 须有接收代码<br>4. 程序中其他指令不得改写序列所用的字。PTX 同样把普通写入 mbarrier 定为未定义<br>5. 计数器上的死锁表现为循环，因此进展在弱公平下陈述 | 1. 不带计数的编号屏障、分配器、`smemCopy` 的整段代码命题各只证明了一种写法 | 1. 能，官方代码用到别的写法时逐一证明。两个目标的捕获中没有这些机制 |
-| GridStep | 1. 代替指令的序列。字一级的命题对任意代码成立，整段代码的命题只对所写的序列成立<br>2. 两个目标不能取消启动。被取消的 cluster 对应的 workgroup 仍会启动并至少领取一次编号，各 cluster 的工作恰好做一次 | 1. 一次启动中领取少于 2^32 次 | 1. 不能，是序列的真实行为。`ClaimsWrapExpected` 证明第 2^32+1 次领取又得到 0 号 |
+| CTAStep | 1. 代替指令的序列。字一级的命题对任意代码成立，整段代码的命题只对所写的序列成立<br>2. 一个 lane 代表一个 warp，并独占一个 wave<br>3. `smemCopy` 经全局内存中转，目标 workgroup 须有接收代码<br>4. 程序中其他指令不得改写序列所用的字。PTX 同样把普通写入 mbarrier 定为未定义<br>5. 计数器上的死锁表现为循环，因此进展在弱公平下陈述 | 1. 模型有设备反例。用原子操作读取其他 workgroup 以普通写入写过的字时，模型只允许新值，两个目标的设备都读到过旧值，见 memory-model.md 第 3 条。`RemoteExpected` 与 `AddZeroExpected` 的组合因此不能用于没有 `buffer_wbl2` 的程序<br>2. 不带计数的编号屏障、分配器、`smemCopy` 的整段代码命题各只证明了一种写法 | 1. 能，须先在 `Machine` 中区分各 L2，并加入 `buffer_wbl2` 与 `buffer_inv` 的规则<br>2. 能，官方代码用到别的写法时逐一证明 |
+| GridStep | 1. 代替指令的序列。字一级的命题对任意代码成立，整段代码的命题只对所写的序列成立<br>2. 两个目标不能取消启动。被取消的 cluster 对应的 workgroup 仍会启动并至少领取一次编号，各 cluster 的工作恰好做一次 | 1. 模型有设备反例。用原子操作读取其他 workgroup 以普通写入写过的字时，模型只允许新值，两个目标的设备都读到过旧值，见 memory-model.md 第 3 条<br>2. 一次启动中领取少于 2^32 次 | 1. 能，须先在 `Machine` 中区分各 L2，并加入 `buffer_wbl2` 与 `buffer_inv` 的规则<br>2. 不能，是序列的真实行为。`ClaimsWrapExpected` 证明第 2^32+1 次领取又得到 0 号 |
 | Structured/CTAStep | 1. 同 CTAStep<br>2. 无死锁在弱公平下陈述 | 1. 同 CTAStep<br>2. 轮询程序的无死锁要求每个 wave 的到达与等待列表在启动时已定 | 1. 同上<br>2. 能，把列表改为状态的函数 |
 | Structured/GridStep | 1. 同 GridStep 与 Structured/CTAStep | 1. 同 GridStep 与 Structured/CTAStep | 1. 同上 |
 | Structured/Syntax | 1. AMD 没有结构化程序。命题直接针对解码后的分支指令，没有从 `Stmt` 到代码的翻译 | 无 | 无 |
 | Structured/Accesses | 无 | 1. 异步拷贝对应序列的访问没有独立命题 | 1. 能 |
-| Structured/Fairness | 无 | 1. 命题自身无缺，随底层模型的前提补齐 | 1. 能 |
+| Structured/Fairness | 无 | 1. 命题自身无缺，随底层模型的前提补齐，含跨 workgroup 可见性的修正 | 1. 能 |
 | Launch | 无 | 1. 描述符到 `Dispatch` 的联系、其余用户 SGPR、隐藏参数 | 1. 能 |
 | Memory、MemoryCells | 无 | 1. 8、16、64、128 位访问没有逐宽度的独立命题 | 1. 能 |
 | PtxSemSemantics | 无 | 1. 汇总入口，等待语义各行 | 1. 能 |
@@ -122,7 +122,7 @@ gfx950 捕获的 `attn_fwd` 按 `s17`（128 行一块的块号）分成两条路
 | Disproof | 无 | 1. `MemIntFits` 与参数查找的对应、具体环境下的符号求值、直接否定公平终止的定理 | 1. 能 |
 | BarSyncLoopDrf、NestedBarLoopDrf | 1. 检查器作用于解码代码的路径，PTX 作用于 `DrfSummary` | 1. 两个 wave 写同一数时 LDS 检查接受，网格定理不接受<br>2. 后面还有代码的代码段结束时不得有未完成的 LDS 操作<br>3. 没有 `cp.async` 分组等待的循环命题 | 1. 能，须先合并 work-certint。该分支已把规则扩展到半字<br>2. 能<br>3. 能 |
 | CertCore | 无 | 1. 没有 `SafeFromIssue` 一类的条件定理 | 1. 能 |
-| DrfModel | 1. 以 AMDGPUUsage 条文代替 PTX 的公理化内存模型 | 1. LLVM 内存模型与 `Machine.Visible` 之间没有形式化联系 | 1. 能，须先形式化 LLVM 模型。目前为 memory-model.md 中的信任假设 |
+| DrfModel | 1. 以 AMDGPUUsage 条文代替 PTX 的公理化内存模型 | 1. 模型有设备反例。用原子操作读取其他 workgroup 以普通写入写过的字时，模型只允许新值，两个目标的设备都读到过旧值，见 memory-model.md 第 3 条<br>2. LLVM 内存模型与 `Machine.Visible` 之间没有形式化联系 | 1. 能，须先在 `Machine` 中区分各 L2，并加入 `buffer_wbl2` 与 `buffer_inv` 的规则<br>2. 能，须先形式化 LLVM 模型。目前为 memory-model.md 中的信任假设 |
 | SyncModel | 1. mbarrier 等对象由计数字代替 | 1. `Before` 关系没有独立命题 | 1. 能 |
 | PipeDlf | 1. 按字节计数换成按拷贝次数计数，`BytesExpected` 证明两者可达状态相同<br>2. 每相位到达数不同时把部分到达重复若干次，`SpreadExpected` 证明相位不变<br>3. 检查有限个 `q` 与三个窗口，结论同样对所有 `q ≥ 1` 成立 | 无 | 无 |
 | PipeBridge | 1. 列表由解码后的代码得到，PTX 由 `DlfSummary` 得到 | 1. 没有由内核参数算出循环次数的前导代码（`dgPersistent_*`、`nonCausalMagicDiv80_*`、`causalMaxShr`）<br>2. 循环内拷贝的地址每轮相同<br>3. 循环内不得有 `s_barrier` | 1. 能<br>2. 能<br>3. 能 |
