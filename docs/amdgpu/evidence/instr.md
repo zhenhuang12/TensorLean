@@ -187,10 +187,10 @@ AMD 的矩阵单元按 wave64 组织，由 `v_mfma_*` 从 VGPR 读取，累加�
 
 | 行 | 用例 | 来源 | 时间 |
 | --- | --- | --- | --- |
-| `fbin` | `v_*_f32_e64_clamp` 等指令用例，`value_{add,sub,mul,div,min,max,minabs}_*` | 集群任务 `crusoe-safe:1798802344338`，报告 [isa-gfx950.json](shared/isa-gfx950.json) 和 [rows-gfx950.json](shared/rows-gfx950.json) 由提交 `85c1cf33` 加入 | 2027-01-01 UTC，11:40 和 11:49 启动 |
+| `fbin` | `v_*_f32_e64_clamp` 等指令用例，`value_{add,sub,mul,div,min,max,minabs}_*` | 集群任务 `crusoe-safe:1798802344338`，报告只在提交 `85c1cf33` 中 | 2027-01-01 UTC，11:40 和 11:49 启动 |
 | `wgmma` | `wave_wgmma_*` | 同上 | 同上 |
 
-这两份报告覆盖了此前同名的报告，其中也含其他行的 gfx950 用例。其他行此前的结果在 `85c1cf33` 的父提交中。两行的 gfx942 用例在本机运行，不受影响。
+该次运行的报告也含其他行的 gfx950 用例，这些用例同样没有使用。两行的 gfx942 用例在本机运行，不受影响。
 
 ## 与 PTX 命题的差异
 
