@@ -710,7 +710,7 @@ theorem exit_program_expected : ExitProgramExpected := by
     obtain ⟨start, starts⟩ := starts_exists copyKernel.abi .plain _ entry before launch.legal
     obtain ⟨-, ⟨m, reached, done⟩, right⟩ :=
       verified_expected _ _ _ verified _ _ 4 (by decide) launch _ _ start starts
-    have copied := ((right m reached).2.2 done).1 0 (by omega)
+    have copied := ((right m reached).2.2 done m.global m.leaves_global).1 0 (by omega)
     have same := (exit_correct
       (copyKernel.access ℚ (oneGroup copyArguments) before) (starts_ending starts)).result m reached done
     rw [same, starts.global] at copied
