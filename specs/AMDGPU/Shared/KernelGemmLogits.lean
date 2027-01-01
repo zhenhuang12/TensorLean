@@ -230,7 +230,7 @@ macro "maps_at " position:num : tactic =>
 
 theorem logits_layout_expected : LogitsLayoutExpected := by
   intro 𝕜 _ _ Sq H D Skv L
-  refine ⟨_, rfl, rfl, rfl, ?_⟩
+  refine ⟨_, rfl, rfl, ?_⟩
   intro env logits input
   exact ⟨by passes_at 8, by passes_at 9, by passes_at 10, by passes_at 11,
     fun i h d => by reads_boxes 0; rfl,
@@ -240,7 +240,7 @@ theorem logits_layout_expected : LogitsLayoutExpected := by
 
 theorem paged_logits_layout_expected : PagedLogitsLayoutExpected := by
   intro 𝕜 _ _ B Nn H D NP BS MB L S SPLIT
-  refine ⟨_, rfl, rfl, rfl, ?_⟩
+  refine ⟨_, rfl, rfl, ?_⟩
   intro env logits input
   exact ⟨by passes_at 9, by passes_at 10, by passes_at 11, by passes_at 12, by passes_at 13,
     by passes_at 14, by passes_at 15, fun b t h d => by reads_boxes 0; rfl,
@@ -251,7 +251,7 @@ theorem paged_logits_layout_expected : PagedLogitsLayoutExpected := by
 
 theorem sm100_logits_layout_expected : Sm100LogitsLayoutExpected := by
   intro 𝕜 _ _ Sq H D Skv L S NQB R SPLIT BQ
-  refine ⟨_, rfl, rfl, rfl, ?_⟩
+  refine ⟨_, rfl, rfl, ?_⟩
   intro env logits input
   exact ⟨by passes_at 13, by passes_at 14, by passes_at 15, by passes_at 16, by passes_at 17,
     by passes_at 18, by passes_at 19, by passes_at 22, by derives_at 20; rfl, by derives_at 21; rfl,
@@ -263,7 +263,7 @@ theorem sm100_logits_layout_expected : Sm100LogitsLayoutExpected := by
 
 theorem sm100_paged_logits_layout_expected : Sm100PagedLogitsLayoutExpected := by
   intro 𝕜 _ _ Sq H D NP BS MB L S SPLIT
-  refine ⟨_, rfl, rfl, rfl, ?_⟩
+  refine ⟨_, rfl, rfl, ?_⟩
   intro env logits input
   exact ⟨by passes_at 12, by passes_at 13, by passes_at 14, by passes_at 15, by passes_at 16,
     by passes_at 17, fun t n h d => by dequantizes_at 0, fun d page j => by dequantizes_at 1, by maps_at 3,

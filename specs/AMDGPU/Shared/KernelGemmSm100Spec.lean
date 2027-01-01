@@ -67,21 +67,18 @@ abbrev sm100Result (env : SourceEnv) (sizes : List ℤ) (tolerance : Option Tole
 def sm100Tolerance (accumulate : Bool) : Tolerance :=
   .scaled (if accumulate then 345 / 1000000 else 88 / 1000) (1 / 2 ^ 126)
 
-/-- The tensors, arguments and conditions of the layout of each kind, the same whether `D` is added to or
-stored. -/
-def sm100Bf16Inputs : GemmType → ℕ
-  | .normal => 15
-  | .mGroupedContiguous => 17
-  | .mGroupedMasked => 17
-  | .kGroupedContiguous => 16
-  | .batched => 15
+/-- The shapes of the inputs of the layout of each kind of GEMM in order, its scalars, its conditions
+and the grid and block sizes included. -/
+def sm100Bf16Inputs (t : GemmType) (M N K G : ℕ) (Ks : Fin G → ℕ) : List Spec.Shape :=
+  [aShape t M K G Ks, bShape t N K G Ks] ++ groupShapes t M G ++ [dims [t.dGroups G, M, N]] ++
+  scalars 8 ++ [dims [3], dims [3], dims [3]] ++ scalars 1
 
 /-- The kinds of GEMM with a layout, their places and the epilogue's argument. -/
 abbrev Sm100Bf16Layout (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [IsStrictOrderedRing 𝕜] [FloorRing 𝕜] (t : GemmType)
     (M N K G : ℕ) (Ks : Fin G → ℕ) (accumulate : Bool)
     (layout : Shared.LayoutOf (sm100_bf16_gemm.sm100_bf16_gemm_impl_spec (𝕜 := 𝕜) t M N K G Ks accumulate)) : Prop :=
   let spec := sm100_bf16_gemm.sm100_bf16_gemm_impl_spec (𝕜 := 𝕜) t M N K G Ks accumulate
-  layout.inputs.length = sm100Bf16Inputs t ∧
+  Shaped layout (sm100Bf16Inputs t M N K G Ks) [dims [t.dGroups G, M, N]] ∧
     ∀ (env : SourceEnv) (d) (input),
     let after := spec.f_machine d input
     GemmArguments layout env d input t.code M N K G ∧
@@ -183,7 +180,8 @@ abbrev PsumByRowsLayout (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [IsStrictO
     sm100Map env "tensor_map_b" "kSwizzleBMode" "BLOCK_N" "BLOCK_K_" (env.value "kIsMulticastOnA" = 0)
   let result (env : SourceEnv) (t : GemmType) (tolerance : Option Tolerance) :=
     sm100Result env (resultSizes true t M N G) tolerance
-  layout.inputs.length = 18 ∧
+  Shaped layout ([dims [M, K], dims [G, N, K], dims [G]] ++ scalars 2 ++ [dims [1, M, N]] ++ scalars 8 ++
+      [dims [3], dims [3], dims [3]] ++ scalars 1) [dims [1, M, N]] ∧
     ∀ (env : SourceEnv) (d) (input),
       let after := spec.f_machine d input
       GemmArguments layout env d input 5 M N K G ∧ Passes layout d input "kWithAccumulation" false ∧
@@ -215,7 +213,8 @@ abbrev PsumByColumnsLayout (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [IsStri
     sm100Map env "tensor_map_b" "kSwizzleBMode" "BLOCK_N" "BLOCK_K_" (env.value "kIsMulticastOnA" = 0)
   let result (env : SourceEnv) (t : GemmType) (tolerance : Option Tolerance) :=
     sm100Result env (resultSizes true t M N G) tolerance
-  layout.inputs.length = 17 ∧
+  Shaped layout ([dims [K, M], dims [K, N], dims [G]] ++ scalars 1 ++ [dims [G, M, N]] ++ scalars 8 ++
+      [dims [3], dims [3], dims [3]] ++ scalars 1) [dims [G, M, N]] ∧
     ∀ (env : SourceEnv) (d) (input),
       let after := spec.f_machine d input
       GemmArguments layout env d input 6 M N K G ∧
@@ -331,14 +330,15 @@ def AlphaUnbound {State In Out : Type} (layout : Spec.Layout State In Out) : Pro
   ∀ view ∈ layout.inputs,
     entryAt? view.shape view.var [] ≠ some (.var "epilogue_operator.alpha")
 
-/-- The tensors, arguments and conditions of the layout of each kind, the same whether `D` is added to or
-stored. -/
-def sm100Fp8Inputs : GemmType → ℕ
-  | .normal => 18
-  | .mGroupedContiguous => 20
-  | .mGroupedMasked => 20
-  | .kGroupedContiguous => 19
-  | .batched => 18
+/-- The shapes of the inputs of the layout of each kind of GEMM in order, its scalars, its conditions
+and the grid and block sizes included. -/
+def sm100Fp8Inputs (t : GemmType) (M N K G : ℕ) (Ks : Fin G → ℕ) (GA GB KA : ℕ) : List Spec.Shape :=
+  let words (size : ℕ) :=
+    if t = .kGroupedContiguous then scaleWordsBefore Ks KA size G else blocksFor K (4 * size)
+  [aShape t M K G Ks, dims [if t = .mGroupedMasked ∨ t = .batched then G else 1, roundUp M 4, words GA],
+    bShape t N K G Ks,
+    dims [if t = .normal ∨ t = .kGroupedContiguous then 1 else G, roundUp N 4, words GB]] ++
+  groupShapes t M G ++ [dims [t.dGroups G, M, N]] ++ scalars 10 ++ [dims [3], dims [3]] ++ scalars 1
 
 /-- The rows of scale words are contiguous. The groups of a masked or batched GEMM, and those of `b` in
 a contiguous m-grouped one, follow each other along `K`. The layout names the epilogue but leaves its
@@ -349,7 +349,7 @@ abbrev Sm100Fp8Layout (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [IsStrictOrd
       accumulate)) : Prop :=
   let spec := sm100_fp8_fp4_gemm_1d1d.sm100_fp8_fp4_gemm_1d1d_impl_spec (𝕜 := 𝕜) t M N K G Ks GA GB KA
       accumulate
-  layout.inputs.length = sm100Fp8Inputs t ∧
+  Shaped layout (sm100Fp8Inputs t M N K G Ks GA GB KA) [dims [t.dGroups G, M, N]] ∧
     ∀ (env : SourceEnv) (d) (input),
     let after := spec.f_machine d input
     let words (size : String) : ℤ := (K + 4 * env.value size - 1).tdiv (4 * env.value size)

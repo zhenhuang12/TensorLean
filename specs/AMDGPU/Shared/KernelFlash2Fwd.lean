@@ -271,9 +271,10 @@ macro "cache_offset" : tactic =>
 
 /-- What a build of the split kernel reads and writes, given what it does with its log-sum-exps and
 with the cache. -/
-macro "split_layout " several:ident : tactic =>
+macro "split_layout " several:ident splits:ident : tactic =>
   `(tactic| (
-    refine ⟨_, by unfold flash_fwd_splitkv_kernel_spec; rw [$several:ident], rfl, ?_⟩
+    refine ⟨_, by unfold flash_fwd_splitkv_kernel_spec; rw [$several:ident],
+      by simp only [splitForwardOutputs, $splits:ident, ite_true, ite_false]; rfl, ?_⟩
     intro env cache input
     refine ⟨fun b => by derives_at 1 <;> rfl, fun b => by derives_at 2 <;> rfl,
       fun b => by derives_at 3 <;> rfl, by derives_at 35 <;> rfl,
@@ -312,11 +313,11 @@ theorem split_forward_layout_expected : SplitForwardLayoutExpected := by
   by_cases several : 1 < Nsplit
   · have choice := decide_eq_true several
     cases appends
-    · split_layout choice
+    · split_layout choice several
       · intro s b i h _; writes_at 1
       · intro _ _ _ one; omega
       · intro _ _ _ _ appended; cases appended
-    · split_layout choice
+    · split_layout choice several
       · intro s b i h _; writes_at 1
       · intro _ _ _ one; omega
       · intro b g d row _
@@ -325,11 +326,11 @@ theorem split_forward_layout_expected : SplitForwardLayoutExpected := by
         · writes_at 3; cache_offset
   · have choice := decide_eq_false several
     cases appends
-    · split_layout choice
+    · split_layout choice several
       · intro _ _ _ _ more; omega
       · intro b i h _; writes_at 1; rfl
       · intro _ _ _ _ appended; cases appended
-    · split_layout choice
+    · split_layout choice several
       · intro _ _ _ _ more; omega
       · intro b i h _; writes_at 1; rfl
       · intro b g d row _

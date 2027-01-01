@@ -496,11 +496,21 @@ def ToleranceSatisfiableExpected : Prop := ∃ L before, (toleranceMemSpec ℝ).
 def BuffersExpected : Prop :=
   ∀ B Hk G D Lq Lk : ℕ, BuffersNamed (spec (𝕜 := ℝ) B Hk G D Lq Lk)
 
+/-- The shapes of the inputs of the layout in order, its scalars, its conditions and the grid and block
+sizes included. -/
+def layoutInputs (B Hk G D Lq Lk : ℕ) : List Spec.Shape :=
+  [dims [B, Lq, Hk * G, D], dims [B, Lk, Hk, D], dims [B, Lk, Hk, D], dims [B, Lq, Hk * G, D],
+   dims [B, Hk * G, Lq], dims [B, Hk * G, Lq]] ++ scalars 11 ++ [dims [3]] ++ scalars 4
+
+/-- The shapes of its outputs. -/
+def layoutOutputs (B Hk G D Lq Lk : ℕ) : List Spec.Shape :=
+  [dims [B, Lq, Hk * G, D], dims [B, Lk, Hk, D], dims [B, Lk, Hk, D]]
+
 /-- Where the kernel reads and writes, and to which tolerance: the PTX kernel's. -/
 abbrev KernelLayout (B Hk G D Lq Lk : ℕ)
     (layout : Shared.LayoutOf (spec (𝕜 := ℝ) B Hk G D Lq Lk)) : Prop :=
   let spec := spec (𝕜 := ℝ) B Hk G D Lq Lk
-  layout.outputs.length = 3 ∧
+  Shaped layout (layoutInputs B Hk G D Lq Lk) (layoutOutputs B Hk G D Lq Lk) ∧
     ∀ (env : SourceEnv) (input),
       let outcome : Outcome _ _ _ := ⟨(), input, (), spec.f_math () input⟩
       let place (b : Fin B) (d : Fin D) (name row : String) (h m : ℕ) : ℤ :=

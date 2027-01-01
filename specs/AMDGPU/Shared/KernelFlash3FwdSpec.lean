@@ -160,11 +160,24 @@ def combineTolerance : Tolerance :=
   .byFormat [(.bf16, .scaled (16 / 1000) (1 / 100000)), (.fp16, .scaled (1 / 1000) (1 / 100000)),
     (.fp32, .scaled (24 / 1000000) (32 / 10000000000))]
 
+/-- The shapes of the inputs of the layout in order, its scalars, its conditions and the grid and block
+sizes included. -/
+def combineInputs (B H Dv : ℕ) (seqlen_q numSplits : Fin B → ℕ) : List Spec.Shape :=
+  [.dim B fun b => dims [numSplits b, H, seqlen_q b, Dv],
+   .dim B fun b => dims [numSplits b, H, seqlen_q b], dims [B], dims [B]] ++ scalars 7 ++
+  [dims [B]] ++ scalars 6 ++ [dims [B], dims [B], dims [B], dims [B], dims [B, B]] ++ scalars 5 ++
+  [dims [B], dims [3], dims [3], .dim B fun b => dims [seqlen_q b, H, Dv],
+   .dim B fun b => dims [H, seqlen_q b]]
+
+/-- The shapes of its outputs. -/
+def combineOutputs (B H Dv : ℕ) (seqlen_q : Fin B → ℕ) : List Spec.Shape :=
+  [.dim B fun b => dims [seqlen_q b, H, Dv], .dim B fun b => dims [H, seqlen_q b]]
+
 /-- Where combine reads the splits and writes the combined output. -/
 abbrev CombineLayout (B H Dv : ℕ) (seqlen_q numSplits : Fin B → ℕ)
     (layout : Shared.LayoutOf (FlashAttnFwdCombine_spec (𝕜 := ℝ) B H Dv seqlen_q numSplits)) : Prop :=
   let spec := FlashAttnFwdCombine_spec (𝕜 := ℝ) B H Dv seqlen_q numSplits
-  layout.outputs.length = 2 ∧
+  Shaped layout (combineInputs B H Dv seqlen_q numSplits) (combineOutputs B H Dv seqlen_q) ∧
     ∀ (env : SourceEnv) (state) (input),
       let outcome : Outcome _ _ _ := ⟨state, input, spec.f_machine state input, ()⟩
       let stride (tensor : String) (k : ℤ) := env.array ("params.stride_" ++ tensor) k
@@ -663,6 +676,29 @@ def ScratchCell {State In Out : Type} (layout : Spec.Layout State In Out) (env :
   ∃ view ∈ layout.outputs, storageOf env view = { workspace := true } ∧
     baseAt env view [] = some (env.value pointer) ∧ offsetAt env view [] = some 0
 
+/-- The shapes of the inputs of the layout in order, its scalars, its conditions and the grid and block
+sizes included. -/
+def forwardInputs (B Hk G D Dv Ro R2 : ℕ) (seqlen_q seqlen_k seqlen_knew numSplits : Fin B → ℕ) :
+    List Spec.Shape :=
+  [.dim B fun b => dims [seqlen_q b, Hk * G, D], .dim B fun b => dims [seqlen_q b, Hk * G, Dv],
+   dims [B], dims [B], dims [B], dims [B]] ++ scalars 7 ++
+  [.dim B fun b => dims [seqlen_knew b, Hk, D], .dim B fun b => dims [seqlen_knew b, Hk, Dv],
+   dims [Ro, R2], dims [Ro, R2]] ++ scalars 1 ++
+  [dims [B], .dim B fun b => dims [seqlen_k b + seqlen_knew b, Hk, D],
+   .dim B fun b => dims [seqlen_k b + seqlen_knew b, Hk, Dv],
+   .dim B fun b => dims [numSplits b, Hk * G, seqlen_q b, Dv],
+   .dim B fun b => dims [numSplits b, Hk * G, seqlen_q b],
+   .dim B fun b => dims [Hk * G, seqlen_q b, seqlen_k b + seqlen_knew b]] ++ scalars 14 ++
+  [dims [B]] ++ scalars 28 ++ [dims [B], dims [B], dims [B]] ++ scalars 3 ++ [dims [3], dims [3]]
+
+/-- The shapes of its outputs. -/
+def forwardOutputs (B Hk G D Dv : ℕ) (seqlen_q seqlen_k seqlen_knew numSplits : Fin B → ℕ) :
+    List Spec.Shape :=
+  scalars 1 ++ [.dim B fun b => dims [seqlen_k b + seqlen_knew b, Hk, D],
+   .dim B fun b => dims [seqlen_k b + seqlen_knew b, Hk, Dv],
+   .dim B fun b => dims [numSplits b, Hk * G, seqlen_q b, Dv],
+   .dim B fun b => dims [numSplits b, Hk * G, seqlen_q b]]
+
 /-- Where the forward reads its inputs and keeps the cache, the outputs and the log-sum-exps. The
 queries and the cache are given as values, a stored code times its scale. -/
 abbrev ForwardLayout (B Hk G D Dv Ro R2 : ℕ) (seqlen_q seqlen_k seqlen_knew numSplits : Fin B → ℕ)
@@ -670,7 +706,8 @@ abbrev ForwardLayout (B Hk G D Dv Ro R2 : ℕ) (seqlen_q seqlen_k seqlen_knew nu
       numSplits)) : Prop :=
   let spec := FlashAttnFwdSm90_spec (𝕜 := ℝ) B Hk G D Dv Ro R2 seqlen_q seqlen_k seqlen_knew
       numSplits
-  layout.outputs.length = 5 ∧
+  Shaped layout (forwardInputs B Hk G D Dv Ro R2 seqlen_q seqlen_k seqlen_knew numSplits)
+      (forwardOutputs B Hk G D Dv seqlen_q seqlen_k seqlen_knew numSplits) ∧
     ∀ (env : SourceEnv) (blockM blockN queriesPerKey chunk : ℕ),
     env.value "kBlockM" = blockM → env.array "CollectiveMainloop.TileShape_MNK" 1 = blockN →
     env.value "mainloop.qhead_per_khead_divmod.divisor" = queriesPerKey →

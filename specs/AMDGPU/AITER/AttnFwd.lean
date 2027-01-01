@@ -398,12 +398,22 @@ def TargetSatisfiableExpected : Prop :=
 def BuffersExpected : Prop :=
   ∀ B Hk G D Lq Lk : ℕ, BuffersNamed (spec (𝕜 := ℝ) B Hk G D Lq Lk)
 
+/-- The shapes of the inputs of the layout in order, its scalars, its conditions and the grid and block
+sizes included. -/
+def layoutInputs (B Hk G D Lq Lk : ℕ) : List Spec.Shape :=
+  [dims [B, Lq, Hk * G, D], dims [B, Lk, Hk, D], dims [B, Lk, Hk, D]] ++ scalars 11 ++
+  [dims [3]] ++ scalars 5
+
+/-- The shapes of its outputs. -/
+def layoutOutputs (B Hk G D Lq : ℕ) : List Spec.Shape :=
+  [dims [B, Lq, Hk * G, D], dims [B, Hk * G, Lq]]
+
 open AMDGPU.Shared.Flash2 in
 /-- Where the kernel reads and writes, and to which tolerance: the PTX kernel's for bf16. -/
 abbrev KernelLayout (B Hk G D Lq Lk : ℕ)
     (layout : Shared.LayoutOf (spec (𝕜 := ℝ) B Hk G D Lq Lk)) : Prop :=
   let spec := spec (𝕜 := ℝ) B Hk G D Lq Lk
-  layout.outputs.length = 2 ∧
+  Shaped layout (layoutInputs B Hk G D Lq Lk) (layoutOutputs B Hk G D Lq) ∧
     ∀ (env : SourceEnv) (input),
       let outcome : Outcome _ _ _ := ⟨(), input, (), spec.f_math () input⟩
       Passes layout () input "SM_SCALE" input.scale_softmax ∧

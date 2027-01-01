@@ -1,8 +1,11 @@
 import AMDGPU.Shared.KernelRegistered
 
 /-!
-Layouts with a wrong view that the contracts must refuse although one dimension of the launch is `0`. A
-contract that quantifies the indices of two tensors together says nothing of either one in such a launch.
+Layouts that the contracts must refuse.
+
+- One view is replaced by another in a launch where a dimension is `0`. A contract that quantifies the
+  indices of two tensors together says nothing of either one in such a launch.
+- An output has one more row than the specification. `Writes` asks only for the rows there must be.
 -/
 
 noncomputable section
@@ -37,6 +40,43 @@ theorem elsewhere_of {T : Type} {env : SourceEnv} {index : List ℕ} {views : Li
     Elsewhere env index views :=
   fun view member => of_decide_eq_true (List.all_eq_true.mp checked view member)
 
+/-- Two tensors of one shape, combined entry by entry. -/
+def zipTensor {α β γ : Type} (combine : α → β → γ) :
+    (shape : Shape) → shape.Tensor α → shape.Tensor β → shape.Tensor γ
+  | .scalar, x, y => combine x y
+  | .dim _ rest, x, y => fun i => zipTensor combine (rest i) (x i) (y i)
+
+/-- `view` with one more row after its `last + 1` rows, at the distance that its last two rows have. All
+other rows and the descriptor fields stay, and the new row repeats the values of the last one. -/
+def withRow {T : Type} (view : TensorLayout T) (last : ℕ) (row : Shape)
+    (same : view.shape = .dim (last + 1) fun _ => row) : TensorLayout T :=
+  let old {α : Type} (x : view.shape.Tensor α) : Fin (last + 1) → row.Tensor α :=
+    cast (congrArg (Shape.Tensor α) same) x
+  let before (i : Fin (last + 2)) : Fin (last + 1) := ⟨min i last, by omega⟩
+  { view with
+    shape := .dim (last + 2) fun _ => row
+    tensor := fun values i => old (view.tensor values) (before i)
+    var := fun i => old view.var (before i)
+    f_layout := view.f_layout.map fun offsets i =>
+      if i ≤ last then old offsets (before i)
+      else zipTensor (fun final previous => final + (final - previous)) row
+        (old offsets (Fin.last last)) (old offsets ⟨last - 1, by omega⟩)
+    scale := view.scale.map fun scale values i => old (scale values) (before i) }
+
+/-- The first size of a shape. -/
+def outerSize : Shape → ℕ
+  | .scalar => 0
+  | .dim size _ => size
+
+theorem not_shaped {State In Out : Type} {layout : Spec.Layout State In Out} {inputs outputs : List Shape}
+    (differ : (layout.outputs.map fun view => outerSize view.shape) ≠ outputs.map outerSize) :
+    ¬ Shaped layout inputs outputs := by
+  intro same
+  apply differ
+  have shapes : layout.outputs.map (·.shape) = outputs := congrArg Prod.snd same
+  rw [← shapes, List.map_map]
+  rfl
+
 namespace Batched
 
 /-- No row of `a`: `b` remains. -/
@@ -47,7 +87,7 @@ theorem sm90_without_b :
       { original with inputs := replaced original.inputs 1 0 } := by
   intro spec original holds
   obtain ⟨view, member, base, -⟩ :=
-    (holds.2.2 (marked "tensor_map_b") (fun _ _ => 0) (fun _ _ _ => 0) fun _ _ _ => 0).2.2 0 0 0
+    (holds.2 (marked "tensor_map_b") (fun _ _ => 0) (fun _ _ _ => 0) fun _ _ _ => 0).2.2 0 0 0
   have none_there : Elsewhere (marked "tensor_map_b") [0, 0, 0] (replaced original.inputs 1 0) :=
     elsewhere_of (by decide +kernel +zetaReduce)
   exact none_there view member base
@@ -60,7 +100,7 @@ theorem sm90_without_a :
       { original with inputs := replaced original.inputs 0 1 } := by
   intro spec original holds
   obtain ⟨view, member, base, -⟩ :=
-    (holds.2.2 (marked "tensor_map_a") (fun _ _ => 0) (fun _ _ _ => 0) fun _ _ _ => 0).2.1 0 0 0
+    (holds.2 (marked "tensor_map_a") (fun _ _ => 0) (fun _ _ _ => 0) fun _ _ _ => 0).2.1 0 0 0
   have none_there : Elsewhere (marked "tensor_map_a") [0, 0, 0] (replaced original.inputs 0 1) :=
     elsewhere_of (by decide +kernel +zetaReduce)
   exact none_there view member base
@@ -73,7 +113,7 @@ theorem sm100_without_b :
       { original with inputs := replaced original.inputs 1 0 } := by
   intro spec original holds
   obtain ⟨view, member, base, -⟩ :=
-    (holds.2.2 (marked "tensor_map_b") (fun _ _ => 0) (fun _ _ _ => 0) fun _ _ _ => 0).2.2 0 0 0
+    (holds.2 (marked "tensor_map_b") (fun _ _ => 0) (fun _ _ _ => 0) fun _ _ _ => 0).2.2 0 0 0
   have none_there : Elsewhere (marked "tensor_map_b") [0, 0, 0] (replaced original.inputs 1 0) :=
     elsewhere_of (by decide +kernel +zetaReduce)
   exact none_there view member base
@@ -86,10 +126,30 @@ theorem sm100_without_a :
       { original with inputs := replaced original.inputs 0 1 } := by
   intro spec original holds
   obtain ⟨view, member, base, -⟩ :=
-    (holds.2.2 (marked "tensor_map_a") (fun _ _ => 0) (fun _ _ _ => 0) fun _ _ _ => 0).2.1 0 0 0
+    (holds.2 (marked "tensor_map_a") (fun _ _ => 0) (fun _ _ _ => 0) fun _ _ _ => 0).2.1 0 0 0
   have none_there : Elsewhere (marked "tensor_map_a") [0, 0, 0] (replaced original.inputs 0 1) :=
     elsewhere_of (by decide +kernel +zetaReduce)
   exact none_there view member base
+
+theorem sm90_extra_row :
+    let spec := sm90_bmk_bnk_mn.sm90_bmn_bnk_mn_gemm_impl_spec (𝕜 := ℚ) 1 64 64 64
+    let original : LayoutOf spec := spec.Layout.get rfl
+    let longer := original.outputs.set 0
+      (withRow (original.outputs[0]'(by decide +kernel +zetaReduce)) 63 (dims [64]) rfl)
+    ¬ BatchedLayout (fun a b => (⟨a, b⟩ : sm90_bmk_bnk_mn.sm90_bmn_bnk_mn_gemm_impl_In ℚ 1 64 64 64))
+      { original with outputs := longer } := by
+  intro spec original longer holds
+  exact not_shaped (by decide +kernel +zetaReduce) holds.1
+
+theorem sm100_extra_row :
+    let spec := sm100_bmk_bnk_mn.sm100_bmn_bnk_mn_gemm_impl_spec (𝕜 := ℚ) 1 64 64 64
+    let original : LayoutOf spec := spec.Layout.get rfl
+    let longer := original.outputs.set 0
+      (withRow (original.outputs[0]'(by decide +kernel +zetaReduce)) 63 (dims [64]) rfl)
+    ¬ BatchedLayout (fun a b => (⟨a, b⟩ : sm100_bmk_bnk_mn.sm100_bmn_bnk_mn_gemm_impl_In ℚ 1 64 64 64))
+      { original with outputs := longer } := by
+  intro spec original longer holds
+  exact not_shaped (by decide +kernel +zetaReduce) holds.1
 
 end Batched
 
@@ -126,6 +186,18 @@ theorem without_groups :
     elsewhere_of (by decide +kernel +zetaReduce)
   exact none_there view member base
 
+theorem extra_row :
+    let spec :=
+      sm90_bf16_gemm.sm90_bf16_gemm_impl_spec
+        (𝕜 := ℚ) .mGroupedMasked 64 64 64 2 (fun _ => 0) false
+    let original : LayoutOf spec := spec.Layout.get rfl
+    let longer := original.outputs.set 0
+      (withRow (original.outputs[0]'(by decide +kernel +zetaReduce)) 1 (dims [64, 64]) rfl)
+    ¬ Sm90Bf16Layout ℚ .mGroupedMasked 64 64 64 2 (fun _ => 0) false
+      { original with outputs := longer } := by
+  intro spec original longer holds
+  exact not_shaped (by decide +kernel +zetaReduce) holds.1
+
 end Sm90Bf16
 
 namespace Sm100Bf16
@@ -159,6 +231,38 @@ theorem psum_without_a :
     elsewhere_of (by decide +kernel +zetaReduce)
   exact none_there view member base
 
+theorem extra_row :
+    let spec :=
+      sm100_bf16_gemm.sm100_bf16_gemm_impl_spec
+        (𝕜 := ℚ) .mGroupedMasked 64 64 64 2 (fun _ => 0) false
+    let original : LayoutOf spec := spec.Layout.get rfl
+    let longer := original.outputs.set 0
+      (withRow (original.outputs[0]'(by decide +kernel +zetaReduce)) 1 (dims [64, 64]) rfl)
+    ¬ Sm100Bf16Layout ℚ .mGroupedMasked 64 64 64 2 (fun _ => 0) false
+      { original with outputs := longer } := by
+  intro spec original longer holds
+  exact not_shaped (by decide +kernel +zetaReduce) holds.1
+
+theorem psum_by_rows_extra_row :
+    let spec := sm100_bf16_gemm.sm100_bf16_gemm_mgrouped_psum_spec (𝕜 := ℚ) 64 64 64 1
+    let original : LayoutOf spec := spec.Layout.get rfl
+    let longer := original.outputs.set 0
+      (withRow (original.outputs[0]'(by decide +kernel +zetaReduce)) 0 (dims [64, 64]) rfl)
+    ¬ PsumByRowsLayout ℚ 64 64 64 1
+      { original with outputs := longer } := by
+  intro spec original longer holds
+  exact not_shaped (by decide +kernel +zetaReduce) holds.1
+
+theorem psum_by_columns_extra_row :
+    let spec := sm100_bf16_gemm.sm100_bf16_gemm_kgrouped_psum_spec (𝕜 := ℚ) 64 64 64 2 false
+    let original : LayoutOf spec := spec.Layout.get rfl
+    let longer := original.outputs.set 0
+      (withRow (original.outputs[0]'(by decide +kernel +zetaReduce)) 1 (dims [64, 64]) rfl)
+    ¬ PsumByColumnsLayout ℚ 64 64 64 2 false
+      { original with outputs := longer } := by
+  intro spec original longer holds
+  exact not_shaped (by decide +kernel +zetaReduce) holds.1
+
 end Sm100Bf16
 
 namespace Sm100Fp8
@@ -178,6 +282,18 @@ theorem without_a :
   have none_there : Elsewhere (marked "tensor_map_a") [0, 0] (replaced original.inputs 0 2) :=
     elsewhere_of (by decide +kernel +zetaReduce)
   exact none_there view member base
+
+theorem extra_row :
+    let spec :=
+      sm100_fp8_fp4_gemm_1d1d.sm100_fp8_fp4_gemm_1d1d_impl_spec
+        (𝕜 := ℚ) .mGroupedMasked 64 64 64 2 (fun _ => 0) 64 64 64 false
+    let original : LayoutOf spec := spec.Layout.get rfl
+    let longer := original.outputs.set 0
+      (withRow (original.outputs[0]'(by decide +kernel +zetaReduce)) 1 (dims [64, 64]) rfl)
+    ¬ Sm100Fp8Layout ℚ .mGroupedMasked 64 64 64 2 (fun _ => 0) 64 64 64 false
+      { original with outputs := longer } := by
+  intro spec original longer holds
+  exact not_shaped (by decide +kernel +zetaReduce) holds.1
 
 end Sm100Fp8
 
@@ -199,6 +315,18 @@ theorem without_b :
     elsewhere_of (by decide +kernel +zetaReduce)
   exact none_there view member base
 
+theorem extra_row :
+    let spec :=
+      sm90_fp8_gemm_1d1d.sm90_fp8_gemm_1d1d_impl_spec
+        (𝕜 := ℚ) .kGroupedContiguous 64 64 256 2 fun _ => 128
+    let original : LayoutOf spec := spec.Layout.get rfl
+    let longer := original.outputs.set 0
+      (withRow (original.outputs[0]'(by decide +kernel +zetaReduce)) 1 (dims [64, 64]) rfl)
+    ¬ Sm90Fp81d1dLayout ℚ .kGroupedContiguous 64 64 256 2 (fun _ => 128)
+      { original with outputs := longer } := by
+  intro spec original longer holds
+  exact not_shaped (by decide +kernel +zetaReduce) holds.1
+
 end Sm90Fp81d1d
 
 namespace Sm90Fp81d2d
@@ -217,6 +345,16 @@ theorem without_row_counts :
     elsewhere_of (by decide +kernel +zetaReduce)
   exact none_there view member base
 
+theorem extra_row :
+    let spec := sm90_fp8_gemm_1d2d.sm90_fp8_gemm_1d2d_impl_spec (𝕜 := ℚ) .mGroupedMasked 64 64 64 2
+    let original : LayoutOf spec := spec.Layout.get rfl
+    let longer := original.outputs.set 0
+      (withRow (original.outputs[0]'(by decide +kernel +zetaReduce)) 1 (dims [64, 64]) rfl)
+    ¬ Sm90Fp81d2dLayout ℚ .mGroupedMasked 64 64 64 2
+      { original with outputs := longer } := by
+  intro spec original longer holds
+  exact not_shaped (by decide +kernel +zetaReduce) holds.1
+
 end Sm90Fp81d2d
 
 namespace Prenorm
@@ -230,7 +368,7 @@ theorem sm90_without_a :
       { original with inputs := replaced original.inputs 0 1 } (spec.f_math ()) := by
   intro spec original input holds
   obtain ⟨view, member, base, -⟩ :=
-    (holds.2.2 (marked "tensor_map_a") input).2.2.2.2.1 0 0
+    (holds.2 (marked "tensor_map_a") input).2.2.2.2.1 0 0
   have none_there : Elsewhere (marked "tensor_map_a") [0, 0] (replaced original.inputs 0 1) :=
     elsewhere_of (by decide +kernel +zetaReduce)
   exact none_there view member base
@@ -243,7 +381,7 @@ theorem sm90_without_squares :
       { original with outputs := replaced original.outputs 1 0 } (spec.f_math ()) := by
   intro spec original input holds
   obtain ⟨view, member, base, -⟩ :=
-    (holds.2.2 (marked "sqr_sum") input).2.2.2.2.2.2.2.2 0 0
+    (holds.2 (marked "sqr_sum") input).2.2.2.2.2.2.2.2 0 0
   have none_there : Elsewhere (marked "sqr_sum") [0, 0] (replaced original.outputs 1 0) :=
     elsewhere_of (by decide +kernel +zetaReduce)
   exact none_there view member base
@@ -256,7 +394,7 @@ theorem sm100_without_a :
       { original with inputs := replaced original.inputs 0 1 } (spec.f_math ()) := by
   intro spec original input holds
   obtain ⟨view, member, base, -⟩ :=
-    (holds.2.2 (marked "tensor_map_a") input).2.2.2.2.1 0 0
+    (holds.2 (marked "tensor_map_a") input).2.2.2.2.1 0 0
   have none_there : Elsewhere (marked "tensor_map_a") [0, 0] (replaced original.inputs 0 1) :=
     elsewhere_of (by decide +kernel +zetaReduce)
   exact none_there view member base
@@ -269,10 +407,30 @@ theorem sm100_without_squares :
       { original with outputs := replaced original.outputs 1 0 } (spec.f_math ()) := by
   intro spec original input holds
   obtain ⟨view, member, base, -⟩ :=
-    (holds.2.2 (marked "sqr_sum") input).2.2.2.2.2.2.2.2 0 0
+    (holds.2 (marked "sqr_sum") input).2.2.2.2.2.2.2.2 0 0
   have none_there : Elsewhere (marked "sqr_sum") [0, 0] (replaced original.outputs 1 0) :=
     elsewhere_of (by decide +kernel +zetaReduce)
   exact none_there view member base
+
+theorem sm90_extra_row :
+    let spec := sm90_tf32_hc_prenorm_gemm.sm90_tf32_hc_prenorm_gemm_impl_spec (𝕜 := ℚ) 64 32 64 2
+    let original : LayoutOf spec := spec.Layout.get rfl
+    let longer := original.outputs.set 1
+      (withRow (original.outputs[1]'(by decide +kernel +zetaReduce)) 1 (dims [64]) rfl)
+    ¬ PrenormLayout (𝕜 := ℚ) (M := 64) (N := 32) (K := 64) (S := 2) []
+      { original with outputs := longer } (spec.f_math ()) := by
+  intro spec original longer holds
+  exact not_shaped (by decide +kernel +zetaReduce) holds.1
+
+theorem sm100_extra_row :
+    let spec := sm100_tf32_hc_prenorm_gemm.sm100_tf32_hc_prenorm_gemm_impl_spec (𝕜 := ℚ) 64 32 64 2
+    let original : LayoutOf spec := spec.Layout.get rfl
+    let longer := original.outputs.set 1
+      (withRow (original.outputs[1]'(by decide +kernel +zetaReduce)) 1 (dims [64]) rfl)
+    ¬ PrenormLayout (𝕜 := ℚ) (M := 64) (N := 32) (K := 64) (S := 2) [2]
+      { original with outputs := longer } (spec.f_math ()) := by
+  intro spec original longer holds
+  exact not_shaped (by decide +kernel +zetaReduce) holds.1
 
 end Prenorm
 
@@ -287,7 +445,7 @@ theorem sm90_without_queries :
       { original with inputs := replaced original.inputs 0 4 } := by
   intro spec original state input holds
   obtain ⟨view, member, base, -⟩ :=
-    (holds.2.2 (marked "tensor_map_q") state input).2.2.2.2.1 0 0 0
+    (holds.2 (marked "tensor_map_q") state input).2.2.2.2.1 0 0 0
   have none_there : Elsewhere (marked "tensor_map_q") [0, 0, 0] (replaced original.inputs 0 4) :=
     elsewhere_of (by decide +kernel +zetaReduce)
   exact none_there view member base
@@ -301,7 +459,7 @@ theorem sm90_paged_without_queries :
       { original with inputs := replaced original.inputs 0 4 } := by
   intro spec original state input holds
   obtain ⟨view, member, base, -⟩ :=
-    (holds.2.2 (marked "tensor_map_q") state input).2.2.2.2.2.2.2.1 0 0 0 0
+    (holds.2 (marked "tensor_map_q") state input).2.2.2.2.2.2.2.1 0 0 0 0
   have none_there : Elsewhere (marked "tensor_map_q") [0, 0, 0, 0] (replaced original.inputs 0 4) :=
     elsewhere_of (by decide +kernel +zetaReduce)
   exact none_there view member base
@@ -315,10 +473,50 @@ theorem sm100_paged_without_weights :
       { original with inputs := replaced original.inputs 2 7 } := by
   intro spec original state input holds
   obtain ⟨view, member, base, -⟩ :=
-    (holds.2.2 (marked "tensor_map_weights") state input).2.2.2.2.2.2.2.2.2.2.2.2.1 0 0 0
+    (holds.2 (marked "tensor_map_weights") state input).2.2.2.2.2.2.2.2.2.2.2.2.1 0 0 0
   have none_there : Elsewhere (marked "tensor_map_weights") [0, 0, 0] (replaced original.inputs 2 7) :=
     elsewhere_of (by decide +kernel +zetaReduce)
   exact none_there view member base
+
+theorem sm90_extra_row :
+    let spec := sm90_fp8_mqa_logits.sm90_fp8_mqa_logits_spec (𝕜 := ℚ) 2 32 64 64 64
+    let original : LayoutOf spec := spec.Layout.get rfl
+    let longer := original.outputs.set 0
+      (withRow (original.outputs[0]'(by decide +kernel +zetaReduce)) 1 (dims [64]) rfl)
+    ¬ LogitsLayout ℚ 2 32 64 64 64
+      { original with outputs := longer } := by
+  intro spec original longer holds
+  exact not_shaped (by decide +kernel +zetaReduce) holds.1
+
+theorem sm90_paged_extra_row :
+    let spec := sm90_fp8_paged_mqa_logits.sm90_fp8_paged_mqa_logits_spec (𝕜 := ℚ) 2 1 32 64 1 64 1 64 1 64
+    let original : LayoutOf spec := spec.Layout.get rfl
+    let longer := original.outputs.set 0
+      (withRow (original.outputs[0]'(by decide +kernel +zetaReduce)) 1 (dims [1, 64]) rfl)
+    ¬ PagedLogitsLayout ℚ 2 1 32 64 1 64 1 64 1 64
+      { original with outputs := longer } := by
+  intro spec original longer holds
+  exact not_shaped (by decide +kernel +zetaReduce) holds.1
+
+theorem sm100_extra_row :
+    let spec := sm100_mqa_logits.sm100_mqa_logits_spec (𝕜 := ℚ) 2 32 64 64 64 1 1 2 1 1
+    let original : LayoutOf spec := spec.Layout.get rfl
+    let longer := original.outputs.set 0
+      (withRow (original.outputs[0]'(by decide +kernel +zetaReduce)) 1 (dims [64]) rfl)
+    ¬ Sm100LogitsLayout ℚ 2 32 64 64 64 1 1 2 1 1
+      { original with outputs := longer } := by
+  intro spec original longer holds
+  exact not_shaped (by decide +kernel +zetaReduce) holds.1
+
+theorem sm100_paged_extra_row :
+    let spec := sm100_mqa_logits.sm100_paged_mqa_logits_spec (𝕜 := ℚ) 2 32 64 1 64 1 64 1 1
+    let original : LayoutOf spec := spec.Layout.get rfl
+    let longer := original.outputs.set 0
+      (withRow (original.outputs[0]'(by decide +kernel +zetaReduce)) 1 (dims [1, 64]) rfl)
+    ¬ Sm100PagedLogitsLayout ℚ 2 32 64 1 64 1 64 1 1
+      { original with outputs := longer } := by
+  intro spec original longer holds
+  exact not_shaped (by decide +kernel +zetaReduce) holds.1
 
 end Logits
 
@@ -346,6 +544,42 @@ theorem without_queries :
     elsewhere_of (by decide +kernel +zetaReduce)
   exact none_there view member base
 
+theorem dot_do_o_extra_row :
+    let spec :=
+      CUDA.flash_attention_2.src.csrc.flash_attn.src.flash_bwd_launch_template.flash_bwd_dot_do_o_kernel_spec
+        (𝕜 := ℝ) 2 1 64 (fun _ => 64) true
+    let original : LayoutOf spec := spec.Layout.get rfl
+    let longer := original.outputs.set 0
+      (withRow (original.outputs[0]'(by decide +kernel +zetaReduce)) 1 (dims [1, 64]) rfl)
+    ¬ Flash2.DotDoOLayout 2 1 64 (fun _ => 64) true
+      { original with outputs := longer } := by
+  intro spec original longer holds
+  exact not_shaped (by decide +kernel +zetaReduce) holds.1
+
+theorem dq_dk_dv_extra_row :
+    let spec :=
+      CUDA.flash_attention_2.src.csrc.flash_attn.src.flash_bwd_launch_template.flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_spec
+        (𝕜 := ℝ) 2 1 1 64 64 1 (fun _ => 64) fun _ => 64
+    let original : LayoutOf spec := spec.Layout.get rfl
+    let longer := original.outputs.set 1
+      (withRow (original.outputs[1]'(by decide +kernel +zetaReduce)) 1 (dims [64, 1 * 1, 64]) rfl)
+    ¬ Flash2.DqDkDvLayout 2 1 1 64 64 1 (fun _ => 64) (fun _ => 64)
+      { original with outputs := longer } := by
+  intro spec original longer holds
+  exact not_shaped (by decide +kernel +zetaReduce) holds.1
+
+theorem convert_dq_extra_row :
+    let spec :=
+      CUDA.flash_attention_2.src.csrc.flash_attn.src.flash_bwd_launch_template.flash_bwd_convert_dq_kernel_spec
+        (𝕜 := ℝ) 1 2 1 64 fun _ => 64
+    let original : LayoutOf spec := spec.Layout.get rfl
+    let longer := original.outputs.set 0
+      (withRow (original.outputs[0]'(by decide +kernel +zetaReduce)) 1 (dims [64, 1, 64]) rfl)
+    ¬ Flash2.ConvertDqLayout 1 2 1 64 (fun _ => 64)
+      { original with outputs := longer } := by
+  intro spec original longer holds
+  exact not_shaped (by decide +kernel +zetaReduce) holds.1
+
 end Flash2Bwd
 
 namespace Flash2Fwd
@@ -365,6 +599,42 @@ theorem without_queries :
   have none_there : Elsewhere (marked "params.q_ptr") [0, 0, 0, 0] (replaced original.inputs 0 15) :=
     elsewhere_of (by decide +kernel +zetaReduce)
   exact none_there view member base
+
+theorem extra_row :
+    let spec :=
+      CUDA.flash_attention_2.src.csrc.flash_attn.src.flash_fwd_launch_template.flash_fwd_kernel_spec
+        (𝕜 := ℝ) 2 1 1 64 (fun _ => 64) fun _ => 64
+    let original : LayoutOf spec := spec.Layout.get rfl
+    let longer := original.outputs.set 0
+      (withRow (original.outputs[0]'(by decide +kernel +zetaReduce)) 1 (dims [64, 1 * 1, 64]) rfl)
+    ¬ Flash2.ForwardLayout 2 1 1 64 (fun _ => 64) (fun _ => 64)
+      { original with outputs := longer } := by
+  intro spec original longer holds
+  exact not_shaped (by decide +kernel +zetaReduce) holds.1
+
+theorem split_extra_row :
+    let spec :=
+      CUDA.flash_attention_2.src.csrc.flash_attn.src.flash_fwd_launch_template.flash_fwd_splitkv_kernel_spec
+        (𝕜 := ℝ) 2 1 1 64 (fun _ => 64) 0 64 0 0 1 false
+    let original : LayoutOf spec := spec.Layout.get rfl
+    let longer := original.outputs.set 1
+      (withRow (original.outputs[1]'(by decide +kernel +zetaReduce)) 1 (dims [1 * 1, 64]) rfl)
+    ¬ Flash2.SplitForwardLayout 2 1 1 64 (fun _ => 64) 0 64 0 0 1 false
+      { original with outputs := longer } := by
+  intro spec original longer holds
+  exact not_shaped (by decide +kernel +zetaReduce) holds.1
+
+theorem combine_extra_row :
+    let spec :=
+      CUDA.flash_attention_2.src.csrc.flash_attn.src.flash_fwd_launch_template.flash_fwd_splitkv_combine_kernel_spec
+        (𝕜 := ℝ) 2 2 1 64 64
+    let original : LayoutOf spec := spec.Layout.get rfl
+    let longer := original.outputs.set 0
+      (withRow (original.outputs[0]'(by decide +kernel +zetaReduce)) 1 (dims [64, 1, 64]) rfl)
+    ¬ Flash2.CombineLayout 2 2 1 64 64
+      { original with outputs := longer } := by
+  intro spec original longer holds
+  exact not_shaped (by decide +kernel +zetaReduce) holds.1
 
 end Flash2Fwd
 
@@ -410,6 +680,26 @@ theorem backward_without_keys :
   have none_there : Elsewhere (marked "K") [0, 0, 0, 0] (replaced original.inputs 1 0) :=
     elsewhere_of (by decide +kernel +zetaReduce)
   exact none_there view member base
+
+theorem forward_extra_row :
+    let spec := AITER.AttnFwd.spec (𝕜 := ℝ) 2 1 1 64 64 64
+    let original : LayoutOf spec := spec.Layout.get rfl
+    let longer := original.outputs.set 0
+      (withRow (original.outputs[0]'(by decide +kernel +zetaReduce)) 1 (dims [64, 1 * 1, 64]) rfl)
+    ¬ AITER.AttnFwd.KernelLayout 2 1 1 64 64 64
+      { original with outputs := longer } := by
+  intro spec original longer holds
+  exact not_shaped (by decide +kernel +zetaReduce) holds.1
+
+theorem backward_extra_row :
+    let spec := AITER.BwdNoncausal.spec (𝕜 := ℝ) 2 1 1 64 64 64
+    let original : LayoutOf spec := spec.Layout.get rfl
+    let longer := original.outputs.set 0
+      (withRow (original.outputs[0]'(by decide +kernel +zetaReduce)) 1 (dims [64, 1 * 1, 64]) rfl)
+    ¬ AITER.BwdNoncausal.KernelLayout 2 1 1 64 64 64
+      { original with outputs := longer } := by
+  intro spec original longer holds
+  exact not_shaped (by decide +kernel +zetaReduce) holds.1
 
 end Aiter
 
@@ -497,6 +787,66 @@ theorem forward_without_output :
   have none_there : Elsewhere (marked "epilogue.ptr_O") [0, 0, 0, 0, 0] (replaced original.outputs 3 4) :=
     elsewhere_of (by decide +kernel +zetaReduce)
   exact none_there view member (base.trans (by decide +kernel))
+
+theorem preprocess_extra_row :
+    let spec :=
+      CUDA.flash_attention_3.src.hopper.flash_bwd_preprocess_kernel.FlashAttnBwdPreprocess_spec
+        (𝕜 := ℝ) 2 1 64 64 64 64 1
+    let original : LayoutOf spec := spec.Layout.get rfl
+    let longer := original.outputs.set 0
+      (withRow (original.outputs[0]'(by decide +kernel +zetaReduce)) 1 (dims [1, 64]) rfl)
+    ¬ Flash3.PreprocessLayout (𝕜 := ℝ) 2 1 64 64 64 64 1
+      { original with outputs := longer } := by
+  intro spec original longer holds
+  exact not_shaped (by decide +kernel +zetaReduce) holds.1
+
+theorem backward_extra_row :
+    let spec :=
+      CUDA.flash_attention_3.src.hopper.flash_bwd_kernel_sm90.FlashAttnBwdSm90_spec
+        (𝕜 := ℝ) 2 1 1 64 64 1 1 (fun _ => 64) fun _ => 64
+    let original : LayoutOf spec := spec.Layout.get rfl
+    let longer := original.outputs.set 3
+      (withRow (original.outputs[3]'(by decide +kernel +zetaReduce)) 1 (dims [64, 1, 64]) rfl)
+    ¬ Flash3.GradientsLayout 2 1 1 64 64 1 1 (fun _ => 64) (fun _ => 64)
+      { original with outputs := longer } := by
+  intro spec original longer holds
+  exact not_shaped (by decide +kernel +zetaReduce) holds.1
+
+theorem postprocess_extra_row :
+    let spec :=
+      CUDA.flash_attention_3.src.hopper.flash_bwd_postprocess_kernel.FlashAttnBwdPostprocessConvertdQ_spec
+        (𝕜 := ℝ) 2 1 64 64 fun _ => 64
+    let original : LayoutOf spec := spec.Layout.get rfl
+    let longer := original.outputs.set 0
+      (withRow (original.outputs[0]'(by decide +kernel +zetaReduce)) 1 (dims [64, 1, 64]) rfl)
+    ¬ Flash3.PostprocessLayout (𝕜 := ℝ) 2 1 64 64 (fun _ => 64)
+      { original with outputs := longer } := by
+  intro spec original longer holds
+  exact not_shaped (by decide +kernel +zetaReduce) holds.1
+
+theorem combine_extra_row :
+    let spec :=
+      CUDA.flash_attention_3.src.hopper.flash_fwd_combine_kernel.FlashAttnFwdCombine_spec
+        (𝕜 := ℝ) 2 1 64 (fun _ => 64) fun _ => 2
+    let original : LayoutOf spec := spec.Layout.get rfl
+    let longer := original.outputs.set 0
+      (withRow (original.outputs[0]'(by decide +kernel +zetaReduce)) 1 (dims [64, 1, 64]) rfl)
+    ¬ Flash3.CombineLayout 2 1 64 (fun _ => 64) (fun _ => 2)
+      { original with outputs := longer } := by
+  intro spec original longer holds
+  exact not_shaped (by decide +kernel +zetaReduce) holds.1
+
+theorem forward_extra_row :
+    let spec :=
+      CUDA.flash_attention_3.src.hopper.flash_fwd_kernel_sm90.FlashAttnFwdSm90_spec
+        (𝕜 := ℝ) 2 1 1 64 64 0 0 (fun _ => 64) (fun _ => 64) (fun _ => 0) fun _ => 1
+    let original : LayoutOf spec := spec.Layout.get rfl
+    let longer := original.outputs.set 3
+      (withRow (original.outputs[3]'(by decide +kernel +zetaReduce)) 1 (dims [1, 1 * 1, 64, 64]) rfl)
+    ¬ Flash3.ForwardLayout 2 1 1 64 64 0 0 (fun _ => 64) (fun _ => 64) (fun _ => 0) (fun _ => 1)
+      { original with outputs := longer } := by
+  intro spec original longer holds
+  exact not_shaped (by decide +kernel +zetaReduce) holds.1
 
 end Flash3
 

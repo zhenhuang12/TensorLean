@@ -68,7 +68,8 @@ map. Each operand has its own indices, so that it is read also where the other o
 def BatchedLayout {In 𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] {S M N K : ℕ}
     (make : Tensor 𝕜 [S, M, K] → Tensor 𝕜 [S, N, K] → In)
     (layout : Spec.Layout (Tensor 𝕜 [M, N]) In Unit) : Prop :=
-  layout.inputs.length = 10 ∧ layout.outputs.length = 1 ∧
+  Shaped layout ([dims [S, M, K], dims [S, N, K], dims [M, N]] ++ scalars 4 ++ [dims [3], dims [3]] ++ scalars 1)
+      [dims [M, N]] ∧
   ∀ (env : SourceEnv) (d : Tensor 𝕜 [M, N]) (a : Tensor 𝕜 [S, M, K]) (b : Tensor 𝕜 [S, N, K]),
     let input := make a b
     (Passes layout d input "shape_s" S ∧ Passes layout d input "SHAPE_M" M ∧

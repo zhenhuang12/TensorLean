@@ -80,7 +80,7 @@ theorem prenorm_magnitudes {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] {M N K 
 /-- The layout of either prenorm kernel. -/
 macro "prenorm_layout" : tactic =>
   `(tactic| (
-    refine ⟨_, rfl, rfl, rfl, ?_⟩
+    refine ⟨_, rfl, rfl, ?_⟩
     intro env input
     refine ⟨by passes_at 3, by passes_at 4, by passes_at 5, by passes_at 6, ?_, ?_, ?_, ?_, ?_⟩
     · intro m k

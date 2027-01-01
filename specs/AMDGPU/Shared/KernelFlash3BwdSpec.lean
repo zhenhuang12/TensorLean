@@ -146,12 +146,22 @@ def PreprocessLaunchExpected : Prop :=
           GridIs env tiles (env.array "shape_O" 2) (env.value "num_batch") ∧
           BlockIs env (env.value "MaxThreadsPerBlock")
 
+/-- The shapes of the inputs of the layout in order, its scalars, its conditions and the grid and block
+sizes included. -/
+def preprocessInputs (B H D Dv Lq R NM : ℕ) : List Spec.Shape :=
+  [dims [B, Lq, H, Dv], dims [B, Lq, H, Dv], dims [B, H, Lq], dims [B], dims [B, H, R],
+   dims [B, H, R], dims [B, H, R, D], dims [NM, B, H]] ++ scalars 17 ++ [dims [3], dims [3]]
+
+/-- The shapes of its outputs. -/
+def preprocessOutputs (B H D R NM : ℕ) : List Spec.Shape :=
+  [dims [B, H, R], dims [B, H, R], dims [B, H, R, D], dims [NM, B, H]]
+
 /-- Where preprocess reads and writes. -/
 abbrev PreprocessLayout {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜]
     (B H D Dv Lq R NM : ℕ)
     (layout : Shared.LayoutOf (FlashAttnBwdPreprocess_spec (𝕜 := 𝕜) B H D Dv Lq R NM)) : Prop :=
   let spec := FlashAttnBwdPreprocess_spec (𝕜 := 𝕜) B H D Dv Lq R NM
-  layout.outputs.length = 4 ∧
+  Shaped layout (preprocessInputs B H D Dv Lq R NM) (preprocessOutputs B H D R NM) ∧
     ∀ (env : SourceEnv) (state) (input),
       let outcome : Outcome _ _ _ := ⟨state, input, spec.f_machine state input, ()⟩
       let cu := "cu_seqlens"
@@ -412,11 +422,30 @@ def Scratch {State In Out : Type} (layout : Spec.Layout State In Out) (env : Sou
     ∀ cell : ℕ, cell < length → baseAt env view [cell] = some (env.value pointer) ∧
       offsetAt env view [cell] = some (cell : ℤ)
 
+/-- The shapes of the inputs of the layout in order, its scalars, its conditions and the grid and block
+sizes included. -/
+def gradientsInputs (B Hk G D Dv NM NN : ℕ) (seqlen_q seqlen_k : Fin B → ℕ) : List Spec.Shape :=
+  [.dim B fun b => dims [seqlen_q b, Hk * G, D], .dim B fun b => dims [seqlen_k b, Hk, D],
+   .dim B fun b => dims [seqlen_k b, Hk, Dv], dims [B], dims [B]] ++ scalars 5 ++
+  [.dim B fun b => dims [seqlen_q b, Hk * G, Dv], .dim B fun b => dims [Hk * G, seqlen_q b],
+   .dim B fun b => dims [Hk * G, seqlen_q b], .dim B fun b => dims [Hk * G, seqlen_q b, D],
+   .dim B fun b => dims [Hk, seqlen_k b, D], .dim B fun b => dims [Hk, seqlen_k b, Dv],
+   .dim B fun b => dims [seqlen_k b, Hk, D], .dim B fun b => dims [seqlen_k b, Hk, Dv],
+   dims [NM * B * (Hk * G)], dims [NN * B * Hk]] ++ scalars 26 ++ [dims [3], dims [3]]
+
+/-- The shapes of its outputs. -/
+def gradientsOutputs (B Hk G D Dv NM NN : ℕ) (seqlen_q seqlen_k : Fin B → ℕ) : List Spec.Shape :=
+  [.dim B fun b => dims [Hk * G, seqlen_q b, D], .dim B fun b => dims [Hk, seqlen_k b, D],
+   .dim B fun b => dims [Hk, seqlen_k b, Dv], .dim B fun b => dims [seqlen_k b, Hk, D],
+   .dim B fun b => dims [seqlen_k b, Hk, Dv], dims [NM * B * (Hk * G)], dims [NN * B * Hk],
+   dims [NN * B * Hk]]
+
 /-- Where the gradient kernel reads its tensors and leaves the accumulators, `dk` and `dv`. -/
 abbrev GradientsLayout (B Hk G D Dv NM NN : ℕ) (seqlen_q seqlen_k : Fin B → ℕ)
     (layout : Shared.LayoutOf (FlashAttnBwdSm90_spec (𝕜 := ℝ) B Hk G D Dv NM NN seqlen_q seqlen_k)) : Prop :=
   let spec := FlashAttnBwdSm90_spec (𝕜 := ℝ) B Hk G D Dv NM NN seqlen_q seqlen_k
-  layout.outputs.length = 8 ∧
+  Shaped layout (gradientsInputs B Hk G D Dv NM NN seqlen_q seqlen_k)
+      (gradientsOutputs B Hk G D Dv NM NN seqlen_q seqlen_k) ∧
     ∀ (env : SourceEnv) (blockM blockN headDim warpgroups atomsM atomsN : ℕ),
     env.value "kBlockM" = blockM → env.value "kBlockN" = blockN →
     env.array "CollectiveMainloop.TileShape_MNK" 2 = headDim →
@@ -575,12 +604,23 @@ def PostprocessLaunchExpected : Prop :=
           GridIs env (tileCount L (env.value "kBlockM")) H B ∧
           BlockIs env (env.value "MaxThreadsPerBlock")
 
+/-- The shapes of the inputs of the layout in order, its scalars, its conditions and the grid and block
+sizes included. -/
+def postprocessInputs (B H D : ℕ) (seqlen_q : Fin B → ℕ) : List Spec.Shape :=
+  [.dim B fun b => dims [H, seqlen_q b, D]] ++ scalars 9 ++ [dims [B], dims [B]] ++ scalars 2 ++
+  [dims [B], dims [B]] ++ scalars 3 ++ [dims [B], .dim B fun b => dims [seqlen_q b, H, D]] ++
+  scalars 2 ++ [dims [3], dims [3]]
+
+/-- The shapes of its outputs. -/
+def postprocessOutputs (B H D : ℕ) (seqlen_q : Fin B → ℕ) : List Spec.Shape :=
+  [.dim B fun b => dims [seqlen_q b, H, D]]
+
 /-- Where postprocess reads the accumulator and writes `dq`. -/
 abbrev PostprocessLayout {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜]
     (B H L D : ℕ) (seqlen_q : Fin B → ℕ)
     (layout : Shared.LayoutOf (FlashAttnBwdPostprocessConvertdQ_spec (𝕜 := 𝕜) B H L D seqlen_q)) : Prop :=
   let spec := FlashAttnBwdPostprocessConvertdQ_spec (𝕜 := 𝕜) B H L D seqlen_q
-  layout.outputs.length = 1 ∧
+  Shaped layout (postprocessInputs B H D seqlen_q) (postprocessOutputs B H D seqlen_q) ∧
     ∀ (env : SourceEnv) (tile : AccumTile), env.value "kBlockM" = tile.rows →
     env.value "kHeadDim" = tile.columns → env.value "MmaShapeN" = tile.width →
     env.value "NumdQWarpGgroups" = tile.warpgroups →

@@ -285,7 +285,12 @@ theorem sm100_fp8_layout_expected : Sm100Fp8LayoutExpected := by
   constructor
   · cases t <;> cases accumulate <;> simp [sm100_fp8_fp4_gemm_1d1d.sm100_fp8_fp4_gemm_1d1d_impl_spec]
   · intro layout found
-    refine ⟨by cases t <;> cases accumulate <;> cases found <;> rfl, ?_⟩
+    have grouped (size : ℕ) : scaleWordsBefore Ks KA size G =
+        ∑ g, ((Ks g + KA - 1) / KA * KA + 4 * size - 1) / (4 * size) :=
+      Finset.sum_congr rfl fun g _ => ite_eq_left g.isLt
+    refine ⟨by
+      cases t <;> cases accumulate <;> cases found <;>
+        first | rfl | (simp only [sm100Fp8Inputs, ite_true, grouped]; rfl), ?_⟩
     intro env d input
     rw [← sm100_fp8_operands_eq]
     have old := fun g m n =>

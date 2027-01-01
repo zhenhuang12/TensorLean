@@ -312,7 +312,11 @@ by `stride_logits`, read and written in place. -/
 abbrev LogitsLayout (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (Sq H D Skv L : ℕ)
     (layout : Shared.LayoutOf (sm90_fp8_mqa_logits_spec (𝕜 := 𝕜) Sq H D Skv L)) : Prop :=
   let spec := sm90_fp8_mqa_logits_spec (𝕜 := 𝕜) Sq H D Skv L
-  layout.inputs.length = 17 ∧ layout.outputs.length = 1 ∧
+  Shaped layout
+      ([dims [Sq, H, D], dims [Skv, D]] ++ scalars 2 ++
+        [dims [Sq, H], dims [Sq], dims [Sq], dims [Sq, L]] ++ scalars 4 ++ [dims [Skv]] ++ scalars 2 ++
+        [dims [3], dims [3]])
+      [dims [Sq, L]] ∧
     ∀ (env : SourceEnv) (logits) (input),
       let outcome : Outcome _ _ _ := ⟨logits, input, spec.f_machine logits input, ()⟩
       let place (i : Fin Sq) (c : Fin L) : ℤ := i * env.value "stride_logits" + c
@@ -361,7 +365,11 @@ of one token, or of two where the kernel takes them together. -/
 abbrev PagedLogitsLayout (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (B Nn H D NP BS MB L S SPLIT : ℕ)
     (layout : Shared.LayoutOf (sm90_fp8_paged_mqa_logits_spec (𝕜 := 𝕜) B Nn H D NP BS MB L S SPLIT)) : Prop :=
   let spec := sm90_fp8_paged_mqa_logits_spec (𝕜 := 𝕜) B Nn H D NP BS MB L S SPLIT
-  layout.inputs.length = 18 ∧ layout.outputs.length = 1 ∧
+  Shaped layout
+      ([dims [B, Nn, H, D], dims [NP, BS, D]] ++ scalars 2 ++
+        [dims [B, Nn, H], dims [B, Nn], dims [B, MB], dims [S + 1, 2], dims [B, Nn, L]] ++ scalars 7 ++
+        [dims [3], dims [3]])
+      [dims [B, Nn, L]] ∧
     ∀ (env : SourceEnv) (logits) (input),
       let outcome : Outcome _ _ _ := ⟨logits, input, spec.f_machine logits input, ()⟩
       let place (b : Fin B) (t : Fin Nn) (p : Fin L) : ℤ := (b * Nn + t) * env.value "logits_stride" + p
@@ -417,7 +425,11 @@ tolerance: the logits are exact. -/
 abbrev Sm100LogitsLayout (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (Sq H D Skv L S NQB R SPLIT BQ : ℕ)
     (layout : Shared.LayoutOf (sm100_mqa_logits_spec (𝕜 := 𝕜) Sq H D Skv L S NQB R SPLIT BQ)) : Prop :=
   let spec := sm100_mqa_logits_spec (𝕜 := 𝕜) Sq H D Skv L S NQB R SPLIT BQ
-  layout.inputs.length = 26 ∧ layout.outputs.length = 1 ∧
+  Shaped layout
+      ([dims [Sq, H, D], dims [Skv, D], dims [Sq, H]] ++ scalars 4 ++
+        [dims [Sq], dims [Sq], dims [S, 2], dims [S], dims [NQB, 2], dims [R, L]] ++ scalars 10 ++
+        [dims [3], dims [3]] ++ scalars 1)
+      [dims [R, L]] ∧
     ∀ (env : SourceEnv) (logits) (input),
       let outcome : Outcome _ _ _ := ⟨logits, input, spec.f_machine logits input, ()⟩
       let place (r : Fin R) (c : Fin L) : ℤ := r * env.value "logits_stride" + c
@@ -472,7 +484,11 @@ def Sm100LogitsLayoutExpected : Prop :=
 abbrev Sm100PagedLogitsLayout (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (Sq H D NP BS MB L S SPLIT : ℕ)
     (layout : Shared.LayoutOf (sm100_paged_mqa_logits_spec (𝕜 := 𝕜) Sq H D NP BS MB L S SPLIT)) : Prop :=
   let spec := sm100_paged_mqa_logits_spec (𝕜 := 𝕜) Sq H D NP BS MB L S SPLIT
-  layout.inputs.length = 20 ∧ layout.outputs.length = 1 ∧
+  Shaped layout
+      ([dims [Sq, 1, H, D], dims [NP, BS, D], dims [Sq, 1, H]] ++ scalars 4 ++
+        [dims [Sq, 1], dims [Sq, MB], dims [Sq], dims [S + 1, 2], dims [Sq, 1, L]] ++ scalars 6 ++
+        [dims [3], dims [3]])
+      [dims [Sq, 1, L]] ∧
     ∀ (env : SourceEnv) (logits) (input),
       let outcome : Outcome _ _ _ := ⟨logits, input, spec.f_machine logits input, ()⟩
       let place (t : Fin Sq) (p : Fin L) : ℤ := t * env.value "logits_stride" + p

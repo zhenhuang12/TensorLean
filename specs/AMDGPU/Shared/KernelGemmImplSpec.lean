@@ -217,6 +217,29 @@ def GemmArguments (layout : Spec.Layout State In Out) (env : SourceEnv) (state :
   Derives layout env state input [] K (gemmSize env "SHAPE_K" "shape_k") ∧
   Passes layout state input "kNumGroups" G
 
+/-- The shape of `a`, or of its codes: one matrix that the groups share or one for each group, which is
+stored by columns in a k-grouped GEMM. `b` is alike, with its own groups. -/
+def aShape (t : GemmType) (M K G : ℕ) (Ks : Fin G → ℕ) : Spec.Shape :=
+  match t with
+  | .normal | .mGroupedContiguous => dims [M, K]
+  | .mGroupedMasked | .batched => dims [G, M, K]
+  | .kGroupedContiguous => .dim G fun g => dims [Ks g, M]
+
+def bShape (t : GemmType) (N K G : ℕ) (Ks : Fin G → ℕ) : Spec.Shape :=
+  match t with
+  | .normal => dims [N, K]
+  | .mGroupedContiguous | .mGroupedMasked | .batched => dims [G, N, K]
+  | .kGroupedContiguous => .dim G fun g => dims [Ks g, N]
+
+/-- The groups of the rows with their alignment, the rows of each group with their block, or the columns
+of each group. -/
+def groupShapes (t : GemmType) (M G : ℕ) : List Spec.Shape :=
+  match t with
+  | .normal | .batched => []
+  | .mGroupedContiguous => [dims [M], .scalar]
+  | .mGroupedMasked => [dims [G], .scalar]
+  | .kGroupedContiguous => [dims [G]]
+
 /-- Where the kernel reads `a` and `b`, or their codes, and the groups' rows. Each tensor has its own indices,
 so that it is read also where another one is empty. -/
 def OperandsRead (layout : Spec.Layout State In Out) (env : SourceEnv) (state : State) (input : In)

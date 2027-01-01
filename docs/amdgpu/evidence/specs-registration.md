@@ -13,7 +13,9 @@ gfx950 和 gfx942 使用相同的登记项。23 个规格文件的传递 import 
 
 - 登记模块为 `specs/AMDGPU/Shared/KernelRegistered.lean`，构建目标为 `lake -d specs build AMDGPU.Shared.KernelRegistered`。
 - 每行有自己的命名空间 `AMDGPU.Shared.Rows.<Row>`。模块共声明 215 条定理，全名互不重复。
-- 布局命题对每个张量、标量、描述符和工作区各自取它自己的索引。某一维为 0 时，其余张量仍须出现在布局中。[KernelLayoutRejects.lean](../../../specs/AMDGPU/Shared/KernelLayoutRejects.lean) 对每个含布局命题、且评审给出反例的行取一个有空维度的启动，把一个 view 换成另一个，证明布局命题为假，共 28 条。
+- 布局命题对每个张量、标量、描述符和工作区各自取它自己的索引。某一维为 0 时，其余张量仍须出现在布局中。
+- 布局命题还规定全部输入和输出的形状及顺序（[KernelLayout.lean](../../../specs/AMDGPU/Shared/KernelLayout.lean) 的 `Shaped`），多一个张量或多一行都使命题为假。
+- [KernelLayoutRejects.lean](../../../specs/AMDGPU/Shared/KernelLayoutRejects.lean) 有两类负测。28 条在某一维为 0 的启动里把一个 view 换成另一个，覆盖评审给出反例的 17 行。28 条让一个输出多出一行，覆盖全部 26 个布局谓词，批量 GEMM 和 prenorm 的 sm90、sm100 两版各一条。
 - 每条登记为 `Check(命题模块, 命题全名, 定理全名)`，三项取自下文「登记项」。
 - `flash_fwd_launch_template` 和 `flash_bwd_launch_template` 两行另含 AITER `attn_fwd` 与 `bwd_kernel_fused_noncausal` 的规格命题。这两组同时陈述 gfx950 和 gfx942 的描述符。
 - gfx942 `attn_fwd` 的描述符要求每个 work-item 180 字节私有段。它的规格是 `AttnFwd.targetMemSpec .gfx942`，与 `memSpec` 只差这一项 ABI，由 `AttnFwd.TargetDescriptorExpected` 和 `AttnFwd.TargetSatisfiableExpected` 陈述。

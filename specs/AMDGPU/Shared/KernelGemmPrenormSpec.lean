@@ -68,7 +68,8 @@ third dimension when there are several, and `sqr_sum` split after split. -/
 def PrenormLayout {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] {M N K S : ℕ} (layers : List ℤ)
     (layout : Spec.Layout Unit (HcPrenormIn 𝕜 M N K S) (HcPrenormOut 𝕜 M N S))
     (f : HcPrenormIn 𝕜 M N K S → HcPrenormOut 𝕜 M N S) : Prop :=
-  layout.inputs.length = 9 ∧ layout.outputs.length = 2 ∧
+  Shaped layout ([dims [M, K], dims [N, K], dims [S + 1]] ++ scalars 4 ++ [dims [3], dims [3]])
+      [dims [S, M, N], dims [S, M]] ∧
   ∀ (env : SourceEnv) (input),
     let outcome : Outcome _ _ _ := ⟨(), input, (), f input⟩
     Passes layout () input "shape_m" M ∧ Passes layout () input "SHAPE_N" N ∧

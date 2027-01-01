@@ -106,12 +106,24 @@ def DotDoOPreExpected : Prop :=
     (flash_bwd_dot_do_o_kernel_spec (𝕜 := ℝ) B H D seqlen_q clear).Pre state input ↔
       (∀ b i h d, |input.o b i h d| ≤ 6) ∧ ∀ b i h d, |input.dout b i h d| ≤ 6
 
+/-- The shapes of the inputs of the layout in order, its scalars, its conditions and the grid and block
+sizes included. -/
+def dotDoOInputs (B H D : ℕ) (seqlen_q : Fin B → ℕ) : List Spec.Shape :=
+  [.dim B fun b => dims [seqlen_q b, H, D], .dim B fun b => dims [seqlen_q b, H, D], dims [B]] ++
+  scalars 5 ++ [dims [B]] ++ scalars 10 ++ [dims [3]] ++ scalars 2 ++
+  [dims [3], .dim B fun b => dims [seqlen_q b, H, D]]
+
+/-- The shapes of its outputs. -/
+def dotDoOOutputs (B H D : ℕ) (seqlen_q : Fin B → ℕ) (clear : Bool) : List Spec.Shape :=
+  .dim B (fun b => dims [H, seqlen_q b]) ::
+    if clear then [.dim B fun b => dims [seqlen_q b, H, D]] else []
+
 /-- Where `dot_do_o` reads `O`, `dO` and `dq_accum`, and writes `dsoftmax_sum`. `dq_accum` is an
 output exactly in the clearing build. -/
 abbrev DotDoOLayout (B H D : ℕ) (seqlen_q : Fin B → ℕ) (clear : Bool)
     (layout : Shared.LayoutOf (flash_bwd_dot_do_o_kernel_spec (𝕜 := ℝ) B H D seqlen_q clear)) : Prop :=
   let spec := flash_bwd_dot_do_o_kernel_spec (𝕜 := ℝ) B H D seqlen_q clear
-  layout.outputs.length = (if clear then 2 else 1) ∧
+  Shaped layout (dotDoOInputs B H D seqlen_q) (dotDoOOutputs B H D seqlen_q clear) ∧
     ∀ (env : SourceEnv) (tiles : ℕ), HasTile env tiles →
     ∀ (state) (input),
       let outcome : Outcome _ _ _ :=
@@ -364,6 +376,21 @@ def DkDvExpected : Prop :=
 /-- Gradients are stored to 7% of their magnitude, plus `1e-5`. -/
 def gradientTolerance : Tolerance := .scaled (7 / 100) (1 / 100000)
 
+/-- The shapes of the inputs of the layout in order, its scalars, its conditions and the grid and block
+sizes included. -/
+def dqDkDvInputs (B Hk G D Lk Nsplit : ℕ) (seqlen_q seqlen_k : Fin B → ℕ) : List Spec.Shape :=
+  [.dim B fun b => dims [seqlen_q b, Hk * G, D], .dim B fun b => dims [seqlen_k b, Hk, D],
+   .dim B fun b => dims [seqlen_k b, Hk, D], dims [B], dims [B]] ++ scalars 4 ++
+  [dims [B, Hk * G], .dim B fun b => dims [seqlen_q b, Hk * G, D],
+   .dim B fun b => dims [Hk * G, seqlen_q b], .dim B fun b => dims [Hk * G, seqlen_q b],
+   .dim Nsplit fun _ => .dim B fun b => dims [seqlen_q b, Hk * G, D], dims [Lk]] ++ scalars 7 ++
+  [dims [B], dims [B]] ++ scalars 9 ++ [dims [3]] ++ scalars 7 ++ [dims [3]]
+
+/-- The shapes of its outputs. -/
+def dqDkDvOutputs (B Hk G D Nsplit : ℕ) (seqlen_q seqlen_k : Fin B → ℕ) : List Spec.Shape :=
+  [.dim Nsplit fun _ => .dim B fun b => dims [seqlen_q b, Hk * G, D],
+   .dim B fun b => dims [seqlen_k b, Hk * G, D], .dim B fun b => dims [seqlen_k b, Hk * G, D]]
+
 /-- Where the gradient kernel reads its inputs and writes `dq_accum`, `dk` and `dv`. A deterministic
 launch deals the key blocks to the splits in turn. Any other launch has one split. -/
 abbrev DqDkDvLayout (B Hk G D Lk Nsplit : ℕ) (seqlen_q seqlen_k : Fin B → ℕ)
@@ -371,7 +398,8 @@ abbrev DqDkDvLayout (B Hk G D Lk Nsplit : ℕ) (seqlen_q seqlen_k : Fin B → �
       seqlen_q seqlen_k)) : Prop :=
   let spec := flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_spec (𝕜 := ℝ) B Hk G D Lk Nsplit
       seqlen_q seqlen_k
-  layout.outputs.length = 3 ∧
+  Shaped layout (dqDkDvInputs B Hk G D Lk Nsplit seqlen_q seqlen_k)
+      (dqDkDvOutputs B Hk G D Nsplit seqlen_q seqlen_k) ∧
     ∀ (env : SourceEnv) (tiles : ℕ), HasTile env tiles →
     ∀ (state) (input),
       let outcome : Outcome _ _ _ :=
@@ -495,11 +523,21 @@ def ConvertDqLaunchExpected : Prop :=
 def castTolerance (bf16 : ℚ) : Tolerance :=
   .byFormat [(.bf16, .scaled bf16 (1 / 100000)), (.fp16, .scaled (1 / 1000) (1 / 100000))]
 
+/-- The shapes of the inputs of the layout in order, its scalars, its conditions and the grid and block
+sizes included. -/
+def convertDqInputs (Nsplit B H D : ℕ) (seqlen_q : Fin B → ℕ) : List Spec.Shape :=
+  [.dim Nsplit fun _ => .dim B fun b => dims [seqlen_q b, H, D], dims [B]] ++ scalars 5 ++
+  [dims [B]] ++ scalars 10 ++ [dims [3]] ++ scalars 2 ++ [dims [3]]
+
+/-- The shapes of its outputs. -/
+def convertDqOutputs (B H D : ℕ) (seqlen_q : Fin B → ℕ) : List Spec.Shape :=
+  [.dim B fun b => dims [seqlen_q b, H, D]]
+
 /-- Where `convert_dq` reads `dq_accum` and writes `dq`. -/
 abbrev ConvertDqLayout (Nsplit B H D : ℕ) (seqlen_q : Fin B → ℕ)
     (layout : Shared.LayoutOf (flash_bwd_convert_dq_kernel_spec (𝕜 := ℝ) Nsplit B H D seqlen_q)) : Prop :=
   let spec := flash_bwd_convert_dq_kernel_spec (𝕜 := ℝ) Nsplit B H D seqlen_q
-  layout.outputs.length = 1 ∧
+  Shaped layout (convertDqInputs Nsplit B H D seqlen_q) (convertDqOutputs B H D seqlen_q) ∧
     ∀ (env : SourceEnv) (tiles : ℕ), HasTile env tiles →
     ∀ (input),
       let outcome : Outcome _ _ _ := ⟨(), input, (), spec.f_math () input⟩

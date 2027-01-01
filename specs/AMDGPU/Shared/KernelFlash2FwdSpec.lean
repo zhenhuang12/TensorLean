@@ -141,12 +141,23 @@ def logSumOffset (env : SourceEnv) (b h i : ℕ) : ℤ :=
         else b * env.value "params.seqlen_q")
   else (b * env.value "params.h" + h) * env.value "params.seqlen_q" + i
 
+/-- The shapes of the inputs of the layout in order, its scalars, its conditions and the grid and block
+sizes included. -/
+def forwardInputs (B Hk G D : ℕ) (seqlen_q seqlen_k : Fin B → ℕ) : List Spec.Shape :=
+  [.dim B fun b => dims [seqlen_q b, Hk * G, D], .dim B fun b => dims [seqlen_k b, Hk, D],
+   .dim B fun b => dims [seqlen_k b, Hk, D], dims [B], dims [B]] ++ scalars 14 ++
+  [dims [B], dims [B], dims [B], dims [B]] ++ scalars 29 ++ [dims [3], dims [3], dims [B, Hk * G]]
+
+/-- The shapes of its outputs. -/
+def forwardOutputs (B Hk G D : ℕ) (seqlen_q : Fin B → ℕ) : List Spec.Shape :=
+  [.dim B fun b => dims [seqlen_q b, Hk * G, D], .dim B fun b => dims [Hk * G, seqlen_q b]]
+
 /-- Where the forward reads and writes. The host passes the softcap `c` and the scale `s` as `c` and
 `s / c`, and just `s` without a softcap. -/
 abbrev ForwardLayout (B Hk G D : ℕ) (seqlen_q seqlen_k : Fin B → ℕ)
     (layout : Shared.LayoutOf (flash_fwd_kernel_spec (𝕜 := ℝ) B Hk G D seqlen_q seqlen_k)) : Prop :=
   let spec := flash_fwd_kernel_spec (𝕜 := ℝ) B Hk G D seqlen_q seqlen_k
-  layout.outputs.length = 2 ∧
+  Shaped layout (forwardInputs B Hk G D seqlen_q seqlen_k) (forwardOutputs B Hk G D seqlen_q) ∧
     ∀ (env : SourceEnv) (input),
       let outcome : Outcome _ _ _ := ⟨(), input, (), spec.f_math () input⟩
       let scale := if input.softcap = 0 then input.scale_softmax else input.softcap
@@ -467,13 +478,32 @@ def SplitForwardLaunchExpected : Prop :=
           BlockIs env (env.value "Kernel_traits.kNWarps" * 32) ∧
           (split ↔ 1 < Nsplit))
 
+/-- The shapes of the inputs of the layout in order, its scalars, its conditions and the grid and block
+sizes included. -/
+def splitForwardInputs (B Hk G D : ℕ) (seqlen_q : Fin B → ℕ) (Ln Cap Ro R2 : ℕ) : List Spec.Shape :=
+  [.dim B fun b => dims [seqlen_q b, Hk * G, D], dims [B], dims [B], dims [B], dims [B, Cap]] ++
+  scalars 4 ++
+  [dims [B, Hk * G], dims [B, Ln, Hk, D], dims [B, Ln, Hk, D], dims [Ro, R2], dims [Ro, R2]] ++
+  scalars 1 ++ [dims [B, Cap, Hk, D], dims [B, Cap, Hk, D]] ++ scalars 34 ++
+  [dims [B], dims [B], dims [B], dims [B], dims [B]] ++ scalars 7 ++ [dims [B, Cap]] ++
+  scalars 13 ++ [dims [3], dims [3]] ++ scalars 1
+
+/-- The shapes of its outputs. -/
+def splitForwardOutputs (B Hk G D : ℕ) (seqlen_q : Fin B → ℕ) (Cap Nsplit : ℕ) (appends : Bool) :
+    List Spec.Shape :=
+  (.dim Nsplit fun _ => .dim B fun b => dims [Hk * G, seqlen_q b, D]) ::
+    (if 1 < Nsplit then .dim Nsplit fun _ => .dim B fun b => dims [Hk * G, seqlen_q b]
+      else .dim B fun b => dims [Hk * G, seqlen_q b]) ::
+    if appends then [dims [B, Cap, Hk, D], dims [B, Cap, Hk, D]] else []
+
 /-- Where the split kernel reads its inputs, keeps the cache and writes. With several splits it writes
 each split's output and log-sum-exp for combine, with one split the final ones. The cache is an output
 exactly when the kernel appends. -/
 abbrev SplitForwardLayout (B Hk G D : ℕ) (seqlen_q : Fin B → ℕ) (Ln Cap Ro R2 Nsplit : ℕ) (appends : Bool)
     (layout : Shared.LayoutOf (flash_fwd_splitkv_kernel_spec (𝕜 := ℝ) B Hk G D seqlen_q Ln Cap Ro R2 Nsplit appends)) : Prop :=
   let spec := flash_fwd_splitkv_kernel_spec (𝕜 := ℝ) B Hk G D seqlen_q Ln Cap Ro R2 Nsplit appends
-  layout.outputs.length = (if appends then 4 else 2) ∧
+  Shaped layout (splitForwardInputs B Hk G D seqlen_q Ln Cap Ro R2)
+      (splitForwardOutputs B Hk G D seqlen_q Cap Nsplit appends) ∧
     ∀ (env : SourceEnv) (cache) (input),
       let outcome : Outcome _ _ _ := ⟨cache, input, spec.f_machine cache input, spec.f_math cache input⟩
       let newOffset (b : Fin B) (g : Fin Hk) (d : Fin D) (r : Fin Ln) (name : String) : ℤ :=
@@ -598,11 +628,20 @@ def CombineLaunchExpected : Prop :=
           (env.value "kBlockM")) 1 1 ∧
         BlockIs env (env.value "Kernel_traits.kNWarps" * 32)
 
+/-- The shapes of the inputs of the layout in order, its scalars, its conditions and the grid and block
+sizes included. -/
+def combineInputs (Nsplit B H D Lq : ℕ) : List Spec.Shape :=
+  [dims [Nsplit, B, H, Lq, D], dims [Nsplit, B, H, Lq]] ++ scalars 11 ++ [dims [3], dims [3]]
+
+/-- The shapes of its outputs. -/
+def combineOutputs (B H D Lq : ℕ) : List Spec.Shape :=
+  [dims [B, Lq, H, D], dims [B, H, Lq]]
+
 /-- Where combine reads the splits, as the split kernel writes them, and writes the output. -/
 abbrev CombineLayout (Nsplit B H D Lq : ℕ)
     (layout : Shared.LayoutOf (flash_fwd_splitkv_combine_kernel_spec (𝕜 := ℝ) Nsplit B H D Lq)) : Prop :=
   let spec := flash_fwd_splitkv_combine_kernel_spec (𝕜 := ℝ) Nsplit B H D Lq
-  layout.outputs.length = 2 ∧
+  Shaped layout (combineInputs Nsplit B H D Lq) (combineOutputs B H D Lq) ∧
     ∀ (env : SourceEnv) (input),
       let outcome : Outcome _ _ _ := ⟨(), input, (), spec.f_math () input⟩
       let rows := env.value "params.seqlen_q"

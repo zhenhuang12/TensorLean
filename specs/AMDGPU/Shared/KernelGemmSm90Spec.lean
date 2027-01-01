@@ -57,20 +57,18 @@ def Sm90Bf16LaunchExpected : Prop :=
 def gemmTolerance (accumulate : Bool) : Tolerance :=
   .scaled (if accumulate then 345 / 1000000 else 88 / 1000) (1 / 2 ^ 126)
 
-/-- The tensors, arguments and conditions of the layout of each kind. A batched GEMM has no layout. -/
-def sm90Bf16Inputs : GemmType → ℕ
-  | .normal => 12
-  | .mGroupedContiguous => 14
-  | .mGroupedMasked => 14
-  | .kGroupedContiguous => 15
-  | .batched => 0
+/-- The shapes of the inputs of the layout of each kind of GEMM in order, its scalars, its conditions
+and the grid and block sizes included. -/
+def sm90Bf16Inputs (t : GemmType) (M N K G : ℕ) (Ks : Fin G → ℕ) : List Spec.Shape :=
+  [aShape t M K G Ks, bShape t N K G Ks] ++ groupShapes t M G ++ [dims [t.dGroups G, M, N]] ++
+  scalars 6 ++ [dims [3], dims [3]] ++ scalars (if t = .kGroupedContiguous then 3 else 1)
 
 /-- The kinds of GEMM with a layout, and their places. -/
 abbrev Sm90Bf16Layout (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (t : GemmType) (M N K G : ℕ) (Ks : Fin G → ℕ)
     (accumulate : Bool)
     (layout : Shared.LayoutOf (sm90_bf16_gemm.sm90_bf16_gemm_impl_spec (𝕜 := 𝕜) t M N K G Ks accumulate)) : Prop :=
   let spec := sm90_bf16_gemm.sm90_bf16_gemm_impl_spec (𝕜 := 𝕜) t M N K G Ks accumulate
-  layout.inputs.length = sm90Bf16Inputs t ∧
+  Shaped layout (sm90Bf16Inputs t M N K G Ks) [dims [t.dGroups G, M, N]] ∧
     ∀ (env : SourceEnv) (d) (input),
     let after := spec.f_machine d input
     GemmArguments layout env d input t.code M N K G ∧
@@ -155,21 +153,20 @@ def scaleStorage (env : SourceEnv) (box : String) (rows blocks : ℤ) : Storage 
   swizzle := some 0
   extent := some [Shared.roundUp rows 4, blocks]
 
-/-- The tensors, arguments and conditions of the layout of each kind. The m-grouped and batched GEMMs have
-no layout. -/
-def sm90Fp81d1dInputs : GemmType → ℕ
-  | .normal => 13
-  | .mGroupedContiguous => 0
-  | .mGroupedMasked => 0
-  | .kGroupedContiguous => 14
-  | .batched => 0
+/-- The shapes of the inputs of the layout of each kind of GEMM in order, its scalars, its conditions
+and the grid and block sizes included. -/
+def sm90Fp81d1dInputs (t : GemmType) (M N K G : ℕ) (Ks : Fin G → ℕ) : List Spec.Shape :=
+  [aShape t M K G Ks, dims [roundUp M 4, blocksFor K 128], bShape t N K G Ks,
+    dims [roundUp N 4, blocksFor K 128]] ++
+  (if t = .kGroupedContiguous then [dims [G], dims [G]] else []) ++ [dims [t.dGroups G, M, N]] ++
+  scalars 5 ++ [dims [3], dims [3]] ++ scalars (if t = .kGroupedContiguous then 0 else 1)
 
 /-- The codes of a normal GEMM are read through maps, those of a k-grouped one from memory, each group
 a row-major block after the groups before it. The scales have their rows contiguous. -/
 abbrev Sm90Fp81d1dLayout (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (t : GemmType) (M N K G : ℕ) (Ks : Fin G → ℕ)
     (layout : Shared.LayoutOf (sm90_fp8_gemm_1d1d.sm90_fp8_gemm_1d1d_impl_spec (𝕜 := 𝕜) t M N K G Ks)) : Prop :=
   let spec := sm90_fp8_gemm_1d1d.sm90_fp8_gemm_1d1d_impl_spec (𝕜 := 𝕜) t M N K G Ks
-  layout.inputs.length = sm90Fp81d1dInputs t ∧
+  Shaped layout (sm90Fp81d1dInputs t M N K G Ks) [dims [t.dGroups G, M, N]] ∧
     ∀ (env : SourceEnv) (d) (input),
     let after := spec.f_machine d input
     GemmArguments layout env d input t.code M N K G ∧
@@ -244,20 +241,21 @@ def Sm90Fp81d2dLaunchExpected : Prop :=
       KindArguments env t input.codes ∧ env.value "kGemmType" = t.code ∧ SizesAre env M N K G ∧
       Sm90Blocks env ∧ (t = .normal ∨ t = .batched → SizesPositive env)
 
-/-- The tensors, arguments and conditions of the layout of each kind. A k-grouped GEMM has no layout. -/
-def sm90Fp81d2dInputs : GemmType → ℕ
-  | .normal => 13
-  | .mGroupedContiguous => 14
-  | .mGroupedMasked => 14
-  | .kGroupedContiguous => 0
-  | .batched => 13
+/-- The shapes of the inputs of the layout of each kind of GEMM in order, its scalars, its conditions
+and the grid and block sizes included. -/
+def sm90Fp81d2dInputs (t : GemmType) (M N K G : ℕ) : List Spec.Shape :=
+  [aShape t M K G fun _ => 0,
+    dims [if t = .normal ∨ t = .mGroupedContiguous then 1 else G, roundUp M 4, blocksFor K 128],
+    bShape t N K G fun _ => 0, dims [if t = .normal then 1 else G, blocksFor N 128, blocksFor K 128]] ++
+  groupShapes t M G ++ [dims [t.dGroups G, M, N]] ++
+  scalars 5 ++ [dims [3], dims [3]] ++ scalars (if t = .normal ∨ t = .batched then 1 else 0)
 
 /-- The scales of `a` have their rows contiguous, the groups one after another along `K`. Those of `b`
 are a matrix of blocks for each group, row-major unless `kMajorSFB`. -/
 abbrev Sm90Fp81d2dLayout (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (t : GemmType) (M N K G : ℕ)
     (layout : Shared.LayoutOf (sm90_fp8_gemm_1d2d.sm90_fp8_gemm_1d2d_impl_spec (𝕜 := 𝕜) t M N K G)) : Prop :=
   let spec := sm90_fp8_gemm_1d2d.sm90_fp8_gemm_1d2d_impl_spec (𝕜 := 𝕜) t M N K G
-  layout.inputs.length = sm90Fp81d2dInputs t ∧
+  Shaped layout (sm90Fp81d2dInputs t M N K G) [dims [t.dGroups G, M, N]] ∧
     ∀ (env : SourceEnv) (d) (input),
     let after := spec.f_machine d input
     let blocks (size : ℕ) : ℤ := (size + env.value "BLOCK_K" - 1).tdiv (env.value "BLOCK_K")
