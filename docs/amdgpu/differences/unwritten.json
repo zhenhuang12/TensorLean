@@ -1,0 +1,70 @@
+{
+  "代码对象的长度等参数固定": {
+    "targets": [
+      "gfx950",
+      "gfx942"
+    ],
+    "goals": [
+      "proofs/FA2/flash_fwd_kernel/d2d2148642/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/e222ebdbde/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_1baba86277/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_ed948d0176/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_025ad74804/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_ae8a308958/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm90_420008ed0f/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm90_7a73229ae3/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/b211300add/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_7e0b7a03f1/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_ee82cff400/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm90_865a5c6c44/Goal.lean"
+    ]
+  },
+  "设备前提": {
+    "targets": [
+      "gfx950",
+      "gfx942"
+    ],
+    "goals": [
+      "proofs/FA2/flash_fwd_kernel/d2d2148642/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/e222ebdbde/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_1baba86277/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_ed948d0176/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_025ad74804/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_ae8a308958/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm90_420008ed0f/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm90_7a73229ae3/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/b211300add/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_7e0b7a03f1/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_ee82cff400/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm90_865a5c6c44/Goal.lean"
+    ]
+  },
+  "AITER 变长入口拒绝的参数": {
+    "targets": [
+      "gfx950",
+      "gfx942"
+    ],
+    "goals": [
+      "proofs/FA2/flash_fwd_kernel/d2d2148642/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/e222ebdbde/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_1baba86277/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_ed948d0176/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_025ad74804/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_ae8a308958/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm90_420008ed0f/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm90_7a73229ae3/Goal.lean"
+    ]
+  },
+  "单分片前向：实现未选定，LSE 和其他差异未成文": {
+    "targets": [
+      "gfx950",
+      "gfx942"
+    ],
+    "goals": [
+      "proofs/FA2/flash_fwd_splitkv_kernel/sm100_72990c81bf/Goal.lean",
+      "proofs/FA2/flash_fwd_splitkv_kernel/sm100_d50681e4d7/Goal.lean",
+      "proofs/FA2/flash_fwd_splitkv_kernel/sm90_099a264c7d/Goal.lean",
+      "proofs/FA2/flash_fwd_splitkv_kernel/sm90_48a997bdd5/Goal.lean"
+    ]
+  }
+}

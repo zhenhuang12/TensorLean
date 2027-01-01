@@ -139,7 +139,8 @@ theorem refinement {x y b c β γ e : ℚ} (hb : |b| ≤ β) (hc : |c| ≤ γ) (
     (xLow : 2 ^ (-390 : ℤ) ≤ |x|) (yNonzero : y ≠ 0) (low : 2 ^ (-800 : ℤ) ≤ |x / y|)
     (he : e = format.round (-y * (x / y * (1 + c)) + x)) :
     |e * ((1 + b) / y) + x / y * (1 + c)| ≤ 2 * |x / y| ∧
-    ∃ c', format.round (e * ((1 + b) / y) + x / y * (1 + c)) = x / y * (1 + c') ∧ |c'| ≤ refinedError β γ := by
+    ∃ c', format.round (e * ((1 + b) / y) + x / y * (1 + c)) = x / y * (1 + c') ∧ |c'| ≤ refinedError β γ ∧
+      ∃ v, x / y * (1 + c') = format.round (x / y * (1 + v)) ∧ |v| ≤ 2 ^ (-52 : ℤ) * γ + 2 * 2 ^ (-685 : ℤ) + γ * β := by
   have xPos : 0 < |x| := lt_of_lt_of_le (by positivity) xLow
   have xNonzero : x ≠ 0 := abs_pos.mp xPos
   have gPos : 0 < |x / y| := lt_of_lt_of_le (by positivity) low
@@ -185,6 +186,7 @@ theorem refinement {x y b c β γ e : ℚ} (hb : |b| ≤ β) (hc : |c| ≤ γ) (
     linarith
   have normalPower : (2 : ℚ) ^ (-1022 : ℤ) ≤ 2 ^ (-800 : ℤ) * 2 ^ (-1 : ℤ) := by
     rw [two_join]; exact two_le (by norm_num)
+  have vKept := vSize
   generalize (2 : ℚ) ^ (-685 : ℤ) = tail at *
   have vSmall : |v| ≤ 1 / 4 := by
     generalize (2 : ℚ) ^ (-600 : ℤ) = end' at *
@@ -195,7 +197,7 @@ theorem refinement {x y b c β γ e : ℚ} (hb : |b| ≤ β) (hc : |c| ≤ γ) (
   have factorLow : 1 / 2 ≤ |1 + v| := by rw [abs_of_nonneg (by linarith)]; linarith
   rw [exact₂]
   refine ⟨by rw [abs_mul]; nlinarith, format.round (x / y * (1 + v)) / (x / y) - 1, by
-    rw [add_sub_cancel, mul_div_cancel₀ _ gNonzero], ?_⟩
+    rw [add_sub_cancel, mul_div_cancel₀ _ gNonzero], ?_, v, by rw [add_sub_cancel, mul_div_cancel₀ _ gNonzero], vKept⟩
   have normal : (2 : ℚ) ^ (-1022 : ℤ) ≤ |x / y * (1 + v)| := by
     rw [abs_mul]
     exact normalPower.trans (mul_le_mul low (by simpa using factorLow) (by positivity) gPos.le)
@@ -534,23 +536,25 @@ theorem refine_number (target : Target) {n d quotient reciprocal : Double} {x y 
     (hb : |b| ≤ β) (hc : |c| ≤ γ) (smallβ : β ≤ 2 ^ (-22 : ℤ)) (smallγ : γ ≤ 2 ^ (-22 : ℤ)) (xLow : 2 ^ (-390 : ℤ) ≤ |x|)
     (xHigh : |x| ≤ 2 ^ (390 : ℤ)) (yNonzero : y ≠ 0) (low : 2 ^ (-800 : ℤ) ≤ |x / y|) (high : |x / y| ≤ 2 ^ (800 : ℤ)) :
     ∃ c', number? (F64Op.fma.eval target (F64Op.fma.eval target (d ^^^ 0x8000000000000000) quotient n) reciprocal quotient) =
-      some (x / y * (1 + c')) ∧ |c'| ≤ refinedError β γ := by
+      some (x / y * (1 + c')) ∧ |c'| ≤ refinedError β γ ∧
+      ∃ v, x / y * (1 + c') = format.round (x / y * (1 + v)) ∧ |v| ≤ 2 ^ (-52 : ℤ) * γ + 2 * 2 ^ (-685 : ℤ) + γ * β := by
   have exact₁ : -y * (x / y * (1 + c)) + x = -(x * c) := by field_simp; ring
   have inner := fma_number target (negate_number hd) hq hn (by
     rw [exact₁, abs_neg, abs_mul]
     calc |x| * |c| ≤ 2 ^ (390 : ℤ) * 2 ^ (0 : ℤ) := by
           refine mul_le_mul xHigh (hc.trans (smallγ.trans (two_le (by norm_num)))) (abs_nonneg _) (by positivity)
       _ ≤ _ := by rw [two_join]; exact two_le (by norm_num))
-  obtain ⟨size, c', result, error⟩ := refinement hb hc smallβ smallγ xLow yNonzero low rfl
+  obtain ⟨size, c', result, error, last⟩ := refinement hb hc smallβ smallγ xLow yNonzero low rfl
   have outer := fma_number target inner hr hq (size.trans (by
     calc 2 * |x / y| ≤ 2 ^ (1 : ℤ) * 2 ^ (800 : ℤ) := by rw [zpow_one]; gcongr
       _ ≤ _ := by rw [two_join]; exact two_le (by norm_num)))
-  exact ⟨c', outer.trans (congrArg some result), error⟩
+  exact ⟨c', outer.trans (congrArg some result), error, last⟩
 
 theorem sequence_number (target : Target) (accurate : ApproximateDouble (device target)) {n d : Double} {s t : Bool} {m k : ℚ}
     (hn : decode n = .finite s m) (hd : decode d = .finite t k) (mLow : 2 ^ (-51 : ℤ) ≤ m) (mHigh : m < 2 ^ (1 : ℤ))
     (kLow : 2 ^ (-51 : ℤ) ≤ k) (kHigh : k < 2 ^ (1 : ℤ)) :
-    ∃ c, decode (divisionSequence target n d) = .finite (s ^^ t) (m / k * (1 + c)) ∧ |c| ≤ divisionUnit := by
+    ∃ c, decode (divisionSequence target n d) = .finite (s ^^ t) (m / k * (1 + c)) ∧ |c| ≤ divisionUnit ∧
+      ∃ v, m / k * (1 + c) = format.round (m / k * (1 + v)) ∧ |v| ≤ 2 ^ (-100 : ℤ) := by
   have mPos : 0 < m := lt_of_lt_of_le (by positivity) mLow
   have kPos : 0 < k := lt_of_lt_of_le (by positivity) kLow
   have on := ordinary_of hn ((two_le (by norm_num)).trans mLow) (mHigh.trans_le (two_le (by norm_num)))
@@ -592,7 +596,7 @@ theorem sequence_number (target : Target) (accurate : ApproximateDouble (device 
   have wideHigh : (2 : ℚ) ^ (60 : ℤ) ≤ 2 ^ (800 : ℤ) := two_le (by norm_num)
   have tail : (2 : ℚ) ^ (-600 : ℤ) ≤ 2 ^ (-110 : ℤ) := two_le (by norm_num)
   -- two refinements of the reciprocal
-  obtain ⟨b₁, h₁, size₁⟩ := refine_number target number_one nd (h₀.trans (congrArg some (move b₀))) h₀ size₀ size₀
+  obtain ⟨b₁, h₁, size₁, -⟩ := refine_number target number_one nd (h₀.trans (congrArg some (move b₀))) h₀ size₀ size₀
     (two_le (by norm_num)) (two_le (by norm_num)) (by rw [one]; exact two_le (by norm_num))
     (by rw [one]; exact two_le (by norm_num)) yNonzero (by rw [inverse]; exact wideLow.trans inverseLow)
     (by rw [inverse]; exact inverseHigh.trans wideHigh)
@@ -602,7 +606,7 @@ theorem sequence_number (target : Target) (accurate : ApproximateDouble (device 
     generalize (2 : ℚ) ^ (-600 : ℤ) = small at *
     norm_num at tail ⊢
     linarith
-  obtain ⟨b₂, h₂, size₂⟩ := refine_number target number_one nd h₁ (h₁.trans (congrArg some (move b₁).symm)) size₁ size₁
+  obtain ⟨b₂, h₂, size₂, -⟩ := refine_number target number_one nd h₁ (h₁.trans (congrArg some (move b₁).symm)) size₁ size₁
     (two_le (by norm_num)) (two_le (by norm_num)) (by rw [one]; exact two_le (by norm_num))
     (by rw [one]; exact two_le (by norm_num)) yNonzero (by rw [inverse]; exact wideLow.trans inverseLow)
     (by rw [inverse]; exact inverseHigh.trans wideHigh)
@@ -648,7 +652,7 @@ theorem sequence_number (target : Target) (accurate : ApproximateDouble (device 
     refine (abs_add_le _ _).trans ((add_le_add first size₂).trans ?_)
     norm_num
   -- its refinement
-  obtain ⟨c, h₄, size₄⟩ := refine_number target nn nd h₃ h₂ size₂ size₃ (two_le (by norm_num)) (two_le (by norm_num))
+  obtain ⟨c, h₄, size₄, v, rounds, vSize⟩ := refine_number target nn nd h₃ h₂ size₂ size₃ (two_le (by norm_num)) (two_le (by norm_num))
     (by rw [xSize]; exact (two_le (by norm_num)).trans mLow) (by rw [xSize]; exact mHigh.le.trans (two_le (by norm_num)))
     yNonzero (by rw [ratio]; exact wideLow.trans quotientLow) (by rw [ratio]; exact quotientHigh.trans wideHigh)
   have size₄ : |c| ≤ divisionUnit := by
@@ -668,7 +672,18 @@ theorem sequence_number (target : Target) (accurate : ApproximateDouble (device 
   obtain ⟨u, w, code, same⟩ := number_finite h₄
   have wNonneg : 0 ≤ w := finite_nonneg code
   have wSize : |signed u w| = w := by cases u <;> simp [signed, abs_of_nonneg wNonneg]
-  refine ⟨c, ?_, size₄⟩
+  have vSize : |v| ≤ 2 ^ (-100 : ℤ) := by
+    refine vSize.trans ?_
+    have tail : (2 : ℚ) ^ (-685 : ℤ) ≤ 2 ^ (-110 : ℤ) := two_le (by norm_num)
+    generalize (2 : ℚ) ^ (-685 : ℤ) = small at *
+    norm_num at tail ⊢
+    linarith
+  have vPos : 0 < 1 + v := by
+    have := abs_le.mp (vSize.trans (show (2 : ℚ) ^ (-100 : ℤ) ≤ 1 / 4 by norm_num))
+    linarith
+  refine ⟨c, ?_, size₄, v, ?_, vSize⟩
+  swap
+  · rw [← resultSize, rounds, format_round, format_round, abs_roundTo, abs_mul, ratio, abs_of_pos vPos]
   rw [fixup_number target hn hd code mPos.ne' kPos.ne' on od, ← wSize, ← same, resultSize]
 
 theorem quotient_expected : QuotientExpected := by
@@ -697,7 +712,7 @@ theorem quotient_expected : QuotientExpected := by
     obtain ⟨yLow, yHigh⟩ := centred_size hy nz
     have cx : decode (centred target x) = .finite s (m * 2 ^ (1023 - exponent x : ℤ)) := by rw [decode_centred, hx]
     have cy : decode (centred target y) = .finite t (n * 2 ^ (1023 - exponent y : ℤ)) := by rw [decode_centred, hy]
-    obtain ⟨c, value, size⟩ := sequence_number target accurate cx cy xLow xHigh yLow yHigh
+    obtain ⟨c, value, size, -⟩ := sequence_number target accurate cx cy xLow xHigh yLow yHigh
     have ex : exponent x < 2048 := (x.extractLsb' 52 11).isLt
     have ey : exponent y < 2048 := (y.extractLsb' 52 11).isLt
     have cPos : 0 < 1 + c := by

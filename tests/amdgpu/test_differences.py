@@ -47,7 +47,8 @@ class DifferenceTests(unittest.TestCase):
         }
         self.write("docs/amdgpu/differences/split.md", "The page the user reads.\n")
         self.write("specs/AMDGPU/Fixture.lean", "import AMDGPU.Domain\n")
-        self.write("specs/AMDGPU/Domain.lean", "def Domain := True\n")
+        self.write("lean/Spec/Softmax.lean", "def softmax := 1\n")
+        self.write("specs/AMDGPU/Domain.lean", "import Spec.Softmax\n")
         self.write("specs/AMDGPU/Statement.lean", "import AMDGPU.Fixture\n")
         self.write_scope()
         check = contracts.Check(STATEMENT, "Test.Expected", "Test.result")
@@ -87,12 +88,12 @@ class DifferenceTests(unittest.TestCase):
             self.check(*args, **kwargs)
 
     def test_row_states(self):
-        self.check("pass", self.equal)
+        self.check("pass", self.equal, goal=OTHER)
         self.check("review", self.served)
         self.rejects("need the approval of the user", "pass", self.served)
         self.rejects("has not approved this difference", "approved", self.served)
-        self.rejects("no difference to approve", "review", self.equal)
-        self.rejects("no difference to approve", "approved", self.equal)
+        self.rejects("no difference to approve", "review", self.equal, goal=OTHER)
+        self.rejects("no difference to approve", "approved", self.equal, goal=OTHER)
 
     def test_contract_must_state_differences(self):
         silent = replace(self.served, differences=None)
@@ -110,6 +111,22 @@ class DifferenceTests(unittest.TestCase):
             self.differences.check_row(
                 "pass", "goal", "gfx950", GOAL, (self.equal, self.served)
             )
+
+    def test_goal_of_a_scope_must_list_the_class(self):
+        for state in ("pass", "review", "approved"):
+            self.rejects("must list split", state, self.equal)
+        self.write("docs/amdgpu/differences/other.md", "Another page.\n")
+        self.write("docs/amdgpu/differences/other.json", json.dumps(self.scope))
+        self.approve()
+        self.rejects("must list other", "approved", self.served)
+
+    def test_differences_without_a_page_block_the_row(self):
+        reasons = {"fixed lengths": {"targets": ["gfx950"], "goals": [GOAL, OTHER]}}
+        self.write("docs/amdgpu/differences/unwritten.json", json.dumps(reasons))
+        self.approve()
+        self.check("review", self.served)
+        self.rejects("without a page", "approved", self.served)
+        self.rejects("without a page", "pass", self.equal, goal=OTHER)
 
     def test_approval_covers_only_its_scope(self):
         self.approve()
@@ -129,6 +146,9 @@ class DifferenceTests(unittest.TestCase):
             "page": lambda: self.write("docs/amdgpu/differences/split.md", "New."),
             "module": lambda: self.write(
                 "specs/AMDGPU/Fixture.lean", "import AMDGPU.Domain\n-- edit\n"
+            ),
+            "definition of lean/": lambda: self.write(
+                "lean/Spec/Softmax.lean", "def softmax := 2\n"
             ),
             "import": lambda: self.write(
                 "specs/AMDGPU/Domain.lean", "def Domain := False\n"
