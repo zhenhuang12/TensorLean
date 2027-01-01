@@ -872,7 +872,7 @@ def verify_certificates(
                     ):
                         raise ValueError(f"invalid pending registration: {source}")
                     blocked.add(Path(record["certificate"]))
-            if state != "pass":
+            if state not in {"pass", "review", "approved"}:
                 continue
             record = json.loads(path.read_text())
             bindings = proof_records(record, target, source)
@@ -965,7 +965,7 @@ def main():
     mode.add_argument(
         "--replay-passed",
         action="store_true",
-        help="audit all declared pass rows without signing off the target",
+        help="audit all declared pass, review and approved rows without signing off the target",
     )
     mode.add_argument("--hardware", action="store_true")
     mode.add_argument("--full", action="store_true")
@@ -1044,8 +1044,10 @@ def main():
                         report=report,
                     )
                 )
-                if len(report["audits"]) != report["coverage"]["rows"]["pass"]:
-                    raise ValueError("audit count differs from declared pass rows")
+                rows = report["coverage"]["rows"]
+                proved = rows["pass"] + rows["review"] + rows["approved"]
+                if len(report["audits"]) != proved:
+                    raise ValueError("audit count differs from declared proved rows")
             if args.full:
                 if len(report["audits"]) != report["coverage"]["rows"]["applicable"]:
                     raise ValueError("missing audits for applicable rows")

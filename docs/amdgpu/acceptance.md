@@ -21,7 +21,7 @@ rg 'flash_bwd_dot_do_o_kernel/d091f5de45/' "$out/$target.tsv"
 | `kinds` | 对每一类分别计算同一比率 | Lean 模块、Instr、规格、Lowered、共享证明、Goal、BugDisproof 共七类 |
 | `exports` | 已通过入口中的适用声明引用 / 全部适用声明引用 | 202 个入口共 925 条引用，现有 199 条随入口跳过，726 条适用 |
 
-分母按架构计算。只有经核实的 skip 才能扣除，`blocked` 和 `todo` 都在分母内。每行全部适用性质通过才计为通过。混合入口的子项跳过须独立登记。分母为零时标为无适用项。暂缓的 gfx1250 单独显示。上述数字描述已公开的范围，论文和私有生成器另见 [发布范围](README.md#发布范围和缺口)。
+分母按架构计算。只有经核实的 skip 才能扣除，`blocked` 和 `todo` 都在分母内。每行全部适用性质通过，且命题与 PTX 一致，才计为通过。与 PTX 有差异的行单独统计为「待用户审批」（`review`）或「用户已批准的差异」（`approved`）。`review` 计入未完成，`approved` 计为已结清。混合入口的子项跳过须独立登记。分母为零时标为无适用项。暂缓的 gfx1250 单独显示。上述数字描述已公开的范围，论文和私有生成器另见 [发布范围](README.md#发布范围和缺口)。
 
 TSV 可以用表格软件筛选。先按 `state` 查未完成和跳过的行，再按 `source` 回到原任务。入口逐条展开 PTX 声明和已登记的分派摘要 `capture_sha256`，其他行按已登记的子义务展开，未拆分时保留原行。展开后的行数不作为覆盖分母。对照 `statement`、`theorem`、`module` 和 `evidence` 查看 AMD 对应物。清单和矩阵表示登记进度，独立执行结果见第 3 步。
 
@@ -63,7 +63,7 @@ taskset -c 0-3 nice -n 19 python3 tools/amdgpu/verify.py --target "$target" --ca
 
 ## 3. 决定是否签收
 
-开发中可以单独复核已登记的通过项。对照报告中的 `coverage.rows.pass` 与 `audits` 的行数，查看每行的命题、定理和公理。零行时只说明清单里没有待回放的通过项。`pending` 列出尚未签收的生产入口。此模式始终返回 `signed_off=false`。
+开发中可以单独复核已登记的通过项。对照报告中 `coverage.rows` 的 `pass`、`review`、`approved` 之和与 `audits` 的行数，查看每行的命题、定理和公理。零行时只说明清单里没有待回放的通过项。`pending` 列出尚未签收的生产入口。此模式始终返回 `signed_off=false`。
 
 ```bash
 taskset -c 0-3 nice -n 19 python3 tools/amdgpu/verify.py --target "$target" --replay-passed --proofs "$proof_checkout" --output "$out/replay-$target"
@@ -79,10 +79,14 @@ taskset -c 0-3 nice -n 19 python3 tools/amdgpu/verify.py --target "$target" --fu
 
 只在命令退出码为 0，且对应的 `report.json` 同时满足 `scope=full`、`status=passed`、`signed_off=true` 时进入人工签收。核对以下证据。
 
-- `inputs` 是本次交付的两仓提交，`baseline` 是验收用的公开基线。每类适用项和声明都通过，`coverage.rows.open=0`。逐项复查 [skip 对应的官方依据](library-support.md#当前跳过依据)。
+- `inputs` 是本次交付的两仓提交，`baseline` 是验收用的公开基线。每类适用项和声明都已通过，或属于你批准的差异，`coverage.rows.open=0`。逐条核对 [批准记录](verification.md#差异审批) 中的原话和日期。逐项复查 [skip 对应的官方依据](library-support.md#当前跳过依据)。
 - `audits` 按原路径给出本次实际回放的合同与公理。对照独立规格检查是否覆盖所有合法输入、调度和可观测状态。重点复核是否收窄了前提、放宽了误差界、遗漏指令变体，或让命题忽略实际程序。Lean 核对的是写出的命题，规格等价性需要审查合同定义。
 - `capture`、`hardware_abi`、`program_sha256` 对应本轮实际分派，`regression_tests` 包含拒绝测试。查 [分层验证表](verification.md#每一层如何查错) 确认每个新增功能有能通过的正例和能检出错误的负例。
 - `ptx` 记录原有 6,349 个证书模块、202 个入口和 925 条声明的回归结果。原始类型和公理见 `ptx/declarations.jsonl`。清单、CPU CI、局部样例或单张卡成功都只覆盖各自的检查范围。
+
+### 审批与 PTX 的差异
+
+`python3 scripts/lint/differences.py` 列出每类差异的状态。每类在 [differences](differences/) 有一页说明，写明 PTX 要求、AMD 实际行为、排除的输入、官方代码、实测和各 Goal 的范围。同意某些范围时，由你按 [差异审批](verification.md#差异审批) 写入批准记录。不同意时无需操作，相关行保持未完成。
 
 ## 4. 上游 main 更新后复测
 
