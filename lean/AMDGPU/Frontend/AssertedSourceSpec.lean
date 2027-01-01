@@ -8,6 +8,15 @@ Expected relation of an annotated copy to the captured source, the counterpart o
 
 namespace AMDGPU.Frontend
 
+/-- A comment line: the first character that is no white space is `#`. -/
+def CommentLine (line : Line) : Prop :=
+  ∃ blanks rest : List Char, line = blanks ++ '#' :: rest ∧ ∀ char ∈ blanks, char.isWhitespace = true
+
+/-- The first line of an assertion: a comment line whose text starts with `TENSORLEAN_ASSERT`. -/
+def AssertLine (line : Line) : Prop :=
+  ∃ blanks more rest : List Char, line = blanks ++ '#' :: (more ++ "TENSORLEAN_ASSERT".toList ++ rest) ∧
+    (∀ char ∈ blanks, char.isWhitespace = true) ∧ ∀ char ∈ more, char.isWhitespace = true
+
 /-- Only comment lines are taken out of the copy, and `readSourceAsserts` compares the captured source
 with exactly what is left. -/
 def RecoverExpected : Prop :=
@@ -15,7 +24,7 @@ def RecoverExpected : Prop :=
     recoverSource name annotated = .ok (source, marked) →
     marked.length = annotated.length ∧
     (∀ (i : Nat) (line : Line) (mark : Mark), annotated[i]? = some line → marked[i]? = some mark →
-      mark ≠ .source → isComment line = true) ∧
+      mark ≠ .source → CommentLine line) ∧
     source.length = marked.countP (· = .source) ∧
     ∀ other asserts, readSourceAsserts name other annotated = .ok asserts → other = source
 
@@ -28,17 +37,17 @@ def MarksExpected : Prop :=
     (∀ depth, 0 < depth → marks name number depth [] =
       .error s!"{name}:{number}: assertion without its closing parenthesis") ∧
     ∀ (line : Line) (rest : List Line),
-      (startsAssert line = false →
+      (¬AssertLine line →
         marks name number 0 (line :: rest) = (marks name (number + 1) 0 rest).map (.source :: ·)) ∧
-      ∀ depth, startsAssert line = true ∨ 0 < depth →
+      ∀ depth, AssertLine line ∨ 0 < depth →
         let result := marks name number depth (line :: rest)
         let text := if depth = 0 then (trimLeft (commentText line)).drop "TENSORLEAN_ASSERT".length
           else commentText line
         let (after, behind) := closing depth text
         let mark : Mark := if depth = 0 then .first else .more
-        (isComment line = false →
+        (¬CommentLine line →
           result = .error s!"{name}:{number}: an assertion continues on comment lines only") ∧
-        (isComment line = true →
+        (CommentLine line →
           (depth = 0 → (trimLeft text).head? ≠ some '(' →
             result = .error s!"{name}:{number}: TENSORLEAN_ASSERT without its arguments") ∧
           ((0 < depth ∨ (trimLeft text).head? = some '(') →
@@ -56,7 +65,7 @@ def RecoverCompleteExpected : Prop :=
 
 /-- A copy without assertions is its own source. -/
 def PlainExpected : Prop :=
-  ∀ (name : String) (lines : List Line), (∀ line ∈ lines, startsAssert line = false) →
+  ∀ (name : String) (lines : List Line), (∀ line ∈ lines, ¬AssertLine line) →
     readSourceAsserts name lines lines = .ok []
 
 /-- Lines map back to equal lines, and every line of the captured source is the image of one. -/
@@ -79,11 +88,13 @@ def ExampleLinesExpected : Prop :=
 def recoverMessage (number : Nat) (line : String) : Option String :=
   errorOf (recoverSource "bwd.py" (annotatedExample.set (number - 1) line.toList))
 
-/-- An assertion that goes on in code, has no arguments, has text behind it or is not closed is rejected at
+/-- An assertion that goes on in code, even in code with a comment behind it, has no arguments, has text behind it or is not closed is rejected at
 its line, and a copy without assertions is recovered. -/
 def WrongRecoversExpected : Prop :=
   recoverMessage 3 "    # TENSORLEAN_ASSERT(hid < (2" =
     some "bwd.py:5: an assertion continues on comment lines only" ∧
+  errorOf (recoverSource "bwd.py" ["# TENSORLEAN_ASSERT(x,".toList, "y = 2  # z)".toList, "w = 1".toList]) =
+    some "bwd.py:2: an assertion continues on comment lines only" ∧
   recoverMessage 3 "    # TENSORLEAN_ASSERT" =
     some "bwd.py:3: TENSORLEAN_ASSERT without its arguments" ∧
   recoverMessage 7 "    #     tensorlean.rlimit(3)) and more" =
