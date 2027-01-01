@@ -1,4 +1,4 @@
-import AMDGPU.Symbolic.Elements
+import AMDGPU.Symbolic.Replay.BwdFusedSetting
 import AMDGPU.Symbolic.Replay.BwdFused950Paths
 
 /-!
@@ -9,26 +9,10 @@ leads from one table to the next and that each access lies in its tensor.
 
 namespace AMDGPU.Symbolic.Replay.Loops950
 
+open BwdFused
+export BwdFused (rowsOf perQuery setting atLaunch)
+
 set_option maxRecDepth 1000000
-
-deriving instance Lean.ToExpr for Wide
-deriving instance Lean.ToExpr for Heads
-
-/-- A tensor of `bf16` with rows of 128. -/
-def rowsOf (low batch rows : Nat) : RowTensor :=
-  ⟨low, low + 1, batch, batch + 1, some (batch + 2), rows, 2, 256⟩
-
-/-- A tensor of `f32` with one element for each query. -/
-def perQuery (low batch : Nat) : RowTensor := ⟨low, low + 1, batch, batch + 1, none, 179, 4, 4⟩
-
-/-- The tensors `Q`, `K`, `V`, `DO`, `DQ`, `DK`, `DV`, `M` and `Delta`. Atom 18 is the batch and atom 242 the head.
-Atoms 179 and 180 are the numbers of queries and keys. -/
-def setting : Setting where
-  coordinates := ⟨18, 242⟩
-  tensors := [rowsOf 2 148 179, rowsOf 4 151 180, rowsOf 6 154 180, rowsOf 10 170 179, rowsOf 12 157 179,
-    rowsOf 14 160 180, rowsOf 142 163 180, perQuery 144 166, perQuery 146 168]
-  short := [3, 5, 7, 11, 13, 15, 143, 145, 147]
-  arguments := 232
 
 /-- Atoms 240 and 241 count the passes of the two loops, atom 243 is the number of blocks of queries and atom 244 the
 number of blocks of keys. -/
@@ -37,38 +21,26 @@ def betweenNames : List (Id × Nat) := [(1007, 244)]
 def queriesNames : List (Id × Nat) := [(31, 242), (574, 244)]
 def headName : List (Id × Nat) := [(31, 242)]
 
-private def every : List Nat × List Nat × List (Nat × Fin 64) :=
-  (List.range 128, List.range 300, (List.finRange 16).map fun lane => (255, lane.castLE (by decide)))
-
-private def ends (heads : Heads) (names : List (Id × Nat)) (run : SymPoint × List Event) : Heads :=
-  heads.ends ⟨names, setting.short⟩ run.1.regs every
-
-private def loop (pass : Nat) (first : Heads) (again : SymPoint × List Event) : Except Unit Heads :=
-  .ok ((first.along pass (ends first [] again)).stable ⟨[], setting.short⟩ pass again.1.regs 4)
-
-/-- The registers of wave `wave` at the entry point. -/
-def atLaunch (wave : Nat) : Heads := .launch (64 * wave)
-
-evaluate_def head₁_0 := loop 240 (ends (atLaunch 0) enterNames enter) again₁
-evaluate_def middle_0 := (.ok (ends head₁_0 [] exit₁) : Except Unit Heads)
-evaluate_def head₂_0 := loop 241
-  ((ends middle_0 betweenNames between).common (ends (atLaunch 0) queriesNames queriesOnly)) again₂
-evaluate_def final_0 := (.ok (ends head₂_0 [] exit₂) : Except Unit Heads)
-evaluate_def head₁_1 := loop 240 (ends (atLaunch 1) enterNames enter) again₁
-evaluate_def middle_1 := (.ok (ends head₁_1 [] exit₁) : Except Unit Heads)
-evaluate_def head₂_1 := loop 241
-  ((ends middle_1 betweenNames between).common (ends (atLaunch 1) queriesNames queriesOnly)) again₂
-evaluate_def final_1 := (.ok (ends head₂_1 [] exit₂) : Except Unit Heads)
-evaluate_def head₁_2 := loop 240 (ends (atLaunch 2) enterNames enter) again₁
-evaluate_def middle_2 := (.ok (ends head₁_2 [] exit₁) : Except Unit Heads)
-evaluate_def head₂_2 := loop 241
-  ((ends middle_2 betweenNames between).common (ends (atLaunch 2) queriesNames queriesOnly)) again₂
-evaluate_def final_2 := (.ok (ends head₂_2 [] exit₂) : Except Unit Heads)
-evaluate_def head₁_3 := loop 240 (ends (atLaunch 3) enterNames enter) again₁
-evaluate_def middle_3 := (.ok (ends head₁_3 [] exit₁) : Except Unit Heads)
-evaluate_def head₂_3 := loop 241
-  ((ends middle_3 betweenNames between).common (ends (atLaunch 3) queriesNames queriesOnly)) again₂
-evaluate_def final_3 := (.ok (ends head₂_3 [] exit₂) : Except Unit Heads)
+evaluate_def head₁_0 := loopForms 300 240 (endForms 300 (atLaunch 0) enterNames enter) again₁
+evaluate_def middle_0 := (.ok (endForms 300 head₁_0 [] exit₁) : Except Unit Heads)
+evaluate_def head₂_0 := loopForms 300 241
+  ((endForms 300 middle_0 betweenNames between).common (endForms 300 (atLaunch 0) queriesNames queriesOnly)) again₂
+evaluate_def final_0 := (.ok (endForms 300 head₂_0 [] exit₂) : Except Unit Heads)
+evaluate_def head₁_1 := loopForms 300 240 (endForms 300 (atLaunch 1) enterNames enter) again₁
+evaluate_def middle_1 := (.ok (endForms 300 head₁_1 [] exit₁) : Except Unit Heads)
+evaluate_def head₂_1 := loopForms 300 241
+  ((endForms 300 middle_1 betweenNames between).common (endForms 300 (atLaunch 1) queriesNames queriesOnly)) again₂
+evaluate_def final_1 := (.ok (endForms 300 head₂_1 [] exit₂) : Except Unit Heads)
+evaluate_def head₁_2 := loopForms 300 240 (endForms 300 (atLaunch 2) enterNames enter) again₁
+evaluate_def middle_2 := (.ok (endForms 300 head₁_2 [] exit₁) : Except Unit Heads)
+evaluate_def head₂_2 := loopForms 300 241
+  ((endForms 300 middle_2 betweenNames between).common (endForms 300 (atLaunch 2) queriesNames queriesOnly)) again₂
+evaluate_def final_2 := (.ok (endForms 300 head₂_2 [] exit₂) : Except Unit Heads)
+evaluate_def head₁_3 := loopForms 300 240 (endForms 300 (atLaunch 3) enterNames enter) again₁
+evaluate_def middle_3 := (.ok (endForms 300 head₁_3 [] exit₁) : Except Unit Heads)
+evaluate_def head₂_3 := loopForms 300 241
+  ((endForms 300 middle_3 betweenNames between).common (endForms 300 (atLaunch 3) queriesNames queriesOnly)) again₂
+evaluate_def final_3 := (.ok (endForms 300 head₂_3 [] exit₂) : Except Unit Heads)
 
 def head₁Table : Fin 4 → Heads := ![head₁_0, head₁_1, head₁_2, head₁_3]
 def middleTable : Fin 4 → Heads := ![middle_0, middle_1, middle_2, middle_3]
