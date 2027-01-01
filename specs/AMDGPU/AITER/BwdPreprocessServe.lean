@@ -73,7 +73,7 @@ section Waves
 variable {grid : Grid} {kernargs : List (Nat × Nat)} {kernargBytes shared : Nat}
   {start : Machine grid.Group s.waves} {launch : Symbolic.Launch grid.Group s.waves} {last : SymPoint}
   {target : Target} {words : List Nat} {events : List Event} {tree : DotTree} {trees : Nat → DotTree} {rows : List Nat}
-  {joint : Nat → Nat → Prop} {places : Places}
+  {joint : Shares} {places : Places}
 
 /-- What holds of every wave of a prepared launch, whatever LDS holds. -/
 structure Placed (s : Shape) (l : Launch) (kernargs : List (Nat × Nat)) (kernargBytes : Nat)
@@ -93,7 +93,7 @@ structure Placed (s : Shape) (l : Launch) (kernargs : List (Nat × Nat)) (kernar
 
 /-- The same with the use of LDS. -/
 structure Known (s : Shape) (l : Launch) (kernargs : List (Nat × Nat)) (kernargBytes shared : Nat)
-    (target : Target) (words : List Nat) (joint : Nat → Nat → Prop) (places : Places)
+    (target : Target) (words : List Nat) (joint : Shares) (places : Places)
     (launch : Symbolic.Launch grid.Group s.waves) (last : SymPoint) (events : List Event) : Prop
     extends Placed s l kernargs kernargBytes target words launch last events where
   histories : LdsHistories joint places last.regs.graph events launch (l.access kernargBytes shared)
@@ -109,7 +109,7 @@ theorem Placed.atEntry (placed : Placed s l kernargs kernargBytes target words l
 
 /-- What the reduction says of the words of LDS. `rows` names the row of each word when interval `final` begins. -/
 structure Sums (s : Shape) (l : Launch) (target : Target) (trees : Nat → DotTree) (rows : List Nat) (bytes final : Nat)
-    (joint : Nat → Nat → Prop) (launch : Symbolic.Launch grid.Group s.waves) (G : Graph) (events : List Event) :
+    (joint : Shares) (launch : Symbolic.Launch grid.Group s.waves) (G : Graph) (events : List Event) :
     Prop where
   /-- Waves that store to one word store one number. -/
   same : ∀ (c : History launch G events) g interval address, joint interval address →
@@ -169,13 +169,14 @@ theorem Known.stored {lds : grid.Group → Nat → Memory} {w : grid.Group × Fi
     rw [empty] at inside
     cases inside
   cases op with
-  | store low high address data =>
+  | store low high address data words =>
     cases address with
     | buffer low' high' offset records' =>
-      have single : ∃ word, data = [(0, word)] := by
+      have single : ∃ word, data = [(0, word)] ∧ words = 1 := by
         unfold EventOk at ok
-        rcases data with _ | ⟨⟨_ | n, word⟩, _ | ⟨b, rest⟩⟩ <;> first | exact ⟨_, rfl⟩ | exact ok.elim
-      obtain ⟨word, rfl⟩ := single
+        rcases data with _ | ⟨⟨_ | n, word⟩, _ | ⟨b, rest⟩⟩ <;> rcases words with _ | _ | words <;>
+          first | exact ⟨_, rfl, rfl⟩ | exact ok.elim
+      obtain ⟨word, rfl, rfl⟩ := single
       obtain ⟨lane, m, there, inside, active, same⟩ := store_entry (known.seen w.1)
         (store := ⟨low', high', offset, records', [0], 4⟩) rfl rfl ok stored
       exact ⟨n, _, _, lane, m, word, found, rfl, ⟨interval, low, high, rfl⟩, there, inside, active, same⟩
@@ -243,6 +244,9 @@ theorem Known.mixed {bytes final : Nat}
   owner := known.histories.owner
   listed := known.histories.listed
   covered := known.histories.covered
+  whole := known.histories.whole
+  positive := known.histories.positive
+  accesses := known.histories.accesses
   same := sums.same
   once := known.histories.once
   oneGlobal c := known.oneGlobal c.1
@@ -362,7 +366,7 @@ theorem Placed.sums {share : Nat} (placed : Placed s l kernargs kernargBytes tar
     (histories : HistoryFacts { waves := s.waves, bytes := shared, share } last.regs.graph events launch
       (l.access kernargBytes shared))
     (reduces : ∀ wave < s.waves, s.waveReduces last.regs.graph target shared tree rows events wave = true) :
-    Sums s l target (fun _ => tree) rows shared 1 (fun _ _ => False) launch last.regs.graph events := by
+    Sums s l target (fun _ => tree) rows shared 1 ⟨fun _ _ => False, fun _ => 1⟩ launch last.regs.graph events := by
   refine ⟨fun _ _ _ _ joint => joint.elim, fun g lds lands word small active => ?_⟩
   obtain ⟨i, lane, store, inStores, stored, inStore, start, place, sum, read⟩ :=
     histories.read g lds lands word small
@@ -410,7 +414,7 @@ theorem group_of {kernargs : List (Nat × Nat)} {kernargBytes : Nat} (pre : l.Pr
 /-- **A code object whose reduction is known serves the calls of its variant.** -/
 theorem Common.serves {variant : Variant} {config : Config} {preloaded : Nat} {target : Target}
     {words descriptor : List Nat} {kernargs : List (Nat × Nat)} {kernargBytes shared bytes final : Nat}
-    {last : SymPoint} {events : List Event} {trees : Nat → DotTree} {rows : List Nat} {joint : Nat → Nat → Prop}
+    {last : SymPoint} {events : List Event} {trees : Nat → DotTree} {rows : List Nat} {joint : Shares}
     {places : Places} (listed : config ∈ allConfigs target)
     (checks : (of variant config preloaded).Common target words descriptor kernargs kernargBytes shared last events trees)
     (sums : ∀ {grid : Grid} {l : Launch} {launch : Symbolic.Launch grid.Group (of variant config preloaded).waves},
@@ -476,7 +480,7 @@ theorem Common.serves {variant : Variant} {config : Config} {preloaded : Nat} {t
   have some : Nonempty (History launch last.regs.graph events) := history_nonempty wf time known.histories.words
   exact @Machine.meets_plans_expected _ _ _ _ some _ _ _ _ _ _ _ _ _ _ _ _
     (fun _ out => by simp [Decode.program, List.getElem?_eq_none out]) (List.isEmpty_iff.mp unspaced)
-    short family (fun _ _ => rfl) (fun _ _ _ _ _ => trivial) fun c => known.result sums deltas
+    short family (fun _ _ => rfl) (fun _ _ _ _ _ there => by obtain ⟨-, rfl⟩ := joint_iff.mp there; rfl) fun c => known.result sums deltas
       (fun t on => group_of (s := of variant config preloaded) pre block on) c
 
 /-- **One barrier.** -/
@@ -494,7 +498,7 @@ theorem Checks.serves {variant : Variant} {config : Config} {preloaded : Nat} {t
   cases sameRun
   have common : (of variant config preloaded).Common target words descriptor kernargs kernargBytes shared last events
       (fun _ => tree) := { checks with finished := facts.finished, timely := facts.timely, tree := fun _ => checks.tree }
-  refine common.serves (bytes := shared) (final := 1) (rows := rows) (joint := fun _ _ => False)
+  refine common.serves (bytes := shared) (final := 1) (rows := rows) (joint := ⟨fun _ _ => False, fun _ => 1⟩)
     (places := Checked.places last.regs.graph config.numWarps events) listed (fun {_ l launch} placed => ?_)
     fun wave less => ?_
   · have histories := facts.histories launch (l.access kernargBytes shared) rfl placed.items

@@ -98,12 +98,14 @@ AITER 接受这种输入。`bwd.py` 4470-4790 和 `interface_v2.py` 没有大小
 
 | PTX 声明 | PTX 的附加条件 | 存储不超过 `2^31 - 1` 字节 | 更大的存储 |
 | --- | --- | --- | --- |
-| `drf_holds` | 无 | 300 / 428 个程序已证 | 四个对象已证为假 |
-| `dlf_all_ctas` | 无 | 300 / 428 | 未证真，也未证假 |
-| `not_writes_land_issue3162` | 无，结论为否定 | `WritesLand`，300 / 428 | 未证真，也未证假 |
-| `sgrid_frame_and_footprint` | `B * H * seqlen_q_rounded < 2^31` | 300 / 428 | 四个对象已证为假 |
-| `final_values` | `d091f5de45` 和 `sm90_0fe11858d3` 为 `SafeFromIssue3162`，两个 `sm100` 无 | 300 / 428 | 四个对象已证为假，对每种求和次序 |
-| `write_fits` | 无 | 300 / 428 | 四个对象已证为假 |
+| `drf_holds` | 无 | 已证 | 四个对象已证为假 |
+| `dlf_all_ctas` | 无 | 已证 | 六个对象已在整个定义域上证真 |
+| `not_writes_land_issue3162` | 无，结论为否定 | `WritesLand` 已证 | 两个对象已证为假 |
+| `sgrid_frame_and_footprint` | `B * H * seqlen_q_rounded < 2^31` | 已证 | 四个对象已证为假 |
+| `final_values` | `d091f5de45` 和 `sm90_0fe11858d3` 为 `SafeFromIssue3162`，两个 `sm100` 无 | 已证 | 四个对象已证为假，对每种求和次序 |
+| `write_fits` | 无 | 已证 | 四个对象已证为假 |
+
+「已证」指整数参数都在 32 位内的启动，见下文的 `served_on`。
 
 PTX 的缺陷是 `dsoftmax_sum` 的写入回绕，条件是总行数超过 `2^31`。这里的缺陷是输入的读取回绕，条件是元素索引达到 `2^31`。
 
@@ -112,15 +114,31 @@ PTX 的缺陷是 `dsoftmax_sum` 的写入回绕，条件是总行数超过 `2^31
 - 一个 head 时，代码不读取索引 `2^31` 处的行。该行全为 1 或全为 2 时，`Delta` 的结果相同，而正确值是 128 和 512。
 - 两个 head 时，`Delta` 位于回绕后的地址。一个 workgroup 在那里加载，另一个在那里写入。
 
-`DomainSplit`（[BwdPreprocessDomain.lean](../../../specs/AMDGPU/AITER/BwdPreprocessDomain.lean)）证明两部分不相交，并且合起来是整数参数在 32 位内的全部启动。参数超出 32 位的启动需要 `i64` 版本的代码对象，这些版本尚未采集。`Split.wide` 列出了这些启动：存储超限，或超宽参数属于长度为 1 的维度，或变长输入没有行，或 `max_seqlen_q` 超出 32 位。
+### `Delta` 的写入也会回绕
 
-## 存储不超过 `2^31 - 1` 字节的 428 个程序
+[BwdPreprocessLands.lean](../../../specs/AMDGPU/AITER/BwdPreprocessLands.lean) 的启动为 3 个 batch、`2^10` 个 head、每行 `2^20` 个 query，`Delta` 有 `3 * 2^30` 个元素，即 12 GiB。两个输入是 `expand` 得到的视图，各占 256 字节。batch 2、head 0 的首个元素索引为 `2 * 2^30 = 2^31`。代码用 32 位计算索引，于是写到 `Delta` 之前 `2^33` 字节处。
 
-各配置的代表程序按代码字去重后有 428 个，gfx942 为 260，gfx950 为 168。
+`not_writes_land` 证明这次启动中有未完成的存储落在 `Delta` 之外，对象为 gfx942 `7b28cda8`（8 warps）和 gfx950 `5fab3cbf`（8 warps），两种固件入口都成立。它对应 PTX 的 `not_writes_land_issue3162`，后者同样没有大小条件。`Delta` 的行数超过 `2^31`，所以这次启动不满足 PTX 的 `NoDpsumInt32Overflow`。这一条只在 Lean 机器模型上证明，没有在设备上运行。
 
-其中 300 个程序只有一个 barrier。每个程序在证书仓有一份 `Goal.lean`，给出四个 Goal 的全部六个声明，两种固件入口都包括在内。结论使用含等待状态的 `Meets`。变体到程序的对应来自采集表，没有 Lean 定理。
+### 终止性与存储大小无关
 
-其余 128 个程序分多级汇总，抽样中两个 wave 会把同一行的和写到同一个 LDS 字。对 `gfx950_6eca7ffa41` 已证明两个 wave 的写入会同时未完成。`Machine.CorrectWith` 只允许全局内存的共享写入，因此这些程序还没有正确性定理。
+[Termination.lean](../../../lean/AMDGPU/Lowering/Termination.lean) 的 `terminates` 对没有循环的程序证明：所有执行在同一步数内结束，且每个可达状态都能走到结束。它对启动和内存没有条件，竞争和回绕的地址都不影响结论。`ends` 沿两个分支检查程序，只要求每条指令都有定义，包括缓冲描述符为 raw 格式和 LDS 地址对齐。
+
+`terminates_everywhere` 由此得到整个定义域上的 `Terminates`。已对上述四个读取回绕的对象和两个写入回绕的对象求值，每个对象数秒。其余选中超限启动的代码对象尚未逐个求值。
+
+`DomainSplit`（[BwdPreprocessDomain.lean](../../../specs/AMDGPU/AITER/BwdPreprocessDomain.lean)）证明两部分不相交，并且合起来是整数参数在 32 位内的全部启动。参数超出 32 位的启动需要 `i64` 版本的代码对象，这些版本已离线编译，还没有证书，规模见下文。`Split.wide` 列出了这些启动：存储超限，或超宽参数属于长度为 1 的维度，或变长输入没有行，或 `max_seqlen_q` 超出 32 位。
+
+## 存储不超过 `2^31 - 1` 字节的 696 个代码对象
+
+各配置的代表程序按代码字去重后有 428 个。但是，同一份代码可以配不同的描述符和参数区，二者都进入命题，所以实际需要 696 份证书，gfx942 为 464，gfx950 为 232。其中 268 份的代码与另一份相同，只是 `max_seqlen_q` 是否编译为常量 1 不同。变长 kernel 不读取该参数，证书由 `share_checks` 或 `share_rounds` 从另一份得到，不重复求值。
+
+每份 `Goal.lean` 给出四个 Goal 的全部六个声明，包括两种固件入口，结论使用含等待状态的 `Meets`。
+
+`all_served/AllServed.lean` 的 `served_on` 对每个目标证明：`served` 的每个版本在每个配置下都有一份已证的代码对象。对应关系由内核查表检查。`ServedOn.every_call` 由此得到定义域内整数都在 32 位内、存储不超限的每次调用都被覆盖。表中「某版本编译成这份代码」来自对编译器的实测，没有证明。
+
+### 多个 barrier 的程序
+
+128 个程序分多级汇总。每一级从 LDS 读部分和，写回它们的和。
 
 | target | 程序数 | barrier | LDS 字节 |
 | --- | ---: | ---: | ---: |
@@ -130,4 +148,19 @@ PTX 的缺陷是 `dsoftmax_sum` 的写入回绕，条件是总行数超过 `2^31
 | gfx950，8 wave | 24 | 3 | 512 |
 | gfx950，4 wave | 24 | 3 | 512 |
 
-四个超限证书的单条内核检查峰值为 gfx950 约 14.6 GB，gfx942 约 19 GB。
+它们都用 `DS_WRITE_B128`，其中 104 个有多个 wave 把同一行的和写到同一个 16 字节单元。命题中的 `joined` 只列出 fp32 数值相同的写入，见 `JointSpec`。
+
+编译器在部分行上把加法并入乘加，因此各行的求和次序可以不同。`HoldsTree` 的次序是行号的函数，对所有启动相同，每种次序都恰好包含每个乘积一次，且至多十次舍入。
+
+## 64 位步长的规模
+
+PTX 的步长参数为 64 位（`params.o_row_stride` 等，`.int .w64`），所以超宽步长在定义域内。batch、head、序列长度和总行数是 32 位有符号数，因此 `max_seqlen_q` 不会超出 32 位。
+
+存储不超过 `2^31 - 1` 字节时，超宽步长只能属于长度为 1 的维度，或没有行的变长输入。按未修改的 AITER 离线编译全部可达组合，得到的不同代码对象如下。
+
+| target | 参数组合 | 定长 | 变长 | 合计 |
+| --- | ---: | ---: | ---: | ---: |
+| gfx942 | 59,904 | 6,192 | 7,680 | 13,872 |
+| gfx950 | 59,904 | 3,096 | 3,840 | 6,936 |
+
+每个步长是否超宽、是否被 16 整除都会改变代码，所以对象很多。这 20,808 个对象都还没有证书，`Split.wide` 给出了它们对应的启动。

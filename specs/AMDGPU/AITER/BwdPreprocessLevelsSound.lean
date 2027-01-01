@@ -273,9 +273,9 @@ theorem Placed.levels (placed : Placed s l kernargs kernargBytes target words la
 theorem Placed.sums_of_rounds (placed : Placed s l kernargs kernargBytes target words launch last events)
     (reduced : s.Reduced target bytes last events places rounds reduction sums) {access : Access}
     (size : access.ldsBytes = bytes) :
-    LdsHistories (Round.Joint rounds) places last.regs.graph events launch access ∧
+    LdsHistories (Round.shares rounds) places last.regs.graph events launch access ∧
       Sums s l target (reduction.treeOf last.interval (sums.headD 0)) (reduction.rows last.interval) (4 * (reduction.rows last.interval).length) last.interval
-        (Round.Joint rounds) launch last.regs.graph events := by
+        (Round.shares rounds) launch last.regs.graph events := by
   obtain ⟨_, time⟩ := placed.timely
   obtain ⟨histories, each⟩ := rounds_sound placed.wf time reduced.numbers reduced.listed launch access size placed.items
   have levels (g) {lds} (lands : Lands launch last.regs.graph events g lds) :=

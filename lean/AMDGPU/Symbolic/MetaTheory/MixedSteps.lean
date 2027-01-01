@@ -45,13 +45,15 @@ theorem openChecks_check {G : Graph} {event : Event} : ∀ {checks : List Check}
       · exact openChecks_check member
     · exact openChecks_check member
 
-/-- A step that emits a plain access issues that operation. -/
+/-- A step that emits a plain access issues that operation. Scratch loads, whose rule for outstanding operations
+is weaker, are left out. -/
 theorem step_access (access : Access) (i : Fin waves) {env : Env} {code : Code} (of : code.Of program) (memory : env.Matches P g)
     {readbacks : List Nat} {p p' : SymPoint} {x : Point} {decisions rest : List Bool}
     {events : List Event} (h : p.Describes env x) (active : p.finished = false)
     (ok : step code readbacks decisions p = .ok (p', rest, events)) {interval : Nat} {op : SymOp}
     (member : .access interval op ∈ events)
-    (checks : ∀ check, .check check ∈ events → check.Holds env p'.regs.graph) :
+    (checks : ∀ check, .check check ∈ events → check.Holds env p'.regs.graph)
+    (used : ∀ dst mask values, op.denote env p'.regs.graph ≠ .deliver dst mask values) :
     ∃ instr size queue, program x.pc = some (instr, size) ∧
       (∀ old ∈ x.vm ++ x.lgkm, old.hazard instr = false) ∧
       instr.effect x.regs (x.pc + size) = .memory queue (op.denote env p'.regs.graph) ∧
@@ -71,12 +73,17 @@ theorem step_access (access : Access) (i : Fin waves) {env : Env} {code : Code} 
   · cases ok
   rename_i instr size fetched
   have fetch : program x.pc = some (instr, size) := by rw [h.pc]; exact of _ _ fetched
-  cases hazard : p.vm.any (·.hazard instr) || p.lgkm.any (·.hazard instr)
+  cases hazard : p.vm.any (·.blocks instr) || p.lgkm.any (·.hazard instr)
   case true => rw [hazard] at ok; cases ok
   rw [hazard, Bool.cond_false] at ok
   rw [Bool.or_eq_false_iff] at hazard
-  have clear : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false := fun op member =>
-    (List.mem_append.mp member).elim (h.vm.clear hazard.1 op) (h.lgkm.clear hazard.2 op)
+  have clear : (∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false) ∨
+      ∃ count dst slot, instr = .scratchLoad count dst slot := by
+    have other (none : p.vm.any (·.hazard instr) = false) : ∀ op ∈ x.vm ++ x.lgkm, op.hazard instr = false :=
+      fun op member => (List.mem_append.mp member).elim (h.vm.clear none op) (h.lgkm.clear hazard.2 op)
+    cases instr with
+    | scratchLoad count dst slot => exact .inr ⟨count, dst, slot, rfl⟩
+    | _ => exact .inl (other hazard.1)
   have outcome := effect_sound (env := env) (r := x.regs) (G := p.regs.graph) instr (p.pc + size)
     p.regs h.regs (.refl _)
   rw [← h.pc] at outcome ok
@@ -137,14 +144,20 @@ theorem step_access (access : Access) (i : Fin waves) {env : Env} {code : Code} 
           | (cases issue; done)
           | (injection issue with issue; injection issue with _ other; cases other)
     subst plain
-    refine ⟨instr, size, queue, fetch, clear, ?_, counted, issued.1, ?_, ?_⟩
-    · rw [same]
+    have effect_eq : instr.effect x.regs (x.pc + size) = .memory queue (op.denote env p'.regs.graph) := by
+      rw [same]
       refine concrete.trans (eq (openChecks_sound (P := P) (access := access) (g := g) (i := i) describes.wf inside
         fun event listed => ?_))
       obtain ⟨check, rfl⟩ := openChecks_check listed
       have holds : (Event.check check).Holds P access g i env p'.regs.graph :=
         checks check (List.mem_append_left _ listed)
       exact (Event.holds_congr done.1 (bound _ (List.mem_append_left _ listed))).mp holds
+    refine ⟨instr, size, queue, fetch, clear.resolve_right fun ⟨_, _, _, scratch⟩ => ?_, effect_eq, counted,
+      issued.1, ?_, ?_⟩
+    · subst scratch
+      have found := (scratch_effect ..).symm.trans effect_eq
+      injection found with _ found
+      exact used _ _ _ found.symm
     · rw [operations_congr done.1 bound, operations_append, openChecks_operations, done.2.2.1, same]
       rfl
     · rw [same]
@@ -172,7 +185,7 @@ theorem step_settled {env : Env} {code : Code} (of : code.Of program) {readbacks
   rename_i instr' size' fetched
   have fetch : program x.pc = some (instr', size') := by rw [h.pc]; exact of _ _ fetched
   cases Option.some.inj (here.symm.trans fetch)
-  cases hazard : p.vm.any (·.hazard instr) || p.lgkm.any (·.hazard instr)
+  cases hazard : p.vm.any (·.blocks instr) || p.lgkm.any (·.hazard instr)
   case true => rw [hazard] at ok; cases ok
   rw [hazard, Bool.cond_false] at ok
   have outcome := effect_sound (env := env) (r := x.regs) (G := p.regs.graph) instr (p.pc + size)
@@ -242,7 +255,11 @@ theorem step_sound_with {env : Env} {code : Code} (of : code.Of program) (memory
   cases event with
   | access interval op =>
     obtain ⟨instr, size, queue, fetch, clear, effect, counted, same, issued, described⟩ :=
-      step_access access i of memory h active ok member fun check listed => holds _ listed
+      step_access access i of memory h active ok member (fun check listed => holds _ listed)
+        fun dst mask values same => fails (by
+          change P.OpValid access g i _ (op.denote env p'.regs.graph)
+          rw [same]
+          exact ⟨⟨nofun, nofun, nofun⟩, nofun, fun _ => nofun, rfl⟩)
     refine ⟨_, ⟨Plan.issue_expected _ _ P C program access g i x instr size queue _
       (h.finished.trans active) fetch clear effect (same ▸ here) fun flat => absurd flat counted,
       fun changed => absurd (by cases queue <;> rfl) changed⟩, ?_, described⟩

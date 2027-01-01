@@ -12,12 +12,42 @@
 gfx950 和 gfx942 使用相同的登记项。21 个规格文件的传递 import 不含 PTX 语义，关于它们的命题也不含目标参数。AITER 命题中与目标有关的部分对两个目标一并陈述。
 
 - 登记模块为 `specs/AMDGPU/Shared/KernelRegistered.lean`，构建目标为 `lake -d specs build AMDGPU.Shared.KernelRegistered`。
-- 每行有自己的命名空间 `AMDGPU.Shared.Rows.<Row>`。模块共声明 187 条定理，全名互不重复。
+- 每行有自己的命名空间 `AMDGPU.Shared.Rows.<Row>`。模块共声明 202 条定理，全名互不重复。
 - 每条登记为 `Check(命题模块, 命题全名, 定理全名)`，三项取自下文「登记项」。
 - `flash_fwd_launch_template` 和 `flash_bwd_launch_template` 两行另含 AITER `attn_fwd` 与 `bwd_kernel_fused_noncausal` 的规格命题。这两组同时陈述 gfx950 和 gfx942 的描述符。
 - gfx942 `attn_fwd` 的描述符要求每个 work-item 180 字节私有段。它的规格是 `AttnFwd.targetMemSpec .gfx942`，与 `memSpec` 只差这一项 ABI，由 `AttnFwd.TargetDescriptorExpected` 和 `AttnFwd.TargetSatisfiableExpected` 陈述。
 
 登记证明的是规格符合独立命题。两个 AITER kernel 尚无机器码证书。
+
+### AITER 注意力的分派
+
+[AttentionSelect.lean](../../../specs/AMDGPU/AITER/AttentionSelect.lean) 按 AITER 和 Triton 的源码写出 `fwd`、`varlen_fwd`、`bwd`、`varlen_bwd` 选择代码对象的规则，把每个 PTX 启动分为三类。
+
+| 类别 | 条件 |
+| --- | --- |
+| `Served` | 选中已采集的代码对象 |
+| `Uncaptured` | AITER 有对应变体，尚未采集和证明 |
+| `Rejected` | AITER 抛出异常。条件是 softcap 不为 0，或前向变长批次中最长的 Q 或 K 为 0 |
+
+下表列出已采集变体的定义域。左列任一条件不满足时，Triton 编译另一个变体。`ForwardServedExpected` 和 `BackwardServedExpected` 以充要条件陈述这些规则。
+
+| 条件 | `attn_fwd` | `bwd_kernel_fused_noncausal` |
+| --- | --- | --- |
+| dtype、批次 | bf16，等长 | bf16，等长，非因果 |
+| HQ、HK、D | 每个采集一组常量 | 2、2、128 |
+| Lq、Lk | 每个采集一组常量 | 参数，均为 16 的倍数 |
+| `SM_SCALE` | 每个采集一个常量 | 参数 |
+| 指针 | 16 字节对齐，每块存储不超过 `2^31 - 1` 字节 | 同左 |
+| stride | 行内为 1，其余被 16 整除 | 同左 |
+| 窗口、ALiBi、dropout、bias、FP8 | 无 | 无 |
+| `rng_state` | 有，seed 和 offset 不被 16 整除 | 无 |
+| `NUM_XCD` | 8 | 8 |
+
+`forwardConfigs` 和 `backwardConfigs` 列出自动调优可选的配置，由主机计时后选用。`Variant` 不含配置，每个配置另有一份代码对象。
+
+`ForwardContractExpected` 和 `BackwardContractExpected` 陈述，选中已采集变体的启动满足 `memSpec` 的布局、`vars` 和 `divisibleBy`，且 PTX 的 `Pre` 与 AMD 的 `Pre` 等价。反向命题要求 `Lk > 0`。长度上限按批次量化，因此 `B = 0` 时两侧同样不约束长度。
+
+登记生产行时，按 `contracts.py` 的多分派结构为每个变体各写一条 `Contract`，用 `capture_sha256` 区分。`Rejected` 的子义务用 `Skip`，依据是 AITER 的断言位置。`served` 还需要 `<name>/exceeded` 和 `<name>/domain` 两项，仅用于官方程序在部分定义域上出错的情形。`Uncaptured` 的变体补齐之前，对应生产行保持 `todo`。
 
 ## 逐声明映射
 
@@ -55,7 +85,7 @@ gfx950 和 gfx942 使用相同的登记项。21 个规格文件的传递 import 
 | `Epilogue` | 归纳类型 | `Epilogue` | 引用 |
 | `Epilogue.className` | 定义 | `Epilogue` | 引用 |
 | `Epilogue.alpha` | 定义 | `Epilogue` | 引用 |
-| `Sm100GemmIn` | 结构 | `Epilogue`、`Sm100Bf16Gemm.Sm100Bf16`、`Sm100Bf16Gemm.Sm100Bf16Launch`、`Sm100Bf16Gemm.Sm100Bf16Layout`、`Sm100Bf16Gemm.Sm100Bf16Pre`、`Sm100Fp8Fp4Gemm1d1d.Sm100Fp8`、`Sm100Fp8Fp4Gemm1d1d.Sm100Fp8Launch` | 错误改动 |
+| `Sm100GemmIn` | 结构 | `Sm100Operands` | 引用 |
 
 ### `sm100_bf16_gemm`（`Sm100Bf16Gemm`）
 
@@ -88,7 +118,7 @@ gfx950 和 gfx942 使用相同的登记项。21 个规格文件的传递 import 
 | `sfStart` | 定义 | `Sm100Fp8` | 错误改动 |
 | `sfScale` | 定义 | `Sm100Fp8` | 错误改动 |
 | `Fp8Fp4In` | 结构 | `Sm100Fp8Scales` | 引用 |
-| `Fp8Fp4In.dequant` | 定义 | `Sm100Fp8` | 错误改动 |
+| `Fp8Fp4In.dequant` | 定义 | `Sm100Fp8`、`Sm100Fp8Pre`、`Sm100Fp8Layout` | 错误改动 |
 | `sm100_fp8_fp4_gemm_1d1d_impl_spec` | 定义 | `Sm100Fp8`、`Sm100Fp8Pre`、`Sm100Fp8Launch`、`Sm100Fp8Layout`、`GemmBuffers` | 引用 |
 
 ### `sm100_mqa_logits`（`Sm100MqaLogits`）
@@ -128,7 +158,7 @@ gfx950 和 gfx942 使用相同的登记项。21 个规格文件的传递 import 
 | PTX 声明 | 种类 | AMD 命题 | 依据 |
 | --- | --- | --- | --- |
 | `Fp8In` | 结构 | `Sm90Fp81d1dScales` | 引用 |
-| `Fp8In.dequant` | 定义 | `Sm90Fp81d1d` | 错误改动 |
+| `Fp8In.dequant` | 定义 | `Sm90Fp81d1d`、`Sm90Fp81d1dPre`、`Sm90Fp81d1dLayout` | 错误改动 |
 | `sm90_fp8_gemm_1d1d_impl_spec` | 定义 | `Sm90Fp81d1d`、`Sm90Fp81d1dPre`、`Sm90Fp81d1dLaunch`、`Sm90Fp81d1dLayout`、`GemmBuffers` | 引用 |
 
 ### `sm90_fp8_gemm_1d2d`（`Sm90Fp8Gemm1d2d`）
@@ -139,7 +169,7 @@ gfx950 和 gfx942 使用相同的登记项。21 个规格文件的传递 import 
 | --- | --- | --- | --- |
 | `sfbGroups` | 缩写 | `Sm90Fp81d2dScales` | 使用者 |
 | `Fp8In` | 结构 | `Sm90Fp81d2dScales` | 引用 |
-| `Fp8In.dequant` | 定义 | `Sm90Fp81d2d` | 错误改动 |
+| `Fp8In.dequant` | 定义 | `Sm90Fp81d2d`、`Sm90Fp81d2dPre`、`Sm90Fp81d2dLayout` | 错误改动 |
 | `sm90_fp8_gemm_1d2d_impl_spec` | 定义 | `Sm90Fp81d2d`、`Sm90Fp81d2dPre`、`Sm90Fp81d2dLaunch`、`Sm90Fp81d2dLayout`、`GemmBuffers` | 引用 |
 
 ### `sm90_fp8_mqa_logits`（`Sm90Fp8MqaLogits`）
@@ -202,8 +232,8 @@ gfx950 和 gfx942 使用相同的登记项。21 个规格文件的传递 import 
 
 | PTX 声明 | 种类 | AMD 命题 | 依据 |
 | --- | --- | --- | --- |
-| `dqAccumRow` | 缩写 | `AccumPlace` | 核对 |
-| `dqAccumCol` | 缩写 | `AccumPlace` | 核对 |
+| `dqAccumRow` | 缩写 | `DotDoOLayout`、`DqDkDvLayout`、`ConvertDqLayout` | 错误改动 |
+| `dqAccumCol` | 缩写 | `DotDoOLayout`、`DqDkDvLayout`、`ConvertDqLayout` | 错误改动 |
 | `flash_bwd_dot_do_o_kernel_In` | 结构 | `DotDoO`、`DotDoOState`、`DotDoOPre`、`DotDoOLaunch`、`DotDoOLayout`、`Flash2Buffers` | 使用者 |
 | `flash_bwd_dot_do_o_kernel_Out` | 结构 | `DotDoO`、`DotDoOState`、`DotDoOPre`、`DotDoOLaunch`、`DotDoOLayout`、`Flash2Buffers` | 使用者 |
 | `flash_bwd_dot_do_o_kernel_spec` | 定义 | `DotDoO`、`DotDoOState`、`DotDoOPre`、`DotDoOLaunch`、`DotDoOLayout`、`Flash2Buffers` | 引用 |
@@ -349,6 +379,7 @@ gfx950 和 gfx942 使用相同的登记项。21 个规格文件的传递 import 
 | 命题 | 命题模块 | 定理 |
 | --- | --- | --- |
 | `AMDGPU.Shared.Gemm.EpilogueExpected` | `AMDGPU/Shared/KernelGemmSpec.lean` | `AMDGPU.Shared.Rows.Epilogue.epilogue_expected` |
+| `AMDGPU.Shared.Gemm.Sm100OperandsExpected` | `AMDGPU/Shared/KernelGemmSpec.lean` | `AMDGPU.Shared.Rows.Epilogue.sm100_operands_expected` |
 
 ### `Sm100Bf16Gemm`
 
@@ -511,6 +542,12 @@ gfx950 和 gfx942 使用相同的登记项。21 个规格文件的传递 import 
 | `AMDGPU.AITER.BwdNoncausal.BuffersExpected` | `AMDGPU/AITER/BwdNoncausal.lean` | `AMDGPU.Shared.Rows.Flash2Backward.BwdNoncausal.buffers_expected` |
 | `AMDGPU.AITER.BwdNoncausal.SatisfiableExpected` | `AMDGPU/AITER/BwdNoncausal.lean` | `AMDGPU.Shared.Rows.Flash2Backward.BwdNoncausal.satisfiable_expected` |
 | `AMDGPU.AITER.BwdNoncausal.ToleranceSatisfiableExpected` | `AMDGPU/AITER/BwdNoncausal.lean` | `AMDGPU.Shared.Rows.Flash2Backward.BwdNoncausal.tolerance_satisfiable_expected` |
+| `AMDGPU.AITER.BwdNoncausal.MemSpecExpected` | `AMDGPU/AITER/BwdNoncausal.lean` | `AMDGPU.Shared.Rows.Flash2Backward.BwdNoncausal.mem_spec_expected` |
+| `AMDGPU.AITER.BwdNoncausal.SizesExpected` | `AMDGPU/AITER/BwdNoncausal.lean` | `AMDGPU.Shared.Rows.Flash2Backward.BwdNoncausal.sizes_expected` |
+| `AMDGPU.AITER.AttentionSelect.BackwardCoversExpected` | `AMDGPU/AITER/AttentionSelect.lean` | `AMDGPU.Shared.Rows.Flash2Backward.BwdNoncausal.backward_covers_expected` |
+| `AMDGPU.AITER.AttentionSelect.BackwardServedExpected` | `AMDGPU/AITER/AttentionSelect.lean` | `AMDGPU.Shared.Rows.Flash2Backward.BwdNoncausal.backward_served_expected` |
+| `AMDGPU.AITER.AttentionSelect.BackwardContractExpected` | `AMDGPU/AITER/AttentionSelect.lean` | `AMDGPU.Shared.Rows.Flash2Backward.BwdNoncausal.backward_contract_expected` |
+| `AMDGPU.AITER.AttentionSelect.BackwardBoundaryExpected` | `AMDGPU/AITER/AttentionSelect.lean` | `AMDGPU.Shared.Rows.Flash2Backward.BwdNoncausal.backward_boundary_expected` |
 
 ### `Flash2Forward`
 
@@ -546,6 +583,14 @@ gfx950 和 gfx942 使用相同的登记项。21 个规格文件的传递 import 
 | `AMDGPU.AITER.AttnFwd.BuffersExpected` | `AMDGPU/AITER/AttnFwd.lean` | `AMDGPU.Shared.Rows.Flash2Forward.AttnFwd.buffers_expected` |
 | `AMDGPU.AITER.AttnFwd.SatisfiableExpected` | `AMDGPU/AITER/AttnFwd.lean` | `AMDGPU.Shared.Rows.Flash2Forward.AttnFwd.satisfiable_expected` |
 | `AMDGPU.AITER.AttnFwd.TargetSatisfiableExpected` | `AMDGPU/AITER/AttnFwd.lean` | `AMDGPU.Shared.Rows.Flash2Forward.AttnFwd.target_satisfiable_expected` |
+| `AMDGPU.AITER.AttnFwd.MemSpecExpected` | `AMDGPU/AITER/AttnFwd.lean` | `AMDGPU.Shared.Rows.Flash2Forward.AttnFwd.mem_spec_expected` |
+| `AMDGPU.AITER.AttnFwd.SizesExpected` | `AMDGPU/AITER/AttnFwd.lean` | `AMDGPU.Shared.Rows.Flash2Forward.AttnFwd.sizes_expected` |
+| `AMDGPU.AITER.AttnFwd.DomainExpected` | `AMDGPU/AITER/AttnFwd.lean` | `AMDGPU.Shared.Rows.Flash2Forward.AttnFwd.domain_expected` |
+| `AMDGPU.AITER.AttentionSelect.ForwardCoversExpected` | `AMDGPU/AITER/AttentionSelect.lean` | `AMDGPU.Shared.Rows.Flash2Forward.AttnFwd.forward_covers_expected` |
+| `AMDGPU.AITER.AttentionSelect.ForwardServedExpected` | `AMDGPU/AITER/AttentionSelect.lean` | `AMDGPU.Shared.Rows.Flash2Forward.AttnFwd.forward_served_expected` |
+| `AMDGPU.AITER.AttentionSelect.ForwardContractExpected` | `AMDGPU/AITER/AttentionSelect.lean` | `AMDGPU.Shared.Rows.Flash2Forward.AttnFwd.forward_contract_expected` |
+| `AMDGPU.AITER.AttentionSelect.ForwardBoundaryExpected` | `AMDGPU/AITER/AttentionSelect.lean` | `AMDGPU.Shared.Rows.Flash2Forward.AttnFwd.forward_boundary_expected` |
+| `AMDGPU.AITER.AttentionSelect.ConfigsExpected` | `AMDGPU/AITER/AttentionSelect.lean` | `AMDGPU.Shared.Rows.Flash2Forward.AttnFwd.configs_expected` |
 
 ### `Flash3Problem`
 

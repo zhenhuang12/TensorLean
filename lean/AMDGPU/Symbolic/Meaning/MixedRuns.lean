@@ -38,6 +38,19 @@ def historyEnv (g : Group) (i : Fin waves) (lds : Nat → Memory) : Env :=
 def historyStores (g : Group) (lds : Nat → Memory) (interval : Nat) (i : Fin waves) : List Stored :=
   ldsStoresIn (operations (historyEnv launch g i lds) G events) interval
 
+/-- LDS words, by interval and address, that several waves may store to, and how many words each access
+has in the interval. -/
+structure Shares where
+  At : Nat → Nat → Prop
+  words : Nat → Nat := fun _ => 1
+
+instance : CoeFun Shares fun _ => Nat → Nat → Prop := ⟨Shares.At⟩
+
+/-- The cell of a byte is the aligned access that covers it. -/
+def Shares.cell (joint : Shares) (interval byte : Nat) : Joint where
+  address := 4 * (byte / 4 / joint.words interval * joint.words interval)
+  width := 4 * joint.words interval
+
 /-- The history may come about in an execution. -/
 structure Lands (g : Group) (lds : Nat → Memory) : Prop where
   start : lds 0 = launch.lds g
@@ -52,7 +65,7 @@ def historyGlobal (lds : Group → Nat → Memory) (w : Group × Fin waves) : Li
 
 open Classical in
 /-- The plan of an execution with this history. Nobody owns a joint word. -/
-noncomputable def historyPlan (joint : Nat → Nat → Prop) (lds : Group → Nat → Memory) : Plan Group waves where
+noncomputable def historyPlan (joint : Shares) (lds : Group → Nat → Memory) : Plan Group waves where
   globalStart := launch.global
   globalEnd := landed (historyGlobal launch G events lds) launch.global
   ldsAt := lds
@@ -62,9 +75,9 @@ noncomputable def historyPlan (joint : Nat → Nat → Prop) (lds : Group → Na
 
 open Classical in
 /-- Every LDS store may meet lanes with other values, and stores to joint words other waves too. -/
-noncomputable def historyCells (joint : Nat → Nat → Prop) (lds : Group → Nat → Memory) : Cells Group waves where
+noncomputable def historyCells (joint : Shares) (lds : Group → Nat → Memory) : Cells Group waves where
   mixed _ _ _ := True
-  joint _ interval byte := if joint interval (byte / 4 * 4) then some (byte / 4 * 4) else none
+  joint _ interval byte := if joint interval (byte / 4 * 4) then some (joint.cell interval byte) else none
   joined g interval address value := joint interval address ∧
     ∃ i, ∃ entry ∈ historyStores launch G events g (lds g) interval i, entry.address = address ∧ entry.value = value
 

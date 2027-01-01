@@ -43,12 +43,14 @@ theorem every_wave {waves : Nat} {holds : Nat → Prop} {numbers : List Nat} (ra
 theorem rounds_listed {rounds : List Round} {G : Graph} {places : Places} {waves bytes : Nat} {events : List Event}
     {storing : List Nat} (intervals : rounds.map (·.interval) = storing)
     (each : ∀ round ∈ rounds, round.ok G places waves events = true)
+    (widths : (rounds.all fun round => (Round.widthAt rounds round.interval).beq round.width) = true)
     (spares : events.all (ldsEventSpares storing) = true)
     (loaded : (events.all fun event => isGlobal event || ldsEventOk G places waves bytes storing event) = true) :
     roundsOk rounds G places waves bytes events = true := by
   unfold roundsOk
   dsimp only
-  rw [intervals, spares, loaded, List.all_eq_true.mpr each]
+  rw [intervals, spares, loaded, List.all_eq_true.mpr fun round member =>
+    Bool.and_eq_true_iff.mpr ⟨each round member, List.all_eq_true.mp widths round member⟩]
   rfl
 
 end Shape
@@ -127,9 +129,11 @@ macro "check_rounds " name:ident waves:num rounds:num shape:term:max target:term
         $places wave ($last).interval) = true :=
       Shape.every_wave $(part "numbers") $(← all (waveNumbers.map fun wave => part s!"deltas{wave}"))),
     ← `(theorem $(part "intervals") : List.map Round.interval $list = $storing := by kernel_rfl),
+    ← `(theorem $(part "widths") : (List.all $list fun round =>
+      (Round.widthAt $list round.interval).beq round.width) = true := by kernel_rfl),
     ← `(theorem $(part "listed") : roundsOk $list $G $places $waves $shared $events = true :=
       Shape.rounds_listed $(part "intervals") $(← all (roundNumbers.map fun index => part s!"stored{index}"))
-        $(part "spares") $(part "loaded"))]
+        $(part "widths") $(part "spares") $(part "loaded"))]
   commands := commands ++ #[
     ← `(theorem $(part "code") : Shape.codeOk $target $words = true := by kernel_rfl),
     ← `(theorem $(part "prologue") : prologueOk $target $words 64 (Shape.preloaded $shape) $kernargBytes = true := by

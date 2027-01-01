@@ -74,14 +74,4 @@ def ScratchOverwriteExpected : Prop :=
           else if w.regs.exec[lane] ∧ dst ≤ reg ∧ reg < dst + count
           then (w.regs.vgpr (scratchReg + (slot + (reg - dst))))[lane] else (r.vgpr reg)[lane]
 
-/-- Every other use of a register that an outstanding operation will write is a fault: by an instruction that
-is no scratch load, by a scratch load of a register that a load of another kind writes, and by one that is
-issued behind an operation of `LGKM_CNT` or a flat operation. -/
-def ScratchReloadLimitsExpected : Prop :=
-  ∀ (program : Program) (access : Access) (w : Wave) (instr : Instr) (size : Nat) (op : Pending),
-    w.status = .running → program w.pc = some (instr, size) → op.hazard instr = true →
-    (op ∈ w.vm ∧ ((∀ count dst slot, instr ≠ .scratchLoad count dst slot) ∨
-        ∀ first mask values, op ≠ .deliver first mask values) ∨ op ∈ w.lgkm ∨ op ∈ w.flat) →
-    w.Faulty program access
-
 end AMDGPU.Machine

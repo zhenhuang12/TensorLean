@@ -21,10 +21,10 @@ structure Certified {Group : Type} [DecidableEq Group] {waves : Nat} (target : T
   correct : start.Correct program access final bound
 
 /-- `Certified` for a program in which several waves store to one global cell, or one number to an LDS
-word of `joined`. -/
+cell of `joined`. -/
 structure CertifiedWith {Group : Type} [DecidableEq Group] {waves : Nat} (target : Target)
     (program : Program) (access : Access) (start : Machine Group waves) (shared : Nat → Prop)
-    (result : Memory → Prop) (bound : Nat) (joined : Group → Nat → Prop := fun _ _ => False) : Prop where
+    (result : Memory → Prop) (bound : Nat) (joined : Group → Nat → Number → Prop := fun _ _ _ => False) : Prop where
   spaced : start.Spaced target program
   correct : start.CorrectWith program access shared result bound joined
 

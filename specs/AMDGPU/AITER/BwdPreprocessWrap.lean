@@ -128,7 +128,7 @@ theorem loadsNext_sound {program : Program} {start : Machine Group waves}
 theorem loadsNext_readable {program : Program} {start : Machine Group waves}
     {schedule : List (Machine.Agent Group waves)} {g : Group} {i : Fin waves} {byte : Nat}
     (next : LoadsNext program start schedule g i byte = true) {access : Access} {cells : Nat → Prop}
-    {outcome : Memory → Prop} {bound : Nat} {joined : Group → Nat → Prop}
+    {outcome : Memory → Prop} {bound : Nat} {joined : Group → Nat → Number → Prop}
     (correct : start.CorrectWith program access cells outcome bound joined) : access.readable byte := by
   obtain ⟨m, reachable, running, instr, size, queue, op, fetch, effect, member, positive⟩ :=
     loadsNext_cases next

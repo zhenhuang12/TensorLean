@@ -42,7 +42,7 @@ include correct satisfiable
 
 theorem data_race_free : DataRaceFree target words descriptor kernargs num_warps shared :=
   every_launch correct satisfiable fun _ _ _ _ _ _ launch _ meets m reachable =>
-    ⟨((Plan.outcome_frame_expected _ _ _ _ _ _ _ _ _ launch meets).1 m reachable).2.2.2 (fun _ => id) fun _ _ => id, meets.no_fault m reachable, meets.progress m reachable⟩
+    ⟨((Plan.outcome_frame_expected _ _ _ _ _ _ _ _ _ launch meets).1 m reachable).2.2.2 (fun _ => id) fun _ _ _ => id, meets.no_fault m reachable, meets.progress m reachable⟩
 
 theorem terminates : Terminates target words descriptor kernargs num_warps shared :=
   every_launch correct satisfiable fun _ _ _ _ _ bound _ _ meets => by

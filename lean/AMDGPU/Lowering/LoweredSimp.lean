@@ -278,6 +278,13 @@ theorem read_int [RatCast 𝕜] (memory : Memory) (address : ℤ) (width : Width
   unfold read
   split <;> simp_all [load_int]
 
+/-- A stored integer is, as a real, its value. -/
+theorem read_int_toReal [Field 𝕜] (memory : Memory) (address : ℤ) (width : Width) (signed : Bool)
+    (x : 𝕜) : (read memory address (.int width signed)).bind SrcValue.toReal? = some x ↔
+      0 ≤ address ∧ (loadInt memory address.toNat width signed : 𝕜) = x := by
+  rw [read_int]
+  split <;> simp_all [SrcValue.toReal?]
+
 /-- A flag at an address is its byte. -/
 theorem read_bool [RatCast 𝕜] (memory : Memory) (address : ℤ) :
     read (𝕜 := 𝕜) memory address .bool =
@@ -700,7 +707,7 @@ macro_rules
       SrcType.width?, floatWidth_fp32, floatWidth_bf16, floatWidth_fp16, floatWidth_e4m3fn,
       floatWidth_e4m3fnuz, floatWidth_e5m2, floatWidth_e5m2fnuz, bytes_w8, bytes_w16, bytes_w32,
       bytes_w64, element_not_negative, same_read_int, same_read_bool, same_read_float,
-      read_float_toReal, toReal?_ofReal, read_float_eq floatWidth_fp32,
+      read_int_toReal, read_float_toReal, toReal?_ofReal, read_float_eq floatWidth_fp32,
       read_float_eq floatWidth_bf16, read_float_eq floatWidth_fp16,
       read_float_eq floatWidth_e4m3fn, read_float_eq floatWidth_e4m3fnuz,
       read_float_eq floatWidth_e5m2, read_float_eq floatWidth_e5m2fnuz, same_real_iff,

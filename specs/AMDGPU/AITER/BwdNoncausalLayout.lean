@@ -32,6 +32,14 @@ theorem build_expected : BuildExpected := by
     · unfold AttnFwd.Fixed
       decide
 
+theorem mem_spec_expected : MemSpecExpected := by
+  intro 𝕜 _ _ _ contract member
+  simp only [List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with rfl | rfl <;>
+    exact ⟨descriptor_expected, rfl, divisibility_expected, rfl, rfl⟩
+
+theorem sizes_expected : SizesExpected := fun _ _ _ _ => ⟨rfl, rfl⟩
+
 theorem supported_expected : SupportedExpected := by
   intro 𝕜 _ _ _ sizes
   refine check_ok rfl ?_ ?_ <;> repeat' refine List.forall_mem_cons.mpr ⟨?_, ?_⟩
@@ -135,22 +143,21 @@ theorem pre_expected : PreExpected := by
   norm_num [Numerics.sigmaRange]
 
 theorem domain_expected : DomainExpected := by
-  intro B Hk G D Lq Lk input some uncapped plain
-  have batch : Nonempty (Fin B) := ⟨⟨0, some⟩⟩
+  intro B Hk G D Lq Lk input uncapped plain
   rw [pre_expected, dq_dk_dv_pre_expected]
   have capped : input.flash.softcap = 0 := uncapped
   have slopes : input.flash.alibi_slopes = none := plain
   have scale : accumScale input.flash = input.scale_softmax := ite_eq_left capped
   rw [scale]
-  simp only [SettingsInRange, capped, slopes, forall_const]
+  simp only [SettingsInRange, capped, slopes]
   constructor
-  · rintro ⟨q, k, v, s, o, t, m, x, y⟩
-    refine ⟨fun zero => ?_, q, k, v, ⟨s, by norm_num, .inl trivial, fun _ given => nomatch given⟩, o, t, m, x, y,
-      fun _ _ _ => trivial⟩
+  · rintro ⟨q, k, v, s, o, t, m, few⟩
+    refine ⟨fun zero => ?_, q, k, v, ⟨s, by norm_num, .inl trivial, fun _ given => nomatch given⟩, o, t, m,
+      fun b => (few b).1, fun b => (few b).2, fun _ _ _ _ _ => trivial⟩
     have positive : (0 : ℝ) < 1 / 2 ^ 126 := by positivity
     linarith [s.1]
   · rintro ⟨-, q, k, v, ⟨s, -⟩, o, t, m, x, y, -⟩
-    exact ⟨q, k, v, s, o, t, m, x, y⟩
+    exact ⟨q, k, v, s, o, t, m, fun b => ⟨x b, y b⟩⟩
 
 theorem tolerance_domain_expected : ToleranceDomainExpected := by
   intro B Hk G D Lq Lk
@@ -197,7 +204,7 @@ theorem lse_range_alone : LseRangeAlone := by
   have within : (spec 1 2 1 128 128 128).Pre () largeInput := by
     refine (pre_expected _ _ _ _ _ _ _).mpr ?_
     norm_num [largeInput]
-  refine ⟨largeInput, within, (domain_expected _ _ _ _ _ _ _ one_pos rfl rfl).mp within, rfl, rfl, rfl, rfl,
+  refine ⟨largeInput, within, (domain_expected _ _ _ _ _ _ _ rfl rfl).mp within, rfl, rfl, rfl, rfl,
     fun b j g d => ?_, fun b j h d => ?_, fun small => ?_⟩
   · have gradient : ((spec 1 2 1 128 128 128).f_math () largeInput).dv b j g d =
         128 * (Real.exp 4608 * 6) := by
@@ -261,7 +268,7 @@ theorem launch_exists : LaunchExists := by
     · have small : Real.log 128 ≤ 584 :=
         (Real.log_le_sub_one_of_pos (by norm_num)).trans (by norm_num)
       have large : 0 ≤ Real.log 128 := Real.log_nonneg (by norm_num)
-      refine ⟨?_, ?_, ?_, ?_, ?_, ?_, fun b h i => ⟨?_, small⟩, ?_, ?_⟩ <;>
+      refine ⟨?_, ?_, ?_, ?_, ?_, ?_, fun b h i => ⟨?_, small⟩, ?_⟩ <;>
         norm_num [sampleInput, AttnFwd.sampleInput]
       linarith
     · rw [probability_eq, sample_probability]

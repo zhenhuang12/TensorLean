@@ -89,12 +89,14 @@ def SomeLaunchFails (limit : Launch → Prop) (property : Property) (target : Ta
       Applies limit variant abi firmware kernargs l start ∧ ¬property
         ⟨target, Decode.program entries, l, l.access abi.kernargBytes shared, _, start⟩
 
-/-- Two waves store the same number to one LDS word. The order of such stores shows at most in the bits
-of a NaN. The PTX Goals admit the same case (`BenignSharedOverlap`). -/
+/-- Two waves store the same binary32 numbers to one LDS cell, each with an access of the same address and
+width that covers the byte. The order of such stores shows at most in the bits of a NaN. The PTX Goals
+admit the same case (`BenignSharedOverlap`). -/
 def Benign (a b : Pending) (space : Space) (byte : Nat) : Prop :=
   space = .lds ∧ ¬a.ReadsAt .lds byte ∧ ¬b.ReadsAt .lds byte ∧
-    ∃ x ∈ a.stores .lds, ∃ y ∈ b.stores .lds, x.1 = y.1 ∧ a.size = 4 ∧ b.size = 4 ∧
-      x.1 ≤ byte ∧ byte < x.1 + 4 ∧ F32.SameNumber x.2 y.2
+    a.width = b.width ∧ ∃ i j address v w, a.access? i = some (address, v) ∧
+      b.access? j = some (address, w) ∧ address ≤ byte ∧ byte < address + a.width ∧
+      Number.fp32.Same a.width v w
 
 /-- In every reachable state conflicting operations of two waves are benign, and an unfinished
 workgroup can go on. -/

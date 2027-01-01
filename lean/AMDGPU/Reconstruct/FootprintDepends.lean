@@ -42,7 +42,7 @@ theorem le_foldr (first : Nat) : ∀ list : List Nat, first ≤ list.foldr Nat.m
 /-- An operation reads neither the final memory nor LDS from interval `count` on. -/
 def Within (count : Nat) : Op → Prop
   | .readGlobal true _ | .readBuffer true _ => False
-  | .readLds interval _ | .readTransposed _ interval _ _ => interval < count
+  | .readLds interval _ | .readTransposed _ interval _ _ | .readBytes _ interval _ _ => interval < count
   | _ => True
 
 theorem eval_agree {count : Nat} {env env' : Env} (h : Agree count env env') {op : Op}
@@ -68,7 +68,7 @@ theorem eval_agree {count : Nat} {env env' : Env} (h : Agree count env env') {op
     · rfl
     · simp only [Op.eval, Nat.zero_add, lds interval within]
     · rfl
-  | readTransposed target interval delta upper =>
+  | readTransposed target interval delta upper | readBytes target interval delta upper =>
     rcases args with _ | ⟨a, _ | ⟨b, rest⟩⟩
     · rfl
     · simp only [Op.eval, Nat.zero_add, lds interval within]
@@ -87,7 +87,8 @@ theorem depth_within {node : Node} {args : List (Option Nat)} {count : Nat}
   · cases eq
   · rename_i op; cases eq; rw [op]; exact le_foldr _ counts
   · rename_i op; cases eq; rw [op]; exact le_foldr _ counts
-  · rename_i a b c d
+  · rename_i op; cases eq; rw [op]; exact le_foldr _ counts
+  · rename_i a b c d e
     cases eq
     refine ⟨?_, (le_foldr 0 counts).2⟩
     unfold Within
@@ -96,6 +97,7 @@ theorem depth_within {node : Node} {args : List (Option Nat)} {count : Nat}
     · exact b _ ‹_›
     · exact absurd ‹_› (c _ _)
     · exact absurd ‹_› (d _ _ _ _)
+    · exact absurd ‹_› (e _ _ _ _)
     · trivial
 
 theorem depends_agree {G : Graph} (wf : G.Wf) {id : Id} (inside : id < G.size) {count : Nat}
@@ -146,7 +148,7 @@ theorem denote_env {env env' : Env} {G : Graph} {op : SymOp}
   | nload form dst low high address delta old =>
     simp only [SymOp.ids, List.mem_cons, forall_eq_or_imp] at h
     simp only [SymOp.denote, mask h.1 h.2.1, h.2.2.1, bytes h.2.2.2]
-  | sload | tload =>
+  | sload | tload | bload =>
     simp only [SymOp.ids, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp,
       forall_eq] at h
     simp only [SymOp.denote, h]
@@ -169,7 +171,8 @@ theorem denote_env {env env' : Env} {G : Graph} {op : SymOp}
           bytes fun id m => h.2.2 id (.inl m)]
     simp only [SymOp.denote]
     rw [mask h.1 h.2.1]
-    exact congrArg (Pending.store _) (List.flatMap_congr fun lane _ => by rw [words])
+    refine congrArg (fun writes => Pending.store _ writes _) (List.flatMap_congr fun lane _ => ?_)
+    rw [words]
 
 /-- What `early` establishes for an event with an operation. -/
 theorem early_ids {G : Graph} (wf : G.Wf) {intervals interval : Nat} {op : SymOp}

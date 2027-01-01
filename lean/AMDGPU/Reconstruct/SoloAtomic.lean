@@ -147,7 +147,7 @@ def wrote (i : Fin 2) : List (Nat × Word) :=
     (32 + 16 * i.val + 8, 0xffffffff),
     (32 + 16 * i.val + 12, BitVec.ofNat 32 (2 * i.val + 1))]
 
-def result (i : Fin 2) : Pending := .store .global (wrote i)
+def result (i : Fin 2) : Pending := .store .global (wrote i) 2
 
 def owner (byte : Nat) : Option (Unit × Fin 2) :=
   if byte < 16 then some ((), 0) else if byte < 32 then some ((), 1) else none
@@ -189,7 +189,7 @@ theorem updates (op : WideAtomicOp) (i : Fin 2) (next : Nat) :
 
 theorem results (op : WideAtomicOp) (i : Fin 2) (next : Nat) :
     Instr.effect (.store 2 10 (.global 12 0)) (loaded op i) next = .memory .vm (result i) := by
-  refine congrArg (fun writes => Effect.memory .vm (.store .global writes)) ?_
+  refine congrArg (fun writes => Effect.memory .vm (.store .global writes 2)) ?_
   revert i
   cases op <;> decide +kernel
 

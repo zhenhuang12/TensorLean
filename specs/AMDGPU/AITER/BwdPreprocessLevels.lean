@@ -218,6 +218,12 @@ def reductionOf (s : Shape) (last : SymPoint) (events : List Event) (rounds : Li
   let places := Checked.places G s.waves events
   rounds.foldlM (fun reduction round => s.nextLevel G places events round reduction) ⟨[], [], []⟩
 
+/-- How many words an LDS access of the interval stores. -/
+def wordsIn (interval : Nat) (events : List Event) : Nat :=
+  (events.findSome? fun
+    | .access at_ (.store _ _ (.lds _) _ words) => if at_ = interval then some words else none
+    | _ => none).getD 1
+
 /-- The rounds of a run. -/
 def roundsOf (s : Shape) (last : SymPoint) (events : List Event) : List Round := Id.run do
   let places := Checked.places last.regs.graph s.waves events
@@ -234,7 +240,8 @@ def roundsOf (s : Shape) (last : SymPoint) (events : List Event) : List Round :=
           match table[word]?.join with
           | some first => if first.wave ≠ site.wave then owned := false
           | none => table := table.set! word (some site)
-      rounds := rounds ++ [⟨interval, table.size, table.toList.map (·.getD ⟨0, 0, 0, 0, 0⟩), owned⟩]
+      rounds := rounds ++ [⟨interval, table.size, table.toList.map (·.getD ⟨0, 0, 0, 0, 0⟩), owned,
+        if owned then 1 else wordsIn interval events⟩]
   return rounds
 
 end Shape

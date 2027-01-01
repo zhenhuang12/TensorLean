@@ -539,7 +539,7 @@ theorem _root_.AMDGPU.StraightLine.Trace.dsWrite_valid_mixed {Group : Type} {wav
         C.mixed T.group (T.point n).interval ((T.v n addr lane).toNat + word.2 + k)) :
     MemoryValidWith T.plan C access T.group i (T.point n) (.dsWrite align addr words, size) := by
   obtain ⟨writes, effect, all⟩ := T.dsWrite_effect (size := size) aligned
-  refine fun _ => ⟨_, _, effect, .inr (Plan.mixed_store_expected _ _ _ _ _ _ _ _ _
+  refine fun _ => ⟨_, _, effect, .inr (Plan.mixed_store_expected _ _ _ _ _ _ _ _ _ _
     fun entry member => ?_)⟩
   obtain ⟨lane, word, listed, rfl⟩ := (all entry).mp member
   exact stored lane word listed

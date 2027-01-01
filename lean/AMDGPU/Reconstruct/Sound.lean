@@ -51,7 +51,7 @@ theorem Inv.writes [Fintype Group] (V : P.ValidWith C program access start path)
       (space = .global ∧ ¬P.Single C .global byte ∧ C.cell byte = none ∧ op.isAtomic = true) ∨
       (space = .global ∧ ∃ entry ∈ op.stores .global, entry.1 ≤ byte ∧ byte < entry.1 + op.size ∧
         C.Takes (g, i) op.size entry) ∨
-      space = .lds ∧ op.isLate = false ∧ op.size = 4 ∧ C.joint g (interval g) byte ≠ none := by
+      space = .lds ∧ op.isLate = false ∧ C.joint g (interval g) byte ≠ none := by
   have w := inv.wave g i
   have holds := w.holds V member
   cases atomic : op.isAtomic with
@@ -63,8 +63,7 @@ theorem Inv.writes [Fintype Group] (V : P.ValidWith C program access start path)
       own | ⟨rfl, takes⟩ | ⟨rfl, plain, joins⟩
     · exact .inl own
     · exact .inr (.inr (.inl ⟨rfl, entry, Pending.puts_global _ ▸ stored, low, high, takes⟩))
-    · exact .inr (.inr (.inr ⟨rfl, plain, joins.1, by
-        rw [joins.joint low high]; exact Option.some_ne_none _⟩))
+    · exact .inr (.inr (.inr ⟨rfl, plain, joins.joint low high⟩))
   | true =>
     have kind := (holds.atomic_writes atomic writes).1
     subst kind
@@ -87,43 +86,80 @@ theorem Inv.reads_sole [Fintype Group] {interval n} {m : Machine Group waves}
 theorem Inv.races_joint [Fintype Group] (V : P.ValidWith C program access start path) {interval n}
     {m : Machine Group waves} (inv : Inv P C path interval n m) {g i j} {a b : Pending}
     (ha : a ∈ (m.wave g i).outstanding) (hb : b ∈ (m.wave g j).outstanding) {byte : Nat}
-    (joint : C.joint g (interval g) byte ≠ none) (conflict : a.Conflicts b .lds byte) :
-    a.SameWord b byte := by
+    {cell : Joint} (joint : C.joint g (interval g) byte = some cell) (conflict : a.Conflicts b .lds byte) :
+    a.SameWord b byte cell.number := by
   have writes_lds : ∀ {k} {op : Pending}, op ∈ (m.wave g k).outstanding → op.WritesAt .lds byte →
-      op.isLate = false ∧ op.size = 4 := by
+      op.isLate = false := by
     intro k op out writes
-    rcases inv.writes V out writes with ⟨sole, -⟩ | ⟨global, -⟩ | ⟨global, -⟩ | ⟨-, plain, size, -⟩
-    · exact absurd sole joint
+    rcases inv.writes V out writes with ⟨sole, -⟩ | ⟨global, -⟩ | ⟨global, -⟩ | ⟨-, plain, -⟩
+    · exact absurd (joint.symm.trans sole) (Option.some_ne_none _)
     · cases global
     · cases global
-    · exact ⟨plain, size⟩
+    · exact plain
   have silent : ∀ {k} {op : Pending}, op ∈ (m.wave g k).outstanding → ¬op.ReadsAt .lds byte := by
     intro k op out reads
     cases kind : op.isAtomic with
-    | false => exact joint (inv.reads_sole out kind reads)
+    | false => exact absurd (joint.symm.trans (inv.reads_sole out kind reads)) (Option.some_ne_none _)
     | true =>
       have holds := (inv.wave g k).holds V out
       cases (holds.atomic_writes kind (Pending.atomic_reads kind reads)).1
-  have listed : ∀ {k} {op : Pending}, op ∈ (m.wave g k).outstanding → op.isLate = false →
-      ∀ x ∈ op.stores .lds, x.1 ≤ byte → byte < x.1 + op.size →
-        C.joint g (interval g) byte = some x.1 ∧ C.joined g (interval g) x.1 x.2 := by
-    intro k op out plain x stored low high
+  obtain ⟨width, lowC, highC, whole⟩ := V.joint_within g (interval g) byte cell joint
+  -- Every entry that touches the cell is a word of it, with a listed value.
+  have joins : ∀ {k} {op : Pending}, op ∈ (m.wave g k).outstanding → op.isLate = false →
+      ∀ x ∈ op.stores .lds, ∀ k' < cell.width, x.1 ≤ cell.address + k' → cell.address + k' < x.1 + op.size →
+        C.Joins g (interval g) op x ∧ C.joint g (interval g) x.1 = some cell := by
+    intro k op out plain x stored k' small low high
     have w := inv.wave g k
     rcases V.stored w.bound (V.outstanding_issued g k _ w.bound op
       ((subset_outstanding w.vm w.lgkm.sub).subset out)) (w.holds V out)
       ((Pending.puts_plain plain).symm ▸ stored) low high with ⟨sole, -⟩ | ⟨global, -⟩ | ⟨-, -, joins⟩
-    · exact absurd sole joint
+    · exact absurd ((whole k' small).symm.trans sole) (Option.some_ne_none _)
     · cases global
-    · exact ⟨joins.joint low high, joins.2.2⟩
+    · refine ⟨joins, ?_⟩
+      obtain ⟨cell', -, -, here, -⟩ := joins
+      have same := here (cell.address + k' - x.1) (by omega)
+      rw [Nat.add_sub_cancel' low, whole k' small] at same
+      have start := here 0 (by omega)
+      rwa [Nat.add_zero, ← same] at start
+  have covers : ∀ {k} {op : Pending}, op ∈ (m.wave g k).outstanding → op.isLate = false →
+      ∀ index x, (op.stores .lds)[index]? = some x → x.1 ≤ byte → byte < x.1 + op.size →
+        cell.width = op.width ∧ ∃ value, op.access? index = some (cell.address, value) ∧
+          C.Lists g (interval g) cell value := by
+    intro k op out plain index x found low high
+    have stored := List.mem_of_getElem? found
+    obtain ⟨here, start⟩ := joins out plain x stored (byte - cell.address) (by omega) (by omega) (by omega)
+    obtain ⟨size, same, -⟩ := here.size stored start
+    obtain ⟨cell', -, -, words, -, access⟩ := here
+    have first := words 0 (by omega)
+    rw [Nat.add_zero, start] at first
+    cases first
+    obtain ⟨value, access⟩ := access index found
+    refine ⟨same, value, access, ?_⟩
+    have listed : ∀ {y}, y ∈ op.stores .lds → ∀ k' < cell.width, y.1 = cell.address + k' →
+        C.joined g (interval g) y.1 y.2 := by
+      intro y stored' k' small eq
+      obtain ⟨-, -, -, -, listed, -⟩ :=
+        (joins out plain y stored' k' small (by omega) (by omega)).1
+      exact listed
+    exact fun k small => listed (Pending.access?_words found access k (same ▸ small)) (4 * k) small rfl
   obtain ⟨writes, other, -⟩ := conflict
-  obtain ⟨plainA, sizeA⟩ := writes_lds ha writes
-  obtain ⟨plainB, sizeB⟩ := writes_lds hb (other.resolve_left (silent hb))
-  refine ⟨⟨plainA, plainB⟩, ⟨silent ha, silent hb⟩, ⟨sizeA, sizeB⟩, ?_⟩
-  intro x storedA y storedB lowA highA lowB highB
-  obtain ⟨hereA, valueA⟩ := listed ha plainA x storedA lowA (sizeA ▸ highA)
-  obtain ⟨hereB, valueB⟩ := listed hb plainB y storedB lowB (sizeB ▸ highB)
-  have same := Option.some.inj (hereA.symm.trans hereB)
-  exact ⟨same, V.joint_same g (interval g) x.1 _ _ valueA (same ▸ valueB)⟩
+  have plainA := writes_lds ha writes
+  have plainB := writes_lds hb (other.resolve_left (silent hb))
+  -- Both operations have the width of the cell.
+  have widths : ∀ {k} {op : Pending}, op ∈ (m.wave g k).outstanding → op.isLate = false →
+      op.WritesAt .lds byte → cell.width = op.width := by
+    intro k op out plain ⟨x, stored, low, high⟩
+    have stored : x ∈ op.stores .lds := by cases op <;> first | exact stored | cases plain
+    obtain ⟨index, found⟩ := List.mem_iff_getElem?.mp stored
+    exact (covers out plain index x found low high).1
+  have sameA := widths ha plainA writes
+  refine ⟨⟨plainA, plainB⟩, ⟨silent ha, silent hb⟩,
+    sameA.symm.trans (widths hb plainB (other.resolve_left (silent hb))), ?_⟩
+  intro index index' x y storedA storedB lowA highA lowB highB
+  obtain ⟨-, v, accessA, listedA⟩ := covers ha plainA index x storedA lowA highA
+  obtain ⟨-, w, accessB, listedB⟩ := covers hb plainB index' y storedB lowB highB
+  exact ⟨cell.address, v, w, accessA, accessB,
+    sameA ▸ V.joint_same g (interval g) byte cell v w joint listedA listedB⟩
 
 /-- Conflicting operations of two waves store to one shared cell, or one number to a joint word. -/
 theorem Inv.races [Fintype Group] (V : P.ValidWith C program access start path) {interval n}
@@ -132,11 +168,12 @@ theorem Inv.races [Fintype Group] (V : P.ValidWith C program access start path) 
     (hb : b ∈ (m.wave h j).outstanding) {space : Space} {byte : Nat} (shared : space = .lds → g = h)
     (conflict : a.Conflicts b space byte) :
     (space = .global ∧ C.cell byte ≠ none ∧ a.SameCell b byte) ∨
-      space = .lds ∧ C.joint g (interval g) byte ≠ none ∧ a.SameWord b byte := by
+      space = .lds ∧ ∃ cell, C.joint g (interval g) byte = some cell ∧ a.SameWord b byte cell.number := by
   by_cases joint : space = .lds ∧ C.joint g (interval g) byte ≠ none
   · obtain ⟨rfl, joint⟩ := joint
     cases shared rfl
-    exact .inr ⟨rfl, joint, inv.races_joint V ha hb joint conflict⟩
+    obtain ⟨cell, joint⟩ := Option.ne_none_iff_exists'.mp joint
+    exact .inr ⟨rfl, cell, joint, inv.races_joint V ha hb joint conflict⟩
   left
   obtain ⟨writes, other, mixed⟩ := conflict
   have cell : ∀ {wave size} {entry : Nat × Word}, C.Takes wave size entry → entry.1 ≤ byte →
@@ -152,7 +189,7 @@ theorem Inv.races [Fintype Group] (V : P.ValidWith C program access start path) 
     | false => exact other.imp_left (⟨rfl, ·⟩)
     | true => exact .inr (other.elim (Pending.atomic_reads kind) id)
   rcases inv.writes V ha writes with ⟨single, ownA⟩ | ⟨rfl, accumulated, alone, atomic⟩ |
-    ⟨rfl, x, storedA, lowA, highA, takesA⟩ | ⟨lds, -, -, here⟩
+    ⟨rfl, x, storedA, lowA, highA, takesA⟩ | ⟨lds, -, here⟩
   rotate_right
   · exact absurd ⟨lds, here⟩ joint
   · -- The second wave cannot own the byte too.
@@ -177,7 +214,7 @@ theorem Inv.races [Fintype Group] (V : P.ValidWith C program access start path) 
       · exact alone ownB
       · exact alone (lds ▸ ownB)
     · rcases inv.writes V hb writes' with ⟨-, own⟩ | ⟨rfl, accumulated, -⟩ |
-        ⟨rfl, y, -, low, high, takes⟩ | ⟨rfl, -, -, here⟩
+        ⟨rfl, y, -, low, high, takes⟩ | ⟨rfl, -, here⟩
       · exact alone own
       · exact accumulated single
       · exact takes.not_single low high single
@@ -351,7 +388,7 @@ theorem ValidWith.correct [Fintype Group] (V : P.ValidWith C program access star
   races m h := by
     obtain ⟨_, _, inv⟩ := Inv.reachable V single sole h
     exact fun _ _ _ _ different _ ha _ hb _ _ shared conflict =>
-      .inl ((inv.races V different ha hb shared conflict).resolve_right fun joint => joint.2.1 (sole _ _ _))
+      .inl ((inv.races V different ha hb shared conflict).resolve_right fun ⟨_, _, joint, _⟩ => absurd (joint.symm.trans (sole _ _ _)) (Option.some_ne_none _))
   progress m h := by obtain ⟨_, _, inv⟩ := Inv.reachable V single sole h; exact inv.progress V
   terminates run steps first step := by
     have : ∀ k ≤ steps, ∃ interval n, Inv P C path interval n (run k) ∧
@@ -379,7 +416,7 @@ theorem Valid.correct [Fintype Group] (V : P.Valid program access start path) :
     no_race := fun m reachable ⟨g, i, h', j, different, a, ha, b, hb, space, byte, shared,
         conflict⟩ =>
       (h.races m reachable g i h' j different a ha b hb space byte shared conflict).elim
-        (·.2.1 rfl) (·.2.1)
+        (·.2.1 rfl) fun ⟨_, _, never, _⟩ => never
     progress := h.progress
     terminates := h.terminates
     result := fun m reachable finished => (h.result m reachable finished).eq }

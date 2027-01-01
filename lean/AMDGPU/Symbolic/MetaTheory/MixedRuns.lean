@@ -178,20 +178,51 @@ section Family
 variable {Group : Type} {waves : Nat} {launch : Launch Group waves} {program : Program} {access : Access}
   {bounds : List Nat} {events : List Event} {last : SymPoint}
 
-variable {joint : Nat → Nat → Prop}
+variable {joint : Shares}
 
 section Joint
 
-variable {G : Graph} {lds : Group → Nat → Memory} {g : Group} {t byte address : Nat}
+variable {G : Graph} {lds : Group → Nat → Memory} {g : Group} {t byte : Nat} {cell : Joint}
 
-theorem joint_iff : (historyCells launch G events joint lds).joint g t byte = some address ↔
-    joint t (byte / 4 * 4) ∧ byte / 4 * 4 = address := by
+theorem joint_iff : (historyCells launch G events joint lds).joint g t byte = some cell ↔
+    joint t (byte / 4 * 4) ∧ joint.cell t byte = cell := by
   classical
   unfold historyCells
   dsimp only
   split
   · rename_i here; simp [here]
   · rename_i free; simp [free]
+
+/-- The bounds of a cell, and that it only depends on the word of the byte. -/
+theorem _root_.AMDGPU.Symbolic.Shares.cell_bounds (joint : Shares) {t : Nat} (byte : Nat) (positive : 0 < joint.words t) :
+    (joint.cell t byte).address ≤ byte ∧ byte < (joint.cell t byte).address + (joint.cell t byte).width ∧
+      (joint.cell t byte).address % 4 = 0 := by
+  have low := Nat.div_mul_le_self (byte / 4) (joint.words t)
+  have high := Nat.lt_div_mul_add (a := byte / 4) positive
+  simp only [Shares.cell]
+  omega
+
+theorem _root_.AMDGPU.Symbolic.Shares.cell_word (joint : Shares) {t : Nat} (byte : Nat) (positive : 0 < joint.words t) :
+    (joint.cell t byte).word byte = byte / 4 * 4 := by
+  have := joint.cell_bounds (t := t) byte positive
+  simp only [Joint.word]; omega
+
+theorem _root_.AMDGPU.Symbolic.Shares.cell_of_word (joint : Shares) {t byte other : Nat} (same : other / 4 = byte / 4) :
+    joint.cell t other = joint.cell t byte := by
+  simp only [Shares.cell, same]
+
+theorem _root_.AMDGPU.Symbolic.Shares.cell_inside (joint : Shares) {t k : Nat} (byte : Nat)
+    (small : k < (joint.cell t byte).width) : joint.cell t ((joint.cell t byte).address + k) = joint.cell t byte ∧
+      ((joint.cell t byte).address + k) / 4 * 4 =
+        4 * (byte / 4 / joint.words t * joint.words t + k / 4) := by
+  simp only [Shares.cell] at small ⊢
+  have quotient : (4 * (byte / 4 / joint.words t * joint.words t) + k) / 4 =
+      byte / 4 / joint.words t * joint.words t + k / 4 := by omega
+  have less : k / 4 < joint.words t := by omega
+  rw [quotient]
+  refine ⟨?_, Nat.mul_comm _ _⟩
+  rw [show (byte / 4 / joint.words t * joint.words t + k / 4) / joint.words t = byte / 4 / joint.words t by
+    rw [Nat.add_comm, Nat.add_mul_div_right _ _ (by omega), Nat.div_eq_of_lt less, Nat.zero_add]]
 
 theorem ldsOwner_joint (here : joint t (byte / 4 * 4)) :
     (historyPlan launch G events joint lds).ldsOwner g t byte = none := by
@@ -210,7 +241,7 @@ def storesUnder (launch : Launch Group waves) (G : Graph) (events : List Event)
   lds g := historyStores launch G events g (lds g)
 
 /-- What is left to prove of the operations of a run. -/
-structure MixedFacts (joint : Nat → Nat → Prop) (launch : Launch Group waves) (access : Access) (G : Graph)
+structure MixedFacts (joint : Shares) (launch : Launch Group waves) (access : Access) (G : Graph)
     (events : List Event) : Prop where
   words : ∀ g lds interval, Words (historyStores launch G events g lds interval)
   owner : ∀ g lds interval, (∀ address, ¬joint interval address) →
@@ -220,6 +251,16 @@ structure MixedFacts (joint : Nat → Nat → Prop) (launch : Launch Group waves
     ∀ i, ∀ entry ∈ historyStores launch G events g lds interval i, joint interval entry.address
   covered : ∀ g lds interval address, joint interval address →
     ∃ i, ∃ entry ∈ historyStores launch G events g lds interval i, entry.address = address
+  /-- All words of a cell are joint. -/
+  whole : ∀ interval address, joint interval address → ∀ k < joint.words interval,
+    joint interval (4 * (address / 4 / joint.words interval * joint.words interval + k))
+  positive : ∀ interval address, joint interval address → 0 < joint.words interval
+  /-- There each access of a store writes one cell. -/
+  accesses : ∀ g i lds interval address, joint interval address → ∀ op, Event.access interval op ∈ events →
+    ∀ (index : Nat) (entry : Nat × Word), ((op.denote (historyEnv launch g i lds) G).stores .lds)[index]? = some entry →
+      (op.denote (historyEnv launch g i lds) G).width = 4 * joint.words interval ∧
+        ∃ value, (op.denote (historyEnv launch g i lds) G).access? index =
+          some ((joint.cell interval entry.1).address, value)
   same : ∀ (c : History launch G events) g interval address, joint interval address →
     ∀ i, ∀ a ∈ historyStores launch G events g (c.1 g) interval i, a.address = address →
     ∀ j, ∀ b ∈ historyStores launch G events g (c.1 g) interval j, b.address = address →
@@ -328,8 +369,14 @@ theorem MixedFacts.holds (facts : MixedFacts joint launch access G events) (wf :
       · obtain ⟨four, aligned⟩ : pending.size = 4 ∧ entry.1 % 4 = 0 := facts.words g _ _ i _ (toLds entry stored)
         have word : ∀ k < 4, (entry.1 + k) / 4 * 4 = entry.1 := fun k small => by omega
         by_cases here : joint interval entry.1
-        · refine .inr (.inr (.inr ⟨rfl, four, fun k small => ?_, here, i, _, toLds entry stored, rfl, rfl⟩))
-          exact joint_iff.mpr ⟨by rwa [word k small], word k small⟩
+        · have accesses := facts.accesses g i (c.1 g) _ _ here op member
+          rw [eq] at accesses
+          obtain ⟨index, found⟩ := List.mem_iff_getElem?.mp stored
+          refine .inr (.inr (.inr ⟨rfl, joint.cell interval entry.1, (accesses index entry found).1.symm,
+            (joint.cell_word _ (facts.positive _ _ here)).trans (by omega),
+            fun k small => ?_, ⟨here, i, _, toLds entry stored, rfl, rfl⟩,
+            fun index found => (accesses index entry found).2⟩))
+          exact joint_iff.mpr ⟨by rwa [word k (four ▸ small)], joint.cell_of_word (by omega)⟩
         · refine .inr (.inr (.inl ⟨rfl, fun k small => ⟨?_, trivial⟩⟩))
           refine (ldsOwner_free (by rwa [word k (four ▸ small)])).trans ?_
           exact writer_owner (facts.owner g (c.1 g) interval (facts.unowned (toLds entry stored) here))
@@ -348,7 +395,7 @@ structure EnteredWith (P : Plan Group waves) (C : Cells Group waves) (program : 
     ({ regs := .launch known, pc := pc } : SymPoint).Describes (planEnv P launch g i) y
 
 /-- The points that the waves of a history pass, after operations that store nothing. -/
-structure Traced (joint : Nat → Nat → Prop) (program : Program) (access : Access) (start : Machine Group waves)
+structure Traced (joint : Shares) (program : Program) (access : Access) (start : Machine Group waves)
     (c : History launch G events) (final : Nat) (count : Group → Fin waves → Nat)
     (silent : Group → Fin waves → List (Nat × Pending)) (point : Group → Fin waves → Nat → Point)
     (y : Group → Fin waves → Point) : Prop where
@@ -436,12 +483,24 @@ theorem Traced.valid (traced : Traced joint program access start c final count s
   joint_apart := fun g t byte some => by
     obtain ⟨address, some⟩ := Option.ne_none_iff_exists'.mp some
     exact ldsOwner_joint (joint_iff.mp some).1
-  joint_within := fun g t byte address some => by
-    obtain ⟨-, rfl⟩ := joint_iff.mp some
-    omega
+  joint_within := fun g t byte cell some => by
+    obtain ⟨here, rfl⟩ := joint_iff.mp some
+    obtain ⟨low, high, -⟩ := joint.cell_bounds byte (facts.positive _ _ here)
+    refine ⟨.inr ⟨_, rfl⟩, low, high, fun k small => ?_⟩
+    obtain ⟨same, word⟩ := joint.cell_inside byte small
+    refine joint_iff.mpr ⟨?_, same⟩
+    rw [word]
+    have := facts.whole _ _ here (k / 4) (by simp only [Shares.cell] at small; omega)
+    rwa [Nat.mul_div_cancel _ (by decide : 0 < 4)] at this
   joint_same := by
-    rintro g t address _ _ ⟨here, i, a, first, atA, rfl⟩ ⟨-, j, b, second, atB, rfl⟩
-    exact facts.same c g t address here i a first atA j b second atB
+    rintro g t byte cell v w some first second
+    obtain ⟨-, rfl⟩ := joint_iff.mp some
+    refine Number.same_words fun k small => ?_
+    have small : 4 * k < (joint.cell t byte).width := Nat.mul_lt_mul_of_pos_left small (by decide)
+    obtain ⟨here, i, a, first, atA, valueA⟩ := first k small
+    obtain ⟨-, j, b, second, atB, valueB⟩ := second k small
+    have same := facts.same c g t _ here i a first atA j b second atB
+    rwa [valueA, valueB] at same
   joint_unread := fun g i n le op member byte reads => by
     by_contra some
     obtain ⟨address, some⟩ := Option.ne_none_iff_exists'.mp some
@@ -515,12 +574,12 @@ end Traced
 theorem MixedFacts.joins (facts : MixedFacts joint launch access G events)
     (wf : G.Wf) (time : timely G bounds events = true) (c : History launch G events) (g : Group) (t : Nat)
     (value : Nat → Word) (inside : ∃ byte, (historyCells launch G events joint c.1).joint g t byte ≠ none)
-    (listed : ∀ byte address, (historyCells launch G events joint c.1).joint g t byte = some address →
-      (historyCells launch G events joint c.1).joined g t address (value address)) :
+    (listed : ∀ byte cell, (historyCells launch G events joint c.1).joint g t byte = some cell →
+      (historyCells launch G events joint c.1).joined g t (cell.word byte) (value (cell.word byte))) :
     ∃ c' : History launch G events, (∀ h s, h ≠ g ∨ s ≤ t → c'.1 h s = c.1 h s) ∧
       (∀ byte, (historyCells launch G events joint c.1).joint g t byte = none → c'.1 g (t + 1) byte = c.1 g (t + 1) byte) ∧
-      ∀ byte address, (historyCells launch G events joint c.1).joint g t byte = some address →
-        c'.1 g (t + 1) byte = wordByte (value address) (byte - address) := by
+      ∀ byte cell, (historyCells launch G events joint c.1).joint g t byte = some cell →
+        c'.1 g (t + 1) byte = wordByte (value (cell.word byte)) (byte - cell.word byte) := by
   classical
   obtain ⟨byte, some⟩ := inside
   obtain ⟨address, some⟩ := Option.ne_none_iff_exists'.mp some
@@ -535,19 +594,22 @@ theorem MixedFacts.joins (facts : MixedFacts joint launch access G events)
       exact free i entry member ⟨by omega, by omega⟩
     · obtain ⟨four, aligned⟩ := facts.words g _ _ i entry member
       have inside := facts.listed g (c.1 g) t _ here i entry member
-      obtain ⟨-, j, last, member', there, same⟩ := listed entry.address entry.address
-        (joint_iff.mpr ⟨by rwa [show entry.address / 4 * 4 = entry.address by omega], by omega⟩)
+      have listed := listed entry.address _
+        (joint_iff.mpr ⟨by rwa [show entry.address / 4 * 4 = entry.address by omega], rfl⟩)
+      rw [joint.cell_word _ (facts.positive _ _ here), show entry.address / 4 * 4 = entry.address by omega] at listed
+      obtain ⟨-, j, last, member', there, same⟩ := listed
       refine ⟨j, last, member', there, fun k small => ?_⟩
       dsimp only [after]
       rw [show (entry.address + k) / 4 * 4 = entry.address by omega, ite_eq_left inside, same,
         show (entry.address + k) % 4 = k by omega]
   obtain ⟨c', before, now⟩ := c.replace wf time (facts.words g) settled
   refine ⟨c', before, fun byte none => (congrFun now byte).trans (ite_eq_right fun here => ?_),
-    fun byte address some => (congrFun now byte).trans ?_⟩
+    fun byte cell some => (congrFun now byte).trans ?_⟩
   · exact Option.some_ne_none _ ((joint_iff.mpr ⟨here, rfl⟩).symm.trans none)
   · obtain ⟨here, rfl⟩ := joint_iff.mp some
     refine (ite_eq_left here).trans ?_
-    rw [show byte - byte / 4 * 4 = byte % 4 by omega]
+    rw [joint.cell_word _ (facts.positive _ _ here),
+      show byte - byte / 4 * 4 = byte % 4 by omega]
 
 theorem historyCells_joint (lds lds' : Group → Nat → Memory) :
     (historyCells launch G events joint lds').joint = (historyCells launch G events joint lds).joint := rfl

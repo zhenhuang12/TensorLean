@@ -23,7 +23,7 @@ theorem Op.eval_settled {interval : Nat} {env env' : Env} (same : env.SameUntil 
   | readLds read delta =>
     have eq := lds read (Nat.ble_eq.mp settled)
     rcases args with _ | ⟨a, _ | ⟨b, rest⟩⟩ <;> simp [Op.eval, start, start', eq]
-  | readTransposed target read delta upper =>
+  | readTransposed target read delta upper | readBytes target read delta upper =>
     have eq := lds read (Nat.ble_eq.mp settled)
     rcases args with _ | ⟨a, _ | ⟨b, rest⟩⟩ <;> simp [Op.eval, start, start', eq]
   | readGlobal final delta =>
@@ -83,7 +83,7 @@ theorem SymOp.denote_env {G : Graph} {env env' : Env} {op : SymOp}
     simp only [SymOp.ids, List.mem_cons, forall_eq_or_imp] at same
     simp only [SymOp.denote, laneWords_env same.1 same.2.1 same.2.2.1 same.2.2.2, laneMask, same.1, same.2.1, same.2.2.1,
       Address.byte?_env same.2.2.2]
-  | sload | tload =>
+  | sload | tload | bload =>
     simp only [SymOp.ids, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp,
       forall_eq] at same
     simp only [SymOp.denote, same]
@@ -109,7 +109,8 @@ theorem SymOp.denote_env {G : Graph} {env env' : Env} {op : SymOp}
       unfold laneMask; rw [same.1, same.2.1]
     simp only [SymOp.denote]
     rw [mask]
-    exact congrArg (Pending.store _) (List.flatMap_congr fun lane _ => by rw [words])
+    refine congrArg (fun writes => Pending.store _ writes _) (List.flatMap_congr fun lane _ => ?_)
+    rw [words]
 
 section
 

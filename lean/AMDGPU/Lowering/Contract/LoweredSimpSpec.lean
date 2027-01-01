@@ -1,3 +1,4 @@
+import AMDGPU.Lowering.Contract.LowerSpec
 import AMDGPU.Lowering.LoweredSimp
 import Mathlib.Basic.Real.Basic
 
@@ -27,6 +28,21 @@ def IndexIntegersExpected : Prop :=
     ¬InShape shape [] ∧ ¬InShape shape [a] ∧ ¬InShape shape [a, b, c]) ∧
   ∀ (shape : Shape) (ints : List ℤ), InShape shape ints ↔ ∃! i : Index shape, i.toInts = ints
 
+/-- An index as integers, for every shape: its place in the outermost dimension, and after it the
+integers of the index into that row. A scalar's index has none. -/
+def IndexIntsExact : Prop :=
+  (∀ i : Index .scalar, i.toInts = []) ∧
+  ∀ (size : ℕ) (rest : Fin size → Shape) (i : Fin size) (inner : Index (rest i)),
+    Index.toInts (shape := .dim size rest) ⟨i, inner⟩ = (i.val : ℤ) :: inner.toInts
+
+/-- Integers are in a shape exactly where the first is a place in the outermost dimension and the others
+are in the shape of that row, for every shape. -/
+def InShapeExact : Prop :=
+  (∀ ints, InShape .scalar ints ↔ ints = []) ∧
+  ∀ (size : ℕ) (rest : Fin size → Shape) (ints : List ℤ),
+    InShape (.dim size rest) ints ↔
+      ∃ (i : Fin size) (inner : List ℤ), ints = (i.val : ℤ) :: inner ∧ InShape (rest i) inner
+
 /-- Integers of every width, signed in two's complement and unsigned. -/
 def LoadIntExpected : Prop :=
   ∀ (memory : Memory) (address : ℕ),
@@ -39,6 +55,36 @@ def LoadIntExpected : Prop :=
     loadInt memory address .w32 true = low.toInt ∧ loadInt memory address .w32 false = low.toNat ∧
     loadInt memory address .w64 true = double.toInt ∧
     loadInt memory address .w64 false = double.toNat
+
+/-- The loads the tactic leaves are those of memory: `loadNat` is the number in the bytes, and with
+it, `loadInt` and `floatValue` a value of any type is loaded. -/
+def LoadTermsExpected : Prop :=
+  ∀ {𝕜 : Type} [Field 𝕜] (memory : Memory) (address : ℕ),
+    let load (type : SrcType) : Option (SrcValue 𝕜) := MemRead.load memory address type
+    (∀ count, loadNat memory address count = littleEndian memory address count) ∧
+    (∀ width signed, load (.int width signed) = some (.int (loadInt memory address width signed))) ∧
+    load .bool = some (.int (loadNat memory address 1)) ∧
+    (∀ target, load (.pointer target) = some (.pointer (loadNat memory address 8) target)) ∧
+    ∀ format, load (.float format) = (storedBytes (.float format)).bind fun count =>
+      (floatValue format (loadNat memory address count)).map fun value => .real (inField value)
+
+/-- The conditions the tactic leaves for each element are together what a tolerance asks of a tensor,
+for every tolerance that compares elements and any choices by format. -/
+def ToleranceTermsExpected : Prop :=
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] {ι : Type} [Fintype ι]
+    (stored exact scale : ι → Option (SrcValue 𝕜)) (format : ι → Option FloatFormat),
+    let holds (tolerance : Option Tolerance) : Prop :=
+      ToleranceHolds tolerance stored exact scale format
+    let meets (tolerance : Option Tolerance) : Prop := Meets tolerance stored exact scale format
+    let every (condition : ι → Prop) (tolerance : Option Tolerance) : Prop :=
+      (holds tolerance ↔ ∀ i, condition i) ∧ (meets tolerance ↔ ∀ i, condition i)
+    every (fun i => ElementHolds none (stored i) (exact i)) none ∧
+    every (fun i => ElementHolds (some .intermediate) (stored i) (exact i)) (some .intermediate) ∧
+    (∀ p q, every (fun i => ElementHolds (some (.allclose p q)) (stored i) (exact i))
+      (some (.allclose p q))) ∧
+    (∀ p q, every (fun i => ScaledHolds p q (stored i) (exact i) (scale i)) (some (.scaled p q))) ∧
+    ∀ choices, every (fun i => ChoiceHolds choices (format i) (stored i) (exact i) (scale i))
+      (some (.byFormat choices))
 
 /-- One element against `allclose`: a bound relative to the specified real, exact infinities, and no
 missing value. Without a tolerance the element is exact. -/
@@ -107,6 +153,52 @@ def FeatureViewsExpected : Prop :=
       (∀ x, values.bias = some x → holds .fp16 2 (pointer 16 + 2) x) ∧
       ∀ i : Fin m, ∃ a : ℝ, holds .fp32 4 (pointer 8 + 4 * i) a ∧
         |a - values.result i| ≤ p + q * |values.result i|
+
+/-- A vector behind the pointer argument at offset 0, with a tolerance. -/
+def vectorView {α : Type} [HasSpecEntryType α] (n : ℕ) (tolerance : Tolerance) :
+    TensorLayout ((Fin n → α) × (Fin n → α)) :=
+  { shape := .dim n fun _ => .scalar, tensor := Prod.fst, var := fun _ => .var "Y"
+    f_layout := some fun i => .lit (i : ℕ), tolerance := some tolerance, scale := some Prod.snd }
+
+/-- Tolerances of every kind that compares elements, to arithmetic. By format, an intermediate choice
+is exact and a test of the whole tensor accepts no element. A scale may be an integer, and so may the
+stored elements, here signed 64-bit ones. -/
+def ToleranceViewsExpected : Prop :=
+  ∀ (n : ℕ) (p q : ℚ) (L : Dispatch) (memory : Memory),
+    let binding (type : SrcType) := Binding.ofVars [("Y", .kernarg 0 (.pointer type))]
+    let place (bytes : ℕ) (i : Fin n) : ℤ :=
+      (L.kernarg.read 4 ++ L.kernarg.read 0).toNat + bytes * (i : ℕ)
+    let code (bytes : ℕ) (i : Fin n) : ℕ := littleEndian memory (place bytes i).toNat bytes
+    let holds (format : FloatFormat) (bytes : ℕ) (i : Fin n) (x : ℝ) : Prop :=
+      ∃ r : ℚ, (r : ℝ) = x ∧ registerValue (FloatCode.decode format (.ofNat _ (code bytes i))) =
+        some (.ofReal r)
+    (∀ x s : Fin n → ℝ,
+      let choices : Tolerance := .byFormat [(.bf16, .intermediate), (.fp16, .relMax p q),
+        (.e4m3fn, .byFormat [(.e4m3fn, .allclose p q)]), (.fp32, .scaled p q)]
+      let meets (format : FloatFormat) : Prop :=
+        lower (𝕜 := ℝ) (binding (.float format)) L [vectorView n choices] (x, s) memory
+      (meets .bf16 ↔ ∀ i, holds .bf16 2 i (x i)) ∧ (meets .fp16 ↔ n = 0) ∧ (meets .e4m3fn ↔ n = 0) ∧
+      (meets .e5m2 ↔ ∀ i, holds .e5m2 1 i (x i)) ∧
+      (meets .fp32 ↔ ∀ i, ∃ a, holds .fp32 4 i a ∧ |a - x i| ≤ p * |s i| + q)) ∧
+    ∀ x s : Fin n → ℤ,
+      (lower (𝕜 := ℝ) (binding (.float .fp32)) L [vectorView n (.scaled p q)] (x, s) memory ↔
+        ∀ i, ∃ a, holds .fp32 4 i a ∧ |a - x i| ≤ p * |(s i : ℝ)| + q) ∧
+      (lower (𝕜 := ℝ) (binding (.int .w64 true)) L [vectorView n (.scaled p q)] (x, s) memory ↔
+        ∀ i, |((BitVec.ofNat 64 (code 8 i)).toInt : ℝ) - x i| ≤ p * |(s i : ℝ)| + q)
+
+/-- Signed 64-bit arguments, as a value and as a stride. -/
+def WideArgumentsExpected : Prop :=
+  ∀ (n : ℕ) (k : ℤ) (x : Fin n → ℤ) (L : Dispatch) (memory : Memory),
+    let stride : BitVec 64 := L.kernarg.read 12 ++ L.kernarg.read 8
+    let place (i : Fin n) : ℤ :=
+      (L.kernarg.read 4 ++ L.kernarg.read 0).toNat + 4 * ((i : ℕ) * stride.toInt)
+    lower (𝕜 := ℝ) (Binding.ofVars [("X", .kernarg 0 (.pointer (.int .w32 true))),
+        ("stride", .kernarg 8 (.int .w64 true))]) L
+      [({ shape := .scalar, tensor := Prod.fst, var := .var "stride", f_layout := none } :
+          TensorLayout (ℤ × (Fin n → ℤ))),
+       { shape := .dim n fun _ => .scalar, tensor := Prod.snd, var := fun _ => .var "X"
+         f_layout := some fun i => .mul (.lit (i : ℕ)) (.var "stride") }] (k, x) memory ↔
+      stride.toInt = k ∧ ∀ i, 0 ≤ place i ∧ (memory.read (place i).toNat).toInt = x i
 
 structure NotationInput (n : ℕ) where
   allocated : Tensor ℝ [n]
@@ -289,11 +381,11 @@ def nestedCondition : Layout.Expr := .ite (.var "a") (.var "b") (.lit 0)
 reals or of a real and an integer, a variable the kernel was compiled without, a condition that is
 itself conditional, and an element of an array that is missing or itself chosen. -/
 def ConditionViewsExpected : Prop :=
-  ∀ (r s : ℚ) (z : ℤ) (L : Dispatch) (memory : Memory),
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] (r s : ℚ) (z : ℤ) (L : Dispatch) (memory : Memory),
     let a := loadInt L.kernarg 16 .w32 true
     let b := loadInt L.kernarg 20 .w32 true
     let holds (condition : Layout.Expr) : Prop :=
-      lower (𝕜 := ℚ) (conditionBinding r s) L [chosenView condition] z memory
+      lower (𝕜 := 𝕜) (conditionBinding r s) L [chosenView condition] z memory
     let word (k : ℕ) : Prop := loadInt memory (loadNat L.kernarg 0 8 + 4 * k) .w32 true = z
     let chosen (p : Prop) : Prop := (p → word 1) ∧ (¬p → word 2)
     let third (array : ℕ) : ℤ := loadInt memory (loadNat L.kernarg array 8 + 12) .w32 true
@@ -301,9 +393,9 @@ def ConditionViewsExpected : Prop :=
     (holds (.var "mode") ↔ word 1) ∧ (holds (.var "empty") ↔ word 2) ∧
     (holds (.var "Q") ↔ chosen (pointerAt L 8 ≠ 0)) ∧
     (holds (.lt (.lit 0) (.var "Q")) ↔ chosen (0 < pointerAt L 8)) ∧
-    (holds (.lt (.var "r") (.var "s")) ↔ chosen (r < s)) ∧
-    (holds (.le (.var "r") (.lit 5)) ↔ chosen (r ≤ 5)) ∧
-    (holds (.lt (.lit 5) (.var "r")) ↔ chosen (5 < r)) ∧
+    (holds (.lt (.var "r") (.var "s")) ↔ chosen ((r : 𝕜) < s)) ∧
+    (holds (.le (.var "r") (.lit 5)) ↔ chosen ((r : 𝕜) ≤ 5)) ∧
+    (holds (.lt (.lit 5) (.var "r")) ↔ chosen (5 < (r : 𝕜))) ∧
     (holds (.var "missing") ↔ word 2) ∧ (holds (.lt (.var "missing") (.lit 1)) ↔ word 2) ∧
     (holds (.le (.lit 1) (.var "missing")) ↔ word 2) ∧
     (holds nestedCondition ↔ chosen (a ≠ 0 ∧ b ≠ 0)) ∧
@@ -341,8 +433,8 @@ def CompiledRealExpected : Prop :=
 optional output behind a pointer that a condition chooses. -/
 def WrittenViewsExpected : Prop :=
   ∀ (L : Dispatch) (memory : Memory),
-    (∀ (n k : ℕ) (x : Fin n → ℤ),
-      lower (𝕜 := ℚ) (Binding.ofVars [("X", .kernarg 0 (.pointer (.int .w32 true)))]) L
+    (∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] (n k : ℕ) (x : Fin n → ℤ),
+      lower (𝕜 := 𝕜) (Binding.ofVars [("X", .kernarg 0 (.pointer (.int .w32 true)))]) L
         [{ shape := .dim n fun _ => .scalar, tensor := (id : (Fin n → ℤ) → Fin n → ℤ)
            var := fun _ => .var "X"
            f_layout := some fun i => ((i : ℕ) : Layout.Expr) * (k : Layout.Expr) }] x memory ↔

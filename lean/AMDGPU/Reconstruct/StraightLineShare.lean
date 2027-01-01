@@ -195,7 +195,7 @@ theorem dsWrite64_valid_mixed {addr data offset size : Nat}
     MemoryValidWith T.plan C access T.group i (T.point n) (.dsWrite64 addr data offset, size) := by
   obtain ⟨writes, effect, all⟩ := T.dsWrite64_effect (n := n) (addr := addr) (data := data)
     (offset := offset) (size := size)
-  refine fun _ => ⟨_, _, effect, .inr (Plan.mixed_store_expected _ _ _ _ _ _ _ _ _
+  refine fun _ => ⟨_, _, effect, .inr (Plan.mixed_store_expected _ _ _ _ _ _ _ _ _ _
     fun entry member => ?_)⟩
   obtain ⟨lane, rfl | rfl⟩ := (all entry).mp member
   · exact words lane _ (.inl rfl)

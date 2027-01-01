@@ -2,7 +2,7 @@ import AMDGPU.Reconstruct.Choices
 import AMDGPU.Reconstruct.JointSpec
 import AMDGPU.Reconstruct.Refute
 
-/-! Test programs in which two waves store to one LDS word. They correspond to no kernel. -/
+/-! Test programs in which two waves store to one LDS cell. They correspond to no kernel. -/
 
 namespace AMDGPU.Plan
 
@@ -10,14 +10,15 @@ namespace AMDGPU.Plan
 theorem rejected {waves : Nat} {program : Program} {access : Access} {start : Machine Unit waves}
     {i j : Fin waves} {first second : Pending → Prop} {byte : Nat} (different : i ≠ j)
     (reached : ∃ m, Machine.Reachable program start m ∧ ∃ a ∈ (m.wave () i).outstanding,
-      ∃ b ∈ (m.wave () j).outstanding, first a ∧ second b ∧ a.Conflicts b .lds byte ∧ ¬a.SameWord b byte) :
+      ∃ b ∈ (m.wave () j).outstanding, first a ∧ second b ∧ a.Conflicts b .lds byte ∧
+        ∀ number, ¬a.SameWord b byte number) :
     Rejected program access start i j first second byte := by
   refine ⟨reached, fun shared outcome bound joined correct => ?_⟩
   obtain ⟨m, reachable, a, ha, b, hb, -, -, conflict, other⟩ := reached
   rcases correct.races m reachable () i () j (by simpa using different) a ha b hb .lds byte (fun _ => rfl)
-    conflict with ⟨global, -⟩ | ⟨-, -, same⟩
+    conflict with ⟨global, -⟩ | ⟨-, number, -, same⟩
   · cases global
-  · exact other same
+  · exact other number same
 
 namespace Joint
 
@@ -50,11 +51,21 @@ def fork (last : Instr) : Program :=
 
 /-- The operation is a store of the words. -/
 def isWords (writes : List (Nat × Word)) : Pending → Bool
-  | .store .lds list => decide (list = writes)
+  | .store .lds list 1 => decide (list = writes)
   | _ => false
 
-def isByte (writes : List (Nat × Word)) : Pending → Bool
-  | .nstore .lds false list => decide (list = writes)
+/-- The operation is a store of accesses of 8 bytes. -/
+def isPairs (writes : List (Nat × Word)) : Pending → Bool
+  | .store .lds list 2 => decide (list = writes)
+  | _ => false
+
+/-- The operation is a store of accesses of 16 bytes. -/
+def isQuads (writes : List (Nat × Word)) : Pending → Bool
+  | .store .lds list 4 => decide (list = writes)
+  | _ => false
+
+def isNarrow (short : Bool) (writes : List (Nat × Word)) : Pending → Bool
+  | .nstore .lds narrow list => decide (narrow = short) && decide (list = writes)
   | _ => false
 
 def isLoad : Pending → Bool
@@ -67,10 +78,23 @@ theorem of_isWords {writes op} (h : isWords writes op = true) : op = .store .lds
   · rw [of_decide_eq_true h]
   · cases h
 
-theorem of_isByte {writes op} (h : isByte writes op = true) : op = .nstore .lds false writes := by
-  unfold isByte at h
+theorem of_isPairs {writes op} (h : isPairs writes op = true) : op = .store .lds writes 2 := by
+  unfold isPairs at h
   split at h
   · rw [of_decide_eq_true h]
+  · cases h
+
+theorem of_isQuads {writes op} (h : isQuads writes op = true) : op = .store .lds writes 4 := by
+  unfold isQuads at h
+  split at h
+  · rw [of_decide_eq_true h]
+  · cases h
+
+theorem of_isNarrow {short writes op} (h : isNarrow short writes op = true) : op = .nstore .lds short writes := by
+  unfold isNarrow at h
+  split at h
+  · simp only [Bool.and_eq_true, decide_eq_true_eq] at h
+    rw [h.1, h.2]
   · cases h
 
 theorem of_isLoad {op} (h : isLoad op = true) : op.ReadsAt .lds 0 := by
@@ -120,11 +144,15 @@ theorem other_number_expected : OtherNumberExpected := by
   obtain rfl := of_isWords second
   refine ⟨m, reachable, _, ha, _, hb, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩,
     ⟨writes_word (by omega) (by omega), .inr (writes_word (by omega) (by omega)), by simp [Pending.isAtomic]⟩,
-    fun same => ?_⟩
-  have number := (same.same (0, pair.1) (by simp [Pending.stores]) (0, pair.2) (by simp [Pending.stores])
-    (by simp) (by simp) (by simp) (by simp)).2
+    fun number same => ?_⟩
+  obtain ⟨address, v, w, first, second, values⟩ := same.same 0 0 (0, pair.1) (0, pair.2) rfl rfl
+    (by simp) (by simp [Pending.size]) (by simp) (by simp [Pending.size])
+  cases first
+  cases second
+  have width : (Pending.store .lds [(0, pair.1)]).width = 4 := rfl
+  rw [width] at values
   simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-  rcases member with rfl | rfl <;> revert number <;> unfold F32.SameNumber <;> decide +kernel
+  rcases member with rfl | rfl <;> cases number <;> revert values <;> decide +kernel
 
 open Joint in
 theorem other_address_expected : OtherAddressExpected := by
@@ -137,26 +165,86 @@ theorem other_address_expected : OtherAddressExpected := by
   obtain rfl := of_isWords second
   refine ⟨m, reachable, _, ha, _, hb, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩,
     ⟨writes_word (by omega) (by omega), .inr (writes_word (by omega) (by omega)), by simp [Pending.isAtomic]⟩,
-    fun same => ?_⟩
-  have address := (same.same (0, 0) (by simp [Pending.stores]) (2, 0) (by simp [Pending.stores])
-    (by simp) (by simp) (by simp) (by simp)).1
-  cases address
+    fun number same => ?_⟩
+  obtain ⟨address, v, w, first, second, -⟩ := same.same 0 0 (0, 0) (2, 0) rfl rfl
+    (by simp) (by simp [Pending.size]) (by simp) (by simp [Pending.size])
+  cases first
+  cases second
+
+open Joint in
+theorem other_half_expected : OtherHalfExpected := by
+  refine ⟨code [.narrowStore true false 2 (.lds 1 0), .waitcnt none true, .endpgm], access,
+    launch fun i => { value := if i = 0 then 1 else 2 }, rejected (by decide) ?_⟩
+  obtain ⟨m, reachable, a, ha, b, hb, first, second⟩ := reach (i := 0) (j := 1)
+    (first := isNarrow true [(0, 1)]) (second := isNarrow true [(0, 2)])
+    (program := code [.narrowStore true false 2 (.lds 1 0), .waitcnt none true, .endpgm])
+    (start := launch fun i : Fin 2 => { value := if i = 0 then 1 else 2 })
+    (schedule := [.issue () 0, .issue () 1]) (by decide +kernel)
+  obtain rfl := of_isNarrow first
+  obtain rfl := of_isNarrow second
+  refine ⟨m, reachable, _, ha, _, hb, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩,
+    ⟨⟨(0, 1), by simp [Pending.written, Pending.stores], by simp, by simp [Pending.size]⟩,
+      .inr ⟨(0, 2), by simp [Pending.written, Pending.stores], by simp, by simp [Pending.size]⟩,
+      by simp [Pending.isAtomic]⟩, fun number same => ?_⟩
+  obtain ⟨address, v, w, first, second, values⟩ := same.same 0 0 (0, 1) (0, 2) rfl rfl
+    (by simp) (by simp [Pending.size]) (by simp) (by simp [Pending.size])
+  cases first
+  cases second
+  have width : (Pending.nstore .lds true [(0, 1)]).width = 2 := rfl
+  rw [width] at values
+  cases number <;> revert values <;> decide +kernel
+
+open Joint in
+theorem shifted_pair_expected : ShiftedPairExpected := by
+  refine ⟨code [.dsWrite64 1 2 0, .waitcnt none true, .endpgm], { access with ldsBytes := 16 },
+    launch fun i => { address := if i = 0 then 0 else 4 }, rejected (by decide) ?_⟩
+  obtain ⟨m, reachable, a, ha, b, hb, first, second⟩ := reach (i := 0) (j := 1)
+    (first := isPairs [(0, 0), (4, 0)]) (second := isPairs [(4, 0), (8, 0)])
+    (program := code [.dsWrite64 1 2 0, .waitcnt none true, .endpgm])
+    (start := launch fun i : Fin 2 => { address := if i = 0 then 0 else 4 })
+    (schedule := [.issue () 0, .issue () 1]) (by decide +kernel)
+  obtain rfl := of_isPairs first
+  obtain rfl := of_isPairs second
+  refine ⟨m, reachable, _, ha, _, hb, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩,
+    ⟨⟨(4, 0), by simp [Pending.written, Pending.stores], by simp, by simp [Pending.size]⟩,
+      .inr ⟨(4, 0), by simp [Pending.written, Pending.stores], by simp, by simp [Pending.size]⟩,
+      by simp [Pending.isAtomic]⟩, fun number same => ?_⟩
+  obtain ⟨address, v, w, first, second, -⟩ := same.same 1 0 (4, 0) (4, 0) rfl rfl
+    (by simp) (by simp [Pending.size]) (by simp) (by simp [Pending.size])
+  cases first
+  cases second
+
+open Joint in
+theorem other_pair_width_expected : OtherPairWidthExpected := by
+  refine ⟨fork (.dsWrite64 1 2 0), access, launch fun i => { other := i = 1 }, rejected (by decide) ?_⟩
+  obtain ⟨m, reachable, a, ha, b, hb, first, second⟩ := reach (i := 0) (j := 1)
+    (first := isWords [(0, 0)]) (second := isPairs [(0, 0), (4, 0)])
+    (program := fork (.dsWrite64 1 2 0)) (start := launch fun i : Fin 2 => { other := i = 1 })
+    (schedule := [.issue () 0, .issue () 0, .issue () 1, .issue () 1]) (by decide +kernel)
+  obtain rfl := of_isWords first
+  obtain rfl := of_isPairs second
+  refine ⟨m, reachable, _, ha, _, hb, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩,
+    ⟨writes_word (by omega) (by omega), .inr ⟨(0, 0), by simp [Pending.written, Pending.stores],
+      by simp, by simp [Pending.size]⟩, by simp [Pending.isAtomic]⟩, fun number same => ?_⟩
+  exact absurd same.width (by simp [Pending.width])
+
+theorem format_expected : FormatExpected := by unfold FormatExpected; decide +kernel
 
 open Joint in
 theorem other_width_expected : OtherWidthExpected := by
   refine ⟨fork (.narrowStore false false 2 (.lds 1 0)), access, launch fun i => { other := i = 1 },
     rejected (by decide) ?_⟩
   obtain ⟨m, reachable, a, ha, b, hb, first, second⟩ := reach (i := 0) (j := 1)
-    (first := isWords [(0, 0)]) (second := isByte [(0, 0)])
+    (first := isWords [(0, 0)]) (second := isNarrow false [(0, 0)])
     (program := fork (.narrowStore false false 2 (.lds 1 0)))
     (start := launch fun i : Fin 2 => { other := i = 1 })
     (schedule := [.issue () 0, .issue () 0, .issue () 1, .issue () 1]) (by decide +kernel)
   obtain rfl := of_isWords first
-  obtain rfl := of_isByte second
+  obtain rfl := of_isNarrow second
   refine ⟨m, reachable, _, ha, _, hb, ⟨rfl, rfl⟩, ⟨rfl, rfl⟩,
     ⟨writes_word (by omega) (by omega), .inr ⟨(0, 0), by simp [Pending.written, Pending.stores],
-      by simp, by simp [Pending.size]⟩, by simp [Pending.isAtomic]⟩, fun same => ?_⟩
-  exact absurd same.words.2 (by simp [Pending.size])
+      by simp, by simp [Pending.size]⟩, by simp [Pending.isAtomic]⟩, fun number same => ?_⟩
+  exact absurd same.width (by simp [Pending.width, Pending.size])
 
 open Joint in
 theorem third_reader_expected : ThirdReaderExpected := by
@@ -173,15 +261,16 @@ theorem third_reader_expected : ThirdReaderExpected := by
     m', reachable', _, ha', _, hb', ?_, ?_⟩
   · exact ⟨m, reachable, _, ha, _, hb, ⟨rfl, rfl⟩, of_isLoad second,
       ⟨writes_word (by omega) (by omega), .inl (of_isLoad second), by simp [Pending.isAtomic]⟩,
-      fun same => same.silent.2 (of_isLoad second)⟩
+      fun number same => same.silent.2 (of_isLoad second)⟩
   · exact ⟨writes_word (by omega) (by omega), .inr (writes_word (by omega) (by omega)),
       by simp [Pending.isAtomic]⟩
-  · refine ⟨⟨rfl, rfl⟩, ⟨?_, ?_⟩, ⟨rfl, rfl⟩, fun x hx y hy _ _ _ _ => ?_⟩
+  · refine ⟨⟨rfl, rfl⟩, ⟨?_, ?_⟩, rfl, fun i j x y hx hy _ _ _ _ => ?_⟩
     · simp [Pending.ReadsAt, Pending.reads]
     · simp [Pending.ReadsAt, Pending.reads]
-    · obtain rfl : x = (0, 0) := by simpa [Pending.stores] using hx
-      obtain rfl : y = (0, 0) := by simpa [Pending.stores] using hy
-      exact ⟨rfl, rfl, fun _ => rfl⟩
+    · match i, j with
+      | 0, 0 => exact ⟨0, 0, 0, rfl, rfl, Number.Same.refl (by decide) 0⟩
+      | i + 1, _ => simp [Pending.stores] at hx
+      | 0, j + 1 => simp [Pending.stores] at hy
 
 namespace JointWord
 
@@ -222,7 +311,7 @@ def plan (c : Fin 2) : Plan Unit 2 where
 
 /-- Both waves store to the word in the first interval. -/
 def cells : Cells Unit 2 where
-  joint _ interval byte := if interval = 0 ∧ byte < 4 then some 0 else none
+  joint _ interval byte := if interval = 0 ∧ byte < 4 then some { address := 0 } else none
   joined _ interval address value := interval = 0 ∧ address = 0 ∧ ∃ i, value = number i
 
 /-- The registers after the load. -/
@@ -324,7 +413,12 @@ theorem next (c i : Fin 2) (n : Nat) (less : n < 7) :
       | global => simp [share, Pending.stores] at member
       | lds =>
         obtain rfl : entry = (0, number i) := by simpa [share, Pending.stores] using member
-        exact .inr (.inr (.inr ⟨rfl, rfl, fun k small => by simp [cells, point, small], rfl, rfl, i, rfl⟩))
+        refine .inr (.inr (.inr ⟨rfl, { address := 0 }, rfl, by simp [Joint.word], fun k small => ?_, ⟨rfl, rfl, i, rfl⟩, fun index found => ?_⟩))
+        · have small : k < 4 := small
+          simp [cells, point, small]
+        · match index with
+          | 0 => exact ⟨_, rfl⟩
+          | index + 1 => simp [share, Pending.stores] at found
   | 1 => exact .plan (.wait (instr := .waitcnt none true) (size := 1) rfl rfl (quiet_share i) rfl)
   | 2 => exact .plan (.barrier (instr := .barrier) (size := 1) rfl rfl rfl rfl (by simp [point]))
   | 3 =>
@@ -375,11 +469,25 @@ theorem valid (c : Fin 2) : (plan c).ValidWith cells program Joint.access start 
   joint_within _ interval byte address joint := by
     simp only [cells] at joint
     split at joint
-    · rename_i inside; cases joint; omega
+    · rename_i inside
+      cases joint
+      obtain ⟨rfl, small⟩ := inside
+      exact ⟨.inl (Nat.le_refl 4), Nat.zero_le _, by omega, fun k small => by
+        have small : k < 4 := small
+        simp [cells, small]⟩
     · cases joint
   joint_same := by
-    rintro _ _ _ _ _ ⟨-, -, i, rfl⟩ ⟨-, -, j, rfl⟩
-    exact same_number i j
+    intro _ _ _ cell a b joint first second
+    simp only [cells] at joint
+    split at joint
+    swap
+    · cases joint
+    cases joint
+    obtain ⟨-, -, i, first⟩ := first 0 (by decide)
+    obtain ⟨-, -, j, second⟩ := second 0 (by decide)
+    have number := same_number i j
+    rw [← first, ← second] at number
+    exact Number.same_low.mpr number
   joint_unread _ i n le op member byte reads := by
     have le : n ≤ 7 := le
     match n with
@@ -405,8 +513,8 @@ theorem family : Choices plan (fun _ => cells) path program Joint.access start w
   adapts := fun _ _ _ _ _ _ _ _ ⟨_, mixed, _⟩ => mixed.elim
   joins c g interval value less _ values := by
     obtain rfl : interval = 0 := by simpa [path] using less
-    obtain ⟨-, -, i, remains⟩ := values 0 0 (by simp [cells])
-    refine ⟨i, fun h s before => ?_, fun byte other => ?_, fun byte address joint => ?_⟩
+    obtain ⟨-, -, i, remains⟩ := values 0 { address := 0 } (by simp [cells])
+    refine ⟨i, fun h s before => ?_, fun byte other => ?_, fun byte cell joint => ?_⟩
     · obtain rfl : s = 0 := Nat.le_zero.mp (before.resolve_left fun other => other rfl)
       rfl
     · have large : ¬byte < 4 := fun small => by simp [cells, small] at other
@@ -415,6 +523,9 @@ theorem family : Choices plan (fun _ => cells) path program Joint.access start w
       split at joint
       · rename_i inside
         cases joint
+        have word : Joint.word { address := 0 } byte = 0 := by simp [Joint.word]; omega
+        rw [word]
+        change value 0 = number i at remains
         rw [remains]
         simp [plan, Memory.put, inside.2]
       · cases joint
@@ -453,11 +564,14 @@ theorem joint_word_expected : JointWordExpected := by
     races := fun m r g i h j different a ha b hb space byte shared conflict => ?_
     result := fun m r finished => ?_ }⟩, ?_, ?_⟩
   · rcases correct.races m r g i h j different a ha b hb space byte shared conflict with
-      ⟨-, ⟨_, cell⟩, -⟩ | ⟨lds, ⟨_, _, joint⟩, same⟩
+      ⟨-, ⟨_, cell⟩, -⟩ | ⟨lds, _, ⟨_, _, _, joint, rfl⟩, same⟩
     · exact absurd rfl cell
-    · refine .inr ⟨lds, ?_, same⟩
-      by_contra large
-      exact joint (by simp [cells, large])
+    · simp only [cells] at joint
+      split at joint
+      · rename_i inside
+        cases joint
+        exact .inr ⟨lds, _, ⟨inside.2, rfl⟩, same⟩
+      · cases joint
   · obtain ⟨c, outcome⟩ := correct.result m r finished
     have final : m.global = (plan c).globalEnd := funext fun byte => outcome.1 byte rfl
     rw [final]

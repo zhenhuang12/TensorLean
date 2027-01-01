@@ -285,9 +285,9 @@ theorem either_lane_expected : EitherLaneExpected := by
     races := fun m r g i h j different a ha b hb space byte shared conflict => ?_
     result := fun m r finished => ?_ }⟩, ?_⟩
   · rcases correct.races m r g i h j different a ha b hb space byte shared conflict with
-      ⟨-, ⟨_, cell⟩, -⟩ | ⟨-, ⟨_, _, joint⟩, -⟩
+      ⟨-, ⟨_, cell⟩, -⟩ | ⟨-, _, ⟨_, _, _, joint, -⟩, -⟩
     · exact absurd rfl cell
-    · exact absurd rfl joint
+    · cases joint
   · obtain ⟨c, outcome⟩ := correct.result m r finished
     have final : m.global = (plan c).globalEnd := funext fun byte => outcome.1 byte rfl
     rw [final]
