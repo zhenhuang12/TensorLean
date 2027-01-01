@@ -86,7 +86,7 @@ theorem round_wait_expected : RoundWaitExpected Group waves := by
     have := (round_total_expected (state k) 0 opened).2.2.2.2 number
     rwa [show (state k).2.count / 32 = expected by omega] at this
   have result := poll_general (done := fun k => number < (state k).1) (space := .lds) (test := .ltU32)
-    (edge := BitVec.ofNat 32 expected) (stop := stop) (place := place) loop regs steps (fun n later none k after before => ?_)
+    (edge := .lit (BitVec.ofNat 32 expected)) (stop := stop) (place := place) loop regs (by simp) steps (fun n later none k after before => ?_)
     rests.pc rests.running rests.idle one isZero isPlace
   · exact ⟨fun n later => (result.1 n later).imp_right fun inside => inside.1, result.2⟩
   · obtain ⟨opened, count, begun, held⟩ := history k after
