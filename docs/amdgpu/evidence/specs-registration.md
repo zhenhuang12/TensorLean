@@ -47,7 +47,7 @@ gfx950 和 gfx942 使用相同的登记项。21 个规格文件的传递 import 
 
 `ForwardContractExpected` 和 `BackwardContractExpected` 陈述，选中已采集变体的启动满足 `memSpec` 的布局、`vars` 和 `divisibleBy`，且 PTX 的 `Pre` 与 AMD 的 `Pre` 等价。两条命题都包含没有 Q 或 K 的批次。长度上限按批次量化，因此 `B = 0` 时两侧同样不约束长度。
 
-登记生产行时，按 `contracts.py` 的多分派结构为每个变体各写一条 `Contract`，用 `capture_sha256` 区分。`Rejected` 的子义务用 `Skip`，依据是 AITER 的断言位置。`served` 还需要 `<name>/exceeded` 和 `<name>/domain` 两项，仅用于官方程序在部分定义域上出错的情形。`Uncaptured` 的变体补齐之前，对应生产行保持 `todo`。
+登记生产行时，按 `contracts.py` 的多分派结构为每个变体各写一条 `Contract`，用 `capture_sha256` 区分。`Rejected` 的子义务用 `Skip`，依据是 AITER 的断言位置。`served` 还需要 `<name>/exceeded` 和 `<name>/domain` 两项，仅用于官方程序在部分定义域上出错的情形。`Uncaptured` 的变体补齐之前，对应生产行保持 `todo`。命题与 PTX 有任何差异（包括 `served` 结果、排除的输入和额外前提）时不记 `pass`，由用户决定。
 
 ## 逐声明映射
 
