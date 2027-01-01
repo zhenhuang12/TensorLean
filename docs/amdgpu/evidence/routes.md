@@ -319,11 +319,11 @@ ASM 前向和 `dqdkdv` 的 LDS 大小固定，随长度变化的是主循环次�
 | --- | --- | --- |
 | 空行 | `report7a.jsonl`、`report7b.jsonl` | 见 [keyless-rows.md](../differences/keyless-rows.md)。`report7b` 的三个 `ck-d*` 用例因脚本参数错误没有结果 |
 | CK 确定性反向，`(d, d_v)` = (128, 128)、(128, 96)、(96, 128)，200 × 330 | `report7c.jsonl` | dQ、dK、dV 相对误差都在 6.1e-3 至 6.2e-3 |
-| 反例行的启动 | `report8.jsonl`、`report9.jsonl` | `report8` 的 `asm-no-keys` 因脚本参数错误没有启动，以 `report9` 为准 |
+| 反例行的启动，含 CK 和 Triton 的 ALiBi 与局部窗口 | `report8.jsonl`、`report9.jsonl` | `report8` 的 `asm-no-keys` 因脚本参数错误没有启动，以 `report9` 为准 |
 
 ## 未查明
 
 - gfx950 的边界行为只由源码得出，实测限于 [capture-paths.md](capture-paths.md) 的用例。
 - A2 的 `2^31` 溢出、交换布局的 LSE、`dqdkdv` 的 `2^32` 边界和 gfx950 的全部 A1 边界没有实测。gfx950 FP8 只读第一个 descale 也没有实测。
 - CK `OGradDotO` 的循环性质，以及 CK 各填充变体在 `d = 128` 时实际选中哪一个。
-- FP16 合并对象、CK 非确定性和因果反向对象、gfx950 `causal_br_a32`、ASM FP8 对象没有归档。
+- FP16 合并对象、CK 非确定性和因果反向对象、gfx950 `causal_br_a32`、ASM FP8 对象没有归档。`causal_br_a32` 直接从 AITER 仓库的文件反汇编，见 [keyless-rows.md](../differences/keyless-rows.md#amd-的实际行为)。

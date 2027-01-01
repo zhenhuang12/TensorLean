@@ -25,7 +25,7 @@ PTX 证书除正确性之外，还证明了 CUDA kernel 的已知缺陷。这些
 | `fa2-forward` | 固定头数和长度的启动中，全部访问在界内 | PTX 的反例有 32768 个头，由另一个没有证书的代码对象处理，它是否溢出没有查 |
 | `fa2-backward` | 2 个头、每块存储小于 2 GiB 时，全部访问在界内 | 同上。`Lk = 0` 在 AMD 上没有启动错误 |
 
-`Lk = 0` 时 AITER 的 grid 取 `max(Lq, Lk)`（[gfx950 4812–4822](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L4812-L4822)、[gfx942 4790–4800](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L4790-L4800)）。`Lq > 0` 时 kernel 会启动，dQ 为 0，与数学定义一致。
+`Lk = 0` 时 AITER 的 grid 取 `max(Lq, Lk)`（[gfx950 4812–4822](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L4812-L4822)、[gfx942 4790–4800](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L4790-L4800)）。`Lq > 0` 时 kernel 会启动，dQ 为 0，与数学定义一致。这只适用于本页的 Triton 路线。汇编 `dqdkdv` 在 `Lk = 0` 时启动非法，见 [bug-rows.md](bug-rows.md#推荐路线有同类错误)。
 
 本页不声称 AMD 修复了这些缺陷。两边的证明覆盖不同的启动。
 

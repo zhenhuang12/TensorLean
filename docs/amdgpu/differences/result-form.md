@@ -18,7 +18,7 @@
 
 | 差异 | 涉及的范围 | 内容 |
 | --- | --- | --- |
-| 终态 | 全部 | AMD 命题陈述派发结束后内存中的值。证书同时证明每个输出元素都写出，且其他字节不变 |
+| 终态 | 全部 | AMD 命题陈述派发结束后内存中的值。证书同时证明每个输出元素都写出 |
 | 结构结论 | `fa2-convert-gfx950` | `all_structural` 对应的 `WritesLand` 只陈述写入落在 dQ 的行内，相当于七个结论中的 `writes_land` |
 | 求和次序 | `fa2-delta` | `Σ dO * O` 按编译器选定的次序求值，次序随代码对象变化，部分对象还随行号变化。每个乘积恰好出现一次，一条路径上至多 10 次舍入 |
 | 误差界 | `fa2-delta` | 与 PTX 证书相同的界 `33554433 / 2^48 * abs(Σ dO * O) + 415615587582005 / 2^57`，另有按乘积绝对值之和给出的界 |
@@ -28,7 +28,10 @@
 
 `fa2-delta` 的 PTX `final_values` 在 `d091f5de45` 和 `sm90_0fe11858d3` 中另有前提 `SafeFromIssue3162`，AMD 命题没有这一前提，代之以存储大小的范围。
 
-- **内存保护**：没有差异。登记用的 `FrameAndFootprint` 在每个可达状态成立，并约束在途的操作（合流分支主仓 `51cc44a4` 的 `AttentionGoal.lean` 第 82 行，证书仓 `75d9345`）。证书仓中较早的 `frame` 和 `sound` 只约束派发结束时的内存，不用于登记。
+- **内存保护**：登记用的 `FrameAndFootprint` 与 PTX 一样约束每个可达状态，包括在途的操作，并要求输出以外的字节保持初值。这些命题已在合流分支证明，尚未合入 `amdgpu`，所以本页的登记要等合入以后。
+  - 主仓 `a5066445` 加入 `specs/AMDGPU/AITER/AttentionGoal.lean`，`3604f43f` 改为对每种缓存写回结果都成立，定义在第 83 行。
+  - 证书仓 `75d9345` 中，只有两份 `_bwd_preprocess` 和 gfx950 的 `dq_convert` 使用同类命题。6 份 `attn_fwd` 和 gfx950 的 `bwd_kernel_fused_noncausal` 从 `c629443` 起使用，`1ff5c06` 改用写回后的内存。
+  - 较早的 `frame` 和 `sound` 只约束派发结束时的内存，不用于登记。
 - **结构结论**：读取范围由无故障的结论覆盖，元素是否写出由终态的值覆盖。`view_forms`、`output_places`、`cuts_hold` 描述 PTX 程序自己的符号摘要，AMD 没有对应的命题。每个元素只由一个写入者写出（`one_writer`）没有单独陈述。
 
 规格写明的容差如下。前向 O 为 `.scaled (5/100) (1/100000)`（[290](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template.lean#L290)），LSE 为 `.allclose (2/100) (13/10000000)`（[297](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template.lean#L297)），反向的 dQ 累加区、dK、dV 为 `.scaled (7/100) (1/100000)`（[590](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template.lean#L590)、[601](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template.lean#L601)、[608](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template.lean#L608)）。转换的误差相对规格容差的余量见 [dq-convert.md](../evidence/dq-convert.md#容差余量)。

@@ -78,6 +78,8 @@ taskset -c 0-3 nice -n 19 python3 scripts/lint/coverage.py --proofs "$proof_chec
 
 每类差异在 `differences/` 有两个文件。`<类>.md` 是中文说明，`<类>.json` 的字段为 `title`、`modules`（范围的 Lean 定义）和 `scopes`。每个范围写明 `targets`、`goals`、`kernels`、`included`、`excluded`。同一架构、Goal 和 kernel 在一类内只能属于一个范围。合同的命题模块必须导入这些范围定义。
 
+供用户一次看完的总表是 [differences/README.md](differences/README.md)，不计入摘要。测试检查每类和每条未成文条目在其中恰有一行，Goal 数与 JSON 一致。
+
 已知但还没有说明页的差异登记在 `differences/unwritten.json`。每条以短名为键，`reason` 写原因，`scopes` 列出若干组 `targets`、`goals`、`kernels`。符合条目的合同不得记为 `pass` 或 `approved`，可以记为 `review`。
 
 `required.py` 按 kernel 分组，固定每个架构、kernel 和 Goal 必须出现的差异类别，以及用 `?短名` 表示的 `unwritten.json` 条目。同一 kernel 和 Goal 的多行相加。改动页面范围、把 kernel 换成另一个名字、删除一页或一条 `unwritten.json` 条目，都须同时修改这张表，由合同评审核对。写成新页面时，把表中的 `?短名` 换成类名。登记没有差异的证书前，先为它加一个空字符串条目。

@@ -140,6 +140,7 @@ REQUIRED = [
             "forward-even forward-varlen": "address-space layout official-route offsets",
             "forward-varlen": "parameters",
             "forward-varlen forward-any-dim": "forward-lse",
+            "forward-any-dim": "?asm-forward-dim-range",
             "forward-bugs paged-bug": "?bug-rows",
         },
     ),
@@ -174,6 +175,7 @@ REQUIRED = [
         {
             PLAIN: "address-space backward-accumulator backward-natural-log layout official-route offsets parameters",
             f"{PLAIN} {DETERMINISTIC}": f"{OPEN} keyless-rows",
+            DETERMINISTIC: "?asm-deterministic-range",
             "backward-grouped deterministic-grouped": "backward-host-steps",
         },
     ),
@@ -189,6 +191,7 @@ REQUIRED = [
         {
             FORWARD: OPEN_FA2,
             "forward-any-dim": "address-space layout offsets parameters",
+            "forward-even forward-varlen": "?ck-forward-range",
             "forward-varlen forward-any-dim": "forward-lse",
             "forward-bugs paged-bug": "?bug-rows",
         },
