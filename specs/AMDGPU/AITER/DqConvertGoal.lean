@@ -2,6 +2,7 @@ import AMDGPU.AITER.DqConvertCompose
 import AMDGPU.AITER.DqConvertCorrect
 import AMDGPU.Semantics.FloatOpsSpec
 import AMDGPU.Shared.AddressServed
+import AMDGPU.Shared.ExecutionForm
 import AMDGPU.Shared.LayoutServed
 
 /-!

@@ -2,6 +2,7 @@ import AMDGPU.Frontend.DecodeMode
 import AMDGPU.Lowering.Descriptor
 import AMDGPU.Lowering.MemSpec
 import AMDGPU.Reconstruct.OutcomeSpec
+import AMDGPU.Shared.ExecutionForm
 import Mathlib.Basic.Real.Basic
 
 /-!
