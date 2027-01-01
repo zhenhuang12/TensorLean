@@ -84,7 +84,7 @@ PTX 的 [预处理](../../../specs/CUDA/flash_attention_3/src/hopper/flash_bwd_p
 | `fa2-forward-asm` | 两者 | `e222ebdbde`、`sm100_1baba86277`、`sm100_ae8a308958`、`sm90_7a73229ae3` | `Flash2.StartsServed Flash2.asmArrays` | `b > 1`，给出 `cu_seqlens_q`、`cu_seqlens_k`、`leftpad_k`、`seqused_k` 之一，并且没有数组的一侧序列间隔不是相同的整数行 |
 | `fa2-forward-ck` | 两者 | `d2d2148642`、`sm100_025ad74804`、`sm100_ed948d0176`、`sm90_420008ed0f` | `Flash2.StartsServed Flash2.ckArrays` | 同上，`seqused_k` 除外 |
 | `fa2-backward-varlen` | 两者 | `sm100_5be3ae0a6d`、`sm100_c537daee20`、`sm90_1eb1a555e6`、`sm90_4c8bf76e69` | `Flash2.BackwardStartsServed` | `b > 1` 且只给 `cu_seqlens_k`。`b > 1`、只给 `cu_seqlens_q`，并且 K、V、dK、dV 的序列间隔不是相同的整数行 |
-| `fa2-convert` | 两者 | `sm100_34d799a439`、`sm100_92dafa3090`、`sm90_0a3cf1ea0b`、`sm90_8a6783f887` | `Flash2.ConvertServed` | `c ≠ 1` |
+| `fa2-convert` | gfx942 | `sm100_34d799a439`、`sm100_92dafa3090`、`sm90_0a3cf1ea0b`、`sm90_8a6783f887` | `Flash2.ConvertServed` | `c ≠ 1` |
 | `fa3-convert` | 两者 | `f3c61f769c`、`sm90_10e19f702e`、`sm90_62eda604ba` | `Flash3.ConvertServed` | `c ≠ 1` |
 | `fa3-heads-gfx950` | gfx950 | `e518ceb6a5`、`sm90_86c56b7081`、`a432c8a67d`、`b2656a37e7`、`sm90_54aefe98c6`、`sm90_56970d1c5e` | `Flash3.HeadServed true` | `d ≠ d_v`，`d ≤ 64` |
 | `fa3-heads-gfx942` | gfx942 | 同上 6 个 | `Flash3.HeadServed false` | `d ≠ d_v`，`d < 64` |

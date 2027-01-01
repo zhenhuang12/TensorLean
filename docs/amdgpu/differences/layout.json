@@ -118,7 +118,6 @@
     },
     "fa2-convert": {
       "targets": [
-        "gfx950",
         "gfx942"
       ],
       "goals": [
@@ -128,6 +127,19 @@
         "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_8a6783f887/Goal.lean"
       ],
       "included": "全部启动，累加区按 Workspace.splitAccumPlace 存放。",
+      "excluded": "把这些中间量放在 PTX 布局的位置，以及 PTX 为取整和间隔多留的行和列。"
+    },
+    "fa2-convert-gfx950": {
+      "targets": [
+        "gfx950"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_34d799a439/Goal.lean",
+        "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_92dafa3090/Goal.lean",
+        "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_0a3cf1ea0b/Goal.lean",
+        "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_8a6783f887/Goal.lean"
+      ],
+      "included": "全部启动，累加区按 Workspace.accumPlace 存放，分片数为 1。",
       "excluded": "把这些中间量放在 PTX 布局的位置，以及 PTX 为取整和间隔多留的行和列。"
     },
     "fa3-preprocess": {

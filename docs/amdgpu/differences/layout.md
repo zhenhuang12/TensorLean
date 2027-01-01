@@ -59,7 +59,7 @@
 - `fa2-dot-keep` 的证书用 AITER Triton 的 `_bwd_preprocess`。宿主默认分配不取整的 Delta，位置与上表相同（定长 [gfx950 284–286](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/interface_v2.py#L284-L286)、[gfx942 283–285](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/interface_v2.py#L283-L285)，变长 [gfx950 628](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/interface_v2.py#L628)、[gfx942 627](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/interface_v2.py#L627)）。
 - FA3 预处理的 Delta 步长是任意参数，`odo` 可以直接表达，所以该范围只涉及累加区。
 - 定长且 `Lq` 是 128 的倍数时，FA2 的 Delta 位置与 PTX 相同。累加区的位置在任何长度上都不同。
-- F2-8 与 F3-5 的推荐实现是 CK，F2-9 与 F3-6 非确定性行的推荐实现是 AITER 汇编。两者的累加区在变长时不同，AITER 先排头后排序列，CK 先排序列后排头。命题按各 kernel 自己的布局写，不能把这两个证明直接拼成一次反向。
+- F2-8 与 F3-5 的推荐实现是 CK，gfx950 的 F2-8 首批证书用的是 AITER 汇编 `dq_convert`。F2-9 与 F3-6 非确定性行的推荐实现是 AITER 汇编。两者的累加区在变长时不同，AITER 先排头后排序列，CK 先排序列后排头。命题按各 kernel 自己的布局写，不能把这两个证明直接拼成一次反向。
 
 ## 实测
 
@@ -74,7 +74,7 @@
 
 ## 各 Goal 的范围
 
-gfx950 与 gfx942 相同。前向的定义在 `AMDGPU.Shared.Flash2` 下，中间量的位置在 `AMDGPU.Shared.Workspace` 下。
+除标明架构的行外，gfx950 与 gfx942 相同。前向的定义在 `AMDGPU.Shared.Flash2` 下，中间量的位置在 `AMDGPU.Shared.Workspace` 下。
 
 | 范围 | Goal | 定义 | 排除 |
 | --- | --- | --- | --- |
@@ -86,7 +86,8 @@ gfx950 与 gfx942 相同。前向的定义在 `AMDGPU.Shared.Flash2` 下，中�
 | `fa2-dot-clear` | `sm100_c606f5f821`、`sm100_eb7de73db1`、`sm90_73490b0a0e`、`sm90_82bb0af90f` | `rowPlace`、`accumPlace` | PTX 的存放位置 |
 | `fa2-dot-keep` | `d091f5de45`、`sm100_2f93d3fb32`、`sm100_f64cc1f00b`、`sm90_0fe11858d3` | `rowPlace` | PTX 的存放位置 |
 | `fa2-backward` | `cc284c516e`、`sm100_007c00fefd`、`sm100_f1c1de48c8`、`sm90_2547bedbce`、`sm100_5be3ae0a6d`、`sm100_c537daee20`、`sm90_1eb1a555e6`、`sm90_4c8bf76e69` | `rowPlace`、`accumPlace` | PTX 的存放位置 |
-| `fa2-convert` | `sm100_34d799a439`、`sm100_92dafa3090`、`sm90_0a3cf1ea0b`、`sm90_8a6783f887` | `splitAccumPlace` | PTX 的存放位置 |
+| `fa2-convert`，gfx942 | `sm100_34d799a439`、`sm100_92dafa3090`、`sm90_0a3cf1ea0b`、`sm90_8a6783f887` | `splitAccumPlace` | PTX 的存放位置 |
+| `fa2-convert-gfx950`，gfx950 | 同上 4 个 | `accumPlace` | PTX 的存放位置 |
 | `fa3-preprocess` | `e518ceb6a5`、`sm90_86c56b7081` | `accumPlace` | PTX 的存放位置 |
 | `fa3-backward-asm` | `a432c8a67d`、`b2656a37e7`、`sm90_54aefe98c6`、`sm90_56970d1c5e` | `rowPlace`、`accumPlace` | PTX 的存放位置 |
 | `fa3-backward-ck` | `e671f468a0`、`sm90_0b2555204f`、`sm90_0fb4469546`、`sm90_4a765dea3e` | `rowPlace`、`splitAccumPlace` | PTX 的存放位置 |

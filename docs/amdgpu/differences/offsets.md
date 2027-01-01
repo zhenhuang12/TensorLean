@@ -54,7 +54,7 @@ PTX 规格的步长是整数变量，偏移按 64 位地址计算，没有 32 �
 | 前向，129 条序列、128 头、65536 行，第 129 条的 LSE 从 2^32 字节处开始 | 该条的 8388608 个 LSE 全部没有写出，第 1 条的 LSE 被它的值覆盖。抽查的第 2、128 条正确 |
 | 前向，K 的第 5 条序列从 4294966784 字节处开始，头步长 256 字节 | 头 0、1 正确。头 2、3 的 LSE 相对误差为 1.5e-2、1.9e-2，正常为 5e-8 |
 | gfx942 `odo`，O 或 dO 的第 5 条序列从 2^32 字节处开始 | Delta 的相对误差为 1.36、1.40。O 的情形中，结果等于用第 1 条序列的 O 算出的值。第 4 条序列从 3221225472 字节处开始，结果正确 |
-| `dq_convert`，两条序列相隔 2^32 字节 | 有对真实程序的反例证明，见 [dq-convert.md](../evidence/dq-convert.md#地址上限)。F2-8、F3-5 现改用 CK，不再使用该 kernel |
+| `dq_convert`，两条序列相隔 2^32 字节 | 有对真实程序的反例证明，见 [dq-convert.md](../evidence/dq-convert.md#地址上限)。gfx950 的 F2-8 证书使用该 kernel，范围见 [dq-convert-range.md](dq-convert-range.md)。gfx942 的 F2-8 和两架构的 F3-5 用 CK |
 | gfx950 的任何边界，`dqdkdv` 的边界，CK 的 2^31 溢出 | 没有实测 |
 
 ## 各 Goal 的范围
@@ -69,7 +69,7 @@ PTX 规格的步长是整数变量，偏移按 64 位地址计算，没有 32 �
 | `fa2-dot-gfx950` | gfx950 | `odo` | `sm100_c606f5f821`、`sm100_eb7de73db1`、`sm90_73490b0a0e`、`sm90_82bb0af90f` | `Flash2.DotOffsetsGfx950` |
 | `fa2-dot-gfx942` | gfx942 | `odo` | 同上 4 个 | `Flash2.DotOffsetsGfx942` |
 | `fa2-backward` | 两者 | `dqdkdv` | `cc284c516e`、`sm100_007c00fefd`、`sm100_f1c1de48c8`、`sm90_2547bedbce`、`sm100_5be3ae0a6d`、`sm100_c537daee20`、`sm90_1eb1a555e6`、`sm90_4c8bf76e69` | `Flash2.BackwardOffsets` |
-| `fa2-convert` | 两者 | `FmhaBwdConvertQGradKernel` | `sm100_34d799a439`、`sm100_92dafa3090`、`sm90_0a3cf1ea0b`、`sm90_8a6783f887` | `Flash2.ConvertOffsets` |
+| `fa2-convert` | gfx942 | `FmhaBwdConvertQGradKernel` | `sm100_34d799a439`、`sm100_92dafa3090`、`sm90_0a3cf1ea0b`、`sm90_8a6783f887` | `Flash2.ConvertOffsets` |
 | `fa3-dot-gfx950` | gfx950 | `odo` | `e518ceb6a5`、`sm90_86c56b7081` | `Flash3.DotOffsetsGfx950` |
 | `fa3-dot-gfx942` | gfx942 | `odo` | 同上 2 个 | `Flash3.DotOffsetsGfx942` |
 | `fa3-backward-asm` | 两者 | `dqdkdv` | `a432c8a67d`、`b2656a37e7`、`sm90_54aefe98c6`、`sm90_56970d1c5e` | `Flash3.BackwardOffsets` |

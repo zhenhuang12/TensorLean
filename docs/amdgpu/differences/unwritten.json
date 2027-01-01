@@ -35,17 +35,6 @@
       "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean"
     ]
   },
-  "`dq_convert` 一次只转换一个分片，只接受定长，没有比例参数，偏移不得回绕": {
-    "targets": [
-      "gfx950"
-    ],
-    "goals": [
-      "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_34d799a439/Goal.lean",
-      "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_92dafa3090/Goal.lean",
-      "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_0a3cf1ea0b/Goal.lean",
-      "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_8a6783f887/Goal.lean"
-    ]
-  },
   "Triton `attn_fwd` 的头数、长度、头维度、比例和选项在编译时固定": {
     "targets": [
       "gfx950",
@@ -103,22 +92,6 @@
     ]
   },
   "Triton `bwd_kernel_fused_noncausal` 的头数和选项在编译时固定，长度、步长、指针被 16 整除，每块存储小于 2 GiB": {
-    "targets": [
-      "gfx950",
-      "gfx942"
-    ],
-    "goals": [
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/cc284c516e/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_007c00fefd/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_f1c1de48c8/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_2547bedbce/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_5be3ae0a6d/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_c537daee20/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_1eb1a555e6/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean"
-    ]
-  },
-  "Triton `bwd_kernel_fused_noncausal` 直接写已乘比例的 BF16 dQ，没有累加区和分片": {
     "targets": [
       "gfx950",
       "gfx942"

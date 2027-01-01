@@ -100,7 +100,6 @@
     },
     "fa2-convert": {
       "targets": [
-        "gfx950",
         "gfx942"
       ],
       "goals": [
