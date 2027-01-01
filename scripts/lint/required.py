@@ -25,7 +25,9 @@ KERNELS = {
     "asm-forward-fp8-gfx942": {
         "gfx942": "AITER/fmha_fwd_hd128_fp8 AITER/fmha_fwd_hd128_fp8_group"
     },
-    "asm-delta": {BOTH: "AITER/fmha_bwd_hd128_odo_bf16 AITER/fmha_bwd_hd128_odo_bf16_group"},
+    "asm-delta": {
+        BOTH: "AITER/fmha_bwd_hd128_odo_bf16 AITER/fmha_bwd_hd128_odo_bf16_group"
+    },
     "asm-backward": {
         "gfx950": "AITER/fmha_bwd_hd128_bf16_a32_psskddv AITER/fmha_bwd_hd128_bf16_a32_psskddv_group"
         " AITER/fmha_bwd_hd128_bf16_a16_psskddv",
@@ -37,7 +39,9 @@ KERNELS = {
         "gfx942": "AITER/fmha_bwd_hd128_bf16_causal_br_a32_rtna_psskddv",
     },
     "asm-backward-a16": {"gfx950": "AITER/fmha_bwd_hd128_bf16_a16_psskddv"},
-    "asm-backward-causal-a16": {"gfx950": "AITER/fmha_bwd_hd128_bf16_causal_br_a16_psskddv"},
+    "asm-backward-causal-a16": {
+        "gfx950": "AITER/fmha_bwd_hd128_bf16_causal_br_a16_psskddv"
+    },
     "asm-convert": {"gfx950": "AITER/fmha_bwd_hd128_dq_convert_bf16"},
     "asm-convert-gfx942": {"gfx942": "AITER/fmha_bwd_hd128_dq_convert_bf16_rtna"},
     "ck-forward": {BOTH: "CK/FmhaFwdKernel"},
@@ -270,8 +274,14 @@ def required_differences(required=REQUIRED, kernels=KERNELS, goals=GOALS):
             for name in names.split()
         ]
         for groups, classes in rules.items():
-            sources = [source for group in groups.split() for source in group_sources(group, goals)]
+            sources = [
+                source
+                for group in groups.split()
+                for source in group_sources(group, goals)
+            ]
             for target, name in members:
                 for source in sources:
-                    result.setdefault((target, name, source), set()).update(classes.split())
+                    result.setdefault((target, name, source), set()).update(
+                        classes.split()
+                    )
     return result

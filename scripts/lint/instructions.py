@@ -1145,41 +1145,6 @@ INSTRUCTIONS = {
         ),
         ("end_lanes",),
     ),
-    "movSReg64": (("GridNumberExpected",), ("dispatch_id",), ()),
-    "ffma": (
-        (
-            "FloatFmaExpected",
-            "FloatSaturateExpected",
-            "FloatClampExpected",
-            "ElementArithmeticExpected",
-            "PairArithmeticExpected",
-            "OnceRowExpected",
-            "PackedOnceExpected",
-        ),
-        (
-            "v_fma_f32",
-            "v_fma_f32_normal",
-            "v_fma_f32_clamp",
-            "v_max_f32",
-            "v_min_f32",
-        ),
-        (
-            "value_fma_bf16",
-            "value_fma_bf16_sat",
-            "value_fma_bf16x2",
-            "value_fma_bf16x2_sat",
-            "value_fma_f16",
-            "value_fma_f16_sat",
-            "value_fma_f16x2",
-            "value_fma_f16x2_sat",
-            "value_fma_f32",
-            "value_fma_f32_sat",
-            "value_fma_f32x2",
-            "value_fma_f32x2_sat",
-            "value_fma_f64",
-            "value_fma_f64_sat",
-        ),
-    ),
 }
 
 # Additions for instructions that only one target has.
