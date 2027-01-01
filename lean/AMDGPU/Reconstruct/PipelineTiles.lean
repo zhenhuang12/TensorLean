@@ -265,7 +265,7 @@ theorem tiles_pass_expected : TilesPassExpected := by
     rw [sites, here] at this
     exact this
   obtain ⟨stops, fair⟩ := ends_expected Group waves ι program start stages S.program.plan obeys scheduled
-  refine ⟨fun m reached stuck => finished (stops m reached stuck), fun run E F => ?_, fun m reached race => ?_, fun run E => ?_⟩
+  refine ⟨fun m reached stuck => finished (stops m reached stuck), fun run E F => ?_, fun m reached race => ?_, fun m reached byte settled memory left => ?_, fun run E => ?_⟩
   · obtain ⟨n, ended⟩ := fair run E F
     exact ⟨n, fun k late => finished fun i => (ended k late i).1⟩
   · obtain ⟨g, i, h, j, other, a, memberA, b, memberB, space, byte, near, conflict⟩ := race
@@ -277,6 +277,19 @@ theorem tiles_pass_expected : TilesPassExpected := by
     · unfold Stages.wave; rw [hereP]; exact memberA
     · unfold Stages.wave; rw [hereC]; exact memberB
     · intro lds; rw [hereP, hereC]; exact near lds
+  · by_cases some_ : Nonempty ι
+    · obtain ⟨i⟩ := some_
+      refine (Machine.one_group_expected Group waves program start m (site i).1 byte (settled.private _) reached
+        fun _ _ _ h w other => absurd ?_ other).2 memory left
+      obtain ⟨j, here⟩ := all.2 (h, w)
+      exact (congrArg Prod.fst here).symm.trans (one j i)
+    · -- Without waves nothing is written.
+      have none {memory : Memory} (left : m.Leaves memory) : memory byte = start.global byte := by
+        by_contra changed
+        obtain ⟨_, _, h, w, _⟩ := Machine.left_expected Group waves program start m reached byte settled memory left changed
+        obtain ⟨j, -⟩ := all.2 (h, w)
+        exact some_ ⟨j⟩
+      exact (none left).trans (none m.leaves_global).symm
   · obtain ⟨follow, runs, -, passes⟩ := hand_off_expected Group waves ι program start stages S.program.plan uses obeys scheduled covers run E
     refine ⟨follow, same ▸ runs, fun p c r n a b byte fill take low high => ?_⟩
     have near : (stages.site p).1 = (stages.site c).1 := by rw [sites]; exact one p c
@@ -372,15 +385,17 @@ theorem packed_expected : PackedExpected := by
 theorem tiles_run_expected : TilesRunExpected := by
   intro ι _ _ S waves site T few
   obtain ⟨C, home, known, sizes, place, fits⟩ := counters_expected ι S Unit (some ()) few
-  obtain ⟨program, start, ready, quiet⟩ := work_ready_expected Unit waves C (fun x k => copies (T.list S (site.symm x) k))
+  obtain ⟨program, start, ready, quiet, launched⟩ := work_ready_expected Unit waves C (fun x k => copies (T.list S (site.symm x) k))
     (fun x => S.program.model.prog (site.symm x)) (fun x k entry member => by
       obtain ⟨c, -, member⟩ := List.mem_flatMap.mp member
       have all : ∀ entry ∈ c.code, 0 < entry.2 := by simp [Copy.code]
       exact all entry member)
   refine ⟨C, program, start, home, place, fun room => fits (by simpa using room), known, sizes, ⟨fun i => ?_, fun i => ready.between (site i), ready.zero, ready.clean⟩,
-    fun m m' agent reached acts none => quiet m m' agent reached acts fun x serves => ?_⟩
+    fun m m' agent reached acts none => quiet m m' agent reached acts fun x serves => ?_, launched, ?_⟩
   · have := ready.laid (site i)
     simpa only [id, Equiv.symm_apply_apply] using this
   · exact none (site.symm x) (by rw [Equiv.apply_symm_apply]; exact serves)
+  · obtain ⟨run, first, steps, fair⟩ := Machine.fair_run_expected Unit waves program start
+    exact ⟨run, ⟨first, steps⟩, fair⟩
 
 end AMDGPU.Pipeline

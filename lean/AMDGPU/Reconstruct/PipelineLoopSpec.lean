@@ -1,3 +1,4 @@
+import AMDGPU.Reconstruct.HandOffSpec
 import AMDGPU.Reconstruct.LoopNestSpec
 import AMDGPU.Reconstruct.PipelineCopySpec
 import AMDGPU.Reconstruct.StreamsSpec
@@ -105,7 +106,8 @@ def routineUses {waves : Nat} (C : Counters Group) (routine : Group × Fin waves
   workUses C (fun i k => ((routine i).piece k).2) fun i => (routine i).acts
 
 /-- So if the lists have a plan, the program with its loops cannot get stuck and ends in every fair execution. If the plan also keeps
-apart what two waves use, no two operations race. This holds for every number of turns that has a plan. -/
+apart what two waves use, no two operations race. This holds for every number of turns that has a plan. What a wave of another workgroup
+reads then is another question (`RoutineCrossGroupExpected`). -/
 def RoutineEndsExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] [Fintype Group] (waves : Nat) (program : Program) (C : Counters Group)
     (routine : Group × Fin waves → Routine) (kept : List Nat) (facts : Group × Fin waves → List (Nat × Word)) (start : Machine Group waves)
@@ -118,8 +120,29 @@ def RoutineEndsExpected : Prop :=
       routineUses C routine (site j) l space byte b → a.Clashes b → Apart M P (i, k) (j, l) ∨ Apart M P (j, l) (i, k)) →
       ∀ m, start.Reachable program m → ¬m.Race)
 
+/-- What one wave hands to another through global memory, when they may be in two workgroups. The plan alone does not give the reader the
+new value. The writer needs a write-back before its arrival, and a reader that uses loads an invalidation after its wait, as `Handing`
+says. `follow` are the actions that the waves have done: the counters hold their arrivals, and each wave has operations of its current
+piece of work only. -/
+def RoutineCrossGroupExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] [Fintype Group] (waves : Nat) (program : Program) (C : Counters Group)
+    (routine : Group × Fin waves → Routine) (kept : List Nat) (facts : Group × Fin waves → List (Nat × Word)) (start : Machine Group waves)
+    (ι : Type) [Fintype ι] [DecidableEq ι] (site : ι ≃ Group × Fin waves) (P : Model.Plan ι), Launches program C routine kept facts start →
+    start.Launched →
+    let M := routineModel C routine site
+    M.Scheduled P → ∀ run, Execution program start run → ∃ follow : Nat → State ι, M.Run follow ∧
+      (∀ n, (∀ o < C.number, C.word (run n) o = M.count (follow n) o % (2 * C.expected o)) ∧
+        ∀ i, ∀ op ∈ ((run n).wave (site i).1 (site i).2).outstanding, ∀ space byte,
+          (op.WritesAt space byte → routineUses C routine (site i) ((follow n).pos i) space byte (.of op .write)) ∧
+          (op.ReadsAt space byte → routineUses C routine (site i) ((follow n).pos i) space byte (.of op .read))) ∧
+      ∀ i k j l byte, routineUses C routine (site j) l .global byte .read → Apart M P (i, k) (j, l) →
+        (∀ h q use, routineUses C routine (site h) q .global byte use → use ≠ .read →
+          h = i ∧ q ≤ k ∨ Apart M P (h, q) (i, k) ∨ h = j ∧ l < q ∨ Apart M P (j, l) (h, q)) →
+        Handing run (site i) (site j) (fun n => (follow n).pos i) (fun n => (follow n).pos j) k l byte
+
 /-- A byte only changes in a step of a wave whose work, or whose counter, writes it. So if one wave alone writes it in global memory, no
-other wave changes it at any time, and a byte that none writes keeps its value. -/
+other wave changes it at any time, and a byte that none writes keeps its value. If the waves that write it are in one workgroup, the
+dispatch can only leave its last value, in whatever order the caches are written back. -/
 def OneWriterExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] [Fintype Group] (waves : Nat) (program : Program) (C : Counters Group)
     (routine : Group × Fin waves → Routine) (kept : List Nat) (facts : Group × Fin waves → List (Nat × Word)) (start : Machine Group waves)
@@ -128,8 +151,10 @@ def OneWriterExpected : Prop :=
     ∀ m, start.Reachable program m →
       (∀ m' g space byte, m.Step program m' → m'.memory g space byte ≠ m.memory g space byte →
         ∃ i, (space = .lds → i.1 = g) ∧ m'.wave i.1 i.2 ≠ m.wave i.1 i.2 ∧ ∃ k use, use ≠ .read ∧ routineUses C routine i k space byte use) ∧
-      ∀ g space byte, (∀ i k use, (space = .lds → i.1 = g) → routineUses C routine i k space byte use → use = .read) →
-        m.memory g space byte = start.memory g space byte
+      (∀ g space byte, (∀ i k use, (space = .lds → i.1 = g) → routineUses C routine i k space byte use → use = .read) →
+        m.memory g space byte = start.memory g space byte) ∧
+      ∀ g byte, start.Private g byte → (∀ i k use, i.1 ≠ g → routineUses C routine i k .global byte use → use = .read) →
+        ∀ memory, m.Leaves memory → memory byte = m.global byte
 
 /-- The blocks of such programs leave the counters of the loops alone: the code of an action writes `s0` to `s2`, and a copy writes
 `EXEC`. -/

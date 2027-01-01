@@ -91,10 +91,10 @@ def JoinExpected : Prop :=
     Serial waves C g first uses inside → Serial waves C g second uses' inside' →
     ∃ both, Serial waves C g (first ++ second) (fun space byte use => uses space byte use ∨ uses' space byte use) both
 
-/-- Programs and states exist for all work that meets the conditions. -/
+/-- Programs and launches exist for all work that meets the conditions. -/
 def WorkReadyExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] [Fintype Group] (waves : Nat) (C : Counters Group) (work : Group × Fin waves → Nat → List (Instr × Nat))
     (prog : Group × Fin waves → List Act), (∀ i k, ∀ entry ∈ work i k, 0 < entry.2) →
-    ∃ (program : Program) (start : Machine Group waves), WorkReady program C id work prog start ∧ Quiet program C id start
+    ∃ (program : Program) (start : Machine Group waves), WorkReady program C id work prog start ∧ Quiet program C id start ∧ start.Launched
 
 end AMDGPU.Pipeline

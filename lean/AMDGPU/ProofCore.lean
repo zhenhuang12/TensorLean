@@ -26,6 +26,7 @@ import AMDGPU.Lowering.Instr.CountBarrier
 import AMDGPU.Lowering.Instr.CountBarrierSpec
 import AMDGPU.Lowering.Instr.CountRun
 import AMDGPU.Lowering.Instr.CountRunSpec
+import AMDGPU.Lowering.Instr.CrossGroup
 import AMDGPU.Lowering.Instr.Diverge
 import AMDGPU.Lowering.Instr.Divide
 import AMDGPU.Lowering.Instr.DivideDouble
