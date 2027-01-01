@@ -14,36 +14,6 @@
       "AITER/_bwd_preprocess"
     ]
   },
-  "`_bwd_preprocess` 步长超出 32 位的启动尚未证明": {
-    "targets": [
-      "gfx950",
-      "gfx942"
-    ],
-    "goals": [
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean"
-    ],
-    "kernels": [
-      "AITER/_bwd_preprocess"
-    ]
-  },
-  "`_bwd_preprocess` 的每个证书只覆盖选中该代码对象的启动，启动到代码对象的对应由编译器实测得出": {
-    "targets": [
-      "gfx950",
-      "gfx942"
-    ],
-    "goals": [
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean"
-    ],
-    "kernels": [
-      "AITER/_bwd_preprocess"
-    ]
-  },
   "gfx942 的 `dq_convert` 汇编对象在读回写入寄存器前就使用该寄存器，缺少 s_waitcnt，证书是反证": {
     "targets": [
       "gfx942"
