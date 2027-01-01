@@ -19,6 +19,8 @@ import AMDGPU.Lowering.Instr.ConvertOnce
 import AMDGPU.Lowering.Instr.ConvertSat
 import AMDGPU.Lowering.Instr.Copy
 import AMDGPU.Lowering.Instr.CopyGroups
+import AMDGPU.Lowering.Instr.CountBarrier
+import AMDGPU.Lowering.Instr.CountBarrierSpec
 import AMDGPU.Lowering.Instr.Diverge
 import AMDGPU.Lowering.Instr.Divide
 import AMDGPU.Lowering.Instr.DivideDouble
@@ -86,6 +88,7 @@ import AMDGPU.Lowering.Instr.SiteRows
 import AMDGPU.Lowering.Instr.Sites
 import AMDGPU.Lowering.Instr.Spaced
 import AMDGPU.Lowering.Instr.SpacedMemory
+import AMDGPU.Lowering.Instr.Stages
 import AMDGPU.Lowering.Instr.Straight
 import AMDGPU.Lowering.Instr.SwapField
 import AMDGPU.Lowering.Instr.SwapLoop
