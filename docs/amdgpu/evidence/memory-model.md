@@ -181,16 +181,16 @@ LLVM 直接依赖这一点。两个目标都从 `FeatureGFX9` 得到 `FeatureVme
 
 | 命题 | 内容 | gfx942 用例 |
 | --- | --- | --- |
-| `OldValueExpected` | 没有写回时，其他 workgroup 的原子操作允许读到旧值 | `handoff`，异 XCC 的 96000 对中 68964 次旧值 |
+| `OldValueExpected` | 没有写回时，其他 workgroup 的原子操作允许读到旧值 | `handoff`，异 XCC 的 96000 对中 69107 次旧值 |
 | `WriteBackExpected` | 写回在写入完成后发出，或与写入在同一 wave 且写入不是 `flat` 时，写回完成后所有 workgroup 的原子操作只读到新值 | `handoff_writeback`，0 次旧值 |
 | `LateStoreExpected` | 同组另一个 wave 的写入在写回发出后才完成时，写回可能没有覆盖它 | 没有观察到，见下 |
 | `InvalidateExpected` | 读取方在写回之后发出 `buffer_inv sc1`，它完成后普通读取只得到新值或未完成写入的值 | `load_synchronized`，0 次旧值 |
 | `OldLoadExpected` | 读取方没有执行 `buffer_inv sc1` 时，普通读取允许得到旧值 | `load`、`load_writeback`，全部为旧值 |
-| `OverwriteExpected` | 两个 workgroup 先后写同一字，中间没有写回时终态可以是先写的值，有写回时只能是后写的值 | `overwrite` 1910 次先写的值，`overwrite_writeback` 0 次 |
+| `OverwriteExpected` | 两个 workgroup 先后写同一字，中间没有写回时终态可以是先写的值，有写回时只能是后写的值 | `overwrite` 3054 次先写的值，`overwrite_writeback` 0 次 |
 | `OwnAtomicExpected` | workgroup 自己的原子操作不会漏掉本组已完成的写入 | `own_atomic`，0 次 |
 | `SampleExpected` | 一个字、两个 workgroup 的具体程序，用充要条件列出每种情况允许的值。写入方写回后只剩新值，读取方写回或失效都不能排除旧值 | `handoff` 系列 |
-| `HiddenExpected` | A 写 1，B 写 2，依次写回，B 再写 3。用充要条件说明 A 能读到 1、2、3，读不到自己写入前的 0 | `hidden_atomic` 读到 2 有 15227 次，`hidden_load` 有 9235 次 |
-| `MixedExpected` | A 写 `0x010101`，B 写 `0x020202`，B、A 依次写回，B 把字节 1 写为 3。用充要条件列出派发留下的字节，其中有 B 的新字节和 A 的旧字节混合的结果 | `mixed_older` 留下 `0x0301` 有 2181 次 |
+| `HiddenExpected` | A 写 1，B 写 2，依次写回，B 再写 3。用充要条件说明 A 能读到 1、2、3，读不到自己写入前的 0 | `hidden_atomic` 读到 2 有 14765 次，`hidden_load` 有 8823 次 |
+| `MixedExpected` | A 写 `0x010101`，B 写 `0x020202`，B、A 依次写回，B 把字节 1 写为 3。用充要条件列出派发留下的字节，其中有 B 的新字节和 A 的旧字节混合的结果 | `mixed_older` 留下 `0x0301` 有 2585 次 |
 
 ### 写回的时刻和范围
 
@@ -199,7 +199,7 @@ LLVM 直接依赖这一点。两个目标都从 `FeatureGFX9` 得到 `FeatureVme
 - **失效清除哪些值。** 清除发出前可能在 L1 中的值。`Cache.kept` 记录失效期间同组其他 wave 可能重新载入的值，失效完成后仍允许读到。
 - **一次写回写哪些字节。** 同一 workgroup 最后一次写入同一单元的字节一起写回（`Machine.Tied`），单元是该写入的 1、2 或 4 个对齐字节。不同写入的字节可以分开写回，也可能只有一部分更早写回过。共享单元保持完整，依据是假设 10。
 
-用例在 [isa_memory.py](../../../tests/amdgpu/isa_memory.py)，共 37 类，结果在 [memory-gfx942.json](shared/memory-gfx942.json)，主机为 smc300x-ccs-aus-a16-40 的 GPU 7，所有值都在模型允许的集合内。允许的集合写在脚本中，是人工从模型得出的，`SampleExpected`、`HiddenExpected` 和 `MixedExpected` 对应的用例另有 Lean 证明。gfx950 只测过 `cluster_sync` 和 `cluster_sync_writeback`，`isa_memory.py` 尚未在 gfx950 上运行。
+用例在 [isa_memory.py](../../../tests/amdgpu/isa_memory.py)，共 44 类，结果在 [memory-gfx942.json](shared/memory-gfx942.json)，主机为 smc300x-ccs-aus-a16-40 的 GPU 7，所有值都在模型允许的集合内。允许的集合写在脚本中，是人工从模型得出的，`SampleExpected`、`HiddenExpected` 和 `MixedExpected` 对应的用例另有 Lean 证明。gfx950 只测过 `cluster_sync` 和 `cluster_sync_writeback`，`isa_memory.py` 尚未在 gfx950 上运行。
 
 ## 派发结束后的写回
 
@@ -245,6 +245,13 @@ LLVM 直接依赖这一点。两个目标都从 `FeatureGFX9` 得到 `FeatureVme
 13. 一个工作组用全局原子操作读取计数器时，读到的是 L2 及其后内存中的值，不受本 CU 向量 L1 中旧值的影响。计数器只用原子操作修改，所以这个值就是最新的，前面也不需要 `buffer_inv`。依据是 AMDGPUUsage 对 GFX942 的描述“Atomic read-modify-write instructions implicitly bypass the L1 cache”（[AMDGPUUsage.md:10755](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10755-L10758)），以及代码序列表中 agent 作用域的 `atomicrmw monotonic` 只有一条 `buffer/global/flat_atomic`（[AMDGPUUsage.md:11014](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L11014-L11022)）。gfx950 沿用第 1 条的假设。模型中对应 `Machine.AtomicOrderExpected` 和 `Machine.StaleExpected`，流水线、编号屏障和领取 cluster 编号的命题都依赖它。普通读取没有这一保证，轮询因此使用加 0 的 `global_atomic_add`。这条假设只涉及计数器本身，其他地址的数据仍按第 6 条可能读到旧值。由其他 workgroup 普通写入的字不在此列，见第 3 条。
 
     实测依据是 [isa_waves.py](../../../tests/amdgpu/isa_waves.py) 在主机 smc300x-ccs-aus-a16-40 的 GPU 7（gfx942）上的 200 轮并发运行，报告为 [waves-gfx942.json](shared/waves-gfx942.json)。`fresh` 让 64 个工作组先用普通读取把旧值留在 L1，再由其中一组改写该字。看到标志后，其余 63 组的 12600 次普通读取全部返回旧值，紧接着的原子读取全部返回新值。`turns` 让 64 个工作组按编号依次通过同一计数器，`claims` 让 128 个 wave 领取 150 个编号，每个编号发出一次，每个 wave 恰有一次领空，两者都没有错误。gfx950 尚未运行这三个用例。
-14. 同一 wave 先后发出的两个全局原子操作，即使中间没有等待，其他 workgroup 也按发出顺序看到它们。模型让 `VM_CNT` 中的操作依次完成，原子操作在完成时生效，所以不允许先看到后一个。两份手册的 4.4 节规定向量读写按发出顺序返回，没有说明其他计算单元看到它们生效的顺序。AMDGPUUsage 说明 L2 各通道的队列相互独立，不同计算单元之间的定序需要 `s_waitcnt vmcnt(0)`（[AMDGPUUsage.md:10772](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10772-L10778)），因此这条规则可能比硬件强。程序在两个原子操作之间执行 `s_waitcnt vmcnt(0)` 时不依赖它。模型也不把它报告为竞争。用例 `atomic_order` 在同 XCC 和异 XCC 各 96000 次、评审的用例各 640000 次，都没有看到乱序。没有放宽的原因是 `Plan` 和它的可靠性证明都以 `VM_CNT` 队列按序完成为基础。
+14. 同一 wave 在 `VM_CNT` 中的操作按发出顺序对其他 workgroup 生效，中间没有等待时也如此。模型让这个队列依次完成，原子操作在完成时生效。因此它不允许其他 workgroup 看到后一个原子操作时，前面的操作还没有生效。这涉及三种程序：
+    - 两个原子操作。其他 workgroup 不会先看到后一个。
+    - 读取后接原子操作。其他 workgroup 看到原子操作后再写入的值，不会被前面的读取读到。
+    - `buffer_wbl2 sc1` 后接原子操作。其他 workgroup 看到原子操作时，写回已经完成。
+
+    两份手册的 4.4 节规定向量读写按发出顺序返回，没有说明其他计算单元看到它们生效的顺序。AMDGPUUsage 说明 L2 各通道的队列相互独立，不同计算单元之间的定序需要 `s_waitcnt vmcnt(0)`（[AMDGPUUsage.md:10772](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10772-L10778)），因此这条规则可能比硬件强，模型也不把这些程序报告为竞争。程序在原子操作之前执行 `s_waitcnt vmcnt(0)` 时不依赖它。
+
+    用例 `atomic_order`、`atomic_read_order`、`load_order`、`writeback_order` 和对应的 `busy_*` 在同 XCC 和异 XCC 各 96000 次，都没有看到乱序。评审另测了两个原子操作，各 640000 次，也没有看到。没有放宽的原因是 `Plan` 和它的可靠性证明都以 `VM_CNT` 队列按序完成为基础。
 
 除第 3 条、第 5 条、第 11 条、第 13 条和第 14 条外，这些规则没有做针对性的硬件对照。`isa_hardware.py` 只检查单个 wave 的指令效果。

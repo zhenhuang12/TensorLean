@@ -11,7 +11,7 @@ variable {Group : Type} [DecidableEq Group] {waves : Nat} {program : Program} {g
 
 theorem phase_may_end_expected : PhaseMayEndExpected := by
   intro expected copies some_
-  have step := CopyBarrier.Step.arrive (s := ⟨Phase.init expected, copies, false, 0⟩) expected some_ le_rfl
+  have step := CopyBarrier.Step.other (s := ⟨Phase.init expected, copies, false, 0⟩) (.arrive expected some_ le_rfl)
   have ends : (Phase.init expected).arrive expected = ⟨1, expected, expected, 0⟩ := by simp [Phase.init, Phase.arrive, Phase.close]
   rw [ends] at step
   exact .single step
@@ -86,17 +86,14 @@ theorem announced_run_expected : AnnouncedRunExpected Group waves := by
   -- What the other threads do to the barrier in this step.
   have others : ∀ copies issued, ReflTransGen CopyBarrier.Step ⟨phases k, copies, issued, 0⟩ ⟨phases (k + 1), copies, issued, 0⟩ := by
     intro copies issued
-    rcases move with same | raised | ⟨count, some_, most, arrived⟩
+    rcases move with same | moves
     · rw [same]
-    · rw [raised]
-      exact .single (.raise (s := ⟨phases k, copies, issued, 0⟩))
-    · rw [arrived]
-      exact .single (.arrive (s := ⟨phases k, copies, issued, 0⟩) count some_ most)
+    · exact .single (.other (s := ⟨phases k, copies, issued, 0⟩) moves)
   by_cases before : Passed program run g i from' k
   · have after : Passed program run g i from' (k + 1) := by
       obtain ⟨j, late, early, passes⟩ := before
       exact ⟨j, late, by omega, passes⟩
-    simpa [state, ptxState, before, after] using others 0 true
+    exact .inl (by simpa [state, ptxState, before, after] using others 0 true)
   by_cases after : Passed program run g i from' (k + 1)
   · -- The wave leaves the row: PTX issues the instruction and arrives.
     have idle : ((run k).wave g i).outstanding = [] := by
@@ -107,14 +104,17 @@ theorem announced_run_expected : AnnouncedRunExpected Group waves := by
     have cancel : (phases k).announce.arrive 1 = phases k := by
       rw [Phase.announce, Phase.arrive, Phase.close]
       simp only [Nat.add_sub_cancel]
-      rw [ite_eq_right (by omega)]
-    have first := CopyBarrier.Step.announce (s := ⟨phases k, 0, false, 0⟩) rfl
+      rw [ite_eq_right open_]
+    by_cases room : (phases k).pending + 1 ≤ Phase.countMax
+    swap
+    · exact .inr ⟨by simp [state, ptxState, before], Nat.lt_of_not_le room⟩
+    have first := CopyBarrier.Step.announce (s := ⟨phases k, 0, false, 0⟩) rfl room
     have second := CopyBarrier.Step.land (s := ⟨(phases k).announce, 0, true, 1⟩) rfl one_pos (Nat.succ_pos _)
     simp only [cancel] at second
-    simpa [state, ptxState, before, after, idle] using (ReflTransGen.head first (.head second (others 0 true)))
+    exact .inl (by simpa [state, ptxState, before, after, idle] using (ReflTransGen.head first (.head second (others 0 true))))
   · obtain ⟨running, here⟩ := (place k later).resolve_left before
     rcases waiting_trace fetch steps k running here with passes | ⟨-, -, fewer⟩
     · exact absurd ⟨k, later, by omega, passes⟩ after
-    · simpa [state, ptxState, before, after] using (copies_end (phases k) false 0 fewer).trans (others _ false)
+    · exact .inl (by simpa [state, ptxState, before, after] using (copies_end (phases k) false 0 fewer).trans (others _ false))
 
 end AMDGPU.Lowering.Rows
