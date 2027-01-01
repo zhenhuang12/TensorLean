@@ -132,6 +132,11 @@ class Reports(unittest.TestCase):
                 report = json.loads((SHARED / f"isa-{target}.json").read_text())
                 selected = {case.name: case for case in hardware.cases(target)}
                 self.assertEqual(report["target_id"].split(":")[0], target)
+                from_launch = report["cases"].pop("dispatch_id")
+                self.assertEqual(
+                    from_launch, hardware.dispatch_id_case(report["launch"])
+                )
+                self.assertEqual(from_launch["failure_count"], 0)
                 self.assertEqual(list(report["cases"]), list(selected))
                 # Codes and inputs, too.
                 self.assertEqual(report["cases_sha256"], hardware.digest(target))
@@ -182,6 +187,17 @@ class Reports(unittest.TestCase):
                     holder[key] = value
                     self.assertNotEqual(hardware.SECTIONS[section](report[section]), [])
                     holder[key] = before
+
+    def test_dispatch_id_case(self):
+        """Each way in which the numbered dispatches can fail is counted."""
+        launch = json.loads((SHARED / "isa-gfx942.json").read_text())["launch"]
+        rows = launch["dispatch_id"]["dispatches"]
+        for key, value in (("wrong_lanes", 1), ("id", rows[0]["id"]), ("lanes", 1)):
+            with self.subTest(key=key):
+                before = rows[1][key]
+                rows[1][key] = value
+                self.assertEqual(hardware.dispatch_id_case(launch)["failure_count"], 1)
+                rows[1][key] = before
 
 
 class LaunchProbe(unittest.TestCase):
