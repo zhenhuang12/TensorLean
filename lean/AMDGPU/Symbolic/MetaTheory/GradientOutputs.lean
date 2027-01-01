@@ -14,7 +14,8 @@ variable {last : SymPoint} {env : Env} {table : NodeTable} {supply : Supply}
 
 /-! ### Registers -/
 
-theorem SymPoint.after_vgpr {register : VReg} {id : Id} (found : last.regs.vgpr.get register = some id) (lane : Fin 64) :
+theorem SymPoint.after_vgpr {register : VReg} {id : Id} (found : last.regs.vgpr.get register = some id)
+    (lane : Fin 64) :
     ((last.after env).regs.vgpr register)[lane] = last.regs.graph.value env id lane := by
   simp only [SymPoint.after, SymRegs.values, found, Fin.getElem_fin, Vector.getElem_ofFn]
 
@@ -22,7 +23,8 @@ theorem SymPoint.after_sgpr {register : SReg} {id : Id} (found : last.regs.sgpr.
     (last.after env).regs.sgpr register = last.regs.graph.value env id 0 := by
   simp only [SymPoint.after, SymRegs.values, found]
 
-theorem SymRegs.keeps_sound (wf : last.regs.graph.Wf) {registers : List VReg} (keeps : last.regs.keeps registers = true) :
+theorem SymRegs.keeps_sound (wf : last.regs.graph.Wf) {registers : List VReg}
+    (keeps : last.regs.keeps registers = true) :
     ∀ register ∈ registers, (last.after env).regs.vgpr register = env.regs.vgpr register := by
   intro register listed
   have here := List.all_eq_true.mp keeps register listed
@@ -36,7 +38,8 @@ theorem SymRegs.keeps_sound (wf : last.regs.graph.Wf) {registers : List VReg} (k
   · rename_i none
     simp only [SymPoint.after, SymRegs.values, none]
 
-theorem SymRegs.keepsScalar_sound (wf : last.regs.graph.Wf) {register : SReg} (keeps : last.regs.keepsScalar register = true) :
+theorem SymRegs.keepsScalar_sound (wf : last.regs.graph.Wf) {register : SReg}
+    (keeps : last.regs.keepsScalar register = true) :
     (last.after env).regs.sgpr register = env.regs.sgpr register := by
   unfold SymRegs.keepsScalar at keeps
   split at keeps
@@ -54,7 +57,8 @@ theorem SymRegs.clears_sound (wf : last.regs.graph.Wf) (right : table.Right last
   · rename_i id found
     obtain ⟨number, known, same⟩ := (Option.any_eq_true _ _).mp here
     rw [Nat.eq_of_beq_eq_true same] at known
-    rw [SymPoint.after_vgpr found, ← Graph.enabled_sound wf right lane 2 id, Graph.value_of_get env wf (Graph.const?_get known)]
+    rw [SymPoint.after_vgpr found, ← Graph.enabled_sound wf right lane 2 id, Graph.value_of_get env wf
+        (Graph.const?_get known)]
     rfl
   · cases here
 
@@ -64,7 +68,8 @@ theorem SymRegs.adds_sound (wf : last.regs.graph.Wf) {product : Product} {first 
       ((last.after env).regs.vgpr (first + r))[lane] = last.regs.graph.value env (product.first + r) lane := by
   have here := List.all_eq_true.mp adds r (List.mem_range.mpr small)
   rw [Bool.and_eq_true] at here
-  exact ⟨by rw [Graph.value_of_get env wf (of_decide_eq_true here.1)]; rfl, SymPoint.after_vgpr (of_decide_eq_true here.2) lane⟩
+  exact ⟨by rw [Graph.value_of_get env wf (of_decide_eq_true here.1)]; rfl, SymPoint.after_vgpr
+      (of_decide_eq_true here.2) lane⟩
 
 theorem Product.cleared_sound {G : Graph} (wf : G.Wf) {product : Product} (cleared : product.cleared G = true) :
     ∀ r < 16, ∀ lane, G.value env (product.bases.getD r 0) lane = 0 := by
@@ -75,7 +80,8 @@ theorem Product.cleared_sound {G : Graph} (wf : G.Wf) {product : Product} (clear
   rfl
 
 /-- The registers that the next run starts with hold elements. -/
-theorem SymRegs.gives_sound (wf : last.regs.graph.Wf) (right : table.Right last.regs.graph env) (tidy : Tidy table supply)
+theorem SymRegs.gives_sound (wf : last.regs.graph.Wf) (right : table.Right last.regs.graph env)
+    (tidy : Tidy table supply)
     (transpose : BlockTranspose (device .gfx950)) {wave : Nat} {means : Meaning} {held : List (VReg × Nat × Nat)}
     (gives : last.regs.gives table supply wave held = true) {tag : Nat}
     (supplied : Supplied last.regs.graph env table supply wave means tag) (small : ∀ entry ∈ held, entry.2.2 < 32) :
@@ -107,7 +113,8 @@ theorem SymRegs.gives_sound (wf : last.regs.graph.Wf) (right : table.Right last.
 theorem SymRegs.givesQueries_sound (wf : last.regs.graph.Wf) (right : table.Right last.regs.graph env)
     {held : List (VReg × Nat × Nat)} (gives : last.regs.givesQueries table held = true) {tag : Nat} {number : Nat → ℚ}
     (loads : ∀ entry ∈ table.loads, entry.2.tensor = tag → ∀ lane : Fin 64,
-      F32.number? (last.regs.graph.value env entry.1 lane) = some (number ((Lanes.lane entry.2.column lane + entry.2.delta) / 4))) :
+      F32.number? (last.regs.graph.value env entry.1 lane) = some
+          (number ((Lanes.lane entry.2.column lane + entry.2.delta) / 4))) :
     ∀ entry ∈ held, entry.2.1 = tag → ∀ lane : Fin 64,
       F32.number? ((last.after env).regs.vgpr entry.1)[lane] = some (number (rightRow entry.2.2 lane)) := by
   intro entry listed same lane
@@ -174,7 +181,8 @@ theorem SymRegs.masksInfinite_sound (wf : last.regs.graph.Wf) (right : table.Rig
   · cases masks
 
 theorem SymRegs.masksQueries_sound {atoms : Nat → Word} {forms : Log (Option Wide)} (wf : last.regs.graph.Wf)
-    (right : table.Right last.regs.graph env) (known : Wide.Known? atoms env last.regs.graph forms) {block rows wave : Nat}
+    (right : table.Right last.regs.graph env) (known : Wide.Known? atoms env last.regs.graph forms)
+        {block rows wave : Nat}
     {pair : SReg × SReg} (masks : last.regs.masksQueries table forms block rows wave pair = true)
     (few : 64 * (atoms block).toNat + 64 ≤ 2 ^ 31) (small : (atoms rows).toNat < 2 ^ 31) (lane : Fin 64) :
     (maskOf ((last.after env).regs.sgpr pair.1) ((last.after env).regs.sgpr pair.2))[lane] =
@@ -230,7 +238,8 @@ theorem Graph.converted_sound (wf : G.Wf) (right : table.Right G env) : ∀ (fue
     · rename_i a node
       have swapped : (Fin.ofNat 64 (lane.val + 32)).val = (lane.val + 32) % 64 := rfl
       rw [← swapped] at same
-      obtain ⟨source, at_, half_⟩ := converted_sound wf right fuel (Fin.ofNat 64 (lane.val + 32)) a half found small same
+      obtain ⟨source, at_, half_⟩ := converted_sound wf right fuel (Fin.ofNat 64 (lane.val + 32)) a half found small
+          same
       refine ⟨source, at_, ?_⟩
       rw [← half_, Graph.halfOf, Graph.value_of_get env wf node]
       rfl
@@ -251,7 +260,8 @@ def scaledWord (env : Env) : Option SReg → Word → Word
   | none, word => word
   | some register, word => F32.mul .gfx950 (env.regs.sgpr register) word
 
-theorem Graph.scaledBy_sound (wf : G.Wf) (right : table.Right G env) {scale : Option SReg} {source : Id → Bool} {id : Id}
+theorem Graph.scaledBy_sound (wf : G.Wf) (right : table.Right G env) {scale : Option SReg} {source : Id → Bool}
+    {id : Id}
     (scaled : G.scaledBy table scale source id = true) (lane : Fin 64) :
     ∃ sum, source sum = true ∧ G.value env id lane = scaledWord env scale (G.value env sum lane) := by
   cases scale with
@@ -270,14 +280,16 @@ theorem Graph.scaledBy_sound (wf : G.Wf) (right : table.Right G env) {scale : Op
     · cases scaled
 
 /-- The half word of a sum in a stored word. -/
-structure StoresSum (G : Graph) (env : Env) (sites : List ElementSite) (tensor : RowTensor) (row column : Nat) (half : Half) :
+structure StoresSum (G : Graph) (env : Env) (sites : List ElementSite) (tensor : RowTensor) (row column : Nat)
+    (half : Half) :
     Prop where
   found : ∃ site ∈ sites, site.stores = true ∧ site.place.buffer = tensor ∧ ∃ lane : Fin 64,
     Lanes.lane site.place.digit lane = row ∧ ∃ word ∈ site.words,
       (Lanes.lane site.place.column lane + word.1) / 2 + column % 2 = column ∧
         G.halfOf env word.2 lane (column % 2) = half
 
-theorem Graph.stores_sound (wf : G.Wf) (right : table.Right G env) {sites : List ElementSite} {tensor : RowTensor} {wave : Nat}
+theorem Graph.stores_sound (wf : G.Wf) (right : table.Right G env) {sites : List ElementSite} {tensor : RowTensor}
+    {wave : Nat}
     {scale : Option SReg} {source : Nat → Id → Bool} (stores : G.stores table sites tensor wave scale source = true)
     {position : Nat} (small : position < 32) (lane : Fin 64) : ∃ sum, source position sum = true ∧
       StoresSum G env sites tensor (sumRow wave lane) (sumColumn wave position lane)
@@ -298,7 +310,8 @@ theorem Graph.stores_sound (wf : G.Wf) (right : table.Right G env) {sites : List
   have storingSmall : storing < 64 := by
     simp only [List.mem_cons, List.not_mem_nil, or_false] at inLanes
     omega
-  obtain ⟨source', at_, half⟩ := G.converted_sound wf right 6 ⟨storing, storingSmall⟩ _ _ _ (Nat.mod_lt _ (by decide)) converted
+  obtain ⟨source', at_, half⟩ := G.converted_sound wf right 6 ⟨storing, storingSmall⟩ _ _ _ (Nat.mod_lt _ (by decide))
+      converted
   obtain rfl : source' = lane := Fin.ext (at_.symm.trans (Nat.eq_of_beq_eq_true last.1))
   obtain ⟨sum, accepted, value⟩ := G.scaledBy_sound wf right last.2 source'
   exact ⟨sum, accepted, ⟨site, inSites, kind.1, of_decide_eq_true kind.2, ⟨storing, storingSmall⟩,

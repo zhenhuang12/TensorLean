@@ -19,31 +19,51 @@ deriving instance Lean.ToExpr for ElementSite
 
 def perWave (sites : Fin 4 → List ElementSite) : List (List ElementSite) := (List.finRange 4).map sites
 
-evaluate_def enterSites := (.ok (perWave fun wave => (atLaunch wave).sites enterNames setting enter) : Except Unit (List (List ElementSite)))
-evaluate_def again₁Sites := (.ok (perWave fun wave => (head₁Table wave).sites [] setting again₁) : Except Unit (List (List ElementSite)))
-evaluate_def exit₁Sites := (.ok (perWave fun wave => (head₁Table wave).sites [] setting exit₁) : Except Unit (List (List ElementSite)))
-evaluate_def betweenSites := (.ok (perWave fun wave => (middleTable wave).sites betweenNames setting between) : Except Unit (List (List ElementSite)))
-evaluate_def again₂Sites := (.ok (perWave fun wave => (head₂Table wave).sites [] setting again₂) : Except Unit (List (List ElementSite)))
-evaluate_def exit₂Sites := (.ok (perWave fun wave => (head₂Table wave).sites [] setting exit₂) : Except Unit (List (List ElementSite)))
-evaluate_def leaveSites := (.ok (perWave fun wave => (finalTable wave).sites [] setting leave) : Except Unit (List (List ElementSite)))
-evaluate_def idleSites := (.ok (perWave fun wave => (atLaunch wave).sites [] setting idle) : Except Unit (List (List ElementSite)))
-evaluate_def noQueriesSites := (.ok (perWave fun wave => (atLaunch wave).sites headName setting noQueries) : Except Unit (List (List ElementSite)))
-evaluate_def keysOnlySites := (.ok (perWave fun wave => (middleTable wave).sites [] setting keysOnly) : Except Unit (List (List ElementSite)))
-evaluate_def queriesOnlySites := (.ok (perWave fun wave => (atLaunch wave).sites queriesNames setting queriesOnly) : Except Unit (List (List ElementSite)))
-evaluate_def noKeysSites := (.ok (perWave fun wave => (atLaunch wave).sites headName setting noKeys) : Except Unit (List (List ElementSite)))
+evaluate_def enterSites :=
+    (.ok (perWave fun wave => (atLaunch wave).sites enterNames setting enter) : Except Unit (List (List ElementSite)))
+evaluate_def again₁Sites :=
+    (.ok (perWave fun wave => (head₁Table wave).sites [] setting again₁) : Except Unit (List (List ElementSite)))
+evaluate_def exit₁Sites :=
+    (.ok (perWave fun wave => (head₁Table wave).sites [] setting exit₁) : Except Unit (List (List ElementSite)))
+evaluate_def betweenSites :=
+    (.ok (perWave fun wave => (middleTable wave).sites betweenNames setting between) : Except Unit
+    (List (List ElementSite)))
+evaluate_def again₂Sites :=
+    (.ok (perWave fun wave => (head₂Table wave).sites [] setting again₂) : Except Unit (List (List ElementSite)))
+evaluate_def exit₂Sites :=
+    (.ok (perWave fun wave => (head₂Table wave).sites [] setting exit₂) : Except Unit (List (List ElementSite)))
+evaluate_def leaveSites :=
+    (.ok (perWave fun wave => (finalTable wave).sites [] setting leave) : Except Unit (List (List ElementSite)))
+evaluate_def idleSites :=
+    (.ok (perWave fun wave => (atLaunch wave).sites [] setting idle) : Except Unit (List (List ElementSite)))
+evaluate_def noQueriesSites :=
+    (.ok (perWave fun wave => (atLaunch wave).sites headName setting noQueries) : Except Unit (List (List ElementSite)))
+evaluate_def keysOnlySites :=
+    (.ok (perWave fun wave => (middleTable wave).sites [] setting keysOnly) : Except Unit (List (List ElementSite)))
+evaluate_def queriesOnlySites :=
+    (.ok (perWave fun wave => (atLaunch wave).sites queriesNames setting queriesOnly) : Except Unit
+    (List (List ElementSite)))
+evaluate_def noKeysSites :=
+    (.ok (perWave fun wave => (atLaunch wave).sites headName setting noKeys) : Except Unit (List (List ElementSite)))
 
-theorem enterSites_eq : perWave (fun wave => (atLaunch wave).sites enterNames setting enter) = enterSites := by kernel_rfl
+theorem enterSites_eq : perWave (fun wave => (atLaunch wave).sites enterNames setting enter) = enterSites := by
+    kernel_rfl
 theorem again₁Sites_eq : perWave (fun wave => (head₁Table wave).sites [] setting again₁) = again₁Sites := by kernel_rfl
 theorem exit₁Sites_eq : perWave (fun wave => (head₁Table wave).sites [] setting exit₁) = exit₁Sites := by kernel_rfl
-theorem betweenSites_eq : perWave (fun wave => (middleTable wave).sites betweenNames setting between) = betweenSites := by kernel_rfl
+theorem betweenSites_eq : perWave (fun wave => (middleTable wave).sites betweenNames setting between) =
+    betweenSites := by kernel_rfl
 theorem again₂Sites_eq : perWave (fun wave => (head₂Table wave).sites [] setting again₂) = again₂Sites := by kernel_rfl
 theorem exit₂Sites_eq : perWave (fun wave => (head₂Table wave).sites [] setting exit₂) = exit₂Sites := by kernel_rfl
 theorem leaveSites_eq : perWave (fun wave => (finalTable wave).sites [] setting leave) = leaveSites := by kernel_rfl
 theorem idleSites_eq : perWave (fun wave => (atLaunch wave).sites [] setting idle) = idleSites := by kernel_rfl
-theorem noQueriesSites_eq : perWave (fun wave => (atLaunch wave).sites headName setting noQueries) = noQueriesSites := by kernel_rfl
-theorem keysOnlySites_eq : perWave (fun wave => (middleTable wave).sites [] setting keysOnly) = keysOnlySites := by kernel_rfl
-theorem queriesOnlySites_eq : perWave (fun wave => (atLaunch wave).sites queriesNames setting queriesOnly) = queriesOnlySites := by kernel_rfl
-theorem noKeysSites_eq : perWave (fun wave => (atLaunch wave).sites headName setting noKeys) = noKeysSites := by kernel_rfl
+theorem noQueriesSites_eq : perWave (fun wave => (atLaunch wave).sites headName setting noQueries) = noQueriesSites :=
+    by kernel_rfl
+theorem keysOnlySites_eq : perWave (fun wave => (middleTable wave).sites [] setting keysOnly) = keysOnlySites := by
+    kernel_rfl
+theorem queriesOnlySites_eq : perWave (fun wave => (atLaunch wave).sites queriesNames setting queriesOnly) =
+    queriesOnlySites := by kernel_rfl
+theorem noKeysSites_eq : perWave (fun wave => (atLaunch wave).sites headName setting noKeys) = noKeysSites := by
+    kernel_rfl
 
 /-- The atoms that number blocks of rows, the block of the workgroup and the passes of the loops. -/
 def blocks : List Nat := [17, 240, 241]

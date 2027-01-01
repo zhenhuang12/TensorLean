@@ -85,7 +85,8 @@ variable {P : Problem} {word dot scaleWord delta : Word} {i j : ℕ}
 
 theorem InRange.weight_near (range : P.InRange) (accurate : Approximate (device .gfx950)) (inside : j < P.keys)
     (scale : F32.number? scaleWord = some P.scale)
-    (near : Near dot (scoreSum (P.element 0 i) (P.element 1 j)) (scoreError (scoreSize (P.element 0 i) (P.element 1 j))))
+    (near : Near dot (scoreSum (P.element 0 i) (P.element 1 j))
+        (scoreError (scoreSize (P.element 0 i) (P.element 1 j))))
     (weight : WeightOf scaleWord dot (P.number 7 i) word) :
     Near word (P.weight i j) (12 / 1000 * P.weight i j + 2 ^ (-126 : ℤ)) := by
   obtain ⟨bits, number, rfl⟩ := weight
@@ -98,7 +99,8 @@ theorem InRange.weight_near (range : P.InRange) (accurate : Approximate (device 
 
 theorem InRange.gradient_near (range : P.InRange) (inside : j < P.keys)
     (weight : Near word (P.weight i j) (12 / 1000 * P.weight i j + 2 ^ (-126 : ℤ)))
-    (near : Near dot (scoreSum (P.element 3 i) (P.element 2 j)) (scoreError (scoreSize (P.element 3 i) (P.element 2 j))))
+    (near : Near dot (scoreSum (P.element 3 i) (P.element 2 j))
+        (scoreError (scoreSize (P.element 3 i) (P.element 2 j))))
     (number : F32.number? delta = some (P.number 8 i)) :
     Near (F32.mul .gfx950 word (F32.add .gfx950 dot (F32.negate .gfx950 delta))) (P.gradient i j)
       (122 / 10000 * P.size i j + 2 ^ (-100 : ℤ)) :=
@@ -120,7 +122,8 @@ theorem InRange.gradient_rounded (range : P.InRange) (inside : j < P.keys)
 
 /-- The gradient of a hidden key. -/
 theorem InRange.hidden_rounded (range : P.InRange)
-    (near : Near dot (scoreSum (P.element 3 i) (P.element 2 j)) (scoreError (scoreSize (P.element 3 i) (P.element 2 j))))
+    (near : Near dot (scoreSum (P.element 3 i) (P.element 2 j))
+        (scoreError (scoreSize (P.element 3 i) (P.element 2 j))))
     (number : F32.number? delta = some (P.number 8 i)) :
     Rounded (F32.toBf16 .gfx950 (F32.mul .gfx950 0 (F32.add .gfx950 dot (F32.negate .gfx950 delta)))) 0 0 := by
   have none : Near 0 0 (12 / 1000 * 0 + 2 ^ (-126 : ℤ)) := ⟨0, by decide +kernel, by norm_num⟩
@@ -145,7 +148,8 @@ section
 variable {scalars : SReg → Word} {global : Memory} {named : ℕ → Word}
 
 /-- The halves of a loaded word are elements of a tensor. -/
-theorem NodeTable.shown_element (wf : G.Wf) (known : Known? atoms env G forms) (eq : launchAtoms scalars global named = atoms)
+theorem NodeTable.shown_element (wf : G.Wf) (known : Known? atoms env G forms)
+    (eq : launchAtoms scalars global named = atoms)
     (tensors : TensorsHold setting atoms) (shown : table.shown G forms setting blocks = true)
     (memory : P.InMemory setting atoms env.global) {entry : Id × LoadedWord} (listed : entry ∈ table.loads)
     (small : entry.2.tensor < 4) (few : 64 * (atoms (blocks entry.2.tensor)).toNat + 64 ≤ 2 ^ 31) (lane : Fin 64)
@@ -164,7 +168,8 @@ theorem NodeTable.shown_element (wf : G.Wf) (known : Known? atoms env G forms) (
     rw [Elements.rowAt, Elements.digitAt, block, digit]
   rw [columnEq] at aligned wide
   rw [← rowEq]
-  obtain ⟨inMemory, outside⟩ := each (place.rowAt atoms lane) ((Lanes.lane entry.2.column lane + entry.2.delta) / 2 + half) (by omega)
+  obtain ⟨inMemory, outside⟩ := each (place.rowAt atoms lane)
+      ((Lanes.lane entry.2.column lane + entry.2.delta) / 2 + half) (by omega)
   unfold Graph.halfOf
   rw [value lane]
   split
@@ -184,7 +189,8 @@ theorem NodeTable.shown_element (wf : G.Wf) (known : Known? atoms env G forms) (
     exact code_zero
 
 /-- A loaded word is a number of a query. -/
-theorem NodeTable.shown_number (wf : G.Wf) (known : Known? atoms env G forms) (eq : launchAtoms scalars global named = atoms)
+theorem NodeTable.shown_number (wf : G.Wf) (known : Known? atoms env G forms)
+    (eq : launchAtoms scalars global named = atoms)
     (tensors : TensorsHold setting atoms) (shown : table.shown G forms setting blocks = true)
     (memory : P.InMemory setting atoms env.global) {entry : Id × LoadedWord} (listed : entry ∈ table.loads)
     (kind : entry.2.tensor = 7 ∨ entry.2.tensor = 8) (few : 64 * (atoms (blocks entry.2.tensor)).toNat + 64 ≤ 2 ^ 31)
@@ -227,7 +233,8 @@ def SumsAt (env : Env) (wave : ℕ) (first : List VReg) (x w z : ℕ → ℕ →
   ∀ upper < 2, ∀ r < 16, ∀ lane : Fin 64, seen (sumRow wave lane) →
     Near ((env.regs.vgpr (first.getD upper 0 + r))[lane])
       (∑ i ∈ range (64 * passes), x i (sumColumn wave (16 * upper + r) lane) * w i (sumRow wave lane))
-      (sumError passes (∑ i ∈ range (64 * passes), |x i (sumColumn wave (16 * upper + r) lane)| * z i (sumRow wave lane)))
+      (sumError passes (∑ i ∈ range (64 * passes), |x i (sumColumn wave (16 * upper + r) lane)| *
+        z i (sumRow wave lane)))
 
 theorem sumColumn_eq (wave lane : ℕ) {upper r : ℕ} (small : r < 16) :
     sumColumn wave (16 * upper + r) lane = 64 * upper + 32 * (wave % 2) + leftRow r lane := by
@@ -244,12 +251,12 @@ theorem SumsAt.zero {wave : ℕ} {first : List VReg} {x w z : ℕ → ℕ → �
 /-- One more pass. -/
 theorem SumsAt.step {last : SymPoint} {supply : Supply} {wave : ℕ} {rows : PassRows} (waveSmall : wave < 4)
     (checked : Checked last.regs.graph env table supply) (transpose : BlockTranspose (device .gfx950))
-    (close : ChainClose (device .gfx950)) {products : List Product} {first : List VReg} {left tag : ℕ} (leftSmall : left < 9)
-    (tagSmall : tag < 16) (two : products.length = 2) (firstTwo : first.length = 2)
+    (close : ChainClose (device .gfx950)) {products : List Product} {first : List VReg} {left tag : ℕ}
+    (leftSmall : left < 9) (tagSmall : tag < 16) (two : products.length = 2) (firstTwo : first.length = 2)
     (chained : products.all (·.chained last.regs.graph 4) = true)
     (adds : (products.zip first).all (fun entry => last.regs.adds entry.1 entry.2) = true)
-    (fits : ∀ upper < 2, (products.getD upper ⟨0, [], []⟩).fits last.regs.graph table supply wave 4 (sumLeft left wave upper)
-      (sumRight tag wave) = true)
+    (fits : ∀ upper < 2, (products.getD upper ⟨0, [], []⟩).fits last.regs.graph table supply wave 4
+      (sumLeft left wave upper) (sumRight tag wave) = true)
     {x w z : ℕ → ℕ → ℝ} {passes : ℕ}
     (elements : ∀ k d, rows.elements left k d = x (64 * passes + k) d)
     (factor : ∀ row column half, rows.meaning tag row column half → rows.seen column →
@@ -263,7 +270,8 @@ theorem SumsAt.step {last : SymPoint} {supply : Supply} {wave : ℕ} {rows : Pas
   intro upper upperSmall r rSmall lane seen
   obtain ⟨p₀, p₁, rfl⟩ := List.length_eq_two.mp two
   obtain ⟨f₀, f₁, rfl⟩ := List.length_eq_two.mp firstTwo
-  simp only [List.all_cons, List.all_nil, Bool.and_true, List.zip_cons_cons, List.zip_nil_right, Bool.and_eq_true] at chained adds
+  simp only [List.all_cons, List.all_nil, Bool.and_true, List.zip_cons_cons, List.zip_nil_right,
+    Bool.and_eq_true] at chained adds
   have here : ([p₀, p₁].getD upper ⟨0, [], []⟩).chained last.regs.graph 4 = true ∧
       last.regs.adds ([p₀, p₁].getD upper ⟨0, [], []⟩) ([f₀, f₁].getD upper 0) = true := by
     have : upper = 0 ∨ upper = 1 := by omega
@@ -289,9 +297,9 @@ theorem SumsAt.step {last : SymPoint} {supply : Supply} {wave : ℕ} {rows : Pas
     refine (abs_sum_le_sum_abs _ _).trans (sum_le_sum fun i _ => ?_)
     rw [abs_mul]
     exact mul_le_mul_of_nonneg_left (wSize i _ seen) (abs_nonneg _)
-  have next := Product.sum_near checked transpose close leftSmall upperSmall here.1 (fits upper upperSmall) waveSmall tagSmall
-    (w := fun k c => w (64 * passes + k) c) (z := fun k c => z (64 * passes + k) c) factor suppliedL suppliedW small rSmall lane
-    seen (fun k => wSize _ _ seen) (fun k => zSize _ _ seen) early below bounded start
+  have next := Product.sum_near checked transpose close leftSmall upperSmall here.1 (fits upper upperSmall) waveSmall
+    tagSmall (w := fun k c => w (64 * passes + k) c) (z := fun k c => z (64 * passes + k) c) factor suppliedL
+    suppliedW small rSmall lane seen (fun k => wSize _ _ seen) (fun k => zSize _ _ seen) early below bounded start
   simp only [elements, ← column, ← rowSmall] at next
   exact next
 

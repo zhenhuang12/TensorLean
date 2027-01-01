@@ -40,7 +40,8 @@ structure Second (P : Problem) (y : ℕ) (envs : Fin 4 → Env) (pass : ℕ) : P
     (fun j c => hiddenSize P j (64 * y + c)) (fun c => 64 * y + c < P.queries) pass
 
 theorem heldSecond_tags : ∀ entry ∈ heldSecond, (entry.2.1 = 0 ∨ entry.2.1 = 3) ∧ entry.2.2 < 32 := by decide
-theorem heldQueries_tags (wave : Fin 4) : ∀ entry ∈ heldQueries wave, (entry.2.1 = 7 ∨ entry.2.1 = 8) ∧ entry.2.2 = wave := by
+theorem heldQueries_tags (wave : Fin 4) : ∀ entry ∈ heldQueries wave, (entry.2.1 = 7 ∨ entry.2.1 = 8) ∧ entry.2.2 =
+    wave := by
   simp [heldQueries, tagM, tagDelta]
 theorem positions₂_small : ∀ entry ∈ positions tagS gradientNodes₂, entry.2.2 < 32 := by decide
 
@@ -52,7 +53,8 @@ theorem between_tabled : Tabled middleTable betweenNames between betweenTables o
   wf := (Timeline.run_formed between_ran).1
   shown := between_shown
   tags := by kernel_rfl
-theorem queriesOnly_tabled : Tabled (fun wave => atLaunch wave) queriesNames queriesOnly queriesOnlyTables ownBlock where
+theorem queriesOnly_tabled : Tabled (fun wave => atLaunch wave) queriesNames queriesOnly queriesOnlyTables ownBlock
+    where
   wf := (Timeline.run_formed queriesOnly_ran).1
   shown := queriesOnly_shown
   tags := by kernel_rfl
@@ -64,7 +66,8 @@ theorem between_checks : betweenPlan.Checks between.1.regs.graph between.2 (tabl
 theorem queriesOnly_checks : queriesPlan.Checks queriesOnly.1.regs.graph queriesOnly.2 (tableAt queriesOnlyTables) :=
   ⟨queriesOnly_tabled.wf, queriesPlan_tidy, queriesOnly_tidy, queriesOnly_tiles⟩
 
-theorem secondPlan_named : secondPlan.weights.all (fun entry => entry.2.1.beq 9 || entry.2.1.beq 10) = true := by kernel_rfl
+theorem secondPlan_named : secondPlan.weights.all (fun entry => entry.2.1.beq 9 || entry.2.1.beq 10) = true := by
+    kernel_rfl
 theorem secondPlan_apart : secondPlan.held.all (fun entry => entry.2.1.blt 9) = true := by kernel_rfl
 
 section
@@ -88,7 +91,8 @@ structure Enters (heads : Fin 4 → Heads) (names : List (Id × ℕ)) (run : Sym
 theorem between_enters : Enters middleTable betweenNames between betweenTables betweenPlan :=
   ⟨between_tabled, between_checks, ⟨rfl, rfl⟩, between_gives, between_queries, between_clears, between_infinite,
     between_inside, between_scale⟩
-theorem queriesOnly_enters : Enters (fun wave => atLaunch wave) queriesNames queriesOnly queriesOnlyTables queriesPlan :=
+theorem queriesOnly_enters : Enters (fun wave => atLaunch wave) queriesNames queriesOnly queriesOnlyTables
+    queriesPlan :=
   ⟨queriesOnly_tabled, queriesOnly_checks, ⟨rfl, rfl⟩, queriesOnly_gives, queriesOnly_queries, queriesOnly_clears,
     queriesOnly_infinite, queriesOnly_inside, queriesOnly_scale⟩
 
@@ -105,20 +109,24 @@ theorem Second.start (range : P.InRange) (transpose : BlockTranspose (device .gf
   have few := range.few
   have blockEq (wave : Fin 4) : (atoms wave 17).toNat = y := inBlocks.same wave 0
   have blockSmall : y ≤ 2 ^ 12 := inBlocks.few 0
-  refine ⟨fun wave entry listed lane half two => ?_, fun wave entry listed lane => ?_, fun wave => ?_, fun wave lane => ?_,
+  refine ⟨fun wave entry listed lane half two => ?_, fun wave entry listed lane => ?_, fun wave => ?_, fun wave lane
+      => ?_,
     fun wave lane => ?_, fun wave => ?_⟩
   · obtain ⟨kind, -⟩ := heldSecond_tags entry listed
-    have here := SymRegs.gives_sound wf (right wave) (enters.checks.tidy_supply wave rfl (.inr rfl)) transpose (enters.gives wave)
+    have here := SymRegs.gives_sound wf (right wave) (enters.checks.tidy_supply wave rfl (.inr rfl)) transpose
+        (enters.gives wave)
       (enters.checks.supplied transpose right runs.together (sourced entry.2.1 (by omega)) wave)
       (fun entry listed => (heldSecond_tags entry listed).2) entry listed rfl lane half two
     exact (PassRows.meaning_element (by omega)).mp here
   · obtain ⟨kind, -⟩ := heldQueries_tags wave entry listed
-    exact SymRegs.givesQueries_sound wf (right wave) (enters.queries wave) (number := fun i => P.number entry.2.1 (64 * y + i))
+    exact SymRegs.givesQueries_sound wf (right wave) (enters.queries wave)
+        (number := fun i => P.number entry.2.1 (64 * y + i))
       (runs.number enters.tabled inBlocks wave kind) entry listed rfl lane
   · rw [SymRegs.keepsScalar_sound wf enters.scale]
     exact scale wave
   · exact SymRegs.masksInfinite_sound wf (right wave) (enters.infinite wave)
-      (fun entry listed same lane => ⟨_, runs.number enters.tabled inBlocks wave (.inl rfl) entry listed same lane⟩) lane
+      (fun entry listed same lane => ⟨_, runs.number enters.tabled inBlocks wave (.inl rfl) entry listed same lane⟩)
+          lane
   · have here := SymRegs.masksQueries_sound wf (right wave) (runs.located wave).1 (enters.inside wave)
       (by rw [blockEq]; omega) (by rw [runs.queries]; omega) lane
     rw [blockEq, runs.queries] at here
@@ -146,7 +154,8 @@ theorem Second.step {pass : ℕ} (second : Second P y envs pass) (early : pass <
       · exact inGrid
       · exact early.le.trans (by norm_num)
   set rows := rowsIn P (blockIn₂ pass y) (fun c => 64 * y + c < P.queries) (fun _ _ => 0)
-    (fun j c => hiddenGradient P (64 * pass + j) (64 * y + c)) (fun j c => hiddenSize P (64 * pass + j) (64 * y + c)) with rows_eq
+    (fun j c => hiddenGradient P (64 * pass + j) (64 * y + c)) (fun j c => hiddenSize P (64 * pass + j) (64 * y + c))
+        with rows_eq
   have held (wave : Fin 4) : HoldsRows P (blockIn₂ pass y) secondPlan.held (envs wave) wave := by
     rw [secondPlan_held]
     intro entry listed lane half two
@@ -161,12 +170,16 @@ theorem Second.step {pass : ℕ} (second : Second P y envs pass) (early : pass <
       (tableAt again₂Tables wave) secondPlan wave rows.meaning tag :=
     runs.sourced again₂_tabled inBlocks secondPlan_named held small wave
   have scores (wave : Fin 4) {position : ℕ} (small : position < 32) (lane : Fin 64) :=
-    runs.dot (seen := rows.seen) (weight := rows.weight) (gradient := rows.gradient) (size := rows.size) again₂_tabled again₂_checks
-      range transpose aligned (left := tagK) (right := tagQ) (by decide) (by decide) elements rfl scores₂_chained scores₂_cleared
+    runs.dot (seen := rows.seen) (weight := rows.weight) (gradient := rows.gradient) (size := rows.size) again₂_tabled
+        again₂_checks
+      range transpose aligned (left := tagK) (right := tagQ) (by decide) (by decide) elements rfl scores₂_chained
+          scores₂_cleared
       (both_halves (scores₂_fits_0 wave) (scores₂_fits_1 wave)) small lane
   have outputs (wave : Fin 4) {position : ℕ} (small : position < 32) (lane : Fin 64) :=
-    runs.dot (seen := rows.seen) (weight := rows.weight) (gradient := rows.gradient) (size := rows.size) again₂_tabled again₂_checks
-      range transpose aligned (left := tagV) (right := tagO) (by decide) (by decide) elements rfl outputs₂_chained outputs₂_cleared
+    runs.dot (seen := rows.seen) (weight := rows.weight) (gradient := rows.gradient) (size := rows.size) again₂_tabled
+        again₂_checks
+      range transpose aligned (left := tagV) (right := tagO) (by decide) (by decide) elements rfl outputs₂_chained
+          outputs₂_cleared
       (both_halves (outputs₂_fits_0 wave) (outputs₂_fits_1 wave)) small lane
   have hold (wave : Fin 4) : (scoring₂ wave).Hold again₂.1.regs.graph (envs wave) (fun i => P.number 7 (64 * y + i))
       (fun i => P.number 8 (64 * y + i)) := {
@@ -174,7 +187,8 @@ theorem Second.step {pass : ℕ} (second : Second P y envs pass) (early : pass <
     never := fun pair found lane => by
       obtain rfl := Option.some.inj found
       exact second.infinite wave lane
-    loads := fun entry listed lane => ⟨fun same => runs.number again₂_tabled inBlocks wave (.inl rfl) entry listed same lane,
+    loads := fun entry listed lane =>
+        ⟨fun same => runs.number again₂_tabled inBlocks wave (.inl rfl) entry listed same lane,
       fun same => runs.number again₂_tabled inBlocks wave (.inr rfl) entry listed same lane⟩
     held := fun entry listed lane => ⟨
       fun same => by
@@ -184,7 +198,8 @@ theorem Second.step {pass : ℕ} (second : Second P y envs pass) (early : pass <
         have here := second.numbers wave entry listed lane
         rwa [show entry.2.1 = 8 from same] at here⟩ }
   have few := range.few
-  have gradients (wave : Fin 4) : Sourced again₂.1.regs.graph (envs wave) (tableAt again₂Tables wave) secondPlan wave rows.meaning 10 := by
+  have gradients (wave : Fin 4) : Sourced again₂.1.regs.graph (envs wave) (tableAt again₂Tables wave) secondPlan wave
+      rows.meaning 10 := by
     refine sourced_weights (by decide) again₂_tabled.tags secondPlan_apart fun entry listed same lane seen => ?_
     rw [secondPlan_weights] at listed
     have small := positions₂_small entry listed
@@ -209,12 +224,14 @@ theorem Second.step {pass : ℕ} (second : Second P y envs pass) (early : pass <
     · rename_i above
       rw [ite_eq_right above, ite_eq_right above, masked]
       exact range.hidden_rounded output number
-  have supplied {tag : ℕ} (sourced : ∀ wave : Fin 4, Sourced again₂.1.regs.graph (envs wave) (tableAt again₂Tables wave) secondPlan
+  have supplied {tag : ℕ}
+      (sourced : ∀ wave : Fin 4, Sourced again₂.1.regs.graph (envs wave) (tableAt again₂Tables wave) secondPlan
       wave rows.meaning tag) (wave : Fin 4) := again₂_checks.supplied transpose right runs.together sourced wave
   have keeps (wave : Fin 4) := SymRegs.keeps_sound (env := envs wave) wf again₂_keeps
   have scalar (wave : Fin 4) {register : SReg} (listed : register ∈ [2, 3, 8, 106, 107]) :=
     SymRegs.keepsScalar_sound (env := envs wave) wf (List.all_eq_true.mp again₂_scalars register listed)
-  refine ⟨fun wave entry listed lane half two => ?_, fun wave entry listed lane => ?_, fun wave => ?_, fun wave lane => ?_,
+  refine ⟨fun wave entry listed lane half two => ?_, fun wave entry listed lane => ?_, fun wave => ?_, fun wave lane
+      => ?_,
     fun wave lane => ?_, fun wave => ?_⟩
   · rw [keeps wave _ (List.mem_append_left _ (List.mem_map_of_mem listed))]
     exact second.held wave entry listed lane half two
@@ -228,10 +245,12 @@ theorem Second.step {pass : ℕ} (second : Second P y envs pass) (early : pass <
     exact second.infinite wave lane
   · rw [scalar wave (by decide), scalar wave (by decide)]
     exact second.inside wave lane
-  · refine SumsAt.step (rows := rows) wave.isLt (again₂_checks.checked right wave) transpose (chainClose_of_aligned aligned)
+  · refine SumsAt.step (rows := rows) wave.isLt (again₂_checks.checked right wave) transpose
+        (chainClose_of_aligned aligned)
       (left := tagK) (tag := tagS) (by decide) (by decide) rfl rfl
       querySums_chained querySums_adds (both_halves (querySums_fits_0 wave) (querySums_fits_1 wave)) (fun _ _ => rfl)
-      (fun row column half means seen => means seen) (supplied (elements tagK (by decide)) wave) (supplied gradients wave)
+      (fun row column half means seen => means seen) (supplied (elements tagK (by decide)) wave)
+          (supplied gradients wave)
       (fun tag _ i d => range.small tag _ d) (range.small 1) (fun i c _ => hidden_le P _ _)
       (fun i c _ => ?_) early (second.queries wave)
     unfold hiddenSize

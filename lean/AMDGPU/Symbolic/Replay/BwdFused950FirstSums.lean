@@ -49,10 +49,12 @@ theorem tableAt_tags {tables : List NodeTable} (tags : (tables.all fun table => 
 
 section
 
-variable {P : Problem} {heads : Fin 4 → Heads} {names : List (Id × ℕ)} {run : SymPoint × List Event} {envs : Fin 4 → Env}
+variable {P : Problem} {heads : Fin 4 → Heads} {names : List (Id × ℕ)} {run : SymPoint × List Event}
+    {envs : Fin 4 → Env}
   {atoms : Fin 4 → ℕ → Word} {first : ℕ} {lds : ℕ → Memory} {tables : List NodeTable} {blocks : ℕ → ℕ}
 
-theorem RunsIn.right (runs : RunsIn P heads names run envs atoms first lds) (tabled : Tabled heads names run tables blocks)
+theorem RunsIn.right (runs : RunsIn P heads names run envs atoms first lds)
+    (tabled : Tabled heads names run tables blocks)
     (wave : Fin 4) : (tableAt tables wave).Right run.1.regs.graph (envs wave) :=
   NodeTable.shown_right (runs.located wave).1 (tabled.shown wave)
 
@@ -63,11 +65,13 @@ structure InBlocks (atoms : Fin 4 → ℕ → Word) (blocks block : ℕ → ℕ)
 
 variable {block : ℕ → ℕ}
 
-theorem RunsIn.element (runs : RunsIn P heads names run envs atoms first lds) (tabled : Tabled heads names run tables blocks)
+theorem RunsIn.element (runs : RunsIn P heads names run envs atoms first lds)
+    (tabled : Tabled heads names run tables blocks)
     (inBlocks : InBlocks atoms blocks block) (wave : Fin 4) {tag : ℕ} (small : tag < 4) :
     ∀ entry ∈ (tableAt tables wave).loads, entry.2.tensor = tag → ∀ lane : Fin 64, ∀ half < 2,
       IsCode (run.1.regs.graph.halfOf (envs wave) entry.1 lane half) (P.element tag
-        (64 * block tag + Lanes.lane entry.2.digit lane) ((Lanes.lane entry.2.column lane + entry.2.delta) / 2 + half)) := by
+        (64 * block tag + Lanes.lane entry.2.digit lane)
+            ((Lanes.lane entry.2.column lane + entry.2.delta) / 2 + half)) := by
   intro entry listed same lane half two
   subst same
   obtain ⟨scalars, global, named, eq⟩ := runs.launch wave
@@ -77,7 +81,8 @@ theorem RunsIn.element (runs : RunsIn P heads names run envs atoms first lds) (t
     (runs.memory wave) listed small (by omega) lane two
   rwa [at_] at here
 
-theorem RunsIn.number (runs : RunsIn P heads names run envs atoms first lds) (tabled : Tabled heads names run tables blocks)
+theorem RunsIn.number (runs : RunsIn P heads names run envs atoms first lds)
+    (tabled : Tabled heads names run tables blocks)
     (inBlocks : InBlocks atoms blocks block) (wave : Fin 4) {tag : ℕ} (kind : tag = 7 ∨ tag = 8) :
     ∀ entry ∈ (tableAt tables wave).loads, entry.2.tensor = tag → ∀ lane : Fin 64,
       F32.number? (run.1.regs.graph.value (envs wave) entry.1 lane) = some (P.number tag
@@ -103,10 +108,13 @@ def rowsIn (P : Problem) (block : ℕ → ℕ) (seen : ℕ → Prop) (weight gra
 
 variable {seen : ℕ → Prop} {weight gradient size : ℕ → ℕ → ℝ} {plan : RunPlan}
 
-theorem RunsIn.sourced (runs : RunsIn P heads names run envs atoms first lds) (tabled : Tabled heads names run tables blocks)
-    (inBlocks : InBlocks atoms blocks block) (named : plan.weights.all (fun entry => entry.2.1.beq 9 || entry.2.1.beq 10) = true)
+theorem RunsIn.sourced (runs : RunsIn P heads names run envs atoms first lds)
+    (tabled : Tabled heads names run tables blocks)
+    (inBlocks : InBlocks atoms blocks block)
+        (named : plan.weights.all (fun entry => entry.2.1.beq 9 || entry.2.1.beq 10) = true)
     (held : ∀ wave : Fin 4, HoldsRows P block plan.held (envs wave) wave) {tag : ℕ} (small : tag < 4) (wave : Fin 4) :
-    Sourced run.1.regs.graph (envs wave) (tableAt tables wave) plan wave (rowsIn P block seen weight gradient size).meaning
+    Sourced run.1.regs.graph (envs wave) (tableAt tables wave) plan wave
+        (rowsIn P block seen weight gradient size).meaning
       tag where
   loads entry listed same lane half two :=
     (PassRows.meaning_element (by omega)).mpr (runs.element tabled inBlocks wave small entry listed same lane half two)
@@ -138,7 +146,8 @@ theorem sourced_weights {means : Meaning} {tag : ℕ} (large : 9 ≤ tag) {G : G
   weights := weights
 
 /-- A product of rows that starts from 0. -/
-theorem RunsIn.dot (runs : RunsIn P heads names run envs atoms first lds) (tabled : Tabled heads names run tables blocks)
+theorem RunsIn.dot (runs : RunsIn P heads names run envs atoms first lds)
+    (tabled : Tabled heads names run tables blocks)
     (checks : plan.Checks run.1.regs.graph run.2 (tableAt tables)) (range : P.InRange)
     (transpose : BlockTranspose (device .gfx950)) (aligned : AlignedDot (device .gfx950)) {products : List Product}
     {left right : ℕ} (leftSmall : left < 4) (rightSmall : right < 4)
@@ -146,21 +155,25 @@ theorem RunsIn.dot (runs : RunsIn P heads names run envs atoms first lds) (table
       (rowsIn P block seen weight gradient size).meaning tag)
     (two : products.length = 2) (chained : products.all (·.chained run.1.regs.graph 8) = true)
     (cleared : products.all (·.cleared run.1.regs.graph) = true) {wave : Fin 4}
-    (fits : ∀ group < 2, (products.getD group ⟨0, [], []⟩).fits run.1.regs.graph (tableAt tables wave) plan.factors wave 8
+    (fits : ∀ group < 2, (products.getD group ⟨0, [], []⟩).fits run.1.regs.graph (tableAt tables wave) plan.factors
+        wave 8
       (dotLeft left group) (dotRight right wave) = true) {position : ℕ} (small : position < 32) (lane : Fin 64) :
     Near (run.1.regs.graph.value (envs wave) (dotAt products position) lane)
-      (scoreSum (P.element left (64 * block left + leftRow position lane)) (P.element right (64 * block right + rightRow wave lane)))
+      (scoreSum (P.element left (64 * block left + leftRow position lane))
+          (P.element right (64 * block right + rightRow wave lane)))
       (scoreError (scoreSize (P.element left (64 * block left + leftRow position lane))
         (P.element right (64 * block right + rightRow wave lane)))) := by
   have right_ := runs.right tabled
   have listed : products.getD (position / 16) ⟨0, [], []⟩ ∈ products := by
     rw [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (by omega)]
     exact List.getElem_mem _
-  have near := Product.dot_near (rows := rowsIn P block seen weight gradient size) (checks.checked right_ wave) transpose aligned
+  have near := Product.dot_near (rows := rowsIn P block seen weight gradient size) (checks.checked right_ wave)
+      transpose aligned
     (by omega) (by omega) (by omega)
     (List.all_eq_true.mp chained _ listed) (Product.cleared_sound checks.wf (List.all_eq_true.mp cleared _ listed))
     (fits (position / 16) (by omega)) (checks.supplied transpose right_ runs.together (sourced left leftSmall) wave)
-    (checks.supplied transpose right_ runs.together (sourced right rightSmall) wave) (fun tag _ i d => range.small tag _ d)
+    (checks.supplied transpose right_ runs.together (sourced right rightSmall) wave)
+        (fun tag _ i d => range.small tag _ d)
     (r := position % 16) (Nat.mod_lt _ (by decide)) lane
   rw [show 16 * (position / 16) + position % 16 = position by omega] at near
   exact near
@@ -198,10 +211,13 @@ theorem again₁_checks : firstPlan.Checks again₁.1.regs.graph again₁.2 (tab
 theorem enter_checks : enterPlan.Checks enter.1.regs.graph enter.2 (tableAt enterTables) :=
   ⟨enter_tabled.wf, enterPlan_tidy, enter_tidy, enter_tiles⟩
 
-theorem firstPlan_named : firstPlan.weights.all (fun entry => entry.2.1.beq 9 || entry.2.1.beq 10) = true := by kernel_rfl
+theorem firstPlan_named : firstPlan.weights.all (fun entry => entry.2.1.beq 9 || entry.2.1.beq 10) = true := by
+    kernel_rfl
 theorem firstPlan_apart : firstPlan.held.all (fun entry => entry.2.1.blt 9) = true := by kernel_rfl
-theorem enterPlan_named : enterPlan.weights.all (fun entry => entry.2.1.beq 9 || entry.2.1.beq 10) = true := by kernel_rfl
-theorem positions_small : ∀ entry ∈ positions tagP weightNodes ++ positions tagS gradientNodes₁, entry.2.2 < 32 := by decide
+theorem enterPlan_named : enterPlan.weights.all (fun entry => entry.2.1.beq 9 || entry.2.1.beq 10) = true := by
+    kernel_rfl
+theorem positions_small : ∀ entry ∈ positions tagP weightNodes ++ positions tagS gradientNodes₁, entry.2.2 < 32 := by
+    decide
 theorem weights_tag : ∀ entry ∈ positions tagP weightNodes, entry.2.1 = 9 := by decide
 theorem gradients_tag : ∀ entry ∈ positions tagS gradientNodes₁, entry.2.1 = 10 := by decide
 
@@ -229,11 +245,13 @@ theorem First.start (scale : ∀ wave, F32.number? ((envs wave).regs.sgpr 8) = s
   have zero {first : List VReg} (inside : ∀ upper < 2, ∀ r < 16, first.getD upper 0 + r ∈ sumRegisters₁) (wave : Fin 4)
       {x w z : ℕ → ℕ → ℝ} {seen : ℕ → Prop} : SumsAt (enter.1.after (envs wave)) wave first x w z seen 0 :=
     SumsAt.zero fun upper two r small lane => clear wave _ (inside upper two r small) lane
-  refine ⟨fun wave entry listed lane half two => ?_, fun wave => ?_, fun wave => zero (first := [34, 50]) (by decide) wave,
+  refine ⟨fun wave entry listed lane half two => ?_, fun wave => ?_, fun wave => zero (first := [34, 50]) (by decide)
+      wave,
     fun wave => zero (first := [18, 2]) (by decide) wave⟩
   · obtain ⟨kind, -⟩ := heldFirst_tags entry listed
     have small : entry.2.1 < 4 := by omega
-    have here := SymRegs.gives_sound wf (right wave) (enter_checks.tidy_supply wave rfl (.inr rfl)) transpose (enter_gives wave)
+    have here := SymRegs.gives_sound wf (right wave) (enter_checks.tidy_supply wave rfl (.inr rfl)) transpose
+        (enter_gives wave)
       (enter_checks.supplied transpose right runs.together (sourced entry.2.1 small) wave)
       (fun entry listed => (heldFirst_tags entry listed).2) entry listed rfl lane half two
     exact (PassRows.meaning_element (by omega)).mp here
@@ -256,7 +274,8 @@ theorem First.step {pass : ℕ} (first : First P y envs pass) (early : pass < 20
       cases [tagQ, tagO, tagM, tagDelta].contains tag
       · exact inGrid
       · exact early.le.trans (by norm_num)
-  set rows := rowsIn P (blockIn₁ pass y) (fun c => 64 * y + c < P.keys) (fun i c => P.weight (64 * pass + i) (64 * y + c))
+  set rows := rowsIn P (blockIn₁ pass y) (fun c => 64 * y + c < P.keys)
+      (fun i c => P.weight (64 * pass + i) (64 * y + c))
     (fun i c => P.gradient (64 * pass + i) (64 * y + c)) (fun i c => P.size (64 * pass + i) (64 * y + c)) with rows_eq
   have held (wave : Fin 4) : HoldsRows P (blockIn₁ pass y) firstPlan.held (envs wave) wave := by
     rw [firstPlan_held]
@@ -272,34 +291,44 @@ theorem First.step {pass : ℕ} (first : First P y envs pass) (early : pass < 20
       (tableAt again₁Tables wave) firstPlan wave rows.meaning tag :=
     runs.sourced again₁_tabled inBlocks firstPlan_named held small wave
   have scores (wave : Fin 4) {position : ℕ} (small : position < 32) (lane : Fin 64) :=
-    runs.dot (seen := rows.seen) (weight := rows.weight) (gradient := rows.gradient) (size := rows.size) again₁_tabled again₁_checks
-      range transpose aligned (left := tagQ) (right := tagK) (by decide) (by decide) elements rfl scores₁_chained scores₁_cleared
+    runs.dot (seen := rows.seen) (weight := rows.weight) (gradient := rows.gradient) (size := rows.size) again₁_tabled
+        again₁_checks
+      range transpose aligned (left := tagQ) (right := tagK) (by decide) (by decide) elements rfl scores₁_chained
+          scores₁_cleared
       (both_halves (scores₁_fits_0 wave) (scores₁_fits_1 wave)) small lane
   have outputs (wave : Fin 4) {position : ℕ} (small : position < 32) (lane : Fin 64) :=
-    runs.dot (seen := rows.seen) (weight := rows.weight) (gradient := rows.gradient) (size := rows.size) again₁_tabled again₁_checks
-      range transpose aligned (left := tagO) (right := tagV) (by decide) (by decide) elements rfl outputs₁_chained outputs₁_cleared
+    runs.dot (seen := rows.seen) (weight := rows.weight) (gradient := rows.gradient) (size := rows.size) again₁_tabled
+        again₁_checks
+      range transpose aligned (left := tagO) (right := tagV) (by decide) (by decide) elements rfl outputs₁_chained
+          outputs₁_cleared
       (both_halves (outputs₁_fits_0 wave) (outputs₁_fits_1 wave)) small lane
   have hold (wave : Fin 4) : (scoring₁ wave).Hold again₁.1.regs.graph (envs wave) (fun i => P.number 7 (64 * pass + i))
       (fun i => P.number 8 (64 * pass + i)) := {
     right := right wave
     never := fun _ none => by cases none
-    loads := fun entry listed lane => ⟨fun same => runs.number again₁_tabled inBlocks wave (.inl rfl) entry listed same lane,
+    loads := fun entry listed lane =>
+        ⟨fun same => runs.number again₁_tabled inBlocks wave (.inl rfl) entry listed same lane,
       fun same => runs.number again₁_tabled inBlocks wave (.inr rfl) entry listed same lane⟩
     held := fun _ none => by cases none }
   have weighted (wave : Fin 4) {position : ℕ} (small : position < 32) (lane : Fin 64) {id : Id}
       (fits : weightAt₁ wave position id = true) (seen : 64 * y + rightRow wave lane < P.keys) :
-      Near (again₁.1.regs.graph.value (envs wave) id lane) (P.weight (64 * pass + leftRow position lane) (64 * y + rightRow wave lane))
+      Near (again₁.1.regs.graph.value (envs wave) id lane)
+          (P.weight (64 * pass + leftRow position lane) (64 * y + rightRow wave lane))
         (12 / 1000 * P.weight (64 * pass + leftRow position lane) (64 * y + rightRow wave lane) + 2 ^ (-126 : ℤ)) :=
-    range.weight_near accurate seen (first.scale wave) (scores wave small lane) (Graph.weightFits_sound wf (hold wave) fits lane)
-  have weights (wave : Fin 4) : Sourced again₁.1.regs.graph (envs wave) (tableAt again₁Tables wave) firstPlan wave rows.meaning 9 := by
+    range.weight_near accurate seen (first.scale wave) (scores wave small lane)
+        (Graph.weightFits_sound wf (hold wave) fits lane)
+  have weights (wave : Fin 4) : Sourced again₁.1.regs.graph (envs wave) (tableAt again₁Tables wave) firstPlan wave
+      rows.meaning 9 := by
     refine sourced_weights (by decide) again₁_tabled.tags firstPlan_apart fun entry listed same lane seen => ?_
     rw [firstPlan_weights] at listed
     have small := positions_small entry listed
     rcases List.mem_append.mp listed with mine | other
-    · exact range.weight_rounded seen (weighted wave small lane (List.all_eq_true.mp (again₁_weights wave) entry mine) seen)
+    · exact range.weight_rounded seen
+          (weighted wave small lane (List.all_eq_true.mp (again₁_weights wave) entry mine) seen)
     · have := gradients_tag entry other
       omega
-  have gradients (wave : Fin 4) : Sourced again₁.1.regs.graph (envs wave) (tableAt again₁Tables wave) firstPlan wave rows.meaning 10 := by
+  have gradients (wave : Fin 4) : Sourced again₁.1.regs.graph (envs wave) (tableAt again₁Tables wave) firstPlan wave
+      rows.meaning 10 := by
     refine sourced_weights (by decide) again₁_tabled.tags firstPlan_apart fun entry listed same lane seen => ?_
     rw [firstPlan_weights] at listed
     have small := positions_small entry listed
@@ -309,8 +338,10 @@ theorem First.step {pass : ℕ} (first : First P y envs pass) (early : pass < 20
     · obtain ⟨weight, fits, bits, number, value⟩ := Graph.gradientFits_sound wf (hold wave)
         (List.all_eq_true.mp (again₁_gradients wave) entry mine) lane
       rw [value]
-      exact range.gradient_rounded seen (range.gradient_near seen (weighted wave small lane fits seen) (outputs wave small lane) number)
-  have supplied {tag : ℕ} (sourced : ∀ wave : Fin 4, Sourced again₁.1.regs.graph (envs wave) (tableAt again₁Tables wave) firstPlan
+      exact range.gradient_rounded seen
+          (range.gradient_near seen (weighted wave small lane fits seen) (outputs wave small lane) number)
+  have supplied {tag : ℕ}
+      (sourced : ∀ wave : Fin 4, Sourced again₁.1.regs.graph (envs wave) (tableAt again₁Tables wave) firstPlan
       wave rows.meaning tag) (wave : Fin 4) := again₁_checks.supplied transpose right runs.together sourced wave
   have checked := again₁_checks.checked right
   have close := chainClose_of_aligned aligned
@@ -320,14 +351,17 @@ theorem First.step {pass : ℕ} (first : First P y envs pass) (early : pass < 20
     exact first.held wave entry listed lane half two
   · rw [SymRegs.keepsScalar_sound wf again₁_scale]
     exact first.scale wave
-  · refine SumsAt.step (rows := rows) wave.isLt (checked wave) transpose close (left := tagO) (tag := tagP) (by decide) (by decide) rfl rfl
+  · refine SumsAt.step (rows := rows) wave.isLt (checked wave) transpose close (left := tagO) (tag := tagP)
+        (by decide) (by decide) rfl rfl
       valueSums_chained valueSums_adds (both_halves (valueSums_fits_0 wave) (valueSums_fits_1 wave)) (fun _ _ => rfl)
       (fun row column half means seen => means seen) (supplied (elements tagO (by decide)) wave) (supplied weights wave)
       (fun tag _ i d => range.small tag _ d) (range.small 3) (fun i c _ => (abs_of_nonneg (Problem.weight_pos _ _)).le)
       (fun i c seen => (range.weight _ _ seen).trans (by norm_num)) early (first.values wave)
-  · refine SumsAt.step (rows := rows) wave.isLt (checked wave) transpose close (left := tagQ) (tag := tagS) (by decide) (by decide) rfl rfl
+  · refine SumsAt.step (rows := rows) wave.isLt (checked wave) transpose close (left := tagQ) (tag := tagS)
+        (by decide) (by decide) rfl rfl
       keySums_chained keySums_adds (both_halves (keySums_fits_0 wave) (keySums_fits_1 wave)) (fun _ _ => rfl)
-      (fun row column half means seen => means seen) (supplied (elements tagQ (by decide)) wave) (supplied gradients wave)
+      (fun row column half means seen => means seen) (supplied (elements tagQ (by decide)) wave)
+          (supplied gradients wave)
       (fun tag _ i d => range.small tag _ d) (range.small 0) (fun i c _ => Problem.abs_gradient _ _)
       (fun i c seen => (range.size_small seen).trans (by norm_num)) early (first.keys wave)
 

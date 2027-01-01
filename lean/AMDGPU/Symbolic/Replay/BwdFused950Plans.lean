@@ -53,14 +53,18 @@ def heldSecond : List (VReg × Nat × Nat) := positions tagQ (List.range' 180 32
 /-- The nodes of the weights and of the gradients, by position. -/
 def weightNodes : List Id := [1476, 1478, 1480, 1482, 1552, 1554, 1388, 1390, 1392, 1394, 1396, 1398, 1400, 1402, 1404,
   1406, 1494, 1496, 1528, 1530, 1692, 1694, 1773, 1775, 1498, 1500, 1538, 1540, 1705, 1707, 1780, 1782]
-def gradientNodes₁ : List Id := [2088, 2090, 2092, 2094, 2097, 2098, 2101, 2102, 2105, 2106, 2109, 2110, 2128, 2130, 2132,
+def gradientNodes₁ : List Id :=
+    [2088, 2090, 2092, 2094, 2097, 2098, 2101, 2102, 2105, 2106, 2109, 2110, 2128, 2130, 2132,
   2134, 2349, 2350, 2337, 2338, 2341, 2342, 2388, 2390, 2345, 2346, 2392, 2394, 2253, 2254, 2249, 2250]
-def gradientNodes₂ : List Id := [1890, 1891, 1894, 1895, 1898, 1899, 1902, 1903, 1906, 1907, 1910, 1911, 1914, 1915, 1918,
+def gradientNodes₂ : List Id :=
+    [1890, 1891, 1894, 1895, 1898, 1899, 1902, 1903, 1906, 1907, 1910, 1911, 1914, 1915, 1918,
   1919, 1922, 1923, 1926, 1927, 1930, 1931, 1934, 1935, 1938, 1939, 1942, 1943, 1946, 1947, 1950, 1951]
 
 evaluate_def enterPlan := planOf enter enterTables [] [] [(0, tagK, 8192), (2, tagV, 8192)]
-evaluate_def firstPlan := planOf again₁ again₁Tables heldFirst (positions tagP weightNodes ++ positions tagS gradientNodes₁)
-  [(1, tagQ, 8192), (3, tagQ, 8192), (5, tagO, 4096), (7, tagO, 4096), (9, tagP, 4096), (11, tagO, 8192), (13, tagS, 4096)]
+evaluate_def firstPlan := planOf again₁ again₁Tables heldFirst
+    (positions tagP weightNodes ++ positions tagS gradientNodes₁)
+  [(1, tagQ, 8192), (3, tagQ, 8192), (5, tagO, 4096), (7, tagO, 4096), (9, tagP, 4096), (11, tagO, 8192),
+      (13, tagS, 4096)]
 evaluate_def betweenPlan := planOf between betweenTables [] [] [(1, tagQ, 8192), (3, tagO, 8192)]
 evaluate_def queriesPlan := planOf queriesOnly queriesOnlyTables [] [] [(1, tagQ, 8192), (3, tagO, 8192)]
 evaluate_def secondPlan := planOf again₂ again₂Tables heldSecond (positions tagS gradientNodes₂)

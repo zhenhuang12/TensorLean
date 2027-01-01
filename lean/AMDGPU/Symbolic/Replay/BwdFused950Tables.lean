@@ -26,7 +26,8 @@ def tableAt (tables : List NodeTable) (wave : Fin 4) : NodeTable := tables.getD 
 /-- The table of wave `wave` lists what the address forms say about the nodes of a run. -/
 def shownAt (tables : List NodeTable) (heads : Fin 4 → Heads) (names : List (Id × Nat)) (run : SymPoint × List Event)
     (blocks : Nat → Nat) (wave : Fin 4) : Bool :=
-  (tableAt tables wave).shown run.1.regs.graph ((heads wave).forms ⟨names, setting.short⟩ run.1.regs.graph) setting blocks
+  (tableAt tables wave).shown run.1.regs.graph ((heads wave).forms ⟨names, setting.short⟩ run.1.regs.graph) setting
+      blocks
 
 def ownBlock : Nat → Nat := fun _ => 17
 
@@ -36,7 +37,8 @@ theorem again₁_shown : ∀ wave, shownAt again₁Tables head₁Table [] again�
   every_wave (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) (by kernel_rfl)
 theorem between_shown : ∀ wave, shownAt betweenTables middleTable betweenNames between ownBlock wave = true :=
   every_wave (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) (by kernel_rfl)
-theorem queriesOnly_shown : ∀ wave, shownAt queriesOnlyTables (fun wave => atLaunch wave) queriesNames queriesOnly ownBlock wave = true :=
+theorem queriesOnly_shown : ∀ wave, shownAt queriesOnlyTables (fun wave => atLaunch wave) queriesNames queriesOnly
+    ownBlock wave = true :=
   every_wave (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) (by kernel_rfl)
 theorem again₂_shown : ∀ wave, shownAt again₂Tables head₂Table [] again₂ blocks₂ wave = true :=
   every_wave (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) (by kernel_rfl)
@@ -44,7 +46,8 @@ theorem leave_shown : ∀ wave, shownAt leaveTables finalTable [] leave ownBlock
   every_wave (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) (by kernel_rfl)
 theorem keysOnly_shown : ∀ wave, shownAt keysOnlyTables middleTable [] keysOnly ownBlock wave = true :=
   every_wave (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) (by kernel_rfl)
-theorem noQueries_shown : ∀ wave, shownAt noQueriesTables (fun wave => atLaunch wave) headName noQueries ownBlock wave = true :=
+theorem noQueries_shown : ∀ wave, shownAt noQueriesTables (fun wave => atLaunch wave) headName noQueries ownBlock wave
+    = true :=
   every_wave (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) (by kernel_rfl)
 theorem noKeys_shown : ∀ wave, shownAt noKeysTables (fun wave => atLaunch wave) headName noKeys ownBlock wave = true :=
   every_wave (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) (by kernel_rfl)
