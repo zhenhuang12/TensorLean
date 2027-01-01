@@ -85,4 +85,36 @@ def OwnAtomicExpected : Prop :=
     (∀ h value, m.dirty h byte value → h = g) → m.Finishes m₁ g i store → Undisturbed program byte m₁ m₂ →
     ∀ op result, m₂.Allows g op result → m₂.found g op result .global byte = m₁.global byte
 
+/-! ### One word between two workgroups, as `handoff` of `tests/amdgpu/isa_memory.py` runs it -/
+
+def sampleStore : Pending := .store .global [(0, 1)]
+
+def sampleRead : Pending := .rmw .global .add [(0, 0)]
+
+/-- Memory holds 0, and nothing has been stored. -/
+def sampleStart : Machine (Fin 2) 1 where
+  global _ := 0
+  lds _ _ := 0
+  wave _ _ := { regs := ⟨fun _ => 0, fun _ => Vector.replicate 64 0, false⟩, pc := 0 }
+
+/-- Workgroup 0 has stored 1 to the word. -/
+def sampleStored : Machine (Fin 2) 1 :=
+  sampleStart.complete 0 0 sampleStore (sampleStart.wave 0 0) (sampleStart.coherent 0 sampleStore)
+
+/-- Then workgroup `g` completes a cache instruction. -/
+def sampleControl (g : Fin 2) (kind : CacheOp) : Machine (Fin 2) 1 :=
+  sampleStored.complete g 0 (.cacheControl kind) (sampleStored.wave g 0) (sampleStored.coherent g (.cacheControl kind))
+
+/-- Byte 0 as an atomic operation of workgroup 1 may find it. -/
+def Found (m : Machine (Fin 2) 1) (value : BitVec 8) : Prop :=
+  ∃ result, m.Allows 1 sampleRead result ∧ m.found 1 sampleRead result .global 0 = value
+
+/-- Only the write-back of the storing workgroup hides the old value. An invalidation, or a write-back of the reading workgroup, does not.
+The stored value may be found in all cases. -/
+def SampleExpected : Prop :=
+  (∀ value, Found sampleStored value ↔ value = 0 ∨ value = 1) ∧
+  (∀ value, Found (sampleControl 0 .writeBack) value ↔ value = 1) ∧
+  (∀ g value, Found (sampleControl g .invalidate) value ↔ value = 0 ∨ value = 1) ∧
+  ∀ value, Found (sampleControl 1 .writeBack) value ↔ value = 0 ∨ value = 1
+
 end AMDGPU.Machine

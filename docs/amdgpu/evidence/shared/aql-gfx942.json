@@ -1,0 +1,63 @@
+{
+  "target": "gfx942",
+  "host": "smc300x-ccs-aus-a16-40",
+  "device": "GPU 7",
+  "image": "lmsysorg/sglang:v0.5.22-rocm10-mi30x (9ff1dae50b3f)",
+  "aiter": "e7d2453f25e5aaeea72a3a40b284ba453e026624",
+  "cases": [
+    "asm-bwd-unequal",
+    "asm-bwd-causal",
+    "fa2-fwd",
+    "fa2-bwd",
+    "mqa-logits",
+    "gemm-bf16"
+  ],
+  "source": "AMD_LOG_LEVEL=5 of capture_native.py and capture_paths.py",
+  "headers": {
+    "Dispatch 0xb02": 8252,
+    "Barrier-AND 0x1503": 108,
+    "Dispatch 0x1502": 85,
+    "BarrierValue 0x1500": 7062
+  },
+  "dispatches_without_a_later_system_release": 0,
+  "first_system_release_on_the_same_queue": {
+    "_bwd_preprocess": {
+      "Barrier-AND 0x1503": 5,
+      "BarrierValue 0x1500": 2277,
+      "Dispatch 0x1502": 2
+    },
+    "_fp8_mqa_logits_kernel_NUM_HEADS_32_HEAD_SIZE_128_BLOCK_KV_64": {
+      "Barrier-AND 0x1503": 2
+    },
+    "_gemm_a16_w16_kernel_BLOCK_SIZE_M_128_BLOCK_SIZE_N_128_BLOCK_SIZE_K_128_GROUP_SIZE_M_1_NUM_KSPLIT_1_SPLITK_BLOCK_SIZE_520_EVEN_K_0_EVEN_MN_0_cache_modifier_CG_activation_NONE_use_activation_0_ADD_BIAS_0_SKIP_REDUCE_0": {
+      "Barrier-AND 0x1503": 2
+    },
+    "aiter::fmha_bwd_hd128_bf16_a32_rtna_psskddv": {
+      "Barrier-AND 0x1503": 2
+    },
+    "aiter::fmha_bwd_hd128_bf16_causal_br_a32_rtna_psskddv": {
+      "Barrier-AND 0x1503": 2
+    },
+    "aiter::fmha_bwd_hd128_dq_convert_bf16_rtna": {
+      "Barrier-AND 0x1503": 4
+    },
+    "aiter::fmha_bwd_hd128_odo_bf16": {
+      "Barrier-AND 0x1503": 4
+    },
+    "aiter::fmha_fwd_hd128_bf16_causal_rtna": {
+      "Barrier-AND 0x1503": 2
+    },
+    "aiter::fmha_fwd_hd128_bf16_rtna": {
+      "Barrier-AND 0x1503": 2
+    },
+    "attn_fwd": {
+      "Barrier-AND 0x1503": 4,
+      "Dispatch 0x1502": 4
+    },
+    "bwd_kernel_fused_noncausal": {
+      "Barrier-AND 0x1503": 5,
+      "BarrierValue 0x1500": 2152,
+      "Dispatch 0x1502": 2
+    }
+  }
+}
