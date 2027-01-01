@@ -4,6 +4,7 @@ import AMDGPU.Lowering.Instr.BulkSpec
 import AMDGPU.Lowering.Instr.ByteFloatSpec
 import AMDGPU.Lowering.Instr.CopyGroupsSpec
 import AMDGPU.Lowering.Instr.ClusterRowsSpec
+import AMDGPU.Lowering.Instr.ClusterSyncSpec
 import AMDGPU.Lowering.Instr.ConvertFloatSpec
 import AMDGPU.Lowering.Instr.ConvertOnceSpec
 import AMDGPU.Lowering.Instr.CountBarrierSpec
@@ -720,8 +721,12 @@ def main (arguments : List String) : IO Unit := do
   IO.println s!"end_lanes\t{← printAll "end_lanes" "2f" (padded target (endLanes 56 54 50) ++ [.nop 1, .cbranch .scc0 0])}"
   IO.println s!"announced\t{← printAll "announced" "" [waitAll]}"
   IO.println s!"group_wait\t{← printAll "group_wait" "" [groupWait 0]}"
+  IO.println s!"group_wait_2\t{← printAll "group_wait_2" "" [groupWait 2]}"
   -- Counter address `v[40:41]`, a one in `v42`, a zero in `v43`, the limit in `s50`.
   IO.println s!"arrive\t{← printAll "arrive" "" [.atomic .add none (.global 40 0) 42 0]}"
+  -- The same as a whole row, and the read of a word at `v[48:49]` that another workgroup has written.
+  IO.println s!"cluster_arrive\t{← printAll "cluster_arrive" "" [waitAll, arriveInstr 42 40]}"
+  IO.println s!"cluster_read\t{← printAll "cluster_read" "" [.atomic .add (some 50) (.global 48 0) 43 0, waitAll]}"
   printLoop "poll" [.nop 1] (pollTurn 43 44 40 52 (.reg 50) ++ [.cbranch .scc1 0]) [.nop 1]
   -- `barrier.sync id, count` with 2 arrivals in a round, which `s51` holds. Limit `v43`, address `v42`, a zero in `v44`.
   let barrier : CountRegs := { blank := 44, limit := 43, addr := 42, old := 46, expected := 51, s := 54, t := 55, base := 50 }

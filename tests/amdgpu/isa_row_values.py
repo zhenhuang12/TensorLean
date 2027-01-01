@@ -705,10 +705,9 @@ def random_middle(name, generator):
             p = rounded(base, ("number", p[1], exact))
         return [p, rounded(base, q), q]
     # An odd product with one bit more than a result, and a summand far below it.
-    while True:
-        a, b = (generator.getrandbits(bits) | 1 for _ in range(2))
-        if 2**bits <= a * b < 2 ** (bits + 1):
-            break
+    a = generator.getrandbits(generator.randrange(1, bits)) | 1
+    b = generator.randrange(2**bits // a + 1, 2 ** (bits + 1) // a) | 1
+    b -= 2 * (a * b >= 2 ** (bits + 1))
     top = generator.randrange(2, bias - bits - 1)
     first = generator.randrange(-(top // 2), top // 2 + 1)
     c = Fraction(2) ** generator.randrange(-bias - fraction_bits + 1, top - 2)

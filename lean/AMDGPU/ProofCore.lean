@@ -11,6 +11,7 @@ import AMDGPU.Lowering.Instr.BitRows
 import AMDGPU.Lowering.Instr.Bulk
 import AMDGPU.Lowering.Instr.ByteFloat
 import AMDGPU.Lowering.Instr.ClusterRows
+import AMDGPU.Lowering.Instr.ClusterSync
 import AMDGPU.Lowering.Instr.Collective
 import AMDGPU.Lowering.Instr.ControlRows
 import AMDGPU.Lowering.Instr.ConversionRows
