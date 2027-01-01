@@ -129,7 +129,7 @@ def write_sample(raw):
     sample_path(target).write_bytes(lzma.compress(text, preset=9))
 
 
-# Cases that no device of the target has run. The report lacks them, and no registered row may name them.
+# Cases absent from the device report currently used for this target. No registered row may cite them.
 NOT_RUN = {
     "gfx950": {
         f"v_mfma_{shape}_i8{suffix}"
