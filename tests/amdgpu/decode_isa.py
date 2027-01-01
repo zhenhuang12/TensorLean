@@ -692,7 +692,9 @@ def memory(name, target, operands, found):
     if found.pop("idxen", False):
         if offset or operands[3] != "0" or found.pop("lds", False):
             raise ValueError("offset of an indexed buffer access")
-        location = sub("Address.bufferIndex", vector(operands[1]), scalar(operands[2]), 4 * count)
+        location = sub(
+            "Address.bufferIndex", vector(operands[1]), scalar(operands[2]), 4 * count
+        )
         return app(f"Instr.{match[2]}", count, vector(operands[0]), location)
     if not found.pop("offen", False):
         raise ValueError("buffer address")
@@ -948,7 +950,9 @@ def translate(name, base, encoding, this_target, target, operands, found):
             operation = f"(AMDGPU.VCmp.u16 (AMDGPU.Lowering.Ops.Compare.{comparison}))"
             sources = [
                 sdwa_source(text, found.pop(key))
-                for text, key in zip(operands[1:], ("src0_sel", "src1_sel"), strict=True)
+                for text, key in zip(
+                    operands[1:], ("src0_sel", "src1_sel"), strict=True
+                )
             ]
             return app("Instr.vcmpSdwa", operation, dst, *sources)
         if double := re.fullmatch(r"v_cmp_(\w+)_f64", base):
