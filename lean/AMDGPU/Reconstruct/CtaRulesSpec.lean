@@ -59,7 +59,8 @@ structure CtaStateRow (Group : Type) [DecidableEq Group] (waves : Nat) : Prop wh
   /-- `tmemClosed`: which allocations of a history come after a `relinquish`. As long as none does, the word has the allocations of PTX. -/
   closed : AllocFailsExpected
   history : AllocHistoryExpected Group waves
-  /-- `clusterGen`, `clusterWarps`, `clusterArrival`: the rounds of the cluster barrier in one global counter. -/
+  /-- `clusterGen`, `clusterWarps`, `clusterArrival`: the rounds of the cluster barrier in one global counter. If warps end early, the numbers of
+  `barsAll` for all warps of the cluster count the rounds. -/
   cluster : RoundsExpected
   /-- `Launch.rankOf` and the other cluster registers, and the addresses of `mapa`. -/
   clusterRank : ClusterRankExpected
@@ -82,12 +83,13 @@ structure CtaStepRow (Group : Type) [DecidableEq Group] (waves : Nat) : Prop whe
   barRow : BarRowExpected Group waves
   /-- `barFire` with a thread count: arrivals in turn, each of which may end the round. -/
   barCount : NamedArrivalsExpected
-  /-- `barFire` without a count: the code of the arrival, of the end of a warp, of the wait, and of all of `barrier.sync`. -/
+  /-- `barFire` without a count: the code of the arrival, of the end of a warp, of the wait, and of all of `barrier.sync`. With the words in global
+  memory this is `clusterFire` warp by warp, where a round does not wait for warps that have ended. -/
   barArrive : ArriveCodeExpected Group waves
   barLeave : LeaveCodeExpected Group waves
   barWait : WaitCodeExpected Group waves
   barSync : NumberedBarrierExpected Group waves
-  /-- `clusterFire`: a workgroup arrives in one step, and passes the wait only after all have arrived. -/
+  /-- `clusterFire` with one counter: a workgroup arrives in one step, and passes the wait only after all have arrived. -/
   clusterArrive : ArriveExpected Group waves
   clusterFire : PollExpected Group waves
   /-- `thread` for `mbarrier.arrive` and `mbarrier.try_wait`. -/
