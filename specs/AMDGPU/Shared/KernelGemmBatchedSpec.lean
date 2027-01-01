@@ -64,22 +64,23 @@ def batchedMap (atom rows : ℤ) (sizes : List ℤ) : Storage where
   extent := some sizes
 
 /-- Where the operands are: the rows of the batches one after the other, by the stride of their tensor
-map. -/
+map. Each operand has its own indices, so that it is read also where the other one is empty. -/
 def BatchedLayout {In 𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] {S M N K : ℕ}
     (make : Tensor 𝕜 [S, M, K] → Tensor 𝕜 [S, N, K] → In)
     (layout : Spec.Layout (Tensor 𝕜 [M, N]) In Unit) : Prop :=
   layout.inputs.length = 10 ∧ layout.outputs.length = 1 ∧
-  ∀ (env : SourceEnv) (d : Tensor 𝕜 [M, N]) (a : Tensor 𝕜 [S, M, K]) (b : Tensor 𝕜 [S, N, K])
-    (s : Fin S) (m : Fin M) (n : Fin N) (k : Fin K),
+  ∀ (env : SourceEnv) (d : Tensor 𝕜 [M, N]) (a : Tensor 𝕜 [S, M, K]) (b : Tensor 𝕜 [S, N, K]),
     let input := make a b
-    Passes layout d input "shape_s" S ∧ Passes layout d input "SHAPE_M" M ∧
-    Passes layout d input "SHAPE_N" N ∧ Passes layout d input "SHAPE_K" K ∧
-    Reads layout env d input [s, m, k] (a s m k) (env.value "tensor_map_a")
-      ((s * env.value "SHAPE_M" + m) * env.array "tensor_map_a.stride" 1 + k)
-      (batchedMap 64 (env.value "BLOCK_M") [K, S * M]) ∧
-    Reads layout env d input [s, n, k] (b s n k) (env.value "tensor_map_b")
-      ((s * env.value "SHAPE_N" + n) * env.array "tensor_map_b.stride" 1 + k)
-      (batchedMap 64 (env.value "BLOCK_N") [K, S * N])
+    (Passes layout d input "shape_s" S ∧ Passes layout d input "SHAPE_M" M ∧
+      Passes layout d input "SHAPE_N" N ∧ Passes layout d input "SHAPE_K" K) ∧
+    (∀ (s : Fin S) (m : Fin M) (k : Fin K),
+      Reads layout env d input [s, m, k] (a s m k) (env.value "tensor_map_a")
+        ((s * env.value "SHAPE_M" + m) * env.array "tensor_map_a.stride" 1 + k)
+        (batchedMap 64 (env.value "BLOCK_M") [K, S * M])) ∧
+    ∀ (s : Fin S) (n : Fin N) (k : Fin K),
+      Reads layout env d input [s, n, k] (b s n k) (env.value "tensor_map_b")
+        ((s * env.value "SHAPE_N" + n) * env.array "tensor_map_b.stride" 1 + k)
+        (batchedMap 64 (env.value "BLOCK_N") [K, S * N])
 
 /-- `d` is read and written at the same place, to an error relative to the sum of the magnitudes. -/
 def BatchedInPlace {In 𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] {S M N K : ℕ}
