@@ -351,11 +351,11 @@ theorem Sane.issued {node : Fin nodes → Node waves} (sane : Sane node) (n : Fi
 section Content
 
 variable (start : Machine Group waves) (regs : Group → Fin waves → Regs) (node : Fin nodes → Node waves)
-  (path : Group → List (Fin nodes))
+  (path : Group → Fin waves → List (Fin nodes))
 
 open Classical in
 noncomputable def liveIn : Issued Group waves := fun g i lds =>
-  if Machine.Runs start g i then liveOn node (path g) (waveEnv start.global (regs g i) lds) else []
+  if Machine.Runs start g i then liveOn node (path g i) (waveEnv start.global (regs g i) lds) else []
 
 theorem lds_stores (content : Group → Nat → Memory) (g : Group) (interval : Nat) :
     (pathStores start regs node path content).lds g interval = storesIn (liveIn start regs node path) g (content g) interval := by
@@ -462,7 +462,7 @@ variable {P : Plan Group waves} {program : Program} {access : Access} {g : Group
 
 theorem path_reaches (of : code.Of program) (linked : Linked code (fun n => (node n).1) next head) :
     ∀ {path : List (Fin nodes)} {env : Env}, path ≠ [] → Path next path → env.Matches P g →
-      (∀ {n now}, Visits node path env n now → ((node n).1.facts i).Holds now) →
+      (∀ {n now}, Visits node path env n now → ∀ entry ∈ (head n).known, now.regs.sgpr entry.1 = entry.2) →
       (∀ {n now}, Visits node path env n now → ∀ event ∈ (node n).1.events,
         event.Holds P access g i now (node n).1.last.regs.graph) →
       ∃ first ∈ path.head?, ∃ last ∈ path.getLast?, ∃ env', Reaches P program access g i (head first).point env
@@ -474,22 +474,21 @@ theorem path_reaches (of : code.Of program) (linked : Linked code (fun n => (nod
     refine ⟨n, rfl, n, rfl, env, ?_, rfl⟩
     rw [issuedOn, issuedOn, List.append_nil]
     exact Reaches.of_run of memory ran (linked.active n) (events ⟨[], [], rfl, rfl⟩)
-  | n :: m :: rest, env, _, chain, memory, facts, events => by
+  | n :: m :: rest, env, _, chain, memory, known, events => by
     obtain ⟨_, _, _, _, ran⟩ := linked.ran n
     have later {k now} (visits : Visits node (m :: rest) ((node n).1.last.after env) k now) :
         Visits node (n :: m :: rest) env k now := by
       obtain ⟨before, after, eq, same⟩ := visits
       exact ⟨n :: before, after, by rw [eq]; rfl, same⟩
     obtain ⟨first, isFirst, last, isLast, env', reaches, ends⟩ := path_reaches of linked (env := (node n).1.last.after env)
-      (List.cons_ne_nil _ _) (List.isChain_of_isChain_cons chain) (memory.after _) (fun v => facts (later v))
+      (List.cons_ne_nil _ _) (List.isChain_of_isChain_cons chain) (memory.after _) (fun v => known (later v))
       fun v => events (later v)
     cases isFirst
     refine ⟨n, rfl, last, by simpa using isLast, env', ?_, ?_⟩
     · refine (Reaches.segment of memory ran (linked.active n) (events ⟨[], m :: rest, rfl, rfl⟩)
         (linked.onward n m (List.isChain_cons_cons.mp chain).1) ?_).trans reaches
       rw [linked.registers m]
-      refine launch_describes (env := (node n).1.last.after env) _ fun entry member => ?_
-      exact known_register (facts ⟨[n], rest, rfl, rfl⟩) (linked.known m i entry member)
+      exact launch_describes (env := (node n).1.last.after env) _ (known ⟨[n], rest, rfl, rfl⟩)
     · rw [ends]
       show env.start + _ + _ = env.start + ((node n).1.last.interval + _)
       exact Nat.add_assoc ..
@@ -558,11 +557,11 @@ theorem entry_touch {op : Pending} {space : Space} {entry : Stored} {byte : Nat}
 section Listed
 
 variable {start : Machine Group waves} {regs : Group → Fin waves → Regs} {node : Fin nodes → Node waves}
-  {path : Group → List (Fin nodes)} {content : Group → Nat → Memory} {g : Group}
+  {path : Group → Fin waves → List (Fin nodes)} {content : Group → Nat → Memory} {g : Group}
 
 theorem lds_listed {i : Fin waves} {interval : Nat} {entry : Stored}
     (member : entry ∈ (pathStores start regs node path content).lds g interval i) : Machine.Runs start g i ∧
-      ∃ op, (interval, op) ∈ liveOn node (path g) (waveEnv start.global (regs g i) (content g)) ∧ entry ∈ entriesOf op .lds := by
+      ∃ op, (interval, op) ∈ liveOn node (path g i) (waveEnv start.global (regs g i) (content g)) ∧ entry ∈ entriesOf op .lds := by
   dsimp only [pathStores] at member
   split at member
   · rename_i runs
@@ -573,39 +572,16 @@ theorem lds_listed {i : Fin waves} {interval : Nat} {entry : Stored}
   · cases member
 
 theorem lds_lists {i : Fin waves} {interval : Nat} {op : Pending} {entry : Stored} (runs : Machine.Runs start g i)
-    (member : (interval, op) ∈ liveOn node (path g) (waveEnv start.global (regs g i) (content g)))
+    (member : (interval, op) ∈ liveOn node (path g i) (waveEnv start.global (regs g i) (content g)))
     (stored : entry ∈ entriesOf op .lds) : entry ∈ (pathStores start regs node path content).lds g interval i := by
   dsimp only [pathStores]
   rw [ite_eq_left runs]
   exact List.mem_flatMap.mpr ⟨_, List.mem_filter.mpr ⟨member, by simp⟩, stored⟩
 
-variable {registers limit reach steps : Nat} {next : Fin nodes → List (Fin nodes)}
-
-theorem group_flow (flow : Flow limit registers id node next) (positive : 0 < reach)
-    (short : ∀ n, ∀ use ∈ (node n).piece.uses, use.last < (node n).piece.period + reach)
-    (walked : walk (fun n => (node n).piece) next reach steps = true) (chain : Path next (path g))
-    (facts : ∀ n ∈ (path g).head?, ∀ i, ((node n).1.facts i).Holds (waveEnv start.global (regs g i) (content g))) :
-    let live := fun i => liveOn node (path g) (waveEnv start.global (regs g i) (content g))
-    (∀ i, ∀ entry ∈ issuedOn node (path g) (waveEnv start.global (regs g i) (content g)), entry ∈ live i) ∧
-    (∀ i j, i ≠ j → ∀ a ∈ live i, ∀ b ∈ live j, a.1 = b.1 → Meet a.2 b.2 → a.2 = b.2 ∧ id i = id j ∧ a.2.reads = []) ∧
-    (∀ i, (live i).Pairwise fun a b => a.1 = b.1 → ¬Meet a.2 b.2) ∧
-    ∀ i, ∀ entry ∈ live i,
-      (∀ read ∈ entry.2.reads, read.1 = .lds → read.2 % entry.2.size = 0 ∧ read.2 + entry.2.size ≤ limit) ∧
-      ∀ store ∈ entry.2.stores .lds, store.1 % entry.2.size = 0 ∧ store.1 + entry.2.size ≤ limit :=
-  flow_expected waves nodes limit registers reach steps id node next (fun i => waveEnv start.global (regs g i) (content g))
-    (path g) (fun _ => rfl) flow positive short walked chain (fun _ => rfl) fun n member i =>
-      ⟨facts n member i, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl, fun _ _ => rfl⟩
-
 /-- Two different operations of an interval do not meet. -/
-theorem live_apart (flow : Flow limit registers id node next) (positive : 0 < reach)
-    (short : ∀ n, ∀ use ∈ (node n).piece.uses, use.last < (node n).piece.period + reach)
-    (walked : walk (fun n => (node n).piece) next reach steps = true) (chain : Path next (path g))
-    (facts : ∀ n ∈ (path g).head?, ∀ i, ((node n).1.facts i).Holds (waveEnv start.global (regs g i) (content g)))
-    {i j : Fin waves} {interval : Nat} {a b : Pending}
-    (inA : (interval, a) ∈ liveOn node (path g) (waveEnv start.global (regs g i) (content g)))
-    (inB : (interval, b) ∈ liveOn node (path g) (waveEnv start.global (regs g j) (content g))) (meets : Meet a b) :
-    i = j ∧ a = b := by
-  have waved := group_flow flow positive short walked chain facts
+theorem Clean.apart {limit : Nat} {runs : Fin waves → Prop} {live : Fin waves → List (Nat × Pending)}
+    (clean : Clean limit runs live) {i j : Fin waves} (runsA : runs i) (runsB : runs j) {interval : Nat} {a b : Pending}
+    (inA : (interval, a) ∈ live i) (inB : (interval, b) ∈ live j) (meets : Meet a b) : i = j ∧ a = b := by
   by_cases same : i = j
   · subst same
     refine ⟨rfl, by_contra fun other => ?_⟩
@@ -615,32 +591,36 @@ theorem live_apart (flow : Flow limit registers id node next) (positive : 0 < re
         · exact .inl ⟨q, p⟩
         · exact .inr (.inr ⟨q, p⟩)
         · exact .inr (.inl ⟨q, p⟩)⟩⟩
-    exact (waved.2.2.1 i).forall inA inB (fun eq => other (Prod.ext_iff.mp eq).2) rfl meets
-  · exact (same (waved.2.1 i j same _ inA _ inB rfl meets).2.1).elim
+    exact (clean.own i runsA).forall inA inB (fun eq => other (Prod.ext_iff.mp eq).2) rfl meets
+  · exact (clean.others i j runsA runsB same _ inA _ inB rfl meets).elim
 
-theorem lds_one (flow : Flow limit registers id node next) (positive : 0 < reach)
-    (short : ∀ n, ∀ use ∈ (node n).piece.uses, use.last < (node n).piece.period + reach)
-    (walked : walk (fun n => (node n).piece) next reach steps = true) (chain : Path next (path g))
-    (facts : ∀ n ∈ (path g).head?, ∀ i, ((node n).1.facts i).Holds (waveEnv start.global (regs g i) (content g)))
-    (interval : Nat) : OneWriter ((pathStores start regs node path content).lds g interval) := by
+theorem lds_one {limit : Nat} (clean : Clean limit (Machine.Runs start g) fun i =>
+    liveOn node (path g i) (waveEnv start.global (regs g i) (content g))) (interval : Nat) :
+    OneWriter ((pathStores start regs node path content).lds g interval) := by
   intro i j a inA b inB byte atA atB
-  obtain ⟨-, op, liveA, storedA⟩ := lds_listed inA
-  obtain ⟨-, op', liveB, storedB⟩ := lds_listed inB
-  obtain ⟨rfl, rfl⟩ := live_apart flow positive short walked chain facts liveA liveB
-    ⟨byte, .inl ⟨entry_touch storedA atA, entry_touch storedB atB⟩⟩
-  refine ⟨rfl, ?_⟩
-  rw [live_path] at liveA
-  obtain ⟨n, now, visits, here⟩ := mem_path.mp liveA
-  exact single_value flow (visits_facts flow chain (fun m member => facts m member i) visits) here a storedA b storedB
-    byte atA atB
+  obtain ⟨runsA, op, liveA, storedA⟩ := lds_listed inA
+  obtain ⟨runsB, op', liveB, storedB⟩ := lds_listed inB
+  obtain ⟨rfl, rfl⟩ := clean.apart runsA runsB liveA liveB ⟨byte, .inl ⟨entry_touch storedA atA, entry_touch storedB atB⟩⟩
+  exact ⟨rfl, clean.single i runsA _ liveA a storedA b storedB byte atA atB⟩
 
 end Listed
 
-theorem flow_grid_expected : FlowGridExpected := by
-  intro Group _ _ waves nodes registers reach steps program access start code node next head regs path pc content stretch stores P
-    of linked flow positive short walked begins fixed one rest
-  have sane : Sane node := ⟨flow.wf, flow.within, flow.bounded, linked.prompt⟩
-  let env (g : Group) (i : Fin waves) : Env := waveEnv start.global (regs g i) (content g)
+theorem flow_clean_expected : FlowCleanExpected := by
+  intro waves nodes limit registers reach steps node next path env runs flow positive short walked chain starts facts
+  obtain ⟨-, meet, own, allowed⟩ := flow_expected waves nodes limit registers reach steps id node next env path (fun _ => rfl) flow
+    positive short walked chain starts fun n member i =>
+      ⟨facts n member i, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl, fun _ _ => rfl⟩
+  refine ⟨fun i j _ _ other a inA b inB same meets => other (meet i j other a inA b inB same meets).2.1, fun i _ => own i,
+    fun i _ entry member => ?_, fun i _ entry member => (allowed i entry member).1, fun i _ entry member => (allowed i entry member).2⟩
+  rw [live_path] at member
+  obtain ⟨n, now, visits, here⟩ := mem_path.mp member
+  exact single_value flow (visits_facts flow chain (fun m member => facts m member i) visits) here
+
+theorem paths_grid_expected : PathsGridExpected := by
+  intro Group _ _ waves nodes program access start code node next head regs path pc content stretch stores P env of linked wf within
+    bounded begins fixed clean one conditions
+  have rest (g i runs n now visits) := (conditions g i runs n now visits).2
+  have sane : Sane node := ⟨wf, within, bounded, linked.prompt⟩
   have launched {g i} (runs : Machine.Runs start g i) : start.wave g i = { regs := regs g i, pc } := by
     refine (begins.wave g i).resolve_left fun absent => ?_
     rw [Machine.Runs, absent] at runs
@@ -651,31 +631,21 @@ theorem flow_grid_expected : FlowGridExpected := by
       rw [launched runs]
     · show content g interval = P.ldsAt g interval
       rw [fixed]
-  have facts (g : Group) (i : Fin waves) : ∀ n ∈ (path g).head?, ((node n).1.facts i).Holds (env g i) := by
-    obtain ⟨first, isFirst, -, holds⟩ := begins.first g
-    intro n member
-    cases isFirst.symm.trans member
-    exact holds i _
-  have starts (g : Group) : ∀ n ∈ (path g).head?, ∀ i, ((node n).1.facts i).Holds (env g i) := fun n member i =>
-    facts g i n member
   have listed {g i interval entry} (member : entry ∈ stores.lds g interval i) := lds_listed member
-  have lists {g i interval op entry} (runs : Machine.Runs start g i) (member : (interval, op) ∈ liveOn node (path g) (env g i))
+  have lists {g i interval op entry} (runs : Machine.Runs start g i) (member : (interval, op) ∈ liveOn node (path g i) (env g i))
       (stored : entry ∈ entriesOf op .lds) : entry ∈ stores.lds g interval i := lds_lists runs member stored
-  have apart {g i j interval a b} (inA : (interval, a) ∈ liveOn node (path g) (env g i))
-      (inB : (interval, b) ∈ liveOn node (path g) (env g j)) (meets : Meet a b) : i = j ∧ a = b :=
-    live_apart flow positive short walked (begins.chain g) (starts g) inA inB meets
-  have oneLds (g interval) : OneWriter (stores.lds g interval) :=
-    lds_one flow positive short walked (begins.chain g) (starts g) interval
-  have valid {g i} (runs : Machine.Runs start g i) {n now} (visits : Visits node (path g) (env g i) n now) {interval op}
+  have oneLds (g interval) : OneWriter (stores.lds g interval) := lds_one (clean g) interval
+  have valid {g i} (runs : Machine.Runs start g i) {n now} (visits : Visits node (path g i) (env g i) n now) {interval op}
       (member : Event.access interval op ∈ crossed (node n).1.events) :
       P.OpValid access g i (now.start + interval) (op.denote now (node n).1.last.regs.graph) := by
-    have inside : (now.start + interval, op.denote now (node n).1.last.regs.graph) ∈ liveOn node (path g) (env g i) := by
+    have inside : (now.start + interval, op.denote now (node n).1.last.regs.graph) ∈ liveOn node (path g i) (env g i) := by
       rw [live_path]
       exact mem_path.mpr ⟨n, now, visits, operation_mem.mpr ⟨(interval, op), term_access member, rfl⟩⟩
     obtain ⟨-, plain⟩ := access_term (sane.prompt n) (term_access member)
     obtain ⟨issued, before⟩ := crossed_issued (sane.prompt n) member
     obtain ⟨reads, writes⟩ := rest g i runs n now visits _ before
-    obtain ⟨readsLds, writesLds⟩ := (group_flow flow positive short walked (begins.chain g) (starts g)).2.2.2 i _ inside
+    have readsLds := (clean g).reads i runs _ inside
+    have writesLds := (clean g).stores i runs _ inside
     refine Stores.opValid one oneLds ⟨?_, ?_, ?_⟩ ?_ (fun entry stored => ?_) (fun entry stored => lists runs inside stored)
       (plain_late plain)
     · rintro ⟨space, address⟩ read
@@ -689,8 +659,8 @@ theorem flow_grid_expected : FlowGridExpected := by
       | global => exact fun w entry stored k small => ((reads _ read rfl).2 k small).2 w entry stored
       | lds =>
         intro j entry stored k small covers
-        obtain ⟨-, other, live, into⟩ := listed stored
-        obtain ⟨rfl, rfl⟩ := apart inside live ⟨_, .inr (.inr ⟨⟨_, read, rfl, Nat.le_add_right .., by dsimp only; omega⟩,
+        obtain ⟨runs', other, live, into⟩ := listed stored
+        obtain ⟨rfl, rfl⟩ := (clean g).apart runs runs' inside live ⟨_, .inr (.inr ⟨⟨_, read, rfl, Nat.le_add_right .., by dsimp only; omega⟩,
           entry_touch into covers⟩)⟩
         rcases reads_silent now (node n).1.last.regs.graph plain .lds with none | none
         · rw [none] at read; cases read
@@ -702,11 +672,11 @@ theorem flow_grid_expected : FlowGridExpected := by
         operation_mem.mpr ⟨(issued, op), term_access before, rfl⟩⟩, stored⟩
   -- the same in the environment of the plan
   let final (g : Group) (i : Fin waves) := launchEnv P start g i
-  have moved {g i} (runs : Machine.Runs start g i) {n now'} (visits : Visits node (path g) (final g i) n now') :
-      ∃ now, Visits node (path g) (env g i) n now ∧ ∀ last, Alike last now now' := by
+  have moved {g i} (runs : Machine.Runs start g i) {n now'} (visits : Visits node (path g i) (final g i) n now') :
+      ∃ now, Visits node (path g i) (env g i) n now ∧ ∀ last, Alike last now now' := by
     obtain ⟨before, after, eq, rfl⟩ := visits
     exact ⟨_, ⟨before, after, eq, rfl⟩, through_alike sane before (alike runs)⟩
-  have holds {g i} (runs : Machine.Runs start g i) {n now'} (visits : Visits node (path g) (final g i) n now') :
+  have holds {g i} (runs : Machine.Runs start g i) {n now'} (visits : Visits node (path g i) (final g i) n now') :
       ∀ event ∈ (node n).1.events, event.Holds P access g i now' (node n).1.last.regs.graph := by
     obtain ⟨now, visits, same⟩ := moved runs visits
     have value (id : Id) (inside : id < (node n).1.last.regs.graph.size) :
@@ -730,22 +700,23 @@ theorem flow_grid_expected : FlowGridExpected := by
       have here : ((node n).1.last.regs.graph.value now condition 0 != 0) = taken := rest g i runs n now visits _ member
       show ((node n).1.last.regs.graph.value now' condition 0 != 0) = taken
       rw [← value condition (bound condition List.mem_cons_self)]; exact here
-  have filled (g) : path g ≠ [] := by
-    obtain ⟨first, isFirst, -⟩ := begins.first g
+  have filled {g i} (runs : Machine.Runs start g i) : path g i ≠ [] := by
+    obtain ⟨first, isFirst, -⟩ := begins.first g i runs
     rintro none
     rw [none] at isFirst; cases isFirst
-  have factsOf {g i} (runs : Machine.Runs start g i) {n now'} (visits : Visits node (path g) (final g i) n now') :
-      ((node n).1.facts i).Holds now' := by
+  have known {g i} (runs : Machine.Runs start g i) {n now'} (visits : Visits node (path g i) (final g i) n now') :
+      ∀ entry ∈ (head n).known, now'.regs.sgpr entry.1 = entry.2 := by
     obtain ⟨now, visits, same⟩ := moved runs visits
-    exact facts_alike (same 0) (visits_facts flow (begins.chain g) (facts g i) visits)
+    rw [← (same 0).regs]
+    exact (conditions g i runs n now visits).1
   let ops (g : Group) (i : Fin waves) := open Classical in
-    if Machine.Runs start g i then issuedOn node (path g) (final g i) else []
-  have issued {g i entry} (runs : Machine.Runs start g i) (member : entry ∈ issuedOn node (path g) (env g i)) : entry ∈ ops g i := by
+    if Machine.Runs start g i then issuedOn node (path g i) (final g i) else []
+  have issued {g i entry} (runs : Machine.Runs start g i) (member : entry ∈ issuedOn node (path g i) (env g i)) : entry ∈ ops g i := by
     dsimp only [ops]
     rw [ite_eq_left runs]
     rw [issued_path] at member ⊢
     exact path_member sane sane.issued (alike runs) member
-  refine grid_sound (P := P) (ops := ops) (barriers := fun g => length (fun n => (node n).piece) (path g))
+  refine grid_sound (P := P) (ops := ops) (barriers := fun g => Finset.univ.sup fun i => length (fun n => (node n).piece) (path g i))
     { global_start := rfl, lds_start := fun _ => rfl, stale_start := begins.stale, run := fun g i => ?_ } ?_
   · rcases begins.wave g i with absent | here
     · refine .inl ⟨absent, ite_eq_right fun runs => ?_⟩
@@ -753,23 +724,23 @@ theorem flow_grid_expected : FlowGridExpected := by
       cases runs
     have runs : Machine.Runs start g i := by rw [Machine.Runs, here]
     obtain ⟨first, isFirst, last, isLast, env', reaches, ends⟩ := path_reaches (P := P) (access := access) (g := g) (i := i)
-      (env := final g i) of linked (filled g) (begins.chain g) ⟨rfl, rfl, rfl⟩ (factsOf runs) (holds runs)
-    obtain ⟨first', isFirst', ⟨olderVm, olderLgkm, headIs⟩, -⟩ := begins.first g
+      (env := final g i) of linked (filled runs) (begins.chain g i runs) ⟨rfl, rfl, rfl⟩ (known runs) (holds runs)
+    obtain ⟨first', isFirst', olderVm, olderLgkm, headIs⟩ := begins.first g i runs
     cases isFirst.symm.trans isFirst'
-    have visits : Visits node (path g) (final g i) first (final g i) := by
+    have visits : Visits node (path g i) (final g i) first (final g i) := by
       obtain ⟨rest, eq⟩ := List.head?_eq_some_iff.mp isFirst
       exact ⟨[], rest, eq, rfl⟩
-    have registers := launch_describes (env := final g i) (head first).known fun entry member =>
-      known_register (factsOf runs visits) (linked.known first i entry member)
+    have registers := launch_describes (env := final g i) (head first).known (known runs visits)
     refine .inr ⟨by rw [here], (head first).point, (node last).1.last, final g i, env', ?_, ?_,
-      begins.finished g last isLast, ?_⟩
+      begins.finished g i runs last isLast, ?_⟩
     · rw [headIs]
       exact { regs := registers, pc := by rw [here], interval := rfl
               vm := ⟨[], [], rfl, .nil, fun _ => rfl, nofun⟩
               lgkm := ⟨[], [], rfl, .nil, fun _ => rfl, nofun⟩, vm_global := fun op member => absurd member List.not_mem_nil
               finished := rfl, stores := fun entry member => absurd member List.not_mem_nil }
     · dsimp only [ops]; rw [ite_eq_left runs]; exact reaches
-    · rw [ends]; exact (Nat.zero_add _).le
+    · rw [ends]
+      exact (Nat.zero_add _).le.trans (Finset.le_sup (f := fun i => length (fun n => (node n).piece) (path g i)) (Finset.mem_univ i))
   · refine { global := fun byte _ => ?_, lds := fun g interval _ byte => ?_ }
     · refine (landed_cases (stores := stores.global) start.global byte).imp id ?_
       rintro ⟨⟨g, i⟩, store, member, covers⟩
@@ -790,6 +761,23 @@ theorem flow_grid_expected : FlowGridExpected := by
         subst eq
         exact (landed_written (oneLds g _) _ member covers).trans
           (landed_written (oneLds g _) _ (lists runs earlier stored) covers).symm
+
+theorem flow_grid_expected : FlowGridExpected := by
+  intro Group _ _ waves nodes registers reach steps program access start code node next head regs path pc content stretch stores P
+    of linked constants flow positive short walked begins fixed one rest
+  have facts (g : Group) : ∀ n ∈ (path g).head?, ∀ i, ((node n).1.facts i).Holds (waveEnv start.global (regs g i) (content g)) := by
+    obtain ⟨first, isFirst, -, holds⟩ := begins.first g
+    intro n member i
+    cases isFirst.symm.trans member
+    exact holds i _
+  refine paths_grid_expected Group waves nodes program access start code node next head regs (fun g _ => path g) pc content of linked
+    flow.wf flow.within flow.bounded ?_ fixed (fun g => ?_) one fun g i runs n now visits => ⟨fun entry member => ?_, rest g i runs n now visits⟩
+  · exact { wave := begins.wave, stale := begins.stale, chain := fun g _ _ => begins.chain g
+            first := fun g _ _ => let ⟨n, isFirst, point, _⟩ := begins.first g; ⟨n, isFirst, point⟩
+            finished := fun g _ _ => begins.finished g }
+  · exact flow_clean_expected waves nodes access.ldsBytes registers reach steps node next (path g) _ _ flow positive short walked
+      (begins.chain g) (fun _ => rfl) (facts g)
+  · exact known_register (visits_facts flow (begins.chain g) (fun m member => facts g m member i) visits) (constants n i entry member)
 
 /-! ### The final memory -/
 
@@ -835,22 +823,31 @@ theorem leaves_expected : LeavesExpected := by
   exact ⟨fun leaves => leaves_unique leaves (landed_leaves first one), fun eq => eq ▸ landed_leaves first one⟩
 
 theorem lds_leaves_expected : LdsLeavesExpected := by
-  intro Group waves nodes limit registers reach steps start node next regs path content g interval stores flow positive short
-    walked chain facts fixed
-  have one := lds_one flow positive short walked chain facts interval
+  intro Group waves nodes limit start node regs path content g interval stores clean fixed
+  have one := lds_one clean interval
   refine ⟨one, ?_⟩
   have step : content g (interval + 1) = landed (stores.lds g interval) (content g interval) :=
     (congrFun (congrFun fixed g) (interval + 1)).symm.trans (congrArg (landed _) (congrFun (congrFun fixed g) interval))
   rw [step]
   exact landed_leaves _ one
 
+theorem paths_meets_expected : PathsMeetsExpected := by
+  intro Group _ _ waves nodes target program length access start code node next head regs path pc post stretch of outside spaced
+    linked wf within bounded begins conditions
+  obtain ⟨content, fixed, -⟩ := content_expected Group waves nodes start regs node path wf within bounded linked.prompt
+  obtain ⟨clean, one, rest, follows⟩ := conditions content fixed
+  obtain ⟨bound, correct⟩ := paths_grid_expected Group waves nodes program access start code node next head regs path pc content
+    of linked wf within bounded begins fixed clean one rest
+  exact Machine.meets_correct_expected Group waves target program length access start post outside spaced
+    ⟨_, bound, correct, follows _ ((leaves_expected Group waves _ start.global start.lds _ one).mpr rfl)⟩
+
 theorem flow_meets_expected : FlowMeetsExpected := by
   intro Group _ _ waves nodes registers reach steps target program length access start code node next head regs path pc post
-    stretch of outside spaced linked flow positive short walked begins conditions
-  obtain ⟨content, fixed, -⟩ := content_expected Group waves nodes start regs node path flow.wf flow.within flow.bounded linked.prompt
+    stretch of outside spaced linked constants flow positive short walked begins conditions
+  obtain ⟨content, fixed, -⟩ := content_expected Group waves nodes start regs node (fun g _ => path g) flow.wf flow.within flow.bounded linked.prompt
   obtain ⟨one, rest, follows⟩ := conditions content fixed
   obtain ⟨bound, correct⟩ := flow_grid_expected Group waves nodes registers reach steps program access start code node next
-    head regs path pc content of linked flow positive short walked begins fixed one rest
+    head regs path pc content of linked constants flow positive short walked begins fixed one rest
   exact Machine.meets_correct_expected Group waves target program length access start post outside spaced
     ⟨_, bound, correct, follows _ ((leaves_expected Group waves _ start.global start.lds _ one).mpr rfl)⟩
 

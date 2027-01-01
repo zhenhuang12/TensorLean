@@ -5,7 +5,8 @@ import AMDGPU.Symbolic.Meaning.StoredRuns
 /-! Expected statements for a whole grid whose program has loops and branches between its symbolic runs.
 
 `WalkSpec` lists the LDS accesses on every path of a graph of runs. Here the workgroups take paths of any length through the
-graph, and the plan of their stores gives `Machine.Correct`. The waves of one workgroup take the same path. Left to the caller
+graph, and the plan of their stores gives `Machine.Correct`. In general each wave takes its own path, and the accesses of LDS have
+to be free of conflicts. If the waves of each workgroup take the same path, `flows` decides this for all paths. Left to the caller
 are the decisions of the branches, the addresses of global memory, and that no byte of global memory has two writers. -/
 
 namespace AMDGPU.Timeline
@@ -50,8 +51,6 @@ structure Linked (code : Code) (stretch : Fin nodes → Stretch waves) (next : F
   registers : ∀ n, (head n).point.regs = .launch (head n).known
   active : ∀ n, (head n).point.finished = false
   onward : ∀ n, ∀ after ∈ next n, (stretch n).last.continuesAt (head after).point = true
-  known : ∀ n wave, ∀ entry ∈ (head n).known,
-    (Op.sgpr entry.1, entry.2.toNat * Lanes.ones) ∈ ((stretch n).facts wave).registers
   prompt : ∀ n, (stretch n).prompt = true
 
 /-- Run `n` is on the path, and `env` becomes `now` before it. -/
@@ -62,22 +61,22 @@ open Classical in
 /-- What the waves store on their paths when LDS of each workgroup is `content`. A store that crosses a barrier counts in both
 intervals. An absent wave stores nothing. -/
 noncomputable def pathStores (start : Machine Group waves) (regs : Group → Fin waves → Regs) (node : Fin nodes → Node waves)
-    (path : Group → List (Fin nodes)) (content : Group → Nat → Memory) : Stores Group waves where
+    (path : Group → Fin waves → List (Fin nodes)) (content : Group → Nat → Memory) : Stores Group waves where
   global w := if Machine.Runs start w.1 w.2 then
-    (issuedOn node (path w.1) (waveEnv start.global (regs w.1 w.2) (content w.1))).flatMap fun entry => entriesOf entry.2 .global
+    (issuedOn node (path w.1 w.2) (waveEnv start.global (regs w.1 w.2) (content w.1))).flatMap fun entry => entriesOf entry.2 .global
     else []
   lds g interval i := if Machine.Runs start g i then
-    ((liveOn node (path g) (waveEnv start.global (regs g i) (content g))).filter fun entry => entry.1 == interval).flatMap
+    ((liveOn node (path g i) (waveEnv start.global (regs g i) (content g))).filter fun entry => entry.1 == interval).flatMap
       fun entry => entriesOf entry.2 .lds else []
 
 noncomputable def pathPlan (start : Machine Group waves) (regs : Group → Fin waves → Regs) (node : Fin nodes → Node waves)
-    (path : Group → List (Fin nodes)) (content : Group → Nat → Memory) : Plan Group waves :=
+    (path : Group → Fin waves → List (Fin nodes)) (content : Group → Nat → Memory) : Plan Group waves :=
   (pathStores start regs node path content).plan start.global start.lds
 
 /-- What a wave loads from LDS may decide what it stores later. There is exactly one contents of LDS for all intervals that the
 stores made with it leave. -/
 def ContentExpected : Prop := ∀ (Group : Type) (waves nodes : Nat) (start : Machine Group waves)
-    (regs : Group → Fin waves → Regs) (node : Fin nodes → Node waves) (path : Group → List (Fin nodes)),
+    (regs : Group → Fin waves → Regs) (node : Fin nodes → Node waves) (path : Group → Fin waves → List (Fin nodes)),
   (∀ n, (node n).1.last.regs.graph.Wf) → (∀ n index id, (node n).1.last.regs.sgpr.get index = some id ∨
     (node n).1.last.regs.vgpr.get index = some id → id < (node n).1.last.regs.graph.size) →
   (∀ n, Bounded (node n).1.last.regs.graph (node n).1.events) → (∀ n, (node n).1.prompt = true) →
@@ -93,7 +92,62 @@ def Rest (stores : Stores Group waves) (access : Access) (env : Env) (G : Graph)
   | .decided condition taken => (G.value env condition 0 != 0) = taken
   | _ => True
 
-/-- The waves of a grid at launch. `regs` are their registers. For an absent wave they are any registers that fit the facts. -/
+/-- The waves of a grid at launch. `regs` are the registers of the waves that are present. -/
+structure Enters (start : Machine Group waves) (regs : Group → Fin waves → Regs) (stretch : Fin nodes → Stretch waves)
+    (next : Fin nodes → List (Fin nodes)) (head : Fin nodes → Head) (path : Group → Fin waves → List (Fin nodes)) (pc : Nat) :
+    Prop where
+  wave : ∀ g i, start.wave g i = { regs := (start.wave g i).regs, pc := (start.wave g i).pc, status := .done } ∨
+    start.wave g i = { regs := regs g i, pc }
+  stale : ∀ cache g byte value, ¬start.stale cache g byte value
+  chain : ∀ g i, Machine.Runs start g i → Path next (path g i)
+  /-- The path starts where the program does. If a loop starts there too, its head may allow for stores of the pass before. -/
+  first : ∀ g i, Machine.Runs start g i → ∃ n ∈ (path g i).head?,
+    ∃ olderVm olderLgkm, (head n).point = { regs := .launch (head n).known, pc, olderVm, olderLgkm }
+  finished : ∀ g i, Machine.Runs start g i → ∀ n ∈ (path g i).getLast?, (stretch n).last.finished = true
+
+/-- The LDS operations of the waves `runs` of a workgroup, each in every interval in which it is outstanding, have no conflict.
+The lanes of one operation give each byte one value, and all accesses are aligned and inside `limit` bytes. -/
+structure Clean (limit : Nat) (runs : Fin waves → Prop) (live : Fin waves → List (Nat × Pending)) : Prop where
+  others : ∀ i j, runs i → runs j → i ≠ j → ∀ a ∈ live i, ∀ b ∈ live j, a.1 = b.1 → ¬Meet a.2 b.2
+  own : ∀ i, runs i → (live i).Pairwise fun a b => a.1 = b.1 → ¬Meet a.2 b.2
+  single : ∀ i, runs i → ∀ entry ∈ live i, ∀ a ∈ entriesOf entry.2 .lds, ∀ b ∈ entriesOf entry.2 .lds, ∀ byte,
+    At a byte → At b byte → byteOf a byte = byteOf b byte
+  reads : ∀ i, runs i → ∀ entry ∈ live i, ∀ read ∈ entry.2.reads, read.1 = .lds →
+    read.2 % entry.2.size = 0 ∧ read.2 + entry.2.size ≤ limit
+  stores : ∀ i, runs i → ∀ entry ∈ live i, ∀ store ∈ entry.2.stores .lds,
+    store.1 % entry.2.size = 0 ∧ store.1 + entry.2.size ≤ limit
+
+/-- Every wave may take its own path of any length through the runs, and may end before the others. If the accesses of LDS are
+free of conflicts, no byte of global memory has two writers and the remaining conditions hold, then the grid neither faults
+nor races, always makes progress, terminates, and ends with the global memory that the stores leave, in every interleaving. -/
+def PathsGridExpected : Prop := ∀ (Group : Type) [Fintype Group] [DecidableEq Group] (waves nodes : Nat) (program : Program)
+    (access : Access) (start : Machine Group waves) (code : Code) (node : Fin nodes → Node waves)
+    (next : Fin nodes → List (Fin nodes)) (head : Fin nodes → Head) (regs : Group → Fin waves → Regs)
+    (path : Group → Fin waves → List (Fin nodes)) (pc : Nat) (content : Group → Nat → Memory),
+  let stretch (n : Fin nodes) := (node n).1
+  let stores := pathStores start regs node path content
+  let P := pathPlan start regs node path content
+  let env (g : Group) (i : Fin waves) := waveEnv start.global (regs g i) (content g)
+  code.Of program → Linked code stretch next head → (∀ n, (stretch n).last.regs.graph.Wf) →
+  (∀ n index id, (stretch n).last.regs.sgpr.get index = some id ∨ (stretch n).last.regs.vgpr.get index = some id →
+    id < (stretch n).last.regs.graph.size) →
+  (∀ n, Bounded (stretch n).last.regs.graph (stretch n).events) →
+  Enters start regs stretch next head path pc → P.ldsAt = content →
+  (∀ g, Clean access.ldsBytes (Machine.Runs start g) fun i => liveOn node (path g i) (env g i)) → OneWriter stores.global →
+  (∀ g i, Machine.Runs start g i → ∀ n now, Visits node (path g i) (env g i) n now →
+    (∀ entry ∈ (head n).known, now.regs.sgpr entry.1 = entry.2) ∧
+    ∀ event ∈ (stretch n).events, Rest stores access now (stretch n).last.regs.graph event) →
+  ∃ bound, start.Correct program access P.globalEnd bound
+
+/-- On one path for the workgroup, the checks of `flows` give the condition on LDS. -/
+def FlowCleanExpected : Prop := ∀ (waves nodes limit registers reach steps : Nat) (node : Fin nodes → Node waves)
+    (next : Fin nodes → List (Fin nodes)) (path : List (Fin nodes)) (env : Fin waves → Env) (runs : Fin waves → Prop),
+  Flow limit registers id node next → 0 < reach →
+  (∀ n, ∀ use ∈ (node n).piece.uses, use.last < (node n).piece.period + reach) →
+  walk (fun n => (node n).piece) next reach steps = true → Path next path → (∀ i, (env i).start = 0) →
+  (∀ n ∈ path.head?, ∀ i, ((node n).1.facts i).Holds (env i)) → Clean limit runs fun i => liveOn node path (env i)
+
+/-- The waves of a grid whose workgroups have one path each, at launch. `regs` are their registers. For an absent wave they are any registers that fit the facts. -/
 structure Begins (start : Machine Group waves) (regs : Group → Fin waves → Regs) (stretch : Fin nodes → Stretch waves)
     (next : Fin nodes → List (Fin nodes)) (head : Fin nodes → Head) (path : Group → List (Fin nodes)) (pc : Nat) : Prop where
   wave : ∀ g i, start.wave g i = { regs := (start.wave g i).regs, pc := (start.wave g i).pc, status := .done } ∨
@@ -106,6 +160,10 @@ structure Begins (start : Machine Group waves) (regs : Group → Fin waves → R
     ∀ i lds, ((stretch n).facts i).Holds (waveEnv start.global (regs g i) lds)
   finished : ∀ g, ∀ n ∈ (path g).getLast?, (stretch n).last.finished = true
 
+/-- The registers that the runs use as constants are among the facts. -/
+def Constants (stretch : Fin nodes → Stretch waves) (head : Fin nodes → Head) : Prop := ∀ n wave, ∀ entry ∈ (head n).known,
+  (Op.sgpr entry.1, entry.2.toNat * Lanes.ones) ∈ ((stretch n).facts wave).registers
+
 /-- Every workgroup may take its own path through the runs. The conditions on LDS are those that `flows` decides, without waves
 that share a store. Then the grid neither faults nor races, always makes progress, terminates, and ends with the global memory
 that the stores leave, in every interleaving. -/
@@ -114,9 +172,9 @@ def FlowGridExpected : Prop := ∀ (Group : Type) [Fintype Group] [DecidableEq G
     (next : Fin nodes → List (Fin nodes)) (head : Fin nodes → Head) (regs : Group → Fin waves → Regs)
     (path : Group → List (Fin nodes)) (pc : Nat) (content : Group → Nat → Memory),
   let stretch (n : Fin nodes) := (node n).1
-  let stores := pathStores start regs node path content
-  let P := pathPlan start regs node path content
-  code.Of program → Linked code stretch next head → Flow access.ldsBytes registers id node next → 0 < reach →
+  let stores := pathStores start regs node (fun g _ => path g) content
+  let P := pathPlan start regs node (fun g _ => path g) content
+  code.Of program → Linked code stretch next head → Constants stretch head → Flow access.ldsBytes registers id node next → 0 < reach →
   (∀ n, ∀ use ∈ (node n).piece.uses, use.last < (node n).piece.period + reach) →
   walk (fun n => (node n).piece) next reach steps = true →
   Begins start regs stretch next head path pc → P.ldsAt = content → OneWriter stores.global →
@@ -134,10 +192,10 @@ structure Leaves {ι : Type} (stores : ι → List Stored) (first memory : Memor
 
 /-- A wave stores a value to global memory if some run on its path issues the store, in the environment of that pass. -/
 def PathStoresExpected : Prop := ∀ (Group : Type) (waves nodes : Nat) (start : Machine Group waves)
-    (regs : Group → Fin waves → Regs) (node : Fin nodes → Node waves) (path : Group → List (Fin nodes))
+    (regs : Group → Fin waves → Regs) (node : Fin nodes → Node waves) (path : Group → Fin waves → List (Fin nodes))
     (content : Group → Nat → Memory) (w : Group × Fin waves) (entry : Stored),
   entry ∈ (pathStores start regs node path content).global w ↔ Machine.Runs start w.1 w.2 ∧
-    ∃ n now, Visits node (path w.1) (waveEnv start.global (regs w.1 w.2) (content w.1)) n now ∧
+    ∃ n now, Visits node (path w.1 w.2) (waveEnv start.global (regs w.1 w.2) (content w.1)) n now ∧
       ∃ issued ∈ operations now (node n).1.last.regs.graph (node n).1.events, entry ∈ entriesOf issued.2 .global
 
 /-- If each byte has one writer, exactly one memory agrees with the stores. It is the final memory of the plan. -/
@@ -147,18 +205,37 @@ def LeavesExpected : Prop := ∀ (Group : Type) (waves : Nat) (stores : Stores G
 
 /-- The same for LDS: each interval starts with what the stores of the interval before leave. A load thus gives the word that
 was stored last, and the values of a pass can be computed from those of the passes before. -/
-def LdsLeavesExpected : Prop := ∀ (Group : Type) (waves nodes limit registers reach steps : Nat) (start : Machine Group waves)
-    (node : Fin nodes → Node waves) (next : Fin nodes → List (Fin nodes)) (regs : Group → Fin waves → Regs)
-    (path : Group → List (Fin nodes)) (content : Group → Nat → Memory) (g : Group) (interval : Nat),
+def LdsLeavesExpected : Prop := ∀ (Group : Type) (waves nodes limit : Nat) (start : Machine Group waves)
+    (node : Fin nodes → Node waves) (regs : Group → Fin waves → Regs) (path : Group → Fin waves → List (Fin nodes))
+    (content : Group → Nat → Memory) (g : Group) (interval : Nat),
   let stores := pathStores start regs node path content
-  Flow limit registers id node next → 0 < reach →
-  (∀ n, ∀ use ∈ (node n).piece.uses, use.last < (node n).piece.period + reach) →
-  walk (fun n => (node n).piece) next reach steps = true → Path next (path g) →
-  (∀ n ∈ (path g).head?, ∀ i, ((node n).1.facts i).Holds (waveEnv start.global (regs g i) (content g))) →
+  Clean limit (Machine.Runs start g) (fun i => liveOn node (path g i) (waveEnv start.global (regs g i) (content g))) →
   (pathPlan start regs node path content).ldsAt = content →
   OneWriter (stores.lds g interval) ∧ Leaves (stores.lds g interval) (content g interval) (content g (interval + 1))
 
-/-- A specification that follows from the stores on the paths holds after every interleaving of the grid, and the program keeps
+/-- A specification that follows from the stores holds after every interleaving of a grid whose waves each take their own path,
+and the program keeps the wait states. -/
+def PathsMeetsExpected : Prop := ∀ (Group : Type) [Fintype Group] [DecidableEq Group] (waves nodes : Nat) (target : Target)
+    (program : Program) (length : Nat) (access : Access) (start : Machine Group waves) (code : Code)
+    (node : Fin nodes → Node waves) (next : Fin nodes → List (Fin nodes)) (head : Fin nodes → Head)
+    (regs : Group → Fin waves → Regs) (path : Group → Fin waves → List (Fin nodes)) (pc : Nat) (post : Memory → Prop),
+  let stretch (n : Fin nodes) := (node n).1
+  code.Of program → (∀ pc, length ≤ pc → program pc = none) → Instr.unspaced target program length = [] →
+  Linked code stretch next head → (∀ n, (stretch n).last.regs.graph.Wf) →
+  (∀ n index id, (stretch n).last.regs.sgpr.get index = some id ∨ (stretch n).last.regs.vgpr.get index = some id →
+    id < (stretch n).last.regs.graph.size) →
+  (∀ n, Bounded (stretch n).last.regs.graph (stretch n).events) → Enters start regs stretch next head path pc →
+  (∀ content, (pathPlan start regs node path content).ldsAt = content →
+    let stores := pathStores start regs node path content
+    let env (g : Group) (i : Fin waves) := waveEnv start.global (regs g i) (content g)
+    (∀ g, Clean access.ldsBytes (Machine.Runs start g) fun i => liveOn node (path g i) (env g i)) ∧ OneWriter stores.global ∧
+    (∀ g i, Machine.Runs start g i → ∀ n now, Visits node (path g i) (env g i) n now →
+      (∀ entry ∈ (head n).known, now.regs.sgpr entry.1 = entry.2) ∧
+      ∀ event ∈ (stretch n).events, Rest stores access now (stretch n).last.regs.graph event) ∧
+    ∀ memory, Leaves stores.global start.global memory → post memory) →
+  start.Meets target program access (fun _ => False) post
+
+/-- The same with one path for each workgroup and the checks of `flows`: a specification that follows from the stores on the paths holds after every interleaving of the grid, and the program keeps
 the wait states. -/
 def FlowMeetsExpected : Prop := ∀ (Group : Type) [Fintype Group] [DecidableEq Group] (waves nodes registers reach steps : Nat)
     (target : Target) (program : Program) (length : Nat) (access : Access) (start : Machine Group waves) (code : Code)
@@ -166,11 +243,11 @@ def FlowMeetsExpected : Prop := ∀ (Group : Type) [Fintype Group] [DecidableEq 
     (regs : Group → Fin waves → Regs) (path : Group → List (Fin nodes)) (pc : Nat) (post : Memory → Prop),
   let stretch (n : Fin nodes) := (node n).1
   code.Of program → (∀ pc, length ≤ pc → program pc = none) → Instr.unspaced target program length = [] →
-  Linked code stretch next head → Flow access.ldsBytes registers id node next → 0 < reach →
+  Linked code stretch next head → Constants stretch head → Flow access.ldsBytes registers id node next → 0 < reach →
   (∀ n, ∀ use ∈ (node n).piece.uses, use.last < (node n).piece.period + reach) →
   walk (fun n => (node n).piece) next reach steps = true → Begins start regs stretch next head path pc →
-  (∀ content, (pathPlan start regs node path content).ldsAt = content →
-    let stores := pathStores start regs node path content
+  (∀ content, (pathPlan start regs node (fun g _ => path g) content).ldsAt = content →
+    let stores := pathStores start regs node (fun g _ => path g) content
     OneWriter stores.global ∧
     (∀ g i, Machine.Runs start g i → ∀ n now, Visits node (path g) (waveEnv start.global (regs g i) (content g)) n now →
       ∀ event ∈ (stretch n).events, Rest stores access now (stretch n).last.regs.graph event) ∧

@@ -102,16 +102,18 @@ theorem linked : Linked (Code.ofEntries entries) run next fun _ => head where
     match n, member with
     | 0, _ => exact continued
     | 1, member => cases member
-  known n wave entry member := by
-    have same : ((run n).facts wave) = facts wave := rfl
-    rw [same]
-    simp only [head, List.mem_cons, List.not_mem_nil, or_false] at member
-    rcases member with rfl | rfl
-    · exact List.mem_cons_self
-    · exact List.mem_cons_of_mem _ List.mem_cons_self
   prompt := prompted
 
 theorem leave_finished : leave.1.finished = true := by kernel_rfl
+
+theorem constants : Constants run fun _ => head := by
+  intro n wave entry member
+  have same : ((run n).facts wave) = facts wave := rfl
+  rw [same]
+  simp only [head, List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with rfl | rfl
+  · exact List.mem_cons_self
+  · exact List.mem_cons_of_mem _ List.mem_cons_self
 
 /-- The path of a workgroup. -/
 def path (rows : Nat) : List (Fin 2) := List.replicate (rows - 1) 0 ++ [1]
@@ -382,7 +384,7 @@ theorem rows_grid_expected : RowsGridExpected := by
   have runs (g : Fin groups) (i : Fin 2) : Machine.Runs start g i := by rw [Machine.Runs, launch.wave]
   refine flow_meets_expected (Fin groups) 2 2 128 1 2 target (Decode.program entries) entries.length access start
     (Code.ofEntries entries) node next (fun _ => head) regs (fun _ => path rows) 0 _ (Code.of_entries entries) (fun pc outside => ?_)
-    (spaced target) linked (limit ▸ flow) Nat.one_pos short walked ?_ fun content fixed => ?_
+    (spaced target) linked constants (limit ▸ flow) Nat.one_pos short walked ?_ fun content fixed => ?_
   · rw [Decode.program, List.getElem?_eq_none outside]; rfl
   · refine { wave := fun g i => .inr (launch.wave g i), stale := launch.stale, chain := fun _ => path_chain rows
              first := fun g => ?_, finished := fun g n member => ?_ }
@@ -429,9 +431,9 @@ theorem rows_grid_expected : RowsGridExpected := by
   -- the word that a lane has loaded is the one of the opposite lane
   have loaded (g : Fin groups) (i : Fin 2) {line : Nat} (inside : line < rows) (lane : Fin 64) :
       graph.value (back.1.iterate (env content g i) line) 9 lane = ((regs g i.rev).vgpr 2)[lane.rev] := by
-    obtain ⟨-, leaves⟩ := lds_leaves_expected (Fin groups) 2 2 512 128 1 2 start node next regs (fun _ => path rows) content g
-      ((back.1.iterate (env content g i) line).start) flow Nat.one_pos short walked (path_chain rows)
-      (fun n member j => known g j _) fixed
+    obtain ⟨-, leaves⟩ := lds_leaves_expected (Fin groups) 2 2 512 start node regs (fun _ _ => path rows) content g
+      ((back.1.iterate (env content g i) line).start) (flow_clean_expected 2 2 512 128 1 2 node next (path rows) _ _ flow Nat.one_pos
+        short walked (path_chain rows) (fun _ => rfl) fun n member j => known g j _) fixed
     rw [Graph.value_of_get _ formed more_nodes.2.2.2.2.2.2.2.1]
     show ((back.1.iterate (env content g i) line).lds ((back.1.iterate (env content g i) line).start + 1)).read
       ((graph.value (back.1.iterate (env content g i) line) 8 lane).toNat + 0) = _
