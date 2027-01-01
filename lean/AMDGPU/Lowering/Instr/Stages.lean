@@ -45,12 +45,12 @@ theorem Comes.weaken {from' pc : Nat} {code : List Instr} {goal goal' : Nat → 
   ⟨fun n later => (comes.safe n later).imp_left fun ⟨k, after, before, holds⟩ => ⟨k, after, before, weaker k after holds⟩,
     fun fair => let ⟨k, after, holds⟩ := comes.fair fair; ⟨k, after, weaker k after holds⟩⟩
 
-/-- What a step does to a running wave. -/
-theorem wave_step {m m' : Machine Group waves} (step : m.Step program m') (running : (m.wave g i).status = .running) :
-    m'.wave g i = m.wave g i ∨ Machine.Issue program (m.wave g i) (m'.wave g i) ∨
+/-- What a step does to a running wave. An issue leaves memory. -/
+theorem wave_step_memory {m m' : Machine Group waves} (step : m.Step program m') (running : (m.wave g i).status = .running) :
+    m'.wave g i = m.wave g i ∨ (Machine.Issue program (m.wave g i) (m'.wave g i) ∧ m'.lds = m.lds ∧ m'.global = m.global) ∨
       ∃ agent : Machine.Agent Group waves, agent.Acts program m m' ∧ agent.Serves g i := by
   have idle : ∀ issued, Among program g i (fun _ _ => False) m issued m' → issued = 0 ∨ issued = 1 →
-      m'.wave g i = m.wave g i ∨ Machine.Issue program (m.wave g i) (m'.wave g i) ∨
+      m'.wave g i = m.wave g i ∨ (Machine.Issue program (m.wave g i) (m'.wave g i) ∧ m'.lds = m.lds ∧ m'.global = m.global) ∨
         ∃ agent : Machine.Agent Group waves, agent.Acts program m m' ∧ agent.Serves g i := fun _ _ _ => by
     have apart : ∀ (m : Machine Group waves) (h : Group) (j : Fin waves) (w : Wave), (h, j) ≠ (g, i) →
         (m.setWave h j w).wave g i = m.wave g i := by
@@ -65,7 +65,7 @@ theorem wave_step {m m' : Machine Group waves} (step : m.Step program m') (runni
       by_cases same : (h, j) = (g, i)
       · cases same
         rw [setWave_wave]
-        exact .inr (.inl issue)
+        exact .inr (.inl ⟨issue, rfl, rfl⟩)
       · exact .inl (apart _ h j _ same)
     | release h waiting arrived =>
       by_cases same : h = g
@@ -88,6 +88,11 @@ theorem wave_step {m m' : Machine Group waves} (step : m.Step program m') (runni
   rcases among_complete_expected program g i (fun _ _ => False) m m m' 0 .start step (fun _ _ _ inside => inside.elim) with among | among
   · exact idle 0 among (.inl rfl)
   · exact idle 1 among (.inr rfl)
+
+theorem wave_step {m m' : Machine Group waves} (step : m.Step program m') (running : (m.wave g i).status = .running) :
+    m'.wave g i = m.wave g i ∨ Machine.Issue program (m.wave g i) (m'.wave g i) ∨
+      ∃ agent : Machine.Agent Group waves, agent.Acts program m m' ∧ agent.Serves g i :=
+  (wave_step_memory step running).imp_right fun rest => rest.imp_left And.left
 
 theorem idle_wave {w : Wave} {agent : Machine.Agent Group waves} {m m' : Machine Group waves} (same : m.wave g i = w)
     (idle : w.outstanding = []) (acts : agent.Acts program m m') (serves : agent.Serves g i) : False := by

@@ -1,7 +1,9 @@
 import AMDGPU.Lowering.Instr.FairRow
 import AMDGPU.Reconstruct.Claim
 import AMDGPU.Reconstruct.CtaRules
+import AMDGPU.Reconstruct.Failure
 import AMDGPU.Reconstruct.GridRulesSpec
+import AMDGPU.Reconstruct.Multicast
 import AMDGPU.Reconstruct.PipelineCode
 
 /-! Proofs of the statements in `GridRulesSpec`. -/
@@ -18,7 +20,11 @@ theorem grid_step_expected : GridStepExpected := fun _ _ _ =>
     early := Machine.early_expected
     atomics := Machine.atomic_order_expected
     claim := atom_row_expected
+    request := try_cancel_expected
+    answer := answer_expected
+    multicast := multicast_expected
     claims := claims_expected
+    wrap := claims_wrap_expected
     canceling := canceling_work_expected
     extremes := canceling_extremes_expected
     claimed := claimed_work_expected
