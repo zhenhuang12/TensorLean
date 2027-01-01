@@ -6,14 +6,14 @@
 
 | 状态 | 含义 | 行数 |
 | --- | --- | --- |
-| 已登记 | 命题、证明和设备用例经独立复核，清单为 `pass` | 56 |
-| 待复审 | 有命题、证明和设备用例，尚未复核 | 4 |
+| 已登记 | 命题、证明和设备用例经独立复核，清单为 `pass` | 58 |
+| 待复审 | 有命题、证明和设备用例，尚未复核 | 2 |
 | 待登记 | 有命题和证明，复核未通过或尚未复核，或依赖[须修正的内存模型](memory-model.md) | 8 |
 | 部分 | 有证明，仍缺表中所列子义务 | 9 |
 | 替代 | gfx942 和 gfx950 没有对应机制，该行给证书的保证已有用其他指令实现的命题和证明，尚缺的部分列在表中，依据见 [skips](skips) | 14 |
 | 无对应 | 没有对应机制，也没有给出全部保证的证明，由用户决定处理方式 | 8 |
 
-登记内容在 [instructions.py](../../../scripts/lint/instructions.py)，清单状态以 `coverage.tsv` 为准。其余 43 行为 `todo`。
+登记内容在 [instructions.py](../../../scripts/lint/instructions.py)，清单状态以 `coverage.tsv` 为准。其余 41 行为 `todo`。
 
 ## 约定
 
@@ -49,7 +49,7 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `mov` | 复制任意类别的寄存器、常量或符号地址 | 逐字 `v_mov_b32`。谓词用 `s_and_b64`、`s_andn2_b64`、`s_or_b64`，只改活跃 lane 的位 | 相同 | `MovExpected`、`PredicateExpected`、`PredicateConstantExpected` | 无 | `s_vmov` `v_mov_literal` `s_and_b64` `s_andn2_b64` `s_or_b64` | 已登记 |
 | `movSReg` | 读取线程、CTA、网格和 cluster 编号 | 启动时的 VGPR0 打包 work-item ID、workgroup ID SGPR、kernarg 隐式参数。lane 编号用 `v_mbcnt_lo/hi_u32_b32` | ABI 相同，cluster 编号仅 gfx1250 | `SpecialRegisterExpected`、`LoadParamExpected`、`ExtentRegisterExpected`、`ClusterRegisterExpected`、`ClusterRankExpected`、`ClusterCountExpected` | `%ntid`、`%nctaid` 取自隐式参数，`ExtentRegisterExpected` 与 dispatch 的取值相连，前提为没有 kernel 写 kernarg 段。14 个 cluster 寄存器由程序给出的分组和 `%ctaid`、`%nctaid` 计算，前提为分组各维大于 0，乘积小于 2^32 | `v_mbcnt` `v_and_b32` `v_bfe_u32` `v_lshrrev_b32` `wave_extent` `wave_cluster_*`，报告的 `launch` 一节 | 已登记 |
-| `movSReg64` | 64 位网格标识，各次启动不同 | HSA dispatch ID，由 `enable_sgpr_dispatch_id` 提供 | 相同 | `GridNumberExpected` | dispatch ID 所在的 SGPR 对由 `enable_sgpr_dispatch_id` 给出 | `dispatch_id`，6 次启动，每个 lane 读到的编号与主机端的包序号比较 | 待复审 |
+| `movSReg64` | 64 位网格标识，各次启动不同 | HSA dispatch ID，由 `enable_sgpr_dispatch_id` 提供 | 相同 | `GridNumberExpected` | dispatch ID 所在的 SGPR 对由 `enable_sgpr_dispatch_id` 给出 | `dispatch_id`，6 次启动，每个 lane 读到的编号与主机端的包序号比较 | 已登记 |
 | `selp` | 按谓词取 `a` 或 `b` | `v_cndmask_b32`，64 位用两条 | 相同 | `SelectExpected`、`SelpExpected`、`SelpWideExpected`、`QuadSelectExpected` | `w8` 与 `w16` 同为寄存器低位的复制 | `v_cmp_gt_i32` `v_cmp_eq_u32`（结果由 `v_cndmask_b32` 取出）`value_quad_selp` | 已登记 |
 | `pack` | 两个半部合成一个寄存器 | `b32` 用 `v_and`、`v_lshlrev`、`v_or`，更宽用 `v_mov_b32` | 相同 | `PackExpected`、`MovExpected` | 无 | `v_and_b32` `v_lshlrev_b32` `v_or_b32` | 已登记 |
 | `unpack` | 拆出两个半部，可丢弃一个 | `b32` 用 `v_and`、`v_lshrrev`，更宽用 `v_mov_b32` | 相同 | `UnpackExpected`、`MovExpected` | 无 | `v_and_b32` `v_lshrrev_b32` | 已登记 |
@@ -91,7 +91,7 @@
 | 行 | PTX 行为 | AMD 对应 | gfx942 与 gfx950 | 命题 | 缺少与说明 | 硬件用例 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `fbin` | add、sub、mul、div、min、max、min.xorsign.abs，类型含 f16、bf16、f64 和打包形式 | `v_add_f32`、`v_mul_f32`、`v_sub_f32`、`v_min_f32`、`v_max_f32`、`v_add_f64`、`v_mul_f64`。除法用 `v_div_scale/fmas/fixup` 得到近似商，再由 `v_fma_f64` 求精确余数并舍入 | gfx950 另有 bf16 转换指令，两者都没有 bf16 加法 | `FloatBinaryExpected`、`FloatSaturateExpected`、`FloatClampExpected`、`ElementArithmeticExpected`（f64）、`PairArithmeticExpected`、`OnceRowExpected`、`PackedOnceExpected`、`PairDivideExpected`、`ExactQuotientExpected`、`ExactDivideExpected`、`HalfExtremeExpected`、`DoubleExtremeExpected`、`PairOpExpected`、`SmallerMagnitudeExpected`、`SmallerHalfExpected`、`SmallerDoubleExpected` | 各类型的 add、sub、mul、div 都等于精确结果的一次舍入，含非正规结果和 `.sat`。f16、bf16 及 f32 的 `div` 经 f64 求和，用余项确定精确值在哪一侧，再以奇舍入收窄。`div` 的前提为 `ApproximateDouble`（`v_rcp_f64` 误差不超过 2^29 ULP，手册 `V_RCP_F64` 条目）。NaN 在 PTX 中未定义 | `v_add_f32` `v_sub_f32` `v_mul_f32` `v_min_f32` `v_max_f32` `v_add_f32_e64_clamp` `v_mul_f32_e64_clamp` `v_min_f32_e64_clamp` `v_max_f32_e64_clamp` `value_{add,sub,mul,div,min,max,minabs}_*` | 待复审 |
-| `ffma` | 单次舍入的 `a * b + c` | `v_fma_f32`、`v_pk_fma_f32`、`v_fma_f64`。f16、bf16 用 `v_fma_f64` 与奇舍入 | 相同 | `FloatFmaExpected`、`FloatSaturateExpected`、`FloatClampExpected`、`ElementArithmeticExpected`（f64）、`PairArithmeticExpected`、`OnceRowExpected`、`PackedOnceExpected` | 各类型都等于精确值的一次舍入，含 `.sat` | `v_fma_f32` `v_fma_f32_normal` `value_fma_*` | 待复审 |
+| `ffma` | 单次舍入的 `a * b + c` | `v_fma_f32`、`v_pk_fma_f32`、`v_fma_f64`。f16、bf16 用 `v_fma_f64` 与奇舍入 | 相同 | `FloatFmaExpected`、`FloatSaturateExpected`、`FloatClampExpected`、`ElementArithmeticExpected`（f64）、`PairArithmeticExpected`、`OnceRowExpected`、`PackedOnceExpected` | 各类型都等于精确值的一次舍入，含 `.sat` | `v_fma_f32` `v_fma_f32_normal` `value_fma_*` | 已登记 |
 | `ffmaMix` | `a`、`b` 为 f16 或 bf16，`c` 为 f32 | f16 和 bf16 先转换再 `v_fma_f32` | bf16 转 f32 在 gfx950 有 `v_cvt_f32_bf16`，gfx942 用左移 16 位 | `FloatFmaMixExpected`、`FmaHalfExpected`、`FloatClampExpected`、`FloatSaturateExpected` | 解析器只接受 f32 结果，单次舍入。`MixedFmaExpected` 的 16 位结果经过多次舍入，只有 PtxSem 的构造子可达，没有登记。序列为转换后接 `v_fma_f32`，没有使用 `v_mad_mix_f32` | `v_lshlrev_b32` `v_cvt_f32_f16` `v_fma_f32` | 已登记 |
 | `fun1` | neg、abs、ex2、lg2、rcp、sqrt、rsqrt、tanh | 符号位运算，`v_exp_f32`、`v_log_f32`、`v_rcp_f32`、`v_sqrt_f32`、`v_rsq_f32`。tanh 无指令，由数学库展开 | opcode 相同 | `FloatSignExpected`、`FloatApproxExpected`、`HalfSignExpected`、`DoubleSignExpected`、`UnaryElementExpected`、`PackedUnaryExpected`、`PairOpExpected`、`MathElementExpected`、`PackedMathExpected`、`PairMathExpected`、`MathNearExpected`、`DoubleRootExpected`、`ReciprocalDoubleExpected` | `MathNearExpected` 给出 `exp`、`log2`、`log`、`sqrt`、`rsqrt`、`tanh` 在 f32、f16、bf16 及打包形式上的误差，含非正规数、零和无穷，`exp` 限操作数不大于 88。前提为 `Approximate`、`ApproximateRoot`。缺 f64 的 `ex2`、`lg2`、`tanh`、`exp`、`log`。f64 的 `sqrt`、`rsqrt` 只有 2^29 ULP 的界 | `v_exp_f32` `v_log_f32` `v_rcp_f32` `v_and_b32` `v_xor_b32` `v_sqrt_f32` `v_rsq_f32` `value_unary_*` `value_math_*` `value_root_*` `value_reciprocal_*` | 部分 |
 | `fmax3` | 三者最大值 | `v_max3_f32`，`.NaN` 形式用 `v_maximum3_f32` | `v_maximum3_f32` 仅 gfx950 | `FloatMax3Expected`、`DoubleMax3Expected`、`HalfMax3Expected` | 六种类型均有命题。PtxSem 对 NaN 操作数未定义，因此 `.NaN` 与普通形式的可判定情形相同 | `v_max3_f32` `value_max3_*` | 已登记 |
