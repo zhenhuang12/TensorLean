@@ -1,4 +1,4 @@
-import AMDGPU.Reconstruct.OneLane
+import AMDGPU.Reconstruct.Course
 import AMDGPU.Reconstruct.TensorAllocBits
 
 /-! Proofs for the code of the tensor memory allocator. -/
@@ -275,17 +275,22 @@ theorem same_columns {m m' : Machine Group waves} {place : Nat} (global : m'.glo
   unfold columnWord
   rw [global]
 
-theorem tries {run : Nat → Machine Group waves} {k pc stop : Nat} (apart : c.Apart) {units place : Nat} (known : units ∈ unitCounts)
-    (steps : ∀ k, (run k).Step program (run (k + 1))) (placed : PlacedAt program pc (c.turn which) stop) (rests : Rests g i pc (run k))
+theorem tries {own : Space → Nat → Prop} {run : Nat → Machine Group waves} {k pc stop : Nat} {ends : Prop} (apart : c.Apart) {units place : Nat} (known : units ∈ unitCounts)
+    (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone own g i run k)
+    (outside : ∀ byte, own .global byte → byte < place ∨ place + 4 ≤ byte) (placed : PlacedAt program pc (c.turn which) stop) (rests : Rests g i pc (run k))
     (ready : c.Ready ((run k).wave g i).regs lane place (32 * units)) :
-    Comes program g i run k pc (c.turn which) fun n => Rests g i stop (run n) ∧ ∃ seen swap, Tried g i c which units place run k n seen swap := by
+    Course program g i run k stop (fun n => Stay own g run k n) ends fun n => Rests g i stop (run n) ∧ Stay own g run k n ∧
+      ∃ seen swap, Tried g i c which units place run k n seen swap := by
   have single : Single ((run k).wave g i).regs lane := ⟨ready.one⟩
   obtain ⟨pc₁, placed₁, placed⟩ := placed.split
   obtain ⟨pc₂, placed₂, placed⟩ := placed.split
   obtain ⟨pc₃, placed₃, placed₄⟩ := placed.split
-  refine Comes.append placed₁ (comes_atom (space := .global) (data := c.blank) (compare := 0) (op := .add) (dst := some c.old) steps placed₁ rests
-    ready.one ready.place) fun k₁ after₁ there => ?_
-  obtain ⟨rests₁, seen, before₁, later₁, look, regs₁⟩ := there
+  have low₂ := placed₂.rises
+  have low₃ := placed₃.rises
+  have low₄ := placed₄.rises
+  refine Course.append (Course.apart (space := .global) (data := c.blank) (compare := 0) (op := .add) (dst := some c.old) steps alone placed₁ rests
+    ready.one ready.place outside) (by omega) fun k₁ after₁ there => ?_
+  obtain ⟨rests₁, kept₁, seen, before₁, later₁, -, look, regs₁⟩ := there
   have keeps₁ := look.keeps
   have old₁ := look.old _ rfl
   rw [← regs₁] at keeps₁ old₁
@@ -293,19 +298,23 @@ theorem tries {run : Nat → Machine Group waves} {k pc stop : Nat} (apart : c.A
   have single₁ := single.keep keeps₁ (by simp)
   obtain ⟨r₂, run₂, planned⟩ := AllocRegs.plan_run (which := which) apart ((run k₁).wave g i).regs (columnWord (run seen) place) old₁
     single₁ known ready₁.count
-  refine Comes.append placed₂ (Comes.line run₂ steps placed₂ rests₁ rfl) fun k₂ after₂ there => ?_
-  obtain ⟨rests₂, regs₂⟩ := there
+  refine Course.append ((Course.line run₂ steps (alone.later after₁) placed₂ rests₁ rfl).weaken (fun _ _ there => there) fun _ _ kept => kept₁.trans kept)
+    (by omega) fun k₂ after₂ there => ?_
+  obtain ⟨rests₂, regs₂, kept₂⟩ := there
+  have kept₂ := kept₁.trans kept₂
   rw [← regs₂] at planned
   have ready₂ := ready₁.keep apart planned.keeps (by simp [AllocRegs.vector]) (by simp)
-  refine Comes.append placed₃ (comes_atom (space := .global) (data := c.fresh) (compare := c.seen) (op := .cmpswap) (dst := some c.old) steps
-    placed₃ rests₂ ready₂.one ready₂.place) fun k₃ after₃ there => ?_
-  obtain ⟨rests₃, swap, before₃, later₃, land, regs₃⟩ := there
+  refine Course.append ((Course.apart (space := .global) (data := c.fresh) (compare := c.seen) (op := .cmpswap) (dst := some c.old) steps
+    (alone.later (by omega)) placed₃ rests₂ ready₂.one ready₂.place outside).weaken (fun _ _ there => there) fun _ _ kept => kept₂.trans kept)
+    (by omega) fun k₃ after₃ there => ?_
+  obtain ⟨rests₃, kept₃, swap, before₃, later₃, -, land, regs₃⟩ := there
+  have kept₃ := kept₂.trans kept₃
   have keeps₃ := land.keeps
   have old := land.old _ rfl
   rw [← regs₃] at keeps₃ old
   obtain ⟨r₄, run₄, flag, keeps₄⟩ := AllocRegs.check_run apart ((run k₃).wave g i).regs ((single₁.keep planned.keeps apart.below).keep keeps₃ (by simp))
-  refine (Comes.line run₄ steps placed₄ rests₃ rfl).weaken fun n after₄ there => ?_
-  obtain ⟨rests₄, regs₄⟩ := there
+  refine (Course.line run₄ steps (alone.later (by omega)) placed₄ rests₃ rfl).weaken (fun n after₄ there => ?_) fun _ _ kept => kept₃.trans kept
+  obtain ⟨rests₄, regs₄, kept₄⟩ := there
   rw [← regs₄] at flag keeps₄
   have scalar : ∀ index, index ∉ [c.t, c.u] → ((run n).wave g i).regs.sgpr index = ((run k₂).wave g i).regs.sgpr index := fun index away =>
     (keeps₄.2 index away).trans (keeps₃.2 index (by simp))
@@ -313,7 +322,7 @@ theorem tries {run : Nat → Machine Group waves} {k pc stop : Nat} (apart : c.A
   have step := land.step
   have found := planned.found
   rw [← scalar c.best (by simp [bt, bu])] at found
-  refine ⟨rests₄, seen, swap, ⟨by omega, by omega, by omega⟩, ?_, step.place.2, ?_, _, found, ?_, ?_⟩
+  refine ⟨rests₄, kept₃.trans kept₄, seen, swap, ⟨by omega, by omega, by omega⟩, ?_, step.place.2, ?_, _, found, ?_, ?_⟩
   · funext h
     by_cases same : h = g
     · rw [same]
@@ -328,25 +337,53 @@ theorem tries {run : Nat → Machine Group waves} {k pc stop : Nat} (apart : c.A
     rw [AtomicOp.compared, ite_eq_left rfl, planned.seen]
     exact ite_eq_left same
 
-theorem alloc_expected : AllocExpected Group waves := by
-  intro program g i run c which n place from' top stop lane apart valid placed steps rests ready behind
+/-- The allocation takes effect at step `t`, and the wave is behind the code at step `n`. -/
+structure Allocated (g : Group) (i : Fin waves) (c : AllocRegs) (which : Option Bool) (count place : Nat) (run : Nat → Machine Group waves)
+    (k n t : Nat) : Prop where
+  after : k < t
+  before : t < n
+  keeps : Keeps ((run k).wave g i).regs ((run n).wave g i).regs c.vector c.scalar
+  lds : (run (t + 1)).lds = (run t).lds
+  other : ∀ byte, byte < place ∨ place + 4 ≤ byte → (run (t + 1)).global byte = (run t).global byte
+  first : (((run n).wave g i).regs.sgpr c.best).toNat < 512
+  columns : ∀ live, Columns live (columnWord (run t) place) →
+    Lowest live (ranksOf which) count (((run n).wave g i).regs.sgpr c.best).toNat ∧
+      Columns (live.alloc (ranksOf which) (((run n).wave g i).regs.sgpr c.best).toNat count) (columnWord (run (t + 1)) place)
+
+/-- The word stays and has room from some step on. -/
+def Settles (run : Nat → Machine Group waves) (which : Option Bool) (place n : Nat) : Prop :=
+  ∃ reached, ∀ k, reached ≤ k → columnWord (run k) place = columnWord (run reached) place ∧ Roomy which n (columnWord (run k) place) ∧
+    ∃ live, Columns live (columnWord (run k) place)
+
+theorem allocates {own : Space → Nat → Prop} {run : Nat → Machine Group waves} {n place from' top stop : Nat} (apart : c.Apart) (valid : ValidColumns n)
+    (placed : c.AllocAt program which top stop) (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone own g i run from')
+    (outside : ∀ byte, own .global byte → byte < place ∨ place + 4 ≤ byte) (rests : Rests g i top (run from'))
+    (ready : c.Ready ((run from').wave g i).regs lane place n) :
+    Course program g i run from' stop (fun n => Stay own g run from' n) (Settles run which place n) fun m => Rests g i stop (run m) ∧
+      Stay own g run from' m ∧ ∃ t, Allocated g i c which n place run from' m t := by
   obtain ⟨units, known, rfl⟩ := valid.units
   obtain ⟨exit, ⟨branch, offset, size, body, fetch, back, rfl⟩, last⟩ := placed
   let late (k : Nat) : Prop := ∀ k', k ≤ k' → columnWord (run k') place = columnWord (run k) place ∧ Roomy which (32 * units) (columnWord (run k') place) ∧
     ∃ live, Columns live (columnWord (run k') place)
-  let state (k : Nat) : Prop := Rests g i top (run k) ∧ Keeps ((run from').wave g i).regs ((run k).wave g i).regs c.vector c.scalar
-  let won (k : Nat) : Prop := Rests g i (branch + size) (run k) ∧ Keeps ((run from').wave g i).regs ((run k).wave g i).regs c.vector c.scalar ∧
-    ∃ before after, Takes program (run from') (run k) before after ∧ after.lds = before.lds ∧
-      (∀ byte, byte < place ∨ place + 4 ≤ byte → after.global byte = before.global byte) ∧
-      ∃ p < 16, AllocRegs.Found which units (columnWord before place) (((run k).wave g i).regs.sgpr c.best) (columnWord after place) ∧
+  let state (k : Nat) : Prop := Rests g i top (run k) ∧ Stay own g run from' k ∧
+    Keeps ((run from').wave g i).regs ((run k).wave g i).regs c.vector c.scalar
+  let won (k : Nat) : Prop := Rests g i (branch + size) (run k) ∧ Stay own g run from' k ∧
+    Keeps ((run from').wave g i).regs ((run k).wave g i).regs c.vector c.scalar ∧
+    ∃ t, from' < t ∧ t < k ∧ (run (t + 1)).lds = (run t).lds ∧
+      (∀ byte, byte < place ∨ place + 4 ≤ byte → (run (t + 1)).global byte = (run t).global byte) ∧
+      ∃ p < 16, AllocRegs.Found which units (columnWord (run t) place) (((run k).wave g i).regs.sgpr c.best) (columnWord (run (t + 1)) place) ∧
         ((run k).wave g i).regs.sgpr c.best = BitVec.ofNat 32 p
-  have turns : ∀ k, from' ≤ k → state k → Goes program g i run k (branch + size) True fun n => k < n ∧ (won n ∨ state n ∧ ¬late k) := by
-    rintro k after ⟨rests', keeps⟩
-    refine (tries (which := which) apart known steps body rests' (ready.keep apart keeps (List.Subset.refl _) (List.Subset.refl _))).goes body |>.append
+  have turns : ∀ k, from' ≤ k → state k → Course program g i run k (branch + size)
+      (fun n => Stay own g run from' n) True fun n => k < n ∧ (won n ∨ state n ∧ ¬late k) := by
+    rintro k after ⟨rests', kept, keeps⟩
+    refine Course.append ((tries (which := which) apart known steps (alone.later after) outside body rests'
+      (ready.keep apart keeps (List.Subset.refl _) (List.Subset.refl _))).weaken (fun _ _ there => there) fun _ _ kept' => kept.trans kept')
       (by omega) fun m from₁ there => ?_
-    obtain ⟨rests₁, seen, swap, tried⟩ := there
-    refine (Goes.branch steps fetch rests₁).weaken fun n from₂ there => ?_
-    obtain ⟨later, rests₂, regs⟩ := there
+    obtain ⟨rests₁, kept₁, seen, swap, tried⟩ := there
+    have kept₁ := kept.trans kept₁
+    refine (Course.branch steps (alone.later (by omega)) fetch rests₁).weaken (fun n from₂ there => ?_) fun _ _ kept' => kept₁.trans kept'
+    obtain ⟨later, rests₂, regs, kept₂⟩ := there
+    have kept₂ := kept₁.trans kept₂
     have keeps' := (keeps.append tried.keeps).mono (v' := c.vector) (s' := c.scalar) (by clear * -; intro x; simp) (by clear * -; intro x; simp)
     obtain ⟨fresh, found, flag, writes⟩ := tried.result
     obtain ⟨order₁, order₂, order₃⟩ := tried.order
@@ -355,8 +392,7 @@ theorem alloc_expected : AllocExpected Group waves := by
     | false =>
       rw [scc] at rests₂
       obtain ⟨same, some_⟩ := flag.mp scc
-      refine .inl ⟨rests₂, by rw [regs]; exact keeps', run swap, run (swap + 1), ⟨run_reachable steps (by omega), steps swap,
-        run_reachable steps (by omega)⟩, tried.lds, tried.other, ?_⟩
+      refine .inl ⟨rests₂, kept₂, by rw [regs]; exact keeps', swap, by omega, by omega, tried.lds, tried.other, ?_⟩
       rw [regs, writes same, same]
       generalize ((run m).wave g i).regs.sgpr c.best = best at found some_
       cases found with
@@ -364,7 +400,7 @@ theorem alloc_expected : AllocExpected Group waves := by
       | none => exact absurd rfl some_
     | true =>
       rw [scc] at rests₂
-      refine .inr ⟨⟨by rw [← back]; exact rests₂, by rw [regs]; exact keeps'⟩, fun late' => ?_⟩
+      refine .inr ⟨⟨by rw [← back]; exact rests₂, kept₂, by rw [regs]; exact keeps'⟩, fun late' => ?_⟩
       have same := (late' swap (by omega)).1.trans (late' seen (by omega)).1.symm
       obtain ⟨-, room, live, columns⟩ := late' seen (by omega)
       generalize ((run m).wave g i).regs.sgpr c.best = best at found flag
@@ -374,50 +410,61 @@ theorem alloc_expected : AllocExpected Group waves := by
         rw [scc] at open'
         cases open'
       | none never => exact no_lowest columns known never (room live columns)
-  have goes : Goes program g i run from' stop (∃ reached, ∀ k, reached ≤ k → columnWord (run k) place = columnWord (run reached) place ∧
-      Roomy which (32 * units) (columnWord (run k) place) ∧ ∃ live, Columns live (columnWord (run k) place)) behind := by
-    refine ((Goes.loop turns ⟨rests, (Keeps.refl _).mono (by simp) (by simp)⟩).weaken (fun _ _ holds => holds) fun ends => ?_).append last.rises
-      fun k after there => ?_
-    · obtain ⟨reached, always⟩ := ends
-      exact ⟨reached, fun k from_ k' from' => ⟨(always k' (by omega)).1.trans (always k from_).1.symm, (always k' (by omega)).2⟩⟩
-    · obtain ⟨rests₁, keeps, before, after', takes, lds, other, p, small, found, best⟩ := there
-      obtain ⟨r, line, value, keeps'⟩ := scalar_step .lshlB32 c.best (.reg c.best) (.lit 5) ((run k).wave g i).regs
-      refine ((Comes.line line steps last rests₁ rfl).goes last).weaken fun n from_ there => ?_
-      obtain ⟨rests₂, regs⟩ := there
-      rw [← regs] at value keeps'
-      have first : (((run n).wave g i).regs.sgpr c.best).toNat = 32 * p := by
-        rw [value]
-        change (SOp2.lshlB32.eval (((run k).wave g i).regs.sgpr c.best) 5).toNat = _
-        rw [best]
-        clear * - small
-        revert p
-        decide +kernel
-      refine ⟨by omega, rests₂, (keeps.append keeps').mono (by clear * -; intro x; simp) (by clear * -; intro x; simp [AllocRegs.scalar]; tauto),
-        before, after', takes.widen .start (run_reachable steps from_), lds, other, fun live columns => ?_⟩
-      simp only [first]
-      rw [best] at found
-      obtain ⟨fits, least, new⟩ : Fits which units (columnWord before place) p ∧ (∀ p' < p, ¬Fits which units (columnWord before place) p') ∧
-          columnWord after' place = shapeWord which units <<< p ||| columnWord before place := by
-        generalize same : BitVec.ofNat 32 p = best' at found
-        generalize columnWord after' place = word at found ⊢
-        cases found with
-        | place q small' fits least =>
-          have : p = q := by
-            have := congrArg BitVec.toNat same
-            rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at this
-            exact this
-          subst this
-          exact ⟨fits, least, rfl⟩
-        | none => have := AllocRegs.not_all small; rw [same] at this; exact absurd this (by decide)
-      exact ⟨lowest_of columns known small fits least, new ▸ columns.alloc known small fits⟩
-  refine ⟨fun k after => (goes.safe k after).imp (fun ⟨k', _, before, there⟩ => ⟨k', before, there⟩) And.left, fun fair ends => ?_⟩
-  obtain ⟨k, -, there⟩ := goes.fair fair ends
-  exact ⟨k, there⟩
+  refine ((Course.loop turns ⟨rests, .self _, (Keeps.refl _).mono (by simp) (by simp)⟩).weaken (fun _ _ holds => holds) (fun _ _ kept => kept)
+    fun ends => ?_).append last.rises fun k after there => ?_
+  · obtain ⟨reached, always⟩ := ends
+    exact ⟨reached, fun k from_ k' from' => ⟨(always k' (by omega)).1.trans (always k from_).1.symm, (always k' (by omega)).2⟩⟩
+  · obtain ⟨rests₁, kept₁, keeps, t, from_, before, lds, other, p, small, found, best⟩ := there
+    obtain ⟨r, line, value, keeps'⟩ := scalar_step .lshlB32 c.best (.reg c.best) (.lit 5) ((run k).wave g i).regs
+    refine (Course.line line steps (alone.later after) last rests₁ rfl).weaken (fun n later there => ?_) fun _ _ kept => kept₁.trans kept
+    obtain ⟨rests₂, regs, kept₂⟩ := there
+    rw [← regs] at value keeps'
+    have first : (((run n).wave g i).regs.sgpr c.best).toNat = 32 * p := by
+      rw [value]
+      change (SOp2.lshlB32.eval (((run k).wave g i).regs.sgpr c.best) 5).toNat = _
+      rw [best]
+      clear * - small
+      revert p
+      decide +kernel
+    refine ⟨rests₂, kept₁.trans kept₂, t, from_, by omega, (keeps.append keeps').mono (by clear * -; intro x; simp) (by clear * -; intro x; simp [AllocRegs.scalar]; tauto),
+      lds, other, by omega, fun live columns => ?_⟩
+    rw [first]
+    rw [best] at found
+    obtain ⟨fits, least, new⟩ : Fits which units (columnWord (run t) place) p ∧ (∀ p' < p, ¬Fits which units (columnWord (run t) place) p') ∧
+        columnWord (run (t + 1)) place = shapeWord which units <<< p ||| columnWord (run t) place := by
+      generalize same : BitVec.ofNat 32 p = best' at found
+      generalize columnWord (run (t + 1)) place = word at found ⊢
+      cases found with
+      | place q small' fits least =>
+        have : p = q := by
+          have := congrArg BitVec.toNat same
+          rw [BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega), Nat.mod_eq_of_lt (by omega)] at this
+          exact this
+        subst this
+        exact ⟨fits, least, rfl⟩
+      | none => have := AllocRegs.not_all small; rw [same] at this; exact absurd this (by decide)
+    exact ⟨lowest_of columns known small fits least, new ▸ columns.alloc known small fits⟩
 
-theorem dealloc_expected : DeallocExpected Group waves := by
-  intro program g i own start c which n place lane apart valid ready
-  obtain ⟨units, known, rfl⟩ := valid.units
-  have single : Single (start.wave g i).regs lane := ⟨ready.one⟩
+theorem alloc_expected : AllocExpected Group waves := by
+  intro program g i run c which n place from' top stop lane apart valid placed steps rests ready behind
+  have course := allocates (own := fun _ _ => False) apart valid placed steps (fun _ _ _ _ _ never => never.elim) (fun _ never => never.elim) rests ready
+  have done : ∀ k, from' ≤ k → (Rests g i stop (run k) ∧ Stay (fun _ _ => False) g run from' k ∧
+      ∃ t, Allocated g i c which n place run from' k t) → behind k := fun k after there => by
+    obtain ⟨rests', -, t, all⟩ := there
+    exact ⟨after, rests', all.keeps, run t, run (t + 1), ⟨run_reachable steps (Nat.le_of_lt all.after), steps t,
+      run_reachable steps all.before⟩, all.lds, all.other, all.columns⟩
+  refine ⟨fun k after => (course.safe k after).imp (fun ⟨k', after', before, there⟩ => ⟨k', before, done k' after' there⟩) fun low => low.1.1,
+    fun fair ends => ?_⟩
+  obtain ⟨k, after, there⟩ := course.fair fair ends
+  exact ⟨k, done k after there⟩
+
+/-- The registers before the atomic operation of `free`. -/
+theorem AllocRegs.free_run (apart : c.Apart) {units place : Nat} (known : units ∈ unitCounts) (r : Regs) (ready : c.Ready r lane place (32 * units)) :
+    ∃ r', Run (c.shape which ++ [.sop2 .lshrB32 c.t (.reg c.best) (.lit 5), .sop2 .lshlB32 c.m (.reg c.m) (.reg c.t),
+        .sop2 .xorB32 c.m (.reg c.m) (.lit (-1)), .vop1 .mov c.fresh (.scalar (.reg c.m))]) r r' ∧
+      (∀ p < 32, (r.sgpr c.best).toNat = 32 * p → (r'.vgpr c.fresh)[lane] = ~~~(shapeWord which units <<< p)) ∧
+      c.Ready r' lane place (32 * units) ∧ Keeps r r' [c.fresh] [c.m, c.low, c.t, c.u] := by
+  have single : Single r lane := ⟨ready.one⟩
   obtain ⟨-, ⟨bw, bm, bl, bt, bu⟩, -, ⟨ml, mt, mu⟩, -, tu⟩ := apart.scalar
   obtain ⟨r₁, run₁, shape₁, -, keeps₁⟩ := AllocRegs.shape_run (which := which) apart _ known ready.count
   obtain ⟨r₂, run₂, value₂, keeps₂⟩ := scalar_step .lshrB32 c.t (.reg c.best) (.lit 5) r₁
@@ -427,22 +474,47 @@ theorem dealloc_expected : DeallocExpected Group waves := by
   change r₂.sgpr c.t = SOp2.lshrB32.eval (r₁.sgpr c.best) 5 at value₂
   change r₃.sgpr c.m = SOp2.lshlB32.eval (r₂.sgpr c.m) (r₂.sgpr c.t) at value₃
   change r₄.sgpr c.m = r₃.sgpr c.m ^^^ BitVec.allOnes 32 at value₄
-  have keeps := ((keeps₁.append keeps₂).append keeps₃).append keeps₄
-  have inside : ((([] ++ []) ++ []) ++ [] : List Nat) ⊆ c.vector ∧
-      ((([c.m, c.low, c.t, c.u] ++ [c.t]) ++ [c.m]) ++ [c.m]) ⊆ c.scalar := by
+  have keeps := (((keeps₁.append keeps₂).append keeps₃).append keeps₄).append keeps₅
+  have keeps' : Keeps r r₅ [c.fresh] [c.m, c.low, c.t, c.u] := keeps.mono (by clear * -; simp) (by clear * -; intro x; simp; tauto)
+  have scalar : [c.m, c.low, c.t, c.u] ⊆ c.scalar := by
     clear * -
-    exact ⟨by simp, by intro x; simp [AllocRegs.scalar]; tauto⟩
-  have fresh := (single.keep keeps fun index member => apart.below _ (inside.2 member)).writes value₅
-  have ready₅ := (ready.keep apart keeps inside.1 inside.2).keep apart keeps₅ (by simp [AllocRegs.vector]) (by simp)
-  have line := (((run₁.append run₂).append run₃).append run₄).append run₅
-  unfold AllocRegs.free
-  rw [show c.shape which ++ [Instr.sop2 .lshrB32 c.t (.reg c.best) (.lit 5), .sop2 .lshlB32 c.m (.reg c.m) (.reg c.t),
-      .sop2 .xorB32 c.m (.reg c.m) (.lit (-1)), .vop1 .mov c.fresh (.scalar (.reg c.m))] =
-    (((c.shape which ++ [.sop2 .lshrB32 c.t (.reg c.best) (.lit 5)]) ++ [.sop2 .lshlB32 c.m (.reg c.m) (.reg c.t)]) ++
-      [.sop2 .xorB32 c.m (.reg c.m) (.lit (-1))]) ++ [.vop1 .mov c.fresh (.scalar (.reg c.m))] by simp]
+    intro x
+    simp [AllocRegs.scalar]
+    tauto
+  have fresh := ((((single.keep keeps₁ fun index member => apart.below _ (scalar member)).keep keeps₂ fun index member => apart.below _ (by
+    clear * - member; simp [AllocRegs.scalar] at member ⊢; tauto)).keep keeps₃ fun index member => apart.below _ (by
+    clear * - member; simp [AllocRegs.scalar] at member ⊢; tauto)).keep keeps₄ fun index member => apart.below _ (by
+    clear * - member; simp [AllocRegs.scalar] at member ⊢; tauto)).writes value₅
+  refine ⟨r₅, ?_, fun p small start => ?_, ready.keep apart keeps' (by simp [AllocRegs.vector]) scalar, keeps'⟩
+  · have line := (((run₁.append run₂).append run₃).append run₄).append run₅
+    simpa using line
+  · have shift : r₂.sgpr c.t = BitVec.ofNat 32 p := by
+      rw [value₂, keeps₁.2 _ (by simp [bm, bl, bt, bu])]
+      apply BitVec.eq_of_toNat_eq
+      change (r.sgpr c.best >>> 5).toNat = _
+      rw [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow, start]
+      omega
+    rw [fresh, value₄, value₃, shift, AllocRegs.shift_eq _ small, keeps₂.2 _ (by simp [mt]), shape₁, BitVec.xor_allOnes]
+
+/-- The word with the bits of an allocation cleared. -/
+theorem Columns.free {live : Live} {word word' : Word} {first units : Nat} (columns : Columns live word) (known : units ∈ unitCounts)
+    (held : ∀ rank ∈ ranksOf which, (first, 32 * units) ∈ live rank)
+    (cleared : ∀ p < 32, first = 32 * p → word' = word &&& ~~~(shapeWord which units <<< p)) :
+    Columns (live.dealloc (ranksOf which) first (32 * units)) word' := by
+  obtain ⟨rank, member⟩ : ∃ rank, rank ∈ ranksOf which := by cases which <;> simp [ranksOf]
+  obtain ⟨-, divides, room⟩ := columns.valid rank _ (held rank member)
+  obtain ⟨p, small, start, aligned⟩ := column_unit known divides room
+  cases start
+  rw [cleared p (by omega) rfl]
+  exact columns.dealloc known small aligned held
+
+theorem dealloc_expected : DeallocExpected Group waves := by
+  intro program g i own start c which n place lane apart valid ready
+  obtain ⟨units, known, rfl⟩ := valid.units
+  obtain ⟨r, line, fresh, ready', -⟩ := AllocRegs.free_run (which := which) apart known _ ready
   refine (Performs.run line).append fun m₁ steps₁ after₁ => ?_
-  rw [← after₁.regs] at fresh ready₅
-  refine (performs_atom (space := .global) ready₅.one ready₅.place).weaken fun m _ done => ?_
+  rw [← after₁.regs] at fresh ready'
+  refine (performs_atom (space := .global) ready'.one ready'.place).weaken fun m _ done => ?_
   obtain ⟨before, after, atoms⟩ := done
   have step := atoms.step
   refine ⟨before, after, atoms.takes.widen steps₁ .start, ?_, step.place.2, fun live columns => ?_⟩
@@ -452,22 +524,8 @@ theorem dealloc_expected : DeallocExpected Group waves := by
       exact step.other .lds (by decide)
     · exact step.groups h same
   · intro first held
-    obtain ⟨rank, member⟩ : ∃ rank, rank ∈ ranksOf which := by cases which <;> simp [ranksOf]
-    obtain ⟨-, divides, room⟩ := columns.valid rank _ (held rank member)
-    obtain ⟨p, small, start', aligned⟩ := column_unit known divides room
-    have shift : r₂.sgpr c.t = BitVec.ofNat 32 p := by
-      rw [value₂, keeps₁.2 _ (by simp [bm, bl, bt, bu])]
-      apply BitVec.eq_of_toNat_eq
-      change ((start.wave g i).regs.sgpr c.best >>> 5).toNat = _
-      rw [BitVec.toNat_ushiftRight, BitVec.toNat_ofNat, Nat.shiftRight_eq_div_pow]
-      change first / 2 ^ 5 = _
-      omega
-    have word : columnWord after place = columnWord before place &&& ~~~(shapeWord which units <<< p) := by
-      refine step.place.1.trans ?_
-      rw [fresh, value₄, value₃, shift, AllocRegs.shift_eq _ (by omega), keeps₂.2 _ (by simp [mt]), shape₁, BitVec.xor_allOnes]
-      rfl
-    have start'' : first = 32 * p := start'
-    rw [word, start'']
-    exact columns.dealloc known small aligned fun rank member => start'' ▸ held rank member
+    refine columns.free known held fun p small start' => step.place.1.trans ?_
+    rw [fresh p small start']
+    rfl
 
 end AMDGPU.Lowering.Rows
