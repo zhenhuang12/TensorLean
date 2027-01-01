@@ -71,6 +71,63 @@ theorem MaskedRow.nonempty_iff (row : MaskedRow x i sees score) :
 
 end MaskedRow
 
+section MaskedRowOver
+
+variable {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜] {b n : ℕ} (x : Tensor (WithBot 𝕜) [b, n])
+  (i : Fin b) (sees : Fin n → Prop) (score : Fin n → 𝕜)
+
+/-- `MaskedRow` over any field. -/
+def MaskedRowOver : Prop :=
+  ∀ j, (sees j → x i j = (score j : WithBot 𝕜)) ∧ (¬ sees j → x i j = ⊥)
+
+variable {x i sees score}
+
+theorem MaskedRowOver.mass (row : MaskedRowOver x i sees score) (j : Fin n) :
+    (if x i j = ⊥ then 0 else exp (WithBot.unbotD 0 (x i j))) = massOver sees score j := by
+  unfold massOver
+  by_cases seen : sees j
+  · simp [(row j).1 seen, seen]
+  · simp [(row j).2 seen, seen]
+
+theorem MaskedRowOver.softmax_eq (row : MaskedRowOver x i sees score) (j : Fin n) :
+    Tensor.softmax x i j = weightOver sees score j := by
+  have value : Tensor.softmax x i j = (if x i j = ⊥ then 0 else exp (WithBot.unbotD 0 (x i j))) /
+      ∑ k, if x i k = ⊥ then 0 else exp (WithBot.unbotD 0 (x i k)) := by
+    simp only [Tensor.softmax, Tensor.sum, Tensor.memo, Tensor.memoBox, Tensor.Rows.mapRows, Tensor.Rows.mapRowsWith,
+      Tensor.Rows.reduceRows, Tensor.Logit.toBot, id]
+    congr!
+  rw [value, weightOver]
+  simp only [row.mass]
+
+omit [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜] in
+theorem MaskedRowOver.nonempty_iff (row : MaskedRowOver x i sees score) :
+    (∃ j, x i j ≠ ⊥) ↔ ∃ j, sees j := by
+  refine exists_congr fun j => ?_
+  by_cases seen : sees j
+  · simp [(row j).1 seen, seen]
+  · simp [(row j).2 seen, seen]
+
+theorem MaskedRowOver.logsumexp_eq (row : MaskedRowOver x i sees score) :
+    (Tensor.logsumexp x : Tensor (WithBot 𝕜) [b]) i = logSumOver sees score := by
+  unfold logSumOver
+  change (if _ then _ else ⊥) = _
+  by_cases some_seen : ∃ j, sees j
+  · obtain ⟨j, present⟩ := row.nonempty_iff.mpr some_seen
+    rw [ite_eq_left ⟨j, by simpa [GetElem.getElem] using present⟩, ite_eq_left some_seen]
+    congr 2
+    rw [Finset.sum_filter]
+    refine Finset.sum_congr rfl fun k _ => ?_
+    rw [← row.mass k]
+    by_cases bottom : x i k = ⊥
+    · simp [GetElem.getElem, bottom]
+    · simp only [GetElem.getElem, ne_eq, bottom, not_false_eq_true, ite_true, ite_false]
+  · rw [ite_eq_right some_seen]
+    apply ite_eq_right
+    have hidden (j) : x i j = ⊥ := (row j).2 fun seen => some_seen ⟨j, seen⟩
+    simp [GetElem.getElem, hidden]
+
+end MaskedRowOver
+
 /-- A row of log-sum-exps masks its entries at `-∞`. -/
 theorem maskedRow_of_logSums {b n : ℕ} (x : Tensor (WithBot ℝ) [b, n]) (i : Fin b) :
     MaskedRow x i (fun j => x i j ≠ ⊥) (fun j => WithBot.unbotD 0 (x i j)) := by
@@ -80,7 +137,7 @@ theorem maskedRow_of_logSums {b n : ℕ} (x : Tensor (WithBot ℝ) [b, n]) (i : 
   simp [← finite]
 
 /-- The query heads that read one key-value head, in either numbering. -/
-theorem sum_heads {Hk G : ℕ} (g : Fin Hk) (f : Fin (Hk * G) → ℝ) :
+theorem sum_heads {𝕜 : Type} [AddCommMonoid 𝕜] {Hk G : ℕ} (g : Fin Hk) (f : Fin (Hk * G) → 𝕜) :
     ∑ r : Fin G, f (Tensor.flatIdx g r) = ∑ h with kvHead h = g, f h := by
   have flat (r : Fin G) : (Tensor.flatIdx g r).val = g * G + r := rfl
   refine Finset.sum_bij (fun r _ => Tensor.flatIdx g r) (fun r _ => ?_) (fun r _ r' _ same => ?_)

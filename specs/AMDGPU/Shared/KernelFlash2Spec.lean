@@ -35,13 +35,31 @@ def score (params : flash.Attn ℝ Hk G D Lq Lk) (h : Fin (Hk * G)) (i : Fin Lq)
 
 /-- Query `i` may attend key `j`. The window is around the key aligned with the query when both
 sequences end together. A negative width leaves that side open. -/
-def Sees (params : flash.Attn ℝ Hk G D Lq Lk) (i : Fin Lq) (j : Fin Lk) : Prop :=
+def Sees {𝕜 : Type} (params : flash.Attn 𝕜 Hk G D Lq Lk) (i : Fin Lq) (j : Fin Lk) : Prop :=
   (0 ≤ params.window_size_left → (i : ℤ) + Lk - Lq - params.window_size_left ≤ j) ∧
     (0 ≤ params.window_size_right → (j : ℤ) ≤ i + Lk - Lq + params.window_size_right)
 
 def ScoresExpected : Prop :=
   ∀ (Hk G D Lq Lk : ℕ) (params : flash.Attn ℝ Hk G D Lq Lk) (h : Fin (Hk * G)) (i : Fin Lq)
     (j : Fin Lk), flash.scores params h i j = score params h i j
+
+/-- The scores over any field, where the exponential functions are only named. -/
+def ScoresFormulaExpected : Prop :=
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜] (Hk G D Lq Lk : ℕ)
+    (params : flash.Attn 𝕜 Hk G D Lq Lk) (h : Fin (Hk * G)) (i : Fin Lq) (j : Fin Lk),
+    let product := params.scale_softmax * ∑ d, params.q h i d * params.k (kvHead h) j d
+    flash.scores params h i j =
+      (if params.softcap = 0 then product else params.softcap * tanh (product / params.softcap)) -
+        match params.alibi_slopes with
+        | some slopes => slopes h * ((|(i : ℤ) + Lk - Lq - j| : ℤ) : 𝕜)
+        | none => 0
+
+def DscoresFormulaExpected : Prop :=
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜] (Hk G D Lq Lk : ℕ)
+    (params : flash.Attn 𝕜 Hk G D Lq Lk) (h : Fin (Hk * G)) (i : Fin Lq) (j : Fin Lk),
+    let product := params.scale_softmax * ∑ d, params.q h i d * params.k (kvHead h) j d
+    flash.dscores params h i j = params.scale_softmax *
+      if params.softcap = 0 then 1 else 1 - tanh (product / params.softcap) ^ 2
 
 /-- `dscores` is the derivative of the score in the entry of `q @ k.mT`. -/
 def DscoresExpected : Prop :=
@@ -52,13 +70,14 @@ def DscoresExpected : Prop :=
       (flash.dscores params h i j) (dotProduct params h i j)
 
 def VisibleExpected : Prop :=
-  ∀ (Hk G D Lq Lk : ℕ) (params : flash.Attn ℝ Hk G D Lq Lk) (h : Fin (Hk * G)) (i : Fin Lq)
-    (j : Fin Lk), flash.visible params h i j = true ↔ Sees params i j
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜] (Hk G D Lq Lk : ℕ)
+    (params : flash.Attn 𝕜 Hk G D Lq Lk) (h : Fin (Hk * G)) (i : Fin Lq) (j : Fin Lk),
+    flash.visible params h i j = true ↔ Sees params i j
 
 /-- Problem `b` of a batch has its own rows and slopes, and shares the scalar settings. -/
 def BatchProblemExpected : Prop :=
-  ∀ (B Hk G D : ℕ) (seqlen_q seqlen_k : Fin B → ℕ)
-    (batch : flash.BatchAttn ℝ B Hk G D seqlen_q seqlen_k) (b : Fin B),
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜] (B Hk G D : ℕ) (seqlen_q seqlen_k : Fin B → ℕ)
+    (batch : flash.BatchAttn 𝕜 B Hk G D seqlen_q seqlen_k) (b : Fin B),
     let problem := batch.problem b
     (∀ h i d, problem.q h i d = batch.q b i h d) ∧
     (∀ g j d, problem.k g j d = batch.k b j g d) ∧

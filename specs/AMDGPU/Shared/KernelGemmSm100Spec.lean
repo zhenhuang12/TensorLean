@@ -67,37 +67,40 @@ abbrev sm100Result (env : SourceEnv) (sizes : List ℤ) (tolerance : Option Tole
 def sm100Tolerance (accumulate : Bool) : Tolerance :=
   .scaled (if accumulate then 345 / 1000000 else 88 / 1000) (1 / 2 ^ 126)
 
-/-- The tensors, arguments and conditions of the layout of each kind, the same whether `D` is added to or
-stored. -/
-def sm100Bf16Inputs : GemmType → ℕ
-  | .normal => 15
-  | .mGroupedContiguous => 17
-  | .mGroupedMasked => 17
-  | .kGroupedContiguous => 16
-  | .batched => 15
+/-- The shapes of the inputs of the layout of each kind of GEMM in order, its scalars, its conditions
+and the grid and block sizes included. -/
+def sm100Bf16Inputs (t : GemmType) (M N K G : ℕ) (Ks : Fin G → ℕ) : List Spec.Shape :=
+  [aShape t M K G Ks, bShape t N K G Ks] ++ groupShapes t M G ++ [dims [t.dGroups G, M, N]] ++
+  scalars 8 ++ [dims [3], dims [3], dims [3]] ++ scalars 1
 
 /-- The kinds of GEMM with a layout, their places and the epilogue's argument. -/
+abbrev Sm100Bf16Layout (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [IsStrictOrderedRing 𝕜] [FloorRing 𝕜] (t : GemmType)
+    (M N K G : ℕ) (Ks : Fin G → ℕ) (accumulate : Bool)
+    (layout : Shared.LayoutOf (sm100_bf16_gemm.sm100_bf16_gemm_impl_spec (𝕜 := 𝕜) t M N K G Ks accumulate)) : Prop :=
+  let spec := sm100_bf16_gemm.sm100_bf16_gemm_impl_spec (𝕜 := 𝕜) t M N K G Ks accumulate
+  Shaped layout (sm100Bf16Inputs t M N K G Ks) [dims [t.dGroups G, M, N]] ∧
+    ∀ (env : SourceEnv) (d) (input),
+    let after := spec.f_machine d input
+    GemmArguments layout env d input t.code M N K G ∧
+    Passes layout d input "kWithAccumulation" accumulate ∧
+    Passes layout d input "epilogue_operator_t" input.epilogue.className ∧
+    Passes layout d input "epilogue_operator.alpha" input.epilogue.alpha ∧
+    OperandsRead layout env d input (some "kMajorA") (if t = .mGroupedMasked then none else some "kMajorB")
+      (sm100Map env "tensor_map_a" "kSwizzleAMode" "BLOCK_M" "BLOCK_K_" (env.value "kIsMulticastOnA" ≠ 0))
+      (sm100Map env "tensor_map_b" "kSwizzleBMode" "BLOCK_N" "BLOCK_K_" (env.value "kIsMulticastOnA" = 0))
+      t input.problem ∧
+    ResultInPlace layout env d input ⟨d, input, after, ()⟩ "tensor_map_cd"
+      (fun g m n => resultPlace env true "tensor_map_cd" t M g m n)
+      (sm100Result env (resultSizes true t M N G))
+      (sm100Result env (resultSizes true t M N G) (some (sm100Tolerance accumulate))) d after
+      (some (resultMagnitude accumulate true |input.epilogue.alpha| t input.problem d))
+
 def Sm100Bf16LayoutExpected : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [IsStrictOrderedRing 𝕜] [FloorRing 𝕜] (t : GemmType)
     (M N K G : ℕ) (Ks : Fin G → ℕ) (accumulate : Bool),
     let spec := sm100_bf16_gemm.sm100_bf16_gemm_impl_spec (𝕜 := 𝕜) t M N K G Ks accumulate
     (spec.Layout.isSome ↔ accumulate = true → t = .normal ∨ t = .kGroupedContiguous ∨ t = .batched) ∧
-    ∀ layout, spec.Layout = some layout → layout.inputs.length = sm100Bf16Inputs t ∧
-      ∀ (env : SourceEnv) (d) (input),
-      let after := spec.f_machine d input
-      GemmArguments layout env d input t.code M N K G ∧
-      Passes layout d input "kWithAccumulation" accumulate ∧
-      Passes layout d input "epilogue_operator_t" input.epilogue.className ∧
-      Passes layout d input "epilogue_operator.alpha" input.epilogue.alpha ∧
-      OperandsRead layout env d input (some "kMajorA") (if t = .mGroupedMasked then none else some "kMajorB")
-        (sm100Map env "tensor_map_a" "kSwizzleAMode" "BLOCK_M" "BLOCK_K_" (env.value "kIsMulticastOnA" ≠ 0))
-        (sm100Map env "tensor_map_b" "kSwizzleBMode" "BLOCK_N" "BLOCK_K_" (env.value "kIsMulticastOnA" = 0))
-        t input.problem ∧
-      ResultInPlace layout env d input ⟨d, input, after, ()⟩ "tensor_map_cd"
-        (fun g m n => resultPlace env true "tensor_map_cd" t M g m n)
-        (sm100Result env (resultSizes true t M N G))
-        (sm100Result env (resultSizes true t M N G) (some (sm100Tolerance accumulate))) d after
-        (some (resultMagnitude accumulate true |input.epilogue.alpha| t input.problem d))
+    ∀ layout, spec.Layout = some layout → Sm100Bf16Layout 𝕜 t M N K G Ks accumulate layout
 
 /-! ### Groups given by their end offsets -/
 
@@ -167,54 +170,80 @@ def PsumLaunchExpected : Prop :=
 
 /-- The maps are those of `sm100_bf16_gemm_impl`. The tolerance is that of DeepGEMM's own test, on the whole
 of `D`. -/
-def PsumLayoutExpected : Prop :=
-  ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [IsStrictOrderedRing 𝕜] [FloorRing 𝕜] (M N K G : ℕ)
-    (accumulate : Bool),
-    let mapA (env : SourceEnv) :=
-      sm100Map env "tensor_map_a" "kSwizzleAMode" "BLOCK_M" "BLOCK_K_" (env.value "kIsMulticastOnA" ≠ 0)
-    let mapB (env : SourceEnv) :=
-      sm100Map env "tensor_map_b" "kSwizzleBMode" "BLOCK_N" "BLOCK_K_" (env.value "kIsMulticastOnA" = 0)
-    let result (env : SourceEnv) (t : GemmType) (tolerance : Option Tolerance) :=
-      sm100Result env (resultSizes true t M N G) tolerance
-    let byRows := sm100_bf16_gemm.sm100_bf16_gemm_mgrouped_psum_spec (𝕜 := 𝕜) M N K G
-    let byColumns := sm100_bf16_gemm.sm100_bf16_gemm_kgrouped_psum_spec (𝕜 := 𝕜) M N K G accumulate
-    (∃ layout, byRows.Layout = some layout ∧ layout.inputs.length = 18 ∧
-        ∀ (env : SourceEnv) (d) (input) (g : Fin G) (m : Fin M) (n : Fin N) (k : Fin K),
-      let after := byRows.f_machine d input
+abbrev PsumByRowsLayout (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [IsStrictOrderedRing 𝕜] [FloorRing 𝕜]
+    (M N K G : ℕ)
+    (layout : LayoutOf (sm100_bf16_gemm.sm100_bf16_gemm_mgrouped_psum_spec (𝕜 := 𝕜) M N K G)) : Prop :=
+  let spec := sm100_bf16_gemm.sm100_bf16_gemm_mgrouped_psum_spec (𝕜 := 𝕜) M N K G
+  let mapA (env : SourceEnv) :=
+    sm100Map env "tensor_map_a" "kSwizzleAMode" "BLOCK_M" "BLOCK_K_" (env.value "kIsMulticastOnA" ≠ 0)
+  let mapB (env : SourceEnv) :=
+    sm100Map env "tensor_map_b" "kSwizzleBMode" "BLOCK_N" "BLOCK_K_" (env.value "kIsMulticastOnA" = 0)
+  let result (env : SourceEnv) (t : GemmType) (tolerance : Option Tolerance) :=
+    sm100Result env (resultSizes true t M N G) tolerance
+  Shaped layout ([dims [M, K], dims [G, N, K], dims [G]] ++ scalars 2 ++ [dims [1, M, N]] ++ scalars 8 ++
+      [dims [3], dims [3], dims [3]] ++ scalars 1) [dims [1, M, N]] ∧
+    ∀ (env : SourceEnv) (d) (input),
+      let after := spec.f_machine d input
       GemmArguments layout env d input 5 M N K G ∧ Passes layout d input "kWithAccumulation" false ∧
       Passes layout d input "epilogue_operator_t" input.epilogue.className ∧
       Passes layout d input "epilogue_operator.alpha" input.epilogue.alpha ∧
       Passes layout d input "BLOCK_M" input.block_m ∧
       Passes layout d input "kEnsureZeroPadding" input.ensure_zero_padding ∧
-      Reads layout env d input [m, k] (input.a m k) (env.value "tensor_map_a")
-        (matrixPlace env none "tensor_map_a" m k) ((mapA env).storage env none M K 1) ∧
-      Reads layout env d input [g, n, k] (input.b g n k) (env.value "tensor_map_b")
-        (groupedPlace env (some "kMajorB") "tensor_map_b" N K g n k)
-        ((mapB env).storage env (some "kMajorB") N K G) ∧
-      Reads layout env d input [g] (input.grouped_layout g) (env.value "grouped_layout") g ∧
+      (∀ (m : Fin M) (k : Fin K),
+        Reads layout env d input [m, k] (input.a m k) (env.value "tensor_map_a")
+          (matrixPlace env none "tensor_map_a" m k) ((mapA env).storage env none M K 1)) ∧
+      (∀ (g : Fin G) (n : Fin N) (k : Fin K),
+        Reads layout env d input [g, n, k] (input.b g n k) (env.value "tensor_map_b")
+          (groupedPlace env (some "kMajorB") "tensor_map_b" N K g n k)
+          ((mapB env).storage env (some "kMajorB") N K G)) ∧
+      (∀ g : Fin G,
+        Reads layout env d input [g] (input.grouped_layout g) (env.value "grouped_layout") g) ∧
       ResultInPlace layout env d input ⟨d, input, after, ()⟩ "tensor_map_cd"
         (fun g m n => resultPlace env true "tensor_map_cd" .mGroupedContiguous M g m n)
         (result env .mGroupedContiguous none) (result env .mGroupedContiguous (some (.calcDiff 1e-5))) d
-        after none) ∧
-    ∃ layout, byColumns.Layout = some layout ∧ layout.inputs.length = 17 ∧
-        ∀ (env : SourceEnv) (d) (input) (g : Fin G) (m : Fin M) (n : Fin N) (k : Fin K),
-      let after := byColumns.f_machine d input
+        after none
+
+abbrev PsumByColumnsLayout (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [IsStrictOrderedRing 𝕜] [FloorRing 𝕜]
+    (M N K G : ℕ) (accumulate : Bool)
+    (layout : LayoutOf (sm100_bf16_gemm.sm100_bf16_gemm_kgrouped_psum_spec (𝕜 := 𝕜) M N K G accumulate)) : Prop :=
+  let spec := sm100_bf16_gemm.sm100_bf16_gemm_kgrouped_psum_spec (𝕜 := 𝕜) M N K G accumulate
+  let mapA (env : SourceEnv) :=
+    sm100Map env "tensor_map_a" "kSwizzleAMode" "BLOCK_M" "BLOCK_K_" (env.value "kIsMulticastOnA" ≠ 0)
+  let mapB (env : SourceEnv) :=
+    sm100Map env "tensor_map_b" "kSwizzleBMode" "BLOCK_N" "BLOCK_K_" (env.value "kIsMulticastOnA" = 0)
+  let result (env : SourceEnv) (t : GemmType) (tolerance : Option Tolerance) :=
+    sm100Result env (resultSizes true t M N G) tolerance
+  Shaped layout ([dims [K, M], dims [K, N], dims [G]] ++ scalars 1 ++ [dims [G, M, N]] ++ scalars 8 ++
+      [dims [3], dims [3], dims [3]] ++ scalars 1) [dims [G, M, N]] ∧
+    ∀ (env : SourceEnv) (d) (input),
+      let after := spec.f_machine d input
       GemmArguments layout env d input 6 M N K G ∧
       Passes layout d input "kWithAccumulation" accumulate ∧
       Passes layout d input "epilogue_operator_t" input.epilogue.className ∧
       Passes layout d input "epilogue_operator.alpha" input.epilogue.alpha ∧
       Passes layout d input "kKAlignment" input.k_alignment ∧
-      Reads layout env d input [k, m] (input.a k m) (env.value "tensor_map_a")
-        (m + k * mapStride env "tensor_map_a" 1)
-        (mapStorage (mapA env).swizzle (mapA env).atom (mapA env).rows (mapA env).depth [M, K]) ∧
-      Reads layout env d input [k, n] (input.b k n) (env.value "tensor_map_b")
-        (n + k * mapStride env "tensor_map_b" 1)
-        (mapStorage (mapB env).swizzle (mapB env).atom (mapB env).rows (mapB env).depth [N, K]) ∧
-      Reads layout env d input [g] (input.grouped_layout g) (env.value "grouped_layout") g ∧
+      (∀ (m : Fin M) (k : Fin K),
+        Reads layout env d input [k, m] (input.a k m) (env.value "tensor_map_a")
+          (m + k * mapStride env "tensor_map_a" 1)
+          (mapStorage (mapA env).swizzle (mapA env).atom (mapA env).rows (mapA env).depth [M, K])) ∧
+      (∀ (n : Fin N) (k : Fin K),
+        Reads layout env d input [k, n] (input.b k n) (env.value "tensor_map_b")
+          (n + k * mapStride env "tensor_map_b" 1)
+          (mapStorage (mapB env).swizzle (mapB env).atom (mapB env).rows (mapB env).depth [N, K])) ∧
+      (∀ g : Fin G,
+        Reads layout env d input [g] (input.grouped_layout g) (env.value "grouped_layout") g) ∧
       ResultInPlace layout env d input ⟨d, input, after, ()⟩ "tensor_map_cd"
         (fun g m n => resultPlace env true "tensor_map_cd" .kGroupedContiguous M g m n)
         (result env .kGroupedContiguous none) (result env .kGroupedContiguous (some (.calcDiff 1e-5))) d
         after none
+
+def PsumLayoutExpected : Prop :=
+  ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [IsStrictOrderedRing 𝕜] [FloorRing 𝕜] (M N K G : ℕ)
+    (accumulate : Bool),
+    (∃ layout, (sm100_bf16_gemm.sm100_bf16_gemm_mgrouped_psum_spec (𝕜 := 𝕜) M N K G).Layout =
+        some layout ∧ PsumByRowsLayout 𝕜 M N K G layout) ∧
+    ∃ layout, (sm100_bf16_gemm.sm100_bf16_gemm_kgrouped_psum_spec (𝕜 := 𝕜) M N K G accumulate).Layout =
+        some layout ∧ PsumByColumnsLayout 𝕜 M N K G accumulate layout
 
 /-! ### `sm100_fp8_fp4_gemm_1d1d_impl` -/
 
@@ -301,53 +330,62 @@ def AlphaUnbound {State In Out : Type} (layout : Spec.Layout State In Out) : Pro
   ∀ view ∈ layout.inputs,
     entryAt? view.shape view.var [] ≠ some (.var "epilogue_operator.alpha")
 
-/-- The tensors, arguments and conditions of the layout of each kind, the same whether `D` is added to or
-stored. -/
-def sm100Fp8Inputs : GemmType → ℕ
-  | .normal => 18
-  | .mGroupedContiguous => 20
-  | .mGroupedMasked => 20
-  | .kGroupedContiguous => 19
-  | .batched => 18
+/-- The shapes of the inputs of the layout of each kind of GEMM in order, its scalars, its conditions
+and the grid and block sizes included. -/
+def sm100Fp8Inputs (t : GemmType) (M N K G : ℕ) (Ks : Fin G → ℕ) (GA GB KA : ℕ) : List Spec.Shape :=
+  let words (size : ℕ) :=
+    if t = .kGroupedContiguous then scaleWordsBefore Ks KA size G else blocksFor K (4 * size)
+  [aShape t M K G Ks, dims [if t = .mGroupedMasked ∨ t = .batched then G else 1, roundUp M 4, words GA],
+    bShape t N K G Ks,
+    dims [if t = .normal ∨ t = .kGroupedContiguous then 1 else G, roundUp N 4, words GB]] ++
+  groupShapes t M G ++ [dims [t.dGroups G, M, N]] ++ scalars 10 ++ [dims [3], dims [3]] ++ scalars 1
 
 /-- The rows of scale words are contiguous. The groups of a masked or batched GEMM, and those of `b` in
 a contiguous m-grouped one, follow each other along `K`. The layout names the epilogue but leaves its
 multiplier without an argument. -/
+abbrev Sm100Fp8Layout (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [IsStrictOrderedRing 𝕜] [FloorRing 𝕜] (t : GemmType)
+    (M N K G : ℕ) (Ks : Fin G → ℕ) (GA GB KA : ℕ) (accumulate : Bool)
+    (layout : Shared.LayoutOf (sm100_fp8_fp4_gemm_1d1d.sm100_fp8_fp4_gemm_1d1d_impl_spec (𝕜 := 𝕜) t M N K G Ks GA GB KA
+      accumulate)) : Prop :=
+  let spec := sm100_fp8_fp4_gemm_1d1d.sm100_fp8_fp4_gemm_1d1d_impl_spec (𝕜 := 𝕜) t M N K G Ks GA GB KA
+      accumulate
+  Shaped layout (sm100Fp8Inputs t M N K G Ks GA GB KA) [dims [t.dGroups G, M, N]] ∧
+    ∀ (env : SourceEnv) (d) (input),
+    let after := spec.f_machine d input
+    let words (size : String) : ℤ := (K + 4 * env.value size - 1).tdiv (4 * env.value size)
+    GemmArguments layout env d input t.code M N K G ∧
+    Passes layout d input "kWithAccumulation" accumulate ∧
+    Passes layout d input "epilogue_operator_t" input.codes.epilogue.className ∧
+    Passes layout d input "kGranKA" GA ∧ Passes layout d input "kGranKB" GB ∧
+    Passes layout d input "kKAlignment" KA ∧
+    OperandsRead layout env d input (some "kMajorA") (some "kMajorB")
+      (sm100Map env "tensor_map_a" "kSwizzleAMode" "BLOCK_M" "BLOCK_K" (env.value "kIsMulticastOnA" ≠ 0))
+      (sm100Map env "tensor_map_b" "kSwizzleBMode" "BLOCK_N" "BLOCK_K" (env.value "kIsMulticastOnA" = 0))
+      t input.codes.problem ∧
+    (∀ g m word, Reads layout env d input [g.val, m.val, word.val] (input.sfa g m word)
+      (env.value "tensor_map_sfa") (m + (if t = .mGroupedMasked ∨ t = .batched then
+        (g : ℤ) * words "kGranKA" + word else (word : ℤ)) * mapStride env "tensor_map_sfa" 1)
+      (wordStorage env "BLOCK_M" M (if t = .kGroupedContiguous then (scaleWordsBefore Ks KA GA G : ℤ)
+        else if t = .mGroupedMasked ∨ t = .batched then words "kGranKA" * G else words "kGranKA"))) ∧
+    (∀ g n word, Reads layout env d input [g.val, n.val, word.val] (input.sfb g n word)
+      (env.value "tensor_map_sfb") (n + (if t = .normal ∨ t = .kGroupedContiguous then (word : ℤ)
+        else (g : ℤ) * words "kGranKB" + word) * mapStride env "tensor_map_sfb" 1)
+      (wordStorage env "BLOCK_N" N (if t = .kGroupedContiguous then (scaleWordsBefore Ks KA GB G : ℤ)
+        else if t = .normal then words "kGranKB" else words "kGranKB" * G))) ∧
+    AlphaUnbound layout ∧
+    ResultInPlace layout env d input ⟨d, input, after, ()⟩ "tensor_map_cd"
+      (fun g m n => resultPlace env true "tensor_map_cd" t M g m n)
+      (sm100Result env (resultSizes true t M N G))
+      (sm100Result env (resultSizes true t M N G) (some (sm100Tolerance accumulate))) d after
+      (some (resultMagnitude accumulate true |input.codes.epilogue.alpha| t (sm100Fp8Operands t input)
+        d))
+
 def Sm100Fp8LayoutExpected : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [IsStrictOrderedRing 𝕜] [FloorRing 𝕜] (t : GemmType)
     (M N K G : ℕ) (Ks : Fin G → ℕ) (GA GB KA : ℕ) (accumulate : Bool),
     let spec := sm100_fp8_fp4_gemm_1d1d.sm100_fp8_fp4_gemm_1d1d_impl_spec (𝕜 := 𝕜) t M N K G Ks GA GB KA
       accumulate
     (spec.Layout.isSome ↔ accumulate = true → t = .normal ∨ t = .kGroupedContiguous ∨ t = .batched) ∧
-    ∀ layout, spec.Layout = some layout → layout.inputs.length = sm100Fp8Inputs t ∧
-      ∀ (env : SourceEnv) (d) (input),
-      let after := spec.f_machine d input
-      let words (size : String) : ℤ := (K + 4 * env.value size - 1).tdiv (4 * env.value size)
-      GemmArguments layout env d input t.code M N K G ∧
-      Passes layout d input "kWithAccumulation" accumulate ∧
-      Passes layout d input "epilogue_operator_t" input.codes.epilogue.className ∧
-      Passes layout d input "kGranKA" GA ∧ Passes layout d input "kGranKB" GB ∧
-      Passes layout d input "kKAlignment" KA ∧
-      OperandsRead layout env d input (some "kMajorA") (some "kMajorB")
-        (sm100Map env "tensor_map_a" "kSwizzleAMode" "BLOCK_M" "BLOCK_K" (env.value "kIsMulticastOnA" ≠ 0))
-        (sm100Map env "tensor_map_b" "kSwizzleBMode" "BLOCK_N" "BLOCK_K" (env.value "kIsMulticastOnA" = 0))
-        t input.codes.problem ∧
-      (∀ g m word, Reads layout env d input [g.val, m.val, word.val] (input.sfa g m word)
-        (env.value "tensor_map_sfa") (m + (if t = .mGroupedMasked ∨ t = .batched then
-          (g : ℤ) * words "kGranKA" + word else (word : ℤ)) * mapStride env "tensor_map_sfa" 1)
-        (wordStorage env "BLOCK_M" M (if t = .kGroupedContiguous then (scaleWordsBefore Ks KA GA G : ℤ)
-          else if t = .mGroupedMasked ∨ t = .batched then words "kGranKA" * G else words "kGranKA"))) ∧
-      (∀ g n word, Reads layout env d input [g.val, n.val, word.val] (input.sfb g n word)
-        (env.value "tensor_map_sfb") (n + (if t = .normal ∨ t = .kGroupedContiguous then (word : ℤ)
-          else (g : ℤ) * words "kGranKB" + word) * mapStride env "tensor_map_sfb" 1)
-        (wordStorage env "BLOCK_N" N (if t = .kGroupedContiguous then (scaleWordsBefore Ks KA GB G : ℤ)
-          else if t = .normal then words "kGranKB" else words "kGranKB" * G))) ∧
-      AlphaUnbound layout ∧
-      ResultInPlace layout env d input ⟨d, input, after, ()⟩ "tensor_map_cd"
-        (fun g m n => resultPlace env true "tensor_map_cd" t M g m n)
-        (sm100Result env (resultSizes true t M N G))
-        (sm100Result env (resultSizes true t M N G) (some (sm100Tolerance accumulate))) d after
-        (some (resultMagnitude accumulate true |input.codes.epilogue.alpha| t (sm100Fp8Operands t input)
-          d))
+    ∀ layout, spec.Layout = some layout → Sm100Fp8Layout 𝕜 t M N K G Ks GA GB KA accumulate layout
 
 end AMDGPU.Shared.Gemm

@@ -68,18 +68,25 @@ theorem forward_pre_expected : ForwardPreExpected := by
 theorem forward_layout_expected : ForwardLayoutExpected := by
   intro B Hk G D seqlen_q seqlen_k
   refine ⟨_, rfl, rfl, ?_⟩
-  intro env input b i j h g d
-  refine ⟨by derives_at 3; rfl, by derives_at 4; rfl, by passes_at 5, by passes_at 7, by passes_at 6,
+  intro env input
+  refine ⟨fun b => by derives_at 3; rfl, fun b => by derives_at 4; rfl, by passes_at 5, by passes_at 7,
+    by passes_at 6,
     by derives_at 9; rfl, by derives_at 10; rfl, by passes_at 13, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · refine reads_of 54 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
+  · intro b h
+    refine reads_of 54 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
     · exact optional_entries _ b h
     · evaluate_layout
-  · reads_at 0; rfl
-  · reads_at 1; rfl
-  · reads_at 2; rfl
-  · writes_at 0 scaled by outputMagnitude_eq _ _ _ h i d
+  · intro b i h d
+    reads_at 0; rfl
+  · intro b j g d
+    reads_at 1; rfl
+  · intro b j g d
+    reads_at 2; rfl
+  · intro b i h d
+    writes_at 0 scaled by outputMagnitude_eq _ _ _ h i d
       (visible_expected _ _ _ _ _ (input.problem b) h i); rfl
-  · writes_at 1; rfl
+  · intro b i h
+    writes_at 1; rfl
 
 /-! ### Cache append -/
 
@@ -264,58 +271,69 @@ macro "cache_offset" : tactic =>
 
 /-- What a build of the split kernel reads and writes, given what it does with its log-sum-exps and
 with the cache. -/
-macro "split_layout " several:ident : tactic =>
+macro "split_layout " several:ident splits:ident : tactic =>
   `(tactic| (
-    refine ⟨_, by unfold flash_fwd_splitkv_kernel_spec; rw [$several:ident], rfl, ?_⟩
-    intro env cache input s b i h g d r row p c
-    refine ⟨by derives_at 1 <;> rfl, by derives_at 2 <;> rfl, by derives_at 3 <;> rfl, by derives_at 35 <;> rfl,
+    refine ⟨_, by unfold flash_fwd_splitkv_kernel_spec; rw [$several:ident],
+      by simp only [splitForwardOutputs, $splits:ident, ite_true, ite_false]; rfl, ?_⟩
+    intro env cache input
+    refine ⟨fun b => by derives_at 1 <;> rfl, fun b => by derives_at 2 <;> rfl,
+      fun b => by derives_at 3 <;> rfl, by derives_at 35 <;> rfl,
       by derives_at 36 <;> rfl, by passes_at 5, by passes_at 8, by passes_at 6, by passes_at 7,
       by passes_at 39, by passes_at 14, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-    · refine reads_of 9 rfl
+    · intro b h
+      refine reads_of 9 rfl
         (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
       · exact optional_entries _ b h
       · evaluate_layout <;> rfl
-    · refine reads_of 12 rfl
+    · intro p c
+      refine reads_of 12 rfl
         (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
       · exact field_entries _ _ p c
       · evaluate_layout <;> rfl
-    · refine reads_of 13 rfl
+    · intro p c
+      refine reads_of 13 rfl
         (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
       · exact field_entries _ _ p c
       · evaluate_layout <;> rfl
-    · reads_at 0 <;> rfl
-    · reads_at 10 <;> rfl
-    · reads_at 11 <;> rfl
-    · reads_at 15 <;> cache_offset
-    · reads_at 16 <;> cache_offset
-    · writes_at 0 scaled by split_magnitude_eq cache input s b h i d <;> rfl))
+    · intro b i h d
+      reads_at 0 <;> rfl
+    · intro b g d r
+      reads_at 10 <;> rfl
+    · intro b g d r
+      reads_at 11 <;> rfl
+    · intro b g d row
+      reads_at 15 <;> cache_offset
+    · intro b g d row
+      reads_at 16 <;> cache_offset
+    · intro s b i h d
+      writes_at 0 scaled by split_magnitude_eq cache input s b h i d <;> rfl))
 
 theorem split_forward_layout_expected : SplitForwardLayoutExpected := by
   intro B Hk G D seqlen_q Ln Cap Ro R2 Nsplit appends
   by_cases several : 1 < Nsplit
   · have choice := decide_eq_true several
     cases appends
-    · split_layout choice
-      · intro _; writes_at 1
-      · intro one; omega
-      · intro appended; cases appended
-    · split_layout choice
-      · intro _; writes_at 1
-      · intro one; omega
-      · intro _
+    · split_layout choice several
+      · intro s b i h _; writes_at 1
+      · intro _ _ _ one; omega
+      · intro _ _ _ _ appended; cases appended
+    · split_layout choice several
+      · intro s b i h _; writes_at 1
+      · intro _ _ _ one; omega
+      · intro b g d row _
         constructor
         · writes_at 2; cache_offset
         · writes_at 3; cache_offset
   · have choice := decide_eq_false several
     cases appends
-    · split_layout choice
-      · intro more; omega
-      · intro _; writes_at 1; rfl
-      · intro appended; cases appended
-    · split_layout choice
-      · intro more; omega
-      · intro _; writes_at 1; rfl
-      · intro _
+    · split_layout choice several
+      · intro _ _ _ _ more; omega
+      · intro b i h _; writes_at 1; rfl
+      · intro _ _ _ _ appended; cases appended
+    · split_layout choice several
+      · intro _ _ _ _ more; omega
+      · intro b i h _; writes_at 1; rfl
+      · intro b g d row _
         constructor
         · writes_at 2; cache_offset
         · writes_at 3; cache_offset
@@ -361,13 +379,17 @@ theorem combine_expected : CombineExpected := by
 theorem combine_layout_expected : CombineLayoutExpected := by
   intro Nsplit B H D Lq
   refine ⟨_, rfl, rfl, ?_⟩
-  intro env input s b h i d
+  intro env input
   refine ⟨by passes_at 6, ?_, ?_, ?_, ?_⟩
-  · reads_at 0
-  · reads_at 1
-  · writes_at 0 scaled by Finset.sum_congr (s₁ := Finset.univ) rfl fun s _ =>
+  · intro s b h i d
+    reads_at 0
+  · intro s b h i
+    reads_at 1
+  · intro b h i d
+    writes_at 0 scaled by Finset.sum_congr (s₁ := Finset.univ) rfl fun s _ =>
       congrArg (· * |input.oaccum s b h i d|) ((maskedRow_of_logSums (b := Lq) (n := Nsplit)
         (fun i s => input.softmax_lseaccum s b h i) i).softmax_eq s)
-  · writes_at 1; rfl
+  · intro b h i
+    writes_at 1; rfl
 
 end AMDGPU.Shared.Flash2

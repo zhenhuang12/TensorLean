@@ -141,54 +141,77 @@ def logSumOffset (env : SourceEnv) (b h i : ℕ) : ℤ :=
         else b * env.value "params.seqlen_q")
   else (b * env.value "params.h" + h) * env.value "params.seqlen_q" + i
 
+/-- The shapes of the inputs of the layout in order, its scalars, its conditions and the grid and block
+sizes included. -/
+def forwardInputs (B Hk G D : ℕ) (seqlen_q seqlen_k : Fin B → ℕ) : List Spec.Shape :=
+  [.dim B fun b => dims [seqlen_q b, Hk * G, D], .dim B fun b => dims [seqlen_k b, Hk, D],
+   .dim B fun b => dims [seqlen_k b, Hk, D], dims [B], dims [B]] ++ scalars 14 ++
+  [dims [B], dims [B], dims [B], dims [B]] ++ scalars 29 ++ [dims [3], dims [3], dims [B, Hk * G]]
+
+/-- The shapes of its outputs. -/
+def forwardOutputs (B Hk G D : ℕ) (seqlen_q : Fin B → ℕ) : List Spec.Shape :=
+  [.dim B fun b => dims [seqlen_q b, Hk * G, D], .dim B fun b => dims [Hk * G, seqlen_q b]]
+
 /-- Where the forward reads and writes. The host passes the softcap `c` and the scale `s` as `c` and
 `s / c`, and just `s` without a softcap. -/
-def ForwardLayoutExpected : Prop :=
-  ∀ (B Hk G D : ℕ) (seqlen_q seqlen_k : Fin B → ℕ),
-    let spec := flash_fwd_kernel_spec (𝕜 := ℝ) B Hk G D seqlen_q seqlen_k
-    ∃ layout, spec.Layout = some layout ∧ layout.outputs.length = 2 ∧
-      ∀ (env : SourceEnv) (input) (b : Fin B) (i : Fin (seqlen_q b)) (j : Fin (seqlen_k b))
-        (h : Fin (Hk * G)) (g : Fin Hk) (d : Fin D),
-        let outcome : Outcome _ _ _ := ⟨(), input, (), spec.f_math () input⟩
-        let scale := if input.softcap = 0 then input.scale_softmax else input.softcap
-        let keyOffset (name : String) : ℤ :=
-          (if env.value "params.cu_seqlens_k" ≠ 0 then
-              env.array "params.cu_seqlens_k" b * env.value (name ++ "_row_stride")
-            else b * env.value (name ++ "_batch_stride")) +
-          (if env.value "params.leftpad_k" ≠ 0 then
-              env.array "params.leftpad_k" b * env.value (name ++ "_row_stride") else 0) +
-          j * env.value (name ++ "_row_stride") + g * env.value (name ++ "_head_stride") + d
+abbrev ForwardLayout (B Hk G D : ℕ) (seqlen_q seqlen_k : Fin B → ℕ)
+    (layout : Shared.LayoutOf (flash_fwd_kernel_spec (𝕜 := ℝ) B Hk G D seqlen_q seqlen_k)) : Prop :=
+  let spec := flash_fwd_kernel_spec (𝕜 := ℝ) B Hk G D seqlen_q seqlen_k
+  Shaped layout (forwardInputs B Hk G D seqlen_q seqlen_k) (forwardOutputs B Hk G D seqlen_q) ∧
+    ∀ (env : SourceEnv) (input),
+      let outcome : Outcome _ _ _ := ⟨(), input, (), spec.f_math () input⟩
+      let scale := if input.softcap = 0 then input.scale_softmax else input.softcap
+      let keyOffset (b : Fin B) (j : Fin (seqlen_k b)) (g : Fin Hk) (d : Fin D) (name : String) : ℤ :=
+        (if env.value "params.cu_seqlens_k" ≠ 0 then
+            env.array "params.cu_seqlens_k" b * env.value (name ++ "_row_stride")
+          else b * env.value (name ++ "_batch_stride")) +
+        (if env.value "params.leftpad_k" ≠ 0 then
+            env.array "params.leftpad_k" b * env.value (name ++ "_row_stride") else 0) +
+        j * env.value (name ++ "_row_stride") + g * env.value (name ++ "_head_stride") + d
+      (∀ b : Fin B,
         Derives layout env () input [b] (seqlen_q b)
-          (problemLength env "params.cu_seqlens_q" "params.seqlen_q" b) ∧
+          (problemLength env "params.cu_seqlens_q" "params.seqlen_q" b)) ∧
+      (∀ b : Fin B,
         Derives layout env () input [b] (seqlen_k b)
           ((if env.value "params.seqused_k" ≠ 0 then env.array "params.seqused_k" b
-            else problemLength env "params.cu_seqlens_k" "params.seqlen_k" b) - leftPadding env b) ∧
-        Passes layout () input "params.scale_softmax" scale ∧
-        Passes layout () input "params.scale_softmax_log2" (scale / Real.log 2) ∧
-        Passes layout () input "params.softcap"
-          (if input.softcap = 0 then 0 else input.scale_softmax / input.softcap) ∧
-        Derives layout env () input [] input.window_size_left
-          (if env.value "Is_local" ≠ 0 then env.value "params.window_size_left" else -1) ∧
-        Derives layout env () input [] input.window_size_right
-          (if env.value "Is_causal" ≠ 0 then 0
-            else if env.value "Is_local" ≠ 0 then env.value "params.window_size_right" else -1) ∧
-        Passes layout () input "Has_alibi" input.alibi_slopes.isSome ∧
+            else problemLength env "params.cu_seqlens_k" "params.seqlen_k" b) - leftPadding env b)) ∧
+      Passes layout () input "params.scale_softmax" scale ∧
+      Passes layout () input "params.scale_softmax_log2" (scale / Real.log 2) ∧
+      Passes layout () input "params.softcap"
+        (if input.softcap = 0 then 0 else input.scale_softmax / input.softcap) ∧
+      Derives layout env () input [] input.window_size_left
+        (if env.value "Is_local" ≠ 0 then env.value "params.window_size_left" else -1) ∧
+      Derives layout env () input [] input.window_size_right
+        (if env.value "Is_causal" ≠ 0 then 0
+          else if env.value "Is_local" ≠ 0 then env.value "params.window_size_right" else -1) ∧
+      Passes layout () input "Has_alibi" input.alibi_slopes.isSome ∧
+      (∀ (b : Fin B) (h : Fin (Hk * G)),
         Reads layout env () input [b, h] (input.alibi_slopes.map fun slopes => slopes b h)
           (env.value "params.alibi_slopes_ptr")
-          (b * env.value "params.alibi_slopes_batch_stride" + h) ∧
+          (b * env.value "params.alibi_slopes_batch_stride" + h)) ∧
+      (∀ (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin (Hk * G)) (d : Fin D),
         Reads layout env () input [b, i, h, d] (input.q b i h d) (env.value "params.q_ptr")
-          (rowOffset env "params.q" "params.cu_seqlens_q" b i h + d) ∧
+          (rowOffset env "params.q" "params.cu_seqlens_q" b i h + d)) ∧
+      (∀ (b : Fin B) (j : Fin (seqlen_k b)) (g : Fin Hk) (d : Fin D),
         Reads layout env () input [b, j, g, d] (input.k b j g d) (env.value "params.k_ptr")
-          (keyOffset "params.k") ∧
+          (keyOffset b j g d "params.k")) ∧
+      (∀ (b : Fin B) (j : Fin (seqlen_k b)) (g : Fin Hk) (d : Fin D),
         Reads layout env () input [b, j, g, d] (input.v b j g d) (env.value "params.v_ptr")
-          (keyOffset "params.v") ∧
+          (keyOffset b j g d "params.v")) ∧
+      (∀ (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin (Hk * G)) (d : Fin D),
         Writes layout env outcome [b, i, h, d] (outcome.output.o b i h d) (env.value "params.o_ptr")
           (rowOffset env "params.o" "params.cu_seqlens_q" b i h + d)
           { tolerance := some (castTolerance (5 / 100)) }
-          (some (outputMagnitude (input.problem b) (Sees (input.problem b) i) h i d)) ∧
+          (some (outputMagnitude (input.problem b) (Sees (input.problem b) i) h i d))) ∧
+      (∀ (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin (Hk * G)),
         Writes layout env outcome [b, h, i] (outcome.output.softmax_lse b h i)
           (env.value "params.softmax_lse_ptr") (logSumOffset env b h i)
-          { tolerance := some logSumTolerance }
+          { tolerance := some logSumTolerance })
+
+def ForwardLayoutExpected : Prop :=
+  ∀ (B Hk G D : ℕ) (seqlen_q seqlen_k : Fin B → ℕ),
+    let spec := flash_fwd_kernel_spec (𝕜 := ℝ) B Hk G D seqlen_q seqlen_k
+    ∃ layout, spec.Layout = some layout ∧ ForwardLayout B Hk G D seqlen_q seqlen_k layout
 
 /-! ### `flash_fwd_splitkv_kernel` -/
 
@@ -455,79 +478,117 @@ def SplitForwardLaunchExpected : Prop :=
           BlockIs env (env.value "Kernel_traits.kNWarps" * 32) ∧
           (split ↔ 1 < Nsplit))
 
+/-- The shapes of the inputs of the layout in order, its scalars, its conditions and the grid and block
+sizes included. -/
+def splitForwardInputs (B Hk G D : ℕ) (seqlen_q : Fin B → ℕ) (Ln Cap Ro R2 : ℕ) : List Spec.Shape :=
+  [.dim B fun b => dims [seqlen_q b, Hk * G, D], dims [B], dims [B], dims [B], dims [B, Cap]] ++
+  scalars 4 ++
+  [dims [B, Hk * G], dims [B, Ln, Hk, D], dims [B, Ln, Hk, D], dims [Ro, R2], dims [Ro, R2]] ++
+  scalars 1 ++ [dims [B, Cap, Hk, D], dims [B, Cap, Hk, D]] ++ scalars 34 ++
+  [dims [B], dims [B], dims [B], dims [B], dims [B]] ++ scalars 7 ++ [dims [B, Cap]] ++
+  scalars 13 ++ [dims [3], dims [3]] ++ scalars 1
+
+/-- The shapes of its outputs. -/
+def splitForwardOutputs (B Hk G D : ℕ) (seqlen_q : Fin B → ℕ) (Cap Nsplit : ℕ) (appends : Bool) :
+    List Spec.Shape :=
+  (.dim Nsplit fun _ => .dim B fun b => dims [Hk * G, seqlen_q b, D]) ::
+    (if 1 < Nsplit then .dim Nsplit fun _ => .dim B fun b => dims [Hk * G, seqlen_q b]
+      else .dim B fun b => dims [Hk * G, seqlen_q b]) ::
+    if appends then [dims [B, Cap, Hk, D], dims [B, Cap, Hk, D]] else []
+
 /-- Where the split kernel reads its inputs, keeps the cache and writes. With several splits it writes
 each split's output and log-sum-exp for combine, with one split the final ones. The cache is an output
 exactly when the kernel appends. -/
-def SplitForwardLayoutExpected : Prop :=
-  ∀ (B Hk G D : ℕ) (seqlen_q : Fin B → ℕ) (Ln Cap Ro R2 Nsplit : ℕ) (appends : Bool),
-    let spec := flash_fwd_splitkv_kernel_spec (𝕜 := ℝ) B Hk G D seqlen_q Ln Cap Ro R2 Nsplit appends
-    ∃ layout, spec.Layout = some layout ∧ layout.outputs.length = (if appends then 4 else 2) ∧
-      ∀ (env : SourceEnv) (cache) (input) (s : Fin Nsplit) (b : Fin B) (i : Fin (seqlen_q b))
-        (h : Fin (Hk * G)) (g : Fin Hk) (d : Fin D) (r : Fin Ln) (row : Fin Cap) (p : Fin Ro)
-        (c : Fin R2),
-        let outcome : Outcome _ _ _ := ⟨cache, input, spec.f_machine cache input, spec.f_math cache input⟩
-        let newOffset (name : String) : ℤ := b * env.value (name ++ "_batch_stride") +
-          r * env.value (name ++ "_row_stride") + g * env.value (name ++ "_head_stride") + d
-        let splitRow : ℤ :=
-          ((s * env.value "params.b" + b) * env.value "params.h" + h) * env.value "params.seqlen_q" + i
-        let splits := if env.value "Split" ≠ 0 then env.value "params.num_splits" else 1
-        let blockN := env.value "Kernel_traits.kBlockN"
+abbrev SplitForwardLayout (B Hk G D : ℕ) (seqlen_q : Fin B → ℕ) (Ln Cap Ro R2 Nsplit : ℕ) (appends : Bool)
+    (layout : Shared.LayoutOf (flash_fwd_splitkv_kernel_spec (𝕜 := ℝ) B Hk G D seqlen_q Ln Cap Ro R2 Nsplit appends)) : Prop :=
+  let spec := flash_fwd_splitkv_kernel_spec (𝕜 := ℝ) B Hk G D seqlen_q Ln Cap Ro R2 Nsplit appends
+  Shaped layout (splitForwardInputs B Hk G D seqlen_q Ln Cap Ro R2)
+      (splitForwardOutputs B Hk G D seqlen_q Cap Nsplit appends) ∧
+    ∀ (env : SourceEnv) (cache) (input),
+      let outcome : Outcome _ _ _ := ⟨cache, input, spec.f_machine cache input, spec.f_math cache input⟩
+      let newOffset (b : Fin B) (g : Fin Hk) (d : Fin D) (r : Fin Ln) (name : String) : ℤ :=
+        b * env.value (name ++ "_batch_stride") +
+        r * env.value (name ++ "_row_stride") + g * env.value (name ++ "_head_stride") + d
+      let splitRow (s : Fin Nsplit) (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin (Hk * G)) : ℤ :=
+        ((s * env.value "params.b" + b) * env.value "params.h" + h) * env.value "params.seqlen_q" + i
+      let splits := if env.value "Split" ≠ 0 then env.value "params.num_splits" else 1
+      let blockN := env.value "Kernel_traits.kBlockN"
+      (∀ b : Fin B,
         Derives layout env cache input [b] (seqlen_q b)
-          (problemLength env "params.cu_seqlens_q" "params.seqlen_q" b) ∧
+          (problemLength env "params.cu_seqlens_q" "params.seqlen_q" b)) ∧
+      (∀ b : Fin B,
         Derives layout env cache input [b] (input.cache_seqlens b)
           ((if env.value "params.seqused_k" ≠ 0 then env.array "params.seqused_k" b
             else if env.value "params.cu_seqlens_k" ≠ 0 then
               if env.value "params.is_seqlens_k_cumulative" ≠ 0 then
                 env.array "params.cu_seqlens_k" (b + 1) - env.array "params.cu_seqlens_k" b
               else env.array "params.cu_seqlens_k" b
-            else env.value "params.seqlen_k") - leftPadding env b) ∧
-        Derives layout env cache input [b] (input.leftpad_k b) (leftPadding env b) ∧
-        Derives layout env cache input [] Nsplit splits ∧
-        Derives layout env cache input [] input.splitLen
-          (((env.value "params.seqlen_k" + blockN - 1).tdiv blockN + splits - 1).tdiv splits * blockN) ∧
-        Passes layout cache input "params.scale_softmax" input.scale_softmax ∧
-        Passes layout cache input "params.softcap" input.softcap ∧
-        Passes layout cache input "params.window_size_left" input.window_size_left ∧
-        Passes layout cache input "params.window_size_right" input.window_size_right ∧
-        Passes layout cache input "Append_KV" appends ∧
-        Passes layout cache input "params.is_rotary_interleaved"
-          (input.rotary.map fun table => table.interleaved) ∧
+            else env.value "params.seqlen_k") - leftPadding env b)) ∧
+      (∀ b : Fin B,
+        Derives layout env cache input [b] (input.leftpad_k b) (leftPadding env b)) ∧
+      Derives layout env cache input [] Nsplit splits ∧
+      Derives layout env cache input [] input.splitLen
+        (((env.value "params.seqlen_k" + blockN - 1).tdiv blockN + splits - 1).tdiv splits * blockN) ∧
+      Passes layout cache input "params.scale_softmax" input.scale_softmax ∧
+      Passes layout cache input "params.softcap" input.softcap ∧
+      Passes layout cache input "params.window_size_left" input.window_size_left ∧
+      Passes layout cache input "params.window_size_right" input.window_size_right ∧
+      Passes layout cache input "Append_KV" appends ∧
+      Passes layout cache input "params.is_rotary_interleaved"
+        (input.rotary.map fun table => table.interleaved) ∧
+      (∀ (b : Fin B) (h : Fin (Hk * G)),
         Reads layout env cache input [b, h] (input.alibi_slopes.map fun slopes => slopes b h)
           (env.value "params.alibi_slopes_ptr")
-          (b * env.value "params.alibi_slopes_batch_stride" + h) ∧
+          (b * env.value "params.alibi_slopes_batch_stride" + h)) ∧
+      (∀ (p : Fin Ro) (c : Fin R2),
         Reads layout env cache input [p, c] (input.rotary.map fun table => table.cos p c)
-          (env.value "params.rotary_cos_ptr") (p * (env.value "params.rotary_dim").tdiv 2 + c) ∧
+          (env.value "params.rotary_cos_ptr") (p * (env.value "params.rotary_dim").tdiv 2 + c)) ∧
+      (∀ (p : Fin Ro) (c : Fin R2),
         Reads layout env cache input [p, c] (input.rotary.map fun table => table.sin p c)
-          (env.value "params.rotary_sin_ptr") (p * (env.value "params.rotary_dim").tdiv 2 + c) ∧
+          (env.value "params.rotary_sin_ptr") (p * (env.value "params.rotary_dim").tdiv 2 + c)) ∧
+      (∀ (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin (Hk * G)) (d : Fin D),
         Reads layout env cache input [b, i, h, d] (input.q b i h d) (env.value "params.q_ptr")
-          (rowOffset env "params.q" "params.cu_seqlens_q" b i h + d) ∧
+          (rowOffset env "params.q" "params.cu_seqlens_q" b i h + d)) ∧
+      (∀ (b : Fin B) (g : Fin Hk) (d : Fin D) (r : Fin Ln),
         Reads layout env cache input [b, r, g, d] (input.knew b r g d) (env.value "params.knew_ptr")
-          (newOffset "params.knew") ∧
+          (newOffset b g d r "params.knew")) ∧
+      (∀ (b : Fin B) (g : Fin Hk) (d : Fin D) (r : Fin Ln),
         Reads layout env cache input [b, r, g, d] (input.vnew b r g d) (env.value "params.vnew_ptr")
-          (newOffset "params.vnew") ∧
+          (newOffset b g d r "params.vnew")) ∧
+      (∀ (b : Fin B) (g : Fin Hk) (d : Fin D) (row : Fin Cap),
         Reads layout env cache input [b, row, g, d] (cache.k b row g d) (env.value "params.k_ptr")
-          (cacheOffset env "params.k" b row g d) ∧
+          (cacheOffset env "params.k" b row g d)) ∧
+      (∀ (b : Fin B) (g : Fin Hk) (d : Fin D) (row : Fin Cap),
         Reads layout env cache input [b, row, g, d] (cache.v b row g d) (env.value "params.v_ptr")
-          (cacheOffset env "params.v" b row g d) ∧
+          (cacheOffset env "params.v" b row g d)) ∧
+      (∀ (s : Fin Nsplit) (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin (Hk * G)) (d : Fin D),
         Writes layout env outcome [s, b, h, i, d] (outcome.output.oaccum s b h i d)
           (if env.value "Split" ≠ 0 then env.value "params.oaccum_ptr" else env.value "params.o_ptr")
-          (if env.value "Split" ≠ 0 then splitRow * env.value "params.d_rounded" + d
+          (if env.value "Split" ≠ 0 then splitRow s b i h * env.value "params.d_rounded" + d
             else rowOffset env "params.o" "params.cu_seqlens_q" b i h + d)
           { tolerance := some (.byFormat [(.fp32, .intermediate), (.bf16, .scaled (5 / 100) (1 / 100000)),
             (.fp16, .scaled (1 / 1000) (1 / 100000))]) }
-          (some (outputMagnitude (cacheProblem cache input b) (SeesInSplit cache input s b i) h i d)) ∧
-        (1 < Nsplit → Writes layout env outcome [s, b, h, i] (outcome.output.softmax_lseaccum s b h i)
-          (env.value "params.softmax_lseaccum_ptr") splitRow { tolerance := some logSumTolerance }) ∧
-        (Nsplit ≤ 1 → Writes layout env outcome [b, h, i] (outcome.output.softmax_lse b h i)
+          (some (outputMagnitude (cacheProblem cache input b) (SeesInSplit cache input s b i) h i d))) ∧
+      (∀ (s : Fin Nsplit) (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin (Hk * G)),
+        1 < Nsplit → Writes layout env outcome [s, b, h, i] (outcome.output.softmax_lseaccum s b h i)
+          (env.value "params.softmax_lseaccum_ptr") (splitRow s b i h) { tolerance := some logSumTolerance }) ∧
+      (∀ (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin (Hk * G)),
+        Nsplit ≤ 1 → Writes layout env outcome [b, h, i] (outcome.output.softmax_lse b h i)
           (env.value "params.softmax_lse_ptr") (logSumOffset env b h i)
           { tolerance := some logSumTolerance }) ∧
-        (appends = true →
+      (∀ (b : Fin B) (g : Fin Hk) (d : Fin D) (row : Fin Cap),
+        appends = true →
           Writes layout env outcome [b, row, g, d] (outcome.state.k b row g d)
             (env.value "params.k_ptr") (cacheOffset env "params.k" b row g d)
             { tolerance := some (.byFormat [(.bf16, .allclose (1 / 100000) (16 / 1000)),
               (.fp16, .allclose (1 / 1000) (1 / 1000))]) } ∧
           Writes layout env outcome [b, row, g, d] (outcome.state.v b row g d)
             (env.value "params.v_ptr") (cacheOffset env "params.v" b row g d))
+
+def SplitForwardLayoutExpected : Prop :=
+  ∀ (B Hk G D : ℕ) (seqlen_q : Fin B → ℕ) (Ln Cap Ro R2 Nsplit : ℕ) (appends : Bool),
+    let spec := flash_fwd_splitkv_kernel_spec (𝕜 := ℝ) B Hk G D seqlen_q Ln Cap Ro R2 Nsplit appends
+    ∃ layout, spec.Layout = some layout ∧ SplitForwardLayout B Hk G D seqlen_q Ln Cap Ro R2 Nsplit appends layout
 
 /-! ### `flash_fwd_splitkv_combine_kernel` -/
 
@@ -567,31 +628,50 @@ def CombineLaunchExpected : Prop :=
           (env.value "kBlockM")) 1 1 ∧
         BlockIs env (env.value "Kernel_traits.kNWarps" * 32)
 
+/-- The shapes of the inputs of the layout in order, its scalars, its conditions and the grid and block
+sizes included. -/
+def combineInputs (Nsplit B H D Lq : ℕ) : List Spec.Shape :=
+  [dims [Nsplit, B, H, Lq, D], dims [Nsplit, B, H, Lq]] ++ scalars 11 ++ [dims [3], dims [3]]
+
+/-- The shapes of its outputs. -/
+def combineOutputs (B H D Lq : ℕ) : List Spec.Shape :=
+  [dims [B, Lq, H, D], dims [B, H, Lq]]
+
 /-- Where combine reads the splits, as the split kernel writes them, and writes the output. -/
-def CombineLayoutExpected : Prop :=
-  ∀ (Nsplit B H D Lq : ℕ),
-    let spec := flash_fwd_splitkv_combine_kernel_spec (𝕜 := ℝ) Nsplit B H D Lq
-    ∃ layout, spec.Layout = some layout ∧ layout.outputs.length = 2 ∧
-      ∀ (env : SourceEnv) (input) (s : Fin Nsplit) (b : Fin B) (h : Fin H) (i : Fin Lq) (d : Fin D),
-        let outcome : Outcome _ _ _ := ⟨(), input, (), spec.f_math () input⟩
-        let rows := env.value "params.seqlen_q"
-        let splitRow : ℤ := ((s * env.value "params.b" + b) * env.value "params.h" + h) * rows + i
-        Passes layout () input "params.num_splits" Nsplit ∧
+abbrev CombineLayout (Nsplit B H D Lq : ℕ)
+    (layout : Shared.LayoutOf (flash_fwd_splitkv_combine_kernel_spec (𝕜 := ℝ) Nsplit B H D Lq)) : Prop :=
+  let spec := flash_fwd_splitkv_combine_kernel_spec (𝕜 := ℝ) Nsplit B H D Lq
+  Shaped layout (combineInputs Nsplit B H D Lq) (combineOutputs B H D Lq) ∧
+    ∀ (env : SourceEnv) (input),
+      let outcome : Outcome _ _ _ := ⟨(), input, (), spec.f_math () input⟩
+      let rows := env.value "params.seqlen_q"
+      let splitRow (s : Fin Nsplit) (b : Fin B) (h : Fin H) (i : Fin Lq) : ℤ :=
+        ((s * env.value "params.b" + b) * env.value "params.h" + h) * rows + i
+      Passes layout () input "params.num_splits" Nsplit ∧
+      (∀ (s : Fin Nsplit) (b : Fin B) (h : Fin H) (i : Fin Lq) (d : Fin D),
         Reads layout env () input [s, b, h, i, d] (input.oaccum s b h i d)
-          (env.value "params.oaccum_ptr") (splitRow * env.value "params.d_rounded" + d) ∧
+          (env.value "params.oaccum_ptr") (splitRow s b h i * env.value "params.d_rounded" + d)) ∧
+      (∀ (s : Fin Nsplit) (b : Fin B) (h : Fin H) (i : Fin Lq),
         Reads layout env () input [s, b, h, i] (input.softmax_lseaccum s b h i)
-          (env.value "params.softmax_lseaccum_ptr") splitRow ∧
+          (env.value "params.softmax_lseaccum_ptr") (splitRow s b h i)) ∧
+      (∀ (b : Fin B) (h : Fin H) (i : Fin Lq) (d : Fin D),
         Writes layout env outcome [b, i, h, d] (outcome.output.o b i h d) (env.value "params.o_ptr")
           (b * env.value "params.o_batch_stride" + i * env.value "params.o_row_stride" +
             h * env.value "params.o_head_stride" + d) { tolerance := some (castTolerance (16 / 1000)) }
           (some (∑ s, attentionWeight (fun s => input.softmax_lseaccum s b h i ≠ ⊥)
-            (fun s => WithBot.unbotD 0 (input.softmax_lseaccum s b h i)) s * |input.oaccum s b h i d|)) ∧
+            (fun s => WithBot.unbotD 0 (input.softmax_lseaccum s b h i)) s * |input.oaccum s b h i d|))) ∧
+      (∀ (b : Fin B) (h : Fin H) (i : Fin Lq),
         Writes layout env outcome [b, h, i] (outcome.output.softmax_lse b h i)
           (env.value "params.softmax_lse_ptr")
           (if env.value "params.seqlenq_ngroups_swapped" ≠ 0 then
             (h * rows + i) * env.value "params.b" + b
           else if env.value "params.unpadded_lse" ≠ 0 then (h * env.value "params.b" + b) * rows + i
           else (b * env.value "params.h" + h) * rows + i)
-          { tolerance := some (.allclose (1 / 100000) (13 / 10000000)) }
+          { tolerance := some (.allclose (1 / 100000) (13 / 10000000)) })
+
+def CombineLayoutExpected : Prop :=
+  ∀ (Nsplit B H D Lq : ℕ),
+    let spec := flash_fwd_splitkv_combine_kernel_spec (𝕜 := ℝ) Nsplit B H D Lq
+    ∃ layout, spec.Layout = some layout ∧ CombineLayout Nsplit B H D Lq layout
 
 end AMDGPU.Shared.Flash2

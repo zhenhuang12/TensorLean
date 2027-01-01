@@ -53,11 +53,13 @@ theorem sm90_bf16_layout_expected : Sm90Bf16LayoutExpected := by
     | normal =>
       cases accumulate <;> obtain rfl := Option.some.inj found
       · exact ⟨by gemm_arguments 3 5 6 7 8, by passes_at 4,
-          fun m n k => ⟨by reads_stored 0; rfl, by reads_stored 1; rfl⟩, by simp,
+          ⟨fun m k => by reads_stored 0; rfl,
+            fun n k => by reads_stored 1; rfl⟩, by simp,
           rfl, fun g m n => ⟨by reads_stored 2; rfl,
             by writes_stored 0 scaled by new g m n (Or.inr nofun); rfl⟩⟩
       · exact ⟨by gemm_arguments 3 5 6 7 8, by passes_at 4,
-          fun m n k => ⟨by reads_stored 0; rfl, by reads_stored 1; rfl⟩, by simp,
+          ⟨fun m k => by reads_stored 0; rfl,
+            fun n k => by reads_stored 1; rfl⟩, by simp,
           rfl, fun g m n => ⟨by reads_stored 2; rfl,
             by writes_stored 0 scaled by old g m n (Or.inr nofun); rfl⟩⟩
     | mGroupedContiguous =>
@@ -68,7 +70,10 @@ theorem sm90_bf16_layout_expected : Sm90Bf16LayoutExpected := by
         have filled := fun g m n => (sm90_filled_eq (GemmIn.abs (Ks := Ks) .mGroupedContiguous input) g m n).trans
           (((one_mul _).symm.trans (zero_add _).symm).trans (filled_magnitude_eq (Ks := Ks) 1 input d g m n))
         exact ⟨by gemm_arguments 5 7 8 9 10, by passes_at 6,
-          fun g m n k => ⟨by reads_stored 0; rfl, by reads_stored 1; rfl, by reads_at 2, by passes_at 3⟩, by simp,
+          ⟨fun m k => by reads_stored 0; rfl,
+            fun g n k => by reads_stored 1; rfl,
+            fun _ => by reads_at 2,
+            by passes_at 3⟩, by simp,
           rfl, fun g m n => ⟨by reads_stored 4; rfl, by writes_stored 0 scaled by filled g m n; rfl⟩⟩
     | mGroupedMasked =>
       cases accumulate with
@@ -76,18 +81,25 @@ theorem sm90_bf16_layout_expected : Sm90Bf16LayoutExpected := by
       | false =>
         obtain rfl := Option.some.inj found
         exact ⟨by gemm_arguments 5 7 8 9 10, by passes_at 6,
-          fun g m n k => ⟨by reads_stored 0; rfl, by reads_stored 1; rfl, by reads_at 2, by passes_at 3⟩, by simp,
+          ⟨fun g m k => by reads_stored 0; rfl,
+            fun g n k => by reads_stored 1; rfl,
+            fun _ => by reads_at 2,
+            by passes_at 3⟩, by simp,
           rfl, fun g m n => ⟨by reads_stored 4; rfl,
             by writes_stored 0 scaled by new g m n (Or.inr nofun); rfl⟩⟩
     | kGroupedContiguous =>
       cases accumulate <;> obtain rfl := Option.some.inj found
       · exact ⟨by gemm_arguments 4 6 7 8 9, by passes_at 5,
-          fun g m n k => ⟨by reads_stored 0; rfl, by reads_stored 1; rfl, by derives_at 2⟩,
+          ⟨fun g m k => by reads_stored 0; rfl,
+            fun g n k => by reads_stored 1; rfl,
+            fun _ => by derives_at 2⟩,
           fun _ => ⟨maps_of 13 rfl rfl rfl (by compare_storage), maps_of 14 rfl rfl rfl (by compare_storage)⟩,
           rfl, fun g m n => ⟨by reads_stored 3; rfl,
             by writes_stored 0 scaled by new g m n (Or.inr nofun); rfl⟩⟩
       · exact ⟨by gemm_arguments 4 6 7 8 9, by passes_at 5,
-          fun g m n k => ⟨by reads_stored 0; rfl, by reads_stored 1; rfl, by derives_at 2⟩,
+          ⟨fun g m k => by reads_stored 0; rfl,
+            fun g n k => by reads_stored 1; rfl,
+            fun _ => by derives_at 2⟩,
           fun _ => ⟨maps_of 13 rfl rfl rfl (by compare_storage), maps_of 14 rfl rfl rfl (by compare_storage)⟩,
           rfl, fun g m n => ⟨by reads_stored 3; rfl,
             by writes_stored 0 scaled by old g m n (Or.inr nofun); rfl⟩⟩
@@ -144,13 +156,16 @@ theorem sm90_fp8_1d1d_layout_expected : Sm90Fp81d1dLayoutExpected := by
     cases t with
     | normal =>
       obtain rfl := Option.some.inj found
-      exact ⟨by gemm_arguments 5 6 7 8 9, fun m n k => ⟨by reads_stored 0; rfl, by reads_stored 2; rfl⟩,
+      exact ⟨by gemm_arguments 5 6 7 8 9, ⟨fun m k => by reads_stored 0; rfl,
+            fun n k => by reads_stored 2; rfl⟩,
         fun m block => by reads_scales 1; rfl, fun n block => by reads_scales 3; rfl,
         rfl, fun g m n => ⟨by reads_stored 4; rfl, by writes_stored 0 scaled by old g m n; rfl⟩⟩
     | kGroupedContiguous =>
       obtain rfl := Option.some.inj found
       exact ⟨by gemm_arguments 7 8 9 10 11,
-        fun g m n k => ⟨by reads_at 0; rfl, by reads_at 2; rfl, by derives_at 4⟩,
+        ⟨fun g m k => by reads_at 0; rfl,
+            fun g n k => by reads_at 2; rfl,
+            fun _ => by derives_at 4⟩,
         fun m block => by reads_scales 1; rfl, fun n block => by reads_scales 3; rfl,
         rfl, fun g m n => ⟨by reads_stored 6; rfl, by writes_stored 0 scaled by old g m n; rfl⟩⟩
     | _ => cases found
@@ -207,20 +222,24 @@ theorem sm90_fp8_1d2d_layout_expected : Sm90Fp81d2dLayoutExpected := by
     cases t with
     | normal =>
       obtain rfl := Option.some.inj found
-      exact ⟨by gemm_arguments 5 6 7 8 9, fun m n k => ⟨by reads_stored 0; rfl, by reads_stored 2; rfl⟩,
+      exact ⟨by gemm_arguments 5 6 7 8 9, ⟨fun m k => by reads_stored 0; rfl,
+            fun n k => by reads_stored 2; rfl⟩,
         fun g m block => by reads_scales 1; rfl, fun g row block => by reads_at 3; exact (zero_add _).symm,
         rfl, fun g m n => ⟨by reads_stored 4; rfl, by writes_stored 0 scaled by new g m n; rfl⟩⟩
     | kGroupedContiguous => cases found
     | batched =>
       obtain rfl := Option.some.inj found
-      exact ⟨by gemm_arguments 5 6 7 8 9, fun g m n k => ⟨by reads_stored 0; exact add_assoc _ _ _,
-          by reads_stored 2; exact add_assoc _ _ _⟩,
+      exact ⟨by gemm_arguments 5 6 7 8 9, ⟨fun g m k => by reads_stored 0; exact add_assoc _ _ _,
+            fun g n k => by reads_stored 2; exact add_assoc _ _ _⟩,
         fun g m block => by reads_scales 1; rfl, fun g row block => by reads_at 3; rfl,
         rfl, fun g m n => ⟨by reads_stored 4; rfl, by writes_stored 0 scaled by new g m n; rfl⟩⟩
     | _ =>
       obtain rfl := Option.some.inj found
       exact ⟨by gemm_arguments 7 8 9 10 11,
-        fun g m n k => ⟨by reads_stored 0; rfl, by reads_stored 2; rfl, by reads_at 4, by passes_at 5⟩,
+        ⟨by first | exact fun m k => by reads_stored 0; rfl | exact fun g m k => by reads_stored 0; rfl,
+            fun g n k => by reads_stored 2; rfl,
+            fun _ => by reads_at 4,
+            by passes_at 5⟩,
         fun g m block => by reads_scales 1; rfl, fun g row block => by reads_at 3; rfl,
         rfl, fun g m n => ⟨by reads_stored 6; rfl, by writes_stored 0 scaled by new g m n; rfl⟩⟩
 

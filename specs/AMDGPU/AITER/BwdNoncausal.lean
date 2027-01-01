@@ -392,12 +392,13 @@ end
 
 /-- The gradients of a build without a softcap, entry by entry. -/
 def ResultExpected : Prop :=
-  ∀ (B Hk G D Lq Lk : ℕ) (input) (b : Fin B) (i : Fin Lq) (j : Fin Lk) (h : Fin (Hk * G)) (g : Fin Hk)
-    (d : Fin D), input.softcap = 0 →
+  ∀ (B Hk G D Lq Lk : ℕ) (input) (b : Fin B) (d : Fin D), input.softcap = 0 →
     let output := (spec (𝕜 := ℝ) B Hk G D Lq Lk).f_math () input
-    output.dq b i h d = ∑ j, scoreGradient input b h i j * input.k b j (kvHead h) d ∧
-    output.dk b j g d = overGroup g (fun h => ∑ i, scoreGradient input b h i j * input.q b i h d) ∧
-    output.dv b j g d = overGroup g (fun h => ∑ i, probability input b h i j * input.dout b i h d)
+    (∀ (i : Fin Lq) (h : Fin (Hk * G)),
+      output.dq b i h d = ∑ j, scoreGradient input b h i j * input.k b j (kvHead h) d) ∧
+    ∀ (j : Fin Lk) (g : Fin Hk),
+      output.dk b j g d = overGroup g (fun h => ∑ i, scoreGradient input b h i j * input.q b i h d) ∧
+      output.dv b j g d = overGroup g (fun h => ∑ i, probability input b h i j * input.dout b i h d)
 
 /-- The dense inputs within six standard deviations, and `Delta` and the log-sum-exp within what they can
 give. -/
@@ -495,39 +496,63 @@ def ToleranceSatisfiableExpected : Prop := ∃ L before, (toleranceMemSpec ℝ).
 def BuffersExpected : Prop :=
   ∀ B Hk G D Lq Lk : ℕ, BuffersNamed (spec (𝕜 := ℝ) B Hk G D Lq Lk)
 
+/-- The shapes of the inputs of the layout in order, its scalars, its conditions and the grid and block
+sizes included. -/
+def layoutInputs (B Hk G D Lq Lk : ℕ) : List Spec.Shape :=
+  [dims [B, Lq, Hk * G, D], dims [B, Lk, Hk, D], dims [B, Lk, Hk, D], dims [B, Lq, Hk * G, D],
+   dims [B, Hk * G, Lq], dims [B, Hk * G, Lq]] ++ scalars 11 ++ [dims [3]] ++ scalars 4
+
+/-- The shapes of its outputs. -/
+def layoutOutputs (B Hk G D Lq Lk : ℕ) : List Spec.Shape :=
+  [dims [B, Lq, Hk * G, D], dims [B, Lk, Hk, D], dims [B, Lk, Hk, D]]
+
 /-- Where the kernel reads and writes, and to which tolerance: the PTX kernel's. -/
+abbrev KernelLayout (B Hk G D Lq Lk : ℕ)
+    (layout : Shared.LayoutOf (spec (𝕜 := ℝ) B Hk G D Lq Lk)) : Prop :=
+  let spec := spec (𝕜 := ℝ) B Hk G D Lq Lk
+  Shaped layout (layoutInputs B Hk G D Lq Lk) (layoutOutputs B Hk G D Lq Lk) ∧
+    ∀ (env : SourceEnv) (input),
+      let outcome : Outcome _ _ _ := ⟨(), input, (), spec.f_math () input⟩
+      let place (b : Fin B) (d : Fin D) (name row : String) (h m : ℕ) : ℤ :=
+        AttnFwd.rowPlace env (name ++ "b") (name ++ "h") (name ++ row) b h m +
+          d * env.value ("stride_" ++ name ++ "d")
+      let read (b : Fin B) (d : Fin D) (index : List ℕ) (value : ℝ) (pointer name row : String)
+          (h m : ℕ) :=
+        Reads layout env () input index value (env.value pointer) (place b d name row h m)
+      let write (b : Fin B) (d : Fin D) (index : List ℕ) (value : ℝ) (pointer name row : String) (h m : ℕ)
+          (magnitude : ℝ) :=
+        Writes layout env outcome index value (env.value pointer) (place b d name row h m)
+          { tolerance := some gradientTolerance } (some magnitude)
+      Passes layout () input "sm_scale" input.scale_softmax ∧
+      Derives layout env () input [] input.softcap 0 ∧
+      (∀ (b : Fin B) (i : Fin Lq) (h : Fin (Hk * G)) (d : Fin D),
+        read b d [b, i, h, d] (input.q b i h d) "Q" "q" "m" h i) ∧
+      (∀ (b : Fin B) (j : Fin Lk) (g : Fin Hk) (d : Fin D),
+        read b d [b, j, g, d] (input.k b j g d) "K" "k" "n" g j) ∧
+      (∀ (b : Fin B) (j : Fin Lk) (g : Fin Hk) (d : Fin D),
+        read b d [b, j, g, d] (input.v b j g d) "V" "v" "n" g j) ∧
+      (∀ (b : Fin B) (i : Fin Lq) (h : Fin (Hk * G)) (d : Fin D),
+        read b d [b, i, h, d] (input.dout b i h d) "DO" "do" "m" h i) ∧
+      (∀ (b : Fin B) (i : Fin Lq) (h : Fin (Hk * G)),
+        Reads layout env () input [b, h, i] (input.softmax_lse b h i) (env.value "M")
+          (AttnFwd.rowPlace env "lse_b" "lse_h" "lse_m" b h i)) ∧
+      (∀ (b : Fin B) (i : Fin Lq) (h : Fin (Hk * G)),
+        Reads layout env () input [b, h, i] (input.delta b h i) (env.value "Delta")
+          (AttnFwd.rowPlace env "delta_b" "delta_h" "delta_m" b h i)) ∧
+      (input.softcap = 0 →
+        (∀ (b : Fin B) (i : Fin Lq) (h : Fin (Hk * G)) (d : Fin D),
+          write b d [b, i, h, d] (outcome.output.dq b i h d) "DQ" "dq" "m" h i
+            (∑ j, scoreMagnitude input b h i j * |input.k b j (kvHead h) d|)) ∧
+        ∀ (b : Fin B) (j : Fin Lk) (g : Fin Hk) (d : Fin D),
+          write b d [b, j, g, d] (outcome.output.dk b j g d) "DK" "dk" "n" g j
+            (overGroup g fun h => ∑ i, scoreMagnitude input b h i j * |input.q b i h d|) ∧
+          write b d [b, j, g, d] (outcome.output.dv b j g d) "DV" "dv" "n" g j
+            (overGroup g fun h => ∑ i, probability input b h i j * |input.dout b i h d|))
+
 def LayoutExpected : Prop :=
   ∀ (B Hk G D Lq Lk : ℕ),
     let spec := spec (𝕜 := ℝ) B Hk G D Lq Lk
-    ∃ layout, spec.Layout = some layout ∧ layout.outputs.length = 3 ∧
-      ∀ (env : SourceEnv) (input) (b : Fin B) (i : Fin Lq) (j : Fin Lk) (h : Fin (Hk * G)) (g : Fin Hk)
-        (d : Fin D),
-        let outcome : Outcome _ _ _ := ⟨(), input, (), spec.f_math () input⟩
-        let place (name row : String) (h m : ℕ) : ℤ :=
-          AttnFwd.rowPlace env (name ++ "b") (name ++ "h") (name ++ row) b h m +
-            d * env.value ("stride_" ++ name ++ "d")
-        let read (index : List ℕ) (value : ℝ) (pointer name row : String) (h m : ℕ) :=
-          Reads layout env () input index value (env.value pointer) (place name row h m)
-        let write (index : List ℕ) (value : ℝ) (pointer name row : String) (h m : ℕ) (magnitude : ℝ) :=
-          Writes layout env outcome index value (env.value pointer) (place name row h m)
-            { tolerance := some gradientTolerance } (some magnitude)
-        Passes layout () input "sm_scale" input.scale_softmax ∧
-        Derives layout env () input [] input.softcap 0 ∧
-        read [b, i, h, d] (input.q b i h d) "Q" "q" "m" h i ∧
-        read [b, j, g, d] (input.k b j g d) "K" "k" "n" g j ∧
-        read [b, j, g, d] (input.v b j g d) "V" "v" "n" g j ∧
-        read [b, i, h, d] (input.dout b i h d) "DO" "do" "m" h i ∧
-        Reads layout env () input [b, h, i] (input.softmax_lse b h i) (env.value "M")
-          (AttnFwd.rowPlace env "lse_b" "lse_h" "lse_m" b h i) ∧
-        Reads layout env () input [b, h, i] (input.delta b h i) (env.value "Delta")
-          (AttnFwd.rowPlace env "delta_b" "delta_h" "delta_m" b h i) ∧
-        (input.softcap = 0 →
-          write [b, i, h, d] (outcome.output.dq b i h d) "DQ" "dq" "m" h i
-            (∑ j, scoreMagnitude input b h i j * |input.k b j (kvHead h) d|) ∧
-          write [b, j, g, d] (outcome.output.dk b j g d) "DK" "dk" "n" g j
-            (overGroup g fun h => ∑ i, scoreMagnitude input b h i j * |input.q b i h d|) ∧
-          write [b, j, g, d] (outcome.output.dv b j g d) "DV" "dv" "n" g j
-            (overGroup g fun h => ∑ i, probability input b h i j * |input.dout b i h d|))
+    ∃ layout, spec.Layout = some layout ∧ KernelLayout B Hk G D Lq Lk layout
 
 end AMDGPU.AITER.BwdNoncausal
 

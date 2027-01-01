@@ -74,24 +74,27 @@ def WarpgroupPlaceExpected : Prop :=
 
 /-- Rows of a problem get `sum(dO * O)` and the log-sum-exp in base 2, `0` for `-∞`. -/
 def PreprocessRowsExpected : Prop :=
-  ∀ (B H D Dv Lq R NM : ℕ) (state) (input) (b : Fin B) (h : Fin H) (i : Fin R) (row : Fin Lq),
-    let after := (FlashAttnBwdPreprocess_spec (𝕜 := ℝ) B H D Dv Lq R NM).f_machine state input
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜]
+    (B H D Dv Lq R NM : ℕ) (state) (input) (b : Fin B) (h : Fin H) (i : Fin R) (row : Fin Lq),
+    let after := (FlashAttnBwdPreprocess_spec (𝕜 := 𝕜) B H D Dv Lq R NM).f_machine state input
     (i : ℕ) = row → (i : ℕ) < input.seqlen_q b →
     after.dsoftmax_sum b h i = ∑ e, input.dout b row h e * input.o b row h e ∧
-    (input.softmax_lse b h row = ⊥ → after.softmax_lse_log2 b h i = ((0 : ℝ) : WithTop ℝ)) ∧
-    ∀ lse : ℝ, input.softmax_lse b h row = lse →
-      after.softmax_lse_log2 b h i = ((lse / Real.log 2 : ℝ) : WithTop ℝ)
+    (input.softmax_lse b h row = ⊥ → after.softmax_lse_log2 b h i = ((0 : 𝕜) : WithTop 𝕜)) ∧
+    ∀ lse : 𝕜, input.softmax_lse b h row = lse →
+      after.softmax_lse_log2 b h i = ((lse / log 2 : 𝕜) : WithTop 𝕜)
 
 /-- Rows past the problem get `0` and `+∞`, which give them no attention in the backward. -/
 def PreprocessPaddingExpected : Prop :=
-  ∀ (B H D Dv Lq R NM : ℕ) (state) (input) (b : Fin B) (h : Fin H) (i : Fin R),
-    let after := (FlashAttnBwdPreprocess_spec (𝕜 := ℝ) B H D Dv Lq R NM).f_machine state input
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜]
+    (B H D Dv Lq R NM : ℕ) (state) (input) (b : Fin B) (h : Fin H) (i : Fin R),
+    let after := (FlashAttnBwdPreprocess_spec (𝕜 := 𝕜) B H D Dv Lq R NM).f_machine state input
     input.seqlen_q b ≤ i ∨ Lq ≤ i → after.dsoftmax_sum b h i = 0 ∧ after.softmax_lse_log2 b h i = ⊤
 
 /-- `dq_accum` is cleared with `Clear_dQaccum` and kept without. Semaphores become `0` where given. -/
 def PreprocessStateExpected : Prop :=
-  ∀ (B H D Dv Lq R NM : ℕ) (state) (input),
-    let after := (FlashAttnBwdPreprocess_spec (𝕜 := ℝ) B H D Dv Lq R NM).f_machine state input
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜]
+    (B H D Dv Lq R NM : ℕ) (state) (input),
+    let after := (FlashAttnBwdPreprocess_spec (𝕜 := 𝕜) B H D Dv Lq R NM).f_machine state input
     (∀ b h i d, (input.Clear_dQaccum = true → after.dq_accum b h i d = 0) ∧
       (input.Clear_dQaccum = false → after.dq_accum b h i d = state.dq_accum b h i d)) ∧
     (state.dq_semaphore = none → after.dq_semaphore = none) ∧
@@ -101,10 +104,11 @@ def PreprocessStateExpected : Prop :=
 /-- Outputs and their gradients are within six standard deviations, and a finite log-sum-exp within
 what such queries and keys give for a head of 256. -/
 def PreprocessPreExpected : Prop :=
-  ∀ (B H D Dv Lq R NM : ℕ) (state) (input),
-    (FlashAttnBwdPreprocess_spec (𝕜 := ℝ) B H D Dv Lq R NM).Pre state input ↔
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜]
+    (B H D Dv Lq R NM : ℕ) (state) (input),
+    (FlashAttnBwdPreprocess_spec (𝕜 := 𝕜) B H D Dv Lq R NM).Pre state input ↔
       (∀ b i h e, |input.o b i h e| ≤ 6) ∧ (∀ b i h e, |input.dout b i h e| ≤ 6) ∧
-      ∀ b h i (x : ℝ), input.softmax_lse b h i = x → -576 ≤ x ∧ x ≤ 585
+      ∀ b h i (x : 𝕜), input.softmax_lse b h i = x → -576 ≤ x ∧ x ≤ 585
 
 /-- Strides of whole copies of 8 elements, for rows, heads and problems. -/
 def StridesOfCopies (env : SourceEnv) (strides : List String) : Prop :=
@@ -114,8 +118,9 @@ def StridesOfCopies (env : SourceEnv) (strides : List String) : Prop :=
 /-- Preprocess runs one block for each tile of rows, head and problem, without sequence lengths. Its
 arrays are aligned for copies of 16 bytes, and `dq_accum` holds whole tiles of `kHeadDim` columns. -/
 def PreprocessLaunchExpected : Prop :=
-  ∀ (B H D Dv Lq R NM : ℕ),
-    ∃ layout, (FlashAttnBwdPreprocess_spec (𝕜 := ℝ) B H D Dv Lq R NM).Layout = some layout ∧
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜]
+    (B H D Dv Lq R NM : ℕ),
+    ∃ layout, (FlashAttnBwdPreprocess_spec (𝕜 := 𝕜) B H D Dv Lq R NM).Layout = some layout ∧
       layout.inputs.length = 27 ∧
       ∀ (env : SourceEnv) (state) (input),
         let rows := env.array "shape_O" 0
@@ -141,50 +146,82 @@ def PreprocessLaunchExpected : Prop :=
           GridIs env tiles (env.array "shape_O" 2) (env.value "num_batch") ∧
           BlockIs env (env.value "MaxThreadsPerBlock")
 
+/-- The shapes of the inputs of the layout in order, its scalars, its conditions and the grid and block
+sizes included. -/
+def preprocessInputs (B H D Dv Lq R NM : ℕ) : List Spec.Shape :=
+  [dims [B, Lq, H, Dv], dims [B, Lq, H, Dv], dims [B, H, Lq], dims [B], dims [B, H, R],
+   dims [B, H, R], dims [B, H, R, D], dims [NM, B, H]] ++ scalars 17 ++ [dims [3], dims [3]]
+
+/-- The shapes of its outputs. -/
+def preprocessOutputs (B H D R NM : ℕ) : List Spec.Shape :=
+  [dims [B, H, R], dims [B, H, R], dims [B, H, R, D], dims [NM, B, H]]
+
 /-- Where preprocess reads and writes. -/
-def PreprocessLayoutExpected : Prop :=
-  ∀ (B H D Dv Lq R NM : ℕ),
-    let spec := FlashAttnBwdPreprocess_spec (𝕜 := ℝ) B H D Dv Lq R NM
-    ∃ layout, spec.Layout = some layout ∧ layout.outputs.length = 4 ∧
-      ∀ (env : SourceEnv) (state) (input) (b : Fin B) (h : Fin H) (i : Fin Lq) (row : Fin R)
-        (e : Fin Dv) (d : Fin D) (m : Fin NM),
-        let outcome : Outcome _ _ _ := ⟨state, input, spec.f_machine state input, ()⟩
-        let cu := "cu_seqlens"
-        let padded := if env.value cu ≠ 0 then blockStart env cu b + row else (row : ℤ)
-        let sumOffset := padded + h * env.array "stride_dPsum" 1 + b * env.array "stride_dPsum" 2
-        let lseOffset := padded + h * env.array "stride_LSE_log2" 1 + b * env.array "stride_LSE_log2" 2
-        let accumOffset := h * env.array "stride_dQaccum" 1 + b * env.array "stride_dQaccum" 2 +
-          row * env.value "kHeadDim" + d
-        let semaphoreOffset : ℤ :=
-          h + b * env.array "shape_O" 2 + m * env.array "shape_O" 2 * env.value "num_batch"
-        Passes layout state input "Clear_dQaccum" input.Clear_dQaccum ∧
+abbrev PreprocessLayout {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜]
+    (B H D Dv Lq R NM : ℕ)
+    (layout : Shared.LayoutOf (FlashAttnBwdPreprocess_spec (𝕜 := 𝕜) B H D Dv Lq R NM)) : Prop :=
+  let spec := FlashAttnBwdPreprocess_spec (𝕜 := 𝕜) B H D Dv Lq R NM
+  Shaped layout (preprocessInputs B H D Dv Lq R NM) (preprocessOutputs B H D R NM) ∧
+    ∀ (env : SourceEnv) (state) (input),
+      let outcome : Outcome _ _ _ := ⟨state, input, spec.f_machine state input, ()⟩
+      let cu := "cu_seqlens"
+      let padded (b : Fin B) (row : Fin R) :=
+        if env.value cu ≠ 0 then blockStart env cu b + row else (row : ℤ)
+      let sumOffset (b : Fin B) (h : Fin H) (row : Fin R) :=
+        padded b row + h * env.array "stride_dPsum" 1 + b * env.array "stride_dPsum" 2
+      let lseOffset (b : Fin B) (h : Fin H) (row : Fin R) :=
+        padded b row + h * env.array "stride_LSE_log2" 1 + b * env.array "stride_LSE_log2" 2
+      let accumOffset (b : Fin B) (h : Fin H) (row : Fin R) (d : Fin D) :=
+        h * env.array "stride_dQaccum" 1 + b * env.array "stride_dQaccum" 2 +
+        row * env.value "kHeadDim" + d
+      let semaphoreOffset (b : Fin B) (h : Fin H) (m : Fin NM) : ℤ :=
+        h + b * env.array "shape_O" 2 + m * env.array "shape_O" 2 * env.value "num_batch"
+      Passes layout state input "Clear_dQaccum" input.Clear_dQaccum ∧
+      (∀ b : Fin B,
         Derives layout env state input [b] (input.seqlen_q b)
-          (usedLength env "seqused" cu (env.array "shape_O" 0) b) ∧
-        Derives layout env state input [] state.dq_semaphore.isSome
-          (if env.value "dq_semaphore" ≠ 0 then 1 else 0) ∧
+          (usedLength env "seqused" cu (env.array "shape_O" 0) b)) ∧
+      Derives layout env state input [] state.dq_semaphore.isSome
+        (if env.value "dq_semaphore" ≠ 0 then 1 else 0) ∧
+      (∀ (b : Fin B) (h : Fin H) (i : Fin Lq) (e : Fin Dv),
         Reads layout env state input [b, i, h, e] (input.o b i h e) (env.value "ptr_O")
-          (denseOffset env "stride_O" cu b i h + e) ∧
+          (denseOffset env "stride_O" cu b i h + e)) ∧
+      (∀ (b : Fin B) (h : Fin H) (i : Fin Lq) (e : Fin Dv),
         Reads layout env state input [b, i, h, e] (input.dout b i h e) (env.value "ptr_dO")
-          (denseOffset env "stride_dO" cu b i h + e) ∧
+          (denseOffset env "stride_dO" cu b i h + e)) ∧
+      (∀ (b : Fin B) (h : Fin H) (i : Fin Lq),
         Reads layout env state input [b, h, i] (input.softmax_lse b h i) (env.value "ptr_LSE")
           ((if env.value cu ≠ 0 then env.array cu b + i else (i : ℤ)) +
-            h * env.array "stride_LSE" 1 + b * env.array "stride_LSE" 2) ∧
+            h * env.array "stride_LSE" 1 + b * env.array "stride_LSE" 2)) ∧
+      (∀ (b : Fin B) (h : Fin H) (row : Fin R),
         Reads layout env state input [b, h, row] (state.dsoftmax_sum b h row)
-          (env.value "ptr_dPsum") sumOffset ∧
+          (env.value "ptr_dPsum") (sumOffset b h row)) ∧
+      (∀ (b : Fin B) (h : Fin H) (row : Fin R),
         Reads layout env state input [b, h, row] (state.softmax_lse_log2 b h row)
-          (env.value "ptr_LSE_log2") lseOffset ∧
+          (env.value "ptr_LSE_log2") (lseOffset b h row)) ∧
+      (∀ (b : Fin B) (h : Fin H) (m : Fin NM),
         Reads layout env state input [m, b, h] (state.dq_semaphore.map fun held => held m b h)
-          (env.value "dq_semaphore") semaphoreOffset ∧
+          (env.value "dq_semaphore") (semaphoreOffset b h m)) ∧
+      (∀ (b : Fin B) (h : Fin H) (row : Fin R),
         Writes layout env outcome [b, h, row] (outcome.state.dsoftmax_sum b h row)
-          (env.value "ptr_dPsum") sumOffset { tolerance := some .intermediate } ∧
+          (env.value "ptr_dPsum") (sumOffset b h row) { tolerance := some .intermediate }) ∧
+      (∀ (b : Fin B) (h : Fin H) (row : Fin R),
         Writes layout env outcome [b, h, row] (outcome.state.softmax_lse_log2 b h row)
-          (env.value "ptr_LSE_log2") lseOffset { tolerance := some .intermediate } ∧
+          (env.value "ptr_LSE_log2") (lseOffset b h row) { tolerance := some .intermediate }) ∧
+      (∀ (b : Fin B) (h : Fin H) (row : Fin R) (d : Fin D),
         Reads layout env state input [b, h, row, d] (state.dq_accum b h row d)
-          (env.value "ptr_dQaccum") accumOffset ∧
+          (env.value "ptr_dQaccum") (accumOffset b h row d)) ∧
+      (∀ (b : Fin B) (h : Fin H) (row : Fin R) (d : Fin D),
         Writes layout env outcome [b, h, row, d] (outcome.state.dq_accum b h row d)
-          (env.value "ptr_dQaccum") accumOffset ∧
+          (env.value "ptr_dQaccum") (accumOffset b h row d)) ∧
+      (∀ (b : Fin B) (h : Fin H) (m : Fin NM),
         Writes layout env outcome [m, b, h] (outcome.state.dq_semaphore.map fun held => held m b h)
-          (env.value "dq_semaphore") semaphoreOffset
+          (env.value "dq_semaphore") (semaphoreOffset b h m))
+
+def PreprocessLayoutExpected : Prop :=
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜]
+    (B H D Dv Lq R NM : ℕ),
+    let spec := FlashAttnBwdPreprocess_spec (𝕜 := 𝕜) B H D Dv Lq R NM
+    ∃ layout, spec.Layout = some layout ∧ PreprocessLayout B H D Dv Lq R NM layout
 
 /-! ### `FlashAttnBwdSm90` -/
 
@@ -385,99 +422,145 @@ def Scratch {State In Out : Type} (layout : Spec.Layout State In Out) (env : Sou
     ∀ cell : ℕ, cell < length → baseAt env view [cell] = some (env.value pointer) ∧
       offsetAt env view [cell] = some (cell : ℤ)
 
+/-- The shapes of the inputs of the layout in order, its scalars, its conditions and the grid and block
+sizes included. -/
+def gradientsInputs (B Hk G D Dv NM NN : ℕ) (seqlen_q seqlen_k : Fin B → ℕ) : List Spec.Shape :=
+  [.dim B fun b => dims [seqlen_q b, Hk * G, D], .dim B fun b => dims [seqlen_k b, Hk, D],
+   .dim B fun b => dims [seqlen_k b, Hk, Dv], dims [B], dims [B]] ++ scalars 5 ++
+  [.dim B fun b => dims [seqlen_q b, Hk * G, Dv], .dim B fun b => dims [Hk * G, seqlen_q b],
+   .dim B fun b => dims [Hk * G, seqlen_q b], .dim B fun b => dims [Hk * G, seqlen_q b, D],
+   .dim B fun b => dims [Hk, seqlen_k b, D], .dim B fun b => dims [Hk, seqlen_k b, Dv],
+   .dim B fun b => dims [seqlen_k b, Hk, D], .dim B fun b => dims [seqlen_k b, Hk, Dv],
+   dims [NM * B * (Hk * G)], dims [NN * B * Hk]] ++ scalars 26 ++ [dims [3], dims [3]]
+
+/-- The shapes of its outputs. -/
+def gradientsOutputs (B Hk G D Dv NM NN : ℕ) (seqlen_q seqlen_k : Fin B → ℕ) : List Spec.Shape :=
+  [.dim B fun b => dims [Hk * G, seqlen_q b, D], .dim B fun b => dims [Hk, seqlen_k b, D],
+   .dim B fun b => dims [Hk, seqlen_k b, Dv], .dim B fun b => dims [seqlen_k b, Hk, D],
+   .dim B fun b => dims [seqlen_k b, Hk, Dv], dims [NM * B * (Hk * G)], dims [NN * B * Hk],
+   dims [NN * B * Hk]]
+
 /-- Where the gradient kernel reads its tensors and leaves the accumulators, `dk` and `dv`. -/
+abbrev GradientsLayout (B Hk G D Dv NM NN : ℕ) (seqlen_q seqlen_k : Fin B → ℕ)
+    (layout : Shared.LayoutOf (FlashAttnBwdSm90_spec (𝕜 := ℝ) B Hk G D Dv NM NN seqlen_q seqlen_k)) : Prop :=
+  let spec := FlashAttnBwdSm90_spec (𝕜 := ℝ) B Hk G D Dv NM NN seqlen_q seqlen_k
+  Shaped layout (gradientsInputs B Hk G D Dv NM NN seqlen_q seqlen_k)
+      (gradientsOutputs B Hk G D Dv NM NN seqlen_q seqlen_k) ∧
+    ∀ (env : SourceEnv) (blockM blockN headDim warpgroups atomsM atomsN : ℕ),
+    env.value "kBlockM" = blockM → env.value "kBlockN" = blockN →
+    env.array "CollectiveMainloop.TileShape_MNK" 2 = headDim →
+    env.value "CollectiveMainloop.NumMmaWarpGroups" = warpgroups →
+    env.value "CollectiveMainloop.AtomLayoutMdQ" = atomsM →
+    env.value "CollectiveMainloop.AtomLayoutNdKV" = atomsN →
+    ∀ (state) (input),
+      let outcome : Outcome _ _ _ := ⟨state, input, spec.f_machine state input, ()⟩
+      let tensorMap (b : Fin B) (map : String) (row head column : ℕ) : ℤ :=
+        b * env.array (map ++ ".stride") 3 + row * env.array (map ++ ".stride") 1 +
+          head * env.array (map ++ ".stride") 2 + column
+      let rowSum (b : Fin B) (h : Fin (Hk * G)) (i : Fin (seqlen_q b)) (stride : String) : ℤ :=
+        i + h * env.array stride 1 + b * env.array stride 2
+      let dq (b : Fin B) (h : Fin (Hk * G)) (i : Fin (seqlen_q b)) (d : Fin D) :=
+        h * env.array "mainloop.stride_dQaccum" 1 + b * env.array "mainloop.stride_dQaccum" 2 +
+        (dqTile blockM headDim warpgroups atomsM
+          (env.value "CollectiveMainloop.dQ_swapAB" ≠ 0)).offset i d
+      let params (b : Fin B) := backwardProblem input b
+      let queryBox := atomStorage (productColumns env "AtomLayoutNdKV") blockM
+      let keyBox := atomStorage (productColumns env "AtomLayoutMdQ") blockN
+      let gradientBox :=
+        atomStorage (productColumns env "AtomLayoutNdKV") blockN (some gradientTolerance)
+      let gradient : Storage := { tolerance := some gradientTolerance }
+      let dense (b : Fin B) (tensor : String) (row head column : ℕ) : ℤ :=
+        b * env.array ("epilogue.stride_" ++ tensor) 3 + row * env.array ("epilogue.stride_" ++ tensor) 0 +
+          head * env.array ("epilogue.stride_" ++ tensor) 2 + column
+      let dkv (b : Fin B) (g : Fin Hk) (j : Fin (seqlen_k b)) (stride : String) (column : ℕ) : ℤ :=
+        g * env.array stride 1 + b * env.array stride 2 +
+        (dkvTile blockN headDim warpgroups atomsN).offset j column
+      (∀ b : Fin B,
+        Derives layout env state input [b] (seqlen_q b) (env.array "mainloop.shape_Q" 0)) ∧
+      (∀ b : Fin B,
+        Derives layout env state input [b] (seqlen_k b) (env.array "mainloop.shape_K" 0)) ∧
+      Passes layout state input "mainloop.softmax_scale" input.softmax_scale ∧
+      Passes layout state input "mainloop.softmax_scale_log2" input.softmax_scale_log2 ∧
+      Passes layout state input "mainloop.softcap_val" input.softcap_val ∧
+      Passes layout state input "mainloop.window_size_left" input.window_size_left ∧
+      Passes layout state input "mainloop.window_size_right" input.window_size_right ∧
+      (∀ (b : Fin B) (h : Fin (Hk * G)) (i : Fin (seqlen_q b)) (d : Fin D),
+        Reads layout env state input [b, i, h, d] (input.q b i h d) (env.value "mainloop.tma_load_Q")
+          (tensorMap b "mainloop.tma_load_Q" i h d) queryBox) ∧
+      (∀ (b : Fin B) (g : Fin Hk) (j : Fin (seqlen_k b)) (d : Fin D),
+        Reads layout env state input [b, j, g, d] (input.k b j g d) (env.value "mainloop.tma_load_K")
+          (tensorMap b "mainloop.tma_load_K" j g d) keyBox) ∧
+      (∀ (b : Fin B) (g : Fin Hk) (j : Fin (seqlen_k b)) (e : Fin Dv),
+        Reads layout env state input [b, j, g, e] (input.v b j g e) (env.value "mainloop.tma_load_V")
+          (tensorMap b "mainloop.tma_load_V" j g e) (atomStorage (headTile env) blockN)) ∧
+      (∀ (b : Fin B) (h : Fin (Hk * G)) (i : Fin (seqlen_q b)) (e : Fin Dv),
+        Reads layout env state input [b, i, h, e] (input.dout b i h e) (env.value "mainloop.tma_load_dO")
+          (tensorMap b "mainloop.tma_load_dO" i h e) queryBox) ∧
+      (∀ (b : Fin B) (h : Fin (Hk * G)) (i : Fin (seqlen_q b)),
+        Reads layout env state input [b, h, i] (input.softmax_lse_log2 b h i) (env.value "mainloop.mLSE")
+          (rowSum b h i "mainloop.stride_LSE_log2")) ∧
+      (∀ (b : Fin B) (h : Fin (Hk * G)) (i : Fin (seqlen_q b)),
+        Reads layout env state input [b, h, i] (input.dsoftmax_sum b h i) (env.value "mainloop.mdPsum")
+          (rowSum b h i "mainloop.stride_dPsum")) ∧
+      (∀ (b : Fin B) (h : Fin (Hk * G)) (i : Fin (seqlen_q b)) (d : Fin D),
+        Reads layout env state input [b, h, i, d] (state.dq_accum b h i d)
+          (env.value "mainloop.mdQaccum") (dq b h i d)) ∧
+      (∀ (b : Fin B) (h : Fin (Hk * G)) (i : Fin (seqlen_q b)) (d : Fin D),
+        Writes layout env outcome [b, h, i, d] (outcome.state.dq_accum b h i d)
+          (env.value "mainloop.mdQaccum") (dq b h i d) gradient
+          (some (|state.dq_accum b h i d| + dqMagnitude (params b) h i d))) ∧
+      (∀ (b : Fin B) (g : Fin Hk) (j : Fin (seqlen_k b)) (d : Fin D),
+        Reads layout env state input [b, g, j, d] (state.dk_accum.map fun held => held b g j d)
+          (env.value "epilogue.mdKaccum") (dkv b g j "epilogue.stride_dKaccum" d)) ∧
+      (∀ (b : Fin B) (g : Fin Hk) (j : Fin (seqlen_k b)) (d : Fin D),
+        Writes layout env outcome [b, g, j, d] (outcome.state.dk_accum.map fun held => held b g j d)
+          (env.value "epilogue.mdKaccum") (dkv b g j "epilogue.stride_dKaccum" d) gradient
+          (some (state.dk_accum.map fun held => |held b g j d| + dkMagnitude (params b) g j d))) ∧
+      (∀ (b : Fin B) (g : Fin Hk) (j : Fin (seqlen_k b)) (d : Fin D),
+        Reads layout env state input [b, j, g, d] (state.dk.map fun held => held b j g d)
+          (env.value "epilogue.ptr_dK") (dense b "dK" j g d)) ∧
+      (∀ (b : Fin B) (g : Fin Hk) (j : Fin (seqlen_k b)) (e : Fin Dv),
+        Reads layout env state input [b, g, j, e] (state.dv_accum.map fun held => held b g j e)
+          (env.value "epilogue.mdVaccum") (dkv b g j "epilogue.stride_dVaccum" e)) ∧
+      (∀ (b : Fin B) (g : Fin Hk) (j : Fin (seqlen_k b)) (e : Fin Dv),
+        Writes layout env outcome [b, g, j, e] (outcome.state.dv_accum.map fun held => held b g j e)
+          (env.value "epilogue.mdVaccum") (dkv b g j "epilogue.stride_dVaccum" e) gradient
+          (some (state.dv_accum.map fun held => |held b g j e| + dvMagnitude (params b) g j e))) ∧
+      (∀ (b : Fin B) (g : Fin Hk) (j : Fin (seqlen_k b)) (e : Fin Dv),
+        Reads layout env state input [b, j, g, e] (state.dv.map fun held => held b j g e)
+          (env.value "epilogue.ptr_dV") (dense b "dV" j g e)) ∧
+      (∀ (b : Fin B) (g : Fin Hk) (j : Fin (seqlen_k b)) (d : Fin D),
+        Writes layout env outcome [b, j, g, d] (outcome.state.dk.map fun held => held b j g d)
+          (env.value "epilogue.tma_store_dK") (tensorMap b "epilogue.tma_store_dK" j g d) gradientBox
+          (some (state.dk.map fun _ => dkMagnitude (params b) g j d))) ∧
+      (∀ (b : Fin B) (g : Fin Hk) (j : Fin (seqlen_k b)) (e : Fin Dv),
+        Writes layout env outcome [b, j, g, e] (outcome.state.dv.map fun held => held b j g e)
+          (env.value "epilogue.tma_store_dV") (tensorMap b "epilogue.tma_store_dV" j g e) gradientBox
+          (some (state.dv.map fun _ => dvMagnitude (params b) g j e))) ∧
+      Scratch layout env "mainloop.dq_semaphore" (NM * B * (Hk * G)) ∧
+      Scratch layout env "epilogue.dk_semaphore" (NN * B * Hk) ∧
+      Scratch layout env "epilogue.dv_semaphore" (NN * B * Hk)
+
 def GradientsLayoutExpected : Prop :=
   ∀ (B Hk G D Dv NM NN : ℕ) (seqlen_q seqlen_k : Fin B → ℕ),
     let spec := FlashAttnBwdSm90_spec (𝕜 := ℝ) B Hk G D Dv NM NN seqlen_q seqlen_k
-    ∃ layout, spec.Layout = some layout ∧ layout.outputs.length = 8 ∧
-      ∀ (env : SourceEnv) (blockM blockN headDim warpgroups atomsM atomsN : ℕ),
-      env.value "kBlockM" = blockM → env.value "kBlockN" = blockN →
-      env.array "CollectiveMainloop.TileShape_MNK" 2 = headDim →
-      env.value "CollectiveMainloop.NumMmaWarpGroups" = warpgroups →
-      env.value "CollectiveMainloop.AtomLayoutMdQ" = atomsM →
-      env.value "CollectiveMainloop.AtomLayoutNdKV" = atomsN →
-      ∀ (state) (input) (b : Fin B) (h : Fin (Hk * G)) (g : Fin Hk) (i : Fin (seqlen_q b))
-        (j : Fin (seqlen_k b)) (d : Fin D) (e : Fin Dv),
-        let outcome : Outcome _ _ _ := ⟨state, input, spec.f_machine state input, ()⟩
-        let tensorMap (map : String) (row head column : ℕ) : ℤ :=
-          b * env.array (map ++ ".stride") 3 + row * env.array (map ++ ".stride") 1 +
-            head * env.array (map ++ ".stride") 2 + column
-        let rowSum (stride : String) : ℤ := i + h * env.array stride 1 + b * env.array stride 2
-        let dq := h * env.array "mainloop.stride_dQaccum" 1 + b * env.array "mainloop.stride_dQaccum" 2 +
-          (dqTile blockM headDim warpgroups atomsM
-            (env.value "CollectiveMainloop.dQ_swapAB" ≠ 0)).offset i d
-        let params := backwardProblem input b
-        let queryBox := atomStorage (productColumns env "AtomLayoutNdKV") blockM
-        let keyBox := atomStorage (productColumns env "AtomLayoutMdQ") blockN
-        let gradientBox :=
-          atomStorage (productColumns env "AtomLayoutNdKV") blockN (some gradientTolerance)
-        let gradient : Storage := { tolerance := some gradientTolerance }
-        let dense (tensor : String) (row head column : ℕ) : ℤ :=
-          b * env.array ("epilogue.stride_" ++ tensor) 3 + row * env.array ("epilogue.stride_" ++ tensor) 0 +
-            head * env.array ("epilogue.stride_" ++ tensor) 2 + column
-        let dkv (stride : String) (column : ℕ) : ℤ := g * env.array stride 1 + b * env.array stride 2 +
-          (dkvTile blockN headDim warpgroups atomsN).offset j column
-        Derives layout env state input [b] (seqlen_q b) (env.array "mainloop.shape_Q" 0) ∧
-        Derives layout env state input [b] (seqlen_k b) (env.array "mainloop.shape_K" 0) ∧
-        Passes layout state input "mainloop.softmax_scale" input.softmax_scale ∧
-        Passes layout state input "mainloop.softmax_scale_log2" input.softmax_scale_log2 ∧
-        Passes layout state input "mainloop.softcap_val" input.softcap_val ∧
-        Passes layout state input "mainloop.window_size_left" input.window_size_left ∧
-        Passes layout state input "mainloop.window_size_right" input.window_size_right ∧
-        Reads layout env state input [b, i, h, d] (input.q b i h d) (env.value "mainloop.tma_load_Q")
-          (tensorMap "mainloop.tma_load_Q" i h d) queryBox ∧
-        Reads layout env state input [b, j, g, d] (input.k b j g d) (env.value "mainloop.tma_load_K")
-          (tensorMap "mainloop.tma_load_K" j g d) keyBox ∧
-        Reads layout env state input [b, j, g, e] (input.v b j g e) (env.value "mainloop.tma_load_V")
-          (tensorMap "mainloop.tma_load_V" j g e) (atomStorage (headTile env) blockN) ∧
-        Reads layout env state input [b, i, h, e] (input.dout b i h e) (env.value "mainloop.tma_load_dO")
-          (tensorMap "mainloop.tma_load_dO" i h e) queryBox ∧
-        Reads layout env state input [b, h, i] (input.softmax_lse_log2 b h i) (env.value "mainloop.mLSE")
-          (rowSum "mainloop.stride_LSE_log2") ∧
-        Reads layout env state input [b, h, i] (input.dsoftmax_sum b h i) (env.value "mainloop.mdPsum")
-          (rowSum "mainloop.stride_dPsum") ∧
-        Reads layout env state input [b, h, i, d] (state.dq_accum b h i d)
-          (env.value "mainloop.mdQaccum") dq ∧
-        Writes layout env outcome [b, h, i, d] (outcome.state.dq_accum b h i d)
-          (env.value "mainloop.mdQaccum") dq gradient
-          (some (|state.dq_accum b h i d| + dqMagnitude params h i d)) ∧
-        Reads layout env state input [b, g, j, d] (state.dk_accum.map fun held => held b g j d)
-          (env.value "epilogue.mdKaccum") (dkv "epilogue.stride_dKaccum" d) ∧
-        Writes layout env outcome [b, g, j, d] (outcome.state.dk_accum.map fun held => held b g j d)
-          (env.value "epilogue.mdKaccum") (dkv "epilogue.stride_dKaccum" d) gradient
-          (some (state.dk_accum.map fun held => |held b g j d| + dkMagnitude params g j d)) ∧
-        Reads layout env state input [b, j, g, d] (state.dk.map fun held => held b j g d)
-          (env.value "epilogue.ptr_dK") (dense "dK" j g d) ∧
-        Reads layout env state input [b, g, j, e] (state.dv_accum.map fun held => held b g j e)
-          (env.value "epilogue.mdVaccum") (dkv "epilogue.stride_dVaccum" e) ∧
-        Writes layout env outcome [b, g, j, e] (outcome.state.dv_accum.map fun held => held b g j e)
-          (env.value "epilogue.mdVaccum") (dkv "epilogue.stride_dVaccum" e) gradient
-          (some (state.dv_accum.map fun held => |held b g j e| + dvMagnitude params g j e)) ∧
-        Reads layout env state input [b, j, g, e] (state.dv.map fun held => held b j g e)
-          (env.value "epilogue.ptr_dV") (dense "dV" j g e) ∧
-        Writes layout env outcome [b, j, g, d] (outcome.state.dk.map fun held => held b j g d)
-          (env.value "epilogue.tma_store_dK") (tensorMap "epilogue.tma_store_dK" j g d) gradientBox
-          (some (state.dk.map fun _ => dkMagnitude params g j d)) ∧
-        Writes layout env outcome [b, j, g, e] (outcome.state.dv.map fun held => held b j g e)
-          (env.value "epilogue.tma_store_dV") (tensorMap "epilogue.tma_store_dV" j g e) gradientBox
-          (some (state.dv.map fun _ => dvMagnitude params g j e)) ∧
-        Scratch layout env "mainloop.dq_semaphore" (NM * B * (Hk * G)) ∧
-        Scratch layout env "epilogue.dk_semaphore" (NN * B * Hk) ∧
-        Scratch layout env "epilogue.dv_semaphore" (NN * B * Hk)
+    ∃ layout, spec.Layout = some layout ∧ GradientsLayout B Hk G D Dv NM NN seqlen_q seqlen_k layout
 
 /-! ### `FlashAttnBwdPostprocessConvertdQ` -/
 
 /-- `dq` is the scale times the accumulator, whatever `dq` held. -/
 def PostprocessExpected : Prop :=
-  ∀ (B H L D : ℕ) (seqlen_q : Fin B → ℕ) (state) (input) (b : Fin B) (i : Fin (seqlen_q b))
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜]
+    (B H L D : ℕ) (seqlen_q : Fin B → ℕ) (state) (input) (b : Fin B) (i : Fin (seqlen_q b))
     (h : Fin H) (d : Fin D),
-    ((FlashAttnBwdPostprocessConvertdQ_spec (𝕜 := ℝ) B H L D seqlen_q).f_machine state input).dq
+    ((FlashAttnBwdPostprocessConvertdQ_spec (𝕜 := 𝕜) B H L D seqlen_q).f_machine state input).dq
       b i h d = input.softmax_scale * input.dQaccum b h i d
 
 /-- The accumulator is within what the gradient kernel leaves, and the scale is at most `1`. -/
 def PostprocessPreExpected : Prop :=
-  ∀ (B H L D : ℕ) (seqlen_q : Fin B → ℕ) (state) (input),
-    (FlashAttnBwdPostprocessConvertdQ_spec (𝕜 := ℝ) B H L D seqlen_q).Pre state input ↔
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜]
+    (B H L D : ℕ) (seqlen_q : Fin B → ℕ) (state) (input),
+    (FlashAttnBwdPostprocessConvertdQ_spec (𝕜 := 𝕜) B H L D seqlen_q).Pre state input ↔
       (∀ b h i d, |input.dQaccum b h i d| ≤ 1769472) ∧
       0 ≤ input.softmax_scale ∧ input.softmax_scale ≤ 1
 
@@ -485,8 +568,9 @@ def PostprocessPreExpected : Prop :=
 `cu_seqlens` the problems' rows follow each other in `dQ`, and each starts at a whole tile of the one
 accumulator. -/
 def PostprocessLaunchExpected : Prop :=
-  ∀ (B H L D : ℕ) (seqlen_q : Fin B → ℕ),
-    ∃ layout, (FlashAttnBwdPostprocessConvertdQ_spec (𝕜 := ℝ) B H L D seqlen_q).Layout = some layout ∧
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜]
+    (B H L D : ℕ) (seqlen_q : Fin B → ℕ),
+    ∃ layout, (FlashAttnBwdPostprocessConvertdQ_spec (𝕜 := 𝕜) B H L D seqlen_q).Layout = some layout ∧
       layout.inputs.length = 25 ∧
       ∀ (env : SourceEnv) (state) (input),
         let shape := env.array "shape_dQ"
@@ -520,28 +604,50 @@ def PostprocessLaunchExpected : Prop :=
           GridIs env (tileCount L (env.value "kBlockM")) H B ∧
           BlockIs env (env.value "MaxThreadsPerBlock")
 
+/-- The shapes of the inputs of the layout in order, its scalars, its conditions and the grid and block
+sizes included. -/
+def postprocessInputs (B H D : ℕ) (seqlen_q : Fin B → ℕ) : List Spec.Shape :=
+  [.dim B fun b => dims [H, seqlen_q b, D]] ++ scalars 9 ++ [dims [B], dims [B]] ++ scalars 2 ++
+  [dims [B], dims [B]] ++ scalars 3 ++ [dims [B], .dim B fun b => dims [seqlen_q b, H, D]] ++
+  scalars 2 ++ [dims [3], dims [3]]
+
+/-- The shapes of its outputs. -/
+def postprocessOutputs (B H D : ℕ) (seqlen_q : Fin B → ℕ) : List Spec.Shape :=
+  [.dim B fun b => dims [seqlen_q b, H, D]]
+
 /-- Where postprocess reads the accumulator and writes `dq`. -/
-def PostprocessLayoutExpected : Prop :=
-  ∀ (B H L D : ℕ) (seqlen_q : Fin B → ℕ),
-    let spec := FlashAttnBwdPostprocessConvertdQ_spec (𝕜 := ℝ) B H L D seqlen_q
-    ∃ layout, spec.Layout = some layout ∧ layout.outputs.length = 1 ∧
-      ∀ (env : SourceEnv) (tile : AccumTile), env.value "kBlockM" = tile.rows →
-      env.value "kHeadDim" = tile.columns → env.value "MmaShapeN" = tile.width →
-      env.value "NumdQWarpGgroups" = tile.warpgroups →
-      (env.value "dQ_swapAB" ≠ 0 ↔ tile.transposed = true) →
-      ∀ (state) (input) (b : Fin B) (h : Fin H) (i : Fin (seqlen_q b)) (d : Fin D),
-        let outcome : Outcome _ _ _ := ⟨state, input, spec.f_machine state input, ()⟩
-        Passes layout state input "softmax_scale" input.softmax_scale ∧
+abbrev PostprocessLayout {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜]
+    (B H L D : ℕ) (seqlen_q : Fin B → ℕ)
+    (layout : Shared.LayoutOf (FlashAttnBwdPostprocessConvertdQ_spec (𝕜 := 𝕜) B H L D seqlen_q)) : Prop :=
+  let spec := FlashAttnBwdPostprocessConvertdQ_spec (𝕜 := 𝕜) B H L D seqlen_q
+  Shaped layout (postprocessInputs B H D seqlen_q) (postprocessOutputs B H D seqlen_q) ∧
+    ∀ (env : SourceEnv) (tile : AccumTile), env.value "kBlockM" = tile.rows →
+    env.value "kHeadDim" = tile.columns → env.value "MmaShapeN" = tile.width →
+    env.value "NumdQWarpGgroups" = tile.warpgroups →
+    (env.value "dQ_swapAB" ≠ 0 ↔ tile.transposed = true) →
+    ∀ (state) (input),
+      let outcome : Outcome _ _ _ := ⟨state, input, spec.f_machine state input, ()⟩
+      Passes layout state input "softmax_scale" input.softmax_scale ∧
+      (∀ b : Fin B,
         Derives layout env state input [b] (seqlen_q b)
-          (usedLength env "seqused" "cu_seqlens" (env.array "shape_dQ" 0) b) ∧
+          (usedLength env "seqused" "cu_seqlens" (env.array "shape_dQ" 0) b)) ∧
+      (∀ (b : Fin B) (h : Fin H) (i : Fin (seqlen_q b)) (d : Fin D),
         Reads layout env state input [b, h, i, d] (input.dQaccum b h i d) (env.value "mdQaccum")
           (h * env.array "stride_dQaccum" 1 +
             (if env.value "cu_seqlens" ≠ 0 then blockStart env "cu_seqlens" b * tile.columns
-              else b * env.array "stride_dQaccum" 2) + tile.offset i d) ∧
+              else b * env.array "stride_dQaccum" 2) + tile.offset i d)) ∧
+      (∀ (b : Fin B) (h : Fin H) (i : Fin (seqlen_q b)) (d : Fin D),
         Reads layout env state input [b, i, h, d] (state.dq b i h d) (env.value "ptr_dQ")
-          (denseOffset env "stride_dQ" "cu_seqlens" b i h + d) ∧
+          (denseOffset env "stride_dQ" "cu_seqlens" b i h + d)) ∧
+      (∀ (b : Fin B) (h : Fin H) (i : Fin (seqlen_q b)) (d : Fin D),
         Writes layout env outcome [b, i, h, d] (outcome.state.dq b i h d) (env.value "ptr_dQ")
           (denseOffset env "stride_dQ" "cu_seqlens" b i h + d)
-          { tolerance := some (.allclose (1 / 100000) (16 / 1000)) }
+          { tolerance := some (.allclose (1 / 100000) (16 / 1000)) })
+
+def PostprocessLayoutExpected : Prop :=
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜]
+    (B H L D : ℕ) (seqlen_q : Fin B → ℕ),
+    let spec := FlashAttnBwdPostprocessConvertdQ_spec (𝕜 := 𝕜) B H L D seqlen_q
+    ∃ layout, spec.Layout = some layout ∧ PostprocessLayout B H L D seqlen_q layout
 
 end AMDGPU.Shared.Flash3

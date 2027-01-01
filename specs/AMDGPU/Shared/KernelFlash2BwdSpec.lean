@@ -106,33 +106,55 @@ def DotDoOPreExpected : Prop :=
     (flash_bwd_dot_do_o_kernel_spec (𝕜 := ℝ) B H D seqlen_q clear).Pre state input ↔
       (∀ b i h d, |input.o b i h d| ≤ 6) ∧ ∀ b i h d, |input.dout b i h d| ≤ 6
 
+/-- The shapes of the inputs of the layout in order, its scalars, its conditions and the grid and block
+sizes included. -/
+def dotDoOInputs (B H D : ℕ) (seqlen_q : Fin B → ℕ) : List Spec.Shape :=
+  [.dim B fun b => dims [seqlen_q b, H, D], .dim B fun b => dims [seqlen_q b, H, D], dims [B]] ++
+  scalars 5 ++ [dims [B]] ++ scalars 10 ++ [dims [3]] ++ scalars 2 ++
+  [dims [3], .dim B fun b => dims [seqlen_q b, H, D]]
+
+/-- The shapes of its outputs. -/
+def dotDoOOutputs (B H D : ℕ) (seqlen_q : Fin B → ℕ) (clear : Bool) : List Spec.Shape :=
+  .dim B (fun b => dims [H, seqlen_q b]) ::
+    if clear then [.dim B fun b => dims [seqlen_q b, H, D]] else []
+
 /-- Where `dot_do_o` reads `O`, `dO` and `dq_accum`, and writes `dsoftmax_sum`. `dq_accum` is an
 output exactly in the clearing build. -/
+abbrev DotDoOLayout (B H D : ℕ) (seqlen_q : Fin B → ℕ) (clear : Bool)
+    (layout : Shared.LayoutOf (flash_bwd_dot_do_o_kernel_spec (𝕜 := ℝ) B H D seqlen_q clear)) : Prop :=
+  let spec := flash_bwd_dot_do_o_kernel_spec (𝕜 := ℝ) B H D seqlen_q clear
+  Shaped layout (dotDoOInputs B H D seqlen_q) (dotDoOOutputs B H D seqlen_q clear) ∧
+    ∀ (env : SourceEnv) (tiles : ℕ), HasTile env tiles →
+    ∀ (state) (input),
+      let outcome : Outcome _ _ _ :=
+        ⟨state, input, spec.f_machine state input, spec.f_math state input⟩
+      let accum := env.value "params.dq_accum_ptr"
+      (∀ b : Fin B,
+        Derives layout env state input [b] (seqlen_q b)
+          (problemLength env "params.cu_seqlens_q" "params.seqlen_q" b)) ∧
+      Passes layout state input "Clear_dQaccum" input.Clear_dQaccum ∧
+      Passes layout state input "Clear_dQaccum" clear ∧
+      (∀ (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin H) (d : Fin D),
+        Reads layout env state input [b, i, h, d] (input.o b i h d) (env.value "params.o_ptr")
+          (rowOffset env "params.o" "params.cu_seqlens_q" b i h + d)) ∧
+      (∀ (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin H) (d : Fin D),
+        Reads layout env state input [b, i, h, d] (input.dout b i h d) (env.value "params.do_ptr")
+          (rowOffset env "params.do" "params.cu_seqlens_q" b i h + d)) ∧
+      (∀ (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin H) (d : Fin D),
+        Reads layout env state input [b, i, h, d] (state b i h d) accum
+          (accumOffset env tiles b i h d) (accumStorage env (accumRows env))) ∧
+      (∀ (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin H),
+        Writes layout env outcome [b, h, i] (outcome.output.dsoftmax_sum b h i)
+          (env.value "params.dsoftmax_sum") (dsoftmaxOffset env b h i)
+          (dsoftmaxStorage env (some .intermediate))) ∧
+      (∀ (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin H) (d : Fin D),
+        clear = true → Writes layout env outcome [b, i, h, d] (outcome.state b i h d) accum
+          (accumOffset env tiles b i h d) (accumStorage env (accumRows env)))
+
 def DotDoOLayoutExpected : Prop :=
   ∀ (B H D : ℕ) (seqlen_q : Fin B → ℕ) (clear : Bool),
     let spec := flash_bwd_dot_do_o_kernel_spec (𝕜 := ℝ) B H D seqlen_q clear
-    ∃ layout, spec.Layout = some layout ∧
-      layout.outputs.length = (if clear then 2 else 1) ∧
-      ∀ (env : SourceEnv) (tiles : ℕ), HasTile env tiles →
-      ∀ (state) (input) (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin H) (d : Fin D),
-        let outcome : Outcome _ _ _ :=
-          ⟨state, input, spec.f_machine state input, spec.f_math state input⟩
-        let accum := env.value "params.dq_accum_ptr"
-        Derives layout env state input [b] (seqlen_q b)
-          (problemLength env "params.cu_seqlens_q" "params.seqlen_q" b) ∧
-        Passes layout state input "Clear_dQaccum" input.Clear_dQaccum ∧
-        Passes layout state input "Clear_dQaccum" clear ∧
-        Reads layout env state input [b, i, h, d] (input.o b i h d) (env.value "params.o_ptr")
-          (rowOffset env "params.o" "params.cu_seqlens_q" b i h + d) ∧
-        Reads layout env state input [b, i, h, d] (input.dout b i h d) (env.value "params.do_ptr")
-          (rowOffset env "params.do" "params.cu_seqlens_q" b i h + d) ∧
-        Reads layout env state input [b, i, h, d] (state b i h d) accum
-          (accumOffset env tiles b i h d) (accumStorage env (accumRows env)) ∧
-        Writes layout env outcome [b, h, i] (outcome.output.dsoftmax_sum b h i)
-          (env.value "params.dsoftmax_sum") (dsoftmaxOffset env b h i)
-          (dsoftmaxStorage env (some .intermediate)) ∧
-        (clear = true → Writes layout env outcome [b, i, h, d] (outcome.state b i h d) accum
-          (accumOffset env tiles b i h d) (accumStorage env (accumRows env)))
+    ∃ layout, spec.Layout = some layout ∧ DotDoOLayout B H D seqlen_q clear layout
 
 /-! ### Launch conditions -/
 
@@ -354,66 +376,102 @@ def DkDvExpected : Prop :=
 /-- Gradients are stored to 7% of their magnitude, plus `1e-5`. -/
 def gradientTolerance : Tolerance := .scaled (7 / 100) (1 / 100000)
 
+/-- The shapes of the inputs of the layout in order, its scalars, its conditions and the grid and block
+sizes included. -/
+def dqDkDvInputs (B Hk G D Lk Nsplit : ℕ) (seqlen_q seqlen_k : Fin B → ℕ) : List Spec.Shape :=
+  [.dim B fun b => dims [seqlen_q b, Hk * G, D], .dim B fun b => dims [seqlen_k b, Hk, D],
+   .dim B fun b => dims [seqlen_k b, Hk, D], dims [B], dims [B]] ++ scalars 4 ++
+  [dims [B, Hk * G], .dim B fun b => dims [seqlen_q b, Hk * G, D],
+   .dim B fun b => dims [Hk * G, seqlen_q b], .dim B fun b => dims [Hk * G, seqlen_q b],
+   .dim Nsplit fun _ => .dim B fun b => dims [seqlen_q b, Hk * G, D], dims [Lk]] ++ scalars 7 ++
+  [dims [B], dims [B]] ++ scalars 9 ++ [dims [3]] ++ scalars 7 ++ [dims [3]]
+
+/-- The shapes of its outputs. -/
+def dqDkDvOutputs (B Hk G D Nsplit : ℕ) (seqlen_q seqlen_k : Fin B → ℕ) : List Spec.Shape :=
+  [.dim Nsplit fun _ => .dim B fun b => dims [seqlen_q b, Hk * G, D],
+   .dim B fun b => dims [seqlen_k b, Hk * G, D], .dim B fun b => dims [seqlen_k b, Hk * G, D]]
+
 /-- Where the gradient kernel reads its inputs and writes `dq_accum`, `dk` and `dv`. A deterministic
 launch deals the key blocks to the splits in turn. Any other launch has one split. -/
-def DqDkDvLayoutExpected : Prop :=
-  ∀ (B Hk G D Lk Nsplit : ℕ) (seqlen_q seqlen_k : Fin B → ℕ),
-    let spec := flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_spec (𝕜 := ℝ) B Hk G D Lk Nsplit
+abbrev DqDkDvLayout (B Hk G D Lk Nsplit : ℕ) (seqlen_q seqlen_k : Fin B → ℕ)
+    (layout : Shared.LayoutOf (flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_spec (𝕜 := ℝ) B Hk G D Lk Nsplit
+      seqlen_q seqlen_k)) : Prop :=
+  let spec := flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_spec (𝕜 := ℝ) B Hk G D Lk Nsplit
       seqlen_q seqlen_k
-    ∃ layout, spec.Layout = some layout ∧ layout.outputs.length = 3 ∧
-      ∀ (env : SourceEnv) (tiles : ℕ), HasTile env tiles →
-      ∀ (state) (input) (s : Fin Nsplit) (b : Fin B) (i : Fin (seqlen_q b)) (j : Fin (seqlen_k b))
-        (h : Fin (Hk * G)) (g : Fin Hk) (d : Fin D),
-        let outcome : Outcome _ _ _ :=
-          ⟨state, input, spec.f_machine state input, spec.f_math state input⟩
-        let read {β : Type} (index : List ℕ) (value : β) (name seqlens : String) :=
-          Reads layout env state input (index ++ [d.val]) value (env.value (name ++ "_ptr"))
-            (rowOffset env name seqlens (index.getD 0 0) (index.getD 1 0) (index.getD 2 0) + d)
-        let write (value : ℝ) (name : String) (magnitude : ℝ) :=
-          Writes layout env outcome [b, j, h, d] value (env.value (name ++ "_ptr"))
-            (rowOffset env name "params.cu_seqlens_k" b j h + d)
-            { tolerance := some gradientTolerance } (some magnitude)
-        let accum := env.value "params.dq_accum_ptr"
-        let split := s * env.value "params.dq_accum_split_stride"
-        let rows := (if env.value "params.deterministic" ≠ 0 then env.value "gridDim.x" else 1) *
-          accumRows env
+  Shaped layout (dqDkDvInputs B Hk G D Lk Nsplit seqlen_q seqlen_k)
+      (dqDkDvOutputs B Hk G D Nsplit seqlen_q seqlen_k) ∧
+    ∀ (env : SourceEnv) (tiles : ℕ), HasTile env tiles →
+    ∀ (state) (input),
+      let outcome : Outcome _ _ _ :=
+        ⟨state, input, spec.f_machine state input, spec.f_math state input⟩
+      let read (d : Fin D) {β : Type} (index : List ℕ) (value : β) (name seqlens : String) :=
+        Reads layout env state input (index ++ [d.val]) value (env.value (name ++ "_ptr"))
+          (rowOffset env name seqlens (index.getD 0 0) (index.getD 1 0) (index.getD 2 0) + d)
+      let write (b : Fin B) (j : Fin (seqlen_k b)) (h : Fin (Hk * G)) (d : Fin D) (value : ℝ)
+          (name : String) (magnitude : ℝ) :=
+        Writes layout env outcome [b, j, h, d] value (env.value (name ++ "_ptr"))
+          (rowOffset env name "params.cu_seqlens_k" b j h + d)
+          { tolerance := some gradientTolerance } (some magnitude)
+      let accum := env.value "params.dq_accum_ptr"
+      let split (s : Fin Nsplit) := s * env.value "params.dq_accum_split_stride"
+      let rows := (if env.value "params.deterministic" ≠ 0 then env.value "gridDim.x" else 1) *
+        accumRows env
+      (∀ b : Fin B,
         Derives layout env state input [b] (seqlen_q b)
-          (problemLength env "params.cu_seqlens_q" "params.seqlen_q" b) ∧
+          (problemLength env "params.cu_seqlens_q" "params.seqlen_q" b)) ∧
+      (∀ b : Fin B,
         Derives layout env state input [b] (seqlen_k b)
-          (problemLength env "params.cu_seqlens_k" "params.seqlen_k" b) ∧
-        Derives layout env state input [] Nsplit
-          (if env.value "params.deterministic" ≠ 0 then env.value "gridDim.x" else 1) ∧
-        (∀ key : Fin Lk, Derives layout env state input [key] (input.keySplit key)
-          (if env.value "params.deterministic" ≠ 0 then
-            ((key : ℤ).tdiv (env.value "Kernel_traits.kBlockN")).tmod (env.value "gridDim.x")
-          else 0)) ∧
-        read [b, i, h] (input.q b i h d) "params.q" "params.cu_seqlens_q" ∧
-        read [b, j, g] (input.k b j g d) "params.k" "params.cu_seqlens_k" ∧
-        read [b, j, g] (input.v b j g d) "params.v" "params.cu_seqlens_k" ∧
-        read [b, i, h] (input.dout b i h d) "params.do" "params.cu_seqlens_q" ∧
-        Passes layout state input "params.scale_softmax" input.scale_softmax ∧
-        Passes layout state input "params.softcap" input.softcap ∧
-        Passes layout state input "params.window_size_left" input.window_size_left ∧
-        Passes layout state input "params.window_size_right" input.window_size_right ∧
+          (problemLength env "params.cu_seqlens_k" "params.seqlen_k" b)) ∧
+      Derives layout env state input [] Nsplit
+        (if env.value "params.deterministic" ≠ 0 then env.value "gridDim.x" else 1) ∧
+      (∀ key : Fin Lk, Derives layout env state input [key] (input.keySplit key)
+        (if env.value "params.deterministic" ≠ 0 then
+          ((key : ℤ).tdiv (env.value "Kernel_traits.kBlockN")).tmod (env.value "gridDim.x")
+        else 0)) ∧
+      (∀ (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin (Hk * G)) (d : Fin D),
+        read d [b, i, h] (input.q b i h d) "params.q" "params.cu_seqlens_q") ∧
+      (∀ (b : Fin B) (j : Fin (seqlen_k b)) (g : Fin Hk) (d : Fin D),
+        read d [b, j, g] (input.k b j g d) "params.k" "params.cu_seqlens_k") ∧
+      (∀ (b : Fin B) (j : Fin (seqlen_k b)) (g : Fin Hk) (d : Fin D),
+        read d [b, j, g] (input.v b j g d) "params.v" "params.cu_seqlens_k") ∧
+      (∀ (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin (Hk * G)) (d : Fin D),
+        read d [b, i, h] (input.dout b i h d) "params.do" "params.cu_seqlens_q") ∧
+      Passes layout state input "params.scale_softmax" input.scale_softmax ∧
+      Passes layout state input "params.softcap" input.softcap ∧
+      Passes layout state input "params.window_size_left" input.window_size_left ∧
+      Passes layout state input "params.window_size_right" input.window_size_right ∧
+      (∀ (b : Fin B) (h : Fin (Hk * G)),
         Reads layout env state input [b, h] (input.alibi_slopes.map fun slopes => slopes b h)
           (env.value "params.alibi_slopes_ptr")
-          (b * env.value "params.alibi_slopes_batch_stride" + h) ∧
+          (b * env.value "params.alibi_slopes_batch_stride" + h)) ∧
+      (∀ (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin (Hk * G)),
         Reads layout env state input [b, h, i] (input.softmax_lse b h i)
           (env.value "params.softmax_lse_ptr")
           (if env.value "params.unpadded_lse" ≠ 0 then
             h * env.value "params.total_q" + i +
               (if env.value "params.cu_seqlens_q" ≠ 0 then env.array "params.cu_seqlens_q" b
                 else b * env.value "params.seqlen_q")
-          else (b * env.value "params.h" + h) * env.value "params.seqlen_q" + i) ∧
+          else (b * env.value "params.h" + h) * env.value "params.seqlen_q" + i)) ∧
+      (∀ (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin (Hk * G)),
         Reads layout env state input [b, h, i] (input.dsoftmax_sum b h i)
-          (env.value "params.dsoftmax_sum") (dsoftmaxOffset env b h i) (dsoftmaxStorage env) ∧
+          (env.value "params.dsoftmax_sum") (dsoftmaxOffset env b h i) (dsoftmaxStorage env)) ∧
+      (∀ (s : Fin Nsplit) (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin (Hk * G)) (d : Fin D),
         Reads layout env state input [s, b, i, h, d] (state s b i h d) accum
-          (split + accumOffset env tiles b i h d) (accumStorage env rows) ∧
+          (split s + accumOffset env tiles b i h d) (accumStorage env rows)) ∧
+      (∀ (s : Fin Nsplit) (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin (Hk * G)) (d : Fin D),
         Writes layout env outcome [s, b, i, h, d] (outcome.state s b i h d) accum
-          (split + accumOffset env tiles b i h d) (accumStorage env rows (some gradientTolerance))
-          (some (dqMagnitude input state s b i h d)) ∧
-        write (outcome.output.dk b j h d) "params.dk" (dkMagnitude input b j h d) ∧
-        write (outcome.output.dv b j h d) "params.dv" (dvMagnitude input b j h d)
+          (split s + accumOffset env tiles b i h d) (accumStorage env rows (some gradientTolerance))
+          (some (dqMagnitude input state s b i h d))) ∧
+      (∀ (b : Fin B) (j : Fin (seqlen_k b)) (h : Fin (Hk * G)) (d : Fin D),
+        write b j h d (outcome.output.dk b j h d) "params.dk" (dkMagnitude input b j h d)) ∧
+      (∀ (b : Fin B) (j : Fin (seqlen_k b)) (h : Fin (Hk * G)) (d : Fin D),
+        write b j h d (outcome.output.dv b j h d) "params.dv" (dvMagnitude input b j h d))
+
+def DqDkDvLayoutExpected : Prop :=
+  ∀ (B Hk G D Lk Nsplit : ℕ) (seqlen_q seqlen_k : Fin B → ℕ),
+    let spec := flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_spec (𝕜 := ℝ) B Hk G D Lk Nsplit
+      seqlen_q seqlen_k
+    ∃ layout, spec.Layout = some layout ∧ DqDkDvLayout B Hk G D Lk Nsplit seqlen_q seqlen_k layout
 
 /-! ### `flash_bwd_convert_dq_kernel` -/
 
@@ -465,25 +523,43 @@ def ConvertDqLaunchExpected : Prop :=
 def castTolerance (bf16 : ℚ) : Tolerance :=
   .byFormat [(.bf16, .scaled bf16 (1 / 100000)), (.fp16, .scaled (1 / 1000) (1 / 100000))]
 
+/-- The shapes of the inputs of the layout in order, its scalars, its conditions and the grid and block
+sizes included. -/
+def convertDqInputs (Nsplit B H D : ℕ) (seqlen_q : Fin B → ℕ) : List Spec.Shape :=
+  [.dim Nsplit fun _ => .dim B fun b => dims [seqlen_q b, H, D], dims [B]] ++ scalars 5 ++
+  [dims [B]] ++ scalars 10 ++ [dims [3]] ++ scalars 2 ++ [dims [3]]
+
+/-- The shapes of its outputs. -/
+def convertDqOutputs (B H D : ℕ) (seqlen_q : Fin B → ℕ) : List Spec.Shape :=
+  [.dim B fun b => dims [seqlen_q b, H, D]]
+
 /-- Where `convert_dq` reads `dq_accum` and writes `dq`. -/
-def ConvertDqLayoutExpected : Prop :=
-  ∀ (Nsplit B H D : ℕ) (seqlen_q : Fin B → ℕ),
-    let spec := flash_bwd_convert_dq_kernel_spec (𝕜 := ℝ) Nsplit B H D seqlen_q
-    ∃ layout, spec.Layout = some layout ∧ layout.outputs.length = 1 ∧
-      ∀ (env : SourceEnv) (tiles : ℕ), HasTile env tiles →
-      ∀ (input) (s : Fin Nsplit) (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin H) (d : Fin D),
-        let outcome : Outcome _ _ _ := ⟨(), input, (), spec.f_math () input⟩
+abbrev ConvertDqLayout (Nsplit B H D : ℕ) (seqlen_q : Fin B → ℕ)
+    (layout : Shared.LayoutOf (flash_bwd_convert_dq_kernel_spec (𝕜 := ℝ) Nsplit B H D seqlen_q)) : Prop :=
+  let spec := flash_bwd_convert_dq_kernel_spec (𝕜 := ℝ) Nsplit B H D seqlen_q
+  Shaped layout (convertDqInputs Nsplit B H D seqlen_q) (convertDqOutputs B H D seqlen_q) ∧
+    ∀ (env : SourceEnv) (tiles : ℕ), HasTile env tiles →
+    ∀ (input),
+      let outcome : Outcome _ _ _ := ⟨(), input, (), spec.f_math () input⟩
+      (∀ b : Fin B,
         Derives layout env () input [b] (seqlen_q b)
-          (problemLength env "params.cu_seqlens_q" "params.seqlen_q" b) ∧
-        Passes layout () input "nsplits" Nsplit ∧
-        Passes layout () input "params.scale_softmax_rp_dropout" input.scale_softmax_rp_dropout ∧
+          (problemLength env "params.cu_seqlens_q" "params.seqlen_q" b)) ∧
+      Passes layout () input "nsplits" Nsplit ∧
+      Passes layout () input "params.scale_softmax_rp_dropout" input.scale_softmax_rp_dropout ∧
+      (∀ (s : Fin Nsplit) (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin H) (d : Fin D),
         Reads layout env () input [s, b, i, h, d] (input.dq_accum s b i h d)
           (env.value "params.dq_accum_ptr")
           (s * env.value "params.dq_accum_split_stride" + accumOffset env tiles b i h d)
-          (accumStorage env (env.value "nsplits" * accumRows env)) ∧
+          (accumStorage env (env.value "nsplits" * accumRows env))) ∧
+      (∀ (b : Fin B) (i : Fin (seqlen_q b)) (h : Fin H) (d : Fin D),
         Writes layout env outcome [b, i, h, d] (outcome.output.dq b i h d)
           (env.value "params.dq_ptr") (rowOffset env "params.dq" "params.cu_seqlens_q" b i h + d)
           { tolerance := some (castTolerance (16 / 1000)) }
-          (some (|input.scale_softmax_rp_dropout| * ∑ s, |input.dq_accum s b i h d|))
+          (some (|input.scale_softmax_rp_dropout| * ∑ s, |input.dq_accum s b i h d|)))
+
+def ConvertDqLayoutExpected : Prop :=
+  ∀ (Nsplit B H D : ℕ) (seqlen_q : Fin B → ℕ),
+    let spec := flash_bwd_convert_dq_kernel_spec (𝕜 := ℝ) Nsplit B H D seqlen_q
+    ∃ layout, spec.Layout = some layout ∧ ConvertDqLayout Nsplit B H D seqlen_q layout
 
 end AMDGPU.Shared.Flash2

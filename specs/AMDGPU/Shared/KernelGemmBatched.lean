@@ -40,9 +40,11 @@ theorem batched_launch_expected : BatchedLaunchExpected := by
 /-- The layout of either kernel. -/
 macro "batched_layout" : tactic =>
   `(tactic| (
-    refine ⟨_, rfl, ⟨rfl, rfl, fun env d a b s m n k => ?_⟩, fun env d after a b m n => ⟨?_, ?_⟩⟩
-    · exact ⟨by passes_at 3, by passes_at 4, by passes_at 5, by passes_at 6, by reads_at 0; rfl,
-        by reads_at 1; rfl⟩
+    refine ⟨_, rfl, ⟨rfl, fun env d a b => ⟨?_, fun s m k => ?_, fun s n k => ?_⟩⟩,
+      fun env d after a b m n => ⟨?_, ?_⟩⟩
+    · exact ⟨by passes_at 3, by passes_at 4, by passes_at 5, by passes_at 6⟩
+    · reads_at 0; rfl
+    · reads_at 1; rfl
     · reads_at 2 <;> rfl
     · writes_at 0 scaled by batched_entry |d| |a| |b| m n <;> rfl))
 

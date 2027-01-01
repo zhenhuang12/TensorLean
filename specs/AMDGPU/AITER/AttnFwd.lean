@@ -398,29 +398,49 @@ def TargetSatisfiableExpected : Prop :=
 def BuffersExpected : Prop :=
   ∀ B Hk G D Lq Lk : ℕ, BuffersNamed (spec (𝕜 := ℝ) B Hk G D Lq Lk)
 
+/-- The shapes of the inputs of the layout in order, its scalars, its conditions and the grid and block
+sizes included. -/
+def layoutInputs (B Hk G D Lq Lk : ℕ) : List Spec.Shape :=
+  [dims [B, Lq, Hk * G, D], dims [B, Lk, Hk, D], dims [B, Lk, Hk, D]] ++ scalars 11 ++
+  [dims [3]] ++ scalars 5
+
+/-- The shapes of its outputs. -/
+def layoutOutputs (B Hk G D Lq : ℕ) : List Spec.Shape :=
+  [dims [B, Lq, Hk * G, D], dims [B, Hk * G, Lq]]
+
 open AMDGPU.Shared.Flash2 in
 /-- Where the kernel reads and writes, and to which tolerance: the PTX kernel's for bf16. -/
-def LayoutExpected : Prop :=
-  ∀ (B Hk G D Lq Lk : ℕ),
-    let spec := spec (𝕜 := ℝ) B Hk G D Lq Lk
-    ∃ layout, spec.Layout = some layout ∧ layout.outputs.length = 2 ∧
-      ∀ (env : SourceEnv) (input) (b : Fin B) (i : Fin Lq) (j : Fin Lk) (h : Fin (Hk * G)) (g : Fin Hk)
-        (d : Fin D),
-        let outcome : Outcome _ _ _ := ⟨(), input, (), spec.f_math () input⟩
-        Passes layout () input "SM_SCALE" input.scale_softmax ∧
-        Derives layout env () input [] input.softcap 0 ∧
+abbrev KernelLayout (B Hk G D Lq Lk : ℕ)
+    (layout : Shared.LayoutOf (spec (𝕜 := ℝ) B Hk G D Lq Lk)) : Prop :=
+  let spec := spec (𝕜 := ℝ) B Hk G D Lq Lk
+  Shaped layout (layoutInputs B Hk G D Lq Lk) (layoutOutputs B Hk G D Lq) ∧
+    ∀ (env : SourceEnv) (input),
+      let outcome : Outcome _ _ _ := ⟨(), input, (), spec.f_math () input⟩
+      Passes layout () input "SM_SCALE" input.scale_softmax ∧
+      Derives layout env () input [] input.softcap 0 ∧
+      (∀ (b : Fin B) (i : Fin Lq) (h : Fin (Hk * G)) (d : Fin D),
         Reads layout env () input [b, i, h, d] (input.q b i h d) (env.value "Q")
-          (rowPlace env "qz" "qh" "qm" b h i + d * env.value "stride_qk") ∧
+          (rowPlace env "qz" "qh" "qm" b h i + d * env.value "stride_qk")) ∧
+      (∀ (b : Fin B) (j : Fin Lk) (g : Fin Hk) (d : Fin D),
         Reads layout env () input [b, j, g, d] (input.k b j g d) (env.value "K")
-          (rowPlace env "kz" "kh" "kn" b g j + d * env.value "stride_kk") ∧
+          (rowPlace env "kz" "kh" "kn" b g j + d * env.value "stride_kk")) ∧
+      (∀ (b : Fin B) (j : Fin Lk) (g : Fin Hk) (d : Fin D),
         Reads layout env () input [b, j, g, d] (input.v b j g d) (env.value "V")
-          (rowPlace env "vz" "vh" "vk" b g j + d * env.value "stride_vn") ∧
+          (rowPlace env "vz" "vh" "vk" b g j + d * env.value "stride_vn")) ∧
+      (∀ (b : Fin B) (i : Fin Lq) (h : Fin (Hk * G)) (d : Fin D),
         Writes layout env outcome [b, i, h, d] (outcome.output.o b i h d) (env.value "Out")
           (rowPlace env "oz" "oh" "om" b h i + d * env.value "stride_on")
           { tolerance := some (.scaled (5 / 100) (1 / 100000)) }
-          (some (outputMagnitude (input.problem b) (Sees (input.problem b) i) h i d)) ∧
+          (some (outputMagnitude (input.problem b) (Sees (input.problem b) i) h i d))) ∧
+      (∀ (b : Fin B) (i : Fin Lq) (h : Fin (Hk * G)),
         Writes layout env outcome [b, h, i] (outcome.output.softmax_lse b h i) (env.value "LSE")
-          (rowPlace env "lse_z" "lse_h" "lse_m" b h i) { tolerance := some logSumTolerance }
+          (rowPlace env "lse_z" "lse_h" "lse_m" b h i) { tolerance := some logSumTolerance })
+
+open AMDGPU.Shared.Flash2 in
+def LayoutExpected : Prop :=
+  ∀ (B Hk G D Lq Lk : ℕ),
+    let spec := spec (𝕜 := ℝ) B Hk G D Lq Lk
+    ∃ layout, spec.Layout = some layout ∧ KernelLayout B Hk G D Lq Lk layout
 
 end AMDGPU.AITER.AttnFwd
 

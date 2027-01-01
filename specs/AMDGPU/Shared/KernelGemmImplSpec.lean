@@ -217,42 +217,75 @@ def GemmArguments (layout : Spec.Layout State In Out) (env : SourceEnv) (state :
   Derives layout env state input [] K (gemmSize env "SHAPE_K" "shape_k") ∧
   Passes layout state input "kNumGroups" G
 
-/-- Where the kernel reads `a` and `b`, or their codes, and the groups' rows. -/
+/-- The shape of `a`, or of its codes: one matrix that the groups share or one for each group, which is
+stored by columns in a k-grouped GEMM. `b` is alike, with its own groups. -/
+def aShape (t : GemmType) (M K G : ℕ) (Ks : Fin G → ℕ) : Spec.Shape :=
+  match t with
+  | .normal | .mGroupedContiguous => dims [M, K]
+  | .mGroupedMasked | .batched => dims [G, M, K]
+  | .kGroupedContiguous => .dim G fun g => dims [Ks g, M]
+
+def bShape (t : GemmType) (N K G : ℕ) (Ks : Fin G → ℕ) : Spec.Shape :=
+  match t with
+  | .normal => dims [N, K]
+  | .mGroupedContiguous | .mGroupedMasked | .batched => dims [G, N, K]
+  | .kGroupedContiguous => .dim G fun g => dims [Ks g, N]
+
+/-- The groups of the rows with their alignment, the rows of each group with their block, or the columns
+of each group. -/
+def groupShapes (t : GemmType) (M G : ℕ) : List Spec.Shape :=
+  match t with
+  | .normal | .batched => []
+  | .mGroupedContiguous => [dims [M], .scalar]
+  | .mGroupedMasked => [dims [G], .scalar]
+  | .kGroupedContiguous => [dims [G]]
+
+/-- Where the kernel reads `a` and `b`, or their codes, and the groups' rows. Each tensor has its own indices,
+so that it is read also where another one is empty. -/
 def OperandsRead (layout : Spec.Layout State In Out) (env : SourceEnv) (state : State) (input : In)
     (majorA majorB : Option String) (a b : OperandMap) :
     (t : GemmType) → GemmIn 𝕜 M N K G Ks t → Prop
-  | .normal, p => ∀ (m : Fin M) (n : Fin N) (k : Fin K),
-    Reads layout env state input [m, k] (p.a m k) (env.value a.name) (matrixPlace env majorA a.name m k)
-      (a.storage env majorA M K 1) ∧
-    Reads layout env state input [n, k] (p.b n k) (env.value b.name) (matrixPlace env majorB b.name n k)
+  | .normal, p =>
+    (∀ (m : Fin M) (k : Fin K),
+      Reads layout env state input [m, k] (p.a m k) (env.value a.name)
+        (matrixPlace env majorA a.name m k) (a.storage env majorA M K 1)) ∧
+    ∀ (n : Fin N) (k : Fin K), Reads layout env state input [n, k] (p.b n k) (env.value b.name) (matrixPlace env majorB b.name n k)
       (b.storage env majorB N K 1)
-  | .mGroupedContiguous, p => ∀ (g : Fin G) (m : Fin M) (n : Fin N) (k : Fin K),
-    Reads layout env state input [m, k] (p.a m k) (env.value a.name) (matrixPlace env none a.name m k)
-      (a.storage env none M K 1) ∧
-    Reads layout env state input [g, n, k] (p.b g n k) (env.value b.name)
-      (groupedPlace env majorB b.name N K g n k) (b.storage env majorB N K G) ∧
-    Reads layout env state input [m] (p.grouped_layout m) (env.value "grouped_layout") m ∧
+  | .mGroupedContiguous, p =>
+    (∀ (m : Fin M) (k : Fin K),
+      Reads layout env state input [m, k] (p.a m k) (env.value a.name) (matrixPlace env none a.name m k)
+        (a.storage env none M K 1)) ∧
+    (∀ (g : Fin G) (n : Fin N) (k : Fin K),
+      Reads layout env state input [g, n, k] (p.b g n k) (env.value b.name)
+        (groupedPlace env majorB b.name N K g n k) (b.storage env majorB N K G)) ∧
+    (∀ m : Fin M,
+      Reads layout env state input [m] (p.grouped_layout m) (env.value "grouped_layout") m) ∧
     Passes layout state input "BLOCK_M" p.mk_alignment
-  | .mGroupedMasked, p => ∀ (g : Fin G) (m : Fin M) (n : Fin N) (k : Fin K),
-    Reads layout env state input [g, m, k] (p.a g m k) (env.value a.name)
-      (groupedPlace env none a.name M K g m k) (a.storage env none M K G) ∧
-    Reads layout env state input [g, n, k] (p.b g n k) (env.value b.name)
-      (groupedPlace env majorB b.name N K g n k) (b.storage env majorB N K G) ∧
-    Reads layout env state input [g] (p.masked_m g) (env.value "grouped_layout") g ∧
+  | .mGroupedMasked, p =>
+    (∀ (g : Fin G) (m : Fin M) (k : Fin K),
+      Reads layout env state input [g, m, k] (p.a g m k) (env.value a.name)
+        (groupedPlace env none a.name M K g m k) (a.storage env none M K G)) ∧
+    (∀ (g : Fin G) (n : Fin N) (k : Fin K),
+      Reads layout env state input [g, n, k] (p.b g n k) (env.value b.name)
+        (groupedPlace env majorB b.name N K g n k) (b.storage env majorB N K G)) ∧
+    (∀ g : Fin G, Reads layout env state input [g] (p.masked_m g) (env.value "grouped_layout") g) ∧
     Passes layout state input "BLOCK_M" p.block_m
-  | .kGroupedContiguous, p => ∀ (g : Fin G) (m : Fin M) (n : Fin N) (k : Fin (Ks g)),
-    Reads layout env state input [g, k, m] (p.a g k m) (env.value a.name)
-      (m + (kStart Ks g + k) * mapStride env a.name 1)
-      (mapStorage a.swizzle a.atom a.rows a.depth [M, K]) ∧
-    Reads layout env state input [g, k, n] (p.b g k n) (env.value b.name)
-      (n + (kStart Ks g + k) * mapStride env b.name 1)
-      (mapStorage b.swizzle b.atom b.rows b.depth [N, K]) ∧
-    Derives layout env state input [g] (Ks g) (env.array "grouped_layout" g)
-  | .batched, p => ∀ (g : Fin G) (m : Fin M) (n : Fin N) (k : Fin K),
-    Reads layout env state input [g, m, k] (p.a g m k) (env.value a.name)
-      (g * mapStride env a.name 2 + matrixPlace env majorA a.name m k)
-      (a.storage env majorA M K 1 [G]) ∧
-    Reads layout env state input [g, n, k] (p.b g n k) (env.value b.name)
+  | .kGroupedContiguous, p =>
+    (∀ (g : Fin G) (m : Fin M) (k : Fin (Ks g)),
+      Reads layout env state input [g, k, m] (p.a g k m) (env.value a.name)
+        (m + (kStart Ks g + k) * mapStride env a.name 1)
+        (mapStorage a.swizzle a.atom a.rows a.depth [M, K])) ∧
+    (∀ (g : Fin G) (n : Fin N) (k : Fin (Ks g)),
+      Reads layout env state input [g, k, n] (p.b g k n) (env.value b.name)
+        (n + (kStart Ks g + k) * mapStride env b.name 1)
+        (mapStorage b.swizzle b.atom b.rows b.depth [N, K])) ∧
+    ∀ g : Fin G, Derives layout env state input [g] (Ks g) (env.array "grouped_layout" g)
+  | .batched, p =>
+    (∀ (g : Fin G) (m : Fin M) (k : Fin K),
+      Reads layout env state input [g, m, k] (p.a g m k) (env.value a.name)
+        (g * mapStride env a.name 2 + matrixPlace env majorA a.name m k)
+        (a.storage env majorA M K 1 [G])) ∧
+    ∀ (g : Fin G) (n : Fin N) (k : Fin K), Reads layout env state input [g, n, k] (p.b g n k) (env.value b.name)
       (g * mapStride env b.name 2 + matrixPlace env majorB b.name n k)
       (b.storage env majorB N K 1 [G])
 

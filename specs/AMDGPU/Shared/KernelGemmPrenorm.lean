@@ -80,16 +80,21 @@ theorem prenorm_magnitudes {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] {M N K 
 /-- The layout of either prenorm kernel. -/
 macro "prenorm_layout" : tactic =>
   `(tactic| (
-    refine ⟨_, rfl, rfl, rfl, ?_⟩
-    intro env input m n k s edge
+    refine ⟨_, rfl, rfl, ?_⟩
+    intro env input
     refine ⟨by passes_at 3, by passes_at 4, by passes_at 5, by passes_at 6, ?_, ?_, ?_, ?_, ?_⟩
-    · reads_at 0; rfl
-    · reads_at 1; rfl
-    · derives_at 2
+    · intro m k
+      reads_at 0; rfl
+    · intro n k
+      reads_at 1; rfl
+    · intro edge
+      derives_at 2
       exact split_start_eq _ _ _ _ _
-    · writes_at 0 scaled by (prenorm_magnitudes input s m).1 n
+    · intro m n s
+      writes_at 0 scaled by (prenorm_magnitudes input s m).1 n
       exact split_offset_eq _ _ _ _ _ _
-    · writes_at 1 scaled by (prenorm_values input s m).2))
+    · intro m s
+      writes_at 1 scaled by (prenorm_values input s m).2))
 
 theorem prenorm_layout_expected : PrenormLayoutExpected := by
   intro 𝕜 _ _ M N K S

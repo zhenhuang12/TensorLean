@@ -231,46 +231,70 @@ theorem convert_dq_pre_expected : ConvertDqPreExpected := by
 
 theorem dot_do_o_layout_expected : DotDoOLayoutExpected := by
   intro B H D seqlen_q clear
-  cases clear <;> refine ⟨_, rfl, rfl, ?_⟩ <;> intro env tiles tile state input b i h d
-  · refine ⟨by derives_at 2; rfl, by passes_at 3, by passes_at 4, ?_, ?_, ?_, ?_, by simp⟩
-    · reads_at 0; rfl
-    · reads_at 1; rfl
-    · reads_at 23; accum_order tile
-    · writes_at 0; rfl
-  · refine ⟨by derives_at 2; rfl, by passes_at 3, by passes_at 4, ?_, ?_, ?_, ?_, fun _ => ?_⟩
-    · reads_at 0; rfl
-    · reads_at 1; rfl
-    · reads_at 23; accum_order tile
-    · writes_at 0; rfl
+  cases clear <;> refine ⟨_, rfl, rfl, ?_⟩ <;> intro env tiles tile state input
+  · refine ⟨fun b => by derives_at 2; rfl, by passes_at 3, by passes_at 4, ?_, ?_, ?_, ?_,
+      fun b i h d => by simp⟩
+    · intro b i h d
+      reads_at 0; rfl
+    · intro b i h d
+      reads_at 1; rfl
+    · intro b i h d
+      reads_at 23; accum_order tile
+    · intro b i h
+      writes_at 0; rfl
+  · refine ⟨fun b => by derives_at 2; rfl, by passes_at 3, by passes_at 4, ?_, ?_, ?_, ?_,
+      fun b i h d _ => ?_⟩
+    · intro b i h d
+      reads_at 0; rfl
+    · intro b i h d
+      reads_at 1; rfl
+    · intro b i h d
+      reads_at 23; accum_order tile
+    · intro b i h
+      writes_at 0; rfl
     · writes_at 1; accum_order tile
 
 theorem dq_dk_dv_layout_expected : DqDkDvLayoutExpected := by
   intro B Hk G D Lk Nsplit seqlen_q seqlen_k
   refine ⟨_, rfl, rfl, ?_⟩
-  intro env tiles tile state input s b i j h g d
-  refine ⟨by derives_at 3; rfl, by derives_at 4; rfl, by derives_at 15; rfl,
-    fun key => by derives_at 14; rfl, ?_, ?_, ?_, ?_, by passes_at 5, by passes_at 8, by passes_at 6, by passes_at 7,
+  intro env tiles tile state input
+  refine ⟨fun b => by derives_at 3; rfl, fun b => by derives_at 4; rfl, by derives_at 15; rfl,
+    fun key => by derives_at 14; rfl, ?_, ?_, ?_, ?_, by passes_at 5, by passes_at 8, by passes_at 6,
+    by passes_at 7,
     ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · reads_at 0; rfl
-  · reads_at 1; rfl
-  · reads_at 2; rfl
-  · reads_at 10; rfl
-  · refine reads_of 9 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
+  · intro b i h d
+    reads_at 0; rfl
+  · intro b j g d
+    reads_at 1; rfl
+  · intro b j g d
+    reads_at 2; rfl
+  · intro b i h d
+    reads_at 10; rfl
+  · intro b h
+    refine reads_of 9 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
     · exact optional_entries input.alibi_slopes b h
     · evaluate_layout
-  · reads_at 11; rfl
-  · reads_at 12; rfl
-  · reads_at 13; accum_order tile
-  · writes_at 0 scaled by dq_magnitude_eq input b state s i h d; accum_order tile
-  · writes_at 1 scaled by dk_magnitude_eq input b j h d; rfl
-  · writes_at 2 scaled by dv_magnitude_eq input b j h d; rfl
+  · intro b i h
+    reads_at 11; rfl
+  · intro b i h
+    reads_at 12; rfl
+  · intro s b i h d
+    reads_at 13; accum_order tile
+  · intro s b i h d
+    writes_at 0 scaled by dq_magnitude_eq input b state s i h d; accum_order tile
+  · intro b j h d
+    writes_at 1 scaled by dk_magnitude_eq input b j h d; rfl
+  · intro b j h d
+    writes_at 2 scaled by dv_magnitude_eq input b j h d; rfl
 
 theorem convert_dq_layout_expected : ConvertDqLayoutExpected := by
   intro Nsplit B H D seqlen_q
   refine ⟨_, rfl, rfl, ?_⟩
-  intro env tiles tile input s b i h d
-  refine ⟨by derives_at 1; rfl, by passes_at 3, by passes_at 2, ?_, ?_⟩
-  · reads_at 0; accum_order tile
-  · writes_at 0 scaled by rfl; rfl
+  intro env tiles tile input
+  refine ⟨fun b => by derives_at 1; rfl, by passes_at 3, by passes_at 2, ?_, ?_⟩
+  · intro s b i h d
+    reads_at 0; accum_order tile
+  · intro b i h d
+    writes_at 0 scaled by rfl; rfl
 
 end AMDGPU.Shared.Flash2

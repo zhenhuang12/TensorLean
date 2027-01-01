@@ -21,9 +21,9 @@ permissions:
   contents: read
 
 jobs:
-  checks:
+  lint:
     runs-on: ubuntu-24.04
-    timeout-minutes: 350
+    timeout-minutes: 30
     steps:
       - &main-checkout
         uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
@@ -42,13 +42,25 @@ jobs:
           path: proofs
           persist-credentials: false
           fetch-depth: 0
-      - name: Locate LLVM for embedded AMDGPU metadata
-        run: |
-          test -x /usr/lib/llvm-18/bin/llvm-readobj
-          echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
       - name: Check references, coverage and imports
         run: python3 -B scripts/lint/pre_commit.py --proofs proofs
-      - name: Install the pinned Lean toolchain
+
+  # The runner has 16 GB. Lake and leanchecker work on one module per thread, so two threads bound the memory.
+  compile:
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env: &lean-limits
+      LEAN_NUM_THREADS: '2'
+      MATHLIB_NO_CACHE_ON_UPDATE: '1'
+    steps:
+      # GitHub promises 14 GB of free disk. Mathlib, the proof repository and the compiled modules need about 20 GB.
+      - &free-disk
+        name: Remove the Android, .NET and Haskell tools of the runner image
+        run: sudo rm -rf /usr/local/lib/android /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+      - *main-checkout
+      - &lean-toolchain
+        name: Install the pinned Lean toolchain
         working-directory: ${{ runner.temp }}
         run: |
           curl -fsSL https://github.com/leanprover/elan/releases/download/v4.5.0/elan-x86_64-unknown-linux-gnu.tar.gz -o elan.tar.gz
@@ -56,40 +68,120 @@ jobs:
           tar -xzf elan.tar.gz elan-init
           ./elan-init -y --default-toolchain none --no-modify-path
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-      # The runner has 16 GB. Lake and leanchecker work on one module per thread, so two threads bound the memory.
-      - name: Compile and kernel-check all AMD modules
-        env:
-          MATHLIB_NO_CACHE_ON_UPDATE: '1'
-          LEAN_NUM_THREADS: '2'
+      - &mathlib-cache
+        run: lake -d lean exe cache get
+      - name: Compile all AMD modules
+        run: lake -d lean build AMDGPUCore
+      - name: Pack the compiled modules
+        run: tar --zstd -cf "$RUNNER_TEMP/amdgpu-build.tar.zst" -C lean/.lake/build .
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: amdgpu-build
+          path: ${{ runner.temp }}/amdgpu-build.tar.zst
+          compression-level: 0
+          retention-days: 1
+          if-no-files-found: error
+
+  kernel-check:
+    needs: compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    env: *lean-limits
+    steps:
+      - *free-disk
+      - *main-checkout
+      - *lean-toolchain
+      - *mathlib-cache
+      - &compiled-modules
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: amdgpu-build
+          path: ${{ runner.temp }}
+      - &unpack-modules
+        name: Unpack the compiled modules
         run: |
-          lake -d lean exe cache get
-          lake -d lean build AMDGPUCore
-          lake -d lean env leanchecker AMDGPU
-          python3 -m unittest discover -s tests/amdgpu
+          mkdir -p lean/.lake/build
+          tar --zstd -xf "$RUNNER_TEMP/amdgpu-build.tar.zst" -C lean/.lake/build
+          rm "$RUNNER_TEMP/amdgpu-build.tar.zst"
+      - name: Kernel-check one shard of the AMD modules
+        run: python3 tools/amdgpu/kernel_check.py --shard ${{ matrix.shard }} --of ${{ strategy.job-total }}
+
+  tests:
+    needs: compile
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env: *lean-limits
+    steps:
+      - *free-disk
+      - *main-checkout
+      - *proof-revision
+      - *proof-checkout
+      - &llvm
+        name: Locate LLVM for embedded AMDGPU metadata
+        run: |
+          test -x /usr/lib/llvm-18/bin/llvm-readobj
+          echo /usr/lib/llvm-18/bin >> "$GITHUB_PATH"
+      - *lean-toolchain
+      - *mathlib-cache
+      - *compiled-modules
+      - *unpack-modules
+      - run: python3 -m unittest discover -s tests/amdgpu
+
+  # verify.py compiles the modules of the contracts from source, so this job does not need the compiled ones.
+  contracts:
+    needs: lint
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [gfx950, gfx942]
+    env:
+      LEAN_NUM_THREADS: '2'
+      MATHLIB_NO_CACHE_ON_UPDATE: '1'
+      TARGET: ${{ matrix.target }}
+    steps:
+      - *free-disk
+      - *main-checkout
+      - *proof-revision
+      - *proof-checkout
+      - *llvm
+      - *lean-toolchain
+      - *mathlib-cache
       - name: Replay every declared pass against its independent Lean contract
-        env:
-          LEAN_NUM_THREADS: '2'
-          MATHLIB_NO_CACHE_ON_UPDATE: '1'
-        run: |
-          status=0
-          for target in gfx950 gfx942
-          do
-            python3 tools/amdgpu/verify.py --target "$target" --replay-passed --proofs proofs \
-              --output "$RUNNER_TEMP/contract-replay/$target" || status=1
-          done
-          exit "$status"
+        run: >-
+          python3 tools/amdgpu/verify.py --target "$TARGET" --replay-passed --proofs proofs
+          --output "$RUNNER_TEMP/contract-replay"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
-          name: contract-replay
-          path: ${{ runner.temp }}/contract-replay/*/report.json
+          name: contract-replay-${{ matrix.target }}
+          path: ${{ runner.temp }}/contract-replay/report.json
           if-no-files-found: warn
-      - name: Check vector copy and both captured FA2 launch ABIs
+      - name: Check vector copy and the captured FA2 launch ABI
         run: |
-          for target in gfx950 gfx942
+          python3 tools/amdgpu/verify.py --target "$TARGET" --case vector-copy
+          python3 tools/amdgpu/verify.py --target "$TARGET" --case fa2-launch
+
+  # The one result that stands for all jobs above, also for branch protection.
+  checks:
+    if: always()
+    needs: [lint, compile, kernel-check, tests, contracts]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Require the success of every job
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "$RESULTS"
+          for result in $RESULTS
           do
-            python3 tools/amdgpu/verify.py --target "$target" --case vector-copy
-            python3 tools/amdgpu/verify.py --target "$target" --case fa2-launch
+            test "$result" = success
           done
 
   replay:

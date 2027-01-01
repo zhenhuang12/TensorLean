@@ -160,48 +160,75 @@ def combineTolerance : Tolerance :=
   .byFormat [(.bf16, .scaled (16 / 1000) (1 / 100000)), (.fp16, .scaled (1 / 1000) (1 / 100000)),
     (.fp32, .scaled (24 / 1000000) (32 / 10000000000))]
 
+/-- The shapes of the inputs of the layout in order, its scalars, its conditions and the grid and block
+sizes included. -/
+def combineInputs (B H Dv : ℕ) (seqlen_q numSplits : Fin B → ℕ) : List Spec.Shape :=
+  [.dim B fun b => dims [numSplits b, H, seqlen_q b, Dv],
+   .dim B fun b => dims [numSplits b, H, seqlen_q b], dims [B], dims [B]] ++ scalars 7 ++
+  [dims [B]] ++ scalars 6 ++ [dims [B], dims [B], dims [B], dims [B], dims [B, B]] ++ scalars 5 ++
+  [dims [B], dims [3], dims [3], .dim B fun b => dims [seqlen_q b, H, Dv],
+   .dim B fun b => dims [H, seqlen_q b]]
+
+/-- The shapes of its outputs. -/
+def combineOutputs (B H Dv : ℕ) (seqlen_q : Fin B → ℕ) : List Spec.Shape :=
+  [.dim B fun b => dims [seqlen_q b, H, Dv], .dim B fun b => dims [H, seqlen_q b]]
+
 /-- Where combine reads the splits and writes the combined output. -/
-def CombineLayoutExpected : Prop :=
-  ∀ (B H Dv : ℕ) (seqlen_q numSplits : Fin B → ℕ),
-    let spec := FlashAttnFwdCombine_spec (𝕜 := ℝ) B H Dv seqlen_q numSplits
-    ∃ layout, spec.Layout = some layout ∧ layout.outputs.length = 2 ∧
-      ∀ (env : SourceEnv) (state) (input) (b : Fin B) (s : Fin (numSplits b)) (h : Fin H)
-        (i : Fin (seqlen_q b)) (e : Fin Dv),
-        let outcome : Outcome _ _ _ := ⟨state, input, spec.f_machine state input, ()⟩
-        let stride (tensor : String) (k : ℤ) := env.array ("params.stride_" ++ tensor) k
-        let index := batchIndex env b
-        let length := env.array "params.shape_LSE_partial" 0
-        let output := combineStart env b (stride "O" 0) (stride "O" 3) + i * stride "O" 0 +
-          h * stride "O" 2 + e
-        let logSum := combineStart env b 1 (stride "LSE" 2) + i + h * stride "LSE" 1
+abbrev CombineLayout (B H Dv : ℕ) (seqlen_q numSplits : Fin B → ℕ)
+    (layout : Shared.LayoutOf (FlashAttnFwdCombine_spec (𝕜 := ℝ) B H Dv seqlen_q numSplits)) : Prop :=
+  let spec := FlashAttnFwdCombine_spec (𝕜 := ℝ) B H Dv seqlen_q numSplits
+  Shaped layout (combineInputs B H Dv seqlen_q numSplits) (combineOutputs B H Dv seqlen_q) ∧
+    ∀ (env : SourceEnv) (state) (input),
+      let outcome : Outcome _ _ _ := ⟨state, input, spec.f_machine state input, ()⟩
+      let stride (tensor : String) (k : ℤ) := env.array ("params.stride_" ++ tensor) k
+      let index (b : Fin B) := batchIndex env b
+      let length := env.array "params.shape_LSE_partial" 0
+      let output (b : Fin B) (h : Fin H) (i : Fin (seqlen_q b)) (e : Fin Dv) :=
+        combineStart env b (stride "O" 0) (stride "O" 3) + i * stride "O" 0 +
+        h * stride "O" 2 + e
+      let logSum (b : Fin B) (h : Fin H) (i : Fin (seqlen_q b)) :=
+        combineStart env b 1 (stride "LSE" 2) + i + h * stride "LSE" 1
+      (∀ b : Fin B,
         Derives layout env state input [b] (numSplits b)
           (if env.value "params.num_splits_dynamic_ptr" ≠ 0 then
             env.array "params.num_splits_dynamic_ptr" b
-          else env.array "params.shape_LSE_partial" 1) ∧
+          else env.array "params.shape_LSE_partial" 1)) ∧
+      (∀ b : Fin B,
         Derives layout env state input [b] (seqlen_q b)
           (if env.value "Varlen" ≠ 0 then
-            if env.value "params.seqused" ≠ 0 then env.array "params.seqused" index
+            if env.value "params.seqused" ≠ 0 then env.array "params.seqused" (index b)
             else if env.value "params.cu_seqlens" ≠ 0 then
-              env.array "params.cu_seqlens" (index + 1) - env.array "params.cu_seqlens" index
+              env.array "params.cu_seqlens" (index b + 1) - env.array "params.cu_seqlens" (index b)
             else length
-          else length) ∧
+          else length)) ∧
+      (∀ (b : Fin B) (s : Fin (numSplits b)) (h : Fin H) (i : Fin (seqlen_q b)) (e : Fin Dv),
         Reads layout env state input [b, s, h, i, e] (input.oaccum b s h i e)
           (env.value "params.ptr_O_partial")
           (s * stride "O_partial" 2 +
             combineStart env b (stride "O_partial" 0) (stride "O_partial" 4) +
-            i * stride "O_partial" 0 + h * stride "O_partial" 3 + e) ∧
+            i * stride "O_partial" 0 + h * stride "O_partial" 3 + e)) ∧
+      (∀ (b : Fin B) (s : Fin (numSplits b)) (h : Fin H) (i : Fin (seqlen_q b)),
         Reads layout env state input [b, s, h, i] (input.softmax_lseaccum b s h i)
           (env.value "params.ptr_LSE_partial")
           (s * stride "LSE_partial" 1 + h * stride "LSE_partial" 2 + i +
-            combineStart env b 1 (stride "LSE_partial" 3)) ∧
-        Reads layout env state input [b, i, h, e] (state.o b i h e) (env.value "params.ptr_O") output ∧
+            combineStart env b 1 (stride "LSE_partial" 3))) ∧
+      (∀ (b : Fin B) (h : Fin H) (i : Fin (seqlen_q b)) (e : Fin Dv),
+        Reads layout env state input [b, i, h, e] (state.o b i h e) (env.value "params.ptr_O") (output b h i e)) ∧
+      (∀ (b : Fin B) (h : Fin H) (i : Fin (seqlen_q b)),
         Reads layout env state input [b, h, i] (state.softmax_lse b h i) (env.value "params.ptr_LSE")
-          logSum ∧
+          (logSum b h i)) ∧
+      (∀ (b : Fin B) (h : Fin H) (i : Fin (seqlen_q b)) (e : Fin Dv),
         Writes layout env outcome [b, i, h, e] (outcome.state.o b i h e) (env.value "params.ptr_O")
-          output { tolerance := some combineTolerance } (some (combinedMagnitude input b i h e)) ∧
+          (output b h i e) { tolerance := some combineTolerance } (some (combinedMagnitude input b i h e))) ∧
+      (∀ (b : Fin B) (h : Fin H) (i : Fin (seqlen_q b)),
         Writes layout env outcome [b, h, i] (outcome.state.softmax_lse b h i)
-          (env.value "params.ptr_LSE") logSum
-          { tolerance := some (.allclose (1 / 100000) (1 / 100000)) }
+          (env.value "params.ptr_LSE") (logSum b h i)
+          { tolerance := some (.allclose (1 / 100000) (1 / 100000)) })
+
+def CombineLayoutExpected : Prop :=
+  ∀ (B H Dv : ℕ) (seqlen_q numSplits : Fin B → ℕ),
+    let spec := FlashAttnFwdCombine_spec (𝕜 := ℝ) B H Dv seqlen_q numSplits
+    ∃ layout, spec.Layout = some layout ∧ CombineLayout B H Dv seqlen_q numSplits layout
 
 /-! ### `FlashAttnFwdSm90` -/
 
@@ -649,97 +676,153 @@ def ScratchCell {State In Out : Type} (layout : Spec.Layout State In Out) (env :
   ∃ view ∈ layout.outputs, storageOf env view = { workspace := true } ∧
     baseAt env view [] = some (env.value pointer) ∧ offsetAt env view [] = some 0
 
+/-- The shapes of the inputs of the layout in order, its scalars, its conditions and the grid and block
+sizes included. -/
+def forwardInputs (B Hk G D Dv Ro R2 : ℕ) (seqlen_q seqlen_k seqlen_knew numSplits : Fin B → ℕ) :
+    List Spec.Shape :=
+  [.dim B fun b => dims [seqlen_q b, Hk * G, D], .dim B fun b => dims [seqlen_q b, Hk * G, Dv],
+   dims [B], dims [B], dims [B], dims [B]] ++ scalars 7 ++
+  [.dim B fun b => dims [seqlen_knew b, Hk, D], .dim B fun b => dims [seqlen_knew b, Hk, Dv],
+   dims [Ro, R2], dims [Ro, R2]] ++ scalars 1 ++
+  [dims [B], .dim B fun b => dims [seqlen_k b + seqlen_knew b, Hk, D],
+   .dim B fun b => dims [seqlen_k b + seqlen_knew b, Hk, Dv],
+   .dim B fun b => dims [numSplits b, Hk * G, seqlen_q b, Dv],
+   .dim B fun b => dims [numSplits b, Hk * G, seqlen_q b],
+   .dim B fun b => dims [Hk * G, seqlen_q b, seqlen_k b + seqlen_knew b]] ++ scalars 14 ++
+  [dims [B]] ++ scalars 28 ++ [dims [B], dims [B], dims [B]] ++ scalars 3 ++ [dims [3], dims [3]]
+
+/-- The shapes of its outputs. -/
+def forwardOutputs (B Hk G D Dv : ℕ) (seqlen_q seqlen_k seqlen_knew numSplits : Fin B → ℕ) :
+    List Spec.Shape :=
+  scalars 1 ++ [.dim B fun b => dims [seqlen_k b + seqlen_knew b, Hk, D],
+   .dim B fun b => dims [seqlen_k b + seqlen_knew b, Hk, Dv],
+   .dim B fun b => dims [numSplits b, Hk * G, seqlen_q b, Dv],
+   .dim B fun b => dims [numSplits b, Hk * G, seqlen_q b]]
+
 /-- Where the forward reads its inputs and keeps the cache, the outputs and the log-sum-exps. The
 queries and the cache are given as values, a stored code times its scale. -/
-def ForwardLayoutExpected : Prop :=
-  ∀ (B Hk G D Dv Ro R2 : ℕ) (seqlen_q seqlen_k seqlen_knew numSplits : Fin B → ℕ),
-    let spec := FlashAttnFwdSm90_spec (𝕜 := ℝ) B Hk G D Dv Ro R2 seqlen_q seqlen_k seqlen_knew
+abbrev ForwardLayout (B Hk G D Dv Ro R2 : ℕ) (seqlen_q seqlen_k seqlen_knew numSplits : Fin B → ℕ)
+    (layout : Shared.LayoutOf (FlashAttnFwdSm90_spec (𝕜 := ℝ) B Hk G D Dv Ro R2 seqlen_q seqlen_k seqlen_knew
+      numSplits)) : Prop :=
+  let spec := FlashAttnFwdSm90_spec (𝕜 := ℝ) B Hk G D Dv Ro R2 seqlen_q seqlen_k seqlen_knew
       numSplits
-    ∃ layout, spec.Layout = some layout ∧ layout.outputs.length = 5 ∧
-      ∀ (env : SourceEnv) (blockM blockN queriesPerKey chunk : ℕ),
-      env.value "kBlockM" = blockM → env.array "CollectiveMainloop.TileShape_MNK" 1 = blockN →
-      env.value "mainloop.qhead_per_khead_divmod.divisor" = queriesPerKey →
-      env.value "mainloop.attention_chunk_divmod.divisor" = chunk →
-      ∀ (state) (input) (b : Fin B) (s : Fin (numSplits b)) (h : Fin (Hk * G)) (g : Fin Hk)
-        (i : Fin (seqlen_q b)) (j : Fin (seqlen_k b + seqlen_knew b)) (r : Fin (seqlen_knew b))
-        (d : Fin D) (e : Fin Dv) (p : Fin Ro) (c : Fin R2),
-        let outcome : Outcome _ _ _ := ⟨state, input, spec.f_machine state input, ()⟩
-        let given (name : String) := env.value ("mainloop." ++ name) ≠ 0
-        let cu := "mainloop.cu_seqlens_q"
-        let cuNew := "mainloop.cu_seqlens_k_new"
-        let partialO (k : ℤ) := env.array "epilogue.stride_O_partial" k
-        let partialLSE (k : ℤ) := env.array "epilogue.stride_LSE_partial" k
-        let cacheLength := usedLength env "mainloop.seqused_k" "mainloop.cu_seqlens_k"
-          (if given "ptr_pagetable" then
-            env.array "mainloop.shape_K" 0 * env.array "mainloop.shape_pagetable" 1
-          else env.array "mainloop.shape_K" 0) b
-        let keyOffset := cacheOffset env "mainloop.stride_K" b j g d
-        let valueOffset := cacheOffset env "mainloop.stride_V" b j g e
-        let keyNumber := env.array "mainloop.ptr_K" keyOffset * descale env "k" b g
-        let valueNumber := env.array "mainloop.ptr_V" valueOffset * descale env "v" b g
-        let outputBase := env.value (if StoresPartial env b then "epilogue.ptr_O_partial"
-          else "epilogue.ptr_O")
-        let outputOffset := if StoresPartial env b then
-            s * partialO 4 + (if env.value cu ≠ 0 then env.array cu b * partialO 0 else b * partialO 3) +
-              i * partialO 0 + h * partialO 2 + e
-          else denseOffset env "epilogue.stride_O" cu b i h + e
-        let logSumBase := env.value (if StoresPartial env b then "epilogue.ptr_LSE_partial"
-          else "epilogue.ptr_LSE")
-        let logSumOffset := if StoresPartial env b then
-            s * partialLSE 3 + h * partialLSE 1 + i +
-              (if env.value cu ≠ 0 then env.array cu b else b * partialLSE 2)
-          else (if env.value cu ≠ 0 then env.array cu b + i else (i : ℤ)) +
-            h * env.array "epilogue.stride_LSE" 1 + b * env.array "epilogue.stride_LSE" 2
+  Shaped layout (forwardInputs B Hk G D Dv Ro R2 seqlen_q seqlen_k seqlen_knew numSplits)
+      (forwardOutputs B Hk G D Dv seqlen_q seqlen_k seqlen_knew numSplits) ∧
+    ∀ (env : SourceEnv) (blockM blockN queriesPerKey chunk : ℕ),
+    env.value "kBlockM" = blockM → env.array "CollectiveMainloop.TileShape_MNK" 1 = blockN →
+    env.value "mainloop.qhead_per_khead_divmod.divisor" = queriesPerKey →
+    env.value "mainloop.attention_chunk_divmod.divisor" = chunk →
+    ∀ (state) (input),
+      let outcome : Outcome _ _ _ := ⟨state, input, spec.f_machine state input, ()⟩
+      let given (name : String) := env.value ("mainloop." ++ name) ≠ 0
+      let cu := "mainloop.cu_seqlens_q"
+      let cuNew := "mainloop.cu_seqlens_k_new"
+      let partialO (k : ℤ) := env.array "epilogue.stride_O_partial" k
+      let partialLSE (k : ℤ) := env.array "epilogue.stride_LSE_partial" k
+      let cacheLength (b : Fin B) := usedLength env "mainloop.seqused_k" "mainloop.cu_seqlens_k"
+        (if given "ptr_pagetable" then
+          env.array "mainloop.shape_K" 0 * env.array "mainloop.shape_pagetable" 1
+        else env.array "mainloop.shape_K" 0) b
+      let keyOffset (b : Fin B) (g : Fin Hk) (j : Fin (seqlen_k b + seqlen_knew b)) (d : Fin D) :=
+        cacheOffset env "mainloop.stride_K" b j g d
+      let valueOffset (b : Fin B) (g : Fin Hk) (j : Fin (seqlen_k b + seqlen_knew b)) (e : Fin Dv) :=
+        cacheOffset env "mainloop.stride_V" b j g e
+      let keyNumber (b : Fin B) (g : Fin Hk) (j : Fin (seqlen_k b + seqlen_knew b)) (d : Fin D) :=
+        env.array "mainloop.ptr_K" (keyOffset b g j d) * descale env "k" b g
+      let valueNumber (b : Fin B) (g : Fin Hk) (j : Fin (seqlen_k b + seqlen_knew b)) (e : Fin Dv) :=
+        env.array "mainloop.ptr_V" (valueOffset b g j e) * descale env "v" b g
+      let outputBase (b : Fin B) := env.value (if StoresPartial env b then "epilogue.ptr_O_partial"
+        else "epilogue.ptr_O")
+      let outputOffset (b : Fin B) (s : Fin (numSplits b)) (h : Fin (Hk * G)) (i : Fin (seqlen_q b))
+          (e : Fin Dv) :=
+        if StoresPartial env b then
+          s * partialO 4 + (if env.value cu ≠ 0 then env.array cu b * partialO 0 else b * partialO 3) +
+            i * partialO 0 + h * partialO 2 + e
+        else denseOffset env "epilogue.stride_O" cu b i h + e
+      let logSumBase (b : Fin B) := env.value (if StoresPartial env b then "epilogue.ptr_LSE_partial"
+        else "epilogue.ptr_LSE")
+      let logSumOffset (b : Fin B) (s : Fin (numSplits b)) (h : Fin (Hk * G)) (i : Fin (seqlen_q b)) :=
+        if StoresPartial env b then
+          s * partialLSE 3 + h * partialLSE 1 + i +
+            (if env.value cu ≠ 0 then env.array cu b else b * partialLSE 2)
+        else (if env.value cu ≠ 0 then env.array cu b + i else (i : ℤ)) +
+          h * env.array "epilogue.stride_LSE" 1 + b * env.array "epilogue.stride_LSE" 2
+      (∀ b : Fin B,
         Derives layout env state input [b] (seqlen_q b)
-          (usedLength env "mainloop.seqused_q" cu (env.array "mainloop.shape_Q" 0) b) ∧
+          (usedLength env "mainloop.seqused_q" cu (env.array "mainloop.shape_Q" 0) b)) ∧
+      (∀ b : Fin B,
         Derives layout env state input [b] (seqlen_k b)
-          (cacheLength - if given "leftpad_k" then env.array "mainloop.leftpad_k" b else 0) ∧
+          (cacheLength b - if given "leftpad_k" then env.array "mainloop.leftpad_k" b else 0)) ∧
+      (∀ b : Fin B,
         Derives layout env state input [b] (seqlen_knew b)
           (if env.value "AppendKV" ≠ 0 then
-            problemLengthOf env cuNew (env.array "mainloop.shape_K_new" 0) b else 0) ∧
-        Derives layout env state input [b] (numSplits b) (splitCount env b) ∧
-        Passes layout state input "mainloop.softmax_scale_log2" input.softmax_scale_log2 ∧
-        Passes layout state input "mainloop.softcap_val" input.softcap_val ∧
-        Passes layout state input "HasQv" input.qv.isSome ∧
-        Passes layout state input "mainloop.window_size_left" input.window_size_left ∧
-        Passes layout state input "mainloop.window_size_right" input.window_size_right ∧
-        Passes layout state input "mainloop.attention_chunk_divmod.divisor" input.attention_chunk ∧
+            problemLengthOf env cuNew (env.array "mainloop.shape_K_new" 0) b else 0)) ∧
+      (∀ b : Fin B,
+        Derives layout env state input [b] (numSplits b) (splitCount env b)) ∧
+      Passes layout state input "mainloop.softmax_scale_log2" input.softmax_scale_log2 ∧
+      Passes layout state input "mainloop.softcap_val" input.softcap_val ∧
+      Passes layout state input "HasQv" input.qv.isSome ∧
+      Passes layout state input "mainloop.window_size_left" input.window_size_left ∧
+      Passes layout state input "mainloop.window_size_right" input.window_size_right ∧
+      Passes layout state input "mainloop.attention_chunk_divmod.divisor" input.attention_chunk ∧
+      (∀ (b : Fin B) (h : Fin (Hk * G)) (i : Fin (seqlen_q b)) (d : Fin D),
         Derives layout env state input [b, i, h, d] (input.q b i h d)
           (env.array "mainloop.ptr_Q" (denseOffset env "mainloop.stride_Q" cu b i h + d) *
             descale env "q" b ((h : ℤ).tdiv
-              ((env.array "mainloop.shape_Q" 2).tdiv (env.array "mainloop.shape_K" 2)))) ∧
+              ((env.array "mainloop.shape_Q" 2).tdiv (env.array "mainloop.shape_K" 2))))) ∧
+      (∀ (b : Fin B) (h : Fin (Hk * G)) (i : Fin (seqlen_q b)) (e : Fin Dv),
         Reads layout env state input [b, i, h, e] (input.qv.map fun qv => qv b i h e)
-          (env.value "mainloop.ptr_Qv") (denseOffset env "mainloop.stride_Qv" cu b i h + e) ∧
+          (env.value "mainloop.ptr_Qv") (denseOffset env "mainloop.stride_Qv" cu b i h + e)) ∧
+      (∀ (b : Fin B) (g : Fin Hk) (r : Fin (seqlen_knew b)) (d : Fin D),
         Reads layout env state input [b, r, g, d] (input.knew b r g d) (env.value "mainloop.ptr_K_new")
-          (denseOffset env "mainloop.stride_K_new" cuNew b r g + d) ∧
+          (denseOffset env "mainloop.stride_K_new" cuNew b r g + d)) ∧
+      (∀ (b : Fin B) (g : Fin Hk) (r : Fin (seqlen_knew b)) (e : Fin Dv),
         Reads layout env state input [b, r, g, e] (input.vnew b r g e) (env.value "mainloop.ptr_V_new")
-          (denseOffset env "mainloop.stride_V_new" cuNew b r g + e) ∧
+          (denseOffset env "mainloop.stride_V_new" cuNew b r g + e)) ∧
+      (∀ (p : Fin Ro) (c : Fin R2),
         Reads layout env state input [p, c] (input.rotary.map fun table => table.cos p c)
-          (env.value "mainloop.ptr_rotary_cos") (p * env.array "mainloop.stride_rotary_cos" 0 + c) ∧
+          (env.value "mainloop.ptr_rotary_cos") (p * env.array "mainloop.stride_rotary_cos" 0 + c)) ∧
+      (∀ (p : Fin Ro) (c : Fin R2),
         Reads layout env state input [p, c] (input.rotary.map fun table => table.sin p c)
-          (env.value "mainloop.ptr_rotary_sin") (p * env.array "mainloop.stride_rotary_sin" 0 + c) ∧
-        Passes layout state input "mainloop.is_rotary_interleaved"
-          (input.rotary.map fun table => table.interleaved) ∧
+          (env.value "mainloop.ptr_rotary_sin") (p * env.array "mainloop.stride_rotary_sin" 0 + c)) ∧
+      Passes layout state input "mainloop.is_rotary_interleaved"
+        (input.rotary.map fun table => table.interleaved) ∧
+      (∀ b : Fin B,
         Derives layout env state input [b] (input.rotary.map fun table => table.pos b)
-          (if given "seqlens_rotary" then env.array "mainloop.seqlens_rotary" b else cacheLength) ∧
-        Derives layout env state input [b, j, g, d] (state.k b j g d) keyNumber ∧
-        Derives layout env state input [b, j, g, e] (state.v b j g e) valueNumber ∧
-        Stores layout env outcome [b, j, g, d] (outcome.state.k b j g d) keyNumber ∧
-        Stores layout env outcome [b, j, g, e] (outcome.state.v b j g e) valueNumber ∧
-        Reads layout env state input [b, s, h, i, e] (state.oaccum b s h i e) outputBase
-          outputOffset ∧
-        Reads layout env state input [b, s, h, i] (state.softmax_lseaccum b s h i) logSumBase
-          logSumOffset ∧
-        Writes layout env outcome [b, s, h, i, e] (outcome.state.oaccum b s h i e) outputBase
-          outputOffset { tolerance := some outputTolerance }
-          (some (outputMagnitude (forwardProblem input state b) s h i e)) ∧
-        Writes layout env outcome [b, s, h, i] (outcome.state.softmax_lseaccum b s h i) logSumBase
-          logSumOffset { tolerance := some (.allclose (3 / 100) (13 / 10000000)) } ∧
-        ScratchCell layout env "scheduler.tile_count_semaphore" ∧
+          (if given "seqlens_rotary" then env.array "mainloop.seqlens_rotary" b else cacheLength b)) ∧
+      (∀ (b : Fin B) (g : Fin Hk) (j : Fin (seqlen_k b + seqlen_knew b)) (d : Fin D),
+        Derives layout env state input [b, j, g, d] (state.k b j g d) (keyNumber b g j d)) ∧
+      (∀ (b : Fin B) (g : Fin Hk) (j : Fin (seqlen_k b + seqlen_knew b)) (e : Fin Dv),
+        Derives layout env state input [b, j, g, e] (state.v b j g e) (valueNumber b g j e)) ∧
+      (∀ (b : Fin B) (g : Fin Hk) (j : Fin (seqlen_k b + seqlen_knew b)) (d : Fin D),
+        Stores layout env outcome [b, j, g, d] (outcome.state.k b j g d) (keyNumber b g j d)) ∧
+      (∀ (b : Fin B) (g : Fin Hk) (j : Fin (seqlen_k b + seqlen_knew b)) (e : Fin Dv),
+        Stores layout env outcome [b, j, g, e] (outcome.state.v b j g e) (valueNumber b g j e)) ∧
+      (∀ (b : Fin B) (s : Fin (numSplits b)) (h : Fin (Hk * G)) (i : Fin (seqlen_q b)) (e : Fin Dv),
+        Reads layout env state input [b, s, h, i, e] (state.oaccum b s h i e) (outputBase b)
+          (outputOffset b s h i e)) ∧
+      (∀ (b : Fin B) (s : Fin (numSplits b)) (h : Fin (Hk * G)) (i : Fin (seqlen_q b)),
+        Reads layout env state input [b, s, h, i] (state.softmax_lseaccum b s h i) (logSumBase b)
+          (logSumOffset b s h i)) ∧
+      (∀ (b : Fin B) (s : Fin (numSplits b)) (h : Fin (Hk * G)) (i : Fin (seqlen_q b)) (e : Fin Dv),
+        Writes layout env outcome [b, s, h, i, e] (outcome.state.oaccum b s h i e) (outputBase b)
+          (outputOffset b s h i e) { tolerance := some outputTolerance }
+          (some (outputMagnitude (forwardProblem input state b) s h i e))) ∧
+      (∀ (b : Fin B) (s : Fin (numSplits b)) (h : Fin (Hk * G)) (i : Fin (seqlen_q b)),
+        Writes layout env outcome [b, s, h, i] (outcome.state.softmax_lseaccum b s h i) (logSumBase b)
+          (logSumOffset b s h i) { tolerance := some (.allclose (3 / 100) (13 / 10000000)) }) ∧
+      ScratchCell layout env "scheduler.tile_count_semaphore" ∧
+      (∀ (b : Fin B) (h : Fin (Hk * G)) (i : Fin (seqlen_q b)) (j : Fin (seqlen_k b + seqlen_knew b)),
         Derives layout env state input [b, h, i, j] (input.keySplit b h i j)
           (if env.value "Split" ≠ 0 then
             (splitBlocks env blockM blockN queriesPerKey chunk).split (seqlen_q b)
               (seqlen_k b + seqlen_knew b) h i (numSplits b) j
-          else 0)
+          else 0))
+
+def ForwardLayoutExpected : Prop :=
+  ∀ (B Hk G D Dv Ro R2 : ℕ) (seqlen_q seqlen_k seqlen_knew numSplits : Fin B → ℕ),
+    let spec := FlashAttnFwdSm90_spec (𝕜 := ℝ) B Hk G D Dv Ro R2 seqlen_q seqlen_k seqlen_knew
+      numSplits
+    ∃ layout, spec.Layout = some layout ∧ ForwardLayout B Hk G D Dv Ro R2 seqlen_q seqlen_k seqlen_knew numSplits layout
 
 end AMDGPU.Shared.Flash3
