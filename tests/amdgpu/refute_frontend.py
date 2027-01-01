@@ -464,8 +464,9 @@ MUTANTS = {
     "recover-bare": (
         [("SourceAsserts", "require (depth != 0 || (trimLeft text).head? == some '(')", "require true")],
         "MarksExpected",
-        'fun holds => absurd ((((holds "a.py" 2).2.2 "# TENSORLEAN_ASSERT".toList []).2 0 (.inl (by decide +kernel))).2 '
-        "(by decide +kernel) |>.1 rfl (by decide +kernel)) (by decide +kernel)",
+        'fun holds => absurd ((((holds "a.py" 2).2.2 "# TENSORLEAN_ASSERT".toList []).2 0 (.inl '
+        "⟨[], [' '], [], rfl, by simp, by decide⟩)).2 ⟨[], _, rfl, by simp⟩ |>.1 rfl (by decide +kernel)) "
+        "(by decide +kernel)",
     ),
     "line-range": (
         [("LineInfo", '  require (0 < lineRange) s!"byte {start + 14}: line range 0"\n', "")],
@@ -631,68 +632,227 @@ MUTANTS = {
         "ModeChangesExpected",
         "fun holds => absurd holds.2.2.2.2 (by decide +kernel)",
     ),
+    "operand-scalar-shift": (
+        [
+            (
+                "Semantics.Instr",
+                "  | .shift64 _ _ amount value => scalarRegs amount ++ scalarRegs64 value",
+                "  | .shift64 _ _ amount _ => scalarRegs amount",
+            )
+        ],
+        "NamedReadsExpected",
+        "scalar_read (instr := .shift64 .lshl 0 (.scalar (.lit 1)) (.scalar (.reg 50))) (r := 50) 1 (by decide) (by decide +kernel)",
+    ),
+    "operand-scalar-scale": (
+        [
+            (
+                "Semantics.Instr",
+                "  | .packFp8 _ _ _ _ _ _ scale | .unpackFp8 _ _ _ _ scale => optionalScalarRegs scale",
+                "  | .packFp8 .. | .unpackFp8 .. => []",
+            )
+        ],
+        "NamedReadsExpected",
+        "scalar_read (instr := .unpackFp8 .gfx950 true 4 0 (some (.scalar (.reg 50)))) (r := 50) 0x40000000 (by decide) (by decide +kernel)",
+    ),
+    "operand-vector-shift": (
+        [
+            (
+                "Semantics.Instr",
+                "  | .shift64 _ _ amount value => srcRegs amount ++ srcRegs64 value",
+                "  | .shift64 _ _ amount _ => srcRegs amount",
+            )
+        ],
+        "NamedReadsExpected",
+        "vector_read (instr := .shift64 .lshl 0 (.scalar (.lit 1)) (.vgpr 2)) (r := 2) 1 (by decide) (by decide +kernel)",
+    ),
+    "operand-vector-compare": (
+        [
+            (
+                "Semantics.Instr",
+                "  | .vcmpLtF64 _ a b => srcRegs64 a.source ++ srcRegs64 b.source",
+                "  | .vcmpLtF64 _ a _ => srcRegs64 a.source",
+            )
+        ],
+        "NamedReadsExpected",
+        "vector_read (instr := .vcmpLtF64 4 ⟨.vgpr 0, false⟩ ⟨.vgpr 2, false⟩) (r := 3) 0x40000000 (by decide) (by decide +kernel)",
+    ),
+    "result-scalar": (
+        [("Semantics.Instr", "  | .vcmpSdwa _ dst _ _ => [dst, dst + 1]", "  | .vcmpSdwa _ dst _ _ => [dst]")],
+        "NamedWritesExpected",
+        "scalar_write (instr := .vcmpSdwa .ltF32 4 ⟨.vgpr 0, .word, false⟩ ⟨.vgpr 0, .word, false⟩) (dst := 5) rfl (.tail _ (.head _)) (by decide)",
+    ),
+    "result-vector": (
+        [("Semantics.Instr", "  | .dsReadTr8 _ dst _ _ | .unpackFp8 _ _ dst _ _", "  | .dsReadTr8 _ dst _ _")],
+        "NamedWritesExpected",
+        "vector_write (instr := .unpackFp8 .gfx950 false 4 0 none) (dst := 4) rfl (.head _) (by decide)",
+    ),
+    "result-load": (
+        [
+            (
+                "Semantics.Instr",
+                "  | .sload count dst _ _ | .sloadOffset count dst _ _ _ => block dst count",
+                "  | .sload _ dst _ _ | .sloadOffset _ dst _ _ _ => [dst]",
+            )
+        ],
+        "NamedMemoryExpected",
+        "loaded (instr := .sload 2 4 0 0) (dst := 5) rfl (by decide) (by decide)",
+    ),
+    "literal-length-as-value": (
+        [
+            (
+                "Lowering.Binding",
+                "    | 'L' :: rest => skipArguments fuel (.type :: .list :: outer) rest",
+                "    | 'L' :: rest => skipArguments fuel (.value :: .list :: outer) rest",
+            )
+        ],
+        "AMDGPU.Lowering.Contract.EntryNameExact",
+        "fun holds => absurd ((holds _ _).2 enumeration) (by decide +kernel)",
+    ),
+    "literal-type-skipped": (
+        [
+            (
+                "Lowering.Binding",
+                "else (identifier (char :: rest)).map fun (_, rest) => (.named, rest)",
+                "else if char.isDigit then some (.value, rest) else none",
+            )
+        ],
+        "AMDGPU.Lowering.Contract.EntryNameExact",
+        "fun holds => absurd ((holds _ _).2 enumeration) (by decide +kernel)",
+    ),
+    "comment-trailing": (
+        [
+            (
+                "SourceAsserts",
+                "def isComment (line : Line) : Bool := (trimLeft line).head? == some '#'",
+                "def isComment (line : Line) : Bool := (trimLeft line).head? == some '#' || line.contains '#'",
+            )
+        ],
+        "WrongRecoversExpected",
+        "fun holds => absurd holds.2.1 (by decide +kernel)",
+    ),
+    "comment-trailing-marks": (
+        [
+            (
+                "SourceAsserts",
+                "def isComment (line : Line) : Bool := (trimLeft line).head? == some '#'",
+                "def isComment (line : Line) : Bool := (trimLeft line).head? == some '#' || line.contains '#'",
+            )
+        ],
+        "MarksExpected",
+        'fun holds => absurd ((((holds "a.py" 2).2.2 "y  # z)".toList []).2 1 (.inr (by decide))).1 (codeLine (by decide +kernel))) (by decide +kernel)',
+    ),
+    "comment-tab-only": (
+        [
+            (
+                "SourceAsserts",
+                "def trimLeft (line : Line) : Line := line.dropWhile Char.isWhitespace",
+                "def trimLeft (line : Line) : Line := line.dropWhile (fun char => char.isWhitespace || char == ';')",
+            )
+        ],
+        "MarksExpected",
+        'fun holds => absurd ((((holds "a.py" 2).2.2 ";# z)".toList []).2 1 (.inr (by decide))).1 (codeLine (by decide +kernel))) (by decide +kernel)',
+    ),
     "flush-fma-kept": (
-        [("DecodeMode", 'return .flush target (.three op false) dst a b c', 'return .fop3 target op dst a b c')],
+        [("DecodeMode", "return .flush target (.three op false) dst a b c", "return .fop3 target op dst a b c")],
         "InModeExpected",
         IN_MODE.format("0x3c0", "(.fop3 .gfx950 .fma 2 ⟨.vgpr 0, false⟩ ⟨.vgpr 0, false⟩ ⟨.vgpr 0, false⟩)"),
     ),
     "flush-compare-kept": (
-        [("DecodeMode", '| _ => .flushCompare op dst ⟨a, false, false⟩ ⟨b, false, false⟩', '| _ => .vcmp op dst a b')],
+        [("DecodeMode", "| _ => .flushCompare op dst ⟨a, false, false⟩ ⟨b, false, false⟩", "| _ => .vcmp op dst a b")],
         "InModeExpected",
         IN_MODE.format("0x3c0", "(.vcmp .ltF32 4 (.scalar (.lit 0)) (.scalar (.lit 0)))"),
     ),
     "flush-packed-kept": (
-        [("DecodeMode", 'return .flushPacked target .fma dst (pair a) (pair b) (pair c)', 'return .pkFma target dst a b c')],
+        [
+            (
+                "DecodeMode",
+                "return .flushPacked target .fma dst (pair a) (pair b) (pair c)",
+                "return .pkFma target dst a b c",
+            )
+        ],
         "InModeExpected",
         IN_MODE.format("0x3c0", "(.pkFma .gfx950 2 0 0 0)"),
     ),
     "flush-fp8-passes": (
-        [("DecodeMode", '.error "FP8 conversion with flushed denormals"', 'return own')],
+        [("DecodeMode", '.error "FP8 conversion with flushed denormals"', "return own")],
         "InModeExpected",
         IN_MODE.format("0x3c0", "(.packFp8 .gfx950 false false 2 0 0 none)"),
     ),
     "flush-dpp-passes": (
-        [("DecodeMode", '  | .fop2Dpp target _ keep op dst a b select => return .fop2Dpp target true keep op dst a b select\n', '  | .fop2Dpp .. => return own\n')],
+        [
+            (
+                "DecodeMode",
+                "  | .fop2Dpp target _ keep op dst a b select => return .fop2Dpp target true keep op dst a b select\n",
+                "  | .fop2Dpp .. => return own\n",
+            )
+        ],
         "InModeExpected",
         IN_MODE.format("0x3c0", "(.fop2Dpp .gfx950 false true .add 2 0 0 .rowBcast31)"),
     ),
     "flush-lds-add-passes": (
-        [("DecodeMode", 'require (!(op matches .addF32 _)) "LDS float addition with flushed denormals"', 'require true ""')],
+        [
+            (
+                "DecodeMode",
+                'require (!(op matches .addF32 _)) "LDS float addition with flushed denormals"',
+                'require true ""',
+            )
+        ],
         "InModeExpected",
         IN_MODE.format("0x3c0", "(.atomic (.addF32 .gfx950) none (.lds 0 0) 0 0)"),
     ),
     "ieee-clamp-unneeded": (
-        [("DecodeMode", '| .fclamp2 .. | .fclamp3 .. => true', '| .fclamp2 .. | .fclamp3 .. => false')],
+        [("DecodeMode", "| .fclamp2 .. | .fclamp3 .. => true", "| .fclamp2 .. | .fclamp3 .. => false")],
         "InModeExpected",
         IN_MODE.format("0x0f0", "(.fclamp2 .gfx950 .add 2 ⟨.vgpr 0, false⟩ ⟨.vgpr 0, false⟩)"),
     ),
     "ieee-max3-unneeded": (
-        [("DecodeMode", '=> op ≠ .fma', '=> false')],
+        [("DecodeMode", "=> op ≠ .fma", "=> false")],
         "InModeExpected",
         IN_MODE.format("0x0f0", "(.fop3 .gfx950 .max3 2 ⟨.vgpr 0, false⟩ ⟨.vgpr 0, false⟩ ⟨.vgpr 0, false⟩)"),
     ),
     "overflow-mfma-passes": (
-        [("DecodeMode", ' | .vop2 (.cvtPkF16F32 _) .. | .mfma .. =>', ' | .vop2 (.cvtPkF16F32 _) .. =>')],
+        [("DecodeMode", " | .vop2 (.cvtPkF16F32 _) .. | .mfma .. =>", " | .vop2 (.cvtPkF16F32 _) .. =>")],
         "InModeExpected",
         IN_MODE.format("0x8003f0", "(.mfma .gfx950 .m32x32x8 0 0 0 (.inr 0))"),
     ),
     "overflow-binary16-passes": (
-        [("DecodeMode", '| .f16 .. | .pkF16 .. => .error "binary16 operation with FP16_OVFL"', '| .f16 .. => .error "binary16 operation with FP16_OVFL"')],
+        [
+            (
+                "DecodeMode",
+                '| .f16 .. | .pkF16 .. => .error "binary16 operation with FP16_OVFL"',
+                '| .f16 .. => .error "binary16 operation with FP16_OVFL"',
+            )
+        ],
         "InModeExpected",
-        IN_MODE.format("0x8003f0", "(.pkF16 .gfx950 .add 2 (⟨.vgpr 0, false, false⟩, ⟨.vgpr 0, false, false⟩) (⟨.vgpr 0, false, false⟩, ⟨.vgpr 0, false, false⟩) (⟨.vgpr 0, false, false⟩, ⟨.vgpr 0, false, false⟩))"),
+        IN_MODE.format(
+            "0x8003f0",
+            "(.pkF16 .gfx950 .add 2 (⟨.vgpr 0, false, false⟩, ⟨.vgpr 0, false, false⟩) (⟨.vgpr 0, false, false⟩, ⟨.vgpr 0, false, false⟩) (⟨.vgpr 0, false, false⟩, ⟨.vgpr 0, false, false⟩))",
+        ),
     ),
     "flush-sdwa-passes": (
-        [("DecodeMode", 'require (op matches .i32 _ | .u32 _ | .u16 _) "SDWA with flushed denormals"', 'require true ""')],
+        [
+            (
+                "DecodeMode",
+                'require (op matches .i32 _ | .u32 _ | .u16 _) "SDWA with flushed denormals"',
+                'require true ""',
+            )
+        ],
         "InModeExpected",
         IN_MODE.format("0x3c0", "(.vcmpSdwa .ltF32 4 ⟨.vgpr 0, .word, false⟩ ⟨.vgpr 0, .word, false⟩)"),
     ),
     "flush-again": (
-        [("DecodeMode", '| .flush .. | .flushCompare .. | .flushPacked .. | .flushScale .. | .flushFmas .. | .movIndexed .. =>\n    .error "instruction that already has a mode"', '| .flush .. | .flushCompare .. | .flushPacked .. | .flushScale .. | .flushFmas .. | .movIndexed .. => return own')],
+        [
+            (
+                "DecodeMode",
+                '| .flush .. | .flushCompare .. | .flushPacked .. | .flushScale .. | .flushFmas .. | .movIndexed .. =>\n    .error "instruction that already has a mode"',
+                "| .flush .. | .flushCompare .. | .flushPacked .. | .flushScale .. | .flushFmas .. | .movIndexed .. => return own",
+            )
+        ],
         "InModeExpected",
         IN_MODE.format("0x3c0", "(.movIndexed 8 2 0)"),
     ),
     "index-accumulation": (
-        [("DecodeMode", 'require (dst < accReg && src < accReg)', 'require (dst < accReg)')],
+        [("DecodeMode", "require (dst < accReg && src < accReg)", "require (dst < accReg)")],
         "InModeExpected",
         IN_MODE.format("0x80003f0", "(.vop1 .mov 2 (.vgpr 300))"),
     ),
@@ -733,7 +893,7 @@ MUTANTS = {
             )
         ],
         "MarksExpected",
-        'fun holds => absurd ((((holds "a.py" 2).2.2 "y)".toList []).2 1 (.inr (by decide))).1 (by decide +kernel)) '
+        'fun holds => absurd ((((holds "a.py" 2).2.2 "y)".toList []).2 1 (.inr (by decide))).1 (codeLine (by decide +kernel))) '
         "(by decide +kernel)",
     ),
     "recover-behind": (
@@ -745,7 +905,7 @@ MUTANTS = {
             )
         ],
         "MarksExpected",
-        'fun holds => absurd ((((holds "a.py" 2).2.2 "# y) z".toList []).2 1 (.inr (by decide))).2 (by decide +kernel) '
+        'fun holds => absurd ((((holds "a.py" 2).2.2 "# y) z".toList []).2 1 (.inr (by decide))).2 ⟨[], _, rfl, by simp⟩ '
         "|>.2 (.inl (by decide)) |>.1 (by decide +kernel)) (by decide +kernel)",
     ),
     "recover-open": (
@@ -829,7 +989,7 @@ def compile_changed(changes, place: Path, order: list[str]) -> str | None:
             (library / other.name).symlink_to(other)
     texts: dict[str, str] = {}
     for module, text, replacement in changes:
-        name = f"AMDGPU.Frontend.{module}"
+        name = f"AMDGPU.{module}" if "." in module else f"AMDGPU.Frontend.{module}"
         before = texts.get(name, source(name).read_text())
         if before.count(text) != 1:
             return f"{module}.lean has {before.count(text)} places with: {text}"
@@ -881,9 +1041,7 @@ def run(name: str, scratch: Path, order: list[str]) -> tuple[bool, str]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(
-        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
-    )
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("names", nargs="*", metavar="name")
     parser.add_argument("--scratch", type=Path, required=True)
     parser.add_argument("--jobs", type=int, default=1)

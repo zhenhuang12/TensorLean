@@ -393,36 +393,60 @@ def afterMark (marks : List Char) : List Char → Option (List Char)
   | [] => none
   | char :: rest => if marks.contains char then some rest else none
 
-/-- What follows the first part of a template argument that has no bracket. In a literal, digits are
-a value and not a length. Encodings that no captured kernel uses are rejected. -/
-def skipToken (literal : Bool) : List Char → Option (List Char)
-  -- `Dp` is a pack, `St` is `std`
-  | 'D' :: 'p' :: rest | 'S' :: 't' :: rest => some rest
+/-- What is read next inside an open bracket. A literal `L…E` is a type and then a value, so `L2EE1E` is the
+value 1 of the type `EE`. -/
+inductive Place where
+  /-- arguments, a nested name or an expression -/
+  | list
+  /-- the type of a literal, or the rest of it behind a qualifier -/
+  | type
+  /-- behind a type's name, which may have template arguments: those or the value -/
+  | named
+  /-- the value of a literal -/
+  | value
+  deriving DecidableEq, Repr
+
+/-- What follows the first part of a template argument that has no bracket, and the place behind it if the part
+is in the type of a literal. Encodings that no captured kernel uses are rejected. -/
+def skipToken : List Char → Option (Place × List Char)
+  -- `Dp` is a pack, `St` is `std`, and more of the type follows both
+  | 'D' :: 'p' :: rest | 'S' :: 't' :: rest => some (.type, rest)
   -- `DF16b`, `DF16_` and `DF32x` are floats, `DB8_` and `DU8_` integers
-  | 'D' :: 'F' :: rest => (afterNumber rest).bind (afterMark ['b', '_', 'x'])
-  | 'D' :: 'B' :: rest | 'D' :: 'U' :: rest => (afterNumber rest).bind (afterMark ['_'])
+  | 'D' :: 'F' :: rest => ((afterNumber rest).bind (afterMark ['b', '_', 'x'])).map (.value, ·)
+  | 'D' :: 'B' :: rest | 'D' :: 'U' :: rest => ((afterNumber rest).bind (afterMark ['_'])).map (.value, ·)
   -- `S…_` is a substitution, `T…_` a template parameter
-  | 'S' :: rest => afterMark ['_'] (rest.dropWhile fun char => char.isDigit || char.isUpper)
-  | 'T' :: rest => afterMark ['_'] (rest.dropWhile Char.isDigit)
+  | 'S' :: rest => (afterMark ['_'] (rest.dropWhile fun char => char.isDigit || char.isUpper)).map (.named, ·)
+  | 'T' :: rest => (afterMark ['_'] (rest.dropWhile Char.isDigit)).map (.named, ·)
   | char :: rest =>
-    if char.isLower || ['P', 'R', 'O', 'K', 'V'].contains char then some rest
-    else if char.isDigit then
-      if literal then some rest else (identifier (char :: rest)).map (·.2)
-    else none
+    -- pointers, references, qualifiers, and `u` before the name of a vendor's type
+    if ['P', 'R', 'O', 'K', 'V', 'r', 'u'].contains char then some (.type, rest)
+    else if char.isLower then some (.value, rest)
+    else (identifier (char :: rest)).map fun (_, rest) => (.named, rest)
   | [] => none
 
-/-- What follows the innermost open bracket's list and those around it. `open_` tells for each open
-bracket whether it is a literal, `L…E`. -/
-def skipArguments : (fuel : Nat) → (open_ : List Bool) → List Char → Option (List Char)
+/-- What follows the innermost open bracket's list and those around it. `open_` has the place inside each open
+bracket, for an outer one that behind the bracket inside it. -/
+def skipArguments : (fuel : Nat) → (open_ : List Place) → List Char → Option (List Char)
   | _, [], chars => some chars
   | 0, _, _ => none
-  | fuel + 1, literal :: outer, chars =>
+  | fuel + 1, .list :: outer, chars =>
     match chars with
     | 'E' :: rest => skipArguments fuel outer rest
-    | 'L' :: rest => skipArguments fuel (true :: literal :: outer) rest
+    | 'L' :: rest => skipArguments fuel (.type :: .list :: outer) rest
     | 'N' :: rest | 'I' :: rest | 'J' :: rest | 'X' :: rest =>
-      skipArguments fuel (false :: literal :: outer) rest
-    | chars => (skipToken literal chars).bind (skipArguments fuel (literal :: outer))
+      skipArguments fuel (.list :: .list :: outer) rest
+    | chars => (skipToken chars).bind fun (_, rest) => skipArguments fuel (.list :: outer) rest
+  | fuel + 1, .type :: outer, chars =>
+    match chars with
+    | 'N' :: rest => skipArguments fuel (.list :: .value :: outer) rest
+    | chars => (skipToken chars).bind fun (place, rest) => skipArguments fuel (place :: outer) rest
+  | fuel + 1, place :: outer, chars =>
+    match chars with
+    | 'E' :: rest => skipArguments fuel outer rest
+    | 'I' :: rest => if place = .named then skipArguments fuel (.list :: .value :: outer) rest else none
+    | char :: rest =>
+      if char.isDigit || char.isLower then skipArguments fuel (.value :: outer) rest else none
+    | [] => none
 
 /-- The identifiers of a nested name after its `N`, the template argument list it ends with, and what
 follows its `E`. `S_` is the first name of the symbol, `first`. -/
@@ -436,7 +460,7 @@ def nestedName : (fuel : Nat) → (first : Option String) → (names : List Stri
       first.bind fun name => nestedName fuel first (names ++ [name]) [] rest
     | 'I' :: rest =>
       if names.isEmpty then none
-      else (skipArguments rest.length [false] rest).bind fun after =>
+      else (skipArguments rest.length [.list] rest).bind fun after =>
         nestedName fuel first names (rest.take (rest.length - after.length)) after
     | chars => (identifier chars).bind fun (name, rest) =>
       nestedName fuel first (names ++ [name]) [] rest

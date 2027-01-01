@@ -42,7 +42,7 @@ import AMDGPU.Frontend.Programs.BwdPreprocess950
 | PTX 声明 | 保证 | AMD 对应 |
 | --- | --- | --- |
 | `POp` | 操作数的语法 | 无文本操作数，由 `Decode.instruction` 从编码字段直接得到 |
-| `RegDecl`、`index?`、`reg?`、`reg`、`regOrSink`、`opnd` | 只引用已声明的寄存器 | `checkRegisters`、`registers_expected`：寄存器都在 descriptor 分配的范围内。`register_messages_expected`：第一个越界寄存器连同字的位置和名字报出 |
+| `RegDecl`、`index?`、`reg?`、`reg`、`regOrSink`、`opnd` | 只引用已声明的寄存器 | `checkRegisters`、`registers_expected`：寄存器都在 descriptor 分配的范围内。`register_messages_expected`：第一个越界寄存器连同字的位置和名字报出。`named_reads_expected`、`named_writes_expected`、`named_memory_expected`：指令读写的每个寄存器都在受检查的列表中 |
 | `sym`、`addr` | 符号与参数名解析为地址 | `File.symbols`、`File.symbol`（`symbol_expected` 是充要条件，`symbol_messages_expected` 给出每种拒绝的消息，另有 `two_kernel_containers_expected`、`wrong_pairs_expected`、`wrong_symbols_expected`）、`Kernel.argument`、`argumentNamed`（`argument_expected`、`argument_messages_expected`） |
 | `label` | 分支目标存在 | `checkTargets`（`targets_expected`）：执行始终停留在指令起点，`s_branch` 和 `s_cbranch` 都不能指向代码之前。`target_messages_expected`、`entry_messages_expected`：拒绝时报出字的位置 |
 
@@ -55,7 +55,7 @@ import AMDGPU.Frontend.Programs.BwdPreprocess950
 
 单条编码的含义见 [InstrFormsSpec](../../lean/AMDGPU/Frontend/InstrFormsSpec.lean)。预期指令由反汇编文本得出，不经过解码器，生成脚本为 [test_instr_forms.py](../../tests/amdgpu/test_instr_forms.py)。
 
-- `forms_expected`：六份采集件中的 397 种指令形式各取一例，另加 719 条由 LLVM 汇编的编码（gfx942 358 条，gfx950 361 条），解码结果与反汇编一致。
+- `forms_expected`：六份采集件中的 397 种指令形式各取一例，另加 1126 条由 LLVM 汇编的编码（gfx942 551 条，gfx950 575 条），解码结果与反汇编一致。
 - `changed_bit_expected`：上述每条编码翻转任意一位，结果为拒绝或另一条指令。读写指令的缓存控制位 `SC0`、`SC1`、`NT` 除外，解码不区分它们。
 - `only_gfx950_expected`、`unsupported_forms_expected`：不支持的编码在所在的字被拒绝。
 
@@ -110,6 +110,7 @@ descriptor 的舍入、非规格化、IEEE、DX10_CLAMP、TG_SPLIT 等模式及�
 | 定理 | 内容 |
 | --- | --- |
 | `moded_expected` | 每个字只有一个模式，字 0 和字 64 取 descriptor 的模式，后继指令沿用当前模式，`s_setreg` 除外。每条指令的含义取自所在模式 |
+| `in_mode_expected` | 对任意模式和任意指令，所在模式给出的含义与 [ModeSpec](../../lean/AMDGPU/Frontend/ModeSpec.lean) 中逐个构造子写出的规则相同，没有规则的一律拒绝 |
 | `modes_expected`、`accepted_modes_expected`、`descriptor_modes_expected` | 接受 `FLOAT_DENORM_MODE_32` 的 0 和 3，`IEEE`、`DX10_CLAMP` 的 0 和 1，其余值拒绝 |
 | `abi_mode_expected`、`abi_expected` | 启动接口的模式等于 descriptor 的模式 |
 | `mode_changes_expected`、`mode_refusals_expected` | 同样的字在两种模式下是两个程序。分支进入另一模式、未覆盖的模式和依赖 `IEEE`、`DX10_CLAMP` 的指令被拒绝 |
@@ -186,7 +187,7 @@ python3 tests/amdgpu/mutate_frontend.py --scratch /tmp/mutants --jobs 24
 python3 tests/amdgpu/refute_frontend.py --scratch /tmp/refute --jobs 24
 ```
 
-2026-12-31 在 a16-31 运行，95 个变异的命题全部被证明为假。它们包括评审报告中 Lex、Env、AssertedPtx 三行的全部存活变异，另有一批自拟的“多接受一种形式”，例如 ABI 版本 2、`.data` 节、可写的代码段、`DW_FORM_line_string`、弱符号和局部符号、指向代码之后的分支。报告中的 `RF_source_line_last` 只在行号超过副本时改变计数，而此时结果已经是 `none`，与原函数等价，这里改测行号等于副本长度的情形。`load-unchecked`、`mode-standard`、`mode-kept`、`mode-preloading` 在 `mutate_frontend.py` 中只会使证明脚本失败，因此改在这里反驳。
+2026-12-31 在 a16-31 运行，120 个变异的命题全部被证明为假，其中有模式规则 13 个，指令的寄存器列表 7 个，注释行 3 个，kernel 符号中的字面量 2 个。它们包括评审报告中 Lex、Env、AssertedPtx 三行的全部存活变异，另有一批自拟的“多接受一种形式”，例如 ABI 版本 2、`.data` 节、可写的代码段、`DW_FORM_line_string`、弱符号和局部符号、指向代码之后的分支。报告中的 `RF_source_line_last` 只在行号超过副本时改变计数，而此时结果已经是 `none`，与原函数等价，这里改测行号等于副本长度的情形。`load-unchecked`、`mode-standard`、`mode-kept`、`mode-preloading` 在 `mutate_frontend.py` 中只会使证明脚本失败，因此改在这里反驳。
 
 ## Translate
 
@@ -214,7 +215,7 @@ python3 tests/amdgpu/refute_frontend.py --scratch /tmp/refute --jobs 24
 
 | PTX 声明 | 保证 | AMD 对应 |
 | --- | --- | --- |
-| `moduleIdFree`、`isLocationLine`、`assertedDifferences` | 加入断言后编译出的 PTX 与原 PTX 相同，行号可对应 | 副本不参与编译，被验证的始终是采集件。`recoverSource`、`recover_expected`、`recover_complete_expected`、`marks_expected`、`plain_expected`、`source_line_expected`、`wrong_copies_expected`、`wrong_recovers_expected`：除去断言注释后与采集源码逐行相同，无错误的副本都能还原，否则报出第一处错误的行号。采集源码与采集件的关系见[源码与采集件的对应](#源码与采集件的对应) |
+| `moduleIdFree`、`isLocationLine`、`assertedDifferences` | 加入断言后编译出的 PTX 与原 PTX 相同，行号可对应 | 副本不参与编译，被验证的始终是采集件。`recoverSource`、`recover_expected`、`recover_complete_expected`、`marks_expected`、`plain_expected`、`source_line_expected`、`wrong_copies_expected`、`wrong_recovers_expected`：除去断言注释后与采集源码逐行相同，无错误的副本都能还原，否则报出第一处错误的行号。注释行和断言首行由规格独立定义：首个非空白字符为 `#`。采集源码与采集件的关系见[源码与采集件的对应](#源码与采集件的对应) |
 
 ## Anchors
 

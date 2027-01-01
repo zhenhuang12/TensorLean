@@ -481,42 +481,49 @@ theorem src_file_expected : SrcFileExpected := by
 
 /-- A builtin type or a qualifier is skipped alone. -/
 theorem skipArguments_letter {char : Char} (letter : char.isLower ∨ char ∈ "PROKV".toList)
-    (fuel : ℕ) (literal : Bool) (outer : List Bool) (rest : List Char) :
-    skipArguments (fuel + 1) (literal :: outer) (char :: rest) =
-      skipArguments fuel (literal :: outer) rest := by
-  obtain ⟨_, _, same, other⟩ := part_first (.letter (literal := literal) letter)
+    (fuel : ℕ) (outer : List Place) (rest : List Char) :
+    skipArguments (fuel + 1) (.list :: outer) (char :: rest) =
+      skipArguments fuel (.list :: outer) rest := by
+  obtain ⟨place, part⟩ : ∃ place, ArgumentPart [char] place := by
+    by_cases qualifier : char ∈ "PROKVru".toList
+    · exact ⟨_, .qualifier qualifier⟩
+    · simp only [String.reduceToList, List.mem_cons, List.not_mem_nil, or_false, not_or] at qualifier letter
+      exact ⟨_, .letter (by tauto) ⟨by tauto, by tauto⟩⟩
+  obtain ⟨_, _, same, other⟩ := part_first part
   cases same
-  rw [skipArguments_step _ _ _ other,
-    (skipToken_iff literal (char :: rest) rest).mpr ⟨[char], .letter letter, rfl⟩, Option.bind_some]
+  rw [skipArguments_step _ _ other, (skipToken_iff (char :: rest) rest place).mpr ⟨[char], part, rfl⟩,
+    Option.bind_some]
 
 theorem skipArguments_unknown {char : Char} (unknown : char ∉ "ELNIJXPROKVDST".toList)
-    (noDigit : char.isDigit = false) (upper : char.isLower = false) (outer : List Bool)
+    (noDigit : char.isDigit = false) (upper : char.isLower = false) (outer : List Place)
     (rest : List Char) : ∀ (before : List Char),
-      (∀ c ∈ before, c.isLower ∨ c ∈ "PROKV".toList) → ∀ (fuel : Nat) (literal : Bool),
-        skipArguments fuel (literal :: outer) (before ++ char :: rest) = none
-  | [], _, 0, _ => rfl
-  | [], _, fuel + 1, literal => by
+      (∀ c ∈ before, c.isLower ∨ c ∈ "PROKV".toList) → ∀ (fuel : Nat),
+        skipArguments fuel (.list :: outer) (before ++ char :: rest) = none
+  | [], _, 0 => rfl
+  | [], _, fuel + 1 => by
     simp only [String.reduceToList, List.mem_cons, List.not_mem_nil, or_false, not_or] at unknown
-    rw [List.nil_append, skipArguments_step _ _ _ (by simp [unknown]),
+    have lower : char ≠ 'r' ∧ char ≠ 'u' := by
+      refine ⟨?_, ?_⟩ <;> rintro rfl <;> exact absurd upper (by decide)
+    rw [List.nil_append, skipArguments_step _ _ (by simp [unknown]),
       skipToken_other (by simp [unknown])]
-    simp [noDigit, upper, unknown]
-  | _ :: _, _, 0, _ => rfl
-  | c :: before, plain, fuel + 1, literal => by
+    simp [noDigit, upper, unknown, lower, identifier, leadingNumber]
+  | _ :: _, _, 0 => rfl
+  | c :: before, plain, fuel + 1 => by
     rw [List.cons_append, skipArguments_letter (plain c (by simp))]
     exact skipArguments_unknown unknown noDigit upper outer rest before
-      (fun other mem => plain other (by simp [mem])) fuel literal
+      (fun other mem => plain other (by simp [mem])) fuel
 
-theorem skipArguments_unknownD {char : Char} (unknown : char ∉ "FBUp".toList) (outer : List Bool)
-    (rest : List Char) (fuel : Nat) (literal : Bool) :
-    skipArguments fuel (literal :: outer) ('D' :: char :: rest) = none := by
+theorem skipArguments_unknownD {char : Char} (unknown : char ∉ "FBUp".toList) (outer : List Place)
+    (rest : List Char) (fuel : Nat) :
+    skipArguments fuel (.list :: outer) ('D' :: char :: rest) = none := by
   cases fuel with
   | zero => rfl
   | succ fuel =>
     simp only [String.reduceToList, List.mem_cons, List.not_mem_nil, or_false, not_or] at unknown
-    have unread : skipToken literal ('D' :: char :: rest) = none := by
+    have unread : skipToken ('D' :: char :: rest) = none := by
       unfold skipToken
       split <;> rename_i same <;> cases same <;> first | rfl | simp at unknown
-    rw [skipArguments_step _ _ _ (by decide), unread, Option.bind_none]
+    rw [skipArguments_step _ _ (by decide), unread, Option.bind_none]
 
 theorem identifier_written (digit first : Char) (text rest : List Char)
     (isDigit : digit.isDigit = true := by decide) (noDigit : first.isDigit = false := by decide)
@@ -529,10 +536,10 @@ theorem identifier_written (digit first : Char) (text rest : List Char)
   simp [identifier, number]
 
 /-- Where no fuel reads the text inside a bracket, none reads the bracket. -/
-theorem skipArguments_open {bracket : Char} (opens : bracket = 'N' ∨ bracket = 'I') {literal : Bool}
-    {outer : List Bool} {rest : List Char}
-    (unread : ∀ fuel, skipArguments fuel (false :: literal :: outer) rest = none) :
-    ∀ fuel, skipArguments fuel (literal :: outer) (bracket :: rest) = none
+theorem skipArguments_open {bracket : Char} (opens : bracket = 'N' ∨ bracket = 'I')
+    {outer : List Place} {rest : List Char}
+    (unread : ∀ fuel, skipArguments fuel (.list :: .list :: outer) rest = none) :
+    ∀ fuel, skipArguments fuel (.list :: outer) (bracket :: rest) = none
   | 0 => rfl
   | fuel + 1 => by rcases opens with rfl | rfl <;> exact unread fuel
 
@@ -544,18 +551,18 @@ theorem digit_other {digit : Char} (isDigit : digit.isDigit = true) :
     exact absurd isDigit (by decide)
 
 theorem skipArguments_name {digit : Char} (isDigit : digit.isDigit = true) {name : String}
-    {outer : List Bool} {rest after : List Char}
+    {outer : List Place} {rest after : List Char}
     (read : identifier (digit :: rest) = some (name, after))
-    (unread : ∀ fuel, skipArguments fuel (false :: outer) after = none) :
-    ∀ fuel, skipArguments fuel (false :: outer) (digit :: rest) = none
+    (unread : ∀ fuel, skipArguments fuel (.list :: outer) after = none) :
+    ∀ fuel, skipArguments fuel (.list :: outer) (digit :: rest) = none
   | 0 => rfl
   | fuel + 1 => by
     have other : digit ∉ "ELNIJX".toList := fun mem => digit_other isDigit (by
       simp only [String.reduceToList, List.mem_cons, List.not_mem_nil, or_false] at mem ⊢
       tauto)
     have letter := digit_letter isDigit
-    rw [skipArguments_step _ _ _ other, skipToken_other letter.1, letter.2, read]
-    simpa [isDigit] using unread fuel
+    rw [skipArguments_step _ _ other, skipToken_other letter.1, letter.2.1, letter.2.2, read]
+    simpa using unread fuel
 
 theorem nestedName_step {digit : Char} {name : String}
     {first : Option String} {names : List String} {arguments rest after : List Char} {fuel : ℕ}
@@ -574,15 +581,15 @@ theorem nestedName_name {digit : Char} {name : String}
   | fuel + 1, names, arguments => by rw [nestedName_step read, unread]
 
 theorem nestedName_arguments {first : Option String} {rest : List Char}
-    (unread : ∀ fuel, skipArguments fuel [false] rest = none) :
+    (unread : ∀ fuel, skipArguments fuel [.list] rest = none) :
     ∀ fuel names arguments, nestedName fuel first names arguments ('I' :: rest) = none
   | 0, _, _ => rfl
   | fuel + 1, names, arguments => by simp [nestedName, unread]
 
 /-- The integer `1` before a wrapper's kernel changes nothing of what follows it. -/
-theorem skipArguments_first {outer : List Bool} {rest : List Char}
-    (unread : ∀ fuel, skipArguments fuel (false :: outer) rest = none) :
-    ∀ fuel, skipArguments fuel (false :: outer) ('L' :: 'i' :: '1' :: 'E' :: rest) = none
+theorem skipArguments_first {outer : List Place} {rest : List Char}
+    (unread : ∀ fuel, skipArguments fuel (.list :: outer) rest = none) :
+    ∀ fuel, skipArguments fuel (.list :: outer) ('L' :: 'i' :: '1' :: 'E' :: rest) = none
   | 0 | 1 | 2 | 3 => rfl
   | fuel + 4 => unread fuel
 
@@ -598,20 +605,20 @@ theorem rejected_of_nestedName {chars : List Char}
 theorem unknown_encoding_rejects : UnknownEncodingRejects := by
   refine ⟨fun before char rest plain unknown noDigit upper => ?_, fun char rest unknown => ?_,
     fun char rest unknown noDigit => ?_⟩
-  · have unread (outer : List Bool) (fuel : Nat) (literal : Bool) :=
-      skipArguments_unknown unknown noDigit upper outer rest before plain fuel literal
-    have inner (outer : List Bool) : ∀ fuel, skipArguments fuel (false :: outer)
+  · have unread (outer : List Place) (fuel : Nat) :=
+      skipArguments_unknown unknown noDigit upper outer rest before plain fuel
+    have inner (outer : List Place) : ∀ fuel, skipArguments fuel (.list :: outer)
         ('N' :: '2' :: 'n' :: 's' :: '3' :: 'b' :: 'a' :: 'r' :: 'I' :: (before ++ char :: rest)) =
           none :=
       skipArguments_open (.inl rfl) <| skipArguments_name (digit := '2') (by decide) (identifier_written '2' 'n' ['s'] _) <|
         skipArguments_name (digit := '3') (by decide) (identifier_written '3' 'b' ['a', 'r'] _) <| skipArguments_open (.inr rfl) fun fuel =>
-          unread _ fuel false
+          unread _ fuel
     have two (rest : List Char) := identifier_written '2' 'n' ['s'] rest
     have three (rest : List Char) := identifier_written '3' 'f' ['o', 'o'] rest
     refine ⟨?_, ?_, ?_⟩ <;> simp only [String.reduceToList, List.cons_append, List.nil_append] <;>
       refine rejected_of_nestedName ?_
     · exact nestedName_name (two _) <| nestedName_name (three _) <|
-        nestedName_arguments fun fuel => unread _ fuel false
+        nestedName_arguments fun fuel => unread _ fuel
     · exact nestedName_name (two _) <| nestedName_name (three _) <|
         nestedName_arguments (inner [])
     · exact nestedName_name (identifier_written '7' 'c' ['k', '_', 't', 'i', 'l', 'e'] _) <|
@@ -621,7 +628,7 @@ theorem unknown_encoding_rejects : UnknownEncodingRejects := by
     exact rejected_of_nestedName <|
       nestedName_name (identifier_written '2' 'n' ['s'] _) <|
         nestedName_name (identifier_written '3' 'f' ['o', 'o'] _) <|
-          nestedName_arguments fun fuel => skipArguments_unknownD unknown [] rest fuel false
+          nestedName_arguments fun fuel => skipArguments_unknownD unknown [] rest fuel
   · simp only [String.reduceToList, List.mem_cons, List.not_mem_nil, or_false, not_or] at unknown
     simp only [String.reduceToList, List.cons_append, List.nil_append]
     have stop : identifier (char :: rest) = none := by simp [identifier, leadingNumber, noDigit]
@@ -1382,7 +1389,7 @@ theorem nestedName_substitution {char : Char} (other : char ≠ '_') (rest : Lis
     split <;> simp_all
 
 /-- What a wrapper's symbol names, for any template arguments. -/
-theorem wrapper_name {arguments : List Char} (inside : Inside false arguments) (after : List Char) :
+theorem wrapper_name {arguments : List Char} (inside : Inside .list arguments) (after : List Char) :
     mangledName none ("N7ck_tile6kentryI".toList ++ (arguments ++ 'E' :: after)) =
       some (["ck_tile", "kentry"], arguments, after) := by
   have first : SourceName "7ck_tile".toList "ck_tile" :=
@@ -1393,7 +1400,7 @@ theorem wrapper_name {arguments : List Char} (inside : Inside false arguments) (
     simp
 
 /-- A wrapper whose launched class has no name launches nothing. -/
-theorem wrapper_rejects {arguments launched : List Char} (inside : Inside false arguments)
+theorem wrapper_rejects {arguments launched : List Char} (inside : Inside .list arguments)
     (integer : afterInteger arguments = some launched) (noClass : ∀ rest, arguments ≠ 'N' :: rest)
     (unnamed : mangledName (some "ck_tile") launched = none) (after : List Char) :
     (entryKernelName (.ofList ("_ZN7ck_tile6kentryI".toList ++ (arguments ++ 'E' :: after)))).toOption =
@@ -1429,12 +1436,12 @@ theorem substitution_rejects : SubstitutionRejects := by
       exact absurd (digits '_' (by simp)) (by decide)
     have name : SourceName "3bar".toList "bar" :=
       ⟨['3'], rfl, ⟨by simp, by decide⟩, by decide, ⟨'b', "ar".toList, rfl, by decide⟩⟩
-    have class_ : Inside false ('S' :: (char :: rest ++ ['_']) ++ ("3bar".toList ++ ['E'])) :=
+    have class_ : Inside .list ('S' :: (char :: rest ++ ['_']) ++ ("3bar".toList ++ ['E'])) :=
       .part (.substitution digits) (.part (.name name) .close)
-    have size : Inside true ['i', '1', 'E'] :=
-      .part (text := ['i']) (.letter (.inl (by decide))) <|
-        .part (text := ['1']) (.digit (by decide)) .close
-    have inside := Inside.literal (literal := false) size (.bracket (opening := 'N') (by decide) class_ .close)
+    have size : Inside .type ['i', '1', 'E'] :=
+      .type (text := ['i']) (.letter (by decide) (by decide)) <|
+        .character (.inr rfl) (.inl (by decide)) (.closeLiteral (.inr rfl))
+    have inside := Inside.literal size (.bracket (opening := 'N') (by decide) class_ .close)
     have rejected := wrapper_rejects inside
       (launched := 'N' :: ('S' :: (char :: rest ++ ['_']) ++ ("3bar".toList ++ ['E']) ++ ['E'])) rfl
       (by simp) (nestedName_substitution noMark _ _ _ _ _) "vv".toList
