@@ -62,7 +62,7 @@ operations outstanding. Each step of the machine is then some steps of PTX, and 
 is issued. -/
 def AnnouncedRunExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
   ∀ (program : Program) (run : Nat → Machine Group waves) (phases : Nat → Phase) (g : Group) (i : Fin waves) (pc size from' : Nat),
-    (∀ k, (run k).Step program (run (k + 1))) → program pc = some (waitAll, size) →
+    Machine.Trace program run → program pc = some (waitAll, size) →
     ((run from').wave g i).status = .running → ((run from').wave g i).pc = pc →
     (∀ k, from' ≤ k → 0 < (phases k).pending ∧ (phases (k + 1) = phases k ∨ phases (k + 1) = (phases k).announce ∨
       ∃ count, 0 < count ∧ count ≤ (phases k).pending ∧ phases (k + 1) = (phases k).arrive count)) →

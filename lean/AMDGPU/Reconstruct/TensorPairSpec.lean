@@ -136,7 +136,7 @@ def PairedExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
     (leader follower : Group × Fin waves)
     (n held round goLead goFollow pcLead pcFollow stopLead stopFollow targetLead targetFollow : Nat) (laneLead laneFollow : Fin 64),
     c.Apart → Positive program → ValidColumns n → c.Leads program op pcLead stopLead → c.Follows program op pcFollow stopFollow →
-    (∀ k, (run k).Step program (run (k + 1))) →
+    Machine.Trace program run →
     Rests leader.1 leader.2 pcLead (run goLead) → c.Ready ((run goLead).wave leader.1 leader.2).regs laneLead n round targetLead →
     Rests follower.1 follower.2 pcFollow (run goFollow) →
     c.Ready ((run goFollow).wave follower.1 follower.2).regs laneFollow n round targetFollow →
@@ -157,7 +157,7 @@ def PairedExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
 /-- `pairEarly`: the arrival of the follower alone. The warp is past it after a few steps of its own, whether the leader has come or not. -/
 def EarlyExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
   ∀ (program : Program) (run : Nat → Machine Group waves) (c : PairRegs) (asked : Nat → Nat) (follower : Group × Fin waves) (n round go pc stop target : Nat)
-    (lane : Fin 64), c.Apart → Positive program → PlacedAt program pc c.arrival stop → (∀ k, (run k).Step program (run (k + 1))) →
+    (lane : Fin 64), c.Apart → Positive program → PlacedAt program pc c.arrival stop → Machine.Trace program run →
     Rests follower.1 follower.2 pc (run go) → c.Ready ((run go).wave follower.1 follower.2).regs lane n round target →
     Totals run c.ask asked → asked go = 512 * round →
     (∀ k, go ≤ k → (run (k + 1)).wave follower.1 follower.2 = (run k).wave follower.1 follower.2 →
@@ -173,7 +173,7 @@ def CollectExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
     (leader follower : Group × Fin waves)
     (n held round goLead goFollow pcLead pcFollow stopLead stopFollow targetLead targetFollow : Nat) (laneLead laneFollow : Fin 64),
     c.Apart → Positive program → ValidColumns n → c.Leads program op pcLead stopLead → c.Collects program op pcFollow stopFollow →
-    (∀ k, (run k).Step program (run (k + 1))) →
+    Machine.Trace program run →
     Rests leader.1 leader.2 pcLead (run goLead) → c.Ready ((run goLead).wave leader.1 leader.2).regs laneLead n round targetLead →
     Rests follower.1 follower.2 pcFollow (run goFollow) →
     c.Ready ((run goFollow).wave follower.1 follower.2).regs laneFollow n round targetFollow →

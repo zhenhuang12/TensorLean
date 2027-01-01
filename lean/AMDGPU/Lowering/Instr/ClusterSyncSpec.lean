@@ -57,7 +57,7 @@ def WaitsFor (program : Program) (w : Wave) (place members round stop value s : 
 /-- A run in which the waves `site` use the counter at `place` for a cluster barrier. -/
 structure ClusterRun (program : Program) (run : Nat → Machine Group waves) (place : Nat) (site : Fin members → Group × Fin waves) :
     Prop where
-  steps : ∀ k, (run k).Step program (run (k + 1))
+  steps : Machine.Trace program run
   few : members ≤ 2 ^ 30
   apart : Function.Injective site
   /-- The counter starts at 0. -/

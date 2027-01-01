@@ -29,7 +29,7 @@ def MulticastExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
     (place clusters expected round from' pc stop : Nat) (total : Nat → Nat)
     (Receiver : Type) [Nonempty Receiver] (who : Receiver → Group × Fin waves) (regs : Receiver → RemoteRegs) (lanes : Receiver → Fin 64)
     (phases goTake pcTake stopTake : Receiver → Nat),
-    Positive program → (∀ k, (run k).Step program (run (k + 1))) →
+    Positive program → Machine.Trace program run →
     RemoteRegs.Legal p → p.src = p.dst → p.words = 4 → place + 4 ≤ 2 ^ 64 → clusters < 2 ^ 32 →
     (place + 4 ≤ p.buffer ∨ p.buffer + 16 ≤ place) → (place + 4 ≤ p.sent ∨ p.sent + 4 ≤ place) →
     c.Apart → c.want < execReg → PlacedAt program pc (c.request place clusters p.dst p.bar ++ c.send p) stop →

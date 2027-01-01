@@ -140,7 +140,7 @@ def WarpRegs.Kept (c : WarpRegs) (r r' : Regs) : Prop := Keeps r r' [c.addr, c.a
 def ArriveCodeExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
   ∀ (program : Program) (g : Group) (i : Fin waves) (run : Nat → Machine Group waves) (c : WarpRegs) (over : Nat → Nat → Prop) (level : Nat → Nat → Nat)
     (warps warp from' pc stop : Nat) (lane : Fin 64), c.Apart → Positive program → warp < warps → c.place warps ≤ c.room →
-    PlacedAt program pc (c.arrive warps warp) stop → (∀ k, (run k).Step program (run (k + 1))) → Levels c run g warps over level →
+    PlacedAt program pc (c.arrive warps warp) stop → Machine.Trace program run → Levels c run g warps over level →
     Rests g i pc (run from') → c.toWordRegs.Ready ((run from').wave g i).regs lane → ¬over from' warp →
     (∀ k, from' ≤ k → (∀ b, from' < b → b ≤ k → ¬Rests g i stop (run b)) → CloseTo warps (over k) (level k) (level from' warp) ∧
       ((run (k + 1)).wave g i = (run k).wave g i → OwnSame (WordAt c.space (c.place warp)) g (run k) (run (k + 1)))) →
@@ -153,7 +153,7 @@ def ArriveCodeExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :
 def LeaveCodeExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
   ∀ (program : Program) (g : Group) (i : Fin waves) (run : Nat → Machine Group waves) (c : WarpRegs) (over : Nat → Nat → Prop) (level : Nat → Nat → Nat)
     (warps warp from' pc stop : Nat) (lane : Fin 64), c.Apart → Positive program → warp < warps → c.place warps ≤ c.room →
-    PlacedAt program pc (c.leave warp) stop → (∀ k, (run k).Step program (run (k + 1))) → Levels c run g warps over level →
+    PlacedAt program pc (c.leave warp) stop → Machine.Trace program run → Levels c run g warps over level →
     Rests g i pc (run from') → c.toWordRegs.Ready ((run from').wave g i).regs lane → ¬over from' warp →
     (∀ k, from' ≤ k → (∀ b, from' < b → b ≤ k → ¬Rests g i stop (run b)) → (run (k + 1)).wave g i = (run k).wave g i →
       OwnSame (WordAt c.space (c.place warp)) g (run k) (run (k + 1))) →
@@ -167,7 +167,7 @@ arrival has ended. In a fair run it passes once that holds. -/
 def WaitCodeExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
   ∀ (program : Program) (g : Group) (i : Fin waves) (run : Nat → Machine Group waves) (c : WarpRegs) (over : Nat → Nat → Prop) (level : Nat → Nat → Nat)
     (warps ticket from' pc stop : Nat) (lane : Fin 64), c.Apart → Positive program → c.place warps ≤ c.room →
-    c.Waits program (List.range warps) pc stop → (∀ k, (run k).Step program (run (k + 1))) → Levels c run g warps over level →
+    c.Waits program (List.range warps) pc stop → Machine.Trace program run → Levels c run g warps over level →
     Rests g i pc (run from') → c.toWordRegs.Ready ((run from').wave g i).regs lane →
     (((run from').wave g i).regs.sgpr c.want).toNat = 2 * ticket % 2 ^ 32 →
     (∀ k, from' ≤ k → (∀ b, from' < b → b ≤ k → ¬Rests g i stop (run b)) → CloseTo warps (over k) (level k) ticket) →
@@ -182,7 +182,7 @@ def NumberedBarrierExpected (Group : Type) [DecidableEq Group] (waves : Nat) : P
   ∀ (program : Program) (g : Group) (i : Fin waves) (run : Nat → Machine Group waves) (c : WarpRegs) (over : Nat → Nat → Prop) (level : Nat → Nat → Nat)
     (warps warp from' pc top stop : Nat) (lane : Fin 64), c.Apart → Positive program → warp < warps → c.place warps ≤ c.room →
     PlacedAt program pc (c.arrive warps warp) top → c.Waits program (List.range warps) top stop →
-    (∀ k, (run k).Step program (run (k + 1))) → Levels c run g warps over level →
+    Machine.Trace program run → Levels c run g warps over level →
     Rests g i pc (run from') → c.toWordRegs.Ready ((run from').wave g i).regs lane → ¬over from' warp →
     (∀ k, from' ≤ k → (∀ b, from' < b → b ≤ k → ¬Rests g i stop (run b)) → CloseTo warps (over k) (level k) (level from' warp) ∧
       ((run (k + 1)).wave g i = (run k).wave g i → OwnSame (WordAt c.space (c.place warp)) g (run k) (run (k + 1)))) →

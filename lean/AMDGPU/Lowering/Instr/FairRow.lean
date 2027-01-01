@@ -47,12 +47,12 @@ theorem fair_issues {run : Nat → Machine Group waves} {from' count : Nat} (run
     induction n, after using Nat.le_induction with
     | base => exact ⟨here, running⟩
     | succ n after step =>
-      rcases among_complete_expected program g i own (run n) (run n) (run (n + 1)) 0 .start (runs.steps n)
+      rcases Among.follow (count := 0) runs.steps (.start (start := run n))
         (runs.same n (later.trans after)) with still | issued
       · exact ⟨step.1.trans still, (still.still rfl step.2).1⟩
       · exact absurd ⟨n + 1, by omega, step.1.trans issued⟩ never
   have next : ∀ n, k ≤ n → Among program g i own (run n) 0 (run (n + 1)) := fun n after => by
-    rcases among_complete_expected program g i own (run n) (run n) (run (n + 1)) 0 .start (runs.steps n)
+    rcases Among.follow (count := 0) runs.steps (.start (start := run n))
       (runs.same n (later.trans after)) with still | issued
     · exact still
     · exact absurd ⟨n + 1, by omega, (quiet n after).1.trans issued⟩ never

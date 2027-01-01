@@ -48,7 +48,7 @@ theorem aim_run (place : Nat) (small : place < 2 ^ 64) (r : Regs) (single : Sing
 
 /-- The wait. The word that ended it was seen at step `seen`, and `t` has how far it was past `want`. -/
 theorem awaits {place pc stop k n round target : Nat} {total : Nat → Nat} (apart : c.Apart) (small : place < 2 ^ 64) (placed : c.Awaits program place pc stop)
-    (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live own g i run k) (rests : Rests g i pc (run k))
+    (steps : Machine.Trace program run) (alone : Alone live own g i run k) (rests : Rests g i pc (run k))
     (ready : c.Ready ((run k).wave g i).regs lane n round target) (totals : Totals run place total)
     (near : ∀ j, k ≤ j → live j → NearCount (total j) (512 * (round + 1))) :
     Course program g i run k stop (fun m => Stay live own g run k m)
@@ -60,7 +60,7 @@ theorem awaits {place pc stop k n round target : Nat} {total : Nat → Nat} (apa
 
 /-- The store of the column to LDS. The bytes of `own` in global memory stay. -/
 theorem delivers {source pc stop k target : Nat} (apart : c.Apart) (placed : PlacedAt program pc (c.deliver source) stop)
-    (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live own g i run k) (owns : Owns own .lds target)
+    (steps : Machine.Trace program run) (alone : Alone live own g i run k) (owns : Owns own .lds target)
     (rests : Rests g i pc (run k)) (single : Single ((run k).wave g i).regs lane) (here : (((run k).wave g i).regs.vgpr c.target)[lane].toNat = target) :
     Course program g i run k stop (fun m => Stay live (fun space byte => space = .global ∧ own space byte) g run k m) ends fun m => Rests g i stop (run m) ∧
       Stay live (fun space byte => space = .global ∧ own space byte) g run k m ∧ (Lives live k m → ((run m).lds g).read target = ((run k).wave g i).regs.sgpr source) := by
@@ -91,7 +91,7 @@ theorem delivers {source pc stop k target : Nat} (apart : c.Apart) (placed : Pla
 
 /-- The operation in both CTAs, at step `t`. -/
 theorem works {op : AllocOp} {asked : Nat → Nat} {pc stop k n held round target : Nat} (apart : c.Apart) (valid : ValidColumns n) (placed : c.Works program op pc stop)
-    (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live own g i run k)
+    (steps : Machine.Trace program run) (alone : Alone live own g i run k)
     (outside : ∀ byte, own .global byte → byte < c.columns ∨ c.columns + 4 ≤ byte) (rests : Rests g i pc (run k))
     (ready : c.Ready ((run k).wave g i).regs lane n round target) (small : held < 512)
     (holds : op = .dealloc → (((run k).wave g i).regs.sgpr c.best).toNat = held) (clean : Clean run 0 .global c.columns) :
@@ -148,7 +148,7 @@ theorem works {op : AllocOp} {asked : Nat → Nat} {pc stop k n held round targe
       rw [keeps₂.2 _ (by simp [bm, bl, bt, bu]), keeps.2 _ (by simp)]
     refine (Course.apart (space := .global) (data := c.fresh) (compare := 0) (op := .and) (dst := none) steps (alone.later (by omega)) atom rests₂ ready₂.one
       ready₂.place outside (clean.later (Nat.zero_le _))).weaken (fun m after₃ there => ?_) fun _ _ kept => kept₂.trans kept
-    obtain ⟨rests₃, kept₃, t, from_, before, -, land, regs₃⟩ := there
+    obtain ⟨rests₃, kept₃, t, from_, before, -, -, land, regs₃⟩ := there
     have keeps₃ := land.keeps
     rw [← regs₃] at keeps₃
     have step := land.step
@@ -221,7 +221,7 @@ theorem same_total {a b low : Nat} (same : a % 2 ^ 32 = b % 2 ^ 32) (_ : low ≤
   omega
 
 theorem leads {op : AllocOp} {asked answered : Nat → Nat} {pc stop k n held round target : Nat} (apart : c.Apart) (valid : ValidColumns n) (placed : c.Leads program op pc stop)
-    (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live (Two c.answer target) g i run k)
+    (steps : Machine.Trace program run) (alone : Alone live (Two c.answer target) g i run k)
     (rests : Rests g i pc (run k)) (ready : c.Ready ((run k).wave g i).regs lane n round target) (small : held < 512)
     (holds : op = .dealloc → (((run k).wave g i).regs.sgpr c.best).toNat = held) (clean : Clean run 0 .global c.columns) (asks : Totals run c.ask asked)
     (answers : Totals run c.answer answered) (near : ∀ j, k ≤ j → live j → NearCount (asked j) (512 * (round + 1)))
@@ -340,7 +340,7 @@ theorem leads {op : AllocOp} {asked answered : Nat → Nat} {pc stop k n held ro
 /-- The arrival of the follower. -/
 theorem signals {asked : Nat → Nat}  {pc stop k n round target : Nat} (apart : c.Apart)
     (placed : PlacedAt program pc c.arrival stop)
-    (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live (WordAt .global c.ask) g i run k) (rests : Rests g i pc (run k))
+    (steps : Machine.Trace program run) (alone : Alone live (WordAt .global c.ask) g i run k) (rests : Rests g i pc (run k))
     (ready : c.Ready ((run k).wave g i).regs lane n round target) (asks : Totals run c.ask asked) (ask : asked k = 512 * round) :
     Course program g i run k stop (fun _ => True) ends fun m => Rests g i stop (run m) ∧ (Lives live k m → asked m = 512 * (round + 1)) ∧
       Keeps ((run k).wave g i).regs ((run m).wave g i).regs [c.addr, c.addr + 1] [] := by
@@ -382,7 +382,7 @@ def Taken (c : PairRegs) (op : AllocOp) (g : Group) (run : Nat → Machine Group
 
 theorem follows {known : Prop} {op : AllocOp} {asked answered : Nat → Nat} {middle last stop k n round target : Nat} (apart : c.Apart)
     (wait : c.Awaits program c.answer middle last) (closing : PlacedAt program last (if op = .alloc then c.deliver c.t else []) stop)
-    (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live (Two c.ask target) g i run k) (rests : Rests g i middle (run k))
+    (steps : Machine.Trace program run) (alone : Alone live (Two c.ask target) g i run k) (rests : Rests g i middle (run k))
     (ready : c.Ready ((run k).wave g i).regs lane n round target) (asks : Totals run c.ask asked) (answers : Totals run c.answer answered)
     (near : ∀ j, k ≤ j → live j → NearCount (answered j) (512 * (round + 1))) (ask : known → asked k = 512 * (round + 1)) :
     Course program g i run k stop (fun _ => True) (∃ reached, ∀ j, reached ≤ j → 512 * (round + 1) ≤ answered j ∧ NearCount (answered j) (512 * (round + 1)))
@@ -422,7 +422,7 @@ namespace PairRegs
 theorem together {op : AllocOp} {asked answered : Nat → Nat} {leader follower : Group × Fin waves}
     {n held round goLead goFollow pcLead stopLead stopFollow targetLead targetFollow before : Nat} {laneLead : Fin 64} (apart : c.Apart)
     (positive : Positive program) (valid : ValidColumns n) (leadsAt : c.Leads program op pcLead stopLead)
-    (steps : ∀ k, (run k).Step program (run (k + 1))) (restsLead : Rests leader.1 leader.2 pcLead (run goLead))
+    (steps : Machine.Trace program run) (restsLead : Rests leader.1 leader.2 pcLead (run goLead))
     (readyLead : c.Ready ((run goLead).wave leader.1 leader.2).regs laneLead n round targetLead) (small : held < 512)
     (holds : op = .dealloc → (((run goLead).wave leader.1 leader.2).regs.sgpr c.best).toNat = held)
     (rules : PairRules c run asked answered leader follower round goLead goFollow stopLead stopFollow targetLead targetFollow before)

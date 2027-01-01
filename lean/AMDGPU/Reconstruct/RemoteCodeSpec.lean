@@ -104,7 +104,7 @@ def RemoteCopyExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :
   ∀ (program : Program) (run : Nat → Machine Group waves) (c c' : RemoteRegs) (p : RemotePlaces) (total : Nat → Nat) (sender receiver : Group × Fin waves)
     (round expected goSend goTake pcSend pcTake stopSend stopTake : Nat) (laneSend laneTake : Fin 64),
     c.Apart → c'.Apart → RemoteRegs.Legal p → Positive program →
-    PlacedAt program pcSend (c.send p) stopSend → c'.Receives p program pcTake stopTake → (∀ k, (run k).Step program (run (k + 1))) →
+    PlacedAt program pcSend (c.send p) stopSend → c'.Receives p program pcTake stopTake → Machine.Trace program run →
     Rests sender.1 sender.2 pcSend (run goSend) → c.Ready ((run goSend).wave sender.1 sender.2).regs laneSend →
     Rests receiver.1 receiver.2 pcTake (run goTake) → c'.Ready ((run goTake).wave receiver.1 receiver.2).regs laneTake →
     (((run goTake).wave receiver.1 receiver.2).regs.vgpr c'.limit)[laneTake] = phaseLimit expected →
@@ -156,7 +156,7 @@ def TryCancelExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
   ∀ (program : Program) (g : Group) (i : Fin waves) (run : Nat → Machine Group waves) (c : RemoteRegs) (place clusters dst bar expected from' pc stop : Nat)
     (lane : Fin 64), c.Apart → c.want < execReg → Positive program → place + 4 ≤ 2 ^ 64 → dst + 16 ≤ 2 ^ 32 → bar + 4 ≤ 2 ^ 32 →
     (bar + 4 ≤ dst ∨ dst + 16 ≤ bar) → clusters < 2 ^ 32 → PlacedAt program pc (c.request place clusters dst bar) stop →
-    (∀ k, (run k).Step program (run (k + 1))) → Rests g i pc (run from') → c.Ready ((run from').wave g i).regs lane →
+    Machine.Trace program run → Rests g i pc (run from') → c.Ready ((run from').wave g i).regs lane →
     (((run from').wave g i).regs.vgpr c.limit)[lane] = phaseLimit expected → Clean run from' .global place →
     (∀ k, from' ≤ k → (run (k + 1)).wave g i = (run k).wave g i → (∀ b, from' < b → b ≤ k → ¬Rests g i stop (run b)) →
       OwnSame (Words .lds dst 4) g (run k) (run (k + 1))) →

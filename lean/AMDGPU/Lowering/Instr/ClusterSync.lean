@@ -96,6 +96,10 @@ theorem move_of {program : Program} {m m' : Machine Group waves} (step : m.Step 
     · rw [Machine.openBarrier_other m same]
       exact ⟨rfl, rfl⟩
 
+theorem move_trace {program : Program} {run : Nat → Machine Group waves} (steps : Machine.Trace program run) (n : Nat) :
+    Move program (run n) (run (n + 1)) :=
+  (steps n).elim (fun same => .quiet (fun _ _ => by rw [same]; exact ⟨rfl, rfl⟩) (by rw [same]) (by rw [same])) move_of
+
 theorem complete_queues (m : Machine Group waves) (g : Group) (i : Fin waves) (op rest result) :
     ((m.complete g i op rest result).wave g i).vm = rest.vm ∧ ((m.complete g i op rest result).wave g i).outstanding = rest.outstanding := by
   rw [Machine.complete_self]
@@ -219,7 +223,9 @@ theorem counter_settled (C : ClusterRun program run place site) (n : Nat) : ∀ 
   induction n with
   | zero => exact C.settled
   | succ n step =>
-    refine fun k small => (step k small).step (C.steps n) fun h j op member stores => ?_
+    rcases C.steps n with same | next
+    · rw [same]; exact step
+    refine fun k small => (step k small).step next fun h j op member stores => ?_
     rcases C.own n h j op member with ⟨rfl, -⟩ | calm
     · obtain ⟨entry, stored, -⟩ := stores
       cases stored
@@ -290,7 +296,7 @@ theorem sound_start (C : ClusterRun program run place site) : Sound program run 
 theorem sound_step (C : ClusterRun program run place site) {n : Nat} (sound : ∀ k ≤ n, Sound program run place site k) :
     Sound program run place site (n + 1) := by
   have now := sound n le_rfl
-  rcases move_of (C.steps n) with ⟨same, global, -⟩ | ⟨h, j, op, rest, issue, added, vm, queued, others, global, -⟩ |
+  rcases move_trace C.steps n with ⟨same, global, -⟩ | ⟨h, j, op, rest, issue, added, vm, queued, others, global, -⟩ |
     ⟨h, j, op, rest, result, allowed, after, taken, vm⟩
   · have way : ∀ member, (sent (n + 1) member) = sent n member := fun member => onWay_perm (.of_eq (same _ _).2)
     have all : came (n + 1) = came n := funext fun member => by rw [landed_succ, way, Nat.sub_self, Nat.add_zero]
@@ -579,18 +585,20 @@ theorem leaves_fair (C : ClusterRun program run place site) (fair : Machine.Fair
 
 /-! ### Memory -/
 
-theorem untouched_same (steps : ∀ k, (run k).Step program (run (k + 1))) {since t byte : Nat} (later : since ≤ t)
+theorem untouched_same (steps : Machine.Trace program run) {since t byte : Nat} (later : since ≤ t)
     (settled : (run since).Settled byte) (untouched : Untouched run since t byte) (g : Group) :
     (run t).global byte = (run since).global byte ∧ (run t).Settled byte := by
   induction t, later using Nat.le_induction with
   | base => exact ⟨rfl, settled⟩
   | succ t later step =>
     obtain ⟨same, settled⟩ := step fun k after before => untouched k after (by omega)
-    refine ⟨?_, settled.step (steps t) fun h j op member stores =>
+    rcases steps t with still | next
+    · rw [still]; exact ⟨same, settled⟩
+    refine ⟨?_, settled.step next fun h j op member stores =>
       (untouched t later (by omega) h j op member stores.writes).1 rfl stores⟩
     rw [← same]
     by_contra changed
-    obtain ⟨h, i, -, -, op, member, writes, wrong⟩ := Pipeline.changed_step (steps t) (g := g) (space := .global) changed
+    obtain ⟨h, i, -, -, op, member, writes, wrong⟩ := Pipeline.changed_step next (g := g) (space := .global) changed
     exact wrong (fun _ => settled) (untouched t later (by omega) h i op member writes)
 
 end Cluster

@@ -48,8 +48,9 @@ def Adds (known : Prop) (live : Nat → Prop) (c : WarpRegs) (warps warp : Nat) 
     (more = 0 ∨ more = 2 ∧ (known → Lives live k t → ∀ other < warps, Level over level (level k warp) t other))
 
 theorem arrive_parts {pc stop k : Nat} (apart : c.Apart) (inside : warp < warps) (bound : c.place warps ≤ c.room)
-    (levels : known → Levels c run g warps over level) (placed : PlacedAt program pc (c.arrive warps warp) stop)
-    (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live (Mine c warp) g i run k)
+    (levels : known → Levels c run g warps over level)
+    (clean : ∀ warp < warps, Clean run 0 c.space (c.place warp)) (placed : PlacedAt program pc (c.arrive warps warp) stop)
+    (steps : Machine.Trace program run) (alone : Alone live (Mine c warp) g i run k)
     (rests : Rests g i pc (run k)) (ready : c.toWordRegs.Ready ((run k).wave g i).regs lane) (here : known → ¬over k warp)
     (near : known → ∀ j, k ≤ j → live j → Nearby warps (over j) (level j) (level k warp)) :
     Course program g i run k stop
@@ -72,11 +73,11 @@ theorem arrive_parts {pc stop k : Nat} (apart : c.Apart) (inside : warp < warps)
   obtain ⟨p₃, scan, placed⟩ := placed.split
   have h₂ := scan.rises
   have h₃ := placed.rises
-  refine Course.append ((begins (ends := ends) apart inside fits levels (load.join take) steps alone rests ready here).weaken (fun _ _ there => there)
+  refine Course.append ((begins (ends := ends) apart inside fits levels clean (load.join take) steps alone rests ready here).weaken (fun _ _ there => there)
     fun _ _ kept => .inl kept) (h₂.trans h₃) fun k₂ after₂ there => ?_
   obtain ⟨rests₂, kept₂, keeps₁, blank, want₂⟩ := there
   have ready₂ := ready.keep apart.words keeps₁ (List.Subset.refl _) belowW
-  refine Course.append ((scans (ends := ends) (known := known ∧ Lives live k k₂) (mine := level k warp) apart bound (fun is => levels is.1) steps
+  refine Course.append ((scans (ends := ends) (known := known ∧ Lives live k k₂) (mine := level k warp) apart bound (fun is => levels is.1) clean steps
     (alone.later after₂) rests₂ ready₂ (fun is => want₂ is.1 is.2) blank (fun is _ from_ => near is.1 _ (after₂.trans from_)) warps le_rfl p₃ scan).weaken
       (fun _ _ there => there) fun _ _ kept => .inl (kept₂.trans kept)) h₃ fun k₃ after₃ there => ?_
   obtain ⟨rests₃, kept₃, keeps₄, found⟩ := there
@@ -96,13 +97,15 @@ theorem arrive_parts {pc stop k : Nat} (apart : c.Apart) (inside : warp < warps)
       · rw [negative] at contra
         cases contra
       · exact (levels is).later small from₅ (all other small)
-  refine (counts (ends := ends) apart fits placed steps (alone.later (after₂.trans after₃)) rests₃ ready₃).weaken (fun m after₅ there => ?_)
+  refine (counts (ends := ends) apart fits placed steps (alone.later (after₂.trans after₃)) rests₃ ready₃
+    ((clean warp inside).later (Nat.zero_le _))).weaken (fun m after₅ there => ?_)
     fun m _ there => there.elim (fun kept => .inl (kept₃.trans kept)) fun ⟨t, done⟩ => .inr ⟨t, full m t done⟩
   obtain ⟨rests₅, keeps₉, -, t, done⟩ := there
   exact ⟨rests₅, ((keeps₁.append keeps₄).append keeps₉).mono vregs sregs, t, full m t done⟩
 
 theorem leave_parts {pc stop k : Nat} (apart : c.Apart) (inside : warp < warps) (bound : c.place warps ≤ c.room)
-    (placed : PlacedAt program pc (c.leave warp) stop) (steps : ∀ k, (run k).Step program (run (k + 1)))
+    (clean : Clean run 0 c.space (c.place warp))
+    (placed : PlacedAt program pc (c.leave warp) stop) (steps : Machine.Trace program run)
     (alone : Alone live (Mine c warp) g i run k) (rests : Rests g i pc (run k)) (ready : c.toWordRegs.Ready ((run k).wave g i).regs lane) :
     let fact (t : Nat) : Prop := WordStep g c.space (c.place warp) (((run t).memory g c.space).read (c.place warp) ||| 1#32) (run t) (run (t + 1))
     Course program g i run k stop (fun m => Stay live (Mine c warp) g run k m ∨ ∃ t, Once live c warp g run fact k m t) ends
@@ -119,7 +122,8 @@ theorem leave_parts {pc stop k : Nat} (apart : c.Apart) (inside : warp < warps) 
   rw [← regs₁] at data keeps
   have ready₁ := ready.keep apart.words keeps (by simp [WordRegs.vector]) (by simp)
   refine (WordRegs.acts (space := c.space) (op := .or) (dst := none) (data := c.value) apart.words (place_fits c inside bound) act steps
-    (alone.later after₁) rests₁ ready₁ data (by simpa using value_.2) (by decide)).weaken (fun m _ there => ?_) fun m _ there =>
+    (alone.later after₁) rests₁ ready₁ data (by simpa using value_.2) (by decide)
+    (clean.later (Nat.zero_le _))).weaken (fun m _ there => ?_) fun m _ there =>
       there.elim (fun kept => .inl (kept₁.trans kept)) fun ⟨t, from₂, before₂, first₂, last₂, step⟩ => .inr ⟨t, by omega, before₂, kept₁.trans first₂, last₂, step⟩
   obtain ⟨rests₂, -, t, ⟨from₂, before₂, first₂, last₂, step⟩, -⟩ := there
   exact ⟨rests₂, t, by omega, before₂, kept₁.trans first₂, last₂, step⟩
@@ -136,6 +140,11 @@ theorem WarpRegs.At.bound (at_ : c.At base) (bound : base + 4 * warps ≤ 2 ^ 32
   rw [at_.base, at_.space]
   exact bound
 
+/-- Every workgroup finds the last value of a word in LDS. -/
+theorem WarpRegs.At.clean (at_ : c.At base) (place : Nat) : Clean run 0 c.space place := fun global => by
+  rw [at_.space] at global
+  cases global
+
 /-- The bytes of the word stay in step `n`. -/
 def SameWord (run : Nat → Machine Group waves) (g : Group) (base n warp : Nat) : Prop :=
   ∀ byte, base + 4 * warp ≤ byte → byte < base + 4 * warp + 4 → (run (n + 1)).lds g byte = (run n).lds g byte
@@ -149,7 +158,7 @@ theorem NumberedRun.step (R : NumberedRun program run g base warps site) (n : Na
     ∃ warp < warps, (∃ from', InCode program run g (site warp) base (·.arrive warps warp) from' n ∨
         InCode program run g (site warp) base (·.leave warp) from' n) ∧
       (∀ other < warps, other ≠ warp → SameWord run g base n other) ∧ (run (n + 1)).wave g (site warp) ≠ (run n).wave g (site warp) := by
-  rcases move_of (R.steps n) with ⟨-, -, lds⟩ | ⟨_, _, _, _, -, -, -, -, -, -, lds⟩ | ⟨h, j, op, rest, result, allowed, after, taken, -⟩
+  rcases move_trace R.steps n with ⟨-, -, lds⟩ | ⟨_, _, _, _, -, -, -, -, -, -, lds⟩ | ⟨h, j, op, rest, result, allowed, after, taken, -⟩
   · exact .inl fun warp _ byte _ _ => by rw [lds]
   · exact .inl fun warp _ byte _ _ => by rw [lds]
   by_cases here : h = g
@@ -161,7 +170,7 @@ theorem NumberedRun.step (R : NumberedRun program run g base warps site) (n : Na
   have calm : ∀ warp, (∀ byte, base + 4 * warp ≤ byte → byte < base + 4 * warp + 4 → Pipeline.Leaves Group waves op .lds byte) →
       SameWord run h base n warp := fun warp leaves byte low high => by
     rw [after]
-    exact leaves byte low high (run n) h j rest result allowed
+    exact (leaves byte low high).2 (run n) h j rest result allowed nofun
   by_cases all : ∀ warp < warps, ∀ byte, base + 4 * warp ≤ byte → byte < base + 4 * warp + 4 → Pipeline.Leaves Group waves op .lds byte
   · exact .inl fun warp small => calm warp (all warp small)
   push Not at all
@@ -187,7 +196,7 @@ theorem NumberedRun.alone (R : NumberedRun program run g base warps site) (small
   have place : c.place warp = base + 4 * warp := by rw [WarpRegs.place, at_.base]
   rw [place] at low high
   rw [equal, at_.space]
-  exact R.kept small same byte low high
+  exact ⟨R.kept small same byte low high, nofun⟩
 
 /-! ### What the words count -/
 
@@ -217,7 +226,7 @@ theorem NumberedRun.arrival (R : NumberedRun program run g base warps site) (sma
       (known → ∀ other < warps, Level (barOver run g base) (barLevel run g base) (barLevel run g base from' warp) n other) := by
   have even := R.last from' warp small (.inl visit.start)
   obtain ⟨c, pc, stop, lane, at_, placed, rests, ready, after, inside⟩ := visit
-  have course := (arrive_parts (known := known) (live := (· ≤ n)) (ends := True) at_.apart small (at_.bound R.bound) (fun is => levels is c at_) placed R.steps
+  have course := (arrive_parts (known := known) (live := (· ≤ n)) (ends := True) at_.apart small (at_.bound R.bound) (fun is => levels is c at_) (fun _ _ => at_.clean _) placed R.steps
     (R.alone small at_ from') rests ready (fun _ => by unfold barOver; omega) near).weaken
       (goal' := fun m => Rests g (site warp) stop (run m) ∧ ∃ t, Once (· ≤ n) c warp g run
         (Adds known (· ≤ n) c warps warp g run (barOver run g base) (barLevel run g base) from') from' m t)
@@ -240,7 +249,7 @@ theorem NumberedRun.departure (R : NumberedRun program run g base warps site) (s
     barWord run g base n warp % 2 = 0 ∧ barWord run g base (n + 1) warp = barWord run g base n warp + 1 := by
   have even := R.last from' warp small (.inr visit.start)
   obtain ⟨c, pc, stop, lane, at_, placed, rests, ready, after, inside⟩ := visit
-  obtain ⟨stay, step⟩ := change_at (leave_parts (live := (· ≤ n)) (ends := True) at_.apart small (at_.bound R.bound) placed R.steps
+  obtain ⟨stay, step⟩ := change_at (leave_parts (live := (· ≤ n)) (ends := True) at_.apart small (at_.bound R.bound) (at_.clean _) placed R.steps
     (R.alone small at_ from') rests ready) after inside (by rw [at_.word, at_.word]; exact changed)
   have words := stay_word stay (fun q _ high => high.le) n after le_rfl
   rw [at_.word, at_.word] at words
@@ -306,7 +315,8 @@ theorem NumberedRun.levels (R : NumberedRun program run g base warps site) (c : 
     induction k with
     | zero => rw [R.start warp small]; rfl
     | succ k before => rcases next k warp small with there | there | there <;> omega
-  refine ⟨fun k warp small here => ?_, fun k warp small here => ?_, fun k warp small => ?_, fun k warp small here => ?_⟩
+  refine ⟨fun k warp small here => ?_, fun k warp small here => ?_, fun k warp small => ?_, fun k warp small here => ?_,
+    fun _ _ => at_.clean _⟩
   · have := value k warp small
     rw [at_.word]
     unfold barOver at here
@@ -527,7 +537,7 @@ theorem NumberedRun.within (R : NumberedRun program run g base warps site) (smal
     have new := stays last this.1
     exact ⟨new.1, by omega, by omega⟩
   have course : Course program g (site warp) run from' stop Bound False fun m => Rests g (site warp) stop (run m) ∧ from' < m ∧ Bound m := by
-    refine Course.append ((arrive_parts (known := False) (live := fun _ => True) (ends := False) at_.apart small (at_.bound R.bound) False.elim placed R.steps
+    refine Course.append ((arrive_parts (known := False) (live := fun _ => True) (ends := False) at_.apart small (at_.bound R.bound) False.elim (fun _ _ => at_.clean _) placed R.steps
       (R.alone small at_ from') rests ready False.elim False.elim).weaken (fun _ _ there => there) fun m _ there => there.elim (fun stay => ?_)
         fun ⟨t, done⟩ => once m t done) (waits_rise _ _ _ waits') fun k₁ after₁ there => ?_
     · have := stays stay here

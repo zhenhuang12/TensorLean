@@ -27,7 +27,7 @@ def barWord (run : Nat → Machine Group waves) (g : Group) (base n warp : Nat) 
 
 /-- A run in which the workgroup uses the words at `base` as a barrier. The warp `warp` is the wave `site warp`. -/
 structure NumberedRun (program : Program) (run : Nat → Machine Group waves) (g : Group) (base warps : Nat) (site : Nat → Fin waves) : Prop where
-  steps : ∀ k, (run k).Step program (run (k + 1))
+  steps : Machine.Trace program run
   positive : Positive program
   some : 0 < warps
   bound : base + 4 * warps ≤ 2 ^ 32
