@@ -27,11 +27,11 @@ def column (score value : ℕ → ℝ) (m : ℚ) (keys : Finset ℕ) : ℝ := �
 def columnSize (score value : ℕ → ℝ) (m : ℚ) (keys : Finset ℕ) : ℝ :=
   ∑ key ∈ keys, |value key| * weight score m key
 
-variable {score value : ℕ → ℝ} {m m' : ℚ} {n n' : ℕ}
+variable {score value : ℕ → ℝ} {m m' : ℚ} {T D : Finset ℕ}
 
 theorem weight_pos (score : ℕ → ℝ) (m : ℚ) (key : ℕ) : 0 < weight score m key := Real.exp_pos _
 
-theorem weight_le (best : Best score (· < n) m) {key : ℕ} (small : key < n) : weight score m key ≤ 101 / 100 := by
+theorem weight_le (best : Best score (· ∈ T) m) {key : ℕ} (small : key ∈ T) : weight score m key ≤ 101 / 100 := by
   have less : score key - m ≤ 1 / 1000 := by
     have := best.2 key small
     norm_num [scoreError] at this
@@ -43,17 +43,17 @@ theorem weight_le (best : Best score (· < n) m) {key : ℕ} (small : key < n) :
 theorem mass_nonneg (score : ℕ → ℝ) (m : ℚ) (keys : Finset ℕ) : 0 ≤ mass score m keys :=
   sum_nonneg fun _ _ => (weight_pos _ _ _).le
 
-theorem mass_ge (best : Best score (· < n) m) : 99 / 100 ≤ mass score m (range n) := by
+theorem mass_ge (best : Best score (· ∈ T) m) : 99 / 100 ≤ mass score m T := by
   obtain ⟨⟨key, small, close⟩, -⟩ := best
   have one : 99 / 100 ≤ weight score m key := by
     have := Real.add_one_le_exp (score key - m)
     norm_num [scoreError] at close
     unfold weight
     linarith [(abs_le.mp close).2]
-  exact one.trans (single_le_sum (f := weight score m) (fun _ _ => (weight_pos _ _ _).le) (mem_range.mpr small))
+  exact one.trans (single_le_sum (f := weight score m) (fun _ _ => (weight_pos _ _ _).le) small)
 
-theorem mass_le (best : Best score (· < n) m) : mass score m (range n) ≤ 101 / 100 * n := by
-  refine (sum_le_sum fun key member => weight_le best (mem_range.mp member)).trans ?_
+theorem mass_le (best : Best score (· ∈ T) m) : mass score m T ≤ 101 / 100 * T.card := by
+  refine (sum_le_sum fun key member => weight_le best member).trans ?_
   simp [mul_comm]
 
 theorem columnSize_nonneg (score value : ℕ → ℝ) (m : ℚ) (keys : Finset ℕ) : 0 ≤ columnSize score value m keys :=
@@ -91,10 +91,6 @@ theorem columnSize_moved (m m' : ℚ) (keys : Finset ℕ) :
   rw [columnSize, columnSize, sum_mul]
   exact sum_congr rfl fun key _ => by rw [weight_moved m m' key, mul_assoc]
 
-theorem range_split (f : ℕ → ℝ) (le : n ≤ n') :
-    ∑ key ∈ range n', f key = ∑ key ∈ range n, f key + ∑ key ∈ Ico n n', f key :=
-  (sum_range_add_sum_Ico f le).symm
-
 /-! ### The invariant -/
 
 /-- The relative error of the sum of the weights after `blocks` blocks. -/
@@ -104,17 +100,17 @@ def massError (blocks : ℕ) : ℝ := 14 / 10000 + 3 / 10000 * blocks
 def columnError (blocks : ℕ) : ℝ := 54 / 10000 + 4 / 10000 * blocks
 def columnFloor (blocks : ℕ) : ℝ := 1 / 10 ^ 12 * blocks
 
-/-- `l` is the sum of the weights of the first `n` keys. Before the first block any small number is allowed,
+/-- `l` is the sum of the weights of the keys `T`. Before the first block any small number is allowed,
 because the kernel multiplies it by `e ^ -∞ = 0`. -/
-def MassNear (score : ℕ → ℝ) (blocks n : ℕ) : WithBot ℚ → ℚ → Prop
+def MassNear (score : ℕ → ℝ) (blocks : ℕ) (T : Finset ℕ) : WithBot ℚ → ℚ → Prop
   | ⊥, l => |(l : ℝ)| ≤ 1
-  | (m : ℚ), l => |(l : ℝ) - mass score m (range n)| ≤ massError blocks * mass score m (range n)
+  | (m : ℚ), l => |(l : ℝ) - mass score m T| ≤ massError blocks * mass score m T
 
-/-- `s` is the weighted sum of the first `n` values. -/
-def ColumnNear (score value : ℕ → ℝ) (blocks n : ℕ) : WithBot ℚ → ℚ → Prop
+/-- `s` is the weighted sum of the values of the keys `T`. -/
+def ColumnNear (score value : ℕ → ℝ) (blocks : ℕ) (T : Finset ℕ) : WithBot ℚ → ℚ → Prop
   | ⊥, s => |(s : ℝ)| ≤ 1
-  | (m : ℚ), s => |(s : ℝ) - column score value m (range n)| ≤
-      columnError blocks * columnSize score value m (range n) + columnFloor blocks
+  | (m : ℚ), s => |(s : ℝ) - column score value m T| ≤
+      columnError blocks * columnSize score value m T + columnFloor blocks
 
 /-- `a` is the factor `e ^ (m - m')` of the sums so far. -/
 def Decays (m' : ℚ) : WithBot ℚ → ℚ → Prop
@@ -122,27 +118,25 @@ def Decays (m' : ℚ) : WithBot ℚ → ℚ → Prop
   | (m : ℚ), a => (m : ℝ) ≤ m' ∧
       |(a : ℝ) - Real.exp ((m : ℝ) - m')| ≤ 27 / 100000 * Real.exp ((m : ℝ) - m') + 1 / 10 ^ 30
 
-theorem best_empty (best : Best score (· < n) ⊥) : n = 0 := by
-  by_contra positive
-  exact best 0 (Nat.pos_of_ne_zero positive)
+theorem best_empty (best : Best score (· ∈ T) ⊥) : T = ∅ := Finset.eq_empty_of_forall_notMem best
 
 /-- The sum of the weights after one more block. -/
-theorem mass_step {blocks : ℕ} (few : blocks < 32) (small : n ≤ 2048) (le : n ≤ n') {old : WithBot ℚ}
-    (before : Best score (· < n) old) (best : Best score (· < n') m') {l a s l' : ℚ}
-    (near : MassNear score blocks n old l) (decay : Decays m' old a)
-    (added : |(s : ℝ) - mass score m' (Ico n n')| ≤ 132 / 100000 * mass score m' (Ico n n') + 1 / 10 ^ 9)
+theorem mass_step {blocks : ℕ} (few : blocks < 32) (small : T.card ≤ 2048) (apart : Disjoint T D) {old : WithBot ℚ}
+    (before : Best score (· ∈ T) old) (best : Best score (· ∈ T ∪ D) m') {l a s l' : ℚ}
+    (near : MassNear score blocks T old l) (decay : Decays m' old a)
+    (added : |(s : ℝ) - mass score m' D| ≤ 132 / 100000 * mass score m' D + 1 / 10 ^ 9)
     (rounded : |(l' : ℝ) - (l * a + s)| ≤ 1 / 10 ^ 7 * |(l * a + s : ℝ)| + 1 / 10 ^ 12) :
-    MassNear score (blocks + 1) n' m' l' := by
-  have split := range_split (weight score m') le
-  change mass score m' (range n') = mass score m' (range n) + mass score m' (Ico n n') at split
+    MassNear score (blocks + 1) (T ∪ D) m' l' := by
+  have split := sum_union (f := weight score m') apart
+  change mass score m' (T ∪ D) = mass score m' T + mass score m' D at split
   have least := mass_ge best
-  have rest := mass_nonneg score m' (Ico n n')
+  have rest := mass_nonneg score m' D
   have few : (blocks : ℝ) ≤ 31 := by exact_mod_cast Nat.le_of_lt_succ few
   have many : (0 : ℝ) ≤ blocks := Nat.cast_nonneg _
-  change |(l' : ℝ) - mass score m' (range n')| ≤ massError (blocks + 1) * mass score m' (range n')
+  change |(l' : ℝ) - mass score m' (T ∪ D)| ≤ massError (blocks + 1) * mass score m' (T ∪ D)
   -- the sums so far, scaled
-  have moved : |(l : ℝ) * a - mass score m' (range n)| ≤
-      (massError blocks + 28 / 100000) * mass score m' (range n) + 1 / 10 ^ 20 := by
+  have moved : |(l : ℝ) * a - mass score m' T| ≤
+      (massError blocks + 28 / 100000) * mass score m' T + 1 / 10 ^ 20 := by
     cases old with
     | bot =>
       obtain rfl := best_empty before
@@ -150,14 +144,14 @@ theorem mass_step {blocks : ℕ} (few : blocks < 32) (small : n ≤ 2048) (le : 
       simp [zero, mass]
     | coe m =>
       obtain ⟨below, decay⟩ := decay
-      change |(l : ℝ) - mass score m (range n)| ≤ _ at near
+      change |(l : ℝ) - mass score m T| ≤ _ at near
       have most := mass_le before
-      have positive := mass_nonneg score m (range n)
-      have small : (n : ℝ) ≤ 2048 := by exact_mod_cast small
+      have positive := mass_nonneg score m T
+      have small : (T.card : ℝ) ≤ 2048 := by exact_mod_cast small
       have x0 := Real.exp_pos ((m : ℝ) - m')
       have x1 : Real.exp ((m : ℝ) - m') ≤ 1 := Real.exp_le_one_iff.mpr (by linarith)
-      rw [mass_moved m m' (range n)]
-      generalize mass score m (range n) = M at *
+      rw [mass_moved m m' T]
+      generalize mass score m T = M at *
       generalize Real.exp ((m : ℝ) - m') = x at *
       have e1 : massError blocks ≤ 12 / 1000 := by unfold massError; linarith
       have e0 : 0 ≤ massError blocks := by unfold massError; linarith
@@ -186,12 +180,12 @@ theorem mass_step {blocks : ℕ} (few : blocks < 32) (small : n ≤ 2048) (le : 
   have grown : massError (blocks + 1) = massError blocks + 3 / 10000 := by unfold massError; push_cast; ring
   have least' : 14 / 10000 ≤ massError blocks := by unfold massError; linarith
   have most' : massError blocks ≤ 12 / 1000 := by unfold massError; linarith
-  have old0 := mass_nonneg score m' (range n)
+  have old0 := mass_nonneg score m' T
   rw [grown, split]
   rw [split] at least
   generalize massError blocks = e at *
-  generalize mass score m' (range n) = P at *
-  generalize mass score m' (Ico n n') = R at *
+  generalize mass score m' T = P at *
+  generalize mass score m' D = R at *
   have eP : e * P ≤ 12 / 1000 * P := mul_le_mul_of_nonneg_right most' old0
   have eR : 14 / 10000 * R ≤ e * R := mul_le_mul_of_nonneg_right least' rest
   have both : |(l : ℝ) * a + s - (P + R)| ≤ (e + 28 / 100000) * P + 132 / 100000 * R + (1 / 10 ^ 20 + 1 / 10 ^ 9) := by
@@ -208,25 +202,25 @@ theorem mass_step {blocks : ℕ} (few : blocks < 32) (small : n ≤ 2048) (le : 
 
 /-- A weighted sum of values after one more block. The accumulator is scaled first and the products of the block
 are added to it. -/
-theorem column_step {blocks : ℕ} (few : blocks < 32) (small : n ≤ 2048) (le : n ≤ n') {old : WithBot ℚ}
-    (sizes : ∀ key, |value key| ≤ 6) (before : Best score (· < n) old) {l a b r : ℚ}
-    (near : ColumnNear score value blocks n old l) (decay : Decays m' old a)
+theorem column_step {blocks : ℕ} (few : blocks < 32) (small : T.card ≤ 2048) (apart : Disjoint T D) {old : WithBot ℚ}
+    (sizes : ∀ key, |value key| ≤ 6) (before : Best score (· ∈ T) old) {l a b r : ℚ}
+    (near : ColumnNear score value blocks T old l) (decay : Decays m' old a)
     (scaled : |(b : ℝ) - l * a| ≤ 1 / 10 ^ 7 * |(l * a : ℝ)| + 1 / 10 ^ 20)
-    (added : |(r : ℝ) - (b + column score value m' (Ico n n'))| ≤ 54 / 10000 * columnSize score value m' (Ico n n') +
+    (added : |(r : ℝ) - (b + column score value m' D)| ≤ 54 / 10000 * columnSize score value m' D +
       2 / 10 ^ 6 * |(b : ℝ)| + 1 / 10 ^ 20) :
-    ColumnNear score value (blocks + 1) n' m' r := by
-  have split := range_split (fun key => value key * weight score m' key) le
-  change column score value m' (range n') = column score value m' (range n) + column score value m' (Ico n n') at split
-  have split' := range_split (fun key => |value key| * weight score m' key) le
-  change columnSize score value m' (range n') =
-    columnSize score value m' (range n) + columnSize score value m' (Ico n n') at split'
-  have rest := columnSize_nonneg score value m' (Ico n n')
+    ColumnNear score value (blocks + 1) (T ∪ D) m' r := by
+  have split := sum_union (f := fun key => value key * weight score m' key) apart
+  change column score value m' (T ∪ D) = column score value m' T + column score value m' D at split
+  have split' := sum_union (f := fun key => |value key| * weight score m' key) apart
+  change columnSize score value m' (T ∪ D) =
+    columnSize score value m' T + columnSize score value m' D at split'
+  have rest := columnSize_nonneg score value m' D
   have few : (blocks : ℝ) ≤ 31 := by exact_mod_cast Nat.le_of_lt_succ few
   have many : (0 : ℝ) ≤ blocks := Nat.cast_nonneg _
-  change |(r : ℝ) - column score value m' (range n')| ≤ columnError (blocks + 1) * columnSize score value m' (range n') +
+  change |(r : ℝ) - column score value m' (T ∪ D)| ≤ columnError (blocks + 1) * columnSize score value m' (T ∪ D) +
     columnFloor (blocks + 1)
-  have moved : |(l : ℝ) * a - column score value m' (range n)| ≤
-      (columnError blocks + 28 / 100000) * columnSize score value m' (range n) +
+  have moved : |(l : ℝ) * a - column score value m' T| ≤
+      (columnError blocks + 28 / 100000) * columnSize score value m' T +
         (columnFloor blocks + 1 / 10 ^ 13) := by
     have floor0 : 0 ≤ columnFloor blocks := by unfold columnFloor; positivity
     cases old with
@@ -237,18 +231,18 @@ theorem column_step {blocks : ℕ} (few : blocks < 32) (small : n ≤ 2048) (le 
       linarith
     | coe m =>
       obtain ⟨below, decay⟩ := decay
-      change |(l : ℝ) - column score value m (range n)| ≤ _ at near
+      change |(l : ℝ) - column score value m T| ≤ _ at near
       have most := mass_le before
-      have bound := columnSize_le (score := score) sizes m (range n)
-      have inner := column_le score value m (range n)
-      have positive := columnSize_nonneg score value m (range n)
-      have small : (n : ℝ) ≤ 2048 := by exact_mod_cast small
+      have bound := columnSize_le (score := score) sizes m T
+      have inner := column_le score value m T
+      have positive := columnSize_nonneg score value m T
+      have small : (T.card : ℝ) ≤ 2048 := by exact_mod_cast small
       have x0 := Real.exp_pos ((m : ℝ) - m')
       have x1 : Real.exp ((m : ℝ) - m') ≤ 1 := Real.exp_le_one_iff.mpr (by linarith)
-      rw [column_moved m m' (range n), columnSize_moved m m' (range n)]
-      have S1 : columnSize score value m (range n) ≤ 12500 := by linarith
-      generalize column score value m (range n) = C at *
-      generalize columnSize score value m (range n) = S at *
+      rw [column_moved m m' T, columnSize_moved m m' T]
+      have S1 : columnSize score value m T ≤ 12500 := by linarith
+      generalize column score value m T = C at *
+      generalize columnSize score value m T = S at *
       generalize Real.exp ((m : ℝ) - m') = x at *
       have e1 : columnError blocks ≤ 18 / 1000 := by unfold columnError; linarith
       have e0 : 0 ≤ columnError blocks := by unfold columnError; linarith
@@ -280,15 +274,15 @@ theorem column_step {blocks : ℕ} (few : blocks < 32) (small : n ≤ 2048) (le 
   have least' : 54 / 10000 ≤ columnError blocks := by unfold columnError; linarith
   have most' : columnError blocks ≤ 18 / 1000 := by unfold columnError; linarith
   have floor1 : columnFloor blocks ≤ 31 / 10 ^ 12 := by unfold columnFloor; norm_num; linarith
-  have old0 := columnSize_nonneg score value m' (range n)
-  have inner := column_le score value m' (range n)
+  have old0 := columnSize_nonneg score value m' T
+  have inner := column_le score value m' T
   rw [grown, grown', split, split']
   generalize columnError blocks = e at *
   generalize columnFloor blocks = f at *
-  generalize columnSize score value m' (range n) = S at *
-  generalize column score value m' (range n) = C at *
-  generalize columnSize score value m' (Ico n n') = R at *
-  generalize column score value m' (Ico n n') = D at *
+  generalize columnSize score value m' T = S at *
+  generalize column score value m' T = C at *
+  generalize columnSize score value m' D = R at *
+  generalize column score value m' D = D at *
   have eS : e * S ≤ 18 / 1000 * S := mul_le_mul_of_nonneg_right most' old0
   have eR : 54 / 10000 * R ≤ e * R := mul_le_mul_of_nonneg_right least' rest
   have size : |(l : ℝ) * a| ≤ 102 / 100 * S + 32 / 10 ^ 12 := by

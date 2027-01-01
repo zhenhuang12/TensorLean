@@ -59,3 +59,5 @@ AITER 把查询按 128 行分块。第 0 块没有可见键，kernel 提前退�
 | `Goal.data_race_free`、`fault_free`、`terminates`、`frame`、`spaced` | 对同样的启动成立，没有设备事实前提 |
 
 这两个对象的每次合法启动都含看不到键的行，所以按 served 与 exceeded 拆分时 served 部分为空。规格在 [AttnFwdCausal.lean](../../../specs/AMDGPU/AITER/AttnFwdCausal.lean)，与 PTX 规格的数学函数、输入范围的关系见 `Causal.domain_expected`。
+
+gfx942 `77bda050…` 服务 201 个查询、330 个键的 causal 启动。查询 `i` 看到 `j ≤ i + 129` 的键，每行都有可见键，`Goal.verified` 对全部合法启动证明同一个 `Causal.memSpec` 的 `Verified`，前提是 `Approximate` 和 `AlignedDot`。

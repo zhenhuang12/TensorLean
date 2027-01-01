@@ -2,7 +2,7 @@ import AMDGPU.Symbolic.Softmax.Levels
 import AMDGPU.Symbolic.TileTables
 
 /-!
-What one block of up to 64 keys of a block-wise softmax looks like in the graph of a run. Generated files name
+What one block of 64 or 128 keys of a block-wise softmax looks like in the graph of a run. Generated files name
 the nodes, and `Block.ok` compares them with the graph. A block may hide keys, as the last block of a sequence
 whose length is not a multiple of 64 does. Then it computes the score and gives it to `select`, or it has the
 constant `-∞` for keys that no lane sees. A full block hides nothing.
@@ -79,13 +79,17 @@ structure Shared where
   lds : Tiles.Nodes
 
 structure Block where
-  /-- The number of keys that a row sees, at most 64. -/
+  /-- The number of groups of 32 keys: 2, or 4 for a block of 128 keys. -/
+  groups : ℕ := 2
+  /-- Which of the address nodes of `Tiles.Nodes.groups` the block uses. -/
+  addresses : ℕ := 0
+  /-- No row sees a key of the block from this one on. -/
   keys : ℕ
   kInterval : ℕ
   /-- The first register of the keys of step `s` for the 32 keys of group `n`, at `8 * n + s`. -/
   kRegs : List Id
   vInterval : ℕ
-  /-- The registers of the transposed values of step `s` for the 32 columns of group `n`, at `4 * n + s`. -/
+  /-- The registers of the transposed values of step `s` for the 32 columns of group `n`, at `2 * groups * n + s`. -/
   vRegs : List (List Id)
   /-- What the matrix products of each score are added to, 0 in every lane that sees the key. -/
   zeros : List Id
@@ -112,6 +116,9 @@ structure Block where
 
 def four (first : Id) : List Id := [first, first + 1, first + 2, first + 3]
 
+/-- The number of keys of a block, seen or not. -/
+def Block.size (block : Block) : ℕ := 32 * block.groups
+
 def Block.score (block : Block) (a : ℕ) : Score := block.scores.getD a .hidden
 
 /-- The key of score register `a` in the lower or the upper half of the lanes. -/
@@ -134,12 +141,12 @@ def Shared.ok (shared : Shared) (G : Graph) : Bool :=
 namespace Block
 
 def readsOk (block : Block) (target : AMDGPU.Target) (G : Graph) (shared : Shared) : Bool :=
-  ((List.range 2).all fun n => block.keys.ble (32 * n) || (List.range 8).all fun s => (List.range 4).all fun r =>
-    readsLds G block.kInterval (8192 * n + 4 * r) (nth shared.lds.common s) (nth block.kRegs (8 * n + s) + r)) &&
-  (List.range 4).all fun n => (List.range 4).all fun s => (List.range 4).all fun r =>
-    decide (G.get ((block.vRegs.getD (4 * n + s) []).getD r 0) =
+  ((List.range block.groups).all fun n => block.keys.ble (32 * n) || (List.range 8).all fun s => (List.range 4).all fun r =>
+    readsLds G block.kInterval (8192 * n + 4 * r) (nth (shared.lds.group block.addresses).common s) (nth block.kRegs (8 * n + s) + r)) &&
+  (List.range 4).all fun n => (List.range (2 * block.groups)).all fun s => (List.range 4).all fun r =>
+    decide (G.get ((block.vRegs.getD (2 * block.groups * n + s) []).getD r 0) =
       some ⟨.readTransposed target block.vInterval (valueDelta n s (r / 2)) (decide (r % 2 = 1)),
-        [shared.lds.transposed]⟩)
+        [(shared.lds.group block.addresses).transposed]⟩)
 
 def rawOk (block : Block) (target : AMDGPU.Target) (G : Graph) (shared : Shared) (a : ℕ) (raw : Id) : Bool :=
   G.chainOk target (a % 16)
@@ -147,7 +154,7 @@ def rawOk (block : Block) (target : AMDGPU.Target) (G : Graph) (shared : Shared)
 
 /-- The matrix product of every score that is not hidden passes `check`. -/
 def rawsOk (block : Block) (check : ℕ → Id → Bool) : Bool :=
-  (List.range 32).all fun a => match (block.score a).raw? with
+  (List.range (16 * block.groups)).all fun a => match (block.score a).raw? with
     | some raw => check a raw
     | none => true
 
@@ -166,13 +173,13 @@ def scoreOk (block : Block) (target : AMDGPU.Target) (G : Graph) (a : ℕ) : Boo
 
 def leavesOk (block : Block) (target : AMDGPU.Target) (G : Graph) : Bool :=
   let leaves := G.maxLeaves target 6 block.own
-  (leaves.all fun leaf => (List.range 32).any fun a => isOne G ((block.score a).terms target) leaf) &&
-    (((List.range 32).all fun a => block.keys.ble (keyOf a 0) ||
+  (leaves.all fun leaf => (List.range (16 * block.groups)).any fun a => isOne G ((block.score a).terms target) leaf) &&
+    (((List.range (16 * block.groups)).all fun a => block.keys.ble (keyOf a 0) ||
       leaves.any fun leaf => isOne G ((block.score a).terms target) leaf) &&
       isOne G (maskTerms block.top) block.mask)
 
 def weightsOk (block : Block) (target : AMDGPU.Target) (G : Graph) : Bool :=
-  ((List.range 32).all fun a => isOne G ((differenceTerms target (block.score a) (nth block.entries a)
+  ((List.range (16 * block.groups)).all fun a => isOne G ((differenceTerms target (block.score a) (nth block.entries a)
       block.top).map (powerTerm target block.mask)) (nth block.weights a)) &&
     ((G.addends target 8 block.ownMass).isPerm block.weights &&
       G.matches (powerTerm target block.mask (.app2 (.lanes (.fadd target)) (.ref block.before)
@@ -185,8 +192,9 @@ def decayedOk (block : Block) (target : AMDGPU.Target) (G : Graph) : Bool :=
 
 /-- What a block computes from its matrix products and from the lanes of a row. No instruction shape occurs. -/
 def valuesOk (block : Block) (target : AMDGPU.Target) (G : Graph) : Bool :=
-  block.weights.length.beq 32 && (block.keys.ble 64 && ((List.range 32).all (block.scoreOk target G) &&
-    (block.leavesOk target G && (block.weightsOk target G && block.decayedOk target G))))
+  (block.groups.beq 2 || block.groups.beq 4) && (block.weights.length.beq (16 * block.groups) &&
+    (block.keys.ble block.size && ((List.range (16 * block.groups)).all (block.scoreOk target G) &&
+      (block.leavesOk target G && (block.weightsOk target G && block.decayedOk target G)))))
 
 /-! ### The shape `32 x 32 x 16` and lanes that are exchanged with `V_PERMLANE` -/
 
@@ -194,21 +202,25 @@ def topOk (block : Block) (target : AMDGPU.Target) (G : Graph) : Bool :=
   isOne G [.app3 (.lanes (.fop3 target .max3)) (.ref block.before) (lowerTerm block.own) (upperTerm block.own),
     .app3 (.lanes (.fop3 target .max3)) (lowerTerm block.own) (upperTerm block.own) (.ref block.before)] block.top
 
+/-- The new sum of all weights. If the sum before is 1, as in the first block, the factor may be added to the
+weights of the block. -/
 def massOk (block : Block) (target : AMDGPU.Target) (G : Graph) : Bool :=
-  G.matches (.app3 (.lanes (.ffma target)) (.ref block.massBefore) (.ref block.decay)
-    (.app2 (.lanes (.fadd target)) (lowerTerm block.ownMass) (upperTerm block.ownMass))) block.mass
+  let own : Term := .app2 (.lanes (.fadd target)) (lowerTerm block.ownMass) (upperTerm block.ownMass)
+  G.matches (.app3 (.lanes (.ffma target)) (.ref block.massBefore) (.ref block.decay) own) block.mass ||
+    (G.matches (.app0 (.const 0x3f800000)) block.massBefore &&
+      G.matches (.app2 (.lanes (.fadd target)) own (.ref block.decay)) block.mass)
 
 def sumsOk (block : Block) (target : AMDGPU.Target) (G : Graph) : Bool :=
-  ((List.range 4).all fun s => (List.range 4).all fun r =>
+  ((List.range (2 * block.groups)).all fun s => (List.range 4).all fun r =>
     decide (G.get ((block.packed.getD s []).getD r 0) = some ⟨.lanes (.vop2 (.cvtPkBf16 target)),
       [nth block.weights (8 * s + 2 * r), nth block.weights (8 * s + 2 * r + 1)]⟩)) &&
   (List.range 4).all fun n => (List.range 16).all fun g =>
-    G.chainOk target g (fun s => (block.vRegs.getD (4 * n + s) [], block.packed.getD s []))
-      (nth block.decayed (16 * n + g)) 4 (nth block.sums (16 * n + g))
+    G.chainOk target g (fun s => (block.vRegs.getD (2 * block.groups * n + s) [], block.packed.getD s []))
+      (nth block.decayed (16 * n + g)) (2 * block.groups) (nth block.sums (16 * n + g))
 
 def ok (block : Block) (target : AMDGPU.Target) (G : Graph) (shared : Shared) : Bool :=
   block.valuesOk target G && (block.readsOk target G shared && (block.rawsOk (block.rawOk target G shared) &&
-    (block.topOk target G && (block.massOk target G && (block.sumsOk target G && block.noneStarted 0 32)))))
+    (block.topOk target G && (block.massOk target G && (block.sumsOk target G && block.noneStarted 0 (16 * block.groups))))))
 
 end Block
 

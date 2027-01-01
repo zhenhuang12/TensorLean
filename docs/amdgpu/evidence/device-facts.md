@@ -1,6 +1,6 @@
 # attn_fwd 证书的三条设备前提
 
-`device target` 是 `opaque`，所以证书不能从定义得到近似指令、矩阵乘法和转置载入的结果。gfx950 的三份 `attn_fwd` 证书以 `Shared.DeviceFacts` 为前提，它含下面三条命题。gfx942 的三份（`74faf337`、`09bbc1c2`、`6a31b9f9`）只含 `Approximate` 和 `AlignedDot`。命题的定义都在 [Accuracy.lean](../../../lean/AMDGPU/Semantics/Accuracy.lean)。实测记录是 [isa-gfx942.json](shared/isa-gfx942.json) 与 [isa-gfx950.json](shared/isa-gfx950.json)，两份的 `failed_cases`、`failed_sections` 和 `failures` 都为空。记录没有写明所用设备的数量。
+`device target` 是 `opaque`，所以证书不能从定义得到近似指令、矩阵乘法和转置载入的结果。gfx950 的三份 `attn_fwd` 证书以 `Shared.DeviceFacts` 为前提，它含下面三条命题。gfx942 的四份（`74faf337`、`09bbc1c2`、`6a31b9f9`、`77bda050`）只含 `Approximate` 和 `AlignedDot`。命题的定义都在 [Accuracy.lean](../../../lean/AMDGPU/Semantics/Accuracy.lean)。实测记录是 [isa-gfx942.json](shared/isa-gfx942.json) 与 [isa-gfx950.json](shared/isa-gfx950.json)，两份的 `failed_cases`、`failed_sections` 和 `failures` 都为空。记录没有写明所用设备的数量。
 
 | 前提 | gfx950 | gfx942 | 能否去掉 |
 | --- | --- | --- | --- |

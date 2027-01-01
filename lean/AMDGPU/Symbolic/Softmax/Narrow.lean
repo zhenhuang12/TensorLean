@@ -67,8 +67,14 @@ def NarrowShared.ok (shared : NarrowShared) (G : Graph) : Bool :=
 
 namespace Block
 
+/-- No matrix product of the scores `from_` to `from_ + count` can start at `-∞`. -/
+def noneTested (block : Block) (from_ count : ℕ) : Bool :=
+  (List.range count).all fun j => match block.score (from_ + j) with
+    | .started _ | .gated .. => false
+    | _ => true
+
 def narrowReadsOk (block : Block) (G : Graph) (shared : NarrowShared) : Bool :=
-  ((List.range 2).all fun n => (block.keys.ble (32 * n) && block.noneStarted (16 * n) 16) || (List.range 16).all fun s => (List.range 2).all fun r =>
+  ((List.range 2).all fun n => (block.keys.ble (32 * n) && block.noneTested (16 * n) 16) || (List.range 16).all fun s => (List.range 2).all fun r =>
     readsAt G shared.places block.kInterval
       (fun _ lane => rowPlace (32 * n + lane % 32) (2 * s + lane / 32) + 4 * r) (nth block.kRegs (16 * n + s) + r)) &&
   (List.range 4).all fun n => (List.range 8).all fun s => (List.range 2).all fun r =>
@@ -104,7 +110,7 @@ def narrowSumsOk (block : Block) (target : AMDGPU.Target) (G : Graph) : Bool :=
       (nth block.decayed (16 * n + g)) 8 (nth block.sums (16 * n + g))
 
 def narrowOk (block : Block) (target : AMDGPU.Target) (G : Graph) (shared : NarrowShared) : Bool :=
-  block.valuesOk target G && (block.narrowReadsOk G shared && (block.rawsOk (block.narrowRawOk target G shared) &&
+  block.groups.beq 2 && block.valuesOk target G && (block.narrowReadsOk G shared && (block.rawsOk (block.narrowRawOk target G shared) &&
     (block.narrowTopOk target G shared && (block.narrowMassOk target G shared && block.narrowSumsOk target G))))
 
 end Block
@@ -120,7 +126,7 @@ structure NarrowWave (shared : NarrowShared) (G : Graph) (env : Env) (i : ℕ) (
   sizeQ : ∀ r c, |Q r c| ≤ 6
 
 variable {target : AMDGPU.Target} {G : Graph} {env : Env} {i : ℕ} {Q K V : Rows} {shared : NarrowShared} {block : Block}
-  {first keys line : ℕ}
+  {sees : ℕ → Bool} {first line : ℕ}
 
 theorem NarrowWave.number (wave : NarrowWave shared G env i Q) {id : Id} {lane : Fin 64} {place : ℕ}
     (found : shared.places.at_ id i lane = some place) : (G.value env id lane).toNat = place := by
@@ -217,7 +223,7 @@ theorem narrow_q (wf : G.Wf) (wave : NarrowWave shared G env i Q) (ok : shared.o
 
 theorem narrow_k (wf : G.Wf) (wave : NarrowWave shared G env i Q) (ok : block.narrowReadsOk G shared = true)
     (tile : Stored (env.lds block.kInterval) rowPlace 64 128 K) {n s line k : ℕ} (hn : n < 2)
-    (needed : 32 * n < block.keys ∨ block.noneStarted (16 * n) 16 = false) (hs : s < 16) (hline : line < 32) (hk : k < 8) :
+    (needed : 32 * n < block.keys ∨ block.noneTested (16 * n) 16 = false) (hs : s < 16) (hline : line < 32) (hk : k < 8) :
     IsCode (G.shortHalf env (two (nth block.kRegs (16 * n + s))) line k) (K (32 * n + line) (8 * s + k)) := by
   have listed := (Bool.or_eq_true_iff.mp (List.all_eq_true.mp (Bool.and_eq_true_iff.mp ok).1 n
     (List.mem_range.mpr hn))).resolve_left fun skipped => by
@@ -260,28 +266,31 @@ theorem narrow_pack (wf : G.Wf) (env : Env) (target : AMDGPU.Target) {low high i
 
 /-- A row of a wave with the keys and values of one block, as `Row` has it for gfx950. -/
 structure NarrowRow (target : AMDGPU.Target) (shared : NarrowShared) (block : Block) (G : Graph) (env : Env) (i : ℕ)
-    (Q K V : Rows) (first keys line : ℕ) : Prop where
+    (Q K V : Rows) (sees : ℕ → Bool) (first line : ℕ) : Prop where
   wf : G.Wf
   sharedOk : shared.ok G = true
   ok : block.narrowOk target G shared = true
   wave : NarrowWave shared G env i Q
   lineSmall : line < 32
-  few : keys ≤ block.keys
-  full : ∀ a < 32, ∀ raw, block.score a = .seen raw → keyOf a 1 < keys
+  few : ∀ key < 64, block.keys ≤ key → sees (first + key) = false
+  full : ∀ a < 32, ∀ raw, block.score a = .seen raw → ∀ upper < 2, sees (first + keyOf a upper) = true
   k : Stored (env.lds block.kInterval) rowPlace 64 128 fun r => K (first + r)
   v : Stored (env.lds block.vInterval) columnPlace 128 64 fun c key => V (first + key) c
   sizeK : ∀ r c, |K r c| ≤ 6
   sizeV : ∀ r c, |V r c| ≤ 6
-  gates : ∀ a raw condition, block.score a = .gated raw condition → ∀ lane : Fin 64, lane.val % 32 = line →
-    G.value env condition lane = if keyOf a (lane / 32) < keys then 1 else 0
-  zeros : ∀ a < 32, ∀ lane : Fin 64, lane.val % 32 = line → keyOf a (lane / 32) < keys →
+  /-- If a test holds for a key that the row does not see, the matrix product starts at `-∞`. -/
+  gates : ∀ a < 32, ∀ raw condition, block.score a = .gated raw condition → ∀ lane : Fin 64, lane.val % 32 = line →
+    G.value env condition lane = 1 ∧ (sees (first + keyOf a (lane / 32)) = true ∨
+      F32.decode (G.value env (nth block.zeros a) lane) = .inf true) ∨
+      G.value env condition lane = 0 ∧ sees (first + keyOf a (lane / 32)) = false
+  zeros : ∀ a < 32, ∀ lane : Fin 64, lane.val % 32 = line → sees (first + keyOf a (lane / 32)) = true →
     G.value env (nth block.zeros a) lane = 0
   starts : ∀ a < 32, ∀ raw, block.score a = .started raw → ∀ lane : Fin 64, lane.val % 32 = line →
-    ¬ keyOf a (lane / 32) < keys → F32.decode (G.value env (nth block.zeros a) lane) = .inf true
+    sees (first + keyOf a (lane / 32)) = false → F32.decode (G.value env (nth block.zeros a) lane) = .inf true
 
 namespace NarrowRow
 
-variable (row : NarrowRow target shared block G env i Q K V first keys line)
+variable (row : NarrowRow target shared block G env i Q K V sees first line)
 
 include row
 
@@ -290,19 +299,28 @@ theorem parts : block.valuesOk target G = true ∧ block.narrowReadsOk G shared 
       block.narrowMassOk target G shared = true ∧ block.narrowSumsOk target G = true := by
   have h := row.ok
   unfold Block.narrowOk at h
-  simpa only [Bool.and_eq_true] using h
-
-theorem keysSmall : keys ≤ 64 := by
-  refine row.few.trans ?_
-  have h := row.parts.1
-  unfold Block.valuesOk at h
   simp only [Bool.and_eq_true] at h
-  exact Nat.le_of_ble_eq_true h.2.1
+  exact ⟨h.1.2, h.2⟩
+
+theorem groups_eq : block.groups = 2 := by
+  have h := row.ok
+  unfold Block.narrowOk at h
+  simp only [Bool.and_eq_true] at h
+  exact Nat.eq_of_beq_eq_true h.1.1
+
+theorem size_eq : block.size = 64 := by rw [Block.size, row.groups_eq]
+
+theorem scores_eq : 16 * block.groups = 32 := by rw [row.groups_eq]
+
+theorem raws_ok {a : ℕ} (ha : a < 32) : (match (block.score a).raw? with
+    | some raw => block.narrowRawOk target G shared a raw
+    | none => true) = true :=
+  List.all_eq_true.mp row.parts.2.2.1 a (List.mem_range.mpr (row.scores_eq ▸ ha))
 
 /-- A chain of matrix products is within a hundredth of the exact product. -/
 theorem raw_value (close : ChainCloseBy (device target) 8) {a : ℕ} (ha : a < 32) {raw : Id}
     (ok : block.narrowRawOk target G shared a raw = true) {lane : Fin 64} (here : lane.val % 32 = line)
-    (sees : keyOf a (lane / 32) < keys) :
+    (seen : sees (first + keyOf a (lane / 32)) = true) :
     ∃ r : ℚ, F32.number? (G.value env raw lane) = some r ∧
       |(r : ℝ) - rawScore Q K (32 * i + line) (first + keyOf a (lane / 32))| ≤ 1 / 100 := by
   have small := row.wave.small
@@ -319,9 +337,12 @@ theorem raw_value (close : ChainCloseBy (device target) 8) {a : ℕ} (ha : a < 3
     (fun s => G.shortHalf env (two (nth shared.qRegs s)) (lane % 32))
     (fun s k => K (first + keyOf a (lane / 32)) (8 * s + k)) (fun s k => Q (32 * i + line) (8 * s + k))
     (G.value env (nth block.zeros a) lane) 0 4609 le_rfl
-    (by rw [row.zeros a ha lane here sees]; simp [F32.number?, F32.decode, F32.signed])
+    (by rw [row.zeros a ha lane here seen]; simp [F32.number?, F32.decode, F32.signed])
     (fun s hs k hk => key ▸ narrow_k row.wf row.wave row.parts.2.1 row.k (by omega)
-      (.inl (by have := row.few; unfold keyOf at sees; omega)) hs inner hk)
+      (.inl (by
+        by_contra above
+        rw [row.few _ (keyOf_lt (groups := 2) ha (by omega)) (by unfold keyOf; omega)] at seen
+        cases seen)) hs inner hk)
     (fun s hs k hk => here ▸ narrow_q row.wf row.wave row.sharedOk hs (by omega) hk)
     (by
       have each : ∀ s ∈ range 16, ∀ k ∈ range 8,
@@ -343,35 +364,37 @@ theorem raw_value (close : ChainCloseBy (device target) 8) {a : ℕ} (ha : a < 3
 
 /-- Products that start at `-∞` stay there. -/
 theorem raw_hidden (hides : ChainHides (device target) 8) {a : ℕ} (ha : a < 32) {raw : Id}
-    (kind : block.score a = .started raw) {lane : Fin 64} (here : lane.val % 32 = line)
-    (unseen : ¬ keyOf a (lane / 32) < keys) : F32.decode (G.value env raw lane) = .inf true := by
+    (kind : block.score a = .started raw ∨ ∃ condition, block.score a = .gated raw condition) {lane : Fin 64}
+    (here : lane.val % 32 = line) (start : F32.decode (G.value env (nth block.zeros a) lane) = .inf true) :
+    F32.decode (G.value env raw lane) = .inf true := by
   have small := row.wave.small
   have lineSmall := row.lineSmall
-  have ok := List.all_eq_true.mp row.parts.2.2.1 a (List.mem_range.mpr ha)
-  rw [kind] at ok
+  have ok := row.raws_ok ha
+  have ok : block.narrowRawOk target G shared a raw = true := by
+    rcases kind with kind | ⟨condition, kind⟩ <;> rw [kind] at ok <;> exact ok
   rw [Graph.shortChain_sound row.wf env lane 16 _ ok]
   have inner : MfmaShape.m32x32x8.row (a % 16) lane < 32 := by
     simp only [MfmaShape.row, MfmaShape.side]
     omega
-  have started : block.noneStarted (16 * (a / 16)) 16 = false := by
-    rw [Block.noneStarted, List.all_eq_false]
+  have started : block.noneTested (16 * (a / 16)) 16 = false := by
+    rw [Block.noneTested, List.all_eq_false]
     refine ⟨a % 16, List.mem_range.mpr (Nat.mod_lt _ (by decide)), ?_⟩
-    rw [Nat.div_add_mod, kind]
-    exact Bool.false_ne_true
+    rw [Nat.div_add_mod]
+    rcases kind with kind | ⟨condition, kind⟩ <;> rw [kind] <;> exact Bool.false_ne_true
   exact hides 16
     (fun s => G.shortHalf env (two (nth block.kRegs (16 * (a / 16) + s))) (MfmaShape.m32x32x8.row (a % 16) lane))
-    (fun s => G.shortHalf env (two (nth shared.qRegs s)) (lane % 32)) _ _ _ (row.starts a ha raw kind lane here unseen)
+    (fun s => G.shortHalf env (two (nth shared.qRegs s)) (lane % 32)) _ _ _ start
     (fun s hs k hk => ⟨narrow_k row.wf row.wave row.parts.2.1 row.k (by omega) (.inr started) hs inner hk,
       (row.sizeK _ _).trans (by norm_num)⟩)
     (fun s hs k hk => ⟨narrow_q row.wf row.wave row.sharedOk hs (by omega) hk,
       (row.wave.sizeQ _ _).trans (by norm_num)⟩)
 
 /-- The weight in one half of a packed register. -/
-theorem p_factor {S : ℕ → ℝ} {s k : ℕ} (hs : s < 8) (hk : k < 8) {m : ℚ} (best : Best S (· < first + keys) m)
-    (weights : WeightsNear block G env S first keys line m) :
+theorem p_factor {S : ℕ → ℝ} {s k : ℕ} (hs : s < 8) (hk : k < 8) {m : ℚ} (light : Light S sees first block.size m)
+    (weights : WeightsNear block G env S sees first line m) :
     ∃ x : ℝ, IsCode (G.shortHalf env (block.packed.getD s []) line k) x ∧
-      |x - blockWeight S first keys m (8 * s + k)| ≤
-        53 / 10000 * blockWeight S first keys m (8 * s + k) + 2 ^ (-125 : ℤ) := by
+      |x - blockWeight S sees first m (8 * s + k)| ≤
+        53 / 10000 * blockWeight S sees first m (8 * s + k) + 2 ^ (-125 : ℤ) := by
   have lineSmall := row.lineSmall
   have r : k % 4 / 2 < 2 := by omega
   have ok := row.parts.2.2.2.2.2
@@ -383,7 +406,7 @@ theorem p_factor {S : ℕ → ℝ} {s k : ℕ} (hs : s < 8) (hk : k < 8) {m : �
   have laneValue : lane.val = line + 32 * (k / 4) := short_lane lineSmall hk
   have here : lane.val % 32 = line := by omega
   have number {a : ℕ} (ha : a < 32) : F32.isNaN (G.value env (nth block.weights a) lane) = false := by
-    obtain ⟨_, number, -⟩ := weights a ha lane here
+    obtain ⟨_, number, -⟩ := weights a (row.scores_eq ▸ ha) lane here
     exact number_not_nan number
   obtain ⟨low, high⟩ := narrow_pack row.wf env target lane found (number (by omega)) (number (by omega))
   have code : G.shortHalf env (block.packed.getD s []) line k =
@@ -396,25 +419,28 @@ theorem p_factor {S : ℕ → ℝ} {s k : ℕ} (hs : s < 8) (hk : k < 8) {m : �
     · rw [show 4 * s + 2 * (k % 4 / 2) + 1 = 4 * s + k % 4 by omega] at high
       rw [odd]
       exact high
-  have found := weight_code (target := target) best weights (a := 4 * s + k % 4) (by omega) here
+  have found := weight_code (target := target) light weights (a := 4 * s + k % 4) (by rw [row.scores_eq]; omega) here
   rwa [show keyOf (4 * s + k % 4) (lane.val / 32) = 8 * s + k by unfold keyOf; omega, ← code] at found
 
 /-- What the induction over the blocks needs. -/
 theorem values (close : ChainCloseBy (device target) 8) (hides : ChainHides (device target) 8) :
-    BlockRow target block G env (score Q K (32 * i + line)) V first keys line where
+    BlockRow target block G env (score Q K (32 * i + line)) V sees first line where
   wf := row.wf
   ok := row.parts.1
   lineSmall := row.lineSmall
-  few := row.few
-  full := row.full
+  few := by rw [row.size_eq]; exact row.few
+  full := by rw [row.scores_eq]; exact row.full
   sizeS := score_size row.wave.sizeQ row.sizeK _
   sizeV := row.sizeV
-  gates := row.gates
-  closed _ ha _ kind _ here unseen := row.raw_hidden hides ha kind here unseen
-  raw a ha id product lane here sees := by
-    have ok := List.all_eq_true.mp row.parts.2.2.1 a (List.mem_range.mpr ha)
+  gates a ha raw condition kind lane here := (row.gates a (row.scores_eq ▸ ha) raw condition kind lane here).imp_left
+    fun test => ⟨test.1, test.2.imp_right (row.raw_hidden hides (row.scores_eq ▸ ha) (.inr ⟨_, kind⟩) here)⟩
+  closed a ha raw kind lane here unseen := row.raw_hidden hides (row.scores_eq ▸ ha) (.inl kind) here
+    (row.starts a (row.scores_eq ▸ ha) raw kind lane here unseen)
+  raw a ha id product lane here seen := by
+    have ha : a < 32 := row.scores_eq ▸ ha
+    have ok := row.raws_ok ha
     rw [product] at ok
-    obtain ⟨r, number, near⟩ := row.raw_value close ha ok here sees
+    obtain ⟨r, number, near⟩ := row.raw_value close ha ok here seen
     exact ⟨r, number, scaled_near near⟩
   topValue lane here := by
     have ok := row.parts.2.2.2.1
@@ -449,7 +475,8 @@ theorem values (close : ChainCloseBy (device target) 8) (hides : ChainHides (dev
         cases of_decide_eq_true ok.1
         cases Nat.eq_of_beq_eq_true ok.2.1
         refine ⟨G.value env block.ownMass lane, G.value env y lane, ?_, ?_⟩
-        · rw [Graph.value_of_get env row.wf found]
+        · refine congrArg F32.number? ?_
+          rw [Graph.value_of_get env row.wf found]
           simp only [Op.eval, LaneOp.eval, List.map_cons, List.map_nil]
           rw [Graph.value_of_get env row.wf inner]
           rfl
@@ -459,7 +486,7 @@ theorem values (close : ChainCloseBy (device target) 8) (hides : ChainHides (dev
           · exact .inr ⟨by rw [← own], by rw [other]⟩
       · cases ok
     · cases ok
-  products n hn g hg m best weights lane here b start small := by
+  products n hn g hg m light weights lane here b start small := by
     have ok := row.parts.2.2.2.2.2
     unfold Block.narrowSumsOk at ok
     rw [Bool.and_eq_true] at ok
@@ -467,9 +494,10 @@ theorem values (close : ChainCloseBy (device target) 8) (hides : ChainHides (dev
     have rowEq : MfmaShape.m32x32x8.row g lane = 8 * (g / 4) + 4 * (lane.val / 32) + g % 4 := by
       simp only [MfmaShape.row, MfmaShape.side]
     rw [Graph.shortChain_sound row.wf env lane 8 _ ok, rowEq, here]
-    choose! p code near using fun s (hs : s < 8) k (hk : k < 8) => row.p_factor hs hk best weights
-    exact products_near close (steps := 8) (key := fun s k => 8 * s + k) (by norm_num)
-      (fun f => sum_narrowSteps 8 f 8) row.keysSmall row.sizeV best
+    choose! p code near using fun s (hs : s < 8) k (hk : k < 8) => row.p_factor hs hk light weights
+    exact products_near close (steps := 8) (key := fun s k => 8 * s + k) (by rw [row.size_eq])
+      (by rw [row.size_eq]; decide) (fun f => by rw [row.size_eq]; exact sum_narrowSteps 8 f 8)
+      (fun s hs k hk => by rw [row.size_eq]; omega) row.sizeV light
       (fun s hs k hk => narrow_v (V := fun key => V (first + key)) row.wf row.wave row.parts.2.1 row.v hn hs
         (by omega) hk) code near start small
 
