@@ -17,10 +17,33 @@ open _root_.AMDGPU.AITER.BwdPreprocess.Select
 
 namespace Shape
 
-/-- The path from an entry ends the program and keeps the wait states. -/
-def pathOk (target : Target) (program : Program) (length pc : Nat) : Bool :=
-  let path := executed program length pc
-  decide (path.getLast? = some .endpgm) && Instr.wellSpaced target path
+/-- The path from an entry ends the program. -/
+def pathOk (program : Program) (length pc : Nat) : Bool :=
+  decide ((executed program length pc).getLast? = some .endpgm)
+
+/-- The instructions met from an entry are a path of the control flow graph. -/
+theorem executed_path (program : Program) : ∀ fuel pc, Instr.Path program pc (executed program fuel pc)
+  | 0, pc => .nil pc
+  | fuel + 1, pc => by
+    unfold executed
+    cases fetch : program pc with
+    | none => exact .nil pc
+    | some fetched =>
+      obtain ⟨instr, size⟩ := fetched
+      have rest := executed_path program fuel
+      cases instr <;> first
+        | exact .last fetch
+        | exact .step fetch (by simp [Instr.successors]) (rest _)
+
+/-- The check of every program counter covers the wait states of every path. -/
+theorem path_spaced {target : Target} {program : Program} {length : Nat}
+    (outside : ∀ pc, length ≤ pc → program pc = none) (unspaced : Instr.unspaced target program length = [])
+    {pc : Nat} {path : List Instr} (met : Instr.Path program pc path) : Instr.wellSpaced target path = true := by
+  refine Instr.wellSpaced_of_spacedAt (fun pc => ?_) met
+  by_cases inside : pc < length
+  · have kept := List.filter_eq_nil_iff.mp unspaced pc (List.mem_range.mpr inside)
+    simpa using kept
+  · unfold Instr.spacedAt; rw [outside pc (Nat.le_of_not_lt inside)]
 
 /-- Control flow of the decoded words from both entries, and the wait states of the whole code. -/
 def codeOk (target : Target) (words : List Nat) : Bool :=
@@ -29,7 +52,7 @@ def codeOk (target : Target) (words : List Nat) : Bool :=
   | .ok entries =>
     let code := Code.ofEntries entries
     let program : Program := fun pc => (code.get pc).join
-    pathOk target program words.length 0 && (pathOk target program words.length 64 &&
+    pathOk program words.length 0 && (pathOk program words.length 64 &&
       ((Instr.unspaced target program entries.length).isEmpty))
 
 /-- What is evaluated for every code object, however it reduces. `last` and `events` are its symbolic run. -/
@@ -437,7 +460,9 @@ theorem Common.serves {variant : Variant} {config : Config} {preloaded wide : Na
   rw [code_program, Bool.and_eq_true, Bool.and_eq_true] at code
   obtain ⟨plain, preloading, unspaced⟩ := code
   refine ⟨rfl, entries, _, fun query => trees (query % config.preBlock), decoded, checks.abi, fun _ => checks.tree _, fun firmware => ?_⟩
-  have path : pathOk target (Decode.program entries) words.length
+  have outside : ∀ pc, entries.length ≤ pc → Decode.program entries pc = none :=
+    fun _ out => by simp [Decode.program, List.getElem?_eq_none out]
+  have path : pathOk (Decode.program entries) words.length
       (((of variant config preloaded wide).abi kernargBytes shared).firstPc 0 firmware) = true := by
     cases firmware with
     | plain => exact plain
@@ -447,8 +472,8 @@ theorem Common.serves {variant : Variant} {config : Config} {preloaded wide : Na
         exact ite_eq_right (Nat.pos_iff_ne_zero.mp checks.preloads)
       rw [pc]; exact preloading
   unfold pathOk at path
-  rw [Bool.and_eq_true, decide_eq_true_eq] at path
-  refine ⟨path.1, path.2, fun l start selects pre limit global starts => ?_⟩
+  rw [decide_eq_true_eq] at path
+  refine ⟨path, path_spaced outside (List.isEmpty_iff.mp unspaced) (executed_path ..), fun l start selects pre limit global starts => ?_⟩
   obtain ⟨hidden, arguments⟩ := checks.arguments
   have seen (g : (l.grid config.preBlock).Group) : Seen (of variant config preloaded wide) l (idsOf g) :=
     seen_of_pre pre limit selects listed arguments g.1.isLt g.2.1.isLt g.2.2.isLt
@@ -479,7 +504,7 @@ theorem Common.serves {variant : Variant} {config : Config} {preloaded wide : Na
           exact ⟨writer_free free, landed_frame _ free⟩
   have some : Nonempty (History launch last.regs.graph events) := history_nonempty wf time known.histories.words
   exact @Machine.meets_plans_expected _ _ _ _ some _ _ _ _ _ _ _ _ _ _ _ _
-    (fun _ out => by simp [Decode.program, List.getElem?_eq_none out]) (List.isEmpty_iff.mp unspaced)
+    outside (List.isEmpty_iff.mp unspaced)
     short family (fun _ _ => rfl) (fun _ _ _ _ _ there => by obtain ⟨-, rfl⟩ := joint_iff.mp there; rfl) fun c => known.result sums deltas
       (fun t on => group_of (s := of variant config preloaded wide) pre block on) c
 

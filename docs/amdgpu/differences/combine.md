@@ -4,6 +4,8 @@
 
 待审批的命题：在下表的「包含」范围内，AMD 合并 kernel 满足 PTX 规格的 O、LSE、误差界、内存和并发性质。「排除」的输入仍属于 PTX 规格，AMD 官方 kernel 无法表达或结果不同。范围的 Lean 定义是 [CombineServed.lean](../../../specs/AMDGPU/Shared/CombineServed.lean)。
 
+证明还可能需要设备前提，例如 `exp` 和 `log` 指令的误差，PTX 定理没有这类前提。若有，会作为另一类差异提交。一个 Goal 的全部差异都获批后，才能登记为「用户已批准的差异」。
+
 ## PTX 要求
 
 - FlashAttention-2 的 [flash_fwd_splitkv_combine_kernel](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template.lean#L921)：2 至 `2^Log_max_splits` 个分片，全部序列等长。`seqlenq_ngroups_swapped = 1` 时 LSE 写到 `(h * seqlen_q + i) * b + b'`，`b'` 为序列号，相邻两行相隔 `b` 个元素。
