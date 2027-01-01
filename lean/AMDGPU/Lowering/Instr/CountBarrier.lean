@@ -408,7 +408,7 @@ theorem count_barrier_expected : CountBarrierExpected Group waves := by
       obtain ⟨safety, progress⟩ := poll_general (done := fun n => ¬again n) (space := .lds) (test := .ltU32) (edge := .reg c.expected)
         (stop := stop) (place := place) (lane := lane) ⟨branch, offset, size, loop⟩
         ⟨apart.blank, apart.addr, apart.high, apart.s, by simpa using Ne.symm apart.sBase⟩
-        (by simpa using apart.expectedS) steps (fun n later none k' after' before' => not_not.symm) resting.pc resting.running resting.idle
+        (by simpa using apart.expectedS) steps (fun n later none k' after' before' => not_not.symm) nofun resting.pc resting.running resting.idle
         (by rw [exec]; exact one) (by rw [vector _ apart.blank, kept.2.2.1]; exact blank)
         (by change (((run k).wave g i).regs.vgpr c.addr)[lane].toNat = place; rw [vector _ apart.addr, kept.2.2.2.2]; exact addr)
       refine ⟨fun n later => ?_, fun fair ends => ?_⟩

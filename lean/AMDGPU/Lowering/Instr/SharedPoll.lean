@@ -87,7 +87,7 @@ theorem round_wait_expected : RoundWaitExpected Group waves := by
     rwa [show (state k).2.count / 32 = expected by omega] at this
   have result := poll_general (done := fun k => number < (state k).1) (space := .lds) (test := .ltU32)
     (edge := .lit (BitVec.ofNat 32 expected)) (stop := stop) (place := place) loop regs (by simp) steps (fun n later none k after before => ?_)
-    rests.pc rests.running rests.idle one isZero isPlace
+    nofun rests.pc rests.running rests.idle one isZero isPlace
   · exact ⟨fun n later => (result.1 n later).imp_right fun inside => inside.1, result.2⟩
   · obtain ⟨opened, count, begun, held⟩ := history k after
     have close := near k after fun j early gone => none j gone.1 (early.trans before) gone
@@ -107,8 +107,8 @@ theorem round_arrive_expected : RoundArriveExpected Group waves := by
   obtain ⟨location, located, space, queue, address⟩ := lds_place r addr
   have address := address lane
   rw [word] at address
-  obtain ⟨op, effect, lands⟩ := atom_row_expected (Group := Group) (waves := waves) r (.lds addr 0) location .lgkm
-    .inc (some old) limit 0 next located queue
+  obtain ⟨op, effect, lands⟩ := atom_row_lds (Group := Group) (waves := waves) r (.lds addr 0) location .lgkm
+    .inc (some old) limit 0 next located queue space
   refine ⟨op, effect, fun m g i rest result allowed => ?_⟩
   obtain ⟨order, perm, memory, other, groups, values, keeps⟩ := lands m g i rest result allowed
   have order := one_turn r lane _ place single address order perm

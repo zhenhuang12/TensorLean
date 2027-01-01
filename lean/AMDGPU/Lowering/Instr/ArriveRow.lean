@@ -160,8 +160,8 @@ theorem arrive_row_expected : ArriveRowExpected Group waves := by
     exact ⟨exec.trans holds.1, (same limit (by simp)).trans holds.2.1, (same addr (by simp)).trans holds.2.2⟩
   obtain ⟨exec, sameLimit, sameAddr⟩ := holds
   obtain ⟨location, located, space, queue, address⟩ := lds_place (mid.wave g i).regs addr
-  obtain ⟨op, effect, lands⟩ := atom_row_expected (Group := Group) (waves := waves) (mid.wave g i).regs (.lds addr 0) location
-    .lgkm .inc dst limit 0 0 located queue
+  obtain ⟨op, effect, lands⟩ := atom_row_lds (Group := Group) (waves := waves) (mid.wave g i).regs (.lds addr 0) location
+    .lgkm .inc dst limit 0 0 located queue space
   have effect' : ∀ next, (Instr.atomic .inc dst (.lds addr 0) limit 0).effect (mid.wave g i).regs next = .memory .lgkm op := by
     intro next
     rw [← effect]

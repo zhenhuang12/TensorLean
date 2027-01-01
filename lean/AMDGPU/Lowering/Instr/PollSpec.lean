@@ -60,6 +60,8 @@ of a barrier. -/
 structure Counts (run : Nat → Machine Group waves) (place enough from' : Nat) (arrivals : Nat → Nat)
     (left : Nat → Prop) : Prop where
   counter : ∀ k, from' ≤ k → counter (run k) place = arrivals k % 2 ^ 32
+  /-- Every workgroup finds the counter of the machine, since only atomic operations change it. -/
+  settled : ∀ k, from' ≤ k → ∀ byte, place ≤ byte → byte < place + 4 → (run k).Settled byte
   near : ∀ k, from' ≤ k → (∀ n, n ≤ k → ¬left n) → enough < arrivals k + 2 ^ 31 ∧ arrivals k < enough + 2 ^ 31
 
 /-- The wave passes the loop only after there were enough arrivals, whatever the other waves do. In a fair
@@ -96,14 +98,15 @@ def RoundsExpected : Prop :=
       ∀ other, rounds other ≤ rounds member + 1
 
 /-- `barrier.cluster.arrive` after the barrier of the workgroup (`BarrierExpected`): in the one active lane
-the atomic adds 1 to the counter in one step, and changes nothing else. -/
+the atomic adds 1 to the counter in one step, and changes nothing else. No workgroup may have a plain store to the
+counter that is not written back. -/
 def ArriveExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
   ∀ (r : Regs) (one addr place next : Nat) (lane : Fin 64),
     (∀ other : Fin 64, r.exec[other] = decide (other = lane)) → (r.vgpr one)[lane] = 1 →
     ((r.vgpr (addr + 1))[lane] ++ (r.vgpr addr)[lane]).toNat = place →
     ∃ op, (Instr.atomic .add none (.global addr 0) one 0).effect r next = .memory .vm op ∧
       ∀ (m : Machine Group waves) (g : Group) (i : Fin waves) (rest : Wave) (result : Completion),
-        m.Allows g op result →
+        m.Allows g op result → (∀ byte, place ≤ byte → byte < place + 4 → m.Settled byte) →
         let m' := m.complete g i op rest result
         counter m' place = (counter m place + 1) % 2 ^ 32 ∧
           (∀ byte, byte < place ∨ place + 4 ≤ byte → m'.global byte = m.global byte) ∧

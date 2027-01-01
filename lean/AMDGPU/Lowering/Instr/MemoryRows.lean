@@ -367,7 +367,7 @@ def AtomLands (pending : Pending) (m m' : Machine Group waves) (g : Group) (i : 
     (location : Location) (op : AtomicOp) (dst : Option Nat) (data compare : Nat) : Prop :=
   let turn := atomTurn r op (location.address 0) data compare
   ∃ (memory : Memory) (order : List (Fin 64)), m.Finds g pending memory ∧
-    ((∀ byte, pending.WritesAt .global byte → m.Settled byte) → memory = m.memory g location.space) ∧ order.Perm (atomLanes r (location.address 0)) ∧
+    ((∀ byte, pending.WritesAt .global byte → m.Current g byte) → memory = m.memory g location.space) ∧ order.Perm (atomLanes r (location.address 0)) ∧
     m'.memory g location.space = order.foldl turn memory ∧
     (∀ other, other ≠ location.space → m'.memory g other = m.memory g other) ∧
     (∀ h, h ≠ g → m'.lds h = m.lds h) ∧
@@ -505,6 +505,96 @@ theorem atom_row_expected : AtomRowExpected Group waves := by
   · rw [form] at allowed ⊢
     have lands := lanewise_lands m g i rest r location op dst data compare result allowed
     rwa [AtomLands, atomLanes_eq] at lands
+
+/-- What an atomic operation does to the current memory. -/
+def AtomCurrent (m m' : Machine Group waves) (g : Group) (i : Fin waves) (rest : Wave) (r : Regs)
+    (location : Location) (op : AtomicOp) (dst : Option Nat) (data compare : Nat) : Prop :=
+  let turn := atomTurn r op (location.address 0) data compare
+  ∃ order : List (Fin 64),
+    order.Perm ((List.finRange 64).filter fun lane => r.exec[lane] && (location.address 0)[lane].isSome) ∧
+    m'.memory g location.space = order.foldl turn (m.memory g location.space) ∧
+    (∀ other, other ≠ location.space → m'.memory g other = m.memory g other) ∧
+    (∀ h, h ≠ g → m'.lds h = m.lds h) ∧
+    (∀ register, dst = some register → ∀ lane : Fin 64,
+      ((m'.wave g i).regs.vgpr register)[lane] =
+        if r.exec[lane] then
+          match (location.address 0)[lane] with
+          | some place => ((order.takeWhile (· ≠ lane)).foldl turn (m.memory g location.space)).read place
+          | none => 0
+        else (rest.regs.vgpr register)[lane]) ∧
+    Keeps rest.regs (m'.wave g i).regs dst.toList []
+
+/-- The bytes that an atomic operation writes. -/
+theorem atomic_writes {r : Regs} {location : Location} {op : AtomicOp} {dst : Option Nat} {data compare : Nat} {space : Space}
+    {byte : Nat} (writes : (atomicOf r location op dst data compare).pending.WritesAt space byte) :
+    space = location.space ∧ ∃ lane : Fin 64, r.exec[lane] = true ∧ ∃ place, (location.address 0)[lane] = some place ∧
+      place ≤ byte ∧ byte < place + 4 := by
+  have of_lane (lane : Fin 64) (member : lane ∈ atomLanes r (location.address 0))
+      (near : ((location.address 0)[lane]).getD 0 ≤ byte ∧ byte < ((location.address 0)[lane]).getD 0 + 4) :
+      ∃ lane : Fin 64, r.exec[lane] = true ∧ ∃ place, (location.address 0)[lane] = some place ∧ place ≤ byte ∧ byte < place + 4 := by
+    obtain ⟨on, place, found⟩ := atomLanes_mem r _ lane member
+    rw [found] at near
+    exact ⟨lane, on, place, found, near⟩
+  obtain ⟨entry, member, near⟩ := writes
+  rcases atomic_forms r location op dst data compare with ⟨rfl, kind, operand, -, form⟩ | form
+  · rw [form] at member near
+    by_cases same : space = location.space
+    · have member : entry ∈ (atomLanes r (location.address 0)).map (rmwEntry r (location.address 0) operand data) := by
+        have written : (rmwPending r location kind operand data).written location.space = _ := ite_eq_left rfl
+        rwa [same, written] at member
+      obtain ⟨lane, inside, rfl⟩ := List.mem_map.mp member
+      exact ⟨same, of_lane lane inside near⟩
+    · have none : (rmwPending r location kind operand data).written space = [] := ite_eq_right (Ne.symm same)
+      rw [none] at member
+      cases member
+  · rw [form] at member near
+    by_cases same : space = location.space
+    · subst same
+      have written : (Pending.lanewise (atomicOf r location op dst data compare)).written location.space =
+          (atomLanes r (location.address 0)).map fun lane => (((location.address 0)[lane]).getD 0, BitVec.ofNat 32 lane.val) := by
+        rw [atomLanes_eq]
+        exact (ite_eq_left rfl).trans (filterMap_lanes (fun lane => r.exec[lane])
+          (fun lane => (location.address 0)[lane]) (fun place lane => (place, BitVec.ofNat 32 lane.val)) _)
+      rw [written] at member
+      obtain ⟨lane, inside, same⟩ := List.mem_map.mp member
+      rw [← same] at near
+      exact ⟨rfl, of_lane lane inside near⟩
+    · have none : (Pending.lanewise (atomicOf r location op dst data compare)).written space = [] := ite_eq_right (Ne.symm same)
+      rw [none] at member
+      cases member
+
+/-- Where no workgroup has a store that is not written back, an atomic operation changes the current memory. -/
+theorem atom_row_settled (r : Regs) (address : Address) (location : Location) (queue : Queue) (op : AtomicOp)
+    (dst : Option Nat) (data compare next : Nat) (located : r.locate address = some location) (queued : location.queue = some queue) :
+    ∃ pending, (Instr.atomic op dst address data compare).effect r next = .memory queue pending ∧
+      (∀ space byte, pending.WritesAt space byte → space = location.space ∧ ∃ lane : Fin 64, r.exec[lane] = true ∧
+        ∃ place, (location.address 0)[lane] = some place ∧ place ≤ byte ∧ byte < place + 4) ∧
+      ∀ (m : Machine Group waves) (g : Group) (i : Fin waves) (rest : Wave) (result : Completion), m.Allows g pending result →
+        (∀ byte, pending.WritesAt .global byte → m.Current g byte) →
+        AtomCurrent m (m.complete g i pending rest result) g i rest r location op dst data compare := by
+  obtain ⟨pending, effect, lands⟩ := atom_row_expected (Group := Group) (waves := waves) r address location queue op dst data compare
+    next located queued
+  have form : pending = (atomicOf r location op dst data compare).pending := by
+    simp only [Instr.effect, located, Location.issue, queued] at effect
+    exact (Effect.memory.inj effect).2.symm
+  refine ⟨pending, effect, fun _ _ writes => atomic_writes (form ▸ writes), fun m g i rest result allowed settled => ?_⟩
+  obtain ⟨memory, order, -, same, perm, rows⟩ := lands m g i rest result allowed
+  obtain rfl := same settled
+  exact ⟨order, perm, rows⟩
+
+/-- Shared memory has no cache, so there an atomic operation always changes the current memory. -/
+theorem atom_row_lds (r : Regs) (address : Address) (location : Location) (queue : Queue) (op : AtomicOp)
+    (dst : Option Nat) (data compare next : Nat) (located : r.locate address = some location) (queued : location.queue = some queue)
+    (space : location.space = .lds) :
+    ∃ pending, (Instr.atomic op dst address data compare).effect r next = .memory queue pending ∧
+      ∀ (m : Machine Group waves) (g : Group) (i : Fin waves) (rest : Wave) (result : Completion), m.Allows g pending result →
+        AtomCurrent m (m.complete g i pending rest result) g i rest r location op dst data compare := by
+  obtain ⟨pending, effect, writes, lands⟩ := atom_row_settled (Group := Group) (waves := waves) r address location queue op dst data
+    compare next located queued
+  refine ⟨pending, effect, fun m g i rest result allowed => lands m g i rest result allowed fun byte write => ?_⟩
+  have := (writes .global byte write).1
+  rw [space] at this
+  cases this
 
 /-! ### `cvta.shared` -/
 

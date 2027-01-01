@@ -174,7 +174,8 @@ def atomTurn (r : Regs) (op : AtomicOp) (addresses : Lanes (Option Nat)) (data c
   | none => memory
 
 /-- `atom` and `red`: the active lanes take turns in some order, each in one step, on the memory that
-the operation finds. Where no workgroup has a store that is not written back, that is the current memory. A lane gets the
+the operation finds. Where no other
+workgroup has a store that is not written back, that is the current memory. A lane gets the
 word from before its turn. `red` has no destination. -/
 def AtomRowExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
   ∀ (r : Regs) (address : Address) (location : Location) (queue : Queue) (op : AtomicOp)
@@ -187,7 +188,7 @@ def AtomRowExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
         let m' := m.complete g i pending rest result
         ∃ (memory : Memory) (order : List (Fin 64)),
           m.Finds g pending memory ∧
-          ((∀ byte, pending.WritesAt .global byte → m.Settled byte) → memory = m.memory g location.space) ∧
+          ((∀ byte, pending.WritesAt .global byte → m.Current g byte) → memory = m.memory g location.space) ∧
           order.Perm ((List.finRange 64).filter fun lane => r.exec[lane] && (location.address 0)[lane].isSome) ∧
           m'.memory g location.space = order.foldl turn memory ∧
           (∀ other, other ≠ location.space → m'.memory g other = m.memory g other) ∧
