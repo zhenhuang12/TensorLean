@@ -22,15 +22,17 @@ def CodeNear (format : FloatFormat) (code : ℕ) (y bound : ℝ) : Prop :=
 
 /-- What the four waves of the workgroup of batch `b`, head `h` and a tile store. Half `e` of word
 `j` of store `k` is column `columnOf rowwise width k j lane + e` of row
-`storedRow rowwise k i lane` of the tile. -/
-structure RowsRight (run : Run) (tile : ℕ) {share : Sharing} {queries keys B : ℕ} (input : Input share queries keys B) (b : Fin B) (h : Fin 2) (envs : Fin 4 → Env) : Prop where
+`storedRow rowwise k i lane` of the tile. Nothing is said of a query that sees no key. -/
+structure RowsRight (sees : ℕ → ℕ → Bool) (run : Run) (tile : ℕ) {share : Sharing} {queries keys B : ℕ} (input : Input share queries keys B) (b : Fin B) (h : Fin 2) (envs : Fin 4 → Env) : Prop where
   output : ∀ (i : Fin 4) (lane : Fin 64) (row : Fin queries) (column : Fin 128) (k j e : ℕ), k < run.stores → j < run.nodes.width → e < 2 →
     row.val = 128 * tile + storedRow run.nodes.rowwise k i lane → column.val = columnOf run.nodes.rowwise run.nodes.width k j lane + e →
-    CodeNear .bf16 ((run.graph.value (envs i) (run.oWord k j) lane).toNat / 65536 ^ e % 65536) (rowOutput input b row h column)
-      (5 / 100 * |rowMagnitude input b row h column| + 1 / 100000)
+    (∃ key : Fin keys, sees row key = true) →
+    CodeNear .bf16 ((run.graph.value (envs i) (run.oWord k j) lane).toNat / 65536 ^ e % 65536) (rowOutput sees input b row h column)
+      (5 / 100 * |rowMagnitude sees input b row h column| + 1 / 100000)
   sum : ∀ (i : Fin 4) (lane : Fin 64) (row : Fin queries), i.val ≤ 1 → row.val = 128 * tile + (64 * i + lane) →
-    CodeNear .fp32 (run.graph.value (envs i) run.nodes.sum.2 lane).toNat (Real.log (rowSum input b row h))
-      (2 / 100 + 13 / 10000000 * |Real.log (rowSum input b row h)|)
+    (∃ key : Fin keys, sees row key = true) →
+    CodeNear .fp32 (run.graph.value (envs i) run.nodes.sum.2 lane).toNat (Real.log (rowSum sees input b row h))
+      (2 / 100 + 13 / 10000000 * |Real.log (rowSum sees input b row h)|)
 
 theorem half_of_word (memory : Memory) (address : ℕ) {e : ℕ} (two : e < 2) :
     loadNat memory (address + 2 * e) 2 = (memory.read address).toNat / 65536 ^ e % 65536 := by
@@ -48,22 +50,26 @@ theorem half_of_word (memory : Memory) (address : ℕ) {e : ℕ} (two : e < 2) :
 
 section
 
-variable {object : Object} {L : Dispatch} {before : Memory} {B : ℕ} {input : Input object.share object.queries object.keys B}
-  {launch : Launch L.Group 4} (facts : object.Facts) (someKeys : 0 < object.keys)
+variable {object : Object} {sees : ℕ → ℕ → Bool} {L : Dispatch} {before : Memory} {B : ℕ} {input : Input object.share object.queries object.keys B}
+  {launch : Launch L.Group 4} (facts : object.Facts)
   (launched : Launched L before object.queries object.keys B input)
   (place : Placement L before object.share object.queries object.keys object.divide B) (ready : Prepared object L before launch)
 
-include facts someKeys launched place ready
+include facts launched place ready
 
 attribute [local irreducible] cell lseCell stride pointer Run.oWord in
 /-- The stores of the grid put right numbers in the cells of the outputs. -/
-theorem exits_of_rows (rows : ∀ (g : L.Group) (b : Fin B) (h : Fin 2), g.2.2.val = b → g.1.val = h →
-      RowsRight (object.runOf g) g.2.1 input b h (object.env launch g)) :
-    ExitHolds ℝ (spec (𝕜 := ℝ) B object.share.keyHeads object.share.group 128 object.queries object.keys)
-      (bindingOf (dense object.share object.queries object.keys object.divide)) L () input
-      (landed (object.stores launch).global launch.global) := by
+theorem cells_of_rows (rows : ∀ (g : L.Group) (b : Fin B) (h : Fin 2), g.2.2.val = b → g.1.val = h →
+      RowsRight sees (object.runOf g) g.2.1 input b h (object.env launch g))
+    (some_ : ∀ row : Fin object.queries, ∃ key : Fin object.keys, sees row key = true) :
+    (∀ x : Place 2 object.queries B, Near .bf16 2 (landed (object.stores launch).global launch.global) (oCell L x)
+      (rowOutput sees input x.1 x.2.1 x.2.2.1 x.2.2.2)
+      (5 / 100 * |rowMagnitude sees input x.1 x.2.1 x.2.2.1 x.2.2.2| + 1 / 100000)) ∧
+    ∀ x : Row object.queries B, Near .fp32 4 (landed (object.stores launch).global launch.global) (lCell L x)
+      (Real.log (rowSum sees input x.1 x.2.2 x.2.1))
+      (2 / 100 + 13 / 10000000 * |Real.log (rowSum sees input x.1 x.2.2 x.2.1)|) := by
   have one := oneGlobal facts launched place ready (history := object.settled launch)
-  refine exits_of someKeys launched ?_ ?_
+  refine ⟨?_, ?_⟩
   · rintro ⟨b, row, h, column⟩
     let g : L.Group := (⟨h, by rw [launched.gridX]; exact h.isLt⟩, ⟨row / 128, by rw [launched.gridY]; omega⟩,
       ⟨b, by rw [launched.gridZ]; exact b.isLt⟩)
@@ -80,7 +86,7 @@ theorem exits_of_rows (rows : ∀ (g : L.Group) (b : Fin B) (h : Fin 2), g.2.2.v
       kSmall jSmall lane (by omega)
     have word := landed_word one launch.global (i := (g, i)) stored
     have right := (rows g b h rfl rfl).output i lane row column k j (column % 2)
-      kSmall jSmall (Nat.mod_lt _ (by decide)) rowEq.symm columnEq.symm
+      kSmall jSmall (Nat.mod_lt _ (by decide)) rowEq.symm columnEq.symm (some_ row)
     have cellEq : oCell L (b, row, h, column) = (address + 2 * (column.val % 2) : ℕ) := by
       rw [Nat.cast_add, at_, rowEq]
       unfold oCell cell
@@ -104,7 +110,7 @@ theorem exits_of_rows (rows : ∀ (g : L.Group) (b : Fin B) (h : Fin 2), g.2.2.v
     have word := landed_word one launch.global (i := (g, i)) stored
     have cellEq : lCell L (b, h, row) = address := by
       rw [at_, rowEq, lCell]
-    obtain ⟨x, value, close⟩ := (rows g b h rfl rfl).sum i lane row (by simp only [i]; omega) rowEq.symm
+    obtain ⟨x, value, close⟩ := (rows g b h rfl rfl).sum i lane row (by simp only [i]; omega) rowEq.symm (some_ row)
     refine ⟨by rw [cellEq]; exact Int.natCast_nonneg _, x, ?_, close⟩
     rw [cellEq, Int.toNat_natCast, Contract.loadNat_word, word]
     exact value
@@ -112,12 +118,12 @@ theorem exits_of_rows (rows : ∀ (g : L.Group) (b : Fin B) (h : Fin 2), g.2.2.v
 end
 
 /-- The numbers that the workgroups store are right on every launch that the build serves. -/
-def Object.RowsHold (object : Object) : Prop :=
+def Object.RowsHold (object : Object) (sees : ℕ → ℕ → Bool) : Prop :=
   ∀ {L : Dispatch} {before : Memory} {B : ℕ} {input : Input object.share object.queries object.keys B}
     {launch : Launch L.Group 4}, Launched L before object.queries object.keys B input →
     Placement L before object.share object.queries object.keys object.divide B → Prepared object L before launch →
     ∀ (g : L.Group) (b : Fin B) (h : Fin 2), g.2.2.val = b → g.1.val = h →
-      RowsRight (object.runOf g) g.2.1 input b h (object.env launch g)
+      RowsRight sees (object.runOf g) g.2.1 input b h (object.env launch g)
 
 section
 
@@ -127,7 +133,7 @@ include facts lds
 
 /-- The contract holds if the stored numbers are right. -/
 theorem Object.verified (someQueries : 0 < object.queries) (fewQueries : object.queries ≤ 1024)
-    (someKeys : 0 < object.keys) (fewKeys : object.keys ≤ 1024) (rows : object.RowsHold) :
+    (someKeys : 0 < object.keys) (fewKeys : object.keys ≤ 1024) (rows : object.RowsHold (allKeys object.keys)) :
     object.spec.Verified ℝ object.target (Decode.program object.entries) 0 where
   supported := Build.supported_expected _ ℝ
   satisfiable := ⟨_, _, Sample.admitted someQueries fewQueries someKeys fewKeys⟩
@@ -140,7 +146,9 @@ theorem Object.verified (someQueries : 0 < object.queries) (fewQueries : object.
     obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := sizes_of holds
     have here := launched holds
     have place := placement pre holds
-    exact exits_of_rows facts someKeys here place ready (rows here place ready)
+    obtain ⟨outputs, sums⟩ := cells_of_rows facts here place ready (rows here place ready)
+      fun row => ⟨⟨0, someKeys⟩, allKeys_sees _ _⟩
+    exact exits_of someKeys here outputs sums
 
 end
 

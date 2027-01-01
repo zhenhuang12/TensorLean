@@ -563,6 +563,8 @@ theorem dense_expected : DenseExpected := by
 
 theorem descriptor_expected : DescriptorExpected := ⟨rfl, rfl⟩
 
+theorem tiled_descriptor_expected : TiledDescriptorExpected := ⟨rfl, rfl⟩
+
 theorem supported_expected : SupportedExpected := by
   intro build privateBytes sizes
   refine check_ok rfl ?_ ?_ <;> repeat' refine List.forall_mem_cons.mpr ⟨?_, ?_⟩

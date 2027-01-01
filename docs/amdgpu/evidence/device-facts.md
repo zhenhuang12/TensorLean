@@ -1,6 +1,6 @@
 # attn_fwd 证书的三条设备前提
 
-`device target` 是 `opaque`，所以证书不能从定义得到近似指令、矩阵乘法和转置载入的结果。gfx950 的三份 `attn_fwd` 证书以 `Shared.DeviceFacts` 为前提，它含下面三条命题。gfx942 的三份（`74faf337`、`09bbc1c2`、`6a31b9f9`）只含 `Approximate` 和 `AlignedDot`。命题的定义都在 [Accuracy.lean](../../../lean/AMDGPU/Semantics/Accuracy.lean)。实测记录是 [isa-gfx942.json](shared/isa-gfx942.json) 与 [isa-gfx950.json](shared/isa-gfx950.json)，两份的 `failed_cases`、`failed_sections` 和 `failures` 都为空。记录没有写明所用设备的数量。
+`device target` 是 `opaque`，所以证书不能从定义得到近似指令、矩阵乘法和转置载入的结果。gfx950 的三份 `attn_fwd` 证书以 `Shared.DeviceFacts` 为前提，它含下面三条命题。gfx942 的四份（`74faf337`、`09bbc1c2`、`6a31b9f9`、`77bda050`）只含 `Approximate` 和 `AlignedDot`。命题的定义都在 [Accuracy.lean](../../../lean/AMDGPU/Semantics/Accuracy.lean)。实测记录是 [isa-gfx942.json](shared/isa-gfx942.json) 与 [isa-gfx950.json](shared/isa-gfx950.json)，两份的 `failed_cases`、`failed_sections` 和 `failures` 都为空。记录没有写明所用设备的数量。
 
 | 前提 | gfx950 | gfx942 | 能否去掉 |
 | --- | --- | --- | --- |
@@ -56,7 +56,7 @@ CDNA3 与 CDNA4 手册没有描述中间舍入。两份手册只说这类指令�
 
 ### 能否证明
 
-不能由现有依据证明。`device target` 是 `opaque`。ISA 条文没有规定中间舍入，本仓库没有硬件逐 bit 实现的描述，能得到的只有对 `alignedDot` 的抽样比较。应把它登记为信任假设。
+不能由现有依据证明。`device target` 是 `opaque`。ISA 条文没有规定中间舍入，本仓库没有硬件逐 bit 实现的描述，能得到的只有对 `alignedDot` 的抽样比较。PTX 定理没有这条前提，这是与 PTX 命题的差别，由用户决定是否接受。
 
 ### 没有覆盖的输入
 
@@ -67,7 +67,7 @@ CDNA3 与 CDNA4 手册没有描述中间舍入。两份手册只说这类指令�
 - 除 `MODE` 清除非正规数的用例外，其他 `MODE` 舍入设置没有测过。证书的启动状态固定为默认舍入。
 - 记录没有说明设备数量，因此不同个体之间的一致性没有证据。
 
-证书实际依赖的范围较小：因子有限，规模和不超过 `2 ^ 100`，加数有限或为 `-∞`。`-∞` 加数只在 gfx942 的末块出现，用于隐藏序列末尾之后的键。上面的抽样没有触及它，建议在登记信任假设前补一个加数为 `±∞` 的用例。
+证书实际依赖的范围较小：因子有限，规模和不超过 `2 ^ 100`，加数有限或为 `-∞`。`-∞` 加数只在 gfx942 的末块出现，用于隐藏序列末尾之后的键。上面的抽样没有触及它，缺一个加数为 `±∞` 的用例。
 
 `16x16x32` 有 32 个乘积，在 `AlignedDot` 的 8 与 16 之外。操作数空间过大，不能穷举。
 

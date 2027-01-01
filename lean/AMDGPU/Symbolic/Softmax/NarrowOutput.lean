@@ -22,7 +22,7 @@ def NarrowLoop.outputsOk (loop : NarrowLoop) (target : AMDGPU.Target) (G : Graph
     G.matches (packHalvesTerm (shareTerm target loop.toBlockLoop swapped (2 * w))
       (shareTerm target loop.toBlockLoop swapped (2 * w + 1))) (nth outputs w)
 
-variable {target : AMDGPU.Target} {G : Graph} {env : Env} {i : ℕ} {Q K V : Rows} {loop : NarrowLoop} {sees : ℕ → ℕ}
+variable {target : AMDGPU.Target} {G : Graph} {env : Env} {i : ℕ} {Q K V : Rows} {loop : NarrowLoop} {sees : ℕ → Bool}
 
 theorem quotient_eval (swapped : Bool) (g : ℕ) (lane : Fin 64)
     (number : F32.isNaN (F32.mul target (G.value env loop.factor lane) (G.value env (nth loop.last.sums g) lane)) = false) :
@@ -37,14 +37,15 @@ theorem quotient_eval (swapped : Bool) (g : ℕ) (lane : Fin 64)
 weighted mean of the values that row `32 * i + lane % 32` sees. -/
 theorem NarrowLoop.output_value {swapped : Bool} {outputs : List Id} (ok : loop.outputsOk target G swapped outputs = true) {lane : Fin 64}
     (holds : loop.Holds target G env i Q K V sees (lane % 32)) (close : ChainCloseBy (device target) 8)
-    (hides : ChainHides (device target) 8) (accurate : Approximate (device target)) {n g e c : ℕ} (hn : n < 4)
+    (hides : ChainHides (device target) 8) (accurate : Approximate (device target))
+    (some_ : (seenKeys sees loop.reach).Nonempty) {n g e c : ℕ} (hn : n < 4)
     (hg : g < 8) (he : e < 2) (c_eq : c = 32 * n + 8 * (g / 2) + 4 * (lane / 32) + 2 * (g % 2) + e) :
     ∃ b : ℚ, F32.number? (F32.ofBf16 ((G.value env (nth outputs (8 * n + g)) lane).extractLsb' (16 * e) 16)) = some b ∧
-      |(b : ℝ) - mean (score Q K (32 * i + lane % 32)) (fun key => V key c) (seenBefore sees (loop.blocks.length + 1))| ≤
+      |(b : ℝ) - mean (score Q K (32 * i + lane % 32)) (fun key => V key c) (seenKeys sees loop.reach)| ≤
         5 / 100 * meanSize (score Q K (32 * i + lane % 32)) (fun key => V key c)
-          (seenBefore sees (loop.blocks.length + 1)) + 1 / 100000 := by
+          (seenKeys sees loop.reach) + 1 / 100000 := by
   have values := holds.values close hides
-  obtain ⟨m, state⟩ := values.final accurate
+  obtain ⟨m, state⟩ := values.final accurate some_
   have packed := List.all_eq_true.mp ok (8 * n + g) (List.mem_range.mpr (by omega))
   have number (s : ℕ) (hs : s < 2) :=
     rounded_quotient values accurate state (k := n) (g := 2 * g + s) hn (by omega) (lane := lane) rfl rfl
@@ -70,10 +71,10 @@ theorem NarrowLoop.output_value {swapped : Bool} {outputs : List Id} (ok : loop.
 /-- The logarithm of the sum of `e ^ score`. -/
 theorem NarrowLoop.logSum_value {lane : Fin 64} (holds : loop.Holds target G env i Q K V sees (lane % 32))
     (close : ChainCloseBy (device target) 8) (hides : ChainHides (device target) 8)
-    (accurate : Approximate (device target)) :
+    (accurate : Approximate (device target)) (some_ : (seenKeys sees loop.reach).Nonempty) :
     ∃ s : ℚ, F32.number? (G.value env loop.logSum lane) = some s ∧
-      |(s : ℝ) - Real.log (∑ key ∈ range (seenBefore sees (loop.blocks.length + 1)),
+      |(s : ℝ) - Real.log (∑ key ∈ seenKeys sees loop.reach,
         Real.exp (score Q K (32 * i + lane % 32) key))| ≤ 2 / 100 :=
-  (holds.values close hides).logSum accurate
+  (holds.values close hides).logSum accurate some_
 
 end AMDGPU.Symbolic.Softmax

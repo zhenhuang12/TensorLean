@@ -118,6 +118,34 @@ theorem checkInterval_of_waves {interval : Nat} (swapped : tables.swapped.contai
   rw [listed, swapped, cond_true, Bool.true_and, List.all_eq_true]
   exact fun wave member => waves wave (List.mem_range.mp member)
 
+/-- `swappedOk.waveOk` for the lanes `first ≤ lane < first + count` of a wave. -/
+def lanesOk (tables : LdsTables) (G : Graph) (interval : Nat) (events : List Event) (wave first count : Nat) : Bool :=
+  (List.range' first count).all fun lane =>
+    force (tables.canon interval lane) fun other => other.beq lane ||
+      G.agreeLinks (tables.known wave) tables.numbers tables.depth (Fin.ofNat 64 other) (Fin.ofNat 64 lane) []
+          tables.links &&
+        (stores interval events).all fun store => store.2.all fun entry =>
+          G.agreeNumbers (tables.known wave) tables.numbers
+            (isLink (Fin.ofNat 64 other) (Fin.ofNat 64 lane) tables.links) tables.depth (Fin.ofNat 64 other)
+            (Fin.ofNat 64 lane) entry.2 entry.2
+
+theorem lanesOk_append {interval wave first m n : Nat} (front : lanesOk tables G interval events wave first m = true)
+    (back : lanesOk tables G interval events wave (first + m) n = true) :
+    lanesOk tables G interval events wave first (m + n) = true := by
+  unfold lanesOk at front back ⊢
+  rw [← List.range'_append_1, List.all_append, front, back, Bool.and_self]
+
+/-- The lanes of a wave in three parts. Lanes that store their own word need no evaluation, so the first part is long. -/
+theorem waveOk_of_lanes {interval wave : Nat} (first : lanesOk tables G interval events wave 0 43 = true)
+    (second : lanesOk tables G interval events wave 43 11 = true)
+    (third : lanesOk tables G interval events wave 54 10 = true) :
+    swappedOk.waveOk tables G interval events wave = true := by
+  have all := lanesOk_append (lanesOk_append first second) third
+  unfold lanesOk at all
+  unfold swappedOk.waveOk
+  rw [List.range_eq_range']
+  exact all
+
 theorem accessesOk_of_chunks (size count : Nat) (enough : events.length.ble (size * count) = true)
     (parts : ∀ k < count, tables.accessesOk G ((events.drop (size * k)).take size) = true) :
     tables.accessesOk G events = true :=
