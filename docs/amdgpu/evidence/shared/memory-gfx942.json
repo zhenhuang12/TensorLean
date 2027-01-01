@@ -1,5 +1,5 @@
 {
-  "utc": "2027-01-01T06:18:56.000365+00:00",
+  "utc": "2027-01-01T09:18:39.036177+00:00",
   "host": "smc300x-ccs-aus-a16-40",
   "target_id": "gfx942:sramecc+:xnack-",
   "pairs": 48,
@@ -15,8 +15,8 @@
         "1": 96000
       },
       "two_xccs": {
-        "0": 70459,
-        "1": 25541
+        "0": 69107,
+        "1": 26893
       }
     },
     "handoff_writeback": {
@@ -50,8 +50,8 @@
         "1": 96000
       },
       "two_xccs": {
-        "0": 27120,
-        "1": 68880
+        "0": 26769,
+        "1": 69231
       }
     },
     "handoff_wide_store": {
@@ -122,8 +122,8 @@
         "2": 96000
       },
       "two_xccs": {
-        "1": 3481,
-        "2": 92519
+        "1": 3054,
+        "2": 92946
       }
     },
     "overwrite_writeback": {
@@ -146,8 +146,8 @@
         "2": 96000
       },
       "two_xccs": {
-        "1": 1224,
-        "2": 94776
+        "1": 1376,
+        "2": 94624
       }
     },
     "own_late": {
@@ -159,8 +159,8 @@
         "2": 96000
       },
       "two_xccs": {
-        "1": 396,
-        "2": 95604
+        "1": 447,
+        "2": 95553
       }
     },
     "atomic_late": {
@@ -173,8 +173,8 @@
         "17": 96000
       },
       "two_xccs": {
-        "1": 3540,
-        "17": 92460
+        "1": 4120,
+        "17": 91880
       }
     },
     "atomic_seen": {
@@ -186,8 +186,8 @@
         "1": 96000
       },
       "two_xccs": {
-        "0": 3740,
-        "1": 92260
+        "0": 4108,
+        "1": 91892
       }
     },
     "own_atomic": {
@@ -235,6 +235,180 @@
         "2": 96000
       }
     },
+    "hidden_atomic": {
+      "allowed": [
+        1,
+        2,
+        3
+      ],
+      "one_xcc": {
+        "3": 96000
+      },
+      "two_xccs": {
+        "1": 918,
+        "2": 14765,
+        "3": 80317
+      }
+    },
+    "hidden_load": {
+      "allowed": [
+        1,
+        2,
+        3
+      ],
+      "one_xcc": {
+        "3": 96000
+      },
+      "two_xccs": {
+        "1": 541,
+        "2": 8823,
+        "3": 86636
+      }
+    },
+    "mixed_older": {
+      "allowed": [
+        257,
+        258,
+        769,
+        770
+      ],
+      "one_xcc": {
+        "770": 96000
+      },
+      "two_xccs": {
+        "769": 2585,
+        "770": 93415
+      }
+    },
+    "mixed_bytes": {
+      "allowed": [
+        769,
+        770
+      ],
+      "one_xcc": {
+        "769": 96000
+      },
+      "two_xccs": {
+        "769": 94163,
+        "770": 1837
+      }
+    },
+    "mixed_words": {
+      "allowed": [
+        513,
+        514,
+        769,
+        770
+      ],
+      "one_xcc": {
+        "770": 96000
+      },
+      "two_xccs": {
+        "769": 3276,
+        "770": 92724
+      }
+    },
+    "reuse_load": {
+      "allowed": [
+        2
+      ],
+      "one_xcc": {
+        "2": 96000
+      },
+      "two_xccs": {
+        "2": 96000
+      }
+    },
+    "reuse_atomic": {
+      "allowed": [
+        2
+      ],
+      "one_xcc": {
+        "2": 96000
+      },
+      "two_xccs": {
+        "2": 96000
+      }
+    },
+    "reuse_after_atomic": {
+      "allowed": [
+        16
+      ],
+      "one_xcc": {
+        "16": 96000
+      },
+      "two_xccs": {
+        "16": 96000
+      }
+    },
+    "dirty_line_load": {
+      "allowed": [
+        2
+      ],
+      "one_xcc": {
+        "2": 96000
+      },
+      "two_xccs": {
+        "2": 96000
+      }
+    },
+    "dirty_line_kept": {
+      "allowed": [
+        1
+      ],
+      "one_xcc": {
+        "1": 96000
+      },
+      "two_xccs": {
+        "1": 96000
+      }
+    },
+    "stale_line_store": {
+      "allowed": [
+        2
+      ],
+      "one_xcc": {
+        "2": 96000
+      },
+      "two_xccs": {
+        "2": 96000
+      }
+    },
+    "atomic_flushes": {
+      "allowed": [
+        2
+      ],
+      "one_xcc": {
+        "2": 96000
+      },
+      "two_xccs": {
+        "2": 96000
+      }
+    },
+    "own_atomic_no_wait": {
+      "allowed": [
+        1
+      ],
+      "one_xcc": {
+        "1": 96000
+      },
+      "two_xccs": {
+        "1": 96000
+      }
+    },
+    "overwrite_twice": {
+      "allowed": [
+        2,
+        3
+      ],
+      "one_xcc": {
+        "2": 96000
+      },
+      "two_xccs": {
+        "2": 95905,
+        "3": 95
+      }
+    },
     "workgroup_atomic": {
       "allowed": [
         1
@@ -252,6 +426,94 @@
         "1": 192000
       },
       "two_xccs": {}
+    },
+    "atomic_order": {
+      "allowed": [
+        1
+      ],
+      "one_xcc": {
+        "1": 96000
+      },
+      "two_xccs": {
+        "1": 96000
+      }
+    },
+    "atomic_read_order": {
+      "allowed": [
+        0
+      ],
+      "one_xcc": {
+        "0": 96000
+      },
+      "two_xccs": {
+        "0": 96000
+      }
+    },
+    "load_order": {
+      "allowed": [
+        0
+      ],
+      "one_xcc": {
+        "0": 96000
+      },
+      "two_xccs": {
+        "0": 96000
+      }
+    },
+    "writeback_order": {
+      "allowed": [
+        1
+      ],
+      "one_xcc": {
+        "1": 96000
+      },
+      "two_xccs": {
+        "1": 96000
+      }
+    },
+    "busy_atomic_order": {
+      "allowed": [
+        1
+      ],
+      "one_xcc": {
+        "1": 96000
+      },
+      "two_xccs": {
+        "1": 96000
+      }
+    },
+    "busy_atomic_read_order": {
+      "allowed": [
+        0
+      ],
+      "one_xcc": {
+        "0": 96000
+      },
+      "two_xccs": {
+        "0": 96000
+      }
+    },
+    "busy_load_order": {
+      "allowed": [
+        0
+      ],
+      "one_xcc": {
+        "0": 96000
+      },
+      "two_xccs": {
+        "0": 96000
+      }
+    },
+    "busy_writeback_order": {
+      "allowed": [
+        1
+      ],
+      "one_xcc": {
+        "1": 96000
+      },
+      "two_xccs": {
+        "1": 96000
+      }
     },
     "next_dispatch": {
       "allowed": [

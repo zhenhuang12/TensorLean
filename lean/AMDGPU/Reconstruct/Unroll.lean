@@ -122,7 +122,17 @@ theorem aim_setWave (m : Machine Group waves) (g : Group) (i : Fin waves) (w : W
 
 theorem aim_complete (m : Machine Group waves) (g : Group) (i : Fin waves) (op : Pending) (rest : Wave) (result : Completion) :
     aim place (m.complete g i op rest result) = (aim place m).complete g i op (rest.aim (place g i)) result := by
+  have awaits : (aim place m).Awaits g i (rest.aim (place g i)) = m.Awaits g i rest := by
+    funext kind h wave
+    refine propext (exists_congr fun j => and_congr_right fun _ => ?_)
+    by_cases same : h = g
+    · subst same
+      by_cases one : j = i
+      · subst one; simp [Wave.aim, Wave.outstanding]
+      · simp [Function.update_of_ne one, aim, Wave.aim, Wave.outstanding]
+    · simp [Function.update_of_ne same, aim, Wave.aim, Wave.outstanding]
   unfold complete
+  rw [awaits]
   exact aim_setWave ..
 
 theorem aim_open (m : Machine Group waves) (g : Group) : aim place (m.openBarrier g) = (aim place m).openBarrier g := by

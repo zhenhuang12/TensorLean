@@ -30,6 +30,7 @@ import argparse
 import hashlib
 import json
 import random
+import re
 import struct
 import subprocess
 import tempfile
@@ -62,6 +63,116 @@ def clobbers():
     vector = [f'"v{k}"' for k in range(40, 128)]
     scalar = [f'"s{k}"' for k in range(40, 98)]
     return ", ".join([*vector, *scalar, '"vcc"', '"scc"', '"memory"'])
+
+
+def each_warp(text):
+    """Code for the wave of each of the four warps."""
+    return "\n".join(f"  if (wave == {warp}) asm volatile(\n{lines(text(warp))}\n  ::: {clobbers()});" for warp in range(4))  # fmt: skip
+
+
+def numbered_kernel(rows, name, skipped=None):
+    """`barrier.sync` without a count for four waves, which end after different numbers of rounds. In each round one wave is late by some
+    thousand cycles. With `skipped` the code leaves out the wait for that warp, and then waves have to find old words."""
+
+    def sync(warp):
+        arrival, *waits = rows[f"numbered_sync_{warp}"].split("; 1:; ")
+        kept = [wait for other, wait in enumerate(waits) if other != skipped]
+        return "v_mov_b32 v44, 0; s_waitcnt lgkmcnt(0); " + "; 1:; ".join([arrival, *kept])  # fmt: skip
+
+    return f"""
+// The words of the barrier are at the start of LDS. They begin with `first`, so that they wrap in some runs.
+__global__ void {name}(uint32_t* errors, uint32_t first) {{
+  __shared__ uint32_t shared[4 + 4];
+  const uint32_t wave = threadIdx.x / 64;
+  if (threadIdx.x < 8) shared[threadIdx.x] = threadIdx.x < 4 ? first : 0;
+  __syncthreads();
+  if (threadIdx.x % 64) return;
+  const uint32_t last[4] = {{64, 40, 24, 56}};
+  const uint32_t base = static_cast<uint32_t>(reinterpret_cast<uint64_t>(shared));
+  uint32_t wrong = base != 0;
+  for (uint32_t round = 1; round <= last[wave]; ++round) {{
+    const uint32_t late = ((round + 37 * blockIdx.x + first) * 0x9e3779b1u) >> 30;
+    for (uint32_t k = 0; k < (wave == late ? 400 : (wave * 5 + round * 3) % 16); ++k) asm volatile("s_nop 15");
+    asm volatile("ds_write_b32 %0, %1" :: "v"(base + 16 + 4 * wave), "v"(round) : "memory");
+{each_warp(sync)}
+    for (uint32_t other = 0; other < 4; ++other) {{
+      uint32_t seen;
+      asm volatile("ds_read_b32 %0, %1\\n s_waitcnt lgkmcnt(0)" : "=&v"(seen) : "v"(base + 16 + 4 * other) : "memory");
+      // Another warp may already be in the next round. One that has ended keeps its last round.
+      wrong += round > last[other] ? seen != last[other] : seen != round && (seen != round + 1 || round == last[other]);
+    }}
+  }}
+{each_warp(lambda warp: "v_mov_b32 v44, 0; " + rows[f"numbered_leave_{warp}"])}
+  if (wrong) atomicAdd(errors, wrong);
+}}
+"""
+
+
+def repeated_kernel(rows, name, always=False):
+    """In each round one warp arrives twice without waiting before its `barrier.sync`. Another warp arrives only after that, so the
+    round is still open and the later arrivals change nothing. With `always` each arrival adds 2 to the word."""
+
+    def arrival(warp):
+        text = rows[f"numbered_sync_{warp}"].split("; 1:; ")[0]
+        if always:
+            text, found = re.subn(r"s_cselect_b32 (s\d+), 0, 2\b", r"s_mov_b32 \1, 2", text)  # fmt: skip
+            assert found == 1, text
+        return "v_mov_b32 v44, 0; s_waitcnt lgkmcnt(0); " + text
+
+    def sync(warp):
+        return "; 1:; ".join([arrival(warp), *rows[f"numbered_sync_{warp}"].split("; 1:; ")[1:]])  # fmt: skip
+
+    return f"""
+__global__ void {name}(uint32_t* errors, uint32_t first) {{
+  __shared__ uint32_t shared[4 + 5];
+  const uint32_t wave = threadIdx.x / 64;
+  if (threadIdx.x < 9) shared[threadIdx.x] = threadIdx.x < 4 ? first : 0;
+  __syncthreads();
+  if (threadIdx.x % 64) return;
+  const uint32_t base = static_cast<uint32_t>(reinterpret_cast<uint64_t>(shared));
+  uint32_t wrong = base != 0;
+  for (uint32_t round = 1; round <= 40; ++round) {{
+    const uint32_t twice = ((round + 37 * blockIdx.x + first) * 0x9e3779b1u) >> 30;
+    const uint32_t late = (twice + 1 + round % 3) % 4;
+    if (wave == late) {{
+      // The limit only matters for the code that is wrong on purpose, whose warps lose their common round.
+      uint32_t flag = 0;
+      for (uint32_t k = 0; k < 100000 && flag < round; ++k)
+        asm volatile("ds_read_b32 %0, %1\\n s_waitcnt lgkmcnt(0)" : "=&v"(flag) : "v"(base + 32) : "memory");
+      wrong += flag < round;
+    }}
+    asm volatile("ds_write_b32 %0, %1" :: "v"(base + 16 + 4 * wave), "v"(round) : "memory");
+    if (wave == twice) {{
+{each_warp(arrival)}
+{each_warp(arrival)}
+      asm volatile("ds_max_u32 %0, %1" :: "v"(base + 32), "v"(round) : "memory");
+    }}
+{each_warp(sync)}
+    for (uint32_t other = 0; other < 4; ++other) {{
+      uint32_t seen;
+      asm volatile("ds_read_b32 %0, %1\\n s_waitcnt lgkmcnt(0)" : "=&v"(seen) : "v"(base + 16 + 4 * other) : "memory");
+      wrong += seen != round && (seen != round + 1 || round == 40);
+    }}
+  }}
+{each_warp(lambda warp: "v_mov_b32 v44, 0; " + rows[f"numbered_leave_{warp}"])}
+  if (wrong) atomicAdd(errors, wrong);
+}}
+"""
+
+
+# The code with one of its parts left out. These have to fail, so that the two cases above can find such errors.
+NUMBERED_MUTANTS = (*(f"numbered_without_wait_{warp}" for warp in range(4)), "numbered_always_counted")  # fmt: skip
+
+
+def numbered_kernels(rows):
+    return "".join(
+        [
+            numbered_kernel(rows, "numbered_rounds"),
+            repeated_kernel(rows, "numbered_repeats"),
+            *(numbered_kernel(rows, name, warp) for warp, name in enumerate(NUMBERED_MUTANTS[:4])),
+            repeated_kernel(rows, NUMBERED_MUTANTS[4], always=True),
+        ]
+    )  # fmt: skip
 
 
 def lines(code):
@@ -284,46 +395,9 @@ __global__ void counted_rounds(uint32_t* errors) {{
   }}
   if (wrong) atomicAdd(errors, wrong);
 }}
-// `barrier.sync` without a count for four waves, which end after different numbers of rounds. The words of the barrier are at the
-// start of LDS. They begin with `first`, so that they wrap in some runs.
-__global__ void numbered_rounds(uint32_t* errors, uint32_t first) {{
-  __shared__ uint32_t shared[4 + 4];
-  const uint32_t wave = threadIdx.x / 64;
-  if (threadIdx.x < 8) shared[threadIdx.x] = threadIdx.x < 4 ? first : 0;
-  __syncthreads();
-  if (threadIdx.x % 64) return;
-  const uint32_t last[4] = {{64, 40, 24, 56}};
-  const uint32_t base = static_cast<uint32_t>(reinterpret_cast<uint64_t>(shared));
-  uint32_t wrong = base != 0;
-  for (uint32_t round = 1; round <= last[wave]; ++round) {{
-    for (uint32_t k = 0; k < (wave * 5 + round * 3) % 16; ++k) asm volatile("s_nop 15");
-    asm volatile("ds_write_b32 %0, %1" :: "v"(base + 16 + 4 * wave), "v"(round) : "memory");
 {
-            "".join(
-                f'''    if (wave == {warp}) asm volatile(
-{lines("v_mov_b32 v44, 0; s_waitcnt lgkmcnt(0); " + rows[f"numbered_sync_{warp}"])}
-    ::: {clobbers()});
-'''
-                for warp in range(4)
-            )
-        }    for (uint32_t other = 0; other < 4; ++other) {{
-      uint32_t seen;
-      asm volatile("ds_read_b32 %0, %1\\n s_waitcnt lgkmcnt(0)" : "=&v"(seen) : "v"(base + 16 + 4 * other) : "memory");
-      // Another warp may already be in the next round. One that has ended keeps its last round.
-      wrong += round > last[other] ? seen != last[other] : seen != round && (seen != round + 1 || round == last[other]);
-    }}
-  }}
-{
-            "".join(
-                f'''  if (wave == {warp}) asm volatile(
-{lines("v_mov_b32 v44, 0; " + rows[f"numbered_leave_{warp}"])}
-  ::: {clobbers()});
-'''
-                for warp in range(4)
-            )
-        }  if (wrong) atomicAdd(errors, wrong);
-}}
-// Lane `k` ends in turn `ends[k]`, and never for a number above 4. With 0 it takes no part.
+            numbered_kernels(rows)
+        }// Lane `k` ends in turn `ends[k]`, and never for a number above 4. With 0 it takes no part.
 __global__ void end_lanes(const uint32_t* ends, uint32_t* last, uint32_t* turns) {{
   const uint32_t place = 64 * blockIdx.x + threadIdx.x;
   last += place;
@@ -470,7 +544,9 @@ def program(rows):
   hipDeviceProp_t device;
   CHECK(hipGetDeviceProperties(&device, 0));
   if (name == "device") {{ std::printf("%s\\n", device.gcnArchName); return 0; }}
-  const size_t inputs = {4 * BLOCKS * LANES * WORDS}, outputs = {16 * BLOCKS * LANES}, dumped = {BLOCKS * SHARED};
+  const size_t inputs = {4 * BLOCKS * LANES * WORDS}, outputs = {
+        16 * BLOCKS * LANES
+    }, dumped = {BLOCKS * SHARED};
   uint32_t *in, *out;
   uint8_t *source, *dump;
   CHECK(hipMalloc(&in, inputs)); CHECK(hipMalloc(&out, outputs));
@@ -515,11 +591,18 @@ def program(rows):
     std::printf("%u\\n", host[0]);
     return 0;
   }}
-  if (name == "rounds" || name == "counted_rounds" || name == "numbered_rounds") {{
+  if (name == "rounds" || name == "counted_rounds" || name.rfind("numbered_", 0) == 0) {{
     for (uint32_t run = 0; run < 100; ++run) {{
       if (name == "rounds") rounds<<<64, 256>>>(out);
       else if (name == "counted_rounds") counted_rounds<<<64, 256>>>(out);
-      else numbered_rounds<<<64, 256>>>(out, run % 2 ? 0xffffffe0u : 0);
+{
+        "".join(
+            f'''
+      else if (name == "{name}") {name}<<<64, 256>>>(out, run % 2 ? 0xffffffe0u : 0);'''
+            for name in ("numbered_rounds", "numbered_repeats", *NUMBERED_MUTANTS)
+        )
+    }
+      else return 1;
     }}
     CHECK(hipGetLastError());
     uint32_t errors;
@@ -528,14 +611,18 @@ def program(rows):
     return 0;
   }}
   if (name == "poll" || name == "cluster_sync" || name == "cluster_sync_writeback") {{
-    const uint32_t arrivals = name == "poll" ? {GROUPS * ROUNDS} : {4 * GROUPS * ROUNDS};
+    const uint32_t arrivals = name == "poll" ? {GROUPS * ROUNDS} : {
+        4 * GROUPS * ROUNDS
+    };
     uint32_t total = 0;
     for (uint32_t run = 0; run < 100; ++run) {{
       uint32_t first = {FIRST_COUNT}u, last[2];
       CHECK(hipMemset(out, 0, outputs));
       CHECK(hipMemcpy(out, &first, 4, hipMemcpyHostToDevice));
       if (name == "poll") poll<<<{GROUPS}, 64>>>(out, out + 64, out + 1);
-      else if (name == "cluster_sync") cluster_sync<<<{GROUPS}, 128>>>(out, out + 64, out + 1);
+      else if (name == "cluster_sync") cluster_sync<<<{
+        GROUPS
+    }, 128>>>(out, out + 64, out + 1);
       else cluster_sync_writeback<<<{GROUPS}, 128>>>(out, out + 64, out + 1);
       CHECK(hipGetLastError());
       CHECK(hipMemcpy(last, out, 8, hipMemcpyDeviceToHost));
@@ -545,7 +632,9 @@ def program(rows):
     return 0;
   }}
   if (name.rfind("{values.PREFIX}", 0) == 0) {{
-    std::vector<uint32_t> words({BLOCKS * LANES * values.WORDS}), results({BLOCKS * LANES * values.RESULTS});
+    std::vector<uint32_t> words({BLOCKS * LANES * values.WORDS}), results({
+        BLOCKS * LANES * values.RESULTS
+    });
     FILE* file = std::fopen(arguments[2], "rb");
     if (!file || std::fread(words.data(), 4, words.size(), file) != words.size()) return 1;
     std::fclose(file);
@@ -559,7 +648,9 @@ def program(rows):
     std::fclose(file);
     return 0;
   }}
-{memory.host(on_waves)}  std::vector<uint8_t> host(inputs + dumped), results(outputs + dumped);
+{
+        memory.host(on_waves)
+    }  std::vector<uint8_t> host(inputs + dumped), results(outputs + dumped);
   FILE* file = std::fopen(arguments[2], "rb");
   if (!file || std::fread(host.data(), 1, host.size(), file) != host.size()) return 1;
   std::fclose(file);
@@ -898,6 +989,11 @@ def main():
                                    "failure_count": int(output("counted_rounds"))}  # fmt: skip
         cases["numbered_rounds"] = {"waves": 4, "rounds": [64, 40, 24, 56], "workgroups": 64, "first_words": [0, 0xFFFFFFE0],
                                     "failure_count": int(output("numbered_rounds"))}  # fmt: skip
+        cases["numbered_repeats"] = {"waves": 4, "rounds": 40, "workgroups": 64, "first_words": [0, 0xFFFFFFE0],
+                                     "failure_count": int(output("numbered_repeats"))}  # fmt: skip
+        mutants = {name: int(output(name)) for name in NUMBERED_MUTANTS}
+        cases["numbered_mutants"] = {"old_words_found": mutants,
+                                     "failure_count": sum(not found for found in mutants.values())}  # fmt: skip
         passed = int(output("guarded_trap", "64"))
         trap = subprocess.run(
             [binary, "guarded_trap", "5"], capture_output=True, text=True, check=False

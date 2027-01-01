@@ -40,6 +40,10 @@ structure NumberedRun (program : Program) (run : Nat → Machine Group waves) (g
   /-- A warp that has ended, whose word is odd, does not begin the code again. -/
   last : ∀ n, ∀ warp < warps, InCode program run g (site warp) base (·.arrive warps warp) n n ∨
     InCode program run g (site warp) base (·.leave warp) n n → barWord run g base n warp % 2 = 0
+  /-- A warp ends only behind the code for that, which stands directly before its `s_endpgm`. -/
+  ends : ∀ n, ∀ warp < warps, ((run n).wave g (site warp)).status = .done → ∃ (c : WarpRegs) (pc stop size from' : Nat) (lane : Fin 64),
+    c.At base ∧ PlacedAt program pc (c.leave warp) stop ∧ program stop = Option.some (.endpgm, size) ∧ from' ≤ n ∧
+      Rests g (site warp) pc (run from') ∧ c.toWordRegs.Ready ((run from').wave g (site warp)).regs lane
 
 /-- The warp arrives in step `t`. A warp that has arrived in the round before changes nothing. -/
 def ArrivesIn (warps : Nat) (rounds : Nat → WarpRound) (warp t : Nat) : Prop :=
@@ -49,7 +53,7 @@ def ArrivesIn (warps : Nat) (rounds : Nat → WarpRound) (warp t : Nat) : Prop :
 warp that is in the code for that.
 
 A warp in `barrier.sync` arrives in one step, and it is in the code until it is past it, when the round in which it arrived has ended. In a
-fair run it gets past it, if that round ends. A warp that ends is in a fair run past the code for that, and has then ended for the barrier. -/
+fair run it gets past it, if that round ends. A warp that ends is in a fair run past the code for that, and has then ended for the barrier. Each wave that has ended has ended for the barrier too. -/
 def NumberedRunExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
   ∀ (program : Program) (run : Nat → Machine Group waves) (g : Group) (base warps : Nat) (site : Nat → Fin waves),
     NumberedRun program run g base warps site → ∃ rounds : Nat → WarpRound, rounds 0 = {} ∧
@@ -65,9 +69,16 @@ def NumberedRunExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop 
         (∀ n, from' ≤ n → (∃ b ≤ n, past b) ∨ ((run n).wave g (site warp)).status = .running) ∧
         (Machine.Fair program run → (∀ t, from' ≤ t → ArrivesIn warps rounds warp t → ∃ later, (rounds t).number < (rounds later).number) →
           ∃ n, past n)) ∧
-      ∀ warp < warps, ∀ (c : WarpRegs) (from' pc stop : Nat) (lane : Fin 64), c.At base → PlacedAt program pc (c.leave warp) stop →
+      (∀ warp < warps, ∀ (c : WarpRegs) (from' pc stop : Nat) (lane : Fin 64), c.At base → PlacedAt program pc (c.leave warp) stop →
         Rests g (site warp) pc (run from') → c.toWordRegs.Ready ((run from').wave g (site warp)).regs lane →
         let past (n : Nat) : Prop := Rests g (site warp) stop (run n) ∧ warp ∈ (rounds n).ended
-        (∀ n, from' ≤ n → (∃ b ≤ n, past b) ∨ ((run n).wave g (site warp)).status = .running) ∧ (Machine.Fair program run → ∃ n, past n)
+        (∀ n, from' ≤ n → (∃ b ≤ n, past b) ∨ ((run n).wave g (site warp)).status = .running) ∧ (Machine.Fair program run → ∃ n, past n)) ∧
+      ∀ n, ∀ warp < warps, ((run n).wave g (site warp)).status = .done → warp ∈ (rounds n).ended
+
+/-- The premises hold of a run that ends. Here the one wave of a workgroup runs the code for the end of its warp and `s_endpgm`. The run is fair, and from
+some step on it stays in a state in which the wave has ended and no step is possible. -/
+def NumberedRunEndsExpected : Prop :=
+  ∃ (program : Program) (run : Nat → Machine Unit 1) (site : Nat → Fin 1), NumberedRun program run () 0 1 site ∧ (run 0).Launched ∧ Machine.Fair program run ∧
+    ∃ last, ∀ n, last ≤ n → run n = run last ∧ (run n).Finished ∧ ∀ m, ¬(run n).Step program m
 
 end AMDGPU.Lowering.Rows

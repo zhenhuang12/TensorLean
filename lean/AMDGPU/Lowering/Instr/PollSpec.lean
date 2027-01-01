@@ -99,15 +99,15 @@ def RoundsExpected : Prop :=
       ∀ other, rounds other ≤ rounds member + 1
 
 /-- `barrier.cluster.arrive` after the barrier of the workgroup (`BarrierExpected`): in the one active lane
-the atomic adds 1 to the counter in one step, and changes nothing else. No workgroup may have a plain store to the
-counter that is not written back. -/
+the atomic adds 1 to the counter in one step, and changes nothing else. The workgroup has to find
+the counter of the machine, which it does if no other workgroup has a store to it that is not written back. -/
 def ArriveExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
   ∀ (r : Regs) (one addr place next : Nat) (lane : Fin 64),
     (∀ other : Fin 64, r.exec[other] = decide (other = lane)) → (r.vgpr one)[lane] = 1 →
     ((r.vgpr (addr + 1))[lane] ++ (r.vgpr addr)[lane]).toNat = place →
     ∃ op, (Instr.atomic .add none (.global addr 0) one 0).effect r next = .memory .vm op ∧
       ∀ (m : Machine Group waves) (g : Group) (i : Fin waves) (rest : Wave) (result : Completion),
-        m.Allows g op result → (∀ byte, place ≤ byte → byte < place + 4 → m.Settled byte) →
+        m.Allows g op result → (∀ byte, place ≤ byte → byte < place + 4 → m.Current g byte) →
         let m' := m.complete g i op rest result
         counter m' place = (counter m place + 1) % 2 ^ 32 ∧
           (∀ byte, byte < place ∨ place + 4 ≤ byte → m'.global byte = m.global byte) ∧

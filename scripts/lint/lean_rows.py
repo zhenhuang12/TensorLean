@@ -121,24 +121,6 @@ LEAN_ROWS = {
             "Timeline.Rows.RowsCheckedExpected",
         ),
     },
-    "lean/Reconstruct/DlfDrf/NestedBarLoopDrf.lean": {
-        "AMDGPU/Reconstruct/WalkSpec.lean": (
-            "Timeline.WalkExpected",
-            "Timeline.FlowExpected",
-            "Timeline.FlowsExpected",
-        ),
-        "AMDGPU/Reconstruct/CrossingSpec.lean": (
-            "Timeline.CrossedExpected",
-            "Timeline.OlderExpected",
-            "Timeline.CarriesExpected",
-            "Timeline.EventsExpected",
-        ),
-        "AMDGPU/Reconstruct/WalkCasesSpec.lean": (
-            "Timeline.Inner.InnerExpected",
-            "Timeline.Inner.InnerCheckedExpected",
-        ),
-        "AMDGPU/Reconstruct/CarrySpec.lean": ("Plan.CarryRaceExpected",),
-    },
     "lean/Reconstruct/DlfDrf/TileModeDrf.lean": {
         "AMDGPU/Reconstruct/SeparationSpec.lean": (
             "Separation.RegionsExpected",
