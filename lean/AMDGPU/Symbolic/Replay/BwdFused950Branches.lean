@@ -122,6 +122,9 @@ private theorem idle_list : branches idle.2 = [(68, true), (81, true)] := by ker
 private theorem between_list : branches between.2 = [(545, false), (794, true)] := by kernel_rfl
 private theorem keysOnly_list : branches keysOnly.2 = [(545, true)] := by kernel_rfl
 
+/-- The last run has no branch. -/
+theorem leave_list : branches leave.2 = [] := by kernel_rfl
+
 theorem enter_taken (sizes : Sizes env queries keys block) (inKeys : 64 * block < keys) (some : 0 < queries) :
     Taken env enter := by
   have wf := (Timeline.run_formed enter_ran).1
