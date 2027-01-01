@@ -2780,7 +2780,7 @@ theorem Inv.complete [Fintype Group] {interval n} {m : Machine Group waves}
         have alone := holds.alone
         obtain ⟨memory, lanes, finds, perm, -, returned⟩ :=
           (Machine.lanewise_expected Group waves m g op).1 result allowed
-        obtain rfl := finds.eq fun _ => V.settles inv.coherent holds rfl
+        obtain rfl := finds.eq fun _ writes => (V.settles inv.coherent holds rfl writes).current g
         have view : P.view g (interval g) op.space = P.globalStart := by rw [alone.space]; rfl
         have now : m.memory g (Pending.lanewise op).space = m.global := by
           rw [show (Pending.lanewise op).space = .global from alone.space]; rfl
@@ -2849,7 +2849,7 @@ theorem Inv.complete [Fintype Group] {interval n} {m : Machine Group waves}
       obtain ⟨-, lane, address, found, low, high⟩ := alone.touches touches
       obtain ⟨memory, lanes, finds, perm, landed, -⟩ :=
         (Machine.lanewise_expected Group waves m g atomic).1 result allowed
-      obtain rfl := finds.eq fun _ => V.settles inv.coherent holds rfl
+      obtain rfl := finds.eq fun _ writes => (V.settles inv.coherent holds rfl writes).current g
       have now : m.memory g (Pending.lanewise atomic).space = m.global := by
         rw [show (Pending.lanewise atomic).space = .global from alone.space]; rfl
       rw [now, alone.space] at landed

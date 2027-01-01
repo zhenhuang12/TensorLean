@@ -219,10 +219,7 @@ theorem load_matrix_row_expected : LoadMatrixRowExpected Group waves := by
     obtain ⟨values, keeps₁, memory⟩ := lands at₁ g i rest₁ result₁ done₁.allowed
     rw [done₁.regs] at keeps₁
     rw [← done₁.kept] at keeps₁ values
-    refine ⟨kept.trans (keeps₁.mono (by simp [temps]; omega) (by simp)), fun space' byte mine => ?_, fun old member lane on => ?_⟩
-    · rw [done₁.same' _ _ mine]
-      rw [memory]
-      exact (done₁.same _ _ mine).trans (same _ _ mine)
+    refine ⟨kept.trans (keeps₁.mono (by simp [temps]; omega) (by simp)), same.trans (done₁.own_same fun _ _ _ => by rw [memory]), fun old member lane on => ?_⟩
     · by_cases new : old = part
       · subst new
         obtain ⟨small, visible⟩ := values lane (by rw [execM]; exact on)
@@ -336,7 +333,7 @@ theorem store_matrix_row_expected : StoreMatrixRowExpected Group waves := by
       (2 * (item.2 % 2) + (byte - c.place r item.1 item.2))) byte (start.lds g byte) (m.lds g byte)) ∧
     ∀ byte, own .global byte → m.global byte = start.global byte) m₀ ?_ ?_).append fun m₃ reach₃ holds => ?_
   · exact ⟨after₀.regs ▸ (Keeps.refl q).mono (by simp) (by simp), fun byte mine => .inl ⟨fun _ member => absurd member List.not_mem_nil,
-      same₀ .lds byte mine⟩, fun byte mine => same₀ .global byte mine⟩
+      (same₀ .lds byte mine).1⟩, fun byte mine => (same₀ .global byte mine).1⟩
   · rintro done ⟨lane, part⟩ rest split m reached ⟨kept, landed, global⟩
     have member : (lane, part) ∈ items := by rw [split]; simp
     have inside : part < 2 * c.count := by
@@ -364,7 +361,7 @@ theorem store_matrix_row_expected : StoreMatrixRowExpected Group waves := by
     obtain ⟨⟨written, away⟩, others, -, regs⟩ := lands at₁ g i rest₁ result₁ done₁.allowed
     rw [space] at written away others
     have before : ∀ space byte, own space byte → at₁.memory g space byte = m.memory g space byte := fun space byte mine => by
-      rw [done₁.same _ _ mine, after₄.same _ _ mine]
+      rw [(done₁.same _ _ mine).1, (after₄.same _ _ mine).1]
     refine ⟨by rw [done₁.kept, regs, done₁.regs, after₄.regs]; exact kept', fun byte mine => ?_, fun byte mine => ?_⟩
     · refine (landed byte mine).append (fun on => ?_) (fun off => ?_) fun _ _ holds => holds
       · obtain ⟨live, least, most⟩ := on
@@ -375,11 +372,11 @@ theorem store_matrix_row_expected : StoreMatrixRowExpected Group waves := by
         beta_reduce at value
         rw [here live, Option.getD_some, Nat.add_sub_cancel' least] at value
         change m'.memory g .lds byte = _
-        rw [done₁.same' _ _ mine, value]
+        rw [(done₁.same' _ _ mine).1, value]
         simp only [kept'.1 _ List.not_mem_nil]
         exact data lane live part inside _ (by omega)
       · change m'.memory g .lds byte = m.memory g .lds byte
-        rw [done₁.same' _ _ mine, ← before _ _ mine]
+        rw [(done₁.same' _ _ mine).1, ← before _ _ mine]
         refine away byte fun other on => ?_
         obtain ⟨rfl, live⟩ := only other on.1
         simp only [here live, Option.getD_some]
@@ -388,13 +385,13 @@ theorem store_matrix_row_expected : StoreMatrixRowExpected Group waves := by
         have most : byte < c.place r other part + 2 := by simp only [ite_true] at close; omega
         exact off ⟨live, least, most⟩
     · change m'.memory g .global byte = _
-      rw [done₁.same' _ _ mine, others _ (by decide), before _ _ mine]
+      rw [(done₁.same' _ _ mine).1, others _ (by decide), before _ _ mine]
       exact global byte mine
   · obtain ⟨kept, landed, global⟩ := holds
     obtain ⟨q', run', restored, keeps'⟩ := copy_pair (m₃.wave g i).regs execReg (c.s + 2)
     refine (Performs.run run').weaken fun m₄ reach₄ after₄ => ?_
-    refine ⟨fun byte mine => ?_, fun byte mine => (after₄.same .global byte mine).trans (global byte mine), ?_, ?_⟩
-    · have same := after₄.same .lds byte mine
+    refine ⟨fun byte mine => ?_, fun byte mine => ((after₄.same .global byte mine).1).trans (global byte mine), ?_, ?_⟩
+    · have same := (after₄.same .lds byte mine).1
       change m₄.lds g byte = m₃.lds g byte at same
       rw [same]
       exact landed byte mine

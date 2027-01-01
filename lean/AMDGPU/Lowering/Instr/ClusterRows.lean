@@ -432,7 +432,7 @@ theorem cluster_count_expected : ClusterCountExpected Group waves := by
   have both := keeps.append (keeps₁.append keeps₂)
   refine (Performs.run (run₁.append run₂)).weaken fun m _ after => ?_
   rw [after.regs]
-  refine ⟨fun lane on => ?_, fun lane off' => ?_, fun space byte mine => (after.same space byte mine).trans (same space byte mine), both.mono ?_ (by simp)⟩
+  refine ⟨fun lane on => ?_, fun lane off' => ?_, same.trans after.same, both.mono ?_ (by simp)⟩
   · rw [writes.active lane (by rw [exec₁]; exact on), value lane (by rw [exec]; exact on), active lane on]
     rfl
   · rw [writes.inactive keeps₂ lane (by rw [exec₁]; exact off') dst, keeps₁.1 dst (by simp; omega), keeps.1 dst (by simp; omega)]

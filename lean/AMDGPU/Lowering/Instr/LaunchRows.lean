@@ -70,12 +70,11 @@ theorem extent_register_expected : ExtentRegisterExpected Group waves := by
     obtain ⟨r', run, writes, keeps'⟩ := vector_step effect
     refine (Performs.run run).weaken fun m _ after => ?_
     rw [after.regs]
-    refine ⟨fun lane on => ?_, fun lane off => ?_, fun space byte mine => ?_, (keeps.append keeps').mono (by simp) (by simp)⟩
+    refine ⟨fun lane on => ?_, fun lane off => ?_, (done.own_same fun space byte _ => ?_).trans after.same, (keeps.append keeps').mono (by simp) (by simp)⟩
     · rw [writes.active lane (by rw [exec]; exact on)]
       exact right
     · rw [writes.inactive keeps' lane (by rw [exec]; exact off) dst, keeps.1 dst List.not_mem_nil]
-    · refine (after.same space byte mine).trans ((done.same' space byte mine).trans (Eq.trans ?_ (done.same space byte mine)))
-      cases space
+    · cases space
       · exact congrFun global byte
       · exact congrFun (congrFun lds g) byte
   cases hidden with

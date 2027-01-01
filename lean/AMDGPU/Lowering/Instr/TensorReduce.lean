@@ -52,12 +52,17 @@ theorem Transfer.reduce_step {c : Transfer} {r : Regs} (apart : c.Apart) (op : A
     obtain ⟨-, -, global, lds⟩ := lands'' at₁ g i rest₁ result₁ done₁.allowed
     intro space
     cases space <;> simp only [Machine.memory, global, lds]
-  refine (Performs.memory (queue := .vm) (op := atoms) (fun _ => effect') (Instr.atomic_calm effect')).weaken fun m₄ reach₄ stored => ?_
+  refine Performs.assume fun fresh => (Performs.memory (queue := .vm) (op := atoms) (fun _ => effect')
+    (Instr.atomic_calm effect')).weaken fun m₄ reach₄ stored => ?_
   obtain ⟨at₂, rest₂, result₂, done₂⟩ := stored
-  obtain ⟨⟨order, perm, memory⟩, others, -⟩ := lands' at₂ rest₂ result₂ done₂.allowed
+  obtain ⟨⟨order, perm, memory⟩, others, -⟩ := lands' at₂ rest₂ result₂ done₂.allowed fun _ other on_ place found k small => by
+    obtain ⟨rfl, yes⟩ := only other on_
+    rw [placed', ready.outer yes.1] at found
+    cases found
+    exact (fresh.keeps done₂.same).current (owned yes k small)
   rw [spaced'] at memory others
   have same : ∀ space byte, own space byte → at₂.memory g space byte = m.memory g space byte := fun space byte mine => by
-    rw [done₂.same _ _ mine, done₁.same' _ _ mine, loads_only, done₁.same _ _ mine, after₁.same _ _ mine]
+    rw [(done₂.same _ _ mine).1, (done₁.same' _ _ mine).1, loads_only, (done₁.same _ _ mine).1, (after₁.same _ _ mine).1]
   have kept₄ : c.Kept r (m₄.wave g i).regs := by
     have located := locate_congr found' queued' (fun index member => keeps₂.1 index (by
       have : index = c.v ∨ index = c.v + 1 := by simpa [Transfer.outerAddress, Instr.addressRegs] using member
@@ -65,7 +70,7 @@ theorem Transfer.reduce_step {c : Transfer} {r : Regs} (apart : c.Apart) (op : A
     obtain ⟨pending, effect'', lands''⟩ := atom_row_expected (Group := Group) (waves := waves) (m₂.wave g i).regs
       c.outerAddress to' .vm op none (c.v + 5) 0 0 located queued'
     cases effect'.symm.trans effect''
-    obtain ⟨-, -, -, -, -, -, keeps₄⟩ := lands'' at₂ g i rest₂ result₂ done₂.allowed
+    obtain ⟨_, _, -, -, -, -, -, -, -, keeps₄⟩ := lands'' at₂ g i rest₂ result₂ done₂.allowed
     rw [done₂.regs, ← done₂.kept] at keeps₄
     exact kept₂.step free keeps₄ (by simp) (by simp)
   have order_cases : ∀ other ∈ order, other = lane ∧ writes := fun other member => by
@@ -100,10 +105,10 @@ theorem Transfer.reduce_step {c : Transfer} {r : Regs} (apart : c.Apart) (op : A
       have new : (m₄.memory g .global).read (c.outer r lane p) =
           ((at₂.complete g i atoms rest₂ result₂).memory g .global).read (c.outer r lane p) :=
         read_bytes _ _ _ fun k small => by
-          rw [done₂.same' _ _ (owned on k small), Memory.wordByte_read _ _ _ small]
+          rw [(done₂.same' _ _ (owned on k small)).1, Memory.wordByte_read _ _ _ small]
       change (m₄.memory g .global).read _ = op.eval ((m.memory g .global).read _) word 0
       rw [new, turned, read_written, old]
-  · rw [done₂.same' _ _ mine, ← same space byte mine]
+  · rw [(done₂.same' _ _ mine).1, ← same space byte mine]
     by_cases equal : space = .global
     · subst equal
       rw [memory]
@@ -156,7 +161,7 @@ theorem tensor_reduce_expected : TensorReduceExpected Group waves := by
   refine (Performs.each c.items _ (fun done m => c.Kept r (m.wave g i).regs ∧ State done m) m₀ ?_ ?_).append
     fun m₁ reach₁ holds => ?_
   · refine ⟨after₀.regs ▸ kept₀, still (m := start) ⟨⟨[], rfl, fun _ member => absurd member List.not_mem_nil, fun _ _ _ => rfl⟩,
-      fun _ _ => rfl⟩ reach₀ after₀.same⟩
+      fun _ _ => rfl⟩ reach₀ fun space byte mine => (after₀.same space byte mine).1⟩
   · rintro done ⟨lane, p⟩ rest split m reached ⟨kept, state⟩
     have member : (lane, p) ∈ c.items := by rw [split]; simp
     refine (Transfer.reduce_step apart op plain lane p (Transfer.item_piece member) m kept
@@ -199,7 +204,7 @@ theorem tensor_reduce_expected : TensorReduceExpected Group waves := by
   · obtain ⟨kept, state⟩ := holds
     obtain ⟨r₂, run₂, exec, keeps⟩ := Transfer.kept_end kept
     refine (Performs.run run₂).weaken fun m₂ reach₂ after₂ => ?_
-    obtain ⟨words, lds⟩ := still state reach₂ after₂.same
+    obtain ⟨words, lds⟩ := still state reach₂ fun space byte mine => (after₂.same space byte mine).1
     exact ⟨words, lds, by rw [after₂.regs, exec], by rw [after₂.regs]; exact keeps⟩
 
 end AMDGPU.Lowering.Rows

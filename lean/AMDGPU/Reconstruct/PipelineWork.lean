@@ -127,6 +127,7 @@ theorem touch_effect {C : Counters Group} {o : Nat} {lane : Fin 64} {r : Regs} (
       pending.spills = [] ∧
       ∀ (waves : Nat) (m : Machine Group waves) (g : Group) (i : Fin waves) (rest : Wave) (result : Completion),
         m.Allows g pending result → (∀ h, C.home o = some h → h = g) →
+        (C.home o = none → ∀ b < 4, m.Current g (C.place o + b)) →
         let m' := m.complete g i pending rest result
         C.memory m' o = (C.memory m o).write (C.place o) (op.eval ((C.memory m o).read (C.place o)) (r.vgpr 2)[lane] 0) ∧
           (∀ o', C.home o' ≠ C.home o → C.memory m' o' = C.memory m o') ∧
@@ -138,13 +139,23 @@ theorem touch_effect {C : Counters Group} {o : Nat} {lane : Fin 64} {r : Regs} (
     intro next
     rw [← effect]
     simp only [Instr.effect]
-  refine ⟨queue, pending, line, effect', Instr.atomic_calm effect, fun waves m g i rest result allowed own => ?_⟩
-  obtain ⟨pending', effect'', lands⟩ := atom_row_expected (Group := Group) (waves := waves) r (C.address o) location queue op (some 4)
+  refine ⟨queue, pending, line, effect', Instr.atomic_calm effect, fun waves m g i rest result allowed own current => ?_⟩
+  obtain ⟨pending', effect'', writes, lands⟩ := atom_row_settled (Group := Group) (waves := waves) r (C.address o) location queue op (some 4)
     2 0 0 located queued
   obtain rfl : pending' = pending := by
     have := effect''.symm.trans effect
     injection this
-  obtain ⟨order, perm, memory, others, groups, values, keeps⟩ := lands m g i rest result allowed
+  obtain ⟨order, perm, memory, others, groups, values, keeps⟩ := lands m g i rest result allowed fun byte write => by
+    obtain ⟨global, other, on, place, found, low, high⟩ := writes _ _ write
+    rw [alone, decide_eq_true_eq] at on
+    rw [on, address] at found
+    cases found
+    rw [← Nat.add_sub_cancel' low]
+    refine current ?_ _ (by omega)
+    rw [space] at global
+    cases home : C.home o with
+    | none => rfl
+    | some h => rw [home] at global; cases global
   obtain rfl := one_turn r lane (location.address 0) _ alone address order perm
   have on : r.exec[lane] = true := by rw [alone, decide_eq_true rfl]
   have view (n : Machine Group waves) : C.memory n o = n.memory g location.space := by
@@ -748,7 +759,7 @@ theorem spared_word {C : Counters Group} {m : Machine Group waves} {g : Group} {
   | none =>
     have := spared o known (by simp [home]) k small
     rw [home] at this
-    exact Pending.land_apart (allowed.order .global) m.global this
+    exact allowed.kept this
   | some h =>
     by_cases same : h = g
     · subst same

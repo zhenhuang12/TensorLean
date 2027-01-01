@@ -311,9 +311,9 @@ theorem count_barrier_expected : CountBarrierExpected Group waves := by
         ((b.lds g).read place).toNat = (total + 1) % (2 ^ m * expected) ∧
           (((b.wave g i).regs.vgpr c.old)[lane]).toNat = total % (2 ^ m * expected)) ∧
         Keeps ((run k).wave g i).regs (b.wave g i).regs [c.old] [])
-      steps placed resting rfl effect' (Instr.atomic_calm (effect' 0)) fun machine rest result allowed same => ?_).weaken
+      steps placed resting rfl effect' (Instr.atomic_calm (effect' 0)) fun t rest result _ allowed same => ?_).weaken
       fun n later goal => ?_
-    · obtain ⟨counts, -, -, -, keeps⟩ := lands machine g i rest result allowed
+    · obtain ⟨counts, -, -, -, keeps⟩ := lands (run t) g i rest result allowed
       exact ⟨counts, same ▸ keeps⟩
     · obtain ⟨resting', t, early, before, pending, -, complete, ⟨counts, keeps⟩, regs⟩ := goal
       obtain ⟨word, old⟩ := counts _ (history t (by omega)).1

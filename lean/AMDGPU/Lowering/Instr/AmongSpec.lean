@@ -1,5 +1,6 @@
 import AMDGPU.Lowering.Instr.SyncSpec
 import AMDGPU.Semantics.MachineRun
+import AMDGPU.Semantics.MachineSpec
 
 /-!
 Executions as one wave sees them. The other waves and the memory system take any steps in between. The
@@ -18,9 +19,24 @@ def _root_.AMDGPU.Machine.Agent.Serves (g : Group) (i : Fin waves) : Machine.Age
   | .vm h j | .lgkm h j _ | .flat h j _ => (h, j) = (g, i)
   | _ => False
 
-/-- The bytes of `own` are the same. -/
+/-- The bytes of `own` are the same, and no other workgroup gets a store to them that is not written back. -/
 def OwnSame (own : Space → Nat → Prop) (g : Group) (m m' : Machine Group waves) : Prop :=
-  ∀ space byte, own space byte → m'.memory g space byte = m.memory g space byte
+  ∀ space byte, own space byte → m'.memory g space byte = m.memory g space byte ∧
+    (space = .global → m.Private g byte → m'.Private g byte)
+
+/-- No other workgroup has a store to a global byte of `own` that is not written back, so the workgroup itself finds
+the last value there. This holds of every byte at a launch. -/
+def Fresh (own : Space → Nat → Prop) (g : Group) (m : Machine Group waves) : Prop :=
+  ∀ byte, own .global byte → m.Private g byte
+
+/-- No workgroup has a store to the word that is not written back, at any step from `from'` on. This holds of a word that only
+atomic operations change after the launch (`clean_of_atomic`). -/
+def Clean (run : Nat → Machine Group waves) (from' : Nat) (space : Space) (place : Nat) : Prop :=
+  space = .global → ∀ n, from' ≤ n → ∀ b < 4, (run n).Settled (place + b)
+
+/-- The same for every execution from `start`. -/
+def AlwaysClean (program : Program) (start : Machine Group waves) (space : Space) (place : Nat) : Prop :=
+  space = .global → ∀ m, start.Reachable program m → ∀ b < 4, m.Settled (place + b)
 
 /-- An execution from `start` in which the wave issues `count` instructions. -/
 inductive Among (program : Program) (g : Group) (i : Fin waves) (own : Space → Nat → Prop)
@@ -63,10 +79,11 @@ structure Reaches (program : Program) (g : Group) (i : Fin waves) (own : Space �
   continues : ∀ issued m, Among program g i own start issued m → issued < count →
     ∃ m', Among program g i own m 1 m'
 
-/-- Wherever `code` is placed, a wave that is about to run it comes to its end, and `post` holds there. -/
+/-- Wherever `code` is placed, a wave that is about to run it comes to its end, and `post` holds there. Other workgroups
+have written back what they stored to `own` before. -/
 def Performs (program : Program) (g : Group) (i : Fin waves) (own : Space → Nat → Prop) (code : List Instr)
     (start : Machine Group waves) (post : Machine Group waves → Prop) : Prop :=
-  ∀ pc stop, PlacedAt program pc code stop → Rests g i pc start →
+  ∀ pc stop, PlacedAt program pc code stop → Rests g i pc start → Fresh own g start →
     Reaches program g i own start code.length stop post
 
 end AMDGPU.Lowering.Rows

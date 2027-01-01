@@ -82,7 +82,7 @@ theorem delivers {source pc stop k target : Nat} (apart : c.Apart) (placed : Pla
     (((kept₁.trans took.first).fewer fun _ _ inside => inside.2).next fun _ => took.lands.step.same fun byte inside => absurd inside.1 (by decide)).trans
       (took.last.fewer fun _ _ inside => inside.2)
   refine (Course.atom (space := .lds) (data := c.fresh) (compare := 0) (op := .swap) (dst := none) steps (alone.later after₁) swap rests₁
-    (single.keep keeps (by simp)).one place).weaken (fun m after₂ there => ?_) fun m _ there => there.elim (fun kept => (kept₁.trans kept).fewer
+    (single.keep keeps (by simp)).one place nofun).weaken (fun m after₂ there => ?_) fun m _ there => there.elim (fun kept => (kept₁.trans kept).fewer
       fun _ _ inside => inside.2) fun ⟨t, took⟩ => all m t took
   obtain ⟨rests₂, t, took, -⟩ := there
   refine ⟨rests₂, all m t took, fun lives => ?_⟩
@@ -94,7 +94,7 @@ theorem works {op : AllocOp} {asked : Nat → Nat} {pc stop k n held round targe
     (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live own g i run k)
     (outside : ∀ byte, own .global byte → byte < c.columns ∨ c.columns + 4 ≤ byte) (rests : Rests g i pc (run k))
     (ready : c.Ready ((run k).wave g i).regs lane n round target) (small : held < 512)
-    (holds : op = .dealloc → (((run k).wave g i).regs.sgpr c.best).toNat = held) :
+    (holds : op = .dealloc → (((run k).wave g i).regs.sgpr c.best).toNat = held) (clean : Clean run 0 .global c.columns) :
     Course program g i run k stop (fun m => Stay live own g run k m) (op = .alloc → Settles run none c.columns n) fun m =>
       Rests g i stop (run m) ∧ Stay live own g run k m ∧ Keeps ((run k).wave g i).regs ((run m).wave g i).regs c.vector c.toAllocRegs.scalar ∧
       ∃ t, k ≤ t ∧ t ≤ m ∧ (((run m).wave g i).regs.sgpr c.best).toNat < 512 ∧
@@ -114,7 +114,8 @@ theorem works {op : AllocOp} {asked : Nat → Nat} {pc stop k n held round targe
     obtain ⟨rests₁, regs₁, kept₁⟩ := there
     rw [← regs₁] at here keeps
     have ready₁ := ready.keep apart keeps (by simp [PairRegs.vector]) (by simp)
-    refine (allocates apart.alloc valid alloc steps (alone.later after₁) outside rests₁ ⟨ready₁.one, ready₁.blank, here, ready₁.count⟩).weaken
+    refine (allocates apart.alloc valid alloc steps (alone.later after₁) outside rests₁ ⟨ready₁.one, ready₁.blank, here, ready₁.count⟩
+      (clean.later (Nat.zero_le _))).weaken
       (fun m after₂ there => ?_) (fun _ _ kept => kept₁.trans kept) fun settles => settles rfl
     obtain ⟨rests₂, kept₂, t, all⟩ := there
     refine ⟨rests₂, kept₁.trans kept₂, (keeps.append all.keeps).mono (by clear * -; intro x; simp [AllocRegs.vector, PairRegs.vector]) (by simp), t,
@@ -146,7 +147,7 @@ theorem works {op : AllocOp} {asked : Nat → Nat} {pc stop k n held round targe
       obtain ⟨-, ⟨-, bm, bl, bt, bu⟩, -⟩ := apart.alloc.scalar
       rw [keeps₂.2 _ (by simp [bm, bl, bt, bu]), keeps.2 _ (by simp)]
     refine (Course.apart (space := .global) (data := c.fresh) (compare := 0) (op := .and) (dst := none) steps (alone.later (by omega)) atom rests₂ ready₂.one
-      ready₂.place outside).weaken (fun m after₃ there => ?_) fun _ _ kept => kept₂.trans kept
+      ready₂.place outside (clean.later (Nat.zero_le _))).weaken (fun m after₃ there => ?_) fun _ _ kept => kept₂.trans kept
     obtain ⟨rests₃, kept₃, t, from_, before, -, land, regs₃⟩ := there
     have keeps₃ := land.keeps
     rw [← regs₃] at keeps₃
@@ -222,7 +223,7 @@ theorem same_total {a b low : Nat} (same : a % 2 ^ 32 = b % 2 ^ 32) (_ : low ≤
 theorem leads {op : AllocOp} {asked answered : Nat → Nat} {pc stop k n held round target : Nat} (apart : c.Apart) (valid : ValidColumns n) (placed : c.Leads program op pc stop)
     (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live (Two c.answer target) g i run k)
     (rests : Rests g i pc (run k)) (ready : c.Ready ((run k).wave g i).regs lane n round target) (small : held < 512)
-    (holds : op = .dealloc → (((run k).wave g i).regs.sgpr c.best).toNat = held) (asks : Totals run c.ask asked)
+    (holds : op = .dealloc → (((run k).wave g i).regs.sgpr c.best).toNat = held) (clean : Clean run 0 .global c.columns) (asks : Totals run c.ask asked)
     (answers : Totals run c.answer answered) (near : ∀ j, k ≤ j → live j → NearCount (asked j) (512 * (round + 1)))
     (low : 512 * round ≤ answered k ∧ answered k < 512 * (round + 1)) :
     Course program g i run k stop
@@ -260,8 +261,8 @@ theorem leads {op : AllocOp} {asked answered : Nat → Nat} {pc stop k n held ro
   have sub₁ : [c.addr, c.addr + 1, c.old] ⊆ c.vector ∧ [c.t] ⊆ c.toAllocRegs.scalar := by simp [PairRegs.vector, AllocRegs.scalar]
   have ready₁ := ready.keep apart keeps₁ sub₁.1 sub₁.2
   obtain ⟨-, ⟨-, -, -, bt, -⟩, -⟩ := apart.alloc.scalar
-  refine Course.append ((works (asked := asked) apart valid doing steps (alone.later after₁) (two_apart (by omega)) rests₁ ready₁ small fun is => by
-    rw [keeps₁.2 _ (by simp [bt])]; exact holds is).weaken (fun _ _ there => there) (fun m _ kept lives => .inl (early' m (kept₁.trans kept) lives)) And.right)
+  refine Course.append ((works (asked := asked) apart valid doing steps (alone.later after₁) (two_apart (by omega)) rests₁ ready₁ small (fun is => by
+    rw [keeps₁.2 _ (by simp [bt])]; exact holds is) clean).weaken (fun _ _ there => there) (fun m _ kept lives => .inl (early' m (kept₁.trans kept) lives)) And.right)
     (by omega) fun k₂ after₂ there => ?_
   obtain ⟨rests₂, kept₂, keeps₂, t, from₂, before₂, first, step⟩ := there
   have kept₂ := kept₁.trans kept₂
@@ -308,7 +309,7 @@ theorem leads {op : AllocOp} {asked answered : Nat → Nat} {pc stop k n held ro
     rw [answers.word] at new
     exact same.trans (same_total (low := answered s) new (by omega) (by omega) (by omega) (by omega))
   refine Course.append ((Course.atom (space := .global) (data := c.fresh) (compare := 0) (op := .swap) (dst := none) steps (alone.later (by omega)) atom
-    rests₃ ready₅.one here).weaken (fun _ _ there => there) fun m _ there lives => there.elim
+    rests₃ ready₅.one here fun _ n _ b small => answers.settled n b small).weaken (fun _ _ there => there) fun m _ there lives => there.elim
       (fun kept => .inl (early' m (kept₃.trans kept) lives)) fun ⟨s, took⟩ => .inr ⟨t, s, col, replied m s took lives⟩) (by omega) fun k₄ after₄ there => ?_
   obtain ⟨rests₄, s, took, regs₄⟩ := there
   have done := replied k₄ s took
@@ -353,7 +354,7 @@ theorem signals {asked : Nat → Nat}  {pc stop k n round target : Nat} (apart :
   rw [← regs₁] at here keeps
   have ready₁ := ready.keep apart keeps (by simp [PairRegs.vector]) (by simp)
   refine (Course.atom (space := .global) (data := c.unit) (compare := 0) (op := .add) (dst := none) steps (alone.later after₁) atom rests₁ ready₁.one
-    here).weaken (fun m after₂ there => ?_) fun _ _ _ => trivial
+    here fun _ n _ b small => asks.settled n b small).weaken (fun m after₂ there => ?_) fun _ _ _ => trivial
   obtain ⟨rests₂, t, took, regs₂⟩ := there
   have keeps₂ := took.lands.keeps
   rw [← regs₂] at keeps₂
@@ -443,7 +444,7 @@ theorem together {op : AllocOp} {asked answered : Nat → Nat} {leader follower 
   have asks := rules.asks
   have answers := rules.answers
   have lead := Course.strip (ends := (∃ reached, ∀ j, reached ≤ j → 512 * (round + 1) ≤ asked j) ∧ (op = .alloc → Settles run none c.columns n)) positive
-    ((leads apart valid leadsAt steps rules.leads restsLead readyLead small holds asks answers rules.nearAsk rules.answer).weaken (fun _ _ there => there)
+    ((leads apart valid leadsAt steps rules.leads restsLead readyLead small holds rules.columns asks answers rules.nearAsk rules.answer).weaken (fun _ _ there => there)
       (fun _ _ kept => kept) fun ⟨never, ⟨reached, all⟩, settles⟩ =>
         ⟨⟨max reached goLead, fun j after => ⟨all j (by omega), rules.nearAsk j (by omega) (never j (by omega))⟩⟩, settles⟩)
   -- Whoever sees the answer sees the one of this operation.

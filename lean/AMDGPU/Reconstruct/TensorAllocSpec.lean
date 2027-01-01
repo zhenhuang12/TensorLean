@@ -141,13 +141,15 @@ def columnWord (m : Machine Group waves) (place : Nat) : Word := m.global.read p
 /-- The word with room for `n` columns in the CTAs of `which`. -/
 def Roomy (which : Option Bool) (n : Nat) (word : Word) : Prop := ∀ live, Columns live word → ∃ c, Lowest live (ranksOf which) n c
 
-/-- `tcgen05.alloc`. The word stands for the live allocations at any time. The wave leaves the loop only after one step, from `before` to
+/-- `tcgen05.alloc`. The word stands for the live allocations at any time, and only atomic
+operations change it. The wave leaves the loop only after one step, from `before` to
 `after`, in which the lowest columns that were free then became allocated, and `best` has the first of them. Nothing else in memory changes.
 In a fair run it leaves the loop if from some step on the word stays and has room, as PTX needs free columns (`tcBlocked`). -/
 def AllocExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
   ∀ (program : Program) (g : Group) (i : Fin waves) (run : Nat → Machine Group waves) (c : AllocRegs) (which : Option Bool)
     (n place from' top stop : Nat) (lane : Fin 64), c.Apart → ValidColumns n → c.AllocAt program which top stop →
     (∀ k, (run k).Step program (run (k + 1))) → Rests g i top (run from') → c.Ready ((run from').wave g i).regs lane place n →
+    Clean run from' .global place →
     let behind (k : Nat) : Prop := from' ≤ k ∧ Rests g i stop (run k) ∧
       Keeps ((run from').wave g i).regs ((run k).wave g i).regs c.vector c.scalar ∧
       ∃ before after, Takes program (run from') (run k) before after ∧ after.lds = before.lds ∧
@@ -164,6 +166,7 @@ def AllocExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
 def DeallocExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
   ∀ (program : Program) (g : Group) (i : Fin waves) (own : Space → Nat → Prop) (start : Machine Group waves) (c : AllocRegs)
     (which : Option Bool) (n place : Nat) (lane : Fin 64), c.Apart → ValidColumns n → c.Ready (start.wave g i).regs lane place n →
+    AlwaysClean program start .global place →
     Performs program g i own (c.free which) start fun m => ∃ before after, Takes program start m before after ∧ after.lds = before.lds ∧
       (∀ byte, byte < place ∨ place + 4 ≤ byte → after.global byte = before.global byte) ∧
       ∀ live, Columns live (columnWord before place) →

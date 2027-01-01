@@ -117,6 +117,8 @@ structure Levels (c : WarpRegs) (run : Nat → Machine Group waves) (g : Group) 
   ended : ∀ k, ∀ warp < warps, over k warp → c.word (run k) g warp = (2 * level k warp + 1) % 2 ^ 32
   rises : ∀ k, ∀ warp < warps, level k warp ≤ level (k + 1) warp ∧ level (k + 1) warp ≤ level k warp + 1
   stays : ∀ k, ∀ warp < warps, over k warp → over (k + 1) warp ∧ level (k + 1) warp = level k warp
+  /-- Only atomic operations change the words, so every workgroup finds their last values. -/
+  clean : ∀ warp < warps, Clean run 0 c.space (c.place warp)
 
 /-- The numbers of all warps that are still there are close to `ticket`. `BarrierLevelsExpected` has that they differ by at most 1. -/
 def CloseTo (warps : Nat) (over : Nat → Prop) (level : Nat → Nat) (ticket : Nat) : Prop :=

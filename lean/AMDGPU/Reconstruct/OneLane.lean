@@ -15,6 +15,7 @@ structure WordStep (g : Group) (space : Space) (place : Nat) (word : Word) (befo
   written : after.memory g space = (before.memory g space).write place word
   other : ∀ space', space' ≠ space → after.memory g space' = before.memory g space'
   groups : ∀ h, h ≠ g → after.lds h = before.lds h
+  fresh : ∀ byte, before.Private g byte → after.Private g byte
 
 theorem write_read (memory : Memory) (place : Nat) (word : Word) : (memory.write place word).read place = word :=
   read_bytes _ _ _ fun k small => by
@@ -45,18 +46,18 @@ theorem atom_lands (Group : Type) [DecidableEq Group] (waves : Nat) {r : Regs} {
     {op : AtomicOp} {dst : Option Nat} (one : ∀ other : Fin 64, r.exec[other] = decide (other = lane)) (here : wordPlace space r addr lane = place) :
     ∃ queue pending, (∀ next, (Instr.atomic op dst (wordAddress space addr) data compare).effect r next = .memory queue pending) ∧
       pending.spills = [] ∧ ∀ (m : Machine Group waves) (g : Group) (i : Fin waves) (rest : Wave) (result : Completion),
-        m.Allows g pending result → rest.regs = r →
+        m.Allows g pending result → rest.regs = r → (space = .global → ∀ b < 4, m.Current g (place + b)) →
         Lands g i space place lane op dst (r.vgpr data)[lane] (AtomicOp.compared op r compare lane) r m (m.complete g i pending rest result) := by
   obtain ⟨location, queue, located, rfl, queued, address⟩ := word_place space r addr
   have address := (address lane).trans (congrArg some here)
-  have effect := fun next => atom_row_expected (Group := Group) (waves := waves) r _ location queue op dst data compare next located queued
-  obtain ⟨pending, first, lands⟩ := effect 0
+  have effect := fun next => atom_row_settled (Group := Group) (waves := waves) r _ location queue op dst data compare next located queued
+  obtain ⟨pending, first, writes, lands⟩ := effect 0
   have always : ∀ next, (Instr.atomic op dst (wordAddress location.space addr) data compare).effect r next = .memory queue pending := fun next => by
     obtain ⟨pending', first', -⟩ := effect next
     rw [first']
     simp only [Instr.effect, located, queued] at first first' ⊢
     rw [← first', first]
-  refine ⟨queue, pending, always, ?_, fun m g i rest result allowed same => ?_⟩
+  refine ⟨queue, pending, always, ?_, fun m g i rest result allowed same current => ?_⟩
   · simp only [Instr.effect, located] at first
     unfold Location.issue at first
     rw [queued] at first
@@ -64,11 +65,17 @@ theorem atom_lands (Group : Type) [DecidableEq Group] (waves : Nat) {r : Regs} {
     unfold Atomic.pending
     repeat' split
     all_goals rfl
-  · obtain ⟨order, perm, memory, other, groups, values, keeps⟩ := lands m g i rest result allowed
+  · obtain ⟨order, perm, memory, other, groups, values, keeps⟩ := lands m g i rest result allowed fun byte write => by
+      obtain ⟨space, other, on, place', found, low, high⟩ := writes _ _ write
+      rw [one, decide_eq_true_eq] at on
+      rw [on, address] at found
+      cases found
+      rw [← Nat.add_sub_cancel' low]
+      exact current space.symm _ (by omega)
     have order := one_turn _ lane _ place one address order perm
     have on : r.exec[lane] = true := by rw [one, decide_eq_true rfl]
     rw [order] at memory values
-    refine ⟨⟨?_, other, groups⟩, fun register same => ?_, same ▸ keeps⟩
+    refine ⟨⟨?_, other, groups, fun _ mine => mine.complete allowed⟩, fun register same => ?_, same ▸ keeps⟩
     · rw [memory]
       simp only [List.foldl_cons, List.foldl_nil, atomTurn, address, AtomicOp.compared]
     · rw [values register same lane, on, ite_eq_left rfl, address]
@@ -76,14 +83,15 @@ theorem atom_lands (Group : Type) [DecidableEq Group] (waves : Nat) {r : Regs} {
 
 theorem performs_atom {start : Machine Group waves} {space : Space} {lane : Fin 64} {place addr data compare : Nat} {op : AtomicOp}
     {dst : Option Nat} (one : ∀ other : Fin 64, (start.wave g i).regs.exec[other] = decide (other = lane))
-    (here : wordPlace space (start.wave g i).regs addr lane = place) :
+    (here : wordPlace space (start.wave g i).regs addr lane = place) (clean : AlwaysClean program start space place) :
     Performs program g i own [.atomic op dst (wordAddress space addr) data compare, waitAll] start fun m =>
       ∃ before after, Atoms program g i own space place lane op dst ((start.wave g i).regs.vgpr data)[lane]
         (AtomicOp.compared op (start.wave g i).regs compare lane) start m before after := by
   obtain ⟨queue, pending, always, calm, lands⟩ := atom_lands Group waves (op := op) (dst := dst) (data := data) (compare := compare) one here
   refine (Performs.memory always calm).weaken fun m _ done => ?_
   obtain ⟨at', rest, result, done⟩ := done
-  obtain ⟨step, old, keeps⟩ := lands at' g i rest result done.allowed done.regs
+  obtain ⟨step, old, keeps⟩ := lands at' g i rest result done.allowed done.regs fun global b small =>
+    (clean global at' done.before b small).current g
   exact ⟨at', _, ⟨done.before, done.lands, done.after⟩, step, by rw [done.kept]; exact old, done.same, done.same', by rw [done.kept]; exact keeps⟩
 
 /-- The same in one execution: the operation takes effect at step `t`. -/
@@ -91,13 +99,14 @@ theorem comes_atom {run : Nat → Machine Group waves} {k pc stop : Nat} {space 
     {op : AtomicOp} {dst : Option Nat} (steps : ∀ k, (run k).Step program (run (k + 1)))
     (placed : PlacedAt program pc [.atomic op dst (wordAddress space addr) data compare, waitAll] stop) (rests : Rests g i pc (run k))
     (one : ∀ other : Fin 64, ((run k).wave g i).regs.exec[other] = decide (other = lane))
-    (here : wordPlace space ((run k).wave g i).regs addr lane = place) :
+    (here : wordPlace space ((run k).wave g i).regs addr lane = place) (clean : Clean run k space place) :
     Comes program g i run k pc [.atomic op dst (wordAddress space addr) data compare, waitAll] fun n => Rests g i stop (run n) ∧
       ∃ t, k < t ∧ t < n ∧ Lands g i space place lane op dst (((run k).wave g i).regs.vgpr data)[lane]
         (AtomicOp.compared op ((run k).wave g i).regs compare lane) ((run k).wave g i).regs (run t) (run (t + 1)) ∧
         ((run n).wave g i).regs = ((run (t + 1)).wave g i).regs := by
   obtain ⟨queue, pending, always, calm, lands⟩ := atom_lands Group waves (op := op) (dst := dst) (data := data) (compare := compare) one here
-  refine (Comes.memory steps placed rests rfl always calm fun m rest result allowed same => lands m g i rest result allowed same).weaken
+  refine (Comes.memory steps placed rests rfl always calm fun t rest result after allowed same =>
+    lands (run t) g i rest result allowed same fun global b small => (clean global t after b small).current g).weaken
     fun n _ there => ?_
   obtain ⟨rests', t, after, before, -, -, -, landed, same⟩ := there
   exact ⟨rests', t, after, before, landed, same⟩
@@ -108,10 +117,10 @@ theorem Takes.widen {a b before after c d : Machine Group waves} (takes : Takes 
 
 theorem same_read {m m' : Machine Group waves} {space : Space} {place : Nat} (same : OwnSame own g m m')
     (owns : ∀ k < 4, own space (place + k)) : (m'.memory g space).read place = (m.memory g space).read place := by
-  have zero := same space _ (owns 0 (by omega))
+  have zero := (same space _ (owns 0 (by omega))).1
   rw [Nat.add_zero] at zero
   unfold Memory.read
-  rw [same space _ (owns 3 (by omega)), same space _ (owns 2 (by omega)), same space _ (owns 1 (by omega)), zero]
+  rw [(same space _ (owns 3 (by omega))).1, (same space _ (owns 2 (by omega))).1, (same space _ (owns 1 (by omega))).1, zero]
 
 /-- A word that is added 0 to stays. -/
 theorem WordStep.still {space : Space} {place : Nat} {before after : Machine Group waves}
@@ -126,6 +135,15 @@ theorem WordStep.still {space : Space} {place : Nat} {before after : Machine Gro
   · rw [equal]
     exact same .lds
   · exact step.groups h equal
+
+/-- So an addition of 0 keeps every byte. -/
+theorem WordStep.quiet {space : Space} {place : Nat} {before after : Machine Group waves}
+    (step : WordStep g space place ((before.memory g space).read place) before after) : OwnSame own g before after := by
+  intro space' byte _
+  refine ⟨?_, fun _ => step.fresh byte⟩
+  cases space'
+  · exact congrFun step.still.2 byte
+  · exact congrFun (congrFun step.still.1 g) byte
 
 theorem WordStep.place {space : Space} {place : Nat} {word : Word} {before after : Machine Group waves}
     (step : WordStep g space place word before after) :
@@ -258,10 +276,10 @@ theorem Performs.goes {run : Nat → Machine Group waves} {from' pc stop : Nat} 
     {post : Machine Group waves → Prop} (performs : Performs program g i own code (run from') post)
     (plain : ∀ instr ∈ code, instr.Plain) (steps : ∀ k, (run k).Step program (run (k + 1)))
     (same : ∀ k, from' ≤ k → (run (k + 1)).wave g i = (run k).wave g i → OwnSame own g (run k) (run (k + 1)))
-    (placed : PlacedAt program pc code stop) (rests : Rests g i pc (run from')) :
+    (placed : PlacedAt program pc code stop) (rests : Rests g i pc (run from')) (fresh : Fresh own g (run from')) :
     Goes program g i run from' stop ends fun n => Rests g i stop (run n) ∧ ∃ mid, (run from').Reachable program mid ∧ mid.Reachable program (run n) ∧
       (run n).wave g i = mid.wave g i ∧ OwnSame own g mid (run n) ∧ post mid := by
-  have reaches := performs pc stop placed rests
+  have reaches := performs pc stop placed rests fresh
   have awake := awake_expected program g i own (run from') code pc stop placed rests plain
   have finish : ∀ n, Among program g i own (run from') code.length (run n) → Rests g i stop (run n) ∧ ∃ mid, (run from').Reachable program mid ∧
       mid.Reachable program (run n) ∧ (run n).wave g i = mid.wave g i ∧ OwnSame own g mid (run n) ∧ post mid := fun n here => by
