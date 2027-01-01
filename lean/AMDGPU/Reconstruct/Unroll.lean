@@ -44,19 +44,19 @@ theorem issue_iff {place : Nat → Nat} {w : Wave} (same : w.status = .running �
         cases own : instr.effect w.regs (w.pc + size) <;> rw [own] at effect' <;> cases effect'
         refine ⟨_, .memory running known own, ?_⟩
         rw [← enqueue_aim]
-        simp only [Wave.aim, next (by simp [own])]
+        simp only [Wave.aim, next (by simp [own]) (by simp [own])]
       | wait _ fetch' effect' waited =>
         cases fetch.symm.trans fetch'
         have effect' := effect.symm.trans effect'
         cases own : instr.effect w.regs (w.pc + size) <;> rw [own] at effect' <;> cases effect'
         refine ⟨_, .wait running known own waited, ?_⟩
-        simp only [Wave.aim, next (by simp [own])]
+        simp only [Wave.aim, next (by simp [own]) (by simp [own])]
       | barrier _ fetch' effect' =>
         cases fetch.symm.trans fetch'
         have effect' := effect.symm.trans effect'
         cases own : instr.effect w.regs (w.pc + size) <;> rw [own] at effect' <;> cases effect'
         refine ⟨_, .barrier running known own, ?_⟩
-        simp only [Wave.aim, next (by simp [own])]
+        simp only [Wave.aim, next (by simp [own]) (by simp [own])]
       | exit _ fetch' effect' idle =>
         cases fetch.symm.trans fetch'
         have effect' := effect.symm.trans effect'
@@ -85,24 +85,25 @@ theorem issue_iff {place : Nat → Nat} {w : Wave} (same : w.status = .running �
         rw [own] at effect
         have := Issue.memory (w := w.aim place) running known effect
         rw [← enqueue_aim] at this
-        simpa only [Wave.aim, next (by simp [own])] using this
+        simpa only [Wave.aim, next (by simp [own]) (by simp [own])] using this
       | wait _ fetch' own waited =>
         cases fetch.symm.trans fetch'
         rw [own] at effect
         have := Issue.wait (w := w.aim place) running known effect waited
-        have next := next (by simp [own])
+        have next := next (by simp [own]) (by simp [own])
         simpa only [Wave.aim, next] using this
       | barrier _ fetch' own =>
         cases fetch.symm.trans fetch'
         rw [own] at effect
         have := Issue.barrier (w := w.aim place) running known effect
-        have next := next (by simp [own])
+        have next := next (by simp [own]) (by simp [own])
         simpa only [Wave.aim, next] using this
       | exit _ fetch' own idle =>
         cases fetch.symm.trans fetch'
         rw [own] at effect
         exact .exit (w := w.aim place) running known effect idle
 
+omit [DecidableEq Group] in
 theorem allows_iff {m : Machine Group waves} {g : Group} {op : Pending} {result : Completion} :
     (aim place m).Allows g op result ↔ m.Allows g op result :=
   ⟨fun h => ⟨h.views, h.turns, h.order⟩, fun h => ⟨h.views, h.turns, h.order⟩⟩
@@ -341,9 +342,10 @@ theorem executions_expected : ExecutionsExpected := by
   exact acts
 
 theorem local_expected : LocalExpected := by
-  intro Group _ waves program flat place start inv first issue complete wake matches_ m reach g i running
-  refine matches_ g i _ ?_ running
-  clear running
+  intro Group _ waves program flat place start inv first issue complete wake
+  suffices all : ∀ m, start.Reachable flat m → ∀ g i, inv g i (m.wave g i) from
+    ⟨all, fun matches_ m reach g i running => matches_ g i _ (all m reach g i) running⟩
+  intro m reach g i
   induction reach generalizing g i with
   | start => exact first g i
   | @step m m' reach step ih =>

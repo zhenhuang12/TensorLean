@@ -28,7 +28,8 @@ def Matches (flat program : Program) (place : Nat → Nat) (w : Wave) : Prop :=
   | none, none => True
   | some (instr, size), some (instr', size') =>
     instr'.effect w.regs (place w.pc + size') = (instr.effect w.regs (w.pc + size)).aim place ∧
-      ((∀ writes pc, instr.effect w.regs (w.pc + size) ≠ .regs writes pc) → place (w.pc + size) = place w.pc + size') ∧
+      ((∀ writes pc, instr.effect w.regs (w.pc + size) ≠ .regs writes pc) → instr.effect w.regs (w.pc + size) ≠ .exit →
+        place (w.pc + size) = place w.pc + size') ∧
       (w.Blocked instr' ↔ w.Blocked instr)
   | _, _ => False
 
@@ -70,7 +71,7 @@ def LocalExpected : Prop :=
       rest.regs = w.regs → rest.pc = w.pc → rest.status = w.status → (∀ other ∈ rest.outstanding, other ∈ w.outstanding) →
       inv g i { rest with regs := rest.regs.setAll writes }) →
     (∀ g i w, inv g i w → w.status = .barrier → inv g i { w with status := .running }) →
-    (∀ g i w, inv g i w → w.status = .running → Matches flat program (place g i) w) →
-    Unrolls program flat place start
+    (∀ m, start.Reachable flat m → ∀ g i, inv g i (m.wave g i)) ∧
+      ((∀ g i w, inv g i w → w.status = .running → Matches flat program (place g i) w) → Unrolls program flat place start)
 
 end AMDGPU.Unroll
