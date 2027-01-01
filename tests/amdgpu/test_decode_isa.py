@@ -52,10 +52,10 @@ def llvm_problem(target):
         return f"{version} does not know {target}"
     if target == "gfx950":
         # CDNA4 section 7.2.1 selects the scales with {OP_SEL_HI, OP_SEL}. LLVM 19 encodes them but
-        # prints op_sel_hi:[0,0,0] for every selection.
+        # prints op_sel_hi:[0,0,0], and no op_sel, for every selection.
         # Only this known misprint is excused. Any other text is a difference that the tests report.
         [text] = disassemble(target, [SELECTED_SCALES])
-        if text and text.endswith("op_sel:[1,1,0] op_sel_hi:[0,0,0]"):
+        if text and text.endswith("v175, v173 op_sel_hi:[0,0,0]"):
             return f"{version} prints wrong scale selections of v_mfma_scale"
     return None
 
