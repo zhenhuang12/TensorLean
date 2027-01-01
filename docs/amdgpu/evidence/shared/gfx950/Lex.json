@@ -1,0 +1,149 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "lean/Frontend/Lex.lean"
+  ],
+  "certificate": "AMDGPU/Frontend/Registered.lean",
+  "declarations": {
+    "FieldExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.FieldExpected",
+      "theorem": "AMDGPU.Registered.Lex.field_expected"
+    },
+    "ReadExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.ReadExpected",
+      "theorem": "AMDGPU.Registered.Lex.read_expected"
+    },
+    "ListsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.ListsExpected",
+      "theorem": "AMDGPU.Registered.Lex.lists_expected"
+    },
+    "SliceExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.SliceExpected",
+      "theorem": "AMDGPU.Registered.Lex.slice_expected"
+    },
+    "PatchExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.PatchExpected",
+      "theorem": "AMDGPU.Registered.Lex.patch_expected"
+    },
+    "CapturedFilesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.CapturedFilesExpected",
+      "theorem": "AMDGPU.Registered.Lex.captured_files_expected"
+    },
+    "WrongFilesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.WrongFilesExpected",
+      "theorem": "AMDGPU.Registered.Lex.wrong_files_expected"
+    },
+    "HeaderExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.HeaderExpected",
+      "theorem": "AMDGPU.Registered.Lex.header_expected"
+    },
+    "SectionCheckExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.SectionCheckExpected",
+      "theorem": "AMDGPU.Registered.Lex.section_check_expected"
+    },
+    "SectionFormsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.SectionFormsExpected",
+      "theorem": "AMDGPU.Registered.Lex.section_forms_expected"
+    },
+    "SegmentFormsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.SegmentFormsExpected",
+      "theorem": "AMDGPU.Registered.Lex.segment_forms_expected"
+    },
+    "LineProgramExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.LineProgramExpected",
+      "theorem": "AMDGPU.Registered.Lex.line_program_expected"
+    },
+    "LineTableExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.LineTableExpected",
+      "theorem": "AMDGPU.Registered.Lex.line_table_expected"
+    },
+    "AttributeFormsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.AttributeFormsExpected",
+      "theorem": "AMDGPU.Registered.Lex.attribute_forms_expected"
+    },
+    "UnitExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.UnitExpected",
+      "theorem": "AMDGPU.Registered.Lex.unit_expected"
+    },
+    "RangesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.RangesExpected",
+      "theorem": "AMDGPU.Registered.Lex.ranges_expected"
+    },
+    "LocationExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.LocationExpected",
+      "theorem": "AMDGPU.Registered.Lex.location_expected"
+    },
+    "SitesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.SitesExpected",
+      "theorem": "AMDGPU.Registered.Lex.sites_expected"
+    },
+    "WordsAtLineExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.WordsAtLineExpected",
+      "theorem": "AMDGPU.Registered.Lex.words_at_line_expected"
+    },
+    "CapturedLinesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.CapturedLinesExpected",
+      "theorem": "AMDGPU.Registered.Lex.captured_lines_expected"
+    },
+    "CapturedCallsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.CapturedCallsExpected",
+      "theorem": "AMDGPU.Registered.Lex.captured_calls_expected"
+    },
+    "WrongLinesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.WrongLinesExpected",
+      "theorem": "AMDGPU.Registered.Lex.wrong_lines_expected"
+    },
+    "WrongSectionsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.WrongSectionsExpected",
+      "theorem": "AMDGPU.Registered.Lex.wrong_sections_expected"
+    },
+    "UnsupportedSectionsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.UnsupportedSectionsExpected",
+      "theorem": "AMDGPU.Registered.Lex.unsupported_sections_expected"
+    },
+    "WrongSegmentsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.WrongSegmentsExpected",
+      "theorem": "AMDGPU.Registered.Lex.wrong_segments_expected"
+    },
+    "WrongDynamicExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.WrongDynamicExpected",
+      "theorem": "AMDGPU.Registered.Lex.wrong_dynamic_expected"
+    },
+    "WrongSymbolsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.WrongSymbolsExpected",
+      "theorem": "AMDGPU.Registered.Lex.wrong_symbols_expected"
+    },
+    "WrongStaticExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.WrongStaticExpected",
+      "theorem": "AMDGPU.Registered.Lex.wrong_static_expected"
+    }
+  }
+}

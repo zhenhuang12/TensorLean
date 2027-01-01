@@ -1,0 +1,64 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "lean/Reconstruct/DlfDrf/BarSyncLoopDrf.lean"
+  ],
+  "certificate": "AMDGPU/Reconstruct/Registered.lean",
+  "declarations": {
+    "WalkExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.WalkExpected",
+      "theorem": "AMDGPU.Registered.BarSyncLoopDrf.walk_expected"
+    },
+    "FlowExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.FlowExpected",
+      "theorem": "AMDGPU.Registered.BarSyncLoopDrf.flow_expected"
+    },
+    "FlowsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.FlowsExpected",
+      "theorem": "AMDGPU.Registered.BarSyncLoopDrf.flows_expected"
+    },
+    "CrossedExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.CrossedExpected",
+      "theorem": "AMDGPU.Registered.BarSyncLoopDrf.crossed_expected"
+    },
+    "OlderExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.OlderExpected",
+      "theorem": "AMDGPU.Registered.BarSyncLoopDrf.older_expected"
+    },
+    "CarriesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.CarriesExpected",
+      "theorem": "AMDGPU.Registered.BarSyncLoopDrf.carries_expected"
+    },
+    "EventsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.EventsExpected",
+      "theorem": "AMDGPU.Registered.BarSyncLoopDrf.events_expected"
+    },
+    "LoopedExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.LoopedExpected",
+      "theorem": "AMDGPU.Registered.BarSyncLoopDrf.looped_expected"
+    },
+    "LoopsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.LoopsExpected",
+      "theorem": "AMDGPU.Registered.BarSyncLoopDrf.loops_expected"
+    },
+    "TurnsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.Turns.TurnsExpected",
+      "theorem": "AMDGPU.Registered.BarSyncLoopDrf.turns_expected"
+    },
+    "TurnsCheckedExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.Turns.TurnsCheckedExpected",
+      "theorem": "AMDGPU.Registered.BarSyncLoopDrf.turns_checked_expected"
+    }
+  }
+}

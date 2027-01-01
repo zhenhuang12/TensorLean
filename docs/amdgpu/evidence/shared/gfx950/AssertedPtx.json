@@ -1,0 +1,49 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "lean/Frontend/AssertedPtx.lean"
+  ],
+  "certificate": "AMDGPU/Frontend/Registered.lean",
+  "declarations": {
+    "RecoverExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.RecoverExpected",
+      "theorem": "AMDGPU.Registered.AssertedPtx.recover_expected"
+    },
+    "MarksExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.MarksExpected",
+      "theorem": "AMDGPU.Registered.AssertedPtx.marks_expected"
+    },
+    "RecoverCompleteExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.RecoverCompleteExpected",
+      "theorem": "AMDGPU.Registered.AssertedPtx.recover_complete_expected"
+    },
+    "PlainExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.PlainExpected",
+      "theorem": "AMDGPU.Registered.AssertedPtx.plain_expected"
+    },
+    "SourceLineExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.SourceLineExpected",
+      "theorem": "AMDGPU.Registered.AssertedPtx.source_line_expected"
+    },
+    "ExampleLinesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.ExampleLinesExpected",
+      "theorem": "AMDGPU.Registered.AssertedPtx.example_lines_expected"
+    },
+    "WrongRecoversExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.WrongRecoversExpected",
+      "theorem": "AMDGPU.Registered.AssertedPtx.wrong_recovers_expected"
+    },
+    "WrongCopiesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Frontend.WrongCopiesExpected",
+      "theorem": "AMDGPU.Registered.AssertedPtx.wrong_copies_expected"
+    }
+  }
+}

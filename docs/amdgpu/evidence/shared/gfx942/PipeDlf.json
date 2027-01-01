@@ -1,0 +1,89 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "lean/Reconstruct/DlfDrf/PipeDlf.lean"
+  ],
+  "certificate": "AMDGPU/Reconstruct/Registered.lean",
+  "declarations": {
+    "TrainExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Pipeline.TrainExpected",
+      "theorem": "AMDGPU.Registered.PipeDlf.train_expected"
+    },
+    "TrainFinishesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Pipeline.TrainFinishesExpected",
+      "theorem": "AMDGPU.Registered.PipeDlf.train_finishes_expected"
+    },
+    "TrainCasesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Pipeline.TrainCasesExpected",
+      "theorem": "AMDGPU.Registered.PipeDlf.train_cases_expected"
+    },
+    "GearedExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Pipeline.GearedExpected",
+      "theorem": "AMDGPU.Registered.PipeDlf.geared_expected"
+    },
+    "GearedEndsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Pipeline.GearedEndsExpected",
+      "theorem": "AMDGPU.Registered.PipeDlf.geared_ends_expected"
+    },
+    "GearedCasesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Pipeline.GearedCasesExpected",
+      "theorem": "AMDGPU.Registered.PipeDlf.geared_cases_expected"
+    },
+    "BytesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Pipeline.BytesExpected",
+      "theorem": "AMDGPU.Registered.PipeDlf.bytes_expected"
+    },
+    "SpreadExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Pipeline.SpreadExpected",
+      "theorem": "AMDGPU.Registered.PipeDlf.spread_expected"
+    },
+    "BytesCasesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Pipeline.BytesCasesExpected",
+      "theorem": "AMDGPU.Registered.PipeDlf.bytes_cases_expected"
+    },
+    "PeriodExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Pipeline.PeriodExpected",
+      "theorem": "AMDGPU.Registered.PipeDlf.period_expected"
+    },
+    "ListingExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Pipeline.ListingExpected",
+      "theorem": "AMDGPU.Registered.PipeDlf.listing_expected"
+    },
+    "FinishesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Pipeline.FinishesExpected",
+      "theorem": "AMDGPU.Registered.PipeDlf.finishes_expected"
+    },
+    "CircularExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Pipeline.CircularExpected",
+      "theorem": "AMDGPU.Registered.PipeDlf.circular_expected"
+    },
+    "LappingExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Pipeline.LappingExpected",
+      "theorem": "AMDGPU.Registered.PipeDlf.lapping_expected"
+    },
+    "NoStuckExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Machine.NoStuckExpected",
+      "theorem": "AMDGPU.Registered.PipeDlf.no_stuck_expected"
+    },
+    "TerminationExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Machine.TerminationExpected",
+      "theorem": "AMDGPU.Registered.PipeDlf.termination_expected"
+    }
+  }
+}
