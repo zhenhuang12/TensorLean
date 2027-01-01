@@ -920,6 +920,11 @@ MUTANTS = {
         "AMDGPU.Lowering.Contract.EntryNameExact",
         "fun holds => absurd ((holds _ _).2 enumeration) (by decide +kernel)",
     ),
+    "plain-arguments-unread": (
+        [("Lowering.Binding", "    guard (argumentsRead after)\n", "")],
+        "AMDGPU.Lowering.Contract.KernelNameExpected",
+        "fun holds => absurd holds (by unfold AMDGPU.Lowering.Contract.KernelNameExpected; decide +kernel)",
+    ),
     "comment-trailing": (
         [
             (

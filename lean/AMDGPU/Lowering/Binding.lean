@@ -76,7 +76,7 @@ inductive SrcVar where
 abbrev Binding := (srcName : String) → Option SrcVar
 
 /-- The launch's own variables. A dispatch has no clusters of workgroups, so `clusterDim` is
-unbound. -/
+unbound here. `Binding.ofPtx` binds it to the grouping that the program chooses. -/
 def dispatchVars : List (String × SrcVar) :=
   [("gridDim.x", .dispatch (.groups .x)), ("gridDim.y", .dispatch (.groups .y)),
    ("gridDim.z", .dispatch (.groups .z)), ("blockDim.x", .dispatch (.groupSize .x)),
@@ -116,7 +116,8 @@ def SrcVar.fits (args : List Launch.Arg) : SrcVar → Bool
 A file of several kernels lists such entries under `kernels`. -/
 
 /-- A format by its short name, or by a name that says which FP8 or BF8 format is meant. The short
-names `e4m3` and `e5m2` are the target's own: FNUZ on gfx942 and OCP on gfx950. -/
+names `e4m3` and `e5m2` are the target's own: FNUZ on gfx942 and OCP on gfx950. `e4m3fn` and
+`e5m2ocp` are the OCP formats, which the short names mean in a PTX binding. -/
 def readFormat (target : Target) : Json → Except String FloatFormat
   | .str "f16" | .str "fp16" => .ok .fp16
   | .str "bf16" => .ok .bf16
@@ -127,6 +128,7 @@ def readFormat (target : Target) : Json → Except String FloatFormat
   | .str "e4m3fnuz" => .ok .e4m3fnuz
   | .str "e5m2" => .ok target.bf8
   | .str "e5m2fnuz" => .ok e5m2fnuz
+  | .str "e5m2ocp" => .ok .e5m2
   | json => .error s!"not a float format: {json}"
 
 def readWidth (json : Json) : Except String Width := do

@@ -88,7 +88,7 @@ def FitsExpected : Prop :=
 def formatNames : List (String × FloatFormat) :=
   [("f16", .fp16), ("bf16", .bf16), ("f32", .fp32), ("f64", ⟨11, 52, 1023, .ieee⟩),
    ("fp16", .fp16), ("fp32", .fp32), ("e4m3fn", .e4m3fn), ("e4m3fnuz", .e4m3fnuz),
-   ("e5m2fnuz", e5m2fnuz)]
+   ("e5m2fnuz", e5m2fnuz), ("e5m2ocp", .e5m2)]
 
 /-- The 8-bit formats each target converts and multiplies, by the names both share. The FNUZ formats
 of gfx942 have bias 8 and 16, the OCP formats of gfx950 7 and 15. -/

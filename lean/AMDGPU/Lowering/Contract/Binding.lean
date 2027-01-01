@@ -56,7 +56,7 @@ theorem read_type_expected : ReadTypeExpected := by
     cases target <;>
     simp only [formatNames, sharedNames, List.cons_append, List.nil_append, List.mem_cons,
       Prod.mk.injEq, List.not_mem_nil, or_false] at named <;>
-    rcases named with h | h | h | h | h | h | h | h | h | h | h <;> obtain ⟨rfl, rfl⟩ := h <;> rfl
+    rcases named with h | h | h | h | h | h | h | h | h | h | h | h <;> obtain ⟨rfl, rfl⟩ := h <;> rfl
   | int width signed => rw [readType]; cases width <;> rfl
   | @pointer json type _ read =>
     have step : readType target (.mkObj [("pointer", json)]) =
@@ -67,7 +67,7 @@ theorem read_type_expected : ReadTypeExpected := by
 theorem read_format_rejects : ReadFormatRejects := by
   intro target name unknown
   have other : name ∉ ["f16", "bf16", "f32", "f64", "fp16", "fp32", "e4m3fn", "e4m3fnuz",
-      "e5m2fnuz", "e4m3", "e5m2"] := by cases target <;> exact unknown
+      "e5m2fnuz", "e5m2ocp", "e4m3", "e5m2"] := by cases target <;> exact unknown
   simp only [List.mem_cons, List.not_mem_nil, or_false, not_or] at other
   unfold readFormat
   split <;> simp_all [Except.toOption]
