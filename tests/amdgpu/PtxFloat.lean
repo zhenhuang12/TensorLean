@@ -1,11 +1,17 @@
+import AMDGPU.Lowering.Instr.ConvertFloatSpec
 import AMDGPU.Lowering.Instr.Ideal
+import AMDGPU.Lowering.Instr.OcpBytesSpec
 import PtxSem.Semantics.ThreadStep
+import PtxSem.Semantics.WarpStep
 
 /-!
 The exact results of `AMDGPU.Lowering.Instr.IdealSpec` are those of the PTX semantics. `operand_bits` reads the same numbers from
 the same register bits. With the same operands `fma_step` gives the PTX register the exact result of `ElementOp.ideal`, or the
 error of the PTX semantics where there is none. The rows in `Ideal.lean` say that the AMDGPU registers hold this result rounded
 once.
+
+`setp`, `cvt`, the packed conversions and `redux.sync` of `.f32` have a theorem `…_step` for the PTX result and a theorem
+`…_result`, which takes the relation of the registered AMDGPU statement and gives that result, rounded once where it is a float.
 -/
 
 open PtxSem.Semantics (ExtReal FTy FMods Val Operand Reg Thread CTAShared Launch exec badFloat withSome)
@@ -78,7 +84,7 @@ theorem cast_sat (a : Line) : PtxSem.Semantics.FP.sat (cast 𝕜 a) = cast 𝕜 
 
 omit [IsStrictOrderedRing 𝕜] in
 /-- The value of a code is its value in the PTX semantics. NaN has none. -/
-theorem code_value {F : FloatFormat} (ieee : F.nonFinite = .ieee) (code : BitVec (FloatCode.width F)) :
+theorem code_value {F : FloatFormat} (kind : F.nonFinite = .ieee ∨ F.nonFinite = .fn) (code : BitVec (FloatCode.width F)) :
     (PtxSem.Semantics.FP.ofBits F code.toNat : Option (ExtReal 𝕜)) = (order (FloatCode.decode F code)).map (cast 𝕜) := by
   obtain ⟨s, e, f, he, hf, rfl⟩ := FloatCode.exists_fields F code
   obtain ⟨number, inner⟩ := FloatCode.ofFields_toNat F s he hf
@@ -138,6 +144,21 @@ theorem code_value {F : FloatFormat} (ieee : F.nonFinite = .ieee) (code : BitVec
     · rintro ⟨rfl, rfl, rfl⟩
       rfl
   have sign : decide ((if s then 1 else 0) = 1) = s := by cases s <;> rfl
+  rw [FloatCode.decode_ofFields F s he hf, PtxSem.Semantics.FP.ofBits, same, word]
+  rcases kind with ieee | fn
+  rotate_left
+  · have value (code : BitVec (PtxSem.Semantics.FloatBits.width F))
+        (is : code.toNat = (if s then 1 else 0) * 2 ^ (F.mbits + F.ebits) + (e * 2 ^ F.mbits + f)) :
+        (PtxSem.Semantics.FloatBits.decode F code : Option 𝕜) =
+        if e = 2 ^ F.ebits - 1 ∧ f = 2 ^ F.mbits - 1 then none
+        else some ((F32.signed s (FloatCode.magnitudeOf F e f) : ℚ) : 𝕜) := by
+      unfold PtxSem.Semantics.FloatBits.decode
+      rw [is, fraction, exponent, signed_, sign, fn]
+      simp only [decide_eq_true_eq, FloatCode.magnitudeOf, F32.signed]
+      split_ifs <;> first | rfl | (push_cast; congr 1; ring)
+    rw [value _ number]
+    simp only [fn, reduceCtorEq, false_and, ite_false, FloatCode.valueOf]
+    split_ifs <;> rfl
   have finite (code : BitVec (PtxSem.Semantics.FloatBits.width F))
       (is : code.toNat = (if s then 1 else 0) * 2 ^ (F.mbits + F.ebits) + (e * 2 ^ F.mbits + f)) :
       (PtxSem.Semantics.FloatBits.decode F code : Option 𝕜) =
@@ -146,7 +167,7 @@ theorem code_value {F : FloatFormat} (ieee : F.nonFinite = .ieee) (code : BitVec
     rw [is, fraction, exponent, signed_, sign, ieee]
     simp only [decide_eq_true_eq, FloatCode.magnitudeOf, F32.signed]
     split_ifs <;> first | rfl | (push_cast; congr 1; ring)
-  rw [FloatCode.decode_ofFields F s he hf, PtxSem.Semantics.FP.ofBits, same, word, finite _ number]
+  rw [finite _ number]
   simp only [ieee, true_and, negative, positive, FloatCode.valueOf]
   by_cases top : e = 2 ^ F.ebits - 1
   · by_cases zero : f = 0
@@ -186,13 +207,13 @@ theorem operand_bits (t : FTy) (upper : Bool) (low high : Word) :
     SameElement t upper (.int (registerBits t low high) : Val 𝕜) (laneValue t upper low high) := by
   have bf16 (code : Half) :
       (PtxSem.Semantics.FP.ofBits .bf16 code.toNat : Option (ExtReal 𝕜)) = (order (F32.decodeBf16 code)).map (cast 𝕜) := by
-    rw [← FloatCode.register_formats_expected.2]; exact code_value (F := .bf16) rfl code
+    rw [← FloatCode.register_formats_expected.2]; exact code_value (F := .bf16) (.inl rfl) code
   have f16 (code : Half) :
       (PtxSem.Semantics.FP.ofBits .fp16 code.toNat : Option (ExtReal 𝕜)) = (order (F16.decode code)).map (cast 𝕜) := by
-    rw [(Symbolic.decode_fp16 code).trans (Reconstruct.Numerics.codeValue_eq .fp16 code)]; exact code_value (F := .fp16) rfl code
+    rw [(Symbolic.decode_fp16 code).trans (Reconstruct.Numerics.codeValue_eq .fp16 code)]; exact code_value (F := .fp16) (.inl rfl) code
   have f32 (code : Word) :
       (PtxSem.Semantics.FP.ofBits .fp32 code.toNat : Option (ExtReal 𝕜)) = (order (F32.decode code)).map (cast 𝕜) := by
-    rw [← FloatCode.register_formats_expected.1]; exact code_value (F := .fp32) rfl code
+    rw [← FloatCode.register_formats_expected.1]; exact code_value (F := .fp32) (.inl rfl) code
   have lower : ((low.toNat : ℤ) % 2 ^ 16) = ((half (halfWord low false) false).toNat : ℤ) := by
     simp [half, halfWord, BitVec.extractLsb'_toNat]
   have above : ((low.toNat : ℤ) / 2 ^ 16 % 2 ^ 16) = ((half (halfWord low true) false).toNat : ℤ) := by
@@ -209,7 +230,7 @@ theorem operand_bits (t : FTy) (upper : Bool) (low high : Word) :
   | bf16 => exact bf16 (half low false)
   | f64 =>
     refine Eq.trans ?_ (congrArg (fun value => (order value).map (cast 𝕜)) (decode_double (high ++ low)).symm)
-    exact code_value (F := .fp64) rfl (high ++ low)
+    exact code_value (F := .fp64) (.inl rfl) (high ++ low)
   | f16x2 =>
     cases upper
     · exact (congrArg (PtxSem.Semantics.FP.ofBits .fp16) lower).trans (f16 _)
@@ -359,6 +380,812 @@ theorem step_refused (t : FTy) (m : FMods) (dst : Reg (.bits t.width)) (th : Thr
   cases first : ideal false <;> cases second : ideal true <;> cases packed : t.packed <;>
     simp [exactStep, PtxSem.Semantics.FP.exactLanes, withSome, first, second, packed]
 
+/-! ### `setp` -/
+
+omit [FloorRing 𝕜] [Spec.Transcendental 𝕜] in
+theorem cast_strictMono : StrictMono (cast 𝕜) := by
+  intro x y below
+  rcases x with _ | _ | x
+  · rcases y with _ | _ | y
+    · exact absurd below (lt_irrefl _)
+    · exact WithBot.bot_lt_coe _
+    · exact WithBot.bot_lt_coe _
+  · exact absurd below (not_lt.mpr le_top)
+  · rcases y with _ | _ | y
+    · exact absurd below (not_lt.mpr bot_le)
+    · exact WithBot.coe_lt_coe.mpr (WithTop.coe_lt_top _)
+    · have : x < y := WithTop.coe_lt_coe.mp (WithBot.coe_lt_coe.mp below)
+      exact WithBot.coe_lt_coe.mpr (WithTop.coe_lt_coe.mpr (Rat.cast_lt.mpr this))
+
+/-- The comparison of the PTX syntax. -/
+def compareOf : PtxSem.Semantics.Cmp → FloatCompare
+  | .eq => .eq | .ne => .ne | .lt => .lt | .le => .le | .gt => .gt | .ge => .ge | .num => .num | .nan => .nan
+
+/-- The comparison that `CompareHalfExpected`, `HalfPredicateExpected` and `DoublePredicateExpected` state, and that is
+`FloatCompare.result` for `.f32`. -/
+def compared (compare : FloatCompare) (unordered : Bool) (x y : Value) : Bool :=
+  match order x, order y with
+  | some p, some q => compare.holds p q
+  | _, _ => unordered
+
+theorem compared_word (compare : FloatCompare) (unordered : Bool) (a b : Word) :
+    compare.result unordered a b = compared compare unordered (F32.decode a) (F32.decode b) := rfl
+
+/-- A NaN in the AMDGPU words is a NaN for `setp` too. -/
+def SameNan (t : FTy) (upper : Bool) (held : Val 𝕜) (value : Value) : Prop :=
+  PtxSem.Semantics.FP.isNaN t upper held = (order value).isNone
+
+omit [IsStrictOrderedRing 𝕜] [Spec.Transcendental 𝕜] in
+/-- Equal bits are a NaN on both sides or on none. -/
+theorem nan_bits (t : FTy) (upper : Bool) (low high : Word) :
+    SameNan t upper (.int (registerBits t low high) : Val 𝕜) (laneValue t upper low high) := by
+  have same := operand_bits (𝕜 := 𝕜) t upper low high
+  have whole : PtxSem.Semantics.FP.isNaN t upper (.int (registerBits t low high) : Val 𝕜) =
+      (PtxSem.Semantics.FP.elem t upper (.int (registerBits t low high) : Val 𝕜)).isNone := by
+    cases t <;> rfl
+  rw [SameNan, whole, same, Option.isNone_map]
+
+/-- `setp` of every float type with every comparison, also for NaN operands. For a packed type `q` is the result of the upper
+element, and else the negation of `p`. -/
+theorem setp_step (L : Launch 𝕜) (tid : Nat) (c : PtxSem.Semantics.Cmp) (unordered ftz : Bool) (t : FTy) (p : Reg .pred)
+    (q : Option (Reg .pred)) (a b : Operand (.bits t.width)) (th : Thread 𝕜) (sh : CTAShared 𝕜) (x y : Bool → Value)
+    (ha : ∀ upper, SameElement t upper (th.eval a) (x upper)) (hb : ∀ upper, SameElement t upper (th.eval b) (y upper))
+    (nanA : ∀ upper, SameNan t upper (th.eval a) (x upper)) (nanB : ∀ upper, SameNan t upper (th.eval b) (y upper)) :
+    exec L tid (.fsetp c unordered ftz t p q a b) th sh =
+      let holds (upper : Bool) := compared (compareOf c) unordered (x upper) (y upper)
+      .next ((th.set p (holds false)).setOpt q (if t.packed then holds true else !holds false)).next sh := by
+  have element (upper : Bool) : PtxSem.Semantics.FP.setp c unordered t upper (th.eval a) (th.eval b) =
+      some (compared (compareOf c) unordered (x upper) (y upper)) := by
+    rw [PtxSem.Semantics.FP.setp, ha upper, hb upper, nanA upper, nanB upper, compared]
+    cases order (x upper) with
+    | none => cases order (y upper) <;> rfl
+    | some p =>
+      cases order (y upper) with
+      | none => rfl
+      | some q =>
+        have less := (cast_strictMono (𝕜 := 𝕜)).lt_iff_lt (a := p) (b := q)
+        have more := (cast_strictMono (𝕜 := 𝕜)).lt_iff_lt (a := q) (b := p)
+        have most := (cast_strictMono (𝕜 := 𝕜)).le_iff_le (a := p) (b := q)
+        have least := (cast_strictMono (𝕜 := 𝕜)).le_iff_le (a := q) (b := p)
+        have equal := (cast_strictMono (𝕜 := 𝕜)).injective.eq_iff (a := p) (b := q)
+        cases c <;> simp [PtxSem.Semantics.Cmp.eval, compareOf, FloatCompare.holds, less, more, most, least, equal]
+  change withSome (PtxSem.Semantics.FP.setp c unordered t false (th.eval a) (th.eval b)) badFloat _ = _
+  rw [element false]
+  cases packed : t.packed with
+  | false => simp [withSome]
+  | true =>
+    simp only [withSome, ite_true]
+    rw [element true]
+
+/-- `setp` of registers with the same bits. -/
+theorem setp_bits (L : Launch 𝕜) (tid : Nat) (c : PtxSem.Semantics.Cmp) (unordered ftz : Bool) (t : FTy) (p : Reg .pred)
+    (q : Option (Reg .pred)) (a b : Operand (.bits t.width)) (th : Thread 𝕜) (sh : CTAShared 𝕜) (low high low' high' : Word)
+    (ha : th.eval a = .int (registerBits t low high)) (hb : th.eval b = .int (registerBits t low' high')) :
+    exec L tid (.fsetp c unordered ftz t p q a b) th sh =
+      let holds (upper : Bool) := compared (compareOf c) unordered (laneValue t upper low high) (laneValue t upper low' high')
+      .next ((th.set p (holds false)).setOpt q (if t.packed then holds true else !holds false)).next sh :=
+  setp_step L tid c unordered ftz t p q a b th sh _ _ (fun upper => ha ▸ operand_bits t upper low high)
+    (fun upper => hb ▸ operand_bits t upper low' high') (fun upper => ha ▸ nan_bits t upper low high)
+    fun upper => hb ▸ nan_bits t upper low' high'
+
+/-! ### Integer roundings -/
+
+/-- The integer rounding of the PTX syntax. -/
+def roundOf : PtxSem.Semantics.IRnd → IntegerRound
+  | .rz => .zero | .rn => .nearest | .rm => .down | .rp => .up
+
+/-- Only one integer is that of the mode. -/
+theorem takes_unique {mode : IntegerRound} {x : ℚ} {z : ℤ} (takes : mode.Takes x z) : z = mode.round x := by
+  have other := round_takes mode x
+  generalize mode.round x = w at other
+  have near : z < w + 1 → w < z + 1 → z = w := fun _ _ => by omega
+  cases mode with
+  | down =>
+    obtain ⟨_, _⟩ := takes
+    obtain ⟨_, _⟩ := other
+    exact near (by exact_mod_cast (by linarith : (z : ℚ) < w + 1)) (by exact_mod_cast (by linarith : (w : ℚ) < z + 1))
+  | up =>
+    obtain ⟨_, _⟩ := takes
+    obtain ⟨_, _⟩ := other
+    exact near (by exact_mod_cast (by linarith : (z : ℚ) < w + 1)) (by exact_mod_cast (by linarith : (w : ℚ) < z + 1))
+  | nearest =>
+    obtain ⟨first, tie⟩ := takes
+    obtain ⟨second, tie'⟩ := other
+    have apart : |(z : ℚ) - w| ≤ 1 := by
+      have := abs_sub_le (z : ℚ) x w
+      rw [abs_sub_comm (z : ℚ) x] at this
+      linarith
+    have apart : |z - w| ≤ 1 := by exact_mod_cast apart
+    by_contra different
+    have exactly : |(z : ℚ) - w| = 1 := by
+      have : |z - w| = 1 := le_antisymm apart (Int.one_le_abs (sub_ne_zero.mpr different))
+      exact_mod_cast this
+    have sum := abs_sub_le (z : ℚ) x w
+    rw [abs_sub_comm (z : ℚ) x] at sum
+    have even := tie (by linarith)
+    have even' := tie' (by linarith)
+    rw [abs_le] at apart
+    omega
+  | zero =>
+    obtain ⟨small, large, sign⟩ := takes
+    obtain ⟨small', large', sign'⟩ := other
+    have size : |z| = |w| := by
+      have first : |z| < |w| + 1 := by exact_mod_cast (by push_cast; linarith : ((|z| : ℤ) : ℚ) < ((|w| : ℤ) : ℚ) + 1)
+      have second : |w| < |z| + 1 := by exact_mod_cast (by push_cast; linarith : ((|w| : ℤ) : ℚ) < ((|z| : ℤ) : ℚ) + 1)
+      omega
+    rcases abs_eq_abs.mp size with same | opposite
+    · exact same
+    · subst opposite
+      push_cast at sign small
+      have product : x * w = 0 := by linarith
+      rcases mul_eq_zero.mp product with zero | zero
+      · rw [zero, abs_zero, abs_neg] at small
+        have : (w : ℚ) = 0 := abs_eq_zero.mp (le_antisymm small (abs_nonneg _))
+        have : w = 0 := by exact_mod_cast this
+        omega
+      · have : w = 0 := by exact_mod_cast zero
+        omega
+
+omit [Spec.Transcendental 𝕜] in
+theorem cast_round (r : PtxSem.Semantics.IRnd) (x : ℚ) :
+    PtxSem.Semantics.FP.roundInt r ((x : ℚ) : 𝕜) = (roundOf r).round x := by
+  have floor : ⌊((x : ℚ) : 𝕜)⌋ = ⌊x⌋ := Rat.floor_cast x
+  have ceil : ⌈((x : ℚ) : 𝕜)⌉ = ⌈x⌉ := Rat.ceil_cast x
+  cases r with
+  | rz =>
+    simp only [PtxSem.Semantics.FP.roundInt, roundOf, IntegerRound.round, floor, ceil, Rat.cast_nonneg]
+    split_ifs <;> first | rfl | (exfalso; linarith)
+  | rm => exact floor
+  | rp => exact ceil
+  | rn =>
+    simp only [PtxSem.Semantics.FP.roundInt, roundOf, IntegerRound.round, Spec.Numerics.roundEven, F32.nearestEven, floor]
+    have rest : ((x : ℚ) : 𝕜) - ((⌊x⌋ : ℤ) : 𝕜) = ((x - ⌊x⌋ : ℚ) : 𝕜) := by push_cast; rfl
+    have half_ : (1 / 2 : 𝕜) = ((1 / 2 : ℚ) : 𝕜) := by push_cast; rfl
+    rw [rest, half_]
+    simp only [Rat.cast_lt]
+    have third := lt_trichotomy (x - ⌊x⌋) (1 / 2)
+    split_ifs <;> first | rfl | (exfalso; simp_all; done) | (exfalso; grind)
+
+/-! ### `cvt` -/
+
+/-- A place rounded to an integer of the mode. An infinity stays. -/
+def roundLine (mode : Option IntegerRound) (p : Line) : Line :=
+  match mode, (p : Option (Option ℚ)) with
+  | some mode, some (some x) => .number (mode.round x)
+  | _, _ => p
+
+/-- The exact result of a `cvt` to a float type. -/
+def modifyLine (mode : Option IntegerRound) (sat : Bool) (p : Line) : Line :=
+  if sat then (roundLine mode p).sat else roundLine mode p
+
+/-- The operand after the modifiers, as `ConvertFloatExpected` and `ConvertToDoubleExpected` state it, is at the exact result. -/
+theorem modified_order {mode : Option IntegerRound} {sat : Bool} {operand exact : Value} {p : Line}
+    (modified : Modified mode sat operand exact) (is : order operand = some p) : order exact = some (modifyLine mode sat p) := by
+  obtain ⟨whole, rounded, clamped⟩ := modified
+  have at_ : order whole = some (roundLine mode p) := by
+    cases mode with
+    | none => rw [show whole = operand from rounded, is]; rfl
+    | some mode =>
+      cases operand with
+      | nan => cases is
+      | inf negative =>
+        rw [show whole = .inf negative from rounded]
+        cases negative <;> cases is <;> rfl
+      | finite negative m =>
+        obtain ⟨z, s, n, takes, rfl, same⟩ := rounded
+        cases is
+        rw [Line.order_number, same, takes_unique takes]
+        rfl
+  cases sat with
+  | false => rw [show exact = whole from clamped]; exact at_
+  | true =>
+    rw [clamped _ at_, clamp_line]
+    rfl
+
+omit [Spec.Transcendental 𝕜] in
+theorem cast_modify (r : Option PtxSem.Semantics.IRnd) (sat : Bool) (p : Line) :
+    (if sat then PtxSem.Semantics.FP.sat (match r with | some r => PtxSem.Semantics.FP.roundF r (cast 𝕜 p) | none => cast 𝕜 p)
+      else match r with | some r => PtxSem.Semantics.FP.roundF r (cast 𝕜 p) | none => cast 𝕜 p) =
+      cast 𝕜 (modifyLine (r.map roundOf) sat p) := by
+  have whole : (match r with | some r => PtxSem.Semantics.FP.roundF r (cast 𝕜 p) | none => cast 𝕜 p) =
+      cast 𝕜 (roundLine (r.map roundOf) p) := by
+    cases r with
+    | none => rcases p with _ | _ | x <;> rfl
+    | some r =>
+      rcases p with _ | _ | x
+      · rfl
+      · rfl
+      · change (((PtxSem.Semantics.FP.roundInt r ((x : ℚ) : 𝕜) : ℤ) : 𝕜) : ExtReal 𝕜) = cast 𝕜 (.number ((roundOf r).round x))
+        rw [cast_round, cast_number, Rat.cast_intCast]
+  rw [whole]
+  cases sat with
+  | false => rfl
+  | true => exact cast_sat _
+
+omit [IsStrictOrderedRing 𝕜] [Spec.Transcendental 𝕜] in
+/-- A register of any width holds an operand in its low bits. PTX takes them, and they are the operand of the narrower type. -/
+theorem narrow_operand (w t : PtxSem.Semantics.Width) (fits : t.bits ≤ w.bits) (z : ℤ) (least : 0 ≤ z) (most : z < 2 ^ w.bits) :
+    Val.chop w t (.int z : Val 𝕜) = some (.int (z % 2 ^ t.bits)) := by
+  cases w <;> cases t <;> simp [PtxSem.Semantics.Width.bits] at fits most <;>
+    simp [Val.chop, PtxSem.Semantics.Width.halves, PtxSem.Semantics.Width.bits, Val.half] <;> omega
+
+/-- `cvt` from a float type to a float type with every modifier. `v` is the operand in the low bits of the register. -/
+theorem convert_float_step (L : Launch 𝕜) (tid : Nat) (r : Option PtxSem.Semantics.IRnd) (m : FMods) (t u : FTy)
+    (dw sw : PtxSem.Semantics.Width) (dst : Reg (.bits dw)) (a : Operand (.bits sw)) (th : Thread 𝕜) (sh : CTAShared 𝕜)
+    (result : t.packed = false) (operand : u.packed = false) {v : Val 𝕜} (low : Val.chop sw u.width (th.eval a) = some v)
+    {x : Value} (hx : SameElement u false v x) :
+    exec L tid (.cvt r m (.flt t) (.flt u) dw sw dst a) th sh =
+      withSome ((order x).map fun p => Val.num t.fmt (cast 𝕜 (modifyLine (r.map roundOf) m.sat p))) badFloat fun exact =>
+        withSome ((⟨.f, t.width⟩ : PtxSem.Semantics.ITy).widen dw exact) "cvt of a non-integer into a wider register" fun held =>
+          .next (th.set dst held).next sh := by
+  have read : PtxSem.Semantics.FP.scalar u v = (order x).map (cast 𝕜) := by
+    rw [← hx, PtxSem.Semantics.FP.scalar, PtxSem.Semantics.FP.elem, operand]; rfl
+  simp only [exec, PtxSem.Semantics.CTy.width, PtxSem.Semantics.CTy.ity, low, withSome, result, Bool.false_eq_true, ite_false, read]
+  cases order x with
+  | none => rfl
+  | some p =>
+    simp only [Option.map_some]
+    rw [← cast_modify]
+    cases r <;> rfl
+
+/-- The registers of `ConvertFloatExpected` and the other rows with `HoldsOnce` hold the exact result, rounded once. -/
+theorem held_rounded {element : Element} (short : element ≠ .f64) {exact : Value} {word : Word} {p : Line}
+    (holds : element.HoldsOnce exact word) (is : order exact = some p) : p.RoundedTo element.format (element.value word 0) := by
+  have halves (kind : element = .f16 ∨ element = .bf16) : p.RoundedTo element.format (element.value word 0) := by
+    refine short_rounded kind holds is ?_
+    cases exact with
+    | nan => cases is
+    | inf negative => exact .inl fun _ _ same => by cases same
+    | finite negative m =>
+      by_cases nonneg : 0 ≤ m
+      · exact .inl fun _ _ same => by cases same; exact nonneg
+      · have negative_ : element.format.round m ≤ 0 := by
+          have := Line.format_nonneg element.format (x := -m) (by linarith)
+          rw [Line.format_neg] at this
+          linarith
+        have value : element.value word 0 = .finite negative (element.format.round m) := by
+          have within : ¬element.format.maxFinite < element.format.round m := not_lt.mpr (negative_.trans (top_nonneg element))
+          rcases kind with rfl | rfl
+          · exact Eq.trans holds (ite_eq_right within)
+          · exact Eq.trans holds (ite_eq_right within)
+        have zero : element.format.round m = 0 := le_antisymm negative_ (element_number value).1
+        refine .inr ⟨F32.signed negative m, (Option.some.inj is).symm, ?_⟩
+        rw [Line.round_signed, zero]
+        cases negative <;> simpa [F32.signed] using top_nonneg element
+  cases element with
+  | f64 => exact absurd rfl short
+  | f16 => exact halves (.inl rfl)
+  | bf16 => exact halves (.inr rfl)
+  | f32 =>
+    have rounded := word_rounded (Exact.of exact)
+    have same : place (Exact.of exact) = order exact := by
+      cases exact with
+      | nan => rfl
+      | inf negative => cases negative <;> rfl
+      | finite => rfl
+    rw [same, is] at rounded
+    have value : F32.decode word = (Exact.of exact).round F32.rounded := holds
+    change p.RoundedTo .fp32 (F32.decode word)
+    rw [value]
+    exact rounded
+
+/-- The register after `ConvertFloatExpected` is the PTX result rounded once. A NaN operand, an error in PTX, gives a NaN
+without `.sat`. -/
+theorem convert_float_result {result : Element} (short : result ≠ .f64) {mode : Option IntegerRound} {sat : Bool} {x : Value}
+    {word : Word} (holds : ∃ exact, Modified mode sat x exact ∧ result.HoldsOnce exact word) :
+    (∀ p, order x = some p → (modifyLine mode sat p).RoundedTo result.format (result.value word 0)) ∧
+      (x = .nan → sat = false → result.value word 0 = .nan) := by
+  obtain ⟨exact, modified, holds⟩ := holds
+  refine ⟨fun p is => held_rounded short holds (modified_order modified is), ?_⟩
+  rintro rfl rfl
+  obtain ⟨whole, rounded, rfl⟩ := modified
+  obtain rfl : exact = .nan := by cases mode <;> exact rounded
+  cases result with
+  | f64 => exact absurd rfl short
+  | _ => exact holds
+
+/-- The integer that a `cvt` gives for a place: that of the mode, clamped to the type. -/
+def integerOf (mode : IntegerRound) (low high : ℤ) (p : Line) : ℤ :=
+  match (p : Option (Option ℚ)) with
+  | some (some x) => max low (min high (mode.round x))
+  | some none => high
+  | none => low
+
+/-- `cvt` from a float type to an integer type. Without a rounding mode PTX has an error. -/
+theorem convert_integer_step (L : Launch 𝕜) (tid : Nat) (r : PtxSem.Semantics.IRnd) (m : FMods) (signed : Bool)
+    (w : PtxSem.Semantics.Width) (u : FTy) (dw sw : PtxSem.Semantics.Width) (dst : Reg (.bits dw)) (a : Operand (.bits sw))
+    (th : Thread 𝕜) (sh : CTAShared 𝕜) (operand : u.packed = false) {v : Val 𝕜}
+    (low : Val.chop sw u.width (th.eval a) = some v) {x : Value} (hx : SameElement u false v x) :
+    exec L tid (.cvt (some r) m (.int signed w) (.flt u) dw sw dst a) th sh =
+      withSome ((order x).map fun p => (Val.int (integerOf (roundOf r) (integerLow signed w.bits) (integerHigh signed w.bits) p %
+        2 ^ w.bits) : Val 𝕜)) badFloat fun exact =>
+        withSome ((⟨if signed then .s else .u, w⟩ : PtxSem.Semantics.ITy).widen dw exact) "cvt of a non-integer into a wider register"
+          fun held => .next (th.set dst held).next sh := by
+  have read : PtxSem.Semantics.FP.scalar u v = (order x).map (cast 𝕜) := by
+    rw [← hx, PtxSem.Semantics.FP.scalar, PtxSem.Semantics.FP.elem, operand]; rfl
+  have value (p : Line) : PtxSem.Semantics.FP.toInt r signed w (cast 𝕜 p) =
+      integerOf (roundOf r) (integerLow signed w.bits) (integerHigh signed w.bits) p := by
+    rcases p with _ | _ | y
+    · rfl
+    · rfl
+    · change max _ (min _ (PtxSem.Semantics.FP.roundInt r ((y : ℚ) : 𝕜))) = _
+      rw [cast_round]
+      rfl
+  simp only [exec, PtxSem.Semantics.CTy.width, PtxSem.Semantics.CTy.ity, low, withSome, read]
+  cases order x with
+  | none => rfl
+  | some p => simp only [Option.map_some, value]
+
+/-- The registers of `DoubleToShortExpected`, `DoubleToWordExpected`, `DoubleToPairExpected` and `ElementToWideExpected` hold that
+integer. -/
+theorem convert_integer_result {mode : IntegerRound} {low high : ℤ} {operand : Double} {width : Nat} {value : BitVec width}
+    (holds : ClampedInteger mode low high operand value) {p : Line} (is : order (F64.decode operand) = some p) :
+    value = BitVec.ofInt width (integerOf mode low high p) := by
+  obtain ⟨number, infinite, _⟩ := holds
+  cases decoded : F64.decode operand with
+  | nan => rw [decoded] at is; cases is
+  | inf negative =>
+    rw [decoded] at is
+    rw [infinite negative decoded]
+    cases negative <;> cases is <;> rfl
+  | finite negative m =>
+    rw [decoded] at is
+    cases is
+    obtain ⟨z, takes, rfl⟩ := number (F32.signed negative m) (by rw [F64.number?, decoded])
+    rw [takes_unique takes]
+    rfl
+
+/-- The register of `ToIntegerExpected` holds that integer. -/
+theorem convert_short_result {mode : IntegerRound} {low high : ℤ} {operand : Value} {value : Word}
+    (number : ∀ negative magnitude, operand = .finite negative magnitude →
+      ∃ z : ℤ, mode.Takes (F32.signed negative magnitude) z ∧ value = BitVec.ofInt 32 (max low (min high z)))
+    (infinite : ∀ negative, operand = .inf negative → value = BitVec.ofInt 32 (if negative then low else high))
+    {p : Line} (is : order operand = some p) : value = BitVec.ofInt 32 (integerOf mode low high p) := by
+  cases operand with
+  | nan => cases is
+  | inf negative =>
+    rw [infinite negative rfl]
+    cases negative <;> cases is <;> rfl
+  | finite negative m =>
+    cases is
+    obtain ⟨z, takes, rfl⟩ := number negative m rfl
+    rw [takes_unique takes]
+    rfl
+
+/-- The register of `FloatToIntegerExpected` holds that integer. -/
+theorem convert_word_result {mode : IntegerRound} {low high : ℤ} {operand value : Word}
+    (number : ∀ x, F32.number? operand = some x → ∃ z : ℤ, mode.Takes x z ∧ value = BitVec.ofInt 32 (max low (min high z)))
+    (infinite : ∀ negative, F32.decode operand = .inf negative → value = BitVec.ofInt 32 (if negative then low else high))
+    {p : Line} (is : order (F32.decode operand) = some p) : value = BitVec.ofInt 32 (integerOf mode low high p) :=
+  convert_short_result (fun negative m decoded => number _ (by rw [F32.number?, decoded])) infinite is
+
+/-- The bits of that integer are those of the PTX register. -/
+theorem integer_bits (width : Nat) (z : ℤ) : ((BitVec.ofInt width z).toNat : ℤ) = z % 2 ^ width := by
+  rw [BitVec.toNat_ofInt, Int.toNat_of_nonneg (Int.emod_nonneg _ (by positivity))]
+  push_cast
+  rfl
+
+/-- `cvt` from an integer type to a float type. An integer rounding changes nothing. -/
+theorem from_integer_step (L : Launch 𝕜) (tid : Nat) (r : Option PtxSem.Semantics.IRnd) (m : FMods) (t : FTy) (signed : Bool)
+    (w dw sw : PtxSem.Semantics.Width) (dst : Reg (.bits dw)) (a : Operand (.bits sw)) (th : Thread 𝕜) (sh : CTAShared 𝕜)
+    (result : t.packed = false) {z : ℤ} (low : Val.chop sw w (th.eval a) = some (.int z)) :
+    exec L tid (.cvt r m (.flt t) (.int signed w) dw sw dst a) th sh =
+      withSome ((⟨.f, t.width⟩ : PtxSem.Semantics.ITy).widen dw
+        (.num t.fmt (cast 𝕜 (modifyLine none m.sat (.number (if signed then PtxSem.Semantics.toSigned w z else z : ℤ))))))
+        "cvt of a non-integer into a wider register" fun held => .next (th.set dst held).next sh := by
+  have value := cast_modify (𝕜 := 𝕜) none m.sat (.number (if signed then PtxSem.Semantics.toSigned w z else z : ℤ))
+  simp only [Option.map_none, cast_number, Rat.cast_intCast] at value
+  simp only [exec, PtxSem.Semantics.CTy.width, PtxSem.Semantics.CTy.ity, low, withSome, result, Bool.false_eq_true, ite_false,
+    Val.bits?, ← value]
+
+/-- The integer that the AMDGPU rows read from a register is that of PTX. -/
+theorem read_short (width : ShortWidth) (w : PtxSem.Semantics.Width) (same : w.bits = width.bits) (signed : Bool) (word : Word) :
+    width.read signed word = if signed then PtxSem.Semantics.toSigned w ((word.toNat : ℤ) % 2 ^ w.bits)
+      else (word.toNat : ℤ) % 2 ^ w.bits := by
+  unfold ShortWidth.read PtxSem.Semantics.toSigned
+  rw [same]
+  cases signed <;> simp
+
+theorem read_pair (signed : Bool) (code : Double) :
+    readWide signed code = if signed then PtxSem.Semantics.toSigned .w64 code.toNat else code.toNat := by
+  cases signed with
+  | false => rfl
+  | true =>
+    simp only [readWide, ite_true, PtxSem.Semantics.toSigned, PtxSem.Semantics.Width.bits, BitVec.toInt_eq_toNat_cond]
+    split_ifs <;> push_cast <;> omega
+
+/-- The registers of `FromShortExpected` and `FromWideExpected` hold the integer rounded once. -/
+theorem from_integer_result {result : Element} (short : result ≠ .f64) {z : ℤ} {word : Word}
+    (holds : result.HoldsOnce (integerValue z) word) : (Line.number z).RoundedTo result.format (result.value word 0) :=
+  held_rounded short holds (by
+    have same := Line.signed_abs (z : ℚ)
+    simp only [Int.cast_lt_zero] at same
+    rw [integerValue, Line.order_number, same])
+
+/-- The registers of `IntegerToFloatExpected`, `WordToDoubleExpected` and `PairToDoubleExpected` hold a number that is the integer
+rounded once. A code is never above the largest number of its type. -/
+theorem from_number_result {element : Element} {z : ℤ} {low high : Word}
+    (is : order (element.value low high) = some (Line.number (element.format.round (z : ℚ)))) :
+    (Line.number z).RoundedTo element.format (element.value low high) := by
+  refine (Line.rounded_number _ _ _).mpr ?_
+  cases decoded : element.value low high with
+  | nan => rw [decoded] at is; cases is
+  | inf negative => rw [decoded] at is; cases negative <;> cases is
+  | finite negative m =>
+    obtain ⟨nonneg, _, most⟩ := element_number decoded
+    rw [decoded] at is
+    have same : F32.signed negative m = element.format.round (z : ℚ) :=
+      WithTop.coe_injective (WithBot.coe_injective (Option.some.inj is))
+    have size : |element.format.round (z : ℚ)| = m := by
+      rw [← same]; cases negative <;> simp [F32.signed, abs_of_nonneg nonneg]
+    rw [size, ite_eq_left most]
+    exact is
+
+/-- An integer with `.sat` is 1 or 0, as `ConvertSatExpected` states. -/
+theorem integer_sat (z : ℤ) : modifyLine none true (.number z) = .number (if 0 < z then 1 else 0) := by
+  change Line.number (max 0 (min 1 (z : ℚ))) = _
+  congr 1
+  split_ifs with positive
+  · have : (1 : ℚ) ≤ z := by exact_mod_cast positive
+    rw [min_eq_left this, max_eq_right zero_le_one]
+  · have : (z : ℚ) ≤ 0 := by exact_mod_cast not_lt.mp positive
+    rw [min_eq_right (by linarith), max_eq_left this]
+
+omit [IsStrictOrderedRing 𝕜] in
+/-- `cvt` between integer types, whose operand is an integer. PTX has no `.sat` there. -/
+theorem integer_step (L : Launch 𝕜) (tid : Nat) (r : Option PtxSem.Semantics.IRnd) (m : FMods) (signed signed' : Bool)
+    (w w' dw sw : PtxSem.Semantics.Width) (dst : Reg (.bits dw)) (a : Operand (.bits sw)) (th : Thread 𝕜) (sh : CTAShared 𝕜)
+    (plain : m.sat = false) {z : ℤ} (low : Val.chop sw w (th.eval a) = some (.int z)) :
+    exec L tid (.cvt r m (.int signed' w') (.int signed w) dw sw dst a) th sh =
+      withSome ((⟨if signed' then .s else .u, w'⟩ : PtxSem.Semantics.ITy).widen dw
+        (.int ((if signed then PtxSem.Semantics.toSigned w z else z) % 2 ^ w'.bits) : Val 𝕜))
+        "cvt of a non-integer into a wider register" fun held => .next (th.set dst held).next sh := by
+  simp only [exec, PtxSem.Semantics.CTy.width, PtxSem.Semantics.CTy.ity, low, withSome, plain, Bool.false_eq_true, ite_false,
+    Val.bits?]
+
+/-! ### Packed conversions -/
+
+omit [FloorRing 𝕜] [IsStrictOrderedRing 𝕜] [LinearOrder 𝕜] [Field 𝕜] [Spec.Transcendental 𝕜] in
+theorem lower_half (word : Word) (upper : Bool) : half (halfWord word upper) false = half word upper := by
+  apply BitVec.eq_of_toNat_eq
+  cases upper <;> simp [half, halfWord, BitVec.extractLsb'_toNat, BitVec.toNat_ushiftRight]
+
+omit [IsStrictOrderedRing 𝕜] in
+/-- `cvt.rn.t.f32 dst, a, b` for every packed type. -/
+theorem pack_step (L : Launch 𝕜) (tid : Nat) (t : FTy) (dst : Reg (.bits .w32)) (a b : Operand (.bits .w32)) (th : Thread 𝕜)
+    (sh : CTAShared 𝕜) (packed : t.packed = true) (x y : Value) (ha : SameElement .f32 false (th.eval a) x)
+    (hb : SameElement .f32 false (th.eval b) y) :
+    exec L tid (.cvtPack t dst a b) th sh =
+      withSome ((order x).bind fun p => (order y).map fun q =>
+        (Val.pair (.num t.fmt (cast 𝕜 q)) (.num t.fmt (cast 𝕜 p)) : Val 𝕜)) badFloat fun exact =>
+        .next (th.set dst exact).next sh := by
+  have first : PtxSem.Semantics.FP.ofVal .fp32 (th.eval a) = (order x).map (cast 𝕜) := ha
+  have second : PtxSem.Semantics.FP.ofVal .fp32 (th.eval b) = (order y).map (cast 𝕜) := hb
+  simp only [exec, packed, Bool.not_true, Bool.false_eq_true, ite_false, first, second, PtxSem.Semantics.FP.exactLanes, ite_true]
+  cases order x with
+  | none => rfl
+  | some p => cases order y <;> rfl
+
+/-- The halves of `PackHalfExpected` are the PTX results, rounded once. A NaN operand, an error in PTX, gives a NaN. -/
+theorem pack_half_result {word value : Word} {upper : Bool} (holds : F16.decode (half value upper) = F16.roundValue (F32.decode word)) :
+    (∀ p : Line, order (F32.decode word) = some p → p.RoundedTo .fp16 (F16.decode (half value upper))) ∧
+      (F32.decode word = .nan → F16.decode (half value upper) = .nan) := by
+  refine ⟨fun p is => ?_, fun nan => by rw [holds, nan]; rfl⟩
+  have rounded := held_rounded (element := .f16) (by simp) (word := halfWord value upper)
+    (show F16.decode (half (halfWord value upper) false) = _ by rw [lower_half]; exact holds) is
+  rw [show Element.f16.value (halfWord value upper) 0 = F16.decode (half (halfWord value upper) false) from rfl, lower_half] at rounded
+  exact rounded
+
+/-- The halves of `RoundBf16Expected` and `FloatPackBf16Expected` are the PTX results, rounded once. -/
+theorem pack_bf16_result {word : Word} {code : Half} (holds : RoundsToBf16 word code) :
+    (∀ p : Line, order (F32.decode word) = some p → p.RoundedTo .bf16 (F32.decodeBf16 code)) ∧
+      (F32.decode word = .nan → F32.decodeBf16 code = .nan) := by
+  have proper := word_proper word
+  unfold RoundsToBf16 at holds
+  cases decoded : F32.decode word with
+  | nan => rw [decoded] at holds; exact ⟨fun _ is => by (cases is), fun _ => holds⟩
+  | inf negative =>
+    rw [decoded] at holds
+    refine ⟨fun _ is => ?_, fun nan => by cases nan⟩
+    cases negative <;> cases is <;> exact holds
+  | finite negative m =>
+    rw [decoded] at holds
+    obtain ⟨fits, large⟩ := holds
+    refine ⟨fun _ is => ?_, fun nan => by cases nan⟩
+    cases is
+    have nonneg := proper _ _ decoded
+    have size : |FloatFormat.bf16.round (F32.signed negative m)| = FloatFormat.bf16.round m := by
+      rw [Line.round_signed]
+      cases negative <;> simp [F32.signed, abs_of_nonneg (Line.format_nonneg .bf16 nonneg)]
+    refine (Line.rounded_number _ _ _).mpr ?_
+    split_ifs with inside
+    · rw [fits inside, Line.order_number, size, ← Line.round_signed]
+    · rw [large inside]
+      have positive : 0 < m := nonneg.lt_of_ne fun zero => inside (by
+        rw [size, ← zero, Line.format_zero]; exact top_nonneg .bf16)
+      cases negative <;> simp [F32.signed, positive, positive.le]
+
+/-- The OCP format of the PTX syntax. -/
+def ocpOf : PtxSem.Semantics.F8 → OcpFormat
+  | .e4m3 => .e4m3 | .e5m2 => .e5m2
+
+omit [Spec.Transcendental 𝕜] [IsStrictOrderedRing 𝕜] in
+/-- Every byte of a 16-bit register is the same operand in both semantics. A NaN has no value. -/
+theorem byte_bits (f : PtxSem.Semantics.F8) (upper : Bool) (code : Half) :
+    ((.int code.toNat : Val 𝕜).half .w8 upper).bind (PtxSem.Semantics.FP.ofVal f.fmt) =
+      (order (FloatCode.decode (ocpOf f).format ((code.extractLsb' (if upper then 8 else 0) 8).setWidth _))).map (cast 𝕜) := by
+  have small := code.isLt
+  have byte : (if upper then (code.toNat : ℤ) / 2 ^ 8 % 2 ^ 8 else (code.toNat : ℤ) % 2 ^ 8) =
+      ((code.extractLsb' (if upper then 8 else 0) 8).toNat : ℤ) := by
+    cases upper <;> simp [BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow]
+  change PtxSem.Semantics.FP.ofBits f.fmt (if upper then (code.toNat : ℤ) / 2 ^ 8 % 2 ^ 8 else (code.toNat : ℤ) % 2 ^ 8) = _
+  rw [byte]
+  cases f with
+  | e4m3 => exact code_value (F := .e4m3fn) (.inr rfl) (code.extractLsb' (if upper then 8 else 0) 8)
+  | e5m2 => exact code_value (F := .e5m2) (.inl rfl) (code.extractLsb' (if upper then 8 else 0) 8)
+
+omit [IsStrictOrderedRing 𝕜] in
+/-- `cvt.rn.f16x2.{e4m3x2|e5m2x2}`: each half gets the number of its byte, and a NaN is an error. -/
+theorem unpack_step (L : Launch 𝕜) (tid : Nat) (f : PtxSem.Semantics.F8) (dst : Reg (.bits .w32)) (a : Operand (.bits .w16))
+    (th : Thread 𝕜) (sh : CTAShared 𝕜) (code : Half) (ha : th.eval a = .int code.toNat) :
+    exec L tid (.cvtFromF8x2 f dst a) th sh =
+      exactStep .f16x2 {} dst th sh fun upper =>
+        order (FloatCode.decode (ocpOf f).format ((code.extractLsb' (if upper then 8 else 0) 8).setWidth _)) := by
+  have lanes : (fun upper => ((th.eval a).half .w8 upper).bind (PtxSem.Semantics.FP.ofVal f.fmt)) = fun upper =>
+      (order (FloatCode.decode (ocpOf f).format ((code.extractLsb' (if upper then 8 else 0) 8).setWidth _))).map fun exact =>
+        cast 𝕜 (if ({} : FMods).sat then exact.sat else exact) := by
+    funext upper
+    rw [ha, byte_bits]
+    rfl
+  exact congrArg (fun lanes => withSome (PtxSem.Semantics.FP.exactLanes .f16x2 lanes) badFloat fun result =>
+    PtxSem.Semantics.Outcome.next (th.set dst result).next sh) lanes
+
+/-- A place clamped to the finite numbers of a format. -/
+def clampTo (F : FloatFormat) (p : Line) : Line := .number (-F.maxFinite) ⊔ (.number F.maxFinite ⊓ p)
+
+omit [FloorRing 𝕜] [Spec.Transcendental 𝕜] in
+theorem cast_clamp (kind : OcpFormat) (p : Line) :
+    PtxSem.Semantics.FP.clampFinite kind.format (cast 𝕜 p) = cast 𝕜 (clampTo kind.format p) := by
+  have top : (kind.format.maxFinite : 𝕜) = ((kind.format.maxFinite : ℚ) : 𝕜) := by
+    cases kind <;> norm_num [OcpFormat.format, FloatFormat.maxFinite, FloatFormat.emax, FloatFormat.e4m3fn, FloatFormat.e5m2]
+  have ordered : (0 : ℚ) ≤ kind.format.maxFinite := by
+    cases kind <;> norm_num [OcpFormat.format, FloatFormat.maxFinite, FloatFormat.emax, FloatFormat.e4m3fn, FloatFormat.e5m2]
+  have number_le {x y : ℚ} (below : x ≤ y) : Line.number x ≤ Line.number y :=
+    WithBot.coe_le_coe.mpr (WithTop.coe_le_coe.mpr below)
+  rcases p with _ | _ | x
+  · have low : clampTo kind.format ⊥ = .number (-kind.format.maxFinite) := by
+      rw [clampTo, inf_bot_eq, sup_bot_eq]
+    change ((-(kind.format.maxFinite : 𝕜) : 𝕜) : ExtReal 𝕜) = cast 𝕜 (clampTo kind.format ⊥)
+    rw [low, cast_number, top, Rat.cast_neg]
+  · have high : clampTo kind.format ⊤ = .number kind.format.maxFinite := by
+      rw [clampTo, inf_top_eq, sup_eq_right]
+      exact number_le (by linarith)
+    change (((kind.format.maxFinite : 𝕜)) : ExtReal 𝕜) = cast 𝕜 (clampTo kind.format ⊤)
+    rw [high, cast_number, top]
+  · have within : clampTo kind.format (.number x) = .number (max (-kind.format.maxFinite) (min kind.format.maxFinite x)) := rfl
+    change ((max (-(kind.format.maxFinite : 𝕜)) (min (kind.format.maxFinite : 𝕜) ((x : ℚ) : 𝕜)) : 𝕜) : ExtReal 𝕜) =
+      cast 𝕜 (clampTo kind.format (.number x))
+    rw [within, cast_number, top, Rat.cast_max, Rat.cast_min, Rat.cast_neg]
+
+/-- `cvt.rn.satfinite.{e4m3x2|e5m2x2}.f32 dst, a, b`: the operands clamped to the finite numbers, `a` in the upper byte. A NaN is
+an error. -/
+theorem saturate_step (L : Launch 𝕜) (tid : Nat) (f : PtxSem.Semantics.F8) (dst : Reg (.bits .w16)) (a b : Operand (.bits .w32))
+    (th : Thread 𝕜) (sh : CTAShared 𝕜) (x y : Value) (ha : SameElement .f32 false (th.eval a) x)
+    (hb : SameElement .f32 false (th.eval b) y) :
+    exec L tid (.cvtToF8x2 f dst a b) th sh =
+      withSome ((order x).bind fun p => (order y).map fun q =>
+        (Val.pair (.num f.fmt (cast 𝕜 (clampTo f.fmt q))) (.num f.fmt (cast 𝕜 (clampTo f.fmt p))) : Val 𝕜)) badFloat fun exact =>
+        .next (th.set dst exact).next sh := by
+  have first : PtxSem.Semantics.FP.ofVal .fp32 (th.eval a) = (order x).map (cast 𝕜) := ha
+  have second : PtxSem.Semantics.FP.ofVal .fp32 (th.eval b) = (order y).map (cast 𝕜) := hb
+  have same : f.fmt = (ocpOf f).format := by cases f <;> rfl
+  simp only [exec, first, second, same]
+  cases order x with
+  | none => rfl
+  | some p =>
+    cases order y with
+    | none => rfl
+    | some q => simp only [Option.map_some, Option.bind_some, withSome, cast_clamp]
+
+/-- The bytes of `PackOcpExpected` are the clamped PTX results, rounded once. Nothing is out of range after the clamp. -/
+theorem saturate_result {kind : OcpFormat} {operand : Value} {code : BitVec 8} (holds : SaturatesIn kind.format operand code) {p : Line}
+    (is : order operand = some p) : ∃ exact : ℚ, clampTo kind.format p = .number exact ∧
+      order (FloatCode.decode kind.format (code.setWidth _)) = some (Line.number (kind.format.round exact)) := by
+  obtain ⟨exact, clamped, value⟩ := holds p is
+  exact ⟨exact, clamped.symm, value⟩
+
+/-! ### `redux.sync` of `.f32` -/
+
+/-- The magnitude of a place. -/
+def absLine (p : Line) : Line :=
+  match (p : Option (Option ℚ)) with
+  | some (some x) => .number |x|
+  | _ => ⊤
+
+omit [FloorRing 𝕜] in
+theorem cast_abs (p : Line) : PtxSem.Semantics.FP.un .abs (cast 𝕜 p) = some (cast 𝕜 (absLine p)) := by
+  rcases p with _ | _ | x
+  · rfl
+  · rfl
+  · change some (((|((x : ℚ) : 𝕜)| : 𝕜)) : ExtReal 𝕜) = some (cast 𝕜 (Line.number |x|))
+    rw [cast_number, Rat.cast_abs]
+
+/-- The mask of `ReduceFloatRowsExpected` and `ReduceFloatGroupsExpected` takes the magnitude. -/
+theorem redux_magnitude (word : Word) : order (F32.decode (0x7fffffff &&& word)) = (order (F32.decode word)).map absLine := by
+  rw [decode_magnitude]
+  have proper := word_proper word
+  cases decoded : F32.decode word with
+  | nan => rfl
+  | inf negative => cases negative <;> rfl
+  | finite negative m =>
+    have nonneg := proper _ _ decoded
+    change some (Line.number m) = some (Line.number |F32.signed negative m|)
+    cases negative <;> simp [F32.signed, abs_of_nonneg nonneg]
+
+/-- The least or the largest of the places. -/
+def extreme (least : Bool) (places : List Line) : Option Line := if least then places.min? else places.max?
+
+omit [FloorRing 𝕜] [Spec.Transcendental 𝕜] in
+theorem cast_extreme (least : Bool) (places : List Line) :
+    (if least then (places.map (cast 𝕜)).min? else (places.map (cast 𝕜)).max?) = (extreme least places).map (cast 𝕜) := by
+  have monotone := (cast_strictMono (𝕜 := 𝕜)).monotone
+  have small (rest : List Line) (first : Line) :
+      (rest.map (cast 𝕜)).foldl min (cast 𝕜 first) = cast 𝕜 (rest.foldl min first) := by
+    induction rest generalizing first with
+    | nil => rfl
+    | cons next rest known => simp only [List.map_cons, List.foldl_cons]; rw [← monotone.map_min, known]
+  have large (rest : List Line) (first : Line) :
+      (rest.map (cast 𝕜)).foldl max (cast 𝕜 first) = cast 𝕜 (rest.foldl max first) := by
+    induction rest generalizing first with
+    | nil => rfl
+    | cons next rest known => simp only [List.map_cons, List.foldl_cons]; rw [← monotone.map_max, known]
+  cases places with
+  | nil => cases least <;> rfl
+  | cons first rest =>
+    cases least
+    · exact congrArg some (large rest first)
+    · exact congrArg some (small rest first)
+
+/-- The PTX result for the operands of the members: the least or the largest one, or that of the magnitudes. A NaN has no place. -/
+def reduced (least abs : Bool) (values : List Value) : Option Line :=
+  (values.mapM order).bind fun places => extreme least (if abs then places.map absLine else places)
+
+theorem places_of {lanes : List (Fin 64)} {value : Fin 64 → Value} : ∀ {places : List Line},
+    (lanes.map value).mapM order = some places →
+    (∀ lane ∈ lanes, order (value lane) = some ((order (value lane)).getD ⊥)) ∧ places = lanes.map fun lane => (order (value lane)).getD ⊥ := by
+  induction lanes with
+  | nil => intro places same; cases same; simp
+  | cons lane rest known =>
+    intro places same
+    rw [List.map_cons, List.mapM_cons] at same
+    cases first : order (value lane) with
+    | none => rw [first] at same; cases same
+    | some p =>
+      cases later : (rest.map value).mapM order with
+      | none => rw [first, later] at same; cases same
+      | some others =>
+        rw [first, later] at same
+        cases same
+        obtain ⟨each, rfl⟩ := known later
+        exact ⟨List.forall_mem_cons.mpr ⟨by rw [first]; rfl, each⟩, by rw [List.map_cons, first]; rfl⟩
+
+/-- The register of `ReduceFloatRowsExpected` and `ReduceFloatGroupsExpected` is the PTX result, which one of the operands has or its
+magnitude, so it is not rounded. `lanes` are the members. -/
+theorem redux_result {least abs : Bool} {lanes : List (Fin 64)} {word : Fin 64 → Word} {out : Word}
+    (holds : ∀ values : Fin 64 → Line,
+      (∀ other ∈ lanes, order (F32.decode (if abs then 0x7fffffff &&& word other else word other)) = some (values other)) →
+      order (F32.decode out) = if least then (lanes.map values).min? else (lanes.map values).max?) {p : Line}
+    (is : reduced least abs (lanes.map fun lane => F32.decode (word lane)) = some p) : order (F32.decode out) = some p := by
+  obtain ⟨places, read, result⟩ := Option.bind_eq_some_iff.mp is
+  obtain ⟨each, rfl⟩ := places_of read
+  rw [← result, extreme]
+  cases abs with
+  | false => exact holds _ each
+  | true =>
+    have read := holds (fun lane => absLine ((order (F32.decode (word lane))).getD ⊥)) fun lane member => by
+      simp only [ite_true]
+      rw [redux_magnitude, each lane member]
+      rfl
+    simpa only [ite_true, List.map_map, Function.comp_def] using read
+
+theorem no_places (values : List Value) : values.mapM order = none ↔ ∃ value ∈ values, order value = none := by
+  induction values with
+  | nil => simp
+  | cons value rest known =>
+    rw [List.mapM_cons, List.exists_mem_cons_iff, ← known]
+    cases order value <;> cases rest.mapM order <;> simp
+
+/-- PTX has no result exactly where a member has a NaN. -/
+theorem redux_refused (least abs : Bool) (first : Value) (rest : List Value) :
+    reduced least abs (first :: rest) = none ↔ ∃ value ∈ first :: rest, order value = none := by
+  rw [← no_places, reduced, List.mapM_cons]
+  cases order first with
+  | none => simp
+  | some p =>
+    cases rest.mapM order with
+    | none => simp
+    | some places => cases least <;> cases abs <;> simp [extreme]
+
+omit [Field 𝕜] [LinearOrder 𝕜] [IsStrictOrderedRing 𝕜] [FloorRing 𝕜] [Spec.Transcendental 𝕜] in
+theorem mapM_known {α β ε : Type} {read : α → Except ε β} {value : α → β} : ∀ {list : List α},
+    (∀ source ∈ list, read source = .ok (value source)) → list.mapM read = .ok (list.map value)
+  | [], _ => rfl
+  | source :: rest, known => by
+    rw [List.mapM_cons, known source List.mem_cons_self, mapM_known fun other member => known other (List.mem_cons_of_mem _ member)]
+    rfl
+
+omit [LinearOrder 𝕜] [IsStrictOrderedRing 𝕜] [FloorRing 𝕜] [Spec.Transcendental 𝕜] in
+theorem mapM_places (values : List Value) :
+    values.mapM (fun value => (order value).map (cast 𝕜)) = (values.mapM order).map (List.map (cast 𝕜)) := by
+  induction values with
+  | nil => rfl
+  | cons value rest known =>
+    rw [List.mapM_cons, List.mapM_cons, known]
+    cases order value with
+    | none => rfl
+    | some p => cases rest.mapM order <;> rfl
+
+omit [Field 𝕜] [LinearOrder 𝕜] [IsStrictOrderedRing 𝕜] [FloorRing 𝕜] [Spec.Transcendental 𝕜] in
+theorem mapM_mapped {α β γ : Type} (read : β → Option γ) (value : α → β) : ∀ list : List α,
+    (list.map value).mapM read = list.mapM fun source => read (value source)
+  | [] => rfl
+  | source :: rest => by rw [List.map_cons, List.mapM_cons, List.mapM_cons, mapM_mapped read value rest]
+
+omit [Field 𝕜] [LinearOrder 𝕜] [IsStrictOrderedRing 𝕜] [FloorRing 𝕜] [Spec.Transcendental 𝕜] in
+theorem mapM_same {α β : Type} {read other : α → Option β} : ∀ {list : List α}, (∀ source ∈ list, read source = other source) →
+    list.mapM read = list.mapM other
+  | [], _ => rfl
+  | source :: rest, same => by
+    rw [List.mapM_cons, List.mapM_cons, same source List.mem_cons_self,
+      mapM_same fun next member => same next (List.mem_cons_of_mem _ member)]
+
+/-- `redux.sync.{min|max}{.abs}.f32` for the lanes `first :: rest`, which PTX performs together. Every lane gets the reduced value, and
+a NaN operand is an error. -/
+theorem redux_step (L : Launch 𝕜) (least abs : Bool) (t : PtxSem.Semantics.ITy) (float : t.basic = .f)
+    (first : ℕ × PtxSem.Semantics.Waiting 𝕜) (rest : List (ℕ × PtxSem.Semantics.Waiting 𝕜)) (sh : CTAShared 𝕜)
+    (dst : ℕ × PtxSem.Semantics.Waiting 𝕜 → Reg (.bits .w32)) (a mask : ℕ × PtxSem.Semantics.Waiting 𝕜 → Operand (.bits .w32))
+    (x : ℕ × PtxSem.Semantics.Waiting 𝕜 → Value)
+    (is : ∀ lane ∈ first :: rest, lane.2.instr = .redux (if least then .min else .max) abs t (dst lane) (a lane) (mask lane))
+    (same : ∀ lane ∈ first :: rest, SameElement .f32 false (lane.2.th.eval (a lane)) (x lane)) :
+    PtxSem.Semantics.performCollective L (first :: rest) sh =
+      match reduced least abs ((first :: rest).map x) with
+      | some p => .ok ((first :: rest).map fun lane => (lane.1, lane.2.th.set (dst lane) (.num .fp32 (cast 𝕜 p))), sh)
+      | none => .error badFloat := by
+  have numbers : ((first :: rest).map fun lane => lane.2.th.eval (a lane)).mapM (PtxSem.Semantics.FP.scalar .f32) =
+      (((first :: rest).map x).mapM order).map (List.map (cast 𝕜)) := by
+    rw [← mapM_places, mapM_mapped, mapM_mapped]
+    exact mapM_same fun lane member => same lane member
+  have magnitudes (places : List Line) : (places.map (cast 𝕜)).mapM (PtxSem.Semantics.FP.un .abs) =
+      some ((places.map absLine).map (cast 𝕜)) := by
+    induction places with
+    | nil => rfl
+    | cons p rest known => rw [List.map_cons, List.mapM_cons, cast_abs, known]; rfl
+  have order_ : (if least then PtxSem.Semantics.ReduxOp.min else .max) = .min ↔ least = true := by cases least <;> simp
+  unfold PtxSem.Semantics.performCollective
+  simp only [List.head?_cons, is first List.mem_cons_self]
+  rw [mapM_known (value := fun lane => lane.2.th.eval (a lane)) (list := first :: rest) ?reads]
+  case reads => intro lane member; rw [is lane member]; rfl
+  simp only [bind, Except.bind, float, ite_true, numbers, order_]
+  cases read : ((first :: rest).map x).mapM order with
+  | none => simp only [reduced, read, Option.map_none, Option.bind_none]; rfl
+  | some places =>
+    have some_ : ∃ p, extreme least (if abs then places.map absLine else places) = some p := by
+      cases found : extreme least (if abs then places.map absLine else places) with
+      | some p => exact ⟨p, rfl⟩
+      | none =>
+        have missing : reduced least abs ((first :: rest).map x) = none := by rw [reduced, read]; exact found
+        rw [List.map_cons, (no_places _).mpr ((redux_refused least abs (x first) (rest.map x)).mp missing)] at read
+        cases read
+    obtain ⟨p, found⟩ := some_
+    have magnitude : (if abs then (places.map (cast 𝕜)).mapM (PtxSem.Semantics.FP.un .abs) else some (places.map (cast 𝕜))) =
+        some ((if abs then places.map absLine else places).map (cast 𝕜)) := by
+      cases abs with
+      | false => rfl
+      | true => exact magnitudes places
+    simp only [Option.map_some, magnitude, cast_extreme, found, reduced, read, Option.bind_some, pure, Except.pure]
+    rw [mapM_known (value := fun lane => (lane.1, lane.2.th.set (dst lane) (.num .fp32 (cast 𝕜 p)))) (list := first :: rest) ?writes]
+    case writes => intro lane member; rw [is lane member]
+
 end AMDGPU.Lowering.Rows
 
 #print axioms AMDGPU.Lowering.Rows.operand_bits
@@ -374,3 +1201,29 @@ end AMDGPU.Lowering.Rows
 #print axioms AMDGPU.Lowering.Rows.ideal_short_expected
 #print axioms AMDGPU.Lowering.Rows.ideal_packed_expected
 #print axioms AMDGPU.Lowering.Rows.rounded_held_expected
+#print axioms AMDGPU.Lowering.Rows.setp_step
+#print axioms AMDGPU.Lowering.Rows.setp_bits
+#print axioms AMDGPU.Lowering.Rows.convert_float_step
+#print axioms AMDGPU.Lowering.Rows.convert_float_result
+#print axioms AMDGPU.Lowering.Rows.convert_integer_step
+#print axioms AMDGPU.Lowering.Rows.convert_integer_result
+#print axioms AMDGPU.Lowering.Rows.from_integer_step
+#print axioms AMDGPU.Lowering.Rows.from_integer_result
+#print axioms AMDGPU.Lowering.Rows.integer_step
+#print axioms AMDGPU.Lowering.Rows.narrow_operand
+#print axioms AMDGPU.Lowering.Rows.pack_step
+#print axioms AMDGPU.Lowering.Rows.pack_half_result
+#print axioms AMDGPU.Lowering.Rows.pack_bf16_result
+#print axioms AMDGPU.Lowering.Rows.unpack_step
+#print axioms AMDGPU.Lowering.Rows.byte_bits
+#print axioms AMDGPU.Lowering.Rows.saturate_step
+#print axioms AMDGPU.Lowering.Rows.saturate_result
+#print axioms AMDGPU.Lowering.Rows.redux_step
+#print axioms AMDGPU.Lowering.Rows.redux_result
+#print axioms AMDGPU.Lowering.Rows.convert_word_result
+#print axioms AMDGPU.Lowering.Rows.from_number_result
+#print axioms AMDGPU.Lowering.Rows.modified_order
+#print axioms AMDGPU.Lowering.Rows.nan_bits
+#print axioms AMDGPU.Lowering.Rows.integer_sat
+#print axioms AMDGPU.Lowering.Rows.redux_refused
+#print axioms AMDGPU.Lowering.Rows.redux_magnitude
