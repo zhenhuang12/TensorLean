@@ -65,9 +65,9 @@ taskset -c 0-3 nice -n 19 python3 scripts/lint/coverage.py --proofs "$proof_chec
 | `review` | 命题已证明并可回放，合同列出的差异尚待用户审批 |
 | `approved` | 合同列出的每类差异都有有效批准，且批准包含该 Goal 所在的范围 |
 
-生产合同必须填写 `differences`。遗漏该字段、`served` 结果未列差异、有差异却记 `pass`，以及 Goal 不在任何范围内，都会被 [清单检查](../../scripts/lint/coverage.py) 拒绝。一行有多个配置时，任一配置有差异，整行就按差异处理。
+生产合同必须填写 `differences`。遗漏该字段、`served` 结果未列差异、有差异却记 `pass`，Goal 不在合同所列类的范围内，以及某类的范围包含该 Goal 而合同没有列出，都会被 [清单检查](../../scripts/lint/coverage.py) 拒绝。一行有多个配置时，任一配置有差异，整行就按差异处理。
 
-每类差异在 `differences/` 有两个文件。`<类>.md` 是中文说明，`<类>.json` 的字段为 `title`、`modules`（范围的 Lean 定义）和 `scopes`。每个范围写明 `targets`、`goals`、`included`、`excluded`。合同的命题模块必须导入这些范围定义。
+每类差异在 `differences/` 有两个文件。`<类>.md` 是中文说明，`<类>.json` 的字段为 `title`、`modules`（范围的 Lean 定义）和 `scopes`。每个范围写明 `targets`、`goals`、`included`、`excluded`。合同的命题模块必须导入这些范围定义。已知但还没有说明页的差异登记在 `differences/unwritten.json`，相关 Goal 不得记为 `pass` 或 `approved`。
 
 批准记录 `approvals/<类>.json` 只由用户填写，字段如下。
 
@@ -79,9 +79,9 @@ taskset -c 0-3 nice -n 19 python3 scripts/lint/coverage.py --proofs "$proof_chec
 | `date` | 批准日期，格式 `YYYY-MM-DD` |
 | `scope_sha256` | `python3 scripts/lint/differences.py <类>` 输出的摘要 |
 
-摘要覆盖说明页、JSON、范围的 Lean 定义，以及这些定义从 `specs/` 导入的全部模块。任一内容变化后批准失效，检查报错，相关行须改回 `review`，由用户重新审批。后续加入的证明不影响摘要。
+摘要覆盖说明页、JSON、范围的 Lean 定义，以及这些定义从 `specs/` 和 `lean/` 导入的全部模块。任一内容变化后批准失效，检查报错，相关行须改回 `review`，由用户重新审批。后续加入的证明不影响摘要。
 
-[差异检查](../../scripts/lint/differences.py) 核对记录的完整性、日期、范围和摘要，并打印用户原话。它无法确认记录由谁写入，也无法判断命题是否恰好只用了批准的范围。前者由用户查看提交历史，后者由合同评审核对。
+[差异检查](../../scripts/lint/differences.py) 核对记录的完整性、日期、范围和摘要，并打印用户原话和最后修改该记录的提交。它有两个限制。它无法确认记录由谁写入，由用户核对原话和提交历史。摘要只锁定范围定义，命题模块在批准后仍可修改，所以登记时由合同评审核对命题恰好只排除了批准的部分。
 
 ### 指令行的设备用例
 

@@ -123,8 +123,16 @@ def opposite(value):
     return value if value[0] == "nan" else (value[0], not value[1], *value[2:])
 
 
+def clamped(value):
+    """`.sat`, or `None` for a NaN, which PTX leaves open."""
+    if value[0] == "nan":
+        return None
+    zero, one = ("number", False, Fraction(0)), ("number", False, Fraction(1))
+    return max(min(value, one, key=order), zero, key=order)
+
+
 def arithmetic(operation, kind, saturate, a, b, c):
-    """Whether any result is right, and the value otherwise."""
+    """The exact result, clamped with `.sat` and rounded once, or `None` if any result is right."""
     if operation == "add":
         exact = add(a, b)
     elif operation == "sub":
@@ -133,18 +141,39 @@ def arithmetic(operation, kind, saturate, a, b, c):
         exact = multiply(a, b)
     else:
         exact = add(multiply(a, b), c)
-    # `.f32x2` uses the binary32 instructions. The other types compute in binary64.
-    value = rounded("f32" if kind == "pair" else "f64", exact)
     if saturate:
-        if value[0] == "nan":
-            return None  # PTX leaves it open.
-        zero, one = ("number", False, Fraction(0)), ("number", False, Fraction(1))
-        value = max(min(value, one, key=order), zero, key=order)
-    if kind in ("f16", "bf16"):
-        value = rounded(kind, rounded("f32", value))
-    elif kind == "f32":
-        value = rounded("f32", value)
-    return value
+        exact = clamped(exact)
+    return exact and rounded(kind, exact)
+
+
+def divided(kind, saturate, p, q):
+    """The exact quotient, clamped with `.sat` and rounded once, or `None` if any result is right."""
+    negative = p[1:2] != q[1:2]
+    if "nan" in (p[0], q[0]) or p[0] == q[0] == "inf" or p[2:] == q[2:] == (0,):
+        exact = ("nan",)
+    elif p[0] == "inf" or q[0] == "number" and q[2] == 0:
+        exact = ("inf", negative)
+    elif q[0] == "inf":
+        exact = ("number", negative, Fraction(0))
+    else:
+        exact = ("number", negative, Fraction(p[2]) / q[2])
+    if saturate:
+        exact = clamped(exact)
+    return exact and rounded(kind, exact)
+
+
+def check_division(name, words, results):
+    kind, *form = name.split("_")[1:]
+    base = kind.removesuffix("x2")
+    size = {"f64": 2, "f32x2": 2}.get(kind, 1)
+    if any(word != OLD for word in results[size:4]):
+        return False
+    found = elements(kind, results[:2] + [0] * 4)
+    for (a, b, _), (code, *_) in zip(elements(kind, words), found, strict=True):
+        value = divided(base, bool(form), decode(base, a), decode(base, b))
+        if value is not None and not same_value(decode(base, code), value, bool(form)):
+            return False
+    return True
 
 
 def same_value(value, expected, any_zero):
@@ -209,15 +238,13 @@ def check_float(name, words, results):
             if code != expected:
                 return False
             continue
-        value = arithmetic(
-            operation, "pair" if kind == "f32x2" else base, saturate, p, q, decode(base, c)
-        )  # fmt: skip
+        value = arithmetic(operation, base, saturate, p, q, decode(base, c))
         if value is not None and not same_value(decode(base, code), value, saturate):
             return False
     return True
 
 
-CONVERSIONS = ("unary", "integer", "float", "byte", "div", "minabs", "packbytes", "unpackbytes")  # fmt: skip
+CONVERSIONS = ("unary", "integer", "float", "byte", "minabs", "packbytes", "unpackbytes")  # fmt: skip
 
 ROUNDINGS = ("rni", "rzi", "rmi", "rpi")
 
@@ -243,20 +270,6 @@ def near(exact, negative):
     found = [middle] + [("number", negative, max(middle[2] + k * step, Fraction(0))) for k in (-1, 1)]  # fmt: skip
     # Results below the normal range may be flushed.
     return found + ([("number", negative, Fraction(0))] if exact < Fraction(2) ** -126 else [])  # fmt: skip
-
-
-def quotient(p, q):
-    """The binary32 results that are close enough to `p / q`."""
-    if "nan" in (p[0], q[0]) or p[0] == q[0] == "inf":
-        return [("nan",)]
-    negative = p[1] != q[1]
-    if p[0] == "inf":
-        return [("inf", negative)]
-    if q[0] == "inf":
-        return [("number", negative, Fraction(0))]
-    if q[2] == 0:
-        return [("nan",)] if p[2] == 0 else [("inf", negative)]
-    return near(Fraction(p[2]) / q[2], negative)
 
 
 def approximate(function, x):
@@ -364,16 +377,11 @@ def check_conversion(target, name, words, results):
             if value[0] == "nan" or value[1] != (p[1] != q[1]) or order((*value[:1], False, *value[2:])) != smallest:  # fmt: skip
                 return False
         return True
-    # Division, and the rows with one operand.
-    source, target_kind = (form[0], form[0]) if operation == "div" else form[1:]
+    source, target_kind = form[1:]
     base, kind = source.removesuffix("x2"), target_kind.removesuffix("x2")
     found = elements(target_kind, results[:2] + [0] * 4)
-    for (a, b, _), (code, *_) in zip(elements(source, words), found, strict=True):
-        x = decode(base, a)
-        if operation == "div":
-            allowed = quotient(x, decode(base, b))
-        else:
-            allowed = unary_results(form[0], x)
+    for (a, *_), (code, *_) in zip(elements(source, words), found, strict=True):
+        allowed = unary_results(form[0], decode(base, a))
         if allowed is None:
             continue
         value = decode(kind, code)
@@ -383,7 +391,6 @@ def check_conversion(target, name, words, results):
 
 
 ONCE = (
-    "div_f64",
     "modify",
     "reciprocal",
     "root",
@@ -440,7 +447,7 @@ def check_double_quotient(p, q, value):
     """`QuotientExpected`: within `2 ^ -53 + 2 ^ -100` of the exact quotient, and then rounded where it is denormal."""
     special = any(x[0] != "number" or x[2] == 0 for x in (p, q))
     if special:
-        return value in quotient(p, q)
+        return value == divided("f64", False, p, q)
     exact = Fraction(p[2]) / q[2]
     negative = p[1] != q[1]
     unit = Fraction(2) ** -53 + Fraction(2) ** -100
@@ -457,9 +464,6 @@ def check_once(name, words, results):
     if any(word != OLD for word in results[written:4]):
         return False
     code = joined(results[:written])
-    if operation == "div":
-        a, b, _ = elements("f64", words)[0]
-        return check_double_quotient(decode("f64", a), decode("f64", b), decode("f64", code))  # fmt: skip
     if operation == "reciprocal":
         a = elements("f64", words)[0][0]
         one = ("number", False, Fraction(1))
@@ -663,8 +667,69 @@ def random_once(name, words, generator):
     return False
 
 
+def encode_value(kind, value):
+    """The code of a number of the type."""
+    exponent_bits, fraction_bits = FORMATS[kind]
+    bias = 2 ** (exponent_bits - 1) - 1
+    sign = value[1] << (exponent_bits + fraction_bits)
+    if value[0] == "inf":
+        return sign | (2**exponent_bits - 1) << fraction_bits
+    magnitude = Fraction(value[2])
+    if magnitude < Fraction(2) ** (1 - bias):
+        return sign | int(magnitude * Fraction(2) ** (bias - 1 + fraction_bits))
+    exponent = magnitude.numerator.bit_length() - magnitude.denominator.bit_length()
+    exponent -= Fraction(2) ** exponent > magnitude
+    fraction = int(magnitude * Fraction(2) ** (fraction_bits - exponent)) - 2**fraction_bits  # fmt: skip
+    return sign | (exponent + bias) << fraction_bits | fraction
+
+
+def random_middle(name, generator):
+    """Three operands of each element whose exact result is a number in the middle between two results, or next to one."""
+    operation, kind, *_ = name.split("_")
+    base = kind.removesuffix("x2")
+    exponent_bits, fraction_bits = FORMATS[base]
+    bias = 2 ** (exponent_bits - 1) - 1
+    bits = fraction_bits + 1
+
+    if operation == "div":
+        # A quotient with one bit more than a result, in the denormal range too.
+        divisor = generator.getrandbits(bits) | 2 ** (bits - 1)
+        few = generator.randrange(1, bits + 1) if generator.randrange(2) else bits
+        middle = 2 * generator.getrandbits(few) + 1
+        shift = generator.randrange(-bias - fraction_bits + 1, bias - 2 * bits) // 2
+        q = ("number", bool(generator.randrange(2)), divisor * Fraction(2) ** -shift)
+        exact = middle * divisor * Fraction(2) ** generator.choice((-shift, -shift - 1, -2 * shift))  # fmt: skip
+        p = rounded(base, ("number", bool(generator.randrange(2)), exact))
+        if generator.randrange(3) == 0:  # The smallest results.
+            exact = q[2] * middle * Fraction(2) ** (-bias - fraction_bits)
+            p = rounded(base, ("number", p[1], exact))
+        return [p, rounded(base, q), q]
+    # An odd product with one bit more than a result, and a summand far below it.
+    a = generator.getrandbits(generator.randrange(1, bits)) | 1
+    b = generator.randrange(2**bits // a + 1, 2 ** (bits + 1) // a) | 1
+    b -= 2 * (a * b >= 2 ** (bits + 1))
+    top = generator.randrange(2, bias - bits - 1)
+    first = generator.randrange(-(top // 2), top // 2 + 1)
+    c = Fraction(2) ** generator.randrange(-bias - fraction_bits + 1, top - 2)
+    signs = [bool(generator.randrange(2)) for _ in range(3)]
+    values = (a * Fraction(2) ** first, b * Fraction(2) ** (top - first), c)
+    return [rounded(base, ("number", sign, value)) for sign, value in zip(signs, values, strict=True)]  # fmt: skip
+
+
 def joined(words):
     return sum(word << 32 * k for k, word in enumerate(words))
+
+
+def check_narrow(name, words, results):
+    operation, type_ = name.split("_")[1:]
+    signed, bits = INTEGERS[type_]
+    a, b = (words[k] % 2**bits for k in (0, 4))
+    x, y = (v - 2**bits if signed and v >> (bits - 1) else v for v in (a, b))
+    expected = {
+        "add": x + y, "sub": x - y, "mullo": x * y, "mulhi": x * y >> bits, "min": min(x, y), "max": max(x, y),
+        "maxrelu": max(x, y, 0), "and": a & b, "or": a | b, "xor": a ^ b,
+    }[operation]  # fmt: skip
+    return (results[0] - expected) % 2**bits == 0 and results[1:4] == [OLD] * 3
 
 
 def signed_quad(value):
@@ -742,6 +807,12 @@ def random_lane(name, generator):
         if operation == "bfi" and generator.randrange(4):
             words[8], words[9] = generator.randrange(140), generator.randrange(140)
         return words
+    if name.startswith("narrow"):
+        for k in (0, 4):
+            edge = generator.choice((0, 1, 0x7F, 0x80, 0xFF, 0x7FFF, 0x8000, 0xFFFF))
+            if generator.randrange(3) == 0:
+                words[k] = words[k] & ~0xFFFF | edge
+        return words
     if name.startswith("sat"):
         for k in range(4):
             words[k] = generator.choice((0, 0, 1, 2**31, 0x80, 0x100, 0x8000, 0x10000, words[k]))  # fmt: skip
@@ -791,6 +862,10 @@ def random_lane(name, generator):
     for pair in codes[1:]:
         if generator.randrange(6) == 0:
             pair[:] = codes[0]
+    if name.startswith(("div", "fma")) and generator.randrange(2):
+        for part in range(2):
+            for pair, value in zip(codes, random_middle(name, generator), strict=True):
+                pair[part] = encode_value(base, value)
     for k, (low, high) in enumerate(codes):
         if base == "f64":
             words[2 * k], words[2 * k + 1] = low & 0xFFFFFFFF, low >> 32
@@ -815,6 +890,10 @@ def run(lanes, name, target, execute):
                 good = check_math(name, words, results)
             elif name.startswith("sat"):
                 good = check_saturated(name, words, results)
+            elif name.startswith("narrow"):
+                good = check_narrow(name, words, results)
+            elif name.startswith("div"):
+                good = check_division(name, words, results)
             elif name.startswith(ONCE):
                 good = check_once(name, words, results)
             elif name.startswith(CONVERSIONS):
