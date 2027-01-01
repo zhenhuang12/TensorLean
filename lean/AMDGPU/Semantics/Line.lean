@@ -60,13 +60,12 @@ def RoundedTo (format : FloatFormat) (ideal : Line) (value : Value) : Prop :=
   | some none => value = .inf false
   | none => value = .inf true
 
-/-- The format has a code for the number, so rounding keeps it. Both infinities have one. This is the scope of the difference
-`docs/amdgpu/differences/exact-values.md`: a PTX register keeps the exact result of a float instruction, and an AMDGPU register
-the code of that result rounded once. -/
+/-- The format has a code for the number, so rounding keeps it. E4M3FN, E4M3FNUZ and the two-bit format have no code of an infinity.
+A NaN is no number of the line. -/
 def HasCode (format : FloatFormat) (exact : Line) : Prop :=
   match (exact : Option (Option ℚ)) with
   | some (some x) => format.round x = x ∧ |x| ≤ format.maxFinite
-  | _ => True
+  | _ => format.nonFinite = .ieee
 
 end Line
 

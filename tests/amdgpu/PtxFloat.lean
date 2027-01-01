@@ -473,6 +473,44 @@ theorem setp_bits (L : Launch 𝕜) (tid : Nat) (c : PtxSem.Semantics.Cmp) (unor
     (fun upper => hb ▸ operand_bits t upper low' high') (fun upper => ha ▸ nan_bits t upper low high)
     fun upper => hb ▸ nan_bits t upper low' high'
 
+/-- The mask pairs of the results of `setp p|q`. Without `q`, and where `p` and `q` are one register, a result has no register and goes
+to the pair `unused`. -/
+def setpMasks (place : Reg .pred → Nat) (unused : Nat) (p : Reg .pred) : Option (Reg .pred) → List Nat
+  | none => [place p, unused]
+  | some q => [if q = p then unused else place p, place q]
+
+omit [Field 𝕜] [LinearOrder 𝕜] [IsStrictOrderedRing 𝕜] [FloorRing 𝕜] [Spec.Transcendental 𝕜] in
+/-- The predicates after `setp p|q` with the results `first` and `second` are the bits of the masks that `Implements` writes for the
+placement `setpMasks`. PTX writes `q` last, so `second` stays where both are one register. -/
+theorem setp_registers (place : Reg .pred → Nat) (unused : Nat) (p : Reg .pred) (q : Option (Reg .pred)) (first second : Bool)
+    (th : Thread 𝕜) (mask : Nat → Bool)
+    (written : ∀ index low, (setpMasks place unused p q)[index]? = some low → mask low = [first, second].getD index false) :
+    (∀ r : Reg .pred, r = p ∨ q = some r → ((th.set p first).setOpt q second).regs.get r = mask (place r)) ∧
+      ∀ r : Reg .pred, r ≠ p → q ≠ some r → ((th.set p first).setOpt q second).regs.get r = th.regs.get r := by
+  have get (th : Thread 𝕜) (r s : Reg .pred) (value : Bool) :
+      (th.set r value).regs.get s = if s.idx = r.idx then value else th.regs.get s := rfl
+  have same (r s : Reg .pred) : s.idx = r.idx ↔ s = r := ⟨fun h => by cases r; cases s; cases h; rfl, fun h => h ▸ rfl⟩
+  have zero := written 0
+  have one := written 1
+  cases q with
+  | none =>
+    simp only [PtxSem.Semantics.Thread.setOpt, get, same]
+    refine ⟨fun r which => ?_, fun r other _ => by simp [other]⟩
+    obtain rfl : r = p := which.resolve_right (by simp)
+    simpa using (zero _ rfl).symm
+  | some q =>
+    simp only [PtxSem.Semantics.Thread.setOpt, get, same]
+    have last : mask (place q) = second := one _ rfl
+    refine ⟨fun r which => ?_, fun r notFirst notSecond => ?_⟩
+    · by_cases isLast : r = q
+      · subst isLast; simp [last]
+      · obtain rfl : r = p := which.resolve_right fun h => isLast (Option.some.inj h).symm
+        have := zero _ rfl
+        rw [ite_eq_right (fun h => isLast h.symm)] at this
+        simp [isLast, this]
+    · have : r ≠ q := fun h => notSecond (h ▸ rfl)
+      simp [this, notFirst]
+
 /-! ### Integer roundings -/
 
 /-- The integer rounding of the PTX syntax. -/
@@ -2193,6 +2231,7 @@ end AMDGPU.Lowering.Rows
 #print axioms AMDGPU.Lowering.Rows.ideal_packed_expected
 #print axioms AMDGPU.Lowering.Rows.rounded_held_expected
 #print axioms AMDGPU.Lowering.Rows.setp_step
+#print axioms AMDGPU.Lowering.Rows.setp_registers
 #print axioms AMDGPU.Lowering.Rows.setp_bits
 #print axioms AMDGPU.Lowering.Rows.convert_float_step
 #print axioms AMDGPU.Lowering.Rows.convert_float_result

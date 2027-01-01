@@ -478,8 +478,8 @@ class RequiredTableTests(unittest.TestCase):
     def test_instruction_with_exact_values_in_ptx(self):
         """A float row is `review` with its class, and never `pass`. The statement is one that imports the scope."""
         instr = "AMDGPU/Lowering/Instr"
-        names = ("IdealWordExpected", "ideal_word_expected")
-        check = contracts.Check(f"{instr}/IdealSpec.lean", *(f"AMDGPU.Lowering.Rows.{name}" for name in names))
+        names = ("ExactValueExpected", "exact_value_expected")
+        check = contracts.Check(f"{instr}/ExactValueSpec.lean", *(f"AMDGPU.Lowering.Rows.{name}" for name in names))
         rule = contracts.Contract(f"{instr}/Registered.lean", {names[0]: check}, differences=("exact-values",))
         apart = {names[0]: replace(check, statement_module=f"{instr}/IntegerRowsSpec.lean")}
 

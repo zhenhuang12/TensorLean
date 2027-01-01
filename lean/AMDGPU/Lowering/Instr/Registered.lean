@@ -319,6 +319,7 @@ namespace Fmax3
 theorem float_max3_expected : FloatMax3Expected := Rows.float_max3_expected
 theorem double_max3_expected : DoubleMax3Expected := Rows.double_max3_expected
 theorem half_max3_expected : HalfMax3Expected := Rows.half_max3_expected
+theorem pair_max3_expected : PairMax3Expected := Rows.pair_max3_expected
 theorem exact_value_expected : ExactValueExpected := Rows.exact_value_expected
 end Fmax3
 
@@ -617,6 +618,7 @@ theorem exact_divide_expected : ExactDivideExpected := Rows.exact_divide_expecte
 theorem half_extreme_expected : HalfExtremeExpected := Rows.half_extreme_expected
 theorem double_extreme_expected : DoubleExtremeExpected := Rows.double_extreme_expected
 theorem pair_op_expected : PairOpExpected := Rows.pair_op_expected
+theorem pair_extreme_expected : PairExtremeExpected := Rows.pair_extreme_expected
 theorem smaller_magnitude_expected : SmallerMagnitudeExpected := Rows.smaller_magnitude_expected
 theorem smaller_half_expected : SmallerHalfExpected := Rows.smaller_half_expected
 theorem smaller_double_expected : SmallerDoubleExpected := Rows.smaller_double_expected

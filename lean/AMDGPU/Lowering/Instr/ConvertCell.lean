@@ -1,4 +1,6 @@
 import AMDGPU.Lowering.Instr.ConvertCellSpec
+import AMDGPU.Lowering.Instr.Narrow
+import AMDGPU.Lowering.Instr.Quad
 import AMDGPU.Lowering.Instr.UnaryRows
 
 namespace AMDGPU.Lowering.Rows
@@ -14,7 +16,7 @@ def extendWord (kind : IntegerKind) (word : Nat → Word) (k : Nat) : Word :=
   if 32 * k < kind.width.bits then (if k + 1 = kind.width.regs then low else word k)
   else if kind.signed then VOp2.ashrrev.eval 31 low else 0
 
-theorem sign_fill (a : Word) : (VOp2.ashrrev.eval 31 a).toNat = if 2 ^ 31 ≤ a.toNat then 2 ^ 32 - 1 else 0 := by
+theorem sign_word_value (a : Word) : (VOp2.ashrrev.eval 31 a).toNat = if 2 ^ 31 ≤ a.toNat then 2 ^ 32 - 1 else 0 := by
   have value : (VOp2.ashrrev.eval 31 a).toInt = a.toInt / 2 ^ 31 := by
     change (a.sshiftRight 31).toInt = _
     rw [BitVec.toInt_sshiftRight, Int.shiftRight_eq_div_pow]
@@ -24,7 +26,7 @@ theorem sign_fill (a : Word) : (VOp2.ashrrev.eval 31 a).toNat = if 2 ^ 31 ≤ a.
   rw [toInt_cases, toInt_cases] at value
   split_ifs at value ⊢ <;> omega
 
-theorem byte_word (signed : Bool) (a : Word) :
+theorem extended_byte_number (signed : Bool) (a : Word) :
     (extendedByte signed a).toNat = (IntegerKind.read ⟨signed, .w8⟩ a.toNat % 2 ^ 32).toNat := by
   have value := extended_byte signed a
   have := a.isLt
@@ -44,7 +46,7 @@ theorem half_word (signed : Bool) (a : Word) :
   · split_ifs at value ⊢ <;> omega
 
 /-- The value of the first four words. -/
-def fourWords (word : Nat → Word) : ℤ :=
+def wordsNumber (word : Nat → Word) : ℤ :=
   (word 0).toNat + 2 ^ 32 * (word 1).toNat + 2 ^ 64 * (word 2).toNat + 2 ^ 96 * (word 3).toNat
 
 /-- The words of an integer that one word determines. -/
@@ -54,12 +56,12 @@ theorem split_low {value : ℤ} {low : Word} (is : low.toNat = (value % 2 ^ 32).
   interval_cases k <;> norm_num <;> split_ifs <;> omega
 
 theorem extend_byte (signed : Bool) (word : Nat → Word) (k : Nat) (small : k < 4) :
-    (extendWord ⟨signed, .w8⟩ word k).toNat = (IntegerKind.read ⟨signed, .w8⟩ (fourWords word) / 2 ^ (32 * k) % 2 ^ 32).toNat := by
-  have same : IntegerKind.read ⟨signed, .w8⟩ (fourWords word) = IntegerKind.read ⟨signed, .w8⟩ (word 0).toNat := by
-    have low : fourWords word % 2 ^ 8 = ((word 0).toNat : ℤ) % 2 ^ 8 := by unfold fourWords; omega
+    (extendWord ⟨signed, .w8⟩ word k).toNat = (IntegerKind.read ⟨signed, .w8⟩ (wordsNumber word) / 2 ^ (32 * k) % 2 ^ 32).toNat := by
+  have same : IntegerKind.read ⟨signed, .w8⟩ (wordsNumber word) = IntegerKind.read ⟨signed, .w8⟩ (word 0).toNat := by
+    have low : wordsNumber word % 2 ^ 8 = ((word 0).toNat : ℤ) % 2 ^ 8 := by unfold wordsNumber; omega
     cases signed <;> simp only [IntegerKind.read, IntegerWidth.bits, Bool.false_eq_true, false_and, true_and, ite_false, ite_true] <;>
       (try split_ifs) <;> omega
-  have value := byte_word signed (word 0)
+  have value := extended_byte_number signed (word 0)
   rw [same]
   rcases Nat.eq_zero_or_pos k with rfl | upper
   · rw [Nat.mul_zero, pow_zero, Int.ediv_one, ← value]; rfl
@@ -74,7 +76,7 @@ theorem extend_byte (signed : Bool) (word : Nat → Word) (k : Nat) (small : k <
     rw [split_low value range k upper small]
     simp only [extendWord, IntegerWidth.bits, beyond, ite_false]
     cases signed with
-    | true => simp only [ite_true]; exact sign_fill _
+    | true => simp only [ite_true]; exact sign_word_value _
     | false =>
       have := positive rfl
       simp only [Bool.false_eq_true, ite_false]
@@ -82,9 +84,9 @@ theorem extend_byte (signed : Bool) (word : Nat → Word) (k : Nat) (small : k <
       rfl
 
 theorem extend_half (signed : Bool) (word : Nat → Word) (k : Nat) (small : k < 4) :
-    (extendWord ⟨signed, .w16⟩ word k).toNat = (IntegerKind.read ⟨signed, .w16⟩ (fourWords word) / 2 ^ (32 * k) % 2 ^ 32).toNat := by
-  have same : IntegerKind.read ⟨signed, .w16⟩ (fourWords word) = IntegerKind.read ⟨signed, .w16⟩ (word 0).toNat := by
-    have low : fourWords word % 2 ^ 16 = ((word 0).toNat : ℤ) % 2 ^ 16 := by unfold fourWords; omega
+    (extendWord ⟨signed, .w16⟩ word k).toNat = (IntegerKind.read ⟨signed, .w16⟩ (wordsNumber word) / 2 ^ (32 * k) % 2 ^ 32).toNat := by
+  have same : IntegerKind.read ⟨signed, .w16⟩ (wordsNumber word) = IntegerKind.read ⟨signed, .w16⟩ (word 0).toNat := by
+    have low : wordsNumber word % 2 ^ 16 = ((word 0).toNat : ℤ) % 2 ^ 16 := by unfold wordsNumber; omega
     cases signed <;> simp only [IntegerKind.read, IntegerWidth.bits, Bool.false_eq_true, false_and, true_and, ite_false, ite_true] <;>
       (try split_ifs) <;> omega
   have value := half_word signed (word 0)
@@ -102,53 +104,53 @@ theorem extend_half (signed : Bool) (word : Nat → Word) (k : Nat) (small : k <
     rw [split_low value range k upper small]
     simp only [extendWord, IntegerWidth.bits, beyond, ite_false]
     cases signed with
-    | true => simp only [ite_true]; exact sign_fill _
+    | true => simp only [ite_true]; exact sign_word_value _
     | false =>
       have := positive rfl
       simp only [Bool.false_eq_true, ite_false]
       rw [ite_eq_right (by omega)]
       rfl
 
-theorem zero_word : (0 : Word).toNat = 0 := rfl
+theorem cell_zero : (0 : Word).toNat = 0 := rfl
 
 theorem extend_single (signed : Bool) (word : Nat → Word) (k : Nat) (small : k < 4) :
-    (extendWord ⟨signed, .w32⟩ word k).toNat = (IntegerKind.read ⟨signed, .w32⟩ (fourWords word) / 2 ^ (32 * k) % 2 ^ 32).toNat := by
+    (extendWord ⟨signed, .w32⟩ word k).toNat = (IntegerKind.read ⟨signed, .w32⟩ (wordsNumber word) / 2 ^ (32 * k) % 2 ^ 32).toNat := by
   have b0 := (word 0).isLt
   have b1 := (word 1).isLt
   have b2 := (word 2).isLt
   have b3 := (word 3).isLt
-  have fill := sign_fill (word 0)
-  have zero := zero_word
+  have fill := sign_word_value (word 0)
+  have zero := cell_zero
   interval_cases k <;> cases signed <;>
-    norm_num [extendWord, IntegerKind.read, IntegerWidth.bits, IntegerWidth.regs, fourWords, fill, zero] <;>
+    norm_num [extendWord, IntegerKind.read, IntegerWidth.bits, IntegerWidth.regs, wordsNumber, fill, zero] <;>
     (try split_ifs) <;> omega
 
 theorem extend_pair (signed : Bool) (word : Nat → Word) (k : Nat) (small : k < 4) :
-    (extendWord ⟨signed, .w64⟩ word k).toNat = (IntegerKind.read ⟨signed, .w64⟩ (fourWords word) / 2 ^ (32 * k) % 2 ^ 32).toNat := by
+    (extendWord ⟨signed, .w64⟩ word k).toNat = (IntegerKind.read ⟨signed, .w64⟩ (wordsNumber word) / 2 ^ (32 * k) % 2 ^ 32).toNat := by
   have b0 := (word 0).isLt
   have b1 := (word 1).isLt
   have b2 := (word 2).isLt
   have b3 := (word 3).isLt
-  have fill := sign_fill (word 1)
-  have zero := zero_word
+  have fill := sign_word_value (word 1)
+  have zero := cell_zero
   interval_cases k <;> cases signed <;>
-    norm_num [extendWord, IntegerKind.read, IntegerWidth.bits, IntegerWidth.regs, fourWords, fill, zero] <;>
+    norm_num [extendWord, IntegerKind.read, IntegerWidth.bits, IntegerWidth.regs, wordsNumber, fill, zero] <;>
     (try split_ifs) <;> omega
 
 theorem extend_quad (signed : Bool) (word : Nat → Word) (k : Nat) (small : k < 4) :
-    (extendWord ⟨signed, .w128⟩ word k).toNat = (IntegerKind.read ⟨signed, .w128⟩ (fourWords word) / 2 ^ (32 * k) % 2 ^ 32).toNat := by
+    (extendWord ⟨signed, .w128⟩ word k).toNat = (IntegerKind.read ⟨signed, .w128⟩ (wordsNumber word) / 2 ^ (32 * k) % 2 ^ 32).toNat := by
   have b0 := (word 0).isLt
   have b1 := (word 1).isLt
   have b2 := (word 2).isLt
   have b3 := (word 3).isLt
-  have fill := sign_fill (word 3)
-  have zero := zero_word
+  have fill := sign_word_value (word 3)
+  have zero := cell_zero
   interval_cases k <;> cases signed <;>
-    norm_num [extendWord, IntegerKind.read, IntegerWidth.bits, IntegerWidth.regs, fourWords, fill, zero] <;>
+    norm_num [extendWord, IntegerKind.read, IntegerWidth.bits, IntegerWidth.regs, wordsNumber, fill, zero] <;>
     (try split_ifs) <;> omega
 
 theorem extend_word (kind : IntegerKind) (word : Nat → Word) (k : Nat) (small : k < 4) :
-    (extendWord kind word k).toNat = (kind.read (fourWords word) / 2 ^ (32 * k) % 2 ^ 32).toNat := by
+    (extendWord kind word k).toNat = (kind.read (wordsNumber word) / 2 ^ (32 * k) % 2 ^ 32).toNat := by
   obtain ⟨signed, width⟩ := kind
   cases width with
   | w8 => exact extend_byte signed word k small
@@ -156,12 +158,6 @@ theorem extend_word (kind : IntegerKind) (word : Nat → Word) (k : Nat) (small 
   | w32 => exact extend_single signed word k small
   | w64 => exact extend_pair signed word k small
   | w128 => exact extend_quad signed word k small
-
-theorem evalSteps_append (sources : List Word) (bits : List Bool) (active : Bool) (first second : List Step) :
-    ∀ env, evalSteps sources bits active env (first ++ second) = evalSteps sources bits active (evalSteps sources bits active env first) second := by
-  induction first with
-  | nil => intro env; rfl
-  | cons step rest known => intro env; exact known _
 
 theorem source_stage (kind : IntegerKind) (count : Nat) (counts : count = 1 ∨ count = 2 ∨ count = 4) (words : List Word) :
     evalSteps words [] true {} ((List.range count).map (extendStep kind .src (.tmp (kind.width.regs - 1)))) =
@@ -192,19 +188,10 @@ theorem convert_cell_eval (source result : IntegerKind) (count : Nat) (counts : 
 
 theorem regs_cases (width : IntegerWidth) : width.regs = 1 ∨ width.regs = 2 ∨ width.regs = 4 := by cases width <;> simp [IntegerWidth.regs]
 
-theorem regCount_words (count : Nat) : regCount (List.replicate count .w32) = count := by
-  simp [regCount, RegWidth.regs]
-
-theorem values_words : ∀ words : List Word, values (List.replicate words.length .w32) words = words.map BitVec.toNat
-  | [] => rfl
-  | word :: rest => by
-    rw [List.length_cons, List.replicate_succ, values, List.map_cons]
-    exact congrArg (word.toNat :: ·) (values_words rest)
-
 /-- The low bits of the words of an integer. -/
 theorem four_low (z : ℤ) (word : Nat → Word) (count : Nat) (counts : count = 1 ∨ count = 2 ∨ count = 4)
-    (is : ∀ k < count, (word k).toNat = (z / 2 ^ (32 * k) % 2 ^ 32).toNat) : fourWords word % 2 ^ (32 * count) = z % 2 ^ (32 * count) := by
-  unfold fourWords
+    (is : ∀ k < count, (word k).toNat = (z / 2 ^ (32 * k) % 2 ^ 32).toNat) : wordsNumber word % 2 ^ (32 * count) = z % 2 ^ (32 * count) := by
+  unfold wordsNumber
   have first := is 0 (by omega)
   rcases counts with rfl | rfl | rfl
   · norm_num at first ⊢; omega
@@ -223,12 +210,12 @@ theorem read_low (kind : IntegerKind) (x y : ℤ) (count : Nat) (enough : kind.w
     rw [← Int.emod_emod_of_dvd x divides, same, Int.emod_emod_of_dvd y divides]
   simp only [IntegerKind.read, low]
 
-theorem joined_four : ∀ words : List Word, words.length ≤ 4 → joinWords (words.map BitVec.toNat) = fourWords (words.getD · 0)
-  | [], _ => by simp [joinWords, fourWords]
-  | [a], _ => by simp [joinWords, fourWords]
-  | [a, b], _ => by simp [joinWords, fourWords]
-  | [a, b, c], _ => by simp [joinWords, fourWords]; ring
-  | [a, b, c, d], _ => by simp [joinWords, fourWords]; ring
+theorem joined_four : ∀ words : List Word, words.length ≤ 4 → joinWords (words.map BitVec.toNat) = wordsNumber (words.getD · 0)
+  | [], _ => by simp [joinWords, wordsNumber]
+  | [a], _ => by simp [joinWords, wordsNumber]
+  | [a, b], _ => by simp [joinWords, wordsNumber]
+  | [a, b, c], _ => by simp [joinWords, wordsNumber]; ring
+  | [a, b, c, d], _ => by simp [joinWords, wordsNumber]; ring
   | _ :: _ :: _ :: _ :: _ :: _, long => by simp at long; omega
 
 theorem convert_cell_expected : ConvertCellExpected := by
