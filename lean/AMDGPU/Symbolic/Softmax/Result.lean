@@ -388,15 +388,25 @@ theorem BlockLoop.Values.logSum {lane : Fin 64} (holds : loop.Values target G en
   rw [logSum_eq _ _ some_] at near
   exact ⟨s, number, near⟩
 
+/-- The order of the operands does not matter for a product that is a number. -/
+theorem quotient_eval (swapped : Bool) {factor : Id} {sums : List Id} (g : ℕ) (lane : Fin 64)
+    (number : F32.isNaN (F32.mul target (G.value env factor lane) (G.value env (nth sums g) lane)) = false) :
+    (shareTerm target swapped factor sums g).eval env (G.value env) lane =
+      F32.mul target (G.value env factor lane) (G.value env (nth sums g) lane) := by
+  cases swapped
+  · simp only [shareTerm, Bool.false_eq_true, ite_false, Term.eval, Op.eval, LaneOp.eval, List.map_cons, List.map_nil]
+  · simp only [shareTerm, ite_true, Term.eval, Op.eval, LaneOp.eval, List.map_cons, List.map_nil]
+    exact (mul_comm_of (by simpa [F32.isNaN] using number)).symm
+
 /-! ### gfx950 -/
 
 section
 
 variable {loop : Loop} {i : ℕ} {Q K : Rows}
 
-theorem pair_value (env : Env) (lane : Fin 64) (factor : Id) (sums : List Id) (g : ℕ) {e : ℕ} (two : e < 2) :
-    ((pairTerm target factor sums g).eval env (G.value env) lane).extractLsb' (16 * e) 16 =
-      F32.toBf16 target (F32.mul target (G.value env factor lane) (G.value env (nth sums (g + e)) lane)) := by
+theorem pair_value (env : Env) (lane : Fin 64) (swapped : Bool) (factor : Id) (sums : List Id) (g : ℕ) {e : ℕ} (two : e < 2) :
+    ((pairTerm target swapped factor sums g).eval env (G.value env) lane).extractLsb' (16 * e) 16 =
+      F32.toBf16 target ((shareTerm target swapped factor sums (g + e)).eval env (G.value env) lane) := by
   simp only [pairTerm, Term.eval, Op.eval, LaneOp.eval, VOp2.eval, List.map_cons, List.map_nil]
   interval_cases e
   · exact low_append _ _
@@ -406,9 +416,9 @@ theorem pair_value (env : Env) (lane : Fin 64) (factor : Id) (sums : List Id) (g
 theorem output_half (wf : G.Wf) (ok : loop.ok target G = true) (env : Env) (lane : Fin 64) {k j e : ℕ} (hk : k < 8)
     (hj : j < 4) (he : e < 2) :
     ∃ from_ : Fin 64, from_.val = lane % 32 + 32 * (j / 2) ∧
-      (G.value env (nth loop.outputs (4 * k + j)) lane).extractLsb' (16 * e) 16 = F32.toBf16 target (F32.mul target
-        (G.value env loop.factor from_)
-          (G.value env (nth loop.last.sums (8 * k + (4 * (lane / 32) + 2 * (j % 2)) + e)) from_)) := by
+      (G.value env (nth loop.outputs (4 * k + j)) lane).extractLsb' (16 * e) 16 = F32.toBf16 target
+        ((shareTerm target loop.swapped loop.factor loop.last.sums (8 * k + (4 * (lane / 32) + 2 * (j % 2)) + e)).eval env
+          (G.value env) from_) := by
   unfold Loop.ok at ok
   simp only [Bool.and_eq_true] at ok
   have ok := List.all_eq_true.mp (List.all_eq_true.mp ok.2.2.2 k (List.mem_range.mpr hk)) j (List.mem_range.mpr hj)
@@ -418,16 +428,16 @@ theorem output_half (wf : G.Wf) (ok : loop.ok target G = true) (env : Env) (lane
       show BitVec.ofNat 32 32 = (32 : Word) from rfl, low_flag, first, show ((1 : Word) = 0) = False by decide]
   · refine ⟨lane, by omega, ?_⟩
     rw [show lane.val / 32 = 0 by omega, Nat.mul_zero, Nat.zero_add]
-    exact pair_value env _ _ _ _ he
-  · refine ⟨Fin.ofNat 64 (lane + 32), ?_, (pair_value env _ _ _ _ he).trans ?_⟩
+    exact pair_value env _ _ _ _ _ he
+  · refine ⟨Fin.ofNat 64 (lane + 32), ?_, (pair_value env _ _ _ _ _ he).trans ?_⟩
     · simp; omega
     · rw [show lane.val / 32 = 0 by omega, Nat.mul_zero, Nat.zero_add]
-  · refine ⟨Fin.ofNat 64 (lane + 32), ?_, (pair_value env _ _ _ _ he).trans ?_⟩
+  · refine ⟨Fin.ofNat 64 (lane + 32), ?_, (pair_value env _ _ _ _ _ he).trans ?_⟩
     · simp; omega
     · rw [show lane.val / 32 = 1 by omega]
   · refine ⟨lane, by omega, ?_⟩
     rw [show lane.val / 32 = 1 by omega]
-    exact pair_value env _ _ _ _ he
+    exact pair_value env _ _ _ _ _ he
 
 /-- A row of a wave with the keys and values of all blocks. `sees` says which keys the row sees. -/
 structure Loop.Holds (loop : Loop) (target : AMDGPU.Target) (G : Graph) (env : Env) (i : ℕ) (Q K V : Rows)
@@ -465,11 +475,12 @@ theorem Loop.output_value {lane : Fin 64} (holds : loop.Holds target G env i Q K
         5 / 100 * meanSize (score Q K (32 * i + lane % 32)) (fun key => V key c) (seenKeys sees loop.reach) +
           1 / 100000 := by
   obtain ⟨from_, at_, word⟩ := output_half holds.wf holds.ok env lane hk hj he
-  obtain ⟨-, b, number, near⟩ := (holds.values close transpose).mean_near accurate (k := k / 2)
+  obtain ⟨product, b, number, near⟩ := (holds.values close transpose).mean_near accurate (k := k / 2)
     (g := 8 * (k % 2) + (4 * (lane / 32) + 2 * (j % 2)) + e) (by omega) (by omega) (lane := from_) (by omega) (c := c)
     (by omega)
   rw [show 16 * (k / 2) + (8 * (k % 2) + (4 * (lane.val / 32) + 2 * (j % 2)) + e) =
-    8 * k + (4 * (lane.val / 32) + 2 * (j % 2)) + e by omega, ← word] at number
+    8 * k + (4 * (lane.val / 32) + 2 * (j % 2)) + e by omega] at product number
+  rw [← quotient_eval loop.swapped _ _ product, ← word] at number
   exact ⟨b, number, near⟩
 
 /-- The logarithm of the sum of `e ^ score`. -/
