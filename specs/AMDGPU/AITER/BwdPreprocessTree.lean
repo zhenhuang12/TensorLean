@@ -33,7 +33,7 @@ def wordPlaces (G : Graph) (log : Log (Option Wide)) (id : Id) : Option Factor :
   match G.get id with
   | some ⟨.readBuffer false delta, [low, high, offset, records']⟩ =>
     bif G.const? records' == some records && (delta % 2).beq 0 then
-      (s.pointer G low high).bind fun pointer => (G.wideMasked log depth offset).bind fun masked =>
+      (s.pointer G low high).bind fun pointer => (G.wideMasked log guardDepth offset).bind fun masked =>
         bif pointer.beq 0 || pointer.beq 2 then
           (s.wideInputPlace (strides pointer) masked).map fun place =>
             ⟨pointer, masked.guard.on, place.1, place.2, delta / 2⟩
@@ -137,7 +137,7 @@ def treesOk (G : Graph) (factors : Log Factor) (target : Target) (tree : DotTree
 def deltaOk (G : Graph) (log : Log (Option Wide)) (bytes : Nat) (rows : List Nat) (places : Places)
     (wave final : Nat) : Event → Bool
   | .access _ (.store _ _ (.buffer _ _ offset _) data _) =>
-    match (G.wideMasked log depth offset).bind fun masked =>
+    match (G.wideMasked log guardDepth offset).bind fun masked =>
         (s.wideDeltaPlace masked).map (masked.guard.on, ·), data with
     | some (on, m), [(0, stored)] =>
       match G.get stored with

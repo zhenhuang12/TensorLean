@@ -93,7 +93,7 @@ theorem fresh_of (starts : Starts (s.abi kernargBytes shared) firmware l.kernarg
       · exact (append_halves _ _).2.symm.trans (congrArg (BitVec.extractLsb' 32 32) all) }
 
 theorem Fresh.atEntry {g : Ids} {wave : Nat} {regs : Regs} (fresh : s.Fresh l g wave regs)
-    (seen : Seen s l g) (arguments : ∀ k < s.preloaded, regs.sgpr (2 + k) = word l k) {env : Env}
+    (seen : Seen s l g) (arguments : ∀ k < s.preloaded, regs.sgpr (2 + k) = dword l k) {env : Env}
     (same : env.regs = regs) (global : env.global = l.memory) : s.AtEntry l g env wave := by
   subst same
   refine ⟨fresh.kernarg, arguments, fresh.ids, fresh.items, global, seen.batch, fun varlen => ?_⟩
@@ -112,7 +112,7 @@ theorem fresh_wave (starts : Starts (s.abi kernargBytes shared) firmware l.kerna
 
 theorem preloaded_words (starts : Starts (s.abi kernargBytes shared) .preloading l.kernarg start)
     (global : start.global = l.memory) (g : grid.Group) (i : Fin num_warps) (k : Nat) (small : k < s.preloaded) :
-    (start.wave g i).regs.sgpr (2 + k) = word l k := by
+    (start.wave g i).regs.sgpr (2 + k) = dword l k := by
   refine (starts.wave g i).user (2 + k) _ ?_
   have pointer : (s.abi kernargBytes shared).pointerWords
       (dispatch num_warps grid l.kernarg start.global) = Lowering.halves (BitVec.ofNat 64 l.kernarg.toNat) := by
@@ -121,7 +121,7 @@ theorem preloaded_words (starts : Starts (s.abi kernargBytes shared) .preloading
   rw [List.getElem?_append_right (by simp [Lowering.halves])]
   simp only [Lowering.Abi.preloadWords, Lowering.halves, List.length_cons, List.length_nil, List.getElem?_map]
   rw [show 2 + k - (0 + 1 + 1) = k by omega, List.getElem?_range (by exact small)]
-  simp only [Option.map_some, Memory.read, dispatch, abi, word, ← global]
+  simp only [Option.map_some, Memory.read, dispatch, abi, dword, ← global]
   simp [Nat.add_assoc]
 
 /-- Where the main code starts, with the registers of every wave. -/

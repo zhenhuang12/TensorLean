@@ -55,86 +55,128 @@ theorem rounds_listed {rounds : List Round} {G : Graph} {places : Places} {waves
 
 end Shape
 
-macro "check_rounds " name:ident waves:num rounds:num shape:term:max target:term:max words:term:max
-    descriptor:term:max kernargs:term:max kernargBytes:num shared:num : command => do
-  let part (suffix : String) : Ident := mkIdent (name.getId ++ .mkSimple suffix)
-  let addresses := part "addresses"
-  let run := mkIdent (name.getId ++ `addresses ++ `run)
-  let table := part "table"
-  let reduction := part "reduction"
-  let found := part "sums"
-  let storing := part "storing"
-  let factors (wave : Nat) := part s!"factors{wave}"
-  let last ← `(($run).1)
+/-- What the parts of a check refer to, by the name of the check. -/
+structure RoundTerms where
+  run : Ident
+  reduction : Ident
+  sums : Ident
+  table : Ident
+  storing : Ident
+  rounds : Array Ident
+
+def partOf (name : Ident) (suffix : String) : Ident := mkIdent (name.getId ++ .mkSimple suffix)
+
+def roundTerms (name : Ident) (rounds : Nat) : RoundTerms where
+  run := mkIdent (name.getId ++ `addresses ++ `run)
+  reduction := partOf name "reduction"
+  sums := partOf name "sums"
+  table := partOf name "table"
+  storing := partOf name "storing"
+  rounds := (List.range rounds).toArray.map fun index => partOf name s!"round{index}"
+
+/-- A proof for each element of a list. -/
+def eachOf (proofs : List Ident) : MacroM Lean.Term := do
+  let mut each ← `(List.forall_mem_nil _)
+  for proof in proofs.reverse do
+    each ← `(List.forall_mem_cons.mpr ⟨$proof, $each⟩)
+  return each
+
+def deeply (commands : Array (TSyntax `command)) : MacroM (TSyntax `command) := do
+  return ⟨mkNullNode (← commands.mapM fun command => `(command| set_option maxRecDepth 100000 in $command))⟩
+
+/-- The run, the addresses, and everything about LDS. The first of the three parts of `check_rounds`. They may be
+in modules of their own, so that each needs less memory. -/
+macro "check_rounds_start " name:ident waves:num rounds:num shape:term:max target:term:max words:term:max
+    shared:num : command => do
+  let part := partOf name
+  let terms := roundTerms name rounds.getNat
+  let (run, table, storing) := (terms.run, terms.table, terms.storing)
   let events ← `(($run).2)
   let G ← `(($run).1.regs.graph)
   let places ← `(NumberTable.places $table)
-  let waveNumbers := List.range waves.getNat
-  let roundNumbers := List.range rounds.getNat
-  let round (index : Nat) := part s!"round{index}"
-  let roundNames := roundNumbers.toArray.map round
-  let mut commands := #[← `(check_addresses $addresses $waves $shape $target $words)]
-  for index in roundNumbers do
+  let list ← `([$[$(terms.rounds)],*])
+  let mut commands := #[← `(check_addresses $(part "addresses") $waves $shape $target $words)]
+  for (round, index) in terms.rounds.zipIdx do
     let number := Syntax.mkNumLit (toString index)
-    commands := commands.push (← `(evaluate_def $(round index) := orFail "a round"
-      (Shape.roundsOf $shape $last $events)[$number]?))
-  let list ← `([$[$roundNames],*])
+    commands := commands.push (← `(evaluate_def $round := orFail "a round"
+      (Shape.roundsOf $shape ($run).1 $events)[$number]?))
   commands := commands ++ #[
-    ← `(evaluate_def $reduction := orFail "the reduction" (Shape.reductionOf $shape $last $events $list)),
-    ← `(evaluate_def $found := orFail "the sums" (Shape.sumsOf $last $reduction)),
+    ← `(evaluate_def $(terms.reduction) := orFail "the reduction"
+      (Shape.reductionOf $shape ($run).1 $events $list)),
+    ← `(evaluate_def $(terms.sums) := orFail "the sums" (Shape.sumsOf ($run).1 $(terms.reduction))),
     ← `(evaluate_def $table := orFail "the table" (some (numberTable $G $waves $events))),
     ← `(evaluate_def $storing := orFail "the intervals" (some (List.map Round.interval $list))),
     ← `(theorem $(part "placed") : placesOk $G known depth $waves $places = true := by kernel_rfl),
-    ← `(theorem $(part "timely") : timely $G (Shape.boundsOf $last) $events = true := by kernel_rfl),
+    ← `(theorem $(part "timely") : timely $G (Shape.boundsOf ($run).1) $events = true := by kernel_rfl),
     ← `(theorem $(part "spares") : List.all $events (ldsEventSpares $storing) = true := by kernel_rfl),
     ← `(theorem $(part "loaded") : (($events).all fun event => isGlobal event ||
       ldsEventOk $G $places $waves $shared $storing event) = true := by kernel_rfl)]
-  for index in roundNumbers do
+  for (round, index) in terms.rounds.zipIdx do
     commands := commands.push (← `(theorem $(part s!"stored{index}") :
-      Round.ok $(round index) $G $places $waves $events = true := by kernel_rfl))
-  let all (proofs : List Ident) := do
-    let mut each ← `(List.forall_mem_nil _)
-    for proof in proofs.reverse do
-      each ← `(List.forall_mem_cons.mpr ⟨$proof, $each⟩)
-    return each
-  for wave in waveNumbers do
-    let number := Syntax.mkNumLit (toString wave)
-    let log ← `(Graph.wides $G (Shape.uniform $shape $G $number))
+      Round.ok $round $G $places $waves $events = true := by kernel_rfl))
+  deeply commands
+
+/-- The sums that one wave stores and loads. -/
+macro "check_rounds_wave " name:ident wave:num rounds:num shape:term:max target:term:max : command => do
+  let part := partOf name
+  let terms := roundTerms name rounds.getNat
+  let (run, reduction) := (terms.run, terms.reduction)
+  let last ← `(($run).1)
+  let events ← `(($run).2)
+  let G ← `(($run).1.regs.graph)
+  let places ← `(NumberTable.places $(terms.table))
+  let log ← `(Graph.wides $G (Shape.uniform $shape $G $wave))
+  let index := wave.getNat
+  let factors := part s!"factors{index}"
+  let mut commands := #[
+    ← `(evaluate_def $factors := orFail "the factors" (some (Shape.factors $shape $G $log))),
+    ← `(theorem $(part s!"found{index}") : Shape.factors $shape $G $log = $factors := by kernel_rfl),
+    ← `(theorem $(part s!"deltas{index}") : ($events).all (Shape.deltaOk $shape $G $log
+      (4 * List.length (Reduction.rows $reduction ($last).interval)) (Reduction.rows $reduction ($last).interval)
+        $places $wave ($last).interval) = true := by kernel_rfl)]
+  for (round, number) in terms.rounds.zipIdx do
     commands := commands ++ #[
-      ← `(evaluate_def $(factors wave) := orFail "the factors" (some (Shape.factors $shape $G $log))),
-      ← `(theorem $(part s!"found{wave}") : Shape.factors $shape $G $log = $(factors wave) := by kernel_rfl),
-      ← `(theorem $(part s!"deltas{wave}") : ($events).all (Shape.deltaOk $shape $G $log
-        (4 * List.length (Reduction.rows $reduction ($last).interval)) (Reduction.rows $reduction ($last).interval)
-          $places $number ($last).interval) = true := by kernel_rfl)]
-    for index in roundNumbers do
-      commands := commands ++ #[
-        ← `(theorem $(part s!"sums{wave}_{index}") : Shape.roundReduces $shape $G $(factors wave) $target $places
-          $reduction $(round index) $events $number = true := by kernel_rfl),
-        ← `(theorem $(part s!"reduced{wave}_{index}") : Shape.roundReduces $shape $G (Shape.factors $shape $G $log)
-          $target $places $reduction $(round index) $events $number = true :=
-            Shape.factors_reduce $(part s!"found{wave}") $(part s!"sums{wave}_{index}"))]
-    let each ← all (roundNumbers.map fun index => part s!"reduced{wave}_{index}")
-    commands := commands.push (← `(theorem $(part s!"reduced{wave}") : ∀ round ∈ $list,
-      Shape.roundReduces $shape $G (Shape.factors $shape $G $log) $target $places $reduction round $events
-        $number = true := $each))
+      ← `(theorem $(part s!"sums{index}_{number}") : Shape.roundReduces $shape $G $factors $target $places
+        $reduction $round $events $wave = true := by kernel_rfl),
+      ← `(theorem $(part s!"reduced{index}_{number}") : Shape.roundReduces $shape $G (Shape.factors $shape $G $log)
+        $target $places $reduction $round $events $wave = true :=
+          Shape.factors_reduce $(part s!"found{index}") $(part s!"sums{index}_{number}"))]
+  let each ← eachOf ((List.range terms.rounds.size).map fun number => part s!"reduced{index}_{number}")
+  commands := commands.push (← `(theorem $(part s!"reduced{index}") : ∀ round ∈ [$[$(terms.rounds)],*],
+    Shape.roundReduces $shape $G (Shape.factors $shape $G $log) $target $places $reduction round $events
+      $wave = true := $each))
+  deeply commands
+
+/-- All parts together. -/
+macro "check_rounds_join " name:ident waves:num rounds:num shape:term:max target:term:max words:term:max
+    descriptor:term:max kernargs:term:max kernargBytes:num shared:num : command => do
+  let part := partOf name
+  let terms := roundTerms name rounds.getNat
+  let (run, reduction, found, storing) := (terms.run, terms.reduction, terms.sums, terms.storing)
+  let last ← `(($run).1)
+  let events ← `(($run).2)
+  let G ← `(($run).1.regs.graph)
+  let places ← `(NumberTable.places $(terms.table))
+  let list ← `([$[$(terms.rounds)],*])
+  let waveNumbers := List.range waves.getNat
   let numbers := waveNumbers.toArray.map fun wave => Syntax.mkNumLit (toString wave)
   let log ← `(Graph.wides $G (Shape.uniform $shape $G wave))
-  commands := commands ++ #[
+  deeply #[
     ← `(theorem $(part "numbers") : List.range (Shape.waves $shape) = [$[$numbers],*] := by kernel_rfl),
     ← `(theorem $(part "reduces") : ∀ wave < Shape.waves $shape, ∀ round ∈ $list, Shape.roundReduces $shape $G
       (Shape.factors $shape $G $log) $target $places $reduction round $events wave = true :=
-        Shape.every_wave $(part "numbers") $(← all (waveNumbers.map fun wave => part s!"reduced{wave}"))),
+        Shape.every_wave $(part "numbers") $(← eachOf (waveNumbers.map fun wave => part s!"reduced{wave}"))),
     ← `(theorem $(part "deltas") : ∀ wave < Shape.waves $shape, ($events).all (Shape.deltaOk $shape $G $log
       (4 * List.length (Reduction.rows $reduction ($last).interval)) (Reduction.rows $reduction ($last).interval)
         $places wave ($last).interval) = true :=
-      Shape.every_wave $(part "numbers") $(← all (waveNumbers.map fun wave => part s!"deltas{wave}"))),
+      Shape.every_wave $(part "numbers") $(← eachOf (waveNumbers.map fun wave => part s!"deltas{wave}"))),
     ← `(theorem $(part "intervals") : List.map Round.interval $list = $storing := by kernel_rfl),
     ← `(theorem $(part "widths") : (List.all $list fun round =>
       (Round.widthAt $list round.interval).beq round.width) = true := by kernel_rfl),
     ← `(theorem $(part "listed") : roundsOk $list $G $places $waves $shared $events = true :=
-      Shape.rounds_listed $(part "intervals") $(← all (roundNumbers.map fun index => part s!"stored{index}"))
-        $(part "widths") $(part "spares") $(part "loaded"))]
-  commands := commands ++ #[
+      Shape.rounds_listed $(part "intervals")
+        $(← eachOf ((List.range terms.rounds.size).map fun index => part s!"stored{index}"))
+        $(part "widths") $(part "spares") $(part "loaded")),
     ← `(theorem $(part "code") : Shape.codeOk $target $words = true := by kernel_rfl),
     ← `(theorem $(part "prologue") : prologueOk $target $words 64 (Shape.preloaded $shape) $kernargBytes = true := by
       kernel_rfl),
@@ -149,7 +191,7 @@ macro "check_rounds " name:ident waves:num rounds:num shape:term:max target:term
     preloads := by decide
     finished := by kernel_rfl
     timely := ⟨_, $(part "timely")⟩
-    addresses := $addresses
+    addresses := $(part "addresses")
     scalar := $(part "scalar")
     tree := Reduction.treeOf_reduces $(part "whole") (by decide +kernel) (by decide)
     numbers := $(part "placed")
@@ -159,6 +201,15 @@ macro "check_rounds " name:ident waves:num rounds:num shape:term:max target:term
     whole := $(part "whole")
     reduces := $(part "reduces")
     deltas := $(part "deltas"))]
-  return ⟨mkNullNode (← commands.mapM fun command => `(command| set_option maxRecDepth 100000 in $command))⟩
+
+/-- The three parts in one module. -/
+macro "check_rounds " name:ident waves:num rounds:num shape:term:max target:term:max words:term:max
+    descriptor:term:max kernargs:term:max kernargBytes:num shared:num : command => do
+  let mut commands := #[← `(check_rounds_start $name $waves $rounds $shape $target $words $shared)]
+  for wave in List.range waves.getNat do
+    commands := commands.push (← `(check_rounds_wave $name $(Syntax.mkNumLit (toString wave)) $rounds $shape $target))
+  commands := commands.push (← `(check_rounds_join $name $waves $rounds $shape $target $words $descriptor $kernargs
+    $kernargBytes $shared))
+  return ⟨mkNullNode commands⟩
 
 end AMDGPU.AITER.BwdPreprocess.Addresses

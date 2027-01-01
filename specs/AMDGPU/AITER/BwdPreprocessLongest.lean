@@ -22,8 +22,9 @@ theorem wideCount_longest : (s.withLongest one).wideCount = s.wideCount := by
 
 theorem guarded_longest (masked : WideMasked) (m : Nat) :
     (s.withLongest one).guarded masked m = s.guarded masked m := by
-  delta guarded
+  delta guarded beyondOne
   rw [wideCount_longest varlen]
+  simp only [varlen, Bool.not_true, Bool.and_false, Bool.false_and]
   rfl
 
 theorem wideInputPlace_longest (first : Nat) (masked : WideMasked) :

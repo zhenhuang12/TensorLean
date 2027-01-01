@@ -57,7 +57,7 @@ theorem packed_safe : packed.PtxSafe := by change 128 * (131200 + 128 * 2) ≤ 2
 
 theorem dense_pre : dense.Pre BwdPreprocess.Source.capturedKernargs 80 where
   domain := dense_domain
-  fit := by change denseCall.arguments.Fit; decide
+  fit := by change denseCall.arguments.LengthsFit; decide
   passed := by unfold Launch.Passed; decide +kernel
   kernarg_aligned := by decide
   addresses := by decide
@@ -74,7 +74,7 @@ theorem packed_offset (b : Nat) (small : b ≤ 2) : packed.offset b = 65600 * b 
 
 theorem packed_pre : packed.Pre Packed.Wrap.capturedKernargs 88 where
   domain := packed_domain
-  fit := by change packedCall.arguments.Fit; decide
+  fit := by change packedCall.arguments.LengthsFit; decide
   passed := by unfold Launch.Passed; decide +kernel
   kernarg_aligned := by decide
   addresses := by decide

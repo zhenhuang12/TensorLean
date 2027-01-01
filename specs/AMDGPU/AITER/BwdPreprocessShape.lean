@@ -18,7 +18,7 @@ open _root_.AMDGPU.AITER.BwdPreprocess.Select
 namespace Shape
 
 /-- The shape of a code object for a variant and a config. -/
-def of (variant : Variant) (config : Config) (preloaded : Nat) : Shape :=
+def of (variant : Variant) (config : Config) (preloaded : Nat) (wide : Nat := 0) : Shape :=
   let flags : Bool × Bool × Bool × Bool × Bool := match variant.lengths with
     | .single => (false, true, true, true, false)
     | .oneQuery => (false, false, true, true, false)
@@ -26,26 +26,36 @@ def of (variant : Variant) (config : Config) (preloaded : Nat) : Shape :=
     | .multiple => (false, false, false, false, true)
     | .packed oneRow oneLongest _ => (true, false, oneRow, oneLongest, false)
   ⟨config.numWarps, config.preBlock, variant.headDim.value, flags.1, flags.2.1, flags.2.2.1, flags.2.2.2.1,
-    flags.2.2.2.2, preloaded⟩
+    flags.2.2.2.2, preloaded, wide⟩
+
+/-- Offset and size of stride `k` of the inputs. -/
+def stride (s : Shape) (k : Nat) : Nat × Nat := (4 * s.position (6 + k), if s.wide.testBit k then 8 else 4)
 
 /-- Offset and size of the arguments that the code uses. -/
 def kernargs (s : Shape) : List (Nat × Nat) :=
-  [(0, 8), (8, 8), (16, 8), (24, 4), (28, 4), (32, 4), (36, 4), (40, 4), (44, 4)] ++
-    (if s.oneB then [] else [(48, 4)]) ++ (if s.oneH then [] else [(4 * s.afterB, 4)]) ++
-    (if s.varlen then [(4 * s.offsets, 8)] else []) ++ (if s.oneLongest then [] else [(4 * s.longest, 4)])
+  [(0, 8), (8, 8), (16, 8), s.stride 0, s.stride 1, s.stride 2, s.stride 3, s.stride 4, s.stride 5] ++
+    (if s.oneB then [] else [(4 * s.position 12, 4)]) ++ (if s.oneH then [] else [(4 * s.position s.afterB, 4)]) ++
+    (if s.varlen then [(4 * s.position s.offsets, 8)] else []) ++
+    (if s.oneLongest then [] else [(4 * s.position s.longest, 4)])
 
 variable {s : Shape} {l : Launch} {g : Ids}
 
-/-- The fields of the call in the order of `kernargs`. -/
-def fields (s : Shape) (l : Launch) : List (Nat × Nat) :=
+/-- Size and value of an argument that may take 64 bits. -/
+def sized (wide : Bool) (value : Int) : Nat × Nat :=
+  if wide then (8, (BitVec.ofInt 64 value).toNat) else (4, (BitVec.ofInt 32 value).toNat)
+
+/-- The fields of the call in the order of `kernargs`, with 64 bits for the strides that `wide` names. -/
+def fieldsWith (s : Shape) (l : Launch) (wide : Nat) : List (Nat × Nat) :=
   let a := l.call.arguments
-  let four (value : Int) : Nat × Nat := (4, (BitVec.ofInt 32 value).toNat)
-  [(8, l.call.out.address), (8, l.call.dOut.address), (8, l.call.delta.address), four a.outStrides.batch,
-      four a.outStrides.head, four a.outStrides.query, four a.dOutStrides.batch, four a.dOutStrides.head,
-      four a.dOutStrides.query] ++
-    (if s.oneB then [] else [four a.deltaBatch]) ++ (if s.oneH then [] else [four a.deltaHead]) ++
+  [(8, l.call.out.address), (8, l.call.dOut.address), (8, l.call.delta.address),
+      sized (wide.testBit 0) a.outStrides.batch, sized (wide.testBit 1) a.outStrides.head,
+      sized (wide.testBit 2) a.outStrides.query, sized (wide.testBit 3) a.dOutStrides.batch,
+      sized (wide.testBit 4) a.dOutStrides.head, sized (wide.testBit 5) a.dOutStrides.query] ++
+    (if s.oneB then [] else [sized false a.deltaBatch]) ++ (if s.oneH then [] else [sized false a.deltaHead]) ++
     (l.call.packed.map fun packed => (8, packed.2.address)).toList ++
-    (if s.oneLongest then [] else [four a.longest])
+    (if s.oneLongest then [] else [sized false a.longest])
+
+def fields (s : Shape) (l : Launch) : List (Nat × Nat) := s.fieldsWith l s.wide
 
 /-- The call agrees with the flags of the shape. -/
 structure Flags (s : Shape) (call : Call) : Prop where
@@ -83,9 +93,9 @@ theorem headDim_of {value : Nat} {headDim : HeadDim} (h : headDim? value = some 
   · rename_i same; cases h; exact same.symm
   · cases h
 
-theorem flags_of {call : Call} {variant : Variant} {config : Config} {preloaded : Nat}
+theorem flags_of {call : Call} {variant : Variant} {config : Config} {preloaded wide : Nat}
     (selects : select call = some variant) (positive : 0 < call.heads ∧ 0 < call.longest) :
-    (of variant config preloaded).Flags call := by
+    (of variant config preloaded wide).Flags call := by
   unfold select at selects
   obtain ⟨headDim, head, rfl⟩ := Option.map_eq_some_iff.mp selects
   have head := headDim_of head
@@ -144,17 +154,62 @@ theorem strides_kept {call : Call} (domain : InDomain call) :
   cases call.packed <;>
     simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] <;> omega
 
-theorem fields_eq (flags : s.Flags l.call) (domain : InDomain l.call) : l.fields = s.fields l := by
+theorem testBit_wideBits : ∀ (values : List Int) (k : Nat),
+    (wideBits values).testBit k = (values[k]?.any fun value => decide (2 ^ 31 ≤ value))
+  | [], _ => by simp [wideBits]
+  | value :: rest, 0 => by
+    rw [wideBits, Nat.testBit_zero, List.getElem?_cons_zero, Option.any_some]
+    congr 1
+    by_cases wide : 2 ^ 31 ≤ value
+    · rw [if_pos wide]; simp only [wide, eq_iff_iff, iff_true]; omega
+    · rw [if_neg wide]; simp only [wide, eq_iff_iff, iff_false]; omega
+  | value :: rest, k + 1 => by
+    rw [List.getElem?_cons_succ, ← testBit_wideBits rest k, Nat.testBit_succ]
+    congr 1
+    rw [show wideBits (value :: rest) = (if 2 ^ 31 ≤ value then 1 else 0) + 2 * wideBits rest from rfl]
+    split <;> omega
+
+/-- A stride that is not compiled in takes 64 bits from `2^31` on. -/
+theorem integer_stride {value : Int} (kept : 0 ≤ value ∧ value ≠ 1) :
+    Launch.integer value = some (sized (decide (2 ^ 31 ≤ value)) value) := by
+  unfold Launch.integer IntKind.of
+  rw [if_neg kept.2]
+  by_cases wide : 2 ^ 31 ≤ value
+  · rw [if_neg (by omega), decide_eq_true wide]; rfl
+  · rw [if_pos (by omega), decide_eq_false wide]; rfl
+
+theorem integer_length {value : Int} (fits : -2 ^ 31 ≤ value ∧ value < 2 ^ 31) :
+    Launch.integer value = if value = 1 then none else some (sized false value) := by
+  unfold Launch.integer IntKind.of
+  by_cases one : value = 1
+  · rw [if_pos one, if_pos one]
+  · rw [if_neg one, if_neg one, if_pos fits]; rfl
+
+theorem fields_eq (flags : s.Flags l.call) (domain : InDomain l.call) (fit : l.call.arguments.LengthsFit) :
+    l.fields = s.fieldsWith l l.call.wide := by
   have kept := strides_kept domain
   simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at kept
   obtain ⟨a, b, c, d, e, f⟩ := kept
+  have bit (k : Nat) := testBit_wideBits l.call.arguments.strides k
+  unfold Arguments.LengthsFit at fit
+  simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at fit
+  obtain ⟨fitB, fitH, fitL⟩ := fit
   have oneB := flags.oneB
   have oneH := flags.oneH
   have oneLongest := flags.oneLongest
-  unfold Launch.fields Shape.fields
+  unfold Launch.fields Shape.fieldsWith
   dsimp only
-  simp only [ne_eq, one_iff, List.filter_cons, List.filter_nil, a.2, b.2, c.2, d.2, e.2, f.2, not_false_eq_true,
-    decide_true, if_true, List.map_cons, List.cons_append, List.nil_append]
+  have bits : l.call.wide.testBit 0 = decide (2 ^ 31 ≤ l.call.arguments.outStrides.batch) ∧
+      l.call.wide.testBit 1 = decide (2 ^ 31 ≤ l.call.arguments.outStrides.head) ∧
+      l.call.wide.testBit 2 = decide (2 ^ 31 ≤ l.call.arguments.outStrides.query) ∧
+      l.call.wide.testBit 3 = decide (2 ^ 31 ≤ l.call.arguments.dOutStrides.batch) ∧
+      l.call.wide.testBit 4 = decide (2 ^ 31 ≤ l.call.arguments.dOutStrides.head) ∧
+      l.call.wide.testBit 5 = decide (2 ^ 31 ≤ l.call.arguments.dOutStrides.query) :=
+    ⟨bit 0, bit 1, bit 2, bit 3, bit 4, bit 5⟩
+  rw [bits.1, bits.2.1, bits.2.2.1, bits.2.2.2.1, bits.2.2.2.2.1, bits.2.2.2.2.2]
+  simp only [List.filterMap_cons, List.filterMap_nil, integer_stride a, integer_stride b, integer_stride c,
+    integer_stride d, integer_stride e, integer_stride f, integer_length fitB, integer_length fitH,
+    integer_length fitL, List.cons_append, List.nil_append]
   by_cases hB : l.call.arguments.deltaBatch = 1 <;> by_cases hH : l.call.arguments.deltaHead = 1 <;>
     by_cases hL : l.call.arguments.longest = 1 <;>
     simp [hB, hH, hL, oneB.mpr, oneH.mpr, oneLongest.mpr, Bool.eq_false_iff.mpr (mt oneB.mp _),
@@ -167,41 +222,97 @@ def Holds (s : Shape) (l : Launch) : Prop :=
   ∀ (j size value offset : Nat), (s.fields l)[j]? = some (size, value) → s.kernargs[j]? = some (offset, size) →
     ∀ k < size, (l.memory (l.kernarg.toNat + offset + k)).toNat = value / 2 ^ (8 * k) % 2 ^ 8
 
+/-- The sizes of the arguments of the code object are those that the call passes. -/
+theorem wide_of_passed {kernargs hidden : List (Nat × Nat)} (passed : l.Passed kernargs)
+    (same : kernargs = s.kernargs ++ hidden) (fields : l.fields = s.fieldsWith l l.call.wide) :
+    s.fieldsWith l l.call.wide = s.fields l := by
+  have sizes := passed.1
+  rw [fields, same] at sizes
+  have size (wide : Bool) (value : Int) : (sized wide value).1 = if wide then 8 else 4 := by cases wide <;> rfl
+  simp only [Shape.kernargs, Shape.fieldsWith, stride, List.map_append, List.map_cons, List.map_nil, size,
+    List.cons_append, List.nil_append, List.cons.injEq, true_and] at sizes
+  obtain ⟨a, b, c, d, e, f, -⟩ := sizes
+  have bit {x y : Bool} (h : (if x then 8 else 4) = if y then 8 else 4) : y = x := by
+    cases x <;> cases y <;> simp_all
+  unfold Shape.fields Shape.fieldsWith
+  rw [bit a, bit b, bit c, bit d, bit e, bit f]
+
 theorem holds_of {kernargs hidden : List (Nat × Nat)} (passed : l.Passed kernargs)
-    (same : kernargs = s.kernargs ++ hidden) (flags : s.Flags l.call) (domain : InDomain l.call) :
-    s.Holds l := by
+    (same : kernargs = s.kernargs ++ hidden) (flags : s.Flags l.call) (domain : InDomain l.call)
+    (fit : l.call.arguments.LengthsFit) : s.Holds l := by
   intro j size value offset field arg k small
+  have fields := fields_eq flags domain fit
   have := passed.2 ((size, value), (offset, size)) (List.mem_iff_getElem?.mpr ⟨j, by
-    rw [List.getElem?_zip_eq_some, fields_eq flags domain, same]
+    rw [List.getElem?_zip_eq_some, fields, wide_of_passed passed same fields, same]
     exact ⟨field, (List.getElem?_append_left (List.getElem?_eq_some_iff.mp arg).1).trans arg⟩⟩) k small
   exact this
 
 theorem Holds.integer (holds : s.Holds l) {j index : Nat} {value : Word}
     (field : (s.fields l)[j]? = some (4, value.toNat)) (arg : s.kernargs[j]? = some (4 * index, 4)) :
-    word l index = value := by
+    dword l index = value := by
   refine read_of_bytes fun k small => ?_
   apply BitVec.eq_of_toNat_eq
   rw [holds j 4 value.toNat _ field arg k small, wordByte, BitVec.extractLsb'_toNat, Nat.shiftRight_eq_div_pow]
 
-theorem Holds.address (holds : s.Holds l) {j index value : Nat} (below : value < 2 ^ 64)
+theorem Holds.halves (holds : s.Holds l) {j index value : Nat}
     (field : (s.fields l)[j]? = some (8, value)) (arg : s.kernargs[j]? = some (4 * index, 8)) :
-    (pair (word l index) (word l (index + 1))).toNat = value := by
+    (dword l index).toNat = value % 2 ^ 32 ∧ (dword l (index + 1)).toNat = value / 2 ^ 32 % 2 ^ 32 := by
   have byte := holds j 8 value _ field arg
-  have low : (word l index).toNat = value % 2 ^ 32 := by
-    unfold word
+  constructor
+  · unfold dword
     rw [Common.toNat_read, byte 3 (by omega), byte 2 (by omega), byte 1 (by omega),
       show l.kernarg.toNat + 4 * index = l.kernarg.toNat + 4 * index + 0 from rfl, byte 0 (by omega)]
     omega
-  have high : (word l (index + 1)).toNat = value / 2 ^ 32 := by
-    unfold word
+  · unfold dword
     rw [Common.toNat_read, show l.kernarg.toNat + 4 * (index + 1) + 3 = l.kernarg.toNat + 4 * index + 7 by omega,
       show l.kernarg.toNat + 4 * (index + 1) + 2 = l.kernarg.toNat + 4 * index + 6 by omega,
       show l.kernarg.toNat + 4 * (index + 1) + 1 = l.kernarg.toNat + 4 * index + 5 by omega,
       show l.kernarg.toNat + 4 * (index + 1) = l.kernarg.toNat + 4 * index + 4 by omega,
       byte 7 (by omega), byte 6 (by omega), byte 5 (by omega), byte 4 (by omega)]
     omega
+
+theorem Holds.address (holds : s.Holds l) {j index value : Nat} (below : value < 2 ^ 64)
+    (field : (s.fields l)[j]? = some (8, value)) (arg : s.kernargs[j]? = some (4 * index, 8)) :
+    (pair (dword l index) (dword l (index + 1))).toNat = value := by
+  obtain ⟨low, high⟩ := holds.halves field arg
   rw [pair_toNat, low, high]
   omega
+
+/-- The low dword of a stride is the stride in 32 bits, whatever its size. -/
+theorem Holds.stride (holds : s.Holds l) {k : Nat} {value : Int}
+    (field : (s.fields l)[3 + k]? = some (sized (s.wide.testBit k) value))
+    (arg : s.kernargs[3 + k]? = some (s.stride k)) : s.word l (6 + k) = BitVec.ofInt 32 value := by
+  unfold Shape.stride at arg
+  unfold sized at field
+  unfold word
+  cases wide : s.wide.testBit k with
+  | false => rw [wide] at field arg; exact holds.integer field arg
+  | true =>
+    rw [wide] at field arg
+    apply BitVec.eq_of_toNat_eq
+    rw [(holds.halves field arg).1, BitVec.toNat_ofInt, BitVec.toNat_ofInt]
+    push_cast
+    omega
+
+theorem position_pointer {index : Nat} (small : index < 6) : s.position index = index := by
+  unfold position; exact if_pos (.inr small)
+
+theorem word_pointer {index : Nat} (small : index < 6) : s.word l index = dword l index := by
+  unfold word; rw [position_pointer small]
+
+theorem position_offsets (varlen : s.varlen = true) :
+    s.position (s.offsets + 1) = s.position s.offsets + 1 := by
+  have late : 12 ≤ s.offsets := by unfold offsets afterH afterB; split <;> split <;> omega
+  unfold position
+  by_cases narrow : s.wide = 0
+  · rw [if_pos (.inl narrow), if_pos (.inl narrow)]
+  · have far {index : Nat} (high : 12 ≤ index) : ¬(s.wide = 0 ∨ index < 6) := fun h =>
+      h.elim narrow fun low => by omega
+    rw [if_neg (far (by omega)), if_neg (far late), if_neg (Nat.not_lt.mpr (Nat.le_succ_of_le late)),
+      if_neg (Nat.not_lt.mpr late)]
+    dsimp only
+    rw [if_pos ⟨varlen, by omega⟩, if_pos ⟨varlen, le_refl _⟩]
+    omega
 
 /-- The arguments of the call are where the shape says. -/
 theorem describes_of (holds : s.Holds l) (flags : s.Flags l.call) (batch : g.batch < l.call.batch)
@@ -212,20 +323,20 @@ theorem describes_of (holds : s.Holds l) (flags : s.Flags l.call) (batch : g.bat
   have oneLongest := flags.oneLongest
   have varlen := flags.varlen
   have longest : l.call.arguments.longest = l.call.longest := by unfold Call.arguments; split <;> rfl
-  refine ⟨batch, head, varlen, ⟨holds.integer (j := 3) rfl rfl, holds.integer (j := 4) rfl rfl,
-    holds.integer (j := 5) rfl rfl⟩, ⟨holds.integer (j := 6) rfl rfl, holds.integer (j := 7) rfl rfl,
-    holds.integer (j := 8) rfl rfl⟩, ⟨?_, ?_⟩, fun dense => ?_, fun packed isPacked => ?_⟩
+  refine ⟨batch, head, varlen, ⟨holds.stride (k := 0) rfl rfl, holds.stride (k := 1) rfl rfl,
+    holds.stride (k := 2) rfl rfl⟩, ⟨holds.stride (k := 3) rfl rfl, holds.stride (k := 4) rfl rfl,
+    holds.stride (k := 5) rfl rfl⟩, ⟨?_, ?_⟩, fun dense => ?_, fun packed isPacked => ?_⟩
   · unfold given
     cases one : s.oneB with
     | true => rw [oneB.mp one]; rfl
-    | false => exact holds.integer (j := 9) (by simp [fields, one]) (by simp [kernargs, one])
+    | false => exact holds.integer (j := 9) (by simp [fields, fieldsWith, sized, one]) (by simp [kernargs, one])
   · unfold given
     cases one : s.oneH with
     | true => rw [oneH.mp one]; rfl
     | false =>
       cases first : s.oneB with
-      | true => exact holds.integer (j := 9) (by simp [fields, one, first]) (by simp [kernargs, one, first])
-      | false => exact holds.integer (j := 10) (by simp [fields, one, first]) (by simp [kernargs, one, first])
+      | true => exact holds.integer (j := 9) (by simp [fields, fieldsWith, sized, one, first]) (by simp [kernargs, one, first])
+      | false => exact holds.integer (j := 10) (by simp [fields, fieldsWith, sized, one, first]) (by simp [kernargs, one, first])
   · unfold given
     have none : l.call.packed = none := by
       rw [dense] at varlen; simpa using varlen.symm
@@ -245,18 +356,20 @@ theorem describes_of (holds : s.Holds l) (flags : s.Flags l.call) (batch : g.bat
           have := oneB.mp h; exact Bool.eq_false_iff.mp one (oneLongest.mpr (single.1 this)),
         Bool.eq_false_iff.mpr fun h => by
           have := oneH.mp h; exact Bool.eq_false_iff.mp one (oneLongest.mpr (single.2 this))⟩
-      exact holds.integer (j := 11) (by simp [fields, one, two, none]) (by simp [kernargs, one, two, dense])
+      exact holds.integer (j := 11) (by simp [fields, fieldsWith, sized, one, two, none]) (by simp [kernargs, one, two, dense])
   · have isTrue : s.varlen = true := by rw [varlen, isPacked]; rfl
     have less := below packed isPacked
     have isPacked := Option.mem_def.mp isPacked
+    unfold word
+    rw [position_offsets isTrue]
     cases first : s.oneB <;> cases second : s.oneH
-    · exact holds.address (j := 11) less (by simp [fields, first, second, isPacked])
+    · exact holds.address (j := 11) less (by simp [fields, fieldsWith, first, second, isPacked])
         (by simp [kernargs, first, second, isTrue])
-    · exact holds.address (j := 10) less (by simp [fields, first, second, isPacked])
+    · exact holds.address (j := 10) less (by simp [fields, fieldsWith, first, second, isPacked])
         (by simp [kernargs, first, second, isTrue])
-    · exact holds.address (j := 10) less (by simp [fields, first, second, isPacked])
+    · exact holds.address (j := 10) less (by simp [fields, fieldsWith, first, second, isPacked])
         (by simp [kernargs, first, second, isTrue])
-    · exact holds.address (j := 9) less (by simp [fields, first, second, isPacked])
+    · exact holds.address (j := 9) less (by simp [fields, fieldsWith, first, second, isPacked])
         (by simp [kernargs, first, second, isTrue])
 
 /-! ### Rows in memory -/
@@ -273,7 +386,7 @@ structure Seen (s : Shape) (l : Launch) (g : Ids) : Prop where
   out : ∀ m < s.preBlock, Active s l g m → ∃ offset, InputRow s l g 0 m offset (l.outAddress (rowOf (s := s) (g := g) m))
   dOut : ∀ m < s.preBlock, Active s l g m → ∃ offset, InputRow s l g 2 m offset (l.dOutAddress (rowOf (s := s) (g := g) m))
   delta : ∀ m < s.preBlock, Active s l g m → (4 * s.deltaIndex l g m).toNat + 4 ≤ records ∧
-    (pair (word l 4) (word l 5 &&& 0xffff)).toNat + (4 * s.deltaIndex l g m).toNat =
+    (pair (s.word l 4) (s.word l 5 &&& 0xffff)).toNat + (4 * s.deltaIndex l g m).toNat =
       l.deltaAddress (rowOf (s := s) (g := g) m)
 
 variable {kernargs : List (Nat × Nat)} {kernargBytes : Nat}
@@ -293,7 +406,7 @@ theorem length_fits (pre : l.Pre kernargs kernargBytes) {b : Nat} (batch : b < l
     omega
 
 theorem longest_fits (pre : l.Pre kernargs kernargBytes) : l.call.longest < 2 ^ 31 := by
-  have := pre.fit l.call.longest (by unfold Call.arguments; cases l.call.packed <;> simp)
+  have := pre.domain.lengths.1
   omega
 
 /-- A sum of three strides stays below that of the last row. -/
@@ -377,10 +490,10 @@ theorem afterH_small : s.afterH < 100 ∧ s.longest < 100 := by
 /-- The rows of an input for a workgroup. -/
 theorem inputRow_of (pre : l.Pre kernargs kernargBytes) (d : Describes s l g) {pointer : Nat}
     {place : Pointer} {given strides : Strides} (first : pointer = 0 ∨ pointer = 2)
-    (held : word l (Shape.strides pointer) = BitVec.ofInt 32 strides.batch ∧
-      word l (Shape.strides pointer + 1) = BitVec.ofInt 32 strides.head ∧
-      word l (Shape.strides pointer + 2) = BitVec.ofInt 32 strides.query)
-    (stored : (pair (word l pointer) (word l (pointer + 1))).toNat = place.address)
+    (held : s.word l (Shape.strides pointer) = BitVec.ofInt 32 strides.batch ∧
+      s.word l (Shape.strides pointer + 1) = BitVec.ofInt 32 strides.head ∧
+      s.word l (Shape.strides pointer + 2) = BitVec.ofInt 32 strides.query)
+    (stored : (pair (dword l pointer) (dword l (pointer + 1))).toNat = place.address)
     (small : place.address + place.storageBytes ≤ 2 ^ 48) (limit : place.storageBytes ≤ 2 ^ 31 - 1)
     (holds : l.call.Holds place given) (nonneg : 0 ≤ given.batch ∧ 0 ≤ given.head ∧ 0 ≤ given.query)
     (same : strides = if l.call.packed.isSome then { given with batch := 0 } else given)
@@ -390,6 +503,7 @@ theorem inputRow_of (pre : l.Pre kernargs kernargBytes) (d : Describes s l g) {p
       (place.address + 2 * (l.index strides (rowOf (s := s) (g := g) m)).toNat) := by
   obtain ⟨positive, inside⟩ := index_inside pre active holds nonneg same
   rw [← headDim] at inside
+  rw [← word_pointer (s := s) (by omega), ← word_pointer (s := s) (by omega)] at stored
   refine ⟨fun k less => input_address d strides held positive (storage := place.storageBytes) (by omega) limit,
     by omega, ?_⟩
   rw [base_value (pointer := BitVec.ofNat 64 place.address) (by rw [BitVec.toNat_ofNat]; omega)
@@ -397,22 +511,22 @@ theorem inputRow_of (pre : l.Pre kernargs kernargBytes) (d : Describes s l g) {p
   omega
 
 /-- **Every workgroup of a served launch is as the checks assume.** -/
-theorem seen_of_pre {variant : Variant} {config : Config} {target : Target} {preloaded : Nat}
+theorem seen_of_pre {variant : Variant} {config : Config} {target : Target} {preloaded wide : Nat}
     {hidden : List (Nat × Nat)} (pre : l.Pre kernargs kernargBytes) (limit : l.Within2GB)
     (selects : select l.call = some variant) (listed : config ∈ allConfigs target)
-    (args : kernargs = (of variant config preloaded).kernargs ++ hidden)
+    (args : kernargs = (of variant config preloaded wide).kernargs ++ hidden)
     (x : g.x < (l.grid config.preBlock).x) (batch : g.batch < l.call.batch) (head : g.head < l.call.heads) :
-    Seen (of variant config preloaded) l g := by
-  have flags := flags_of (config := config) (preloaded := preloaded) selects pre.domain.grid.2
-  have block : (of variant config preloaded).preBlock = 64 ∨ (of variant config preloaded).preBlock = 128 := by
+    Seen (of variant config preloaded wide) l g := by
+  have flags := flags_of (config := config) (preloaded := preloaded) (wide := wide) selects pre.domain.grid.2
+  have block : (of variant config preloaded wide).preBlock = 64 ∨ (of variant config preloaded wide).preBlock = 128 := by
     change config.preBlock = 64 ∨ config.preBlock = 128
     cases target <;> simp only [allConfigs, List.mem_cons, List.not_mem_nil, or_false] at listed <;>
       rcases listed with rfl | rfl | rfl | rfl <;> decide
   change g.x < (l.call.longest + config.preBlock - 1) / config.preBlock at x
-  generalize shape : of variant config preloaded = s at *
+  generalize shape : of variant config preloaded wide = s at *
   have samePre : config.preBlock = s.preBlock := by rw [← shape]; rfl
   rw [samePre] at x
-  have holds := holds_of pre.passed args flags pre.domain.toInDomain
+  have holds := holds_of pre.passed args flags pre.domain.toInDomain pre.fit
   have addresses := pre.addresses
   simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at addresses
   have atOut := addresses l.call.out (by simp)
@@ -431,7 +545,7 @@ theorem seen_of_pre {variant : Variant} {config : Config} {target : Target} {pre
   have outNonneg := pre.domain.outStrides
   have dOutNonneg := pre.domain.dOutStrides
   simp only [List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq] at outNonneg dOutNonneg
-  have wide : 0 < s.headDim := by have := pre.domain.headDim; rw [flags.headDim]; omega
+  have positive : 0 < s.headDim := by have := pre.domain.headDim; rw [flags.headDim]; omega
   have sameOut : l.call.arguments.outStrides =
       if l.call.packed.isSome then { l.call.outStrides with batch := 0 } else l.call.outStrides := by
     unfold Call.arguments; cases l.call.packed <;> rfl
@@ -467,15 +581,16 @@ theorem seen_of_pre {variant : Variant} {config : Config} {target : Target} {pre
     active
     out := fun m row on => ⟨_, inputRow_of pre d (.inl rfl) d.out (holds.address (j := 0) (by omega) rfl rfl)
       atOut limit.1 pre.domain.outHolds ⟨outNonneg.1.1, outNonneg.2.1.1, outNonneg.2.2.1⟩ sameOut
-      flags.headDim wide ((active m row).mp on)⟩
+      flags.headDim positive ((active m row).mp on)⟩
     dOut := fun m row on => ⟨_, inputRow_of pre d (.inr rfl) d.dOut (holds.address (j := 1) (by omega) rfl rfl)
       atDOut limit.2.1 pre.domain.dOutHolds ⟨dOutNonneg.1.1, dOutNonneg.2.1.1, dOutNonneg.2.2.1⟩ sameDOut
-      flags.headDim wide ((active m row).mp on)⟩
+      flags.headDim positive ((active m row).mp on)⟩
     delta := fun m row on => by
       obtain ⟨positive, inside⟩ := delta_inside pre ((active m row).mp on)
       have below := limit.2.2
       have place := delta_address d (m := m) (storage := l.call.delta.storageBytes) positive (by omega) below
       have stored := holds.address (j := 2) (index := 4) (value := l.call.delta.address) (by omega) rfl rfl
+      rw [← word_pointer (s := s) (by omega), ← word_pointer (s := s) (by omega)] at stored
       have base := base_value (pointer := BitVec.ofNat 64 l.call.delta.address) (by rw [BitVec.toNat_ofNat]; omega)
         (BitVec.eq_of_toNat_eq (by rw [stored, BitVec.toNat_ofNat]; omega))
       rw [BitVec.toNat_ofNat, Nat.mod_eq_of_lt (by omega)] at base

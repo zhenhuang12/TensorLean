@@ -322,11 +322,11 @@ structure RoundChecks (s : Shape) (target : Target) (words descriptor : List Nat
       places wave last.interval) = true
 
 /-- **Several barriers.** A checked code object serves the calls of its variant. -/
-theorem RoundChecks.serves {variant : Variant} {config : Config} {preloaded : Nat} {target : Target}
+theorem RoundChecks.serves {variant : Variant} {config : Config} {preloaded wide : Nat} {target : Target}
     {words descriptor : List Nat} {kernargs : List (Nat × Nat)} {kernargBytes shared : Nat} {last : SymPoint}
     {events : List Event} {places : Places} {rounds : List Round} {sums : List Nat}
     (listed : config ∈ allConfigs target)
-    (checks : (of variant config preloaded).RoundChecks target words descriptor kernargs kernargBytes shared last
+    (checks : (of variant config preloaded wide).RoundChecks target words descriptor kernargs kernargBytes shared last
       events places rounds reduction sums) :
     Serves Launch.Within2GB variant config target words descriptor kernargs config.numWarps shared :=
   checks.toCommon.serves listed (fun placed => placed.sums_of_rounds checks.toReduced rfl) checks.deltas

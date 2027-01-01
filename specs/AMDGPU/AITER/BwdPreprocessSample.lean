@@ -16,23 +16,33 @@ open _root_.AMDGPU.AITER.BwdPreprocess.Addresses (Shape)
 
 namespace Sample
 
-def call (variant : Variant) : Call :=
+/-- The strides with `2^31` more where `wide` has a bit, from bit `first` on. -/
+def widen (wide first : Nat) (strides : Strides) : Strides :=
+  let more (k : Nat) : Int := if wide.testBit (first + k) then 2 ^ 31 else 0
+  ⟨strides.batch + more 0, strides.head + more 1, strides.query + more 2⟩
+
+/-- Strides between rows are beyond 32 bits only if there is at most one row. -/
+def call (variant : Variant) (wide : Nat := 0) : Call :=
   let call := ptxExample variant
-  { call with
+  let rows (count : Nat) : Nat := if (wide.testBit 2 || wide.testBit 5) && count != 1 then 0 else count
+  let call := { call with
     out := ⟨2 ^ 32, call.out.storageBytes⟩
     dOut := ⟨2 ^ 33, call.dOut.storageBytes⟩
-    delta := ⟨2 ^ 34, call.delta.storageBytes⟩
-    packed := call.packed.map fun packed => (packed.1, ⟨2 ^ 40, packed.2.storageBytes⟩) }
+    outStrides := widen wide 0 call.outStrides
+    dOutStrides := widen wide 3 call.dOutStrides
+    packed := call.packed.map fun (packed : Nat × Pointer) => (rows packed.1, ⟨2 ^ 40, packed.2.storageBytes⟩) }
+  { call with delta := ⟨2 ^ 34, 4 * call.deltaElements⟩ }
 
-/-- The arguments from `0x1000` on, and one row for the sequence of a varlen batch. -/
+/-- The arguments from `0x1000` on, and one row for the sequence of a varlen batch that has any. -/
 def memory (call : Call) (kernargs : List (Nat × Nat)) : Memory := fun byte =>
-  if 2 ^ 40 ≤ byte then (if byte = 2 ^ 40 + 4 then 1 else 0)
+  if 2 ^ 40 ≤ byte then 
+    (if byte = 2 ^ 40 + 4 ∧ (call.packed.any fun packed => packed.1 != 0) then 1 else 0)
   else if 0x1000 ≤ byte then
     argumentByte ((Launch.fields ⟨call, 0x1000, fun _ => 0⟩).zip kernargs) (byte - 0x1000)
   else 0
 
-def launch (variant : Variant) (kernargs : List (Nat × Nat)) : Launch :=
-  ⟨call variant, 0x1000, memory (call variant) kernargs⟩
+def launch (variant : Variant) (wide : Nat) (kernargs : List (Nat × Nat)) : Launch :=
+  ⟨call variant wide, 0x1000, memory (call variant wide) kernargs⟩
 
 /-- The offsets of a varlen batch as `Launch.Pre` asks for them. -/
 def offsetsOk (l : Launch) : Bool :=
@@ -43,19 +53,19 @@ def offsetsOk (l : Launch) : Bool :=
         l.offset (b + 1) - l.offset b ≤ l.call.longest)
 
 /-- What is evaluated for a code object. -/
-def works (variant : Variant) (kernargs : List (Nat × Nat)) (kernargBytes preloaded : Nat) : Bool :=
-  let l := launch variant kernargs
+def works (variant : Variant) (wide : Nat) (kernargs : List (Nat × Nat)) (kernargBytes preloaded : Nat) : Bool :=
+  let l := launch variant wide kernargs
   decide (kernargBytes ≤ 0x1000 ∧ 4 * preloaded ≤ kernargBytes ∧ preloaded ≤ 14) &&
-  (ptxDomainHolds l.call && (decide l.call.arguments.Fit && (decide (select l.call = some variant) &&
+  (ptxDomainHolds l.call && (decide l.call.arguments.LengthsFit && (decide (select l.call = some variant) &&
   (decide (l.call.out.storageBytes ≤ 2 ^ 31 - 1 ∧ l.call.dOut.storageBytes ≤ 2 ^ 31 - 1 ∧
     l.call.delta.storageBytes ≤ 2 ^ 31 - 1) &&
   (offsetsOk l && decide (kernargs.map Prod.snd = l.fields.map Prod.fst ++ [8, 8] ∧
     ∀ entry ∈ l.fields.zip kernargs, ∀ k < entry.1.1,
       (l.memory (0x1000 + entry.2.1 + k)).toNat = entry.1.2 / 2 ^ (8 * k) % 2 ^ 8))))))
 
-theorem of_works {variant : Variant} {kernargs : List (Nat × Nat)} {kernargBytes preloaded : Nat}
-    (ok : works variant kernargs kernargBytes preloaded = true) :
-    let l := launch variant kernargs
+theorem of_works {variant : Variant} {kernargs : List (Nat × Nat)} {wide kernargBytes preloaded : Nat}
+    (ok : works variant wide kernargs kernargBytes preloaded = true) :
+    let l := launch variant wide kernargs
     select l.call = some variant ∧ l.Pre kernargs kernargBytes ∧ l.Within2GB ∧
       kernargBytes ≤ 0x1000 ∧ 4 * preloaded ≤ kernargBytes ∧ preloaded ≤ 14 := by
   unfold works at ok
@@ -103,12 +113,12 @@ theorem of_works {variant : Variant} {kernargs : List (Nat × Nat)} {kernargByte
 /-- The launch as a state of the machine. -/
 theorem exists_applies {variant : Variant} {config : Config} {target : Target} {s : Shape}
     {kernargs : List (Nat × Nat)} {kernargBytes shared : Nat} (listed : config ∈ allConfigs target)
-    (ok : works variant kernargs kernargBytes s.preloaded = true) (firmware : Firmware) :
+    (ok : works variant s.wide kernargs kernargBytes s.preloaded = true) (firmware : Firmware) :
     ∃ (l : Launch) (start : Machine (l.grid config.preBlock).Group config.numWarps),
       Applies Launch.Within2GB variant (s.abi kernargBytes shared) firmware kernargs l start := by
-  have base : (launch variant kernargs).kernarg.toNat = 0x1000 := rfl
+  have base : (launch variant s.wide kernargs).kernarg.toNat = 0x1000 := rfl
   obtain ⟨selects, pre, limit, small, room, few⟩ := of_works ok
-  generalize launch variant kernargs = l at base selects pre limit
+  generalize launch variant s.wide kernargs = l at base selects pre limit
   have tuned : 0 < config.preBlock ∧ (config.numWarps = 4 ∨ config.numWarps = 8) := by
     cases target <;> simp only [allConfigs, List.mem_cons, List.not_mem_nil, or_false] at listed <;>
       rcases listed with rfl | rfl | rfl | rfl <;> decide

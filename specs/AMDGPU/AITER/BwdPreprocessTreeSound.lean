@@ -22,7 +22,7 @@ variable {s : Shape} {l : Launch} {g : Ids} {G : Graph} {env : Env} {wave : Nat}
 structure InputRow (s : Shape) (l : Launch) (g : Ids) (pointer m offset base : Nat) : Prop where
   offsets : ∀ d < s.headDim, (2 * s.inputIndex l g (strides pointer) m d).toNat = offset + 2 * d
   inside : offset + 2 * s.headDim ≤ 2 ^ 31 - 1
-  start : (pair (word l pointer) (word l (pointer + 1) &&& 0xffff)).toNat + offset = base
+  start : (pair (s.word l pointer) (s.word l (pointer + 1) &&& 0xffff)).toNat + offset = base
 
 /-- Element `d` of the row in memory at `base`, or 0 behind its end. -/
 def elementAt (s : Shape) (l : Launch) (base d : Nat) : Word :=
@@ -67,7 +67,7 @@ theorem wordPlaces_sound (wf : G.Wf) (small : s.preloaded ≤ 16) (entry : s.AtE
       rw [records_value wf size, BitVec.toNat_ofNat]; exact Nat.mod_eq_of_lt (by unfold records; omega)
     have value : ∀ lane, G.value env id lane =
         if (G.value env offset lane).toNat + delta < records then
-          l.memory.read ((pair (word l pointer) (word l (pointer + 1) &&& 0xffff)).toNat +
+          l.memory.read ((pair (s.word l pointer) (s.word l (pointer + 1) &&& 0xffff)).toNat +
             (G.value env offset lane).toNat + delta) else 0 := fun lane => by
       rw [Graph.value_of_get env wf found]
       change (if _ < (G.value env records' lane).toNat then env.global.read _ else 0) = _

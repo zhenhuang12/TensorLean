@@ -24,7 +24,7 @@ def ServesEach (uses : List (Variant × Config)) (target : Target) (words descri
 /-- The uses are what the shape of the checks stands for. -/
 def usesOk (shape : Shape) (target : Target) (uses : List (Variant × Config)) : Bool :=
   uses.all fun use => decide (use.1 ∈ served ∧ use.2 ∈ allConfigs target ∧ use.2.numWarps = shape.waves ∧
-    Shape.of use.1 use.2 shape.preloaded = shape)
+    Shape.of use.1 use.2 shape.preloaded shape.wide = shape)
 
 section
 
@@ -42,7 +42,7 @@ theorem ServesEach.of_checks {uses : List (Variant × Config)} (ok : usesOk shap
 
 theorem Part.of_checks {uses : List (Variant × Config)} {variant : Variant} {config : Config}
     (ok : usesOk shape target uses = true) (use : (variant, config) ∈ uses)
-    (sample : Sample.works variant kernargs kernargBytes shape.preloaded = true) :
+    (sample : Sample.works variant shape.wide kernargs kernargBytes shape.preloaded = true) :
     Part Launch.Within2GB target words descriptor kernargs shape.waves shared := by
   obtain ⟨known, listed, waves, -⟩ := of_decide_eq_true (List.all_eq_true.mp ok _ use)
   have serves := (ServesEach.of_checks accepted ok _ use).2.2

@@ -70,7 +70,7 @@ theorem applies (firmware : Firmware) :
   selects := by decide +kernel
   pre := {
     domain := ptxDomain_of_holds (by decide +kernel)
-    fit := by change call.arguments.Fit; decide
+    fit := by change call.arguments.LengthsFit; decide
     passed := by unfold Launch.Passed; decide +kernel
     kernarg_aligned := by change 0x1000 % 8 = 0; decide
     addresses := by decide

@@ -53,7 +53,7 @@ theorem applies (heads : Heads) (packed twos : Bool) (firmware : Firmware) :
   pre := {
     domain := ptxDomain_of_holds (by cases heads <;> cases packed <;> cases twos <;> decide +kernel)
     fit := by
-      change (call heads.count packed).arguments.Fit
+      change (call heads.count packed).arguments.LengthsFit
       cases heads <;> cases packed <;> decide
     passed := by
       unfold Launch.Passed

@@ -72,16 +72,20 @@ def dOutAddress (t : Row) : Nat :=
   l.call.dOut.address + 2 * (l.index l.call.arguments.dOutStrides t).toNat
 def deltaAddress (t : Row) : Nat := l.call.delta.address + 4 * (l.deltaIndex t).toNat
 
-/-- Size and value of the arguments in the order of the signature. The value 1 is compiled in. -/
+/-- Size and value of an integer argument. The value 1 is compiled in, and values beyond 32 bits take 64. -/
+def integer (value : Int) : Option (Nat × Nat) :=
+  match IntKind.of value with
+  | .one => none
+  | .int32 _ => some (4, (BitVec.ofInt 32 value).toNat)
+  | .int64 _ => some (8, (BitVec.ofInt 64 value).toNat)
+
+/-- Size and value of the arguments in the order of the signature. -/
 def fields : List (Nat × Nat) :=
   let a := l.call.arguments
-  let integers (values : List Int) : List (Nat × Nat) :=
-    (values.filter fun value => IntKind.of value ≠ .one).map fun value =>
-      (4, (BitVec.ofInt 32 value).toNat)
   [(8, l.call.out.address), (8, l.call.dOut.address), (8, l.call.delta.address)] ++
-    integers [a.outStrides.batch, a.outStrides.head, a.outStrides.query, a.dOutStrides.batch,
+    List.filterMap integer [a.outStrides.batch, a.outStrides.head, a.outStrides.query, a.dOutStrides.batch,
       a.dOutStrides.head, a.dOutStrides.query, a.deltaBatch, a.deltaHead] ++
-    (l.call.packed.map fun packed => (8, packed.2.address)).toList ++ integers [a.longest]
+    (l.call.packed.map fun packed => (8, packed.2.address)).toList ++ List.filterMap integer [a.longest]
 
 /-- Memory holds every argument, little endian, at the offset that `kernargs` gives it. Two hidden
 pointers follow, which the code does not use. -/
@@ -101,7 +105,8 @@ def grid (preBlock : Nat) : Grid :=
 /-- What holds of every launch AITER makes in the PTX domain, whatever the size of its storages. -/
 structure Pre (kernargs : List (Nat × Nat)) (kernargBytes : Nat) : Prop where
   domain : InPtxDomain l.call
-  fit : l.call.arguments.Fit
+  /-- A stride of an input may take 64 bits. `passed` then asks for 8 bytes at its offset. -/
+  fit : l.call.arguments.LengthsFit
   passed : l.Passed kernargs
   kernarg_aligned : l.kernarg.toNat % 8 = 0
   /-- Addresses have 48 bits. -/

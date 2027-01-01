@@ -412,17 +412,17 @@ theorem group_of {kernargs : List (Nat × Nat)} {kernargBytes : Nat} (pre : l.Pr
     exact (Nat.div_add_mod q s.preBlock).symm
 
 /-- **A code object whose reduction is known serves the calls of its variant.** -/
-theorem Common.serves {variant : Variant} {config : Config} {preloaded : Nat} {target : Target}
+theorem Common.serves {variant : Variant} {config : Config} {preloaded wide : Nat} {target : Target}
     {words descriptor : List Nat} {kernargs : List (Nat × Nat)} {kernargBytes shared bytes final : Nat}
     {last : SymPoint} {events : List Event} {trees : Nat → DotTree} {rows : List Nat} {joint : Shares}
     {places : Places} (listed : config ∈ allConfigs target)
-    (checks : (of variant config preloaded).Common target words descriptor kernargs kernargBytes shared last events trees)
-    (sums : ∀ {grid : Grid} {l : Launch} {launch : Symbolic.Launch grid.Group (of variant config preloaded).waves},
-      Placed (of variant config preloaded) l kernargs kernargBytes target words launch last events →
+    (checks : (of variant config preloaded wide).Common target words descriptor kernargs kernargBytes shared last events trees)
+    (sums : ∀ {grid : Grid} {l : Launch} {launch : Symbolic.Launch grid.Group (of variant config preloaded wide).waves},
+      Placed (of variant config preloaded wide) l kernargs kernargBytes target words launch last events →
         LdsHistories joint places last.regs.graph events launch (l.access kernargBytes shared) ∧
-          Sums (of variant config preloaded) l target trees rows bytes final joint launch last.regs.graph events)
-    (deltas : ∀ wave < config.numWarps, events.all ((of variant config preloaded).deltaOk last.regs.graph
-      (last.regs.graph.wides ((of variant config preloaded).uniform last.regs.graph wave)) bytes rows places wave
+          Sums (of variant config preloaded wide) l target trees rows bytes final joint launch last.regs.graph events)
+    (deltas : ∀ wave < config.numWarps, events.all ((of variant config preloaded wide).deltaOk last.regs.graph
+      (last.regs.graph.wides ((of variant config preloaded wide).uniform last.regs.graph wave)) bytes rows places wave
         final) = true) :
     Serves Launch.Within2GB variant config target words descriptor kernargs config.numWarps shared := by
   have block : 0 < config.preBlock := by
@@ -438,11 +438,11 @@ theorem Common.serves {variant : Variant} {config : Config} {preloaded : Nat} {t
   obtain ⟨plain, preloading, unspaced⟩ := code
   refine ⟨rfl, entries, _, fun query => trees (query % config.preBlock), decoded, checks.abi, fun _ => checks.tree _, fun firmware => ?_⟩
   have path : pathOk target (Decode.program entries) words.length
-      (((of variant config preloaded).abi kernargBytes shared).firstPc 0 firmware) = true := by
+      (((of variant config preloaded wide).abi kernargBytes shared).firstPc 0 firmware) = true := by
     cases firmware with
     | plain => exact plain
     | preloading =>
-      have pc : ((of variant config preloaded).abi kernargBytes shared).firstPc 0 .preloading = 64 := by
+      have pc : ((of variant config preloaded wide).abi kernargBytes shared).firstPc 0 .preloading = 64 := by
         unfold Lowering.Abi.firstPc
         exact ite_eq_right (Nat.pos_iff_ne_zero.mp checks.preloads)
       rw [pc]; exact preloading
@@ -450,11 +450,11 @@ theorem Common.serves {variant : Variant} {config : Config} {preloaded : Nat} {t
   rw [Bool.and_eq_true, decide_eq_true_eq] at path
   refine ⟨path.1, path.2, fun l start selects pre limit global starts => ?_⟩
   obtain ⟨hidden, arguments⟩ := checks.arguments
-  have seen (g : (l.grid config.preBlock).Group) : Seen (of variant config preloaded) l (idsOf g) :=
+  have seen (g : (l.grid config.preBlock).Group) : Seen (of variant config preloaded wide) l (idsOf g) :=
     seen_of_pre pre limit selects listed arguments g.1.isLt g.2.1.isLt g.2.2.isLt
-  obtain ⟨launch, prepared, enters⟩ := prepared (s := of variant config preloaded) decoded checks.preloads
+  obtain ⟨launch, prepared, enters⟩ := prepared (s := of variant config preloaded wide) decoded checks.preloads
     checks.prologue pre seen global starts
-  have placed : Placed (of variant config preloaded) l kernargs kernargBytes target words launch last events := {
+  have placed : Placed (of variant config preloaded wide) l kernargs kernargBytes target words launch last events := {
     pre
     headDim := (flags_of selects pre.domain.grid.2).headDim
     small := Nat.le_of_ble_eq_true checks.addresses.preloaded
@@ -466,7 +466,7 @@ theorem Common.serves {variant : Variant} {config : Config} {preloaded : Nat} {t
     scalar := List.all_eq_true.mp checks.scalar
     covered := checks.addresses }
   obtain ⟨histories, sums⟩ := sums placed
-  have known : Known (of variant config preloaded) l kernargs kernargBytes shared target words joint places launch
+  have known : Known (of variant config preloaded wide) l kernargs kernargBytes shared target words joint places launch
       last events := { placed with histories }
   obtain ⟨bounds, time⟩ := checks.timely
   obtain ⟨path, short, family⟩ := mixed_choices (limit := words.length + 1) (Code.of_entries entries) ran
@@ -481,13 +481,13 @@ theorem Common.serves {variant : Variant} {config : Config} {preloaded : Nat} {t
   exact @Machine.meets_plans_expected _ _ _ _ some _ _ _ _ _ _ _ _ _ _ _ _
     (fun _ out => by simp [Decode.program, List.getElem?_eq_none out]) (List.isEmpty_iff.mp unspaced)
     short family (fun _ _ => rfl) (fun _ _ _ _ _ there => by obtain ⟨-, rfl⟩ := joint_iff.mp there; rfl) fun c => known.result sums deltas
-      (fun t on => group_of (s := of variant config preloaded) pre block on) c
+      (fun t on => group_of (s := of variant config preloaded wide) pre block on) c
 
 /-- **One barrier.** -/
-theorem Checks.serves {variant : Variant} {config : Config} {preloaded : Nat} {target : Target}
+theorem Checks.serves {variant : Variant} {config : Config} {preloaded wide : Nat} {target : Target}
     {words descriptor : List Nat} {kernargs : List (Nat × Nat)} {kernargBytes shared share : Nat}
     {last : SymPoint} {events : List Event} {tree : DotTree} {rows : List Nat} (listed : config ∈ allConfigs target)
-    (checks : (of variant config preloaded).Checks target words descriptor kernargs kernargBytes shared share
+    (checks : (of variant config preloaded wide).Checks target words descriptor kernargs kernargBytes shared share
       last events tree rows) :
     Serves Launch.Within2GB variant config target words descriptor kernargs config.numWarps shared := by
   obtain ⟨entries, last', events', facts⟩ := checkWords_sound checks.lds
@@ -496,7 +496,7 @@ theorem Checks.serves {variant : Variant} {config : Config} {preloaded : Nat} {t
   cases sameEntries
   have sameRun := facts.ran.symm.trans ran'
   cases sameRun
-  have common : (of variant config preloaded).Common target words descriptor kernargs kernargBytes shared last events
+  have common : (of variant config preloaded wide).Common target words descriptor kernargs kernargBytes shared last events
       (fun _ => tree) := { checks with finished := facts.finished, timely := facts.timely, tree := fun _ => checks.tree }
   refine common.serves (bytes := shared) (final := 1) (rows := rows) (joint := ⟨fun _ _ => False, fun _ => 1⟩)
     (places := Checked.places last.regs.graph config.numWarps events) listed (fun {_ l launch} placed => ?_)
@@ -511,7 +511,7 @@ theorem Checks.serves {variant : Variant} {config : Config} {preloaded : Nat} {t
 structure Accepted (s : Shape) (target : Target) (words descriptor : List Nat) (kernargs : List (Nat × Nat))
     (kernargBytes shared : Nat) : Prop where
   abi : launchAbi descriptor shared = .ok (s.abi kernargBytes shared)
-  serves : ∀ {variant : Variant} {config : Config}, config ∈ allConfigs target → of variant config s.preloaded = s →
+  serves : ∀ {variant : Variant} {config : Config}, config ∈ allConfigs target → of variant config s.preloaded s.wide = s →
     Serves Launch.Within2GB variant config target words descriptor kernargs config.numWarps shared
 
 theorem Checks.accepted {target : Target} {words descriptor : List Nat} {kernargs : List (Nat × Nat)}

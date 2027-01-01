@@ -66,6 +66,12 @@ def wideDelta (m : Nat) : Wide :=
   let rest := [batch, head, (group 0, each (4 * s.preBlock))]
   ⟨twice (twice m), if s.varlen then rest ++ [(qStart, each 4)] else rest⟩
 
+/-- Whether the guard is `x * PRE_BLOCK < 0` for rows behind the first one of their workgroup. It is what remains
+of `x * PRE_BLOCK + m < 1` if the sequences have length 1. Neither ever holds. -/
+def beyondOne (on : Nat) (row count : Wide) (m : Nat) : Bool :=
+  (s.oneLongest && !s.varlen) && (Wide.agree on count ⟨0, []⟩ && (Wide.agree on row (s.wideRow 0) &&
+    (List.range 64).all fun lane => (Lanes.lane on lane).beq 0 || !(Lanes.lane m lane).beq 0))
+
 /-- Whether a guard holds where row `m` is active, and the offset is outside the buffer elsewhere. With
 `blocks` the guard may compare another row of the same 16. -/
 def guarded (masked : WideMasked) (m : Nat) : Bool :=
@@ -76,9 +82,10 @@ def guarded (masked : WideMasked) (m : Nat) : Bool :=
   | none => masked.guard.on.beq 0
   | some (row, count) =>
     let block := each (if s.blocks then 4 else 0)
-    Wide.agree masked.guard.on count s.wideCount &&
+    (Wide.agree masked.guard.on count s.wideCount &&
       Wide.agree masked.guard.on row (s.wideRow row.constant) &&
-      ((Lanes.shr row.constant block ^^^ Lanes.shr m block) &&& Wide.chosen masked.guard.on).beq 0
+      ((Lanes.shr row.constant block ^^^ Lanes.shr m block) &&& Wide.chosen masked.guard.on).beq 0) ||
+      s.beyondOne masked.guard.on row count m
 
 /-- The row and the first element of an input that each lane loads from. -/
 def wideInputPlace (first : Nat) (masked : WideMasked) : Option (Nat × Nat) :=
@@ -137,7 +144,7 @@ def inputCover (G : Graph) (log : Log (Option Wide)) (low high offset records' :
   else none
 where
   cover (first : Nat) : Option Nat :=
-    (G.wideMasked log depth offset).bind fun masked => (s.wideInputPlace first masked).bind fun place =>
+    (G.wideMasked log guardDepth offset).bind fun masked => (s.wideInputPlace first masked).bind fun place =>
       s.loadCover masked.guard.on place.1 place.2 deltas size (List.range 64)
 
 /-- What an event reaches, or `none` if it is no access of the source. -/
@@ -150,7 +157,7 @@ def eventCover (G : Graph) (log : Log (Option Wide)) : Event → Option Cover
     s.inputCover G log low high offset records' [delta] 2
   | .access _ (.store _ _ (.buffer low high offset records') [(0, _)]) =>
     bif G.const? records' == some records && s.pointer G low high == some 4 then
-      (G.wideMasked log depth offset).bind fun masked => (s.wideDeltaPlace masked).bind fun m =>
+      (G.wideMasked log guardDepth offset).bind fun masked => (s.wideDeltaPlace masked).bind fun m =>
         (s.storeCover masked.guard.on m (List.range 64)).map fun cover => { delta := cover }
     else none
   | _ => none

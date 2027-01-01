@@ -61,13 +61,13 @@ theorem ServedOn.of_programs {programs : List (Program target)} {table : List (L
 
 /-- Every call of the served part has a proved code object for each config that the device may use. -/
 theorem ServedOn.every_call {program : Config → Variant → List Nat × List Nat × List (Nat × Nat) × Nat}
-    (all : ServedOn target program) {l : Launch} (domain : InPtxDomain l.call) (fits : l.call.arguments.Fit)
+    (all : ServedOn target program) {l : Launch} (domain : InPtxDomain l.call)
     (within : l.Within2GB) {cuCount : Nat} {tune : Bool} {config : Config} (use : config ∈ configs target cuCount tune) :
     ∃ variant, select l.call = some variant ∧ variant ∈ served ∧
       let (words, descriptor, kernargs, shared) := program config variant
       Serves Launch.Within2GB variant config target words descriptor kernargs config.numWarps shared := by
-  obtain ⟨variant, -, selected⟩ := covers.1 _ domain.toInDomain fits
-  have member := (served_exact _ domain fits _ selected).mpr within
+  obtain ⟨variant, -, selected⟩ := covers.1 _ domain.toInDomain
+  have member := (served_exact _ domain _ selected).mpr within
   exact ⟨variant, selected, member, all config (covers.2 target cuCount tune config use) variant member⟩
 
 end AMDGPU.AITER.BwdPreprocess.Shared
