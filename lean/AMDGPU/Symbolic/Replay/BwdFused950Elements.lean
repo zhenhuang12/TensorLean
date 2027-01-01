@@ -32,9 +32,9 @@ def setting : Setting where
 
 /-- Atoms 240 and 241 count the passes of the two loops, atom 243 is the number of blocks of queries and atom 244 the
 number of blocks of keys. -/
-def enterNames : List (Id × Nat) := [(31, 242), (687, 243)]
-def betweenNames : List (Id × Nat) := [(1003, 244)]
-def queriesNames : List (Id × Nat) := [(31, 242), (570, 244)]
+def enterNames : List (Id × Nat) := [(31, 242), (685, 243)]
+def betweenNames : List (Id × Nat) := [(1007, 244)]
+def queriesNames : List (Id × Nat) := [(31, 242), (574, 244)]
 def headName : List (Id × Nat) := [(31, 242)]
 
 private def every : List Nat × List Nat × List (Nat × Fin 64) :=

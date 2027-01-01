@@ -22,7 +22,7 @@ evaluate_def noQueries := run code [780] 10000 [false, false, true, true] (fresh
 -- A block of keys and none of queries, after the first loop.
 evaluate_def keysOnly := run code [2632] 10000 [true] (fresh 1917)
 -- A block of queries and none of keys, up to the second loop.
-evaluate_def queriesOnly := run code [2632] 10000 [true, false, false, false] (fresh 64)
+evaluate_def queriesOnly := run code [2632] 10000 [true, false, true] (fresh 64)
 -- A block of queries in a batch without keys: the second loop has no pass, and `DQ` is 0.
 evaluate_def noKeys := run code [2632] 10000 [true, false, false, true] (fresh 64)
 
@@ -36,7 +36,7 @@ theorem idle_ran : run code [] 10000 [true, true] (fresh 64) = .ok idle := by ke
 theorem noQueries_ran : run code [780] 10000 [false, false, true, true] (fresh 64) = .ok noQueries := by
   kernel_rfl
 theorem keysOnly_ran : run code [2632] 10000 [true] (fresh 1917) = .ok keysOnly := by kernel_rfl
-theorem queriesOnly_ran : run code [2632] 10000 [true, false, false, false] (fresh 64) = .ok queriesOnly := by
+theorem queriesOnly_ran : run code [2632] 10000 [true, false, true] (fresh 64) = .ok queriesOnly := by
   kernel_rfl
 theorem noKeys_ran : run code [2632] 10000 [true, false, false, true] (fresh 64) = .ok noKeys := by kernel_rfl
 theorem queriesAgain_ran : run code [2632, 3474] 10000 [true] entryQueries = .ok queriesAgain := by kernel_rfl
