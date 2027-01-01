@@ -47,15 +47,43 @@ taskset -c 0-3 nice -n 19 python3 scripts/lint/coverage.py --proofs "$proof_chec
 taskset -c 0-3 nice -n 19 python3 scripts/lint/coverage.py --proofs "$proof_checkout" --list-exports
 ```
 
-每格只允许 `todo`、`blocked@相对路径`、`pass@相对路径` 或 [官方支持表](library-support.md) 规定的 `skip@理由`。证据路径相对 `docs/amdgpu/evidence/`。一份记录可覆盖多行，须逐个列出键及子义务。以上命令检查基线文件归属与记录格式。候选版本的差异、证据内容、定理和日志由回放流程检验。
+每格只允许 `todo`、`blocked@相对路径`、`pass@相对路径`、`review@相对路径`、`approved@相对路径` 或 [官方支持表](library-support.md) 规定的 `skip@理由`。证据路径相对 `docs/amdgpu/evidence/`。一份记录可覆盖多行，须逐个列出键及子义务。以上命令检查基线文件归属与记录格式。候选版本的差异、证据内容、定理和日志由回放流程检验。
 
-所有 `pass` 证据必须为 JSON 对象，提供 `target` 和 `sources`。单配置在同层提供 `declarations` 和 `certificate`，生产 `goal` 和 `disproof` 还须提供 `launches`。
+所有 `pass`、`review`、`approved` 证据必须为 JSON 对象，提供 `target` 和 `sources`。单配置在同层提供 `declarations` 和 `certificate`，生产 `goal` 和 `disproof` 还须提供 `launches`。
 
 同一入口存在多种实测分派时，在同一个 `(target, source)` 键下登记多个 `Contract` 组成的元组，每种配置单独绑定 `capture_sha256`。证据在 `variants` 中以各摘要为键，每个值包含该配置的 `certificate`、`declarations` 和 `launches`。摘要集合必须完全相同，每个配置证明同一组独立命题，使用不同定理，跳过依据保持一致。按配置展开回放，清单分母仍按原行和原声明计数。全量签收必须匹配本次实际分派并回放所有登记的证明，未知配置须另行核实和证明。
 
 采集记录中的 `revision` 是源码匹配的候选提交。生产签收要求 `verified_revision` 与它一致，并核对两棵源码树。采集器校验本地 Git HEAD 及包目录的已跟踪改动时记为 `git-head`，通过安装目录及 PEP 610 的官方 Git URL 和提交核实时记为 `pep610`。仅匹配目录内容记为 `source-match`，旧记录缺失核实方式记为 `legacy`，两者限于局部复测。各次启动的 `abi.launch_config` 包括 Triton 的 `num_warps`、`num_ctas`、`num_stages`，与代码对象一起纳入摘要。
 
 每个 `(target, source)` 先在主仓 [contracts.py](../../scripts/lint/contracts.py) 登记由规格独立确定的 `Contract`。七类均要指定证明模块和预期子义务。一个 `Check` 指定主仓命题模块、命题名、定理名及结论方向。按 PTX 声明或独立子义务键逐条登记。生产入口允许按已有官方依据登记 `Skip`。局部验证通过后仍保持 `todo`，全部适用子义务经独立回放通过后才可结项。登记新合同时需审查输入域、程序语义、执行量词和误差界，禁止从证书或清单反向生成命题。
+
+### 差异审批
+
+| 状态 | 条件 |
+| --- | --- |
+| `pass` | 全部命题与 PTX 一致，合同声明 `differences=()` |
+| `review` | 命题已证明并可回放，合同列出的差异尚待用户审批 |
+| `approved` | 合同列出的每类差异都有有效批准，且批准包含该 Goal 所在的范围 |
+
+生产合同必须填写 `differences`。遗漏该字段、`served` 结果未列差异、有差异却记 `pass`，Goal 不在合同所列类的范围内，以及某类的范围包含该 Goal 而合同没有列出，都会被 [清单检查](../../scripts/lint/coverage.py) 拒绝。一行有多个配置时，任一配置有差异，整行就按差异处理。
+
+每类差异在 `differences/` 有两个文件。`<类>.md` 是中文说明，`<类>.json` 的字段为 `title`、`modules`（范围的 Lean 定义）和 `scopes`。每个范围写明 `targets`、`goals`、`included`、`excluded`。合同的命题模块必须导入这些范围定义。已知但还没有说明页的差异登记在 `differences/unwritten.json`，相关 Goal 不得记为 `pass` 或 `approved`。
+
+批准记录 `approvals/<类>.json` 只由用户填写，字段如下。
+
+| 字段 | 内容 |
+| --- | --- |
+| `difference` | 类名，与文件名相同 |
+| `scopes` | 批准的范围名数组，可以只批准一部分 |
+| `quote` | 用户原话 |
+| `date` | 批准日期，格式 `YYYY-MM-DD` |
+| `scope_sha256` | `python3 scripts/lint/differences.py <类>` 输出的摘要 |
+
+摘要覆盖说明页、JSON、范围的 Lean 定义，以及这些定义从 `specs/` 和 `lean/` 导入的全部模块。任一内容变化后批准失效，检查报错，相关行须改回 `review`，由用户重新审批。后续加入的证明不影响摘要。
+
+[差异检查](../../scripts/lint/differences.py) 核对记录的完整性、日期、范围和摘要，并打印用户原话和最后修改该记录的提交。它有两个限制。它无法确认记录由谁写入，由用户核对原话和提交历史。摘要只锁定范围定义，命题模块在批准后仍可修改，所以登记时由合同评审核对命题恰好只排除了批准的部分。
+
+### 指令行的设备用例
 
 `instr` 行的命题和设备用例登记在 [instructions.py](../../scripts/lint/instructions.py)。证据的 `hardware` 引用 `isa_hardware.py` 的单条指令报告，`hardware_rows` 引用 `isa_rows.py` 的整行序列报告。登记的每个用例都须在同架构报告中存在且 `failure_count` 为 0。
 
@@ -64,7 +92,7 @@ taskset -c 0-3 nice -n 19 python3 scripts/lint/coverage.py --proofs "$proof_chec
 | 字段 | 内容 |
 | --- | --- |
 | `target`、`sources` | 与列名一致的目标字符串，以及包含所有对应 `source` 原路径的数组 |
-| `declarations` | 以 `--list-exports` 输出的完整 PTX 声明名为键，每个值给出 `outcome`。官方程序只在部分定义域内正确时，声明本身记 `served`，另加 `<声明>/exceeded`（`disproved`，在其余定义域上的反证）和 `<声明>/domain`（`proved`，两部分的并集等于 PTX 声明的定义域），三条都通过回放才算完成。对 `proved`、`disproved` 或 `served`，提供 AMD 的 `theorem`、`statement`、`axioms_log`。`statement` 是独立定义的预期命题的 Lean 全名，回放时按 `example : statement := @theorem` 核对。对 `skip` 提供 `reason` 和 `official_reference`。这些字段均为非空字符串。整行全跳过禁止记 pass |
+| `declarations` | 以 `--list-exports` 输出的完整 PTX 声明名为键，每个值给出 `outcome`。官方程序只在部分定义域内正确时，声明本身记 `served`，另加 `<声明>/exceeded`（`disproved`，在其余定义域上的反证）和 `<声明>/domain`（`proved`，两部分的并集等于 PTX 声明的定义域），三条都须通过回放。含 `served` 的行属于与 PTX 的差异，只能登记为 `review` 或 `approved`。对 `proved`、`disproved` 或 `served`，提供 AMD 的 `theorem`、`statement`、`axioms_log`。`statement` 是独立定义的预期命题的 Lean 全名，回放时按 `example : statement := @theorem` 核对。对 `skip` 提供 `reason` 和 `official_reference`。这些字段均为非空字符串。整行全跳过禁止记 pass |
 | `certificate` | 非生产行填写相对主仓 `lean/` 或 `specs/` 的模块路径。生产行填写相对证书仓的 `AMDGPU/<gfx>/<provider>/<kernel>/<instance>/Goal.lean` 或同目录 `BugDisproof.lean`。文件必须存在、非空且属于对应目标。原 Goal 对应 Goal。原 BugDisproof 若改由安全性证明覆盖，使用 Goal 并记录差异 |
 | `launches` | 非空数组，每个实际启动的相关 kernel 一条记录 |
 | 每条的 `repository`、`revision` | 官方仓库 `owner/repo` 和 40 位小写 Git SHA。新增提供方时在 [支持表](library-support.md) 补充依据并同步维护 lint |

@@ -30,6 +30,8 @@ proofs/                          子模块，开发仓为 TensorLean.proof fork
 tests/amdgpu/                    最小用例、变异、差分和硬件对照
 tools/amdgpu/                    编译、提取、清单、验证与报告入口
 scripts/lint/                    目录、依赖、基线、清单和 ISA 静态检查
+docs/amdgpu/differences/         与 PTX 命题的差异，每类一页说明和一份范围定义
+docs/amdgpu/approvals/           用户的批准记录，只由用户填写
 ```
 
 [目录 lint](../../scripts/lint/layout.py) 检查两个工作区相对固定基线新增的文件，包括已提交、暂存和 Git 未忽略的未跟踪文件。层级名称和大小写按上图，允许各层同名的 Lean 汇总模块。目标专属规则归入 `Target/Gfx*/`，符号可靠性证明归入 `Symbolic/MetaTheory/`。规格和证书分别写入对应仓库，`Goal.lean`、`BugDisproof.lean` 直接放在实例目录中，内部证明可放在实例子目录中。
