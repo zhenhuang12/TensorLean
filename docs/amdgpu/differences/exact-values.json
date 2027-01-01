@@ -1,40 +1,141 @@
 {
   "title": "浮点结果在 PTX 中保留精确值，在 AMD 上按格式舍入",
   "modules": [
-    "AMDGPU/Semantics/Line.lean"
+    "AMDGPU/Semantics/Line.lean",
+    "AMDGPU/Lowering/Instr/ExactValueSpec.lean"
   ],
   "scopes": {
-    "once": {
+    "ffma": {
       "targets": [
         "gfx950",
         "gfx942"
       ],
       "rows": [
-        "cvt",
-        "cvtFromF8x2",
-        "cvtPack",
-        "cvtToF8x2",
-        "fbin",
-        "ffma",
-        "ffmaMix",
-        "fmax3",
+        "ffma"
+      ],
+      "included": "七种格式的 a × b + c。操作数在两边是同一个数，在各自的格式中有编码，精确结果（有 .sat 时先钳到 [0, 1]）也有编码。两边的寄存器是同一个数。",
+      "excluded": "精确结果按目的格式没有编码。PTX 保留精确值，AMD 存它舍入一次的编码。无定义的结果（含 NaN 操作数）在 PTX 为错误，AMD 无 .sat 时得 NaN，有 .sat 时命题不限制结果。"
+    },
+    "ffmaMix": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "rows": [
+        "ffmaMix"
+      ],
+      "included": "乘数为 f16 或 bf16、加数和结果为 f32 的 a × b + c。操作数在两边是同一个数，在各自的格式中有编码，精确结果（有 .sat 时先钳到 [0, 1]）在 f32 中有编码。两边的寄存器是同一个数。",
+      "excluded": "精确结果按目的格式没有编码。PTX 保留精确值，AMD 存它舍入一次的 f32 编码。无定义的结果同 ffma。乘数或结果为其他格式的构造子不在命题内，PTX 解析器拒绝它们。"
+    },
+    "fbin": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "rows": [
+        "fbin"
+      ],
+      "included": "七种格式的 add、sub、mul、div、min、max 和 min.xorsign.abs。操作数在两边是同一个数，在各自的格式中有编码，精确结果（有 .sat 时先钳到 [0, 1]）也有编码。两边的寄存器是同一个数。",
+      "excluded": "精确结果按目的格式没有编码。PTX 保留精确值，AMD 存它舍入一次的编码。除以零和其他无定义的结果在 PTX 为错误。NaN 操作数在 PTX 为错误，AMD 的结果见各命题。"
+    },
+    "fmax3": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "rows": [
+        "fmax3"
+      ],
+      "included": "七种格式的三者最大值。操作数在两边是同一个数，在各自的格式中有编码，且没有 NaN。两边的寄存器是同一个数，这一步不舍入。",
+      "excluded": "操作数在 PTX 中是没有编码的精确数。NaN 操作数在 PTX 为错误，命题不限制结果。v_maximum3_f32 的结果不在命题内。"
+    },
+    "fsetp": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "rows": [
         "fsetp"
       ],
-      "included": "操作数和精确结果在各自的格式中都有编码，且结果不是 -0。两边的寄存器是同一个数，编码相同。",
-      "excluded": "没有编码的操作数或精确结果。PTX 保留精确值，AMD 存它按格式舍入一次的编码，后续指令从舍入后的数计算。结果为 0 时 AMD 可以是 -0。"
+      "included": "七种格式的有序和无序比较。两边的操作数是同一个数，或同为 NaN。p 和 q 的每个谓词相同，q 可以省略，也可以与 p 同名。",
+      "excluded": "操作数在 PTX 中是没有编码的精确数。AMD 比较舍入后的数，谓词可以不同。"
     },
-    "sums": {
+    "cvtPack": {
       "targets": [
         "gfx950",
         "gfx942"
       ],
       "rows": [
-        "mmaSync",
-        "redux",
+        "cvtPack"
+      ],
+      "included": "两个 f32 转为 f16x2 或 bf16x2，a 在高半部。操作数在两边是同一个数，在各自的格式中有编码，且在目的格式中有编码。两个半部与 PTX 是同一个数。",
+      "excluded": "操作数在目的格式中没有编码。PTX 保留精确值，AMD 存它舍入一次的编码。NaN 操作数在 PTX 为错误，AMD 得 NaN。目的类型 f32x2 被 PTX 解析器拒绝，AMD 的结果占两个寄存器，PTX 的构造子写一个 32 位寄存器。"
+    },
+    "cvtFromF8x2": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "rows": [
+        "cvtFromF8x2"
+      ],
+      "included": "e4m3x2 或 e5m2x2 的有效字节转 f16x2。两边从相同的位读取，结果是同一个数，这一步不舍入。",
+      "excluded": "字节在 PTX 中是没有编码的精确数。NaN 字节（e4m3 的 7f、ff，e5m2 的 7d 至 7f、fd 至 ff）在 PTX 为错误，e5m2 在 AMD 得 NaN，e4m3 的结果命题不限制。"
+    },
+    "cvtToF8x2": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "rows": [
+        "cvtToF8x2"
+      ],
+      "included": "两个 f32 转 e4m3x2 或 e5m2x2，a 在高字节，先钳到 ±448 或 ±57344。操作数在两边是同一个数，在各自的格式中有编码，钳制后的数在目的格式中有编码。每个字节与 PTX 是同一个数。",
+      "excluded": "钳制后的数在目的格式中没有编码。PTX 保留钳制后的精确值，AMD 存它舍入一次的编码。NaN 操作数在 PTX 为错误，命题不限制结果。"
+    },
+    "cvt": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "rows": [
+        "cvt"
+      ],
+      "included": "浮点格式之间的转换，以及整数转浮点。操作数在两边是同一个数，浮点操作数在其格式中有编码，精确结果（先按修饰符取整和钳制）在目的格式中有编码。两边的寄存器是同一个数。整数之间的转换没有差异。",
+      "excluded": "精确结果按目的格式没有编码。PTX 保留精确值，AMD 存它舍入一次的编码。转为整数时，操作数在 PTX 中是没有编码的精确数，取整的结果可以不同。"
+    },
+    "redux": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "rows": [
+        "redux"
+      ],
+      "included": "min 和 max 的 f32 操作数，可先取绝对值。组内每个线程的操作数在两边是同一个数。两边的结果是同一个数。整数运算没有差异。",
+      "excluded": "组内有操作数在 PTX 中是没有编码的精确数。min、max 自身不舍入，差异来自读入的操作数。"
+    },
+    "wgmma": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "rows": [
         "wgmma"
       ],
-      "included": "操作数、每个中间和及最后的结果在 f32 中都有编码，且结果不是 -0。两边的寄存器是同一个数，编码相同。",
-      "excluded": "没有编码的操作数、中间和或结果。PTX 保留精确的和，AMD 在中间步骤舍入。结果为 0 时 AMD 可以是 -0。"
+      "included": "整数结果，以及浮点结果与精确的和相等的启动。",
+      "excluded": "浮点结果与精确的和不相等的启动。PTX 保留精确的和，AMD 的结果与它之差不超过 GroupValueExpected 给出的 Factors.error，前提是 AlignedMatrix、因子和初值有限、不溢出。"
+    },
+    "mmaSync": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "rows": [
+        "mmaSync"
+      ],
+      "included": "整数结果，以及浮点结果与精确点积相等的启动。",
+      "excluded": "浮点结果与精确点积不相等的启动。PTX 保留精确的点积，AMD 在 f32 中累加，f16 结果最后再舍入一次。命题给出机器的 deepDot，没有给出它与精确点积之差的界。"
     },
     "bits": {
       "targets": [
@@ -47,8 +148,8 @@
         "setp",
         "shr"
       ],
-      "included": "操作数在其浮点格式中有编码。两边从同一组位计算。",
-      "excluded": "浮点操作数在其格式中没有编码。PTX 按精确数的符号和指数给出结果，AMD 从舍入后的编码计算。"
+      "included": "整数指令本次读取的寄存器在两边有相同的位。两边的结果相同。",
+      "excluded": "浮点操作数在 PTX 中以精确数保存，AMD 寄存器的位与 PTX 读到的位不同。PTX 对一部分指令和常数按精确数的符号、指数给出结果，其余为错误。AMD 从舍入后的编码计算，0 的符号也可以不同。"
     }
   }
 }

@@ -48,7 +48,8 @@ theorem bytes_differ : FP.ofVal .e4m3fn (.num .e4m3fn (FP.clampFinite .e4m3fn (l
     FP.ofVal .e5m2 (.int 0x3c) = some (line 1) ∧ Spec.Numerics.FloatFormat.e5m2.round (9 / 8 : ℚ) = 1 := by
   decide +kernel
 
-/-- `mmaSync` and `redux`: `1 + 2⁻²⁴ - 1` is `2⁻²⁴` in PTX, and 0 with a rounding after each sum. -/
+/-- Two additions in a row: `1 + 2⁻²⁴ - 1` is `2⁻²⁴` in PTX. The register holds 1 after the first one, so the second gives 0, although
+`2⁻²⁴` has a code. -/
 theorem sums_differ : (FP.add (line 1) (line (1 / 2 ^ 24))).bind (FP.add · (line (-1))) = some (line (1 / 2 ^ 24)) ∧
     F32.addValue (F32.decode (F32.addValue (F32.decode 0x3f800000) (F32.decode 0x33800000))) (F32.decode 0xbf800000) = 0 := by
   decide +kernel

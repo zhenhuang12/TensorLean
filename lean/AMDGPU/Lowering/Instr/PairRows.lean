@@ -150,6 +150,46 @@ theorem pair_op_expected : PairOpExpected := by
         change index ∈ [] ++ (List.range 4).map (p + ·) at member
         exact List.mem_append_right _ member
 
+theorem pair_extreme_expected : PairExtremeExpected := by
+  intro target op dst hold temp p a b r kind free order_ dstApart vector scalar
+  have two : op.arity = 2 := by rcases kind with rfl | rfl | rfl <;> rfl
+  have vcc : @Eq ℕ vccReg 106 := rfl
+  have exec_ : @Eq ℕ execReg 126 := rfl
+  have block (index : Nat) : index ∈ (List.range 7).map (temp + ·) ↔ temp ≤ index ∧ index < temp + 7 := by
+    simp only [List.mem_map, List.mem_range]
+    exact ⟨fun ⟨k, small, same⟩ => by omega, fun inside => ⟨index - temp, by omega, by omega⟩⟩
+  obtain ⟨r', low, high, run, writesLow, writesHigh, values, keeps⟩ := pair_row_expected _ _ _ _ _ (pair_op_expected op target temp p free)
+    (fun index member => by
+      simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false, List.mem_map, List.mem_range] at member
+      omega)
+    dst hold [a.1, b.1] [a.2, b.2] r two.symm two.symm (by rw [block]; omega) (by rw [block]; omega) (by rw [block]; omega)
+    (by rw [block]; omega) (by omega)
+    (fun index member => by
+      have := vector index (by simpa using member)
+      rw [block]
+      omega)
+    (fun index member => scalar index (by simpa using member))
+  refine ⟨r', low, high, run, writesLow, writesHigh, fun lane on upper => ?_, keeps⟩
+  cases upper
+  · exact (values lane on).1
+  · exact (values lane on).2
+
+theorem pair_max3_expected : PairMax3Expected := by
+  intro target dst hold a b c r apart vector
+  obtain ⟨r', low, high, run, writesLow, writesHigh, values, keeps⟩ := pair_row_expected (max3Word target) 3 [] []
+    (fun operands value => ∀ x y z, F32.order (F32.decode (operands.getD 0 0)) = some x →
+      F32.order (F32.decode (operands.getD 1 0)) = some y → F32.order (F32.decode (operands.getD 2 0)) = some z →
+      F32.order (F32.decode value) = some (x ⊔ y ⊔ z))
+    (word_row_of_float [] [] fun dst sources r count => by
+      match sources, count with
+      | [a, b, c], _ => exact float_max3_expected target dst a b c r)
+    (by simp) dst hold [a.1, b.1, c.1] [a.2, b.2, c.2] r rfl rfl (by simp) (by simp) (by simp) (by simp) apart
+    (fun index member => ⟨by simp, vector index (by simpa using member)⟩) (by simp)
+  refine ⟨r', low, high, run, writesLow, writesHigh, fun lane on upper => ?_, keeps⟩
+  cases upper
+  · exact (values lane on).1
+  · exact (values lane on).2
+
 theorem pair_predicate_expected : PairPredicateExpected := by
   intro compare unordered
   refine implements (by cases compare <;> cases unordered <;> decide) rfl (by cases compare <;> cases unordered <;> decide) ?_

@@ -75,6 +75,43 @@ def PairOpExpected : Prop :=
     WordRow (op.code target temp p) op.arity ((List.range 7).map (temp + ·))
       ([vccReg, vccReg + 1] ++ (List.range 4).map (p + ·)) (op.Holds target)
 
+/-- `min`, `max` and `min.xorsign.abs` of `.f32x2`. Operands and results may overlap. -/
+def pairExtreme (op : PairOp) (target : Target) (dst hold temp p : Nat) (a b : VSrc × VSrc) : List Instr :=
+  pairRow (op.code target temp p) dst hold [a.1, b.1] [a.2, b.2]
+
+def PairExtremeExpected : Prop :=
+  ∀ (target : Target) (op : PairOp) (dst hold temp p : Nat) (a b : VSrc × VSrc) (r : Regs),
+    op = .binary .min ∨ op = .binary .max ∨ op = .smallerMagnitude →
+    p + 4 ≤ vccReg → hold + 2 ≤ temp → (dst + 1 < hold ∨ temp + 7 ≤ dst) →
+    (∀ index : Nat, VSrc.vgpr index ∈ [a.1, b.1, a.2, b.2] → index < hold ∨ temp + 7 ≤ index) →
+    (∀ index : Nat, VSrc.scalar (.reg index) ∈ [a.1, b.1, a.2, b.2] → index ∉ [vccReg, vccReg + 1] ++ (List.range 4).map (p + ·)) →
+    ∃ (r' : Regs) (low high : Fin 64 → Word), Run (pairExtreme op target dst hold temp p a b) r r' ∧
+      Writes r r' dst low ∧ Writes r r' (dst + 1) high ∧
+      (∀ lane : Fin 64, r.exec[lane] = true → ∀ upper : Bool,
+        let read (source : VSrc × VSrc) := r.vsrc lane (if upper then source.2 else source.1)
+        op.Holds target [read a, read b] (if upper then high lane else low lane)) ∧
+      Keeps r r' ([dst, dst + 1, hold, hold + 1] ++ (List.range 7).map (temp + ·)) ([vccReg, vccReg + 1] ++ (List.range 4).map (p + ·))
+
+/-- `max.f32` of three operands. -/
+def max3Word (target : Target) (dst : Nat) (sources : List VSrc) : List Instr :=
+  let operand (index : Nat) : FSrc := ⟨sources.getD index (.scalar (.lit 0)), false⟩
+  [.fop3 target .max3 dst (operand 0) (operand 1) (operand 2)]
+
+def pairMax3 (target : Target) (dst hold : Nat) (a b c : VSrc × VSrc) : List Instr :=
+  pairRow (max3Word target) dst hold [a.1, b.1, c.1] [a.2, b.2, c.2]
+
+/-- `fmax3` of `.f32x2`. Operands and results may overlap. PTX has no result for a NaN operand. -/
+def PairMax3Expected : Prop :=
+  ∀ (target : Target) (dst hold : Nat) (a b c : VSrc × VSrc) (r : Regs), (dst + 1 < hold ∨ hold + 2 ≤ dst) →
+    (∀ index : Nat, VSrc.vgpr index ∈ [a.1, b.1, c.1, a.2, b.2, c.2] → index ≠ hold ∧ index ≠ hold + 1) →
+    ∃ (r' : Regs) (low high : Fin 64 → Word), Run (pairMax3 target dst hold a b c) r r' ∧
+      Writes r r' dst low ∧ Writes r r' (dst + 1) high ∧
+      (∀ lane : Fin 64, r.exec[lane] = true → ∀ upper : Bool,
+        let read (source : VSrc × VSrc) := F32.order (F32.decode (r.vsrc lane (if upper then source.2 else source.1)))
+        ∀ x y z, read a = some x → read b = some y → read c = some z →
+          F32.order (F32.decode (if upper then high lane else low lane)) = some (x ⊔ y ⊔ z)) ∧
+      Keeps r r' [dst, dst + 1, hold, hold + 1] []
+
 /-- `setp.cmp.f32x2 p|q`: `p` is the result of the low words and `q` that of the high words. -/
 def FloatCompare.pairCode (compare : FloatCompare) (unordered : Bool) : Code :=
   { steps := compare.steps unordered (.src 0) (.src 2) 0 ++ compare.steps unordered (.src 1) (.src 3) 8, masks := [7, 15] }

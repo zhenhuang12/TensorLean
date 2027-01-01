@@ -784,6 +784,17 @@ def check_quad(name, words, results):
     return joined(results[:4]) == expected & MASK
 
 
+def check_cell(name, words, results):
+    """The integer of the source type, read again by the result type, in all words of its register."""
+    _, source, result, register = name.split("_")
+    value = read_integer(source, words) % 2**128
+    expected = read_integer(result, [value >> 32 * k & 0xFFFFFFFF for k in range(4)])
+    count = int(register) // 32
+    return joined(results[:count]) == expected % 2 ** int(register) and results[
+        count:4
+    ] == [OLD] * (4 - count)
+
+
 def random_lane(name, generator):
     words = [generator.getrandbits(32) for _ in range(WORDS)]
     words[12], words[13] = generator.randrange(2), int(generator.random() < 0.9)
@@ -805,6 +816,10 @@ def random_lane(name, generator):
             words[4], words[5] = generator.randrange(140), generator.randrange(140)
         if operation == "bfi" and generator.randrange(4):
             words[8], words[9] = generator.randrange(140), generator.randrange(140)
+        return words
+    if name.startswith("cell"):  # Both signs at every width.
+        for k in range(4):
+            words[k] = generator.choice((0, 0x7F, 0x80, 0x7FFF, 0x8000, 2**31, 2**32 - 1, words[k]))  # fmt: skip
         return words
     if name.startswith("narrow"):
         for k in (0, 4):
@@ -889,6 +904,8 @@ def run(lanes, name, target, execute):
                 good = check_math(name, words, results)
             elif name.startswith("sat"):
                 good = check_saturated(name, words, results)
+            elif name.startswith("cell"):
+                good = check_cell(name, words, results)
             elif name.startswith("narrow"):
                 good = check_narrow(name, words, results)
             elif name.startswith("div"):

@@ -331,11 +331,16 @@ theorem pack_ocp_expected : PackOcpExpected := by
       (ocpByte target kind (r₂.vgpr (temp + 1))[lane]) (ocpByte target kind (r₂.vgpr temp)[lane])
     beta_reduce
     rw [upper, lower]
-    constructor
+    refine ⟨?_, ?_, ?_⟩
     · have here := value₂ lane (by rw [e₁]; exact on)
       rwa [keeps₁.sameSource a (fun index same member => aSafe (by rw [same, List.mem_singleton.mp member])) (by simp)] at here
     · rw [keeps₂.1 temp (by simp)]
       exact value₁ lane on
+    · rw [(keeps₁.append keeps₂).1 dst (by simp; omega)]
+      apply BitVec.eq_of_getLsbD_eq
+      intro i small
+      rw [BitVec.getLsbD_extractLsb', BitVec.getLsbD_append]
+      simp [small]
   · intro index member
     simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at member ⊢
     tauto

@@ -2,33 +2,54 @@
 
 状态由 `python3 scripts/lint/differences.py` 显示。只涉及下表的指令行，两个架构相同，不涉及官方 kernel 的 Goal。
 
-请你审批的是以下范围。格式能表示的结果，两边是同一个数。格式不能表示的结果，AMD 寄存器存舍入后的数，PTX 寄存器存精确值。
+PTX 的同格式浮点读可以保留没有位编码的精确数。对照从相同数值的输入开始。对已有一次舍入证明、PTX 有定义的运算，按该指令的钳制规则取得理想结果，再按目的格式舍入。精确结果可表示时数值相同。两种零在数值关系中相同，读位可能不同。后续指令若已读到不同的值，比较、取整乃至分支都可能不同。
+
+请你逐行审批下表的范围。每行是 [exact-values.json](exact-values.json) 中的一个范围，四个整数行合为 `bits`。
 
 ## PTX 要求
 
 PTX 语义的浮点寄存器存一个精确数，并标明它的格式。指令不舍入，后续指令以相同格式读它时也得到精确值（[Float.lean](../../../lean/PtxSem/Semantics/Float.lean)）。实际硬件的舍入误差由单独的误差分析给出。
 
-格式没有对应编码的精确数，仍可供部分整数指令读取。`setp`、`bfe`、`shr` 和 `and` 按精确数的符号和指数给出结果（[ThreadStep.lean](../../../lean/PtxSem/Semantics/ThreadStep.lean) 的 `floatCodeCmp`、`signExpBits`）。
+无定义的运算（如除以零、无穷相减）和 NaN 操作数在 PTX 中为错误，`fsetp` 除外。
 
 ## AMD 的实际行为
 
-AMD 寄存器只有编码。一条指令的精确结果按目的格式舍入到最近值，同样近时取偶数，超过最大值时为无穷。`cvtToF8x2` 先限制到最大有限值，再舍入。
+AMD 寄存器只有编码。有限的精确结果先取最近的可表示数，同样近时取偶数。舍入值的绝对值仍超过最大有限值时，才得到同号无穷。因此略大于最大有限值的数仍舍回最大有限值。E4M3FN 没有无穷编码。`cvtToF8x2` 先把操作数钳到最大有限值，再舍入，不产生无穷。
 
-`redux`、`wgmma` 和 `mmaSync` 含多次加法。`redux` 每次相加后舍入。`wgmma` 的结果与精确值之差不超过命题给出的误差界。`mmaSync` 的命题把点积写成机器的 `deepDot`，没有误差界。
+舍入按一条指令计算。前一条指令已造成的差异不归为这一条的舍入。例如前一步在 PTX 中得到 `x = 1 + 2⁻²⁴`，AMD 得到 1，下一步 `x - 1` 的精确结果 `2⁻²⁴` 有编码，AMD 却得 0。
 
-| 范围 | 行 | AMD 的结果 |
-| --- | --- | --- |
-| `once` | `ffma`、`ffmaMix`、`fbin`、`fmax3`、`fsetp`、`cvt`、`cvtPack`、`cvtFromF8x2`、`cvtToF8x2` | 精确结果舍入一次。`fmax3`、`fsetp` 和 `cvtFromF8x2` 自身不舍入，差异来自读入的操作数 |
-| `sums` | `redux`、`wgmma`、`mmaSync` | 多次舍入 |
-| `bits` | `setp`、`bfe`、`shr`、`ibin` | 整数指令读浮点寄存器的编码。`ibin` 只涉及用不含尾数位的掩码做 `and` |
+零在 PTX 中只有一个，按整数读取时为 `+0` 的编码。AMD 的结果可以是 `-0`，编码为 `0x80000000`。
 
-`HasCode`（[Line.lean](../../../lean/AMDGPU/Semantics/Line.lean)）是范围的定义。`ExactValueExpected`（[ExactValueSpec.lean](../../../lean/AMDGPU/Lowering/Instr/ExactValueSpec.lean)）证明，舍入后的数等于精确值，当且仅当格式有它的编码。
+## 一次舍入的行
 
-零的符号也不同。PTX 只有一个 0，按整数读取时为 `+0` 的编码。AMD 的结果可以是 `-0`，编码为 `0x80000000`。按数值比较、相加时两者相同，按整数读取时不同。
+[ExactValueSpec.lean](../../../lean/AMDGPU/Lowering/Instr/ExactValueSpec.lean) 的 `ExactRow.Has` 列出每行的运算和格式，`ExactStep.Included` 是范围的定义：读到的操作数和精确结果都有编码（[Line.lean](../../../lean/AMDGPU/Semantics/Line.lean) 的 `HasCode`）。`ExactValueExpected` 证明，操作数有编码时，舍入一次的结果等于精确值，当且仅当输入在范围内。`fsetp` 的结果是谓词，不在这个定义中。
 
-## 例子
+| 行 | 运算和输入 | AMD 的结果 | PTX 为错误，或命题不限制的情形 |
+| --- | --- | --- | --- |
+| `ffma` | 七种格式的 `a × b + c`，可带 `.sat` | 按最近偶数舍入一次，保留非正规数。`.sat` 先把精确结果钳到 [0, 1] | 结果无定义时，无 `.sat` 得 NaN，有 `.sat` 时不限制 |
+| `ffmaMix` | 乘数同为 f16 或同为 bf16，加数和结果为 f32，可带 `.sat`。这是 PTX 解析器接受的全部形式 | 同 `ffma` | 同 `ffma`。PtxSem 的构造子还允许其他格式，包括 16 位结果，命题没有覆盖 |
+| `fbin` | 七种格式的 `add`、`sub`、`mul`、`div`、`min`、`max`、`min.xorsign.abs` | 前四种舍入一次，`div` 舍入的是精确的商，`.sat` 先钳到 [0, 1]。后三种不舍入，`min.xorsign.abs` 的符号为两个操作数符号的异或 | 除以零、无穷相减等无定义的结果和 NaN 操作数 |
+| `fmax3` | 七种格式的三者最大值。PTX 解析器只接受 f32 | 不舍入 | NaN 操作数。`.NaN` 形式对应的 `v_maximum3_f32` 没有命题 |
+| `fsetp` | 七种格式的全部比较，有序和无序 | 不舍入，操作数为 NaN 时谓词也相同。标量类型的 `q` 是 `p` 的否定，打包类型的 `q` 是高位元素的结果。`q` 可以省略。`q` 与 `p` 同名时保留 `q` 的结果，与 PTX 的写入顺序相同 | 无 |
+| `cvtPack` | 两个 f32 转 f16x2 或 bf16x2，`a` 在高半部，`b` 在低半部 | 每个半部舍入一次 | NaN 操作数在 PTX 为错误，AMD 得 NaN。目的类型 f32x2 被 PTX 解析器拒绝，AMD 的结果占两个寄存器，PtxSem 的构造子写一个 32 位寄存器 |
+| `cvtFromF8x2` | e4m3x2 或 e5m2x2 转 f16x2 | 从相同的字节读取时不舍入 | NaN 字节在 PTX 为错误：e4m3 的 `7f`、`ff`，e5m2 的 `7d` 至 `7f`、`fd` 至 `ff`。e5m2 在 AMD 得 NaN，e4m3 不限制 |
+| `cvtToF8x2` | 两个 f32 转 e4m3x2 或 e5m2x2，`a` 在高字节 | 先钳到 ±448 或 ±57344，再舍入一次。寄存器的高 16 位不变。gfx942 的结果为 0 时字节为 `00`，不保留负号，gfx950 可以是 `80` | NaN 操作数 |
+| `cvt` | 浮点格式之间的转换，以及整数转浮点 | 先按修饰符取整和钳制，再舍入一次 | NaN 操作数。转为整数另有 PTX 自己的取整，差异只来自读入的操作数。整数之间的转换没有差异 |
 
-下列值由 [PtxExact.lean](../../../tests/amdgpu/PtxExact.lean) 逐条证明，分别用 PTX 和 AMD 的语义计算。
+`cvtPack` 在 gfx950 上另有使用 `v_cvt_pk_bf16_f32` 的序列（`FloatPackBf16Expected`），gfx942 没有这条指令。
+
+## 其余各行
+
+| 行 | 差异 |
+| --- | --- |
+| `redux` | 整数加法按模 `2³²` 计算，与 PTX 相同。f32 只有 `min`、`max`，可先取绝对值，自身不舍入。差异只来自组内读入的操作数 |
+| `wgmma` | PTX 保留精确的和。AMD 的结果与它之差不超过 `Factors.error`（[GroupValueSpec.lean](../../../lean/AMDGPU/Lowering/Instr/GroupValueSpec.lean)）。前提是 `AlignedMatrix`（矩阵单元的舍入方式，由设备测量得到）、初值和因子为有限数、`NoOverflow`。误差界不能推出逐位相同，中间和都有编码时也是如此。整数结果没有差异 |
+| `mmaSync` | PTX 保留精确的点积。AMD 在 f32 中累加，f16 结果最后再舍入一次，所以中间和全部精确时结果也可以不同。命题把结果写成机器的 `deepDot`，没有给出它与精确点积之差的界 |
+| `bits`：`setp`、`bfe`、`shr`、`ibin` | 整数指令读浮点寄存器。本次读取在两边拿到相同的位时，结果相同。PTX 寄存器中是没有编码的精确数时，`floatCodeCmp`、`floatBfe`、`floatShr`、`laneShift`、`orHalves`、`laneBin`、`laneLogic`、`floatMask`（[ThreadStep.lean](../../../lean/PtxSem/Semantics/ThreadStep.lean)）对一部分常数和位段按精确数的符号、指数给出结果，其余为错误。AMD 从舍入后的编码计算。AMD 寄存器为 `-0` 时，与零比较相等、取符号位、右移 31 位、与符号掩码相与的结果也与 PTX 的 0 不同 |
+
+## 语义函数与舍入示例
+
+下列值由 [PtxExact.lean](../../../tests/amdgpu/PtxExact.lean) 逐条证明，分别用 PTX 和 AMD 的语义函数或格式的舍入计算。它们没有执行机器序列，最后一例是两次加法，没有执行 `redux` 或矩阵序列。完整机器行的结论见 [instr.md](../evidence/instr.md) 所列命题。
 
 | 运算 | PTX | AMD |
 | --- | --- | --- |
@@ -36,15 +57,15 @@ AMD 寄存器只有编码。一条指令的精确结果按目的格式舍入到�
 | 上一行的结果与 1 比较大于 | 真 | 假 |
 | 上述结果、1、0 的最大值 | `1 + 2⁻²⁴` | 1 |
 | 上述结果向上取整为 `u32` | 2 | 1 |
-| `17 / 16` 转 `e4m3` 再转 `f16` | `17 / 16` | 1 |
-| `9 / 8` 转 `e5m2` 再转 `f16` | `9 / 8` | 1 |
-| `f32` 依次计算 `1 + 2⁻²⁴ - 1` | `2⁻²⁴` | 0 |
+| `17 / 16` 转 `e4m3` 再读出 | `17 / 16` | 1 |
+| `9 / 8` 转 `e5m2` 再读出 | `9 / 8` | 1 |
 | `f32` 的 `2⁻¹⁵¹` 按位与 0 比较相等 | 假 | 真 |
 | `f32` 的 `2 - 2⁻²⁴` 的指数字段，由 `bfe` 或 `shr` 读取 | 127 | 128 |
 | `-1 × 0 + (-0)` 的编码 | `0x00000000` | `0x80000000` |
+| `f32` 依次计算 `1 + 2⁻²⁴ - 1` | `2⁻²⁴` | 0 |
 
 ## 影响
 
 比较和取整的结果可能改变，由此改变程序的分支。单条指令的命题不能排除这种情况。kernel 的误差证明须像 PTX 的误差分析那样计入每次舍入。
 
-这些行的 AMD 命题不以 `HasCode` 为前提，没有编码的精确结果也有结论，即舍入后的值或误差界。
+一次舍入的各行，精确结果没有编码时命题也给出结论，即舍入后的值。

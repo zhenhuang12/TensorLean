@@ -14,6 +14,7 @@ import AMDGPU.Lowering.Instr.MatrixRowsSpec
 import AMDGPU.Lowering.Instr.MemoryRowsSpec
 import AMDGPU.Lowering.Instr.MemorySpec
 import AMDGPU.Lowering.Instr.ReturnRowSpec
+import AMDGPU.Lowering.Instr.SyncRowSpec
 import AMDGPU.Lowering.Instr.SyncSpec
 import AMDGPU.Lowering.Instr.WalkSpec
 import AMDGPU.Reconstruct.BarrierMemorySpec
@@ -166,5 +167,13 @@ def ReturnRowEverywhereExpected : Prop :=
 /-- `ReturnOnSideExpected` for every grid. -/
 def ReturnOnSideEverywhereExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat), ReturnOnSideExpected Group waves
+
+/-- `ReduxExpected` for every grid. -/
+def ReduxEverywhereExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] (waves : Nat), ReduxExpected Group waves
+
+/-- `ReduxFloatExpected` for every grid. -/
+def ReduxFloatEverywhereExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] (waves : Nat), ReduxFloatExpected Group waves
 
 end AMDGPU.Lowering.Rows

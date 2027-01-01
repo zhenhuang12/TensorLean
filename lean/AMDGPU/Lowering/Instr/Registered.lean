@@ -8,6 +8,7 @@ import AMDGPU.Lowering.Instr.ByteFloat
 import AMDGPU.Lowering.Instr.ClusterRows
 import AMDGPU.Lowering.Instr.ControlRows
 import AMDGPU.Lowering.Instr.ConversionRows
+import AMDGPU.Lowering.Instr.ConvertCell
 import AMDGPU.Lowering.Instr.ConvertFloat
 import AMDGPU.Lowering.Instr.ConvertOnce
 import AMDGPU.Lowering.Instr.ConvertSat
@@ -66,6 +67,7 @@ import AMDGPU.Lowering.Instr.SiteRows
 import AMDGPU.Lowering.Instr.Sites
 import AMDGPU.Lowering.Instr.SpacedMemory
 import AMDGPU.Lowering.Instr.Sync
+import AMDGPU.Lowering.Instr.SyncRow
 import AMDGPU.Lowering.Instr.UnaryRows
 import AMDGPU.Lowering.Instr.VoteRows
 import AMDGPU.Lowering.Instr.Walk
@@ -317,6 +319,7 @@ namespace Fmax3
 theorem float_max3_expected : FloatMax3Expected := Rows.float_max3_expected
 theorem double_max3_expected : DoubleMax3Expected := Rows.double_max3_expected
 theorem half_max3_expected : HalfMax3Expected := Rows.half_max3_expected
+theorem pair_max3_expected : PairMax3Expected := Rows.pair_max3_expected
 theorem exact_value_expected : ExactValueExpected := Rows.exact_value_expected
 end Fmax3
 
@@ -382,6 +385,8 @@ theorem group_loop_expected : GroupLoopExpected := Rows.group_loop_expected
 theorem reduce_float_groups_expected : ReduceFloatGroupsExpected := Rows.reduce_float_groups_expected
 theorem site_reduce_expected : SiteReduceExpected := Rows.site_reduce_expected
 theorem site_reduce_float_expected : SiteReduceFloatExpected := Rows.site_reduce_float_expected
+theorem redux_everywhere_expected : ReduxEverywhereExpected := fun _ _ _ => Rows.redux_expected
+theorem redux_float_everywhere_expected : ReduxFloatEverywhereExpected := fun _ _ _ => Rows.redux_float_expected
 theorem exact_value_expected : ExactValueExpected := Rows.exact_value_expected
 end Redux
 
@@ -510,6 +515,7 @@ theorem unary_element_expected : UnaryElementExpected := Rows.unary_element_expe
 theorem packed_unary_expected : PackedUnaryExpected := Rows.packed_unary_expected
 theorem to_integer_expected : ToIntegerExpected := Rows.to_integer_expected
 theorem convert_byte_expected : ConvertByteExpected := Rows.convert_byte_expected
+theorem convert_cell_expected : ConvertCellExpected := Rows.convert_cell_expected
 theorem double_convert_expected : DoubleConvertExpected := Rows.double_convert_expected
 theorem convert_float_expected : ConvertFloatExpected := Rows.convert_float_expected
 theorem convert_to_double_expected : ConvertToDoubleExpected := Rows.convert_to_double_expected
@@ -612,6 +618,7 @@ theorem exact_divide_expected : ExactDivideExpected := Rows.exact_divide_expecte
 theorem half_extreme_expected : HalfExtremeExpected := Rows.half_extreme_expected
 theorem double_extreme_expected : DoubleExtremeExpected := Rows.double_extreme_expected
 theorem pair_op_expected : PairOpExpected := Rows.pair_op_expected
+theorem pair_extreme_expected : PairExtremeExpected := Rows.pair_extreme_expected
 theorem smaller_magnitude_expected : SmallerMagnitudeExpected := Rows.smaller_magnitude_expected
 theorem smaller_half_expected : SmallerHalfExpected := Rows.smaller_half_expected
 theorem smaller_double_expected : SmallerDoubleExpected := Rows.smaller_double_expected

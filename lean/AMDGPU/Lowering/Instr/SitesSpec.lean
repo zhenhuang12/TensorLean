@@ -218,7 +218,7 @@ def SiteReduceExpected : Prop :=
           op.result signed ((together r members lane).map fun other => (value other).toNat) =
             some ((r'.vgpr dst)[lane]).toNat
 
-/-- `redux.sync.min|max{.abs}.f32` at several sites. -/
+/-- `redux.sync.min|max{.abs}.f32` at several sites. A lane has its result if its own group has no NaN, whatever other groups have. -/
 def SiteReduceFloatExpected : Prop :=
   ∀ (target : Target) (least abs : Bool) (t : Scratch) (regs : MeetingRegs) (sites : List SyncSite),
     LoopApart regs.s regs.c t → t.Avoids (.vgpr (regs.c + 4)) → t.Avoids (.vgpr (regs.c + 1)) →
@@ -228,9 +228,9 @@ def SiteReduceFloatExpected : Prop :=
       ∀ (members value : Fin 64 → Word) (values : Fin 64 → WithBot (WithTop ℚ)),
         (∀ lane site, WaitsAt sites r lane site → members lane = r.vsrc lane site.members ∧
           ∀ a, site.words = [a] → value lane = r.vsrc lane a) →
-        (∀ lane : Fin 64, r.exec[lane] = true → F32.order (F32.decode
-          (if abs then 0x7fffffff &&& value lane else value lane)) = some (values lane)) →
         ∀ lane site, WaitsAt sites r lane site → ∀ dst, site.dst = some dst →
+          (∀ other ∈ together r members lane, F32.order (F32.decode
+            (if abs then 0x7fffffff &&& value other else value other)) = some (values other)) →
           F32.order (F32.decode (r'.vgpr dst)[lane]) =
             if least then ((together r members lane).map values).min? else ((together r members lane).map values).max?
 

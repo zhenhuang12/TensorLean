@@ -780,20 +780,35 @@ theorem load_held {𝕜 : Type} [Field 𝕜] {L : Dispatch} {offset number : ℕ
     simp only [argumentValue, MemRead.load, SrcType.width?, Option.bind_some, load, SrcType.decode, fieldValue]
   | _ => exact holds.elim
 
+theorem loadNat_first (memory : Memory) (address count : ℕ) :
+    loadNat memory address (count + 1) = (memory address).toNat + 256 * loadNat memory (address + 1) count := by
+  have next : (fun k value : ℕ => (memory (address + k.succ)).toNat + 256 * value) =
+      fun k value => (memory (address + 1 + k)).toNat + 256 * value := by
+    funext k value
+    rw [show address + k.succ = address + 1 + k by omega]
+  simp only [loadNat, List.range_succ_eq_map, List.foldr_cons, List.foldr_map, Nat.add_zero]
+  rw [next]
+
 theorem loadNat_small (memory : Memory) (address : ℕ) : ∀ count, loadNat memory address count < 256 ^ count
   | 0 => by simp [loadNat]
   | count + 1 => by
     have rest := loadNat_small memory (address + 1) count
     have first := (memory address).isLt
-    have shift : loadNat memory address (count + 1) = (memory address).toNat + 256 * loadNat memory (address + 1) count := by
-      have next : (fun k value : ℕ => (memory (address + k.succ)).toNat + 256 * value) =
-          fun k value => (memory (address + 1 + k)).toNat + 256 * value := by
-        funext k value
-        rw [show address + k.succ = address + 1 + k by omega]
-      simp only [loadNat, List.range_succ_eq_map, List.foldr_cons, List.foldr_map, Nat.add_zero]
-      rw [next]
-    rw [shift, Nat.pow_succ]
+    rw [loadNat_first, Nat.pow_succ]
     omega
+
+/-- Equal numbers have equal bytes. -/
+theorem loadNat_bytes {memory other : Memory} : ∀ {address place count : ℕ}, loadNat memory address count = loadNat other place count →
+    ∀ k < count, memory (address + k) = other (place + k)
+  | address, place, count + 1, same, k, small => by
+    rw [loadNat_first, loadNat_first] at same
+    have one := (memory address).isLt
+    have two := (other place).isLt
+    cases k with
+    | zero => exact BitVec.eq_of_toNat_eq (by simp only [Nat.add_zero]; omega)
+    | succ k =>
+      have rest := loadNat_bytes (memory := memory) (other := other) (address := address + 1) (place := place + 1) (count := count) (by omega) k (by omega)
+      rwa [show address + 1 + k = address + (k + 1) by omega, show place + 1 + k = place + (k + 1) by omega] at rest
 
 theorem holds_expected : HoldsExpected := by
   intro 𝕜 _ offset number
@@ -1025,6 +1040,49 @@ theorem standsFor_same {target : Target} {json : Json} {var : Ptx.Var} (stands :
   | compileTimeString reads =>
     exact .inl ⟨by simp only [standsFor, constant reads (by simp), (read_var_exact ..).mpr reads], by simp, by simp⟩
 
+/-- Every variable of a file that is read lies in the arguments. -/
+theorem entries_lie {target : Target} {args : List Launch.Arg} {sources : List (String × Json)} {values : List (String × SrcVar)}
+    (each : List.Forall₂ (fun source bound => bound.1 = source.1 ∧ ReadsVar target source.2 bound.2 ∧ LiesIn args bound.2) sources values) :
+    ∀ source ∈ sources, ∀ read, ReadsVar target source.2 read → LiesIn args read := by
+  induction each with
+  | nil => simp
+  | cons first _ known =>
+    intro source member read isRead
+    rcases List.mem_cons.mp member with rfl | member
+    · rw [reads_unique isRead first.2.1]; exact first.2.2
+    · exact known source member read isRead
+
+/-- The ABI allows a dispatch with other bytes in the explicit arguments. -/
+theorem legal_arguments {abi : Abi} {start : Dispatch} {args : List Launch.Arg} {kernarg : Memory} (legal : start.Legal abi)
+    (apart : ∀ hidden ∈ abi.hidden, ∀ arg ∈ args,
+      hidden.2 + (match hidden.1 with | .blockCount _ => 4 | _ => 2) ≤ arg.offset ∨ arg.offset + arg.size ≤ hidden.2)
+    (same : ∀ address, (∀ arg ∈ args, address < arg.offset ∨ arg.offset + arg.size ≤ address) → kernarg address = start.kernarg address) :
+    ({ start with kernarg := kernarg } : Dispatch).Legal abi := by
+  refine ⟨legal.groups, legal.groupSize, ?_, legal.aligned, legal.addressable, legal.preload, fun hidden member => ?_⟩
+  · have words : (abi.userWords { start with kernarg := kernarg } .preloading).length = (abi.userWords start .preloading).length := by
+      simp [Abi.userWords, Abi.preloadWords, Abi.pointerWords]
+    exact ⟨words.trans legal.userSgprs.1, legal.userSgprs.2⟩
+  · obtain ⟨inside, value⟩ := legal.hidden hidden member
+    obtain ⟨kind, place⟩ := hidden
+    refine ⟨inside, Eq.trans ?_ value⟩
+    refine loadNat_congr (memory := kernarg) (other := start.kernarg) fun k small => same _ fun arg isArg => ?_
+    have apart := apart _ member arg isArg
+    cases kind <;> simp only at apart small <;> omega
+
+/-- An address in a variable of the file is in an argument. -/
+theorem covered_argument {args : List Launch.Arg} {read : SrcVar} {address : ℕ} (lies : LiesIn args read) (covers : Covers read address) :
+    ¬∀ arg ∈ args, address < arg.offset ∨ arg.offset + arg.size ≤ address := by
+  cases read with
+  | kernarg offset type =>
+    obtain ⟨bytes, stored, arg, isArg, before, after⟩ := lies
+    obtain ⟨bytes', stored', inside, below⟩ := covers
+    rw [stored] at stored'
+    cases stored'
+    intro outside
+    have := outside arg isArg
+    omega
+  | _ => exact covers.elim
+
 theorem ptx_launch_expected : PtxLaunchExpected := by
   intro 𝕜 _ target args json kernel entry written binding vars launch start given object read stands types asked
   obtain ⟨entry', written', bound, given', object', reads, one, cluster, extents, rfl⟩ :=
@@ -1049,35 +1107,11 @@ theorem ptx_launch_expected : PtxLaunchExpected := by
     heldBytes_free fun field member => by
       obtain ⟨source, listed, is⟩ := isField.mp member
       exact outside source listed field is
-  have lies : ∀ source ∈ written.toList, ∀ read, ReadsVar target source.2 read → LiesIn args read := by
-    have all : ∀ {sources : List (String × Json)} {values : List (String × SrcVar)},
-        List.Forall₂ (fun source bound => bound.1 = source.1 ∧ ReadsVar target source.2 bound.2 ∧ LiesIn args bound.2) sources values →
-        ∀ source ∈ sources, ∀ read, ReadsVar target source.2 read → LiesIn args read := by
-      intro sources values each
-      induction each with
-      | nil => simp
-      | cons first _ known =>
-        intro source member read isRead
-        rcases List.mem_cons.mp member with rfl | member
-        · rw [reads_unique isRead first.2.1]; exact first.2.2
-        · exact known source member read isRead
-    exact all reads
+  have lies := entries_lie reads
   refine ⟨kernarg, free, ?_, ?_⟩
   · intro abi legal apart
-    refine ⟨legal.groups, legal.groupSize, ?_, legal.aligned, legal.addressable, legal.preload, fun hidden member => ?_⟩
-    · have words : (abi.userWords L .preloading).length = (abi.userWords start .preloading).length := by
-        simp [Abi.userWords, Abi.preloadWords, Abi.pointerWords, L]
-      exact ⟨words.trans legal.userSgprs.1, legal.userSgprs.2⟩
-    · obtain ⟨inside, value⟩ := legal.hidden hidden member
-      obtain ⟨kind, place⟩ := hidden
-      refine ⟨inside, Eq.trans ?_ value⟩
-      refine loadNat_congr (memory := kernarg) (other := start.kernarg) fun k small => free _ fun source listed descriptor is covers => ?_
-      obtain ⟨bytes, stored, arg, isArg, from', to'⟩ := lies source listed _ is.2
-      obtain ⟨bytes', stored', before, after⟩ := covers
-      rw [stored] at stored'
-      cases stored'
-      have apart := apart _ member arg isArg
-      cases kind <;> simp only at apart small <;> omega
+    exact legal_arguments legal apart fun address outside => free address fun source listed descriptor is covers =>
+      covered_argument (lies source listed _ is.2) covers outside
   intro name blocks clusters
   obtain ⟨extent, isExtent⟩ : ∃ extent : Extent, cluster = [("clusterDim.x", .compileTime extent.x),
       ("clusterDim.y", .compileTime extent.y), ("clusterDim.z", .compileTime extent.z)] ∨ cluster = [] := by
@@ -1222,6 +1256,75 @@ theorem ptx_launch_expected : PtxLaunchExpected := by
           · cases same
         | gridId => simp only [Ptx.Launch.value, asked.gridId, launch', L]
       | _ => rfl
+
+theorem plain_bytes_expected : PlainBytesExpected := by
+  intro 𝕜 _ L block offset source type number same address covers
+  obtain ⟨width, wide, above, below⟩ := (covers_iff ..).mp covers
+  have codes : loadNat L.kernarg offset width.bytes = loadNat block source width.bytes := by
+    have one := loadNat_small L.kernarg offset width.bytes
+    have two := loadNat_small block source width.bytes
+    simp only [argumentValue, MemRead.load, wide, Option.bind_some] at same
+    cases type with
+    | float format => exact absurd rfl (number format)
+    | int bits signed =>
+      cases wide
+      cases signed with
+      | false => simpa [SrcType.decode] using same
+      | true =>
+        simp only [SrcType.decode, Option.some.injEq, SrcValue.int.injEq] at same
+        cases width <;> simp only [Width.bits, Width.bytes] at one two same ⊢ <;> norm_num at one two same <;> split_ifs at same <;> omega
+    | bool => simpa [SrcType.decode] using same
+    | pointer => simpa [SrcType.decode] using same
+  have byte := loadNat_bytes codes (address - offset) (by omega)
+  rwa [show offset + (address - offset) = address by omega] at byte
+
+theorem ptx_arguments_expected : PtxArgumentsExpected := by
+  intro 𝕜 _ target args json kernel entry written binding vars launch start block first given object read stands types same passed
+  obtain ⟨entry', written', bound, given', object', reads, -⟩ := ((binding_file_exact target args json kernel).1 binding).mp read
+  have sameEntry := (kernel_entry_iff ..).mpr given
+  rw [(kernel_entry_iff ..).mpr given'] at sameEntry
+  cases sameEntry
+  rw [object] at object'
+  cases object'
+  have lies := entries_lie reads
+  let pairs := written.toList.zip vars
+  let taken (address byte : ℕ) : Prop := ∃ pair ∈ pairs, Takes target first pair address byte
+  let kernarg : Memory := fun address => open Classical in
+    if known : ∃ byte, taken address byte then block known.choose else start.kernarg address
+  have copied {address byte : ℕ} (takes : taken address byte) : kernarg address = block byte := by
+    have known : ∃ byte, taken address byte := ⟨byte, takes⟩
+    simp only [kernarg, dite_eq_left known]
+    obtain ⟨one, isOne, takesOne⟩ := known.choose_spec
+    obtain ⟨other, isOther, takesOther⟩ := takes
+    exact passed.agree one isOne other isOther address _ _ takesOne takesOther
+  have kept {address : ℕ} (outside : ∀ source ∈ written.toList, ∀ read, ReadsVar target source.2 read → ¬Covers read address) :
+      kernarg address = start.kernarg address := by
+    refine dite_eq_right ?_
+    rintro ⟨byte, ⟨source, var⟩, member, name, place, type, offset, _, _, reads, _, covers, _⟩
+    exact outside source (List.of_mem_zip member).1 _ reads covers
+  let middle : Dispatch := { start with kernarg := kernarg }
+  have plain : List.Forall₂ (fun source var => ∀ name place type offset, var.2 = Ptx.Var.param name place type →
+      ReadsVar target source.2 (.kernarg offset type) → launch.param name place type = argumentValue middle offset type)
+      written.toList vars := by
+    refine List.forall₂_iff_zip.mpr ⟨stands.length_eq, fun {source var} member name place type offset isParam reads => ?_⟩
+    obtain ⟨begin_, begins, value⟩ := passed.value var (List.of_mem_zip member).2 name place type isParam
+    rw [value]
+    simp only [argumentValue, MemRead.load]
+    cases wide : type.width? with
+    | none => rfl
+    | some width =>
+      simp only [Option.bind_some]
+      congr 1
+      refine loadNat_congr fun k small => (copied ⟨(source, var), member, name, place, type, offset, begin_, isParam, reads, begins,
+        (covers_iff ..).mpr ⟨width, wide, by omega, by omega⟩, ?_⟩).symm
+      omega
+  obtain ⟨last, free, legal, values⟩ := ptx_launch_expected target args json kernel entry written binding vars launch middle given object
+    read stands types { same with plain := plain }
+  refine ⟨last, fun address outside => (free address fun source listed descriptor is covers => ?_).trans (kept outside),
+    fun abi allowed apart => legal abi ?_ apart, values⟩
+  · exact outside source listed _ is.2 covers
+  · exact legal_arguments allowed apart fun address outside => kept fun source listed read reads covers =>
+      covered_argument (lies source listed _ reads) covers outside
 
 theorem ptx_types_written_expected : PtxTypesWrittenExpected := by
   intro target type written

@@ -16,6 +16,7 @@ import AMDGPU.Lowering.Instr.ClusterSync
 import AMDGPU.Lowering.Instr.Collective
 import AMDGPU.Lowering.Instr.ControlRows
 import AMDGPU.Lowering.Instr.ConversionRows
+import AMDGPU.Lowering.Instr.ConvertCell
 import AMDGPU.Lowering.Instr.ConvertFloat
 import AMDGPU.Lowering.Instr.ConvertFloatSpec
 import AMDGPU.Lowering.Instr.ConvertOnce
@@ -114,6 +115,7 @@ import AMDGPU.Lowering.Instr.SumSide
 import AMDGPU.Lowering.Instr.SwapField
 import AMDGPU.Lowering.Instr.SwapLoop
 import AMDGPU.Lowering.Instr.Sync
+import AMDGPU.Lowering.Instr.SyncRow
 import AMDGPU.Lowering.Instr.TensorReduce
 import AMDGPU.Lowering.Instr.TensorRow
 import AMDGPU.Lowering.Instr.TileMove

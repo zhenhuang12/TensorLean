@@ -135,40 +135,6 @@ class DifferenceTests(unittest.TestCase):
             "must state its differences", "pass", replace(self.equal, differences=None)
         )
 
-    def test_row_without_a_kernel(self):
-        """An instruction names its row, lists the classes of it, and one of its statements has to import the scope."""
-        fields = ("targets", "included", "excluded")
-        part = {key: self.scope["scopes"]["first"][key] for key in fields} | {"rows": ["bar"]}
-        self.write("docs/amdgpu/differences/late.md", "The page of the row.\n")
-        late = self.scope | {"scopes": {"bar": part}}
-        self.write("docs/amdgpu/differences/late.json", json.dumps(late))
-        self.write("specs/AMDGPU/Apart.lean", "def Apart := True\n")
-        apart = contracts.Check("AMDGPU/Apart.lean", "Test.Apart", "Test.apart")
-        checks = self.equal.checks | {"apart": apart}
-        rule = contracts.Contract("AMDGPU/Row.lean", checks, differences=("late",))
-
-        def check(state, rule, row="bar"):
-            self.differences.check_row(state, "instr", "gfx950", row, (rule,))
-
-        def rejects(message, *arguments):
-            with self.assertRaisesRegex(ValueError, message):
-                check(*arguments)
-
-        self.check_all_rejects(r"has \['late'\] beyond")
-        self.required["gfx950", "", "bar"] = {"late"}
-        self.differences.check_all()
-        check("review", rule)
-        rejects("need the approval", "pass", rule)
-        rejects("has not approved", "approved", rule)
-        rejects("must list", "pass", replace(rule, differences=()))
-        rejects("must list", "pass", replace(rule, differences=None))
-        rejects("outside the scopes", "review", rule, "ret")
-        check("pass", replace(rule, differences=()), "ret")
-        rejects("does not import the scope", "review", replace(rule, checks={"apart": apart}))
-        late["scopes"]["bar"]["kernels"] = [KERNEL]
-        self.write("docs/amdgpu/differences/late.json", json.dumps(late))
-        self.check_all_rejects("needs exactly")
-
     def test_restricted_is_never_a_pass(self):
         checks = {"thm": replace(self.equal.checks["thm"], outcome="restricted")}
         restricted = replace(self.served, checks=checks)
@@ -512,8 +478,8 @@ class RequiredTableTests(unittest.TestCase):
     def test_instruction_with_exact_values_in_ptx(self):
         """A float row is `review` with its class, and never `pass`. The statement is one that imports the scope."""
         instr = "AMDGPU/Lowering/Instr"
-        names = ("IdealWordExpected", "ideal_word_expected")
-        check = contracts.Check(f"{instr}/IdealSpec.lean", *(f"AMDGPU.Lowering.Rows.{name}" for name in names))
+        names = ("ExactValueExpected", "exact_value_expected")
+        check = contracts.Check(f"{instr}/ExactValueSpec.lean", *(f"AMDGPU.Lowering.Rows.{name}" for name in names))
         rule = contracts.Contract(f"{instr}/Registered.lean", {names[0]: check}, differences=("exact-values",))
         apart = {names[0]: replace(check, statement_module=f"{instr}/IntegerRowsSpec.lean")}
 

@@ -61,7 +61,8 @@ def PackOcpExpected : Prop :=
     (dst < temp ∨ temp + 2 ≤ dst) →
     TypedResult (packOcp target kind dst temp a b) r dst [temp, temp + 1] [] fun lane value =>
       SaturatesIn kind.format (decode (r.vsrc lane a)) (value.extractLsb' 8 8) ∧
-        SaturatesIn kind.format (decode (r.vsrc lane b)) (value.extractLsb' 0 8)
+        SaturatesIn kind.format (decode (r.vsrc lane b)) (value.extractLsb' 0 8) ∧
+        value.extractLsb' 16 16 = (r.vgpr dst)[lane].extractLsb' 16 16
 
 /-- `cvt.rn.f16x2.e4m3x2 dst, a`. -/
 def unpackOcp (target : Target) (dst temp : Nat) (a : VSrc) : List Instr :=
