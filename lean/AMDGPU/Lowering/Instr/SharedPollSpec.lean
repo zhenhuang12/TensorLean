@@ -55,7 +55,7 @@ def RoundWaitExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
       program branch = some (.cbranch .scc1 offset, size) ∧ ((branch + size : Nat) + offset).toNat = top ∧ branch + size = stop) →
     PollRegs blank value addr s base → 0 < expected → expected ∣ period → 0 < period → period ≤ 2 ^ 32 → expected < 2 ^ 32 →
     (((run from').wave g i).regs.ssrc base).toNat = number * expected % period →
-    (∀ k, (run k).Step program (run (k + 1))) →
+    Machine.Trace program run →
     (∀ k, from' ≤ k → BarRound.Open (state k) ∧ (state k).2.count = 32 * expected ∧ number ≤ (state k).1 ∧
       (((run k).lds g).read place).toNat = BarRound.total (state k) % period) →
     (∀ k, from' ≤ k → (∀ n, n ≤ k → ¬left n) → BarRound.total (state k) < number * expected + period) →

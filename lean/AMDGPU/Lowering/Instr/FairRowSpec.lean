@@ -11,7 +11,7 @@ namespace AMDGPU.Lowering.Rows
 /-- `run` is an execution from step `from'` on, in which nobody else writes the bytes of `own`. -/
 structure RunsFrom {Group : Type} [DecidableEq Group] {waves : Nat} (program : Program) (g : Group) (i : Fin waves)
     (own : Space → Nat → Prop) (run : Nat → Machine Group waves) (from' : Nat) : Prop where
-  steps : ∀ k, (run k).Step program (run (k + 1))
+  steps : Machine.Trace program run
   same : ∀ k, from' ≤ k → (run (k + 1)).wave g i = (run k).wave g i → OwnSame own g (run k) (run (k + 1))
   fair : Machine.Fair program run
 

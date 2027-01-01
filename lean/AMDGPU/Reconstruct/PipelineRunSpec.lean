@@ -104,10 +104,10 @@ def AloneExpected : Prop :=
     ∀ (m m' : Machine Group waves) agent, Machine.Agent.Acts program m m' agent → (∀ i, ¬agent.Serves (site i).1 (site i).2) →
       (∀ o < C.number, C.word m' o = C.word m o) ∧ (C.Clean m → C.Clean m')
 
-/-- An execution of the machine. -/
+/-- An execution of the machine: an infinite one, or one that ends and stays in its last state. -/
 structure Execution (program : Program) (start : Machine Group waves) (run : Nat → Machine Group waves) : Prop where
   start : run 0 = start
-  step : ∀ k, (run k).Step program (run (k + 1))
+  step : Machine.Trace program run
 
 variable [Fintype ι] [DecidableEq ι]
 

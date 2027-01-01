@@ -60,7 +60,7 @@ theorem aim_run (space : Space) (place : Nat) (fits : Fits space place) (r : Reg
 /-- An address, and an atomic operation on the word there. -/
 theorem acts {value : Word} {op : AtomicOp} {dst : Option Nat} {data place pc stop k : Nat} {space : Space} (apart : c.Apart) (fits : Fits space place)
     (placed : PlacedAt program pc (c.aim space place ++ [.atomic op dst (wordAddress space c.addr) data 0, waitAll]) stop)
-    (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live own g i run k) (rests : Rests g i pc (run k))
+    (steps : Machine.Trace program run) (alone : Alone live own g i run k) (rests : Rests g i pc (run k))
     (ready : c.Ready ((run k).wave g i).regs lane) (holds : LaneIs ((run k).wave g i).regs data lane value) (away : data ∉ [c.addr, c.addr + 1])
     (plain : op ≠ .cmpswap) (clean : Clean run k space place) :
     let Done (m t : Nat) : Prop := k < t ∧ t < m ∧ Stay live own g run k t ∧ Stay live own g run (t + 1) m ∧
@@ -92,7 +92,7 @@ theorem acts {value : Word} {op : AtomicOp} {dst : Option Nat} {data place pc st
 
 /-- The value is what the word had at step `t`. -/
 theorem loads {place pc stop k : Nat} {space : Space} (apart : c.Apart) (fits : Fits space place) (placed : PlacedAt program pc (c.load space place) stop)
-    (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live own g i run k) (rests : Rests g i pc (run k))
+    (steps : Machine.Trace program run) (alone : Alone live own g i run k) (rests : Rests g i pc (run k))
     (ready : c.Ready ((run k).wave g i).regs lane) (clean : Clean run k space place) :
     Course program g i run k stop (fun m => Stay live own g run k m) ends fun m => Rests g i stop (run m) ∧
       Keeps ((run k).wave g i).regs ((run m).wave g i).regs c.vector [] ∧ Stay live own g run k m ∧
@@ -120,7 +120,7 @@ theorem WordStep.except {space : Space} {place : Nat} {word : Word} {before afte
 
 /-- The word has the value of the register, and the other bytes of `own` stay. -/
 theorem stores {value : Word} {place register pc stop k : Nat} {space : Space} (apart : c.Apart) (fits : Fits space place)
-    (placed : PlacedAt program pc (c.store space place register) stop) (steps : ∀ k, (run k).Step program (run (k + 1)))
+    (placed : PlacedAt program pc (c.store space place register) stop) (steps : Machine.Trace program run)
     (alone : Alone live own g i run k) (rests : Rests g i pc (run k)) (ready : c.Ready ((run k).wave g i).regs lane)
     (holds : LaneIs ((run k).wave g i).regs register lane value) (away : register ∉ [c.addr, c.addr + 1]) (owns : Owns own space place)
     (clean : Clean run k space place) :
@@ -145,7 +145,7 @@ def Outside (own : Space → Nat → Prop) (space : Space) (place words : Nat) (
 /-- The words of the source get to the destination. `source` is what they have whenever the code reads them. -/
 theorem copies {from' to' : Space × Nat} {words k pc : Nat} {source : Nat → Word} {known : Prop} (apart : c.Apart)
     (fits : ∀ w < words, Fits from'.1 (from'.2 + 4 * w)) (fits' : ∀ w < words, Fits to'.1 (to'.2 + 4 * w))
-    (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live own g i run k) (rests : Rests g i pc (run k))
+    (steps : Machine.Trace program run) (alone : Alone live own g i run k) (rests : Rests g i pc (run k))
     (ready : c.Ready ((run k).wave g i).regs lane) (owns : ∀ w < words, Owns own to'.1 (to'.2 + 4 * w))
     (clean : ∀ w < words, Clean run k from'.1 (from'.2 + 4 * w) ∧ Clean run k to'.1 (to'.2 + 4 * w))
     (reads : known → ∀ j, k ≤ j → Stay live (Outside own to'.1 to'.2 words) g run k j → Lives live k j → ∀ w < words,
@@ -228,7 +228,7 @@ theorem behind_iff {v w : Word} {a b : Nat} (word : v.toNat = a % 2 ^ 32) (word'
 
 /-- The wait. The word that ended it was seen at step `seen`, and the register `t` has how far it was past `want`. -/
 theorem waits {place pc stop k limit : Nat} {total : Nat → Nat} (apart : c.Apart) (fits : Fits .global place) (placed : c.Waits program place pc stop)
-    (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live own g i run k) (rests : Rests g i pc (run k))
+    (steps : Machine.Trace program run) (alone : Alone live own g i run k) (rests : Rests g i pc (run k))
     (ready : c.Ready ((run k).wave g i).regs lane) (want : (((run k).wave g i).regs.sgpr c.want).toNat = limit % 2 ^ 32)
     (totals : Totals run place total) (near : ∀ j, k ≤ j → live j → NearCount (total j) limit) :
     Course program g i run k stop (fun m => Stay live own g run k m) (∃ reached, ∀ j, reached ≤ j → limit ≤ total j ∧ NearCount (total j) limit) fun m =>

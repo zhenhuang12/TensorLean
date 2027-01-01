@@ -29,7 +29,7 @@ theorem count_total_expected : CountTotalExpected Group waves := by
     have still (none : ∀ i, underWay place period ((run n).wave g i) ≤ underWay place period ((run (n + 1)).wave g i)) :
         arrivedIn run g place period (n + 1) = arrivedIn run g place period n :=
       Finset.sum_congr rfl fun i _ => by rw [arrivedBy, Nat.sub_eq_zero_of_le (none i), Nat.add_zero]
-    rcases move_of (C.steps n) with ⟨same, -, lds⟩ | ⟨h, j, op, rest, -, added, -, -, others, -, lds⟩ |
+    rcases move_trace C.steps n with ⟨same, -, lds⟩ | ⟨h, j, op, rest, -, added, -, -, others, -, lds⟩ |
       ⟨h, j, op, rest, result, allowed, after, taken, -⟩
     · exact .inl ⟨still fun i => (underWay_perm (.of_eq (same g i).2.symm)).le, by rw [lds]⟩
     · refine .inl ⟨still fun i => ?_, by rw [lds]⟩
@@ -79,7 +79,7 @@ theorem count_total_expected : CountTotalExpected Group waves := by
         · have calm := (C.own n j op (taken.mem_iff.mpr List.mem_cons_self)).resolve_left arrives
           have byte : ∀ k < 4, (run (n + 1)).lds h (place + k) = (run n).lds h (place + k) := fun k small => by
             rw [after]
-            exact (calm (place + k) (by omega) (by omega)).2 (run n) h j rest result allowed fun other => nomatch other
+            exact (calm (place + k) (by omega) (by omega)).2 (run n) h j rest result allowed nofun
           rw [Memory.read, Memory.read, byte 3 (by omega), byte 2 (by omega), byte 1 (by omega)]
           exact congrArg _ (byte 0 (by omega))
   refine ⟨?_, (step n).imp And.left And.left⟩

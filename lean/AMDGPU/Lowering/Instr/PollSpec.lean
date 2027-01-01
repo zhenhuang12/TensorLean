@@ -1,3 +1,4 @@
+import AMDGPU.Lowering.Instr.AmongSpec
 import AMDGPU.Lowering.Instr.MemoryRowsSpec
 import AMDGPU.Lowering.Instr.SyncSpec
 import AMDGPU.Semantics.MachineRun
@@ -73,7 +74,7 @@ def PollExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
     let left := fun n => PollLeft run g i from' n stop value s arrivals enough
     PollAt program top stop blank value addr s limit → PollRegs blank value addr s limit →
     (((run from').wave g i).regs.ssrc limit).toNat = enough % 2 ^ 32 →
-    (∀ k, (run k).Step program (run (k + 1))) → Counts run place enough from' arrivals left →
+    Machine.Trace program run → Counts run place enough from' arrivals left →
     ((run from').wave g i).pc = top → PollReady ((run from').wave g i) blank addr place lane →
     (∀ n, from' ≤ n → (∃ before, before ≤ n ∧ left before) ∨
       ((run n).wave g i).status = .running ∧

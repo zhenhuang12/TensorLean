@@ -16,7 +16,7 @@ variable {c : RemoteRegs} {p : RemotePlaces}
 
 /-- The arrival at step `t`. Until then the bytes of `own` stay. -/
 theorem arrives {bar expected pc stop k : Nat} (apart : c.Apart) (fits : bar < 2 ^ 32) (placed : PlacedAt program pc (c.arrive bar) stop)
-    (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live own g i run k) (rests : Rests g i pc (run k))
+    (steps : Machine.Trace program run) (alone : Alone live own g i run k) (rests : Rests g i pc (run k))
     (ready : c.toWordRegs.Ready ((run k).wave g i).regs lane) (limit : LaneIs ((run k).wave g i).regs c.limit lane (phaseLimit expected)) :
     Course program g i run k stop (fun m => Stay live (Except' own .lds bar) g run k m) ends fun m => Rests g i stop (run m) ∧
       Stay live (Except' own .lds bar) g run k m ∧ Keeps ((run k).wave g i).regs ((run m).wave g i).regs [c.addr, c.addr + 1] [] ∧
@@ -42,7 +42,7 @@ structure Filled (p : RemotePlaces) (run : Nat → Machine Group waves) (total :
   next : total (s + 1) = round + 1
 
 theorem sends {pc stop k round : Nat} {total : Nat → Nat} (apart : c.Apart) (legal : Legal p) (placed : PlacedAt program pc (c.send p) stop)
-    (steps : ∀ k, (run k).Step program (run (k + 1)))
+    (steps : Machine.Trace program run)
     (alone : Alone live (fun space byte => Words .lds p.src p.words space byte ∨ Words .global p.buffer p.words space byte ∨
       WordAt .global p.sent space byte) g i run k)
     (rests : Rests g i pc (run k)) (ready : c.Ready ((run k).wave g i).regs lane) (totals : Totals run p.sent total) (sent : total k = round)
@@ -117,7 +117,7 @@ theorem sends {pc stop k round : Nat} {total : Nat → Nat} (apart : c.Apart) (l
 
 /-- The receiver. `source` is what the buffer has once `sent` has the next number. -/
 theorem receives {pc stop k round expected : Nat} {total : Nat → Nat} {source : Nat → Word} (apart : c.Apart) (legal : Legal p) (placed : c.Receives p program pc stop)
-    (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live (Words .lds p.dst p.words) g i run k) (rests : Rests g i pc (run k))
+    (steps : Machine.Trace program run) (alone : Alone live (Words .lds p.dst p.words) g i run k) (rests : Rests g i pc (run k))
     (ready : c.Ready ((run k).wave g i).regs lane) (limit : LaneIs ((run k).wave g i).regs c.limit lane (phaseLimit expected))
     (want : (((run k).wave g i).regs.sgpr c.want).toNat = (round + 1) % 2 ^ 32) (totals : Totals run p.sent total)
     (near : ∀ j, k ≤ j → live j → NearCount (total j) (round + 1))
@@ -162,7 +162,7 @@ theorem receives {pc stop k round expected : Nat} {total : Nat → Nat} {source 
 /-- The code of a request. `own` has the words of the answer and bytes of global memory apart from the counter, which stay. -/
 theorem requests {place clusters dst bar expected pc stop k : Nat} (apart : c.Apart) (wantBelow : c.want < execReg) (placeFits : place + 4 ≤ 2 ^ 64)
     (dstFits : dst + 16 ≤ 2 ^ 32) (barFits : bar + 4 ≤ 2 ^ 32) (away : bar + 4 ≤ dst ∨ dst + 16 ≤ bar) (clustersFit : clusters < 2 ^ 32)
-    (placed : PlacedAt program pc (c.request place clusters dst bar) stop) (steps : ∀ k, (run k).Step program (run (k + 1)))
+    (placed : PlacedAt program pc (c.request place clusters dst bar) stop) (steps : Machine.Trace program run)
     (alone : Alone live own g i run k) (has : ∀ byte, Words .lds dst 4 .lds byte → own .lds byte)
     (clear' : ∀ byte, own .global byte → byte < place ∨ place + 4 ≤ byte) (rests : Rests g i pc (run k))
     (ready : c.Ready ((run k).wave g i).regs lane) (limit : LaneIs ((run k).wave g i).regs c.limit lane (phaseLimit expected))

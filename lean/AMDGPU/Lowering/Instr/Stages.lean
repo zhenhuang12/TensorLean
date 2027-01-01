@@ -91,10 +91,23 @@ theorem wave_step_memory {m m' : Machine Group waves} (step : m.Step program m')
   · exact idle 0 among (.inl rfl)
   · exact idle 1 among (.inr rfl)
 
+/-- The same in an execution. -/
+theorem wave_trace_memory {run : Nat → Machine Group waves} (steps : Machine.Trace program run) (n : Nat)
+    (running : ((run n).wave g i).status = .running) :
+    (run (n + 1)).wave g i = (run n).wave g i ∨ (Machine.Issue program ((run n).wave g i) ((run (n + 1)).wave g i) ∧
+        (run (n + 1)).lds = (run n).lds ∧ (run (n + 1)).global = (run n).global ∧ ∀ byte, (run n).Private g byte → (run (n + 1)).Private g byte) ∨
+      ∃ agent : Machine.Agent Group waves, agent.Acts program (run n) (run (n + 1)) ∧ agent.Serves g i :=
+  (steps n).elim (fun same => .inl (by rw [same])) fun step => wave_step_memory step running
+
 theorem wave_step {m m' : Machine Group waves} (step : m.Step program m') (running : (m.wave g i).status = .running) :
     m'.wave g i = m.wave g i ∨ Machine.Issue program (m.wave g i) (m'.wave g i) ∨
       ∃ agent : Machine.Agent Group waves, agent.Acts program m m' ∧ agent.Serves g i :=
   (wave_step_memory step running).imp_right fun rest => rest.imp_left And.left
+
+theorem wave_trace (steps : Machine.Trace program run) (n : Nat) (running : ((run n).wave g i).status = .running) :
+    (run (n + 1)).wave g i = (run n).wave g i ∨ Machine.Issue program ((run n).wave g i) ((run (n + 1)).wave g i) ∨
+      ∃ agent : Machine.Agent Group waves, agent.Acts program (run n) (run (n + 1)) ∧ agent.Serves g i :=
+  (wave_trace_memory steps n running).imp_right fun rest => rest.imp_left And.left
 
 theorem idle_wave {w : Wave} {agent : Machine.Agent Group waves} {m m' : Machine Group waves} (same : m.wave g i = w)
     (idle : w.outstanding = []) (acts : agent.Acts program m m') (serves : agent.Serves g i) : False := by
@@ -103,12 +116,12 @@ theorem idle_wave {w : Wave} {agent : Machine.Agent Group waves} {m m' : Machine
   simp at member
 
 /-- The instruction leaves the wave only one way to go on. -/
-theorem Comes.issue {k pc size : Nat} {instr : Instr} {w w' : Wave} (steps : ∀ k, (run k).Step program (run (k + 1)))
+theorem Comes.issue {k pc size : Nat} {instr : Instr} {w w' : Wave} (steps : Machine.Trace program run)
     (fetch : program pc = some (instr, size)) (here : (run k).wave g i = w) (running : w.status = .running) (at_ : w.pc = pc)
     (idle : w.outstanding = []) (can : Machine.Issue program w w') (only : ∀ next, Machine.Issue program w next → next = w') :
     Comes program g i run k pc [instr] fun k' => k < k' ∧ (run k').wave g i = w' := by
   have next : ∀ n, (run n).wave g i = w → (run (n + 1)).wave g i = w ∨ (run (n + 1)).wave g i = w' := fun n same => by
-    rcases wave_step (g := g) (i := i) (steps n) (by rw [same]; exact running) with still | issued | ⟨agent, acts, serves⟩
+    rcases wave_trace (g := g) (i := i) steps n (by rw [same]; exact running) with still | issued | ⟨agent, acts, serves⟩
     · exact .inl (still.trans same)
     · rw [same] at issued
       exact .inr (only _ issued)
@@ -133,7 +146,7 @@ theorem Comes.issue {k pc size : Nat} {instr : Instr} {w w' : Wave} (steps : ∀
     exact ⟨n, by omega, after, there⟩
 
 /-- Code that writes only registers. -/
-theorem Comes.line {code : List Instr} {r r' : Regs} (line : Run code r r') (steps : ∀ k, (run k).Step program (run (k + 1))) :
+theorem Comes.line {code : List Instr} {r r' : Regs} (line : Run code r r') (steps : Machine.Trace program run) :
     ∀ {k pc stop : Nat}, PlacedAt program pc code stop → Rests g i pc (run k) → ((run k).wave g i).regs = r →
       Comes program g i run k pc code fun k' => Rests g i stop (run k') ∧ ((run k').wave g i).regs = r' := by
   induction line with
@@ -169,7 +182,7 @@ theorem Comes.line {code : List Instr} {r r' : Regs} (line : Run code r r') (ste
       · exact rests.idle
 
 /-- `s_waitcnt` ends when the operations of the wave are complete. They keep `keep`. -/
-theorem Comes.settle {k pc size : Nat} {keep : Regs → Prop} (steps : ∀ k, (run k).Step program (run (k + 1)))
+theorem Comes.settle {k pc size : Nat} {keep : Regs → Prop} (steps : Machine.Trace program run)
     (fetch : program pc = some (waitAll, size)) (running : ((run k).wave g i).status = .running)
     (at_ : ((run k).wave g i).pc = pc) (kept : keep ((run k).wave g i).regs)
     (safe : ∀ op ∈ ((run k).wave g i).outstanding, ∀ (q : Regs) views, keep q → keep (q.setAll (op.loaded views))) :
@@ -178,8 +191,7 @@ theorem Comes.settle {k pc size : Nat} {keep : Regs → Prop} (steps : ∀ k, (r
   have next : ∀ n, Among program g i (fun _ _ => False) (run k) 0 (run n) →
       Among program g i (fun _ _ => False) (run k) 0 (run (n + 1)) ∨
         Rests g i (pc + size) (run (n + 1)) ∧ keep ((run (n + 1)).wave g i).regs := fun n here => by
-    rcases among_complete_expected program g i (fun _ _ => False) (run k) (run n) (run (n + 1)) 0 here (steps n)
-      (fun _ _ _ inside => inside.elim) with still | issued
+    rcases here.follow steps (fun _ _ _ inside => inside.elim) with still | issued
     · exact .inl still
     · obtain ⟨mid, -, rest, rests, holds⟩ := settles.passes 1 _ issued le_rfl
       obtain ⟨wave, -⟩ := rest.quiet rfl rests.running rests.idle
@@ -203,7 +215,7 @@ theorem Comes.settle {k pc size : Nat} {keep : Regs → Prop} (steps : ∀ k, (r
 
 /-- One memory operation and the wait for it. It takes effect at step `t`, and `lands` describes what it does. -/
 theorem Comes.memory {k pc stop : Nat} {instr : Instr} {queue : Queue} {op : Pending} {r : Regs}
-    {lands : Machine Group waves → Machine Group waves → Prop} (steps : ∀ k, (run k).Step program (run (k + 1)))
+    {lands : Machine Group waves → Machine Group waves → Prop} (steps : Machine.Trace program run)
     (placed : PlacedAt program pc [instr, waitAll] stop) (rests : Rests g i pc (run k)) (regs : ((run k).wave g i).regs = r)
     (effect : ∀ next, instr.effect r next = .memory queue op) (calm : op.spills = [])
     (effects : ∀ (t : Nat) (rest : Wave) (result : Completion), k ≤ t → (run t).Allows g op result → rest.regs = r →
@@ -259,7 +271,7 @@ theorem Comes.memory {k pc stop : Nat} {instr : Instr} {queue : Queue} {op : Pen
   have next : ∀ n, k₁ ≤ n → Waits n ∨ Done (pc + size) n →
       (Waits (n + 1) ∨ Done (pc + size) (n + 1)) ∨ Done (pc + size + size') (n + 1) := by
     rintro n later (here | ⟨resting, t, early, before, facts⟩)
-    · rcases wave_step (g := g) (i := i) (steps n) (by rw [here]; exact running') with still | issued | ⟨agent, acts, serves⟩
+    · rcases wave_trace (g := g) (i := i) steps n (by rw [here]; exact running') with still | issued | ⟨agent, acts, serves⟩
       · exact .inl (.inl (still.trans here))
       · rw [here] at issued
         have := (waitAll_issue (size := size') fetch' issued).1
@@ -280,7 +292,7 @@ theorem Comes.memory {k pc stop : Nat} {instr : Instr} {queue : Queue} {op : Pen
           by rw [here]; exact pending, by rw [here]; exact regs', idle', ?_, rfl⟩)
         rw [equal]
         exact effects n rest result (by omega) allowed (regs₁.trans regs')
-    · rcases wave_step (g := g) (i := i) (steps n) resting.running with still | issued | ⟨agent, acts, serves⟩
+    · rcases wave_trace (g := g) (i := i) steps n resting.running with still | issued | ⟨agent, acts, serves⟩
       · exact .inl (.inr ⟨⟨by rw [still]; exact resting.running, by rw [still]; exact resting.pc, by rw [still]; exact resting.idle⟩,
           t, early, by omega, by rw [still]; exact facts⟩)
       · obtain ⟨-, equal⟩ := waitAll_issue (size := size') (by rw [resting.pc]; exact fetch') issued

@@ -25,7 +25,9 @@ KERNELS = {
     "asm-forward-fp8-gfx942": {
         "gfx942": "AITER/fmha_fwd_hd128_fp8 AITER/fmha_fwd_hd128_fp8_group"
     },
-    "asm-delta": {BOTH: "AITER/fmha_bwd_hd128_odo_bf16 AITER/fmha_bwd_hd128_odo_bf16_group"},
+    "asm-delta": {
+        BOTH: "AITER/fmha_bwd_hd128_odo_bf16 AITER/fmha_bwd_hd128_odo_bf16_group"
+    },
     "asm-backward": {
         "gfx950": "AITER/fmha_bwd_hd128_bf16_a32_psskddv AITER/fmha_bwd_hd128_bf16_a32_psskddv_group"
         " AITER/fmha_bwd_hd128_bf16_a16_psskddv",
@@ -37,7 +39,9 @@ KERNELS = {
         "gfx942": "AITER/fmha_bwd_hd128_bf16_causal_br_a32_rtna_psskddv",
     },
     "asm-backward-a16": {"gfx950": "AITER/fmha_bwd_hd128_bf16_a16_psskddv"},
-    "asm-backward-causal-a16": {"gfx950": "AITER/fmha_bwd_hd128_bf16_causal_br_a16_psskddv"},
+    "asm-backward-causal-a16": {
+        "gfx950": "AITER/fmha_bwd_hd128_bf16_causal_br_a16_psskddv"
+    },
     "asm-convert": {"gfx950": "AITER/fmha_bwd_hd128_dq_convert_bf16"},
     "asm-convert-gfx942": {"gfx942": "AITER/fmha_bwd_hd128_dq_convert_bf16_rtna"},
     "ck-forward": {BOTH: "CK/FmhaFwdKernel"},
@@ -136,6 +140,7 @@ REQUIRED = [
             "forward-even forward-varlen": "address-space layout official-route offsets",
             "forward-varlen": "parameters",
             "forward-varlen forward-any-dim": "forward-lse",
+            "forward-any-dim": "?asm-forward-dim-range",
             "forward-bugs paged-bug": "?bug-rows",
         },
     ),
@@ -170,6 +175,7 @@ REQUIRED = [
         {
             PLAIN: "address-space backward-accumulator backward-natural-log layout official-route offsets parameters",
             f"{PLAIN} {DETERMINISTIC}": f"{OPEN} keyless-rows",
+            DETERMINISTIC: "?asm-deterministic-range",
             "backward-grouped deterministic-grouped": "backward-host-steps",
         },
     ),
@@ -185,6 +191,7 @@ REQUIRED = [
         {
             FORWARD: OPEN_FA2,
             "forward-any-dim": "address-space layout offsets parameters",
+            "forward-even forward-varlen": "?ck-forward-range",
             "forward-varlen forward-any-dim": "forward-lse",
             "forward-bugs paged-bug": "?bug-rows",
         },
@@ -270,8 +277,14 @@ def required_differences(required=REQUIRED, kernels=KERNELS, goals=GOALS):
             for name in names.split()
         ]
         for groups, classes in rules.items():
-            sources = [source for group in groups.split() for source in group_sources(group, goals)]
+            sources = [
+                source
+                for group in groups.split()
+                for source in group_sources(group, goals)
+            ]
             for target, name in members:
                 for source in sources:
-                    result.setdefault((target, name, source), set()).update(classes.split())
+                    result.setdefault((target, name, source), set()).update(
+                        classes.split()
+                    )
     return result

@@ -43,13 +43,16 @@ theorem Clean.current {run : Nat → Machine Group waves} {k n : Nat} {place : N
 
 /-- A word without plain stores stays written back. -/
 theorem clean_of_atomic {run : Nat → Machine Group waves} {k : Nat} {space : Space} {place : Nat}
-    (steps : ∀ n, (run n).Step program (run (n + 1))) (first : space = .global → ∀ b < 4, (run k).Settled (place + b))
+    (steps : Machine.Trace program run) (first : space = .global → ∀ b < 4, (run k).Settled (place + b))
     (atomic : space = .global → ∀ n, k ≤ n → ∀ h j, ∀ op ∈ ((run n).wave h j).outstanding, ∀ b < 4, ¬op.StoresAt .global (place + b)) :
     Clean run k space place := by
   intro global n after b small
   induction n, after using Nat.le_induction with
   | base => exact first global b small
-  | succ n after settled => exact settled.step (steps n) fun h j op member => atomic global n after h j op member b small
+  | succ n after settled =>
+    rcases steps n with same | step
+    · rw [same]; exact settled
+    · exact settled.step step fun h j op member => atomic global n after h j op member b small
 
 theorem AlwaysClean.later {start m : Machine Group waves} {space : Space} {place : Nat} (clean : AlwaysClean program start space place)
     (reached : start.Reachable program m) : AlwaysClean program m space place :=
@@ -57,12 +60,12 @@ theorem AlwaysClean.later {start m : Machine Group waves} {space : Space} {place
 
 /-- In one execution. -/
 theorem AlwaysClean.run {run : Nat → Machine Group waves} {k : Nat} {space : Space} {place : Nat}
-    (clean : AlwaysClean program (run k) space place) (steps : ∀ n, (run n).Step program (run (n + 1))) : Clean run k space place := by
+    (clean : AlwaysClean program (run k) space place) (steps : Machine.Trace program run) : Clean run k space place := by
   intro global n after
   refine clean global _ ?_
   induction n, after using Nat.le_induction with
   | base => exact .start
-  | succ n _ reached => exact reached.step (steps n)
+  | succ n _ reached => exact (steps n).elim (fun same => by rw [same]; exact reached) reached.step
 
 theorem serves_step {m m' : Machine Group waves} {agent : Machine.Agent Group waves}
     (acts : agent.Acts program m m') (serves : agent.Serves g i) : m.Step program m' := by
@@ -164,6 +167,15 @@ theorem among_complete_expected : AmongCompleteExpected Group waves := by
         exact .inl (run.other (.release g waiting arrived) wave (same wave))
     · have wave : (m.openBarrier h).wave g i = m.wave g i := by rw [Machine.openBarrier_other _ here]
       exact .inl (run.other (.release h waiting arrived) wave (same wave))
+
+/-- The same in an execution. -/
+theorem Among.follow {start : Machine Group waves} {run : Nat → Machine Group waves} {count n : Nat} (steps : Machine.Trace program run)
+    (here : Among program g i own start count (run n))
+    (same : (run (n + 1)).wave g i = (run n).wave g i → OwnSame own g (run n) (run (n + 1))) :
+    Among program g i own start count (run (n + 1)) ∨ Among program g i own start (count + 1) (run (n + 1)) := by
+  rcases steps n with still | step
+  · exact .inl (by rw [still]; exact here)
+  · exact among_complete_expected program g i own start _ _ count here step same
 
 /-- With nothing outstanding, the wave changes only by issuing. -/
 theorem Among.quiet {start m : Machine Group waves} {count : Nat} (run : Among program g i own start count m)

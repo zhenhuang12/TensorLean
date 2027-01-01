@@ -243,6 +243,16 @@ theorem Linked.step (obeys : Obeys program start S) {m m' : Machine Group waves}
       have keeps : S.counters.Clean m → S.counters.Clean m' := by obtain ⟨-, -, rfl⟩ := acts; exact id
       exact away ⟨fun o _ => words o, keeps⟩ fun i => local_.2.2 _ _ (here i)
 
+/-- The same in an execution. -/
+theorem Linked.follow (obeys : Obeys program start S) {m m' : Machine Group waves} {s : State ι}
+    (h : Linked S m s) (reachable : start.Reachable program m) (step : m' = m ∨ m.Step program m') :
+    ∃ s', Linked S m' s' ∧ (s' = s ∨ ∃ i, S.model.StepBy i s s') ∧
+      ∀ i, (S.wave m' i = S.wave m i ∧ s'.pos i = s.pos i) ∨
+        (∃ agent, Concerns S i agent ∧ agent.Acts program m m') ∧ Moves S i m m' s s' := by
+  rcases step with rfl | step
+  · exact ⟨s, h, .inl rfl, fun _ => .inl ⟨rfl, rfl⟩⟩
+  · exact h.step obeys reachable step
+
 theorem alone_expected : AloneExpected := by
   intro Group _ waves ι program C site covers m m' agent acts none_
   refine ⟨fun o known => ?_, fun _ o known home => by obtain ⟨g, here, -⟩ := covers o known; rw [here] at home; cases home⟩
@@ -265,14 +275,14 @@ theorem alone_expected : AloneExpected := by
 theorem Execution.reachable {run : Nat → Machine Group waves} (E : Execution program start run) :
     ∀ n, start.Reachable program (run n)
   | 0 => E.start ▸ .start
-  | n + 1 => (E.reachable n).step (E.step n)
+  | n + 1 => (E.step n).elim (fun same => same ▸ E.reachable n) (E.reachable n).step
 
 /-- The states of the model along an execution. -/
 noncomputable def follow (obeys : Obeys program start S) {run : Nat → Machine Group waves} (E : Execution program start run) :
     ∀ n, { s : State ι // Linked S (run n) s }
   | 0 => ⟨.start _, E.start ▸ .first obeys⟩
   | n + 1 =>
-    have next := (follow obeys E n).2.step obeys (E.reachable n) (E.step n)
+    have next := (follow obeys E n).2.follow obeys (E.reachable n) (E.step n)
     ⟨next.choose, next.choose_spec.1⟩
 
 theorem follow_step (obeys : Obeys program start S) {run : Nat → Machine Group waves} (E : Execution program start run) (n : Nat) :
@@ -280,7 +290,7 @@ theorem follow_step (obeys : Obeys program start S) {run : Nat → Machine Group
       ∀ i, (S.wave (run (n + 1)) i = S.wave (run n) i ∧ (follow obeys E (n + 1)).1.pos i = (follow obeys E n).1.pos i) ∨
         (∃ agent, Concerns S i agent ∧ agent.Acts program (run n) (run (n + 1))) ∧
           Moves S i (run n) (run (n + 1)) (follow obeys E n).1 (follow obeys E (n + 1)).1 :=
-  ((follow obeys E n).2.step obeys (E.reachable n) (E.step n)).choose_spec.2
+  ((follow obeys E n).2.follow obeys (E.reachable n) (E.step n)).choose_spec.2
 
 theorem follow_run (obeys : Obeys program start S) {run : Nat → Machine Group waves} (E : Execution program start run) :
     S.model.Run fun n => (follow obeys E n).1 := ⟨rfl, fun n => (follow_step obeys E n).1⟩

@@ -328,24 +328,31 @@ theorem acts_unique {m x y : Machine Group waves} {a b : Agent Group waves}
 theorem executions_expected : ExecutionsExpected := by
   intro Group _ waves program flat place start unrolls run execution
   have next (k : Nat) (m : Machine Group waves) (h : start.Reachable flat m ∧ run k = aim place m) :
-      ∃ m', m.Step flat m' ∧ start.Reachable flat m' ∧ run (k + 1) = aim place m' := by
+      ∃ m', (m.Step flat m' ∨ m' = m ∧ ∀ m', m.Step flat m' → run (k + 1) ≠ aim place m') ∧ start.Reachable flat m' ∧ run (k + 1) = aim place m' := by
     obtain ⟨reach, same⟩ := h
-    obtain ⟨m', step, same'⟩ := (step_iff (unrolls m reach) _).1 (same ▸ execution.step k)
-    exact ⟨m', step, .step reach step, same'⟩
+    by_cases moves : ∃ m', m.Step flat m' ∧ run (k + 1) = aim place m'
+    · obtain ⟨m', step, same'⟩ := moves
+      exact ⟨m', .inl step, .step reach step, same'⟩
+    · rcases execution.step k with still | step
+      · exact ⟨m, .inr ⟨rfl, fun m' step same' => moves ⟨m', step, same'⟩⟩, reach, still.trans same⟩
+      · obtain ⟨m', step, same'⟩ := (step_iff (unrolls m reach) _).1 (same ▸ step)
+        exact absurd ⟨m', step, same'⟩ moves
   choose! follow step reach same using next
   let straight (k : Nat) : Machine Group waves := Nat.rec start follow k
   have all (k : Nat) : start.Reachable flat (straight k) ∧ run k = aim place (straight k) := by
     induction k with
     | zero => exact ⟨.start, execution.start⟩
     | succ k ih => exact ⟨reach k _ ih, same k _ ih⟩
-  refine ⟨straight, ⟨rfl, fun k => step k _ (all k)⟩, fun k => (all k).2, fun moves fair agent first able => ?_⟩
+  refine ⟨straight, ⟨rfl, fun k => (step k _ (all k)).symm.imp_left And.left⟩, fun k => (all k).2, fun moves fair agent first able => ?_⟩
   obtain ⟨k, late, acts⟩ := fair agent first fun k late => by
     obtain ⟨m', acts⟩ := able k late
     exact ⟨_, (all k).2 ▸ (acts_iff (unrolls _ (all k).1) agent _).2 ⟨m', acts, rfl⟩⟩
   refine ⟨k, late, ?_⟩
   rw [(all k).2, acts_iff (unrolls _ (all k).1)] at acts
   obtain ⟨next, acts, same'⟩ := acts
-  obtain ⟨other, step'⟩ := (agent_expected Group waves flat _ _).1 (step k _ (all k))
+  have moved := (step k _ (all k)).resolve_right fun still =>
+    still.2 next ((agent_expected Group waves flat _ _).2 ⟨agent, acts⟩) same'
+  obtain ⟨other, step'⟩ := (agent_expected Group waves flat _ _).1 moved
   have : straight (k + 1) = next :=
     acts_unique (moves _ (all k).1) step' acts ((all (k + 1)).2.symm.trans same')
   rw [this]
