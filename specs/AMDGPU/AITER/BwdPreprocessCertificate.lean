@@ -64,12 +64,40 @@ theorem Part.of_checks {uses : List (Variant × Config)} {variant : Variant} {co
   obtain ⟨known, listed, waves, -⟩ := of_decide_eq_true (List.all_eq_true.mp ok _ use)
   have serves := (ServesEach.of_checks accepted ok _ use).2.2
   rw [← waves] at serves ⊢
-  refine Part.of_serves known listed serves fun abi launchable firmware => ?_
+  refine Part.of_at known listed (PartAt.of_serves serves fun abi launchable firmware => ?_)
   rw [accepted.abi] at launchable
   cases launchable
   exact Sample.exists_applies listed sample firmware
 
+/-- Every use has the declarations of a Goal. -/
+theorem PartAt.of_checks {uses : List (Variant × Config)} (ok : usesOk shape target uses = true)
+    (samples : uses.all (fun use => Sample.works use.1 shape.wide kernargs kernargBytes shape.preloaded) = true) :
+    ∀ use ∈ uses, PartAt target words descriptor kernargs shape.waves shared use.1 use.2 := by
+  intro use member
+  obtain ⟨-, listed, waves, -⟩ := of_decide_eq_true (List.all_eq_true.mp ok use member)
+  have serves := (ServesEach.of_checks accepted ok use member).2.2
+  rw [← waves] at serves ⊢
+  refine PartAt.of_serves serves fun abi launchable firmware => ?_
+  rw [accepted.abi] at launchable
+  cases launchable
+  exact Sample.exists_applies listed (List.all_eq_true.mp samples use member) firmware
+
 end
+
+/-- A claim about every use is one about the places of the uses. -/
+theorem at_places {uses : List (Variant × Config)} {target : Target} {places : List (Nat × Nat)}
+    {claim : Variant → Config → Prop} (some : uses ≠ [])
+    (known : ∀ use ∈ uses, use.1 ∈ served ∧ use.2 ∈ allConfigs target)
+    (same : uses.map (placeOf target) = places) (holds : ∀ use ∈ uses, claim use.1 use.2) :
+    PlacedGoal.AtPlaces target places claim := by
+  subst same
+  refine ⟨by simpa using some, fun place member => ?_⟩
+  obtain ⟨use, listed, rfl⟩ := List.mem_map.mp member
+  obtain ⟨served, config⟩ := known use listed
+  have variant : use.1 ∈ variants := by
+    simp only [Select.served, reachable, List.mem_filter] at served
+    exact served.1.1
+  exact ⟨use.1, use.2, List.getElem?_idxOf variant, served, List.getElem?_idxOf config, holds use listed⟩
 
 section
 
@@ -229,6 +257,32 @@ macro "serve_goals " checks:ident shape:ident uses:ident waves:num shared:num : 
         Part.final_values $parts),
       ← `(theorem $(named `write_fits) : SharedGoal.WriteErrorsFit $arguments* :=
         Part.write_fits $parts)]
+  return ⟨mkNullNode commands⟩
+
+/-- `place_goals checks shape uses places waves shared` needs what `serve_goals` left in scope. It states the six
+declarations of each Goal for every use, whose positions are `places`. -/
+macro "place_goals " checks:ident shape:ident uses:ident places:term:max waves:num shared:num : command => do
+  let arguments : Array Term := #[mkIdent `target, mkIdent `words, mkIdent `descriptor, mkIdent `kernargs,
+    waves, shared]
+  let accepted := mkIdent (checks.getId ++ `accepted)
+  let partsAt := mkIdent `parts_at
+  let places_eq := mkIdent `places_eq
+  let mut commands := #[
+    ← `(theorem $partsAt : ∀ use ∈ $uses, PartAt $arguments* use.1 use.2 :=
+      PartAt.of_checks (shape := $shape) $accepted $(mkIdent `usesOk) (by decide +kernel)),
+    ← `(theorem $places_eq : List.map (placeOf $(mkIdent `target)) $uses = $places := by decide +kernel)]
+  for goal in ["d091f5de45", "sm100_2f93d3fb32", "sm100_f64cc1f00b", "sm90_0fe11858d3"] do
+    for (declaration, statement, part) in [
+        (`drf_holds, ``PlacedGoal.DataRaceFree, ``PartAt.drf_holds),
+        (`dlf_all_ctas, ``PlacedGoal.Terminates, ``PartAt.dlf_all_ctas),
+        (`writes_land, ``PlacedGoal.WritesLand, ``PartAt.writes_land),
+        (`frame_and_footprint, ``PlacedGoal.FrameAndFootprint, ``PartAt.frame_and_footprint),
+        (`final_values, ``PlacedGoal.FinalValues, ``PartAt.final_values),
+        (`write_fits, ``PlacedGoal.WriteErrorsFit, ``PartAt.write_fits)] do
+      let name := mkIdent (`Placed ++ Name.mkSimple goal ++ declaration)
+      commands := commands.push (← `(theorem $name : $(mkIdent statement) $arguments* $places :=
+        at_places (by decide) (fun use member => ⟨($(mkIdent `serves) use member).1, ($(mkIdent `serves) use member).2.1⟩)
+          $places_eq fun use member => $(mkIdent part) ($partsAt use member)))
   return ⟨mkNullNode commands⟩
 
 end AMDGPU.AITER.BwdPreprocess.Shared

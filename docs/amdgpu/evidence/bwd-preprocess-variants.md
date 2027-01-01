@@ -187,7 +187,8 @@ PTX 的缺陷是 `dsoftmax_sum` 的写入回绕，条件是总行数超过 `2^31
 
 - 每个 `Contract` 的 `capture_sha256` 不同，与证据记录 `variants` 的键一一对应，缺一个或多一个都会拒绝。
 - 同一声明在各 `Contract` 中的命题和结论类别相同，所属定理不同。
-- `served` 的声明另有 `<声明>/exceeded` 和 `<声明>/domain`，前者为反证，后者说明两部分合起来是 PTX 的定义域。
+- 声明记 `restricted`。其余定义域上的反证已证明的代码对象可以记 `served`，另加 `<声明>/exceeded` 和 `<声明>/domain`，前者为反证，后者说明两部分合起来是 PTX 的定义域。
+- 证据的 `code_objects` 写明已登记几份、共需几份。没有登记齐的行只能是 `review`。
 
 清单行和 `variants` 都没有陈述「这些对象覆盖全部启动」。该结论来自 `all_served/AllServed.lean` 的 `served_on` 和 `ServedOn.every_call`，合同目前没有绑定这两个定理的位置。
 
@@ -222,9 +223,10 @@ gfx942 的其余 232 份对应配置 (64,1,1,8) 和 (128,2,1,4)。AITER 只在�
 ### 登记所需的内容
 
 - 描述符第 5 个字取 HSACO 中的真实入口偏移，为 4160、4288 或 4352。
-- 六个声明的命题为 [BwdPreprocessSharedGoal.lean](../../../specs/AMDGPU/AITER/BwdPreprocessSharedGoal.lean) 的命名命题，参数都从代码对象读出。两个捕获对象的 `Goal.lean` 在 `Uniform` 中给出同样的命题，一行因此可以用同一命题登记全部对象。
-- `serves_places` 陈述该对象服务哪些版本和配置。`places` 由证书目录的 `uses.json` 给出，计入合同摘要。两个捕获对象的摘要已交付，没有加这个文件。
-- 合同的 `served` 结果要求每个声明另有 `/exceeded` 和 `/domain`。这些证书没有按对象给出它们。
+- 登记的命题在 [BwdPreprocessPlacedGoal.lean](../../../specs/AMDGPU/AITER/BwdPreprocessPlacedGoal.lean)。它们与 [BwdPreprocessSharedGoal.lean](../../../specs/AMDGPU/AITER/BwdPreprocessSharedGoal.lean) 的六个命题范围相同，区别是后者写「存在一组版本和配置」，前者对合同列出的每一组成立。参数都从代码对象读出，`places` 取自证书目录的 `uses.json`，计入合同摘要。
+- 合同另外固定完整 HSACO 的 SHA-256、描述符的 16 个字、`places` 和六个定理名，见 [contracts.py](../../../scripts/lint/contracts.py) 的 `BWD_PREPROCESS_OBJECTS`。测试用官方采集包和离线编译表核对这些值，不读证书。
+- 目前只有 gfx950 `9367e91f00` 和 gfx942 `bcc995a557` 有这种形式的定理，由 `place_goals` 生成。其余证书只有 `SharedGoal` 的命题和 `serves_places`，登记前要同样生成。
+- 这些证书没有按对象给出 `/exceeded` 和 `/domain`，六个声明都记 `restricted`。
 
 ## 64 位步长
 

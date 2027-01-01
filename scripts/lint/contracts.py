@@ -9,6 +9,8 @@ from pathlib import Path
 from instructions import INSTRUCTIONS, STATEMENT_MODULES, TARGET_INSTRUCTIONS
 from lean_rows import LEAN_ROWS
 
+from lean import code_only
+
 
 @dataclass(frozen=True)
 class Check:
@@ -18,6 +20,9 @@ class Check:
     is a proof on the part of the domain where the official program is right. It
     needs two more entries, named by `split_parts`: the refutation on the rest,
     and the proof that both parts together are the domain of the declaration.
+    `restricted` is a proof on the part of the domain that the difference pages of
+    the contract describe. It claims nothing about the rest, so it never counts as
+    `pass`.
     """
 
     statement_module: str
@@ -46,11 +51,87 @@ class Contract:
     # Classes of docs/amdgpu/differences that separate the statements from the PTX ones. A
     # production contract must state them, `()` if every statement is the PTX one.
     differences: tuple[str, ...] | None = None
+    # The program that a contract with a captured program is about, fixed here and compared with the files of the
+    # certificate: the SHA-256 of the whole HSACO, the 16 words of the kernel descriptor, and for the kernels of
+    # `CODE_OBJECTS` the variants and configs that compile to it, by position as in BwdPreprocessSelect.lean.
+    code_object_sha256: str | None = None
+    descriptor: tuple[int, ...] | None = None
+    places: tuple[tuple[int, int], ...] | None = None
 
 
 def split_parts(name):
     """Return the extra entries of a served declaration and their outcomes."""
     return {f"{name}/exceeded": "disproved", f"{name}/domain": "proved"}
+
+
+# Official kernels that Triton compiles to many code objects, each with a certificate of its own, and the number
+# of certificates that one PTX row needs. `coverage.py` compares it with `all_served/AllServed.lean` of the folder.
+# The launches outside of bwd-preprocess-storage and bwd-preprocess-strides have further code objects.
+CODE_OBJECTS = {
+    "AMDGPU/gfx950/AITER/_bwd_preprocess": 232,
+    "AMDGPU/gfx942/AITER/_bwd_preprocess": 464,
+}
+
+
+def code_objects(rules):
+    """Return the kernels of `CODE_OBJECTS` in a row, with the code objects registered and required."""
+    modules = {Path(rule.module) for rule in rules}
+    folders = [module.parent.parent.as_posix() for module in modules]
+    return {
+        folder: {"registered": folders.count(folder), "required": CODE_OBJECTS[folder]}
+        for folder in sorted(CODE_OBJECTS.keys() & set(folders))
+    }
+
+
+def check_code_objects(proofs, rules):
+    """The proof repo lists as many code objects as the contracts require, and the registered ones are among them."""
+    for folder, count in code_objects(rules).items():
+        path = proofs / folder / "all_served/AllServed.lean"
+        if not path.is_file():
+            raise ValueError(f"{path}: missing list of code objects")
+        prefix = re.escape(folder.replace("/", "."))
+        imports = re.findall(
+            rf"^import ({prefix}\.\w+)\.(?:Goal|Served)$",
+            code_only(path.read_text(encoding="utf-8")),
+            re.MULTILINE,
+        )
+        listed = {name.replace(".", "/") for name in imports}
+        if len(listed) != count["required"]:
+            raise ValueError(
+                f"{path}: lists {len(listed)} code objects, the contracts require {count['required']}"
+            )
+        modules = [Path(rule.module).parent for rule in rules]
+        unknown = {
+            module.as_posix()
+            for module in modules
+            if module.parent.as_posix() == folder
+        } - listed
+        if unknown:
+            raise ValueError(f"{path}: does not list {sorted(unknown)}")
+
+
+def check_program(contract, program, code_object):
+    """The program of a certificate or of its evidence is the one that the contract fixes."""
+    places = program.get("places")
+    found = {
+        "code_object_sha256": code_object,
+        "descriptor": tuple(program["descriptor"]),
+        "places": places and tuple(map(tuple, places)),
+    }
+    changed = [
+        name for name, value in found.items() if value != getattr(contract, name)
+    ]
+    if changed:
+        raise ValueError(f"program differs from the contract: {changed}")
+
+
+def check_complete(rules):
+    """A row that counts as done has the contract of every code object."""
+    for folder, count in code_objects(rules).items():
+        if count["registered"] != count["required"]:
+            raise ValueError(
+                f"{folder}: {count['registered']} of {count['required']} code objects are registered"
+            )
 
 
 def required_checks(names, checks):
@@ -531,6 +612,111 @@ for row, shared_parts in INSTRUCTIONS.items():
             sequence_cases,
         )
 
+# `_bwd_preprocess` of AITER: for each PTX declaration the statement and the theorem. The statements hold of every place.
+BWD_PREPROCESS = {
+    "Concrete.sgrid_frame_and_footprint": ("FrameAndFootprint", "frame_and_footprint"),
+    "DLF.dlf_all_ctas": ("Terminates", "dlf_all_ctas"),
+    "DRF.drf_holds": ("DataRaceFree", "drf_holds"),
+    "Functional.final_values": ("FinalValues", "final_values"),
+    "Numerics.write_fits": ("WriteErrorsFit", "write_fits"),
+    "Structural.not_writes_land_issue3162": ("WritesLand", "writes_land"),
+}
+# The registered code objects. `CODE_OBJECTS` has how many a row needs.
+BWD_PREPROCESS_OBJECTS = {
+    "gfx950": {
+        "capture_sha256": "b7c72f43b001aab7f26f7d28fb00bedcf0ad39be6e13d4b3488e68e8673fcba4",
+        "code_object_sha256": "9367e91f005b3459cb85b609aead299a62ffafcb97aa2bf3bc87e95ab5d6743c",
+        "descriptor": (
+            0,
+            0,
+            0x50,
+            0,
+            0x1100,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            8,
+            0xAF0315,
+            0x3A0,
+            0xE0008,
+            0,
+        ),
+        # Dense, head size 128, strides of the inputs divisible by 16, in the configs (64, 2, 2, 8) and (64, 2, 1, 8).
+        "places": ((1082, 0), (1082, 1)),
+    },
+    "gfx942": {
+        "capture_sha256": "2f03ee0cd9225c2e8e85c8466684bb870661c895435abdb8000ee60cc14d6945",
+        "code_object_sha256": "bcc995a5579e9871d4de104901840e53f5dd3a117408f78b26a30af7ef8354c2",
+        "descriptor": (
+            0,
+            0,
+            0x50,
+            0,
+            0x1100,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            7,
+            0xAF0315,
+            0x3A0,
+            0xE0008,
+            0,
+        ),
+        # The same variant in the config (64, 2, 2, 8).
+        "places": ((1082, 1),),
+    },
+}
+# Names that Lean quotes in the PTX declarations of an instance.
+BWD_PREPROCESS_GOALS = {
+    "d091f5de45": {"Functional": "«d091f5de45»", "Structural": "«d091f5de45»"},
+    "sm100_2f93d3fb32": {},
+    "sm100_f64cc1f00b": {},
+    "sm90_0fe11858d3": dict.fromkeys(
+        ("Concrete", "DLF", "DRF", "Functional", "Numerics", "Structural"),
+        "«0fe11858d3»",
+    ),
+}
+for delta_target, delta_object in BWD_PREPROCESS_OBJECTS.items():
+    delta_instance = f"{delta_target}_{delta_object['code_object_sha256'][:10]}"
+    delta_folder = f"AMDGPU/{delta_target}/AITER/_bwd_preprocess/{delta_instance}"
+    for delta_goal, delta_quoted in BWD_PREPROCESS_GOALS.items():
+        delta_checks = {}
+        for delta_name, (delta_statement, delta_theorem) in BWD_PREPROCESS.items():
+            delta_space = delta_quoted.get(delta_name.split(".")[0], delta_goal)
+            delta_checks[
+                f"FA_2.flash_bwd_dot_do_o_kernel.{delta_space}.{delta_name}"
+            ] = Check(
+                "AMDGPU/AITER/BwdPreprocessPlacedGoal.lean",
+                f"AMDGPU.AITER.BwdPreprocess.PlacedGoal.{delta_statement}",
+                f"{delta_folder.replace('/', '.')}.Served.Placed.{delta_goal}.{delta_theorem}",
+                "restricted",
+            )
+        CONTRACTS[
+            delta_target, f"proofs/FA2/flash_bwd_dot_do_o_kernel/{delta_goal}/Goal.lean"
+        ] = Contract(
+            f"{delta_folder}/Goal.lean",
+            delta_checks,
+            differences=(
+                "address-space",
+                "bwd-preprocess-launch",
+                "bwd-preprocess-objects",
+                "bwd-preprocess-storage",
+                "bwd-preprocess-strides",
+                "execution-form",
+                "layout",
+                "lds-same-value",
+                "ptx-defects",
+                "result-form",
+            ),
+            **delta_object,
+        )
+
 
 def contracts_for(target, source):
     registered = CONTRACTS.get((target, source), ())
@@ -584,6 +770,9 @@ def capture_digest(data):
 
 def check_contract(record, target, source, kind, names, root):
     bindings = proof_records(record, target, source)
+    objects = code_objects([contract for contract, _ in bindings])
+    if record.get("code_objects", {}) != objects:
+        raise ValueError(f"code_objects must be {objects}")
     primary = bindings[0][0]
     seen = set()
     for contract, evidence in bindings:
@@ -616,6 +805,20 @@ def check_binding(contract, record, kind, names, root):
             raise ValueError(
                 "production contract requires an exact program and launch binding"
             )
+        if "program" in record:
+            program = record["program"]
+            launched = [
+                launch["code_object_sha256"]
+                for launch in record["launches"]
+                if launch["symbol"] == program["symbol"]
+            ]
+            if len(launched) != 1:
+                raise ValueError("evidence needs one launch of the program")
+            check_program(contract, program, launched[0])
+        if code_objects([contract]) and not (contract.places and "program" in record):
+            raise ValueError(
+                "contract must name the variants and configs of its program"
+            )
         if required_checks(names, contract.checks) != contract.checks.keys():
             raise ValueError("contract does not cover the PTX declarations")
         for name in names:
@@ -642,7 +845,9 @@ def check_binding(contract, record, kind, names, root):
             continue
         if not main_module(root, check.statement_module):
             raise ValueError("expected statement must belong to the main repo")
-        outcomes = {"proved", "disproved"} | ({"served"} if production else set())
+        outcomes = {"proved", "disproved"}
+        if production:
+            outcomes |= {"served", "restricted"}
         if check.outcome not in outcomes or check.theorem in seen:
             raise ValueError("invalid or duplicate proof binding")
         seen.add(check.theorem)

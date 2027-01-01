@@ -36,7 +36,7 @@ ROOT = Path(__file__).resolve().parents[2]
 LINT = ROOT / "scripts/lint"
 sys.path.insert(0, str(LINT))
 from baseline import identities
-from contracts import Skip, capture_digest, proof_records
+from contracts import Skip, capture_digest, check_program, proof_records
 from isa import InstructionIndex
 
 from lean import code_only, imported_modules
@@ -650,6 +650,10 @@ def audit_module(contract, cwd, values=None):
                 raise ValueError(
                     f"{check.statement} does not bind the captured program"
                 )
+            if contract.places and "places" not in names:
+                raise ValueError(
+                    f"{check.statement} does not name the variants and configs"
+                )
     return records, owners
 
 
@@ -810,6 +814,7 @@ def bound_program(contract, record, proofs):
         raise ValueError(f"captured program differs from the evidence: {changed}")
     if program_digest(program) != contract.capture_sha256:
         raise ValueError("captured program differs from the contract")
+    check_program(contract, program, code_object)
     # `File` in the Lean front end: the size and the bytes as one little-endian number.
     file = {"size": len(binary), "bits": binary[::-1].hex()}
     return {**program, "words": words, "file": file}
@@ -839,15 +844,32 @@ def match_capture(contract, record, data):
 
 
 def select_dispatch(bindings, source, data, programs):
-    """Return the bindings of this run and reject any unregistered program."""
-    registered = {rule.capture_sha256 for rule, _ in bindings}
+    """Return the bindings of this run and reject any unregistered program.
+
+    A run does not show which variants and configs compile to a program. `bound_program` compares those.
+    """
+    registered = {}
+    for rule, item in bindings:
+        digest = rule.capture_sha256
+        if "program" in item:
+            digest = program_digest({**item["program"], "places": None})
+        registered.setdefault(digest, []).append((rule, item))
     symbols = {item["program"]["symbol"] for _, item in bindings if "program" in item}
-    launched = {program_digest(p) for p in programs if p["symbol"] in symbols}
+    launched = {
+        program_digest({**p, "places": None})
+        for p in programs
+        if p["symbol"] in symbols
+    }
     if not symbols:
         launched = {capture_digest(data)} if data else set()
-    if not launched or not launched <= registered:
+    if not launched or not launched <= registered.keys():
         raise ValueError(f"{source}: unregistered dispatch {sorted(launched)}")
-    return [item for item in bindings if item[0].capture_sha256 in launched]
+    return [
+        item
+        for digest in registered
+        if digest in launched
+        for item in registered[digest]
+    ]
 
 
 def audit_bindings(bindings, package, theorems, modules):
