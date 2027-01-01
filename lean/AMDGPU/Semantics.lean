@@ -24,6 +24,7 @@ import AMDGPU.Semantics.Ops
 import AMDGPU.Semantics.SameNumber
 import AMDGPU.Semantics.VectorCopy
 import AMDGPU.Semantics.WaitStates
+import AMDGPU.Semantics.WaitStatesNear
 import AMDGPU.Semantics.Wave
 import AMDGPU.Target
 
