@@ -24,29 +24,43 @@ def walked (piece : Fin nodes → Piece waves) (path : List (Fin nodes)) : List 
 
 def length (piece : Fin nodes → Piece waves) (path : List (Fin nodes)) : Nat := (path.map fun node => (piece node).period).sum
 
-/-- No access of `first` meets one of a run that starts `distance` barriers later at node `node`, or of a run after that
-one. Each step looks at one run. -/
-def clear (piece : Fin nodes → Piece waves) (next : Fin nodes → List (Fin nodes)) (reach : Nat) (first : Fin nodes) :
-    (steps distance : Nat) → (node : Fin nodes) → Bool
-  | 0, _, _ => false
-  | steps + 1, distance, node =>
-    check ((piece first).period + reach) ((piece first).uses ++ (piece node).uses.map (·.shift distance)) &&
-      (Nat.ble ((piece first).period + reach) (distance + (piece node).period) ||
-        (next node).all (clear piece next reach first steps (distance + (piece node).period)))
+/-- A run that starts some barriers after the start of an earlier one. -/
+abbrev Arrival (nodes : Nat) := Nat × Fin nodes
+
+/-- No access of `first` meets one of the later run. -/
+def apart (piece : Fin nodes → Piece waves) (reach : Nat) (first : Fin nodes) (later : Arrival nodes) : Bool :=
+  check ((piece first).period + reach) ((piece first).uses ++ (piece later.2).uses.map (·.shift later.1))
+
+/-- The runs after a run, unless they start too late to meet an access of `first`. -/
+def onwards (piece : Fin nodes → Piece waves) (next : Fin nodes → List (Fin nodes)) (reach : Nat) (first : Fin nodes)
+    (later : Arrival nodes) : List (Arrival nodes) :=
+  bif Nat.blt (later.1 + (piece later.2).period) ((piece first).period + reach) then
+    (next later.2).map fun node => (later.1 + (piece later.2).period, node) else []
+
+/-- Breadth-first search. `seen` has the arrivals that were looked at, so a loop without barriers ends the search. -/
+def explore (piece : Fin nodes → Piece waves) (next : Fin nodes → List (Fin nodes)) (reach : Nat) (first : Fin nodes) :
+    (steps : Nat) → (front seen : List (Arrival nodes)) → Bool
+  | 0, front, _ => front.isEmpty
+  | steps + 1, front, seen => front.all (apart piece reach first) &&
+      explore piece next reach first steps
+        ((front.flatMap (onwards piece next reach first)).dedup.filter fun later => !(front ++ seen).contains later)
+        (front ++ seen)
 
 def walk (piece : Fin nodes → Piece waves) (next : Fin nodes → List (Fin nodes)) (reach steps : Nat) : Bool :=
   (List.finRange nodes).all fun first =>
     check ((piece first).period + reach) (piece first).uses &&
-      (next first).all (clear piece next reach first steps (piece first).period)
+      explore piece next reach first steps ((next first).map fun node => ((piece first).period, node)) []
 
-/-- What the check decides, in both directions: no path has a conflict, and between two runs that are fewer than `reach`
-barriers apart there are fewer than `steps` others. -/
+/-- What the check decides, in both directions: no path has a conflict, and if a run follows another with fewer than `reach`
+barriers in the runs between them, it also does so with as many barriers and fewer than `steps` runs between them. -/
 def WalkExpected : Prop := ∀ (waves nodes reach steps : Nat) (piece : Fin nodes → Piece waves)
     (next : Fin nodes → List (Fin nodes)), 0 < reach →
   (∀ node, ∀ use ∈ (piece node).uses, use.last < (piece node).period + reach) →
   (walk piece next reach steps = true ↔
     (∀ path, Path next path → check (length piece path + reach) (walked piece path) = true) ∧
-    ∀ first middle last, Path next (first :: (middle ++ [last])) → length piece middle < reach → middle.length < steps)
+    ∀ first middle last, Path next (first :: (middle ++ [last])) → length piece middle < reach →
+      ∃ shorter, Path next (first :: (shorter ++ [last])) ∧ length piece shorter = length piece middle ∧
+        shorter.length < steps)
 
 /-- A run of a program with its accesses. -/
 abbrev Node (waves : Nat) := Stretch waves × (Fin waves → List (Use waves))
@@ -152,10 +166,10 @@ def rotate (turn : Fin 3) : List (Fin 3) := [turn + 1]
 def careless (turn : Fin 3) : List (Fin 3) := [turn, turn + 1]
 
 /-- A loop in a loop. Run 0 is the head of the outer loop and fills the first buffer. Run 1 is the inner body and reads it.
-Run 2 ends the outer pass with `barriers` barriers. -/
-def nest (barriers : Nat) (node : Fin 3) : Piece 2 :=
+Run 2 ends the outer pass with `barriers` barriers. The inner body has `within`. -/
+def nest (within barriers : Nat) (node : Fin 3) : Piece 2 :=
   [⟨false, 1, [⟨0, 0, 0, true, 0x0f, fun _ => 0⟩, ⟨1, 0, 0, true, 0xf0, fun _ => 0⟩]⟩,
-    ⟨false, 1, [⟨0, 0, 0, false, 0xff, fun _ => 0⟩, ⟨1, 0, 0, false, 0xff, fun _ => 0⟩]⟩,
+    ⟨false, within, [⟨0, 0, 0, false, 0xff, fun _ => 0⟩, ⟨1, 0, 0, false, 0xff, fun _ => 0⟩]⟩,
     ⟨false, barriers, [⟨0, 0, 0, false, 0xff, fun _ => 0⟩]⟩][node]
 
 /-- The inner loop runs any number of times, also zero. -/
@@ -163,10 +177,11 @@ def inner (node : Fin 3) : List (Fin 3) := [[1, 2], [1, 2], [0]][node]
 
 /-- The loop over three buffers passes when each fill is outstanding across one barrier. It fails when a fill is
 outstanding across two and meets the reads, when a pass may take the buffer of the pass before, and when too few steps are
-allowed. The loop in a loop passes. Without the barrier at the end of the outer pass it fails, since the next fill meets the
-last reads. -/
+allowed. The loop in a loop passes, also with an inner loop without barriers. Without a barrier between the last reads and
+the next fill it fails. -/
 def ShapesExpected : Prop :=
   walk (turns 1) rotate 2 2 = true ∧ walk (turns 2) rotate 3 3 = false ∧ walk (turns 1) careless 2 2 = false ∧
-  walk (turns 1) rotate 2 1 = false ∧ walk (nest 1) inner 1 1 = true ∧ walk (nest 0) inner 1 2 = false
+  walk (turns 1) rotate 2 1 = false ∧ walk (nest 1 1) inner 1 2 = true ∧ walk (nest 0 1) inner 1 2 = true ∧
+  walk (nest 0 0) inner 1 4 = false
 
 end AMDGPU.Timeline

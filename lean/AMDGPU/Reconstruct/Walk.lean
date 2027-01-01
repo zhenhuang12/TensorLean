@@ -55,25 +55,52 @@ theorem never_moved {left right : List (Use waves)} (distance : Nat) :
 
 theorem shift_none (use : Use waves) : use.shift 0 = use := rfl
 
-theorem clear_sound (first : Fin nodes) (short : ∀ use ∈ (piece first).uses, use.last < (piece first).period + reach) :
-    ∀ {steps distance : Nat} {node : Fin nodes} {rest : List (Fin nodes)}, clear piece next reach first steps distance node = true →
-      Path next (node :: rest) → ∀ a ∈ (piece first).uses, ∀ b ∈ walkedFrom piece distance (node :: rest), Never a b
-  | 0, _, _, _, h, _ => by cases h
-  | steps + 1, distance, node, rest, h, path => by
-    rw [clear, Bool.and_eq_true, Bool.or_eq_true, Nat.ble_eq] at h
-    intro a inA b inB
+/-- The accesses of a path from a run on that starts at `distance`, if all arrivals on it are in a closed set. -/
+theorem closed_sound (first : Fin nodes) (short : ∀ use ∈ (piece first).uses, use.last < (piece first).period + reach)
+    {closed : Arrival nodes → Prop} (step : ∀ later, closed later → ∀ more ∈ onwards piece next reach first later, closed more)
+    (good : ∀ later, closed later → apart piece reach first later = true) :
+    ∀ {rest : List (Fin nodes)} {distance : Nat} {node : Fin nodes}, closed (distance, node) → Path next (node :: rest) →
+      ∀ a ∈ (piece first).uses, ∀ b ∈ walkedFrom piece distance (node :: rest), Never a b
+  | rest, distance, node, here, path, a, inA, b, inB => by
     rw [walked_cons] at inB
     rcases List.mem_append.mp inB with inB | inB
-    · exact check_pair short h.1 a inA b inB
-    · rcases h.2 with far | deeper
-      · have := laid_first b inB
-        have := short a inA
-        exact never_before (by omega)
+    · exact check_pair short (good _ here) a inA b inB
+    · by_cases near : distance + (piece node).period < (piece first).period + reach
       · cases rest with
         | nil => cases inB
         | cons second rest =>
           have path := List.isChain_cons_cons.mp path
-          exact clear_sound first short (List.all_eq_true.mp deeper second path.1) path.2 a inA b inB
+          refine closed_sound first short step good (step _ here _ ?_) path.2 a inA b inB
+          rw [onwards, Nat.blt_eq.mpr near, Bool.cond_true]
+          exact List.mem_map_of_mem path.1
+      · have := laid_first b inB
+        have := short a inA
+        exact never_before (by omega)
+
+theorem explore_closed (first : Fin nodes) : ∀ {steps : Nat} {front seen : List (Arrival nodes)},
+    explore piece next reach first steps front seen = true →
+    (∀ later ∈ seen, ∀ more ∈ onwards piece next reach first later, more ∈ front ++ seen) →
+    ∃ closed : Arrival nodes → Prop, (∀ later ∈ front ++ seen, closed later) ∧
+      (∀ later, closed later → ∀ more ∈ onwards piece next reach first later, closed more) ∧
+      ∀ later, closed later → later ∈ seen ∨ apart piece reach first later = true
+  | 0, front, seen, h, inside => by
+    obtain rfl := List.isEmpty_iff.mp h
+    exact ⟨(· ∈ seen), fun _ member => member, inside, fun _ member => .inl member⟩
+  | steps + 1, front, seen, h, inside => by
+    rw [explore, Bool.and_eq_true] at h
+    obtain ⟨closed, listed, step, good⟩ := explore_closed first h.2 (fun later member more follows => by
+      rcases List.mem_append.mp member with member | member
+      · by_cases known : more ∈ front ++ seen
+        · exact List.mem_append_right _ known
+        · refine List.mem_append_left _ (List.mem_filter.mpr ⟨List.mem_dedup.mpr (List.mem_flatMap.mpr ⟨_, member, follows⟩), ?_⟩)
+          simpa using known
+      · exact List.mem_append_right _ (inside _ member _ follows))
+    refine ⟨closed, fun later member => listed _ (List.mem_append_right _ member), step, fun later here => ?_⟩
+    rcases good later here with member | passed
+    · rcases List.mem_append.mp member with member | member
+      · exact .inr (List.all_eq_true.mp h.1 _ member)
+      · exact .inl member
+    · exact .inr passed
 
 theorem path_never (short : ∀ node, ∀ use ∈ (piece node).uses, use.last < (piece node).period + reach) {steps : Nat}
     (h : walk piece next reach steps = true) : ∀ {path : List (Fin nodes)} {start : Nat}, Path next path →
@@ -95,51 +122,175 @@ theorem path_never (short : ∀ node, ∀ use ∈ (piece node).uses, use.last < 
     | cons second rest =>
       have path := List.isChain_cons_cons.mp path
       rw [Nat.zero_add] at inB
-      exact clear_sound first (short first) (List.all_eq_true.mp here.2 second path.1) path.2 a inA b inB
+      obtain ⟨closed, listed, step, good⟩ := explore_closed first here.2 (by simp)
+      exact closed_sound first (short first) step (fun later here => (good later here).resolve_left List.not_mem_nil)
+        (listed _ (List.mem_append_left _ (List.mem_map_of_mem path.1))) path.2 a inA b inB
 
-/-- The steps suffice if the runs in between are few. -/
-theorem clear_complete (positive : 0 < reach) (first : Fin nodes)
-    (never : ∀ path, Path next path → (walkedFrom piece 0 path).Pairwise Never) :
-    ∀ {steps : Nat} {middle : List (Fin nodes)} {node : Fin nodes}, Path next (first :: (middle ++ [node])) →
-      length piece middle < reach →
-      (∀ more last, Path next (first :: (middle ++ node :: (more ++ [last]))) →
-        length piece (middle ++ node :: more) < reach → more.length + 1 < steps) → 0 < steps →
-      clear piece next reach first steps ((piece first).period + length piece middle) node = true
-  | 0, _, _, _, _, _, h => by omega
-  | steps + 1, middle, node, path, near, few, _ => by
-    have whole := never _ path
-    have total (list : List (Fin nodes)) (start : Nat) : walkedFrom piece start (list ++ [node]) =
-        walkedFrom piece start list ++ (piece node).uses.map (·.shift (start + length piece list)) := by
-      induction list generalizing start with
-      | nil => simp [walkedFrom, laid, length]
-      | cons head tail ih =>
-        rw [List.cons_append, walked_cons, ih, walked_cons, List.append_assoc]
-        simp only [length, List.map_cons, List.sum_cons, Nat.add_assoc]
-    rw [walked_cons, total, List.pairwise_append] at whole
-    obtain ⟨own, later, apart⟩ := whole
-    obtain ⟨-, last, -⟩ := List.pairwise_append.mp later
-    rw [clear, Bool.and_eq_true, Bool.or_eq_true, Nat.ble_eq]
+/-- An arrival at the end of a path with `count` runs in between. -/
+def Arrives (piece : Fin nodes → Piece waves) (next : Fin nodes → List (Fin nodes)) (reach : Nat) (first : Fin nodes) (count : Nat)
+    (later : Arrival nodes) : Prop := ∃ middle, Path next (first :: (middle ++ [later.2])) ∧ middle.length = count ∧
+  length piece middle < reach ∧ later.1 = (piece first).period + length piece middle
+
+theorem length_append (left right : List (Fin nodes)) : length piece (left ++ right) = length piece left + length piece right := by
+  simp [length]
+
+theorem path_longer {first node more : Fin nodes} {middle : List (Fin nodes)} (path : Path next (first :: (middle ++ [node])))
+    (member : more ∈ next node) : Path next (first :: ((middle ++ [node]) ++ [more])) := by
+  rw [← List.cons_append]
+  refine List.isChain_append.mpr ⟨path, List.isChain_singleton _, ?_⟩
+  intro x inX y inY
+  rw [← List.cons_append, List.getLast?_concat] at inX
+  cases inX
+  cases inY
+  exact member
+
+theorem mem_after {first : Fin nodes} {later more : Arrival nodes} : more ∈ onwards piece next reach first later ↔
+    later.1 + (piece later.2).period < (piece first).period + reach ∧ more.2 ∈ next later.2 ∧
+      more.1 = later.1 + (piece later.2).period := by
+  rw [onwards]
+  cases near : Nat.blt (later.1 + (piece later.2).period) ((piece first).period + reach) with
+  | false =>
+    have : ¬(later.1 + (piece later.2).period < (piece first).period + reach) := fun less => by
+      rw [Nat.blt_eq.mpr less] at near; cases near
+    simp [this]
+  | true =>
+    simp only [Bool.cond_true, List.mem_map, Nat.blt_eq.mp near, true_and]
     constructor
-    · refine pair_check (by simpa [shift_none] using own) (by simpa using last) fun a inA b inB => ?_
-      exact apart a (by simpa [shift_none] using inA) b (List.mem_append_right _ (by simpa using inB))
-    · by_cases far : (piece first).period + reach ≤ (piece first).period + length piece middle + (piece node).period
-      · exact .inl far
-      refine .inr (List.all_eq_true.mpr fun after member => ?_)
-      have joined : length piece (middle ++ [node]) = length piece middle + (piece node).period := by simp [length]
-      have path' : Path next (first :: ((middle ++ [node]) ++ [after])) := by
-        rw [← List.cons_append, ← List.cons_append]
-        refine List.isChain_append.mpr ⟨path, List.isChain_singleton _, ?_⟩
-        intro x inX y inY
-        rw [List.getLast?_concat] at inX
-        cases inX
-        cases inY
-        exact member
-      have bound := few [] after (by simpa using path') (by rw [joined]; omega)
-      have := clear_complete positive first never (steps := steps) (middle := middle ++ [node]) path' (by rw [joined]; omega)
-        (fun more last path small => by
-          have := few (after :: more) last (by simpa using path) (by simpa using small)
-          simpa using this) (by simpa using bound)
-      rwa [joined, ← Nat.add_assoc] at this
+    · rintro ⟨node, member, rfl⟩; exact ⟨member, rfl⟩
+    · rintro ⟨member, same⟩; exact ⟨more.2, member, Prod.ext same.symm rfl⟩
+
+theorem Arrives.step {first : Fin nodes} {count : Nat} {later more : Arrival nodes}
+    (h : Arrives piece next reach first count later) (follows : more ∈ onwards piece next reach first later) :
+    Arrives piece next reach first (count + 1) more := by
+  obtain ⟨middle, path, rfl, near, distance⟩ := h
+  obtain ⟨less, member, same⟩ := mem_after.mp follows
+  have single : length piece [later.2] = (piece later.2).period := by simp [length]
+  refine ⟨middle ++ [later.2], path_longer path member, by simp, ?_, ?_⟩
+  · rw [length_append, single]; omega
+  · rw [length_append, single, same, distance]; omega
+
+theorem Arrives.back {first : Fin nodes} {count : Nat} {more : Arrival nodes}
+    (h : Arrives piece next reach first (count + 1) more) :
+    ∃ later, Arrives piece next reach first count later ∧ more ∈ onwards piece next reach first later := by
+  obtain ⟨middle, path, size, near, distance⟩ := h
+  obtain ⟨front, node, rfl⟩ : ∃ front node, middle = front ++ [node] := by
+    rcases List.eq_nil_or_concat middle with rfl | ⟨front, node, same⟩
+    · cases size
+    · exact ⟨front, node, by simpa using same⟩
+  have single : length piece [node] = (piece node).period := by simp [length]
+  rw [length_append, single] at near distance
+  rw [← List.cons_append] at path
+  obtain ⟨before, -, joins⟩ := List.isChain_append.mp path
+  refine ⟨((piece first).period + length piece front, node), ⟨front, before, by simpa using size, by omega, rfl⟩, mem_after.mpr
+    ⟨by dsimp only; omega, ?_, by dsimp only; omega⟩⟩
+  exact joins node (by rw [← List.cons_append, List.getLast?_concat]; rfl) more.2 rfl
+
+/-- The accesses of the last run of a path come last. -/
+theorem walked_last (list : List (Fin nodes)) (node : Fin nodes) (start : Nat) : walkedFrom piece start (list ++ [node]) =
+    walkedFrom piece start list ++ (piece node).uses.map (·.shift (start + length piece list)) := by
+  induction list generalizing start with
+  | nil => simp [walkedFrom, laid, length]
+  | cons head tail ih =>
+    rw [List.cons_append, walked_cons, ih, walked_cons, List.append_assoc]
+    simp only [length, List.map_cons, List.sum_cons, Nat.add_assoc]
+
+theorem Arrives.apart {first : Fin nodes} {count : Nat} {later : Arrival nodes} (h : Arrives piece next reach first count later)
+    (never : ∀ path, Path next path → (walkedFrom piece 0 path).Pairwise Never) : apart piece reach first later = true := by
+  obtain ⟨middle, path, -, -, distance⟩ := h
+  have whole := never _ path
+  rw [walked_cons, walked_last, List.pairwise_append] at whole
+  obtain ⟨own, rest, across⟩ := whole
+  obtain ⟨-, last, -⟩ := List.pairwise_append.mp rest
+  rw [Nat.zero_add, ← distance] at last across
+  rw [Timeline.apart]
+  refine pair_check (by simpa [shift_none] using own) last fun a inA b inB => ?_
+  exact across a (by simpa [shift_none] using inA) b (List.mem_append_right _ inB)
+
+theorem explore_complete (first : Fin nodes) (never : ∀ path, Path next path → (walkedFrom piece 0 path).Pairwise Never)
+    {limit : Nat} (few : ∀ count later, Arrives piece next reach first count later →
+      ∃ less < limit, Arrives piece next reach first less later) :
+    ∀ {steps count : Nat} {front seen : List (Arrival nodes)}, count + steps = limit →
+      (∀ later ∈ front, Arrives piece next reach first count later ∧ later ∉ seen) →
+      (∀ later, Arrives piece next reach first count later → later ∈ front ++ seen) →
+      (∀ later, later ∈ seen ↔ ∃ less < count, Arrives piece next reach first less later) →
+      explore piece next reach first steps front seen = true
+  | 0, count, front, seen, total, arrives, _, known => by
+    refine List.isEmpty_iff.mpr (List.eq_nil_iff_forall_not_mem.mpr fun later member => ?_)
+    obtain ⟨here, new⟩ := arrives later member
+    obtain ⟨less, small, short⟩ := few _ _ here
+    exact new ((known later).mpr ⟨less, by omega, short⟩)
+  | steps + 1, count, front, seen, total, arrives, all, known => by
+    rw [explore, Bool.and_eq_true, List.all_eq_true]
+    refine ⟨fun later member => (arrives later member).1.apart never, ?_⟩
+    refine explore_complete first never few (count := count + 1) (by omega) (fun later member => ?_) (fun later here => ?_)
+      (fun later => ?_)
+    · obtain ⟨member, new⟩ := List.mem_filter.mp member
+      obtain ⟨before, inside, follows⟩ := List.mem_flatMap.mp (List.mem_dedup.mp member)
+      exact ⟨(arrives before inside).1.step follows, by simpa using new⟩
+    · by_cases old : later ∈ front ++ seen
+      · exact List.mem_append_right _ old
+      refine List.mem_append_left _ (List.mem_filter.mpr ⟨List.mem_dedup.mpr ?_, by simpa using old⟩)
+      obtain ⟨before, there, follows⟩ := here.back
+      rcases List.mem_append.mp (all before there) with inside | inside
+      · exact List.mem_flatMap.mpr ⟨before, inside, follows⟩
+      · obtain ⟨less, small, there⟩ := (known before).mp inside
+        have arrived := there.step follows
+        rcases Nat.lt_or_ge (less + 1) count with small | big
+        · exact (old (List.mem_append_right _ ((known later).mpr ⟨_, small, arrived⟩))).elim
+        · obtain rfl : less + 1 = count := by omega
+          exact (old (all later arrived)).elim
+    · rw [List.mem_append, known]
+      constructor
+      · rintro (member | ⟨less, small, there⟩)
+        · exact ⟨count, Nat.lt_succ_self _, (arrives later member).1⟩
+        · exact ⟨less, by omega, there⟩
+      · rintro ⟨less, small, there⟩
+        rcases Nat.lt_or_ge less count with small | big
+        · exact .inr ⟨less, small, there⟩
+        · obtain rfl : less = count := by omega
+          exact (List.mem_append.mp (all later there)).imp id (known later).mp
+
+/-- The search finds every near arrival within its steps. -/
+theorem explore_near (first : Fin nodes) : ∀ {steps count : Nat} {front seen : List (Arrival nodes)},
+    explore piece next reach first steps front seen = true →
+    (∀ later ∈ front, Arrives piece next reach first count later) →
+    (∀ later ∈ seen, ∃ less < count, Arrives piece next reach first less later) →
+    (∀ later ∈ seen, ∀ more ∈ onwards piece next reach first later, more ∈ front ++ seen) →
+    ∃ closed : Arrival nodes → Prop, (∀ later ∈ front ++ seen, closed later) ∧
+      (∀ later, closed later → ∀ more ∈ onwards piece next reach first later, closed more) ∧
+      ∀ later, closed later → ∃ less < count + steps, Arrives piece next reach first less later
+  | 0, count, front, seen, h, _, known, inside => by
+    obtain rfl := List.isEmpty_iff.mp h
+    exact ⟨(· ∈ seen), fun _ member => member, inside, known⟩
+  | steps + 1, count, front, seen, h, arrives, known, inside => by
+    rw [explore, Bool.and_eq_true] at h
+    obtain ⟨closed, listed, step, good⟩ := explore_near first (count := count + 1) h.2 (fun later member => by
+        obtain ⟨before, inside, follows⟩ := List.mem_flatMap.mp (List.mem_dedup.mp (List.mem_filter.mp member).1)
+        exact (arrives before inside).step follows) (fun later member => by
+        rcases List.mem_append.mp member with member | member
+        · exact ⟨count, Nat.lt_succ_self _, arrives later member⟩
+        · obtain ⟨less, small, there⟩ := known later member
+          exact ⟨less, by omega, there⟩) (fun later member more follows => by
+        rcases List.mem_append.mp member with member | member
+        · by_cases known : more ∈ front ++ seen
+          · exact List.mem_append_right _ known
+          · refine List.mem_append_left _ (List.mem_filter.mpr
+              ⟨List.mem_dedup.mpr (List.mem_flatMap.mpr ⟨_, member, follows⟩), ?_⟩)
+            simpa using known
+        · exact List.mem_append_right _ (inside _ member _ follows))
+    refine ⟨closed, fun later member => listed _ (List.mem_append_right _ member), step, fun later here => ?_⟩
+    obtain ⟨less, small, there⟩ := good later here
+    exact ⟨less, by omega, there⟩
+
+theorem first_arrivals (positive : 0 < reach) (first : Fin nodes) (later : Arrival nodes) :
+    later ∈ ((next first).map fun node => ((piece first).period, node)) ↔ Arrives piece next reach first 0 later := by
+  rw [List.mem_map]
+  constructor
+  · rintro ⟨node, member, rfl⟩
+    exact ⟨[], List.isChain_cons_cons.mpr ⟨member, List.isChain_singleton _⟩, rfl, positive, rfl⟩
+  · rintro ⟨middle, path, size, -, distance⟩
+    obtain rfl := List.length_eq_zero_iff.mp size
+    exact ⟨later.2, (List.isChain_cons_cons.mp path).1, Prod.ext distance.symm rfl⟩
 
 theorem path_short (path : List (Fin nodes))
     (short : ∀ node, ∀ use ∈ (piece node).uses, use.last < (piece node).period + reach) :
@@ -171,54 +322,35 @@ theorem walk_expected : WalkExpected := by
     refine ⟨fun path chain => (path_short path short).mpr (path_never short h chain), ?_⟩
     intro first middle last path near
     have here := (Bool.and_eq_true_iff.mp (List.all_eq_true.mp h first (List.mem_finRange _))).2
-    -- The search visits every run that is near.
-    have visit : ∀ {steps distance : Nat} {node : Fin nodes} {middle : List (Fin nodes)},
-        clear piece next reach first steps distance node = true → Path next (node :: (middle ++ [last])) →
-        distance + length piece (node :: middle) < (piece first).period + reach → middle.length + 1 < steps := by
-      intro steps
-      induction steps with
-      | zero => intro _ _ _ h; cases h
-      | succ steps ih =>
-        intro distance node middle h path near
-        rw [clear, Bool.and_eq_true, Bool.or_eq_true, Nat.ble_eq] at h
-        simp only [length, List.map_cons, List.sum_cons] at near
-        have deeper := h.2.resolve_left (by omega)
-        cases middle with
-        | nil =>
-          have path := List.isChain_cons_cons.mp path
-          have := List.all_eq_true.mp deeper last path.1
-          cases steps with
-          | zero => cases this
-          | succ => simp
-        | cons second rest =>
-          have path := List.isChain_cons_cons.mp path
-          have := ih (List.all_eq_true.mp deeper second path.1) path.2 (by
-            simpa only [length, List.map_cons, List.sum_cons, Nat.add_assoc] using near)
-          simpa using this
-    cases middle with
-    | nil =>
-      have path := List.isChain_cons_cons.mp path
-      have := List.all_eq_true.mp here last path.1
-      cases steps with
-      | zero => cases this
-      | succ => exact Nat.succ_pos _
-    | cons second rest =>
-      have path := List.isChain_cons_cons.mp path
-      exact visit (List.all_eq_true.mp here second path.1) path.2 (by omega)
+    obtain ⟨closed, listed, step, good⟩ := explore_near first (count := 0) here
+      (fun later member => (first_arrivals positive first later).mp member) (by simp) (by simp)
+    -- Every arrival is in the closed set.
+    have all : ∀ {count : Nat} {later : Arrival nodes}, Arrives piece next reach first count later → closed later := by
+      intro count
+      induction count with
+      | zero => exact fun here => listed _ (List.mem_append_left _ ((first_arrivals positive first _).mpr here))
+      | succ count ih =>
+        intro later here
+        obtain ⟨before, there, follows⟩ := here.back
+        exact step _ (ih there) _ follows
+    obtain ⟨less, small, shorter, path, size, -, distance⟩ := good _
+      (all (later := ((piece first).period + length piece middle, last)) ⟨middle, path, rfl, near, rfl⟩)
+    dsimp only at distance
+    exact ⟨shorter, path, by omega, by omega⟩
   · rintro ⟨apart, few⟩
     have never (path : List (Fin nodes)) (chain : Path next path) := (path_short path short).mp (apart path chain)
-    refine List.all_eq_true.mpr fun first _ => Bool.and_eq_true_iff.mpr ⟨?_, List.all_eq_true.mpr fun second member => ?_⟩
+    refine List.all_eq_true.mpr fun first _ => Bool.and_eq_true_iff.mpr ⟨?_, ?_⟩
     · refine (check_never (short first)).mpr ?_
       simpa [walkedFrom, laid, shift_none] using never [first] (List.isChain_singleton _)
-    · have path : Path next (first :: ([] ++ [second])) := List.isChain_cons_cons.mpr ⟨member, List.isChain_singleton _⟩
-      have := clear_complete positive first never (steps := steps) (middle := []) path positive
-        (fun more last path small => by
-          have := few first (second :: more) last (by simpa using path) (by simpa using small)
-          simpa using this) (Nat.lt_of_le_of_lt (Nat.zero_le _) (few first [] second path positive))
-      simpa [length] using this
+    · refine explore_complete first never (limit := steps) (fun count later here => ?_) (count := 0) (Nat.zero_add _)
+        (fun later member => ⟨(first_arrivals positive first later).mp member, List.not_mem_nil⟩)
+        (fun later here => List.mem_append_left _ ((first_arrivals positive first later).mpr here)) (by simp)
+      obtain ⟨middle, path, rfl, near, distance⟩ := here
+      obtain ⟨shorter, path, same, small⟩ := few first middle later.2 path near
+      exact ⟨_, small, shorter, path, rfl, by omega, by omega⟩
 
 theorem shapes_expected : ShapesExpected := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
 
 /-! ### Programs -/
 

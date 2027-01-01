@@ -1,10 +1,10 @@
 import AMDGPU.Reconstruct.WalkSpec
 import AMDGPU.Symbolic.Evaluate
 
-/-! A decoded program whose loop passes take three LDS buffers in turn, and changed versions that are refused. The programs
-are inputs for testing the verifier and correspond to no kernel.
+/-! Decoded programs with loops over LDS buffers, and changed versions that are refused. The programs are inputs for testing
+the verifier and correspond to no kernel. In the first the passes take three buffers in turn. The second has a loop in a loop.
 
-A workgroup has two waves of 64 lanes. In each pass every lane fills its word of one buffer and passes a barrier with the
+In the first a workgroup has two waves of 64 lanes. In each pass every lane fills its word of one buffer and passes a barrier with the
 store outstanding. It waits, and reads the word that the opposite lane wrote in the pass before. -/
 
 namespace AMDGPU.Timeline.Turns
@@ -76,3 +76,69 @@ def TurnsExpected : Prop := ∀ back leave, pass good true = some back → pass 
     ∀ store ∈ entry.2.stores .lds, store.1 % entry.2.size = 0 ∧ store.1 + entry.2.size ≤ 1536
 
 end AMDGPU.Timeline.Turns
+
+/-! ### A loop in a loop -/
+
+namespace AMDGPU.Timeline.Inner
+
+open Symbolic
+
+/-- `v_lshlrev_b32 v1, 2, v0`, `ds_write_b32 v1, v2`, `s_waitcnt lgkmcnt(0)`, `s_barrier`, `s_mov_b32 s5, 0`, then the inner
+loop: `v_xor_b32 v3, 127, v0`, `v_lshlrev_b32 v3, 2, v3`, `ds_read_b32 v4, v3`, `s_waitcnt lgkmcnt(0)`, `v_xor_b32 v2, v2, v4`,
+`s_nop`, and a branch back until `s5` is `s6`. The outer loop ends with `s_barrier` and a branch back until `s4` is `s9`.
+`first`, `within` and `last` stand at the places of the two barriers and of the `s_nop`. -/
+def words (first within last : Nat) : List Nat :=
+  [0x24020082, 0xd81a0000, 0x00000201, 0xbf8cc07f, first, 0xbe850080, 0x2a0600ff, 0x0000007f, 0x24060682, 0xd86c0000,
+   0x04000003, 0xbf8cc07f, 0x2a040902, within, 0x81058105, 0xbf070605, 0xbf85fff5, last, 0x81048104, 0xbf070904, 0xbf85ffeb,
+   0xbf810000]
+
+def good : List Nat := words 0xbf8a0000 0xbf800000 0xbf8a0000
+
+/-- The head of the outer loop is at 0 and the one of the inner loop at 6. -/
+def part (words : List Nat) (pc : Nat) (decisions : List Bool) : Option (SymPoint × List Event) :=
+  match Decode.code .gfx950 words with
+  | .ok entries => (run (Code.ofEntries entries) [0, 6] 100 decisions { regs := .launch [], pc }).toOption
+  | .error _ => none
+
+/-- From the outer to the inner head, once around the inner loop, from the inner to the outer head, and to the end. -/
+def parts (words : List Nat) : Option (List (SymPoint × List Event)) :=
+  [part words 0 [], part words 6 [true], part words 6 [false, true], part words 6 [false, false]].mapM id
+
+def facts (wave : Fin 2) : Facts where
+  registers := [(.sgpr 126, Lanes.full), (.sgpr 127, Lanes.full),
+    (.vgpr 0, Lanes.ofWords fun lane => BitVec.ofNat 32 (64 * wave.val + lane.val))]
+
+def next (n : Fin 4) : List (Fin 4) := [[1, 2, 3], [1, 2, 3], [0], []][n]
+
+def stretch (runs : Fin 4 → SymPoint × List Event) (n : Fin 4) : Stretch 2 := ⟨(runs n).1, (runs n).2, false, facts, ⟨0, 0⟩⟩
+
+def accepted (words : List Nat) : Bool := match parts words with
+  | some [a, b, c, d] => flows 512 128 1 3 id (stretch fun n => [a, b, c, d][n]) next
+  | _ => false
+
+/-- The program passes, also if the inner loop has a barrier. It is refused without the barrier after the stores, and without
+a barrier between the last loads and the stores of the next outer pass. -/
+def InnerCheckedExpected : Prop :=
+  Decode.code .gfx950 good = Decode.code .gfx942 good ∧ accepted good = true ∧
+  accepted (words 0xbf8a0000 0xbf8a0000 0xbf8a0000) = true ∧
+  accepted (words 0xbf800000 0xbf800000 0xbf8a0000) = false ∧ accepted (words 0xbf8a0000 0xbf800000 0xbf800000) = false
+
+structure Start (env : Fin 2 → Env) : Prop where
+  start : ∀ wave, (env wave).start = 0
+  full : ∀ wave, (env wave).regs.sgpr 126 = 0xffffffff ∧ (env wave).regs.sgpr 127 = 0xffffffff
+  items : ∀ wave, ∀ lane : Fin 64, ((env wave).regs.vgpr 0)[lane] = BitVec.ofNat 32 (64 * wave.val + lane.val)
+
+/-- For any number of outer passes, and any number of inner passes in each of them, no two operations meet in an interval, in
+one wave or in two, and all accesses are aligned and inside the buffer. -/
+def InnerExpected : Prop := ∀ a b c d, parts good = some [a, b, c, d] →
+  ∀ (env : Fin 2 → Env) (path : List (Fin 4)), Start env → Path next (0 :: path) →
+  let stretch := stretch fun n => [a, b, c, d][n]
+  let node (n : Fin 4) : Node 2 := (stretch n, fun wave => ((stretch n).found 512 id wave).getD [])
+  let live := fun wave => liveOn node (0 :: path) (env wave)
+  (∀ wave, ∀ entry ∈ issuedOn node (0 :: path) (env wave), entry ∈ live wave) ∧
+  (∀ i j, i ≠ j → ∀ a ∈ live i, ∀ b ∈ live j, a.1 = b.1 → ¬Meet a.2 b.2) ∧
+  (∀ i, (live i).Pairwise fun a b => a.1 = b.1 → ¬Meet a.2 b.2) ∧
+  ∀ i, ∀ entry ∈ live i, (∀ read ∈ entry.2.reads, read.1 = .lds → read.2 % entry.2.size = 0 ∧ read.2 + entry.2.size ≤ 512) ∧
+    ∀ store ∈ entry.2.stores .lds, store.1 % entry.2.size = 0 ∧ store.1 + entry.2.size ≤ 512
+
+end AMDGPU.Timeline.Inner

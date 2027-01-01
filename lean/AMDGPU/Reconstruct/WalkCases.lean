@@ -1,7 +1,7 @@
 import AMDGPU.Reconstruct.Walk
 import AMDGPU.Reconstruct.WalkCasesSpec
 
-/-! The program whose passes take three LDS buffers in turn. -/
+/-! The programs with loops over LDS buffers. -/
 
 namespace AMDGPU.Timeline.Turns
 
@@ -101,3 +101,65 @@ theorem turns_expected : TurnsExpected := by
   exact ⟨issued, fun i j other a inA b inB interval meets => other (meet i j other a inA b inB interval meets).2.1, solo, allowed⟩
 
 end AMDGPU.Timeline.Turns
+
+/-! ### A loop in a loop -/
+
+namespace AMDGPU.Timeline.Inner
+
+open Symbolic
+
+set_option maxRecDepth 100000
+
+theorem inner_checked_expected : InnerCheckedExpected := by
+  refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> kernel_rfl
+
+evaluate_def entries := Decode.code .gfx950 good
+evaluate_def enter := (part good 0 []).elim (Except.error ()) Except.ok
+evaluate_def around := (part good 6 [true]).elim (Except.error ()) Except.ok
+evaluate_def back := (part good 6 [false, true]).elim (Except.error ()) Except.ok
+evaluate_def leave := (part good 6 [false, false]).elim (Except.error ()) Except.ok
+
+theorem parts_eq : parts good = some [enter, around, back, leave] := by kernel_rfl
+
+theorem enter_ran : run (Code.ofEntries entries) [0, 6] 100 [] { regs := .launch [], pc := 0 } = .ok enter := by kernel_rfl
+
+theorem around_ran : run (Code.ofEntries entries) [0, 6] 100 [true] { regs := .launch [], pc := 6 } = .ok around := by kernel_rfl
+
+theorem back_ran : run (Code.ofEntries entries) [0, 6] 100 [false, true] { regs := .launch [], pc := 6 } = .ok back := by
+  kernel_rfl
+
+theorem leave_ran : run (Code.ofEntries entries) [0, 6] 100 [false, false] { regs := .launch [], pc := 6 } = .ok leave := by
+  kernel_rfl
+
+theorem passed : flows 512 128 1 3 id (stretch fun n => [enter, around, back, leave][n]) next = true := by kernel_rfl
+
+attribute [local irreducible] Lanes.ones Lanes.full Lanes.ofWords
+
+theorem Start.facts {env : Fin 2 → Env} (start : Start env) (wave : Fin 2) : (facts wave).Holds (env wave) := by
+  obtain ⟨low, high⟩ := start.full wave
+  refine ⟨fun entry member => ?_, nofun⟩
+  simp only [Inner.facts, List.mem_cons, List.not_mem_nil, or_false] at member
+  rcases member with rfl | rfl | rfl
+  · show Lanes.ofWords (fun _ => (env wave).regs.sgpr 126) = _
+    rw [low]; exact Turns.offsets _ _ (by kernel_rfl)
+  · show Lanes.ofWords (fun _ => (env wave).regs.sgpr 127) = _
+    rw [high]; exact Turns.offsets _ _ (by kernel_rfl)
+  · show Lanes.ofWords (fun lane => ((env wave).regs.vgpr 0)[lane]) = _
+    exact congrArg Lanes.ofWords (funext (start.items wave))
+
+theorem inner_expected : InnerExpected := by
+  intro a b c d same env path start chain stretch' node live
+  cases parts_eq.symm.trans same
+  obtain ⟨flow, short, walked⟩ := flows_expected 2 4 512 128 1 3 id stretch' next (fun n => by
+    match n with
+    | 0 => exact run_formed enter_ran
+    | 1 => exact run_formed around_ran
+    | 2 => exact run_formed back_ran
+    | 3 => exact run_formed leave_ran) passed
+  obtain ⟨issued, meet, solo, allowed⟩ := flow_expected 2 4 512 128 1 3 id node next env (0 :: path) (fun _ => rfl) flow
+    (by decide) short walked chain start.start (fun n member wave => by
+      cases member
+      exact ⟨start.facts wave, rfl, rfl, rfl, rfl, rfl, rfl, fun _ _ => rfl, fun _ _ => rfl⟩)
+  exact ⟨issued, fun i j other a inA b inB interval meets => other (meet i j other a inA b inB interval meets).2.1, solo, allowed⟩
+
+end AMDGPU.Timeline.Inner
