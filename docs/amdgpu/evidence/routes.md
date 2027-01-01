@@ -8,8 +8,8 @@
 
 | 组 | 推荐路线 | 仍有的差异（编号见「差异清单」） | 每个架构的代码对象 | 全长度通用证明 |
 | --- | --- | --- | --- | --- |
-| F2-1，`Is_even_MN = 1` 的 4 行 | AITER ASM `fmha_fwd_hd128_bf16` | L2、A1、P | 1 | 可行，缺 S1、S2 |
-| F2-1，变长且 `d = 128` 的 4 行 | 同上，加 `_group` 对象 | L1、L2、L3、A1、P | 2 | 同上 |
+| F2-1，`Is_even_MN = 1` 的 4 行 | AITER ASM `fmha_fwd_hd128_bf16` | L2、N3、A1、P | 1 | 可行，缺 S1、S2 |
+| F2-1，变长且 `d = 128` 的 4 行 | 同上，加 `_group` 对象 | L1、L2、L3、N3、A1、P | 2 | 同上 |
 | F2-1，`d ≤ 128` 的 4 行 | CK `FmhaFwdKernel` | L1、L2、L3、A2、P | gfx942 6，gfx950 18 | 可行，缺 S1、S3 |
 | F2-3，`Split = true` 的 4 行 | CK `FmhaFwdSplitKVKernel` | K1、K2、L2、L3、A2、P | 至多 12 | 可行，缺 S3 |
 | F2-3，`Split = false` 的 4 行 | 同上，1 个分片，接 combine | K3、L1、L2、L3、A2、P | 至多 12，加 combine | 可行，缺 S3、S4 |
@@ -19,10 +19,10 @@
 | F2-8 | CK `FmhaBwdConvertQGradKernel` | C1、C2、A2 | 3 | 可行，缺 S3、S4 |
 | F2-9 | ASM `dqdkdv`，32 位原子加 | C1、C2、C3、N1、N2、A1、P | gfx942 4，gfx950 3 | 可行但最难，缺 S1、S2、S5 |
 | F3-4 | ASM `odo` | O1、O2、O3、Z1、N2、A1、P | 1 | 现实，差异不因此减少 |
-| F3-5 | CK `FmhaBwdConvertQGradKernel` | C1、C2、L3、A2 | 3 | 可行，缺 S3、S4 |
+| F3-5 | CK `FmhaBwdConvertQGradKernel` | C1、C2、A2 | 3 | 可行，缺 S3、S4 |
 | F3-6，非确定性 4 行 | ASM `dqdkdv`，因果用 `causal_br` | C1、C2、G1、N2、A1、P | gfx942 3（因果 1，非因果 2），gfx950 4（因果与非因果各 `a32`、`a16`） | 同 F2-9 |
 | F3-6，确定性 4 行 | CK `FmhaBwdDQDKDVKernel` | C1、C2、D1、G1、A2、P | 至少 2，按填充和转置变体增加 | 目前不现实，缺 S3 至 S6 |
-| F3-7 | ASM `fmha_fwd_hd128_fp8` | F1、F2、L2、A1、P | gfx950 1，gfx942 2（MI300、MI308） | 可行，缺 S1、S2、S7 |
+| F3-7 | ASM `fmha_fwd_hd128_fp8` | F1、F2、F3、N3、A1、P | gfx950 1，gfx942 2（MI300、MI308） | 可行，缺 S1、S2、S7 |
 
 Triton 路线没有入选。长度、头数和部分 stride 是编译期常量，每个形状一个代码对象，有限份证书不能覆盖 PTX 的全部长度。
 
@@ -44,7 +44,7 @@ Triton 路线没有入选。长度、头数和部分 stride 是编译期常量�
 - 行号未注明版本时写作 gfx950 / gfx942。`mha.py` 为 `aiter/ops/mha.py`。
 - 大小写作「指令数 / 代码字节 / 回跳数」。指令由 LLVM 18 `llvm-objdump` 反汇编后计数。Triton 对象的指令数含约 320 至 420 条尾部填充。
 - LDS 和 kernarg 大小取自元数据的 `.group_segment_fixed_size`、`.kernarg_segment_size`。
-- FP8 ASM 和未采集变体的二进制取自 AITER `e7d2453f` 的 `hsa/` 目录，gfx950 与 `581579ab` 是否相同没有核对。该目录中 gfx950 的前向 BF16 对象与采集件相同，反向 `a32_psskddv` 不同。
+- FP8 ASM 和未采集变体的二进制取自 AITER `e7d2453f` 的 `hsa/` 目录，gfx950 的 `fwd_hd128_fp8` 与 `581579ab` 相同，其余没有核对。该目录中 gfx950 的前向 BF16 对象与采集件相同，反向 `a32_psskddv` 不同。
 
 ## 差异清单
 
@@ -52,8 +52,8 @@ Triton 路线没有入选。长度、头数和部分 stride 是编译期常量�
 | --- | --- | --- |
 | L1 | 没有可见 key 的行，PTX 写 LSE `+∞`，ASM 和 CK 写 `-∞`，Triton 写 `0` 或 `-∞`。O 都是 0。只有长度可以为 0 的实例会遇到 | 前向 |
 | L2 | `seqlenq_ngroups_swapped = 1` 且 `b > 1` 的 LSE 布局，kernel 的 LSE 行步长恒为 1，无法直接写出 | 前向、splitkv、combine、fp8 |
-| L3 | `leftpad_k`、`seqused_k` 没有同名参数。AITER 变长入口用 `cu_seqlens_*` 给实际长度，`cu_seqlens_*_padded` 给物理起点。**推断**：宿主可用它们表示这两个参数，未实测。FlashAttention CK 后端的 `mha_varlen_fwd` 接收 `seqused_k` 但不使用。F3-5 的 `seqused` 同样没有对应参数，只能改用变长起点表示（**推断**） | 前向、splitkv、F3-5 |
-| A1 | ASM 用 32 位计算头偏移、块偏移、LSE 与 Delta 的 batch 偏移。对应字节数达到 `2^32` 时回绕。指针高 16 位被清除 | 全部 ASM |
+| L3 | `leftpad_k`、`seqused_k` 没有同名参数。AITER 变长入口用 `cu_seqlens_*` 给实际长度，`cu_seqlens_*_padded` 给物理起点，可以表达这两个参数，已在 gfx942 上实测。起点以行为单位，K 与 V 共用，`b > 1` 且 `unpadded_lse = 0` 时 LSE 的位置与 PTX 不同，范围见 [layout.md](../differences/layout.md) 和 [parameters.md](../differences/parameters.md)。F3-5 的 `seqused` 在 CK 变长模式有 `seqlen_q_ptr` 参数，不是差异 | 前向、splitkv |
+| A1 | ASM 用 32 位计算头偏移、块偏移、LSE 与 Delta 的 batch 偏移。对应字节数达到 `2^32` 时回绕。各对象的具体位宽不同，见 [offsets.md](../differences/offsets.md)。指针高 16 位被清除 | 全部 ASM |
 | A2 | CK 的步长和视图内偏移为 `int32_t`，达到 `2^31` 个元素时溢出。batch 偏移为 64 位 | 全部 CK |
 | K1 | splitkv 的分片边界不同。PTX 以缓存行数 `Cap` 为总长，片宽为 `ceil(ceil(Cap / kBlockN) / n) * kBlockN`。CK 以该序列的实际长度为总长，片宽为 `max(1, ceil(seqlen_k / n))`。逐片的 O 和 LSE 不同，合并后相同 | F2-3 |
 | K3 | `Split = false` 时 PTX 的一个 kernel 直接写 bf16 的 O。CK 由 splitkv 写 fp32 的分片结果，再由 combine 写 bf16，命题要改为两个 kernel 的组合 | F2-3 |
@@ -64,13 +64,15 @@ Triton 路线没有入选。长度、头数和部分 stride 是编译期常量�
 | C3 | Delta 的布局不同。PTX 的行数按 `seqlen_q_rounded` 取整，变长序列间有 128 行填充。ASM 连续排列 | F2-6、F2-7、F2-9 |
 | N1 | `deterministic` 且 `Nsplit > 1` 不由 ASM 执行 | F2-9 |
 | N2 | 定长 `Lq ≤ 16` 改走 CK。gfx950 定长 `Lk ≤ 256` 改用 16 位累加区的 `a16` 对象。变长入口没有这两个条件，行连续的等长批次可从变长入口启动（**推断**） | ASM 反向各组 |
+| N3 | 定长 `Lq ≤ 128` 时，公开入口 `mha.py` 2470 / 2184 改走 CK。汇编对象本身没有这个限制，也可以从绑定函数 `fmha_v3_fwd` 启动 | F2-1 的汇编路线、F3-7 |
 | D1 | CK 的分片数由 CU 数和任务数决定，key 块到分片的映射与 PTX 不同。各分片之和相同 | F2-9、F3-6 |
 | G1 | `b2656a37e7`、`sm90_0b2555204f`、`sm90_4a765dea3e`、`sm90_56970d1c5e` 把 fp32 的 `dk_accum`、`dv_accum` 按 KV 头累加。ASM 和 CK 按查询头写 bf16，由宿主求和。另外 4 行不受影响 | F3-6 |
 | O1 | PTX 另写 log2 的 LSE：除以 `ln 2`，`-∞` 改为 0。官方 AMD 反向直接使用自然对数 LSE，没有对应输出 | F3-4 |
 | O2 | PTX 在取整的末尾行写 Delta 0、LSE `+∞`。AMD 只写实际行 | F3-4 |
 | O3 | PTX 清零 `dq_semaphore`。AMD 没有该对象 | F3-4 |
 | F1 | P 在 kernel 内量化为 FP8，误差界需要按 FP8 的舍入重新核对。PTX 的 O 容差为 `.scaled 9e-2 1e-5`，LSE 为 `.allclose 3e-2 1.3e-6` | F3-7 |
-| F2 | descale 只接受单个值或 `(B, Hk)` 逐头数组，PTX 接受任意步长。头数比须为 2 的幂。gfx942 把 FP8 解释为 `e4m3fnuz`，PTX 为 `e4m3` | F3-7 |
+| F2 | descale：gfx942 按步长读取 `(B, Hk)` 逐头数组，任意步长可用，已实测。gfx950 的定长和变长对象只读每个指针的第一个值，不同的值会用错缩放（反汇编，未实测）。头数比须为 2 的幂，gfx950 至多 16。gfx942 把 FP8 解释为 `e4m3fnuz`，PTX 为 `e4m3` | F3-7 |
+| F3 | 只接受 `d = d_v = 128`，没有页表和 `kv_batch_idx` 参数。PTX 允许更小的头维度、分页 KV 和逐序列的缓存行 | F3-7 |
 | P | 证明需要设备前提，例如近似 `exp`、`log` 和点积的舍入，见 [device-facts.md](device-facts.md) | 全部含浮点近似的 kernel |
 
 L2 的 `b = 1` 情形没有差异。A1 的例子：`b = 2`、128 个头、`Lq = 131072`、`d = 128` 的 bf16 dQ，batch 步长恰为 `2^32` 字节。该情形对 `dq_convert` 已有反例，见 [dq-convert.md](dq-convert.md#地址上限)。
@@ -119,7 +121,7 @@ gfx950 设置 `AITER_ENABLE_FMHA_OPUS` 为非零时，定长调用可能改走 O
 | 运行时参数 | 长度、头数、步长、`scale`、`num_splits`、`i_split`、逐序列的 `seqlen_k`、页表和页大小、`cache_batch_idx` |
 | 编译进代码 | bf16、D128、tile 64x128、填充、是否分页、是否写 LSE |
 | 启动条件 | FlashAttention `csrc/flash_attn_ck/mha_fwd_kvcache.cpp`：`1 ≤ num_splits ≤ 8`（480-481），`d ≤ 256`，页大小为 128 的倍数。1 个分片也走这条路径（526） |
-| PTX 允许但不接受的输入 | K2、L2、A2。`leftpad_k` 见 L3。页大小不是 128 倍数的布局 |
+| PTX 允许但不接受的输入 | K2、L2、A2。`leftpad_k` 见 L3。PTX 的页大小是 256 的倍数，都满足 128 的倍数 |
 | 结果差异 | K1、K3。`Split = false` 时 L1。`Split = true` 时 PTX 的空行就是 `-∞`，与 CK 相同 |
 | 循环 | 沿本片 key 的一个主循环，另有按页查找的循环 |
 | 对象（FlashAttention） | gfx950 `45efe0cf10c3` 1573 / 8344 / 5，LDS 8704；gfx942 `6ac2b64bcd1a` 1787 / 9800 / 5，LDS 9216 |
@@ -241,13 +243,13 @@ Triton 前向 `attn_fwd` 同理：gfx950 定长 `5cb9d681ad92` 1440 / 8384 / 1�
 | 项 | ASM `fmha_fwd_hd128_fp8` | Triton `attn_fwd`（`interface_v3`） | CK |
 | --- | --- | --- | --- |
 | 长度、头数、步长 | 运行时 | 编译期 | 运行时 |
-| descale | 单值或逐 KV 头 | 逐 KV 头 | 单值或分块 |
+| descale | gfx942 单值或逐 KV 头，gfx950 只用第一个值 | 逐 KV 头 | 单值或分块 |
 | 启动条件 | 同 ASM 前向，另要求 `Hq / Hk` 为 2 的幂 | `interface_v3.py` `fwd` 24 | ASM 不接受时的后备 |
-| 结果差异 | F1、F2 | F1、`e4m3fnuz`（gfx942）、固定长度 | gfx942 D128 实例不写 LSE |
-| gfx950 | `346fa7479ec2`，LDS 163840，kernarg 656，指令数未得到 | `a42b7045a4e0` 2090 / 12864 / 1，缺等待状态 | 未采集 |
+| 结果差异 | F1、F2、F3 | F1、`e4m3fnuz`（gfx942）、固定长度 | gfx942 D128 实例不写 LSE |
+| gfx950 | `346fa7479ec2`，4916 条，3 个回跳，LDS 163840，kernarg 656 | `a42b7045a4e0` 2090 / 12864 / 1，缺等待状态 | 未采集 |
 | gfx942 | `7bffc09e0fea`（MI300）2872 条，2 个回跳；`5bf756114109`（MI308） | `30230ca14f43` 2161 / 13312 / 1 | 未采集 |
 
-`346fa7479ec2` 使本机 LLVM 18 反汇编器崩溃，需用镜像内的 LLVM 重做。ASM FP8 对象没有归档，登记前需补采集。
+`346fa7479ec2` 使本机 LLVM 18 反汇编器崩溃，上表的数字来自支持 gfx950 的 LLVM。该对象在 `581579ab` 与 `e7d2453f` 中相同。ASM FP8 对象没有归档，登记前需补采集。
 
 ## F3-6 的分类更正
 
@@ -295,9 +297,23 @@ ASM 前向和 `dqdkdv` 的 LDS 大小固定，随长度变化的是主循环次�
 
 定长 `d = 104` 和定长 `Lq ≤ 16` 两例在容器内编译 CK 时被 64 GB 内存上限终止（返回码 -9），没有结果。
 
+## 偏移、布局与参数的实测
+
+环境同上。脚本和全部结果在 [offsets-gfx942.zip](offsets-gfx942.zip)，在容器内运行 `python3 probe.py <用例>`。
+
+| 用例 | 输入 | 结果 |
+| --- | --- | --- |
+| `keypad-asm`、`-nan`、`-gqa` | 3 条序列，缓存 400 行，`leftpad_k` 0、37、130，`seqused_k` 400、200、131，有效区外填 50 或 NaN，用起点与长度数组表达 | 两种填充结果相同。O 不超过 2.2e-3，LSE 不超过 7.9e-8 |
+| `keypad-ck-d104`、`-nan` | 同上，`d = 104`，启动 CK | O 1.4e-3 至 6.0e-3，LSE 不超过 6.3e-8 |
+| `queries-asm-*`、`queries-ck-*` | Q 的起点 0、300、450，长度 200、100、300，以及 3 条 256 行 | LSE 在 `h * total_q + start`，相对误差不超过 5.3e-8。不等长用例的第 3 条序列没有核对位置 |
+| `descale` | FP8，4 / 2 头，逐头 descale，步长 `[2, 1]` 与 `[42, 3]` | 两种步长结果相同，O 2.2e-2 至 2.3e-2，LSE 不超过 5.9e-8 |
+| `overflow` | 129 条序列、128 头、65536 行 | 第 129 条的 8388608 个 LSE 没有写出，第 1 条的 LSE 被它的值覆盖，抽查的第 2、128 条正确 |
+| `carry` | K 的第 5 条序列从 4294966784 字节处开始，头步长 256 字节 | 头 0、1 正确，头 2、3 的 LSE 误差为 1.5e-2、1.9e-2 |
+| `delta` | O 或 dO 的第 5 条序列从 `2^32` 字节处开始 | Delta 误差为 1.36、1.40。第 4 条序列从 3221225472 字节处开始，结果正确 |
+
 ## 未查明
 
 - gfx950 的边界行为只由源码得出，实测限于 [capture-paths.md](capture-paths.md) 的用例。
-- L3 用 padded 起点表达 `leftpad_k`、`seqused_k`，A1、A2 的溢出（`dq_convert` 除外）没有实测。
+- A2 的 `2^31` 溢出、交换布局的 LSE、`dqdkdv` 的 `2^32` 边界和 gfx950 的全部 A1 边界没有实测。gfx950 FP8 只读第一个 descale 也没有实测。
 - CK `OGradDotO` 的循环性质，以及 CK 各填充变体在 `d = 128` 时实际选中哪一个。
 - FP16 合并对象、CK 非确定性和因果反向对象、gfx950 `causal_br_a32`、ASM FP8 对象没有归档。

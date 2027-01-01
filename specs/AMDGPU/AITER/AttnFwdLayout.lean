@@ -98,7 +98,7 @@ theorem launch_expected : LaunchExpected := by
   intro B Hk G D Lq Lk
   refine ⟨_, rfl, rfl, fun env input => ?_⟩
   expand_launch
-  simp only [rowPlace, SmallStorage]
+  simp only [rowPlace, SmallStorage, StorageServed]
   read_conditions
   try compare_conditions
 
@@ -132,7 +132,7 @@ theorem launch_exists : LaunchExists := by
   refine ⟨layout, sampleEnv, sampleInput, given, (launches _ _).mpr ?_, (pre_expected _ _ _ _ _ _ _).mpr ?_,
     by decide, by decide⟩
   · dsimp only [sampleInput]
-    simp only [Shared.Flag, GridIs, Unused, tileCount, rowPlace, SmallStorage]
+    simp only [Shared.Flag, GridIs, Unused, tileCount, rowPlace, SmallStorage, StorageServed]
     decide +kernel
   · norm_num [sampleInput]
 

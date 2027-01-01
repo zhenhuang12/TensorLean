@@ -241,6 +241,28 @@ def ModeChangesExpected : Prop :=
   errorOf (instructions .standard (flushOn ++ List.replicate 62 0xbf800000 ++ [ends])) =
     some "word 64: entered in the mode of the descriptor and in another one"
 
+/-- `S_SETREG_IMM32_B32` with the second word `value`. Its immediate has the register in bits 0 to 5, the first bit in 6 to 10
+and the width minus one in 11 to 15. Only `MODE` is written, with a value that fits, and only in the bits 0 to 7 of the
+rounding and denormal modes or in bit 23, `FP16_OVFL`. Everything else is rejected. -/
+def SetregExpected : Prop :=
+  ∀ (target : Target) (word value : Nat) (rest : List Nat) (entry : Instr × Nat), word / 2 ^ 23 % 2 ^ 9 = 0b101110100 →
+    let register := word % 2 ^ 6
+    let offset := word / 2 ^ 6 % 2 ^ 5
+    let width := word / 2 ^ 11 % 2 ^ 5 + 1
+    (Decode.instruction target word (value :: rest) = .ok entry ↔
+      word / 2 ^ 16 % 2 ^ 7 = 0 ∧ register = 1 ∧ (offset + width ≤ 8 ∨ offset = 23 ∧ width = 1) ∧ value < 2 ^ width ∧
+        entry = (.setMode offset width value false, 2))
+
+/-- A write of bit 8, `DX10_CLAMP`, of bits 7 and 8, of bit 9, `IEEE`, or of an exception bit has no program, and neither has one of
+another register. A write of bit 23 has one. -/
+def SetregRefusalsExpected : Prop :=
+  errorOf (instructions .standard [0xba000201, 0, ends]) = some "word 0: MODE bits 8 to 8" ∧
+  errorOf (instructions .standard [0xba0009c1, 0, ends]) = some "word 0: MODE bits 7 to 8" ∧
+  errorOf (instructions .standard [0xba000241, 0, ends]) = some "word 0: MODE bits 9 to 9" ∧
+  errorOf (instructions .standard [0xba000301, 0, ends]) = some "word 0: MODE bits 12 to 12" ∧
+  errorOf (instructions .standard [0xba000002, 0, ends]) = some "word 0: hardware register 2" ∧
+  instructions .standard [0xba0005c1, 1, ends] = .ok [.setMode 23 1 1 true, .endpgm]
+
 /-! ### Refusals -/
 
 /-- A mode with another rounding, with flushed binary16 and binary64 numbers, or in which only operands or only

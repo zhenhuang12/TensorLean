@@ -20,6 +20,12 @@ GOAL = "proofs/FA3/flash_fwd_combine_kernel/fixture/Goal.lean"
 OTHER = "proofs/FA3/flash_fwd_combine_kernel/other/Goal.lean"
 SCOPE = "AMDGPU/Fixture.lean"
 STATEMENT = "AMDGPU/Statement.lean"
+KERNEL = "AITER/attn_fwd"
+ROUTE = "CK/FmhaFwdKernel"
+
+
+def certificate(kernel=KERNEL, target="gfx950", instance="fixture"):
+    return f"AMDGPU/{target}/{kernel}/{instance}/Goal.lean"
 
 
 class DifferenceTests(unittest.TestCase):
@@ -34,17 +40,25 @@ class DifferenceTests(unittest.TestCase):
                 "first": {
                     "targets": ["gfx950"],
                     "goals": [GOAL],
+                    "kernels": [KERNEL],
                     "included": "n <= 128",
                     "excluded": "n > 128",
                 },
                 "second": {
                     "targets": ["gfx942"],
                     "goals": [GOAL],
+                    "kernels": [KERNEL],
                     "included": "n <= 64",
                     "excluded": "n > 64",
                 },
             },
         }
+        self.write(
+            "docs/amdgpu/evidence/isa-kernels.tsv",
+            "target\tcode_object\tsymbol\n"
+            "gfx950\t0\tattn_fwd\n"
+            "gfx950\t1\t_ZN7ck_tile6kentryINS_13FmhaFwdKernelINS_4PipeEEEE\n",
+        )
         self.write("docs/amdgpu/differences/split.md", "The page the user reads.\n")
         self.write("specs/AMDGPU/Fixture.lean", "import AMDGPU.Domain\n")
         self.write("lean/Spec/Softmax.lean", "def softmax := 1\n")
@@ -57,8 +71,8 @@ class DifferenceTests(unittest.TestCase):
             "thm/exceeded": replace(check, outcome="disproved"),
             "thm/domain": check,
         }
-        self.equal = contracts.Contract("Goal.lean", {"thm": check}, differences=())
-        self.served = contracts.Contract("Goal.lean", parts, differences=("split",))
+        self.equal = contracts.Contract(certificate(), {"thm": check}, differences=())
+        self.served = contracts.Contract(certificate(), parts, differences=("split",))
         self.differences = Differences(self.root)
 
     def write(self, name, text):
@@ -80,8 +94,8 @@ class DifferenceTests(unittest.TestCase):
         text = json.dumps(record | changes)
         self.write("docs/amdgpu/approvals/split.json", text)
 
-    def check(self, state, rule, target="gfx950", goal=GOAL):
-        self.differences.check_row(state, "goal", target, goal, (rule,))
+    def check(self, state, *rules, target="gfx950", goal=GOAL):
+        self.differences.check_row(state, "goal", target, goal, rules)
 
     def rejects(self, message, *args, **kwargs):
         with self.assertRaisesRegex(ValueError, message):
@@ -106,33 +120,114 @@ class DifferenceTests(unittest.TestCase):
             "must state its differences", "pass", replace(self.equal, differences=None)
         )
 
-    def test_one_served_variant_marks_the_row(self):
-        with self.assertRaisesRegex(ValueError, "need the approval"):
-            self.differences.check_row(
-                "pass", "goal", "gfx950", GOAL, (self.equal, self.served)
-            )
+    def write_unwritten(self, **changes):
+        part = {"targets": ["gfx950"], "goals": [GOAL, OTHER], "kernels": [KERNEL]}
+        reasons = {"fixed lengths": part | changes}
+        self.write("docs/amdgpu/differences/unwritten.json", json.dumps(reasons))
+
+    def second_route(self):
+        """Another kernel serves the same goal and has a class of its own."""
+        part = self.scope["scopes"]["first"] | {"kernels": [ROUTE]}
+        data = self.scope | {"scopes": {"first": part}}
+        self.write("docs/amdgpu/differences/route.md", "The page of the route.\n")
+        self.write("docs/amdgpu/differences/route.json", json.dumps(data))
+        return replace(self.served, module=certificate(ROUTE), differences=("route",))
+
+    def test_every_variant_lists_its_classes(self):
+        other = replace(self.served, module=certificate(instance="other"))
+        self.check("review", self.served, other)
+        self.rejects("need the approval", "pass", self.served, other)
+        self.approve()
+        self.check("approved", self.served, other)
+        for state in ("review", "approved"):
+            self.rejects("must list", state, self.served, self.equal)
+            self.rejects("must list", state, self.equal, self.served)
+
+    def test_each_route_lists_its_own_classes(self):
+        route = self.second_route()
+        self.check("review", self.served)
+        self.check("review", route)
+        self.check("review", self.served, route)
+        self.approve()
+        self.check("approved", self.served)
+        self.rejects("has not approved", "approved", self.served, route)
+        both = ("split", "route")
+        for rule in (self.served, route):
+            for state in ("review", "approved"):
+                self.rejects("outside the scopes", state, replace(rule, differences=both))
+            swapped = tuple(set(both) - set(rule.differences))
+            self.rejects("must list", "review", replace(rule, differences=swapped))
+
+    def test_contract_for_a_kernel_without_an_entry(self):
+        route = replace(self.served, module=certificate(ROUTE))
+        empty = replace(self.equal, module=certificate(ROUTE))
+        wrong = replace(self.equal, module=certificate("AITER/attn_fwdd"))
+        for rule in (route, empty, wrong):
+            for state in ("pass", "review", "approved"):
+                self.rejects("none names", state, rule)
+        self.rejects("none names", "review", self.served, empty)
+        self.write_unwritten()
+        self.rejects("none names", "pass", empty, goal=OTHER)
+
+    def test_entry_with_a_misspelled_kernel(self):
+        for name in ("AITER/attn_fwdd", "AITERR/attn_fwd", "attn_fwd", "CK/FmhaFwd", "CK/"):
+            with self.subTest(name=name):
+                self.scope["scopes"]["first"]["kernels"] = [KERNEL, name]
+                self.write_scope()
+                self.rejects("unknown official kernel", "review", self.served)
+                self.scope["scopes"]["first"]["kernels"] = [KERNEL]
+                self.write_scope()
+                self.write_unwritten(kernels=[name])
+                self.rejects("unknown official kernel", "review", self.served)
+                with self.assertRaisesRegex(ValueError, "unknown official kernel"):
+                    self.differences.check_all()
+                self.write("docs/amdgpu/differences/unwritten.json", "{}")
+
+    def test_contract_module_must_be_a_certificate(self):
+        for module in (
+            "Goal.lean",
+            "AMDGPU/gfx950/AITER/attn_fwd/Goal.lean",
+            "AMDGPU/gfx950/AITER/attn_fwd/fixture/Internal/Goal.lean",
+            "AMDGPU/gfx950/AITER/../fixture/Goal.lean",
+            "AMDGPU/gfx950/AITER/attn_fwd/fixture/Proof.lean",
+            certificate(target="gfx942"),
+        ):
+            for kind in ("goal", "disproof"):
+                with self.subTest(module=module, kind=kind):
+                    rule = replace(self.served, module=module)
+                    with self.assertRaisesRegex(ValueError, "not a production"):
+                        self.differences.check_row(
+                            "review", kind, "gfx950", GOAL, (rule,)
+                        )
+        self.rejects("no contract", "pass")
 
     def test_goal_of_a_scope_must_list_the_class(self):
         for state in ("pass", "review", "approved"):
-            self.rejects("must list split", state, self.equal)
+            self.rejects(r"must list \['split'\]", state, self.equal)
         self.write("docs/amdgpu/differences/other.md", "Another page.\n")
         self.write("docs/amdgpu/differences/other.json", json.dumps(self.scope))
         self.approve()
-        self.rejects("must list other", "approved", self.served)
+        self.rejects(r"must list \['other'\]", "approved", self.served)
 
     def test_differences_without_a_page_block_the_row(self):
-        reasons = {"fixed lengths": {"targets": ["gfx950"], "goals": [GOAL, OTHER]}}
-        self.write("docs/amdgpu/differences/unwritten.json", json.dumps(reasons))
+        self.write_unwritten()
         self.approve()
         self.check("review", self.served)
         self.rejects("without a page", "approved", self.served)
         self.rejects("without a page", "pass", self.equal, goal=OTHER)
+        self.write_unwritten(kernels=[ROUTE])
+        self.check("approved", self.served)
+        route = replace(self.equal, module=certificate(ROUTE))
+        self.rejects("without a page", "pass", route, goal=OTHER)
+        self.write("docs/amdgpu/differences/unwritten.json", '{"lengths": {}}')
+        self.rejects("needs exactly", "review", self.served)
 
     def test_approval_covers_only_its_scope(self):
         self.approve()
         self.check("approved", self.served)
         self.rejects("need the approval", "pass", self.served)
-        self.rejects("not approved scope second", "approved", self.served, "gfx942")
+        other = replace(self.served, module=certificate(target="gfx942"))
+        self.rejects("not approved scope second", "approved", other, target="gfx942")
         self.rejects("outside the scopes", "approved", self.served, goal=OTHER)
         self.rejects("outside the scopes", "review", self.served, goal=OTHER)
 
@@ -203,6 +298,9 @@ class DifferenceTests(unittest.TestCase):
         self.scope["scopes"]["second"]["targets"] = ["gfx950"]
         self.write_scope()
         self.rejects("repeats a goal", "review", self.served)
+        self.scope["scopes"]["second"]["kernels"] = [ROUTE]
+        self.write_scope()
+        self.check("review", self.served)
 
     def test_reject_incomplete_definitions(self):
         page = self.root / "docs/amdgpu/differences/split.md"

@@ -15,6 +15,9 @@
         "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
         "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean"
       ],
+      "kernels": [
+        "AITER/_bwd_preprocess"
+      ],
       "included": "Out、DO、Delta 三个存储都不超过 2^31 - 1 字节。",
       "excluded": "Out、DO、Delta 中至少一个存储超过 2^31 - 1 字节。"
     }

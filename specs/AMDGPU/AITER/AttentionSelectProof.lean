@@ -191,7 +191,7 @@ theorem meets {call : Call} {vars : List (String × SrcVar)} {divisibleBy : List
 /-- A tensor in a storage of at most `2 ^ 31 - 1` bytes. -/
 theorem small_storage {elements bytes : ℤ} {storage : ℕ} (holds : elements * bytes ≤ storage)
     (small : storage ≤ 2 ^ 31 - 1) : AttnFwd.SmallStorage elements bytes := by
-  unfold AttnFwd.SmallStorage
+  unfold AttnFwd.SmallStorage StorageServed
   omega
 
 theorem without_slopes {env : SourceEnv} {given : Bool} (flag : Flag (env.value "USE_ALIBI") given)

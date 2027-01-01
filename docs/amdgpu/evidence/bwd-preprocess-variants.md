@@ -168,7 +168,50 @@ PTX 的缺陷是 `dsoftmax_sum` 的写入回绕，条件是总行数超过 `2^31
 
 72 份多 barrier 证书拆成多个模块后，`Internal/Wave*` 峰值为 5.03 GB，`Internal/Start` 为 10.34 GB，而 `Goal.lean` 仍达 24 GB。原因是等待状态检查对每条指令向前看 20 个状态。[WaitStatesNear.lean](../../../lean/AMDGPU/Semantics/WaitStatesNear.lean) 的 `spacedNear` 只看到该指令可能要求的距离，`unspaced_of_near` 证明它不会接受原检查拒绝的程序。对 `gfx942_cd77997c26/Goal.lean`，在本机单份测量，峰值从 25.2 GB 降到 9.9 GB，CPU 时间从 122 s 降到 40 s。
 
-四份读取回绕反证的分块在 a16-31 上峰值为 5.94 GB。gfx950 的 `Internal/SharedStorePlain` 和 `SharedStorePreloading` 仍为 27.3 GB，超出 16 GB 的 CI，尚未处理。
+四份读取回绕反证的分块在 a16-31 上峰值为 5.94 GB。gfx950 `6eca7ffa41` 的 LDS 重复写反证原为两个 27.3 GB 的模块，现按固件入口和 wave 分为八个。每个 wave 在任意 LDS 内容下单独求值，由 [BwdPreprocessPhases.lean](../../../specs/AMDGPU/AITER/BwdPreprocessPhases.lean) 合成一次执行。在本机逐个测量，峰值为 6.1 至 7.4 GB，每个约 20 秒。
+
+## 合成清单中的一行
+
+四个 PTX Goal 各占一行，每个目标分开登记。AMD 的一行由该目标的全部代码对象合成，任何单个证书都不能代表这一行。
+
+| target | `served` 的版本 | 配置 | 版本与配置的组合 | 证书 |
+| --- | ---: | ---: | ---: | ---: |
+| gfx942 | 180 | 4 | 720 | 464 |
+| gfx950 | 180 | 3 | 540 | 232 |
+
+每个组合恰好归一份证书，由证书中的 `uses` 列出。自动调优按计时选择配置，同一次调用可能选中任一配置，所以每个配置都要覆盖。
+
+### 登记方式
+
+`CONTRACTS[(target, PTX Goal)]` 的值是一组 `Contract`，gfx942 有 464 个，gfx950 有 232 个。`check_contract` 要求如下。
+
+- 每个 `Contract` 的 `capture_sha256` 不同，与证据记录 `variants` 的键一一对应，缺一个或多一个都会拒绝。
+- 同一声明在各 `Contract` 中的命题和结论类别相同，所属定理不同。
+- `served` 的声明另有 `<声明>/exceeded` 和 `<声明>/domain`，前者为反证，后者说明两部分合起来是 PTX 的定义域。
+
+清单行和 `variants` 都没有陈述「这些对象覆盖全部启动」。该结论来自 `all_served/AllServed.lean` 的 `served_on` 和 `ServedOn.every_call`，合同目前没有绑定这两个定理的位置。
+
+### 启动的覆盖情况
+
+| PTX 定义域中的启动 | 代码对象 | 状态 |
+| --- | --- | --- |
+| 三个存储都不超过 `2^31 - 1` 字节，步长都在 32 位内 | 696 份，均有证书 | 已证，`ServedOn.every_call` |
+| 三个存储都不超过 `2^31 - 1` 字节，有步长超出 32 位 | gfx942 需 10,036 份证书，gfx950 需 5,016 份 | 没有证书，总命题 `EveryCall` 未证明 |
+| 有存储超过 `2^31 - 1` 字节 | 每个配置另有 940 个版本，步长超出 32 位时更多 | 四个对象有读取回绕的反证，两个有写入回绕的反证，终止性只对这六个对象证明 |
+| 因果版本 | `_bwd_preprocess` 没有因果参数 | 不适用 |
+
+这些结论还依赖以下没有在 Lean 中证明的前提。
+
+- 某个版本和配置编译成哪份代码，由编译器实测得出。
+- `Serves` 针对参数大小与代码对象一致的启动，`kernargs` 取自对象的元数据。
+- 启动条件 `Launch.Pre` 中的地址低于 `2^48`。
+
+### 登记前缺少的内容
+
+- 694 份批量生成的 `Goal.lean` 把内核描述符第 4 个字（入口偏移）写成 0，对象中为 4160、4288 或 4352。加载过程不使用该字，但 `verify.py` 要求相等，会拒绝。
+- 除 `gfx950_9367e91f00`、`gfx942_bcc995a557` 和 `gfx950_6eca7ffa41` 外，没有 `kernel.json`，`verify.py` 无法读取 wave 数和 LDS 大小。
+- 批量生成的定理用 `Shared.EveryLaunch`，两个捕获对象用 `BwdPreprocess.Goal.*`，同一行中的命题因此不同。两个捕获对象的 `Served.lean` 有同一套命题，但合同要求定理所在的模块为 `Goal.lean`。
+- 没有按对象给出的 `/exceeded` 和 `/domain`。
 
 ## 64 位步长
 

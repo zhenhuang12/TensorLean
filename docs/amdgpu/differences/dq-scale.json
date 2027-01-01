@@ -1,0 +1,45 @@
+{
+  "title": "反向 dQ 的比例与分片",
+  "modules": [
+    "AMDGPU/Shared/KernelFlash2BwdSpec.lean"
+  ],
+  "scopes": {
+    "fa2-convert-gfx950": {
+      "targets": [
+        "gfx950"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_34d799a439/Goal.lean",
+        "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_92dafa3090/Goal.lean",
+        "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_0a3cf1ea0b/Goal.lean",
+        "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_8a6783f887/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_bwd_hd128_dq_convert_bf16"
+      ],
+      "included": "一个分片，比例参数为 1：dQ 是累加区的一次转换。",
+      "excluded": "比例参数不为 1，或分片数大于 1。"
+    },
+    "fa2-backward": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/cc284c516e/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_007c00fefd/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_f1c1de48c8/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_2547bedbce/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_5be3ae0a6d/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_c537daee20/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_1eb1a555e6/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/bwd_kernel_fused_noncausal"
+      ],
+      "included": "一份累加。kernel 直接写出已乘比例的 BF16 dQ，数值等于从零开始累加再转换的结果。",
+      "excluded": "分片数大于 1。fp32 累加区的初值、终值和写出位置。"
+    }
+  }
+}

@@ -55,16 +55,20 @@ def logTerms (mask top : Id) : List Term :=
 
 end
 
+/-- Column `g` of a group before it is rounded to bf16. The order of the operands differs between code objects. -/
+def shareTerm (target : AMDGPU.Target) (swapped : Bool) (factor : Id) (sums : List Id) (g : ℕ) : Term :=
+  if swapped then .app2 (.lanes (.fmul target)) (.ref (nth sums g)) (.ref factor)
+  else .app2 (.lanes (.fmul target)) (.ref factor) (.ref (nth sums g))
+
 /-- Two neighbouring columns of the output in one register. -/
-def pairTerm (target : AMDGPU.Target) (factor : Id) (sums : List Id) (g : ℕ) : Term :=
+def pairTerm (target : AMDGPU.Target) (swapped : Bool) (factor : Id) (sums : List Id) (g : ℕ) : Term :=
   .app2 (.lanes (.vop2 (.cvtPkBf16 target)))
-    (.app2 (.lanes (.fmul target)) (.ref factor) (.ref (nth sums g)))
-    (.app2 (.lanes (.fmul target)) (.ref factor) (.ref (nth sums (g + 1))))
+    (shareTerm target swapped factor sums g) (shareTerm target swapped factor sums (g + 1))
 
 /-- Words 0 and 1 of store `k` come from the lower lane of a row, words 2 and 3 from the upper one. -/
-def outputTerm (target : AMDGPU.Target) (factor : Id) (sums : List Id) (k j : ℕ) : Term :=
-  let own := pairTerm target factor sums (8 * k + 2 * (j % 2))
-  let other := pairTerm target factor sums (8 * k + (4 + 2 * (j % 2)))
+def outputTerm (target : AMDGPU.Target) (swapped : Bool) (factor : Id) (sums : List Id) (k j : ℕ) : Term :=
+  let own := pairTerm target swapped factor sums (8 * k + 2 * (j % 2))
+  let other := pairTerm target swapped factor sums (8 * k + (4 + 2 * (j % 2)))
   if j < 2 then .app3 (.lanes .select) (.app2 (.lanes .slt) (.app0 .lane) (.app0 (.const 32))) own
     (.app1 .swapHalves other)
   else .app3 (.lanes .select) (.app2 (.lanes .slt) (.app0 .lane) (.app0 (.const 32))) (.app1 .swapHalves own) other
@@ -84,6 +88,8 @@ structure BlockLoop where
 /-- The nodes of a whole softmax on gfx950. -/
 structure Loop extends BlockLoop where
   shared : Shared
+  /-- Whether the kernel multiplies a sum by the factor or the factor by a sum. -/
+  swapped : Bool := false
   /-- Word `j` of store `k` of the output, at `4 * k + j`. -/
   outputs : List Id
 
@@ -125,11 +131,11 @@ def ok (loop : Loop) (target : AMDGPU.Target) (G : Graph) : Bool :=
   loop.valuesOk target G && (loop.shared.ok G &&
     ((loop.all.all fun block => block.ok target G loop.shared) &&
       (List.range 8).all fun k => (List.range 4).all fun j =>
-        G.matches (outputTerm target loop.factor loop.last.sums k j) (nth loop.outputs (4 * k + j))))
+        G.matches (outputTerm target loop.swapped loop.factor loop.last.sums k j) (nth loop.outputs (4 * k + j))))
 
 def outputsOk (loop : Loop) (target : AMDGPU.Target) (G : Graph) : Bool :=
   (List.range 8).all fun k => (List.range 4).all fun j =>
-    G.matches (outputTerm target loop.factor loop.last.sums k j) (nth loop.outputs (4 * k + j))
+    G.matches (outputTerm target loop.swapped loop.factor loop.last.sums k j) (nth loop.outputs (4 * k + j))
 
 theorem ok_of_parts {loop : Loop} {target : AMDGPU.Target} {G : Graph} (values : loop.valuesOk target G = true)
     (shared : loop.shared.ok G = true) (blocks : (loop.all.all fun block => block.ok target G loop.shared) = true)

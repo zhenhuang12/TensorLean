@@ -1,3 +1,4 @@
+import AMDGPU.AITER.AttnFwdShape
 import AMDGPU.Lowering.Descriptor
 import AMDGPU.Lowering.MemSpec
 import AMDGPU.Shared.KernelFlash2FwdSpec
@@ -344,13 +345,6 @@ def DomainExpected : Prop :=
         SettingsInRange input.scale_softmax input.softcap input.alibi_slopes
 
 open AMDGPU.Shared
-
-/-- The element at `(b, h, m)` of a tensor with the strides `stride_<name>`. -/
-def rowPlace (env : SourceEnv) (batch head row : String) (b h m : ℤ) : ℤ :=
-  b * env.value ("stride_" ++ batch) + h * env.value ("stride_" ++ head) + m * env.value ("stride_" ++ row)
-
-/-- A storage of `elements` elements of `bytes` bytes has at most `2^31 - 1` bytes. -/
-def SmallStorage (elements bytes : ℤ) : Prop := elements * bytes < 2 ^ 31
 
 /-- The host launches one workgroup for each query head, tile of queries and batch, on a build
 without masks and options, with storages below 2 GiB at 48-bit addresses. -/

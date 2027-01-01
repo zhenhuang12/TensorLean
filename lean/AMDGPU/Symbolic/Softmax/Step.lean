@@ -180,18 +180,23 @@ theorem power_eval {mask : Id} {difference : Term} {lane : Fin 64} (open_ : G.va
   simp only [powerTerm, negInfTerm, Term.eval, Op.eval, LaneOp.eval, List.map_cons, List.map_nil, open_, ite_true]
   rfl
 
-/-- The mask of a row that has not seen a key. -/
-theorem mask_closed {lane : Fin 64} (top : Level (G.value env block.top lane) ⊥) : G.value env block.mask lane = 1 := by
-  have ok := row.parts.2.2.2.1
-  unfold Block.leavesOk at ok
-  simp only [Bool.and_eq_true] at ok
-  obtain ⟨term, member, value⟩ := isOne_sound row.wf env ok.2.2
-  have top : F32.decode (G.value env block.top lane) = .inf true := top
+omit row in
+theorem mask_hides (wf : G.Wf) {best mask : Id} (ok : isOne G (maskTerms best) mask = true) {lane : Fin 64}
+    (top : Level (G.value env best lane) ⊥) : G.value env mask lane = 1 := by
+  obtain ⟨term, member, value⟩ := isOne_sound wf env ok
+  have top : F32.decode (G.value env best lane) = .inf true := top
   have low : F32.decode (BitVec.ofNat 32 0xff800000) = .inf true := decode_bottom
   rw [value]
   simp only [maskTerms, List.mem_cons, List.not_mem_nil, or_false] at member
   rcases member with rfl | rfl <;>
     simp [negInfTerm, Term.eval, Op.eval, LaneOp.eval, VCmp.eval, F32.equal, F32.less, F32.isNaN, flag, top, low, F32.lessValue]
+
+/-- The mask of a row that has not seen a key. -/
+theorem mask_closed {lane : Fin 64} (top : Level (G.value env block.top lane) ⊥) : G.value env block.mask lane = 1 := by
+  have ok := row.parts.2.2.2.1
+  unfold Block.leavesOk at ok
+  simp only [Bool.and_eq_true] at ok
+  exact mask_hides row.wf ok.2.2 top
 
 omit row in
 theorem power_closed (accurate : Approximate (device target)) {mask : Id} {difference : Term} {lane : Fin 64}
@@ -668,7 +673,7 @@ theorem step (accurate : Approximate (device target)) {blocks : ℕ} (few : bloc
       rw [zero rfl] at rounded
       simp only [column, columnSize, Finset.sum_empty, sub_zero, mul_zero, zero_add, add_zero, Rat.cast_zero, abs_zero]
         at added rounded
-      change |(r : ℝ)| ≤ 1
+      change |(r : ℝ)| ≤ 1 / 10 ^ 12
       have := abs_sub_abs_le_abs_sub (r : ℝ) b
       norm_num at *
       linarith

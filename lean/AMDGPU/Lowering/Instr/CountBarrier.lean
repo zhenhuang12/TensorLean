@@ -275,7 +275,7 @@ variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
 theorem count_barrier_expected : CountBarrierExpected Group waves := by
   intro program g i run arrivals c sync m expected place from' pc stop lane r behind placed apart more positive fits steps running at_
-    safe one blank limit addr holds history near
+    safe one blank limit addr holds history
   have period : 2 ≤ 2 ^ m * expected := by
     have : 2 ^ 1 ≤ 2 ^ m := Nat.pow_le_pow_right (by decide) more
     have := Nat.mul_le_mul this positive
@@ -374,7 +374,8 @@ theorem count_barrier_expected : CountBarrierExpected Group waves := by
     have waits : ∀ k, from' ≤ k → Ready k →
         (∀ n, k ≤ n → (∃ before, before ≤ n ∧ behind before) ∨ Inside program top c.turn ((run n).wave g i)) ∧
         (Machine.Fair program run → (∀ t, Arrives run arrivals g i from' t → (∀ n, n ≤ t → ¬behind n) →
-          ∃ n, t < n ∧ (arrivals t / expected + 1) * expected ≤ arrivals n) → ∃ n, behind n) := by
+          ∃ n, t < n ∧ (arrivals t / expected + 1) * expected ≤ arrivals n ∧ ∀ k, n ≤ k → (∀ j, j ≤ k → ¬behind j) →
+            arrivals k < arrivals t / expected * expected + 2 ^ m * expected) → ∃ n, behind n) := by
       rintro k after ⟨resting, settled, t, a₁, a₂, a₃, arrives, idle, kept, keeps, base⟩
       have exec : ((run k).wave g i).regs.exec = r.exec := (keeps.sameExec (by simp [apart.s, apart.t, apart.base])).trans kept.1
       have vector : ∀ index : Nat, c.old ≠ index → ((run k).wave g i).regs.vgpr index = ((run settled).wave g i).regs.vgpr index :=
@@ -384,10 +385,10 @@ theorem count_barrier_expected : CountBarrierExpected Group waves := by
       -- The test of the wait for a word read at step `n`.
       let again (n : Nat) : Prop := SCmp.ltU32.eval ((((run n).memory g .lds).read place) - ((run k).wave g i).regs.ssrc (.reg c.base))
         (((run k).wave g i).regs.ssrc (.reg c.expected)) = true
-      have tells : ∀ n, k ≤ n → (∀ b, b ≤ n → ¬behind b) → (again n ↔ arrivals n < (arrivals t / expected + 1) * expected) := by
-        intro n later none
+      have tells : ∀ n, k ≤ n → arrivals n < arrivals t / expected * expected + 2 ^ m * expected →
+          (again n ↔ arrivals n < (arrivals t / expected + 1) * expected) := by
+        intro n later most
         have least : arrivals t / expected * expected ≤ arrivals n := (Nat.div_mul_le_self ..).trans (rises t n (by omega) (by omega))
-        have most := near rfl t n arrives (by omega) none
         have reg : (((run k).wave g i).regs.ssrc (.reg c.expected)).toNat = expected := by
           change (((run k).wave g i).regs.sgpr c.expected).toNat = _
           rw [held]; exact holds
@@ -398,13 +399,15 @@ theorem count_barrier_expected : CountBarrierExpected Group waves := by
         exact round_distance (Nat.dvd_mul_left ..) (by omega) fits least most
       have finish : ∀ n, LeftAt run g i k n stop c.old c.s (fun n => ¬again n) → ∃ before, before ≤ n ∧ behind before := by
         rintro n ⟨later, pc', status, idle', keeps', seen, from_, before, over⟩
-        by_cases gone : ∃ b, b ≤ seen ∧ behind b
-        · obtain ⟨b, early, holds⟩ := gone
-          exact ⟨b, early.trans before, holds⟩
-        · refine ⟨n, le_rfl, ⟨status, pc', idle'⟩, settled, t, a₁, a₂, by omega, arrives, idle,
-            (keeps.append keeps').mono (by simp) (by simp), fun _ => ⟨seen, by omega, before, ?_⟩⟩
-          rw [tells seen from_ fun b early here => gone ⟨b, early, here⟩] at over
-          exact not_lt.mp over
+        refine ⟨n, le_rfl, ⟨status, pc', idle'⟩, settled, t, a₁, a₂, by omega, arrives, idle,
+          (keeps.append keeps').mono (by simp) (by simp), fun _ => ⟨seen, by omega, before, ?_⟩⟩
+        by_contra early
+        -- The round has not ended, so the wave is not a whole period behind.
+        have room : (arrivals t / expected + 1) * expected ≤ arrivals t / expected * expected + 2 ^ m * expected := by
+          rw [Nat.succ_mul]
+          have := Nat.le_mul_of_pos_left expected (Nat.two_pow_pos m)
+          omega
+        exact over ((tells seen from_ (by omega)).mpr (not_le.mp early))
       obtain ⟨safety, progress⟩ := poll_general (done := fun n => ¬again n) (space := .lds) (test := .ltU32) (edge := .reg c.expected)
         (stop := stop) (place := place) (lane := lane) ⟨branch, offset, size, loop⟩
         ⟨apart.blank, apart.addr, apart.high, apart.s, by simpa using Ne.symm apart.sBase⟩
@@ -418,9 +421,9 @@ theorem count_barrier_expected : CountBarrierExpected Group waves := by
         · exact .inr inside
       · by_contra never
         have none : ∀ n, ¬behind n := fun n here => never ⟨n, here⟩
-        obtain ⟨n, later, enough⟩ := ends t arrives fun n _ => none n
+        obtain ⟨n, later, enough, near⟩ := ends t arrives fun n _ => none n
         obtain ⟨n', left⟩ := progress fair ⟨max n k, fun n' later' => by
-          rw [tells n' (by omega) fun b _ => none b, Nat.not_lt]
+          rw [tells n' (by omega) (near n' (by omega) fun j _ => none j), Nat.not_lt]
           exact enough.trans (rises n n' (by omega) (by omega))⟩
         obtain ⟨b, -, here⟩ := finish n' left
         exact none b here

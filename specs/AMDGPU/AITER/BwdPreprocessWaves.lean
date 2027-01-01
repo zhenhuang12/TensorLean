@@ -31,13 +31,24 @@ def _root_.AMDGPU.Pending.simple : Pending → Bool
   | .store .. => true
   | op => !op.isLate && (op.written .global).isEmpty && (op.written .lds).isEmpty
 
+/-- The memory is chosen before the registers are written, so that the registers after a global load do not mention
+LDS. The kernel computes with numbers only in terms without free variables. -/
 def finish (check : Pending → Bool) (global lds : Memory) (op : Pending) (rest : Wave) :
     Option (Wave × Written) :=
   if op.simple && check op then
-    some ({ rest with regs := rest.regs.setAll (op.loaded fun _ _ =>
-        match op.space with | .global => global | .lds => lds) },
-      ⟨op.written .global, op.written .lds⟩)
+    let after (memory : Memory) : Option (Wave × Written) :=
+      some ({ rest with regs := rest.regs.setAll (op.loaded fun _ _ => memory) }, ⟨op.written .global, op.written .lds⟩)
+    match op.space with | .global => after global | .lds => after lds
   else none
+
+theorem finish_eq (check : Pending → Bool) (global lds : Memory) (op : Pending) (rest : Wave) :
+    finish check global lds op rest = if op.simple && check op then
+      some ({ rest with regs := rest.regs.setAll (op.loaded fun _ _ =>
+          match op.space with | .global => global | .lds => lds) },
+        ⟨op.written .global, op.written .lds⟩)
+    else none := by
+  unfold finish
+  cases op.space <;> rfl
 
 def waveAct? (program : Program) (check : Pending → Bool) (global lds : Memory) (w : Wave) :
     Act → Option (Wave × Written)
@@ -139,7 +150,7 @@ theorem writes_append (memory : Memory) (a b : List (Nat × Word)) :
 theorem finish_moves {m : Machine Group waves} {g : Group} {i : Fin waves} {op : Pending} {rest w : Wave}
     {writes : Written} (done : finish check m.global (m.lds g) op rest = some (w, writes)) :
     Moved m (m.complete g i op rest (m.coherent g op)) g i w writes := by
-  unfold finish at done
+  rw [finish_eq] at done
   split at done
   · rename_i both
     simp only [Bool.and_eq_true] at both
@@ -254,7 +265,7 @@ theorem finish_same (same : ∀ byte, ¬hidden byte → other byte = global byte
     (covers : Hides check hidden) (op : Pending) (rest : Wave)
     {result : Wave × Written} (done : finish check global lds op rest = some result) :
     finish check other lds op rest = some result := by
-  unfold finish at done ⊢
+  rw [finish_eq] at done ⊢
   split at done
   · rename_i both
     rw [ite_eq_left both, ← done]
@@ -319,7 +330,7 @@ theorem waveRun_same (covers : Hides check hidden) :
 theorem finish_mono {a b : Pending → Bool} (weaker : ∀ op, a op = true → b op = true) {op : Pending} {rest : Wave}
     {result : Wave × Written} (done : finish a global lds op rest = some result) :
     finish b global lds op rest = some result := by
-  unfold finish at done ⊢
+  rw [finish_eq] at done ⊢
   split at done
   · rename_i both
     rw [Bool.and_eq_true] at both
@@ -380,7 +391,7 @@ theorem waveRun_both {a b : Pending → Bool} :
       have finished {op : Pending} {rest : Wave} (one : finish a global lds op rest = some (v, writes))
           (two : finish b global lds op rest = some (v', writes')) :
           finish (fun op => a op && b op) global lds op rest = some (v, writes) := by
-        unfold finish at one two ⊢
+        rw [finish_eq] at one two ⊢
         split at one
         · rename_i first
           split at two

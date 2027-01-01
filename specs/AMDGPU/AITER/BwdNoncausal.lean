@@ -1,5 +1,6 @@
 import AMDGPU.AITER.AttnFwd
-import AMDGPU.Shared.KernelFlash2BwdSpec
+import AMDGPU.AITER.BwdNoncausalShape
+import AMDGPU.Shared.ProbabilityServed
 
 /-!
 # `aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py`

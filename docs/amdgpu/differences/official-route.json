@@ -1,0 +1,137 @@
+{
+  "title": "官方入口改走 CK 的启动",
+  "modules": [
+    "AMDGPU/Shared/RouteServed.lean"
+  ],
+  "scopes": {
+    "forward": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_fwd_kernel/b211300add/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_7e0b7a03f1/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_ee82cff400/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm90_865a5c6c44/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/e222ebdbde/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_1baba86277/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_ae8a308958/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm90_7a73229ae3/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_fwd_hd128_bf16",
+        "AITER/fmha_fwd_hd128_bf16_group",
+        "AITER/fmha_fwd_hd128_bf16_rtna",
+        "AITER/fmha_fwd_hd128_bf16_rtna_group"
+      ],
+      "included": "AITER 公开入口选中汇编对象的启动：变长，或 Lq > 128。",
+      "excluded": "定长且 Lq 不超过 128。"
+    },
+    "forward-fp8-gfx950": {
+      "targets": [
+        "gfx950"
+      ],
+      "goals": [
+        "proofs/FA3/FlashAttnFwdSm90/sm90_8a3789d9a6/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_fwd_hd128_fp8_gfx950",
+        "AITER/fmha_fwd_hd128_fp8_group_gfx950"
+      ],
+      "included": "AITER 公开入口选中汇编对象的启动：变长，或 Lq > 128。",
+      "excluded": "定长且 Lq 不超过 128。"
+    },
+    "forward-fp8-gfx942": {
+      "targets": [
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA3/FlashAttnFwdSm90/sm90_8a3789d9a6/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_fwd_hd128_fp8",
+        "AITER/fmha_fwd_hd128_fp8_group"
+      ],
+      "included": "AITER 公开入口选中汇编对象的启动：变长，或 Lq > 128。",
+      "excluded": "定长且 Lq 不超过 128。"
+    },
+    "backward-delta": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_c606f5f821/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_eb7de73db1/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_73490b0a0e/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_82bb0af90f/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean",
+        "proofs/FA3/FlashAttnBwdPreprocess/e518ceb6a5/Goal.lean",
+        "proofs/FA3/FlashAttnBwdPreprocess/sm90_86c56b7081/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_bwd_hd128_odo_bf16",
+        "AITER/fmha_bwd_hd128_odo_bf16_group"
+      ],
+      "included": "AITER 公开入口选中汇编对象的启动：变长或 Lq > 16，并且不是确定性调用。gfx950 定长且 Lk 不超过 256 时也接受确定性调用。",
+      "excluded": "定长且 Lq 不超过 16。其余的确定性调用。"
+    },
+    "backward-fa2": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/cc284c516e/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_007c00fefd/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_f1c1de48c8/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_2547bedbce/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_5be3ae0a6d/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_c537daee20/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_1eb1a555e6/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_bwd_hd128_bf16_a32_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a32_psskddv_group",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv_group",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group",
+        "AITER/fmha_bwd_hd128_bf16_a16_psskddv"
+      ],
+      "included": "AITER 公开入口选中汇编对象的启动：变长或 Lq > 16，并且不是确定性调用。gfx950 定长且 Lk 不超过 256 时也接受确定性调用。",
+      "excluded": "定长且 Lq 不超过 16。其余的确定性调用。"
+    },
+    "backward-fa3": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA3/FlashAttnBwdSm90/a432c8a67d/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/b2656a37e7/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_54aefe98c6/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_56970d1c5e/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_bwd_hd128_bf16_a32_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a32_psskddv_group",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv_group",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group",
+        "AITER/fmha_bwd_hd128_bf16_causal_br_a32_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_causal_br_a32_rtna_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a16_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_causal_br_a16_psskddv"
+      ],
+      "included": "AITER 公开入口选中汇编对象的启动：变长或 Lq > 16，并且不是确定性调用。gfx950 定长且 Lk 不超过 256 时也接受确定性调用。",
+      "excluded": "定长且 Lq 不超过 16。其余的确定性调用。"
+    }
+  }
+}

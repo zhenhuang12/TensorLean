@@ -1,0 +1,69 @@
+{
+  "title": "FA3 反向的对数底数、比例与中间量",
+  "modules": [
+    "AMDGPU/Shared/NaturalLog.lean"
+  ],
+  "scopes": {
+    "fa3-preprocess": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA3/FlashAttnBwdPreprocess/e518ceb6a5/Goal.lean",
+        "proofs/FA3/FlashAttnBwdPreprocess/sm90_86c56b7081/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_bwd_hd128_odo_bf16",
+        "AITER/fmha_bwd_hd128_odo_bf16_group",
+        "CK/FmhaBwdOGradDotOKernel"
+      ],
+      "included": "每条序列实际 query 行的 Delta。",
+      "excluded": "以 2 为底的 LSE。取整后多出的行。dq_semaphore 的清零。"
+    },
+    "fa3-backward": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA3/FlashAttnBwdSm90/a432c8a67d/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/b2656a37e7/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_54aefe98c6/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_56970d1c5e/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_bwd_hd128_bf16_a32_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a32_psskddv_group",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv_group",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group",
+        "AITER/fmha_bwd_hd128_bf16_causal_br_a32_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_causal_br_a32_rtna_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a16_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_causal_br_a16_psskddv",
+        "CK/FmhaBwdDQDKDVKernel"
+      ],
+      "included": "softmax_scale_log2 = softmax_scale / ln 2，softmax_lse_log2 = lse / ln 2，其中 lse 为前向写出的自然对数。",
+      "excluded": "两个比例参数各自独立的启动。"
+    },
+    "fa3-backward-deterministic": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA3/FlashAttnBwdSm90/e671f468a0/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_0b2555204f/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_0fb4469546/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_4a765dea3e/Goal.lean"
+      ],
+      "kernels": [
+        "CK/FmhaBwdDQDKDVKernel"
+      ],
+      "included": "同上，并且没有信号量。",
+      "excluded": "两个比例参数各自独立的启动。三组信号量的初值与写入。"
+    }
+  }
+}
