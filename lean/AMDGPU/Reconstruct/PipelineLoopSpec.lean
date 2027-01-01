@@ -94,21 +94,41 @@ def RoutineExpected : Prop :=
       WorkReady flat C id (fun i k => ((routine i).piece k).1) (fun i => (routine i).acts) begin ∧ Quiet flat C id begin ∧
       ∀ i k, ∃ inside, Serial waves C i.1 ((routine i).piece k).1 ((routine i).piece k).2 inside
 
+/-- The lists of the waves, which may be numbered in another way. -/
+def routineModel {waves : Nat} (C : Counters Group) (routine : Group × Fin waves → Routine) {ι : Type} (site : ι ≃ Group × Fin waves) : Model ι :=
+  ⟨fun i => (routine (site i)).acts, fun o _ => C.expected o⟩
+
+/-- The bytes that wave `i` uses after `k` actions. -/
+def routineUses {waves : Nat} (C : Counters Group) (routine : Group × Fin waves → Routine) :
+    Group × Fin waves → Nat → Space → Nat → Use → Prop :=
+  workUses C (fun i k => ((routine i).piece k).2) fun i => (routine i).acts
+
 /-- So if the lists have a plan, the program with its loops cannot get stuck and ends in every fair execution. If the plan also keeps
 apart what two waves use, no two operations race. This holds for every number of turns that has a plan. -/
 def RoutineEndsExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] [Fintype Group] (waves : Nat) (program : Program) (C : Counters Group)
     (routine : Group × Fin waves → Routine) (kept : List Nat) (facts : Group × Fin waves → List (Nat × Word)) (start : Machine Group waves)
-    (P : Model.Plan (Group × Fin waves)), Launches program C routine kept facts start →
-    let M : Model (Group × Fin waves) := ⟨fun i => (routine i).acts, fun o _ => C.expected o⟩
+    (ι : Type) [Fintype ι] [DecidableEq ι] (site : ι ≃ Group × Fin waves) (P : Model.Plan ι), Launches program C routine kept facts start →
+    let M := routineModel C routine site
     M.Scheduled P →
     (∀ m, start.Reachable program m → (∀ m', ¬m.Step program m') → m.Finished) ∧
     (∀ run, Execution program start run → Machine.Fair program run → ∃ n, ∀ k, n ≤ k → (run k).Finished) ∧
-    ((∀ i j k l space byte a b, i ≠ j → (space = .lds → i.1 = j.1) →
-      workUses C (fun i k => ((routine i).piece k).2) (fun i => (routine i).acts) i k space byte a →
-      workUses C (fun i k => ((routine i).piece k).2) (fun i => (routine i).acts) j l space byte b → a.Clashes b →
-        Apart M P (i, k) (j, l) ∨ Apart M P (j, l) (i, k)) →
+    ((∀ i j k l space byte a b, i ≠ j → (space = .lds → (site i).1 = (site j).1) → routineUses C routine (site i) k space byte a →
+      routineUses C routine (site j) l space byte b → a.Clashes b → Apart M P (i, k) (j, l) ∨ Apart M P (j, l) (i, k)) →
       ∀ m, start.Reachable program m → ¬m.Race)
+
+/-- A byte only changes in a step of a wave whose work, or whose counter, writes it. So if one wave alone writes it in global memory, no
+other wave changes it at any time, and a byte that none writes keeps its value. -/
+def OneWriterExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] [Fintype Group] (waves : Nat) (program : Program) (C : Counters Group)
+    (routine : Group × Fin waves → Routine) (kept : List Nat) (facts : Group × Fin waves → List (Nat × Word)) (start : Machine Group waves)
+    (ι : Type) [Fintype ι] [DecidableEq ι] (site : ι ≃ Group × Fin waves) (P : Model.Plan ι), Launches program C routine kept facts start →
+    (routineModel C routine site).Scheduled P →
+    ∀ m, start.Reachable program m →
+      (∀ m' g space byte, m.Step program m' → m'.memory g space byte ≠ m.memory g space byte →
+        ∃ i, (space = .lds → i.1 = g) ∧ m'.wave i.1 i.2 ≠ m.wave i.1 i.2 ∧ ∃ k use, use ≠ .read ∧ routineUses C routine i k space byte use) ∧
+      ∀ g space byte, (∀ i k use, (space = .lds → i.1 = g) → routineUses C routine i k space byte use → use = .read) →
+        m.memory g space byte = start.memory g space byte
 
 /-- The blocks of such programs leave the counters of the loops alone: the code of an action writes `s0` to `s2`, and a copy writes
 `EXEC`. -/

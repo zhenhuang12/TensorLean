@@ -185,22 +185,46 @@ theorem routine_expected : RoutineExpected := by
     | none => exact works.2
     | some x => exact works.1 x (List.mem_of_getElem? get)
 
-theorem routine_ends_expected : RoutineEndsExpected := by
-  intro Group _ _ waves program C routine kept facts start P launch M scheduled
-  obtain ⟨flat, place, begin, rfl, unrolls, moves, ready, quiet, works⟩ := routine_expected Group waves program C routine kept facts start launch
+/-- What the straight code of the routines gives. -/
+structure Straight [Fintype Group] (program : Program) (C : Counters Group) (routine : Group × Fin waves → Routine) (start : Machine Group waves)
+    {ι : Type} [Fintype ι] [DecidableEq ι] (site : ι ≃ Group × Fin waves) (P : Model.Plan ι) (flat : Program)
+    (place : Group → Fin waves → Nat → Nat) (begin : Machine Group waves) (stages : Stages Group waves ι) : Prop where
+  same : start = aim place begin
+  unrolls : Unrolls program flat place begin
+  moves : Unroll.Moves flat place begin
+  sites : stages.site = site
+  model : stages.model = routineModel C routine site
+  obeys : Obeys flat begin stages
+  scheduled : stages.model.Scheduled P
+  own : ∀ i k t w, stages.stage i k t w → ∀ op ∈ w.outstanding, ∀ space byte,
+    (op.WritesAt space byte → routineUses C routine (site i) k space byte (.of op .write)) ∧
+      (op.ReadsAt space byte → routineUses C routine (site i) k space byte (.of op .read))
+
+theorem straight [Fintype Group] {program : Program} {C : Counters Group} {routine : Group × Fin waves → Routine} {kept : List Nat}
+    {facts : Group × Fin waves → List (Nat × Word)} {start : Machine Group waves} {ι : Type} [Fintype ι] [DecidableEq ι]
+    (site : ι ≃ Group × Fin waves) {P : Model.Plan ι} (launch : Launches program C routine kept facts start)
+    (scheduled : (routineModel C routine site).Scheduled P) :
+    ∃ flat place begin stages, Straight program C routine start site P flat place begin stages := by
+  obtain ⟨flat, place, begin, same, unrolls, moves, ready, quiet, works⟩ := routine_expected Group waves program C routine kept facts start launch
   choose inside serial using works
-  have single := fun i => (fit_works (launch.fit i)).2
-  obtain ⟨stages, counters, sites, prog, obeys, own⟩ := work_expected Group waves _ flat begin C id (fun i => (routine i).acts)
-    (fun i k => ((routine i).piece k).1) (fun i k => ((routine i).piece k).2) inside launch.fits Function.injective_id single
-    (fun i k _ => serial i k) ready quiet
-  have same : stages.model = M := by unfold Stages.model; rw [counters, prog]
-  have scheduled : stages.model.Scheduled P := same ▸ scheduled
+  obtain ⟨stages, counters, sites, prog, obeys, own⟩ := work_expected Group waves ι flat begin C site (fun i => (routine (site i)).acts)
+    (fun i k => ((routine (site i)).piece k).1) (fun i k => ((routine (site i)).piece k).2) (fun i => inside (site i)) launch.fits site.injective
+    (fun i => (fit_works (launch.fit (site i))).2) (fun i k _ => serial (site i) k)
+    ⟨fun i => ready.laid (site i), fun i => ready.between (site i), ready.zero⟩
+    fun m m' agent reached acts none => quiet m m' agent reached acts fun x serves => none (site.symm x) (by rw [Equiv.apply_symm_apply]; exact serves)
+  have model : stages.model = routineModel C routine site := by unfold Stages.model; rw [counters, prog]; rfl
+  exact ⟨flat, place, begin, stages, same, unrolls, moves, sites, model, obeys, model ▸ scheduled, own⟩
+
+theorem routine_ends_expected : RoutineEndsExpected := by
+  intro Group _ _ waves program C routine kept facts start ι _ _ site P launch M scheduled
+  obtain ⟨flat, place, begin, stages, S⟩ := straight site launch scheduled
+  obtain ⟨rfl, unrolls, moves, sites, same, obeys, scheduled, own⟩ := S
   have finished {m : Machine Group waves} (done : ∀ i, (stages.wave m i).status = .done) : m.Finished := fun g i => by
-    have := done (g, i)
+    have := done (site.symm (g, i))
     unfold Stages.wave at this
-    rw [sites] at this
+    rw [sites, Equiv.apply_symm_apply] at this
     exact this
-  obtain ⟨stops, fair⟩ := ends_expected Group waves _ flat begin stages P obeys scheduled
+  obtain ⟨stops, fair⟩ := ends_expected Group waves ι flat begin stages P obeys scheduled
   obtain ⟨states, steps⟩ := states_expected Group waves program flat place begin unrolls
   refine ⟨fun m reached stuck => ?_, fun run E F => ?_, fun separate m reached => ?_⟩
   · obtain ⟨m, known, rfl⟩ := (states m).1 reached
@@ -214,13 +238,40 @@ theorem routine_ends_expected : RoutineEndsExpected := by
   · obtain ⟨m, known, rfl⟩ := (states m).1 reached
     rw [(steps m known).2.1]
     rintro ⟨g, i, h, j, other, a, memberA, b, memberB, space, byte, near, conflict⟩
-    refine separate_expected Group waves _ flat begin stages P _ obeys scheduled own ?_ m known (g, i) (h, j) other a ?_ b ?_ space byte ?_ conflict
+    refine separate_expected Group waves ι flat begin stages P (fun i => routineUses C routine (site i)) obeys scheduled own ?_ m known
+      (site.symm (g, i)) (site.symm (h, j)) (fun equal => other (site.symm.injective equal)) a ?_ b ?_ space byte ?_ conflict
     · intro i j k l space byte a b other near first second clash
       rw [same]
       exact separate i j k l space byte a b other (fun lds => by have := near lds; rwa [sites] at this) first second clash
-    · unfold Stages.wave; rw [sites]; exact memberA
-    · unfold Stages.wave; rw [sites]; exact memberB
-    · intro lds; rw [sites]; exact near lds
+    · unfold Stages.wave; rw [sites, Equiv.apply_symm_apply]; exact memberA
+    · unfold Stages.wave; rw [sites, Equiv.apply_symm_apply]; exact memberB
+    · intro lds; rw [sites, Equiv.apply_symm_apply, Equiv.apply_symm_apply]; exact near lds
+
+theorem one_writer_expected : OneWriterExpected := by
+  intro Group _ _ waves program C routine kept facts start ι _ _ site P launch scheduled
+  obtain ⟨flat, place, begin, stages, S⟩ := straight site launch scheduled
+  obtain ⟨rfl, unrolls, moves, sites, same, obeys, scheduled, own⟩ := S
+  obtain ⟨states, -⟩ := states_expected Group waves program flat place begin unrolls
+  have writer (m : Machine Group waves) (reached : (aim place begin).Reachable program m) (m' : Machine Group waves) (g : Group) (space : Space)
+      (byte : Nat) (step : m.Step program m') (changed : m'.memory g space byte ≠ m.memory g space byte) :
+      ∃ i, (space = .lds → i.1 = g) ∧ m'.wave i.1 i.2 ≠ m.wave i.1 i.2 ∧ ∃ k use, use ≠ .read ∧ routineUses C routine i k space byte use := by
+    obtain ⟨h, j, near, moved, op, member, writes, -⟩ := changed_step step changed
+    obtain ⟨m, known, rfl⟩ := (states m).1 reached
+    obtain ⟨s, -, stage, -⟩ := passed_expected Group waves ι flat begin stages P obeys scheduled m known
+    refine ⟨(h, j), near, moved, s.pos (site.symm (h, j)), .of op .write, of_write op, ?_⟩
+    have at_ := stage (site.symm (h, j))
+    unfold Stages.wave at at_
+    rw [sites, Equiv.apply_symm_apply] at at_
+    have := (own _ _ _ _ at_ op member space byte).1 writes
+    rwa [Equiv.apply_symm_apply] at this
+  refine fun m reached => ⟨writer m reached, fun g space byte none => ?_⟩
+  induction reached with
+  | start => rfl
+  | @step m m' reached step ih =>
+    refine Eq.trans ?_ ih
+    by_contra changed
+    obtain ⟨i, near, -, k, use, writes, used⟩ := writer m reached m' g space byte step changed
+    exact writes (none i k use near used)
 
 /-! ### Blocks that keep the counters of the loops -/
 
@@ -613,8 +664,8 @@ theorem ring_loop_expected : RingLoopExpected := by
     rw [prog]
     rfl
   have valid : (S (2 * K * (turns + 1))).Valid := ring_valid positive (some_.imp' (fun i => ((), i)) fun _ h => h) (other.imp' (fun i => ((), i)) fun _ h => h)
-  obtain ⟨stops, ends, races⟩ := routine_ends_expected Unit waves program C _ _ _ _ (S (2 * K * (turns + 1))).program.plan launch
-    (by rw [model]; exact rings_expected _ _ _ (Streams.ordered valid))
+  obtain ⟨stops, ends, races⟩ := routine_ends_expected Unit waves program C _ _ _ _ _ (Equiv.refl _) (S (2 * K * (turns + 1))).program.plan launch
+    (by rw [show routineModel C _ (Equiv.refl _) = _ from model]; exact rings_expected _ _ _ (Streams.ordered valid))
   refine ⟨launch, stops, ends, races fun i j k l space byte a b _ _ first second clash => ?_⟩
   have atomic {i : Unit × Fin waves} {k : Nat} {use : Use} (h : workUses C (fun i k => ((ringRoutine K turns (ours i)).piece k).2)
       (fun i => (ringRoutine K turns (ours i)).acts) i k space byte use) : use = .atomic := by
