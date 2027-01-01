@@ -16,6 +16,7 @@ import AMDGPU.Lowering.Instr.Divide
 import AMDGPU.Lowering.Instr.DoubleIntegers
 import AMDGPU.Lowering.Instr.DoubleOrder
 import AMDGPU.Lowering.Instr.DoubleRows
+import AMDGPU.Lowering.Instr.ElementArithmetic
 import AMDGPU.Lowering.Instr.ElementRows
 import AMDGPU.Lowering.Instr.FieldRows
 import AMDGPU.Lowering.Instr.FloatRows
@@ -33,6 +34,7 @@ import AMDGPU.Lowering.Instr.MemoryRows
 import AMDGPU.Lowering.Instr.Move
 import AMDGPU.Lowering.Instr.Narrow
 import AMDGPU.Lowering.Instr.OcpBytes
+import AMDGPU.Lowering.Instr.OnceRows
 import AMDGPU.Lowering.Instr.PairRows
 import AMDGPU.Lowering.Instr.PredicateRows
 import AMDGPU.Lowering.Instr.ProductRows
@@ -493,5 +495,19 @@ theorem return_everywhere_expected : ReturnEverywhereExpected := fun _ _ _ => Ro
 theorem guard_lanes_expected : GuardLanesExpected := Rows.guard_lanes_expected
 theorem end_lanes_expected : EndLanesExpected := Rows.end_lanes_expected
 end Ret
+
+namespace MovSReg64
+theorem grid_number_expected : GridNumberExpected := Rows.grid_number_expected
+end MovSReg64
+
+namespace Ffma
+theorem float_fma_expected : FloatFmaExpected := Rows.float_fma_expected
+theorem float_saturate_expected : FloatSaturateExpected := Rows.float_saturate_expected
+theorem float_clamp_expected : FloatClampExpected := Rows.float_clamp_expected
+theorem element_arithmetic_expected : ElementArithmeticExpected := Rows.element_arithmetic_expected
+theorem pair_arithmetic_expected : PairArithmeticExpected := Rows.pair_arithmetic_expected
+theorem once_row_expected : OnceRowExpected := Rows.once_row_expected
+theorem packed_once_expected : PackedOnceExpected := Rows.packed_once_expected
+end Ffma
 
 end AMDGPU.Lowering.Rows
