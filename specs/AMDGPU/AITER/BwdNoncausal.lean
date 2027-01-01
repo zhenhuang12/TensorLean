@@ -159,7 +159,6 @@ def spec : KernelSpec (Inputs 𝕜 B Hk G D Lq Lk) (Outputs 𝕜 B Hk G D Lq Lk)
         -- `grid` (`:4817`): `(nheads_k, cdiv(max(max_seqlen_q, max_seqlen_k), BLOCK_N1), batch)`
         { grid := (HK, ((if max_seqlen_q < max_seqlen_k then max_seqlen_k else max_seqlen_q) + BLOCK_N1 - 1) / BLOCK_N1, B) },
         { holds := USE_SLIDING_WINDOW = 0 ∧ IS_VARLEN = 0 ∧ IS_FP8 = 0 ∧ ENABLE_DROPOUT = 0 },
-        { holds := 0 < max_seqlen_k ∧ 0 < HK },
         -- `torch` has no negative strides
         { holds := 0 ≤ stride_qb ∧ 0 ≤ stride_qh ∧ 0 ≤ stride_qm ∧ 0 ≤ stride_kb ∧ 0 ≤ stride_kh
                    ∧ 0 ≤ stride_kn ∧ 0 ≤ stride_vb ∧ 0 ≤ stride_vh ∧ 0 ≤ stride_vn ∧ 0 ≤ stride_dqb
@@ -275,13 +274,14 @@ def toleranceMemSpec (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [Transcendent
       toleranceSpec sizes.batch sizes.keyHeads sizes.group sizes.headDim sizes.queries sizes.keys }
 
 /-- What a certificate of a program proves, on the domains of the PTX certificates. On all of `memSpec`'s
-launches every execution keeps the wait states of `target`, meets no fault, race or deadlock, ends, and
-changes no byte outside the outputs. On `toleranceMemSpec`'s launches the results are right too. -/
+launches, those without keys included, every execution keeps the wait states of `target`, meets no fault or
+deadlock, ends, and changes no byte outside the outputs. Its waves conflict only by storing equal bytes to one
+LDS address with one width, as PTX admits it (`Pending.SameWord`). On `toleranceMemSpec`'s launches the results are right too. -/
 structure Certified (target : Target) (program : Program) (entry : ℕ) : Prop where
   safe : ∀ firmware L before, (memSpec ℝ).pre ℝ L before →
     ∀ waves (start : Machine L.Group waves), L.Starts abi firmware entry before start →
     start.Meets target program ((memSpec ℝ).access ℝ L before) (fun _ => False)
-      ((memSpec ℝ).frame ℝ L before)
+      ((memSpec ℝ).frame ℝ L before) (fun _ _ number => number = .bits)
   results : (toleranceMemSpec ℝ).Verified ℝ target program entry
 
 /-! ### Expected statements -/
@@ -446,7 +446,7 @@ def LseRangeAlone : Prop :=
 on a build without masks and options, with storages below 2 GiB at 48-bit addresses. -/
 def LaunchExpected : Prop :=
   ∀ (B Hk G D Lq Lk : ℕ),
-    ∃ layout, (spec (𝕜 := ℝ) B Hk G D Lq Lk).Layout = some layout ∧ layout.inputs.length = 23 ∧
+    ∃ layout, (spec (𝕜 := ℝ) B Hk G D Lq Lk).Layout = some layout ∧ layout.inputs.length = 22 ∧
       ∀ (env : SourceEnv) (input), Launches layout env () input ↔
         let rows (batch head row : String) (heads length : ℤ) : ℤ :=
           AttnFwd.rowPlace env batch head row (B - 1) (heads - 1) (length - 1) + D
@@ -462,7 +462,6 @@ def LaunchExpected : Prop :=
           (tileCount (if env.value "max_seqlen_q" < env.value "max_seqlen_k" then env.value "max_seqlen_k"
             else env.value "max_seqlen_q") (env.value "BLOCK_N1")) B ∧
         Unused env ["USE_SLIDING_WINDOW", "IS_VARLEN", "IS_FP8", "ENABLE_DROPOUT"] ∧
-        (0 < env.value "max_seqlen_k" ∧ 0 < env.value "HK") ∧
         (∀ stride ∈ ["qb", "qh", "qm", "kb", "kh", "kn", "vb", "vh", "vn", "dqb", "dqh", "dqm", "dkb",
           "dkh", "dkn", "dvb", "dvh", "dvn", "dob", "doh", "dom", "lse_b", "lse_h", "delta_b", "delta_h"],
           0 ≤ env.value ("stride_" ++ stride)) ∧

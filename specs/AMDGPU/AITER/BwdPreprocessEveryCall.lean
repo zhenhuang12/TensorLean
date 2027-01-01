@@ -62,7 +62,7 @@ def groupOk (target : Target) (headDim : HeadDim) (wide : Nat) (table : List (Li
 
 theorem GroupProved.of_certificates {headDim : HeadDim} {wide : Nat} {certificates : List (Certificate target)}
     {table : List (List (Variant × Config))} (uses : certificates.map (·.uses) = table)
-    (wides : ∀ certificate ∈ certificates, certificate.wide = wide)
+    (wides : certificates.all (fun certificate => certificate.wide.beq wide) = true)
     (all : groupOk target headDim wide table = true) : GroupProved target headDim wide := by
   intro use member
   have found := List.all_eq_true.mp all use member
@@ -70,7 +70,7 @@ theorem GroupProved.of_certificates {headDim : HeadDim} {wide : Nat} {certificat
   simp only [List.any_eq_true, List.mem_map, decide_eq_true_eq] at found
   obtain ⟨_, ⟨certificate, listed, rfl⟩, _, here, rfl⟩ := found
   have proved := certificate.proved _ here
-  rwa [wides certificate listed] at proved
+  rwa [Nat.eq_of_beq_eq_true (List.all_eq_true.mp wides certificate listed)] at proved
 
 /-- **Every call of the served part.** AITER selects a variant for it, and for each config that the device may use
 there is a proved code object whose arguments have the sizes of those that the call passes. -/

@@ -1,3 +1,4 @@
+import AMDGPU.Frontend.DecodeMode
 import AMDGPU.Reconstruct.Walk
 import AMDGPU.Reconstruct.WalkCasesSpec
 
@@ -19,7 +20,7 @@ theorem back_eq : pass good true = some back := by kernel_rfl
 
 theorem leave_eq : pass good false = some leave := by kernel_rfl
 
-evaluate_def entries := Decode.code .gfx950 good
+evaluate_def entries := Decode.codeInMode .gfx950 .standard good
 
 theorem back_ran : run (Code.ofEntries entries) [0] 100 [true] { regs := .launch [], pc := 0 } = .ok back := by kernel_rfl
 
@@ -113,7 +114,7 @@ set_option maxRecDepth 100000
 theorem inner_checked_expected : InnerCheckedExpected := by
   refine ⟨?_, ?_, ?_, ?_, ?_⟩ <;> kernel_rfl
 
-evaluate_def entries := Decode.code .gfx950 good
+evaluate_def entries := Decode.codeInMode .gfx950 .standard good
 evaluate_def enter := (part good 0 []).elim (Except.error ()) Except.ok
 evaluate_def around := (part good 6 [true]).elim (Except.error ()) Except.ok
 evaluate_def back := (part good 6 [false, true]).elim (Except.error ()) Except.ok

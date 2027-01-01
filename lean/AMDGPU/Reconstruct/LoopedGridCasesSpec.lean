@@ -1,3 +1,4 @@
+import AMDGPU.Frontend.DecodeMode
 import AMDGPU.Reconstruct.FlowGridSpec
 import AMDGPU.Reconstruct.LoopedGlobalCasesSpec
 
@@ -55,7 +56,7 @@ neither faults nor races nor hangs, and keeps the wait states. Then word `128 g 
 launch in work item `127 - k` of workgroup `g`, and no other byte has changed. -/
 def RowsGridExpected : Prop := ∀ (target : Target) (groups : Nat) (start : Machine (Fin groups) 2)
     (regs : Fin groups → Fin 2 → Regs) (base stride rows : Nat) (access : Access) (entries : List (Option (Instr × Nat))),
-  Decode.code target good = .ok entries → Launch start regs base stride rows → 0 < rows → 512 * groups ≤ stride →
+  Decode.codeInMode target .standard good = .ok entries → Launch start regs base stride rows → 0 < rows → 512 * groups ≤ stride →
   rows * stride < 2 ^ 32 → access.ldsBytes = 512 → (∀ byte, base ≤ byte → byte < base + rows * stride → access.writable byte) →
   let place (row : Nat) (g : Fin groups) (i : Fin 2) (lane : Fin 64) := base + (row * stride + (128 * g.val + (64 * i.val + lane.val)) * 4)
   start.Meets target (Decode.program entries) access (fun _ => False) fun memory =>

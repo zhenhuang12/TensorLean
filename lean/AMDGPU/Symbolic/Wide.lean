@@ -82,13 +82,13 @@ def mask (bits : Nat) (x : Wide) : Wide where
   constant := x.constant &&& bits
   terms := x.terms.foldr (fun term rest => insert term.1 (term.2 &&& bits) rest) []
 
-/-- `x ||| constant`, if the constant fits below the lowest bit of the atoms. -/
+/-- `x ||| constant`, if the constant fits below the lowest bit of the atoms. The bits of the form's own number
+do not carry. -/
 def orConstant (x : Wide) (constant : Nat) : Option Wide :=
   bif (List.range 32).any fun bits =>
       let low := (2 ^ bits - 1) * Lanes.ones
       let high := Lanes.full - low
-      (constant &&& high).beq 0 && ((x.constant &&& high).beq 0 &&
-        x.terms.all fun term => (term.2 &&& low).beq 0) then
+      (constant &&& high).beq 0 && x.terms.all fun term => (term.2 &&& low).beq 0 then
     some ⟨x.constant ||| constant, x.terms⟩ else none
 
 def disjointOr : Wide → Wide → Option Wide
@@ -141,13 +141,15 @@ def choose (condition : Nat) (x y : Option Wide) : Option Wide :=
     x.bind fun x => y.map fun y =>
       (x.mask (chosen on)).add (y.mask (chosen (Lanes.ones ^^^ on)))
 
-/-- The form of a node, given the forms of its operands. -/
+/-- The form of a node, given the forms of its operands. The low half of a multiply-add does not depend on the
+high half of the addend, which may be unknown. -/
 def node (uniform : Uniform) (id : Id) (node : Node) (args : List (Option Wide)) : Option Wide :=
   match uniform.node id with
   | some x => some (same x)
   | none =>
   match node.op, args with
   | .lanes .select, [some ⟨condition, []⟩, x, y] => choose condition x y
+  | .lanes (.mad .low), [some x, some y, some z, _] => (x.expand uniform.product y).map fun both => both.add z
   | _, _ =>
     match args.mapM fun arg => arg with
     | none => none
@@ -169,12 +171,15 @@ def record (index : Nat) (value : Option Wide) (next : Log (Option Wide) → Log
 
 end Wide
 
-/-- The forms of all nodes, each computed from those before it. -/
-def Graph.wides (G : Graph) (uniform : Uniform) : Log (Option Wide) :=
+/-- The forms of all nodes, each computed from those before it. `form` gives the one of a node from its number
+and the forms of its operands. -/
+def Graph.tabulate (G : Graph) (form : Nat → Node → List (Option Wide) → Option Wide) : Log (Option Wide) :=
   (List.range G.size).foldr (fun index next log =>
     Wide.record index ((G.get index).bind fun node =>
-      Wide.node uniform index node (node.args.map fun arg => (log.get arg).join)) next log)
+      form index node (node.args.map fun arg => (log.get arg).join)) next log)
     (fun log => log) .empty
+
+def Graph.wides (G : Graph) (uniform : Uniform) : Log (Option Wide) := G.tabulate (Wide.node uniform)
 
 /-- A condition of every lane: `on` is 1 where the first part holds, and `test` is a signed `<` that has
 to hold too. -/

@@ -1,3 +1,4 @@
+import AMDGPU.Frontend.DecodeMode
 import AMDGPU.Reconstruct.LoopedGlobal
 import AMDGPU.Reconstruct.LoopedGlobalCasesSpec
 
@@ -26,7 +27,7 @@ def graph : Graph := back.1.regs.graph
 
 theorem leave_graph : leave.1.regs.graph = graph := by kernel_rfl
 
-evaluate_def entries := Decode.code .gfx950 good
+evaluate_def entries := Decode.codeInMode .gfx950 .standard good
 
 theorem ran : run (Code.ofEntries entries) [0] 100 [true]
     { regs := .launch [(126, 0xffffffff), (127, 0xffffffff)], pc := 0, olderVm := true } = .ok back := by kernel_rfl

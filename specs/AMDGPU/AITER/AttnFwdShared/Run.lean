@@ -165,14 +165,14 @@ def stores (run : Run) : Nat := 32 / run.nodes.width
 
 /-- Store `k` of the output. -/
 def outputIs (run : Run) (k : Nat) : Event → Bool
-  | .access _ (.store low high (.buffer base top offset records) data) =>
+  | .access _ (.store low high (.buffer base top offset records) data _) =>
     run.graph.isOnes low && (run.graph.isOnes high && (run.graph.isSgpr 10 base && (isMasked run.graph 11 top &&
       (isRecords run.graph records && (offset.beq (run.oOffset k) && decide (data =
         (List.range run.nodes.width).map fun j => (4 * j, run.oWord k j)))))))
   | _ => false
 
 def sumIs (run : Run) : Event → Bool
-  | .access _ (.store low high (.buffer base top offset records) data) =>
+  | .access _ (.store low high (.buffer base top offset records) data _) =>
     run.graph.isOnes low && (run.graph.isOnes high && (run.graph.isSgpr 8 base && (isMasked run.graph 9 top &&
       (isRecords run.graph records && (offset.beq run.nodes.sum.1 && decide (data = [(0, run.nodes.sum.2)]))))))
   | _ => false
