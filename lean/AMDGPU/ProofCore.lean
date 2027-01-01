@@ -40,6 +40,7 @@ import AMDGPU.Lowering.Instr.ElementRows
 import AMDGPU.Lowering.Instr.Encodable
 import AMDGPU.Lowering.Instr.ExactDivide
 import AMDGPU.Lowering.Instr.ExactDivideRow
+import AMDGPU.Lowering.Instr.ExactValue
 import AMDGPU.Lowering.Instr.FairRow
 import AMDGPU.Lowering.Instr.FieldRows
 import AMDGPU.Lowering.Instr.FloatRows

@@ -89,6 +89,8 @@ Triton 把一个 kernel 编译成许多代码对象时，一行需要每个对�
 
 每类差异在 `differences/` 有两个文件。`<类>.md` 是中文说明，`<类>.json` 的字段为 `title`、`modules`（范围的 Lean 定义）和 `scopes`。每个范围写明 `targets`、`goals`、`kernels`、`included`、`excluded`。同一架构、Goal 和 kernel 在一类内只能属于一个范围。合同的命题模块必须导入这些范围定义。
 
+`instr` 和 `lean` 行没有官方 kernel。它们的范围用 `rows` 代替 `goals` 和 `kernels`，填 `coverage.tsv` 的 `source`，类别写在 `required.py` 的 `ROWS`。合同须在 `differences` 中列出该行的全部类别，至少一条命题的模块导入范围定义。
+
 供用户一次看完的总表是 [differences/README.md](differences/README.md)，不计入摘要。测试检查每类和每条未成文条目在其中恰有一行，Goal 数与 JSON 一致。
 
 已知但还没有说明页的差异登记在 `differences/unwritten.json`。每条以短名为键，`reason` 写原因，`scopes` 列出若干组 `targets`、`goals`、`kernels`。符合条目的合同不得记为 `pass` 或 `approved`，可以记为 `review`。

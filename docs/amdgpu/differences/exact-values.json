@@ -1,0 +1,39 @@
+{
+  "title": "浮点结果在 PTX 中保留精确值，在 AMD 上按格式舍入",
+  "modules": [
+    "AMDGPU/Semantics/Line.lean"
+  ],
+  "scopes": {
+    "once": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "rows": [
+        "cvt",
+        "cvtFromF8x2",
+        "cvtPack",
+        "cvtToF8x2",
+        "fbin",
+        "ffma",
+        "ffmaMix",
+        "fmax3",
+        "fsetp"
+      ],
+      "included": "操作数和精确结果在各自的格式中都有编码，且结果不是 -0。两边的寄存器是同一个数，编码相同。",
+      "excluded": "没有编码的操作数或精确结果。PTX 保留精确值，AMD 存它按格式舍入一次的编码，后续指令从舍入后的数计算。结果为 0 时 AMD 可以是 -0。"
+    },
+    "sums": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "rows": [
+        "redux",
+        "wgmma"
+      ],
+      "included": "操作数、每个中间和及最后的结果在 f32 中都有编码，且结果不是 -0。两边的寄存器是同一个数，编码相同。",
+      "excluded": "没有编码的操作数、中间和或结果。PTX 保留精确的和，AMD 在中间步骤舍入。结果为 0 时 AMD 可以是 -0。"
+    }
+  }
+}

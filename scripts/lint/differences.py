@@ -9,6 +9,7 @@
 Both name the official kernels that they are about as `<provider>/<kernel>`, the folders of the certificates. A
 contract is checked against the entries for its own kernel, so two routes to one goal keep their own differences.
 `required.py` fixes which of them every kernel and goal must have. A missing or an additional one is an error.
+A difference of a `lean` or `instr` row names the row in place of a goal and a kernel.
 `docs/amdgpu/approvals/<class>.json` is written by the user only. This script can check that an approval
 is complete and still fits the scope. It cannot check who wrote it, so it prints the recorded words and the commit.
 """
@@ -23,7 +24,7 @@ from itertools import product
 from pathlib import Path
 
 from contracts import Check, check_complete, contracts_for
-from required import kernel_targets, required_differences
+from required import kernel_targets, required_differences, row_differences
 
 from lean import code_only
 
@@ -31,6 +32,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SCOPE_FIELDS = {"title", "modules", "scopes"}
 ROW_FIELDS = {"targets", "goals", "kernels"}
 PART_FIELDS = ROW_FIELDS | {"included", "excluded"}
+TABLE_FIELDS = {"targets", "rows", "included", "excluded"}
 REASON_FIELDS = {"reason", "scopes"}
 APPROVAL_FIELDS = {"difference", "scopes", "quote", "date", "scope_sha256"}
 
@@ -95,7 +97,9 @@ class Differences:
     def __init__(self, root=ROOT, required=None, targets=None):
         """Tests pass their own `required` table and the targets of its kernels."""
         self.root = root
-        self.required = required_differences() if required is None else required
+        if required is None:
+            required = required_differences() | row_differences()
+        self.required = required
         self.targets = kernel_targets() if targets is None else targets
         self.folder = root / "docs/amdgpu/differences"
         self.approvals = root / "docs/amdgpu/approvals"
@@ -105,7 +109,10 @@ class Differences:
         return sorted(names - {"unwritten"})
 
     def rows(self, path, part):
-        """The (target, kernel, source) of a scope. A kernel counts only on the targets that it is built for."""
+        """The (target, kernel, source) of a scope. A kernel counts only on the targets that it is built for.
+        A row of the coverage table that is not a goal has no kernel."""
+        if "rows" in part:
+            return {(target, "", row) for target, row in product(part["targets"], part["rows"])}
         for name in part["kernels"]:
             if name not in self.targets:
                 raise ValueError(f"{path}: unknown official kernel {name}")
@@ -191,11 +198,14 @@ class Differences:
             raise ValueError(f"{path}: no scopes")
         seen = set()
         for key, part in scopes.items():
-            if not isinstance(part, dict) or part.keys() != PART_FIELDS:
-                raise ValueError(f"{path}: {key} needs exactly {sorted(PART_FIELDS)}")
+            fields = PART_FIELDS
+            if isinstance(part, dict) and "rows" in part:
+                fields = TABLE_FIELDS
+            if not isinstance(part, dict) or part.keys() != fields:
+                raise ValueError(f"{path}: {key} needs exactly {sorted(fields)}")
             if not is_text(part["included"]) or not is_text(part["excluded"]):
                 raise ValueError(f"{path}: {key} does not state both parts")
-            if not all(is_names(part[field]) for field in ROW_FIELDS):
+            if not all(is_names(part[field]) for field in fields - {"included", "excluded"}):
                 raise ValueError(f"{path}: {key} has no targets, goals or kernels")
             rows = self.rows(path, part)
             if seen & rows:
@@ -292,14 +302,14 @@ class Differences:
                 f"{source}: a {partial.pop()} result is a difference from PTX"
             )
 
-        scopes, unwritten, kernel = {}, [], None
-        if production:
-            kernel = certified_kernel(rule.module, target)
-            row = (target, kernel, source)
-            if row not in self.required:
-                raise ValueError(
-                    f"{source}: required.py has no entry for {kernel} on {target}"
-                )
+        scopes, unwritten = {}, []
+        kernel = certified_kernel(rule.module, target) if production else ""
+        row = (target, kernel, source)
+        if production and row not in self.required:
+            raise ValueError(
+                f"{source}: required.py has no entry for {kernel} on {target}"
+            )
+        if row in self.required or names:
             self.check_required()
             scopes = {
                 name: key
@@ -308,27 +318,32 @@ class Differences:
                 if row in self.rows(name, part)
             }
             unwritten = sorted(
-                name for name in self.required[row] if name.startswith("?")
+                name for name in self.required.get(row, ()) if name.startswith("?")
             )
         if scopes.keys() - names:
             raise ValueError(
-                f"{source}: the contract for {kernel} must list {sorted(scopes.keys() - names)}"
+                f"{source}: the contract for {kernel or source} must list {sorted(scopes.keys() - names)}"
             )
         if names - scopes.keys():
             raise ValueError(
-                f"{source}: {kernel} for {target} is outside the scopes of {sorted(names - scopes.keys())}"
+                f"{source}: {kernel or source} for {target} is outside the scopes of {sorted(names - scopes.keys())}"
             )
         if unwritten and state in {"pass", "approved"}:
             raise ValueError(f"{source}: differences without a page: {unwritten}")
         if state == "pass" and names:
             raise ValueError(f"{source}: {sorted(names)} need the approval of the user")
         for name, key in sorted(scopes.items()):
-            for check in checks:
-                imported = self.closure([check.statement_module]).keys()
-                if set(self.scope(name)["modules"]) - imported:
-                    raise ValueError(
-                        f"{source}: {check.statement} does not import the scope of {name}"
-                    )
+            modules = set(self.scope(name)["modules"])
+            apart = [
+                check.statement
+                for check in checks
+                if modules - self.closure([check.statement_module]).keys()
+            ]
+            # A goal has one statement in several parts. The statements of other rows each have a subject of their own.
+            if apart and (production or len(apart) == len(checks)):
+                raise ValueError(
+                    f"{source}: {apart[0]} does not import the scope of {name}"
+                )
             if state == "approved" and key not in self.approval(name)["scopes"]:
                 raise ValueError(
                     f"{source}: the user has not approved scope {key} of {name}"

@@ -843,6 +843,22 @@ INSTRUCTIONS = {
 }
 
 # Additions for instructions that only one target has.
+# The classes of `docs/amdgpu/differences` that the contract of a row lists. `required.py` has them a second time, and
+# `differences.py` compares both with the pages.
+INSTRUCTION_DIFFERENCES = {
+    "cvt": ("exact-values",),
+    "cvtFromF8x2": ("exact-values",),
+    "cvtPack": ("exact-values",),
+    "cvtToF8x2": ("exact-values",),
+    "fbin": ("exact-values",),
+    "ffma": ("exact-values",),
+    "ffmaMix": ("exact-values",),
+    "fmax3": ("exact-values",),
+    "fsetp": ("exact-values",),
+    "redux": ("exact-values",),
+    "wgmma": ("exact-values",),
+}
+
 TARGET_INSTRUCTIONS = {
     ("gfx950", "cvtPack"): (("FloatPackBf16Expected",), ("v_cvt_pk_bf16",), ()),
 }

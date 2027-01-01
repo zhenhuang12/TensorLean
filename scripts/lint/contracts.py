@@ -6,7 +6,12 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
-from instructions import INSTRUCTIONS, STATEMENT_MODULES, TARGET_INSTRUCTIONS
+from instructions import (
+    INSTRUCTION_DIFFERENCES,
+    INSTRUCTIONS,
+    STATEMENT_MODULES,
+    TARGET_INSTRUCTIONS,
+)
 from lean_rows import LEAN_ROWS
 
 from lean import code_only
@@ -652,6 +657,7 @@ for row, shared_parts in INSTRUCTIONS.items():
             None,
             instruction_cases,
             sequence_cases,
+            INSTRUCTION_DIFFERENCES.get(row),
         )
 
 # `_bwd_preprocess` of AITER: for each PTX declaration the statement and the theorem. The statements hold of every place.
