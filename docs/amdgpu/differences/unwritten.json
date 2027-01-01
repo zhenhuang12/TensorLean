@@ -459,29 +459,6 @@
       "CK/FmhaBwdDQDKDVKernel"
     ]
   },
-  "gfx950 定长 Lk ≤ 256 时，16 位累加区的元素顺序与随后的 dq_shuffle 转换": {
-    "targets": [
-      "gfx950"
-    ],
-    "goals": [
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/cc284c516e/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_007c00fefd/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_f1c1de48c8/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_2547bedbce/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_5be3ae0a6d/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_c537daee20/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_1eb1a555e6/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/a432c8a67d/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/b2656a37e7/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/sm90_54aefe98c6/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/sm90_56970d1c5e/Goal.lean"
-    ],
-    "kernels": [
-      "AITER/fmha_bwd_hd128_bf16_a16_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_causal_br_a16_psskddv"
-    ]
-  },
   "CK 的首个反向 kernel：偏移、Delta 布局与头维度的范围未写": {
     "targets": [
       "gfx950",

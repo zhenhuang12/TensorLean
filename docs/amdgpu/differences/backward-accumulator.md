@@ -23,7 +23,7 @@
 
 确定性的 CK kernel 因此有两点与 PTX 不同：分片数随设备的 CU 数变化，没有掩码时，连续的若干 key 块归入一个分片，PTX 则轮流分配。有掩码时，CK 还会先交错 key 块的次序（[1644–1649](https://github.com/ROCm/composable_kernel/blob/6ea412f8eb7ee27cc0c976d6952a6d4d3e725901/include/ck_tile/ops/fmha/kernel/fmha_bwd_kernel.hpp#L1644-L1649)）。两边都把每个 key 块恰好计入一个分片（CK 一侧由源码得出，没有证明）。
 
-`a16` 之后使用的转换 kernel 是 `fmha_bwd_hd128_dq_shuffle`，不是 `dq_convert`（[gfx950 336](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/csrc/cpp_itfs/mha_bwd.cu#L336)）。它的累加区行数取整到 16，每行 128 列，元素顺序也可能不同（由名称推断）。这个顺序尚未成文，见 [unwritten.json](unwritten.json)。
+`a16` 之后使用的转换 kernel 是 `fmha_bwd_hd128_dq_shuffle`，不是 `dq_convert`（[gfx950 336](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/csrc/cpp_itfs/mha_bwd.cu#L336)）。它的累加区行数取整到 16，每行 128 列，元素顺序见 [accumulator-order.md](accumulator-order.md)。
 
 ## 实测
 
