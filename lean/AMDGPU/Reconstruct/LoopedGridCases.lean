@@ -57,7 +57,7 @@ theorem whole_checked_expected : WholeCheckedExpected := by
 theorem leave_ran : run (Code.ofEntries entries) [0] 100 [false]
     { regs := .launch [(126, 0xffffffff), (127, 0xffffffff)], pc := 0, olderVm := true } = .ok leave := by kernel_rfl
 
-theorem decoded (target : Target) : Decode.code target good = .ok entries := by
+theorem decoded (target : Target) : Decode.codeInMode target .standard good = .ok entries := by
   cases target <;> kernel_rfl
 
 theorem spaced (target : Target) : Instr.unspaced target (Decode.program entries) entries.length = [] := by
