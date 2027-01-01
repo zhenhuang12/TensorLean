@@ -145,7 +145,7 @@ theorem laneBit_of_spread {low high : Word} {lane : Fin 64} {holds : Bool}
   · rw [ite_eq_right side, half]; exact bit _ (by omega)
 
 theorem Graph.half_sound (wf : G.Wf) {id condition : Id} {source : Option (Fin 64)}
-    (h : G.half id = some (source, condition)) (lane : Fin 64) :
+    (h : G.maskHalf id = some (source, condition)) (lane : Fin 64) :
     G.value env id lane =
       if G.value env condition (source.getD lane) = 0 then 0 else 0xffffffff := by
   have inner : ∀ (k : Option (Fin 64)) (id : Id), (match G.get id with
@@ -169,7 +169,7 @@ theorem Graph.half_sound (wf : G.Wf) {id condition : Id} {source : Option (Fin 6
         rfl
       · cases h
     · cases h
-  unfold Graph.half at h
+  unfold Graph.maskHalf at h
   split at h
   rename_i k id' found
   split at found
@@ -191,7 +191,7 @@ theorem Graph.wideGuard_sound (wf : G.Wf) {log : Log (Option Wide)} (known : Kno
   | succ fuel ih =>
   intro id guard h
   unfold Graph.wideGuard at h
-  have side : ∀ (id : Id) (guard : WideGuard), ((G.half id).bind fun half =>
+  have side : ∀ (id : Id) (guard : WideGuard), ((G.maskHalf id).bind fun half =>
       (G.wideGuard log fuel half.2).map fun guard =>
         match half.1 with
         | some lane => guard.broadcast lane

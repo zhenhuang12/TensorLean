@@ -217,7 +217,7 @@ end WideGuard
 
 /-- A word whose bits are all the condition of a lane, which a kernel keeps as a half of a lane mask. The
 lane is given if it is the same for all. -/
-def Graph.half (G : Graph) (id : Id) : Option (Option (Fin 64) × Id) :=
+def Graph.maskHalf (G : Graph) (id : Id) : Option (Option (Fin 64) × Id) :=
   let (lane, id) := match G.get id with
     | some ⟨.atLane source, [a]⟩ => (some source, a)
     | _ => (none, id)
@@ -239,7 +239,7 @@ def Graph.wideGuard (G : Graph) (log : Log (Option Wide)) : Nat → Id → Optio
       let less (a b : Id) : Option WideGuard :=
         ((log.get a).join).bind fun x => ((log.get b).join).map fun y => ⟨Lanes.ones, some (x, y)⟩
       let side (id : Id) : Option WideGuard :=
-        (G.half id).bind fun half => (G.wideGuard log fuel half.2).map fun guard =>
+        (G.maskHalf id).bind fun half => (G.wideGuard log fuel half.2).map fun guard =>
           match half.1 with
           | some lane => guard.broadcast lane
           | none => guard
