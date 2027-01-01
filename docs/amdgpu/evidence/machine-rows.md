@@ -6,11 +6,11 @@
 
 | 状态 | 含义 | 行数 |
 | --- | --- | --- |
-| 可登记 | 该文件自身的义务都有命题和证明，由负责人复核后登记 | 13 |
-| 部分 | 有机器层定理，仍缺列出的义务 | 32 |
+| 差异待用户裁定 | 列出的 AMD 命题已证明，但与 PTX 命题不等价，由用户决定是否接受 | 18 |
+| 部分 | 有机器层定理，仍缺列出的义务 | 27 |
 | 未证 | 本分支没有该行自身的定理 | 7 |
 
-除「可登记」外各行保持 `todo`。本文件不改变清单状态。
+没有一行被确认为与 PTX 命题完全等价，所有行保持 `todo`。本文件不改变清单状态，也不是批准记录。
 
 ## 证书的结论
 
@@ -44,21 +44,21 @@ gfx950 捕获的 `attn_fwd` 按 `s17`（128 行一块的块号）分成两条路
 | [PtxSem/Semantics/ThreadState.lean](../../../lean/PtxSem/Semantics/ThreadState.lean) | 一个 wave 的寄存器、pc、状态、未完成操作 | `InactiveLaneExpected`、`ExecZeroExpected` | MODE 寄存器和其余用户 SGPR 未建模 | 部分 |
 | [PtxSem/Semantics/ThreadStep.lean](../../../lean/PtxSem/Semantics/ThreadStep.lean) | 每条指令的效果 | `Issue`、`Instr.effect`。原子操作的机器语义见 `AtomicOrderExpected`、`LanewiseExpected`、`CommutingExpected` | 依赖全部 `instr` 行。其余 64 位原子操作未解码 | 部分 |
 | [PtxSem/Semantics/WarpStep.lean](../../../lean/PtxSem/Semantics/WarpStep.lean) | 跨 lane 操作 | DPP、readlane、writelane、permlane、MFMA 有语义，命题在 `Lowering/Instr/CollectiveSpec.lean` | PTX 32 lane 的 warp 与 64 lane 的 wave 的对应未逐项完成 | 部分 |
-| [PtxSem/Semantics/CTAState.lean](../../../lean/PtxSem/Semantics/CTAState.lean) | workgroup 共享的状态和未完成操作 | `CtaStateExpected`，逐字段见「同步各行」 | tensor memory 分配器（`tmemLive`、`tmemClosed`、`pairHalves`）没有序列 | 部分 |
-| [PtxSem/Semantics/CTAStep.lean](../../../lean/PtxSem/Semantics/CTAStep.lean) | workgroup 的步进、屏障、出错、停滞 | `CtaStepExpected`，逐规则见「同步各行」 | `pairEarly` 没有序列。不带计数的编号屏障、`smemCopy` 只有状态和读写命题，没有整段代码的定理 | 部分 |
-| [PtxSem/Semantics/GridStep.lean](../../../lean/PtxSem/Semantics/GridStep.lean) | 多个 workgroup 在同一全局内存上交错 | `GridStepExpected` | `clc` 的多播回应没有整段代码的定理 | 部分 |
+| [PtxSem/Semantics/CTAState.lean](../../../lean/PtxSem/Semantics/CTAState.lean) | workgroup 共享的状态和未完成操作 | `CtaStateExpected`，逐字段见「同步各行」 | 命题已证，与 PTX 不等价。差异范围见「差异范围」 | 差异待用户裁定 |
+| [PtxSem/Semantics/CTAStep.lean](../../../lean/PtxSem/Semantics/CTAStep.lean) | workgroup 的步进、屏障、出错、停滞 | `CtaStepExpected`，逐规则见「同步各行」 | 命题已证，与 PTX 不等价。差异范围见「差异范围」 | 差异待用户裁定 |
+| [PtxSem/Semantics/GridStep.lean](../../../lean/PtxSem/Semantics/GridStep.lean) | 多个 workgroup 在同一全局内存上交错 | `GridStepExpected` | 命题已证，与 PTX 不等价。差异范围见「差异范围」。多播按 `RemoteCopyExpected` 逐个 CTA 转发，没有合成后的整体定理 | 差异待用户裁定 |
 | [PtxSem/Semantics/Launch.lean](../../../lean/PtxSem/Semantics/Launch.lean) | 初始寄存器、编号、kernarg、网格 | `MachineLaunchSpec` 的 position、work item、exec、identifier、kernarg、start 命题 | 描述符到 `Dispatch` 的联系、其余用户 SGPR、隐藏参数 | 部分 |
 | [PtxSem/Semantics/Memory.lean](../../../lean/PtxSem/Semantics/Memory.lean) | 字节、读写、带类型的值 | `WordsExpected`、`ArrayExpected`，类型化取值在 `Lowering` | 8、16 位访存有语义，尚无独立预期命题 | 部分 |
 | [PtxSem/Semantics/MemoryCells.lean](../../../lean/PtxSem/Semantics/MemoryCells.lean) | 不同位宽的访问互相一致 | `Memory.wordByte_read`、`Memory.read_write` | 每种访问位宽的命题和证明 | 部分 |
 | [PtxSem/Semantics/Structured/Accesses.lean](../../../lean/PtxSem/Semantics/Structured/Accesses.lean) | 每一步的访问，两个可执行主体之间的竞争 | `ConflictExpected`、`FootprintExpected`，两个原子操作之间不算竞争，顺序的影响由终态唯一性检查 | 异步拷贝的访问须裁定 | 部分 |
-| [PtxSem/Semantics/Structured/CTAStep.lean](../../../lean/PtxSem/Semantics/Structured/CTAStep.lean) | 同 CTAStep，另含无死锁 | `StructuredCtaExpected`、`DeadlockFreeExpected`、`EndsExpected` | 同 CTAStep | 部分 |
+| [PtxSem/Semantics/Structured/CTAStep.lean](../../../lean/PtxSem/Semantics/Structured/CTAStep.lean) | 同 CTAStep，另含无死锁 | `StructuredCtaExpected`、`DeadlockFreeExpected`、`EndsExpected` | 命题已证，与 PTX 不等价。差异范围见「差异范围」 | 差异待用户裁定 |
 | [PtxSem/Semantics/Structured/Fairness.lean](../../../lean/PtxSem/Semantics/Structured/Fairness.lean) | 执行主体、弱公平、终止 | `AgentExpected`、`DeadlockExpected`、`NoStuckExpected`、`TerminationExpected`，复核确认与 PTX 命题逐条对应 | 命题自身无缺。登记须等底层模型的前提补齐，包括启动描述符对 `TG_SPLIT` 和浮点模式的检查、NaN 载荷。可见性依据见 [memory-model.md](memory-model.md) | 部分 |
-| [PtxSem/Semantics/Structured/GridStep.lean](../../../lean/PtxSem/Semantics/Structured/GridStep.lean) | 同 GridStep，另含网格无死锁 | `StructuredGridExpected`、`DeadlockFreeExpected`、`EndsExpected` | 同 GridStep | 部分 |
-| [PtxSem/Semantics/Structured/Syntax.lean](../../../lean/PtxSem/Semantics/Structured/Syntax.lean) | 顺序、分支、循环 | `ConditionalExpected`、`LoopExpected`、`CountedLoopExpected`，顺序由 `Plan.Reaches` 的传递性给出 | 无。规则直接作用于解码后的指令，无须信任结构化翻译 | 可登记 |
+| [PtxSem/Semantics/Structured/GridStep.lean](../../../lean/PtxSem/Semantics/Structured/GridStep.lean) | 同 GridStep，另含网格无死锁 | `StructuredGridExpected`、`DeadlockFreeExpected`、`EndsExpected` | 命题已证，与 PTX 不等价。差异范围见「差异范围」 | 差异待用户裁定 |
+| [PtxSem/Semantics/Structured/Syntax.lean](../../../lean/PtxSem/Semantics/Structured/Syntax.lean) | 顺序、分支、循环 | `ConditionalExpected`、`LoopExpected`、`CountedLoopExpected`，顺序由 `Plan.Reaches` 的传递性给出 | 差异范围见「差异范围」。规则直接作用于解码后的指令，无须信任结构化翻译 | 差异待用户裁定 |
 | [PtxSem/Semantics/Structured/ThreadStep.lean](../../../lean/PtxSem/Semantics/Structured/ThreadStep.lean) | 一个 wave 按程序顺序执行 | `NextUniqueExpected`、`IssuedExpected`、`ConditionalExpected`、`LoopExpected` | `sexec` 复用 `execG`，依赖全部 `instr` 行 | 部分 |
 | [PtxSemSemantics.lean](../../../lean/PtxSemSemantics.lean) | 语义的汇总入口 | 无 | 须等语义各行完成 | 未证 |
 | [Reconstruct/Bridge.lean](../../../lean/Reconstruct/Bridge.lean) | 符号取值与执行一致 | `StepExpected`、`RunExpected`、`CodeExpected`、`RegisterValueExpected`、`EffectExpected`、`TreeValueExpected`、`IntegerValueExpected`、`ExactInstructionsExpected` | `SymInterp.ofExec`、`exactFloatInterp_ofExec` 没有同形的 AMD 命题 | 部分 |
-| [Reconstruct/GridBridge.lean](../../../lean/Reconstruct/GridBridge.lean) | 结束时的内存满足规格的 `post` 与 `frame` | `PostExpected`、`FrameExpected`、`ChangedExpected`、`FinalUniqueExpected`、`GridExpected`、`ComposedGridExpected`、`SummaryExpected`、`ElementExpected`、`PathsGridExpected`（每个 wave 各走自己的路径，循环次数任意，可先于其他 wave 结束）、`PathsMeetsExpected`（含等待状态）、`FlowGridExpected`、`FlowMeetsExpected`（同一工作组走同一路径时由 `flows` 判定 LDS）、`ContentExpected`（各区间的 LDS 内容存在且唯一）、`LeavesExpected`、`LdsLeavesExpected`、`PathStoresExpected`、`RowsGridExpected`（解码后的程序，每次循环含两个屏障、LDS 交换和全局写，网格大小、行数、步长、指针任意，逐字终值与未写字节不变，两个目标都适用）、`WholeCheckedExpected`（1 个接受例、3 个拒绝例） | 无。例子为验证器测试程序。循环程序中的原子更新和读回本 wave 所写全局内存不被接受，PTX 的 `gridReadsSeeInitial` 同样要求读到初始值 | 可登记 |
+| [Reconstruct/GridBridge.lean](../../../lean/Reconstruct/GridBridge.lean) | 结束时的内存满足规格的 `post` 与 `frame` | `PostExpected`、`FrameExpected`、`ChangedExpected`、`FinalUniqueExpected`、`GridExpected`、`ComposedGridExpected`、`SummaryExpected`、`ElementExpected`、`PathsGridExpected`（每个 wave 各走自己的路径，循环次数任意，可先于其他 wave 结束）、`PathsMeetsExpected`（含等待状态）、`FlowGridExpected`、`FlowMeetsExpected`（同一工作组走同一路径时由 `flows` 判定 LDS）、`ContentExpected`（各区间的 LDS 内容存在且唯一）、`LeavesExpected`、`LdsLeavesExpected`、`PathStoresExpected`、`RowsGridExpected`（解码后的程序，每次循环含两个屏障、LDS 交换和全局写，网格大小、行数、步长、指针任意，逐字终值与未写字节不变，两个目标都适用）、`WholeCheckedExpected`（1 个接受例、3 个拒绝例） | 差异范围见「差异范围」。例子为验证器测试程序。循环程序中的原子更新和读回本 wave 所写全局内存不被接受，PTX 的 `gridReadsSeeInitial` 同样要求读到初始值 | 差异待用户裁定 |
 | [Reconstruct/FootprintCert.lean](../../../lean/Reconstruct/FootprintCert.lean) | 由程序推导读写范围 | `Footprint.CheckExpected`（LDS 范围）、`Footprint.RoutesExpected`（工作组走不同分支）、`Separation.CheckExpected`、`CandidatesExpected`（多层 `select` 的偏移）与两处 `DecisionExpected`、`LoopedExpected`（带循环的 LDS 范围）、`FootprintExpected`、`FrameExpected`、`ChangedExpected` | 由代码推导全局读取范围。带循环的程序没有全局范围检查 | 部分 |
 | [Reconstruct/FootprintCertExt.lean](../../../lean/Reconstruct/FootprintCertExt.lean) | 由程序推导读写范围 | `Footprint.CheckExpected`（LDS 范围）、`Footprint.RoutesExpected`（工作组走不同分支）、`Separation.CheckExpected`、`CandidatesExpected`（多层 `select` 的偏移）与两处 `DecisionExpected`、`LoopedExpected`（带循环的 LDS 范围）、`FootprintExpected`、`FrameExpected`、`ChangedExpected` | 由代码推导全局读取范围。带循环的程序没有全局范围检查 | 部分 |
 | [Reconstruct/FootprintCertT.lean](../../../lean/Reconstruct/FootprintCertT.lean) | 由程序推导读写范围 | `Footprint.CheckExpected`（LDS 范围）、`Footprint.RoutesExpected`（工作组走不同分支）、`Separation.CheckExpected`、`CandidatesExpected`（多层 `select` 的偏移）与两处 `DecisionExpected`、`LoopedExpected`（带循环的 LDS 范围）、`FootprintExpected`、`FrameExpected`、`ChangedExpected` | 由代码推导全局读取范围。带循环的程序没有全局范围检查 | 部分 |
@@ -66,53 +66,71 @@ gfx950 捕获的 `attn_fwd` 按 `s17`（128 行一块的块号）分成两条路
 | [Reconstruct/StructuralCert.lean](../../../lean/Reconstruct/StructuralCert.lean) | 程序摘要与执行一致 | `PhasesExpected` 接受逐点给出的执行 | AMD 摘要类型、回放、tactic | 未证 |
 | [Reconstruct/StructuralReplay.lean](../../../lean/Reconstruct/StructuralReplay.lean) | 程序摘要与执行一致 | `PhasesExpected` 接受逐点给出的执行 | AMD 摘要类型、回放、tactic | 未证 |
 | [Reconstruct/StructuralTactic.lean](../../../lean/Reconstruct/StructuralTactic.lean) | 程序摘要与执行一致 | `PhasesExpected` 接受逐点给出的执行 | AMD 摘要类型、回放、tactic | 未证 |
-| [Reconstruct/Summary.lean](../../../lean/Reconstruct/Summary.lean) | 程序摘要与执行一致 | `SummaryExpected`、`WritesExpected`、`FinalMemoryExpected`、`ElementExpected`，带循环时为 `PathStoresExpected`（iff）、`LeavesExpected`（iff）、`RunElementExpected`（iff，每个写入对应张量的一个元素）、`PathsMeetsExpected`、`RowsGridExpected` | 无。例子为验证器测试程序。循环程序中的原子更新和读回本 wave 所写全局内存不被接受，PTX 的 `gridReadsSeeInitial` 同样要求读到初始值 | 可登记 |
+| [Reconstruct/Summary.lean](../../../lean/Reconstruct/Summary.lean) | 程序摘要与执行一致 | `SummaryExpected`、`WritesExpected`、`FinalMemoryExpected`、`ElementExpected`，带循环时为 `PathStoresExpected`（iff）、`LeavesExpected`（iff）、`RunElementExpected`（iff，每个写入对应张量的一个元素）、`PathsMeetsExpected`、`RowsGridExpected` | 差异范围见「差异范围」。例子为验证器测试程序。循环程序中的原子更新和读回本 wave 所写全局内存不被接受，PTX 的 `gridReadsSeeInitial` 同样要求读到初始值 | 差异待用户裁定 |
 | [Reconstruct/SummaryTactic.lean](../../../lean/Reconstruct/SummaryTactic.lean) | 程序摘要与执行一致 | `PhasesExpected` 接受逐点给出的执行 | AMD 摘要类型、回放、tactic | 未证 |
 | [Reconstruct/StmtCert.lean](../../../lean/Reconstruct/StmtCert.lean) | 程序摘要与执行一致 | `PhasesExpected` 接受逐点给出的执行 | AMD 摘要类型、回放、tactic | 未证 |
 | [Reconstruct/StmtElab.lean](../../../lean/Reconstruct/StmtElab.lean) | 程序摘要与执行一致 | `PhasesExpected` 接受逐点给出的执行 | AMD 摘要类型、回放、tactic | 未证 |
 | [Reconstruct/Disproof.lean](../../../lean/Reconstruct/Disproof.lean) | 具体反例推翻目标 | `ScheduleExpected`、`RefutationExpected`、`CycleExpected`、`IssuedByExpected`、`CertificateRefutationExpected`、`WordsExpected`、`ArrayExpected` | `MemIntFits` 与参数查找的对应，具体环境下的符号求值，直接否定公平终止的定理 | 部分 |
-| [Reconstruct/DlfDrf/BarSyncLoopDrf.lean](../../../lean/Reconstruct/DlfDrf/BarSyncLoopDrf.lean) | 循环内屏障的无竞争 | `WalkExpected`（iff，代码段图上的任意路径）、`FlowExpected`、`FlowsExpected`、`CrossedExpected`、`OlderExpected`、`CarriesExpected`、`EventsExpected`（未完成操作跨屏障）、`LoopedExpected`、`LoopsExpected`、`TurnsExpected`、`TurnsCheckedExpected`（解码后的三缓冲轮换循环，1 个接受例、3 个拒绝例）。真实例子为 gfx950 `bwd_kernel_fused_noncausal`，两个循环的次数任意 | 无。一次运行结束时不得有未完成的 LDS 操作 | 可登记 |
+| [Reconstruct/DlfDrf/BarSyncLoopDrf.lean](../../../lean/Reconstruct/DlfDrf/BarSyncLoopDrf.lean) | 循环内屏障的无竞争 | `WalkExpected`（iff，代码段图上的任意路径）、`FlowExpected`、`FlowsExpected`、`CrossedExpected`、`OlderExpected`、`CarriesExpected`、`EventsExpected`（未完成操作跨屏障）、`LoopedExpected`、`LoopsExpected`、`TurnsExpected`、`TurnsCheckedExpected`（解码后的三缓冲轮换循环，1 个接受例、3 个拒绝例）。真实例子为 gfx950 `bwd_kernel_fused_noncausal`，两个循环的次数任意 | 差异范围见「差异范围」。一次运行结束时不得有未完成的 LDS 操作 | 差异待用户裁定 |
 | [Reconstruct/DlfDrf/CertCore.lean](../../../lean/Reconstruct/DlfDrf/CertCore.lean) | 线程间字节区间分离的检查器 | `Timeline.DecisionExpected`、`Separation.DecisionExpected`，都是 iff | 两个检查器的输入来自符号运行，没有 `SafeFromIssue` 一类的条件定理 | 部分 |
 | [Reconstruct/DlfDrf/DrfModel.lean](../../../lean/Reconstruct/DlfDrf/DrfModel.lean) | 无竞争程序顺序一致，读值与终值唯一 | `ReadUniqueExpected`、`SequentialExpected`、`FinalUniqueExpected`、`AtomicOrderExpected` | LLVM 公理化内存模型与 `Machine.Visible` 之间没有形式化联系，机器模型按文档条文人工核对 | 部分 |
-| [Reconstruct/DlfDrf/FwdPipe2D.lean](../../../lean/Reconstruct/DlfDrf/FwdPipe2D.lean) | 二维流水线无死锁、终止、无竞争 | `FwdPipe2DExpected` | 无 | 可登记 |
+| [Reconstruct/DlfDrf/FwdPipe2D.lean](../../../lean/Reconstruct/DlfDrf/FwdPipe2D.lean) | 二维流水线无死锁、终止、无竞争 | `FwdPipe2DExpected` | 差异范围见「差异范围」 | 差异待用户裁定 |
 | [Reconstruct/DlfDrf/LoopDrf.lean](../../../lean/Reconstruct/DlfDrf/LoopDrf.lean) | 循环内多缓冲的无竞争 | `WalkExpected`（iff，代码段图上的任意路径）、`FlowExpected`、`FlowsExpected`、`CrossedExpected`、`OlderExpected`、`CarriesExpected`、`EventsExpected`（未完成操作跨屏障）、`TurnsExpected`、`LoopedGlobalExpected` | 以屏障同步的部分已完成。以轮询计数器同步、且缓冲地址由寄存器按轮变化的解码代码还没有检查器，现有 `GearedExpected` 要求每轮地址相同 | 部分 |
-| [Reconstruct/DlfDrf/MbarSyncReplay.lean](../../../lean/Reconstruct/DlfDrf/MbarSyncReplay.lean) | 带循环程序的全局写单写者 | `Separation.RunsExpected`、`PassesExpected`、`LoopedGlobalExpected`（各循环次数任意，同一工作组的 wave 可在不同轮离开循环，写入都在输出张量之内）、`Separation.DecisionExpected`（iff）、`RowsExpected`、`RowsCheckedExpected`（解码后的带循环程序，1 个接受例、4 个拒绝例） | 无。例子为验证器测试程序，真实 kernel 的带循环回放还没有 | 可登记 |
-| [Reconstruct/DlfDrf/Mqa2LoopModel.lean](../../../lean/Reconstruct/DlfDrf/Mqa2LoopModel.lean) | 两层循环流水线无死锁、终止、无竞争 | `Mqa2LoopModelExpected`、`NestExpected` | 无 | 可登记 |
-| [Reconstruct/DlfDrf/MqaPipe.lean](../../../lean/Reconstruct/DlfDrf/MqaPipe.lean) | 启动时给出次数的流水线无死锁、无竞争、单写者 | `RoutineExpected`、`RoutineEndsExpected`、`OneWriterExpected`、`TransportExpected`、`RingLoopExpected` | 无 | 可登记 |
-| [Reconstruct/DlfDrf/MqaPipeModel.lean](../../../lean/Reconstruct/DlfDrf/MqaPipeModel.lean) | 多环流水线无死锁、终止、无竞争 | `MqaPipeModelExpected` | 无 | 可登记 |
-| [Reconstruct/DlfDrf/NestedBarLoopDrf.lean](../../../lean/Reconstruct/DlfDrf/NestedBarLoopDrf.lean) | 两层循环内屏障的无竞争 | `WalkExpected`（iff，代码段图上的任意路径）、`FlowExpected`、`FlowsExpected`、`CrossedExpected`、`OlderExpected`、`CarriesExpected`、`EventsExpected`（未完成操作跨屏障）、`InnerExpected`、`InnerCheckedExpected`（解码后的两层循环，每次外层的内层次数可以不同，2 个接受例、2 个拒绝例）、`CarryRaceExpected`（未等待的操作会竞争） | 无 | 可登记 |
+| [Reconstruct/DlfDrf/MbarSyncReplay.lean](../../../lean/Reconstruct/DlfDrf/MbarSyncReplay.lean) | 带循环程序的全局写单写者 | `Separation.RunsExpected`、`PassesExpected`、`LoopedGlobalExpected`（各循环次数任意，同一工作组的 wave 可在不同轮离开循环，写入都在输出张量之内）、`Separation.DecisionExpected`（iff）、`RowsExpected`、`RowsCheckedExpected`（解码后的带循环程序，1 个接受例、4 个拒绝例） | 差异范围见「差异范围」。例子为验证器测试程序，真实 kernel 的带循环回放还没有 | 差异待用户裁定 |
+| [Reconstruct/DlfDrf/Mqa2LoopModel.lean](../../../lean/Reconstruct/DlfDrf/Mqa2LoopModel.lean) | 两层循环流水线无死锁、终止、无竞争 | `Mqa2LoopModelExpected`、`NestExpected` | 差异范围见「差异范围」 | 差异待用户裁定 |
+| [Reconstruct/DlfDrf/MqaPipe.lean](../../../lean/Reconstruct/DlfDrf/MqaPipe.lean) | 启动时给出次数的流水线无死锁、无竞争、单写者 | `RoutineExpected`、`RoutineEndsExpected`、`OneWriterExpected`、`TransportExpected`、`RingLoopExpected` | 差异范围见「差异范围」 | 差异待用户裁定 |
+| [Reconstruct/DlfDrf/MqaPipeModel.lean](../../../lean/Reconstruct/DlfDrf/MqaPipeModel.lean) | 多环流水线无死锁、终止、无竞争 | `MqaPipeModelExpected` | 差异范围见「差异范围」 | 差异待用户裁定 |
+| [Reconstruct/DlfDrf/NestedBarLoopDrf.lean](../../../lean/Reconstruct/DlfDrf/NestedBarLoopDrf.lean) | 两层循环内屏障的无竞争 | `WalkExpected`（iff，代码段图上的任意路径）、`FlowExpected`、`FlowsExpected`、`CrossedExpected`、`OlderExpected`、`CarriesExpected`、`EventsExpected`（未完成操作跨屏障）、`InnerExpected`、`InnerCheckedExpected`（解码后的两层循环，每次外层的内层次数可以不同，2 个接受例、2 个拒绝例）、`CarryRaceExpected`（未等待的操作会竞争） | 差异范围见「差异范围」 | 差异待用户裁定 |
 | [Reconstruct/DlfDrf/PipeBridge.lean](../../../lean/Reconstruct/DlfDrf/PipeBridge.lean) | 由代码得到调度条件 | `WheelExpected`、`WheelEndsExpected`、`WheelCasesExpected`（同一程序文本，次数为寄存器的任意 32 位值）、`SetupExpected`、`SetupEndsExpected`、`RoutineExpected` | 由内核参数算出循环次数的前导代码（PTX 的 `dgPersistent_*`、`nonCausalMagicDiv80_*` 一类）。循环内拷贝的地址须每轮相同。循环内不得有 `s_barrier` | 部分 |
-| [Reconstruct/DlfDrf/PipeDlf.lean](../../../lean/Reconstruct/DlfDrf/PipeDlf.lean) | 一次检查推出任意次数的调度条件、无死锁与终止 | `TrainExpected`、`TrainFinishesExpected`、`TrainCasesExpected`（对应 `checkAll`，每个 wave 的次数为自己的 `rate*q+extra`）、`GearedExpected`、`GearedEndsExpected`、`GearedCasesExpected`（同一结论用于解码后的程序）、`BytesExpected`、`SpreadExpected`、`BytesCasesExpected`（按字节计数）、`PeriodExpected`、`ListingExpected`（给定次数，iff）、`FinishesExpected`、`NoStuckExpected`、`TerminationExpected`，反例 `CircularExpected`、`LappingExpected` | 无 | 可登记 |
+| [Reconstruct/DlfDrf/PipeDlf.lean](../../../lean/Reconstruct/DlfDrf/PipeDlf.lean) | 一次检查推出任意次数的调度条件、无死锁与终止 | `TrainExpected`、`TrainFinishesExpected`、`TrainCasesExpected`（对应 `checkAll`，每个 wave 的次数为自己的 `rate*q+extra`）、`GearedExpected`、`GearedEndsExpected`、`GearedCasesExpected`（同一结论用于解码后的程序）、`BytesExpected`、`SpreadExpected`、`BytesCasesExpected`（按字节计数）、`PeriodExpected`、`ListingExpected`（给定次数，iff）、`FinishesExpected`、`NoStuckExpected`、`TerminationExpected`，反例 `CircularExpected`、`LappingExpected` | 差异范围见「差异范围」 | 差异待用户裁定 |
 | [Reconstruct/DlfDrf/PipeDrf2D.lean](../../../lean/Reconstruct/DlfDrf/PipeDrf2D.lean) | 二维循环的无竞争 | `WalkExpected`（iff，代码段图上的任意路径）、`FlowExpected`、`FlowsExpected`、`CrossedExpected`、`OlderExpected`、`CarriesExpected`、`EventsExpected`（未完成操作跨屏障）、`InnerExpected` | 同 LoopDrf，缺轮询同步下地址按轮变化的情形 | 部分 |
 | [Reconstruct/DlfDrf/ProofTrack.lean](../../../lean/Reconstruct/DlfDrf/ProofTrack.lean) | 逐同步对象组合无死锁，跟踪无竞争 | `PhasesExpected`、`ConflictExpected`、`NoStuckExpected`、`TerminationExpected` | AMD 证明跟踪器 | 部分 |
-| [Reconstruct/DlfDrf/SimdVec.lean](../../../lean/Reconstruct/DlfDrf/SimdVec.lean) | 所有线程的 32 位算术一次求值 | 64 个 lane 的对应实现 `LaneWord`，命题为 `LanesSpec` 的 `ReadExpected`、`BitwiseExpected`、`ArithmeticExpected`、`ShiftExpected`、`CompareExpected`、`SelectExpected`、`TableExpected`、`MaskExpected`，由 `Reconstruct.LanesSound` 证明 | 无 | 可登记 |
+| [Reconstruct/DlfDrf/SimdVec.lean](../../../lean/Reconstruct/DlfDrf/SimdVec.lean) | 所有线程的 32 位算术一次求值 | 64 个 lane 的对应实现 `LaneWord`，命题为 `LanesSpec` 的 `ReadExpected`、`BitwiseExpected`、`ArithmeticExpected`、`ShiftExpected`、`CompareExpected`、`SelectExpected`、`TableExpected`、`MaskExpected`，由 `Reconstruct.LanesSound` 证明 | 差异范围见「差异范围」 | 差异待用户裁定 |
 | [Reconstruct/DlfDrf/Summary.lean](../../../lean/Reconstruct/DlfDrf/Summary.lean) | 同步与访存摘要及其正确性 | `LoopedExpected`、`PartsExpected`、`Timeline.PlanExpected`、`NoStuckExpected`、`PathsGridExpected`（每个 wave 各走自己的路径，循环次数任意，可先于其他 wave 结束）、`PathsMeetsExpected`（含等待状态）、`FlowGridExpected`、`FlowMeetsExpected`（同一工作组走同一路径时由 `flows` 判定 LDS）、`ContentExpected`（各区间的 LDS 内容存在且唯一）、`LeavesExpected`、`LdsLeavesExpected`、`PathStoresExpected`、`FlowCleanExpected` | 以轮询计数器同步的代码还不能归约到 `PathsGridExpected`。两个 wave 共享同一写入时，LDS 检查接受，整个网格的定理尚不接受 | 部分 |
 | [Reconstruct/DlfDrf/SyncModel.lean](../../../lean/Reconstruct/DlfDrf/SyncModel.lean) | 屏障相位、先后关系、无死锁、终止 | `PhasesExpected`、`ConflictExpected`、`NoStuckExpected`、`TerminationExpected`。`NoStuckExpected` 对任意程序成立，不需要相位条件。跨屏障未完成的操作见 `CarryExpected`、`CarryRaceExpected` | `Before` 关系没有独立的 AMD 命题。mbarrier 等对象须裁定 | 部分 |
-| [Reconstruct/DlfDrf/TileModeDrf.lean](../../../lean/Reconstruct/DlfDrf/TileModeDrf.lean) | 多种写入模式的全局写分离 | `RegionsExpected`、`Separation.CheckExpected`、`Separation.RoutesExpected`、`Separation.DecisionExpected`、`LaunchUniformExpected`、`Separation.RunsExpected`、`LoopedGlobalExpected`（写入模式由循环次数或所在代码段区分，各 wave 次数可不同）。工作组按坐标走不同分支的真实例子为 gfx950 `attn_fwd` 的 `grid` | 无。循环次数区分的例子为验证器测试程序 `RowsExpected` | 可登记 |
+| [Reconstruct/DlfDrf/TileModeDrf.lean](../../../lean/Reconstruct/DlfDrf/TileModeDrf.lean) | 多种写入模式的全局写分离 | `RegionsExpected`、`Separation.CheckExpected`、`Separation.RoutesExpected`、`Separation.DecisionExpected`、`LaunchUniformExpected`、`Separation.RunsExpected`、`LoopedGlobalExpected`（写入模式由循环次数或所在代码段区分，各 wave 次数可不同）。工作组按坐标走不同分支的真实例子为 gfx950 `attn_fwd` 的 `grid` | 差异范围见「差异范围」。循环次数区分的例子为验证器测试程序 `RowsExpected` | 差异待用户裁定 |
 | [Reconstruct/DlfDrf/TrackedDrf.lean](../../../lean/Reconstruct/DlfDrf/TrackedDrf.lean) | 逐对访问的无竞争回放 | `LoopedExpected`、`Timeline.DecisionExpected` | 同一 wave 对两个 wave 的共享写以外的重叠一律拒绝 | 部分 |
+
+## 差异范围
+
+下表列出已证命题与 PTX 命题的每处已知差异。
+
+| 行 | 差异 |
+| --- | --- |
+| Structured/Syntax | PTX 定义 `Stmt`，证书可以对结构化程序陈述。AMD 没有结构化程序，命题针对解码后的分支指令。没有从 `Stmt` 到 AMD 代码的翻译，也没有它的正确性命题 |
+| CTAState、CTAStep、Structured/CTAStep | 1. 代替指令的序列由程序中的代码完成，命题只适用于按该序列写成的程序，别的写法需要另证。2. 一个 lane 代表一个 warp，该 warp 独占一个 wave。3. 不带计数的编号屏障少于 2^32-2 轮，带计数的计数器和分配器的轮数不得回绕（`round + 1 < 2^32`，成对操作为 `512 * (round + 2) ≤ 2^32`）。PTX 无此上限。4. `smemCopy` 需要目标 workgroup 有接收代码，数据经全局内存中转。PTX 由发出方单独完成。5. PTX 的成对分配允许提前返回（`pairEarly`），AMD 序列从不提前返回。6. 程序中其他指令不得改写序列所用的字。7. mbarrier 的字只保存相位奇偶和剩余到达数，缺少的字节记为缺少的到达。8. `clcFailed`、`tmemClosed` 在 PTX 中标记未定义行为，AMD 没有对应状态。9. 代码中每条指令占正的字节数。10. PTX 的死锁是停滞，AMD 轮询上的死锁是循环，无死锁的命题因此在弱公平下陈述 |
+| GridStep、Structured/GridStep | `try_cancel` 在 PTX 中使被取消的 cluster 不启动。两个 AMD 目标不能取消启动，对应的 workgroup 仍会启动并至少领取一次编号。已证各 cluster 的工作恰好做一次。多播见上表。其余同上一行 |
+| GridBridge、Reconstruct/Summary | PTX 由 `KernelSummary` 的静态条件推出 `post`。AMD 对带循环的程序另要求调用者证明分支判定、全局地址范围和全局单写者。带循环的命题不接受全局原子更新，也不接受读回本 wave 写过的全局内存。PTX 的值为理想数或标签，AMD 为位 |
+| BarSyncLoopDrf、NestedBarLoopDrf | PTX 的检查器作用于 `DrfSummary`，结论为 `TrackedSharedDRF`，包含 `cp.async` 的分组等待。AMD 检查器作用于解码代码的路径，结论为 LDS 访问无竞争。后面还有代码的代码段结束时不得有未完成的 LDS 操作。两个 wave 共享同一写入时，LDS 检查接受，网格定理还不接受 |
+| MbarSyncReplay | PTX 检查同一视图的写入跨度与字节数一致。AMD 检查每个地址属于张量的哪个元素，并要求张量互不重叠。前提不同，两者互不蕴含 |
+| TileModeDrf | PTX 的写入模式由 `DrfSummary` 的字段给出。AMD 由解码代码的路径给出，并要求工作组的路径由启动寄存器或循环次数决定 |
+| PipeDlf | PTX 的 `checkAll` 直接检查仿射式。AMD 检查有限个 `q` 与三个窗口。每个计数器每相位的到达数固定，到达数随相位变化时须把部分到达重复若干次。按字节计数换成按拷贝次数计数。反向（不满足条件必有死锁）没有命题 |
+| FwdPipe2D、MqaPipeModel、Mqa2LoopModel、MqaPipe | PTX 的模型对应 NV kernel 的固定常数和 warp 分工。AMD 为同样形状的参数化流水线，PTX 的 warp 内屏障和拷贝线程并入一个 wave，每个 wave 64 个 lane 拷贝 256 字节，循环内拷贝的地址每轮相同 |
+| SimdVec | PTX 的向量对应线程数任意的表。AMD 为一个 wave 的 64 个 lane，网格中各 wave 分别求值 |
 
 ## 同步各行
 
-两个目标没有 mbarrier、编号屏障、cluster 屏障、拷贝引擎和 `try_cancel` 的指令。下表逐项列出代替它们的指令序列所满足的命题。五个状态与步进行的命题由 [CtaRules.lean](../../../lean/AMDGPU/Reconstruct/CtaRules.lean) 和 [GridRules.lean](../../../lean/AMDGPU/Reconstruct/GridRules.lean) 声明。这五行没有登记建议。`PipeDlf`、`FwdPipe2D`、`MqaPipeModel`、`Mqa2LoopModel`、`MqaPipe` 建议登记。
+两个目标没有 mbarrier、编号屏障、cluster 屏障、拷贝引擎和 `try_cancel` 的指令。下表逐项列出代替它们的指令序列所满足的命题。五个状态与步进行的命题由 [CtaRules.lean](../../../lean/AMDGPU/Reconstruct/CtaRules.lean) 和 [GridRules.lean](../../../lean/AMDGPU/Reconstruct/GridRules.lean) 声明。命题与 PTX 的差异见上一节。
 
 | 行 | PTX 声明 | AMD 命题 | 差异 |
 | --- | --- | --- | --- |
 | CTAState | `shared`、`global`、`inflight` | `LdsVisibleExpected`、`StaleExpected`、`VectorOrderExpected`、`GroupedCompleteExpected` | 每个 wave 有自己的队列，没有 workgroup 级的队列 |
 | CTAState | `mbar`、`MBar.tx` | `InitRowExpected`、`PhaseWordExpected`、`DeferredArrivalExpected` | LDS 中一个字只保存相位奇偶与已到达数。缺少的字节记为缺少的到达 |
-| CTAState | `bars`、`BarRound` | `NamedBarrierExpected`、`WarpBarrierExpected` | 带计数时用一个计数字，不带计数时每个 warp 一个字，少于 2^32-2 轮 |
+| CTAState | `bars`、`BarRound` | `NamedBarrierExpected`、`WarpBarrierExpected`、`NumberedBarrierExpected` | 带计数时用一个计数字，不带计数时每个 warp 一个字，少于 2^32-2 轮 |
+| CTAState | `Launch.mapa` | `MapaExpected` | 地址的高位为 CTA 的 rank，低 24 位为 LDS 中的位置 |
 | CTAState | `clusterGen`、`clusterWarps`、`clusterArrival` | `RoundsExpected` | 计数字在全局内存中，各 workgroup 共用 |
-| CTAState | `tmem`、`tmemLive`、`tmemClosed`、`pairHalves` | `TileHolderExpected` | 累加器放在寄存器中。分配器没有序列，见下文 |
+| CTAState | `tmem`、`tmemLive`、`tmemClosed`、`pairHalves` | `TileHolderExpected`、`ColumnsExpected` | 累加器放在寄存器中。全局内存的一个字保存两个 CTA 的占用列数。`relinquish` 不改变它，`tmemClosed` 没有对应 |
 | CTAStep | `thread`、`warp` | `AgentExpected`、`LocalityExpected`、`ArriveRowExpected`、`TestRowExpected`、`StepRulesExpected`、`EnabledExpected` | `StepRulesExpected` 证明任意次到达与等待的执行都是 PTX 规则的序列，不需要计划。`MixedEndsExpected`、`MixedSeparateExpected`、`SectionsEndExpected` 允许同一程序混用 `s_barrier` 与轮询 |
-| CTAStep | `barFire` | `Machine.BarrierExpected`、`BarRowExpected`、`NamedArrivalsExpected` | 编号屏障的最后一次到达同时完成本轮 |
+| CTAStep | `barFire` | `Machine.BarrierExpected`、`BarRowExpected`、`NamedArrivalsExpected`、`ArriveCodeExpected`、`LeaveCodeExpected`、`WaitCodeExpected` | 编号屏障的最后一次到达同时完成本轮 |
 | CTAStep | `clusterFire` | `ArriveExpected`、`PollExpected`、`RoundsExpected` | 同上 |
 | CTAStep | `asyncComplete`：`asyncCopy`、`cpAsyncArrive` | `AsyncCopyExpected`、`EveryWaitExpected`、`ArriveRowExpected` | 由发出拷贝的 wave 完成 |
 | CTAStep | `asyncComplete`：`bulkCopy`、`bulkStore`、`tensorLoad`、`tensorStore`、`bulkReduce` | `TensorRowExpected`、`TensorReduceExpected`、`HandOffExpected`、`OwnedExpected` | `HandOffExpected` 证明等待方读到的就是写入方到达时留下的字节 |
-| CTAStep | `asyncComplete`：`smemCopy` | `RemoteExpected`、`AddZeroExpected` | 经全局内存中转，读取方用加 0 的原子操作读取，避开向量缓存的旧值。三步合成的代码定理待补 |
+| CTAStep | `asyncComplete`：`smemCopy` | `RemoteCopyExpected`、`RemoteExpected`、`AddZeroExpected` | 经全局内存中转，目标 workgroup 须有接收代码。读取方用加 0 的原子操作读取，避开向量缓存的旧值 |
 | CTAStep | `asyncComplete`：`wgmma`、`tcMma`、`tcLd`、`tcSt`、`tcCp`、`tcCommit` | `WarpProductExpected`、`TileLoadExpected`、`TileStoreExpected`、`LoadWordsExpected`、`ArriveRowExpected` | 矩阵指令按发出次序读写寄存器，没有未完成操作 |
 | CTAStep | `CTAGoesWrong`、`CTAStuck` | `NoExcessExpected`、`SeparateExpected`、`NoStuckExpected`、`EndsExpected` | 到达过多在有计划的程序中不会发生。计数器上的死锁表现为循环，不是停滞 |
-| CTAStep | `pairEarly` | 无 | 没有序列，见下文 |
+| CTAStep | `allocOp`、`PairOp`、`pairEarly` | `AllocExpected`、`DeallocExpected`、`PairedExpected` | 成对操作等到两半都到达才返回。PTX 允许提前返回，AMD 序列不采用 |
 | GridStep | `cta`、`GridGoesWrong`、`GridStuck` | `GridStepExpected` | 无 |
-| GridStep | `clc`、`LaunchPhase`、`cancel` | `AtomRowExpected`、`ClaimsExpected`、`ClusterNumberExpected`、`CancelingWorkExpected`、`ClaimedWorkExpected`、`CancelingExtremesExpected` | 不能取消启动。PTX 中被取消的 cluster 不执行任何指令，AMD 上占其位置的 workgroup 仍会启动，至少领取一个编号，并且必须结束后 dispatch 才结束。`ClaimedWorkExpected` 证明各 cluster 的工作恰好做一次，总量与 PTX 的任意取消方式相同，另有每个领取者恰好一次领空。领空之后不再领取是对程序的要求 |
+| GridStep | `clc`、`LaunchPhase`、`cancel` | `TryCancelExpected`、`AnswerExpected`、`AtomRowExpected`、`ClaimsExpected`、`ClusterNumberExpected`、`CancelingWorkExpected`、`ClaimedWorkExpected`、`CancelingExtremesExpected` | 不能取消启动。PTX 中被取消的 cluster 不执行任何指令，AMD 上占其位置的 workgroup 仍会启动，至少领取一个编号，并且必须结束后 dispatch 才结束。`ClaimedWorkExpected` 证明各 cluster 的工作恰好做一次，总量与 PTX 的任意取消方式相同，另有每个领取者恰好一次领空。领空之后不再领取是对程序的要求 |
 | Structured/CTAStep | `SCTADeadlockFree`、`not_stuck` | `StructuredCtaExpected`、`DeadlockFreeExpected` | AMD 命题直接针对解码后的指令 |
 | Structured/GridStep | `SGridDeadlockFree`、`SGridConfig.Finished` | `StructuredGridExpected`、`DeadlockFreeExpected`、`TerminationExpected` | 同上。wave 可属于不同 workgroup |
 | DlfDrf/PipeDlf | `AffSpec.checkAll` 推出 `DeadlockFree`、`Terminates` | `TrainExpected`、`TrainFinishesExpected`、`GearedEndsExpected`、`BytesExpected`、`SpreadExpected`、`ListingExpected` | 次数同 `AffLoop` 的 `tQ*q+tC`，各 wave 可不同，`tC` 可为负，也可没有循环，结论对所有 `q ≥ 1` 成立。PTX 的 `periodicNeeds`、`roundNeeds` 是每相位的拷贝字节数。AMD 上一次拷贝完成到达一次，`BytesExpected` 证明按字节与按次数计数时可达状态、每个状态已结束的相位和各 wave 能否继续都相同。计数字每相位的到达数固定，`SpreadExpected` 证明各相位次数不同时，让部分到达重复若干次即可，相位和每个动作所属的相位不变。`checkAll` 直接检查仿射式，AMD 检查有限个 `q` 与三个窗口 |
@@ -124,13 +142,6 @@ gfx950 捕获的 `attn_fwd` 按 `s17`（128 行一块的块号）分成两条路
 | DlfDrf/LoopDrf | `DrfSummary.trackedSharedDRF_of_loopDrfCase`、`globalOneWriter_of_disjointModes_allocOnly` | `FlowExpected`、`WalkExpected`、`LoopedGlobalExpected` | 以轮询同步且地址按轮变化的代码待补 |
 | DlfDrf/PipeDrf2D | `trackedSharedDRF_of_case2DFast`、`periodic_drf2DFast` | `FlowExpected`、`InnerExpected` | 同 LoopDrf |
 | DlfDrf/MbarSyncReplay | `checkGlobalWritesUniformSpanBytesFast`、`globalOneWriter_of_uniformSpanBytes_writtenBuffers_pre` | `LoopedGlobalExpected`、`Separation.DecisionExpected` | PTX 检查同一视图的写入跨度与字节数一致。AMD 检查每个地址属于张量的哪个元素，并要求张量互不重叠。循环轮次由张量坐标区分 |
-
-尚缺的序列，由指令行补：
-
-- tensor memory 的成对分配、归还与放弃（`PairOp`、`pairEarly`、`tcAlloc`、`tcDealloc`、`tcRelinquish`）。
-- 不带计数的编号屏障的整段代码。现有 `WarpBarrierExpected` 只说明字与屏障状态的对应。
-- `smemCopy` 的整段代码，由写入、到达、轮询、加 0 读取和写入 LDS 组成，以及 `mapa` 的地址计算。
-- `try_cancel` 的整段代码，包括领取编号、写出回应和多播。
 
 ## 命题所在模块
 
@@ -159,6 +170,7 @@ gfx950 捕获的 `attn_fwd` 按 `s17`（128 行一块的块号）分成两条路
 | [AMDGPU/Reconstruct/LoopedGlobalSpec.lean](../../../lean/AMDGPU/Reconstruct/LoopedGlobalSpec.lean) | `PassesExpected`、`LoopedGlobalExpected` |
 | [AMDGPU/Reconstruct/LoopedGridCasesSpec.lean](../../../lean/AMDGPU/Reconstruct/LoopedGridCasesSpec.lean) | `WholeCheckedExpected`、`RowsGridExpected` |
 | [AMDGPU/Reconstruct/LoopedLdsSpec.lean](../../../lean/AMDGPU/Reconstruct/LoopedLdsSpec.lean) | `FactsExpected`、`CommonExpected`、`LoopedExpected` |
+| [AMDGPU/Reconstruct/NumberedCodeSpec.lean](../../../lean/AMDGPU/Reconstruct/NumberedCodeSpec.lean) |  |
 | [AMDGPU/Reconstruct/OutcomeSpec.lean](../../../lean/AMDGPU/Reconstruct/OutcomeSpec.lean) | `MeetsExpected`、`MeetsMonoExpected`、`MeetsOneExpected`、`MeetsCorrectExpected`、`MeetsChoicesExpected`、`MeetsPlansExpected`、`MeetsFrameExpected`、`MeetsRefutationExpected`、`MixedStoreExpected`、`IssueExpected` |
 | [AMDGPU/Reconstruct/PipelineBytesSpec.lean](../../../lean/AMDGPU/Reconstruct/PipelineBytesSpec.lean) | `BytesExpected`、`SpreadExpected`、`BytesCasesExpected` |
 | [AMDGPU/Reconstruct/PipelineCheckSpec.lean](../../../lean/AMDGPU/Reconstruct/PipelineCheckSpec.lean) | `BeforeExpected`、`ListingExpected`、`ListingFinishesExpected`、`ListingCasesExpected` |
@@ -177,6 +189,7 @@ gfx950 捕获的 `attn_fwd` 按 `s17`（128 行一块的块号）分成两条路
 | [AMDGPU/Reconstruct/PipelineWorkSpec.lean](../../../lean/AMDGPU/Reconstruct/PipelineWorkSpec.lean) | `WorkExpected`、`NoWorkExpected`、`JoinExpected`、`WorkReadyExpected` |
 | [AMDGPU/Reconstruct/RefuteSpec.lean](../../../lean/AMDGPU/Reconstruct/RefuteSpec.lean) | `ScheduleExpected`、`RefutationExpected`、`CycleExpected`、`IssuedByExpected`、`CertificateRefutationExpected`、`WordsExpected`、`ArrayExpected` |
 | [AMDGPU/Reconstruct/ReloadSpec.lean](../../../lean/AMDGPU/Reconstruct/ReloadSpec.lean) | `ReloadExpected`、`ReloadLimitsExpected`、`LoadStepExpected` |
+| [AMDGPU/Reconstruct/RemoteCodeSpec.lean](../../../lean/AMDGPU/Reconstruct/RemoteCodeSpec.lean) | `MapaExpected`、`AnswerExpected` |
 | [AMDGPU/Reconstruct/RingsSpec.lean](../../../lean/AMDGPU/Reconstruct/RingsSpec.lean) | `RingsExpected`、`SlotsExpected` |
 | [AMDGPU/Reconstruct/RunSpec.lean](../../../lean/AMDGPU/Reconstruct/RunSpec.lean) | `NextUniqueExpected`、`ConditionalExpected`、`LoopExpected`、`CountedLoopExpected`、`PhasesExpected` |
 | [AMDGPU/Reconstruct/RunUsesSpec.lean](../../../lean/AMDGPU/Reconstruct/RunUsesSpec.lean) | `PartsExpected`、`AfterExpected`、`IterateExpected` |
@@ -188,10 +201,13 @@ gfx950 捕获的 `attn_fwd` 按 `s17`（128 行一块的块号）分成两条路
 | [AMDGPU/Reconstruct/StepRulesSpec.lean](../../../lean/AMDGPU/Reconstruct/StepRulesSpec.lean) | `StepRulesExpected`、`EnabledExpected`、`NoExcessExpected`、`DeadlockFreeExpected` |
 | [AMDGPU/Reconstruct/StreamsSpec.lean](../../../lean/AMDGPU/Reconstruct/StreamsSpec.lean) | `StreamsExpected`、`KernelsExpected`、`NestExpected`、`NarrowExpected` |
 | [AMDGPU/Reconstruct/SummarySpec.lean](../../../lean/AMDGPU/Reconstruct/SummarySpec.lean) | `WritesExpected`、`FinalMemoryExpected`、`SummaryExpected`、`ElementExpected` |
+| [AMDGPU/Reconstruct/TensorAllocSpec.lean](../../../lean/AMDGPU/Reconstruct/TensorAllocSpec.lean) | `ColumnsExpected` |
+| [AMDGPU/Reconstruct/TensorPairSpec.lean](../../../lean/AMDGPU/Reconstruct/TensorPairSpec.lean) |  |
 | [AMDGPU/Reconstruct/UnrollSpec.lean](../../../lean/AMDGPU/Reconstruct/UnrollSpec.lean) | `StatesExpected`、`ExecutionsExpected`、`LocalExpected` |
 | [AMDGPU/Reconstruct/WalkCasesSpec.lean](../../../lean/AMDGPU/Reconstruct/WalkCasesSpec.lean) | `TurnsCheckedExpected`、`TurnsExpected`、`InnerCheckedExpected`、`InnerExpected` |
 | [AMDGPU/Reconstruct/WalkSpec.lean](../../../lean/AMDGPU/Reconstruct/WalkSpec.lean) | `WalkExpected`、`FlowExpected`、`FlowsExpected`、`ShapesExpected` |
 | [AMDGPU/Reconstruct/WideAtomicSpec.lean](../../../lean/AMDGPU/Reconstruct/WideAtomicSpec.lean) | `WideAtomicExpected`、`WideAtomicSharedExpected` |
+| [AMDGPU/Reconstruct/WordCodeSpec.lean](../../../lean/AMDGPU/Reconstruct/WordCodeSpec.lean) |  |
 | [AMDGPU/Semantics/MachineFlatSpec.lean](../../../lean/AMDGPU/Semantics/MachineFlatSpec.lean) | `FlatWindowExpected`、`FlatEffectExpected`、`FlatWaitExpected`、`FlatOrderExpected` |
 | [AMDGPU/Semantics/MachineLaunchSpec.lean](../../../lean/AMDGPU/Semantics/MachineLaunchSpec.lean) | `PositionExpected`、`WorkItemExpected`、`ExecExpected`、`IdentifierExpected`、`KernargExpected`、`StartExpected` |
 | [AMDGPU/Semantics/MachineReloadSpec.lean](../../../lean/AMDGPU/Semantics/MachineReloadSpec.lean) | `RegisterUseExpected`、`GlobalOverwriteExpected` |
