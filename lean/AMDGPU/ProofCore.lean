@@ -133,6 +133,7 @@ import AMDGPU.Reconstruct.Commute
 import AMDGPU.Reconstruct.Frame
 import AMDGPU.Reconstruct.Loads
 import AMDGPU.Reconstruct.NumberedRun
+import AMDGPU.Reconstruct.NumberedRunEnds
 import AMDGPU.Reconstruct.NumberedRunSpec
 import AMDGPU.Reconstruct.Numerics.Aligned
 import AMDGPU.Reconstruct.Numerics.Approximate
