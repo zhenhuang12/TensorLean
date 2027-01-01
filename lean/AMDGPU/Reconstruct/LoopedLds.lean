@@ -729,8 +729,8 @@ theorem looped_expected : LoopedExpected := by
 
 /-- A run from registers of which some are known gives a well-formed graph, in any environment. -/
 theorem known_formed {code : Code} {stops : List Nat} {steps pc : Nat} {decisions : List Bool}
-    {known : List (SReg × Word)} {result : SymPoint × List Event}
-    (ran : run code stops steps decisions { regs := .launch known, pc } = .ok result)
+    {known : List (SReg × Word)} {olderVm olderLgkm : Bool} {result : SymPoint × List Event}
+    (ran : run code stops steps decisions { regs := .launch known, pc, olderVm, olderLgkm } = .ok result)
     (agree : ∃ sgpr : SReg → Word, ∀ entry ∈ known, sgpr entry.1 = entry.2) :
     result.1.regs.graph.Wf ∧ (∀ index id, result.1.regs.sgpr.get index = some id ∨
       result.1.regs.vgpr.get index = some id → id < result.1.regs.graph.size) ∧
@@ -739,8 +739,9 @@ theorem known_formed {code : Code} {stops : List Nat} {steps pc : Nat} {decision
   obtain ⟨sgpr, agree⟩ := agree
   let env : Env := { blank with
     regs := { blank.regs with sgpr }, global := P.globalStart, final := P.globalEnd, lds := P.ldsAt () }
-  have first : SymPoint.Describes { regs := .launch known, pc } env { regs := env.regs, pc } :=
-    { regs := launch_describes known agree, pc := rfl, interval := rfl, vm := .nil, lgkm := .nil
+  have first : SymPoint.Describes { regs := .launch known, pc, olderVm, olderLgkm } env { regs := env.regs, pc } :=
+    { regs := launch_describes known agree, pc := rfl, interval := rfl, vm := ⟨[], [], rfl, .nil, fun _ => rfl, nofun⟩
+      lgkm := ⟨[], [], rfl, .nil, fun _ => rfl, nofun⟩
       vm_global := fun op member => absurd member List.not_mem_nil, finished := rfl
       stores := fun entry member => absurd member List.not_mem_nil }
   obtain ⟨-, bounded, _, described⟩ := run_le (program := fun pc => (code.get pc).join) ⟨fun _ => False, fun _ => False, 0⟩ 0

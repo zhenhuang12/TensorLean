@@ -10,20 +10,26 @@ namespace AMDGPU.Timeline.Rows
 
 open Symbolic Separation
 
-/-- `s_mul_i32 s5, s4, s6`, `v_lshl_add_u32 v1, s8, 7, v0`, `v_lshl_add_u32 v1, v1, 2, s5`,
-`buffer_store_dword v2, v1, s[0:3], 0 offen`, `s_add_i32 s4, s4, 1`, `s_cmp_lg_u32 s4, s7`, `s_cbranch_scc1`,
-`s_endpgm`. `group` and `offset` are the second words of the additions. -/
-def words (group offset : Nat) : List Nat :=
-  [0x92050604, 0xd1fd0001, group, 0xd1fd0001, offset, 0xe0701000, 0x80000201, 0x81048104, 0xbf070704, 0xbf85fff6,
-   0xbf810000]
+/-- Every lane stores `v2` in its word of LDS and, after a barrier, loads the word of the opposite lane into `v5`:
+`v_lshlrev_b32 v3, 2, v0`, `ds_write_b32 v3, v2`, `s_waitcnt lgkmcnt(0)`, `s_barrier`, `v_xor_b32 v4, 127, v0`,
+`v_lshlrev_b32 v4, 2, v4`, `ds_read_b32 v5, v4`, `s_waitcnt lgkmcnt(0)`, `s_barrier`. Then it stores `v5` in the row:
+`s_mul_i32 s5, s4, s6`, `v_lshl_add_u32 v1, s8, 7, v0`, `v_lshl_add_u32 v1, v1, 2, s5`,
+`buffer_store_dword v5, v1, s[0:3], 0 offen`, `s_add_i32 s4, s4, 1`, `s_cmp_lg_u32 s4, s7`, `s_cbranch_scc1`,
+`s_endpgm`. `group` and `offset` are the second words of the additions, and `filled` and `read` stand at the places of the
+two barriers. -/
+def words (group offset : Nat) (filled : Nat := 0xbf8a0000) (read : Nat := 0xbf8a0000) : List Nat :=
+  [0x24060082, 0xd81a0000, 0x00000203, 0xbf8cc07f, filled, 0x2a0800ff, 0x0000007f, 0x24080882, 0xd86c0000, 0x05000004,
+   0xbf8cc07f, read, 0x92050604, 0xd1fd0001, group, 0xd1fd0001, offset, 0xe0701000, 0x80000501, 0x81048104, 0xbf070704,
+   0xbf85ffea, 0xbf810000]
 
 def good : List Nat := words 0x04010e08 0x00150501
 
-/-- A run from the head of the loop with full `EXEC`. It ends at the head or at the end of the program. -/
+/-- A run from the head of the loop with full `EXEC`, where the store of the pass before may be outstanding. It ends at the
+head or at the end of the program. -/
 def pass (words : List Nat) (again : Bool) : Option (SymPoint × List Event) :=
   match Decode.code .gfx950 words with
   | .ok entries => (run (Code.ofEntries entries) [0] 100 [again]
-      { regs := .launch [(126, 0xffffffff), (127, 0xffffffff)], pc := 0 }).toOption
+      { regs := .launch [(126, 0xffffffff), (127, 0xffffffff)], pc := 0, olderVm := true }).toOption
   | .error _ => none
 
 /-- The buffer: words, each of `width` lanes for a workgroup, and rows. -/
@@ -53,11 +59,11 @@ lanes, if both waves are said to store the same words, if the row is not part of
 if a workgroup moves by 64 words only. -/
 def RowsCheckedExpected : Prop :=
   Decode.code .gfx950 good = Decode.code .gfx942 good ∧
-  passes good 128 (16, 21) place = true ∧
-  passes good 64 (16, 21) place = false ∧
-  passes good 128 (16, 21) (fun _ _ lane => (0, [lane.val, 0])) = false ∧
-  passes (words 0x04010e08 0x00250501) 128 (17, 22) place = false ∧
-  passes (words 0x04010c08 0x00150501) 128 (16, 21) place = false
+  passes good 128 (21, 26) place = true ∧
+  passes good 64 (21, 26) place = false ∧
+  passes good 128 (21, 26) (fun _ _ lane => (0, [lane.val, 0])) = false ∧
+  passes (words 0x04010e08 0x00250501) 128 (22, 27) place = false ∧
+  passes (words 0x04010c08 0x00150501) 128 (21, 26) place = false
 
 /-- How the waves of a workgroup arrive at the loop. -/
 structure Start {groups : Nat} (env : Fin groups → Fin 2 → Env) (base stride rows : Nat) : Prop where

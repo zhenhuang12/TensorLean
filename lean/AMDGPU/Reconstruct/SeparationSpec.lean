@@ -452,4 +452,21 @@ def RunsExpected : Prop :=
   ∀ k i, ∀ entry ∈ runStores (runs k i) (env k i) (G k) (events k), ∃ region ∈ regions,
     region.base ≤ entry.address ∧ entry.address + entry.size ≤ region.end
 
+/-- The stores of a run, no more and no less: each enabled lane of a piece that has an address stores one element of a tensor.
+`place` names the element for the lane, and its indices give the address. -/
+def RunElementExpected : Prop :=
+  ∀ (waves : Nat) (runs : Fin waves → Prop) (env : Fin waves → Env) (G : Graph) (events : List Event) (sites : Sites waves)
+    (atoms : Nat → Word) (outer : Nat → List Nat) (regions : List Region), G.Wf →
+  (∀ i, G.wides (sites.uniforms i) = sites.forms i) →
+  check G sites.uniforms sites.forms sites.fuel sites.tensors events sites.place = true →
+  RunLayout runs env G events sites.uniforms sites.tensors sites.place atoms outer regions →
+  ∀ i, runs i → ∀ entry, entry ∈ runStores (runs i) (env i) G events ↔
+    ∃ (n : Nat) (piece : Piece) (lane : Fin 64) (tensor : Tensor) (region : Region),
+      (globalPieces events)[n]? = some piece ∧ (laneMask (env i) G piece.maskLow piece.maskHigh)[lane] = true ∧
+      (piece.address.byte? (env i) G piece.delta lane).isSome = true ∧
+      sites.tensors[(sites.place i n lane).1]? = some tensor ∧ regions[(sites.place i n lane).1]? = some region ∧
+      let element := indices atoms tensor.dims (sites.place i n lane).2 ++ outer (sites.place i n lane).1
+      InRange region.axes element ∧
+        entry = ⟨region.base + offset region.axes element, region.size, G.value (env i) piece.data lane⟩
+
 end AMDGPU.Separation

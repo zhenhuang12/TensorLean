@@ -29,15 +29,15 @@ theorem leave_graph : leave.1.regs.graph = graph := by kernel_rfl
 evaluate_def entries := Decode.code .gfx950 good
 
 theorem ran : run (Code.ofEntries entries) [0] 100 [true]
-    { regs := .launch [(126, 0xffffffff), (127, 0xffffffff)], pc := 0 } = .ok back := by kernel_rfl
+    { regs := .launch [(126, 0xffffffff), (127, 0xffffffff)], pc := 0, olderVm := true } = .ok back := by kernel_rfl
 
 theorem formed : graph.Wf := (known_formed ran ⟨fun _ => 0xffffffff, by simp⟩).1
 
-theorem nodes : graph.get 0 = some ⟨.const 0xffffffff, []⟩ ∧ graph.get 1 = some ⟨.sgpr 4, []⟩ ∧
-    graph.get 2 = some ⟨.sgpr 6, []⟩ ∧ graph.get 4 = some ⟨.lanes (.bin .mul), [1, 2]⟩ ∧
-    graph.get 16 = some ⟨.sgpr 0, []⟩ ∧ graph.get 17 = some ⟨.sgpr 1, []⟩ ∧ graph.get 20 = some ⟨.const 65535, []⟩ ∧
-    graph.get 21 = some ⟨.lanes (.bin .and), [17, 20]⟩ ∧ graph.get 22 = some ⟨.const 1, []⟩ ∧
-    graph.get 23 = some ⟨.lanes (.bin .add), [1, 22]⟩ := by
+theorem nodes : graph.get 0 = some ⟨.const 0xffffffff, []⟩ ∧ graph.get 10 = some ⟨.sgpr 4, []⟩ ∧
+    graph.get 11 = some ⟨.sgpr 6, []⟩ ∧ graph.get 13 = some ⟨.lanes (.bin .mul), [10, 11]⟩ ∧
+    graph.get 21 = some ⟨.sgpr 0, []⟩ ∧ graph.get 22 = some ⟨.sgpr 1, []⟩ ∧ graph.get 25 = some ⟨.const 65535, []⟩ ∧
+    graph.get 26 = some ⟨.lanes (.bin .and), [22, 25]⟩ ∧ graph.get 27 = some ⟨.const 1, []⟩ ∧
+    graph.get 28 = some ⟨.lanes (.bin .add), [10, 27]⟩ := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩ <;> kernel_rfl
 
 /-! ### Registers at the head of the loop -/
@@ -49,13 +49,13 @@ def advance (s : SReg → Word) (index : SReg) : Word :=
 
 /-- What a register holds after a pass, as a node. -/
 def holds (index : SReg) : Option Id → Bool
-  | some id => if index = 4 then id == 23 else if index = 5 then id == 4 else
+  | some id => if index = 4 then id == 28 else if index = 5 then id == 13 else
       if index = 126 ∨ index = 127 then id == 0 else graph.get id == some ⟨.sgpr index, []⟩
   | none => index != 4 && index != 5 && index != 126 && index != 127
 
 theorem tables : (List.range 128).all (fun index => holds index (back.1.regs.sgpr.get index)) = true := by kernel_rfl
 
-theorem item_kept : back.1.regs.vgpr.get 0 = some 9 ∧ graph.get 9 = some ⟨.vgpr 0, []⟩ := by
+theorem item_kept : back.1.regs.vgpr.get 0 = some 3 ∧ graph.get 3 = some ⟨.vgpr 0, []⟩ := by
   constructor <;> kernel_rfl
 
 theorem after_sgpr (env : Env) {index : SReg} (small : index < 128) :
@@ -73,9 +73,9 @@ theorem after_sgpr (env : Env) {index : SReg} (small : index < 128) :
     · obtain rfl := eq_of_beq here
       rename_i same
       rw [ite_eq_left same]
-      change graph.value env 23 0 = _
+      change graph.value env 28 0 = _
       rw [Graph.value_of_get env formed next]
-      change graph.value env 1 0 + graph.value env 22 0 = _
+      change graph.value env 10 0 + graph.value env 27 0 = _
       rw [Graph.value_of_get env formed row, Graph.value_of_get env formed one]
       rfl
     · rename_i other
@@ -84,9 +84,9 @@ theorem after_sgpr (env : Env) {index : SReg} (small : index < 128) :
       · obtain rfl := eq_of_beq here
         rename_i same
         rw [ite_eq_left same]
-        change graph.value env 4 0 = _
+        change graph.value env 13 0 = _
         rw [Graph.value_of_get env formed product]
-        change graph.value env 1 0 * graph.value env 2 0 = _
+        change graph.value env 10 0 * graph.value env 11 0 = _
         rw [Graph.value_of_get env formed row, Graph.value_of_get env formed stride]
         rfl
       · rename_i other
@@ -106,7 +106,7 @@ theorem after_sgpr (env : Env) {index : SReg} (small : index < 128) :
 
 theorem after_item (env : Env) : (back.1.after env).regs.vgpr 0 = env.regs.vgpr 0 := by
   simp only [SymPoint.after, SymRegs.values, item_kept.1]
-  rw [show back.1.regs.graph.value env 9 = _ from Graph.value_of_get env formed item_kept.2]
+  rw [show back.1.regs.graph.value env 3 = _ from Graph.value_of_get env formed item_kept.2]
   apply Vector.ext
   intro lane inside
   simp [Op.eval]
@@ -125,7 +125,7 @@ theorem iterate_regs (env : Env) (pass : Nat) :
 /-- The registers that the addresses depend on. -/
 theorem advance_regs (s : SReg → Word) (pass : Nat) :
     (advance^[pass]) s 4 = s 4 + BitVec.ofNat 32 pass ∧
-    ∀ index ∈ [0, 1, 6, 7, 8], (advance^[pass]) s index = s index := by
+    ∀ index ∈ [0, 1, 2, 3, 6, 7, 8], (advance^[pass]) s index = s index := by
   induction pass with
   | zero => simp
   | succ pass ih =>
@@ -139,7 +139,7 @@ theorem advance_regs (s : SReg → Word) (pass : Nat) :
     · intro index member
       rw [← ih.2 index member]
       simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-      rcases member with rfl | rfl | rfl | rfl | rfl <;> rfl
+      rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl <;> rfl
 
 /-! ### The whole program -/
 
@@ -148,7 +148,7 @@ theorem iterate_global (env : Env) (pass : Nat) : (back.1.iterate env pass).glob
   | zero => rfl
   | succ pass ih => exact ih
 
-def site : Sites 2 := sites 128 (16, 21) place back.1
+def site : Sites 2 := sites 128 (21, 26) place back.1
 
 theorem sites_forms (width : Nat) (pointer : Id × Id) (place : Fin 2 → Nat → Fin 64 → Nat × List Nat) (last : SymPoint)
     (i : Fin 2) : last.regs.graph.wides ((sites width pointer place last).uniforms i) =
@@ -223,8 +223,8 @@ theorem layout {groups : Nat} {env : Fin groups → Fin 2 → Env} {base stride 
     obtain ⟨-, -, -, -, low, upper, limit, high, -, -⟩ := nodes
     rw [Graph.value_of_get _ formed low, Graph.value_of_get _ formed high]
     change (pair ((back.1.iterate (env g i) line).regs.sgpr 0)
-      (graph.value (back.1.iterate (env g i) line) 17 lane &&&
-        graph.value (back.1.iterate (env g i) line) 20 lane)).toNat = base + 0
+      (graph.value (back.1.iterate (env g i) line) 22 lane &&&
+        graph.value (back.1.iterate (env g i) line) 25 lane)).toNat = base + 0
     rw [Graph.value_of_get _ formed upper, Graph.value_of_get _ formed limit]
     change (pair ((back.1.iterate (env g i) line).regs.sgpr 0)
       ((back.1.iterate (env g i) line).regs.sgpr 1 &&& 0xffff)).toNat = base + 0

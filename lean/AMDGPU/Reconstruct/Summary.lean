@@ -11,56 +11,14 @@ open Symbolic Separation
 
 variable {Group : Type} {waves : Nat} {start : Machine Group waves} {G : Graph} {events : List Event}
 
-/-- Every lane of a piece that stores gives a stored value. -/
-theorem piece_entry {env : Env} {op : SymOp} {piece : Piece} (own : piece ∈ pieces op) {lane : Fin 64} {address : Nat}
-    (space : piece.address.space = .global) (active : (laneMask env G piece.maskLow piece.maskHigh)[lane] = true)
-    (here : piece.address.byte? env G piece.delta lane = some address) :
-    ⟨address, piece.size, G.value env piece.data lane⟩ ∈ entriesOf (op.denote env G) .global := by
-  cases op with
-  | store low high target data =>
-    obtain ⟨entry, inside, rfl⟩ := List.mem_map.mp own
-    refine List.mem_map.mpr ⟨(address, G.value env entry.2 lane), ?_, rfl⟩
-    simp only [SymOp.denote, Pending.stores]
-    rw [ite_eq_left space]
-    refine List.mem_flatMap.mpr ⟨lane, List.mem_finRange _, ?_⟩
-    rw [ite_eq_left active]
-    exact List.mem_filterMap.mpr ⟨entry, inside, by simp only at here; rw [here]; rfl⟩
-  | nstore short low high target delta data =>
-    obtain rfl := List.mem_singleton.mp own
-    refine List.mem_map.mpr ⟨(address, G.value env data lane), ?_, rfl⟩
-    simp only [SymOp.denote, Pending.stores]
-    rw [ite_eq_left space]
-    refine List.mem_filterMap.mpr ⟨lane, List.mem_finRange _, ?_⟩
-    rw [ite_eq_left active]
-    simp only at here
-    rw [here]; rfl
-  | _ => cases own
-
 theorem writes_expected : WritesExpected := by
   intro Group waves start G events entry
   constructor
   · rintro ⟨g, i, runs, piece, listed, lane, active, address, size, value⟩
     refine ⟨(g, i), ?_⟩
-    obtain ⟨listed, space⟩ := List.mem_filter.mp listed
-    have space : piece.address.space = .global := by
-      cases here : piece.address with
-      | lds => rw [here] at space; cases space
-      | _ => rfl
-    obtain ⟨event, member, own⟩ := List.mem_flatMap.mp listed
     simp only [Footprint.allStores, ite_eq_left runs]
-    refine List.mem_flatMap.mpr ?_
-    have issued {interval op} (found : (match event with
-        | .access interval op | .update interval op | .readback interval op _ =>
-          some ((storeEnv start G events g i).start + interval, op.denote (storeEnv start G events g i) G)
-        | _ => none) = some (interval, op.denote (storeEnv start G events g i) G)) (own : piece ∈ pieces op) :
-        ∃ issued ∈ Footprint.issuedWith start G events g (Footprint.ldsAt start G events g) i,
-          entry ∈ entriesOf issued.2 .global :=
-      ⟨_, List.mem_filterMap.mpr ⟨event, member, found⟩, by
-        have := piece_entry own space active address
-        rwa [size, value] at this⟩
-    cases event with
-    | access interval op | update interval op | readback interval op => exact issued rfl own
-    | _ => cases own
+    have := mem_piece listed active address
+    rwa [size, value] at this
   · rintro ⟨⟨g, i⟩, member⟩
     obtain ⟨runs, n, lane, active, address, value⟩ := global_piece member
     refine ⟨g, i, runs, _, List.getElem_mem n.isLt, lane, active, address,
