@@ -83,7 +83,7 @@ theorem magnitude_pair (high low : Word) : ((0x7fffffff &&& high) ++ low : Doubl
     congr 1
     exact decide_eq_decide.mpr (by omega)
 
-theorem magnitude_code (temp : Nat) (r : Regs) :
+theorem exact_magnitude_code (temp : Nat) (r : Regs) :
     LanesLeave ((magnitudeSteps temp).map LaneStep.instr) r [temp + 20, temp + 21, temp + 22, temp + 23, temp] [] fun r' lane =>
       r'.vsrc64 lane (.vgpr (temp + 20)) = r.vsrc64 lane (.vgpr (temp + 4)) &&& 0x7fffffffffffffff ∧
       r'.vsrc64 lane (.vgpr (temp + 22)) = r.vsrc64 lane (.vgpr (temp + 6)) &&& 0x7fffffffffffffff ∧
@@ -247,7 +247,7 @@ theorem exact_divide_expected : ExactDivideExpected := by
   obtain ⟨r₁, run₁, on₁, off₁, keeps₁⟩ := normalize_code target (temp + 4) temp (temp + 2) a r (by omega) (by omega) (by omega)
   obtain ⟨r₂, run₂, on₂, off₂, keeps₂⟩ : LanesLeave (normalizeCode target (temp + 6) (temp + 1) (temp + 2) b) r₁ [temp + 6, temp + 7, temp + 1, temp + 2] [] _ :=
     normalize_code target (temp + 6) (temp + 1) (temp + 2) b r₁ (by omega) (by omega) (by omega)
-  obtain ⟨r₃, run₃, on₃, off₃, keeps₃⟩ := magnitude_code temp r₂
+  obtain ⟨r₃, run₃, on₃, off₃, keeps₃⟩ := exact_magnitude_code temp r₂
   obtain ⟨r₄, run₄, on₄, off₄, keeps₄⟩ := sequence_code target (temp + 8) p r₃ free
   obtain ⟨r₅, run₅, on₅, off₅, keeps₅⟩ := nearest_code target dst temp p r₄ (by omega)
   have e₁ : r₁.exec = r.exec := keeps₁.sameExec (by simp)

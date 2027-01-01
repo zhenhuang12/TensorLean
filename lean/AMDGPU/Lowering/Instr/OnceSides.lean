@@ -68,7 +68,7 @@ theorem bounded_of {s : Bool} {m : ℚ} {n : ℕ} {k : ℤ} (count : n ≤ 2 ^ 2
 theorem signed_product (s t : Bool) (m n : ℚ) : signed s m * signed t n = signed (s ^^ t) (m * n) := by
   cases s <;> cases t <;> simp [signed]
 
-theorem product_value {a b : Value} {s t : Bool} {m n : ℚ} (ha : a = .finite s m) (hb : b = .finite t n) (m₀ : 0 ≤ m) (n₀ : 0 ≤ n) :
+theorem once_product_value {a b : Value} {s t : Bool} {m n : ℚ} (ha : a = .finite s m) (hb : b = .finite t n) (m₀ : 0 ≤ m) (n₀ : 0 ≤ n) :
     (Exact.mul a b).value = .finite (s ^^ t) (m * n) := by
   subst ha hb
   have same := signed_product s t m n
@@ -103,7 +103,7 @@ theorem product_exact {element : Element} (short : element = .f16 ∨ element = 
     | finite t n =>
       obtain ⟨N, k, count, low, high, rfl⟩ := short_element short va
       obtain ⟨M, j, count', low', high', rfl⟩ := short_element short vb
-      have value := product_value (a := .finite s (N * 2 ^ k)) (b := .finite t (M * 2 ^ j)) rfl rfl (by positivity) (by positivity)
+      have value := once_product_value (a := .finite s (N * 2 ^ k)) (b := .finite t (M * 2 ^ j)) rfl rfl (by positivity) (by positivity)
       have joined : (N : ℚ) * 2 ^ k * (M * 2 ^ j) = (N * M : ℕ) * 2 ^ (k + j) := by rw [zpow_add₀ two_ne_zero]; push_cast; ring
       have size : N * M ≤ 2 ^ 22 := (Nat.mul_le_mul count.le count'.le).trans (by norm_num)
       have bounded (u : Bool) := bounded_of (s := u) size (by omega) (by omega) joined
@@ -146,7 +146,7 @@ theorem fused_sum (a b c : Value) (a₀ : ∀ s m, a = .finite s m → 0 ≤ m) 
         simp only [Exact.mul, Exact.value, Exact.add, Exact.fma, Exact.fma.infPlus, zero, ite_true, ite_false, Bool.xor_comm t s] <;>
         split_ifs with h <;> simp [h]
     | finite t n =>
-      rw [product_value rfl rfl (a₀ s m rfl) (b₀ t n rfl)]
+      rw [once_product_value rfl rfl (a₀ s m rfl) (b₀ t n rfl)]
       cases c with
       | nan => rfl
       | inf u => rfl
