@@ -1,0 +1,31 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "bfe"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "FieldExtractExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.FieldExtractExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Bfe.field_extract_expected"
+    },
+    "NarrowCodeExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.NarrowCodeExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Bfe.narrow_code_expected"
+    },
+    "NarrowValueExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.NarrowValueExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Bfe.narrow_value_expected"
+    },
+    "QuadFieldExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.QuadFieldExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Bfe.quad_field_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx950.json",
+  "hardware_rows": "shared/rows-gfx950.json"
+}

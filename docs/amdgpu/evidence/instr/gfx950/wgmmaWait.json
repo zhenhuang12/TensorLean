@@ -1,0 +1,20 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "wgmmaWait"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "MatrixOrderEverywhereExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.MatrixOrderEverywhereExpected",
+      "theorem": "AMDGPU.Lowering.Rows.WgmmaWait.matrix_order_everywhere_expected"
+    },
+    "PaddedSpacedExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.PaddedSpacedExpected",
+      "theorem": "AMDGPU.Lowering.Rows.WgmmaWait.padded_spaced_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx950.json"
+}

@@ -1,0 +1,30 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "vote"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "VoteRowExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.VoteRowExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Vote.vote_row_expected"
+    },
+    "VoteGroupsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.VoteGroupsExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Vote.vote_groups_expected"
+    },
+    "GroupLoopExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.GroupLoopExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Vote.group_loop_expected"
+    },
+    "SiteVoteExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.SiteVoteExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Vote.site_vote_expected"
+    }
+  },
+  "hardware_rows": "shared/rows-gfx950.json"
+}

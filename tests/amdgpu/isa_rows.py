@@ -606,7 +606,7 @@ def run_case(binary, name, target, directory):
             count, mistakes = check_warp(name, lanes, mine)
         compared += count
         wrong += [(block, *mistake) for mistake in mistakes]
-    return {"compared": compared, "errors": len(wrong), "first": wrong[:3]}
+    return {"compared": compared, "failure_count": len(wrong), "first": wrong[:3]}
 
 
 def main():
@@ -655,26 +655,26 @@ def main():
             for row in rows
             if row not in SINGLE
         }
-        cases["group_wait"] = {"errors": int(output("group_wait"))}
+        cases["group_wait"] = {"failure_count": int(output("group_wait"))}
         cases["poll"] = {"workgroups": GROUPS, "rounds": ROUNDS, "runs": 100, "first_count": FIRST_COUNT,
-                         "errors": int(output("poll"))}  # fmt: skip
-        cases["rounds"] = {"waves": 4, "rounds": 64, "workgroups": 64, "errors": int(output("rounds"))}  # fmt: skip
+                         "failure_count": int(output("poll"))}  # fmt: skip
+        cases["rounds"] = {"waves": 4, "rounds": 64, "workgroups": 64, "failure_count": int(output("rounds"))}  # fmt: skip
         cases["counted_rounds"] = {"waves": 4, "rounds": 64, "workgroups": 64, "period": 8,
-                                   "errors": int(output("counted_rounds"))}  # fmt: skip
+                                   "failure_count": int(output("counted_rounds"))}  # fmt: skip
         passed = int(output("guarded_trap", "64"))
         trap = subprocess.run(
             [binary, "guarded_trap", "5"], capture_output=True, text=True, check=False
         )
         cases["guarded_trap"] = {"lanes_without_trap": passed, "status_with_trap": trap.returncode,
-                                 "errors": int(passed != 64 or trap.returncode == 0)}  # fmt: skip
+                                 "failure_count": int(passed != 64 or trap.returncode == 0)}  # fmt: skip
         old_bytes = int(output("vector_wait"))
+    failed = [name for name, case in cases.items() if case["failure_count"]]
     report = {
-        "utc": datetime.now(timezone.utc).isoformat(), "target_id": device,
+        "utc": datetime.now(timezone.utc).isoformat(), "target": arguments.target, "target_id": device,
         "sequences_sha256": hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest(),
-        "cases": cases, "lanes_with_old_bytes_after_vector_wait": old_bytes,
+        "cases": cases, "failures": failed, "lanes_with_old_bytes_after_vector_wait": old_bytes,
     }  # fmt: skip
     arguments.output.write_text(json.dumps(report, indent=1) + "\n")
-    failed = [name for name, case in cases.items() if case["errors"]]
     print(
         f"{len(cases)} cases, {len(failed)} failed: {failed}, {old_bytes} lanes read old bytes after vmcnt(0)"
     )

@@ -825,4 +825,4 @@ def run(lanes, name, target, execute):
             good = results == [OLD] * 4 + [1, 1]
         if not good:
             wrong.append((place, words, results))
-    return {"compared": compared, "errors": len(wrong), "first": wrong[:3]}
+    return {"compared": compared, "failure_count": len(wrong), "first": wrong[:3]}
