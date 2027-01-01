@@ -52,6 +52,8 @@ PTX 的 [预处理](../../../specs/CUDA/flash_attention_3/src/hopper/flash_bwd_p
 
 预处理 kernel 的参数只有 `d_v`，它的 `d` 条件指同一次反向的 `d`。FA2 的反向规格已把 `d` 限制在 97 至 128（[564](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template.lean#L564)），没有这项差异。被排除的输入也许可以由 CK 的反向 kernel 承接，这样需要另外的证明。
 
+4 个确定性 Goal（`e671f468a0`、`sm90_0b2555204f`、`sm90_0fb4469546`、`sm90_4a765dea3e`）使用 CK，没有头维度的差异。AITER 的 CK 入口 `mha_bwd` 分别检查 `d` 和 `d_v`，只要求被 8 整除且不超过 256（[gfx950 62–101](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/csrc/py_itfs_ck/mha_bwd_kernels.cu#L62-L101)、[gfx942 62–101](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/csrc/py_itfs_ck/mha_bwd_kernels.cu#L62-L101)），包含 PTX 的全部取值。FlashAttention 的 CK 宿主要求 `d = d_v`（[288–292](https://github.com/Dao-AILab/flash-attention/blob/928cdea0aaa96ea99a366109cc64d4207a69b84d/csrc/flash_attn_ck/mha_bwd.cpp#L288-L292)），所以 `d ≠ d_v` 的调用须走 AITER 的入口。
+
 ## FP8 前向 `sm90_8a3789d9a6`
 
 | PTX 要求 | AMD 的实际行为 | 官方代码 |
@@ -73,7 +75,8 @@ PTX 的 [预处理](../../../specs/CUDA/flash_attention_3/src/hopper/flash_bwd_p
 | --- | --- |
 | 3 条序列，缓存 400 行，`leftpad_k` 为 0、37、130，`seqused_k` 为 400、200、131，用起点与长度数组表达。有效区之外填 50 或 NaN | 两种填充的结果相同。汇编 kernel（`d` = 128，含 4 / 2 头）O 不超过 2.2e-3，LSE 不超过 7.9e-8。CK（`d` = 104）O 为 1.4e-3 至 6.0e-3，LSE 不超过 6.3e-8 |
 | FP8，4 / 2 头，逐序列、逐头 descale，步长连续或为 `[42, 3]` | 两种步长的结果相同，O 为 2.2e-2 至 2.3e-2，LSE 不超过 5.9e-8 |
-| gfx950 的 descale 与头数比、只给一组长度的反向、`kv_batch_idx`、CK 转换的 `seqlen_q_ptr` | 没有实测 |
+| CK 确定性反向，`(d, d_v)` = (128, 96)、(96, 128)、(128, 128)，4 头，200 × 330 | dQ、dK、dV 都在 6.1e-3 至 6.2e-3 |
+| gfx950 的 `d ≠ d_v`、descale 与头数比、只给一组长度的反向、`kv_batch_idx`、CK 转换的 `seqlen_q_ptr` | 没有实测 |
 
 ## 各 Goal 的范围
 

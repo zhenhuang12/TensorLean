@@ -733,26 +733,6 @@
       }
     ]
   },
-  "ck-head-sizes": {
-    "reason": "FA3 确定性反向的 d 与 d_v 不相等时，CK 的分派接受，FlashAttention 的宿主拒绝，没有实测",
-    "scopes": [
-      {
-        "targets": [
-          "gfx950",
-          "gfx942"
-        ],
-        "goals": [
-          "proofs/FA3/FlashAttnBwdSm90/e671f468a0/Goal.lean",
-          "proofs/FA3/FlashAttnBwdSm90/sm90_0b2555204f/Goal.lean",
-          "proofs/FA3/FlashAttnBwdSm90/sm90_0fb4469546/Goal.lean",
-          "proofs/FA3/FlashAttnBwdSm90/sm90_4a765dea3e/Goal.lean"
-        ],
-        "kernels": [
-          "CK/FmhaBwdDQDKDVKernel"
-        ]
-      }
-    ]
-  },
   "ck-delta-range": {
     "reason": "CK 的首个反向 kernel：偏移、Delta 布局与头维度的范围未写",
     "scopes": [
@@ -802,40 +782,6 @@
           "proofs/FA3/FlashAttnBwdSm90/sm90_56970d1c5e/Goal.lean"
         ],
         "kernels": [
-          "CK/FmhaBwdDQDKDVKernel"
-        ]
-      }
-    ]
-  },
-  "keyless-rows": {
-    "reason": "FA3 因果反向在没有可见 key 的 query 行上，AMD 读到的 LSE 为 -∞，PTX 为 0，结果是否相同未查明",
-    "scopes": [
-      {
-        "targets": [
-          "gfx950",
-          "gfx942"
-        ],
-        "goals": [
-          "proofs/FA3/FlashAttnBwdSm90/a432c8a67d/Goal.lean",
-          "proofs/FA3/FlashAttnBwdSm90/b2656a37e7/Goal.lean",
-          "proofs/FA3/FlashAttnBwdSm90/e671f468a0/Goal.lean",
-          "proofs/FA3/FlashAttnBwdSm90/sm90_0b2555204f/Goal.lean",
-          "proofs/FA3/FlashAttnBwdSm90/sm90_0fb4469546/Goal.lean",
-          "proofs/FA3/FlashAttnBwdSm90/sm90_4a765dea3e/Goal.lean",
-          "proofs/FA3/FlashAttnBwdSm90/sm90_54aefe98c6/Goal.lean",
-          "proofs/FA3/FlashAttnBwdSm90/sm90_56970d1c5e/Goal.lean"
-        ],
-        "kernels": [
-          "AITER/fmha_bwd_hd128_bf16_a32_psskddv",
-          "AITER/fmha_bwd_hd128_bf16_a32_psskddv_group",
-          "AITER/fmha_bwd_hd128_bf16_a16_psskddv",
-          "AITER/fmha_bwd_hd128_bf16_a32_rtna",
-          "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv",
-          "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv_group",
-          "AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group",
-          "AITER/fmha_bwd_hd128_bf16_causal_br_a32_psskddv",
-          "AITER/fmha_bwd_hd128_bf16_causal_br_a16_psskddv",
-          "AITER/fmha_bwd_hd128_bf16_causal_br_a32_rtna_psskddv",
           "CK/FmhaBwdDQDKDVKernel"
         ]
       }

@@ -169,7 +169,7 @@ REQUIRED = [
         "asm-backward asm-backward-causal",
         {
             PLAIN: "address-space backward-accumulator backward-natural-log layout official-route offsets parameters",
-            f"{PLAIN} {DETERMINISTIC}": f"{OPEN} ?keyless-rows",
+            f"{PLAIN} {DETERMINISTIC}": f"{OPEN} keyless-rows",
             "backward-grouped deterministic-grouped": "backward-host-steps",
         },
     ),
@@ -223,9 +223,9 @@ REQUIRED = [
         {
             BACKWARD: f"address-space backward-accumulator {OPEN_FA2} ?ck-backward-range",
             f"{PLAIN} {DETERMINISTIC}": "address-space backward-accumulator backward-natural-log"
-            f" {OPEN} ?keyless-rows",
+            f" {OPEN} keyless-rows",
             PLAIN: "?ck-backward-range",
-            DETERMINISTIC: "layout offsets ?ck-head-sizes",
+            DETERMINISTIC: "layout offsets",
             "backward-grouped deterministic-grouped": "backward-host-steps",
             "backward-bug": "?bug-rows",
         },
