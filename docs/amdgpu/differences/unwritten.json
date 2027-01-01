@@ -308,90 +308,6 @@
       "CK/FmhaBwdConvertQGradKernel"
     ]
   },
-  "汇编 kernel 的缓冲描述符只有 48 位基址，PTX 允许 64 位地址": {
-    "targets": [
-      "gfx950",
-      "gfx942"
-    ],
-    "goals": [
-      "proofs/FA2/flash_fwd_kernel/b211300add/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_7e0b7a03f1/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_ee82cff400/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm90_865a5c6c44/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/e222ebdbde/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_1baba86277/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_ae8a308958/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm90_7a73229ae3/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/d2d2148642/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_025ad74804/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_ed948d0176/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm90_420008ed0f/Goal.lean",
-      "proofs/FA2/flash_fwd_splitkv_kernel/fd22aafdb1/Goal.lean",
-      "proofs/FA2/flash_fwd_splitkv_kernel/sm100_52e23ef9e4/Goal.lean",
-      "proofs/FA2/flash_fwd_splitkv_kernel/sm100_834ddf47d7/Goal.lean",
-      "proofs/FA2/flash_fwd_splitkv_kernel/sm90_32797a3e78/Goal.lean",
-      "proofs/FA2/flash_fwd_splitkv_kernel/sm100_72990c81bf/Goal.lean",
-      "proofs/FA2/flash_fwd_splitkv_kernel/sm90_48a997bdd5/Goal.lean",
-      "proofs/FA2/flash_fwd_splitkv_kernel/sm100_d50681e4d7/Goal.lean",
-      "proofs/FA2/flash_fwd_splitkv_kernel/sm90_099a264c7d/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_c606f5f821/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_eb7de73db1/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_73490b0a0e/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_82bb0af90f/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean",
-      "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_34d799a439/Goal.lean",
-      "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_92dafa3090/Goal.lean",
-      "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_0a3cf1ea0b/Goal.lean",
-      "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_8a6783f887/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/cc284c516e/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_007c00fefd/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_f1c1de48c8/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_2547bedbce/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_5be3ae0a6d/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_c537daee20/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_1eb1a555e6/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean",
-      "proofs/FA3/FlashAttnBwdPreprocess/e518ceb6a5/Goal.lean",
-      "proofs/FA3/FlashAttnBwdPreprocess/sm90_86c56b7081/Goal.lean",
-      "proofs/FA3/FlashAttnBwdPostprocessConvertdQ/f3c61f769c/Goal.lean",
-      "proofs/FA3/FlashAttnBwdPostprocessConvertdQ/sm90_10e19f702e/Goal.lean",
-      "proofs/FA3/FlashAttnBwdPostprocessConvertdQ/sm90_62eda604ba/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/a432c8a67d/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/b2656a37e7/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/sm90_54aefe98c6/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/sm90_56970d1c5e/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/e671f468a0/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/sm90_0b2555204f/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/sm90_0fb4469546/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/sm90_4a765dea3e/Goal.lean",
-      "proofs/FA3/FlashAttnFwdSm90/sm90_8a3789d9a6/Goal.lean"
-    ],
-    "kernels": [
-      "AITER/fmha_fwd_hd128_bf16",
-      "AITER/fmha_fwd_hd128_bf16_group",
-      "AITER/fmha_fwd_hd128_bf16_rtna",
-      "AITER/fmha_fwd_hd128_bf16_rtna_group",
-      "AITER/fmha_fwd_hd128_fp8_gfx950",
-      "AITER/fmha_fwd_hd128_fp8_group_gfx950",
-      "AITER/fmha_fwd_hd128_fp8",
-      "AITER/fmha_fwd_hd128_fp8_group",
-      "AITER/fmha_bwd_hd128_odo_bf16",
-      "AITER/fmha_bwd_hd128_odo_bf16_group",
-      "AITER/fmha_bwd_hd128_bf16_a32_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_a16_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_a32_psskddv_group",
-      "AITER/fmha_bwd_hd128_bf16_causal_br_a32_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_causal_br_a16_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_a32_rtna",
-      "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv_group",
-      "AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group",
-      "AITER/fmha_bwd_hd128_bf16_causal_br_a32_rtna_psskddv"
-    ]
-  },
   "PTX 声明了越界或回绕的反例（issue 3162、3096、3190），汇编和 CK 的对应结论未写": {
     "targets": [
       "gfx950",
@@ -528,165 +444,7 @@
       "CK/FmhaBwdConvertQGradKernel"
     ]
   },
-  "反向 dQ 的分片：PTX 按 keySplit 分到 Nsplit 份，AITER 汇编只有一份，CK 按 CU 数分任务": {
-    "targets": [
-      "gfx950",
-      "gfx942"
-    ],
-    "goals": [
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/cc284c516e/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_007c00fefd/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_f1c1de48c8/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_2547bedbce/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_5be3ae0a6d/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_c537daee20/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_1eb1a555e6/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/e671f468a0/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/sm90_0b2555204f/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/sm90_0fb4469546/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/sm90_4a765dea3e/Goal.lean"
-    ],
-    "kernels": [
-      "AITER/fmha_bwd_hd128_bf16_a32_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_a16_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_a32_psskddv_group",
-      "AITER/fmha_bwd_hd128_bf16_causal_br_a32_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_causal_br_a16_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_a32_rtna",
-      "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv_group",
-      "AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group",
-      "AITER/fmha_bwd_hd128_bf16_causal_br_a32_rtna_psskddv",
-      "CK/FmhaBwdDQDKDVKernel"
-    ]
-  },
-  "反向 dQ 累加区的比例因子：AMD 在累加前已乘 c，PTX 累加 dQ / c": {
-    "targets": [
-      "gfx950",
-      "gfx942"
-    ],
-    "goals": [
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/cc284c516e/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_007c00fefd/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_f1c1de48c8/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_2547bedbce/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_5be3ae0a6d/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_c537daee20/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_1eb1a555e6/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/a432c8a67d/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/b2656a37e7/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/sm90_54aefe98c6/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/sm90_56970d1c5e/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/e671f468a0/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/sm90_0b2555204f/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/sm90_0fb4469546/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/sm90_4a765dea3e/Goal.lean"
-    ],
-    "kernels": [
-      "AITER/fmha_bwd_hd128_bf16_a32_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_a16_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_a32_psskddv_group",
-      "AITER/fmha_bwd_hd128_bf16_causal_br_a32_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_causal_br_a16_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_a32_rtna",
-      "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv_group",
-      "AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group",
-      "AITER/fmha_bwd_hd128_bf16_causal_br_a32_rtna_psskddv",
-      "CK/FmhaBwdDQDKDVKernel"
-    ]
-  },
-  "累加区清零由宿主或另一个 kernel 完成，不在首个反向 kernel 中": {
-    "targets": [
-      "gfx950",
-      "gfx942"
-    ],
-    "goals": [
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_c606f5f821/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_eb7de73db1/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_73490b0a0e/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_82bb0af90f/Goal.lean",
-      "proofs/FA3/FlashAttnBwdPreprocess/e518ceb6a5/Goal.lean",
-      "proofs/FA3/FlashAttnBwdPreprocess/sm90_86c56b7081/Goal.lean"
-    ],
-    "kernels": [
-      "AITER/fmha_bwd_hd128_odo_bf16",
-      "AITER/fmha_bwd_hd128_odo_bf16_group",
-      "CK/FmhaBwdOGradDotOKernel"
-    ]
-  },
-  "GQA 的 dK、dV：PTX 把 fp32 按 KV 头累加，AMD 按查询头写 bf16 并由宿主求和": {
-    "targets": [
-      "gfx950",
-      "gfx942"
-    ],
-    "goals": [
-      "proofs/FA3/FlashAttnBwdSm90/b2656a37e7/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/sm90_56970d1c5e/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/sm90_0b2555204f/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/sm90_4a765dea3e/Goal.lean"
-    ],
-    "kernels": [
-      "AITER/fmha_bwd_hd128_bf16_a32_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_a16_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_a32_psskddv_group",
-      "AITER/fmha_bwd_hd128_bf16_causal_br_a32_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_causal_br_a16_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_a32_rtna",
-      "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv_group",
-      "AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group",
-      "AITER/fmha_bwd_hd128_bf16_causal_br_a32_rtna_psskddv",
-      "CK/FmhaBwdDQDKDVKernel"
-    ]
-  },
-  "FA3 预处理的 log2 LSE、取整行的补值和 dq_semaphore 在 AMD 没有对应输出": {
-    "targets": [
-      "gfx950",
-      "gfx942"
-    ],
-    "goals": [
-      "proofs/FA3/FlashAttnBwdPreprocess/e518ceb6a5/Goal.lean",
-      "proofs/FA3/FlashAttnBwdPreprocess/sm90_86c56b7081/Goal.lean"
-    ],
-    "kernels": [
-      "AITER/fmha_bwd_hd128_odo_bf16",
-      "AITER/fmha_bwd_hd128_odo_bf16_group",
-      "CK/FmhaBwdOGradDotOKernel"
-    ]
-  },
-  "FA3 反向读取 log2 LSE，AMD 读取自然对数 LSE": {
-    "targets": [
-      "gfx950",
-      "gfx942"
-    ],
-    "goals": [
-      "proofs/FA3/FlashAttnBwdSm90/a432c8a67d/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/b2656a37e7/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/sm90_54aefe98c6/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/sm90_56970d1c5e/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/e671f468a0/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/sm90_0b2555204f/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/sm90_0fb4469546/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/sm90_4a765dea3e/Goal.lean"
-    ],
-    "kernels": [
-      "AITER/fmha_bwd_hd128_bf16_a32_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_a16_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_a32_psskddv_group",
-      "AITER/fmha_bwd_hd128_bf16_causal_br_a32_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_causal_br_a16_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_a32_rtna",
-      "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv_group",
-      "AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group",
-      "AITER/fmha_bwd_hd128_bf16_causal_br_a32_rtna_psskddv",
-      "CK/FmhaBwdDQDKDVKernel"
-    ]
-  },
-  "FA3 确定性反向的信号量在 AMD 没有对应对象": {
+  "FA3 确定性反向的 d 与 d_v 不相等时，CK 的分派接受，FlashAttention 的宿主拒绝，没有实测": {
     "targets": [
       "gfx950",
       "gfx942"
@@ -701,139 +459,7 @@
       "CK/FmhaBwdDQDKDVKernel"
     ]
   },
-  "FA3 确定性反向的 d 与 d_v 不相等时 CK 是否支持尚未查明": {
-    "targets": [
-      "gfx950",
-      "gfx942"
-    ],
-    "goals": [
-      "proofs/FA3/FlashAttnBwdSm90/e671f468a0/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/sm90_0b2555204f/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/sm90_0fb4469546/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/sm90_4a765dea3e/Goal.lean"
-    ],
-    "kernels": [
-      "CK/FmhaBwdDQDKDVKernel"
-    ]
-  },
-  "分片前向的分片边界：PTX 按缓存行数，CK 按该序列的实际长度": {
-    "targets": [
-      "gfx950",
-      "gfx942"
-    ],
-    "goals": [
-      "proofs/FA2/flash_fwd_splitkv_kernel/fd22aafdb1/Goal.lean",
-      "proofs/FA2/flash_fwd_splitkv_kernel/sm100_52e23ef9e4/Goal.lean",
-      "proofs/FA2/flash_fwd_splitkv_kernel/sm100_834ddf47d7/Goal.lean",
-      "proofs/FA2/flash_fwd_splitkv_kernel/sm90_32797a3e78/Goal.lean"
-    ],
-    "kernels": [
-      "CK/FmhaFwdSplitKVKernel"
-    ]
-  },
-  "分片前向超过 8 个分片时 FlashAttention 的 CK 后端拒绝": {
-    "targets": [
-      "gfx950",
-      "gfx942"
-    ],
-    "goals": [
-      "proofs/FA2/flash_fwd_splitkv_kernel/fd22aafdb1/Goal.lean",
-      "proofs/FA2/flash_fwd_splitkv_kernel/sm100_52e23ef9e4/Goal.lean",
-      "proofs/FA2/flash_fwd_splitkv_kernel/sm100_834ddf47d7/Goal.lean",
-      "proofs/FA2/flash_fwd_splitkv_kernel/sm90_32797a3e78/Goal.lean"
-    ],
-    "kernels": [
-      "CK/FmhaFwdSplitKVKernel"
-    ]
-  },
-  "单分片前向由 CK 分片和合并两个 kernel 组合完成，PTX 是一个 kernel": {
-    "targets": [
-      "gfx950",
-      "gfx942"
-    ],
-    "goals": [
-      "proofs/FA2/flash_fwd_splitkv_kernel/sm100_72990c81bf/Goal.lean",
-      "proofs/FA2/flash_fwd_splitkv_kernel/sm90_48a997bdd5/Goal.lean",
-      "proofs/FA2/flash_fwd_splitkv_kernel/sm100_d50681e4d7/Goal.lean",
-      "proofs/FA2/flash_fwd_splitkv_kernel/sm90_099a264c7d/Goal.lean"
-    ],
-    "kernels": [
-      "CK/FmhaFwdSplitKVKernel",
-      "CK/FmhaFwdSplitKVCombineKernel"
-    ]
-  },
-  "定长且 Lq ≤ 128 时 AITER 的公开前向入口改走 CK": {
-    "targets": [
-      "gfx950",
-      "gfx942"
-    ],
-    "goals": [
-      "proofs/FA2/flash_fwd_kernel/b211300add/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_7e0b7a03f1/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_ee82cff400/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm90_865a5c6c44/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/e222ebdbde/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_1baba86277/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm100_ae8a308958/Goal.lean",
-      "proofs/FA2/flash_fwd_kernel/sm90_7a73229ae3/Goal.lean",
-      "proofs/FA3/FlashAttnFwdSm90/sm90_8a3789d9a6/Goal.lean"
-    ],
-    "kernels": [
-      "AITER/fmha_fwd_hd128_bf16",
-      "AITER/fmha_fwd_hd128_bf16_group",
-      "AITER/fmha_fwd_hd128_bf16_rtna",
-      "AITER/fmha_fwd_hd128_bf16_rtna_group",
-      "AITER/fmha_fwd_hd128_fp8_gfx950",
-      "AITER/fmha_fwd_hd128_fp8_group_gfx950",
-      "AITER/fmha_fwd_hd128_fp8",
-      "AITER/fmha_fwd_hd128_fp8_group"
-    ]
-  },
-  "定长且 Lq ≤ 16 时 AITER 的反向改走 CK": {
-    "targets": [
-      "gfx950",
-      "gfx942"
-    ],
-    "goals": [
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_c606f5f821/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_eb7de73db1/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_73490b0a0e/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_82bb0af90f/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/cc284c516e/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_007c00fefd/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_f1c1de48c8/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_2547bedbce/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_5be3ae0a6d/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_c537daee20/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_1eb1a555e6/Goal.lean",
-      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean",
-      "proofs/FA3/FlashAttnBwdPreprocess/e518ceb6a5/Goal.lean",
-      "proofs/FA3/FlashAttnBwdPreprocess/sm90_86c56b7081/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/a432c8a67d/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/b2656a37e7/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/sm90_54aefe98c6/Goal.lean",
-      "proofs/FA3/FlashAttnBwdSm90/sm90_56970d1c5e/Goal.lean"
-    ],
-    "kernels": [
-      "AITER/fmha_bwd_hd128_odo_bf16",
-      "AITER/fmha_bwd_hd128_odo_bf16_group",
-      "AITER/fmha_bwd_hd128_bf16_a32_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_a16_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_a32_psskddv_group",
-      "AITER/fmha_bwd_hd128_bf16_causal_br_a32_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_causal_br_a16_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_a32_rtna",
-      "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv_group",
-      "AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group",
-      "AITER/fmha_bwd_hd128_bf16_causal_br_a32_rtna_psskddv"
-    ]
-  },
-  "定长且 Lk ≤ 256 时 gfx950 的反向改用 16 位累加区的对象": {
+  "gfx950 定长 Lk ≤ 256 时，16 位累加区的元素顺序与随后的 dq_shuffle 转换": {
     "targets": [
       "gfx950"
     ],
@@ -852,14 +478,11 @@
       "proofs/FA3/FlashAttnBwdSm90/sm90_56970d1c5e/Goal.lean"
     ],
     "kernels": [
-      "AITER/fmha_bwd_hd128_bf16_a32_psskddv",
       "AITER/fmha_bwd_hd128_bf16_a16_psskddv",
-      "AITER/fmha_bwd_hd128_bf16_a32_psskddv_group",
-      "AITER/fmha_bwd_hd128_bf16_causal_br_a32_psskddv",
       "AITER/fmha_bwd_hd128_bf16_causal_br_a16_psskddv"
     ]
   },
-  "确定性调用时 AITER 的首个反向 kernel 改用 CK 的 OGradDotO": {
+  "CK 的首个反向 kernel：偏移、Delta 布局与头维度的范围未写": {
     "targets": [
       "gfx950",
       "gfx942"
@@ -872,14 +495,67 @@
       "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
       "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
       "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean"
+      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean",
+      "proofs/FA3/FlashAttnBwdPreprocess/e518ceb6a5/Goal.lean",
+      "proofs/FA3/FlashAttnBwdPreprocess/sm90_86c56b7081/Goal.lean"
     ],
     "kernels": [
-      "AITER/fmha_bwd_hd128_odo_bf16",
-      "AITER/fmha_bwd_hd128_odo_bf16_group"
+      "CK/FmhaBwdOGradDotOKernel"
     ]
   },
-  "FP8 前向把 P 量化为 FP8，误差界需要重新核对": {
+  "CK 的反向主 kernel 用于推荐 AITER 汇编的 Goal 时，偏移、布局与头维度的范围未写": {
+    "targets": [
+      "gfx950",
+      "gfx942"
+    ],
+    "goals": [
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/cc284c516e/Goal.lean",
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_007c00fefd/Goal.lean",
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_f1c1de48c8/Goal.lean",
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_2547bedbce/Goal.lean",
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_5be3ae0a6d/Goal.lean",
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_c537daee20/Goal.lean",
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_1eb1a555e6/Goal.lean",
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean",
+      "proofs/FA3/FlashAttnBwdSm90/a432c8a67d/Goal.lean",
+      "proofs/FA3/FlashAttnBwdSm90/b2656a37e7/Goal.lean",
+      "proofs/FA3/FlashAttnBwdSm90/sm90_54aefe98c6/Goal.lean",
+      "proofs/FA3/FlashAttnBwdSm90/sm90_56970d1c5e/Goal.lean"
+    ],
+    "kernels": [
+      "CK/FmhaBwdDQDKDVKernel"
+    ]
+  },
+  "FA3 因果反向在没有可见 key 的 query 行上，AMD 读到的 LSE 为 -∞，PTX 为 0，结果是否相同未查明": {
+    "targets": [
+      "gfx950",
+      "gfx942"
+    ],
+    "goals": [
+      "proofs/FA3/FlashAttnBwdSm90/a432c8a67d/Goal.lean",
+      "proofs/FA3/FlashAttnBwdSm90/b2656a37e7/Goal.lean",
+      "proofs/FA3/FlashAttnBwdSm90/sm90_54aefe98c6/Goal.lean",
+      "proofs/FA3/FlashAttnBwdSm90/sm90_56970d1c5e/Goal.lean",
+      "proofs/FA3/FlashAttnBwdSm90/e671f468a0/Goal.lean",
+      "proofs/FA3/FlashAttnBwdSm90/sm90_0b2555204f/Goal.lean",
+      "proofs/FA3/FlashAttnBwdSm90/sm90_0fb4469546/Goal.lean",
+      "proofs/FA3/FlashAttnBwdSm90/sm90_4a765dea3e/Goal.lean"
+    ],
+    "kernels": [
+      "AITER/fmha_bwd_hd128_bf16_a32_psskddv",
+      "AITER/fmha_bwd_hd128_bf16_a16_psskddv",
+      "AITER/fmha_bwd_hd128_bf16_a32_psskddv_group",
+      "AITER/fmha_bwd_hd128_bf16_causal_br_a32_psskddv",
+      "AITER/fmha_bwd_hd128_bf16_causal_br_a16_psskddv",
+      "AITER/fmha_bwd_hd128_bf16_a32_rtna",
+      "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv",
+      "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv_group",
+      "AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group",
+      "AITER/fmha_bwd_hd128_bf16_causal_br_a32_rtna_psskddv",
+      "CK/FmhaBwdDQDKDVKernel"
+    ]
+  },
+  "FP8 前向把 P 量化为 FP8，能否满足 PTX 的容差要由证明回答": {
     "targets": [
       "gfx950",
       "gfx942"
@@ -890,18 +566,6 @@
     "kernels": [
       "AITER/fmha_fwd_hd128_fp8_gfx950",
       "AITER/fmha_fwd_hd128_fp8_group_gfx950",
-      "AITER/fmha_fwd_hd128_fp8",
-      "AITER/fmha_fwd_hd128_fp8_group"
-    ]
-  },
-  "FP8 格式：gfx942 为 e4m3fnuz，PTX 为 e4m3": {
-    "targets": [
-      "gfx942"
-    ],
-    "goals": [
-      "proofs/FA3/FlashAttnFwdSm90/sm90_8a3789d9a6/Goal.lean"
-    ],
-    "kernels": [
       "AITER/fmha_fwd_hd128_fp8",
       "AITER/fmha_fwd_hd128_fp8_group"
     ]

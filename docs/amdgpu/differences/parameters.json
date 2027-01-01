@@ -97,21 +97,32 @@
       "included": "比例参数 softmax_scale 等于 1。",
       "excluded": "比例参数不等于 1。"
     },
-    "fa3-heads-gfx950": {
+    "fa3-heads-delta-gfx950": {
       "targets": [
         "gfx950"
       ],
       "goals": [
         "proofs/FA3/FlashAttnBwdPreprocess/e518ceb6a5/Goal.lean",
-        "proofs/FA3/FlashAttnBwdPreprocess/sm90_86c56b7081/Goal.lean",
+        "proofs/FA3/FlashAttnBwdPreprocess/sm90_86c56b7081/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_bwd_hd128_odo_bf16",
+        "AITER/fmha_bwd_hd128_odo_bf16_group"
+      ],
+      "included": "头维度 d 与 d_v 相等，64 < d ≤ 128。",
+      "excluded": "d 与 d_v 不相等，或 d ≤ 64。"
+    },
+    "fa3-heads-backward-gfx950": {
+      "targets": [
+        "gfx950"
+      ],
+      "goals": [
         "proofs/FA3/FlashAttnBwdSm90/a432c8a67d/Goal.lean",
         "proofs/FA3/FlashAttnBwdSm90/b2656a37e7/Goal.lean",
         "proofs/FA3/FlashAttnBwdSm90/sm90_54aefe98c6/Goal.lean",
         "proofs/FA3/FlashAttnBwdSm90/sm90_56970d1c5e/Goal.lean"
       ],
       "kernels": [
-        "AITER/fmha_bwd_hd128_odo_bf16",
-        "AITER/fmha_bwd_hd128_odo_bf16_group",
         "AITER/fmha_bwd_hd128_bf16_a32_psskddv",
         "AITER/fmha_bwd_hd128_bf16_a16_psskddv",
         "AITER/fmha_bwd_hd128_bf16_a32_psskddv_group",
@@ -121,21 +132,32 @@
       "included": "头维度 d 与 d_v 相等，64 < d ≤ 128。",
       "excluded": "d 与 d_v 不相等，或 d ≤ 64。"
     },
-    "fa3-heads-gfx942": {
+    "fa3-heads-delta-gfx942": {
       "targets": [
         "gfx942"
       ],
       "goals": [
         "proofs/FA3/FlashAttnBwdPreprocess/e518ceb6a5/Goal.lean",
-        "proofs/FA3/FlashAttnBwdPreprocess/sm90_86c56b7081/Goal.lean",
+        "proofs/FA3/FlashAttnBwdPreprocess/sm90_86c56b7081/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_bwd_hd128_odo_bf16",
+        "AITER/fmha_bwd_hd128_odo_bf16_group"
+      ],
+      "included": "头维度 d 与 d_v 相等，64 ≤ d ≤ 128。",
+      "excluded": "d 与 d_v 不相等，或 d < 64。"
+    },
+    "fa3-heads-backward-gfx942": {
+      "targets": [
+        "gfx942"
+      ],
+      "goals": [
         "proofs/FA3/FlashAttnBwdSm90/a432c8a67d/Goal.lean",
         "proofs/FA3/FlashAttnBwdSm90/b2656a37e7/Goal.lean",
         "proofs/FA3/FlashAttnBwdSm90/sm90_54aefe98c6/Goal.lean",
         "proofs/FA3/FlashAttnBwdSm90/sm90_56970d1c5e/Goal.lean"
       ],
       "kernels": [
-        "AITER/fmha_bwd_hd128_odo_bf16",
-        "AITER/fmha_bwd_hd128_odo_bf16_group",
         "AITER/fmha_bwd_hd128_bf16_a32_rtna",
         "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv",
         "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv_group",

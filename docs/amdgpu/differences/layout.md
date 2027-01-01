@@ -7,7 +7,7 @@
 1. **前向 LSE**：kernel 的输出位置与 PTX 不同，无法直接写成 PTX 布局的启动被排除。
 2. **反向的中间量**：Delta（`dO · O`）和 dQ 累加区只在反向的几个 kernel 之间传递，AMD 用自己的布局。审批后，Lean 命题只改变它们的存放位置，数值、无竞争、终止、访存范围和内存保护仍须在全部启动上证明。
 
-位置和范围的 Lean 定义是 [LayoutServed.lean](../../../specs/AMDGPU/Shared/LayoutServed.lean)。合并 kernel 的 LSE 布局写在 [combine.md](combine.md)。累加区的比例因子（累加前还是转换时乘 `c`）和分片写在 [dq-scale.md](dq-scale.md)，该页只覆盖首批 Triton 反向和 gfx950 `dq_convert` 的证书。汇编和 CK 反向的比例与分片、清零由哪个 kernel 完成都尚未成文，见 [unwritten.json](unwritten.json)。
+位置和范围的 Lean 定义是 [LayoutServed.lean](../../../specs/AMDGPU/Shared/LayoutServed.lean)。合并 kernel 的 LSE 布局写在 [combine.md](combine.md)。累加区的比例因子（累加前还是转换时乘 `c`）和分片写在 [dq-scale.md](dq-scale.md)，该页只覆盖首批 Triton 反向和 gfx950 `dq_convert` 的证书。汇编和 CK 反向的比例与分片见 [backward-accumulator.md](backward-accumulator.md)，清零由谁完成见 [backward-host-steps.md](backward-host-steps.md)。
 
 ## 前向 LSE
 
@@ -58,6 +58,7 @@
 - `dqdkdv` 对 LSE 和 Delta 使用同一个由 `Lq` 和头数算出的偏移，没有另外的步长参数（反汇编，地址见 [offsets.md](offsets.md)）。`odo` 有自己的 Delta 步长参数。因此单独的 `odo` 可以在定长时把 Delta 写到 PTX 的位置，但 `dqdkdv` 读不到（推断）。
 - `fa2-dot-keep` 的证书用 AITER Triton 的 `_bwd_preprocess`。宿主默认分配不取整的 Delta，位置与上表相同（定长 [gfx950 284–286](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/interface_v2.py#L284-L286)、[gfx942 283–285](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/interface_v2.py#L283-L285)，变长 [gfx950 628](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/interface_v2.py#L628)、[gfx942 627](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/interface_v2.py#L627)）。
 - Triton `bwd_kernel_fused_noncausal` 读取同一位置的 Delta 和 LSE，没有累加区，因此只涉及 `rowPlace`。Triton `attn_fwd` 的证书只覆盖定长，另见 [forward-fixed-shape.md](forward-fixed-shape.md)。
+- gfx950 的 `a16` 对象使用 16 位累加区，行数取整到 16，每行 128 列，之后由 `dq_shuffle` 转换。`accumPlace` 没有描述它的元素顺序，这一条仍在 [unwritten.json](unwritten.json) 中。
 - FA3 预处理的 Delta 步长是任意参数，`odo` 可以直接表达，所以该范围只涉及累加区。
 - 定长且 `Lq` 是 128 的倍数时，FA2 的 Delta 位置与 PTX 相同。累加区的位置在任何长度上都不同。
 - F2-8 与 F3-5 的推荐实现是 CK，gfx950 的 F2-8 首批证书用的是 AITER 汇编 `dq_convert`。F2-9 与 F3-6 非确定性行的推荐实现是 AITER 汇编。两者的累加区在变长时不同，AITER 先排头后排序列，CK 先排序列后排头。命题按各 kernel 自己的布局写，不能把这两个证明直接拼成一次反向。

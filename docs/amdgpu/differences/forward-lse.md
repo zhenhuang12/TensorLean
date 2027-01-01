@@ -4,7 +4,7 @@
 
 本页只请你审批一件事：没有可见 key 的行，接受 AMD 写出的 LSE 与 PTX 不同。其余命题不受影响，仍须证明，包括无数据竞争、终止、访存范围、内存保护、O，以及有可见 key 的行的 LSE。范围的 Lean 定义是 [AttnFwdServed.lean](../../../specs/AMDGPU/AITER/AttnFwdServed.lean) 的 `RowServed`。
 
-批准本页后，这些 Goal 仍不能登记为「用户已批准的差异」。[offsets.md](offsets.md)、[layout.md](layout.md)、[parameters.md](parameters.md) 另有范围，[unwritten.json](unwritten.json) 列出了还没有成文的差异。
+批准本页后，这些 Goal 仍不能登记为「用户已批准的差异」。[offsets.md](offsets.md)、[layout.md](layout.md)、[parameters.md](parameters.md) 另有范围，[forward-splits.md](forward-splits.md)、[official-route.md](official-route.md)、[address-space.md](address-space.md) 也涉及其中一部分。[unwritten.json](unwritten.json) 列出了还没有成文的差异。
 
 ## PTX 要求
 
