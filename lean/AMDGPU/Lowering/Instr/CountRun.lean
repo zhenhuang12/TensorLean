@@ -79,7 +79,7 @@ theorem count_total_expected : CountTotalExpected Group waves := by
         · have calm := (C.own n j op (taken.mem_iff.mpr List.mem_cons_self)).resolve_left arrives
           have byte : ∀ k < 4, (run (n + 1)).lds h (place + k) = (run n).lds h (place + k) := fun k small => by
             rw [after]
-            exact calm (place + k) (by omega) (by omega) (run n) h j rest result allowed
+            exact (calm (place + k) (by omega) (by omega)).2 (run n) h j rest result allowed fun other => nomatch other
           rw [Memory.read, Memory.read, byte 3 (by omega), byte 2 (by omega), byte 1 (by omega)]
           exact congrArg _ (byte 0 (by omega))
   refine ⟨?_, (step n).imp And.left And.left⟩

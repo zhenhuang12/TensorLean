@@ -22,7 +22,8 @@ def Meets {Group : Type} [DecidableEq Group] {waves : Nat} (target : Target) (pr
   ∃ bound, start.CertifiedWith target program access shared post bound joined
 
 /-- What `Meets` says without the structure around it. An execution finishes, so the claim about
-finished executions is not vacuous. -/
+finished executions is not vacuous. It holds for the memory that is left once the caches are written back, in whatever
+order that happens, and `global` is one such memory (`leaves_global`). -/
 def MeetsExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (target : Target) (program : Program)
     (access : Access) (start : Machine Group waves) (shared : Nat → Prop) (post : Memory → Prop)
@@ -30,7 +31,7 @@ def MeetsExpected : Prop :=
     start.Spaced target program ∧ (∃ m, Reachable program start m ∧ m.Finished) ∧
       (∀ m, Reachable program start m → (∀ g i, ¬(m.wave g i).Faulty program access) ∧
         ((∀ byte, ¬shared byte) → m.Harmless) ∧
-        ((∀ byte, ¬shared byte) → (∀ g byte, ¬joined g byte) → ¬m.Race) ∧ (m.Finished → post m.global))
+        ((∀ byte, ¬shared byte) → (∀ g byte, ¬joined g byte) → ¬m.Race) ∧ (m.Finished → ∀ memory, m.Leaves memory → post memory))
 
 /-- The specification also holds for what the dispatch leaves in memory, in whatever order the L2 caches of the
 workgroups are written back after it. -/
@@ -110,7 +111,7 @@ def MeetsRefutationExpected : Prop :=
     (start m : Machine Group waves)
     (schedule : List (Agent Group waves)), start.run? program schedule = some m →
     (m.GoesWrong program access ∨ (m.Race ∧ (∀ byte, ¬shared byte) ∧ ∀ g byte, ¬joined g byte) ∨
-      (m.Finished ∧ ¬post m.global) ∨
+      (m.Finished ∧ ∃ memory, m.Leaves memory ∧ ¬post memory) ∨
       ∃ g i, Instr.wellSpaced target (start.issuedBy program g i schedule) = false) →
     ¬start.Meets target program access shared post joined
 

@@ -131,6 +131,7 @@ def Current {Group : Type} {waves : Nat} (m : Machine Group waves) (g : Group) (
 accesses find it (`Private.current`). This holds of every byte at a launch. -/
 structure Private {Group : Type} {waves : Nat} (m : Machine Group waves) (g : Group) (byte : Nat) : Prop where
   own : ∀ h value, m.dirty h byte value → h = g ∧ value = m.global byte
+  mine : ∀ value, m.stale .memory g byte value → value = m.global byte
   behind : ∀ value, m.behind byte value → value = m.global byte ∨ ∃ own, m.dirty g byte own
 
 /-- Memory as an atomic operation may find it: the current one, and at its words in global memory any value that other

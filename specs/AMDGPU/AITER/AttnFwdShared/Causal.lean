@@ -151,7 +151,7 @@ theorem Object.stores_zero (once : object.StoresOnce) (privateBytes : ℕ) (few 
     obtain ⟨-, -, -, same⟩ := sizes_pos holds
     obtain ⟨keyHeads, group, -⟩ := sizes_of (Causal.holds_dense _ holds)
     have two : sizes.keyHeads * sizes.group = 2 := by rw [keyHeads, group, object.share.heads]
-    exact (each m reached).2.2.2 finished b h i (same ▸ b.isLt) (two ▸ h.isLt) small
+    exact (each m reached).2.2.2 finished m.global m.leaves_global b h i (same ▸ b.isLt) (two ▸ h.isLt) small
   have cell {memory : Memory} (b h i : ℤ) : eval (𝕜 := ℝ) (.ofVars (Causal.vars (dense object.share object.queries object.keys object.divide))) L memory
       (.add (.var "LSE") (.add (.add (.mul (.lit b) (.var "stride_lse_z")) (.mul (.lit h) (.var "stride_lse_h")))
         (.mul (.lit i) (.var "stride_lse_m")))) = some (.pointer (lseCell L b h i) (.float .fp32)) :=
