@@ -89,4 +89,44 @@ def Graph.hiddenFits (G : Graph) (scores : Scores) (mask : SReg × SReg) (forms 
     | _ => false
   | none => false
 
+/-! ### A pass -/
+
+/-- The waves store `tile` in `interval`, and `writers` names a stored half for each half word. -/
+structure LdsTile where
+  interval : Nat
+  tile : Tile
+  writers : Nat
+  deriving DecidableEq, Repr
+
+def LdsTile.ok (stored : LdsTile) (G : Graph) (events : List Event) (table : NodeTable) (supply : Supply) (wave : Nat) :
+    Bool :=
+  let halves := storedHalves stored.interval events
+  stored.tile.fits G table supply wave stored.interval events halves && stored.tile.covered table stored.writers wave halves
+
+/-- The numbers of a table are in range. -/
+def NodeTable.tidy (table : NodeTable) : Bool :=
+  table.loads.all fun entry => (List.range 64).all fun lane =>
+    (Lanes.lane entry.2.digit lane).blt 64 && force (Lanes.lane entry.2.column lane + entry.2.delta) fun column =>
+      (column % 4).beq 0 && (column + 4).ble 256
+
+/-- What a run keeps in LDS and in the registers that it starts with, and the weights that it calculates. -/
+structure RunPlan where
+  tiles : List LdsTile
+  held : List (VReg × Nat × Nat)
+  weights : List (Id × Nat × Nat)
+  deriving DecidableEq, Repr
+
+/-- What the stored halves come from. -/
+def RunPlan.sources (plan : RunPlan) : Supply := ⟨[], plan.held, plan.weights⟩
+
+/-- What the factors come from. The run reads a tile in the interval after the one that stores it. -/
+def RunPlan.factors (plan : RunPlan) : Supply :=
+  ⟨plan.tiles.map fun stored => (stored.interval + 1, stored.tile), plan.held, []⟩
+
+def RunPlan.ok (plan : RunPlan) (G : Graph) (events : List Event) (table : NodeTable) (wave : Nat) : Bool :=
+  plan.tiles.all fun stored => stored.ok G events table plan.sources wave
+
+def RunPlan.tidy (plan : RunPlan) : Bool :=
+  (plan.held.all fun entry => entry.2.2.blt 32) && plan.weights.all fun entry => entry.2.2.blt 32
+
 end AMDGPU.Symbolic
