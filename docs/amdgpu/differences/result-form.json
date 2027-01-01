@@ -59,7 +59,7 @@
       "kernels": [
         "AITER/attn_fwd"
       ],
-      "included": "终态的每个 O 和 LSE 元素在规格容差内。其他字节在终态不变。",
+      "included": "终态的每个 O 和 LSE 元素在规格容差内。在每个可达状态，输出以外的字节保持初值。",
       "excluded": "对每次写出的值单独陈述的误差界。"
     },
     "fa2-backward": {
@@ -80,7 +80,7 @@
       "kernels": [
         "AITER/bwd_kernel_fused_noncausal"
       ],
-      "included": "终态的每个 dQ、dK、dV 元素在容差内。dQ 的比较对象见 dq-scale。其他字节在终态不变。",
+      "included": "终态的每个 dQ、dK、dV 元素在容差内。dQ 的比较对象见 dq-scale。在每个可达状态，输出以外的字节保持初值。",
       "excluded": "对每次写出的值单独陈述的误差界。"
     }
   }

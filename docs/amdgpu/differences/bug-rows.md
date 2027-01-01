@@ -6,27 +6,34 @@ PTX 的反例行证明「在某次启动上，程序或宿主有错误」。AMD 
 
 ## 请你决定
 
-1. **6 行有同类错误**：是否同意在 AMD 上也证明反例？其中 `sm90_27a4c5e5e2`、`cc284c516e`、`sm90_48a997bdd5`、`sm90_9d01eddd77` 可以使用相同含义的输入和相同方向的结论。证明完成并经评审确认含义相同后，可以不算差异。`sm90_418e105578` 和 `sm90_420008ed0f` 的错误表现与 PTX 不同，仍算差异。
-2. **5 行没有同类错误**：是否同意改证正确性，即在 PTX 的出错输入上，AMD 的访问在界内或结果正确？结论方向与 PTX 相反，每行都是差异，需要你批准。
+1. **选哪条官方路线**：下面 3 行有没有错误取决于路线，请先选定。
 
-如果不同意第 2 点，这 5 行只能保持未完成，因为找不到要证明的错误。
+   | 行 | 有同类错误的路线 | 没有错误的路线 |
+   | --- | --- | --- |
+   | `sm90_27a4c5e5e2`，ALiBi | CK | AITER Triton `attn_fwd`，实测正确 |
+   | `sm90_418e105578`，局部窗口 | CK | AITER Triton `attn_fwd`，实测正确 |
+   | `cc284c516e`，`Lk = 0` | 汇编 `dqdkdv` | AITER Triton `bwd_kernel_fused_noncausal`，由 gfx950 证书证明 |
+
+2. **选定的路线有同类错误时**：是否同意在 AMD 上也证明反例？按推荐路线共 6 行。
+3. **反例的方向相同时，是否仍算差异**：`sm90_27a4c5e5e2`、`cc284c516e`、`sm90_48a997bdd5`、`sm90_9d01eddd77` 可以使用相同含义的输入和相同方向的结论。但 PTX 定理针对具体 PTX 程序的寄存器或访存位置，AMD 命题换了程序、位置和输入表示。你没有另作决定时，这 4 行按差异处理。`sm90_418e105578` 和 `sm90_420008ed0f` 的错误表现与 PTX 不同，总是差异。
+4. **选定的路线没有同类错误时**：是否同意改证正确性，即在 PTX 的出错输入上，AMD 的访问在界内或结果正确？按推荐路线共 5 行，第 1 项若选 Triton 则另加相应的行。结论方向与 PTX 相反，每行都是差异，需要你批准。不同意时这些行只能保持未完成，因为找不到要证明的错误。
 
 ## 逐行情况
 
 「实测」都在 MI300X（gfx942）上完成，数据见 [routes.md](../evidence/routes.md#空行头维度与反例启动的实测)。gfx950 都没有实测。
 
-### 有同类错误
+### 推荐路线有同类错误
 
 | 行 | PTX 的错误 | AMD 推荐路线 | AMD 的情况 | 建议证明 |
 | --- | --- | --- | --- | --- |
-| `cc284c516e` | [`not_launch_fits_zero_seqlen_k_bwd`](../../../proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/cc284c516e/Internal/Disproof/Disproof.lean#L37)：`Lq > 0`、`Lk = 0` 时 grid 的 x 维为 0，启动非法 | 汇编 `dqdkdv` | 相同。定长或所有序列的 `Lk` 都为 0 时 x 维为 0（[gfx950 701–705](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/csrc/cpp_itfs/mha_bwd.cu#L701-L705)、[gfx942 721–725](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/csrc/cpp_itfs/mha_bwd.cu#L721-L725)）。实测 `hipModuleLaunchKernel` 报告参数无效，进程中止 | 同方向，grid 为 0 |
-| `sm90_27a4c5e5e2` | [`t_119927_positive_col_bias_issue3001`](../../../proofs/FA2/flash_fwd_kernel/sm90_27a4c5e5e2/Internal/Disproof/Disproof.lean#L339)：因果加 ALiBi 时偏置写成 `+slope * 列号`，LSE 整体偏移 | CK `FmhaFwdKernel`，汇编不接受 ALiBi | 相同。因果掩码选用 `VERTICAL`，偏置为 `slope * 列号`（[CK 155–161](https://github.com/ROCm/composable_kernel/blob/6ea412f8eb7ee27cc0c976d6952a6d4d3e725901/include/ck_tile/ops/fmha/block/block_position_encoding.hpp#L155-L161)、[60](https://github.com/ROCm/composable_kernel/blob/6ea412f8eb7ee27cc0c976d6952a6d4d3e725901/include/ck_tile/ops/fmha/block/block_position_encoding.hpp#L60)）。实测 33 × 64、`slope = 0.25` 时，首行和末行的 LSE 偏移 7.75、15.75，等于 PTX 错误给出的值。O 正确 | 同方向 |
-| `sm90_418e105578` | [`disproof_sliding_window_right_seqlen_q`](../../../proofs/FA2/flash_fwd_kernel/sm90_418e105578/Internal/Disproof/Disproof.lean#L182)：宿主把不小于 `Lk` 的右窗口改成 `-1`。`Lq > Lk` 时，kernel 跳过本应计算的行 | CK `FmhaFwdKernel`，汇编不接受局部窗口 | 原因相同，表现相反。AITER 和 FlashAttention 的宿主有同样的改写（[gfx950 253–254](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/csrc/py_itfs_ck/mha_fwd_kernels.cu#L253-L254)、[gfx942 253–254](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/csrc/py_itfs_ck/mha_fwd_kernels.cu#L253-L254)、[FlashAttention 213–214](https://github.com/Dao-AILab/flash-attention/blob/928cdea0aaa96ea99a366109cc64d4207a69b84d/csrc/flash_attn_ck/mha_fwd.cpp#L213-L214)），CK 把 `-1` 当作不限，本应屏蔽的行变为可见。实测用 PTX 反例的 `Lq = 256`、`Lk = 16`、窗口 (16, 200)，应为 `-∞` 的 160 个 LSE 全部写成有限值，O 的相对误差为 0.52 | 反例，陈述本应屏蔽的行被计算 |
+| `cc284c516e` | [`not_launch_fits_zero_seqlen_k_bwd`](../../../proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/cc284c516e/Internal/Disproof/Disproof.lean#L37)：`Lq > 0`、`Lk = 0` 时 grid 的 x 维为 0，启动非法 | 汇编 `dqdkdv` | 相同。定长或所有序列的 `Lk` 都为 0 时 x 维为 0（[gfx950 701–705](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/csrc/cpp_itfs/mha_bwd.cu#L701-L705)、[gfx942 721–725](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/csrc/cpp_itfs/mha_bwd.cu#L721-L725)）。实测 `hipModuleLaunchKernel` 报告参数无效，进程中止。Triton 路线的 grid 取 `max(Lq, Lk)`，启动合法，见 [ptx-defects.md](ptx-defects.md#amd-的结论) | 汇编路线：同方向，grid 为 0 |
+| `sm90_27a4c5e5e2` | [`t_119927_positive_col_bias_issue3001`](../../../proofs/FA2/flash_fwd_kernel/sm90_27a4c5e5e2/Internal/Disproof/Disproof.lean#L339)：因果加 ALiBi 时偏置写成 `+slope * 列号`，LSE 整体偏移 | CK `FmhaFwdKernel`，汇编不接受 ALiBi | 相同。因果掩码选用 `VERTICAL`，偏置为 `slope * 列号`（[CK 155–161](https://github.com/ROCm/composable_kernel/blob/6ea412f8eb7ee27cc0c976d6952a6d4d3e725901/include/ck_tile/ops/fmha/block/block_position_encoding.hpp#L155-L161)、[60](https://github.com/ROCm/composable_kernel/blob/6ea412f8eb7ee27cc0c976d6952a6d4d3e725901/include/ck_tile/ops/fmha/block/block_position_encoding.hpp#L60)）。实测 33 × 64、`slope = 0.25` 时，首行和末行的 LSE 偏移 7.75、15.75，等于 PTX 错误给出的值。O 正确。Triton 路线在同一输入上的 LSE 最大误差为 4.6e-7，没有偏移，O 的相对误差为 2.0e-3 | CK 路线：同方向 |
+| `sm90_418e105578` | [`disproof_sliding_window_right_seqlen_q`](../../../proofs/FA2/flash_fwd_kernel/sm90_418e105578/Internal/Disproof/Disproof.lean#L182)：宿主把不小于 `Lk` 的右窗口改成 `-1`。`Lq > Lk` 时，kernel 跳过本应计算的行 | CK `FmhaFwdKernel`，汇编不接受局部窗口 | 原因相同，表现相反。AITER 和 FlashAttention 的宿主有同样的改写（[gfx950 253–254](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/csrc/py_itfs_ck/mha_fwd_kernels.cu#L253-L254)、[gfx942 253–254](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/csrc/py_itfs_ck/mha_fwd_kernels.cu#L253-L254)、[FlashAttention 213–214](https://github.com/Dao-AILab/flash-attention/blob/928cdea0aaa96ea99a366109cc64d4207a69b84d/csrc/flash_attn_ck/mha_fwd.cpp#L213-L214)），CK 把 `-1` 当作不限，本应屏蔽的行变为可见。实测用 PTX 反例的 `Lq = 256`、`Lk = 16`、窗口 (16, 200)，应为 `-∞` 的 160 个 LSE 全部写成有限值，O 的相对误差为 0.52。Triton 路线在同一长度和窗口上（`d = 128`，CK 用例为 `d = 120`）160 个 LSE 都是 `-∞`，O 的相对误差为 2.0e-3 | CK 路线：反例，陈述本应屏蔽的行被计算 |
 | `sm90_420008ed0f` | [`masked_flips_posInf_neg_scale_issue3191`](../../../proofs/FA2/flash_fwd_kernel/sm90_420008ed0f/Internal/Disproof/Disproof.lean#L77)：比例为负时，被屏蔽的 `-∞` 变成 `+∞`。注释另说明比例为 0 时得到 NaN | CK `FmhaFwdKernel` | 有同类错误。实测比例为 -1 或 0、`Lk` 为 130 和因果 330 时，O 全部为 NaN，LSE 为 NaN 或 `+∞`。汇编和 Triton 也有出错的输入，见下文。PTX 的正确性规格要求比例不小于 `2^-126`，这些输入在它的定义域外 | 反例，中间值与 PTX 不同，须按 CK 代码陈述 |
 | `sm90_48a997bdd5` | [`not_bounds_checked_issue3097`](../../../proofs/FA2/flash_fwd_splitkv_kernel/sm90_48a997bdd5/Internal/Disproof/Disproof.lean#L1585)：`cache_batch_idx` 的元素数小于 batch 时越界读 | CK `FmhaFwdSplitKVKernel` | 按源码相同。kernel 直接读 `cache_batch_idx[i_batch]`（[CK 733–734](https://github.com/ROCm/composable_kernel/blob/6ea412f8eb7ee27cc0c976d6952a6d4d3e725901/include/ck_tile/ops/fmha/kernel/fmha_fwd_splitkv_kernel.hpp#L733-L734)），宿主只检查设备、连续性和类型（[FlashAttention 470–475](https://github.com/Dao-AILab/flash-attention/blob/928cdea0aaa96ea99a366109cc64d4207a69b84d/csrc/flash_attn_ck/mha_fwd_kvcache.cpp#L470-L475)）。没有实测 | 同方向 |
 | `sm90_9d01eddd77` | [`disproof_kvcache_gqa_swap_out_and_knew`](../../../proofs/FA2/flash_fwd_splitkv_kernel/sm90_9d01eddd77/Internal/Disproof/Disproof.lean#L286)：追加的行数超过缓存容量时越界写 | CK `FmhaFwdAppendKVKernel` | 按源码相同。kernel 的写入上界是 `seqlen_k + seqlen_knew`（[CK 349](https://github.com/ROCm/composable_kernel/blob/6ea412f8eb7ee27cc0c976d6952a6d4d3e725901/include/ck_tile/ops/fmha/kernel/fmha_fwd_appendkv_kernel.hpp#L349)、[411](https://github.com/ROCm/composable_kernel/blob/6ea412f8eb7ee27cc0c976d6952a6d4d3e725901/include/ck_tile/ops/fmha/kernel/fmha_fwd_appendkv_kernel.hpp#L411)），宿主没有把 `seqlen_knew` 与容量比较（[FlashAttention 416–442](https://github.com/Dao-AILab/flash-attention/blob/928cdea0aaa96ea99a366109cc64d4207a69b84d/csrc/flash_attn_ck/mha_fwd_kvcache.cpp#L416-L442)）。没有实测 | 同方向 |
 
-### 没有同类错误
+### 推荐路线没有同类错误
 
 | 行 | PTX 的错误 | AMD 推荐路线 | AMD 的情况 | 建议证明 |
 | --- | --- | --- | --- | --- |

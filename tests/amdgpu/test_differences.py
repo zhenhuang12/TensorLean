@@ -16,7 +16,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/lint"))
 import contracts
 from differences import Differences, is_symbol
-from required import GOALS, group_sources
+from required import GOALS, group_sources, required_differences
 
 GOAL = "proofs/FA3/flash_fwd_combine_kernel/fixture/Goal.lean"
 OTHER = "proofs/FA3/flash_fwd_combine_kernel/other/Goal.lean"
@@ -413,6 +413,16 @@ class RequiredTableTests(unittest.TestCase):
         self.assertEqual(len(sources), len(set(sources)))
         self.assertEqual(set(sources) - rows, set())
         self.differences.check_all()
+
+    def test_every_route_states_its_ranges(self):
+        """Every kernel takes 48-bit addresses, so a goal without that class has its ranges still unwritten."""
+        disproof = "?dq-convert-gfx942-wait"
+        for (target, kernel, source), classes in required_differences().items():
+            if source.endswith("BugDisproof.lean") or disproof in classes:
+                continue
+            with self.subTest(target=target, kernel=kernel, source=source):
+                unwritten = any(name.startswith("?") and name.endswith("-range") for name in classes)
+                self.assertTrue("address-space" in classes or unwritten)
 
     def test_kernel_renamed_to_another_official_kernel(self):
         path = self.pages / "forward-fixed-shape.json"
