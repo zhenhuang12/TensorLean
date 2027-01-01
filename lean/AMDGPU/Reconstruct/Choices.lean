@@ -2,6 +2,7 @@ import AMDGPU.Reconstruct.Certified
 import AMDGPU.Reconstruct.ChoicesSpec
 import AMDGPU.Reconstruct.Frame
 import AMDGPU.Reconstruct.SharedCells
+import AMDGPU.Semantics.MachineTransfer
 
 /-! Every execution follows one choice of a family of plans.
 
@@ -41,14 +42,14 @@ def lands (agent : Machine.Agent Group waves) (m : Machine Group waves)
     (landed g byte ∨ ∃ i op, agent.Completes m g i (· = op) ∧ op.StoresAt .lds byte)
 
 /-- An execution of `count` steps in which every LDS store left what the plan has for the next
-interval, with the barrier interval of each workgroup and the bytes stored in it. -/
-inductive Follows (P : Plan Group waves) (program : Program) (start : Machine Group waves) :
+interval, and every joint word had it at the barrier, with the barrier interval of each workgroup and the bytes stored in it. -/
+inductive Follows (P : Plan Group waves) (joint : Group → Nat → Nat → Option Nat) (program : Program) (start : Machine Group waves) :
     (Group → Nat) → (Group → Nat → Prop) → Nat → Machine Group waves → Prop where
-  | start : Follows P program start (fun _ => 0) (fun _ _ => False) 0 start
-  | step {interval landed count m m' agent} (before : Follows P program start interval landed
+  | start : Follows P joint program start (fun _ => 0) (fun _ _ => False) 0 start
+  | step {interval landed count m m' agent} (before : Follows P joint program start interval landed
       count m)
-      (acts : agent.Acts program m m') (settles : Settles P interval m m' agent) :
-      Follows P program start (agent.opens interval) (lands agent m landed) (count + 1) m'
+      (acts : agent.Acts program m m') (settles : Settles P joint interval m m' agent) :
+      Follows P joint program start (agent.opens interval) (lands agent m landed) (count + 1) m'
 
 omit [DecidableEq Group] in
 theorem opens_le [DecidableEq Group] (agent : Machine.Agent Group waves) (interval : Group → Nat)
@@ -68,7 +69,7 @@ theorem opens_other {agent : Machine.Agent Group waves} {g : Group} (other : age
 
 /-- The invariant holds along an execution that follows the plan. -/
 theorem Follows.inv [Fintype Group] (V : P.ValidWith C program access start path)
-    {interval landed count m} (follows : P.Follows program start interval landed count m) :
+    {interval landed count m} (follows : P.Follows C.joint program start interval landed count m) :
     ∃ n, Inv P C path interval n m ∧
       (∀ g byte, landed g byte → C.mixed g (interval g) byte →
         Settled path interval n m g byte) ∧
@@ -86,15 +87,17 @@ theorem Follows.inv [Fintype Group] (V : P.ValidWith C program access start path
     exact keeps g byte mixed other (stored.imp_left fun h => settled g byte h mixed)
 
 /-- An execution also follows a plan that has the same LDS for what has been stored. -/
-theorem Follows.transfer {interval landed count m}
-    (follows : P.Follows program start interval landed count m)
-    (agree : ∀ g s byte, s < interval g ∨ (s = interval g ∧ landed g byte) →
+theorem Follows.transfer {joint joint' : Group → Nat → Nat → Option Nat} {interval landed count m}
+    (follows : P.Follows joint program start interval landed count m)
+    (same : joint' = joint) (agree : ∀ g s byte, s < interval g ∨ (s = interval g ∧ landed g byte ∧ joint g s byte = none) →
       Q.ldsAt g (s + 1) byte = P.ldsAt g (s + 1) byte) :
-    Q.Follows program start interval landed count m := by
+    Q.Follows joint' program start interval landed count m := by
+  subst same
   induction follows with
   | start => exact .start
   | @step interval landed count m m' agent _ acts settles ih =>
-    refine .step (ih fun g s byte before => ?_) acts fun g i op completes byte stores => ?_
+    refine .step (ih fun g s byte before => ?_) acts
+      ⟨fun g i op completes byte stores sole => ?_, fun g opened byte joined => ?_⟩
     · have le := opens_le agent interval g
       by_cases opened : agent = .barrier g
       · refine agree g s byte (.inl ?_)
@@ -103,11 +106,15 @@ theorem Follows.transfer {interval landed count m}
         rcases before with less | ⟨rfl, -⟩ <;> omega
       · rcases before with less | ⟨rfl, stored⟩
         · exact agree g s byte (.inl (by omega))
-        · exact agree g _ byte (.inr ⟨(opens_other opened interval).symm, opened, .inl stored⟩)
+        · exact agree g _ byte (.inr ⟨(opens_other opened interval).symm, ⟨opened, .inl stored.1⟩, stored.2⟩)
     · have opened : agent ≠ .barrier g := by rintro rfl; exact completes
-      rw [settles g i op completes byte stores]
-      exact (agree g _ byte (.inr ⟨(opens_other opened interval).symm, opened,
-        .inr ⟨i, op, completes, stores⟩⟩)).symm
+      rw [settles.stores g i op completes byte stores sole]
+      exact (agree g _ byte (.inr ⟨(opens_other opened interval).symm, ⟨opened,
+        .inr ⟨i, op, completes, stores⟩⟩, sole⟩)).symm
+    · rw [settles.opens g opened byte joined]
+      refine (agree g _ byte (.inl ?_)).symm
+      subst opened
+      simp [Machine.Agent.opens]
 
 omit [DecidableEq Group] in
 theorem completes_unique {agent : Machine.Agent Group waves} {m : Machine Group waves} {g h : Group}
@@ -130,15 +137,52 @@ variable {Choice : Type} {plan : Choice → Plan Group waves} {cells : Choice �
 /-- Whatever step the machine takes, some choice describes the execution. -/
 theorem Choices.step [Fintype Group] (family : Choices plan cells paths program access start) {c}
     {interval landed count m m'}
-    (follows : (plan c).Follows program start interval landed count m) (step : m.Step program m') :
+    (follows : (plan c).Follows (cells c).joint program start interval landed count m) (step : m.Step program m') :
     ∃ c' interval' landed',
-      (plan c').Follows program start interval' landed' (count + 1) m' := by
+      (plan c').Follows (cells c').joint program start interval' landed' (count + 1) m' := by
   obtain ⟨agent, acts⟩ := (Machine.agent_expected _ _ _ _ _).mp step
   have V := family.valid c
   obtain ⟨n, inv, settled, -⟩ := follows.inv V
+  -- When a barrier opens, the joint words of the interval have one of their values.
+  by_cases opens : ∃ g, agent = .barrier g ∧ ∃ byte, (cells c).joint g (interval g) byte ≠ none
+  · obtain ⟨g, rfl, joint⟩ := opens
+    obtain ⟨waits, stopped, -⟩ := id acts
+    have holds : ∀ byte address, (cells c).joint g (interval g) byte = some address →
+        (cells c).joined g (interval g) address ((m.lds g).read address) ∧
+          m.lds g byte = wordByte ((m.lds g).read address) (byte - address) := by
+      intro byte address found
+      obtain ⟨address', value, joint, listed, words⟩ :=
+        inv.joint_agreed V waits stopped (byte := byte) (by rw [found]; exact Option.some_ne_none _)
+      cases Option.some.inj (joint.symm.trans found)
+      have here : (m.lds g).read address = value :=
+        Machine.eq_of_wordByte fun k small => (Memory.wordByte_read _ _ _ small).trans (words k small).2
+      have inside : address ≤ byte ∧ byte < address + 4 := V.joint_within g (interval g) byte address joint
+      rw [here]
+      refine ⟨listed, ?_⟩
+      rw [← (words (byte - address) (by omega)).2, Nat.add_sub_cancel' inside.1]
+    obtain ⟨⟨first, waiting⟩, -⟩ := id acts
+    obtain ⟨c', before, other, after⟩ := family.joins c g (interval g) (fun address => (m.lds g).read address)
+      (inv.barrier_interval V waiting) joint fun byte address found => (holds byte address found).1
+    refine ⟨c', _, _, .step (follows.transfer (family.joint_same c c') fun h s byte known => ?_) acts
+      ⟨fun _ _ _ never => never.elim, fun h same byte joined => ?_⟩⟩
+    · by_cases group : h = g
+      swap
+      · rw [before h (s + 1) (.inl group)]
+      subst group
+      rcases known with less | ⟨rfl, -, sole⟩
+      · rw [before h (s + 1) (.inr (by omega))]
+      · exact other byte sole
+    · cases same
+      rw [family.joint_same c c'] at joined
+      obtain ⟨address, found⟩ := Option.ne_none_iff_exists'.mp joined
+      rw [after byte address found]
+      exact (holds byte address found).2
+  replace opens : ∀ g, agent = .barrier g → ∀ byte, (cells c).joint g (interval g) byte ≠ none →
+      m.lds g byte = (plan c).ldsAt g (interval g + 1) byte :=
+    fun g same byte joint => absurd ⟨g, same, byte, joint⟩ opens
   by_cases single : ∀ g i op, agent.Completes m g i (· = op) → ∀ byte, op.StoresAt .lds byte →
       ¬(cells c).mixed g (interval g) byte
-  · exact ⟨c, _, _, follows.step acts (inv.settles V acts single)⟩
+  · exact ⟨c, _, _, follows.step acts (inv.settles V acts single opens)⟩
   simp only [not_forall, not_not] at single
   obtain ⟨g, i, op, completes, byte, stores, mixed⟩ := single
   obtain ⟨member, result, allowed, left⟩ := acts.completes completes
@@ -162,13 +206,13 @@ theorem Choices.step [Fintype Group] (family : Choices plan cells paths program 
   obtain ⟨c', before, after⟩ := family.adapts c g i k small op (result.order .lds) issued
     ⟨byte, at_interval ▸ mixed, stores⟩ perm'
   rw [at_interval] at before after
-  refine ⟨c', _, _, .step (follows.transfer fun h s other known => ?_) acts
-    fun h j op' completes' other stores' => ?_⟩
+  refine ⟨c', _, _, .step (follows.transfer (family.joint_same c c') fun h s other known => ?_) acts
+    ⟨fun h j op' completes' other stores' _ => ?_, fun h opened => by subst opened; exact completes.elim⟩⟩
   · by_cases group : h = g
     swap
     · rw [before h (s + 1) (.inl group)]
     subst group
-    rcases known with less | ⟨rfl, stored⟩
+    rcases known with less | ⟨rfl, stored, sole⟩
     · rw [before h (s + 1) (.inr (by omega))]
     rw [after]
     by_cases covers : op.StoresAt .lds other
@@ -186,23 +230,25 @@ theorem Choices.step [Fintype Group] (family : Choices plan cells paths program 
         have own := (valid'.recentOps store inside).stores .lds entry inside'
         rw [interval_eq] at own
         have own : (plan c).Owned h j (interval h) .lds (entry.1 + (other - entry.1)) := by
-          rcases own with own | ⟨global, -⟩ | ⟨-, mixes⟩
+          rcases own with own | ⟨global, -⟩ | ⟨-, mixes⟩ | ⟨-, -, joins⟩
           · exact (own _ (by omega)).1
           · cases global
           · exact (mixes _ (by omega)).1
+          · exact absurd ((joins.joint low high).symm.trans sole) (Option.some_ne_none _)
         rwa [Nat.add_sub_cancel' low] at own
       have own : (plan c).Owned h i (interval h) .lds other := by
         obtain ⟨entry, inside', low, high⟩ :=
           (Pending.storesAt_puts (plan c).globalEnd).mp covers
         rcases V.stored w.bound (V.outstanding_issued h i _ w.bound op
           ((subset_outstanding w.vm w.lgkm.sub).subset member)) holds inside' low high with
-          ⟨-, own⟩ | ⟨global, -⟩
+          ⟨-, own⟩ | ⟨global, -⟩ | ⟨-, -, joins⟩
         · exact own
         · cases global
+        · exact absurd ((joins.joint low high).symm.trans sole) (Option.some_ne_none _)
       cases Option.some.inj (owner.symm.trans own)
       exact List.Pairwise.forall valid.onceRecent inside recent
         (fun same => landed' (same ▸ member)) other (.inl (here ▸ again)) stores' covers
-    · have value := holds.leaves perm ((plan c).ldsAt h (interval h + 1)) again covers
+    · have value := holds.leaves perm ((plan c).ldsAt h (interval h + 1)) again sole covers
       rwa [land] at value
   · obtain ⟨rfl, rfl, rfl⟩ := completes_unique completes completes'
     rw [left, land, after]
@@ -214,7 +260,7 @@ theorem Choices.step [Fintype Group] (family : Choices plan cells paths program 
 theorem Choices.steps [Fintype Group] [Nonempty Choice]
     (family : Choices plan cells paths program access start) {count m}
     (steps : Machine.Steps program start count m) :
-    ∃ c interval landed, (plan c).Follows program start interval landed count m := by
+    ∃ c interval landed, (plan c).Follows (cells c).joint program start interval landed count m := by
   induction steps with
   | zero => exact ⟨Classical.arbitrary Choice, _, _, .start⟩
   | succ _ step ih =>
@@ -234,15 +280,17 @@ theorem Choices.correct [Fintype Group] [Nonempty Choice]
     (family : Choices plan cells paths program access start) {limit : Nat}
     (limited : ∀ c, total (paths c) (fun _ _ => 0) start ≤ limit) :
     start.CorrectWith program access (fun byte => ∃ c, (cells c).cell byte ≠ none)
-      (fun final => ∃ c, (plan c).Outcome (cells c) final) limit where
+      (fun final => ∃ c, (plan c).Outcome (cells c) final) limit
+      (fun g byte => ∃ c interval, (cells c).joint g interval byte ≠ none) where
   no_fault m h := by
     obtain ⟨c, _, _, inv⟩ := family.reachable h
     exact inv.no_fault (family.valid c)
   races m h := by
     obtain ⟨c, _, _, inv⟩ := family.reachable h
     intro g i h' j different a ha b hb space byte shared conflict
-    obtain ⟨global, cell, same⟩ := inv.races (family.valid c) different ha hb shared conflict
-    exact ⟨global, ⟨c, cell⟩, same⟩
+    exact (inv.races (family.valid c) different ha hb shared conflict).imp
+      (fun ⟨global, cell, same⟩ => ⟨global, ⟨c, cell⟩, same⟩)
+      fun ⟨lds, joint, same⟩ => ⟨lds, ⟨c, _, joint⟩, same⟩
   progress m h := by
     obtain ⟨c, _, _, inv⟩ := family.reachable h
     exact inv.progress (family.valid c)
@@ -277,20 +325,22 @@ theorem choices_expected : ChoicesExpected :=
 
 theorem single_result_expected : SingleResultExpected := by
   intro Group Choice _ _ _ waves plan cells path program access start steps final short family
-    alone same
+    alone sole same
   refine ⟨_, (correct_with_expected _ _ _ _ _ _ _).mp
     { family.correct (family.limited short) with
       races := fun m r g i h j different a ha b hb space byte shared conflict => ?_
       result := fun m r finished => ?_ }⟩
-  · obtain ⟨-, ⟨c, cell⟩, -⟩ := (family.correct (family.limited short)).races m r g i h j different
-      a ha b hb space byte shared conflict
-    exact absurd (alone c byte) cell
+  · rcases (family.correct (family.limited short)).races m r g i h j different
+      a ha b hb space byte shared conflict with ⟨-, ⟨c, cell⟩, -⟩ | ⟨-, ⟨c, _, joint⟩, -⟩
+    · exact absurd (alone c byte) cell
+    · exact absurd (sole c _ _ byte) joint
   · obtain ⟨c, outcome⟩ := (family.correct (family.limited short)).result m r finished
     exact funext fun byte => (outcome.1 byte (alone c byte)).trans (congrFun (same c) byte)
 
 theorem one_choice_expected : OneChoiceExpected :=
-  fun _ _ _ _ _ _ _ _ single valid =>
-    ⟨fun _ => valid, fun _ _ _ _ _ _ _ _ ⟨_, mixed, _⟩ => absurd mixed (single _ _ _)⟩
+  fun _ _ _ _ _ _ _ _ single sole valid =>
+    ⟨fun _ => valid, fun _ _ _ _ _ _ _ _ ⟨_, mixed, _⟩ => absurd mixed (single _ _ _), fun _ _ => rfl,
+      fun _ _ _ _ _ ⟨_, joint⟩ => absurd (sole _ _ _) joint⟩
 
 theorem picks_expected : PicksExpected := by
   intro size entries order perm apart
@@ -330,14 +380,14 @@ theorem choices_certified_expected : ChoicesCertifiedExpected :=
       family.correct (family.limited short)⟩
 
 theorem outcome_frame_expected : OutcomeFrameExpected := by
-  intro Group _ waves program access start shared outcome bound launched correct
+  intro Group _ waves program access start shared outcome bound joined launched correct
   refine ⟨fun m reachable => ⟨Machine.footprint_of_no_fault launched correct.no_fault reachable,
     (Machine.frame_of_no_fault launched correct.no_fault reachable).1,
     (Machine.frame_of_no_fault launched correct.no_fault reachable).2, ?_⟩,
     Machine.finishes_of_bound correct.progress correct.terminates .start⟩
-  rintro alone ⟨g, i, h, j, different, a, ha, b, hb, space, byte, inside, conflict⟩
-  exact alone byte
-    (correct.races m reachable g i h j different a ha b hb space byte inside conflict).2.1
+  rintro alone sole ⟨g, i, h, j, different, a, ha, b, hb, space, byte, inside, conflict⟩
+  exact (correct.races m reachable g i h j different a ha b hb space byte inside conflict).elim
+    (alone byte ·.2.1) (sole g byte ·.2.1)
 
 end Plan
 

@@ -766,7 +766,8 @@ theorem correct_suffices : CorrectSuffices := by
   have space : L.kernargBase + 80 ≤ 2 ^ 64 := pre.legal.addressable
   obtain ⟨bound, correct⟩ := (runs firmware).2.2 L.groups (argsOf L) _ start
     launched (global ▸ code_pre pre host places)
-  refine ⟨bound, correct.spaced, correct_mono (small := access 256 (argsOf L) L.groups (BitVec.ofNat 64 L.kernargBase))
+  refine Machine.meets_mono_expected _ _ _ _ _ _ _ _ _ _ _ _ (fun _ => id) (fun _ _ => False.elim) (fun _ => id)
+    ⟨bound, correct.spaced, correct_mono (small := access 256 (argsOf L) L.groups (BitVec.ofNat 64 L.kernargBase))
     (large := (memSpec 𝕜).access 𝕜 L before) (fun final result => ?_) (readable_of held (by omega))
     (writable_of held) le_rfl correct.correct⟩
   obtain ⟨values, unchanged⟩ := result

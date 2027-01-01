@@ -33,6 +33,8 @@ structure LdsTables where
   order. Their values agree if the nodes of `numbers` are no NaN. -/
   swapped : List Nat := []
   numbers : List Id := []
+  /-- The partial results that those lanes agree on, in the order of the calculation. -/
+  links : List Id := []
 
 namespace LdsTables
 
@@ -51,11 +53,16 @@ def canonOk (tables : LdsTables) (G : Graph) (interval : Nat) (events : List Eve
 
 /-- `canonOk` for lanes that exchange operands, if the nodes of `numbers` are no NaN. -/
 def swappedOk (tables : LdsTables) (G : Graph) (interval : Nat) (events : List Event) : Bool :=
-  (List.range tables.waves).all fun wave => (List.range 64).all fun lane =>
+  (List.range tables.waves).all fun wave => waveOk wave
+where
+  waveOk (wave : Nat) : Bool := (List.range 64).all fun lane =>
     force (tables.canon interval lane) fun other => other.beq lane ||
-      (stores interval events).all fun store => store.2.all fun entry =>
-        G.agreeNumbers (tables.known wave) tables.numbers tables.depth (Fin.ofNat 64 other) (Fin.ofNat 64 lane)
-          entry.2 entry.2
+      G.agreeLinks (tables.known wave) tables.numbers tables.depth (Fin.ofNat 64 other) (Fin.ofNat 64 lane) []
+          tables.links &&
+        (stores interval events).all fun store => store.2.all fun entry =>
+          G.agreeNumbers (tables.known wave) tables.numbers
+            (isLink (Fin.ofNat 64 other) (Fin.ofNat 64 lane) tables.links) tables.depth (Fin.ofNat 64 other)
+            (Fin.ofNat 64 lane) entry.2 entry.2
 
 /-- Whether an event is an operation of LDS or of private memory, or a check of an address, which `check`
 covers. The others are operations of global memory and the conditions that the run assumes. -/
@@ -65,12 +72,16 @@ def covers : Event → Bool
   | .check _ => true
   | _ => false
 
-def checkInterval (tables : LdsTables) (G : Graph) (events : List Event) (interval : Nat) : Bool :=
+/-- Each word of an interval is stored by the lane that the tables name. -/
+def writersListed (tables : LdsTables) (G : Graph) (events : List Event) (interval : Nat) : Bool :=
   storesOk G tables.places tables.waves tables.bytes events (tables.writer interval) (tables.canon interval)
       interval &&
     writersOk tables.places tables.waves (tables.words interval) (stores interval events)
       (tables.writer interval) &&
-    listedOk events (stores interval events) interval &&
+    listedOk events (stores interval events) interval
+
+def checkInterval (tables : LdsTables) (G : Graph) (events : List Event) (interval : Nat) : Bool :=
+  tables.writersListed G events interval &&
     bif tables.swapped.contains interval then tables.swappedOk G interval events
     else tables.canonOk G interval events
 
@@ -81,6 +92,15 @@ def check (tables : LdsTables) (G : Graph) (events : List Event) : Bool :=
     (events.all fun event => !covers event ||
       ldsEventOk G tables.places tables.waves tables.bytes tables.storing event) &&
     tables.storing.all (tables.checkInterval G events)
+
+/-- No two stores of an interval have a word at the same address node and distance. -/
+def onceOk (tables : LdsTables) (events : List Event) : Bool :=
+  tables.storing.all fun interval => distinct (stores interval events)
+where
+  distinct : List (Id × List (Nat × Id)) → Bool
+    | [] => true
+    | (offset, data) :: rest => (rest.all fun other => !offset.beq other.1 ||
+        data.all fun word => other.2.all fun word' => !word.1.beq word'.1) && distinct rest
 
 end LdsTables
 

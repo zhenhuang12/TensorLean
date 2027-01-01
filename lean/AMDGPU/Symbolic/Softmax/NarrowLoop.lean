@@ -21,6 +21,12 @@ namespace NarrowLoop
 def ok (loop : NarrowLoop) (target : AMDGPU.Target) (G : Graph) : Bool :=
   loop.valuesOk target G && (loop.shared.ok G && loop.all.all fun block => block.narrowOk target G loop.shared)
 
+theorem ok_of_parts {loop : NarrowLoop} {target : AMDGPU.Target} {G : Graph} (values : loop.valuesOk target G = true)
+    (shared : loop.shared.ok G = true)
+    (blocks : (loop.all.all fun block => block.narrowOk target G loop.shared) = true) : loop.ok target G = true := by
+  unfold ok
+  simp only [values, shared, blocks, Bool.and_self]
+
 /-- The operand `k` of a node. -/
 def operandOf (G : Graph) (id : Id) (k : ℕ) : Id :=
   match G.get id with

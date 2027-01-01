@@ -37,7 +37,7 @@ theorem grid_correct (facts : object.Facts) (lds : object.LdsHolds)
       (landed (object.stores launch).global launch.global) bound := by
   have ends g := (runs_facts facts launched g).ends
   have safe := all_safe facts lds launched place ready
-  have oneGlobal := oneGlobal facts launched place ready
+  have oneGlobal := oneGlobal facts launched place ready (history := object.settled launch)
   have oneLds := one_lds lds launched place ready
   generalize object.spec.access ℝ L before = access at safe enter ⊢
   exact grid_of_runs (last := fun g => (object.runOf g).last) (events := fun g => (object.runOf g).events)
@@ -257,27 +257,43 @@ variable (facts : object.Facts) (lds : object.LdsHolds) (launched : Launched L b
 
 include place coherent global
 
+omit coherent in
+theorem preloading_prepared (starts : ∀ g (i : Fin 4), L.WaveStarts abi .preloading 0 g i (start.wave g i)) :
+    Prepared object L before ⟨start.global, start.lds, fun g i => (start.wave g i).regs⟩ := by
+  refine ⟨global, fun g i => ready_of (fresh_of place (starts g i)) global fun k small => ?_⟩
+  refine (starts g i).user (2 + k) _ ?_
+  have words : abi.userWords L .preloading = halves (BitVec.ofNat 64 L.kernargBase) ++
+      (List.range 14).map fun k => L.kernarg.read (4 * (0 + k)) := by
+    simp [Abi.userWords, Abi.pointerWords, Abi.preloadWords, abi]
+  rw [words, List.getElem?_append_right (by simp [halves])]
+  simp [halves, small]
+
+omit coherent in
+theorem plain_prepared (starts : ∀ g (i : Fin 4), L.WaveStarts abi .plain 0 g i (start.wave g i)) :
+    Prepared object L before ⟨start.global, start.lds, loaded start⟩ :=
+  ⟨global, fun g i => ready_of (loaded_fresh (fresh_of place (starts g i))) global
+    (loaded_args (global.symm ▸ place.kernarg) (fresh_of place (starts g i)))⟩
+
+omit place coherent global in
+/-- At launch a wave has nothing but its registers. -/
+theorem wave_fresh {firmware : Firmware} {g : L.Group} {i : Fin 4}
+    (starts : L.WaveStarts abi firmware 0 g i (start.wave g i)) :
+    start.wave g i = { regs := (start.wave g i).regs, pc := (start.wave g i).pc } := by
+  obtain ⟨-, status, vm, lgkm, flat⟩ := starts.fresh
+  cases h : start.wave g i
+  rw [h] at status vm lgkm flat
+  cases status; cases vm; cases lgkm; cases flat
+  rfl
+
 /-- With preloaded arguments the main code starts at once. -/
 theorem preloading_enters (starts : ∀ g (i : Fin 4), L.WaveStarts abi .preloading 0 g i (start.wave g i)) :
     ∃ launch : Launch L.Group 4, Prepared object L before launch ∧
       Entered (object.plan launch) (Decode.program object.entries) (object.spec.access ℝ L before) start launch
         64 known := by
-  refine ⟨⟨start.global, start.lds, fun g i => (start.wave g i).regs⟩, ⟨global, fun g i => ?_⟩,
-    Entered.at_once coherent (fun g i => ?_) fun g i => (fresh_of place (starts g i)).exec⟩
-  · refine ready_of (fresh_of place (starts g i)) global fun k small => ?_
-    refine (starts g i).user (2 + k) _ ?_
-    have words : abi.userWords L .preloading = halves (BitVec.ofNat 64 L.kernargBase) ++
-        (List.range 14).map fun k => L.kernarg.read (4 * (0 + k)) := by
-      simp [Abi.userWords, Abi.pointerWords, Abi.preloadWords, abi]
-    rw [words, List.getElem?_append_right (by simp [halves])]
-    simp [halves, small]
-  · obtain ⟨pc, status, vm, lgkm, flat⟩ := (starts g i).fresh
-    have pc : (start.wave g i).pc = 64 := pc
-    rw [← pc]
-    cases h : start.wave g i
-    rw [h] at status vm lgkm flat
-    cases status; cases vm; cases lgkm; cases flat
-    rfl
+  refine ⟨_, preloading_prepared place global starts, Entered.at_once coherent (fun g i => ?_)
+    fun g i => (fresh_of place (starts g i)).exec⟩
+  have pc : (start.wave g i).pc = 64 := (starts g i).fresh.1
+  exact pc ▸ wave_fresh (starts g i)
 
 include facts lds launched in
 /-- Plain firmware leaves the arguments to the first instructions. -/
@@ -288,14 +304,9 @@ theorem plain_enters (starts : ∀ g (i : Fin 4), L.WaveStarts abi .plain 0 g i 
   have fresh (g : L.Group) (i : Fin 4) := fresh_of place (starts g i)
   have pc (g : L.Group) (i : Fin 4) : (start.wave g i).pc = 0 := (starts g i).fresh.1
   let launch : Launch L.Group 4 := ⟨start.global, start.lds, loaded start⟩
-  have ready : Prepared object L before launch := ⟨global, fun g i => ready_of (loaded_fresh (fresh g i)) global
-    (loaded_args (global.symm ▸ place.kernarg) (fresh g i))⟩
-  refine ⟨launch, ready, rfl, rfl, coherent, fun g i => ?_, fun g i => (loaded_fresh (fresh g i)).exec, fun g i => ?_⟩
-  · obtain ⟨-, status, vm, lgkm, flat⟩ := (starts g i).fresh
-    cases h : start.wave g i
-    rw [h] at status vm lgkm flat
-    cases status; cases vm; cases lgkm; cases flat
-    rfl
+  have ready : Prepared object L before launch := plain_prepared place global starts
+  refine ⟨launch, ready, rfl, rfl, coherent, fun g i => wave_fresh (starts g i),
+    fun g i => (loaded_fresh (fresh g i)).exec, fun g i => ?_⟩
   · have same : (prologue.1.after (launchEnv (object.plan launch) start g i)) =
         { launchEnv (object.plan launch) start g i with regs := launch.regs g i } := by
       have values : prologue.1.regs.values (launchEnv (object.plan launch) start g i) = loaded start g i :=
@@ -313,12 +324,12 @@ theorem plain_enters (starts : ∀ g (i : Fin 4), L.WaveStarts abi .plain 0 g i 
           change L.kernargBase % 8 = 0 at this
           omega)
         (fun byte inside => ⟨place.readKernarg byte inside, fun w =>
-          kernarg_unwritten facts launched place ready inside w⟩)
+          kernarg_unwritten facts launched place ready (history := object.settled launch) inside w⟩)
         (List.all_eq_true.mp prologue_arguments event listed)
       have kind := List.all_eq_true.mp loads_store_nothing event listed
       split at kind
       · change Plan.OpValid _ _ g i (0 + 0) _
-        refine Stores.opValid (oneGlobal facts launched place ready) (one_lds lds launched place ready) ok.1 ok.2 ?_ ?_ ?_
+        refine Stores.opValid (oneGlobal facts launched place ready (history := object.settled launch)) (one_lds lds launched place ready) ok.1 ok.2 ?_ ?_ ?_
         · intro entry stored
           cases stored
         · intro entry stored
@@ -367,6 +378,6 @@ theorem Object.runs {object : Object} (facts : object.Facts) (lds : object.LdsHo
     · exact preloading_enters place starts.coherent starts.global starts.wave
   obtain ⟨launch, ready, enter⟩ := enters
   obtain ⟨bound, correct⟩ := grid_correct facts lds launched place ready enter
-  exact ⟨_, bound, correct, frame_kept facts launched place ready, launch, ready, rfl⟩
+  exact ⟨_, bound, correct, frame_kept facts launched place ready (history := object.settled launch), launch, ready, rfl⟩
 
 end AMDGPU.AITER.AttnFwdShared

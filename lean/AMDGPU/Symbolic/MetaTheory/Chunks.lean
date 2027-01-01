@@ -1,0 +1,109 @@
+import AMDGPU.Semantics.WaitStates
+import AMDGPU.Symbolic.LdsTables
+
+/-!
+The checks of a long run in parts. Each part is one evaluation in the kernel, and the parts of a certificate can be
+in different modules, so that none of them needs much memory.
+-/
+
+namespace AMDGPU.Symbolic
+
+/-- A check of every element, by pieces of `size` elements. -/
+theorem all_of_chunks {α : Type} {list : List α} {check : α → Bool} (size count : Nat)
+    (enough : list.length.ble (size * count) = true)
+    (parts : ∀ k < count, ((list.drop (size * k)).take size).all check = true) : list.all check = true := by
+  rw [List.all_eq_true]
+  intro x member
+  obtain ⟨i, inside, rfl⟩ := List.mem_iff_getElem.mp member
+  have enough := Nat.le_of_ble_eq_true enough
+  have positive : 0 < size := by
+    rcases Nat.eq_zero_or_pos size with rfl | positive
+    · omega
+    · exact positive
+  have small : i / size < count := Nat.div_lt_of_lt_mul (by omega)
+  have split := Nat.div_add_mod i size
+  have rest := Nat.mod_lt i positive
+  refine List.all_eq_true.mp (parts _ small) _ (List.mem_iff_getElem.mpr ⟨i % size, ?_, ?_⟩)
+  · simp only [List.length_take, List.length_drop]
+    omega
+  · simp only [List.getElem_take, List.getElem_drop, split]
+
+/-- A piece of one element. -/
+theorem all_of_one {α : Type} {list : List α} {check : α → Bool} {x : α} (one : list = [x]) (ok : check x = true) :
+    list.all check = true := by
+  rw [one, List.all_cons, List.all_nil, ok, Bool.and_self]
+
+/-- The wait states of a program, by ranges of its program counter. -/
+theorem unspaced_of_chunks {target : AMDGPU.Target} {program : Program} {length : Nat} (size count : Nat)
+    (enough : length.ble (size * count) = true)
+    (parts : ∀ k < count, (List.range' (size * k) size).all (Instr.spacedAt target program) = true) :
+    Instr.unspaced target program length = [] := by
+  have enough := Nat.le_of_ble_eq_true enough
+  refine List.filter_eq_nil_iff.mpr fun pc member => ?_
+  have inside := List.mem_range.mp member
+  have positive : 0 < size := by
+    rcases Nat.eq_zero_or_pos size with rfl | positive
+    · omega
+    · exact positive
+  have split := Nat.div_add_mod pc size
+  have rest := Nat.mod_lt pc positive
+  have here := List.all_eq_true.mp (parts (pc / size) (Nat.div_lt_of_lt_mul (by omega))) pc
+    (List.mem_range'_1.mpr ⟨by omega, by omega⟩)
+  simp [here]
+
+theorem formsOk_of_chunks {G : Graph} {known : Nat → Known} {depth waves : Nat} {forms : Forms} (size count : Nat)
+    (enough : forms.length.ble (size * count) = true)
+    (parts : ∀ k < count, formsOk G known depth waves ((forms.drop (size * k)).take size) = true) :
+    formsOk G known depth waves forms = true :=
+  all_of_chunks size count enough parts
+
+theorem placesOk_of_chunks {G : Graph} {known : Nat → Known} {depth waves : Nat} {places : Places} (size count : Nat)
+    (enough : places.length.ble (size * count) = true)
+    (parts : ∀ k < count, placesOk G known depth waves ((places.drop (size * k)).take size) = true) :
+    placesOk G known depth waves places = true :=
+  all_of_chunks size count enough parts
+
+/-- One more place in front of a list of places. -/
+theorem placesOk_cons {G : Graph} {known : Nat → Known} {depth waves : Nat} {place : Id × (Nat → Nat → Nat)}
+    {places : Places} (first : placesOk G known depth waves [place] = true)
+    (rest : placesOk G known depth waves places = true) : placesOk G known depth waves (place :: places) = true := by
+  unfold placesOk at first rest ⊢
+  rw [List.all_cons, List.all_nil, Bool.and_true] at first
+  rw [List.all_cons, first, rest, Bool.and_self]
+
+namespace LdsTables
+
+variable {tables : LdsTables} {G : Graph} {events : List Event}
+
+/-- The accesses of a list of events. -/
+def accessesOk (tables : LdsTables) (G : Graph) (events : List Event) : Bool :=
+  events.all fun event => ldsEventSpares tables.storing event && (!covers event ||
+    ldsEventOk G tables.places tables.waves tables.bytes tables.storing event)
+
+theorem check_of_parts (places : placesOk G tables.known tables.depth tables.waves tables.places = true)
+    (accesses : tables.accessesOk G events = true)
+    (intervals : tables.storing.all (tables.checkInterval G events) = true) : tables.check G events = true := by
+  unfold accessesOk at accesses
+  simp only [List.all_eq_true, Bool.and_eq_true] at accesses
+  unfold check
+  simp only [Bool.and_eq_true]
+  exact ⟨⟨⟨places, List.all_eq_true.mpr fun event member => (accesses event member).1⟩,
+    List.all_eq_true.mpr fun event member => (accesses event member).2⟩, intervals⟩
+
+/-- An interval whose lanes exchange operands, wave by wave. -/
+theorem checkInterval_of_waves {interval : Nat} (swapped : tables.swapped.contains interval = true)
+    (listed : tables.writersListed G events interval = true)
+    (waves : ∀ wave < tables.waves, swappedOk.waveOk tables G interval events wave = true) :
+    tables.checkInterval G events interval = true := by
+  unfold checkInterval swappedOk
+  rw [listed, swapped, cond_true, Bool.true_and, List.all_eq_true]
+  exact fun wave member => waves wave (List.mem_range.mp member)
+
+theorem accessesOk_of_chunks (size count : Nat) (enough : events.length.ble (size * count) = true)
+    (parts : ∀ k < count, tables.accessesOk G ((events.drop (size * k)).take size) = true) :
+    tables.accessesOk G events = true :=
+  all_of_chunks size count enough parts
+
+end LdsTables
+
+end AMDGPU.Symbolic

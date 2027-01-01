@@ -36,19 +36,23 @@ theorem Graph.fetched_sound (wf : G.Wf) (holds : known.Holds atoms env) (depth :
   · rfl
 
 theorem Graph.agreeNumbers_sound (wf : G.Wf) (holds : known.Holds atoms env) {numbers : List Id}
-    (number : G.Numbers numbers env) : ∀ (depth : Nat) (la lb : Fin 64) (a b : Id),
-      G.agreeNumbers known numbers depth la lb a b = true → G.value env a la = G.value env b lb
+    (number : G.Numbers numbers env) {given : Fin 64 → Fin 64 → Id → Bool}
+    (same : ∀ la lb id, given la lb id = true → G.value env id la = G.value env id lb) : ∀ (depth : Nat) (la lb : Fin 64) (a b : Id),
+      G.agreeNumbers known numbers given depth la lb a b = true → G.value env a la = G.value env b lb
   | 0, _, _, _, _, h => by cases h
   | depth + 1, la, lb, a, b, h => by
-    have ih := agreeNumbers_sound wf holds number depth
+    have ih := agreeNumbers_sound wf holds number same depth
     rw [Graph.agreeNumbers, Bool.or_eq_true] at h
     rw [← fetched_sound wf holds 60 la a, ← fetched_sound wf holds 60 lb b]
     generalize G.fetched known 60 la a = x at h ⊢
     generalize G.fetched known 60 lb b = y at h ⊢
     have listed {id : Id} (there : numbers.contains id = true) (lane : Fin 64) := number id (by simpa using there) lane
     rcases h with h | h
-    · rw [Bool.and_eq_true] at h
-      rw [Nat.eq_of_beq_eq_true h.1, Fin.ext (Nat.eq_of_beq_eq_true h.2)]
+    · rw [Bool.and_eq_true, Bool.or_eq_true] at h
+      rw [← Nat.eq_of_beq_eq_true h.1]
+      rcases h.2 with lane | link
+      · rw [Fin.ext (Nat.eq_of_beq_eq_true lane)]
+      · exact same _ _ _ link
     · split at h
       · rename_i u v first second
         rw [value_of_get env wf first, value_of_get env wf second, Nat.eq_of_beq_eq_true h]
@@ -81,5 +85,31 @@ theorem Graph.agreeNumbers_sound (wf : G.Wf) (holds : known.Holds atoms env) {nu
           rw [List.map_map, List.map_map]
           exact congrArg op.eval (agreeAll_sound (fun a b ok => ih _ _ a b ok) h)
       · cases h
+
+theorem isLink_sound {la lb : Fin 64} {links : List Id}
+    (agree : ∀ id ∈ links, G.value env id la = G.value env id lb) (x y : Fin 64) (id : Id)
+    (h : isLink la lb links x y id = true) : G.value env id x = G.value env id y := by
+  unfold isLink at h
+  simp only [Bool.and_eq_true, Bool.or_eq_true, List.contains_iff_mem] at h
+  obtain ⟨listed, ⟨first, second⟩ | ⟨first, second⟩⟩ := h <;>
+    rw [Fin.ext (Nat.eq_of_beq_eq_true first), Fin.ext (Nat.eq_of_beq_eq_true second)]
+  · exact agree id listed
+  · exact (agree id listed).symm
+
+theorem Graph.agreeLinks_sound (wf : G.Wf) (holds : known.Holds atoms env) {numbers : List Id}
+    (number : G.Numbers numbers env) {depth : Nat} {la lb : Fin 64} : ∀ {links before : List Id},
+      (∀ id ∈ before, G.value env id la = G.value env id lb) →
+      G.agreeLinks known numbers depth la lb before links = true →
+      ∀ id ∈ links, G.value env id la = G.value env id lb
+  | [], _, _, _, _, member => by cases member
+  | link :: rest, before, agree, ok, id, member => by
+    rw [agreeLinks, Bool.and_eq_true] at ok
+    have here := agreeNumbers_sound wf holds number (isLink_sound agree) _ _ _ _ _ ok.1
+    rcases List.mem_cons.mp member with rfl | later
+    · exact here
+    · refine agreeLinks_sound wf holds number (fun other listed => ?_) ok.2 id later
+      rcases List.mem_cons.mp listed with rfl | early
+      · exact here
+      · exact agree other early
 
 end AMDGPU.Symbolic

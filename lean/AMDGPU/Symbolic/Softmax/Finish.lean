@@ -119,6 +119,17 @@ def ok (loop : Loop) (target : AMDGPU.Target) (G : Graph) : Bool :=
       (List.range 8).all fun k => (List.range 4).all fun j =>
         G.matches (outputTerm target loop.factor loop.last.sums k j) (nth loop.outputs (4 * k + j))))
 
+def outputsOk (loop : Loop) (target : AMDGPU.Target) (G : Graph) : Bool :=
+  (List.range 8).all fun k => (List.range 4).all fun j =>
+    G.matches (outputTerm target loop.factor loop.last.sums k j) (nth loop.outputs (4 * k + j))
+
+theorem ok_of_parts {loop : Loop} {target : AMDGPU.Target} {G : Graph} (values : loop.valuesOk target G = true)
+    (shared : loop.shared.ok G = true) (blocks : (loop.all.all fun block => block.ok target G loop.shared) = true)
+    (outputs : loop.outputsOk target G = true) : loop.ok target G = true := by
+  unfold ok
+  unfold outputsOk at outputs
+  simp only [values, shared, blocks, outputs, Bool.and_self]
+
 end Loop
 
 /-! ### The induction -/

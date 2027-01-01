@@ -61,7 +61,7 @@ theorem exits_of_rows (rows : ∀ (g : L.Group) (b : Fin B) (h : Fin 2), g.2.2.v
     ExitHolds ℝ (spec (𝕜 := ℝ) B object.share.keyHeads object.share.group 128 object.queries object.keys)
       (bindingOf (dense object.share object.queries object.keys object.divide)) L () input
       (landed (object.stores launch).global launch.global) := by
-  have one := oneGlobal facts launched place ready
+  have one := oneGlobal facts launched place ready (history := object.settled launch)
   refine exits_of someKeys launched ?_ ?_
   · rintro ⟨b, row, h, column⟩
     let g : L.Group := (⟨h, by rw [launched.gridX]; exact h.isLt⟩, ⟨row / 128, by rw [launched.gridY]; omega⟩,
@@ -132,43 +132,13 @@ theorem Object.verified (someQueries : 0 < object.queries) (fewQueries : object.
   correct _ L before pre _ start starts := by
     obtain ⟨after, bound, correct, frame, launch, ready, rfl⟩ := object.runs facts lds pre start starts
     obtain ⟨length, outside, unspaced⟩ := facts.spaced
-    refine Machine.meets_correct_expected _ _ _ _ _ _ _ _ outside unspaced ⟨_, bound, correct, ?_, frame⟩
+    refine Machine.meets_mono_expected _ _ _ _ _ _ _ _ _ _ _ _ (fun _ => id) (fun _ _ => False.elim) (fun _ => id)
+      (Machine.meets_correct_expected _ _ _ _ _ _ _ _ outside unspaced ⟨_, bound, correct, ?_, frame⟩)
     rintro ⟨B, Hk, G, D, Lq, Lk⟩ state input holds
     obtain ⟨rfl, rfl, rfl, rfl, rfl⟩ := sizes_of holds
     have here := launched holds
     have place := placement pre holds
     exact exits_of_rows facts someKeys here place ready (rows here place ready)
-
-/-! ### Without the numbers -/
-
-variable {firmware : Firmware} {L : Dispatch} {before : Memory} (pre : object.spec.pre ℝ L before) {waves : ℕ}
-  {start : Machine L.Group waves} (starts : L.Starts abi firmware 0 before start)
-
-include pre starts
-
-theorem Object.data_race_free : ∀ m, Machine.Reachable (Decode.program object.entries) start m → ¬m.Race := by
-  obtain ⟨_, _, correct, -⟩ := object.runs facts lds pre start starts
-  exact correct.no_race
-
-theorem Object.fault_free : ∀ m, Machine.Reachable (Decode.program object.entries) start m →
-    ∀ g i, ¬(m.wave g i).Faulty (Decode.program object.entries) (object.spec.access ℝ L before) := by
-  obtain ⟨_, _, correct, -⟩ := object.runs facts lds pre start starts
-  exact correct.no_fault
-
-/-- Every execution has at most `bound` steps, and one that has not ended can take another. -/
-theorem Object.terminates : ∃ bound, (∀ (run : ℕ → Machine L.Group waves) (steps : ℕ), run 0 = start →
-      (∀ k < steps, (run k).Step (Decode.program object.entries) (run (k + 1))) → steps ≤ bound) ∧
-    ∀ m, Machine.Reachable (Decode.program object.entries) start m → ¬m.Finished →
-      ∃ m', m.Step (Decode.program object.entries) m' := by
-  obtain ⟨_, bound, correct, -⟩ := object.runs facts lds pre start starts
-  exact ⟨bound, correct.terminates, correct.progress⟩
-
-theorem Object.frame : ∀ m, Machine.Reachable (Decode.program object.entries) start m → m.Finished →
-    object.spec.frame ℝ L before m.global := by
-  obtain ⟨_, _, correct, frame, -⟩ := object.runs facts lds pre start starts
-  intro m reached finished
-  rw [correct.result m reached finished]
-  exact frame
 
 end
 
