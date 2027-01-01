@@ -315,16 +315,30 @@ theorem good_iff (g : Fin groups) (facts : List (Nat × Word)) (p : Plain) : ∀
     simp only [Setup.goodCheck, Plain.Good, Bool.and_eq_true, decide_eq_true_eq, Bool.not_eq_true', ih, and_assoc, ← Bool.not_eq_true,
       List.contains_iff_mem]
 
+theorem agree_iff {facts : List (Nat × Word)} : agreeCheck facts = true ↔ Agree facts := by
+  simp only [agreeCheck, Agree, List.all_eq_true, Bool.or_eq_true, bne_iff_ne, beq_iff_eq]
+  exact forall₄_congr fun _ _ _ _ => Decidable.imp_iff_not_or.symm
+
+/-- Another register with its value. -/
+theorem Agree.cons {facts : List (Nat × Word)} (alike : Agree facts) {register : Nat} {value : Word} (free : register ∉ facts.map Prod.fst) :
+    Agree ((register, value) :: facts) := by
+  intro a first b second same
+  rcases List.mem_cons.1 first with rfl | first <;> rcases List.mem_cons.1 second with rfl | second
+  · rfl
+  · exact absurd (List.mem_map.2 ⟨b, second, same.symm⟩) free
+  · exact absurd (List.mem_map.2 ⟨a, first, same⟩) free
+  · exact alike a first b second same
+
 theorem setup_expected : SetupExpected := by
   intro groups waves S
   simp only [Setup.check, Bool.and_eq_true, counters_iff, listing_expected S.listing, apart_iff, List.all_eq_true, List.mem_flatMap, List.mem_map,
-    List.mem_finRange, true_and, good_iff, lays_iff, decide_eq_true_eq]
+    List.mem_finRange, true_and, good_iff, lays_iff, agree_iff, decide_eq_true_eq]
   constructor
   · rintro ⟨⟨⟨fits, all⟩, scheduled⟩, apart⟩
     have each (i : Fin groups × Fin waves) := all i ⟨i.1, i.2, rfl⟩
-    exact ⟨fits, fun i => (each i).1.1, fun i => (each i).1.2, fun i => (each i).2, scheduled, apart⟩
-  · rintro ⟨fits, sources, good, laid, scheduled, apart⟩
-    exact ⟨⟨⟨fits, fun i _ => ⟨⟨sources i, good i⟩, laid i⟩⟩, scheduled⟩, apart⟩
+    exact ⟨fits, fun i => (each i).1.1.1, fun i => (each i).1.1.2, fun i => (each i).1.2, fun i => (each i).2, scheduled, apart⟩
+  · rintro ⟨fits, sources, alike, good, laid, scheduled, apart⟩
+    exact ⟨⟨⟨fits, fun i _ => ⟨⟨⟨sources i, alike i⟩, good i⟩, laid i⟩⟩, scheduled⟩, apart⟩
 
 /-- What the machine does with a program that meets the conditions. -/
 theorem right_ends {groups waves : Nat} {S : Setup groups waves} (right : S.Right) {start : Machine (Fin groups) waves} (begins : S.Begins start) : S.Ends start := by
@@ -348,10 +362,8 @@ theorem right_ends {groups waves : Nat} {S : Setup groups waves} (right : S.Righ
 
 theorem setup_ends_expected : SetupEndsExpected := fun groups waves S accepted _ begins => right_ends ((setup_expected groups waves S).1 accepted) begins
 
-theorem setup_begins_expected : SetupBeginsExpected := by
+theorem right_starts {groups waves : Nat} {S : Setup groups waves} (right : S.Right) : S.Starts := by
   classical
-  intro groups waves S accepted single
-  have right := (setup_expected groups waves S).1 accepted
   let regs (i : Fin groups × Fin waves) : Regs := ⟨fun index => if index = execReg then 1 else
     if known : ∃ fact ∈ S.facts i, fact.1 = index then known.choose.2 else 0, fun _ => Vector.replicate 64 0, false⟩
   have blank (i : Fin groups × Fin waves) {index : Nat} (out : index ≤ 2 ∨ execReg ≤ index) : ¬∃ fact ∈ S.facts i, fact.1 = index :=
@@ -377,16 +389,18 @@ theorem setup_begins_expected : SetupBeginsExpected := by
   · show (if fact.1 = execReg then 1 else _) = _
     have known : ∃ other ∈ S.facts i, other.1 = fact.1 := ⟨fact, member, rfl⟩
     rw [ite_eq_right (Nat.ne_of_lt (right.sources i fact member).2), dite_eq_left known]
-    exact congrArg Prod.snd (single i _ known.choose_spec.1 _ member known.choose_spec.2)
+    exact congrArg Prod.snd (right.alike i _ known.choose_spec.1 _ member known.choose_spec.2)
   · unfold Counters.word Counters.memory
     cases S.counters.home o <;> exact zero _
   · obtain ⟨run, first, steps, fair⟩ := Machine.fair_run_expected (Fin groups) waves S.program start
     exact ⟨run, ⟨first, steps⟩, fair⟩
 
+theorem setup_begins_expected : SetupBeginsExpected := fun groups waves S accepted => right_starts ((setup_expected groups waves S).1 accepted)
+
 theorem setup_cases_expected : SetupCasesExpected := by
   unfold SetupCasesExpected
   refine ⟨?_, ?_, ?_, rfl, ?_⟩
-  on_goal 4 => refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  on_goal 4 => refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
   all_goals decide +kernel
 
 end AMDGPU.Pipeline

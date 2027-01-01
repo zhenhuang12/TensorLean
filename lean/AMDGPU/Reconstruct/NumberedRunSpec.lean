@@ -25,60 +25,102 @@ def InCode (program : Program) (run : Nat → Machine Group waves) (g : Group) (
 /-- The word of a warp. -/
 def barWord (run : Nat → Machine Group waves) (g : Group) (base n warp : Nat) : Nat := (((run n).lds g).read (base + 4 * warp)).toNat
 
-/-- A run in which the workgroup uses the words at `base` as a barrier. The warp `warp` is the wave `site warp`. -/
-structure NumberedRun (program : Program) (run : Nat → Machine Group waves) (g : Group) (base warps : Nat) (site : Nat → Fin waves) : Prop where
+/-- The word of a warp stays in step `n`. -/
+def SameWord (run : Nat → Machine Group waves) (g : Group) (base n warp : Nat) : Prop :=
+  ∀ byte, base + 4 * warp ≤ byte → byte < base + 4 * warp + 4 → (run (n + 1)).lds g byte = (run n).lds g byte
+
+/-- Only the code of the barrier changes the words at `base`. The warp `warp` is in the wave `site warp`, which may have other warps too. Barriers
+with other words, and any other memory, do not matter here. -/
+structure BarrierWords (program : Program) (run : Nat → Machine Group waves) (g : Group) (base warps : Nat) (site : Nat → Fin waves) : Prop where
   steps : Machine.Trace program run
   positive : Positive program
   some : 0 < warps
   bound : base + 4 * warps ≤ 2 ^ 32
-  apart : ∀ a < warps, ∀ b < warps, site a = site b → a = b
   start : ∀ warp < warps, barWord run g base 0 warp = 0
-  /-- An operation leaves the word of a warp, unless it belongs to the code of the barrier that this warp is in. -/
-  own : ∀ n i, ∀ op ∈ ((run n).wave g i).outstanding, ∀ warp < warps,
-    (∀ byte, base + 4 * warp ≤ byte → byte < base + 4 * warp + 4 → Pipeline.Leaves Group waves op .lds byte) ∨
-      i = site warp ∧ ∃ from', InCode program run g i base (·.arrive warps warp) from' n ∨ InCode program run g i base (·.leave warp) from' n
+  /-- A step leaves all words, or it is one of a wave that is in the code of one of its warps, and it leaves the words of the other warps. -/
+  own : ∀ n, (∀ warp < warps, SameWord run g base n warp) ∨
+    ∃ warp < warps, (∃ from', InCode program run g (site warp) base (·.arrive warps warp) from' n ∨
+        InCode program run g (site warp) base (·.leave warp) from' n) ∧
+      (∀ other < warps, other ≠ warp → SameWord run g base n other) ∧ (run (n + 1)).wave g (site warp) ≠ (run n).wave g (site warp)
+
+/-- A run in which the workgroup uses the words at `base` as a barrier. -/
+structure NumberedRun (program : Program) (run : Nat → Machine Group waves) (g : Group) (base warps : Nat) (site : Nat → Fin waves) : Prop extends
+    BarrierWords program run g base warps site where
   /-- A warp that has ended, whose word is odd, does not begin the code again. -/
   last : ∀ n, ∀ warp < warps, InCode program run g (site warp) base (·.arrive warps warp) n n ∨
     InCode program run g (site warp) base (·.leave warp) n n → barWord run g base n warp % 2 = 0
-  /-- A warp ends only behind the code for that, which stands directly before its `s_endpgm`. -/
-  ends : ∀ n, ∀ warp < warps, ((run n).wave g (site warp)).status = .done → ∃ (c : WarpRegs) (pc stop size from' : Nat) (lane : Fin 64),
-    c.At base ∧ PlacedAt program pc (c.leave warp) stop ∧ program stop = Option.some (.endpgm, size) ∧ from' ≤ n ∧
+  /-- A warp ends only behind the code for that. Between this code and `s_endpgm` stands only the same code for other barriers and other warps. -/
+  ends : ∀ n, ∀ warp < warps, ((run n).wave g (site warp)).status = .done → ∃ (c : WarpRegs) (pc middle stop size from' : Nat) (lane : Fin 64)
+    (rest : List (WarpRegs × Nat)), c.At base ∧ PlacedAt program pc (c.leave warp) middle ∧
+      PlacedAt program middle (rest.flatMap fun next => next.1.leave next.2) stop ∧ program stop = Option.some (.endpgm, size) ∧ from' ≤ n ∧
       Rests g (site warp) pc (run from') ∧ c.toWordRegs.Ready ((run from').wave g (site warp)).regs lane
 
 /-- The warp arrives in step `t`. A warp that has arrived in the round before changes nothing. -/
 def ArrivesIn (warps : Nat) (rounds : Nat → WarpRound) (warp t : Nat) : Prop :=
   rounds (t + 1) = (rounds t).arrive warps warp ∨ warp ∈ (rounds t).arrived ∧ rounds (t + 1) = rounds t
 
-/-- `rounds` is the barrier of PTX at each step. It changes only by an arrival of a warp that is in the code of the arrival, and by the end of a
-warp that is in the code for that.
+/-- `rounds` is the barrier of PTX at each step of the run. -/
+structure BarrierRun (program : Program) (run : Nat → Machine Group waves) (g : Group) (base warps : Nat) (site : Nat → Fin waves)
+    (rounds : Nat → WarpRound) : Prop where
+  start : rounds 0 = {}
+  /-- It changes only by an arrival of a warp that is in the code of the arrival, and by the end of a warp that is in the code for that. -/
+  moves : ∀ n, rounds (n + 1) = rounds n ∨ ∃ warp < warps, warp ∉ (rounds n).ended ∧ ∃ from',
+    (InCode program run g (site warp) base (·.arrive warps warp) from' n ∧ rounds (n + 1) = (rounds n).arrive warps warp) ∨
+      (InCode program run g (site warp) base (·.leave warp) from' n ∧ rounds (n + 1) = (rounds n).exit warps warp)
+  /-- When a round ends, each warp has arrived in it or has ended. The code for that begins with no operation of the wave outstanding. -/
+  full : ∀ n, (rounds n).number < (rounds (n + 1)).number → ∀ warp < warps, ∃ s ≤ n, ∃ from',
+    (InCode program run g (site warp) base (·.arrive warps warp) from' s ∧ (rounds s).number = (rounds n).number ∧
+        rounds (s + 1) = (rounds s).arrive warps warp) ∨
+      (InCode program run g (site warp) base (·.leave warp) from' s ∧ rounds (s + 1) = (rounds s).exit warps warp)
+  /-- The arrival alone. The warp arrives in one step, and in a fair run it gets past the code. Two warps of one wave arrive one after the other in this way,
+  before they wait together. -/
+  arrival : ∀ warp < warps, ∀ (c : WarpRegs) (from' pc stop : Nat) (lane : Fin 64), c.At base →
+    PlacedAt program pc (c.arrive warps warp) stop → Rests g (site warp) pc (run from') →
+    c.toWordRegs.Ready ((run from').wave g (site warp)).regs lane →
+    let past (n : Nat) : Prop := Rests g (site warp) stop (run n) ∧
+      c.Kept ((run from').wave g (site warp)).regs ((run n).wave g (site warp)).regs ∧ ∃ t, from' ≤ t ∧ t < n ∧ ArrivesIn warps rounds warp t
+    (∀ n, from' ≤ n → (∃ b ≤ n, past b) ∨ ((run n).wave g (site warp)).status = .running) ∧ (Machine.Fair program run → ∃ n, past n)
+  /-- A warp in `barrier.sync` arrives in one step, and it is in the code until it is past it, when the round in which it arrived has ended. In a
+  fair run it gets past it, if that round ends. -/
+  sync : ∀ warp < warps, ∀ (c : WarpRegs) (from' pc top stop : Nat) (lane : Fin 64), c.At base →
+    PlacedAt program pc (c.arrive warps warp) top → c.Waits program (List.range warps) top stop → Rests g (site warp) pc (run from') →
+    c.toWordRegs.Ready ((run from').wave g (site warp)).regs lane →
+    let past (n : Nat) : Prop := Rests g (site warp) stop (run n) ∧
+      c.Kept ((run from').wave g (site warp)).regs ((run n).wave g (site warp)).regs ∧
+      ∃ t, from' ≤ t ∧ t < n ∧ ArrivesIn warps rounds warp t ∧ (rounds t).number < (rounds n).number
+    (∀ n, from' ≤ n → (∃ b ≤ n, past b) ∨ ((run n).wave g (site warp)).status = .running) ∧
+    (Machine.Fair program run →
+      (∀ t, from' ≤ t → NotYet g (site warp) run from' stop t → ArrivesIn warps rounds warp t → ∃ later, (rounds t).number < (rounds later).number) →
+      ∃ n, past n)
+  /-- A warp that ends is in a fair run past the code for that, and has then ended for the barrier. -/
+  exit : ∀ warp < warps, ∀ (c : WarpRegs) (from' pc stop : Nat) (lane : Fin 64), c.At base → PlacedAt program pc (c.leave warp) stop →
+    Rests g (site warp) pc (run from') → c.toWordRegs.Ready ((run from').wave g (site warp)).regs lane →
+    let past (n : Nat) : Prop := Rests g (site warp) stop (run n) ∧ warp ∈ (rounds n).ended
+    (∀ n, from' ≤ n → (∃ b ≤ n, past b) ∨ ((run n).wave g (site warp)).status = .running) ∧ (Machine.Fair program run → ∃ n, past n)
+  /-- Each wave that has ended has ended for the barrier too. -/
+  done : ∀ n, ∀ warp < warps, ((run n).wave g (site warp)).status = .done → warp ∈ (rounds n).ended
 
-A warp in `barrier.sync` arrives in one step, and it is in the code until it is past it, when the round in which it arrived has ended. In a
-fair run it gets past it, if that round ends. A warp that ends is in a fair run past the code for that, and has then ended for the barrier. Each wave that has ended has ended for the barrier too. -/
+/-- Every run that uses the words as a barrier is an execution of the barrier of PTX. A run with several barriers is one for each of them. -/
 def NumberedRunExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
   ∀ (program : Program) (run : Nat → Machine Group waves) (g : Group) (base warps : Nat) (site : Nat → Fin waves),
-    NumberedRun program run g base warps site → ∃ rounds : Nat → WarpRound, rounds 0 = {} ∧
-      (∀ n, rounds (n + 1) = rounds n ∨ ∃ warp < warps, warp ∉ (rounds n).ended ∧ ∃ from',
-        (InCode program run g (site warp) base (·.arrive warps warp) from' n ∧ rounds (n + 1) = (rounds n).arrive warps warp) ∨
-          (InCode program run g (site warp) base (·.leave warp) from' n ∧ rounds (n + 1) = (rounds n).exit warps warp)) ∧
-      (∀ warp < warps, ∀ (c : WarpRegs) (from' pc top stop : Nat) (lane : Fin 64), c.At base →
-        PlacedAt program pc (c.arrive warps warp) top → c.Waits program (List.range warps) top stop → Rests g (site warp) pc (run from') →
-        c.toWordRegs.Ready ((run from').wave g (site warp)).regs lane →
-        let past (n : Nat) : Prop := Rests g (site warp) stop (run n) ∧
-          c.Kept ((run from').wave g (site warp)).regs ((run n).wave g (site warp)).regs ∧
-          ∃ t, from' ≤ t ∧ t < n ∧ ArrivesIn warps rounds warp t ∧ (rounds t).number < (rounds n).number
-        (∀ n, from' ≤ n → (∃ b ≤ n, past b) ∨ ((run n).wave g (site warp)).status = .running) ∧
-        (Machine.Fair program run → (∀ t, from' ≤ t → ArrivesIn warps rounds warp t → ∃ later, (rounds t).number < (rounds later).number) →
-          ∃ n, past n)) ∧
-      (∀ warp < warps, ∀ (c : WarpRegs) (from' pc stop : Nat) (lane : Fin 64), c.At base → PlacedAt program pc (c.leave warp) stop →
-        Rests g (site warp) pc (run from') → c.toWordRegs.Ready ((run from').wave g (site warp)).regs lane →
-        let past (n : Nat) : Prop := Rests g (site warp) stop (run n) ∧ warp ∈ (rounds n).ended
-        (∀ n, from' ≤ n → (∃ b ≤ n, past b) ∨ ((run n).wave g (site warp)).status = .running) ∧ (Machine.Fair program run → ∃ n, past n)) ∧
-      ∀ n, ∀ warp < warps, ((run n).wave g (site warp)).status = .done → warp ∈ (rounds n).ended
+    NumberedRun program run g base warps site → ∃ rounds : Nat → WarpRound, BarrierRun program run g base warps site rounds
 
-/-- The premises hold of a run that ends. Here the one wave of a workgroup runs the code for the end of its warp and `s_endpgm`. The run is fair, and from
-some step on it stays in a state in which the wave has ended and no step is possible. -/
-def NumberedRunEndsExpected : Prop :=
-  ∃ (program : Program) (run : Nat → Machine Unit 1) (site : Nat → Fin 1), NumberedRun program run () 0 1 site ∧ (run 0).Launched ∧ Machine.Fair program run ∧
-    ∃ last, ∀ n, last ≤ n → run n = run last ∧ (run n).Finished ∧ ∀ m, ¬(run n).Step program m
+/-- Two warps in one wave, as in a workgroup with more than 16 warps. The wave arrives for the one and then for the other, and waits once for both. It is in
+this code until it is past it, when the rounds of both arrivals have ended. In a fair run it gets past it, if the round of the second arrival ends. -/
+def SharedWaveExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
+  ∀ (program : Program) (run : Nat → Machine Group waves) (g : Group) (base warps : Nat) (site : Nat → Fin waves) (rounds : Nat → WarpRound),
+    BarrierRun program run g base warps site rounds →
+    ∀ one < warps, ∀ two < warps, site one = site two → ∀ (c : WarpRegs) (from' pc middle top stop : Nat) (lane : Fin 64), c.At base →
+      PlacedAt program pc (c.arrive warps one) middle → PlacedAt program middle (c.arrive warps two) top →
+      c.Waits program (List.range warps) top stop → Rests g (site one) pc (run from') →
+      c.toWordRegs.Ready ((run from').wave g (site one)).regs lane →
+      let past (n : Nat) : Prop := Rests g (site one) stop (run n) ∧
+        c.Kept ((run from').wave g (site one)).regs ((run n).wave g (site one)).regs ∧
+        ∃ s t, from' ≤ s ∧ s < t ∧ t < n ∧ ArrivesIn warps rounds one s ∧ ArrivesIn warps rounds two t ∧
+          (rounds s).number < (rounds n).number ∧ (rounds t).number < (rounds n).number
+      (∀ n, from' ≤ n → (∃ b ≤ n, past b) ∨ ((run n).wave g (site one)).status = .running) ∧
+      (Machine.Fair program run →
+        (∀ k t, from' ≤ k → k ≤ t → Rests g (site one) middle (run k) → NotYet g (site one) run k stop t → ArrivesIn warps rounds two t →
+          ∃ later, (rounds t).number < (rounds later).number) → ∃ n, past n)
 
 end AMDGPU.Lowering.Rows

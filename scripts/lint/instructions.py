@@ -200,6 +200,8 @@ STATEMENTS = {
         "MatrixLoadEverywhereExpected",
         "MatrixOrderEverywhereExpected",
         "ReturnEverywhereExpected",
+        "ReturnOnSideEverywhereExpected",
+        "ReturnRowEverywhereExpected",
         "SharedAfterWaitEverywhereExpected",
         "StoreConvertedEverywhereExpected",
         "StoreMatrixRowEverywhereExpected",
@@ -656,6 +658,24 @@ INSTRUCTIONS = {
             "s_cbranch_loop",
         ),
         ("guarded_loop",),
+    ),
+    "ret": (
+        (
+            "ReturnEverywhereExpected",
+            "GuardLanesExpected",
+            "EndLanesExpected",
+            "ReturnRowEverywhereExpected",
+            "ReturnOnSideEverywhereExpected",
+        ),
+        (
+            "s_and_b64",
+            "s_andn2_b64",
+        ),
+        (
+            "end_lanes",
+            "end_side",
+            "end_side_mutant",
+        ),
     ),
 }
 

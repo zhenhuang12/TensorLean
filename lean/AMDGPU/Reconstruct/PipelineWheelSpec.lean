@@ -151,7 +151,7 @@ def check (width : Nat) : Bool :=
   let all := (List.finRange groups).flatMap fun g => (List.finRange waves).map fun i => (g, i)
   let S := W.turning 0
   S.countersCheck && all.all (fun i =>
-    (S.facts i).all (fun fact => 2 < fact.1 && fact.1 < execReg) &&
+    ((S.facts i).all (fun fact => 2 < fact.1 && fact.1 < execReg) && (agreeCheck (W.facts i) && !((W.facts i).map Prod.fst).contains W.source)) &&
     (2 < W.index && W.index < execReg && W.index != W.source && !((W.facts i).map Prod.fst).contains W.index) &&
     (S.goodCheck i.1 (W.facts i) [] (W.pre i) && S.goodCheck i.1 (W.facts i) [W.index] (W.body i) && S.goodCheck i.1 (W.facts i) [] (W.post i)) &&
     ((W.pre i).spares W.source && (W.body i).spares W.source && (W.post i).spares W.source) &&
@@ -169,6 +169,10 @@ def WheelExpected : Prop :=
 def WheelEndsExpected : Prop :=
   ∀ (groups waves : Nat) (W : Wheel groups waves) (width : Nat), W.check width = true → ∀ turns < 2 ^ 32, ∀ start, (W.turning turns).Begins start →
     (W.turning turns).Ends start
+
+/-- For each number of turns there is such a launch. -/
+def WheelBeginsExpected : Prop :=
+  ∀ (groups waves : Nat) (W : Wheel groups waves) (width : Nat), W.check width = true → ∀ turns < 2 ^ 32, (W.turning turns).Starts
 
 /-! ### Examples -/
 
@@ -211,6 +215,8 @@ def acceptedWheels : List (Wheel 1 2) :=
   [W,
     -- an inner loop with a counter of its own
     W.withBody [(5, 1)] fun _ => .loop 6 5 1 (.copies []),
+    -- a value that is given twice
+    W.withBody [(7, 1), (7, 1)] fun _ => .copies [],
     -- both waves read the same bytes
     W.withPost fun i => if i = 0 then .copies [⟨.global, 4096, .global, 32768⟩] else .copies [⟨.global, 8192, .global, 16384⟩],
     -- the copy at the end reads the slot, which the other wave could not fill again
@@ -231,10 +237,12 @@ def refusedWheels : List (Wheel 1 2) :=
     -- wave 0 reads in the loop what wave 1 writes, in no order
     W.withBody [] fun i => if i = 0 then .copies [⟨.global, 8192, .global, 32768⟩] else .copies [],
     -- the counters go on by another number of phases
-    { W with step := [1, 1] }]
+    { W with step := [1, 1] },
+    -- a register has two values, or the one with the number of turns has another value
+    W.withBody [(7, 0), (7, 1)] fun _ => .copies [], W.withBody [(4, 5)] fun _ => .copies []]
 
 /-- The check accepts the ring and its harmless changes, and refuses each change that breaks one condition. -/
 def WheelCasesExpected : Prop :=
-  acceptedWheels.map (·.check 2) = List.replicate 4 true ∧ refusedWheels.map (·.check 2) = List.replicate 9 false
+  acceptedWheels.map (·.check 2) = List.replicate 5 true ∧ refusedWheels.map (·.check 2) = List.replicate 11 false
 
 end AMDGPU.Pipeline

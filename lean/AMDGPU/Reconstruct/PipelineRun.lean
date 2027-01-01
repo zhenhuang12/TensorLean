@@ -176,34 +176,43 @@ theorem word_same {m m' : Machine Group waves} (C : Counters Group) (global : m'
 theorem Linked.step (obeys : Obeys program start S) {m m' : Machine Group waves} {s : State ι}
     (h : Linked S m s) (reachable : start.Reachable program m) (step : m.Step program m') :
     ∃ s', Linked S m' s' ∧ (s' = s ∨ ∃ i, S.model.StepBy i s s') ∧
-      ∀ i, (S.wave m' i = S.wave m i ∧ s'.pos i = s.pos i) ∨
-        (∃ agent, Concerns S i agent ∧ agent.Acts program m m') ∧ Moves S i m m' s s' := by
+      (∀ i, (S.wave m' i = S.wave m i ∧ s'.pos i = s.pos i) ∨
+        (∃ agent, Concerns S i agent ∧ agent.Acts program m m') ∧ Moves S i m m' s s') ∧
+      ∀ i, s'.pos i ≠ s.pos i → ∃ agent : Machine.Agent Group waves, agent.Serves (S.site i).1 (S.site i).2 ∧ agent.Acts program m m' := by
   obtain ⟨agent, acts⟩ := (Machine.agent_expected _ _ _ _ _).mp step
   have local_ := Machine.locality_expected Group waves program m m' agent acts
   have differ {i j : ι} (other : j ≠ i) : S.site j ≠ S.site i := fun same => other (obeys.apart same)
   -- The step concerns none of the waves.
   have away (words : (∀ o < S.counters.number, S.counters.word m' o = S.counters.word m o) ∧ (S.counters.Clean m → S.counters.Clean m')) (same : ∀ i, S.wave m' i = S.wave m i) :
       ∃ s', Linked S m' s' ∧ (s' = s ∨ ∃ i, S.model.StepBy i s s') ∧
-        ∀ i, (S.wave m' i = S.wave m i ∧ s'.pos i = s.pos i) ∨
-          (∃ agent, Concerns S i agent ∧ agent.Acts program m m') ∧ Moves S i m m' s s' :=
-    ⟨s, ⟨fun i => by rw [same]; exact h.stage i, fun o known => (words.1 o known).trans (h.word o known), words.2 h.clean⟩, .inl rfl, fun i => .inl ⟨same i, rfl⟩⟩
+        (∀ i, (S.wave m' i = S.wave m i ∧ s'.pos i = s.pos i) ∨
+          (∃ agent, Concerns S i agent ∧ agent.Acts program m m') ∧ Moves S i m m' s s') ∧
+        ∀ i, s'.pos i ≠ s.pos i → ∃ agent : Machine.Agent Group waves, agent.Serves (S.site i).1 (S.site i).2 ∧ agent.Acts program m m' :=
+    ⟨s, ⟨fun i => by rw [same]; exact h.stage i, fun o known => (words.1 o known).trans (h.word o known), words.2 h.clean⟩, .inl rfl, fun i => .inl ⟨same i, rfl⟩, fun _ moved => absurd rfl moved⟩
   have completes (h' : Group) (j' : Fin waves) (serves : ∀ g j, agent.Serves g j ↔ (h', j') = (g, j))
       (local_ : ∀ h j, (h, j) ≠ (h', j') → m'.wave h j = m.wave h j) :
       ∃ s', Linked S m' s' ∧ (s' = s ∨ ∃ i, S.model.StepBy i s s') ∧
-        ∀ i, (S.wave m' i = S.wave m i ∧ s'.pos i = s.pos i) ∨
-          (∃ agent, Concerns S i agent ∧ agent.Acts program m m') ∧ Moves S i m m' s s' := by
+        (∀ i, (S.wave m' i = S.wave m i ∧ s'.pos i = s.pos i) ∨
+          (∃ agent, Concerns S i agent ∧ agent.Acts program m m') ∧ Moves S i m m' s s') ∧
+        ∀ i, s'.pos i ≠ s.pos i → ∃ agent : Machine.Agent Group waves, agent.Serves (S.site i).1 (S.site i).2 ∧ agent.Acts program m m' := by
     by_cases here : ∃ i, S.site i = (h', j')
     · obtain ⟨i, here⟩ := here
       have own : agent.Serves (S.site i).1 (S.site i).2 := (serves _ _).mpr here.symm
       have others : ∀ j, j ≠ i → S.wave m' j = S.wave m j := fun j other => local_ _ _ fun same => differ other (same.trans here.symm)
       obtain ⟨s', linked, moves, -⟩ := h.serve obeys.core reachable acts own others
-      refine ⟨s', linked, moves.elim (fun step => .inr ⟨i, step⟩) (fun same => .inl same.1), fun j => ?_⟩
+      refine ⟨s', linked, moves.elim (fun step => .inr ⟨i, step⟩) (fun same => .inl same.1), fun j => ?_, fun j moved => ?_⟩
       by_cases same : j = i
       · subst same; exact .inr ⟨⟨agent, .inr own, acts⟩, moves⟩
       · refine .inl ⟨others j same, ?_⟩
         rcases moves with ⟨-, step⟩ | ⟨same, -⟩
         · rw [step]; exact Function.update_of_ne same ..
         · rw [same]
+      · by_cases same : j = i
+        · subst same; exact ⟨agent, own, acts⟩
+        · refine absurd ?_ moved
+          rcases moves with ⟨-, step⟩ | ⟨same, -⟩
+          · rw [step]; exact Function.update_of_ne same ..
+          · rw [same]
     · push Not at here
       exact away (obeys.alone m m' agent reachable acts fun i own => here i ((serves _ _).mp own).symm) fun i => local_ _ _ (here i)
   cases agent with
@@ -231,7 +240,7 @@ theorem Linked.step (obeys : Obeys program start S) {m m' : Machine Group waves}
       obtain ⟨w, issue, rfl⟩ := acts
       have self := Machine.setWave_self m (S.site i).1 (S.site i).2 w
       obtain ⟨stage, less⟩ := obeys.issue i _ _ _ _ (h.stage i) issue
-      refine ⟨s, ⟨fun j => ?_, fun o known => (words o).trans (h.word o known), h.clean⟩, .inl rfl, fun j => ?_⟩
+      refine ⟨s, ⟨fun j => ?_, fun o known => (words o).trans (h.word o known), h.clean⟩, .inl rfl, fun j => ?_, fun _ moved => absurd rfl moved⟩
       · by_cases same : j = i
         · subst same; rw [show S.wave _ j = _ from self]; exact stage
         · rw [show S.wave _ j = _ from local_.2.2 _ _ (differ same)]; exact h.stage j
@@ -247,10 +256,11 @@ theorem Linked.step (obeys : Obeys program start S) {m m' : Machine Group waves}
 theorem Linked.follow (obeys : Obeys program start S) {m m' : Machine Group waves} {s : State ι}
     (h : Linked S m s) (reachable : start.Reachable program m) (step : m' = m ∨ m.Step program m') :
     ∃ s', Linked S m' s' ∧ (s' = s ∨ ∃ i, S.model.StepBy i s s') ∧
-      ∀ i, (S.wave m' i = S.wave m i ∧ s'.pos i = s.pos i) ∨
-        (∃ agent, Concerns S i agent ∧ agent.Acts program m m') ∧ Moves S i m m' s s' := by
+      (∀ i, (S.wave m' i = S.wave m i ∧ s'.pos i = s.pos i) ∨
+        (∃ agent, Concerns S i agent ∧ agent.Acts program m m') ∧ Moves S i m m' s s') ∧
+      ∀ i, s'.pos i ≠ s.pos i → ∃ agent : Machine.Agent Group waves, agent.Serves (S.site i).1 (S.site i).2 ∧ agent.Acts program m m' := by
   rcases step with rfl | step
-  · exact ⟨s, h, .inl rfl, fun _ => .inl ⟨rfl, rfl⟩⟩
+  · exact ⟨s, h, .inl rfl, fun _ => .inl ⟨rfl, rfl⟩, fun _ moved => absurd rfl moved⟩
   · exact h.step obeys reachable step
 
 theorem alone_expected : AloneExpected := by
@@ -287,9 +297,11 @@ noncomputable def follow (obeys : Obeys program start S) {run : Nat → Machine 
 
 theorem follow_step (obeys : Obeys program start S) {run : Nat → Machine Group waves} (E : Execution program start run) (n : Nat) :
     ((follow obeys E (n + 1)).1 = (follow obeys E n).1 ∨ ∃ i, S.model.StepBy i (follow obeys E n).1 (follow obeys E (n + 1)).1) ∧
-      ∀ i, (S.wave (run (n + 1)) i = S.wave (run n) i ∧ (follow obeys E (n + 1)).1.pos i = (follow obeys E n).1.pos i) ∨
+      (∀ i, (S.wave (run (n + 1)) i = S.wave (run n) i ∧ (follow obeys E (n + 1)).1.pos i = (follow obeys E n).1.pos i) ∨
         (∃ agent, Concerns S i agent ∧ agent.Acts program (run n) (run (n + 1))) ∧
-          Moves S i (run n) (run (n + 1)) (follow obeys E n).1 (follow obeys E (n + 1)).1 :=
+          Moves S i (run n) (run (n + 1)) (follow obeys E n).1 (follow obeys E (n + 1)).1) ∧
+      ∀ i, (follow obeys E (n + 1)).1.pos i ≠ (follow obeys E n).1.pos i →
+        ∃ agent : Machine.Agent Group waves, agent.Serves (S.site i).1 (S.site i).2 ∧ agent.Acts program (run n) (run (n + 1)) :=
   ((follow obeys E n).2.follow obeys (E.reachable n) (E.step n)).choose_spec.2
 
 theorem follow_run (obeys : Obeys program start S) {run : Nat → Machine Group waves} (E : Execution program start run) :
@@ -373,7 +385,7 @@ theorem own_step (obeys : Obeys program start S) {run : Nat → Machine Group wa
     induction k, later using Nat.le_induction with
     | base => exact ⟨rfl, rfl⟩
     | succ k later ih =>
-      rcases (follow_step obeys E k).2 i with ⟨wave, position⟩ | ⟨-, moves⟩
+      rcases (follow_step obeys E k).2.1 i with ⟨wave, position⟩ | ⟨-, moves⟩
       · exact ⟨wave.trans ih.1, position.trans ih.2⟩
       · exact absurd ⟨k, later, ih.2, ih.1, moves⟩ never
   obtain ⟨agent, concerns, able⟩ : ∃ agent, Concerns S i agent ∧ ∀ k, n ≤ k → ∃ m', agent.Acts program (run k) m' := by
@@ -383,7 +395,7 @@ theorem own_step (obeys : Obeys program start S) {run : Nat → Machine Group wa
       exact ⟨agent, .inr serves, fun k later => able _ (fixed k later).1⟩
     · exact ⟨.issue (S.site i).1 (S.site i).2, .inl rfl, fun k later => ⟨_, w, by show Machine.Issue program (S.wave (run k) i) w; rw [(fixed k later).1]; exact issue, rfl⟩⟩
   obtain ⟨k, later, acts⟩ := fair agent n able
-  rcases (follow_step obeys E k).2 i with ⟨wave, -⟩ | ⟨-, moves⟩
+  rcases (follow_step obeys E k).2.1 i with ⟨wave, -⟩ | ⟨-, moves⟩
   · -- The step changes the wave.
     rcases concerns with rfl | serves
     · obtain ⟨w, issue, next⟩ := acts
@@ -447,7 +459,7 @@ theorem ended_stays (obeys : Obeys program start S) {run : Nat → Machine Group
   induction k, later using Nat.le_induction with
   | base => exact done
   | succ k later ih =>
-    rcases (follow_step obeys E k).2 i with ⟨wave, -⟩ | ⟨⟨agent, rfl | serves, acts⟩, -⟩
+    rcases (follow_step obeys E k).2.1 i with ⟨wave, -⟩ | ⟨⟨agent, rfl | serves, acts⟩, -⟩
     · rw [wave]; exact ih
     · obtain ⟨w, issue, -⟩ := acts
       have running : (S.wave (run k) i).status = .running := by cases issue <;> assumption

@@ -20,6 +20,8 @@ their wait states and loops. The expected results come from the PTX rules, writt
   `ClusterSyncExpected` is about has neither `buffer_wbl2` nor `buffer_inv`. It reads old values on both targets, which the
   machine model does not allow for. Its count is recorded as `old_reads_without_writeback`.
 * `end_lanes`: lanes end in different turns and the others go on. The wave ends with its last lane.
+* `end_side`: a branch on which the lanes disagree, and lanes that end on both sides. The wave goes on with the second side when all lanes of the
+  first have ended, and ends when none is left. `end_side_exec` is a mutant whose branch asks for active lanes instead of live ones. It has to fail.
 * `announced`: `cp.async.mbarrier.arrive` without `.noinc` between copies to LDS and the arrival of the same wave.
 * `rounds`: four waves arrive at an mbarrier after a store and test it, for several rounds.
 * `value_*`: rows on registers only, in `isa_row_values.py`.
@@ -45,7 +47,7 @@ BLOCKS, LANES, WORDS, SHARED = 32, 64, 8, 4096
 OLD, OLD_SITE = 0xDEADBEEF, 0xCAFEF00D
 GROUPS, ROUNDS, FIRST_COUNT = 16, 12, 2**32 - 100
 SINGLE = ("group_wait", "arrive", "poll", "guarded_trap", "round_arrive", "round_test", "count_sync",
-          "end_lanes", "announced", "group_wait_2", "cluster_arrive", "cluster_read",
+          "end_lanes", "side_first", "side_other", "side_join", "end_side", "end_side_exec", "announced", "group_wait_2", "cluster_arrive", "cluster_read",
           *(f"numbered_{part}_{warp}" for part in ("sync", "leave") for warp in range(4)))  # fmt: skip
 COPIES = ("cp_async", "st_bulk")
 
@@ -68,6 +70,32 @@ def clobbers():
 def each_warp(text):
     """Code for the wave of each of the four warps."""
     return "\n".join(f"  if (wave == {warp}) asm volatile(\n{lines(text(warp))}\n  ::: {clobbers()});" for warp in range(4))  # fmt: skip
+
+
+def side_kernel(rows, name):
+    """Bit 0 of `ends[k]` sends lane `k` to the first side, and with bit 1 it ends on its side. A lane stores its side, and 10 more after the join."""
+    side = lambda number: (
+        f"{rows[name]}; v_mov_b32 v43, {number}; global_store_dword v[40:41], v43, off; s_waitcnt vmcnt(0); s_nop 15; "
+    )  # fmt: skip
+    code = lines(
+        "v_mov_b32 v40, %0; v_mov_b32 v41, %1; v_mov_b32 v42, %2; v_mov_b32 v44, %3; v_mov_b32 v45, %4; "
+        "v_and_b32 v46, 1, v42; v_and_b32 v47, 2, v42; v_cmp_ne_u32 s[50:51], 0, v46; v_cmp_ne_u32 s[48:49], 0, v47; "
+        "s_mov_b64 s[54:55], exec; s_nop 15; "
+        + rows["side_first"] + "; " + side(1) + rows["side_other"] + "; " + side(2) + rows["side_join"]
+        + "; v_cndmask_b32 v43, 12, 11, s[50:51]; global_store_dword v[40:41], v43, off; s_mov_b64 exec, -1; s_nop 15; "
+        "v_mov_b32 v46, 1; global_store_dword v[44:45], v46, off; s_waitcnt vmcnt(0); 2:; s_endpgm"
+    )  # fmt: skip
+    return f"""__global__ void {name}(const uint32_t* ends, uint32_t* last, uint32_t* turns) {{
+  const uint32_t place = 64 * blockIdx.x + threadIdx.x;
+  last += place;
+  turns += blockIdx.x;
+  asm volatile(
+{code}
+    :: "v"(static_cast<uint32_t>(reinterpret_cast<uint64_t>(last))), "v"(static_cast<uint32_t>(reinterpret_cast<uint64_t>(last) >> 32)),
+       "v"(ends[place]), "v"(static_cast<uint32_t>(reinterpret_cast<uint64_t>(turns))),
+       "v"(static_cast<uint32_t>(reinterpret_cast<uint64_t>(turns) >> 32)) : {clobbers()});
+}}
+"""
 
 
 def numbered_kernel(rows, name, skipped=None):
@@ -160,6 +188,47 @@ __global__ void {name}(uint32_t* errors, uint32_t first) {{
 """
 
 
+def shared_wave_kernel(rows, name):
+    """`barrier.sync` for two waves with two warps each. A wave arrives for the one warp and then for the other, and waits once. The waves end
+    after different numbers of rounds, and in each round one of them is late."""
+
+    def each_wave(text):
+        return "\n".join(f"  if (wave == {wave}) asm volatile(\n{lines(text(2 * wave))}\n  ::: {clobbers()});" for wave in range(2))  # fmt: skip
+
+    def sync(warp):
+        first, _ = rows[f"numbered_sync_{warp}"].split("; 1:; ", 1)
+        return f"v_mov_b32 v44, 0; s_waitcnt lgkmcnt(0); {first}; " + rows[f"numbered_sync_{warp + 1}"]  # fmt: skip
+
+    def leave(warp):
+        return "; ".join(["v_mov_b32 v44, 0", *(rows[f"numbered_leave_{warp + k}"] for k in range(2))])  # fmt: skip
+
+    return f"""
+__global__ void {name}(uint32_t* errors, uint32_t first) {{
+  __shared__ uint32_t shared[4 + 2];
+  const uint32_t wave = threadIdx.x / 64;
+  if (threadIdx.x < 6) shared[threadIdx.x] = threadIdx.x < 4 ? first : 0;
+  __syncthreads();
+  if (threadIdx.x % 64) return;
+  const uint32_t last[2] = {{64, 40}};
+  const uint32_t base = static_cast<uint32_t>(reinterpret_cast<uint64_t>(shared));
+  uint32_t wrong = base != 0;
+  for (uint32_t round = 1; round <= last[wave]; ++round) {{
+    const uint32_t late = ((round + 37 * blockIdx.x + first) * 0x9e3779b1u) >> 31;
+    for (uint32_t k = 0; k < (wave == late ? 400 : 0); ++k) asm volatile("s_nop 15");
+    asm volatile("ds_write_b32 %0, %1" :: "v"(base + 16 + 4 * wave), "v"(round) : "memory");
+{each_wave(sync)}
+    for (uint32_t other = 0; other < 2; ++other) {{
+      uint32_t seen;
+      asm volatile("ds_read_b32 %0, %1\\n s_waitcnt lgkmcnt(0)" : "=&v"(seen) : "v"(base + 16 + 4 * other) : "memory");
+      wrong += round > last[other] ? seen != last[other] : seen != round && (seen != round + 1 || round == last[other]);
+    }}
+  }}
+{each_wave(leave)}
+  if (wrong) atomicAdd(errors, wrong);
+}}
+"""
+
+
 # The code with one of its parts left out. These have to fail, so that the two cases above can find such errors.
 NUMBERED_MUTANTS = (*(f"numbered_without_wait_{warp}" for warp in range(4)), "numbered_always_counted")  # fmt: skip
 
@@ -169,6 +238,7 @@ def numbered_kernels(rows):
         [
             numbered_kernel(rows, "numbered_rounds"),
             repeated_kernel(rows, "numbered_repeats"),
+            shared_wave_kernel(rows, "numbered_shared_wave"),
             *(numbered_kernel(rows, name, warp) for warp, name in enumerate(NUMBERED_MUTANTS[:4])),
             repeated_kernel(rows, NUMBERED_MUTANTS[4], always=True),
         ]
@@ -424,7 +494,11 @@ __global__ void end_lanes(const uint32_t* ends, uint32_t* last, uint32_t* turns)
             clobbers()
         });
 }}
-// The first wave copies to LDS and arrives with each of its 64 lanes. The second waits for 64 arrivals.
+{
+            side_kernel(rows, "end_side")
+        }{
+            side_kernel(rows, "end_side_exec")
+        }// The first wave copies to LDS and arrives with each of its 64 lanes. The second waits for 64 arrivals.
 __global__ void announced(const uint32_t* words, uint32_t* errors, uint32_t round) {{
   alignas(16) __shared__ uint32_t shared[4 * 64 * 4 + 1];
   const uint32_t lane = threadIdx.x % 64;
@@ -562,13 +636,15 @@ def program(rows):
     std::printf("%u\\n", done);
     return 0;
   }}
-  if (name == "end_lanes") {{
+  if (name == "end_lanes" || name == "end_side" || name == "end_side_exec") {{
     std::vector<uint32_t> host({BLOCKS * LANES}), last({BLOCKS * (LANES + 1)});
     FILE* file = std::fopen(arguments[2], "rb");
     if (!file || std::fread(host.data(), 4, host.size(), file) != host.size()) return 1;
     std::fclose(file);
     CHECK(hipMemcpy(in, host.data(), 4 * host.size(), hipMemcpyHostToDevice));
-    end_lanes<<<{BLOCKS}, 64>>>(in, out, out + {BLOCKS * LANES});
+    if (name == "end_lanes") end_lanes<<<{BLOCKS}, 64>>>(in, out, out + {BLOCKS * LANES});
+    if (name == "end_side") end_side<<<{BLOCKS}, 64>>>(in, out, out + {BLOCKS * LANES});
+    if (name == "end_side_exec") end_side_exec<<<{BLOCKS}, 64>>>(in, out, out + {BLOCKS * LANES});
     CHECK(hipGetLastError());
     CHECK(hipMemcpy(last.data(), out, 4 * last.size(), hipMemcpyDeviceToHost));
     file = std::fopen(arguments[3], "wb");
@@ -598,8 +674,18 @@ def program(rows):
 {
         "".join(
             f'''
-      else if (name == "{name}") {name}<<<64, 256>>>(out, run % 2 ? 0xffffffe0u : 0);'''
-            for name in ("numbered_rounds", "numbered_repeats", *NUMBERED_MUTANTS)
+      else if (name == "{name}") {name}<<<64, {threads}>>>(out, run % 2 ? 0xffffffe0u : 0);'''
+            for name, threads in (
+                ("numbered_shared_wave", 128),
+                *(
+                    (name, 256)
+                    for name in (
+                        "numbered_rounds",
+                        "numbered_repeats",
+                        *NUMBERED_MUTANTS,
+                    )
+                ),
+            )
         )
     }
       else return 1;
@@ -885,6 +971,24 @@ def check_end_lanes(binary, directory):
     return {"compared": len(expected), "failure_count": len(wrong), "first": wrong[:3]}
 
 
+def check_end_side(binary, name, directory):
+    """What each lane stored last, and whether the wave came to the join. In one of four blocks all lanes of the first side end, in one those of the
+    second, and in one all."""
+    generator = random.Random("end_side 1")
+    lanes = []
+    for block in range(BLOCKS):
+        for _ in range(LANES):
+            first, ends = generator.randrange(2), generator.randrange(2)
+            lanes.append(first + 2 * [ends, first, 1 - first, 1][block % 4])
+    (directory / "in").write_bytes(struct.pack(f"<{len(lanes)}I", *lanes))
+    subprocess.run([binary, name, directory / "in", directory / "out"], check=True)  # fmt: skip
+    found = struct.unpack(f"<{BLOCKS * (LANES + 1)}I", (directory / "out").read_bytes())
+    expected = [0 if lane & 2 else 11 if lane & 1 else 12 for lane in lanes]
+    expected += [int(block % 4 != 3) for block in range(BLOCKS)]
+    wrong = [place for place, pair in enumerate(zip(found, expected, strict=True)) if pair[0] != pair[1]]  # fmt: skip
+    return {"compared": len(expected), "failure_count": len(wrong), "first": wrong[:3]}
+
+
 def run_case(binary, name, target, directory):
     generator = random.Random(f"{name} 1")
 
@@ -979,6 +1083,9 @@ def main():
         cases["group_wait"] = {"failure_count": int(output("group_wait"))}
         cases["announced"] = {"failure_count": int(output("announced"))}
         cases["end_lanes"] = check_end_lanes(binary, directory)
+        cases["end_side"] = check_end_side(binary, "end_side", directory)
+        mutant = check_end_side(binary, "end_side_exec", directory)["failure_count"]
+        cases["end_side_mutant"] = {"wrong_words": mutant, "failure_count": int(not mutant)}
         cases["poll"] = {"workgroups": GROUPS, "rounds": ROUNDS, "runs": 100, "first_count": FIRST_COUNT,
                          "failure_count": int(output("poll"))}  # fmt: skip
         cases["cluster_sync_writeback"] = {"workgroups": GROUPS, "waves": 2, "rounds": 2 * ROUNDS, "runs": 100,
@@ -991,6 +1098,8 @@ def main():
                                     "failure_count": int(output("numbered_rounds"))}  # fmt: skip
         cases["numbered_repeats"] = {"waves": 4, "rounds": 40, "workgroups": 64, "first_words": [0, 0xFFFFFFE0],
                                      "failure_count": int(output("numbered_repeats"))}  # fmt: skip
+        cases["numbered_shared_wave"] = {"waves": 2, "warps": 4, "rounds": [64, 40], "workgroups": 64, "first_words": [0, 0xFFFFFFE0],
+                                         "failure_count": int(output("numbered_shared_wave"))}  # fmt: skip
         mutants = {name: int(output(name)) for name in NUMBERED_MUTANTS}
         cases["numbered_mutants"] = {"old_words_found": mutants,
                                      "failure_count": sum(not found for found in mutants.values())}  # fmt: skip

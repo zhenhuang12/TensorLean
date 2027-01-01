@@ -12,10 +12,10 @@ namespace AMDGPU.Lowering.Rows
 /-- After both sides: the lanes that entered and have not ended. -/
 def rejoin (saved live : Nat) : List Instr := [.sand64 execReg (.reg saved) (.reg live)]
 
-/-- The active lanes with the predicate `p` end. `temp` is a free pair. -/
+/-- The active lanes with the predicate `p` end. `temp` is a free pair. With `p = execReg` all active lanes end. -/
 def endLanes (temp live p : Nat) : List Instr :=
-  [.sand64 temp (.reg p) (.reg execReg), .sop64 .andn2 live (.reg live) (.reg temp),
-    .sop64 .andn2 execReg (.reg execReg) (.reg temp)]
+  [.sand64 temp (.reg p) (.reg execReg), .sop64 .andn2 execReg (.reg execReg) (.reg temp),
+    .sop64 .andn2 live (.reg live) (.reg temp)]
 
 /-- What a side keeps for the code after it. -/
 def SideKeeps (saved p : Nat) (r r' : Regs) : Prop :=
@@ -47,16 +47,15 @@ def DivergeExpected : Prop :=
                     if r.mask p lane then (r₂.vgpr index)[lane] else (r₄.vgpr index)[lane]
                   else (r.vgpr index)[lane])
 
-/-- `@p ret` and `@p exit`: the lanes with the predicate leave `EXEC` and `live`, and no other lane does.
-`SCC` says whether a lane is left, so `s_cbranch_scc0` to `s_endpgm` ends the wave with its last lane
-(`ReturnExpected`). -/
+/-- `@p ret` and `@p exit`: the lanes with the predicate leave `EXEC` and `live`, and no other lane does. `SCC` says whether a lane of the wave has not ended.
+`EXEC` may be empty before that, because the lanes of another side wait. `ReturnRowExpected` has the branch to `s_endpgm`. -/
 def EndLanesExpected : Prop :=
-  ∀ (temp live p : Nat) (r : Regs), temp + 1 < execReg → live + 1 < execReg → p + 1 < execReg →
+  ∀ (temp live p : Nat) (r : Regs), temp + 1 < execReg → live + 1 < execReg →
     (temp + 1 < live ∨ live + 1 < temp) →
     ∃ r', Run (endLanes temp live p) r r' ∧
       (∀ lane : Fin 64, r'.exec[lane] = (r.exec[lane] && !r.mask p lane)) ∧
       (∀ lane : Fin 64, r'.mask live lane = (r.mask live lane && !(r.exec[lane] && r.mask p lane))) ∧
-      (r'.scc = true ↔ ∃ lane : Fin 64, r'.exec[lane] = true) ∧
+      (r'.scc = true ↔ ∃ lane : Fin 64, r'.mask live lane = true) ∧
       Keeps r r' [] [temp, temp + 1, live, live + 1, execReg, execReg + 1]
 
 end AMDGPU.Lowering.Rows

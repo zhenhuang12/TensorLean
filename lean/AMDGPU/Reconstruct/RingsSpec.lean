@@ -119,6 +119,10 @@ def RingsExpected : Prop :=
   ∀ (ι : Type) [Fintype ι] [DecidableEq ι] (R : Rings ι) (rank : ι → Job → Nat), R.Ordered rank →
     R.model.Scheduled R.plan
 
+/-- A wave that fills or reads a slot has done so for every item before. -/
+def RingsNumberedExpected : Prop :=
+  ∀ (ι : Type) [Fintype ι] [DecidableEq ι] (R : Rings ι) (rank : ι → Job → Nat), R.Ordered rank → R.model.WellNumbered R.plan
+
 /-- A producer has a slot from `reserve` to `fill`, and a consumer from `take` to `free`. Two such spans for one slot are never
 open together: the item with the lower number is done first. This is what `SeparateExpected` asks for the slots. -/
 def SlotsExpected : Prop :=

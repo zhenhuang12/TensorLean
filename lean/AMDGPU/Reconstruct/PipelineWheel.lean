@@ -594,16 +594,16 @@ theorem apart_of {width : Nat} (neat : W.Neat) (plan : W.period.check width = tr
   exact this.imp back back
 
 theorem right_of_check {width : Nat} (ok : W.check width = true) {turns : Nat} (small : turns < 2 ^ 32) : (W.turning turns).Right := by
-  simp only [check, Bool.and_eq_true, counters_iff, List.all_eq_true, List.mem_flatMap, List.mem_map, List.mem_finRange, true_and, good_iff, lays_iff,
+  simp only [check, Bool.and_eq_true, counters_iff, List.all_eq_true, List.mem_flatMap, List.mem_map, List.mem_finRange, true_and, good_iff, lays_iff, agree_iff,
     decide_eq_true_eq, bne_iff_ne, Bool.not_eq_true', ← Bool.not_eq_true, List.contains_iff_mem, List.isEmpty_iff] at ok
   obtain ⟨⟨⟨fits, all⟩, plan⟩, apart⟩ := ok
   have each (i : Fin groups × Fin waves) := all i ⟨i.1, i.2, rfl⟩
   have neat : W.Neat := ⟨fun i => (each i).1.2.1, fun i => (each i).1.2.2⟩
   have same := turning_listing neat turns
-  refine ⟨fits, fun i fact mem => ?_, fun i => ?_, fun i => (each i).2, same ▸ period_expected _ _ plan turns, apart_of neat plan apart turns⟩
+  refine ⟨fits, fun i fact mem => ?_, fun i => (each i).1.1.1.1.1.2.1.cons (by simpa using (each i).1.1.1.1.1.2.2), fun i => ?_, fun i => (each i).2, same ▸ period_expected _ _ plan turns, apart_of neat plan apart turns⟩
   · rcases List.mem_cons.1 mem with rfl | mem
-    · exact (each i).1.1.1.1.1 (W.source, 0) List.mem_cons_self
-    · exact (each i).1.1.1.1.1 fact (List.mem_cons_of_mem _ mem)
+    · exact (each i).1.1.1.1.1.1 (W.source, 0) List.mem_cons_self
+    · exact (each i).1.1.1.1.1.1 fact (List.mem_cons_of_mem _ mem)
   · obtain ⟨⟨⟨⟨⟨_, ⟨⟨low, high⟩, other⟩, free⟩, ⟨pre, body⟩, post⟩, ⟨one, two⟩, three⟩, _⟩, _⟩ := each i
     refine ⟨pre.add _ one, ⟨low, high, List.not_mem_nil, ?_, List.mem_cons_self, small, body.add _ two⟩, post.add _ three⟩
     change W.index ∉ (W.source, _).1 :: (W.facts i).map Prod.fst
@@ -615,6 +615,8 @@ theorem wheel_expected : WheelExpected := fun _ _ _ _ ok _ small => Wheel.right_
 
 theorem wheel_ends_expected : WheelEndsExpected := fun _ _ _ _ ok _ small _ begins => right_ends (Wheel.right_of_check ok small) begins
 
+theorem wheel_begins_expected : WheelBeginsExpected := fun _ _ _ _ ok _ small => right_starts (Wheel.right_of_check ok small)
+
 /-- A check of a list of examples, one evaluation for each. -/
 theorem map_eq_replicate_of_parts {α β : Type} {f : α → β} {value : β} {list : List α} {n : Nat} (length : list.length = n)
     (parts : ∀ k < n, list[k]?.map f = some value) : list.map f = List.replicate n value := by
@@ -624,15 +626,22 @@ theorem map_eq_replicate_of_parts {α β : Type} {f : α → β} {value : β} {l
   · exact parts k ‹_›
   · rw [List.getElem?_eq_none (by omega), Option.map_none]
 
-theorem accepted_wheels : acceptedWheels.map (·.check 2) = List.replicate 4 true := by
+theorem accepted_wheel_0 : acceptedWheels[0]?.map (·.check 2) = some true := by decide +kernel
+theorem accepted_wheel_1 : acceptedWheels[1]?.map (·.check 2) = some true := by decide +kernel
+theorem accepted_wheel_2 : acceptedWheels[2]?.map (·.check 2) = some true := by decide +kernel
+theorem accepted_wheel_3 : acceptedWheels[3]?.map (·.check 2) = some true := by decide +kernel
+theorem accepted_wheel_4 : acceptedWheels[4]?.map (·.check 2) = some true := by decide +kernel
+
+theorem accepted_wheels : acceptedWheels.map (·.check 2) = List.replicate 5 true := by
   refine map_eq_replicate_of_parts (by decide +kernel) fun k small => ?_
   match k, small with
-  | 0, _ => decide +kernel
-  | 1, _ => decide +kernel
-  | 2, _ => decide +kernel
-  | 3, _ => decide +kernel
+  | 0, _ => exact accepted_wheel_0
+  | 1, _ => exact accepted_wheel_1
+  | 2, _ => exact accepted_wheel_2
+  | 3, _ => exact accepted_wheel_3
+  | 4, _ => exact accepted_wheel_4
 
-theorem refused_wheels : refusedWheels.map (·.check 2) = List.replicate 9 false := by
+theorem refused_wheels : refusedWheels.map (·.check 2) = List.replicate 11 false := by
   refine map_eq_replicate_of_parts (by decide +kernel) fun k small => ?_
   match k, small with
   | 0, _ => decide +kernel
@@ -644,6 +653,8 @@ theorem refused_wheels : refusedWheels.map (·.check 2) = List.replicate 9 false
   | 6, _ => decide +kernel
   | 7, _ => decide +kernel
   | 8, _ => decide +kernel
+  | 9, _ => decide +kernel
+  | 10, _ => decide +kernel
 
 theorem wheel_cases_expected : WheelCasesExpected := ⟨accepted_wheels, refused_wheels⟩
 

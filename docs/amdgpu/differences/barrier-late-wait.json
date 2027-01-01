@@ -1,0 +1,19 @@
+{
+  "title": "带线程数的 barrier 在等待者落后整个计数周期时的进展",
+  "modules": [
+    "AMDGPU/Lowering/Instr/CountRunSpec.lean"
+  ],
+  "scopes": {
+    "bar": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "rows": [
+        "bar"
+      ],
+      "included": "全部执行的安全性：本轮未结束时不会离开。公平执行的进展：本轮结束后，仍在等待的 wave 不落后一个计数周期。",
+      "excluded": "本轮结束后，其他 warp 又到达至少「周期减线程数除以 32」次，而等待的 wave 一直没有在此期间读到计数的执行。"
+    }
+  }
+}

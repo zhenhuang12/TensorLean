@@ -2,6 +2,7 @@ import AMDGPU.Reconstruct.PipelineSpec
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
 import Mathlib.Data.Finset.Max
 import Mathlib.Tactic.Push
+import Mathlib.Algebra.BigOperators.Group.Finset.Piecewise
 
 /-! Proofs of the statements in `PipelineSpec`.
 
@@ -509,5 +510,36 @@ theorem lapping_expected : LappingExpected := by
   refine ⟨fun P S => ?_, s, reachable, open_, stuck⟩
   obtain ⟨i, enabled⟩ := (finishes_expected _ M P S).1 _ reachable open_
   exact stuck i enabled
+
+theorem bounded_expected : BoundedExpected := by
+  intro ι _ _ M run n start steps
+  have inside {i : ι} {s : State ι} (enabled : M.Enabled i s) : s.pos i < (M.prog i).length := by
+    unfold Model.Enabled at enabled
+    split at enabled
+    any_goals exact act_lt ‹_›
+    exact enabled.elim
+  have count : ∀ k ≤ n, ∑ i, (run k).pos i = k ∧ ∀ i, (run k).pos i ≤ (M.prog i).length := by
+    intro k small
+    induction k with
+    | zero => rw [start]; exact ⟨by simp [State.start], fun _ => Nat.zero_le _⟩
+    | succ k ih =>
+      obtain ⟨total, most⟩ := ih (by omega)
+      obtain ⟨i, enabled, next⟩ := steps k (by omega)
+      rw [next]
+      refine ⟨?_, fun j => ?_⟩
+      · have one : Function.update (run k).pos i ((run k).pos i + 1) = fun j => (run k).pos j + if j = i then 1 else 0 := by
+          funext j
+          by_cases here : j = i
+          · subst here; simp
+          · simp [here]
+        show ∑ j, Function.update (run k).pos i ((run k).pos i + 1) j = k + 1
+        rw [one, Finset.sum_add_distrib, total, Finset.sum_ite_eq' Finset.univ i fun _ => 1, ite_eq_left (Finset.mem_univ i)]
+      · show Function.update (run k).pos i ((run k).pos i + 1) j ≤ _
+        by_cases here : j = i
+        · subst here; rw [Function.update_self]; exact inside enabled
+        · rw [Function.update_of_ne here]; exact most j
+  obtain ⟨total, most⟩ := count n le_rfl
+  rw [← total]
+  exact Finset.sum_le_sum fun i _ => most i
 
 end AMDGPU.Pipeline

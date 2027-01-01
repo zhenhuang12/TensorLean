@@ -1,0 +1,19 @@
+{
+  "title": "同一 wave 中的两个 warp 一起等待 barrier",
+  "modules": [
+    "AMDGPU/Reconstruct/NumberedRunSpec.lean"
+  ],
+  "scopes": {
+    "bar": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "rows": [
+        "bar"
+      ],
+      "included": "至多 512 个线程的 CTA，每个 warp 占一个 wave。513 至 1024 个线程的 CTA，一个 wave 放两个 warp，先后到达，再一起等待。",
+      "excluded": "513 至 1024 个线程的 CTA 中，同一 wave 的一个 warp 在 barrier 处等待时，另一个 warp 须先继续执行，这次等待才能结束的程序。"
+    }
+  }
+}

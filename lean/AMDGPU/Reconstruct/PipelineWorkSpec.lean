@@ -60,13 +60,42 @@ structure WorkReady (program : Program) (C : Counters Group) (site : ι → Grou
   zero : ∀ o < C.number, C.word start o = 0
   clean : C.Clean start
 
+/-- The words that code takes. -/
+def size (code : List (Instr × Nat)) : Nat := (code.map (·.2)).sum
+
+/-- Where the work before action `k` is, in the code of a wave that begins at `first`. -/
+def workAt (C : Counters Group) (work : Nat → List (Instr × Nat)) (prog : List Act) (first k : Nat) : Nat :=
+  first + ((List.range k).map fun j => size (work j) + size ((prog[j]?.map (·.code C)).getD [])).sum
+
+/-- Where the code of action `k` is. -/
+def actAt (C : Counters Group) (work : Nat → List (Instr × Nat)) (prog : List Act) (first k : Nat) : Nat :=
+  workAt C work prog first k + size (work k)
+
+/-- What the program counter says of the number `k` of actions that the wave has done. An action is done when its operation on the counter
+completes. This operation is the fourth instruction of the action, and its code goes on 8 words behind the start. -/
+inductive Stands (C : Counters Group) (work : Nat → List (Instr × Nat)) (prog : List Act) (first k : Nat) (w : Wave) : Prop
+  /-- In the work before action `k`, or right behind it. -/
+  | before (running : w.status = .running) (most : k ≤ prog.length) (low : workAt C work prog first k ≤ w.pc) (high : w.pc ≤ actAt C work prog first k)
+      (over : w.pc = actAt C work prog first k → w.outstanding = [])
+  /-- In the code of action `k`, which is not done. Only its operation may be outstanding. -/
+  | within (running : w.status = .running) (act : k < prog.length)
+      (place : ∃ off ∈ [2, 4, 6, 8, 9, 10, 12, 13, 14], w.pc = actAt C work prog first k + off) (high : w.pc < workAt C work prog first (k + 1))
+      (sent : w.outstanding ≠ [] → w.pc = actAt C work prog first k + 8)
+      (counter : ∀ op ∈ w.outstanding, ∀ space byte, op.WritesAt space byte → ∃ a, prog[k]? = some a ∧
+        space = (if (C.home a.counter).isSome then .lds else .global) ∧ C.place a.counter ≤ byte ∧ byte < C.place a.counter + 4)
+  /-- In the code of action `k - 1`, behind its operation. -/
+  | behind (j : Nat) (next : k = j + 1) (running : w.status = .running) (act : j < prog.length) (idle : w.outstanding = [])
+      (place : ∃ off ∈ [8, 9, 10, 12, 13, 14], w.pc = actAt C work prog first j + off) (high : w.pc < workAt C work prog first k)
+  | ended (done : w.status = .done) (idle : w.outstanding = []) (all : prog.length ≤ k)
+
 /-- What wave `i` uses after `k` actions: the bytes of its work and the counter of its next action. -/
 def workUses (C : Counters Group) (uses : ι → Nat → Space → Nat → Use → Prop) (prog : ι → List Act) (i : ι) (k : Nat) (space : Space)
     (byte : Nat) (use : Use) : Prop :=
   uses i k space byte use ∨ use = .atomic ∧ ∃ a, (prog i)[k]? = some a ∧
     space = (if (C.home a.counter).isSome then .lds else .global) ∧ C.place a.counter ≤ byte ∧ byte < C.place a.counter + 4
 
-/-- Code with work follows its list as the code without work does, and uses no more than the work and the counters. -/
+/-- Code with work follows its list as the code without work does, is where its program counter says, and uses no more than the work and
+the counters. -/
 def WorkExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (ι : Type) (program : Program) (start : Machine Group waves)
     (C : Counters Group) (site : ι → Group × Fin waves) (prog : ι → List Act) (work : ι → Nat → List (Instr × Nat))
@@ -75,6 +104,7 @@ def WorkExpected : Prop :=
     (∀ i, ∀ k ≤ (prog i).length, Serial waves C (site i).1 (work i k) (uses i k) (inside i k)) →
     WorkReady program C site work prog start → Quiet program C site start →
     ∃ S : Stages Group waves ι, S.counters = C ∧ S.site = site ∧ S.prog = prog ∧ Obeys program start S ∧
+      (∀ i k t w, S.stage i k t w → Stands C (work i) (prog i) (start.wave (site i).1 (site i).2).pc k w) ∧
       ∀ i k t w, S.stage i k t w → ∀ op ∈ w.outstanding, ∀ space byte,
         (op.WritesAt space byte → workUses C uses prog i k space byte (.of op .write)) ∧
           (op.ReadsAt space byte → workUses C uses prog i k space byte (.of op .read))
@@ -91,10 +121,11 @@ def JoinExpected : Prop :=
     Serial waves C g first uses inside → Serial waves C g second uses' inside' →
     ∃ both, Serial waves C g (first ++ second) (fun space byte use => uses space byte use ∨ uses' space byte use) both
 
-/-- Programs and launches exist for all work that meets the conditions. -/
+/-- Programs and launches exist for all work that meets the conditions, and for all contents of global memory with 0 in the counters that are there. -/
 def WorkReadyExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] [Fintype Group] (waves : Nat) (C : Counters Group) (work : Group × Fin waves → Nat → List (Instr × Nat))
-    (prog : Group × Fin waves → List Act), (∀ i k, ∀ entry ∈ work i k, 0 < entry.2) →
-    ∃ (program : Program) (start : Machine Group waves), WorkReady program C id work prog start ∧ Quiet program C id start ∧ start.Launched
+    (prog : Group × Fin waves → List Act) (content : Memory), (∀ i k, ∀ entry ∈ work i k, 0 < entry.2) →
+    (∀ o < C.number, C.home o = none → (content.read (C.place o)).toNat = 0) →
+    ∃ (program : Program) (start : Machine Group waves), WorkReady program C id work prog start ∧ Quiet program C id start ∧ start.Launched ∧ start.global = content
 
 end AMDGPU.Pipeline

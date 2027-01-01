@@ -987,6 +987,192 @@ theorem placed_of_lays : ∀ (list : List Entry) (pc : Nat), (∀ entry ∈ list
         exact ⟨placed.1, (Function.update_of_ne (by omega) _ _).trans placed.2.1, ih _ (by omega) placed.2.2⟩
     exact ⟨Function.update rank pc entry.2, laid.1, Function.update_self .., stays list _ (by omega) placed⟩
 
+/-- The ranks can tell the last entry from all others. -/
+theorem placed_marked : ∀ (list : List Entry) (pc : Nat), (∀ entry ∈ list, 0 < entry.1.2) → Lays program pc (list.map Prod.fst) →
+    ∃ rank, Placed program rank pc list ∧ ∀ q, rank q = (0, 0) ∨ ∃ n entry, list[n]? = some entry ∧ q = pc + span (list.take n) ∧ rank q = entry.2
+  | [], _, _, _ => ⟨fun _ => (0, 0), trivial, fun _ => .inl rfl⟩
+  | entry :: list, pc, positive, laid => by
+    obtain ⟨rank, placed, known⟩ := placed_marked list (pc + entry.1.2) (fun other member => positive other (.tail _ member)) laid.2
+    have some_ := positive entry (.head _)
+    have stays : ∀ (list : List Entry) (from' : Nat), pc < from' → Placed program rank from' list →
+        Placed program (Function.update rank pc entry.2) from' list := by
+      intro list
+      induction list with
+      | nil => exact fun _ _ _ => trivial
+      | cons first list ih =>
+        intro from' later placed
+        exact ⟨placed.1, (Function.update_of_ne (by omega) _ _).trans placed.2.1, ih _ (by omega) placed.2.2⟩
+    refine ⟨Function.update rank pc entry.2, ⟨laid.1, Function.update_self .., stays list _ (by omega) placed⟩, fun q => ?_⟩
+    by_cases here : q = pc
+    · subst here
+      exact .inr ⟨0, entry, rfl, rfl, Function.update_self ..⟩
+    · rw [Function.update_of_ne here]
+      refine (known q).imp_right fun ⟨n, other, get, place, same⟩ => ⟨n + 1, other, get, ?_, same⟩
+      rw [place, List.take_succ_cons]; simp [span, Nat.add_assoc]
+
+/-! ### Where a wave is -/
+
+theorem span_append (a b : List Entry) : span (a ++ b) = span a + span b := by simp [span]
+
+theorem span_mark (code : List (Instr × Nat)) : span (mark code) = size code := by
+  have := mark_span code code.length
+  rwa [List.take_length, List.take_of_length_le (by rw [mark, List.length_map, List.length_zipIdx])] at this
+
+theorem span_act (a : Act) (follows : Nat) : span (a.entries C follows) = size (a.code C) := by
+  have := congrArg (List.map Prod.snd) (map_zipIdx_fst (fun n => (actRank follows n, 0)) (a.code C) 0)
+  rw [List.map_map] at this
+  exact congrArg List.sum this
+
+theorem span_from {k : Nat} {a : Act} : span (actFrom C work prog k a) = size (a.code C) + span (entries C work (k + 1) (prog.drop (k + 1))) := by
+  rw [actFrom, span_append, span_act]
+
+theorem entries_act {k : Nat} {a : Act} (act : prog[k]? = some a) : entries C work k (prog.drop k) = mark (work k) ++ actFrom C work prog k a := by
+  obtain ⟨small, rfl⟩ := List.getElem?_eq_some_iff.mp act
+  rw [List.drop_eq_getElem_cons small, entries, actFrom]
+
+theorem workAt_succ {first k : Nat} {a : Act} (act : prog[k]? = some a) :
+    workAt C work prog first (k + 1) = actAt C work prog first k + size (a.code C) := by
+  simp [workAt, actAt, List.range_succ, act, Nat.add_assoc]
+
+/-- The entries before action `k` and those from there on are all. -/
+theorem span_split (first : Nat) : ∀ k ≤ prog.length, workAt C work prog first k + span (entries C work k (prog.drop k)) = first + span (entries C work 0 prog)
+  | 0, _ => by simp [workAt]
+  | k + 1, small => by
+    have act : prog[k]? = some prog[k] := List.getElem?_eq_getElem small
+    have := span_split first k (Nat.le_of_succ_le small)
+    rw [entries_act act, span_append, span_mark, span_from] at this
+    rw [workAt_succ act, actAt]
+    omega
+
+theorem entries_last (k : Nat) (acts : List Act) : ∃ front, entries C work k acts = front ++ [((.endpgm, 1), (1, 0))] ∧ ∀ entry ∈ front, entry.2 ≠ (1, 0) := by
+  have marks (k : Nat) : ∀ entry ∈ mark (work k), entry.2 ≠ (1, 0) := fun entry member same => by
+    obtain ⟨source, -, rfl⟩ := List.mem_map.mp member
+    have := congrArg Prod.fst same
+    simp only at this; omega
+  induction acts generalizing k with
+  | nil => exact ⟨_, rfl, marks k⟩
+  | cons a acts ih =>
+    obtain ⟨front, same, others⟩ := ih (k + 1)
+    refine ⟨mark (work k) ++ (a.entries C (work (k + 1)).length ++ front), by rw [entries, same]; simp only [List.append_assoc], fun entry member => ?_⟩
+    rcases List.mem_append.mp member with member | member
+    · exact marks k entry member
+    rcases List.mem_append.mp member with member | member
+    · intro same
+      obtain ⟨source, inside, rfl⟩ := List.mem_map.mp member
+      have short : source.2 < 10 := by
+        have := (List.mem_zipIdx inside).2.1
+        cases a <;> simpa [Act.code, touch, poll] using lt_of_lt_of_le this (by simp [Act.code, touch, poll])
+      have := congrArg Prod.fst same
+      simp only [actRank] at this
+      split at this <;> omega
+    · exact others entry member
+
+theorem last_entry {k n : Nat} {acts : List Act} {entry : Entry} (get : (entries C work k acts)[n]? = some entry) (last : entry.2 = (1, 0)) :
+    span ((entries C work k acts).take n) + 1 = span (entries C work k acts) := by
+  obtain ⟨front, same, others⟩ := entries_last (C := C) (work := work) k acts
+  rw [same] at get ⊢
+  by_cases inside : n < front.length
+  · rw [List.getElem?_append_left inside] at get
+    exact absurd last (others entry (List.mem_of_getElem? get))
+  · have bound := (List.getElem?_eq_some_iff.mp get).1
+    rw [List.length_append, List.length_singleton] at bound
+    obtain rfl : n = front.length := by omega
+    rw [List.take_left, span_append]; rfl
+
+/-- The program ends at one place only. -/
+def Tied (C : Counters Group) (work : Nat → List (Instr × Nat)) (prog : List Act) (rank : Nat → Nat × Nat) (first : Nat) : Prop :=
+  ∀ q, rank q = (1, 0) → q + 1 = first + span (entries C work 0 prog)
+
+theorem Tied.place {first p : Nat} (tied : Tied C work prog rank first) {front : List Entry} (laid : Placed program rank p (front ++ [((.endpgm, 1), (1, 0))])) :
+    p + span (front ++ [((.endpgm, 1), (1, 0))]) = first + span (entries C work 0 prog) := by
+  have := tied _ laid.tail.2.1
+  rw [span_append, ← this]; simp [span, Nat.add_assoc]
+
+theorem Tied.begins {first p k : Nat} (tied : Tied C work prog rank first) (most : k ≤ prog.length)
+    (laid : Placed program rank p (entries C work k (prog.drop k))) : p = workAt C work prog first k := by
+  obtain ⟨front, same, -⟩ := entries_last (C := C) (work := work) k (prog.drop k)
+  have here := tied.place (same ▸ laid)
+  rw [← same, ← span_split first k most] at here
+  omega
+
+theorem Tied.act {first p k : Nat} {a : Act} (tied : Tied C work prog rank first) (act : prog[k]? = some a)
+    (laid : Placed program rank p (actFrom C work prog k a)) : p = actAt C work prog first k := by
+  have small := (List.getElem?_eq_some_iff.mp act).1
+  obtain ⟨front, same, -⟩ := entries_last (C := C) (work := work) (k + 1) (prog.drop (k + 1))
+  have whole : actFrom C work prog k a = (a.entries C (work (k + 1)).length ++ front) ++ [((.endpgm, 1), (1, 0))] := by
+    rw [actFrom, same, List.append_assoc]
+  have here := tied.place (whole ▸ laid)
+  rw [← whole, ← span_split first k small.le, entries_act act, span_append, span_mark] at here
+  rw [actAt]; omega
+
+theorem act_size (a : Act) : size (a.code C) = if a.isArrive then 13 else 15 := by cases a <;> rfl
+
+theorem Reads.within {size : Nat} {x : Word} {lane : Fin 64} {r : Regs} {off : Nat} (reads : Reads size x lane r off) : off ∈ [8, 9, 10, 12] := by
+  unfold Reads at reads
+  split at reads <;> first | exact reads.elim | simp
+
+theorem Stage.stands {waves : Nat} {g : Group} {uses : Nat → Space → Nat → Use → Prop} {inside : Nat → Nat → Nat → Wave → Prop} {first k t : Nat} {w : Wave}
+    (serial : ∀ k ≤ prog.length, Serial waves C g (work k) (uses k) (inside k))
+    (sizes : ∀ a ∈ prog, C.expected a.counter < 2 ^ 32 ∧ C.place a.counter < if (C.home a.counter).isSome then 2 ^ 32 else 2 ^ 64)
+    (tied : Tied C work prog rank first) (stage : Stage C program rank work inside prog k t w) : Stands C work prog first k w := by
+  have inAct {k : Nat} {a : Act} (act : prog[k]? = some a) {off : Nat} (small : off < size (a.code C)) :
+      actAt C work prog first k + off < workAt C work prog first (k + 1) := by rw [workAt_succ act]; omega
+  cases stage with
+  | working within =>
+    obtain ⟨n, p, small, most, _, laid, pc, holds⟩ := within
+    obtain rfl := tied.begins most laid
+    have mine := serial k most
+    have less : (((work k).take n).map (·.2)).sum < size (work k) := by
+      have split : size (work k) = (((work k).take n).map (·.2)).sum + (((work k).drop n).map (·.2)).sum := by
+        rw [← List.sum_append, ← List.map_append, List.take_append_drop]; rfl
+      have some_ := mine.positive _ (List.getElem_mem small)
+      rw [split, List.drop_eq_getElem_cons small, List.map_cons, List.sum_cons]; omega
+    exact .before (mine.running t n w holds) most (by omega) (by rw [actAt]; omega) fun same => by rw [actAt] at same; omega
+  | fresh lane a running idle act laid base =>
+    have here := tied.act act laid
+    exact .before running (List.getElem?_eq_some_iff.mp act).1.le (by rw [here, actAt]; omega) here.le fun _ => idle
+  | last running idle all laid between parity most =>
+    obtain rfl : k = prog.length := le_antisymm most all
+    have here := tied _ laid.2
+    have whole := span_split (C := C) (work := work) (prog := prog) first _ le_rfl
+    have tail : span (entries C work prog.length (prog.drop prog.length)) = size (work prog.length) + 1 := by
+      rw [List.drop_length, entries, span_append, span_mark]; rfl
+    rw [tail] at whole
+    exact .before running le_rfl (by omega) (by rw [actAt]; omega) fun _ => idle
+  | set lane p n a running idle which act laid pc =>
+    obtain rfl := tied.act act laid
+    have := inAct act (off := 2 * n) (by rw [act_size]; split <;> omega)
+    exact .within running (List.getElem?_eq_some_iff.mp act).1 ⟨2 * n, by simp; omega, pc⟩ (by omega) (fun busy => absurd idle busy) fun op member => by rw [idle] at member; cases member
+  | sent lane p a queue op running act laid pc base place data alone effect =>
+    obtain rfl := tied.act act laid
+    have := inAct act (off := 8) (by rw [act_size]; split <;> omega)
+    refine .within running (List.getElem?_eq_some_iff.mp act).1 ⟨8, by simp, pc⟩ (by omega) (fun _ => pc) fun op' member space byte writes => ?_
+    rw [alone, List.mem_singleton] at member
+    subst member
+    exact ⟨a, act, (touch_uses base.alone place (sizes a (List.mem_of_getElem? act)).2 (effect 0)).2 space byte (.inl writes)⟩
+  | arrived lane p off before a x running idle next kind act laid pc alone reads =>
+    obtain rfl := tied.act act laid
+    subst next
+    have bounds := reads.within
+    have := inAct act (off := off) (by rw [act_size, kind]; simp only [List.mem_cons, List.not_mem_nil, or_false] at bounds; simp only [ite_true]; omega)
+    exact .behind before rfl running (List.getElem?_eq_some_iff.mp act).1 idle ⟨off, by simp at bounds ⊢; omega, pc⟩ (by omega)
+  | looked lane p off here a x running idle kind act laid pc base place data reads next =>
+    obtain rfl := tied.act act laid
+    have bounds : off ∈ [8, 9, 10, 12, 13, 14] := by
+      rcases reads with reads | ⟨rfl, -⟩ | ⟨rfl, -⟩
+      · have := reads.within; simp at this ⊢; omega
+      · simp
+      · simp
+    have low : 8 ≤ off ∧ off ≤ 14 := by simp at bounds; omega
+    have := inAct act (off := off) (by rw [act_size, kind]; simp only [Bool.false_eq_true, ite_false]; omega)
+    have small := (List.getElem?_eq_some_iff.mp act).1
+    split at next
+    · subst next
+      exact .behind here rfl running small idle ⟨off, bounds, pc⟩ (by omega)
+    · subst next
+      exact .within running small ⟨off, by simp at bounds ⊢; omega, pc⟩ (by omega) (fun busy => absurd idle busy) fun op member => by rw [idle] at member; cases member
+  | ended done idle all => exact .ended done idle all
+
 /-- A wave that has not ended can take a step or has an operation outstanding. -/
 theorem Stage.awake {g : Group} {uses : Nat → Space → Nat → Use → Prop} {inside : Nat → Nat → Nat → Wave → Prop} {prog : List Act} {rank : Nat → Nat × Nat}
     {work : Nat → List (Instr × Nat)} {k t : Nat} {w : Wave} (serial : ∀ k ≤ prog.length, Serial waves C g (work k) (uses k) (inside k))
@@ -1045,14 +1231,23 @@ theorem work_expected : WorkExpected := by
   intro Group _ waves ι program start C site prog work uses inside fits apart single serial ready quiet
   have sizes (i : ι) : ∀ a ∈ prog i, C.expected a.counter < 2 ^ 32 ∧ C.place a.counter < if (C.home a.counter).isSome then 2 ^ 32 else 2 ^ 64 :=
     fun a mem => let small := fits.small _ (single i a mem).1; ⟨small.2.1.trans (by decide), small.2.2⟩
-  have ranks (i : ι) : ∃ rank, Placed program rank (start.wave (site i).1 (site i).2).pc (entries C (work i) 0 (prog i)) := by
-    refine placed_of_lays _ _ ?_ (by rw [entries_code]; exact ready.laid i)
+  have ranks (i : ι) : ∃ rank, Placed program rank (start.wave (site i).1 (site i).2).pc (entries C (work i) 0 (prog i)) ∧
+      Tied C (work i) (prog i) rank (start.wave (site i).1 (site i).2).pc := by
+    suffices positive : ∀ entry ∈ entries C (work i) 0 (prog i), 0 < entry.1.2 by
+      obtain ⟨rank, placed, known⟩ := placed_marked _ _ positive (by rw [entries_code]; exact ready.laid i)
+      refine ⟨rank, placed, fun q last => ?_⟩
+      rcases known q with none | ⟨n, entry, get, place, same⟩
+      · rw [last] at none; cases none
+      · rw [last] at same
+        rw [place, Nat.add_assoc]
+        congr 1
+        exact last_entry get same.symm
     have codes := entries_code C (work i) 0 (prog i)
     intro entry member
     have inCode : entry.1 ∈ workCode C (work i) 0 (prog i) := by rw [← codes]; exact List.mem_map_of_mem member
     exact work_positive C (work i) 0 (prog i) (fun k small => (serial i k (by simpa using small)).positive) _ inCode
-  choose rank placed using ranks
-  refine ⟨stages C program rank work inside site prog, rfl, rfl, rfl, ⟨apart, fun o less => (fits.small o less).1, ready.zero, ready.clean, fun i => ?_, ?_, ?_, quiet, ?_⟩, ?_⟩
+  choose rank placed tied using ranks
+  refine ⟨stages C program rank work inside site prog, rfl, rfl, rfl, ⟨apart, fun o less => (fits.small o less).1, ready.zero, ready.clean, fun i => ?_, ?_, ?_, quiet, ?_⟩, ?_, ?_⟩
   · exact (settle (prog := prog i) (serial i 0 (Nat.zero_le _)) (Nat.zero_le _) (ready.between i) (by decide) (placed i)).1
   · intro i k t w w' stage issue
     exact stage.issue (serial i) (sizes i) issue
@@ -1060,6 +1255,8 @@ theorem work_expected : WorkExpected := by
     exact Stage.complete serial fits single range clean stage acts serves
   · intro i k t w stage
     exact stage.awake (serial i) (sizes i)
+  · intro i k t w stage
+    exact stage.stands (serial i) (sizes i) (tied i)
   · intro i k t w stage op member space byte
     exact stage.used (serial i) (sizes i) member space byte
 
@@ -1135,7 +1332,7 @@ theorem join_expected : JoinExpected := by
       exact ⟨fun writes => .inr (this.1 writes), fun reads => .inr (this.2 reads)⟩
 
 theorem work_ready_expected : WorkReadyExpected := by
-  intro Group _ _ waves C work prog positive
+  intro Group _ _ waves C work prog content positive empty
   let all := (Finset.univ : Finset (Group × Fin waves)).toList.flatMap fun i => workCode C (work i) 0 (prog i)
   have places (i : Group × Fin waves) : ∃ pc, Lays (layout all) pc (workCode C (work i) 0 (prog i)) := by
     obtain ⟨before, after, split⟩ := List.append_of_mem (Finset.mem_toList.mpr (Finset.mem_univ i))
@@ -1151,13 +1348,15 @@ theorem work_ready_expected : WorkReadyExpected := by
   let regs : Regs := ⟨fun index => if index = execReg then 1 else 0, fun _ => Vector.replicate 64 0, false⟩
   have blank (place : Nat) : (Memory.read (fun _ => 0) place).toNat = 0 := by
     rw [read_bytes _ _ 0 fun k _ => by interval_cases k <;> rfl]; rfl
-  refine ⟨layout all, { global := fun _ => 0, lds := fun _ _ => 0, wave := fun g i => { regs := regs, pc := pc (g, i) } },
-    ⟨fun i => laid i, fun _ => ⟨rfl, rfl, ⟨0, ?_⟩, rfl⟩, fun o _ => ?_, fun _ _ _ _ _ => Machine.settled_of_stale (fun _ _ _ _ => id) _⟩,
-    fun m m' agent _ acts none_ => ?_, fun _ _ => nofun, fun _ _ => rfl, fun _ _ _ _ => id⟩
+  refine ⟨layout all, { global := content, lds := fun _ _ => 0, wave := fun g i => { regs := regs, pc := pc (g, i) } },
+    ⟨fun i => laid i, fun _ => ⟨rfl, rfl, ⟨0, ?_⟩, rfl⟩, fun o small => ?_, fun _ _ _ _ _ => Machine.settled_of_stale (fun _ _ _ _ => id) _⟩,
+    fun m m' agent _ acts none_ => ?_, ⟨fun _ _ => nofun, fun _ _ => rfl, fun _ _ _ _ => id⟩, rfl⟩
   · show ∀ other : Fin 64, regs.exec[other] = decide (other = 0)
     decide
   · unfold Counters.word Counters.memory
-    cases C.home o <;> exact blank _
+    cases home : C.home o with
+    | none => exact empty o small home
+    | some => exact blank _
   · have local_ := Machine.locality_expected Group waves _ m m' agent acts
     cases agent with
     | vm h j | lgkm h j _ | flat h j _ => exact absurd rfl (none_ (h, j))
