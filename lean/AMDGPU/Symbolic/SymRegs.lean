@@ -289,6 +289,12 @@ def pk2Op (target : AMDGPU.Target) : PkOp2 → LaneOp
   | .add => .fadd target
   | .mul => .fmul target
 
+/-- Each half of a packed operation with binary32 denormals flushed. -/
+def flushPkOp : FlushPk → FlushOp
+  | .two .add => .two .add false
+  | .two .mul => .two .mul false
+  | .fma => .three .fma false
+
 def fsrc (target : AMDGPU.Target) (operand : FSrc) : SymM Id := do
   let value ← vsrc operand.source
   bif operand.negative then node (.lanes (.neg target)) [value] else pure value
@@ -372,7 +378,7 @@ def locate : AMDGPU.Address → SymM (Option Place)
     let sum0 ← node (.lanes (.wide .add false)) [low, high, addr, zero]
     let sum1 ← node (.lanes (.wide .add true)) [low, high, addr, zero]
     return some ⟨.global sum0 sum1 zero, 0, []⟩
-  | .bufferBase .. | .flat .. => return none
+  | .bufferBase .. | .bufferIndex .. | .flat .. => return none
 
 /-- The operand that `AtomicOp.rmw?` combines with the word in memory. -/
 def rmwOperand (op : AtomicOp) (data : Id) : SymM Id :=
@@ -432,9 +438,10 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     let shifted1 ← node (.lanes (.wide (shift64Op op) true)) [low, high, amount, zero]
     let scc ← nonzero64 shifted0 shifted1
     return .regs [.s dst shifted0, .s (dst + 1) shifted1, .scc scc] (.pc next)
-  | .saveexec .. | .flush .. | .flushCompare .. | .flushPacked ..
-  | .flushScale .. | .flushFmas .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
-  | .madConst .. | .permlane16Swap ..
+  | .cvtSdwa .. | .vcmpSdwa .. | .cndmaskSign .. | .movDppKeep .. | .fop2Dpp .. | .fmaMix .. | .indexOn ..
+  | .movIndexed .. | .sloadOffset .. | .dsPermute ..
+  | .saveexec .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
+  | .madConst ..
   | .f64 .. | .f64Scale .. | .f64Fmas .. | .cvtF32F64 .. | .cvtF64F32 .. | .vcmpLtF64 .. | .ldsLoad ..
   | .f64Ldexp .. | .cvtIntF64 .. | .cvtF64Int .. | .vcmpF64 .. | .f16 .. | .pkF16 .. | .packBf8 ..
   | .matrixScaled .. | .unpackFp8 .. | .wideAtomic .. =>
@@ -610,6 +617,40 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     let numerator ← vsrc numerator
     let result ← node (.lanes (.divFixup target)) [value, denominator, numerator]
     return .regs [.v dst mask result] (.pc next)
+  | .flush target op dst a b c => do
+    let mask ← active
+    let a ← fsrc target a
+    let b ← fsrc target b
+    let c ← fsrc target c
+    return .regs [.v dst mask (← node (.lanes (.flushed target op)) [a, b, c])] (.pc next)
+  | .flushPacked target op dst a b c => do
+    let mask ← active
+    let a0 ← fsrc target a.low
+    let b0 ← fsrc target b.low
+    let c0 ← fsrc target c.low
+    let a1 ← fsrc target a.high
+    let b1 ← fsrc target b.high
+    let c1 ← fsrc target c.high
+    let low ← node (.lanes (.flushed target (flushPkOp op))) [a0, b0, c0]
+    let high ← node (.lanes (.flushed target (flushPkOp op))) [a1, b1, c1]
+    return .regs [.v dst mask low, .v (dst + 1) mask high] (.pc next)
+  | .flushScale target dst mask value denominator numerator => do
+    let enabled ← active
+    let value ← vsrc value
+    let denominator ← vsrc denominator
+    let numerator ← vsrc numerator
+    let scaled ← node (.lanes (.flushScale target)) [value, denominator, numerator]
+    let changed ← node (.lanes (.flushScaled target)) [value, denominator, numerator]
+    return .regs (.v dst enabled scaled :: (← writeActiveMask mask enabled changed)) (.pc next)
+  | .flushFmas target dst a b c => do
+    let mask ← active
+    let a ← vsrc a
+    let b ← vsrc b
+    let c ← vsrc c
+    let low ← readS vccReg
+    let high ← readS (vccReg + 1)
+    let scale ← node .laneBit [low, high]
+    return .regs [.v dst mask (← node (.lanes (.flushFmas target)) [scale, a, b, c])] (.pc next)
   | .madU64 dst carry a b c => do
     let mask ← active
     let a ← vsrc a
@@ -633,6 +674,15 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     let b ← vsrc b
     let holds ← vcmpNode op a b
     return .regs (← writeActiveMask dst mask holds) (.pc next)
+  -- A flushed denormal is no NaN, so the flush does not change this comparison.
+  | .flushCompare op dst a b => do
+    if op ≠ .unordF32 ∨ a.absolute ∨ a.negative ∨ b.absolute ∨ b.negative then return .unsupported
+    else
+      let mask ← active
+      let a ← vsrc a.source
+      let b ← vsrc b.source
+      let holds ← vcmpNode .unordF32 a b
+      return .regs (← writeActiveMask dst mask holds) (.pc next)
   | .vcndmask dst a b mask => do
     let enabled ← active
     let a ← vsrc a
@@ -718,6 +768,24 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
       let here ← node .lane []
       let half ← lit 32
       let lower ← node (.lanes .slt) [here, half]
+      let newA ← node (.lanes .select) [lower, movedB, oldA]
+      let newB ← node (.lanes .select) [lower, oldB, movedA]
+      return .regs [.v a mask newA, .v b mask newB] (.pc next) [.full low high]
+  | .permlane16Swap a b => do
+    if a = b then return .unsupported
+    else
+      let mask ← active
+      let (low, high) ← execMask
+      let oldA ← readV a
+      let oldB ← readV b
+      let here ← node .lane []
+      let row ← lit 16
+      let other ← node (.lanes (.bin .xor)) [here, row]
+      let movedA ← node .pickLane [other, oldA]
+      let movedB ← node .pickLane [other, oldB]
+      let rows ← lit 31
+      let position ← node (.lanes (.bin .and)) [here, rows]
+      let lower ← node (.lanes .slt) [position, row]
       let newA ← node (.lanes .select) [lower, movedB, oldA]
       let newB ← node (.lanes .select) [lower, oldB, movedA]
       return .regs [.v a mask newA, .v b mask newB] (.pc next) [.full low high]

@@ -1,4 +1,4 @@
-import AMDGPU.Frontend.Decode
+import AMDGPU.Frontend.DecodeMode
 import AMDGPU.Lowering.Descriptor
 import AMDGPU.Reconstruct.OutcomeSpec
 import AMDGPU.Semantics.Float32NaN
@@ -235,7 +235,7 @@ entry reach `s_endpgm`. The parameters are what `tools/amdgpu/verify.py` reads f
 launch file. -/
 def Correct (target : Target) (words descriptor : List Nat) (kernargs : List (Nat × Nat))
     (num_warps shared : Nat) : Prop :=
-  ∃ entries abi, Decode.code target words = .ok entries ∧ launchAbi descriptor shared = .ok abi ∧
+  ∃ entries abi, Decode.codeInMode target abi.mode words = .ok entries ∧ launchAbi descriptor shared = .ok abi ∧
     kernargs.map Prod.snd = argumentSizes ∧ ∀ firmware : Firmware,
       let path := executed (Decode.program entries) words.length (abi.firstPc 0 firmware)
       path.getLast? = some .endpgm ∧ Instr.wellSpaced target path = true ∧

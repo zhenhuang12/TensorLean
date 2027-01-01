@@ -117,7 +117,7 @@ def isFlag (G : Graph) (id : Id) : Bool :=
   match G.get id with
   | some ⟨.lanes .eq, _⟩ | some ⟨.lanes .slt, _⟩ | some ⟨.lanes .nonzero, _⟩
   | some ⟨.lanes (.carry _), _⟩ | some ⟨.lanes (.scmp _), _⟩ | some ⟨.lanes (.vcmp _), _⟩
-  | some ⟨.lanes (.divScaled _), _⟩ | some ⟨.laneBit, _⟩ | some ⟨.scc, _⟩ => true
+  | some ⟨.lanes (.divScaled _), _⟩ | some ⟨.lanes (.flushScaled _), _⟩ | some ⟨.laneBit, _⟩ | some ⟨.scc, _⟩ => true
   | _ => false
 
 def conditions : Rule
@@ -161,7 +161,7 @@ def splitWide : Rule
 
 /-- Whether a scalar operation leaves `SCC` as it is. The others do not read it. -/
 def keepsCarry : SOp2 → Bool
-  | .mulI32 | .mulHiU32 | .mulHiI32 => true
+  | .mulI32 | .mulHiU32 | .mulHiI32 | .bitset1B32 => true
   | _ => false
 
 /-- `SCC` after a scalar operation, where the operands that decide it are constants. -/

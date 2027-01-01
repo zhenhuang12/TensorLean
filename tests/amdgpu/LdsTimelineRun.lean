@@ -213,7 +213,7 @@ def main (args : List String) : IO UInt32 := do
     | "gfx950" => pure Target.gfx950
     | "gfx942" => pure Target.gfx942
     | _ => throw (.userError s!"unknown target {name}")
-  let .ok entries := Decode.code target ((fields (← IO.FS.readFile words)).map hexadecimal)
+  let .ok entries := Decode.codeInMode target .standard ((fields (← IO.FS.readFile words)).map hexadecimal)
     | throw (.userError "the code does not decode")
   let table := entries.toArray
   let program (pc : Nat) := (table.getD pc none).map (changed change offset.toNat! pc)

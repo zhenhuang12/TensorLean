@@ -121,7 +121,7 @@ theorem packed_index : packed.index packed.call.arguments.outStrides denseRow = 
 /-- From schedules up to the wrapped load to both halves of `FootprintFails`. -/
 theorem fails {target : Target} {words descriptor : List Nat} {kernargs : List (Nat × Nat)}
     {abi : Lowering.Abi} {entries : List (Option (Instr × Nat))}
-    (decoded : Decode.code target words = .ok entries)
+    (decoded : Decode.codeInMode target abi.mode words = .ok entries)
     (launchable : launchAbi descriptor 256 = .ok abi)
     {selected : Variant} {config : Config} (known : selected ∈ reachable) (large : selected ∉ served)
     (tuned : config ∈ allConfigs target) (warps : config.numWarps = 8)
@@ -165,7 +165,7 @@ def config : Target → Config
   | .gfx950 => ⟨64, 2, 2, 8⟩
 
 theorem dense_fails {target : Target} {words descriptor : List Nat}
-    {entries : List (Option (Instr × Nat))} (decoded : Decode.code target words = .ok entries)
+    {entries : List (Option (Instr × Nat))} (decoded : Decode.codeInMode target .standard words = .ok entries)
     (launchable : launchAbi descriptor 256 = .ok Lowering.Contract.capturedAbi)
     (reaches : ∀ firmware, ∃ schedule,
       BwdPreprocess.Wrap.AboutToLoad (Decode.program entries) firmware schedule = true) :
@@ -187,7 +187,7 @@ theorem dense_fails {target : Target} {words descriptor : List Nat}
       (not_readable dense 80 (by decide) rfl rfl (fun _ member => nomatch member)) reaches
 
 theorem packed_fails {target : Target} {words descriptor : List Nat}
-    {entries : List (Option (Instr × Nat))} (decoded : Decode.code target words = .ok entries)
+    {entries : List (Option (Instr × Nat))} (decoded : Decode.codeInMode target .standard words = .ok entries)
     (launchable : launchAbi descriptor 256 = .ok Packed.Wrap.capturedAbi)
     (reaches : ∀ firmware, ∃ schedule,
       Packed.Wrap.AboutToLoad (Decode.program entries) firmware schedule = true) :

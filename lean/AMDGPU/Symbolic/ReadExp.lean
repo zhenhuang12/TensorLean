@@ -174,6 +174,7 @@ where
   step : Op → Bool
     | .lanes op => match op with
       | .approx .. | .fop2 _ .ldexp | .divScale _ | .divScaled _ | .divFmas _ | .divFixup _ => true
+      | .flushScale _ | .flushScaled _ | .flushFmas _ | .flushed _ .divFixup | .flushed _ (.two .ldexp _) => true
       | _ => false
     | _ => false
 

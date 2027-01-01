@@ -15,7 +15,7 @@ open Lean Symbolic Symbolic.Checked
 deriving instance ToExpr for Cover
 
 theorem Shape.Covered.of_waves {s : Shape} {target : Target} {words : List Nat} {last : SymPoint}
-    {events : List Event} (traced : trace target words 64 = some (last, events))
+    {events : List Event} (traced : trace target .standard words 64 = some (last, events))
     (facts : (s.preloaded.ble 16 && Checked.ordered last.regs.graph) = true) {numbers : List Nat}
     (range : List.range s.waves = numbers) {covers : List Cover} {cover : Cover}
     (each : List.Forall₂ (fun wave cover => s.waveCover last.regs.graph events wave = some cover)
@@ -41,8 +41,8 @@ macro "check_addresses " name:ident waves:num shape:term:max target:term:max wor
   let covered (wave : Nat) := part s!"wave{wave}"
   let waves := List.range waves.getNat
   let mut commands := #[
-    ← `(evaluate_def $run := orFail "the run" (trace $target $words 64)),
-    ← `(theorem $(part "traced") : trace $target $words 64 = some $run := by kernel_rfl)]
+    ← `(evaluate_def $run := orFail "the run" (trace $target .standard $words 64)),
+    ← `(theorem $(part "traced") : trace $target .standard $words 64 = some $run := by kernel_rfl)]
   for wave in waves do
     let number := Syntax.mkNumLit (toString wave)
     let result := Syntax.mkStrLit s!"wave {wave}"

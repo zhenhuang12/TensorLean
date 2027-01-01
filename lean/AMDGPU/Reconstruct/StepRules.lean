@@ -262,7 +262,7 @@ theorem solo (obeys : Obeys program start S) {m : Machine Group waves} {s : Stat
       | _ =>
         have same : (S.site i) = _ := (show (_, _) = ((S.site i).1, (S.site i).2) from serves).symm
         exact local_.2 _ _ fun here => differ other (Prod.ext_iff.mpr (Prod.ext_iff.mp (here.trans same.symm)))
-    obtain ⟨s', linked', moves⟩ := linked.serve obeys reachable acts serves others
+    obtain ⟨s', linked', moves, -⟩ := linked.serve obeys.core reachable acts serves others
     exact ⟨m', s', (Machine.agent_expected _ _ _ _ _).mpr ⟨agent, acts⟩, linked', moves, others⟩
   · have others : ∀ j ≠ i, S.wave (m.setWave (S.site i).1 (S.site i).2 w) j = S.wave m j := fun j other =>
       Machine.setWave_other _ _ (differ other)

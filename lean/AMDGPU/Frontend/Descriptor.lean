@@ -1,5 +1,6 @@
 import AMDGPU.Frontend.Elf
 import AMDGPU.Frontend.Launch
+import AMDGPU.Frontend.Mode
 
 /-!
 The 64-byte kernel descriptor (LLVM AMDGPU usage, "Code Object V3 Kernel Descriptor" and the
@@ -17,6 +18,8 @@ structure Descriptor where
   /-- from the descriptor to the kernel's first instruction, in bytes -/
   entryOffset : Int
   registers : Launch.Allocation
+  /-- the `MODE` register at the start of a wave -/
+  mode : Decode.Mode
   usesScratch : Bool
   userSgprs : Nat
   groupIdX : Bool
@@ -77,7 +80,8 @@ def decode (start bits : Nat) : Result Descriptor := do
   let result : Descriptor :=
     { groupBytes := field 0 32, privateBytes := field 32 32, kernargBytes := field 64 32
       entryOffset := if entry < 2 ^ 63 then entry else (entry : Int) - 2 ^ 64
-      registers := Launch.Allocation.ofBits bits, usesScratch := flag 416, userSgprs := field 417 5, groupIdX := flag (416 + 7)
+      registers := Launch.Allocation.ofBits bits, mode := .ofDescriptor (field 384 32), usesScratch := flag 416
+      userSgprs := field 417 5, groupIdX := flag (416 + 7)
       groupIdY := flag (416 + 8), groupIdZ := flag (416 + 9), workItemDims := field (416 + 11) 2
       dispatchPtr := flag 449, queuePtr := flag 450, kernargPtr := flag 451, dispatchId := flag 452
       privateSizeSgpr := flag 454, dynamicStack := flag 459, preloadWords := field 464 7

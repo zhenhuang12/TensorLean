@@ -42,9 +42,9 @@ def Kernel.abi (k : Kernel) (addedLds : Nat := 0) : Result Abi := do
       privateBytes := d.privateBytes
       preloadLength := d.preloadWords, preloadOffset := d.preloadOffset
       groupIdX := d.groupIdX, groupIdY := d.groupIdY, groupIdZ := d.groupIdZ
-      workItemId := ⟨d.workItemDims, small⟩, kernargBytes := d.kernargBytes
+      workItemId := ⟨d.workItemDims, small⟩, kernargBytes := k.metadata.kernargBytes
       kernargAlign := k.metadata.kernargAlign
-      ldsBytes := d.groupBytes + addedLds, hidden }
+      ldsBytes := d.groupBytes + addedLds, hidden, mode := d.mode }
   else .error s!"{k.name}: ENABLE_VGPR_WORKITEM_ID is {d.workItemDims}"
 
 /-- The explicit arguments, against which `SrcVar.fits` checks a binding. -/

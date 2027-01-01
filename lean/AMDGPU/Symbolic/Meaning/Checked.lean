@@ -37,10 +37,10 @@ structure HistoryFacts {waves : Nat} (layout : Layout) (G : Graph) (events : Lis
       (lds 1).read (4 * word) = G.value (historyEnv launch g i lds) stored.2 lane
 
 /-- What the check says about the captured words. -/
-structure Facts (target : AMDGPU.Target) (layout : Layout) (words : List Nat)
+structure Facts (target : AMDGPU.Target) (mode : Decode.Mode) (layout : Layout) (words : List Nat)
     (entries : List (Option (Instr × Nat))) (last : SymPoint)
     (events : List Event) : Prop where
-  decoded : Decode.code target words = .ok entries
+  decoded : Decode.codeInMode target mode words = .ok entries
   ran : run (Code.ofEntries entries) [] (words.length + 1) [] (start layout.entry) = .ok (last, events)
   finished : last.finished = true
   barriers : last.interval = 1

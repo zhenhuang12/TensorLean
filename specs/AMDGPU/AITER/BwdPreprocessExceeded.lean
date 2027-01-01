@@ -342,11 +342,13 @@ theorem start_agrees (packed : Bool) (firmware : Firmware) :
   | true => exact ⟨funext fun group => funext (waves group), rfl, global⟩
 
 theorem part_fails {target : Target} {packed : Bool} {words descriptor : List Nat}
-    {entries : List (Option (Instr × Nat))} (decoded : Decode.code target words = .ok entries)
+    {entries : List (Option (Instr × Nat))} (decoded : Decode.codeInMode target .standard words = .ok entries)
     (launchable : launchAbi descriptor 256 = .ok (abi packed))
     (evidence : ∀ firmware, Evidence packed (Decode.program entries) firmware) :
     PartFails target words descriptor (kernargs packed) 8 256 := by
   have known : variant packed ∈ reachable := by cases packed <;> decide +kernel
+  have standard : (abi packed).mode = .standard := by cases packed <;> rfl
+  rw [← standard] at decoded
   have some {property : Property} (heads : Heads)
       (fails : ∀ firmware, ∃ twos, ¬property ⟨target, Decode.program entries, launch heads.count packed twos,
         (launch heads.count packed twos).access (abi packed).kernargBytes 256, grid heads.count packed,

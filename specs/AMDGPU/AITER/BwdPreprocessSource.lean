@@ -157,7 +157,7 @@ parameters are what `tools/amdgpu/verify.py` reads from the HSACO and its launch
 def Verified (target : Target) (words descriptor : List ℕ) (kernargs : List (ℕ × ℕ))
     (num_warps shared : ℕ) : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [IsStrictOrderedRing 𝕜],
-    ∃ entries abi, Decode.code target words = .ok entries ∧ launchAbi descriptor shared = .ok abi ∧
+    ∃ entries abi, Decode.codeInMode target abi.mode words = .ok entries ∧ launchAbi descriptor shared = .ok abi ∧
       (memSpecAt 𝕜 kernargs abi num_warps).Verified 𝕜 target (Decode.program entries) 0
 
 /-- Every variable lies in one argument of either target's code object. -/

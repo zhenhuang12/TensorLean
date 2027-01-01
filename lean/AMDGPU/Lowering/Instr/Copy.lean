@@ -33,6 +33,14 @@ theorem locate_congr {r r' : Regs} {address : Address} {location : Location} {qu
       | _ => rfl
     rw [← found]
     simp only [Regs.locate, same, start, vector addr (by simp [Instr.addressRegs])]
+  | bufferIndex addr resource bytes =>
+    have same : r'.buffer? resource = r.buffer? resource := by
+      simp only [Regs.buffer?, scalar resource (by simp [Instr.addressScalars]),
+        scalar (resource + 1) (by simp [Instr.addressScalars]), scalar (resource + 2) (by simp [Instr.addressScalars]),
+        scalar (resource + 3) (by simp [Instr.addressScalars])]
+    rw [← found]
+    simp only [Regs.locate, same, vector addr (by simp [Instr.addressRegs]),
+      scalar (resource + 1) (by simp [Instr.addressScalars])]
   | lds addr offset =>
     rw [← found]
     simp only [Regs.locate, vector addr (by simp [Instr.addressRegs])]

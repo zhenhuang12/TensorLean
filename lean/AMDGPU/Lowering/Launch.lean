@@ -1,3 +1,4 @@
+import AMDGPU.Frontend.Mode
 import AMDGPU.Lowering.Binding
 import AMDGPU.Semantics.Machine
 
@@ -95,6 +96,9 @@ structure Abi where
   /-- `group_segment_size` of the dispatch packet: the descriptor's fixed size and what the host adds -/
   ldsBytes : Nat := 0
   hidden : List (HiddenArg × Nat) := []
+  /-- the `MODE` register at the start of a wave, in which `Decode.codeInMode` has to decode the program.
+  It has no default, so that an interface cannot leave out the mode of its descriptor. -/
+  mode : Decode.Mode
 
 /-- The low half of `FLAT_SCRATCH` (CDNA3 and CDNA4 ISA, table of the scalar operands). -/
 def flatScratchReg : SReg := 102

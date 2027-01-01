@@ -12,11 +12,11 @@ namespace AMDGPU.Frontend
 
 open Launch (Allocation)
 
-/-- A decoded program: one entry for each word, as `Decode.code` returns it. -/
+/-- A decoded program: one entry for each word, as `Decode.codeInMode` returns it. -/
 abbrev Table := List (Option (Instr × Nat))
 
-/-- `VCC` and `EXEC`, which every wave has. -/
-def isSpecial (r : SReg) : Bool := [vccReg, vccReg + 1, execReg, execReg + 1].contains r
+/-- `VCC`, `M0` and `EXEC`, which every wave has. -/
+def isSpecial (r : SReg) : Bool := [vccReg, vccReg + 1, m0Reg, execReg, execReg + 1].contains r
 
 def hasScalar (a : Allocation) (r : SReg) : Bool := isSpecial r || a.hasSgpr r
 

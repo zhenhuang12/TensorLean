@@ -227,6 +227,53 @@ def Kernel.anchors (k : Kernel) (debug : File) : Result Anchors := do
     return { found with held := ← found.held.mapM fun anchor => do
       return { anchor with ranges := ← anchor.ranges.mapM (k.heldRange anchor.name) } }
 
+/-- Words `start` up to `stop` of a captured kernel are the words from `other` on of a compilation with locations. -/
+structure Aligned where
+  start : Nat
+  stop : Nat
+  other : Nat
+  deriving DecidableEq, Repr
+
+/-- The part of a range that lies in an aligned part of the code with locations, as words of the captured kernel. -/
+def Aligned.moved? (part : Aligned) (range : HeldRange) : Option HeldRange :=
+  let start := max range.start part.other
+  let stop := min range.stop (part.other + (part.stop - part.start))
+  if start < stop then
+    some ⟨part.start + (start - part.other), part.start + (stop - part.other), range.parts⟩
+  else none
+
+/-- Whether the parts are inside both programs, in the same order. -/
+def alignedFrom (size otherSize : Nat) : (word other : Nat) → List Aligned → Bool
+  | _, _, [] => true
+  | word, other, part :: parts =>
+    decide (word ≤ part.start ∧ part.start < part.stop ∧ part.stop ≤ size ∧ other ≤ part.other ∧
+      part.other + (part.stop - part.start) ≤ otherSize) &&
+    alignedFrom size otherSize part.stop (part.other + (part.stop - part.start)) parts
+
+/-- The first word of the captured kernel in the parts that differs from its counterpart. -/
+def alignedDifference (words other : List Nat) (parts : List Aligned) : Option Nat :=
+  parts.findSome? fun part =>
+    let size := part.stop - part.start
+    firstDifference part.start ((words.drop part.start).take size) ((other.drop part.other).take size)
+
+/-- The variables of a captured kernel where the compilation with locations has the same code, for a compiler that
+makes a few other instructions when it writes locations. The certificate names the parts. Elsewhere no variable has
+a place. -/
+def Kernel.alignedAnchors (k : Kernel) (debug : File) (parts : List Aligned) : Result Anchors := do
+  let other ← debug.onlyKernel
+  require (other.name == k.name) s!"the locations are for {other.name}, the capture is {k.name}"
+  require (other.id == k.id) s!"the locations are for {other.id.name}, the capture is for {k.id.name}"
+  require (other.descriptorWords == k.descriptorWords && other.descriptor == k.descriptor) "the descriptor differs from the captured one"
+  require (alignedFrom k.words.length other.words.length 0 0 parts) "the aligned parts are not parts of both programs"
+  match alignedDifference k.words other.words parts with
+  | some word => .error s!"word {word}: the code with locations differs from the captured code"
+  | none =>
+    let found ← other.anchors debug
+    require (found.arguments.length ≤ k.params.length)
+      s!"{found.arguments.length} argument names, the kernel has {k.params.length} arguments"
+    return { found with held := found.held.map fun anchor =>
+      { anchor with ranges := parts.flatMap fun part => anchor.ranges.filterMap part.moved? } }
+
 namespace Anchors
 
 /-- Where the variables of this name are when the instruction at word `pc` starts. -/

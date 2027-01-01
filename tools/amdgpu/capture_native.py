@@ -145,13 +145,39 @@ def ck_kv_cache(**options):
     return results
 
 
-def ck_deterministic_backward():
+def ck_deterministic_batch_backward(head_size):
+    """The deterministic backward for one length. Its accumulator has several splits."""
+    import torch
+
+    rows, columns = 201, 330
+    q, dout = [random_bf16(3, rows, 2, head_size) for _ in range(2)]
+    k, v = [random_bf16(3, columns, 2, head_size) for _ in range(2)]
+    inputs = [x.requires_grad_() for x in (q, k, v)]
+    out = importlib.import_module("flash_attn").flash_attn_func(
+        *inputs, deterministic=True
+    )
+    out.backward(dout)
+    mask = capture_paths.attention_mask(rows, columns)
+    batches = [
+        capture_paths.attention_reference(
+            q[b], k[b], v[b], mask, head_size**-0.5, dout[b]
+        )
+        for b in range(3)
+    ]
+    expected = [torch.stack(parts) for parts in zip(*batches)]
+    results = {"O": (out, expected[0], 1e-2)}
+    for name, x, reference in zip(("dQ", "dK", "dV"), inputs, expected[2:]):
+        results[name] = (x.grad, reference, 2e-2)
+    return results
+
+
+def ck_deterministic_backward(head_size=128):
     """The deterministic varlen backward clears its accumulator on the device."""
 
     lengths_q, lengths_k = [1, 130, 64], [77, 256, 3]
     offsets, ranges = capture_paths.split_sequences(lengths_q, lengths_k)
-    q, dout = [random_bf16(sum(lengths_q), 2, 128) for _ in range(2)]
-    k, v = [random_bf16(sum(lengths_k), 2, 128) for _ in range(2)]
+    q, dout = [random_bf16(sum(lengths_q), 2, head_size) for _ in range(2)]
+    k, v = [random_bf16(sum(lengths_k), 2, head_size) for _ in range(2)]
     inputs = [x.requires_grad_() for x in (q, k, v)]
     out = importlib.import_module("flash_attn").flash_attn_varlen_func(
         *(*inputs, *offsets, max(lengths_q), max(lengths_k)), deterministic=True
@@ -161,7 +187,7 @@ def ck_deterministic_backward():
         capture_paths.attention_reference(
             *(q[a], k[b], v[b]),
             capture_paths.attention_mask(a.stop - a.start, b.stop - b.start),
-            128**-0.5,
+            head_size**-0.5,
             dout[a],
         )
         for a, b in ranges
@@ -356,6 +382,43 @@ CASES = {
             "ck_tile::FmhaBwdConvertQGradKernel<",
         ],
         "flash_attn.flash_attn_varlen_func",
+    ),
+    "ck-varlen-bwd-deterministic-head-104": (
+        ck_deterministic_backward,
+        {"head_size": 104},
+        [
+            "ck_tile::FmhaFwdKernel<",
+            "ck_tile::FmhaBwdPrepareWorkspaceKernel<",
+            "ck_tile::FmhaBwdOGradDotOKernel<",
+            "::DqAccPrezeroKernel",
+            "ck_tile::FmhaBwdDQDKDVKernel<",
+            "ck_tile::FmhaBwdConvertQGradKernel<",
+        ],
+        "flash_attn.flash_attn_varlen_func",
+    ),
+    "ck-bwd-deterministic": (
+        ck_deterministic_batch_backward,
+        {"head_size": 128},
+        [
+            "ck_tile::FmhaFwdKernel<",
+            "ck_tile::FmhaBwdPrepareWorkspaceKernel<",
+            "ck_tile::FmhaBwdOGradDotOKernel<",
+            "ck_tile::FmhaBwdDQDKDVKernel<",
+            "ck_tile::FmhaBwdConvertQGradKernel<",
+        ],
+        "flash_attn.flash_attn_func",
+    ),
+    "ck-bwd-deterministic-head-104": (
+        ck_deterministic_batch_backward,
+        {"head_size": 104},
+        [
+            "ck_tile::FmhaFwdKernel<",
+            "ck_tile::FmhaBwdPrepareWorkspaceKernel<",
+            "ck_tile::FmhaBwdOGradDotOKernel<",
+            "ck_tile::FmhaBwdDQDKDVKernel<",
+            "ck_tile::FmhaBwdConvertQGradKernel<",
+        ],
+        "flash_attn.flash_attn_func",
     ),
     "ck-splitkv": (
         ck_kv_cache,

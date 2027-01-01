@@ -13,7 +13,7 @@ namespace AMDGPU.Frontend
 /-- The table has an entry for each word. An instruction is decoded from the words at its place, has one,
 two or four of them, and is followed by the next instruction or the end. -/
 def TableExpected : Prop :=
-  ∀ (target : Target) (words : List Nat) (table : Table), Decode.code target words = .ok table →
+  ∀ (target : Target) (words : List Nat) (table : Table), Decode.code target words = .ok ⟨table⟩ →
     table.length = words.length ∧ (words = [] ∨ (Decode.program table 0).isSome) ∧
     ∀ pc instr size, Decode.program table pc = some (instr, size) →
       (size = 1 ∨ size = 2 ∨ size = 4) ∧ pc + size ≤ words.length ∧
@@ -22,10 +22,11 @@ def TableExpected : Prop :=
       (∀ inside, pc < inside → inside < pc + size → Decode.program table inside = none) ∧
       (pc + size = words.length ∨ (Decode.program table (pc + size)).isSome)
 
-/-- The accepted code of a kernel is the decoding of its words for the target in the file. -/
+/-- The accepted code of a kernel is the decoding of its words for the target in the file and the mode of its
+descriptor. `ModedExpected` relates it to `Decode.code`. -/
 def CodeExpected : Prop :=
   ∀ (k : Kernel) (table : Table), k.checkedCode = .ok table →
-    Decode.code k.target k.words = .ok table ∧
+    Decode.codeInMode k.target k.descriptor.mode k.words = .ok table ∧
     ∀ pc ∈ k.entryPoints, (Decode.program table pc).isSome = true
 
 /-! ### The captured kernels -/

@@ -20,9 +20,9 @@ theorem wf_of_ordered {G : Graph} (ok : ordered G = true) : G.Wf := by
   rw [found] at this
   exact blt_iff.mp (List.all_eq_true.mp this arg member)
 
-theorem trace_some {target : AMDGPU.Target} {words : List Nat} {entry : Nat}
-    {result : SymPoint × List Event} (ran : trace target words entry = some result) :
-    ∃ entries, Decode.code target words = .ok entries ∧
+theorem trace_some {target : AMDGPU.Target} {mode : Decode.Mode} {words : List Nat} {entry : Nat}
+    {result : SymPoint × List Event} (ran : trace target mode words entry = some result) :
+    ∃ entries, Decode.codeInMode target mode words = .ok entries ∧
       run (Code.ofEntries entries) [] (words.length + 1) [] (start entry) = .ok result := by
   unfold trace at ran
   split at ran
@@ -157,9 +157,9 @@ theorem once_sound {G : Graph} {waves bytes : Nat} {bounds : List Nat} {places :
           rw [delta, Nat.beq_refl] at this
           cases this
 
-theorem checkWords_sound {target : AMDGPU.Target} {layout : Layout} {words : List Nat}
-    (ok : checkWords target layout words = true) :
-    ∃ entries last events, Facts target layout words entries last events := by
+theorem checkWords_sound {target : AMDGPU.Target} {mode : Decode.Mode} {layout : Layout} {words : List Nat}
+    (ok : checkWords target mode layout words = true) :
+    ∃ entries last events, Facts target mode layout words entries last events := by
   unfold checkWords at ok
   split at ok
   · cases ok

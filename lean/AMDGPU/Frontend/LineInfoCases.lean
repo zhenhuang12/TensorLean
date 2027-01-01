@@ -1,4 +1,5 @@
 import AMDGPU.Frontend.LineInfoSpec
+import AMDGPU.Frontend.Stages
 
 /-! Source locations are those of the line table and the inlined calls. -/
 
@@ -122,16 +123,16 @@ theorem words_at_line_expected : WordsAtLineExpected := by
   exact member
 
 set_option maxRecDepth 100000
+set_option Elab.async false
+set_option maxHeartbeats 8000000
 
-set_option maxHeartbeats 4000000 in
 theorem captured_lines_expected : CapturedLinesExpected := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
 
 theorem captured_calls_expected : CapturedCallsExpected := by
   refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
 
-set_option maxHeartbeats 4000000 in
 theorem wrong_lines_expected : WrongLinesExpected := by
-  unfold WrongLinesExpected; decide +kernel
+  decide_each [WrongLinesExpected, capturedDebug]
 
 end AMDGPU.Frontend
