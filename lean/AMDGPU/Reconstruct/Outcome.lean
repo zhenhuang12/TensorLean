@@ -9,7 +9,7 @@ namespace AMDGPU.Machine
 theorem meets_expected : MeetsExpected := by
   rintro Group _ waves target program access start shared post joined ⟨bound, spaced, correct⟩
   refine ⟨spaced, finishes_of_bound correct.progress correct.terminates .start,
-    fun m reachable => ⟨correct.no_fault m reachable, ?_, ?_, correct.result m reachable⟩⟩
+    fun m reachable => ⟨correct.no_fault m reachable, ?_, ?_, correct.leaves m reachable⟩⟩
   · intro alone g i h j different a ha b hb space byte inside conflict
     exact (correct.races m reachable g i h j different a ha b hb space byte inside conflict).elim
       (fun shared => absurd shared.2.1 (alone byte)) fun ⟨lds, _, same⟩ => ⟨lds, _, same.2⟩
@@ -80,10 +80,10 @@ theorem meets_refutation_expected : MeetsRefutationExpected := by
   have reachable := (schedule_expected _ _ _ _ _ _ run).reachable
   obtain ⟨spaced, -, states⟩ := meets_expected _ _ _ _ _ _ _ _ _ meets
   obtain ⟨fine, -, race, result⟩ := states m reachable
-  rcases wrong with ⟨g, i, fault⟩ | ⟨racing, alone, sole⟩ | ⟨finished, wrong⟩ | ⟨g, i, close⟩
+  rcases wrong with ⟨g, i, fault⟩ | ⟨racing, alone, sole⟩ | ⟨finished, memory, left, wrong⟩ | ⟨g, i, close⟩
   · exact fine g i fault
   · exact race alone sole racing
-  · exact wrong (result finished)
+  · exact wrong (result finished memory left)
   · have := spaced g i _ m (issuedBy_expected _ _ _ _ _ _ _ _ run)
     rw [close] at this
     cases this

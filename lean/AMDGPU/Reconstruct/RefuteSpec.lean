@@ -12,12 +12,13 @@ There is no counterpart of
 
 namespace AMDGPU.Machine
 
-/-- What a reachable state shows to be wrong with a launch that should satisfy `post`. -/
+/-- What a reachable state shows to be wrong with a launch that should satisfy `post`. A finished state is wrong if some order
+of the last write-backs leaves a memory without `post`. -/
 inductive Violation {Group : Type} [DecidableEq Group] {waves : Nat} (program : Program)
     (access : Access) (post : Memory → Prop) (m : Machine Group waves) : Prop where
   | faulty (wrong : m.GoesWrong program access)
   | race (race : m.Race)
-  | wrong (finished : m.Finished) (value : ¬post m.global)
+  | wrong (finished : m.Finished) {memory : Memory} (left : m.Leaves memory) (value : ¬post memory)
 
 /-- A computed schedule is an execution of the machine. -/
 def ScheduleExpected : Prop :=

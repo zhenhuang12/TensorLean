@@ -25,6 +25,17 @@ own. Each case counts the results by value, apart for pairs on one XCC, which sh
 * `neighbours`: A stores to byte 0 and B to byte 1 of one word without an order. The result is the final word.
 * `neighbour_atomic`: A stores to one word of a cache line while B adds 1 atomically to the next. The result is the word of B.
 * `workgroup_atomic`, `workgroup_load`: the waves A and B are in one workgroup and meet at `s_barrier`.
+* `hidden_atomic`, `hidden_load`: A stores 1, B stores 2, A writes back, B writes back and stores 3. A then reads the word.
+* `mixed_older`: A stores 0x0101, B stores 0x0202 and writes back, A writes back, and B stores 3 to byte 1.
+* `mixed_bytes`: B stores 0x0202, A stores 1 to byte 0, B writes back, A writes back and stores 3 to byte 1.
+* `mixed_words`: A stores 0x0101, B stores 0x0202, A writes back, B writes back, and A stores 3 to byte 1.
+* `reuse_load`, `reuse_atomic`, `reuse_after_atomic`: A has the word in its L2 cache, B then changes it and writes it back.
+* `dirty_line_load`, `dirty_line_kept`: A invalidates while a store to another word of the cache line is not written back.
+* `stale_line_store`: A has an old cache line, stores to one word of it and writes back. The result is the word of B next to it.
+* `atomic_flushes`: an atomic operation of A follows its store. A write-back of A after a store of B has nothing old left.
+* `own_atomic_no_wait`: A stores 1 and reads the word atomically without a wait.
+* `overwrite_twice`: A stores 1 and then 3 without a write-back, and B stores 2 afterwards.
+* `atomic_order`: A adds 1 to the word and raises the flag without a wait between the two atomic operations.
 * `next_dispatch`: A stores 1, and B of a later dispatch reads the word with an atomic operation.
 """
 
@@ -56,6 +67,22 @@ def poll(name):
     return f"1: global_atomic_add %[flag], %[{name}], %[zero], off sc0; {WAIT}v_readfirstlane_b32 s40, %[flag]; s_cmp_eq_u32 s40, 0; s_cbranch_scc1 1b; "
 
 
+def turn(number):
+    """Wait until the first flag has been raised `number` times."""
+    return f"1: global_atomic_add %[flag], %[f], %[zero], off sc0; {WAIT}v_readfirstlane_b32 s40, %[flag]; s_cmp_lt_u32 s40, {number}; s_cbranch_scc1 1b; "
+
+
+def store(value, place="off"):
+    return f"v_mov_b32_e32 %[flag], {value}; global_store_dword %[x], %[flag], {place}; "
+
+
+def store_byte(value, place):
+    return f"v_mov_b32_e32 %[flag], {value}; global_store_byte %[x], %[flag], off offset:{place}; "
+
+
+WRITTEN, INVALIDATED = WRITE_BACK + WAIT, INVALIDATE + WAIT
+LOAD_NEXT = "global_load_dword %[seen], %[x], off offset:4; " + WAIT
+ADD_SIXTEEN = "global_atomic_add %[x], %[sixteen], off; " + WAIT
 FIRST, SECOND = raise_flag("f"), raise_flag("g")
 AFTER_FIRST, AFTER_SECOND = poll("f"), poll("g")
 WARM = LOAD + SECOND  # B has the old word in its caches.
@@ -156,6 +183,114 @@ CASES = {
         + WAIT,
         "final_next",
         {2},
+    ),
+    "hidden_atomic": (
+        store(1) + FIRST + turn(2) + WRITTEN + FIRST + turn(4) + READ,
+        turn(1) + store(2) + FIRST + turn(3) + WRITTEN + store(3) + FIRST,
+        "A",
+        {1, 2, 3},
+    ),
+    "hidden_load": (
+        store(1) + FIRST + turn(2) + WRITTEN + FIRST + turn(4) + INVALIDATED + LOAD,
+        turn(1) + store(2) + FIRST + turn(3) + WRITTEN + store(3) + FIRST,
+        "A",
+        {1, 2, 3},
+    ),
+    "mixed_older": (
+        store("0x101") + FIRST + turn(3) + WRITTEN + FIRST,
+        turn(1)
+        + store("0x202")
+        + FIRST
+        + turn(2)
+        + WRITTEN
+        + FIRST
+        + turn(4)
+        + store_byte(3, 1)
+        + WAIT,
+        "final",
+        {0x101, 0x102, 0x301, 0x302},
+    ),
+    "mixed_bytes": (
+        turn(1)
+        + store_byte(1, 0)
+        + WAIT
+        + WRITTEN
+        + FIRST
+        + turn(3)
+        + store_byte(3, 1)
+        + WAIT,
+        store("0x202") + FIRST + turn(2) + WRITTEN + FIRST,
+        "final",
+        {0x301, 0x302},
+    ),
+    "mixed_words": (
+        store("0x101")
+        + FIRST
+        + turn(2)
+        + WRITTEN
+        + FIRST
+        + turn(4)
+        + store_byte(3, 1)
+        + WAIT,
+        turn(1) + store("0x202") + FIRST + turn(3) + WRITTEN + FIRST,
+        "final",
+        {0x201, 0x202, 0x301, 0x302},
+    ),
+    "reuse_load": (
+        store(1) + WRITTEN + FIRST + turn(2) + INVALIDATED + LOAD,
+        turn(1) + store(2) + WRITTEN + FIRST,
+        "A",
+        {2},
+    ),
+    "reuse_atomic": (
+        store(1) + WRITTEN + FIRST + turn(2) + READ,
+        turn(1) + store(2) + WRITTEN + FIRST,
+        "A",
+        {2},
+    ),
+    "reuse_after_atomic": (
+        LOAD + FIRST + turn(2) + INVALIDATED + LOAD,
+        turn(1) + ADD_SIXTEEN + FIRST,
+        "A",
+        {16},
+    ),
+    "dirty_line_load": (
+        LOAD_NEXT + store(1) + FIRST + turn(2) + INVALIDATED + LOAD_NEXT,
+        turn(1) + store(2, "off offset:4") + WRITTEN + FIRST,
+        "A",
+        {2},
+    ),
+    "dirty_line_kept": (
+        LOAD_NEXT + store(1) + FIRST + turn(2) + INVALIDATED + LOAD_NEXT,
+        turn(1) + store(2, "off offset:4") + WRITTEN + FIRST,
+        "final",
+        {1},
+    ),
+    "stale_line_store": (
+        LOAD_NEXT + FIRST + turn(2) + store(1) + WRITTEN,
+        turn(1) + store(2, "off offset:4") + WRITTEN + FIRST,
+        "final_next",
+        {2},
+    ),
+    "atomic_flushes": (
+        store(1) + WAIT + ADD_SIXTEEN + FIRST + turn(2) + WRITTEN,
+        turn(1) + store(2) + WRITTEN + FIRST,
+        "final",
+        {2},
+    ),
+    "own_atomic_no_wait": (store(1) + READ, "", "A", {1}),
+    "overwrite_twice": (
+        store(1) + WAIT + store(3) + FIRST,
+        turn(1) + store(2) + WAIT,
+        "final",
+        {2, 3},
+    ),
+    "atomic_order": (
+        "global_atomic_add %[x], %[one], off; global_atomic_add %[f], %[one], off; "
+        + WAIT,
+        AFTER_FIRST + READ,
+        "B",
+        {1},
     ),
     "workgroup_atomic": (STORE + WAIT + BARRIER, BARRIER + READ, "B", {1}),
     "workgroup_load": (

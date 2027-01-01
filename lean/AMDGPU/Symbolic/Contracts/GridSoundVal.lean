@@ -23,9 +23,9 @@ theorem read_of_bytes {memory : Memory} {address : Nat} {value : Word}
 
 theorem final_memory_expected : FinalMemoryExpected := by
   intro Group _ _ waves P program access start code known pc steps decisions readbacks last events of ran
-    finished launch valid covered m reachable ended
+    finished launch valid covered m reachable ended memory left
   obtain ⟨_, correct⟩ := grid_of_run of ran finished launch valid covered
-  rw [correct.result m reachable ended]
+  rw [correct.leaves m reachable ended memory left]
   constructor
   · intro g i runs interval op member pending entry stored
     have bytes : ∀ k < pending.size, P.globalEnd (entry.1 + k) = wordByte entry.2 k := fun k lt =>
