@@ -20,7 +20,7 @@ open AMDGPU.Lowering (Firmware)
 in which two waves of one workgroup have stores to one LDS byte outstanding. -/
 def WavesShareStore (target : Target) (words descriptor : List Nat) (kernargs : List (Nat × Nat))
     (num_warps shared : Nat) : Prop :=
-  ∃ entries abi, Decode.code target words = .ok entries ∧ launchAbi descriptor shared = .ok abi ∧
+  ∃ entries abi, Decode.codeInMode target abi.mode words = .ok entries ∧ launchAbi descriptor shared = .ok abi ∧
     ∀ firmware : Firmware,
       ∃ (grid : Grid) (a : Args) (kernarg : BitVec 64) (start : Machine grid.Group num_warps),
         (dispatch num_warps grid kernarg start.global).Legal abi ∧
@@ -48,8 +48,8 @@ theorem written_of_stores {op : Pending} {space : Space} {byte : Nat}
 theorem _root_.AMDGPU.AITER.BwdPreprocess.shared_store_refutes : SharedStoreRefutes := by
   rintro target words descriptor kernargs num_warps shared ⟨entries, abi, decoded, launch, shares⟩
     ⟨entries', abi', decoded', launch', _, correct⟩
-  cases decoded.symm.trans decoded'
   cases launch.symm.trans launch'
+  cases decoded.symm.trans decoded'
   obtain ⟨grid, a, kernarg, start, _, starts, pre, _, m, reachable, g, i, j, different, x, hx, y, hy,
     byte, storesX, storesY⟩ := shares .plain
   obtain ⟨_, right⟩ := (correct .plain).2.2 grid a kernarg start starts pre
@@ -167,7 +167,7 @@ def interval (waves : Nat) (steps : List (Nat × Bool)) (rest : Nat) :
     alone wave steps ++ List.replicate rest (.issue group wave)) ++ [.barrier group]
 
 theorem waves_share_store {target : Target} {words descriptor : List Nat} {shared : Nat}
-    {entries : List (Option (Instr × Nat))} (decoded : Decode.code target words = .ok entries)
+    {entries : List (Option (Instr × Nat))} (decoded : Decode.codeInMode target .standard words = .ok entries)
     (launch : launchAbi descriptor shared = .ok (abi shared))
     (legal : (dispatch 4 grid kernarg memory).Legal (abi shared))
     (reaches : ∀ firmware, ∃ schedule, ∃ i j : Fin 4, i ≠ j ∧

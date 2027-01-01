@@ -108,6 +108,7 @@ theorem narrow_store_data (temp : Nat) (dst : Address) :
   | bufferBase target addr resource base offset => cases base <;> rfl
   | _ => rfl
 
+set_option maxHeartbeats 1000000 in
 theorem transfers_spaced_expected : TransfersSpacedExpected := by
   intro target src dst temp saved
   refine ⟨fun within => ?_, fun below byte size low scalars => ?_, fun op => ?_⟩

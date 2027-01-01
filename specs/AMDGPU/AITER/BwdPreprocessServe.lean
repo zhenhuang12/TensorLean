@@ -23,7 +23,7 @@ def pathOk (target : Target) (program : Program) (length pc : Nat) : Bool :=
 
 /-- Control flow of the decoded words from both entries, and the wait states of the whole code. -/
 def codeOk (target : Target) (words : List Nat) : Bool :=
-  match Decode.code target words with
+  match Decode.codeInMode target .standard words with
   | .error _ => false
   | .ok entries =>
     let code := Code.ofEntries entries
@@ -39,9 +39,9 @@ structure Checks (s : Shape) (target : Target) (words descriptor : List Nat) (ke
   abi : launchAbi descriptor shared = .ok (s.abi kernargBytes shared)
   arguments : ∃ hidden, kernargs = s.kernargs ++ hidden
   code : codeOk target words = true
-  prologue : prologueOk target words 64 s.preloaded kernargBytes = true
+  prologue : prologueOk target .standard words 64 s.preloaded kernargBytes = true
   preloads : 0 < s.preloaded
-  lds : checkWords target { waves := s.waves, bytes := shared, share } words = true
+  lds : checkWords target .standard { waves := s.waves, bytes := shared, share } words = true
   addresses : s.Covered target words last events
   scalar : events.all (s.scalarOk last.regs.graph kernargBytes) = true
   reduces : ∀ wave < s.waves, s.waveReduces last.regs.graph target shared tree rows events wave = true
@@ -71,7 +71,7 @@ structure Known (s : Shape) (l : Launch) (kernargs : List (Nat × Nat)) (kernarg
   seen : ∀ g : grid.Group, Seen s l (idsOf g)
   entry : ∀ (g : grid.Group) (i : Fin s.waves) (env : Env), env.regs = launch.regs g i → env.global = l.memory →
     s.AtEntry l (idsOf g) env i
-  facts : Facts target { waves := s.waves, bytes := shared, share } words entries last events
+  facts : Facts target .standard { waves := s.waves, bytes := shared, share } words entries last events
   scalar : ∀ event ∈ events, s.scalarOk last.regs.graph kernargBytes event = true
   covered : s.Covered target words last events
 

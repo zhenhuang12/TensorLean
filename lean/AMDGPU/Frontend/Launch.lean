@@ -42,30 +42,31 @@ def machine : Target → Nat
 /-! ### Modes and registers
 
 `compute_pgm_rsrc3` is at byte 44 of the kernel descriptor, `compute_pgm_rsrc1` at byte 48 (LLVM AMDGPU
-usage, "Code Object V3 Kernel Descriptor"). A wave starts in the modes they give, and the semantics
-describe one setting of each. -/
+usage, "Code Object V3 Kernel Descriptor"). A wave starts in the modes they give. -/
 
 /-- Bits `low` to `low + width - 1` of a descriptor, whose 64 bytes are the little-endian `bits`. -/
 def field (bits low width : Nat) : Nat := bits >>> low % 2 ^ width
 
-/-- A descriptor field with the one value the semantics cover. -/
+/-- A descriptor field with the values the semantics cover. -/
 structure Mode where
   name : String
   low : Nat
   width : Nat
-  value : Nat
+  values : List Nat
 
-/-- Rounding 0 is to nearest even, denormal mode 3 keeps denormals of operands and results. -/
+/-- Rounding 0 is to nearest even. Denormal mode 3 keeps denormals of operands and results, 0 flushes them.
+`Decode.codeInMode` gives the instructions their meaning in the mode of the descriptor, and rejects those
+that would need `IEEE` or `DX10_CLAMP` where these are clear. -/
 def modes : List Mode :=
-  [⟨"compute_pgm_rsrc3 bits 6 to 15", 352 + 6, 10, 0⟩, ⟨"TG_SPLIT", 352 + 16, 1, 0⟩,
-    ⟨"compute_pgm_rsrc3 bits 17 to 31", 352 + 17, 15, 0⟩, ⟨"PRIORITY", 384 + 10, 2, 0⟩,
-    ⟨"FLOAT_ROUND_MODE_32", 384 + 12, 2, 0⟩, ⟨"FLOAT_ROUND_MODE_16_64", 384 + 14, 2, 0⟩,
-    ⟨"FLOAT_DENORM_MODE_32", 384 + 16, 2, 3⟩, ⟨"FLOAT_DENORM_MODE_16_64", 384 + 18, 2, 3⟩,
-    ⟨"PRIV", 384 + 20, 1, 0⟩, ⟨"ENABLE_DX10_CLAMP", 384 + 21, 1, 1⟩, ⟨"DEBUG_MODE", 384 + 22, 1, 0⟩,
-    ⟨"ENABLE_IEEE_MODE", 384 + 23, 1, 1⟩, ⟨"BULKY", 384 + 24, 1, 0⟩, ⟨"CDBG_USER", 384 + 25, 1, 0⟩,
-    ⟨"FP16_OVFL", 384 + 26, 1, 0⟩, ⟨"compute_pgm_rsrc1 bits 27 to 31", 384 + 27, 5, 0⟩]
+  [⟨"compute_pgm_rsrc3 bits 6 to 15", 352 + 6, 10, [0]⟩, ⟨"TG_SPLIT", 352 + 16, 1, [0]⟩,
+    ⟨"compute_pgm_rsrc3 bits 17 to 31", 352 + 17, 15, [0]⟩, ⟨"PRIORITY", 384 + 10, 2, [0]⟩,
+    ⟨"FLOAT_ROUND_MODE_32", 384 + 12, 2, [0]⟩, ⟨"FLOAT_ROUND_MODE_16_64", 384 + 14, 2, [0]⟩,
+    ⟨"FLOAT_DENORM_MODE_32", 384 + 16, 2, [0, 3]⟩, ⟨"FLOAT_DENORM_MODE_16_64", 384 + 18, 2, [3]⟩,
+    ⟨"PRIV", 384 + 20, 1, [0]⟩, ⟨"ENABLE_DX10_CLAMP", 384 + 21, 1, [0, 1]⟩, ⟨"DEBUG_MODE", 384 + 22, 1, [0]⟩,
+    ⟨"ENABLE_IEEE_MODE", 384 + 23, 1, [0, 1]⟩, ⟨"BULKY", 384 + 24, 1, [0]⟩, ⟨"CDBG_USER", 384 + 25, 1, [0]⟩,
+    ⟨"FP16_OVFL", 384 + 26, 1, [0]⟩, ⟨"compute_pgm_rsrc1 bits 27 to 31", 384 + 27, 5, [0]⟩]
 
-def Mode.holds (mode : Mode) (bits : Nat) : Bool := field bits mode.low mode.width == mode.value
+def Mode.holds (mode : Mode) (bits : Nat) : Bool := mode.values.contains (field bits mode.low mode.width)
 
 /-- The registers of a wave. An index outside them does not fault: a read returns register 0 and a
 write is dropped (CDNA3 and CDNA4 ISA, section 3.6.1). -/
@@ -113,7 +114,8 @@ end Allocation
 /-- What a descriptor sets that the semantics do not cover, by the name of the field. -/
 def unsupported (bits : Nat) : Option String :=
   match modes.find? (!·.holds bits) with
-  | some mode => some s!"{mode.name} is {field bits mode.low mode.width}, expected {mode.value}"
+  | some mode => some s!"{mode.name} is {field bits mode.low mode.width}, expected {
+      " or ".intercalate (mode.values.map toString)}"
   | none =>
     let a := Allocation.ofBits bits
     if 112 < a.sgprs then
@@ -125,7 +127,7 @@ def unsupported (bits : Nat) : Option String :=
 
 /-- The modes and register counts of a descriptor are those the semantics cover. -/
 def Covered (bits : Nat) : Prop :=
-  (∀ mode ∈ modes, field bits mode.low mode.width = mode.value) ∧
+  (∀ mode ∈ modes, field bits mode.low mode.width ∈ mode.values) ∧
     (Allocation.ofBits bits).sgprs ≤ 112 ∧
     (Allocation.ofBits bits).accumOffset ≤ (Allocation.ofBits bits).vgprs
 
@@ -138,7 +140,7 @@ theorem unsupported_none (bits : Nat) : unsupported bits = none ↔ Covered bits
     simp [Mode.holds, covered.1 mode (List.mem_of_find?_eq_some found)] at wrong
   · rename_i none
     simp only [List.find?_eq_none, Mode.holds, Bool.not_eq_true', Bool.not_eq_false,
-      beq_iff_eq] at none
+      List.contains_iff_mem] at none
     dsimp only
     split
     · simp; omega

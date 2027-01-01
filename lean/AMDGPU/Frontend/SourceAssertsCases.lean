@@ -1,6 +1,7 @@
 import AMDGPU.Frontend.LineInfoCases
 import AMDGPU.Frontend.SourceAssertsSpec
 import Lean.Elab.Tactic
+import AMDGPU.Frontend.Stages
 
 /-! Source assertions are read without changing the source, and stand at the code of their statement. -/
 
@@ -183,14 +184,51 @@ elab "kernel_rfl" : tactic => Lean.Elab.Tactic.liftMetaTactic fun goal => do
 theorem example_expected : ExampleExpected := by
   unfold ExampleExpected; kernel_rfl
 
-set_option maxHeartbeats 4000000 in
+theorem placed_nil (file : File) (read : (file.onlyKernel >>= fun _ => file.lineInfo).isOk = true) :
+    placedWords file [] = .ok [] := by
+  unfold placedWords
+  cases kernel : file.onlyKernel with
+  | error => rw [kernel] at read; cases read
+  | ok k =>
+    rw [kernel] at read
+    change file.lineInfo.isOk = true at read
+    cases info : file.lineInfo with
+    | error => rw [info] at read; cases read
+    | ok => rfl
+
+/-- Assertions are placed one by one. -/
+theorem placed_cons {file : File} {first : SourceAssert} {rest : List SourceAssert} {own : List Nat}
+    {later : List (List Nat)} (here : placedWords file [first] = .ok [own])
+    (tail : placedWords file rest = .ok later) : placedWords file (first :: rest) = .ok (own :: later) := by
+  unfold placedWords at here tail ⊢
+  obtain ⟨k, kernel, here⟩ := Result.bind_ok here
+  obtain ⟨info, lines, here⟩ := Result.bind_ok here
+  obtain ⟨k', kernel', tail⟩ := Result.bind_ok tail
+  obtain ⟨info', lines', tail⟩ := Result.bind_ok tail
+  cases kernel.symm.trans kernel'
+  cases lines.symm.trans lines'
+  rw [List.mapM_cons] at here
+  obtain ⟨words, found, here⟩ := Result.bind_ok here
+  cases here
+  have all : (first :: rest).mapM (·.words k info) = .ok (own :: later) := by
+    rw [List.mapM_cons, found, tail]; rfl
+  rw [kernel, lines]
+  exact all
+
+set_option Elab.async false
+set_option maxHeartbeats 8000000
+set_option maxRecDepth 100000
+
 theorem captured_places_expected : CapturedPlacesExpected := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
+  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;>
+    repeat' first
+      | exact placed_nil _ (by decide +kernel)
+      | refine placed_cons (by decide +kernel) ?_
 
 theorem wrong_asserts_expected : WrongAssertsExpected := by
   unfold WrongAssertsExpected; decide +kernel
 
 theorem no_place_expected : NoPlaceExpected := by
-  unfold NoPlaceExpected; decide +kernel
+  decide_each [NoPlaceExpected]
 
 end AMDGPU.Frontend

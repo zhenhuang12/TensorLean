@@ -42,7 +42,8 @@ def isValu : Instr → Bool
   | .f64Ldexp .. | .cvtIntF64 .. | .cvtF64Int .. | .vcmpF64 .. | .f16 .. | .pkF16 .. | .packBf8 ..
   | .flush .. | .flushCompare .. | .flushPacked .. | .flushScale .. | .flushFmas ..
   | .sdwa .. | .cndmaskSdwa .. | .movDppRows .. | .madConst .. | .mfma .. | .matrix .. | .matrixScaled ..
-  | .packFp8 .. | .unpackFp8 .. => true
+  | .packFp8 .. | .unpackFp8 .. | .cvtSdwa .. | .vcmpSdwa .. | .cndmaskSign .. | .movDppKeep .. | .fop2Dpp ..
+  | .fmaMix .. | .movIndexed .. => true
   | _ => false
 
 def setsMode : Instr → Bool
@@ -83,7 +84,7 @@ def scalarRules (first second : Instr) : Nat :=
   let exec := [execReg, execReg + 1]
   let vcc := [vccReg, vccReg + 1]
   let bySecond := match second with
-    | .movDpp .. | .movDppRows .. | .addDpp .. =>
+    | .movDpp .. | .movDppRows .. | .addDpp .. | .movDppKeep .. | .fop2Dpp .. =>
       max (when (meets vgprs second.vreads) 2) (when (meets sgprs exec) 5)
     | .readfirstlane _ src => when (vgprs.contains src) 1
     | .readlane _ src lane =>

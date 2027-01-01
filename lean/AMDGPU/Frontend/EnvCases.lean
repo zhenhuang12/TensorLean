@@ -1,12 +1,25 @@
 import AMDGPU.Frontend.EnvSpec
-import AMDGPU.Frontend.InstrCases
+import AMDGPU.Frontend.ModeCases
+import AMDGPU.Frontend.Programs.AttnFwd942
+import AMDGPU.Frontend.Programs.AttnFwd950
+import AMDGPU.Frontend.Programs.BwdNoncausal942
+import AMDGPU.Frontend.Programs.BwdNoncausal950
+import AMDGPU.Frontend.Programs.BwdPreprocess942
+import AMDGPU.Frontend.Programs.BwdPreprocess950
 
 /-! Names resolve as expected, and execution stays inside accepted code. -/
 
 namespace AMDGPU.Frontend
 
 theorem symbol_expected : SymbolExpected := by
-  intro sections symbols name kind s owner found
+  intro sections symbols name kind s owner
+  constructor
+  swap
+  · rintro ⟨only, isKind, isGlobal, there, low, inside, high⟩
+    unfold File.symbol
+    simp only [beq_eq_decide, only, there, isKind, isGlobal, low, inside, high, decide_true, Bool.and_true]
+    rfl
+  intro found
   unfold File.symbol at found
   split at found
   · rename_i only same
@@ -18,13 +31,8 @@ theorem symbol_expected : SymbolExpected := by
       have checks := require_ok checks
       have bounds := require_ok bounds
       simp only [Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at checks bounds
-      have member : ∀ other, other ∈ symbols ∧ other.name = name ↔ other = s := by
-        intro other
-        have := congrArg (other ∈ ·) same
-        simpa using this
-      have own := (member s).2 rfl
-      exact ⟨own.1, own.2, fun other known named => (member other).1 ⟨known, named⟩, checks.1,
-        checks.2, there, bounds.1.1, bounds.1.2, bounds.2⟩
+      simp only [beq_eq_decide] at same
+      exact ⟨same, checks.1, checks.2, there, bounds.1.1, bounds.1.2, bounds.2⟩
     · cases found
   · cases found
   · cases found
@@ -126,10 +134,8 @@ theorem targets_expected : TargetsExpected := by
   cases checked
   obtain ⟨padding, whole⟩ := withoutPadding_prefix table
   have closed := targets_of_check (List.nil_append _).symm targets
-  have positive : ∀ pc instr size, Decode.program table pc = some (instr, size) → 0 < size := by
-    intro pc instr size fetch
-    have := ((table_expected _ _ _ decoded).2.2 pc instr size fetch).1
-    omega
+  have positive : ∀ pc instr size, Decode.program table pc = some (instr, size) → 0 < size :=
+    fun _ _ _ => moded_size decoded
   have extend : ∀ pc entry, Decode.program (withoutPadding table) pc = some entry →
       Decode.program table pc = some entry := by
     intro pc entry here
@@ -140,8 +146,10 @@ theorem targets_expected : TargetsExpected := by
       isInstruction (withoutPadding table) entry = true →
       ∀ pc, stop = some pc → isInstruction (withoutPadding table) pc = true by
     obtain ⟨⟨instr, size⟩, here⟩ := Option.isSome_iff_exists.1 (this entry _ flow start pc rfl)
-    exact ⟨instr, size, extend _ _ here,
-      (closed pc instr size (Nat.zero_le _) here (positive _ _ _ (extend _ _ here))).2⟩
+    have ahead := (closed pc instr size (Nat.zero_le _) here (positive _ _ _ (extend _ _ here))).2
+    refine ⟨instr, size, extend _ _ here, fun offset same => ?_, fun condition offset same => ?_⟩ <;>
+    · subst same
+      simpa [branchTarget?] using ahead _ rfl
   clear start flow isEntry
   intro entry stop flow
   induction flow with
@@ -155,20 +163,67 @@ theorem targets_expected : TargetsExpected := by
     cases own
     exact ih ((closed _ _ _ (Nat.zero_le _) here (positive _ _ _ fetch)).1 _ successor) pc same
 
+theorem captured_branches {file : File} {program : Loaded} (loaded : file.load = .ok program) :
+    capturedBranches file = .ok (branches program.table) := by
+  unfold capturedBranches
+  rw [loaded_kernel loaded]
+  change (program.kernel.code >>= _) = _
+  rw [loaded_code loaded]
+  rfl
+
+/-- What is said of another first branch, from one check for the kernel, one for the decoder and one for the
+targets. -/
+theorem wrong_branch {file : File} {program : Loaded} {start offset : Nat} {message : String}
+    (kernel : (file.patch (start + 4 * 7) 2 offset).onlyKernel.isValue
+      (program.kernel.redirect 7 offset) = true)
+    (mode : program.kernel.descriptor.mode = .standard)
+    (decoded : Result.isValue (Decode.code program.kernel.target (program.kernel.redirect 7 offset).words)
+      ⟨program.redirect 7 offset⟩ = true)
+    (kept : (program.redirect 7 offset).all (!setsMode ·) = true)
+    (rejected : errorOf ((program.kernel.redirect 7 offset).accept (program.redirect 7 offset)) =
+      some message) :
+    branchMessage file start offset = some message := by
+  unfold branchMessage
+  rw [redirect_checked kernel mode decoded kept]
+  exact rejected
+
+set_option Elab.async false
+set_option maxHeartbeats 8000000
+
 -- Decoding recurses once for each word, and the longest kernel has 5392.
 set_option maxRecDepth 100000
 
-set_option maxHeartbeats 4000000 in
-theorem captured_branches_expected : CapturedBranchesExpected := by
-  refine ⟨?_, ?_, ?_, ?_, ?_, ?_⟩ <;> decide +kernel
+theorem captured_branches_expected : CapturedBranchesExpected :=
+  ⟨(captured_branches Captures.attnFwd950_loaded).trans (by decide +kernel),
+    (captured_branches Captures.bwdPreprocess950_loaded).trans (by decide +kernel),
+    (captured_branches Captures.bwdNoncausal950_loaded).trans (by decide +kernel),
+    (captured_branches Captures.attnFwd942_loaded).trans (by decide +kernel),
+    (captured_branches Captures.bwdPreprocess942_loaded).trans (by decide +kernel),
+    (captured_branches Captures.bwdNoncausal942_loaded).trans (by decide +kernel)⟩
 
-set_option maxHeartbeats 4000000 in
 theorem wrong_branches_expected : WrongBranchesExpected := by
   unfold WrongBranchesExpected
   simp only [List.forall_mem_cons, List.not_mem_nil, false_implies, implies_true, and_true]
-  refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_⟩ <;> decide +kernel
+  refine ⟨⟨?_, ?_, ?_, ?_, ?_, ?_⟩, ?_, ?_⟩
+  · constructor <;> exact wrong_branch (program := Captures.attnFwd950Program) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  · constructor <;> exact wrong_branch (program := Captures.bwdPreprocess950Program) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  · constructor <;> exact wrong_branch (program := Captures.bwdNoncausal950Program) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  · constructor <;> exact wrong_branch (program := Captures.attnFwd942Program) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  · constructor <;> exact wrong_branch (program := Captures.bwdPreprocess942Program) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  · constructor <;> exact wrong_branch (program := Captures.bwdNoncausal942Program) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  · exact wrong_branch (program := Captures.bwdPreprocess950Program) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+  · exact wrong_branch (program := Captures.bwdPreprocess942Program) (by decide +kernel)
+      (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
 
 theorem wrong_arguments_expected : WrongArgumentsExpected := by
-  unfold WrongArgumentsExpected; decide +kernel
+  unfold WrongArgumentsExpected
+  refine ⟨?_, ?_, ?_⟩ <;> decide_each [argumentMessages]
 
 end AMDGPU.Frontend

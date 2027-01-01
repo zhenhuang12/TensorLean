@@ -29,6 +29,26 @@ def HeldAtExpected : Prop :=
     parts ∈ anchors.heldAt name pc ↔ ∃ anchor ∈ anchors.held, anchor.name = name ∧
       ∃ range ∈ anchor.ranges, range.start ≤ pc ∧ pc < range.stop ∧ range.parts = parts
 
+/-- Locations of a compilation with some other instructions hold where its code is that of the kernel. Each part
+names equal words of both programs, in order. A variable has a place at a word exactly if the word is in a part and
+the compilation keeps the variable there at the corresponding word. All registers are allocated. -/
+def AlignedAnchorsExpected : Prop :=
+  ∀ (k : Kernel) (debug : File) (parts : List Aligned) (anchors : Anchors),
+    k.alignedAnchors debug parts = .ok anchors →
+    ∃ other found, debug.onlyKernel = .ok other ∧ other.anchors debug = .ok found ∧
+      other.name = k.name ∧ other.id = k.id ∧ other.descriptorWords = k.descriptorWords ∧
+      anchors.arguments = found.arguments ∧ anchors.arguments.length ≤ k.params.length ∧
+      parts.Pairwise (fun first second => first.stop ≤ second.start ∧
+        first.other + (first.stop - first.start) ≤ second.other) ∧
+      (∀ part ∈ parts, part.start < part.stop ∧ part.stop ≤ k.words.length ∧
+        ∀ word, part.start ≤ word → word < part.stop →
+          ∃ code, k.words[word]? = some code ∧ other.words[part.other + (word - part.start)]? = some code) ∧
+      (∀ name word held, held ∈ anchors.heldAt name word ↔
+        ∃ part ∈ parts, part.start ≤ word ∧ word < part.stop ∧
+          held ∈ found.heldAt name (part.other + (word - part.start))) ∧
+      ∀ anchor ∈ anchors.held, ∀ range ∈ anchor.ranges, range.start < range.stop ∧
+        range.stop ≤ k.words.length ∧ ∀ part ∈ range.parts, ∀ place ∈ part.places, k.hasPlace place = true
+
 namespace Captures
 
 def attnFwd950Variables : File := code_object% "Captures/Variables/89051081.hsaco"
@@ -94,6 +114,47 @@ def PlacedVariablesExpected : Prop :=
       (exampleAt 2842 exampleClaim) = .ok [⟨"o", 139, tile 10⟩, ⟨"do", 139, tile 14⟩] ∧
   placedVariables Captures.bwdPreprocess942 Captures.bwdPreprocess942Variables
       (exampleAt 2837 exampleClaim) = .ok [⟨"o", 137, tile 8⟩, ⟨"do", 137, tile 12⟩]
+
+/-! ### The gfx942 `bwd_kernel_fused_noncausal`
+
+With locations the compiler writes other jumps at three places and leaves out padding of the last loop. All other
+words are equal. The parts come from a comparison of the two programs, the expected values from
+`llvm-dwarfdump`. -/
+
+def bwdNoncausal942Parts : List Aligned :=
+  [⟨0, 3569, 0⟩, ⟨3570, 3572, 3572⟩, ⟨3573, 3605, 3575⟩, ⟨3606, 3608, 3610⟩, ⟨3608, 5387, 3613⟩]
+
+def alignedDigest (parts : List Aligned) : Result (Nat × Nat) := do
+  let anchors ← (← Captures.bwdNoncausal942.onlyKernel).alignedAnchors Captures.bwdNoncausal942Variables parts
+  return (anchors.held.length, digest anchors.code)
+
+def CapturedAlignedAnchorsExpected : Prop :=
+  alignedDigest bwdNoncausal942Parts = .ok (15, 1953278939880408604)
+
+/-- Words of the statement on line 4316 of `bwd.py`. They lie before and after the changed jumps. -/
+def statementWords942 : List Nat :=
+  [3509, 3641, 3642, 3643, 3644, 3659, 3660, 3661, 3662, 3683, 3684, 3685, 3764]
+
+def PlacedAlignedExpected : Prop :=
+  (do (assertBefore "bwd.py" 4316 4316).words (← Captures.bwdNoncausal942.onlyKernel)
+        (← Captures.bwdNoncausal942.lineInfo)) = .ok statementWords942 ∧
+  (do let anchors ← (← Captures.bwdNoncausal942.onlyKernel).alignedAnchors Captures.bwdNoncausal942Variables
+        bwdNoncausal942Parts
+      return statementWords942.map (anchors.heldAt "offs_q")) =
+    .ok (statementWords942.map fun _ => [[.place (.vgpr 62)]])
+
+/-- Parts that cover a changed jump, compare other words, overlap, run past the end or are empty, and locations of
+another kernel. -/
+def WrongPartsRejected : Prop :=
+  [[⟨0, 3570, 0⟩], [⟨0, 100, 0⟩, ⟨3608, 3700, 3608⟩], [⟨0, 100, 0⟩, ⟨50, 200, 100⟩], [⟨0, 100, 0⟩, ⟨100, 200, 50⟩],
+      [⟨5000, 5393, 5000⟩], [⟨7, 7, 7⟩]].map (errorOf ∘ alignedDigest) =
+    [some "word 3569: the code with locations differs from the captured code",
+      some "word 3608: the code with locations differs from the captured code",
+      some "the aligned parts are not parts of both programs", some "the aligned parts are not parts of both programs",
+      some "the aligned parts are not parts of both programs",
+      some "the aligned parts are not parts of both programs"] ∧
+  errorOf (do (← Captures.bwdPreprocess942.onlyKernel).alignedAnchors Captures.bwdNoncausal942Variables []) =
+    some "the locations are for bwd_kernel_fused_noncausal, the capture is _bwd_preprocess"
 
 /-! ### Wrong edits -/
 

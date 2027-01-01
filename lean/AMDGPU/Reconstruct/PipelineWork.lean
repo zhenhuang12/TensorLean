@@ -405,7 +405,7 @@ inductive Stage (C : Counters Group) (program : Program) (rank : Nat → Nat × 
   | fresh (lane : Fin 64) (a : Act) (running : w.status = .running) (idle : w.outstanding = []) (act : prog[k]? = some a)
       (laid : Placed program rank w.pc (actFrom C work prog k a)) (base : Base lane t w.regs)
   | last (running : w.status = .running) (idle : w.outstanding = []) (all : prog.length ≤ k)
-      (laid : program w.pc = some (.endpgm, 1) ∧ rank w.pc = (1, 0))
+      (laid : program w.pc = some (.endpgm, 1) ∧ rank w.pc = (1, 0)) (between : Between t w) (parity : t < 2) (most : k ≤ prog.length)
   /-- The low half of the address is set, then the high half, then the operand. -/
   | set (lane : Fin 64) (p n : Nat) (a : Act) (running : w.status = .running) (idle : w.outstanding = []) (which : n = 1 ∨ n = 2 ∨ n = 3)
       (act : prog[k]? = some a) (laid : Placed program rank p (actFrom C work prog k a)) (pc : w.pc = p + 2 * n)
@@ -450,7 +450,7 @@ theorem against_lt (a : Act) {t : Nat} (small : t < 2) : a.against t < 2 := by
   | _ => exact small
 
 /-- A wave whose work is over stands before its next action or at the end. -/
-theorem after_work {inside : Nat → Nat → Nat → Wave → Prop} {k t : Nat} {w : Wave} (between : Between t w) (parity : t < 2)
+theorem after_work {inside : Nat → Nat → Nat → Wave → Prop} {k t : Nat} {w : Wave} (most : k ≤ prog.length) (between : Between t w) (parity : t < 2)
     (laid : Placed program rank (w.pc - span (mark (work k))) (entries C work k (prog.drop k))) (here : span (mark (work k)) ≤ w.pc) :
     Stage C program rank work inside prog k t w ∧ fuel rank w ≤ 5 := by
   obtain ⟨lane, one⟩ := between.one
@@ -460,7 +460,7 @@ theorem after_work {inside : Nat → Nat → Nat → Wave → Prop} {k t : Nat} 
     rw [List.drop_eq_nil_of_le all, entries] at laid
     have tail := laid.tail
     rw [Nat.sub_add_cancel here] at tail
-    exact ⟨.last between.running between.idle all ⟨tail.1, tail.2.1⟩, by rw [fuel_at between.idle between.running tail.2.1]; decide⟩
+    exact ⟨.last between.running between.idle all ⟨tail.1, tail.2.1⟩ between parity most, by rw [fuel_at between.idle between.running tail.2.1]; decide⟩
   | some a =>
     obtain ⟨small, rfl⟩ := List.getElem?_eq_some_iff.mp act
     rw [List.drop_eq_getElem_cons small, entries] at laid
@@ -477,7 +477,7 @@ theorem settle {waves : Nat} {g : Group} {uses : Space → Nat → Use → Prop}
   cases code : work k with
   | nil =>
     have none : span (mark (work k)) = 0 := by rw [code]; rfl
-    have := after_work (C := C) (work := work) (inside := inside) (prog := prog) between parity (by rw [none]; exact laid) (by rw [none]; exact Nat.zero_le _)
+    have := after_work (C := C) (work := work) (inside := inside) (prog := prog) most between parity (by rw [none]; exact laid) (by rw [none]; exact Nat.zero_le _)
     exact ⟨this.1, this.2⟩
   | cons entry more =>
     have some_ : 0 < (work k).length := by rw [code]; exact Nat.succ_pos _
@@ -696,7 +696,7 @@ theorem Stage.issue {waves : Nat} {g : Group} {uses : Nat → Space → Nat → 
       have length : span (mark (work k)) = ((work k).map (·.2)).sum := by
         have := mark_span (work k) (work k).length
         rwa [List.take_length, List.take_of_length_le (by rw [mark, List.length_map, List.length_zipIdx])] at this
-      obtain ⟨stage', low⟩ := after_work (C := C) (work := work) (inside := inside) (prog := prog) (k := k) (rank := rank) (program := program)
+      obtain ⟨stage', low⟩ := after_work (C := C) (work := work) (inside := inside) (prog := prog) (k := k) (rank := rank) (program := program) most
         (mine.leave t w' holds') parity (by rw [next, length, Nat.add_sub_cancel]; exact laid) (by rw [next, length]; exact Nat.le_add_left _ _)
       exact ⟨stage', lt_of_le_of_lt low (lt_of_lt_of_le (by omega) before)⟩
   · by_cases idle : w.outstanding = []
@@ -937,6 +937,60 @@ theorem placed_of_lays : ∀ (list : List Entry) (pc : Nat), (∀ entry ∈ list
         exact ⟨placed.1, (Function.update_of_ne (by omega) _ _).trans placed.2.1, ih _ (by omega) placed.2.2⟩
     exact ⟨Function.update rank pc entry.2, laid.1, Function.update_self .., stays list _ (by omega) placed⟩
 
+/-- A wave that has not ended can take a step or has an operation outstanding. -/
+theorem Stage.awake {g : Group} {uses : Nat → Space → Nat → Use → Prop} {inside : Nat → Nat → Nat → Wave → Prop} {prog : List Act} {rank : Nat → Nat × Nat}
+    {work : Nat → List (Instr × Nat)} {k t : Nat} {w : Wave} (serial : ∀ k ≤ prog.length, Serial waves C g (work k) (uses k) (inside k))
+    (sizes : ∀ a ∈ prog, C.expected a.counter < 2 ^ 32 ∧ C.place a.counter < if (C.home a.counter).isSome then 2 ^ 32 else 2 ^ 64)
+    (stage : Stage C program rank work inside prog k t w) : (w.status = .done ∧ w.outstanding = [] ∧ prog.length ≤ k) ∨
+      w.status = .running ∧ (w.outstanding ≠ [] ∨ ∃ w', Machine.Issue program w w') := by
+  by_cases resting : Working C program rank work inside prog k t w
+  · obtain ⟨n, p, small, most, parity, laid, pc, holds⟩ := resting
+    have mine := serial k most
+    refine .inr ⟨mine.running _ _ _ holds, mine.awake t n w program _ holds (List.getElem?_eq_getElem small) ?_⟩
+    exact (work_fetch laid small pc).1
+  · by_cases idle : w.outstanding = []
+    · cases status : w.status with
+      | running =>
+        obtain ⟨w', issue, -⟩ := stage.advance serial sizes status idle resting
+        exact .inr ⟨rfl, .inr ⟨w', issue⟩⟩
+      | _ =>
+        cases stage with
+        | working within => exact absurd within resting
+        | ended done _ all => exact .inl ⟨status.symm.trans done, idle, all⟩
+        | fresh _ _ running | last running | set _ _ _ _ running | arrived _ _ _ _ _ _ running | looked _ _ _ _ _ _ running
+        | sent _ _ _ _ _ running => rw [running] at status; cases status
+    · cases stage with
+      | working within => exact absurd within resting
+      | fresh _ _ _ idle' | last _ idle' | set _ _ _ _ _ idle' | arrived _ _ _ _ _ _ _ idle' | looked _ _ _ _ _ _ _ idle'
+      | ended _ idle' =>
+        exact absurd idle' idle
+      | sent _ _ _ _ _ running => exact .inr ⟨running, .inl idle⟩
+
+/-- What a wave uses after `k` actions. -/
+def Used (C : Counters Group) (prog : List Act) (uses : Nat → Space → Nat → Use → Prop) (k : Nat) (space : Space) (byte : Nat) (use : Use) : Prop :=
+  uses k space byte use ∨ use = .atomic ∧ ∃ a, prog[k]? = some a ∧
+    space = (if (C.home a.counter).isSome then .lds else .global) ∧ C.place a.counter ≤ byte ∧ byte < C.place a.counter + 4
+
+theorem Stage.used {g : Group} {uses : Nat → Space → Nat → Use → Prop} {inside : Nat → Nat → Nat → Wave → Prop} {prog : List Act} {rank : Nat → Nat × Nat}
+    {work : Nat → List (Instr × Nat)} {k t : Nat} {w : Wave} (serial : ∀ k ≤ prog.length, Serial waves C g (work k) (uses k) (inside k))
+    (sizes : ∀ a ∈ prog, C.expected a.counter < 2 ^ 32 ∧ C.place a.counter < if (C.home a.counter).isSome then 2 ^ 32 else 2 ^ 64)
+    (stage : Stage C program rank work inside prog k t w) {op : Pending} (member : op ∈ w.outstanding) (space : Space) (byte : Nat) :
+    (op.WritesAt space byte → Used C prog uses k space byte (.of op .write)) ∧ (op.ReadsAt space byte → Used C prog uses k space byte (.of op .read)) := by
+  cases stage with
+  | working within =>
+    obtain ⟨n, p, small, most, parity, laid, pc, holds⟩ := within
+    have := (serial k most).uses t n w holds op member space byte
+    exact ⟨fun writes => .inl (this.1 writes), fun reads => .inl (this.2 reads)⟩
+  | fresh _ _ _ idle | last _ idle | set _ _ _ _ _ idle | arrived _ _ _ _ _ _ _ idle | looked _ _ _ _ _ _ _ idle | ended _ idle =>
+    rw [idle] at member; cases member
+  | sent lane p a queue op' running act laid pc base place data alone effect =>
+    rw [alone, List.mem_singleton] at member
+    subst member
+    obtain ⟨atomic, touches⟩ := touch_uses base.alone place (sizes a (List.mem_of_getElem? act)).2 (effect 0)
+    have all (h : op.WritesAt space byte ∨ op.ReadsAt space byte) (plain : Use) : Used C prog uses k space byte (.of op plain) :=
+      .inr ⟨ite_eq_left atomic, a, act, touches space byte h⟩
+    exact ⟨fun writes => all (.inl writes) _, fun reads => all (.inr reads) _⟩
+
 theorem work_expected : WorkExpected := by
   intro Group _ waves ι program start C site prog work uses inside fits apart single serial ready quiet
   have sizes (i : ι) : ∀ a ∈ prog i, C.expected a.counter < 2 ^ 32 ∧ C.place a.counter < if (C.home a.counter).isSome then 2 ^ 32 else 2 ^ 64 :=
@@ -955,43 +1009,9 @@ theorem work_expected : WorkExpected := by
   · intro i k t m m' agent _ range stage acts serves
     exact Stage.complete serial fits single range stage acts serves
   · intro i k t w stage
-    by_cases resting : Working C program (rank i) (work i) (inside i) (prog i) k t w
-    · obtain ⟨n, p, small, most, parity, laid, pc, holds⟩ := resting
-      have mine := serial i k most
-      refine .inr ⟨mine.running _ _ _ holds, mine.awake t n w program _ holds (List.getElem?_eq_getElem small) ?_⟩
-      exact (work_fetch laid small pc).1
-    · by_cases idle : w.outstanding = []
-      · cases status : w.status with
-        | running =>
-          obtain ⟨w', issue, -⟩ := stage.advance (serial i) (sizes i) status idle resting
-          exact .inr ⟨rfl, .inr ⟨w', issue⟩⟩
-        | _ =>
-          cases stage with
-          | working within => exact absurd within resting
-          | ended done _ all => exact .inl ⟨status.symm.trans done, idle, all⟩
-          | fresh _ _ running | last running | set _ _ _ _ running | arrived _ _ _ _ _ _ running | looked _ _ _ _ _ _ running
-          | sent _ _ _ _ _ running => rw [running] at status; cases status
-      · cases stage with
-        | working within => exact absurd within resting
-        | fresh _ _ _ idle' | last _ idle' | set _ _ _ _ _ idle' | arrived _ _ _ _ _ _ _ idle' | looked _ _ _ _ _ _ _ idle'
-        | ended _ idle' =>
-          exact absurd idle' idle
-        | sent _ _ _ _ _ running => exact .inr ⟨running, .inl idle⟩
+    exact stage.awake (serial i) (sizes i)
   · intro i k t w stage op member space byte
-    cases stage with
-    | working within =>
-      obtain ⟨n, p, small, most, parity, laid, pc, holds⟩ := within
-      have := (serial i k most).uses t n w holds op member space byte
-      exact ⟨fun writes => .inl (this.1 writes), fun reads => .inl (this.2 reads)⟩
-    | fresh _ _ _ idle | last _ idle | set _ _ _ _ _ idle | arrived _ _ _ _ _ _ _ idle | looked _ _ _ _ _ _ _ idle | ended _ idle =>
-      rw [idle] at member; cases member
-    | sent lane p a queue op' running act laid pc base place data alone effect =>
-      rw [alone, List.mem_singleton] at member
-      subst member
-      obtain ⟨atomic, touches⟩ := touch_uses base.alone place (sizes i a (List.mem_of_getElem? act)).2 (effect 0)
-      have all (h : op.WritesAt space byte ∨ op.ReadsAt space byte) (plain : Use) : workUses C uses prog i k space byte (.of op plain) :=
-        .inr ⟨ite_eq_left atomic, a, act, touches space byte h⟩
-      exact ⟨fun writes => all (.inl writes) _, fun reads => all (.inr reads) _⟩
+    exact stage.used (serial i) (sizes i) member space byte
 
 theorem no_work_expected : NoWorkExpected := by
   intro Group _ waves C g acts
