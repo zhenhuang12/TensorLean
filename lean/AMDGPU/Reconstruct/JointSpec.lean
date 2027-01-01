@@ -4,9 +4,9 @@ import AMDGPU.Reconstruct.ChoicesSpec
 
 PTX accepts two writes to shared memory that overlap if both have the same address, the same width and
 the same value (`BenignSharedOverlap` in `Reconstruct/DlfDrf/Summary.lean`). `Pending.SameWord` asks for
-the same and only admits whole words. The bits of a NaN are open on AMDGPU, so the values are compared as
-numbers (`F32.SameNumber`), and two words that are no NaN have to be equal. Atomic operations and stores
-of bytes and half words are not covered.
+the same and admits words and half words. The bits of a NaN are open on AMDGPU, so the values are compared as
+numbers (`F32.SameNumber`), and two words that are no NaN have to be equal. Of half words
+every bit has to agree. Atomic operations and stores of bytes are not covered.
 
 The first statement is a program that the rule admits. The others are programs that it has to reject. In
 each a state with the conflict is reachable, and `CorrectWith` fails whatever is listed as shared or
@@ -49,6 +49,12 @@ def OtherNumberExpected : Prop :=
 def OtherAddressExpected : Prop :=
   ∃ (program : Program) (access : Access) (start : Machine Unit 2),
     Rejected program access start 0 1 (StoresWords 4 [(0, 0)]) (StoresWords 4 [(2, 0)]) 2
+
+/-- Stores of half words that differ in one bit are rejected, and so are two NaNs of bf16 with other bits. -/
+def OtherHalfExpected : Prop :=
+  ∀ pair ∈ [((1 : Word), (2 : Word)), (0x7fc0, 0x7fc1)],
+    ∃ (program : Program) (access : Access) (start : Machine Unit 2),
+      Rejected program access start 0 1 (StoresWords 2 [(0, pair.1)]) (StoresWords 2 [(0, pair.2)]) 0
 
 /-- A store of a word and a store of its lowest byte, with the same value there, are rejected. -/
 def OtherWidthExpected : Prop :=

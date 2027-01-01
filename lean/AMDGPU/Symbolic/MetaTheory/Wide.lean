@@ -357,8 +357,7 @@ theorem orConstant_stands {x z : Wide} {a c : LaneWord} (first : Stands atoms x 
   dsimp only at h
   cases fits : (List.range 32).any fun bits =>
       (ofWords c &&& (full - (2 ^ bits - 1) * ones)).beq 0 &&
-        ((x.constant &&& (full - (2 ^ bits - 1) * ones)).beq 0 &&
-          x.terms.all fun term => (term.2 &&& (2 ^ bits - 1) * ones).beq 0) with
+        x.terms.all fun term => (term.2 &&& (2 ^ bits - 1) * ones).beq 0 with
   | false => rw [fits] at h; cases h
   | true =>
   rw [fits] at h
@@ -366,7 +365,7 @@ theorem orConstant_stands {x z : Wide} {a c : LaneWord} (first : Stands atoms x 
   obtain ⟨bits, member, fits⟩ := List.any_eq_true.mp fits
   have within := List.mem_range.mp member
   simp only [Bool.and_eq_true] at fits
-  obtain ⟨smallC, smallK, aligned⟩ := fits
+  obtain ⟨smallC, aligned⟩ := fits
   have bound : 2 ^ bits ≤ 2 ^ 31 := Nat.pow_le_pow_right two_pos (by omega)
   have positive := Nat.two_pow_pos bits
   have lowWords : (2 ^ bits - 1) * ones = ofWords fun _ => BitVec.ofNat 32 (2 ^ bits - 1) :=
@@ -432,14 +431,21 @@ theorem orConstant_stands {x z : Wide} {a c : LaneWord} (first : Stands atoms x 
   obtain ⟨word, same⟩ := multiple
   have number (value : Word) : value = BitVec.ofNat 32 value.toNat := by
     rw [BitVec.ofNat_toNat, BitVec.setWidth_eq]
-  have join : k lane ||| c lane = BitVec.ofNat 32 ((k lane).toNat ||| (c lane).toNat) := by
-    rw [BitVec.ofNat_or, ← number, ← number]
-  have smallK' := small (word := k) (by rw [← sameC]; exact smallK) lane
-  rw [same, join, ← Affine.or_eq_add (Nat.or_lt_two_pow smallK' (small smallC lane)), BitVec.ofNat_or,
-    ← number, ← number, ← BitVec.or_assoc]
-  congr 1
-  conv_lhs => rw [number (k lane)]
-  rw [← Affine.or_eq_add smallK', ← number]
+  have parts : k lane = BitVec.ofNat 32 (2 ^ bits) * BitVec.ofNat 32 ((k lane).toNat / 2 ^ bits) +
+      BitVec.ofNat 32 ((k lane).toNat % 2 ^ bits) := by
+    rw [← BitVec.ofNat_mul, ← BitVec.ofNat_add, Nat.div_add_mod, ← number]
+  -- below the lowest bit of the multiples, `|||` is the one of the small numbers
+  have joined (multiple : Word) : (BitVec.ofNat 32 (2 ^ bits) * multiple +
+      BitVec.ofNat 32 ((k lane).toNat % 2 ^ bits)) ||| c lane =
+        BitVec.ofNat 32 (2 ^ bits) * multiple +
+          BitVec.ofNat 32 ((k lane).toNat % 2 ^ bits ||| (c lane).toNat) := by
+    have below := Nat.mod_lt (k lane).toNat positive
+    rw [← Affine.or_eq_add below, ← Affine.or_eq_add (Nat.or_lt_two_pow below (small smallC lane)),
+      BitVec.ofNat_or, ← number (c lane), BitVec.or_assoc]
+  rw [same]
+  conv_lhs => rw [parts, ← add_assoc, ← mul_add, joined]
+  conv_rhs => rw [parts, joined]
+  rw [mul_add, add_assoc]
 
 theorem disjointOr_stands {x y z : Wide} {a b : LaneWord} (first : Stands atoms x a)
     (second : Stands atoms y b) (h : x.disjointOr y = some z) :
@@ -573,8 +579,12 @@ theorem choose_knows {x y : Option Wide} {condition a b : LaneWord} (first : Kno
     · rw [ite_eq_left zero, show (condition lane != 0) = false by simpa using zero]; simp
     · rw [ite_eq_right zero, show (condition lane != 0) = true by simpa using zero]; simp
 
-theorem node_knows (wf : G.Wf) (holds : uniform.Holds atoms G env) {id : Id} {node : Node}
-    (found : G.get id = some node) {args : List (Option Wide)}
+theorem node_knows (wf : G.Wf)
+    (nodes : ∀ id x, uniform.node id = some x → ∀ lane, G.value env id lane = x.value atoms)
+    (product : ∀ a b c, uniform.product a b = some c → atoms a * atoms b = atoms c) {id : Id} {node : Node}
+    (found : G.get id = some node)
+    (item : node.op = .vgpr 0 → ∀ lane : Fin 64, (env.regs.vgpr 0)[lane] = BitVec.ofNat 32 (uniform.item + lane))
+    {args : List (Option Wide)}
     (each : List.Forall₂ (Knows atoms) args (node.args.map (G.value env))) :
     Knows atoms (Wide.node uniform id node args) (G.value env id) := by
   intro x h
@@ -582,7 +592,7 @@ theorem node_knows (wf : G.Wf) (holds : uniform.Holds atoms G env) {id : Id} {no
   split at h
   · rename_i form known
     cases h
-    have words : G.value env id = fun _ => form.value atoms := funext fun lane => holds.node _ _ known lane
+    have words : G.value env id = fun _ => form.value atoms := funext fun lane => nodes _ _ known lane
     rw [words]; exact same_stands form
   split at h
   · rename_i condition u v operation
@@ -591,10 +601,18 @@ theorem node_knows (wf : G.Wf) (holds : uniform.Holds atoms G env) {id : Id} {no
     rw [Graph.value_of_get env wf found, operands, operation]
     obtain rfl := constant_of_stands (first _ rfl)
     exact choose_knows second third x h
+  · rename_i u v w _ operation
+    generalize operands : node.args.map (G.value env) = values at each
+    obtain _ | ⟨first, _ | ⟨second, _ | ⟨third, _ | ⟨_, _ | _⟩⟩⟩⟩ := each
+    rw [Graph.value_of_get env wf found, operands, operation]
+    obtain ⟨both, expanded, rfl⟩ := Option.map_eq_some_iff.mp h
+    refine Eq.mp (congrArg (Stands atoms _) (funext fun lane => ?_))
+      (add_stands (expand_stands product (first _ rfl) (second _ rfl) expanded) (third _ rfl))
+    exact (mad_low _ _ _ _).symm
   split at h
   · cases h
-  rename_i different _ forms all
-  clear different
+  rename_i different other _ forms all
+  clear different other
   have each : List.Forall₂ (Stands atoms) forms (node.args.map (G.value env)) := by
     generalize node.args.map (G.value env) = values at each
     clear h found
@@ -623,7 +641,7 @@ theorem node_knows (wf : G.Wf) (holds : uniform.Holds atoms G env) {id : Id} {no
       rw [same]
       have words : (items uniform.item).constant = ofWords fun lane => (env.regs.vgpr 0)[lane] := by
         unfold items
-        exact pack_eq fun lane => by rw [holds.item, BitVec.toNat_ofNat]
+        exact pack_eq fun lane => by rw [item same, BitVec.toNat_ofNat]
       have form : items uniform.item = ⟨ofWords fun lane => (env.regs.vgpr 0)[lane], []⟩ := by
         rw [← words]; rfl
       rw [form]
@@ -636,7 +654,7 @@ theorem node_knows (wf : G.Wf) (holds : uniform.Holds atoms G env) {id : Id} {no
       exact broadcast_stands lane first
     · rename_i op _ same _
       rw [same]
-      exact compute_stands holds.product each h
+      exact compute_stands product each h
     · cases h
 
 theorem record_eq (index : Nat) (value : Option Wide) (next : Log (Option Wide) → Log (Option Wide))
@@ -670,12 +688,15 @@ theorem get_push_above {α : Type} (index : Nat) (value : α) (log : Log α) {ke
 def Known? (atoms : Nat → Word) (env : Env) (G : Graph) (log : Log (Option Wide)) : Prop :=
   ∀ id, Knows atoms (log.get id).join (G.value env id)
 
-theorem wides_known (wf : G.Wf) (holds : uniform.Holds atoms G env) :
-    Known? atoms env G (G.wides uniform) := by
+/-- A table of forms is right if each form follows from those of the operands. -/
+theorem tabulate_known {form : Nat → Node → List (Option Wide) → Option Wide}
+    (each : ∀ (id : Id) (node : Node) (args : List (Option Wide)), G.get id = some node →
+      List.Forall₂ (Knows atoms) args (node.args.map (G.value env)) → Knows atoms (form id node args) (G.value env id)) :
+    Known? atoms env G (G.tabulate form) := by
   have all : ∀ (rest start : Nat) (log : Log (Option Wide)), Known? atoms env G log →
       Known? atoms env G ((List.range' start rest).foldr (fun index next log =>
         record index ((G.get index).bind fun node =>
-          Wide.node uniform index node (node.args.map fun arg => (log.get arg).join)) next log)
+          form index node (node.args.map fun arg => (log.get arg).join)) next log)
             (fun log => log) log) := by
     intro rest
     induction rest with
@@ -695,11 +716,16 @@ theorem wides_known (wf : G.Wf) (holds : uniform.Holds atoms G env) :
         cases found : G.get index with
         | none => intro x h; cases h
         | some node =>
-          refine node_knows wf holds found (List.forall₂_map_left_iff.mpr (List.forall₂_map_right_iff.mpr ?_))
+          refine each index node _ found (List.forall₂_map_left_iff.mpr (List.forall₂_map_right_iff.mpr ?_))
           exact List.forall₂_same.mpr fun arg _ => known arg
       · rw [ite_eq_right last]; exact known index
-  rw [Graph.wides, List.range_eq_range']
+  rw [Graph.tabulate, List.range_eq_range']
   exact all G.size 0 .empty fun _ x h => by cases h
+
+theorem wides_known (wf : G.Wf) (holds : uniform.Holds atoms G env) :
+    Known? atoms env G (G.wides uniform) :=
+  tabulate_known fun _ _ _ found each =>
+    node_knows wf holds.node holds.product found (fun _ => holds.item) each
 
 end Wide
 

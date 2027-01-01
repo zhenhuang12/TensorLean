@@ -15,7 +15,7 @@
 - `mha.py` 为 `aiter/ops/mha.py`，`tmha.py` 为 `aiter/ops/triton/attention/mha.py`
 - `ck/` 为 `3rdparty/composable_kernel/`，`fmha/` 为 `ck/example/ck_tile/01_fmha/`
 
-采集结果和命令见 [capture-paths.md](capture-paths.md)。结论用语：**候选** 表示官方路径存在且从公开入口可达，合同仍需证明。**有差异** 表示路径存在，但已知与原规格不一致，需要负责人决定命题写法。**建议跳过** 仅为提案，[coverage.tsv](../coverage.tsv) 未改。
+采集结果和命令见 [capture-paths.md](capture-paths.md)。各组候选路线的参数、差异和推荐见 [routes.md](routes.md)。结论用语：**候选** 表示官方路径存在且从公开入口可达，合同仍需证明。**有差异** 表示路径存在，但已知与原规格不一致，需要负责人决定命题写法。**建议跳过** 仅为提案，[coverage.tsv](../coverage.tsv) 未改。
 
 ## 影响证明的结论
 
@@ -126,7 +126,7 @@ gfx942 的原生 combine 在一个分片时复制第 0 片，同样会写 O。gf
 
 ### 前向与反向 F3-4 至 F3-9
 
-- F3-6 的 8 个 Goal 按因果、局部窗口、是否 GQA 写回各分两类。因果与非因果在 Triton 中是两个 kernel，至少两条定理。局部窗口在 kernel 内是编译期开关。
+- F3-6 的 8 个 Goal 按因果、确定性、是否 GQA 写回各分两类，都没有局部窗口。因果与非因果在 Triton 中是两个 kernel，至少两条定理。逐行分类见 [routes.md](routes.md#f3-6-的分类更正)。
 - F3-7 原实例使用 e4m3。gfx950 用 `float8_e4m3fn`，gfx942 的 MFMA 按 `float8_e4m3fnuz` 解释，两者数值范围不同，gfx942 的规格要换成 FNUZ 的取值。P 在 kernel 内再次量化为 FP8，实测 O 的相对误差约 2.3%，原容差需要重新推导。
 - F3-8 被 `amd/interface_v3.py` 216-217 拒绝：`"Varlen is not yet supported with the decode kernel in the AMD Triton backend"`。CK 的 `appendkv` 只支持定长（`fmha/fmha_fwd_runner.hpp` 378）。
 - F3-9 的反证来自 int32 溢出和 #3193，AMD 侧应检查同一性质在 decode kernel 上是否成立。

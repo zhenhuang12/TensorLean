@@ -1,0 +1,54 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "lean/Reconstruct/Summary.lean"
+  ],
+  "certificate": "AMDGPU/Reconstruct/Registered.lean",
+  "declarations": {
+    "SummaryExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Summary.SummaryExpected",
+      "theorem": "AMDGPU.Registered.Summary.summary_expected"
+    },
+    "WritesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Summary.WritesExpected",
+      "theorem": "AMDGPU.Registered.Summary.writes_expected"
+    },
+    "FinalMemoryExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Summary.FinalMemoryExpected",
+      "theorem": "AMDGPU.Registered.Summary.final_memory_expected"
+    },
+    "ElementExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Summary.ElementExpected",
+      "theorem": "AMDGPU.Registered.Summary.element_expected"
+    },
+    "PathStoresExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.PathStoresExpected",
+      "theorem": "AMDGPU.Registered.Summary.path_stores_expected"
+    },
+    "LeavesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.LeavesExpected",
+      "theorem": "AMDGPU.Registered.Summary.leaves_expected"
+    },
+    "PathsMeetsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.PathsMeetsExpected",
+      "theorem": "AMDGPU.Registered.Summary.paths_meets_expected"
+    },
+    "RunElementExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Separation.RunElementExpected",
+      "theorem": "AMDGPU.Registered.Summary.run_element_expected"
+    },
+    "RowsGridExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.Rows.RowsGridExpected",
+      "theorem": "AMDGPU.Registered.Summary.rows_grid_expected"
+    }
+  }
+}

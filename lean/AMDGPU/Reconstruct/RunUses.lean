@@ -11,9 +11,7 @@ variable {waves : Nat}
 
 theorem part_matches {limit interval start : Nat} {wave : Fin waves} {touched : Touched} {op : Pending}
     {list : List (Use waves)} (touches : Touches op touched) (found : part limit wave interval touched = some list) :
-    Matches (start + interval, op) (list.map (·.shift start)) ∧ (∀ use ∈ list, use.wave = wave) ∧
-      (∀ read ∈ op.reads, read.1 = .lds → read.2 % op.size = 0 ∧ read.2 + op.size ≤ limit) ∧
-      ∀ store ∈ op.stores .lds, store.1 % op.size = 0 ∧ store.1 + op.size ≤ limit := by
+    Matches (start + interval, op) (list.map (·.shift start)) ∧ (∀ use ∈ list, use.wave = wave) ∧ Tidy limit op := by
   unfold part at found
   split at found
   swap
@@ -25,9 +23,18 @@ theorem part_matches {limit interval start : Nat} {wave : Fin waves} {touched : 
   have stored (store) (member : store ∈ op.stores .lds) : (store.1, op.size) ∈ touched.writes := by
     rw [← touches.writes]
     exact List.mem_map.mpr ⟨⟨store.1, op.size, store.2⟩, List.mem_map.mpr ⟨store, member, rfl⟩, rfl⟩
-  refine ⟨⟨fun read member space => ?_, fun store member => ?_, fun a inA b inB byte atA atB => ?_⟩, by simp,
+  have single : ∀ a ∈ entriesOf op .lds, ∀ b ∈ entriesOf op .lds, ∀ byte, At a byte → At b byte →
+      byteOf a byte = byteOf b byte := by
+    intro a inA b inB byte atA atB
+    by_cases same : a = b
+    · rw [same]
+    have disjoint := (apart rfl).1
+    rw [← touches.writes, List.pairwise_map] at disjoint
+    have : Std.Symm fun a b : Stored => Footprint.Disjoint (range a) (range b) := ⟨fun _ _ free byte both => free byte both.symm⟩
+    exact (disjoint.forall inA inB same byte ⟨atA, atB⟩).elim
+  refine ⟨⟨fun read member space => ?_, fun store member => ?_, single⟩, by simp,
     fun read member space => inside_spec (readSpec _ (touches.reads read member space)).1,
-    fun store member => inside_spec (writeSpec _ (stored store member)).1⟩
+    fun store member => inside_spec (writeSpec _ (stored store member)).1, single⟩
   · refine ⟨_, List.mem_map_of_mem List.mem_cons_self, rfl, ?_, ?_, fun k small => ?_⟩
     · simp only [Use.shift]; omega
     · simp only [Use.shift]; omega
@@ -36,12 +43,6 @@ theorem part_matches {limit interval start : Nat} {wave : Fin waves} {touched : 
     · simp only [Use.shift]; omega
     · simp only [Use.shift]; omega
     · exact ((writeSpec _ (stored store member)).2 _ (Nat.le_add_right ..) (Nat.add_lt_add_left small _)).1
-  · by_cases same : a = b
-    · rw [same]
-    have disjoint := (apart rfl).1
-    rw [← touches.writes, List.pairwise_map] at disjoint
-    have : Std.Symm fun a b : Stored => Footprint.Disjoint (range a) (range b) := ⟨fun _ _ free byte both => free byte both.symm⟩
-    exact (disjoint.forall inA inB same byte ⟨atA, atB⟩).elim
 
 theorem empty_matches {op : Pending} {entry : Nat} (touches : Touches op ⟨[], []⟩) :
     Matches (waves := waves) (entry, op) [] ∧ (∀ read ∈ op.reads, read.1 ≠ .lds) ∧ op.stores .lds = [] := by
@@ -58,9 +59,7 @@ theorem parts_correct {log : Log (Option Nat)} {env : Env} {G : Graph} (correct 
     (found : parts log limit wave events = some lists) :
     List.Forall₂ Matches (operations env G events) (lists.map (·.map (·.shift env.start))) ∧
     (∀ list ∈ lists, ∀ use ∈ list, use.wave = wave) ∧
-    ∀ entry ∈ operations env G events,
-      (∀ read ∈ entry.2.reads, read.1 = .lds → read.2 % entry.2.size = 0 ∧ read.2 + entry.2.size ≤ limit) ∧
-      ∀ store ∈ entry.2.stores .lds, store.1 % entry.2.size = 0 ∧ store.1 + entry.2.size ≤ limit := by
+    ∀ entry ∈ operations env G events, Tidy limit entry.2 := by
   induction events generalizing lists with
   | nil => cases found; exact ⟨.nil, by simp, by simp [operations]⟩
   | cons event rest ih =>
@@ -79,7 +78,7 @@ theorem parts_correct {log : Log (Option Nat)} {env : Env} {G : Graph} (correct 
       cases eq
       obtain ⟨matching, owned, allowed⟩ := ih others later
       rw [operations_eq] at matching allowed
-      obtain ⟨this, owned', reads, stores⟩ := part_matches (start := env.start) (touched_spec correct mine own) here
+      obtain ⟨this, owned', tidy⟩ := part_matches (start := env.start) (touched_spec correct mine own) here
       rw [List.filterMap_cons_some (by rfl)]
       refine ⟨.cons this matching, ?_, ?_⟩
       · rintro list member
@@ -88,7 +87,7 @@ theorem parts_correct {log : Log (Option Nat)} {env : Env} {G : Graph} (correct 
         · exact owned list member
       · rintro entry member
         rcases List.mem_cons.mp member with rfl | member
-        · exact ⟨reads, stores⟩
+        · exact tidy
         · exact allowed entry member
     | readback interval op stores | update interval op =>
       rw [parts] at found
@@ -109,8 +108,8 @@ theorem parts_correct {log : Log (Option Nat)} {env : Env} {G : Graph} (correct 
           · exact owned list member
         · rintro entry member
           rcases List.mem_cons.mp member with rfl | member
-          · exact ⟨fun read member space => (reads read member space).elim, fun store member => by
-              rw [none] at member; cases member⟩
+          · exact ⟨fun read member space => (reads read member space).elim, fun store member => (by
+              rw [none] at member; cases member), this.single⟩
           · exact allowed entry member
 
 theorem parts_expected : PartsExpected := fun _ G known env _ _ _ _ wf bounded holds found =>

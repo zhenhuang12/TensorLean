@@ -51,7 +51,8 @@ theorem Inv.writes [Fintype Group] (V : P.ValidWith C program access start path)
       (space = .global ∧ ¬P.Single C .global byte ∧ C.cell byte = none ∧ op.isAtomic = true) ∨
       (space = .global ∧ ∃ entry ∈ op.stores .global, entry.1 ≤ byte ∧ byte < entry.1 + op.size ∧
         C.Takes (g, i) op.size entry) ∨
-      space = .lds ∧ op.isLate = false ∧ op.size = 4 ∧ C.joint g (interval g) byte ≠ none := by
+      space = .lds ∧ op.isLate = false ∧ ∃ address, C.joint g (interval g) byte = some address ∧
+        op.size = C.jointSize g (interval g) address := by
   have w := inv.wave g i
   have holds := w.holds V member
   cases atomic : op.isAtomic with
@@ -63,8 +64,7 @@ theorem Inv.writes [Fintype Group] (V : P.ValidWith C program access start path)
       own | ⟨rfl, takes⟩ | ⟨rfl, plain, joins⟩
     · exact .inl own
     · exact .inr (.inr (.inl ⟨rfl, entry, Pending.puts_global _ ▸ stored, low, high, takes⟩))
-    · exact .inr (.inr (.inr ⟨rfl, plain, joins.1, by
-        rw [joins.joint low high]; exact Option.some_ne_none _⟩))
+    · exact .inr (.inr (.inr ⟨rfl, plain, _, joins.joint low high, joins.1⟩))
   | true =>
     have kind := (holds.atomic_writes atomic writes).1
     subst kind
@@ -90,13 +90,14 @@ theorem Inv.races_joint [Fintype Group] (V : P.ValidWith C program access start 
     (joint : C.joint g (interval g) byte ≠ none) (conflict : a.Conflicts b .lds byte) :
     a.SameWord b byte := by
   have writes_lds : ∀ {k} {op : Pending}, op ∈ (m.wave g k).outstanding → op.WritesAt .lds byte →
-      op.isLate = false ∧ op.size = 4 := by
+      op.isLate = false ∧ ∀ address, C.joint g (interval g) byte = some address →
+        op.size = C.jointSize g (interval g) address := by
     intro k op out writes
-    rcases inv.writes V out writes with ⟨sole, -⟩ | ⟨global, -⟩ | ⟨global, -⟩ | ⟨-, plain, size, -⟩
+    rcases inv.writes V out writes with ⟨sole, -⟩ | ⟨global, -⟩ | ⟨global, -⟩ | ⟨-, plain, address, here, size⟩
     · exact absurd sole joint
     · cases global
     · cases global
-    · exact ⟨plain, size⟩
+    · exact ⟨plain, fun other found => Option.some.inj (here.symm.trans found) ▸ size⟩
   have silent : ∀ {k} {op : Pending}, op ∈ (m.wave g k).outstanding → ¬op.ReadsAt .lds byte := by
     intro k op out reads
     cases kind : op.isAtomic with
@@ -118,11 +119,14 @@ theorem Inv.races_joint [Fintype Group] (V : P.ValidWith C program access start 
   obtain ⟨writes, other, -⟩ := conflict
   obtain ⟨plainA, sizeA⟩ := writes_lds ha writes
   obtain ⟨plainB, sizeB⟩ := writes_lds hb (other.resolve_left (silent hb))
-  refine ⟨⟨plainA, plainB⟩, ⟨silent ha, silent hb⟩, ⟨sizeA, sizeB⟩, ?_⟩
+  obtain ⟨address, here⟩ := Option.ne_none_iff_exists'.mp joint
+  refine ⟨⟨plainA, plainB⟩, ⟨silent ha, silent hb⟩, ⟨(sizeA _ here).trans (sizeB _ here).symm,
+    sizeA _ here ▸ V.joint_size g (interval g) address⟩, ?_⟩
   intro x storedA y storedB lowA highA lowB highB
-  obtain ⟨hereA, valueA⟩ := listed ha plainA x storedA lowA (sizeA ▸ highA)
-  obtain ⟨hereB, valueB⟩ := listed hb plainB y storedB lowB (sizeB ▸ highB)
+  obtain ⟨hereA, valueA⟩ := listed ha plainA x storedA lowA highA
+  obtain ⟨hereB, valueB⟩ := listed hb plainB y storedB lowB highB
   have same := Option.some.inj (hereA.symm.trans hereB)
+  rw [sizeA _ hereA]
   exact ⟨same, V.joint_same g (interval g) x.1 _ _ valueA (same ▸ valueB)⟩
 
 /-- Conflicting operations of two waves store to one shared cell, or one number to a joint word. -/
@@ -152,9 +156,9 @@ theorem Inv.races [Fintype Group] (V : P.ValidWith C program access start path) 
     | false => exact other.imp_left (⟨rfl, ·⟩)
     | true => exact .inr (other.elim (Pending.atomic_reads kind) id)
   rcases inv.writes V ha writes with ⟨single, ownA⟩ | ⟨rfl, accumulated, alone, atomic⟩ |
-    ⟨rfl, x, storedA, lowA, highA, takesA⟩ | ⟨lds, -, -, here⟩
+    ⟨rfl, x, storedA, lowA, highA, takesA⟩ | ⟨lds, -, _, here, -⟩
   rotate_right
-  · exact absurd ⟨lds, here⟩ joint
+  · exact absurd ⟨lds, by rw [here]; exact Option.some_ne_none _⟩ joint
   · -- The second wave cannot own the byte too.
     exfalso
     have alone : ¬P.Owned h j (interval h) space byte := by
@@ -177,12 +181,12 @@ theorem Inv.races [Fintype Group] (V : P.ValidWith C program access start path) 
       · exact alone ownB
       · exact alone (lds ▸ ownB)
     · rcases inv.writes V hb writes' with ⟨-, own⟩ | ⟨rfl, accumulated, -⟩ |
-        ⟨rfl, y, -, low, high, takes⟩ | ⟨rfl, -, -, here⟩
+        ⟨rfl, y, -, low, high, takes⟩ | ⟨rfl, -, _, here, -⟩
       · exact alone own
       · exact accumulated single
       · exact takes.not_single low high single
       · cases shared rfl
-        exact here single
+        exact Option.some_ne_none _ (here.symm.trans single)
   · exfalso
     rcases other with read | writes'
     · exact accumulated (reads read.1 read.2)

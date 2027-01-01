@@ -378,9 +378,12 @@ structure HostForward (call : Call) (B D Lq Lk : ℕ) : Prop where
   tile : call.env.value "BLOCK_M" = 128
   grid : GridIs call.env (call.env.value "HQ") (tileCount (call.env.value "MAX_SEQLENS_Q") 128) B
 
-/-- What the host provides with every dense call of `bwd_kernel_fused_noncausal`, in the config with key
-blocks of 64. -/
-structure HostBackward (call : Call) (B D Lq Lk : ℕ) : Prop where
+/-- The config of the captured `bwd_kernel_fused_noncausal` on both targets. -/
+def backwardCaptureConfig : BackwardConfig := ⟨64, 64, 64, 1, 1, 4⟩
+
+/-- What the host provides with every dense call of `bwd_kernel_fused_noncausal` in a config. `BLOCK_N1` is
+the config's, and the grid is `bwd.py`'s (`:4817`) for it. -/
+structure HostBackward (call : Call) (config : BackwardConfig) (B D Lq Lk : ℕ) : Prop where
   lengths : call.env.value "max_seqlen_q" = Lq ∧ call.env.value "max_seqlen_k" = Lk
   strides : ∀ stride ∈ ["qb", "qh", "qm", "kb", "kh", "kn", "vb", "vh", "vn", "dqb", "dqh", "dqm", "dkb",
     "dkh", "dkn", "dvb", "dvh", "dvn", "dob", "doh", "dom", "lse_b", "lse_h", "delta_b", "delta_h"],
@@ -397,9 +400,9 @@ structure HostBackward (call : Call) (B D Lq Lk : ℕ) : Prop where
   sumsHold : ∀ tensor ∈ [("M", "stride_lse"), ("Delta", "stride_delta")],
     ((B - 1) * call.env.value (tensor.2 ++ "_b") +
       (call.env.value "HQ" - 1) * call.env.value (tensor.2 ++ "_h") + Lq) * 4 ≤ call.storageBytes tensor.1
-  tile : call.env.value "BLOCK_N1" = 64
+  tile : call.env.value "BLOCK_N1" = config.blockN1
   grid : GridIs call.env (call.env.value "HK")
-    (tileCount (max (call.env.value "max_seqlen_q") (call.env.value "max_seqlen_k")) 64) B
+    (tileCount (max (call.env.value "max_seqlen_q") (call.env.value "max_seqlen_k")) config.blockN1) B
 
 /-- The arguments of the call are the values that a build fixes, and multiples of the numbers it names. -/
 def Meets (call : Call) (vars : List (String × SrcVar)) (divisibleBy : List (String × ℕ)) : Prop :=
@@ -417,11 +420,12 @@ def ForwardContractExpected : Prop :=
     ((flash_fwd_launch_template.flash_fwd_kernel_spec (𝕜 := ℝ) B Hk G D (fun _ => Lq) fun _ => Lk).Pre ()
       input ↔ (AttnFwd.spec B Hk G D Lq Lk).Pre () input)
 
-/-- The same for the captured `bwd_kernel_fused_noncausal`. -/
+/-- The same for the captured `bwd_kernel_fused_noncausal`, which AITER launches for its variant in its config.
+A batch without queries or without keys is one of the launches too. -/
 def BackwardContractExpected : Prop :=
   ∀ (B Hk G D Lq Lk : ℕ) (input : BwdNoncausal.Inputs ℝ B Hk G D Lq Lk) (call : Call) (layout),
-    (BwdNoncausal.spec (𝕜 := ℝ) B Hk G D Lq Lk).Layout = some layout → 0 < Lk →
-    call.Of .bwdNoncausal input.flash.toBatchAttn → HostBackward call B D Lq Lk →
+    (BwdNoncausal.spec (𝕜 := ℝ) B Hk G D Lq Lk).Layout = some layout →
+    call.Of .bwdNoncausal input.flash.toBatchAttn → HostBackward call backwardCaptureConfig B D Lq Lk →
     backward call = some backwardCapture →
     Launches layout call.env () input ∧ Meets call BwdNoncausal.vars BwdNoncausal.divisibleBy ∧
     input.softcap = 0 ∧
@@ -506,7 +510,7 @@ queries. -/
 def ConfigsExpected : Prop :=
   (⟨128, 64, 2, 2, 4⟩ ∈ forwardConfigs .gfx950 true ∧ ⟨128, 64, 2, 1, 4⟩ ∈ forwardConfigs .gfx942 true) ∧
     (∀ target tune, ∀ config ∈ forwardConfigs target tune, config.blockM = 128) ∧
-    ∀ target, ⟨64, 64, 64, 1, 1, 4⟩ ∈ backwardConfigs target 304 true
+    ∀ target, backwardCaptureConfig ∈ backwardConfigs target 304 true
 
 end AMDGPU.AITER.AttentionSelect
 

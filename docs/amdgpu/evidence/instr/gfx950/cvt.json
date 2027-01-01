@@ -1,0 +1,161 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "cvt"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "ConvertIntegerExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ConvertIntegerExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.convert_integer_expected"
+    },
+    "FloatIntegralExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.FloatIntegralExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.float_integral_expected"
+    },
+    "FloatToIntegerExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.FloatToIntegerExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.float_to_integer_expected"
+    },
+    "IntegerToFloatExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.IntegerToFloatExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.integer_to_float_expected"
+    },
+    "FloatWidenBf16Expected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.FloatWidenBf16Expected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.float_widen_bf16_expected"
+    },
+    "RoundBf16Expected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.RoundBf16Expected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.round_bf16_expected"
+    },
+    "WidenHalfExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.WidenHalfExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.widen_half_expected"
+    },
+    "NarrowHalfExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.NarrowHalfExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.narrow_half_expected"
+    },
+    "FloatClampExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.FloatClampExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.float_clamp_expected"
+    },
+    "UnaryElementExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.UnaryElementExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.unary_element_expected"
+    },
+    "PackedUnaryExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.PackedUnaryExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.packed_unary_expected"
+    },
+    "ToIntegerExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ToIntegerExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.to_integer_expected"
+    },
+    "ConvertByteExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ConvertByteExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.convert_byte_expected"
+    },
+    "DoubleConvertExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.DoubleConvertExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.double_convert_expected"
+    },
+    "ConvertFloatExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ConvertFloatExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.convert_float_expected"
+    },
+    "ConvertToDoubleExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ConvertToDoubleExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.convert_to_double_expected"
+    },
+    "FromDoubleExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.FromDoubleExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.from_double_expected"
+    },
+    "FromShortExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.FromShortExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.from_short_expected"
+    },
+    "FromWideExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.FromWideExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.from_wide_expected"
+    },
+    "DoubleToShortExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.DoubleToShortExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.double_to_short_expected"
+    },
+    "ElementToWideExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ElementToWideExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.element_to_wide_expected"
+    },
+    "DoubleIntegralExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.DoubleIntegralExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.double_integral_expected"
+    },
+    "DoubleToWordExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.DoubleToWordExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.double_to_word_expected"
+    },
+    "DoubleToPairExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.DoubleToPairExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.double_to_pair_expected"
+    },
+    "WordToDoubleExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.WordToDoubleExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.word_to_double_expected"
+    },
+    "PairToDoubleExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.PairToDoubleExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.pair_to_double_expected"
+    },
+    "NarrowOnceExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.NarrowOnceExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.narrow_once_expected"
+    },
+    "ConvertSatExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ConvertSatExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.convert_sat_expected"
+    },
+    "FromQuadExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.FromQuadExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.from_quad_expected"
+    },
+    "ToQuadExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ToQuadExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Cvt.to_quad_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx950.json",
+  "hardware_rows": "shared/rows-gfx950.json"
+}

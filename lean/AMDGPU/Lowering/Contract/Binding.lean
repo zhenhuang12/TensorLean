@@ -494,7 +494,7 @@ theorem skipArguments_letter {char : Char} (letter : char.isLower ∨ char ∈ "
   rw [skipArguments_step _ _ other, (skipToken_iff (char :: rest) rest place).mpr ⟨[char], part, rfl⟩,
     Option.bind_some]
 
-theorem skipArguments_unknown {char : Char} (unknown : char ∉ "ELNIJXPROKVDST".toList)
+theorem skipArguments_unknown {char : Char} (unknown : char ∉ "ELNIJPROKVDST".toList)
     (noDigit : char.isDigit = false) (upper : char.isLower = false) (outer : List Place)
     (rest : List Char) : ∀ (before : List Char),
       (∀ c ∈ before, c.isLower ∨ c ∈ "PROKV".toList) → ∀ (fuel : Nat),
@@ -544,10 +544,10 @@ theorem skipArguments_open {bracket : Char} (opens : bracket = 'N' ∨ bracket =
   | fuel + 1 => by rcases opens with rfl | rfl <;> exact unread fuel
 
 theorem digit_other {digit : Char} (isDigit : digit.isDigit = true) :
-    digit ∉ "ELNIJXPROKVDST".toList := by
+    digit ∉ "ELNIJPROKVDST".toList := by
   intro mem
   simp only [String.reduceToList, List.mem_cons, List.not_mem_nil, or_false] at mem
-  rcases mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
+  rcases mem with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl <;>
     exact absurd isDigit (by decide)
 
 theorem skipArguments_name {digit : Char} (isDigit : digit.isDigit = true) {name : String}
@@ -557,7 +557,7 @@ theorem skipArguments_name {digit : Char} (isDigit : digit.isDigit = true) {name
     ∀ fuel, skipArguments fuel (.list :: outer) (digit :: rest) = none
   | 0 => rfl
   | fuel + 1 => by
-    have other : digit ∉ "ELNIJX".toList := fun mem => digit_other isDigit (by
+    have other : digit ∉ "ELNIJ".toList := fun mem => digit_other isDigit (by
       simp only [String.reduceToList, List.mem_cons, List.not_mem_nil, or_false] at mem ⊢
       tauto)
     have letter := digit_letter isDigit

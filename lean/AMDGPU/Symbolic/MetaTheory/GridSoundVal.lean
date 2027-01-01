@@ -36,6 +36,10 @@ structure Points (step : Point → Point → Prop) (count : Nat) (x : Point) (op
     ∃ before after, ops = before ++ ((point k).interval, op) :: after ∧
       ∀ old ∈ (point k).recent, (old ∈ x.recent ∧ (point k).interval = x.interval) ∨
         ((point k).interval, old) ∈ before
+  /-- A recent operation was issued in the interval of the point, if none crosses a barrier. -/
+  recorded : (∀ k < count, (point (k + 1)).interval ≠ (point k).interval → (point k).carried = []) →
+    ∀ k ≤ count, ∀ op ∈ (point k).recent, (op ∈ x.recent ∧ (point k).interval = x.interval) ∨
+      ((point k).interval, op) ∈ ops
 
 theorem StepsBy.points {step : Point → Point → Prop} {count : Nat} {x y : Point}
     {ops : List (Nat × Pending)} (h : StepsBy step count x ops y) :
@@ -43,10 +47,11 @@ theorem StepsBy.points {step : Point → Point → Prop} {count : Nat} {x y : Po
   induction h with
   | @nil x =>
     exact ⟨fun _ => x, rfl, rfl, by simp, by simp, Nat.le_refl _, by simp, by simp, fun t low high => by omega,
-      by simp, fun _ _ member => member, by simp⟩
+      by simp, fun _ _ member => member, by simp,
+      fun _ _ _ _ member => .inl ⟨member, rfl⟩⟩
   | @cons count x y z first rest next emits _ ih =>
     obtain ⟨point, h⟩ := ih
-    refine ⟨fun k => match k with | 0 => x | k + 1 => point k, rfl, h.last, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+    refine ⟨fun k => match k with | 0 => x | k + 1 => point k, rfl, h.last, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
     · intro k lt
       cases k with
       | zero => dsimp only; rw [h.first]; exact next
@@ -135,6 +140,24 @@ theorem StepsBy.points {step : Point → Point → Prop} {count : Nat} {x y : Po
         obtain ⟨before, after, split, old⟩ := h.order (fun k lt => settled (k + 1) (by omega)) k (by omega) op same
         refine ⟨first ++ before, after, by rw [split, List.append_assoc], fun other member => ?_⟩
         rcases old other member with ⟨early, interval⟩ | listed
+        · dsimp only
+          cases emits with
+          | none _ recent same => exact .inl ⟨recent ▸ early, interval.trans same⟩
+          | one _ recent same =>
+            rw [recent] at early
+            rcases List.mem_cons.mp early with rfl | early
+            · exact .inr (by rw [interval, same]; exact List.mem_append_left _ List.mem_cons_self)
+            · exact .inl ⟨early, interval.trans same⟩
+          | barrier _ interval recent => rw [recent, rested (by omega)] at early; cases early
+        · exact .inr (List.mem_append_right _ listed)
+    · intro settled k le op member
+      have rested : y.interval ≠ x.interval → x.carried = [] := fun changed =>
+        settled 0 (by omega) (by dsimp only; rwa [h.first])
+      cases k with
+      | zero => exact .inl ⟨member, rfl⟩
+      | succ k =>
+        rcases h.recorded (fun k lt => settled (k + 1) (by omega)) k (by omega) op member with
+          ⟨early, interval⟩ | listed
         · dsimp only
           cases emits with
           | none _ recent same => exact .inl ⟨recent ▸ early, interval.trans same⟩
