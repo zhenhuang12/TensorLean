@@ -594,16 +594,16 @@ theorem apart_of {width : Nat} (neat : W.Neat) (plan : W.period.check width = tr
   exact this.imp back back
 
 theorem right_of_check {width : Nat} (ok : W.check width = true) {turns : Nat} (small : turns < 2 ^ 32) : (W.turning turns).Right := by
-  simp only [check, Bool.and_eq_true, counters_iff, List.all_eq_true, List.mem_flatMap, List.mem_map, List.mem_finRange, true_and, good_iff, lays_iff,
+  simp only [check, Bool.and_eq_true, counters_iff, List.all_eq_true, List.mem_flatMap, List.mem_map, List.mem_finRange, true_and, good_iff, lays_iff, agree_iff,
     decide_eq_true_eq, bne_iff_ne, Bool.not_eq_true', ← Bool.not_eq_true, List.contains_iff_mem, List.isEmpty_iff] at ok
   obtain ⟨⟨⟨fits, all⟩, plan⟩, apart⟩ := ok
   have each (i : Fin groups × Fin waves) := all i ⟨i.1, i.2, rfl⟩
   have neat : W.Neat := ⟨fun i => (each i).1.2.1, fun i => (each i).1.2.2⟩
   have same := turning_listing neat turns
-  refine ⟨fits, fun i fact mem => ?_, fun i => ?_, fun i => (each i).2, same ▸ period_expected _ _ plan turns, apart_of neat plan apart turns⟩
+  refine ⟨fits, fun i fact mem => ?_, fun i => (each i).1.1.1.1.1.2.1.cons (by simpa using (each i).1.1.1.1.1.2.2), fun i => ?_, fun i => (each i).2, same ▸ period_expected _ _ plan turns, apart_of neat plan apart turns⟩
   · rcases List.mem_cons.1 mem with rfl | mem
-    · exact (each i).1.1.1.1.1 (W.source, 0) List.mem_cons_self
-    · exact (each i).1.1.1.1.1 fact (List.mem_cons_of_mem _ mem)
+    · exact (each i).1.1.1.1.1.1 (W.source, 0) List.mem_cons_self
+    · exact (each i).1.1.1.1.1.1 fact (List.mem_cons_of_mem _ mem)
   · obtain ⟨⟨⟨⟨⟨_, ⟨⟨low, high⟩, other⟩, free⟩, ⟨pre, body⟩, post⟩, ⟨one, two⟩, three⟩, _⟩, _⟩ := each i
     refine ⟨pre.add _ one, ⟨low, high, List.not_mem_nil, ?_, List.mem_cons_self, small, body.add _ two⟩, post.add _ three⟩
     change W.index ∉ (W.source, _).1 :: (W.facts i).map Prod.fst
@@ -615,9 +615,11 @@ theorem wheel_expected : WheelExpected := fun _ _ _ _ ok _ small => Wheel.right_
 
 theorem wheel_ends_expected : WheelEndsExpected := fun _ _ _ _ ok _ small _ begins => right_ends (Wheel.right_of_check ok small) begins
 
-theorem accepted_wheels : acceptedWheels.map (·.check 2) = List.replicate 4 true := by decide +kernel
+theorem wheel_begins_expected : WheelBeginsExpected := fun _ _ _ _ ok _ small => right_starts (Wheel.right_of_check ok small)
 
-theorem refused_wheels : refusedWheels.map (·.check 2) = List.replicate 9 false := by decide +kernel
+theorem accepted_wheels : acceptedWheels.map (·.check 2) = List.replicate 5 true := by decide +kernel
+
+theorem refused_wheels : refusedWheels.map (·.check 2) = List.replicate 11 false := by decide +kernel
 
 theorem wheel_cases_expected : WheelCasesExpected := ⟨accepted_wheels, refused_wheels⟩
 

@@ -98,11 +98,15 @@ def StreamsEndExpected : Prop :=
       ∀ run, Execution program start run → Machine.Fair program run →
         ∃ n, ∀ k, n ≤ k → ∀ i, (wave (run k) i).status = .done ∧ (wave (run k) i).outstanding = []
 
+/-- A bound for the numbers of the counters, if no ring has more than `K` slots. -/
+def Streams.counters (S : Streams ι) (K : Nat) : Nat := 3 * max S.rings K ^ 2 + 3 * S.barriers + 1
+
 /-- Such counters exist for every loop with fewer than `2 ^ 31` waves, in LDS or global memory. They fit if addresses reach them. -/
 def CountersExpected : Prop :=
   ∀ (ι : Type) [Fintype ι] (S : Streams ι) (Group : Type) (home : Option Group), Fintype.card ι < 2 ^ 31 →
     ∃ C : Counters Group, (∀ o, C.home o = home) ∧ (∀ i, ∀ a ∈ S.program.model.prog i, a.counter < C.number) ∧
       (∀ o phase, C.expected o = S.program.model.need o phase) ∧ (∀ o, C.place o = 4 * o) ∧
-      ((4 * C.number ≤ if home.isSome then 2 ^ 32 else 2 ^ 64) → C.Fits)
+      ((4 * C.number ≤ if home.isSome then 2 ^ 32 else 2 ^ 64) → C.Fits) ∧
+      ∀ K, S.Valid → (∀ r < S.rings, S.slots r ≤ K) → C.number ≤ S.counters K
 
 end AMDGPU.Pipeline

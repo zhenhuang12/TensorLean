@@ -1,6 +1,6 @@
 # 差异总表
 
-AMD 的证明与 PTX 的 Goal 有 28 类差异，另有 1 类只涉及指令行，每类一行，都由你决定是否批准。细节、官方源码和实测在各页。实际批准状态由 `python3 scripts/lint/differences.py` 显示。
+AMD 的证明与 PTX 的 Goal 有 28 类差异，另有 5 类只涉及指令行和 `lean` 行，每类一行，都由你决定是否批准。细节、官方源码和实测在各页。实际批准状态由 `python3 scripts/lint/differences.py` 显示。
 
 - 一个 Goal 通常涉及多类差异，它的全部差异都获批、证明也完成后才能登记。只批准一类不能完成任何 Goal。
 - 批准只针对该页列出的架构、Goal 和 kernel。不批准的差异，对应的 Goal 保持未完成，或改用别的官方路线。
@@ -50,12 +50,16 @@ AMD 的证明与 PTX 的 Goal 有 28 类差异，另有 1 类只涉及指令行�
 | [probability-range](probability-range.md) | 8 | 两者 | 是 | 反向误差界以每个概率不超过 `1025 / 1024` 为前提 | 输入的 LSE 与 Q、K 不匹配时前提不成立，误差界不适用 | 由你决定 |
 | [bwd-preprocess-objects](bwd-preprocess-objects.md) | 4 | 两者 | 是 | 「哪次启动选中哪份 Delta 代码」以编译器的实测为依据 | 换编译器版本后对应关系可能改变。首批两份证书各只覆盖一个版本，4 个 Goal 共需 232 份（gfx950）和 464 份（gfx942） | 由你决定 |
 
-## 指令行
+## 指令行和 `lean` 行
 
 这些差异不涉及任何官方 kernel，范围按 `coverage.tsv` 的行登记。
 
 | 类别 | 行数 | 架构 | 行 | 差异 | 主要风险 | 是否批准 |
 | --- | --- | --- | --- | --- | --- | --- |
+| [barrier-shared-wave](barrier-shared-wave.md) | 1 | 两者 | `bar` | 513 至 1024 个线程的 CTA 中，同一 wave 的两个 warp 须一起等待 | 一个 warp 等待时另一个须先继续的程序可能不结束 | 由你决定 |
+| [barrier-late-wait](barrier-late-wait.md) | 1 | 两者 | `bar` | 带线程数的形式，等待的 wave 不得落后一个计数周期 | 落后整个周期时该 wave 继续等待，不会提前离开 | 由你决定 |
+| [expect-after-copy](expect-after-copy.md) | 1 | 两者 | `cpAsyncArrive` | 排除拷贝先完成、后 `expect_tx` 且相位已不缺任何到达时发出的指令 | PTX 的相位在此结束，AMD 的字不变，等待该相位的线程可能不再继续 | 由你决定 |
+| [pipeline-waves](pipeline-waves.md) | 3 | 两者 | `FwdPipe2D`、`MqaPipeModel`、`Mqa2LoopModel` | 流水线按 wave 和计数器陈述，没有 PTX 线程动作表的逐项对应 | 拷贝与生产者异步完成的程序不在范围内 | 由你决定 |
 | [exact-values](exact-values.md) | 11 | 两者 | 11 个浮点指令行，见该页 | 格式不能表示的结果，PTX 保留精确值，AMD 存舍入后的数 | 比较和取整的结果可能与 PTX 不同，由此改变程序的分支 | 由你决定 |
 
 ## 还没有成文的差异

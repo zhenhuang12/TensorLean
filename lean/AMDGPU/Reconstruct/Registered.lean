@@ -125,12 +125,17 @@ theorem train_finishes_expected : Pipeline.TrainFinishesExpected := AMDGPU.Pipel
 theorem train_cases_expected : Pipeline.TrainCasesExpected := AMDGPU.Pipeline.train_cases_expected
 theorem geared_expected : Pipeline.GearedExpected := AMDGPU.Pipeline.geared_expected
 theorem geared_ends_expected : Pipeline.GearedEndsExpected := AMDGPU.Pipeline.geared_ends_expected
+theorem geared_begins_expected : Pipeline.GearedBeginsExpected := AMDGPU.Pipeline.geared_begins_expected
+theorem geared_runs_expected : Pipeline.GearedRunsExpected := AMDGPU.Pipeline.geared_runs_expected
+theorem sample_runs_expected : Pipeline.SampleRunsExpected := AMDGPU.Pipeline.sample_runs_expected
 theorem geared_cases_expected : Pipeline.GearedCasesExpected := AMDGPU.Pipeline.geared_cases_expected
 theorem bytes_expected : Pipeline.BytesExpected := AMDGPU.Pipeline.bytes_expected
 theorem spread_expected : Pipeline.SpreadExpected := AMDGPU.Pipeline.spread_expected
 theorem bytes_cases_expected : Pipeline.BytesCasesExpected := AMDGPU.Pipeline.bytes_cases_expected
 theorem period_expected : Pipeline.PeriodExpected := AMDGPU.Pipeline.period_expected
 theorem listing_expected : Pipeline.ListingExpected := AMDGPU.Pipeline.listing_expected
+theorem numbered_expected : Pipeline.NumberedExpected := AMDGPU.Pipeline.numbered_expected
+theorem bounded_expected : Pipeline.BoundedExpected := AMDGPU.Pipeline.bounded_expected
 theorem finishes_expected : Pipeline.FinishesExpected := AMDGPU.Pipeline.finishes_expected
 theorem no_stuck_expected : Machine.NoStuckExpected := AMDGPU.Machine.no_stuck_expected
 theorem termination_expected : Machine.TerminationExpected := AMDGPU.Machine.termination_expected
@@ -153,15 +158,33 @@ end MqaPipe
 
 namespace FwdPipe2D
 theorem fwd_pipe2_d_expected : Pipeline.FwdPipe2DExpected := AMDGPU.Pipeline.fwd_pipe2_d_expected
+theorem fwd_pipe2_d_delivers_expected : Pipeline.FwdPipe2DDeliversExpected := AMDGPU.Pipeline.fwd_pipe2_d_delivers_expected
+theorem follows_end_expected : Pipeline.FollowsEndExpected := AMDGPU.Pipeline.follows_end_expected
+theorem no_count_expected : Pipeline.NoCountExpected := AMDGPU.Pipeline.no_count_expected
+theorem overwritten_expected : Pipeline.OverwrittenExpected := AMDGPU.Pipeline.overwritten_expected
+theorem misread_expected : Pipeline.MisreadExpected := AMDGPU.Pipeline.misread_expected
+theorem shared_slot_expected : Pipeline.SharedSlotExpected := AMDGPU.Pipeline.shared_slot_expected
 end FwdPipe2D
 
 namespace MqaPipeModel
 theorem mqa_pipe_model_expected : Pipeline.MqaPipeModelExpected := AMDGPU.Pipeline.mqa_pipe_model_expected
+theorem mqa_pipe_model_delivers_expected : Pipeline.MqaPipeModelDeliversExpected := AMDGPU.Pipeline.mqa_pipe_model_delivers_expected
+theorem follows_end_expected : Pipeline.FollowsEndExpected := AMDGPU.Pipeline.follows_end_expected
+theorem no_count_expected : Pipeline.NoCountExpected := AMDGPU.Pipeline.no_count_expected
+theorem overwritten_expected : Pipeline.OverwrittenExpected := AMDGPU.Pipeline.overwritten_expected
+theorem misread_expected : Pipeline.MisreadExpected := AMDGPU.Pipeline.misread_expected
+theorem shared_slot_expected : Pipeline.SharedSlotExpected := AMDGPU.Pipeline.shared_slot_expected
 end MqaPipeModel
 
 namespace Mqa2LoopModel
 theorem mqa2_loop_model_expected : Pipeline.Mqa2LoopModelExpected := AMDGPU.Pipeline.mqa2_loop_model_expected
 theorem nest_expected : Pipeline.NestExpected := AMDGPU.Pipeline.nest_expected
+theorem mqa2_loop_model_delivers_expected : Pipeline.Mqa2LoopModelDeliversExpected := AMDGPU.Pipeline.mqa2_loop_model_delivers_expected
+theorem follows_end_expected : Pipeline.FollowsEndExpected := AMDGPU.Pipeline.follows_end_expected
+theorem no_count_expected : Pipeline.NoCountExpected := AMDGPU.Pipeline.no_count_expected
+theorem overwritten_expected : Pipeline.OverwrittenExpected := AMDGPU.Pipeline.overwritten_expected
+theorem misread_expected : Pipeline.MisreadExpected := AMDGPU.Pipeline.misread_expected
+theorem shared_slot_expected : Pipeline.SharedSlotExpected := AMDGPU.Pipeline.shared_slot_expected
 end Mqa2LoopModel
 
 end AMDGPU.Registered

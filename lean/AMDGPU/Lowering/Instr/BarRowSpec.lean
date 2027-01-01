@@ -38,4 +38,10 @@ def BarRowExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
         ∃ opened, m.Reachable program opened ∧ Opened g members stop opened) ∨
       ∃ opened, start.Reachable program opened ∧ opened.Reachable program m ∧ Opened g members stop opened
 
+/-- The premises hold at the start of a run that ends. One wave is at the row, and the other one has ended before. -/
+def BarRowEndsExpected : Prop :=
+  ∃ (program : Program) (start : Machine Unit 2) (members : Fin 2 → Prop) (stop : Fin 2 → Nat), (∃ i, members i) ∧ (∃ i, ¬members i) ∧
+    (∀ i, (members i → Arriving program (stop i) (start.wave () i)) ∧ (¬members i → Ended (start.wave () i))) ∧
+    (∃ opened, start.Reachable program opened ∧ Opened () members stop opened) ∧ ∃ last, start.Reachable program last ∧ last.Finished
+
 end AMDGPU.Lowering.Rows

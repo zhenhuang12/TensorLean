@@ -174,11 +174,11 @@ def wheel (base : Nat) : Wheel groups waves where
 
 def waveCheck (i : Fin groups × Fin waves) : Bool :=
   let S := W.launch 0
-  (W.facts i).all (fun fact => 2 < fact.1 && fact.1 < execReg) && (W.pre i).parts.2.isEmpty &&
+  ((W.facts i).all (fun fact => 2 < fact.1 && fact.1 < execReg) && agreeCheck (W.facts i)) && (W.pre i).parts.2.isEmpty &&
   S.goodCheck i.1 (W.facts i) [] (W.pre i) && S.goodCheck i.1 (W.facts i) [] (W.post i) &&
   (match W.body i with
     | none => true
-    | some body => (2 < W.source i && W.source i < execReg) && (2 < W.index i && W.index i < execReg) && W.index i != W.source i &&
+    | some body => ((2 < W.source i && W.source i < execReg) && !((W.facts i).map Prod.fst).contains (W.source i)) && (2 < W.index i && W.index i < execReg) && W.index i != W.source i &&
         !((W.facts i).map Prod.fst).contains (W.index i) && S.goodCheck i.1 (W.facts i) [W.index i] body &&
         ((W.pre i).spares (W.source i) && body.spares (W.source i) && (W.post i).spares (W.source i)) && body.parts.2.isEmpty) &&
   laysCheck S.program (S.pc i) (((S.wave i).routine.nest S.counters).code ++ [(.endpgm, 1)])
@@ -199,6 +199,20 @@ def GearedExpected : Prop :=
 def GearedEndsExpected : Prop :=
   ∀ (groups waves : Nat) (W : Geared groups waves) (base width : Nat), W.check base width = true →
     ∀ q, 1 ≤ q → (∀ i, W.turns i q < 2 ^ 32) → ∀ start, (W.launch q).Begins start → (W.launch q).Ends start
+
+/-- For each such `q` there is a launch that meets the facts, and a fair execution from it. -/
+def GearedBeginsExpected : Prop :=
+  ∀ (groups waves : Nat) (W : Geared groups waves) (base width : Nat), W.check base width = true →
+    ∀ q, 1 ≤ q → (∀ i, W.turns i q < 2 ^ 32) → (W.launch q).Starts
+
+/-- All of it from one check: for each such `q` there is a launch with a fair execution, and from every launch the program ends in every fair
+execution, with no more actions than its lists have. -/
+def GearedRunsExpected : Prop :=
+  ∀ (groups waves : Nat) (W : Geared groups waves) (base width : Nat), W.check base width = true →
+    ∀ q, 1 ≤ q → (∀ i, W.turns i q < 2 ^ 32) → (W.launch q).Starts ∧ (∀ start, (W.launch q).Begins start → (W.launch q).Ends start) ∧
+      let M := (W.launch q).listing.model
+      M.Scheduled (W.launch q).listing.plan ∧ (∀ s, M.Reachable s → ¬M.Finished s → ∃ i, M.Enabled i s) ∧
+      ∀ (run : Nat → State _) (n : Nat), run 0 = .start _ → (∀ k < n, ∃ i, M.StepBy i (run k) (run (k + 1))) → n ≤ ∑ i, (M.prog i).length
 
 /-! ### Examples -/
 
@@ -238,6 +252,8 @@ def sampleGeared : Geared 1 2 :=
 def acceptedGeared : List (Geared 1 2) :=
   let W := sampleGeared
   [W,
+    -- a value that is given twice
+    { W with facts := fun _ => [(7, 1), (7, 1)] },
     Geared.coded { W with
       counter := W.counter ++ [(some 0, 1032, 2)]
       post := fun i => .seq (W.post i) (.seq (.act (.arrive 2 1)) (.act (.round 2)))
@@ -262,13 +278,21 @@ def refusedGeared : List (Geared 1 2) :=
     -- an instruction less
     { W with program := fun at_ => if at_ = 4096 then none else W.program at_ },
     -- wave 0 reads at the end what wave 1 writes, with nothing in between
-    Geared.coded { W with post := fun i => if i.2 = 0 then .copies [⟨.global, 16384, .global, 32768⟩] else W.post i }]
+    Geared.coded { W with post := fun i => if i.2 = 0 then .copies [⟨.global, 16384, .global, 32768⟩] else W.post i },
+    -- a register has two values, or the one with the number of turns has another value
+    { W with facts := fun _ => [(7, 0), (7, 1)] }, { W with facts := fun i => [(W.source i, 5)] }]
 
 /-- The check accepts waves with different numbers of turns, and refuses each change that breaks one condition. For `q = 0` the number of turns of wave 0
 would be negative, so the check from there on refuses. -/
 def GearedCasesExpected : Prop :=
-  acceptedGeared.map (·.check 1 2) = List.replicate 3 true ∧ refusedGeared.map (·.check 1 2) = List.replicate 11 false ∧
+  acceptedGeared.map (·.check 1 2) = List.replicate 4 true ∧ refusedGeared.map (·.check 1 2) = List.replicate 13 false ∧
     sampleGeared.check 0 2 = false ∧
     (sampleGeared.turns (0, 0) 3, sampleGeared.turns (0, 1) 3) = (5, 3)
+
+/-- The example runs for every `q` up to the last whose numbers of turns fit into the registers. For the next one the register has a smaller number, and
+the condition on the numbers of turns refuses it. -/
+def SampleRunsExpected : Prop :=
+  (∀ q, 1 ≤ q → q ≤ 2 ^ 31 → (sampleGeared.launch q).Starts ∧ ∀ start, (sampleGeared.launch q).Begins start → (sampleGeared.launch q).Ends start) ∧
+    ¬(∀ i, sampleGeared.turns i (2 ^ 31 + 1) < 2 ^ 32) ∧ (sampleGeared.launch (2 ^ 31 + 1)).facts (0, 0) = [(4, 1)]
 
 end AMDGPU.Pipeline

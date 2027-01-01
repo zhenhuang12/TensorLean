@@ -70,28 +70,32 @@ theorem not_yet {s : State ι} (order : ∀ a b, S.model.Before P a b → s.Perf
   obtain ⟨last, same, before⟩ := h
   exact order _ _ before (show last < s.pos j by dsimp only at same; omega)
 
+/-- No other wave has an operation that writes a byte that wave `i` uses now. -/
+theorem others_spare (covers : Covers program start S uses) (planned : Planned S P uses) {m : Machine Group waves} (reachable : start.Reachable program m)
+    {s : State ι} (stage : ∀ i, S.stage i (s.pos i) (s.ticket i) (S.wave m i)) (order : ∀ a b, S.model.Before P a b → s.Performed b → s.Performed a) {i : ι}
+    {space : Space} {byte : Nat} (used : uses i (s.pos i) space byte .read ∨ uses i (s.pos i) space byte .write) (h : Group) (j : Fin waves)
+    (other : (h, j) ≠ S.site i) (shared : space = .lds → h = (S.site i).1) : ∀ op ∈ (m.wave h j).outstanding, ¬op.WritesAt space byte := by
+  intro op member writes
+  by_cases inside : ∃ i', S.site i' = (h, j)
+  · obtain ⟨i', here⟩ := inside
+    have wave : S.wave m i' = m.wave h j := by unfold Stages.wave; rw [here]
+    have write := (covers.own i' _ _ _ (stage i') op (wave ▸ member) space byte).1 writes
+    have ne : i' ≠ i := fun same => other (same ▸ here.symm)
+    have away (use : Use) (use_ : uses i (s.pos i) space byte use) (plain : use ≠ .atomic) : False := by
+      have := planned i' i _ _ space byte _ _ ne (fun lds => by rw [here]; exact shared lds) write use_ ⟨of_write op, fun both => plain both.2⟩
+      rcases this with first | first
+      · exact lt_irrefl _ (not_yet order first le_rfl)
+      · exact lt_irrefl _ (not_yet order first le_rfl)
+    exact used.elim (away _ · (by decide)) (away _ · (by decide))
+  · push Not at inside
+    exact used.elim (fun use => covers.outside m reachable h j inside op member i _ space byte _ use shared writes)
+      fun use => covers.outside m reachable h j inside op member i _ space byte _ use shared writes
+
 theorem owned_expected : OwnedExpected := by
   intro Group _ waves ι _ _ program start S P uses obeys plan covers planned m reachable
   obtain ⟨s, reached, stage, order⟩ := passed_expected Group waves ι program start S P obeys plan m reachable
   refine ⟨s, reached, stage, fun i space byte used => ?_⟩
-  -- No other wave has an operation that writes the byte.
-  have alone (h : Group) (j : Fin waves) (other : (h, j) ≠ S.site i) (shared : space = .lds → h = (S.site i).1) :
-      ∀ op ∈ (m.wave h j).outstanding, ¬op.WritesAt space byte := by
-    intro op member writes
-    by_cases inside : ∃ i', S.site i' = (h, j)
-    · obtain ⟨i', here⟩ := inside
-      have wave : S.wave m i' = m.wave h j := by unfold Stages.wave; rw [here]
-      have write := (covers.own i' _ _ _ (stage i') op (wave ▸ member) space byte).1 writes
-      have ne : i' ≠ i := fun same => other (same ▸ here.symm)
-      have away (use : Use) (use_ : uses i (s.pos i) space byte use) (plain : use ≠ .atomic) : False := by
-        have := planned i' i _ _ space byte _ _ ne (fun lds => by rw [here]; exact shared lds) write use_ ⟨of_write op, fun both => plain both.2⟩
-        rcases this with first | first
-        · exact lt_irrefl _ (not_yet order first le_rfl)
-        · exact lt_irrefl _ (not_yet order first le_rfl)
-      exact used.elim (away _ · (by decide)) (away _ · (by decide))
-    · push Not at inside
-      exact used.elim (fun use => covers.outside m reachable h j inside op member i _ space byte _ use shared writes)
-        fun use => covers.outside m reachable h j inside op member i _ space byte _ use shared writes
+  have alone := others_spare covers planned reachable stage order used
   refine ⟨fun m' step same => ?_, fun lds quiet => ?_⟩
   · by_contra changed
     obtain ⟨h, j, shared, moved, op, member, writes, -⟩ := changed_step step changed
@@ -250,10 +254,15 @@ theorem cross_group_expected : CrossGroupExpected := by
   · push Not at inside
     exact absurd writes (covers.outside _ (E.reachable n) h w inside op member j l .global byte _ read nofun)
 
-theorem hand_off_expected : HandOffExpected := by
-  intro Group _ waves ι _ _ program start S P uses obeys plan covers run E
-  obtain ⟨-, -, -, remote⟩ := remote_expected Group waves ι program start S P uses obeys plan covers run E
-  refine ⟨fun n => (follow obeys E n).1, follow_run obeys E, fun n => (follow obeys E n).2.stage, ?_⟩
+theorem hand_off (obeys : Obeys program start S) (plan : S.model.Scheduled P) (covers : Covers program start S uses) {run : Nat → Machine Group waves}
+    (E : Execution program start run) : ∀ i k j l space byte, (space = .lds → (S.site i).1 = (S.site j).1) → uses j l space byte .read →
+      Apart S.model P (i, k) (j, l) →
+      (∀ h q use, uses h q space byte use → use ≠ .read → (space = .lds → (S.site h).1 = (S.site j).1) →
+        h = i ∧ q ≤ k ∨ Apart S.model P (h, q) (i, k) ∨ h = j ∧ l < q ∨ Apart S.model P (j, l) (h, q)) →
+      (∀ n, l ≤ (follow obeys E n).1.pos j → k < (follow obeys E n).1.pos i) ∧
+      ∀ n later, k < (follow obeys E n).1.pos i → n ≤ later → (follow obeys E later).1.pos j ≤ l →
+        (run later).memory (S.site j).1 space byte = (run n).memory (S.site j).1 space byte ∧
+        (space = .lds → ∀ cache value, (run later).Visible (S.site j).1 cache .lds byte value ↔ value = (run n).lds (S.site j).1 byte) := by
   intro i k j l space byte shared read apart others
   have calm (calm : Pending → Prop) (h : ι) (q : Nat) (use : Use) (used : uses h q space byte use) (writes : use ≠ .read)
       (shared : space = .lds → (S.site h).1 = (S.site j).1) : h = i ∧ q ≤ k ∨ Apart S.model P (h, q) (i, k) ∨ h = j ∧ l < q ∨
@@ -280,6 +289,9 @@ theorem hand_off_expected : HandOffExpected := by
   have now : (run later).lds (S.site j).1 byte = (run n).lds (S.site j).1 byte := same
   rw [← now]
   exact visible_only (fun w => quiet after before _ w fun _ => rfl) cache value
+
+theorem hand_off_expected : HandOffExpected := fun _ _ _ _ _ _ _ _ _ _ _ obeys plan covers _ E =>
+  ⟨fun n => (follow obeys E n).1, follow_run obeys E, fun n => (follow obeys E n).2.stage, hand_off obeys plan covers E⟩
 
 open Lowering.Rows in
 /-- Turns that add 0. -/

@@ -253,6 +253,8 @@ REQUIRED = [
 
 # `lean` and `instr` rows of `coverage.tsv` with a difference, and their classes. They hold for both targets.
 ROWS = {
+    "bar": "barrier-late-wait barrier-shared-wave",
+    "cpAsyncArrive": "expect-after-copy",
     "cvt": "exact-values",
     "cvtFromF8x2": "exact-values",
     "cvtPack": "exact-values",
@@ -262,6 +264,9 @@ ROWS = {
     "ffmaMix": "exact-values",
     "fmax3": "exact-values",
     "fsetp": "exact-values",
+    "lean/Reconstruct/DlfDrf/FwdPipe2D.lean": "pipeline-waves",
+    "lean/Reconstruct/DlfDrf/Mqa2LoopModel.lean": "pipeline-waves",
+    "lean/Reconstruct/DlfDrf/MqaPipeModel.lean": "pipeline-waves",
     "redux": "exact-values",
     "wgmma": "exact-values",
 }

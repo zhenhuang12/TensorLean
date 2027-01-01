@@ -35,7 +35,7 @@ theorem meets_of {Value Out : Type} {regs : MeetingRegs} {body : List Instr} {vr
           (fun other => r.exec[other] && decide (members other = members lane)) (out done)) →
       post r final) : Meets regs body vregs sregs sites post := by
   intro program target start loop top bottom leave stop all low fits meeting w running here arrived some_
-  obtain ⟨list, gathered, done, final, value, walk, spaced, before, ready, holds, after, exec, -, -⟩ :=
+  obtain ⟨list, gathered, done, final, value, walk, spaced, before, ready, holds, after, exec, -⟩ :=
     sites_expected program target all regs.s regs.c regs.entered regs.scratch start loop top bottom leave stop body vregs
       sregs operands out result low fits row meeting w running here arrived some_
   have place : ∀ lane : Fin 64, w.regs.exec[lane] = true → ∃ site, WaitsAt sites w.regs lane site := fun lane on => by
@@ -115,7 +115,7 @@ theorem site_reduce_float_expected : SiteReduceFloatExpected := by
     (regs.c + 4) (regs.c + 2) (.vgpr (regs.c + 1)) value apart avoids avoidsTemp (by omega) (by omega) (by omega)
     avoidsSource (by simp) (by simp) (fun _ same => by cases same),
     fun r => ⟨fun lane => r.vsrc lane (.vgpr (regs.c + 1)), fun _ => rfl⟩⟩ ?_
-  intro r gathered done final value place facts ready holds members operand values given numbers lane site waits dst same
+  intro r gathered done final value place facts ready holds members operand values given lane site waits dst same numbers
   obtain ⟨on, -, delivered⟩ := facts lane site waits
   rw [delivered.1 (dst, .vgpr (regs.c + 4)) (by simp [SyncSite.site, same])]
   refine holds members (fun lane site waits => (given lane site waits).1) lane on lane (by simp [on]) values
@@ -127,7 +127,7 @@ theorem site_reduce_float_expected : SiteReduceFloatExpected := by
     rw [← ready other, (given other site' waits').2 a found]
     exact (facts other site' waits').2.1.1 (regs.c + 1, a) (by simp [SyncSite.site, found])
   rw [moved]
-  exact numbers other live
+  exact numbers other inside
 
 set_option maxHeartbeats 1600000 in
 theorem site_elect_expected : SiteElectExpected := by

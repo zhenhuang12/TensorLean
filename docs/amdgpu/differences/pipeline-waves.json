@@ -1,0 +1,22 @@
+{
+  "title": "流水线按 wave 和计数器陈述，不按 PTX 的线程和屏障对象",
+  "modules": [
+    "AMDGPU/Reconstruct/PipelineRowsSpec.lean",
+    "AMDGPU/Reconstruct/StreamsSpec.lean"
+  ],
+  "scopes": {
+    "pipelines": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "rows": [
+        "lean/Reconstruct/DlfDrf/FwdPipe2D.lean",
+        "lean/Reconstruct/DlfDrf/MqaPipeModel.lean",
+        "lean/Reconstruct/DlfDrf/Mqa2LoopModel.lean"
+      ],
+      "included": "同样形状的流水线：相同的环、槽数、循环次数和使用条件，wave 数和 tile 大小任意。结论含调度条件、无死锁、有界终止、公平终止、无竞争、逐 tile 交接和结束时的内容。",
+      "excluded": "PTX 模型中 384 或 640 个线程各自的动作表，逐线程和逐字节的到达数，以及拷贝与发出它的线程异步完成的执行。没有定理把这些动作表换算成 AMD 的动作表。"
+    }
+  }
+}

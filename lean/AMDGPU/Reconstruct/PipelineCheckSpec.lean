@@ -140,4 +140,18 @@ def ListingCasesExpected : Prop :=
   -- a wait for the phase of the last arrival, without an arrival
   accepted [[fill 0], [(.round 0, 0)]] [1] [1] = false ∧ accepted [[fill 0, (.round 0, 0)]] [1] [1] = true
 
+/-- Wave 1 never waits itself for phase 0 of counter 0. It learns of its end from wave 0, through counter 1. -/
+def toldListing : Listing where
+  waves := [[(.arrive 0 1, 0), (.parity 0 0, 0), (.arrive 1 1, 0), (.arrive 0 1, 1)], [(.parity 1 0, 0), (.parity 0 1, 1)]]
+  need := [1, 1]
+  phases := [2, 1]
+
+/-- The condition of the PTX model is a case of the one in `Scheduled`, so `check` also accepts every listing that meets the other conditions and is
+`WellNumbered`. It accepts more, as `WellNumberedHB` does, and what follows about progress and the end is the same. -/
+def NumberedExpected : Prop :=
+  (∀ (ι : Type) [Fintype ι] (M : Model ι) (P : Model.Plan ι), M.WellNumbered P → ∀ i k o p, M.act (i, k) = some (.parity o p) →
+    p % 2 = P.num (i, k) % 2 ∧ (P.num (i, k) = 0 ∨ ∃ w, M.Waits o w ∧ P.num (i, k) ≤ P.num w + 1 ∧
+      ∃ earlier < k, w = (i, earlier) ∨ M.Before P w (i, earlier))) ∧
+  toldListing.check = true ∧ ¬toldListing.model.WellNumbered toldListing.plan
+
 end AMDGPU.Pipeline

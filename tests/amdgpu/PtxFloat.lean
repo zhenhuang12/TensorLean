@@ -1,6 +1,7 @@
 import AMDGPU.Lowering.Instr.ConvertFloatSpec
 import AMDGPU.Lowering.Instr.Ideal
 import AMDGPU.Lowering.Instr.OcpBytesSpec
+import AMDGPU.Lowering.Instr.SyncRow
 import PtxSem.Semantics.ThreadStep
 import PtxSem.Semantics.WarpStep
 
@@ -12,9 +13,12 @@ once.
 
 `setp`, `cvt`, the packed conversions and `redux.sync` of `.f32` have a theorem `…_step` for the PTX result and a theorem
 `…_result`, which takes the relation of the registered AMDGPU statement and gives that result, rounded once where it is a float.
+
+`group_verdict` says that `verdict` is the `.sync` branch of PTX `group`, with its errors and waits. `redux_integer_agrees` and
+`redux_float_agrees` put a whole `redux.sync` together.
 -/
 
-open PtxSem.Semantics (ExtReal FTy FMods Val Operand Reg Thread CTAShared Launch exec badFloat withSome)
+open PtxSem.Semantics (ExtReal FTy FMods Val Operand Reg Thread CTAShared LaneState Launch Waiting exec badFloat withSome)
 open Spec.Numerics (FloatFormat)
 
 namespace AMDGPU.Lowering.Rows
@@ -1023,11 +1027,11 @@ theorem redux_magnitude (word : Word) : order (F32.decode (0x7fffffff &&& word))
     cases negative <;> simp [F32.signed, abs_of_nonneg nonneg]
 
 /-- The least or the largest of the places. -/
-def extreme (least : Bool) (places : List Line) : Option Line := if least then places.min? else places.max?
+def extremeLine (least : Bool) (places : List Line) : Option Line := if least then places.min? else places.max?
 
 omit [FloorRing 𝕜] [Spec.Transcendental 𝕜] in
 theorem cast_extreme (least : Bool) (places : List Line) :
-    (if least then (places.map (cast 𝕜)).min? else (places.map (cast 𝕜)).max?) = (extreme least places).map (cast 𝕜) := by
+    (if least then (places.map (cast 𝕜)).min? else (places.map (cast 𝕜)).max?) = (extremeLine least places).map (cast 𝕜) := by
   have monotone := (cast_strictMono (𝕜 := 𝕜)).monotone
   have small (rest : List Line) (first : Line) :
       (rest.map (cast 𝕜)).foldl min (cast 𝕜 first) = cast 𝕜 (rest.foldl min first) := by
@@ -1048,7 +1052,7 @@ theorem cast_extreme (least : Bool) (places : List Line) :
 
 /-- The PTX result for the operands of the members: the least or the largest one, or that of the magnitudes. A NaN has no place. -/
 def reduced (least abs : Bool) (values : List Value) : Option Line :=
-  (values.mapM order).bind fun places => extreme least (if abs then places.map absLine else places)
+  (values.mapM order).bind fun places => extremeLine least (if abs then places.map absLine else places)
 
 theorem places_of {lanes : List (Fin 64)} {value : Fin 64 → Value} : ∀ {places : List Line},
     (lanes.map value).mapM order = some places →
@@ -1078,7 +1082,7 @@ theorem redux_result {least abs : Bool} {lanes : List (Fin 64)} {word : Fin 64 �
     (is : reduced least abs (lanes.map fun lane => F32.decode (word lane)) = some p) : order (F32.decode out) = some p := by
   obtain ⟨places, read, result⟩ := Option.bind_eq_some_iff.mp is
   obtain ⟨each, rfl⟩ := places_of read
-  rw [← result, extreme]
+  rw [← result, extremeLine]
   cases abs with
   | false => exact holds _ each
   | true =>
@@ -1104,7 +1108,7 @@ theorem redux_refused (least abs : Bool) (first : Value) (rest : List Value) :
   | some p =>
     cases rest.mapM order with
     | none => simp
-    | some places => cases least <;> cases abs <;> simp [extreme]
+    | some places => cases least <;> cases abs <;> simp [extremeLine]
 
 omit [Field 𝕜] [LinearOrder 𝕜] [IsStrictOrderedRing 𝕜] [FloorRing 𝕜] [Spec.Transcendental 𝕜] in
 theorem mapM_known {α β ε : Type} {read : α → Except ε β} {value : α → β} : ∀ {list : List α},
@@ -1169,8 +1173,8 @@ theorem redux_step (L : Launch 𝕜) (least abs : Bool) (t : PtxSem.Semantics.IT
   cases read : ((first :: rest).map x).mapM order with
   | none => simp only [reduced, read, Option.map_none, Option.bind_none]; rfl
   | some places =>
-    have some_ : ∃ p, extreme least (if abs then places.map absLine else places) = some p := by
-      cases found : extreme least (if abs then places.map absLine else places) with
+    have some_ : ∃ p, extremeLine least (if abs then places.map absLine else places) = some p := by
+      cases found : extremeLine least (if abs then places.map absLine else places) with
       | some p => exact ⟨p, rfl⟩
       | none =>
         have missing : reduced least abs ((first :: rest).map x) = none := by rw [reduced, read]; exact found
@@ -1185,6 +1189,539 @@ theorem redux_step (L : Launch 𝕜) (least abs : Bool) (t : PtxSem.Semantics.IT
     simp only [Option.map_some, magnitude, cast_extreme, found, reduced, read, Option.bind_some, pure, Except.pure]
     rw [mapM_known (value := fun lane => (lane.1, lane.2.th.set (dst lane) (.num .fp32 (cast 𝕜 p)))) (list := first :: rest) ?writes]
     case writes => intro lane member; rw [is lane member]
+
+/-! ### The lanes of a `.sync` collective -/
+
+/-- The `.sync` collectives of PTX, up to `Instr.pairs`. -/
+inductive SyncOp where
+  | shuffle (mode : PtxSem.Semantics.ShflMode)
+  | elect
+  | meet
+  | vote (mode : PtxSem.Semantics.VoteMode)
+  | ballot
+  | redux (op : PtxSem.Semantics.ReduxOp) (abs : Bool) (type : PtxSem.Semantics.ITy)
+  deriving DecidableEq
+
+def syncOp : PtxSem.Semantics.Instr → Option SyncOp
+  | .shfl mode .. => some (.shuffle mode)
+  | .elect .. => some .elect
+  | .warpSync .. => some .meet
+  | .vote mode .. => some (.vote mode)
+  | .ballot .. => some .ballot
+  | .redux op abs type .. => some (.redux op abs type)
+  | _ => none
+
+theorem sync_collective (instr : PtxSem.Semantics.Instr) : instr.collective? = some false ↔ (syncOp instr).isSome := by
+  cases instr <;> simp [PtxSem.Semantics.Instr.collective?, syncOp]
+
+theorem sync_pairs {instr other : PtxSem.Semantics.Instr} {op : SyncOp} (is : syncOp instr = some op) :
+    other.pairs instr = true ↔ syncOp other = some op := by
+  cases instr <;> simp only [syncOp, Option.some.injEq, reduceCtorEq] at is <;> subst is <;>
+    cases other <;> simp [PtxSem.Semantics.Instr.pairs, syncOp, and_assoc]
+
+/-- What a lane does in PTX, in the terms of `verdict`. A lane at an `.aligned` collective has not come. The member mask is an
+integer of 32 bits, as a register holds it. -/
+def Seen (seen : LaneState 𝕜) (state : LaneAt SyncOp) : Prop :=
+  match seen with
+  | .absent => state = .absent
+  | .exited => state = .exited
+  | .busy => state = .busy
+  | .waiting w =>
+    match syncOp w.instr with
+    | none => state = .busy
+    | some op => ∃ members : Word, w.mask = some members.toNat ∧ state = .waiting op members
+
+abbrev Joined (𝕜 : Type) := List (ℕ × Waiting 𝕜)
+
+/-- The lanes of `joined` wait for `op`, and are those of `found`. -/
+def Joins (seen : ℕ → LaneState 𝕜) (base : ℕ) (op : SyncOp) (found : List (Fin 32)) (joined : Joined 𝕜) : Prop :=
+  joined.map Prod.fst = found.map (fun lane => base + lane.val) ∧
+    ∀ member ∈ joined, seen member.1 = .waiting member.2 ∧ syncOp member.2.instr = some op
+
+omit [Field 𝕜] [LinearOrder 𝕜] [IsStrictOrderedRing 𝕜] [FloorRing 𝕜] [Spec.Transcendental 𝕜] in
+/-- A loop over the members whose body does what `Verdict.collect` does for one lane. -/
+theorem collect_loop {seen : ℕ → LaneState 𝕜} {base : ℕ} {lanes : Fin 32 → LaneAt SyncOp} {elect : Bool} {op : SyncOp} {members : Word}
+    {f : ℕ → Option (Option (Joined 𝕜)) × Joined 𝕜 → Except String (ForInStep (Option (Option (Joined 𝕜)) × Joined 𝕜))}
+    (other : ∀ (lane : Fin 32) joined, members.getLsbD lane = false → f lane (none, joined) = .ok (.yield (none, joined)))
+    (absent : ∀ (lane : Fin 32) joined, members.getLsbD lane = true → lanes lane = .absent → ∃ why, f lane (none, joined) = .error why)
+    (exited : ∀ (lane : Fin 32) joined, members.getLsbD lane = true → lanes lane = .exited →
+      f lane (none, joined) = .ok (if elect then .done (some none, joined) else .yield (none, joined)))
+    (busy : ∀ (lane : Fin 32) joined, members.getLsbD lane = true → lanes lane = .busy → f lane (none, joined) = .ok (.done (some none, joined)))
+    (unpaired : ∀ (lane : Fin 32) joined op' mask, members.getLsbD lane = true → lanes lane = .waiting op' mask → op' ≠ op →
+      f lane (none, joined) = .ok (.done (some none, joined)))
+    (differs : ∀ (lane : Fin 32) joined mask, members.getLsbD lane = true → lanes lane = .waiting op mask → mask ≠ members →
+      ∃ why, f lane (none, joined) = .error why)
+    (joins : ∀ (lane : Fin 32) joined, members.getLsbD lane = true → lanes lane = .waiting op members →
+      ∃ w, seen (base + lane) = .waiting w ∧ syncOp w.instr = some op ∧
+        f lane (none, joined) = .ok (.yield (none, joined ++ [(base + lane.val, w)]))) :
+    ∀ (rest found : List (Fin 32)) (joined : Joined 𝕜), Joins seen base op found joined →
+      match Verdict.collect elect op members lanes rest found with
+      | .wrong => ∃ why, forIn (rest.map Fin.val) (none, joined) f = .error why
+      | .wait => ∃ joined', forIn (rest.map Fin.val) (none, joined) f = .ok (some none, joined')
+      | .go found' => ∃ joined', forIn (rest.map Fin.val) (none, joined) f = .ok (none, joined') ∧ Joins seen base op found' joined' := by
+  intro rest
+  induction rest with
+  | nil => intro found joined good; exact ⟨joined, rfl, good⟩
+  | cons lane rest known =>
+    intro found joined good
+    rw [Verdict.collect, List.map_cons, List.forIn_cons]
+    cases member : members.getLsbD lane with
+    | false => rw [other lane joined member]; exact known found joined good
+    | true =>
+      simp only [ite_true]
+      cases at_ : lanes lane with
+      | absent => obtain ⟨why, fails⟩ := absent lane joined member at_; exact ⟨why, by rw [fails]; rfl⟩
+      | busy => exact ⟨joined, by rw [busy lane joined member at_]; rfl⟩
+      | exited =>
+        rw [exited lane joined member at_]
+        cases elect with
+        | true => exact ⟨joined, rfl⟩
+        | false => exact known found joined good
+      | waiting op' mask =>
+        dsimp only
+        by_cases paired : op' = op
+        · subst paired
+          rw [ite_eq_right (not_not.mpr rfl)]
+          by_cases same : mask = members
+          · subst same
+            rw [ite_eq_right (not_not.mpr rfl)]
+            obtain ⟨w, waits, is, next⟩ := joins lane joined member at_
+            rw [next]
+            refine known (found ++ [lane]) _ ⟨by simp [good.1], fun entry inside => ?_⟩
+            rcases List.mem_append.mp inside with old | new
+            · exact good.2 entry old
+            · rw [List.mem_singleton.mp new]; exact ⟨waits, is⟩
+          · rw [ite_eq_left same]
+            obtain ⟨why, fails⟩ := differs lane joined mask member at_ same
+            exact ⟨why, by rw [fails]; rfl⟩
+        · rw [ite_eq_left paired]
+          exact ⟨joined, by rw [unpaired lane joined op' mask member at_ paired]; rfl⟩
+
+omit [Field 𝕜] [LinearOrder 𝕜] [IsStrictOrderedRing 𝕜] [FloorRing 𝕜] [Spec.Transcendental 𝕜] in
+/-- PTX lets a lane go, waits, or has an error exactly as `verdict` says. -/
+theorem group_verdict {seen : ℕ → LaneState 𝕜} {lanes : Fin 32 → LaneAt SyncOp} {base : ℕ} (whole : base % 32 = 0)
+    (shows : ∀ lane : Fin 32, Seen (seen (base + lane)) (lanes lane)) {lane : Fin 32} {op : SyncOp} {members : Word}
+    (waits : lanes lane = .waiting op members) :
+    match verdict (decide (op = .elect)) lanes lane with
+    | .wrong => ∃ why, PtxSem.Semantics.group seen (base + lane) = .error why
+    | .wait => PtxSem.Semantics.group seen (base + lane) = .ok none
+    | .go found => ∃ joined, PtxSem.Semantics.group seen (base + lane) = .ok (some joined) ∧ Joins seen base op found joined := by
+  have small := lane.isLt
+  have low : (base + lane.val) % 32 = lane.val := by omega
+  have high : (base + lane.val) / 32 * 32 = base := by omega
+  have at_ (l : Fin 32) : match lanes l with
+      | .absent => seen (base + l) = .absent
+      | .exited => seen (base + l) = .exited
+      | .busy => seen (base + l) = .busy ∨ ∃ w, seen (base + l) = .waiting w ∧ syncOp w.instr = none
+      | .waiting op mask => ∃ w, seen (base + l) = .waiting w ∧ syncOp w.instr = some op ∧ w.mask = some mask.toNat := by
+    have shown := shows l
+    unfold Seen at shown
+    cases is : seen (base + l) with
+    | waiting w =>
+      rw [is] at shown
+      dsimp only at shown
+      cases kind : syncOp w.instr with
+      | none => rw [kind] at shown; dsimp only at shown; rw [shown]; exact .inr ⟨w, rfl, kind⟩
+      | some op => rw [kind] at shown; obtain ⟨mask, named, shown⟩ := shown; rw [shown]; exact ⟨w, rfl, kind, named⟩
+    | _ => rw [is] at shown; dsimp only at shown; rw [shown]; first | done | exact .inl rfl
+  have own := at_ lane
+  rw [waits] at own
+  obtain ⟨w, is, kind, named⟩ := own
+  have collective : w.instr.collective? = some false := (sync_collective _).mpr (by rw [kind]; rfl)
+  have bit (l : Fin 32) : members.toNat.testBit l = members.getLsbD l := rfl
+  have electing : (w.instr matches .elect ..) = decide (op = .elect) := by
+    cases instr : w.instr <;> rw [instr] at kind <;> simp only [syncOp, Option.some.injEq, reduceCtorEq] at kind <;> subst kind <;> rfl
+  cases inside : members.getLsbD lane with
+  | false =>
+    rw [verdict, waits]
+    simp only [inside, Bool.false_eq_true, ite_false]
+    unfold PtxSem.Semantics.group
+    simp only [is, collective, named, low, bit, inside]
+    exact ⟨_, rfl⟩
+  | true =>
+    have range : List.range 32 = (List.finRange 32).map Fin.val := by decide
+    have body : ∃ f : ℕ → Option (Option (Joined 𝕜)) × Joined 𝕜 → Except String (ForInStep (Option (Option (Joined 𝕜)) × Joined 𝕜)),
+        PtxSem.Semantics.group seen (base + lane) =
+          (do
+            let after ← forIn ((List.finRange 32).map Fin.val) (none, []) f
+            match after.1 with
+            | some result => pure result
+            | none => pure (some after.2)) ∧
+        ∀ (l : Fin 32) joined, f l (none, joined) =
+          if members.getLsbD l then
+            match seen (base + l) with
+            | .absent => .error "member mask names a lane beyond the CTA"
+            | .exited => .ok (if decide (op = .elect) then .done (some none, joined) else .yield (none, joined))
+            | .busy => .ok (.done (some none, joined))
+            | .waiting w' => if !w'.instr.pairs w.instr then .ok (.done (some none, joined)) else
+              if w'.mask ≠ some members.toNat then .error "lanes of a warp collective differ in member mask"
+              else .ok (.yield (none, joined ++ [(base + l.val, w')]))
+          else .ok (.yield (none, joined)) := by
+      refine ⟨fun l state =>
+        if members.toNat.testBit l then
+          match seen (base + l) with
+          | .absent => do
+            throw "member mask names a lane beyond the CTA"
+            pure (.yield (none, state.2))
+          | .exited => if w.instr matches .elect .. then pure (.done (some none, state.2)) else pure (.yield (none, state.2))
+          | .busy => pure (.done (some none, state.2))
+          | .waiting w' =>
+            if !w'.instr.pairs w.instr then pure (.done (some none, state.2)) else
+              if w'.mask ≠ some members.toNat then do
+                throw "lanes of a warp collective differ in member mask"
+                pure (.yield (none, state.2 ++ [(base + l, w')]))
+              else pure (.yield (none, state.2 ++ [(base + l, w')]))
+        else pure (.yield (none, state.2)), ?_, ?_⟩
+      · unfold PtxSem.Semantics.group
+        simp only [is, collective, named, low, high, bit, inside, range, Bool.not_true, Bool.false_eq_true, ite_false]
+        refine congrArg₂ Except.bind (congrArg (forIn _ _) (funext fun l => funext fun state => ?_)) (funext fun after => ?_)
+        · cases members.toNat.testBit l with
+          | false => rfl
+          | true =>
+            cases seen (base + l) <;> rfl
+        · cases after.1 <;> rfl
+      · intro l joined
+        simp only [bit, electing]
+        cases members.getLsbD l with
+        | false => rfl
+        | true =>
+          simp only [ite_true]
+          cases seen (base + l) with
+          | exited => by_cases kind : op = .elect <;> simp [kind] <;> rfl
+          | waiting w' =>
+            dsimp only
+            split_ifs <;> rfl
+          | _ => rfl
+    obtain ⟨f, whole, step⟩ := body
+    have loop := collect_loop (seen := seen) (base := base) (lanes := lanes) (elect := decide (op = .elect)) (op := op) (members := members) (f := f)
+      (fun l joined off => by rw [step, off]; rfl)
+      (fun l joined on here => by have known := at_ l; rw [here] at known; rw [step, on, known]; exact ⟨_, rfl⟩)
+      (fun l joined on here => by have known := at_ l; rw [here] at known; rw [step, on, known]; rfl)
+      (fun l joined on here => by
+        have known := at_ l
+        rw [here] at known
+        rcases known with known | ⟨w', known, free⟩
+        · rw [step, on, known]; rfl
+        · have apart : w'.instr.pairs w.instr = false := by
+            rw [Bool.eq_false_iff, Ne, sync_pairs kind, free]; exact Option.some_ne_none op |>.symm
+          rw [step, on, known]; simp only [apart]; rfl)
+      (fun l joined op' mask on here different => by
+        have known := at_ l
+        rw [here] at known
+        obtain ⟨w', known, kind', -⟩ := known
+        have apart : w'.instr.pairs w.instr = false := by
+          rw [Bool.eq_false_iff, Ne, sync_pairs kind, kind']; exact fun same => different (Option.some.inj same)
+        rw [step, on, known]; simp only [apart]; rfl)
+      (fun l joined mask on here different => by
+        have known := at_ l
+        rw [here] at known
+        obtain ⟨w', known, kind', named'⟩ := known
+        have paired : w'.instr.pairs w.instr = true := (sync_pairs kind).mpr kind'
+        have unlike : ¬mask.toNat = members.toNat := fun same => different (BitVec.eq_of_toNat_eq same)
+        rw [step, on, known]
+        simp only [paired, named', ite_true, Bool.not_true, Bool.false_eq_true, ite_false, ne_eq, Option.some.injEq, unlike, not_false_eq_true]
+        exact ⟨_, rfl⟩)
+      (fun l joined on here => by
+        have known := at_ l
+        rw [here] at known
+        obtain ⟨w', known, kind', named'⟩ := known
+        have paired : w'.instr.pairs w.instr = true := (sync_pairs kind).mpr kind'
+        refine ⟨w', known, kind', ?_⟩
+        rw [step, on, known]
+        simp only [paired, named', ite_true, Bool.not_true, Bool.false_eq_true, ite_false, ne_eq, not_true_eq_false])
+      (List.finRange 32) [] [] ⟨rfl, fun member inside => absurd inside List.not_mem_nil⟩
+    rw [verdict, waits]
+    simp only [inside, ite_true]
+    rw [whole]
+    cases result : Verdict.collect (decide (op = .elect)) op members lanes (List.finRange 32) [] with
+    | wrong => rw [result] at loop; obtain ⟨why, fails⟩ := loop; exact ⟨why, by rw [fails]; rfl⟩
+    | wait => rw [result] at loop; obtain ⟨joined, stops⟩ := loop; dsimp only; rw [stops]; rfl
+    | go found => rw [result] at loop; obtain ⟨joined, ends, good⟩ := loop; exact ⟨joined, by rw [ends]; rfl, good⟩
+
+omit [Field 𝕜] [LinearOrder 𝕜] [IsStrictOrderedRing 𝕜] [FloorRing 𝕜] [Spec.Transcendental 𝕜] in
+/-- The same for the lanes of a wave, whose first thread is `start`. The lanes that PTX performs the collective for are those of
+`performedWith`, which the rows of `SyncRowSpec` name. -/
+theorem wave_group {seen : ℕ → LaneState 𝕜} {state : Fin 64 → LaneAt SyncOp} {start : ℕ} (whole : start % 32 = 0)
+    (shows : ∀ lane : Fin 64, Seen (seen (start + lane)) (state lane)) {lane : Fin 64} {op : SyncOp} {members : Word}
+    (waits : state lane = .waiting op members) :
+    match verdictAt (decide (op = .elect)) state lane with
+    | .wrong => ∃ why, PtxSem.Semantics.group seen (start + lane) = .error why
+    | .wait => PtxSem.Semantics.group seen (start + lane) = .ok none
+    | .go _ => ∃ joined, PtxSem.Semantics.group seen (start + lane) = .ok (some joined) ∧
+        joined.map Prod.fst = (performedWith (decide (op = .elect)) state lane).map (fun other => start + other.val) ∧
+        ∀ member ∈ joined, seen member.1 = .waiting member.2 ∧ syncOp member.2.instr = some op := by
+  have small := lane.isLt
+  have at_ : start + lane.val = (start + lane.val / 32 * 32) + lane.val % 32 := by omega
+  have known := group_verdict (seen := seen) (base := start + lane.val / 32 * 32) (lane := ⟨lane.val % 32, by omega⟩) (op := op) (members := members)
+    (lanes := fun l : Fin 32 => state ⟨lane.val / 32 * 32 + l.val, by omega⟩) (by omega)
+    (fun l => by rw [Nat.add_assoc]; exact shows ⟨lane.val / 32 * 32 + l.val, by omega⟩)
+    (by rw [← waits]; exact congrArg state (Fin.ext (by simp only; omega)))
+  rw [at_]
+  change match verdictAt (decide (op = .elect)) state lane with
+    | .wrong => _ | .wait => _ | .go found => _ at known
+  cases result : verdictAt (decide (op = .elect)) state lane with
+  | wrong => rw [result] at known; exact known
+  | wait => rw [result] at known; exact known
+  | go found =>
+    rw [result] at known
+    obtain ⟨joined, ends, threads, waiting⟩ := known
+    refine ⟨joined, ends, threads.trans ?_, waiting⟩
+    unfold performedWith
+    simp only [result, List.map_map]
+    exact List.map_congr_left fun other _ => by simp only [Function.comp_apply]; omega
+
+omit [Field 𝕜] [LinearOrder 𝕜] [IsStrictOrderedRing 𝕜] [FloorRing 𝕜] [Spec.Transcendental 𝕜] in
+/-- A lane whose mask has no integer value is an error in PTX. -/
+theorem group_without_mask {seen : ℕ → LaneState 𝕜} {thread : ℕ} {w : Waiting 𝕜} {op : SyncOp} (waits : seen thread = .waiting w)
+    (is : syncOp w.instr = some op) (none_ : w.mask = none) : ∃ why, PtxSem.Semantics.group seen thread = .error why := by
+  have collective : w.instr.collective? = some false := (sync_collective _).mpr (by rw [is]; rfl)
+  unfold PtxSem.Semantics.group
+  simp only [waits, collective, none_]
+  exact ⟨_, rfl⟩
+
+omit [Field 𝕜] [LinearOrder 𝕜] [IsStrictOrderedRing 𝕜] [FloorRing 𝕜] [Spec.Transcendental 𝕜] in
+/-- The members take the values of their lanes. -/
+theorem joined_values {α : Type} (value : Fin 64 → α) {start : ℕ} {lanes : List (Fin 64)} {joined : Joined 𝕜}
+    (threads : joined.map Prod.fst = lanes.map fun other => start + other.val) :
+    ∃ held : ℕ × Waiting 𝕜 → α, joined.map held = lanes.map value ∧ ∀ member ∈ joined, ∃ other : Fin 64, member.1 = start + other.val ∧ held member = value other := by
+  let at_ (thread : ℕ) : α := if small : thread - start < 64 then value ⟨thread - start, small⟩ else value 0
+  have read (other : Fin 64) : at_ (start + other.val) = value other := by
+    have near : start + other.val - start = other.val := by omega
+    simp only [at_, near, other.isLt, dite_true]
+  refine ⟨fun member => at_ member.1, ?_, fun member inside => ?_⟩
+  · have mapped := congrArg (List.map at_) threads
+    rw [List.map_map, List.map_map] at mapped
+    exact mapped.trans (List.map_congr_left fun other _ => read other)
+  · obtain ⟨other, -, here⟩ := List.mem_map.mp (threads ▸ List.mem_map_of_mem (f := Prod.fst) inside)
+    exact ⟨other, here.symm, by dsimp only; rw [← here, read]⟩
+
+/-- A lane that goes is one of those that PTX performs the collective for. -/
+theorem performed_self {elect : Bool} {state : Fin 64 → LaneAt SyncOp} {lane : Fin 64} {op : SyncOp} {members : Word}
+    (waits : state lane = .waiting op members) {found : List (Fin 32)} (goes : verdictAt elect state lane = .go found) :
+    lane ∈ performedWith elect state lane := by
+  obtain ⟨inside, -, sorted⟩ := (verdict_at elect state lane _ _ waits found).mp goes
+  unfold performedWith
+  simp only [goes]
+  refine List.mem_map.mpr ⟨⟨lane.val % 32, by omega⟩, ?_, Fin.ext (by simp only; omega)⟩
+  rw [sorted]
+  refine List.mem_filter.mpr ⟨List.mem_finRange _, ?_⟩
+  have here : state ⟨lane.val / 32 * 32 + lane.val % 32, by omega⟩ = .waiting op members := by
+    rw [← waits]; exact congrArg state (Fin.ext (by simp only; omega))
+  simp only [inside, here, decide_true, Bool.and_self]
+
+/-! Cases of the rule. Lanes 0 and 1 are at the same collective or are elsewhere, and the others are not in the CTA. -/
+
+/-- Lane 0 waits with the mask `own`, and lane 1 does `other`. -/
+def twoLanes (own : Word) (other : LaneAt Unit) : Fin 32 → LaneAt Unit
+  | 0 => .waiting () own
+  | 1 => other
+  | _ => .absent
+
+-- Both name both.
+example : verdict false (twoLanes 3 (.waiting () 3)) 0 = .go [0, 1] := by decide
+-- The member has exited, which `elect.sync` waits for.
+example : verdict false (twoLanes 3 .exited) 0 = .go [0] ∧ verdict true (twoLanes 3 .exited) 0 = .wait := by decide
+-- The member has not come.
+example : verdict false (twoLanes 3 .busy) 0 = .wait := by decide
+-- A mask beyond the CTA, one without the lane, and a member with another mask.
+example : verdict false (twoLanes 7 (.waiting () 7)) 0 = .wrong := by decide
+example : verdict false (twoLanes 2 (.waiting () 2)) 0 = .wrong ∧ verdict false (twoLanes 0 (.waiting () 0)) 0 = .wrong := by decide
+example : verdict false (twoLanes 3 (.waiting () 1)) 0 = .wrong := by decide
+-- Lane 0 alone has its mask 1, which lane 1 names too.
+example : verdict false (twoLanes 1 (.waiting () 1)) 0 = .go [0] ∧ verdict false (twoLanes 1 (.waiting () 1)) 1 = .wrong := by decide
+
+/-! ### `redux.sync` of integers -/
+
+/-- The operation of PTX. -/
+def Reduction.ptx : Reduction → PtxSem.Semantics.ReduxOp
+  | .add => .add
+  | .min => .min
+  | .max => .max
+  | .and => .and
+  | .or => .or
+  | .xor => .xor
+
+/-- The PTX register and the word have the same 32 bits. -/
+def SameBits (held : Val 𝕜) (word : Word) : Prop := ∃ z : ℤ, held.bits? .w32 = some z ∧ z % 2 ^ 32 = word.toNat
+
+omit [IsStrictOrderedRing 𝕜] [Spec.Transcendental 𝕜] in
+theorem same_words : ∀ {lanes : Joined 𝕜} {held : ℕ × Waiting 𝕜 → Val 𝕜} {word : ℕ × Waiting 𝕜 → Word},
+    (∀ lane ∈ lanes, SameBits (held lane) (word lane)) →
+    ∃ zs : List ℤ, (lanes.map held).mapM (·.bits? .w32) = some zs ∧ zs.map (· % 2 ^ 32) = lanes.map fun lane => ((word lane).toNat : ℤ)
+  | [], _, _, _ => ⟨[], rfl, rfl⟩
+  | lane :: rest, _, _, same => by
+    obtain ⟨z, read, value⟩ := same lane List.mem_cons_self
+    obtain ⟨zs, reads, values⟩ := same_words fun other member => same other (List.mem_cons_of_mem _ member)
+    exact ⟨z :: zs, by rw [List.map_cons, List.mapM_cons, read, reads]; rfl, by rw [List.map_cons, value, values, List.map_cons]⟩
+
+/-- The operation on the operands as PTX reads them. -/
+def combined (op : Reduction) (reads : List ℤ) : Option ℤ :=
+  match op with
+  | .add => some reads.sum
+  | .min => reads.min?
+  | .max => reads.max?
+  | .and => some (reads.foldl (fun a b => (RegWidth.w32.wrap a &&& RegWidth.w32.wrap b : ℕ)) (2 ^ 32 - 1))
+  | .or => some (reads.foldl (fun a b => (RegWidth.w32.wrap a ||| RegWidth.w32.wrap b : ℕ)) 0)
+  | .xor => some (reads.foldl (fun a b => (RegWidth.w32.wrap a ^^^ RegWidth.w32.wrap b : ℕ)) 0)
+
+omit [IsStrictOrderedRing 𝕜] in
+/-- `redux.sync` of integers for the lanes `first :: rest`, which PTX performs together. Every lane gets the result of `Reduction.result`. -/
+theorem redux_integer_step (L : Launch 𝕜) (op : Reduction) (signed abs : Bool) (t : PtxSem.Semantics.ITy)
+    (integer : t.basic ≠ .f) (sign : t.basic = .s ↔ signed = true) (width : t.width = .w32) (first : ℕ × Waiting 𝕜) (rest : Joined 𝕜)
+    (sh : CTAShared 𝕜) (dst : Waiting 𝕜 → Reg (.bits .w32)) (a mask : Waiting 𝕜 → Operand (.bits .w32)) (word : ℕ × Waiting 𝕜 → Word)
+    (is : ∀ lane ∈ first :: rest, lane.2.instr = .redux op.ptx abs t (dst lane.2) (a lane.2) (mask lane.2))
+    (same : ∀ lane ∈ first :: rest, SameBits (lane.2.th.eval (a lane.2)) (word lane)) :
+    ∃ result, op.result signed ((first :: rest).map fun lane => (word lane).toNat) = some result ∧
+      PtxSem.Semantics.performCollective L (first :: rest) sh =
+        .ok ((first :: rest).map fun lane => (lane.1, lane.2.th.set (dst lane.2) (.int result)), sh) := by
+  obtain ⟨zs, reads, values⟩ := same_words (held := fun lane => lane.2.th.eval (a lane.2)) same
+  have signedRead (n : ℕ) : t.read (n : ℤ) = IntType.read ⟨signed, .w32⟩ n := by
+    unfold PtxSem.Semantics.ITy.read IntType.read PtxSem.Semantics.toSigned RegWidth.toSigned
+    rw [width]
+    cases signed with
+    | false => rw [ite_eq_right (fun found => Bool.noConfusion (sign.mp found))]; rfl
+    | true =>
+      rw [ite_eq_left (sign.mpr rfl)]
+      simp only [ite_true, PtxSem.Semantics.Width.bits, RegWidth.bits]
+      norm_cast
+  have operands : zs.map (fun z => t.read (z % 2 ^ 32)) = ((first :: rest).map fun lane => (word lane).toNat).map (IntType.read ⟨signed, .w32⟩) := by
+    have mapped := congrArg (List.map t.read) values
+    rw [List.map_map, List.map_map] at mapped
+    rw [List.map_map]
+    exact mapped.trans (List.map_congr_left fun lane _ => signedRead _)
+  have positive (z : ℤ) : ((z % 2 ^ 32).toNat : ℤ) = z % 2 ^ 32 := Int.toNat_of_nonneg (Int.emod_nonneg _ (by norm_num))
+  have result_ : op.result signed ((first :: rest).map fun lane => (word lane).toNat) =
+      (combined op (zs.map fun z => t.read (z % 2 ^ 32))).map fun z => (z % 2 ^ 32).toNat := by
+    rw [operands]; cases op <;> rfl
+  have some_ : ∃ z, combined op (zs.map fun z => t.read (z % 2 ^ 32)) = some z := by
+    rw [operands]; cases op <;> exact ⟨_, rfl⟩
+  obtain ⟨z, found⟩ := some_
+  refine ⟨(z % 2 ^ 32).toNat, by rw [result_, found]; rfl, ?_⟩
+  unfold PtxSem.Semantics.performCollective
+  simp only [List.head?_cons, is first List.mem_cons_self]
+  rw [mapM_known (value := fun lane => lane.2.th.eval (a lane.2)) (list := first :: rest) ?operands]
+  case operands => intro lane member; rw [is lane member]; rfl
+  simp only [bind, Except.bind, integer, ite_false, reads]
+  have goes : (match op.ptx with
+      | .add => some (zs.map fun z => t.read (z % 2 ^ 32)).sum
+      | .min => (zs.map fun z => t.read (z % 2 ^ 32)).min?
+      | .max => (zs.map fun z => t.read (z % 2 ^ 32)).max?
+      | .and => (zs.map fun z => t.read (z % 2 ^ 32)).foldl (fun a b => (PtxSem.Semantics.bitsOf .w32 a &&& PtxSem.Semantics.bitsOf .w32 b : ℕ)) (2 ^ 32 - 1) |> some
+      | .or => (zs.map fun z => t.read (z % 2 ^ 32)).foldl (fun a b => (PtxSem.Semantics.bitsOf .w32 a ||| PtxSem.Semantics.bitsOf .w32 b : ℕ)) 0 |> some
+      | .xor => (zs.map fun z => t.read (z % 2 ^ 32)).foldl (fun a b => (PtxSem.Semantics.bitsOf .w32 a ^^^ PtxSem.Semantics.bitsOf .w32 b : ℕ)) 0 |> some :
+        Option ℤ) = some z := by rw [← found]; cases op <;> rfl
+  cases op <;> simp only [Reduction.ptx] at goes is ⊢ <;> (try simp only [Option.some.injEq] at goes) <;> simp only [goes, pure, Except.pure] <;>
+    (rw [mapM_known (value := fun lane => (lane.1, lane.2.th.set (dst lane.2) (.int (z % 2 ^ 32)))) (list := first :: rest) ?writes]
+     case writes => intro lane member; rw [is lane member]) <;> simp only [positive]
+
+omit [IsStrictOrderedRing 𝕜] in
+/-- PTX has no result where the register of a member has no exact bits. -/
+theorem redux_integer_refused (L : Launch 𝕜) (op : PtxSem.Semantics.ReduxOp) (abs : Bool) (t : PtxSem.Semantics.ITy)
+    (integer : t.basic ≠ .f) (first : ℕ × Waiting 𝕜) (rest : Joined 𝕜) (sh : CTAShared 𝕜) (dst : Waiting 𝕜 → Reg (.bits .w32))
+    (a mask : Waiting 𝕜 → Operand (.bits .w32))
+    (is : ∀ lane ∈ first :: rest, lane.2.instr = .redux op abs t (dst lane.2) (a lane.2) (mask lane.2))
+    (missing : ∃ lane ∈ first :: rest, (lane.2.th.eval (a lane.2)).bits? .w32 = none) :
+    ∃ why, PtxSem.Semantics.performCollective L (first :: rest) sh = .error why := by
+  have none_ : ∀ lanes : Joined 𝕜, (∃ lane ∈ lanes, (lane.2.th.eval (a lane.2)).bits? .w32 = none) →
+      (lanes.map fun lane => lane.2.th.eval (a lane.2)).mapM (·.bits? .w32) = none := by
+    intro lanes
+    induction lanes with
+    | nil => rintro ⟨_, inside, _⟩; cases inside
+    | cons lane rest known =>
+      rintro ⟨other, inside, lacks⟩
+      rw [List.map_cons, List.mapM_cons]
+      rcases List.mem_cons.mp inside with rfl | later
+      · rw [lacks]; rfl
+      · rw [known ⟨other, later, lacks⟩]; cases (lane.2.th.eval (a lane.2)).bits? .w32 <;> rfl
+  unfold PtxSem.Semantics.performCollective
+  simp only [List.head?_cons, is first List.mem_cons_self]
+  rw [mapM_known (value := fun lane => lane.2.th.eval (a lane.2)) (list := first :: rest) ?operands]
+  case operands => intro lane member; rw [is lane member]; rfl
+  simp only [bind, Except.bind, integer, ite_false, none_ _ missing]
+  exact ⟨_, rfl⟩
+
+omit [IsStrictOrderedRing 𝕜] in
+/-- The whole collective. Where the gate lets a lane go, PTX performs it for the same lanes. The word that `ReduxExpected` gives is
+what every one of them gets in PTX. -/
+theorem redux_integer_agrees (L : Launch 𝕜) (sh : CTAShared 𝕜) (op : Reduction) (signed abs : Bool) (t : PtxSem.Semantics.ITy)
+    (integer : t.basic ≠ .f) (sign : t.basic = .s ↔ signed = true) (width : t.width = .w32) {seen : ℕ → LaneState 𝕜}
+    {state : Fin 64 → LaneAt SyncOp} {start : ℕ} (whole : start % 32 = 0) (shows : ∀ lane : Fin 64, Seen (seen (start + lane)) (state lane))
+    {lane : Fin 64} {members : Word} (waits : state lane = .waiting (.redux op.ptx abs t) members) {found : List (Fin 32)}
+    (goes : verdictAt false state lane = .go found) (dst : Waiting 𝕜 → Reg (.bits .w32)) (a mask : Waiting 𝕜 → Operand (.bits .w32))
+    (value : Fin 64 → Word)
+    (is : ∀ w : Waiting 𝕜, syncOp w.instr = some (.redux op.ptx abs t) → w.instr = .redux op.ptx abs t (dst w) (a w) (mask w))
+    (same : ∀ (other : Fin 64) w, seen (start + other) = .waiting w → syncOp w.instr = some (.redux op.ptx abs t) →
+      SameBits (w.th.eval (a w)) (value other))
+    {out : Word} (gives : op.result signed ((performedWith false state lane).map fun other => (value other).toNat) = some out.toNat) :
+    ∃ joined, PtxSem.Semantics.group seen (start + lane) = .ok (some joined) ∧
+      joined.map Prod.fst = (performedWith false state lane).map (fun other => start + other.val) ∧
+      PtxSem.Semantics.performCollective L joined sh = .ok (joined.map fun member => (member.1, member.2.th.set (dst member.2) (.int out.toNat)), sh) := by
+  have known := wave_group whole shows waits
+  rw [show decide (SyncOp.redux op.ptx abs t = .elect) = false from rfl, goes] at known
+  obtain ⟨joined, ends, threads, waiting⟩ := known
+  refine ⟨joined, ends, threads, ?_⟩
+  obtain ⟨word, words, held⟩ := joined_values value threads
+  cases joined with
+  | nil =>
+    have self := performed_self waits goes
+    rw [List.map_eq_nil_iff.mp threads.symm] at self
+    cases self
+  | cons first rest =>
+    obtain ⟨result, total, performs⟩ := redux_integer_step L op signed abs t integer sign width first rest sh dst a mask word
+      (fun member inside => is member.2 (waiting member inside).2)
+      (fun member inside => by
+        obtain ⟨other, here, equal⟩ := held member inside
+        rw [equal]
+        exact same other member.2 (here ▸ (waiting member inside).1) (waiting member inside).2)
+    have listed := congrArg (List.map BitVec.toNat) words
+    rw [List.map_map, List.map_map] at listed
+    rw [show ((first :: rest).map fun lane => (word lane).toNat) = _ from listed] at total
+    rw [performs, Option.some.inj (total.symm.trans gives)]
+
+/-- The whole collective of `.f32`. `gives` is what `ReduxFloatExpected` gives. Every lane gets that number in PTX. A NaN among the lanes
+that act together is an error in PTX, and one in another group is none. -/
+theorem redux_float_agrees (L : Launch 𝕜) (sh : CTAShared 𝕜) (least abs : Bool) (t : PtxSem.Semantics.ITy) (float : t.basic = .f)
+    {seen : ℕ → LaneState 𝕜} {state : Fin 64 → LaneAt SyncOp} {start : ℕ} (whole : start % 32 = 0)
+    (shows : ∀ lane : Fin 64, Seen (seen (start + lane)) (state lane)) {lane : Fin 64} {members : Word} {op : PtxSem.Semantics.ReduxOp}
+    (kind : op = if least then .min else .max) (waits : state lane = .waiting (.redux op abs t) members) {found : List (Fin 32)}
+    (goes : verdictAt false state lane = .go found) (dst : Waiting 𝕜 → Reg (.bits .w32)) (a mask : Waiting 𝕜 → Operand (.bits .w32))
+    (value : Fin 64 → Word)
+    (is : ∀ w : Waiting 𝕜, syncOp w.instr = some (.redux op abs t) → w.instr = .redux op abs t (dst w) (a w) (mask w))
+    (same : ∀ (other : Fin 64) w, seen (start + other) = .waiting w → syncOp w.instr = some (.redux op abs t) →
+      SameElement .f32 false (w.th.eval (a w)) (F32.decode (value other)))
+    {out : Word}
+    (gives : ∀ values : Fin 64 → Line,
+      (∀ other ∈ performedWith false state lane, order (F32.decode (if abs then 0x7fffffff &&& value other else value other)) = some (values other)) →
+      order (F32.decode out) =
+        if least then ((performedWith false state lane).map values).min? else ((performedWith false state lane).map values).max?) :
+    ∃ joined, PtxSem.Semantics.group seen (start + lane) = .ok (some joined) ∧
+      joined.map Prod.fst = (performedWith false state lane).map (fun other => start + other.val) ∧
+      match reduced least abs ((performedWith false state lane).map fun other => F32.decode (value other)) with
+      | some p => order (F32.decode out) = some p ∧
+        PtxSem.Semantics.performCollective L joined sh = .ok (joined.map fun member => (member.1, member.2.th.set (dst member.2) (.num .fp32 (cast 𝕜 p))), sh)
+      | none => PtxSem.Semantics.performCollective L joined sh = .error badFloat := by
+  have known := wave_group whole shows waits
+  rw [show decide (SyncOp.redux op abs t = .elect) = false from rfl, goes] at known
+  obtain ⟨joined, ends, threads, waiting⟩ := known
+  refine ⟨joined, ends, threads, ?_⟩
+  obtain ⟨number, numbers, held⟩ := joined_values (fun other => F32.decode (value other)) threads
+  cases joined with
+  | nil =>
+    have self := performed_self waits goes
+    rw [List.map_eq_nil_iff.mp threads.symm] at self
+    cases self
+  | cons first rest =>
+    have performs := redux_step L least abs t float first rest sh (fun member => dst member.2) (fun member => a member.2)
+      (fun member => mask member.2) number
+      (fun member inside => by rw [← kind]; exact is member.2 (waiting member inside).2)
+      (fun member inside => by
+        obtain ⟨other, here, equal⟩ := held member inside
+        rw [equal]
+        exact same other member.2 (here ▸ (waiting member inside).1) (waiting member inside).2)
+    rw [numbers] at performs
+    cases result : reduced least abs ((performedWith false state lane).map fun other => F32.decode (value other)) with
+    | none => rw [result] at performs; exact performs
+    | some p => rw [result] at performs; exact ⟨redux_result gives result, performs⟩
 
 /-! ### Binary operations -/
 
@@ -1504,3 +2041,10 @@ end AMDGPU.Lowering.Rows
 #print axioms AMDGPU.Lowering.Rows.integer_sat
 #print axioms AMDGPU.Lowering.Rows.redux_refused
 #print axioms AMDGPU.Lowering.Rows.redux_magnitude
+#print axioms AMDGPU.Lowering.Rows.group_verdict
+#print axioms AMDGPU.Lowering.Rows.wave_group
+#print axioms AMDGPU.Lowering.Rows.group_without_mask
+#print axioms AMDGPU.Lowering.Rows.redux_integer_step
+#print axioms AMDGPU.Lowering.Rows.redux_integer_refused
+#print axioms AMDGPU.Lowering.Rows.redux_integer_agrees
+#print axioms AMDGPU.Lowering.Rows.redux_float_agrees

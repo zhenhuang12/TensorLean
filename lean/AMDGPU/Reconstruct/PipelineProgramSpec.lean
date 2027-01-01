@@ -59,6 +59,9 @@ def Good (C : Counters Group) (g : Group) (facts : List (Nat × Word)) : List Na
 
 end Plain
 
+/-- No register has two values. Else no launch meets the facts. -/
+def Agree (facts : List (Nat × Word)) : Prop := ∀ a ∈ facts, ∀ b ∈ facts, a.1 = b.1 → a = b
+
 /-- A launch of `groups` workgroups with `waves` waves each. Wave `i` of workgroup `g` has the number `g * waves + i`. -/
 structure Setup (groups waves : Nat) where
   program : Program
@@ -106,6 +109,7 @@ structure Right : Prop where
   fits : S.counters.Fits
   /-- `s0` to `s2` belong to the synchronization. -/
   sources : ∀ i, ∀ fact ∈ S.facts i, 2 < fact.1 ∧ fact.1 < execReg
+  alike : ∀ i, Agree (S.facts i)
   good : ∀ i, (S.wave i).Good S.counters i.1 (S.facts i) []
   /-- The program has the code of each wave at its place. -/
   laid : ∀ i, Lays S.program (S.pc i) (((S.wave i).routine.nest S.counters).code ++ [(.endpgm, 1)])
@@ -143,6 +147,8 @@ def apartCheck (sets : List Nat) : Bool :=
 
 end Setup
 
+def agreeCheck (facts : List (Nat × Word)) : Bool := facts.all fun a => facts.all fun b => a.1 != b.1 || a == b
+
 def laysCheck (program : Program) : Nat → Code → Bool
   | _, [] => true
   | pc, entry :: code => program pc == some entry && laysCheck program (pc + entry.2) code
@@ -174,7 +180,7 @@ def goodCheck (g : Fin groups) (facts : List (Nat × Word)) : List Nat → Plain
 
 def check : Bool :=
   let all := (List.finRange groups).flatMap fun g => (List.finRange waves).map fun i => (g, i)
-  S.countersCheck && all.all (fun i => (S.facts i).all (fun fact => 2 < fact.1 && fact.1 < execReg) &&
+  S.countersCheck && all.all (fun i => ((S.facts i).all (fun fact => 2 < fact.1 && fact.1 < execReg) && agreeCheck (S.facts i)) &&
     S.goodCheck i.1 (S.facts i) [] (S.wave i) &&
     laysCheck S.program (S.pc i) (((S.wave i).routine.nest S.counters).code ++ [(.endpgm, 1)])) && S.listing.check && S.apartCheck S.listing.sets
 
@@ -205,14 +211,16 @@ def Setup.Ends {groups waves : Nat} (S : Setup groups waves) (start : Machine (F
   ∀ m, start.Reachable S.program m → ∀ g byte, start.Private g byte →
     (∀ i k use, (S.site i).1 ≠ g → S.uses i k .global byte use → use = .read) → ∀ memory, m.Leaves memory → memory byte = m.global byte
 
+/-- There is a launch that `Begins` allows, and a fair execution from it. -/
+def Setup.Starts {groups waves : Nat} (S : Setup groups waves) : Prop :=
+  ∃ start, S.Begins start ∧ start.Launched ∧ ∃ run, Execution S.program start run ∧ Machine.Fair S.program run
+
 /-- This holds for every accepted setup. -/
 def SetupEndsExpected : Prop := ∀ (groups waves : Nat) (S : Setup groups waves), S.check = true → ∀ start, S.Begins start → S.Ends start
 
-/-- Such a start exists unless the facts give one register two values, and it has a fair execution. So `Ends` is about something. -/
+/-- Each accepted setup has such a start, and it has a fair execution. So `Ends` is about something. -/
 def SetupBeginsExpected : Prop :=
-  ∀ (groups waves : Nat) (S : Setup groups waves), S.check = true →
-    (∀ i, ∀ a ∈ S.facts i, ∀ b ∈ S.facts i, a.1 = b.1 → a = b) →
-    ∃ start, S.Begins start ∧ start.Launched ∧ ∃ run, Execution S.program start run ∧ Machine.Fair S.program run
+  ∀ (groups waves : Nat) (S : Setup groups waves), S.check = true → S.Starts
 
 /-! ### Examples -/
 
@@ -276,6 +284,9 @@ def SetupCasesExpected : Prop :=
   (sampleAt 0 none).check = false ∧ (sampleAt 0 (some (.endpgm, 1))).check = false ∧ (sampleAt 4096 none).check = false ∧
   -- The register has another number of turns than the list, or its value is not known.
   { sample 1 with facts := fun _ => [(4, 2)] }.check = false ∧ { sample 1 with facts := fun _ => [] }.check = false ∧
+  -- A register has two values, or the same value twice.
+  { sample 1 with facts := fun _ => [(4, 1), (4, 2)] }.check = false ∧ { sample 1 with facts := fun _ => [(4, 1), (7, 0), (7, 1)] }.check = false ∧
+  { sample 1 with facts := fun _ => [(4, 1), (4, 1)] }.check = true ∧
   -- The loop counts in a register of the synchronization, in `EXEC`, or in the register with the number of turns.
   (sampleOf fun i => (sampleWave 1 i).mapLoops 2 4).check = false ∧ (sampleOf fun i => (sampleWave 1 i).mapLoops execReg 4).check = false ∧
   (sampleOf fun i => (sampleWave 1 i).mapLoops 4 4).check = false ∧

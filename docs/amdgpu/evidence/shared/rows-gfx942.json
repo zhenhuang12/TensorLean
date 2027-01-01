@@ -5095,6 +5095,15 @@
    "failure_count": 0,
    "first": []
   },
+  "end_side": {
+   "compared": 2080,
+   "failure_count": 0,
+   "first": []
+  },
+  "end_side_mutant": {
+   "wrong_words": 542,
+   "failure_count": 0
+  },
   "poll": {
    "workgroups": 16,
    "rounds": 12,

@@ -274,7 +274,7 @@ theorem right_of_check {base width : Nat} (ok : W.check base width = true) {q : 
   simp only [check, Bool.and_eq_true, List.all_eq_true, List.mem_flatMap, List.mem_map, List.mem_finRange, true_and] at ok
   obtain ⟨⟨⟨⟨fits, all⟩, plan⟩, few⟩, many⟩ := ok
   have each (i : Fin groups × Fin waves) := all i ⟨i.1, i.2, rfl⟩
-  simp only [waveCheck, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, good_iff, lays_iff, List.isEmpty_iff] at each
+  simp only [waveCheck, Bool.and_eq_true, List.all_eq_true, decide_eq_true_eq, good_iff, lays_iff, agree_iff, List.isEmpty_iff] at each
   have neat : W.Neat := by
     refine ⟨fun i => (each i).1.1.1.1.2, fun i body known => ?_⟩
     have := (each i).1.2
@@ -304,8 +304,8 @@ theorem right_of_check {base width : Nat} (ok : W.check base width = true) {q : 
         exact even.turns _ this
       rw [← (apart_parts (S := (W.wheel base).turning n) (S' := W.launch (base + n)) rfl num phases fun i => turning_parts neat i (turns i) n).2]
       exact apart_iff.2 (Wheel.apart_of (wheel_neat neat base) period many n)
-  refine ⟨counters_iff.1 fits, fun i fact mem => ?_, fun i => ?_, fun i => ?_, scheduled, apart_iff.1 apart⟩
-  · have old := (each i).1.1.1.1.1
+  refine ⟨counters_iff.1 fits, fun i fact mem => ?_, fun i => ?_, fun i => ?_, fun i => ?_, scheduled, apart_iff.1 apart⟩
+  · have old := (each i).1.1.1.1.1.1
     have new := (each i).1.2
     simp only [launch] at mem
     cases known : W.body i with
@@ -314,8 +314,16 @@ theorem right_of_check {base width : Nat} (ok : W.check base width = true) {q : 
       rw [known] at mem
       simp only [known, Bool.and_eq_true, decide_eq_true_eq] at new
       rcases List.mem_cons.1 mem with rfl | mem
-      · exact new.1.1.1.1.1.1
+      · exact new.1.1.1.1.1.1.1
       · exact old fact mem
+  · have old := (each i).1.1.1.1.1.2
+    have new := (each i).1.2
+    simp only [launch]
+    cases known : W.body i with
+    | none => exact old
+    | some body =>
+      simp only [known, Bool.and_eq_true, Bool.not_eq_true', ← Bool.not_eq_true, List.contains_iff_mem] at new
+      exact old.cons (by simpa using new.1.1.1.1.1.1.2)
   · have pre := (each i).1.1.1.2
     have post := (each i).1.1.2
     have new := (each i).1.2
@@ -324,7 +332,7 @@ theorem right_of_check {base width : Nat} (ok : W.check base width = true) {q : 
     | none => exact ⟨pre, post⟩
     | some body =>
       simp only [known, Bool.and_eq_true, decide_eq_true_eq, bne_iff_ne, Bool.not_eq_true', ← Bool.not_eq_true, List.contains_iff_mem, good_iff] at new
-      obtain ⟨⟨⟨⟨⟨⟨_, low, high⟩, other⟩, free⟩, good⟩, ⟨one, two⟩, three⟩, _⟩ := new
+      obtain ⟨⟨⟨⟨⟨⟨⟨_, _⟩, low, high⟩, other⟩, free⟩, good⟩, ⟨one, two⟩, three⟩, _⟩ := new
       refine ⟨pre.add _ one, ⟨low, high, List.not_mem_nil, ?_, List.mem_cons_self, small i, good.add _ two⟩, post.add _ three⟩
       change W.index i ∉ (W.source i, _).1 :: (W.facts i).map Prod.fst
       exact fun mem => (List.mem_cons.1 mem).elim other fun mem => free (by simpa using mem)
@@ -340,12 +348,39 @@ theorem geared_expected : GearedExpected := fun _ _ _ _ _ ok _ pos small => Gear
 
 theorem geared_ends_expected : GearedEndsExpected := fun _ _ _ _ _ ok _ pos small _ begins => right_ends (Geared.right_of_check ok pos small) begins
 
+theorem geared_begins_expected : GearedBeginsExpected := fun _ _ _ _ _ ok _ pos small => right_starts (Geared.right_of_check ok pos small)
+
 theorem train_cases_expected : TrainCasesExpected := by unfold TrainCasesExpected; decide +kernel
 
-theorem accepted_geared : acceptedGeared.map (·.check 1 2) = List.replicate 3 true := by decide +kernel
+theorem accepted_geared : acceptedGeared.map (·.check 1 2) = List.replicate 4 true := by decide +kernel
 
-theorem refused_geared : refusedGeared.map (·.check 1 2) = List.replicate 11 false := by decide +kernel
+theorem refused_geared : refusedGeared.map (·.check 1 2) = List.replicate 13 false := by decide +kernel
 
 theorem geared_cases_expected : GearedCasesExpected := ⟨accepted_geared, refused_geared, by decide +kernel⟩
+
+theorem geared_runs_expected : GearedRunsExpected := by
+  intro groups waves W base width ok q pos small
+  have right := Geared.right_of_check ok pos small
+  exact ⟨right_starts right, fun _ begins => right_ends right begins, right.scheduled,
+    (finishes_expected _ _ _ right.scheduled).1, fun run n => bounded_expected _ _ run n⟩
+
+theorem sample_turns (i : Fin 1 × Fin 2) (q : Nat) : sampleGeared.turns i q = if i.2 = 0 then 2 * q - 1 else q := by
+  obtain ⟨a, b⟩ := i
+  fin_cases b
+  · show (((2 : Nat) * q + (-1 : Int) : Int)).toNat = 2 * q - 1
+    omega
+  · show (((1 : Nat) * q + (0 : Int) : Int)).toNat = q
+    omega
+
+theorem sample_runs_expected : SampleRunsExpected := by
+  have ok : sampleGeared.check 1 2 = true := (List.cons.inj accepted_geared).1
+  refine ⟨fun q pos small => ?_, fun all => ?_, ?_⟩
+  · have runs := geared_runs_expected 1 2 sampleGeared 1 2 ok q pos fun i => by rw [sample_turns]; split <;> omega
+    exact ⟨runs.1, runs.2.1⟩
+  · have := all (0, 0)
+    rw [sample_turns] at this
+    simp at this
+  · show [((4 : Nat), BitVec.ofNat 32 (sampleGeared.turns (0, 0) (2 ^ 31 + 1)))] = _
+    rw [sample_turns]; rfl
 
 end AMDGPU.Pipeline
