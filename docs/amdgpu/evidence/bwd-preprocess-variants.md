@@ -38,7 +38,7 @@ AITER 行号取自 gfx950 镜像的 `581579ab`，路径前缀为 `aiter/ops/trit
 | `served_exact` | 三个存储都不超过 `2^31 - 1` 字节时，恰好选中其中 180 个 |
 | `wide_strides_are_large` | 超出 32 位的步长要求存储超过 `2^31 - 1` 字节，长度为 1 的维度除外 |
 
-步长超出 32 位时 Triton 生成 `i64` 版本。代码对象由版本、配置和超宽步长的集合 `Call.wide` 共同决定，`Call.wide` 的第 k 位对应签名中的第 k 个步长。
+非负步长从 `2^31` 到 `2^63 - 1` 时 Triton 使用 `i64`，从 `2^63` 到 `2^64 - 1` 时使用 `u64`，达到 `2^64` 时报错。代码对象由版本、配置和超宽步长的集合 `Call.wide` 共同决定，`Call.wide` 的第 k 位对应签名中的第 k 个步长。
 
 版本决定代码对象，这是对编译器的实测，未证明。`specialise.py exhaustive` 对每个配置编译 30,720 种 32 位参数组合，gfx950 三个配置共 92,160 种，gfx942 四个配置共 122,880 种，均符合。归档只有结果表，没有逐组合的运行日志。
 
@@ -190,13 +190,13 @@ PTX 的缺陷是 `dsoftmax_sum` 的写入回绕，条件是含填充的总行数
 - 声明记 `restricted`。其余定义域上的反证已证明的代码对象可以记 `served`，另加 `<声明>/exceeded` 和 `<声明>/domain`，前者为反证，后者说明两部分合起来是 PTX 的定义域。
 - 证据的 `code_objects` 写明已登记几份、共需几份。没有登记齐的行只能是 `review`。
 
-清单行和 `variants` 都没有陈述「这些对象覆盖全部启动」。该结论来自 `all_served/AllServed.lean` 的 `served_on` 和 `ServedOn.every_call`，合同目前没有绑定这两个定理的位置。
+清单行和 `variants` 都没有陈述「这些对象覆盖全部启动」。`all_served/AllServed.lean` 的 `served_on` 给出每个 `served` 版本和配置对应的证书。`ServedOn.every_call` 的结论仍要求启动满足 `Pre`，其中 `Passed` 要求实参与选中对象的参数表一致。合同目前没有绑定这两个定理的位置。
 
 ### 启动的覆盖情况
 
 | PTX 定义域中的启动 | 代码对象 | 状态 |
 | --- | --- | --- |
-| 三个存储都不超过 `2^31 - 1` 字节，步长都在 32 位内 | 696 份，均有证书 | 已证，`ServedOn.every_call` |
+| 三个存储都不超过 `2^31 - 1` 字节，步长都在 32 位内 | 696 份，均有证书 | 已证，适用于满足 `Pre`（含 `Passed`）且选中对应对象的启动，见 `ServedOn.every_call` |
 | 三个存储都不超过 `2^31 - 1` 字节，有步长超出 32 位 | gfx942 需 10,036 份证书，gfx950 需 5,016 份 | 没有证书，总命题 `EveryCall` 未证明 |
 | 有存储超过 `2^31 - 1` 字节 | 每个配置另有 940 个版本，步长超出 32 位时更多 | 四个对象有读取回绕的反证，两个有写入回绕的反证，终止性只对这六个对象证明 |
 | 因果版本 | `_bwd_preprocess` 没有因果参数 | 不适用 |
@@ -205,7 +205,7 @@ PTX 的缺陷是 `dsoftmax_sum` 的写入回绕，条件是含填充的总行数
 
 - 某个版本和配置编译成哪份代码，由编译器实测得出。
 - `Serves` 针对参数大小与代码对象一致的启动，`kernargs` 取自对象的元数据。
-- 启动条件 `Launch.Pre` 中三块存储的末端不超过 `2^48`。参数区不受这一条限制。
+- `Launch.Pre` 要求 O、dO、Delta 以及变长时 `cu_seqlens_q` 的首地址加整块存储长度都不超过 `2^48`。此上界不适用于参数区。
 
 ### 每个对象的分派记录
 
@@ -216,7 +216,7 @@ PTX 的缺陷是 `dsoftmax_sum` 的写入回绕，条件是含填充的总行数
 | gfx942 | MI300X，304 CU | smc300x-ccs-aus-a16-40，GPU 7 | 180 | 180 批、360 条记录。(64,2,2,8) 和 (64,1,1,4) 各 180 条 | 232 / 464 | 3.7e-6 |
 | gfx950 | MI355X | `crusoe-safe:1798787996078`，GPU 7 | 180 | 180 批、360 条记录。(64,2,2,8) 83 条，(64,2,1,8) 97 条，(64,2,2,4) 180 条。前两个的代码对象相同，每批只留一条 | 232 / 232 | 3.7e-6 |
 
-记录在 [captures-gfx942-variants.zip](captures-gfx942-variants.zip) 和 [captures-gfx950-variants.zip](captures-gfx950-variants.zip)，含 `verified_revision`，HSACO 摘要与离线表中对应位置的一致。证书目录只放代表程序的 HSACO，gfx950 有 192 个位置、gfx942 有 256 个位置的摘要与代表程序的不同，程序相同。复查用 `capture_pack.py --check`。
+记录在 [captures-gfx942-variants.zip](captures-gfx942-variants.zip) 和 [captures-gfx950-variants.zip](captures-gfx950-variants.zip)，含 `verified_revision`，HSACO 摘要与离线表中对应位置的一致。证书目录按代表程序组织。gfx950 有 192 个位置、gfx942 有 256 个位置的 HSACO 摘要与代表不同。已归档的设备样本中，每个架构各有 128 对不同 HSACO 的程序字段相同。gfx942 配置 0 和 2 尚缺同样的逐字段实测比对。复查用 `capture_pack.py --check`。
 
 gfx942 的其余 232 份对应配置 (64,1,1,8) 和 (128,2,1,4)。AITER 只在少于 304 CU 的设备上使用它们，现有的 MI300X 分派不到。完整清单见 [bwd-preprocess-not-launched.tsv](bwd-preprocess-not-launched.tsv)。这些证书没有 `kernel.json`，不得登记。因此 gfx942 的四行目前凑不齐全部代码对象。
 

@@ -370,21 +370,37 @@ class RegisteredDeltaTests(unittest.TestCase):
 
     @staticmethod
     def other_modules(source):
-        """Modules whose rows do not advance by the length of the range `offs_m`."""
+        """Modules with other rows, or with operations between what looks like comments and locations."""
         comment = "// %offs_m_0 = tt.make_range {end = 64 : i32, start = 0 : i32}\n"
         step = source.replace("%c64_i32 = arith.constant 64", "%c64_i32 = arith.constant 128")
         renamed = source.replace("%offs_m_0", "%rr").replace(
             "%rr = tt.make_range {end = 64", "%rr = tt.make_range {end = 128"
         )
         assert source not in (step, renamed)
-        return step, comment + renamed, comment + step
+        (store,) = re.findall(r"^ *tt\.store .*\n", source, re.MULTILINE)
+        zero = "    %zeros = arith.constant dense<0.000000e+00> : tensor<64xf32>\n"
+        zero += store.replace("%delta_30", "%zeros").replace(" loc(#loc29)", "")
+        never = "    %never = arith.constant false\n    scf.if %never {\n"
+        begin, end = "    // loc(\n", "    // )\n"
+        hidden = [
+            source.replace(store, store + begin + zero + end),
+            source.replace(
+                store, store.replace("loc(#loc29)", 'loc("a(")') + zero + end
+            ),
+            source.replace(
+                store, begin + never + end + store + begin + "    }\n" + end
+            ),
+            source.replace("module {\n", "#loc990 = loc(unknown) module {}\nmodule {\n"),
+            source.replace(store, store.replace("\n", " // behind an operation\n")),
+        ]
+        return step, comment + renamed, comment + step, *hidden
 
     def test_comments_and_locations_do_not_change_the_module(self):
         for _, _, _, folder in self.cases():
             path = folder / "kernel.ttir"
             source, expected = path.read_text(), verify.launch_config(folder)
             comment = "// %offs_m_0 = tt.make_range {end = 64 : i32, start = 0 : i32}\n"
-            path.write_text(comment + source.replace("/tmp/", "/elsewhere/"))
+            path.write_text(comment + source.replace("/tmp/", "/else(1)/"))
             self.assertEqual(verify.launch_config(folder), expected)
             path.write_text(source)
 
@@ -400,7 +416,7 @@ class RegisteredDeltaTests(unittest.TestCase):
             ]
             for name, key in [*edits, ("capture.json", "max_abs_error")]:
                 data = json.loads(files[name])
-                changed = files | {name: json.dumps({**data, key: 1}).encode()}
+                changed = files | {name: json.dumps({**data, key: data[key] + 1}).encode()}
                 path = self.root / "changed.zip"
                 with ZipFile(path, "w") as archive:
                     for file, content in changed.items():

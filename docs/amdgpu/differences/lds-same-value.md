@@ -40,7 +40,7 @@ Triton 编译的 kernel 在汇总或转置数据时，让多个 wave 把同一�
 
 ## 官方代码
 
-这些写入由编译器生成，AITER 源码中没有对应的语句。`_bwd_preprocess` 来自 `tl.sum`（[gfx950 2840](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L2840)、[gfx942 2835](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L2835)）。696 份证书中，只有使用多个 barrier 的 192 份可能存在这种写入，没有逐个程序的统计。首批两份只有一个 barrier，没有这种写入。见 [bwd-preprocess-variants.md](../evidence/bwd-preprocess-variants.md)。
+这些写入由编译器生成，AITER 源码中没有对应的语句。`_bwd_preprocess` 来自 `tl.sum`（[gfx950 2840](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L2840)、[gfx942 2835](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L2835)）。696 份证书中有 192 份使用多个 barrier，按代码字去重为 128 组。部分多 barrier 程序存在这种重叠写，现有记录没有逐程序统计。首批两份另有严格无竞争证明。见 [bwd-preprocess-variants.md](../evidence/bwd-preprocess-variants.md)。
 
 ## 实测
 

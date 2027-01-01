@@ -34,7 +34,7 @@ PTX 的 `not_writes_land_issue3162` 用一个变长启动证明越界写入：`B
 | [bwd-preprocess-strides](bwd-preprocess-strides.md) | 步长和长度参数都在 32 位有符号范围内 | `b7f6f0e40fb7837bdf9ec96147d18769f9b71e88a25c2080e43369e4e33f878c` |
 | [execution-form](execution-form.md) | 竞争、终止和内存保护对从启动可达的状态陈述。读取来源、唯一写入者和同一 wave 内的 lane 没有单独的结论 | `b5ac4845e79fe27e5918a2f3a99159fca43c9d13ff364c5bab0ea9971393c895` |
 | [layout](layout.md) | Delta 按 AMD 的布局存放，行数不取整到 128 的倍数 | `f806b80fb43406d9438467b403e8d548742e3caa89455c271af778c6b4295a22` |
-| [lds-same-value](lds-same-value.md) | 允许同一工作组的两个 wave 同时向同一 LDS 地址写同一个数 | `3c53a361cda257f545abf31eafc2236eace651a5ab74b9c9343fe5774e7f781c` |
+| [lds-same-value](lds-same-value.md) | 允许同一工作组的两个 wave 同时向同一 LDS 地址写同一个数 | `2d2e057d68d23bd665ffa90949438d304f26da422bc64374782110d41bbce0db` |
 | [ptx-defects](ptx-defects.md) | PTX 证明存在越界写入。这里证明范围内没有越界写入 | `f493f0dfdc5db5f665bb36d8bb28cdaf34a0a17b841c5a3b30109faf170c9d7a` |
 | [result-form](result-form.md) | 约束派发结束后的值，求和次序不同，NaN 的位不限 | `d6a8a2854e7b5402aabd97db123a3db74c8d816e5c98eb420e06f8e0fd8f7c32` |
 

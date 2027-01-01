@@ -220,15 +220,33 @@ def check_capture(directory, target):
     return data
 
 
+# A source location of MLIR as Triton prints it. Each form stays within one line.
+LOCATION = (
+    r'loc\((?:unknown|#loc\d*|"[^"\n]*":\d+:\d+|"[^"\n]*"\(#loc\d*\)'
+    r"|callsite\(#loc\d* at #loc\d*\))\)"
+)
+
+
 def plain_ttir(folder):
-    """The Triton module of a kernel without its comments and source locations."""
+    """The Triton module of a kernel without its lines of comment and its source locations.
+
+    Everything else stays, also a comment behind an operation, so that no operation can hide from the digest.
+    """
     path = folder / "kernel.ttir"
     if not path.is_file():
         raise ValueError(f"{folder}: no kernel.ttir to read PRE_BLOCK from")
-    text = re.sub(r"^#loc\d* = .*$", "", path.read_text(), flags=re.MULTILINE)
-    nested = r"\((?:[^()]|\((?:[^()]|\([^()]*\))*\))*\)"
-    text = re.sub(r"//.*", "", re.sub(rf" loc{nested}", "", text))
-    return "\n".join(line.rstrip() for line in text.splitlines() if line.strip())
+    text = path.read_text()
+    if "\\" in text:
+        raise ValueError(f"{path}: escapes are not supported")
+    lines = []
+    for line in text.split("\n"):
+        if re.fullmatch(rf"#loc\d* = {LOCATION}|\s*//.*|\s*", line):
+            continue
+        # A string is matched first and kept, so nothing inside it counts as a location.
+        lines.append(
+            re.sub(rf'("[^"]*")| {LOCATION}', lambda m: m.group(1) or "", line)
+        )
+    return "\n".join(lines)
 
 
 def launch_config(folder):
