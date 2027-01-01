@@ -1,5 +1,6 @@
 import AMDGPU.Lowering.Instr.ArriveRowSpec
 import AMDGPU.Lowering.Instr.NamedBarrierSpec
+import AMDGPU.Reconstruct.NumberedCodeSpec
 
 /-! Expected statements for the histories of an mbarrier and of a numbered barrier, with the operations that PTX leaves undefined.
 
@@ -12,7 +13,8 @@ variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
 /-! ### An mbarrier -/
 
-/-- An operation on one mbarrier. `arrive` has the count and the bytes of `expect_tx`, or 0 bytes. `done` is the end of a copy. -/
+/-- An operation on one mbarrier. `arrive` has the count and the bytes of `expect_tx`, or 0 bytes. `done` is the end of a copy. `fill` is no operation of PTX: a
+wave of AMD arrives in place of an `mbarrier.expect_tx` that a phase does not have. -/
 inductive BarEvent
   | init (count : Nat)
   | arrive (count bytes : Nat)
@@ -20,6 +22,7 @@ inductive BarEvent
   | done (bytes : Nat)
   | test
   | inval
+  | fill
 
 /-- `MBar.countMax`. -/
 def phaseMost : Nat := 2 ^ 20 - 1
@@ -32,6 +35,7 @@ def BarEvent.next : Option Phase → BarEvent → Option Phase
   | state, done bytes => state.map (·.completeTx bytes)
   | state, test => state
   | _, inval => none
+  | state, fill => state
 
 /-- PTX goes wrong at the operation. -/
 def BarEvent.Wrong : Option Phase → BarEvent → Prop
@@ -43,6 +47,7 @@ def BarEvent.Wrong : Option Phase → BarEvent → Prop
   | some p, done bytes => phaseMost < (p.completeTx bytes).tx.natAbs
   | some _, test => False
   | some _, inval => False
+  | some _, fill => False
 
 /-- The barrier of PTX with the word that stands for it. `asked` has the sizes of the copies that were announced and are not done. `coming` is how many
 `mbarrier.expect_tx` the phase still gets, and `limit` the arrivals of a phase on AMD. -/
@@ -56,7 +61,7 @@ structure BarState where
 /-- How many arrivals AMD makes. An arrival that announces a copy is made at the end of that copy. -/
 def BarEvent.turns : BarEvent → Nat
   | arrive count bytes => if bytes = 0 then count else count - 1
-  | done _ => 1
+  | done _ | fill => 1
   | _ => 0
 
 /-- The word after the operation: `mbarrier.init` stores 0, and the arrivals are turns of `DS_INC_U32` with the limit. -/
@@ -67,6 +72,7 @@ def BarEvent.write (limit : Nat) (word : Word) : BarEvent → Word
 /-- `coming` before a phase ends. -/
 def BarEvent.left (coming : Nat) : BarEvent → Nat
   | expect bytes => if bytes = 0 then coming else coming - 1
+  | fill => coming - 1
   | _ => coming
 
 /-- The operation ends a phase. -/
@@ -74,7 +80,7 @@ def BarEvent.Ends (state : Option Phase) (event : BarEvent) : Prop :=
   ∃ p p', state = some p ∧ event.next state = some p' ∧ p'.number ≠ p.number
 
 open Classical in
-/-- `extra` is the number of `mbarrier.expect_tx` in each phase. `arrive.expect_tx` is not among them. -/
+/-- `extra` is the number of `mbarrier.expect_tx` in each phase, with those that `fill` stands for. `arrive.expect_tx` is not among them. -/
 noncomputable def BarState.next (extra : Nat) (state : BarState) (event : BarEvent) : BarState where
   phase := event.next state.phase
   asked := match event with
@@ -92,13 +98,14 @@ noncomputable def BarState.next (extra : Nat) (state : BarState) (event : BarEve
 
 noncomputable def BarState.after (extra : Nat) (state : BarState) (events : List BarEvent) : BarState := events.foldl (BarState.next extra) state
 
-/-- What PTX allows and the sequence of AMD does not: `mbarrier.expect_tx` other than `extra` times in a phase, a copy that ends before it is announced,
-and a phase with more than `phaseMost` arrivals and `mbarrier.expect_tx` together. -/
+/-- What PTX allows and the sequence of AMD does not: `mbarrier.expect_tx` more than `extra` times in a phase, a phase that ends before the others of
+its `extra` have been filled in, a copy that ends before it is announced, and a phase with more than `phaseMost` arrivals and `mbarrier.expect_tx` together. -/
 def BarEvent.Unplanned (extra : Nat) (state : BarState) (event : BarEvent) : Prop :=
   (event.Ends state.phase ∧ event.left state.coming ≠ 0) ∨
     match event with
     | init count => phaseMost < count + extra
     | expect bytes => bytes ≠ 0 ∧ state.coming = 0
+    | fill => state.coming = 0
     | done bytes => bytes ∉ state.asked
     | _ => False
 
@@ -165,5 +172,67 @@ def CountedRoundsExpected : Prop :=
     ∀ count, 0 < count → count % 32 = 0 → count ≤ 32 * phaseMost →
       (words count).Valid ∧ (words count).tx = 0 ∧ (words count).expected = count / 32 ∧ (words count).number = rounds.ended count ∧
       (words count).pending = count / 32 - if count = rounds.count then rounds.warps.length else 0
+
+/-! ### Rounds with and without a count
+
+One barrier may have rounds with a thread count and rounds without one. The rounds with a count use the words of `countedWords`, and those without use the words of the
+warps, as `BarrierLevelsExpected` has them. -/
+
+/-- What happens at one barrier: an arrival with a count or without, or the end of a warp. -/
+inductive RoundEvent
+  | counted (warp count : Nat)
+  | free (warp : Nat)
+  | exit (warp : Nat)
+
+def RoundEvent.warp : RoundEvent → Nat
+  | counted warp _ | free warp | exit warp => warp
+
+/-- At most one of the two has an open round. -/
+structure BarRounds where
+  counted : CountedRounds := {}
+  free : WarpRound := {}
+
+noncomputable def BarRounds.next (warps : Nat) (rounds : BarRounds) : RoundEvent → BarRounds
+  | .counted warp count => { rounds with counted := rounds.counted.next (warp, count) }
+  | .free warp => { rounds with free := rounds.free.arrive warps warp }
+  | .exit warp => { rounds with free := rounds.free.exit warps warp }
+
+noncomputable def BarRounds.after (warps : Nat) (rounds : BarRounds) (events : List RoundEvent) : BarRounds := events.foldl (BarRounds.next warps) rounds
+
+/-- There is no such warp, or PTX goes wrong: `different thread counts in one round`, or a bad count. -/
+def RoundEvent.Wrong (warps : Nat) (rounds : BarRounds) (event : RoundEvent) : Prop :=
+  ¬(event.warp < warps ∧ event.warp ∉ rounds.free.ended) ∨
+    match event with
+    | counted warp count => rounds.counted.Wrong (warp, count) ∨ rounds.free.arrived ≠ []
+    | free _ => rounds.counted.warps ≠ []
+    | exit _ => False
+
+def RoundsFail (warps : Nat) (events : List RoundEvent) : Prop :=
+  ∃ before event rest, events = before ++ event :: rest ∧ event.Wrong warps (({} : BarRounds).after warps before)
+
+/-- The words on AMD: one for each count, and a number for each warp. -/
+structure BarWords where
+  counts : Nat → Phase := fun count => Phase.init (count / 32)
+  over : Nat → Prop := fun _ => False
+  level : Nat → Nat := fun _ => 0
+
+noncomputable def BarWords.next (warps : Nat) (words : BarWords) : RoundEvent → BarWords
+  | .counted _ count => { words with counts := Function.update words.counts count ((words.counts count).arrive 1) }
+  | .free warp => { words with level := Function.update words.level warp (arriveLevel warps words.over words.level warp) }
+  | .exit warp => { words with over := fun other => words.over other ∨ other = warp }
+
+noncomputable def BarWords.after (warps : Nat) (words : BarWords) (events : List RoundEvent) : BarWords := events.foldl (BarWords.next warps) words
+
+/-- For any history that does not fail, each kind of round has its words as if the other did not exist. -/
+def MixedRoundsExpected : Prop :=
+  ∀ (warps : Nat), 0 < warps → ∀ events : List RoundEvent, (∀ event ∈ events, ∀ warp count, event = .counted warp count → count ≤ 32 * phaseMost) →
+    ¬RoundsFail warps events →
+    let rounds := ({} : BarRounds).after warps events
+    let words := ({} : BarWords).after warps events
+    (∀ count, 0 < count → count % 32 = 0 → count ≤ 32 * phaseMost →
+      (words.counts count).Valid ∧ (words.counts count).tx = 0 ∧ (words.counts count).expected = count / 32 ∧
+      (words.counts count).number = rounds.counted.ended count ∧
+      (words.counts count).pending = count / 32 - if count = rounds.counted.count then rounds.counted.warps.length else 0) ∧
+    LevelsStand warps rounds.free words.over words.level
 
 end AMDGPU.Lowering.Rows

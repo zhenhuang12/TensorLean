@@ -38,6 +38,7 @@ theorem cta_state_expected : CtaStateExpected := fun _ _ _ =>
     excess := excess_expected
     bars := named_barrier_expected
     barsVaried := counted_rounds_expected
+    barsMixed := mixed_rounds_expected
     barsAll := barrier_levels_expected
     columns := columns_expected
     closed := alloc_fails_expected

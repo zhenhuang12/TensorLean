@@ -50,8 +50,9 @@ structure CtaStateRow (Group : Type) [DecidableEq Group] (waves : Nat) : Prop wh
   excess : ExcessExpected
   /-- `bars` with a thread count, and without. -/
   bars : NamedBarrierExpected
-  /-- Rounds of one barrier with different thread counts. -/
+  /-- Rounds of one barrier with different thread counts, and with and without one. -/
   barsVaried : CountedRoundsExpected
+  barsMixed : MixedRoundsExpected
   barsAll : BarrierLevelsExpected
   /-- `tmemLive`: the live allocations of two CTAs in one word of global memory. -/
   columns : ColumnsExpected

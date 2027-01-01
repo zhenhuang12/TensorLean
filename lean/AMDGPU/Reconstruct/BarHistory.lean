@@ -1,6 +1,7 @@
 import AMDGPU.Lowering.Instr.ArriveRow
 import AMDGPU.Lowering.Instr.NamedBarrier
 import AMDGPU.Reconstruct.BarHistorySpec
+import AMDGPU.Reconstruct.NumberedCode
 
 /-! Proofs for the histories of an mbarrier and of a numbered barrier. -/
 
@@ -83,7 +84,8 @@ theorem excess_expected : ExcessExpected := by
 def Follows (extra : Nat) (state : BarState) : Prop :=
   ∀ p, state.phase = some p → state.limit = p.expected + extra ∧ p.tx = (state.asked.sum : Nat) ∧ (∀ bytes ∈ state.asked, 0 < bytes) ∧
     Phase.Valid ⟨p.number, p.pending + state.asked.length + state.coming, state.limit, 0⟩ ∧
-    p.pending ≤ p.expected ∧ state.word.toNat = Phase.word ⟨p.number, p.pending + state.asked.length + state.coming, state.limit, 0⟩
+    p.pending ≤ p.expected ∧ state.word.toNat = Phase.word ⟨p.number, p.pending + state.asked.length + state.coming, state.limit, 0⟩ ∧
+    0 < p.expected ∧ 0 < p.pending + state.asked.length
 
 theorem sum_zero {asked : List Nat} (sizes : ∀ bytes ∈ asked, 0 < bytes) : asked.sum = 0 ↔ asked.length = 0 := by
   cases asked with
@@ -99,25 +101,26 @@ theorem follows_turns {extra n coming : Nat} {state : BarState} {p p' : Phase} {
     (turned : word.toNat = ((Phase.mk p.number (p.pending + state.asked.length + state.coming) state.limit 0).arrivals n).word)
     (ends : n = p.pending + state.asked.length + state.coming → p'.number = p.number + 1 ∧ p'.pending = p.expected ∧ asked = [] ∧ coming = extra)
     (goes : n ≠ p.pending + state.asked.length + state.coming → p'.number = p.number ∧
-      p'.pending + asked.length + coming = p.pending + state.asked.length + state.coming - n ∧ p'.pending ≤ p.pending) :
+      p'.pending + asked.length + coming = p.pending + state.asked.length + state.coming - n ∧ p'.pending ≤ p.pending ∧
+      0 < p'.pending + asked.length) :
     Follows extra ⟨some p', asked, coming, state.limit, word⟩ := by
-  obtain ⟨limit, -, -, valid, most, -⟩ := old p here
+  obtain ⟨limit, -, -, valid, most, -, some_, -⟩ := old p here
   rintro _ ⟨rfl⟩
   have within := Phase.arrivals_within _ valid rfl n few
   have open_ := valid.open_
   have bound := valid.most
   have small := valid.small
   simp only at open_ bound small within
-  refine ⟨by simp only [expected, limit], tx, sizes, ?_, ?_, ?_⟩
+  refine ⟨by simp only [expected, limit], tx, sizes, ?_, ?_, ?_, expected ▸ some_, ?_⟩
   · by_cases last : n = p.pending + state.asked.length + state.coming
     · obtain ⟨-, b, c, d⟩ := ends last
       refine ⟨?_, ?_, small⟩ <;> simp only [b, c, d, List.length_nil] <;> omega
-    · obtain ⟨-, b, -⟩ := goes last
+    · obtain ⟨-, b, -, -⟩ := goes last
       refine ⟨?_, ?_, small⟩ <;> simp only [b] <;> omega
   · by_cases last : n = p.pending + state.asked.length + state.coming
     · rw [(ends last).2.1, expected]
     · rw [expected]
-      exact (goes last).2.2.trans most
+      exact (goes last).2.2.1.trans most
   · simp only
     rw [turned, within]
     by_cases last : n = p.pending + state.asked.length + state.coming
@@ -126,6 +129,10 @@ theorem follows_turns {extra n coming : Nat} {state : BarState} {p p' : Phase} {
       simp only [List.length_nil, Nat.add_zero, limit]
     · obtain ⟨a, b, -⟩ := goes last
       rw [ite_eq_right last, a, b]
+  · by_cases last : n = p.pending + state.asked.length + state.coming
+    · simp only [(ends last).2.1]
+      omega
+    · exact (goes last).2.2.2
 
 theorem follows_next {extra : Nat} {state : BarState} {event : BarEvent} (old : Follows extra state) (right : ¬event.Wrong state.phase)
     (planned : ¬event.Unplanned extra state) : Follows extra (state.next extra event) := by
@@ -141,7 +148,7 @@ theorem follows_next {extra : Nat} {state : BarState} {event : BarEvent} (old : 
       simp only [BarEvent.Wrong, not_or] at right
       simp only at planned
       simp only [BarState.next, Phase.init, List.sum_nil, List.length_nil, BarEvent.write]
-      refine ⟨trivial, rfl, by simp, ⟨?_, ?_, ?_⟩, le_rfl, ?_⟩
+      refine ⟨trivial, rfl, by simp, ⟨?_, ?_, ?_⟩, le_rfl, ?_, by omega, by omega⟩
       · simp only; omega
       · simp only; omega
       · simp only [phaseMost] at planned ⊢; omega
@@ -157,24 +164,36 @@ theorem follows_next {extra : Nat} {state : BarState} {event : BarEvent} (old : 
       cases phase <;> rfl
     rw [same]
     exact old
+  | fill =>
+    cases phase with
+    | none => exact absurd trivial right
+    | some p =>
+      have still : ¬BarEvent.fill.Ends (some p) := fun ⟨q, q', here, there, differ⟩ => differ (by cases here; cases there; rfl)
+      obtain ⟨-, tx, sizes, valid, -, same, -, open_⟩ := old p rfl
+      simp only at planned tx sizes same open_
+      have turned := Phase.turns_word BarEvent.fill.turns _ word valid rfl same
+      simp only [BarState.next, still, ite_false, BarEvent.left, BarEvent.write, BarEvent.next]
+      refine follows_turns (n := 1) old rfl (by simp only; omega) sizes tx rfl turned (fun last => ?_) fun _ => ⟨rfl, by simp only; omega, le_rfl, open_⟩
+      simp only at last
+      omega
   | expect bytes =>
     cases phase with
     | none => exact absurd trivial right
     | some p =>
       have still : ¬(BarEvent.expect bytes).Ends (some p) := fun ⟨q, q', here, there, differ⟩ => differ (by cases here; cases there; rfl)
-      obtain ⟨-, tx, sizes, -, -, same⟩ := old p rfl
-      simp only at planned tx sizes same
+      obtain ⟨-, tx, sizes, -, -, same, -, more⟩ := old p rfl
+      simp only at planned tx sizes same more
       simp only [BarState.next, still, ite_false, BarEvent.left, BarEvent.write, BarEvent.turns, Function.iterate_zero, id, BarEvent.next, Option.map_some]
       have open_ := (old p rfl).2.2.2.1.open_
       simp only at open_
       by_cases zero : bytes = 0
       · subst zero
         rw [ite_eq_left rfl, ite_eq_left rfl]
-        refine follows_turns (n := 0) old rfl (Nat.zero_le _) sizes (by simpa [Phase.expectTx] using tx) rfl same (fun last => ?_) fun _ => ⟨rfl, rfl, le_rfl⟩
+        refine follows_turns (n := 0) old rfl (Nat.zero_le _) sizes (by simpa [Phase.expectTx] using tx) rfl same (fun last => ?_) fun _ => ⟨rfl, rfl, le_rfl, more⟩
         simp only at last
         omega
       · rw [ite_eq_right zero, ite_eq_right zero]
-        refine follows_turns (n := 0) old rfl (Nat.zero_le _) (fun size member => ?_) ?_ rfl same (fun last => ?_) fun _ => ⟨rfl, ?_, le_rfl⟩
+        refine follows_turns (n := 0) old rfl (Nat.zero_le _) (fun size member => ?_) ?_ rfl same (fun last => ?_) fun _ => ⟨rfl, ?_, le_rfl, by simp⟩
         · rcases List.mem_cons.mp member with rfl | member
           · omega
           · exact sizes size member
@@ -190,9 +209,9 @@ theorem follows_next {extra : Nat} {state : BarState} {event : BarEvent} (old : 
     cases phase with
     | none => exact absurd trivial right
     | some p =>
-      obtain ⟨expected, tx, sizes, valid, most, same⟩ := old p rfl
+      obtain ⟨expected, tx, sizes, valid, most, same, -, more⟩ := old p rfl
       simp only [BarEvent.Wrong, not_or, Nat.not_lt] at right
-      simp only at tx sizes same expected
+      simp only at tx sizes same expected more
       have open_ := valid.open_
       simp only at open_
       have turned := Phase.turns_word (BarEvent.arrive count bytes).turns _ word valid rfl same
@@ -223,7 +242,10 @@ theorem follows_next {extra : Nat} {state : BarState} {event : BarEvent} (old : 
             change ((p.expectTx 0).arrive count).number = p.number
             rw [next])
           simp only [BarState.next, ends, ite_false, ite_true, BarEvent.next, Option.map_some, BarEvent.write, next, BarEvent.left]
-          refine follows_turns (n := count) old rfl (by simp only; omega) sizes tx rfl turned (fun all => ?_) fun _ => ⟨rfl, by simp only; omega, by simp only; omega⟩
+          refine follows_turns (n := count) old rfl (by simp only; omega) sizes tx rfl turned (fun all => ?_) fun _ => ⟨rfl, by simp only; omega, by simp only; omega, by
+            have : p.pending - count ≠ 0 ∨ asked.length ≠ 0 := by tauto
+            simp only
+            omega⟩
           simp only at all
           have none_ : coming ≠ 0 ∨ p.pending - count ≠ 0 ∨ asked.length ≠ 0 := by tauto
           omega
@@ -239,7 +261,7 @@ theorem follows_next {extra : Nat} {state : BarState} {event : BarEvent} (old : 
         simp only [BarEvent.turns, ite_eq_right zero] at turned
         simp only [BarState.next, ends, ite_false, ite_eq_right zero, BarEvent.next, Option.map_some, BarEvent.write, next, BarEvent.left]
         refine follows_turns (n := count - 1) old rfl (by simp only; omega) (fun size member => ?_) ?_ rfl (by simpa only [BarEvent.turns, ite_eq_right zero] using turned)
-          (fun all => ?_) fun _ => ⟨rfl, by simp only [List.length_cons]; omega, by simp only; omega⟩
+          (fun all => ?_) fun _ => ⟨rfl, by simp only [List.length_cons]; omega, by simp only; omega, by simp⟩
         · rcases List.mem_cons.mp member with rfl | member
           · omega
           · exact sizes size member
@@ -252,8 +274,8 @@ theorem follows_next {extra : Nat} {state : BarState} {event : BarEvent} (old : 
     cases phase with
     | none => exact absurd trivial right
     | some p =>
-      obtain ⟨expected, tx, sizes, valid, most, same⟩ := old p rfl
-      simp only [not_not] at tx sizes same expected planned
+      obtain ⟨expected, tx, sizes, valid, most, same, -, more⟩ := old p rfl
+      simp only [not_not] at tx sizes same expected planned more
       have open_ := valid.open_
       simp only at open_
       have turned := Phase.turns_word (BarEvent.done bytes).turns _ word valid rfl same
@@ -291,7 +313,10 @@ theorem follows_next {extra : Nat} {state : BarState} {event : BarEvent} (old : 
           change (p.completeTx bytes).number = p.number
           rw [next])
         simp only [BarState.next, ends, ite_false, BarEvent.next, Option.map_some, BarEvent.write, next, BarEvent.left]
-        refine follows_turns (n := 1) old rfl (by simp only; omega) sizes' rfl rfl turned (fun all => ?_) fun _ => ⟨rfl, by simp only; omega, le_rfl⟩
+        refine follows_turns (n := 1) old rfl (by simp only; omega) sizes' rfl rfl turned (fun all => ?_) fun _ => ⟨rfl, by simp only; omega, le_rfl, by
+          have : p.pending ≠ 0 ∨ (asked.erase bytes).length ≠ 0 := by tauto
+          simp only
+          omega⟩
         simp only at all
         have : p.pending ≠ 0 ∨ (asked.erase bytes).length ≠ 0 := by tauto
         omega
@@ -345,7 +370,7 @@ theorem bar_history_expected : BarHistoryExpected Group waves := by
       rw [after_append, value]
       exact next
   refine ⟨phase_after past {}, fun p here => ?_⟩
-  obtain ⟨limit, tx, -, valid, -, word⟩ := follows k fine p here
+  obtain ⟨limit, tx, -, valid, -, word, -, -⟩ := follows k fine p here
   refine ⟨limit, tx, word, fun parity => ?_⟩
   have last := (phase_word_expected _ valid rfl).2.2.2.2.2.2.2 parity
   rw [← word] at last
@@ -426,5 +451,43 @@ theorem counted_rounds_expected : CountedRoundsExpected := by
   · simp only [Phase.init]; omega
   · simp only [Phase.init, phaseMost] at few ⊢; omega
   · simp [Phase.init]
+
+/-- The step of the numbers of the warps. -/
+theorem levels_next {warps : Nat} (some_ : 0 < warps) {rounds : BarRounds} {words : BarWords} {event : RoundEvent} (stand : LevelsStand warps rounds.free words.over words.level)
+    (present : ∀ warp, event.warp = warp → warp < warps ∧ warp ∉ rounds.free.ended) :
+    LevelsStand warps (rounds.next warps event).free (words.next warps event).over (words.next warps event).level := by
+  obtain ⟨low, live⟩ := present _ rfl
+  have step := (barrier_levels_expected warps some_).2 _ _ _ stand _ low live
+  cases event with
+  | counted warp count => exact stand
+  | free warp => exact step.1
+  | exit warp => exact step.2.1
+
+theorem mixed_rounds_expected : MixedRoundsExpected := by
+  intro warps some_ events
+  suffices all : ∀ (rounds : BarRounds) (words : BarWords), Counted rounds.counted words.counts → LevelsStand warps rounds.free words.over words.level →
+      (∀ event ∈ events, ∀ warp count, event = .counted warp count → count ≤ 32 * phaseMost) →
+      (∀ before event rest, events = before ++ event :: rest → ¬event.Wrong warps (rounds.after warps before)) →
+      Counted (rounds.after warps events).counted (words.after warps events).counts ∧
+        LevelsStand warps (rounds.after warps events).free (words.after warps events).over (words.after warps events).level by
+    intro small fine
+    obtain ⟨counted, levels⟩ := all {} {} ⟨fun some_ => absurd rfl some_, (counted_rounds_expected [] (by simp) fun ⟨before, _, _, same, _⟩ => by simp at same)⟩
+      (barrier_levels_expected warps some_).1 small fun before event rest same wrong => fine ⟨before, event, rest, same, wrong⟩
+    exact ⟨counted.words, levels⟩
+  induction events with
+  | nil => exact fun _ _ counted levels _ _ => ⟨counted, levels⟩
+  | cons event events ih =>
+    intro rounds words counted levels small right
+    have first := right [] event events rfl
+    have present : ∀ warp, event.warp = warp → warp < warps ∧ warp ∉ rounds.free.ended := by
+      rintro _ rfl
+      exact not_not.mp (not_or.mp first).1
+    refine ih _ _ ?_ (levels_next some_ levels present) (fun other member => small other (List.mem_cons_of_mem _ member))
+      fun before other rest same => right (event :: before) other rest (by rw [same]; rfl)
+    have first := (not_or.mp first).2
+    cases event with
+    | counted warp count => exact counted.next (not_or.mp first).1 (small _ List.mem_cons_self warp count rfl)
+    | free warp => exact counted
+    | exit warp => exact counted
 
 end AMDGPU.Lowering.Rows
