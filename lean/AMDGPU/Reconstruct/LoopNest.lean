@@ -708,6 +708,23 @@ theorem listed {nest : Nest} {base : Nat} {facts : List (Nat × Word)} (proper :
   · rw [whole, spot_left (Nat.zero_le _)]
     exact items_first nest base facts
 
+/-- One program for the code of all. -/
+theorem lay_all {ι : Type} [Fintype ι] (own : ι → List (Instr × Nat)) (positive : ∀ i, ∀ entry ∈ own i, 0 < entry.2) :
+    ∃ (program : Program) (pc : ι → Nat), ∀ i, Lays program (pc i) (own i) := by
+  let all := (Finset.univ : Finset ι).toList.flatMap own
+  have places (i : ι) : ∃ pc, Lays (layout all) pc (own i) := by
+    obtain ⟨before, after, split⟩ := List.append_of_mem (Finset.mem_toList.mpr (Finset.mem_univ i))
+    have parts : all = before.flatMap own ++ (own i ++ after.flatMap own) := by
+      show (Finset.univ.toList).flatMap _ = _
+      rw [split, List.flatMap_append, List.flatMap_cons]
+    refine ⟨_, parts ▸ layout_lays _ _ _ fun entry mem => ?_⟩
+    rcases List.mem_append.mp mem with mem | mem
+    · obtain ⟨j, -, mem⟩ := List.mem_flatMap.mp mem
+      exact positive j entry mem
+    · exact positive i entry mem
+  choose pc laid using places
+  exact ⟨layout all, pc, laid⟩
+
 theorem nest_expected : NestExpected := by
   intro Group _ _ waves program nest kept facts start starts
   let own (i : Group × Fin waves) : List (Instr × Nat) := (nest i.1 i.2).straight ++ [(.endpgm, 1)]
@@ -720,18 +737,7 @@ theorem nest_expected : NestExpected := by
       obtain ⟨n, get⟩ := List.mem_iff_getElem?.1 known
       exact (this n item get).1
     · rw [List.mem_singleton.1 mem]; exact Nat.one_pos
-  let all := (Finset.univ : Finset (Group × Fin waves)).toList.flatMap own
-  have places (i : Group × Fin waves) : ∃ pc, Lays (layout all) pc (own i) := by
-    obtain ⟨before, after, split⟩ := List.append_of_mem (Finset.mem_toList.mpr (Finset.mem_univ i))
-    have parts : all = before.flatMap own ++ (own i ++ after.flatMap own) := by
-      show (Finset.univ.toList).flatMap _ = _
-      rw [split, List.flatMap_append, List.flatMap_cons]
-    refine ⟨_, parts ▸ layout_lays _ _ _ fun entry mem => ?_⟩
-    rcases List.mem_append.mp mem with mem | mem
-    · obtain ⟨j, -, mem⟩ := List.mem_flatMap.mp mem
-      exact positive j entry mem
-    · exact positive i entry mem
-  choose pc laid using places
+  obtain ⟨flat, pc, laid⟩ := lay_all own positive
   have lists (g : Group) (i : Fin waves) := listed (starts.proper g i) (starts.inside g i) (starts.laid g i) (laid (g, i))
   choose place L using fun g i => (lists g i).1
   let items (g : Group) (i : Fin waves) := whole (nest g i) (start.wave g i).pc (facts g i)
@@ -744,11 +750,11 @@ theorem nest_expected : NestExpected := by
     have : (start.wave g i).outstanding = [] := starts.idle g i
     rw [show (begin.wave g i).outstanding = (start.wave g i).outstanding from rfl, this] at mem
     cases mem
-  obtain ⟨holds, unrolls⟩ := local_expected Group waves program (layout all) place begin (fun g i => Runs kept (items g i) (pc (g, i))) runs
+  obtain ⟨holds, unrolls⟩ := local_expected Group waves program flat place begin (fun g i => Runs kept (items g i) (pc (g, i))) runs
     (fun g i w w' runs step => (runs.issue (L g i) step).1)
     (fun g i w op rest writes runs member ⟨views, same⟩ regs pc status left => same ▸ runs.complete (L g i) member views regs pc status left)
     (fun g i w runs waits => ⟨runs.spares, runs.at_.elim (fun done => by rw [waits] at done; cases done) .inr⟩)
-  refine ⟨layout all, place, begin, ?_, fun g i => laid (g, i), unrolls fun g i w runs running => runs.matches (L g i) running,
+  refine ⟨flat, place, begin, ?_, fun g i => laid (g, i), unrolls fun g i w runs running => runs.matches (L g i) running,
     fun m reach g i w step => ((holds m reach g i).issue (L g i) step).2⟩
   have waves_ : start.wave = (aim place begin).wave := by
     funext g i
