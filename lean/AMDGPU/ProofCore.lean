@@ -132,6 +132,8 @@ import AMDGPU.Reconstruct.Certified
 import AMDGPU.Reconstruct.Commute
 import AMDGPU.Reconstruct.Frame
 import AMDGPU.Reconstruct.Loads
+import AMDGPU.Reconstruct.NumberedRun
+import AMDGPU.Reconstruct.NumberedRunSpec
 import AMDGPU.Reconstruct.Numerics.Aligned
 import AMDGPU.Reconstruct.Numerics.Approximate
 import AMDGPU.Reconstruct.Numerics.BwdPreprocessDot

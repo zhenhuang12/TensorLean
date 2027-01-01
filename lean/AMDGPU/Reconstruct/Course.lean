@@ -94,10 +94,6 @@ theorem Course.first {from' high : Nat} {during goal : Nat → Prop} {ends : Pro
       Nat.find_min some_ (before'.trans_lt before) ⟨low', by omega, holds'⟩
   · exact .inr fun j from_ before => (course.safe j from_).resolve_left fun ⟨k, low', before', holds'⟩ => some_ ⟨k, low', before'.trans before, holds'⟩
 
-/-- The wave has not yet been at the end of the code after step `k`. -/
-def NotYet (g : Group) (i : Fin waves) (run : Nat → Machine Group waves) (k stop : Nat) (q : Nat) : Prop :=
-  ∀ b, k < b → b ≤ q → ¬Rests g i stop (run b)
-
 /-- What holds as long as the wave has not been at the end holds until the first time that it is there. -/
 theorem Course.strip {k stop : Nat} {during goal : Nat → Prop} {ends : Prop} (positive : Positive program)
     (course : Course program g i run k stop (fun m => Lives (NotYet g i run k stop) k m → during m) ((∀ q, k ≤ q → NotYet g i run k stop q) ∧ ends)
