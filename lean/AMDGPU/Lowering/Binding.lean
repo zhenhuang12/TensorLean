@@ -210,8 +210,20 @@ structure DescriptorField where
   field : Ptx.Field
   /-- the kernarg offset of the argument -/
   offset : ℕ
+  /-- the type that the source gives the variable -/
   type : SrcType
   deriving DecidableEq
+
+/-- The type of an argument with a stride or an extent, which is an integer whatever the source makes of it. An argument for a
+variable of another type has the width of that type. -/
+def SrcType.counted : SrcType → SrcType
+  | .int width signed => .int width signed
+  | type => .int (type.width?.getD .w64) false
+
+def DescriptorField.argument (descriptor : DescriptorField) : SrcType :=
+  match descriptor.field with
+  | .base => descriptor.type
+  | _ => descriptor.type.counted
 
 /-- The types that a PTX binding can write. -/
 def SrcType.inPtx : SrcType → Bool
@@ -219,19 +231,20 @@ def SrcType.inPtx : SrcType → Bool
   | .int .. | .bool => true
   | .pointer target => target.inPtx
 
-/-- Whether the field has a value in an AMDGPU launch: the base address is a pointer, and a stride or an extent an integer. A
-stride in elements of no bytes has none. -/
+/-- Whether the field has a value in a PTX launch and a type of PTX. A base address is a pointer, and a stride in elements of no
+bytes has no value. -/
 def DescriptorField.hasArgument (descriptor : DescriptorField) : Bool :=
   match descriptor.field, descriptor.type with
   | .base, .pointer target => target.inPtx
-  | .stride _ elementBytes, .int .. => elementBytes != 0
-  | .dim _, .int .. => true
-  | _, _ => false
+  | .base, _ => false
+  | .stride _ elementBytes, type => elementBytes != 0 && type.inPtx
+  | .dim _, type => type.inPtx
 
-/-- Two entries for the same field name the same argument. The pointers to a base address may differ in their targets. -/
+/-- Two entries for the same field name the same argument. A stride or an extent may have one argument for each type, and the
+pointers to a base address may differ in their targets. -/
 def DescriptorField.agrees (first second : DescriptorField) : Bool :=
-  decide (first.name = second.name ∧ first.byteOffset = second.byteOffset ∧ first.field = second.field →
-    first.offset = second.offset ∧ (first.field = .base ∨ first.type = second.type))
+  decide (first.name = second.name ∧ first.byteOffset = second.byteOffset ∧ first.field = second.field ∧
+    (first.field = .base ∨ first.type = second.type) → first.offset = second.offset)
 
 def natMember? (json : Json) (member : String) : Option ℕ :=
   match json.getObjVal? member with
@@ -267,7 +280,7 @@ def readVar (target : Target) (json : Json) : Except String SrcVar :=
   | _, _, .ok (.str name), _, _ => .ok (.compileTimeString name)
   | _, _, _, .ok _, _ =>
     match readDescriptor target json with
-    | some descriptor => .ok (.kernarg descriptor.offset descriptor.type)
+    | some descriptor => .ok (.kernarg descriptor.offset descriptor.argument)
     | none => .error "a field of a tensor map without an AMDGPU argument"
   | _, _, _, _, .ok offset => do
     return .kernarg (← offset.getNat?) (← readType target (← json.getObjVal? "srcType"))
