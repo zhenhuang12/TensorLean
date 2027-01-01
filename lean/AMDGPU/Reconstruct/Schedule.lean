@@ -1900,29 +1900,30 @@ theorem ValidWith.land_agreed {g i n interval op} (le : n ≤ path.length g i)
     rw [arrival, written] at perm
     rw [land]
     -- An entry writes the whole word or stays away from it.
-    have whole : ∀ address, (∀ k < 4, C.joint g interval (address + k) = some address) →
-        ∀ entry ∈ order, (entry.1 = address ∧ op.size = 4 ∧ C.joined g interval address entry.2) ∨
-          ∀ k < 4, ¬(entry.1 ≤ address + k ∧ address + k < entry.1 + op.size) := by
+    have whole : ∀ address, (∀ k < C.jointSize g interval address, C.joint g interval (address + k) = some address) →
+        ∀ entry ∈ order, (entry.1 = address ∧ op.size = C.jointSize g interval address ∧
+            C.joined g interval address entry.2) ∨
+          ∀ k < C.jointSize g interval address, ¬(entry.1 ≤ address + k ∧ address + k < entry.1 + op.size) := by
       intro address joint entry member
-      by_cases touches : ∃ k < 4, entry.1 ≤ address + k ∧ address + k < entry.1 + op.size
+      by_cases touches : ∃ k < C.jointSize g interval address, entry.1 ≤ address + k ∧ address + k < entry.1 + op.size
       · obtain ⟨k, small, low, high⟩ := touches
         rcases V.stored le issued holds (perm.subset member) low high with ⟨sole, -⟩ | ⟨global, -⟩ |
           ⟨-, -, joins⟩
         · exact absurd ((joint k small).symm.trans sole) (Option.some_ne_none _)
         · cases global
         · have same := Option.some.inj ((joins.joint low high).symm.trans (joint k small))
-          exact .inl ⟨same, joins.1, same ▸ joins.2.2⟩
+          exact .inl ⟨same, same ▸ joins.1, same ▸ joins.2.2⟩
       · exact .inr fun k small inside => touches ⟨k, small, inside⟩
     refine ⟨?_, ?_⟩
     · rintro ⟨address, value, joint, listed, holds'⟩
-      rcases Memory.put_cell (C.joined g interval address) op.size address 4 order memory
+      rcases Memory.put_cell (C.joined g interval address) op.size address (C.jointSize g interval address) order memory
           (whole address fun k small => (holds' k small).1) with ⟨same, -⟩ | ⟨value', listed', same⟩
       · exact ⟨address, value, joint, listed, fun k small =>
           ⟨(holds' k small).1, (same k small).trans (holds' k small).2⟩⟩
       · exact ⟨address, value', joint, listed', fun k small => ⟨(holds' k small).1, same k small⟩⟩
     · rintro ⟨entry, member, low, high, joins⟩
-      rcases Memory.put_cell (C.joined g interval entry.1) op.size entry.1 4 order memory
-          (whole entry.1 joins.2.1) with ⟨-, free⟩ | ⟨value', listed', same⟩
+      rcases Memory.put_cell (C.joined g interval entry.1) op.size entry.1 (C.jointSize g interval entry.1) order
+          memory (whole entry.1 joins.2.1) with ⟨-, free⟩ | ⟨value', listed', same⟩
       · have size := joins.1
         exact absurd ⟨by omega, by omega⟩ (free entry (perm.symm.subset member) (byte - entry.1)
           (by omega))

@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from instructions import INSTRUCTIONS, STATEMENT_MODULES, TARGET_INSTRUCTIONS
+from lean_rows import LEAN_ROWS
 
 
 @dataclass(frozen=True)
@@ -485,6 +486,28 @@ for numerics_target in ("gfx950", "gfx942"):
         | checks(f"{numerics_folder}TargetFormats", numerics_namespace, TARGET_CODES),
     )
 
+
+def theorem_name(statement):
+    return re.sub(r"(?<!^)(?=[A-Z])", "_", statement.split(".")[-1]).lower()
+
+
+for lean_source, lean_modules in LEAN_ROWS.items():
+    lean_part = (
+        "Frontend" if lean_source.startswith("lean/Frontend/") else "Reconstruct"
+    )
+    lean_checks = {
+        statement.split(".")[-1]: Check(
+            statement_module,
+            f"AMDGPU.{statement}",
+            f"AMDGPU.Registered.{Path(lean_source).stem}.{theorem_name(statement)}",
+        )
+        for statement_module, statements in lean_modules.items()
+        for statement in statements
+    }
+    for lean_target in ("gfx950", "gfx942"):
+        CONTRACTS[lean_target, lean_source] = Contract(
+            f"AMDGPU/{lean_part}/Registered.lean", lean_checks
+        )
 for row, shared_parts in INSTRUCTIONS.items():
     row_namespace = f"AMDGPU.Lowering.Rows.{row[0].upper()}{row[1:]}"
     for row_target in ("gfx950", "gfx942"):
@@ -496,7 +519,7 @@ for row, shared_parts in INSTRUCTIONS.items():
             statement: Check(
                 STATEMENT_MODULES[statement],
                 f"AMDGPU.Lowering.Rows.{statement}",
-                f"{row_namespace}.{re.sub(r'(?<!^)(?=[A-Z])', '_', statement).lower()}",
+                f"{row_namespace}.{theorem_name(statement)}",
             )
             for statement in row_statements
         }

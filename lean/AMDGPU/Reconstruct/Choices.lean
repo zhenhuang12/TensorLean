@@ -147,22 +147,24 @@ theorem Choices.step [Fintype Group] (family : Choices plan cells paths program 
   by_cases opens : ∃ g, agent = .barrier g ∧ ∃ byte, (cells c).joint g (interval g) byte ≠ none
   · obtain ⟨g, rfl, joint⟩ := opens
     obtain ⟨waits, stopped, -⟩ := id acts
-    have holds : ∀ byte address, (cells c).joint g (interval g) byte = some address →
-        (cells c).joined g (interval g) address ((m.lds g).read address) ∧
-          m.lds g byte = wordByte ((m.lds g).read address) (byte - address) := by
-      intro byte address found
+    -- The listed value that a joint word holds.
+    have found : ∀ address, ∃ value, ∀ byte, (cells c).joint g (interval g) byte = some address →
+        (cells c).joined g (interval g) address value ∧ m.lds g byte = wordByte value (byte - address) := by
+      intro address
+      by_cases some' : ∃ byte, (cells c).joint g (interval g) byte = some address
+      swap
+      · exact ⟨0, fun byte here => absurd ⟨byte, here⟩ some'⟩
+      obtain ⟨byte, here⟩ := some'
       obtain ⟨address', value, joint, listed, words⟩ :=
-        inv.joint_agreed V waits stopped (byte := byte) (by rw [found]; exact Option.some_ne_none _)
-      cases Option.some.inj (joint.symm.trans found)
-      have here : (m.lds g).read address = value :=
-        Machine.eq_of_wordByte fun k small => (Memory.wordByte_read _ _ _ small).trans (words k small).2
-      have inside : address ≤ byte ∧ byte < address + 4 := V.joint_within g (interval g) byte address joint
-      rw [here]
-      refine ⟨listed, ?_⟩
-      rw [← (words (byte - address) (by omega)).2, Nat.add_sub_cancel' inside.1]
+        inv.joint_agreed V waits stopped (byte := byte) (by rw [here]; exact Option.some_ne_none _)
+      cases Option.some.inj (joint.symm.trans here)
+      refine ⟨value, fun other inWord => ⟨listed, ?_⟩⟩
+      have inside := V.joint_within g (interval g) other address inWord
+      rw [← (words (other - address) (by omega)).2, Nat.add_sub_cancel' inside.1]
+    choose value holds using found
     obtain ⟨⟨first, waiting⟩, -⟩ := id acts
-    obtain ⟨c', before, other, after⟩ := family.joins c g (interval g) (fun address => (m.lds g).read address)
-      (inv.barrier_interval V waiting) joint fun byte address found => (holds byte address found).1
+    obtain ⟨c', before, other, after⟩ := family.joins c g (interval g) value
+      (inv.barrier_interval V waiting) joint fun byte address found => (holds address byte found).1
     refine ⟨c', _, _, .step (follows.transfer (family.joint_same c c') fun h s byte known => ?_) acts
       ⟨fun _ _ _ never => never.elim, fun h same byte joined => ?_⟩⟩
     · by_cases group : h = g
@@ -176,7 +178,7 @@ theorem Choices.step [Fintype Group] (family : Choices plan cells paths program 
       rw [family.joint_same c c'] at joined
       obtain ⟨address, found⟩ := Option.ne_none_iff_exists'.mp joined
       rw [after byte address found]
-      exact (holds byte address found).2
+      exact (holds address byte found).2
   replace opens : ∀ g, agent = .barrier g → ∀ byte, (cells c).joint g (interval g) byte ≠ none →
       m.lds g byte = (plan c).ldsAt g (interval g + 1) byte :=
     fun g same byte joint => absurd ⟨g, same, byte, joint⟩ opens

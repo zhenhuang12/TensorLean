@@ -30,15 +30,15 @@ def divisor? (op : DivOp) : Term → Option Nat
 def graph950 : Graph := Loops950.enter.1.regs.graph
 def graph942 : Graph := Loops942.enter.1.regs.graph
 
-theorem shifts950 : shifts graph950 = [17, 687] := by kernel_rfl
-theorem shifts942 : shifts graph942 = [23, 948] := by kernel_rfl
+theorem shifts950 : shifts graph950 = [17, 685] := by kernel_rfl
+theorem shifts942 : shifts graph942 = [23, 946] := by kernel_rfl
 
 theorem quotients950 :
-    [17, 687].map (fun id => divisor? .quotient (reads graph950 id)) = [some 8, some 64] := by
+    [17, 685].map (fun id => divisor? .quotient (reads graph950 id)) = [some 8, some 64] := by
   kernel_rfl
 
 theorem quotients942 :
-    [23, 948].map (fun id => divisor? .quotient (reads graph942 id)) = [some 8, some 64] := by
+    [23, 946].map (fun id => divisor? .quotient (reads graph942 id)) = [some 8, some 64] := by
   kernel_rfl
 
 /-- The operand of the first quotient and of the remainder is `s16` at launch. -/

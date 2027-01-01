@@ -412,9 +412,7 @@ structure Pass (limit : Nat) (twin : Fin waves → Fin waves) (ops : Fin waves �
   lists : ∀ i, ∀ entry ∈ ops i, Lists uses entry
   meet : ∀ (i j : Fin waves) (m n : Nat) (a b : Nat × Pending), (ops i)[m]? = some a → (ops j)[n]? = some b → a.1 = b.1 → Meet a.2 b.2 →
     m = n ∧ (i = j ∨ Twins twin i j a.2 b.2)
-  allowed : ∀ i, ∀ entry ∈ ops i,
-    (∀ read ∈ entry.2.reads, read.1 = .lds → read.2 % entry.2.size = 0 ∧ read.2 + entry.2.size ≤ limit) ∧
-    ∀ store ∈ entry.2.stores .lds, store.1 % entry.2.size = 0 ∧ store.1 + entry.2.size ≤ limit
+  allowed : ∀ i, ∀ entry ∈ ops i, Tidy limit entry.2
 
 theorem pass_holds {limit registers start : Nat} {twin : Fin waves → Fin waves}
     (involution : ∀ wave, twin (twin wave) = twin wave) {stretch : Stretch waves} {next : Option (Stretch waves)}
@@ -642,9 +640,7 @@ theorem program_holds (involution : ∀ wave, twin (twin wave) = twin wave) :
       (∀ i, ∀ entry ∈ issued i, Lists (laid start (pieces program) counts) entry) ∧
       (∀ i j, i ≠ j → ∀ a ∈ issued i, ∀ b ∈ issued j, a.1 = b.1 → Meet a.2 b.2 → Twins twin i j a.2 b.2) ∧
       (∀ i, (issued i).Pairwise fun a b => a.1 = b.1 → ¬Meet a.2 b.2) ∧
-      ∀ i, ∀ entry ∈ issued i,
-        (∀ read ∈ entry.2.reads, read.1 = .lds → read.2 % entry.2.size = 0 ∧ read.2 + entry.2.size ≤ limit) ∧
-        ∀ store ∈ entry.2.stores .lds, store.1 % entry.2.size = 0 ∧ store.1 + entry.2.size ≤ limit
+      ∀ i, ∀ entry ∈ issued i, Tidy limit entry.2
   | [], _, _, _, _, _, _, _ => by
     simp only [List.map_nil, issuedThrough]
     exact ⟨nofun, nofun, fun _ => .nil, nofun⟩

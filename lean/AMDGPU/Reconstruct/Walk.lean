@@ -423,7 +423,8 @@ theorem flow_expected : FlowExpected := by
         exact ⟨starts, fun wave => (holds first rfl wave).1, fun wave => (holds first rfl wave).2⟩)
     (by rw [listed_pieces]; exact never)
   simp only [issued_listed] at meet solo allowed
-  exact ⟨fun wave => issued_live path (env wave), meet, solo, allowed⟩
+  exact ⟨fun wave => issued_live path (env wave), meet, solo, fun i entry member =>
+    ⟨(allowed i entry member).reads, (allowed i entry member).stores⟩⟩
 
 theorem flows_expected : FlowsExpected := by
   intro waves nodes limit registers reach steps twin stretch next formed passed node

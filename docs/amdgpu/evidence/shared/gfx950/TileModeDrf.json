@@ -1,0 +1,44 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "lean/Reconstruct/DlfDrf/TileModeDrf.lean"
+  ],
+  "certificate": "AMDGPU/Reconstruct/Registered.lean",
+  "declarations": {
+    "RegionsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Separation.RegionsExpected",
+      "theorem": "AMDGPU.Registered.TileModeDrf.regions_expected"
+    },
+    "CheckExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Separation.CheckExpected",
+      "theorem": "AMDGPU.Registered.TileModeDrf.check_expected"
+    },
+    "RoutesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Separation.RoutesExpected",
+      "theorem": "AMDGPU.Registered.TileModeDrf.routes_expected"
+    },
+    "DecisionExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Separation.DecisionExpected",
+      "theorem": "AMDGPU.Registered.TileModeDrf.decision_expected"
+    },
+    "LaunchUniformExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Separation.LaunchUniformExpected",
+      "theorem": "AMDGPU.Registered.TileModeDrf.launch_uniform_expected"
+    },
+    "RunsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Separation.RunsExpected",
+      "theorem": "AMDGPU.Registered.TileModeDrf.runs_expected"
+    },
+    "LoopedGlobalExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.LoopedGlobalExpected",
+      "theorem": "AMDGPU.Registered.TileModeDrf.looped_global_expected"
+    }
+  }
+}

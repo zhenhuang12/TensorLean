@@ -1,3 +1,4 @@
+import AMDGPU.Frontend.DecodeMode
 import AMDGPU.Reconstruct.LoopedGlobalSpec
 import AMDGPU.Symbolic.Evaluate
 

@@ -30,6 +30,14 @@ def parts (log : Log (Option Nat)) (limit : Nat) (wave : Fin waves) : List Event
   | .unwaited .. :: _ => none
   | _ :: rest => parts log limit wave rest
 
+/-- The accesses of LDS are aligned and inside `limit` bytes, and lanes that store to one byte store the same
+there. -/
+structure Tidy (limit : Nat) (op : Pending) : Prop where
+  reads : ∀ read ∈ op.reads, read.1 = .lds → read.2 % op.size = 0 ∧ read.2 + op.size ≤ limit
+  stores : ∀ store ∈ op.stores .lds, store.1 % op.size = 0 ∧ store.1 + op.size ≤ limit
+  single : ∀ a ∈ entriesOf op .lds, ∀ b ∈ entriesOf op .lds, ∀ byte, At a byte → At b byte →
+    byteOf a byte = byteOf b byte
+
 /-- The list describes the operations of the run, when the run starts with the known registers in interval
 `env.start`. Every address is aligned and inside LDS. -/
 def PartsExpected : Prop := ∀ (waves : Nat) (G : Graph) (known : Known) (env : Env) (limit : Nat) (wave : Fin waves)
@@ -37,9 +45,7 @@ def PartsExpected : Prop := ∀ (waves : Nat) (G : Graph) (known : Known) (env :
   parts (values G known) limit wave events = some lists →
     List.Forall₂ Matches (operations env G events) (lists.map (·.map (·.shift env.start))) ∧
     (∀ list ∈ lists, ∀ use ∈ list, use.wave = wave) ∧
-    ∀ entry ∈ operations env G events,
-      (∀ read ∈ entry.2.reads, read.1 = .lds → read.2 % entry.2.size = 0 ∧ read.2 + entry.2.size ≤ limit) ∧
-      ∀ store ∈ entry.2.stores .lds, store.1 % entry.2.size = 0 ∧ store.1 + entry.2.size ≤ limit
+    ∀ entry ∈ operations env G events, Tidy limit entry.2
 
 /-- The values of some registers after a run. -/
 def after (last : SymPoint) (log : Log (Option Nat)) (known : Known) (registers : List Op) : Option Known :=

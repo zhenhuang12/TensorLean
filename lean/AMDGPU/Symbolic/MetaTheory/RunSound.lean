@@ -164,33 +164,33 @@ theorem Outstanding.continues {env env' : Env} {G G' : Graph} {older older' : Bo
         · exact ih (fun dest member => stores dest (List.mem_cons_of_mem _ member)) (by simp [member])
             member
 
-namespace Reaches
+namespace ReachesBy
 
-theorem refl (p : SymPoint) (env : Env) : Reaches P program access g i p env [] p env :=
+variable {next : Point → Point → Prop} {holds : Env → Graph → Event → Prop} {fits : Env → Prop}
+
+theorem refl (p : SymPoint) (env : Env) : ReachesBy next p env [] p env :=
   fun x h => ⟨0, x, .nil, h⟩
 
 theorem trans {p p' p'' : SymPoint} {env env' env'' : Env} {first rest : List (Nat × Pending)}
-    (h : Reaches P program access g i p env first p' env')
-    (h' : Reaches P program access g i p' env' rest p'' env'') :
-    Reaches P program access g i p env (first ++ rest) p'' env'' := by
+    (h : ReachesBy next p env first p' env') (h' : ReachesBy next p' env' rest p'' env'') :
+    ReachesBy next p env (first ++ rest) p'' env'' := by
   intro x start
   obtain ⟨_, y, steps, middle⟩ := h x start
   obtain ⟨_, z, steps', final⟩ := h' y middle
   exact ⟨_, z, steps.append steps', final⟩
 
-theorem of_run {env : Env} {code : Code} (of : code.Of program) (memory : env.Matches P g)
+theorem of_run {env : Env} {code : Code} (sound : RunsBy code next holds fits) (memory : fits env)
     {stops readbacks : List Nat} {steps : Nat} {decisions : List Bool} {p last : SymPoint}
     {events : List Event} (ran : run code stops steps decisions p readbacks = .ok (last, events))
-    (active : p.finished = false)
-    (holds : ∀ event ∈ events, event.Holds P access g i env last.regs.graph) :
-    Reaches P program access g i p env (operations env last.regs.graph events) last env :=
-  fun _ h => run_sound of memory steps h active ran holds
+    (active : p.finished = false) (valid : ∀ event ∈ events, holds env last.regs.graph event) :
+    ReachesBy next p env (operations env last.regs.graph events) last env :=
+  fun _ h => sound.run memory h active ran valid
 
 /-- Forget how the registers were computed and continue from `head`, whose known registers have to
 hold. -/
 theorem restart {p head : SymPoint} {env : Env} (ok : p.continuesAt head = true)
     (known : head.regs.Describes (p.after env) (p.regs.values env)) :
-    Reaches P program access g i p env [] head (p.after env) := by
+    ReachesBy next p env [] head (p.after env) := by
   intro x h
   simp only [SymPoint.continuesAt, Bool.and_eq_true, beq_iff_eq, List.isEmpty_iff] at ok
   obtain ⟨⟨⟨⟨⟨pc, interval⟩, finished⟩, stores⟩, vm⟩, lgkm⟩ := ok
@@ -198,6 +198,50 @@ theorem restart {p head : SymPoint} {env : Env} (ok : p.continuesAt head = true)
     h.finished.trans finished, by simp [stores]⟩
   · rw [h.regs.eq_values]; exact known
   · rw [h.interval, interval]; rfl
+
+/-- A run that ends where another one can start. -/
+theorem segment {env : Env} {code : Code} (sound : RunsBy code next holds fits) (memory : fits env)
+    {stops readbacks : List Nat} {steps : Nat} {decisions : List Bool} {p last head : SymPoint}
+    {events : List Event} (ran : run code stops steps decisions p readbacks = .ok (last, events))
+    (active : p.finished = false) (valid : ∀ event ∈ events, holds env last.regs.graph event)
+    (ok : last.continuesAt head = true)
+    (known : head.regs.Describes (last.after env) (last.regs.values env)) :
+    ReachesBy next p env (operations env last.regs.graph events) head (last.after env) := by
+  simpa using (of_run sound memory ran active valid).trans (restart ok known)
+
+end ReachesBy
+
+theorem Env.Matches.after {env : Env} {P : Plan Group waves} {g : Group} (h : env.Matches P g)
+    (p : SymPoint) : (p.after env).Matches P g := ⟨h.global, h.final, h.lds⟩
+
+/-- Runs are paths of the plan's steps. -/
+theorem Code.Of.runs {code : Code} (of : code.Of program) (P : Plan Group waves) (access : Access) (g : Group)
+    (i : Fin waves) : RunsBy code (P.Next program access g i) (fun env G event => event.Holds P access g i env G)
+      (fun env => env.Matches P g) where
+  run memory h active ran holds := run_sound of memory _ h active ran holds
+  after p memory := memory.after p
+  decided test := test
+
+namespace Reaches
+
+theorem refl (p : SymPoint) (env : Env) : Reaches P program access g i p env [] p env := ReachesBy.refl p env
+
+theorem trans {p p' p'' : SymPoint} {env env' env'' : Env} {first rest : List (Nat × Pending)}
+    (h : Reaches P program access g i p env first p' env')
+    (h' : Reaches P program access g i p' env' rest p'' env'') :
+    Reaches P program access g i p env (first ++ rest) p'' env'' := ReachesBy.trans h h'
+
+theorem of_run {env : Env} {code : Code} (of : code.Of program) (memory : env.Matches P g)
+    {stops readbacks : List Nat} {steps : Nat} {decisions : List Bool} {p last : SymPoint}
+    {events : List Event} (ran : run code stops steps decisions p readbacks = .ok (last, events))
+    (active : p.finished = false)
+    (holds : ∀ event ∈ events, event.Holds P access g i env last.regs.graph) :
+    Reaches P program access g i p env (operations env last.regs.graph events) last env :=
+  ReachesBy.of_run (of.runs P access g i) memory ran active holds
+
+theorem restart {p head : SymPoint} {env : Env} (ok : p.continuesAt head = true)
+    (known : head.regs.Describes (p.after env) (p.regs.values env)) :
+    Reaches P program access g i p env [] head (p.after env) := ReachesBy.restart ok known
 
 /-- A run that ends where another one can start. -/
 theorem segment {env : Env} {code : Code} (of : code.Of program) (memory : env.Matches P g)
@@ -208,13 +252,10 @@ theorem segment {env : Env} {code : Code} (of : code.Of program) (memory : env.M
     (ok : last.continuesAt head = true)
     (known : head.regs.Describes (last.after env) (last.regs.values env)) :
     Reaches P program access g i p env (operations env last.regs.graph events) head
-      (last.after env) := by
-  simpa using (of_run of memory ran active holds).trans (restart ok known)
+      (last.after env) :=
+  ReachesBy.segment (of.runs P access g i) memory ran active holds ok known
 
 end Reaches
-
-theorem Env.Matches.after {env : Env} {P : Plan Group waves} {g : Group} (h : env.Matches P g)
-    (p : SymPoint) : (p.after env).Matches P g := ⟨h.global, h.final, h.lds⟩
 
 /-- Registers that hold the known words are described by the launch registers. -/
 theorem launch_describes {env : Env} (known : List (SReg × Word))
