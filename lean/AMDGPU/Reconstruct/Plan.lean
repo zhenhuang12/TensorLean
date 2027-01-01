@@ -37,10 +37,10 @@ namespace Joint
 /-- The bytes of one entry of a store to the cell. -/
 def size (cell : Joint) : Nat := min 4 cell.width
 
-/-- The address of the word that contains a byte of the cell. A cell of 8 bytes has two words. -/
+/-- The address of the word that contains a byte of the cell. -/
 def word (cell : Joint) (byte : Nat) : Nat := cell.address + (byte - cell.address) / 4 * 4
 
-theorem word_bounds {cell : Joint} {byte : Nat} (width : cell.width ≤ 4 ∨ cell.width = 8)
+theorem word_bounds {cell : Joint} {byte : Nat} (width : cell.width ≤ 4 ∨ 4 ∣ cell.width)
     (low : cell.address ≤ byte) (high : byte < cell.address + cell.width) :
     cell.word byte ≤ byte ∧ byte < cell.word byte + cell.size ∧ cell.address ≤ cell.word byte ∧
       cell.word byte + cell.size ≤ cell.address + cell.width := by
@@ -84,7 +84,7 @@ structure Cells (Group : Type) (waves : Nat) where
   turns : Prop := False
   /-- LDS cells, by workgroup and barrier interval, that several waves may store to, all with the same
   number. Nobody reads them in the interval. `joint` gives the cell of a byte, and `joined` lists the words
-  that are stored at an address. A cell of 8 bytes has two. -/
+  that are stored at an address. A cell of 8 or 16 bytes has several. -/
   joint : Group → Nat → Nat → Option Joint := fun _ _ _ => none
   joined : Group → Nat → Nat → Word → Prop := fun _ _ _ _ => False
 
@@ -118,9 +118,8 @@ def Joins (C : Cells Group waves) (g : Group) (interval : Nat) (op : Pending) (e
     ∀ index, (op.stores .lds)[index]? = some entry → ∃ value, op.access? index = some (cell.address, value)
 
 /-- The values that the listed words give a joint cell. -/
-def Lists (C : Cells Group waves) (g : Group) (interval : Nat) (cell : Joint) (value : BitVec 64) : Prop :=
-  C.joined g interval cell.address (value.extractLsb' 0 32) ∧
-    (cell.width = 8 → C.joined g interval (cell.address + 4) (value.extractLsb' 32 32))
+def Lists (C : Cells Group waves) (g : Group) (interval : Nat) (cell : Joint) (value : BitVec 128) : Prop :=
+  ∀ k, 4 * k < cell.width → C.joined g interval (cell.address + 4 * k) (value.extractLsb' (32 * k) 32)
 
 /-- The word of a joint cell that contains the byte holds one of the listed values. -/
 def Agreed (C : Cells Group waves) (g : Group) (interval : Nat) (memory : Memory) (byte : Nat) : Prop :=
@@ -572,11 +571,11 @@ structure ValidWith (C : Cells Group waves) (program : Program) (access : Access
     exact fun _ _ _ joint => (joint rfl).elim
   /-- A joint cell has `width` bytes from its address. -/
   joint_within : ∀ g interval byte cell, C.joint g interval byte = some cell →
-    (cell.width ≤ 4 ∨ cell.width = 8) ∧ cell.address ≤ byte ∧ byte < cell.address + cell.width ∧
+    (cell.width ≤ 4 ∨ 4 ∣ cell.width) ∧ cell.address ≤ byte ∧ byte < cell.address + cell.width ∧
       ∀ k < cell.width, C.joint g interval (cell.address + k) = some cell := by
         exact fun _ _ _ _ joint => (nomatch joint)
-  /-- Any two values that the listed words give the cell are one number. For a cell of 8 bytes this covers
-  words of different stores, so a NaN of binary64 has to show in its upper word. -/
+  /-- Any two values that the listed words give the cell are one number. For a cell of several words this
+  covers words of different stores, so a NaN of binary64 has to show in its upper word. -/
   joint_same : ∀ g interval byte cell a b, C.joint g interval byte = some cell →
     C.Lists g interval cell a → C.Lists g interval cell b → cell.number.Same cell.width a b := by
       exact fun _ _ _ _ _ _ joint => (nomatch joint)

@@ -59,6 +59,11 @@ def isPairs (writes : List (Nat × Word)) : Pending → Bool
   | .store .lds list 2 => decide (list = writes)
   | _ => false
 
+/-- The operation is a store of accesses of 16 bytes. -/
+def isQuads (writes : List (Nat × Word)) : Pending → Bool
+  | .store .lds list 4 => decide (list = writes)
+  | _ => false
+
 def isNarrow (short : Bool) (writes : List (Nat × Word)) : Pending → Bool
   | .nstore .lds narrow list => decide (narrow = short) && decide (list = writes)
   | _ => false
@@ -75,6 +80,12 @@ theorem of_isWords {writes op} (h : isWords writes op = true) : op = .store .lds
 
 theorem of_isPairs {writes op} (h : isPairs writes op = true) : op = .store .lds writes 2 := by
   unfold isPairs at h
+  split at h
+  · rw [of_decide_eq_true h]
+  · cases h
+
+theorem of_isQuads {writes op} (h : isQuads writes op = true) : op = .store .lds writes 4 := by
+  unfold isQuads at h
   split at h
   · rw [of_decide_eq_true h]
   · cases h
@@ -472,16 +483,11 @@ theorem valid (c : Fin 2) : (plan c).ValidWith cells program Joint.access start 
     swap
     · cases joint
     cases joint
-    obtain ⟨⟨-, -, i, first⟩, -⟩ := first
-    obtain ⟨⟨-, -, j, second⟩, -⟩ := second
-    have number := (Number.same_word _ _).mpr (same_number i j)
+    obtain ⟨-, -, i, first⟩ := first 0 (by decide)
+    obtain ⟨-, -, j, second⟩ := second 0 (by decide)
+    have number := same_number i j
     rw [← first, ← second] at number
-    refine ⟨by decide, fun index small => ?_⟩
-    obtain rfl : index = 0 := by simpa [Number.bytes] using small
-    have low (x : BitVec 64) : Number.fp32.part ((x.extractLsb' 0 32).setWidth 64) 0 = Number.fp32.part x 0 := by
-      refine BitVec.eq_of_toNat_eq ?_
-      simp [Number.part, Number.bytes]
-    simpa only [low] using number.2 0 (by decide)
+    exact Number.same_low.mpr number
   joint_unread _ i n le op member byte reads := by
     have le : n ≤ 7 := le
     match n with

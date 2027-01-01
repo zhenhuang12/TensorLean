@@ -10,15 +10,18 @@ structure Case where
   op : Fin 2 → Pending
   width : Nat
   number : Number
-  code : Fin 2 → BitVec 64
+  code : Fin 2 → BitVec 128
   /-- Recognizes the store of a wave. -/
   test : Fin 2 → Pending → Bool
 
-/-- Lane 0 is active. Registers 2 and 3 hold the code and register 1 the address 0. -/
+/-- LDS of 16 bytes. -/
+def access : Access := ⟨fun _ => False, (· < 8), 16⟩
+
+/-- Lane 0 is active. Registers 2 to 5 hold the code and register 1 the address 0. -/
 def Case.regs (c : Case) (i : Fin 2) : Regs where
   sgpr index := if index = execReg then 1 else 0
-  vgpr index := Vector.replicate 64 (if index = 2 then (c.code i).extractLsb' 0 32
-    else if index = 3 then (c.code i).extractLsb' 32 32 else 0)
+  vgpr index := Vector.replicate 64
+    (if 2 ≤ index ∧ index < 6 then (c.code i).extractLsb' (32 * (index - 2)) 32 else 0)
   scc := false
 
 def Case.program (c : Case) : Program := Joint.code [c.instr, .waitcnt none true, .endpgm]
@@ -32,7 +35,11 @@ def Case.cell (c : Case) : Joint := { address := 0, width := c.width, number := 
 
 /-- The words that wave `i` stores. -/
 def Case.word (c : Case) (i : Fin 2) (address : Nat) : Word :=
-  if address = 0 then (c.code i).extractLsb' 0 32 else (c.code i).extractLsb' 32 32
+  (c.code i).extractLsb' (8 * address) 32
+
+/-- A value whose words come from stores of either wave. -/
+def Case.mix (c : Case) (from' : Fin 4 → Fin 2) : BitVec 128 :=
+  c.word (from' 3) 12 ++ c.word (from' 2) 8 ++ c.word (from' 1) 4 ++ c.word (from' 0) 0
 
 def Case.cells (c : Case) : Cells Unit 2 where
   joint _ interval byte := if interval = 0 ∧ byte < c.width then some c.cell else none
@@ -40,7 +47,8 @@ def Case.cells (c : Case) : Cells Unit 2 where
 
 /-- What a case has to satisfy. Each part is computed. -/
 structure Case.Fits (c : Case) : Prop where
-  width : c.width ≤ 4 ∨ c.width = 8
+  width : c.width ≤ 4 ∨ 4 ∣ c.width
+  bound : c.width ≤ 16
   positive : 0 < c.width
   effect : ∀ i, c.instr.effect (c.regs i) 1 = .memory .lgkm (c.op i)
   wide : ∀ i, (c.op i).width = c.width
@@ -57,8 +65,7 @@ structure Case.Fits (c : Case) : Prop where
     entry.1 + c.cell.size ≤ c.width ∧ c.cell.word entry.1 = entry.1 ∧ entry.2 = c.word i entry.1
   first : ∀ i, ∃ value, (0, value) ∈ (c.op i).stores .lds
   accesses : ∀ i, ∀ index < ((c.op i).stores .lds).length, (c.op i).access? index = some (0, c.code i)
-  /-- The first word of either wave with the second word of either. -/
-  same : ∀ i j k l, c.number.Same c.width (c.word j 4 ++ c.word i 0) (c.word l 4 ++ c.word k 0)
+  same : ∀ a b : Fin 4 → Fin 2, c.number.Same c.width (c.mix a) (c.mix b)
   races : (c.start.run? c.program [.issue () 0, .issue () 1]).any (fun m =>
     (m.wave () 0).lgkm.any (c.test 0) && (m.wave () 1).lgkm.any (c.test 1)) = true
 
@@ -99,10 +106,9 @@ theorem inside (fits : c.Fits) {k : Nat} (small : k < c.width) :
     c.cells.joint () 0 k = some c.cell := by simp [Case.cells, small]
 
 theorem next (fits : c.Fits) (i : Fin 2) (n : Nat) (less : n < 3) :
-    Case.plan.NextWith c.cells c.program Joint.access () i (c.point i n) (c.point i (n + 1)) := by
+    Case.plan.NextWith c.cells c.program access () i (c.point i n) (c.point i (n + 1)) := by
   match n with
   | 0 =>
-    have bound : c.width ≤ 8 := by have := fits.width; omega
     have regs : c.point i 1 = Case.plan.push () (c.point i 0) .lgkm (c.op i) 1 := by
       simp [Case.point, Plan.push, fits.quiet, Regs.setAll]
     rw [regs]
@@ -114,7 +120,7 @@ theorem next (fits : c.Fits) (i : Fin 2) (n : Nat) (less : n < 3) :
       rw [fits.written] at member
       obtain ⟨aligned, high, -⟩ := fits.entries i entry member
       rw [fits.size]
-      exact ⟨aligned, high.trans bound⟩
+      exact ⟨aligned, high.trans fits.bound⟩
     · intro space entry member
       cases space with
       | global => rw [fits.global] at member; cases member
@@ -138,7 +144,7 @@ theorem issued {i : Fin 2} {n : Nat} {op : Pending} (member : op ∈ (c.point i 
   | 0 => simp [Case.point] at member
   | 1 | 2 | n + 3 => simpa [Case.point] using member
 
-theorem valid (fits : c.Fits) : Case.plan.ValidWith c.cells c.program Joint.access c.start c.path where
+theorem valid (fits : c.Fits) : Case.plan.ValidWith c.cells c.program access c.start c.path where
   waves_start _ _ := rfl
   points_start _ _ := rfl
   global_start := rfl
@@ -172,38 +178,36 @@ theorem valid (fits : c.Fits) : Case.plan.ValidWith c.cells c.program Joint.acce
     swap
     · cases joint
     cases joint
-    obtain ⟨⟨i, lowA⟩, highA⟩ := first
-    obtain ⟨⟨k, lowB⟩, highB⟩ := second
-    have halves (x : BitVec 64) : x = x.extractLsb' 32 32 ++ x.extractLsb' 0 32 := by
-      refine BitVec.eq_of_getLsbD_eq fun n small => ?_
-      simp only [BitVec.getLsbD_append, BitVec.getLsbD_extractLsb']
-      split <;> simp_all <;> congr 1 <;> omega
-    show c.number.Same c.width a b
-    rcases fits.width with narrow | wide
-    · -- The upper halves are outside the access.
-      obtain ⟨divides, same⟩ := fits.same i i k k
-      refine ⟨divides, fun index small => ?_⟩
-      have parts (x y : BitVec 64) (low : x.extractLsb' 0 32 = y.extractLsb' 0 32) :
-          c.number.part x index = c.number.part y index := by
-        refine BitVec.eq_of_getLsbD_eq fun n _ => ?_
-        simp only [Number.part, BitVec.getLsbD_setWidth, BitVec.getLsbD_extractLsb']
-        by_cases within : n < 8 * c.number.bytes
-        · have less : 8 * c.number.bytes * index + n < 32 := by
-            have := Nat.mul_le_of_le_div _ _ _ (show index + 1 ≤ c.width / c.number.bytes from small)
-            nlinarith
-          have bit := congrArg (·.getLsbD (8 * c.number.bytes * index + n)) low
-          simp only [BitVec.getLsbD_extractLsb', less, decide_true, Bool.true_and, Nat.zero_add] at bit
-          rw [bit]
-        · simp [within]
-      have value := same index small
-      have first := parts (c.word i 4 ++ c.word i 0) a (BitVec.extractLsb'_append_eq_right.trans lowA.symm)
-      have second := parts (c.word k 4 ++ c.word k 0) b (BitVec.extractLsb'_append_eq_right.trans lowB.symm)
-      rwa [first, second] at value
-    · obtain ⟨j, highA⟩ := highA wide
-      obtain ⟨l, highB⟩ := highB wide
-      have value := fits.same i j k l
-      rw [halves a, halves b, lowA, lowB, highA, highB]
-      exact value
+    change ∀ k, 4 * k < c.width → ∃ i, a.extractLsb' (32 * k) 32 = c.word i (0 + 4 * k) at first
+    change ∀ k, 4 * k < c.width → ∃ i, b.extractLsb' (32 * k) 32 = c.word i (0 + 4 * k) at second
+    have mixed (x : BitVec 128)
+        (words : ∀ k, 4 * k < c.width → ∃ i, x.extractLsb' (32 * k) 32 = c.word i (0 + 4 * k)) :
+        ∃ from', ∀ bit < 8 * c.width, (c.mix from').getLsbD bit = x.getLsbD bit := by
+      have each (k : Fin 4) : ∃ i, 4 * k.val < c.width → x.extractLsb' (32 * k) 32 = c.word i (4 * k) := by
+        by_cases small : 4 * k.val < c.width
+        · obtain ⟨i, same⟩ := words k small
+          exact ⟨i, fun _ => by rw [same, Nat.zero_add]⟩
+        · exact ⟨0, fun inside => absurd inside small⟩
+      choose from' same using each
+      refine ⟨from', fun bit small => ?_⟩
+      have bound := fits.bound
+      have here := congrArg (·.getLsbD (bit % 32)) (same ⟨bit / 32, by omega⟩ (by dsimp only; omega))
+      simp only [BitVec.getLsbD_extractLsb', Nat.mod_lt bit (show 0 < 32 by decide), decide_true, Bool.true_and,
+        Nat.div_add_mod] at here
+      rw [here]
+      simp only [Case.mix, BitVec.getLsbD_append]
+      have cases : bit < 32 ∨ 32 ≤ bit ∧ bit < 64 ∨ 64 ≤ bit ∧ bit < 96 ∨ 96 ≤ bit ∧ bit < 128 := by omega
+      rcases cases with range | range | range | range
+      · simp [show bit < 32 from range, show bit / 32 = 0 by omega, show bit % 32 = bit by omega]
+      · simp [show ¬bit < 32 by omega, show bit - 32 < 32 by omega, show bit / 32 = 1 by omega,
+          show bit % 32 = bit - 32 by omega]
+      · simp [show ¬bit < 32 by omega, show ¬bit - 32 < 32 by omega, show bit - 32 - 32 < 32 by omega,
+          show bit / 32 = 2 by omega, show bit % 32 = bit - 32 - 32 by omega]
+      · simp [show ¬bit < 32 by omega, show ¬bit - 32 < 32 by omega, show ¬bit - 32 - 32 < 32 by omega,
+          show bit / 32 = 3 by omega, show bit % 32 = bit - 32 - 32 - 32 by omega]
+    obtain ⟨_, first⟩ := mixed a first
+    obtain ⟨_, second⟩ := mixed b second
+    exact (fits.same _ _).of_bits first second
   joint_unread _ i n _ op member byte reads := by
     cases recent member
     exact absurd reads (no_reads fits)
@@ -214,13 +218,13 @@ theorem valid (fits : c.Fits) : Case.plan.ValidWith c.cells c.program Joint.acce
   joint_covered _ _ less := absurd less (Nat.not_lt_zero _)
 
 theorem family (fits : c.Fits) : Choices (fun _ : Unit => Case.plan) (fun _ => c.cells) (fun _ => c.path)
-    c.program Joint.access c.start where
+    c.program access c.start where
   valid _ := valid fits
   adapts := fun _ _ _ _ _ _ _ _ ⟨_, mixed, _⟩ => mixed.elim
   joins _ _ _ _ less := absurd less (Nat.not_lt_zero _)
 
 theorem admitted (fits : c.Fits) :
-    (∃ bound, c.start.CorrectWith c.program Joint.access (fun _ => False) (· = fun _ => 0) bound
+    (∃ bound, c.start.CorrectWith c.program access (fun _ => False) (· = fun _ => 0) bound
       (fun _ byte number => byte < c.width ∧ number = c.number)) ∧
     ∃ m, Machine.Reachable c.program c.start m ∧ m.Race ∧
       ∃ a ∈ (m.wave () 0).outstanding, ∃ b ∈ (m.wave () 1).outstanding,
@@ -257,7 +261,7 @@ theorem admitted (fits : c.Fits) :
       by simp [fits.atomic]⟩, _, ha, _, hb, access 0, access 1, fits.wide 0⟩
 
 /-- A store of a byte or a half word. -/
-def narrow (short : Bool) (number : Number) (first second : BitVec 64) : Case where
+def narrow (short : Bool) (number : Number) (first second : BitVec 128) : Case where
   instr := .narrowStore short false 2 (.lds 1 0)
   op i := .nstore .lds short [(0, if i = 0 then first.extractLsb' 0 32 else second.extractLsb' 0 32)]
   width := if short then 2 else 1
@@ -265,7 +269,7 @@ def narrow (short : Bool) (number : Number) (first second : BitVec 64) : Case wh
   code i := if i = 0 then first else second
   test i := Joint.isNarrow short [(0, if i = 0 then first.extractLsb' 0 32 else second.extractLsb' 0 32)]
 
-def whole (number : Number) (first second : BitVec 64) : Case where
+def whole (number : Number) (first second : BitVec 128) : Case where
   instr := .store 1 2 (.lds 1 0)
   op i := .store .lds [(0, if i = 0 then first.extractLsb' 0 32 else second.extractLsb' 0 32)]
   width := 4
@@ -273,7 +277,7 @@ def whole (number : Number) (first second : BitVec 64) : Case where
   code i := if i = 0 then first else second
   test i := Joint.isWords [(0, if i = 0 then first.extractLsb' 0 32 else second.extractLsb' 0 32)]
 
-def pair (number : Number) (first second : BitVec 64) : Case where
+def pair (number : Number) (first second : BitVec 128) : Case where
   instr := .dsWrite64 1 2 0
   op i := let code := if i = 0 then first else second
     .store .lds [(0, code.extractLsb' 0 32), (4, code.extractLsb' 32 32)] 2
@@ -283,16 +287,31 @@ def pair (number : Number) (first second : BitVec 64) : Case where
   test i := let code := if i = 0 then first else second
     Joint.isPairs [(0, code.extractLsb' 0 32), (4, code.extractLsb' 32 32)]
 
+def quad (number : Number) (first second : BitVec 128) : Case where
+  instr := .dsWrite 16 1 [(2, 0), (3, 4), (4, 8), (5, 12)]
+  op i := let code := if i = 0 then first else second
+    .store .lds ((List.range 4).map fun k => (4 * k, code.extractLsb' (32 * k) 32)) 4
+  width := 16
+  number := number
+  code i := if i = 0 then first else second
+  test i := let code := if i = 0 then first else second
+    Joint.isQuads ((List.range 4).map fun k => (4 * k, code.extractLsb' (32 * k) 32))
+
+theorem write_effect {r : Regs} {align addr next : Nat} {words : List (VReg × Nat)} {stored : List (Nat × Word)}
+    (aligned : ∀ lane : Fin 64, r.exec[lane] → ∀ word ∈ words.head?, ((r.vgpr addr)[lane].toNat + word.2) % align = 0)
+    (all : ((List.finRange 64).flatMap fun lane => if r.exec[lane] then words.map fun word =>
+      ((r.vgpr addr)[lane].toNat + word.2, (r.vgpr word.1)[lane]) else []) = stored) :
+    (Instr.dsWrite align addr words).effect r next = .memory .lgkm (.store .lds stored (align / 4)) := by
+  subst all
+  simp only [Instr.effect]
+  exact ite_eq_left aligned
+
 /-- The computed parts of `Fits`. -/
-macro "fits" known:term : tactic => `(tactic| exact {
+macro "fits" effect:term:max known:term:max : tactic => `(tactic| exact {
   width := by decide
+  bound := by decide
   positive := by decide
-  effect := fun i => by
-    refine congrArg (Effect.memory .lgkm) ?_
-    first
-      | exact congrArg (fun writes => Pending.store .lds writes) (by revert i; decide +kernel)
-      | exact congrArg (fun writes => Pending.store .lds writes 2) (by revert i; decide +kernel)
-      | exact congrArg (fun writes => Pending.nstore .lds _ writes) (by revert i; decide +kernel)
+  effect := $effect
   wide := fun _ => rfl
   size := fun _ => rfl
   plain := fun _ => rfl
@@ -309,11 +328,20 @@ macro "fits" known:term : tactic => `(tactic| exact {
   same := by decide +kernel
   races := by decide +kernel })
 
+macro "narrow_fits" : tactic => `(tactic| fits (fun i => congrArg (Effect.memory .lgkm)
+  (congrArg (fun writes => Pending.nstore .lds _ writes) (by revert i; decide +kernel))) Joint.of_isNarrow)
+
+macro "whole_fits" : tactic => `(tactic| fits (fun i => congrArg (Effect.memory .lgkm)
+  (congrArg (fun writes => Pending.store .lds writes) (by revert i; decide +kernel))) Joint.of_isWords)
+
+macro "pair_fits" : tactic => `(tactic| fits (fun i => congrArg (Effect.memory .lgkm)
+  (congrArg (fun writes => Pending.store .lds writes 2) (by revert i; decide +kernel))) Joint.of_isPairs)
+
 end AMDGPU.Plan.JointCell
 
 open AMDGPU.Plan.JointCell in
 theorem AMDGPU.Plan.joint_cell_expected : AMDGPU.Plan.JointCellExpected := by
-  have found (c : Case) (good : c.Fits) (width : Nat) (number : Number) (first second : BitVec 64)
+  have found (c : Case) (good : c.Fits) (width : Nat) (number : Number) (first second : BitVec 128)
       (same : c.width = width ∧ c.number = number ∧ c.code 0 = first ∧ c.code 1 = second) :
       ∃ (program : Program) (access : Access) (start : Machine Unit 2) (final : Memory),
         (∃ bound, start.CorrectWith program access (fun _ => False) (· = final) bound
@@ -322,14 +350,17 @@ theorem AMDGPU.Plan.joint_cell_expected : AMDGPU.Plan.JointCellExpected := by
           ∃ a ∈ (m.wave () 0).outstanding, ∃ b ∈ (m.wave () 1).outstanding,
             a.access? 0 = some (0, first) ∧ b.access? 0 = some (0, second) ∧ a.width = width := by
     obtain ⟨rfl, rfl, rfl, rfl⟩ := same
-    exact ⟨c.program, Joint.access, c.start, fun _ => 0, admitted good⟩
+    exact ⟨c.program, access, c.start, fun _ => 0, admitted good⟩
   intro case member
   simp only [List.mem_cons, List.not_mem_nil, or_false] at member
-  rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl
-  · exact found (narrow false .bits 0x5a 0x5a) (by fits Joint.of_isNarrow) _ _ _ _ ⟨rfl, rfl, rfl, rfl⟩
-  · exact found (narrow true .bf16 0x7fc0 0xff81) (by fits Joint.of_isNarrow) _ _ _ _ ⟨rfl, rfl, rfl, rfl⟩
-  · exact found (narrow true .fp16 0x7e00 0xfc01) (by fits Joint.of_isNarrow) _ _ _ _ ⟨rfl, rfl, rfl, rfl⟩
-  · exact found (whole .fp32 0x7fc00000 0xff800001) (by fits Joint.of_isWords) _ _ _ _ ⟨rfl, rfl, rfl, rfl⟩
-  · exact found (whole .bf16 0x3f807fc0 0x3f80ff81) (by fits Joint.of_isWords) _ _ _ _ ⟨rfl, rfl, rfl, rfl⟩
-  · exact found (pair .fp64 0x7ff8000000000000 0xfff8000000000001) (by fits Joint.of_isPairs) _ _ _ _ ⟨rfl, rfl, rfl, rfl⟩
-  · exact found (pair .fp32 0x3f8000007fc00000 0x3f800000ff800001) (by fits Joint.of_isPairs) _ _ _ _ ⟨rfl, rfl, rfl, rfl⟩
+  rcases member with rfl | rfl | rfl | rfl | rfl | rfl | rfl | rfl
+  · exact found (narrow false .bits 0x5a 0x5a) (by narrow_fits) _ _ _ _ ⟨rfl, rfl, rfl, rfl⟩
+  · exact found (narrow true .bf16 0x7fc0 0xff81) (by narrow_fits) _ _ _ _ ⟨rfl, rfl, rfl, rfl⟩
+  · exact found (narrow true .fp16 0x7e00 0xfc01) (by narrow_fits) _ _ _ _ ⟨rfl, rfl, rfl, rfl⟩
+  · exact found (whole .fp32 0x7fc00000 0xff800001) (by whole_fits) _ _ _ _ ⟨rfl, rfl, rfl, rfl⟩
+  · exact found (whole .bf16 0x3f807fc0 0x3f80ff81) (by whole_fits) _ _ _ _ ⟨rfl, rfl, rfl, rfl⟩
+  · exact found (pair .fp64 0x7ff8000000000000 0xfff8000000000001) (by pair_fits) _ _ _ _ ⟨rfl, rfl, rfl, rfl⟩
+  · exact found (pair .fp32 0x3f8000007fc00000 0x3f800000ff800001) (by pair_fits) _ _ _ _ ⟨rfl, rfl, rfl, rfl⟩
+  · exact found (quad .fp32 0x3f8000007fc00000_400000007fc00001 0x3f800000ffc00000_40000000ffc00002)
+      (by fits (fun i => write_effect (by revert i; decide +kernel) (by revert i; decide +kernel))
+      Joint.of_isQuads) _ _ _ _ ⟨rfl, rfl, rfl, rfl⟩

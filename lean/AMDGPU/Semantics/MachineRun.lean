@@ -30,7 +30,7 @@ def _root_.AMDGPU.Pending.SameCell (a b : Pending) (byte : Nat) : Prop :=
     x.1 = y.1 ∧ a.size = b.size ∧ x.1 ≤ byte ∧ byte < x.1 + a.size
 
 /-- Two operations store one number to the LDS cell that contains the byte. Every access of either that
-covers the byte has one address, one width of 1, 2, 4 or 8 bytes, and one value as numbers of the format,
+covers the byte has one address, one width of 1, 2, 4, 8 or 16 bytes, and one value as numbers of the format,
 whatever lanes issue it, and neither operation reads the byte. The order of the stores shows at most in the
 bits of a NaN. PTX admits the same case (`BenignSharedOverlap` in `Reconstruct/DlfDrf/Summary.lean`: one
 address, one width and one value). -/

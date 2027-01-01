@@ -153,7 +153,7 @@ theorem Launch.entry_error (l : Launch) (few : l.call.headDim ≤ 128) {tree : D
 
 /-- An access covers the bytes of its entries. -/
 theorem access_covers {op : Pending} {space : Space} {index byte : Nat} {x : Nat × Word}
-    {address : Nat} {value : BitVec 64} (stored : (op.stores space)[index]? = some x)
+    {address : Nat} {value : BitVec 128} (stored : (op.stores space)[index]? = some x)
     (found : op.access? index = some (address, value)) (low : x.1 ≤ byte) (high : byte < x.1 + op.size) :
     address ≤ byte ∧ byte < address + op.width := by
   unfold Pending.access? at found
@@ -188,6 +188,26 @@ theorem access_covers {op : Pending} {space : Space} {index byte : Nat} {x : Nat
       · rw [show index / 2 * 2 + 1 = index by omega] at next
         cases next.symm.trans stored
         omega
+    · simp at stored
+  · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at found
+    obtain ⟨first, here, second, next, third, after, last, final, same⟩ := found
+    split at same <;> rename_i follows
+    swap
+    · cases same
+    cases same
+    simp only [Pending.stores] at stored
+    split at stored
+    · simp only [Pending.size, Pending.width] at high ⊢
+      have cases : index % 4 = 0 ∨ index % 4 = 1 ∨ index % 4 = 2 ∨ index % 4 = 3 := by omega
+      rcases cases with rest | rest | rest | rest
+      · rw [show index / 4 * 4 = index by omega] at here
+        cases here.symm.trans stored; omega
+      · rw [show index / 4 * 4 + 1 = index by omega] at next
+        cases next.symm.trans stored; omega
+      · rw [show index / 4 * 4 + 2 = index by omega] at after
+        cases after.symm.trans stored; omega
+      · rw [show index / 4 * 4 + 3 = index by omega] at final
+        cases final.symm.trans stored; omega
     · simp at stored
   · cases found
 

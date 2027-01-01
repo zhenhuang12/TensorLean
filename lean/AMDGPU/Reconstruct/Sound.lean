@@ -141,8 +141,7 @@ theorem Inv.races_joint [Fintype Group] (V : P.ValidWith C program access start 
       obtain ⟨-, -, -, -, listed, -⟩ :=
         (joins out plain y stored' k' small (by omega) (by omega)).1
       exact listed
-    obtain ⟨first, second⟩ := Pending.access?_words found access
-    refine ⟨listed first 0 (by omega) rfl, fun wide => listed (second (same ▸ wide)) 4 (by omega) rfl⟩
+    exact fun k small => listed (Pending.access?_words found access k (same ▸ small)) (4 * k) small rfl
   obtain ⟨writes, other, -⟩ := conflict
   have plainA := writes_lds ha writes
   have plainB := writes_lds hb (other.resolve_left (silent hb))

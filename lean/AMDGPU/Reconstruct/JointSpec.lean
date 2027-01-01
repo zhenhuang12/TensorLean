@@ -28,11 +28,12 @@ def JointWordExpected : Prop :=
 
 /-- Two waves store codes of a format to one LDS cell of `width` bytes. The codes are different bytes, and
 one number. The stores race, and every execution is correct. The widths are those of `DS_WRITE_B8`,
-`DS_WRITE_B16`, `DS_WRITE_B32` and `DS_WRITE_B64`. A byte has no NaN, so its codes are equal. -/
+`DS_WRITE_B16`, `DS_WRITE_B32`, `DS_WRITE_B64` and `DS_WRITE_B128`. A byte has no NaN, so its codes are equal. -/
 def JointCellExpected : Prop :=
-  ∀ case ∈ [(1, Number.bits, (0x5a : BitVec 64), (0x5a : BitVec 64)), (2, .bf16, 0x7fc0, 0xff81),
+  ∀ case ∈ [(1, Number.bits, (0x5a : BitVec 128), (0x5a : BitVec 128)), (2, .bf16, 0x7fc0, 0xff81),
       (2, .fp16, 0x7e00, 0xfc01), (4, .fp32, 0x7fc00000, 0xff800001), (4, .bf16, 0x3f807fc0, 0x3f80ff81),
-      (8, .fp64, 0x7ff8000000000000, 0xfff8000000000001), (8, .fp32, 0x3f8000007fc00000, 0x3f800000ff800001)],
+      (8, .fp64, 0x7ff8000000000000, 0xfff8000000000001), (8, .fp32, 0x3f8000007fc00000, 0x3f800000ff800001),
+      (16, .fp32, 0x3f8000007fc00000_400000007fc00001, 0x3f800000ffc00000_40000000ffc00002)],
     ∃ (program : Program) (access : Access) (start : Machine Unit 2) (final : Memory),
       (∃ bound, start.CorrectWith program access (fun _ => False) (· = final) bound
         (fun _ byte number => byte < case.1 ∧ number = case.2.1)) ∧
