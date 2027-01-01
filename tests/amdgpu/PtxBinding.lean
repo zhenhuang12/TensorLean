@@ -358,8 +358,115 @@ theorem file_launch [_root_.Field 𝕜] {vars : List (String × Spec.Lowering.Pt
   funext name
   exact binding_eq own name
 
+/-! ### Plain arguments by their names -/
+
+/-- The cell of a PTX parameter block that the host fills with the code `code`. A float has its number, and a NaN stays the code. -/
+def HoldsCode [RatCast 𝕜] (kind : SrcType) (code : ℕ) (cell : PtxSem.Semantics.Val 𝕜) : Prop :=
+  match kind with
+  | .float format => match floatValue format code with
+    | some number => cell = .num format number.cast
+    | none => cell = .int code
+  | _ => cell = .int code
+
+/-- The PTX parameter block has the bytes `block` in the variables of the file, and each parameter that they name exists. -/
+def HoldsBytes [_root_.Field 𝕜] (params : List Frontend.Param) (launch : PtxSem.Semantics.Launch 𝕜) (block : Memory)
+    (vars : List (String × Var)) : Prop :=
+  ∀ var ∈ vars, ∀ name place kind, var.2 = .param name place kind → ∃ param bits cell,
+    params.find? (·.name == name) = some param ∧ kind.width? = some bits ∧
+    PtxSem.Semantics.MemRead.load launch.param (param.offset + place) (width bits) = some cell ∧
+    HoldsCode kind (loadNat block (param.offset + place) bits.bytes) cell
+
+theorem width_type {kind : SrcType} (known : Contract.PtxWritten kind) {bits : Width} (is : kind.width? = some bits) :
+    (type kind).ptxWidth = some (width bits) := by
+  cases kind with
+  | float format =>
+    cases known with
+    | float known =>
+      simp only [Contract.ptxFormats, List.mem_cons, List.not_mem_nil, or_false] at known
+      rcases known with rfl | rfl | rfl | rfl | rfl | rfl <;> cases is <;> rfl
+  | int => cases is; rfl
+  | bool => cases is; rfl
+  | pointer => cases is; rfl
+
+/-- A variable has the value of its bytes. -/
+theorem param_value [_root_.Field 𝕜] {params : List Frontend.Param} {launch : PtxSem.Semantics.Launch 𝕜} {block : Memory} {name : String}
+    {place : ℕ} {kind : SrcType} (known : Contract.PtxWritten kind) {param : Frontend.Param} {bits : Width}
+    {cell : PtxSem.Semantics.Val 𝕜} (found : params.find? (·.name == name) = some param) (wide : kind.width? = some bits)
+    (loads : PtxSem.Semantics.MemRead.load launch.param (param.offset + place) (width bits) = some cell)
+    (holds : HoldsCode kind (loadNat block (param.offset + place) bits.bytes) cell) :
+    (launchOf params launch).param name place kind = MemRead.load block (param.offset + place) kind := by
+  have positive : ¬((param.offset : ℤ) + (place : ℤ) < 0) := by omega
+  have address : ((param.offset : ℤ) + (place : ℤ)).toNat = param.offset + place := by omega
+  simp only [launchOf, found, Option.bind_eq_bind, Option.bind_some, Spec.Lowering.read, positive, ite_false, address,
+    width_type known wide, loads, MemRead.load, wide]
+  generalize loadNat block (param.offset + place) bits.bytes = code at holds
+  cases kind with
+  | float format =>
+    simp only [HoldsCode] at holds
+    cases number : floatValue format code with
+    | none => rw [number] at holds; subst holds; simp [type, Spec.Lowering.SrcType.decode, SrcType.decode, number]
+    | some number_ => rw [number] at holds; subst holds; simp [type, Spec.Lowering.SrcType.decode, SrcType.decode, number, ownValue]
+  | int bits signed =>
+    cases wide
+    subst holds
+    cases signed with
+    | false => rfl
+    | true =>
+      cases bits <;> simp only [type, width, Spec.Lowering.SrcType.decode, SrcType.decode, Option.bind_some, ownValue] <;>
+        simp only [PtxSem.Semantics.Width.bits, Width.bits] <;> norm_cast
+  | bool => subst holds; rfl
+  | pointer target =>
+    subst holds
+    simp [type, Spec.Lowering.SrcType.decode, SrcType.decode, ownValue, ownType_type]
+
+/-- `file_launch` with the plain arguments paired by name: each entry of the file for AMDGPU stands for the variable with its name, and
+the dispatch gets the bytes of that variable's parameter. Where two plain arguments share a byte, their parameters have to agree
+there, since one byte of the segment cannot have two values. -/
+theorem file_arguments [_root_.Field 𝕜] {vars : List (String × Spec.Lowering.PtxVar)} (written : ∀ var ∈ vars, VarWritten var.2) :
+    ∃ own : List (String × Var), own.map (fun var => (var.1, variable_ var.2)) = vars ∧
+      ∀ (params : List Frontend.Param) (launch : PtxSem.Semantics.Launch 𝕜) (target : Target) (args : List AMDGPU.Launch.Arg)
+        (json : Lean.Json) (kernel : Option String) (entry : Lean.Json) (entries : Std.TreeMap.Raw String Lean.Json) (binding : Binding)
+        (start : Dispatch) (block : Memory),
+        Contract.EntryOf json kernel entry → entry.getObjVal? "vars" = .ok (.obj entries) →
+        Binding.ofJson target args json kernel = .ok binding →
+        List.Forall₂ (fun source var => var.1 = source.1 ∧ Contract.StandsFor target source.2 var.2) entries.toList own →
+        Contract.SameLaunch target entries.toList (launchOf params launch) start → HoldsBytes params launch block own →
+        (∀ one ∈ entries.toList.zip own, ∀ other ∈ entries.toList.zip own, ∀ address a b,
+          let first (name : String) := (params.find? (·.name == name)).map Frontend.Param.offset
+          Contract.Takes target first one address a → Contract.Takes target first other address b → block a = block b) →
+        ∃ kernarg : Memory, let L := { start with kernarg := kernarg }
+          (∀ abi, start.Legal abi → (∀ hidden ∈ abi.hidden, ∀ arg ∈ args,
+              hidden.2 + (match hidden.1 with | .blockCount _ => 4 | _ => 2) ≤ arg.offset ∨ arg.offset + arg.size ≤ hidden.2) →
+            L.Legal abi) ∧
+          ∀ name, (∀ axis, Contract.ptxBinding own name = some (.launch (.block axis)) → launch.ntid ≠ none) →
+            (∀ axis, Contract.ptxBinding own name = some (.launch (.cluster axis)) →
+              Contract.ClusterOf entry [("clusterDim.x", .compileTime launch.cluster.x), ("clusterDim.y", .compileTime launch.cluster.y),
+                ("clusterDim.z", .compileTime launch.cluster.z)]) →
+            Spec.Lowering.srcVar (fun name => (vars ++ Spec.Lowering.dtypeVars vars ++ Spec.Lowering.launchVars).lookup name)
+              params launch name = (srcVar (𝕜 := 𝕜) binding L name).map value := by
+  obtain ⟨own, rfl, known⟩ := vars_known written
+  refine ⟨own, rfl, fun params launch target args json kernel entry entries binding start block given object reads stands same holds agree => ?_⟩
+  obtain ⟨kernarg, _, legal, values⟩ := Contract.ptx_arguments_expected target args json kernel entry entries binding own
+    (launchOf params launch) start block (fun name => (params.find? (·.name == name)).map Frontend.Param.offset) given object reads stands
+    known same
+    { value := fun var member name place kind is => by
+        obtain ⟨param, bits, cell, found, wide, loads, holds⟩ := holds var member name place kind is
+        exact ⟨param.offset, by rw [found]; rfl,
+          param_value (known var member kind (by rw [is]; rfl)) found wide loads holds⟩
+      agree := agree }
+  refine ⟨kernarg, legal, fun name blocks clusters => ?_⟩
+  have blocks_ : ∀ axis, Contract.ptxBinding own name = some (.launch (.block axis)) → (launchOf params launch).block ≠ none :=
+    fun axis is none_ => blocks axis is (Option.map_eq_none_iff.mp none_)
+  rw [values name blocks_ clusters, ← value_eq params launch]
+  congr 1
+  funext name
+  exact binding_eq own name
+
 end AMDGPU.Lowering.Ptx
 
+#print axioms AMDGPU.Lowering.Ptx.file_arguments
+#print axioms AMDGPU.Lowering.Contract.ptx_arguments_expected
+#print axioms AMDGPU.Lowering.Contract.plain_bytes_expected
 #print axioms AMDGPU.Lowering.Ptx.file_values
 #print axioms AMDGPU.Lowering.Ptx.file_launch
 #print axioms AMDGPU.Lowering.Ptx.width_read

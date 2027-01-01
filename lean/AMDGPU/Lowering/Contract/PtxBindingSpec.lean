@@ -215,18 +215,21 @@ def HoldsExpected : Prop :=
     ∀ target, (∃ L : Dispatch, argumentValue (𝕜 := 𝕜) L offset (.pointer target) = some (.pointer number target)) ↔
       Holds (.pointer target) number
 
-/-- The launch has what the entries of a file ask for. Its grid and its number are those of the dispatch, as is the block where the
-launch says it. Each plain argument of the dispatch has the value of the parameter it stands for. Each field of a descriptor exists,
-and its argument can hold it. -/
-structure Asked [RatCast 𝕜] (target : Target) (written : List (String × Json)) (vars : List (String × Ptx.Var))
-    (launch : Ptx.Launch 𝕜) (start : Dispatch) : Prop where
+/-- The launch and the dispatch are the same one. Its grid and its number are those of the dispatch, as is the block where the launch
+says it. Each field of a descriptor exists, and its argument can hold it. -/
+structure SameLaunch (target : Target) (written : List (String × Json)) (launch : Ptx.Launch 𝕜) (start : Dispatch) : Prop where
   grid : launch.grid = start.groups
   block : ∀ extent, launch.block = some extent → extent = start.groupSize
   gridId : launch.gridId = start.dispatchId.toNat
-  plain : List.Forall₂ (fun source var => ∀ name place type offset, var.2 = .param name place type →
-    ReadsVar target source.2 (.kernarg offset type) → launch.param name place type = argumentValue start offset type) written vars
   fields : ∀ source ∈ written, ∀ descriptor, IsDescriptor target source.2 descriptor →
     ∃ number, launch.number descriptor.name descriptor.byteOffset descriptor.field = some number ∧ Holds descriptor.argument number
+
+/-- The launch has what the entries of a file ask for. Each plain argument of the dispatch has the value of the parameter it stands
+for. -/
+structure Asked [RatCast 𝕜] (target : Target) (written : List (String × Json)) (vars : List (String × Ptx.Var))
+    (launch : Ptx.Launch 𝕜) (start : Dispatch) : Prop extends SameLaunch target written launch start where
+  plain : List.Forall₂ (fun source var => ∀ name place type offset, var.2 = .param name place type →
+    ReadsVar target source.2 (.kernarg offset type) → launch.param name place type = argumentValue start offset type) written vars
 
 /-- A file that is read has a dispatch for every launch that has what it asks for, with the arguments where the file says. It is the
 given one but for the bytes of the arguments with fields of descriptors, and stays one that the ABI allows. Every name that the file
@@ -250,6 +253,49 @@ def PtxLaunchExpected : Prop :=
           ClusterOf entry [("clusterDim.x", .compileTime launch.cluster.x), ("clusterDim.y", .compileTime launch.cluster.y),
             ("clusterDim.z", .compileTime launch.cluster.z)]) →
         srcVar (𝕜 := 𝕜) binding L name = (ptxBinding vars name).bind launch.value
+
+/-- The entry is a plain argument for a parameter that starts at `first`, and has byte `byte` of the PTX parameters at `address`. -/
+def Takes (target : Target) (first : String → Option ℕ) (pair : (String × Json) × (String × Ptx.Var)) (address byte : ℕ) : Prop :=
+  ∃ name place type offset start, pair.2.2 = .param name place type ∧ ReadsVar target pair.1.2 (.kernarg offset type) ∧
+    first name = some start ∧ Covers (.kernarg offset type) address ∧ byte = start + place + (address - offset)
+
+/-- The PTX launch passes the bytes `block`. Each parameter that a variable names exists and starts at `first`, and the variable has the
+value of its bytes. Where two plain arguments share a byte, the bytes of their parameters are equal there. -/
+structure PlainPassed [RatCast 𝕜] (target : Target) (written : List (String × Json)) (vars : List (String × Ptx.Var))
+    (launch : Ptx.Launch 𝕜) (block : Memory) (first : String → Option ℕ) : Prop where
+  value : ∀ var ∈ vars, ∀ name place type, var.2 = .param name place type →
+    ∃ start, first name = some start ∧ launch.param name place type = MemRead.load block (start + place) type
+  agree : ∀ one ∈ written.zip vars, ∀ other ∈ written.zip vars, ∀ address a b,
+    Takes target first one address a → Takes target first other address b → block a = block b
+
+/-- `PtxLaunchExpected` from the bytes of the PTX parameters. The plain arguments get the bytes of the parameters with the names of
+their variables, so `Asked.plain` is no premise. -/
+def PtxArgumentsExpected : Prop :=
+  ∀ {𝕜 : Type} [Field 𝕜] (target : Target) (args : List Launch.Arg) (json : Json) (kernel : Option String) (entry : Json)
+    (written : Std.TreeMap.Raw String Json) (binding : Binding) (vars : List (String × Ptx.Var)) (launch : Ptx.Launch 𝕜)
+    (start : Dispatch) (block : Memory) (first : String → Option ℕ),
+    EntryOf json kernel entry → entry.getObjVal? "vars" = .ok (.obj written) → Binding.ofJson target args json kernel = .ok binding →
+    List.Forall₂ (fun source var => var.1 = source.1 ∧ StandsFor target source.2 var.2) written.toList vars →
+    (∀ var ∈ vars, ∀ type, var.2.type? = some type → PtxWritten type) → SameLaunch target written.toList launch start →
+    PlainPassed target written.toList vars launch block first →
+    ∃ kernarg : Memory, let L := { start with kernarg := kernarg }
+      (∀ address, (∀ source ∈ written.toList, ∀ read, ReadsVar target source.2 read → ¬Covers read address) →
+        kernarg address = start.kernarg address) ∧
+      (∀ abi, start.Legal abi → (∀ hidden ∈ abi.hidden, ∀ arg ∈ args,
+          hidden.2 + (match hidden.1 with | .blockCount _ => 4 | _ => 2) ≤ arg.offset ∨ arg.offset + arg.size ≤ hidden.2) →
+        L.Legal abi) ∧
+      ∀ name, (∀ axis, ptxBinding vars name = some (.launch (.block axis)) → launch.block ≠ none) →
+        (∀ axis, ptxBinding vars name = some (.launch (.cluster axis)) →
+          ClusterOf entry [("clusterDim.x", .compileTime launch.cluster.x), ("clusterDim.y", .compileTime launch.cluster.y),
+            ("clusterDim.z", .compileTime launch.cluster.z)]) →
+        srcVar (𝕜 := 𝕜) binding L name = (ptxBinding vars name).bind launch.value
+
+/-- `PlainPassed.agree` leaves out no launch that an integer, a Boolean or a pointer argument can have: one with the value of the bytes at
+`source` has these bytes. So arguments that share a byte of the segment have one value there. -/
+def PlainBytesExpected : Prop :=
+  ∀ {𝕜 : Type} [Field 𝕜] (L : Dispatch) (block : Memory) (offset source : ℕ) (type : SrcType), (∀ format, type ≠ .float format) →
+    argumentValue (𝕜 := 𝕜) L offset type = MemRead.load block source type →
+    ∀ address, Covers (.kernarg offset type) address → L.kernarg address = block (source + (address - offset))
 
 /-- Every field that has a value in PTX can be written for an argument at any place. A stride or an extent can have an argument that
 holds every number of 64 bits. -/
