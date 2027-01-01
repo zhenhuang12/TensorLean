@@ -620,7 +620,7 @@
     ]
   },
   "bug-rows": {
-    "reason": "PTX 的反例行（BugDisproof）要求给出出错的启动，AMD 对象是否有对应的错误、结论方向是否相反尚未写",
+    "reason": "PTX 的反例行（BugDisproof）在 AMD 上应证的结论方向待用户决定，逐行情况见 bug-rows.md",
     "scopes": [
       {
         "targets": [
