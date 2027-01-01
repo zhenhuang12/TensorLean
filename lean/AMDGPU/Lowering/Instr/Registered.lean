@@ -1,12 +1,48 @@
+import AMDGPU.Lowering.Instr.Access
+import AMDGPU.Lowering.Instr.AsyncCopy
 import AMDGPU.Lowering.Instr.BitRows
+import AMDGPU.Lowering.Instr.Bulk
+import AMDGPU.Lowering.Instr.ByteFloat
 import AMDGPU.Lowering.Instr.ControlRows
+import AMDGPU.Lowering.Instr.ConversionRows
+import AMDGPU.Lowering.Instr.Copy
+import AMDGPU.Lowering.Instr.CopyGroups
 import AMDGPU.Lowering.Instr.Diverge
+import AMDGPU.Lowering.Instr.DoubleOrder
+import AMDGPU.Lowering.Instr.ElementRows
 import AMDGPU.Lowering.Instr.FieldRows
+import AMDGPU.Lowering.Instr.FloatRows
+import AMDGPU.Lowering.Instr.Groups
+import AMDGPU.Lowering.Instr.GuardLoop
+import AMDGPU.Lowering.Instr.Half
+import AMDGPU.Lowering.Instr.HalfOrder
+import AMDGPU.Lowering.Instr.Layout
+import AMDGPU.Lowering.Instr.MatrixOrder
+import AMDGPU.Lowering.Instr.MatrixRows
+import AMDGPU.Lowering.Instr.Max3Rows
+import AMDGPU.Lowering.Instr.Memory
+import AMDGPU.Lowering.Instr.MemoryRows
 import AMDGPU.Lowering.Instr.Move
+import AMDGPU.Lowering.Instr.Narrow
+import AMDGPU.Lowering.Instr.OcpBytes
+import AMDGPU.Lowering.Instr.PairRows
 import AMDGPU.Lowering.Instr.PredicateRows
+import AMDGPU.Lowering.Instr.ProductRows
+import AMDGPU.Lowering.Instr.Quad
+import AMDGPU.Lowering.Instr.QuadBitRows
+import AMDGPU.Lowering.Instr.ReduceFloatRows
 import AMDGPU.Lowering.Instr.RegisteredSpec
+import AMDGPU.Lowering.Instr.ScanRows
 import AMDGPU.Lowering.Instr.ShiftRows
+import AMDGPU.Lowering.Instr.ShuffleRows
+import AMDGPU.Lowering.Instr.SiteRows
+import AMDGPU.Lowering.Instr.Sites
+import AMDGPU.Lowering.Instr.SpacedMemory
 import AMDGPU.Lowering.Instr.Sync
+import AMDGPU.Lowering.Instr.VoteRows
+import AMDGPU.Lowering.Instr.Walk
+import AMDGPU.Lowering.Instr.WarpProduct
+import AMDGPU.Lowering.Instr.WarpProductHalf
 
 /-!
 One theorem for each statement of a registered PTX instruction. Several instructions share a statement, and
@@ -67,10 +103,321 @@ namespace Pnot
 theorem predicate_expected : PredicateExpected := Rows.predicate_expected
 end Pnot
 
-namespace Ret
-theorem return_everywhere_expected : ReturnEverywhereExpected := fun _ _ _ => return_expected
+namespace Ld
+theorem locate_expected : LocateExpected := Rows.locate_expected
+theorem load_words_everywhere_expected : LoadWordsEverywhereExpected := fun _ _ _ => Rows.load_words_expected
+theorem load_narrow_everywhere_expected : LoadNarrowEverywhereExpected := fun _ _ _ => Rows.load_narrow_expected
+theorem load_param_everywhere_expected : LoadParamEverywhereExpected := fun _ _ _ => Rows.load_param_expected
+theorem load_converted_everywhere_expected : LoadConvertedEverywhereExpected :=
+  fun _ _ _ => Rows.load_converted_expected
+theorem load_narrow_converted_everywhere_expected : LoadNarrowConvertedEverywhereExpected :=
+  fun _ _ _ => Rows.load_narrow_converted_expected
+theorem convert_integer_expected : ConvertIntegerExpected := Rows.convert_integer_expected
+end Ld
+
+namespace Ldv
+theorem load_words_everywhere_expected : LoadWordsEverywhereExpected := fun _ _ _ => Rows.load_words_expected
+theorem load_converted_everywhere_expected : LoadConvertedEverywhereExpected :=
+  fun _ _ _ => Rows.load_converted_expected
+theorem load_narrow_converted_everywhere_expected : LoadNarrowConvertedEverywhereExpected :=
+  fun _ _ _ => Rows.load_narrow_converted_expected
+theorem split_elements_expected : SplitElementsExpected := Rows.split_elements_expected
+end Ldv
+
+namespace St
+theorem locate_expected : LocateExpected := Rows.locate_expected
+theorem store_words_everywhere_expected : StoreWordsEverywhereExpected := fun _ _ _ => Rows.store_words_expected
+theorem store_narrow_everywhere_expected : StoreNarrowEverywhereExpected := fun _ _ _ => Rows.store_narrow_expected
+theorem store_converted_everywhere_expected : StoreConvertedEverywhereExpected :=
+  fun _ _ _ => Rows.store_converted_expected
+end St
+
+namespace Stv
+theorem join_elements_expected : JoinElementsExpected := Rows.join_elements_expected
+theorem store_converted_everywhere_expected : StoreConvertedEverywhereExpected :=
+  fun _ _ _ => Rows.store_converted_expected
+theorem store_words_everywhere_expected : StoreWordsEverywhereExpected := fun _ _ _ => Rows.store_words_expected
+end Stv
+
+namespace StBulk
+theorem store_bulk_expected : StoreBulkExpected := Rows.store_bulk_expected
+end StBulk
+
+namespace CvtaShared
+theorem cvta_shared_expected : CvtaSharedExpected := Rows.cvta_shared_expected
+end CvtaShared
+
+namespace Selp
+theorem select_expected : SelectExpected := Rows.select_expected
+theorem selp_expected : SelpExpected := Rows.selp_expected
+theorem selp_wide_expected : SelpWideExpected := Rows.selp_wide_expected
+theorem quad_select_expected : QuadSelectExpected := Rows.quad_select_expected
+end Selp
+
+namespace Brev
+theorem brev_expected : BrevExpected := Rows.brev_expected
+theorem brev_wide_expected : BrevWideExpected := Rows.brev_wide_expected
+theorem quad_reverse_expected : QuadReverseExpected := Rows.quad_reverse_expected
+end Brev
+
+namespace Iun
+theorem unary_expected : UnaryExpected := Rows.unary_expected
+theorem narrow_code_expected : NarrowCodeExpected := Rows.narrow_code_expected
+theorem narrow_value_expected : NarrowValueExpected := Rows.narrow_value_expected
+theorem quad_unary_expected : QuadUnaryExpected := Rows.quad_unary_expected
+end Iun
+
+namespace Shl
+theorem shift_left_expected : ShiftLeftExpected := Rows.shift_left_expected
+theorem narrow_code_expected : NarrowCodeExpected := Rows.narrow_code_expected
+theorem narrow_value_expected : NarrowValueExpected := Rows.narrow_value_expected
+theorem quad_shift_expected : QuadShiftExpected := Rows.quad_shift_expected
+end Shl
+
+namespace Shr
+theorem shift_right_expected : ShiftRightExpected := Rows.shift_right_expected
+theorem narrow_code_expected : NarrowCodeExpected := Rows.narrow_code_expected
+theorem narrow_value_expected : NarrowValueExpected := Rows.narrow_value_expected
+theorem quad_shift_expected : QuadShiftExpected := Rows.quad_shift_expected
+end Shr
+
+namespace Bfe
+theorem field_extract_expected : FieldExtractExpected := Rows.field_extract_expected
+theorem narrow_code_expected : NarrowCodeExpected := Rows.narrow_code_expected
+theorem narrow_value_expected : NarrowValueExpected := Rows.narrow_value_expected
+theorem quad_field_expected : QuadFieldExpected := Rows.quad_field_expected
+end Bfe
+
+namespace Bfi
+theorem field_insert_expected : FieldInsertExpected := Rows.field_insert_expected
+theorem quad_field_expected : QuadFieldExpected := Rows.quad_field_expected
+end Bfi
+
+namespace Popc
+theorem population_expected : PopulationExpected := Rows.population_expected
+theorem narrow_code_expected : NarrowCodeExpected := Rows.narrow_code_expected
+theorem narrow_value_expected : NarrowValueExpected := Rows.narrow_value_expected
+theorem quad_count_expected : QuadCountExpected := Rows.quad_count_expected
+end Popc
+
+namespace Clz
+theorem count_zeros_expected : CountZerosExpected := Rows.count_zeros_expected
+theorem quad_count_expected : QuadCountExpected := Rows.quad_count_expected
+end Clz
+
+namespace Bfind
+theorem find_bit_expected : FindBitExpected := Rows.find_bit_expected
+theorem quad_count_expected : QuadCountExpected := Rows.quad_count_expected
+end Bfind
+
+namespace MulWide
+theorem mul_wide_expected : MulWideExpected := Rows.mul_wide_expected
+theorem narrow_code_expected : NarrowCodeExpected := Rows.narrow_code_expected
+theorem narrow_product_expected : NarrowProductExpected := Rows.narrow_product_expected
+theorem quad_sign_free_expected : QuadSignFreeExpected := Rows.quad_sign_free_expected
+end MulWide
+
+namespace MadLo
+theorem mad_low_expected : MadLowExpected := Rows.mad_low_expected
+theorem narrow_code_expected : NarrowCodeExpected := Rows.narrow_code_expected
+theorem narrow_value_expected : NarrowValueExpected := Rows.narrow_value_expected
+theorem quad_mad_expected : QuadMadExpected := Rows.quad_mad_expected
+end MadLo
+
+namespace MadWide
+theorem mad_wide_expected : MadWideExpected := Rows.mad_wide_expected
+theorem narrow_code_expected : NarrowCodeExpected := Rows.narrow_code_expected
+theorem narrow_product_expected : NarrowProductExpected := Rows.narrow_product_expected
+theorem quad_mad_expected : QuadMadExpected := Rows.quad_mad_expected
+end MadWide
+
+namespace Addc
+theorem add_carry_expected : AddCarryExpected := Rows.add_carry_expected
+theorem quad_carry_expected : QuadCarryExpected := Rows.quad_carry_expected
+end Addc
+
+namespace Setp
+theorem set_predicate_expected : SetPredicateExpected := Rows.set_predicate_expected
+theorem narrow_code_expected : NarrowCodeExpected := Rows.narrow_code_expected
+theorem narrow_value_expected : NarrowValueExpected := Rows.narrow_value_expected
+theorem quad_predicate_expected : QuadPredicateExpected := Rows.quad_predicate_expected
+end Setp
+
+namespace Fsetp
+theorem float_predicate_expected : FloatPredicateExpected := Rows.float_predicate_expected
+theorem compare_half_expected : CompareHalfExpected := Rows.compare_half_expected
+theorem half_predicate_expected : HalfPredicateExpected := Rows.half_predicate_expected
+theorem double_predicate_expected : DoublePredicateExpected := Rows.double_predicate_expected
+theorem pair_predicate_expected : PairPredicateExpected := Rows.pair_predicate_expected
+end Fsetp
+
+namespace FfmaMix
+theorem float_fma_mix_expected : FloatFmaMixExpected := Rows.float_fma_mix_expected
+theorem fma_half_expected : FmaHalfExpected := Rows.fma_half_expected
+theorem float_clamp_expected : FloatClampExpected := Rows.float_clamp_expected
+theorem float_saturate_expected : FloatSaturateExpected := Rows.float_saturate_expected
+end FfmaMix
+
+namespace Fmax3
+theorem float_max3_expected : FloatMax3Expected := Rows.float_max3_expected
+theorem double_max3_expected : DoubleMax3Expected := Rows.double_max3_expected
+theorem half_max3_expected : HalfMax3Expected := Rows.half_max3_expected
+end Fmax3
+
+namespace CvtPack
+theorem round_bf16_expected : RoundBf16Expected := Rows.round_bf16_expected
+theorem pack_half_expected : PackHalfExpected := Rows.pack_half_expected
+theorem pack_words_expected : PackWordsExpected := Rows.pack_words_expected
+theorem float_pack_bf16_expected : FloatPackBf16Expected := Rows.float_pack_bf16_expected
+end CvtPack
+
+namespace CvtFromF8x2
+theorem unpack_ocp_expected : UnpackOcpExpected := Rows.unpack_ocp_expected
+theorem unpack_short_floats_expected : UnpackShortFloatsExpected := Rows.unpack_short_floats_expected
+end CvtFromF8x2
+
+namespace CvtToF8x2
+theorem pack_ocp_expected : PackOcpExpected := Rows.pack_ocp_expected
+end CvtToF8x2
+
+namespace WarpSync
+theorem warp_sync_everywhere_expected : WarpSyncEverywhereExpected := fun _ _ _ => Rows.warp_sync_expected
+theorem group_members_expected : GroupMembersExpected := Rows.group_members_expected
+theorem sites_expected : SitesExpected := Rows.sites_expected
+theorem diverge_expected : DivergeExpected := Rows.diverge_expected
+end WarpSync
+
+namespace Shfl
+theorem shuffle_row_expected : ShuffleRowExpected := Rows.shuffle_row_expected
+theorem shuffle_groups_expected : ShuffleGroupsExpected := Rows.shuffle_groups_expected
+theorem group_loop_expected : GroupLoopExpected := Rows.group_loop_expected
+theorem site_shuffle_expected : SiteShuffleExpected := Rows.site_shuffle_expected
+end Shfl
+
+namespace Elect
+theorem elect_row_expected : ElectRowExpected := Rows.elect_row_expected
+theorem elect_groups_expected : ElectGroupsExpected := Rows.elect_groups_expected
+theorem group_loop_expected : GroupLoopExpected := Rows.group_loop_expected
+theorem site_elect_expected : SiteElectExpected := Rows.site_elect_expected
+end Elect
+
+namespace Vote
+theorem vote_row_expected : VoteRowExpected := Rows.vote_row_expected
+theorem vote_groups_expected : VoteGroupsExpected := Rows.vote_groups_expected
+theorem group_loop_expected : GroupLoopExpected := Rows.group_loop_expected
+theorem site_vote_expected : SiteVoteExpected := Rows.site_vote_expected
+end Vote
+
+namespace Ballot
+theorem ballot_row_expected : BallotRowExpected := Rows.ballot_row_expected
+theorem ballot_groups_expected : BallotGroupsExpected := Rows.ballot_groups_expected
+theorem group_loop_expected : GroupLoopExpected := Rows.group_loop_expected
+theorem site_ballot_expected : SiteBallotExpected := Rows.site_ballot_expected
+end Ballot
+
+namespace Redux
+theorem reduce_rows_expected : ReduceRowsExpected := Rows.reduce_rows_expected
+theorem reduce_float_rows_expected : ReduceFloatRowsExpected := Rows.reduce_float_rows_expected
+theorem reduce_groups_expected : ReduceGroupsExpected := Rows.reduce_groups_expected
+theorem group_loop_expected : GroupLoopExpected := Rows.group_loop_expected
+theorem reduce_float_groups_expected : ReduceFloatGroupsExpected := Rows.reduce_float_groups_expected
+theorem site_reduce_expected : SiteReduceExpected := Rows.site_reduce_expected
+theorem site_reduce_float_expected : SiteReduceFloatExpected := Rows.site_reduce_float_expected
+end Redux
+
+namespace Trap
+theorem trap_expected : TrapExpected := Rows.trap_expected
+theorem guarded_trap_expected : GuardedTrapExpected := Rows.guarded_trap_expected
+end Trap
+
+namespace Bra
+theorem branch_expected : BranchExpected := Rows.branch_expected
+theorem guarded_branch_expected : GuardedBranchExpected := Rows.guarded_branch_expected
 theorem guard_lanes_expected : GuardLanesExpected := Rows.guard_lanes_expected
-theorem end_lanes_expected : EndLanesExpected := Rows.end_lanes_expected
-end Ret
+theorem diverge_expected : DivergeExpected := Rows.diverge_expected
+theorem loop_expected : LoopExpected := Rows.loop_expected
+theorem walk_reachable_everywhere_expected : WalkReachableEverywhereExpected :=
+  fun _ _ _ => Rows.walk_reachable_expected
+theorem guarded_loop_expected : GuardedLoopExpected := Rows.guarded_loop_expected
+end Bra
+
+namespace CpAsync
+theorem copy_words_everywhere_expected : CopyWordsEverywhereExpected := fun _ _ _ => Rows.copy_words_expected
+theorem fill_byte_everywhere_expected : FillByteEverywhereExpected := fun _ _ _ => Rows.fill_byte_expected
+theorem async_copy_everywhere_expected : AsyncCopyEverywhereExpected := fun _ _ _ => Rows.async_copy_expected
+theorem async_copy_turns_expected : AsyncCopyTurnsExpected := Rows.async_copy_turns_expected
+end CpAsync
+
+namespace CpAsyncCommit
+theorem grouped_complete_everywhere_expected : GroupedCompleteEverywhereExpected :=
+  fun _ _ _ => Rows.grouped_complete_expected
+theorem group_wait_everywhere_expected : GroupWaitEverywhereExpected := fun _ _ _ => Rows.group_wait_expected
+end CpAsyncCommit
+
+namespace CpAsyncWait
+theorem group_wait_everywhere_expected : GroupWaitEverywhereExpected := fun _ _ _ => Rows.group_wait_expected
+theorem group_wait_encoding_expected : GroupWaitEncodingExpected := Rows.group_wait_encoding_expected
+theorem shared_after_wait_everywhere_expected : SharedAfterWaitEverywhereExpected :=
+  fun _ _ => Rows.shared_after_wait_expected
+end CpAsyncWait
+
+namespace CpAsyncWaitAll
+theorem group_wait_everywhere_expected : GroupWaitEverywhereExpected := fun _ _ _ => Rows.group_wait_expected
+theorem shared_after_wait_everywhere_expected : SharedAfterWaitEverywhereExpected :=
+  fun _ _ => Rows.shared_after_wait_expected
+end CpAsyncWaitAll
+
+namespace BulkCommit
+theorem grouped_complete_everywhere_expected : GroupedCompleteEverywhereExpected :=
+  fun _ _ _ => Rows.grouped_complete_expected
+theorem group_wait_everywhere_expected : GroupWaitEverywhereExpected := fun _ _ _ => Rows.group_wait_expected
+end BulkCommit
+
+namespace BulkWait
+theorem group_wait_everywhere_expected : GroupWaitEverywhereExpected := fun _ _ _ => Rows.group_wait_expected
+theorem group_wait_encoding_expected : GroupWaitEncodingExpected := Rows.group_wait_encoding_expected
+theorem shared_after_wait_everywhere_expected : SharedAfterWaitEverywhereExpected :=
+  fun _ _ => Rows.shared_after_wait_expected
+end BulkWait
+
+namespace Ldmatrix
+theorem matrix_layout_expected : MatrixLayoutExpected := Rows.matrix_layout_expected
+theorem matrix_load_everywhere_expected : MatrixLoadEverywhereExpected := fun _ _ _ => Rows.matrix_load_expected
+theorem shuffle_row_expected : ShuffleRowExpected := Rows.shuffle_row_expected
+theorem load_narrow_everywhere_expected : LoadNarrowEverywhereExpected := fun _ _ _ => Rows.load_narrow_expected
+theorem load_matrix_row_everywhere_expected : LoadMatrixRowEverywhereExpected :=
+  fun _ _ _ => Rows.load_matrix_row_expected
+end Ldmatrix
+
+namespace Stmatrix
+theorem matrix_layout_expected : MatrixLayoutExpected := Rows.matrix_layout_expected
+theorem shuffle_row_expected : ShuffleRowExpected := Rows.shuffle_row_expected
+theorem store_words_everywhere_expected : StoreWordsEverywhereExpected := fun _ _ _ => Rows.store_words_expected
+theorem store_narrow_everywhere_expected : StoreNarrowEverywhereExpected := fun _ _ _ => Rows.store_narrow_expected
+theorem store_matrix_row_everywhere_expected : StoreMatrixRowEverywhereExpected :=
+  fun _ _ _ => Rows.store_matrix_row_expected
+end Stmatrix
+
+namespace MmaSync
+theorem warp_mma_layout_expected : WarpMmaLayoutExpected := Rows.warp_mma_layout_expected
+theorem warp_mma_result_expected : WarpMmaResultExpected := Rows.warp_mma_result_expected
+theorem warp_product_expected : WarpProductExpected := Rows.warp_product_expected
+theorem warp_product_half_expected : WarpProductHalfExpected := Rows.warp_product_half_expected
+end MmaSync
+
+namespace WgmmaFence
+theorem matrix_order_everywhere_expected : MatrixOrderEverywhereExpected := fun _ _ _ => Rows.matrix_order_expected
+theorem padded_spaced_expected : PaddedSpacedExpected := Rows.padded_spaced_expected
+end WgmmaFence
+
+namespace WgmmaCommit
+theorem matrix_order_everywhere_expected : MatrixOrderEverywhereExpected := fun _ _ _ => Rows.matrix_order_expected
+theorem padded_spaced_expected : PaddedSpacedExpected := Rows.padded_spaced_expected
+end WgmmaCommit
+
+namespace WgmmaWait
+theorem matrix_order_everywhere_expected : MatrixOrderEverywhereExpected := fun _ _ _ => Rows.matrix_order_expected
+theorem padded_spaced_expected : PaddedSpacedExpected := Rows.padded_spaced_expected
+end WgmmaWait
 
 end AMDGPU.Lowering.Rows

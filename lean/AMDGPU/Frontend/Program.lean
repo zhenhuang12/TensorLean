@@ -43,6 +43,8 @@ deriving instance Lean.ToExpr for PkOp2
 deriving instance Lean.ToExpr for FlushOp
 deriving instance Lean.ToExpr for FlushPk
 deriving instance Lean.ToExpr for F64Op
+deriving instance Lean.ToExpr for F16Op
+deriving instance Lean.ToExpr for HalfSrc
 deriving instance Lean.ToExpr for Dpp
 deriving instance Lean.ToExpr for Address
 deriving instance Lean.ToExpr for Place

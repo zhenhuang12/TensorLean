@@ -339,43 +339,105 @@ theorem formed_of_run {Group : Type} [DecidableEq Group] {waves : Nat} {program 
       run_le access i of (P := P) (g := g) ⟨rfl, rfl, rfl⟩ steps first rfl ran
     exact ⟨described.regs.wf, bounded⟩
 
-theorem check_expected : CheckExpected := by
-  intro Group _ _ waves program access start code known facts pc steps decisions readbacks last
-      events
-    twice G P of ran finished launch holds ok equal oneGlobal rest
-  rw [check, Bool.and_eq_true] at ok
-  obtain ⟨early, each⟩ := ok
+/-- `formed_of_run` for one wave. -/
+theorem formed_of_wave {Group : Type} [DecidableEq Group] {waves : Nat} {program : Program} (access : Access)
+    {start : Machine Group waves} {code : Code} {known : List (SReg × Word)} {pc steps : Nat}
+    {decisions : List Bool} {readbacks : List Nat} {last : SymPoint} {events : List Event}
+    {P : Plan Group waves} (of : code.Of program)
+    (ran : run code [] steps decisions { regs := .launch known, pc := pc } readbacks = .ok (last, events))
+    {g : Group} {i : Fin waves} (here : start.wave g i = { regs := (start.wave g i).regs, pc := pc })
+    (sgprs : ∀ entry ∈ known, (start.wave g i).regs.sgpr entry.1 = entry.2) :
+    last.regs.graph.Wf ∧ Bounded last.regs.graph events := by
+  have pcs : (start.wave g i).pc = pc := by rw [here]
+  have first : SymPoint.Describes { regs := .launch known, pc := pc } (launchEnv P start g i)
+      { regs := (start.wave g i).regs, pc := (start.wave g i).pc } :=
+    { regs := launch_describes known sgprs, pc := pcs, interval := rfl, vm := .nil
+      lgkm := .nil, vm_global := fun op member => absurd member List.not_mem_nil
+      finished := rfl, stores := fun entry member => absurd member List.not_mem_nil }
+  obtain ⟨-, bounded, _, described⟩ :=
+    run_le access i of (P := P) (g := g) ⟨rfl, rfl, rfl⟩ steps first rfl ran
+  exact ⟨described.regs.wf, bounded⟩
+
+open Classical in
+/-- `grid_of_run` for workgroups that follow different runs. -/
+theorem grid_of_routes {Group : Type} [Fintype Group] [DecidableEq Group] {waves : Nat} {program : Program}
+    {access : Access} {P : Plan Group waves} {start : Machine Group waves} {code : Code} (of : code.Of program)
+    {pc steps : Nat} (last : Group → SymPoint) (events : Group → List Event) (known : Group → List (SReg × Word))
+    (decisions : Group → List Bool) (readbacks : Group → List Nat)
+    (ran : ∀ g, run code [] steps (decisions g) { regs := .launch (known g), pc := pc } (readbacks g) =
+      .ok (last g, events g))
+    (finished : ∀ g, (last g).finished = true) (launch : Launched P start pc [])
+    (sgprs : ∀ g i, Machine.Runs start g i → ∀ entry ∈ known g, (start.wave g i).regs.sgpr entry.1 = entry.2)
+    (valid : ∀ g i, Machine.Runs start g i → ∀ event ∈ events g,
+      event.Holds P access g i (launchEnv P start g i) (last g).regs.graph)
+    (covered : Covered P (fun g i => if Machine.Runs start g i then
+      operations (launchEnv P start g i) (last g).regs.graph (events g) else []) fun g => (last g).interval) :
+    ∃ bound, start.Correct program access P.globalEnd bound := by
+  refine grid_sound { launch with run := fun g i => ?_ } covered
+  rcases launch.wave g i with absent | ⟨here, -⟩
+  · refine .inl ⟨absent, ite_eq_right fun running => ?_⟩
+    rw [Machine.Runs, absent] at running
+    cases running
+  · have running : Machine.Runs start g i := by rw [Machine.Runs, here]
+    have pcs : (start.wave g i).pc = pc := by rw [here]
+    refine .inr ⟨by rw [pcs]; exact here, { regs := .launch (known g), pc := pc }, last g, launchEnv P start g i,
+      launchEnv P start g i, ?_, ?_, finished g, (Nat.zero_add _).le⟩
+    · exact { regs := launch_describes (known g) (sgprs g i running), pc := pcs, interval := rfl, vm := .nil
+              lgkm := .nil, vm_global := fun op member => absurd member List.not_mem_nil
+              finished := rfl, stores := fun entry member => absurd member List.not_mem_nil }
+    · rw [ite_eq_left running]
+      exact Reaches.of_run of ⟨rfl, rfl, rfl⟩ (ran g) rfl (valid g i running)
+
+theorem routes_expected : RoutesExpected := by
+  intro Group _ _ waves program access start code pc steps take P of ran finished launch known holds ok equal
+    oneGlobal rest
+  have early (g : Group) : (take g).events.all
+      (Footprint.early (depends (take g).last.regs.graph) (take g).last.interval) = true := by
+    have := ok g
+    rw [check, Bool.and_eq_true] at this
+    exact this.1
+  have launched (g : Group) (i : Fin waves) (runs : Machine.Runs start g i) :
+      start.wave g i = { regs := (start.wave g i).regs, pc := pc } :=
+    (launch.wave g i).elim (fun absent => by rw [Machine.Runs, absent] at runs; cases runs) (·.1)
   -- A present wave shows that the graph and the events are well formed.
   have formed (g : Group) (i : Fin waves) (runs : Machine.Runs start g i) :
-      G.Wf ∧ Bounded G events := formed_of_run access of ran launch runs
+      (take g).last.regs.graph.Wf ∧ Bounded (take g).last.regs.graph (take g).events :=
+    formed_of_wave access of (ran g) (P := P) (launched g i runs) (known g i runs)
   have correct (g : Group) (i : Fin waves) (runs : Machine.Runs start g i) :
-      Correct (values G (facts i)) (launchEnv P start g i) G := fun id inside packed found =>
-    values_expected G _ _ id packed (formed g i runs).1 inside (holds g i runs) found
-  have issued (g : Group) (i : Fin waves) (runs : Machine.Runs start g i) :=
-    issued_eq (start := start) (formed g i runs).1 (formed g i runs).2 early g i
-  have interval (t : Nat) (le : t ≤ last.interval) : ∃ touched bitmap,
-      Interval facts G events access.ldsBytes (twice.contains t) t touched bitmap := by
-    have here := List.all_eq_true.mp each t (List.mem_range.mpr (Nat.lt_succ_of_le le))
+      Correct (values (take g).last.regs.graph ((take g).facts i)) (launchEnv P start g i) (take g).last.regs.graph :=
+    fun id inside packed found => values_expected _ _ _ id packed (formed g i runs).1 inside (holds g i runs) found
+  have issued (g : Group) (i : Fin waves) (runs : Machine.Runs start g i) :
+      operations (launchEnv P start g i) (take g).last.regs.graph (take g).events =
+        issuedWith start (take g).last.regs.graph (take g).events g
+          (ldsAt start (take g).last.regs.graph (take g).events g) i :=
+    operations_agree (formed g i runs).1 (formed g i runs).2 (early g) fun _ => ⟨rfl, rfl, rfl, rfl, rfl, rfl,
+      fun k _ => congrFun (plan_lds (start := start) (formed g i runs).1 (formed g i runs).2 (early g) g) k⟩
+  have interval (g : Group) (t : Nat) (le : t ≤ (take g).last.interval) : ∃ touched bitmap,
+      Interval (take g).facts (take g).last.regs.graph (take g).events access.ldsBytes ((take g).twice.contains t) t
+        touched bitmap := by
+    have := ok g
+    rw [check, Bool.and_eq_true] at this
+    have here := List.all_eq_true.mp this.2 t (List.mem_range.mpr (Nat.lt_succ_of_le le))
     split at here
     · cases here
     · rename_i list found; exact interval_spec found here
   -- The stores of a wave in one interval, as ranges.
-  have ranges {t : Nat} {touched : Fin waves → Touched} {bitmap : Nat}
-      (h : Interval facts G events access.ldsBytes (twice.contains t) t touched bitmap)
-      (g : Group) (i : Fin waves) (runs : Machine.Runs start g i) :
-      ((allStores start G events).lds g t i).map range = (touched i).writes := by
+  have ranges (g : Group) {t : Nat} {touched : Fin waves → Touched} {bitmap : Nat}
+      (h : Interval (take g).facts (take g).last.regs.graph (take g).events access.ldsBytes ((take g).twice.contains t) t
+        touched bitmap) (i : Fin waves) (runs : Machine.Runs start g i) :
+      ((routeStores start take).lds g t i).map range = (touched i).writes := by
     have := (gather_spec (correct g i runs) rfl (formed g i runs).2 (h.found i)).1
     rw [← this, issued g i runs]
-    simp only [allStores, storesOf, ite_eq_left runs, List.map_flatMap]
-  have late (g : Group) (t : Nat) (large : last.interval < t) (i : Fin waves) :
-      (allStores start G events).lds g t i = [] := by
-    simp only [allStores, storesOf]
+    simp only [routeStores, allStores, storesOf, ite_eq_left runs, List.map_flatMap]
+  have late (g : Group) (t : Nat) (large : (take g).last.interval < t) (i : Fin waves) :
+      (routeStores start take).lds g t i = [] := by
+    simp only [routeStores, allStores, storesOf]
     split
     · refine List.flatMap_eq_nil_iff.mpr fun entry member => ?_
       obtain ⟨member, now⟩ := List.mem_filter.mp member
       rw [issuedWith, operations_eq] at member
       obtain ⟨event, listed, eq⟩ := List.mem_filterMap.mp member
-      have ok := List.all_eq_true.mp early event listed
+      have ok := List.all_eq_true.mp (early g) event listed
       have now := eq_of_beq now
       exfalso
       cases event with
@@ -386,37 +448,38 @@ theorem check_expected : CheckExpected := by
         dsimp only at now
         omega
     · rfl
-  have oneLds (g : Group) (t : Nat) : OneWriter ((allStores start G events).lds g t) := by
+  have oneLds (g : Group) (t : Nat) : OneWriter ((routeStores start take).lds g t) := by
     intro i j a ma b mb byte ca cb
-    rcases Nat.lt_or_ge last.interval t with large | le
+    rcases Nat.lt_or_ge (take g).last.interval t with large | le
     · rw [late g t large i] at ma; cases ma
-    obtain ⟨touched, bitmap, h⟩ := interval t le
-    have runs {k : Fin waves} {entry : Stored} (m : entry ∈ (allStores start G events).lds g t k) :
+    obtain ⟨touched, bitmap, h⟩ := interval g t le
+    have runs {k : Fin waves} {entry : Stored} (m : entry ∈ (routeStores start take).lds g t k) :
         Machine.Runs start g k := by
       by_contra absent
-      simp only [allStores, storesOf, ite_eq_right absent] at m
+      simp only [routeStores, allStores, storesOf, ite_eq_right absent] at m
       cases m
-    have ra : range a ∈ (touched i).writes := ranges h g i (runs ma) ▸ List.mem_map_of_mem ma
-    have rb : range b ∈ (touched j).writes := ranges h g j (runs mb) ▸ List.mem_map_of_mem mb
+    have ra : range a ∈ (touched i).writes := ranges g h i (runs ma) ▸ List.mem_map_of_mem ma
+    have rb : range b ∈ (touched j).writes := ranges g h j (runs mb) ▸ List.mem_map_of_mem mb
     by_cases same : i = j
     · subst same
       refine ⟨rfl, ?_⟩
-      cases doubled : twice.contains t with
+      cases doubled : (take g).twice.contains t with
       | true => exact equal g i (runs ma) t (List.contains_iff_mem.mp doubled) a ma b mb byte ca cb
       | false =>
         have apart := h.once doubled i
-        rw [← ranges h g i (runs ma), List.pairwise_map] at apart
+        rw [← ranges g h i (runs ma), List.pairwise_map] at apart
         by_contra other
         have symmetric : ∀ x y, Disjoint (range x) (range y) → Disjoint (range y) (range x) :=
           fun _ _ h byte both => h byte both.symm
         have : Std.Symm fun x y => Disjoint (range x) (range y) := ⟨symmetric⟩
         exact apart.forall ma mb (fun eq => other (congrArg (byteOf · byte) eq)) byte ⟨ca, cb⟩
     · exact absurd ⟨ca, cb⟩ (h.apart i j same _ ra _ rb byte)
-  refine grid_of_run of ran finished launch (fun g i runs event member => ?_) ?_
+  refine grid_of_routes of (fun g => (take g).last) (fun g => (take g).events) (fun g => (take g).known)
+    (fun g => (take g).decisions) (fun g => (take g).readbacks) ran finished launch known (fun g i runs event member => ?_) ?_
   · have bounds := (formed g i runs).2 event member
-    by_cases left : event ∈ remaining (List.ofFn facts) G events
+    by_cases left : event ∈ remaining (List.ofFn (take g).facts) (take g).last.regs.graph (take g).events
     · exact rest g i runs event left
-    have done : closed (values G (facts i)) event = true := by
+    have done : closed (values (take g).last.regs.graph ((take g).facts i)) event = true := by
       by_contra open_
       refine left (List.mem_filter.mpr ⟨member, ?_⟩)
       rw [Bool.not_eq_true', Bool.eq_false_iff]
@@ -438,21 +501,21 @@ theorem check_expected : CheckExpected := by
           · cases done
           · exact fun _ _ _ _ eq => by cases eq
       · have easy := Bool.eq_false_iff.mpr easy
-        have bound : t ≤ last.interval := by
-          have := List.all_eq_true.mp early _ member
+        have bound : t ≤ (take g).last.interval := by
+          have := List.all_eq_true.mp (early g) _ member
           simp only [Footprint.early, Bool.and_eq_true, Nat.ble_eq] at this
           exact this.1
-        obtain ⟨touched, bitmap, h⟩ := interval t bound
+        obtain ⟨touched, bitmap, h⟩ := interval g t bound
         have spec := gather_spec (correct g i runs) rfl (formed g i runs).2 (h.found i)
         obtain ⟨reads, own, foundOwn⟩ := spec.2 op member
         obtain ⟨lds, noStore, noWrite, written, plain⟩ := lds_shape (env := launchEnv P start g i)
-          (G := G) easy foundOwn
-        have listed : ∀ entry ∈ entriesOf (op.denote (launchEnv P start g i) G) .lds,
-            entry ∈ (allStores start G events).lds g t i := by
+          (G := (take g).last.regs.graph) easy foundOwn
+        have listed : ∀ entry ∈ entriesOf (op.denote (launchEnv P start g i) (take g).last.regs.graph) .lds,
+            entry ∈ (routeStores start take).lds g t i := by
           intro entry stored
-          simp only [allStores, storesOf, ite_eq_left runs]
+          simp only [routeStores, allStores, storesOf, ite_eq_left runs]
           rw [← issued g i runs]
-          refine List.mem_flatMap.mpr ⟨(t, op.denote (launchEnv P start g i) G),
+          refine List.mem_flatMap.mpr ⟨(t, op.denote (launchEnv P start g i) (take g).last.regs.graph),
             List.mem_filter.mpr ⟨?_, beq_self_eq_true t⟩, stored⟩
           rw [operations_eq]
           refine List.mem_filterMap.mpr ⟨_, member, ?_⟩
@@ -470,7 +533,7 @@ theorem check_expected : CheckExpected := by
           intro entry member'
           have stored := listed _ (List.mem_map_of_mem member')
           have ranged := List.mem_map_of_mem (f := range) stored
-          rw [ranges h g i runs] at ranged
+          rw [ranges g h i runs] at ranged
           exact inside_spec (h.writes i _ ranged).1
         · intro entry member'
           have space := lds entry member'
@@ -479,28 +542,38 @@ theorem check_expected : CheckExpected := by
           intro j other stored k less covers
           have runs' : Machine.Runs start g j := by
             by_contra absent
-            simp only [allStores, storesOf, ite_eq_right absent] at stored
+            simp only [routeStores, allStores, storesOf, ite_eq_right absent] at stored
             cases stored
           have ranged := List.mem_map_of_mem (f := range) stored
-          rw [ranges h g j runs'] at ranged
+          rw [ranges g h j runs'] at ranged
           have set := (h.writes j _ ranged).2 _ covers
           rw [free _ ⟨Nat.le_add_right _ _, Nat.add_lt_add_left less _⟩] at set
           cases set
         · rw [entriesOf, noStore]; exact fun entry member => absurd member List.not_mem_nil
   · refine Stores.covered (fun g i store member => ?_) fun g t i less store member => ?_
     · by_cases runs : Machine.Runs start g i
-      · simp only [allStores, ite_eq_left runs, List.mem_flatMap] at member
-        rw [issuedBy, ite_eq_left runs, issued g i runs]
+      · simp only [routeStores, allStores, ite_eq_left runs, List.mem_flatMap] at member
+        rw [ite_eq_left runs, issued g i runs]
         exact member
-      · simp only [allStores, ite_eq_right runs] at member
+      · simp only [routeStores, allStores, ite_eq_right runs] at member
         cases member
     · by_cases runs : Machine.Runs start g i
-      · simp only [allStores, storesOf, ite_eq_left runs, List.mem_flatMap,
+      · simp only [routeStores, allStores, storesOf, ite_eq_left runs, List.mem_flatMap,
             List.mem_filter] at member
-        rw [issuedBy, ite_eq_left runs, issued g i runs]
+        rw [ite_eq_left runs, issued g i runs]
         obtain ⟨entry, ⟨listed, now⟩, stored⟩ := member
         exact ⟨entry, listed, eq_of_beq now, stored⟩
-      · simp only [allStores, storesOf, ite_eq_right runs] at member
+      · simp only [routeStores, allStores, storesOf, ite_eq_right runs] at member
         cases member
+
+theorem check_expected : CheckExpected := by
+  intro Group _ _ waves program access start code known facts pc steps decisions readbacks last events twice G P
+    of ran finished launch holds ok equal oneGlobal rest
+  have plain : Launched P start pc [] :=
+    { launch with wave := fun g i => (launch.wave g i).imp id fun ⟨here, _⟩ => ⟨here, fun _ member => (nomatch member)⟩ }
+  exact routes_expected Group waves program access start code pc steps
+    (fun _ => ⟨known, decisions, readbacks, last, events, facts, twice⟩) of (fun _ => ran) (fun _ => finished) plain
+    (fun g i runs => (launch.wave g i).elim (fun absent => by rw [Machine.Runs, absent] at runs; cases runs) (·.2))
+    holds (fun _ => ok) equal oneGlobal rest
 
 end AMDGPU.Footprint

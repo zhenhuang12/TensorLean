@@ -1,7 +1,15 @@
-import AMDGPU.Symbolic.Replay.AttnFwd942Fp8First.Lanes0
-import AMDGPU.Symbolic.Replay.AttnFwd942Fp8First.Lanes1
-import AMDGPU.Symbolic.Replay.AttnFwd942Fp8First.Lanes2
-import AMDGPU.Symbolic.Replay.AttnFwd942Fp8First.Lanes3
+import AMDGPU.Symbolic.Replay.AttnFwd942Fp8First.Lanes0Part0
+import AMDGPU.Symbolic.Replay.AttnFwd942Fp8First.Lanes0Part1
+import AMDGPU.Symbolic.Replay.AttnFwd942Fp8First.Lanes0Part2
+import AMDGPU.Symbolic.Replay.AttnFwd942Fp8First.Lanes1Part0
+import AMDGPU.Symbolic.Replay.AttnFwd942Fp8First.Lanes1Part1
+import AMDGPU.Symbolic.Replay.AttnFwd942Fp8First.Lanes1Part2
+import AMDGPU.Symbolic.Replay.AttnFwd942Fp8First.Lanes2Part0
+import AMDGPU.Symbolic.Replay.AttnFwd942Fp8First.Lanes2Part1
+import AMDGPU.Symbolic.Replay.AttnFwd942Fp8First.Lanes2Part2
+import AMDGPU.Symbolic.Replay.AttnFwd942Fp8First.Lanes3Part0
+import AMDGPU.Symbolic.Replay.AttnFwd942Fp8First.Lanes3Part1
+import AMDGPU.Symbolic.Replay.AttnFwd942Fp8First.Lanes3Part2
 
 /-! What interval 26 stores in LDS, in which two lanes store the same word. -/
 
@@ -15,9 +23,9 @@ theorem interval13 :
     (LdsTables.checkInterval_of_waves (by kernel_rfl) (by kernel_rfl) fun wave small => by
       have small : wave < 4 := small
       match wave, small with
-      | 0, _ => exact lanes0
-      | 1, _ => exact lanes1
-      | 2, _ => exact lanes2
-      | 3, _ => exact lanes3)
+      | 0, _ => exact LdsTables.waveOk_of_lanes lanes0Part0 lanes0Part1 lanes0Part2
+      | 1, _ => exact LdsTables.waveOk_of_lanes lanes1Part0 lanes1Part1 lanes1Part2
+      | 2, _ => exact LdsTables.waveOk_of_lanes lanes2Part0 lanes2Part1 lanes2Part2
+      | 3, _ => exact LdsTables.waveOk_of_lanes lanes3Part0 lanes3Part1 lanes3Part2)
 
 end AMDGPU.Symbolic.Replay.AttnFwd942Fp8.First

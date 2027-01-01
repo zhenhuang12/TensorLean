@@ -1,4 +1,4 @@
-import AMDGPU.Semantics.Device
+import AMDGPU.Semantics.FloatConvert
 
 /-!
 Binary64 instructions on register bits. As for binary32, a NaN result is some NaN chosen by `device target`.
@@ -37,6 +37,16 @@ def F64Op.eval (target : Target) (op : F64Op) (a b c : Double) : Double :=
   | .mul => F64.withNaN target op [a, b] (F64.ofValue (F32.exactMul (F64.decode a) (F64.decode b)))
   | .fma => F64.withNaN target op [a, b, c] (F64.fma a b c)
   | .rcp => (device target).recip64 a
+  | .sqrt => (device target).squareRoot64 a
+  | .rsq => (device target).reciprocalSquareRoot64 a
+  | .min => F64.withNaN target op [a, b] (F64.extremum true a b)
+  | .max => F64.withNaN target op [a, b] (F64.extremum false a b)
+  | .floor => F64.withNaN target op [a] (F64.toIntegral Int.floor a)
+  | .ceil => F64.withNaN target op [a] (F64.toIntegral Int.ceil a)
+  | .trunc => F64.withNaN target op [a] (F64.toIntegral (fun x => if x < 0 then ⌈x⌉ else ⌊x⌋) a)
+  | .rndne => F64.withNaN target op [a] (F64.toIntegral F32.nearestEven a)
+  -- The second operand is a 32-bit integer, extended with zeros.
+  | .ldexp => F64.withNaN target op [a, b] (F64.scale a (b.setWidth 32).toInt)
   | .divScale => (F64.divScale target a b c).1
   -- The manual scales by 2^64 and allows a denormal result to be flushed.
   | .divFmas scale =>

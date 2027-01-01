@@ -220,6 +220,45 @@ def fsrc(text, flip=False):
     return record(source=vsrc(text[negative:]), negative=boolean(negative != flip))
 
 
+def half_source(text, upper=False, flip=False):
+    """An operand of a binary16 operation."""
+    text = text.strip()
+    if wrapped := re.fullmatch(r"neg\((.*)\)", text):
+        text, flip = wrapped[1], not flip
+    elif re.match(r"-[vs]", text):
+        text, flip = text[1:], not flip
+    if re.fullmatch(r"-?\d\.\d", text):
+        code = int.from_bytes(struct.pack("<e", float(text)), "little")
+        source = sub("VSrc.scalar", sub("SSrc.lit", bits(code)))
+    else:
+        source = vsrc(text)
+    return record(source=source, upper=boolean(upper), negative=boolean(flip))
+
+
+def half_operation(name, target, operands, found):
+    """Scalar binary16 operations."""
+    operation, negated = HALF[name]
+    select = found.pop("op_sel", [0] * len(operands))
+    sources = [
+        half_source(text, select[k], k in negated)
+        for k, text in enumerate(operands[1:])
+    ]
+    sources += [half_source("0")] * (3 - len(sources))
+    return app("Instr.f16", target, f"(AMDGPU.F16Op.{operation})", boolean(select[-1]), vector(operands[0]), *sources)  # fmt: skip
+
+
+def packed_halves(name, target, operands, found):
+    count = len(operands) - 1
+    low, high = (found.pop(key, [k] * count) for k, key in enumerate(("op_sel", "op_sel_hi")))  # fmt: skip
+    negated = [found.pop(key, [0] * count) for key in ("neg_lo", "neg_hi")]
+    pairs = [
+        f"({half_source(text, low[k], negated[0][k])}, {half_source(text, high[k], negated[1][k])})"
+        for k, text in enumerate(operands[1:])
+    ]
+    pairs += [f"({half_source('0')}, {half_source('0')})"] * (3 - count)
+    return app("Instr.pkF16", target, f"(AMDGPU.F16Op.{HALVES[name]})", vector(operands[0]), *pairs)  # fmt: skip
+
+
 def modifiers(text):
     """Split `name:value` modifiers and flags from the operands."""
     found = {}
@@ -360,7 +399,19 @@ NARROW_STORE = re.compile(
     r"(?:ds_write|buffer_store|global_store|flat_store)_(b8|b16|byte|short)(_d16_hi)?"
 )
 DOUBLE = {"v_add_f64": "add", "v_mul_f64": "mul", "v_fma_f64": "fma", "v_fmac_f64": "fma", "v_rcp_f64": "rcp",
-          "v_div_fixup_f64": "divFixup"}  # fmt: skip
+          "v_div_fixup_f64": "divFixup", "v_min_f64": "min", "v_max_f64": "max", "v_sqrt_f64": "sqrt",
+          "v_rsq_f64": "rsq", "v_trunc_f64": "trunc", "v_ceil_f64": "ceil", "v_rndne_f64": "rndne",
+          "v_floor_f64": "floor"}  # fmt: skip
+# The outcomes a comparison accepts: 1 less, 2 equal, 4 greater, 8 unordered.
+DOUBLE_COMPARE = {
+    "f": 0, "lt": 1, "eq": 2, "le": 3, "gt": 4, "lg": 5, "ge": 6, "o": 7, "u": 8, "nge": 9, "nlg": 10,
+    "ngt": 11, "nle": 12, "neq": 13, "nlt": 14, "tru": 15,
+}  # fmt: skip
+# The operation and the operands it negates.
+HALF = {"v_add_f16": ("add", ()), "v_sub_f16": ("add", (1,)), "v_subrev_f16": ("add", (0,)),
+        "v_mul_f16": ("mul", ()), "v_max_f16": ("max", ()), "v_min_f16": ("min", ()),
+        "v_fma_f16": ("fma", ())}  # fmt: skip
+HALVES = {f"v_pk_{name}_f16": name for name in ("fma", "add", "mul", "min", "max")}
 MEMORY_ATOMICS = {
     "swap": "swap", "cmpswap": "cmpswap", "add": "add", "sub": "sub", "smin": "smin",
     "umin": "umin", "smax": "smax", "umax": "umax", "and": "and", "or": "or", "xor": "xor",
@@ -442,11 +493,14 @@ def flat_memory(name, target, operands, found):
 
 
 def atomic(operation, target, result, location, data):
-    if operation.endswith("_x2"):
+    if operation.endswith("_x2") or operation == "add_f64":
         operation = operation.removesuffix("_x2")
+        constructor = operation
+        if operation == "add_f64":
+            constructor = f"addF64 (AMDGPU.Target.{target})"
         return app(
             "Instr.wideAtomic",
-            f"AMDGPU.WideAtomicOp.{operation}",
+            f"(AMDGPU.WideAtomicOp.{constructor})",
             result,
             location,
             data,
@@ -769,7 +823,7 @@ def translate(name, base, encoding, this_target, target, operands, found):
         return flat_memory(name, target, operands, found)
     if name.startswith(("buffer_", "scratch_")):
         return memory(name, target, operands, found)
-    if name.startswith("v_pk_") and base not in VECTOR_2:
+    if name.startswith("v_pk_") and base not in VECTOR_2 and base not in HALVES:
         return packed(name.split("_")[2], target, operands, found)
     if name in ("s_mov_b32", "s_movk_i32"):
         value = operands[1]
@@ -860,6 +914,9 @@ def translate(name, base, encoding, this_target, target, operands, found):
             )
         if base == "v_cmp_lt_f64":
             return app("Instr.vcmpLtF64", dst, *map(fsrc64, operands[1:]))
+        if double := re.fullmatch(r"v_cmp_(\w+)_f64", base):
+            accept = f"0x{DOUBLE_COMPARE[double[1]]:x}#4"
+            return app("Instr.vcmpF64", accept, dst, *map(fsrc64, operands[1:]))
         sources = list(map(vsrc, operands[1:]))
         if base == "v_cmp_gt_i32":
             return app("Instr.vcmpGtI32", dst, *sources)
@@ -876,6 +933,9 @@ def translate(name, base, encoding, this_target, target, operands, found):
         upper = "op_sel" in found and found.pop("op_sel")[-1] == 1
         scale = f"(some {vsrc(operands[3])})" if len(operands) == 4 else "none"
         return app("Instr.packFp8", this_target, "false", boolean(upper), *map(vector, operands[:3]), scale)  # fmt: skip
+    if name == "v_cvt_pk_bf8_f32":
+        upper = "op_sel" in found and found.pop("op_sel")[-1] == 1
+        return app("Instr.packBf8", this_target, "false", boolean(upper), *map(vector, operands[:3]))  # fmt: skip
     if base in ("v_cvt_pk_f32_fp8", "v_cvt_scalef32_pk_f32_fp8"):
         upper = found.pop("src0_sel", "WORD_0") == "WORD_1"
         upper |= "op_sel" in found and found.pop("op_sel")[0] == 1
@@ -941,6 +1001,16 @@ def translate(name, base, encoding, this_target, target, operands, found):
             sources.reverse()
         operation = f"(AMDGPU.VOp2.{VECTOR_2[base]})"
         return app("Instr.sdwa", operation, dst, *sources, f"({sdwa_part(place)})")
+    if base in HALF:
+        return half_operation(base, this_target, operands, found)
+    if base in HALVES:
+        return packed_halves(base, this_target, operands, found)
+    if base == "v_ldexp_f64":
+        return app("Instr.f64Ldexp", this_target, dst, fsrc64(operands[1]), vsrc(operands[2]))  # fmt: skip
+    if integer := re.fullmatch(r"v_cvt_([iu])32_f64", base):
+        return app("Instr.cvtIntF64", boolean(integer[1] == "i"), dst, fsrc64(operands[1]))  # fmt: skip
+    if integer := re.fullmatch(r"v_cvt_f64_([iu])32", base):
+        return app("Instr.cvtF64Int", boolean(integer[1] == "i"), dst, vsrc(operands[1]))  # fmt: skip
     if base in DOUBLE:
         operation, sources = DOUBLE[base], operands[1:]
         if base == "v_fmac_f64":

@@ -6,6 +6,8 @@ import re
 from dataclasses import dataclass
 from pathlib import Path
 
+from instructions import INSTRUCTIONS, STATEMENT_MODULES, TARGET_INSTRUCTIONS
+
 
 @dataclass(frozen=True)
 class Check:
@@ -36,8 +38,10 @@ class Contract:
     module: str
     checks: dict[str, Check | Skip]
     capture_sha256: str | None = None
-    # Cases of the device report that the evidence must cite.
+    # Cases of the device reports that the evidence must cite: `device_cases` in the one of
+    # single instructions, `row_cases` in the one of whole sequences.
     device_cases: tuple[str, ...] = ()
+    row_cases: tuple[str, ...] = ()
 
 
 def split_parts(name):
@@ -325,114 +329,83 @@ TARGET_CODES = {
     "Bf8NonFiniteExpected": "bf8_non_finite_expected",
 }
 
-# What a lowered specification says at launch and at exit.
-LOWERED_SPEC = {
-    "LaunchHoldsExpected": "launch_holds_expected",
-    "ExitHoldsExpected": "exit_holds_expected",
-    "ComputesExpected": "computes_expected",
-    "LaunchMeaningExpected": "launch_meaning_expected",
-    "ExitMeaningExpected": "exit_meaning_expected",
-    "ComputesMeaningExpected": "computes_meaning_expected",
-    "FloatComputesExpected": "float_computes_expected",
-    "NoLayoutExpected": "no_layout_expected",
-}
-
-# PTX instructions: the statements about their AMD sequences, and the cases of the device
-# report that run the instructions of these sequences.
-INSTRUCTIONS = {
-    "cvtaToGlobal": (
-        {"MovExpected": "AMDGPU/Lowering/Instr/MoveSpec.lean"},
-        ("s_vmov",),
-    ),
-    "cvtaParam": ({"MovExpected": "AMDGPU/Lowering/Instr/MoveSpec.lean"}, ("s_vmov",)),
-    "cvtaToShared": (
-        {"CvtaToSharedExpected": "AMDGPU/Lowering/Instr/MoveSpec.lean"},
-        ("flat_lds",),
-    ),
-    "mov": (
-        {
-            "MovExpected": "AMDGPU/Lowering/Instr/MoveSpec.lean",
-            "PredicateExpected": "AMDGPU/Lowering/Instr/IntegerRowsSpec.lean",
-            "PredicateConstantExpected": "AMDGPU/Lowering/Instr/IntegerRowsSpec.lean",
-        },
-        (
-            "s_vmov",
-            "v_mov_literal",
-            "s_and_b64",
-            "s_andn2_b64",
-            "s_or_b64",
-        ),
-    ),
-    "pack": (
-        {
-            "PackExpected": "AMDGPU/Lowering/Instr/MoveSpec.lean",
-            "MovExpected": "AMDGPU/Lowering/Instr/MoveSpec.lean",
-        },
-        (
-            "v_and_b32",
-            "v_lshlrev_b32",
-            "v_or_b32",
-        ),
-    ),
-    "unpack": (
-        {
-            "UnpackExpected": "AMDGPU/Lowering/Instr/MoveSpec.lean",
-            "MovExpected": "AMDGPU/Lowering/Instr/MoveSpec.lean",
-        },
-        (
-            "v_and_b32",
-            "v_lshrrev_b32",
-        ),
-    ),
-    "lop3": (
-        {"TableExpected": "AMDGPU/Lowering/Instr/IntegerRowsSpec.lean"},
-        ("v_bfi_b32",),
-    ),
-    "prmt": (
-        {"PermuteBytesExpected": "AMDGPU/Lowering/Instr/FieldRowsSpec.lean"},
-        (
-            "v_perm_b32",
-            "v_perm_b32_codes",
-        ),
-    ),
-    "addx2": (
-        {"HalfSumsExpected": "AMDGPU/Lowering/Instr/IntegerRowsSpec.lean"},
-        (
-            "v_pk_add_u16",
-            "v_pk_sub_u16",
-        ),
-    ),
-    "shf": (
-        {"FunnelShiftExpected": "AMDGPU/Lowering/Instr/IntegerRowsSpec.lean"},
-        (
-            "v_alignbit_b32",
-            "v_alignbit_b32_small",
-        ),
-    ),
-    "pbin": (
-        {"PredicateExpected": "AMDGPU/Lowering/Instr/IntegerRowsSpec.lean"},
-        (
-            "s_and_b64",
-            "s_or_b64",
-            "s_xor_b64",
-            "s_andn2_b64",
-        ),
-    ),
-    "pnot": (
-        {"PredicateExpected": "AMDGPU/Lowering/Instr/IntegerRowsSpec.lean"},
-        (
-            "s_xor_b64",
-            "s_andn2_b64",
-        ),
-    ),
-    "ret": (
-        {
-            "ReturnEverywhereExpected": "AMDGPU/Lowering/Instr/RegisteredSpec.lean",
-            "GuardLanesExpected": "AMDGPU/Lowering/Instr/ControlRowsSpec.lean",
-            "EndLanesExpected": "AMDGPU/Lowering/Instr/DivergeSpec.lean",
-        },
-        (),
-    ),
+# Lowered specifications: their expressions, bindings, tactic, and what they say at launch and at exit.
+LOWERED_ROWS = {
+    "Lower": {
+        "EveryCodeExpected": "every_code_expected",
+        "Binary32Expected": "binary32_expected",
+        "NarrowFormatsExpected": "narrow_formats_expected",
+        "LoadInRange": "load_in_range",
+        "DerefExpected": "deref_expected",
+        "ExactMemoryExpected": "exact_memory_expected",
+        "IntegerExprExpected": "integer_expr_expected",
+        "SrcVarExpected": "src_var_expected",
+        "PointerArithmeticExpected": "pointer_arithmetic_expected",
+        "OperatorsExpected": "operators_expected",
+        "CastExpected": "cast_expected",
+        "EvaluationOrderExpected": "evaluation_order_expected",
+        "RealExprExpected": "real_expr_expected",
+        "ElementExprExpected": "element_expr_expected",
+        "CellsReadComplete": "cells_read_complete",
+        "CellsReadExact": "cells_read_exact",
+        "CellsReadCases": "cells_read_cases",
+        "EntryValueExpected": "entry_value_expected",
+        "IndexExpected": "index_expected",
+        "SameExpected": "same_expected",
+        "ToleranceExpected": "tolerance_expected",
+        "ToleranceRejects": "tolerance_rejects",
+        "MatrixViewExpected": "matrix_view_expected",
+        "ViewListExpected": "view_list_expected",
+        "ScaledViewExpected": "scaled_view_expected",
+        "ByFormatViewExpected": "by_format_view_expected",
+        "ExtRealExpected": "ext_real_expected",
+        "LoadExpected": "load_expected",
+        "DerefExact": "deref_exact",
+        "ChoiceExact": "choice_exact",
+        "EntryTypesExpected": "entry_types_expected",
+        "RecordedEntryExpected": "recorded_entry_expected",
+        "OptionalEntryExpected": "optional_entry_expected",
+        "EveryIndexExpected": "every_index_expected",
+        "ToleranceExact": "tolerance_exact",
+        "StoredFormatExact": "stored_format_exact",
+        "LowerExact": "lower_exact",
+    },
+    "LoweredSimp": {
+        "IndexQuantifiersExpected": "index_quantifiers_expected",
+        "IndexIntegersExpected": "index_integers_expected",
+        "IndexIntsExact": "index_ints_exact",
+        "InShapeExact": "in_shape_exact",
+        "LoadIntExpected": "load_int_expected",
+        "ElementHoldsExpected": "element_holds_expected",
+        "ScaledHoldsExpected": "scaled_holds_expected",
+        "LoadTermsExpected": "load_terms_expected",
+        "ToleranceTermsExpected": "tolerance_terms_expected",
+        "ToleranceViewsExpected": "tolerance_views_expected",
+        "WideArgumentsExpected": "wide_arguments_expected",
+        "FeatureViewsExpected": "feature_views_expected",
+        "NotationViewsExpected": "notation_views_expected",
+        "IndexTermsExpected": "index_terms_expected",
+        "FormatViewsExpected": "format_views_expected",
+        "EntryViewsExpected": "entry_views_expected",
+        "PointerViewsExpected": "pointer_views_expected",
+        "ExprViewsExpected": "expr_views_expected",
+        "ConditionViewsExpected": "condition_views_expected",
+        "CastViewsExpected": "cast_views_expected",
+        "CompiledRealExpected": "compiled_real_expected",
+        "WrittenViewsExpected": "written_views_expected",
+        "ConditionalArgumentExpected": "conditional_argument_expected",
+        "PointwiseViewsExpected": "pointwise_views_expected",
+    },
+    "LoweredSpec": {
+        "LaunchHoldsExpected": "launch_holds_expected",
+        "ExitHoldsExpected": "exit_holds_expected",
+        "ComputesExpected": "computes_expected",
+        "LaunchMeaningExpected": "launch_meaning_expected",
+        "ExitMeaningExpected": "exit_meaning_expected",
+        "ComputesMeaningExpected": "computes_meaning_expected",
+        "FloatComputesExpected": "float_computes_expected",
+        "NoLayoutExpected": "no_layout_expected",
+    },
 }
 
 
@@ -477,14 +450,12 @@ for umbrella_target in ("gfx950", "gfx942"):
         },
     )
 for lowered_target in ("gfx950", "gfx942"):
-    CONTRACTS[lowered_target, "lean/Spec/Lowering/LoweredSpec.lean"] = Contract(
-        "AMDGPU/Lowering/Contract/LoweredSpec.lean",
-        checks(
-            "AMDGPU/Lowering/Contract/LoweredSpec",
-            "AMDGPU.Lowering.Contract",
-            LOWERED_SPEC,
-        ),
-    )
+    for lowered_name, lowered_theorems in LOWERED_ROWS.items():
+        lowered_module = f"AMDGPU/Lowering/Contract/{lowered_name}"
+        CONTRACTS[lowered_target, f"lean/Spec/Lowering/{lowered_name}.lean"] = Contract(
+            f"{lowered_module}.lean",
+            checks(lowered_module, "AMDGPU.Lowering.Contract", lowered_theorems),
+        )
 for format_target, target_formats in FP8_FORMATS.items():
     CONTRACTS[format_target, "lean/Spec/Numerics/FloatFormat.lean"] = shared_contract(
         "Numerics", FLOAT_FORMATS | target_formats
@@ -511,19 +482,27 @@ for numerics_target in ("gfx950", "gfx942"):
         | checks(f"{numerics_folder}TargetFormats", numerics_namespace, TARGET_CODES),
     )
 
-for row, (row_statements, row_cases) in INSTRUCTIONS.items():
+for row, shared_parts in INSTRUCTIONS.items():
     row_namespace = f"AMDGPU.Lowering.Rows.{row[0].upper()}{row[1:]}"
-    row_checks = {
-        statement: Check(
-            module,
-            f"AMDGPU.Lowering.Rows.{statement}",
-            f"{row_namespace}.{re.sub(r'(?<!^)(?=[A-Z])', '_', statement).lower()}",
-        )
-        for statement, module in row_statements.items()
-    }
     for row_target in ("gfx950", "gfx942"):
+        target_parts = TARGET_INSTRUCTIONS.get((row_target, row), ((), (), ()))
+        row_statements, instruction_cases, sequence_cases = (
+            shared + added for shared, added in zip(shared_parts, target_parts)
+        )
+        row_checks = {
+            statement: Check(
+                STATEMENT_MODULES[statement],
+                f"AMDGPU.Lowering.Rows.{statement}",
+                f"{row_namespace}.{re.sub(r'(?<!^)(?=[A-Z])', '_', statement).lower()}",
+            )
+            for statement in row_statements
+        }
         CONTRACTS[row_target, row] = Contract(
-            "AMDGPU/Lowering/Instr/Registered.lean", row_checks, None, row_cases
+            "AMDGPU/Lowering/Instr/Registered.lean",
+            row_checks,
+            None,
+            instruction_cases,
+            sequence_cases,
         )
 
 

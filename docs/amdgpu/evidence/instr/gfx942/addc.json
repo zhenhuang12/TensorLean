@@ -1,0 +1,21 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "addc"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "AddCarryExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.AddCarryExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Addc.add_carry_expected"
+    },
+    "QuadCarryExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.QuadCarryExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Addc.quad_carry_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx942.json",
+  "hardware_rows": "shared/rows-gfx942.json"
+}

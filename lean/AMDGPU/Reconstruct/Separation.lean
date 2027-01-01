@@ -1,6 +1,7 @@
 import AMDGPU.Reconstruct.SeparationSpec
 import AMDGPU.Reconstruct.FootprintSound
 import AMDGPU.Symbolic.MetaTheory.Linear
+import AMDGPU.Symbolic.MetaTheory.WideGuard
 
 /-! The separation of global stores. -/
 
@@ -156,24 +157,54 @@ theorem slots_nodup (waves count : Nat) : (slots waves count).Nodup := by
     obtain ⟨⟨_, -, _, -, rfl⟩, ⟨_, -, _, -, same⟩⟩ := And.intro left right
     exact different (by simp_all)
 
-theorem pieceAt_fits {G : Graph} {uniform : Uniform} {depth : Nat} {tensors : List Tensor} {piece : Piece}
-    {lane : Fin 64} {place : Nat × List Nat} (site : pieceAt G uniform depth tensors piece lane place = true) :
-    ∃ tensor, tensors[place.1]? = some tensor ∧ fits tensor.dims place.2 = true := by
+/-- What `pieceAt` finds. -/
+theorem pieceAt_elim {G : Graph} {product : Nat → Nat → Option Nat} {forms : Log (Option Wide)} {fuel : Nat}
+    {tensors : List Tensor} {piece : Piece} {lane : Fin 64} {place : Nat × List Nat}
+    (site : pieceAt G product forms fuel tensors piece lane place = true) :
+    ∃ low high offset tensor element offsets, tensors[place.1]? = some tensor ∧
+      (piece.address = .global low high offset ∧ piece.delta = 0 ∨
+        ∃ records, piece.address = .buffer low high offset records) ∧
+      (low, high) ∈ tensor.pointers ∧ piece.size = tensor.size ∧ 0 < piece.size ∧
+      fits tensor.dims place.2 = true ∧ form product tensor.dims place.2 = some element ∧
+      candidates G forms fuel lane offset = some offsets ∧
+      ∀ x ∈ offsets, beyond G piece x = true ∨ element.tidy = (x.add ⟨piece.delta, []⟩).tidy := by
   unfold pieceAt at site
   simp only at site
   split at site
-  · rename_i found
-    split at site
-    · simp only [Bool.and_eq_true] at site
-      exact ⟨_, found, site.1.1.2⟩
-    · cases site
+  swap
   · cases site
+  rename_i low high offset tensor nodes found
+  simp only [Bool.and_eq_true, beq_iff_eq, Nat.blt_eq, List.contains_iff_mem] at site
+  obtain ⟨⟨⟨⟨pointer, size⟩, positive⟩, digits⟩, values⟩ := site
+  split at values
+  swap
+  · cases values
+  rename_i tidied offsets formed listed
+  obtain ⟨element, shaped, rfl⟩ := Option.map_eq_some_iff.mp formed
+  refine ⟨low, high, offset, tensor, element, offsets, found, ?_, pointer, size, positive, digits, shaped, listed,
+    fun x member => ?_⟩
+  · cases here : piece.address with
+    | lds => rw [here] at nodes; cases nodes
+    | buffer low' high' offset' records => rw [here] at nodes; cases nodes; exact .inr ⟨_, rfl⟩
+    | global low' high' offset' =>
+      rw [here] at nodes
+      simp only [Option.ite_none_right_eq_some, Option.some.injEq, Prod.mk.injEq] at nodes
+      obtain ⟨zero, rfl, rfl, rfl⟩ := nodes
+      exact .inl ⟨rfl, zero⟩
+  · simpa using List.all_eq_true.mp values x member
+
+theorem pieceAt_fits {G : Graph} {product : Nat → Nat → Option Nat} {forms : Log (Option Wide)} {fuel : Nat}
+    {tensors : List Tensor} {piece : Piece} {lane : Fin 64} {place : Nat × List Nat}
+    (site : pieceAt G product forms fuel tensors piece lane place = true) :
+    ∃ tensor, tensors[place.1]? = some tensor ∧ fits tensor.dims place.2 = true := by
+  obtain ⟨_, _, _, tensor, _, _, found, -, -, -, -, digits, -⟩ := pieceAt_elim site
+  exact ⟨tensor, found, digits⟩
 
 theorem decision_expected : DecisionExpected := by
-  intro waves G uniforms depth tensors events place mayStore
+  intro waves G uniforms forms fuel tensors events place mayStore
   have may (i : Fin waves) (n : Fin (globalPieces events).length) (lane : Fin 64) :
       (i, n, lane) ∈ (slots waves (globalPieces events).length).filter (fun slot =>
-        !silent G (uniforms slot.1) depth (globalPieces events)[slot.2.1] slot.2.2) ↔ mayStore i n lane := by
+        !silent G (forms slot.1) fuel (globalPieces events)[slot.2.1] slot.2.2) ↔ mayStore i n lane := by
     rw [List.mem_filter, Bool.not_eq_true']
     exact ⟨fun h => ⟨_, List.getElem?_eq_getElem n.isLt, h.2⟩, fun ⟨piece, found, loud⟩ => ⟨mem_slots _, by
       rw [List.getElem?_eq_getElem n.isLt] at found
@@ -192,8 +223,8 @@ theorem decision_expected : DecisionExpected := by
       simpa using equal
   · rintro ⟨sites, apart⟩
     have site (slot) (member : slot ∈ (slots waves (globalPieces events).length).filter (fun slot =>
-        !silent G (uniforms slot.1) depth (globalPieces events)[slot.2.1] slot.2.2)) :
-        pieceAt G (uniforms slot.1) depth tensors (globalPieces events)[slot.2.1] slot.2.2
+        !silent G (forms slot.1) fuel (globalPieces events)[slot.2.1] slot.2.2)) :
+        pieceAt G (uniforms slot.1).product (forms slot.1) fuel tensors (globalPieces events)[slot.2.1] slot.2.2
           (place slot.1 slot.2.1 slot.2.2) = true := by
       obtain ⟨piece, found, passed⟩ := sites _ _ _ ((may slot.1 slot.2.1 slot.2.2).mp member)
       rw [List.getElem?_eq_getElem slot.2.1.isLt] at found
@@ -273,23 +304,44 @@ theorem form_value {atoms : Nat → Word} {product : Nat → Nat → Option Nat}
   | _ :: _, [], _, _, h, _ => by cases h
 
 theorem launch_uniform_expected : LaunchUniformExpected := by
-  intro G env item scalars wf registers items
-  have one (atom : Nat) : (⟨0, [(atom, 1)]⟩ : Affine).value (launchAtoms scalars env.global) =
-      launchAtoms scalars env.global atom := by
+  intro G env item fixed names scalars named wf values registers calculated items
+  generalize atoms_eq : launchAtoms scalars env.global named = atoms
+  have single (atom : Nat) : (⟨0, [(atom, 1)]⟩ : Affine).value atoms = atoms atom := by
     simp [Affine.value]
-  have word : ∀ k < 256, launchAtoms scalars env.global k = if k < 128 then scalars k
-      else env.global.read ((pair (scalars 0) (scalars 1)).toNat + 4 * (k - 128)) := fun k less => by
+  have word : ∀ k < 256, atoms k = if k < 128 then scalars k
+      else if k < 240 then env.global.read ((pair (scalars 0) (scalars 1)).toNat + 4 * (k - 128))
+      else named (k - 240) := fun k less => by
+    rw [← atoms_eq]
     unfold launchAtoms
     exact ite_eq_left (Nat.lt_trans less (by omega))
   refine ⟨items, fun id x found lane => ?_, fun a b c found => ?_⟩
   · unfold launchUniform at found
     dsimp only at found
     split at found
-    · rename_i index here
+    · rename_i index position
       split at found
       · rename_i small
         cases found
-        rw [Graph.value_of_get env wf here, one, word index (Nat.lt_trans small (by decide)), ite_eq_left small, ← registers index small]
+        obtain ⟨bound, same, -⟩ := List.findIdx?_eq_some_iff_getElem.mp position
+        rw [single, word _ (by omega), ite_eq_right (by omega), ite_eq_right (by omega), Nat.add_sub_cancel_left]
+        exact calculated index id (by rw [List.getElem?_eq_getElem bound, Nat.eq_of_beq_eq_true same]) lane
+      · cases found
+    split at found
+    · rename_i index here
+      split at found
+      · rename_i known listed
+        cases found
+        have member : (index, known) ∈ fixed := by
+          obtain ⟨before, after, rfl, -⟩ := List.lookup_eq_some_iff.mp listed
+          simp
+        rw [Graph.value_of_get env wf here]
+        refine (values _ member).trans ?_
+        simp [Affine.value]
+      split at found
+      · rename_i small
+        cases found
+        rw [Graph.value_of_get env wf here, single, word index (Nat.lt_trans small (by decide)), ite_eq_left small,
+          ← registers index small]
         rfl
       · cases found
     · rename_i delta low high offset here
@@ -298,7 +350,7 @@ theorem launch_uniform_expected : LaunchUniformExpected := by
         cases found
         simp only [Bool.and_eq_true, beq_iff_eq, Nat.blt_eq] at test
         obtain ⟨⟨⟨⟨first, second⟩, zero⟩, aligned⟩, small⟩ := test
-        rw [Graph.value_of_get env wf here, one, word _ (by omega), ite_eq_right (by omega)]
+        rw [Graph.value_of_get env wf here, single, word _ (by omega), ite_eq_right (by omega), ite_eq_left (by omega)]
         change env.global.read ((pair (G.value env low lane) (G.value env high lane)).toNat +
           (G.value env offset lane).toNat + delta) = _
         rw [Graph.isSgpr_value env wf first, Graph.isSgpr_value env wf second, (wf.consistent env).const zero,
@@ -315,9 +367,8 @@ theorem launch_uniform_expected : LaunchUniformExpected := by
     rename_i small
     cases found
     have order : min a b < 256 ∧ max a b < 256 := by omega
-    have product : launchAtoms scalars env.global (2 ^ 16 + 256 * min a b + max a b) =
-        launchAtoms scalars env.global (min a b) * launchAtoms scalars env.global (max a b) := by
-      rw [word _ order.1, word _ order.2, launchAtoms, ite_eq_right (by omega),
+    have product : atoms (2 ^ 16 + 256 * min a b + max a b) = atoms (min a b) * atoms (max a b) := by
+      rw [word _ order.1, word _ order.2, ← atoms_eq, launchAtoms, ite_eq_right (by omega),
         show (2 ^ 16 + 256 * min a b + max a b) / 256 % 256 = min a b by omega,
         show (2 ^ 16 + 256 * min a b + max a b) % 256 = max a b by omega]
     rw [product]
@@ -404,121 +455,284 @@ theorem global_piece {Group : Type} {waves : Nat} {start : Machine Group waves} 
 
 /-! ### The check -/
 
-/-- A lane whose guard fails has no address. -/
-theorem no_address {env : Env} {G : Graph} (wf : G.Wf) {piece : Piece} {lane : Fin 64} {offset : Id}
-    {outside : Word} {address : Nat} (named : piece.offset? = some offset)
-    (value : G.value env offset lane = outside) (absent : noAddress G piece outside = true)
+section Candidates
+
+attribute [local irreducible] Lanes.ones Lanes.full Lanes.ofWords Lanes.pack
+
+/-- The form of a lane has the value of the lane. -/
+theorem lane_form_value {atoms : Nat → Word} {x : Wide} {value : LaneWord} (stands : Wide.Stands atoms x value)
+    (lane : Fin 64) : value lane = (laneForm x lane).value atoms := by
+  obtain ⟨⟨words, terms⟩, constant, packed, each⟩ := stands
+  rw [each]
+  obtain ⟨c, t⟩ := x
+  dsimp only at constant packed
+  subst constant packed
+  simp only [laneForm, Wide.Form.packed, List.map_map]
+  clear each
+  induction terms with
+  | nil => simp [Wide.Form.sum, Affine.value, Lanes.read_expected words lane]
+  | cons head rest ih =>
+    rw [List.map_cons, Affine.value_cons, ← ih]
+    simp only [Wide.Form.sum, List.foldr_cons, Function.comp, Lanes.read_expected head.2 lane, BitVec.ofNat_toNat,
+      BitVec.setWidth_eq]
+    rw [BitVec.add_assoc]
+
+theorem truth_sound {G : Graph} {env : Env} {forms : Log (Option Wide)} {atoms : Nat → Word} (wf : G.Wf)
+    (known : Wide.Known? atoms env G forms) : ∀ (fuel : Nat) (lane : Fin 64) (id : Id) (holds : Bool),
+      truth G forms fuel lane id = some holds → (G.value env id lane != 0) = holds := by
+  intro fuel
+  induction fuel with
+  | zero => intro lane id holds h; cases h
+  | succ fuel ih =>
+  intro lane id holds h
+  unfold truth at h
+  split at h
+  · rename_i constant found
+    cases h
+    rw [Wide.constant_of_stands (known _ _ found), Lanes.read_expected]
+    generalize G.value env id lane = word
+    rw [Bool.eq_iff_iff]
+    simp only [bne_iff_ne, ne_eq, Bool.not_eq_true', ← Bool.not_eq_true, Nat.beq_eq, ← BitVec.toNat_inj]
+    exact Iff.rfl
+  split at h
+  · rename_i a found
+    rw [Graph.value_of_get env wf found]
+    have := ih _ _ _ h
+    change (flag (G.value env a lane != 0) != 0) = _
+    rw [this]
+    cases holds <;> rfl
+  · rename_i a b old found
+    rw [Graph.value_of_get env wf found]
+    have := ih _ _ _ h
+    change (flag (G.value env old lane != 0) != 0) = _
+    rw [this]
+    cases holds <;> rfl
+  · rename_i a b found
+    rw [Graph.value_of_get env wf found]
+    change ((G.value env a lane &&& G.value env b lane) != 0) = _
+    split at h
+    · rename_i first
+      cases h
+      rw [show G.value env a lane = 0 by simpa using ih _ _ _ first]; simp
+    · rename_i second _
+      cases h
+      rw [show G.value env b lane = 0 by simpa using ih _ _ _ second]; simp
+    · cases h
+  · rename_i a b found
+    rw [Graph.value_of_get env wf found]
+    change ((G.value env a lane ||| G.value env b lane) != 0) = _
+    split at h
+    · rename_i first
+      cases h
+      have := ih _ _ _ first
+      rw [bne_iff_ne] at this ⊢
+      exact fun both => this (BitVec.or_eq_zero_iff.mp both).1
+    · rename_i second _
+      cases h
+      have := ih _ _ _ second
+      rw [bne_iff_ne] at this ⊢
+      exact fun both => this (BitVec.or_eq_zero_iff.mp both).2
+    · rename_i first second
+      cases h
+      rw [show G.value env a lane = 0 by simpa using ih _ _ _ first,
+        show G.value env b lane = 0 by simpa using ih _ _ _ second]; rfl
+    · cases h
+  · rename_i low high found
+    obtain ⟨⟨source, condition⟩, halved, h⟩ := Option.bind_eq_some_iff.mp h
+    have inner := ih _ _ _ h
+    have words := Graph.guardWord_sound (env := env) wf halved lane
+    rw [Graph.value_of_get env wf found]
+    change (flag (maskOf (G.value env low lane) (G.value env high lane))[lane] != 0) = _
+    rw [laneBit_of_spread (holds := holds) (by
+      rw [show (if lane.val < 32 then G.value env low lane else G.value env high lane) =
+        G.value env (if lane.val < 32 then low else high) lane by split <;> rfl, words]
+      cases holds
+      · rw [ite_eq_left (by simpa using inner)]; rfl
+      · rw [ite_eq_right (by simpa using inner)]; rfl)]
+    cases holds <;> rfl
+  · cases h
+
+theorem candidates_sound {G : Graph} {env : Env} {forms : Log (Option Wide)} {atoms : Nat → Word} (wf : G.Wf)
+    (known : Wide.Known? atoms env G forms) : ∀ (fuel : Nat) (lane : Fin 64) (id : Id) (list : List Affine),
+      candidates G forms fuel lane id = some list → ∃ x ∈ list, G.value env id lane = x.value atoms := by
+  intro fuel
+  induction fuel with
+  | zero => intro lane id list h; cases h
+  | succ fuel ih =>
+  intro lane id list h
+  unfold candidates at h
+  split at h
+  · rename_i form found
+    cases h
+    exact ⟨_, List.mem_singleton.mpr rfl, lane_form_value (known _ _ found) lane⟩
+  split at h
+  swap
+  · cases h
+  rename_i condition a b found
+  have value : G.value env id lane =
+      if G.value env condition lane = 0 then G.value env b lane else G.value env a lane := by
+    rw [Graph.value_of_get env wf found]; rfl
+  rw [value]
+  split at h
+  · rename_i holds
+    rw [ite_eq_right (by simpa using truth_sound wf known _ _ _ _ holds)]
+    exact ih _ _ _ h
+  · rename_i holds
+    rw [ite_eq_left (by simpa using truth_sound wf known _ _ _ _ holds)]
+    exact ih _ _ _ h
+  · obtain ⟨first, left, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨second, right, rfl⟩ := Option.map_eq_some_iff.mp h
+    split
+    · obtain ⟨x, member, same⟩ := ih _ _ _ right
+      exact ⟨x, List.mem_append_right _ member, same⟩
+    · obtain ⟨x, member, same⟩ := ih _ _ _ left
+      exact ⟨x, List.mem_append_left _ member, same⟩
+
+theorem candidates_expected : CandidatesExpected := fun _ _ _ _ wf holds fuel lane id =>
+  have known := Wide.wides_known wf holds
+  ⟨truth_sound wf known fuel lane id, candidates_sound wf known fuel lane id⟩
+
+/-- A lane whose offset is beyond the records has no address. -/
+theorem no_address {env : Env} {G : Graph} (wf : G.Wf) {atoms : Nat → Word} {piece : Piece} {lane : Fin 64}
+    {offset : Id} {x : Affine} {address : Nat}
+    (named : ∀ low high target records, piece.address = .buffer low high target records → target = offset)
+    (value : G.value env offset lane = x.value atoms) (absent : beyond G piece x = true)
     (stored : piece.address.byte? env G piece.delta lane = some address) : False := by
-  unfold noAddress at absent
+  unfold beyond at absent
   split at absent
   swap
   · cases absent
-  rename_i low high offset' records same
+  rename_i low high target records constant same tidied
   split at absent
   swap
   · cases absent
-  rename_i limit constant
-  simp only [Piece.offset?, same, Option.some.injEq] at named
-  subst named
+  rename_i limit records'
+  obtain rfl := named _ _ _ _ same
   rw [same] at stored
   simp only [Address.byte?] at stored
   split at stored
   · rename_i less
-    rw [value, (wf.consistent env).const constant] at less
+    rw [value, ← Affine.value_tidy, tidied, (wf.consistent env).const records'] at less
+    have small : constant < 2 ^ 32 := by
+      have same : x.tidy.constant = constant := congrArg Affine.constant tidied
+      rw [← same]
+      exact Nat.mod_lt _ (by decide)
     have := Nat.ble_eq.mp absent
-    simp only [BitVec.toNat_ofNat] at less
+    simp only [Affine.value, List.foldr_nil, BitVec.toNat_ofNat, Nat.mod_eq_of_lt small] at less
     have := Nat.mod_le limit (2 ^ 32)
     omega
   · cases stored
 
-theorem not_silent {env : Env} {G : Graph} (wf : G.Wf) {uniform : Uniform} {atoms : Nat → Word}
-    (holds : uniform.Holds atoms G env) {depth : Nat} {piece : Piece} {lane : Fin 64} {address : Nat}
+theorem not_silent {env : Env} {G : Graph} (wf : G.Wf) {forms : Log (Option Wide)} {atoms : Nat → Word}
+    (known : Wide.Known? atoms env G forms) {fuel : Nat} {piece : Piece} {lane : Fin 64} {address : Nat}
+    (active : (laneMask env G piece.maskLow piece.maskHigh)[lane] = true)
     (stored : piece.address.byte? env G piece.delta lane = some address) :
-    silent G uniform depth piece lane = false := by
-  cases quiet : silent G uniform depth piece lane with
-  | false => rfl
-  | true =>
-    unfold silent at quiet
-    split at quiet
-    · rename_i masked found
-      obtain ⟨offset, named, shape⟩ := Option.bind_eq_some_iff.mp found
-      simp only [Bool.and_eq_true, beq_iff_eq] at quiet
-      refine (no_address wf named ?_ quiet.2 stored).elim
-      rw [G.masked_sound wf holds shape, Masked.value, quiet.1]
-      rfl
-    · cases quiet
+    silent G forms fuel piece lane = false := by
+  unfold silent
+  rw [Bool.or_eq_false_iff]
+  constructor
+  · unfold disabled
+    split
+    · rename_i constant found
+      rw [Bool.not_eq_false', Wide.constant_of_stands (known _ _ found), ]
+      have bit : (G.value env (if lane.val < 32 then piece.maskLow else piece.maskHigh) 0).getLsbD (lane.val % 32) =
+          true := by
+        have := lane.isLt
+        simp only [laneMask, maskOf, pair, Fin.getElem_fin, Vector.getElem_ofFn, BitVec.getLsbD_append] at active
+        split at active
+        · rename_i low
+          rw [ite_eq_left low, Nat.mod_eq_of_lt low]; exact active
+        · rename_i high
+          rw [ite_eq_right high, show lane.val % 32 = lane.val - 32 by omega]; exact active
+      have := Lanes.read_expected (G.value env (if lane.val < 32 then piece.maskLow else piece.maskHigh)) 0
+      rw [show ((0 : Fin 64) : Nat) = 0 from rfl] at this
+      rw [this]
+      exact bit
+    · rfl
+  · split
+    · rename_i offsets found
+      obtain ⟨offset, named, listed⟩ := Option.bind_eq_some_iff.mp found
+      obtain ⟨x, member, value⟩ := candidates_sound wf known _ _ _ _ listed
+      cases all : offsets.all (beyond G piece) with
+      | false => rfl
+      | true =>
+        refine (no_address wf (fun _ _ _ _ same => ?_) value (List.all_eq_true.mp all x member) stored).elim
+        simpa only [Piece.offset?, same, Option.some.injEq] using named
+    · rfl
+
+/-- If one side of a selected offset is beyond the records, a lane that has an address took the other side. -/
+theorem selected {G : Graph} {env : Env} {forms : Log (Option Wide)} {atoms : Nat → Word} (wf : G.Wf)
+    (known : Wide.Known? atoms env G forms) {piece : Piece} {lane : Fin 64} {low high target records condition a b : Id}
+    (named : piece.address = .buffer low high target records)
+    (found : G.get target = some ⟨.lanes .select, [condition, a, b]⟩) {form : Wide}
+    (other : (forms.get b).join = some form) (absent : beyond G piece (laneForm form lane) = true) {address : Nat}
+    (stored : piece.address.byte? env G piece.delta lane = some address) : G.value env condition lane ≠ 0 := by
+  intro zero
+  refine no_address (offset := target) (atoms := atoms) wf (fun _ _ _ _ same => ?_) ?_ absent stored
+  · rw [named] at same; cases same; rfl
+  · rw [Graph.value_of_get env wf found]
+    change (if G.value env condition lane = 0 then G.value env b lane else G.value env a lane) = _
+    rw [ite_eq_left zero, lane_form_value (known _ _ other) lane]
+
+/-- A guard with a comparison that holds in a lane. -/
+theorem guard_less {atoms : Nat → Word} {on : Nat} {x y : Wide} {holds : Fin 64 → Bool}
+    (stands : WideGuard.Stands atoms ⟨on, some (x, y)⟩ holds) {lane : Fin 64} (here : holds lane = true) :
+    ((laneForm x lane).value atoms).slt ((laneForm y lane).value atoms) = true := by
+  obtain ⟨_, -, a, b, left, right, each⟩ := stands
+  rw [each, Bool.and_eq_true] at here
+  rw [← lane_form_value left lane, ← lane_form_value right lane]
+  exact here.2
+
+end Candidates
 
 /-- The address of a piece that the check accepts. -/
-theorem piece_address {env : Env} {G : Graph} (wf : G.Wf) {uniform : Uniform} {atoms : Nat → Word}
-    (holds : uniform.Holds atoms G env) {depth : Nat} {tensors : List Tensor} {piece : Piece} {lane : Fin 64}
+theorem piece_address {env : Env} {G : Graph} (wf : G.Wf) {forms : Log (Option Wide)} {atoms : Nat → Word}
+    (known : Wide.Known? atoms env G forms) {product : Nat → Nat → Option Nat}
+    (products : ∀ a b c, product a b = some c → atoms a * atoms b = atoms c)
+    {fuel : Nat} {tensors : List Tensor} {piece : Piece} {lane : Fin 64}
     {place : Nat × List Nat} {tensor : Tensor} {region : Region} {address : Nat}
-    (site : pieceAt G uniform depth tensors piece lane place = true)
+    (site : pieceAt G product forms fuel tensors piece lane place = true)
     (found : tensors[place.1]? = some tensor) (size : region.size = tensor.size)
-    (pointer : (pair (G.value env tensor.low lane) (G.value env tensor.high lane)).toNat = region.base)
+    (pointers : ∀ pointer ∈ tensor.pointers,
+      (pair (G.value env pointer.1 lane) (G.value env pointer.2 lane)).toNat = region.base)
     (strides : tensor.dims.map (fun dim => (dim.stride.value atoms).toNat) = region.axes.map (·.stride))
     (small : span region.size region.axes ≤ 2 ^ 32)
-    (inside : (∀ low high offset records masked, piece.address = .buffer low high offset records →
-      G.masked uniform depth lane offset = some masked → masked.guard.holds atoms = true) →
-      InRange region.axes (indices atoms tensor.dims place.2))
+    (inside : InRange region.axes (indices atoms tensor.dims place.2))
     (stored : piece.address.byte? env G piece.delta lane = some address) :
-    fits tensor.dims place.2 = true ∧ InRange region.axes (indices atoms tensor.dims place.2) ∧
+    fits tensor.dims place.2 = true ∧
       address = region.base + offset region.axes (indices atoms tensor.dims place.2) ∧
       piece.size = region.size := by
-  unfold pieceAt at site
-  simp only at site
-  split at site
-  swap
-  · cases site
-  rename_i low high base tensor' nodes found'
+  obtain ⟨low, high, target, tensor', element, offsets, found', shape, member, sameSize, positive, digits, formed,
+    listed, each⟩ := pieceAt_elim site
   rw [found] at found'
   cases found'
-  split at site
-  swap
-  · cases site
-  rename_i masked shape
-  simp only [Bool.and_eq_true, Bool.or_eq_true, beq_iff_eq, Nat.blt_eq] at site
-  obtain ⟨⟨⟨⟨⟨⟨sameLow, sameHigh⟩, sameSize⟩, positive⟩, digits⟩, same⟩, guarded⟩ := site
-  have offsetValue := G.masked_sound wf holds shape
-  -- The guard holds, because the lane has an address.
-  have enabled : masked.guard.holds atoms = true := by
-    rcases guarded with always | outside
-    · rw [always]; rfl
-    · cases on : masked.guard.holds atoms with
-      | true => rfl
-      | false =>
-        refine (no_address (offset := base) wf ?_ (offsetValue.trans ?_) outside stored).elim
-        · unfold noAddress at outside
-          split at outside
-          · rename_i same'
-            rw [same'] at nodes
-            cases nodes
-            simp only [Piece.offset?, same']
-          · cases outside
-        · simp only [Masked.value, on, Bool.false_eq_true, ite_false]
-  have within := inside fun _ _ _ _ masked' same' shape' => by
-    rw [same'] at nodes
-    cases nodes
-    rw [shape] at shape'
-    cases shape'
-    exact enabled
-  refine ⟨digits, within, ?_, size ▸ sameSize⟩
-  have total := offset_span (size := region.size) within
-  obtain ⟨expected, formed, tidy⟩ := Option.map_eq_some_iff.mp same
-  have word : masked.offset.value atoms + BitVec.ofNat 32 piece.delta = BitVec.ofNat 32
+  obtain ⟨x, chosen, offsetValue⟩ := candidates_sound wf known _ _ _ _ listed
+  have pointer : (pair (G.value env low lane) (G.value env high lane)).toNat = region.base :=
+    pointers (low, high) member
+  have same : element.tidy = (x.add ⟨piece.delta, []⟩).tidy := by
+    rcases each x chosen with absent | same
+    · refine (no_address wf (fun _ _ _ _ here => ?_) offsetValue absent stored).elim
+      rcases shape with ⟨global, -⟩ | ⟨records, buffer⟩
+      · rw [global] at here; cases here
+      · rw [buffer] at here; cases here; rfl
+    · exact same
+  refine ⟨digits, ?_, size ▸ sameSize⟩
+  have total := offset_span (size := region.size) inside
+  have word : x.value atoms + BitVec.ofNat 32 piece.delta = BitVec.ofNat 32
       (offset region.axes (indices atoms tensor.dims place.2)) := by
-    rw [← form_value holds.product formed strides, ← Affine.value_tidy (atoms := atoms) expected, tidy,
+    rw [← form_value products formed strides, ← Affine.value_tidy (atoms := atoms) element, same,
       Affine.value_tidy, Affine.value_add]
     rfl
-  rw [← sameLow, ← sameHigh] at pointer
-  rw [Masked.value, enabled, ite_eq_left rfl] at offsetValue
   rw [← offsetValue] at word
   generalize offset region.axes (indices atoms tensor.dims place.2) = goal at *
   have wide : goal < 2 ^ 32 := by omega
-  cases here : piece.address with
-  | lds => rw [here] at nodes; cases nodes
-  | buffer low' high' offset' records =>
-    rw [here] at nodes stored
-    cases nodes
+  rcases shape with ⟨global, zero⟩ | ⟨records, buffer⟩
+  · rw [global] at stored
+    have := congrArg BitVec.toNat word
+    rw [zero, show BitVec.ofNat 32 0 = 0#32 from rfl, BitVec.add_zero, BitVec.toNat_ofNat, Nat.mod_eq_of_lt wide] at this
+    simp only [Address.byte?, Option.some.injEq] at stored
+    omega
+  · rw [buffer] at stored
     simp only [Address.byte?] at stored
     split at stored
     swap
@@ -530,102 +744,100 @@ theorem piece_address {env : Env} {G : Graph} (wf : G.Wf) {uniform : Uniform} {a
       Nat.add_mod_mod, Nat.mod_eq_of_lt (Nat.lt_trans less below)] at this
     simp only [Option.some.injEq] at stored
     omega
-  | global low' high' offset' =>
-    rw [here] at nodes stored
-    simp only [Option.ite_none_right_eq_some, Option.some.injEq, Prod.mk.injEq] at nodes
-    obtain ⟨zero, rfl, rfl, rfl⟩ := nodes
-    have := congrArg BitVec.toNat word
-    rw [zero, show BitVec.ofNat 32 0 = 0#32 from rfl, BitVec.add_zero, BitVec.toNat_ofNat, Nat.mod_eq_of_lt wide] at this
-    simp only [Address.byte?, Option.some.injEq] at stored
-    omega
 
-theorem check_expected : CheckExpected := by
-  intro Group waves start G events uniforms depth tensors place atoms regions wf passed layout
-  simp only [check, Bool.and_eq_true, List.all_eq_true] at passed
-  obtain ⟨sites, passed⟩ := passed
-  have unique := (fresh_sound passed).1
-  generalize active_eq : ((slots waves (globalPieces events).length).filter fun slot =>
-    !silent G (uniforms slot.1) depth (globalPieces events)[slot.2.1] slot.2.2) = active at *
+theorem routes_expected : RoutesExpected := by
+  intro Group waves start take sites atoms regions G wf computed passed layout placed dims groups
+  have parts (g : Group) := (decision_expected _ _ _ _ _ _ _ _).mp (passed g)
+  have known (g : Group) (i : Fin waves) (runs : Machine.Runs start g i) :
+      Wide.Known? (atoms g) (storeEnv start (G g) (take g).events g i) (G g) ((sites g).forms i) :=
+    computed g i ▸ Wide.wides_known (wf g i runs) ((layout g).uniform i runs)
+  let stored (g : Group) (i : Fin waves) (entry : Stored) (n : Nat) (lane : Fin 64) (tensor : Tensor) (region : Region) :
+      Prop :=
+    (∃ piece, (globalPieces (take g).events)[n]? = some piece ∧
+      silent (G g) ((sites g).forms i) (sites g).fuel piece lane = false ∧
+      entry = ⟨region.base + offset region.axes (indices (atoms g) tensor.dims ((sites g).place i n lane).2),
+        region.size, (G g).value (storeEnv start (G g) (take g).events g i) piece.data lane⟩) ∧
+    (sites g).tensors[((sites g).place i n lane).1]? = some tensor ∧
+    regions[((sites g).place i n lane).1]? = some region ∧ fits tensor.dims ((sites g).place i n lane).2 = true ∧
+    InRange region.axes (indices (atoms g) tensor.dims ((sites g).place i n lane).2)
   -- What the check says about one stored value.
-  have located (g : Group) (i : Fin waves) (entry : Stored)
-      (member : entry ∈ (Footprint.allStores start G events).global (g, i)) :
-      ∃ (n : Fin (globalPieces events).length) (lane : Fin 64) (tensor : Tensor) (region : Region),
-        (i, n, lane) ∈ active ∧ tensors[(place i n lane).1]? = some tensor ∧ regions[(place i n lane).1]? = some region ∧
-        fits tensor.dims (place i n lane).2 = true ∧
-        InRange region.axes (indices (atoms g) tensor.dims (place i n lane).2) ∧
-        entry = ⟨region.base + offset region.axes (indices (atoms g) tensor.dims (place i n lane).2),
-          region.size, G.value (storeEnv start G events g i) (globalPieces events)[n].data lane⟩ := by
+  have located (w : Group × Fin waves) (entry : Stored)
+      (member : entry ∈ (Footprint.routeStores start take).global w) :
+      ∃ n lane tensor region, stored w.1 w.2 entry n lane tensor region := by
+    obtain ⟨g, i⟩ := w
+    change entry ∈ (Footprint.allStores start (G g) (take g).events).global (g, i) at member
     obtain ⟨runs, n, lane, enabled, address, value⟩ := global_piece member
-    have listed : (i, n, lane) ∈ active := active_eq ▸ List.mem_filter.mpr ⟨mem_slots _, by
-        rw [Bool.not_eq_true']
-        exact not_silent wf (layout.uniform g i runs) address⟩
-    have site := sites _ listed
-    obtain ⟨tensor, found⟩ : ∃ tensor, tensors[(place i n lane).1]? = some tensor := by
-      cases found : tensors[(place i n lane).1]? with
-      | some tensor => exact ⟨tensor, rfl⟩
-      | none =>
-        unfold pieceAt at site
-        simp only [found] at site
-        split at site
-        · rename_i same; cases same
-        · cases site
-    have bound := (List.getElem?_eq_some_iff.mp found).1
-    have lengths := congrArg List.length layout.size
+    have listed : (globalPieces (take g).events)[n.val]? = some (globalPieces (take g).events)[n] :=
+      List.getElem?_eq_getElem n.isLt
+    have loud := not_silent (fuel := (sites g).fuel) (wf g i runs) (known g i runs) enabled address
+    obtain ⟨_, found', site⟩ := (parts g).1 i n lane ⟨_, listed, loud⟩
+    cases listed.symm.trans found'
+    obtain ⟨tensor, found, -⟩ := pieceAt_fits site
+    have lengths := congrArg List.length (layout g).size
     simp only [List.length_map] at lengths
-    obtain ⟨region, foundRegion⟩ : ∃ region, regions[(place i n lane).1]? = some region :=
-      ⟨_, List.getElem?_eq_getElem (lengths ▸ bound)⟩
+    obtain ⟨region, foundRegion⟩ : ∃ region, regions[((sites g).place i n lane).1]? = some region :=
+      ⟨_, List.getElem?_eq_getElem (lengths ▸ (List.getElem?_eq_some_iff.mp found).1)⟩
     have size : region.size = tensor.size := by
-      have := congrArg (·[(place i n lane).1]?) layout.size
+      have := congrArg (·[((sites g).place i n lane).1]?) (layout g).size
       simpa [foundRegion, found] using this
-    obtain ⟨digits, inside, address, size⟩ := piece_address wf (layout.uniform g i runs) site found size
-      (layout.base g i runs _ tensor region found foundRegion lane)
-      (layout.strides g _ tensor region found foundRegion)
-      (layout.nested region (List.mem_of_getElem? foundRegion)).2
-      (layout.inside g i runs n _ (List.getElem?_eq_getElem n.isLt) lane tensor region found foundRegion enabled)
-      address
-    exact ⟨n, lane, tensor, region, listed, found, foundRegion, digits, inside, by rw [value, address, size]⟩
+    have inside := (layout g).inside i runs n _ listed lane tensor region found foundRegion enabled ⟨_, address⟩
+    obtain ⟨digits, address, size⟩ := piece_address (wf g i runs) (known g i runs) ((layout g).uniform i runs).product
+      site found size
+      (fun pointer member => (layout g).base i runs _ tensor region found foundRegion pointer member lane)
+      ((layout g).strides _ tensor region found foundRegion)
+      (placed.nested region (List.mem_of_getElem? foundRegion)).2 inside address
+    exact ⟨n, lane, tensor, region, ⟨_, listed, loud, by rw [value, address, size]⟩, found, foundRegion, digits, inside⟩
   classical
   -- The place of a stored value in the tensors.
   let spot (w : Group × Fin waves) (entry : Stored) : Nat × List Nat :=
-    if member : entry ∈ (Footprint.allStores start G events).global w then
-      let n := (located w.1 w.2 entry member).choose
-      let lane := (located w.1 w.2 entry member).choose_spec.choose
-      let tensor := (located w.1 w.2 entry member).choose_spec.choose_spec.choose
-      ((place w.2 n lane).1, indices (atoms w.1) tensor.dims (place w.2 n lane).2)
+    if member : entry ∈ (Footprint.routeStores start take).global w then
+      let n := (located w entry member).choose
+      let lane := (located w entry member).choose_spec.choose
+      let tensor := (located w entry member).choose_spec.choose_spec.choose
+      (((sites w.1).place w.2 n lane).1, indices (atoms w.1) tensor.dims ((sites w.1).place w.2 n lane).2)
     else (0, [])
   have spotted (w : Group × Fin waves) (entry : Stored)
-      (member : entry ∈ (Footprint.allStores start G events).global w) :
-      ∃ (n : Fin (globalPieces events).length) (lane : Fin 64) (tensor : Tensor) (region : Region),
-        spot w entry = ((place w.2 n lane).1, indices (atoms w.1) tensor.dims (place w.2 n lane).2) ∧
-        (w.2, n, lane) ∈ active ∧ tensors[(place w.2 n lane).1]? = some tensor ∧ regions[(place w.2 n lane).1]? = some region ∧
-        fits tensor.dims (place w.2 n lane).2 = true ∧
-        InRange region.axes (indices (atoms w.1) tensor.dims (place w.2 n lane).2) ∧
-        entry = ⟨region.base + offset region.axes (indices (atoms w.1) tensor.dims (place w.2 n lane).2),
-          region.size, G.value (storeEnv start G events w.1 w.2) (globalPieces events)[n].data lane⟩ := by
-    have rest := (located w.1 w.2 entry member).choose_spec.choose_spec.choose_spec
-    obtain ⟨region, facts⟩ := rest
-    exact ⟨_, _, _, region, dite_eq_left member, facts⟩
-  refine regions_expected _ _ regions spot (fun region member => (layout.nested region member).1) layout.apart ?_ ?_
+      (member : entry ∈ (Footprint.routeStores start take).global w) :
+      ∃ n lane tensor region, stored w.1 w.2 entry n lane tensor region ∧
+        spot w entry = (((sites w.1).place w.2 n lane).1,
+          indices (atoms w.1) tensor.dims ((sites w.1).place w.2 n lane).2) := by
+    obtain ⟨region, facts⟩ := (located w entry member).choose_spec.choose_spec.choose_spec
+    exact ⟨_, _, _, region, facts, dite_eq_left member⟩
+  refine regions_expected _ _ regions spot (fun region member => (placed.nested region member).1) placed.apart ?_ ?_
   · intro w entry member
-    obtain ⟨n, lane, tensor, region, equal, -, -, found, -, inside, value⟩ := spotted w entry member
+    obtain ⟨n, lane, tensor, region, ⟨⟨_, -, -, value⟩, -, found, -, inside⟩, equal⟩ := spotted w entry member
     rw [equal]
     exact ⟨region, found, inside, by rw [value], by rw [value]⟩
   · intro v w a left b right same
-    obtain ⟨n, lane, tensor, region, equalA, listedA, foundA, -, fitsA, -, valueA⟩ := spotted v a left
-    obtain ⟨n', lane', tensor', region', equalB, listedB, foundB, -, fitsB, -, valueB⟩ := spotted w b right
+    obtain ⟨n, lane, tensor, region, ⟨⟨piece, pieceA, loudA, valueA⟩, foundA, regionA, fitsA, -⟩, equalA⟩ :=
+      spotted v a left
+    obtain ⟨n', lane', tensor', region', ⟨⟨piece', pieceB, loudB, valueB⟩, foundB, regionB, fitsB, -⟩, equalB⟩ :=
+      spotted w b right
     rw [equalA, equalB, Prod.mk.injEq] at same
     obtain ⟨number, digits⟩ := same
-    have tensorsEqual : tensor = tensor' := by
-      rw [number, foundB] at foundA; exact (Option.some.inj foundA).symm
-    subst tensorsEqual
+    have shape : tensor.dims = tensor'.dims := by
+      have := congrArg (·[((sites v.1).place v.2 n lane).1]?) (dims v.1 w.1)
+      rw [List.getElem?_map, List.getElem?_map, foundA, number, foundB] at this
+      exact Option.some.inj this
+    rw [shape] at fitsA digits
     obtain ⟨equal, coordinates⟩ := indices_unique fitsA fitsB digits
-    have groups := layout.group v.1 w.1 tensor (List.mem_of_getElem? foundA) coordinates
-    have slot := List.inj_on_of_nodup_map unique listedA listedB
-      (congrArg (key tensors) (Prod.ext number equal))
-    simp only [Prod.mk.injEq] at slot
-    obtain ⟨wave, rfl, rfl⟩ := slot
-    have writer : v = w := Prod.ext groups wave
-    subst writer
+    have together : v.1 = w.1 := groups v.1 w.1 tensor (List.mem_of_getElem? foundA) (shape ▸ coordinates)
+    obtain ⟨g, i⟩ := v
+    obtain ⟨h, j⟩ := w
+    dsimp only at together
+    subst together
+    obtain ⟨rfl, rfl, rfl⟩ := (parts g).2 i j n n' lane lane' ⟨_, pieceA, loudA⟩ ⟨_, pieceB, loudB⟩
+      (Prod.ext number equal)
+    cases pieceA.symm.trans pieceB
+    cases foundA.symm.trans foundB
+    cases regionA.symm.trans regionB
     exact ⟨rfl, by rw [valueA, valueB]⟩
+
+theorem check_expected : CheckExpected := by
+  intro Group waves start G events uniforms forms fuel tensors place atoms regions wf computed passed layout
+  exact routes_expected Group waves start
+    (fun _ => ⟨[], [], [], { regs := { SymRegs.launch [] with graph := G }, pc := 0 }, events, fun _ => [], []⟩)
+    (fun _ => ⟨uniforms, forms, fuel, tensors, place⟩) atoms regions (fun _ _ _ => wf) (fun _ => computed)
+    (fun _ => passed) layout.each layout.placed (fun _ _ => rfl) layout.group
 
 end AMDGPU.Separation

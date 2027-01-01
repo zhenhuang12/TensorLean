@@ -24,7 +24,14 @@ support = (root / "library-support.md").read_text(encoding="utf-8").splitlines()
 KINDS = ("lean", "instr", "specs", "lowered", "shared", "goal", "disproof")
 STATES = ("todo", "blocked", "skip", "pass")
 
-SHARED_FIELDS = {"target", "sources", "certificate", "declarations", "hardware"}
+SHARED_FIELDS = {
+    "target",
+    "sources",
+    "certificate",
+    "declarations",
+    "hardware",
+    "hardware_rows",
+}
 PRODUCTION_FIELDS = SHARED_FIELDS | {"launches", "program", "variants"}
 
 # Instances without an official AMD implementation, reviewed one by one.
@@ -138,11 +145,13 @@ def check_provenance(path, kind, source, target, fork, names):
     unknown = record.keys() - (PRODUCTION_FIELDS if production else SHARED_FIELDS)
     if unknown:
         raise SystemExit(f"{path}: unchecked evidence fields {sorted(unknown)}")
-    cases = {
-        case for rule in contracts_for(target, source) for case in rule.device_cases
-    }
-    if cases or "hardware" in record:
-        check_device_report(path, record.get("hardware"), target, cases)
+    rules = contracts_for(target, source)
+    for field, cases in (
+        ("hardware", {case for rule in rules for case in rule.device_cases}),
+        ("hardware_rows", {case for rule in rules for case in rule.row_cases}),
+    ):
+        if cases or field in record:
+            check_device_report(path, record.get(field), target, cases)
     try:
         check_contract(record, target, source, kind, names, repo)
     except ValueError as error:

@@ -1,0 +1,20 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "cpAsyncCommit"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "GroupedCompleteEverywhereExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.GroupedCompleteEverywhereExpected",
+      "theorem": "AMDGPU.Lowering.Rows.CpAsyncCommit.grouped_complete_everywhere_expected"
+    },
+    "GroupWaitEverywhereExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.GroupWaitEverywhereExpected",
+      "theorem": "AMDGPU.Lowering.Rows.CpAsyncCommit.group_wait_everywhere_expected"
+    }
+  },
+  "hardware_rows": "shared/rows-gfx950.json"
+}
