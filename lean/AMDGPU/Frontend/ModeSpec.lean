@@ -39,6 +39,177 @@ def AbiModeExpected : Prop :=
     ∃ rsrc1, descriptor[12]? = some rsrc1 ∧ abi.mode = .ofDescriptor rsrc1 ∧
       (rsrc1 / 2 ^ 16 % 4 = 0 ∨ rsrc1 / 2 ^ 16 % 4 = 3)
 
+/-! ### Every instruction in every mode
+
+The tables below follow `docs/amdgpu/evidence/flush-mode.md`. They name every kind of instruction, so that a new one
+has to be entered, and do not refer to the rules of the decoder. -/
+
+/-- What a field of `MODE` makes of an instruction. -/
+inductive ModeRule
+  | same
+  | becomes (instr : Instr)
+  | rejected
+
+def ModeRule.meaning : ModeRule → Instr → Option Instr
+  | .same, instr => some instr
+  | .becomes other, _ => some other
+  | .rejected, _ => none
+
+def zeroOperand : FSrc := ⟨.scalar (.lit 0), false⟩
+def zeroPair : PkSrc := ⟨zeroOperand, zeroOperand⟩
+/-- A register and the next one, without modifiers. -/
+def pairOperand (register : VReg) : PkSrc := ⟨⟨.vgpr register, false⟩, ⟨.vgpr (register + 1), false⟩⟩
+
+/-- `FP_DENORM[1:0] = 0`: binary32 operands and results are flushed. -/
+def flushRule : Instr → ModeRule
+  | .fop1 target .floor dst a => .becomes (.flush target (.one .floor) dst a zeroOperand zeroOperand)
+  | .fop1 target .ceil dst a => .becomes (.flush target (.one .ceil) dst a zeroOperand zeroOperand)
+  | .fop1 target .trunc dst a => .becomes (.flush target (.one .trunc) dst a zeroOperand zeroOperand)
+  | .fop1 target .rndne dst a => .becomes (.flush target (.one .rndne) dst a zeroOperand zeroOperand)
+  -- The result for a denormal is the same or depends on the mode of binary16.
+  | .fop1 _ .cvtF32I32 .. | .fop1 _ .cvtF32U32 .. | .fop1 _ .cvtI32F32 .. | .fop1 _ .cvtU32F32 ..
+  | .fop1 _ .cvtF16F32 .. | .fop1 _ .cvtF32F16 .. => .same
+  | .fop1 _ .cvtF32Bf16 .. => .rejected
+  | .fop2 target op dst a b => .becomes (.flush target (.two op false) dst a b zeroOperand)
+  | .fop3 target op dst a b c => .becomes (.flush target (.three op false) dst a b c)
+  | .fclamp2 target op dst a b => .becomes (.flush target (.two op true) dst a b zeroOperand)
+  | .fclamp3 target op dst a b c => .becomes (.flush target (.three op true) dst a b c)
+  | .addDpp target dst a b select => .becomes (.fop2Dpp target true false .add dst a b select)
+  | .fop2Dpp target _ keep op dst a b select => .becomes (.fop2Dpp target true keep op dst a b select)
+  | .fmaMix target _ dst a b c => .becomes (.fmaMix target true dst a b c)
+  | .pk2 target op dst a b => .becomes (.flushPacked target (.two op) dst (pairOperand a) (pairOperand b) zeroPair)
+  | .pkFma target dst a b c =>
+    .becomes (.flushPacked target .fma dst (pairOperand a) (pairOperand b) (pairOperand c))
+  | .pkSel2 target op dst a b => .becomes (.flushPacked target (.two op) dst a b zeroPair)
+  | .pkSelFma target dst a b c => .becomes (.flushPacked target .fma dst a b c)
+  | .divScale target dst mask a b c => .becomes (.flushScale target dst mask a b c)
+  | .divFmas target dst a b c => .becomes (.flushFmas target dst a b c)
+  | .divFixup target dst a b c => .becomes (.flush target .divFixup dst ⟨a, false⟩ ⟨b, false⟩ ⟨c, false⟩)
+  | .cvtF32F64 target _ dst a => .becomes (.cvtF32F64 target true dst a)
+  | .cvtF64F32 target _ dst a => .becomes (.cvtF64F32 target true dst a)
+  | .vcmp (.i32 _) .. | .vcmp (.u32 _) .. | .vcmp (.u16 _) .. => .same
+  | .vcmp op dst a b => .becomes (.flushCompare op dst ⟨a, false, false⟩ ⟨b, false, false⟩)
+  | .vcmpSign op dst a b => .becomes (.flushCompare op dst a b)
+  | .vcmpSdwa (.i32 _) .. | .vcmpSdwa (.u32 _) .. | .vcmpSdwa (.u16 _) .. => .same
+  | .vcmpSdwa .. => .rejected
+  | .vop2 (.cvtPkBf16 target) dst a b => .becomes (.vop2 (.cvtPkBf16Flush target) dst a b)
+  | .vop2 (.cvtPkBf16Flush _) .. | .vop2 (.cvtPkBf16Clamp _) .. => .rejected
+  | .vop2 .. => .same
+  | .sdwa (.cvtPkBf16 _) .. | .sdwa (.cvtPkBf16Flush _) .. | .sdwa (.cvtPkBf16Clamp _) .. => .rejected
+  | .sdwa .. => .same
+  | .cvtSdwa _ .floor .. | .cvtSdwa _ .ceil .. | .cvtSdwa _ .trunc .. | .cvtSdwa _ .rndne ..
+  | .cvtSdwa _ .cvtF32Bf16 .. => .rejected
+  | .cvtSdwa .. => .same
+  | .packFp8 .. | .packBf8 .. | .unpackFp8 .. => .rejected
+  | .atomic (.addF32 _) .. => .rejected
+  | .atomic .. => .same
+  -- Only the factors are flushed, and only binary32 ones.
+  | .matrix target ⟨.f32, large, deep, clamp⟩ dst a b c =>
+    .becomes (.matrix target ⟨.f32Flush, large, deep, clamp⟩ dst a b c)
+  | .matrix .. => .same
+  -- Instructions that have their mode already.
+  | .flush .. | .flushCompare .. | .flushPacked .. | .flushScale .. | .flushFmas .. | .movIndexed .. => .rejected
+  | .nop .. | .branch .. | .endpgm .. | .barrier .. | .waitcnt .. | .smov .. | .smov64 .. | .sop2 ..
+  | .sand64 .. | .scselect64 .. | .scmpEqU32 .. | .sload .. | .readfirstlane .. | .vop1 .. | .vop3 ..
+  | .vcmpGtI32 .. | .vcndmask .. | .movDpp .. | .bufferLoad .. | .bufferStore .. | .dsWrite64 .. | .dsRead32 ..
+  | .cbranch .. | .waitLgkm .. | .waitBoth .. | .sop1 .. | .saddCarry .. | .sshift64 .. | .scmp64 ..
+  | .saveexec .. | .sop64 .. | .scselect32 .. | .scmp .. | .readlane .. | .writelane .. | .approx ..
+  | .madU64 .. | .pkMov .. | .permlane32Swap .. | .permlane16Swap .. | .vmov64 .. | .lshlAdd64 .. | .vcmp64 ..
+  | .f64 .. | .f64Scale .. | .f64Fmas .. | .vcmpLtF64 .. | .f64Ldexp .. | .cvtIntF64 .. | .cvtF64Int ..
+  | .vcmpF64 .. | .f16 .. | .pkF16 .. | .ldsLoad .. | .setMode .. | .cndmaskSdwa .. | .movDppRows ..
+  | .cndmaskSign .. | .movDppKeep .. | .indexOn .. | .sloadOffset .. | .dsPermute .. | .madConst .. | .mfma ..
+  | .matrixScaled .. | .bufferStores .. | .dsRead .. | .dsWrite .. | .dsReadTr16 .. | .dsReadTr8 ..
+  | .dsBpermute .. | .scratchLoad .. | .scratchStore .. | .trap .. | .smovSharedBase .. | .snot64 .. | .sff1 ..
+  | .mbcnt .. | .addCarry .. | .shift64 .. | .madI64 .. | .load .. | .store .. | .narrowLoad ..
+  | .narrowStore .. | .wideAtomic .. => .same
+
+/-- Whether a result depends on `IEEE` or `DX10_CLAMP`: minima and maxima do for a NaN, and clamps. -/
+def dependsOnIeee : Instr → Bool
+  | .fop2 _ .max .. | .fop2 _ .min .. | .fop2Dpp _ _ _ .max .. | .fop2Dpp _ _ _ .min .. => true
+  | .fop2 .. | .fop2Dpp .. => false
+  | .fop3 _ .fma .. => false
+  | .fop3 .. | .fclamp2 .. | .fclamp3 .. => true
+  | .f64 _ .max .. | .f64 _ .min .. => true
+  | .f64 .. => false
+  | .f16 _ .max .. | .f16 _ .min .. | .pkF16 _ .max .. | .pkF16 _ .min .. => true
+  | .f16 .. | .pkF16 .. => false
+  | .nop .. | .branch .. | .endpgm .. | .barrier .. | .waitcnt .. | .smov .. | .smov64 .. | .sop2 ..
+  | .sand64 .. | .scselect64 .. | .scmpEqU32 .. | .sload .. | .readfirstlane .. | .vop1 .. | .vop3 ..
+  | .vcmpGtI32 .. | .vcndmask .. | .movDpp .. | .bufferLoad .. | .bufferStore .. | .dsWrite64 .. | .dsRead32 ..
+  | .cbranch .. | .waitLgkm .. | .waitBoth .. | .sop1 .. | .saddCarry .. | .sshift64 .. | .scmp64 ..
+  | .saveexec .. | .sop64 .. | .scselect32 .. | .scmp .. | .readlane .. | .writelane .. | .approx ..
+  | .madU64 .. | .pkMov .. | .permlane32Swap .. | .permlane16Swap .. | .vmov64 .. | .lshlAdd64 .. | .vcmp64 ..
+  | .f64Scale .. | .f64Fmas .. | .vcmpLtF64 .. | .f64Ldexp .. | .cvtIntF64 .. | .cvtF64Int .. | .vcmpF64 ..
+  | .ldsLoad .. | .setMode .. | .cndmaskSdwa .. | .movDppRows .. | .cndmaskSign .. | .movDppKeep ..
+  | .indexOn .. | .sloadOffset .. | .dsPermute .. | .madConst .. | .mfma .. | .matrixScaled ..
+  | .bufferStores .. | .dsRead .. | .dsWrite .. | .dsReadTr16 .. | .dsReadTr8 .. | .dsBpermute ..
+  | .scratchLoad .. | .scratchStore .. | .trap .. | .smovSharedBase .. | .snot64 .. | .sff1 .. | .mbcnt ..
+  | .addCarry .. | .shift64 .. | .madI64 .. | .load .. | .store .. | .narrowLoad .. | .narrowStore ..
+  | .wideAtomic .. | .fop1 .. | .addDpp .. | .vcmp .. | .divScale .. | .divFmas .. | .divFixup .. | .pk2 ..
+  | .pkFma .. | .pkSel2 .. | .pkSelFma .. | .vcmpSign .. | .cvtF32F64 .. | .cvtF64F32 .. | .packBf8 ..
+  | .packFp8 .. | .unpackFp8 .. | .flush .. | .flushCompare .. | .flushPacked .. | .flushScale ..
+  | .flushFmas .. | .sdwa .. | .cvtSdwa .. | .vcmpSdwa .. | .fmaMix .. | .movIndexed .. | .matrix ..
+  | .atomic .. | .vop2 .. => false
+
+/-- `FP16_OVFL = 1`: results of 8 and 16 bits that overflow are clamped. -/
+def overflowRule : Instr → ModeRule
+  | .packFp8 target _ upper dst a b scale => .becomes (.packFp8 target true upper dst a b scale)
+  | .packBf8 target _ upper dst a b => .becomes (.packBf8 target true upper dst a b)
+  | .matrix target ⟨.fp8 first second, large, deep, _⟩ dst a b c =>
+    .becomes (.matrix target ⟨.fp8 first second, large, deep, true⟩ dst a b c)
+  | .matrix .. | .mfma .. => .rejected
+  | .matrixScaled target form dst a b c scaleA scaleB =>
+    .becomes (.matrixScaled target ⟨form.format, form.large, form.deep, true⟩ dst a b c scaleA scaleB)
+  | .vop2 (.cvtPkBf16 target) dst a b => .becomes (.vop2 (.cvtPkBf16Clamp target) dst a b)
+  | .vop2 (.cvtPkF16F32 _) .. | .fop1 _ .cvtF16F32 .. | .cvtSdwa _ .cvtF16F32 .. | .f16 .. | .pkF16 .. => .rejected
+  | .vop2 .. | .fop1 .. | .cvtSdwa .. | .sdwa .. => .same
+  | .nop .. | .branch .. | .endpgm .. | .barrier .. | .waitcnt .. | .smov .. | .smov64 .. | .sop2 ..
+  | .sand64 .. | .scselect64 .. | .scmpEqU32 .. | .sload .. | .readfirstlane .. | .vop1 .. | .vop3 ..
+  | .vcmpGtI32 .. | .vcndmask .. | .movDpp .. | .bufferLoad .. | .bufferStore .. | .dsWrite64 .. | .dsRead32 ..
+  | .cbranch .. | .waitLgkm .. | .waitBoth .. | .sop1 .. | .saddCarry .. | .sshift64 .. | .scmp64 ..
+  | .saveexec .. | .sop64 .. | .scselect32 .. | .scmp .. | .readlane .. | .writelane .. | .approx ..
+  | .madU64 .. | .pkMov .. | .permlane32Swap .. | .permlane16Swap .. | .vmov64 .. | .lshlAdd64 .. | .vcmp64 ..
+  | .f64 .. | .f64Scale .. | .f64Fmas .. | .vcmpLtF64 .. | .f64Ldexp .. | .cvtIntF64 .. | .cvtF64Int ..
+  | .vcmpF64 .. | .ldsLoad .. | .setMode .. | .cndmaskSdwa .. | .movDppRows .. | .cndmaskSign ..
+  | .movDppKeep .. | .indexOn .. | .sloadOffset .. | .dsPermute .. | .madConst .. | .bufferStores ..
+  | .dsRead .. | .dsWrite .. | .dsReadTr16 .. | .dsReadTr8 .. | .dsBpermute .. | .scratchLoad ..
+  | .scratchStore .. | .trap .. | .smovSharedBase .. | .snot64 .. | .sff1 .. | .mbcnt .. | .addCarry ..
+  | .shift64 .. | .madI64 .. | .load .. | .store .. | .narrowLoad .. | .narrowStore .. | .wideAtomic ..
+  | .fop2 .. | .fop3 .. | .fclamp2 .. | .fclamp3 .. | .addDpp .. | .vcmp .. | .divScale .. | .divFmas ..
+  | .divFixup .. | .pk2 .. | .pkFma .. | .pkSel2 .. | .pkSelFma .. | .vcmpSign .. | .cvtF32F64 ..
+  | .cvtF64F32 .. | .unpackFp8 .. | .flush .. | .flushCompare .. | .flushPacked .. | .flushScale ..
+  | .flushFmas .. | .vcmpSdwa .. | .fop2Dpp .. | .fmaMix .. | .movIndexed .. | .atomic .. => .same
+
+/-- `GPR_IDX_EN = 1`: only moves from a VGPR are modeled. -/
+def indexRule (vgprs : Nat) : Instr → ModeRule
+  | .vop1 .mov dst (.vgpr src) =>
+    if dst < accReg ∧ src < accReg then .becomes (.movIndexed vgprs dst src) else .rejected
+  | .indexOn _ | .setMode .. | .nop _ => .same
+  | _ => .rejected
+
+/-- `S_SETREG` has a meaning in every mode that is modeled, since the modes behind it follow it. -/
+def resolvedMode : Instr → Option Instr
+  | .setMode offset width value _ => some (.setMode offset width value true)
+  | _ => none
+
+/-- The instruction that a mode makes of one, or none. Rounding is to nearest even, and denormals of 16 and 64 bits
+are kept. -/
+def meaningIn (vgprs : Nat) (mode : Mode) (instr : Instr) : Option Instr :=
+  let bits (low count : Nat) : Nat := mode / 2 ^ low % 2 ^ count
+  if bits 27 1 = 1 then resolvedMode instr <|> (indexRule vgprs instr).meaning instr
+  else if bits 0 4 = 0 ∧ bits 6 2 = 3 ∧ (bits 8 2 = 3 ∨ dependsOnIeee instr = false) then
+    resolvedMode instr <|>
+      ((if bits 23 1 = 1 then overflowRule instr else .same).meaning instr).bind fun own =>
+        if bits 4 2 = 3 then some own
+        else if bits 4 2 = 0 then (flushRule own).meaning own
+        else none
+  else none
+
+/-- The decoder gives every instruction this meaning in every mode, and rejects it where there is none. -/
+def InModeExpected : Prop :=
+  ∀ (vgprs : Nat) (mode : Mode) (instr : Instr),
+    (Decode.inMode vgprs mode instr).toOption = meaningIn vgprs mode instr
+
 /-! ### Modes that change during a program
 
 `s_setreg_imm32_b32 hwreg(HW_REG_MODE, 4, 2), 0` and the same with 3, `v_add_f32 v2, v0, v1`, `s_branch`,

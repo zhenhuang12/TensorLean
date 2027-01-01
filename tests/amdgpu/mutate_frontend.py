@@ -29,6 +29,7 @@ PROOFS = [
     "MemoryCases",
     "LoadCases",
     "ModeCases",
+    "InModeCases",
     "DescriptorCases",
     "LaunchAbiCases",
     "AlignedAnchorsCases",

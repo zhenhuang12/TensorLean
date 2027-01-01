@@ -46,6 +46,8 @@ RUN = (
 )
 FORMS_END = '(".strtab", 3, [0])]'
 
+IN_MODE = "fun holds => absurd (holds 8 {} {}) (by decide +kernel)"
+
 
 def drop(text):
     return [("Elf", text, "")]
@@ -628,6 +630,71 @@ MUTANTS = {
         [("DecodeMode", "require (table[64]?.all (· == mode))", "require true")],
         "ModeChangesExpected",
         "fun holds => absurd holds.2.2.2.2 (by decide +kernel)",
+    ),
+    "flush-fma-kept": (
+        [("DecodeMode", 'return .flush target (.three op false) dst a b c', 'return .fop3 target op dst a b c')],
+        "InModeExpected",
+        IN_MODE.format("0x3c0", "(.fop3 .gfx950 .fma 2 ⟨.vgpr 0, false⟩ ⟨.vgpr 0, false⟩ ⟨.vgpr 0, false⟩)"),
+    ),
+    "flush-compare-kept": (
+        [("DecodeMode", '| _ => .flushCompare op dst ⟨a, false, false⟩ ⟨b, false, false⟩', '| _ => .vcmp op dst a b')],
+        "InModeExpected",
+        IN_MODE.format("0x3c0", "(.vcmp .ltF32 4 (.scalar (.lit 0)) (.scalar (.lit 0)))"),
+    ),
+    "flush-packed-kept": (
+        [("DecodeMode", 'return .flushPacked target .fma dst (pair a) (pair b) (pair c)', 'return .pkFma target dst a b c')],
+        "InModeExpected",
+        IN_MODE.format("0x3c0", "(.pkFma .gfx950 2 0 0 0)"),
+    ),
+    "flush-fp8-passes": (
+        [("DecodeMode", '.error "FP8 conversion with flushed denormals"', 'return own')],
+        "InModeExpected",
+        IN_MODE.format("0x3c0", "(.packFp8 .gfx950 false false 2 0 0 none)"),
+    ),
+    "flush-dpp-passes": (
+        [("DecodeMode", '  | .fop2Dpp target _ keep op dst a b select => return .fop2Dpp target true keep op dst a b select\n', '  | .fop2Dpp .. => return own\n')],
+        "InModeExpected",
+        IN_MODE.format("0x3c0", "(.fop2Dpp .gfx950 false true .add 2 0 0 .rowBcast31)"),
+    ),
+    "flush-lds-add-passes": (
+        [("DecodeMode", 'require (!(op matches .addF32 _)) "LDS float addition with flushed denormals"', 'require true ""')],
+        "InModeExpected",
+        IN_MODE.format("0x3c0", "(.atomic (.addF32 .gfx950) none (.lds 0 0) 0 0)"),
+    ),
+    "ieee-clamp-unneeded": (
+        [("DecodeMode", '| .fclamp2 .. | .fclamp3 .. => true', '| .fclamp2 .. | .fclamp3 .. => false')],
+        "InModeExpected",
+        IN_MODE.format("0x0f0", "(.fclamp2 .gfx950 .add 2 ⟨.vgpr 0, false⟩ ⟨.vgpr 0, false⟩)"),
+    ),
+    "ieee-max3-unneeded": (
+        [("DecodeMode", '=> op ≠ .fma', '=> false')],
+        "InModeExpected",
+        IN_MODE.format("0x0f0", "(.fop3 .gfx950 .max3 2 ⟨.vgpr 0, false⟩ ⟨.vgpr 0, false⟩ ⟨.vgpr 0, false⟩)"),
+    ),
+    "overflow-mfma-passes": (
+        [("DecodeMode", ' | .vop2 (.cvtPkF16F32 _) .. | .mfma .. =>', ' | .vop2 (.cvtPkF16F32 _) .. =>')],
+        "InModeExpected",
+        IN_MODE.format("0x8003f0", "(.mfma .gfx950 .m32x32x8 0 0 0 (.inr 0))"),
+    ),
+    "overflow-binary16-passes": (
+        [("DecodeMode", '| .f16 .. | .pkF16 .. => .error "binary16 operation with FP16_OVFL"', '| .f16 .. => .error "binary16 operation with FP16_OVFL"')],
+        "InModeExpected",
+        IN_MODE.format("0x8003f0", "(.pkF16 .gfx950 .add 2 (⟨.vgpr 0, false, false⟩, ⟨.vgpr 0, false, false⟩) (⟨.vgpr 0, false, false⟩, ⟨.vgpr 0, false, false⟩) (⟨.vgpr 0, false, false⟩, ⟨.vgpr 0, false, false⟩))"),
+    ),
+    "flush-sdwa-passes": (
+        [("DecodeMode", 'require (op matches .i32 _ | .u32 _ | .u16 _) "SDWA with flushed denormals"', 'require true ""')],
+        "InModeExpected",
+        IN_MODE.format("0x3c0", "(.vcmpSdwa .ltF32 4 ⟨.vgpr 0, .word, false⟩ ⟨.vgpr 0, .word, false⟩)"),
+    ),
+    "flush-again": (
+        [("DecodeMode", '| .flush .. | .flushCompare .. | .flushPacked .. | .flushScale .. | .flushFmas .. | .movIndexed .. =>\n    .error "instruction that already has a mode"', '| .flush .. | .flushCompare .. | .flushPacked .. | .flushScale .. | .flushFmas .. | .movIndexed .. => return own')],
+        "InModeExpected",
+        IN_MODE.format("0x3c0", "(.movIndexed 8 2 0)"),
+    ),
+    "index-accumulation": (
+        [("DecodeMode", 'require (dst < accReg && src < accReg)', 'require (dst < accReg)')],
+        "InModeExpected",
+        IN_MODE.format("0x80003f0", "(.vop1 .mov 2 (.vgpr 300))"),
     ),
     "target-subarch": (
         [("Elf", '| .gfx950 => "amdgpu9.50"', '| .gfx950 => "amdgpu9.40"')],
