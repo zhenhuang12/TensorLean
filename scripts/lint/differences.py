@@ -4,13 +4,16 @@
   differences.py <class>    print the digest that an approval of this class must name
 
 `docs/amdgpu/differences/<class>.json` defines the scope of a class and `<class>.md` explains it.
+`docs/amdgpu/differences/unwritten.json` lists known differences without a page, by reason. They block
+`pass` and `approved`.
 `docs/amdgpu/approvals/<class>.json` is written by the user only. This script can check that an approval
-is complete and still fits the scope. It cannot check who wrote it, so it prints the recorded words.
+is complete and still fits the scope. It cannot check who wrote it, so it prints the recorded words and the commit.
 """
 
 import hashlib
 import json
 import re
+import subprocess
 import sys
 from datetime import date, datetime, timezone
 from pathlib import Path
@@ -55,7 +58,33 @@ class Differences:
         self.approvals = root / "docs/amdgpu/approvals"
 
     def names(self):
-        return sorted(path.stem for path in self.folder.glob("*.json"))
+        names = {path.stem for path in self.folder.glob("*.json")}
+        return sorted(names - {"unwritten"})
+
+    def covers(self, name, target, source):
+        return any(
+            target in part["targets"] and source in part["goals"]
+            for part in self.scope(name)["scopes"].values()
+        )
+
+    def unwritten(self, target, source):
+        """The known differences of a row that no page explains yet."""
+        path = self.folder / "unwritten.json"
+        if not path.is_file():
+            return []
+        reasons = json.loads(path.read_text(encoding="utf-8"))
+        for reason, part in reasons.items():
+            if (
+                part.keys() != {"targets", "goals"}
+                or not is_names(part["targets"])
+                or not is_names(part["goals"])
+            ):
+                raise ValueError(f"{path}: {reason} needs targets and goals")
+        return [
+            reason
+            for reason, part in reasons.items()
+            if target in part["targets"] and source in part["goals"]
+        ]
 
     def scope(self, name):
         path = self.folder / f"{name}.json"
@@ -84,20 +113,22 @@ class Differences:
             seen |= rows
         return data
 
+    def find(self, module):
+        paths = (self.root / package / module for package in ("specs", "lean"))
+        return next(
+            (path for path in paths if path.suffix == ".lean" and path.is_file()), None
+        )
+
     def closure(self, modules):
-        """These modules and everything they import from specs/."""
+        """These modules of specs/ and everything they import from specs/ and lean/."""
         found, waiting = {}, list(modules)
         while waiting:
             module = waiting.pop()
             if module in found:
                 continue
-            path = self.root / "specs" / module
-            if (
-                ".." in Path(module).parts
-                or path.suffix != ".lean"
-                or not path.is_file()
-            ):
-                raise ValueError(f"no module specs/{module}")
+            path = self.find(module)
+            if ".." in Path(module).parts or path is None:
+                raise ValueError(f"no module {module}")
             found[module] = path.read_bytes()
             for imported in re.findall(
                 r"^\s*(?:public\s+)?import\s+(?:all\s+)?(\S+)",
@@ -105,7 +136,7 @@ class Differences:
                 re.MULTILINE,
             ):
                 relative = imported.replace(".", "/") + ".lean"
-                if (self.root / "specs" / relative).is_file():
+                if self.find(relative):
                     waiting.append(relative)
         return found
 
@@ -160,6 +191,12 @@ class Differences:
             }
             if "served" in outcomes and not rule.differences:
                 raise ValueError(f"{source}: a served result is a difference from PTX")
+        for name in self.names():
+            if self.covers(name, target, source) and name not in names:
+                raise ValueError(f"{source}: the contract must list {name}")
+        unwritten = self.unwritten(target, source)
+        if unwritten and state in {"pass", "approved"}:
+            raise ValueError(f"{source}: differences without a page: {unwritten}")
         if state == "pass":
             if names:
                 raise ValueError(
@@ -194,6 +231,16 @@ class Differences:
                     f"{source}: the user has not approved scope {keys[0]} of {name}"
                 )
 
+    def commit(self, path):
+        """The commit that last changed a file. It names an author, which is no proof of who wrote the words."""
+        log = subprocess.run(
+            ["git", "-C", self.root, "log", "-1", "--format=%h by %an", "--", path],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        return log.stdout.strip() or "not committed"
+
     def check_all(self):
         """Describe every class. An approval without a class, or one that no longer holds, is an error."""
         names = self.names()
@@ -208,7 +255,8 @@ class Differences:
                 continue
             record = self.approval(name)
             result.append(
-                f"difference {name}: scopes {record['scopes']} approved {record['date']}: {record['quote']}"
+                f"difference {name}: scopes {record['scopes']} approved {record['date']}, "
+                f"{self.commit(self.approvals / f'{name}.json')}: {record['quote']}"
             )
         return result
 
