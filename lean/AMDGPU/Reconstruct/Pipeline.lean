@@ -461,6 +461,31 @@ theorem finishes_expected : FinishesExpected := by
   obtain ⟨n, done⟩ := R.finishes S fair _ 0 le_rfl
   exact ⟨n, fun k le i => (done i).trans (R.pos_mono i le)⟩
 
+theorem transport_expected : TransportExpected := by
+  intro ι _ _ M P need S positive same
+  have edge {a b} : Model.Edge ⟨M.prog, need⟩ P a b ↔ M.Edge P a b := by
+    constructor <;> rintro (inside | ⟨arrives, waits, num⟩)
+    · exact .next inside
+    · exact .phase arrives waits num
+    · exact .next inside
+    · exact .phase arrives waits num
+  have before {a b} (h : M.Before P a b) : Model.Before ⟨M.prog, need⟩ P a b := Relation.TransGen.mono (fun _ _ => edge.mpr) _ _ h
+  refine ⟨positive, S.arrives, fun o phase inside => (S.exact o phase inside).trans (same o phase (.inr inside)).symm, fun o => ?_, S.enough,
+    fun o a b first second next => before (S.early o a b first second next), fun o w waits inside => ?_, ?_, fun i k o p act => ?_, S.round⟩
+  · by_cases used : ∃ e, M.Arrives o e
+    · exact lt_of_lt_of_eq (S.rest o) (same o _ (.inl used)).symm
+    · refine lt_of_eq_of_lt (Finset.sum_eq_zero fun e _ => ?_) (positive o _)
+      by_contra some_
+      exact used ⟨e, arrives_of_amount (M := M) some_⟩
+  · obtain ⟨a, arrives, num, order⟩ := S.lapping o w waits inside
+    exact ⟨a, arrives, num, before order⟩
+  · obtain ⟨rank, increasing⟩ := S.acyclic
+    exact ⟨rank, fun a b h => increasing a b (edge.mp h)⟩
+  · obtain ⟨parity, first | ⟨w, waits, num, earlier, less, here | order⟩⟩ := S.parity i k o p act
+    · exact ⟨parity, .inl first⟩
+    · exact ⟨parity, .inr ⟨w, waits, num, earlier, less, .inl here⟩⟩
+    · exact ⟨parity, .inr ⟨w, waits, num, earlier, less, .inr (before order)⟩⟩
+
 theorem circular_expected : CircularExpected := by
   unfold CircularExpected
   intro M

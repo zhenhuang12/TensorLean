@@ -325,16 +325,83 @@ TARGET_CODES = {
     "Bf8NonFiniteExpected": "bf8_non_finite_expected",
 }
 
-# What a lowered specification says at launch and at exit.
-LOWERED_SPEC = {
-    "LaunchHoldsExpected": "launch_holds_expected",
-    "ExitHoldsExpected": "exit_holds_expected",
-    "ComputesExpected": "computes_expected",
-    "LaunchMeaningExpected": "launch_meaning_expected",
-    "ExitMeaningExpected": "exit_meaning_expected",
-    "ComputesMeaningExpected": "computes_meaning_expected",
-    "FloatComputesExpected": "float_computes_expected",
-    "NoLayoutExpected": "no_layout_expected",
+# Lowered specifications: their expressions, bindings, tactic, and what they say at launch and at exit.
+LOWERED_ROWS = {
+    "Lower": {
+        "EveryCodeExpected": "every_code_expected",
+        "Binary32Expected": "binary32_expected",
+        "NarrowFormatsExpected": "narrow_formats_expected",
+        "LoadInRange": "load_in_range",
+        "DerefExpected": "deref_expected",
+        "ExactMemoryExpected": "exact_memory_expected",
+        "IntegerExprExpected": "integer_expr_expected",
+        "SrcVarExpected": "src_var_expected",
+        "PointerArithmeticExpected": "pointer_arithmetic_expected",
+        "OperatorsExpected": "operators_expected",
+        "CastExpected": "cast_expected",
+        "EvaluationOrderExpected": "evaluation_order_expected",
+        "RealExprExpected": "real_expr_expected",
+        "ElementExprExpected": "element_expr_expected",
+        "CellsReadComplete": "cells_read_complete",
+        "CellsReadExact": "cells_read_exact",
+        "CellsReadCases": "cells_read_cases",
+        "EntryValueExpected": "entry_value_expected",
+        "IndexExpected": "index_expected",
+        "SameExpected": "same_expected",
+        "ToleranceExpected": "tolerance_expected",
+        "ToleranceRejects": "tolerance_rejects",
+        "MatrixViewExpected": "matrix_view_expected",
+        "ViewListExpected": "view_list_expected",
+        "ScaledViewExpected": "scaled_view_expected",
+        "ByFormatViewExpected": "by_format_view_expected",
+        "ExtRealExpected": "ext_real_expected",
+        "LoadExpected": "load_expected",
+        "DerefExact": "deref_exact",
+        "ChoiceExact": "choice_exact",
+        "EntryTypesExpected": "entry_types_expected",
+        "RecordedEntryExpected": "recorded_entry_expected",
+        "OptionalEntryExpected": "optional_entry_expected",
+        "EveryIndexExpected": "every_index_expected",
+        "ToleranceExact": "tolerance_exact",
+        "StoredFormatExact": "stored_format_exact",
+        "LowerExact": "lower_exact",
+    },
+    "LoweredSimp": {
+        "IndexQuantifiersExpected": "index_quantifiers_expected",
+        "IndexIntegersExpected": "index_integers_expected",
+        "IndexIntsExact": "index_ints_exact",
+        "InShapeExact": "in_shape_exact",
+        "LoadIntExpected": "load_int_expected",
+        "ElementHoldsExpected": "element_holds_expected",
+        "ScaledHoldsExpected": "scaled_holds_expected",
+        "LoadTermsExpected": "load_terms_expected",
+        "ToleranceTermsExpected": "tolerance_terms_expected",
+        "ToleranceViewsExpected": "tolerance_views_expected",
+        "WideArgumentsExpected": "wide_arguments_expected",
+        "FeatureViewsExpected": "feature_views_expected",
+        "NotationViewsExpected": "notation_views_expected",
+        "IndexTermsExpected": "index_terms_expected",
+        "FormatViewsExpected": "format_views_expected",
+        "EntryViewsExpected": "entry_views_expected",
+        "PointerViewsExpected": "pointer_views_expected",
+        "ExprViewsExpected": "expr_views_expected",
+        "ConditionViewsExpected": "condition_views_expected",
+        "CastViewsExpected": "cast_views_expected",
+        "CompiledRealExpected": "compiled_real_expected",
+        "WrittenViewsExpected": "written_views_expected",
+        "ConditionalArgumentExpected": "conditional_argument_expected",
+        "PointwiseViewsExpected": "pointwise_views_expected",
+    },
+    "LoweredSpec": {
+        "LaunchHoldsExpected": "launch_holds_expected",
+        "ExitHoldsExpected": "exit_holds_expected",
+        "ComputesExpected": "computes_expected",
+        "LaunchMeaningExpected": "launch_meaning_expected",
+        "ExitMeaningExpected": "exit_meaning_expected",
+        "ComputesMeaningExpected": "computes_meaning_expected",
+        "FloatComputesExpected": "float_computes_expected",
+        "NoLayoutExpected": "no_layout_expected",
+    },
 }
 
 # PTX instructions: the statements about their AMD sequences, and the cases of the device
@@ -477,14 +544,12 @@ for umbrella_target in ("gfx950", "gfx942"):
         },
     )
 for lowered_target in ("gfx950", "gfx942"):
-    CONTRACTS[lowered_target, "lean/Spec/Lowering/LoweredSpec.lean"] = Contract(
-        "AMDGPU/Lowering/Contract/LoweredSpec.lean",
-        checks(
-            "AMDGPU/Lowering/Contract/LoweredSpec",
-            "AMDGPU.Lowering.Contract",
-            LOWERED_SPEC,
-        ),
-    )
+    for lowered_name, lowered_theorems in LOWERED_ROWS.items():
+        lowered_module = f"AMDGPU/Lowering/Contract/{lowered_name}"
+        CONTRACTS[lowered_target, f"lean/Spec/Lowering/{lowered_name}.lean"] = Contract(
+            f"{lowered_module}.lean",
+            checks(lowered_module, "AMDGPU.Lowering.Contract", lowered_theorems),
+        )
 for format_target, target_formats in FP8_FORMATS.items():
     CONTRACTS[format_target, "lean/Spec/Numerics/FloatFormat.lean"] = shared_contract(
         "Numerics", FLOAT_FORMATS | target_formats

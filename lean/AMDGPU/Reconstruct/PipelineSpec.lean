@@ -168,6 +168,13 @@ def FinishesExpected : Prop :=
     (∀ s, M.Reachable s → ¬M.Finished s → ∃ i, M.Enabled i s) ∧
     ∀ run, M.Run run → M.Fair run → ∃ n, ∀ k, n ≤ k → M.Finished (run k)
 
+/-- The conditions depend on how many arrivals a phase takes only for counters that are in use. So a plan for the lists of one kernel
+serves for another with the same lists. -/
+def TransportExpected : Prop :=
+  ∀ (ι : Type) [Fintype ι] [DecidableEq ι] (M : Model ι) (P : Model.Plan ι) (need : Nat → Nat → Nat), M.Scheduled P →
+    (∀ o phase, 0 < need o phase) → (∀ o phase, (∃ e, M.Arrives o e) ∨ phase < P.phases o → need o phase = M.need o phase) →
+    Model.Scheduled ⟨M.prog, need⟩ P
+
 /-- Two waves that wait for each other before they arrive have no plan, and no execution of them finishes. -/
 def CircularExpected : Prop :=
   let M : Model (Fin 2) := ⟨![[.parity 0 0, .arrive 1 1], [.parity 1 0, .arrive 0 1]], fun _ _ => 1⟩

@@ -2883,9 +2883,10 @@ def launch_failures(section):
 
 def waves_failures(section):
     """What contradicts the barrier and counter rules of the machine."""
-    failures = [
-        name for name in ("barrier", "counter", "poll") if section[name]["errors"]
-    ]
+    # Reports from before the cases `turns`, `claims` and `fresh` lack them.
+    names = ["barrier", "counter", "poll"]
+    names += [name for name in ("turns", "claims", "fresh") if name in section]
+    failures = [name for name in names if section[name]["errors"]]
     barrier = section["barrier"]
     if barrier["waves_per_stage"] != barrier["expected_waves"] or section["rounds"] < 1:
         failures.append("waves are missing at a stage")
