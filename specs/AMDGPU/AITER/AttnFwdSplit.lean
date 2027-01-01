@@ -7,12 +7,13 @@ The domain of `flash_fwd_kernel_spec` in two parts, for the contracts of `attn_f
 The PTX Goals with `Is_even_MN = false` admit a sequence without keys, and a window can hide all keys of a
 query. Their `write_fits` proves that `flash_fwd_kernel` stores `+∞` as the log-sum-exp of such a query.
 `attn_fwd` stores 0 for a sequence without keys (`NoKeys.StoresZero`), and its compiled softmax has `-∞` for a
-query whose keys are all masked (`Symbolic.Softmax.logTerm`). So a certificate of `attn_fwd` can only prove the statement of the PTX Goals for
-launches in which every query sees a key.
+query whose keys are all masked (`Symbolic.Softmax.logTerm`). So a certificate of `attn_fwd` cannot prove the log-sum-exp
+of these rows. The user is asked to accept that for the rows outside `RowServed` and for nothing else, so the
+declaration has to keep every other claim on all launches, also on those in the second part below.
 
 | entry | statement | outcome |
 | --- | --- | --- |
-| the declaration | the contract on `Served` launches | to be proved for each code object |
+| the declaration | the contract on all launches, without the log-sum-exp of the rows outside `RowServed` | to be proved for each code object |
 | `/exceeded` | `NoKeys.StoresZero`, a launch of the other part that AITER accepts | disproved |
 | `/domain` | `DomainExpected` | proved in `AttnFwdSplitProof` |
 -/
