@@ -1,5 +1,5 @@
 import AMDGPU.Shared.KernelFlash3Spec
-import AMDGPU.Shared.KernelLayout
+import AMDGPU.Shared.KernelShape
 import CUDA.flash_attention_3.src.hopper.flash_bwd_preprocess_kernel
 import CUDA.flash_attention_3.src.hopper.flash_bwd_kernel_sm90
 import CUDA.flash_attention_3.src.hopper.flash_bwd_postprocess_kernel

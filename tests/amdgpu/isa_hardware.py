@@ -2660,9 +2660,11 @@ def wave_inputs(case):
     ]
 
 
-def digest(target):
+def digest(target, selected=None):
+    """Identify the codes and inputs of the cases, by default of all cases of the target."""
+    selected = cases(target) if selected is None else selected
     content = json.dumps(
-        [[case.name, case.code, wave_inputs(case)] for case in cases(target)]
+        [[case.name, case.code, wave_inputs(case)] for case in selected]
     )
     return hashlib.sha256(content.encode()).hexdigest()
 

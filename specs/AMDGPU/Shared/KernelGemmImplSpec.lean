@@ -1,4 +1,5 @@
 import AMDGPU.Shared.KernelGemmSpec
+import AMDGPU.Shared.KernelShape
 
 /-!
 Vocabulary of the contracts of the GEMM kernels: `D` after a launch, operands stored as codes and

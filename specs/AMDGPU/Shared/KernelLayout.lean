@@ -1,4 +1,3 @@
-import Spec.SpecDefinition
 import Spec.Lowering.Layout
 
 /-!
@@ -16,22 +15,6 @@ open Spec Spec.Layout
 structure SourceEnv where
   value : String → ℤ
   array : String → ℤ → ℤ
-
-/-- The layouts that a specification could have. -/
-abbrev LayoutOf {In Out State : Type} (_ : KernelSpec In Out State) : Type 1 := Spec.Layout State In Out
-
-/-- The shape of a tensor with these sizes, the same in every row. -/
-def dims : List ℕ → Shape
-  | [] => .scalar
-  | size :: rest => .dim size fun _ => dims rest
-
-/-- The shapes of `count` scalars or conditions. -/
-def scalars (count : ℕ) : List Shape := List.replicate count .scalar
-
-/-- The tensors of a layout have exactly these shapes, in this order. `Reads` and `Writes` ask for the
-entries a kernel must have. This excludes a tensor and a row beyond those. -/
-def Shaped {State In Out : Type} (layout : Spec.Layout State In Out) (inputs outputs : List Shape) : Prop :=
-  (layout.inputs.map (·.shape), layout.outputs.map (·.shape)) = (inputs, outputs)
 
 /-- The integer value of a layout expression, as `Spec.Lowering` reads it: division rounds towards
 zero, and a condition is true when it is nonzero. -/

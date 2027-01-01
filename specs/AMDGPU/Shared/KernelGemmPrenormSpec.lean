@@ -1,5 +1,5 @@
 import AMDGPU.Shared.KernelGemmSpec
-import AMDGPU.Shared.KernelLayout
+import AMDGPU.Shared.KernelShape
 import CUDA.deepgemm.src.deep_gemm.include.deep_gemm.impls.sm100_tf32_hc_prenorm_gemm
 
 /-!

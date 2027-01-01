@@ -20,6 +20,9 @@ from pathlib import Path
 import isa_hardware as hardware
 import isa_launch
 
+sys.path.insert(0, str(hardware.ROOT / "scripts/lint"))
+import instructions  # noqa: E402
+
 SHARED = hardware.ROOT / "docs/amdgpu/evidence/shared"
 # The modules with the rules, each after those that it imports.
 RULES = ["DevicePremises", "Accuracy"]
@@ -126,12 +129,26 @@ def write_sample(raw):
     sample_path(target).write_bytes(lzma.compress(text, preset=9))
 
 
+# Cases that no device of the target has run. The report lacks them, and no registered row may name them.
+NOT_RUN = {
+    "gfx950": {
+        f"v_mfma_{shape}_i8{suffix}"
+        for shape in ("16x16x32", "32x32x16", "16x16x64", "32x32x32")
+        for suffix in ("", "_addend", "_carry")
+    },
+    "gfx942": set(),
+}
+
+
 class Reports(unittest.TestCase):
     def test_reports(self):
         for target in TARGETS:
             with self.subTest(target=target):
                 report = json.loads((SHARED / f"isa-{target}.json").read_text())
-                selected = {case.name: case for case in hardware.cases(target)}
+                cases = hardware.cases(target)
+                self.assertLessEqual(NOT_RUN[target], {case.name for case in cases})
+                cases = [case for case in cases if case.name not in NOT_RUN[target]]
+                selected = {case.name: case for case in cases}
                 self.assertEqual(report["target_id"].split(":")[0], target)
                 from_launch = report["cases"].pop("dispatch_id")
                 self.assertEqual(
@@ -140,7 +157,7 @@ class Reports(unittest.TestCase):
                 self.assertEqual(from_launch["failure_count"], 0)
                 self.assertEqual(list(report["cases"]), list(selected))
                 # Codes and inputs, too.
-                self.assertEqual(report["cases_sha256"], hardware.digest(target))
+                self.assertEqual(report["cases_sha256"], hardware.digest(target, cases))
                 self.assertEqual(report["failed_cases"], [])
                 self.assertEqual(report["failed_sections"], {})
                 self.assertEqual(report["failures"], [])
@@ -150,6 +167,15 @@ class Reports(unittest.TestCase):
                     checked = row["compared_with_model"] or row.get("left_to_device")
                     self.assertEqual(bool(checked), selected[name].modeled, name)
                     self.assertEqual(row["failure_count"], 0, name)
+
+    def test_rows_name_cases_that_ran(self):
+        for target in TARGETS:
+            registered = [
+                *instructions.INSTRUCTIONS.values(),
+                *(row for key, row in instructions.TARGET_INSTRUCTIONS.items() if key[0] == target),
+            ]
+            named = {name for row in registered for name in row[1]}
+            self.assertEqual(named & NOT_RUN[target], set(), target)
 
     def test_sections(self):
         """A wrong value in a section is found."""

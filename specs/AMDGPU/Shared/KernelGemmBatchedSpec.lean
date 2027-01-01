@@ -1,5 +1,5 @@
 import AMDGPU.Shared.KernelBuffer
-import AMDGPU.Shared.KernelLayout
+import AMDGPU.Shared.KernelShape
 import CUDA.deepgemm.src.deep_gemm.include.deep_gemm.impls.sm100_bmk_bnk_mn
 import CUDA.deepgemm.src.deep_gemm.include.deep_gemm.impls.sm90_bmk_bnk_mn
 
