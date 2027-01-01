@@ -22,6 +22,14 @@ def normalized (target : Target) (value : Double) : Double := centred target (ce
 def binary (target : Target) (value : Double) : Word :=
   exponentWord (value.extractLsb' 32 32) + exponentWord ((centred target value).extractLsb' 32 32)
 
+/-- An estimate of the reciprocal of a number from 1 to 2, with correctly rounded instructions only. `1 - (d - 1) / 2` misses
+`1 / d` by at most an eighth, and each refinement squares the relative error. -/
+def reciprocalStart (target : Target) (d : Double) : Double :=
+  let refine (estimate : Double) : Double :=
+    F64Op.fma.eval target (F64Op.fma.eval target (d ^^^ 0x8000000000000000) estimate 0x3ff0000000000000) estimate estimate
+  refine (refine (refine
+    (F64Op.fma.eval target (F64Op.add.eval target d 0xbff0000000000000 0) 0xbfe0000000000000 0x3ff0000000000000)))
+
 def exactQuotient (target : Target) (numerator denominator : Double) : Double :=
   let n := normalized target numerator
   let d := normalized target denominator
@@ -29,7 +37,7 @@ def exactQuotient (target : Target) (numerator denominator : Double) : Double :=
   let v := d &&& 0x7fffffffffffffff
   let power := binary target numerator - binary target denominator
   let shift := VOp2.minI32.eval (1074 + power) (if less u v then 53 else 52)
-  let whole := F64Op.rndne.eval target (ldexp target (divisionSequence target u v) shift) 0 0
+  let whole := F64Op.rndne.eval target (ldexp target (divisionFrom target (reciprocalStart target) u v) shift) 0 0
   let rest := F64Op.fma.eval target (v ^^^ 0x8000000000000000) whole (ldexp target u shift)
   let half := ldexp target v (-1)
   let up : Word := if less half rest then 0x3ff00000 else 0
@@ -47,7 +55,7 @@ def exactDivision (x y : Value) : Exact :=
 
 /-- One rounding of the exact quotient, for all operands. -/
 def ExactQuotientExpected : Prop :=
-  ∀ (target : Target) (x y : Double), ApproximateDouble (device target) →
+  ∀ (target : Target) (x y : Double),
     decode (exactQuotient target x y) = (exactDivision (decode x) (decode y)).round rounded
 
 end F64
@@ -70,13 +78,13 @@ def sequenceCode (target : Target) (temp p : Nat) : List Instr :=
   let one : FSrc64 := ⟨.scalar (.lit 0x3ff0000000000000), false⟩
   let zero : FSrc64 := ⟨.scalar (.lit 0), false⟩
   let minus : FSrc64 := ⟨.vgpr temp, true⟩
+  let refine : List Instr := [.f64 target .fma (temp + 6) minus (read (temp + 2)) one,
+    .f64 target .fma (temp + 2) (read (temp + 6)) (read (temp + 2)) (read (temp + 2))]
   [.f64Scale target temp p (read (temp + 14)) (read (temp + 14)) (read (temp + 12)),
-    .f64 target .rcp (temp + 2) (read temp) zero zero,
-    .f64 target .fma (temp + 6) minus (read (temp + 2)) one,
-    .f64 target .fma (temp + 2) (read (temp + 6)) (read (temp + 2)) (read (temp + 2)),
-    .f64 target .fma (temp + 6) minus (read (temp + 2)) one,
-    .f64 target .fma (temp + 2) (read (temp + 6)) (read (temp + 2)) (read (temp + 2)),
-    .f64Scale target (temp + 4) vccReg (read (temp + 12)) (read (temp + 14)) (read (temp + 12)),
+    .f64 target .add (temp + 2) (read temp) ⟨.scalar (.lit 0x3ff0000000000000), true⟩ zero,
+    .f64 target .fma (temp + 2) (read (temp + 2)) ⟨.scalar (.lit 0x3fe0000000000000), true⟩ one] ++
+  (refine ++ refine ++ refine ++ refine ++ refine) ++
+  [.f64Scale target (temp + 4) vccReg (read (temp + 12)) (read (temp + 14)) (read (temp + 12)),
     .f64 target .mul (temp + 8) (read (temp + 4)) (read (temp + 2)) zero,
     .f64 target .fma (temp + 6) minus (read (temp + 8)) (read (temp + 4)),
     .f64Fmas target (temp + 6) (read (temp + 6)) (read (temp + 2)) (read (temp + 8)),
@@ -119,7 +127,7 @@ def divideExact (target : Target) (dst a b temp p : Nat) : List Instr :=
 /-- `div.rn.f64`, in place too: the exact quotient rounded once, for every pair of operands. -/
 def ExactDivideExpected : Prop :=
   ∀ (target : Target) (dst a b temp p : Nat) (r : Regs), p + 2 ≤ vccReg → a + 2 ≤ temp → b + 2 ≤ temp →
-    (dst + 2 ≤ temp ∨ temp + 24 ≤ dst) → ApproximateDouble (device target) →
+    (dst + 2 ≤ temp ∨ temp + 24 ≤ dst) →
     ∃ r', Run (divideExact target dst a b temp p) r r' ∧
       (∀ lane : Fin 64, r.exec[lane] = true →
         F64.decode (r'.vsrc64 lane (.vgpr dst)) =

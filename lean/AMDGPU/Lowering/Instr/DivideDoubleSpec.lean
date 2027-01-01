@@ -24,11 +24,11 @@ def ldexp (target : Target) (value : Double) (power : Word) : Double := F64Op.ld
 /-- The exponent field of an operand, taken from its high word. -/
 def exponentWord (high : Word) : Word := Lowering.Ops.bfeU32 high 20 11
 
-/-- The sequence that the compiler emits for a division. -/
-def divisionSequence (target : Target) (numerator denominator : Double) : Double :=
+/-- The division sequence after `V_DIV_SCALE_F64`, from an estimate of the reciprocal. -/
+def divisionFrom (target : Target) (estimate : Double → Double) (numerator denominator : Double) : Double :=
   let scaled := (divScale target denominator denominator numerator).1
   let minus := scaled ^^^ 0x8000000000000000
-  let reciprocal₀ := (device target).recip64 scaled
+  let reciprocal₀ := estimate scaled
   let error₀ := F64Op.fma.eval target minus reciprocal₀ 0x3ff0000000000000
   let reciprocal₁ := F64Op.fma.eval target error₀ reciprocal₀ reciprocal₀
   let error₁ := F64Op.fma.eval target minus reciprocal₁ 0x3ff0000000000000
@@ -38,6 +38,9 @@ def divisionSequence (target : Target) (numerator denominator : Double) : Double
   let remainder := F64Op.fma.eval target minus quotient top.1
   let refined := (F64Op.divFmas top.2).eval target remainder reciprocal₂ quotient
   F64Op.divFixup.eval target refined denominator numerator
+
+/-- The sequence that the compiler emits for a division. -/
+def divisionSequence (target : Target) : Double → Double → Double := divisionFrom target (device target).recip64
 
 /-- An operand with the exponent of 1. A denormal gets a smaller one. -/
 def centred (target : Target) (value : Double) : Double :=

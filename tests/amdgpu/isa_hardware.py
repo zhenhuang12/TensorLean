@@ -1162,6 +1162,27 @@ def matrix_cases():
         yield Case(f"v_mfma_{name}",
                    f"v_mfma_f32_{name} v[48:{47 + size}], v[40:43], v[44:47], 1.0{SETTLE}",
                    outputs=size, inputs=inputs, is_float=True, only="gfx950")  # fmt: skip
+    # Signed bytes. In the last case every product is 2 ** 14 and the sum leaves the 32 bits of the result.
+    for shape, last, only in [("16x16x32", 41, None), ("32x32x16", 41, None),
+                              ("16x16x64", 43, "gfx950"), ("32x32x32", 43, "gfx950")]:  # fmt: skip
+        size = 4 if shape.startswith("16x16") else 16
+        product = (
+            f"v_mfma_i32_{shape}_i8 v[48:{47 + size}], v[40:{last}], v[44:{last + 4}]"
+        )
+        copies = "; ".join(f"v_mov_b32 v{48 + k}, v{40 + k % 8}" for k in range(size))
+        yield Case(
+            f"v_mfma_{shape}_i8",
+            f"{product}, 1{SETTLE}; s_nop 3",
+            outputs=size,
+            only=only,
+        )
+        yield Case(f"v_mfma_{shape}_i8_addend", f"{copies}; s_nop 1; {product}, v[48:{47 + size}]{SETTLE}; s_nop 3",
+                   outputs=size, only=only)  # fmt: skip
+        lowest = "; ".join(f"v_mov_b32 v{register}, 0x80808080" for register in range(40, 48))  # fmt: skip
+        largest = "; ".join(f"v_mov_b32 v{48 + k}, 0x7fffffff" for k in range(size))
+        yield Case(f"v_mfma_{shape}_i8_carry",
+                   f"{lowest}; {largest}; s_nop 1; {product}, v[48:{47 + size}]{SETTLE}; s_nop 3",
+                   outputs=size, only=only)  # fmt: skip
     for shape, kind in [("16x16x16", "bf16"), ("16x16x16", "f16"), ("16x16x32", "bf8_bf8")]:  # fmt: skip
         yield Case(f"v_mfma_{shape}_{kind}_order",
                    f"v_mfma_f32_{shape}_{kind} v[48:51], v[40:41], v[42:43], 0{SETTLE}; s_nop 3",

@@ -176,8 +176,94 @@ theorem min_word (a b : Word) : (VOp2.minI32.eval a b).toInt = min a.toInt b.toI
   · exact (min_eq_left (of_decide_eq_true h).le).symm
   · exact (min_eq_right (not_lt.mp fun less => h (decide_eq_true less))).symm
 
+/-! ### The first estimate -/
+
+/-- Rounding a number of moderate size. -/
+theorem round_moderate {x : ℚ} (size : |x| ≤ 4) : |format.round x - x| ≤ 1 / 2 ^ 50 := by
+  refine (round_general x).trans ?_
+  have tiny : (2 : ℚ) ^ (-1075 : ℤ) ≤ 2 ^ (-53 : ℤ) := two_le (by norm_num)
+  have scaled : (2 : ℚ) ^ (-53 : ℤ) * |x| ≤ 2 ^ (-53 : ℤ) * 4 := by gcongr
+  have total : (2 : ℚ) ^ (-53 : ℤ) * 4 + 2 ^ (-53 : ℤ) ≤ (1 / 2 ^ 50) := by norm_num
+  exact (add_le_add scaled tiny).trans total
+
+/-- A refinement squares the relative error `1 - y * z` of an estimate `z`. -/
+theorem start_refine (target : Target) {d estimate : Double} {y z β : ℚ} (hd : number? d = some y) (hz : number? estimate = some z)
+    (low : 1 ≤ y) (high : y ≤ 2) (error : |1 - y * z| ≤ β) (small : β ≤ 1 / 4) :
+    ∃ z', number? (F64Op.fma.eval target (F64Op.fma.eval target (d ^^^ 0x8000000000000000) estimate 0x3ff0000000000000) estimate estimate) =
+      some z' ∧ |1 - y * z'| ≤ β ^ 2 + (1 / 2 ^ 48) := by
+  have errorBounds := abs_le.mp error
+  have zLow : 0 ≤ z := by nlinarith
+  have zHigh : z ≤ 5 / 4 := by nlinarith
+  have wide (x : ℚ) (size : |x| ≤ 4) : |x| ≤ 2 ^ (1022 : ℤ) := size.trans ((by norm_num : (4 : ℚ) ≤ 2 ^ (2 : ℤ)).trans (two_le (by norm_num)))
+  have first : |-y * z + 1| ≤ 4 := by rw [abs_le]; constructor <;> linarith
+  have inner := fma_number target (negate_number hd) hz number_one (wide _ first)
+  have inexact := abs_le.mp (round_moderate first)
+  generalize format.round (-y * z + 1) = e at inner inexact
+  have unit : (1 : ℚ) / 2 ^ 50 ≤ 1 / 4 := by norm_num
+  have eBound : |e| ≤ 1 / 2 := by rw [abs_le]; constructor <;> linarith
+  have eBounds := abs_le.mp eBound
+  have second : |e * z + z| ≤ 4 := by rw [abs_le]; constructor <;> nlinarith
+  have outer := fma_number target inner hz hz (wide _ second)
+  refine ⟨_, outer, ?_⟩
+  have rounding := abs_le.mp (round_moderate second)
+  generalize format.round (e * z + z) = z' at rounding ⊢
+  have split : 1 - y * z' = (1 - y * z) ^ 2 + (y * z * (1 - y * z - e) - y * (z' - (e * z + z))) := by ring
+  have square : (1 - y * z) ^ 2 ≤ β ^ 2 := by rw [← sq_abs]; gcongr
+  have product : 0 ≤ y * z ∧ y * z ≤ 5 / 4 := ⟨by positivity, by linarith⟩
+  have step : |y * z * (1 - y * z - e)| ≤ 5 / 4 * (1 / 2 ^ 50) := by
+    rw [abs_mul, abs_of_nonneg product.1]
+    refine mul_le_mul product.2 ?_ (abs_nonneg _) (by norm_num)
+    rw [abs_le]
+    constructor <;> linarith
+  have last : |y * (z' - (e * z + z))| ≤ 2 * (1 / 2 ^ 50) := by
+    rw [abs_mul, abs_of_nonneg (by linarith : 0 ≤ y)]
+    exact mul_le_mul high (abs_le.mpr rounding) (abs_nonneg _) (by norm_num)
+  have total : (5 / 4 + 2) * (1 : ℚ) / 2 ^ 50 ≤ (1 / 2 ^ 48) := by norm_num
+  rw [split]
+  refine (abs_add_le _ _).trans ?_
+  rw [abs_of_nonneg (sq_nonneg _)]
+  have rest := (abs_sub _ _).trans (add_le_add step last)
+  linarith
+
+/-- The estimate needs no premise about the accuracy of an approximate instruction. -/
+theorem start_number (target : Target) {d : Double} {y : ℚ} (hd : number? d = some y) (low : 1 ≤ y) (high : y ≤ 2) :
+    ∃ b, number? (reciprocalStart target d) = some ((1 + b) / y) ∧ |b| ≤ 2 ^ (-23 : ℤ) := by
+  have minusOne : number? 0xbff0000000000000 = some (-1) := negate_number number_one
+  have half : number? 0xbfe0000000000000 = some (-(1 / 2)) := by
+    rw [number_of (s := true) (m := 1 / 2) (by simp [decode, exponent]; norm_num)]
+    rfl
+  have wide (x : ℚ) (size : |x| ≤ 4) : |x| ≤ 2 ^ (1022 : ℤ) := size.trans ((by norm_num : (4 : ℚ) ≤ 2 ^ (2 : ℤ)).trans (two_le (by norm_num)))
+  have first : |y + -1| ≤ 4 := by rw [abs_le]; constructor <;> linarith
+  have less := add_number target (c := 0) hd minusOne (wide _ first)
+  have lessError := abs_le.mp (round_moderate first)
+  generalize format.round (y + -1) = w at less lessError
+  have unit : (1 : ℚ) / 2 ^ 50 ≤ 1 / 4 := by norm_num
+  have second : |w * -(1 / 2) + 1| ≤ 4 := by rw [abs_le]; constructor <;> linarith
+  have begun := fma_number target less half number_one (wide _ second)
+  have begunError := abs_le.mp (round_moderate second)
+  generalize format.round (w * -(1 / 2) + 1) = z at begun begunError
+  have start : |1 - y * z| ≤ 1 / 8 + (1 / 2 ^ 48) := by
+    have parts : 1 - y * z = (y - 1) * (y - 2) / 2 - y * (z - (1 - (y - 1) / 2)) := by ring
+    have near : |z - (1 - (y - 1) / 2)| ≤ 2 * (1 / 2 ^ 50) := by rw [abs_le]; constructor <;> linarith
+    have curve : |(y - 1) * (y - 2) / 2| ≤ 1 / 8 := by rw [abs_le]; constructor <;> nlinarith [sq_nonneg (2 * y - 3)]
+    have last : |y * (z - (1 - (y - 1) / 2))| ≤ 2 * (2 * (1 / 2 ^ 50)) := by
+      rw [abs_mul, abs_of_nonneg (by linarith : 0 ≤ y)]
+      exact mul_le_mul high near (abs_nonneg _) (by norm_num)
+    have total : 2 * (2 * (1 : ℚ) / 2 ^ 50) ≤ (1 / 2 ^ 48) := by norm_num
+    rw [parts]
+    exact (abs_sub _ _).trans ((add_le_add curve last).trans (by linarith))
+  obtain ⟨z₁, h₁, e₁⟩ := start_refine target hd begun low high start (by norm_num)
+  obtain ⟨z₂, h₂, e₂⟩ := start_refine target hd h₁ low high e₁ (by norm_num)
+  obtain ⟨z₃, h₃, e₃⟩ := start_refine target hd h₂ low high e₂ (by norm_num)
+  have yNonzero : y ≠ 0 := by linarith
+  refine ⟨y * z₃ - 1, ?_, ?_⟩
+  · rw [add_sub_cancel, mul_div_cancel_left₀ _ yNonzero]
+    exact h₃
+  · rw [abs_sub_comm]
+    exact e₃.trans (by norm_num)
+
 set_option maxHeartbeats 1600000 in
-theorem exact_quotient_number (target : Target) (accurate : ApproximateDouble (device target)) {x y : Double} {s t : Bool} {m n : ℚ}
+theorem exact_quotient_number (target : Target) {x y : Double} {s t : Bool} {m n : ℚ}
     (hx : decode x = .finite s m) (hy : decode y = .finite t n) (mz : m ≠ 0) (nz : n ≠ 0) :
     decode (exactQuotient target x y) = rounded (signed s m / signed t n) false := by
   obtain ⟨X, X₀, X₁, decodeN, mEq⟩ := decode_normalized target hx mz
@@ -210,7 +296,11 @@ theorem exact_quotient_number (target : Target) (accurate : ApproximateDouble (d
   have low (z : ℕ) (h : (2 ^ 52 : ℚ) ≤ z) : (2 : ℚ) ^ (-51 : ℤ) ≤ z * 2 ^ (-52 : ℤ) :=
     (two_le (by norm_num : (-51 : ℤ) ≤ 0)).trans (by rw [zpow_zero, unit]; linarith)
   have high (z : ℕ) (h : (z : ℚ) < 2 ^ 53) : (z : ℚ) * 2 ^ (-52 : ℤ) < 2 ^ (1 : ℤ) := by rw [zpow_one, unit]; linarith
-  obtain ⟨c, sequence, -, v', rounds, small⟩ := sequence_number target accurate decodeU decodeV (low X X₀') (high X X₁') (low Y Y₀') (high Y Y₁')
+  have y₁ : 1 ≤ (Y : ℚ) * 2 ^ (-52 : ℤ) := by rw [unit]; linarith
+  have y₂ : (Y : ℚ) * 2 ^ (-52 : ℤ) < 2 := by rw [unit]; linarith
+  have near : ∃ b, number? (reciprocalStart target (normalized target y &&& 0x7fffffffffffffff)) =
+      some ((1 + b) / signed false ((Y : ℚ) * 2 ^ (-52 : ℤ))) ∧ |b| ≤ 2 ^ (-23 : ℤ) := start_number target nv y₁ y₂.le
+  obtain ⟨c, sequence, -, v', rounds, small⟩ := sequence_number target near decodeU decodeV (low X X₀') (high X X₁') (low Y Y₀') (high Y Y₁')
   simp only [exactQuotient]
   rw [powerWord]
   generalize normalized target x = N at *
@@ -220,9 +310,7 @@ theorem exact_quotient_number (target : Target) (accurate : ApproximateDouble (d
   have xPos : 0 < (X : ℚ) * 2 ^ (-52 : ℤ) := by rw [unit]; linarith
   have yPos : 0 < (Y : ℚ) * 2 ^ (-52 : ℤ) := by rw [unit]; linarith
   have x₁ : 1 ≤ (X : ℚ) * 2 ^ (-52 : ℤ) := by rw [unit]; linarith
-  have y₁ : 1 ≤ (Y : ℚ) * 2 ^ (-52 : ℤ) := by rw [unit]; linarith
   have x₂ : (X : ℚ) * 2 ^ (-52 : ℤ) < 2 := by rw [unit]; linarith
-  have y₂ : (Y : ℚ) * 2 ^ (-52 : ℤ) < 2 := by rw [unit]; linarith
   have yShort : Short ((Y : ℚ) * 2 ^ (-52 : ℤ) * 2 ^ (-1 : ℤ)) := ⟨Y, -53, by rw [abs_of_nonneg (by positivity)]; exact_mod_cast Y₁.le, by norm_num, by
     rw [mul_assoc, two_join]; rfl⟩
   have core := @quotient_integer _ _ _ X Y rfl rfl X₀ X₁ Y₀ Y₁ _ small rounds
@@ -283,7 +371,7 @@ theorem exact_quotient_number (target : Target) (accurate : ApproximateDouble (d
     exact ⟨round_nonneg (by nlinarith), round_le four (by nlinarith)⟩
   have nq := number_of sequence
   simp only [Bool.xor_self, signed, Bool.false_eq_true, ite_false] at nq
-  generalize divisionSequence target U V = estimateCode at nq ⊢
+  generalize divisionFrom target (reciprocalStart target) U V = estimateCode at nq ⊢
   generalize u / v * (1 + c) = q at nq estimate core rounds
   have scaledQ := scaled_number target nq shift (by
     rw [shiftInt]
@@ -380,7 +468,7 @@ theorem exact_quotient_number (target : Target) (accurate : ApproximateDouble (d
     exact hj
 
 theorem exact_quotient_expected : ExactQuotientExpected := by
-  intro target x y accurate
+  intro target x y
   unfold exactDivision
   cases special : F32.specialQuotient (decode x) (decode y) with
   | some q =>
@@ -400,7 +488,7 @@ theorem exact_quotient_expected : ExactQuotientExpected := by
         rw [hx, hy] at special
         simp only [F32.specialQuotient] at special
         have some_ : n ≠ 0 ∧ m ≠ 0 := by split_ifs at special; simp_all
-        exact exact_quotient_number target accurate hx hy some_.2 some_.1
+        exact exact_quotient_number target hx hy some_.2 some_.1
 
 end F64
 

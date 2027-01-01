@@ -53,10 +53,11 @@ def GemmBf16Expected : Prop :=
       |r - (old + exactSum pairs)| ≤
         (gemmBf16Bound (some .whole) pairs.length).1 * size + (gemmBf16Bound (some .whole) pairs.length).2
 
-/-- A binary32 output of factors in any format of `Instr.matrix`, with denormal binary32 factors kept. -/
+/-- A binary32 output of factors in any format of `Instr.matrix`, with denormal binary32 factors kept. Products of
+integers are exact (`Device.matrixBytes`). -/
 def GemmFormatFp32Expected : Prop :=
   ∀ target, AlignedMatrix target target.small →
-    ∀ form : MatrixForm, form.format ≠ .f32Flush →
+    ∀ form : MatrixForm, form.format ≠ .f32Flush → form.format ≠ .i8 →
       ∀ (steps : ℕ → List (Word × Word)) (init : Word) (old : ℚ) (count : ℕ),
     let pairs := chainPairs steps count
     let size := |old| + Factors.sizeSum target form.format pairs
@@ -69,7 +70,7 @@ def GemmFormatFp32Expected : Prop :=
 /-- The same converted to bf16. -/
 def GemmFormatBf16Expected : Prop :=
   ∀ target, AlignedMatrix target target.small →
-    ∀ form : MatrixForm, form.format ≠ .f32Flush →
+    ∀ form : MatrixForm, form.format ≠ .f32Flush → form.format ≠ .i8 →
       ∀ (steps : ℕ → List (Word × Word)) (init : Word) (old : ℚ) (count : ℕ),
     let pairs := chainPairs steps count
     let size := |old| + Factors.sizeSum target form.format pairs
