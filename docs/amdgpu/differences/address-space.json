@@ -18,8 +18,8 @@
       "kernels": [
         "AITER/_bwd_preprocess"
       ],
-      "included": "所有缓冲区都在地址 2^48 以下。",
-      "excluded": "有缓冲区的起始或结束地址超过 2^48。"
+      "included": "O、dO、Delta 和变长时的 cu_seqlens_q，首地址加整块存储的长度都不超过 2^48。参数区不受此限。",
+      "excluded": "上述任一缓冲区的末端超过 2^48。"
     },
     "fa2-convert-gfx950": {
       "targets": [

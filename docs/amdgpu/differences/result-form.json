@@ -18,8 +18,8 @@
       "kernels": [
         "AITER/_bwd_preprocess"
       ],
-      "included": "终态的每个 Delta 元素等于某个固定求和次序的 binary32 求值结果，NaN 的位不限，并满足 PTX 证书的误差界。",
-      "excluded": "与 PTX 程序相同的求和次序，以及 NaN 的位。"
+      "included": "派发结束后，每个活动的 Delta 元素等于某个求和次序的 binary32 求值结果，NaN 的位不限。次序只随行号变化，每个乘积出现一次。该行输入有限且绝对值不超过 6 时，结果有限，并满足 PTX 证书的误差界。",
+      "excluded": "与 PTX 程序相同的求和次序，NaN 的位，以及对每次写出的值、写出是否发生和写入者个数的陈述。"
     },
     "fa2-convert-gfx950": {
       "targets": [

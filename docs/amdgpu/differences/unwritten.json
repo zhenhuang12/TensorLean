@@ -265,7 +265,7 @@
     ]
   },
   "result-form-asm-ck": {
-    "reason": "汇编和 CK 路线的数值命题约束派发结束后的值，PTX 约束每次写出的值，部分 Goal 另有固定求和式",
+    "reason": "汇编和 CK 路线的数值命题约束派发结束后的值，PTX 约束每次写出的值，部分 Goal 另有固定求和式。竞争、终止和内存保护的陈述对象也与 PTX 不同，见 execution-form",
     "scopes": [
       {
         "targets": [

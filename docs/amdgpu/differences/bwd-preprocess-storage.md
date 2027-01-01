@@ -4,11 +4,9 @@
 
 本页只涉及一件事：`Out`、`DO` 或 `Delta` 中有存储超过 `2^31 - 1` 字节时，是否接受 AMD 的结果与 PTX 不同。范围的 Lean 定义是 [BwdPreprocessStorage.lean](../../../specs/AMDGPU/AITER/BwdPreprocessStorage.lean) 的 `Call.Within2GB` 和 `Call.Oversized`。
 
-即使本页的范围获批，这 4 个 Goal 仍有下列未完成项和差异：
+本页只处理这一个原因。这 4 个 Goal 还有其他差异，例如 [步长宽度](bwd-preprocess-strides.md)、[启动条件](bwd-preprocess-launch.md)、[地址上界](address-space.md) 和 [NaN 的比较](result-form.md)，全部获批后才能登记。
 
-- **步长超出 32 位**：这类启动在「包含」范围内，AITER 为它们编译另外的代码对象，证明尚未完成，见 [64 位步长](../evidence/bwd-preprocess-variants.md#64-位步长)。
-- **NaN 的位模式**：AMD 命题把所有 NaN 视为同一结果，将作为另一类差异提交。
-- **指针上界**：AMD 命题要求所有地址低于 `2^48`，PTX 命题没有这一前提。
+首批两份证书另有一组直接以 kernel 参数为前提的命题，它限制的是活动行的末端离指针不超过 `2^31` 字节，不限制整块存储。本页针对登记用的命题。
 
 ## PTX 要求
 
@@ -37,14 +35,19 @@
 
 ## 对各声明的影响
 
-| 声明 | PTX 另有的条件 | 「排除」范围内的 AMD 结果 |
+「额外条件」只列 PTX 防止回绕或约束放置的前提。各声明都还有规格自身的前提。
+
+| 声明 | PTX 的额外条件 | 「排除」范围内的 AMD 结果 |
 | --- | --- | --- |
-| `drf_holds`、`write_fits` | 无 | 有反例 |
-| `sgrid_frame_and_footprint` | `B * H * seqlen_q_rounded < 2^31` | 满足该条件的启动中有反例 |
-| `final_values`，`d091f5de45`、`sm90_0fe11858d3` | `SafeFromIssue3162` | 满足该条件的启动中有反例 |
-| `final_values`，两个 `sm100` | 无 | 有反例 |
-| `dlf_all_ctas` | 无 | 没有发现反例。六个代码对象已在整个定义域上证明，其余未证 |
-| `not_writes_land_issue3162` | 结论是存在写到缓冲区外的启动 | 同类启动已在 Lean 中证明存在，没有在设备上运行 |
+| `drf_holds` | 单写者部分要求输出区已分离 | 四个代码对象有反例 |
+| `write_fits` | 无 | 四个代码对象有反例 |
+| `sgrid_frame_and_footprint` | `B * H * seqlen_q_rounded < 2^31`，只限定长，输出区已分离，另有执行模型的条件（[709–723](../../../proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Internal/Concrete/Concrete.lean#L709)） | 四个代码对象有反例。其中两个是变长，PTX 的这一条不涉及变长。两个定长反例满足乘积条件 |
+| `final_values`，`d091f5de45`、`sm90_0fe11858d3` | `SafeFromIssue3162`：总行数不回绕，Delta 与 `cu_seqlens_q` 分离 | 四个代码对象有反例，启动满足行数条件 |
+| `final_values`，两个 `sm100` | 无 | 四个代码对象有反例 |
+| `dlf_all_ctas` | 无 | 没有发现反例。六个代码对象的终止性已在整个定义域上证明。其他性质不在这六份证明内 |
+| `not_writes_land_issue3162` | 结论是存在写到缓冲区外的启动 | 另外两个代码对象已在 Lean 中证明有同类启动，没有在设备上运行 |
+
+服务大存储的其余代码对象既没有证明，也没有反例。首批两份证书的代码对象只在三块存储都不超过 `2^31 - 1` 字节时被选中，不服务「排除」范围内的启动。
 
 ## 各 Goal 的范围
 

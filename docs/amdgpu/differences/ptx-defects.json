@@ -18,8 +18,8 @@
       "kernels": [
         "AITER/_bwd_preprocess"
       ],
-      "included": "三块存储都不超过 2^31 - 1 字节的启动中，每次写入都落在 Delta 的有效元素上，与 PTX 的否定结论相反。",
-      "excluded": "PTX 的反例 not_writes_land_issue3162。"
+      "included": "三块存储都不超过 2^31 - 1 字节的启动中，每次写入都落在 Delta 的有效元素上，与 PTX 的否定结论方向相反。",
+      "excluded": "PTX 的反例 not_writes_land_issue3162：存在写到 Delta 之外的启动。AMD 在更大的 Delta 上也有这类启动，由另外的代码对象证明。"
     },
     "fa2-forward": {
       "targets": [
