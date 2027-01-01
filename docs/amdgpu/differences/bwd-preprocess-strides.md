@@ -23,9 +23,9 @@
 
 ## AMD 的实际行为
 
-AITER 把 `torch.Tensor.stride` 的结果原样传给 kernel（[gfx950 4769–4790](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L4769-L4790)、[gfx942 4747–4768](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L4747-L4768)），不检查大小。Triton 3.8.0 按取值决定参数类型：32 位范围内为 `i32`，更大为 `i64`。因此步长超出 32 位的启动会用另一份代码对象，参数区的布局也不同，现有证书对它不成立。
+AITER 把 `torch.Tensor.stride` 的结果原样传给 kernel（[gfx950 4769–4790](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L4769-L4790)、[gfx942 4747–4768](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L4747-L4768)），不检查大小。Triton 3.8.0 按取值决定参数类型：32 位有符号范围内为 `i32`，到 `2^63` 之前为 `i64`，从 `2^63` 起为 `u64`，从 `2^64` 起报错。因此步长超出 32 位的启动会用另一份代码对象，参数区的布局也不同，现有证书对它不成立。
 
-在证书中，这一限制由三项共同给出：`LengthsFit` 限制 Delta 的步长和最大行数，代码对象的参数表规定每个参数占 4 字节，`Passed` 要求内存中的参数与该表一致。版本选择函数 `select` 本身不排除超宽步长。
+在证书中，这一限制由三项共同给出：`LengthsFit` 限制 Delta 的步长和最大行数，代码对象的参数表规定，没有编译为常量的步长和长度各占 4 字节（指针占 8 字节），`Passed` 要求内存中的参数与该表一致。版本选择函数 `select` 本身不排除超宽步长。
 
 按未修改的 AITER 离线编译全部可达组合，存储不超限时的结果如下。
 
@@ -38,7 +38,7 @@ AITER 把 `torch.Tensor.stride` 的结果原样传给 kernel（[gfx950 4769–47
 
 ## 32 位以内的步长
 
-32 位以内的步长也分到不同的代码对象，见 [bwd-preprocess-objects.md](bwd-preprocess-objects.md)。首批两份证书只服务 6 个输入步长全部被 16 整除、`L > 1` 的定长启动。步长只被 8 整除，或某个长度为 1 因而编译成常量时，由其他证书承接。
+32 位以内的步长也分到不同的代码对象，见 [bwd-preprocess-objects.md](bwd-preprocess-objects.md)。首批两份证书只服务 6 个输入步长全部被 16 整除、`L > 1` 的定长启动。步长只被 8 整除，或 `L` 为 1 因而编译成常量时，由其他证书承接。B 或 H 为 1 的启动仍可由这两份服务。
 
 ## 实测
 

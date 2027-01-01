@@ -13,7 +13,7 @@
 
 ## PTX 要求
 
-每个 Goal 是一份固定的程序，命题对定义域内的全部启动成立。头维度、步长和长度都是启动参数。
+每个 Goal 是一份固定的程序，六条声明都针对同一个定义域，各自另有前提。其中 `not_writes_land_issue3162` 只说存在一个反例，其余五条对满足前提的启动成立。头维度、步长和长度都是启动参数。
 
 ## AMD 的实际行为
 
@@ -24,6 +24,15 @@
 | 自动调优的候选配置，默认开启，计时后选最快的 | gfx942 少于 304 个 CU [228–237](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L228-L237)、304 个 CU [335–341](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L335-L341)，gfx950 [414–423](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L414-L423)，开关 [gfx950 2770–2774](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L2770-L2774)、[gfx942 2765–2769](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L2765-L2769) |
 
 三块存储都不超过 `2^31 - 1` 字节、步长都在 32 位内时，gfx942 有 180 个版本、4 个配置，共需 464 份证书。gfx950 有 180 个版本、3 个配置，共需 232 份。
+
+证书数少于 HSACO 数。「代表程序」指代码字、描述符和参数都相同的一组 HSACO 中取出的一份，整组共用一份证书。
+
+| 架构 | 版本与配置的组合 | 不同的 HSACO | 证书 |
+| --- | ---: | ---: | ---: |
+| gfx950 | 540 | 360 | 232 |
+| gfx942 | 720 | 720 | 464 |
+
+差额来自变长程序：`cu_seqlens_q` 的存储是否不超过 `2^31 - 1` 字节会改变 HSACO，不改变程序。对设备归档逐一比对，每个架构各有 128 对 HSACO 的程序相同。gfx942 只比对了实测过的两个配置，另两个配置没有同样的比对。首批两份是定长程序，合同固定了它们完整的 HSACO 和全部位置，不涉及这一点。
 
 ## 首批两份证书覆盖什么
 
@@ -48,9 +57,9 @@
 | 步骤 | 依据 |
 | --- | --- |
 | 定义域内的每次启动选中列表中的一个版本 | Lean 定理 `covers`、`served_exact` |
-| 每个版本在每个配置下都有一份已证的代码对象 | 证书仓的 Lean 定理 `served_on` |
+| 每个版本在每个配置下都有一份已证的代码对象 | 证书仓的 Lean 定理 `served_on`。它对参数与该代码对象的参数表一致的启动成立，登记合同尚未绑定它 |
 | `select` 与 `configs` 符合 AITER 和 Triton 的源码 | 阅读源码 |
-| 同一版本和配置总是编译成同一份代码 | 对编译器的实测：gfx942 的 153,600 种、gfx950 的 92,160 种 32 位参数组合全部符合 |
+| 同一版本和配置总是编译成同一份代码 | 对编译器的实测：每个配置 30,720 种 32 位参数组合，gfx950 三个配置共 92,160 种，gfx942 四个配置共 122,880 种，全部符合。只保存了结果表，没有逐组合的运行日志 |
 | 自动调优选哪个配置 | 不需要知道，每个配置都有证书 |
 
 更换 AITER 或 Triton 版本后，版本表和代码都可能改变，需要重新编译比对。
@@ -61,7 +70,8 @@
 
 ## 登记时要注意的事
 
-- `BwdPreprocessSharedGoal.lean` 的六个命题各自只说「存在某个版本和配置」，六处的见证可以不同。登记的命题因此要写明上表的版本和配置，并对每个位置都成立。
+- 登记的是 `Served.Placed` 一组。它对合同列出的每个位置（版本、配置的序号）成立：gfx950 为 `(1082, 0)` 和 `(1082, 1)`，gfx942 为 `(1082, 1)`。`BwdPreprocessSharedGoal.lean` 的六个命题只说「存在某个版本和配置」，不用于登记。
+- 检查器核对证书和采集的启动配置属于上表，`num_ctas` 为 1，并核对 Triton 模块（TTIR）去掉注释和源码位置后的摘要。`PRE_BLOCK` 从该模块读出。实际分派的 grid 在这两份采集里没有单独记录，由官方源码用同一个 `PRE_BLOCK` 计算。
 - 直接以 kernel 参数为前提的那组命题（`BwdPreprocessGoal.lean` 的前半部分）没有提到版本和配置。
 - 「合起来覆盖全部启动」由 `served_on` 单独陈述，由合同评审核对。
 

@@ -22,7 +22,7 @@
 | 读取 `Out`、`DO` | [gfx950 2836–2837](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L2836-L2837) | [gfx942 2831–2832](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L2831-L2832) |
 | `Delta` 的索引和写入 | [gfx950 2841–2847](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L2841-L2847) | [gfx942 2836–2842](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L2836-L2842) |
 
-「排除」的范围比实际出错的范围大。对 bf16 输入，索引在 4 GiB 处才回绕，`Delta` 在 8 GiB 处。存储超过 `2^31 - 1` 字节而索引不回绕的启动没有发现错误，也没有证明。按 `2^31 - 1` 字节划分，是因为 Triton 以它为界编译不同的代码对象。
+「排除」的范围比实际出错的范围大。对 bf16 输入，索引在 4 GiB 处才回绕，`Delta` 在 8 GiB 处。存储超过 `2^31 - 1` 字节而索引不回绕的启动没有发现错误，六条声明的正确性在这部分启动上也没有证明，只有六个代码对象的终止性已证明。按 `2^31 - 1` 字节划分，是因为 Triton 以它为界编译不同的代码对象。
 
 ## 实测与反证
 
@@ -47,7 +47,7 @@
 | `dlf_all_ctas` | 无 | 没有发现反例。六个代码对象的终止性已在整个定义域上证明。其他性质不在这六份证明内 |
 | `not_writes_land_issue3162` | 结论是存在写到缓冲区外的启动 | 另外两个代码对象已在 Lean 中证明有同类启动，没有在设备上运行 |
 
-服务大存储的其余代码对象既没有证明，也没有反例。首批两份证书的代码对象只在三块存储都不超过 `2^31 - 1` 字节时被选中，不服务「排除」范围内的启动。
+服务大存储的其余代码对象没有反例，也没有在整个「排除」范围上证明过任何一条声明。首批两份证书的代码对象只在三块存储都不超过 `2^31 - 1` 字节时被选中，不服务「排除」范围内的启动。
 
 ## 各 Goal 的范围
 

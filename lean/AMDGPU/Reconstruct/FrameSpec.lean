@@ -17,14 +17,14 @@ def FootprintExpected : Prop :=
     start.Correct program access final bound → Reachable program start m →
     ∀ g i, ∀ op ∈ (m.wave g i).outstanding, op.Allowed access
 
-/-- Bytes outside the writable ones keep their value in every reachable state and in the final
-memory, and so do LDS bytes past the allocation. -/
+/-- Bytes outside the writable ones keep their value in every reachable state, in the final memory and in every memory that the L2
+caches may leave, and so do LDS bytes past the allocation. -/
 def FrameExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (program : Program) (access : Access)
     (start m : Machine Group waves) (final : Memory) (bound : Nat), start.Launched →
     start.Correct program access final bound → Reachable program start m →
     (∀ byte, ¬access.writable byte → m.global byte = start.global byte ∧
-      final byte = start.global byte) ∧
+      final byte = start.global byte ∧ ∀ memory, m.Leaves memory → memory byte = start.global byte) ∧
     ∀ g byte, access.ldsBytes ≤ byte → m.lds g byte = start.lds g byte
 
 /-- A byte that changed was written by an operation that some wave had outstanding on the way, in LDS

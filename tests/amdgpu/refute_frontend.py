@@ -920,6 +920,59 @@ MUTANTS = {
         "AMDGPU.Lowering.Contract.EntryNameExact",
         "fun holds => absurd ((holds _ _).2 enumeration) (by decide +kernel)",
     ),
+    "plain-arguments-unread": (
+        [("Lowering.Binding", "    guard (argumentsRead after)\n", "")],
+        "AMDGPU.Lowering.Contract.KernelNameExpected",
+        "fun holds => absurd holds (by unfold AMDGPU.Lowering.Contract.KernelNameExpected; decide +kernel)",
+    ),
+    "descriptor-argument-unchecked": (
+        [
+            (
+                "Lowering.Binding",
+                "if descriptor.hasArgument then some descriptor else none",
+                "some descriptor",
+            ),
+        ],
+        "AMDGPU.Lowering.Contract.TensorMapFileExpected",
+        "fun holds => absurd (holds .gfx950).2.1 (by decide +kernel)",
+    ),
+    "descriptor-two-arguments": (
+        [
+            (
+                "Lowering.Binding",
+                "| some one, some other => !one.agrees other",
+                "| some _, some _ => false",
+            ),
+        ],
+        "AMDGPU.Lowering.Contract.TensorMapFileExpected",
+        "fun holds => absurd (holds .gfx950).2.2.2.2.2.2.2.2.1 (by decide +kernel)",
+    ),
+    "cluster-without-groups": (
+        [
+            (
+                "Lowering.Binding",
+                "some (x + 1), some (y + 1), some (z + 1)",
+                "some x, some y, some z",
+            ),
+            (
+                "Lowering.Binding",
+                '("clusterDim.x", .compileTime (x + 1 : ℕ))',
+                '("clusterDim.x", .compileTime (x : ℕ))',
+            ),
+            (
+                "Lowering.Binding",
+                '("clusterDim.y", .compileTime (y + 1 : ℕ))',
+                '("clusterDim.y", .compileTime (y : ℕ))',
+            ),
+            (
+                "Lowering.Binding",
+                '("clusterDim.z", .compileTime (z + 1 : ℕ))',
+                '("clusterDim.z", .compileTime (z : ℕ))',
+            ),
+        ],
+        "AMDGPU.Lowering.Contract.TensorMapFileExpected",
+        "fun holds => absurd (holds .gfx950).2.2.2.2.2.2.2.2.2.1 (by decide +kernel)",
+    ),
     "comment-trailing": (
         [
             (

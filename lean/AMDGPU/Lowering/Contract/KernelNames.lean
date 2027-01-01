@@ -1124,14 +1124,31 @@ theorem mangledWraps_iff (source : String) :
     kernelWrappers.contains source = true ↔ source = "ck_tile::kentry" := by
   simp [kernelWrappers]
 
+theorem argumentsRead_iff (after : List Char) : argumentsRead after = true ↔ ArgumentsRead after := by
+  unfold argumentsRead
+  split
+  · rename_i rest
+    rw [Option.isSome_iff_exists]
+    constructor
+    · rintro ⟨later, read⟩ _ same
+      cases same
+      obtain ⟨inner, inside, same⟩ := (skipArguments_iff _ _).mp read
+      exact ⟨inner, later, inside, same⟩
+    · intro read
+      obtain ⟨inner, later, inside, same⟩ := read _ rfl
+      exact ⟨later, (skipArguments_iff _ _).mpr ⟨inner, inside, same⟩⟩
+  · rename_i other
+    exact iff_of_true rfl fun rest same => absurd same (other rest)
+
 theorem mangledKernel_iff (symbol : List Char) (source : String) :
     mangledKernel? symbol = some source ↔ MangledNames symbol source := by
   constructor
   · intro read
     unfold mangledKernel? at read
     split at read
-    · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at read
-      obtain ⟨⟨names, list, after⟩, found, name, named, read⟩ := read
+    · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff, Option.guard_eq_some'] at read
+      obtain ⟨⟨names, list, after⟩, found, _, whole, name, named, read⟩ := read
+      replace whole := (argumentsRead_iff _).mp whole
       obtain ⟨text, written, rfl⟩ := (mangledName_iff _ _ _ _ _).mp found
       rw [joinNames_iff] at named
       split_ifs at read with wraps
@@ -1140,23 +1157,24 @@ theorem mangledKernel_iff (symbol : List Char) (source : String) :
         simp only [Option.bind_eq_some_iff] at read
         obtain ⟨launched, launches, read⟩ := read
         obtain ⟨_, _, _, _, _, same, class_, size, kernel⟩ := (launchedNames_iff _ _ _).mp launches
-        exact .wrapper written named same class_ size kernel ((joinNames_iff _ _).mp read)
+        exact .wrapper written named same class_ size kernel ((joinNames_iff _ _).mp read) whole
       · cases read
-        exact .function written named fun same => wraps ((mangledWraps_iff _).mpr same)
+        exact .function written named (fun same => wraps ((mangledWraps_iff _).mpr same)) whole
     · cases read
   · intro named
     cases named with
-    | @function text names list after _ written named own =>
+    | @function text names list after _ written named own whole =>
       have read := (mangledName_iff none (text ++ after) _ _ after).mpr ⟨_, written, rfl⟩
-      simp only [mangledKernel?, read, Option.bind_eq_bind, Option.bind_some,
+      simp only [mangledKernel?, read, Option.bind_eq_bind, Option.bind_some, guard,
+        (argumentsRead_iff _).mpr whole, ite_true, Option.pure_def,
         (joinNames_iff _ _).mpr named]
       rw [ite_eq_right (by rwa [mangledWraps_iff])]
-      rfl
-    | @wrapper text names list after _ _ _ launched _ _ _ written wraps same class_ size launches named =>
+    | @wrapper text names list after _ _ _ launched _ _ _ written wraps same class_ size launches named whole =>
       have read := (mangledName_iff none (text ++ after) _ _ after).mpr ⟨_, written, rfl⟩
       have launched := (launchedNames_iff names.head? list launched).mpr
         ⟨_, _, _, _, _, same, class_, size, launches⟩
-      simp only [mangledKernel?, read, Option.bind_eq_bind, Option.bind_some,
+      simp only [mangledKernel?, read, Option.bind_eq_bind, Option.bind_some, guard,
+        (argumentsRead_iff _).mpr whole, ite_true, Option.pure_def,
         (joinNames_iff _ _).mpr wraps]
       rw [ite_eq_left ((mangledWraps_iff _).mpr rfl), launched]
       exact (joinNames_iff _ _).mpr named

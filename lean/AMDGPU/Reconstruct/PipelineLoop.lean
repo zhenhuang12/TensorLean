@@ -198,6 +198,7 @@ structure Straight [Fintype Group] (program : Program) (C : Counters Group) (rou
   same : start = aim place begin
   unrolls : Unrolls program flat place begin
   moves : Unroll.Moves flat place begin
+  counters : stages.counters = C
   sites : stages.site = site
   model : stages.model = routineModel C routine site
   obeys : Obeys flat begin stages
@@ -245,13 +246,13 @@ theorem straight [Fintype Group] {program : Program} {C : Counters Group} {routi
     ⟨fun i => ready.laid (site i), fun i => ready.between (site i), ready.zero, ready.clean⟩
     fun m m' agent reached acts none => quiet m m' agent reached acts fun x serves => none (site.symm x) (by rw [Equiv.apply_symm_apply]; exact serves)
   have model : stages.model = routineModel C routine site := by unfold Stages.model; rw [counters, prog]; rfl
-  exact ⟨flat, place, begin, stages.bounded, same, unrolls, moves, sites, model, bounded_obeys obeys, model ▸ scheduled,
+  exact ⟨flat, place, begin, stages.bounded, same, unrolls, moves, counters, sites, model, bounded_obeys obeys, model ▸ scheduled,
     fun i k t w stage => own i k t w stage.2, fun _ _ _ _ stage => stage.1⟩
 
 theorem routine_ends_expected : RoutineEndsExpected := by
   intro Group _ _ waves program C routine kept facts start ι _ _ site P launch M scheduled
   obtain ⟨flat, place, begin, stages, S⟩ := straight site launch scheduled
-  obtain ⟨rfl, unrolls, moves, sites, same, obeys, scheduled, own, most⟩ := S
+  obtain ⟨rfl, unrolls, moves, counters, sites, same, obeys, scheduled, own, most⟩ := S
   have finished {m : Machine Group waves} (done : ∀ i, (stages.wave m i).status = .done) : m.Finished := fun g i => by
     have := done (site.symm (g, i))
     unfold Stages.wave at this
@@ -288,28 +289,67 @@ theorem routine_ends_expected : RoutineEndsExpected := by
 theorem one_writer_expected : OneWriterExpected := by
   intro Group _ _ waves program C routine kept facts start ι _ _ site P launch scheduled
   obtain ⟨flat, place, begin, stages, S⟩ := straight site launch scheduled
-  obtain ⟨rfl, unrolls, moves, sites, same, obeys, scheduled, own, most⟩ := S
+  obtain ⟨rfl, unrolls, moves, counters, sites, same, obeys, scheduled, own, most⟩ := S
   obtain ⟨states, -⟩ := states_expected Group waves program flat place begin unrolls
-  have writer (m : Machine Group waves) (reached : (aim place begin).Reachable program m) (m' : Machine Group waves) (g : Group) (space : Space)
-      (byte : Nat) (step : m.Step program m') (changed : m'.memory g space byte ≠ m.memory g space byte) :
-      ∃ i, (space = .lds → i.1 = g) ∧ m'.wave i.1 i.2 ≠ m.wave i.1 i.2 ∧ ∃ k use, use ≠ .read ∧ routineUses C routine i k space byte use := by
-    obtain ⟨h, j, near, moved, op, member, writes, -⟩ := changed_step step changed
+  have used {m : Machine Group waves} (reached : (aim place begin).Reachable program m) {h : Group} {j : Fin waves} {op : Pending}
+      (member : op ∈ (m.wave h j).outstanding) {space : Space} {byte : Nat} (writes : op.WritesAt space byte) :
+      ∃ k, routineUses C routine (h, j) k space byte (.of op .write) := by
     obtain ⟨m, known, rfl⟩ := (states m).1 reached
     obtain ⟨s, -, stage, -⟩ := passed_expected Group waves ι flat begin stages P obeys scheduled m known
-    refine ⟨(h, j), near, moved, s.pos (site.symm (h, j)), .of op .write, of_write op, ?_⟩
     have at_ := stage (site.symm (h, j))
     unfold Stages.wave at at_
     rw [sites, Equiv.apply_symm_apply] at at_
     have := (own _ _ _ _ at_ op member space byte).1 writes
-    rwa [Equiv.apply_symm_apply] at this
-  refine fun m reached => ⟨writer m reached, fun g space byte none => ?_⟩
-  induction reached with
-  | start => rfl
-  | @step m m' reached step ih =>
-    refine Eq.trans ?_ ih
-    by_contra changed
-    obtain ⟨i, near, -, k, use, writes, used⟩ := writer m reached m' g space byte step changed
-    exact writes (none i k use near used)
+    rw [Equiv.apply_symm_apply] at this
+    exact ⟨_, this⟩
+  have writer (m : Machine Group waves) (reached : (aim place begin).Reachable program m) (m' : Machine Group waves) (g : Group) (space : Space)
+      (byte : Nat) (step : m.Step program m') (changed : m'.memory g space byte ≠ m.memory g space byte) :
+      ∃ i, (space = .lds → i.1 = g) ∧ m'.wave i.1 i.2 ≠ m.wave i.1 i.2 ∧ ∃ k use, use ≠ .read ∧ routineUses C routine i k space byte use := by
+    obtain ⟨h, j, near, moved, op, member, writes, -⟩ := changed_step step changed
+    obtain ⟨k, use⟩ := used reached member writes
+    exact ⟨(h, j), near, moved, k, _, of_write op, use⟩
+  refine fun m reached => ⟨writer m reached, fun g space byte none => ?_, fun g byte mine none => ?_⟩
+  · induction reached with
+    | start => rfl
+    | @step m m' reached step ih =>
+      refine Eq.trans ?_ ih
+      by_contra changed
+      obtain ⟨i, near, -, k, use, writes, used⟩ := writer m reached m' g space byte step changed
+      exact writes (none i k use near used)
+  · refine (Machine.one_group_expected Group waves program _ m g byte mine reached fun seen first _ h j other op member writes => ?_).2
+    obtain ⟨k, use⟩ := used first member writes
+    exact of_write op (none (h, j) k _ other use)
+
+theorem routine_cross_group_expected : RoutineCrossGroupExpected := by
+  intro Group _ _ waves program C routine kept facts start ι _ _ site P launch launched M scheduled run E
+  obtain ⟨flat, place, begin, stages, S⟩ := straight site launch scheduled
+  obtain ⟨rfl, unrolls, moves, counters, sites, same, obeys, scheduled, own, most⟩ := S
+  obtain ⟨straight, E', all, -⟩ := executions_expected Group waves program flat place begin unrolls run E
+  have wave (n : Nat) (h : Group) (w : Fin waves) : ((run n).wave h w).outstanding = ((straight n).wave h w).outstanding := by rw [all n]; rfl
+  have used (n : Nat) (i : ι) : ∀ op ∈ ((run n).wave (site i).1 (site i).2).outstanding, ∀ space byte,
+      (op.WritesAt space byte → routineUses C routine (site i) ((follow obeys E' n).1.pos i) space byte (.of op .write)) ∧
+      (op.ReadsAt space byte → routineUses C routine (site i) ((follow obeys E' n).1.pos i) space byte (.of op .read)) := by
+    intro op member
+    rw [wave, ← sites] at member
+    exact own i _ _ _ ((follow obeys E' n).2.stage i) op member
+  refine ⟨fun n => (follow obeys E' n).1, by have ran := follow_run obeys E'; rw [same] at ran; exact ran, fun n => ⟨fun o known => ?_, used n⟩, ?_⟩
+  · have here := (follow obeys E' n).2.word o (by rw [counters]; exact known)
+    rw [counters, same] at here
+    rw [word_same C (m := straight n) (by rw [all n]; rfl) (by rw [all n]; rfl) o]
+    exact here
+  · intro i k j l byte read apart others
+    change Apart (routineModel C routine site) P (i, k) (j, l) at apart
+    have others : ∀ h q use, routineUses C routine (site h) q .global byte use → use ≠ .read →
+        h = i ∧ q ≤ k ∨ Apart (routineModel C routine site) P (h, q) (i, k) ∨ h = j ∧ l < q ∨ Apart (routineModel C routine site) P (j, l) (h, q) := others
+    rw [← same] at apart others
+    have order (n : Nat) := (ordered_expected _ _ P scheduled _ (follow_reachable obeys E' n)).2.2.2
+    refine handing E launched (fun _ _ => follow_grows obeys E' i) (fun _ _ => follow_grows obeys E' j) (fun n past => not_yet (order n) apart past) ?_
+    intro n arrives before own' h w op member writes
+    have here : site (site.symm (h, w)) = (h, w) := site.apply_symm_apply _
+    have write := (used n (site.symm (h, w)) op (by rw [here]; exact member) .global byte).1 writes
+    obtain ⟨at_, last⟩ := only_writer (uses := fun i => routineUses C routine (site i)) (order n) others arrives before write (of_write op)
+    rw [at_] at here
+    exact own' last op (by rw [here]; exact member) writes
 
 /-! ### Blocks that keep the counters of the loops -/
 

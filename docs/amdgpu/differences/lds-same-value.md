@@ -2,14 +2,16 @@
 
 状态由 `python3 scripts/lint/differences.py` 显示。涉及 FlashAttention-2 的 12 个 Goal，只针对下表列出的实现的证书。
 
-请你审批的是「没有数据竞争」在 AMD 上的例外。命题允许同一工作组的两个 wave 同时向同一 LDS 地址写入同一个数，其他竞争一律禁止。不排除任何输入。
+请你审批的是「没有数据竞争」在 AMD 上的例外。命题允许同一工作组的两个 wave 同时向同一 LDS 地址写入同一个数，不同 wave 的其他未完成操作都不得冲突。不排除任何输入。
 
-「同一个数」的 Lean 定义是 [Float32Same.lean](../../../lean/AMDGPU/Semantics/Float32Same.lean) 的 `F32.SameNumber`：两个 binary32 数逐位相同，或者都是 NaN。`+0` 与 `-0` 的位不同，不算同一个数。本页的摘要锁定这个定义。同一地址、同一宽度、都不读取三项条件，`_bwd_preprocess` 写在 [BwdPreprocessSplit.lean](../../../specs/AMDGPU/AITER/BwdPreprocessSplit.lean) 的 `Benign` 中，反向写在 [MachineRun.lean](../../../lean/AMDGPU/Semantics/MachineRun.lean) 的 `Pending.SameWord` 中。两者不在摘要内，由合同评审核对。
+对 `_bwd_preprocess`，确切的条件是：两个 wave 的未完成操作在某个 LDS 字节上冲突时，两个操作都不读该字节，宽度相同，并且各有一次覆盖该字节的写入，两次写入地址相同、每 4 字节的数相同。这一条件逐个冲突字节检查，不要求两个操作的全部 lane 两两相同。
+
+「同一个数」的 Lean 定义是 [Float32Same.lean](../../../lean/AMDGPU/Semantics/Float32Same.lean) 的 `F32.SameNumber`：两个 binary32 数逐位相同，或者都是 NaN。`+0` 与 `-0` 的位不同，不算同一个数。`_bwd_preprocess` 的 `Benign` 把写入按每 4 字节一个 binary32 数比较，用的是同一条件（`Number.fp32.Same`）。本页的摘要锁定 `F32.SameNumber`。同一地址、同一宽度、都不读取三项条件，`_bwd_preprocess` 写在 [BwdPreprocessSplit.lean](../../../specs/AMDGPU/AITER/BwdPreprocessSplit.lean) 的 `Benign` 中，反向写在 [MachineRun.lean](../../../lean/AMDGPU/Semantics/MachineRun.lean) 的 `Pending.SameWord` 中。两者不在摘要内，由合同评审核对。
 
 首批两份 `_bwd_preprocess` 证书（gfx950 `9367e91f`、gfx942 `bcc995a5`）有两组命题：
 
 - 直接以 kernel 参数为前提的一组证明完全没有竞争。
-- 登记用的一组（`Goal.Uniform`）与其余证书共用命题，采用本页放宽的形式。
+- 登记用的一组（`Goal.lean` 的 `Served.Placed`，命题在 [BwdPreprocessPlacedGoal.lean](../../../specs/AMDGPU/AITER/BwdPreprocessPlacedGoal.lean)）采用本页放宽的形式。未登记的 `Uniform` 一组也采用它。
 
 本页只处理这一个原因。同一个 Goal 的其他差异另行提交，全部获批后才能登记为「用户已批准的差异」。
 
@@ -38,7 +40,7 @@ Triton 编译的 kernel 在汇总或转置数据时，让多个 wave 把同一�
 
 ## 官方代码
 
-这些写入由编译器生成，AITER 源码中没有对应的语句。`_bwd_preprocess` 来自 `tl.sum`（[gfx950 2840](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L2840)、[gfx942 2835](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L2835)）。696 份证书中有 104 个程序存在这种写入，见 [bwd-preprocess-variants.md](../evidence/bwd-preprocess-variants.md)。
+这些写入由编译器生成，AITER 源码中没有对应的语句。`_bwd_preprocess` 来自 `tl.sum`（[gfx950 2840](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L2840)、[gfx942 2835](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py#L2835)）。696 份证书中有 192 份使用多个 barrier，按代码字去重为 128 组。部分多 barrier 程序存在这种重叠写，现有记录没有逐程序统计。首批两份另有严格无竞争证明。见 [bwd-preprocess-variants.md](../evidence/bwd-preprocess-variants.md)。
 
 ## 实测
 

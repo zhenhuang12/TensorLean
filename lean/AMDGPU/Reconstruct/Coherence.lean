@@ -264,4 +264,13 @@ theorem kept_of_no_fault {program : Program} {access : Access} {start m : Machin
   have := ((footprint_of_no_fault launched no_fault reached g i op member).2.1 entry inside).2 (byte - entry.1) (by omega)
   rwa [Nat.add_sub_cancel' low] at this
 
+theorem frame_expected : FrameExpected := by
+  intro Group _ waves program access start m final bound launched correct reachable
+  have keeps := fun m => frame_of_no_fault (m := m) launched correct.no_fault
+  obtain ⟨last, later, done⟩ := correct.finishes .start
+  refine ⟨fun byte denied => ⟨(keeps m reachable).1 byte denied, ?_, fun memory left =>
+    kept_of_no_fault launched correct.no_fault reachable left denied⟩, (keeps m reachable).2⟩
+  rw [← correct.result last later done]
+  exact (keeps last later).1 byte denied
+
 end AMDGPU.Machine

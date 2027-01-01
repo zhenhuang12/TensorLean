@@ -279,6 +279,7 @@ CONVERSIONS = (
 # `isa_hardware.py` that run the instructions of these sequences, and the cases of the report
 # of `isa_rows.py` that run the whole sequences.
 INSTRUCTIONS = {
+    "movSReg64": (("GridNumberExpected",), ("dispatch_id",), ()),
     "cvtaToGlobal": (("MovExpected",), ("s_vmov",), ()),
     "cvtaParam": (("MovExpected",), ("s_vmov",), ()),
     "cvtaToShared": (("CvtaToSharedExpected",), ("flat_lds",), ()),
@@ -636,95 +637,6 @@ INSTRUCTIONS = {
         ),
         WIDE_COMPARISONS,
     ),
-    "fsetp": (
-        (
-            "FloatPredicateExpected",
-            "CompareHalfExpected",
-            "HalfPredicateExpected",
-            "DoublePredicateExpected",
-            "PairPredicateExpected",
-        ),
-        (
-            "v_cmp_gt_f32",
-            "v_cmp_eq_f32",
-            "v_cmp_o_f32",
-            "v_cmp_u_f32",
-            "v_cvt_f32_f16",
-        ),
-        FLOAT_COMPARISONS,
-    ),
-    "ffmaMix": (
-        (
-            "FloatFmaMixExpected",
-            "FmaHalfExpected",
-            "FloatClampExpected",
-            "FloatSaturateExpected",
-        ),
-        (
-            "v_lshlrev_b32",
-            "v_cvt_f32_f16",
-            "v_fma_f32",
-        ),
-        (),
-    ),
-    "fmax3": (
-        (
-            "FloatMax3Expected",
-            "DoubleMax3Expected",
-            "HalfMax3Expected",
-        ),
-        ("v_max3_f32",),
-        (
-            "value_max3_f64",
-            "value_max3_f16x2",
-            "value_max3_bf16x2",
-        ),
-    ),
-    "cvtPack": (
-        (
-            "RoundBf16Expected",
-            "PackHalfExpected",
-            "PackWordsExpected",
-        ),
-        (
-            "round_bf16_integer",
-            "v_add3_u32",
-            "v_lshrrev_b32",
-            "v_lshl_or_b32",
-            "v_cmp_u_f32",
-            "v_cvt_f16_f32",
-        ),
-        (),
-    ),
-    "cvtFromF8x2": (
-        (
-            "UnpackOcpExpected",
-            "UnpackShortFloatsExpected",
-        ),
-        (),
-        (
-            "value_ocpunpack_e4m3",
-            "value_unpackbytes_e5m2",
-        ),
-    ),
-    "cvtToF8x2": (
-        ("PackOcpExpected",),
-        (),
-        (
-            "value_ocppack_e4m3",
-            "value_ocppack_e5m2",
-        ),
-    ),
-    "warpSync": (
-        (
-            "WarpSyncEverywhereExpected",
-            "GroupMembersExpected",
-            "SitesExpected",
-            "DivergeExpected",
-        ),
-        (),
-        ("wave_warp_sync",),
-    ),
     "shfl": (
         (
             "ShuffleRowExpected",
@@ -787,44 +699,6 @@ INSTRUCTIONS = {
             "site_ballot",
         ),
     ),
-    "redux": (
-        (
-            "ReduceRowsExpected",
-            "ReduceFloatRowsExpected",
-            "ReduceGroupsExpected",
-            "GroupLoopExpected",
-            "ReduceFloatGroupsExpected",
-            "SiteReduceExpected",
-            "SiteReduceFloatExpected",
-        ),
-        (),
-        (
-            "redux_add",
-            "redux_and",
-            "redux_f32_max",
-            "redux_f32_max_abs",
-            "redux_f32_min",
-            "redux_f32_min_abs",
-            "redux_max_s32",
-            "redux_max_u32",
-            "redux_min_s32",
-            "redux_min_u32",
-            "redux_or",
-            "redux_xor",
-            "site_redux_add",
-            "site_redux_and",
-            "site_redux_f32_max",
-            "site_redux_f32_max_abs",
-            "site_redux_f32_min",
-            "site_redux_f32_min_abs",
-            "site_redux_max_s32",
-            "site_redux_max_u32",
-            "site_redux_min_s32",
-            "site_redux_min_u32",
-            "site_redux_or",
-            "site_redux_xor",
-        ),
-    ),
     "trap": (
         (
             "TrapExpected",
@@ -854,48 +728,6 @@ INSTRUCTIONS = {
         ),
         ("guarded_loop",),
     ),
-    "cpAsyncCommit": (
-        (
-            "GroupedCompleteEverywhereExpected",
-            "GroupWaitEverywhereExpected",
-        ),
-        (),
-        ("group_wait",),
-    ),
-    "cpAsyncWait": (
-        (
-            "GroupWaitEverywhereExpected",
-            "GroupWaitEncodingExpected",
-            "SharedAfterWaitEverywhereExpected",
-        ),
-        (),
-        ("group_wait",),
-    ),
-    "cpAsyncWaitAll": (
-        (
-            "GroupWaitEverywhereExpected",
-            "SharedAfterWaitEverywhereExpected",
-        ),
-        (),
-        ("group_wait",),
-    ),
-    "bulkCommit": (
-        (
-            "GroupedCompleteEverywhereExpected",
-            "GroupWaitEverywhereExpected",
-        ),
-        (),
-        ("group_wait",),
-    ),
-    "bulkWait": (
-        (
-            "GroupWaitEverywhereExpected",
-            "GroupWaitEncodingExpected",
-            "SharedAfterWaitEverywhereExpected",
-        ),
-        (),
-        ("group_wait",),
-    ),
     "mmaSync": (
         (
             "WarpMmaLayoutExpected",
@@ -913,45 +745,6 @@ INSTRUCTIONS = {
             "wave_mma_k8_bf16",
             "wave_mma_k8wide_f32",
         ),
-    ),
-    "wgmmaFence": (
-        (
-            "MatrixOrderEverywhereExpected",
-            "PaddedSpacedExpected",
-        ),
-        (
-            "copy_after_mfma",
-            "v_mfma_16x16x16_overlap_factors",
-            "v_mfma_16x16x16_overlap_addend",
-            "v_mfma_16x16x16_overlap_same",
-        ),
-        (),
-    ),
-    "wgmmaCommit": (
-        (
-            "MatrixOrderEverywhereExpected",
-            "PaddedSpacedExpected",
-        ),
-        (
-            "copy_after_mfma",
-            "v_mfma_16x16x16_overlap_factors",
-            "v_mfma_16x16x16_overlap_addend",
-            "v_mfma_16x16x16_overlap_same",
-        ),
-        (),
-    ),
-    "wgmmaWait": (
-        (
-            "MatrixOrderEverywhereExpected",
-            "PaddedSpacedExpected",
-        ),
-        (
-            "copy_after_mfma",
-            "v_mfma_16x16x16_overlap_factors",
-            "v_mfma_16x16x16_overlap_addend",
-            "v_mfma_16x16x16_overlap_same",
-        ),
-        (),
     ),
     "ibin": (
         (
@@ -1046,104 +839,6 @@ INSTRUCTIONS = {
             "value_quad_mullo",
             "value_quad_sub",
         ),
-    ),
-    "cvt": (
-        (
-            "ConvertIntegerExpected",
-            "FloatIntegralExpected",
-            "FloatToIntegerExpected",
-            "IntegerToFloatExpected",
-            "FloatWidenBf16Expected",
-            "RoundBf16Expected",
-            "WidenHalfExpected",
-            "NarrowHalfExpected",
-            "FloatClampExpected",
-            "UnaryElementExpected",
-            "PackedUnaryExpected",
-            "ToIntegerExpected",
-            "ConvertByteExpected",
-            "DoubleConvertExpected",
-            "ConvertFloatExpected",
-            "ConvertToDoubleExpected",
-            "FromDoubleExpected",
-            "FromShortExpected",
-            "FromWideExpected",
-            "DoubleToShortExpected",
-            "ElementToWideExpected",
-            "DoubleIntegralExpected",
-            "DoubleToWordExpected",
-            "DoubleToPairExpected",
-            "WordToDoubleExpected",
-            "PairToDoubleExpected",
-            "NarrowOnceExpected",
-            "ConvertSatExpected",
-            "FromQuadExpected",
-            "ToQuadExpected",
-        ),
-        (
-            "v_add3_u32",
-            "v_and_b32",
-            "v_ashrrev_i32",
-            "v_bfe_i32",
-            "v_ceil_f32",
-            "v_cmp_u_f32",
-            "v_cvt_f16_f32",
-            "v_cvt_f32_f16",
-            "v_cvt_f32_i32",
-            "v_cvt_f32_u32",
-            "v_cvt_i32_f32",
-            "v_cvt_u32_f32",
-            "v_floor_f32",
-            "v_rndne_f32",
-            "v_trunc_f32",
-        ),
-        CONVERSIONS,
-    ),
-    "movSReg": (
-        (
-            "SpecialRegisterExpected",
-            "LoadParamEverywhereExpected",
-            "ExtentRegisterEverywhereExpected",
-            "ClusterRegisterExpected",
-            "ClusterRankExpected",
-            "ClusterCountEverywhereExpected",
-        ),
-        (
-            "v_and_b32",
-            "v_bfe_u32",
-            "v_lshrrev_b32",
-            "v_mbcnt",
-        ),
-        (
-            "wave_cluster_cluster_1x1x1",
-            "wave_cluster_cluster_2x2x1",
-            "wave_cluster_cluster_3x1x2",
-            "wave_cluster_count_1x1x1",
-            "wave_cluster_count_2x2x1",
-            "wave_cluster_count_3x1x2",
-            "wave_cluster_extent_1x1x1",
-            "wave_cluster_extent_2x2x1",
-            "wave_cluster_extent_3x1x2",
-            "wave_cluster_inner_1x1x1",
-            "wave_cluster_inner_2x2x1",
-            "wave_cluster_inner_3x1x2",
-            "wave_cluster_rank_1x1x1",
-            "wave_cluster_rank_2x2x1",
-            "wave_cluster_rank_3x1x2",
-            "wave_extent",
-        ),
-    ),
-    "ret": (
-        (
-            "ReturnEverywhereExpected",
-            "GuardLanesExpected",
-            "EndLanesExpected",
-        ),
-        (
-            "s_and_b64",
-            "s_andn2_b64",
-        ),
-        ("end_lanes",),
     ),
 }
 

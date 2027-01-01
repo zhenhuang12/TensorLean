@@ -569,7 +569,11 @@ theorem numbered_run_expected : NumberedRunExpected Group waves := by
     induction b, before using Nat.le_induction with
     | base => exact le_rfl
     | succ b _ step => exact step.trans (stands b).2.rises
-  refine ⟨rounds, first, fun n => ?_, ?_, ?_⟩
+  have leaves : ∀ warp < warps, ∀ (c : WarpRegs) (from' pc stop : Nat) (lane : Fin 64), c.At base → PlacedAt program pc (c.leave warp) stop →
+      Rests g (site warp) pc (run from') → c.toWordRegs.Ready ((run from').wave g (site warp)).regs lane →
+      let past (n : Nat) : Prop := Rests g (site warp) stop (run n) ∧ warp ∈ (rounds n).ended
+      (∀ n, from' ≤ n → (∃ b ≤ n, past b) ∨ ((run n).wave g (site warp)).status = .running) ∧ (Machine.Fair program run → ∃ n, past n) := ?_
+  refine ⟨rounds, first, fun n => ?_, ?_, leaves, fun n warp small done => ?_⟩
   · rcases (stands n).2 with ⟨same, -⟩ | ⟨warp, small, alive, -, from', visit⟩
     · exact .inl same
     · exact .inr ⟨warp, small, alive, from', visit.imp_right fun ⟨there, _, next⟩ => ⟨there, next⟩⟩
@@ -622,6 +626,16 @@ theorem numbered_run_expected : NumberedRunExpected Group waves := by
     refine ⟨fun n after => (course.safe n after).imp (fun ⟨b, _, before, there⟩ => ⟨b, before, there.2⟩) fun inside => inside.1.1, fun fair ends => ?_⟩
     obtain ⟨b, -, there⟩ := course.fair fair ends
     exact ⟨b, there.2⟩
+  · obtain ⟨c, pc, stop, _, from', lane, at_, placed, -, after, rests, ready⟩ := R.ends n warp small done
+    rcases (leaves warp small c from' pc stop lane at_ placed rests ready).1 n after with ⟨b, before, -, gone⟩ | running
+    · have over : ∀ k, b ≤ k → barOver run g base k warp := fun k after => by
+        induction k, after using Nat.le_induction with
+        | base => exact (stands b).1.ended warp small gone
+        | succ k _ step => exact ((R.levels c at_).stays k warp small step).1
+      by_contra alive
+      exact ((stands n).1.live warp small alive).1 (over n before)
+    · rw [done] at running
+      cases running
   · intro warp small c from' pc stop lane at_ placed rests ready past
     have levels := R.levels c at_
     have here : ¬barOver run g base from' warp := by

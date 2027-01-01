@@ -13,11 +13,13 @@ import AMDGPU.Reconstruct.PipelineCheck
 import AMDGPU.Reconstruct.PipelineGear
 import AMDGPU.Reconstruct.PipelineLoop
 import AMDGPU.Reconstruct.PipelinePeriod
+import AMDGPU.Reconstruct.PipelineProgram
 import AMDGPU.Reconstruct.PipelineRows
 import AMDGPU.Reconstruct.Run
 import AMDGPU.Reconstruct.Separation
 import AMDGPU.Reconstruct.StreamKernels
 import AMDGPU.Reconstruct.Summary
+import AMDGPU.Reconstruct.TwoGroups
 import AMDGPU.Reconstruct.Walk
 import AMDGPU.Reconstruct.WalkCases
 import AMDGPU.Semantics.MachineBehaviour
@@ -56,6 +58,7 @@ theorem lds_leaves_expected : Timeline.LdsLeavesExpected := AMDGPU.Timeline.lds_
 theorem path_stores_expected : Timeline.PathStoresExpected := AMDGPU.Timeline.path_stores_expected
 theorem rows_grid_expected : Timeline.Rows.RowsGridExpected := AMDGPU.Timeline.Rows.rows_grid_expected
 theorem whole_checked_expected : Timeline.Rows.WholeCheckedExpected := AMDGPU.Timeline.Rows.whole_checked_expected
+theorem left_expected : Machine.LeftExpected := AMDGPU.Machine.left_expected
 end GridBridge
 
 namespace Summary
@@ -133,6 +136,7 @@ theorem no_stuck_expected : Machine.NoStuckExpected := AMDGPU.Machine.no_stuck_e
 theorem termination_expected : Machine.TerminationExpected := AMDGPU.Machine.termination_expected
 theorem circular_expected : Pipeline.CircularExpected := AMDGPU.Pipeline.circular_expected
 theorem lapping_expected : Pipeline.LappingExpected := AMDGPU.Pipeline.lapping_expected
+theorem setup_begins_expected : Pipeline.SetupBeginsExpected := AMDGPU.Pipeline.setup_begins_expected
 end PipeDlf
 
 namespace MqaPipe
@@ -141,6 +145,10 @@ theorem routine_ends_expected : Pipeline.RoutineEndsExpected := AMDGPU.Pipeline.
 theorem one_writer_expected : Pipeline.OneWriterExpected := AMDGPU.Pipeline.one_writer_expected
 theorem transport_expected : Pipeline.TransportExpected := AMDGPU.Pipeline.transport_expected
 theorem ring_loop_expected : Pipeline.RingLoopExpected := AMDGPU.Pipeline.ring_loop_expected
+theorem routine_cross_group_expected : Pipeline.RoutineCrossGroupExpected := AMDGPU.Pipeline.routine_cross_group_expected
+theorem control_work_expected : Pipeline.ControlWorkExpected := AMDGPU.Pipeline.control_work_expected
+theorem two_groups_expected : Pipeline.TwoGroupsExpected := AMDGPU.Pipeline.two_groups_expected
+theorem fair_run_expected : Machine.FairRunExpected := AMDGPU.Machine.fair_run_expected
 end MqaPipe
 
 namespace FwdPipe2D

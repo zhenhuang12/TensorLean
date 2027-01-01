@@ -313,6 +313,7 @@ theorem enumeration : KernelNamed "_ZN2ns3fooIL2EE1EE3barEv" "ns::foo::bar" := b
       (name '3' "bar" rfl rfl ⟨'b', ['a', 'r'], rfl, rfl⟩)
   have whole : MangledNames "_ZN2ns3fooIL2EE1EE3barEv".toList "ns::foo::bar" :=
     .function (after := ['v']) (.nested parts (by simp)) (by unfold Qualified; decide) (by decide)
+      fun rest same => by cases same
   unfold KernelNamed
   rw [ite_eq_left (by decide)]
   exact whole

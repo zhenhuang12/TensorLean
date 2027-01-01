@@ -36,6 +36,10 @@ own. Each case counts the results by value, apart for pairs on one XCC, which sh
 * `own_atomic_no_wait`: A stores 1 and reads the word atomically without a wait.
 * `overwrite_twice`: A stores 1 and then 3 without a write-back, and B stores 2 afterwards.
 * `atomic_order`: A adds 1 to the word and raises the flag without a wait between the two atomic operations.
+* `atomic_read_order`, `load_order`: A reads the word, atomically or with a plain load, and raises the flag without a wait.
+  B changes the word after the flag and writes it back.
+* `writeback_order`: A stores 1, writes back and raises the flag without a wait. B reads the word atomically.
+* `busy_*`: the last three and `atomic_order` after seven loads of other cache lines that A does not wait for.
 * `next_dispatch`: A stores 1, and B of a later dispatch reads the word with an atomic operation.
 """
 
@@ -87,6 +91,25 @@ FIRST, SECOND = raise_flag("f"), raise_flag("g")
 AFTER_FIRST, AFTER_SECOND = poll("f"), poll("g")
 WARM = LOAD + SECOND  # B has the old word in its caches.
 BARRIER = "s_barrier; "
+RAISE_NOW = "global_atomic_add %[f], %[one], off; "
+BUSY = "".join(f"global_load_dword %[flag], %[x], off offset:{512 * line}; " for line in range(1, 8))
+# A operates on the word and raises the flag without a wait, B then runs its code, and one of them has the result.
+UNWAITED = {
+    "atomic_order": ("global_atomic_add %[x], %[one], off; ", READ, "B", {1}),
+    "atomic_read_order": (
+        "global_atomic_add %[seen], %[x], %[zero], off sc0; ",
+        ADD_SIXTEEN,
+        "A",
+        {0},
+    ),
+    "load_order": (
+        "global_load_dword %[seen], %[x], off; ",
+        STORE + WRITE_BACK + WAIT,
+        "A",
+        {0},
+    ),
+    "writeback_order": (STORE + WRITE_BACK, READ, "B", {1}),
+}
 # The code of A and of B, which of them gives the result (or the final word), and the values the machine model allows.
 CASES = {
     "handoff": (STORE + FIRST, AFTER_FIRST + READ, "B", {0, 1}),
@@ -285,13 +308,6 @@ CASES = {
         "final",
         {2, 3},
     ),
-    "atomic_order": (
-        "global_atomic_add %[x], %[one], off; global_atomic_add %[f], %[one], off; "
-        + WAIT,
-        AFTER_FIRST + READ,
-        "B",
-        {1},
-    ),
     "workgroup_atomic": (STORE + WAIT + BARRIER, BARRIER + READ, "B", {1}),
     "workgroup_load": (
         BARRIER + STORE + WAIT + BARRIER,
@@ -300,6 +316,10 @@ CASES = {
         {1},
     ),
 }
+for prefix, before in (("", ""), ("busy_", BUSY)):
+    for name, (first, second, result, values) in UNWAITED.items():
+        code = before + first + RAISE_NOW + WAIT
+        CASES[prefix + name] = (code, AFTER_FIRST + second, result, values)
 ONE_GROUP = ("workgroup_atomic", "workgroup_load")
 
 
@@ -370,7 +390,7 @@ int main(int argc, char** argv) {{
   std::printf("%s\\n", device.gcnArchName);
   const size_t cells = {ROUNDS} * {PAIRS};
   uint32_t *words, *results, *places;
-  hipMalloc(&words, cells * 512);
+  hipMalloc(&words, cells * 512 + 4096);
   hipMalloc(&results, cells * 8);
   hipMalloc(&places, {PAIRS} * 8);
   std::vector<uint32_t> final(cells * 128), seen(cells * 2), place({PAIRS} * 2);

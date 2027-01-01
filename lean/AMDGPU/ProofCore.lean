@@ -26,6 +26,7 @@ import AMDGPU.Lowering.Instr.CountBarrier
 import AMDGPU.Lowering.Instr.CountBarrierSpec
 import AMDGPU.Lowering.Instr.CountRun
 import AMDGPU.Lowering.Instr.CountRunSpec
+import AMDGPU.Lowering.Instr.CrossGroup
 import AMDGPU.Lowering.Instr.Diverge
 import AMDGPU.Lowering.Instr.Divide
 import AMDGPU.Lowering.Instr.DivideDouble
@@ -47,6 +48,7 @@ import AMDGPU.Lowering.Instr.Groups
 import AMDGPU.Lowering.Instr.GuardLoop
 import AMDGPU.Lowering.Instr.Half
 import AMDGPU.Lowering.Instr.HalfOrder
+import AMDGPU.Lowering.Instr.Ideal
 import AMDGPU.Lowering.Instr.Integer
 import AMDGPU.Lowering.Instr.LaneSteps
 import AMDGPU.Lowering.Instr.LaunchRows
@@ -133,6 +135,7 @@ import AMDGPU.Reconstruct.Commute
 import AMDGPU.Reconstruct.Frame
 import AMDGPU.Reconstruct.Loads
 import AMDGPU.Reconstruct.NumberedRun
+import AMDGPU.Reconstruct.NumberedRunEnds
 import AMDGPU.Reconstruct.NumberedRunSpec
 import AMDGPU.Reconstruct.Numerics.Aligned
 import AMDGPU.Reconstruct.Numerics.Approximate

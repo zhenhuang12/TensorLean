@@ -76,7 +76,7 @@ inductive SrcVar where
 abbrev Binding := (srcName : String) → Option SrcVar
 
 /-- The launch's own variables. A dispatch has no clusters of workgroups, so `clusterDim` is
-unbound. -/
+bound only where the program chooses a grouping (`readCluster`). -/
 def dispatchVars : List (String × SrcVar) :=
   [("gridDim.x", .dispatch (.groups .x)), ("gridDim.y", .dispatch (.groups .y)),
    ("gridDim.z", .dispatch (.groups .z)), ("blockDim.x", .dispatch (.groupSize .x)),
@@ -113,10 +113,20 @@ def SrcVar.fits (args : List Launch.Arg) : SrcVar → Bool
  "vars": {"DO": {"kernarg": 8, "srcType": {"pointer": {"float": "bf16"}}},
           "BLOCK_M": {"compileTime": 128}}}
 ```
-A file of several kernels lists such entries under `kernels`. -/
+A file of several kernels lists such entries under `kernels`.
+
+An AMDGPU kernel in the place of one with tensor maps has an argument for each field of a descriptor that its source names. The
+entry says which field it is, as in a PTX binding, and where the argument is:
+```
+"dA[0]": {"tensorMap": {"param": "params", "byteOffset": 32}, "field": {"stride": 0, "elementBytes": 2},
+          "kernarg": 8, "srcType": {"int": {"width": 32, "signed": true}}}
+```
+The member `"clusterDim": {"x": 2, "y": 1, "z": 1}` of a kernel's entry gives the workgroups that the program treats as a cluster.
+-/
 
 /-- A format by its short name, or by a name that says which FP8 or BF8 format is meant. The short
-names `e4m3` and `e5m2` are the target's own: FNUZ on gfx942 and OCP on gfx950. -/
+names `e4m3` and `e5m2` are the target's own: FNUZ on gfx942 and OCP on gfx950. `e4m3fn` and
+`e5m2ocp` are the OCP formats, which the short names mean in a PTX binding. -/
 def readFormat (target : Target) : Json → Except String FloatFormat
   | .str "f16" | .str "fp16" => .ok .fp16
   | .str "bf16" => .ok .bf16
@@ -127,6 +137,7 @@ def readFormat (target : Target) : Json → Except String FloatFormat
   | .str "e4m3fnuz" => .ok .e4m3fnuz
   | .str "e5m2" => .ok target.bf8
   | .str "e5m2fnuz" => .ok e5m2fnuz
+  | .str "e5m2ocp" => .ok .e5m2
   | json => .error s!"not a float format: {json}"
 
 def readWidth (json : Json) : Except String Width := do
@@ -181,15 +192,83 @@ def readType (target : Target) (json : Json) : Except String SrcType :=
 termination_by sizeOf json
 decreasing_by exact sizeOf_member ‹_›
 
+namespace Ptx
+
+/-- A field of a tensor map descriptor. A stride is that of dimension `k + 1`, in elements of `elementBytes` bytes. -/
+inductive Field where
+  | base
+  | stride (k elementBytes : ℕ)
+  | dim (k : ℕ)
+  deriving DecidableEq
+
+end Ptx
+
+/-- A field of a descriptor and the argument that holds it. PTX names the descriptor by its parameter and the offset there. -/
+structure DescriptorField where
+  name : String
+  byteOffset : ℕ
+  field : Ptx.Field
+  /-- the kernarg offset of the argument -/
+  offset : ℕ
+  type : SrcType
+  deriving DecidableEq
+
+/-- The types that a PTX binding can write. -/
+def SrcType.inPtx : SrcType → Bool
+  | .float format => decide (format ∈ [.fp16, .bf16, .fp32, ⟨11, 52, 1023, .ieee⟩, .e4m3fn, .e5m2])
+  | .int .. | .bool => true
+  | .pointer target => target.inPtx
+
+/-- Whether the field has a value in an AMDGPU launch: the base address is a pointer, and a stride or an extent an integer. A
+stride in elements of no bytes has none. -/
+def DescriptorField.hasArgument (descriptor : DescriptorField) : Bool :=
+  match descriptor.field, descriptor.type with
+  | .base, .pointer target => target.inPtx
+  | .stride _ elementBytes, .int .. => elementBytes != 0
+  | .dim _, .int .. => true
+  | _, _ => false
+
+/-- Two entries for the same field name the same argument. The pointers to a base address may differ in their targets. -/
+def DescriptorField.agrees (first second : DescriptorField) : Bool :=
+  decide (first.name = second.name ∧ first.byteOffset = second.byteOffset ∧ first.field = second.field →
+    first.offset = second.offset ∧ (first.field = .base ∨ first.type = second.type))
+
+def natMember? (json : Json) (member : String) : Option ℕ :=
+  match json.getObjVal? member with
+  | .ok value => value.getNat?.toOption
+  | .error _ => none
+
+/-- `"base"`, `{"dim": k}` or `{"stride": k, "elementBytes": b}`. An object with both is an extent, as for the PTX reader. -/
+def readField (json : Json) : Option Ptx.Field :=
+  match json, json.getObjVal? "dim" with
+  | .str "base", _ => some .base
+  | _, .ok k => k.getNat?.toOption.map .dim
+  | _, _ => do some (.stride (← natMember? json "stride") (← natMember? json "elementBytes"))
+
+/-- The field of a descriptor that an entry names, with its argument. -/
+def readDescriptor (target : Target) (json : Json) : Option DescriptorField := do
+  let map ← (json.getObjVal? "tensorMap").toOption
+  let name ← (← (map.getObjVal? "param").toOption).getStr?.toOption
+  let byteOffset ← natMember? map "byteOffset"
+  let field ← readField (← (json.getObjVal? "field").toOption)
+  let offset ← natMember? json "kernarg"
+  let type ← (readType target (← (json.getObjVal? "srcType").toOption)).toOption
+  let descriptor : DescriptorField := { name, byteOffset, field, offset, type }
+  if descriptor.hasArgument then some descriptor else none
+
 /-- One variable. An entry written as several kinds is the first of `compileTime`,
-`compileTimeReal`, `compileTimeString`, `tensorMap` and an argument, the order of the PTX reader. -/
+`compileTimeReal`, `compileTimeString`, `tensorMap` and an argument, the order of the PTX reader. A field of a tensor map is the
+argument that holds it. -/
 def readVar (target : Target) (json : Json) : Except String SrcVar :=
   match json.getObjVal? "compileTime", json.getObjVal? "compileTimeReal",
     json.getObjVal? "compileTimeString", json.getObjVal? "tensorMap", json.getObjVal? "kernarg" with
   | .ok value, _, _, _, _ => return .compileTime (← value.getInt?)
   | _, .ok (.num value), _, _, _ => .ok (.compileTimeReal (value.mantissa / 10 ^ value.exponent))
   | _, _, .ok (.str name), _, _ => .ok (.compileTimeString name)
-  | _, _, _, .ok _, _ => .error "tensor maps have no AMDGPU counterpart"
+  | _, _, _, .ok _, _ =>
+    match readDescriptor target json with
+    | some descriptor => .ok (.kernarg descriptor.offset descriptor.type)
+    | none => .error "a field of a tensor map without an AMDGPU argument"
   | _, _, _, _, .ok offset => do
     return .kernarg (← offset.getNat?) (← readType target (← json.getObjVal? "srcType"))
   | _, _, _, _, _ => .error s!"not an AMDGPU variable: {json}"
@@ -203,12 +282,40 @@ def readEntry (target : Target) (args : List Launch.Arg) (entry : String × Json
     if var.fits args then .ok (entry.1, var)
     else .error s!"{entry.1}: outside the kernel arguments of the code object"
 
+/-- The field of a descriptor that an entry is read as. An entry that is also written as a constant is none. -/
+def descriptorOf (target : Target) (json : Json) : Option DescriptorField :=
+  match readVar target json with
+  | .ok (.kernarg _ _) => readDescriptor target json
+  | _ => none
+
+/-- Whether two entries place the same field of a descriptor differently. -/
+def clashes (target : Target) (first second : Json) : Bool :=
+  match descriptorOf target first, descriptorOf target second with
+  | some one, some other => !one.agrees other
+  | _, _ => false
+
 /-- The variables of one kernel's entry. -/
 def readVars (target : Target) (args : List Launch.Arg) (json : Json) :
     Except String (List (String × SrcVar)) :=
   match json.getObjVal? "vars" with
-  | .ok (.obj vars) => vars.toList.mapM (readEntry target args)
+  | .ok (.obj vars) => do
+    let entries := vars.toList
+    let read ← entries.mapM (readEntry target args)
+    match entries.find? fun entry => entries.any fun other => clashes target entry.2 other.2 with
+    | some entry => .error s!"{entry.1}: a field of a tensor map with two arguments"
+    | none => .ok read
   | _ => .error "`vars` is not an object"
+
+/-- The workgroups of a cluster along each axis, if the entry of a kernel gives them. -/
+def readCluster (json : Json) : Except String (List (String × SrcVar)) :=
+  match json.getObjVal? "clusterDim" with
+  | .error _ => .ok []
+  | .ok extents =>
+    match natMember? extents "x", natMember? extents "y", natMember? extents "z" with
+    | some (x + 1), some (y + 1), some (z + 1) =>
+      .ok [("clusterDim.x", .compileTime (x + 1 : ℕ)), ("clusterDim.y", .compileTime (y + 1 : ℕ)),
+        ("clusterDim.z", .compileTime (z + 1 : ℕ))]
+    | _, _, _ => .error "clusterDim: not three positive numbers of workgroups"
 
 def stringField? (json : Json) (field : String) : Option String :=
   match json.getObjVal? field with
@@ -236,7 +343,8 @@ def kernelEntry (json : Json) (kernel : Option String) : Except String Json :=
 symbol may differ from the name in the file. `Binding.ofLaunch` reads the binding of a symbol. -/
 def Binding.ofJson (target : Target) (args : List Launch.Arg) (json : Json)
     (kernel : Option String := none) : Except String Binding := do
-  return .ofVars (← readVars target args (← kernelEntry json kernel))
+  let entry ← kernelEntry json kernel
+  return .ofVars ((← readVars target args entry) ++ (← readCluster entry))
 
 /-- The source names that `kernel`'s entry in a binding file binds. -/
 def Binding.namesOfFile (json : Json) (kernel : Option String := none) :
@@ -495,10 +603,17 @@ def launchedNames (first : Option String) (arguments : List Char) : Option (List
   let (names, _, _) ← mangledName first (← afterInteger (← afterArchitecture first arguments))
   return names
 
+/-- Whether the template argument list that may follow a function's name can be read. A list in a nested name
+is read with the name. -/
+def argumentsRead : List Char → Bool
+  | 'I' :: rest => (skipArguments rest.length [.list] rest).isSome
+  | _ => true
+
 /-- The name after `_Z`, or for a wrapper the name of the class it launches. -/
 def mangledKernel? : List Char → Option String
   | '_' :: 'Z' :: chars => do
-    let (names, arguments, _) ← mangledName none chars
+    let (names, arguments, after) ← mangledName none chars
+    guard (argumentsRead after)
     let name ← joinNames names
     if kernelWrappers.contains name then
       joinNames (← launchedNames names.head? arguments)

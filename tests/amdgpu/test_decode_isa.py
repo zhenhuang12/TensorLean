@@ -126,9 +126,9 @@ def disassemble(target, codes):
 
 def cache_controls(text):
     """The bits SC0, SC1 and NT of loads and stores, which the memory model does not need. BUFFER_INV and
-    BUFFER_WBL2, which differ in bit 18, have no meaning in it either."""
+    BUFFER_WBL2 differ in bit 18. Without SC1 they do nothing, so the bit has no meaning then."""
     if text.startswith(("buffer_inv", "buffer_wbl2")):
-        return (14, 15, 18)
+        return (14,) if "sc1" in text.split() else (14, 18)
     if re.match(r"buffer_(load|store)", text):
         return (14, 15, 17)
     # SC1 of an atomic operation is its scope.
