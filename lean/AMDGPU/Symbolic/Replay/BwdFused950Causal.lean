@@ -97,4 +97,53 @@ theorem straight_causal {decisions : List Bool} {stops : List Nat} {run' : SymPo
       ldsStoresIn (operations env' run'.1.regs.graph run'.2) last :=
   (follow close ran checked).2
 
+/-! ### Memory of the program end -/
+
+private theorem alike_follow {stops : List Nat} {pc : Nat} {decisions : List Bool} {run' : SymPoint × List Event}
+    {bounds : List Nat} (alike : env.Alike env') (ran : run BwdFused950.code stops 10000 decisions (fresh pc) = .ok run')
+    (checked : causal bounds run' = true) : (run'.1.after env).Alike (run'.1.after env') ∧
+      operations env run'.1.regs.graph run'.2 = operations env' run'.1.regs.graph run'.2 :=
+  have formed := run_formed ran
+  ⟨alike.after formed.1 formed.2.1 checked, alike.operations formed.1 checked⟩
+
+private theorem alike_repeated {stops : List Nat} {pc : Nat} {decisions : List Bool} {run' : SymPoint × List Event}
+    {bounds : List Nat} (alike : env.Alike env') (ran : run BwdFused950.code stops 10000 decisions (fresh pc) = .ok run')
+    (checked : causal bounds run' = true) (counter bound : SReg) :
+    (run'.1.iterate env (trips env counter bound)).Alike (run'.1.iterate env' (trips env' counter bound)) ∧
+      ((List.range (trips env counter bound)).flatMap fun pass =>
+        operations (run'.1.iterate env pass) run'.1.regs.graph run'.2) =
+      (List.range (trips env' counter bound)).flatMap fun pass =>
+        operations (run'.1.iterate env' pass) run'.1.regs.graph run'.2 :=
+  have formed := run_formed ran
+  alike.loop formed.1 formed.2.1 checked (trips · counter bound) fun a b same => by unfold trips; rw [same]
+
+theorem issued_alike (alike : env.Alike env') : issued env = issued env' := by
+  obtain ⟨alike₁, same₁⟩ := alike_follow alike enter_ran enter_causal
+  obtain ⟨alike₂, same₂⟩ := alike_repeated alike₁ again₁_ran again₁_causal 91 9
+  obtain ⟨alike₃, same₃⟩ := alike_follow alike₂ exit₁_ran exit₁_causal
+  obtain ⟨alike₄, same₄⟩ := alike_follow alike₃ between_ran between_causal
+  obtain ⟨alike₅, same₅⟩ := alike_repeated alike₄ again₂_ran again₂_causal 28 13
+  obtain ⟨alike₆, same₆⟩ := alike_follow alike₅ exit₂_ran exit₂_causal
+  obtain ⟨-, same₇⟩ := alike_follow alike₆ leave_ran leave_causal
+  exact congrArg₂ _ same₁ (congrArg₂ _ (congrArg₂ _ same₂ same₃) (congrArg₂ _ same₄ (congrArg₂ _ (congrArg₂ _ same₅ same₆) same₇)))
+
+theorem keysIssued_alike (alike : env.Alike env') : keysIssued env = keysIssued env' := by
+  obtain ⟨alike₁, same₁⟩ := alike_follow alike enter_ran enter_causal
+  obtain ⟨alike₂, same₂⟩ := alike_repeated alike₁ again₁_ran again₁_causal 91 9
+  obtain ⟨alike₃, same₃⟩ := alike_follow alike₂ exit₁_ran exit₁_causal
+  obtain ⟨-, same₄⟩ := alike_follow alike₃ keysOnly_ran keysOnly_causal
+  exact congrArg₂ _ same₁ (congrArg₂ _ (congrArg₂ _ same₂ same₃) same₄)
+
+theorem queriesIssued_alike (alike : env.Alike env') : queriesIssued env = queriesIssued env' := by
+  obtain ⟨alike₁, same₁⟩ := alike_follow alike queriesOnly_ran queriesOnly_causal
+  obtain ⟨alike₂, same₂⟩ := alike_repeated alike₁ again₂_ran again₂_causal 28 13
+  obtain ⟨alike₃, same₃⟩ := alike_follow alike₂ exit₂_ran exit₂_causal
+  obtain ⟨-, same₄⟩ := alike_follow alike₃ leave_ran leave_causal
+  exact congrArg₂ _ same₁ (congrArg₂ _ (congrArg₂ _ same₂ same₃) same₄)
+
+theorem straight_alike {decisions : List Bool} {stops : List Nat} {run' : SymPoint × List Event} {bounds : List Nat}
+    (ran : run BwdFused950.code stops 10000 decisions (fresh 64) = .ok run') (checked : causal bounds run' = true)
+    (alike : env.Alike env') : operations env run'.1.regs.graph run'.2 = operations env' run'.1.regs.graph run'.2 :=
+  (alike_follow alike ran checked).2
+
 end AMDGPU.Symbolic.Replay.Loops950
