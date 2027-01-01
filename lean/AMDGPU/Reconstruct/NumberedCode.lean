@@ -270,12 +270,20 @@ theorem leave_code_expected : LeaveCodeExpected Group waves := by
   rw [BitVec.or_allOnes]
   rfl
 
+theorem waits_rise : ∀ (rest : List Nat) (pc stop : Nat), c.Waits program rest pc stop → pc ≤ stop
+  | [], _, _, rfl => le_rfl
+  | _ :: rest, _, _, ⟨_, _, _, _, aim, turn, _, _, later⟩ => by
+    have := waits_rise rest _ _ later
+    have := aim.rises
+    have := turn.rises
+    omega
+
 theorem waits {run : Nat → Machine Group waves} {ticket : Nat} (apart : c.Apart) (bound : c.place warps ≤ 2 ^ 32)
     (steps : ∀ k, (run k).Step program (run (k + 1))) {origin : Nat}
     (rises : ∀ k, origin ≤ k → ∀ other < warps, c.word (run k) g other ≤ c.word (run (k + 1)) g other) :
     ∀ (rest : List Nat), (∀ other ∈ rest, other < warps) → ∀ (from' pc stop : Nat), origin ≤ from' → c.Waits program rest pc stop →
       Rests g i pc (run from') → c.Acts ((run from').wave g i).regs lane → (((run from').wave g i).regs.sgpr c.mine).toNat = ticket →
-      Goes program g i run from' (∃ reached, ∀ n, reached ≤ n → ∀ other < warps, ticket ≤ c.word (run n) g other) fun n =>
+      Goes program g i run from' stop (∃ reached, ∀ n, reached ≤ n → ∀ other < warps, ticket ≤ c.word (run n) g other) fun n =>
         Rests g i stop (run n) ∧ (∀ other ∈ rest, ticket ≤ c.word (run n) g other) ∧
           Keeps ((run from').wave g i).regs ((run n).wave g i).regs [c.value, c.addr] [c.s] := by
   have rise : ∀ a b, origin ≤ a → a ≤ b → ∀ other < warps, c.word (run a) g other ≤ c.word (run b) g other := by
@@ -294,7 +302,9 @@ theorem waits {run : Nat → Machine Group waves} {ticket : Nat} (apart : c.Apar
     have inside := small other (by simp)
     have within : c.place other + 4 ≤ 2 ^ 32 := by unfold WarpRegs.place at *; omega
     obtain ⟨r', line, here, keeps⟩ := aimed ((run from').wave g i).regs within acts
-    refine (Comes.line line steps aim rests rfl).goes.append fun k₁ after₁ there => ?_
+    have last := waits_rise _ _ _ later
+    have turn' := turn.rises
+    refine ((Comes.line line steps aim rests rfl).goes aim).append (by omega) fun k₁ after₁ there => ?_
     obtain ⟨rests₁, regs₁⟩ := there
     rw [← regs₁] at here keeps
     have acts₁ := acts.keep keeps (by simp [apart.addr.symm]) (by simp)
@@ -307,12 +317,12 @@ theorem waits {run : Nat → Machine Group waves} {ticket : Nat} (apart : c.Apar
         change BitVec.ult (_ - 0#32) _ = true ↔ _
         rw [BitVec.sub_zero, ult_nat, mine₁, Nat.not_le]
         rfl) rests₁.pc rests₁.running rests₁.idle acts₁.one acts₁.blank here
-    refine Goes.append (between := fun n => Rests g i (branch + size) (run n) ∧ ticket ≤ c.word (run n) g other ∧
-      Keeps ((run k₁).wave g i).regs ((run n).wave g i).regs [c.value] [c.s]) ⟨fun n from_ => ?_, fun fair ends => ?_⟩ fun k₂ after₂ there => ?_
-    · rcases polled.1 n from_ with ⟨k, before, left⟩ | ⟨running, -⟩
+    refine Goes.append (high := branch) (between := fun n => Rests g i (branch + size) (run n) ∧ ticket ≤ c.word (run n) g other ∧
+      Keeps ((run k₁).wave g i).regs ((run n).wave g i).regs [c.value] [c.s]) ⟨fun n from_ => ?_, fun fair ends => ?_⟩ (by omega) fun k₂ after₂ there => ?_
+    · rcases polled.1 n from_ with ⟨k, before, left⟩ | inside'
       · obtain ⟨later, pc', status, idle, keeps', seen, from_', before', over⟩ := left
         exact .inl ⟨k, later, before, ⟨status, pc', idle⟩, over.trans (rise seen k (by omega) before' other inside), keeps'⟩
-      · exact .inr running
+      · exact .inr (inside_low turn inside')
     · obtain ⟨reached, ends⟩ := ends
       obtain ⟨k, later, pc', status, idle, keeps', seen, from_', before', over⟩ := polled.2 fair ⟨reached, fun n from_ => ends n from_ other inside⟩
       exact ⟨k, later, ⟨status, pc', idle⟩, over.trans (rise seen k (by omega) before' other inside), keeps'⟩
@@ -332,7 +342,7 @@ theorem wait_code_expected : WaitCodeExpected Group waves := by
   have goes := (waits apart bound steps rises (List.range warps) (fun _ => List.mem_range.mp) from' pc stop le_rfl placed rests acts mine).weaken
     (goal' := Past c run g i warps ticket from' stop) fun n after there =>
       ⟨after, there.1, fun other inside => there.2.1 other (List.mem_range.mpr inside), there.2.2⟩
-  refine ⟨fun n after => (goes.safe n after).imp_left fun ⟨k, _, before, there⟩ => ⟨k, before, there⟩, fun fair ends => ?_⟩
+  refine ⟨fun n after => (goes.safe n after).imp (fun ⟨k, _, before, there⟩ => ⟨k, before, there⟩) And.left, fun fair ends => ?_⟩
   obtain ⟨k, -, there⟩ := goes.fair fair ends
   exact ⟨k, there⟩
 
@@ -352,9 +362,9 @@ theorem numbered_barrier_expected : NumberedBarrierExpected Group waves := by
   have below : ∀ index ∈ [c.mine, c.low, c.s], index < execReg := by simp [apart.mine, apart.low, apart.s]
   have rises : ∀ k, from' ≤ k → ∀ other < warps, c.word (run k) g other ≤ c.word (run (k + 1)) g other := fun k after =>
     grows _ _ (run_reachable steps after) (steps k)
-  have goes : Goes program g i run from' (∃ reached, ∀ n, reached ≤ n → ∀ other < warps, c.word (run n) g warp ≤ c.word (run n) g other) behind := by
+  have goes : Goes program g i run from' stop (∃ reached, ∀ n, reached ≤ n → ∀ other < warps, c.word (run n) g warp ≤ c.word (run n) g other) behind := by
     refine ((arrive_code_expected program g i own (run from') c warps warp lane apart inside bound owns acts grows small).goes arrive_plain steps same
-      placed rests).append fun k₁ after₁ there => ?_
+      placed rests).append (waits_rise _ _ _ waits') fun k₁ after₁ there => ?_
     obtain ⟨rests₁, mid, from₁, to₁, wave, kept, before, after, takes, old, new, others, -, -, last, mine, keeps⟩ := there
     rw [← wave] at mine keeps
     have acts₁ := acts.keep keeps (by simp [apart.value.symm, apart.addr.symm]) below
@@ -366,7 +376,7 @@ theorem numbered_barrier_expected : NumberedBarrierExpected Group waves := by
     · rw [← word₁]
       refine le_trans ?_ (ends n (by omega) other small')
       exact (grows.reach (run_reachable steps after₁) (run_reachable steps (by omega)) inside)
-  refine ⟨fun n after => (goes.safe n after).imp_left fun ⟨k, _, before, there⟩ => ⟨k, before, there⟩, fun fair ends => ?_⟩
+  refine ⟨fun n after => (goes.safe n after).imp (fun ⟨k, _, before, there⟩ => ⟨k, before, there⟩) And.left, fun fair ends => ?_⟩
   obtain ⟨k, -, there⟩ := goes.fair fair ends
   exact ⟨k, there⟩
 

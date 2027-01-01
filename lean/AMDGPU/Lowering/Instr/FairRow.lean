@@ -119,11 +119,11 @@ theorem fair_reaches_expected : FairReachesExpected Group waves := by
   exact ⟨n, mid, later, first, second, rests, holds, ⟨by rw [wave]; exact rests.running, by rw [wave]; exact rests.pc, by
     rw [wave]; exact rests.idle⟩⟩
 
-theorem awake_expected : AwakeExpected Group waves := by
-  intro program g i own start code pc stop placed rests plain issued m run
-  suffices here : ∀ {count m}, Among program g i own start count m → count ≤ code.length →
+/-- While plain code runs, the rest of it lies ahead of the wave. -/
+theorem Among.ahead {start : Machine Group waves} {code : List Instr} {pc stop : Nat} (placed : PlacedAt program pc code stop)
+    (rests : Rests g i pc start) (plain : ∀ instr ∈ code, instr.Plain) : ∀ {count m}, Among program g i own start count m → count ≤ code.length →
       (m.wave g i).status = .running ∧ ∃ rest, rest.length + count = code.length ∧ (∀ instr ∈ rest, instr.Plain) ∧
-        PlacedAt program (m.wave g i).pc rest stop from fun few => (here run (by omega)).1
+        PlacedAt program (m.wave g i).pc rest stop := by
   intro count m run
   induction run with
   | start => exact fun _ => ⟨rests.running, code, rfl, plain, by rw [rests.pc]; exact placed⟩
@@ -169,6 +169,10 @@ theorem awake_expected : AwakeExpected Group waves := by
         have := mild (m.wave g i).regs ((m.wave g i).pc + size)
         rw [effect] at this
         exact this.elim
+
+theorem awake_expected : AwakeExpected Group waves := by
+  intro program g i own start code pc stop placed rests plain issued m run few
+  exact (Among.ahead placed rests plain run (by omega)).1
 
 theorem fair_loop_expected : FairLoopExpected Group waves := by
   intro program g i own run from' reached count top branch size offset state post runs fetch back body rests holds

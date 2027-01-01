@@ -340,10 +340,10 @@ theorem alloc_expected : AllocExpected Group waves := by
       (∀ byte, byte < place ∨ place + 4 ≤ byte → after.global byte = before.global byte) ∧
       ∃ p < 16, AllocRegs.Found which units (columnWord before place) (((run k).wave g i).regs.sgpr c.best) (columnWord after place) ∧
         ((run k).wave g i).regs.sgpr c.best = BitVec.ofNat 32 p
-  have turns : ∀ k, from' ≤ k → state k → Goes program g i run k True fun n => k < n ∧ (won n ∨ state n ∧ ¬late k) := by
+  have turns : ∀ k, from' ≤ k → state k → Goes program g i run k (branch + size) True fun n => k < n ∧ (won n ∨ state n ∧ ¬late k) := by
     rintro k after ⟨rests', keeps⟩
-    refine (tries (which := which) apart known steps body rests' (ready.keep apart keeps (List.Subset.refl _) (List.Subset.refl _))).goes.append
-      fun m from₁ there => ?_
+    refine (tries (which := which) apart known steps body rests' (ready.keep apart keeps (List.Subset.refl _) (List.Subset.refl _))).goes body |>.append
+      (by omega) fun m from₁ there => ?_
     obtain ⟨rests₁, seen, swap, tried⟩ := there
     refine (Goes.branch steps fetch rests₁).weaken fun n from₂ there => ?_
     obtain ⟨later, rests₂, regs⟩ := there
@@ -374,15 +374,15 @@ theorem alloc_expected : AllocExpected Group waves := by
         rw [scc] at open'
         cases open'
       | none never => exact no_lowest columns known never (room live columns)
-  have goes : Goes program g i run from' (∃ reached, ∀ k, reached ≤ k → columnWord (run k) place = columnWord (run reached) place ∧
+  have goes : Goes program g i run from' stop (∃ reached, ∀ k, reached ≤ k → columnWord (run k) place = columnWord (run reached) place ∧
       Roomy which (32 * units) (columnWord (run k) place) ∧ ∃ live, Columns live (columnWord (run k) place)) behind := by
-    refine ((Goes.loop turns ⟨rests, (Keeps.refl _).mono (by simp) (by simp)⟩).weaken (fun _ _ holds => holds) fun ends => ?_).append
+    refine ((Goes.loop turns ⟨rests, (Keeps.refl _).mono (by simp) (by simp)⟩).weaken (fun _ _ holds => holds) fun ends => ?_).append last.rises
       fun k after there => ?_
     · obtain ⟨reached, always⟩ := ends
       exact ⟨reached, fun k from_ k' from' => ⟨(always k' (by omega)).1.trans (always k from_).1.symm, (always k' (by omega)).2⟩⟩
     · obtain ⟨rests₁, keeps, before, after', takes, lds, other, p, small, found, best⟩ := there
       obtain ⟨r, line, value, keeps'⟩ := scalar_step .lshlB32 c.best (.reg c.best) (.lit 5) ((run k).wave g i).regs
-      refine (Comes.line line steps last rests₁ rfl).goes.weaken fun n from_ there => ?_
+      refine ((Comes.line line steps last rests₁ rfl).goes last).weaken fun n from_ there => ?_
       obtain ⟨rests₂, regs⟩ := there
       rw [← regs] at value keeps'
       have first : (((run n).wave g i).regs.sgpr c.best).toNat = 32 * p := by
@@ -410,7 +410,7 @@ theorem alloc_expected : AllocExpected Group waves := by
           exact ⟨fits, least, rfl⟩
         | none => have := AllocRegs.not_all small; rw [same] at this; exact absurd this (by decide)
       exact ⟨lowest_of columns known small fits least, new ▸ columns.alloc known small fits⟩
-  refine ⟨fun k after => (goes.safe k after).imp_left fun ⟨k', _, before, there⟩ => ⟨k', before, there⟩, fun fair ends => ?_⟩
+  refine ⟨fun k after => (goes.safe k after).imp (fun ⟨k', _, before, there⟩ => ⟨k', before, there⟩) And.left, fun fair ends => ?_⟩
   obtain ⟨k, -, there⟩ := goes.fair fair ends
   exact ⟨k, there⟩
 

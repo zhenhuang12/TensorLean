@@ -199,35 +199,58 @@ theorem Single.writes {r r' : Regs} {lane : Fin 64} {dst : Nat} {value : Fin 64 
 theorem Keeps.lane {r r' : Regs} {vregs sregs : List Nat} (keeps : Keeps r r' vregs sregs) (register : Nat) (outside : register ∉ vregs)
     (lane : Fin 64) : (r'.vgpr register)[lane] = (r.vgpr register)[lane] := by rw [keeps.1 register outside]
 
-/-- The wave stays running until `goal` holds at some step. In a fair run that step comes if `ends` holds. -/
-structure Goes (program : Program) (g : Group) (i : Fin waves) (run : Nat → Machine Group waves) (from' : Nat) (ends : Prop)
+theorem PlacedAt.rises {code : List Instr} {pc stop : Nat} (placed : PlacedAt program pc code stop) : pc ≤ stop := by
+  induction placed with
+  | nil => exact le_rfl
+  | cons _ _ ih => omega
+
+theorem PlacedAt.unique {code : List Instr} {pc stop stop' : Nat} (left : PlacedAt program pc code stop) (right : PlacedAt program pc code stop') :
+    stop = stop' := by
+  induction left with
+  | nil => cases right; rfl
+  | cons fetch _ ih =>
+    cases right with
+    | cons fetch' right =>
+      cases fetch.symm.trans fetch'
+      exact ih right
+
+/-- The wave runs, and is at an address up to `high`, until `goal` holds at some step. In a fair run that step comes if `ends` holds. -/
+structure Goes (program : Program) (g : Group) (i : Fin waves) (run : Nat → Machine Group waves) (from' high : Nat) (ends : Prop)
     (goal : Nat → Prop) : Prop where
-  safe : ∀ n, from' ≤ n → (∃ k, from' ≤ k ∧ k ≤ n ∧ goal k) ∨ ((run n).wave g i).status = .running
+  safe : ∀ n, from' ≤ n → (∃ k, from' ≤ k ∧ k ≤ n ∧ goal k) ∨ ((run n).wave g i).status = .running ∧ ((run n).wave g i).pc ≤ high
   fair : Machine.Fair program run → ends → ∃ k, from' ≤ k ∧ goal k
 
-theorem Comes.goes {run : Nat → Machine Group waves} {from' pc : Nat} {code : List Instr} {ends : Prop} {goal : Nat → Prop}
-    (comes : Comes program g i run from' pc code goal) : Goes program g i run from' ends goal :=
-  ⟨fun n later => (comes.safe n later).imp_right fun inside => inside.1, fun fair _ => comes.fair fair⟩
+theorem inside_low {pc stop : Nat} {code : List Instr} {w : Wave} (placed : PlacedAt program pc code stop) (inside : Inside program pc code w) :
+    w.status = .running ∧ w.pc ≤ stop := by
+  obtain ⟨running, passed, ⟨rest, rfl⟩, here⟩ := inside
+  obtain ⟨middle, first, second⟩ := placed.split
+  cases first.unique here
+  exact ⟨running, second.rises⟩
 
-theorem Goes.here {run : Nat → Machine Group waves} {from' : Nat} {ends : Prop} {goal : Nat → Prop} (holds : goal from') :
-    Goes program g i run from' ends goal :=
+theorem Comes.goes {run : Nat → Machine Group waves} {from' pc stop : Nat} {code : List Instr} {ends : Prop} {goal : Nat → Prop}
+    (comes : Comes program g i run from' pc code goal) (placed : PlacedAt program pc code stop) : Goes program g i run from' stop ends goal :=
+  ⟨fun n later => (comes.safe n later).imp_right (inside_low placed), fun fair _ => comes.fair fair⟩
+
+theorem Goes.here {run : Nat → Machine Group waves} {from' high : Nat} {ends : Prop} {goal : Nat → Prop} (holds : goal from') :
+    Goes program g i run from' high ends goal :=
   ⟨fun _ later => .inl ⟨from', le_rfl, later, holds⟩, fun _ _ => ⟨from', le_rfl, holds⟩⟩
 
-theorem Goes.append {run : Nat → Machine Group waves} {from' : Nat} {ends : Prop} {between goal : Nat → Prop}
-    (left : Goes program g i run from' ends between) (right : ∀ k, from' ≤ k → between k → Goes program g i run k ends goal) :
-    Goes program g i run from' ends goal := by
+theorem Goes.append {run : Nat → Machine Group waves} {from' high high' : Nat} {ends : Prop} {between goal : Nat → Prop}
+    (left : Goes program g i run from' high ends between) (more : high ≤ high')
+    (right : ∀ k, from' ≤ k → between k → Goes program g i run k high' ends goal) : Goes program g i run from' high' ends goal := by
   refine ⟨fun n later => ?_, fun fair done => ?_⟩
-  · rcases left.safe n later with ⟨k, after, before, holds⟩ | running
+  · rcases left.safe n later with ⟨k, after, before, holds⟩ | ⟨running, low⟩
     · exact ((right k after holds).safe n before).imp_left fun ⟨k', after', before', holds'⟩ => ⟨k', after.trans after', before', holds'⟩
-    · exact .inr running
+    · exact .inr ⟨running, low.trans more⟩
   · obtain ⟨k, after, holds⟩ := left.fair fair done
     obtain ⟨k', after', holds'⟩ := (right k after holds).fair fair done
     exact ⟨k', after.trans after', holds'⟩
 
-theorem Goes.weaken {run : Nat → Machine Group waves} {from' : Nat} {ends ends' : Prop} {goal goal' : Nat → Prop}
-    (goes : Goes program g i run from' ends goal) (weaker : ∀ k, from' ≤ k → goal k → goal' k) (more : ends' → ends := by exact id) :
-    Goes program g i run from' ends' goal' :=
-  ⟨fun n later => (goes.safe n later).imp_left fun ⟨k, after, before, holds⟩ => ⟨k, after, before, weaker k after holds⟩,
+theorem Goes.weaken {run : Nat → Machine Group waves} {from' high high' : Nat} {ends ends' : Prop} {goal goal' : Nat → Prop}
+    (goes : Goes program g i run from' high ends goal) (weaker : ∀ k, from' ≤ k → goal k → goal' k) (more : ends' → ends := by exact id)
+    (most : high ≤ high' := by exact le_rfl) : Goes program g i run from' high' ends' goal' :=
+  ⟨fun n later => (goes.safe n later).imp (fun ⟨k, after, before, holds⟩ => ⟨k, after, before, weaker k after holds⟩) fun low =>
+      ⟨low.1, low.2.trans most⟩,
     fun fair done => let ⟨k, after, holds⟩ := goes.fair fair (more done); ⟨k, after, weaker k after holds⟩⟩
 
 /-- A row in one execution. Nobody else writes the bytes of `own` from step `from'` on. -/
@@ -236,7 +259,7 @@ theorem Performs.goes {run : Nat → Machine Group waves} {from' pc stop : Nat} 
     (plain : ∀ instr ∈ code, instr.Plain) (steps : ∀ k, (run k).Step program (run (k + 1)))
     (same : ∀ k, from' ≤ k → (run (k + 1)).wave g i = (run k).wave g i → OwnSame own g (run k) (run (k + 1)))
     (placed : PlacedAt program pc code stop) (rests : Rests g i pc (run from')) :
-    Goes program g i run from' ends fun n => Rests g i stop (run n) ∧ ∃ mid, (run from').Reachable program mid ∧ mid.Reachable program (run n) ∧
+    Goes program g i run from' stop ends fun n => Rests g i stop (run n) ∧ ∃ mid, (run from').Reachable program mid ∧ mid.Reachable program (run n) ∧
       (run n).wave g i = mid.wave g i ∧ OwnSame own g mid (run n) ∧ post mid := by
   have reaches := performs pc stop placed rests
   have awake := awake_expected program g i own (run from') code pc stop placed rests plain
@@ -252,7 +275,7 @@ theorem Performs.goes {run : Nat → Machine Group waves} {from' pc stop : Nat} 
         ∃ issued < code.length, Among program g i own (run from') issued (run n) from by
       rcases inside with ⟨k, after, before, here⟩ | ⟨issued, few, here⟩
       · exact .inl ⟨k, after, before, finish k here⟩
-      · exact .inr (awake _ _ here few)
+      · exact .inr ⟨awake _ _ here few, let ⟨_, _, _, _, ahead⟩ := Among.ahead placed rests plain here (by omega); ahead.rises⟩
     induction n, later using Nat.le_induction with
     | base =>
       rcases Nat.eq_zero_or_pos code.length with zero | some_
@@ -278,7 +301,7 @@ theorem run_reachable {run : Nat → Machine Group waves} (steps : ∀ k, (run k
 /-- The branch that closes a loop. -/
 theorem Goes.branch {run : Nat → Machine Group waves} {k branch size : Nat} {offset : Int} {ends : Prop}
     (steps : ∀ k, (run k).Step program (run (k + 1))) (fetch : program branch = some (.cbranch .scc1 offset, size)) (rests : Rests g i branch (run k)) :
-    Goes program g i run k ends fun n => k < n ∧
+    Goes program g i run k (branch + size) ends fun n => k < n ∧
       Rests g i (if ((run k).wave g i).regs.scc then ((branch + size : Nat) + offset).toNat else branch + size) (run n) ∧
       ((run n).wave g i).regs = ((run k).wave g i).regs := by
   let w := (run k).wave g i
@@ -288,8 +311,8 @@ theorem Goes.branch {run : Nat → Machine Group waves} {k branch size : Nat} {o
     rw [rests.pc]
     simp only [Instr.effect, Cond.eval]
     rfl
-  refine (Comes.issue (w := w) steps fetch rfl rests.running rests.pc rests.idle (.regs rests.running fetch' effect) fun next issue => ?_).goes.weaken
-    fun n _ there => ?_
+  refine (Comes.issue (w := w) steps fetch rfl rests.running rests.pc rests.idle (.regs rests.running fetch' effect) fun next issue => ?_).weaken
+    (fun n _ there => ?_) |>.goes (.cons fetch (.nil _))
   · cases issue with
     | regs _ fetch'' effect' =>
       cases fetch'.symm.trans fetch''
@@ -302,12 +325,12 @@ theorem Goes.branch {run : Nat → Machine Group waves} {k branch size : Nat} {o
     exact ⟨later, ⟨by rw [same]; exact rests.running, by rw [same], by rw [same]; exact rests.idle⟩, by rw [same]; rfl⟩
 
 /-- A loop. Each turn ends the loop, or comes back to the top if it began before the time from which on `late` holds. -/
-theorem Goes.loop {run : Nat → Machine Group waves} {from' : Nat} {state goal late : Nat → Prop}
-    (turn : ∀ k, from' ≤ k → state k → Goes program g i run k True fun n => k < n ∧ (goal n ∨ state n ∧ ¬late k)) (first : state from') :
-    Goes program g i run from' (∃ reached, ∀ k, reached ≤ k → late k) goal := by
+theorem Goes.loop {run : Nat → Machine Group waves} {from' high : Nat} {state goal late : Nat → Prop}
+    (turn : ∀ k, from' ≤ k → state k → Goes program g i run k high True fun n => k < n ∧ (goal n ∨ state n ∧ ¬late k)) (first : state from') :
+    Goes program g i run from' high (∃ reached, ∀ k, reached ≤ k → late k) goal := by
   constructor
   · suffices all : ∀ left n k, from' ≤ k → state k → k ≤ n → n - k ≤ left →
-        (∃ k, from' ≤ k ∧ k ≤ n ∧ goal k) ∨ ((run n).wave g i).status = .running from fun n later => all _ n from' le_rfl first later le_rfl
+        (∃ k, from' ≤ k ∧ k ≤ n ∧ goal k) ∨ ((run n).wave g i).status = .running ∧ ((run n).wave g i).pc ≤ high from fun n later => all _ n from' le_rfl first later le_rfl
     intro left
     induction left with
     | zero =>
