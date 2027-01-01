@@ -152,7 +152,8 @@ theorem correct_mono {Group : Type} [DecidableEq Group] {waves : ℕ} {program :
     · exact fun k small => readable _ (inside k small)
     · exact le_trans inside lds
   refine ⟨fun m reachable g i faulty => correct.no_fault m reachable g i ?_, correct.races,
-    correct.progress, correct.terminates, fun m reachable done => implied _ (correct.result m reachable done)⟩
+    correct.progress, correct.terminates, fun m reachable done => implied _ (correct.result m reachable done),
+    fun m reachable done memory left => implied _ (correct.leaves m reachable done memory left)⟩
   obtain ⟨running, fault⟩ := faulty
   refine ⟨running, ?_⟩
   cases next : program (m.wave g i).pc with

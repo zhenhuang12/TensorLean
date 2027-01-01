@@ -422,6 +422,7 @@ def sharedResult (swapped : Bool) : Completion where
   order space := match space with
     | .global => (turnOrder swapped).map fun lane => (0, BitVec.ofNat 32 lane)
     | .lds => []
+  base := zero
 
 def sharedMiddle (swapped : Bool) : Machine Unit 1 :=
   sharedIssued.complete () 0 (.lanewise sharedAtomic) { regs := sharedRegs, pc := 1 }
@@ -435,7 +436,7 @@ theorem shared_middle (swapped : Bool) :
       (size := 1) (queue := .vm) (op := .lanewise sharedAtomic) rfl rfl
       (wideAtomic_effect (location := sharedLocation) rfl rfl .cmpswap none 4 8 1)
   refine .step (.step .start (.issue () 0 issue)) (.completeVm () 0 (rest := []) rfl
-    { views := fun plain => absurd rfl (plain sharedAtomic), turns := ?_, order := fun space => ?_ })
+    { views := fun plain => absurd rfl (plain sharedAtomic), turns := ?_, base := fun _ => .inl rfl, order := fun space => ?_ })
   · rintro atomic same _ lane
     cases same
     change sharedAtomic.run zero _ = sharedAtomic.run zero _

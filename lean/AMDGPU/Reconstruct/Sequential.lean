@@ -69,7 +69,7 @@ theorem read_unique_expected : ReadUniqueExpected := by
   obtain rfl := Pending.reads_space read
   let views : Nat → Fin 64 → Memory :=
     fun _ _ byte => if byte = address + k then value else m.memory g op.space byte
-  let result : Completion := { views := views, order := op.arrived views }
+  let result : Completion := { views := views, order := op.arrived views, base := m.global }
   have holds := (inv.wave g i).holds valid.toWith member
   have together := holds.together
   have plain : op.isAtomic = false := by
@@ -79,7 +79,7 @@ theorem read_unique_expected : ReadUniqueExpected := by
     | _ => rfl
   have allowed : m.Allows g op result := by
     refine ⟨fun _ _ _ byte => ?_, fun atomic same => absurd same (together atomic),
-      fun _ => .refl _⟩
+      fun _ => .inl rfl, fun _ => .refl _⟩
     by_cases same : byte = address + k
     · subst same; simpa only [result, views, ite_true] using visible
     · simp only [result, views, ite_eq_right same]; exact .inl rfl
@@ -121,7 +121,9 @@ theorem Inv.sequential (valid : P.Valid program access start path) {interval n}
       | rmw => rfl
       | lanewise lanes => exact absurd rfl (holds.together lanes)
       | _ => cases atomic
-  simp only [Machine.complete, global, lds, regs]
+  have found := allowed.found fun atomic _ => valid.toWith.settles inv.coherent holds atomic
+  have found' := coherent.found fun atomic _ => valid.toWith.settles inv.coherent holds atomic
+  simp only [Machine.complete, found, found', Machine.memory, global, lds, regs]
 
 theorem sequential_expected : SequentialExpected := by
   intro Group _ _ waves P program access start m m' path valid reachable agent

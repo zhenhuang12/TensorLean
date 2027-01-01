@@ -111,6 +111,18 @@ theorem Allows.frame {m : Machine Group waves} {g : Group} {op : Pending} {resul
     have := (allowed.2.2 entry member).2
     omega
 
+omit [DecidableEq Group] in
+/-- A byte that the operation does not write keeps its value, whatever memory an atomic operation finds. -/
+theorem Allows.kept {m : Machine Group waves} {g : Group} {op : Pending} {result : Completion}
+    (chosen : m.Allows g op result) {byte : Nat} (quiet : ¬op.WritesAt .global byte) :
+    op.land (m.found g op result .global) (result.order .global) byte = m.global byte := by
+  rw [Pending.land_apart (chosen.order .global) _ quiet]
+  cases atomic : op.isAtomic with
+  | false => simp only [found, atomic, Bool.cond_false]
+  | true =>
+    simp only [found, atomic, Bool.cond_true]
+    exact (chosen.base byte).resolve_right fun held => quiet held.1
+
 /-- Without faults memory outside the writable bytes and the LDS allocation keeps its value. -/
 theorem frame_of_no_fault {start m : Machine Group waves} (launched : start.Launched)
     (no_fault : ∀ m, Reachable program start m → ∀ g i, ¬(m.wave g i).Faulty program access)
@@ -129,8 +141,11 @@ theorem frame_of_no_fault {start m : Machine Group waves} (launched : start.Laun
           (m.complete g i op rest result).lds h byte = start.lds h byte := by
       intro g i op rest result member chosen
       refine ⟨fun byte denied => ?_, fun h byte past => ?_⟩
-      · exact ((chosen.frame (allowed g i op member) m.global byte).1 denied).trans
-          (ih.1 byte denied)
+      · refine (chosen.kept ?_).trans (ih.1 byte denied)
+        rintro ⟨entry, member', low, high⟩
+        refine denied ?_
+        have := ((allowed g i op member).2.1 entry member').2 (byte - entry.1) (by omega)
+        rwa [Nat.add_sub_cancel' low] at this
       · simp only [complete, setWave]
         by_cases same : h = g
         · subst same
@@ -169,7 +184,7 @@ theorem changed_expected : ChangedExpected := by
       | global =>
         refine ⟨m, before, h, i, nofun, op, member, ?_⟩
         by_contra apart
-        exact same (Pending.land_apart (chosen.order .global) m.global apart)
+        exact same (chosen.kept apart)
       | lds =>
         by_cases group : g = h
         · subst group
@@ -187,9 +202,10 @@ theorem changed_expected : ChangedExpected := by
 theorem post_expected : PostExpected := by
   intro Group _ waves program access start final bound post correct
   have ends := correct.finishes .start
-  refine ⟨ends, fun holds m reached done => correct.result m reached done ▸ holds, fun all => ?_⟩
+  refine ⟨ends, fun holds m reached done memory leaves => correct.leaves m reached done memory leaves ▸ holds,
+    fun all => ?_⟩
   obtain ⟨last, reached, done⟩ := ends
-  exact correct.result last reached done ▸ all last reached done
+  exact correct.result last reached done ▸ all last reached done _ last.leaves_global
 
 theorem final_unique_expected : FinalUniqueExpected := by
   intro Group _ waves program access start first second bound bound' one two

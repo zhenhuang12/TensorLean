@@ -165,24 +165,48 @@ end Atomic
 
 theorem Machine.lanewise_expected : Machine.LanewiseExpected := by
   intro Group waves m g op
-  refine ⟨fun result allowed => ?_, fun lanes perm => ?_⟩
-  · refine ⟨lanesOf (result.order op.space), ?_, rfl, ?_⟩
+  refine ⟨fun result allowed => ?_, fun memory lanes finds perm => ?_⟩
+  · refine ⟨m.found g (.lanewise op) result op.space, lanesOf (result.order op.space), ?_, ?_, rfl, ?_⟩
+    · intro byte
+      have named : (Pending.lanewise op).space = op.space := rfl
+      rw [named]
+      cases op.space with
+      | lds => exact .inl rfl
+      | global => exact (allowed.base byte).imp id fun held => ⟨rfl, held⟩
     · have := (allowed.order op.space).map fun entry => (Fin.ofNat 64 entry.2.toNat : Fin 64)
       rw [show Pending.arrived _ op.space (.lanewise op) = _ from op.written_turns] at this
       exact this.trans (.of_eq (op.lanesOf_turns op.lanes))
     · simp only [Pending.loaded, Atomic.regWrites]
       exact congrArg op.results (funext fun lane => allowed.turns op rfl 0 lane)
-  · refine ⟨{ views := fun _ lane => op.run (m.memory g op.space) (lanes.takeWhile (· ≠ lane))
-              order := fun space => if space = op.space then lanes.map op.turn else [] },
-      ⟨fun plain => absurd rfl (plain op), ?_, fun space => ?_⟩, ?_, rfl⟩
+  · let result : Completion :=
+      { views := fun _ lane => op.run memory (lanes.takeWhile (· ≠ lane))
+        order := fun space => if space = op.space then lanes.map op.turn else []
+        base := if op.space = .global then memory else m.global }
+    have found : m.found g (.lanewise op) result op.space = memory := by
+      cases space : op.space with
+      | global => simp [found, result, space, Pending.isAtomic]
+      | lds =>
+        refine funext fun byte => ?_
+        have same := (finds byte).resolve_right fun ⟨global, _⟩ => by
+          rw [show op.space = .global from global] at space; cases space
+        rw [same, show (Pending.lanewise op).space = .lds from space]
+        rfl
+    refine ⟨result, ⟨fun plain => absurd rfl (plain op), ?_, fun byte => ?_, fun space => ?_⟩, ?_, rfl⟩
     · rintro _ ⟨rfl⟩ k lane
-      simp only [Pending.space, ite_true, op.lanesOf_turns]
+      rw [show (Pending.lanewise op).space = op.space from rfl, found]
+      simp only [result, ite_true, op.lanesOf_turns]
+    · by_cases space : op.space = .global
+      · simp only [result, ite_eq_left space]
+        refine (finds byte).imp (fun same => same.trans ?_) fun h => h.2
+        rw [show (Pending.lanewise op).space = .global from space]; rfl
+      · exact .inl (by simp only [result, ite_eq_right space])
     · by_cases here : space = op.space
       · subst here
         rw [show Pending.arrived _ op.space (.lanewise op) = _ from op.written_turns]
-        simpa only [ite_true] using perm.map op.turn
-      · simp [Pending.arrived, Pending.written, here, Ne.symm here]
-    · simp only [Pending.land, ite_true, op.lanesOf_turns]
+        simpa only [result, ite_true] using perm.map op.turn
+      · simp [result, Pending.arrived, Pending.written, here, Ne.symm here]
+    · rw [found]
+      simp only [Pending.land, result, ite_true, op.lanesOf_turns]
 
 theorem Machine.commuting_expected : Machine.CommutingExpected := by
   intro op space kind writes found

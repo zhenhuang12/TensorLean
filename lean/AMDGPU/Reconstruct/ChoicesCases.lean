@@ -237,7 +237,7 @@ def issued : Machine Unit 1 := start.setWave () 0 { regs, pc := 1, lgkm := [shar
 
 /-- The words land with lane 0 last. -/
 def swapped : Completion := ⟨fun _ _ => issued.lds (), fun space =>
-  if space = .lds then [(0, 2), (0, 1)] else []⟩
+  if space = .lds then [(0, 2), (0, 1)] else [], issued.global⟩
 
 def landed : Machine Unit 1 := issued.complete () 0 share { regs, pc := 1 } swapped
 
@@ -247,7 +247,7 @@ theorem reaches_issued : Machine.Reachable program start issued :=
 
 theorem reaches_landed : Machine.Reachable program start landed := by
   refine .step reaches_issued (.completeLgkm () 0 (before := []) (after := []) rfl
-    (.inr (by simp)) ⟨fun _ _ _ _ => .inl rfl, fun _ => nofun, fun space => ?_⟩)
+    (.inr (by simp)) ⟨fun _ _ _ _ => .inl rfl, fun _ => nofun, fun _ => .inl rfl, fun space => ?_⟩)
   cases space with
   | global => exact .refl _
   | lds => exact .swap _ _ _
@@ -281,19 +281,22 @@ open EitherLane in
 theorem either_lane_expected : EitherLaneExpected := by
   have correct := choices_expected _ _ _ _ _ _ _ _ _ 7 (fun _ _ _ => Nat.le_refl _) family
   obtain ⟨bound, correct⟩ := correct
-  refine ⟨program, access, start, ⟨bound, { correct with
-    races := fun m r g i h j different a ha b hb space byte shared conflict => ?_
-    result := fun m r finished => ?_ }⟩, ?_⟩
-  · rcases correct.races m r g i h j different a ha b hb space byte shared conflict with
-      ⟨-, ⟨_, cell⟩, -⟩ | ⟨-, _, ⟨_, _, _, joint, -⟩, -⟩
-    · exact absurd rfl cell
-    · cases joint
-  · obtain ⟨c, outcome⟩ := correct.result m r finished
-    have final : m.global = (plan c).globalEnd := funext fun byte => outcome.1 byte rfl
+  have holds (memory : Memory) (ends : ∃ c, (plan c).Outcome cells memory) :
+      (fun memory => memory.read 0 = 1 ∨ memory.read 0 = 2) memory := by
+    obtain ⟨c, outcome⟩ := ends
+    have final : memory = (plan c).globalEnd := funext fun byte => outcome.1 byte rfl
     rw [final]
     clear outcome final
     revert c
     decide +kernel
+  refine ⟨program, access, start, ⟨bound, { correct with
+    races := fun m r g i h j different a ha b hb space byte shared conflict => ?_
+    result := fun m r finished => holds _ (correct.result m r finished)
+    leaves := fun m r finished memory left => holds _ (correct.leaves m r finished memory left) }⟩, ?_⟩
+  · rcases correct.races m r g i h j different a ha b hb space byte shared conflict with
+      ⟨-, ⟨_, cell⟩, -⟩ | ⟨-, _, ⟨_, _, _, joint, -⟩, -⟩
+    · exact absurd rfl cell
+    · cases joint
   · intro value member
     rcases List.mem_cons.mp member with rfl | member
     · exact reaches_value reaches_landed (schedule := rest) (by decide +kernel)
