@@ -3,11 +3,14 @@ import AMDGPU.Lowering.Instr.AsyncCopySpec
 import AMDGPU.Lowering.Instr.BulkSpec
 import AMDGPU.Lowering.Instr.ByteFloatSpec
 import AMDGPU.Lowering.Instr.CopyGroupsSpec
+import AMDGPU.Lowering.Instr.ClusterRowsSpec
+import AMDGPU.Lowering.Instr.ClusterSyncSpec
 import AMDGPU.Lowering.Instr.ConvertFloatSpec
 import AMDGPU.Lowering.Instr.ConvertOnceSpec
 import AMDGPU.Lowering.Instr.CountBarrierSpec
 import AMDGPU.Lowering.Instr.DivideDoubleSpec
 import AMDGPU.Lowering.Instr.DivideFloatSpec
+import AMDGPU.Lowering.Instr.DivergeSpec
 import AMDGPU.Lowering.Instr.DoubleOrderSpec
 import AMDGPU.Lowering.Instr.EncodableSpec
 import AMDGPU.Lowering.Instr.GuardLoopSpec
@@ -19,7 +22,9 @@ import AMDGPU.Lowering.Instr.MathRowsSpec
 import AMDGPU.Lowering.Instr.MatrixRowsSpec
 import AMDGPU.Lowering.Instr.SwapLoopSpec
 import AMDGPU.Lowering.Instr.Max3RowsSpec
+import AMDGPU.Lowering.Instr.NarrowSpec
 import AMDGPU.Lowering.Instr.OcpBytesSpec
+import AMDGPU.Lowering.Instr.OnceRowsSpec
 import AMDGPU.Lowering.Instr.PairRowsSpec
 import AMDGPU.Lowering.Instr.PollSpec
 import AMDGPU.Lowering.Instr.QuadBitsSpec
@@ -215,6 +220,7 @@ def text (label : String) : Instr → Option String
       | .cvtF32F16 => "v_cvt_f32_f16" | .cvtF16F32 => "v_cvt_f16_f32" | .cvtF32I32 => "v_cvt_f32_i32"
       | .cvtF32U32 => "v_cvt_f32_u32" | .cvtI32F32 => "v_cvt_i32_f32" | .cvtU32F32 => "v_cvt_u32_f32"
       | .floor => "v_floor_f32" | .ceil => "v_ceil_f32" | .trunc => "v_trunc_f32" | .rndne => "v_rndne_f32"
+      | .cvtF32Bf16 => "v_cvt_f32_bf16"
     some s!"{name} v{dst}, {fsrc a}"
   | .fop2 _ op dst a b => do
     let name ← match op with
@@ -413,11 +419,20 @@ def printFloats (target : Target) : IO Unit := do
   for op in [ElementOp.fma, .add, .sub, .mul] do
     for sat in [false, true] do
       let suffix := if sat then "_sat" else ""
-      for element in [Element.f32, .f16, .bf16, .f64] do
-        printValue target s!"{operationName op}_{elementName element}{suffix}" (elementCode target op element sat 54 a b c 64 36)
+      let sources := [a.1, b.1, c.1].take (OnceOp.fused op).arity
+      let single := match op with
+        | .fma => .fop3 target .fma 54 ⟨a.1, false⟩ ⟨b.1, false⟩ ⟨c.1, false⟩
+        | .add => FloatBinary.add.instr target 54 a.1 b.1
+        | .sub => FloatBinary.sub.instr target 54 a.1 b.1
+        | .mul => FloatBinary.mul.instr target 54 a.1 b.1
+      printValue target s!"{operationName op}_f32{suffix}" (single :: if sat then
+        [.fop2 target .max 54 ⟨.vgpr 54, false⟩ ⟨.scalar (.lit 0), false⟩,
+          .fop2 target .min 54 ⟨.vgpr 54, false⟩ ⟨.scalar (.lit 0x3f800000), false⟩] else [])
+      printValue target s!"{operationName op}_f64{suffix}" (elementCode target op .f64 sat 54 a b c 64 36)
       for element in [Element.f16, .bf16] do
-        printValue target s!"{operationName op}_{elementName element}x2{suffix}"
-          (packedCode target op element sat 54 a.1 b.1 c.1 64 36)
+        let code := (OnceOp.fused op).code target element sat
+        printValue target s!"{operationName op}_{elementName element}{suffix}" (code 64 36 54 sources)
+        printValue target s!"{operationName op}_{elementName element}x2{suffix}" (halvesRow (code 70 36) 54 64 sources)
       printValue target s!"{operationName op}_f32x2{suffix}" (pairCodeOf target op sat 54 a b c)
 
 def roundName : IntegerRound → String | .nearest => "rni" | .zero => "rzi" | .down => "rmi" | .up => "rpi"
@@ -462,10 +477,15 @@ def printConversions (target : Target) : IO Unit := do
       printValue target s!"float_{signedName signed}32_{elementName result}" (fromIntegerCode target signed result 54 a 64 36)
     for result in [RegWidth.w16, .w32, .w64] do
       printCode target s!"byte_{signedName signed}8_{result.bits}" (convertByte signed result) 1
-  for element in single do
-    printValue target s!"div_{elementName element}" (divideCode target element false 54 a b 64 36)
+  for sat in [false, true] do
+    let suffix := if sat then "_sat" else ""
+    for element in single do
+      printValue target s!"div_{elementName element}{suffix}" (OnceOp.div.code target element sat 64 36 54 [a, b])
+    for element in short do
+      printValue target s!"div_{elementName element}x2{suffix}" (halvesRow (OnceOp.div.code target element sat 70 36) 54 64 [a, b])
+    printValue target s!"div_f32x2{suffix}"
+      (pairRow (OnceOp.div.code target .f32 sat 66 36) 54 64 [.vgpr 40, .vgpr 42] [.vgpr 41, .vgpr 43])
   for element in short do
-    printValue target s!"div_{elementName element}x2" (packedDivide target element 54 a b 64 36)
     let halves (name : String) (code : Code) := printValue target name (widenHalves target element 64 a b ++
       (halfPlacement 54 [] a b 64 36).instrs code)
     halves s!"minabs_{elementName element}" smallerHalf
@@ -474,7 +494,7 @@ def printConversions (target : Target) : IO Unit := do
     smallerMagnitude)
   printCode target "minabs_f64" smallerDouble 4
   let pairOperations := operations.map (fun (name, op) => (s!"unary_{name}_f32x2_f32x2", PairOp.unary op)) ++
-    [("div_f32x2", .div), ("minabs_f32x2", .smallerMagnitude), ("min_f32x2", .binary .min), ("max_f32x2", .binary .max)]
+    [("minabs_f32x2", .smallerMagnitude), ("min_f32x2", .binary .min), ("max_f32x2", .binary .max)]
   for (name, op) in pairOperations do
     printValue target name (pairRow (op.code target 64 36) 54 72 [.vgpr 40, .vgpr 42] [.vgpr 41, .vgpr 43])
   printValue target "packbytes" (packBytes target 54 64 a b)
@@ -485,7 +505,7 @@ def printConversions (target : Target) : IO Unit := do
 def printDoubles (target : Target) : IO Unit := do
   let rounds := [IntegerRound.nearest, .zero, .down, .up]
   let widths := [ShortWidth.w8, .w16, .w32]
-  printValue target "div_f64" (divideDouble target 54 40 42 64 36)
+  printValue target "div_f64" (divideExact target 54 40 42 64 36)
   printValue target "max3_f64" (doubleMax3 target 54 40 42 44 64)
   for element in [Element.f16, .bf16] do
     printValue target s!"max3_{elementName element}x2" (halfMax3 target element 54 40 42 44 64)
@@ -538,6 +558,14 @@ def printDoubles (target : Target) : IO Unit := do
   printValue target "ocppack_e4m3" (packOcp target .e4m3 54 64 (.vgpr 40) (.vgpr 42))
   printValue target "ocppack_e5m2" (packOcp target .e5m2 54 64 (.vgpr 40) (.vgpr 42))
   printValue target "ocpunpack_e4m3" (unpackOcp target 54 64 (.vgpr 40))
+
+/-- The binary rows of 8 and 16 bits. -/
+def printNarrow (target : Target) : IO Unit := do
+  for (name, op) in [("add", Binary.add), ("sub", .sub), ("mullo", .mulLo), ("mulhi", .mulHi), ("min", .min), ("max", .max), ("and", .and),
+      ("or", .or), ("xor", .xor), ("maxrelu", .maxRelu)] do
+    for signed in [false, true] do
+      for bits in [8, 16] do
+        printValue target s!"narrow_{name}_{signedName signed}{bits}" (narrowBinary op signed bits 54 (.vgpr 40) (.vgpr 44) 64 36)
 
 /-! Rows of a whole wave with memory, with the prefix `wave_`, for `isa_row_memory.py`. `v[40:41]` is a global address, `v42`
 is a shared address, further operands follow. Results start at `v56`, and a result predicate is `s[30:31]`. -/
@@ -628,6 +656,21 @@ def printSynchronization (target : Target) : IO Unit := do
       (.groupSize .y, 14), (.groupSize .z, 16)].zipIdx.flatMap fun ((hidden, offset), index) =>
     extentCode hidden offset (56 + index) 60 40
 
+def sizeName (size : Dim3) : String := s!"{size.x}x{size.y}x{size.z}"
+
+/-- The cluster registers, for clusters of several sizes. `s[42:44]` holds `%ctaid`. -/
+def printClusters (target : Target) : IO Unit := do
+  for size in [(⟨1, 1, 1⟩ : Dim3), ⟨2, 2, 1⟩, ⟨3, 1, 2⟩] do
+    let all := fun (register : GridAxis → ClusterRegister) => [GridAxis.x, .y, .z].map register
+    for (name, registers) in [("rank", [ClusterRegister.rank, .ranks]), ("inner", all .inner), ("extent", all .extent),
+        ("cluster", all .cluster)] do
+      printWave target s!"cluster_{name}_{sizeName size}"
+        (registers.zipIdx.flatMap fun (register, index) => register.code size 42 (56 + index) 64)
+    printWave target s!"cluster_count_{sizeName size}" <|
+      [(Lowering.HiddenArg.blockCount .x, 0, size.x), (.blockCount .y, 4, size.y), (.blockCount .z, 8, size.z)].zipIdx.flatMap
+        fun ((hidden, offset, c), index) =>
+          extentCode hidden offset 64 60 40 ++ (divideConstant c 64 ++ [.vop1 .mov (56 + index) (.vgpr 65)])
+
 def main (arguments : List String) : IO Unit := do
   let target ← match arguments with
     | ["gfx942"] => pure Target.gfx942
@@ -675,15 +718,23 @@ def main (arguments : List String) : IO Unit := do
     let copy : AsyncCopy := { size, srcSize := .vgpr 42, src := fun k => .global 40 k, dst := fun k => .lds 43 k
                               temp := 64, entry := 56, saved := 58, below := 60 }
     IO.println s!"cp_async_{size}\t{← printAll "cp_async" "" (padded target (copy.code turns))}"
+  -- `s[50:51]` holds the lanes that end, and the wave ends at `2` with its last lane.
+  IO.println s!"end_lanes\t{← printAll "end_lanes" "2f" (padded target (endLanes 56 54 50) ++ [.nop 1, .cbranch .scc0 0])}"
+  IO.println s!"announced\t{← printAll "announced" "" [waitAll]}"
   IO.println s!"group_wait\t{← printAll "group_wait" "" [groupWait 0]}"
+  IO.println s!"group_wait_2\t{← printAll "group_wait_2" "" [groupWait 2]}"
   -- Counter address `v[40:41]`, a one in `v42`, a zero in `v43`, the limit in `s50`.
   IO.println s!"arrive\t{← printAll "arrive" "" [.atomic .add none (.global 40 0) 42 0]}"
+  -- The same as a whole row, and the read of a word at `v[48:49]` that another workgroup has written.
+  IO.println s!"cluster_arrive\t{← printAll "cluster_arrive" "" [waitAll, arriveInstr 42 40]}"
+  IO.println s!"cluster_read\t{← printAll "cluster_read" "" [.atomic .add (some 50) (.global 48 0) 43 0, waitAll]}"
   printLoop "poll" [.nop 1] (pollTurn 43 44 40 52 (.reg 50) ++ [.cbranch .scc1 0]) [.nop 1]
   -- `barrier.sync id, count` with 2 arrivals in a round, which `s51` holds. Limit `v43`, address `v42`, a zero in `v44`.
   let barrier : CountRegs := { blank := 44, limit := 43, addr := 42, old := 46, expected := 51, s := 54, t := 55, base := 50 }
   printLoop "count_sync" (padded target (arriveCode (some 46) 43 42 ++ barrier.origin 2) ++ [.nop 1])
     (barrier.turn ++ [.cbranch .scc1 0]) [.nop 1]
   printQuads target
+  printNarrow target
   printFloats target
   printConversions target
   printDoubles target
@@ -691,3 +742,4 @@ def main (arguments : List String) : IO Unit := do
   printSwaps target
   printWarps target
   printSynchronization target
+  printClusters target

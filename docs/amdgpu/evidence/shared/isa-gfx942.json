@@ -1,5 +1,5 @@
 {
-  "utc": "2027-01-01T00:34:41.227097+00:00",
+  "utc": "2027-01-01T03:32:02.978128+00:00",
   "target": "gfx942",
   "target_id": "gfx942:sramecc+:xnack-",
   "cases_sha256": "0008c6486023b555481015ca1700202dad837cea034cec99dbf6dbaf15b53c6e",
@@ -6556,7 +6556,7 @@
           "lowest": -0.782712,
           "at": "0xbfe00325",
           "highest": 0.738527,
-          "at_highest": "0x3f5ff28e"
+          "at_highest": "0x3feff947"
         },
         "steps_from_correctly_rounded": {
           "largest": 1,
@@ -6603,13 +6603,13 @@
         "correctly_rounded": 1080036904,
         "error_from_exact_ulp": {
           "lowest": -0.999959,
-          "at": "0x01f7421d",
+          "at": "0x0177421d",
           "highest": 0.977976,
           "at_highest": "0x3f7a840f"
         },
         "steps_from_correctly_rounded": {
           "largest": 1,
-          "at": "0x02000017"
+          "at": "0x02680012"
         },
         "result_below_normal_range": {
           "operands": 0,
@@ -6652,13 +6652,13 @@
         "correctly_rounded": 3775430234,
         "error_from_exact_ulp": {
           "lowest": -0.881809,
-          "at": "0x82037bf0",
+          "at": "0x80837bf0",
           "highest": 0.881809,
-          "at_highest": "0x00837bf0"
+          "at_highest": "0x03037bf0"
         },
         "steps_from_correctly_rounded": {
           "largest": 1,
-          "at": "0x00c40002"
+          "at": "0x030c0002"
         },
         "result_below_normal_range": {
           "operands": 33554430,
@@ -6703,11 +6703,11 @@
           "lowest": -0.923644,
           "at": "0x025ff71c",
           "highest": 0.549859,
-          "at_highest": "0x012ff817"
+          "at_highest": "0x032ff817"
         },
         "steps_from_correctly_rounded": {
           "largest": 1,
-          "at": "0x02000002"
+          "at": "0x03000002"
         },
         "result_below_normal_range": {
           "operands": 0,
@@ -6750,13 +6750,13 @@
         "correctly_rounded": 1895558947,
         "error_from_exact_ulp": {
           "lowest": -0.863561,
-          "at": "0x01abfde5",
+          "at": "0x02abfde5",
           "highest": 0.821135,
           "at_highest": "0x016bf892"
         },
         "steps_from_correctly_rounded": {
           "largest": 1,
-          "at": "0x02b00002"
+          "at": "0x00c4000a"
         },
         "result_below_normal_range": {
           "operands": 0,
@@ -6799,13 +6799,13 @@
         "correctly_rounded": 3775430234,
         "error_from_exact_ulp": {
           "lowest": -0.881809,
-          "at": "0x82837bf0",
+          "at": "0x82037bf0",
           "highest": 0.881809,
-          "at_highest": "0x01037bf0"
+          "at_highest": "0x03037bf0"
         },
         "steps_from_correctly_rounded": {
           "largest": 1,
-          "at": "0x010005a9"
+          "at": "0x030005a9"
         },
         "result_below_normal_range": {
           "operands": 33554430,
@@ -6841,10 +6841,10 @@
       "largest_product_minus_2^32": -59,
       "largest_2^32_minus_product_minus_divisor": 775
     },
-    "utc": "2026-12-31T23:29:45.985698+00:00"
+    "utc": "2027-01-01T03:32:41.468392+00:00"
   },
   "launch": {
-    "utc": "2026-12-31T23:29:51.898213+00:00",
+    "utc": "2027-01-01T03:32:47.168400+00:00",
     "target_id": "gfx942:sramecc+:xnack-",
     "dispatches": [
       {
@@ -7099,10 +7099,45 @@
     "firmware_preloads_arguments": [
       true
     ],
+    "dispatch_id": {
+      "dispatches": [
+        {
+          "id": 0,
+          "lanes": 64,
+          "wrong_lanes": 0
+        },
+        {
+          "id": 1,
+          "lanes": 448,
+          "wrong_lanes": 0
+        },
+        {
+          "id": 2,
+          "lanes": 4096,
+          "wrong_lanes": 0
+        },
+        {
+          "id": 3,
+          "lanes": 192,
+          "wrong_lanes": 0
+        },
+        {
+          "id": 4,
+          "lanes": 1280,
+          "wrong_lanes": 0
+        },
+        {
+          "id": 5,
+          "lanes": 64,
+          "wrong_lanes": 0
+        }
+      ],
+      "failure_count": 0
+    },
     "failure_count": 0
   },
   "waves": {
-    "utc": "2026-12-31T23:29:56.031590+00:00",
+    "utc": "2027-01-01T03:32:50.204092+00:00",
     "target_id": "gfx942:sramecc+:xnack-",
     "rounds": 200,
     "barrier": {
@@ -7151,6 +7186,25 @@
         "literal"
       ],
       "errors": 0
+    },
+    "turns": {
+      "workgroups": 64,
+      "errors": 0
+    },
+    "claims": {
+      "workgroups": 64,
+      "waves": 2,
+      "clusters": 150,
+      "errors": 0
+    },
+    "fresh": {
+      "workgroups": 64,
+      "errors": 0,
+      "plain_loads": 12600,
+      "old_plain_loads": {
+        "after_atomic": 6300,
+        "after_store": 6300
+      }
     }
   },
   "failures": []

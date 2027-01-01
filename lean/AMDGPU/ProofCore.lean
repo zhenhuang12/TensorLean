@@ -11,6 +11,7 @@ import AMDGPU.Lowering.Instr.BitRows
 import AMDGPU.Lowering.Instr.Bulk
 import AMDGPU.Lowering.Instr.ByteFloat
 import AMDGPU.Lowering.Instr.ClusterRows
+import AMDGPU.Lowering.Instr.ClusterSync
 import AMDGPU.Lowering.Instr.Collective
 import AMDGPU.Lowering.Instr.ControlRows
 import AMDGPU.Lowering.Instr.ConversionRows
@@ -33,6 +34,8 @@ import AMDGPU.Lowering.Instr.DoubleRows
 import AMDGPU.Lowering.Instr.ElementArithmetic
 import AMDGPU.Lowering.Instr.ElementRows
 import AMDGPU.Lowering.Instr.Encodable
+import AMDGPU.Lowering.Instr.ExactDivide
+import AMDGPU.Lowering.Instr.ExactDivideRow
 import AMDGPU.Lowering.Instr.FairRow
 import AMDGPU.Lowering.Instr.FieldRows
 import AMDGPU.Lowering.Instr.FloatRows
@@ -61,6 +64,9 @@ import AMDGPU.Lowering.Instr.NamedBarrier
 import AMDGPU.Lowering.Instr.NamedBarrierSpec
 import AMDGPU.Lowering.Instr.Narrow
 import AMDGPU.Lowering.Instr.OcpBytes
+import AMDGPU.Lowering.Instr.OnceRows
+import AMDGPU.Lowering.Instr.OnceSides
+import AMDGPU.Lowering.Instr.OnceValue
 import AMDGPU.Lowering.Instr.Ops
 import AMDGPU.Lowering.Instr.OpsProof
 import AMDGPU.Lowering.Instr.PairMath
@@ -80,6 +86,7 @@ import AMDGPU.Lowering.Instr.QuadInteger
 import AMDGPU.Lowering.Instr.ReduceFloatRows
 import AMDGPU.Lowering.Instr.Round
 import AMDGPU.Lowering.Instr.RoundCell
+import AMDGPU.Lowering.Instr.RoundFacts
 import AMDGPU.Lowering.Instr.RoundOnce
 import AMDGPU.Lowering.Instr.ScanRows
 import AMDGPU.Lowering.Instr.Sequence
@@ -93,6 +100,7 @@ import AMDGPU.Lowering.Instr.Spaced
 import AMDGPU.Lowering.Instr.SpacedMemory
 import AMDGPU.Lowering.Instr.Stages
 import AMDGPU.Lowering.Instr.Straight
+import AMDGPU.Lowering.Instr.SumSide
 import AMDGPU.Lowering.Instr.SwapField
 import AMDGPU.Lowering.Instr.SwapLoop
 import AMDGPU.Lowering.Instr.Sync

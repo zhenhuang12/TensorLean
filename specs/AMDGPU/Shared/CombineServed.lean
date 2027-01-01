@@ -8,7 +8,7 @@ offsets of the sequences, its log-sum-exp has contiguous rows, and it computes o
 
 namespace AMDGPU.Shared
 
-/-- Every offset up to `last` fits `ck_tile::index_t`, which is `int32_t`. -/
+/-- No offset up to `last` is negative, and all fit `ck_tile::index_t`, which is `int32_t`. -/
 def FitsIndex (last : ℤ) : Prop := 0 ≤ last ∧ last < 2 ^ 31
 
 /-- `flash_fwd_splitkv_combine_kernel`: the log-sum-exp has contiguous rows, and the offsets from the first split of a
