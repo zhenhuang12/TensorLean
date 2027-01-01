@@ -70,7 +70,10 @@ INSTRUCTION_MUTANTS = {
     "fp8 half": ["v_cvt_pk_fp8_f32_high"],
     "matrix factors": ["v_mfma_16x16x16_bf16"],
     "matrix addend": ["v_mfma_16x16x16_bf16", "v_mfma_16x16x16_partial_exec"],
-    "zero for a missing lane": ["v_mov_dpp_keep_row_mirror_exec", "v_mov_dpp_keep_row_shr_3"],
+    "zero for a missing lane": [
+        "v_mov_dpp_keep_row_mirror_exec",
+        "v_mov_dpp_keep_row_shr_3",
+    ],
     "halves of a mixed operand": ["v_fma_mix_f32"],
     "VGPR index": ["v_mov_indexed"],
     "direction of a permutation": ["ds_permute"],
@@ -188,7 +191,12 @@ class LaunchProbe(unittest.TestCase):
         flushing = source.replace("denorm_mode_32 3", "denorm_mode_32 0")
         operands = source.replace("denorm_mode_32 3", "denorm_mode_32 1")
         private = isa_launch.assembly("gfx942", isa_launch.PRIVATE)
-        files = {"kept": source, "flushing": flushing, "operands": operands, "private": private}
+        files = {
+            "kept": source,
+            "flushing": flushing,
+            "operands": operands,
+            "private": private,
+        }
         with tempfile.TemporaryDirectory(dir="/tmp") as directory:
             directory = Path(directory)
             for name, text in files.items():

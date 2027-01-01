@@ -428,7 +428,10 @@ def fails_example(copy: Path, output: str) -> bool:
         stop = start + 1
         while stop < len(source) and not re.match(r"theorem |end |/--", source[stop]):
             stop += 1
-        if any(re.search(r"decide \+kernel|decide_parts|decide_each", text) for text in source[start:stop]):
+        if any(
+            re.search(r"decide \+kernel|decide_parts|decide_each", text)
+            for text in source[start:stop]
+        ):
             return True
     return False
 

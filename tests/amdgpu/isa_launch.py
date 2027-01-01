@@ -246,7 +246,9 @@ def examine(grid, items, words, private=0):
             if record[64:128] != stored:
                 failures.append(f"wave {wave}: scratch load {record[64:68]}...")
             if record[192:256] != stored:
-                failures.append(f"wave {wave}: private words at {base:#x}: {record[192:196]}...")
+                failures.append(
+                    f"wave {wave}: private words at {base:#x}: {record[192:196]}..."
+                )
         seen.add((group, wave))
         modes.add(fields["mode"][0])
         entries.add(fields["entry"][0])

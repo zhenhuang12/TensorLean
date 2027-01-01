@@ -22,7 +22,7 @@ def words (wait read move : Nat) : List Nat :=
 def good : List Nat := words 0xbf8cc07f 0x00190503 0xbe850007
 
 def pass (words : List Nat) (again : Bool) : Option (SymPoint × List Event) :=
-  match Decode.code .gfx950 words with
+  match Decode.codeInMode .gfx950 .standard words with
   | .ok entries => (run (Code.ofEntries entries) [0] 100 [again] { regs := .launch [], pc := 0 }).toOption
   | .error _ => none
 
@@ -49,7 +49,7 @@ def accepted (words : List Nat) : Bool := match pass words true, pass words fals
 /-- The program passes. It is refused if nothing waits for the store and the load, if the load reads the buffer that is
 being filled, and if the next pass fills the same buffer again. -/
 def TurnsCheckedExpected : Prop :=
-  Decode.code .gfx950 good = Decode.code .gfx942 good ∧ accepted good = true ∧
+  Decode.codeInMode .gfx950 .standard good = Decode.codeInMode .gfx942 .standard good ∧ accepted good = true ∧
   accepted (words 0xbf800000 0x00190503 0xbe850007) = false ∧ accepted (words 0xbf8cc07f 0x00150503 0xbe850007) = false ∧
   accepted (words 0xbf8cc07f 0x00190503 0xbe850005) = false
 
@@ -96,7 +96,7 @@ def good : List Nat := words 0xbf8a0000 0xbf800000 0xbf8a0000
 
 /-- The head of the outer loop is at 0 and the one of the inner loop at 6. -/
 def part (words : List Nat) (pc : Nat) (decisions : List Bool) : Option (SymPoint × List Event) :=
-  match Decode.code .gfx950 words with
+  match Decode.codeInMode .gfx950 .standard words with
   | .ok entries => (run (Code.ofEntries entries) [0, 6] 100 decisions { regs := .launch [], pc }).toOption
   | .error _ => none
 
@@ -119,7 +119,7 @@ def accepted (words : List Nat) : Bool := match parts words with
 /-- The program passes, also if the inner loop has a barrier. It is refused without the barrier after the stores, and without
 a barrier between the last loads and the stores of the next outer pass. -/
 def InnerCheckedExpected : Prop :=
-  Decode.code .gfx950 good = Decode.code .gfx942 good ∧ accepted good = true ∧
+  Decode.codeInMode .gfx950 .standard good = Decode.codeInMode .gfx942 .standard good ∧ accepted good = true ∧
   accepted (words 0xbf8a0000 0xbf8a0000 0xbf8a0000) = true ∧
   accepted (words 0xbf800000 0xbf800000 0xbf8a0000) = false ∧ accepted (words 0xbf8a0000 0xbf800000 0xbf800000) = false
 

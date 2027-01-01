@@ -144,8 +144,25 @@ theorem guarded_loop_expected : GuardedLoopExpected := by
         tauto)]
 
 theorem guarded_trap_expected : GuardedTrapExpected := by
-  intro program access temp p id start size size' size'' skip fetch fetch' fetch'' over w running here
+  intro program access temp p id start trap stop skip placed before over w running here
   subst here
+  obtain ⟨size, size', size'', fetch, fetch', fetch'', rfl⟩ : ∃ size size' size'',
+      program w.pc = some (.sand64 temp (.reg p) (.reg execReg), size) ∧
+      program (w.pc + size) = some (.cbranch .scc0 skip, size') ∧
+      program (w.pc + size + size') = some (.trap id, size'') ∧ stop = w.pc + size + size' + size'' := by
+    cases placed with
+    | cons fetch rest => cases rest with
+      | cons fetch' rest => cases rest with
+        | cons fetch'' rest => cases rest with
+          | nil => exact ⟨_, _, _, fetch, fetch', fetch'', rfl⟩
+  obtain rfl : trap = w.pc + size + size' := by
+    cases before with
+    | cons first rest => cases rest with
+      | cons second rest => cases rest with
+        | nil =>
+          obtain rfl : _ = size := (Prod.mk.inj (Option.some.inj (first.symm.trans fetch))).2
+          obtain rfl : _ = size' := (Prod.mk.inj (Option.some.inj (second.symm.trans fetch'))).2
+          rfl
   obtain ⟨r', run, both, flag, keeps⟩ := and_lanes w.regs temp p execReg
   have placed : PlacedAt program w.pc [.sand64 temp (.reg p) (.reg execReg)] (w.pc + size) := .cons fetch (.nil _)
   have walk := run.walk placed w running rfl rfl

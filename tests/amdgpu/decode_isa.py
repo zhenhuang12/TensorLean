@@ -184,6 +184,8 @@ def fsrc64(text):
 def sign_source(text):
     """An operand with the modifiers of a sign bit."""
     text = text.strip()
+    if wrapped := re.fullmatch(r"neg\((.*)\)", text):
+        return record(source=vsrc(wrapped[1]), absolute="false", negative="true")
     negative = text.startswith("-") and not re.fullmatch(r"-[\d.]+", text)
     text = text[negative:]
     absolute = text.startswith("|")
@@ -692,7 +694,9 @@ def memory(name, target, operands, found):
     if found.pop("idxen", False):
         if offset or operands[3] != "0" or found.pop("lds", False):
             raise ValueError("offset of an indexed buffer access")
-        location = sub("Address.bufferIndex", vector(operands[1]), scalar(operands[2]), 4 * count)
+        location = sub(
+            "Address.bufferIndex", vector(operands[1]), scalar(operands[2]), 4 * count
+        )
         return app(f"Instr.{match[2]}", count, vector(operands[0]), location)
     if not found.pop("offen", False):
         raise ValueError("buffer address")
@@ -948,7 +952,9 @@ def translate(name, base, encoding, this_target, target, operands, found):
             operation = f"(AMDGPU.VCmp.u16 (AMDGPU.Lowering.Ops.Compare.{comparison}))"
             sources = [
                 sdwa_source(text, found.pop(key))
-                for text, key in zip(operands[1:], ("src0_sel", "src1_sel"), strict=True)
+                for text, key in zip(
+                    operands[1:], ("src0_sel", "src1_sel"), strict=True
+                )
             ]
             return app("Instr.vcmpSdwa", operation, dst, *sources)
         if double := re.fullmatch(r"v_cmp_(\w+)_f64", base):
@@ -1154,7 +1160,7 @@ def translate(name, base, encoding, this_target, target, operands, found):
         )
     if base == "v_cndmask_b32":
         *sources, mask = operands[1:]
-        if any(re.match(r"\||-[vs|]", text) for text in sources):
+        if any(re.match(r"\||-[vs|]|neg\(", text) for text in sources):
             return app(
                 "Instr.cndmaskSign", dst, *map(sign_source, sources), scalar(mask)
             )
@@ -1164,9 +1170,11 @@ def translate(name, base, encoding, this_target, target, operands, found):
         uppers = found.pop("op_sel", [0, 0, 0])
         sources = []
         for text, half, upper in zip(operands[1:], halves, uppers, strict=True):
-            negative = bool(re.match(r"-[vs]", text))
+            # LLVM writes a negated constant as `neg(1.0)`.
+            negated = re.fullmatch(r"-([vs].*)|neg\((.*)\)", text)
+            negative = negated is not None
             chosen = f"(some {boolean(upper)})" if half else "none"
-            source = vsrc(text[negative:])
+            source = vsrc(negated[1] or negated[2] if negated else text)
             sources.append(record(source=source, half=chosen, negative=boolean(negative)))  # fmt: skip
         return app("Instr.fmaMix", this_target, "false", dst, *sources)
     if base == "v_sub_f32":
