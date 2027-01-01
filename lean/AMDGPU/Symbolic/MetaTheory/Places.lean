@@ -43,7 +43,7 @@ theorem Elements.inside_lane {deltas : List Nat} (h : place.inside deltas = true
         place.columnAt lane + delta + 4 ≤ (place.digitAt lane / 16 + 1) * 16 * place.buffer.unit) := by
   have here := List.all_eq_true.mp h lane (List.mem_range.mpr lane.isLt)
   simp only [Bool.and_eq_true, List.all_eq_true, Nat.blt_eq] at here
-  refine ⟨here.1, fun delta member => ?_⟩
+  refine ⟨here.1.1, fun delta member => ?_⟩
   obtain ⟨aligned, rest⟩ := here.2 delta member
   refine ⟨Nat.eq_of_beq_eq_true aligned, fun some => ?_, fun none => ?_⟩
   · obtain ⟨stride, found⟩ := Option.isSome_iff_exists.mp some

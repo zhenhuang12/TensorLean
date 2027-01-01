@@ -1,5 +1,5 @@
 import AMDGPU.Symbolic.Meaning.Steps
-import AMDGPU.Symbolic.MetaTheory.Wide
+import AMDGPU.Symbolic.MetaTheory.Heads
 import AMDGPU.Symbolic.RowAccess
 
 /-! The addresses of masked accesses. -/
@@ -10,7 +10,12 @@ open Lanes Wide
 
 attribute [local irreducible] ones full ofWords pack
 
-variable {atoms : Nat → Word} {G : Graph} {env : Env} {forms : Log (Option Wide)}
+variable {atoms : Nat → Word} {G : Graph} {env : Env} {forms : Log (Option Wide)} {masks : List RowMask}
+
+/-- The registers of the mask hold the comparison. -/
+def RowMask.Holds (mask : RowMask) (atoms : Nat → Word) : Prop :=
+  ∃ row limit, Stands atoms mask.row row ∧ Stands atoms mask.limit limit ∧
+    ∀ lane, (maskOf (atoms mask.low) (atoms mask.high))[lane] = (row lane).slt (limit lane)
 
 theorem nonzero_none {condition : LaneWord} (none : (nonzero (ofWords condition)).beq 0 = true) (lane : Fin 64) :
     condition lane = 0 := by
@@ -50,8 +55,8 @@ theorem Graph.peel_value (wf : G.Wf) (known : Known? atoms env G forms) :
       · rfl
     · rfl
 
-theorem Graph.rowTest_sound (wf : G.Wf) (known : Known? atoms env G forms) :
-    ∀ (fuel : Nat) (id : Id) (test : Wide × Wide), G.rowTest forms fuel id = some test →
+theorem Graph.rowTest_sound (wf : G.Wf) (known : Known? atoms env G forms) (held : ∀ mask ∈ masks, mask.Holds atoms) :
+    ∀ (fuel : Nat) (id : Id) (test : Wide × Wide), G.rowTest masks forms fuel id = some test →
       ∃ row limit, Stands atoms test.1 row ∧ Stands atoms test.2 limit ∧
         ∀ lane, G.value env id lane ≠ 0 ↔ (row lane).slt (limit lane) = true
   | 0, _, _, h => by cases h
@@ -59,7 +64,7 @@ theorem Graph.rowTest_sound (wf : G.Wf) (known : Known? atoms env G forms) :
     unfold Graph.rowTest at h
     split at h
     · rename_i a found
-      obtain ⟨row, limit, first, second, value⟩ := Graph.rowTest_sound wf known fuel a test h
+      obtain ⟨row, limit, first, second, value⟩ := Graph.rowTest_sound wf known held fuel a test h
       refine ⟨row, limit, first, second, fun lane => ?_⟩
       rw [← Graph.peel_value wf known fuel id, Graph.value_of_get env wf found, ← value lane]
       change flag (G.value env a lane != 0) ≠ 0 ↔ _
@@ -71,10 +76,25 @@ theorem Graph.rowTest_sound (wf : G.Wf) (known : Known? atoms env G forms) :
       rw [← Graph.peel_value wf known fuel id, Graph.value_of_get env wf found]
       change flag ((G.value env a lane).slt (G.value env b lane)) ≠ 0 ↔ _
       cases (G.value env a lane).slt (G.value env b lane) <;> simp [flag]
+    · rename_i low high found
+      obtain ⟨mask, listed, rfl⟩ := Option.map_eq_some_iff.mp h
+      have pointers := List.find?_some listed
+      simp only [Bool.and_eq_true, beq_iff_eq] at pointers
+      obtain ⟨row, limit, first, second, each⟩ := held mask (List.mem_of_find?_eq_some listed)
+      have word {id : Id} {atom : Nat} (form : (forms.get id).join = some (Wide.same ⟨0, [(atom, 1)]⟩)) :
+          G.value env id = fun _ => atoms atom := by
+        rw [(known _ _ form).unique (same_stands _)]
+        exact funext fun _ => by simp [Affine.value]
+      refine ⟨row, limit, first, second, fun lane => ?_⟩
+      rw [← Graph.peel_value wf known fuel id, Graph.value_of_get env wf found]
+      change flag (maskOf (G.value env low lane) (G.value env high lane))[lane] ≠ 0 ↔ _
+      rw [word pointers.1, word pointers.2, each lane]
+      cases (row lane).slt (limit lane) <;> simp [flag]
     · cases h
 
-theorem Graph.rowAccess_sound (wf : G.Wf) (known : Known? atoms env G forms) {fuel : Nat} {address : Address}
-    {access : RowAccess} (h : G.rowAccess forms fuel address = some access) :
+theorem Graph.rowAccess_sound (wf : G.Wf) (known : Known? atoms env G forms)
+    (held : ∀ mask ∈ masks, mask.Holds atoms) {fuel : Nat} {address : Address}
+    {access : RowAccess} (h : G.rowAccess masks forms fuel address = some access) :
     ∃ row limit offset, Stands atoms access.row row ∧ Stands atoms access.limit limit ∧
       Stands atoms access.offset offset ∧ address.space = .global ∧
       ∀ lane delta, address.byte? env G delta lane =
@@ -104,7 +124,7 @@ theorem Graph.rowAccess_sound (wf : G.Wf) (known : Known? atoms env G forms) {fu
   cases h
   simp only [Bool.and_eq_true, beq_iff_eq, Nat.ble_eq] at size
   obtain ⟨rfl, rfl, small⟩ := size
-  obtain ⟨row, limit, first, second, value⟩ := G.rowTest_sound wf known _ _ _ tested
+  obtain ⟨row, limit, first, second, value⟩ := G.rowTest_sound wf known held _ _ _ tested
   refine ⟨row, limit, _, first, second, known _ _ formA, rfl, fun lane delta => ?_⟩
   have far : G.value env b = fun _ => 0x80000000 := by
     have := constant_of_stands (known _ _ formB)

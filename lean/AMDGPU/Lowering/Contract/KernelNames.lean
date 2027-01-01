@@ -615,20 +615,20 @@ theorem lower_noDigit {char : Char} (lower : char.isLower = true) : char.isDigit
 
 /-- A part begins with no letter that opens or closes a bracket. -/
 theorem part_first {text : List Char} {place : Place} (part : ArgumentPart text place) :
-    ∃ char rest, text = char :: rest ∧ char ∉ "ELNIJX".toList := by
-  have digit {char : Char} (read : char.isDigit = true) : char ∉ "ELNIJX".toList := by
+    ∃ char rest, text = char :: rest ∧ char ∉ "ELNIJ".toList := by
+  have digit {char : Char} (read : char.isDigit = true) : char ∉ "ELNIJ".toList := by
     intro mem
     simp only [String.reduceToList, List.mem_cons, List.not_mem_nil, or_false] at mem
-    rcases mem with rfl | rfl | rfl | rfl | rfl | rfl <;> exact absurd read (by decide)
+    rcases mem with rfl | rfl | rfl | rfl | rfl <;> exact absurd read (by decide)
   cases part with
   | @qualifier char read =>
     refine ⟨char, [], rfl, fun mem => ?_⟩
     simp only [String.reduceToList, List.mem_cons, List.not_mem_nil, or_false] at mem read
-    rcases mem with rfl | rfl | rfl | rfl | rfl | rfl <;> exact absurd read (by decide)
+    rcases mem with rfl | rfl | rfl | rfl | rfl <;> exact absurd read (by decide)
   | @letter char read =>
     refine ⟨char, [], rfl, fun mem => ?_⟩
     simp only [String.reduceToList, List.mem_cons, List.not_mem_nil, or_false] at mem
-    rcases mem with rfl | rfl | rfl | rfl | rfl | rfl <;> exact absurd read (by decide)
+    rcases mem with rfl | rfl | rfl | rfl | rfl <;> exact absurd read (by decide)
   | name written =>
     obtain ⟨digits, rfl, ⟨given, number⟩, -⟩ := written
     obtain ⟨first, rest, rfl⟩ := List.exists_cons_of_ne_nil given
@@ -762,7 +762,7 @@ theorem skipToken_iff (chars after : List Char) (place : Place) :
         ⟨_, (run_mark_iff Char.isDigit (by decide) _ after).mpr ⟨place, read, rfl⟩, rfl⟩
 
 theorem skipArguments_step (fuel : ℕ) (outer : List Place) {char : Char}
-    {rest : List Char} (other : char ∉ "ELNIJX".toList) :
+    {rest : List Char} (other : char ∉ "ELNIJ".toList) :
     skipArguments (fuel + 1) (.list :: outer) (char :: rest) =
       (skipToken (char :: rest)).bind fun (_, rest) => skipArguments fuel (.list :: outer) rest := by
   simp only [String.reduceToList, List.mem_cons, List.not_mem_nil, or_false, not_or] at other
@@ -777,11 +777,11 @@ theorem skipArguments_type (fuel : ℕ) (outer : List Place) {char : Char}
   split <;> simp_all
 
 theorem skipArguments_bracket (fuel : ℕ) (outer : List Place) {char : Char}
-    (rest : List Char) (opens : char ∈ "NIJX".toList) :
+    (rest : List Char) (opens : char ∈ "NIJ".toList) :
     skipArguments (fuel + 1) (.list :: outer) (char :: rest) =
       skipArguments fuel (.list :: .list :: outer) rest := by
   simp only [String.reduceToList, List.mem_cons, List.not_mem_nil, or_false] at opens
-  rcases opens with rfl | rfl | rfl | rfl <;> rfl
+  rcases opens with rfl | rfl | rfl <;> rfl
 
 theorem skipArguments_character (fuel : ℕ) {place : Place} (behind : place = .named ∨ place = .value)
     (outer : List Place) {char : Char} (rest : List Char)
@@ -885,10 +885,10 @@ theorem inside_of_skipArguments : ∀ (limit fuel : ℕ), fuel ≤ limit → ∀
         by_cases opensLiteral : char = 'L'
         · subst opensLiteral
           exact split .literal read
-        by_cases opens : char ∈ "NIJX".toList
+        by_cases opens : char ∈ "NIJ".toList
         · rw [skipArguments_bracket _ _ _ opens] at read
           exact split (.bracket opens) read
-        · have other : char ∉ "ELNIJX".toList := by
+        · have other : char ∉ "ELNIJ".toList := by
             simp only [String.reduceToList, List.mem_cons, List.not_mem_nil, or_false, not_or] at opens ⊢
             tauto
           rw [skipArguments_step _ _ other, Option.bind_eq_some_iff] at read

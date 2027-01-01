@@ -1,0 +1,34 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "lean/Reconstruct/DlfDrf/MqaPipe.lean"
+  ],
+  "certificate": "AMDGPU/Reconstruct/Registered.lean",
+  "declarations": {
+    "RoutineExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Pipeline.RoutineExpected",
+      "theorem": "AMDGPU.Registered.MqaPipe.routine_expected"
+    },
+    "RoutineEndsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Pipeline.RoutineEndsExpected",
+      "theorem": "AMDGPU.Registered.MqaPipe.routine_ends_expected"
+    },
+    "OneWriterExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Pipeline.OneWriterExpected",
+      "theorem": "AMDGPU.Registered.MqaPipe.one_writer_expected"
+    },
+    "RingLoopExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Pipeline.RingLoopExpected",
+      "theorem": "AMDGPU.Registered.MqaPipe.ring_loop_expected"
+    },
+    "TransportExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Pipeline.TransportExpected",
+      "theorem": "AMDGPU.Registered.MqaPipe.transport_expected"
+    }
+  }
+}

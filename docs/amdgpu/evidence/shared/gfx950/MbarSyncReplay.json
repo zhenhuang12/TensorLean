@@ -1,0 +1,39 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "lean/Reconstruct/DlfDrf/MbarSyncReplay.lean"
+  ],
+  "certificate": "AMDGPU/Reconstruct/Registered.lean",
+  "declarations": {
+    "RunsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Separation.RunsExpected",
+      "theorem": "AMDGPU.Registered.MbarSyncReplay.runs_expected"
+    },
+    "DecisionExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Separation.DecisionExpected",
+      "theorem": "AMDGPU.Registered.MbarSyncReplay.decision_expected"
+    },
+    "PassesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.PassesExpected",
+      "theorem": "AMDGPU.Registered.MbarSyncReplay.passes_expected"
+    },
+    "LoopedGlobalExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.LoopedGlobalExpected",
+      "theorem": "AMDGPU.Registered.MbarSyncReplay.looped_global_expected"
+    },
+    "RowsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.Rows.RowsExpected",
+      "theorem": "AMDGPU.Registered.MbarSyncReplay.rows_expected"
+    },
+    "RowsCheckedExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Timeline.Rows.RowsCheckedExpected",
+      "theorem": "AMDGPU.Registered.MbarSyncReplay.rows_checked_expected"
+    }
+  }
+}

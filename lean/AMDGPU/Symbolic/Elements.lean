@@ -7,8 +7,8 @@ rows, a column. An access of block `block` of 64 rows has the offset
 
   `unit * (batch * batchStride + head * headStride + (64 * block + digit) * rowStride) + column`
 
-with numbers `digit` and `column` for each lane, and only counts where `64 * block + digit` is below the number of
-rows. `locate` finds the numbers, and `Event.placed` checks all events of a run.
+with numbers `digit` and `column` for each lane. It only counts where `64 * block + tested` is below the number of rows, which
+is a multiple of 16, and `tested` is a row of the same 16 as `digit`. `locate` finds the numbers, and `Event.placed` checks all events of a run.
 -/
 
 namespace AMDGPU.Symbolic
@@ -31,15 +31,24 @@ structure RowTensor where
 structure Coordinates where
   batch : Nat
   head : Nat
+  /-- Comparisons of rows that registers hold from before. -/
+  masks : List RowMask := []
   deriving DecidableEq, Repr
 
-/-- An access, with `digit` and `column` for all lanes. -/
+/-- An access, with `digit`, `column` and `tested` for all lanes. -/
 structure Elements where
   buffer : RowTensor
   block : Nat
   digit : Nat
   column : Nat
+  tested : Nat
   deriving DecidableEq, Repr
+
+/-- The numbers of the rows of an offset in their blocks. `Graph.locate` checks them. -/
+def RowTensor.digitOf (buffer : RowTensor) (offset : Wide) (tested : Nat) : Nat :=
+  match buffer.row with
+  | some stride => (offset.terms.lookup stride).getD 0 / buffer.unit
+  | none => tested
 
 namespace Elements
 
@@ -57,13 +66,13 @@ def offset (at_ : Coordinates) (place : Elements) : Wide :=
       (termOf stride (Lanes.mul place.digit (unit * Lanes.ones)) start)
   | none => termOf place.block (64 * unit * Lanes.ones) start
 
-/-- The words at the distances are in the row of each lane. Without a row stride they are in the same 16 elements as
+/-- The words at the distances are in the row of each lane, and the tested row is in the same 16. Without a row stride they are in the same 16 elements as
 the element whose number is compared, and the number of elements is a multiple of 16. -/
 def inside (place : Elements) (deltas : List Nat) : Bool :=
   (List.range 64).all fun lane =>
     let digit := Lanes.lane place.digit lane
     let column := Lanes.lane place.column lane
-    digit.blt 64 && deltas.all fun delta => ((column + delta) % 4).beq 0 && match place.buffer.row with
+    (digit.blt 64 && (Lanes.lane place.tested lane / 16).beq (digit / 16)) && deltas.all fun delta => ((column + delta) % 4).beq 0 && match place.buffer.row with
       | some _ => (column + delta + 4).ble place.buffer.width
       | none => (digit / 16 * 16 * place.buffer.unit).ble (column + delta) &&
         (column + delta + 4).ble ((digit / 16 + 1) * 16 * place.buffer.unit)
@@ -72,20 +81,21 @@ def inside (place : Elements) (deltas : List Nat) : Bool :=
 def valid (at_ : Coordinates) (place : Elements) : Bool :=
   at_.batch.blt 256 && at_.head.blt 256 && place.block.blt 256 && place.buffer.batch.blt 256 &&
     place.buffer.head.blt 256 && place.buffer.unit.blt 256 && (place.buffer.row.all fun stride => stride.blt 256) &&
-      (⟨place.digit, []⟩ : Wide).packed && (⟨place.column, []⟩ : Wide).packed
+      ((⟨place.digit, []⟩ : Wide).packed && (⟨place.tested, []⟩ : Wide).packed) &&
+        (⟨place.column, []⟩ : Wide).packed
 
 end Elements
 
 /-- The place of an access at some distances. -/
 def Graph.locate (G : Graph) (forms : Log (Option Wide)) (at_ : Coordinates) (buffers : List RowTensor)
     (address : Address) (deltas : List Nat) : Option Elements :=
-  (G.rowAccess forms 16 address).bind fun access =>
+  (G.rowAccess at_.masks forms 16 address).bind fun access =>
     let atom (number : Nat) : Wide := Wide.same ⟨0, [(number, 1)]⟩
     (buffers.find? fun buffer => (forms.get access.low).join == some (atom buffer.low) &&
         (forms.get access.high).join == some (atom buffer.high)).bind fun buffer =>
       match access.row with
-      | ⟨digit, [(block, rows)]⟩ =>
-        let place : Elements := ⟨buffer, block, digit, access.offset.constant⟩
+      | ⟨tested, [(block, rows)]⟩ =>
+        let place : Elements := ⟨buffer, block, buffer.digitOf access.offset tested, access.offset.constant, tested⟩
         bif rows.beq (64 * Lanes.ones) && (access.limit == atom buffer.rows && ((2147483646).beq access.records &&
           (access.offset == place.offset at_ && (place.valid at_ && place.inside deltas)))) then some place else none
       | _ => none

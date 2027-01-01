@@ -454,6 +454,9 @@ def KernelNameExpected : Prop :=
   mangledKernelName? "_ZN7ck_tile6kentryINS_8gfx950_tELi2EN2ns3fooIL2EE2EEEJEEEvDpT2_" = some "ns::foo" ∧
   mangledKernelName? "_ZN2ns3fooILNS_2EEE1ELin5ELPKi0ELSt4byte1EL3BoxIiE0EE3barEv" = some "ns::foo::bar" ∧
   mangledKernelName? "_ZN2ns3fooIL1EE3barEv" = none ∧ mangledKernelName? "_ZN2ns3fooIL12EE3barEv" = none ∧
+  -- a braced expression has an `E` of its own, so a symbol with an expression is rejected
+  mangledKernelName? "_ZN2ns5f_boxIXtl3BoxLi1EEEE3barEv" = none ∧
+  mangledKernelName? "_ZN2ns6f_box2IXtl3BoxLi7EEEE3runILi3EEEvPf" = none ∧
   mangledKernelName? "_bwd_preprocess" = none ∧ mangledKernelName? "_ZN9short" = none ∧
   mangledKernelName? "_ZNS_3barEv" = none ∧ mangledKernelName? "_ZN2nsS_3barEv" = none ∧ mangledKernelName? "_ZN2ns3fooIZ4mainE" = none ∧
   mangledKernelName? "_ZN7ck_tile6kentryIfEEvv" = none ∧
@@ -461,9 +464,9 @@ def KernelNameExpected : Prop :=
 
 /-- An encoding this reader does not know is an error wherever it stands among a template's
 arguments, and so is a name component it does not know. `known` is every first character of an
-argument that is read, besides digits and the lower-case letters of builtin types and operators. -/
+argument that is read, besides digits and the lower-case letters of builtin types. -/
 def UnknownEncodingRejects : Prop :=
-  let known := "ELNIJXPROKVDST".toList
+  let known := "ELNIJPROKVDST".toList
   let rejected (symbol : List Char) : Prop := (entryKernelName (.ofList symbol)).toOption = none
   (∀ (before : List Char) (char : Char) (rest : List Char),
     (∀ c ∈ before, c.isLower ∨ c ∈ "PROKV".toList) →
@@ -574,7 +577,7 @@ or the value, or the value. -/
 inductive ArgumentPart : List Char → (after : Place) → Prop
   /-- a pointer, a reference or a qualifier, or `u` before the name of a vendor's type -/
   | qualifier {char} (read : char ∈ "PROKVru".toList) : ArgumentPart [char] .type
-  /-- a builtin type, or a letter of an operator -/
+  /-- a builtin type -/
   | letter {char} (read : char.isLower = true) (own : char ≠ 'r' ∧ char ≠ 'u') : ArgumentPart [char] .value
   | name {text name} (written : SourceName text name) : ArgumentPart text .named
   /-- a pack expansion -/
@@ -593,13 +596,13 @@ inductive ArgumentPart : List Char → (after : Place) → Prop
       ArgumentPart ('T' :: (place ++ ['_'])) .named
 
 /-- What a bracket holds from a place on, with the `E` that closes it. `L` opens a literal, a type and then a
-value of digits and lower-case letters. `N`, `I`, `J` and `X` open a nested name, a template argument list, a pack
-and an expression. -/
+value of digits and lower-case letters. `N`, `I` and `J` open a nested name, a template argument list and a pack.
+An expression, which `X` opens, is not read, because its operators have brackets of their own. -/
 inductive Inside : Place → List Char → Prop
   | close : Inside .list ['E']
   | literal {text rest} (written : Inside .type text) (after : Inside .list rest) :
       Inside .list ('L' :: (text ++ rest))
-  | bracket {opening text rest} (opens : opening ∈ "NIJX".toList) (list : Inside .list text)
+  | bracket {opening text rest} (opens : opening ∈ "NIJ".toList) (list : Inside .list text)
       (after : Inside .list rest) : Inside .list (opening :: (text ++ rest))
   | part {text place rest} (read : ArgumentPart text place) (after : Inside .list rest) :
       Inside .list (text ++ rest)

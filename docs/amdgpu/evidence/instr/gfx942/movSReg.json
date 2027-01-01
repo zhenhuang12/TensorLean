@@ -1,0 +1,41 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "movSReg"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "SpecialRegisterExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.SpecialRegisterExpected",
+      "theorem": "AMDGPU.Lowering.Rows.MovSReg.special_register_expected"
+    },
+    "LoadParamEverywhereExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.LoadParamEverywhereExpected",
+      "theorem": "AMDGPU.Lowering.Rows.MovSReg.load_param_everywhere_expected"
+    },
+    "ExtentRegisterEverywhereExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ExtentRegisterEverywhereExpected",
+      "theorem": "AMDGPU.Lowering.Rows.MovSReg.extent_register_everywhere_expected"
+    },
+    "ClusterRegisterExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ClusterRegisterExpected",
+      "theorem": "AMDGPU.Lowering.Rows.MovSReg.cluster_register_expected"
+    },
+    "ClusterRankExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ClusterRankExpected",
+      "theorem": "AMDGPU.Lowering.Rows.MovSReg.cluster_rank_expected"
+    },
+    "ClusterCountEverywhereExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ClusterCountEverywhereExpected",
+      "theorem": "AMDGPU.Lowering.Rows.MovSReg.cluster_count_everywhere_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx942.json",
+  "hardware_rows": "shared/rows-gfx942.json"
+}

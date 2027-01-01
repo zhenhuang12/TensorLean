@@ -18,9 +18,13 @@ namespace Elements
 def digitAt (place : Elements) (lane : Fin 64) : Nat := Lanes.lane place.digit lane
 def columnAt (place : Elements) (lane : Fin 64) : Nat := Lanes.lane place.column lane
 
-/-- The number of the row that decides about an access. -/
+/-- The number of the row of an access. -/
 def rowAt (place : Elements) (atoms : Nat → Word) (lane : Fin 64) : Nat :=
   64 * (atoms place.block).toNat + place.digitAt lane
+
+/-- The number of the row that decides about an access. -/
+def testedAt (place : Elements) (atoms : Nat → Word) (lane : Fin 64) : Nat :=
+  64 * (atoms place.block).toNat + Lanes.lane place.tested lane
 
 /-- The offset of a lane in bytes. -/
 def total (place : Elements) (at_ : Coordinates) (atoms : Nat → Word) (lane : Fin 64) : Nat :=
@@ -58,7 +62,7 @@ theorem offset_stands (eq : launchAtoms scalars global named = atoms) (valid : p
     Stands atoms (place.offset at_) fun lane => BitVec.ofNat 32 (place.total at_ atoms lane) := by
   unfold Elements.valid at valid
   simp only [Bool.and_eq_true, Nat.blt_eq] at valid
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨batch, head⟩, block⟩, batchStride⟩, headStride⟩, unit⟩, row⟩, digits⟩, columns⟩ := valid
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨batch, head⟩, block⟩, batchStride⟩, headStride⟩, unit⟩, row⟩, digits, -⟩, columns⟩ := valid
   obtain ⟨digit, digitWords, digitAt⟩ := packed_words digits
   obtain ⟨column, columnWords, columnAt⟩ := packed_words columns
   have number (value : Word) : BitVec.ofNat 32 value.toNat = value := by simp
@@ -100,25 +104,25 @@ theorem Graph.locate_sound (wf : G.Wf) (known : Known? atoms env G forms)
     (eq : launchAtoms scalars global named = atoms) {address : Address} {deltas : List Nat}
     (h : G.locate forms at_ buffers address deltas = some place) :
     place.buffer ∈ buffers ∧ place.inside deltas = true ∧ address.space = .global ∧
-      ∀ lane delta, address.byte? env G delta lane =
-        if (BitVec.ofNat 32 (place.rowAt atoms lane)).slt (atoms place.buffer.rows) = true ∧
+      ((∀ mask ∈ at_.masks, mask.Holds atoms) → ∀ lane delta, address.byte? env G delta lane =
+        if (BitVec.ofNat 32 (place.testedAt atoms lane)).slt (atoms place.buffer.rows) = true ∧
             (BitVec.ofNat 32 (place.total at_ atoms lane)).toNat + delta < 2147483646 then
           some ((pair (atoms place.buffer.low) (atoms place.buffer.high)).toNat +
             (BitVec.ofNat 32 (place.total at_ atoms lane)).toNat + delta)
-        else none := by
+        else none) := by
   unfold Graph.locate at h
   obtain ⟨access, found, h⟩ := Option.bind_eq_some_iff.mp h
   obtain ⟨buffer, chosen, h⟩ := Option.bind_eq_some_iff.mp h
-  obtain ⟨row, limit, offset, rowStands, limitStands, offsetStands, space, byte⟩ := G.rowAccess_sound wf known found
   have member := List.mem_of_find?_eq_some chosen
   have pointers := List.find?_some chosen
   simp only [Bool.and_eq_true, beq_iff_eq] at pointers
   split at h
   swap
   · cases h
-  rename_i digit block rows rowForm
+  rename_i tested block rows rowForm
   dsimp only at h
-  generalize placed : (⟨buffer, block, digit, access.offset.constant⟩ : Elements) = candidate at h
+  generalize buffer.digitOf access.offset tested = digit at h
+  generalize placed : (⟨buffer, block, digit, access.offset.constant, tested⟩ : Elements) = candidate at h
   cases test : (rows.beq (64 * ones) && (access.limit == Wide.same ⟨0, [(buffer.rows, 1)]⟩ &&
       ((2147483646).beq access.records && (access.offset == candidate.offset at_ &&
         (candidate.valid at_ && candidate.inside deltas))))) with
@@ -131,18 +135,25 @@ theorem Graph.locate_sound (wf : G.Wf) (known : Known? atoms env G forms)
   have rowsOk := Nat.eq_of_beq_eq_true rowsOk
   have records := Nat.eq_of_beq_eq_true records
   subst placed
-  refine ⟨member, inside, space, fun lane delta => ?_⟩
-  have digits : (⟨digit, []⟩ : Wide).packed = true := by
+  have space : address.space = .global := by
+    unfold Graph.rowAccess at found
+    split at found
+    · rfl
+    · cases found
+  refine ⟨member, inside, space, fun held lane delta => ?_⟩
+  obtain ⟨row, limit, offset, rowStands, limitStands, offsetStands, -, byte⟩ := G.rowAccess_sound wf known held found
+  have digits : (⟨tested, []⟩ : Wide).packed = true := by
     unfold Elements.valid at valid
     simp only [Bool.and_eq_true] at valid
-    exact valid.1.2
+    exact valid.1.2.2
   obtain ⟨words, digitWords, digitAt⟩ := Elements.packed_words digits
-  have rowValue : row lane = BitVec.ofNat 32 ((⟨buffer, block, digit, access.offset.constant⟩ : Elements).rowAt atoms lane) := by
+  have rowValue : row lane =
+      BitVec.ofNat 32 ((⟨buffer, block, digit, access.offset.constant, tested⟩ : Elements).testedAt atoms lane) := by
     have known : Stands atoms access.row fun lane => BitVec.ofNat 32 64 * atoms block + words lane := by
       rw [rowForm, rowsOk, digitWords, Elements.small_words (by decide)]
       exact ⟨⟨words, [(block, fun _ => BitVec.ofNat 32 64)]⟩, rfl, rfl, fun lane => by simp [Form.sum]⟩
     rw [rowStands.unique known]
-    unfold Elements.rowAt Elements.digitAt
+    unfold Elements.testedAt
     dsimp only
     rw [digitAt lane, BitVec.ofNat_add, BitVec.ofNat_mul, BitVec.ofNat_toNat, BitVec.ofNat_toNat,
       BitVec.setWidth_eq, BitVec.setWidth_eq]
@@ -166,6 +177,7 @@ structure RowTensor.Holds (tensor : RowTensor) (at_ : Coordinates) (atoms : Nat 
   batch : (atoms tensor.batch).toNat % 16 = 0
   head : (atoms tensor.head).toNat % 16 = 0
   row : ∀ stride ∈ tensor.row, (atoms stride).toNat % 16 = 0
+  masks : ∀ mask ∈ at_.masks, mask.Holds atoms
   fits : 0 < (atoms tensor.rows).toNat →
     tensor.unit * ((atoms at_.batch).toNat * (atoms tensor.batch).toNat +
       (atoms at_.head).toNat * (atoms tensor.head).toNat +
@@ -192,12 +204,21 @@ theorem Graph.locate_element (wf : G.Wf) (known : Known? atoms env G forms)
   obtain ⟨-, inside, -, byte⟩ := G.locate_sound wf known eq h
   have here := List.all_eq_true.mp inside lane (List.mem_range.mpr lane.isLt)
   simp only [Bool.and_eq_true, Nat.blt_eq, List.all_eq_true] at here
-  obtain ⟨digit, here⟩ := here
+  obtain ⟨⟨digit, near⟩, here⟩ := here
+  have near := Nat.eq_of_beq_eq_true near
   obtain ⟨multiple, column⟩ := here delta member
   have multiple := Nat.eq_of_beq_eq_true multiple
-  have compare := word_slt few rfl tensor.rows.1
-  rw [byte lane delta]
-  simp only [compare]
+  have tested : place.testedAt atoms lane < (atoms place.buffer.rows).toNat ↔
+      place.rowAt atoms lane < (atoms place.buffer.rows).toNat := by
+    have := tensor.rows.2
+    unfold Elements.testedAt Elements.rowAt Elements.digitAt
+    omega
+  have compare := word_slt (a := place.testedAt atoms lane) (by
+    unfold Elements.testedAt
+    unfold Elements.rowAt Elements.digitAt at few
+    omega) rfl tensor.rows.1
+  rw [byte tensor.masks lane delta]
+  simp only [compare, tested]
   constructor
   · intro below
     have fits := tensor.fits (by omega)
