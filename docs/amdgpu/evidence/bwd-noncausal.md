@@ -1,6 +1,6 @@
 # FA2 反向主 kernel 与 AITER `bwd_kernel_fused_noncausal`
 
-本页对应 `proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/` 的 8 个 `Goal.lean` 和 1 个 `BugDisproof.lean`。gfx950 已采集对象的证书已完成。9 行在两个架构上均保持 `todo`，原因见「未完成」。
+本页对应 `proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/` 的 8 个 `Goal.lean` 和 1 个 `BugDisproof.lean`。gfx950 已采集对象的证书在受限定义域内成立，命题与 PTX 不同。9 行在两个架构上均保持 `todo`，差异见「与 PTX 命题的差异」。
 
 ## 代码对象与证书
 
@@ -41,24 +41,79 @@
 
 `verified` 陈述每个执行终态的 DQ、DK、DV。`write_fits` 陈述每次写出的误差。
 
-## 实例与变体
+## 与 PTX 命题的差异
 
-8 个 PTX 实例的公共部分为 BF16、头维度 128、`BlockM = 64`，无 dropout、因果、窗口、ALiBi 和 softcap。
+**状态：差异，待用户决定。** 两个架构用同一条 AMD 命题，它与 PTX 命题不同，因此 9 行都不是 `pass`。gfx950 的证书只在下表的受限定义域内成立，gfx942 的证书也将如此。
 
-| 实例 | `even_MN` |
-| --- | --- |
-| `cc284c516e`、`sm90_2547bedbce`、`sm100_007c00fefd`、`sm100_f1c1de48c8` | 1 |
-| `sm90_1eb1a555e6`、`sm90_4c8bf76e69`、`sm100_5be3ae0a6d`、`sm100_c537daee20` | 0，批次可以变长 |
+PTX 的定义域见 `flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_spec`（`flash_bwd_launch_template.lean` 395 行起）。AMD 的定义域见 `BwdNoncausal.spec` 和 `BwdNoncausal.divisibleBy`。
 
-`BackwardCoversExpected` 证明每个 PTX 启动恰属于一类：
+### 被排除的输入
 
-| 类别 | 条件 | 状态 |
+行号写作 gfx942（AITER `e7d2453f`）/ gfx950（`581579ab`）。未写文件名的行号属于 `aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py`。
+
+| # | PTX 要求 | 本对象 | 被排除的输入 | 官方代码 |
+| --- | --- | --- | --- | --- |
+| 1 | 任意 `Hk`、`G` | `HQ = HK = 2` | 其他头数，全部 GQA 和 MQA | 调优键 35-44 / 36-45，constexpr 参数 |
+| 2 | 每批各自的长度，可带 `cu_seqlens` | `IS_VARLEN = 0` | 变长批次 | 4427 / 4449 |
+| 3 | 每批长度 0 到 131072 | 两个长度都被 16 整除 | 其他长度 | Triton 3.8.0 按实参特化 |
+| 4 | 任意行、头、批 stride | stride 非负且被 16 整除 | 其他 stride | 同上 |
+| 5 | 指针只受布局约束 | 9 个指针 16 字节对齐，地址小于 `2^48` | 其他指针 | 同上 |
+| 6 | 存储大小不限 | 每块存储至多 `2^31 - 1` 字节 | 更大的存储 | Triton `backends/amd/compiler.py` 217-228 |
+| 7 | `deterministic` 时按 key 块拆成多份累加 | 只有一份 | `Nsplit > 1` | 无对应参数 |
+
+第 1 至 6 项的输入由 AITER 编译出的其他代码对象处理，这些对象没有证书。AMD 对象另固定 `NUM_XCD = 8`，并要求调用不带 `rng_state`。
+
+`BackwardCoversExpected` 把每个 PTX 启动归入 `Served`、`Uncaptured` 或 `Rejected`。这是对调用的分类，不补足上表的差异。
+
+### 改变的结果与陈述
+
+| # | PTX | AMD |
 | --- | --- | --- |
-| `Served` | 2 个头，等长且长度被 16 整除，行内连续，指针和 stride 被 16 整除，每块存储小于 2 GiB，无 `rng_state`，`NUM_XCD = 8` | gfx950 已证 |
-| `Uncaptured` | 其他头数、变长、其余对齐或更大的存储等 | AITER 有对应变体，未采集 |
-| `Rejected` | softcap 不为 0 | AITER 抛出异常。这 8 个实例都没有 softcap |
+| 8 | 写 fp32 的 `dq_accum`，值为初值加 `dQ / scale`，由 `flash_bwd_convert_dq_kernel` 乘 `scale` | 直接写 bf16 的 `DQ`，已乘 `sm_scale`（4373-4374 / 4395-4396） |
+| 9 | `dk`、`dv` 按查询头输出 | 对同一 KV 头的 `G` 个查询头求和。`G = 1` 时两者相同 |
+| 10 | `write_fits` 约束每次写出的值 | `verified` 约束终态的 DQ、DK、DV。容差同为 `.scaled (7/100) (1/100000)` |
+| 11 | `Lk = 0` 时 grid 的 x 为 0（`BugDisproof`） | grid 取 `max(Lq, Lk)`（4790-4800 / 4812-4822），`Lq > 0` 时启动并把 DQ 写为 0 |
+| 12 | `H = 32768` 时 LSE 偏移溢出（`not_read_events_land_issue3162`，反例） | 该头数由其他对象处理，是否溢出未查 |
 
-同一变体的其他自动调优配置是另外的代码对象，也未证明。本证书对应的配置是 `backwardCaptureConfig`。
+### 前提
+
+| # | 前提 | PTX 的对应项 |
+| --- | --- | --- |
+| 13 | 概率不超过 `1025 / 1024`（`toleranceMemSpec`） | `assumedFloatRanges`，在数值证明中使用 |
+| 14 | `DeviceFacts`：两个架构都用 `Approximate`、`AlignedDot`，gfx950 另用 `BlockTranspose` | `unspecified.WithinIsa`、`TensorCoreModel` |
+| 15 | wave 之间可向同一 LDS 地址写同一个值 | 6 行用 `shared_drf`，2 行用 `drf_holds`。逐行的强弱关系未证明 |
+
+### 每行的范围
+
+9 行都有差异 1、4 至 10、12 至 15。
+
+| 行 | `Is_even_MN` | 差异 2（变长） | 差异 3（长度） | 差异 11（`Lk = 0`） |
+| --- | --- | --- | --- | --- |
+| `cc284c516e` Goal、`sm90_2547bedbce`、`sm100_007c00fefd`、`sm100_f1c1de48c8` | 1 | 实例本身无变长 | 无。长度已被 64 或 128 整除 | 有 |
+| `sm90_1eb1a555e6`、`sm90_4c8bf76e69`、`sm100_5be3ae0a6d`、`sm100_c537daee20` | 0 | 有 | 有 | 有 |
+| `cc284c516e` BugDisproof | 1 | 实例本身无变长 | 无 | 该行的命题就是此项，AMD 上没有同一反例 |
+
+8 个实例的公共部分为 BF16、头维度 128、`BlockM = 64`，无 dropout、因果、窗口、ALiBi 和 softcap。
+
+### 同一输入还可能选中其他代码对象
+
+`FLASH_ATTENTION_TRITON_AMD_AUTOTUNE` 默认开启（`flash_attn_triton_amd/utils.py` 121-126 / 138-143）。Triton 对每组调优键逐个计时，选用最快的配置。`365b305c…` 和 `811b8721…` 对应 `BLOCK_M1 = BLOCK_N1 = BLOCK_M2 = BLOCK_N2 = 64`、`waves_per_eu = 1`、`num_stages = 1`、`num_warps = 4`。
+
+| 设备 | 默认参加计时的配置 (`M1`, `N1 = M2`, `N2`, `waves_per_eu`, `num_stages`, `num_warps`) | 代码 |
+| --- | --- | --- |
+| gfx942，304 CU | (32,128,64,1,1,4)、**(64,64,64,1,1,4)**、(32,64,64,2,1,4) | 343-383，`e7d2453f` |
+| gfx942，少于 304 CU | 4 个，不含本对象的配置 | 239-292，`e7d2453f` |
+| gfx950 | 含本对象的配置，其余见源码 | 425 行起，`581579ab` |
+
+因此即使输入落在受限定义域内，默认设置也可能启动另一个没有证书的对象。
+
+### 实测
+
+| 对象 | 设备 | 输入 | 结果 |
+| --- | --- | --- | --- |
+| `365b305c…` | MI300X，2026-12-31 | `B = 1`，2 头，长度 128，头维度 128，bf16 | 通过。只比较了 Delta，最大绝对误差 4.77e-07 |
+
+该记录没有比较 `365b305c…` 写出的 dQ、dK、dV。[capture-paths.md](capture-paths.md) 中的 dQ、dK、dV 误差属于 `869899245727`（gfx942）和 `628c62471fab`（gfx950）。上表被排除的输入没有对本对象的实测。
 
 ## 主机给出的事实
 
@@ -69,17 +124,7 @@ grid、分块、张量布局、存储大小和整除条件由 `dispatched` 从�
 ## PTX 的两个反例
 
 - **LSE 偏移溢出**。已采集对象只服务 2 个头且每块存储小于 2 GiB，`sound` 证明它的全部访问在界内。`H = 32768` 由 `Uncaptured` 的变体服务，这些变体是否溢出未查。
-- **`Lk = 0` 的启动错误**（`BugDisproof`）。CUDA 的 `gridDim.x` 为 0。AMD 的 grid 在 `Lq > 0` 时各维为正，`sound` 覆盖该启动，因此这个缺陷在已采集对象上不存在。
-
-## 登记建议
-
-为该对象登记一条 `Contract`：
-
-- `module` 为 `AMDGPU/gfx950/AITER/bwd_kernel_fused_noncausal/gfx950_811b872114/Goal.lean`
-- `capture_sha256` 为 `contracts.py` 的 `capture_digest` 对采集记录算出的摘要，与上表的 hsaco 摘要不同
-- `contracts.py` 要求各变体的同名声明使用同一命题。`Certified`、`BackwardServedExpected` 和 `BackwardContractExpected` 定义在主仓 `specs/AMDGPU/AITER/`，可作为命题来源
-- `certified` 带 `DeviceFacts` 前提，登记的命题须写出这项前提
-- softcap 的子义务用 `Skip`，依据是 AITER `interface_v2.py` 第 242 行和第 582 行的断言
+- **`Lk = 0` 的启动错误**（`BugDisproof`）。CUDA 的 `gridDim.x` 为 0。AMD 的 grid 在 `Lq > 0` 时各维为正，`sound` 覆盖该启动，结果与 PTX 不同，见差异 11。
 
 ## 验证
 
@@ -96,5 +141,6 @@ grid、分块、张量布局、存储大小和整除条件由 `dispatched` 从�
 ## 未完成
 
 - gfx942 `365b305c…` 没有证书。
-- `Uncaptured` 的变体和其他自动调优配置没有采集，也没有证明。
+- 差异 1 至 6 对应的代码对象和其他自动调优配置没有证书。
+- 差异 1 至 15 待用户决定。
 - 证书没有在设备上另行回放。
