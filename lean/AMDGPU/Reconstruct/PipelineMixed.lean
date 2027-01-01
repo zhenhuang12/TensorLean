@@ -485,7 +485,7 @@ theorem along_reachable (mixes : Mixes program start S gate) {run : Nat → Mach
   | n + 1 => (along_step mixes E n).1.reachable (along_reachable mixes E n)
 
 /-- From some time on the model stays where it is. -/
-theorem settles (mixes : Mixes program start S gate) {run : Nat → Machine Group waves} (E : Execution program start run) :
+theorem rests_at_last (mixes : Mixes program start S gate) {run : Nat → Machine Group waves} (E : Execution program start run) :
     ∃ n, ∀ k, n ≤ k → (along mixes E k).1 = (along mixes E n).1 := by
   let sum (n : Nat) : Nat := ∑ i, (along mixes E n).1.pos i
   have bound (n : Nat) : sum n ≤ ∑ i, (S.prog i).length := Finset.sum_le_sum fun i _ => reachable_pos (along_reachable mixes E n) i
@@ -634,7 +634,7 @@ theorem mixed_ends_expected : MixedEndsExpected := by
       unfold Stages.wave at this
       rw [here] at this
       rcases this with h | h <;> rw [running] at h <;> cases h
-  · obtain ⟨n, still⟩ := settles mixes E
+  · obtain ⟨n, still⟩ := rests_at_last mixes E
     generalize state : (along mixes E n).1 = s at still
     have settled : Settled S gate run n s := by
       refine ⟨fun k later => still k later ▸ (along mixes E k).2, fun k later i => ?_⟩
