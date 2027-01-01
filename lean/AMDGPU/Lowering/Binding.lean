@@ -495,10 +495,17 @@ def launchedNames (first : Option String) (arguments : List Char) : Option (List
   let (names, _, _) ← mangledName first (← afterInteger (← afterArchitecture first arguments))
   return names
 
+/-- Whether the template argument list that may follow a function's name can be read. A list in a nested name
+is read with the name. -/
+def argumentsRead : List Char → Bool
+  | 'I' :: rest => (skipArguments rest.length [.list] rest).isSome
+  | _ => true
+
 /-- The name after `_Z`, or for a wrapper the name of the class it launches. -/
 def mangledKernel? : List Char → Option String
   | '_' :: 'Z' :: chars => do
-    let (names, arguments, _) ← mangledName none chars
+    let (names, arguments, after) ← mangledName none chars
+    guard (argumentsRead after)
     let name ← joinNames names
     if kernelWrappers.contains name then
       joinNames (← launchedNames names.head? arguments)

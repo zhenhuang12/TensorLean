@@ -457,6 +457,11 @@ def KernelNameExpected : Prop :=
   -- a braced expression has an `E` of its own, so a symbol with an expression is rejected
   mangledKernelName? "_ZN2ns5f_boxIXtl3BoxLi1EEEE3barEv" = none ∧
   mangledKernelName? "_ZN2ns6f_box2IXtl3BoxLi7EEEE3runILi3EEEvPf" = none ∧
+  mangledKernelName? "_Z3fooIXtl3BoxLi1EEEEvv" = none ∧
+  mangledKernelName? "_Z3fooIXplLi1ELi2EEEvv" = none ∧
+  mangledKernelName? "_Z3fooILi1E3BoxIiEEvv" = some "foo" ∧
+  mangledKernelName? "_Z4fooXILi1EEvv" = some "fooX" ∧
+  mangledKernelName? "_Z3fooILi1E" = none ∧
   mangledKernelName? "_bwd_preprocess" = none ∧ mangledKernelName? "_ZN9short" = none ∧
   mangledKernelName? "_ZNS_3barEv" = none ∧ mangledKernelName? "_ZN2nsS_3barEv" = none ∧ mangledKernelName? "_ZN2ns3fooIZ4mainE" = none ∧
   mangledKernelName? "_ZN7ck_tile6kentryIfEEvv" = none ∧
@@ -641,11 +646,16 @@ def Qualified (names : List String) (source : String) : Prop :=
   names.filter (· ≠ "_GLOBAL__N_1") ≠ [] ∧
     source = "::".intercalate (names.filter (· ≠ "_GLOBAL__N_1"))
 
-/-- The source kernel's name in a symbol. Whatever follows the kernel's name, its parameters among it,
-is not read. A wrapper's integer is an `int` of any number of digits, `Li16E`. -/
+/-- A template argument list directly behind a name is one the grammar has. -/
+def ArgumentsRead (after : List Char) : Prop :=
+  ∀ rest, after = 'I' :: rest → ∃ inner later, Inside .list inner ∧ rest = inner ++ later
+
+/-- The source kernel's name in a symbol. The template arguments behind the name have to be read, and the
+parameters after them are not. A wrapper's integer is an `int` of any number of digits, `Li16E`. -/
 inductive MangledNames : (symbol : List Char) → (source : String) → Prop
   | function {text names list after source} (written : MangledName none text names list)
-      (named : Qualified names source) (own : source ≠ "ck_tile::kentry") :
+      (named : Qualified names source) (own : source ≠ "ck_tile::kentry")
+      (read : ArgumentsRead after) :
       MangledNames ('_' :: 'Z' :: (text ++ after)) source
   | wrapper {text names list after architecture digits kernel launched launchedList rest source}
       (written : MangledName none text names list) (wraps : Qualified names "ck_tile::kentry")
@@ -653,7 +663,7 @@ inductive MangledNames : (symbol : List Char) → (source : String) → Prop
       (class_ : architecture = [] ∨ ∃ inner classNames classList, architecture = 'N' :: inner ∧
         MangledName names.head? architecture classNames classList)
       (size : Number digits) (launches : MangledName names.head? kernel launched launchedList)
-      (named : Qualified launched source) :
+      (named : Qualified launched source) (read : ArgumentsRead after) :
       MangledNames ('_' :: 'Z' :: (text ++ after)) source
 
 /-- The source kernel's name in the name a tool lists an entry by, a symbol or its demangled form. -/

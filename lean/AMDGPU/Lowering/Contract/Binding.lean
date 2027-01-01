@@ -1419,6 +1419,7 @@ theorem wrapper_rejects {arguments launched : List Char} (inside : Inside .list 
     simp only [mangledKernel?, name, Option.bind_eq_bind, Option.bind_some, joined,
       (mangledWraps_iff _).mpr rfl, ite_true, launchedNames, List.head?_cons, architecture, integer,
       unnamed, Option.bind_none]
+    cases argumentsRead after <;> rfl
   simp only [entryKernelName, mangledKernelName?, String.toList_ofList, mangled, unread, ite_true]
   rfl
 
