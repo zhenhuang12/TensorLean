@@ -153,9 +153,11 @@ structure Entering (wave : Fin 4) (env : Env) : Prop where
   item : ∀ lane : Fin 64, (env.regs.vgpr 0)[lane] = BitVec.ofNat 32 (64 * wave.val + lane.val)
   short : ∀ atom ∈ setting.short, (atomsOf env 0 0 atom).toNat < 2 ^ 16
 
-/-- All events of a run have their places, with these atoms. -/
-def Located (atoms : Nat → Word) (env : Env) (run : SymPoint × List Event) : Prop :=
-  ∃ forms, Known? atoms env run.1.regs.graph forms ∧ ∀ event ∈ run.2, event.placed run.1.regs.graph forms
+/-- All events of a run from these heads have their places, with these atoms. -/
+def Located (heads : Heads) (names : List (Id × Nat)) (atoms : Nat → Word) (env : Env)
+    (run : SymPoint × List Event) : Prop :=
+  let forms := heads.forms ⟨names, setting.short⟩ run.1.regs.graph
+  Known? atoms env run.1.regs.graph forms ∧ ∀ event ∈ run.2, event.placed run.1.regs.graph forms
     setting.coordinates setting.tensors setting.short setting.arguments = true
 
 theorem launch_hold {wave : Fin 4} (entering : Entering wave env) :
@@ -191,7 +193,7 @@ theorem run_located {heads : Heads} {names : List (Id × Nat)} {run : SymPoint �
     (base : env.regs.sgpr 0 = start.regs.sgpr 0 ∧ env.regs.sgpr 1 = start.regs.sgpr 1)
     (nodes : ∀ id atom, names.lookup id = some atom →
       ∀ lane, run.1.regs.graph.value env id lane = atomsOf start first second atom) :
-    Located (atomsOf start first second) env run ∧
+    Located heads names (atomsOf start first second) env run ∧
       ∀ entry ∈ next, ∀ atoms' : Nat → Word, (∀ x y value, x.packed = true → entry.2 x = some y →
         Stands (atomsOf start first second) y value → Stands atoms' x value) → entry.1.Hold atoms' (run.1.after env) := by
   have short : ∀ atom ∈ setting.short, (atomsOf start first second atom).toNat < 2 ^ 16 := fun atom member => by
@@ -199,7 +201,7 @@ theorem run_located {heads : Heads} {names : List (Id × Nat)} {run : SymPoint �
     exact entering.short atom member
   obtain ⟨known, placed, leads⟩ := Heads.leads_sound h wf
     (by rw [global]; rfl) hold base.1 base.2 ⟨nodes, short⟩
-  exact ⟨⟨_, known, placed⟩, fun entry member atoms' sound => leads entry member _ rfl atoms' sound⟩
+  exact ⟨⟨known, placed⟩, fun entry member atoms' sound => leads entry member _ rfl atoms' sound⟩
 
 /-! ### The main way -/
 
@@ -271,7 +273,7 @@ private theorem enter_names (wf : enter.1.regs.graph.Wf) : ∀ id atom, enterNam
   · rw [Graph.value_eq env wf enter_head]; exact head_value
   · rw [Graph.value_eq env wf enter_blocks]; exact blocks_value (argument_value 204)
 
-private theorem enter_part (entering : Entering wave env) : Located (atomsOf env 0 0) env enter ∧
+private theorem enter_part (entering : Entering wave env) : Located (atLaunch wave) enterNames (atomsOf env 0 0) env enter ∧
     (head₁Table wave).Hold (atomsOf env 0 0) (head₁ env) := by
   have wf := (Timeline.run_formed enter_ran).1
   have leads : ∀ wave : Fin 4, Heads.leads (atLaunch wave) enterNames setting enter
@@ -282,7 +284,7 @@ private theorem enter_part (entering : Entering wave env) : Located (atomsOf env
 
 private theorem passes₁ (entering : Entering wave env) : ∀ pass,
     (head₁Table wave).Hold (atomsOf env pass 0) (again₁.1.iterate (head₁ env) pass) ∧
-      Located (atomsOf env pass 0) (again₁.1.iterate (head₁ env) pass) again₁ := by
+      Located (head₁Table wave) [] (atomsOf env pass 0) (again₁.1.iterate (head₁ env) pass) again₁ := by
   have leads : ∀ wave : Fin 4, Heads.leads (head₁Table wave) [] setting again₁ [(head₁Table wave, (·.advance 240))] = true :=
     four again₁Leads_0 again₁Leads_1 again₁Leads_2 again₁Leads_3
   have one pass (hold : (head₁Table wave).Hold (atomsOf env pass 0) (again₁.1.iterate (head₁ env) pass)) :=
@@ -298,7 +300,7 @@ private theorem passes₁ (entering : Entering wave env) : ∀ pass,
   exact fun pass => ⟨all pass, (one pass (all pass)).1⟩
 
 private theorem exit₁_part (entering : Entering wave env) (passes : Nat) :
-    Located (atomsOf env passes 0) (again₁.1.iterate (head₁ env) passes) exit₁ ∧
+    Located (head₁Table wave) [] (atomsOf env passes 0) (again₁.1.iterate (head₁ env) passes) exit₁ ∧
       (middleTable wave).Hold (atomsOf env passes 0) (exit₁.1.after (again₁.1.iterate (head₁ env) passes)) := by
   have leads : ∀ wave : Fin 4, Heads.leads (head₁Table wave) [] setting exit₁ [(middleTable wave, some)] = true :=
     four exit₁Leads_0 exit₁Leads_1 exit₁Leads_2 exit₁Leads_3
@@ -316,7 +318,7 @@ private theorem middle_part (entering : Entering wave env) :
 private theorem middle_global (env : Env) : (middle env).global = env.global := iterate_global again₁.1 (head₁ env) _
 
 private theorem between_part (entering : Entering wave env) :
-    Located (atomsOf env (passesOf₁ env) 0) (middle env) between ∧
+    Located (middleTable wave) betweenNames (atomsOf env (passesOf₁ env) 0) (middle env) between ∧
       (head₂Table wave).Hold (atomsOf env (passesOf₁ env) 0) (head₂ env) := by
   have wf := (Timeline.run_formed between_ran).1
   have leads : ∀ wave : Fin 4, Heads.leads (middleTable wave) betweenNames setting between
@@ -340,7 +342,7 @@ private theorem between_part (entering : Entering wave env) :
 private theorem passes₂ (entering : Entering wave env) {passes : Nat} {head : Env} (global : head.global = env.global)
     (start : (head₂Table wave).Hold (atomsOf env passes 0) head) : ∀ pass,
     (head₂Table wave).Hold (atomsOf env passes pass) (again₂.1.iterate head pass) ∧
-      Located (atomsOf env passes pass) (again₂.1.iterate head pass) again₂ := by
+      Located (head₂Table wave) [] (atomsOf env passes pass) (again₂.1.iterate head pass) again₂ := by
   have leads : ∀ wave : Fin 4, Heads.leads (head₂Table wave) [] setting again₂ [(head₂Table wave, (·.advance 241))] = true :=
     four again₂Leads_0 again₂Leads_1 again₂Leads_2 again₂Leads_3
   have one pass (hold : (head₂Table wave).Hold (atomsOf env passes pass) (again₂.1.iterate head pass)) :=
@@ -357,8 +359,8 @@ private theorem passes₂ (entering : Entering wave env) {passes : Nat} {head : 
 
 private theorem finish (entering : Entering wave env) {passes : Nat} {head : Env} (global : head.global = env.global)
     (start : (head₂Table wave).Hold (atomsOf env passes 0) head) (pass : Nat) :
-    Located (atomsOf env passes pass) (again₂.1.iterate head pass) exit₂ ∧
-      Located (atomsOf env passes pass) (exit₂.1.after (again₂.1.iterate head pass)) leave := by
+    Located (head₂Table wave) [] (atomsOf env passes pass) (again₂.1.iterate head pass) exit₂ ∧
+      Located (finalTable wave) [] (atomsOf env passes pass) (exit₂.1.after (again₂.1.iterate head pass)) leave := by
   have leads : ∀ wave : Fin 4, Heads.leads (head₂Table wave) [] setting exit₂ [(finalTable wave, some)] = true :=
     four exit₂Leads_0 exit₂Leads_1 exit₂Leads_2 exit₂Leads_3
   have last : ∀ wave : Fin 4, Heads.leads (finalTable wave) [] setting leave [] = true :=
@@ -373,28 +375,28 @@ private theorem finish (entering : Entering wave env) {passes : Nat} {head : Env
     (base_of (final_keeps wave) hold (by decide) (by decide)) (fun _ _ none => nomatch none)).1⟩
 
 /-- Every access of a wave that has a block of queries and one of keys. -/
-structure MainLocated (env : Env) : Prop where
-  enter : Located (atomsOf env 0 0) env enter
-  again₁ : ∀ pass, Located (atomsOf env pass 0) (again₁.1.iterate (head₁ env) pass) again₁
-  exit₁ : Located (atomsOf env (passesOf₁ env) 0) (last₁ env) exit₁
-  between : Located (atomsOf env (passesOf₁ env) 0) (middle env) between
-  again₂ : ∀ pass, Located (atomsOf env (passesOf₁ env) pass) (again₂.1.iterate (head₂ env) pass) again₂
-  exit₂ : Located (atomsOf env (passesOf₁ env) (trips (head₂ env) 28 13)) (last₂ env) exit₂
-  leave : Located (atomsOf env (passesOf₁ env) (trips (head₂ env) 28 13)) (final env) leave
+structure MainLocated (wave : Fin 4) (env : Env) : Prop where
+  enter : Located (atLaunch wave) enterNames (atomsOf env 0 0) env enter
+  again₁ : ∀ pass, Located (head₁Table wave) [] (atomsOf env pass 0) (again₁.1.iterate (head₁ env) pass) again₁
+  exit₁ : Located (head₁Table wave) [] (atomsOf env (passesOf₁ env) 0) (last₁ env) exit₁
+  between : Located (middleTable wave) betweenNames (atomsOf env (passesOf₁ env) 0) (middle env) between
+  again₂ : ∀ pass, Located (head₂Table wave) [] (atomsOf env (passesOf₁ env) pass) (again₂.1.iterate (head₂ env) pass) again₂
+  exit₂ : Located (head₂Table wave) [] (atomsOf env (passesOf₁ env) (trips (head₂ env) 28 13)) (last₂ env) exit₂
+  leave : Located (finalTable wave) [] (atomsOf env (passesOf₁ env) (trips (head₂ env) 28 13)) (final env) leave
 
-theorem main_located (entering : Entering wave env) : MainLocated env where
+theorem main_located (entering : Entering wave env) : MainLocated wave env where
   enter := (enter_part entering).1
   again₁ pass := (passes₁ entering pass).2
   exit₁ := (exit₁_part entering _).1
   between := (between_part entering).1
-  again₂ pass := (passes₂ entering (middle_global env) (between_part entering).2 pass).2
+  again₂ pass := (passes₂ entering (head := head₂ env) (middle_global env) (between_part entering).2 pass).2
   exit₂ := (finish entering (head := head₂ env) (middle_global env) (between_part entering).2 _).1
   leave := (finish entering (head := head₂ env) (middle_global env) (between_part entering).2 _).2
 
 /-! ### The other ways -/
 
 theorem keysOnly_located (entering : Entering wave env) :
-    Located (atomsOf env (passesOf₁ env) 0) (middle env) keysOnly := by
+    Located (middleTable wave) [] (atomsOf env (passesOf₁ env) 0) (middle env) keysOnly := by
   have leads : ∀ wave : Fin 4, Heads.leads (middleTable wave) [] setting keysOnly [] = true :=
     four keysOnlyLeads_0 keysOnlyLeads_1 keysOnlyLeads_2 keysOnlyLeads_3
   have hold := middle_part entering
@@ -411,32 +413,32 @@ private theorem head_name {run : SymPoint × List Event} (wf : run.1.regs.graph.
   rw [Graph.value_eq env wf term]
   exact head_value
 
-theorem idle_located (entering : Entering wave env) : Located (atomsOf env 0 0) env idle := by
+theorem idle_located (entering : Entering wave env) : Located (atLaunch wave) [] (atomsOf env 0 0) env idle := by
   have leads : ∀ wave : Fin 4, Heads.leads (atLaunch wave) [] setting idle [] = true :=
     four idleLeads_0 idleLeads_1 idleLeads_2 idleLeads_3
   exact (run_located (leads wave) (Timeline.run_formed idle_ran).1 entering rfl (launch_hold entering) ⟨rfl, rfl⟩
     (fun _ _ none => nomatch none)).1
 
-theorem noQueries_located (entering : Entering wave env) : Located (atomsOf env 0 0) env noQueries := by
+theorem noQueries_located (entering : Entering wave env) : Located (atLaunch wave) headName (atomsOf env 0 0) env noQueries := by
   have leads : ∀ wave : Fin 4, Heads.leads (atLaunch wave) headName setting noQueries [] = true :=
     four noQueriesLeads_0 noQueriesLeads_1 noQueriesLeads_2 noQueriesLeads_3
   have wf := (Timeline.run_formed noQueries_ran).1
   exact (run_located (leads wave) wf entering rfl (launch_hold entering) ⟨rfl, rfl⟩ (head_name wf noQueries_head)).1
 
-theorem noKeys_located (entering : Entering wave env) : Located (atomsOf env 0 0) env noKeys := by
+theorem noKeys_located (entering : Entering wave env) : Located (atLaunch wave) headName (atomsOf env 0 0) env noKeys := by
   have leads : ∀ wave : Fin 4, Heads.leads (atLaunch wave) headName setting noKeys [] = true :=
     four noKeysLeads_0 noKeysLeads_1 noKeysLeads_2 noKeysLeads_3
   have wf := (Timeline.run_formed noKeys_ran).1
   exact (run_located (leads wave) wf entering rfl (launch_hold entering) ⟨rfl, rfl⟩ (head_name wf noKeys_head)).1
 
 /-- Every access of a wave that has a block of queries and none of keys. -/
-structure QueriesLocated (env : Env) : Prop where
-  enter : Located (atomsOf env 0 0) env queriesOnly
-  again₂ : ∀ pass, Located (atomsOf env 0 pass) (again₂.1.iterate (queriesHead env) pass) again₂
-  exit₂ : Located (atomsOf env 0 (trips (queriesHead env) 28 13)) (queriesLast env) exit₂
-  leave : Located (atomsOf env 0 (trips (queriesHead env) 28 13)) (queriesFinal env) leave
+structure QueriesLocated (wave : Fin 4) (env : Env) : Prop where
+  enter : Located (atLaunch wave) queriesNames (atomsOf env 0 0) env queriesOnly
+  again₂ : ∀ pass, Located (head₂Table wave) [] (atomsOf env 0 pass) (again₂.1.iterate (queriesHead env) pass) again₂
+  exit₂ : Located (head₂Table wave) [] (atomsOf env 0 (trips (queriesHead env) 28 13)) (queriesLast env) exit₂
+  leave : Located (finalTable wave) [] (atomsOf env 0 (trips (queriesHead env) 28 13)) (queriesFinal env) leave
 
-theorem queries_located (entering : Entering wave env) : QueriesLocated env := by
+theorem queries_located (entering : Entering wave env) : QueriesLocated wave env := by
   have wf := (Timeline.run_formed queriesOnly_ran).1
   have leads : ∀ wave : Fin 4, Heads.leads (atLaunch wave) queriesNames setting queriesOnly
       [(head₂Table wave, fun x => some (x.initial 241))] = true :=
@@ -451,7 +453,7 @@ theorem queries_located (entering : Entering wave env) : QueriesLocated env := b
     · rw [Graph.value_eq env wf queriesOnly_blocks]; exact blocks_value (argument_value 208))
   have hold : (head₂Table wave).Hold (atomsOf env 0 0) (queriesHead env) :=
     next _ (List.mem_singleton_self _) _ fun _ _ _ packed same stands => initial_second packed same stands
-  exact ⟨located, fun pass => (passes₂ entering rfl hold pass).2, (finish entering (head := queriesHead env) rfl hold _).1,
+  exact ⟨located, fun pass => (passes₂ entering (head := queriesHead env) rfl hold pass).2, (finish entering (head := queriesHead env) rfl hold _).1,
     (finish entering (head := queriesHead env) rfl hold _).2⟩
 
 end AMDGPU.Symbolic.Replay.Loops950
