@@ -61,6 +61,27 @@ theorem keysOnly_within : keysOnlySites.all (sitesWithin blocks outputs) = true 
 theorem queriesOnly_within : queriesOnlySites.all (sitesWithin blocks outputs) = true := by kernel_rfl
 theorem noKeys_within : noKeysSites.all (sitesWithin blocks outputs) = true := by kernel_rfl
 
+theorem enter_inputs : enterSites.all (loadsApart outputs) = true := by kernel_rfl
+theorem again₁_inputs : again₁Sites.all (loadsApart outputs) = true := by kernel_rfl
+theorem exit₁_inputs : exit₁Sites.all (loadsApart outputs) = true := by kernel_rfl
+theorem between_inputs : betweenSites.all (loadsApart outputs) = true := by kernel_rfl
+theorem again₂_inputs : again₂Sites.all (loadsApart outputs) = true := by kernel_rfl
+theorem exit₂_inputs : exit₂Sites.all (loadsApart outputs) = true := by kernel_rfl
+theorem leave_inputs : leaveSites.all (loadsApart outputs) = true := by kernel_rfl
+theorem idle_inputs : idleSites.all (loadsApart outputs) = true := by kernel_rfl
+theorem noQueries_inputs : noQueriesSites.all (loadsApart outputs) = true := by kernel_rfl
+theorem keysOnly_inputs : keysOnlySites.all (loadsApart outputs) = true := by kernel_rfl
+theorem queriesOnly_inputs : queriesOnlySites.all (loadsApart outputs) = true := by kernel_rfl
+theorem noKeys_inputs : noKeysSites.all (loadsApart outputs) = true := by kernel_rfl
+
+theorem enter_loads : enterSites.all loadsOnly = true := by kernel_rfl
+theorem again₁_loads : again₁Sites.all loadsOnly = true := by kernel_rfl
+theorem exit₁_loads : exit₁Sites.all loadsOnly = true := by kernel_rfl
+theorem again₂_loads : again₂Sites.all loadsOnly = true := by kernel_rfl
+theorem exit₂_loads : exit₂Sites.all loadsOnly = true := by kernel_rfl
+theorem idle_loads : idleSites.all loadsOnly = true := by kernel_rfl
+theorem queriesOnly_loads : queriesOnlySites.all loadsOnly = true := by kernel_rfl
+
 theorem between_block : betweenSites.all (storesIn 17) = true := by kernel_rfl
 theorem leave_block : leaveSites.all (storesIn 17) = true := by kernel_rfl
 theorem noQueries_block : noQueriesSites.all (storesIn 17) = true := by kernel_rfl

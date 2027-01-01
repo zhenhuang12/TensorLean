@@ -153,12 +153,14 @@ structure Entering (wave : Fin 4) (env : Env) : Prop where
   item : ∀ lane : Fin 64, (env.regs.vgpr 0)[lane] = BitVec.ofNat 32 (64 * wave.val + lane.val)
   short : ∀ atom ∈ setting.short, (atomsOf env 0 0 atom).toNat < 2 ^ 16
 
-/-- All events of a run from these heads have their places, with these atoms. -/
+/-- All events of a run from these heads have their places, with these atoms. The first two registers still point to the
+kernel arguments. -/
 def Located (heads : Heads) (names : List (Id × Nat)) (atoms : Nat → Word) (env : Env)
     (run : SymPoint × List Event) : Prop :=
   let forms := heads.forms ⟨names, setting.short⟩ run.1.regs.graph
-  Known? atoms env run.1.regs.graph forms ∧ ∀ event ∈ run.2, event.placed run.1.regs.graph forms
-    setting.coordinates setting.tensors setting.short setting.arguments = true
+  Known? atoms env run.1.regs.graph forms ∧ (∀ event ∈ run.2, event.placed run.1.regs.graph forms
+    setting.coordinates setting.tensors setting.short setting.arguments = true) ∧
+      env.regs.sgpr 0 = atoms 0 ∧ env.regs.sgpr 1 = atoms 1
 
 theorem launch_hold {wave : Fin 4} (entering : Entering wave env) :
     (atLaunch wave).Hold (atomsOf env 0 0) env where
@@ -201,7 +203,10 @@ theorem run_located {heads : Heads} {names : List (Id × Nat)} {run : SymPoint �
     exact entering.short atom member
   obtain ⟨known, placed, leads⟩ := Heads.leads_sound h wf
     (by rw [global]; rfl) hold base.1 base.2 ⟨nodes, short⟩
-  exact ⟨⟨known, placed⟩, fun entry member atoms' sound => leads entry member _ rfl atoms' sound⟩
+  have registers : env.regs.sgpr 0 = atomsOf start first second 0 ∧ env.regs.sgpr 1 = atomsOf start first second 1 :=
+    ⟨base.1.trans (atomsOf_scalar start first second (by decide)).symm,
+      base.2.trans (atomsOf_scalar start first second (by decide)).symm⟩
+  exact ⟨⟨known, placed, registers⟩, fun entry member atoms' sound => leads entry member _ rfl atoms' sound⟩
 
 /-! ### The main way -/
 
@@ -438,7 +443,9 @@ structure QueriesLocated (wave : Fin 4) (env : Env) : Prop where
   exit₂ : Located (head₂Table wave) [] (atomsOf env 0 (trips (queriesHead env) 28 13)) (queriesLast env) exit₂
   leave : Located (finalTable wave) [] (atomsOf env 0 (trips (queriesHead env) 28 13)) (queriesFinal env) leave
 
-theorem queries_located (entering : Entering wave env) : QueriesLocated wave env := by
+private theorem queries_part (entering : Entering wave env) :
+    Located (atLaunch wave) queriesNames (atomsOf env 0 0) env queriesOnly ∧
+      (head₂Table wave).Hold (atomsOf env 0 0) (queriesHead env) := by
   have wf := (Timeline.run_formed queriesOnly_ran).1
   have leads : ∀ wave : Fin 4, Heads.leads (atLaunch wave) queriesNames setting queriesOnly
       [(head₂Table wave, fun x => some (x.initial 241))] = true :=
@@ -451,9 +458,52 @@ theorem queries_located (entering : Entering wave env) : QueriesLocated wave env
     rcases member with ⟨rfl, rfl⟩ | ⟨rfl, rfl⟩
     · rw [Graph.value_eq env wf queriesOnly_head]; exact head_value
     · rw [Graph.value_eq env wf queriesOnly_blocks]; exact blocks_value (argument_value 208))
-  have hold : (head₂Table wave).Hold (atomsOf env 0 0) (queriesHead env) :=
-    next _ (List.mem_singleton_self _) _ fun _ _ _ packed same stands => initial_second packed same stands
+  exact ⟨located, next _ (List.mem_singleton_self _) _ fun _ _ _ packed same stands => initial_second packed same stands⟩
+
+theorem queries_located (entering : Entering wave env) : QueriesLocated wave env := by
+  obtain ⟨located, hold⟩ := queries_part entering
   exact ⟨located, fun pass => (passes₂ entering (head := queriesHead env) rfl hold pass).2, (finish entering (head := queriesHead env) rfl hold _).1,
     (finish entering (head := queriesHead env) rfl hold _).2⟩
+
+/-! ### Registers that decide branches -/
+
+/-- The position of the block of the workgroup, after the first loop. -/
+theorem middle_first : ∀ wave, (middleTable wave).sgprs.lookup 33 = some (Wide.same ⟨0, [(17, 64)]⟩) :=
+  four (by kernel_rfl) (by kernel_rfl) (by kernel_rfl) (by kernel_rfl)
+
+theorem middle_registers (entering : Entering wave env) : (middle env).regs.sgpr 33 = 64 * env.regs.sgpr 17 ∧
+    (middle env).regs.sgpr 70 = argument env 204 ∧ (middle env).regs.sgpr 71 = argument env 208 := by
+  have hold := middle_part entering
+  refine ⟨?_, (keeps_value (middle_keeps wave) hold (70, 179) (by decide)).trans (atomsOf_argument env _ 0 (word := 51) (by decide)),
+    (keeps_value (middle_keeps wave) hold (71, 180) (by decide)).trans (atomsOf_argument env _ 0 (word := 52) (by decide))⟩
+  have same := (hold.sgpr _ _ (middle_first wave)).unique (same_stands _)
+  rw [show (middle env).regs.sgpr 33 = _ from congrFun same 0]
+  simp [Affine.value, atomsOf_scalar env (passesOf₁ env) 0 (atom := 17) (by decide)]
+
+theorem passes_first (entering : Entering wave env) : passesOf₁ env = (blocksOf (argument env 204) - 1).toNat := by
+  have hold := (enter_part entering).2
+  unfold passesOf₁ trips
+  rw [keeps_value (head₁_keeps wave) hold (91, 240) (by decide), keeps_value (head₁_keeps wave) hold (9, 243) (by decide),
+    atomsOf_first]
+  show (blocksOf (argument env 204) - 0#32 - 1).toNat = _
+  rw [BitVec.sub_zero]
+
+theorem passes_second (entering : Entering wave env) :
+    trips (head₂ env) 28 13 = (blocksOf (argument env 208) - 1).toNat := by
+  have hold := (between_part entering).2
+  unfold trips
+  rw [keeps_value (head₂_keeps wave) hold (28, 241) (by decide), keeps_value (head₂_keeps wave) hold (13, 244) (by decide),
+    atomsOf_second]
+  show (blocksOf (argument env 208) - 0#32 - 1).toNat = _
+  rw [BitVec.sub_zero]
+
+theorem passes_queries (entering : Entering wave env) :
+    trips (queriesHead env) 28 13 = (blocksOf (argument env 208) - 1).toNat := by
+  have hold := (queries_part entering).2
+  unfold trips
+  rw [keeps_value (head₂_keeps wave) hold (28, 241) (by decide), keeps_value (head₂_keeps wave) hold (13, 244) (by decide),
+    atomsOf_second]
+  show (blocksOf (argument env 208) - 0#32 - 1).toNat = _
+  rw [BitVec.sub_zero]
 
 end AMDGPU.Symbolic.Replay.Loops950

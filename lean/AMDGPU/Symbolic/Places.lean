@@ -38,6 +38,12 @@ def sitesWithin (blocks : List Nat) (outputs : List RowTensor) (sites : List Ele
 def storesIn (block : Nat) (sites : List ElementSite) : Bool :=
   sites.all fun site => !site.stores || site.place.block.beq block
 
+/-- No load is from one of these tensors. -/
+def loadsApart (outputs : List RowTensor) (sites : List ElementSite) : Bool :=
+  sites.all fun site => site.stores || !outputs.contains site.place.buffer
+
+def loadsOnly (sites : List ElementSite) : Bool := sites.all fun site => !site.stores
+
 /-- The number of a stored word among the words of the workgroup, for tensors with at most 64 words in a row. -/
 def ElementSite.key (outputs : List RowTensor) (site : ElementSite) (delta lane : Nat) : Nat :=
   4096 * outputs.idxOf site.place.buffer + 64 * Lanes.lane site.place.digit lane +
