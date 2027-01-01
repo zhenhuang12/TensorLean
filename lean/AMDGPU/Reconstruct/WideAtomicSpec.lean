@@ -65,7 +65,7 @@ def WideAtomicExpected : Prop :=
         ∃ (lanes : List (Fin 64)) (states : Nat → Memory),
           lanes.Perm ((List.finRange 64).filter fun lane =>
             r.exec[lane] && (location.address 0)[lane].isSome) ∧
-          states 0 = m.memory g location.space ∧
+          m.Finds g pending (states 0) ∧
           states lanes.length = m'.memory g location.space ∧
           ∀ n (inside : n < lanes.length),
             WideTurn r op (location.address 0) data compare lanes[n] (states n) (states (n + 1)) ∧

@@ -141,8 +141,8 @@ theorem frame_and_footprint :
     have runs := safe firmware L before pre waves start starts
     have ⟨launched, same, _⟩ := Contract.starts_fresh _ _ _ _ _ _ _ starts
     refine ⟨runs.spaced, fun m reachable => ⟨Machine.footprint_of_no_fault launched runs.no_fault reachable,
-      fun byte outside => ?_⟩⟩
-    rw [(Machine.frame_of_no_fault launched runs.no_fault reachable).1 byte
+      fun memory left byte outside => ?_⟩⟩
+    rw [Machine.kept_of_no_fault launched runs.no_fault reachable left
       fun writable => outside (writable_output direct writable), same]
 
 end
@@ -154,7 +154,7 @@ theorem results_fit {S : MemSpec} {arguments : List Launch.Arg} {target : Target
     EveryLaunch S arguments target words descriptor kernargs num_warps shared (ResultsFit S) :=
   every_launch fits fun firmware L before pre waves start starts => by
     obtain ⟨_, spaced, correct⟩ := verified.correct firmware L before pre waves start starts
-    exact ⟨spaced, fun m reachable finished => (correct.result m reachable finished).1⟩
+    exact ⟨spaced, fun m reachable finished memory left => (correct.leaves m reachable finished memory left).1⟩
 
 end AMDGPU.AITER.AttentionGoal
 

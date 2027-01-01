@@ -839,8 +839,8 @@ def assembled7 : List Form := [
   (.gfx942, [0xe05ed000, 0x80010803], Instr.bufferLoad 4 8 3 4 0),
   (.gfx942, [0xde510000, 0x03000004], Instr.load 1 3 (Address.flat (Target.gfx942) 4 0)),
   (.gfx942, [0xdc728000, 0x007f0304], Instr.store 1 3 (Address.global 4 0)),
-  (.gfx942, [0xe0a48000, 0x00000000], Instr.nop 1),
-  (.gfx942, [0xe0a08000, 0x00000000], Instr.nop 1)]
+  (.gfx942, [0xe0a48000, 0x00000000], Instr.cacheControl .invalidate),
+  (.gfx942, [0xe0a08000, 0x00000000], Instr.cacheControl .writeBack)]
 
 def assembled8 : List Form := [
   (.gfx942, [0xdd488004, 0x007f0304], Instr.atomic (AtomicOp.pkAddBf16 (Target.gfx942)) none (Address.global 4 4) 3 3),
@@ -1412,10 +1412,10 @@ def assembled18 : List Form := [
   (.gfx950, [0xe05ed000, 0x80010803], Instr.bufferLoad 4 8 3 4 0),
   (.gfx950, [0xde510000, 0x03000004], Instr.load 1 3 (Address.flat (Target.gfx950) 4 0)),
   (.gfx950, [0xdc728000, 0x007f0304], Instr.store 1 3 (Address.global 4 0)),
-  (.gfx950, [0xe0a48000, 0x00000000], Instr.nop 1)]
+  (.gfx950, [0xe0a48000, 0x00000000], Instr.cacheControl .invalidate)]
 
 def assembled19 : List Form := [
-  (.gfx950, [0xe0a08000, 0x00000000], Instr.nop 1),
+  (.gfx950, [0xe0a08000, 0x00000000], Instr.cacheControl .writeBack),
   (.gfx950, [0xdd488004, 0x007f0304], Instr.atomic (AtomicOp.pkAddBf16 (Target.gfx950)) none (Address.global 4 4) 3 3),
   (.gfx950, [0xd2800004, 0x40021106], Instr.f64 (Target.gfx950) (F64Op.add) 4 { source := (VSrc64.vgpr 6), negative := false } { source := (VSrc64.vgpr 8), negative := true } { source := (VSrc64.scalar (SSrc64.lit 0x0000000000000000#64)), negative := false }),
   (.gfx950, [0xd2810004, 0x0001e506], Instr.f64 (Target.gfx950) (F64Op.mul) 4 { source := (VSrc64.vgpr 6), negative := false } { source := (VSrc64.scalar (SSrc64.lit 0x3ff0000000000000#64)), negative := false } { source := (VSrc64.scalar (SSrc64.lit 0x0000000000000000#64)), negative := false }),

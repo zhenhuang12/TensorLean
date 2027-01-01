@@ -37,14 +37,21 @@ def ChangedExpected : Prop :=
     ∃ before, Reachable program start before ∧ ∃ h i, (space = .lds → h = g) ∧
       ∃ op ∈ (before.wave h i).outstanding, op.WritesAt space byte
 
-/-- The planned final memory satisfies a postcondition exactly when every finished execution does.
+/-- The same for the memory that the dispatch leaves, in whatever order the L2 caches are written back. -/
+def LeftExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (program : Program)
+    (start m : Machine Group waves), Reachable program start m → ∀ byte, start.Settled byte →
+    ∀ memory, m.Leaves memory → memory byte ≠ start.global byte →
+    ∃ before, Reachable program start before ∧ ∃ h i, ∃ op ∈ (before.wave h i).outstanding, op.WritesAt .global byte
+
+/-- The planned final memory satisfies a postcondition exactly when every memory that a finished execution leaves does.
 Some execution finishes, so neither side is vacuous. -/
 def PostExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (program : Program) (access : Access)
     (start : Machine Group waves) (final : Memory) (bound : Nat) (post : Memory → Prop),
     start.Correct program access final bound →
     (∃ m, Reachable program start m ∧ m.Finished) ∧
-    (post final ↔ ∀ m, Reachable program start m → m.Finished → post m.global)
+    (post final ↔ ∀ m, Reachable program start m → m.Finished → ∀ memory, m.Leaves memory → post memory)
 
 /-- The final memory of a correct launch is unique. -/
 def FinalUniqueExpected : Prop :=

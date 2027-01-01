@@ -67,6 +67,7 @@ instance {α β : Type} [ToExpr α] [ToExpr β] : ToExpr (α ⊕ β) where
     | .inr value => mkApp3 (mkConst ``Sum.inr [Level.zero, Level.zero]) (toTypeExpr α)
       (toTypeExpr β) (toExpr value)
 
+deriving instance ToExpr for CacheOp
 deriving instance ToExpr for Instr
 deriving instance ToExpr for Queue
 deriving instance ToExpr for BinOp

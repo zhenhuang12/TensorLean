@@ -270,16 +270,19 @@ theorem Part.of_serves {variant : Variant} {config : Config} {target : Target} {
       unfold Launch.deltaAddress at low high ⊢
       rcases sizes with size | size | size | size <;> rw [size] at aligned small ⊢ <;> omega
     frame_and_footprint := every FrameAndFootprint fun _ l start _ _ launched correct m reachable => by
-      obtain ⟨inside, kept, -⟩ :=
+      obtain ⟨inside, -, -⟩ :=
         (Plan.outcome_frame_expected _ _ _ _ _ _ _ _ _ launched correct).1 m reachable
-      refine ⟨correct.no_fault m reachable, inside, kept, fun accumulator count apart k small => ?_⟩
+      refine ⟨correct.no_fault m reachable, inside, fun memory left => ?_⟩
+      have kept (byte : Nat) (outside : ¬l.Written byte) : memory byte = start.global byte :=
+        Machine.kept_of_no_fault launched correct.no_fault reachable left outside
+      refine ⟨kept, fun accumulator count apart k small => ?_⟩
       have byte (j : Nat) (lt : j < 4) := kept (accumulator + 4 * k + j) (apart _ (by omega) (by omega))
       simp only [Memory.read, byte 3 (by omega), byte 2 (by omega), byte 1 (by omega),
-        show m.global (accumulator + 4 * k) = _ from byte 0 (by omega), Nat.add_zero]
-    final_values := ⟨trees, reduces, every (HoldsTree trees) fun _ _ _ _ _ _ correct m reachable done =>
-      (correct.result m reachable done).1⟩
-    write_fits := every WriteErrorsFit fun _ l _ _ applies _ correct m reachable done t active p q left right
-        small => Goal.fits_of_eq ((correct.result m reachable done).1 t active)
+        show memory (accumulator + 4 * k) = _ from byte 0 (by omega), Nat.add_zero]
+    final_values := ⟨trees, reduces, every (HoldsTree trees) fun _ _ _ _ _ _ correct m reachable done memory left =>
+      (correct.leaves m reachable done memory left).1⟩
+    write_fits := every WriteErrorsFit fun _ l _ _ applies _ correct m reachable done memory leaves t active p q left right
+        small => Goal.fits_of_eq ((correct.leaves m reachable done memory leaves).1 t active)
       (l.entry_error applies.pre.domain.headDim.2.1 (reduces _) target t p q left right small) }
 
 end AMDGPU.AITER.BwdPreprocess.Shared

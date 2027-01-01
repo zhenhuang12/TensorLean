@@ -560,9 +560,18 @@ end JointWord
 open JointWord in
 theorem joint_word_expected : JointWordExpected := by
   obtain ⟨bound, correct⟩ := choices_expected _ _ _ _ _ _ _ _ _ 7 (fun _ _ _ => Nat.le_refl _) family
+  have holds (memory : Memory) (ends : ∃ c, (plan c).Outcome cells memory) :
+      (fun memory => memory.read 0 = memory.read 4 ∧ F32.decode (memory.read 0) = .nan) memory := by
+    obtain ⟨c, outcome⟩ := ends
+    have final : memory = (plan c).globalEnd := funext fun byte => outcome.1 byte rfl
+    rw [final]
+    clear outcome final
+    revert c
+    decide +kernel
   refine ⟨program, Joint.access, start, ⟨bound, { correct with
     races := fun m r g i h j different a ha b hb space byte shared conflict => ?_
-    result := fun m r finished => ?_ }⟩, ?_, ?_⟩
+    result := fun m r finished => holds _ (correct.result m r finished)
+    leaves := fun m r finished memory left => holds _ (correct.leaves m r finished memory left) }⟩, ?_, ?_⟩
   · rcases correct.races m r g i h j different a ha b hb space byte shared conflict with
       ⟨-, ⟨_, cell⟩, -⟩ | ⟨lds, _, ⟨_, _, _, joint, rfl⟩, same⟩
     · exact absurd rfl cell
@@ -572,12 +581,6 @@ theorem joint_word_expected : JointWordExpected := by
         cases joint
         exact .inr ⟨lds, _, ⟨inside.2, rfl⟩, same⟩
       · cases joint
-  · obtain ⟨c, outcome⟩ := correct.result m r finished
-    have final : m.global = (plan c).globalEnd := funext fun byte => outcome.1 byte rfl
-    rw [final]
-    clear outcome final
-    revert c
-    decide +kernel
   · obtain ⟨m, reachable, a, ha, b, hb, first, second⟩ := Joint.reach (i := 0) (j := 1)
       (first := Joint.isWords [(0, number 0)]) (second := Joint.isWords [(0, number 1)])
       (program := program) (start := start) (schedule := [.issue () 0, .issue () 1]) (by decide +kernel)

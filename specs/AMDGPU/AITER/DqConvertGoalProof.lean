@@ -66,12 +66,12 @@ theorem terminates : Terminates target words descriptor :=
 
 theorem frame_and_footprint : FrameAndFootprint target words descriptor :=
   every_launch correct satisfiable fun _ _ _ _ _ _ _ launch _ meets _ _ reachable =>
-    ⟨Machine.footprint_expected _ _ _ _ _ _ _ _ launch meets reachable, fun byte outside =>
-      ((Machine.frame_expected _ _ _ _ _ _ _ _ launch meets reachable).1 byte outside).1⟩
+    ⟨Machine.footprint_expected _ _ _ _ _ _ _ _ launch meets reachable, fun _ left _ outside =>
+      Machine.kept_of_no_fault launch meets.no_fault reachable left outside⟩
 
 theorem final_values : FinalValues target words descriptor convert :=
-  every_launch correct satisfiable fun _ _ _ _ _ _ _ _ _ meets result m reachable done => by
-    rw [meets.result m reachable done]
+  every_launch correct satisfiable fun _ _ _ _ _ _ _ _ _ meets result m reachable done memory left => by
+    rw [meets.leaves m reachable done memory left]
     exact result.value
 
 end
@@ -143,8 +143,8 @@ theorem flush_number {bits : Word} {held : ℚ} (number : F32.number? bits = som
 theorem write_errors_fit (correct : Correct target (bf16Flushed target) words descriptor)
     (satisfiable : Satisfiable target descriptor) : WriteErrorsFit target words descriptor := by
   refine every_launch correct satisfiable ?_
-  intro program x a kernarg start final bound _ _ meets result m reachable done range b i h d held number
-  rw [meets.result m reachable done, result.value b h i d ⟨b.2, h.2, i.2⟩ d.2]
+  intro program x a kernarg start final bound _ _ meets result m reachable done memory left range b i h d held number
+  rw [meets.leaves m reachable done memory left, result.value b h i d ⟨b.2, h.2, i.2⟩ d.2]
   have least : (2 : ℚ) ^ (-134 : ℤ) = 1 / 2 ^ 134 := by rw [zpow_neg, one_div]; norm_cast
   have normal : (2 : ℚ) ^ (-126 : ℤ) = 1 / 2 ^ 126 := by rw [zpow_neg, one_div]; norm_cast
   have unit : (2 : ℚ) ^ (-8 : ℤ) = 1 / 2 ^ 8 := by rw [zpow_neg, one_div]; norm_cast

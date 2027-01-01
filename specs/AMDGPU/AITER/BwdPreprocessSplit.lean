@@ -122,23 +122,25 @@ def WritesLand : Property := fun s =>
         entry.1 + min op.size (4 * part + 4) ≤ s.launch.deltaAddress t + 4
 
 /-- No wave does something undefined, the outstanding operations stay inside the launch's memory, and
-every byte outside the active `Delta` entries has its initial value. Words apart from those entries,
+every byte outside the active `Delta` entries has its initial value, in whatever order the L2 caches are
+written back from there. Words apart from those entries,
 such as the dQ accumulator that the kernel does not receive, are therefore kept. -/
 def FrameAndFootprint : Property := fun s =>
   ∀ m, Machine.Reachable s.program s.start m →
     (∀ g i, ¬(m.wave g i).Faulty s.program s.access) ∧
     (∀ g i, ∀ op ∈ (m.wave g i).outstanding, op.Allowed s.access) ∧
-    (∀ byte, ¬s.launch.Written byte → m.global byte = s.start.global byte) ∧
+    ∀ memory, m.Leaves memory → (∀ byte, ¬s.launch.Written byte → memory byte = s.start.global byte) ∧
     ∀ accumulator count,
       (∀ byte, accumulator ≤ byte → byte < accumulator + 4 * count → ¬s.launch.Written byte) →
-      ∀ k < count, m.global.read (accumulator + 4 * k) = s.start.global.read (accumulator + 4 * k)
+      ∀ k < count, memory.read (accumulator + 4 * k) = s.start.global.read (accumulator + 4 * k)
 
-/-- An entry holds the rounded evaluation of a sum that has each product of the row once. The bits of
+/-- In what the dispatch leaves in memory, in whatever order the L2 caches are written back after it, an
+entry holds the rounded evaluation of a sum that has each product of the row once. The bits of
 a NaN are left open. The order may depend on the query, since the compiler does not treat all rows of a block
 alike, and is the same for all launches (`FinalValues`). -/
 def HoldsTree (trees : Nat → DotTree) : Property := fun s =>
-  ∀ m, Machine.Reachable s.program s.start m → m.Finished →
-    ∀ t, s.launch.Active t → F32.SameNumber (m.global.read (s.launch.deltaAddress t))
+  ∀ m, Machine.Reachable s.program s.start m → m.Finished → ∀ memory, m.Leaves memory →
+    ∀ t, s.launch.Active t → F32.SameNumber (memory.read (s.launch.deltaAddress t))
       ((trees t.query).eval s.target (s.launch.element (s.launch.outAddress t))
         (s.launch.element (s.launch.dOutAddress t)))
 
@@ -155,13 +157,13 @@ def ptxAbsolute : ℚ := 415615587582005 / 2 ^ 57
 /-- For inputs in the specification's range every entry is finite and as close to the exact sum as the
 PTX certificates prove, and within ten roundings of the products' magnitudes. -/
 def WriteErrorsFit : Property := fun s =>
-  ∀ m, Machine.Reachable s.program s.start m → m.Finished → ∀ t, s.launch.Active t →
-    let d := s.launch.call.headDim
+  ∀ m, Machine.Reachable s.program s.start m → m.Finished → ∀ memory, m.Leaves memory →
+    ∀ t, s.launch.Active t → let d := s.launch.call.headDim
     ∀ p q : Fin d → ℚ,
       (∀ k : Fin d, F32.number? (bf16 s.launch.memory (s.launch.outAddress t + 2 * k)) = some (p k)) →
       (∀ k : Fin d, F32.number? (bf16 s.launch.memory (s.launch.dOutAddress t + 2 * k)) = some (q k)) →
       (∀ k, |p k| ≤ Spec.Numerics.sigmaRange ∧ |q k| ≤ Spec.Numerics.sigmaRange) →
-      ∃ result, F32.number? (m.global.read (s.launch.deltaAddress t)) = some result ∧
+      ∃ result, F32.number? (memory.read (s.launch.deltaAddress t)) = some result ∧
         |result - ∑ k, p k * q k| ≤ (10 + 1 / 1000) / 2 ^ 24 * ∑ k, |p k * q k| + 1 / 2 ^ 142 ∧
         |result - ∑ k, p k * q k| ≤ ptxRelative * |∑ k, p k * q k| + ptxAbsolute
 

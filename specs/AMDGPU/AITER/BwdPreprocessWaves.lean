@@ -171,11 +171,15 @@ theorem finish_moves {m : Machine Group waves} {g : Group} {i : Fin waves} {op :
       | _ =>
         simp only [Pending.simple, Bool.and_eq_true, List.isEmpty_iff] at simple
         cases space <;> simp only [simple.1.2, simple.2] <;> rfl
+    have here : m.found g op (m.coherent g op) = m.memory g := by
+      have atomic : op.isAtomic = false := by cases op <;> first | rfl | cases plain
+      funext space
+      cases space <;> simp only [Machine.found, atomic, Bool.cond_false] <;> rfl
     refine ⟨?_, ?_, ?_, fun h other => ?_⟩
     · simp only [Machine.complete, setWave, views, Machine.memory]
       cases op.space <;> rfl
-    · simp only [Machine.complete, setWave, order, lands]
-    · simp only [Machine.complete, setWave, order, lands, Function.update_self]
+    · simp only [Machine.complete, setWave, order, here, lands]; rfl
+    · simp only [Machine.complete, setWave, order, here, lands, Function.update_self]
     · simp only [Machine.complete, setWave, Function.update_of_ne other]
   · cases done
 

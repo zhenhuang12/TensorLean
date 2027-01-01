@@ -319,6 +319,9 @@ theorem Choices.correct [Fintype Group] [Nonempty Choice]
   result m h finished := by
     obtain ⟨c, _, _, inv⟩ := family.reachable h
     exact ⟨c, inv.result (family.valid c) finished⟩
+  leaves m h finished memory left := by
+    obtain ⟨c, _, _, inv⟩ := family.reachable h
+    exact ⟨c, inv.leaves (family.valid c) finished left⟩
 
 /-- A bound on the instructions of a wave bounds the steps of every choice. -/
 theorem Choices.limited [Fintype Group] (family : Choices plan cells paths program access start)
@@ -341,12 +344,15 @@ theorem single_result_expected : SingleResultExpected := by
   refine ⟨_, (correct_with_expected _ _ _ _ _ _ _).mp
     { family.correct (family.limited short) with
       races := fun m r g i h j different a ha b hb space byte shared conflict => ?_
-      result := fun m r finished => ?_ }⟩
+      result := fun m r finished => ?_
+      leaves := fun m r finished memory left => ?_ }⟩
   · rcases (family.correct (family.limited short)).races m r g i h j different
       a ha b hb space byte shared conflict with ⟨-, ⟨c, cell⟩, -⟩ | ⟨-, _, ⟨c, _, _, joint, -⟩, -⟩
     · exact absurd (alone c byte) cell
     · exact absurd (joint.symm.trans (sole c _ _ byte)) (Option.some_ne_none _)
   · obtain ⟨c, outcome⟩ := (family.correct (family.limited short)).result m r finished
+    exact funext fun byte => (outcome.1 byte (alone c byte)).trans (congrFun (same c) byte)
+  · obtain ⟨c, outcome⟩ := (family.correct (family.limited short)).leaves m r finished memory left
     exact funext fun byte => (outcome.1 byte (alone c byte)).trans (congrFun (same c) byte)
 
 theorem one_choice_expected : OneChoiceExpected :=

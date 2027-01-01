@@ -78,7 +78,7 @@ theorem wide_atomic_expected : WideAtomicExpected := by
     · rintro ⟨same, lane, active, found⟩
       exact ⟨lane, place, (ite_eq_left active).trans found, same.symm, rfl⟩
   intro m g i rest result allowed
-  obtain ⟨lanes, perm, landed, returned⟩ := (lanewise_expected _ _ m g atomic).1 result allowed
+  obtain ⟨memory, lanes, finds, perm, landed, returned⟩ := (lanewise_expected _ _ m g atomic).1 result allowed
   have active : atomic.lanes = (List.finRange 64).filter fun lane =>
       r.exec[lane] && (location.address 0)[lane].isSome := by
     refine List.filter_congr fun lane _ => ?_
@@ -86,23 +86,23 @@ theorem wide_atomic_expected : WideAtomicExpected := by
     cases r.exec[lane] <;> simp
   rw [active] at perm
   have distinct : lanes.Nodup := perm.nodup_iff.mpr ((List.nodup_finRange 64).filter _)
-  refine ⟨lanes, fun n => atomic.run (m.memory g location.space) (lanes.take n), perm, rfl, ?_,
+  refine ⟨lanes, fun n => atomic.run memory (lanes.take n), perm, finds, ?_,
     fun n inside => ?_⟩
   · dsimp only
     rw [List.take_length]
-    have memory (space : Space) : (m.complete g i (.lanewise atomic) rest result).memory g space =
-        (Pending.lanewise atomic).land (m.memory g space) (result.order space) := by
+    have lands (space : Space) : (m.complete g i (.lanewise atomic) rest result).memory g space =
+        (Pending.lanewise atomic).land (m.found g (.lanewise atomic) result space) (result.order space) := by
       cases space with
       | global => rfl
       | lds => exact Function.update_self ..
-    exact landed.symm.trans (memory _).symm
+    exact landed.symm.trans (lands _).symm
   have on : r.exec[lanes[n]] = true := by
     have := (List.mem_filter.mp (perm.subset (List.getElem_mem inside))).2
     exact (Bool.and_eq_true_iff.mp this).1
   constructor
   · dsimp only
-    have next : atomic.run (m.memory g location.space) (lanes.take (n + 1)) =
-        (atomic.step (atomic.run (m.memory g location.space) (lanes.take n)) lanes[n]).1 := by
+    have next : atomic.run memory (lanes.take (n + 1)) =
+        (atomic.step (atomic.run memory (lanes.take n)) lanes[n]).1 := by
       rw [List.take_succ_eq_append_getElem inside]
       simp only [Atomic.run, List.foldl_append, List.foldl_cons, List.foldl_nil]
     rw [next]
@@ -123,7 +123,7 @@ theorem wide_atomic_expected : WideAtomicExpected := by
       omega
     have here : atomic.address? lanes[n] = some place := (ite_eq_left on).trans found
     have regs : ((m.complete g i (.lanewise atomic) rest result).wave g i).regs =
-        rest.regs.setAll (atomic.regWrites (m.memory g atomic.space) lanes) := by
+        rest.regs.setAll (atomic.regWrites memory lanes) := by
       rw [complete_self, returned]
     change ((m.complete g i (.lanewise atomic) rest result).wave g i).regs.pairAt _ _ = _
     rw [regs, Regs.pairAt]
@@ -139,7 +139,6 @@ theorem wide_atomic_expected : WideAtomicExpected := by
     have earlier := before _ rfl
     simp only [ne_eq, decide_not] at earlier
     simp [Regs.set, mergeLanes, on', earlier, low, upper, Memory.read64]
-    rfl
 
 theorem wide_atomic_shared_expected : WideAtomicSharedExpected := by
   intro r address location queue op dst data compare next located queued

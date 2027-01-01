@@ -248,9 +248,15 @@ structure HalfSrc where
   negative : Bool := false
   deriving DecidableEq, Repr
 
+/-- `BUFFER_WBL2` and `BUFFER_INV` with `SC1` set (CDNA3 ISA, tables 50 and 51, CDNA4 ISA, tables 51 and 52). -/
+inductive CacheOp | writeBack | invalidate
+  deriving DecidableEq, Repr
+
 inductive Instr where
   /-- Idle for `states` wait states. -/
   | nop (states : Nat)
+  /-- Write the L2 cache back, or invalidate the vector L1 cache and what the L2 cache holds of other memory. -/
+  | cacheControl (op : CacheOp)
   | branch (offset : Int)
   | endpgm
   | barrier
@@ -676,7 +682,7 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
     | .scc0 | .scc1 => []
     | .vccz | .vccnz => [vccReg, vccReg + 1]
     | .execz | .execnz => [execReg, execReg + 1]
-  | .nop _ | .branch _ | .endpgm | .barrier | .waitcnt .. | .waitLgkm _ | .smov .. | .smov64 ..
+  | .nop _ | .cacheControl _ | .branch _ | .endpgm | .barrier | .waitcnt .. | .waitLgkm _ | .smov .. | .smov64 ..
   | .sop2 .. | .sand64 .. | .sop64 .. | .scselect64 .. | .scselect32 .. | .scmpEqU32 .. | .scmp ..
   | .sload .. | .sloadOffset .. | .indexOn .. | .readlane .. | .writelane .. | .trap _ | .setMode .. | .smovSharedBase ..
   | .snot64 .. | .sff1 .. | .waitBoth .. | .sop1 .. | .saddCarry .. | .sshift64 .. | .scmp64 .. => []
