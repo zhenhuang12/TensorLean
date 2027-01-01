@@ -123,18 +123,24 @@ class SignoffTests(unittest.TestCase):
     def test_evidence_states_how_many_code_objects_are_registered(self):
         folder = "AMDGPU/gfx950/AITER/_bwd_preprocess"
         rule, record = self.split_rule(thm="restricted")
+        launch = dict.fromkeys(contracts.LAUNCH_FIELDS, "recorded")
+        launch |= {"symbol": "kernel", "code_object_sha256": "b" * 64}
         rule = replace(
             rule,
             module=f"{folder}/first/Goal.lean",
             code_object_sha256="b" * 64,
             descriptor=(0, 8),
             places=((0, 0),),
+            configs=((64, 2, 2, 8),),
+            archive="capture.zip",
+            archive_digest="c" * 64,
+            launches=(tuple(launch.values()),),
         )
         record |= {
             "certificate": rule.module,
             "sources": [self.source],
             "program": {"symbol": "kernel", "descriptor": [0, 8], "places": [[0, 0]]},
-            "launches": [{"symbol": "kernel", "code_object_sha256": "b" * 64}],
+            "launches": [launch],
         }
         key = ("gfx950", self.source)
         count = {folder: {"registered": 1, "required": 232}}
@@ -155,6 +161,14 @@ class SignoffTests(unittest.TestCase):
                     contracts.check_contract(
                         record | {"code_objects": stated}, *arguments
                     )
+        for field in ("configs", "archive", "archive_digest", "launches"):
+            with (
+                self.subTest(field=field),
+                self.assertRaisesRegex(ValueError, "contract must"),
+            ):
+                contracts.check_binding(
+                    replace(rule, **{field: None}), record, "goal", ["thm"], ROOT
+                )
         # A second contract for the same certificate does not add a code object.
         self.assertEqual(contracts.code_objects([rule, rule]), count)
 
