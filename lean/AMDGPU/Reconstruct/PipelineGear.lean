@@ -340,6 +340,8 @@ theorem geared_expected : GearedExpected := fun _ _ _ _ _ ok _ pos small => Gear
 
 theorem geared_ends_expected : GearedEndsExpected := fun _ _ _ _ _ ok _ pos small _ begins => right_ends (Geared.right_of_check ok pos small) begins
 
+theorem train_cases_expected : TrainCasesExpected := by unfold TrainCasesExpected; decide +kernel
+
 theorem accepted_geared : acceptedGeared.map (·.check 1 2) = List.replicate 3 true := by decide +kernel
 
 theorem refused_geared : refusedGeared.map (·.check 1 2) = List.replicate 11 false := by decide +kernel

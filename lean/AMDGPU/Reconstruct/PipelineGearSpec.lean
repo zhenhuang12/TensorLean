@@ -75,6 +75,21 @@ def TrainFinishesExpected : Prop :=
     (∀ s, M.Reachable s → ¬M.Finished s → ∃ i, M.Enabled i s) ∧
     ∀ run, M.Run run → M.Fair run → ∃ n, ∀ k, n ≤ k → M.Finished (run k)
 
+/-- Phases of 512 and 256 bytes in turn, with copies of 256. Wave 0 copies twice for the first and once for the second, where it arrives `again` times
+so that all phases take two arrivals. Wave 1 takes what it has copied. -/
+def unevenTrain (again : Nat) : Train where
+  waves :=
+    let gear (body : Rows) : Gear := ⟨[], body, [], [2, 2], 1, 0⟩
+    [gear ([(.arrive 0 1, 0), (.arrive 0 1, 0), (.parity 1 0, 0)] ++ List.replicate again (.arrive 0 1, 1) ++ [(.parity 1 1, 1)]),
+      gear [(.parity 0 0, 0), (.arrive 1 1, 0), (.parity 0 1, 1), (.arrive 1 1, 1)]]
+  step := [2, 2]
+  need := [2, 1]
+  phases := [0, 0]
+
+/-- So the number of copies may change from phase to phase, for all numbers of turns. With as many arrivals as copies the second phase does not end. -/
+def TrainCasesExpected : Prop :=
+  (unevenTrain 2).check 1 2 = true ∧ (unevenTrain 1).check 1 2 = false ∧ (unevenTrain 3).check 1 2 = false
+
 /-! ### Programs -/
 
 /-- A launch of `groups` workgroups with `waves` waves each. Wave `i` has `rate i * q + extra i` turns, which is the value of `s[source i]`, and
