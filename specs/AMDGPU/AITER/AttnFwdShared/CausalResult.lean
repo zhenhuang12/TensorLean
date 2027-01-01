@@ -136,7 +136,7 @@ theorem Object.causal_verified {sees : ℕ → ℕ → Bool} (privateBytes : ℕ
     obtain ⟨after, bound, correct, frame, launch, ready, rfl⟩ := object.runs facts lds densePre start
       ((Build.private_expected Build.square privateBytes L before).2.2.2 _ _ _ _ starts)
     obtain ⟨length, outside, unspaced⟩ := facts.spaced
-    refine Machine.meets_mono_expected _ _ _ _ _ _ _ _ _ _ _ _ (fun _ => id) (fun _ _ => False.elim) (fun _ => id)
+    refine Machine.meets_mono_expected _ _ _ _ _ _ _ _ _ _ _ _ (fun _ => id) (fun _ _ _ => False.elim) (fun _ => id)
       (Machine.meets_correct_expected _ _ _ _ _ _ _ _ outside unspaced
         ⟨_, bound, (Causal.dense_expected _ privateBytes L before).2.1 ▸ correct, ?_,
           ((Causal.dense_expected _ _ L before).2.2 _).mpr frame⟩)
