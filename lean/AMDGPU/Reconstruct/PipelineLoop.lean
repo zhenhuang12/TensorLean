@@ -158,18 +158,21 @@ theorem fit_works {r : Routine} (fit : r.Fit waves C g) : r.parts.Works waves C 
 
 /-- No wave is left out. -/
 theorem quiet_all (program : Program) (C : Counters Group) (start : Machine Group waves) : Quiet program C id start := by
-  intro m m' agent _ acts none o _
+  intro m m' agent _ acts none
   have local_ := Machine.locality_expected Group waves _ m m' agent acts
   cases agent with
   | vm h j | lgkm h j _ | flat h j _ => exact absurd rfl (none (h, j))
-  | issue | barrier => exact word_same C local_.1 local_.2.1 o
+  | issue | barrier =>
+    refine ⟨fun o _ => word_same C local_.1 local_.2.1 o, ?_⟩
+    obtain ⟨-, -, rfl⟩ := acts
+    exact id
 
 theorem routine_expected : RoutineExpected := by
   intro Group _ _ waves program C routine kept facts start launch
   obtain ⟨flat, place, begin, same, laid, unrolls, moves⟩ := nest_expected Group waves program (fun g i => (routine (g, i)).nest C) kept
     (fun g i => facts (g, i)) start ⟨fun g i => launch.proper (g, i), fun g i => launch.inside (g, i), fun g i => launch.laid (g, i),
       fun g i => (launch.between (g, i)).idle, fun g i => launch.holds (g, i)⟩
-  refine ⟨flat, place, begin, same, unrolls, moves, ⟨fun i => ?_, fun i => ?_, fun o known => ?_⟩, quiet_all flat C begin, fun i k => ?_⟩
+  refine ⟨flat, place, begin, same, unrolls, moves, ⟨fun i => ?_, fun i => ?_, fun o known => ?_, ?_⟩, quiet_all flat C begin, fun i k => ?_⟩
   · have := laid i.1 i.2
     rw [← parts_code, ← parts_work] at this
     exact this
@@ -177,6 +180,9 @@ theorem routine_expected : RoutineExpected := by
     rw [same] at this
     exact ⟨this.running, this.idle, this.one, this.ticket⟩
   · have := launch.zero o known
+    rw [same] at this
+    exact this
+  · have := launch.clean
     rw [same] at this
     exact this
   · obtain ⟨works, -⟩ := fit_works (launch.fit i)
@@ -211,11 +217,14 @@ theorem bounded_obeys {ι : Type} {program : Program} {start : Machine Group wav
   apart := obeys.apart
   expected := obeys.expected
   zero := obeys.zero
+  clean := obeys.clean
   first i := ⟨Nat.zero_le _, obeys.first i⟩
   issue i k t w w' stage step := ⟨⟨stage.1, (obeys.issue i k t w w' stage.2 step).1⟩, (obeys.issue i k t w w' stage.2 step).2⟩
-  complete i k t m m' agent reached range stage acts serves := by
+  complete i k t m m' agent reached range clean stage acts serves := by
     have next {a : Act} (act : S.model.act (i, k) = some a) : k + 1 ≤ (S.prog i).length := (List.getElem?_eq_some_iff.1 act).1
-    cases obeys.complete i k t m m' agent reached range stage.2 acts serves with
+    obtain ⟨turn, clean'⟩ := obeys.complete i k t m m' agent reached range clean stage.2 acts serves
+    refine ⟨?_, clean'⟩
+    cases turn with
     | other same after less => exact .other same ⟨stage.1, after⟩ less
     | arrive o amount known act value same after => exact .arrive o amount known act value same ⟨next act, after⟩
     | read o p known act same over again =>
@@ -233,7 +242,7 @@ theorem straight [Fintype Group] {program : Program} {C : Counters Group} {routi
   obtain ⟨stages, counters, sites, prog, obeys, own⟩ := work_expected Group waves ι flat begin C site (fun i => (routine (site i)).acts)
     (fun i k => ((routine (site i)).piece k).1) (fun i k => ((routine (site i)).piece k).2) (fun i => inside (site i)) launch.fits site.injective
     (fun i => (fit_works (launch.fit (site i))).2) (fun i k _ => serial (site i) k)
-    ⟨fun i => ready.laid (site i), fun i => ready.between (site i), ready.zero⟩
+    ⟨fun i => ready.laid (site i), fun i => ready.between (site i), ready.zero, ready.clean⟩
     fun m m' agent reached acts none => quiet m m' agent reached acts fun x serves => none (site.symm x) (by rw [Equiv.apply_symm_apply]; exact serves)
   have model : stages.model = routineModel C routine site := by unfold Stages.model; rw [counters, prog]; rfl
   exact ⟨flat, place, begin, stages.bounded, same, unrolls, moves, sites, model, bounded_obeys obeys, model ▸ scheduled,
@@ -681,7 +690,7 @@ theorem ring_loop_expected : RingLoopExpected := by
   have launch : Launches program C (fun i => ringRoutine K turns (producer i.2)) [3, 4] (fun _ => [(4, BitVec.ofNat 32 turns)])
       (start (BitVec.ofNat 32 turns)) := by
     refine ⟨fits, fun i => ⟨inOrder_fit fun a mem => ?_, by decide, by decide, inOrder_fit fun a mem => ?_⟩, fun i => proper i turns small, fun _ => by simp, laid,
-      fun i => ⟨rfl, rfl, ⟨0, ?_⟩, ?_⟩, fun i => ?_, fun o _ => blank _⟩
+      fun i => ⟨rfl, rfl, ⟨0, ?_⟩, ?_⟩, fun i => ?_, fun o _ => blank _, fun _ _ _ _ _ => Machine.settled_of_stale (fun _ _ _ _ => id) _⟩
     · obtain ⟨n, _, mem⟩ := List.mem_flatMap.1 mem; exact single i n a mem
     · obtain ⟨n, _, mem⟩ := List.mem_flatMap.1 mem; exact single i n a mem
     · have same : (regs (BitVec.ofNat 32 turns)).exec = (regs 0).exec := by simp [regs, Regs.exec, Regs.pair, execReg]

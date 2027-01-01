@@ -268,7 +268,7 @@ theorem solo (obeys : Obeys program start S) {m : Machine Group waves} {s : Stat
       Machine.setWave_other _ _ (differ other)
     have self : S.wave (m.setWave (S.site i).1 (S.site i).2 w) i = w := Machine.setWave_self ..
     obtain ⟨stage, less⟩ := obeys.issue i _ _ _ _ (linked.stage i) issue
-    refine ⟨_, s, .issue _ _ issue, ⟨fun j => ?_, fun o known => (word_same _ rfl rfl o).trans (linked.word o known)⟩,
+    refine ⟨_, s, .issue _ _ issue, ⟨fun j => ?_, fun o known => (word_same _ rfl rfl o).trans (linked.word o known), linked.clean⟩,
       .inr ⟨rfl, .inl (by rw [self]; exact less)⟩, others⟩
     by_cases same : j = i
     · subst same; rw [self]; exact stage

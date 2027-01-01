@@ -14,14 +14,14 @@ theorem code_expected : CodeExpected := by
   have none (i : ι) := no_work_expected Group waves C (site i).1 (prog i)
   obtain ⟨S, counters, sites, progs, obeys, -⟩ := work_expected Group waves ι program start C site prog (fun _ _ => []) _ _ fits apart single
     (fun i _ _ => (none i).2)
-    ⟨fun i => by rw [(none i).1]; exact ready.laid i, fun i => ⟨ready.running i, ready.idle i, ready.one i, ready.ticket i⟩, ready.zero⟩ quiet
+    ⟨fun i => by rw [(none i).1]; exact ready.laid i, fun i => ⟨ready.running i, ready.idle i, ready.one i, ready.ticket i⟩, ready.zero, ready.clean⟩ quiet
   exact ⟨S, counters, sites, progs, obeys⟩
 
 theorem ready_expected : ReadyExpected := by
   intro Group _ _ waves C prog
   obtain ⟨program, start, ready, quiet⟩ := work_ready_expected Group waves C (fun _ _ => []) prog fun _ _ _ member => nomatch member
   refine ⟨program, start, ⟨fun i => ?_, fun i => (ready.between i).running, fun i => (ready.between i).idle, fun i => (ready.between i).one,
-    fun i => (ready.between i).ticket, ready.zero⟩, quiet⟩
+    fun i => (ready.between i).ticket, ready.zero, ready.clean⟩, quiet⟩
   rw [← (no_work_expected Group waves C i.1 (prog i)).1]
   exact ready.laid i
 

@@ -63,12 +63,14 @@ structure Ready (program : Program) (C : Counters Group) (site : ι → Group ×
   one : ∀ i, ∃ lane : Fin 64, ∀ other : Fin 64, (start.wave (site i).1 (site i).2).regs.exec[other] = decide (other = lane)
   ticket : ∀ i, (start.wave (site i).1 (site i).2).regs.sgpr 0 = 0
   zero : ∀ o < C.number, C.word start o = 0
+  clean : C.Clean start
 
 /-- Waves that take no part leave the counters alone. For LDS this holds if all waves of the workgroup take part
 (`AloneExpected`), and for all counters if there are no other waves. -/
 def Quiet (program : Program) (C : Counters Group) (site : ι → Group × Fin waves) (start : Machine Group waves) : Prop :=
   ∀ m m' agent, start.Reachable program m → Machine.Agent.Acts program m m' agent →
-    (∀ i, ¬agent.Serves (site i).1 (site i).2) → ∀ o < C.number, C.word m' o = C.word m o
+    (∀ i, ¬agent.Serves (site i).1 (site i).2) → 
+      (∀ o < C.number, C.word m' o = C.word m o) ∧ (C.Clean m → C.Clean m')
 
 /-- The code does what the list says. -/
 def CodeExpected : Prop :=

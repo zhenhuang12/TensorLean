@@ -164,6 +164,7 @@ theorem right_launches (right : S.Right) {start : Machine (Fin groups) waves} (b
   between := begins.between
   holds := begins.facts
   zero := begins.zero
+  clean := begins.clean
 
 /-! ### The decision -/
 

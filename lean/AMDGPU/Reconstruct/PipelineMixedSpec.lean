@@ -17,6 +17,7 @@ structure Mixes (program : Program) (start : Machine Group waves) (S : Stages Gr
   apart : Function.Injective S.site
   expected : ∀ o < S.counters.number, 0 < S.counters.expected o
   zero : ∀ o < S.counters.number, S.counters.word start o = 0
+  clean : S.counters.Clean start
   first : ∀ i, S.stage i 0 0 (S.wave start i) ∧ (S.wave start i).status ≠ .barrier
   beyond : ∀ g, S.counters.number ≤ gate g
   distinct : Function.Injective gate
@@ -36,10 +37,12 @@ structure Mixes (program : Program) (start : Machine Group waves) (S : Stages Gr
   /-- After the barrier the wave goes on with its next instruction. -/
   release : ∀ i k t w, S.stage i k t w → w.status = .barrier → S.model.act (i, k) = some (.round (gate (S.site i).1)) ∧
     S.stage i (k + 1) t { w with status := .running }
-  complete : ∀ i k t m m' agent, start.Reachable program m → S.counters.InRange m → S.stage i k t (S.wave m i) →
-    Machine.Agent.Acts program m m' agent → agent.Serves (S.site i).1 (S.site i).2 → Turn S i k t m m'
+  complete : ∀ i k t m m' agent, start.Reachable program m → S.counters.InRange m → S.counters.Clean m → S.stage i k t (S.wave m i) →
+    Machine.Agent.Acts program m m' agent → agent.Serves (S.site i).1 (S.site i).2 →
+    Turn S i k t m m' ∧ S.counters.Clean m'
   alone : ∀ m m' agent, start.Reachable program m → Machine.Agent.Acts program m m' agent →
-    (∀ i, ¬agent.Serves (S.site i).1 (S.site i).2) → ∀ o < S.counters.number, S.counters.word m' o = S.counters.word m o
+    (∀ i, ¬agent.Serves (S.site i).1 (S.site i).2) →
+    (∀ o < S.counters.number, S.counters.word m' o = S.counters.word m o) ∧ (S.counters.Clean m → S.counters.Clean m')
   awake : ∀ i k t w, S.stage i k t w → (w.status = .done ∧ w.outstanding = [] ∧ (S.prog i).length ≤ k) ∨
     w.status = .barrier ∨ w.status = .running ∧ (w.outstanding ≠ [] ∨ ∃ w', Machine.Issue program w w')
 

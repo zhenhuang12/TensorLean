@@ -387,9 +387,9 @@ theorem acts_any {program' : Program} {m m' : Machine Group waves} {agent : Mach
 
 theorem Course.complete {S : Stages Group waves ι} {i : ι} {K T : Nat} {m m' : Machine Group waves} {agent : Machine.Agent Group waves}
     (fits : S.counters.Fits) (list : S.prog i = whole) (known : ∀ K T w, S.stage i K T w ↔ Course program waves S.counters (S.site i).1 gate rank whole total K T w)
-    (same : S.fuel i = fuel rank) (range : S.counters.InRange m)
+    (same : S.fuel i = fuel rank) (range : S.counters.InRange m) (clean : S.counters.Clean m)
     (course : Course program waves S.counters (S.site i).1 gate rank whole total K T (S.wave m i)) (acts : agent.Acts program m m')
-    (serves : agent.Serves (S.site i).1 (S.site i).2) : Turn S i K T m m' := by
+    (serves : agent.Serves (S.site i).1 (S.site i).2) : Turn S i K T m m' ∧ S.counters.Clean m' := by
   cases course with
   | held s rest t h =>
     have := (serves_shorter acts serves).1
@@ -398,9 +398,10 @@ theorem Course.complete {S : Stages Group waves ι} {i : ι} {K T : Nat} {m m' :
   | within s rest offset p k t h =>
     have mine := h.good s (.head _)
     have status : (S.wave m' i).status = (S.wave m i).status := (serves_shorter acts serves).2
-    have step := Stage.complete (ι := Unit) (site := fun _ => S.site i) (prog := fun _ => s.acts) (rank := fun _ => rank) (work := fun _ => s.work)
-      (uses := fun _ => s.uses) (inside := fun _ => s.inside) (i := ()) (fun _ => mine.serial) fits (fun _ => mine.single) range h.stage
+    obtain ⟨step, clean'⟩ := Stage.complete (ι := Unit) (site := fun _ => S.site i) (prog := fun _ => s.acts) (rank := fun _ => rank) (work := fun _ => s.work)
+      (uses := fun _ => s.uses) (inside := fun _ => s.inside) (i := ()) (fun _ => mine.serial) fits (fun _ => mine.single) range clean h.stage
       (acts_any (program' := ending program (stopOf S.counters s p)) serves acts) serves
+    refine ⟨?_, clean'⟩
     have go {k' t' T' : Nat} (stage : Stage S.counters (ending program (stopOf S.counters s p)) rank s.work s.inside s.acts k' t' (S.wave m' i))
         (ticket : T' = t' ∨ ∀ j < k', ∀ o amount, s.acts[j]? ≠ some (.arrive o amount)) : S.stage i (offset + k') T' (S.wave m' i) :=
       (known _ _ _).2 (.within s rest offset p k' t' ⟨h.good, h.laid, h.list, h.uses, rfl, ticket, stage, fun done => h.ends (status.symm.trans done)⟩)
@@ -472,7 +473,7 @@ theorem sections_expected : SectionsExpected := by
   have low (i : ι) : ∀ s ∈ first i :: rest i, ∀ a ∈ s.acts, a.counter < C.number := fun s mem a inside => ((h.good i s mem).single a inside).1
   let S : Stages Group waves ι := ⟨C, site, fun i => mixedActs (gate (site i).1) (first i) (rest i), fun i => Course program waves C (site i).1 (gate (site i).1) (rank i)
     (mixedActs (gate (site i).1) (first i) (rest i)) (mixedUses C (first i) (rest i)), fun i => fuel (rank i)⟩
-  refine ⟨S, rfl, rfl, rfl, ⟨h.apart, fun o less => (h.fits.small o less).1, h.zero, fun i => ⟨?_, ?_⟩, h.beyond, h.distinct, h.size, h.whole, ?_, ?_, ?_, ?_, ?_, h.quiet, ?_⟩, ?_⟩
+  refine ⟨S, rfl, rfl, rfl, ⟨h.apart, fun o less => (h.fits.small o less).1, h.zero, h.clean, fun i => ⟨?_, ?_⟩, h.beyond, h.distinct, h.size, h.whole, ?_, ?_, ?_, ?_, ?_, h.quiet, ?_⟩, ?_⟩
   · exact enter_section (h.good i) (placed i) (fun n => by rw [Nat.zero_add]) (fun n _ _ _ used => by rw [Nat.zero_add]; exact used) (h.between i) (by decide) 0
   · show (start.wave (site i).1 (site i).2).status ≠ _; rw [(h.between i).running]; decide
   · rintro i k g ⟨amount, act⟩
@@ -488,8 +489,8 @@ theorem sections_expected : SectionsExpected := by
     simp only [S, same]
   · intro i k t w w' stage issue; exact Course.issue h.fits stage issue
   · intro i k t w stage waits; exact Course.release stage waits
-  · intro i k t m m' agent _ range stage acts serves
-    exact Course.complete (S := S) h.fits rfl (fun _ _ _ => Iff.rfl) rfl range stage acts serves
+  · intro i k t m m' agent _ range clean stage acts serves
+    exact Course.complete (S := S) h.fits rfl (fun _ _ _ => Iff.rfl) rfl range clean stage acts serves
   · intro i k t w stage; exact Course.awake h.fits stage
   · intro i k t w stage op member space byte; exact Course.used h.fits stage member space byte
 
@@ -531,7 +532,8 @@ theorem sections_ready_expected : SectionsReadyExpected := by
   have blank (place : Nat) : (Memory.read (fun _ => 0) place).toNat = 0 := by
     rw [read_bytes _ _ 0 fun k _ => by interval_cases k <;> rfl]; rfl
   refine ⟨layout all, { global := fun _ => 0, lds := fun _ _ => 0, wave := fun g i => { regs := regs, pc := pc (g, i) } },
-    fun i => laid i, fun _ => ⟨rfl, rfl, ⟨0, ?_⟩, rfl⟩, fun o _ => ?_, fun m m' agent _ acts none_ o _ => ?_⟩
+    fun i => laid i, fun _ => ⟨rfl, rfl, ⟨0, ?_⟩, rfl⟩, fun o _ => ?_, fun _ _ _ _ _ => Machine.settled_of_stale (fun _ _ _ _ => id) _,
+    fun m m' agent _ acts none_ => ?_⟩
   · show ∀ other : Fin 64, regs.exec[other] = decide (other = 0)
     decide
   · unfold Counters.word Counters.memory
@@ -539,7 +541,10 @@ theorem sections_ready_expected : SectionsReadyExpected := by
   · have local_ := Machine.locality_expected Group waves _ m m' agent acts
     cases agent with
     | vm h j | lgkm h j _ | flat h j _ => exact absurd rfl (none_ (h, j))
-    | issue | barrier => exact word_same C local_.1 local_.2.1 o
+    | issue | barrier =>
+      refine ⟨fun o _ => word_same C local_.1 local_.2.1 o, ?_⟩
+      obtain ⟨-, -, rfl⟩ := acts
+      exact id
 
 /-- Sections without work use only the counters. -/
 theorem atomic_only : ∀ (s : Section) (rest : List Section), (∀ s' ∈ s :: rest, ∀ k space byte use, ¬s'.uses k space byte use) →
@@ -568,11 +573,11 @@ theorem sections_sample_expected : SectionsSampleExpected := by
       · fin_cases i <;> simp [Act.Single, Act.counter, C]
       · fin_cases i <;> (rcases k with _ | k <;> simp)
     · exact plain [] (by simp) (by simp)
-  obtain ⟨program, start, laid, between, zero, quiet⟩ := sections_ready_expected Unit 2 C (fun i => first i.2) (fun i => rest i.2)
+  obtain ⟨program, start, laid, between, zero, clean, quiet⟩ := sections_ready_expected Unit 2 C (fun i => first i.2) (fun i => rest i.2)
     fun i => mixed_positive _ _ (good i.2)
   have ready : Sectioned program C (fun _ => 1) (fun i => ((), i)) first rest start := by
     refine ⟨⟨fun o low => ?_, fun o low o' low' other => ?_⟩, fun i j same => congrArg Prod.snd same, fun i j => ⟨j, rfl⟩, fun _ => le_rfl, fun _ _ _ => rfl, fun _ => rfl,
-      good, fun _ _ _ => rfl, fun i => laid ((), i), fun i => between ((), i), zero, fun m m' agent reachable acts none => ?_⟩
+      good, fun _ _ _ => rfl, fun i => laid ((), i), fun i => between ((), i), zero, clean, fun m m' agent reachable acts none => ?_⟩
     · obtain rfl : o = 0 := Nat.lt_one_iff.1 low
       simp [C]
     · exact absurd ((Nat.lt_one_iff.1 low).trans (Nat.lt_one_iff.1 low').symm) other

@@ -42,6 +42,9 @@ def seen (m : Machine Group waves) (o : Nat) : Nat := if C.expected o ≤ C.word
 
 def InRange (m : Machine Group waves) : Prop := ∀ o < C.number, C.word m o < 2 * C.expected o
 
+/-- No plain store to a counter in global memory waits for its write-back, so every workgroup finds the same word. -/
+def Clean (m : Machine Group waves) : Prop := ∀ o < C.number, C.home o = none → ∀ k < 4, m.Settled (C.place o + k)
+
 end Counters
 
 /-- The waves, the list of each, and where in its code it is. In `stage i k t w` wave `i` has done `k` actions and keeps the
@@ -79,14 +82,17 @@ structure Obeys (program : Program) (start : Machine Group waves) (S : Stages Gr
   apart : Function.Injective S.site
   expected : ∀ o < S.counters.number, 0 < S.counters.expected o
   zero : ∀ o < S.counters.number, S.counters.word start o = 0
+  clean : S.counters.Clean start
   first : ∀ i, S.stage i 0 0 (S.wave start i)
   /-- An instruction does not take part in the synchronization before its operation completes. -/
   issue : ∀ i k t w w', S.stage i k t w → Machine.Issue program w w' → S.stage i k t w' ∧ S.fuel i w' < S.fuel i w
-  complete : ∀ i k t m m' agent, start.Reachable program m → S.counters.InRange m → S.stage i k t (S.wave m i) →
-    Machine.Agent.Acts program m m' agent → agent.Serves (S.site i).1 (S.site i).2 → Turn S i k t m m'
+  complete : ∀ i k t m m' agent, start.Reachable program m → S.counters.InRange m → S.counters.Clean m → S.stage i k t (S.wave m i) →
+    Machine.Agent.Acts program m m' agent → agent.Serves (S.site i).1 (S.site i).2 →
+    Turn S i k t m m' ∧ S.counters.Clean m'
   /-- Operations of other waves leave the counters alone. `AloneExpected` gives this for LDS. -/
   alone : ∀ m m' agent, start.Reachable program m → Machine.Agent.Acts program m m' agent →
-    (∀ i, ¬agent.Serves (S.site i).1 (S.site i).2) → ∀ o < S.counters.number, S.counters.word m' o = S.counters.word m o
+    (∀ i, ¬agent.Serves (S.site i).1 (S.site i).2) →
+    (∀ o < S.counters.number, S.counters.word m' o = S.counters.word m o) ∧ (S.counters.Clean m → S.counters.Clean m')
   /-- The wave has ended after its last action, or it can take a step. No wave stops at `s_barrier`. -/
   awake : ∀ i k t w, S.stage i k t w → (w.status = .done ∧ w.outstanding = [] ∧ (S.prog i).length ≤ k) ∨
     w.status = .running ∧ (w.outstanding ≠ [] ∨ ∃ w', Machine.Issue program w w')
@@ -96,7 +102,7 @@ def AloneExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (ι : Type) (program : Program) (C : Counters Group)
     (site : ι → Group × Fin waves), (∀ o < C.number, ∃ g, C.home o = some g ∧ ∀ j, ∃ i, site i = (g, j)) →
     ∀ (m m' : Machine Group waves) agent, Machine.Agent.Acts program m m' agent → (∀ i, ¬agent.Serves (site i).1 (site i).2) →
-      ∀ o < C.number, C.word m' o = C.word m o
+      (∀ o < C.number, C.word m' o = C.word m o) ∧ (C.Clean m → C.Clean m')
 
 /-- An execution of the machine. -/
 structure Execution (program : Program) (start : Machine Group waves) (run : Nat → Machine Group waves) : Prop where

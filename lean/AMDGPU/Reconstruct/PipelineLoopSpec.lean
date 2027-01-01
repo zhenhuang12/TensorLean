@@ -83,6 +83,7 @@ structure Launches [DecidableEq Group] {waves : Nat} (program : Program) (C : Co
   between : ∀ i : Group × Fin waves, Between 0 (start.wave i.1 i.2)
   holds : ∀ i : Group × Fin waves, Holds (facts i) (start.wave i.1 i.2).regs
   zero : ∀ o < C.number, C.word start o = 0
+  clean : C.Clean start
 
 /-- Such a program takes the steps of straight code with the same work and actions. -/
 def RoutineExpected : Prop :=
