@@ -148,7 +148,7 @@ In a fair run it leaves the loop if from some step on the word stays and has roo
 def AllocExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
   ∀ (program : Program) (g : Group) (i : Fin waves) (run : Nat → Machine Group waves) (c : AllocRegs) (which : Option Bool)
     (n place from' top stop : Nat) (lane : Fin 64), c.Apart → ValidColumns n → c.AllocAt program which top stop →
-    (∀ k, (run k).Step program (run (k + 1))) → Rests g i top (run from') → c.Ready ((run from').wave g i).regs lane place n →
+    Machine.Trace program run → Rests g i top (run from') → c.Ready ((run from').wave g i).regs lane place n →
     Clean run from' .global place →
     let behind (k : Nat) : Prop := from' ≤ k ∧ Rests g i stop (run k) ∧
       Keeps ((run from').wave g i).regs ((run k).wave g i).regs c.vector c.scalar ∧

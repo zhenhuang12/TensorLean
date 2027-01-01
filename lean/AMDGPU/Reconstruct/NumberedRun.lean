@@ -50,7 +50,7 @@ def Adds (known : Prop) (live : Nat → Prop) (c : WarpRegs) (warps warp : Nat) 
 theorem arrive_parts {pc stop k : Nat} (apart : c.Apart) (inside : warp < warps) (bound : c.place warps ≤ c.room)
     (levels : known → Levels c run g warps over level)
     (clean : ∀ warp < warps, Clean run 0 c.space (c.place warp)) (placed : PlacedAt program pc (c.arrive warps warp) stop)
-    (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live (Mine c warp) g i run k)
+    (steps : Machine.Trace program run) (alone : Alone live (Mine c warp) g i run k)
     (rests : Rests g i pc (run k)) (ready : c.toWordRegs.Ready ((run k).wave g i).regs lane) (here : known → ¬over k warp)
     (near : known → ∀ j, k ≤ j → live j → Nearby warps (over j) (level j) (level k warp)) :
     Course program g i run k stop
@@ -105,7 +105,7 @@ theorem arrive_parts {pc stop k : Nat} (apart : c.Apart) (inside : warp < warps)
 
 theorem leave_parts {pc stop k : Nat} (apart : c.Apart) (inside : warp < warps) (bound : c.place warps ≤ c.room)
     (clean : Clean run 0 c.space (c.place warp))
-    (placed : PlacedAt program pc (c.leave warp) stop) (steps : ∀ k, (run k).Step program (run (k + 1)))
+    (placed : PlacedAt program pc (c.leave warp) stop) (steps : Machine.Trace program run)
     (alone : Alone live (Mine c warp) g i run k) (rests : Rests g i pc (run k)) (ready : c.toWordRegs.Ready ((run k).wave g i).regs lane) :
     let fact (t : Nat) : Prop := WordStep g c.space (c.place warp) (((run t).memory g c.space).read (c.place warp) ||| 1#32) (run t) (run (t + 1))
     Course program g i run k stop (fun m => Stay live (Mine c warp) g run k m ∨ ∃ t, Once live c warp g run fact k m t) ends
@@ -158,7 +158,7 @@ theorem NumberedRun.step (R : NumberedRun program run g base warps site) (n : Na
     ∃ warp < warps, (∃ from', InCode program run g (site warp) base (·.arrive warps warp) from' n ∨
         InCode program run g (site warp) base (·.leave warp) from' n) ∧
       (∀ other < warps, other ≠ warp → SameWord run g base n other) ∧ (run (n + 1)).wave g (site warp) ≠ (run n).wave g (site warp) := by
-  rcases move_of (R.steps n) with ⟨-, -, lds⟩ | ⟨_, _, _, _, -, -, -, -, -, -, lds⟩ | ⟨h, j, op, rest, result, allowed, after, taken, -⟩
+  rcases move_trace R.steps n with ⟨-, -, lds⟩ | ⟨_, _, _, _, -, -, -, -, -, -, lds⟩ | ⟨h, j, op, rest, result, allowed, after, taken, -⟩
   · exact .inl fun warp _ byte _ _ => by rw [lds]
   · exact .inl fun warp _ byte _ _ => by rw [lds]
   by_cases here : h = g

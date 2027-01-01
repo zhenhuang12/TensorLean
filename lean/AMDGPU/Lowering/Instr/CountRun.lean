@@ -29,7 +29,7 @@ theorem count_total_expected : CountTotalExpected Group waves := by
     have still (none : ∀ i, underWay place period ((run n).wave g i) ≤ underWay place period ((run (n + 1)).wave g i)) :
         arrivedIn run g place period (n + 1) = arrivedIn run g place period n :=
       Finset.sum_congr rfl fun i _ => by rw [arrivedBy, Nat.sub_eq_zero_of_le (none i), Nat.add_zero]
-    rcases move_of (C.steps n) with ⟨same, -, lds⟩ | ⟨h, j, op, rest, -, added, -, -, others, -, lds⟩ |
+    rcases move_trace C.steps n with ⟨same, -, lds⟩ | ⟨h, j, op, rest, -, added, -, -, others, -, lds⟩ |
       ⟨h, j, op, rest, result, allowed, after, taken, -⟩
     · exact .inl ⟨still fun i => (underWay_perm (.of_eq (same g i).2.symm)).le, by rw [lds]⟩
     · refine .inl ⟨still fun i => ?_, by rw [lds]⟩

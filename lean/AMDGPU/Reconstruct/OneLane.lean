@@ -96,7 +96,7 @@ theorem performs_atom {start : Machine Group waves} {space : Space} {lane : Fin 
 
 /-- The same in one execution: the operation takes effect at step `t`. -/
 theorem comes_atom {run : Nat → Machine Group waves} {k pc stop : Nat} {space : Space} {lane : Fin 64} {place addr data compare : Nat}
-    {op : AtomicOp} {dst : Option Nat} (steps : ∀ k, (run k).Step program (run (k + 1)))
+    {op : AtomicOp} {dst : Option Nat} (steps : Machine.Trace program run)
     (placed : PlacedAt program pc [.atomic op dst (wordAddress space addr) data compare, waitAll] stop) (rests : Rests g i pc (run k))
     (one : ∀ other : Fin 64, ((run k).wave g i).regs.exec[other] = decide (other = lane))
     (here : wordPlace space ((run k).wave g i).regs addr lane = place) (clean : Clean run k space place) :
@@ -274,7 +274,7 @@ theorem Goes.weaken {run : Nat → Machine Group waves} {from' high high' : Nat}
 /-- A row in one execution. Nobody else writes the bytes of `own` from step `from'` on. -/
 theorem Performs.goes {run : Nat → Machine Group waves} {from' pc stop : Nat} {code : List Instr} {ends : Prop}
     {post : Machine Group waves → Prop} (performs : Performs program g i own code (run from') post)
-    (plain : ∀ instr ∈ code, instr.Plain) (steps : ∀ k, (run k).Step program (run (k + 1)))
+    (plain : ∀ instr ∈ code, instr.Plain) (steps : Machine.Trace program run)
     (same : ∀ k, from' ≤ k → (run (k + 1)).wave g i = (run k).wave g i → OwnSame own g (run k) (run (k + 1)))
     (placed : PlacedAt program pc code stop) (rests : Rests g i pc (run from')) (fresh : Fresh own g (run from')) :
     Goes program g i run from' stop ends fun n => Rests g i stop (run n) ∧ ∃ mid, (run from').Reachable program mid ∧ mid.Reachable program (run n) ∧
@@ -302,7 +302,7 @@ theorem Performs.goes {run : Nat → Machine Group waves} {from' pc stop : Nat} 
     | succ n later step =>
       rcases step with ⟨k, after, before, here⟩ | ⟨issued, few, here⟩
       · exact .inl ⟨k, after, by omega, here⟩
-      · rcases among_complete_expected program g i own _ _ _ _ here (steps n) (same n later) with next | next
+      · rcases here.follow steps (same n later) with next | next
         · exact .inr ⟨issued, few, next⟩
         · by_cases last : issued + 1 = code.length
           · exact .inl ⟨n + 1, by omega, le_rfl, last ▸ next⟩
@@ -310,15 +310,15 @@ theorem Performs.goes {run : Nat → Machine Group waves} {from' pc stop : Nat} 
   · obtain ⟨n, mid, later, first, second, -, -, -⟩ := fair_reaches_expected program g i own run from' _ stop post ⟨steps, same, fair⟩ awake reaches
     exact ⟨n, by omega, finish n (by simpa using first.trans second)⟩
 
-theorem run_reachable {run : Nat → Machine Group waves} (steps : ∀ k, (run k).Step program (run (k + 1))) {a b : Nat} (before : a ≤ b) :
+theorem run_reachable {run : Nat → Machine Group waves} (steps : Machine.Trace program run) {a b : Nat} (before : a ≤ b) :
     (run a).Reachable program (run b) := by
   induction b, before using Nat.le_induction with
   | base => exact .start
-  | succ b _ step => exact step.step (steps b)
+  | succ b _ reached => exact (steps b).elim (fun same => by rw [same]; exact reached) reached.step
 
 /-- The branch that closes a loop. -/
 theorem Goes.branch {run : Nat → Machine Group waves} {k branch size : Nat} {offset : Int} {ends : Prop}
-    (steps : ∀ k, (run k).Step program (run (k + 1))) (fetch : program branch = some (.cbranch .scc1 offset, size)) (rests : Rests g i branch (run k)) :
+    (steps : Machine.Trace program run) (fetch : program branch = some (.cbranch .scc1 offset, size)) (rests : Rests g i branch (run k)) :
     Goes program g i run k (branch + size) ends fun n => k < n ∧
       Rests g i (if ((run k).wave g i).regs.scc then ((branch + size : Nat) + offset).toNat else branch + size) (run n) ∧
       ((run n).wave g i).regs = ((run k).wave g i).regs := by

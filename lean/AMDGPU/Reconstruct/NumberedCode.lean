@@ -172,7 +172,7 @@ def Quiet' (run : Nat → Machine Group waves) (s : Nat) : Prop := (run (s + 1))
 
 theorem sees {other pc stop k : Nat} (apart : c.Apart) (inside : other < warps) (bound : c.place warps ≤ c.room) (levels : known → Levels c run g warps over level)
     (clean : ∀ warp < warps, Clean run 0 c.space (c.place warp))
-    (placed : PlacedAt program pc (c.see other) stop) (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live own g i run k)
+    (placed : PlacedAt program pc (c.see other) stop) (steps : Machine.Trace program run) (alone : Alone live own g i run k)
     (rests : Rests g i pc (run k)) (ready : c.toWordRegs.Ready ((run k).wave g i).regs lane)
     (want : known → (((run k).wave g i).regs.sgpr c.want).toNat = 2 * mine % 2 ^ 32)
     (near : known → ∀ j, k ≤ j → live j → Nearby warps (over j) (level j) mine) :
@@ -217,7 +217,7 @@ def Found (run : Nat → Machine Group waves) (warps : Nat) (over : Nat → Nat 
 
 theorem scans {pc k : Nat} (apart : c.Apart) (bound : c.place warps ≤ c.room) (levels : known → Levels c run g warps over level)
     (clean : ∀ warp < warps, Clean run 0 c.space (c.place warp))
-    (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live own g i run k)
+    (steps : Machine.Trace program run) (alone : Alone live own g i run k)
     (rests : Rests g i pc (run k)) (ready : c.toWordRegs.Ready ((run k).wave g i).regs lane)
     (want : known → (((run k).wave g i).regs.sgpr c.want).toNat = 2 * mine % 2 ^ 32) (begin' : ((run k).wave g i).regs.sgpr c.low = 0)
     (near : known → ∀ j, k ≤ j → live j → Nearby warps (over j) (level j) mine) :
@@ -295,7 +295,7 @@ theorem stay_word {a b : Nat} (stay : Stay live (Mine c warp) g run a b) (lives 
 
 /-- The end of the arrival: 0 or 2 is added to the word, in one step `t`. -/
 theorem counts {pc stop k : Nat} (apart : c.Apart) (fits : WordRegs.Fits c.space (c.place warp)) (placed : PlacedAt program pc (c.count warp) stop)
-    (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live own g i run k)
+    (steps : Machine.Trace program run) (alone : Alone live own g i run k)
     (rests : Rests g i pc (run k)) (ready : c.toWordRegs.Ready ((run k).wave g i).regs lane)
     (clean : Clean run k c.space (c.place warp)) :
     let more : Word := if (((run k).wave g i).regs.sgpr c.low).slt 0#32 then 0#32 else 2#32
@@ -400,7 +400,7 @@ theorem begins {pc stop k : Nat} (apart : c.Apart) (inside : warp < warps) (fits
     (levels : known → Levels c run g warps over level)
     (clean : ∀ warp < warps, Clean run 0 c.space (c.place warp))
     (placed : PlacedAt program pc (c.load c.space (c.place warp) ++ [.readfirstlane c.want c.value, .smov c.low (.lit 0)]) stop)
-    (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live (Mine c warp) g i run k)
+    (steps : Machine.Trace program run) (alone : Alone live (Mine c warp) g i run k)
     (rests : Rests g i pc (run k)) (ready : c.toWordRegs.Ready ((run k).wave g i).regs lane) (here : known → ¬over k warp) :
     Course program g i run k stop (fun m => Stay live (Mine c warp) g run k m) ends fun m => Rests g i stop (run m) ∧ Stay live (Mine c warp) g run k m ∧
       Keeps ((run k).wave g i).regs ((run m).wave g i).regs c.vector [c.want, c.low] ∧ ((run m).wave g i).regs.sgpr c.low = 0 ∧
@@ -427,7 +427,7 @@ theorem begins {pc stop k : Nat} (apart : c.Apart) (inside : warp < warps) (fits
 
 theorem arrives_course {pc stop k : Nat} (apart : c.Apart) (inside : warp < warps) (bound : c.place warps ≤ c.room)
     (levels : Levels c run g warps over level) (placed : PlacedAt program pc (c.arrive warps warp) stop)
-    (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live (Mine c warp) g i run k)
+    (steps : Machine.Trace program run) (alone : Alone live (Mine c warp) g i run k)
     (rests : Rests g i pc (run k)) (ready : c.toWordRegs.Ready ((run k).wave g i).regs lane) (here : ¬over k warp)
     (near : ∀ j, k ≤ j → live j → Nearby warps (over j) (level j) (level k warp)) :
     Course program g i run k stop (fun _ => True) ends fun m => Rests g i stop (run m) ∧ c.Kept ((run k).wave g i).regs ((run m).wave g i).regs ∧
@@ -528,7 +528,7 @@ theorem waits_rise : ∀ (rest : List Nat) (pc stop : Nat), c.Waits program rest
     omega
 
 theorem waits {ticket : Nat} (apart : c.Apart) (bound : c.place warps ≤ c.room) (levels : Levels c run g warps over level)
-    (steps : ∀ k, (run k).Step program (run (k + 1))) :
+    (steps : Machine.Trace program run) :
     ∀ (rest : List Nat), (∀ other ∈ rest, other < warps) → ∀ (known : Prop) (k pc stop : Nat), Alone live own g i run k → c.Waits program rest pc stop →
       Rests g i pc (run k) → c.toWordRegs.Ready ((run k).wave g i).regs lane →
       (known → (((run k).wave g i).regs.sgpr c.want).toNat = 2 * ticket % 2 ^ 32) →

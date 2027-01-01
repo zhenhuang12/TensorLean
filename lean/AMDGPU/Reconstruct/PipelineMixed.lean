@@ -448,6 +448,14 @@ theorem Joined.step (mixes : Mixes program start S gate) {m m' : Machine Group w
       have keeps : S.counters.Clean m → S.counters.Clean m' := by obtain ⟨-, -, rfl⟩ := acts; exact id
       exact away ⟨fun o _ => words o, keeps⟩ fun i => local_.2.2 _ _ (here i)
 
+/-- The same in an execution. -/
+theorem Joined.follow (mixes : Mixes program start S gate) {m m' : Machine Group waves} {s : State ι}
+    (h : Joined S gate m s) (reachable : start.Reachable program m) (step : m' = m ∨ m.Step program m') :
+    ∃ s', Joined S gate m' s' ∧ Path S.model s s' ∧ ∀ i, Goes S i m m' s s' := by
+  rcases step with rfl | step
+  · exact ⟨s, h, .refl, fun _ => ⟨.inl rfl, .inl, id⟩⟩
+  · exact h.step mixes reachable step
+
 theorem reachable_joined (mixes : Mixes program start S gate) {m : Machine Group waves} (reachable : start.Reachable program m) :
     ∃ s, S.model.Reachable s ∧ Joined S gate m s := by
   induction reachable with
@@ -474,12 +482,12 @@ noncomputable def along (mixes : Mixes program start S gate) {run : Nat → Mach
     ∀ n, { s : State ι // Joined S gate (run n) s }
   | 0 => ⟨.start _, E.start ▸ .first mixes⟩
   | n + 1 =>
-    have next := (along mixes E n).2.step mixes (E.reachable n) (E.step n)
+    have next := (along mixes E n).2.follow mixes (E.reachable n) (E.step n)
     ⟨next.choose, next.choose_spec.1⟩
 
 theorem along_step (mixes : Mixes program start S gate) {run : Nat → Machine Group waves} (E : Execution program start run) (n : Nat) :
     Path S.model (along mixes E n).1 (along mixes E (n + 1)).1 ∧ ∀ i, Goes S i (run n) (run (n + 1)) (along mixes E n).1 (along mixes E (n + 1)).1 :=
-  ((along mixes E n).2.step mixes (E.reachable n) (E.step n)).choose_spec.2
+  ((along mixes E n).2.follow mixes (E.reachable n) (E.step n)).choose_spec.2
 
 theorem along_reachable (mixes : Mixes program start S gate) {run : Nat → Machine Group waves} (E : Execution program start run) :
     ∀ n, S.model.Reachable (along mixes E n).1

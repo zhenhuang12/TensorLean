@@ -22,7 +22,7 @@ structure Spread (p : RemotePlaces) (run : Nat → Machine Group waves) (total :
 theorem multicasts {place clusters expected pc stop k round : Nat} {total : Nat → Nat} (apart : c.Apart) (wantBelow : c.want < execReg) (legal : Legal p)
     (same : p.src = p.dst) (four : p.words = 4) (placeFits : place + 4 ≤ 2 ^ 64) (clustersFit : clusters < 2 ^ 32)
     (awayBuffer : place + 4 ≤ p.buffer ∨ p.buffer + 16 ≤ place) (awaySent : place + 4 ≤ p.sent ∨ p.sent + 4 ≤ place)
-    (placed : PlacedAt program pc (c.request place clusters p.dst p.bar ++ c.send p) stop) (steps : ∀ k, (run k).Step program (run (k + 1)))
+    (placed : PlacedAt program pc (c.request place clusters p.dst p.bar ++ c.send p) stop) (steps : Machine.Trace program run)
     (alone : Alone live (fun space byte => Words .lds p.src p.words space byte ∨ Words .global p.buffer p.words space byte ∨
       WordAt .global p.sent space byte) g i run k)
     (rests : Rests g i pc (run k)) (ready : c.Ready ((run k).wave g i).regs lane) (limit : LaneIs ((run k).wave g i).regs c.limit lane (phaseLimit expected))

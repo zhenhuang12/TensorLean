@@ -159,6 +159,16 @@ theorem between (obeys : Obeys program start S) (plan : S.model.Scheduled P) (co
   · push Not at inside
     exact absurd writes (covers.outside _ (E.reachable n) h w inside op member j l space byte _ read shared)
 
+theorem changed_trace {run : Nat → Machine Group waves} (steps : Machine.Trace program run) (n : Nat) {g : Group} {space : Space} {byte : Nat}
+    (changed : (run (n + 1)).memory g space byte ≠ (run n).memory g space byte) :
+    ∃ h i, (space = .lds → h = g) ∧ (run (n + 1)).wave h i ≠ (run n).wave h i ∧ ∃ op ∈ ((run n).wave h i).outstanding, op.WritesAt space byte ∧
+      ((space = .global → (run n).Settled byte) → ¬Leaves Group waves op space byte) :=
+  (steps n).elim (fun same => absurd (by rw [same]) changed) fun step => changed_step step changed
+
+theorem settled_trace {run : Nat → Machine Group waves} (steps : Machine.Trace program run) (n : Nat) {byte : Nat} (settled : (run n).Settled byte)
+    (none : ∀ h i, ∀ op ∈ ((run n).wave h i).outstanding, ¬op.StoresAt .global byte) : (run (n + 1)).Settled byte :=
+  (steps n).elim (fun same => by rw [same]; exact settled) fun step => settled.step step none
+
 theorem remote_expected : RemoteExpected := by
   intro Group _ waves ι _ _ program start S P uses obeys plan covers run E
   refine ⟨fun n => (follow obeys E n).1, follow_run obeys E, fun n => (follow obeys E n).2.stage, ?_⟩
@@ -170,9 +180,9 @@ theorem remote_expected : RemoteExpected := by
   | succ later after ih =>
     have still := (follow_grows obeys E j (Nat.le_succ later)).trans before
     obtain ⟨same, settled⟩ := ih still
-    refine ⟨Eq.trans ?_ same, fun global => (settled global).step (E.step later) fun h w op member stores => ?_⟩
+    refine ⟨Eq.trans ?_ same, fun global => settled_trace E.step later (settled global) fun h w op member stores => ?_⟩
     · by_contra changed
-      obtain ⟨h, w, shared', -, op, member, writes, moves⟩ := changed_step (E.step later) changed
+      obtain ⟨h, w, shared', -, op, member, writes, moves⟩ := changed_trace E.step later changed
       exact moves settled (between obeys plan covers E read _ others (arrived.trans_le (follow_grows obeys E i after)) still h w shared' op member writes)
     · subst global
       exact (between obeys plan covers E read _ others (arrived.trans_le (follow_grows obeys E i after)) still h w nofun op member
@@ -201,7 +211,7 @@ theorem hand_off_expected : HandOffExpected := by
       have still := (follow_grows obeys E j (Nat.le_succ later)).trans before
       refine Eq.trans ?_ (ih still)
       by_contra changed
-      obtain ⟨h, w, shared', -, op, member, writes, -⟩ := changed_step (E.step later) changed
+      obtain ⟨h, w, shared', -, op, member, writes, -⟩ := changed_trace E.step later changed
       exact quiet after still h w shared' op member writes
   refine ⟨same, fun lds cache value => ?_⟩
   subst lds

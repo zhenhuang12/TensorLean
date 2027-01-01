@@ -593,14 +593,17 @@ theorem after_complete {since n phase : Nat} (counts : d.Counted run done g sinc
     cases vm.unique queue
 
 theorem stay_or_next {since n phase : Nat} (counts : d.Counted run done g since n)
-    (after : since ≤ n) (step : (run n).Step d.program (run (n + 1)))
+    (after : since ≤ n) (steps : Machine.Trace d.program run)
     (inside : d.In run g i since n phase) : d.In run g i since (n + 1) phase ∨ d.Next run done g i since n phase := by
   obtain ⟨ops, queue, few⟩ : ∃ ops, d.Queue ((run n).wave g i) ops ∧ ops.length ≤ 1 := by
     obtain ⟨-, word, at_, -⟩ := inside
     cases at_ with
     | issued pc vm => exact ⟨_, vm, le_rfl⟩
     | start pc vm | loaded pc vm | waited pc vm | moved pc vm | subtracted pc vm | compared pc vm => exact ⟨_, vm, Nat.zero_le _⟩
-  rcases queue_step queue few step inside.1.running with same | issue | ⟨op, rest, result, served⟩
+  have moves : (run (n + 1)).wave g i = (run n).wave g i ∨ Machine.Issue d.program ((run n).wave g i) ((run (n + 1)).wave g i) ∨
+      ∃ op rest result, d.Served (run := run) (g := g) (i := i) n op rest result :=
+    (steps n).elim (fun still => .inl (by rw [still])) fun step => queue_step queue few step inside.1.running
+  rcases moves with same | issue | ⟨op, rest, result, served⟩
   · left
     obtain ⟨common, word, at_, seen⟩ := inside
     rw [In, same]
@@ -614,7 +617,7 @@ theorem stay_or_next {since n phase : Nat} (counts : d.Counted run done g since 
 theorem stays {since : Nat}
     (counts : ∀ n, since ≤ n → (∀ before, since ≤ before → before ≤ n → ¬d.Left run done g i since before) →
       d.Counted run done g since n)
-    (steps : ∀ k, (run k).Step d.program (run (k + 1))) (start : d.In run g i since since 0) :
+    (steps : Machine.Trace d.program run) (start : d.In run g i since since 0) :
     ∀ n, since ≤ n → (∃ before, since ≤ before ∧ before ≤ n ∧ d.Left run done g i since before) ∨
       ∃ phase, d.In run g i since n phase := by
   intro n later
@@ -627,7 +630,7 @@ theorem stays {since : Nat}
     · obtain ⟨before, from_, early, left⟩ := gone
       exact .inl ⟨before, from_, by omega, left⟩
     have now := counts n later fun before from_ early left => gone ⟨before, from_, early, left⟩
-    rcases stay_or_next now later (steps n) inside with same | next
+    rcases stay_or_next now later steps inside with same | next
     · exact .inr ⟨phase, same⟩
     rcases next with forward | ⟨-, again | left⟩
     · exact .inr ⟨_, forward.2⟩
@@ -636,12 +639,12 @@ theorem stays {since : Nat}
 
 /-- Fairness takes the wave to the next phase. -/
 theorem advance {since k phase : Nat} (counts : ∀ last, d.Counted run done g since last)
-    (steps : ∀ k, (run k).Step d.program (run (k + 1))) (fair : Machine.Fair d.program run)
+    (steps : Machine.Trace d.program run) (fair : Machine.Fair d.program run)
     (after : since ≤ k) (inside : d.In run g i since k phase) : ∃ n, k ≤ n ∧ d.Next run done g i since n phase := by
   have result : ∃ n, k < n ∧ ∃ before, n = before + 1 ∧ d.Next run done g i since before phase := by
     by_cases issued : phase = 1
     · refine eventually fair (server d g i) k (fun n => d.In run g i since n phase) _ inside
-        (fun n later here => (stay_or_next (counts n) (after.trans later) (steps n) here).imp_right fun next =>
+        (fun n later here => (stay_or_next (counts n) (after.trans later) steps here).imp_right fun next =>
           ⟨n, rfl, next⟩) (fun n later here => ?_) fun n later here act => ?_
       · obtain ⟨-, word, at_, -⟩ := here
         subst issued
@@ -655,7 +658,7 @@ theorem advance {since k phase : Nat} (counts : ∀ last, d.Counted run done g s
         obtain ⟨rest, result, served⟩ := server_serves queue act
         exact ⟨n, rfl, (after_complete (counts n) (after.trans later) here served).2⟩
     · refine eventually fair (.issue g i) k (fun n => d.In run g i since n phase) _ inside
-        (fun n later here => (stay_or_next (counts n) (after.trans later) (steps n) here).imp_right fun next =>
+        (fun n later here => (stay_or_next (counts n) (after.trans later) steps here).imp_right fun next =>
           ⟨n, rfl, next⟩) (fun n later here => ?_) fun n later here act => ?_
       · obtain ⟨common, word, at_, -⟩ := here
         obtain ⟨w', issue⟩ := d.can_issue common at_ issued
@@ -669,7 +672,7 @@ theorem advance {since k phase : Nat} (counts : ∀ last, d.Counted run done g s
 
 /-- From any phase the wave gets back to the top of the loop or leaves it. -/
 theorem turn {since : Nat} (counts : ∀ last, d.Counted run done g since last)
-    (steps : ∀ k, (run k).Step d.program (run (k + 1))) (fair : Machine.Fair d.program run) :
+    (steps : Machine.Trace d.program run) (fair : Machine.Fair d.program run) :
     ∀ left k phase, phase + left = 6 → since ≤ k → d.In run g i since k phase →
       ∃ n, k ≤ n ∧ d.Next run done g i since n 6 := by
   intro left
@@ -690,7 +693,7 @@ theorem phase_small {word : Word} {w : Wave} {phase : Nat} (at_ : d.Phase Group 
 theorem leaves {since reached : Nat}
     (counts : ∀ n, since ≤ n → (∀ before, since ≤ before → before ≤ n → ¬d.Left run done g i since before) →
       d.Counted run done g since n)
-    (steps : ∀ k, (run k).Step d.program (run (k + 1))) (fair : Machine.Fair d.program run)
+    (steps : Machine.Trace d.program run) (fair : Machine.Fair d.program run)
     (over : ∀ n, reached ≤ n → done n) (start : d.In run g i since since 0) :
     ∃ n, since ≤ n ∧ d.Left run done g i since n := by
   by_contra never
@@ -736,7 +739,7 @@ theorem poll_general {program : Program} {top stop blank value addr s place : Na
     {limit : SSrc} {lane : Fin 64} {run : Nat → Machine Group waves} {done : Nat → Prop} {g : Group} {i : Fin waves} {from' : Nat}
     (loop : ∃ branch offset size, PlacedAt program top (turnOf space test edge blank value addr s limit) branch ∧
       program branch = some (.cbranch .scc1 offset, size) ∧ ((branch + size : Nat) + offset).toNat = top ∧ branch + size = stop)
-    (regs : PollRegs blank value addr s limit) (free : edge ≠ .reg s) (steps : ∀ k, (run k).Step program (run (k + 1)))
+    (regs : PollRegs blank value addr s limit) (free : edge ≠ .reg s) (steps : Machine.Trace program run)
     (counts : ∀ n, from' ≤ n → (∀ before, from' ≤ before → before ≤ n → ¬LeftAt run g i from' before stop value s done) →
       ∀ k, from' ≤ k → k ≤ n → (test.eval ((((run k).memory g space).read place) - ((run from').wave g i).regs.ssrc limit)
         (((run from').wave g i).regs.ssrc edge) = true ↔ ¬done k))

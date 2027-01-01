@@ -33,7 +33,7 @@ noncomputable def arrivedIn (run : Nat → Machine Group waves) (g : Group) (pla
 
 /-- A run in which the workgroup uses the word as the barrier. -/
 structure CountRun (program : Program) (run : Nat → Machine Group waves) (g : Group) (place period : Nat) : Prop where
-  steps : ∀ k, (run k).Step program (run (k + 1))
+  steps : Machine.Trace program run
   /-- The word starts at 0. -/
   start : (((run 0).lds g).read place).toNat = 0 ∧ ∀ i, underWay place period ((run 0).wave g i) = 0
   /-- The program uses the word only for arrivals, and to read it with operations that leave it. -/

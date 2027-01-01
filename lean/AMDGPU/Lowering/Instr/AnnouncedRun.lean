@@ -55,6 +55,13 @@ theorem waiting_step {m m' : Machine Group waves} {pc size : Nat} (fetch : progr
   obtain ⟨status, pc', -, fewer⟩ := zero.settling (keep := fun _ => True) rfl running trivial fun _ _ _ _ _ => trivial
   exact .inr ⟨status, pc'.trans here, fewer.length_le⟩
 
+theorem waiting_trace {run : Nat → Machine Group waves} {pc size : Nat} (fetch : program pc = some (waitAll, size))
+    (steps : Machine.Trace program run) (k : Nat) (running : ((run k).wave g i).status = .running) (here : ((run k).wave g i).pc = pc) :
+    (Machine.Issue program ((run k).wave g i) ((run (k + 1)).wave g i) ∧ ((run k).wave g i).outstanding = []) ∨
+      ((run (k + 1)).wave g i).status = .running ∧ ((run (k + 1)).wave g i).pc = pc ∧
+        ((run (k + 1)).wave g i).outstanding.length ≤ ((run k).wave g i).outstanding.length :=
+  (steps k).elim (fun same => .inr (by rw [same]; exact ⟨running, here, le_rfl⟩)) fun step => waiting_step fetch step running here
+
 /-- Copies end one after the other. -/
 theorem copies_end (phase : Phase) (issued : Bool) (arrivals : Nat) {few many : Nat} (less : few ≤ many) :
     ReflTransGen CopyBarrier.Step ⟨phase, many, issued, arrivals⟩ ⟨phase, few, issued, arrivals⟩ := by
@@ -71,7 +78,7 @@ theorem announced_run_expected : AnnouncedRunExpected Group waves := by
     | succ k later before =>
       rcases before with ⟨j, after, early, passes⟩ | ⟨running, here⟩
       · exact .inl ⟨j, after, by omega, passes⟩
-      · rcases waiting_step fetch (steps k) running here with passes | ⟨running, here, -⟩
+      · rcases waiting_trace fetch steps k running here with passes | ⟨running, here, -⟩
         · exact .inl ⟨k, later, by omega, passes⟩
         · exact .inr ⟨running, here⟩
   refine ⟨?_, place k later⟩
@@ -106,7 +113,7 @@ theorem announced_run_expected : AnnouncedRunExpected Group waves := by
     simp only [cancel] at second
     simpa [state, ptxState, before, after, idle] using (ReflTransGen.head first (.head second (others 0 true)))
   · obtain ⟨running, here⟩ := (place k later).resolve_left before
-    rcases waiting_step fetch (steps k) running here with passes | ⟨-, -, fewer⟩
+    rcases waiting_trace fetch steps k running here with passes | ⟨-, -, fewer⟩
     · exact absurd ⟨k, later, by omega, passes⟩ after
     · simpa [state, ptxState, before, after] using (copies_end (phases k) false 0 fewer).trans (others _ false)
 

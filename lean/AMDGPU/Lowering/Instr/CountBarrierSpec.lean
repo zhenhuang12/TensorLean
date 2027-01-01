@@ -135,7 +135,7 @@ def CountBarrierExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop
     let r := ((run from').wave g i).regs
     let behind := Behind run arrivals g i c sync expected from' stop
     c.Placed program sync m pc stop → c.Apart → 0 < m → 0 < expected → 2 ^ m * expected ≤ 2 ^ 32 →
-    (∀ k, (run k).Step program (run (k + 1))) →
+    Machine.Trace program run →
     ((run from').wave g i).status = .running → ((run from').wave g i).pc = pc →
     (∀ op ∈ ((run from').wave g i).outstanding, ∀ (q : Regs) views, (q.setAll (op.loaded views)).exec = q.exec ∧
       (q.setAll (op.loaded views)).sgpr c.expected = q.sgpr c.expected ∧

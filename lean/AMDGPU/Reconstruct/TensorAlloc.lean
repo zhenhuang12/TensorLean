@@ -244,9 +244,10 @@ theorem check_run (apart : c.Apart) (r : Regs) (single : Single r lane) :
 end AllocRegs
 
 /-- One try from step `k` to step `n`. The first look is at step `seen`, and the change takes effect at step `swap`. -/
-structure Tried (g : Group) (i : Fin waves) (c : AllocRegs) (which : Option Bool) (units place : Nat) (run : Nat → Machine Group waves)
+structure Tried (program : Program) (g : Group) (i : Fin waves) (c : AllocRegs) (which : Option Bool) (units place : Nat) (run : Nat → Machine Group waves)
     (k n seen swap : Nat) : Prop where
   order : k < seen ∧ seen < swap ∧ swap < n
+  step : (run swap).Step program (run (swap + 1))
   lds : (run (swap + 1)).lds = (run swap).lds
   other : ∀ byte, byte < place ∨ place + 4 ≤ byte → (run (swap + 1)).global byte = (run swap).global byte
   keeps : Keeps ((run k).wave g i).regs ((run n).wave g i).regs c.vector c.scalar
@@ -276,11 +277,11 @@ theorem same_columns {m m' : Machine Group waves} {place : Nat} (global : m'.glo
   rw [global]
 
 theorem tries {live : Nat → Prop} {own : Space → Nat → Prop} {run : Nat → Machine Group waves} {k pc stop : Nat} {ends : Prop} (apart : c.Apart) {units place : Nat} (known : units ∈ unitCounts)
-    (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live own g i run k)
+    (steps : Machine.Trace program run) (alone : Alone live own g i run k)
     (outside : ∀ byte, own .global byte → byte < place ∨ place + 4 ≤ byte) (placed : PlacedAt program pc (c.turn which) stop) (rests : Rests g i pc (run k))
     (ready : c.Ready ((run k).wave g i).regs lane place (32 * units)) (clean : Clean run k .global place) :
     Course program g i run k stop (fun n => Stay live own g run k n) ends fun n => Rests g i stop (run n) ∧ Stay live own g run k n ∧
-      ∃ seen swap, Tried g i c which units place run k n seen swap := by
+      ∃ seen swap, Tried program g i c which units place run k n seen swap := by
   have single : Single ((run k).wave g i).regs lane := ⟨ready.one⟩
   obtain ⟨pc₁, placed₁, placed⟩ := placed.split
   obtain ⟨pc₂, placed₂, placed⟩ := placed.split
@@ -290,7 +291,7 @@ theorem tries {live : Nat → Prop} {own : Space → Nat → Prop} {run : Nat �
   have low₄ := placed₄.rises
   refine Course.append (Course.apart (space := .global) (data := c.blank) (compare := 0) (op := .add) (dst := some c.old) steps alone placed₁ rests
     ready.one ready.place outside clean) (by omega) fun k₁ after₁ there => ?_
-  obtain ⟨rests₁, kept₁, seen, before₁, later₁, -, look, regs₁⟩ := there
+  obtain ⟨rests₁, kept₁, seen, before₁, later₁, -, -, look, regs₁⟩ := there
   have keeps₁ := look.keeps
   have old₁ := look.old _ rfl
   rw [← regs₁] at keeps₁ old₁
@@ -307,7 +308,7 @@ theorem tries {live : Nat → Prop} {own : Space → Nat → Prop} {run : Nat �
   refine Course.append ((Course.apart (space := .global) (data := c.fresh) (compare := c.seen) (op := .cmpswap) (dst := some c.old) steps
     (alone.later (by omega)) placed₃ rests₂ ready₂.one ready₂.place outside (clean.later (by omega))).weaken (fun _ _ there => there) fun _ _ kept => kept₂.trans kept)
     (by omega) fun k₃ after₃ there => ?_
-  obtain ⟨rests₃, kept₃, swap, before₃, later₃, -, land, regs₃⟩ := there
+  obtain ⟨rests₃, kept₃, swap, before₃, later₃, step₃, -, land, regs₃⟩ := there
   have kept₃ := kept₂.trans kept₃
   have keeps₃ := land.keeps
   have old := land.old _ rfl
@@ -322,7 +323,7 @@ theorem tries {live : Nat → Prop} {own : Space → Nat → Prop} {run : Nat �
   have step := land.step
   have found := planned.found
   rw [← scalar c.best (by simp [bt, bu])] at found
-  refine ⟨rests₄, kept₃.trans kept₄, seen, swap, ⟨by omega, by omega, by omega⟩, ?_, step.place.2, ?_, _, found, ?_, ?_⟩
+  refine ⟨rests₄, kept₃.trans kept₄, seen, swap, ⟨by omega, by omega, by omega⟩, step₃, ?_, step.place.2, ?_, _, found, ?_, ?_⟩
   · funext h
     by_cases same : h = g
     · rw [same]
@@ -338,10 +339,11 @@ theorem tries {live : Nat → Prop} {own : Space → Nat → Prop} {run : Nat �
     exact ite_eq_left same
 
 /-- The allocation takes effect at step `t`, and the wave is behind the code at step `n`. -/
-structure Allocated (g : Group) (i : Fin waves) (c : AllocRegs) (which : Option Bool) (count place : Nat) (run : Nat → Machine Group waves)
+structure Allocated (program : Program) (g : Group) (i : Fin waves) (c : AllocRegs) (which : Option Bool) (count place : Nat) (run : Nat → Machine Group waves)
     (k n t : Nat) : Prop where
   after : k < t
   before : t < n
+  step : (run t).Step program (run (t + 1))
   keeps : Keeps ((run k).wave g i).regs ((run n).wave g i).regs c.vector c.scalar
   lds : (run (t + 1)).lds = (run t).lds
   other : ∀ byte, byte < place ∨ place + 4 ≤ byte → (run (t + 1)).global byte = (run t).global byte
@@ -356,11 +358,11 @@ def Settles (run : Nat → Machine Group waves) (which : Option Bool) (place n :
     ∃ live, Columns live (columnWord (run k) place)
 
 theorem allocates {live : Nat → Prop} {own : Space → Nat → Prop} {run : Nat → Machine Group waves} {n place from' top stop : Nat} (apart : c.Apart) (valid : ValidColumns n)
-    (placed : c.AllocAt program which top stop) (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live own g i run from')
+    (placed : c.AllocAt program which top stop) (steps : Machine.Trace program run) (alone : Alone live own g i run from')
     (outside : ∀ byte, own .global byte → byte < place ∨ place + 4 ≤ byte) (rests : Rests g i top (run from'))
     (ready : c.Ready ((run from').wave g i).regs lane place n) (clean : Clean run from' .global place) :
     Course program g i run from' stop (fun n => Stay live own g run from' n) (Settles run which place n) fun m => Rests g i stop (run m) ∧
-      Stay live own g run from' m ∧ ∃ t, Allocated g i c which n place run from' m t := by
+      Stay live own g run from' m ∧ ∃ t, Allocated program g i c which n place run from' m t := by
   obtain ⟨units, known, rfl⟩ := valid.units
   obtain ⟨exit, ⟨branch, offset, size, body, fetch, back, rfl⟩, last⟩ := placed
   let late (k : Nat) : Prop := ∀ k', k ≤ k' → columnWord (run k') place = columnWord (run k) place ∧ Roomy which (32 * units) (columnWord (run k') place) ∧
@@ -369,7 +371,7 @@ theorem allocates {live : Nat → Prop} {own : Space → Nat → Prop} {run : Na
     Keeps ((run from').wave g i).regs ((run k).wave g i).regs c.vector c.scalar
   let won (k : Nat) : Prop := Rests g i (branch + size) (run k) ∧ Stay live own g run from' k ∧
     Keeps ((run from').wave g i).regs ((run k).wave g i).regs c.vector c.scalar ∧
-    ∃ t, from' < t ∧ t < k ∧ (run (t + 1)).lds = (run t).lds ∧
+    ∃ t, from' < t ∧ t < k ∧ (run t).Step program (run (t + 1)) ∧ (run (t + 1)).lds = (run t).lds ∧
       (∀ byte, byte < place ∨ place + 4 ≤ byte → (run (t + 1)).global byte = (run t).global byte) ∧
       ∃ p < 16, AllocRegs.Found which units (columnWord (run t) place) (((run k).wave g i).regs.sgpr c.best) (columnWord (run (t + 1)) place) ∧
         ((run k).wave g i).regs.sgpr c.best = BitVec.ofNat 32 p
@@ -392,7 +394,7 @@ theorem allocates {live : Nat → Prop} {own : Space → Nat → Prop} {run : Na
     | false =>
       rw [scc] at rests₂
       obtain ⟨same, some_⟩ := flag.mp scc
-      refine .inl ⟨rests₂, kept₂, by rw [regs]; exact keeps', swap, by omega, by omega, tried.lds, tried.other, ?_⟩
+      refine .inl ⟨rests₂, kept₂, by rw [regs]; exact keeps', swap, by omega, by omega, tried.step, tried.lds, tried.other, ?_⟩
       rw [regs, writes same, same]
       generalize ((run m).wave g i).regs.sgpr c.best = best at found some_
       cases found with
@@ -414,7 +416,7 @@ theorem allocates {live : Nat → Prop} {own : Space → Nat → Prop} {run : Na
     fun ends => ?_).append last.rises fun k after there => ?_
   · obtain ⟨reached, always⟩ := ends
     exact ⟨reached, fun k from_ k' from' => ⟨(always k' (by omega)).1.trans (always k from_).1.symm, (always k' (by omega)).2⟩⟩
-  · obtain ⟨rests₁, kept₁, keeps, t, from_, before, lds, other, p, small, found, best⟩ := there
+  · obtain ⟨rests₁, kept₁, keeps, t, from_, before, step, lds, other, p, small, found, best⟩ := there
     obtain ⟨r, line, value, keeps'⟩ := scalar_step .lshlB32 c.best (.reg c.best) (.lit 5) ((run k).wave g i).regs
     refine (Course.line line steps (alone.later after) last rests₁ rfl).weaken (fun n later there => ?_) fun _ _ kept => kept₁.trans kept
     obtain ⟨rests₂, regs, kept₂⟩ := there
@@ -426,7 +428,7 @@ theorem allocates {live : Nat → Prop} {own : Space → Nat → Prop} {run : Na
       clear * - small
       revert p
       decide +kernel
-    refine ⟨rests₂, kept₁.trans kept₂, t, from_, by omega, (keeps.append keeps').mono (by clear * -; intro x; simp) (by clear * -; intro x; simp [AllocRegs.scalar]; tauto),
+    refine ⟨rests₂, kept₁.trans kept₂, t, from_, by omega, step, (keeps.append keeps').mono (by clear * -; intro x; simp) (by clear * -; intro x; simp [AllocRegs.scalar]; tauto),
       lds, other, by omega, fun live columns => ?_⟩
     rw [first]
     rw [best] at found
@@ -449,9 +451,9 @@ theorem alloc_expected : AllocExpected Group waves := by
   intro program g i run c which n place from' top stop lane apart valid placed steps rests ready clean behind
   have course := allocates (live := fun _ => True) (own := fun _ _ => False) apart valid placed steps (fun _ _ _ _ _ _ never => never.elim) (fun _ never => never.elim) rests ready clean
   have done : ∀ k, from' ≤ k → (Rests g i stop (run k) ∧ Stay (fun _ => True) (fun _ _ => False) g run from' k ∧
-      ∃ t, Allocated g i c which n place run from' k t) → behind k := fun k after there => by
+      ∃ t, Allocated program g i c which n place run from' k t) → behind k := fun k after there => by
     obtain ⟨rests', -, t, all⟩ := there
-    exact ⟨after, rests', all.keeps, run t, run (t + 1), ⟨run_reachable steps (Nat.le_of_lt all.after), steps t,
+    exact ⟨after, rests', all.keeps, run t, run (t + 1), ⟨run_reachable steps (Nat.le_of_lt all.after), all.step,
       run_reachable steps all.before⟩, all.lds, all.other, all.columns⟩
   refine ⟨fun k after => (course.safe k after).imp (fun ⟨k', after', before, there⟩ => ⟨k', before, done k' after' there⟩) fun low => low.1.1,
     fun fair ends => ?_⟩

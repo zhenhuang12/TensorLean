@@ -14,6 +14,13 @@ namespace AMDGPU.Lowering.Rows
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
+/-- `run` is an execution: each step is one of the machine, or nothing happens. An execution that ends stays in its last state, and a
+prefix of an execution stays where it is cut off, so this covers finite and infinite executions and all their prefixes. `Machine.Fair`
+rules out that an execution stays although an agent could go on. A fair execution is therefore one that goes on forever with every agent
+served, or one that ends where no agent can take a step. -/
+def _root_.AMDGPU.Machine.Trace (program : Program) (run : Nat → Machine Group waves) : Prop :=
+  ∀ k, run (k + 1) = run k ∨ (run k).Step program (run (k + 1))
+
 /-- The agent completes an operation of wave `i`. -/
 def _root_.AMDGPU.Machine.Agent.Serves (g : Group) (i : Fin waves) : Machine.Agent Group waves → Prop
   | .vm h j | .lgkm h j _ | .flat h j _ => (h, j) = (g, i)
