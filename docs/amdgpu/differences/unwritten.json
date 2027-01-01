@@ -66,5 +66,41 @@
       "proofs/FA2/flash_fwd_splitkv_kernel/sm90_099a264c7d/Goal.lean",
       "proofs/FA2/flash_fwd_splitkv_kernel/sm90_48a997bdd5/Goal.lean"
     ]
+  },
+  "`_bwd_preprocess` 的结果只比较到 NaN 的位模式": {
+    "targets": [
+      "gfx950",
+      "gfx942"
+    ],
+    "goals": [
+      "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
+      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean",
+      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
+      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean"
+    ]
+  },
+  "`_bwd_preprocess` 的地址低于 2^48": {
+    "targets": [
+      "gfx950",
+      "gfx942"
+    ],
+    "goals": [
+      "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
+      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean",
+      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
+      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean"
+    ]
+  },
+  "`_bwd_preprocess` 步长超出 32 位的启动尚未证明": {
+    "targets": [
+      "gfx950",
+      "gfx942"
+    ],
+    "goals": [
+      "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
+      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean",
+      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
+      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean"
+    ]
   }
 }

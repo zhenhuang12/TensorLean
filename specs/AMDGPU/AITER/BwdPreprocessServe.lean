@@ -1,5 +1,6 @@
 import AMDGPU.AITER.BwdPreprocessEntry
 import AMDGPU.Reconstruct.Outcome
+import AMDGPU.Semantics.WaitStatesNear
 import AMDGPU.Symbolic.MetaTheory.Rounds
 
 /-!
@@ -53,7 +54,7 @@ def codeOk (target : Target) (words : List Nat) : Bool :=
     let code := Code.ofEntries entries
     let program : Program := fun pc => (code.get pc).join
     pathOk program words.length 0 && (pathOk program words.length 64 &&
-      ((Instr.unspaced target program entries.length).isEmpty))
+      Instr.spacedNear target program entries.length)
 
 /-- What is evaluated for every code object, however it reduces. `last` and `events` are its symbolic run. -/
 structure Common (s : Shape) (target : Target) (words descriptor : List Nat) (kernargs : List (Nat × Nat))
@@ -458,10 +459,11 @@ theorem Common.serves {variant : Variant} {config : Config} {preloaded wide : Na
   rw [decoded] at code
   dsimp only at code
   rw [code_program, Bool.and_eq_true, Bool.and_eq_true] at code
-  obtain ⟨plain, preloading, unspaced⟩ := code
+  obtain ⟨plain, preloading, near⟩ := code
   refine ⟨rfl, entries, _, fun query => trees (query % config.preBlock), decoded, checks.abi, fun _ => checks.tree _, fun firmware => ?_⟩
   have outside : ∀ pc, entries.length ≤ pc → Decode.program entries pc = none :=
     fun _ out => by simp [Decode.program, List.getElem?_eq_none out]
+  have unspaced := Instr.unspaced_of_near outside near
   have path : pathOk (Decode.program entries) words.length
       (((of variant config preloaded wide).abi kernargBytes shared).firstPc 0 firmware) = true := by
     cases firmware with
@@ -473,7 +475,7 @@ theorem Common.serves {variant : Variant} {config : Config} {preloaded wide : Na
       rw [pc]; exact preloading
   unfold pathOk at path
   rw [decide_eq_true_eq] at path
-  refine ⟨path, path_spaced outside (List.isEmpty_iff.mp unspaced) (executed_path ..), fun l start selects pre limit global starts => ?_⟩
+  refine ⟨path, path_spaced outside unspaced (executed_path ..), fun l start selects pre limit global starts => ?_⟩
   obtain ⟨hidden, arguments⟩ := checks.arguments
   have seen (g : (l.grid config.preBlock).Group) : Seen (of variant config preloaded wide) l (idsOf g) :=
     seen_of_pre pre limit selects listed arguments g.1.isLt g.2.1.isLt g.2.2.isLt
@@ -504,7 +506,7 @@ theorem Common.serves {variant : Variant} {config : Config} {preloaded wide : Na
           exact ⟨writer_free free, landed_frame _ free⟩
   have some : Nonempty (History launch last.regs.graph events) := history_nonempty wf time known.histories.words
   exact @Machine.meets_plans_expected _ _ _ _ some _ _ _ _ _ _ _ _ _ _ _ _
-    outside (List.isEmpty_iff.mp unspaced)
+    outside unspaced
     short family (fun _ _ => rfl) (fun _ _ _ _ _ there => by obtain ⟨-, rfl⟩ := joint_iff.mp there; rfl) fun c => known.result sums deltas
       (fun t on => group_of (s := of variant config preloaded wide) pre block on) c
 

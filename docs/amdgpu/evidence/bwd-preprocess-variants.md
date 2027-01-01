@@ -32,13 +32,13 @@ AITER 行号取自 gfx950 镜像的 `581579ab`，路径前缀为 `aiter/ops/trit
 
 | 定理 | 内容 |
 | --- | --- |
-| `covers` | 整数参数都在 32 位内的每次启动恰好选中列表中的一个版本 |
+| `covers` | 定义域内的每次启动恰好选中列表中的一个版本 |
 | `tight` | 列表中的每个版本都有启动会选中 |
 | `reachable_exact` | 每个配置的 1,440 个版本中，四个 PTX Goal 的定义域恰好选中 1,120 个 |
 | `served_exact` | 三个存储都不超过 `2^31 - 1` 字节时，恰好选中其中 180 个 |
 | `wide_strides_are_large` | 超出 32 位的步长要求存储超过 `2^31 - 1` 字节，长度为 1 的维度除外 |
 
-`covers` 假设 `Arguments.Fit`。步长超出 32 位时 Triton 生成 `i64` 版本，这些版本以及长度为 1 的维度上的超宽步长不在列表内。
+步长超出 32 位时 Triton 生成 `i64` 版本。代码对象由版本、配置和超宽步长的集合 `Call.wide` 共同决定，`Call.wide` 的第 k 位对应签名中的第 k 个步长。
 
 版本决定代码对象，这是对编译器的实测，未证明。gfx942 的 153,600 种和 gfx950 的 92,160 种 32 位参数组合均符合。
 
@@ -94,6 +94,8 @@ AITER 接受这种输入。`bwd.py` 4470-4790 和 `interface_v2.py` 没有大小
 
 ## 按声明拆分定义域
 
+排除的范围和待用户决定的事项见 [差异页](../differences/bwd-preprocess-storage.md)。四个 Goal 都不是 `pass`。
+
 四个 Goal 的 kernel 都同时处理定长和变长，定义域相同，因此六个声明的命题也相同。命题在 [BwdPreprocessSplit.lean](../../../specs/AMDGPU/AITER/BwdPreprocessSplit.lean)，超限部分在 [BwdPreprocessExceeded.lean](../../../specs/AMDGPU/AITER/BwdPreprocessExceeded.lean)。
 
 | PTX 声明 | PTX 的附加条件 | 存储不超过 `2^31 - 1` 字节 | 更大的存储 |
@@ -105,7 +107,7 @@ AITER 接受这种输入。`bwd.py` 4470-4790 和 `interface_v2.py` 没有大小
 | `final_values` | `d091f5de45` 和 `sm90_0fe11858d3` 为 `SafeFromIssue3162`，两个 `sm100` 无 | 已证 | 四个对象已证为假，对每种求和次序 |
 | `write_fits` | 无 | 已证 | 四个对象已证为假 |
 
-「已证」指整数参数都在 32 位内的启动，见下文的 `served_on`。
+「已证」指步长都在 32 位内的启动，见下文的 `served_on`。步长超出 32 位的启动见「64 位步长」一节。
 
 PTX 的缺陷是 `dsoftmax_sum` 的写入回绕，条件是总行数超过 `2^31`。这里的缺陷是输入的读取回绕，条件是元素索引达到 `2^31`。
 
@@ -126,7 +128,7 @@ PTX 的缺陷是 `dsoftmax_sum` 的写入回绕，条件是总行数超过 `2^31
 
 `terminates_everywhere` 由此得到整个定义域上的 `Terminates`。已对上述四个读取回绕的对象和两个写入回绕的对象求值，每个对象数秒。其余选中超限启动的代码对象尚未逐个求值。
 
-`DomainSplit`（[BwdPreprocessDomain.lean](../../../specs/AMDGPU/AITER/BwdPreprocessDomain.lean)）证明两部分不相交，并且合起来是整数参数在 32 位内的全部启动。参数超出 32 位的启动需要 `i64` 版本的代码对象，这些版本已离线编译，还没有证书，规模见下文。`Split.wide` 列出了这些启动：存储超限，或超宽参数属于长度为 1 的维度，或变长输入没有行，或 `max_seqlen_q` 超出 32 位。
+`DomainSplit`（[BwdPreprocessDomain.lean](../../../specs/AMDGPU/AITER/BwdPreprocessDomain.lean)）证明两部分不相交，并且合起来是整个 PTX 定义域，包括步长超出 32 位的启动。`Split.within` 还说明存储不超限的每次启动选中 `served` 中的一个版本，它的超宽步长集合在 `wideFor` 列出的范围内。
 
 ## 存储不超过 `2^31 - 1` 字节的 696 个代码对象
 
@@ -134,7 +136,7 @@ PTX 的缺陷是 `dsoftmax_sum` 的写入回绕，条件是总行数超过 `2^31
 
 每份 `Goal.lean` 给出四个 Goal 的全部六个声明，包括两种固件入口，结论使用含等待状态的 `Meets`。
 
-`all_served/AllServed.lean` 的 `served_on` 对每个目标证明：`served` 的每个版本在每个配置下都有一份已证的代码对象。对应关系由内核查表检查。`ServedOn.every_call` 由此得到定义域内整数都在 32 位内、存储不超限的每次调用都被覆盖。表中「某版本编译成这份代码」来自对编译器的实测，没有证明。
+`all_served/AllServed.lean` 的 `served_on` 对每个目标证明：`served` 的每个版本在每个配置下都有一份已证的代码对象。对应关系由内核查表检查。`Serves` 要求参数大小与调用一致，所以 `served_on` 只说明步长都在 32 位内的调用。表中「某版本编译成这份代码」来自对编译器的实测，没有证明。
 
 ### 多个 barrier 的程序
 
@@ -152,15 +154,33 @@ PTX 的缺陷是 `dsoftmax_sum` 的写入回绕，条件是总行数超过 `2^31
 
 编译器在部分行上把加法并入乘加，因此各行的求和次序可以不同。`HoldsTree` 的次序是行号的函数，对所有启动相同，每种次序都恰好包含每个乘积一次，且至多十次舍入。
 
-## 64 位步长的规模
+### 回放开销
 
-PTX 的步长参数为 64 位（`params.o_row_stride` 等，`.int .w64`），所以超宽步长在定义域内。batch、head、序列长度和总行数是 32 位有符号数，因此 `max_seqlen_q` 不会超出 32 位。
+在 a16-31 上以 `LEAN_NUM_THREADS=1` 多进程并行测量。下表早于等待状态检查的优化，当前版本没有全量重测。
+
+| 证书 | 份数 | CPU 时间合计 |
+| --- | ---: | ---: |
+| 单 barrier，gfx942 | 180 | 25,820 s |
+| 单 barrier，gfx950 | 120 | 12,782 s |
+| 多 barrier，gfx942 | 80 | 15,590 s |
+| 多 barrier，gfx950 | 48 | 6,705 s |
+| 共享代码的证书 | 268 | 894 s |
+
+72 份多 barrier 证书拆成多个模块后，`Internal/Wave*` 峰值为 5.03 GB，`Internal/Start` 为 10.34 GB，而 `Goal.lean` 仍达 24 GB。原因是等待状态检查对每条指令向前看 20 个状态。[WaitStatesNear.lean](../../../lean/AMDGPU/Semantics/WaitStatesNear.lean) 的 `spacedNear` 只看到该指令可能要求的距离，`unspaced_of_near` 证明它不会接受原检查拒绝的程序。对 `gfx942_cd77997c26/Goal.lean`，在本机单份测量，峰值从 25.2 GB 降到 9.9 GB，CPU 时间从 122 s 降到 40 s。
+
+四份读取回绕反证的分块在 a16-31 上峰值为 5.94 GB。gfx950 的 `Internal/SharedStorePlain` 和 `SharedStorePreloading` 仍为 27.3 GB，超出 16 GB 的 CI，尚未处理。
+
+## 64 位步长
+
+PTX 的步长参数为 64 位（`params.o_row_stride` 等，`.int .w64`），所以超宽步长在定义域内。batch、head、序列长度和总行数是 32 位有符号数，因此 `max_seqlen_q` 不会超出 32 位，`InPtxDomain.lengths` 记录了这个条件。
 
 存储不超过 `2^31 - 1` 字节时，超宽步长只能属于长度为 1 的维度，或没有行的变长输入。按未修改的 AITER 离线编译全部可达组合，得到的不同代码对象如下。
 
-| target | 参数组合 | 定长 | 变长 | 合计 |
+| target | 每个头维度的组合 | 代码对象 | 不同的代码 | 需要的证书 |
 | --- | ---: | ---: | ---: | ---: |
-| gfx942 | 59,904 | 6,192 | 7,680 | 13,872 |
-| gfx950 | 59,904 | 3,096 | 3,840 | 6,936 |
+| gfx942 | 59,904 | 13,872 | 6,269 | 10,036 |
+| gfx950 | 44,928 | 6,936 | 4,046 | 5,016 |
 
-每个步长是否超宽、是否被 16 整除都会改变代码，所以对象很多。这 20,808 个对象都还没有证书，`Split.wide` 给出了它们对应的启动。
+批量证明没有启动，这些证书都不在仓库中。步长超出 32 位的启动因此尚未证明，差异清单中有对应条目。
+
+[BwdPreprocessEveryCall.lean](../../../specs/AMDGPU/AITER/BwdPreprocessEveryCall.lean) 的 `EveryCall` 是总覆盖命题：定义域内存储不超限的每次调用，在设备可能使用的每个配置下，都有一份已证的代码对象，其参数大小与该调用传入的参数一致。`every_call` 从按头维度和超宽步长集合分组的 `GroupProved` 推出它。

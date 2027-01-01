@@ -21,9 +21,7 @@ namespace AMDGPU.AITER.BwdPreprocess.Shared
 open _root_.AMDGPU.AITER.BwdPreprocess.Select
 
 /-- Some storage has more than `2^31 - 1` bytes. -/
-def Launch.Oversized (l : Launch) : Prop :=
-  2 ^ 31 - 1 < l.call.out.storageBytes ∨ 2 ^ 31 - 1 < l.call.dOut.storageBytes ∨
-    2 ^ 31 - 1 < l.call.delta.storageBytes
+abbrev Launch.Oversized (l : Launch) : Prop := l.call.Oversized
 
 /-- Sizes and strides of the dimensions of an input, as the call has them. -/
 def dimensions (call : Call) (strides : Strides) : List (Nat × Int) :=
@@ -62,7 +60,7 @@ def DomainSplit : Prop :=
       Applies (fun l => limit l ∧ l.Oversized) variant abi firmware kernargs l start
 
 theorem oversized_iff (l : Launch) : l.Oversized ↔ ¬l.Within2GB := by
-  unfold Launch.Oversized Launch.Within2GB; omega
+  unfold Launch.Oversized Launch.Within2GB Call.Oversized Call.Within2GB; omega
 
 /-- A stride beyond 32 bits needs a large storage or a dimension without a second element. -/
 theorem wide_input {call : Call} {pointer : Pointer} {strides : Strides} (grid : 0 < call.batch ∧
