@@ -1,4 +1,6 @@
 import AMDGPU.Shared.KernelLayout
+import Mathlib.Tactic.Positivity
+import Mathlib.Tactic.Ring
 
 /-!
 Where the official AMD kernels place the log-sum-exp, `dO · O` and the accumulator of dQ, and the launches whose
@@ -65,5 +67,16 @@ def splitAccumPlace (first splits rows h s i d : ℕ) : ℕ :=
   first * space.columns + ((h * splits + s) * rows + i) * space.columns + d
 
 end Workspace
+
+/-- The steps, in elements, from batch to batch and from head to head for which `bwd_kernel_fused_noncausal` is
+certified to read the log-sum-exp and `dO · O`. The rows of a head are contiguous. -/
+def StepsServed (batch head : ℤ) : Prop := 0 ≤ batch ∧ 0 ≤ head ∧ 16 ∣ batch ∧ 16 ∣ head
+
+/-- PTX places both, for problems of one length, at `(b * H + h) * rows + i`, where `rows` is the length or the length
+rounded up to 128. These are served steps if 16 divides the length. -/
+theorem stepsServed_of_rows {H rows : ℕ} (divides : 16 ∣ rows) :
+    StepsServed (H * rows) rows ∧ ∀ b h i : ℤ, (b * H + h) * rows + i = b * (H * rows) + h * rows + i := by
+  have divided : (16 : ℤ) ∣ rows := by exact_mod_cast divides
+  exact ⟨⟨by positivity, by positivity, divided.mul_left _, divided⟩, fun b h i => by ring⟩
 
 end AMDGPU.Shared

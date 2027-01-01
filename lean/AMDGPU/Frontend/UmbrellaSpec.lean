@@ -23,7 +23,8 @@ def FrontendUmbrellaExpected : Prop :=
 def SemanticsUmbrellaExpected : Prop :=
   (module_imports% AMDGPU.Semantics) = [
     "AMDGPU.Semantics.Accuracy", "AMDGPU.Semantics.Arith", "AMDGPU.Semantics.Atomic",
-    "AMDGPU.Semantics.Device", "AMDGPU.Semantics.DevicePremises", "AMDGPU.Semantics.Float32",
+    "AMDGPU.Semantics.Device", "AMDGPU.Semantics.DevicePremises",
+    "AMDGPU.Semantics.DevicePremisesSatisfiable", "AMDGPU.Semantics.Float32",
     "AMDGPU.Semantics.Float32NaN", "AMDGPU.Semantics.Float32Same", "AMDGPU.Semantics.Float32Value",
     "AMDGPU.Semantics.FloatArith", "AMDGPU.Semantics.FloatCode",
     "AMDGPU.Semantics.FloatCodeIdioms", "AMDGPU.Semantics.FloatCodeIdiomsField",

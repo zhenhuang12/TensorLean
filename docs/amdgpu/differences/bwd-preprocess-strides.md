@@ -2,7 +2,7 @@
 
 状态由 `python3 scripts/lint/differences.py` 显示。涉及 FlashAttention-2 的 4 个 Goal，只针对下表列出的实现的证书。
 
-请你审批的是范围：现有证书只覆盖全部步长都小于 `2^31` 的启动。范围的 Lean 定义是 [BwdPreprocessSelect.lean](../../../specs/AMDGPU/AITER/BwdPreprocessSelect.lean) 的 `Arguments.Fit`。
+请你审批的是范围：现有证书只覆盖全部步长和长度参数都在 32 位有符号数范围内的启动。长度参数包括 Delta 的两个步长和最大行数 `longest`。范围的 Lean 定义是 [BwdPreprocessSelect.lean](../../../specs/AMDGPU/AITER/BwdPreprocessSelect.lean) 的 `Arguments.Fit`。
 
 本页只处理这一个原因。同一个 Goal 的其他差异另行提交，全部获批后才能登记为「用户已批准的差异」。
 
@@ -42,7 +42,7 @@ AITER 把 `torch.Tensor.stride` 的结果原样传给 kernel（[gfx950 4769–47
 
 | 范围 | 架构 | Goal | 包含 | 排除 |
 | --- | --- | --- | --- | --- |
-| `fa2-delta` | 两者 | `d091f5de45`、`sm100_2f93d3fb32`、`sm100_f64cc1f00b`、`sm90_0fe11858d3` | `Arguments.Fit` | 有步长不小于 `2^31` |
+| `fa2-delta` | 两者 | `d091f5de45`、`sm100_2f93d3fb32`、`sm100_f64cc1f00b`、`sm90_0fe11858d3` | `Arguments.Fit` | 有步长或长度参数不小于 `2^31` |
 
 4 个 Goal 的定义域相同，全部声明受同样的限制。
 

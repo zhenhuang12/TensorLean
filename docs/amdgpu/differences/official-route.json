@@ -80,7 +80,7 @@
       "included": "AITER 公开入口选中汇编对象的启动：变长或 Lq > 16，并且不是确定性调用。gfx950 定长且 Lk 不超过 256 时也接受确定性调用。",
       "excluded": "定长且 Lq 不超过 16。其余的确定性调用。"
     },
-    "backward-fa2": {
+    "backward-fa2-a32": {
       "targets": [
         "gfx950",
         "gfx942"
@@ -101,13 +101,32 @@
         "AITER/fmha_bwd_hd128_bf16_a32_rtna",
         "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv",
         "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv_group",
-        "AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group"
+      ],
+      "included": "AITER 公开入口选中 a32 汇编对象的启动：变长或 Lq > 16，并且不是确定性调用。gfx950 的定长启动还要求 Lk > 256。",
+      "excluded": "定长且 Lq 不超过 16。确定性调用。gfx950 上定长且 Lk 不超过 256。"
+    },
+    "backward-fa2-a16": {
+      "targets": [
+        "gfx950"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/cc284c516e/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_007c00fefd/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_f1c1de48c8/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_2547bedbce/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_5be3ae0a6d/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_c537daee20/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_1eb1a555e6/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean"
+      ],
+      "kernels": [
         "AITER/fmha_bwd_hd128_bf16_a16_psskddv"
       ],
-      "included": "AITER 公开入口选中汇编对象的启动：变长或 Lq > 16，并且不是确定性调用。gfx950 定长且 Lk 不超过 256 时也接受确定性调用。",
-      "excluded": "定长且 Lq 不超过 16。其余的确定性调用。"
+      "included": "AITER 公开入口选中 a16 汇编对象的启动：定长，Lq > 16，Lk 不超过 256，是否确定性都可以。",
+      "excluded": "变长。定长且 Lq 不超过 16，或 Lk > 256。"
     },
-    "backward-fa3": {
+    "backward-fa3-a32": {
       "targets": [
         "gfx950",
         "gfx942"
@@ -126,12 +145,27 @@
         "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv_group",
         "AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group",
         "AITER/fmha_bwd_hd128_bf16_causal_br_a32_psskddv",
-        "AITER/fmha_bwd_hd128_bf16_causal_br_a32_rtna_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_causal_br_a32_rtna_psskddv"
+      ],
+      "included": "AITER 公开入口选中 a32 汇编对象的启动：变长或 Lq > 16，并且不是确定性调用。gfx950 的定长启动还要求 Lk > 256。",
+      "excluded": "定长且 Lq 不超过 16。确定性调用。gfx950 上定长且 Lk 不超过 256。"
+    },
+    "backward-fa3-a16": {
+      "targets": [
+        "gfx950"
+      ],
+      "goals": [
+        "proofs/FA3/FlashAttnBwdSm90/a432c8a67d/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/b2656a37e7/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_54aefe98c6/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_56970d1c5e/Goal.lean"
+      ],
+      "kernels": [
         "AITER/fmha_bwd_hd128_bf16_a16_psskddv",
         "AITER/fmha_bwd_hd128_bf16_causal_br_a16_psskddv"
       ],
-      "included": "AITER 公开入口选中汇编对象的启动：变长或 Lq > 16，并且不是确定性调用。gfx950 定长且 Lk 不超过 256 时也接受确定性调用。",
-      "excluded": "定长且 Lq 不超过 16。其余的确定性调用。"
+      "included": "AITER 公开入口选中 a16 汇编对象的启动：定长，Lq > 16，Lk 不超过 256，是否确定性都可以。",
+      "excluded": "变长。定长且 Lq 不超过 16，或 Lk > 256。"
     }
   }
 }
