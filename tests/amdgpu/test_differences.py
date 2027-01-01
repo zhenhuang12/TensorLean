@@ -424,6 +424,19 @@ class RequiredTableTests(unittest.TestCase):
                 unwritten = any(name.startswith("?") and name.endswith("-range") for name in classes)
                 self.assertTrue("address-space" in classes or unwritten)
 
+    def test_overview_has_one_row_per_entry(self):
+        overview = (self.pages / "README.md").read_text()
+        entries = {
+            f"[{name}]({name}.md)": json.loads((self.pages / f"{name}.json").read_text())["scopes"].values()
+            for name in self.differences.names()
+        }
+        unwritten = json.loads((self.pages / "unwritten.json").read_text())
+        entries |= {f"`{name}`": entry["scopes"] for name, entry in unwritten.items()}
+        for name, scopes in entries.items():
+            with self.subTest(name=name):
+                goals = {goal for scope in scopes for goal in scope["goals"]}
+                self.assertEqual(overview.count(f"| {name} | {len(goals)} |"), 1)
+
     def test_kernel_renamed_to_another_official_kernel(self):
         path = self.pages / "forward-fixed-shape.json"
         text = path.read_text()
