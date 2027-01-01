@@ -2,7 +2,13 @@
 
 状态由 `python3 scripts/lint/differences.py` 显示。涉及 FlashAttention-2 的 12 个 Goal，gfx950 与 gfx942 相同。
 
-待审批的命题：只要每个 query 至少看到一个 key，AMD 前向 kernel 就满足 PTX 规格。存在无可见 key 的 query 时，LSE 与 PTX 不同，证书另附反证。范围的 Lean 定义是 [AttnFwdServed.lean](../../../specs/AMDGPU/AITER/AttnFwdServed.lean)。
+本页只请你审批一件事：存在无可见 key 的 query 时，接受 AMD 的 LSE 与 PTX 不同，证书为这部分附反证。范围的 Lean 定义是 [AttnFwdServed.lean](../../../specs/AMDGPU/AITER/AttnFwdServed.lean)。
+
+批准本页后，这些 Goal 仍不能登记为「用户已批准的差异」，因为 `attn_fwd` 还有下列差异，将分别提交。
+
+- **长度固定**：PTX Goal 对所有长度成立。Triton 把最大长度编译成常量，每个程序只对应一组最大长度（[gfx950 848–849](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/fwd_prefill.py#L848-L849)、[gfx942 981–982](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/fwd_prefill.py#L981-L982)）。现有证书只覆盖 128×128、201×330 等已采集的长度。
+- **设备前提**：`attn_fwd` 的误差证明假设近似指令和矩阵乘的舍入符合实测模型，gfx950 还假设转置载入的映射。PTX 定理没有这些前提。
+- **变长参数**：AITER 拒绝 `leftpad_k` 和 `seqused_k`，PTX 规格接受它们（[gfx950 389–400](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/interface_v2.py#L389-L400)、[gfx942 388–399](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/interface_v2.py#L388-L399)）。
 
 ## PTX 要求
 
@@ -40,5 +46,3 @@
 | `fa2-one-split-even` | `sm100_d50681e4d7`、`sm90_099a264c7d` | `seqlen_k > 0` | `seqlen_k = 0`，整个缓存为空 |
 
 `flash_fwd_kernel` 的另外 4 个 Goal（`b211300add`、`sm100_7e0b7a03f1`、`sm100_ee82cff400`、`sm90_865a5c6c44`）要求定长且 `seqlen_k > 0`，不受影响。
-
-这些 Goal 还有其他待归类的差异。例如 AITER 变长入口拒绝 `leftpad_k` 和 `seqused_k`，而 PTX 规格接受它们。这部分另写一页。一个 Goal 的全部差异都获批后，才能登记为「用户已批准的差异」。
