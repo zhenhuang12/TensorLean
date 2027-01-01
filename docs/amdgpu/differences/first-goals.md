@@ -26,15 +26,15 @@ PTX 的 `not_writes_land_issue3162` 用一个变长启动证明越界写入：`B
 | 类别 | 内容 | 当前摘要 |
 | --- | --- | --- |
 | [address-space](address-space.md) | 三块存储的结束地址都不超过 `2^48` | `1200f06a1e5aaffa0ce88c0348b7fcb45daae1c5efa1c96eadc56f79d5d67ecb` |
-| [bwd-preprocess-launch](bwd-preprocess-launch.md) | grid 非空，Delta 指针被 16 整除，Delta 存储恰好分配，并与输入和参数区分离 | `452c4c238a70924284ac6ef694d775c90b67560d464cba0d7258175788303f50` |
-| [bwd-preprocess-objects](bwd-preprocess-objects.md) | 一行由多份代码对象承接，哪次启动选中哪份以编译实测为依据 | `52b6511e025600141cdfc4f68e172e050c769188c412719d1ab52a02f23073f3` |
-| [bwd-preprocess-storage](bwd-preprocess-storage.md) | O、dO、Delta 的存储各不超过 `2^31 - 1` 字节 | `5f0589ce6a6c8bd0316d3372e53bbdf3e7f7706120165d8064c69db6d77f3119` |
-| [bwd-preprocess-strides](bwd-preprocess-strides.md) | 步长和长度参数都在 32 位有符号范围内 | `232e9576664f5b25b9d00ba791f808597fb7d67a893b09e9d2f3a30613775889` |
-| [execution-form](execution-form.md) | 竞争、终止和内存保护对从启动可达的状态陈述。读取来源、唯一写入者和同一 wave 内的 lane 没有单独的结论 | `2606b492f3d9f97fe092800b76b13b9050d941ea69c473dc2f407adaef9acb26` |
+| [bwd-preprocess-launch](bwd-preprocess-launch.md) | grid 非空，Delta 指针被 16 整除，Delta 存储恰好分配，并与输入和参数区分离 | `97e1b1cca89ecd100aafb8abd5054e3b2bfdee3be84949b2e401d81680f86779` |
+| [bwd-preprocess-objects](bwd-preprocess-objects.md) | 一行由多份代码对象承接，哪次启动选中哪份以编译实测为依据 | `b8e650aaf9d0f7566c8563d4cfc0130a750137febb41f009f4791508e38b0827` |
+| [bwd-preprocess-storage](bwd-preprocess-storage.md) | O、dO、Delta 的存储各不超过 `2^31 - 1` 字节 | `a5f6efb19c46ef6c8f043872a904c84a8cc7f012ff83c1202c2fd16a11fe92c2` |
+| [bwd-preprocess-strides](bwd-preprocess-strides.md) | 步长和长度参数都在 32 位有符号范围内 | `d7ea895b86516f3dd9f751d628c69270ebce64fa48930cd6145c12ebc2d31e1e` |
+| [execution-form](execution-form.md) | 竞争、终止和内存保护对从启动可达的状态陈述。读取来源、唯一写入者和同一 wave 内的 lane 没有单独的结论 | `77b2b9e542e2142225059c8ca2b864156396276f99c3a185412a6a2de6c56aed` |
 | [layout](layout.md) | Delta 按 AMD 的布局存放，行数不取整到 128 的倍数 | `f806b80fb43406d9438467b403e8d548742e3caa89455c271af778c6b4295a22` |
-| [lds-same-value](lds-same-value.md) | 允许同一工作组的两个 wave 同时向同一 LDS 地址写同一个数 | `5316a6d872158a443dbdbe1dd3801664663d4ad0e6d2f82a567983e3b1ad25f3` |
+| [lds-same-value](lds-same-value.md) | 允许同一工作组的两个 wave 同时向同一 LDS 地址写同一个数 | `c85ac21aa730182a317c29c7bc06bf507a93f36debdf04232f842aebc4accd48` |
 | [ptx-defects](ptx-defects.md) | PTX 证明存在越界写入。这里证明范围内没有越界写入 | `849fe44957658e9b8622cc727c5d12aab3b7b319f21774e27e40f62e2a13cafc` |
-| [result-form](result-form.md) | 约束派发结束后的值，求和次序不同，NaN 的位不限 | `681e2df54e7865420855b6930bc02eb1bd33ade1eed51fb31918c5982d39d244` |
+| [result-form](result-form.md) | 约束派发结束后的值，求和次序不同，NaN 的位不限 | `d02fa76be88de217979d6f58e5222eeecfa45d7e64dcbb3a3bf564bff2f6eae6` |
 
 ## 由你决定
 
