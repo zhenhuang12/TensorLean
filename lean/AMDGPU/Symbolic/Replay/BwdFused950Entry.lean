@@ -1,3 +1,4 @@
+import AMDGPU.Symbolic.MetaTheory.Chunks
 import AMDGPU.Symbolic.Replay.BwdFused950Causal
 import AMDGPU.Symbolic.Replay.BwdFused950Passes
 import AMDGPU.Symbolic.Replay.BwdFused950Words
@@ -84,7 +85,20 @@ theorem kept_items : (prologue.1.after env).regs.vgpr 0 = env.regs.vgpr 0 := by
 theorem length_eq : BwdFused950.entries.length = 3888 := by kernel_rfl
 
 private theorem unspaced_code : Instr.unspaced .gfx950 (fun pc => (BwdFused950.code.get pc).join) 3888 = [] := by
-  kernel_rfl
+  refine unspaced_of_chunks 324 12 (by kernel_rfl) fun k small => ?_
+  match k, small with
+  | 0, _ => show _ = true; kernel_rfl
+  | 1, _ => show _ = true; kernel_rfl
+  | 2, _ => show _ = true; kernel_rfl
+  | 3, _ => show _ = true; kernel_rfl
+  | 4, _ => show _ = true; kernel_rfl
+  | 5, _ => show _ = true; kernel_rfl
+  | 6, _ => show _ = true; kernel_rfl
+  | 7, _ => show _ = true; kernel_rfl
+  | 8, _ => show _ = true; kernel_rfl
+  | 9, _ => show _ = true; kernel_rfl
+  | 10, _ => show _ = true; kernel_rfl
+  | 11, _ => show _ = true; kernel_rfl
 
 theorem unspaced : Instr.unspaced .gfx950 (Decode.program BwdFused950.entries) 3888 = [] := by
   have program_eq : Decode.program BwdFused950.entries = fun pc => (BwdFused950.code.get pc).join := by

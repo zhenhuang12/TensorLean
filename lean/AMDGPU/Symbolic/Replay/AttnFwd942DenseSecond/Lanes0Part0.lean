@@ -6,6 +6,7 @@ namespace AMDGPU.Symbolic.Replay.AttnFwd942Dense.Second
 
 set_option maxRecDepth 1000000
 
-theorem lanes0Part0 : tables.lanesOk graph 26 result.2 0 0 43 = true := by kernel_rfl
+theorem lanes0Part0 : tables.lanesOk graph 26 result.2 0 0 43 = true :=
+  LdsTables.lanesOk_append (m := 37) (n := 6) (by kernel_rfl) (by kernel_rfl)
 
 end AMDGPU.Symbolic.Replay.AttnFwd942Dense.Second

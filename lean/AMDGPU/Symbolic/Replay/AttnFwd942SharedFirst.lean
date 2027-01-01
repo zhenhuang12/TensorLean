@@ -1,3 +1,4 @@
+import AMDGPU.Symbolic.Contracts.LdsUse
 import AMDGPU.Symbolic.Replay.AttnFwd942SharedFirst.Time
 import AMDGPU.Symbolic.Replay.AttnFwd942SharedFirst.Places0
 import AMDGPU.Symbolic.Replay.AttnFwd942SharedFirst.Places1

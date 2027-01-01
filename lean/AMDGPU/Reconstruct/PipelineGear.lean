@@ -340,12 +340,58 @@ theorem geared_expected : GearedExpected := fun _ _ _ _ _ ok _ pos small => Gear
 
 theorem geared_ends_expected : GearedEndsExpected := fun _ _ _ _ _ ok _ pos small _ begins => right_ends (Geared.right_of_check ok pos small) begins
 
-theorem train_cases_expected : TrainCasesExpected := by unfold TrainCasesExpected; decide +kernel
+theorem train_cases_expected : TrainCasesExpected := ⟨by decide +kernel, by decide +kernel, by decide +kernel⟩
 
-theorem accepted_geared : acceptedGeared.map (·.check 1 2) = List.replicate 3 true := by decide +kernel
+/-- The parts of a check, one evaluation for each. -/
+theorem Geared.check_of_parts {groups waves : Nat} {W : Geared groups waves} {base width : Nat} (counters : (W.launch 0).countersCheck = true)
+    (each : ((List.finRange groups).flatMap fun g => (List.finRange waves).map fun i => (g, i)).all W.waveCheck = true)
+    (train : W.train.check base width = true)
+    (few : (List.range' 1 (base - 1)).all (fun q => (W.launch q).apartCheck (W.launch q).listing.sets) = true)
+    (apart : (W.wheel base).period.apartCheck (W.wheel base).duty width = true) : W.check base width = true := by
+  simp only [check, counters, each, train, few, apart, Bool.and_self]
 
-theorem refused_geared : refusedGeared.map (·.check 1 2) = List.replicate 11 false := by decide +kernel
+theorem Geared.check_of_race {groups waves : Nat} {W : Geared groups waves} {base width : Nat}
+    (race : (W.wheel base).period.apartCheck (W.wheel base).duty width = false) : W.check base width = false := by
+  simp only [check, race, Bool.and_false]
 
-theorem geared_cases_expected : GearedCasesExpected := ⟨accepted_geared, refused_geared, by decide +kernel⟩
+theorem map_getElem?_of_getD {α β : Type} {f : α → β} {value : β} {list : List α} {k : Nat} {default : α} (inside : k < list.length)
+    (ok : f (list.getD k default) = value) : list[k]?.map f = some value := by
+  rw [List.getElem?_eq_getElem inside, Option.map_some, ← ok, List.getD_eq_getElem?_getD, List.getElem?_eq_getElem inside, Option.getD_some]
+
+theorem accepted_geared_0 : (acceptedGeared.getD 0 sampleGeared).check 1 2 = true :=
+  Geared.check_of_parts (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+theorem accepted_geared_1 : (acceptedGeared.getD 1 sampleGeared).check 1 2 = true :=
+  Geared.check_of_parts (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+theorem accepted_geared_2 : (acceptedGeared.getD 2 sampleGeared).check 1 2 = true :=
+  Geared.check_of_parts (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel) (by decide +kernel)
+
+theorem accepted_geared : acceptedGeared.map (·.check 1 2) = List.replicate 3 true := by
+  refine map_eq_replicate_of_parts (by decide +kernel) fun k small => ?_
+  match k, small with
+  | 0, _ => exact map_getElem?_of_getD (by decide +kernel) accepted_geared_0
+  | 1, _ => exact map_getElem?_of_getD (by decide +kernel) accepted_geared_1
+  | 2, _ => exact map_getElem?_of_getD (by decide +kernel) accepted_geared_2
+
+/-- Only the comparison of the copies refuses the last example. -/
+theorem refused_geared_race : (refusedGeared.getD 10 sampleGeared).check 1 2 = false :=
+  Geared.check_of_race (by decide +kernel)
+
+theorem refused_geared : refusedGeared.map (·.check 1 2) = List.replicate 11 false := by
+  refine map_eq_replicate_of_parts (by decide +kernel) fun k small => ?_
+  match k, small with
+  | 0, _ => decide +kernel
+  | 1, _ => decide +kernel
+  | 2, _ => decide +kernel
+  | 3, _ => decide +kernel
+  | 4, _ => decide +kernel
+  | 5, _ => decide +kernel
+  | 6, _ => decide +kernel
+  | 7, _ => decide +kernel
+  | 8, _ => decide +kernel
+  | 9, _ => decide +kernel
+  | 10, _ => exact map_getElem?_of_getD (by decide +kernel) refused_geared_race
+
+theorem geared_cases_expected : GearedCasesExpected :=
+  ⟨accepted_geared, refused_geared, by decide +kernel, by decide +kernel⟩
 
 end AMDGPU.Pipeline

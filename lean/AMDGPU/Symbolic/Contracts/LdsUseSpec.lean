@@ -1,4 +1,5 @@
 import AMDGPU.Frontend.DecodeMode
+import AMDGPU.Symbolic.LdsUseStart
 import AMDGPU.Symbolic.MetaTheory.LdsTables
 
 /-!
@@ -7,20 +8,6 @@ work-items the accesses are safe and each interval leaves what the tables say.
 -/
 
 namespace AMDGPU.Symbolic.Contracts
-
-namespace LdsUse
-
-/-- Every register is a symbol except `EXEC`, which enables all lanes. The first 64 words only load the arguments
-that the firmware did not preload. -/
-def start : SymPoint := { regs := .launch [(execReg, 0xffffffff), (execReg + 1, 0xffffffff)], pc := 64 }
-
-/-- One more than the largest node that the operations of each barrier interval use. -/
-def bounds (events : List Event) (intervals : Nat) : List Nat :=
-  (List.range intervals).map fun interval => events.foldl (fun bound event => match event with
-    | .access at_ op => bif at_.beq interval then op.ids.foldl (fun bound id => max bound (id + 1)) bound else bound
-    | _ => bound) 0
-
-end LdsUse
 
 /-- The run of the code that takes its open branches as in `decisions` ends, and `LdsTables.Before` holds for its
 operations in every workgroup of 4 waves that starts with its work-item numbers in `v0`. If the nodes of
