@@ -27,7 +27,7 @@ def good : List Nat := words 0x04010e08 0x00150501
 /-- A run from the head of the loop with full `EXEC`, where the store of the pass before may be outstanding. It ends at the
 head or at the end of the program. -/
 def pass (words : List Nat) (again : Bool) : Option (SymPoint × List Event) :=
-  match Decode.code .gfx950 words with
+  match Decode.codeInMode .gfx950 .standard words with
   | .ok entries => (run (Code.ofEntries entries) [0] 100 [again]
       { regs := .launch [(126, 0xffffffff), (127, 0xffffffff)], pc := 0, olderVm := true }).toOption
   | .error _ => none
@@ -58,7 +58,7 @@ def passes (words : List Nat) (width : Nat) (pointer : Id × Id) (place : Fin 2 
 lanes, if both waves are said to store the same words, if the row is not part of the offset (`s9` in place of `s5`), and
 if a workgroup moves by 64 words only. -/
 def RowsCheckedExpected : Prop :=
-  Decode.code .gfx950 good = Decode.code .gfx942 good ∧
+  Decode.codeInMode .gfx950 .standard good = Decode.codeInMode .gfx942 .standard good ∧
   passes good 128 (21, 26) place = true ∧
   passes good 64 (21, 26) place = false ∧
   passes good 128 (21, 26) (fun _ _ lane => (0, [lane.val, 0])) = false ∧

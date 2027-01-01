@@ -1267,18 +1267,35 @@ def form_cases():
         name = re.sub(r"\W+", "_", control).strip("_")
         move = f"v_mov_b32_dpp v48, v40 {control} {masks}"
         yield Case(f"v_mov_dpp_keep_{name}", f"v_mov_b32 v48, v41; s_nop 1; {move}")
-        yield Case(f"v_mov_dpp_keep_{name}_exec", f"v_mov_b32 v48, v41; s_nop 1; {some}{move}{every}")
-    yield Case("v_mov_dpp_row_mirror_exec", f"{some}v_mov_b32_dpp v48, v40 row_mirror {masks} bound_ctrl:1{every}")
+        yield Case(
+            f"v_mov_dpp_keep_{name}_exec",
+            f"v_mov_b32 v48, v41; s_nop 1; {some}{move}{every}",
+        )
+    yield Case(
+        "v_mov_dpp_row_mirror_exec",
+        f"{some}v_mov_b32_dpp v48, v40 row_mirror {masks} bound_ctrl:1{every}",
+    )
     for name in ("add", "subrev"):
         operation = f"v_{name}_f32_dpp v48, v40, v41 quad_perm:[2,2,2,2] {masks}"
-        yield Case(f"v_{name}_dpp_keep", f"v_mov_b32 v48, v42; s_nop 1; {operation}", is_float=True)
+        yield Case(
+            f"v_{name}_dpp_keep",
+            f"v_mov_b32 v48, v42; s_nop 1; {operation}",
+            is_float=True,
+        )
         yield Case(f"v_{name}_dpp_keep_exec", f"v_mov_b32 v48, v42; s_nop 1; {some}{operation}{every}",
                    is_float=True)  # fmt: skip
         yield Case(f"v_{name}_dpp_keep_flush", f"{FLUSH}v_mov_b32 v48, v42; s_nop 1; {some}{operation}{every}{KEEP}",
                    is_float=True)  # fmt: skip
         if name == "add":
-            yield Case("v_add_dpp_flush", f"{FLUSH}{some}{operation} bound_ctrl:1{every}{KEEP}", is_float=True)
-    for name, inputs in [("v_pack_b32_f16", "bits"), ("v_pack_b32_f16_nan", "half_nan")]:
+            yield Case(
+                "v_add_dpp_flush",
+                f"{FLUSH}{some}{operation} bound_ctrl:1{every}{KEEP}",
+                is_float=True,
+            )
+    for name, inputs in [
+        ("v_pack_b32_f16", "bits"),
+        ("v_pack_b32_f16_nan", "half_nan"),
+    ]:
         yield Case(name, "v_pack_b32_f16 v48, v40, v41", inputs=inputs, measure=packed_halves,
                    open_bits=signaling_halves)  # fmt: skip
     mask = "s_mov_b32 s40, 0x5a3c0ff1; s_mov_b32 s41, 0x0ff0c3a5; "
@@ -1312,7 +1329,11 @@ def form_cases():
                open_bits=lambda lane, _: [sum(0xFFFF << 16 * k for k in (0, 1) if is_nan(lane[k]))])  # fmt: skip
     yield Case("v_cvt_f32_bf16", "v_cvt_f32_bf16 v48, v40; v_lshrrev_b32 v49, 16, v40; v_cvt_f32_bf16 v49, v49",
                outputs=2, is_float=True, only="gfx950")  # fmt: skip
-    yield Case("s_mov_b64_literal", "s_mov_b64 s[40:41], 0x80000000; v_mov_b32 v48, s40; v_mov_b32 v49, s41", outputs=2)
+    yield Case(
+        "s_mov_b64_literal",
+        "s_mov_b64 s[40:41], 0x80000000; v_mov_b32 v48, s40; v_mov_b32 v49, s41",
+        outputs=2,
+    )
     yield Case("s_bitset1_b32", "v_readfirstlane_b32 s40, v40; v_readfirstlane_b32 s41, v41; s_mov_b32 s42, 0x100; "
                "s_cmp_eq_u32 s42, 0; s_bitset1_b32 s40, s41; s_bitset1_b32 s42, 0x2f; s_cselect_b32 s43, 1, 0; "
                "v_mov_b32 v48, s40; v_mov_b32 v49, s42; v_mov_b32 v50, s43", outputs=3)  # fmt: skip
@@ -1335,7 +1356,11 @@ def form_cases():
     # A permutation, and four lanes that send to one. The rest receive nothing.
     yield Case("ds_permute", f"v_xor_b32 v50, 20, v41; ds_permute_b32 v48, v50, v44 offset:4{WAIT}; "
                f"v_and_b32 v50, 0xf0, v41; ds_permute_b32 v49, v50, v44{WAIT}", outputs=2, **lane)  # fmt: skip
-    yield Case("ds_permute_exec", f"v_and_b32 v50, 0xf0, v41; {some}ds_permute_b32 v48, v50, v44{WAIT}{every}", **lane)
+    yield Case(
+        "ds_permute_exec",
+        f"v_and_b32 v50, 0xf0, v41; {some}ds_permute_b32 v48, v50, v44{WAIT}{every}",
+        **lane,
+    )
 
 
 def denormal_or(case):
@@ -1819,15 +1844,22 @@ def overwrite_cases():
         ("global_buffer", from_address, through_buffer),
         ("buffer_global", through_buffer, from_address),
     ]:
-        loads = [first.format(4, "v[48:51]", 32), second.format(2, "v[50:51]", 4), first.format(3, "v[48:50]", 16)]
+        loads = [
+            first.format(4, "v[48:51]", 32),
+            second.format(2, "v[50:51]", 4),
+            first.format(3, "v[48:50]", 16),
+        ]
         yield Case(f"{name}_overwrite", f"{fill}{'; '.join(loads)}{WAIT}", **lane)
         yield Case(f"{name}_overwrite_lanes", f"{fill}{loads[0]}; s_mov_b64 exec, 0x33333333; {loads[1]}; "
                    f"s_mov_b64 exec, 0x55555555; {loads[2]}; s_mov_b64 exec, -1{WAIT}", **lane)  # fmt: skip
     # The same load for a few lanes at a time, as in a loop over the values of a resource.
     turns = "; ".join(
-        f"s_mov_b32 exec_lo, {0x11111111 << k:#x}; s_mov_b32 exec_hi, exec_lo; {through_buffer.format(4, 'v[48:51]', 16 * k)}" for k in range(4)
+        f"s_mov_b32 exec_lo, {0x11111111 << k:#x}; s_mov_b32 exec_hi, exec_lo; {through_buffer.format(4, 'v[48:51]', 16 * k)}"
+        for k in range(4)
     )
-    yield Case("buffer_overwrite_turns", f"{fill}{turns}; s_mov_b64 exec, -1{WAIT}", **lane)
+    yield Case(
+        "buffer_overwrite_turns", f"{fill}{turns}; s_mov_b64 exec, -1{WAIT}", **lane
+    )
 
 
 def branch_cases():
