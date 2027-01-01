@@ -4,7 +4,7 @@
 
 本页只请你审批一件事：没有可见 key 的行，接受 AMD 写出的 LSE 与 PTX 不同。其余命题不受影响，仍须证明，包括无数据竞争、终止、访存范围、内存保护、O，以及有可见 key 的行的 LSE。范围的 Lean 定义是 [AttnFwdServed.lean](../../../specs/AMDGPU/AITER/AttnFwdServed.lean) 的 `RowServed`。
 
-批准本页后，这些 Goal 仍不能登记为「用户已批准的差异」。[offsets.md](offsets.md)、[layout.md](layout.md)、[parameters.md](parameters.md) 另有范围，[unwritten.json](unwritten.json) 列出了还没有成文的差异。
+批准本页后，这些 Goal 仍不能登记为「用户已批准的差异」。[offsets.md](offsets.md)、[layout.md](layout.md)、[parameters.md](parameters.md) 另有范围，[forward-splits.md](forward-splits.md)、[official-route.md](official-route.md)、[address-space.md](address-space.md) 也涉及其中一部分。[unwritten.json](unwritten.json) 列出了还没有成文的差异。
 
 ## PTX 要求
 
@@ -52,3 +52,12 @@
 | `fa2-one-split` | `sm100_72990c81bf`、`sm90_48a997bdd5`、`sm100_d50681e4d7`、`sm90_099a264c7d` | 同上 | 同上 |
 
 `flash_fwd_kernel` 的另外 4 个 Goal（`b211300add`、`sm100_7e0b7a03f1`、`sm100_ee82cff400`、`sm90_865a5c6c44`）要求定长且 `seqlen_k > 0`，没有本页的差异。多分片的 `flash_fwd_splitkv_kernel` 在空行上本来就要求 `-∞`，也没有差异。
+
+## 实现名
+
+范围只适用于下列 kernel 的证书。名字是证书目录中的 `<提供方>/<kernel>`，还没有证书的实现用官方符号名，gfx942 的汇编对象名含 `rtna`。
+
+| 范围 | kernel |
+| --- | --- |
+| `fa2-forward` | `AITER/fmha_fwd_hd128_bf16`、`AITER/fmha_fwd_hd128_bf16_group`、`AITER/fmha_fwd_hd128_bf16_rtna`、`AITER/fmha_fwd_hd128_bf16_rtna_group`、`CK/FmhaFwdKernel`、`AITER/attn_fwd` |
+| `fa2-one-split` | `CK/FmhaFwdSplitKVKernel`、`CK/FmhaFwdSplitKVCombineKernel` |

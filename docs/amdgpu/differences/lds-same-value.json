@@ -1,7 +1,7 @@
 {
   "title": "两个 wave 向同一 LDS 地址写入同一个数",
   "modules": [
-    "AMDGPU/Semantics/MachineRun.lean"
+    "AMDGPU/Semantics/Float32Same.lean"
   ],
   "scopes": {
     "fa2-delta": {
@@ -14,6 +14,9 @@
         "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
         "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean",
         "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/_bwd_preprocess"
       ],
       "included": "除下列情形外没有数据竞争：同一工作组的两个 wave 以相同地址、相同宽度向 LDS 写入相同的数，且都不读取该位置。",
       "excluded": "要求两个 wave 的重叠写入连 NaN 的位也相同，或要求完全没有重叠写入。"
@@ -32,6 +35,9 @@
         "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_c537daee20/Goal.lean",
         "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_1eb1a555e6/Goal.lean",
         "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/bwd_kernel_fused_noncausal"
       ],
       "included": "除下列情形外没有数据竞争：同一工作组的两个 wave 以相同地址、相同宽度向 LDS 写入相同的数，且都不读取该位置。",
       "excluded": "要求两个 wave 的重叠写入连 NaN 的位也相同，或要求完全没有重叠写入。"

@@ -1,13 +1,13 @@
 # 累加区与 LSE、Delta 的布局
 
-状态由 `python3 scripts/lint/differences.py` 显示。涉及 49 个 Goal，除 `fa2-dot-keep` 外，AMD 侧按本范围的证明尚未开始。
+状态由 `python3 scripts/lint/differences.py` 显示。涉及 49 个 Goal，首批 Triton 证书和 gfx950 `dq_convert` 的证书已有范围内的证明，其余尚未开始。
 
 本页有两件事请你审批。
 
 1. **前向 LSE**：kernel 的输出位置与 PTX 不同，无法直接写成 PTX 布局的启动被排除。
 2. **反向的中间量**：Delta（`dO · O`）和 dQ 累加区只在反向的几个 kernel 之间传递，AMD 用自己的布局。审批后，Lean 命题只改变它们的存放位置，数值、无竞争、终止、访存范围和内存保护仍须在全部启动上证明。
 
-位置和范围的 Lean 定义是 [LayoutServed.lean](../../../specs/AMDGPU/Shared/LayoutServed.lean)。合并 kernel 的 LSE 布局写在 [combine.md](combine.md)。累加区的比例因子（累加前还是转换时乘 `c`）和分片写在 [dq-scale.md](dq-scale.md)，该页只覆盖首批 Triton 反向和 gfx950 `dq_convert` 的证书。汇编和 CK 反向的比例与分片、清零由哪个 kernel 完成都尚未成文，见 [unwritten.json](unwritten.json)。
+位置和范围的 Lean 定义是 [LayoutServed.lean](../../../specs/AMDGPU/Shared/LayoutServed.lean)。合并 kernel 的 LSE 布局写在 [combine.md](combine.md)。累加区的比例因子（累加前还是转换时乘 `c`）和分片写在 [dq-scale.md](dq-scale.md)，该页只覆盖首批 Triton 反向和 gfx950 `dq_convert` 的证书。汇编和 CK 反向的比例与分片见 [backward-accumulator.md](backward-accumulator.md)，清零由谁完成见 [backward-host-steps.md](backward-host-steps.md)。
 
 ## 前向 LSE
 
@@ -29,7 +29,7 @@
 
 | 差异 | 影响 | 官方代码 |
 | --- | --- | --- |
-| LSE 相邻两行恒为相邻元素，行步长不是参数 | `seqlenq_ngroups_swapped = 1` 且 `b > 1` 的布局无法表达 | 汇编 [gfx950 153](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/csrc/cpp_itfs/mha_fwd.cu#L153)、[gfx942 153](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/csrc/cpp_itfs/mha_fwd.cu#L153)，CK [前向 2259–2268](https://github.com/ROCm/composable_kernel/blob/6ea412f8eb7ee27cc0c976d6952a6d4d3e725901/include/ck_tile/ops/fmha/kernel/fmha_fwd_kernel.hpp#L2259-L2268)、[分片 1057–1062](https://github.com/ROCm/composable_kernel/blob/6ea412f8eb7ee27cc0c976d6952a6d4d3e725901/include/ck_tile/ops/fmha/kernel/fmha_fwd_splitkv_kernel.hpp#L1057-L1062) |
+| LSE 相邻两行恒为相邻元素，行步长不是参数 | `seqlenq_ngroups_swapped = 1` 且 `b > 1` 的布局无法表达 | 汇编 [gfx950 153](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/csrc/cpp_itfs/mha_fwd.cu#L153)、[gfx942 153](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/csrc/cpp_itfs/mha_fwd.cu#L153)，CK [前向 2259–2268](https://github.com/ROCm/composable_kernel/blob/6ea412f8eb7ee27cc0c976d6952a6d4d3e725901/include/ck_tile/ops/fmha/kernel/fmha_fwd_kernel.hpp#L2259-L2268)、[分片 1057–1062](https://github.com/ROCm/composable_kernel/blob/6ea412f8eb7ee27cc0c976d6952a6d4d3e725901/include/ck_tile/ops/fmha/kernel/fmha_fwd_splitkv_kernel.hpp#L1057-L1062)。Triton `attn_fwd` 的证书对象把 `stride_lse_m` 编译为 1，[gfx950 1315](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/fwd_prefill.py#L1315)、[gfx942 1448](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/fwd_prefill.py#L1448) |
 | 用数组给出序列起点时（变长模式），LSE 写到 `h * 头步长 + start` | `b > 1` 且两个标志都为 0 时，位置与 PTX 不同 | 汇编宿主 [gfx950 71–79](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/csrc/py_itfs_cu/asm_mha_varlen_fwd.cu#L71-L79)、[gfx942 71–79](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/csrc/py_itfs_cu/asm_mha_varlen_fwd.cu#L71-L79)，CK [前向 2765–2767](https://github.com/ROCm/composable_kernel/blob/6ea412f8eb7ee27cc0c976d6952a6d4d3e725901/include/ck_tile/ops/fmha/kernel/fmha_fwd_kernel.hpp#L2765-L2767)、[分片 693–694](https://github.com/ROCm/composable_kernel/blob/6ea412f8eb7ee27cc0c976d6952a6d4d3e725901/include/ck_tile/ops/fmha/kernel/fmha_fwd_splitkv_kernel.hpp#L693-L694) |
 | 定长模式不接受逐序列起点。汇编定长模式也不接受逐序列长度，CK 定长模式可以给长度 | 决定上一行影响哪些数组 | 汇编 [gfx950 154–155](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/csrc/cpp_itfs/mha_fwd.cu#L154-L155)、[gfx942 154–155](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/csrc/cpp_itfs/mha_fwd.cu#L154-L155)，CK [前向 2830–2847](https://github.com/ROCm/composable_kernel/blob/6ea412f8eb7ee27cc0c976d6952a6d4d3e725901/include/ck_tile/ops/fmha/kernel/fmha_fwd_kernel.hpp#L2830-L2847)、[分片 749–752](https://github.com/ROCm/composable_kernel/blob/6ea412f8eb7ee27cc0c976d6952a6d4d3e725901/include/ck_tile/ops/fmha/kernel/fmha_fwd_splitkv_kernel.hpp#L749-L752) |
 
@@ -57,6 +57,8 @@
 
 - `dqdkdv` 对 LSE 和 Delta 使用同一个由 `Lq` 和头数算出的偏移，没有另外的步长参数（反汇编，地址见 [offsets.md](offsets.md)）。`odo` 有自己的 Delta 步长参数。因此单独的 `odo` 可以在定长时把 Delta 写到 PTX 的位置，但 `dqdkdv` 读不到（推断）。
 - `fa2-dot-keep` 的证书用 AITER Triton 的 `_bwd_preprocess`。宿主默认分配不取整的 Delta，位置与上表相同（定长 [gfx950 284–286](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/interface_v2.py#L284-L286)、[gfx942 283–285](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/interface_v2.py#L283-L285)，变长 [gfx950 628](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/interface_v2.py#L628)、[gfx942 627](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/interface_v2.py#L627)）。
+- Triton `bwd_kernel_fused_noncausal` 读取同一位置的 Delta 和 LSE，没有累加区，因此只涉及 `rowPlace`。Triton `attn_fwd` 的证书只覆盖定长，另见 [forward-fixed-shape.md](forward-fixed-shape.md)。
+- gfx950 的 `a16` 对象使用 16 位累加区，行数取整到 16，每行 128 列，之后由 `dq_shuffle` 转换。`accumPlace` 没有描述它的元素顺序，这一条仍在 [unwritten.json](unwritten.json) 中。
 - FA3 预处理的 Delta 步长是任意参数，`odo` 可以直接表达，所以该范围只涉及累加区。
 - 定长且 `Lq` 是 128 的倍数时，FA2 的 Delta 位置与 PTX 相同。累加区的位置在任何长度上都不同。
 - F2-8 与 F3-5 的推荐实现是 CK，gfx950 的 F2-8 首批证书用的是 AITER 汇编 `dq_convert`。F2-9 与 F3-6 非确定性行的推荐实现是 AITER 汇编。两者的累加区在变长时不同，AITER 先排头后排序列，CK 先排序列后排头。命题按各 kernel 自己的布局写，不能把这两个证明直接拼成一次反向。
@@ -86,8 +88,8 @@
 | `fa2-dot-clear` | `sm100_c606f5f821`、`sm100_eb7de73db1`、`sm90_73490b0a0e`、`sm90_82bb0af90f` | `rowPlace`、`accumPlace` | PTX 的存放位置 |
 | `fa2-dot-keep` | `d091f5de45`、`sm100_2f93d3fb32`、`sm100_f64cc1f00b`、`sm90_0fe11858d3` | `rowPlace` | PTX 的存放位置 |
 | `fa2-backward` | `cc284c516e`、`sm100_007c00fefd`、`sm100_f1c1de48c8`、`sm90_2547bedbce`、`sm100_5be3ae0a6d`、`sm100_c537daee20`、`sm90_1eb1a555e6`、`sm90_4c8bf76e69` | `rowPlace`、`accumPlace` | PTX 的存放位置 |
-| `fa2-convert`，gfx942 | `sm100_34d799a439`、`sm100_92dafa3090`、`sm90_0a3cf1ea0b`、`sm90_8a6783f887` | `splitAccumPlace` | PTX 的存放位置 |
-| `fa2-convert-gfx950`，gfx950 | 同上 4 个 | `accumPlace` | PTX 的存放位置 |
+| `fa2-convert`，CK | `sm100_34d799a439`、`sm100_92dafa3090`、`sm90_0a3cf1ea0b`、`sm90_8a6783f887` | `splitAccumPlace` | PTX 的存放位置 |
+| `fa2-convert-gfx950`，gfx950 的 `dq_convert` | 同上 4 个 | `accumPlace` | PTX 的存放位置 |
 | `fa3-preprocess` | `e518ceb6a5`、`sm90_86c56b7081` | `accumPlace` | PTX 的存放位置 |
 | `fa3-backward-asm` | `a432c8a67d`、`b2656a37e7`、`sm90_54aefe98c6`、`sm90_56970d1c5e` | `rowPlace`、`accumPlace` | PTX 的存放位置 |
 | `fa3-backward-ck` | `e671f468a0`、`sm90_0b2555204f`、`sm90_0fb4469546`、`sm90_4a765dea3e` | `rowPlace`、`splitAccumPlace` | PTX 的存放位置 |
@@ -95,3 +97,20 @@
 
 - `flash_fwd_splitkv_kernel` 的另外 4 个 Goal（`sm100_834ddf47d7`、`sm90_32797a3e78`、`sm100_d50681e4d7`、`sm90_099a264c7d`）要求定长、整块长度，且不能交换，没有本页的差异。
 - `FlashAttnFwdSm90` 的 LSE 步长由规格固定为连续排列（[443–445](../../../specs/CUDA/flash_attention_3/src/hopper/flash_fwd_kernel_sm90.lean#L443)），与汇编 kernel 相同，没有本页的差异。
+
+## 实现名
+
+范围只适用于下列 kernel 的证书。名字是证书目录中的 `<提供方>/<kernel>`，还没有证书的实现用官方符号名，gfx942 的汇编对象名含 `rtna`。
+
+| 范围 | kernel |
+| --- | --- |
+| `fa2-forward-even`、`fa2-forward-asm-varlen` | `AITER/fmha_fwd_hd128_bf16`、`AITER/fmha_fwd_hd128_bf16_group`、`AITER/fmha_fwd_hd128_bf16_rtna`、`AITER/fmha_fwd_hd128_bf16_rtna_group`、`AITER/attn_fwd` |
+| `fa2-forward-ck` | `CK/FmhaFwdKernel`、`AITER/attn_fwd` |
+| `fa2-splits`、`fa2-one-split` | `CK/FmhaFwdSplitKVKernel` |
+| `fa2-dot-clear`、`fa3-preprocess` | `AITER/fmha_bwd_hd128_odo_bf16`、`AITER/fmha_bwd_hd128_odo_bf16_group` |
+| `fa2-dot-keep` | `AITER/fmha_bwd_hd128_odo_bf16`、`AITER/fmha_bwd_hd128_odo_bf16_group`、`AITER/_bwd_preprocess` |
+| `fa2-backward` | `AITER/fmha_bwd_hd128_bf16_a32_psskddv`、`AITER/fmha_bwd_hd128_bf16_a16_psskddv`、`AITER/fmha_bwd_hd128_bf16_a32_psskddv_group`、`AITER/fmha_bwd_hd128_bf16_a32_rtna`、`AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv`、`AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv_group`、`AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group`、`AITER/bwd_kernel_fused_noncausal` |
+| `fa2-convert`、`fa3-convert` | `CK/FmhaBwdConvertQGradKernel` |
+| `fa2-convert-gfx950` | `AITER/fmha_bwd_hd128_dq_convert_bf16` |
+| `fa3-backward-asm` | `AITER/fmha_bwd_hd128_bf16_a32_psskddv`、`AITER/fmha_bwd_hd128_bf16_a16_psskddv`、`AITER/fmha_bwd_hd128_bf16_a32_psskddv_group`、`AITER/fmha_bwd_hd128_bf16_causal_br_a32_psskddv`、`AITER/fmha_bwd_hd128_bf16_causal_br_a16_psskddv`、`AITER/fmha_bwd_hd128_bf16_a32_rtna`、`AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv`、`AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv_group`、`AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group`、`AITER/fmha_bwd_hd128_bf16_causal_br_a32_rtna_psskddv` |
+| `fa3-backward-ck` | `CK/FmhaBwdDQDKDVKernel` |

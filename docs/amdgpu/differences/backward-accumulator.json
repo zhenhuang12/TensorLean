@@ -1,0 +1,137 @@
+{
+  "title": "汇编和 CK 反向写入累加区的值",
+  "modules": [
+    "AMDGPU/Shared/BackwardAccumulator.lean"
+  ],
+  "scopes": {
+    "fa2-asm": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/cc284c516e/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_007c00fefd/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_f1c1de48c8/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_2547bedbce/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_5be3ae0a6d/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_c537daee20/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_1eb1a555e6/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_bwd_hd128_bf16_a32_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a32_psskddv_group",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv_group",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group"
+      ],
+      "included": "一份 fp32 累加区。累加的是 dQ，已乘比例 c。全部分片之和等于 c 乘以 PTX 全部分片之和。",
+      "excluded": "分片数大于 1。每个分片各自的值。"
+    },
+    "fa2-asm-a16": {
+      "targets": [
+        "gfx950"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/cc284c516e/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_007c00fefd/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_f1c1de48c8/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_2547bedbce/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_5be3ae0a6d/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_c537daee20/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_1eb1a555e6/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_bwd_hd128_bf16_a16_psskddv"
+      ],
+      "included": "一份 bf16 累加区。累加的是 dQ，已乘比例 c。全部分片之和等于 c 乘以 PTX 全部分片之和。",
+      "excluded": "分片数大于 1。每个分片各自的值。fp32 精度的累加区。"
+    },
+    "fa3-asm": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA3/FlashAttnBwdSm90/a432c8a67d/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/b2656a37e7/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_54aefe98c6/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_56970d1c5e/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_bwd_hd128_bf16_a32_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a32_psskddv_group",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv_group",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group",
+        "AITER/fmha_bwd_hd128_bf16_causal_br_a32_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_causal_br_a32_rtna_psskddv"
+      ],
+      "included": "一份 fp32 累加区。累加的是 dQ，已乘比例 c。全部分片之和等于 c 乘以 PTX 全部分片之和。",
+      "excluded": "PTX 的累加值 dQ / c。"
+    },
+    "fa3-asm-a16": {
+      "targets": [
+        "gfx950"
+      ],
+      "goals": [
+        "proofs/FA3/FlashAttnBwdSm90/a432c8a67d/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/b2656a37e7/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_54aefe98c6/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_56970d1c5e/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_bwd_hd128_bf16_a16_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_causal_br_a16_psskddv"
+      ],
+      "included": "一份 bf16 累加区。累加的是 dQ，已乘比例 c。全部分片之和等于 c 乘以 PTX 全部分片之和。",
+      "excluded": "PTX 的累加值 dQ / c。fp32 精度的累加区。"
+    },
+    "fa2-ck": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/cc284c516e/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_007c00fefd/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_f1c1de48c8/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_2547bedbce/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_5be3ae0a6d/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_c537daee20/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_1eb1a555e6/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean"
+      ],
+      "kernels": [
+        "CK/FmhaBwdDQDKDVKernel"
+      ],
+      "included": "分片由 CK 决定的 fp32 累加区。累加的是 dQ，已乘比例 c。全部分片之和等于 c 乘以 PTX 全部分片之和。",
+      "excluded": "每个分片各自的值，以及 key 到分片的对应。"
+    },
+    "fa3-ck": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA3/FlashAttnBwdSm90/a432c8a67d/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/b2656a37e7/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_54aefe98c6/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_56970d1c5e/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/e671f468a0/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_0b2555204f/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_0fb4469546/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_4a765dea3e/Goal.lean"
+      ],
+      "kernels": [
+        "CK/FmhaBwdDQDKDVKernel"
+      ],
+      "included": "分片由 CK 决定的 fp32 累加区。累加的是 dQ，已乘比例 c。全部分片之和等于 c 乘以 PTX 全部分片之和。",
+      "excluded": "PTX 的单份累加值 dQ / c。"
+    }
+  }
+}

@@ -2,7 +2,7 @@
 
 状态由 `python3 scripts/lint/differences.py` 显示。涉及 FlashAttention-2 的 8 个 Goal，只针对下表列出的实现的证书。
 
-请你审批的是误差命题的一条前提：由输入算出的每个概率 `P = exp(分数 - LSE)` 不超过 `1025 / 1024`。前提的 Lean 定义是 [BwdNoncausal.lean](../../../specs/AMDGPU/AITER/BwdNoncausal.lean) 的 `Inputs.ProbabilityInRange`，由 `toleranceSpec` 使用。无竞争、无故障、终止和 frame 的命题没有这条前提。
+请你审批的是误差命题的一条前提：由输入算出的每个概率 `P = exp(分数 - LSE)` 不超过 `1025 / 1024`。前提的 Lean 定义是 [ProbabilityServed.lean](../../../specs/AMDGPU/Shared/ProbabilityServed.lean) 的 `ProbabilityServed`。`toleranceSpec` 使用的 `Inputs.ProbabilityInRange` 与它等价，由 `probability_served` 证明。无竞争、无故障、终止和 frame 的命题没有这条前提。
 
 本页只处理这一个原因。同一个 Goal 的其他差异另行提交，全部获批后才能登记为「用户已批准的差异」。
 
@@ -51,3 +51,11 @@ LSE 取精确值时，每个 `P` 都不超过 1。LSE 比精确值小不超过�
 | 范围 | 架构 | Goal |
 | --- | --- | --- |
 | `fa2-backward` | 两者，gfx942 还没有证书 | `cc284c516e`、`sm100_007c00fefd`、`sm100_f1c1de48c8`、`sm90_2547bedbce`、`sm100_5be3ae0a6d`、`sm100_c537daee20`、`sm90_1eb1a555e6`、`sm90_4c8bf76e69` |
+
+## 实现名
+
+范围只适用于下列 kernel 的证书。名字是证书目录中的 `<提供方>/<kernel>`，还没有证书的实现用官方符号名，gfx942 的汇编对象名含 `rtna`。
+
+| 范围 | kernel |
+| --- | --- |
+| `fa2-backward` | `AITER/bwd_kernel_fused_noncausal` |

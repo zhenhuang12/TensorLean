@@ -2,7 +2,7 @@
 
 状态由 `python3 scripts/lint/differences.py` 显示。涉及 FlashAttention-2 的 24 个 Goal，只针对下表列出的实现的证书。
 
-PTX 证书除正确性之外，还证明了 CUDA kernel 的已知缺陷。这些声明是 Goal 的一部分，结论是「存在出错的启动」。请你审批用下表的 AMD 结论代替它们。AMD 命题中读写范围的定义在 [Machine.lean](../../../lean/AMDGPU/Semantics/Machine.lean)。
+PTX 证书除正确性之外，还证明了 CUDA kernel 的已知缺陷。这些声明是 Goal 的一部分，结论是「存在出错的启动」。请你审批用下表的 AMD 结论代替它们。三个范围共用的存储上限由 [StorageServed.lean](../../../specs/AMDGPU/Shared/StorageServed.lean) 的 `StorageServed` 定义，本页的摘要锁定它。「访问在界内」由机器模型 [Machine.lean](../../../lean/AMDGPU/Semantics/Machine.lean) 的 `Access` 陈述，不在摘要内，由合同评审核对。
 
 本页只处理这一个原因。同一个 Goal 的其他差异另行提交，全部获批后才能登记为「用户已批准的差异」。
 
@@ -47,3 +47,13 @@ PTX 证书除正确性之外，还证明了 CUDA kernel 的已知缺陷。这些
 | `fa2-backward` | AITER `bwd_kernel_fused_noncausal` | `cc284c516e`、`sm100_007c00fefd`、`sm100_f1c1de48c8`、`sm90_2547bedbce`、`sm100_5be3ae0a6d`、`sm100_c537daee20`、`sm90_1eb1a555e6`、`sm90_4c8bf76e69` |
 
 gfx950 与 gfx942 相同。反向在 gfx942 上还没有证书，命题与 gfx950 相同。`flash_bwd_convert_dq_kernel` 没有这类声明。
+
+## 实现名
+
+范围只适用于下列 kernel 的证书。名字是证书目录中的 `<提供方>/<kernel>`，还没有证书的实现用官方符号名，gfx942 的汇编对象名含 `rtna`。
+
+| 范围 | kernel |
+| --- | --- |
+| `fa2-delta` | `AITER/_bwd_preprocess` |
+| `fa2-forward` | `AITER/attn_fwd` |
+| `fa2-backward` | `AITER/bwd_kernel_fused_noncausal` |

@@ -15,6 +15,9 @@
         "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean",
         "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean"
       ],
+      "kernels": [
+        "AITER/_bwd_preprocess"
+      ],
       "included": "所有缓冲区都在地址 2^48 以下。",
       "excluded": "有缓冲区的起始或结束地址超过 2^48。"
     },
@@ -27,6 +30,9 @@
         "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_92dafa3090/Goal.lean",
         "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_0a3cf1ea0b/Goal.lean",
         "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_8a6783f887/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_bwd_hd128_dq_convert_bf16"
       ],
       "included": "所有缓冲区都在地址 2^48 以下。",
       "excluded": "有缓冲区的起始或结束地址超过 2^48。"
@@ -50,6 +56,9 @@
         "proofs/FA2/flash_fwd_kernel/sm100_ed948d0176/Goal.lean",
         "proofs/FA2/flash_fwd_kernel/sm90_420008ed0f/Goal.lean"
       ],
+      "kernels": [
+        "AITER/attn_fwd"
+      ],
       "included": "所有缓冲区的起始地址低于 2^48。",
       "excluded": "有缓冲区的起始地址达到 2^48。"
     },
@@ -68,8 +77,330 @@
         "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_1eb1a555e6/Goal.lean",
         "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean"
       ],
+      "kernels": [
+        "AITER/bwd_kernel_fused_noncausal"
+      ],
       "included": "所有缓冲区的起始地址低于 2^48。",
       "excluded": "有缓冲区的起始地址达到 2^48。"
+    },
+    "asm-forward": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_fwd_kernel/b211300add/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_7e0b7a03f1/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_ee82cff400/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm90_865a5c6c44/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/e222ebdbde/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_1baba86277/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_ae8a308958/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm90_7a73229ae3/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_fwd_hd128_bf16",
+        "AITER/fmha_fwd_hd128_bf16_group",
+        "AITER/fmha_fwd_hd128_bf16_rtna",
+        "AITER/fmha_fwd_hd128_bf16_rtna_group"
+      ],
+      "included": "所有缓冲区都在地址 2^48 以下。",
+      "excluded": "有缓冲区的起始或结束地址超过 2^48。"
+    },
+    "asm-forward-fp8-gfx950": {
+      "targets": [
+        "gfx950"
+      ],
+      "goals": [
+        "proofs/FA3/FlashAttnFwdSm90/sm90_8a3789d9a6/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_fwd_hd128_fp8_gfx950",
+        "AITER/fmha_fwd_hd128_fp8_group_gfx950"
+      ],
+      "included": "所有缓冲区都在地址 2^48 以下。",
+      "excluded": "有缓冲区的起始或结束地址超过 2^48。"
+    },
+    "asm-forward-fp8-gfx942": {
+      "targets": [
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA3/FlashAttnFwdSm90/sm90_8a3789d9a6/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_fwd_hd128_fp8",
+        "AITER/fmha_fwd_hd128_fp8_group"
+      ],
+      "included": "所有缓冲区都在地址 2^48 以下。",
+      "excluded": "有缓冲区的起始或结束地址超过 2^48。"
+    },
+    "asm-delta": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_c606f5f821/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_eb7de73db1/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_73490b0a0e/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_82bb0af90f/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean",
+        "proofs/FA3/FlashAttnBwdPreprocess/e518ceb6a5/Goal.lean",
+        "proofs/FA3/FlashAttnBwdPreprocess/sm90_86c56b7081/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_bwd_hd128_odo_bf16",
+        "AITER/fmha_bwd_hd128_odo_bf16_group"
+      ],
+      "included": "所有缓冲区都在地址 2^48 以下。",
+      "excluded": "有缓冲区的起始或结束地址超过 2^48。"
+    },
+    "asm-backward-fa2": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/cc284c516e/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_007c00fefd/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_f1c1de48c8/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_2547bedbce/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_5be3ae0a6d/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_c537daee20/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_1eb1a555e6/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_bwd_hd128_bf16_a32_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a16_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a32_psskddv_group",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv_group",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group"
+      ],
+      "included": "所有缓冲区都在地址 2^48 以下。",
+      "excluded": "有缓冲区的起始或结束地址超过 2^48。"
+    },
+    "asm-backward-fa3": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA3/FlashAttnBwdSm90/a432c8a67d/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/b2656a37e7/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_54aefe98c6/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_56970d1c5e/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_bwd_hd128_bf16_a32_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a16_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a32_psskddv_group",
+        "AITER/fmha_bwd_hd128_bf16_causal_br_a32_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_causal_br_a16_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv_group",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group",
+        "AITER/fmha_bwd_hd128_bf16_causal_br_a32_rtna_psskddv"
+      ],
+      "included": "所有缓冲区都在地址 2^48 以下。",
+      "excluded": "有缓冲区的起始或结束地址超过 2^48。"
+    },
+    "ck-forward": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_fwd_kernel/d2d2148642/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_025ad74804/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_ed948d0176/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm90_420008ed0f/Goal.lean"
+      ],
+      "kernels": [
+        "CK/FmhaFwdKernel"
+      ],
+      "included": "所有缓冲区都在地址 2^48 以下。",
+      "excluded": "有缓冲区的起始或结束地址超过 2^48。"
+    },
+    "ck-splits": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_fwd_splitkv_kernel/fd22aafdb1/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_kernel/sm100_52e23ef9e4/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_kernel/sm100_834ddf47d7/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_kernel/sm90_32797a3e78/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_kernel/sm100_72990c81bf/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_kernel/sm90_48a997bdd5/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_kernel/sm100_d50681e4d7/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_kernel/sm90_099a264c7d/Goal.lean"
+      ],
+      "kernels": [
+        "CK/FmhaFwdSplitKVKernel"
+      ],
+      "included": "所有缓冲区都在地址 2^48 以下。",
+      "excluded": "有缓冲区的起始或结束地址超过 2^48。"
+    },
+    "ck-one-split-combine": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_fwd_splitkv_kernel/sm100_72990c81bf/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_kernel/sm90_48a997bdd5/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_kernel/sm100_d50681e4d7/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_kernel/sm90_099a264c7d/Goal.lean"
+      ],
+      "kernels": [
+        "CK/FmhaFwdSplitKVCombineKernel"
+      ],
+      "included": "所有缓冲区都在地址 2^48 以下。",
+      "excluded": "有缓冲区的起始或结束地址超过 2^48。"
+    },
+    "ck-delta": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_c606f5f821/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_eb7de73db1/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_73490b0a0e/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_82bb0af90f/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean",
+        "proofs/FA3/FlashAttnBwdPreprocess/e518ceb6a5/Goal.lean",
+        "proofs/FA3/FlashAttnBwdPreprocess/sm90_86c56b7081/Goal.lean"
+      ],
+      "kernels": [
+        "CK/FmhaBwdOGradDotOKernel"
+      ],
+      "included": "所有缓冲区都在地址 2^48 以下。",
+      "excluded": "有缓冲区的起始或结束地址超过 2^48。"
+    },
+    "ck-backward": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/cc284c516e/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_007c00fefd/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_f1c1de48c8/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_2547bedbce/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_5be3ae0a6d/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_c537daee20/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_1eb1a555e6/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/a432c8a67d/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/b2656a37e7/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_54aefe98c6/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_56970d1c5e/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/e671f468a0/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_0b2555204f/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_0fb4469546/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_4a765dea3e/Goal.lean"
+      ],
+      "kernels": [
+        "CK/FmhaBwdDQDKDVKernel"
+      ],
+      "included": "所有缓冲区都在地址 2^48 以下。",
+      "excluded": "有缓冲区的起始或结束地址超过 2^48。"
+    },
+    "ck-convert": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_34d799a439/Goal.lean",
+        "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_92dafa3090/Goal.lean",
+        "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_0a3cf1ea0b/Goal.lean",
+        "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_8a6783f887/Goal.lean",
+        "proofs/FA3/FlashAttnBwdPostprocessConvertdQ/f3c61f769c/Goal.lean",
+        "proofs/FA3/FlashAttnBwdPostprocessConvertdQ/sm90_10e19f702e/Goal.lean",
+        "proofs/FA3/FlashAttnBwdPostprocessConvertdQ/sm90_62eda604ba/Goal.lean"
+      ],
+      "kernels": [
+        "CK/FmhaBwdConvertQGradKernel"
+      ],
+      "included": "所有缓冲区都在地址 2^48 以下。",
+      "excluded": "有缓冲区的起始或结束地址超过 2^48。"
+    },
+    "ck-combine": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_fwd_splitkv_combine_kernel/d573306e14/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_combine_kernel/sm100_d489e9421d/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_combine_kernel/sm100_e2cbadafb2/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_combine_kernel/sm90_318582dc9f/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_combine_kernel/e703fa89db/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_combine_kernel/sm100_fe97c4e96a/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_combine_kernel/ff7232eeea/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_combine_kernel/sm100_8658ecb8dc/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_combine_kernel/a08a5c0632/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_combine_kernel/sm100_5917d5459a/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_combine_kernel/sm100_39d9702f4e/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_combine_kernel/sm90_0ce3a304e3/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_combine_kernel/f85840f010/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_combine_kernel/sm100_be367b91fd/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/d8ac482803/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/sm90_4b2b185ce5/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/b2d6e11d4d/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/d230d26793/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/sm90_373da76ae8/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/sm90_46a49a9973/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/d503722890/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/sm90_152a522bf8/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/sm90_591839f44e/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/sm90_6266c8be0d/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/d9f96b04fe/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/sm90_2d94d7261a/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/sm90_621653f9b3/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/sm90_7bff061df4/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/d8cb8a2227/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/ff82aa48d6/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/sm90_628535f8c5/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/sm90_8fccbc4242/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/sm90_1ccb5ba2e3/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/sm90_880fd34793/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/da43da0fec/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/ef7d5978bc/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/sm90_244354cbe9/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/sm90_497e6c8744/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/e02261e118/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/f45c31a177/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/sm90_3e63ee1cdd/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/sm90_8ced5dee2d/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/c9cda20d0f/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/e2742d61c4/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/sm90_0586ad3ee5/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/sm90_79d0a375cc/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/e190de16ea/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/sm90_09fc0f6038/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/sm90_52cb2de993/Goal.lean",
+        "proofs/FA3/FlashAttnFwdCombine/sm90_7a73de08a7/Goal.lean"
+      ],
+      "kernels": [
+        "CK/FmhaFwdSplitKVCombineKernel"
+      ],
+      "included": "所有缓冲区都在地址 2^48 以下。",
+      "excluded": "有缓冲区的起始或结束地址超过 2^48。"
     }
   }
 }

@@ -23,8 +23,9 @@ def FrontendUmbrellaExpected : Prop :=
 def SemanticsUmbrellaExpected : Prop :=
   (module_imports% AMDGPU.Semantics) = [
     "AMDGPU.Semantics.Accuracy", "AMDGPU.Semantics.Arith", "AMDGPU.Semantics.Atomic",
-    "AMDGPU.Semantics.Device", "AMDGPU.Semantics.Float32", "AMDGPU.Semantics.Float32NaN",
-    "AMDGPU.Semantics.Float32Value", "AMDGPU.Semantics.FloatArith", "AMDGPU.Semantics.FloatCode",
+    "AMDGPU.Semantics.Device", "AMDGPU.Semantics.DevicePremises", "AMDGPU.Semantics.Float32",
+    "AMDGPU.Semantics.Float32NaN", "AMDGPU.Semantics.Float32Same", "AMDGPU.Semantics.Float32Value",
+    "AMDGPU.Semantics.FloatArith", "AMDGPU.Semantics.FloatCode",
     "AMDGPU.Semantics.FloatCodeIdioms", "AMDGPU.Semantics.FloatCodeIdiomsField",
     "AMDGPU.Semantics.FloatConvert", "AMDGPU.Semantics.FloatFormat", "AMDGPU.Semantics.FloatOps",
     "AMDGPU.Semantics.FloatRound", "AMDGPU.Semantics.Instr", "AMDGPU.Semantics.Machine",
@@ -50,6 +51,7 @@ def ProofCoreUmbrellaExpected : Prop :=
     "AMDGPU.Lowering.Instr.ConvertOnce", "AMDGPU.Lowering.Instr.ConvertSat",
     "AMDGPU.Lowering.Instr.Copy", "AMDGPU.Lowering.Instr.CopyGroups",
     "AMDGPU.Lowering.Instr.CountBarrier", "AMDGPU.Lowering.Instr.CountBarrierSpec",
+    "AMDGPU.Lowering.Instr.CountRun", "AMDGPU.Lowering.Instr.CountRunSpec",
     "AMDGPU.Lowering.Instr.Diverge", "AMDGPU.Lowering.Instr.Divide",
     "AMDGPU.Lowering.Instr.DivideDouble", "AMDGPU.Lowering.Instr.DivideFloat",
     "AMDGPU.Lowering.Instr.Double", "AMDGPU.Lowering.Instr.DoubleIntegers",

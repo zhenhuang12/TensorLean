@@ -1,0 +1,22 @@
+{
+  "title": "gfx942 的 FP8 格式",
+  "modules": [
+    "AMDGPU/Shared/Fp8Served.lean"
+  ],
+  "scopes": {
+    "fa3-fp8-gfx942": {
+      "targets": [
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA3/FlashAttnFwdSm90/sm90_8a3789d9a6/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/fmha_fwd_hd128_fp8",
+        "AITER/fmha_fwd_hd128_fp8_group"
+      ],
+      "included": "输入字节不是 0x80、0x7f、0xff。宿主把 Q、K、V 的 descale 各乘 2。",
+      "excluded": "含负零字节 0x80 的输入。加倍后超出 fp32 的 descale。"
+    }
+  }
+}

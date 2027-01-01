@@ -1,0 +1,43 @@
+{
+  "title": "前向的 key 分片",
+  "modules": [
+    "AMDGPU/Shared/SplitServed.lean"
+  ],
+  "scopes": {
+    "fa2-splits": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_fwd_splitkv_kernel/fd22aafdb1/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_kernel/sm100_52e23ef9e4/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_kernel/sm100_834ddf47d7/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_kernel/sm90_32797a3e78/Goal.lean"
+      ],
+      "kernels": [
+        "CK/FmhaFwdSplitKVKernel"
+      ],
+      "included": "2 至 8 个分片。每个分片的 O 和 LSE 按 CK 的分片边界计算。",
+      "excluded": "9 至 128 个分片。按 PTX 的边界计算的每个分片的 O 和 LSE。"
+    },
+    "fa2-one-split": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_fwd_splitkv_kernel/sm100_72990c81bf/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_kernel/sm90_48a997bdd5/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_kernel/sm100_d50681e4d7/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_kernel/sm90_099a264c7d/Goal.lean"
+      ],
+      "kernels": [
+        "CK/FmhaFwdSplitKVKernel",
+        "CK/FmhaFwdSplitKVCombineKernel"
+      ],
+      "included": "分片 kernel 与合并 kernel 依次启动之后的 O 和 LSE。",
+      "excluded": "由一个 kernel 直接写出 O 和 LSE。"
+    }
+  }
+}

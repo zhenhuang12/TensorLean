@@ -2,7 +2,7 @@
 
 状态由 `python3 scripts/lint/differences.py` 显示。涉及 FlashAttention-2 的 20 个 Goal，只针对下表列出的实现的证书。
 
-请你审批的是误差命题的前提：接受三条关于设备的命题，它们由手册和实测支持，没有在 Lean 中证明。本页不排除任何输入。定义在 [Accuracy.lean](../../../lean/AMDGPU/Semantics/Accuracy.lean)。
+请你审批的是误差命题的前提：接受三条关于设备的命题，它们由手册和实测支持，没有在 Lean 中证明。本页不排除任何输入。定义在 [DevicePremises.lean](../../../lean/AMDGPU/Semantics/DevicePremises.lean)。
 
 本页只处理这一个原因。同一个 Goal 的其他差异另行提交，全部获批后才能登记为「用户已批准的差异」。
 
@@ -37,3 +37,12 @@ PTX 的 `write_fits`（[1228](../../../lean/Reconstruct/Numerics/Core.lean#L1228
 
 - `_bwd_preprocess` 和 `dq_convert` 的命题没有设备前提。两者用到的加法、乘加和 BF16 转换直接由指令语义给出，其中非规格化数清零的部分来自实测，见 [flush-mode.md](../evidence/flush-mode.md)。
 - 汇编和 CK 路线需要哪些前提尚未确定，保留在 [unwritten.json](unwritten.json)。
+
+## 实现名
+
+范围只适用于下列 kernel 的证书。名字是证书目录中的 `<提供方>/<kernel>`，还没有证书的实现用官方符号名，gfx942 的汇编对象名含 `rtna`。
+
+| 范围 | kernel |
+| --- | --- |
+| `fa2-forward-gfx950`、`fa2-forward-gfx942` | `AITER/attn_fwd` |
+| `fa2-backward-gfx950`、`fa2-backward-gfx942` | `AITER/bwd_kernel_fused_noncausal` |

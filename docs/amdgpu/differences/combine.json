@@ -14,7 +14,10 @@
         "proofs/FA2/flash_fwd_splitkv_combine_kernel/sm100_d489e9421d/Goal.lean"
       ],
       "included": "2 个分片。seqlenq_ngroups_swapped = 0，或 b ≤ 1。从一个序列和 head 的首个分片到末个分片的元素偏移小于 2^31，各跨距不为负且小于 2^31。",
-      "excluded": "seqlenq_ngroups_swapped = 1 且 b > 1。跨距为负，偏移或跨距达到 2^31。"
+      "excluded": "seqlenq_ngroups_swapped = 1 且 b > 1。跨距为负，偏移或跨距达到 2^31。",
+      "kernels": [
+        "CK/FmhaFwdSplitKVCombineKernel"
+      ]
     },
     "fa2-k2": {
       "targets": [
@@ -26,7 +29,10 @@
         "proofs/FA2/flash_fwd_splitkv_combine_kernel/sm90_318582dc9f/Goal.lean"
       ],
       "included": "2 至 4 个分片。seqlenq_ngroups_swapped = 0，或 b ≤ 1。从一个序列和 head 的首个分片到末个分片的元素偏移小于 2^31，各跨距不为负且小于 2^31。",
-      "excluded": "seqlenq_ngroups_swapped = 1 且 b > 1。跨距为负，偏移或跨距达到 2^31。"
+      "excluded": "seqlenq_ngroups_swapped = 1 且 b > 1。跨距为负，偏移或跨距达到 2^31。",
+      "kernels": [
+        "CK/FmhaFwdSplitKVCombineKernel"
+      ]
     },
     "fa2-k3": {
       "targets": [
@@ -38,7 +44,10 @@
         "proofs/FA2/flash_fwd_splitkv_combine_kernel/sm100_fe97c4e96a/Goal.lean"
       ],
       "included": "2 至 8 个分片。seqlenq_ngroups_swapped = 0，或 b ≤ 1。从一个序列和 head 的首个分片到末个分片的元素偏移小于 2^31，各跨距不为负且小于 2^31。",
-      "excluded": "seqlenq_ngroups_swapped = 1 且 b > 1。跨距为负，偏移或跨距达到 2^31。"
+      "excluded": "seqlenq_ngroups_swapped = 1 且 b > 1。跨距为负，偏移或跨距达到 2^31。",
+      "kernels": [
+        "CK/FmhaFwdSplitKVCombineKernel"
+      ]
     },
     "fa2-k4": {
       "targets": [
@@ -50,7 +59,10 @@
         "proofs/FA2/flash_fwd_splitkv_combine_kernel/sm100_8658ecb8dc/Goal.lean"
       ],
       "included": "2 至 16 个分片。seqlenq_ngroups_swapped = 0，或 b ≤ 1。从一个序列和 head 的首个分片到末个分片的元素偏移小于 2^31，各跨距不为负且小于 2^31。",
-      "excluded": "seqlenq_ngroups_swapped = 1 且 b > 1。跨距为负，偏移或跨距达到 2^31。"
+      "excluded": "seqlenq_ngroups_swapped = 1 且 b > 1。跨距为负，偏移或跨距达到 2^31。",
+      "kernels": [
+        "CK/FmhaFwdSplitKVCombineKernel"
+      ]
     },
     "fa2-k5": {
       "targets": [
@@ -62,7 +74,10 @@
         "proofs/FA2/flash_fwd_splitkv_combine_kernel/sm100_5917d5459a/Goal.lean"
       ],
       "included": "2 至 32 个分片。seqlenq_ngroups_swapped = 0，或 b ≤ 1。从一个序列和 head 的首个分片到末个分片的元素偏移小于 2^31，各跨距不为负且小于 2^31。",
-      "excluded": "seqlenq_ngroups_swapped = 1 且 b > 1。跨距为负，偏移或跨距达到 2^31。"
+      "excluded": "seqlenq_ngroups_swapped = 1 且 b > 1。跨距为负，偏移或跨距达到 2^31。",
+      "kernels": [
+        "CK/FmhaFwdSplitKVCombineKernel"
+      ]
     },
     "fa2-k6": {
       "targets": [
@@ -74,7 +89,10 @@
         "proofs/FA2/flash_fwd_splitkv_combine_kernel/sm90_0ce3a304e3/Goal.lean"
       ],
       "included": "2 至 64 个分片。seqlenq_ngroups_swapped = 0，或 b ≤ 1。从一个序列和 head 的首个分片到末个分片的元素偏移小于 2^31，各跨距不为负且小于 2^31。",
-      "excluded": "seqlenq_ngroups_swapped = 1 且 b > 1。跨距为负，偏移或跨距达到 2^31。"
+      "excluded": "seqlenq_ngroups_swapped = 1 且 b > 1。跨距为负，偏移或跨距达到 2^31。",
+      "kernels": [
+        "CK/FmhaFwdSplitKVCombineKernel"
+      ]
     },
     "fa2-k7": {
       "targets": [
@@ -86,7 +104,10 @@
         "proofs/FA2/flash_fwd_splitkv_combine_kernel/sm100_be367b91fd/Goal.lean"
       ],
       "included": "2 至 128 个分片。seqlenq_ngroups_swapped = 0，或 b ≤ 1。从一个序列和 head 的首个分片到末个分片的元素偏移小于 2^31，各跨距不为负且小于 2^31。",
-      "excluded": "seqlenq_ngroups_swapped = 1 且 b > 1。跨距为负，偏移或跨距达到 2^31。"
+      "excluded": "seqlenq_ngroups_swapped = 1 且 b > 1。跨距为负，偏移或跨距达到 2^31。",
+      "kernels": [
+        "CK/FmhaFwdSplitKVCombineKernel"
+      ]
     },
     "fa3-fixed-k4": {
       "targets": [
@@ -98,7 +119,10 @@
         "proofs/FA3/FlashAttnFwdCombine/sm90_4b2b185ce5/Goal.lean"
       ],
       "included": "所有序列的分片数相同，为 2 至 16。Dv ≤ 256。从一个序列和 head 的首个分片到末个分片的元素偏移小于 2^31，各跨距不为负且小于 2^31。",
-      "excluded": "各序列分片数不同。分片数为 1。Dv > 256。跨距为负，偏移或跨距达到 2^31。"
+      "excluded": "各序列分片数不同。分片数为 1。Dv > 256。跨距为负，偏移或跨距达到 2^31。",
+      "kernels": [
+        "CK/FmhaFwdSplitKVCombineKernel"
+      ]
     },
     "fa3-fixed-k5": {
       "targets": [
@@ -112,7 +136,10 @@
         "proofs/FA3/FlashAttnFwdCombine/sm90_46a49a9973/Goal.lean"
       ],
       "included": "所有序列的分片数相同，为 2 至 32。Dv ≤ 256。从一个序列和 head 的首个分片到末个分片的元素偏移小于 2^31，各跨距不为负且小于 2^31。",
-      "excluded": "各序列分片数不同。分片数为 1。Dv > 256。跨距为负，偏移或跨距达到 2^31。"
+      "excluded": "各序列分片数不同。分片数为 1。Dv > 256。跨距为负，偏移或跨距达到 2^31。",
+      "kernels": [
+        "CK/FmhaFwdSplitKVCombineKernel"
+      ]
     },
     "fa3-fixed-k6": {
       "targets": [
@@ -126,7 +153,10 @@
         "proofs/FA3/FlashAttnFwdCombine/sm90_6266c8be0d/Goal.lean"
       ],
       "included": "所有序列的分片数相同，为 2 至 64。Dv ≤ 256。从一个序列和 head 的首个分片到末个分片的元素偏移小于 2^31，各跨距不为负且小于 2^31。",
-      "excluded": "各序列分片数不同。分片数为 1。Dv > 256。跨距为负，偏移或跨距达到 2^31。"
+      "excluded": "各序列分片数不同。分片数为 1。Dv > 256。跨距为负，偏移或跨距达到 2^31。",
+      "kernels": [
+        "CK/FmhaFwdSplitKVCombineKernel"
+      ]
     },
     "fa3-fixed-k7": {
       "targets": [
@@ -140,7 +170,10 @@
         "proofs/FA3/FlashAttnFwdCombine/sm90_7bff061df4/Goal.lean"
       ],
       "included": "所有序列的分片数相同，为 2 至 128。Dv ≤ 256。从一个序列和 head 的首个分片到末个分片的元素偏移小于 2^31，各跨距不为负且小于 2^31。",
-      "excluded": "各序列分片数不同。分片数为 1。Dv > 256。跨距为负，偏移或跨距达到 2^31。"
+      "excluded": "各序列分片数不同。分片数为 1。Dv > 256。跨距为负，偏移或跨距达到 2^31。",
+      "kernels": [
+        "CK/FmhaFwdSplitKVCombineKernel"
+      ]
     },
     "fa3-fixed-k8": {
       "targets": [
@@ -154,7 +187,10 @@
         "proofs/FA3/FlashAttnFwdCombine/sm90_8fccbc4242/Goal.lean"
       ],
       "included": "所有序列的分片数相同，为 2 至 128。Dv ≤ 256。从一个序列和 head 的首个分片到末个分片的元素偏移小于 2^31，各跨距不为负且小于 2^31。",
-      "excluded": "各序列分片数不同。分片数为 1。Dv > 256。跨距为负，偏移或跨距达到 2^31。129 至 256 个分片。"
+      "excluded": "各序列分片数不同。分片数为 1。Dv > 256。跨距为负，偏移或跨距达到 2^31。129 至 256 个分片。",
+      "kernels": [
+        "CK/FmhaFwdSplitKVCombineKernel"
+      ]
     },
     "fa3-varlen-k4": {
       "targets": [
@@ -166,7 +202,10 @@
         "proofs/FA3/FlashAttnFwdCombine/sm90_880fd34793/Goal.lean"
       ],
       "included": "所有序列的分片数相同，为 2 至 16。Dv ≤ 256。从一个序列和 head 的首个分片到末个分片的元素偏移小于 2^31，各跨距不为负且小于 2^31。未给出 seqused，或它与 cu_seqlens 的差相等。",
-      "excluded": "各序列分片数不同。分片数为 1。Dv > 256。跨距为负，偏移或跨距达到 2^31。seqused 小于 cu_seqlens 的差。"
+      "excluded": "各序列分片数不同。分片数为 1。Dv > 256。跨距为负，偏移或跨距达到 2^31。seqused 小于 cu_seqlens 的差。",
+      "kernels": [
+        "CK/FmhaFwdSplitKVCombineKernel"
+      ]
     },
     "fa3-varlen-k5": {
       "targets": [
@@ -180,7 +219,10 @@
         "proofs/FA3/FlashAttnFwdCombine/sm90_497e6c8744/Goal.lean"
       ],
       "included": "所有序列的分片数相同，为 2 至 32。Dv ≤ 256。从一个序列和 head 的首个分片到末个分片的元素偏移小于 2^31，各跨距不为负且小于 2^31。未给出 seqused，或它与 cu_seqlens 的差相等。",
-      "excluded": "各序列分片数不同。分片数为 1。Dv > 256。跨距为负，偏移或跨距达到 2^31。seqused 小于 cu_seqlens 的差。"
+      "excluded": "各序列分片数不同。分片数为 1。Dv > 256。跨距为负，偏移或跨距达到 2^31。seqused 小于 cu_seqlens 的差。",
+      "kernels": [
+        "CK/FmhaFwdSplitKVCombineKernel"
+      ]
     },
     "fa3-varlen-k6": {
       "targets": [
@@ -194,7 +236,10 @@
         "proofs/FA3/FlashAttnFwdCombine/sm90_8ced5dee2d/Goal.lean"
       ],
       "included": "所有序列的分片数相同，为 2 至 64。Dv ≤ 256。从一个序列和 head 的首个分片到末个分片的元素偏移小于 2^31，各跨距不为负且小于 2^31。未给出 seqused，或它与 cu_seqlens 的差相等。",
-      "excluded": "各序列分片数不同。分片数为 1。Dv > 256。跨距为负，偏移或跨距达到 2^31。seqused 小于 cu_seqlens 的差。"
+      "excluded": "各序列分片数不同。分片数为 1。Dv > 256。跨距为负，偏移或跨距达到 2^31。seqused 小于 cu_seqlens 的差。",
+      "kernels": [
+        "CK/FmhaFwdSplitKVCombineKernel"
+      ]
     },
     "fa3-varlen-k7": {
       "targets": [
@@ -208,7 +253,10 @@
         "proofs/FA3/FlashAttnFwdCombine/sm90_79d0a375cc/Goal.lean"
       ],
       "included": "所有序列的分片数相同，为 2 至 128。Dv ≤ 256。从一个序列和 head 的首个分片到末个分片的元素偏移小于 2^31，各跨距不为负且小于 2^31。未给出 seqused，或它与 cu_seqlens 的差相等。",
-      "excluded": "各序列分片数不同。分片数为 1。Dv > 256。跨距为负，偏移或跨距达到 2^31。seqused 小于 cu_seqlens 的差。"
+      "excluded": "各序列分片数不同。分片数为 1。Dv > 256。跨距为负，偏移或跨距达到 2^31。seqused 小于 cu_seqlens 的差。",
+      "kernels": [
+        "CK/FmhaFwdSplitKVCombineKernel"
+      ]
     },
     "fa3-varlen-k8": {
       "targets": [
@@ -222,7 +270,10 @@
         "proofs/FA3/FlashAttnFwdCombine/sm90_7a73de08a7/Goal.lean"
       ],
       "included": "所有序列的分片数相同，为 2 至 128。Dv ≤ 256。从一个序列和 head 的首个分片到末个分片的元素偏移小于 2^31，各跨距不为负且小于 2^31。未给出 seqused，或它与 cu_seqlens 的差相等。",
-      "excluded": "各序列分片数不同。分片数为 1。Dv > 256。跨距为负，偏移或跨距达到 2^31。seqused 小于 cu_seqlens 的差。129 至 256 个分片。"
+      "excluded": "各序列分片数不同。分片数为 1。Dv > 256。跨距为负，偏移或跨距达到 2^31。seqused 小于 cu_seqlens 的差。129 至 256 个分片。",
+      "kernels": [
+        "CK/FmhaFwdSplitKVCombineKernel"
+      ]
     }
   }
 }

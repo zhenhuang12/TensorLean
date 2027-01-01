@@ -1,7 +1,7 @@
 {
   "title": "Triton 前向 kernel 的形状在编译时固定",
   "modules": [
-    "AMDGPU/AITER/AttnFwd.lean"
+    "AMDGPU/AITER/AttnFwdShape.lean"
   ],
   "scopes": {
     "fa2-forward-even": {
@@ -15,8 +15,11 @@
         "proofs/FA2/flash_fwd_kernel/sm100_ee82cff400/Goal.lean",
         "proofs/FA2/flash_fwd_kernel/sm90_865a5c6c44/Goal.lean"
       ],
-      "included": "2 个查询头、2 个 KV 头、头维度 128、Lq = Lk = 128、比例为 fp32 的 128^(-1/2)，batch 任意，步长被 16 整除，每块存储小于 2 GiB。",
-      "excluded": "其余启动，即其他头数、长度、头维度或比例，步长不被 16 整除，或存储达到 2 GiB。"
+      "kernels": [
+        "AITER/attn_fwd"
+      ],
+      "included": "2 个查询头、2 个 KV 头、头维度 128、Lq = Lk = 128、比例为 fp32 的 128^(-1/2)，batch 任意，步长非负且被 16 整除，指针按 16 字节对齐，每块存储小于 2 GiB。",
+      "excluded": "其余启动，即其他头数、长度、头维度或比例，步长不被 16 整除，指针没有对齐，或存储达到 2 GiB。"
     },
     "fa2-forward": {
       "targets": [
@@ -33,8 +36,11 @@
         "proofs/FA2/flash_fwd_kernel/sm100_ed948d0176/Goal.lean",
         "proofs/FA2/flash_fwd_kernel/sm90_420008ed0f/Goal.lean"
       ],
-      "included": "头维度 128、定长，(HQ, HK, Lq, Lk) 为 (2, 2, 128, 128)、(2, 2, 201, 330) 或 (2, 1, 201, 330)，比例为 fp32 的 128^(-1/2)，batch 任意，步长被 16 整除，每块存储小于 2 GiB。",
-      "excluded": "其余启动，即变长，其他头数、长度、头维度或比例，步长不被 16 整除，或存储达到 2 GiB。"
+      "kernels": [
+        "AITER/attn_fwd"
+      ],
+      "included": "头维度 128、定长，(HQ, HK, Lq, Lk) 为 (2, 2, 128, 128)、(2, 2, 201, 330) 或 (2, 1, 201, 330)，比例为 fp32 的 128^(-1/2)，batch 任意，步长非负且被 16 整除（Lk = 330 的两组不要求 LSE 步长整除），指针按 16 字节对齐，每块存储小于 2 GiB。",
+      "excluded": "其余启动，即变长，其他头数、长度、头维度或比例，步长不被 16 整除，指针没有对齐，或存储达到 2 GiB。"
     }
   }
 }
