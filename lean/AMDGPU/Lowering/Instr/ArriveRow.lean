@@ -88,6 +88,32 @@ theorem settle_expected : SettleExpected Group waves := by
     obtain ⟨status, pc', -, -⟩ := (run.trans drains).settling rfl running kept safe
     exact ⟨_, drains.issue (waitAll_passes status (by rw [pc', here]; exact fetch) idle)⟩
 
+theorem Phase.announce_arrive (p : Phase) (valid : p.Valid) : p.announce.arrive 1 = p := by
+  have := valid.open_
+  rw [announce, arrive, close]
+  simp only [Nat.add_sub_cancel]
+  rw [ite_eq_right (by omega)]
+
+theorem announced_arrival_expected : AnnouncedArrivalExpected Group waves := by
+  intro program g i own start keep place pc stop placed running here kept safe
+  obtain ⟨size, fetch, rfl⟩ : ∃ size, program pc = some (waitAll, size) ∧ stop = pc + size := by
+    cases placed with
+    | cons fetch rest =>
+      cases rest
+      exact ⟨_, fetch, rfl⟩
+  refine ⟨fun issued m run enough => ?_, (settle_expected program g i own start keep pc size fetch running here kept safe).2⟩
+  obtain ⟨mid, w, before, issue, rest⟩ := run.first enough
+  obtain ⟨-, pc', holds, -⟩ := before.settling rfl running kept safe
+  obtain ⟨idle, rfl⟩ := waitAll_issue (size := size) (by rw [pc', here]; exact fetch) issue
+  refine ⟨_, before.issue issue, rest, ⟨?_, ?_, ?_⟩, ?_, mid, _, ⟨before.reachable, .issue g i issue, .start⟩, idle, rfl, rfl,
+    fun p valid => ⟨p.announce_arrive valid, fun same => ?_⟩⟩
+  · rw [setWave_wave]; exact issue.running
+  · rw [setWave_wave, pc', here]
+  · rw [setWave_wave]; exact idle
+  · rw [setWave_wave]; exact holds
+  · rw [p.announce_arrive valid]
+    exact same
+
 /-! ### The word of a phase -/
 
 theorem Phase.arrivals_valid (count : Nat) : ∀ p : Phase, p.Valid → p.tx = 0 →
