@@ -324,14 +324,52 @@ theorem file_values [_root_.Field 𝕜] {vars : List (String × Spec.Lowering.Pt
   funext name
   exact binding_eq own name
 
+/-- The names of a PTX binding file have their PTX values in a dispatch with the layout of a binding file for AMDGPU. The entries of
+that file stand for the variables of the PTX one. The dispatch is the given one but for the bytes of the arguments with fields of
+descriptors, and the launch has what the entries ask for. -/
+theorem file_launch [_root_.Field 𝕜] {vars : List (String × Spec.Lowering.PtxVar)} (written : ∀ var ∈ vars, VarWritten var.2) :
+    ∃ own : List (String × Var), own.map (fun var => (var.1, variable_ var.2)) = vars ∧
+      ∀ (params : List Frontend.Param) (launch : PtxSem.Semantics.Launch 𝕜) (target : Target) (args : List AMDGPU.Launch.Arg)
+        (json : Lean.Json) (kernel : Option String) (entry : Lean.Json) (entries : Std.TreeMap.Raw String Lean.Json) (binding : Binding)
+        (start : Dispatch),
+        Contract.EntryOf json kernel entry → entry.getObjVal? "vars" = .ok (.obj entries) →
+        Binding.ofJson target args json kernel = .ok binding →
+        List.Forall₂ (fun source var => var.1 = source.1 ∧ Contract.StandsFor target source.2 var.2) entries.toList own →
+        Contract.Asked target entries.toList own (launchOf params launch) start →
+        ∃ kernarg : Memory, let L := { start with kernarg := kernarg }
+          (∀ abi, start.Legal abi → (∀ hidden ∈ abi.hidden, ∀ arg ∈ args,
+              hidden.2 + (match hidden.1 with | .blockCount _ => 4 | _ => 2) ≤ arg.offset ∨ arg.offset + arg.size ≤ hidden.2) →
+            L.Legal abi) ∧
+          ∀ name, (∀ axis, Contract.ptxBinding own name = some (.launch (.block axis)) → launch.ntid ≠ none) →
+            (∀ axis, Contract.ptxBinding own name = some (.launch (.cluster axis)) →
+              Contract.ClusterOf entry [("clusterDim.x", .compileTime launch.cluster.x), ("clusterDim.y", .compileTime launch.cluster.y),
+                ("clusterDim.z", .compileTime launch.cluster.z)]) →
+            Spec.Lowering.srcVar (fun name => (vars ++ Spec.Lowering.dtypeVars vars ++ Spec.Lowering.launchVars).lookup name)
+              params launch name = (srcVar (𝕜 := 𝕜) binding L name).map value := by
+  obtain ⟨own, rfl, known⟩ := vars_known written
+  refine ⟨own, rfl, fun params launch target args json kernel entry entries binding start given object reads stands asked => ?_⟩
+  obtain ⟨kernarg, _, legal, values⟩ := Contract.ptx_launch_expected target args json kernel entry entries binding own
+    (launchOf params launch) start given object reads stands known asked
+  refine ⟨kernarg, legal, fun name blocks clusters => ?_⟩
+  have blocks_ : ∀ axis, Contract.ptxBinding own name = some (.launch (.block axis)) → (launchOf params launch).block ≠ none :=
+    fun axis is none_ => blocks axis is (Option.map_eq_none_iff.mp none_)
+  rw [values name blocks_ clusters, ← value_eq params launch]
+  congr 1
+  funext name
+  exact binding_eq own name
+
 end AMDGPU.Lowering.Ptx
 
 #print axioms AMDGPU.Lowering.Ptx.file_values
+#print axioms AMDGPU.Lowering.Ptx.file_launch
 #print axioms AMDGPU.Lowering.Ptx.width_read
 #print axioms AMDGPU.Lowering.Ptx.format_read
 #print axioms AMDGPU.Lowering.Contract.ptx_values_expected
 #print axioms AMDGPU.Lowering.Contract.ptx_passed_expected
 #print axioms AMDGPU.Lowering.Contract.ptx_file_expected
 #print axioms AMDGPU.Lowering.Contract.ptx_read_expected
+#print axioms AMDGPU.Lowering.Contract.ptx_launch_expected
+#print axioms AMDGPU.Lowering.Contract.holds_expected
+#print axioms AMDGPU.Lowering.Contract.ptx_field_written_expected
 #print axioms AMDGPU.Lowering.Contract.tensor_map_file_expected
 #print axioms AMDGPU.Lowering.Contract.binding_file_exact

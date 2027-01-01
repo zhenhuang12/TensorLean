@@ -121,6 +121,10 @@ entry says which field it is, as in a PTX binding, and where the argument is:
 "dA[0]": {"tensorMap": {"param": "params", "byteOffset": 32}, "field": {"stride": 0, "elementBytes": 2},
           "kernarg": 8, "srcType": {"int": {"width": 32, "signed": true}}}
 ```
+A stride or an extent is an integer whatever type the source gives the variable. The argument has the source's type if that is an
+integer, and is a 64-bit unsigned integer otherwise. `"kernargType"` gives another integer type for it. No other variable may use
+bytes of the argument, except one for the same field.
+
 The member `"clusterDim": {"x": 2, "y": 1, "z": 1}` of a kernel's entry gives the workgroups that the program treats as a cluster.
 -/
 
@@ -212,18 +216,28 @@ structure DescriptorField where
   offset : ℕ
   /-- the type that the source gives the variable -/
   type : SrcType
+  /-- the type of the argument -/
+  argument : SrcType
   deriving DecidableEq
 
-/-- The type of an argument with a stride or an extent, which is an integer whatever the source makes of it. An argument for a
-variable of another type has the width of that type. -/
+def DescriptorField.var (descriptor : DescriptorField) : SrcVar := .kernarg descriptor.offset descriptor.argument
+
+/-- The type of an argument with a stride or an extent, where the entry does not give it. -/
 def SrcType.counted : SrcType → SrcType
   | .int width signed => .int width signed
-  | type => .int (type.width?.getD .w64) false
+  | _ => .int .w64 false
 
-def DescriptorField.argument (descriptor : DescriptorField) : SrcType :=
-  match descriptor.field with
-  | .base => descriptor.type
-  | _ => descriptor.type.counted
+/-- The type of the argument for a field. Only an integer can hold a stride or an extent, and a base address has the type of the
+variable. -/
+def readArgument (target : Target) (json : Json) (field : Ptx.Field) (type : SrcType) : Option SrcType :=
+  match field, json.getObjVal? "kernargType" with
+  | .base, .error _ => some type
+  | .base, .ok _ => none
+  | _, .error _ => some type.counted
+  | _, .ok given =>
+    match readType target given with
+    | .ok (.int width signed) => some (.int width signed)
+    | _ => none
 
 /-- The types that a PTX binding can write. -/
 def SrcType.inPtx : SrcType → Bool
@@ -240,11 +254,27 @@ def DescriptorField.hasArgument (descriptor : DescriptorField) : Bool :=
   | .stride _ elementBytes, type => elementBytes != 0 && type.inPtx
   | .dim _, type => type.inPtx
 
+/-- Whether two variables use a byte of the kernarg segment together. -/
+def SrcVar.overlaps : SrcVar → SrcVar → Bool
+  | .kernarg first type, .kernarg second other =>
+    match type.width?, other.width? with
+    | some width, some wide => decide (first < second + wide.bytes ∧ second < first + width.bytes)
+    | _, _ => false
+  | _, _ => false
+
+/-- Whether two entries name the same field of the same descriptor. -/
+def DescriptorField.SameField (first second : DescriptorField) : Prop :=
+  first.name = second.name ∧ first.byteOffset = second.byteOffset ∧ first.field = second.field
+
+instance (first second : DescriptorField) : Decidable (first.SameField second) := inferInstanceAs (Decidable (_ ∧ _))
+
 /-- Two entries for the same field name the same argument. A stride or an extent may have one argument for each type, and the
-pointers to a base address may differ in their targets. -/
+pointers to a base address may differ in their targets. Arguments with common bytes are for the same field and start together, so
+that one number gives the bytes of both. -/
 def DescriptorField.agrees (first second : DescriptorField) : Bool :=
-  decide (first.name = second.name ∧ first.byteOffset = second.byteOffset ∧ first.field = second.field ∧
-    (first.field = .base ∨ first.type = second.type) → first.offset = second.offset)
+  decide ((first.SameField second → (first.field = .base → first.offset = second.offset) ∧
+      (first.type = second.type → first.offset = second.offset ∧ first.argument = second.argument)) ∧
+    (first.var.overlaps second.var = true → first.SameField second ∧ first.offset = second.offset))
 
 def natMember? (json : Json) (member : String) : Option ℕ :=
   match json.getObjVal? member with
@@ -266,7 +296,8 @@ def readDescriptor (target : Target) (json : Json) : Option DescriptorField := d
   let field ← readField (← (json.getObjVal? "field").toOption)
   let offset ← natMember? json "kernarg"
   let type ← (readType target (← (json.getObjVal? "srcType").toOption)).toOption
-  let descriptor : DescriptorField := { name, byteOffset, field, offset, type }
+  let argument ← readArgument target json field type
+  let descriptor : DescriptorField := { name, byteOffset, field, offset, type, argument }
   if descriptor.hasArgument then some descriptor else none
 
 /-- One variable. An entry written as several kinds is the first of `compileTime`,
@@ -280,7 +311,7 @@ def readVar (target : Target) (json : Json) : Except String SrcVar :=
   | _, _, .ok (.str name), _, _ => .ok (.compileTimeString name)
   | _, _, _, .ok _, _ =>
     match readDescriptor target json with
-    | some descriptor => .ok (.kernarg descriptor.offset descriptor.argument)
+    | some descriptor => .ok descriptor.var
     | none => .error "a field of a tensor map without an AMDGPU argument"
   | _, _, _, _, .ok offset => do
     return .kernarg (← offset.getNat?) (← readType target (← json.getObjVal? "srcType"))
@@ -301,11 +332,13 @@ def descriptorOf (target : Target) (json : Json) : Option DescriptorField :=
   | .ok (.kernarg _ _) => readDescriptor target json
   | _ => none
 
-/-- Whether two entries place the same field of a descriptor differently. -/
+/-- Whether the first entry is a field of a descriptor whose argument the second does not allow: that of another variable, or a
+second one for the same field. -/
 def clashes (target : Target) (first second : Json) : Bool :=
-  match descriptorOf target first, descriptorOf target second with
-  | some one, some other => !one.agrees other
-  | _, _ => false
+  match descriptorOf target first, descriptorOf target second, readVar target second with
+  | some one, some other, _ => !one.agrees other
+  | some one, none, .ok other => one.var.overlaps other
+  | _, _, _ => false
 
 /-- The variables of one kernel's entry. -/
 def readVars (target : Target) (args : List Launch.Arg) (json : Json) :
@@ -315,7 +348,7 @@ def readVars (target : Target) (args : List Launch.Arg) (json : Json) :
     let entries := vars.toList
     let read ← entries.mapM (readEntry target args)
     match entries.find? fun entry => entries.any fun other => clashes target entry.2 other.2 with
-    | some entry => .error s!"{entry.1}: a field of a tensor map with two arguments"
+    | some entry => .error s!"{entry.1}: a field of a tensor map with two arguments or with bytes of another variable"
     | none => .ok read
   | _ => .error "`vars` is not an object"
 

@@ -157,12 +157,12 @@ def PtxFileExpected : Prop :=
     Binding.ofVars placed = Binding.ofPtx placement (ptxBinding vars)
 
 /-- The PTX variable that an entry of a binding file for AMDGPU stands for. A field of a descriptor is the field of the same
-name, offset and kind. The bytes of a plain argument are a parameter's, called `""`, at the same offset. -/
+name, offset and kind. The bytes of a plain argument are those of some parameter, which the entry does not name. -/
 inductive StandsFor (target : Target) (json : Json) : Ptx.Var → Prop
   | descriptor {descriptor} (is : IsDescriptor target json descriptor) :
       StandsFor target json (.descriptor descriptor.name descriptor.byteOffset descriptor.field descriptor.type)
-  | argument {offset type} (plain : Lacks json "tensorMap") (reads : ReadsVar target json (.kernarg offset type)) :
-      StandsFor target json (.param "" offset type)
+  | argument {name place offset type} (plain : Lacks json "tensorMap") (reads : ReadsVar target json (.kernarg offset type)) :
+      StandsFor target json (.param name place type)
   | compileTime {value} (reads : ReadsVar target json (.compileTime value)) : StandsFor target json (.compileTime value)
   | compileTimeReal {value} (reads : ReadsVar target json (.compileTimeReal value)) :
       StandsFor target json (.compileTimeReal value)
@@ -194,6 +194,69 @@ def PtxReadExpected : Prop :=
       ((∀ axis, ptxBinding vars name ≠ some (.launch (.cluster axis))) →
         binding name = Binding.ofPtx placement (ptxBinding vars) name))
 
+/-! ### A launch with the arguments of a file -/
+
+/-- What a launch gives a field of a descriptor, if the field exists. -/
+def Ptx.Launch.number (launch : Ptx.Launch 𝕜) (name : String) (offset : ℕ) : Ptx.Field → Option ℕ
+  | .base => (launch.descriptor name offset).map Descriptor.base
+  | field => launch.count name offset field
+
+/-- The argument can hold the number: a signed one of `n` bits those below `2 ^ (n - 1)`. -/
+def Holds : SrcType → ℕ → Prop
+  | .int width signed, number => number < 2 ^ (if signed then width.bits - 1 else width.bits)
+  | .pointer _, number => number < 2 ^ 64
+  | _, _ => False
+
+/-- `Holds` is exact: some launch passes the number in the argument just where it holds it. -/
+def HoldsExpected : Prop :=
+  ∀ (𝕜 : Type) [Field 𝕜] (offset number : ℕ),
+    (∀ width signed, (∃ L : Dispatch, argumentValue (𝕜 := 𝕜) L offset (.int width signed) = some (.int number)) ↔
+      Holds (.int width signed) number) ∧
+    ∀ target, (∃ L : Dispatch, argumentValue (𝕜 := 𝕜) L offset (.pointer target) = some (.pointer number target)) ↔
+      Holds (.pointer target) number
+
+/-- The launch has what the entries of a file ask for. Its grid and its number are those of the dispatch, as is the block where the
+launch says it. Each plain argument of the dispatch has the value of the parameter it stands for. Each field of a descriptor exists,
+and its argument can hold it. -/
+structure Asked [RatCast 𝕜] (target : Target) (written : List (String × Json)) (vars : List (String × Ptx.Var))
+    (launch : Ptx.Launch 𝕜) (start : Dispatch) : Prop where
+  grid : launch.grid = start.groups
+  block : ∀ extent, launch.block = some extent → extent = start.groupSize
+  gridId : launch.gridId = start.dispatchId.toNat
+  plain : List.Forall₂ (fun source var => ∀ name place type offset, var.2 = .param name place type →
+    ReadsVar target source.2 (.kernarg offset type) → launch.param name place type = argumentValue start offset type) written vars
+  fields : ∀ source ∈ written, ∀ descriptor, IsDescriptor target source.2 descriptor →
+    ∃ number, launch.number descriptor.name descriptor.byteOffset descriptor.field = some number ∧ Holds descriptor.argument number
+
+/-- A file that is read has a dispatch for every launch that has what it asks for, with the arguments where the file says. It is the
+given one but for the bytes of the arguments with fields of descriptors, and stays one that the ABI allows. Every name that the file
+binds has its PTX value there. A block that the PTX launch does not say has no PTX value, and a cluster has the extents that the
+program is compiled for, so the launch has to have them. -/
+def PtxLaunchExpected : Prop :=
+  ∀ {𝕜 : Type} [Field 𝕜] (target : Target) (args : List Launch.Arg) (json : Json) (kernel : Option String) (entry : Json)
+    (written : Std.TreeMap.Raw String Json) (binding : Binding) (vars : List (String × Ptx.Var)) (launch : Ptx.Launch 𝕜)
+    (start : Dispatch),
+    EntryOf json kernel entry → entry.getObjVal? "vars" = .ok (.obj written) → Binding.ofJson target args json kernel = .ok binding →
+    List.Forall₂ (fun source var => var.1 = source.1 ∧ StandsFor target source.2 var.2) written.toList vars →
+    (∀ var ∈ vars, ∀ type, var.2.type? = some type → PtxWritten type) → Asked target written.toList vars launch start →
+    ∃ kernarg : Memory, let L := { start with kernarg := kernarg }
+      (∀ address, (∀ source ∈ written.toList, ∀ descriptor, IsDescriptor target source.2 descriptor → ¬Covers descriptor.var address) →
+        kernarg address = start.kernarg address) ∧
+      (∀ abi, start.Legal abi → (∀ hidden ∈ abi.hidden, ∀ arg ∈ args,
+          hidden.2 + (match hidden.1 with | .blockCount _ => 4 | _ => 2) ≤ arg.offset ∨ arg.offset + arg.size ≤ hidden.2) →
+        L.Legal abi) ∧
+      ∀ name, (∀ axis, ptxBinding vars name = some (.launch (.block axis)) → launch.block ≠ none) →
+        (∀ axis, ptxBinding vars name = some (.launch (.cluster axis)) →
+          ClusterOf entry [("clusterDim.x", .compileTime launch.cluster.x), ("clusterDim.y", .compileTime launch.cluster.y),
+            ("clusterDim.z", .compileTime launch.cluster.z)]) →
+        srcVar (𝕜 := 𝕜) binding L name = (ptxBinding vars name).bind launch.value
+
+/-- Every field that has a value in PTX can be written for an argument at any place. A stride or an extent can have an argument that
+holds every number of 64 bits. -/
+def PtxFieldWrittenExpected : Prop :=
+  ∀ (target : Target) (name : String) (byteOffset offset : ℕ) (field : Ptx.Field) (type : SrcType), HasArgument field type →
+    ∃ json, IsDescriptor target json ⟨name, byteOffset, field, offset, type, if field = .base then type else .int .w64 false⟩
+
 /-- Each type of a PTX binding file can be written in one for each target, so each placed variable can. `e4m3fn` and `e5m2ocp` are
 the formats of PTX on both targets. -/
 def PtxTypesWrittenExpected : Prop :=
@@ -223,5 +286,13 @@ def PtxExampleExpected : Prop :=
   bound "clusterDim.y" = some (.compileTime 1) ∧ bound "gridDim.x" = some (.dispatch (.groups .x)) ∧ bound "dA[1]" = none ∧
   (Ptx.Launch.value (𝕜 := ℚ) ⟨fun _ _ _ => none, fun _ _ => some ⟨4096, [4096], [2048, 7]⟩, ⟨1, 1, 1⟩, none, ⟨2, 1, 1⟩, 0⟩
     (.descriptor "params" 32 (.stride 0 2) (.int .w64 true))) = some (.int 2048)
+
+/-- An extent of 256 for a variable of type `bool`, which PTX passes as any other. An unsigned byte holds 255 and not 256, a signed one
+127 and not 128, and 64 bits hold both. -/
+def HoldsExample : Prop :=
+  Ptx.Launch.value (𝕜 := ℚ) ⟨fun _ _ _ => none, fun _ _ => some ⟨4096, [4096], [2048, 256]⟩, ⟨1, 1, 1⟩, none, ⟨1, 1, 1⟩, 0⟩
+    (.descriptor "params" 32 (.dim 1) .bool) = some (.int 256) ∧
+  Holds (.int .w8 false) 255 ∧ ¬Holds (.int .w8 false) 256 ∧ Holds (.int .w8 true) 127 ∧ ¬Holds (.int .w8 true) 128 ∧
+  Holds (.int .w64 false) 256
 
 end AMDGPU.Lowering.Contract
