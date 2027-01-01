@@ -236,6 +236,15 @@ gfx942、gfx950 手册的指令索引中没有 mbarrier、TMA、cluster 和 tens
 | `v_cvt_f16_f32` 边界，`v_cvt_f32_f16` 全部编码 | `v_cvt_f16_f32_near`、`v_cvt_f32_f16_codes_*` |
 | 两次 `ds_write_b128` 之间改写数据 | `ds_write_b128_rewritten_0`、`ds_write_b128_rewritten_1` |
 
+### 解码器拒绝的 16 位形式
+
+`test_no_bit_is_ignored` 逐位翻转每个形式，并与两个 LLVM 对照。下列编码由解码器拒绝并报告位置，测试没有为它们设免检项。
+
+| 编码 | 依据 |
+| --- | --- |
+| VOP3 形式的 `v_add_f16`、`v_sub_f16`、`v_subrev_f16`、`v_mul_f16`、`v_max_f16`、`v_min_f16` 带 `op_sel`（位 11 至 14） | 两份手册的 VOP3A 字段表把 OPSEL 定义为 16 位数据的半部选择，没有列出适用的操作码。这些操作码在 VOP3A 与 VOP3B 指令一节的条目没有提到 OPSEL，`V_FMA_F16` 的条目写明了结果写入哪一半。两个 LLVM 都不反汇编前者。已证序列没有用到这种形式 |
+| `v_add_u16`、`v_sub_u16`、`v_lshlrev_b16`、`v_lshrrev_b16`（VOP2 与 VOP3）和 `v_bitop3_b16` 的操作数为浮点内联常量（编码 240 至 248） | 手册 6.2 节的操作数表为每个常量列出三种精度，没有说明 16 位整数操作数取哪一种。[LLVM 操作数文档](../isa/README.md) `AMDGPUOperandSyntax.md` 写明浮点内联常量不能用于 16 位整数操作数。LLVM 19 拒绝反汇编，LLVM 23 接受 |
+
 ### 整行序列
 
 [isa_rows.py](../../../tests/amdgpu/isa_rows.py) 运行 `RowsText.lean` 从命题所述的项打印出的序列。[isa_row_values.py](../../../tests/amdgpu/isa_row_values.py) 和 [isa_row_memory.py](../../../tests/amdgpu/isa_row_memory.py) 用 Python 整数和分数独立计算 PTX 结果。报告为 [rows-gfx942.json](shared/rows-gfx942.json) 和 [rows-gfx950.json](shared/rows-gfx950.json)，各 946 例，全部通过。gfx942 在 a16-40 的 GPU 7 上运行，gfx950 在 autopilot-crsuse2-m2m-v3-124 上运行。
