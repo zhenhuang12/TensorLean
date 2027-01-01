@@ -110,10 +110,14 @@ def finish (op : Pending) (regs : Registers) (memory : Space → Memory) : Regis
   | .lanewise atomic =>
     -- The result of `op.writes` and `op.land`, with one pass over the lanes.
     let (updated, returned) := (List.finRange 64).foldl (fun (memory, returned) lane =>
+      let upper := atomic.upper memory lane
       let (memory, value) := atomic.step memory lane
-      (memory, returned.push value)) (memory atomic.space, #[])
-    let writes := atomic.result.toList.map fun dst =>
-      .v dst atomic.mask (Vector.ofFn fun lane : Fin 64 => returned.getD lane.val 0)
+      (memory, returned.push (value, upper))) (memory atomic.space, #[])
+    let register (value : Word × Word → Word) : Lanes Word :=
+      Vector.ofFn fun lane : Fin 64 => value (returned.getD lane.val (0, 0))
+    let writes := atomic.result.toList.flatMap fun dst =>
+      .v dst atomic.mask (register Prod.fst) ::
+        (if atomic.action matches .wide .. then [.v (dst + 1) atomic.mask (register Prod.snd)] else [])
     let written := (op.written atomic.space).flatMap fun entry =>
       (List.range op.size).map fun k => (entry.1 + k, updated (entry.1 + k))
     let updated := tabulate (memory atomic.space) written
@@ -177,6 +181,30 @@ def mutants : List (String × (Instr → Instr)) :=
       | instr => instr),
     ("fp8 half", fun
       | .packFp8 target clamp upper dst a b scale => .packFp8 target clamp (!upper) dst a b scale
+      | instr => instr),
+    ("binary64 outcomes", fun
+      | .vcmpF64 accept dst a b => .vcmpF64 (accept ^^^ 2) dst a b
+      | instr => instr),
+    ("binary64 extrema", fun
+      | .f64 target .min dst a b c => .f64 target .max dst a b c
+      | .f64 target .max dst a b c => .f64 target .min dst a b c
+      | instr => instr),
+    ("binary64 rounding", fun
+      | .f64 target .rndne dst a b c => .f64 target .trunc dst a b c
+      | instr => instr),
+    ("sign of a binary64 conversion", fun
+      | .cvtIntF64 signed dst a => .cvtIntF64 (!signed) dst a
+      | .cvtF64Int signed dst a => .cvtF64Int (!signed) dst a
+      | instr => instr),
+    ("binary16 half", fun
+      | .f16 target .fma upper dst a b c => .f16 target .fma (!upper) dst a b c
+      | .pkF16 target op dst a b c => .pkF16 target op dst a.swap b c
+      | instr => instr),
+    ("bf8 operands", fun
+      | .packBf8 target clamp upper dst a b => .packBf8 target clamp upper dst b a
+      | instr => instr),
+    ("wide atomic data", fun
+      | .wideAtomic op result address data compare => .wideAtomic op result address (data + 1) compare
       | instr => instr),
     ("matrix factors", fun
       | .mfma target shape dst a b c => .mfma target shape dst b a c

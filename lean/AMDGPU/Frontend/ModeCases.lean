@@ -22,10 +22,10 @@ theorem clamped_successors {instr own : Instr} (made : Decode.clamped instr = .o
     own.successors next = instr.successors next := by
   unfold Decode.clamped at made
   split at made
-  case h_2 => obtain ⟨_, _, made⟩ := Result.bind_ok made; cases made; rfl
   all_goals first
     | (cases made; done)
     | (cases made; rfl)
+    | (obtain ⟨_, _, made⟩ := Result.bind_ok made; cases made; rfl)
 
 theorem indexed_successors {vgprs : Nat} {instr own : Instr} (made : Decode.indexed vgprs instr = .ok own)
     (next : Nat) : own.successors next = instr.successors next := by

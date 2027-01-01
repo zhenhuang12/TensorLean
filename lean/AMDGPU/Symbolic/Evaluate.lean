@@ -1,4 +1,5 @@
 import AMDGPU.Symbolic.Run
+import AMDGPU.Symbolic.Wide
 import AMDGPU.Frontend.DecodeMode
 import Lean
 
@@ -27,6 +28,8 @@ deriving instance ToExpr for MatrixFormat
 deriving instance ToExpr for MatrixForm
 deriving instance ToExpr for FOp1
 deriving instance ToExpr for F64Op
+deriving instance ToExpr for F16Op
+deriving instance ToExpr for HalfSrc
 deriving instance ToExpr for SOp2
 deriving instance ToExpr for SOp64
 deriving instance ToExpr for SOp1
@@ -90,6 +93,8 @@ deriving instance ToExpr for Dest
 deriving instance ToExpr for Check
 deriving instance ToExpr for SymPoint
 deriving instance ToExpr for Event
+deriving instance ToExpr for Wide
+deriving instance ToExpr for WideGuard
 
 /-- The type of a value that can be quoted. -/
 def typeOf {α : Type} [ToExpr α] (_ : α) : Expr := toTypeExpr α

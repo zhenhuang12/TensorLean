@@ -523,6 +523,56 @@ def Knows (atoms : Nat → Word) (form : Option Wide) (value : LaneWord) : Prop 
 
 variable {env : Env} {G : Graph} {uniform : Uniform}
 
+theorem chosen_words (on : Fin 64 → Bool) :
+    chosen (ofWords fun lane => flag (on lane)) = ofWords fun lane => if on lane then 0xffffffff else 0 := by
+  have scaled := scale_eq (fun lane => flag (on lane)) (factor := 2 ^ 32 - 1) (by decide)
+  have products := pack_scale (nat fun lane => flag (on lane)) (2 ^ 32 - 1) 64
+  unfold chosen
+  rw [ofWords_eq, products]
+  exact pack_eq fun lane => by rw [nat_fin]; cases on lane <;> rfl
+
+/-- A side is known if some lane takes it. -/
+theorem choose_knows {x y : Option Wide} {condition a b : LaneWord} (first : Knows atoms x a)
+    (second : Knows atoms y b) : Knows atoms (choose (ofWords condition) x y)
+      fun lane => if condition lane = 0 then b lane else a lane := by
+  intro z h
+  unfold choose at h
+  have on : nonzero (ofWords condition) = ofWords fun lane => flag (condition lane != 0) := nonzero_eq condition
+  dsimp only at h
+  cases all : (nonzero (ofWords condition)).beq ones with
+  | true =>
+    rw [all] at h
+    have same : (fun lane => if condition lane = 0 then b lane else a lane) = a :=
+      funext fun lane => ite_eq_right (Footprint.nonzero_ones all lane)
+    rw [same]; exact first z h
+  | false =>
+  cases none : (nonzero (ofWords condition)).beq 0 with
+  | true =>
+    rw [all, none] at h
+    have same : (fun lane => if condition lane = 0 then b lane else a lane) = b := by
+      funext lane
+      refine ite_eq_left ?_
+      by_contra other
+      have here := congrArg (Lanes.lane · lane) (on.symm.trans (Nat.eq_of_beq_eq_true none))
+      rw [read_expected, show (condition lane != 0) = true by simpa using other] at here
+      simp [flag, Lanes.lane] at here
+    rw [same]; exact second z h
+  | false =>
+    rw [all, none] at h
+    obtain ⟨u, rfl, h⟩ := Option.bind_eq_some_iff.mp h
+    obtain ⟨v, rfl, rfl⟩ := Option.map_eq_some_iff.mp h
+    have others : ones ^^^ nonzero (ofWords condition) = ofWords fun lane => flag (!(condition lane != 0)) := by
+      rw [on, ones_words, xor_eq]
+      congr 1; funext lane
+      cases condition lane != 0 <;> decide
+    rw [others, on, chosen_words, chosen_words]
+    have := add_stands (mask_stands (fun lane => condition lane != 0) (first u rfl))
+      (mask_stands (fun lane => !(condition lane != 0)) (second v rfl))
+    refine Eq.mp (congrArg (Stands atoms _) (funext fun lane => ?_)) this
+    by_cases zero : condition lane = 0
+    · rw [ite_eq_left zero, show (condition lane != 0) = false by simpa using zero]; simp
+    · rw [ite_eq_right zero, show (condition lane != 0) = true by simpa using zero]; simp
+
 theorem node_knows (wf : G.Wf) (holds : uniform.Holds atoms G env) {id : Id} {node : Node}
     (found : G.get id = some node) {args : List (Option Wide)}
     (each : List.Forall₂ (Knows atoms) args (node.args.map (G.value env))) :
@@ -535,8 +585,16 @@ theorem node_knows (wf : G.Wf) (holds : uniform.Holds atoms G env) {id : Id} {no
     have words : G.value env id = fun _ => form.value atoms := funext fun lane => holds.node _ _ known lane
     rw [words]; exact same_stands form
   split at h
+  · rename_i condition u v operation
+    generalize operands : node.args.map (G.value env) = values at each
+    obtain _ | ⟨first, _ | ⟨second, _ | ⟨third, _ | _⟩⟩⟩ := each
+    rw [Graph.value_of_get env wf found, operands, operation]
+    obtain rfl := constant_of_stands (first _ rfl)
+    exact choose_knows second third x h
+  split at h
   · cases h
-  rename_i forms all
+  rename_i different _ forms all
+  clear different
   have each : List.Forall₂ (Stands atoms) forms (node.args.map (G.value env)) := by
     generalize node.args.map (G.value env) = values at each
     clear h found

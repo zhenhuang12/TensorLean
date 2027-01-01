@@ -443,6 +443,7 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
   | .saveexec .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
   | .madConst ..
   | .f64 .. | .f64Scale .. | .f64Fmas .. | .cvtF32F64 .. | .cvtF64F32 .. | .vcmpLtF64 .. | .ldsLoad ..
+  | .f64Ldexp .. | .cvtIntF64 .. | .cvtF64Int .. | .vcmpF64 .. | .f16 .. | .pkF16 .. | .packBf8 ..
   | .matrixScaled .. | .unpackFp8 .. | .wideAtomic .. =>
     return .unsupported
   | .setMode _ _ _ resolved => return bif resolved then .regs [] (.pc next) else .unsupported

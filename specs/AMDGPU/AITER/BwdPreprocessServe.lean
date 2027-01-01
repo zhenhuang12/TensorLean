@@ -410,9 +410,9 @@ theorem Checks.serves {variant : Variant} {config : Config} {preloaded : Nat} {t
             fun w entry inside covers => read_apart pre readable (known.stored_written inside covers)
           exact ⟨writer_free free, landed_frame _ free⟩
   have some : Nonempty (History launch last.regs.graph events) := history_nonempty facts.wf time known.histories.words
-  exact @Machine.meets_plans_expected _ _ _ _ some _ _ _ _ _ _ _ _ _ _ _
+  exact @Machine.meets_plans_expected _ _ _ _ some _ _ _ _ _ _ _ _ _ _ _ _
     (fun _ out => by simp [Decode.program, List.getElem?_eq_none out]) (List.isEmpty_iff.mp unspaced)
-    short family (fun _ _ => rfl) fun c => known.result checks.reduces (fun t on => group_of (s := of variant config preloaded) pre block on) c
+    short family (fun _ _ => rfl) (fun _ _ _ _ joint => (joint rfl).elim) fun c => known.result checks.reduces (fun t on => group_of (s := of variant config preloaded) pre block on) c
 
 end Shape
 

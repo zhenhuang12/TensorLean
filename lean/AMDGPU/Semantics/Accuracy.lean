@@ -83,6 +83,23 @@ structure ApproximateRoot (device : Device) : Prop where
     device.reciprocalSquareRoot 0 = 0x7f800000 ∧
     device.reciprocalSquareRoot 0x40800000 = 0x3f000000 ∧ device.reciprocalSquareRoot 0x7f800000 = 0
 
+/-- What the manual says about `V_RCP_F64`, `V_SQRT_F64` and `V_RSQ_F64`: an error below `2 ^ 29` units in the last
+place, here for operands and results in the normal range. -/
+structure ApproximateDouble (device : Device) : Prop where
+  rcp : ∀ bits negative magnitude, F64.decode bits = .finite negative magnitude →
+    (2 : ℚ) ^ (-1022 : ℤ) ≤ magnitude → magnitude ≤ (2 : ℚ) ^ (1022 : ℤ) →
+    ∃ s m, F64.decode (device.recip64 bits) = .finite s m ∧
+      |F32.signed s m - 1 / F32.signed negative magnitude| ≤
+        2 ^ 29 * (2 : ℚ) ^ (Int.log 2 |1 / F32.signed negative magnitude| - 52)
+  sqrt : ∀ bits magnitude, F64.decode bits = .finite false magnitude → (2 : ℚ) ^ (-1022 : ℤ) ≤ magnitude →
+    ∃ s m, F64.decode (device.squareRoot64 bits) = .finite s m ∧
+      |((F32.signed s m : ℚ) : ℝ) - Real.sqrt (magnitude : ℝ)| ≤
+        2 ^ 29 * (2 : ℝ) ^ (Int.log 2 (Real.sqrt (magnitude : ℝ)) - 52)
+  rsq : ∀ bits magnitude, F64.decode bits = .finite false magnitude → (2 : ℚ) ^ (-1022 : ℤ) ≤ magnitude →
+    ∃ s m, F64.decode (device.reciprocalSquareRoot64 bits) = .finite s m ∧
+      |((F32.signed s m : ℚ) : ℝ) - 1 / Real.sqrt (magnitude : ℝ)| ≤
+        2 ^ 29 * (2 : ℝ) ^ (Int.log 2 (1 / Real.sqrt (magnitude : ℝ)) - 52)
+
 /-- The accuracy of `V_RCP_IFLAG_F32` that compiled integer division relies on. The manual only calls the
 instruction suitable for integer division, so this rests on measurement. -/
 structure ApproximateInteger (device : Device) : Prop where

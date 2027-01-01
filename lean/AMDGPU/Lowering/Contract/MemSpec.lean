@@ -559,11 +559,11 @@ theorem read_cell_expected : ReadCellExpected := by
 
 theorem verified_expected : VerifiedExpected := by
   intro target program entry verified L before n size launch firmware waves start starts
-  obtain ⟨spaced, finishes, states⟩ := Machine.meets_expected _ _ _ _ _ _ _ _
+  obtain ⟨spaced, finishes, states⟩ := Machine.meets_expected _ _ _ _ _ _ _ _ _
     (verified.correct firmware L before launch waves start starts)
   refine ⟨spaced, finishes, fun m reached => ?_⟩
-  obtain ⟨fine, race, result⟩ := states m reached
-  refine ⟨race fun _ => id, fine, fun done => ?_⟩
+  obtain ⟨fine, harmless, -, result⟩ := states m reached
+  refine ⟨harmless fun _ => id, fine, fun done => ?_⟩
   exact ⟨(post_expected L before m.global n size).mp (result done).1,
     (footprint_expected L before m.global n size).2.2.2.mp (result done).2⟩
 
@@ -687,8 +687,9 @@ theorem exit_program_expected : ExitProgramExpected := by
   constructor
   · refine ⟨fun _ => rfl, ⟨_, _, empty_launch⟩, ?_⟩
     · intro _ _ before _ _ start starts
-      refine Machine.meets_one_expected _ _ _ _ _ _ _
-        ⟨start.global, _, ⟨exit_spaced _ _, exit_correct _ (starts_ending starts)⟩, ?_, ?_⟩
+      refine Machine.meets_mono_expected _ _ _ _ _ _ _ _ _ _ _ _ (fun _ => id) (fun _ _ => False.elim)
+        (fun _ => id) (Machine.meets_one_expected _ _ _ _ _ _ _ ?_)
+      refine ⟨start.global, _, ⟨exit_spaced _ _, exit_correct _ (starts_ending starts)⟩, ?_, ?_⟩
       · intro _ _ _ _
         exact empty_lowered _ _ _ _
       · intro byte _

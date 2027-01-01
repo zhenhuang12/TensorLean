@@ -77,6 +77,24 @@ def GroupWaitEncodingExpected : Prop :=
   (∀ outstanding count : Nat, count ≤ 62 → (min outstanding 63 ≤ count ↔ outstanding ≤ count)) ∧
   ∀ recent : Nat, min recent 62 ≤ 62 ∧ min recent 62 ≤ recent
 
+/-- The count for a wait after which `recent` accesses to global memory may stay outstanding. -/
+def waitCount (recent : Nat) (flat : Bool) : Nat := if flat then 0 else min recent 62
+
+/-- The waits cover `cp.async.wait_group n` and `cp.async.bulk.wait_group n` for every `n`, for any number of copies in a
+group and with flat copies. The count has a code word, and the wait leaves nothing older than the last `n` groups. A
+program that does not know its groups can use the count 0, which holds for every `n` too. -/
+def EveryWaitExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
+  ∀ (program : Program) (g : Group) (i : Fin waves) (start m : Machine Group waves) (groups : List IssuedGroup)
+    (n count size : Nat),
+    Grouped program g i start m groups → (m.wave g i).status = .running →
+    let recent := groups.drop (groups.length - (n + 1))
+    count = 0 ∨ count = waitCount (queued .vm recent).length (queued .flat groups ≠ []) →
+    Decode.sopp (groupWaitWord count) = .ok (groupWait count) ∧
+    (program (m.wave g i).pc = some (groupWait count, size) →
+      (∀ w', Machine.Issue program (m.wave g i) w' → w'.vm <:+ queued .vm recent ∧ w'.lgkm = [] ∧ w'.flat = []) ∧
+      ∃ m', start.Reachable program m' ∧ (m'.wave g i).pc = (m.wave g i).pc + size ∧ (m'.wave g i).status = .running ∧
+        ∀ h j, (h, j) ≠ (g, i) → m'.wave h j = m.wave h j)
+
 /-- Why both counters: `s_waitcnt vmcnt(0)` passes while a store to LDS is outstanding. Any wave of the
 workgroup may then load the old byte or the new one, also after `s_barrier`, which waits for no counter. -/
 def VectorWaitMissesShared (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=

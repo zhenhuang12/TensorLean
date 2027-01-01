@@ -20,12 +20,13 @@ structure Certified {Group : Type} [DecidableEq Group] {waves : Nat} (target : T
   spaced : start.Spaced target program
   correct : start.Correct program access final bound
 
-/-- `Certified` for a program in which several waves store to one global cell. -/
+/-- `Certified` for a program in which several waves store to one global cell, or one number to an LDS
+word of `joined`. -/
 structure CertifiedWith {Group : Type} [DecidableEq Group] {waves : Nat} (target : Target)
     (program : Program) (access : Access) (start : Machine Group waves) (shared : Nat → Prop)
-    (result : Memory → Prop) (bound : Nat) : Prop where
+    (result : Memory → Prop) (bound : Nat) (joined : Group → Nat → Prop := fun _ _ => False) : Prop where
   spaced : start.Spaced target program
-  correct : start.CorrectWith program access shared result bound
+  correct : start.CorrectWith program access shared result bound joined
 
 /-- What a wave issues follows the control flow graph from its first instruction. -/
 def IssuedPathExpected : Prop :=
@@ -65,7 +66,8 @@ def SharedCertifiedExpected : Prop :=
     (C : Cells Group waves) (target : Target) (program : Program) (length : Nat)
     (access : Access) (start : Machine Group waves) (path : Plan.Path Group waves),
     (∀ pc, length ≤ pc → program pc = none) → Instr.unspaced target program length = [] →
-    (∀ g interval byte, ¬C.mixed g interval byte) → P.ValidWith C program access start path →
+    (∀ g interval byte, ¬C.mixed g interval byte) → (∀ g interval byte, C.joint g interval byte = none) →
+    P.ValidWith C program access start path →
     ∃ bound, start.CertifiedWith target program access (C.cell · ≠ none) (P.Outcome C) bound
 
 end AMDGPU.Machine

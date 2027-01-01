@@ -2,7 +2,9 @@
 conversions, division and `min.xorsign.abs`.
 
 Each lane has 12 operand words in `v40` to `v51`, a predicate operand, and a word that says whether it takes part.
-The expected results are computed here with Python integers and fractions. A NaN result may have any bits.
+The expected results are computed here with Python integers and fractions. A NaN result may have any bits. `once_*`
+rounds a number or an integer once. `clamp_*` takes the integer of a mode and clamps it. `ocppack_*` and `ocpunpack_*`
+use the OCP byte formats on both targets.
 """
 
 import math
@@ -16,6 +18,9 @@ MASK = 2**128 - 1
 
 # Exponent bits, fraction bits.
 FORMATS = {"f16": (5, 10), "bf16": (8, 7), "f32": (8, 23), "f64": (11, 52)}
+INTEGERS = {
+    f"{sign}{bits}": (sign == "s", bits) for sign in "su" for bits in (8, 16, 32, 64)
+}
 
 
 def kernel(name, code, lines):
@@ -375,6 +380,279 @@ def check_conversion(target, name, words, results):
     return True
 
 
+ONCE = (
+    "div_f64",
+    "modify",
+    "reciprocal",
+    "root",
+    "max3",
+    "once",
+    "integral",
+    "clamp",
+    "ocppack",
+    "ocpunpack",
+)
+
+# The OCP byte formats: exponent bits, fraction bits, bias and the largest finite number.
+OCP = {"e4m3": (4, 3, 7, 448), "e5m2": (5, 2, 15, 57344)}
+
+
+def bounds(type_):
+    signed, bits = INTEGERS[type_]
+    return (-(2 ** (bits - 1)), 2 ** (bits - 1) - 1) if signed else (0, 2**bits - 1)
+
+
+def read_integer(type_, words):
+    signed, bits = INTEGERS[type_]
+    value = (words[0] | words[1] << 32) % 2**bits
+    return value - 2**bits if signed and value >> (bits - 1) else value
+
+
+def decode_ocp(kind, code):
+    exponent_bits, fraction_bits, bias, _ = OCP[kind]
+    exponent = code >> fraction_bits & (2**exponent_bits - 1)
+    fraction = code & (2**fraction_bits - 1)
+    if kind == "e4m3" and code & 0x7F == 0x7F:
+        return ("nan",)
+    if kind == "e5m2" and exponent == 31:
+        return ("nan",) if fraction else ("inf", bool(code >> 7))
+    significand = fraction + (2**fraction_bits if exponent else 0)
+    scale = max(exponent, 1) - bias - fraction_bits
+    return ("number", bool(code >> 7), significand * Fraction(2) ** scale)
+
+
+def saturated_ocp(kind, value):
+    _, fraction_bits, bias, largest = OCP[kind]
+    sign, magnitude = order(value)
+    exact = Fraction(sign * largest) if sign else Fraction(max(-largest, min(largest, magnitude)))  # fmt: skip
+    if exact == 0:
+        return exact
+    size = abs(exact)
+    exponent = size.numerator.bit_length() - size.denominator.bit_length()
+    exponent -= Fraction(2) ** exponent > size
+    step = Fraction(2) ** (max(exponent, 1 - bias) - fraction_bits)
+    return round(exact / step) * step
+
+
+def check_double_quotient(p, q, value):
+    """`QuotientExpected`: within `2 ^ -53 + 2 ^ -100` of the exact quotient, and then rounded where it is denormal."""
+    special = any(x[0] != "number" or x[2] == 0 for x in (p, q))
+    if special:
+        return value in quotient(p, q)
+    exact = Fraction(p[2]) / q[2]
+    negative = p[1] != q[1]
+    unit = Fraction(2) ** -53 + Fraction(2) ** -100
+    low, high = (rounded("f64", ("number", False, exact * (1 + k * unit))) for k in (-1, 1))  # fmt: skip
+    if value[0] == "nan" or value[1] != negative:
+        return False
+    size = order((value[0], False, *value[2:]))
+    return order(low) <= size <= order(high)
+
+
+def check_once(name, words, results):
+    operation, *form = name.split("_")
+    two = form[-1] in ("f64", "s64", "u64")
+    if any(word != OLD for word in results[2 if two else 1 : 4]):
+        return False
+    code = results[0] | (results[1] << 32 if two else 0)
+    if operation == "div":
+        a, b, _ = elements("f64", words)[0]
+        return check_double_quotient(decode("f64", a), decode("f64", b), decode("f64", code))  # fmt: skip
+    if operation == "reciprocal":
+        a = elements("f64", words)[0][0]
+        one = ("number", False, Fraction(1))
+        return check_double_quotient(one, decode("f64", a), decode("f64", code))
+    if operation == "root":
+        # The manual gives an error below 2 ^ 29 units, for numbers in the normal range.
+        x, value = decode("f64", elements("f64", words)[0][0]), decode("f64", code)
+        if x[0] != "number" or not Fraction(2) ** -1022 <= x[2] <= Fraction(2) ** 1022:
+            return True
+        if form[0] != "rcp" and x[1]:
+            return value[0] == "nan"
+        # The square of the result, relative to the exact one.
+        power = 1 if form[0] == "rcp" else 2
+        exact = x[2] if form[0] == "sqrt" else 1 / x[2]
+        error = abs(value[2] ** power / exact - 1)
+        return value[1] == x[1] and error <= power * Fraction(2) ** -23 * (1 + Fraction(1, 2**20))  # fmt: skip
+    if operation == "modify":
+        source, mode, sat, result = form
+        x = decode(source, elements(source, words)[0][0])
+        if mode != "none":
+            x = unary_results(mode, x)[0]
+        if sat == "sat":
+            if x[0] == "nan":
+                return True
+            zero, one = ("number", False, Fraction(0)), ("number", False, Fraction(1))
+            x = max(min(x, one, key=order), zero, key=order)
+        found = decode(result, code % 2 ** (1 + sum(FORMATS[result])))
+        return same_value(found, rounded(result, x), sat == "sat" or mode != "none")
+    if operation == "max3":
+        base = form[0].removesuffix("x2")
+        found = elements(form[0], results[:2] + [0] * 4)
+        for operands, (result, *_) in zip(elements(form[0], words), found, strict=True):
+            read = [decode(base, operand) for operand in operands]
+            if all(value[0] != "nan" for value in read):
+                value = decode(base, result)
+                if value[0] == "nan" or order(value) != max(map(order, read)):
+                    return False
+        return True
+    if operation == "ocppack":
+        for shift, word in ((8, words[0]), (0, words[2])):
+            operand = decode("f32", word)
+            if operand[0] != "nan":
+                found = decode_ocp(form[0], results[0] >> shift & 0xFF)
+                if found[0] != "number" or order(found)[1] != saturated_ocp(form[0], operand):  # fmt: skip
+                    return False
+        return results[0] >> 16 == OLD >> 16
+    if operation == "ocpunpack":
+        for shift in (0, 8):
+            expected = decode_ocp(form[0], words[0] >> shift & 0xFF)
+            if expected[0] != "nan" and decode("f16", results[0] >> 2 * shift & 0xFFFF) != expected:  # fmt: skip
+                return False
+        return True
+    if operation == "once":
+        source, target_kind = form
+        if source in INTEGERS:
+            value = number(Fraction(read_integer(source, words)), False)
+        else:
+            value = decode(source, elements(source, words)[0][0])
+        size = 1 + sum(FORMATS[target_kind])
+        return decode(target_kind, code % 2**size) == rounded(target_kind, value)
+    mode, kind = form[:2]
+    x = decode(kind, elements(kind, words)[0][0])
+    if operation == "integral":
+        return decode("f64", code) == unary_results(mode, x)[0]
+    low, high = bounds(form[2])
+    if x[0] == "nan":
+        value = 0
+    elif x[0] == "inf":
+        value = low if x[1] else high
+    else:
+        value = max(low, min(high, integral(mode, Fraction(order(x)[1]))))
+    return code == value % 2 ** (64 if two else 32)
+
+
+def encode_double(value):
+    code = struct.unpack("<Q", struct.pack("<d", value))[0]
+    return [code & 0xFFFFFFFF, code >> 32]
+
+
+def math_range(function, x):
+    """The exact result and the error that `MathNearExpected` allows, or a special result, or `None`."""
+    if x[0] == "nan":
+        return ("nan",) if function == "tanh" else None
+    if x[0] == "inf":
+        if function == "tanh":
+            return (-1.0 if x[1] else 1.0), 2.0**-12
+        if function == "exp":
+            return ("number", False, Fraction(0)) if x[1] else x
+        if x[1]:
+            return None
+        return ("number", False, Fraction(0)) if function == "rsqrt" else x
+    value = -float(x[2]) if x[1] else float(x[2])
+    if function == "tanh":
+        return math.tanh(value), 2.0**-12 * abs(math.tanh(value)) + 2.0**-148
+    if function == "exp":
+        if value > 88 or value < -(2.0**20):
+            return None
+        return math.exp(value), (abs(value) + 1) * 2.0**-22 * math.exp(value) + 2.0**-126  # fmt: skip
+    if value == 0:
+        return {"sqrt": x, "rsqrt": ("inf", x[1])}.get(function, ("inf", True))
+    if value < 0:
+        return None
+    if function in ("lg2", "log"):
+        exact, scale = (math.log2(value), -22) if function == "lg2" else (math.log(value), -21)  # fmt: skip
+        return exact, 2.0**scale * abs(exact) + 2.0**-125
+    exact = math.sqrt(value) if function == "sqrt" else 1 / math.sqrt(value)
+    return exact, 2.0**-23 * exact
+
+
+def check_math(name, words, results):
+    _, function, kind = name.split("_")
+    if any(word != OLD for word in results[1:4]):
+        return False
+    base = kind.removesuffix("x2")
+    found = elements(kind, results[:2] + [0] * 4)
+    for (a, *_), (code, *_) in zip(elements(kind, words), found, strict=True):
+        allowed, value = math_range(function, decode(base, a)), decode(base, code)
+        if allowed is None:
+            continue
+        if isinstance(allowed[0], str):
+            good = value == allowed
+        else:
+            exact, error = allowed
+            # The computation here has an error below 2 ^ -50.
+            error += 2.0**-50 * abs(exact)
+            low, high = (Fraction(exact) + side * Fraction(error) for side in (-1, 1))
+            ends = [rounded(base, number(end, False)) for end in (low, high)]
+            good = value[0] != "nan" and order(ends[0]) <= order(value) <= order(ends[1])  # fmt: skip
+        if not good:
+            return False
+    return True
+
+
+def check_saturated(name, words, results):
+    _, source, kind = name.split("_")
+    bits = int(source[1:])
+    value = joined(words[:4]) % 2**bits
+    positive = value != 0 and not (source[0] == "s" and value >> (bits - 1))
+    one = {"f16": 0x3C00, "bf16": 0x3F80, "f32": 0x3F800000, "f64": 0x3FF00000}[kind]
+    expected = [one if positive else 0, OLD, OLD, OLD]
+    if kind == "f64":
+        expected = [0, one if positive else 0, OLD, OLD]
+    return results[:4] == expected
+
+
+def random_once(name, words, generator):
+    """Operands near the middle between two results, near the ends of the integer types, and denormal results."""
+    operation, *form = name.split("_")
+    if operation == "once" and form[0] in INTEGERS:
+        bits = INTEGERS[form[0]][1]
+        value = generator.getrandbits(generator.randrange(1, 26))
+        value = (value << generator.randrange(max(bits - 8, 1))) + generator.randrange(-1, 2)  # fmt: skip
+        value = value % 2**64 if generator.randrange(3) else generator.getrandbits(64)
+        value = -value % 2**64 if generator.randrange(2) else value
+        words[0], words[1] = value & 0xFFFFFFFF, value >> 32
+        return True
+    if operation == "ocpunpack":
+        return True
+    if generator.randrange(4) == 0:
+        return False
+    sign = generator.choice((-1, 1))
+    if operation == "ocppack":
+        _, fraction_bits, bias, _ = OCP[form[0]]
+        for place in (0, 2):
+            exponent = generator.randrange(-bias - fraction_bits - 2, bias + 3)
+            steps = generator.randrange(2 ** (fraction_bits + 2)) + generator.choice((-1, 0, 1)) / 2**10  # fmt: skip
+            value = sign * steps * 2.0 ** (exponent - fraction_bits)
+            words[place] = struct.unpack("<I", struct.pack("<f", value))[0]
+        return True
+    if operation == "once":
+        exponent_bits, fraction_bits = FORMATS[form[1]]
+        bias = 2 ** (exponent_bits - 1) - 1
+        exponent = generator.randrange(-bias - fraction_bits - 3, bias + 3)
+        steps = 2 ** (fraction_bits + 1) + generator.getrandbits(fraction_bits + 1)
+        value = steps * 2.0**-fraction_bits + generator.choice((-1, 0, 1)) * 2.0 ** -generator.randrange(20, 50)  # fmt: skip
+        words[:2] = encode_double(sign * value * 2.0**exponent)
+        return True
+    if operation == "modify" and form[0] == "f64" and form[3] != "f64":
+        return random_once(f"once_f64_{form[3]}", words, generator)
+    if operation in ("clamp", "integral") and form[1] == "f64":
+        bits = generator.randrange(1, 68)
+        value = float(generator.getrandbits(bits)) + generator.choice((-1, -0.5, 0, 0.25, 0.5, 0.75, 1))  # fmt: skip
+        if generator.randrange(3) == 0:
+            edge = 2.0 ** generator.choice((7, 8, 15, 16, 31, 32, 63, 64))
+            value = generator.choice((edge, edge - 1, edge - 0.5, edge + 0.5, edge + 1, math.nextafter(edge, 0)))  # fmt: skip
+        words[:2] = encode_double(sign * value)
+        return True
+    if operation == "clamp" and form[1] in ("f32", "bf16"):
+        exponent = 127 + generator.randrange(-2, 67)
+        words[0] = (sign < 0) << 31 | exponent << 23 | generator.getrandbits(23)
+        words[0] >>= 0 if form[1] == "f32" else 16
+        return True
+    return False
+
+
 def joined(words):
     return sum(word << 32 * k for k, word in enumerate(words))
 
@@ -396,6 +674,8 @@ def check_quad(name, words, results):
         exact = a - b - flag if form == ["sub"] else a + b + flag
         carry = exact < 0 or exact > MASK
         return joined(results[:4]) == exact & MASK and results[4] == carry
+    if operation == "popc":
+        return results[0] == a.bit_count() and results[1:4] == [OLD] * 3
     if operation in ("clz", "bfind", "shiftamt"):
         value = ~a & MASK if signed and a >> 127 else a
         top = value.bit_length() - 1
@@ -452,11 +732,31 @@ def random_lane(name, generator):
         if operation == "bfi" and generator.randrange(4):
             words[8], words[9] = generator.randrange(140), generator.randrange(140)
         return words
+    if name.startswith("sat"):
+        for k in range(4):
+            words[k] = generator.choice((0, 0, 1, 2**31, 0x80, 0x100, 0x8000, 0x10000, words[k]))  # fmt: skip
+        return words
+    if name.startswith("math") and generator.randrange(2):
+        kind = name.rpartition("_")[2]
+        value = generator.choice((-1, 1)) * 2.0 ** generator.uniform(-24, 7)
+        if name.startswith("math_tanh") and generator.randrange(2):
+            value = generator.choice((-1, 1)) * generator.uniform(0.15, 10.5)
+        code = struct.unpack("<I", struct.pack("<f", value))[0]
+        if kind == "f32":
+            words[0] = code
+        else:
+            half = code >> 16
+            if kind.startswith("f16"):
+                half = struct.unpack("<H", struct.pack("<e", value))[0]
+            words[0] = half | half << 16
+        return words
+    if name.startswith(ONCE) and random_once(name, words, generator):
+        return words
     if name.startswith(("float", "byte", "unpackbytes")):
         words[0] >>= generator.randrange(32)
         words[0] = -words[0] % 2**32 if generator.randrange(2) else words[0]
         return words
-    kind = "f32" if name == "packbytes" else None
+    kind = "f32" if name == "packbytes" or name.startswith("ocppack") else None
     kind = kind or next(
         part for part in name.split("_") if part.removesuffix("x2") in FORMATS
     )
@@ -501,6 +801,12 @@ def run(lanes, name, target, execute):
             compared += 1
             if name.startswith("quad"):
                 good = check_quad(name.removeprefix("quad_"), words, results)
+            elif name.startswith("math"):
+                good = check_math(name, words, results)
+            elif name.startswith("sat"):
+                good = check_saturated(name, words, results)
+            elif name.startswith(ONCE):
+                good = check_once(name, words, results)
             elif name.startswith(CONVERSIONS):
                 good = check_conversion(target, name, words, results)
             else:

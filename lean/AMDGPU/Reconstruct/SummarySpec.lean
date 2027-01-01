@@ -64,10 +64,11 @@ def SummaryExpected : Prop :=
 `place` names for the lane. -/
 def ElementExpected : Prop :=
   ∀ (Group : Type) (waves : Nat) (start : Machine Group waves) (G : Graph) (events : List Event)
-    (uniforms : Fin waves → Uniform) (depth : Nat) (tensors : List Tensor)
-    (place : Fin waves → Nat → Fin 64 → Nat × List Nat) (atoms : Group → Nat → Word)
-    (regions : List Region) (memory : Memory), G.Wf → check G uniforms depth tensors events place = true →
-    Layout start G events uniforms depth tensors place atoms regions → Holds start G events memory →
+    (uniforms : Fin waves → Uniform) (forms : Fin waves → Log (Option Wide)) (fuel : Nat)
+    (tensors : List Tensor) (place : Fin waves → Nat → Fin 64 → Nat × List Nat) (atoms : Group → Nat → Word)
+    (regions : List Region) (memory : Memory), G.Wf → (∀ i, G.wides (uniforms i) = forms i) →
+    check G uniforms forms fuel tensors events place = true →
+    Layout start G events uniforms tensors place atoms regions → Holds start G events memory →
     ∀ g i, Machine.Runs start g i → ∀ (n : Nat) (piece : Piece) (lane : Fin 64) (address : Nat),
       (globalPieces events)[n]? = some piece →
       (laneMask (storeEnv start G events g i) G piece.maskLow piece.maskHigh)[lane] = true →

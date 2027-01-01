@@ -336,7 +336,7 @@ theorem effect_sound (instr : Instr) (next : Nat) :
   | movIndexed | sloadOffset | dsPermute
   | cndmaskSdwa | vcmp64 | vcmpSign | madConst | f64 | f64Scale | f64Fmas
   | cvtF32F64 | cvtF64F32 | vcmpLtF64 | ldsLoad | matrixScaled | unpackFp8
-  | wideAtomic =>
+  | wideAtomic | f64Ldexp | cvtIntF64 | cvtF64Int | vcmpF64 | f16 | pkF16 | packBf8 =>
     exact .pure fun _ _ => .unsupported
   | setMode offset width value resolved => exact setMode_effect _ _ _ _ next
   | sdwa op dst a b place => exact sdwa_effect _ _ _ _ _ next

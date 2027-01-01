@@ -43,7 +43,7 @@ def flushed : Instr → Result Instr
   | .cvtF32F64 target _ dst a => return .cvtF32F64 target true dst a
   | .cvtF64F32 target _ dst a => return .cvtF64F32 target true dst a
   | .vop2 (.cvtPkBf16Clamp _) .. => .error "conversion with flushed denormals and FP16_OVFL"
-  | .packFp8 .. | .unpackFp8 .. => .error "FP8 conversion with flushed denormals"
+  | .packFp8 .. | .packBf8 .. | .unpackFp8 .. => .error "FP8 conversion with flushed denormals"
   | .addDpp target dst a b select => return .fop2Dpp target true false .add dst a b select
   | .fop2Dpp target _ keep op dst a b select => return .fop2Dpp target true keep op dst a b select
   -- A binary16 number is no binary32 denormal.
@@ -64,11 +64,14 @@ def needsIeee : Instr → Bool
   | .fclamp2 .. | .fclamp3 .. => true
   | .fop2 _ op _ _ _ => op = .max || op = .min
   | .fop3 _ op _ _ _ _ => op ≠ .fma
+  | .f64 _ op _ _ _ _ => op = .max || op = .min
+  | .f16 _ op _ _ _ _ _ | .pkF16 _ op _ _ _ _ => op = .max || op = .min
   | _ => false
 
 /-- An instruction with `FP16_OVFL` set. -/
 def clamped : Instr → Result Instr
   | .packFp8 target _ upper dst a b scale => return .packFp8 target true upper dst a b scale
+  | .packBf8 target _ upper dst a b => return .packBf8 target true upper dst a b
   | .matrix target form dst a b c => do
     require (form.format matches .fp8 ..) "matrix product with FP16_OVFL"
     return .matrix target { form with clamp := true } dst a b c

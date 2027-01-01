@@ -53,10 +53,14 @@ theorem empty_matches {op : Pending} {entry : Nat} (touches : Touches op ⟨[], 
   · rw [none] at member; cases member
   · rw [entriesOf, none] at inA; cases inA
 
-theorem parts_expected : PartsExpected := by
-  intro waves G known env limit wave events lists wf bounded holds found
-  have correct : Correct (values G known) env G := fun id small packed value =>
-    values_expected G known env id packed wf small holds value
+theorem parts_correct {log : Log (Option Nat)} {env : Env} {G : Graph} (correct : Correct log env G) {limit : Nat}
+    {wave : Fin waves} {events : List Event} {lists : List (List (Use waves))} (bounded : Bounded G events)
+    (found : parts log limit wave events = some lists) :
+    List.Forall₂ Matches (operations env G events) (lists.map (·.map (·.shift env.start))) ∧
+    (∀ list ∈ lists, ∀ use ∈ list, use.wave = wave) ∧
+    ∀ entry ∈ operations env G events,
+      (∀ read ∈ entry.2.reads, read.1 = .lds → read.2 % entry.2.size = 0 ∧ read.2 + entry.2.size ≤ limit) ∧
+      ∀ store ∈ entry.2.stores .lds, store.1 % entry.2.size = 0 ∧ store.1 + entry.2.size ≤ limit := by
   induction events generalizing lists with
   | nil => cases found; exact ⟨.nil, by simp, by simp [operations]⟩
   | cons event rest ih =>
@@ -65,7 +69,7 @@ theorem parts_expected : PartsExpected := by
     rw [operations_eq]
     cases event with
     | check | decided =>
-      have := ih lists others found
+      have := ih others found
       rw [operations_eq] at this
       exact this
     | unwaited => cases found
@@ -73,7 +77,7 @@ theorem parts_expected : PartsExpected := by
       simp only [parts, Option.bind_eq_bind, Option.bind_eq_some_iff] at found
       obtain ⟨first, ⟨touched, own, here⟩, more, later, eq⟩ := found
       cases eq
-      obtain ⟨matching, owned, allowed⟩ := ih more others later
+      obtain ⟨matching, owned, allowed⟩ := ih others later
       rw [operations_eq] at matching allowed
       obtain ⟨this, owned', reads, stores⟩ := part_matches (start := env.start) (touched_spec correct mine own) here
       rw [List.filterMap_cons_some (by rfl)]
@@ -93,7 +97,7 @@ theorem parts_expected : PartsExpected := by
       | true =>
         rw [easy, Bool.cond_true] at found
         obtain ⟨more, later, rfl⟩ := Option.map_eq_some_iff.mp found
-        obtain ⟨matching, owned, allowed⟩ := ih more others later
+        obtain ⟨matching, owned, allowed⟩ := ih others later
         rw [operations_eq] at matching allowed
         obtain ⟨this, reads, none⟩ := empty_matches (waves := waves) (entry := env.start + interval)
           (isGlobal_touches (env := env) (G := G) easy)
@@ -109,6 +113,9 @@ theorem parts_expected : PartsExpected := by
               rw [none] at member; cases member⟩
           · exact allowed entry member
 
+theorem parts_expected : PartsExpected := fun _ G known env _ _ _ _ wf bounded holds found =>
+  parts_correct (fun id small packed value => values_expected G known env id packed wf small holds value) bounded found
+
 theorem known_get {known : Known} {op : Op} {packed : Nat} (found : known.get op = some packed) :
     (op, packed) ∈ known := by
   obtain ⟨⟨op', packed'⟩, here, rfl⟩ := Option.map_eq_some_iff.mp found
@@ -123,8 +130,12 @@ theorem lanes_same (words : LaneWord) (packed : Nat) (same : Lanes.ofWords words
   rw [first]
   exact (ofWords_uniform (words 0).isLt fun _ => rfl).symm
 
-theorem after_expected : AfterExpected := by
-  intro last env known next registers wf inside holds found entry member
+theorem after_correct {last : SymPoint} {env : Env} {known next : Known} {registers : List Op}
+    {log : Log (Option Nat)} (correct : Correct log env last.regs.graph)
+    (inside : ∀ index id, last.regs.sgpr.get index = some id ∨ last.regs.vgpr.get index = some id →
+      id < last.regs.graph.size) (holds : known.Holds env)
+    (found : after last log known registers = some next) : next.Holds (last.after env) := by
+  intro entry member
   have found := all_some found
   obtain ⟨register, here, same⟩ := List.mem_map.mp (found ▸ List.mem_map_of_mem (f := some) member)
   obtain ⟨packed, value, rfl⟩ := Option.map_eq_some_iff.mp same
@@ -133,7 +144,7 @@ theorem after_expected : AfterExpected := by
     split at value
     · rename_i id at_id
       obtain ⟨lanes, seen, rfl⟩ := Option.map_eq_some_iff.mp value
-      have := values_expected _ known env id lanes wf (inside index id (.inl at_id)) holds seen
+      have := correct id (inside index id (.inl at_id)) lanes seen
       refine Eq.trans ?_ (lanes_same _ lanes this)
       show Lanes.ofWords (fun _ => (last.regs.values env).sgpr index) = _
       simp only [SymRegs.values, at_id]
@@ -144,7 +155,7 @@ theorem after_expected : AfterExpected := by
   · rename_i index
     split at value
     · rename_i id at_id
-      refine Eq.trans ?_ (values_expected _ known env id packed wf (inside index id (.inr at_id)) holds value)
+      refine Eq.trans ?_ (correct id (inside index id (.inr at_id)) packed value)
       show Lanes.ofWords (fun lane => ((last.regs.values env).vgpr index)[lane]) = _
       simp only [SymRegs.values, at_id, Fin.getElem_fin, Vector.getElem_ofFn, Fin.eta]
     · rename_i none
@@ -153,6 +164,10 @@ theorem after_expected : AfterExpected := by
         Lanes.ofWords (fun lane => (env.regs.vgpr index)[lane])
       simp only [SymRegs.values, none]
   · cases value
+
+theorem after_expected : AfterExpected := fun _ env known _ _ wf inside holds found =>
+  after_correct (fun id small packed value => values_expected _ known env id packed wf small holds value) inside holds
+    found
 
 theorem iterate_expected : IterateExpected := by
   intro last env known registers wf inside holds kept passes

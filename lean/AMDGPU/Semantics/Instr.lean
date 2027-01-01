@@ -235,8 +235,17 @@ inductive AtomicOp
   | pkAddBf16 (target : Target)
   deriving DecidableEq, Repr
 
-/-- Atomic operations on 64-bit words, `ADD_X2` and `CMPSWAP_X2`. -/
-inductive WideAtomicOp | add | cmpswap
+/-- Atomic operations on 64-bit words, the `_X2` ones and `ADD_F64`. -/
+inductive WideAtomicOp
+  | add | cmpswap | swap | sub | smin | umin | smax | umax | and | or | xor | inc | dec
+  | addF64 (target : Target)
+  deriving DecidableEq, Repr
+
+/-- An operand of a binary16 operation: one half of a register or constant. -/
+structure HalfSrc where
+  source : VSrc
+  upper : Bool := false
+  negative : Bool := false
   deriving DecidableEq, Repr
 
 inductive Instr where
@@ -321,6 +330,18 @@ inductive Instr where
   | cvtF32F64 (target : Target) (flush : Bool) (dst : VReg) (a : FSrc64)
   | cvtF64F32 (target : Target) (flush : Bool) (dst : VReg) (a : VSrc)
   | vcmpLtF64 (dst : SReg) (a b : FSrc64)
+  /-- `V_LDEXP_F64`, whose second operand is a 32-bit integer. -/
+  | f64Ldexp (target : Target) (dst : VReg) (a : FSrc64) (power : VSrc)
+  | cvtIntF64 (signed : Bool) (dst : VReg) (a : FSrc64)
+  | cvtF64Int (signed : Bool) (dst : VReg) (a : VSrc)
+  /-- Every comparison of binary64 values but `V_CMP_LT_F64`, by the outcomes of `F64.compare`. -/
+  | vcmpF64 (accept : BitVec 4) (dst : SReg) (a b : FSrc64)
+  /-- The result goes to the lower or `upper` half of `dst`. -/
+  | f16 (target : Target) (op : F16Op) (upper : Bool) (dst : VReg) (a b c : HalfSrc)
+  /-- Two operations at once, with the operands of the lower half first. -/
+  | pkF16 (target : Target) (op : F16Op) (dst : VReg) (a b c : HalfSrc × HalfSrc)
+  /-- `V_CVT_PK_BF8_F32`, like `packFp8`. -/
+  | packBf8 (target : Target) (clamp upper : Bool) (dst a b : VReg)
   /-- A buffer load of `count` dwords for each lane that puts them into LDS, from the address in `M0` on. All
   lanes add `base` to their offset. Its meaning is `Instr.transfer?`. -/
   | ldsLoad (target : Target) (count : Nat) (addr : VReg) (resource : SReg) (base : SSrc := .lit 0)
@@ -450,11 +471,11 @@ def keptRegs (form : NarrowLoad) (dst : VReg) : List VReg :=
 def atomicRegs (op : AtomicOp) (data compare : VReg) : List VReg :=
   if op = .cmpswap then [data, compare] else [data]
 
-/-- The registers an `ADD_X2` or `CMPSWAP_X2` takes data from. -/
+/-- The registers a 64-bit atomic operation takes data from. -/
 def wideAtomicRegs (op : WideAtomicOp) (data compare : VReg) : List VReg :=
   match op with
-  | .add => [data, data + 1]
   | .cmpswap => [data, data + 1, compare, compare + 1]
+  | _ => [data, data + 1]
 
 def optionalRegs (source : Option VSrc) : List VReg := source.elim [] srcRegs
 def optionalScalarRegs (source : Option VSrc) : List SReg := source.elim [] scalarRegs
@@ -465,6 +486,9 @@ def subScalarRegs (operand : SubSrc) : List SReg := scalarRegs operand.source
 def carryRegs : Option SReg → List SReg
   | some mask => [mask, mask + 1]
   | none => []
+
+def halfRegs (operands : List HalfSrc) : List VReg := operands.flatMap (srcRegs ·.source)
+def halfScalarRegs (operands : List HalfSrc) : List SReg := operands.flatMap (scalarRegs ·.source)
 
 def pkRegs (operand : PkSrc) : List VReg := srcRegs operand.low.source ++ srcRegs operand.high.source
 def pkScalarRegs (operand : PkSrc) : List SReg :=
@@ -490,13 +514,15 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
   | .cvtF32F64 _ _ dst _ | .flush _ _ dst _ _ _ | .flushScale _ dst _ _ _ _ | .flushFmas _ dst _ _ _
   | .narrowLoad _ dst _ | .packFp8 _ _ _ dst _ _ _ | .sdwa _ dst _ _ _ | .cndmaskSdwa dst _ _ _ | .movDppRows _ dst _ _
   | .cvtSdwa _ _ dst _ | .cndmaskSign dst _ _ _ | .movDppKeep dst _ _ | .fop2Dpp _ _ _ _ dst _ _ _ | .fmaMix _ _ dst _ _ _
-  | .movIndexed _ dst _ | .dsPermute dst _ _ _ => [dst]
+  | .movIndexed _ dst _ | .dsPermute dst _ _ _
+  | .cvtIntF64 _ dst _ | .f16 _ _ _ dst _ _ _ | .pkF16 _ _ dst _ _ _ | .packBf8 _ _ _ dst _ _ => [dst]
   | .atomic _ result _ _ _ => result.toList
   | .wideAtomic _ result _ _ _ => result.toList.flatMap fun dst => [dst, dst + 1]
   | .pk2 _ _ dst _ _ | .pkFma _ dst _ _ _ | .madU64 dst _ _ _ _ | .pkSel2 _ _ dst _ _
   | .pkSelFma _ dst _ _ _ | .flushPacked _ _ dst _ _ _ | .pkMov dst _ _ | .dsReadTr16 _ dst _ _ | .shift64 _ dst _ _
   | .dsReadTr8 _ dst _ _ | .unpackFp8 _ _ dst _ _
   | .f64 _ _ dst _ _ _ | .f64Scale _ dst _ _ _ _ | .f64Fmas _ dst _ _ _ | .cvtF64F32 _ _ dst _
+  | .f64Ldexp _ dst _ _ | .cvtF64Int _ dst _
   | .madI64 dst _ _ _ _ | .vmov64 dst _ | .lshlAdd64 dst _ _ _ | .madConst _ dst _ _ _ _ => [dst, dst + 1]
   | .permlane32Swap a b | .permlane16Swap a b => [a, b]
   | .mfma _ shape dst _ _ _ => block dst shape.outputRegs
@@ -516,7 +542,14 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
   | .f64 _ _ _ a b c | .f64Scale _ _ _ a b c | .f64Fmas _ _ a b c =>
     srcRegs64 a.source ++ srcRegs64 b.source ++ srcRegs64 c.source
   | .cvtF32F64 _ _ _ a => srcRegs64 a.source
-  | .cvtF64F32 _ _ _ a => srcRegs a
+  | .cvtF64F32 _ _ _ a | .cvtF64Int _ _ a => srcRegs a
+  | .f64Ldexp _ _ a power => srcRegs64 a.source ++ srcRegs power
+  | .cvtIntF64 _ _ a => srcRegs64 a.source
+  | .vcmpF64 _ _ a b => srcRegs64 a.source ++ srcRegs64 b.source
+  -- The other half of the result.
+  | .f16 _ _ _ dst a b c => dst :: halfRegs [a, b, c]
+  | .pkF16 _ _ _ a b c => halfRegs [a.1, a.2, b.1, b.2, c.1, c.2]
+  | .packBf8 _ _ _ dst a b => [dst, a, b]
   | .vcmpLtF64 _ a b => srcRegs64 a.source ++ srcRegs64 b.source
   | .lshlAdd64 _ a _ b | .vcmp64 _ _ _ a b => srcRegs64 a ++ srcRegs64 b
   | .vcmpSign _ _ a b | .flushCompare _ _ a b | .cndmaskSign _ a b _ => srcRegs a.source ++ srcRegs b.source
@@ -573,7 +606,7 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
   | .readlane dst _ _ | .sff1 dst _ | .sop1 _ dst _ | .saddCarry _ dst _ _ => [dst]
   | .smov64 dst _ | .sand64 dst _ _ | .sop64 _ dst _ _ | .scselect64 dst _ _ | .vcmpGtI32 dst _ _
   | .vcmp _ dst _ _ | .vcmp64 _ _ dst _ _ | .vcmpSign _ dst _ _ | .flushCompare _ dst _ _ | .flushScale _ _ dst _ _ _ | .f64Scale _ _ dst _ _ _
-  | .vcmpLtF64 dst _ _
+  | .vcmpLtF64 dst _ _ | .vcmpF64 _ dst _ _
   | .madConst _ _ dst _ _ _ | .divScale _ _ dst _ _ _ | .madU64 _ dst _ _ _ | .madI64 _ dst _ _ _
   | .snot64 dst _ | .smovSharedBase _ dst | .sshift64 _ dst _ _ | .addCarry _ _ dst _ _ _ => [dst, dst + 1]
   | .saveexec _ dst _ => [dst, dst + 1, execReg, execReg + 1]
@@ -606,7 +639,12 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
   | .f64 _ _ _ a b c | .f64Scale _ _ _ a b c | .f64Fmas _ _ a b c =>
     scalarRegs64 a.source ++ scalarRegs64 b.source ++ scalarRegs64 c.source
   | .cvtF32F64 _ _ _ a => scalarRegs64 a.source
-  | .cvtF64F32 _ _ _ a => scalarRegs a
+  | .cvtF64F32 _ _ _ a | .cvtF64Int _ _ a => scalarRegs a
+  | .f64Ldexp _ _ a power => scalarRegs64 a.source ++ scalarRegs power
+  | .cvtIntF64 _ _ a => scalarRegs64 a.source
+  | .vcmpF64 _ _ a b => scalarRegs64 a.source ++ scalarRegs64 b.source
+  | .f16 _ _ _ _ a b c => halfScalarRegs [a, b, c]
+  | .pkF16 _ _ _ a b c => halfScalarRegs [a.1, a.2, b.1, b.2, c.1, c.2]
   | .packFp8 _ _ _ _ _ _ scale | .unpackFp8 _ _ _ _ scale => optionalScalarRegs scale
   | .vcmpLtF64 _ a b => scalarRegs64 a.source ++ scalarRegs64 b.source
   | .lshlAdd64 _ a _ b | .vcmp64 _ _ _ a b => scalarRegs64 a ++ scalarRegs64 b
