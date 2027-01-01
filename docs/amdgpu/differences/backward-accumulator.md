@@ -2,7 +2,7 @@
 
 状态由 `python3 scripts/lint/differences.py` 显示。涉及 16 个 Goal，AMD 侧按本页陈述的证明尚未开始，只针对下表列出的实现。
 
-请你审批的是：反向主 kernel 的 dQ 命题改为约束「全部分片之和等于 `c * Σ PTX 的分片`」，不再约束每个分片的值。这里的 `c` 是 softmax 的比例。等式两边都是精确值，误差界仍按 PTX 的容差另行证明。Lean 定义是 [BackwardAccumulator.lean](../../../specs/AMDGPU/Shared/BackwardAccumulator.lean) 的 `AccumulatorServed` 和 `OneSplit`。
+请你审批的是：反向主 kernel 的 dQ 命题改为约束「全部分片之和等于 `c * Σ PTX 的分片`」，不再约束每个分片的值。这里的 `c` 是 softmax 的比例。等式两边都是精确值。误差界换算后与 PTX 相同，见下文「容差」。Lean 定义是 [BackwardAccumulator.lean](../../../specs/AMDGPU/Shared/BackwardAccumulator.lean) 的 `AccumulatorServed`、`AccumulatorWithin` 和 `OneSplit`。
 
 改动只影响反向内部传递的中间量。全部步骤合起来的 dQ 与 PTX 相同，因为 PTX 的转换 kernel 会再乘 `c`，AMD 的不会（[parameters.md](parameters.md)）。
 
@@ -12,6 +12,12 @@
 
 - FA2：每次启动给累加区加上 `dQ / c`（[421–429](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template.lean#L421)）。确定性调用有 `gridDim.x` 个分片，第 `j` 个 key 属于分片 `j / kBlockN % gridDim.x`（[513–516](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template.lean#L513)）。
 - FA3：只有一份累加区，加上 `dQ / softmax_scale`（[312](../../../specs/CUDA/flash_attention_3/src/hopper/flash.lean#L312)、[415](../../../specs/CUDA/flash_attention_3/src/hopper/flash.lean#L415)）。
+
+## 容差
+
+PTX 对每个分片的 `dQ / c` 允许误差 `0.07 * 量级 + 1e-5`（FA2 [590](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template.lean#L590)）。AMD 的累加区已乘 `c`，所以命题允许的误差也乘 `c`：全部分片之和与精确值相差不超过 `c * Σ (0.07 * 量级 + 1e-5)`。换算回 `dQ / c` 后，它等于 PTX 各分片允许误差之和，没有放宽。
+
+若把 `1e-5` 直接用在已乘 `c` 的值上，换算后是 `1e-5 / c`，`c < 1` 时更宽。本页没有请求这样的放宽。官方 kernel 能否满足上面的界，要由证明回答，`a16` 对象的 bf16 累加尤其不确定。
 
 ## AMD 的实际行为
 
@@ -23,7 +29,7 @@
 
 确定性的 CK kernel 因此有两点与 PTX 不同：分片数随设备的 CU 数变化，没有掩码时，连续的若干 key 块归入一个分片，PTX 则轮流分配。有掩码时，CK 还会先交错 key 块的次序（[1644–1649](https://github.com/ROCm/composable_kernel/blob/6ea412f8eb7ee27cc0c976d6952a6d4d3e725901/include/ck_tile/ops/fmha/kernel/fmha_bwd_kernel.hpp#L1644-L1649)）。两边都把每个 key 块恰好计入一个分片（CK 一侧由源码得出，没有证明）。
 
-`a16` 之后使用的转换 kernel 是 `fmha_bwd_hd128_dq_shuffle`，不是 `dq_convert`（[gfx950 336](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/csrc/cpp_itfs/mha_bwd.cu#L336)）。它的累加区行数取整到 16，每行 128 列，元素顺序也可能不同（由名称推断）。这个顺序尚未成文，见 [unwritten.json](unwritten.json)。
+`a16` 之后使用的转换 kernel 是 `fmha_bwd_hd128_dq_shuffle`，不是 `dq_convert`（[gfx950 336](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/csrc/cpp_itfs/mha_bwd.cu#L336)）。它的累加区行数取整到 16，每行 128 列，元素顺序见 [accumulator-order.md](accumulator-order.md)。
 
 ## 实测
 

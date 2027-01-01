@@ -377,7 +377,7 @@ theorem tiles_run_expected : TilesRunExpected := by
       obtain ⟨c, -, member⟩ := List.mem_flatMap.mp member
       have all : ∀ entry ∈ c.code, 0 < entry.2 := by simp [Copy.code]
       exact all entry member)
-  refine ⟨C, program, start, home, place, fun room => fits (by simpa using room), known, sizes, ⟨fun i => ?_, fun i => ready.between (site i), ready.zero⟩,
+  refine ⟨C, program, start, home, place, fun room => fits (by simpa using room), known, sizes, ⟨fun i => ?_, fun i => ready.between (site i), ready.zero, ready.clean⟩,
     fun m m' agent reached acts none => quiet m m' agent reached acts fun x serves => ?_⟩
   · have := ready.laid (site i)
     simpa only [id, Equiv.symm_apply_apply] using this

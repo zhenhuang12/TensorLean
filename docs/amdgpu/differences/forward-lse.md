@@ -8,7 +8,7 @@
 
 ## PTX 要求
 
-[flash_fwd_kernel](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template.lean#L82) 和单分片的 `flash_fwd_splitkv_kernel` 在没有可见 key 的行上写 LSE = `+∞`、O = 0。规格允许某条序列没有 key。
+[flash_fwd_kernel](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template.lean#L64) 和单分片的 `flash_fwd_splitkv_kernel` 在没有可见 key 的行上写 LSE = `+∞`、O = 0。规格允许某条序列没有 key。
 
 ## AMD 的实际行为
 

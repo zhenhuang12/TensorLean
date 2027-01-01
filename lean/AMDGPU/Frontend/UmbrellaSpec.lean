@@ -23,7 +23,8 @@ def FrontendUmbrellaExpected : Prop :=
 def SemanticsUmbrellaExpected : Prop :=
   (module_imports% AMDGPU.Semantics) = [
     "AMDGPU.Semantics.Accuracy", "AMDGPU.Semantics.Arith", "AMDGPU.Semantics.Atomic",
-    "AMDGPU.Semantics.Device", "AMDGPU.Semantics.DevicePremises", "AMDGPU.Semantics.Float32",
+    "AMDGPU.Semantics.Device", "AMDGPU.Semantics.DevicePremises",
+    "AMDGPU.Semantics.DevicePremisesSatisfiable", "AMDGPU.Semantics.Float32",
     "AMDGPU.Semantics.Float32NaN", "AMDGPU.Semantics.Float32Same", "AMDGPU.Semantics.Float32Value",
     "AMDGPU.Semantics.FloatArith", "AMDGPU.Semantics.FloatCode",
     "AMDGPU.Semantics.FloatCodeIdioms", "AMDGPU.Semantics.FloatCodeIdiomsField",
@@ -102,7 +103,8 @@ def ProofCoreUmbrellaExpected : Prop :=
     "AMDGPU.Lowering.Instr.WideReduce", "AMDGPU.Lowering.Launch", "AMDGPU.Lowering.Lower",
     "AMDGPU.Lowering.LoweredSimp", "AMDGPU.Lowering.LoweredSpec", "AMDGPU.Lowering.MemSpec",
     "AMDGPU.Lowering.Unsupported", "AMDGPU.Reconstruct.Certified", "AMDGPU.Reconstruct.Commute",
-    "AMDGPU.Reconstruct.Frame", "AMDGPU.Reconstruct.Loads", "AMDGPU.Reconstruct.Numerics.Aligned",
+    "AMDGPU.Reconstruct.Frame", "AMDGPU.Reconstruct.Loads", "AMDGPU.Reconstruct.NumberedRun",
+    "AMDGPU.Reconstruct.NumberedRunSpec", "AMDGPU.Reconstruct.Numerics.Aligned",
     "AMDGPU.Reconstruct.Numerics.Approximate", "AMDGPU.Reconstruct.Numerics.BwdPreprocessDot",
     "AMDGPU.Reconstruct.Numerics.Division", "AMDGPU.Reconstruct.Numerics.DivisionCode",
     "AMDGPU.Reconstruct.Numerics.DotProduct", "AMDGPU.Reconstruct.Numerics.Dyadic",

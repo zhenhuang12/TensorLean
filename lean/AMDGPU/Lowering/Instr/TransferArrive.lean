@@ -10,11 +10,12 @@ variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
 theorem transfer_arrive_expected : TransferArriveExpected Group waves := by
   intro program g i own start c fill limit addr place expected bytes apart r limitFree addrFree single operands
-    owned pc stop placed rests
+    owned pc stop placed rests fresh
   obtain ⟨middle, first, second⟩ := PlacedAt.split placed
   rw [List.length_append]
   refine Reaches.append (tensor_row_expected program g i own start c true fill apart
-    (fun item member byte writes => by rw [writes.2.2]; exact owned item member ⟨writes.1, writes.2.1⟩) pc middle first rests)
+    (fun item member byte writes => by rw [writes.2.2]; exact owned item member ⟨writes.1, writes.2.1⟩) pc middle first rests
+      fresh)
     fun mid reached rests' holds => ?_
   obtain ⟨landed, -, exec, keeps⟩ := holds
   refine (arrive_row_expected program g i own mid none limit addr place expected middle stop second rests'.running rests'.pc

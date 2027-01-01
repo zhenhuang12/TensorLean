@@ -11,13 +11,12 @@ of its workgroup are not involved, as in PTX, where a warp goes on after its arr
 `ClusterRun` asks for the sequences and for what PTX asks of the program: a warp waits before it arrives again. The numbers of arrivals
 are counted from the run, so the hypothesis `Counts` of `PollExpected` is proved here.
 
-`.release` and `.acquire` are about memory. Before its arrival a member has nothing outstanding, so its stores are in memory. A plain
-load of another workgroup may return an old value of its cache, so a word that another workgroup may have written is read with an atomic
-operation that adds 0. `.relaxed` needs only the first two parts of the statement.
-
-The third part, about memory, does not hold on the devices. The machine has one global memory, and a device with several L2 caches keeps a
-completed plain store in the cache of the writer until `buffer_wbl2`. Assumption 3 of `docs/amdgpu/evidence/memory-model.md` has the
-measured counterexample. The machine has to model this before that part can be used.
+`.release` and `.acquire` are about memory. A completed plain store may stay in the L2 cache of the writer, where another workgroup does not
+see it. So the third part is about bytes that are written back (`Machine.Settled`) when the arrival is issued. A member has to run
+`buffer_wbl2 sc1` after its stores and before the `s_waitcnt` in front of the arrival. Without it the reader may find an old value, as
+measured on gfx942 and gfx950 (`docs/amdgpu/evidence/memory-model.md`). A plain load of another workgroup may also return an old value of its
+L1 cache, so a word that another workgroup may have written is read with an atomic operation that adds 0. `.relaxed` needs only the first two
+parts of the statement.
 -/
 
 namespace AMDGPU.Lowering.Rows
@@ -63,6 +62,8 @@ structure ClusterRun (program : Program) (run : Nat → Machine Group waves) (pl
   apart : Function.Injective site
   /-- The counter starts at 0. -/
   start : counter (run 0) place = 0 ∧ ∀ member, onWay place (waveAt (run 0) (site member)) = 0
+  /-- No workgroup holds another value of the counter. This is so at a launch. -/
+  settled : ∀ k < 4, (run 0).Settled (place + k)
   /-- The program uses the counter only for arrivals of members and for waits. -/
   own : ∀ n h j, ∀ op ∈ ((run n).wave h j).outstanding, (op = arrival place ∧ ∃ member, site member = (h, j)) ∨
     ∀ byte, place ≤ byte → byte < place + 4 → Pipeline.Leaves Group waves op .global byte
@@ -105,16 +106,17 @@ def ClusterSyncExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop 
       (Machine.Fair program run →
         (∃ n, ∀ other, arrived from' member ≤ arrived n other + onWay place (waveAt (run n) (site other))) →
         ∃ n, ClusterLeft run place site member from' n stop value s)) ∧
-    -- After that, memory has what each member had stored before its arrival in the round, and a read that adds 0 returns it.
+    -- After that, memory has what each member had stored and written back before its arrival in the round, and a read that adds 0 returns it.
     ∀ round n other, 0 < round → round ≤ arrived n other → ∃ since < n,
       arrived since other + 1 = round ∧ (waveAt (run since) (site other)).outstanding = [] ∧
       (∃ one addr size, program (waveAt (run since) (site other)).pc = some (arriveInstr one addr, size)) ∧
-      ∀ t, since ≤ t → (∀ byte, Untouched run since t byte → (run t).global byte = (run since).global byte) ∧
+      ∀ t, since ≤ t → (∀ byte, (run since).Settled byte → Untouched run since t byte →
+        (run t).global byte = (run since).global byte ∧ (run t).Settled byte) ∧
         ∀ (r : Regs) (dst blank addr offset next : Nat), (∀ lane : Fin 64, r.exec[lane] = true → (r.vgpr blank)[lane] = 0) →
           ∃ op location, r.locate (.global addr offset) = some location ∧
             (Instr.atomic .add (some dst) (.global addr offset) blank 0).effect r next = .memory .vm op ∧
             ∀ g i rest result, (run t).Allows g op result → ∀ (lane : Fin 64) word, r.exec[lane] = true →
-              (location.address 0)[lane] = some word → (∀ k < 4, Untouched run since t (word + k)) →
+              (location.address 0)[lane] = some word → (∀ k < 4, (run since).Settled (word + k) ∧ Untouched run since t (word + k)) →
                 ((((run t).complete g i op rest result).wave g i).regs.vgpr dst)[lane] = (run since).global.read word
 
 end AMDGPU.Lowering.Rows

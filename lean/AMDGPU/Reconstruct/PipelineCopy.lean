@@ -419,7 +419,7 @@ theorem tile_stored {program : Program} {g : Group} {i : Fin waves} {own : Space
   have value := written (lane, 0) ⟨all lane, by simp [address']⟩ k small
   simp only [Fin.isValue, Fin.val_zero, Nat.mul_zero, address', Option.getD_some, Nat.add_zero, here'] at value
   have := lane.isLt
-  rw [done₂.same' _ _ (owned _ (by omega) (by omega)), value]
+  rw [(done₂.same' _ _ (owned _ (by omega) (by omega))).1, value]
 
 theorem copied_expected : CopiedExpected := by
   intro Group _ waves program g i own start c fits owned
@@ -443,7 +443,7 @@ theorem copied_expected : CopiedExpected := by
     (Machine.Reachable.start.step done₁.lands).trans (done₁.after.trans (reach₃.trans (reach₄.trans reach₅))), ?_⟩
   have value := stored ⟨lane, less⟩ k small
   rw [data] at value
-  rw [after₅.same _ _ (owned (c.last + 4 * lane + k) (by omega) (by omega)), value]
+  rw [(after₅.same _ _ (owned (c.last + 4 * lane + k) (by omega) (by omega))).1, value]
   exact words ⟨lane, less⟩ k small
 
 end AMDGPU.Pipeline

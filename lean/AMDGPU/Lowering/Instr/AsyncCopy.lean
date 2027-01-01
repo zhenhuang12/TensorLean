@@ -158,12 +158,12 @@ theorem AsyncCopy.byte_step {c : AsyncCopy} {r : Regs} {from' to' : Nat → Loca
   · have value := written lane on
     beta_reduce at value
     rw [placeDst lane (active lane on), Option.getD_some] at value
-    rw [done₂.same' _ _ (owned lane (active lane on) k inside)]
+    rw [(done₂.same' _ _ (owned lane (active lane on) k inside)).1]
     exact value.later (reach₃.trans reach₄)
-  · rw [done₂.same' _ _ mine]
+  · rw [(done₂.same' _ _ mine).1]
     have same : at₂.memory g space byte = m.memory g space byte := by
-      rw [done₂.same _ _ mine, after₃.same _ _ mine, done₁.same' _ _ mine, memory₁, done₁.same _ _ mine,
-        after₁.same _ _ mine]
+      rw [(done₂.same _ _ mine).1, (after₃.same _ _ mine).1, (done₁.same' _ _ mine).1, memory₁, (done₁.same _ _ mine).1,
+        (after₁.same _ _ mine).1]
     by_cases here : space = toSpace
     · subst here
       refine (away byte fun lane on => ?_).trans same
@@ -228,7 +228,7 @@ theorem AsyncCopy.turn_step {c : AsyncCopy} {r : Regs} {from' to' : Nat → Loca
       m'.memory g space byte = m.memory g space byte) m₀ ?_ ?_).weaken fun m' _ holds =>
         ⟨holds.1, fun lane on k inside => holds.2.2.1 lane on k (List.mem_range.mpr inside), holds.2.2.2⟩
   · refine ⟨after.regs ▸ kept.step apart keeps (by simp) (by simp), fun lane => ?_, fun _ _ _ member =>
-      absurd member List.not_mem_nil, fun space byte mine _ => after.same space byte mine⟩
+      absurd member List.not_mem_nil, fun space byte mine _ => (after.same space byte mine).1⟩
     rw [after.regs, exec, kept.entry, turns]
   · rintro done k rest split m₁ reach₁ ⟨kept₁, exec₁, copied, same⟩
     obtain ⟨inside, fresh, below⟩ := range_split split
@@ -284,7 +284,7 @@ theorem async_copy_expected : AsyncCopyExpected Group waves := by
       (∀ lane, active lane → space = toSpace → byte < target lane ∨ target lane + c.size ≤ byte) →
       m.memory g space byte = start.memory g space byte) m₀ ?_ ?_).append fun m₁ reach₁ holds => ?_
   · refine ⟨after₀.regs ▸ ⟨keeps₀.mono (by simp) (by simp [AsyncCopy.sregs]), fun lane => ?_⟩, ?_, fun space byte mine _ =>
-      after₀.same space byte mine⟩
+      (after₀.same space byte mine).1⟩
     · rw [entry, exec_mask]
     · rintro lane _ ⟨mask, member, _⟩
       exact absurd member List.not_mem_nil
@@ -322,9 +322,9 @@ theorem async_copy_expected : AsyncCopyExpected Group waves := by
     refine ⟨fun lane live => ?_, fun space byte mine outside => ?_, ?_, ?_⟩
     · obtain ⟨winner, live', equal, bytes⟩ := copied lane live (covered lane live)
       refine ⟨winner, live', equal, fun k inside => ?_⟩
-      rw [after₂.same _ _ (owned lane live k inside)]
+      rw [(after₂.same _ _ (owned lane live k inside)).1]
       exact (bytes k inside).later reach₂
-    · rw [after₂.same _ _ mine, same space byte mine outside]
+    · rw [(after₂.same _ _ mine).1, same space byte mine outside]
     · rw [after₂.regs]
       refine Vector.ext fun lane bound => ?_
       change r₂.exec[(⟨lane, bound⟩ : Fin 64)] = r.exec[(⟨lane, bound⟩ : Fin 64)]

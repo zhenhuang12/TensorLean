@@ -1,8 +1,8 @@
 {
- "utc": "2027-01-01T06:09:44.847912+00:00",
+ "utc": "2027-01-01T07:46:07.677387+00:00",
  "target": "gfx950",
  "target_id": "gfx950:sramecc+:xnack-",
- "sequences_sha256": "bab1fcd6e477a948c087260eafda00d46d9910f18586962eb072795f63fced66",
+ "sequences_sha256": "78a3986cd48883e5ec9a883bc092378a7b1ac06e37cb9f8c92cd0dfc023d2d3c",
  "cases": {
   "vote_all": {
    "compared": 1029,
@@ -5046,6 +5046,21 @@
    "period": 8,
    "failure_count": 0
   },
+  "numbered_rounds": {
+   "waves": 4,
+   "rounds": [
+    64,
+    40,
+    24,
+    56
+   ],
+   "workgroups": 64,
+   "first_words": [
+    0,
+    4294967264
+   ],
+   "failure_count": 0
+  },
   "guarded_trap": {
    "lanes_without_trap": 64,
    "status_with_trap": -6,
@@ -5054,5 +5069,5 @@
  },
  "failures": [],
  "lanes_with_old_bytes_after_vector_wait": 819200,
- "old_reads_without_writeback": 19879
+ "old_reads_without_writeback": 18653
 }

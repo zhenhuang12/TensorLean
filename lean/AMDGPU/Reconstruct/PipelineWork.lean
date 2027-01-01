@@ -127,6 +127,7 @@ theorem touch_effect {C : Counters Group} {o : Nat} {lane : Fin 64} {r : Regs} (
       pending.spills = [] ∧
       ∀ (waves : Nat) (m : Machine Group waves) (g : Group) (i : Fin waves) (rest : Wave) (result : Completion),
         m.Allows g pending result → (∀ h, C.home o = some h → h = g) →
+        (C.home o = none → ∀ b < 4, m.Current g (C.place o + b)) →
         let m' := m.complete g i pending rest result
         C.memory m' o = (C.memory m o).write (C.place o) (op.eval ((C.memory m o).read (C.place o)) (r.vgpr 2)[lane] 0) ∧
           (∀ o', C.home o' ≠ C.home o → C.memory m' o' = C.memory m o') ∧
@@ -138,13 +139,23 @@ theorem touch_effect {C : Counters Group} {o : Nat} {lane : Fin 64} {r : Regs} (
     intro next
     rw [← effect]
     simp only [Instr.effect]
-  refine ⟨queue, pending, line, effect', Instr.atomic_calm effect, fun waves m g i rest result allowed own => ?_⟩
-  obtain ⟨pending', effect'', lands⟩ := atom_row_expected (Group := Group) (waves := waves) r (C.address o) location queue op (some 4)
+  refine ⟨queue, pending, line, effect', Instr.atomic_calm effect, fun waves m g i rest result allowed own current => ?_⟩
+  obtain ⟨pending', effect'', writes, lands⟩ := atom_row_settled (Group := Group) (waves := waves) r (C.address o) location queue op (some 4)
     2 0 0 located queued
   obtain rfl : pending' = pending := by
     have := effect''.symm.trans effect
     injection this
-  obtain ⟨order, perm, memory, others, groups, values, keeps⟩ := lands m g i rest result allowed
+  obtain ⟨order, perm, memory, others, groups, values, keeps⟩ := lands m g i rest result allowed fun byte write => by
+    obtain ⟨global, other, on, place, found, low, high⟩ := writes _ _ write
+    rw [alone, decide_eq_true_eq] at on
+    rw [on, address] at found
+    cases found
+    rw [← Nat.add_sub_cancel' low]
+    refine current ?_ _ (by omega)
+    rw [space] at global
+    cases home : C.home o with
+    | none => rfl
+    | some h => rw [home] at global; cases global
   obtain rfl := one_turn r lane (location.address 0) _ alone address order perm
   have on : r.exec[lane] = true := by rw [alone, decide_eq_true rfl]
   have view (n : Machine Group waves) : C.memory n o = n.memory g location.space := by
@@ -748,7 +759,7 @@ theorem spared_word {C : Counters Group} {m : Machine Group waves} {g : Group} {
   | none =>
     have := spared o known (by simp [home]) k small
     rw [home] at this
-    exact Pending.land_apart (allowed.order .global) m.global this
+    exact allowed.kept this
   | some h =>
     by_cases same : h = g
     · subst same
@@ -792,13 +803,52 @@ theorem touch_uses {C : Counters Group} {o : Nat} {lane : Fin 64} {r : Regs} (al
   obtain rfl := Option.some.inj (address.symm.trans on.2)
   exact ⟨same.trans space_, low, high⟩
 
+/-- An operation without a plain store to the counters keeps them written back. -/
+theorem Counters.Clean.complete {C : Counters Group} {m : Machine Group waves} (clean : C.Clean m) {g : Group} {op : Pending} {result : Completion}
+    (allowed : m.Allows g op result) (plain : ∀ o < C.number, C.home o = none → ∀ k < 4, ¬op.StoresAt .global (C.place o + k))
+    (i : Fin waves) (rest : Wave) : C.Clean (m.complete g i op rest result) := fun o known home k small =>
+  (clean o known home k small).complete allowed (plain o known home k small)
+
+theorem Counters.Spared.stores {C : Counters Group} {g : Group} {op : Pending} (spared : C.Spared g op) :
+    ∀ o < C.number, C.home o = none → ∀ k < 4, ¬op.StoresAt .global (C.place o + k) := fun o known home k small stores => by
+  have := spared o known (by simp [home]) k small
+  rw [home] at this
+  exact this stores.writes
+
+theorem Stage.cleans {C : Counters Group} {site : ι → Group × Fin waves} {prog : ι → List Act} {rank : ι → Nat → Nat × Nat}
+    {work : ι → Nat → List (Instr × Nat)} {uses : ι → Nat → Space → Nat → Use → Prop} {inside : ι → Nat → Nat → Nat → Wave → Prop}
+    (serial : ∀ i, ∀ k ≤ (prog i).length, Serial waves C (site i).1 (work i k) (uses i k) (inside i k)) (fits : C.Fits)
+    (single : ∀ i, ∀ a ∈ prog i, a.Single C (site i).1) {i : ι} {k t : Nat} {m m' : Machine Group waves}
+    {agent : Machine.Agent Group waves} (clean : C.Clean m)
+    (stage : Stage C program (rank i) (work i) (inside i) (prog i) k t (m.wave (site i).1 (site i).2)) (acts : agent.Acts program m m')
+    (serves : agent.Serves (site i).1 (site i).2) : C.Clean m' := by
+  obtain ⟨before, op, after, rest, result, member, left, regs, status, pc', allowed, rfl⟩ := serves_takes acts serves
+  have here : op ∈ (m.wave (site i).1 (site i).2).outstanding := by rw [member]; simp
+  refine clean.complete allowed ?_ _ _
+  cases stage with
+  | working within =>
+    obtain ⟨n, p, small, most, parity, laid, pc, holds⟩ := within
+    exact ((serial i k most).spared t n _ holds op here).stores
+  | fresh _ _ _ idle | last _ idle | set _ _ _ _ _ idle | arrived _ _ _ _ _ _ _ idle | looked _ _ _ _ _ _ _ idle | ended _ idle =>
+    rw [idle] at here; cases here
+  | sent lane p a queue op' running act laid pc base place data alone effect =>
+    rw [alone, List.mem_singleton] at here
+    subst here
+    have known := (single i a (List.mem_of_getElem? act)).1
+    have atomic := (touch_uses base.alone place (fits.small _ known).2.2 (effect 0)).1
+    rintro _ _ _ _ _ ⟨entry, stored, -⟩
+    cases op with
+    | rmw | lanewise => simp [Pending.placed, Pending.stores] at stored
+    | _ => cases atomic
+
 theorem Stage.complete {C : Counters Group} {site : ι → Group × Fin waves} {prog : ι → List Act} {rank : ι → Nat → Nat × Nat}
     {work : ι → Nat → List (Instr × Nat)} {uses : ι → Nat → Space → Nat → Use → Prop} {inside : ι → Nat → Nat → Nat → Wave → Prop}
     (serial : ∀ i, ∀ k ≤ (prog i).length, Serial waves C (site i).1 (work i k) (uses i k) (inside i k)) (fits : C.Fits)
     (single : ∀ i, ∀ a ∈ prog i, a.Single C (site i).1) {i : ι} {k t : Nat} {m m' : Machine Group waves}
-    {agent : Machine.Agent Group waves} (range : C.InRange m)
+    {agent : Machine.Agent Group waves} (range : C.InRange m) (clean : C.Clean m)
     (stage : Stage C program (rank i) (work i) (inside i) (prog i) k t (m.wave (site i).1 (site i).2)) (acts : agent.Acts program m m')
-    (serves : agent.Serves (site i).1 (site i).2) : Turn (stages C program rank work inside site prog) i k t m m' := by
+    (serves : agent.Serves (site i).1 (site i).2) : Turn (stages C program rank work inside site prog) i k t m m' ∧ C.Clean m' := by
+  refine and_comm.1 ⟨Stage.cleans serial fits single clean stage acts serves, ?_⟩
   obtain ⟨before, op, after, rest, result, member, left, regs, status, pc', allowed, rfl⟩ := serves_takes acts serves
   have busy : (m.wave (site i).1 (site i).2).outstanding ≠ [] := by rw [member]; simp
   cases stage with
@@ -827,7 +877,7 @@ theorem Stage.complete {C : Counters Group} {site : ι → Group × Fin waves} {
     obtain ⟨positive, small, low⟩ := fits.small _ known
     obtain ⟨queue', op', -, effect', -, lands⟩ := touch_effect base.alone place low a.op (by cases a <;> simp [Act.op])
     obtain rfl : op' = op := by have := (effect' 0).symm.trans (effect 0); injection this
-    obtain ⟨memory, others, value, keeps⟩ := lands waves m _ (site i).2 rest result allowed own
+    obtain ⟨memory, others, value, keeps⟩ := lands waves m _ (site i).2 rest result allowed own fun home b small => (clean _ known home b small).current _
     rw [regs] at keeps
     rw [data] at memory
     set m' := m.complete (site i).1 (site i).2 op' rest result
@@ -1002,12 +1052,12 @@ theorem work_expected : WorkExpected := by
     have inCode : entry.1 ∈ workCode C (work i) 0 (prog i) := by rw [← codes]; exact List.mem_map_of_mem member
     exact work_positive C (work i) 0 (prog i) (fun k small => (serial i k (by simpa using small)).positive) _ inCode
   choose rank placed using ranks
-  refine ⟨stages C program rank work inside site prog, rfl, rfl, rfl, ⟨apart, fun o less => (fits.small o less).1, ready.zero, fun i => ?_, ?_, ?_, quiet, ?_⟩, ?_⟩
+  refine ⟨stages C program rank work inside site prog, rfl, rfl, rfl, ⟨apart, fun o less => (fits.small o less).1, ready.zero, ready.clean, fun i => ?_, ?_, ?_, quiet, ?_⟩, ?_⟩
   · exact (settle (prog := prog i) (serial i 0 (Nat.zero_le _)) (Nat.zero_le _) (ready.between i) (by decide) (placed i)).1
   · intro i k t w w' stage issue
     exact stage.issue (serial i) (sizes i) issue
-  · intro i k t m m' agent _ range stage acts serves
-    exact Stage.complete serial fits single range stage acts serves
+  · intro i k t m m' agent _ range clean stage acts serves
+    exact Stage.complete serial fits single range clean stage acts serves
   · intro i k t w stage
     exact stage.awake (serial i) (sizes i)
   · intro i k t w stage op member space byte
@@ -1102,7 +1152,8 @@ theorem work_ready_expected : WorkReadyExpected := by
   have blank (place : Nat) : (Memory.read (fun _ => 0) place).toNat = 0 := by
     rw [read_bytes _ _ 0 fun k _ => by interval_cases k <;> rfl]; rfl
   refine ⟨layout all, { global := fun _ => 0, lds := fun _ _ => 0, wave := fun g i => { regs := regs, pc := pc (g, i) } },
-    ⟨fun i => laid i, fun _ => ⟨rfl, rfl, ⟨0, ?_⟩, rfl⟩, fun o _ => ?_⟩, fun m m' agent _ acts none_ o _ => ?_⟩
+    ⟨fun i => laid i, fun _ => ⟨rfl, rfl, ⟨0, ?_⟩, rfl⟩, fun o _ => ?_, fun _ _ _ _ _ => Machine.settled_of_stale (fun _ _ _ _ => id) _⟩,
+    fun m m' agent _ acts none_ => ?_⟩
   · show ∀ other : Fin 64, regs.exec[other] = decide (other = 0)
     decide
   · unfold Counters.word Counters.memory
@@ -1110,6 +1161,13 @@ theorem work_ready_expected : WorkReadyExpected := by
   · have local_ := Machine.locality_expected Group waves _ m m' agent acts
     cases agent with
     | vm h j | lgkm h j _ | flat h j _ => exact absurd rfl (none_ (h, j))
-    | issue | barrier => exact word_same C local_.1 local_.2.1 o
+    | issue =>
+      refine ⟨fun o _ => word_same C local_.1 local_.2.1 o, ?_⟩
+      obtain ⟨-, -, rfl⟩ := acts
+      exact id
+    | barrier =>
+      refine ⟨fun o _ => word_same C local_.1 local_.2.1 o, ?_⟩
+      obtain ⟨-, -, rfl⟩ := acts
+      exact id
 
 end AMDGPU.Pipeline

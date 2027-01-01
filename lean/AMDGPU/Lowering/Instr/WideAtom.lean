@@ -143,4 +143,17 @@ theorem wide_atom_row_expected : WideAtomRowExpected Group waves := by
       change ((rest.regs.set (.v register r.exec _)).set (.v (register + 1) r.exec _)).vgpr index = _
       rw [vgpr_set_v, ite_eq_right outside.2, vgpr_set_v, ite_eq_right outside.1]
 
+/-- The bytes that an atomic operation writes, which runs lane by lane. -/
+theorem lanewise_writes {op : Atomic} {space : Space} {byte : Nat} (writes : (Pending.lanewise op).WritesAt space byte) :
+    space = op.space ∧ ∃ lane place, op.address? lane = some place ∧ place ≤ byte ∧ byte < place + op.size := by
+  obtain ⟨entry, member, near⟩ := writes
+  simp only [Pending.written] at member
+  by_cases same : op.space = space
+  · rw [ite_eq_left same] at member
+    obtain ⟨lane, -, found⟩ := List.mem_filterMap.mp member
+    obtain ⟨place, address, rfl⟩ := Option.map_eq_some_iff.mp found
+    exact ⟨same.symm, lane, place, address, near⟩
+  · rw [ite_eq_right same] at member
+    cases member
+
 end AMDGPU.Lowering.Rows

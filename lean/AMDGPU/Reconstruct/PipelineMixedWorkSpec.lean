@@ -65,6 +65,7 @@ structure Sectioned (program : Program) (C : Counters Group) (gate : Group → N
   laid : ∀ i, Lays program (start.wave (site i).1 (site i).2).pc (mixedCode C (first i) (rest i))
   between : ∀ i, Between 0 (start.wave (site i).1 (site i).2)
   zero : ∀ o < C.number, C.word start o = 0
+  clean : C.Clean start
   quiet : Quiet program C site start
 
 /-- Such a program follows its list, and uses no more than the work and the counters. -/
@@ -108,6 +109,6 @@ def SectionsReadyExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] [Fintype Group] (waves : Nat) (C : Counters Group) (first : Group × Fin waves → Section)
     (rest : Group × Fin waves → List Section), (∀ i, ∀ entry ∈ mixedCode C (first i) (rest i), 0 < entry.2) →
     ∃ (program : Program) (start : Machine Group waves), (∀ i, Lays program (start.wave i.1 i.2).pc (mixedCode C (first i) (rest i))) ∧
-      (∀ i : Group × Fin waves, Between 0 (start.wave i.1 i.2)) ∧ (∀ o < C.number, C.word start o = 0) ∧ Quiet program C id start
+      (∀ i : Group × Fin waves, Between 0 (start.wave i.1 i.2)) ∧ (∀ o < C.number, C.word start o = 0) ∧ C.Clean start ∧ Quiet program C id start
 
 end AMDGPU.Pipeline

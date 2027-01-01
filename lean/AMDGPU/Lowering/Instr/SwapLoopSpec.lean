@@ -85,14 +85,17 @@ structure SwapState (program : Program) (g : Group) (i : Fin waves) (c : SwapReg
   keeps : Keeps (start.wave g i).regs (m.wave g i).regs (c.old :: c.seen :: vregs)
     (c.p :: (c.p + 1) :: execReg :: (execReg + 1) :: sregs)
 
-/-- The whole row, for any number of tries. The words in `seen` at the start may be anything, since `cmpswap` compares them. After
+/-- The whole row, for any number of tries. The words in `seen` at the start may be anything, since `cmpswap` compares them. The
+words in memory are changed by atomic operations only. After
 each try the wave has left the loop, and then every lane has made its change exactly once, in one step, and `seen` has the word
 that it found. Or some lanes are still active at the top of the loop. A caller saves `EXEC` before the loop. -/
 def SwapLoopExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
   ∀ (program : Program) (g : Group) (i : Fin waves) (own : Space → Nat → Prop) (start : Machine Group waves) (c : SwapRegs)
     (compute : List Instr) (vregs sregs : List Nat) (valid : Regs → Prop) (change : Fin 64 → Word → Word → Prop)
     (top stop : Nat), Computes c compute vregs sregs valid change → LoopAt program top (c.turn compute) stop →
-    Rests g i top start → valid (start.wave g i).regs → (∃ lane : Fin 64, (start.wave g i).regs.exec[lane] = true) →
+    Rests g i top start → Fresh own g start → valid (start.wave g i).regs → (∃ lane : Fin 64, (start.wave g i).regs.exec[lane] = true) →
+    (∀ lane : Fin 64, (start.wave g i).regs.exec[lane] = true →
+      AlwaysClean program start c.space (wordPlace c.space (start.wave g i).regs c.addr lane)) →
     ∀ (tries issued : Nat) (m : Machine Group waves), Among program g i own start issued m →
       tries * ((c.turn compute).length + 1) ≤ issued →
       ∃ (used : Nat) (mid : Machine Group waves) (done : List (Fin 64 × Word)), used ≤ tries ∧

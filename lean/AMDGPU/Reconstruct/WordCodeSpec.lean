@@ -9,6 +9,10 @@ namespace AMDGPU.Lowering.Rows
 /-- Instructions take space, as all decoded ones do. -/
 def Positive (program : Program) : Prop := ∀ pc entry, program pc = some entry → 0 < entry.2
 
+/-- The wave has not yet been at the end of the code after step `k`. -/
+def NotYet {Group : Type} {waves : Nat} (g : Group) (i : Fin waves) (run : Nat → Machine Group waves) (k stop : Nat) (q : Nat) : Prop :=
+  ∀ b, k < b → b ≤ q → ¬Rests g i stop (run b)
+
 /-- The bytes of a word belong to `own`. -/
 def Owns (own : Space → Nat → Prop) (space : Space) (place : Nat) : Prop := ∀ k < 4, own space (place + k)
 
@@ -20,6 +24,8 @@ structure Totals {Group : Type} {waves : Nat} (run : Nat → Machine Group waves
   word : ∀ k, counter (run k) place = total k % 2 ^ 32
   rises : ∀ k, total k ≤ total (k + 1)
   slow : ∀ k, total (k + 1) < total k + 2 ^ 32
+  /-- Only atomic operations change the word, so every workgroup finds its last value. -/
+  settled : ∀ k, ∀ b < 4, (run k).Settled (place + b)
 
 /-- The two numbers are close enough to be compared by the sign of the difference of their words. -/
 def NearCount (a b : Nat) : Prop := a < b + 2 ^ 31 ∧ b < a + 2 ^ 31

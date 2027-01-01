@@ -71,15 +71,18 @@ taskset -c 0-3 nice -n 19 python3 scripts/lint/coverage.py --proofs "$proof_chec
 - `served` 结果没有列差异，或有差异却记 `pass`。
 - 某类的一个范围同时包含合同的架构、Goal 和 kernel，而合同没有列出该类。
 - 合同列出了一类，而该类没有这样的范围。
-- Goal 在说明页或 `unwritten.json` 中出现，却没有任何条目同时符合合同的架构和 kernel。
+- [required.py](../../scripts/lint/required.py) 没有合同的架构、kernel 和 Goal 的条目。
+- 说明页和 `unwritten.json` 与 `required.py` 不一致，缺少或多出都报错。
 
 一行有多个配置时，每个配置的合同单独检查，一个配置列出的类不能抵消另一个配置的遗漏。任一配置有差异，整行就按差异处理。
 
 每类差异在 `differences/` 有两个文件。`<类>.md` 是中文说明，`<类>.json` 的字段为 `title`、`modules`（范围的 Lean 定义）和 `scopes`。每个范围写明 `targets`、`goals`、`kernels`、`included`、`excluded`。同一架构、Goal 和 kernel 在一类内只能属于一个范围。合同的命题模块必须导入这些范围定义。
 
-已知但还没有说明页的差异登记在 `differences/unwritten.json`，每条原因写明 `targets`、`goals`、`kernels`。符合条目的合同不得记为 `pass` 或 `approved`。
+已知但还没有说明页的差异登记在 `differences/unwritten.json`。每条以短名为键，`reason` 写原因，`scopes` 列出若干组 `targets`、`goals`、`kernels`。符合条目的合同不得记为 `pass` 或 `approved`，可以记为 `review`。
 
-`kernels` 是 `<provider>/<kernel>` 的列表，与证书目录同名。还没有证书的路线用官方符号名。名字必须出现在 [isa-kernels.tsv](evidence/isa-kernels.tsv)，或列在差异检查的 `UNCAPTURED` 中，后者是没有采集的 AITER 代码对象的符号。
+`required.py` 按 kernel 分组，固定每个架构、kernel 和 Goal 必须出现的差异类别，以及用 `?短名` 表示的 `unwritten.json` 条目。同一 kernel 和 Goal 的多行相加。改动页面范围、把 kernel 换成另一个名字、删除一页或一条 `unwritten.json` 条目，都须同时修改这张表，由合同评审核对。写成新页面时，把表中的 `?短名` 换成类名。登记没有差异的证书前，先为它加一个空字符串条目。
+
+`kernels` 是 `<provider>/<kernel>` 的列表，与证书目录同名。还没有证书的路线用官方符号名。名字必须在 `required.py` 的 `KERNELS` 中，那里还写明它的架构。检查逐个确认该架构的 [isa-kernels.tsv](evidence/isa-kernels.tsv) 有同一提供方的这个符号，没有采集的 AITER 代码对象列在差异检查的 `UNCAPTURED` 中。一个范围同时列出两个架构的 kernel 时，每个 kernel 只在自己的架构上生效。
 
 批准记录 `approvals/<类>.json` 只由用户填写，字段如下。
 
@@ -93,7 +96,7 @@ taskset -c 0-3 nice -n 19 python3 scripts/lint/coverage.py --proofs "$proof_chec
 
 摘要覆盖说明页、JSON、范围的 Lean 定义，以及这些定义从 `specs/` 和 `lean/` 导入的全部模块。任一内容变化后批准失效，检查报错，相关行须改回 `review`，由用户重新审批。后续加入的证明不影响摘要。
 
-[差异检查](../../scripts/lint/differences.py) 核对记录的完整性、日期、范围和摘要，并打印用户原话和最后修改该记录的提交。它有三个限制。它无法确认记录由谁写入，由用户核对原话和提交历史。`unwritten.json` 不在摘要内，条目只能在对应差异写成说明页后移出，由合同评审核对每次删改。摘要只锁定范围定义，命题模块在批准后仍可修改，所以登记时由合同评审核对命题恰好只排除了批准的部分。
+[差异检查](../../scripts/lint/differences.py) 核对记录的完整性、日期、范围和摘要，并打印用户原话和最后修改该记录的提交。它有三个限制。它无法确认记录由谁写入，由用户核对原话和提交历史。`unwritten.json` 和 `required.py` 不在摘要内，两者同时删改时检查不会报错，由合同评审核对每次删改。摘要只锁定范围定义，命题模块在批准后仍可修改，所以登记时由合同评审核对命题恰好只排除了批准的部分。
 
 ### 指令行的设备用例
 

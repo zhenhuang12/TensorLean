@@ -311,6 +311,16 @@ ASM 前向和 `dqdkdv` 的 LDS 大小固定，随长度变化的是主循环次�
 | `carry` | K 的第 5 条序列从 4294966784 字节处开始，头步长 256 字节 | 头 0、1 正确，头 2、3 的 LSE 误差为 1.5e-2、1.9e-2 |
 | `delta` | O 或 dO 的第 5 条序列从 `2^32` 字节处开始 | Delta 误差为 1.36、1.40。第 4 条序列从 3221225472 字节处开始，结果正确 |
 
+## 空行、头维度与反例启动的实测
+
+环境同上，容器内存上限改为 160 GB。脚本和全部结果在 [edge-launches-gfx942.zip](edge-launches-gfx942.zip)。`probe7.py` 测没有可见 key 的行和 `d ≠ d_v`，`probe8.py`、`probe9.py` 测 PTX 反例行的启动。用环境变量 `ONLY` 选择用例，不设时运行全部。
+
+| 内容 | 结果文件 | 说明 |
+| --- | --- | --- |
+| 空行 | `report7a.jsonl`、`report7b.jsonl` | 见 [keyless-rows.md](../differences/keyless-rows.md)。`report7b` 的三个 `ck-d*` 用例因脚本参数错误没有结果 |
+| CK 确定性反向，`(d, d_v)` = (128, 128)、(128, 96)、(96, 128)，200 × 330 | `report7c.jsonl` | dQ、dK、dV 相对误差都在 6.1e-3 至 6.2e-3 |
+| 反例行的启动 | `report8.jsonl`、`report9.jsonl` | `report8` 的 `asm-no-keys` 因脚本参数错误没有启动，以 `report9` 为准 |
+
 ## 未查明
 
 - gfx950 的边界行为只由源码得出，实测限于 [capture-paths.md](capture-paths.md) 的用例。

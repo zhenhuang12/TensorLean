@@ -1,5 +1,5 @@
 import AMDGPU.Lowering.Instr.Phase
-import AMDGPU.Reconstruct.Frame
+import AMDGPU.Reconstruct.Coherence
 import AMDGPU.Reconstruct.HandOffSpec
 import AMDGPU.Reconstruct.PipelineRun
 
@@ -26,23 +26,25 @@ variable {Group : Type} [DecidableEq Group] {waves : Nat} {program : Program}
 /-- A byte that a step changes is written by an operation that completes in it. -/
 theorem changed_step {m m' : Machine Group waves} (step : m.Step program m') {g : Group} {space : Space} {byte : Nat}
     (changed : m'.memory g space byte ≠ m.memory g space byte) : ∃ h i, (space = .lds → h = g) ∧ m'.wave h i ≠ m.wave h i ∧
-      ∃ op ∈ (m.wave h i).outstanding, op.WritesAt space byte ∧ ¬Leaves Group waves op space byte := by
+      ∃ op ∈ (m.wave h i).outstanding, op.WritesAt space byte ∧
+        ((space = .global → m.Settled byte) → ¬Leaves Group waves op space byte) := by
   have wrote {h i op rest result} (member : op ∈ (m.wave h i).outstanding) (shorter : rest.outstanding.length < (m.wave h i).outstanding.length)
       (chosen : m.Allows h op result) (same' : m' = m.complete h i op rest result) : ∃ h i, (space = .lds → h = g) ∧ m'.wave h i ≠ m.wave h i ∧
-        ∃ op ∈ (m.wave h i).outstanding, op.WritesAt space byte ∧ ¬Leaves Group waves op space byte := by
+        ∃ op ∈ (m.wave h i).outstanding, op.WritesAt space byte ∧
+        ((space = .global → m.Settled byte) → ¬Leaves Group waves op space byte) := by
     subst same'
     have moved : (m.complete h i op rest result).wave h i ≠ m.wave h i := fun same => by
       rw [Machine.complete_self] at same
       exact absurd (congrArg (fun w => w.outstanding.length) same) (Nat.ne_of_lt shorter)
     cases space with
     | global =>
-      refine ⟨h, i, nofun, moved, op, member, ?_, fun leaves => changed (leaves m h i rest result chosen)⟩
+      refine ⟨h, i, nofun, moved, op, member, ?_, fun settled leaves => changed (leaves.2 m h i rest result chosen settled)⟩
       by_contra apart
-      exact changed (Pending.land_apart (chosen.order .global) m.global apart)
+      exact changed (chosen.kept apart)
     | lds =>
       by_cases group : g = h
       · subst group
-        refine ⟨g, i, fun _ => rfl, moved, op, member, ?_, fun leaves => changed (leaves m g i rest result chosen)⟩
+        refine ⟨g, i, fun _ => rfl, moved, op, member, ?_, fun settled leaves => changed (leaves.2 m g i rest result chosen settled)⟩
         by_contra apart
         exact changed ((congrFun (Function.update_self ..) byte).trans (Pending.land_apart (chosen.order .lds) (m.lds g) apart))
       · exact absurd (congrFun (Function.update_of_ne group ..) byte) changed
@@ -162,15 +164,19 @@ theorem remote_expected : RemoteExpected := by
   refine ⟨fun n => (follow obeys E n).1, follow_run obeys E, fun n => (follow obeys E n).2.stage, ?_⟩
   intro i k j l space byte use shared read apart others
   refine ⟨fun n past => not_yet (ordered_expected _ _ P plan _ (follow_reachable obeys E n)).2.2.2 apart past, ?_⟩
-  intro n later arrived after before
+  intro n later arrived after before settled
   induction later, after using Nat.le_induction with
-  | base => rfl
+  | base => exact ⟨rfl, settled⟩
   | succ later after ih =>
     have still := (follow_grows obeys E j (Nat.le_succ later)).trans before
-    refine Eq.trans ?_ (ih still)
-    by_contra changed
-    obtain ⟨h, w, shared', -, op, member, writes, moves⟩ := changed_step (E.step later) changed
-    exact moves (between obeys plan covers E read _ others (arrived.trans_le (follow_grows obeys E i after)) still h w shared' op member writes)
+    obtain ⟨same, settled⟩ := ih still
+    refine ⟨Eq.trans ?_ same, fun global => (settled global).step (E.step later) fun h w op member stores => ?_⟩
+    · by_contra changed
+      obtain ⟨h, w, shared', -, op, member, writes, moves⟩ := changed_step (E.step later) changed
+      exact moves settled (between obeys plan covers E read _ others (arrived.trans_le (follow_grows obeys E i after)) still h w shared' op member writes)
+    · subst global
+      exact (between obeys plan covers E read _ others (arrived.trans_le (follow_grows obeys E i after)) still h w nofun op member
+        stores.writes).1 rfl stores
 
 theorem hand_off_expected : HandOffExpected := by
   intro Group _ waves ι _ _ program start S P uses obeys plan covers run E
@@ -228,16 +234,37 @@ theorem add_zero_expected : AddZeroExpected := by
   have inside {order : List (Fin 64)} (perm : order.Perm ((List.finRange 64).filter fun lane => r.exec[lane] && (location.address 0)[lane].isSome)) :
       ∀ lane ∈ order, (r.vgpr blank)[lane] = 0 := fun lane member =>
     zeros lane (Bool.and_eq_true_iff.mp (List.mem_filter.mp (perm.mem_iff.mp member)).2).1
-  refine ⟨op, effect, fun space byte m g i rest result allowed => ?_, fun m g i rest result allowed lane place on at_ => ?_⟩
-  · obtain ⟨order, perm, memory, other, -, -, -⟩ := lands m g i rest result allowed
+  have form : op = (atomicOf r location .add (some dst) blank 0).pending := by
+    simp only [Instr.effect, located, Location.issue, queued] at effect
+    exact (Effect.memory.inj effect).2.symm
+  refine ⟨op, effect, fun space byte => ⟨fun _ stores => ?_, fun m g i rest result allowed settled => ?_⟩,
+    fun m g i rest result allowed lane place on at_ current => ?_⟩
+  · obtain ⟨entry, member, -⟩ := stores
+    rw [form] at member
+    cases member
+  · obtain ⟨memory, order, finds, -, perm, lands, other, -, -, -⟩ := lands m g i rest result allowed
     by_cases same : space = location.space
-    · rw [same, memory, turns_zero r _ blank _ _ (inside perm)]
+    · rw [same, lands, turns_zero r _ blank _ _ (inside perm)]
+      have here : op.space = location.space := by rw [form]; rfl
+      rcases finds byte with now | ⟨global, -, held⟩
+      · rw [now, here]
+      · rw [here] at global
+        rw [global]
+        exact (settled (same.trans global)).held held
     · rw [other space same]
-  · obtain ⟨order, perm, -, -, -, values, -⟩ := lands m g i rest result allowed
+  · obtain ⟨memory, order, finds, -, perm, -, -, -, values, -⟩ := lands m g i rest result allowed
     refine (values dst rfl lane).trans ?_
     rw [ite_eq_left on, at_]
     dsimp only
     rw [turns_zero r _ blank _ _ fun other member => inside perm other ((List.takeWhile_sublist _).subset member)]
+    have here : op.space = location.space := by rw [form]; rfl
+    refine read_bytes _ _ _ fun k small => ?_
+    rw [Memory.wordByte_read _ _ _ small]
+    rcases finds (place + k) with now | ⟨global, -, held⟩
+    · rw [now, here]
+    · rw [here] at global
+      rw [global]
+      exact current global k small _ held
 
 end Pipeline
 

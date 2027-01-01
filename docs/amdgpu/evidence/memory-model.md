@@ -38,6 +38,7 @@ LLVM 的结论是编译器采用的规则。编译器对两个目标生成相同
 | 不同 L1 的操作可在 L2 前重排 | `Visible` 允许看到未完成的写入 | [AMDGPUUsage.md:10772](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10772-L10778) | 没有 gfx950 专门的说明 | 见假设 2 |
 | 标量 L1 与向量 L1 不一致 | `Cache.scalar` 的旧值从不清除 | [AMDGPUUsage.md:10760](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10760-L10763) | 没有 gfx950 专门的说明 | 模型取更弱的保证，不依赖一致性 |
 | 全局原子操作绕过 L1，`sc0` 表示返回旧值，`sc1` 为 0 时作用域为设备 | 原子操作读写当前内存，完成时不清除旧值 | [AMDGPUUsage.md:10755](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10755-L10758)，CDNA3 9.1.10.2 | CDNA4 9.1.10.2，[SIMemoryLegalizer.cpp:1079](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIMemoryLegalizer.cpp#L1079-L1093) | 9.1.10 一致 |
+| 普通写入完成后只到本 workgroup 的 L2，`buffer_wbl2 sc1` 完成后其他 workgroup 才一定读到 | `Cache.l2`、`Cache.memory`、`Machine.found`、`Cleans`，命题见 [MachineCoherenceSpec.lean](../../../lean/AMDGPU/Semantics/MachineCoherenceSpec.lean) | CDNA3 4.4、9.1.10.2 表 50，[AMDGPUUsage.md:10797](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10797-L10808) | CDNA4 4.4、9.1.10.2 表 51，[SIMemoryLegalizer.cpp:1342](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIMemoryLegalizer.cpp#L1342-L1351) | 无 |
 | `s_barrier` 不等待计数器，只等尚未结束的 wave | `Issue.barrier`、`Step.release` | CDNA3 4.3、`S_BARRIER` | CDNA4 4.3、`S_BARRIER` | 4.3 一致 |
 | `s_endpgm` 先等待所有计数器 | `Issue.exit` 要求没有未完成操作 | CDNA3 `S_ENDPGM` | CDNA4 `S_ENDPGM` | 无 |
 | `flat` 操作同时计入两个计数器，只能等待到零 | `Queue.flat`、`Step.completeFlat`、`Wave.waited`，命题见 [MachineFlatSpec.lean](../../../lean/AMDGPU/Semantics/MachineFlatSpec.lean) | CDNA3 10.2 | CDNA4 10.2，[SIInsertWaitcnts.cpp:2863](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIInsertWaitcnts.cpp#L2863-L2876) | 10.2 一致 |
@@ -163,6 +164,30 @@ LLVM 直接依赖这一点。两个目标都从 `FeatureGFX9` 得到 `FeatureVme
 机器模型不含 `TG_SPLIT` 模式。该模式允许一个工作组的 wave 位于不同 CU，此时不能使用 LDS 和 `s_barrier`，组内也不再共用 L1（[AMDGPUUsage.md:7833](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L7833-L7836)，[AMDGPUUsage.md:10747](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10747-L10751)）。模型中组内可见性的规则在该模式下不成立。
 
 启动检查因此必须拒绝 `compute_pgm_rsrc3` 第 16 位为 1 的描述符。[Launch.lean](../../../lean/AMDGPU/Frontend/Launch.lean) 的 `modes` 含 `TG_SPLIT` 一项，要求该位为 0，不满足时 `Launch.check` 失败。它由提交 `d80d2f0` 加入。
+
+## 跨 workgroup 的 release 与 acquire
+
+| 步骤 | gfx942 | gfx950 |
+| --- | --- | --- |
+| release，写入方在发出信号之前 | `buffer_wbl2 sc1`，`s_waitcnt vmcnt(0)`。CDNA3 表 50：`SC1=1`、`SC0=0` 时，有多个 L2 则写回脏数据 | 指令相同。CDNA4 表 51 |
+| acquire，读取方看到信号之后 | `s_waitcnt vmcnt(0)`，`buffer_inv sc1`。CDNA3 表 51：`SC1=1` 时清除 CU 缓存，有多个 L2 则同时清除其中不保持一致的行 | 指令相同。CDNA4 表 52 |
+| 读取方只用原子操作时 | 只需要 release。原子操作绕过 L1 | 同左 |
+
+两个目标由 `SIMemoryLegalizer.cpp` 的同一份代码生成这两条指令。`SC1=0` 时它们在非 `TG_SPLIT` 模式下不起作用，所以解码为 `nop`。`InstrFormsSpec.ChangedBitExpected` 检查改变 `SC1` 会得到另一条指令。
+
+`MachineCoherenceSpec.lean` 的命题由 `Reconstruct/CoherenceProof.lean` 证明。
+
+| 命题 | 内容 | gfx942 用例 |
+| --- | --- | --- |
+| `OldValueExpected` | 没有写回时，其他 workgroup 的原子操作允许读到旧值 | `handoff`，异 XCC 的 96000 对中 70459 次旧值 |
+| `WriteBackExpected` | 写入方写回后，所有 workgroup 的原子操作只读到新值 | `handoff_writeback`，0 次 |
+| `InvalidateExpected` | 已写回且读取方执行 `buffer_inv sc1` 后，普通读取只得到新值或未完成写入的值 | `load_synchronized`，0 次 |
+| `OldLoadExpected` | 读取方没有执行 `buffer_inv sc1` 时，普通读取允许得到旧值 | `load`、`load_writeback`，全部为旧值 |
+| `OverwriteExpected` | 两个 workgroup 先后写同一字，中间没有写回时终态可以是先写的值，有写回时只能是后写的值 | `overwrite` 3481 次，`overwrite_writeback` 0 次 |
+| `OwnAtomicExpected` | workgroup 自己的原子操作不会漏掉本组已完成的写入 | `own_atomic`，0 次 |
+| `SampleExpected` | 一个字、两个 workgroup 的具体程序，用充要条件列出每种情况允许的值。写入方写回后只剩新值，读取方写回或失效都不能排除旧值 | `handoff` 系列 |
+
+用例在 [isa_memory.py](../../../tests/amdgpu/isa_memory.py)，结果在 [memory-gfx942.json](shared/memory-gfx942.json)，主机为 smc300x-ccs-aus-a16-40 的 GPU 7。gfx950 只测过 `cluster_sync` 和 `cluster_sync_writeback`，`isa_memory.py` 尚未在 gfx950 上运行。
 
 ## 派发结束后的写回
 

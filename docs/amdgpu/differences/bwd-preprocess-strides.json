@@ -19,7 +19,7 @@
         "AITER/_bwd_preprocess"
       ],
       "included": "传给 kernel 的全部步长和长度都在 32 位有符号数范围内。",
-      "excluded": "有步长不小于 2^31 的启动。"
+      "excluded": "有步长或长度参数不小于 2^31 的启动。"
     }
   }
 }

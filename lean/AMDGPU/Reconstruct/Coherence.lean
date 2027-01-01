@@ -28,6 +28,18 @@ theorem Settled.held {m : Machine Group waves} {byte : Nat} (settled : m.Settled
   · exact settled.2 _ old
   · exact (settled.1 _ _ dirty).elim
 
+theorem Settled.current {m : Machine Group waves} {byte : Nat} (settled : m.Settled byte) (g : Group) : m.Current g byte :=
+  fun _ => settled.held
+
+theorem Settled.private {m : Machine Group waves} {byte : Nat} (settled : m.Settled byte) (g : Group) : m.Private g byte :=
+  ⟨fun h value dirty => (settled.1 h value dirty).elim, fun value old => .inl (settled.2 value old)⟩
+
+theorem Private.current {m : Machine Group waves} {g : Group} {byte : Nat} (mine : m.Private g byte) : m.Current g byte := by
+  rintro value (now | ⟨clean, old⟩ | ⟨h, dirty⟩)
+  · exact now
+  · exact (mine.behind value old).resolve_right fun ⟨own, dirty⟩ => clean own dirty
+  · exact (mine.own h value dirty).2
+
 theorem Settled.stays {m : Machine Group waves} {byte : Nat} (settled : m.Settled byte) {memory : Memory}
     (leaves : m.Leaves memory) : memory byte = m.global byte := by
   obtain ⟨order, each⟩ := leaves (byte / 4)
@@ -59,9 +71,9 @@ theorem Allows.found {m : Machine Group waves} {g : Group} {op : Pending} {resul
       exact (settled atomic byte writes).held held
 
 theorem Finds.eq {m : Machine Group waves} {g : Group} {op : Pending} {memory : Memory} (finds : m.Finds g op memory)
-    (settled : ∀ byte, op.WritesAt .global byte → m.Settled byte) : memory = m.memory g op.space :=
+    (current : ∀ byte, op.WritesAt .global byte → m.Current g byte) : memory = m.memory g op.space :=
   funext fun byte => (finds byte).elim id fun ⟨space, writes, held⟩ => by
-    rw [space]; exact (settled byte writes).held held
+    rw [space]; exact current byte writes _ held
 
 theorem Allows.finds {m : Machine Group waves} {g : Group} {op : Pending} {result : Completion}
     (allowed : m.Allows g op result) : m.Finds g op (m.found g op result op.space) := by
@@ -175,6 +187,48 @@ theorem Tidy.complete {m : Machine Group waves} {g : Group} {i : Fin waves} {op 
       · exact (cleans never).elim
       · rw [same]
         exact (tidy.behind value old).imp id fun ⟨h, own, dirty⟩ => ⟨h, own, (keeps h own).mpr dirty⟩
+
+/-- Operations other than plain stores keep a byte that every workgroup finds. -/
+theorem Settled.complete {m : Machine Group waves} {g : Group} {i : Fin waves} {op : Pending} {rest : Wave}
+    {result : Completion} {byte : Nat} (settled : m.Settled byte) (allowed : m.Allows g op result)
+    (plain : ¬op.StoresAt .global byte) : (m.complete g i op rest result).Settled byte := by
+  refine ⟨?_, ?_⟩
+  · rintro h value (⟨-, stores, -⟩ | ⟨dirty, -⟩)
+    · exact plain stores
+    · exact settled.1 h value dirty
+  · rintro value ⟨_, ⟨stores, -⟩ | ⟨-, dirty⟩ | ⟨silent, -, old⟩⟩
+    · exact (plain stores).elim
+    · exact (settled.1 _ _ dirty).elim
+    · exact (settled.2 value old).trans (allowed.kept silent).symm
+
+/-- So do steps without a plain store to the byte. -/
+theorem Settled.step {program : Program} {m m' : Machine Group waves} {byte : Nat} (settled : m.Settled byte)
+    (step : m.Step program m') (plain : ∀ h j, ∀ op ∈ (m.wave h j).outstanding, ¬op.StoresAt .global byte) : m'.Settled byte := by
+  cases step with
+  | issue | release => exact settled
+  | completeVm h j head allowed => exact settled.complete allowed (plain h j _ (by simp [Wave.outstanding, head]))
+  | completeLgkm h j split _ allowed | completeFlat h j split allowed =>
+    exact settled.complete allowed (plain h j _ (by simp [Wave.outstanding, split]))
+
+/-- The operations of a workgroup keep the bytes that only it stores to. -/
+theorem Private.complete {m : Machine Group waves} {g : Group} {i : Fin waves} {op : Pending} {rest : Wave}
+    {result : Completion} {byte : Nat} (mine : m.Private g byte) (allowed : m.Allows g op result) :
+    (m.complete g i op rest result).Private g byte := by
+  refine ⟨?_, ?_⟩
+  · rintro h value (⟨same, -, now⟩ | ⟨dirty, kept⟩)
+    · exact ⟨same, now⟩
+    · obtain ⟨same, now⟩ := mine.own h value dirty
+      exact ⟨same, now.trans (allowed.kept fun writes => kept ⟨same, .inl writes⟩).symm⟩
+  · rintro value ⟨_, ⟨stores, -⟩ | ⟨cleans, dirty⟩ | ⟨silent, dirty, old⟩⟩
+    · exact .inr ⟨_, .inl ⟨rfl, stores, rfl⟩⟩
+    · by_cases writes : op.WritesAt .global byte
+      · exact absurd cleans.1 fun same => by
+          subst same
+          obtain ⟨_, member, _⟩ := writes
+          cases member
+      · exact .inl ((mine.own g value dirty).2.trans (allowed.kept writes).symm)
+    · rw [show (m.complete g i op rest result).global byte = m.global byte from allowed.kept silent]
+      refine (mine.behind value old).imp id fun ⟨own, held⟩ => ⟨own, .inr ⟨held, fun ⟨_, either⟩ => either.elim silent dirty⟩⟩
 
 theorem left_expected : LeftExpected := by
   intro Group _ waves program start m reachable byte settled memory leaves changed

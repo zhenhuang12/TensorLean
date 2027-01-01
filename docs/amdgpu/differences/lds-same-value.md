@@ -2,7 +2,7 @@
 
 状态由 `python3 scripts/lint/differences.py` 显示。涉及 FlashAttention-2 的 12 个 Goal，只针对下表列出的实现的证书。
 
-请你审批的是「没有数据竞争」在 AMD 上的陈述方式。命题允许同一工作组的两个 wave 同时向同一 LDS 地址写入同一个数，其他竞争一律禁止。不排除任何输入。「同一个数」的 Lean 定义是 [Float32Same.lean](../../../lean/AMDGPU/Semantics/Float32Same.lean) 的 `F32.SameNumber`：两个 binary32 数逐位相同，或者都是 NaN。本页的摘要锁定这个定义。同一地址、同一宽度、都不读取三项条件写在机器模型 [MachineRun.lean](../../../lean/AMDGPU/Semantics/MachineRun.lean) 的 `Pending.SameWord` 中，不在摘要内，由合同评审核对。
+请你审批的是「没有数据竞争」在 AMD 上的陈述方式。命题允许同一工作组的两个 wave 同时向同一 LDS 地址写入同一个数，其他竞争一律禁止。不排除任何输入。`_bwd_preprocess` 的首批两份证书（gfx950 `9367e91f`、gfx942 `bcc995a5`）证明的是更强的结论，即完全没有竞争。放宽的形式用于其余证书和合并全部证书的 `Served`。「同一个数」的 Lean 定义是 [Float32Same.lean](../../../lean/AMDGPU/Semantics/Float32Same.lean) 的 `F32.SameNumber`：两个 binary32 数逐位相同，或者都是 NaN。本页的摘要锁定这个定义。同一地址、同一宽度、都不读取三项条件写在机器模型 [MachineRun.lean](../../../lean/AMDGPU/Semantics/MachineRun.lean) 的 `Pending.SameWord` 中，不在摘要内，由合同评审核对。
 
 本页只处理这一个原因。同一个 Goal 的其他差异另行提交，全部获批后才能登记为「用户已批准的差异」。
 
@@ -36,7 +36,7 @@ Triton 编译的 kernel 在汇总或转置数据时，让多个 wave 把同一�
 
 | 范围 | 实现 | Goal | 命题中的写入比较方式 |
 | --- | --- | --- | --- |
-| `fa2-delta` | AITER `_bwd_preprocess` | `d091f5de45`、`sm100_2f93d3fb32`、`sm100_f64cc1f00b`、`sm90_0fe11858d3` | binary32 数 |
+| `fa2-delta` | AITER `_bwd_preprocess` | `d091f5de45`、`sm100_2f93d3fb32`、`sm100_f64cc1f00b`、`sm90_0fe11858d3` | 首批两份证书没有任何竞争。其余证书和 `Served` 按 binary32 数比较 |
 | `fa2-backward` | AITER `bwd_kernel_fused_noncausal` | `cc284c516e`、`sm100_007c00fefd`、`sm100_f1c1de48c8`、`sm90_2547bedbce`、`sm100_5be3ae0a6d`、`sm100_c537daee20`、`sm90_1eb1a555e6`、`sm90_4c8bf76e69` | `safe` 要求每一位相同，`results` 允许任一格式的数 |
 
 gfx950 与 gfx942 相同。`dq_convert` 和定长 `attn_fwd` 的证书证明没有任何竞争，不在本页。

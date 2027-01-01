@@ -440,12 +440,12 @@ theorem Transfer.piece_step {c : Transfer} {r : Regs} (apart : c.Apart) (load fi
   · have value := written lane (here on)
     beta_reduce at value
     rw [placed' on.1, Option.getD_some] at value
-    rw [done₂.same' _ _ (owned on)]
+    rw [(done₂.same' _ _ (owned on)).1]
     exact either value (·.later (reach₃.trans reach₄)) id
-  · rw [done₂.same' _ _ mine]
+  · rw [(done₂.same' _ _ mine).1]
     have same : at₂.memory g space byte = m.memory g space byte := by
-      rw [done₂.same _ _ mine, after₃.same _ _ mine, done₁.same' _ _ mine, memory₁, done₁.same _ _ mine,
-        after₁.same _ _ mine]
+      rw [(done₂.same _ _ mine).1, (after₃.same _ _ mine).1, (done₁.same' _ _ mine).1, memory₁, (done₁.same _ _ mine).1,
+        (after₁.same _ _ mine).1]
     by_cases equal : space = toSpace
     · subst equal
       refine (away byte fun other on => ?_).trans same
@@ -511,8 +511,8 @@ theorem tensor_row_expected : TensorRowExpected Group waves := by
         else value = 0) byte (start.memory g toSpace byte) (m.memory g toSpace byte)) ∧
     ∀ byte, own fromSpace byte → m.memory g fromSpace byte = start.memory g fromSpace byte) m₀ ?_ ?_).append
       fun m₁ reach₁ holds => ?_
-  · exact ⟨after₀.regs ▸ kept₀, fun byte mine => .inl ⟨fun _ member => absurd member List.not_mem_nil, after₀.same _ _ mine⟩,
-      fun byte mine => after₀.same _ _ mine⟩
+  · exact ⟨after₀.regs ▸ kept₀, fun byte mine => .inl ⟨fun _ member => absurd member List.not_mem_nil, (after₀.same _ _ mine).1⟩,
+      fun byte mine => (after₀.same _ _ mine).1⟩
   · rintro done ⟨lane, p⟩ rest split m reached ⟨kept, landed, same⟩
     have member : (lane, p) ∈ c.items := by rw [split]; simp
     refine (Transfer.piece_step apart load fill lane p (Transfer.item_piece member) m kept
@@ -528,9 +528,9 @@ theorem tensor_row_expected : TensorRowExpected Group waves := by
   · obtain ⟨kept, landed, same⟩ := holds
     obtain ⟨r₂, run₂, exec, keeps⟩ := Transfer.kept_end kept
     refine (Performs.run run₂).weaken fun m₂ reach₂ after₂ => ?_
-    refine ⟨fun byte mine => ?_, fun byte mine => (after₂.same _ _ mine).trans (same byte mine), by rw [after₂.regs, exec],
+    refine ⟨fun byte mine => ?_, fun byte mine => ((after₂.same _ _ mine).1).trans (same byte mine), by rw [after₂.regs, exec],
       by rw [after₂.regs]; exact keeps⟩
-    rw [after₂.same _ _ mine]
+    rw [(after₂.same _ _ mine).1]
     refine (landed byte mine).imp id fun ⟨done, item, rest, split, wrote, last, holds⟩ =>
       ⟨done, item, rest, split, wrote, last, either holds (·.later reach₂) id⟩
 

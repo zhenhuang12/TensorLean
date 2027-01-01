@@ -18,6 +18,7 @@ import AMDGPU.Lowering.Instr.HalfOrderSpec
 import AMDGPU.Lowering.Instr.LaunchRowsSpec
 import AMDGPU.Lowering.Instr.MagnitudeRowsSpec
 import AMDGPU.Lowering.Instr.ConvertSatSpec
+import AMDGPU.Reconstruct.NumberedCodeSpec
 import AMDGPU.Lowering.Instr.MathRowsSpec
 import AMDGPU.Lowering.Instr.MatrixRowsSpec
 import AMDGPU.Lowering.Instr.SwapLoopSpec
@@ -179,7 +180,11 @@ def text (label : String) : Instr → Option String
     some ("s_waitcnt " ++ String.intercalate " " (vector ++ if lgkm then ["lgkmcnt(0)"] else []))
   | .smov dst src => some s!"s_mov_b32 {scalar dst}, {ssrc src}"
   | .smov64 dst src => do some s!"s_mov_b64 {pair dst}, {← ssrc64 src}"
+  | .sop2 .addU32 dst a b => some s!"s_add_u32 {scalar dst}, {ssrc a}, {ssrc b}"
+  | .sop2 .andB32 dst a b => some s!"s_and_b32 {scalar dst}, {ssrc a}, {ssrc b}"
+  | .sop2 .orB32 dst a b => some s!"s_or_b32 {scalar dst}, {ssrc a}, {ssrc b}"
   | .sop2 .subU32 dst a b => some s!"s_sub_u32 {scalar dst}, {ssrc a}, {ssrc b}"
+  | .scselect32 dst a b => some s!"s_cselect_b32 {scalar dst}, {ssrc a}, {ssrc b}"
   | .sop2 .lshlB32 dst a b => some s!"s_lshl_b32 {scalar dst}, {ssrc a}, {ssrc b}"
   | .sop2 .minU32 dst a b => some s!"s_min_u32 {scalar dst}, {ssrc a}, {ssrc b}"
   | .sand64 dst a b => do some s!"s_and_b64 {pair dst}, {← ssrc64 a}, {← ssrc64 b}"
@@ -733,6 +738,14 @@ def main (arguments : List String) : IO Unit := do
   let barrier : CountRegs := { blank := 44, limit := 43, addr := 42, old := 46, expected := 51, s := 54, t := 55, base := 50 }
   printLoop "count_sync" (padded target (arriveCode (some 46) 43 42 ++ barrier.origin 2) ++ [.nop 1])
     (barrier.turn ++ [.cbranch .scc1 0]) [.nop 1]
+  -- `barrier.sync id` without a count for four warps, whose words are at the start of LDS, and the end of a warp. A zero in `v44`.
+  let words : WarpRegs := { blank := 44, addr := 42, value := 46, want := 51, t := 54, low := 55, flag := 56, base := 0 }
+  for warp in List.range 4 do
+    let arrival ← printAll "numbered" "" (padded target (words.arrive 4 warp) ++ idle Instr.maxStates)
+    let waits ← (List.range 4).mapM fun other =>
+      printAll "numbered" "1b" (padded target (words.watch other) ++ idle Instr.maxStates ++ [.cbranch .scc1 0])
+    IO.println s!"numbered_sync_{warp}\t{"; 1:; ".intercalate (arrival :: waits)}"
+    IO.println s!"numbered_leave_{warp}\t{← printAll "numbered" "" (padded target (words.leave warp))}"
   printQuads target
   printNarrow target
   printFloats target

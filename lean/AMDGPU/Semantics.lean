@@ -3,6 +3,7 @@ import AMDGPU.Semantics.Arith
 import AMDGPU.Semantics.Atomic
 import AMDGPU.Semantics.Device
 import AMDGPU.Semantics.DevicePremises
+import AMDGPU.Semantics.DevicePremisesSatisfiable
 import AMDGPU.Semantics.Float32
 import AMDGPU.Semantics.Float32NaN
 import AMDGPU.Semantics.Float32Same

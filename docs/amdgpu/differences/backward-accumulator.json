@@ -27,7 +27,7 @@
         "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv_group",
         "AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group"
       ],
-      "included": "一份 fp32 累加区。累加的是 dQ，已乘比例 c。全部分片之和等于 c 乘以 PTX 全部分片之和。",
+      "included": "一份 fp32 累加区。累加的是 dQ，已乘比例 c。全部分片之和等于 c 乘以 PTX 全部分片之和。误差界乘以 c，换算回 dQ / c 后等于 PTX 各分片允许误差之和。",
       "excluded": "分片数大于 1。每个分片各自的值。"
     },
     "fa2-asm-a16": {
@@ -47,7 +47,7 @@
       "kernels": [
         "AITER/fmha_bwd_hd128_bf16_a16_psskddv"
       ],
-      "included": "一份 bf16 累加区。累加的是 dQ，已乘比例 c。全部分片之和等于 c 乘以 PTX 全部分片之和。",
+      "included": "一份 bf16 累加区。累加的是 dQ，已乘比例 c。全部分片之和等于 c 乘以 PTX 全部分片之和。误差界乘以 c，换算回 dQ / c 后等于 PTX 各分片允许误差之和。",
       "excluded": "分片数大于 1。每个分片各自的值。fp32 精度的累加区。"
     },
     "fa3-asm": {
@@ -71,7 +71,7 @@
         "AITER/fmha_bwd_hd128_bf16_causal_br_a32_psskddv",
         "AITER/fmha_bwd_hd128_bf16_causal_br_a32_rtna_psskddv"
       ],
-      "included": "一份 fp32 累加区。累加的是 dQ，已乘比例 c。全部分片之和等于 c 乘以 PTX 全部分片之和。",
+      "included": "一份 fp32 累加区。累加的是 dQ，已乘比例 c。全部分片之和等于 c 乘以 PTX 全部分片之和。误差界乘以 c，换算回 dQ / c 后等于 PTX 各分片允许误差之和。",
       "excluded": "PTX 的累加值 dQ / c。"
     },
     "fa3-asm-a16": {
@@ -88,7 +88,7 @@
         "AITER/fmha_bwd_hd128_bf16_a16_psskddv",
         "AITER/fmha_bwd_hd128_bf16_causal_br_a16_psskddv"
       ],
-      "included": "一份 bf16 累加区。累加的是 dQ，已乘比例 c。全部分片之和等于 c 乘以 PTX 全部分片之和。",
+      "included": "一份 bf16 累加区。累加的是 dQ，已乘比例 c。全部分片之和等于 c 乘以 PTX 全部分片之和。误差界乘以 c，换算回 dQ / c 后等于 PTX 各分片允许误差之和。",
       "excluded": "PTX 的累加值 dQ / c。fp32 精度的累加区。"
     },
     "fa2-ck": {
@@ -109,7 +109,7 @@
       "kernels": [
         "CK/FmhaBwdDQDKDVKernel"
       ],
-      "included": "分片由 CK 决定的 fp32 累加区。累加的是 dQ，已乘比例 c。全部分片之和等于 c 乘以 PTX 全部分片之和。",
+      "included": "分片由 CK 决定的 fp32 累加区。累加的是 dQ，已乘比例 c。全部分片之和等于 c 乘以 PTX 全部分片之和。误差界乘以 c，换算回 dQ / c 后等于 PTX 各分片允许误差之和。",
       "excluded": "每个分片各自的值，以及 key 到分片的对应。"
     },
     "fa3-ck": {
@@ -130,7 +130,7 @@
       "kernels": [
         "CK/FmhaBwdDQDKDVKernel"
       ],
-      "included": "分片由 CK 决定的 fp32 累加区。累加的是 dQ，已乘比例 c。全部分片之和等于 c 乘以 PTX 全部分片之和。",
+      "included": "分片由 CK 决定的 fp32 累加区。累加的是 dQ，已乘比例 c。全部分片之和等于 c 乘以 PTX 全部分片之和。误差界乘以 c，换算回 dQ / c 后等于 PTX 各分片允许误差之和。",
       "excluded": "PTX 的单份累加值 dQ / c。"
     }
   }

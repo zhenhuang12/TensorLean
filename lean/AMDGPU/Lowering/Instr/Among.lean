@@ -1,5 +1,6 @@
 import AMDGPU.Lowering.Instr.AmongSpec
 import AMDGPU.Lowering.Instr.Sync
+import AMDGPU.Reconstruct.Coherence
 
 /-! Rules for `Reaches`: register code, a memory operation with its wait, sequences and loops. -/
 
@@ -9,14 +10,59 @@ variable {Group : Type} [DecidableEq Group] {waves : Nat} {program : Program} {g
   {own : Space → Nat → Prop}
 
 omit [DecidableEq Group] in
-theorem OwnSame.refl (m : Machine Group waves) : OwnSame own g m m := fun _ _ _ => rfl
+theorem OwnSame.refl (m : Machine Group waves) : OwnSame own g m m := fun _ _ _ => ⟨rfl, fun _ => id⟩
 
 omit [DecidableEq Group] in
 theorem OwnSame.trans {a b c : Machine Group waves} (first : OwnSame own g a b) (second : OwnSame own g b c) :
-    OwnSame own g a c := fun space byte inside => (second space byte inside).trans (first space byte inside)
+    OwnSame own g a c := fun space byte inside =>
+  ⟨(second space byte inside).1.trans (first space byte inside).1,
+    fun global mine => (second space byte inside).2 global ((first space byte inside).2 global mine)⟩
 
 theorem setWave_memory (m : Machine Group waves) (h : Group) (j : Fin waves) (w : Wave) (space : Space) :
     (m.setWave h j w).memory g space = m.memory g space := by cases space <;> rfl
+
+omit [DecidableEq Group] in
+theorem Fresh.keeps {m m' : Machine Group waves} (fresh : Fresh own g m) (same : OwnSame own g m m') : Fresh own g m' :=
+  fun byte mine => (same .global byte mine).2 rfl (fresh byte mine)
+
+omit [DecidableEq Group] in
+theorem Fresh.current {m : Machine Group waves} (fresh : Fresh own g m) {byte : Nat} (mine : own .global byte) : m.Current g byte :=
+  (fresh byte mine).current
+
+/-- Issuing changes no cache. -/
+theorem issue_same (m : Machine Group waves) (h : Group) (j : Fin waves) (w : Wave) : OwnSame own g m (m.setWave h j w) :=
+  fun space _ _ => ⟨congrFun (setWave_memory m h j w space) _, fun _ mine => ⟨mine.own, mine.behind⟩⟩
+
+omit [DecidableEq Group] in
+theorem Clean.later {run : Nat → Machine Group waves} {k k' : Nat} {space : Space} {place : Nat} (clean : Clean run k space place)
+    (after : k ≤ k') : Clean run k' space place := fun global n from_ => clean global n (after.trans from_)
+
+omit [DecidableEq Group] in
+theorem Clean.current {run : Nat → Machine Group waves} {k n : Nat} {place : Nat} (clean : Clean run k .global place) (after : k ≤ n)
+    (g : Group) {b : Nat} (small : b < 4) : (run n).Current g (place + b) := (clean rfl n after b small).current g
+
+/-- A word without plain stores stays written back. -/
+theorem clean_of_atomic {run : Nat → Machine Group waves} {k : Nat} {space : Space} {place : Nat}
+    (steps : ∀ n, (run n).Step program (run (n + 1))) (first : space = .global → ∀ b < 4, (run k).Settled (place + b))
+    (atomic : space = .global → ∀ n, k ≤ n → ∀ h j, ∀ op ∈ ((run n).wave h j).outstanding, ∀ b < 4, ¬op.StoresAt .global (place + b)) :
+    Clean run k space place := by
+  intro global n after b small
+  induction n, after using Nat.le_induction with
+  | base => exact first global b small
+  | succ n after settled => exact settled.step (steps n) fun h j op member => atomic global n after h j op member b small
+
+theorem AlwaysClean.later {start m : Machine Group waves} {space : Space} {place : Nat} (clean : AlwaysClean program start space place)
+    (reached : start.Reachable program m) : AlwaysClean program m space place :=
+  fun global last later => clean global last (reached.trans later)
+
+/-- In one execution. -/
+theorem AlwaysClean.run {run : Nat → Machine Group waves} {k : Nat} {space : Space} {place : Nat}
+    (clean : AlwaysClean program (run k) space place) (steps : ∀ n, (run n).Step program (run (n + 1))) : Clean run k space place := by
+  intro global n after
+  refine clean global _ ?_
+  induction n, after using Nat.le_induction with
+  | base => exact .start
+  | succ n _ reached => exact reached.step (steps n)
 
 theorem serves_step {m m' : Machine Group waves} {agent : Machine.Agent Group waves}
     (acts : agent.Acts program m m') (serves : agent.Serves g i) : m.Step program m' := by
@@ -64,6 +110,18 @@ theorem Among.reachable {start m : Machine Group waves} {count : Nat} (run : Amo
   | complete _ acts serves ih => exact ih.step (serves_step acts serves)
   | other _ step _ _ ih => exact ih.step step
   | release _ waiting arrived ih => exact ih.step (.release g ⟨i, waiting⟩ arrived)
+
+/-- The wave finds its own global bytes throughout. -/
+theorem Among.fresh {start m : Machine Group waves} {count : Nat} (run : Among program g i own start count m)
+    (fresh : Fresh own g start) : Fresh own g m := by
+  induction run with
+  | start => exact fresh
+  | issue _ _ ih => exact ih.keeps (issue_same _ _ _ _)
+  | complete _ acts serves ih =>
+    obtain ⟨_, _, _, _, _, -, -, -, -, -, allowed, rfl⟩ := serves_takes acts serves
+    exact fun byte mine => (ih byte mine).complete allowed
+  | other _ _ _ same ih => exact ih.keeps same
+  | release _ _ _ ih => exact fun byte mine => ⟨(ih byte mine).own, (ih byte mine).behind⟩
 
 theorem Among.trans {a b c : Machine Group waves} {first second : Nat} (left : Among program g i own a first b)
     (right : Among program g i own b second c) : Among program g i own a (first + second) c := by
@@ -161,6 +219,13 @@ structure Completed (program : Program) (g : Group) (i : Fin waves) (own : Space
   kept : (m.wave g i).regs = ((at'.complete g i op rest result).wave g i).regs
   same' : OwnSame own g (at'.complete g i op rest result) m
 
+/-- An operation that changes no byte of `own`. -/
+theorem Completed.own_same {op : Pending} {start m at' : Machine Group waves} {rest : Wave} {result : Completion}
+    (done : Completed program g i own op start m at' rest result)
+    (quiet : ∀ space byte, own space byte → (at'.complete g i op rest result).memory g space byte = at'.memory g space byte) :
+    OwnSame own g start m :=
+  (done.same.trans fun space byte mine => ⟨quiet space byte mine, fun _ fresh => fresh.complete done.allowed⟩).trans done.same'
+
 /-- With one operation outstanding, it completes once. -/
 theorem Among.one {start m : Machine Group waves} {count : Nat} {op : Pending} (run : Among program g i own start count m)
     (zero : count = 0) (running : (start.wave g i).status = .running) (one : (start.wave g i).outstanding = [op]) :
@@ -216,19 +281,26 @@ theorem Reaches.stay {start : Machine Group waves} {stop : Nat} {post : Machine 
     (rests : Rests g i stop start) (holds : post start) : Reaches program g i own start 0 stop post :=
   ⟨fun _ _ run _ => ⟨start, .start, run, rests, holds⟩, fun _ _ _ impossible => absurd impossible (Nat.not_lt_zero _)⟩
 
-theorem Reaches.append {start : Machine Group waves} {first second middle stop : Nat}
+theorem Reaches.follow {start : Machine Group waves} {first second middle stop : Nat}
     {between post : Machine Group waves → Prop} (left : Reaches program g i own start first middle between)
-    (right : ∀ mid, start.Reachable program mid → Rests g i middle mid → between mid →
+    (right : ∀ mid, Among program g i own start first mid → Rests g i middle mid → between mid →
       Reaches program g i own mid second stop post) :
     Reaches program g i own start (first + second) stop post := by
   refine ⟨fun issued m run enough => ?_, fun issued m run few => ?_⟩
   · obtain ⟨mid, run₁, run₂, rests, holds⟩ := left.passes issued m run (by omega)
-    obtain ⟨last, run₃, run₄, rests', holds'⟩ := (right mid run₁.reachable rests holds).passes _ m run₂ (by omega)
+    obtain ⟨last, run₃, run₄, rests', holds'⟩ := (right mid run₁ rests holds).passes _ m run₂ (by omega)
     exact ⟨last, run₁.trans run₃, by rw [← Nat.sub_sub]; exact run₄, rests', holds'⟩
   · by_cases early : issued < first
     · exact left.continues issued m run early
     · obtain ⟨mid, run₁, run₂, rests, holds⟩ := left.passes issued m run (by omega)
-      exact (right mid run₁.reachable rests holds).continues _ m run₂ (by omega)
+      exact (right mid run₁ rests holds).continues _ m run₂ (by omega)
+
+theorem Reaches.append {start : Machine Group waves} {first second middle stop : Nat}
+    {between post : Machine Group waves → Prop} (left : Reaches program g i own start first middle between)
+    (right : ∀ mid, start.Reachable program mid → Rests g i middle mid → between mid →
+      Reaches program g i own mid second stop post) :
+    Reaches program g i own start (first + second) stop post :=
+  left.follow fun mid run => right mid run.reachable
 
 /-- What is left of `start` after instructions that write registers only. -/
 structure After (program : Program) (g : Group) (i : Fin waves) (own : Space → Nat → Prop)
@@ -260,12 +332,11 @@ theorem Reaches.regs {start : Machine Group waves} {pc size next : Nat} {instr :
         cases effect.symm.trans effect'
     subst w_eq
     have after := before.issue issue
-    refine ⟨_, after, rest, ⟨?_, ?_, ?_⟩, after.reachable, ?_, fun space byte inside => ?_⟩
+    refine ⟨_, after, rest, ⟨?_, ?_, ?_⟩, after.reachable, ?_, same.trans (issue_same _ _ _ _)⟩
     · rw [setWave_wave]; exact rests.running
     · rw [setWave_wave]
     · rw [setWave_wave]; exact rests.idle
     · rw [setWave_wave]
-    · rw [setWave_memory]; exact same space byte inside
   · cases Nat.lt_one_iff.mp few
     obtain ⟨wave, -⟩ := quiet run
     exact ⟨_, .issue .start (.regs (wave ▸ rests.running) (by rw [wave, rests.pc]; exact fetch)
@@ -379,15 +450,12 @@ theorem Reaches.memory {start : Machine Group waves} {pc stop : Nat} {instr : In
       · exact { before := after.reachable.trans done.before
                 regs := by rw [done.regs, setWave_wave, regs]
                 alone := done.alone
-                same := fun space byte inside => by
-                  rw [done.same space byte inside, setWave_memory]
-                  exact (quiet before).2 space byte inside
+                same := ((quiet before).2.trans (issue_same _ _ _ _)).trans done.same
                 allowed := done.allowed
                 lands := done.lands
                 after := done.after.step (.issue g i issue')
                 kept := by rw [setWave_wave]; exact done.kept
-                same' := fun space byte inside => by
-                  rw [setWave_memory]; exact done.same' space byte inside }
+                same' := done.same'.trans (issue_same _ _ _ _) }
   · rcases Nat.lt_or_ge count 1 with zero | positive
     · cases Nat.lt_one_iff.mp zero
       obtain ⟨wave, -⟩ := quiet run
@@ -462,28 +530,33 @@ theorem Performs.append {first second : List Instr} {start : Machine Group waves
     {between post : Machine Group waves → Prop} (left : Performs program g i own first start between)
     (right : ∀ mid, start.Reachable program mid → between mid → Performs program g i own second mid post) :
     Performs program g i own (first ++ second) start post := by
-  intro pc stop placed rests
+  intro pc stop placed rests fresh
   obtain ⟨middle, placed₁, placed₂⟩ := PlacedAt.split placed
   rw [List.length_append]
-  exact (left pc middle placed₁ rests).append fun mid reached rests' holds =>
-    right mid reached holds middle stop placed₂ rests'
+  exact (left pc middle placed₁ rests fresh).follow fun mid run rests' holds =>
+    right mid run.reachable holds middle stop placed₂ rests' (run.fresh fresh)
+
+/-- The wave finds its own global bytes at the start. -/
+theorem Performs.assume {code : List Instr} {start : Machine Group waves} {post : Machine Group waves → Prop}
+    (performs : Fresh own g start → Performs program g i own code start post) : Performs program g i own code start post :=
+  fun pc stop placed rests fresh => performs fresh pc stop placed rests fresh
 
 theorem Performs.weaken {code : List Instr} {start : Machine Group waves} {post post' : Machine Group waves → Prop}
     (performs : Performs program g i own code start post)
     (weaker : ∀ m, start.Reachable program m → post m → post' m) : Performs program g i own code start post' :=
-  fun pc stop placed rests => (performs pc stop placed rests).weaken fun m reached _ => weaker m reached
+  fun pc stop placed rests fresh => (performs pc stop placed rests fresh).weaken fun m reached _ => weaker m reached
 
 theorem Performs.run {code : List Instr} {start : Machine Group waves} {r' : Regs}
     (run : Run code (start.wave g i).regs r') :
     Performs program g i own code start (After program g i own start r') :=
-  fun _ _ placed rests => Reaches.run run placed rests rfl
+  fun _ _ placed rests _ => Reaches.run run placed rests rfl
 
 theorem Performs.memory {start : Machine Group waves} {instr : Instr} {queue : Queue} {op : Pending}
     (effect : ∀ next, instr.effect (start.wave g i).regs next = .memory queue op)
     (calm : op.spills = [] := by rfl) :
     Performs program g i own [instr, waitAll] start fun m =>
       ∃ at' rest result, Completed program g i own op start m at' rest result :=
-  fun _ _ placed rests => Reaches.memory rests placed effect calm
+  fun _ _ placed rests _ => Reaches.memory rests placed effect calm
 
 /-- Code for each item in turn. `state done` holds after the items `done`. -/
 theorem Performs.each {Item : Type} (items : List Item) (code : Item → List Instr)
@@ -496,7 +569,7 @@ theorem Performs.each {Item : Type} (items : List Item) (code : Item → List In
   intro rest
   induction rest with
   | nil =>
-    intro done split m _ holds pc stop placed rests
+    intro done split m _ holds pc stop placed rests _
     cases placed
     exact .stay rests (by rw [split, List.append_nil]; exact holds)
   | cons item rest ih =>

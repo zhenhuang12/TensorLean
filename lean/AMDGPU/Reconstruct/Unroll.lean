@@ -106,7 +106,7 @@ theorem issue_iff {place : Nat → Nat} {w : Wave} (same : w.status = .running �
 omit [DecidableEq Group] in
 theorem allows_iff {m : Machine Group waves} {g : Group} {op : Pending} {result : Completion} :
     (aim place m).Allows g op result ↔ m.Allows g op result :=
-  ⟨fun h => ⟨h.views, h.turns, h.order⟩, fun h => ⟨h.views, h.turns, h.order⟩⟩
+  ⟨fun h => ⟨h.views, h.turns, h.base, h.order⟩, fun h => ⟨h.views, h.turns, h.base, h.order⟩⟩
 
 theorem aim_setWave (m : Machine Group waves) (g : Group) (i : Fin waves) (w : Wave) :
     aim place (m.setWave g i w) = (aim place m).setWave g i (w.aim (place g i)) := by

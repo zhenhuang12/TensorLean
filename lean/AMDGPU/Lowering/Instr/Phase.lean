@@ -135,8 +135,8 @@ theorem active_order (r : Regs) (addresses : Lanes (Option Nat)) (some_ : ∀ la
 theorem phase_arrive_expected : PhaseArriveExpected Group waves := by
   intro r limit addr place next p valid none_ operands
   obtain ⟨location, located, space, queue, address⟩ := lds_place r addr
-  obtain ⟨op, effect, lands⟩ := atom_row_expected (Group := Group) (waves := waves) r (.lds addr 0) location .lgkm
-    .inc none limit 0 next located queue
+  obtain ⟨op, effect, lands⟩ := atom_row_lds (Group := Group) (waves := waves) r (.lds addr 0) location .lgkm
+    .inc none limit 0 next located queue space
   refine ⟨op, effect, fun m g i rest result allowed same => ?_⟩
   obtain ⟨order, perm, memory, other, groups, -, keeps⟩ := lands m g i rest result allowed
   have active := active_order r _ (fun lane => by rw [address]; rfl) order perm
@@ -182,8 +182,8 @@ theorem turns_blank (r : Regs) (addresses : Lanes (Option Nat)) (blank place : N
 theorem phase_test_expected : PhaseTestExpected Group waves := by
   intro r blank addr dst place next operands
   obtain ⟨location, located, space, queue, address⟩ := lds_place r addr
-  obtain ⟨op, effect, lands⟩ := atom_row_expected (Group := Group) (waves := waves) r (.lds addr 0) location .lgkm
-    .add (some dst) blank 0 next located queue
+  obtain ⟨op, effect, lands⟩ := atom_row_lds (Group := Group) (waves := waves) r (.lds addr 0) location .lgkm
+    .add (some dst) blank 0 next located queue space
   refine ⟨op, effect, fun m g i rest result allowed => ?_⟩
   obtain ⟨order, perm, memory, other, groups, values, keeps⟩ := lands m g i rest result allowed
   have active := active_order r _ (fun lane => by rw [address]; rfl) order perm

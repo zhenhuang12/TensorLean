@@ -26,7 +26,8 @@ theorem multicasts {place clusters expected pc stop k round : Nat} {total : Nat 
     (alone : Alone live (fun space byte => Words .lds p.src p.words space byte ∨ Words .global p.buffer p.words space byte ∨
       WordAt .global p.sent space byte) g i run k)
     (rests : Rests g i pc (run k)) (ready : c.Ready ((run k).wave g i).regs lane) (limit : LaneIs ((run k).wave g i).regs c.limit lane (phaseLimit expected))
-    (totals : Totals run p.sent total) (sent : total k = round) :
+    (totals : Totals run p.sent total) (sent : total k = round) (clean : Clean run k .global place)
+    (buffer : ∀ w < p.words, Clean run 0 .global (p.buffer + 4 * w)) :
     Course program g i run k stop (fun m => Lives live k m → total m = round ∨ ∃ claim s, Spread p run total g place clusters expected round k claim m s) ends fun m =>
       Rests g i stop (run m) ∧ (Lives live k m → ∃ claim s, Spread p run total g place clusters expected round k claim m s) := by
   obtain ⟨middle, asking, sending⟩ := placed.split
@@ -40,7 +41,7 @@ theorem multicasts {place clusters expected pc stop k round : Nat} {total : Nat 
     (totals.still stay.le fun q after before => congrArg BitVec.toNat (stay.read (space := .global) (place := p.sent)
       (fun x less => ⟨rfl, .inr (.inr ⟨rfl, by omega, by omega⟩)⟩) after before (lives.part le_rfl before))).trans sent
   refine Course.append ((requests (ends := ends) apart wantBelow placeFits (by omega) barFits away clustersFit asking steps alone
-    (fun byte inside => .inl ⟨rfl, by have := inside.2.1; omega, by have := inside.2.2; omega⟩) (fun byte inside => ?_) rests ready limit).weaken
+    (fun byte inside => .inl ⟨rfl, by have := inside.2.1; omega, by have := inside.2.2; omega⟩) (fun byte inside => ?_) rests ready limit clean).weaken
       (fun _ _ there => there) fun m _ stay lives => .inl (still m stay lives)) low fun k₁ after₁ there => ?_
   · rcases inside with inside | inside | inside
     · exact absurd inside.1 (by decide)
@@ -63,7 +64,7 @@ theorem multicasts {place clusters expected pc stop k round : Nat} {total : Nat 
     · intro j low high w small
       rw [filled.after j low high w small, same]
       exact (words w (by omega)).2
-  refine (sends apart legal sending steps (alone.later after₁) rests₁ ready₁ totals (k := k₁) (round := total k₁) rfl).weaken (fun m upto there => ⟨there.1, fun lives => ?_⟩)
+  refine (sends apart legal sending steps (alone.later after₁) rests₁ ready₁ totals (k := k₁) (round := total k₁) rfl buffer).weaken (fun m upto there => ⟨there.1, fun lives => ?_⟩)
     fun m upto there lives => ?_
   · have start := still k₁ stay₁ (lives.part le_rfl upto)
     obtain ⟨s, filled⟩ := there.2 (lives.part after₁ le_rfl)
@@ -93,13 +94,13 @@ open RemoteRegs in
 theorem multicast_expected : MulticastExpected Group waves := by
   classical
   intro program run c p g i lane place clusters expected round from' pc stop total Receiver _ who regs lanes phases goTake pcTake stopTake positive steps legal same four
-    placeFits clustersFit awayBuffer awaySent apart wantBelow placed rests ready limit takes
+    placeFits clustersFit awayBuffer awaySent apart wantBelow placed rests ready limit clean takes
   let spread (claim m : Nat) : Prop := ∃ s, Spread p run total g place clusters expected round from' claim m s
   obtain ⟨one⟩ := ‹Nonempty Receiver›
   have rules := (takes one).2.2.2.2.2.2
   have totals := rules.totals
   have send := Course.strip (ends := True) positive (multicasts apart wantBelow legal same four placeFits clustersFit awayBuffer awaySent placed steps rules.sends
-    rests ready limit totals rules.sent)
+    rests ready limit totals rules.sent clean rules.buffer)
   obtain ⟨claim, only⟩ : ∃ claim, ∀ claim' m, spread claim' m → ∃ m₀ ≤ m, spread claim m₀ := by
     by_cases some_ : ∃ m claim, spread claim m
     · obtain ⟨claim, holds⟩ := Nat.find_spec some_
@@ -144,7 +145,7 @@ theorem multicast_expected : MulticastExpected Group waves := by
         have order := there.filled.order
         exact ((there.filled.after j order.2 le_rfl w small).trans (there.filled.after (s₀ + 1) (by omega) (by omega) w small).symm).trans start
     refine (Course.strip (during := fun _ => True) (ends := ∃ reached, ∀ j, reached ≤ j → round + 1 ≤ total j) positive
-      ((receives apart' legal receiving steps rules'.takes restsTake readyTake limitTake want totals rules'.near reads).weaken (fun _ _ there => there)
+      ((receives apart' legal receiving steps rules'.takes restsTake readyTake limitTake want totals rules'.near reads rules'.buffer).weaken (fun _ _ there => there)
         (fun _ _ _ _ => trivial) fun ⟨never, reached, all⟩ => ⟨max reached (goTake r), fun j after => ⟨all j (by omega), rules'.near j (by omega) (never j (by omega))⟩⟩)).weaken
       (fun b _ ⟨rests', t, from_, before, some_, step, data⟩ => ?_) fun _ _ _ => trivial
     obtain ⟨m₀, upto, first⟩ := known t some_

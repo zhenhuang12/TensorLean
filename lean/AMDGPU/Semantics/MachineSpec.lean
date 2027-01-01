@@ -123,6 +123,16 @@ def AtomicOrderExpected : Prop :=
 def _root_.AMDGPU.Atomic.lanes (op : Atomic) : List (Fin 64) :=
   (List.finRange 64).filter fun lane => (op.address? lane).isSome
 
+/-- An access of workgroup `g` behind its L1 caches finds the value of `global` for the byte. -/
+def Current {Group : Type} {waves : Nat} (m : Machine Group waves) (g : Group) (byte : Nat) : Prop :=
+  ∀ value, m.Held g byte value → value = m.global byte
+
+/-- Only workgroup `g` may have a store to the byte that is not written back, and that is the last one. So its own
+accesses find it (`Private.current`). This holds of every byte at a launch. -/
+structure Private {Group : Type} {waves : Nat} (m : Machine Group waves) (g : Group) (byte : Nat) : Prop where
+  own : ∀ h value, m.dirty h byte value → h = g ∧ value = m.global byte
+  behind : ∀ value, m.behind byte value → value = m.global byte ∨ ∃ own, m.dirty g byte own
+
 /-- Memory as an atomic operation may find it: the current one, and at its words in global memory any value that other
 L2 caches have not written back yet or that they will overwrite. -/
 def Finds {Group : Type} {waves : Nat} (m : Machine Group waves) (g : Group) (op : Pending) (memory : Memory) : Prop :=

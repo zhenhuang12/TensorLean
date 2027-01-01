@@ -2,10 +2,11 @@
 
 状态由 `python3 scripts/lint/differences.py` 显示。涉及 FlashAttention-2 的 4 个 Goal，只针对下表列出的实现的证书。
 
-请你审批的是两件事：
+请你审批的是三件事：
 
 1. 一个 PTX Goal 由多份 AMD 证书共同对应，每份只覆盖选中该代码对象的启动。
 2. 「哪次启动选中哪份代码」中，编译这一步以实测为依据，没有证明。
+3. 证书要求 Delta 的指针被 16 整除（`InDomain` 的 `aligned`）。PTX 只对 O、dO 和累加区的指针有这个要求（[149](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template.lean#L149)），所以 Delta 指针不被 16 整除的启动被排除。官方宿主自己分配 Delta，推断实际调用都满足。
 
 版本的 Lean 定义是 [BwdPreprocessSelect.lean](../../../specs/AMDGPU/AITER/BwdPreprocessSelect.lean) 的 `Variant`、`select`、`served` 和 `configs`。
 

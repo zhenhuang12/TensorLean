@@ -2,7 +2,12 @@
 
 状态由 `python3 scripts/lint/differences.py` 显示。涉及 FlashAttention-2 的 12 个 Goal，只针对下表列出的实现的证书。
 
-请你审批的是比例因子 `c` 与分片由哪一步处理。PTX 用两个 kernel 完成 dQ，AMD 的两种官方实现都在梯度 kernel 中先乘 `c`。分步义务的 Lean 定义是 [DqConvertCompose.lean](../../../specs/AMDGPU/AITER/DqConvertCompose.lean) 和 [BwdNoncausal.lean](../../../specs/AMDGPU/AITER/BwdNoncausal.lean) 的 `spec`。本页绑定的 PTX 梯度规格重述在 [KernelFlash2BwdSpec.lean](../../../specs/AMDGPU/Shared/KernelFlash2BwdSpec.lean)。
+请你审批两点。
+
+1. 比例因子 `c` 与分片由哪一步处理。PTX 用两个 kernel 完成 dQ，AMD 的两种官方实现都在梯度 kernel 中先乘 `c`。
+2. `bwd_kernel_fused_noncausal` 的 dQ 容差换了比较对象，`c < 1` 时绝对项比 PTX 梯度 kernel 的宽，见下文「容差的比较对象」。
+
+分步义务的 Lean 定义是 [DqConvertCompose.lean](../../../specs/AMDGPU/AITER/DqConvertCompose.lean) 和 [BwdNoncausal.lean](../../../specs/AMDGPU/AITER/BwdNoncausal.lean) 的 `spec`。本页绑定的 PTX 梯度规格重述在 [KernelFlash2BwdSpec.lean](../../../specs/AMDGPU/Shared/KernelFlash2BwdSpec.lean)。
 
 本页只处理这一个原因。同一个 Goal 的其他差异另行提交，全部获批后才能登记为「用户已批准的差异」。
 
@@ -20,6 +25,21 @@
 
 - **`dq_convert`**：证书证明每个元素只做一次转换。PTX 规格给出任意 `c`，AMD 的转换 kernel 只能表达 `c = 1`。官方路径的完整结果是 `c * accum`，需要梯度 kernel 也满足 `GradientLeaves`，这一步还没有证明。`compose_expected` 证明两步合起来给出 PTX 的 dQ。
 - **`bwd_kernel_fused_noncausal`**：一次启动覆盖 PTX 的两个 kernel。命题的 dQ 是转换后的值，没有 fp32 累加区。`BackwardCoversExpected` 按 PTX 在已清零的累加区上启动来对应。
+
+## 容差的比较对象
+
+`S` 表示规格给出的 dQ 量级（各乘积绝对值之和），已乘 `c`。累加区从零开始。
+
+| 命题 | 比较的量 | 允许误差 | 换算到已乘 `c` 的 dQ |
+| --- | --- | --- | --- |
+| PTX 梯度 kernel（[590](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template.lean#L590)） | 累加区，即 `dQ / c` | `0.07 * S / c + 1e-5` | `0.07 * S + 1e-5 * c` |
+| PTX 转换 kernel（[754](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template.lean#L754)） | 转换前后的 dQ | `0.016 * c * Σ abs(dq_accum) + 1e-5` | 同左 |
+| AMD `bwd_kernel_fused_noncausal` | 已乘 `c` 的 dQ | `0.07 * S + 1e-5` | 同左 |
+
+- 与 PTX 梯度 kernel 相比，相对项相同。AMD 的绝对项换算到累加区是 `1e-5 / c`。规格要求 `c ≤ 1`，所以 `c < 1` 时它更宽，例如 `c = 1/√128` 时约为 11 倍。
+- AMD 的一个 kernel 完成了 PTX 两步的工作。把 PTX 两步的允许误差相加，绝对项为 `1e-5 * c + 1e-5`，相对项也大于 0.07，所以 AMD 的界不宽于两步合计（由上表算出，没有在 Lean 中证明）。
+
+dK 和 dV 在两边都是最终结果，容差和比较对象相同。
 
 ## 实测
 

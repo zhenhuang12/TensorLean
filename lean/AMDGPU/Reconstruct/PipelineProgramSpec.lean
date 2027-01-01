@@ -185,6 +185,7 @@ structure Begins (start : Machine (Fin groups) waves) : Prop where
   between : ∀ i : Fin groups × Fin waves, Between 0 (start.wave i.1 i.2)
   facts : ∀ i : Fin groups × Fin waves, Holds (S.facts i) (start.wave i.1 i.2).regs
   zero : ∀ o < S.counters.number, S.counters.word start o = 0
+  clean : S.counters.Clean start
 
 end Setup
 

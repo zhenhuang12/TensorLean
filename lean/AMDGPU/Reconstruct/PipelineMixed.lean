@@ -153,6 +153,7 @@ theorem Joined.first (mixes : Mixes program start S gate) : Joined S gate start 
   word o known := by
     have : S.model.count (.start ι) o = 0 := Finset.sum_eq_zero fun e member => absurd (Finset.mem_filter.mp member).2 (Nat.not_lt_zero _)
     rw [mixes.zero o known, this, Nat.zero_mod]
+  clean := mixes.clean
   level g := by
     have none : held S start g = ∅ := by
       ext i; rw [mem_held]; simp [(mixes.first i).2]
@@ -230,9 +231,9 @@ theorem Joined.step (mixes : Mixes program start S gate) {m m' : Machine Group w
   have differ {i j : ι} (other : j ≠ i) : S.site j ≠ S.site i := fun same => other (mixes.apart same)
   have still {m' : Machine Group waves} {i : ι} {s' : State ι} (same : S.wave m' i = S.wave m i) : Goes S i m m' s s' :=
     ⟨.inl same, fun waits => .inl (by rw [same]; exact waits), fun done => by rw [same]; exact done⟩
-  have away (words : ∀ o < S.counters.number, S.counters.word m' o = S.counters.word m o) (same : ∀ i, S.wave m' i = S.wave m i) :
+  have away (words : (∀ o < S.counters.number, S.counters.word m' o = S.counters.word m o) ∧ (S.counters.Clean m → S.counters.Clean m')) (same : ∀ i, S.wave m' i = S.wave m i) :
       ∃ s', Joined S gate m' s' ∧ Path S.model s s' ∧ ∀ i, Goes S i m m' s s' :=
-    ⟨s, ⟨⟨fun i => by rw [same]; exact h.stage i, fun o known => (words o known).trans (h.word o known)⟩, fun g => (h.level g).imp fun _ level =>
+    ⟨s, ⟨⟨fun i => by rw [same]; exact h.stage i, fun o known => (words.1 o known).trans (h.word o known), words.2 h.clean⟩, fun g => (h.level g).imp fun _ level =>
       level.keep rfl (fun _ _ => rfl) (fun i _ => by rw [same]) fun _ _ _ => rfl⟩, .refl, fun i => still (same i)⟩
   have completes (h' : Group) (j' : Fin waves) (serves : ∀ g j, agent.Serves g j ↔ (h', j') = (g, j))
       (local_ : ∀ h j, (h, j) ≠ (h', j') → m'.wave h j = m.wave h j) :
@@ -291,7 +292,7 @@ theorem Joined.step (mixes : Mixes program start S gate) {m m' : Machine Group w
     by_cases member : ∃ i, (S.site i).1 = g
     swap
     · push Not at member
-      exact away (fun o _ => words o) fun i => congrFun (local_.2.2 _ (member i)) _
+      exact away ⟨fun o _ => words o, id⟩ fun i => congrFun (local_.2.2 _ (member i)) _
     obtain ⟨i₀, rfl⟩ := member
     obtain ⟨i, here⟩ := mixes.whole i₀ j
     have at_i : (S.site i).1 = (S.site i₀).1 := by rw [here]
@@ -338,7 +339,7 @@ theorem Joined.step (mixes : Mixes program start S gate) {m m' : Machine Group w
     have outside (j : ι) (other : (S.site j).1 ≠ (S.site i₀).1) : S.wave (m.openBarrier (S.site i₀).1) j = S.wave m j := congrFun (local_.2.2 _ other) _
     have position (j : ι) : (passed s (held S m (S.site i₀).1)).pos j = if (S.site j).1 = (S.site i₀).1 then s.pos j + 1 else s.pos j := by
       simp only [passed, full, Finset.mem_filter, Finset.mem_univ, true_and]
-    refine ⟨_, ⟨⟨fun j => ?_, fun o known => ?_⟩, fun g => ?_⟩, path, fun j => ?_⟩
+    refine ⟨_, ⟨⟨fun j => ?_, fun o known => ?_, h.clean⟩, fun g => ?_⟩, path, fun j => ?_⟩
     · rw [position]
       by_cases same : (S.site j).1 = (S.site i₀).1
       · rw [ite_eq_left same, opened j same]; exact (acts_ j same).2
@@ -384,7 +385,7 @@ theorem Joined.step (mixes : Mixes program start S gate) {m m' : Machine Group w
       have running : (S.wave m i).status = .running := by cases issue <;> assumption
       have free : (S.wave m i).status ≠ .barrier := by rw [running]; decide
       rcases mixes.issue i _ _ _ _ (h.stage i) issue with ⟨status, stage, less⟩ | ⟨status, act, stage⟩
-      · refine ⟨s, ⟨⟨fun j => ?_, fun o known => (words o).trans (h.word o known)⟩, fun g => (h.level g).imp fun _ level =>
+      · refine ⟨s, ⟨⟨fun j => ?_, fun o known => (words o).trans (h.word o known), h.clean⟩, fun g => (h.level g).imp fun _ level =>
           level.keep rfl (fun _ _ => rfl) (fun j _ => ?_) fun _ _ _ => rfl⟩, .refl, fun j => ?_⟩
         · by_cases same : j = i
           · subst same; rw [self]; exact stage
@@ -401,7 +402,7 @@ theorem Joined.step (mixes : Mixes program start S gate) {m m' : Machine Group w
         have position' (j : ι) (other : j ≠ i) : (S.model.advance i s).pos j = s.pos j := Function.update_of_ne other ..
         have amount (o : Nat) : S.model.amount o (i, s.pos i) = if gate (S.site i).1 = o then 1 else 0 := by
           rw [Model.amount, act]
-        refine ⟨_, ⟨⟨fun j => ?_, fun o known => ?_⟩, fun g => ?_⟩, .single ⟨i, step⟩, fun j => ?_⟩
+        refine ⟨_, ⟨⟨fun j => ?_, fun o known => ?_, h.clean⟩, fun g => ?_⟩, .single ⟨i, step⟩, fun j => ?_⟩
         · by_cases same : j = i
           · subst same; rw [self, position]; exact stage _
           · rw [others j same, position' j same, ticket_other same]; exact h.stage j
@@ -444,7 +445,8 @@ theorem Joined.step (mixes : Mixes program start S gate) {m m' : Machine Group w
             exact ⟨.inr (.inl (step_differs step)), fun waits => absurd waits free, fun done => by rw [running] at done; cases done⟩
           · exact still (others j same)
     · push Not at here
-      exact away (fun o _ => words o) fun i => local_.2.2 _ _ (here i)
+      have keeps : S.counters.Clean m → S.counters.Clean m' := by obtain ⟨-, -, rfl⟩ := acts; exact id
+      exact away ⟨fun o _ => words o, keeps⟩ fun i => local_.2.2 _ _ (here i)
 
 theorem reachable_joined (mixes : Mixes program start S gate) {m : Machine Group waves} (reachable : start.Reachable program m) :
     ∃ s, S.model.Reachable s ∧ Joined S gate m s := by
@@ -678,7 +680,7 @@ theorem mixed_polls_expected : MixedPollsExpected := by
     · rw [done]; decide
     · rw [running]; decide
   have none (i : ι) (g : Group) : .arrive (gate g) 1 ∉ S.prog i := fun mem => absurd (low i _ mem) (Nat.not_lt.2 (beyond g).1)
-  refine ⟨obeys.apart, obeys.expected, obeys.zero, fun i => ⟨obeys.first i, free (obeys.first i)⟩, fun g => (beyond g).1, distinct, fun g => (beyond g).2, whole, ?_, ?_, ?_,
+  refine ⟨obeys.apart, obeys.expected, obeys.zero, obeys.clean, fun i => ⟨obeys.first i, free (obeys.first i)⟩, fun g => (beyond g).1, distinct, fun g => (beyond g).2, whole, ?_, ?_, ?_,
     fun i k t w stage waits => absurd waits (free stage), obeys.complete, obeys.alone, fun i k t w stage => (obeys.awake i k t w stage).imp id .inr⟩
   · rintro i k g ⟨n, act⟩
     exact absurd (low i _ (List.mem_of_getElem? act)) (Nat.not_lt.2 (beyond g).1)
