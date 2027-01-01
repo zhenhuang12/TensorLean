@@ -3034,6 +3034,20 @@ def launch_failures(section):
     return failures
 
 
+def dispatch_id_case(section):
+    """The numbered dispatches of isa_launch.py as a case, so that a contract can name it. It adds up the lanes that read another ID."""
+    numbered = section["dispatch_id"]["dispatches"]
+    repeated = len(numbered) - len({row["id"] for row in numbered})
+    missing = [64 * n for n in isa_launch.NUMBERED] != [
+        row["lanes"] for row in numbered
+    ]
+    return {
+        "probe": "isa_launch.py", "dispatches": len(numbered), "lanes": sum(row["lanes"] for row in numbered),
+        "outputs_sha256": result_digest(numbered),
+        "failure_count": sum(row["wrong_lanes"] for row in numbered) + repeated + missing,
+    }  # fmt: skip
+
+
 def waves_failures(section):
     """What contradicts the barrier and counter rules of the machine."""
     # Reports from before the cases `turns`, `claims` and `fresh` lack them.
@@ -3072,9 +3086,6 @@ def check(raw):
             "code": case.code, "lanes": LANES * WAVES, "outputs_sha256": result_digest(outputs),
             "failure_count": len(failures), "failures": failures[:8], **measured,
         }  # fmt: skip
-    report["failed_cases"] = [
-        name for name, row in report["cases"].items() if row["failure_count"]
-    ]
     return report
 
 
@@ -3116,6 +3127,10 @@ def main():
                 raise SystemExit(f"{path} belongs to another target")
             if failures := find(report[name]):
                 report["failed_sections"][name] = failures
+        report["cases"]["dispatch_id"] = dispatch_id_case(report["launch"])
+        report["failed_cases"] = [
+            name for name, row in report["cases"].items() if row["failure_count"]
+        ]
         # `scripts/lint/coverage.py` only accepts a cited report without failures.
         report["failures"] = report["failed_cases"] + [
             f"{name}: {text}"

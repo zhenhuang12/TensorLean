@@ -1,0 +1,126 @@
+{
+  "title": "AMD kernel 不支持的参数",
+  "modules": [
+    "AMDGPU/Shared/ParametersServed.lean"
+  ],
+  "scopes": {
+    "fa2-forward-asm": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_fwd_kernel/e222ebdbde/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_1baba86277/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_ae8a308958/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm90_7a73229ae3/Goal.lean"
+      ],
+      "included": "b ≤ 1，或 cu_seqlens_q、cu_seqlens_k、leftpad_k、seqused_k 都没有给出，或者没有 cu_seqlens_k 时 K 与 V 相邻序列间隔相同的整数行，并且没有 cu_seqlens_q 时 Q 与 O 相邻序列间隔相同的整数行。",
+      "excluded": "b > 1，给出了上述任一数组，并且序列间隔不满足条件的启动。"
+    },
+    "fa2-forward-ck": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_fwd_kernel/d2d2148642/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_025ad74804/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_ed948d0176/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm90_420008ed0f/Goal.lean"
+      ],
+      "included": "同 fa2-forward-asm，数组中不含 seqused_k。",
+      "excluded": "b > 1，给出了 cu_seqlens_q、cu_seqlens_k 或 leftpad_k，并且序列间隔不满足条件的启动。"
+    },
+    "fa2-backward-varlen": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_5be3ae0a6d/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_c537daee20/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_1eb1a555e6/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean"
+      ],
+      "included": "b ≤ 1，或 cu_seqlens_q 与 cu_seqlens_k 都没有给出，或都给出，或只给出 cu_seqlens_q 且 K、V、dK、dV 相邻序列间隔相同的整数行。",
+      "excluded": "b > 1 且只给出 cu_seqlens_k 的启动。b > 1、只给出 cu_seqlens_q 且序列间隔不满足条件的启动。"
+    },
+    "fa2-convert": {
+      "targets": [
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_34d799a439/Goal.lean",
+        "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_92dafa3090/Goal.lean",
+        "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_0a3cf1ea0b/Goal.lean",
+        "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_8a6783f887/Goal.lean"
+      ],
+      "included": "比例参数 scale_softmax_rp_dropout 等于 1。",
+      "excluded": "比例参数不等于 1。"
+    },
+    "fa3-convert": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA3/FlashAttnBwdPostprocessConvertdQ/f3c61f769c/Goal.lean",
+        "proofs/FA3/FlashAttnBwdPostprocessConvertdQ/sm90_10e19f702e/Goal.lean",
+        "proofs/FA3/FlashAttnBwdPostprocessConvertdQ/sm90_62eda604ba/Goal.lean"
+      ],
+      "included": "比例参数 softmax_scale 等于 1。",
+      "excluded": "比例参数不等于 1。"
+    },
+    "fa3-heads-gfx950": {
+      "targets": [
+        "gfx950"
+      ],
+      "goals": [
+        "proofs/FA3/FlashAttnBwdPreprocess/e518ceb6a5/Goal.lean",
+        "proofs/FA3/FlashAttnBwdPreprocess/sm90_86c56b7081/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/a432c8a67d/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/b2656a37e7/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_54aefe98c6/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_56970d1c5e/Goal.lean"
+      ],
+      "included": "头维度 d 与 d_v 相等，64 < d ≤ 128。",
+      "excluded": "d 与 d_v 不相等，或 d ≤ 64。"
+    },
+    "fa3-heads-gfx942": {
+      "targets": [
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA3/FlashAttnBwdPreprocess/e518ceb6a5/Goal.lean",
+        "proofs/FA3/FlashAttnBwdPreprocess/sm90_86c56b7081/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/a432c8a67d/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/b2656a37e7/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_54aefe98c6/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_56970d1c5e/Goal.lean"
+      ],
+      "included": "头维度 d 与 d_v 相等，64 ≤ d ≤ 128。",
+      "excluded": "d 与 d_v 不相等，或 d < 64。"
+    },
+    "fa3-fp8-gfx950": {
+      "targets": [
+        "gfx950"
+      ],
+      "goals": [
+        "proofs/FA3/FlashAttnFwdSm90/sm90_8a3789d9a6/Goal.lean"
+      ],
+      "included": "d = d_v = 128，没有页表，没有 kv_batch_idx 或 b ≤ 1，查询头数与 KV 头数之比为 2 的幂且不超过 16。Q、K、V 各自的 descale 在全部序列和头上是同一个值。",
+      "excluded": "d 或 d_v 不等于 128，页表，b > 1 时的 kv_batch_idx，其他头数比，以及在序列或头之间不同的 descale。"
+    },
+    "fa3-fp8-gfx942": {
+      "targets": [
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA3/FlashAttnFwdSm90/sm90_8a3789d9a6/Goal.lean"
+      ],
+      "included": "d = d_v = 128，没有页表，没有 kv_batch_idx 或 b ≤ 1，查询头数与 KV 头数之比为 2 的幂。descale 可以逐序列、逐 KV 头不同。",
+      "excluded": "d 或 d_v 不等于 128，页表，b > 1 时的 kv_batch_idx，以及其他头数比。"
+    }
+  }
+}

@@ -40,9 +40,9 @@ def ProofCoreUmbrellaExpected : Prop :=
   (module_imports% AMDGPU.ProofCore) = [
     "AMDGPU.Frontend", "AMDGPU.Lowering.Binding", "AMDGPU.Lowering.Descriptor",
     "AMDGPU.Lowering.Instr.Access", "AMDGPU.Lowering.Instr.Among",
-    "AMDGPU.Lowering.Instr.ArithmeticRows", "AMDGPU.Lowering.Instr.ArriveRow",
-    "AMDGPU.Lowering.Instr.AsyncCopy", "AMDGPU.Lowering.Instr.BarRow",
-    "AMDGPU.Lowering.Instr.BitRows", "AMDGPU.Lowering.Instr.Bulk",
+    "AMDGPU.Lowering.Instr.AnnouncedRun", "AMDGPU.Lowering.Instr.ArithmeticRows",
+    "AMDGPU.Lowering.Instr.ArriveRow", "AMDGPU.Lowering.Instr.AsyncCopy",
+    "AMDGPU.Lowering.Instr.BarRow", "AMDGPU.Lowering.Instr.BitRows", "AMDGPU.Lowering.Instr.Bulk",
     "AMDGPU.Lowering.Instr.ByteFloat", "AMDGPU.Lowering.Instr.ClusterRows",
     "AMDGPU.Lowering.Instr.ClusterSync", "AMDGPU.Lowering.Instr.Collective",
     "AMDGPU.Lowering.Instr.ControlRows", "AMDGPU.Lowering.Instr.ConversionRows",

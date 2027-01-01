@@ -1,0 +1,62 @@
+{
+  "title": "PTX 的已知缺陷在 AMD 上的对应",
+  "modules": [
+    "AMDGPU/Semantics/Machine.lean"
+  ],
+  "scopes": {
+    "fa2-delta": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean"
+      ],
+      "included": "三块存储都不超过 2^31 - 1 字节的启动中，每次写入都落在 Delta 的有效元素上，与 PTX 的否定结论相反。",
+      "excluded": "PTX 的反例 not_writes_land_issue3162。"
+    },
+    "fa2-forward": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_fwd_kernel/b211300add/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_7e0b7a03f1/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_ee82cff400/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm90_865a5c6c44/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/e222ebdbde/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_1baba86277/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_ae8a308958/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm90_7a73229ae3/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/d2d2148642/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_025ad74804/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_ed948d0176/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm90_420008ed0f/Goal.lean"
+      ],
+      "included": "证书范围内的启动中，每次访问都在允许范围内。",
+      "excluded": "PTX 的反例 not_writes_land_issue3162。"
+    },
+    "fa2-backward": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/cc284c516e/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_007c00fefd/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_f1c1de48c8/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_2547bedbce/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_5be3ae0a6d/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_c537daee20/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_1eb1a555e6/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean"
+      ],
+      "included": "证书范围内的启动中，每次访问都在允许范围内。Lk = 0 且 Lq > 0 时仍然启动，并把 dQ 写为 0。",
+      "excluded": "PTX 的反例 not_read_events_land_issue3162。Lk = 0 时 grid 为 0 的结果。"
+    }
+  }
+}
