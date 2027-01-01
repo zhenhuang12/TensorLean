@@ -228,6 +228,21 @@ gfx942 的其余 232 份对应配置 (64,1,1,8) 和 (128,2,1,4)。AITER 只在�
 - 目前只有 gfx950 `9367e91f00` 和 gfx942 `bcc995a557` 有这种形式的定理，由 `place_goals` 生成。其余证书只有 `SharedGoal` 的命题和 `serves_places`，登记前要同样生成。
 - 这些证书没有按对象给出 `/exceeded` 和 `/domain`，六个声明都记 `restricted`。
 
+### 首批两份证书的回放
+
+主机 smc300x-ccs-aus-a16-31，2027-01-01，内存模型为 `b0616aea`。删除本地构建后重建，再按 [verify.py](../../../tools/amdgpu/verify.py) 的声明行流程检查。
+
+| | gfx950 `9367e91f00` | gfx942 `bcc995a557` |
+| --- | --- | --- |
+| 登记的定理 | 24 条，4 个 Goal 各 6 条 | 24 条，4 个 Goal 各 6 条 |
+| 传递公理 | `propext`、`Classical.choice`、`Quot.sound`，见 [日志](bwd-preprocess/axioms-gfx950.jsonl) | 同左，见 [日志](bwd-preprocess/axioms-gfx942.jsonl) |
+| leanchecker | 213 个模块通过 | 213 个模块通过 |
+| 第 216 / 223 个字的 `v_pk_add_f32` 改为 `v_pk_mul_f32` | `Served.lean` 被内核拒绝 | `Served.lean` 被内核拒绝 |
+| 描述符 `rsrc2` 由 `0x3a0` 改为 `0x3a2` | `Served.lean` 被内核拒绝 | `Served.lean` 被内核拒绝 |
+| 位置改为 `(1082, 2)` | `Goal.lean` 被内核拒绝 | `Goal.lean` 被内核拒绝 |
+| 绝对误差界缩小到约百分之一 | `BwdPreprocessParts.lean` 无法证明 | `BwdPreprocessParts.lean` 无法证明 |
+| 合同改用 `SharedGoal.DataRaceFree` | `audit_module` 拒绝 | `audit_module` 拒绝 |
+
 ## 64 位步长
 
 PTX 的步长参数为 64 位（`params.o_row_stride` 等，`.int .w64`），所以超宽步长在定义域内。batch、head、序列长度和总行数是 32 位有符号数，因此 `max_seqlen_q` 不会超出 32 位，`InPtxDomain.lengths` 记录了这个条件。
