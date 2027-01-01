@@ -1186,12 +1186,289 @@ theorem redux_step (L : Launch 𝕜) (least abs : Bool) (t : PtxSem.Semantics.IT
     rw [mapM_known (value := fun lane => (lane.1, lane.2.th.set (dst lane) (.num .fp32 (cast 𝕜 p)))) (list := first :: rest) ?writes]
     case writes => intro lane member; rw [is lane member]
 
+/-! ### Binary operations -/
+
+/-- The exact result of a PTX operation with two operands. -/
+def binaryLine (op : PtxSem.Semantics.FBin) (a b : Line) : Option Line :=
+  match op with
+  | .add => Line.add a b
+  | .sub => Line.sub a b
+  | .mul => Line.mul a b
+  | .div =>
+    match (a : Option (Option ℚ)), (b : Option (Option ℚ)) with
+    | some (some x), some (some y) => if y = 0 then none else some (.number (x / y))
+    | i, some (some c) => if c = 0 then none else some (Line.infinity ((i matches some none) == decide (0 < c)))
+    | some (some _), _ => some (.number 0)
+    | _, _ => none
+  | .min => some (a ⊓ b)
+  | .max => some (a ⊔ b)
+  | .minXorAbs =>
+    let sign (x : ℚ) : ℚ := if x < 0 then -1 else 1
+    match (a : Option (Option ℚ)), (b : Option (Option ℚ)) with
+    | some (some x), some (some y) => some (.number (sign x * sign y * min |x| |y|))
+    | i, some (some y) | some (some y), i => some (.number ((if i matches some none then 1 else -1) * y))
+    | i, j => some (Line.infinity (i == j))
+
+omit [FloorRing 𝕜] [Spec.Transcendental 𝕜] in
+theorem cast_binary (op : PtxSem.Semantics.FBin) (a b : Line) :
+    PtxSem.Semantics.FP.bin op (cast 𝕜 a) (cast 𝕜 b) = (binaryLine op a b).map (cast 𝕜) := by
+  cases op with
+  | add => exact cast_add a b
+  | sub =>
+    rcases a with _ | _ | x <;> rcases b with _ | _ | y
+    case some.some.some.some =>
+      change some (((x : 𝕜) - (y : 𝕜) : 𝕜) : ExtReal 𝕜) = some (cast 𝕜 (.number (x + -y)))
+      rw [cast_number, ← sub_eq_add_neg, Rat.cast_sub]
+    all_goals rfl
+  | mul => exact cast_mul a b
+  | div =>
+    rcases a with _ | _ | x <;> rcases b with _ | _ | y
+    case some.some.some.some =>
+      change (if (y : 𝕜) = 0 then none else some (((x : 𝕜) / (y : 𝕜) : 𝕜) : ExtReal 𝕜)) = (if y = 0 then none else some (Line.number (x / y))).map (cast 𝕜)
+      simp only [Rat.cast_eq_zero]
+      split_ifs
+      · rfl
+      · rw [Option.map_some, cast_number, Rat.cast_div]
+    case none.some.some => exact cast_infinity y false
+    case some.none.some.some => exact cast_infinity y true
+    case some.some.none =>
+      change some (((0 : 𝕜)) : ExtReal 𝕜) = some (cast 𝕜 (.number 0))
+      rw [cast_number, Rat.cast_zero]
+    case some.some.some.none =>
+      change some (((0 : 𝕜)) : ExtReal 𝕜) = some (cast 𝕜 (.number 0))
+      rw [cast_number, Rat.cast_zero]
+    all_goals rfl
+  | min => exact congrArg some (cast_strictMono.monotone.map_inf a b).symm
+  | max => exact congrArg some (cast_strictMono.monotone.map_sup a b).symm
+  | minXorAbs =>
+    have scaled (positive : Bool) (y : ℚ) :
+        (((if positive = true then (1 : 𝕜) else -1) * (y : 𝕜) : 𝕜) : ExtReal 𝕜) = cast 𝕜 (.number ((if positive = true then 1 else -1) * y)) := by
+      rw [cast_number]
+      cases positive <;> simp
+    rcases a with _ | _ | x <;> rcases b with _ | _ | y
+    case some.some.some.some =>
+      change some _ = some (cast 𝕜 (.number _))
+      have sign (x : ℚ) : ((if x < 0 then -1 else 1 : ℚ) : 𝕜) = if (x : 𝕜) < 0 then -1 else 1 := by
+        simp only [Rat.cast_lt_zero]
+        split_ifs <;> simp
+      rw [cast_number, Rat.cast_mul, Rat.cast_mul, Rat.cast_min, Rat.cast_abs, Rat.cast_abs, sign, sign]
+    case none.some.some => exact congrArg some (scaled false y)
+    case some.none.some.some => exact congrArg some (scaled true y)
+    case some.some.none => exact congrArg some (scaled false x)
+    case some.some.some.none => exact congrArg some (scaled true x)
+    all_goals rfl
+
+/-- `add`, `sub`, `mul`, `div`, `min`, `max` and `min.xorsign.abs`, for every type and modifier of the syntax. -/
+theorem bin_step (L : Launch 𝕜) (tid : Nat) (op : PtxSem.Semantics.FBin) (m : FMods) (t : FTy) (dst : Reg (.bits t.width))
+    (a b : Operand (.bits t.width)) (th : Thread 𝕜) (sh : CTAShared 𝕜) (x y : Bool → Value)
+    (ha : ∀ upper, SameElement t upper (th.eval a) (x upper)) (hb : ∀ upper, SameElement t upper (th.eval b) (y upper)) :
+    exec L tid (.fbin op m t dst a b) th sh = exactStep t m dst th sh fun upper =>
+      (order (x upper)).bind fun p => (order (y upper)).bind fun q => binaryLine op p q := by
+  have lanes : (fun upper => do
+      let result ← PtxSem.Semantics.FP.bin op (← PtxSem.Semantics.FP.elem t upper (th.eval a)) (← PtxSem.Semantics.FP.elem t upper (th.eval b))
+      pure (if m.sat then PtxSem.Semantics.FP.sat result else result)) =
+      fun upper => ((order (x upper)).bind fun p => (order (y upper)).bind fun q => binaryLine op p q).map fun exact =>
+        cast 𝕜 (if m.sat then exact.sat else exact) := by
+    funext upper
+    rw [ha upper, hb upper]
+    cases order (x upper) with
+    | none => rfl
+    | some p =>
+      cases order (y upper) with
+      | none => rfl
+      | some q =>
+        change (PtxSem.Semantics.FP.bin op (cast 𝕜 p) (cast 𝕜 q)).bind _ = (binaryLine op p q).map _
+        rw [cast_binary]
+        cases binaryLine op p q with
+        | none => rfl
+        | some result => cases sat : m.sat <;> simp [cast_sat]
+  exact congrArg (fun lanes => withSome (PtxSem.Semantics.FP.exactLanes t lanes) badFloat fun result =>
+    PtxSem.Semantics.Outcome.next (th.set dst result).next sh) lanes
+
+/-- `exactDivision` is the PTX quotient where that exists. The PTX quotient by zero does not. -/
+theorem division_place {x y : Value} (hx : Proper x) (hy : Proper y) {p q exact : Line} (first : order x = some p) (second : order y = some q)
+    (is : binaryLine .div p q = some exact) : place (F64.exactDivision x y) = some exact := by
+  have positive {t : Bool} {n : ℚ} (proper : Proper (.finite t n)) (nonzero : n ≠ 0) :
+      F32.signed t n ≠ 0 ∧ decide (0 < F32.signed t n) = !t := by
+    have above : 0 < n := lt_of_le_of_ne (proper _ _ rfl) nonzero.symm
+    cases t <;> simp [F32.signed, above, above.ne', above.le]
+  rcases x with _ | s | ⟨s, m⟩
+  · cases first
+  · rcases y with _ | t | ⟨t, n⟩
+    · cases second
+    · cases s <;> cases t <;> cases first <;> cases second <;> cases is
+    · obtain rfl := Option.some.inj second
+      have infinite : binaryLine .div p (.number (F32.signed t n)) =
+          if F32.signed t n = 0 then none else some (Line.infinity ((!s) == decide (0 < F32.signed t n))) := by
+        cases s <;> cases first <;> rfl
+      change binaryLine .div p (.number (F32.signed t n)) = some exact at is
+      rw [infinite] at is
+      by_cases zero : n = 0
+      · rw [zero] at is
+        cases t <;> simp [F32.signed] at is
+      · rw [ite_eq_right (positive hy zero).1, (positive hy zero).2] at is
+        obtain rfl := Option.some.inj is
+        simp only [F64.exactDivision, F32.specialQuotient]
+        cases s <;> cases t <;> rfl
+  · obtain rfl := Option.some.inj first
+    rcases y with _ | t | ⟨t, n⟩
+    · cases second
+    · have quotient : binaryLine .div (.number (F32.signed s m)) q = some (.number 0) := by cases t <;> cases second <;> rfl
+      obtain rfl := Option.some.inj (quotient.symm.trans is)
+      cases s <;> cases t <;> simp [F64.exactDivision, F32.specialQuotient, Exact.of, place, F32.signed]
+    · obtain rfl := Option.some.inj second
+      change (if F32.signed t n = 0 then none else some (Line.number (F32.signed s m / F32.signed t n))) = some exact at is
+      by_cases zero : n = 0
+      · rw [zero] at is
+        cases t <;> simp [F32.signed] at is
+      · rw [ite_eq_right (positive hy zero).1] at is
+        obtain rfl := Option.some.inj is
+        by_cases none_ : m = 0
+        · cases s <;> cases t <;> simp [F64.exactDivision, F32.specialQuotient, Exact.of, place, F32.signed, zero, none_]
+        · simp only [F64.exactDivision, F32.specialQuotient, zero, none_, ite_false]
+          rfl
+
+/-- The result of `OnceRowExpected`, `PackedOnceExpected` and `PairDivideExpected` is the PTX result rounded once. -/
+theorem once_word_result {element : Element} (wide : element ≠ .f64) {sat : Bool} {exact : Exact} {word : Word}
+    (once : element.Once sat exact word) : element.Result sat (place exact) (element.value word 0) := by
+  cases element with
+  | f64 => exact absurd rfl wide
+  | f16 => exact once_result (.inl rfl) once
+  | bf16 => exact once_result (.inr rfl) once
+  | f32 =>
+    obtain ⟨value, is, holds⟩ := once
+    have same : place (Exact.of value) = order value := by
+      rcases value with _ | negative | ⟨negative, m⟩
+      · rfl
+      · cases negative <;> rfl
+      · rfl
+    have rounds := word_rounded (Exact.of value)
+    rw [← (show F32.decode word = _ from holds), same] at rounds
+    cases sat with
+    | false =>
+      obtain rfl : value = exact.value := is
+      rwa [exact_order] at rounds
+    | true =>
+      cases at_ : place exact with
+      | none => trivial
+      | some ideal =>
+        have clamped := is ideal ((exact_order exact).trans at_)
+        rw [clamp_line] at clamped
+        rw [clamped] at rounds
+        exact rounds
+
+/-- The code that `DoubleExtremeExpected` takes holds the PTX result. -/
+theorem double_extreme_result (most : Bool) {x y : Double} {p q : Line} (first : order (F64.decode x) = some p)
+    (second : order (F64.decode y) = some q) :
+    (order (F64.decode (extremeOf most x y))) = binaryLine (if most then .max else .min) p q := by
+  unfold extremeOf
+  rw [first, second]
+  cases most with
+  | false =>
+    change order (F64.decode (if q < p then y else x)) = some (p ⊓ q)
+    split_ifs with less
+    · rw [second, inf_eq_right.mpr less.le]
+    · rw [first, inf_eq_left.mpr (not_lt.mp less)]
+  | true =>
+    change order (F64.decode (if p < q then y else x)) = some (p ⊔ q)
+    split_ifs with less
+    · rw [second, sup_eq_right.mpr less.le]
+    · rw [first, sup_eq_left.mpr (not_lt.mp less)]
+
+/-- The same for the halves of `HalfExtremeExpected`. -/
+theorem half_extreme_result (most : Bool) (element : Element) {a b : Word} {high : Bool} {p q : Line}
+    (first : order (halfValue element a high) = some p) (second : order (halfValue element b high) = some q) :
+    order (halfValue element (if takesSecond most element a b high then b else a) high) = binaryLine (if most then .max else .min) p q := by
+  unfold takesSecond
+  rw [first, second]
+  cases most with
+  | false =>
+    change order (halfValue element (if decide (q < p) = true then b else a) high) = some (p ⊓ q)
+    split_ifs with less
+    · rw [second, inf_eq_right.mpr (of_decide_eq_true less).le]
+    · rw [first, inf_eq_left.mpr (not_lt.mp fun below => less (decide_eq_true below))]
+  | true =>
+    change order (halfValue element (if decide (p < q) = true then b else a) high) = some (p ⊔ q)
+    split_ifs with less
+    · rw [second, sup_eq_right.mpr (of_decide_eq_true less).le]
+    · rw [first, sup_eq_left.mpr (not_lt.mp fun below => less (decide_eq_true below))]
+
+/-- `min.xorsign.abs`. Both sides give 0 for the magnitude 0. -/
+theorem smaller_result {a b value : Value} (ha : Proper a) (hb : Proper b) (holds : SmallerMagnitude a b value)
+    {p q : Line} (first : order a = some p) (second : order b = some q) : order value = binaryLine .minXorAbs p q := by
+  -- A value with the magnitude `n` of a number and a sign.
+  have number (n : ℚ) (sign : Bool) (size : order (magnitudeValue value) = some (Line.number n)) (is : signOf value = sign) :
+      order value = some (Line.number (F32.signed sign n)) := by
+    rcases value with _ | t | ⟨t, w⟩
+    · cases size
+    · cases size
+    · obtain rfl : w = n := WithTop.coe_injective (WithBot.coe_injective (Option.some.inj size))
+      obtain rfl : t = sign := is
+      rfl
+  rcases a with _ | s | ⟨s, m⟩
+  · cases first
+  · rcases b with _ | t | ⟨t, n⟩
+    · cases second
+    · obtain ⟨size, sign⟩ := holds ⊤ ⊤ rfl rfl
+      rcases value with _ | u | ⟨u, w⟩
+      · cases size
+      · obtain rfl : u = (s ^^ t) := sign
+        cases s <;> cases t <;> cases first <;> cases second <;> rfl
+      · cases size
+    · obtain ⟨size, sign⟩ := holds ⊤ (Line.number n) rfl rfl
+      obtain rfl := Option.some.inj second
+      refine (number n _ (size.trans (congrArg some (top_inf_eq _))) sign).trans ?_
+      have infinite : binaryLine .minXorAbs p (Line.number (F32.signed t n)) = some (Line.number ((if s then -1 else 1) * F32.signed t n)) := by
+        cases s <;> cases first <;> rfl
+      change _ = binaryLine .minXorAbs p (Line.number (F32.signed t n))
+      rw [infinite]
+      cases s <;> cases t <;> simp [signOf, F32.signed]
+  · rcases b with _ | t | ⟨t, n⟩
+    · cases second
+    · obtain ⟨size, sign⟩ := holds (Line.number m) ⊤ rfl rfl
+      obtain rfl := Option.some.inj first
+      refine (number m _ (size.trans (congrArg some (inf_top_eq _))) sign).trans ?_
+      have infinite : binaryLine .minXorAbs (Line.number (F32.signed s m)) q = some (Line.number ((if t then -1 else 1) * F32.signed s m)) := by
+        cases t <;> cases second <;> rfl
+      change _ = binaryLine .minXorAbs (Line.number (F32.signed s m)) q
+      rw [infinite]
+      cases s <;> cases t <;> simp [signOf, F32.signed]
+    · obtain ⟨size, sign⟩ := holds (Line.number m) (Line.number n) rfl rfl
+      obtain rfl := Option.some.inj first
+      obtain rfl := Option.some.inj second
+      have mLeast : 0 ≤ m := ha _ _ rfl
+      have nLeast : 0 ≤ n := hb _ _ rfl
+      have least : (Line.number m ⊓ Line.number n) = Line.number (min m n) := by
+        rcases le_total m n with le | le
+        · rw [min_eq_left le, inf_eq_left]
+          exact WithBot.coe_le_coe.mpr (WithTop.coe_le_coe.mpr le)
+        · rw [min_eq_right le, inf_eq_right]
+          exact WithBot.coe_le_coe.mpr (WithTop.coe_le_coe.mpr le)
+      refine (number (min m n) _ (size.trans (congrArg some least)) sign).trans ?_
+      have magnitude (u : Bool) {w : ℚ} (above : 0 ≤ w) : |F32.signed u w| = w := by cases u <;> simp [F32.signed, abs_of_nonneg above]
+      change _ = some (Line.number ((if F32.signed s m < 0 then -1 else 1) * (if F32.signed t n < 0 then -1 else 1) *
+        min |F32.signed s m| |F32.signed t n|))
+      rw [magnitude s mLeast, magnitude t nLeast]
+      refine congrArg (fun x => some (Line.number x)) ?_
+      -- The sign of a zero does not count, and a zero makes the smaller magnitude zero.
+      rcases mLeast.eq_or_lt with rfl | mPositive
+      · cases s <;> cases t <;> simp [signOf, F32.signed, nLeast]
+      · rcases nLeast.eq_or_lt with rfl | nPositive
+        · cases s <;> cases t <;> simp [signOf, F32.signed, mLeast]
+        · cases s <;> cases t <;> simp [signOf, F32.signed, mPositive, nPositive, mPositive.not_gt, nPositive.not_gt]
+
 end AMDGPU.Lowering.Rows
 
 #print axioms AMDGPU.Lowering.Rows.operand_bits
 #print axioms AMDGPU.Lowering.Rows.result_held
 #print axioms AMDGPU.Lowering.Rows.fma_step
 #print axioms AMDGPU.Lowering.Rows.step_refused
+#print axioms AMDGPU.Lowering.Rows.bin_step
+#print axioms AMDGPU.Lowering.Rows.division_place
+#print axioms AMDGPU.Lowering.Rows.once_word_result
+#print axioms AMDGPU.Lowering.Rows.double_extreme_result
+#print axioms AMDGPU.Lowering.Rows.half_extreme_result
+#print axioms AMDGPU.Lowering.Rows.smaller_result
 #print axioms AMDGPU.Lowering.Rows.mixed_step
 #print axioms AMDGPU.Lowering.Rows.max3_step
 #print axioms AMDGPU.Lowering.Rows.ideal_word_expected

@@ -49,8 +49,8 @@ structure Placement where
   param : String → ℕ → Option ℕ
   /-- the kernarg offset of a descriptor's base address -/
   base : String → ℕ → Option ℕ
-  /-- the argument with a descriptor's stride or extent -/
-  count : String → ℕ → Ptx.Field → Option IntegerArgument
+  /-- the argument with a descriptor's stride or extent, for a variable of the type -/
+  count : String → ℕ → Ptx.Field → SrcType → Option IntegerArgument
   /-- the workgroups of a cluster, which the kernel is compiled for -/
   cluster : Extent
 
@@ -59,8 +59,8 @@ def Ptx.Var.place (placement : Placement) : Ptx.Var → Option SrcVar
   | .param name offset type => (placement.param name offset).map (.kernarg · type)
   | .descriptor name offset .base (.pointer target) => (placement.base name offset).map (.kernarg · (.pointer target))
   | .descriptor _ _ .base _ | .descriptor _ _ (.stride _ 0) _ => none
-  | .descriptor name offset field _ =>
-    (placement.count name offset field).map fun argument => .kernarg argument.offset (.int argument.width argument.signed)
+  | .descriptor name offset field type =>
+    (placement.count name offset field type).map fun argument => .kernarg argument.offset (.int argument.width argument.signed)
   | .compileTime value => some (.compileTime value)
   | .compileTimeReal value => some (.compileTimeReal value)
   | .compileTimeString name => some (.compileTimeString name)

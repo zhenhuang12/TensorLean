@@ -97,9 +97,9 @@ def PassesVar [RatCast 𝕜] (placement : Placement) (launch : Ptx.Launch 𝕜) 
       (launch.descriptor name offset).map (fun map => SrcValue.pointer map.base target) =
         (placement.base name offset).bind fun place => argumentValue (𝕜 := 𝕜) L place (.pointer target)
   | .descriptor _ _ .base _ => True
-  | .descriptor name offset field _ =>
+  | .descriptor name offset field type =>
       (launch.count name offset field).map (fun count => SrcValue.int count) =
-        (placement.count name offset field).bind fun argument =>
+        (placement.count name offset field type).bind fun argument =>
           argumentValue (𝕜 := 𝕜) L argument.offset (.int argument.width argument.signed)
   | .launch (.grid _) => launch.grid = L.groups
   | .launch (.block _) => launch.block = some L.groupSize
@@ -212,7 +212,7 @@ def PtxExampleExpected : Prop :=
   let placement : Placement :=
     { param := fun _ _ => none
       base := fun _ _ => some 0
-      count := fun _ _ field => match field with
+      count := fun _ _ field _ => match field with
         | .stride .. => some ⟨8, .w32, true⟩
         | _ => some ⟨12, .w32, true⟩
       cluster := ⟨2, 1, 1⟩ }

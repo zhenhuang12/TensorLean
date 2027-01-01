@@ -550,10 +550,11 @@ theorem refine_number (target : Target) {n d quotient reciprocal : Double} {x y 
       _ ≤ _ := by rw [two_join]; exact two_le (by norm_num)))
   exact ⟨c', outer.trans (congrArg some result), error, last⟩
 
-theorem sequence_number (target : Target) (accurate : ApproximateDouble (device target)) {n d : Double} {s t : Bool} {m k : ℚ}
+theorem sequence_number (target : Target) {estimate : Double → Double} {n d : Double} {s t : Bool} {m k : ℚ}
+    (near : ∃ b, number? (estimate d) = some ((1 + b) / signed t k) ∧ |b| ≤ 2 ^ (-23 : ℤ))
     (hn : decode n = .finite s m) (hd : decode d = .finite t k) (mLow : 2 ^ (-51 : ℤ) ≤ m) (mHigh : m < 2 ^ (1 : ℤ))
     (kLow : 2 ^ (-51 : ℤ) ≤ k) (kHigh : k < 2 ^ (1 : ℤ)) :
-    ∃ c, decode (divisionSequence target n d) = .finite (s ^^ t) (m / k * (1 + c)) ∧ |c| ≤ divisionUnit ∧
+    ∃ c, decode (divisionFrom target estimate n d) = .finite (s ^^ t) (m / k * (1 + c)) ∧ |c| ≤ divisionUnit ∧
       ∃ v, m / k * (1 + c) = format.round (m / k * (1 + v)) ∧ |v| ≤ 2 ^ (-100 : ℤ) := by
   have mPos : 0 < m := lt_of_lt_of_le (by positivity) mLow
   have kPos : 0 < k := lt_of_lt_of_le (by positivity) kLow
@@ -583,9 +584,8 @@ theorem sequence_number (target : Target) (accurate : ApproximateDouble (device 
     rw [div_le_iff₀ kPos]
     calc (1 : ℚ) ≤ 2 ^ (60 : ℤ) * 2 ^ (-51 : ℤ) := by rw [two_join]; norm_num
       _ ≤ _ := by gcongr
-  obtain ⟨b₀, h₀, size₀⟩ := estimate_number target accurate nd (by rw [ySize]; exact (two_le (by norm_num)).trans kLow)
-    (by rw [ySize]; exact kHigh.le.trans (two_le (by norm_num)))
-  simp only [divisionSequence, divScale_ordinary target (.inl rfl) od on, divScale_ordinary target (.inr rfl) od on]
+  obtain ⟨b₀, h₀, size₀⟩ := near
+  simp only [divisionFrom, divScale_ordinary target (.inl rfl) od on, divScale_ordinary target (.inr rfl) od on]
   generalize signed s m = x at *
   generalize signed t k = y at *
   have ratio : |x / y| = m / k := by rw [abs_div, xSize, ySize]
@@ -695,7 +695,7 @@ theorem quotient_expected : QuotientExpected := by
       rw [decode_centred, decode_centred]
       cases hx : decode x <;> cases hy : decode y <;> simp_all [F32.specialQuotient]
     have value : decode (divisionSequence target (centred target x) (centred target y)) = q := by
-      unfold divisionSequence
+      unfold divisionSequence divisionFrom
       exact fixup_special target _ _ _ q centredSpecial
     rw [quotient, decode_ldexp, value]
     cases q with
@@ -712,7 +712,13 @@ theorem quotient_expected : QuotientExpected := by
     obtain ⟨yLow, yHigh⟩ := centred_size hy nz
     have cx : decode (centred target x) = .finite s (m * 2 ^ (1023 - exponent x : ℤ)) := by rw [decode_centred, hx]
     have cy : decode (centred target y) = .finite t (n * 2 ^ (1023 - exponent y : ℤ)) := by rw [decode_centred, hy]
-    obtain ⟨c, value, size, -⟩ := sequence_number target accurate cx cy xLow xHigh yLow yHigh
+    have centredSize : |signed t (n * 2 ^ (1023 - exponent y : ℤ))| = n * 2 ^ (1023 - exponent y : ℤ) := by
+      have positive := lt_of_lt_of_le (by positivity) yLow
+      cases t <;> simp only [signed, Bool.false_eq_true, ite_true, ite_false, abs_neg, abs_of_pos positive]
+    obtain ⟨c, value, size, -⟩ := sequence_number target (estimate_number target accurate (number_of cy)
+      (by rw [centredSize]; exact (two_le (by norm_num)).trans yLow) (by rw [centredSize]; exact yHigh.le.trans (two_le (by norm_num))))
+      cx cy xLow xHigh yLow yHigh
+    change decode (divisionSequence target (centred target x) (centred target y)) = _ at value
     have ex : exponent x < 2048 := (x.extractLsb' 52 11).isLt
     have ey : exponent y < 2048 := (y.extractLsb' 52 11).isLt
     have cPos : 0 < 1 + c := by
@@ -822,7 +828,7 @@ theorem divide_double_expected : DivideDoubleExpected := by
     simp only [divideSteps, runLanes, List.foldl, LaneStep.apply, LaneView.pair, away, start, ite_true, ite_false, Nat.add_assoc,
       Nat.reduceAdd, Nat.add_left_cancel_iff, Nat.reduceEqDiff, Nat.add_eq_left, Nat.left_eq_add, OfNat.ofNat_ne_zero,
       one_ne_zero, pair_code]
-    simp only [F64.quotient, F64.divisionSequence, F64.centred, viewOf, Regs.vsrc64, (pair_parts _ _).2]
+    simp only [F64.quotient, F64.divisionSequence, F64.divisionFrom, F64.centred, viewOf, Regs.vsrc64, (pair_parts _ _).2]
   · have high := idle lane off (dst + 1)
     have low := idle lane off dst
     simp only [Regs.vsrc64, high, low]

@@ -13,6 +13,7 @@ import AMDGPU.Lowering.Instr.DivideFloatSpec
 import AMDGPU.Lowering.Instr.DivergeSpec
 import AMDGPU.Lowering.Instr.DoubleOrderSpec
 import AMDGPU.Lowering.Instr.EncodableSpec
+import AMDGPU.Lowering.Instr.GroupProductSpec
 import AMDGPU.Lowering.Instr.GuardLoopSpec
 import AMDGPU.Lowering.Instr.HalfOrderSpec
 import AMDGPU.Lowering.Instr.LaunchRowsSpec
@@ -97,6 +98,8 @@ def vectorOp3 : VOp3 → Option String
   | .bfeI32 => "v_bfe_i32"
   | .bfeU32 => "v_bfe_u32"
   | .lshlOr => "v_lshl_or_b32"
+  | .perm => "v_perm_b32"
+  | .addLshl => "v_add_lshl_u32"
   | _ => none
 
 def vectorPair (low : Nat) : String := s!"v[{low}:{low + 1}]"
@@ -109,6 +112,7 @@ def fsrc64 (source : FSrc64) : Option String :=
   | .vgpr low => some (sign ++ vectorPair low)
   | .scalar (.lit 0) => some (sign ++ "0")
   | .scalar (.lit 0x3ff0000000000000) => some (sign ++ "1.0")
+  | .scalar (.lit 0x3fe0000000000000) => some (sign ++ "0.5")
   | _ => none
 
 /-- An operand of a packed operation that is a register pair, and whether it is negated. -/
@@ -169,6 +173,7 @@ def matrixName (form : MatrixForm) : Option String :=
   | ⟨.f32, false, false, false⟩ => some "v_mfma_f32_16x16x4_f32"
   | ⟨.f16, false, false, false⟩ => some "v_mfma_f32_16x16x16_f16"
   | ⟨.bf16, false, false, false⟩ => some "v_mfma_f32_16x16x16_bf16"
+  | ⟨.i8, false, false, false⟩ => some "v_mfma_i32_16x16x32_i8"
   | _ => none
 
 /-- `label` is the target of a branch. -/
@@ -646,6 +651,36 @@ def printWarps (target : Target) : IO Unit := do
   printWave target "tile_load" (tile 40 56).loadCode
   printWave target "tile_store" ((tile 56 40).storeCode (List.finRange 64))
 
+/-- `wgmma`. The descriptors are `v[40:41]` and `v[42:43]`, or `v[44:45]` for the second factor after a first factor in `v40` to
+`v43`. `scale-d` is `v46 ≠ 0`. The accumulators start with the words from `v48` on. With 12 of them, `v56` to `v63` are those from
+item 4 on, because the kernel stores only these registers. -/
+def printGroupProducts (target : Target) : IO Unit := do
+  let product (a b : FactorType) (kMajorA : Option Bool) (kMajorB : Bool) (negateA negateB upper : Bool) (count : Nat) : GroupProduct :=
+    let second := if kMajorA.isSome then 42 else 44
+    { target, a, b, depth := 32 / a.bytes, lowB := .vgpr second, highB := .vgpr (second + 1), kMajorB, negateA, negateB, upper, count
+      placeA := match kMajorA with
+        | some kMajor => .memory (.vgpr 40) (.vgpr 41) kMajor
+        | none => .registers (40 + ·)
+      scale := 50, dst := fun item => if count = 8 then 56 + item else if item < 4 then 72 + item else 52 + item, v := 80, s := 60 }
+  for (name, row) in [("f16_f16", product .f16 .f16 (some true) true false false false 8),
+      ("f16_f16_trans_nega_upper", product .f16 .f16 (some false) false true false true 8),
+      ("f16_f16_regs_negb_upper", product .f16 .f16 none true false true true 8),
+      ("f16_f16_regs_n24", product .f16 .f16 none true false false false 12),
+      ("bf16_bf16_transb_negb", product .bf16 .bf16 (some true) false false true false 8),
+      ("bf16_bf16_regs", product .bf16 .bf16 none true false false false 8),
+      ("tf32_tf32_nega", product .tf32 .tf32 (some true) true true false false 8),
+      ("tf32_tf32_regs_upper", product .tf32 .tf32 none true false false true 8),
+      ("e4m3_e5m2", product .e4m3 .e5m2 (some true) true false false false 8),
+      ("e5m2_e4m3_regs_nega_negb", product .e5m2 .e4m3 none true true true false 8),
+      ("e4m3_e4m3_nega_upper", product .e4m3 .e4m3 (some true) true true false true 8),
+      ("e5m2_e5m2", product .e5m2 .e5m2 (some true) true false false false 8),
+      ("s8_s8", product .s8 .s8 (some true) true false false false 8),
+      ("u8_u8_upper", product .u8 .u8 (some true) true false false true 8),
+      ("s8_u8_regs", product .s8 .u8 none true false false false 8),
+      ("u8_s8_regs_n24", product .u8 .s8 none true false false false 12)] do
+    let start := (List.range 8).map fun index => Instr.vop1 .mov (56 + index) (.vgpr (48 + index))
+    printWave target s!"wgmma_{name}" (.vcmp (.u32 .ne) row.scale (.scalar (.lit 0)) (.vgpr 46) :: start ++ row.code)
+
 def printSynchronization (target : Target) : IO Unit := do
   printWave target "mbarrier_init" [.store 1 43 (.lds 42 0), waitAll]
   printWave target "mbarrier_arrive" (arriveCode (some 56) 43 42)
@@ -754,5 +789,6 @@ def main (arguments : List String) : IO Unit := do
   printTransfers target
   printSwaps target
   printWarps target
+  printGroupProducts target
   printSynchronization target
   printClusters target

@@ -64,8 +64,8 @@ example : ∀ shape ∈ [m32x32x16, m32x32x8, m16x16x16], ∀ i < shape.side, �
 end MfmaShape
 
 /-- A matrix product with one block. `large` selects 32 rows and columns over 16. `deep` selects the
-shapes that only gfx950 has, with twice as many products for each element in 16-bit formats and four times
-as many in 8-bit formats. `clamp` is `FP16_OVFL`. -/
+shapes that only gfx950 has, with twice as many products for each element in 16-bit formats and for integers, and
+four times as many in 8-bit floating-point formats. `clamp` is `FP16_OVFL`. -/
 structure MatrixForm where
   format : MatrixFormat
   large : Bool
@@ -81,7 +81,7 @@ def itemBits (form : MatrixForm) : Nat :=
   match form.format with
   | .f32 | .f32Flush => 32
   | .f16 | .bf16 => 16
-  | .fp8 .. => 8
+  | .fp8 .. | .i8 => 8
 
 /-- The values of `k` that one lane holds. -/
 def perLane (form : MatrixForm) : Nat :=
@@ -89,6 +89,7 @@ def perLane (form : MatrixForm) : Nat :=
   | .f32 | .f32Flush => 1
   | .f16 | .bf16 => if form.deep then 8 else 4
   | .fp8 .. => if form.deep then 32 else 8
+  | .i8 => if form.deep then 16 else 8
 
 def depth (form : MatrixForm) : Nat := form.perLane * 64 / form.side
 def inputRegs (form : MatrixForm) : Nat := form.perLane * form.itemBits / 32

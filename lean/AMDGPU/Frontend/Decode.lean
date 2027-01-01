@@ -1042,12 +1042,16 @@ def mfma (target : Target) (shape : MfmaShape) : (word high : Nat) → Result In
 /-- The products of `Instr.matrix`. Those marked `deep` exist on gfx950 only. -/
 def matrixForm? : Nat → Option MatrixForm
   | 53 => some { format := .bf16, large := false, deep := true }
+  | 54 => some { format := .i8, large := false, deep := true }
+  | 56 => some { format := .i8, large := true, deep := true }
   | 68 => some { format := .f32, large := true }
   | 69 => some { format := .f32, large := false }
   | 76 => some { format := .f16, large := true }
   | 77 => some { format := .f16, large := false }
   | 84 => some { format := .f16, large := false, deep := true }
   | 85 => some { format := .f16, large := true, deep := true }
+  | 86 => some { format := .i8, large := true }
+  | 87 => some { format := .i8, large := false }
   | 112 => some { format := .fp8 .bf8 .bf8, large := false }
   | 113 => some { format := .fp8 .bf8 .fp8, large := false }
   | 114 => some { format := .fp8 .fp8 .bf8, large := false }
