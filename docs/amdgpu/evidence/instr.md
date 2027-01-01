@@ -101,7 +101,7 @@
 
 | 行 | PTX 行为 | AMD 对应 | gfx942 与 gfx950 | 命题 | 缺少与说明 | 硬件用例 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `bar` | 16 个命名 barrier，可只到达，可指定线程数，已退出的 warp 不计入 | 整个 workgroup 用 `s_barrier`，之前用 `s_waitcnt`。LLVM 文档说明 GFX6 至 GFX11 只有一个 barrier 对象，到达与等待不可分开。官方 OPUS 流水线按 wave 编号多执行一次 `s_barrier` 来错开两组 wave | 相同。命名 barrier 自 gfx1250 起 | `BarRowExpected`、`BarrierExpected`、`RoundTotalExpected`、`RoundArriveExpected`、`RoundBaseExpected`、`RoundWaitExpected`、`NamedBarrierExpected`、`NamedArrivalsExpected`、`WarpBarrierExpected`、`FairReachesExpected`、`FairLoopExpected`、`CountBarrierExpected`、`HistoryExpected` | 不带线程数的形式只有 `sync`（`Frontend/Instr.lean` 拒绝不带线程数的 `arrive`），由 `BarRowExpected` 给出整行，含已退出的 wave。带线程数的形式用 LDS 中的到达计数，到达为 `RoundArriveExpected`，等待为 `RoundWaitExpected`，后者含安全性和公平执行下的进展，其他 warp 先完成更多轮次时也成立。`CountBarrierExpected` 把到达、取整和等待合为一个命题，线程数可在寄存器中，也覆盖只到达的形式。`HistoryExpected` 覆盖各轮线程数不同的情形，每个（编号，线程数）对用一个 LDS 字。一个 wave 含两个 warp 时，两个 warp 依次等待，若其中一个须先继续运行才能让另一个的 barrier 完成，则须让每个 warp 占一个 wave | 报告的 `waves.barrier`（`isa_waves.py`），`counted_rounds`（尚未运行） | 待登记 |
+| `bar` | 16 个命名 barrier，可只到达，可指定线程数，已退出的 warp 不计入 | 整个 workgroup 用 `s_barrier`，之前用 `s_waitcnt`。LLVM 文档说明 GFX6 至 GFX11 只有一个 barrier 对象，到达与等待不可分开。官方 OPUS 流水线按 wave 编号多执行一次 `s_barrier` 来错开两组 wave | 相同。命名 barrier 自 gfx1250 起 | `BarRowExpected`、`BarrierExpected`、`RoundTotalExpected`、`RoundArriveExpected`、`RoundBaseExpected`、`RoundWaitExpected`、`NamedBarrierExpected`、`NamedArrivalsExpected`、`WarpBarrierExpected`、`FairReachesExpected`、`FairLoopExpected`、`CountBarrierExpected`、`HistoryExpected` | 不带线程数的形式只有 `sync`（`Frontend/Instr.lean` 拒绝不带线程数的 `arrive`），由 `BarRowExpected` 给出整行，含已退出的 wave。带线程数的形式用 LDS 中的到达计数，到达为 `RoundArriveExpected`，等待为 `RoundWaitExpected`，后者含安全性和公平执行下的进展，其他 warp 先完成更多轮次时也成立。`CountBarrierExpected` 把到达、取整和等待合为一个命题，线程数可在寄存器中，也覆盖只到达的形式。`HistoryExpected` 覆盖各轮线程数不同的情形，每个（编号，线程数）对用一个 LDS 字。一个 wave 含两个 warp 时，两个 warp 依次等待，若其中一个须先继续运行才能让另一个的 barrier 完成，则须让每个 warp 占一个 wave | 报告的 `waves.barrier`（`isa_waves.py`），`counted_rounds` | 待登记 |
 | `warpSync` | 掩码内未退出的 lane 会合，此前的访存对成员可见 | lane 共用一个 PC，再加 `s_waitcnt vmcnt(0) lgkmcnt(0)` | 相同 | `WarpSyncExpected`、`GroupMembersExpected`、`SitesExpected`、`DivergeExpected` | 命题 `SitesExpected` 覆盖在不同指令处等待的 lane，前提是 wave 已把它们带到汇合处（`DivergeExpected`）。若某 lane 要等另一 lane 在本次汇合之后才到达，须在那里再汇合一次。PTX 未定义：执行指令的 lane 不在自己的 mask 中。`warpSync` 没有操作数和结果，到达汇合处并完成等待即为该行 | `wave_warp_sync` | 待登记 |
 | `shfl` | idx、bfly、up、down 四种模式，范围检查谓词，越界时取自身 | 证明的序列用 `v_readlane_b32` 逐个读取 64 个 lane，适用任意下标。固定模式的官方 kernel 用 DPP、`v_permlane32_swap_b32` 或 `ds_bpermute_b32` | `v_permlane16/32_swap_b32` 仅 gfx950 | `ShuffleRowExpected`、`ShuffleGroupsExpected`、`GroupLoopExpected`、`SiteShuffleExpected` | 命题 `SitesExpected` 覆盖在不同指令处等待的 lane，前提是 wave 已把它们带到汇合处（`DivergeExpected`）。若某 lane 要等另一 lane 在本次汇合之后才到达，须在那里再汇合一次。PTX 未定义：执行指令的 lane 不在自己的 mask 中，源 lane 不参与 | `shfl_*` `site_shfl_*` | 待登记 |
 | `elect` | 在掩码内选一个 lane，各 lane 得到其编号 | 取本 warp 的 `EXEC` 字，`v_bfrev_b32` 后 `v_ffbh_u32` 得最低活跃 lane，再与 `v_mbcnt` 比较 | 相同 | `ElectRowExpected`、`ElectGroupsExpected`、`GroupLoopExpected`、`SiteElectExpected` | 命题 `SitesExpected` 覆盖在不同指令处等待的 lane，前提是 wave 已把它们带到汇合处（`DivergeExpected`）。若某 lane 要等另一 lane 在本次汇合之后才到达，须在那里再汇合一次。PTX 未定义：执行指令的 lane 不在自己的 mask 中 | `elect` `site_elect` | 待登记 |
@@ -237,7 +237,7 @@ gfx942、gfx950 手册的指令索引中没有 mbarrier、TMA、cluster 和 tens
 
 ### 整行序列
 
-[isa_rows.py](../../../tests/amdgpu/isa_rows.py) 运行 `RowsText.lean` 从命题所述的项打印出的序列。[isa_row_values.py](../../../tests/amdgpu/isa_row_values.py) 和 [isa_row_memory.py](../../../tests/amdgpu/isa_row_memory.py) 用 Python 整数和分数独立计算 PTX 结果。报告为 [rows-gfx942.json](shared/rows-gfx942.json) 和 [rows-gfx950.json](shared/rows-gfx950.json)，各 905 例，全部通过。gfx942 在 a16-40 的 GPU 7 上运行，gfx950 在 autopilot-crsuse2-m2m-v3-033 上运行。`counted_rounds` 在这两次运行之后加入，尚未在设备上运行。
+[isa_rows.py](../../../tests/amdgpu/isa_rows.py) 运行 `RowsText.lean` 从命题所述的项打印出的序列。[isa_row_values.py](../../../tests/amdgpu/isa_row_values.py) 和 [isa_row_memory.py](../../../tests/amdgpu/isa_row_memory.py) 用 Python 整数和分数独立计算 PTX 结果。报告为 [rows-gfx942.json](shared/rows-gfx942.json) 和 [rows-gfx950.json](shared/rows-gfx950.json)，各 946 例，全部通过。gfx942 在 a16-40 的 GPU 7 上运行，gfx950 在 autopilot-crsuse2-m2m-v3-124 上运行。
 
 | 用例 | 内容 |
 | --- | --- |
@@ -248,9 +248,11 @@ gfx942、gfx950 手册的指令索引中没有 mbarrier、TMA、cluster 和 tens
 | `group_wait` | 拷入 LDS，等待，过 barrier，由另一 wave 读取 |
 | `arrive` `poll` | 16 个 workgroup 的多轮计数，越过 2^32 |
 | `rounds` | 4 个 wave 用 LDS 中的一个字到达并测试奇偶，64 轮 |
-| `counted_rounds`（尚未运行） | 两个带线程数的 barrier，各由两个 wave 使用，到达计数每 3 轮回绕，64 轮 |
+| `counted_rounds` | `CountBarrierExpected` 的完整序列。两个带线程数的 barrier，各由两个 wave 使用，到达计数每 4 轮回绕，64 轮 |
 | `value_*` | 128 位整数、f64、16 位浮点、f32x2、转换、除法、数学函数、FP8 |
 | `wave_*` | 整段拷贝、归约、`cmpswap` 循环、`ldmatrix`、`stmatrix`、`mmaSync`、累加器读写、mbarrier、`bar.warp.sync`、隐式参数 |
+
+用例的汇编与编译器生成的代码相接处也须满足等待周期，编译器不检查内联汇编的内容。`counted_rounds` 的初稿以 `v_readfirstlane_b32` 开头，紧跟编译器写同一 VGPR 的指令，在 gfx942 上读到旧值，wave 因此不再退出等待。加一个等待周期后通过。`WaitStates.lean` 已有这条规则，证明的序列不受影响。
 
 尚无整行设备序列的有 `WarpBarrierExpected` 的逐 warp 字，以及用 `s_store_dword`、`s_load_dword` 交接的标志。
 
