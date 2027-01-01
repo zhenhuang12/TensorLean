@@ -2,7 +2,7 @@
 
 状态由 `python3 scripts/lint/differences.py` 显示。涉及 FlashAttention-2 的 20 个 Goal，只针对下表列出的实现的证书。
 
-请你审批的是误差命题的前提：接受三条关于设备的命题，它们由手册和实测支持，没有在 Lean 中证明。本页不排除任何输入。定义在 [Accuracy.lean](../../../lean/AMDGPU/Semantics/Accuracy.lean)。
+请你审批的是误差命题的前提：接受三条关于设备的命题，它们由手册和实测支持，没有在 Lean 中证明。本页不排除任何输入。定义在 [DevicePremises.lean](../../../lean/AMDGPU/Semantics/DevicePremises.lean)。
 
 本页只处理这一个原因。同一个 Goal 的其他差异另行提交，全部获批后才能登记为「用户已批准的差异」。
 

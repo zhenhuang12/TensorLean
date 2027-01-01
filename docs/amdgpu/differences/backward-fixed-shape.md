@@ -2,7 +2,7 @@
 
 状态由 `python3 scripts/lint/differences.py` 显示。涉及 FlashAttention-2 的 8 个 Goal，只针对下表列出的实现的证书。
 
-请你审批的是范围：反向证书只覆盖 2 个查询头、2 个 KV 头的启动，长度可以变化，但要被 16 整除。PTX 的每个 Goal 覆盖所有头数。范围的 Lean 定义是 [BwdNoncausal.lean](../../../specs/AMDGPU/AITER/BwdNoncausal.lean) 的 `memSpec`、`vars` 和 `divisibleBy`。
+请你审批的是范围：反向证书只覆盖 2 个查询头、2 个 KV 头的启动，长度可以变化，但要被 16 整除。PTX 的每个 Goal 覆盖所有头数。范围的 Lean 定义是 [BwdNoncausalShape.lean](../../../specs/AMDGPU/AITER/BwdNoncausalShape.lean) 的 `ShapeServed`。[BwdNoncausalShapeProof.lean](../../../specs/AMDGPU/AITER/BwdNoncausalShapeProof.lean) 的 `launches_served` 证明证书接受的启动恰好是这个范围，再加上该定理中 `Rest` 列出的条件：PTX 也固定的选项、grid、没有用到的步长，以及 [address-space.md](address-space.md) 的地址上限。
 
 目前只有 gfx950 有证书，对象为 `811b8721`。gfx942 的对象 `365b305c` **没有证书**，命题与 gfx950 相同。
 

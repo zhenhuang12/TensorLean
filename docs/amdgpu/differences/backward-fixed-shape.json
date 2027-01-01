@@ -1,7 +1,7 @@
 {
   "title": "Triton 反向 kernel 的头数在编译时固定",
   "modules": [
-    "AMDGPU/AITER/BwdNoncausal.lean"
+    "AMDGPU/AITER/BwdNoncausalShape.lean"
   ],
   "scopes": {
     "fa2-backward-even": {

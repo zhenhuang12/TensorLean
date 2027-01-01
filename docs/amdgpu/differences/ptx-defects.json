@@ -1,7 +1,7 @@
 {
   "title": "PTX 的已知缺陷在 AMD 上的对应",
   "modules": [
-    "AMDGPU/Semantics/Machine.lean"
+    "AMDGPU/Shared/StorageServed.lean"
   ],
   "scopes": {
     "fa2-delta": {

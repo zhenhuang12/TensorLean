@@ -1,7 +1,7 @@
 {
   "title": "反向误差界要求概率不超过 1025/1024",
   "modules": [
-    "AMDGPU/AITER/BwdNoncausal.lean"
+    "AMDGPU/Shared/ProbabilityServed.lean"
   ],
   "scopes": {
     "fa2-backward": {

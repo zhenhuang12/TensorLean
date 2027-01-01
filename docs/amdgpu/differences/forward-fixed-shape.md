@@ -2,7 +2,7 @@
 
 状态由 `python3 scripts/lint/differences.py` 显示。涉及 FlashAttention-2 的 12 个 Goal，只针对下表列出的实现的证书。
 
-请你审批的是范围：现有前向证书只覆盖下面三组形状。PTX 的每个 Goal 覆盖所有头数和所有长度，所以这个范围只是 PTX 定义域中很小的一部分。形状的 Lean 定义是 [AttnFwd.lean](../../../specs/AMDGPU/AITER/AttnFwd.lean) 和 [AttnFwdBuilds.lean](../../../specs/AMDGPU/AITER/AttnFwdBuilds.lean)。
+请你审批的是范围：现有前向证书只覆盖下面三组形状。PTX 的每个 Goal 覆盖所有头数和所有长度，所以这个范围只是 PTX 定义域中很小的一部分。范围的 Lean 定义是 [AttnFwdShape.lean](../../../specs/AMDGPU/AITER/AttnFwdShape.lean) 的 `shapes` 和 `HeadsAndLengths.Served`。[AttnFwdShapeProof.lean](../../../specs/AMDGPU/AITER/AttnFwdShapeProof.lean) 的 `launches_served` 证明证书接受的启动恰好是这个范围，再加上该定理中 `Rest` 列出的条件：PTX 也固定的选项、grid、没有用到的步长，以及 [address-space.md](address-space.md) 的地址上限。
 
 本页只处理这一个原因。同一个 Goal 的其他差异另行提交，全部获批后才能登记为「用户已批准的差异」。
 

@@ -1,7 +1,7 @@
 {
   "title": "误差界的设备前提",
   "modules": [
-    "AMDGPU/Semantics/Accuracy.lean"
+    "AMDGPU/Semantics/DevicePremises.lean"
   ],
   "scopes": {
     "fa2-forward-gfx950": {

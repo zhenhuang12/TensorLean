@@ -2,7 +2,7 @@
 
 状态由 `python3 scripts/lint/differences.py` 显示。涉及 FlashAttention-2 的 8 个 Goal，只针对下表列出的实现的证书。
 
-请你审批的是误差命题的一条前提：由输入算出的每个概率 `P = exp(分数 - LSE)` 不超过 `1025 / 1024`。前提的 Lean 定义是 [BwdNoncausal.lean](../../../specs/AMDGPU/AITER/BwdNoncausal.lean) 的 `Inputs.ProbabilityInRange`，由 `toleranceSpec` 使用。无竞争、无故障、终止和 frame 的命题没有这条前提。
+请你审批的是误差命题的一条前提：由输入算出的每个概率 `P = exp(分数 - LSE)` 不超过 `1025 / 1024`。前提的 Lean 定义是 [ProbabilityServed.lean](../../../specs/AMDGPU/Shared/ProbabilityServed.lean) 的 `ProbabilityServed`。`toleranceSpec` 使用的 `Inputs.ProbabilityInRange` 与它等价，由 `probability_served` 证明。无竞争、无故障、终止和 frame 的命题没有这条前提。
 
 本页只处理这一个原因。同一个 Goal 的其他差异另行提交，全部获批后才能登记为「用户已批准的差异」。
 

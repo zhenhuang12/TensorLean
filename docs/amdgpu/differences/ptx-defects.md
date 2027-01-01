@@ -2,7 +2,7 @@
 
 状态由 `python3 scripts/lint/differences.py` 显示。涉及 FlashAttention-2 的 24 个 Goal，只针对下表列出的实现的证书。
 
-PTX 证书除正确性之外，还证明了 CUDA kernel 的已知缺陷。这些声明是 Goal 的一部分，结论是「存在出错的启动」。请你审批用下表的 AMD 结论代替它们。AMD 命题中读写范围的定义在 [Machine.lean](../../../lean/AMDGPU/Semantics/Machine.lean)。
+PTX 证书除正确性之外，还证明了 CUDA kernel 的已知缺陷。这些声明是 Goal 的一部分，结论是「存在出错的启动」。请你审批用下表的 AMD 结论代替它们。三个范围共用的存储上限由 [StorageServed.lean](../../../specs/AMDGPU/Shared/StorageServed.lean) 的 `StorageServed` 定义，本页的摘要锁定它。「访问在界内」由机器模型 [Machine.lean](../../../lean/AMDGPU/Semantics/Machine.lean) 的 `Access` 陈述，不在摘要内，由合同评审核对。
 
 本页只处理这一个原因。同一个 Goal 的其他差异另行提交，全部获批后才能登记为「用户已批准的差异」。
 

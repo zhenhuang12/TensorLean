@@ -2,7 +2,7 @@
 
 状态由 `python3 scripts/lint/differences.py` 显示。涉及 FlashAttention-2 的 28 个 Goal，只针对下表列出的实现的证书。
 
-请你审批的是数值命题的写法。本页不排除任何输入，也不放宽规格容差。NaN 的比较由 [Float32NaN.lean](../../../lean/AMDGPU/Semantics/Float32NaN.lean) 的 `F32.SameNumber` 定义。
+请你审批的是数值命题的写法。本页不排除任何输入，也不放宽规格容差。NaN 的比较由 [Float32Same.lean](../../../lean/AMDGPU/Semantics/Float32Same.lean) 的 `F32.SameNumber` 定义。
 
 本页只处理这一个原因。同一个 Goal 的其他差异另行提交，全部获批后才能登记为「用户已批准的差异」。
 

@@ -2,7 +2,7 @@
 
 状态由 `python3 scripts/lint/differences.py` 显示。涉及 FlashAttention-2 的 12 个 Goal，只针对下表列出的实现的证书。
 
-请你审批的是「没有数据竞争」在 AMD 上的陈述方式。命题允许同一工作组的两个 wave 同时向同一 LDS 地址写入同一个数，其他竞争一律禁止。不排除任何输入。Lean 定义是 [MachineRun.lean](../../../lean/AMDGPU/Semantics/MachineRun.lean) 的 `Pending.SameWord`。
+请你审批的是「没有数据竞争」在 AMD 上的陈述方式。命题允许同一工作组的两个 wave 同时向同一 LDS 地址写入同一个数，其他竞争一律禁止。不排除任何输入。「同一个数」的 Lean 定义是 [Float32Same.lean](../../../lean/AMDGPU/Semantics/Float32Same.lean) 的 `F32.SameNumber`：两个 binary32 数逐位相同，或者都是 NaN。本页的摘要锁定这个定义。同一地址、同一宽度、都不读取三项条件写在机器模型 [MachineRun.lean](../../../lean/AMDGPU/Semantics/MachineRun.lean) 的 `Pending.SameWord` 中，不在摘要内，由合同评审核对。
 
 本页只处理这一个原因。同一个 Goal 的其他差异另行提交，全部获批后才能登记为「用户已批准的差异」。
 
