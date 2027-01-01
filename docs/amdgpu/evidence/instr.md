@@ -122,13 +122,13 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `cpAsync` | 异步拷贝 4、8、16 字节到共享内存，`srcSize` 之后补零 | `buffer_load_dword ... lds`，或 `buffer_load` 加 `ds_write` | LDS 直读每次最多 4 字节，gfx950 另有 12 和 16 字节 | `CopyWordsExpected`、`FillByteExpected`、`AsyncCopyExpected`、`AsyncCopyTurnsExpected` | 拷贝与补零为同一命题。`AsyncCopyTurnsExpected` 让 lane 依次执行，允许目标重叠。序列经寄存器中转。PTX 未定义：大小不是 4、8、16，未对齐，`srcSize` 大于大小 | `cp_async_4` `cp_async_8` `cp_async_16` `buffer_lds_*` | 待登记 |
 | `cpAsyncCommit` | 把未提交的拷贝归为一组 | 无指令。编译器记录每组的访存条数 | 相同 | `GroupedCompleteExpected`、`GroupWaitExpected` | 不发指令。`Grouped` 记录各组在两个计数器中的操作 | `group_wait` | 已登记 |
-| `cpAsyncWait` | 等到只剩最近 `n` 组 | `s_waitcnt vmcnt(count) lgkmcnt(0)` | 相同 | `GroupWaitExpected`、`GroupWaitEncodingExpected`、`SharedAfterWaitExpected` | `count` 不超过最近 `n` 组的 global 访存数，也不超过 62（`GroupWaitEncodingExpected`，63 时计数饱和）。经 flat 地址的拷贝要求 `count = 0`。LGKM 不按序完成，`lgkmcnt(0)` 也等待较新的组，PTX 允许。其他 wave 在随后的 barrier 之后读到新值见 `SharedAfterWaitExpected` | `group_wait`。只等 `vmcnt(0)` 时 gfx942 有 409600 个、gfx950 有 815104 个 lane 读到旧字节 `group_wait_2` | 已登记 |
+| `cpAsyncWait` | 等到只剩最近 `n` 组 | `s_waitcnt vmcnt(count) lgkmcnt(0)` | 相同 | `GroupWaitExpected`、`GroupWaitEncodingExpected`、`SharedAfterWaitExpected` | `count` 不超过最近 `n` 组的 global 访存数，也不超过 62（`GroupWaitEncodingExpected`，63 时计数饱和）。经 flat 地址的拷贝要求 `count = 0`。LGKM 不按序完成，`lgkmcnt(0)` 也等待较新的组，PTX 允许。其他 wave 在随后的 barrier 之后读到新值见 `SharedAfterWaitExpected` | `group_wait`。只等 `vmcnt(0)` 时 gfx942 有 409600 个、gfx950 有 819200 个 lane 读到旧字节 `group_wait_2` | 已登记 |
 | `cpAsyncWaitAll` | 等全部拷贝完成 | `s_waitcnt vmcnt(0) lgkmcnt(0)` | 相同 | `GroupWaitExpected`、`SharedAfterWaitExpected` | `count = 0` 的情形，返回时该 wave 没有未完成的访存 | `group_wait` | 已登记 |
 | `cpAsyncArrive` | 拷贝完成后在 mbarrier 上到达 | `.noinc` 为 `s_waitcnt`、`ds_inc_rtn_u32`、`s_waitcnt`。不带 `.noinc` 为一条 `s_waitcnt` | 相同 | `WaitGroupExpected`、`ArriveRowExpected`、`SettleExpected`、`AnnouncedArrivalExpected`、`AnnouncedRunExpected`、`PhaseMayEndExpected`、`PhaseArriveExpected` | `.noinc` 形式的等待和到达为同一命题。PTX 的另一形式先把待到达数加 1，拷贝完成后再到达，AMD 的字不变。`AnnouncedRunExpected` 对机器的任意执行给出对应的 PTX 执行：wave 离开等待的那一步里，线程发出该指令并到达，此时拷贝已全部完成，每一步的相位都相同。其他线程在该步之前凑够到达时，PTX 的相位同样结束，因为该指令还没有发出（`PhaseMayEndExpected`） | `wave_mbarrier_arrive` `rounds` `announced` | 待复审 |
 | `bulkReduce` | 共享内存逐元素归约到 global | `ds_read` 后 `buffer_atomic_*` 或 `global_atomic_*` | 相同 | `ReduceWordExpected`、`TensorReduceExpected`、`WideReduceExpected`、`SwapLoopExpected` | 32 位整数、64 位整数和 f64 的整段归约各为一个命题。8、16 位整数和 f16、bf16、f32 有逐元素的循环命题，尚未与整段合成。长度以静态的 `Transfer.pieces` 给出，运行时长度须用静态上界加 `Axis.size` 界限 | `wave_reduce_*` `wave_swap_global_*` | 部分 |
 | `bulkStore` | 共享内存异步拷贝到 global | `ds_read` 后 `buffer_store_*`。没有 LDS 到 global 的直写 | 相同 | `CopyWordsExpected`、`TensorRowExpected` | 整段拷贝为同一命题。片段列表为静态，运行时长度由 `Axis.size` 限定，须有静态上界 | `wave_bulk_store` | 部分 |
 | `bulkCommit` | 把未提交的 bulk 操作归为一组 | 同 `cpAsyncCommit` | 相同 | `GroupedCompleteExpected`、`GroupWaitExpected` | 不发指令。`Grouped` 记录各组在两个计数器中的操作 | `group_wait` | 已登记 |
-| `bulkWait` | 等到只剩最近 `n` 组 | `s_waitcnt vmcnt(count) lgkmcnt(0)` | 相同 | `GroupWaitExpected`、`GroupWaitEncodingExpected`、`SharedAfterWaitExpected` | `count` 不超过最近 `n` 组的 global 访存数，也不超过 62（`GroupWaitEncodingExpected`，63 时计数饱和）。经 flat 地址的拷贝要求 `count = 0`。LGKM 不按序完成，`lgkmcnt(0)` 也等待较新的组，PTX 允许。其他 wave 在随后的 barrier 之后读到新值见 `SharedAfterWaitExpected` | `group_wait`。只等 `vmcnt(0)` 时 gfx942 有 409600 个、gfx950 有 815104 个 lane 读到旧字节 | 已登记 |
+| `bulkWait` | 等到只剩最近 `n` 组 | `s_waitcnt vmcnt(count) lgkmcnt(0)` | 相同 | `GroupWaitExpected`、`GroupWaitEncodingExpected`、`SharedAfterWaitExpected` | `count` 不超过最近 `n` 组的 global 访存数，也不超过 62（`GroupWaitEncodingExpected`，63 时计数饱和）。经 flat 地址的拷贝要求 `count = 0`。LGKM 不按序完成，`lgkmcnt(0)` 也等待较新的组，PTX 允许。其他 wave 在随后的 barrier 之后读到新值见 `SharedAfterWaitExpected` | `group_wait`。只等 `vmcnt(0)` 时 gfx942 有 409600 个、gfx950 有 819200 个 lane 读到旧字节 | 已登记 |
 
 ## 跨 workgroup 同步
 
@@ -270,7 +270,7 @@ gfx942、gfx950 手册的指令索引中没有 mbarrier、TMA、cluster 和 tens
 
 ### 整行序列
 
-[isa_rows.py](../../../tests/amdgpu/isa_rows.py) 运行 `RowsText.lean` 从命题所述的项打印出的序列。[isa_row_values.py](../../../tests/amdgpu/isa_row_values.py) 和 [isa_row_memory.py](../../../tests/amdgpu/isa_row_memory.py) 用 Python 整数和分数独立计算 PTX 结果。报告为 [rows-gfx942.json](shared/rows-gfx942.json) 和 [rows-gfx950.json](shared/rows-gfx950.json)，各 1009 例，必过用例全部通过。另有一条序列与模型不符，见下文。gfx942 在 a16-40 的 GPU 7 上运行，gfx950 在 autopilot-crsuse2-m2m-v3-175 上运行。
+[isa_rows.py](../../../tests/amdgpu/isa_rows.py) 运行 `RowsText.lean` 从命题所述的项打印出的序列。[isa_row_values.py](../../../tests/amdgpu/isa_row_values.py) 和 [isa_row_memory.py](../../../tests/amdgpu/isa_row_memory.py) 用 Python 整数和分数独立计算 PTX 结果。报告为 [rows-gfx942.json](shared/rows-gfx942.json) 和 [rows-gfx950.json](shared/rows-gfx950.json)，各 1010 例，必过用例全部通过。另有一条序列与模型不符，见下文。gfx942 在 a16-40 的 GPU 7 上运行，gfx950 在 autopilot-crsuse2-m2m-v3-106 上运行。
 
 | 用例 | 内容 |
 | --- | --- |
@@ -294,7 +294,7 @@ gfx942、gfx950 手册的指令索引中没有 mbarrier、TMA、cluster 和 tens
 
 ### 设备与模型不符的序列
 
-`ClusterSyncExpected` 所述的序列没有 `buffer_wbl2` 和 `buffer_inv`。两个目标都读到旧值，100 次启动中的次数为 16144（gfx942）和 19879（gfx950），记录在报告的 `old_reads_without_writeback`，不计入 `failures`。每次运行共 76800 次读取。gfx942 上另做了变体对照，每种运行两次。
+`ClusterSyncExpected` 所述的序列没有 `buffer_wbl2` 和 `buffer_inv`。两个目标都读到旧值，100 次启动中的次数为 16401（gfx942）和 18653（gfx950），记录在报告的 `old_reads_without_writeback`，不计入 `failures`。每次运行共 76800 次读取。gfx942 上另做了变体对照，每种运行两次。
 
 | 变体 | 读到旧值的次数 |
 | --- | --- |
