@@ -683,7 +683,7 @@ theorem Stage.issue {waves : Nat} {g : Group} {uses : Nat → Space → Nat → 
     have fetch := (work_fetch laid within pc).1
     obtain ⟨holds', pc', more⟩ := mine.issue t n w w' program _ holds get fetch issue
     have next : w'.pc = p + (((work k).take (n + 1)).map (·.2)).sum := by
-      rw [pc', pc, List.take_succ, get, List.map_append, List.sum_append]
+      rw [pc', pc, List.take_add_one, get, List.map_append, List.sum_append]
       simp [Nat.add_assoc]
     have running := mine.running t _ w' holds'
     have before := (mine.fuel_inside holds within laid pc).ge
