@@ -285,7 +285,7 @@ theorem shift_get {t idx : Nat} {rows : Rows} {a : Act} {n : Nat} :
 
 variable {turns first size t long : Nat}
 
-theorem Inside.pieces (h : P.Inside turns first size t long) (v : Stage) : ∀ j ≤ size,
+theorem Inside.pieces (h : P.Inside turns first size t long) (v : Track) : ∀ j ≤ size,
     ((List.range' (first + t) j).flatMap (P.chunk v long)).length = ((List.range' first j).flatMap (P.chunk v turns)).length := by
   intro j
   induction j with
@@ -375,7 +375,7 @@ theorem inside_start {w long : Nat} (le : w ≤ long) : P.Inside w 0 (w + 1) 0 l
 theorem shift_shift (a b : Nat) (rows : Rows) : P.shift a (P.shift b rows) = P.shift (b + a) rows := by
   simp [shift, Function.comp_def, Nat.mul_add, Nat.add_assoc]
 
-theorem chunk_later {w long t j : Nat} (v : Stage) (le : w + t ≤ long) (low : j < w) :
+theorem chunk_later {w long t j : Nat} (v : Track) (le : w + t ≤ long) (low : j < w) :
     P.chunk v long (1 + t + j) = P.shift t (P.chunk v w (1 + j)) := by
   simp only [chunk]
   rw [ite_eq_right (show 1 + t + j ≠ 0 by omega), ite_eq_right (show 1 + j ≠ 0 by omega), ite_eq_left (show 1 + t + j ≤ long by omega),
@@ -745,15 +745,15 @@ theorem arrivals_part (L : Listing) (o phase : Nat) : L.arrivals o phase = (L.wa
 
 /-- The arrivals of a run, turn by turn. -/
 def ran (P : Period) (o turns phase : Nat) : Nat :=
-  P.tallies Stage.pre o phase + ((List.range turns).map fun j => if P.pace o * j ≤ phase then P.tallies Stage.body o (phase - P.pace o * j) else 0).sum +
-    if P.pace o * turns ≤ phase then P.tallies Stage.post o (phase - P.pace o * turns) else 0
+  P.tallies Track.pre o phase + ((List.range turns).map fun j => if P.pace o * j ≤ phase then P.tallies Track.body o (phase - P.pace o * j) else 0).sum +
+    if P.pace o * turns ≤ phase then P.tallies Track.post o (phase - P.pace o * turns) else 0
 
 theorem sum_when {α : Type} (list : List α) (c : Prop) [Decidable c] (f : α → Nat) :
     (list.map fun x => if c then f x else 0).sum = if c then (list.map f).sum else 0 := by
   split <;> simp
 
 theorem arrivals_listing (o turns phase : Nat) : (P.listing turns).arrivals o phase = P.ran o turns phase := by
-  have wave (v : Stage) : tally o phase ((List.range' 0 (turns + 2)).flatMap (P.chunk v turns)) = tally o phase v.pre +
+  have wave (v : Track) : tally o phase ((List.range' 0 (turns + 2)).flatMap (P.chunk v turns)) = tally o phase v.pre +
       ((List.range turns).map fun j => if P.pace o * j ≤ phase then tally o (phase - P.pace o * j) v.body else 0).sum +
       if P.pace o * turns ≤ phase then tally o (phase - P.pace o * turns) v.post else 0 := by
     have pieces : (List.range' 0 (turns + 2)).flatMap (P.chunk v turns) =
@@ -782,8 +782,8 @@ theorem arrivals_listing (o turns phase : Nat) : (P.listing turns).arrivals o ph
   | nil => simp
   | cons j list ih => simp only [List.map_cons, List.sum_cons, List.sum_map_add, ih, sum_when]
 
-theorem ran_succ {o turns phase : Nat} : P.ran o (turns + 1) phase + (if P.pace o ≤ phase then P.tallies Stage.pre o (phase - P.pace o) else 0) =
-    P.tallies Stage.pre o phase + P.tallies Stage.body o phase + if P.pace o ≤ phase then P.ran o turns (phase - P.pace o) else 0 := by
+theorem ran_succ {o turns phase : Nat} : P.ran o (turns + 1) phase + (if P.pace o ≤ phase then P.tallies Track.pre o (phase - P.pace o) else 0) =
+    P.tallies Track.pre o phase + P.tallies Track.body o phase + if P.pace o ≤ phase then P.ran o turns (phase - P.pace o) else 0 := by
   unfold ran
   rw [List.range_succ_eq_map, List.map_cons, List.sum_cons, List.map_map]
   simp only [Function.comp_def, Nat.mul_zero, Nat.zero_le, ite_true, Nat.sub_zero, Nat.mul_succ]
@@ -799,7 +799,7 @@ theorem ran_succ {o turns phase : Nat} : P.ran o (turns + 1) phase + (if P.pace 
     have turn (j : Nat) : ¬P.pace o * j + P.pace o ≤ phase := by omega
     simp [turn]
 
-theorem tallies_none {list : Stage → Rows} {o phase : Nat}
+theorem tallies_none {list : Track → Rows} {o phase : Nat}
     (none : ∀ v ∈ P.waves, ∀ r ∈ list v, ∀ amount, r.1 = .arrive o amount → r.2 ≠ phase) : P.tallies list o phase = 0 := by
   refine List.sum_eq_zero fun n mem => ?_
   obtain ⟨v, hv, rfl⟩ := List.mem_map.1 mem
@@ -813,8 +813,8 @@ theorem tallies_none {list : Stage → Rows} {o phase : Nat}
   | _ => rfl
 
 theorem level_all {width : Nat} (still : P.Still width) (ok : P.level width = true) {o : Nat} (pos : 0 < P.pace o) (phase : Nat) :
-    P.tallies Stage.pre o phase + P.tallies Stage.body o phase =
-      if phase < P.pace o then P.need.getD o 1 else P.tallies Stage.pre o (phase - P.pace o) := by
+    P.tallies Track.pre o phase + P.tallies Track.body o phase =
+      if phase < P.pace o then P.need.getD o 1 else P.tallies Track.pre o (phase - P.pace o) := by
   have known : o < P.step.length := by
     by_contra high
     have : P.pace o = 0 := by simp [pace, List.getElem?_eq_none (Nat.le_of_not_lt high)]
@@ -824,7 +824,7 @@ theorem level_all {width : Nat} (still : P.Still width) (ok : P.level width = tr
   have all := all.resolve_left (by omega)
   by_cases low : phase < P.pace o * (width + 1)
   · exact all phase low
-  · have far {list : Stage → Rows} (sub : ∀ v, ∀ r ∈ list v, r ∈ v.pre ++ v.body ++ v.post) {phase : Nat} (high : P.pace o * width ≤ phase) :
+  · have far {list : Track → Rows} (sub : ∀ v, ∀ r ∈ list v, r ∈ v.pre ++ v.body ++ v.post) {phase : Nat} (high : P.pace o * width ≤ phase) :
         P.tallies list o phase = 0 := by
       refine tallies_none fun v hv r hr amount act same => ?_
       have := still.near v hv r (sub v r hr) (by rw [act]; exact pos)
@@ -832,8 +832,8 @@ theorem level_all {width : Nat} (still : P.Still width) (ok : P.level width = tr
       simp only [Act.counter] at this
       omega
     rw [Nat.mul_succ] at low
-    have pre : ∀ v : Stage, ∀ r ∈ v.pre, r ∈ v.pre ++ v.body ++ v.post := fun v r hr => List.mem_append_left _ (List.mem_append_left _ hr)
-    have body : ∀ v : Stage, ∀ r ∈ v.body, r ∈ v.pre ++ v.body ++ v.post := fun v r hr => List.mem_append_left _ (List.mem_append_right _ hr)
+    have pre : ∀ v : Track, ∀ r ∈ v.pre, r ∈ v.pre ++ v.body ++ v.post := fun v r hr => List.mem_append_left _ (List.mem_append_left _ hr)
+    have body : ∀ v : Track, ∀ r ∈ v.body, r ∈ v.pre ++ v.body ++ v.post := fun v r hr => List.mem_append_left _ (List.mem_append_right _ hr)
     rw [far pre (by omega), far body (by omega), ite_eq_right (by omega), far pre (by omega)]
 
 theorem phases_part (turns first size o : Nat) : (P.part turns first size).phases.getD o 0 = P.phases.getD o 0 + P.pace o * turns := by
@@ -862,7 +862,7 @@ theorem ran_full {width : Nat} (still : P.Still width) (ok : P.level width = tru
   intro turns
   rcases Nat.eq_zero_or_pos (P.pace o) with still_ | pos
   · have same (phase : Nat) : P.ran o turns phase = P.ran o 0 phase := by
-      have none : P.tallies Stage.body o phase = 0 := tallies_none fun v hv r hr amount act => absurd still_ (still.body v hv r hr _ _ act)
+      have none : P.tallies Track.body o phase = 0 := tallies_none fun v hv r hr amount act => absurd still_ (still.body v hv r hr _ _ act)
       simp [ran, still_, none]
     simpa only [same, still_, Nat.zero_mul, Nat.add_zero] using zero
   · induction turns with
@@ -892,7 +892,7 @@ theorem ran_full {width : Nat} (still : P.Still width) (ok : P.level width = tru
 theorem Tagged.short {turns s : Nat} {e : Nat × Nat} {a : Act} {n : Nat} (h : P.Tagged turns 0 (turns + 2) s e (a, n)) :
     ∃ few ≤ 1, ∃ e' m more, (P.listing few).row e' = some (a, m) ∧ n = m + P.pace a.counter * more ∧ more + few ≤ turns := by
   have same : P.shift 0 = id := by funext rows; simp [shift]
-  have place {v : Stage} (hv : v ∈ P.waves) {few j : Nat} (low : j < few + 2) {m : Nat} (mem : (a, m) ∈ P.chunk v few (0 + j)) :
+  have place {v : Track} (hv : v ∈ P.waves) {few j : Nat} (low : j < few + 2) {m : Nat} (mem : (a, m) ∈ P.chunk v few (0 + j)) :
       ∃ e', (P.listing few).row e' = some (a, m) := by
     obtain ⟨i, known⟩ := List.mem_iff_getElem?.1 hv
     obtain ⟨idx, get⟩ := List.mem_iff_getElem?.1 mem

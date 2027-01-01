@@ -13,13 +13,13 @@ namespace AMDGPU.Pipeline
 abbrev Rows := List (Act × Nat)
 
 /-- The lists of a wave. The phases in `body` are those of the first turn, and those in `post` are for no turns at all. -/
-structure Stage where
+structure Track where
   pre : Rows
   body : Rows
   post : Rows
 
 structure Period where
-  waves : List Stage
+  waves : List Track
   /-- How many phases of a counter end in each turn. -/
   step : List Nat
   need : List Nat
@@ -36,7 +36,7 @@ def pace (o : Nat) : Nat := P.step.getD o 0
 def shift (t : Nat) (rows : Rows) : Rows := rows.map fun r => (r.1, r.2 + P.pace r.1.counter * t)
 
 /-- Piece `s` of a wave in a run of `turns` turns: the list before the loop, the turns, and the list after the loop. -/
-def chunk (v : Stage) (turns s : Nat) : Rows :=
+def chunk (v : Track) (turns s : Nat) : Rows :=
   if s = 0 then v.pre else if s ≤ turns then P.shift (s - 1) v.body else P.shift turns v.post
 
 /-- The pieces from `first` on, `size` in number. -/
@@ -107,13 +107,13 @@ def tally (o phase : Nat) (rows : Rows) : Nat :=
     | .arrive o' amount => if o' = o ∧ r.2 = phase then amount else 0
     | _ => 0).sum
 
-def tallies (list : Stage → Rows) (o phase : Nat) : Nat := (P.waves.map fun v => tally o phase (list v)).sum
+def tallies (list : Track → Rows) (o phase : Nat) : Nat := (P.waves.map fun v => tally o phase (list v)).sum
 
 /-- With one more turn in front, the first phases are full, and the others get what they had. -/
 def level (width : Nat) : Bool :=
   (List.range P.step.length).all fun o => P.pace o == 0 || (List.range (P.pace o * (width + 1))).all fun phase =>
-    P.tallies Stage.pre o phase + P.tallies Stage.body o phase ==
-      if phase < P.pace o then P.need.getD o 1 else P.tallies Stage.pre o (phase - P.pace o)
+    P.tallies Track.pre o phase + P.tallies Track.body o phase ==
+      if phase < P.pace o then P.need.getD o 1 else P.tallies Track.pre o (phase - P.pace o)
 
 /-- `width` says how many turns an action looks back and ahead. -/
 def check (width : Nat) : Bool :=
@@ -152,8 +152,8 @@ def ringPeriod (K : Nat) : Period where
 breaks one condition for some number of turns. -/
 def PeriodCasesExpected : Prop :=
   let R := ringPeriod 1
-  let producer : Stage := ⟨[(.arrive 0 1, 0)], [(.parity 1 0, 0), (.arrive 0 1, 1), (.parity 1 1, 1), (.arrive 0 1, 2)], []⟩
-  let consumer : Stage := ⟨[(.parity 0 0, 0), (.arrive 1 1, 0)], [(.parity 0 1, 1), (.arrive 1 1, 1), (.parity 0 0, 2), (.arrive 1 1, 2)], []⟩
+  let producer : Track := ⟨[(.arrive 0 1, 0)], [(.parity 1 0, 0), (.arrive 0 1, 1), (.parity 1 1, 1), (.arrive 0 1, 2)], []⟩
+  let consumer : Track := ⟨[(.parity 0 0, 0), (.arrive 1 1, 0)], [(.parity 0 1, 1), (.arrive 1 1, 1), (.parity 0 0, 2), (.arrive 1 1, 2)], []⟩
   R.waves = [producer, consumer] ∧ R.check 2 = true ∧
   -- at the end both waves arrive at counter 2, which the loop leaves alone, and wait for each other
   Period.check { R with waves := [{ producer with post := [(.arrive 2 1, 0), (.round 2, 0)] }, { consumer with post := [(.arrive 2 1, 0), (.round 2, 0)] }],

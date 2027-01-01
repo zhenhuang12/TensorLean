@@ -325,9 +325,8 @@ theorem setup_expected : SetupExpected := by
   · rintro ⟨fits, sources, good, laid, scheduled, apart⟩
     exact ⟨⟨⟨fits, fun i _ => ⟨⟨sources i, good i⟩, laid i⟩⟩, scheduled⟩, apart⟩
 
-theorem setup_ends_expected : SetupEndsExpected := by
-  intro groups waves S accepted start begins
-  have right := (setup_expected groups waves S).1 accepted
+/-- What the machine does with a program that meets the conditions. -/
+theorem right_ends {groups waves : Nat} {S : Setup groups waves} (right : S.Right) {start : Machine (Fin groups) waves} (begins : S.Begins start) : S.Ends start := by
   have launch := right_launches right begins
   have scheduled : (routineModel S.counters (fun i => (S.wave i).routine) S.site).Scheduled S.listing.plan := model_eq ▸ right.scheduled
   obtain ⟨stops, ends, races⟩ := routine_ends_expected (Fin groups) waves S.program S.counters _ _ _ start S.Index S.site _ launch scheduled
@@ -341,6 +340,8 @@ theorem setup_ends_expected : SetupEndsExpected := by
   · refine none (S.site.symm i) k use (by rw [Equiv.apply_symm_apply]; exact near) ((uses_iff ..).1 ?_)
     rw [Equiv.apply_symm_apply]
     exact used
+
+theorem setup_ends_expected : SetupEndsExpected := fun groups waves S accepted _ begins => right_ends ((setup_expected groups waves S).1 accepted) begins
 
 theorem setup_cases_expected : SetupCasesExpected := by
   unfold SetupCasesExpected

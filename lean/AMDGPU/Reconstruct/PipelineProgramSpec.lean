@@ -191,15 +191,17 @@ end Setup
 /-- `check` accepts exactly the setups that meet all conditions. -/
 def SetupExpected : Prop := ∀ (groups waves : Nat) (S : Setup groups waves), S.check = true ↔ S.Right
 
-/-- An accepted program is never stuck before its end, ends in every fair execution, and has no race. Only the waves that the setup names
-change a byte. -/
-def SetupEndsExpected : Prop :=
-  ∀ (groups waves : Nat) (S : Setup groups waves), S.check = true → ∀ start, S.Begins start →
-    (∀ m, start.Reachable S.program m → (∀ m', ¬m.Step S.program m') → m.Finished) ∧
-    (∀ run, Execution S.program start run → Machine.Fair S.program run → ∃ n, ∀ k, n ≤ k → (run k).Finished) ∧
-    (∀ m, start.Reachable S.program m → ¬m.Race) ∧
-    ∀ m, start.Reachable S.program m → ∀ g space byte,
-      (∀ i k use, (space = .lds → (S.site i).1 = g) → S.uses i k space byte use → use = .read) → m.memory g space byte = start.memory g space byte
+/-- From `start` the program is never stuck before its end, ends in every fair execution, and has no race. Only the waves that the setup
+names change a byte. -/
+def Setup.Ends {groups waves : Nat} (S : Setup groups waves) (start : Machine (Fin groups) waves) : Prop :=
+  (∀ m, start.Reachable S.program m → (∀ m', ¬m.Step S.program m') → m.Finished) ∧
+  (∀ run, Execution S.program start run → Machine.Fair S.program run → ∃ n, ∀ k, n ≤ k → (run k).Finished) ∧
+  (∀ m, start.Reachable S.program m → ¬m.Race) ∧
+  ∀ m, start.Reachable S.program m → ∀ g space byte,
+    (∀ i k use, (space = .lds → (S.site i).1 = g) → S.uses i k space byte use → use = .read) → m.memory g space byte = start.memory g space byte
+
+/-- This holds for every accepted setup. -/
+def SetupEndsExpected : Prop := ∀ (groups waves : Nat) (S : Setup groups waves), S.check = true → ∀ start, S.Begins start → S.Ends start
 
 /-! ### Examples -/
 
