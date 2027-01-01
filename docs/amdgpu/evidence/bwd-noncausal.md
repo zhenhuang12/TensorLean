@@ -47,6 +47,19 @@
 
 PTX 的定义域见 `flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel_spec`（`flash_bwd_launch_template.lean` 395 行起）。AMD 的定义域见 `BwdNoncausal.spec` 和 `BwdNoncausal.divisibleBy`。
 
+审批页按差异原因分开，编号对应下文各表。
+
+| 差异 | 审批页 |
+| --- | --- |
+| 1 至 4、6、9，以及 5 的对齐 | [backward-fixed-shape.md](../differences/backward-fixed-shape.md) |
+| 5 的地址上限 | [address-space.md](../differences/address-space.md) |
+| 7、8 | [dq-scale.md](../differences/dq-scale.md) |
+| 10 | [result-form.md](../differences/result-form.md) |
+| 11、12 | [ptx-defects.md](../differences/ptx-defects.md) |
+| 13 | [probability-range.md](../differences/probability-range.md) |
+| 14 | [device-premises.md](../differences/device-premises.md) |
+| 15 | [lds-same-value.md](../differences/lds-same-value.md) |
+
 ### 被排除的输入
 
 行号写作 gfx942（AITER `e7d2453f`）/ gfx950（`581579ab`）。未写文件名的行号属于 `aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/bwd.py`。

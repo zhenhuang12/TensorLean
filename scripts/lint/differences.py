@@ -6,6 +6,8 @@
 `docs/amdgpu/differences/<class>.json` defines the scope of a class and `<class>.md` explains it.
 `docs/amdgpu/differences/unwritten.json` lists known differences without a page, by reason. They block
 `pass` and `approved`.
+Both name the official kernels that they are about as `<provider>/<kernel>`, the folders of the certificates. A
+contract is checked against the entries for its own kernel, so two routes to one goal keep their own differences.
 `docs/amdgpu/approvals/<class>.json` is written by the user only. This script can check that an approval
 is complete and still fits the scope. It cannot check who wrote it, so it prints the recorded words and the commit.
 """
@@ -16,16 +18,34 @@ import re
 import subprocess
 import sys
 from datetime import date, datetime, timezone
+from itertools import product
 from pathlib import Path
 
 from contracts import Check, contracts_for
 
+from layout import PROVIDERS
 from lean import code_only
 
 ROOT = Path(__file__).resolve().parents[2]
 SCOPE_FIELDS = {"title", "modules", "scopes"}
-PART_FIELDS = {"targets", "goals", "included", "excluded"}
+ROW_FIELDS = {"targets", "goals", "kernels"}
+PART_FIELDS = ROW_FIELDS | {"included", "excluded"}
 APPROVAL_FIELDS = {"difference", "scopes", "quote", "date", "scope_sha256"}
+
+CERTIFICATE = re.compile(
+    r"AMDGPU/(?P<target>gfx\w+)/(?P<kernel>\w+/\w+)/[\w-]+/(Goal|BugDisproof)\.lean"
+)
+# Official kernels that the pages name and no capture of docs/amdgpu/evidence/isa-kernels.tsv has. The symbols are
+# those of the code objects in hsa/ of ROCm/aiter.
+UNCAPTURED = {
+    "fmha_bwd_hd128_bf16_a32_rtna",
+    "fmha_bwd_hd128_bf16_a32_rtna_psskddv_group",
+    "fmha_bwd_hd128_bf16_causal_br_a32_psskddv",
+    "fmha_fwd_hd128_fp8",
+    "fmha_fwd_hd128_fp8_gfx950",
+    "fmha_fwd_hd128_fp8_group",
+    "fmha_fwd_hd128_fp8_group_gfx950",
+}
 
 
 def is_text(value):
@@ -51,6 +71,22 @@ def read_object(path, fields):
     return data
 
 
+def certified_kernel(module, target):
+    """The `<provider>/<kernel>` of a production certificate."""
+    match = CERTIFICATE.fullmatch(module)
+    if not match or match["target"] != target:
+        raise ValueError(f"{module}: not a production certificate for {target}")
+    return match["kernel"]
+
+
+def applies(part, target, source, kernel):
+    return (
+        target in part["targets"]
+        and source in part["goals"]
+        and kernel in part["kernels"]
+    )
+
+
 class Differences:
     def __init__(self, root=ROOT):
         self.root = root
@@ -61,30 +97,35 @@ class Differences:
         names = {path.stem for path in self.folder.glob("*.json")}
         return sorted(names - {"unwritten"})
 
-    def covers(self, name, target, source):
-        return any(
-            target in part["targets"] and source in part["goals"]
-            for part in self.scope(name)["scopes"].values()
-        )
+    def check_kernels(self, path, names):
+        """Reject a kernel that no official code object has, since a misspelled one would match no contract."""
+        table = self.root / "docs/amdgpu/evidence/isa-kernels.tsv"
+        symbols = {
+            line.split("\t")[2]
+            for line in table.read_text(encoding="utf-8").splitlines()[1:]
+        }
+        for name in names:
+            provider, _, kernel = name.partition("/")
+            mangled = f"{len(kernel)}{kernel}"
+            if (
+                provider not in PROVIDERS
+                or not re.fullmatch(r"\w+", kernel)
+                or kernel not in symbols | UNCAPTURED
+                and not any(mangled in symbol for symbol in symbols)
+            ):
+                raise ValueError(f"{path}: unknown official kernel {name}")
 
-    def unwritten(self, target, source):
-        """The known differences of a row that no page explains yet."""
+    def reasons(self):
+        """The known differences that no page explains yet."""
         path = self.folder / "unwritten.json"
         if not path.is_file():
-            return []
+            return {}
         reasons = json.loads(path.read_text(encoding="utf-8"))
         for reason, part in reasons.items():
-            if (
-                part.keys() != {"targets", "goals"}
-                or not is_names(part["targets"])
-                or not is_names(part["goals"])
-            ):
-                raise ValueError(f"{path}: {reason} needs targets and goals")
-        return [
-            reason
-            for reason, part in reasons.items()
-            if target in part["targets"] and source in part["goals"]
-        ]
+            if part.keys() != ROW_FIELDS or not all(map(is_names, part.values())):
+                raise ValueError(f"{path}: {reason} needs exactly {sorted(ROW_FIELDS)}")
+            self.check_kernels(path, part["kernels"])
+        return reasons
 
     def scope(self, name):
         path = self.folder / f"{name}.json"
@@ -103,13 +144,14 @@ class Differences:
                 raise ValueError(f"{path}: {key} needs exactly {sorted(PART_FIELDS)}")
             if not is_text(part["included"]) or not is_text(part["excluded"]):
                 raise ValueError(f"{path}: {key} does not state both parts")
-            if not is_names(part["targets"]) or not is_names(part["goals"]):
-                raise ValueError(f"{path}: {key} has no targets or goals")
-            rows = {
-                (target, goal) for target in part["targets"] for goal in part["goals"]
-            }
+            if not all(is_names(part[field]) for field in ROW_FIELDS):
+                raise ValueError(f"{path}: {key} has no targets, goals or kernels")
+            self.check_kernels(path, part["kernels"])
+            rows = set(product(part["targets"], part["goals"], part["kernels"]))
             if seen & rows:
-                raise ValueError(f"{path}: {key} repeats a goal of another scope")
+                raise ValueError(
+                    f"{path}: {key} repeats a goal and kernel of another scope"
+                )
             seen |= rows
         return data
 
@@ -176,59 +218,72 @@ class Differences:
     def check_row(self, state, kind, target, source, rules=None):
         """A row with a difference is `review` or, once the user approved its scope, `approved`."""
         rules = contracts_for(target, source) if rules is None else rules
-        if kind in {"goal", "disproof"} and any(
-            rule.differences is None for rule in rules
-        ):
+        production = kind in {"goal", "disproof"}
+        if production and not rules:
+            raise ValueError(f"{source}: no contract for {target}")
+        for rule in rules:
+            self.check_rule(state, production, target, source, rule)
+        if state != "pass" and not any(rule.differences for rule in rules):
+            raise ValueError(f"{source}: no difference to approve")
+
+    def check_rule(self, state, production, target, source, rule):
+        """One contract lists exactly the classes whose scopes name its kernel."""
+        if production and rule.differences is None:
             raise ValueError(
                 f"{source}: the contract must state its differences from PTX"
             )
-        names = {name for rule in rules for name in rule.differences or ()}
-        for rule in rules:
-            outcomes = {
-                check.outcome
-                for check in rule.checks.values()
-                if isinstance(check, Check)
-            }
-            if "served" in outcomes and not rule.differences:
-                raise ValueError(f"{source}: a served result is a difference from PTX")
-        for name in self.names():
-            if self.covers(name, target, source) and name not in names:
-                raise ValueError(f"{source}: the contract must list {name}")
-        unwritten = self.unwritten(target, source)
+        kernel = certified_kernel(rule.module, target) if production else None
+        names = set(rule.differences or ())
+        checks = [check for check in rule.checks.values() if isinstance(check, Check)]
+        if not names and any(check.outcome == "served" for check in checks):
+            raise ValueError(f"{source}: a served result is a difference from PTX")
+
+        parts = [
+            (name, key, part)
+            for name in self.names()
+            for key, part in self.scope(name)["scopes"].items()
+        ]
+        reasons = self.reasons()
+        scopes = {
+            name: key
+            for name, key, part in parts
+            if applies(part, target, source, kernel)
+        }
+        unwritten = [
+            reason
+            for reason, part in reasons.items()
+            if applies(part, target, source, kernel)
+        ]
+        known = any(
+            source in part["goals"]
+            for part in [part for _, _, part in parts] + list(reasons.values())
+        )
+        if known and not scopes and not unwritten:
+            raise ValueError(
+                f"{source}: has known differences, but none names {kernel} for {target}"
+            )
+        if scopes.keys() - names:
+            raise ValueError(
+                f"{source}: the contract for {kernel} must list {sorted(scopes.keys() - names)}"
+            )
+        if names - scopes.keys():
+            raise ValueError(
+                f"{source}: {kernel} for {target} is outside the scopes of {sorted(names - scopes.keys())}"
+            )
         if unwritten and state in {"pass", "approved"}:
             raise ValueError(f"{source}: differences without a page: {unwritten}")
-        if state == "pass":
-            if names:
-                raise ValueError(
-                    f"{source}: {sorted(names)} need the approval of the user"
-                )
-            return
-        if not names:
-            raise ValueError(f"{source}: no difference to approve")
-        for name in sorted(names):
-            parts = self.scope(name)["scopes"]
-            keys = [
-                key
-                for key, part in parts.items()
-                if target in part["targets"] and source in part["goals"]
-            ]
-            if not keys:
-                raise ValueError(f"{source}: outside the scopes of {name} for {target}")
-            for check in (
-                check
-                for rule in rules
-                if name in (rule.differences or ())
-                for check in rule.checks.values()
-                if isinstance(check, Check)
-            ):
+        if state == "pass" and names:
+            raise ValueError(f"{source}: {sorted(names)} need the approval of the user")
+        for name, key in sorted(scopes.items()):
+            for check in checks:
                 imported = self.closure([check.statement_module]).keys()
                 if set(self.scope(name)["modules"]) - imported:
                     raise ValueError(
                         f"{source}: {check.statement} does not import the scope of {name}"
                     )
-            if state == "approved" and keys[0] not in self.approval(name)["scopes"]:
+            if state == "approved" and key not in self.approval(name)["scopes"]:
                 raise ValueError(
-                    f"{source}: the user has not approved scope {keys[0]} of {name}"
+                    f"{source}: the user has not approved scope {key} of {name}"
                 )
 
     def commit(self, path):
@@ -244,6 +299,7 @@ class Differences:
     def check_all(self):
         """Describe every class. An approval without a class, or one that no longer holds, is an error."""
         names = self.names()
+        self.reasons()
         for path in sorted(self.approvals.glob("*")):
             if path.suffix != ".json" or path.stem not in names:
                 raise ValueError(f"{path}: no such difference")

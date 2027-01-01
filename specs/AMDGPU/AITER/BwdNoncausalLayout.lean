@@ -231,7 +231,7 @@ theorem launch_expected : LaunchExpected := by
   intro B Hk G D Lq Lk
   refine ⟨_, rfl, rfl, fun env input => ?_⟩
   expand_launch
-  simp only [AttnFwd.rowPlace, AttnFwd.SmallStorage]
+  simp only [AttnFwd.rowPlace, AttnFwd.SmallStorage, StorageServed]
   read_conditions
   try compare_conditions
 
@@ -262,7 +262,7 @@ theorem launch_exists : LaunchExists := by
   refine ⟨layout, sampleEnv, sampleInput, given, (launches _ _).mpr ?_, (and_congr (pre_expected _ _ _ _ _ _ _) Iff.rfl).mpr ?_,
     by decide, by decide⟩
   · dsimp only [sampleInput, AttnFwd.sampleInput]
-    simp only [Shared.Flag, GridIs, Unused, tileCount, AttnFwd.rowPlace, AttnFwd.SmallStorage]
+    simp only [Shared.Flag, GridIs, Unused, tileCount, AttnFwd.rowPlace, AttnFwd.SmallStorage, StorageServed]
     decide +kernel
   · refine ⟨?_, fun b h i j => ?_⟩
     · have small : Real.log 128 ≤ 584 :=

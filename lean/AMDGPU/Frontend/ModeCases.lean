@@ -261,6 +261,30 @@ theorem abi_mode_expected : AbiModeExpected := by
 theorem mode_changes_expected : ModeChangesExpected := by
   unfold ModeChangesExpected; decide +kernel
 
+/-- A check before a result succeeds if the condition holds and the rest does. -/
+theorem require_bind_iff {α : Type} {condition : Bool} {message : String} {rest : Result α} {value : α} :
+    (Decode.require condition message >>= fun _ => rest) = .ok value ↔ condition = true ∧ rest = .ok value := by
+  cases condition <;> simp [Decode.require, bind, Except.bind]
+
+theorem setreg_expected : SetregExpected := by
+  intro target word value rest entry scalar register offset width
+  have read : Decode.instruction target word (value :: rest) =
+      Decode.setreg word value >>= fun instr => .ok (instr, 2) := by
+    have scalar : Decode.field word 23 9 = 0b101110100 := by
+      rw [Decode.field, Nat.shiftRight_eq_div_pow]; exact scalar
+    simp [Decode.instruction, scalar]
+    rfl
+  rw [read]
+  have fields (low count : Nat) : Decode.field word low count = word / 2 ^ low % 2 ^ count := by
+    rw [Decode.field, Nat.shiftRight_eq_div_pow]
+  unfold Decode.setreg
+  simp only [fields, bind_assoc, require_bind_iff]
+  simp only [pure, Except.pure, bind, Except.bind, Except.ok.injEq, beq_iff_eq, Bool.or_eq_true, Bool.and_eq_true,
+    decide_eq_true_eq, pow_zero, Nat.div_one, register, offset, width, eq_comm (a := entry)]
+
+theorem setreg_refusals_expected : SetregRefusalsExpected := by
+  unfold SetregRefusalsExpected; decide +kernel
+
 theorem mode_refusals_expected : ModeRefusalsExpected := by
   unfold ModeRefusalsExpected; decide +kernel
 

@@ -248,7 +248,7 @@ theorem to_integer_expected : ToIntegerExpected := by
       cases width <;> cases signed <;> decide
 
 theorem from_integer_expected : FromIntegerExpected := by
-  intro target signed result dst a temp p r wide free apart
+  intro target signed result dst a temp p r wide _ free apart
   obtain ⟨r₁, word, run₁, writes₁, value₁, keeps₁⟩ := integer_to_float_expected target signed temp a r
   obtain ⟨r₂, value, run₂, writes₂, value₂, keeps₂⟩ := store_element target result wide dst temp (temp + 1) p r₁ free
     (by omega) (by omega)

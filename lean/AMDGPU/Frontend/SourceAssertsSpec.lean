@@ -52,6 +52,15 @@ def annotatedExample : List Line := [
   "        + offs_m * stride_delta_m",
   "    )"].map (·.toList)
 
+/-- Lines that end in blanks: an assertion on one line, one on two lines, and the code around them. -/
+def blankExample : List Line := [
+  "a = 1  ",
+  "# TENSORLEAN_ASSERT(a < 2, tensorlean.by_gf2()) \t ",
+  "b = 2 \t",
+  "# TENSORLEAN_ASSERT(a < 3, ",
+  "#   tensorlean.rlimit(3))  ",
+  "c = 3 "].map (·.toList)
+
 /-- The same lines without the assertions. -/
 def sourceExample : List Line :=
   annotatedExample.zipIdx.filterMap fun (line, i) => if i ∈ [2, 5, 6] then none else some line
@@ -69,7 +78,13 @@ def ExampleExpected : Prop :=
       after := 4, afterText := "delta = tl.sum(o.to(tl.float32) * do.to(tl.float32), axis=1)"
       claim := .binary "<" (.var "hid") (.binary "**" (.num 2) (.num 4))
       hints := [.cases [.binary "==" (.var "bid") (.num 0), .binary ">" (.var "bid") (.num 0)],
-        .rlimit 3] }]
+        .rlimit 3] }] ∧
+  -- Blanks at the end of a line are in no text and do not hide the closing parenthesis.
+  readSourceAsserts "a.py" (["a = 1  ", "b = 2 \t", "c = 3 "].map (·.toList)) blankExample = .ok [
+    { file := "a.py", line := 2, lastLine := 2, before := 2, beforeLast := 2, beforeText := "b = 2"
+      after := 1, afterText := "a = 1", claim := .binary "<" (.var "a") (.num 2), hints := [.byGf2] },
+    { file := "a.py", line := 4, lastLine := 5, before := 3, beforeLast := 3, beforeText := "c = 3"
+      after := 2, afterText := "b = 2", claim := .binary "<" (.var "a") (.num 3), hints := [.rlimit 3] }]
 
 /-! ### Places in the captured kernels -/
 

@@ -182,7 +182,7 @@ elab "kernel_rfl" : tactic => Lean.Elab.Tactic.liftMetaTactic fun goal => do
   return []
 
 theorem example_expected : ExampleExpected := by
-  unfold ExampleExpected; kernel_rfl
+  exact ⟨by kernel_rfl, by kernel_rfl⟩
 
 theorem placed_nil (file : File) (read : (file.onlyKernel >>= fun _ => file.lineInfo).isOk = true) :
     placedWords file [] = .ok [] := by

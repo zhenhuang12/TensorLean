@@ -1,3 +1,4 @@
+import AMDGPU.Semantics.Float32Same
 import AMDGPU.Semantics.Wave
 
 /-!
@@ -8,10 +9,6 @@ the operands, the same for each target and whatever `Device.nan` is.
 namespace AMDGPU
 
 namespace F32
-
-/-- `actual` is `computed`, except that a NaN may have other bits. -/
-def SameNumber (actual computed : Word) : Prop :=
-  decode actual = decode computed ∧ (decode computed ≠ .nan → actual = computed)
 
 theorem withNaN_same (target : Target) (op : FloatOp) (operands : List Word) (result : Word) :
     SameNumber (withNaN target op operands result) result :=

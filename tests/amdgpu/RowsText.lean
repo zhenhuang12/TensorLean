@@ -473,7 +473,7 @@ def printConversions (target : Target) : IO Unit := do
         for source in single do
           printValue target s!"integer_{roundName mode}_{elementName source}_{signedName signed}{bits}"
             (toIntegerCode target source mode width signed 54 a 64)
-    for result in single do
+    for result in [Element.f32, .f16] do
       printValue target s!"float_{signedName signed}32_{elementName result}" (fromIntegerCode target signed result 54 a 64 36)
     for result in [RegWidth.w16, .w32, .w64] do
       printCode target s!"byte_{signedName signed}8_{result.bits}" (convertByte signed result) 1

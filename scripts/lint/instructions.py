@@ -52,6 +52,10 @@ STATEMENTS = {
         "WordToDoubleExpected",
     ),
     "DoubleOrder": ("DoublePredicateExpected",),
+    "ElementArithmetic": (
+        "ElementArithmeticExpected",
+        "PairArithmeticExpected",
+    ),
     "ElementRows": (
         "JoinElementsExpected",
         "PackWordsExpected",
@@ -66,6 +70,7 @@ STATEMENTS = {
     "FloatRows": (
         "ConvertIntegerExpected",
         "FloatClampExpected",
+        "FloatFmaExpected",
         "FloatFmaMixExpected",
         "FloatIntegralExpected",
         "FloatMax3Expected",
@@ -118,6 +123,7 @@ STATEMENTS = {
         "TableExpected",
         "UnaryExpected",
     ),
+    "LaunchRows": ("GridNumberExpected",),
     "Layout": (
         "MatrixLayoutExpected",
         "WarpMmaLayoutExpected",
@@ -150,6 +156,10 @@ STATEMENTS = {
     "OcpBytes": (
         "PackOcpExpected",
         "UnpackOcpExpected",
+    ),
+    "OnceRows": (
+        "OnceRowExpected",
+        "PackedOnceExpected",
     ),
     "PairRows": ("PairPredicateExpected",),
     "Quad": (
@@ -350,91 +360,6 @@ INSTRUCTIONS = {
         (
             "s_xor_b64",
             "s_andn2_b64",
-        ),
-        (),
-    ),
-    "ld": (
-        (
-            "LocateExpected",
-            "LoadWordsEverywhereExpected",
-            "LoadNarrowEverywhereExpected",
-            "LoadParamEverywhereExpected",
-            "LoadConvertedEverywhereExpected",
-            "LoadNarrowConvertedEverywhereExpected",
-            "ConvertIntegerExpected",
-        ),
-        (
-            "global_pair",
-            "global_negative_offset",
-            "buffer_dword",
-            "buffer_x2",
-            "buffer_x4",
-            "ds_b64",
-            "ds_b128",
-            "s_load",
-            "ds_read_u8",
-            "ds_read_i8",
-            "ds_read_u16",
-            "ds_read_i16",
-            "buffer_load_ubyte",
-            "buffer_load_sbyte",
-            "buffer_load_ushort",
-            "buffer_load_sshort",
-            "flat_global",
-            "flat_lds",
-        ),
-        (),
-    ),
-    "ldv": (
-        (
-            "LoadWordsEverywhereExpected",
-            "LoadConvertedEverywhereExpected",
-            "LoadNarrowConvertedEverywhereExpected",
-            "SplitElementsExpected",
-        ),
-        (
-            "buffer_x2",
-            "buffer_x4",
-            "ds_b64",
-            "ds_b128",
-            "v_bfe_u32",
-            "v_bfe_i32",
-        ),
-        (),
-    ),
-    "st": (
-        (
-            "LocateExpected",
-            "StoreWordsEverywhereExpected",
-            "StoreNarrowEverywhereExpected",
-            "StoreConvertedEverywhereExpected",
-        ),
-        (
-            "buffer_dword",
-            "buffer_x2",
-            "buffer_x4",
-            "ds_b64",
-            "ds_b128",
-            "ds_write_b8",
-            "ds_write_b16",
-            "global_store_byte",
-            "global_store_short",
-            "global_pair",
-        ),
-        (),
-    ),
-    "stv": (
-        (
-            "JoinElementsExpected",
-            "StoreConvertedEverywhereExpected",
-            "StoreWordsEverywhereExpected",
-        ),
-        (
-            "buffer_x2",
-            "buffer_x4",
-            "ds_b64",
-            "ds_b128",
-            "v_lshl_or_b32",
         ),
         (),
     ),
@@ -929,23 +854,6 @@ INSTRUCTIONS = {
         ),
         ("guarded_loop",),
     ),
-    "cpAsync": (
-        (
-            "CopyWordsEverywhereExpected",
-            "FillByteEverywhereExpected",
-            "AsyncCopyEverywhereExpected",
-            "AsyncCopyTurnsExpected",
-        ),
-        (
-            "copy_or_zero_byte",
-            "ds_write_b8",
-        ),
-        (
-            "cp_async_4",
-            "cp_async_8",
-            "cp_async_16",
-        ),
-    ),
     "cpAsyncCommit": (
         (
             "GroupedCompleteEverywhereExpected",
@@ -987,48 +895,6 @@ INSTRUCTIONS = {
         ),
         (),
         ("group_wait",),
-    ),
-    "ldmatrix": (
-        (
-            "MatrixLayoutExpected",
-            "MatrixLoadEverywhereExpected",
-            "ShuffleRowExpected",
-            "LoadNarrowEverywhereExpected",
-            "LoadMatrixRowEverywhereExpected",
-        ),
-        (
-            "ds_b64",
-            "ds_b128",
-        ),
-        (
-            "wave_ldmatrix_x1",
-            "wave_ldmatrix_x2",
-            "wave_ldmatrix_x4",
-            "wave_ldmatrix_x1_trans",
-            "wave_ldmatrix_x2_trans",
-            "wave_ldmatrix_x4_trans",
-        ),
-    ),
-    "stmatrix": (
-        (
-            "MatrixLayoutExpected",
-            "ShuffleRowExpected",
-            "StoreWordsEverywhereExpected",
-            "StoreNarrowEverywhereExpected",
-            "StoreMatrixRowEverywhereExpected",
-        ),
-        (
-            "ds_b64",
-            "ds_b128",
-        ),
-        (
-            "wave_stmatrix_x1",
-            "wave_stmatrix_x2",
-            "wave_stmatrix_x4",
-            "wave_stmatrix_x1_trans",
-            "wave_stmatrix_x2_trans",
-            "wave_stmatrix_x4_trans",
-        ),
     ),
     "mmaSync": (
         (
@@ -1278,6 +1144,41 @@ INSTRUCTIONS = {
             "s_andn2_b64",
         ),
         ("end_lanes",),
+    ),
+    "movSReg64": (("GridNumberExpected",), ("dispatch_id",), ()),
+    "ffma": (
+        (
+            "FloatFmaExpected",
+            "FloatSaturateExpected",
+            "FloatClampExpected",
+            "ElementArithmeticExpected",
+            "PairArithmeticExpected",
+            "OnceRowExpected",
+            "PackedOnceExpected",
+        ),
+        (
+            "v_fma_f32",
+            "v_fma_f32_normal",
+            "v_fma_f32_clamp",
+            "v_max_f32",
+            "v_min_f32",
+        ),
+        (
+            "value_fma_bf16",
+            "value_fma_bf16_sat",
+            "value_fma_bf16x2",
+            "value_fma_bf16x2_sat",
+            "value_fma_f16",
+            "value_fma_f16_sat",
+            "value_fma_f16x2",
+            "value_fma_f16x2_sat",
+            "value_fma_f32",
+            "value_fma_f32_sat",
+            "value_fma_f32x2",
+            "value_fma_f32x2_sat",
+            "value_fma_f64",
+            "value_fma_f64_sat",
+        ),
     ),
 }
 
