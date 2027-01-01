@@ -754,7 +754,11 @@ def expected(text, target):
     """The instruction that a line of disassembly stands for, as Lean prints it."""
     name, _, rest = text.partition(" ")
     if name in ("buffer_inv", "buffer_wbl2"):
-        return app("Instr.nop", 1)
+        # Without SC1 they do nothing on a device whose workgroups stay on one compute unit.
+        if "sc1" not in rest.split():
+            return app("Instr.nop", 1)
+        kind = "writeBack" if name == "buffer_wbl2" else "invalidate"
+        return app("Instr.cacheControl", f"(AMDGPU.CacheOp.{kind})")
     if re.match(r"(buffer|flat|global)_(load|store)", name):
         # The cache controls of loads and stores have no meaning in the model.
         rest = re.sub(r" (sc0|sc1|nt)\b", "", rest)
