@@ -47,6 +47,7 @@ import AMDGPU.Lowering.Instr.Groups
 import AMDGPU.Lowering.Instr.GuardLoop
 import AMDGPU.Lowering.Instr.Half
 import AMDGPU.Lowering.Instr.HalfOrder
+import AMDGPU.Lowering.Instr.Ideal
 import AMDGPU.Lowering.Instr.Integer
 import AMDGPU.Lowering.Instr.LaneSteps
 import AMDGPU.Lowering.Instr.LaunchRows
