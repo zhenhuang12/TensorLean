@@ -88,7 +88,7 @@ def FitsExpected : Prop :=
 def formatNames : List (String × FloatFormat) :=
   [("f16", .fp16), ("bf16", .bf16), ("f32", .fp32), ("f64", ⟨11, 52, 1023, .ieee⟩),
    ("fp16", .fp16), ("fp32", .fp32), ("e4m3fn", .e4m3fn), ("e4m3fnuz", .e4m3fnuz),
-   ("e5m2fnuz", e5m2fnuz)]
+   ("e5m2fnuz", e5m2fnuz), ("e5m2ocp", .e5m2)]
 
 /-- The 8-bit formats each target converts and multiplies, by the names both share. The FNUZ formats
 of gfx942 have bias 8 and 16, the OCP formats of gfx950 7 and 15. -/
@@ -133,7 +133,7 @@ def ReadVarExpected : Prop :=
     .ok (.compileTimeReal (mantissa / 10 ^ exponent))) ∧
   ∀ name, readVar target (.mkObj [("compileTimeString", .str name)]) = .ok (.compileTimeString name)
 
-/-- PTX parameters and tensor maps, unknown types and missing types are errors. -/
+/-- PTX parameters, tensor maps without an argument, unknown types and missing types are errors. -/
 def ReadVarRejects : Prop :=
   ∀ target : Target,
   let rejected (json : Json) : Prop := (readVar target json).toOption = none
@@ -141,7 +141,7 @@ def ReadVarRejects : Prop :=
   rejected (.mkObj [("param", .str "f_param_0"), ("byteOffset", .num 0), ("srcType", type)]) ∧
   rejected (.mkObj [("tensorMap", .mkObj [("param", .str "p"), ("byteOffset", .num 0)]),
     ("field", .str "base"), ("srcType", type)]) ∧
-  -- a tensor map is not dropped where the entry also reads as an argument
+  -- a tensor map is not dropped where the entry also reads as an argument, here of a base that is no pointer
   rejected (.mkObj [("tensorMap", .mkObj [("param", .str "p"), ("byteOffset", .num 0)]),
     ("kernarg", .num 0), ("srcType", type)]) ∧
   rejected (.mkObj [("kernarg", .num 0)]) ∧
@@ -178,9 +178,44 @@ inductive ReadsType (target : Target) : Json → SrcType → Prop
 def ReadTypeExact : Prop :=
   ∀ target json type, readType target json = .ok type ↔ ReadsType target json type
 
+/-- The formats that a PTX binding file writes. -/
+def ptxFormats : List FloatFormat := [.fp16, .bf16, .fp32, ⟨11, 52, 1023, .ieee⟩, .e4m3fn, .e5m2]
+
+/-- A type that a PTX binding file writes. -/
+inductive PtxWritten : SrcType → Prop
+  | float {format} (known : format ∈ ptxFormats) : PtxWritten (.float format)
+  | int (width : Width) (signed : Bool) : PtxWritten (.int width signed)
+  | bool : PtxWritten .bool
+  | pointer {type} (target : PtxWritten type) : PtxWritten (.pointer type)
+
+/-- How an entry names a field of a descriptor. An object with an extent and a stride is an extent. -/
+inductive ReadsField (json : Json) : Ptx.Field → Prop
+  | base (is : json = .str "base") : ReadsField json .base
+  | dim (k : ℕ) (member : json.getObjVal? "dim" = .ok (.num k)) : ReadsField json (.dim k)
+  | stride (k elementBytes : ℕ) (first : Lacks json "dim") (member : json.getObjVal? "stride" = .ok (.num k))
+      (bytes : json.getObjVal? "elementBytes" = .ok (.num elementBytes)) : ReadsField json (.stride k elementBytes)
+
+/-- The fields that an argument can hold: a base address of a type that PTX has, a stride in elements of some bytes, and an
+extent. -/
+inductive HasArgument : Ptx.Field → SrcType → Prop
+  | base {target} (known : PtxWritten target) : HasArgument .base (.pointer target)
+  | stride (k : ℕ) {elementBytes : ℕ} (some_ : elementBytes ≠ 0) (width : Width) (signed : Bool) :
+      HasArgument (.stride k elementBytes) (.int width signed)
+  | dim (k : ℕ) (width : Width) (signed : Bool) : HasArgument (.dim k) (.int width signed)
+
+/-- The field of a descriptor that an entry names: the parameter and the offset of the descriptor and the field as in a PTX
+binding, and the offset and the type of the argument. -/
+structure ReadsDescriptor (target : Target) (json : Json) (descriptor : DescriptorField) : Prop where
+  map : ∃ map, json.getObjVal? "tensorMap" = .ok map ∧ map.getObjVal? "param" = .ok (.str descriptor.name) ∧
+    map.getObjVal? "byteOffset" = .ok (.num descriptor.byteOffset)
+  field : ∃ field, json.getObjVal? "field" = .ok field ∧ ReadsField field descriptor.field
+  offset : json.getObjVal? "kernarg" = .ok (.num descriptor.offset)
+  type : ∃ type, json.getObjVal? "srcType" = .ok type ∧ ReadsType target type descriptor.type
+  argument : HasArgument descriptor.field descriptor.type
+
 /-- The variable a JSON value stands for. The order of the kinds is that of the PTX reader:
 `compileTime` whatever its value, `compileTimeReal` if it is a number, `compileTimeString` if it is a
-string, `tensorMap`, which has no AMDGPU variable, and an argument last. -/
+string, `tensorMap`, whose field is an argument of the AMDGPU kernel, and a plain argument last. -/
 inductive ReadsVar (target : Target) (json : Json) : SrcVar → Prop
   | compileTime (value : ℤ) (member : json.getObjVal? "compileTime" = .ok (.num value)) :
       ReadsVar target json (.compileTime value)
@@ -191,6 +226,11 @@ inductive ReadsVar (target : Target) (json : Json) : SrcVar → Prop
       (second : ∀ number, json.getObjVal? "compileTimeReal" ≠ .ok (.num number))
       (member : json.getObjVal? "compileTimeString" = .ok (.str name)) :
       ReadsVar target json (.compileTimeString name)
+  | tensorMap {descriptor : DescriptorField} (first : Lacks json "compileTime")
+      (second : ∀ number, json.getObjVal? "compileTimeReal" ≠ .ok (.num number))
+      (third : ∀ name, json.getObjVal? "compileTimeString" ≠ .ok (.str name))
+      (read : ReadsDescriptor target json descriptor) :
+      ReadsVar target json (.kernarg descriptor.offset descriptor.type)
   | kernarg {written type} (offset : ℕ) (first : Lacks json "compileTime")
       (second : ∀ number, json.getObjVal? "compileTimeReal" ≠ .ok (.num number))
       (third : ∀ name, json.getObjVal? "compileTimeString" ≠ .ok (.str name))
@@ -241,8 +281,27 @@ inductive EntryOf (json : Json) : (kernel : Option String) → Json → Prop
       (first : ∀ other ∈ before, textAt other "kernel" ≠ some name) :
       EntryOf json (some name) entry
 
-/-- A file's binding is that of all variables its entry writes, and a file is rejected where the
-entry is missing or one of them cannot be read. The error names a variable that cannot. -/
+/-- An entry is read as a field of a descriptor: no constant comes first. -/
+def IsDescriptor (target : Target) (json : Json) (descriptor : DescriptorField) : Prop :=
+  ReadsDescriptor target json descriptor ∧ ReadsVar target json (.kernarg descriptor.offset descriptor.type)
+
+/-- Entries for the same field of a descriptor have the same argument. Only the targets of pointers to a base may differ. -/
+def OneArgument (target : Target) (written : List (String × Json)) : Prop :=
+  ∀ first ∈ written, ∀ second ∈ written, ∀ one other, IsDescriptor target first.2 one → IsDescriptor target second.2 other →
+    one.name = other.name → one.byteOffset = other.byteOffset → one.field = other.field →
+    one.offset = other.offset ∧ (one.field = .base ∨ one.type = other.type)
+
+/-- The extents of a cluster that the entry of a kernel gives, all positive. An entry without them has none. -/
+inductive ClusterOf (json : Json) : List (String × SrcVar) → Prop
+  | none (lacks : Lacks json "clusterDim") : ClusterOf json []
+  | given {extents} {x y z : ℕ} (member : json.getObjVal? "clusterDim" = .ok extents)
+      (along : extents.getObjVal? "x" = .ok (.num x) ∧ extents.getObjVal? "y" = .ok (.num y) ∧ extents.getObjVal? "z" = .ok (.num z))
+      (positive : 0 < x ∧ 0 < y ∧ 0 < z) :
+      ClusterOf json [("clusterDim.x", .compileTime x), ("clusterDim.y", .compileTime y), ("clusterDim.z", .compileTime z)]
+
+/-- A file's binding is that of all variables its entry writes and of the extents of its cluster. A file is rejected where the
+entry is missing, where one of them cannot be read, and where two variables give a field of a descriptor different arguments. The
+error names a variable or the cluster. -/
 def BindingFileExact : Prop :=
   ∀ (target : Target) (args : List Launch.Arg) (json : Json) (kernel : Option String),
     (∀ binding, Binding.ofJson target args json kernel = .ok binding ↔
@@ -250,14 +309,15 @@ def BindingFileExact : Prop :=
         entry.getObjVal? "vars" = .ok (.obj written) ∧
         List.Forall₂ (fun source bound => bound.1 = source.1 ∧ ReadsVar target source.2 bound.2 ∧
           LiesIn args bound.2) written.toList vars ∧
-        binding = boundName vars) ∧
+        OneArgument target written.toList ∧ ∃ cluster, ClusterOf entry cluster ∧
+        binding = boundName (vars ++ cluster)) ∧
     (∀ names, Binding.namesOfFile json kernel = .ok names ↔
       ∃ entry written, EntryOf json kernel entry ∧ entry.getObjVal? "vars" = .ok (.obj written) ∧
         names = written.toList.map Prod.fst) ∧
     ∀ entry written message, EntryOf json kernel entry →
       entry.getObjVal? "vars" = .ok (.obj written) →
       Binding.ofJson target args json kernel = .error message →
-      ∃ source ∈ written.toList, ∃ reason, message = source.1 ++ ": " ++ reason
+      ∃ name ∈ "clusterDim" :: written.toList.map Prod.fst, ∃ reason, message = name ++ ": " ++ reason
 
 /-! ### A real kernel -/
 
@@ -315,10 +375,43 @@ def CapturedBindingRejects : Prop :=
   rejects [("p", argument 24 (pointerTo "f32"))] ∧
   rejects (("bad", .null) :: capturedVars)
 
-/-- The error for a tensor map names its variable. -/
+/-- The error for a tensor map without a field and an argument names its variable. -/
 def TensorMapNamed : Prop :=
   ∀ (target : Target) (args : List Launch.Arg) (name : String) (map : Json),
-    readEntry target args (name, .mkObj [("tensorMap", map)]) = .error (name ++ ": tensor maps have no AMDGPU counterpart")
+    readEntry target args (name, .mkObj [("tensorMap", map)]) = .error (name ++ ": a field of a tensor map without an AMDGPU argument")
+
+/-- CUTLASS's `tma_load_a` in an AMDGPU kernel with the address at 0, the stride at 8 and the extent at 12, and clusters of two
+workgroups. Each change of an entry makes it one that the mapping does not cover, and the file is rejected: a base that is no
+pointer, a target that PTX has no format for, a stride in elements of no bytes, a stride that is no integer, an unknown field, no
+argument, an argument outside the code object, the same field at two places, and a cluster without workgroups or an axis. -/
+def TensorMapFileExpected : Prop :=
+  ∀ target : Target,
+  let args : List Launch.Arg := [⟨0, 8⟩, ⟨8, 4⟩, ⟨12, 4⟩]
+  let map (field : Json) (offset : ℕ) (type : Json) : Json :=
+    .mkObj [("tensorMap", .mkObj [("param", .str "params"), ("byteOffset", .num 32)]), ("field", field),
+      ("kernarg", .num offset), ("srcType", type)]
+  let stride (bytes : ℕ) : Json := .mkObj [("stride", .num 0), ("elementBytes", .num bytes)]
+  let extent : Json := .mkObj [("dim", .num 1)]
+  let cluster (x : ℕ) : Json := .mkObj [("x", .num x), ("y", .num 1), ("z", .num 1)]
+  let file (vars : List (String × Json)) (extents : Json) : Json := .mkObj [("vars", .mkObj vars), ("clusterDim", extents)]
+  let vars := [("ptr_A", map (.str "base") 0 (pointerTo "bf16")), ("dA[0]", map (stride 2) 8 int32), ("shape_A", map extent 12 int32)]
+  let bound (name : String) := (Binding.ofJson target args (file vars (cluster 2))).toOption.map (· name)
+  let rejects (vars : List (String × Json)) (extents : Json) : Prop :=
+    (Binding.ofJson target args (file vars extents)).toOption.isNone
+  (bound "ptr_A" = some (some (.kernarg 0 (.pointer (.float .bf16)))) ∧
+    bound "ptr_A.dtype" = some (some (.compileTimeString "bf16")) ∧ bound "ptr_A.elementBytes" = some (some (.compileTime 2)) ∧
+    bound "dA[0]" = some (some (.kernarg 8 (.int .w32 true))) ∧ bound "shape_A" = some (some (.kernarg 12 (.int .w32 true))) ∧
+    bound "clusterDim.x" = some (some (.compileTime 2)) ∧ bound "clusterDim.z" = some (some (.compileTime 1))) ∧
+  rejects [("p", map (.str "base") 8 int32)] (cluster 2) ∧
+  rejects [("p", map (.str "base") 0 (pointerTo "e4m3fnuz"))] (cluster 2) ∧
+  rejects [("s", map (stride 0) 8 int32)] (cluster 2) ∧
+  rejects [("s", map (stride 2) 8 (.mkObj [("float", .str "f32")]))] (cluster 2) ∧
+  rejects [("s", map (.str "stride") 8 int32)] (cluster 2) ∧
+  rejects [("s", .mkObj [("tensorMap", .mkObj [("param", .str "params"), ("byteOffset", .num 32)]), ("field", extent),
+    ("srcType", int32)])] (cluster 2) ∧
+  rejects [("s", map extent 16 int32)] (cluster 2) ∧
+  rejects [("s", map extent 8 int32), ("t", map extent 12 int32)] (cluster 2) ∧
+  rejects vars (cluster 0) ∧ rejects vars (.mkObj [("x", .num 2), ("y", .num 1)])
 
 /-- A file of several kernels gives the named one, the first if there are more. -/
 def KernelEntryExpected : Prop :=
@@ -356,7 +449,7 @@ def TargetFormatExpected : Prop :=
   bound .gfx950 "kv.dtype" = some (some (.compileTimeString "e4m3fn"))
 
 /-- The names of a file are those its entry writes, each once, however many there are. Its binding is
-that of variables with exactly these names, so it has each of them. -/
+that of variables with exactly these names and of the extents of its cluster, so it has each of them. -/
 def NamesOfFileExpected : Prop :=
   Binding.namesOfFile (capturedFile capturedVars) "_bwd_preprocess" =
     .ok ["DO", "Delta", "Out", "max_seqlen_q", "stride_delta_b", "stride_delta_h", "stride_dob",
@@ -367,8 +460,9 @@ def NamesOfFileExpected : Prop :=
     Binding.namesOfFile (.mkObj [("kernel", .str kernel), ("vars", .mkObj written)]) kernel =
       .ok names ∧ names.Nodup ∧ ∀ name, name ∈ names ↔ name ∈ written.map Prod.fst) ∧
   ∀ target args json (kernel : Option String) binding, Binding.ofJson target args json kernel = .ok binding →
-    ∃ vars : List (String × SrcVar), Binding.namesOfFile json kernel = .ok (vars.map Prod.fst) ∧
-      binding = Binding.ofVars vars ∧ ∀ name ∈ vars.map Prod.fst, (binding name).isSome
+    ∃ vars cluster : List (String × SrcVar), Binding.namesOfFile json kernel = .ok (vars.map Prod.fst) ∧
+      (cluster = [] ∨ cluster.map Prod.fst = ["clusterDim.x", "clusterDim.y", "clusterDim.z"]) ∧
+      binding = Binding.ofVars (vars ++ cluster) ∧ ∀ name ∈ vars.map Prod.fst, (binding name).isSome
 
 /-- The readers parse the whole file they are given and add nothing to what it says. -/
 def FileReadersExpected : Prop :=
@@ -457,6 +551,11 @@ def KernelNameExpected : Prop :=
   -- a braced expression has an `E` of its own, so a symbol with an expression is rejected
   mangledKernelName? "_ZN2ns5f_boxIXtl3BoxLi1EEEE3barEv" = none ∧
   mangledKernelName? "_ZN2ns6f_box2IXtl3BoxLi7EEEE3runILi3EEEvPf" = none ∧
+  mangledKernelName? "_Z3fooIXtl3BoxLi1EEEEvv" = none ∧
+  mangledKernelName? "_Z3fooIXplLi1ELi2EEEvv" = none ∧
+  mangledKernelName? "_Z3fooILi1E3BoxIiEEvv" = some "foo" ∧
+  mangledKernelName? "_Z4fooXILi1EEvv" = some "fooX" ∧
+  mangledKernelName? "_Z3fooILi1E" = none ∧
   mangledKernelName? "_bwd_preprocess" = none ∧ mangledKernelName? "_ZN9short" = none ∧
   mangledKernelName? "_ZNS_3barEv" = none ∧ mangledKernelName? "_ZN2nsS_3barEv" = none ∧ mangledKernelName? "_ZN2ns3fooIZ4mainE" = none ∧
   mangledKernelName? "_ZN7ck_tile6kentryIfEEvv" = none ∧
@@ -641,11 +740,16 @@ def Qualified (names : List String) (source : String) : Prop :=
   names.filter (· ≠ "_GLOBAL__N_1") ≠ [] ∧
     source = "::".intercalate (names.filter (· ≠ "_GLOBAL__N_1"))
 
-/-- The source kernel's name in a symbol. Whatever follows the kernel's name, its parameters among it,
-is not read. A wrapper's integer is an `int` of any number of digits, `Li16E`. -/
+/-- A template argument list directly behind a name is one the grammar has. -/
+def ArgumentsRead (after : List Char) : Prop :=
+  ∀ rest, after = 'I' :: rest → ∃ inner later, Inside .list inner ∧ rest = inner ++ later
+
+/-- The source kernel's name in a symbol. The template arguments behind the name have to be read, and the
+parameters after them are not. A wrapper's integer is an `int` of any number of digits, `Li16E`. -/
 inductive MangledNames : (symbol : List Char) → (source : String) → Prop
   | function {text names list after source} (written : MangledName none text names list)
-      (named : Qualified names source) (own : source ≠ "ck_tile::kentry") :
+      (named : Qualified names source) (own : source ≠ "ck_tile::kentry")
+      (read : ArgumentsRead after) :
       MangledNames ('_' :: 'Z' :: (text ++ after)) source
   | wrapper {text names list after architecture digits kernel launched launchedList rest source}
       (written : MangledName none text names list) (wraps : Qualified names "ck_tile::kentry")
@@ -653,7 +757,7 @@ inductive MangledNames : (symbol : List Char) → (source : String) → Prop
       (class_ : architecture = [] ∨ ∃ inner classNames classList, architecture = 'N' :: inner ∧
         MangledName names.head? architecture classNames classList)
       (size : Number digits) (launches : MangledName names.head? kernel launched launchedList)
-      (named : Qualified launched source) :
+      (named : Qualified launched source) (read : ArgumentsRead after) :
       MangledNames ('_' :: 'Z' :: (text ++ after)) source
 
 /-- The source kernel's name in the name a tool lists an entry by, a symbol or its demangled form. -/

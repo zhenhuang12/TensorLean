@@ -62,7 +62,7 @@ def ProofCoreUmbrellaExpected : Prop :=
     "AMDGPU.Lowering.Instr.FairRow", "AMDGPU.Lowering.Instr.FieldRows",
     "AMDGPU.Lowering.Instr.FloatRows", "AMDGPU.Lowering.Instr.Gather",
     "AMDGPU.Lowering.Instr.Groups", "AMDGPU.Lowering.Instr.GuardLoop",
-    "AMDGPU.Lowering.Instr.Half", "AMDGPU.Lowering.Instr.HalfOrder",
+    "AMDGPU.Lowering.Instr.Half", "AMDGPU.Lowering.Instr.HalfOrder", "AMDGPU.Lowering.Instr.Ideal",
     "AMDGPU.Lowering.Instr.Integer", "AMDGPU.Lowering.Instr.LaneSteps",
     "AMDGPU.Lowering.Instr.LaunchRows", "AMDGPU.Lowering.Instr.Layout",
     "AMDGPU.Lowering.Instr.MagnitudeRows", "AMDGPU.Lowering.Instr.MathNear",
