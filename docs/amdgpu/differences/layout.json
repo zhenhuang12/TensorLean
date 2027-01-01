@@ -1,0 +1,187 @@
+{
+  "title": "累加区与 LSE、Delta 的布局",
+  "modules": [
+    "AMDGPU/Shared/LayoutServed.lean"
+  ],
+  "scopes": {
+    "fa2-forward-even": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_fwd_kernel/b211300add/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_7e0b7a03f1/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_ee82cff400/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm90_865a5c6c44/Goal.lean"
+      ],
+      "included": "seqlenq_ngroups_swapped = 0，或 b ≤ 1。",
+      "excluded": "seqlenq_ngroups_swapped = 1 且 b > 1 的启动。"
+    },
+    "fa2-forward-asm-varlen": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_fwd_kernel/e222ebdbde/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_1baba86277/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_ae8a308958/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm90_7a73229ae3/Goal.lean"
+      ],
+      "included": "b ≤ 1，或者 seqlenq_ngroups_swapped = 0，并且 unpadded_lse 不为 0 或 cu_seqlens_q、cu_seqlens_k、leftpad_k、seqused_k 都没有给出。",
+      "excluded": "seqlenq_ngroups_swapped = 1 且 b > 1 的启动。b > 1、unpadded_lse = 0 且给出上述任一数组的启动。"
+    },
+    "fa2-forward-ck": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_fwd_kernel/d2d2148642/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_025ad74804/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm100_ed948d0176/Goal.lean",
+        "proofs/FA2/flash_fwd_kernel/sm90_420008ed0f/Goal.lean"
+      ],
+      "included": "b ≤ 1，或者 seqlenq_ngroups_swapped = 0，并且 unpadded_lse 不为 0 或 cu_seqlens_q、cu_seqlens_k、leftpad_k 都没有给出。",
+      "excluded": "seqlenq_ngroups_swapped = 1 且 b > 1 的启动。b > 1、unpadded_lse = 0 且给出上述任一数组的启动。"
+    },
+    "fa2-splits": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_fwd_splitkv_kernel/fd22aafdb1/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_kernel/sm100_52e23ef9e4/Goal.lean"
+      ],
+      "included": "b ≤ 1，或者 cu_seqlens_q、leftpad_k 和累计形式的 cu_seqlens_k 都没有给出。",
+      "excluded": "b > 1 且给出上述任一数组的启动。"
+    },
+    "fa2-one-split": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_fwd_splitkv_kernel/sm100_72990c81bf/Goal.lean",
+        "proofs/FA2/flash_fwd_splitkv_kernel/sm90_48a997bdd5/Goal.lean"
+      ],
+      "included": "b ≤ 1，或者 seqlenq_ngroups_swapped = 0，并且 unpadded_lse 不为 0 或 cu_seqlens_q、leftpad_k 和累计形式的 cu_seqlens_k 都没有给出。",
+      "excluded": "seqlenq_ngroups_swapped = 1 且 b > 1 的启动。b > 1、unpadded_lse = 0 且给出上述任一数组的启动。"
+    },
+    "fa2-dot-clear": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_c606f5f821/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_eb7de73db1/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_73490b0a0e/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_82bb0af90f/Goal.lean"
+      ],
+      "included": "全部启动，中间量按 AMD 的布局存放：Delta 在 Workspace.rowPlace，清零的累加区在 Workspace.accumPlace。",
+      "excluded": "把这些中间量放在 PTX 布局的位置，以及 PTX 为取整和间隔多留的行和列。"
+    },
+    "fa2-dot-keep": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean"
+      ],
+      "included": "全部启动，中间量按 AMD 的布局存放：Delta 在 Workspace.rowPlace。",
+      "excluded": "把这些中间量放在 PTX 布局的位置，以及 PTX 为取整和间隔多留的行和列。"
+    },
+    "fa2-backward": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/cc284c516e/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_007c00fefd/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_f1c1de48c8/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_2547bedbce/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_5be3ae0a6d/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_c537daee20/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_1eb1a555e6/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean"
+      ],
+      "included": "全部启动，中间量按 AMD 的布局存放：Delta 在 Workspace.rowPlace，累加区在 Workspace.accumPlace。",
+      "excluded": "把这些中间量放在 PTX 布局的位置，以及 PTX 为取整和间隔多留的行和列。"
+    },
+    "fa2-convert": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_34d799a439/Goal.lean",
+        "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_92dafa3090/Goal.lean",
+        "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_0a3cf1ea0b/Goal.lean",
+        "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_8a6783f887/Goal.lean"
+      ],
+      "included": "全部启动，累加区按 Workspace.splitAccumPlace 存放。",
+      "excluded": "把这些中间量放在 PTX 布局的位置，以及 PTX 为取整和间隔多留的行和列。"
+    },
+    "fa3-preprocess": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA3/FlashAttnBwdPreprocess/e518ceb6a5/Goal.lean",
+        "proofs/FA3/FlashAttnBwdPreprocess/sm90_86c56b7081/Goal.lean"
+      ],
+      "included": "全部启动，清零的累加区在 Workspace.accumPlace。",
+      "excluded": "把这些中间量放在 PTX 布局的位置，以及 PTX 为取整和间隔多留的行和列。"
+    },
+    "fa3-backward-asm": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA3/FlashAttnBwdSm90/a432c8a67d/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/b2656a37e7/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_54aefe98c6/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_56970d1c5e/Goal.lean"
+      ],
+      "included": "全部启动，中间量按 AMD 的布局存放：Delta 在 Workspace.rowPlace，反向读取的 LSE 与它位置相同，累加区在 Workspace.accumPlace。",
+      "excluded": "把这些中间量放在 PTX 布局的位置，以及 PTX 为取整和间隔多留的行和列。"
+    },
+    "fa3-backward-ck": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA3/FlashAttnBwdSm90/e671f468a0/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_0b2555204f/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_0fb4469546/Goal.lean",
+        "proofs/FA3/FlashAttnBwdSm90/sm90_4a765dea3e/Goal.lean"
+      ],
+      "included": "全部启动，中间量按 AMD 的布局存放：Delta 在 Workspace.rowPlace，反向读取的 LSE 与它位置相同，累加区在 Workspace.splitAccumPlace。",
+      "excluded": "把这些中间量放在 PTX 布局的位置，以及 PTX 为取整和间隔多留的行和列。"
+    },
+    "fa3-convert": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA3/FlashAttnBwdPostprocessConvertdQ/f3c61f769c/Goal.lean",
+        "proofs/FA3/FlashAttnBwdPostprocessConvertdQ/sm90_10e19f702e/Goal.lean",
+        "proofs/FA3/FlashAttnBwdPostprocessConvertdQ/sm90_62eda604ba/Goal.lean"
+      ],
+      "included": "全部启动，累加区按 Workspace.splitAccumPlace 存放，分片数为 1。",
+      "excluded": "把这些中间量放在 PTX 布局的位置，以及 PTX 为取整和间隔多留的行和列。"
+    }
+  }
+}
