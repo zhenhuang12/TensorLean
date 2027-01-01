@@ -98,7 +98,11 @@ theorem extent_register_expected : ExtentRegisterExpected Group waves := by
       exact (kernarg_half d offset aligned).symm.trans value
 
 theorem grid_number_expected : GridNumberExpected := by
-  intro d abi firmware entry group index wave r dst enabled starts held
+  refine ⟨fun abi dst source => by cases source <;> simp [wideRegisterCode], ?_⟩
+  intro d abi firmware entry group index wave r dst source code coded enabled starts held
+  obtain rfl : source = .gridid := by
+    cases source <;> first | rfl | exact absurd coded (by simp [wideRegisterCode])
+  obtain rfl := Option.some.inj coded
   have words : ∀ k (small : k < 2), wave.regs.sgpr (abi.dispatchIdAt + k) = (halves d.dispatchId)[k]'(by simpa only [halves, List.length_cons, List.length_nil] using small) := by
     intro k small
     refine starts.user _ _ ?_
