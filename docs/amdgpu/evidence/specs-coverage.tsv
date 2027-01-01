@@ -854,3 +854,29 @@ flash_attention_3/src/hopper/flash_fwd_combine_kernel	FlashAttnFwdCombine_In	fie
 flash_attention_3/src/hopper/flash_fwd_combine_kernel	FlashAttnFwdCombine_In	field softmax_lseaccum		combine_layout_expected; combine_pre_expected	
 flash_attention_3/src/hopper/flash_fwd_combine_kernel	FlashAttnFwdCombine_State	field o		combine_expected; combine_layout_expected	
 flash_attention_3/src/hopper/flash_fwd_combine_kernel	FlashAttnFwdCombine_State	field softmax_lse		combine_expected; combine_layout_expected	
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bmk_bnk_mn	sm100_bmn_bnk_mn_gemm_impl_spec	Pre	35	batched_pre_expected	15
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bmk_bnk_mn	sm100_bmn_bnk_mn_gemm_impl_spec	f_machine	41	batched_expected	1
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bmk_bnk_mn	sm100_bmn_bnk_mn_gemm_impl_spec	entry input.a[s, m, k]	56	batched_layout_expected (tensor, var, layout, box, extent, swizzle)	16
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bmk_bnk_mn	sm100_bmn_bnk_mn_gemm_impl_spec	entry input.b[s, n, k]	62	batched_layout_expected (tensor, var, layout, box, extent, swizzle)	16
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bmk_bnk_mn	sm100_bmn_bnk_mn_gemm_impl_spec	entry state[m, n]	71	batched_layout_expected (tensor, var, layout, box, extent, swizzle)	8
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bmk_bnk_mn	sm100_bmn_bnk_mn_gemm_impl_spec	entry S	77	batched_layout_expected (tensor, var); batched_launch_expected	2
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bmk_bnk_mn	sm100_bmn_bnk_mn_gemm_impl_spec	entry M	79	batched_layout_expected (tensor, var); batched_launch_expected	2
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bmk_bnk_mn	sm100_bmn_bnk_mn_gemm_impl_spec	entry N	81	batched_layout_expected (tensor, var); batched_launch_expected	2
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bmk_bnk_mn	sm100_bmn_bnk_mn_gemm_impl_spec	entry K	83	batched_layout_expected (tensor, var); batched_launch_expected	1
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bmk_bnk_mn	sm100_bmn_bnk_mn_gemm_impl_spec	entry ((SHAPE_M + BLOCK_M - 1) / BLOCK_M * ((SHAPE_	85	batched_launch_expected (grid)	25
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bmk_bnk_mn	sm100_bmn_bnk_mn_gemm_impl_spec	entry (kNumThreads, 1, 1)	87	batched_launch_expected (block)	2
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bmk_bnk_mn	sm100_bmn_bnk_mn_gemm_impl_spec	entry SHAPE_K % BLOCK_K = 0 } ]	89	batched_launch_expected (holds)	4
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bmk_bnk_mn	sm100_bmn_bnk_mn_gemm_impl_spec	entry state[m, n]	96	batched_layout_expected (tensor, var, layout, box, extent, swizzle, tolerance, scale)	17
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_bmk_bnk_mn	sm90_bmn_bnk_mn_gemm_impl_spec	Pre	37	batched_pre_expected	18
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_bmk_bnk_mn	sm90_bmn_bnk_mn_gemm_impl_spec	f_machine	43	batched_expected	1
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_bmk_bnk_mn	sm90_bmn_bnk_mn_gemm_impl_spec	entry input.a[s, m, k]	58	batched_layout_expected (tensor, var, layout, box, extent, swizzle)	16
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_bmk_bnk_mn	sm90_bmn_bnk_mn_gemm_impl_spec	entry input.b[s, n, k]	64	batched_layout_expected (tensor, var, layout, box, extent, swizzle)	16
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_bmk_bnk_mn	sm90_bmn_bnk_mn_gemm_impl_spec	entry state[m, n]	70	batched_layout_expected (tensor, var, layout)	3
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_bmk_bnk_mn	sm90_bmn_bnk_mn_gemm_impl_spec	entry S	73	batched_layout_expected (tensor, var); batched_launch_expected	2
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_bmk_bnk_mn	sm90_bmn_bnk_mn_gemm_impl_spec	entry M	75	batched_layout_expected (tensor, var); batched_launch_expected	2
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_bmk_bnk_mn	sm90_bmn_bnk_mn_gemm_impl_spec	entry N	77	batched_layout_expected (tensor, var); batched_launch_expected	2
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_bmk_bnk_mn	sm90_bmn_bnk_mn_gemm_impl_spec	entry K	79	batched_layout_expected (tensor, var); batched_launch_expected	1
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_bmk_bnk_mn	sm90_bmn_bnk_mn_gemm_impl_spec	entry ((SHAPE_M + BLOCK_M - 1) / BLOCK_M * ((SHAPE_	81	batched_launch_expected (grid)	25
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_bmk_bnk_mn	sm90_bmn_bnk_mn_gemm_impl_spec	entry (kNumTMAThreads + kNumMathThreads, 1, 1)	83	batched_launch_expected (block)	5
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_bmk_bnk_mn	sm90_bmn_bnk_mn_gemm_impl_spec	entry SHAPE_K % BLOCK_K = 0 } ]	85	batched_launch_expected (holds)	4
+deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_bmk_bnk_mn	sm90_bmn_bnk_mn_gemm_impl_spec	entry state[m, n]	92	batched_layout_expected (tensor, var, layout, tolerance, scale)	12

@@ -9,6 +9,7 @@ import AMDGPU.Shared.KernelFlash3
 import AMDGPU.Shared.KernelFlash3Bwd
 import AMDGPU.Shared.KernelFlash3Fwd
 import AMDGPU.Shared.KernelGemm
+import AMDGPU.Shared.KernelGemmBatched
 import AMDGPU.Shared.KernelGemmLogits
 import AMDGPU.Shared.KernelGemmPrenorm
 import AMDGPU.Shared.KernelGemmSm100
@@ -176,6 +177,24 @@ theorem prenorm_launch_expected : Shared.Gemm.PrenormLaunchExpected :=
   Shared.Gemm.prenorm_launch_expected
 theorem logits_buffers_expected : Shared.LogitsBuffersExpected := Shared.logits_buffers_expected
 end Sm90Tf32HcPrenormGemm
+
+-- `deepgemm/src/deep_gemm/include/deep_gemm/impls/sm100_bmk_bnk_mn.lean`
+namespace Sm100BmkBnkMn
+theorem batched_expected : Shared.Gemm.BatchedExpected := Shared.Gemm.batched_expected
+theorem batched_pre_expected : Shared.Gemm.BatchedPreExpected := Shared.Gemm.batched_pre_expected
+theorem batched_launch_expected : Shared.Gemm.BatchedLaunchExpected := Shared.Gemm.batched_launch_expected
+theorem batched_layout_expected : Shared.Gemm.BatchedLayoutExpected := Shared.Gemm.batched_layout_expected
+theorem batched_buffers_expected : Shared.Gemm.BatchedBuffersExpected := Shared.Gemm.batched_buffers_expected
+end Sm100BmkBnkMn
+
+-- `deepgemm/src/deep_gemm/include/deep_gemm/impls/sm90_bmk_bnk_mn.lean`
+namespace Sm90BmkBnkMn
+theorem batched_expected : Shared.Gemm.BatchedExpected := Shared.Gemm.batched_expected
+theorem batched_pre_expected : Shared.Gemm.BatchedPreExpected := Shared.Gemm.batched_pre_expected
+theorem batched_launch_expected : Shared.Gemm.BatchedLaunchExpected := Shared.Gemm.batched_launch_expected
+theorem batched_layout_expected : Shared.Gemm.BatchedLayoutExpected := Shared.Gemm.batched_layout_expected
+theorem batched_buffers_expected : Shared.Gemm.BatchedBuffersExpected := Shared.Gemm.batched_buffers_expected
+end Sm90BmkBnkMn
 
 -- `flash_attention_2/src/csrc/flash_attn/src/flash.lean`
 namespace Flash2Problem
