@@ -33,7 +33,7 @@ def RegisterValuesExpected : Prop := ∀ (env : Env) (r : Regs) (S : SymRegs), S
 
 /-- Addresses without a symbolic place. The machine has a rule for `bufferBase`, the symbolic run does not yet. -/
 def Unplaced : AMDGPU.Address → Prop
-  | .flat .. | .bufferBase .. => True
+  | .flat .. | .bufferBase .. | .bufferIndex .. => True
   | _ => False
 
 /-- The instructions without a symbolic effect: traps, unplaced addresses, a swap of a register with itself,
@@ -50,10 +50,12 @@ def Rejected : Instr → Prop
   -- The decoder has not found the mode of the instructions that follow, and the machine faults.
   | .setMode _ _ _ resolved => resolved = false
   -- The machine has these, the symbolic run does not yet.
-  | .saveexec .. | .flush .. | .flushPacked ..
-  | .flushScale .. | .flushFmas .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
+  | .cvtSdwa .. | .vcmpSdwa .. | .cndmaskSign .. | .movDppKeep .. | .fop2Dpp .. | .fmaMix .. | .indexOn ..
+  | .movIndexed .. | .sloadOffset .. | .dsPermute ..
+  | .saveexec .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
   | .madConst ..
   | .f64 .. | .f64Scale .. | .f64Fmas .. | .cvtF32F64 .. | .cvtF64F32 .. | .vcmpLtF64 .. | .ldsLoad ..
+  | .f64Ldexp .. | .cvtIntF64 .. | .cvtF64Int .. | .vcmpF64 .. | .f16 .. | .pkF16 .. | .packBf8 ..
   | .matrixScaled .. | .unpackFp8 .. | .wideAtomic .. => True
   | _ => False
 

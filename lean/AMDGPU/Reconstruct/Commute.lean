@@ -282,6 +282,35 @@ theorem Instr.effect_congr_reads (instr : Instr) (a b : Regs) (next : Nat)
     simp only [Instr.effect, exec sm,
       fsrc64 x _ (fun i hi => vw i (.inl hi)) fun i hi => so i (.inl hi),
       fsrc64 y _ (fun i hi => vw i (.inr hi)) fun i hi => so i (.inr hi)]
+  case f64Ldexp target dst x power =>
+    simp only [soperands, vreads, List.mem_append] at so vw
+    simp only [Instr.effect, exec sm,
+      fsrc64 x _ (fun i hi => vw i (.inl hi)) fun i hi => so i (.inl hi),
+      vsrc power _ (fun i hi => vw i (.inr hi)) fun i hi => so i (.inr hi)]
+  case cvtIntF64 signed dst x => simp only [Instr.effect, exec sm, fsrc64 x _ vw so]
+  case vcmpF64 accept dst x y =>
+    simp only [soperands, vreads, List.mem_append] at so vw
+    simp only [Instr.effect, exec sm,
+      fsrc64 x _ (fun i hi => vw i (.inl hi)) fun i hi => so i (.inl hi),
+      fsrc64 y _ (fun i hi => vw i (.inr hi)) fun i hi => so i (.inr hi)]
+  case f16 target op upper dst x y z =>
+    simp only [soperands, vreads, halfRegs, halfScalarRegs, List.flatMap_cons, List.flatMap_nil, List.mem_cons,
+      List.mem_append] at so vw
+    simp only [Instr.effect, Regs.half, exec sm, vw dst (.inl rfl),
+      vsrc x.source _ (fun i hi => vw i (.inr (.inl hi))) fun i hi => so i (.inl hi),
+      vsrc y.source _ (fun i hi => vw i (.inr (.inr (.inl hi)))) fun i hi => so i (.inr (.inl hi)),
+      vsrc z.source _ (fun i hi => vw i (.inr (.inr (.inr (.inl hi))))) fun i hi => so i (.inr (.inr (.inl hi)))]
+  case pkF16 target op dst x y z =>
+    simp only [soperands, vreads, halfRegs, halfScalarRegs, List.flatMap_cons, List.flatMap_nil,
+      List.mem_append] at so vw
+    have same : ∀ operand ∈ [x.1, x.2, y.1, y.2, z.1, z.2], ∀ lane, a.half lane operand = b.half lane operand := by
+      intro operand member lane
+      simp only [Regs.half]
+      rw [vsrc operand.source lane (fun i hi => vw i (by aesop)) fun i hi => so i (by aesop)]
+    simp only [Instr.effect, exec sm, same _ (by simp : x.1 ∈ _), same x.2 (by simp), same y.1 (by simp),
+      same y.2 (by simp), same z.1 (by simp), same z.2 (by simp)]
+  case packBf8 target clamp upper dst x y =>
+    simp only [Instr.effect, exec sm, vw dst (by simp), vw x (by simp), vw y (by simp)]
   case flushCompare op dst x y =>
     simp only [soperands, vreads, List.mem_append] at so vw
     simp only [Instr.effect, Regs.signSrc, exec sm,
@@ -302,6 +331,56 @@ theorem Instr.effect_congr_reads (instr : Instr) (a b : Regs) (next : Nat)
   case saveexec op dst src =>
     simp only [soperands] at so
     simp only [Instr.effect, ssrc64 src so, Regs.pair, sm execReg (by simp), sm (execReg + 1) (by simp)]
+  case movDppKeep dst src select =>
+    have fetch : a.fetch select src = b.fetch select src := by
+      funext lane
+      simp only [Regs.fetch, exec sm, vw src (by simp)]
+    have fetches : a.fetches select = b.fetches select := by
+      funext lane
+      simp only [Regs.fetches, exec sm]
+    simp only [Instr.effect, exec sm, fetch, fetches, vw dst (by simp)]
+  case fop2Dpp target flush keep op dst x y select =>
+    have fetch : a.fetch select x = b.fetch select x := by
+      funext lane
+      simp only [Regs.fetch, exec sm, vw x (by simp)]
+    have fetches : a.fetches select = b.fetches select := by
+      funext lane
+      simp only [Regs.fetches, exec sm]
+    cases keep with
+    | false => simp only [Instr.effect, exec sm, fetch, Bool.false_and, Bool.false_eq_true, ite_false, vw y (by simp)]
+    | true => simp only [Instr.effect, exec sm, fetch, fetches, vw dst (by simp), vw y (by simp)]
+  case cvtSdwa target op dst x =>
+    simp only [Instr.effect, Regs.sub, exec sm, vsrc x.source _ vw so]
+  case vcmpSdwa op dst x y =>
+    simp only [soperands, vreads, List.mem_append] at so vw
+    simp only [Instr.effect, Regs.sub, exec sm,
+      vsrc x.source _ (fun i hi => vw i (.inl hi)) fun i hi => so i (.inl hi),
+      vsrc y.source _ (fun i hi => vw i (.inr hi)) fun i hi => so i (.inr hi)]
+  case cndmaskSign dst x y mask =>
+    have pair : a.pair mask = b.pair mask := by
+      simp only [Regs.pair, sm mask (by simp), sm (mask + 1) (by simp)]
+    simp only [soperands, vreads, List.mem_append] at so vw
+    simp only [Instr.effect, pair, Regs.signSrc, exec fun i hi => sm i (by simp_all),
+      vsrc x.source _ (fun i hi => vw i (.inl hi)) fun i hi => so i (.inl hi),
+      vsrc y.source _ (fun i hi => vw i (.inr hi)) fun i hi => so i (.inr hi)]
+  case fmaMix target flushed dst x y z =>
+    simp only [soperands, vreads, List.mem_append] at so vw
+    simp only [Instr.effect, Regs.mixSrc, exec sm,
+      vsrc x.source _ (fun i hi => vw i (.inl (.inl hi))) fun i hi => so i (.inl (.inl hi)),
+      vsrc y.source _ (fun i hi => vw i (.inl (.inr hi))) fun i hi => so i (.inl (.inr hi)),
+      vsrc z.source _ (fun i hi => vw i (.inr hi)) fun i hi => so i (.inr hi)]
+  case indexOn src =>
+    simp only [soperands, List.mem_cons, forall_eq_or_imp] at so
+    simp only [Instr.effect, so.1, ssrc src so.2]
+  case movIndexed limit dst src =>
+    simp only [Instr.effect, so m0Reg (by simp), exec sm]
+    split
+    · rename_i inside
+      have below : src + (b.sgpr m0Reg &&& 0xff).toNat < limit := inside.2
+      have named := vw (src + (b.sgpr m0Reg &&& 0xff).toNat)
+        (List.mem_map.mpr ⟨_, List.mem_range.mpr (Nat.lt_sub_of_add_lt (Nat.add_comm src _ ▸ below)), rfl⟩)
+      simp only [named]
+    · rfl
   case addCarry subtract dst carryOut x y carryIn =>
     simp only [soperands, vreads, smasks, List.mem_append] at so vw sm
     have carry := Regs.carry_congr fun i hi => sm i (.inl hi)
@@ -343,14 +422,14 @@ theorem Instr.effect_congr_reads (instr : Instr) (a b : Regs) (next : Nat)
     simp only [vreads, List.mem_append] at vw
     have located := Regs.locate_congr (fun i hi => vw i (.inl hi)) so (exec sm)
     cases op with
-    | add =>
-      simp only [Instr.effect, located, exec sm, vw data (.inr (by simp [wideAtomicRegs])),
-        vw (data + 1) (.inr (by simp [wideAtomicRegs]))]
     | cmpswap =>
       simp only [Instr.effect, located, exec sm, vw data (.inr (by simp [wideAtomicRegs])),
         vw (data + 1) (.inr (by simp [wideAtomicRegs])),
         vw compare (.inr (by simp [wideAtomicRegs])),
         vw (compare + 1) (.inr (by simp [wideAtomicRegs]))]
+    | _ =>
+      simp only [Instr.effect, located, exec sm, vw data (.inr (by simp [wideAtomicRegs])),
+        vw (data + 1) (.inr (by simp [wideAtomicRegs]))]
   -- `smasks` lists `EXEC` alone, or after another mask.
   all_goals
     first
@@ -459,7 +538,7 @@ theorem Instr.effect_memory_spills {instr : Instr} {r : Regs} {next : Nat} {queu
       simp only [RegWrite.Within, vregs, vwrites, block, List.mem_append, List.mem_map, List.mem_range]
       exact .inl ⟨entry.2, this, rfl⟩
     · simp at member
-  case dsBpermute dst addr src offset =>
+  case dsBpermute dst addr src offset | dsPermute dst addr src offset =>
     simp only [Instr.effect, Effect.memory.injEq] at h
     obtain ⟨-, rfl⟩ := h
     intro write member

@@ -1,0 +1,45 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "ld"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "LocateExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.LocateExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ld.locate_expected"
+    },
+    "LoadWordsEverywhereExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.LoadWordsEverywhereExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ld.load_words_everywhere_expected"
+    },
+    "LoadNarrowEverywhereExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.LoadNarrowEverywhereExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ld.load_narrow_everywhere_expected"
+    },
+    "LoadParamEverywhereExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.LoadParamEverywhereExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ld.load_param_everywhere_expected"
+    },
+    "LoadConvertedEverywhereExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.LoadConvertedEverywhereExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ld.load_converted_everywhere_expected"
+    },
+    "LoadNarrowConvertedEverywhereExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.LoadNarrowConvertedEverywhereExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ld.load_narrow_converted_everywhere_expected"
+    },
+    "ConvertIntegerExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ConvertIntegerExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Ld.convert_integer_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx942.json"
+}

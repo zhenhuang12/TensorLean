@@ -23,6 +23,8 @@ import contracts
 import verify
 from capture import SOURCE_TREES, python_tree
 
+ROWS = {"pass": 0, "review": 0, "approved": 0, "open": 0}
+
 
 class SignoffTests(unittest.TestCase):
     def setUp(self):
@@ -265,7 +267,7 @@ class SignoffTests(unittest.TestCase):
         for count, pending in [(1, []), (0, [self.entry])]:
             inventory = {
                 "baseline": {},
-                "targets": {"gfx950": {"rows": {"open": count, "pass": 0}}},
+                "targets": {"gfx950": {"rows": ROWS | {"open": count}}},
             }
             out = self.root / f"offline-{count}"
             with (
@@ -337,23 +339,26 @@ class SignoffTests(unittest.TestCase):
         )
         (self.root / "evidence").mkdir()
         (self.root / "evidence/row.json").write_text("{}")
-        (self.root / "coverage.tsv").write_text(
-            "kind\tsource\tgfx950\nlean\tcore\tpass@row.json\n"
-            f"goal\t{self.source}\ttodo\n"
-        )
         draft = self.root / self.entry
         draft.parent.mkdir(parents=True)
         draft.touch()
 
         def inventory(target, proofs, report):
-            report["coverage"] = {"rows": {"pass": 1, "open": 1}}
+            report["coverage"] = {"rows": ROWS | {state: 1, "open": 1}}
 
-        for theorem, mode, expected in [
-            ("Test.missing", "--replay-passed", 1),
-            ("Test.result", "--replay-passed", 0),
-            ("Test.result", "--offline", 1),
+        for theorem, mode, expected, state in [
+            ("Test.missing", "--replay-passed", 1, "pass"),
+            ("Test.missing", "--replay-passed", 1, "review"),
+            ("Test.result", "--replay-passed", 0, "pass"),
+            ("Test.result", "--replay-passed", 0, "review"),
+            ("Test.result", "--replay-passed", 0, "approved"),
+            ("Test.result", "--offline", 1, "pass"),
         ]:
-            out = self.root / (theorem + mode)
+            (self.root / "coverage.tsv").write_text(
+                f"kind\tsource\tgfx950\nlean\tcore\t{state}@row.json\n"
+                f"goal\t{self.source}\ttodo\n"
+            )
+            out = self.root / (theorem + mode + state)
             check = contracts.Check(module, "Test.expected", theorem)
             rule = contracts.Contract(module, {"fixture": check})
             args = [
@@ -367,7 +372,7 @@ class SignoffTests(unittest.TestCase):
                 str(out),
             ]
             with (
-                self.subTest(theorem=theorem, mode=mode),
+                self.subTest(theorem=theorem, mode=mode, state=state),
                 patch.dict(contracts.CONTRACTS, {("gfx950", "core"): rule}),
                 patch.object(verify, "ROOT", self.root),
                 patch.object(verify, "DOCS", self.root),

@@ -12,6 +12,7 @@ from pathlib import Path
 
 from baseline import MAIN, PROOFS, check_inputs, worktree_files
 from contracts import Skip, check_contract, contracts_for, proof_records
+from differences import Differences
 from layout import PROVIDERS, proof_error
 
 from lean import code_only
@@ -22,9 +23,18 @@ root = repo / "docs/amdgpu"
 evidence = (root / "evidence").resolve()
 support = (root / "library-support.md").read_text(encoding="utf-8").splitlines()
 KINDS = ("lean", "instr", "specs", "lowered", "shared", "goal", "disproof")
-STATES = ("todo", "blocked", "skip", "pass")
+# `review`: proved with a difference from PTX that awaits the user. `approved`: the user approved it.
+PROVED = ("pass", "review", "approved")
+STATES = ("todo", "blocked", "skip", *PROVED)
 
-SHARED_FIELDS = {"target", "sources", "certificate", "declarations", "hardware"}
+SHARED_FIELDS = {
+    "target",
+    "sources",
+    "certificate",
+    "declarations",
+    "hardware",
+    "hardware_rows",
+}
 PRODUCTION_FIELDS = SHARED_FIELDS | {"launches", "program", "variants"}
 
 # Instances without an official AMD implementation, reviewed one by one.
@@ -138,11 +148,13 @@ def check_provenance(path, kind, source, target, fork, names):
     unknown = record.keys() - (PRODUCTION_FIELDS if production else SHARED_FIELDS)
     if unknown:
         raise SystemExit(f"{path}: unchecked evidence fields {sorted(unknown)}")
-    cases = {
-        case for rule in contracts_for(target, source) for case in rule.device_cases
-    }
-    if cases or "hardware" in record:
-        check_device_report(path, record.get("hardware"), target, cases)
+    rules = contracts_for(target, source)
+    for field, cases in (
+        ("hardware", {case for rule in rules for case in rule.device_cases}),
+        ("hardware_rows", {case for rule in rules for case in rule.row_cases}),
+    ):
+        if cases or field in record:
+            check_device_report(path, record.get(field), target, cases)
     try:
         check_contract(record, target, source, kind, names, repo)
     except ValueError as error:
@@ -229,15 +241,19 @@ def check_status(kind, source, cell, target, line, fork, names):
         return state
     path = (evidence / ref).resolve()
     if (
-        state not in {"blocked", "pass"}
+        state not in {"blocked", *PROVED}
         or Path(ref).is_absolute()
         or evidence not in path.parents
     ):
         raise SystemExit(f"{location}: invalid status or evidence reference")
     if not path.is_file() or not path.stat().st_size:
         raise SystemExit(f"{location}: missing evidence {ref}")
-    if state == "pass":
+    if state in PROVED:
         check_provenance(path, kind, source, target, fork, names)
+        try:
+            differences.check_row(state, kind, target, source)
+        except ValueError as error:
+            raise SystemExit(f"{location}: {error}") from error
     return state
 
 
@@ -254,7 +270,7 @@ def totals(target, kinds):
     result = {s: sum(counts[target, k, s] for k in kinds) for s in STATES}
     result["total"] = sum(result.values())
     result["applicable"] = result["total"] - result["skip"]
-    result["open"] = result["applicable"] - result["pass"]
+    result["open"] = result["applicable"] - result["pass"] - result["approved"]
     return result
 
 
@@ -285,13 +301,13 @@ def write_matrix(target, entries):
             evidence = ref
             item_state = state
             if isinstance(check, Skip):
-                if state == "pass":
+                if state in PROVED:
                     item_state = "skip"
                 evidence = f"{check.reason} {check.official_reference}"
             elif check:
                 statement = check.statement
                 theorem = check.theorem
-                if state == "pass":
+                if state in PROVED:
                     outcome = check.outcome
             writer.writerow(
                 [
@@ -355,6 +371,12 @@ if args.proofs is None and not (fork / ".git").exists():
 if not (fork / ".git").exists():
     raise SystemExit("missing proof fork or initialized submodule")
 
+differences = Differences(repo)
+try:
+    approvals = differences.check_all()
+except ValueError as error:
+    raise SystemExit(str(error)) from error
+
 keys = []
 exports = []
 ledger = {}
@@ -389,7 +411,7 @@ with (root / "coverage.tsv").open(encoding="utf-8", newline="") as stream:
             counts[target, kind, state] += 1
             for name in names:
                 export_state = state
-                if state == "pass" and isinstance(rules[0].checks[name], Skip):
+                if state in PROVED and isinstance(rules[0].checks[name], Skip):
                     export_state = "skip"
                 counts[target, "exports", export_state] += 1
 
@@ -456,6 +478,7 @@ if args.json:
 print(
     f"{fork}: {len(modules)} PTX Lean files, {len(instances)} instance directories, {len(exports)} exports"
 )
+print("\n".join(approvals))
 for target in targets:
     if args.require_complete and target != args.require_complete:
         continue
@@ -468,6 +491,7 @@ for target in targets:
         data = summary[target][key]
         print(
             f"{target} declared {key}: {data['pass']}/{data['applicable']} applicable, "
+            f"{data['review']} awaiting the user's approval, {data['approved']} approved differences, "
             f"{data['skip']} skip, {data['open']} open"
         )
 if args.require_complete:

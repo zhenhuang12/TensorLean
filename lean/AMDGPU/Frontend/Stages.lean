@@ -50,11 +50,11 @@ theorem kernel_of_container {file : File} {id : TargetId} {c : Container} (targe
 /-! ### The decoder in the standard mode -/
 
 def setsMode : Option (Instr × Nat) → Bool
-  | some (.setMode .., _) => true
+  | some (.setMode .., _) | some (.indexOn _, _) => true
   | _ => false
 
-theorem inMode_standard (instr : Instr) (kept : ∀ offset width value flush,
-    instr ≠ .setMode offset width value flush) : Decode.inMode .standard instr = .ok instr := by
+theorem inMode_standard (vgprs : Nat) (instr : Instr) (kept : ∀ offset width value flush,
+    instr ≠ .setMode offset width value flush) : Decode.inMode vgprs .standard instr = .ok instr := by
   cases instr
   case setMode => exact absurd rfl (kept _ _ _ _)
   all_goals rfl
@@ -100,7 +100,7 @@ theorem codeInMode_standard {target : Target} {words : List Nat} {entries : Tabl
   generalize entries[index] = entry at own ⊢
   rcases entry with _ | ⟨instr, size⟩
   · rfl
-  have meaning := inMode_standard instr (by rintro _ _ _ _ rfl; cases own)
+  have meaning := inMode_standard (Decode.namedVgprs entries) instr (by rintro _ _ _ _ rfl; cases own)
   have all' (index : Nat) := modes_kept kept ▸ all index
   dsimp only
   split

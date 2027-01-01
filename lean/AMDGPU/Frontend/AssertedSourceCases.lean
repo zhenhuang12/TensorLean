@@ -13,8 +13,50 @@ theorem recoverSource_ok {name : String} {annotated source : List Line} {marked 
   cases found
   exact ⟨marking, rfl⟩
 
+theorem trimLeft_blank (blanks rest : Line) (blank : ∀ char ∈ blanks, char.isWhitespace = true) :
+    trimLeft (blanks ++ rest) = trimLeft rest := List.dropWhile_append_of_pos blank
+
+theorem trimLeft_split (line : Line) :
+    ∃ blanks, line = blanks ++ trimLeft line ∧ ∀ char ∈ blanks, char.isWhitespace = true :=
+  ⟨line.takeWhile Char.isWhitespace, List.takeWhile_append_dropWhile.symm, fun _ member =>
+    List.all_eq_true.1 List.all_takeWhile _ member⟩
+
+theorem isComment_iff (line : Line) : isComment line = true ↔ CommentLine line := by
+  constructor
+  · intro comment
+    obtain ⟨blanks, same, blank⟩ := trimLeft_split line
+    unfold isComment at comment
+    cases shape : trimLeft line with
+    | nil => rw [shape] at comment; cases comment
+    | cons char rest =>
+      rw [shape] at comment same
+      obtain rfl : char = '#' := by simpa using comment
+      exact ⟨blanks, rest, same, blank⟩
+  · rintro ⟨blanks, rest, rfl, blank⟩
+    rw [isComment, trimLeft_blank _ _ blank]
+    rfl
+
+theorem startsAssert_iff (line : Line) : startsAssert line = true ↔ AssertLine line := by
+  unfold startsAssert
+  rw [Bool.and_eq_true, isComment_iff, List.isPrefixOf_iff_prefix]
+  constructor
+  · rintro ⟨⟨blanks, text, rfl, blank⟩, starts⟩
+    rw [commentText, trimLeft_blank _ _ blank] at starts
+    change assertStart <+: trimLeft text at starts
+    obtain ⟨more, same, white⟩ := trimLeft_split text
+    obtain ⟨rest, ends⟩ := starts
+    exact ⟨blanks, more, rest, by rw [List.append_assoc, show "TENSORLEAN_ASSERT".toList = assertStart from rfl, ends,
+      ← same], blank, white⟩
+  · rintro ⟨blanks, more, rest, rfl, blank, white⟩
+    refine ⟨⟨blanks, _, rfl, blank⟩, rest, ?_⟩
+    rw [commentText, trimLeft_blank _ _ blank]
+    change _ = trimLeft (more ++ _ ++ rest)
+    rw [List.append_assoc, trimLeft_blank _ _ white]
+    rfl
+
 theorem marks_expected : MarksExpected := by
   intro name number
+  simp only [← isComment_iff, ← startsAssert_iff, Bool.not_eq_true]
   refine ⟨rfl, fun depth inside => ?_, fun line rest => ⟨fun plain => ?_, fun depth inside => ?_⟩⟩
   · obtain ⟨depth, rfl⟩ := Nat.exists_eq_add_of_lt inside
     rw [Nat.zero_add]; rfl
@@ -145,7 +187,8 @@ theorem recover_expected : RecoverExpected := by
   intro name annotated source marked found
   obtain ⟨marking, rfl⟩ := recoverSource_ok found
   obtain ⟨length, comments⟩ := marks_lines marking
-  refine ⟨length, comments, unannotated_length length, fun other asserts read => ?_⟩
+  refine ⟨length, fun i line mark here marked other => (isComment_iff line).1 (comments i line mark here marked other),
+    unannotated_length length, fun other asserts read => ?_⟩
   obtain ⟨again, marked', same, _⟩ := readSourceAsserts_ok read
   rw [marking] at marked'
   cases marked'
@@ -153,6 +196,7 @@ theorem recover_expected : RecoverExpected := by
 
 theorem plain_expected : PlainExpected := by
   intro name lines plain
+  simp only [← startsAssert_iff, Bool.not_eq_true] at plain
   have marking : ∀ (lines : List Line) number, (∀ line ∈ lines, startsAssert line = false) →
       marks name number 0 lines = .ok (lines.map fun _ => .source) := by
     intro lines

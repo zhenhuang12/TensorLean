@@ -1,0 +1,15 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "stBulk"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "StoreBulkExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.StoreBulkExpected",
+      "theorem": "AMDGPU.Lowering.Rows.StBulk.store_bulk_expected"
+    }
+  },
+  "hardware_rows": "shared/rows-gfx942.json"
+}

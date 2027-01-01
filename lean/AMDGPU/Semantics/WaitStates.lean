@@ -39,9 +39,11 @@ def isValu : Instr → Bool
   | .divFixup .. | .madU64 .. | .madI64 .. | .mbcnt .. | .addCarry .. | .shift64 ..
   | .permlane32Swap .. | .permlane16Swap .. | .vmov64 .. | .lshlAdd64 .. | .vcmp64 .. | .vcmpSign ..
   | .f64 .. | .f64Scale .. | .f64Fmas .. | .cvtF32F64 .. | .cvtF64F32 .. | .vcmpLtF64 ..
+  | .f64Ldexp .. | .cvtIntF64 .. | .cvtF64Int .. | .vcmpF64 .. | .f16 .. | .pkF16 .. | .packBf8 ..
   | .flush .. | .flushCompare .. | .flushPacked .. | .flushScale .. | .flushFmas ..
   | .sdwa .. | .cndmaskSdwa .. | .movDppRows .. | .madConst .. | .mfma .. | .matrix .. | .matrixScaled ..
-  | .packFp8 .. | .unpackFp8 .. => true
+  | .packFp8 .. | .unpackFp8 .. | .cvtSdwa .. | .vcmpSdwa .. | .cndmaskSign .. | .movDppKeep .. | .fop2Dpp ..
+  | .fmaMix .. | .movIndexed .. => true
   | _ => false
 
 def setsMode : Instr → Bool
@@ -53,7 +55,7 @@ def loadsLds : Instr → Bool
   | _ => false
 
 def isTrans : Instr → Bool
-  | .approx .. | .f64 _ .rcp .. => true
+  | .approx .. | .f64 _ .rcp .. | .f64 _ .sqrt .. | .f64 _ .rsq .. => true
   | _ => false
 
 def meets (a b : List Nat) : Bool := a.any (b.contains ·)
@@ -72,7 +74,7 @@ def wideStoreData : Instr → List VReg
 /-- Results that SDWA or OP_SEL moves within the register. -/
 def movesResult : Instr → Bool
   | .sdwa _ _ _ _ place => place != .word
-  | .packFp8 _ _ upper _ _ _ _ => upper
+  | .packFp8 _ _ upper _ _ _ _ | .packBf8 _ _ upper _ _ _ | .f16 _ _ upper _ _ _ _ => upper
   | _ => false
 
 /-- Table 11. -/
@@ -82,7 +84,7 @@ def scalarRules (first second : Instr) : Nat :=
   let exec := [execReg, execReg + 1]
   let vcc := [vccReg, vccReg + 1]
   let bySecond := match second with
-    | .movDpp .. | .movDppRows .. | .addDpp .. =>
+    | .movDpp .. | .movDppRows .. | .addDpp .. | .movDppKeep .. | .fop2Dpp .. =>
       max (when (meets vgprs second.vreads) 2) (when (meets sgprs exec) 5)
     | .readfirstlane _ src => when (vgprs.contains src) 1
     | .readlane _ src lane =>

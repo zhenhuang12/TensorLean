@@ -37,7 +37,13 @@ CK 与 AITER 汇编 kernel 的描述符把 binary32 设为非规格化数清零�
 | `v_mfma_f32_*_f32` | 因子清零，加数和结果保留 | 7.3（CDNA4 7.4）节写明 | 因子没有非规格化数 |
 | `v_mfma_f32_*` 的 F16、BF16、FP8 | 与模式无关 | 同上节：忽略 `MODE.denorm` | 两架构通过 |
 | `global_atomic_add_f32` | 保留 | 9.2.2 节的表写明清零，与两台设备不符 | 两架构均保留 |
-| `v_add_f32_dpp`、LDS 浮点加、带 scale 的 FP8 转换 | 拒绝，给出位置 | LDS 加和 FP8 转换写明按 `MODE` | 无 |
+| `v_add_f32_dpp`、`v_subrev_f32_dpp` | DPP 选出的操作数、另一操作数和结果清零。无有效来源的 lane 在 bound control 为 0 时保持原值，为 1 时以零参与运算 | 总则和 DPP 一节 | gfx942 的 `v_add_dpp_flush`、`v_*_dpp_keep_flush` 通过，gfx950 待跑 |
+| `v_fma_mix_f32` | binary32 操作数和结果清零，binary16 操作数保留 | 总则。binary16 由其自身的模式位决定 | gfx942 的 `v_fma_mix_f32_flush` 通过，gfx950 待跑 |
+| LDS 浮点加、带 scale 的 FP8 转换、`v_cvt_f32_bf16` | 拒绝，给出位置 | LDS 加和 FP8 转换写明按 `MODE`。`v_cvt_f32_bf16` 未写明 | 无 |
+| 结果或操作数为浮点的 SDWA（舍入、`v_cvt_f32_bf16`、`v_cvt_pk_bf16_f32`、浮点比较） | 拒绝，给出位置 | 总则，没有设备记录 | 无 |
+| binary16 和 binary64 运算、`v_cmp_*_u16`、BF16 的原子加 | 与 denorm32 无关 | 6.4 节，9.2.2 节的表把 `PK_ADD_BF16` 归入 binary16 一侧 | 保留模式下通过 |
+
+[ModeSpec.lean](../../../lean/AMDGPU/Frontend/ModeSpec.lean) 的 `flushRule` 独立写出本表，`dependsOnIeee` 和 `overflowRule` 写出 `IEEE`、`DX10_CLAMP` 为 0 和 `FP16_OVFL` 为 1 时的规则，`indexRule` 写出 `GPR_IDX_EN` 为 1 时的规则。四者逐一列出 `Instr` 的每个构造子，新增构造子时须补充规则才能编译。`in_mode_expected` 证明解码器对任意模式和任意指令给出的结果与它们相同，没有规则的模式一律拒绝。
 
 官方对象不含 `v_mad_f32`，两份 ISA 也没有这条 VOP3 指令。整数的 `v_mad_*` 与模式无关。
 
@@ -60,6 +66,6 @@ CDNA4 条目只给出舍入到最近偶数的伪代码，没有写清零。按�
 5. `v_cvt_f16_f32`：非规格化操作数，预期同号零。
 6. `v_mul_f32`、`v_fma_f32`：舍入后恰为 `2^-126` 的结果，即 `Device.tiny`。
 7. `v_div_scale`、`v_div_fmas`、`v_div_fixup` `_f32`：非规格化操作数和结果，即 `Device.divFlushed`。
-8. `v_add_f32_dpp`、`ds_add_f32`、`ds_add_rtn_f32`：非规格化操作数和结果。目前解码器拒绝。
+8. `ds_add_f32`、`ds_add_rtn_f32`：非规格化操作数和结果。目前解码器拒绝。
 9. gfx950 的带 scale FP8 转换：非规格化 binary32 操作数。目前解码器拒绝。
 10. `0x0c0` 下的 `v_max`、`v_min` `_f32`：signaling NaN 操作数。目前解码器拒绝。

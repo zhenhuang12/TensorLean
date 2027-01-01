@@ -21,6 +21,7 @@ deriving instance Lean.ToExpr for FSrc
 deriving instance Lean.ToExpr for FSrc64
 deriving instance Lean.ToExpr for PkSrc
 deriving instance Lean.ToExpr for SignSrc
+deriving instance Lean.ToExpr for MixSrc
 deriving instance Lean.ToExpr for Select
 deriving instance Lean.ToExpr for SubSrc
 deriving instance Lean.ToExpr for Cond
@@ -43,6 +44,8 @@ deriving instance Lean.ToExpr for PkOp2
 deriving instance Lean.ToExpr for FlushOp
 deriving instance Lean.ToExpr for FlushPk
 deriving instance Lean.ToExpr for F64Op
+deriving instance Lean.ToExpr for F16Op
+deriving instance Lean.ToExpr for HalfSrc
 deriving instance Lean.ToExpr for Dpp
 deriving instance Lean.ToExpr for Address
 deriving instance Lean.ToExpr for Place

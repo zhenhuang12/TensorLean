@@ -7,6 +7,7 @@ import AMDGPU.Frontend.LexSpec
 import AMDGPU.Frontend.LineProgramSpec
 import AMDGPU.Frontend.LoadSpec
 import AMDGPU.Frontend.ModeSpec
+import AMDGPU.Lowering.Contract.BindingSpec
 
 /-!
 Given files and values with which `refute_frontend.py` proves that a statement about the front end is false
@@ -245,6 +246,85 @@ def textSection : Section := ⟨".text", 1, 6, 0x1000, 0, 0x100, 0, 0, 0, 0⟩
 def functionOf (name : String) (index binding address size : Nat) : Symbol :=
   ⟨name, 2, binding, 3, index, address, size, 24⟩
 
+/-! ### Named registers -/
+
+/-- What an effect writes, in the first lane. -/
+def written : Effect → List Word
+  | .regs writes _ => writes.map fun write => match write with
+    | .s _ value => value
+    | .v _ _ value => value[(0 : Fin 64)]
+    | .scc value => if value then 1 else 0
+  | _ => []
+
+/-- All registers hold 1 as a binary32 number, except for one scalar or vector register. -/
+def registers (scalar : SReg × Word) (vector : VReg × Word) : Regs :=
+  { sgpr := fun r => if r = scalar.1 then scalar.2 else 0x3f800000
+    vgpr := fun r => Vector.ofFn fun _ => if r = vector.1 then vector.2 else 0x3f800000
+    scc := false }
+
+def filled : Regs := registers (0, 0x3f800000) (0, 0x3f800000)
+
+theorem scalar_read {instr : Instr} {r : SReg} (value : Word) (unnamed : r ∉ instr.sregs)
+    (wrong : written (instr.effect filled 0) ≠
+      written (instr.effect (registers (r, value) (0, 0x3f800000)) 0)) : ¬NamedReadsExpected := by
+  intro holds
+  refine wrong (congrArg written (holds instr _ _ 0 (fun i named => ?_) (fun _ _ => rfl) rfl))
+  have other : i ≠ r := fun same => unnamed (same ▸ named)
+  simp [filled, registers, other]
+
+theorem vector_read {instr : Instr} {r : VReg} (value : Word) (unnamed : r ∉ instr.vregs)
+    (wrong : written (instr.effect filled 0) ≠
+      written (instr.effect (registers (0, 0x3f800000) (r, value)) 0)) : ¬NamedReadsExpected := by
+  intro holds
+  refine wrong (congrArg written (holds instr _ _ 0 (fun _ _ => rfl) (fun i named => ?_) rfl))
+  have other : i ≠ r := fun same => unnamed (same ▸ named)
+  simp [filled, registers, other]
+
+theorem scalar_write {instr : Instr} {writes : List RegWrite} {pc : Nat} {dst : SReg} {value : Word}
+    (acts : instr.effect filled 0 = .regs writes pc) (member : .s dst value ∈ writes)
+    (unnamed : dst ∉ instr.sregs) : ¬NamedWritesExpected :=
+  fun holds => unnamed ((holds _ _ _ _ _ acts).1 _ _ member)
+
+theorem vector_write {instr : Instr} {writes : List RegWrite} {pc : Nat} {dst : VReg} {mask value}
+    (acts : instr.effect filled 0 = .regs writes pc) (member : .v dst mask value ∈ writes)
+    (unnamed : dst ∉ instr.vregs) : ¬NamedWritesExpected :=
+  fun holds => unnamed ((holds _ _ _ _ _ acts).2 _ _ _ member)
+
+theorem loaded {instr : Instr} {queue : Queue} {op : Pending} {dst : SReg}
+    (acts : instr.effect filled 0 = .memory queue op) (member : dst ∈ op.sregs)
+    (unnamed : dst ∉ instr.sregs) : ¬NamedMemoryExpected :=
+  fun holds => unnamed ((holds _ _ _ _ _ acts).2 _ member)
+
+/-! ### Kernel names -/
+
+open AMDGPU.Lowering.Contract in
+/-- The grammar reads `2EE1` as the value 1 of the type `EE`, and `bar` behind the arguments. -/
+theorem enumeration : KernelNamed "_ZN2ns3fooIL2EE1EE3barEv" "ns::foo::bar" := by
+  have name (digit : Char) (text : String) (isDigit : digit.isDigit = true)
+      (size : decimal [digit] = text.length) (own : IsName text.toList) :
+      SourceName (digit :: text.toList) text :=
+    ⟨[digit], rfl, ⟨by simp, by simpa using isDigit⟩, size, own⟩
+  have literal : Inside .list ('L' :: (['2', 'E', 'E'] ++ ['1', 'E'] ++ ['E'])) :=
+    .literal (.type (.name (name '2' "EE" rfl rfl ⟨'E', ['E'], rfl, rfl⟩))
+      (.character (.inl rfl) (.inl rfl) (.closeLiteral (.inr rfl)))) .close
+  have parts : NestedParts none _ ([] ++ ["ns"] ++ ["foo"] ++ ["bar"]) [] :=
+    .name (.list (.name (.name .nil (name '2' "ns" rfl rfl ⟨'n', ['s'], rfl, rfl⟩))
+      (name '3' "foo" rfl rfl ⟨'f', ['o', 'o'], rfl, rfl⟩)) (by simp) literal)
+      (name '3' "bar" rfl rfl ⟨'b', ['a', 'r'], rfl, rfl⟩)
+  have whole : MangledNames "_ZN2ns3fooIL2EE1EE3barEv".toList "ns::foo::bar" :=
+    .function (after := ['v']) (.nested parts (by simp)) (by unfold Qualified; decide) (by decide)
+  unfold KernelNamed
+  rw [ite_eq_left (by decide)]
+  exact whole
+
 /-! ### Annotated copies -/
+
+/-- A line whose first character other than white space is not `#` is no comment line. -/
+theorem codeLine {line : Line}
+    (first : (line.dropWhile Char.isWhitespace).head? ≠ some '#') : ¬CommentLine line := by
+  rintro ⟨blanks, rest, rfl, blank⟩
+  refine first ?_
+  rw [List.dropWhile_append_of_pos blank]
+  rfl
 
 def plainCopy : List Line := ["x = 1".toList, "y = 2".toList]

@@ -1,0 +1,30 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "elect"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "ElectRowExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ElectRowExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Elect.elect_row_expected"
+    },
+    "ElectGroupsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ElectGroupsExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Elect.elect_groups_expected"
+    },
+    "GroupLoopExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.GroupLoopExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Elect.group_loop_expected"
+    },
+    "SiteElectExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.SiteElectExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Elect.site_elect_expected"
+    }
+  },
+  "hardware_rows": "shared/rows-gfx942.json"
+}

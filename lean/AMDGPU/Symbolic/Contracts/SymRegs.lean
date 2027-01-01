@@ -44,7 +44,7 @@ theorem located {address : AMDGPU.Address} {next : Option Place → SymM SymEffe
   | none =>
     refine unplaced ?_
     cases address with
-    | flat | bufferBase => trivial
+    | flat | bufferBase | bufferIndex => trivial
     | _ => cases found
   | some place => rw [found] at same; exact h place _ same
 
@@ -62,10 +62,12 @@ theorem instructions_expected : InstructionsExpected := by
   revert S
   change OnlyIf (Rejected instr) (effect instr next)
   cases instr with
-  | trap | saveexec | flush | flushPacked | flushScale | flushFmas
+  | trap | saveexec
+  | cvtSdwa | vcmpSdwa | cndmaskSign | movDppKeep | fop2Dpp | fmaMix | indexOn
+  | movIndexed | sloadOffset | dsPermute
   | cndmaskSdwa | vcmp64 | vcmpSign | madConst | f64 | f64Scale | f64Fmas
   | cvtF32F64 | cvtF64F32 | vcmpLtF64 | ldsLoad | matrixScaled | unpackFp8
-  | wideAtomic =>
+  | wideAtomic | f64Ldexp | cvtIntF64 | cvtF64Int | vcmpF64 | f16 | pkF16 | packBf8 =>
     exact OnlyIf.rejected trivial
   | lshlAdd64 dst value shift addend =>
     dsimp only [effect]

@@ -29,12 +29,38 @@ PROOFS = [
     "MemoryCases",
     "LoadCases",
     "ModeCases",
+    "InModeCases",
     "DescriptorCases",
     "LaunchAbiCases",
+    "AlignedAnchorsCases",
+    "CapturedAlignedAnchorsCases",
+    "PlacedAlignedCases",
+    "WrongAlignedAnchorsCases",
 ]
 
 # name: (module, text, replacement). The text occurs once in the module.
 MUTANTS = {
+    # locations of a compilation with some other instructions
+    "aligned-words": (
+        "Anchors",
+        "match alignedDifference k.words other.words parts with",
+        "match (none : Option Nat) with",
+    ),
+    "aligned-order": (
+        "Anchors",
+        "require (alignedFrom k.words.length other.words.length 0 0 parts)",
+        "require true",
+    ),
+    "aligned-place": (
+        "Anchors",
+        "part.start + (start - part.other), part.start + (stop - part.other)",
+        "start, stop",
+    ),
+    "aligned-range": (
+        "Anchors",
+        "let start := max range.start part.other\n",
+        "let start := range.start\n",
+    ),
     # sections
     "section-type": (
         "Elf",
@@ -330,8 +356,8 @@ MUTANTS = {
     "mode-interface": ("LaunchAbi", "mode := d.mode", "mode := .standard"),
     "mode-ignored": (
         "DecodeMode",
-        "match inMode mode instr with",
-        "match inMode .standard instr with",
+        "match inMode vgprs mode instr with",
+        "match inMode vgprs .standard instr with",
     ),
     "mode-binary64": ("DecodeMode", "require (field mode 6 2 == 3)", "require true"),
     "mode-rounding": ("DecodeMode", "require (field mode 0 4 == 0)", "require true"),
@@ -402,7 +428,10 @@ def fails_example(copy: Path, output: str) -> bool:
         stop = start + 1
         while stop < len(source) and not re.match(r"theorem |end |/--", source[stop]):
             stop += 1
-        if any(re.search(r"decide \+kernel|decide_parts|decide_each", text) for text in source[start:stop]):
+        if any(
+            re.search(r"decide \+kernel|decide_parts|decide_each", text)
+            for text in source[start:stop]
+        ):
             return True
     return False
 

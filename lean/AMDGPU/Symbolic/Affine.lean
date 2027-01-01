@@ -104,6 +104,10 @@ def Graph.affine (G : Graph) (known : Known) : Nat → Fin 64 → Id → Option 
     | some ⟨.lanes .select, [condition, a, b]⟩ =>
       (G.affine known depth lane condition).bind fun x => x.constant?.bind fun word =>
         if word = 0 then G.affine known depth lane b else G.affine known depth lane a
+    -- The low half of the sum does not depend on the high half of the addend, which may be any register.
+    | some ⟨.lanes (.mad .low), [a, b, c, _]⟩ =>
+      ([a, b, c].mapM (G.affine known depth lane)).bind fun values =>
+        (LaneOp.mad .low).affine known.product (values ++ [⟨0, []⟩])
     | some ⟨.lanes op, args⟩ => (args.mapM (G.affine known depth lane)).bind (op.affine known.product)
     | _ => none
 

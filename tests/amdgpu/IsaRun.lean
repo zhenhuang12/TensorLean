@@ -110,10 +110,14 @@ def finish (op : Pending) (regs : Registers) (memory : Space → Memory) : Regis
   | .lanewise atomic =>
     -- The result of `op.writes` and `op.land`, with one pass over the lanes.
     let (updated, returned) := (List.finRange 64).foldl (fun (memory, returned) lane =>
+      let upper := atomic.upper memory lane
       let (memory, value) := atomic.step memory lane
-      (memory, returned.push value)) (memory atomic.space, #[])
-    let writes := atomic.result.toList.map fun dst =>
-      .v dst atomic.mask (Vector.ofFn fun lane : Fin 64 => returned.getD lane.val 0)
+      (memory, returned.push (value, upper))) (memory atomic.space, #[])
+    let register (value : Word × Word → Word) : Lanes Word :=
+      Vector.ofFn fun lane : Fin 64 => value (returned.getD lane.val (0, 0))
+    let writes := atomic.result.toList.flatMap fun dst =>
+      .v dst atomic.mask (register Prod.fst) ::
+        (if atomic.action matches .wide .. then [.v (dst + 1) atomic.mask (register Prod.snd)] else [])
     let written := (op.written atomic.space).flatMap fun entry =>
       (List.range op.size).map fun k => (entry.1 + k, updated (entry.1 + k))
     let updated := tabulate (memory atomic.space) written
@@ -178,6 +182,30 @@ def mutants : List (String × (Instr → Instr)) :=
     ("fp8 half", fun
       | .packFp8 target clamp upper dst a b scale => .packFp8 target clamp (!upper) dst a b scale
       | instr => instr),
+    ("binary64 outcomes", fun
+      | .vcmpF64 accept dst a b => .vcmpF64 (accept ^^^ 2) dst a b
+      | instr => instr),
+    ("binary64 extrema", fun
+      | .f64 target .min dst a b c => .f64 target .max dst a b c
+      | .f64 target .max dst a b c => .f64 target .min dst a b c
+      | instr => instr),
+    ("binary64 rounding", fun
+      | .f64 target .rndne dst a b c => .f64 target .trunc dst a b c
+      | instr => instr),
+    ("sign of a binary64 conversion", fun
+      | .cvtIntF64 signed dst a => .cvtIntF64 (!signed) dst a
+      | .cvtF64Int signed dst a => .cvtF64Int (!signed) dst a
+      | instr => instr),
+    ("binary16 half", fun
+      | .f16 target .fma upper dst a b c => .f16 target .fma (!upper) dst a b c
+      | .pkF16 target op dst a b c => .pkF16 target op dst a.swap b c
+      | instr => instr),
+    ("bf8 operands", fun
+      | .packBf8 target clamp upper dst a b => .packBf8 target clamp upper dst b a
+      | instr => instr),
+    ("wide atomic data", fun
+      | .wideAtomic op result address data compare => .wideAtomic op result address (data + 1) compare
+      | instr => instr),
     ("matrix factors", fun
       | .mfma target shape dst a b c => .mfma target shape dst b a c
       | .matrix target form dst a b c => .matrix target form dst b a c
@@ -185,6 +213,21 @@ def mutants : List (String × (Instr → Instr)) :=
     ("matrix addend", fun
       | .mfma target shape dst a b _ => .mfma target shape dst a b (.inr 0)
       | .matrix target form dst a b _ => .matrix target form dst a b (.inr 0)
+      | instr => instr),
+    ("zero for a missing lane", fun
+      | .movDppKeep dst src select => .movDpp dst src select
+      | instr => instr),
+    ("halves of a mixed operand", fun
+      | .fmaMix target flush dst a b c => .fmaMix target flush dst { a with half := a.half.map (!·) } b c
+      | instr => instr),
+    ("VGPR index", fun
+      | .movIndexed _ dst src => .vop1 .mov dst (.vgpr src)
+      | instr => instr),
+    ("direction of a permutation", fun
+      | .dsPermute dst addr src offset => .dsBpermute dst addr src offset
+      | instr => instr),
+    ("record of a buffer", fun
+      | .load count dst (.bufferIndex addr resource _) => .load count dst (.buffer addr resource 0)
       | instr => instr)]
 
 /-- `Instr.effect`, with `alignedDot`, `matrixDot` and `transposedItem` in place of what the manual leaves open. -/
@@ -271,8 +314,11 @@ def main (arguments : List String) : IO UInt32 := do
     for line in lines.drop 1 do
       match fields line with
       | "case" :: words =>
-        match Decode.codeInMode target Decode.Mode.standard (words.map hexadecimal) with
+        -- A wave may start at word 64 in the mode of the descriptor, so the case starts there.
+        let entry := List.replicate 64 0xbf800000
+        match Decode.codeInMode target Decode.Mode.standard (entry ++ words.map hexadecimal) with
         | .ok entries =>
+          let entries := entries.drop entry.length
           code := entries.toArray.map (·.map fun (instr, size) => (mutate instr, size))
           let unspaced := Instr.unspaced target (Decode.program entries) entries.length
           unless unspaced = [] do

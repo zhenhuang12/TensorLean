@@ -1,0 +1,194 @@
+{
+  "target": "gfx950",
+  "sources": [
+    "lean/Spec/Lowering/Lower.lean"
+  ],
+  "certificate": "AMDGPU/Lowering/Contract/Lower.lean",
+  "declarations": {
+    "EveryCodeExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.EveryCodeExpected",
+      "theorem": "AMDGPU.Lowering.Contract.every_code_expected"
+    },
+    "Binary32Expected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.Binary32Expected",
+      "theorem": "AMDGPU.Lowering.Contract.binary32_expected"
+    },
+    "NarrowFormatsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.NarrowFormatsExpected",
+      "theorem": "AMDGPU.Lowering.Contract.narrow_formats_expected"
+    },
+    "LoadInRange": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.LoadInRange",
+      "theorem": "AMDGPU.Lowering.Contract.load_in_range"
+    },
+    "DerefExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.DerefExpected",
+      "theorem": "AMDGPU.Lowering.Contract.deref_expected"
+    },
+    "ExactMemoryExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.ExactMemoryExpected",
+      "theorem": "AMDGPU.Lowering.Contract.exact_memory_expected"
+    },
+    "IntegerExprExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.IntegerExprExpected",
+      "theorem": "AMDGPU.Lowering.Contract.integer_expr_expected"
+    },
+    "SrcVarExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.SrcVarExpected",
+      "theorem": "AMDGPU.Lowering.Contract.src_var_expected"
+    },
+    "PointerArithmeticExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.PointerArithmeticExpected",
+      "theorem": "AMDGPU.Lowering.Contract.pointer_arithmetic_expected"
+    },
+    "OperatorsExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.OperatorsExpected",
+      "theorem": "AMDGPU.Lowering.Contract.operators_expected"
+    },
+    "CastExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.CastExpected",
+      "theorem": "AMDGPU.Lowering.Contract.cast_expected"
+    },
+    "EvaluationOrderExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.EvaluationOrderExpected",
+      "theorem": "AMDGPU.Lowering.Contract.evaluation_order_expected"
+    },
+    "RealExprExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.RealExprExpected",
+      "theorem": "AMDGPU.Lowering.Contract.real_expr_expected"
+    },
+    "ElementExprExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.ElementExprExpected",
+      "theorem": "AMDGPU.Lowering.Contract.element_expr_expected"
+    },
+    "CellsReadComplete": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.CellsReadComplete",
+      "theorem": "AMDGPU.Lowering.Contract.cells_read_complete"
+    },
+    "CellsReadExact": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.CellsReadExact",
+      "theorem": "AMDGPU.Lowering.Contract.cells_read_exact"
+    },
+    "CellsReadCases": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.CellsReadCases",
+      "theorem": "AMDGPU.Lowering.Contract.cells_read_cases"
+    },
+    "EntryValueExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.EntryValueExpected",
+      "theorem": "AMDGPU.Lowering.Contract.entry_value_expected"
+    },
+    "IndexExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.IndexExpected",
+      "theorem": "AMDGPU.Lowering.Contract.index_expected"
+    },
+    "SameExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.SameExpected",
+      "theorem": "AMDGPU.Lowering.Contract.same_expected"
+    },
+    "ToleranceExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.ToleranceExpected",
+      "theorem": "AMDGPU.Lowering.Contract.tolerance_expected"
+    },
+    "ToleranceRejects": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.ToleranceRejects",
+      "theorem": "AMDGPU.Lowering.Contract.tolerance_rejects"
+    },
+    "MatrixViewExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.MatrixViewExpected",
+      "theorem": "AMDGPU.Lowering.Contract.matrix_view_expected"
+    },
+    "ViewListExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.ViewListExpected",
+      "theorem": "AMDGPU.Lowering.Contract.view_list_expected"
+    },
+    "ScaledViewExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.ScaledViewExpected",
+      "theorem": "AMDGPU.Lowering.Contract.scaled_view_expected"
+    },
+    "ByFormatViewExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.ByFormatViewExpected",
+      "theorem": "AMDGPU.Lowering.Contract.by_format_view_expected"
+    },
+    "ExtRealExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.ExtRealExpected",
+      "theorem": "AMDGPU.Lowering.Contract.ext_real_expected"
+    },
+    "LoadExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.LoadExpected",
+      "theorem": "AMDGPU.Lowering.Contract.load_expected"
+    },
+    "DerefExact": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.DerefExact",
+      "theorem": "AMDGPU.Lowering.Contract.deref_exact"
+    },
+    "ChoiceExact": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.ChoiceExact",
+      "theorem": "AMDGPU.Lowering.Contract.choice_exact"
+    },
+    "EntryTypesExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.EntryTypesExpected",
+      "theorem": "AMDGPU.Lowering.Contract.entry_types_expected"
+    },
+    "RecordedEntryExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.RecordedEntryExpected",
+      "theorem": "AMDGPU.Lowering.Contract.recorded_entry_expected"
+    },
+    "OptionalEntryExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.OptionalEntryExpected",
+      "theorem": "AMDGPU.Lowering.Contract.optional_entry_expected"
+    },
+    "EveryIndexExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.EveryIndexExpected",
+      "theorem": "AMDGPU.Lowering.Contract.every_index_expected"
+    },
+    "ToleranceExact": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.ToleranceExact",
+      "theorem": "AMDGPU.Lowering.Contract.tolerance_exact"
+    },
+    "StoredFormatExact": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.StoredFormatExact",
+      "theorem": "AMDGPU.Lowering.Contract.stored_format_exact"
+    },
+    "LowerExact": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Contract.LowerExact",
+      "theorem": "AMDGPU.Lowering.Contract.lower_exact"
+    }
+  }
+}

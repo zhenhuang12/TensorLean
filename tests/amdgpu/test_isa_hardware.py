@@ -54,6 +54,13 @@ INSTRUCTION_MUTANTS = {
         "v_sqrt_f32",
         "v_rsq_f32",
     ],
+    "binary64 outcomes": ["v_cmp_f64_f_eq_le_gt_lg", "v_cmp_f64_ge_o_u_nge_nlg"],
+    "binary64 extrema": ["v_min_max_f64"],
+    "binary64 rounding": ["v_round_f64"],
+    "sign of a binary64 conversion": ["v_cvt_int_f64", "v_cvt_f64_int"],
+    "binary16 half": ["v_fma_f16", "v_pk_f16"],
+    "bf8 operands": ["v_cvt_pk_bf8_f32"],
+    "wide atomic data": ["global_atomic_add_x2", "global_atomic_cmpswap_x2"],
     "approximate operation": ["v_exp_f32", "v_log_f32", "v_rcp_f32", "v_sqrt_f32"],
     "fmas operands": ["v_div_fmas_f32_scaled"],
     "bitop3 table": ["v_bitop3_b16"],
@@ -63,6 +70,14 @@ INSTRUCTION_MUTANTS = {
     "fp8 half": ["v_cvt_pk_fp8_f32_high"],
     "matrix factors": ["v_mfma_16x16x16_bf16"],
     "matrix addend": ["v_mfma_16x16x16_bf16", "v_mfma_16x16x16_partial_exec"],
+    "zero for a missing lane": [
+        "v_mov_dpp_keep_row_mirror_exec",
+        "v_mov_dpp_keep_row_shr_3",
+    ],
+    "halves of a mixed operand": ["v_fma_mix_f32"],
+    "VGPR index": ["v_mov_indexed"],
+    "direction of a permutation": ["ds_permute"],
+    "record of a buffer": ["buffer_idxen_x4"],
 }
 SPREAD = "v_mfma_16x16x16_spread"
 SMALL = "v_mfma_16x16x32_fp8_fp8"
@@ -176,7 +191,12 @@ class LaunchProbe(unittest.TestCase):
         flushing = source.replace("denorm_mode_32 3", "denorm_mode_32 0")
         operands = source.replace("denorm_mode_32 3", "denorm_mode_32 1")
         private = isa_launch.assembly("gfx942", isa_launch.PRIVATE)
-        files = {"kept": source, "flushing": flushing, "operands": operands, "private": private}
+        files = {
+            "kept": source,
+            "flushing": flushing,
+            "operands": operands,
+            "private": private,
+        }
         with tempfile.TemporaryDirectory(dir="/tmp") as directory:
             directory = Path(directory)
             for name, text in files.items():

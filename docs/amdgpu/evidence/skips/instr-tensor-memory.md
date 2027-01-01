@@ -39,7 +39,7 @@
 ## 尚缺
 
 - 分配器的状态没有命题。PTX 的分配在没有空闲列时等待，静态分配没有这种情形。
-- `tcLd`、`tcSt` 的命题以 VGPR 陈述。
+- `tcCp` 各形状的 tensor memory 编号没有单独陈述。`tcLd`、`tcSt` 的整行为 `TileLoadExpected`、`TileStoreExpected`。
 
 ## 重查条件
 

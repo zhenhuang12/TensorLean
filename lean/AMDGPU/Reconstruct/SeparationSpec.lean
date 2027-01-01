@@ -141,7 +141,7 @@ def truth (G : Graph) (forms : Log (Option Wide)) : Nat → Fin 64 → Id → Op
         | some true, _ | _, some true => some true
         | some false, some false => some false
         | _, _ => none
-      | some ⟨.laneBit, [low, high]⟩ => (G.maskHalf (if lane.val < 32 then low else high)).bind fun half =>
+      | some ⟨.laneBit, [low, high]⟩ => (G.guardWord (if lane.val < 32 then low else high)).bind fun half =>
         truth G forms fuel (half.1.getD lane) half.2
       | _ => none
 
@@ -392,5 +392,81 @@ def RoutesExpected : Prop :=
   (∀ g h, ∀ tensor ∈ (sites g).tensors,
     (∀ dim ∈ tensor.dims, ∀ atom ∈ dim.group, atoms g atom = atoms h atom) → g = h) →
     OneWriter (Footprint.routeStores start take).global
+
+/-! ### Runs that start anywhere -/
+
+/-- The number of a tensor to which a run may store. -/
+def Sites.Uses (sites : Sites waves) (G : Graph) (events : List Event) (number : Nat) : Prop :=
+  ∃ i n lane piece, (globalPieces events)[n]? = some piece ∧ silent G (sites.forms i) sites.fuel piece lane = false ∧
+    (sites.place i n lane).1 = number
+
+/-- The tensors as the waves of one run find them, which start in the environments `env`. The pointer of a tensor
+may have moved along its outer dimensions, as in a loop that adds a stride to a pointer. `outer` gives the indices
+in these dimensions for each tensor. -/
+structure RunLayout (runs : Fin waves → Prop) (env : Fin waves → Env) (G : Graph) (events : List Event)
+    (uniforms : Fin waves → Uniform) (tensors : List Tensor) (place : Fin waves → Nat → Fin 64 → Nat × List Nat)
+    (atoms : Nat → Word) (outer : Nat → List Nat) (regions : List Region) : Prop where
+  uniform : ∀ i, runs i → (uniforms i).Holds atoms G (env i)
+  size : regions.map (·.size) = tensors.map (·.size)
+  base : ∀ i, runs i → ∀ (n : Nat) (tensor : Tensor) (region : Region), tensors[n]? = some tensor →
+    regions[n]? = some region → ∀ pointer ∈ tensor.pointers, ∀ lane,
+      (pair (G.value (env i) pointer.1 lane) (G.value (env i) pointer.2 lane)).toNat =
+        region.base + offset (region.axes.drop tensor.dims.length) (outer n)
+  strides : ∀ (n : Nat) (tensor : Tensor) (region : Region), tensors[n]? = some tensor → regions[n]? = some region →
+    tensor.dims.map (fun dim => (dim.stride.value atoms).toNat) =
+      (region.axes.take tensor.dims.length).map (·.stride) ∧
+    span region.size (region.axes.take tensor.dims.length) ≤ 2 ^ 32
+  /-- A lane that stores has an element of the tensor. -/
+  inside : ∀ i, runs i → ∀ (n : Nat) (piece : Piece), (globalPieces events)[n]? = some piece →
+    ∀ (lane : Fin 64) (tensor : Tensor) (region : Region), tensors[(place i n lane).1]? = some tensor →
+    regions[(place i n lane).1]? = some region →
+    (laneMask (env i) G piece.maskLow piece.maskHigh)[lane] = true →
+    (∃ address, piece.address.byte? (env i) G piece.delta lane = some address) →
+    InRange region.axes (indices atoms tensor.dims (place i n lane).2 ++ outer (place i n lane).1)
+
+open Classical in
+/-- The global stores of one wave in one run. -/
+noncomputable def runStores (runs : Prop) (env : Env) (G : Graph) (events : List Event) : List Stored :=
+  if runs then (operations env G events).flatMap fun entry => entriesOf entry.2 .global else []
+
+/-- The global stores of a family of runs, such as the passes of a loop, have one writer and stay inside the tensors.
+Two runs that may store to one tensor differ in a coordinate of it. -/
+def RunsExpected : Prop :=
+  ∀ (Key : Type) (waves : Nat) (runs : Key → Fin waves → Prop) (env : Key → Fin waves → Env) (G : Key → Graph)
+    (events : Key → List Event) (sites : Key → Sites waves) (atoms : Key → Nat → Word) (outer : Key → Nat → List Nat)
+    (regions : List Region),
+  (∀ k i, runs k i → (G k).Wf) →
+  (∀ k i, (G k).wides ((sites k).uniforms i) = (sites k).forms i) →
+  (∀ k, check (G k) (sites k).uniforms (sites k).forms (sites k).fuel (sites k).tensors (events k)
+    (sites k).place = true) →
+  (∀ k, RunLayout (runs k) (env k) (G k) (events k) (sites k).uniforms (sites k).tensors (sites k).place (atoms k)
+    (outer k) regions) →
+  (∀ region ∈ regions, Nested region.size region.axes) →
+  (regions.Pairwise fun a b => a.end ≤ b.base ∨ b.end ≤ a.base) →
+  (∀ k l number tensor tensor', (sites k).Uses (G k) (events k) number → (sites l).Uses (G l) (events l) number →
+    (sites k).tensors[number]? = some tensor → (sites l).tensors[number]? = some tensor' →
+    tensor.dims = tensor'.dims ∧
+    ((∀ dim ∈ tensor.dims, ∀ atom ∈ dim.group, atoms k atom = atoms l atom) → outer k number = outer l number →
+      k = l)) →
+  (OneWriter fun w : Key × Fin waves => runStores (runs w.1 w.2) (env w.1 w.2) (G w.1) (events w.1)) ∧
+  ∀ k i, ∀ entry ∈ runStores (runs k i) (env k i) (G k) (events k), ∃ region ∈ regions,
+    region.base ≤ entry.address ∧ entry.address + entry.size ≤ region.end
+
+/-- The stores of a run, no more and no less: each enabled lane of a piece that has an address stores one element of a tensor.
+`place` names the element for the lane, and its indices give the address. -/
+def RunElementExpected : Prop :=
+  ∀ (waves : Nat) (runs : Fin waves → Prop) (env : Fin waves → Env) (G : Graph) (events : List Event) (sites : Sites waves)
+    (atoms : Nat → Word) (outer : Nat → List Nat) (regions : List Region), G.Wf →
+  (∀ i, G.wides (sites.uniforms i) = sites.forms i) →
+  check G sites.uniforms sites.forms sites.fuel sites.tensors events sites.place = true →
+  RunLayout runs env G events sites.uniforms sites.tensors sites.place atoms outer regions →
+  ∀ i, runs i → ∀ entry, entry ∈ runStores (runs i) (env i) G events ↔
+    ∃ (n : Nat) (piece : Piece) (lane : Fin 64) (tensor : Tensor) (region : Region),
+      (globalPieces events)[n]? = some piece ∧ (laneMask (env i) G piece.maskLow piece.maskHigh)[lane] = true ∧
+      (piece.address.byte? (env i) G piece.delta lane).isSome = true ∧
+      sites.tensors[(sites.place i n lane).1]? = some tensor ∧ regions[(sites.place i n lane).1]? = some region ∧
+      let element := indices atoms tensor.dims (sites.place i n lane).2 ++ outer (sites.place i n lane).1
+      InRange region.axes element ∧
+        entry = ⟨region.base + offset region.axes element, region.size, G.value (env i) piece.data lane⟩
 
 end AMDGPU.Separation

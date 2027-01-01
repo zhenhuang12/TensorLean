@@ -190,12 +190,12 @@ theorem rounds_to_bf16 (target : Target) (word : Word) : RoundsToBf16 word (F32.
   | finite s m => exact finite target word s m value
 
 theorem float_pack_bf16_expected : FloatPackBf16Expected := by
-  intro target dst a b r
+  intro dst a b r
   refine float_result (fun _ => rfl) fun lane => ?_
-  change RoundsToBf16 _ ((F32.toBf16 target (r.vsrc lane a) ++ F32.toBf16 target (r.vsrc lane b)).extractLsb' 16 16) ∧
-    RoundsToBf16 _ ((F32.toBf16 target (r.vsrc lane a) ++ F32.toBf16 target (r.vsrc lane b)).extractLsb' 0 16)
+  change RoundsToBf16 _ ((F32.toBf16 .gfx950 (r.vsrc lane a) ++ F32.toBf16 .gfx950 (r.vsrc lane b)).extractLsb' 16 16) ∧
+    RoundsToBf16 _ ((F32.toBf16 .gfx950 (r.vsrc lane a) ++ F32.toBf16 .gfx950 (r.vsrc lane b)).extractLsb' 0 16)
   rw [Ops.halves_high, Ops.halves_low]
-  exact ⟨rounds_to_bf16 target _, rounds_to_bf16 target _⟩
+  exact ⟨rounds_to_bf16 .gfx950 _, rounds_to_bf16 .gfx950 _⟩
 
 /-! ### Comparison -/
 

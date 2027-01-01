@@ -52,9 +52,10 @@ def llvm_problem(target):
         return f"{version} does not know {target}"
     if target == "gfx950":
         # CDNA4 section 7.2.1 selects the scales with {OP_SEL_HI, OP_SEL}. LLVM 19 encodes them but
-        # prints op_sel_hi:[0,0,0] for every selection.
+        # prints op_sel_hi:[0,0,0], and no op_sel, for every selection.
+        # Only this known misprint is excused. Any other text is a difference that the tests report.
         [text] = disassemble(target, [SELECTED_SCALES])
-        if not text.endswith("op_sel:[1,1,0] op_sel_hi:[1,0,0]"):
+        if text and text.endswith("v175, v173 op_sel_hi:[0,0,0]"):
             return f"{version} prints wrong scale selections of v_mfma_scale"
     return None
 
@@ -244,7 +245,7 @@ class DecodeTests(unittest.TestCase):
             "s_waitcnt with reserved bits": [0xBF8CC0FF],
             "s_waitcnt with reserved": [0xBF8C1000],
             "s_nop 16": [0xBF800010],
-            "MUBUF flags": [0xE0502000, 0x80000000],
+            "MUBUF flags": [0xE0503000, 0x80000000],
             "operands of a load into LDS": [0xE0511001, 0x80000000],
             "MUBUF opcode 21 into LDS": [0xE0551000, 0x80000000],
             "MUBUF reserved bits": [0xE0501000, 0x80200000],
@@ -252,7 +253,7 @@ class DecodeTests(unittest.TestCase):
             "DS on GDS": [0xD86D0000, 0],
             "data operands of a DS load": [0xD86C0000, 0x00000100],
             "DS opcode 12": [0xD8180000, 0],
-            "DPP bound control": [0x7E0802FA, 0xFF012802],
+            "DPP row mask without bound control": [0x7E0802FA, 0x7F012802],
             "DPP bank or row mask": [0x7E0802FA, 0xF7092802],
             "SDWA on VOP2 opcode 1": [0x0207D8F9, 0x0605061E],
             "SDWA padding or output modifiers": [0x2607D8F9, 0x06050E1E],
@@ -268,11 +269,28 @@ class DecodeTests(unittest.TestCase):
             "constant as a binary16 operand": [0x7E0216F2],
             "encoding of": [0xC4000000, 0],
         }  # fmt: skip
+        # The VOP2 operations of binary16 select no halves, and 16-bit integer operands take no float
+        # constant. In order: both sources of v_add_f16, v_sub_f16 and v_min_f16, then v_lshlrev_b16 and
+        # v_add_u16 as VOP3 and VOP2, and v_bitop3_b16.
+        halves = [
+            ("VOP3 modifiers", [0xD11F0804, 0x20020D05]),
+            ("VOP3 modifiers", [0xD11F1004, 0x20020D05]),
+            ("VOP3 modifiers", [0xD1200804, 0x40020D05]),
+            ("VOP3 modifiers", [0xD1201004, 0x40020D05]),
+            ("VOP3 modifiers", [0xD12E1004, 0x00020CF7]),
+            ("float constant as a 16-bit integer", [0xD12A0004, 0x00020CF7]),
+            ("float constant as a 16-bit integer", [0xD1260004, 0x00020CF7]),
+            ("float constant as a 16-bit integer", [0xD1260004, 0x0001EF06]),
+            ("float constant as a 16-bit integer", [0x540204F2]),
+            ("float constant as a 16-bit integer", [0x4C0204F2]),
+            ("float constant as a 16-bit integer", [0xD2330501, 0x041206F2]),
+        ]
+        rows = [*cases.items(), *halves]
         lines = decode_isa.decode_cases(
-            [("gfx950", [NOP, NOP, *words]) for words in cases.values()]
+            [("gfx950", [NOP, NOP, *words]) for _, words in rows]
         )
-        for message, line in zip(cases, lines, strict=True):
-            with self.subTest(message=message):
+        for (message, words), line in zip(rows, lines, strict=True):
+            with self.subTest(message=message, words=[f"{word:#x}" for word in words]):
                 self.assertRegex(line, "^error: word 2: ")
                 self.assertIn(message, line)
 
