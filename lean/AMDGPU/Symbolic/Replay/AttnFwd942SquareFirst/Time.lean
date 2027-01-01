@@ -1,3 +1,4 @@
+import AMDGPU.Symbolic.MetaTheory.TermEval
 import AMDGPU.Symbolic.Replay.AttnFwd942SquareFirst.Run
 
 /-! When the values of the run are known. -/
@@ -12,6 +13,13 @@ theorem wf : graph.Wf := Graph.check_sound (by kernel_rfl)
 
 evaluate_def bounds := (.ok (Contracts.LdsUse.bounds result.2 12) : Except Unit (List Nat))
 
-theorem time : timely graph bounds result.2 = true := by kernel_rfl
+theorem time : timely graph bounds result.2 = true := by
+  unfold timely
+  rw [Bool.and_eq_true, Bool.and_eq_true]
+  refine ⟨all_of_chunks 4 3 (by kernel_rfl) fun k small => ?_, by kernel_rfl, by kernel_rfl⟩
+  match k, small with
+  | 0, _ => show _ = true; kernel_rfl
+  | 1, _ => show _ = true; kernel_rfl
+  | 2, _ => show _ = true; kernel_rfl
 
 end AMDGPU.Symbolic.Replay.AttnFwd942Square.First

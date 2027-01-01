@@ -1,6 +1,7 @@
-import AMDGPU.Symbolic.Contracts.LdsUse
+import AMDGPU.Symbolic.LdsUseStart
 import AMDGPU.Symbolic.MetaTheory.Chunks
 import AMDGPU.Symbolic.Replay.Code.AttnFwd942Square
+import AMDGPU.Symbolic.XorTables
 
 /-!
 The use of LDS by the captured gfx942 `attn_fwd` with SHA-256 `6a31b9f9…`, for the workgroups whose waves take the

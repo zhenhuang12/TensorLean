@@ -615,9 +615,35 @@ theorem wheel_expected : WheelExpected := fun _ _ _ _ ok _ small => Wheel.right_
 
 theorem wheel_ends_expected : WheelEndsExpected := fun _ _ _ _ ok _ small _ begins => right_ends (Wheel.right_of_check ok small) begins
 
-theorem accepted_wheels : acceptedWheels.map (·.check 2) = List.replicate 4 true := by decide +kernel
+/-- A check of a list of examples, one evaluation for each. -/
+theorem map_eq_replicate_of_parts {α β : Type} {f : α → β} {value : β} {list : List α} {n : Nat} (length : list.length = n)
+    (parts : ∀ k < n, list[k]?.map f = some value) : list.map f = List.replicate n value := by
+  refine List.ext_getElem? fun k => ?_
+  rw [List.getElem?_map, List.getElem?_replicate]
+  split
+  · exact parts k ‹_›
+  · rw [List.getElem?_eq_none (by omega), Option.map_none]
 
-theorem refused_wheels : refusedWheels.map (·.check 2) = List.replicate 9 false := by decide +kernel
+theorem accepted_wheels : acceptedWheels.map (·.check 2) = List.replicate 4 true := by
+  refine map_eq_replicate_of_parts (by decide +kernel) fun k small => ?_
+  match k, small with
+  | 0, _ => decide +kernel
+  | 1, _ => decide +kernel
+  | 2, _ => decide +kernel
+  | 3, _ => decide +kernel
+
+theorem refused_wheels : refusedWheels.map (·.check 2) = List.replicate 9 false := by
+  refine map_eq_replicate_of_parts (by decide +kernel) fun k small => ?_
+  match k, small with
+  | 0, _ => decide +kernel
+  | 1, _ => decide +kernel
+  | 2, _ => decide +kernel
+  | 3, _ => decide +kernel
+  | 4, _ => decide +kernel
+  | 5, _ => decide +kernel
+  | 6, _ => decide +kernel
+  | 7, _ => decide +kernel
+  | 8, _ => decide +kernel
 
 theorem wheel_cases_expected : WheelCasesExpected := ⟨accepted_wheels, refused_wheels⟩
 
