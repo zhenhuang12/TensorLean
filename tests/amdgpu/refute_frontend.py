@@ -962,7 +962,7 @@ MUTANTS = {
             )
         ],
         "ExampleExpected",
-        "fun holds => absurd (congrArg Except.isOk holds.2) (by decide +kernel)",
+        "blanksRefused (by kernel_rfl)",
     ),
     "setreg-wide": (
         [
