@@ -60,6 +60,8 @@ import AMDGPU.Lowering.Instr.Narrow
 import AMDGPU.Lowering.Instr.OcpBytes
 import AMDGPU.Lowering.Instr.Ops
 import AMDGPU.Lowering.Instr.OpsProof
+import AMDGPU.Lowering.Instr.PairMath
+import AMDGPU.Lowering.Instr.PairMathSpec
 import AMDGPU.Lowering.Instr.PairRows
 import AMDGPU.Lowering.Instr.Phase
 import AMDGPU.Lowering.Instr.Poll
@@ -76,6 +78,8 @@ import AMDGPU.Lowering.Instr.RoundCell
 import AMDGPU.Lowering.Instr.RoundOnce
 import AMDGPU.Lowering.Instr.ScanRows
 import AMDGPU.Lowering.Instr.Sequence
+import AMDGPU.Lowering.Instr.SharedPoll
+import AMDGPU.Lowering.Instr.SharedPollSpec
 import AMDGPU.Lowering.Instr.ShiftRows
 import AMDGPU.Lowering.Instr.ShuffleRows
 import AMDGPU.Lowering.Instr.SiteRows
@@ -90,6 +94,8 @@ import AMDGPU.Lowering.Instr.TensorReduce
 import AMDGPU.Lowering.Instr.TensorRow
 import AMDGPU.Lowering.Instr.TileMove
 import AMDGPU.Lowering.Instr.Transfer
+import AMDGPU.Lowering.Instr.TransferArrive
+import AMDGPU.Lowering.Instr.TransferArriveSpec
 import AMDGPU.Lowering.Instr.UnaryRows
 import AMDGPU.Lowering.Instr.VoteRows
 import AMDGPU.Lowering.Instr.Walk
