@@ -337,15 +337,15 @@ theorem leads {op : AllocOp} {asked answered : Nat → Nat} {pc stop k n held ro
       fun _ _ => ⟨k₄, le_rfl, rests₄, fun lives => ⟨t, s, col, done lives, fun never => absurd never is⟩⟩⟩
 
 /-- The arrival of the follower. -/
-theorem signals {asked : Nat → Nat} {pc stop k n round target : Nat} (apart : c.Apart)
-    (placed : PlacedAt program pc (c.aim c.ask ++ [.atomic .add none (.global c.addr 0) c.unit 0, waitAll]) stop)
-    (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live (Two c.ask target) g i run k) (rests : Rests g i pc (run k))
+theorem signals {asked : Nat → Nat}  {pc stop k n round target : Nat} (apart : c.Apart)
+    (placed : PlacedAt program pc c.arrival stop)
+    (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live (WordAt .global c.ask) g i run k) (rests : Rests g i pc (run k))
     (ready : c.Ready ((run k).wave g i).regs lane n round target) (asks : Totals run c.ask asked) (ask : asked k = 512 * round) :
     Course program g i run k stop (fun _ => True) ends fun m => Rests g i stop (run m) ∧ (Lives live k m → asked m = 512 * (round + 1)) ∧
       Keeps ((run k).wave g i).regs ((run m).wave g i).regs [c.addr, c.addr + 1] [] := by
   obtain ⟨middle, line, atom⟩ := placed.split
   have low := atom.rises
-  have owns := two_global c.ask target
+  have owns : Owns (WordAt .global c.ask) .global c.ask := fun x small => ⟨rfl, by omega, by omega⟩
   obtain ⟨r, run₁, here, keeps⟩ := aim_run (c := c) c.ask (apart.words _ (by simp)) ((run k).wave g i).regs ⟨ready.one⟩
   refine Course.append ((Course.line run₁ steps alone line rests rfl).weaken (fun _ _ there => there) fun _ _ _ => trivial) (by omega)
     fun k₁ after₁ there => ?_
@@ -415,37 +415,37 @@ theorem follows {known : Prop} {op : AllocOp} {asked answered : Nat → Nat} {mi
 
 end PairRegs
 
-open PairRegs in
-theorem paired_expected : PairedExpected Group waves := by
-  intro program run c op asked answered leader follower n held round goLead goFollow pcLead pcFollow stopLead stopFollow targetLead targetFollow laneLead laneFollow
-    apart positive valid leadsAt followsAt steps restsLead readyLead restsFollow readyFollow small holds rules past
+namespace PairRegs
+
+/-- What two warps do together, from what the follower does alone. -/
+theorem together {op : AllocOp} {asked answered : Nat → Nat} {leader follower : Group × Fin waves}
+    {n held round goLead goFollow pcLead stopLead stopFollow targetLead targetFollow before : Nat} {laneLead : Fin 64} (apart : c.Apart)
+    (positive : Positive program) (valid : ValidColumns n) (leadsAt : c.Leads program op pcLead stopLead)
+    (steps : ∀ k, (run k).Step program (run (k + 1))) (restsLead : Rests leader.1 leader.2 pcLead (run goLead))
+    (readyLead : c.Ready ((run goLead).wave leader.1 leader.2).regs laneLead n round targetLead) (small : held < 512)
+    (holds : op = .dealloc → (((run goLead).wave leader.1 leader.2).regs.sgpr c.best).toNat = held)
+    (rules : PairRules c run asked answered leader follower round goLead goFollow stopLead stopFollow targetLead targetFollow before)
+    (follow : Course program follower.1 follower.2 run goFollow stopFollow (fun _ => True) (∃ reached, ∀ j, reached ≤ j → 512 * (round + 1) ≤ answered j)
+      fun m => Rests follower.1 follower.2 stopFollow (run m) ∧ Taken c op follower.1 run asked answered round goFollow targetFollow m)
+    (comes : Machine.Fair program run → ∃ k, asked k = 512 * (round + 1)) :
+    let past (wave : Group × Fin waves) (stop target first k : Nat) : Prop := Rests wave.1 wave.2 stop (run k) ∧
+      (op = .alloc → (((run k).lds wave.1).read target).toNat = first)
+    (((∀ k, goLead ≤ k → ((run k).wave leader.1 leader.2).status = .running) ∧
+        ∀ k, goFollow ≤ k → ((run k).wave follower.1 follower.2).status = .running) ∨
+      ∃ t first, goLead ≤ t ∧ PairStep c op run asked n held round t first ∧
+        (∀ k, goLead ≤ k → (∃ b ≤ k, t < b ∧ past leader stopLead targetLead first b) ∨ ((run k).wave leader.1 leader.2).status = .running) ∧
+        ∀ k, goFollow ≤ k → (∃ b ≤ k, t < b ∧ past follower stopFollow targetFollow first b) ∨ ((run k).wave follower.1 follower.2).status = .running) ∧
+    (Machine.Fair program run → (op = .alloc → ∃ reached, ∀ k, reached ≤ k → columnWord (run k) c.columns = columnWord (run reached) c.columns ∧
+        Roomy none n (columnWord (run k) c.columns) ∧ ∃ live, Columns live (columnWord (run k) c.columns)) →
+      ∃ t first, goLead ≤ t ∧ PairStep c op run asked n held round t first ∧
+        (∃ b, goLead ≤ b ∧ t < b ∧ past leader stopLead targetLead first b) ∧ ∃ b, goFollow ≤ b ∧ t < b ∧ past follower stopFollow targetFollow first b) := by
+  intro past
   have asks := rules.asks
   have answers := rules.answers
   have lead := Course.strip (ends := (∃ reached, ∀ j, reached ≤ j → 512 * (round + 1) ≤ asked j) ∧ (op = .alloc → Settles run none c.columns n)) positive
     ((leads apart valid leadsAt steps rules.leads restsLead readyLead small holds asks answers rules.nearAsk rules.answer).weaken (fun _ _ there => there)
       (fun _ _ kept => kept) fun ⟨never, ⟨reached, all⟩, settles⟩ =>
         ⟨⟨max reached goLead, fun j after => ⟨all j (by omega), rules.nearAsk j (by omega) (never j (by omega))⟩⟩, settles⟩)
-  obtain ⟨middle, last, signal, wait, closing⟩ := followsAt
-  have sig : ∀ ends, _ := fun ends => signals (ends := ends) apart signal steps rules.follows restsFollow readyFollow asks rules.ask
-  have high : middle ≤ stopFollow := by
-    obtain ⟨top, aim, branch, offset, size, body, -, -, rfl⟩ := wait
-    have := aim.rises
-    have := body.rises
-    have := closing.rises
-    omega
-  have inner : Course program follower.1 follower.2 run goFollow stopFollow (fun _ => True)
-      (∃ reached, ∀ j, reached ≤ j → 512 * (round + 1) ≤ answered j ∧ Near (answered j) (512 * (round + 1)))
-      fun m => Rests follower.1 follower.2 stopFollow (run m) ∧ (Lives (NotYet follower.1 follower.2 run goFollow stopFollow) goFollow m →
-        Taken c op follower.1 run asked answered round goFollow targetFollow m) :=
-    (sig _).append high fun k after there => (follows apart wait closing steps (Alone.later rules.follows after) there.1
-      (readyFollow.keep apart there.2.2 (by simp [PairRegs.vector]) (by simp)) asks answers
-      (fun j from_ => rules.nearAnswer j (after.trans from_)) there.2.1).weaken
-        (fun m from_ done => ⟨done.1, fun lives => let ⟨seen, low, rest⟩ := done.2 (Lives.part lives le_rfl from_) (Lives.part lives after le_rfl)
-          ⟨seen, after.trans low, rest⟩⟩) fun _ _ _ => trivial
-  have follow : Course program follower.1 follower.2 run goFollow stopFollow (fun _ => True) (∃ reached, ∀ j, reached ≤ j → 512 * (round + 1) ≤ answered j)
-      fun m => Rests follower.1 follower.2 stopFollow (run m) ∧ Taken c op follower.1 run asked answered round goFollow targetFollow m :=
-    Course.strip positive <| inner.weaken (fun _ _ done => done) (fun _ _ _ _ => trivial) fun ⟨never, reached, all⟩ =>
-      ⟨max reached goFollow, fun j after => ⟨all j (by omega), rules.nearAnswer j (by omega) (never j (by omega))⟩⟩
   -- Whoever sees the answer sees the one of this operation.
   have seen_ : ∀ m, goLead ≤ m → 512 * (round + 1) ≤ answered m → asked m ≤ 512 * (round + 1) →
       ∃ t s first, Answer c op run asked answered n held round goLead m t s first := fun m later some_ upper => by
@@ -475,12 +475,6 @@ theorem paired_expected : PairedExpected Group waves := by
     have := answers.up (show seen ≤ goLead by omega)
     have := rules.answer
     omega
-  have afterFollow : ∀ t first, PairStep c op run asked n held round t first → goFollow ≤ t := fun t first step => by
-    by_contra less
-    have := asks.up (show t ≤ goFollow by omega)
-    have := step.came
-    have := rules.ask
-    omega
   have leadPast : ∀ b m t s first, Answer c op run asked answered n held round goLead m t s first → (Rests leader.1 leader.2 stopLead (run b) ∧
       ∃ t s first, Answer c op run asked answered n held round goLead b t s first ∧ (op = .alloc → (((run b).lds leader.1).read targetLead).toNat = first)) →
       t < b ∧ past leader stopLead targetLead first b := fun b m t s first done there => by
@@ -497,13 +491,13 @@ theorem paired_expected : PairedExpected Group waves := by
       have := done'.small
       rw [stored is, done'.after seen done'.order.2 le_rfl, Nat.add_sub_cancel_left]
       exact Nat.mod_eq_of_lt (by omega)
-  have result : ∀ m t s first, Answer c op run asked answered n held round goLead m t s first → goLead ≤ t ∧ goFollow ≤ t ∧ PairStep c op run asked n held round t first :=
-    fun m t s first done => ⟨done.low, afterFollow t first done.step, done.step⟩
+  have result : ∀ m t s first, Answer c op run asked answered n held round goLead m t s first → goLead ≤ t ∧ PairStep c op run asked n held round t first :=
+    fun m t s first done => ⟨done.low, done.step⟩
   refine ⟨?_, fun fair ends => ?_⟩
   · by_cases some_ : ∃ m t s first, Answer c op run asked answered n held round goLead m t s first
     · obtain ⟨m, t, s, first, done⟩ := some_
-      obtain ⟨low, low', step⟩ := result m t s first done
-      exact .inr ⟨t, first, low, low', step, fun k after => (lead.safe k after).imp (fun ⟨b, _, before, there⟩ => ⟨b, before, leadPast b m t s first done there⟩)
+      obtain ⟨low, step⟩ := result m t s first done
+      exact .inr ⟨t, first, low, step, fun k after => (lead.safe k after).imp (fun ⟨b, _, before, there⟩ => ⟨b, before, leadPast b m t s first done there⟩)
         fun inside => inside.1.1, fun k after => (follow.safe k after).imp (fun ⟨b, _, before, there⟩ => ⟨b, before, followPast b m t s first done there⟩)
         fun inside => inside.1.1⟩
     · refine .inl ⟨fun k after => ?_, fun k after => ?_⟩
@@ -514,7 +508,50 @@ theorem paired_expected : PairedExpected Group waves := by
         · obtain ⟨t, s, first, done⟩ := seen_ seen (afterLead seen came) came upper
           exact absurd ⟨seen, t, s, first, done⟩ some_
         · exact inside.1.1
-  · obtain ⟨k, here⟩ : ∃ k, asked k = 512 * (round + 1) := by
+  · obtain ⟨k, here⟩ := comes fair
+    obtain ⟨b, after, there⟩ := lead.fair fair ⟨⟨k, fun j later => here.ge.trans (asks.up later)⟩, ends⟩
+    obtain ⟨t, s, first, done, -⟩ := id there.2
+    have here := done.after b done.order.2 le_rfl
+    obtain ⟨b', after', there'⟩ := follow.fair fair ⟨b, fun j later => by have := answers.up later; omega⟩
+    obtain ⟨low, step⟩ := result b t s first done
+    exact ⟨t, first, low, step, ⟨b, after, leadPast b b t s first done there⟩, b', after', followPast b' b t s first done there'⟩
+
+end PairRegs
+
+open PairRegs in
+theorem paired_expected : PairedExpected Group waves := by
+  intro program run c op asked answered leader follower n held round goLead goFollow pcLead pcFollow stopLead stopFollow targetLead targetFollow laneLead laneFollow
+    apart positive valid leadsAt followsAt steps restsLead readyLead restsFollow readyFollow small holds rules past
+  have asks := rules.asks
+  have answers := rules.answers
+  obtain ⟨middle, signal, last, wait, closing⟩ := followsAt
+  have sig : ∀ ends, _ := fun ends => signals (ends := ends) apart signal steps (fun j from_ same live space byte inside => rules.follows j from_ same live space byte (.inl inside)) restsFollow readyFollow asks rules.ask
+  have high : middle ≤ stopFollow := by
+    obtain ⟨top, aim, branch, offset, size, body, -, -, rfl⟩ := wait
+    have := aim.rises
+    have := body.rises
+    have := closing.rises
+    omega
+  have inner : Course program follower.1 follower.2 run goFollow stopFollow (fun _ => True)
+      (∃ reached, ∀ j, reached ≤ j → 512 * (round + 1) ≤ answered j ∧ Near (answered j) (512 * (round + 1)))
+      fun m => Rests follower.1 follower.2 stopFollow (run m) ∧ (Lives (NotYet follower.1 follower.2 run goFollow stopFollow) goFollow m →
+        Taken c op follower.1 run asked answered round goFollow targetFollow m) :=
+    (sig _).append high fun k after there => (follows apart wait closing steps (Alone.later rules.follows after) there.1
+      (readyFollow.keep apart there.2.2 (by simp [PairRegs.vector]) (by simp)) asks answers
+      (fun j from_ => rules.nearAnswer j (after.trans from_)) there.2.1).weaken
+        (fun m from_ done => ⟨done.1, fun lives => let ⟨seen, low, rest⟩ := done.2 (Lives.part lives le_rfl from_) (Lives.part lives after le_rfl)
+          ⟨seen, after.trans low, rest⟩⟩) fun _ _ _ => trivial
+  have follow : Course program follower.1 follower.2 run goFollow stopFollow (fun _ => True) (∃ reached, ∀ j, reached ≤ j → 512 * (round + 1) ≤ answered j)
+      fun m => Rests follower.1 follower.2 stopFollow (run m) ∧ Taken c op follower.1 run asked answered round goFollow targetFollow m :=
+    Course.strip positive <| inner.weaken (fun _ _ done => done) (fun _ _ _ _ => trivial) fun ⟨never, reached, all⟩ =>
+      ⟨max reached goFollow, fun j after => ⟨all j (by omega), rules.nearAnswer j (by omega) (never j (by omega))⟩⟩
+  have afterFollow : ∀ t first, PairStep c op run asked n held round t first → goFollow ≤ t := fun t first step => by
+    by_contra less
+    have := asks.up (show t ≤ goFollow by omega)
+    have := step.came
+    have := rules.ask
+    omega
+  have all := together apart positive valid leadsAt steps restsLead readyLead small holds rules follow fun fair => by
       obtain ⟨k, after, rests, -, -⟩ := (sig True).fair fair trivial
       have lives : ∀ m, (∀ j, goFollow ≤ j → j < m → ((run j).wave follower.1 follower.2).pc < middle) →
           Lives (NotYet follower.1 follower.2 run goFollow stopFollow) goFollow m := fun m low q from_ before b after upto rests => by
@@ -526,11 +563,30 @@ theorem paired_expected : PairedExpected Group waves := by
       · have := (inside k after le_rfl).1.2.2 positive
         have := rests.pc
         omega
-    obtain ⟨b, after, there⟩ := lead.fair fair ⟨⟨k, fun j later => here.ge.trans (asks.up later)⟩, ends⟩
-    obtain ⟨t, s, first, done, -⟩ := id there.2
-    have here := done.after b done.order.2 le_rfl
-    obtain ⟨b', after', there'⟩ := follow.fair fair ⟨b, fun j later => by have := answers.up later; omega⟩
-    obtain ⟨low, low', step⟩ := result b t s first done
-    exact ⟨t, first, low, low', step, ⟨b, after, leadPast b b t s first done there⟩, b', after', followPast b' b t s first done there'⟩
+  exact ⟨all.1.imp_right fun ⟨t, first, low, step, rest⟩ => ⟨t, first, low, afterFollow t first step, step, rest⟩, fun fair ends =>
+    let ⟨t, first, low, step, rest⟩ := all.2 fair ends
+    ⟨t, first, low, afterFollow t first step, step, rest⟩⟩
+
+open PairRegs in
+theorem collect_expected : CollectExpected Group waves := by
+  intro program run c op asked answered leader follower n held round goLead goFollow pcLead pcFollow stopLead stopFollow targetLead targetFollow laneLead laneFollow
+    apart positive valid leadsAt followsAt steps restsLead readyLead restsFollow readyFollow small holds rules past
+  obtain ⟨last, wait, closing⟩ := followsAt
+  refine together apart positive valid leadsAt steps restsLead readyLead small holds rules ?_ fun _ => ⟨goFollow, rules.ask⟩
+  exact Course.strip positive <| (follows (known := True) apart wait closing steps rules.follows restsFollow readyFollow rules.asks rules.answers rules.nearAnswer
+    fun _ => rules.ask).weaken (fun _ _ done => ⟨done.1, done.2 trivial⟩) (fun _ _ _ _ => trivial) fun ⟨never, reached, all⟩ =>
+      ⟨max reached goFollow, fun j after => ⟨all j (by omega), rules.nearAnswer j (by omega) (never j (by omega))⟩⟩
+
+open PairRegs in
+theorem early_expected : EarlyExpected Group waves := by
+  intro program run c asked follower n round go pc stop target lane apart positive placed steps rests ready asks ask alone past
+  have course := Course.strip (during := fun _ => True) (ends := True) positive ((signals (ends := True) apart placed steps alone rests ready asks ask).weaken
+    (goal' := fun m => Rests follower.1 follower.2 stop (run m) ∧ (Lives (NotYet follower.1 follower.2 run go stop) go m →
+      asked m = 512 * (round + 1) ∧ c.Ready ((run m).wave follower.1 follower.2).regs lane n round target))
+    (fun m _ there => ⟨there.1, fun lives => ⟨there.2.1 lives, ready.keep apart there.2.2 (by simp [PairRegs.vector]) (by simp)⟩⟩) (fun _ _ _ _ => trivial)
+      fun _ => trivial)
+  refine ⟨fun k after => (course.safe k after).imp (fun ⟨b, low, before, there⟩ => ⟨b, before, low, there⟩) fun inside => inside.1.1, fun fair => ?_⟩
+  obtain ⟨b, low, there⟩ := course.fair fair trivial
+  exact ⟨b, low, there⟩
 
 end AMDGPU.Lowering.Rows
