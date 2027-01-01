@@ -1,4 +1,5 @@
 import AMDGPU.Frontend.EnvSpec
+import AMDGPU.Reconstruct.Commute
 
 /-! What is said of names, branches, entry points and registers that are not there. -/
 
@@ -181,5 +182,13 @@ theorem register_messages_expected : RegisterMessagesExpected := by
       List.find?_eq_none.2 fun r member => by
         simpa using (hasVector_iff a privateBytes r).2 (vectors r member)
     simp only [checkRegisters, none_, none']
+
+theorem named_reads_expected : NamedReadsExpected := Instr.effect_congr
+
+theorem named_writes_expected : NamedWritesExpected := fun _ _ _ _ _ acts =>
+  ⟨fun _ _ member => Instr.effect_regs_within acts _ member,
+    fun _ _ _ member => Instr.effect_regs_within acts _ member⟩
+
+theorem named_memory_expected : NamedMemoryExpected := fun _ _ _ _ _ acts => Instr.effect_memory_within acts
 
 end AMDGPU.Frontend

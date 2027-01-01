@@ -110,6 +110,28 @@ def RegisterMessagesExpected : Prop :=
             ACCUM_OFFSET {a.accumOffset}, {privateBytes} private bytes)") ∧
         ((∀ r ∈ instr.vregs, vector r) → result = checkRegisters a privateBytes size rest))
 
+/-! The checks above look at `Instr.sregs` and `Instr.vregs`. These lists are complete: whatever an instruction
+reads or writes is in them. -/
+
+/-- An instruction does the same in two states that agree on the registers it names and on `SCC`. -/
+def NamedReadsExpected : Prop :=
+  ∀ (instr : Instr) (a b : Regs) (next : Nat),
+    (∀ r ∈ instr.sregs, a.sgpr r = b.sgpr r) → (∀ r ∈ instr.vregs, a.vgpr r = b.vgpr r) → a.scc = b.scc →
+    instr.effect a next = instr.effect b next
+
+/-- An instruction writes only registers that it names. -/
+def NamedWritesExpected : Prop :=
+  ∀ (instr : Instr) (r : Regs) (next pc : Nat) (writes : List RegWrite),
+    instr.effect r next = .regs writes pc →
+    (∀ dst value, .s dst value ∈ writes → dst ∈ instr.sregs) ∧
+    ∀ dst mask value, .v dst mask value ∈ writes → dst ∈ instr.vregs
+
+/-- The registers that a memory operation still reads or writes after its issue are named too. -/
+def NamedMemoryExpected : Prop :=
+  ∀ (instr : Instr) (r : Regs) (next : Nat) (queue : Queue) (op : Pending),
+    instr.effect r next = .memory queue op →
+    (∀ i ∈ op.vregs, i ∈ instr.vregs) ∧ ∀ i ∈ op.sregs, i ∈ instr.sregs
+
 /-- An argument is found by its position, and by its name only if one argument has it. -/
 def ArgumentExpected : Prop :=
   ∀ (k : Kernel) (p : Param),
