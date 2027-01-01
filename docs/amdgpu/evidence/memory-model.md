@@ -37,7 +37,7 @@ LLVM 的结论是编译器采用的规则。编译器对两个目标生成相同
 | 其他工作组可能读到旧值，须 `buffer_inv sc1` 才能排除 | `Machine.stale`、`Visible` | [AMDGPUUsage.md:10752](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10752-L10754)，CDNA3 9.1.10.2 | CDNA4 9.1.10.2 表 49，[SIMemoryLegalizer.cpp:1342](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIMemoryLegalizer.cpp#L1342-L1351) | 9.1.10 一致。AMDGPUUsage 的正文此处写 `sc0`，代码和两份手册的 `BUFFER_INV` 表都表明非 `TG_SPLIT` 时须用 `sc1` |
 | 不同 L1 的操作可在 L2 前重排 | `Visible` 允许看到未完成的写入 | [AMDGPUUsage.md:10772](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10772-L10778) | 没有 gfx950 专门的说明 | 见假设 2 |
 | 标量 L1 与向量 L1 不一致 | `Cache.scalar` 的旧值从不清除 | [AMDGPUUsage.md:10760](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10760-L10763) | 没有 gfx950 专门的说明 | 模型取更弱的保证，不依赖一致性 |
-| 全局原子操作绕过 L1，`sc0` 表示返回旧值，`sc1` 为 0 时作用域为设备 | 原子操作读写当前内存，完成时不清除旧值 | [AMDGPUUsage.md:10755](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10755-L10758)，CDNA3 9.1.10.2 | CDNA4 9.1.10.2，[SIMemoryLegalizer.cpp:1079](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIMemoryLegalizer.cpp#L1079-L1093) | 9.1.10 一致 |
+| 全局原子操作绕过 L1，`sc0` 表示返回旧值，`sc1` 为 0 时作用域为设备 | 原子操作在 `Machine.Held` 列出的值上执行，不读取 L1 中的旧值 | [AMDGPUUsage.md:10755](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10755-L10758)，CDNA3 9.1.10.2 | CDNA4 9.1.10.2，[SIMemoryLegalizer.cpp:1079](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIMemoryLegalizer.cpp#L1079-L1093) | 9.1.10 一致 |
 | 普通写入完成后只到本 workgroup 的 L2，`buffer_wbl2 sc1` 完成后其他 workgroup 才一定读到 | `Cache.l2`、`Cache.memory`、`Machine.found`、`Cleans`，命题见 [MachineCoherenceSpec.lean](../../../lean/AMDGPU/Semantics/MachineCoherenceSpec.lean) | CDNA3 4.4、9.1.10.2 表 50，[AMDGPUUsage.md:10797](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10797-L10808) | CDNA4 4.4、9.1.10.2 表 51，[SIMemoryLegalizer.cpp:1342](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIMemoryLegalizer.cpp#L1342-L1351) | 无 |
 | `s_barrier` 不等待计数器，只等尚未结束的 wave | `Issue.barrier`、`Step.release` | CDNA3 4.3、`S_BARRIER` | CDNA4 4.3、`S_BARRIER` | 4.3 一致 |
 | `s_endpgm` 先等待所有计数器 | `Issue.exit` 要求没有未完成操作 | CDNA3 `S_ENDPGM` | CDNA4 `S_ENDPGM` | 无 |
@@ -45,7 +45,7 @@ LLVM 的结论是编译器采用的规则。编译器对两个目标生成相同
 | 同一 lane 的 scratch 操作按发出顺序生效，读取得到先前尚未完成的写入 | `Pending.spills` 在发出时写入，命题见 [MachineScratchSpec.lean](../../../lean/AMDGPU/Semantics/MachineScratchSpec.lean) | CDNA3 4.4、10.5、10.7，AMDGPUUsage 的 GFX942 内存模型 | CDNA4 4.4、10.5、10.7 | 三节一致。最后一步是假设 11 |
 | 前一次读取未完成时，后一次同类读取可以写同一寄存器，最终值取后一次读取。scratch 是一类，不经 `flat` 的全局和缓冲区整字读取是另一类 | `Pending.blocks`、`Wave.Blocked`、`Plan.Next.replace`，命题见 [MachineReloadSpec.lean](../../../lean/AMDGPU/Semantics/MachineReloadSpec.lean) 的 `RegisterUseExpected`、`GlobalOverwriteExpected`，[MachineScratchSpec.lean](../../../lean/AMDGPU/Semantics/MachineScratchSpec.lean) 的 `ScratchOverwriteExpected` 和 [ReloadSpec.lean](../../../lean/AMDGPU/Reconstruct/ReloadSpec.lean) 的 `LoadStepExpected` | CDNA3 4.4、10.5，[AMDGPUUsage.md:10736](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10736-L10741) | CDNA4 4.4、10.5，[GCNFeatures.td:1417](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/GCNFeatures.td#L1417-L1420)，[SIInsertWaitcnts.cpp:2631](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/lib/Target/AMDGPU/SIInsertWaitcnts.cpp#L2631-L2650) | 无。依据见“同类操作写同一寄存器”一节 |
 
-普通读写的 `SC0`、`SC1`、`NT` 只选择所经的缓存。模型对所有读取都允许陈旧值和未完成写入的值，覆盖每种取值，因此解码器接受这些位但不记录。原子操作的 `sc0` 表示返回旧值。`sc1` 为 0 时作用域为设备，为 1 时为系统，机器对两者都在当前内存上一步完成。`nt` 必须为零。`buffer_wbl2` 和 `buffer_inv` 在 `sc1` 为 1 时解码为 `Instr.cacheControl`，计入 `VM_CNT`，完成时分别清除本 workgroup 未写回的状态和向量 L1 中的旧值。`sc1` 为 0 时解码为只占一个等待状态的指令，证明不能依靠它。
+普通读写的 `SC0`、`SC1`、`NT` 只选择所经的缓存。模型对所有读取都允许陈旧值和未完成写入的值，覆盖每种取值，因此解码器接受这些位但不记录。原子操作的 `sc0` 表示返回旧值。`sc1` 为 0 时作用域为设备，为 1 时为系统，机器对两者都一步完成，所用的值是 `Machine.Held` 列出的任意一个。其他 workgroup 的普通写入都已写回时，这个值只能是 `global`。`nt` 必须为零。`buffer_wbl2` 和 `buffer_inv` 在 `sc1` 为 1 时解码为 `Instr.cacheControl`，计入 `VM_CNT`，完成时分别清除本 workgroup 未写回的状态和向量 L1 中的旧值。`sc1` 为 0 时解码为只占一个等待状态的指令，证明不能依靠它。
 
 机器的队列没有长度上限。硬件计数器满时停止发出指令，这只会减少可能的交错，所以模型包含硬件的行为。
 
@@ -76,7 +76,7 @@ LLVM 直接依赖这一点。两个目标都从 `FeatureGFX9` 得到 `FeatureVme
 
 ## 已登记命题对“普通写入立即可见”的依赖
 
-`Machine` 在普通写入完成时更新唯一的一份 `global`，之后所有 workgroup 的原子操作都从它读取，派发的终态也取自它。信任假设第 3 条的反例表明设备不是这样。本节查明 `a94cb32d` 中登记的命题哪些依赖这一点。
+本节写于修正之前，说的是 `a94cb32d` 中的模型。当时 `Machine` 在普通写入完成时更新唯一的一份 `global`，之后所有 workgroup 的原子操作都从它读取，派发的终态也取自它。信任假设第 3 条的反例表明设备不是这样。本节查明 `a94cb32d` 中登记的命题哪些依赖这一点。
 
 **查询方法** 从 `contracts.py`、`lean_rows.py` 和 `instructions.py` 取出全部 513 个不同的命题，两个目标的 214 行都在内。对每个命题在 Lean 环境中求定义闭包，展开定义、结构和归纳类型，不进入定理的证明。闭包含 `Machine.global`、`complete`、`Allows`、`Step` 或 `Visible` 的有 54 个，下面逐个阅读原文判断。另有 21 个只用到 `Machine.Issue` 等单个 wave 的定义或空间的匹配函数，其余 438 个不含机器的定义，都不受影响。闭包在主机 smc300x-ccs-aus-a16-31 上计算。
 
@@ -173,21 +173,33 @@ LLVM 直接依赖这一点。两个目标都从 `FeatureGFX9` 得到 `FeatureVme
 | acquire，读取方看到信号之后 | `s_waitcnt vmcnt(0)`，`buffer_inv sc1`。CDNA3 表 51：`SC1=1` 时清除 CU 缓存，有多个 L2 则同时清除其中不保持一致的行 | 指令相同。CDNA4 表 52 |
 | 读取方只用原子操作时 | 只需要 release。原子操作绕过 L1 | 同左 |
 
+两条指令都须在它所依赖的操作完成之后发出。`flat` 写入不按顺序完成，所以写回前要先等待它。同一 workgroup 的其他 wave 也可以执行写回，这时写入须在写回发出前完成。
+
 两个目标由 `SIMemoryLegalizer.cpp` 的同一份代码生成这两条指令。`SC1=0` 时它们在非 `TG_SPLIT` 模式下不起作用，所以解码为 `nop`。`InstrFormsSpec.ChangedBitExpected` 检查改变 `SC1` 会得到另一条指令。
 
 `MachineCoherenceSpec.lean` 的命题由 `Reconstruct/CoherenceProof.lean` 证明。
 
 | 命题 | 内容 | gfx942 用例 |
 | --- | --- | --- |
-| `OldValueExpected` | 没有写回时，其他 workgroup 的原子操作允许读到旧值 | `handoff`，异 XCC 的 96000 对中 70459 次旧值 |
-| `WriteBackExpected` | 写入方写回后，所有 workgroup 的原子操作只读到新值 | `handoff_writeback`，0 次 |
-| `InvalidateExpected` | 已写回且读取方执行 `buffer_inv sc1` 后，普通读取只得到新值或未完成写入的值 | `load_synchronized`，0 次 |
+| `OldValueExpected` | 没有写回时，其他 workgroup 的原子操作允许读到旧值 | `handoff`，异 XCC 的 96000 对中 68964 次旧值 |
+| `WriteBackExpected` | 写回在写入完成后发出，或与写入在同一 wave 且写入不是 `flat` 时，写回完成后所有 workgroup 的原子操作只读到新值 | `handoff_writeback`，0 次旧值 |
+| `LateStoreExpected` | 同组另一个 wave 的写入在写回发出后才完成时，写回可能没有覆盖它 | 没有观察到，见下 |
+| `InvalidateExpected` | 读取方在写回之后发出 `buffer_inv sc1`，它完成后普通读取只得到新值或未完成写入的值 | `load_synchronized`，0 次旧值 |
 | `OldLoadExpected` | 读取方没有执行 `buffer_inv sc1` 时，普通读取允许得到旧值 | `load`、`load_writeback`，全部为旧值 |
-| `OverwriteExpected` | 两个 workgroup 先后写同一字，中间没有写回时终态可以是先写的值，有写回时只能是后写的值 | `overwrite` 3481 次，`overwrite_writeback` 0 次 |
+| `OverwriteExpected` | 两个 workgroup 先后写同一字，中间没有写回时终态可以是先写的值，有写回时只能是后写的值 | `overwrite` 1910 次先写的值，`overwrite_writeback` 0 次 |
 | `OwnAtomicExpected` | workgroup 自己的原子操作不会漏掉本组已完成的写入 | `own_atomic`，0 次 |
 | `SampleExpected` | 一个字、两个 workgroup 的具体程序，用充要条件列出每种情况允许的值。写入方写回后只剩新值，读取方写回或失效都不能排除旧值 | `handoff` 系列 |
+| `HiddenExpected` | A 写 1，B 写 2，依次写回，B 再写 3。用充要条件说明 A 能读到 1、2、3，读不到自己写入前的 0 | `hidden_atomic` 读到 2 有 15227 次，`hidden_load` 有 9235 次 |
+| `MixedExpected` | A 写 `0x010101`，B 写 `0x020202`，B、A 依次写回，B 把字节 1 写为 3。用充要条件列出派发留下的字节，其中有 B 的新字节和 A 的旧字节混合的结果 | `mixed_older` 留下 `0x0301` 有 2181 次 |
 
-用例在 [isa_memory.py](../../../tests/amdgpu/isa_memory.py)，结果在 [memory-gfx942.json](shared/memory-gfx942.json)，主机为 smc300x-ccs-aus-a16-40 的 GPU 7。gfx950 只测过 `cluster_sync` 和 `cluster_sync_writeback`，`isa_memory.py` 尚未在 gfx950 上运行。
+### 写回的时刻和范围
+
+- **其他 workgroup 写回的值不会被遮住。** 一个 workgroup 的普通写入可能早已写回，也可能还在 L2。两个 workgroup 都写过同一字节而次序未定时，模型同时保留两种可能，所以后来的写入不会遮住内存中别人写回的值。
+- **写回覆盖哪些写入。** 覆盖发出前已完成的写入，以及同一 wave 先发出的、计入 `VM_CNT` 的写入。后者在 `VM_CNT` 中先于写回完成。`Cache.late` 记录写回发出后才完成的同组写入，写回完成后它们仍算作未写回。LLVM 只要求写回之前的写入可见，没有说明之后的写入。评审的用例在四种延迟下共 640000 个样本都没有读到旧值，所以模型在这里比观察到的硬件弱。
+- **失效清除哪些值。** 清除发出前可能在 L1 中的值。`Cache.kept` 记录失效期间同组其他 wave 可能重新载入的值，失效完成后仍允许读到。
+- **一次写回写哪些字节。** 同一 workgroup 最后一次写入同一单元的字节一起写回（`Machine.Tied`），单元是该写入的 1、2 或 4 个对齐字节。不同写入的字节可以分开写回，也可能只有一部分更早写回过。共享单元保持完整，依据是假设 10。
+
+用例在 [isa_memory.py](../../../tests/amdgpu/isa_memory.py)，共 37 类，结果在 [memory-gfx942.json](shared/memory-gfx942.json)，主机为 smc300x-ccs-aus-a16-40 的 GPU 7，所有值都在模型允许的集合内。允许的集合写在脚本中，是人工从模型得出的，`SampleExpected`、`HiddenExpected` 和 `MixedExpected` 对应的用例另有 Lean 证明。gfx950 只测过 `cluster_sync` 和 `cluster_sync_writeback`，`isa_memory.py` 尚未在 gfx950 上运行。
 
 ## 派发结束后的写回
 
@@ -220,7 +232,7 @@ LLVM 直接依赖这一点。两个目标都从 `FeatureGFX9` 得到 `FeatureVme
 
     **原来的模型在这一条上比硬件强，已修正。** 原模型在普通写入完成时就让所有 workgroup 的原子操作读到新值。一个 workgroup 用普通写入改写一个字，执行 `s_waitcnt vmcnt(0)`，再对计数器做原子加 1。另一个 workgroup 轮询到该计数后对这个字做加 0 的原子操作，gfx942 和 gfx950 的设备都读到旧值，两机均为 SPX 分区。写入方在 `s_waitcnt` 之前加 `buffer_wbl2 sc1` 后，两个目标都没有读到旧值。用例为 [isa_rows.py](../../../tests/amdgpu/isa_rows.py) 的 `cluster_sync` 和 `cluster_sync_writeback`，以及 [isa_memory.py](../../../tests/amdgpu/isa_memory.py) 的 `handoff` 系列，后者的 gfx942 结果在 [memory-gfx942.json](shared/memory-gfx942.json)。推断原因是 SPX 分区含多个 L2，完成的普通写入停留在写入方的 L2。
 
-    `Machine` 现在记录每个 workgroup 已完成而未写回的字节（`Cache.l2`）和内存中可能仍留着的旧值（`Cache.memory`）。其他 workgroup 的原子操作可以读到写回前的值，派发结束后的内存由 `Machine.Leaves` 给出。写入方执行 `buffer_wbl2 sc1` 和 `s_waitcnt vmcnt(0)` 后，旧值不再可见。普通读取还需要读取方执行 `buffer_inv sc1`。依据是 [AMDGPUUsage.md:10797](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10797-L10808)。
+    `Machine` 现在记录每个 workgroup 已完成而未写回的字节（`Cache.l2`）和每个 workgroup 在内存中可能遇到的其他值（`Cache.memory`）。其他 workgroup 的原子操作可以读到写回前的值，派发结束后的内存由 `Machine.Leaves` 给出。写入方执行 `buffer_wbl2 sc1` 和 `s_waitcnt vmcnt(0)` 后，旧值不再可见。普通读取还需要读取方执行 `buffer_inv sc1`。依据是 [AMDGPUUsage.md:10797](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10797-L10808)。
 4. 全局原子操作在所用内存上确实是原子的，包括多个 L2 的配置。手册称 `sc1` 为 0 时是“device scope atomic”，没有说明对远端或细粒度内存的限制。
 5. 派发结束后、宿主读取之前，运行时会让缓存写回。见“派发结束后的写回”一节。模型用 `Machine.Leaves` 描述写回可能留下的每一种内存，写回确实发生这件事是假设。
 6. 向量读取不会返回 `Visible` 以外的值。资料说明了可能出现旧值，没有给出旧值的完整界限。模型允许该字节自启动以来持有过的值，减去本工作组覆盖过的值。
@@ -230,8 +242,9 @@ LLVM 直接依赖这一点。两个目标都从 `FeatureGFX9` 得到 `FeatureVme
 10. 不同 wave 用普通写入指令写同一个对齐的 1、2 或 4 字节单元时，每次写入是整体的，最终值是其中一个写入的值。LLVM 把 `store atomic monotonic` 编译为一条 `buffer/global/flat_store`，单线程和 wavefront 作用域不加位，workgroup 用 `sc0`，agent 用 `sc1`，system 两位都加（[AMDGPUUsage.md:10980](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10980-L11008)）。这说明带作用域位的单条写入不会撕裂。对不带作用域位的跨 wave 普通写入，没有找到明文保证。`Machine.CorrectWith` 依赖这一条，`Machine.Correct` 不依赖。
 11. 同一 lane 的 scratch 读取得到先前写入同一字的值，即使该写入还没有离开 `VM_CNT`。两份手册的 4.4 节规定向量读写按发出顺序返回，“including mixing reads and writes”。10.5 节规定 scratch 只计入 `VM_CNT`，10.7 节称这段内存为线程私有。手册没有直接写明读取会得到未完成写入的值。LLVM 依赖这一点：AMDGPUUsage 的 GFX942 内存模型称私有地址空间“is only accessed by a single thread, and is always write-before-read”，gfx942 的 `attn_fwd` 产物（`6a31b9f9…`）在写入（字 268、272）和读取（字 581、583）同一位置之间没有要求等待写入完成。实测依据是 `isa_hardware.py` 的 `scratch_in_order`：8 次四字写入后不经等待重叠读写，两个目标各 512 个 lane 全部符合。
 12. 每个 wave 的私有段后备内存在其运行期间不与其他 wave 或程序的缓冲区重叠，由运行时分配保证。`Dispatch.scratchBase` 是 `FLAT_SCRATCH` 的启动值（AMDGPUUsage 的 “Flat Scratch”，`ENABLE_PRIVATE_SEGMENT` 为 1 时）。私有内存的初始内容任意，命题见 [LaunchSpec.lean](../../../lean/AMDGPU/Lowering/Contract/LaunchSpec.lean) 的 `ScratchContentsFree`。`isa_launch.py` 用 180 字节私有段在两个目标各启动 381 个 wave，核对其他启动寄存器不变，并经全局内存在 `FLAT_SCRATCH + 256 * (offset / 4) + 4 * lane` 读到 scratch 写入的字。探针没有检查不同 wave 的后备内存互不重叠。
-13. 一个工作组用全局原子操作读取计数器时，读到的是当前内存中的值，不受本 CU 向量 L1 中旧值的影响，前面也不需要 `buffer_inv`。依据是 AMDGPUUsage 对 GFX942 的描述“Atomic read-modify-write instructions implicitly bypass the L1 cache”（[AMDGPUUsage.md:10755](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10755-L10758)），以及代码序列表中 agent 作用域的 `atomicrmw monotonic` 只有一条 `buffer/global/flat_atomic`（[AMDGPUUsage.md:11014](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L11014-L11022)）。gfx950 沿用第 1 条的假设。模型中对应 `Machine.AtomicOrderExpected` 和 `Machine.StaleExpected`，流水线、编号屏障和领取 cluster 编号的命题都依赖它。普通读取没有这一保证，轮询因此使用加 0 的 `global_atomic_add`。这条假设只涉及计数器本身，其他地址的数据仍按第 6 条可能读到旧值。由其他 workgroup 普通写入的字不在此列，见第 3 条。
+13. 一个工作组用全局原子操作读取计数器时，读到的是 L2 及其后内存中的值，不受本 CU 向量 L1 中旧值的影响。计数器只用原子操作修改，所以这个值就是最新的，前面也不需要 `buffer_inv`。依据是 AMDGPUUsage 对 GFX942 的描述“Atomic read-modify-write instructions implicitly bypass the L1 cache”（[AMDGPUUsage.md:10755](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10755-L10758)），以及代码序列表中 agent 作用域的 `atomicrmw monotonic` 只有一条 `buffer/global/flat_atomic`（[AMDGPUUsage.md:11014](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L11014-L11022)）。gfx950 沿用第 1 条的假设。模型中对应 `Machine.AtomicOrderExpected` 和 `Machine.StaleExpected`，流水线、编号屏障和领取 cluster 编号的命题都依赖它。普通读取没有这一保证，轮询因此使用加 0 的 `global_atomic_add`。这条假设只涉及计数器本身，其他地址的数据仍按第 6 条可能读到旧值。由其他 workgroup 普通写入的字不在此列，见第 3 条。
 
     实测依据是 [isa_waves.py](../../../tests/amdgpu/isa_waves.py) 在主机 smc300x-ccs-aus-a16-40 的 GPU 7（gfx942）上的 200 轮并发运行，报告为 [waves-gfx942.json](shared/waves-gfx942.json)。`fresh` 让 64 个工作组先用普通读取把旧值留在 L1，再由其中一组改写该字。看到标志后，其余 63 组的 12600 次普通读取全部返回旧值，紧接着的原子读取全部返回新值。`turns` 让 64 个工作组按编号依次通过同一计数器，`claims` 让 128 个 wave 领取 150 个编号，每个编号发出一次，每个 wave 恰有一次领空，两者都没有错误。gfx950 尚未运行这三个用例。
+14. 同一 wave 先后发出的两个全局原子操作，即使中间没有等待，其他 workgroup 也按发出顺序看到它们。模型让 `VM_CNT` 中的操作依次完成，原子操作在完成时生效，所以不允许先看到后一个。两份手册的 4.4 节规定向量读写按发出顺序返回，没有说明其他计算单元看到它们生效的顺序。AMDGPUUsage 说明 L2 各通道的队列相互独立，不同计算单元之间的定序需要 `s_waitcnt vmcnt(0)`（[AMDGPUUsage.md:10772](https://github.com/llvm/llvm-project/blob/fed1c49a74c1e96d6f569e57a6b1db876eaa8f2a/llvm/docs/AMDGPUUsage.md#L10772-L10778)），因此这条规则可能比硬件强。程序在两个原子操作之间执行 `s_waitcnt vmcnt(0)` 时不依赖它。模型也不把它报告为竞争。用例 `atomic_order` 在同 XCC 和异 XCC 各 96000 次、评审的用例各 640000 次，都没有看到乱序。没有放宽的原因是 `Plan` 和它的可靠性证明都以 `VM_CNT` 队列按序完成为基础。
 
-除第 3 条、第 11 条和第 13 条外，这些规则没有做针对性的硬件对照。`isa_hardware.py` 只检查单个 wave 的指令效果。
+除第 3 条、第 5 条、第 11 条、第 13 条和第 14 条外，这些规则没有做针对性的硬件对照。`isa_hardware.py` 只检查单个 wave 的指令效果。

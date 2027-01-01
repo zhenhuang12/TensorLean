@@ -13,7 +13,7 @@ at different times. A longer load may therefore still be outstanding with a coun
 for `n` may pass when at most `n` operations are left. * Completion order is not visibility order.
 L2 channels have separate request queues and L1 caches are not coherent between compute units (LLVM
 AMDGPU usage, memory model GFX942, which LLVM also applies to gfx950). A loaded byte is therefore
-any value of `Machine.Visible`: the current one, a store that has not completed, or, in global
+any value of `Machine.Visible`: that of the operation that completed last, a store that has not completed, or, in global
 memory, a value the byte held earlier that a cache may still have. Each lane and word is loaded
 independently. * A vector load does not return a value that was replaced before its own workgroup
 last completed a store to the byte. The workgroup's waves share one vector L1, and "no special
@@ -25,7 +25,9 @@ scalar load may return any value the byte held since launch, even one its own wa
 words of one store land in any order, so lanes that store to one address leave any of their values.
 * An atomic operation reads and writes each of its words in one step. Atomics run in LDS and in the
 L2 cache (CDNA4 ISA, section 9.2) and bypass the L1 cache (LLVM, same section), so completing one
-does not refresh what vector loads of its workgroup may return. An operation that returns nothing
+does not refresh what vector loads of its workgroup may return. In global
+memory an atomic operation works on a value of `Machine.Held`, because a store of another workgroup may still be in the L2
+cache of that workgroup. `buffer_wbl2` and `buffer_inv` rule old values out, as `MachineCoherenceSpec` states. An operation that returns nothing
 and does not depend on the order of its lanes is `Pending.rmw`. The others are `Pending.lanewise`,
 whose lanes take turns in any order. * A buffer load into LDS
 counts in `VM_CNT`. Its words, read from global memory, land in LDS when it completes, in any order.
@@ -82,8 +84,11 @@ def Wave.waited (w : Wave) (vm lgkm : Option Nat) : Prop :=
     (∀ count, lgkm = some count → w.lgkm.length ≤ count) ∧
       (vm = some 0 → lgkm = some 0 → w.flat = [])
 
-/-- The L1 cache a load goes through. -/
-inductive Cache | scalar | vector | l2 | memory
+/-- What `Machine.stale` lists. A load goes through `.scalar` or `.vector`. -/
+inductive Cache
+  | scalar | vector | l2 | memory | span
+  | late (wave : Nat)
+  | kept (wave : Nat)
   deriving DecidableEq, Repr
 
 /-- Global memory has one value per byte only where no L2 cache holds a store that is not written back. `global`
@@ -94,8 +99,11 @@ structure Machine (Group : Type) (waves : Nat) where
   wave : Group → Fin waves → Wave
   /-- Values of a global byte by the place that has them. `.scalar` and `.vector` are earlier values that a cache
   serving the workgroup may still return. `.l2` is what the workgroup has stored and its L2 cache may not have written
-  back (`Machine.dirty`). `.memory` are values that the memory behind the L2 caches may hold instead of `global`
-  (`Machine.behind`), and the workgroup does not matter for them. -/
+  back (`Machine.dirty`). `.memory` are values that the workgroup may find in the memory behind the L2 caches instead of
+  `global` (`Machine.behind`). Its own store hides the ones from before it. `.span` is the size of the last store of the
+  workgroup to the byte (`Machine.Tied`). The last two are about the cache instructions that are outstanding in a wave
+  of the workgroup. `.late` marks bytes that a write-back may have missed, because the workgroup stored to them after
+  it was issued. `.kept` are values that an L1 cache may have loaded again after an invalidation has run. -/
   stale : Cache → Group → Nat → BitVec 8 → Prop := fun _ _ _ _ => False
 
 /-- The memory an operation accesses, or reads if it moves words. `deliver` accesses none. -/
@@ -234,14 +242,14 @@ def memory (m : Machine Group waves) (g : Group) : Space → Memory
 /-- The value of a global byte that a workgroup has stored and that its L2 cache may not have written back. -/
 def dirty (m : Machine Group waves) (g : Group) : Nat → BitVec 8 → Prop := m.stale .l2 g
 
-/-- Values other than `global` that the memory behind the L2 caches may hold. -/
+/-- Values other than `global` that some workgroup may find in the memory behind the L2 caches. -/
 def behind (m : Machine Group waves) (byte : Nat) (value : BitVec 8) : Prop := ∃ g, m.stale .memory g byte value
 
 /-- Values of a global byte that an access of workgroup `g` may find in its L2 cache or behind it. Every workgroup
-may have an L2 cache of its own. Its own store hides what is behind the cache until it is written back. What another
-workgroup has stored may be written back at any time. -/
+may have an L2 cache of its own, and every cache may be written back at any time. So the workgroup finds its last store,
+or what the memory has held since then. -/
 def Held (m : Machine Group waves) (g : Group) (byte : Nat) (value : BitVec 8) : Prop :=
-  value = m.global byte ∨ ((∀ own, ¬m.dirty g byte own) ∧ m.behind byte value) ∨ ∃ h, m.dirty h byte value
+  value = m.global byte ∨ m.stale .memory g byte value ∨ ∃ h, m.dirty h byte value
 
 /-- Every workgroup finds the value of `global` for the byte. -/
 def Settled (m : Machine Group waves) (byte : Nat) : Prop :=
@@ -302,13 +310,21 @@ def setWave (m : Machine Group waves) (g : Group) (i : Fin waves) (w : Wave) :
     Machine Group waves :=
   { m with wave := Function.update m.wave g (Function.update (m.wave g) i w) }
 
-/-- `op` writes a byte of the L2 cache of `g` back for good. Where another workgroup has a store that may not be written
-back either, the order of the two write-backs is open, and nothing is known about the byte. -/
-def Cleans (m : Machine Group waves) (g : Group) (op : Pending) (byte : Nat) : Prop :=
-  op = .cacheControl .writeBack ∧ (∃ value, m.dirty g byte value) ∧ ∀ h value, m.dirty h byte value → h = g
+/-- `op` of wave `i` writes a byte of the L2 cache of `g` back for good. Where another workgroup has a store that may
+not be written back either, the order of the two write-backs is open, and nothing is known about the byte. The same holds
+of a store of the workgroup that has completed after the write-back was issued. -/
+def Cleans (m : Machine Group waves) (g : Group) (i : Fin waves) (op : Pending) (byte : Nat) : Prop :=
+  op = .cacheControl .writeBack ∧ (∃ value, m.dirty g byte value) ∧ (∀ h value, m.dirty h byte value → h = g) ∧
+    ∀ value, ¬m.stale (.late i) g byte value
+
+/-- Wave `wave` of `h` has an outstanding cache instruction once wave `i` of `g` is in the state `rest`. -/
+def Awaits (m : Machine Group waves) (g : Group) (i : Fin waves) (rest : Wave) (kind : CacheOp) (h : Group) (wave : Nat) : Prop :=
+  ∃ j : Fin waves, j.val = wave ∧
+    Pending.cacheControl kind ∈ ((Function.update m.wave g (Function.update (m.wave g) i rest)) h j).outstanding
 
 /-- Complete `op` of wave `i`, whose remaining state is `rest`. A store stays in the L2 cache of its workgroup. An
-atomic operation writes that cache back at its words and runs behind it. -/
+atomic operation writes that cache back at its words and runs behind it. A write-back covers the earlier operations of
+its own wave, which leave `VM_CNT` before it, and of other waves what has completed when it is issued. -/
 def complete (m : Machine Group waves) (g : Group) (i : Fin waves) (op : Pending) (rest : Wave)
     (result : Completion) : Machine Group waves :=
   let now := op.land (m.found g op result .global) (result.order .global)
@@ -318,12 +334,19 @@ def complete (m : Machine Group waves) (g : Group) (i : Fin waves) (op : Pending
     stale := fun cache h byte value =>
       match cache with
       | .l2 => (h = g ∧ op.StoresAt .global byte ∧ value = now byte) ∨
-          m.dirty h byte value ∧ ¬(h = g ∧ (op.WritesAt .global byte ∨ m.Cleans g op byte))
-      | .memory => (op.StoresAt .global byte ∧ (m.behind byte value ∨ value = m.global byte ∨ m.dirty g byte value)) ∨
-          (m.Cleans g op byte ∧ m.dirty g byte value) ∨
-          ¬op.WritesAt .global byte ∧ ¬m.Cleans g op byte ∧ m.behind byte value
-      | cache => (m.stale cache h byte value ∨ m.Held h byte value) ∧
-          ¬(cache = Cache.vector ∧ h = g ∧ (op.StoresAt .global byte ∨ op = Pending.cacheControl .invalidate)) }
+          m.dirty h byte value ∧ ¬(h = g ∧ (op.WritesAt .global byte ∨ m.Cleans g i op byte))
+      | .memory => (op.StoresAt .global byte ∧ h ≠ g ∧ (m.stale .memory h byte value ∨ value = m.global byte ∨ m.dirty g byte value)) ∨
+          (m.Cleans g i op byte ∧ m.dirty g byte value) ∨
+          ¬op.WritesAt .global byte ∧ ¬m.Cleans g i op byte ∧ m.stale .memory h byte value
+      | .span => (h = g ∧ op.StoresAt .global byte ∧ value = BitVec.ofNat 8 op.size) ∨
+          m.stale .span h byte value ∧ ¬(h = g ∧ op.StoresAt .global byte)
+      | .late wave => (m.stale (.late wave) h byte value ∨ h = g ∧ op.StoresAt .global byte) ∧
+          (h = g → op.StoresAt .global byte → wave ≠ i ∨ op ∈ (m.wave g i).flat) ∧ m.Awaits g i rest .writeBack h wave
+      | .kept wave => (m.stale (.kept wave) h byte value ∨ m.Held h byte value) ∧
+          ¬(h = g ∧ op.StoresAt .global byte) ∧ m.Awaits g i rest .invalidate h wave
+      | .scalar => m.stale .scalar h byte value ∨ m.Held h byte value
+      | .vector => (m.stale .vector h byte value ∨ m.Held h byte value) ∧ ¬(h = g ∧ op.StoresAt .global byte) ∧
+          (h = g → op = Pending.cacheControl .invalidate → m.stale (.kept i) g byte value) }
   landed.setWave g i { rest with regs := rest.regs.setAll (op.loaded result.views) }
 
 /-- Let the waiting waves of a workgroup continue. -/
@@ -384,19 +407,27 @@ inductive Reachable (program : Program) (start : Machine Group waves) :
 
 def Finished (m : Machine Group waves) : Prop := ∀ g i, (m.wave g i).status = .done
 
-/-- Global memory once the caches have been written back after the dispatch. The workgroups of `order` are the last
-whose caches write the word `4 * word` back, each the bytes it has stored. -/
+/-- The last store of `h` to the two bytes is the same one, so they are written back together. All stores are aligned to
+their size, and a later store to one of the bytes alone would have another size. -/
+def Tied (m : Machine Group waves) (h : Group) (a b : Nat) : Prop :=
+  ∃ size, m.stale .span h a size ∧ m.stale .span h b size ∧ a / size.toNat = b / size.toNat
+
+/-- Global memory once the caches have been written back after the dispatch. For each word, `order` lists the last
+write-backs, each by the workgroup and the bytes that it writes. A workgroup may have written some bytes of a word back
+before it stored to others, so its last write-back need not have all of them. What one store has written stays together. -/
 def Leaves (m : Machine Group waves) (memory : Memory) : Prop :=
-  ∀ word, ∃ order : List Group, ∀ k < 4, let byte := 4 * word + k
-    (∃ before h after, order = before ++ h :: after ∧ m.dirty h byte (memory byte) ∧
-      ∀ later ∈ after, ∀ value, ¬m.dirty later byte value) ∨
-    (∀ h ∈ order, ∀ value, ¬m.dirty h byte value) ∧
-      (memory byte = m.global byte ∨ (∀ h value, ¬m.dirty h byte value) ∧ m.behind byte (memory byte))
+  ∀ word, ∃ order : List (Group × (Nat → Prop)),
+    (∀ entry ∈ order, ∀ j < 4, ∀ k < 4, m.Tied entry.1 (4 * word + j) (4 * word + k) → entry.2 j → entry.2 k) ∧
+    ∀ k < 4, let byte := 4 * word + k
+      (∃ before last after, order = before ++ last :: after ∧ last.2 k ∧ m.dirty last.1 byte (memory byte) ∧
+        ∀ later ∈ after, later.2 k → ∀ value, ¬m.dirty later.1 byte value) ∨
+      (∀ entry ∈ order, entry.2 k → ∀ value, ¬m.dirty entry.1 byte value) ∧
+        (memory byte = m.global byte ∨ (∀ h value, ¬m.dirty h byte value) ∧ m.behind byte (memory byte))
 
 omit [DecidableEq Group] in
 /-- The values of `global` are always a possible outcome. -/
 theorem leaves_global (m : Machine Group waves) : m.Leaves m.global :=
-  fun _ => ⟨[], fun _ _ => .inr ⟨nofun, .inl rfl⟩⟩
+  fun _ => ⟨[], nofun, fun _ _ => .inr ⟨nofun, .inl rfl⟩⟩
 
 end Machine
 

@@ -92,7 +92,9 @@ def OnlyMemory (m m' : Machine Group waves) (g : Group) (i : Fin waves) (rest : 
   (∀ other, other ≠ space → m'.memory g other = m.memory g other) ∧
     (∀ h, h ≠ g → m'.lds h = m.lds h) ∧ (m'.wave g i).regs = rest.regs
 
-/-- `st` of 32, 64 and 128 bits and `st.v2`, `st.v4` of words. -/
+/-- `st` of 32, 64 and 128 bits and `st.v2`, `st.v4` of words. In global memory the value is the one
+that the operation completed last has left. Another workgroup may find an older one (`Machine.OldValueExpected`) until the store is
+written back (`Machine.WriteBackExpected`). -/
 def StoreWordsExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
   ∀ (r : Regs) (address : Address) (location : Location) (queue : Queue) (count src next : Nat),
     r.locate address = some location → location.queue = some queue →
@@ -108,7 +110,9 @@ def StoreWordsExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :
           (fun index => (r.vgpr (src + index.2.val))[index.1]) ∧
         OnlyMemory m m' g i rest location.space
 
-/-- `st` of 8 and 16 bits: the low bits of a register. -/
+/-- `st` of 8 and 16 bits: the low bits of a register. In global memory the value is the one
+that the operation completed last has left. Another workgroup may find an older one (`Machine.OldValueExpected`) until the store is
+written back (`Machine.WriteBackExpected`). -/
 def StoreNarrowExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
   ∀ (r : Regs) (address : Address) (location : Location) (queue : Queue) (short : Bool)
     (src next : Nat), r.locate address = some location → location.queue = some queue →

@@ -64,7 +64,7 @@ example : ¬∃ final bound, (launch 1).Correct (code [.nop 1]) access final bou
 /-- The launch finishes without the required output. -/
 example : ¬∃ final bound, (launch 1).Correct (code [.endpgm]) access final bound ∧ final 0 = 1 :=
   refutation_expected Unit 1 _ _ (fun final => final 0 = 1) _ _ [.issue () 0] rfl
-    (.wrong (fun _ i => match i with | 0 => rfl) (by decide))
+    (.wrong (fun _ i => match i with | 0 => rfl) (Machine.leaves_global _) (by decide))
 
 /-- A loop without an exit. -/
 example : ¬∃ final bound, (launch 1).Correct (code [.branch (-1)]) access final bound := by

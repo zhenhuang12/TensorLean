@@ -236,7 +236,7 @@ theorem stale_expected : StaleExpected := by
     | step _ step ih =>
       cases step with
       | issue | release => exact ih
-      | completeVm | completeLgkm | completeFlat => exact .inr ⟨ih.elim (fun same => .inr (.inl same)) .inl, by simp⟩
+      | completeVm | completeLgkm | completeFlat => exact .inr (ih.elim (fun same => .inr (.inl same)) .inl)
   · intro agent acts value old
     cases agent with
     | issue => obtain ⟨_, -, rfl⟩ := acts; exact .inl old
@@ -246,30 +246,35 @@ theorem stale_expected : StaleExpected := by
       by_cases own : g = h ∧ (op.StoresAt .global byte ∨ op = .cacheControl .invalidate)
       · obtain ⟨rfl, writes⟩ := own
         exact .inr ⟨i, rfl, op, by rw [head]; rfl, writes⟩
-      · exact .inl (.inr ⟨old.symm.imp id .inl, fun h => own h.2⟩)
+      · exact .inl (.inr ⟨old.symm.imp id .inl, fun h => own ⟨h.1, .inl h.2⟩, fun same action => (own ⟨same, .inr action⟩).elim⟩)
     | lgkm h i position =>
       obtain ⟨before, op, after, result, length, split, -, -, rfl⟩ := acts
       by_cases own : g = h ∧ (op.StoresAt .global byte ∨ op = .cacheControl .invalidate)
       · obtain ⟨rfl, writes⟩ := own
         exact .inr ⟨i, rfl, op, by rw [split]; simp [← length], writes⟩
-      · exact .inl (.inr ⟨old.symm.imp id .inl, fun h => own h.2⟩)
+      · exact .inl (.inr ⟨old.symm.imp id .inl, fun h => own ⟨h.1, .inl h.2⟩, fun same action => (own ⟨same, .inr action⟩).elim⟩)
     | flat h i position =>
       obtain ⟨before, op, after, result, length, split, -, rfl⟩ := acts
       by_cases own : g = h ∧ (op.StoresAt .global byte ∨ op = .cacheControl .invalidate)
       · obtain ⟨rfl, writes⟩ := own
         exact .inr ⟨i, rfl, op, by rw [split]; simp [← length], writes⟩
-      · exact .inl (.inr ⟨old.symm.imp id .inl, fun h => own h.2⟩)
+      · exact .inl (.inr ⟨old.symm.imp id .inl, fun h => own ⟨h.1, .inl h.2⟩, fun same action => (own ⟨same, .inr action⟩).elim⟩)
 
 theorem own_store_expected : OwnStoreExpected := by
   rintro Group _ waves m g i op rest result byte writes m' value
-    (now | ⟨-, (now | ⟨clean, -⟩ | ⟨h, old⟩) | ⟨-, kept⟩⟩ | ⟨h, j, -, early⟩)
+    (now | ⟨-, (now | (⟨-, other, -⟩ | ⟨cleans, -⟩ | ⟨silent, -⟩) | ⟨h, old⟩) | ⟨-, kept, -⟩⟩ | ⟨h, j, -, early⟩)
   · exact .inl now
   · exact .inl now
-  · exact absurd (.inl ⟨rfl, writes, rfl⟩) (clean _)
+  · exact absurd rfl other
+  · have action := cleans.1
+    subst action
+    obtain ⟨_, stored, -⟩ := writes
+    cases stored
+  · exact absurd writes.writes silent
   · rcases old with ⟨-, -, now⟩ | ⟨old, kept⟩
     · exact .inl now
     · exact .inr (.inl ⟨h, fun same => kept ⟨same, .inl writes.writes⟩, old⟩)
-  · exact absurd ⟨rfl, rfl, .inl writes⟩ kept
+  · exact absurd ⟨rfl, writes⟩ kept
   · exact .inr (.inr ⟨h, j, early⟩)
 
 theorem early_expected : EarlyExpected :=

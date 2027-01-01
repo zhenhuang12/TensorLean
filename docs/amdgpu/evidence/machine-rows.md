@@ -187,7 +187,7 @@ gfx950 捕获的 `attn_fwd` 按 `s17`（128 行一块的块号）分成两条路
 | [AMDGPU/Reconstruct/FillSpec.lean](../../../lean/AMDGPU/Reconstruct/FillSpec.lean) | `FillExpected`、`FillUnwaitedExpected`、`ByteLoadNextExpected` |
 | [AMDGPU/Reconstruct/FlowGridSpec.lean](../../../lean/AMDGPU/Reconstruct/FlowGridSpec.lean) | `ContentExpected`、`PathsGridExpected`、`FlowCleanExpected`、`FlowGridExpected`、`PathStoresExpected`、`LeavesExpected`、`LdsLeavesExpected`、`PathsMeetsExpected`、`FlowMeetsExpected` |
 | [AMDGPU/Reconstruct/FootprintCertSpec.lean](../../../lean/AMDGPU/Reconstruct/FootprintCertSpec.lean) | `ValuesExpected`、`CheckExpected`、`RoutesExpected` |
-| [AMDGPU/Reconstruct/FrameSpec.lean](../../../lean/AMDGPU/Reconstruct/FrameSpec.lean) | `FootprintExpected`、`FrameExpected`、`ChangedExpected`、`PostExpected`、`FinalUniqueExpected` |
+| [AMDGPU/Reconstruct/FrameSpec.lean](../../../lean/AMDGPU/Reconstruct/FrameSpec.lean) | `FootprintExpected`、`FrameExpected`、`ChangedExpected`、`LeftExpected`、`PostExpected`、`FinalUniqueExpected` |
 | [AMDGPU/Reconstruct/GridRulesSpec.lean](../../../lean/AMDGPU/Reconstruct/GridRulesSpec.lean) | `GridStepExpected`、`StructuredCtaExpected`、`StructuredGridExpected` |
 | [AMDGPU/Reconstruct/HandOffSpec.lean](../../../lean/AMDGPU/Reconstruct/HandOffSpec.lean) | `OwnedExpected`、`HandOffExpected`、`RemoteExpected`、`AddZeroExpected` |
 | [AMDGPU/Reconstruct/JointSpec.lean](../../../lean/AMDGPU/Reconstruct/JointSpec.lean) | `JointWordExpected`、`JointCellExpected`、`FormatExpected`、`OtherNumberExpected`、`OtherHalfExpected`、`OtherAddressExpected`、`ShiftedPairExpected`、`OtherWidthExpected`、`OtherPairWidthExpected`、`ThirdReaderExpected` |
@@ -201,7 +201,8 @@ gfx950 捕获的 `attn_fwd` 按 `s17`（128 行一块的块号）分成两条路
 | [AMDGPU/Reconstruct/LoopedLdsSpec.lean](../../../lean/AMDGPU/Reconstruct/LoopedLdsSpec.lean) | `FactsExpected`、`CommonExpected`、`LoopedExpected` |
 | [AMDGPU/Reconstruct/MulticastSpec.lean](../../../lean/AMDGPU/Reconstruct/MulticastSpec.lean) |  |
 | [AMDGPU/Reconstruct/NumberedCodeSpec.lean](../../../lean/AMDGPU/Reconstruct/NumberedCodeSpec.lean) | `BarrierLevelsExpected` |
-| [AMDGPU/Reconstruct/OutcomeSpec.lean](../../../lean/AMDGPU/Reconstruct/OutcomeSpec.lean) | `MeetsExpected`、`MeetsMonoExpected`、`MeetsOneExpected`、`MeetsCorrectExpected`、`MeetsChoicesExpected`、`MeetsPlansExpected`、`MeetsFrameExpected`、`MeetsRefutationExpected`、`MixedStoreExpected`、`IssueExpected` |
+| [AMDGPU/Reconstruct/NumberedRunSpec.lean](../../../lean/AMDGPU/Reconstruct/NumberedRunSpec.lean) |  |
+| [AMDGPU/Reconstruct/OutcomeSpec.lean](../../../lean/AMDGPU/Reconstruct/OutcomeSpec.lean) | `MeetsExpected`、`MeetsLeavesExpected`、`MeetsMonoExpected`、`MeetsOneExpected`、`MeetsCorrectExpected`、`MeetsChoicesExpected`、`MeetsPlansExpected`、`MeetsFrameExpected`、`MeetsRefutationExpected`、`MixedStoreExpected`、`IssueExpected` |
 | [AMDGPU/Reconstruct/PipelineBytesSpec.lean](../../../lean/AMDGPU/Reconstruct/PipelineBytesSpec.lean) | `BytesExpected`、`SpreadExpected`、`BytesCasesExpected` |
 | [AMDGPU/Reconstruct/PipelineCheckSpec.lean](../../../lean/AMDGPU/Reconstruct/PipelineCheckSpec.lean) | `BeforeExpected`、`ListingExpected`、`ListingFinishesExpected`、`ListingCasesExpected` |
 | [AMDGPU/Reconstruct/PipelineCodeSpec.lean](../../../lean/AMDGPU/Reconstruct/PipelineCodeSpec.lean) | `CodeExpected`、`ReadyExpected`、`StreamsEndExpected`、`CountersExpected` |
@@ -233,11 +234,13 @@ gfx950 捕获的 `attn_fwd` 按 `s17`（128 行一块的块号）分成两条路
 | [AMDGPU/Reconstruct/SummarySpec.lean](../../../lean/AMDGPU/Reconstruct/SummarySpec.lean) | `WritesExpected`、`FinalMemoryExpected`、`SummaryExpected`、`ElementExpected` |
 | [AMDGPU/Reconstruct/TensorAllocSpec.lean](../../../lean/AMDGPU/Reconstruct/TensorAllocSpec.lean) | `ColumnsExpected` |
 | [AMDGPU/Reconstruct/TensorPairSpec.lean](../../../lean/AMDGPU/Reconstruct/TensorPairSpec.lean) |  |
+| [AMDGPU/Reconstruct/TwinRunsSpec.lean](../../../lean/AMDGPU/Reconstruct/TwinRunsSpec.lean) | `FlowValidExpected`、`TwinsExpected` |
 | [AMDGPU/Reconstruct/UnrollSpec.lean](../../../lean/AMDGPU/Reconstruct/UnrollSpec.lean) | `StatesExpected`、`ExecutionsExpected`、`LocalExpected` |
 | [AMDGPU/Reconstruct/WalkCasesSpec.lean](../../../lean/AMDGPU/Reconstruct/WalkCasesSpec.lean) | `TurnsCheckedExpected`、`TurnsExpected`、`InnerCheckedExpected`、`InnerExpected` |
 | [AMDGPU/Reconstruct/WalkSpec.lean](../../../lean/AMDGPU/Reconstruct/WalkSpec.lean) | `WalkExpected`、`FlowExpected`、`FlowsExpected`、`ShapesExpected` |
 | [AMDGPU/Reconstruct/WideAtomicSpec.lean](../../../lean/AMDGPU/Reconstruct/WideAtomicSpec.lean) | `WideAtomicExpected`、`WideAtomicSharedExpected` |
 | [AMDGPU/Reconstruct/WordCodeSpec.lean](../../../lean/AMDGPU/Reconstruct/WordCodeSpec.lean) |  |
+| [AMDGPU/Semantics/MachineCoherenceSpec.lean](../../../lean/AMDGPU/Semantics/MachineCoherenceSpec.lean) | `OldValueExpected`、`WriteBackExpected`、`LateStoreExpected`、`InvalidateExpected`、`OldLoadExpected`、`OverwriteExpected`、`OwnAtomicExpected`、`SampleExpected`、`HiddenExpected`、`MixedExpected` |
 | [AMDGPU/Semantics/MachineFlatSpec.lean](../../../lean/AMDGPU/Semantics/MachineFlatSpec.lean) | `FlatWindowExpected`、`FlatEffectExpected`、`FlatWaitExpected`、`FlatOrderExpected` |
 | [AMDGPU/Semantics/MachineLaunchSpec.lean](../../../lean/AMDGPU/Semantics/MachineLaunchSpec.lean) | `PositionExpected`、`WorkItemExpected`、`ExecExpected`、`IdentifierExpected`、`KernargExpected`、`StartExpected` |
 | [AMDGPU/Semantics/MachineReloadSpec.lean](../../../lean/AMDGPU/Semantics/MachineReloadSpec.lean) | `RegisterUseExpected`、`GlobalOverwriteExpected` |
@@ -276,9 +279,9 @@ gfx950 捕获的 `attn_fwd` 按 `s17`（128 行一块的块号）分成两条路
 - `Plan` 的求和只覆盖全局内存。被累加的字在整个启动中不得读取，也不得普通写入。
 - wave 等待覆盖写入后，可用向量读取读回自己写的全局内存。读回其他 wave 写的全局内存尚不能证明，标量读取不保证看到向量写入。
 - `CycleExpected` 推翻步数上界。重复的调度若不公平，它不构成对公平终止的反证。
-- 模型不含陷阱处理、上下文切换、`TG_SPLIT` 模式、宿主或其他 dispatch 的写入，以及 `buffer_inv` 和 `buffer_wbl2`。
+- 模型不含陷阱处理、上下文切换、`TG_SPLIT` 模式，以及宿主或其他 dispatch 的写入。
 - 写入数据在发出时读取。CDNA4 手册未使用 EXP_CNT，这一点由此推断。
-- `isa_hardware.py` 只对照单个 wave 的指令效果。并发、可见性和完成顺序没有硬件对照。
+- `isa_hardware.py` 只对照单个 wave 的指令效果。两个 workgroup 之间的可见性由 `isa_memory.py` 在 gfx942 上对照，见 memory-model.md。
 
 ## 附录：公开声明
 

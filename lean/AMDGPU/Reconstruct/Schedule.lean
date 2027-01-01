@@ -1226,7 +1226,11 @@ structure Coherent (P : Plan Group waves) (C : Cells Group waves) (m : Machine G
   dirty : ∀ h byte value, m.dirty h byte value →
     (P.Single C .global byte ∧ (∃ i, P.globalOwner byte = some (h, i)) ∧ value = P.globalEnd byte) ∨
     ∃ address size wave own, C.cell byte = some (address, size) ∧ C.writers address wave own ∧
-      ∀ k < size, C.cell (address + k) = some (address, size) ∧ m.dirty h (address + k) (wordByte own k)
+      (∀ k < size, C.cell (address + k) = some (address, size) ∧ m.dirty h (address + k) (wordByte own k)) ∧
+      ∀ j < size, ∀ k < size, m.Tied h (address + j) (address + k)
+  /-- A write-back misses all of a shared cell or nothing. -/
+  late : ∀ h wave address size, (∀ k < size, C.cell (address + k) = some (address, size)) → ∀ j < size,
+    (∃ value, m.stale (.late wave) h (address + j) value) → ∀ k < size, ∃ value, m.stale (.late wave) h (address + k) value
   behind : ∀ byte value, P.Single C .global byte → m.behind byte value →
     value = P.globalStart byte ∨ value = P.globalEnd byte
 
@@ -1234,7 +1238,9 @@ theorem Coherent.of_same {m m' : Machine Group waves} (coherent : Coherent P C m
     (stale : m'.stale = m.stale) : Coherent P C m' := by
   have dirty : m'.dirty = m.dirty := by unfold Machine.dirty; rw [stale]
   have behind : m'.behind = m.behind := by unfold Machine.behind; rw [stale]
-  refine { tidy := fun byte => ?_, dirty := by rw [dirty]; exact coherent.dirty
+  refine { tidy := fun byte => ?_
+           dirty := by unfold Machine.Tied; rw [dirty, stale]; exact coherent.dirty
+           late := by rw [stale]; exact coherent.late
            behind := by rw [behind]; exact coherent.behind }
   obtain ⟨one, last, old⟩ := coherent.tidy byte
   exact ⟨by rwa [dirty], by rwa [dirty, global], by rwa [dirty, behind, global]⟩
@@ -1249,9 +1255,9 @@ theorem Coherent.settled {m : Machine Group waves} (coherent : Coherent P C m) {
 theorem Coherent.held {m : Machine Group waves} (coherent : Coherent P C m) {g : Group} {byte : Nat} {value}
     (single : P.Single C .global byte) (held : m.Held g byte value) :
     value = m.global byte ∨ value = P.globalStart byte ∨ value = P.globalEnd byte := by
-  rcases held with now | ⟨-, old⟩ | ⟨h, dirty⟩
+  rcases held with now | old | ⟨h, dirty⟩
   · exact .inl now
-  · exact .inr (coherent.behind byte value single old)
+  · exact .inr (coherent.behind byte value single ⟨g, old⟩)
   · rcases coherent.dirty h byte value dirty with ⟨-, -, own⟩ | ⟨_, _, _, _, shared, -⟩
     · exact .inr (.inr own)
     · exact absurd (shared.symm.trans single.2.1) (Option.some_ne_none _)
@@ -1259,14 +1265,14 @@ theorem Coherent.held {m : Machine Group waves} (coherent : Coherent P C m) {g :
 /-- A byte outside the shared cells keeps its value when the caches are written back. -/
 theorem Coherent.stays {m : Machine Group waves} (coherent : Coherent P C m) {memory : Memory}
     (leaves : m.Leaves memory) {byte : Nat} (cell : C.cell byte = none) : memory byte = m.global byte := by
-  obtain ⟨order, each⟩ := leaves (byte / 4)
+  obtain ⟨order, -, each⟩ := leaves (byte / 4)
   have here := each (byte % 4) (by omega)
   simp only [show 4 * (byte / 4) + byte % 4 = byte by omega] at here
   have planned : ∀ h value, m.dirty h byte value → value = P.globalEnd byte := fun h value dirty => by
     rcases coherent.dirty h byte value dirty with ⟨-, -, own⟩ | ⟨_, _, _, _, shared, -⟩
     · exact own
     · exact absurd (shared.symm.trans cell) (Option.some_ne_none _)
-  rcases here with ⟨_, h, _, -, dirty, -⟩ | ⟨-, now | ⟨clean, old⟩⟩
+  rcases here with ⟨_, ⟨h, _⟩, _, -, -, dirty, -⟩ | ⟨-, now | ⟨clean, old⟩⟩
   · obtain ⟨h', last⟩ := (coherent.tidy byte).last h _ dirty
     exact (planned h _ dirty).trans (planned h' _ last).symm
   · exact now
@@ -1279,50 +1285,55 @@ theorem Coherent.rests {m : Machine Group waves} (coherent : Coherent P C m) {me
     C.Settled memory byte := by
   obtain ⟨address, size, wave, value, cell, writes, whole⟩ := now
   have fits := fits address size cell
-  obtain ⟨order, each⟩ := leaves (address / 4)
+  obtain ⟨order, closed, each⟩ := leaves (address / 4)
+  have place : ∀ k < size, 4 * (address / 4) + (address + k) % 4 = address + k := fun k small => by
+    have := fits k small; omega
   have each : ∀ k < size, _ := fun k small => by
     have here := each ((address + k) % 4) (by omega)
-    simp only [show 4 * (address / 4) + (address + k) % 4 = address + k by have := fits k small; omega] at here
+    simp only [place k small] at here
     exact here
-  -- A workgroup holds all bytes of the cell or none.
-  have uniform : ∀ h, ∀ j < size, ∀ k < size, ∀ old, m.dirty h (address + j) old →
-      ∃ wave own, C.writers address wave own ∧ ∀ k < size, m.dirty h (address + k) (wordByte own k) := by
-    intro h j small _ _ old dirty
-    rcases coherent.dirty h _ old dirty with ⟨single, -⟩ | ⟨address', size', wave, own, same, writes, all⟩
+  -- A write-back writes all bytes of the cell or none.
+  have whole_entry : ∀ entry ∈ order, ∀ j < size, entry.2 ((address + j) % 4) → ∀ old, m.dirty entry.1 (address + j) old →
+      ∃ wave own, C.writers address wave own ∧
+        ∀ k < size, entry.2 ((address + k) % 4) ∧ m.dirty entry.1 (address + k) (wordByte own k) := by
+    intro entry member j small covers old dirty
+    rcases coherent.dirty entry.1 _ old dirty with ⟨single, -⟩ | ⟨address', size', wave, own, same, writes, all, tied⟩
     · exact absurd ((whole j small).1.symm.trans single.2.1) (Option.some_ne_none _)
     · rw [(whole j small).1] at same
       cases same
-      exact ⟨wave, own, writes, fun k small => (all k small).2⟩
-  by_cases held : ∃ j < size, ∃ h ∈ order, ∃ old, m.dirty h (address + j) old
-  · obtain ⟨j, small, h, member, old, dirty⟩ := held
-    rcases each j small with ⟨before, last, after, rfl, now, quiet⟩ | ⟨none, -⟩
+      refine ⟨wave, own, writes, fun k small' => ⟨closed entry member _ (by omega) _ (by omega) ?_ covers, (all k small').2⟩⟩
+      rw [place j small, place k small']
+      exact tied j small k small'
+  by_cases held : ∃ j < size, ∃ entry ∈ order, entry.2 ((address + j) % 4) ∧ ∃ old, m.dirty entry.1 (address + j) old
+  · obtain ⟨j, small, entry, member, covers, old, dirty⟩ := held
+    rcases each j small with ⟨before, last, after, rfl, covers, now, quiet⟩ | ⟨none, -⟩
     swap
-    · exact (none h member old dirty).elim
-    obtain ⟨wave', own, writes', all⟩ := uniform last j small j small _ now
+    · exact (none entry member covers old dirty).elim
+    obtain ⟨wave', own, writes', all⟩ := whole_entry last (by simp) j small covers _ now
     refine ⟨address, size, wave', own, cell, writes', fun k small' => ⟨(whole k small').1, ?_⟩⟩
-    rcases each k small' with ⟨before', last', after', split, now', quiet'⟩ | ⟨none, -⟩
+    rcases each k small' with ⟨before', last', after', split, covers', now', quiet'⟩ | ⟨none, -⟩
     swap
-    · exact (none last (by simp) _ (all k small')).elim
+    · exact (none last (by simp) (all k small').1 _ (all k small').2).elim
     have same : last' = last := by
       by_contra other
-      obtain ⟨_, own', -, all'⟩ := uniform last' k small' k small' _ now'
+      obtain ⟨_, own', -, all'⟩ := whole_entry last' (by rw [split]; simp) k small' covers' _ now'
       rcases List.append_eq_append_iff.mp split with ⟨extra, rfl, rest⟩ | ⟨extra, rfl, rest⟩
       · cases extra with
         | nil => exact other (List.cons.inj rest).1.symm
         | cons first extra =>
           obtain ⟨rfl, rfl⟩ := List.cons.inj rest
-          exact quiet last' (by simp) _ (all' j small)
+          exact quiet last' (by simp) (all' j small).1 _ (all' j small).2
       · cases extra with
         | nil => exact other (List.cons.inj rest).1
         | cons first extra =>
           obtain ⟨rfl, rfl⟩ := List.cons.inj rest
-          exact quiet' last (by simp) _ (all k small')
+          exact quiet' last (by simp) (all k small').1 _ (all k small').2
     subst same
-    exact (coherent.tidy _).one last' _ _ now' (all k small')
+    exact (coherent.tidy _).one last'.1 _ _ now' (all k small').2
   · refine ⟨address, size, wave, value, cell, writes, fun k small => ⟨(whole k small).1, ?_⟩⟩
     rw [← (whole k small).2]
-    rcases each k small with ⟨before, last, after, rfl, now, -⟩ | ⟨-, now | ⟨clean, old⟩⟩
-    · exact (held ⟨k, small, last, by simp, _, now⟩).elim
+    rcases each k small with ⟨before, last, after, rfl, covers, now, -⟩ | ⟨-, now | ⟨clean, old⟩⟩
+    · exact (held ⟨k, small, last, by simp, covers, _, now⟩).elim
     · exact now
     · exact ((coherent.tidy _).behind _ old).resolve_right fun ⟨h, own, dirty⟩ => clean h own dirty
 
@@ -1352,7 +1363,7 @@ structure Inv [Fintype Group] (P : Plan Group waves) (C : Cells Group waves)
   lds : ∀ g byte, C.joint g (interval g) byte = none → (m.lds g byte = P.ldsAt g (interval g) byte ∨
     m.lds g byte = P.ldsAt g (interval g + 1) byte) ∨
     ∃ i, ∃ op ∈ (m.wave g i).outstanding, op.StoresAt .lds byte
-  stale : ∀ cache g byte value, P.Single C .global byte → m.stale cache g byte value →
+  stale : ∀ cache g byte value, cache = .scalar ∨ cache = .vector → P.Single C .global byte → m.stale cache g byte value →
     value = P.globalStart byte ∨ value = P.globalEnd byte
   coherent : Coherent P C m
   /-- A cell that an atomic operation updates lane by lane keeps its launch value until then. -/
@@ -2096,36 +2107,61 @@ theorem ValidWith.coherent_complete [DecidableEq Group] {g i n interval op} {m :
       simp only [Option.some.injEq, Prod.mk.injEq] at same
       exact (Pending.storesAt_puts P.globalEnd).mpr ⟨entry, stored, by omega, by omega⟩
   refine ⟨fun byte => (coherent.tidy byte).complete (fun atomic => V.settles coherent holds atomic)
-    allowed.kept, ?_, ?_⟩
+    allowed.kept, ?_, ?_, ?_⟩
   · rintro h byte value (⟨rfl, stores, rfl⟩ | ⟨dirty, kept⟩)
     · rcases cases_stored stores with ⟨single, owned, lands⟩ | ⟨entry, stored, low, high, takes⟩
       · exact .inl ⟨single, ⟨i, owned⟩, lands⟩
       · obtain ⟨address, size, wave, own, cell, writes, all⟩ :=
           (V.land_rests le issued holds perm m.global byte).2 ⟨entry, stored, low, high, takes⟩
-        refine .inr ⟨address, size, wave, own, cell, writes, fun k small => ⟨(all k small).1, .inl ⟨rfl, ?_, ?_⟩⟩⟩
-        · have here := takes.1 (byte - entry.1) (by omega)
-          rw [Nat.add_sub_cancel' low, cell] at here
-          simp only [Option.some.injEq, Prod.mk.injEq] at here
-          exact (Pending.storesAt_puts P.globalEnd).mpr ⟨entry, stored, by omega, by omega⟩
-        · exact (all k small).2.symm.trans (congrFun now _).symm
-    · rcases coherent.dirty h byte value dirty with own | ⟨address, size, wave, own, cell, writes, all⟩
+        have here := takes.1 (byte - entry.1) (by omega)
+        rw [Nat.add_sub_cancel' low, cell] at here
+        simp only [Option.some.injEq, Prod.mk.injEq] at here
+        have covers : ∀ k < size, op.StoresAt .global (address + k) := fun k small =>
+          (Pending.storesAt_puts P.globalEnd).mpr ⟨entry, stored, by omega, by omega⟩
+        refine .inr ⟨address, size, wave, own, cell, writes, fun k small => ⟨(all k small).1, .inl ⟨rfl, covers k small,
+          (all k small).2.symm.trans (congrFun now _).symm⟩⟩, fun j small k small' =>
+            ⟨_, .inl ⟨rfl, covers j small, rfl⟩, .inl ⟨rfl, covers k small', rfl⟩, ?_⟩⟩
+        rw [Pending.puts_global] at stored
+        obtain ⟨member, sizes⟩ := Pending.stores_written stored
+        have aligned := (holds.allowed.2.1 _ member).1
+        obtain ⟨rfl, rfl⟩ := here
+        rcases sizes with wide | wide | wide <;> rw [wide] at aligned small small' ⊢ <;> simp <;> omega
+    · rcases coherent.dirty h byte value dirty with own | ⟨address, size, wave, own, cell, writes, all, tied⟩
       · exact .inl own
-      · refine .inr ⟨address, size, wave, own, cell, writes, fun k small => ⟨(all k small).1, .inr ⟨(all k small).2, ?_⟩⟩⟩
+      · have inside : ∃ j < size, byte = address + j := V.cell_within byte address size cell
+        refine .inr ⟨address, size, wave, own, cell, writes, fun k small => ⟨(all k small).1, .inr ⟨(all k small).2, ?_⟩⟩,
+          fun j small k small' => ?_⟩
+        swap
+        · obtain ⟨width, first, second, block⟩ := tied j small k small'
+          have apart : ∀ j < size, ¬(h = g ∧ op.StoresAt .global (address + j)) := by
+            rintro j small ⟨rfl, stores⟩
+            obtain ⟨j', small', rfl⟩ := inside
+            exact kept ⟨rfl, .inl (whole (fun k small => (all k small).1) j small stores.writes j' small').writes⟩
+          exact ⟨width, .inr ⟨first, apart j small⟩, .inr ⟨second, apart k small'⟩, block⟩
         rintro ⟨rfl, touched⟩
         -- The byte itself is `address + j`, or the cell has no byte `k`.
-        have inside : ∃ j < size, byte = address + j := V.cell_within byte address size cell
         obtain ⟨j, small', rfl⟩ := inside
         refine kept ⟨rfl, touched.imp (fun writes =>
           (whole (fun k small => (all k small).1) k small writes j small').writes) ?_⟩
-        rintro ⟨action, -, alone⟩
-        refine ⟨action, ⟨value, dirty⟩, fun h' value' dirty' => ?_⟩
-        rcases coherent.dirty h' _ value' dirty' with ⟨single, -⟩ | ⟨address', size', _, own', cell', -, all'⟩
+        rintro ⟨action, -, alone, early⟩
+        refine ⟨action, ⟨value, dirty⟩, fun h' value' dirty' => ?_, fun value' missed => ?_⟩
+        swap
+        · obtain ⟨value', missed⟩ := coherent.late _ _ address size (fun k small => (all k small).1) j small' ⟨value', missed⟩ k small
+          exact early value' missed
+        rcases coherent.dirty h' _ value' dirty' with ⟨single, -⟩ | ⟨address', size', _, own', cell', -, all', -⟩
         · exact absurd (cell.symm.trans single.2.1) (Option.some_ne_none _)
         · rw [cell] at cell'
           cases cell'
           exact alone h' _ (all' k small).2
-  · rintro byte value single ⟨_, ⟨-, old | now | dirty⟩ | ⟨-, dirty⟩ | ⟨-, -, old⟩⟩
-    · exact coherent.behind byte value single old
+  · rintro h wave address size cells j small ⟨value, missed, other, awaits⟩ k small'
+    have other' : h = g → op.StoresAt .global (address + k) → wave ≠ i ∨ op ∈ (m.wave g i).flat :=
+      fun same stores => other same (whole cells k small' stores.writes j small)
+    rcases missed with old | ⟨same, stores⟩
+    · obtain ⟨value', old⟩ := coherent.late h wave address size cells j small ⟨value, old⟩ k small'
+      exact ⟨value', .inl old, other', awaits⟩
+    · exact ⟨value, .inr ⟨same, whole cells j small stores.writes k small'⟩, other', awaits⟩
+  · rintro byte value single ⟨_, ⟨-, -, old | now | dirty⟩ | ⟨-, dirty⟩ | ⟨-, -, old⟩⟩
+    · exact coherent.behind byte value single ⟨_, old⟩
     · exact now ▸ global byte single
     · rcases coherent.dirty _ byte value dirty with ⟨-, -, own⟩ | ⟨_, _, _, _, cell, -⟩
       · exact .inr own
@@ -2133,7 +2169,7 @@ theorem ValidWith.coherent_complete [DecidableEq Group] {g i n interval op} {m :
     · rcases coherent.dirty _ byte value dirty with ⟨-, -, own⟩ | ⟨_, _, _, _, cell, -⟩
       · exact .inr own
       · exact absurd (cell.symm.trans single.2.1) (Option.some_ne_none _)
-    · exact coherent.behind byte value single old
+    · exact coherent.behind byte value single ⟨_, old⟩
 
 /-- What a valid operation does to the joint word of a byte. A word that holds a listed value keeps
 one, and a store to the word leaves one. -/
@@ -2308,9 +2344,10 @@ theorem WaveInv.complete {g i interval n recent now now' old old'} {w : Wave}
 
 theorem Inv.initial [Fintype Group] : Inv P C path (fun _ => 0) (fun _ _ => 0) start := by
   refine ⟨fun g i => ?_, fun byte _ => .inl (congrFun V.global_start byte).symm,
-    fun g byte _ => .inl (.inl (congrFun (V.lds_start g) byte).symm), fun cache g byte value _ h =>
+    fun g byte _ => .inl (.inl (congrFun (V.lds_start g) byte).symm), fun cache g byte value _ _ h =>
       absurd h (V.stale_start cache g byte value), ⟨fun byte => (Machine.settled_of_stale V.stale_start byte).tidy,
       fun h byte value dirty => ((Machine.settled_of_stale V.stale_start byte).1 h value dirty).elim,
+      fun h wave address size _ j _ ⟨value, old⟩ => (V.stale_start _ h _ value old).elim,
       fun byte value _ old => .inl (((Machine.settled_of_stale V.stale_start byte).2 value old).trans (congrFun V.global_start byte).symm)⟩,
     fun byte g i _ => ?_,
     fun word kind aligned sum => ?_⟩
@@ -2407,9 +2444,8 @@ theorem Inv.replace [Fintype Group] {interval n} {m m' : Machine Group waves}
     (value : ∀ h space byte, P.Sole C h (interval h) space byte → m'.memory h space byte = m.memory h space
         byte ∨
       m'.memory h space byte = P.target h (interval h) space byte)
-    (stale : ∀ cache h byte value, m'.stale cache h byte value →
-      (m.stale cache h byte value ∨ m.Held h byte value) ∨ m.behind byte value ∨ (∃ h', m.dirty h' byte value) ∨
-        value = m'.global byte)
+    (stale : ∀ cache h byte value, cache = .scalar ∨ cache = .vector → m'.stale cache h byte value →
+      m.stale cache h byte value ∨ m.Held h byte value)
     (coherent : Coherent P C m')
     (solo : ∀ byte h j, C.solo byte = some (h, j) → SoloInv P path byte h j
       (Function.update n g (Function.update (n g) i n') h j) m')
@@ -2445,7 +2481,7 @@ theorem Inv.replace [Fintype Group] {interval n} {m m' : Machine Group waves}
         · rw [Function.update_of_ne group]
       rwa [other]
   refine ⟨fun h j => ?_, global, lds,
-    fun cache h byte v plain old => ?_, coherent, solo, sum⟩
+    fun cache h byte v loads plain old => ?_, coherent, solo, sum⟩
   · rw [wave]
     by_cases group : h = g
     · subst group
@@ -2455,12 +2491,9 @@ theorem Inv.replace [Fintype Group] {interval n} {m m' : Machine Group waves}
         exact (inv.wave h j).advance (advances h) rfl
     · simp only [Function.update_of_ne group]
       exact (inv.wave h j).advance (advances h) rfl
-  · rcases stale cache h byte v old with (old | held) | old | ⟨h', dirty⟩ | now
-    · exact inv.stale cache h byte v plain old
+  · rcases stale cache h byte v loads old with old | held
+    · exact inv.stale cache h byte v loads plain old
     · exact (inv.coherent.held plain held).elim (· ▸ inv.global byte plain) id
-    · exact inv.coherent.behind byte v plain old
-    · exact (inv.coherent.held (g := h') plain (.inr (.inr ⟨h', dirty⟩))).elim (· ▸ inv.global byte plain) id
-    · exact now ▸ global byte plain
 
 /-- Steps the machine can still take. -/
 def total [Fintype Group] (path : Path Group waves) (n : Group → Fin waves → Nat)
@@ -2636,7 +2669,7 @@ theorem Inv.loads [Fintype Group] {interval n} {m : Machine Group waves}
       exact old _ (.inl held)
   · rcases fixed with ⟨-, same⟩ | ⟨vector, -, -, old, -⟩
     · rw [global] at same plain ⊢
-      exact (inv.stale _ _ _ _ plain cached).elim (·.trans same.symm) id
+      exact (inv.stale _ _ _ _ (by cases op <;> simp [Pending.cache]) plain cached).elim (·.trans same.symm) id
     · refine old _ ?_
       rw [vector] at cached
       rw [global]
@@ -2691,9 +2724,8 @@ theorem Inv.complete [Fintype Group] {interval n} {m : Machine Group waves}
     rintro _ byte sole rfl stores
     rw [← here]
     exact settles byte stores sole
-  have stale : ∀ cache h byte value, (m.complete g i op rest result).stale cache h byte value →
-      (m.stale cache h byte value ∨ m.Held h byte value) ∨ m.behind byte value ∨ (∃ h', m.dirty h' byte value) ∨
-        value = (m.complete g i op rest result).global byte := fun _ _ _ _ old => Machine.stale_complete old
+  have stale : ∀ cache h byte value, cache = .scalar ∨ cache = .vector → (m.complete g i op rest result).stale cache h byte value →
+      m.stale cache h byte value ∨ m.Held h byte value := fun _ _ _ _ loads old => Machine.stale_complete loads old
   have cached : ∀ h space byte value, (m.complete g i op rest result).old h space byte value →
       m.old h space byte value ∨ value = m.memory h space byte ∨
         value = (m.complete g i op rest result).memory h space byte := by
@@ -2779,15 +2811,20 @@ theorem Inv.complete [Fintype Group] {interval n} {m : Machine Group waves}
         | global =>
           have now := (holds.agree (inv.lands V member allowed .global) (m.memory g .global) plain nofun).2.2 writes
           rw [← here] at now
-          rcases old with (same | ⟨clean, -⟩ | ⟨h, dirty⟩) | cached
+          rcases old with (same | (⟨-, other, -⟩ | ⟨cleans, -⟩ | ⟨silent, -⟩) | ⟨h, dirty⟩) | cached
           · exact same.trans now
-          · exact (clean _ (.inl ⟨rfl, writes, rfl⟩)).elim
+          · exact absurd rfl other
+          · have action := cleans.1
+            subst action
+            obtain ⟨_, member, _⟩ := writes
+            cases member
+          · exact absurd writes.writes silent
           · rcases dirty with ⟨-, -, same⟩ | ⟨dirty, -⟩
             · exact same.trans now
             · rcases inv.coherent.dirty h byte value dirty with ⟨-, -, own⟩ | ⟨_, _, _, _, cell, -⟩
               · exact own
               · exact absurd (cell.symm.trans plain.2.1) (Option.some_ne_none _)
-          · exact absurd ⟨rfl, rfl, .inl writes⟩ cached.2
+          · exact absurd ⟨rfl, writes⟩ cached.2.1
         | lds => exact old.elim
     · rw [here]
       exact .inr ((V.land_rests (inv.wave g i).bound issued holds (inv.lands V member allowed .global)
@@ -3126,7 +3163,7 @@ theorem Inv.follow [Fintype Group] {interval n} {m m' : Machine Group waves}
         simp only [left, Machine.setWave_other _ _ here, point]
     refine ⟨_, inv.replace g i rfl new (fun _ => ⟨fun _ _ _ => ⟨id, fun _ => .inl⟩,
         fun _ _ => id, fun _ _ _ _ => rfl⟩) (fun op member => .inl (issue.keeps member))
-      (fun _ _ _ _ => .inl rfl) (fun _ _ _ _ old => .inl (.inl old)) (inv.coherent.of_same rfl rfl) (fun byte h j owner => ?_)
+      (fun _ _ _ _ => .inl rfl) (fun _ _ _ _ _ => .inl) (inv.coherent.of_same rfl rfl) (fun byte h j owner => ?_)
       (fun word kind aligned sum => by
         simp only [parts]; exact inv.sum word kind aligned sum),
         total_setWave_lt g i rfl less, fun h j => ?_, fun h byte mixed _ settled => ?_⟩

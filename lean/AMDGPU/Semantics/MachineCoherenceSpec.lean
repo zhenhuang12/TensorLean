@@ -43,22 +43,36 @@ def OldValueExpected : Prop :=
       ∀ byte, op.WritesAt .global byte → m₂.found h op result .global byte = m.global byte
 
 /-- With a write-back of the storing workgroup, whichever of its waves issues it, every workgroup finds the stored byte
-from then on until the next operation that writes it. Nobody else may have a store to the byte that is not written back. -/
+from then on until the next operation that writes it. Nobody else may have a store to the byte that is not written back.
+The write-back is issued after the store has completed, or it follows the store in the same wave. A flat store does not
+complete in order, so it has to be waited for in both cases. -/
 def WriteBackExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (program : Program) (m m₁ m₂ m₃ m₄ : Machine Group waves) (g : Group)
     (i j : Fin waves) (store : Pending) (byte : Nat), store.StoresAt .global byte →
-    (∀ h value, m.dirty h byte value → h = g) → m.Finishes m₁ g i store → Undisturbed program byte m₁ m₂ →
+    (∀ h value, m.dirty h byte value → h = g) → m.Finishes m₁ g i store →
+    (i = j ∧ store ∉ (m.wave g i).flat ∧ Undisturbed program byte m₁ m₂ ∨
+      ∃ start issued, start.Launched ∧ Reachable program start m₁ ∧ Undisturbed program byte m₁ issued ∧ .cacheControl .writeBack ∉ (issued.wave g j).outstanding ∧
+        Undisturbed program byte issued m₂) →
     m₂.Finishes m₃ g j (.cacheControl .writeBack) → Undisturbed program byte m₃ m₄ →
     m₄.Settled byte ∧ m₄.global byte = m₁.global byte ∧
     ∀ h op result, m₄.Allows h op result → m₄.found h op result .global byte = m₁.global byte
 
-/-- A plain load of another workgroup needs its own invalidation too. After it, and after the write-back, a load finds the
-stored byte or that of a store which is still outstanding. -/
+/-- A store of another wave that completes while the write-back is outstanding may be missed. Its value is then still
+not written back after the write-back has completed. -/
+def LateStoreExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (m m₁ m₂ : Machine Group waves) (g : Group) (i j : Fin waves) (store : Pending)
+    (byte : Nat), i ≠ j → store.StoresAt .global byte → .cacheControl .writeBack ∈ (m.wave g j).outstanding →
+    m.Finishes m₁ g i store → m₁.Finishes m₂ g j (.cacheControl .writeBack) → m₂.dirty g byte (m₂.global byte)
+
+/-- A plain load of another workgroup needs its own invalidation too, issued after the write-back. From its completion on,
+a load finds the stored byte or that of a store which is still outstanding. -/
 def InvalidateExpected : Prop :=
-  ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (program : Program) (m m₁ m₂ : Machine Group waves) (h : Group)
-    (j : Fin waves) (byte : Nat), m.Settled byte → m.Finishes m₁ h j (.cacheControl .invalidate) →
-    Undisturbed program byte m₁ m₂ → ∀ value, m₂.Visible h .vector .global byte value →
-      value = m.global byte ∨ ∃ g i, ∃ op ∈ (m₂.wave g i).outstanding, op.Early .global byte value
+  ∀ (Group : Type) [DecidableEq Group] (waves : Nat) (program : Program) (start issued m m₁ m₂ : Machine Group waves) (h : Group)
+    (j : Fin waves) (byte : Nat), start.Launched → Reachable program start issued → issued.Settled byte →
+    .cacheControl .invalidate ∉ (issued.wave h j).outstanding → Undisturbed program byte issued m →
+    m.Finishes m₁ h j (.cacheControl .invalidate) → Undisturbed program byte m₁ m₂ →
+    ∀ value, m₂.Visible h .vector .global byte value →
+      value = issued.global byte ∨ ∃ g i, ∃ op ∈ (m₂.wave g i).outstanding, op.Early .global byte value
 
 /-- Without the invalidation the load may return any byte that was there before, whatever the writer did. -/
 def OldLoadExpected : Prop :=
@@ -116,5 +130,32 @@ def SampleExpected : Prop :=
   (∀ value, Found (sampleControl 0 .writeBack) value ↔ value = 1) ∧
   (∀ g value, Found (sampleControl g .invalidate) value ↔ value = 0 ∨ value = 1) ∧
   ∀ value, Found (sampleControl 1 .writeBack) value ↔ value = 0 ∨ value = 1
+
+/-! ### Two write-backs of two workgroups, as `hidden_atomic` and `mixed_older` run them -/
+
+/-- Wave 0 of `g` completes `op` in the order of its lanes. -/
+def after (m : Machine (Fin 2) 1) (g : Fin 2) (op : Pending) : Machine (Fin 2) 1 :=
+  m.complete g 0 op (m.wave g 0) (m.coherent g op)
+
+/-- Workgroup 1 stores 1 and workgroup 0 stores 2. Workgroup 1 writes back, then workgroup 0. Workgroup 0 stores 3. -/
+def sampleHidden : Machine (Fin 2) 1 :=
+  after (after (after (after (after sampleStart 1 (.store .global [(0, 1)])) 0 (.store .global [(0, 2)])) 1 (.cacheControl .writeBack)) 0
+    (.cacheControl .writeBack)) 0 (.store .global [(0, 3)])
+
+/-- Workgroup 1 may find its own value, the one that the other workgroup has written back over it, or the last one. The value from
+before its own store is gone. -/
+def HiddenExpected : Prop := ∀ value, Found sampleHidden value ↔ value = 1 ∨ value = 2 ∨ value = 3
+
+/-- Workgroup 1 stores `0x010101` and workgroup 0 stores `0x020202`. Workgroup 0 writes back, then workgroup 1. Workgroup 0 stores 3
+to byte 1. -/
+def sampleMixed : Machine (Fin 2) 1 :=
+  after (after (after (after (after sampleStart 1 (.store .global [(0, 0x010101)])) 0 (.store .global [(0, 0x020202)])) 0
+    (.cacheControl .writeBack)) 1 (.cacheControl .writeBack)) 0 (.nstore .global false [(1, 3)])
+
+/-- The dispatch may leave `0x010101`, `0x010301` and `0x020302`. The model allows `0x020102` as well. Bytes 0 and 2 were last stored
+together by each workgroup, so they always come from the same one. -/
+def MixedExpected : Prop :=
+  ∀ a b c, (∃ memory, sampleMixed.Leaves memory ∧ memory 0 = a ∧ memory 1 = b ∧ memory 2 = c) ↔
+    (a = 1 ∨ a = 2) ∧ (b = 1 ∨ b = 3) ∧ c = a
 
 end AMDGPU.Machine
