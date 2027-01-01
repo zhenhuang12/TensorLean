@@ -72,17 +72,17 @@ def WritesLand : Prop :=
             (a.delta.toNat + 4 * a.deltaIndex t : Int) ≤ entry.1 + 4 * part ∧
             (entry.1 + min op.size (4 * part + 4) : Int) ≤ a.delta.toNat + 4 * a.deltaIndex t + 4
 
-/-- In every reachable state the outstanding operations stay inside the launch's memory, and every
-byte outside the active `Delta` entries has its initial value. Any `count` words apart from those
+/-- In every reachable state the outstanding operations stay inside the launch's memory. Every byte
+outside the active `Delta` entries has its initial value, in whatever order the L2 caches are written back from there. Any `count` words apart from those
 entries, such as the dQ accumulator, are therefore kept, although the kernel does not receive them. -/
 def FrameAndFootprint : Prop :=
   EveryLaunch target words descriptor kernargs num_warps shared
     fun program grid a kernarg start => ∀ m, Machine.Reachable program start m →
       (∀ g i, ∀ op ∈ (m.wave g i).outstanding, op.Allowed (access shared a grid kernarg)) ∧
-      (∀ byte, ¬Written a grid byte → m.global byte = start.global byte) ∧
+      ∀ memory, m.Leaves memory → (∀ byte, ¬Written a grid byte → memory byte = start.global byte) ∧
       ∀ accumulator count,
         (∀ byte, accumulator ≤ byte → byte < accumulator + 4 * count → ¬Written a grid byte) →
-        ∀ k < count, m.global.read (accumulator + 4 * k) = start.global.read (accumulator + 4 * k)
+        ∀ k < count, memory.read (accumulator + 4 * k) = start.global.read (accumulator + 4 * k)
 
 end
 
@@ -93,7 +93,8 @@ def _root_.AMDGPU.AITER.BwdPreprocess.DotTree.exact {R : Type} [Add R] [Mul R] (
   | .fused d rest => x d * y d + rest.exact x y
   | .sum left right => left.exact x y + right.exact x y
 
-/-- An entry holds the rounded evaluation of a sum that is `∑ d, Out[d] * DO[d]` exactly, except
+/-- In what the dispatch leaves in memory, in whatever order the L2 caches are written back after it, an
+entry holds the rounded evaluation of a sum that is `∑ d, Out[d] * DO[d]` exactly, except
 that a NaN may have other bits, and the code object meets the specification of the source. -/
 def FinalValues (target : Target) (words descriptor : List Nat) (kernargs : List (Nat × Nat))
     (num_warps shared : Nat) : Prop :=
@@ -101,7 +102,7 @@ def FinalValues (target : Target) (words descriptor : List Nat) (kernargs : List
     deltaTree.exact x y = ∑ d : Fin 128, x d * y d) ∧
   (EveryLaunch target words descriptor kernargs num_warps shared
     fun program grid a _ start => ∀ m, Machine.Reachable program start m → m.Finished →
-      ∀ t : Row grid, a.Active t → F32.SameNumber (m.global.read (a.deltaAddress t))
+      ∀ memory, m.Leaves memory → ∀ t : Row grid, a.Active t → F32.SameNumber (memory.read (a.deltaAddress t))
         (deltaTree.eval target (fun d => bf16 start.global (a.outAddress t + 2 * d))
           (fun d => bf16 start.global (a.dOutAddress t + 2 * d)))) ∧
   Source.Verified target words descriptor kernargs num_warps shared
@@ -117,11 +118,11 @@ def WriteErrorsFit (target : Target) (words descriptor : List Nat) (kernargs : L
     (num_warps shared : Nat) : Prop :=
   EveryLaunch target words descriptor kernargs num_warps shared
     fun program grid a _ start => ∀ m, Machine.Reachable program start m → m.Finished →
-      ∀ t : Row grid, a.Active t → ∀ p q : Fin 128 → ℚ,
+      ∀ memory, m.Leaves memory → ∀ t : Row grid, a.Active t → ∀ p q : Fin 128 → ℚ,
         (∀ d : Fin 128, F32.number? (bf16 start.global (a.outAddress t + 2 * d)) = some (p d)) →
         (∀ d : Fin 128, F32.number? (bf16 start.global (a.dOutAddress t + 2 * d)) = some (q d)) →
         (∀ d, |p d| ≤ Spec.Numerics.sigmaRange ∧ |q d| ≤ Spec.Numerics.sigmaRange) →
-        ∃ result, F32.number? (m.global.read (a.deltaAddress t)) = some result ∧
+        ∃ result, F32.number? (memory.read (a.deltaAddress t)) = some result ∧
           |result - ∑ d, p d * q d| ≤ 9 / 2 ^ 24 * ∑ d, |p d * q d| + 1 / 2 ^ 142 ∧
           |result - ∑ d, p d * q d| ≤ ptxRelative * |∑ d, p d * q d| + ptxAbsolute
 

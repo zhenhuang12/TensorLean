@@ -317,13 +317,13 @@ theorem part_fails {target : Target} {packed : Bool} {words descriptor : List Na
         omega⟩
     final_values := fun trees reduces => some .one fun firmware =>
       wrong firmware fun twos m holds reachable done p q left right small => by
-        obtain ⟨result, number, close, -⟩ := Goal.fits_of_eq (holds m reachable done row (row_active packed twos))
+        obtain ⟨result, number, close, -⟩ := Goal.fits_of_eq (holds m reachable done _ m.leaves_global row (row_active packed twos))
           ((launch 1 packed twos).entry_error le_rfl (reduces _) target row p q left right small)
         exact ⟨result, number, close⟩
     write_fits := some .one fun firmware =>
       wrong firmware fun twos m fits reachable done p q left right small => by
         obtain ⟨result, number, close, -⟩ :=
-          fits m reachable done row (row_active packed twos) p q left right small
+          fits m reachable done _ m.leaves_global row (row_active packed twos) p q left right small
         exact ⟨result, number, close⟩ }
 
 end Exceeded

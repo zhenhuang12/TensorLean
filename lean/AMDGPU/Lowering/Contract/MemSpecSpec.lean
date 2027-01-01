@@ -127,7 +127,7 @@ def ReadCellExpected : Prop :=
 
 /-- What a verified copy kernel gives for any interleaving of any launch on any firmware: the wait
 states of the target, no fault, no race but stores of one number to an LDS cell, an end, and at every end the copy with all other bytes
-unchanged. -/
+unchanged, in whatever order the L2 caches are written back. -/
 def VerifiedExpected : Prop :=
   ∀ (target : Target) (program : Program) (entry : ℕ), copyKernel.Verified ℚ target program entry →
     ∀ (L : Dispatch) (before : Memory) (n : ℕ), copySize L = n → copyKernel.pre ℚ L before →
@@ -136,9 +136,9 @@ def VerifiedExpected : Prop :=
       (∃ m, Machine.Reachable program start m ∧ m.Finished) ∧
       ∀ m, Machine.Reachable program start m → m.Harmless ∧
         (∀ g i, ¬(m.wave g i).Faulty program (copyKernel.access ℚ L before)) ∧
-        (m.Finished →
-          (∀ i < n, m.global.read (address L 0 + 4 * i) = before.read (address L 8 + 4 * i)) ∧
-          ∀ byte, ¬InRange (address L 0) (4 * n) byte → m.global byte = before byte)
+        (m.Finished → ∀ memory, m.Leaves memory →
+          (∀ i < n, memory.read (address L 0 + 4 * i) = before.read (address L 8 + 4 * i)) ∧
+          ∀ byte, ¬InRange (address L 0) (4 * n) byte → memory byte = before byte)
 
 /-- A program that ends at once. -/
 def exitProgram : Program := fun _ => some (.endpgm, 1)

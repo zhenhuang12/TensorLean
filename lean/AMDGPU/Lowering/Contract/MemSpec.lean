@@ -562,10 +562,12 @@ theorem verified_expected : VerifiedExpected := by
   obtain ⟨spaced, finishes, states⟩ := Machine.meets_expected _ _ _ _ _ _ _ _ _
     (verified.correct firmware L before launch waves start starts)
   refine ⟨spaced, finishes, fun m reached => ?_⟩
-  obtain ⟨fine, harmless, -, result⟩ := states m reached
-  refine ⟨harmless fun _ => id, fine, fun done => ?_⟩
-  exact ⟨(post_expected L before m.global n size).mp (result done).1,
-    (footprint_expected L before m.global n size).2.2.2.mp (result done).2⟩
+  obtain ⟨fine, harmless, -⟩ := states m reached
+  refine ⟨harmless fun _ => id, fine, fun done memory left => ?_⟩
+  have result := Machine.meets_leaves_expected _ _ _ _ _ _ _ _ _ (verified.correct firmware L before launch waves start starts)
+    m reached done memory left
+  exact ⟨(post_expected L before memory n size).mp result.1,
+    (footprint_expected L before memory n size).2.2.2.mp result.2⟩
 
 /-- States of a program that ends at once: memory is untouched and each wave is about to end or has
 ended. -/

@@ -136,9 +136,9 @@ theorem Object.terminates : ∃ bound, (∀ (run : ℕ → Machine L.Group waves
   exact ⟨bound, correct.terminates, correct.progress⟩
 
 theorem Object.frame : ∀ m, Machine.Reachable (Decode.program object.entries) start m → m.Finished →
-    object.spec.frame ℝ L before m.global := by
+    ∀ memory, m.Leaves memory → object.spec.frame ℝ L before memory := by
   obtain ⟨_, -, correct⟩ := object.meets_frame facts once pre start starts
-  exact correct.result
+  exact correct.leaves
 
 end
 

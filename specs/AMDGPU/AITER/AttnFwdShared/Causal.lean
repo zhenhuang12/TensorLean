@@ -53,10 +53,10 @@ theorem Object.causal_terminates : ∃ bound, (∀ (run : ℕ → Machine L.Grou
     ((Build.private_expected Build.square privateBytes L before).2.2.2 _ _ _ _ starts)
 
 theorem Object.causal_frame : ∀ m, Machine.Reachable (Decode.program object.entries) start m → m.Finished →
-    (object.causalSpec privateBytes).frame ℝ L before m.global :=
-  fun m reached finished => ((Causal.dense_expected _ _ L before).2.2 _).mpr
+    ∀ memory, m.Leaves memory → (object.causalSpec privateBytes).frame ℝ L before memory :=
+  fun m reached finished memory left => ((Causal.dense_expected _ _ L before).2.2 _).mpr
     (object.frame facts once ((Causal.dense_expected _ _ L before).1.mp pre)
-      ((Build.private_expected Build.square privateBytes L before).2.2.2 _ _ _ _ starts) m reached finished)
+      ((Build.private_expected Build.square privateBytes L before).2.2.2 _ _ _ _ starts) m reached finished memory left)
 
 end
 
@@ -143,34 +143,35 @@ theorem Object.stores_zero (once : object.StoresOnce) (privateBytes : ℕ) (few 
     (result := fun after => ∀ b h i : ℕ, b < L.groups.z → h < 2 → i < 128 → ∃ address : ℕ,
       (address : ℤ) = lseCell L b h i ∧ after.read address = 0)
     fun launched place ready b h i batch head row => zeros_kept facts zero launched place ready batch head row (by omega)
-  obtain ⟨-, ends, each⟩ := Machine.meets_expected _ _ _ _ _ _ _ _ _ meets
-  have cells {m} (reached : Machine.Reachable (Decode.program object.entries) start m) (finished : m.Finished) {sizes : Sizes}
+  obtain ⟨-, ends, -⟩ := Machine.meets_expected _ _ _ _ _ _ _ _ _ meets
+  have cells {m} (reached : Machine.Reachable (Decode.program object.entries) start m) (finished : m.Finished) {memory}
+      (left : m.Leaves memory) {sizes : Sizes}
       {state input} (holds : (object.causalSpec privateBytes).Holds ℝ L before sizes state input) (b : Fin sizes.batch)
       (h : Fin (sizes.keyHeads * sizes.group)) (i : Fin sizes.queries) (small : i.val < 128) :
-      ∃ address : ℕ, (address : ℤ) = lseCell L b.val h.val i.val ∧ m.global.read address = 0 := by
+      ∃ address : ℕ, (address : ℤ) = lseCell L b.val h.val i.val ∧ memory.read address = 0 := by
     obtain ⟨-, -, -, same⟩ := sizes_pos holds
     obtain ⟨keyHeads, group, -⟩ := sizes_of (Causal.holds_dense _ holds)
     have two : sizes.keyHeads * sizes.group = 2 := by rw [keyHeads, group, object.share.heads]
-    exact (each m reached).2.2.2 finished b h i (same ▸ b.isLt) (two ▸ h.isLt) small
+    exact Machine.meets_leaves_expected _ _ _ _ _ _ _ _ _ meets m reached finished memory left b h i (same ▸ b.isLt) (two ▸ h.isLt) small
   have cell {memory : Memory} (b h i : ℤ) : eval (𝕜 := ℝ) (.ofVars (Causal.vars (dense object.share object.queries object.keys object.divide))) L memory
       (.add (.var "LSE") (.add (.add (.mul (.lit b) (.var "stride_lse_z")) (.mul (.lit h) (.var "stride_lse_h")))
         (.mul (.lit i) (.var "stride_lse_m")))) = some (.pointer (lseCell L b h i) (.float .fp32)) :=
     (Causal.eval_same (Causal.agree _) _ rfl).trans (eval_lse b h i)
-  refine ⟨ends, fun m reached finished => ⟨fun sizes state input holds b h i small => ?_, fun post => ?_⟩⟩
-  · obtain ⟨address, at_, read⟩ := cells reached finished holds b h i small
+  refine ⟨ends, fun m reached finished memory left => ⟨fun sizes state input holds b h i small => ?_, fun post => ?_⟩⟩
+  · obtain ⟨address, at_, read⟩ := cells reached finished left holds b h i small
     exact ⟨address, (cell _ _ _).trans (by rw [at_]), read⟩
   · obtain ⟨sizes, ⟨⟩, input, holds⟩ := pre.holds
     obtain ⟨batch, heads, rows, -⟩ := sizes_pos holds
     let b : Fin sizes.batch := ⟨0, batch⟩
     let h : Fin (sizes.keyHeads * sizes.group) := ⟨0, heads⟩
     let i : Fin sizes.queries := ⟨0, by omega⟩
-    obtain ⟨address, at_, read⟩ := cells reached finished holds b h i (show 0 < 128 by decide)
+    obtain ⟨address, at_, read⟩ := cells reached finished left holds b h i (show 0 < 128 by decide)
     have right := post sizes () input holds
       (((Causal.spec (𝕜 := ℝ) sizes.batch sizes.keyHeads sizes.group sizes.headDim sizes.queries sizes.keys).Layout.get rfl).outputs[1]'(show 1 < 2 by decide))
       (List.mem_filter.mpr ⟨List.getElem_mem _, rfl⟩)
     have top := causal_top input b h i (blind holds b i (show 0 < 128 by decide))
     refine not_top right (i := (⟨b, h, i, ()⟩ : (_ : Fin sizes.batch) × (_ : Fin (sizes.keyHeads * sizes.group)) ×
-      (_ : Fin sizes.queries) × Unit)) ((congrArg (deref m.global) (cell (memory := m.global) b.val h.val i.val)).trans ?_) ?_
+      (_ : Fin sizes.queries) × Unit)) ((congrArg (deref memory) (cell (memory := memory) b.val h.val i.val)).trans ?_) ?_
     · rw [← at_]
       exact read_zero read
     · exact (srcValue_upperExtendedReal _).trans (congrArg (fun y : WithTop ℝ => some (SrcValue.real (WithBot.some y))) top)
@@ -187,6 +188,6 @@ theorem not_verified {build : Build} {privateBytes zeros : ℕ} {program : Progr
   obtain ⟨⟨m, reached, finished⟩, each⟩ := (wrong.2 .plain L before pre).2 _ _ starts
   have meets := verified.correct .plain L before pre _ _ starts
   obtain ⟨_, -, correct⟩ := meets
-  exact (each m reached finished).2 (correct.result m reached finished).1
+  exact (each m reached finished _ m.leaves_global).2 (correct.result m reached finished).1
 
 end AMDGPU.AITER.AttnFwdShared

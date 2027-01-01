@@ -67,21 +67,22 @@ def WritesLand : Prop :=
         ∃ b h r, x.Row b h r ∧ a.dq.toNat + x.storeExact b h r ≤ entry.1 ∧
           entry.1 + op.size ≤ a.dq.toNat + x.storeExact b h r + 2 * x.headDim
 
-/-- In every reachable state the outstanding operations stay inside the launch's memory, and every
-byte outside dQ's rows has its initial value. -/
+/-- In every reachable state the outstanding operations stay inside the launch's memory. Every byte
+outside dQ's rows has its initial value, in whatever order the L2 caches are written back from there. -/
 def FrameAndFootprint : Prop :=
   EveryLaunch target words descriptor fun program x a kernarg start =>
     ∀ m, Machine.Reachable program start m →
       (∀ g i, ∀ op ∈ (m.wave g i).outstanding, op.Allowed (access x a kernarg)) ∧
-      ∀ byte, ¬Written x a byte → m.global byte = start.global byte
+      ∀ memory, m.Leaves memory → ∀ byte, ¬Written x a byte → memory byte = start.global byte
 
-/-- At the end every element of dQ is `convert` of its element of the accumulator. -/
+/-- In what the dispatch leaves in memory, in whatever order the L2 caches are written back after it, every
+element of dQ is `convert` of its element of the accumulator. -/
 def FinalValues (convert : Word → BitVec 16) : Prop :=
   EveryLaunch target words descriptor fun program x a _ start =>
-    ∀ m, Machine.Reachable program start m → m.Finished →
+    ∀ m, Machine.Reachable program start m → m.Finished → ∀ memory, m.Leaves memory →
       ∀ b h i d, x.Row b h i → d < x.headDim →
-        m.global (a.dq.toNat + x.storeExact b h i + 2 * d + 1) ++
-          m.global (a.dq.toNat + x.storeExact b h i + 2 * d) =
+        memory (a.dq.toNat + x.storeExact b h i + 2 * d + 1) ++
+          memory (a.dq.toNat + x.storeExact b h i + 2 * d) =
           convert (start.global.read (a.accumulator.toNat + x.loadExact b h i + 4 * d))
 
 /-- Every number of the accumulator that BF16 can hold after rounding. -/
@@ -94,9 +95,9 @@ def InRange (x : Input) (a : Args) (memory : Memory) : Prop :=
 rounded once. -/
 def WriteErrorsFit : Prop :=
   EveryLaunch target words descriptor fun program x a _ start =>
-    ∀ m, Machine.Reachable program start m → m.Finished → InRange x a start.global →
+    ∀ m, Machine.Reachable program start m → m.Finished → ∀ memory, m.Leaves memory → InRange x a start.global →
       ConvertsTo x x.batch x.heads x.headDim (fun b => x.length b) a.accumulator.toNat a.dq.toNat
-        start.global m.global
+        start.global memory
 
 end
 
