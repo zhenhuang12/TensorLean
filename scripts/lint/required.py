@@ -253,6 +253,7 @@ REQUIRED = [
 
 # `lean` and `instr` rows of `coverage.tsv` with a difference, and their classes. They hold for both targets.
 ROWS = {
+    "bfe": "exact-values",
     "cvt": "exact-values",
     "cvtFromF8x2": "exact-values",
     "cvtPack": "exact-values",
@@ -262,7 +263,11 @@ ROWS = {
     "ffmaMix": "exact-values",
     "fmax3": "exact-values",
     "fsetp": "exact-values",
+    "ibin": "exact-values",
+    "mmaSync": "exact-values",
     "redux": "exact-values",
+    "setp": "exact-values",
+    "shr": "exact-values",
     "wgmma": "exact-values",
 }
 

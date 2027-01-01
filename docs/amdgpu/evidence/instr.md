@@ -6,14 +6,14 @@
 
 | 状态 | 含义 | 行数 |
 | --- | --- | --- |
-| 已登记 | 命题、证明和设备用例经独立复核，清单为 `pass` | 38 |
-| 待复审 | 有命题、证明和设备用例，尚未复核 | 15 |
-| 待登记 | 有命题和证明，复核未通过或尚未复核，或依赖[须修正的内存模型](memory-model.md) | 15 |
-| 部分 | 有证明，仍缺表中所列子义务 | 9 |
+| 已登记 | 命题、证明和设备用例经独立复核，清单为 `pass` | 33 |
+| 待复审 | 有命题、证明和设备用例，尚未复核 | 16 |
+| 待登记 | 有命题和证明，复核未通过或尚未复核，或依赖[须修正的内存模型](memory-model.md) | 20 |
+| 部分 | 有证明，仍缺表中所列子义务 | 8 |
 | 替代 | gfx942 和 gfx950 没有对应机制，该行给证书的保证已有用其他指令实现的命题和证明，尚缺的部分列在表中，依据见 [skips](skips) | 14 |
 | 无对应 | 没有对应机制，也没有给出全部保证的证明，由用户决定处理方式 | 8 |
 
-登记内容在 [instructions.py](../../../scripts/lint/instructions.py)，清单状态以 `coverage.tsv` 为准。其余 61 行为 `todo`。
+登记内容在 [instructions.py](../../../scripts/lint/instructions.py)，清单状态以 `coverage.tsv` 为准。其余 66 行为 `todo`。
 
 ## 约定
 
@@ -59,11 +59,11 @@
 
 | 行 | PTX 行为 | AMD 对应 | gfx942 与 gfx950 | 命题 | 缺少与说明 | 硬件用例 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `ibin` | add、sub、mul.lo、mul.hi、div、rem、min、max、max.relu、and、or、xor，宽度 8 至 128，回绕。除零与 `MIN / -1` 为 UB | `v_add_u32`、`v_sub_u32`、`v_mul_lo_u32`、`v_mul_hi_*`、`v_min_*`、`v_max_*`、`v_and`、`v_or`、`v_xor`。除法无单条指令，LLVM 展开为浮点倒数加校正 | 相同 | `BinaryExpected`、`DivideExpected`、`NarrowCodeExpected`、`NarrowValueExpected`、`NarrowBinaryExpected`、`QuadPlainExpected`、`QuadSignFreeExpected`、`QuadChoiceExpected`、`QuadHighExpected` | 8 与 16 位的十种运算由 `NarrowBinaryExpected` 给出整段序列，含 `mul.hi`。PTX 对除数为零和 `MIN / -1` 未定义。PtxSem 对无位表示的浮点值另有规则，AMD 命题按位陈述 | `v_add_u32` `v_sub_u32` `v_mul_lo_u32` `v_mul_hi_*` `v_min_*` `v_max_*` `v_and_b32` `v_or_b32` `v_xor_b32` `v_addc_co_u32` `v_subb_co_u32` `value_quad_add` `value_quad_sub` `value_quad_mullo` `value_quad_mulhi_*` `value_quad_min_*` `value_quad_max_*` `value_quad_maxrelu_*` `value_narrow_*` `divide_*` | 已登记 |
+| `ibin` | add、sub、mul.lo、mul.hi、div、rem、min、max、max.relu、and、or、xor，宽度 8 至 128，回绕。除零与 `MIN / -1` 为 UB | `v_add_u32`、`v_sub_u32`、`v_mul_lo_u32`、`v_mul_hi_*`、`v_min_*`、`v_max_*`、`v_and`、`v_or`、`v_xor`。除法无单条指令，LLVM 展开为浮点倒数加校正 | 相同 | `BinaryExpected`、`DivideExpected`、`NarrowCodeExpected`、`NarrowValueExpected`、`NarrowBinaryExpected`、`QuadPlainExpected`、`QuadSignFreeExpected`、`QuadChoiceExpected`、`QuadHighExpected` | 8 与 16 位的十种运算由 `NarrowBinaryExpected` 给出整段序列，含 `mul.hi`。PTX 对除数为零和 `MIN / -1` 未定义。PtxSem 对无位表示的浮点值另有规则，AMD 命题按位陈述 | `v_add_u32` `v_sub_u32` `v_mul_lo_u32` `v_mul_hi_*` `v_min_*` `v_max_*` `v_and_b32` `v_or_b32` `v_xor_b32` `v_addc_co_u32` `v_subb_co_u32` `value_quad_add` `value_quad_sub` `value_quad_mullo` `value_quad_mulhi_*` `value_quad_min_*` `value_quad_max_*` `value_quad_maxrelu_*` `value_narrow_*` `divide_*` | 待登记 |
 | `iun` | neg、abs、not，`abs` 的最小值为自身 | `v_sub_u32` 从 0 减，`v_max_i32` 与其相反数，`v_not_b32` | 相同 | `UnaryExpected`、`NarrowCodeExpected`、`NarrowValueExpected`、`QuadUnaryExpected` | PTX 类型 `w8` 至 `w128` 均有命题 | `v_not_b32` `v_sub_u32` `v_max_i32` `v_subb_co_u32`。窄类型另加 `v_bfe_u32` `v_bfe_i32` `value_quad_neg` `value_quad_abs_*` | 已登记 |
 | `shl` | 位移量不小于宽度时为 0 | `v_lshlrev_b32` 只用低 5 位，`v_lshlrev_b64` 只用低 6 位，需比较并选择 | 相同 | `ShiftLeftExpected`、`NarrowCodeExpected`、`NarrowValueExpected`、`QuadShiftExpected` | PtxSem 对无位表示的浮点值另有规则，AMD 命题按位陈述 | `v_lshlrev_b32` `v_lshlrev_b64` `v_lshlrev_b64_small` `v_cmp_lt_u32`。窄类型另加 `v_bfe_u32` `v_bfe_i32` `value_quad_shl` | 已登记 |
-| `shr` | 逻辑右移超宽为 0，算术右移超宽为符号 | `v_lshrrev_b32`、`v_ashrrev_i32`、`v_lshrrev_b64`、`v_ashrrev_i64`，算术移位先用 `v_min_u32` 限制位移量 | 相同 | `ShiftRightExpected`、`NarrowCodeExpected`、`NarrowValueExpected`、`QuadShiftExpected` | PtxSem 对无位表示的浮点值另有规则，AMD 命题按位陈述 | `v_lshrrev_b32` `v_ashrrev_i32` `v_lshrrev_b64` `v_ashrrev_i64` `v_min_u32`。窄类型另加 `v_bfe_u32` `v_bfe_i32` `value_quad_shr_*` | 已登记 |
-| `bfe` | 位置与长度各取低 8 位，字段在顶部截断 | `v_bfe_u32`、`v_bfe_i32`。位置与长度只取低 5 位，长度 32 得 0 | 相同 | `FieldExtractExpected`、`NarrowCodeExpected`、`NarrowValueExpected`、`QuadFieldExpected` | PtxSem 对无位表示的浮点值另有规则，AMD 命题按位陈述 | `v_lshrrev_b64` `v_ashrrev_i64` `v_lshlrev_b64` `v_min_u32` `v_sub_u32`。窄类型另加 `v_bfe_u32` `v_bfe_i32` `value_quad_bfe_*` | 已登记 |
+| `shr` | 逻辑右移超宽为 0，算术右移超宽为符号 | `v_lshrrev_b32`、`v_ashrrev_i32`、`v_lshrrev_b64`、`v_ashrrev_i64`，算术移位先用 `v_min_u32` 限制位移量 | 相同 | `ShiftRightExpected`、`NarrowCodeExpected`、`NarrowValueExpected`、`QuadShiftExpected` | PtxSem 对无位表示的浮点值另有规则，AMD 命题按位陈述 | `v_lshrrev_b32` `v_ashrrev_i32` `v_lshrrev_b64` `v_ashrrev_i64` `v_min_u32`。窄类型另加 `v_bfe_u32` `v_bfe_i32` `value_quad_shr_*` | 待登记 |
+| `bfe` | 位置与长度各取低 8 位，字段在顶部截断 | `v_bfe_u32`、`v_bfe_i32`。位置与长度只取低 5 位，长度 32 得 0 | 相同 | `FieldExtractExpected`、`NarrowCodeExpected`、`NarrowValueExpected`、`QuadFieldExpected` | PtxSem 对无位表示的浮点值另有规则，AMD 命题按位陈述 | `v_lshrrev_b64` `v_ashrrev_i64` `v_lshlrev_b64` `v_min_u32` `v_sub_u32`。窄类型另加 `v_bfe_u32` `v_bfe_i32` `value_quad_bfe_*` | 待登记 |
 | `bfi` | 把字段插入 `b` | 全 1 逻辑右移得到掩码，左移到位，再用 `v_bfi_b32` 选择。单条 `v_bfm_b32` 只取长度的低 5 位 | 相同 | `FieldInsertExpected`、`NarrowCodeExpected`、`NarrowValueExpected`、`QuadFieldExpected` | PTX 类型 `b32`、`b64` 和 `w128` 有整行命题。解析器对本行只接受 32 与 64 位，8 与 16 位没有整行命题 | `v_bfi_b32` `v_lshrrev_b32` `v_lshlrev_b32` `v_lshrrev_b64` `v_lshlrev_b64`。窄类型另加 `v_bfe_u32` `v_bfe_i32` `value_quad_bfi` | 已登记 |
 | `popc` | 置位数 | `v_bcnt_u32_b32`，64 位累加两次 | 相同 | `PopulationExpected`、`NarrowCodeExpected`、`NarrowValueExpected`、`QuadCountExpected` | PTX 类型 `w8` 至 `w128` 均有命题 | `v_bcnt_u32_b32`。窄类型另加 `v_bfe_u32` `v_bfe_i32`。`value_quad_popc` | 已登记 |
 | `clz` | 前导零数，输入 0 得宽度 | `v_ffbh_u32` 对 0 返回 -1，再与 32 取无符号最小 | 相同 | `CountZerosExpected`、`NarrowCodeExpected`、`NarrowValueExpected`、`QuadCountExpected` | PTX 类型 `b32`、`b64` 和 `w128` 有整行命题。解析器对本行只接受 32 与 64 位，8 与 16 位没有整行命题 | `v_ffbh_u32` `v_ffbh_u32_small` `v_min_u32`。窄类型另加 `v_bfe_u32` `v_bfe_i32` `value_quad_clz` | 已登记 |
@@ -81,7 +81,7 @@
 
 | 行 | PTX 行为 | AMD 对应 | gfx942 与 gfx950 | 命题 | 缺少与说明 | 硬件用例 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `setp` | 有符号与无符号整数比较 | `v_cmp_{lt,eq,le,gt,ne,ge}_{i32,u32}` | 相同 | `SetPredicateExpected`、`NarrowCodeExpected`、`NarrowValueExpected`、`QuadPredicateExpected` | PtxSem 对无位表示的浮点值另有规则，AMD 命题按位陈述 | `v_cmp_*_i32` `v_cmp_*_u32` `s_and_b64` `s_or_b64` `s_xor_b64` `s_andn2_b64`。窄类型另加 `v_bfe_u32` `v_bfe_i32` `value_quad_setp_*` | 已登记 |
+| `setp` | 有符号与无符号整数比较 | `v_cmp_{lt,eq,le,gt,ne,ge}_{i32,u32}` | 相同 | `SetPredicateExpected`、`NarrowCodeExpected`、`NarrowValueExpected`、`QuadPredicateExpected` | PtxSem 对无位表示的浮点值另有规则，AMD 命题按位陈述 | `v_cmp_*_i32` `v_cmp_*_u32` `s_and_b64` `s_or_b64` `s_xor_b64` `s_andn2_b64`。窄类型另加 `v_bfe_u32` `v_bfe_i32` `value_quad_setp_*` | 待登记 |
 | `fsetp` | 有序与无序浮点比较，可输出相反谓词，打包类型分别比较 | `v_cmp_{lt,eq,...}_f32`、`v_cmp_n*_f32`、`v_cmp_o_f32`、`v_cmp_u_f32` | 相同 | `FloatPredicateExpected`、`CompareHalfExpected`、`HalfPredicateExpected`、`DoublePredicateExpected`、`PairPredicateExpected`、`ExactValueExpected` | 七种类型均有命题。`.ftz` 不影响 PtxSem 的结果。[PtxFloat.lean](../../../tests/amdgpu/PtxFloat.lean) 的 `setp_step` 和 `setp_bits` 证明相同的寄存器位给出相同的谓词，含 NaN 操作数。格式不能表示的结果与 PTX 不同，见 [exact-values](../differences/exact-values.md) | `v_cmp_gt_f32` `v_cmp_eq_f32` `v_cmp_o_f32` `v_cmp_u_f32` `v_cvt_f32_f16` `value_setp_*` | 待登记 |
 | `pbin` | 谓词 and、or、xor | `s_and_b64`、`s_or_b64`、`s_xor_b64` | 相同 | `PredicateExpected` | 无 | `s_and_b64` `s_or_b64` `s_xor_b64` `s_andn2_b64` | 已登记 |
 | `pnot` | 谓词取反 | 由 `s_xor_b64` 对全体活跃 lane 取反，再合并到结果 | 相同 | `PredicateExpected` | 无 | `s_xor_b64` `s_andn2_b64` | 已登记 |
@@ -145,7 +145,7 @@ AMD 的矩阵单元按 wave64 组织，由 `v_mfma_*` 从 VGPR 读取，累加�
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | `ldmatrix` | 每 lane 一个行地址，读 8x8 的 b16 矩阵并分发，可转置 | `ds_read_b64` 与 `ds_read_b128` 逐 lane 读取，转置用 `ds_read_b64_tr_b16` | 转置读取仅 gfx950 | `MatrixLayoutExpected`、`MatrixLoadExpected`、`ShuffleRowExpected`、`LoadMatrixRowExpected` | 含 `.trans`，整行为同一命题 | `ds_b64` `ds_b128` `ds_read_b64_tr_b16`（gfx950）。`wave_ldmatrix_*` | 待登记 |
 | `stmatrix` | 逆操作 | `ds_write_b64`、`ds_write_b128`、`ds_write_b16` 逐 lane 写入 | 相同 | `MatrixLayoutExpected`、`ShuffleRowExpected`、`StoreMatrixRowExpected` | 含 `.trans`，整行为同一命题 | `ds_b64` `ds_b128`。`wave_stmatrix_*` | 待登记 |
-| `mmaSync` | 16x8 乘加，f16、bf16、tf32，累加器 f32 或 f16 | `v_mfma_f32_16x16x16_*`、`v_mfma_f32_32x32x8_*`，gfx950 另有 `v_mfma_f32_32x32x16_bf16` | tf32 对应的 `xf32` 仅 CDNA3 手册有。gfx950 用 f32 MFMA | `WarpMmaLayoutExpected`、`WarpMmaResultExpected`、`WarpProductExpected`、`WarpProductHalfExpected` | 三种形状，f32 与 f16 累加器均有整行命题，f16 累加器精确展宽，结果再舍入一次。单条指令的精度由 `AlignedMatrix` 给出 | `wave_mma_*` | 已登记 |
+| `mmaSync` | 16x8 乘加，f16、bf16、tf32，累加器 f32 或 f16 | `v_mfma_f32_16x16x16_*`、`v_mfma_f32_32x32x8_*`，gfx950 另有 `v_mfma_f32_32x32x16_bf16` | tf32 对应的 `xf32` 仅 CDNA3 手册有。gfx950 用 f32 MFMA | `WarpMmaLayoutExpected`、`WarpMmaResultExpected`、`WarpProductExpected`、`WarpProductHalfExpected` | 三种形状，f32 与 f16 累加器均有整行命题，f16 累加器精确展宽，结果再舍入一次。单条指令的精度由 `AlignedMatrix` 给出 | `wave_mma_*` | 待登记 |
 | `wgmma` | 64xN 乘加，操作数在共享内存或寄存器，异步 | 先用 `ds_read` 系列逐元素读到 VGPR，或从寄存器收集，再转换格式并执行 `v_mfma_*_16x16x*`，含 `v_mfma_i32_16x16x32_i8` | gfx942 的 fp8 编码不同，因此两个目标都把 fp8 精确转为 f16。无符号字节拆成三个有符号字节的和 | `GroupProductExpected`、`GroupValueExpected`、`FactorCodeExpected`、`ExactValueExpected` | 整行为一个命题：全部形状和元素类型、四种 swizzle 与 K-major、MN-major 布局、A 在寄存器、`negA`、`negB`、`scale-d`。一个 wave 计算自己两个 warp 的 32 行。因子在指令处读取，PTX 允许在指令与等待之间的任何时刻读取。整数结果按模 2^32 相等。浮点结果与精确和的距离在矩阵单元的误差界内（`AlignedMatrix`），前提是因子为有限数且不溢出。[PtxGroupProduct.lean](../../../tests/amdgpu/PtxGroupProduct.lean) 的 `performed_integer`、`performed_float`、`integer_result`、`exact_result` 把它们与 `performWgmma` 的结果对应。PTX 未定义：各 lane 或各 warp 的描述符、`scale-d` 不同。PtxSem 对非零的 base offset 没有结果。格式不能表示的结果与 PTX 不同，见 [exact-values](../differences/exact-values.md) | `wave_wgmma_*` `matrix_cases` | 待复审 |
 | `wgmmaFence` | 建立寄存器访问次序 | 硬件互锁与编译器插入的 `s_nop` | 等待周期表需按架构核对 | `MatrixOrderExpected`、`PaddedSpacedExpected` | 不发指令。矩阵指令在发出的那一步读写寄存器，不进入任何计数器，因此对任意 `n` 都成立。所需间隔由 `WaitStates.lean` 检查 | `copy_after_mfma` `v_mfma_16x16x16_overlap_*` | 待复审 |
 | `wgmmaCommit` | 归组 | MFMA 为顺序发出，不需要归组 | 相同 | `MatrixOrderExpected`、`PaddedSpacedExpected` | 不发指令。矩阵指令在发出的那一步读写寄存器，不进入任何计数器，因此对任意 `n` 都成立。所需间隔由 `WaitStates.lean` 检查 | `copy_after_mfma` `v_mfma_16x16x16_overlap_*` | 待复审 |

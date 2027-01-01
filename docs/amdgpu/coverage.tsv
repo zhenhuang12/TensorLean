@@ -219,13 +219,13 @@ instr	stmatrix	todo	todo	todo
 instr	movSReg	todo	todo	todo
 instr	movSReg64	pass@instr/gfx950/movSReg64.json	pass@instr/gfx942/movSReg64.json	todo
 instr	mapa	todo	todo	todo
-instr	setp	pass@instr/gfx950/setp.json	pass@instr/gfx942/setp.json	todo
+instr	setp	todo	todo	todo
 instr	fsetp	todo	todo	todo
-instr	ibin	pass@instr/gfx950/ibin.json	pass@instr/gfx942/ibin.json	todo
+instr	ibin	todo	todo	todo
 instr	iun	pass@instr/gfx950/iun.json	pass@instr/gfx942/iun.json	todo
 instr	shl	pass@instr/gfx950/shl.json	pass@instr/gfx942/shl.json	todo
-instr	shr	pass@instr/gfx950/shr.json	pass@instr/gfx942/shr.json	todo
-instr	bfe	pass@instr/gfx950/bfe.json	pass@instr/gfx942/bfe.json	todo
+instr	shr	todo	todo	todo
+instr	bfe	todo	todo	todo
 instr	popc	pass@instr/gfx950/popc.json	pass@instr/gfx942/popc.json	todo
 instr	mulWide	pass@instr/gfx950/mulWide.json	pass@instr/gfx942/mulWide.json	todo
 instr	madLo	pass@instr/gfx950/madLo.json	pass@instr/gfx942/madLo.json	todo
@@ -266,7 +266,7 @@ instr	bfi	pass@instr/gfx950/bfi.json	pass@instr/gfx942/bfi.json	todo
 instr	brev	pass@instr/gfx950/brev.json	pass@instr/gfx942/brev.json	todo
 instr	clz	pass@instr/gfx950/clz.json	pass@instr/gfx942/clz.json	todo
 instr	bfind	pass@instr/gfx950/bfind.json	pass@instr/gfx942/bfind.json	todo
-instr	mmaSync	pass@instr/gfx950/mmaSync.json	pass@instr/gfx942/mmaSync.json	todo
+instr	mmaSync	todo	todo	todo
 instr	clusterArrive	todo	todo	todo
 instr	clusterWait	todo	todo	todo
 instr	fmax3	todo	todo	todo
