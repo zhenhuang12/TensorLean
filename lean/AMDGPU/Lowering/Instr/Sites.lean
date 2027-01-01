@@ -364,7 +364,7 @@ theorem sites_expected : SitesExpected := by
   have words₂ : ∀ index : Nat, r₂.vgpr index = r₁.vgpr index := fun index => keeps₂.1 index List.not_mem_nil
   refine ⟨_, r₂, r₃, r₅, value, (walkGather.append walkLoop).append walkScatter, ?_, fun site inside lane on => ⟨fun move there => ?_,
     fun move there => ?_⟩, ready, fun lane on => ?_, fun site inside lane on => ⟨fun move there => ?_, fun move there => ?_⟩, ?_,
-    fun lane index outside own => ?_, fun index outside => ?_⟩
+    fun lane index outside own => ?_, fun index outside => ?_, fun index outside => ?_⟩
   · rw [← List.append_assoc]
     exact joined_expected target _ _ (joined_expected target _ _ spacedGather spacedLoop) spacedScatter
   · have moved := (moved₁.delivered (site.arrived, site.gather) (List.mem_map_of_mem inside) lane
@@ -421,5 +421,11 @@ theorem sites_expected : SitesExpected := by
     change r₂.sgpr index = _
     rw [keeps₂.2 index noExec, moved₁.sgprs index (noMoves Site.gather fun site inside => .inl ⟨site, inside, rfl⟩),
       keeps₀.2 index noEntered]
+  · rw [List.mem_append, not_or] at outside
+    have same : ((sites.map fun site => (site.arrived, site.gather)).map Prod.snd) = sites.map Site.gather := by
+      rw [List.map_map]; rfl
+    rw [keeps₂.2 index fun member => outside.2 (movedRegs_mem.mpr (.inr (by
+        simp only [List.mem_cons, List.not_mem_nil, or_false] at member ⊢
+        omega))), moved₁.sgprs index (by rw [same]; exact outside.2), keeps₀.2 index outside.1]
 
 end AMDGPU.Lowering.Rows

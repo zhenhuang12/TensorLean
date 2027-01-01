@@ -121,8 +121,10 @@ def SitesExpected : Prop :=
         (∀ (lane : Fin 64) (index : Nat), index ∉ vregs ++ (sites.map Site.gather).flatMap Moves.vregs →
           (∀ site ∈ sites, w.regs.mask site.arrived lane = true → index ∉ site.scatter.vregs) →
           (final.vgpr index)[lane] = (w.regs.vgpr index)[lane]) ∧
-        ∀ index : Nat, index ∉ sregs ++ groupRegs s ++ [entered, entered + 1] ++
-          movedRegs (sites.map Site.gather ++ sites.map Site.scatter) scratch → final.sgpr index = w.regs.sgpr index
+        (∀ index : Nat, index ∉ sregs ++ groupRegs s ++ [entered, entered + 1] ++
+          movedRegs (sites.map Site.gather ++ sites.map Site.scatter) scratch → final.sgpr index = w.regs.sgpr index) ∧
+        -- The row finds the other SGPRs as they were.
+        ∀ index : Nat, index ∉ [entered, entered + 1] ++ movedRegs (sites.map Site.gather) scratch → gathered.sgpr index = w.regs.sgpr index
 
 /-! ### The rows -/
 

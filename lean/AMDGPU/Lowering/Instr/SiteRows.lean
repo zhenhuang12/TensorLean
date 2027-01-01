@@ -35,7 +35,7 @@ theorem meets_of {Value Out : Type} {regs : MeetingRegs} {body : List Instr} {vr
           (fun other => r.exec[other] && decide (members other = members lane)) (out done)) →
       post r final) : Meets regs body vregs sregs sites post := by
   intro program target start loop top bottom leave stop all low fits meeting w running here arrived some_
-  obtain ⟨list, gathered, done, final, value, walk, spaced, before, ready, holds, after, exec, -, -⟩ :=
+  obtain ⟨list, gathered, done, final, value, walk, spaced, before, ready, holds, after, exec, -⟩ :=
     sites_expected program target all regs.s regs.c regs.entered regs.scratch start loop top bottom leave stop body vregs
       sregs operands out result low fits row meeting w running here arrived some_
   have place : ∀ lane : Fin 64, w.regs.exec[lane] = true → ∃ site, WaitsAt sites w.regs lane site := fun lane on => by

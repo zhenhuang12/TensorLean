@@ -251,6 +251,9 @@ REQUIRED = [
 ROWS = {
     "bar": "barrier-late-wait barrier-shared-wave",
     "cpAsyncArrive": "expect-after-copy",
+    "lean/Reconstruct/DlfDrf/FwdPipe2D.lean": "pipeline-waves",
+    "lean/Reconstruct/DlfDrf/MqaPipeModel.lean": "pipeline-waves",
+    "lean/Reconstruct/DlfDrf/Mqa2LoopModel.lean": "pipeline-waves",
 }
 
 
