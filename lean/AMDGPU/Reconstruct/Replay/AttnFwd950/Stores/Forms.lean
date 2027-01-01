@@ -1,5 +1,5 @@
 import AMDGPU.Reconstruct.Replay.AttnFwd950.Paths
-import AMDGPU.Reconstruct.Separation
+import AMDGPU.Reconstruct.SeparationParts
 
 /-! The tensors and the places in the global stores of the captured `attn_fwd` kernel of gfx950, which
 `AttnFwd950.Stores` checks. Each evaluation in the kernel has a module of its own, so that none needs much memory. -/
@@ -63,6 +63,10 @@ def place (i : Fin 4) (n : Nat) (lane : Fin 64) : Nat × List Nat :=
 
 def Checked (taken : Bool) : Prop :=
   Separation.check (graph taken) (uniforms taken) (forms taken) 20 (tensors taken) (events taken) place = true
+
+/-- The places of wave `i` on a path. -/
+def WavePlaced (taken : Bool) (i : Fin 4) : Prop :=
+  wavePlaced (graph taken) (uniforms taken) (forms taken) 20 (tensors taken) (events taken) place i = true
 
 /-- The check of the first path for other tensors or places. -/
 def checkWith (tensors : List Tensor) (place : Fin 4 → Nat → Fin 64 → Nat × List Nat) : Bool :=
