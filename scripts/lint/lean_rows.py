@@ -150,14 +150,4 @@ LEAN_ROWS = {
         ),
         "AMDGPU/Reconstruct/LoopedGlobalSpec.lean": ("Timeline.LoopedGlobalExpected",),
     },
-    "lean/Reconstruct/DlfDrf/FwdPipe2D.lean": {
-        "AMDGPU/Reconstruct/PipelineRowsSpec.lean": ("Pipeline.FwdPipe2DExpected",),
-    },
-    "lean/Reconstruct/DlfDrf/MqaPipeModel.lean": {
-        "AMDGPU/Reconstruct/PipelineRowsSpec.lean": ("Pipeline.MqaPipeModelExpected",),
-    },
-    "lean/Reconstruct/DlfDrf/Mqa2LoopModel.lean": {
-        "AMDGPU/Reconstruct/PipelineRowsSpec.lean": ("Pipeline.Mqa2LoopModelExpected",),
-        "AMDGPU/Reconstruct/StreamsSpec.lean": ("Pipeline.NestExpected",),
-    },
 }

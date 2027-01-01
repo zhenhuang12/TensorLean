@@ -59,12 +59,12 @@ lean	lean/Reconstruct/Disproof.lean	todo	todo	todo
 lean	lean/Reconstruct/DlfDrf/BarSyncLoopDrf.lean	pass@shared/gfx950/BarSyncLoopDrf.json	pass@shared/gfx942/BarSyncLoopDrf.json	todo
 lean	lean/Reconstruct/DlfDrf/CertCore.lean	todo	todo	todo
 lean	lean/Reconstruct/DlfDrf/DrfModel.lean	todo	todo	todo
-lean	lean/Reconstruct/DlfDrf/FwdPipe2D.lean	pass@shared/gfx950/FwdPipe2D.json	pass@shared/gfx942/FwdPipe2D.json	todo
+lean	lean/Reconstruct/DlfDrf/FwdPipe2D.lean	todo	todo	todo
 lean	lean/Reconstruct/DlfDrf/LoopDrf.lean	todo	todo	todo
 lean	lean/Reconstruct/DlfDrf/MbarSyncReplay.lean	pass@shared/gfx950/MbarSyncReplay.json	pass@shared/gfx942/MbarSyncReplay.json	todo
-lean	lean/Reconstruct/DlfDrf/Mqa2LoopModel.lean	pass@shared/gfx950/Mqa2LoopModel.json	pass@shared/gfx942/Mqa2LoopModel.json	todo
+lean	lean/Reconstruct/DlfDrf/Mqa2LoopModel.lean	todo	todo	todo
 lean	lean/Reconstruct/DlfDrf/MqaPipe.lean	todo	todo	todo
-lean	lean/Reconstruct/DlfDrf/MqaPipeModel.lean	pass@shared/gfx950/MqaPipeModel.json	pass@shared/gfx942/MqaPipeModel.json	todo
+lean	lean/Reconstruct/DlfDrf/MqaPipeModel.lean	todo	todo	todo
 lean	lean/Reconstruct/DlfDrf/NestedBarLoopDrf.lean	pass@shared/gfx950/NestedBarLoopDrf.json	pass@shared/gfx942/NestedBarLoopDrf.json	todo
 lean	lean/Reconstruct/DlfDrf/PipeBridge.lean	todo	todo	todo
 lean	lean/Reconstruct/DlfDrf/PipeDlf.lean	todo	todo	todo
