@@ -1,0 +1,126 @@
+{
+  "target": "gfx942",
+  "sources": [
+    "fbin"
+  ],
+  "certificate": "AMDGPU/Lowering/Instr/Registered.lean",
+  "declarations": {
+    "FloatBinaryExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.FloatBinaryExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fbin.float_binary_expected"
+    },
+    "FloatSaturateExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.FloatSaturateExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fbin.float_saturate_expected"
+    },
+    "FloatClampExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.FloatClampExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fbin.float_clamp_expected"
+    },
+    "ElementArithmeticExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ElementArithmeticExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fbin.element_arithmetic_expected"
+    },
+    "PairArithmeticExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.PairArithmeticExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fbin.pair_arithmetic_expected"
+    },
+    "OnceRowExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.OnceRowExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fbin.once_row_expected"
+    },
+    "PackedOnceExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.PackedOnceExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fbin.packed_once_expected"
+    },
+    "PairDivideExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.PairDivideExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fbin.pair_divide_expected"
+    },
+    "ExactDivideExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ExactDivideExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fbin.exact_divide_expected"
+    },
+    "HalfExtremeExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.HalfExtremeExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fbin.half_extreme_expected"
+    },
+    "DoubleExtremeExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.DoubleExtremeExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fbin.double_extreme_expected"
+    },
+    "PairOpExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.PairOpExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fbin.pair_op_expected"
+    },
+    "PairExtremeExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.PairExtremeExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fbin.pair_extreme_expected"
+    },
+    "SmallerMagnitudeExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.SmallerMagnitudeExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fbin.smaller_magnitude_expected"
+    },
+    "SmallerHalfExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.SmallerHalfExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fbin.smaller_half_expected"
+    },
+    "SmallerDoubleExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.SmallerDoubleExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fbin.smaller_double_expected"
+    },
+    "IdealWordExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.IdealWordExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fbin.ideal_word_expected"
+    },
+    "IdealDoubleExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.IdealDoubleExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fbin.ideal_double_expected"
+    },
+    "IdealPairExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.IdealPairExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fbin.ideal_pair_expected"
+    },
+    "IdealShortExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.IdealShortExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fbin.ideal_short_expected"
+    },
+    "IdealPackedExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.IdealPackedExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fbin.ideal_packed_expected"
+    },
+    "RoundedHeldExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.RoundedHeldExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fbin.rounded_held_expected"
+    },
+    "ExactValueExpected": {
+      "outcome": "proved",
+      "statement": "AMDGPU.Lowering.Rows.ExactValueExpected",
+      "theorem": "AMDGPU.Lowering.Rows.Fbin.exact_value_expected"
+    }
+  },
+  "hardware": "shared/isa-gfx942.json",
+  "hardware_rows": "shared/rows-gfx942.json"
+}

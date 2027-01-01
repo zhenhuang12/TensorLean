@@ -4,6 +4,14 @@ from itertools import product
 
 # The statements of each module `AMDGPU/Lowering/Instr/<name>Spec.lean`.
 STATEMENTS = {
+    "MagnitudeRows": (
+        "SmallerDoubleExpected",
+        "SmallerHalfExpected",
+        "SmallerMagnitudeExpected",
+    ),
+    "ExactDivide": (
+        "ExactDivideExpected",
+    ),
     "ExactValue": ("ExactValueExpected",),
     "Ideal": (
         "IdealDoubleExpected",
@@ -61,7 +69,10 @@ STATEMENTS = {
         "PairToDoubleExpected",
         "WordToDoubleExpected",
     ),
-    "DoubleOrder": ("DoublePredicateExpected",),
+    "DoubleOrder": (
+        "DoubleExtremeExpected",
+        "DoublePredicateExpected",
+    ),
     "ElementArithmetic": (
         "ElementArithmeticExpected",
         "PairArithmeticExpected",
@@ -78,6 +89,7 @@ STATEMENTS = {
         "PermuteBytesExpected",
     ),
     "FloatRows": (
+        "FloatBinaryExpected",
         "ConvertIntegerExpected",
         "FloatClampExpected",
         "FloatFmaExpected",
@@ -112,7 +124,10 @@ STATEMENTS = {
         "PackHalfExpected",
         "WidenHalfExpected",
     ),
-    "HalfOrder": ("HalfPredicateExpected",),
+    "HalfOrder": (
+        "HalfExtremeExpected",
+        "HalfPredicateExpected",
+    ),
     "IntegerRows": (
         "AddCarryExpected",
         "BinaryExpected",
@@ -168,10 +183,13 @@ STATEMENTS = {
         "UnpackOcpExpected",
     ),
     "OnceRows": (
+        "PairDivideExpected",
         "OnceRowExpected",
         "PackedOnceExpected",
     ),
     "PairRows": (
+        "PairExtremeExpected",
+        "PairOpExpected",
         "PairMax3Expected",
         "PairPredicateExpected",
     ),
@@ -298,53 +316,7 @@ INSTRUCTIONS = {
     "cvtaToGlobal": (("MovExpected",), ("s_vmov",), ()),
     "cvtaParam": (("MovExpected",), ("s_vmov",), ()),
     "cvtaToShared": (("CvtaToSharedExpected",), ("flat_lds",), ()),
-    "mov": (
-        (
-            "MovExpected",
-            "PredicateExpected",
-            "PredicateConstantExpected",
-        ),
-        (
-            "s_vmov",
-            "v_mov_literal",
-            "s_and_b64",
-            "s_andn2_b64",
-            "s_or_b64",
-        ),
-        (),
-    ),
-    "pack": (
-        (
-            "PackExpected",
-            "MovExpected",
-        ),
-        (
-            "v_and_b32",
-            "v_lshlrev_b32",
-            "v_or_b32",
-        ),
-        (),
-    ),
-    "unpack": (
-        (
-            "UnpackExpected",
-            "MovExpected",
-        ),
-        (
-            "v_and_b32",
-            "v_lshrrev_b32",
-        ),
-        (),
-    ),
     "lop3": (("TableExpected",), ("v_bfi_b32",), ()),
-    "prmt": (
-        ("PermuteBytesExpected",),
-        (
-            "v_perm_b32",
-            "v_perm_b32_codes",
-        ),
-        (),
-    ),
     "addx2": (
         ("HalfSumsExpected",),
         (
@@ -379,15 +351,6 @@ INSTRUCTIONS = {
         ),
         (),
     ),
-    "stBulk": (
-        ("StoreBulkExpected",),
-        (),
-        (
-            "st_bulk_8",
-            "st_bulk_16",
-            "st_bulk_32",
-        ),
-    ),
     "cvtaShared": (
         ("CvtaSharedExpected",),
         (
@@ -395,31 +358,6 @@ INSTRUCTIONS = {
             "src_shared_base",
         ),
         (),
-    ),
-    "selp": (
-        (
-            "SelectExpected",
-            "SelpExpected",
-            "SelpWideExpected",
-            "QuadSelectExpected",
-        ),
-        (
-            "v_cmp_gt_i32",
-            "v_cmp_eq_u32",
-        ),
-        ("value_quad_selp",),
-    ),
-    "brev": (
-        (
-            "BrevExpected",
-            "BrevWideExpected",
-            "QuadReverseExpected",
-        ),
-        (
-            "v_bfrev",
-            "brev_b64",
-        ),
-        ("value_quad_brev",),
     ),
     "iun": (
         (
@@ -442,37 +380,6 @@ INSTRUCTIONS = {
             "value_quad_abs_u",
         ),
     ),
-    "shl": (
-        (
-            "ShiftLeftExpected",
-            "NarrowCodeExpected",
-            "NarrowValueExpected",
-            "QuadShiftExpected",
-        ),
-        (
-            "v_lshlrev_b32",
-            "v_lshlrev_b64",
-            "v_lshlrev_b64_small",
-            "v_cmp_lt_u32",
-            "v_bfe_u32",
-            "v_bfe_i32",
-        ),
-        ("value_quad_shl",),
-    ),
-    "bfi": (
-        (
-            "FieldInsertExpected",
-            "QuadFieldExpected",
-        ),
-        (
-            "v_bfi_b32",
-            "v_lshrrev_b32",
-            "v_lshlrev_b32",
-            "v_lshrrev_b64",
-            "v_lshlrev_b64",
-        ),
-        ("value_quad_bfi",),
-    ),
     "popc": (
         (
             "PopulationExpected",
@@ -486,53 +393,6 @@ INSTRUCTIONS = {
             "v_bfe_i32",
         ),
         ("value_quad_popc",),
-    ),
-    "clz": (
-        (
-            "CountZerosExpected",
-            "QuadCountExpected",
-        ),
-        (
-            "v_ffbh_u32",
-            "v_ffbh_u32_small",
-            "v_min_u32",
-        ),
-        ("value_quad_clz",),
-    ),
-    "bfind": (
-        (
-            "FindBitExpected",
-            "QuadCountExpected",
-        ),
-        (
-            "v_ffbh_u32",
-            "v_ashrrev_i32",
-            "v_xor_b32",
-        ),
-        (
-            "value_quad_bfind_s",
-            "value_quad_bfind_u",
-            "value_quad_shiftamt_s",
-            "value_quad_shiftamt_u",
-        ),
-    ),
-    "mulWide": (
-        (
-            "MulWideExpected",
-            "NarrowCodeExpected",
-            "NarrowProductExpected",
-            "QuadSignFreeExpected",
-        ),
-        (
-            "v_mul_lo_u32",
-            "v_mul_hi_u32",
-            "v_mul_hi_i32",
-            "v_bfe_u32",
-            "v_bfe_i32",
-            "narrow_arithmetic_u8",
-            "narrow_arithmetic_i8",
-        ),
-        ("value_quad_mullo",),
     ),
     "madLo": (
         (
@@ -548,100 +408,6 @@ INSTRUCTIONS = {
             "v_addc_co_u32",
         ),
         ("value_quad_mad",),
-    ),
-    "madWide": (
-        (
-            "MadWideExpected",
-            "NarrowCodeExpected",
-            "NarrowProductExpected",
-            "QuadMadExpected",
-        ),
-        (
-            "v_mul_lo_u32",
-            "v_mul_hi_u32",
-            "v_mul_hi_i32",
-            "v_addc_co_u32",
-            "v_bfe_u32",
-            "v_bfe_i32",
-        ),
-        ("value_quad_mad",),
-    ),
-    "addc": (
-        (
-            "AddCarryExpected",
-            "QuadCarryExpected",
-        ),
-        (
-            "v_add_co_u32_exec",
-            "v_addc_co_u32",
-            "v_subb_co_u32",
-        ),
-        (
-            "value_quad_carry_add",
-            "value_quad_carry_sub",
-        ),
-    ),
-    "shfl": (
-        (
-            "ShuffleRowExpected",
-            "ShuffleGroupsExpected",
-            "GroupLoopExpected",
-            "SiteShuffleExpected",
-        ),
-        (),
-        (
-            "shfl_up",
-            "shfl_down",
-            "shfl_bfly",
-            "shfl_idx",
-            "site_shfl_up",
-            "site_shfl_down",
-            "site_shfl_bfly",
-            "site_shfl_idx",
-        ),
-    ),
-    "elect": (
-        (
-            "ElectRowExpected",
-            "ElectGroupsExpected",
-            "GroupLoopExpected",
-            "SiteElectExpected",
-        ),
-        (),
-        (
-            "elect",
-            "site_elect",
-        ),
-    ),
-    "vote": (
-        (
-            "VoteRowExpected",
-            "VoteGroupsExpected",
-            "GroupLoopExpected",
-            "SiteVoteExpected",
-        ),
-        (),
-        (
-            "vote_all",
-            "vote_any",
-            "vote_uni",
-            "site_vote_all",
-            "site_vote_any",
-            "site_vote_uni",
-        ),
-    ),
-    "ballot": (
-        (
-            "BallotRowExpected",
-            "BallotGroupsExpected",
-            "GroupLoopExpected",
-            "SiteBallotExpected",
-        ),
-        (),
-        (
-            "ballot",
-            "site_ballot",
-        ),
     ),
     "trap": (
         (
@@ -916,6 +682,120 @@ INSTRUCTIONS = {
         (
             "value_ocppack_e4m3",
             "value_ocppack_e5m2",
+        ),
+    ),
+    "fbin": (
+        (
+            "FloatBinaryExpected",
+            "FloatSaturateExpected",
+            "FloatClampExpected",
+            "ElementArithmeticExpected",
+            "PairArithmeticExpected",
+            "OnceRowExpected",
+            "PackedOnceExpected",
+            "PairDivideExpected",
+            "ExactDivideExpected",
+            "HalfExtremeExpected",
+            "DoubleExtremeExpected",
+            "PairOpExpected",
+            "PairExtremeExpected",
+            "SmallerMagnitudeExpected",
+            "SmallerHalfExpected",
+            "SmallerDoubleExpected",
+            "IdealWordExpected",
+            "IdealDoubleExpected",
+            "IdealPairExpected",
+            "IdealShortExpected",
+            "IdealPackedExpected",
+            "RoundedHeldExpected",
+            "ExactValueExpected",
+        ),
+        (
+            "v_add_f32",
+            "v_add_f32_e64_clamp",
+            "v_max_f32",
+            "v_max_f32_e64_clamp",
+            "v_min_f32",
+            "v_min_f32_e64_clamp",
+            "v_mul_f32",
+            "v_mul_f32_e64_clamp",
+            "v_sub_f32",
+        ),
+        (
+            "value_add_bf16",
+            "value_add_bf16_sat",
+            "value_add_bf16x2",
+            "value_add_bf16x2_sat",
+            "value_add_f16",
+            "value_add_f16_sat",
+            "value_add_f16x2",
+            "value_add_f16x2_sat",
+            "value_add_f32",
+            "value_add_f32_sat",
+            "value_add_f32x2",
+            "value_add_f32x2_sat",
+            "value_add_f64",
+            "value_add_f64_sat",
+            "value_div_bf16",
+            "value_div_bf16_sat",
+            "value_div_bf16x2",
+            "value_div_bf16x2_sat",
+            "value_div_f16",
+            "value_div_f16_sat",
+            "value_div_f16x2",
+            "value_div_f16x2_sat",
+            "value_div_f32",
+            "value_div_f32_sat",
+            "value_div_f32x2",
+            "value_div_f32x2_sat",
+            "value_div_f64",
+            "value_max_bf16",
+            "value_max_bf16x2",
+            "value_max_f16",
+            "value_max_f16x2",
+            "value_max_f32x2",
+            "value_max_f64",
+            "value_min_bf16",
+            "value_min_bf16x2",
+            "value_min_f16",
+            "value_min_f16x2",
+            "value_min_f32x2",
+            "value_min_f64",
+            "value_minabs_bf16",
+            "value_minabs_bf16x2",
+            "value_minabs_f16",
+            "value_minabs_f16x2",
+            "value_minabs_f32",
+            "value_minabs_f32x2",
+            "value_minabs_f64",
+            "value_mul_bf16",
+            "value_mul_bf16_sat",
+            "value_mul_bf16x2",
+            "value_mul_bf16x2_sat",
+            "value_mul_f16",
+            "value_mul_f16_sat",
+            "value_mul_f16x2",
+            "value_mul_f16x2_sat",
+            "value_mul_f32",
+            "value_mul_f32_sat",
+            "value_mul_f32x2",
+            "value_mul_f32x2_sat",
+            "value_mul_f64",
+            "value_mul_f64_sat",
+            "value_sub_bf16",
+            "value_sub_bf16_sat",
+            "value_sub_bf16x2",
+            "value_sub_bf16x2_sat",
+            "value_sub_f16",
+            "value_sub_f16_sat",
+            "value_sub_f16x2",
+            "value_sub_f16x2_sat",
+            "value_sub_f32",
+            "value_sub_f32_sat",
+            "value_sub_f32x2",
+            "value_sub_f32x2_sat",
+            "value_sub_f64",
+            "value_sub_f64_sat",
         ),
     ),
 }

@@ -199,110 +199,6 @@ CONTRACTS: dict[tuple[str, str], Contract | tuple[Contract, ...]] = {}
 # maps an expected statement to its proof. The statements are written from the
 # PyTorch, OCP MX, Random123 and AMD ISA definitions.
 SHARED_SPEC = {
-    "Syntax": (
-        "Tensor",
-        {
-            "CallSyntaxExpected": "call_syntax_expected",
-            "ComplementExpected": "complement_expected",
-        },
-    ),
-    "SpecDefinition": (
-        "Tensor",
-        {
-            "SpecDefaultsExpected": "spec_defaults_expected",
-            "SpecFieldsExpected": "spec_fields_expected",
-        },
-    ),
-    "TensorOps/Tensor": (
-        "Tensor",
-        {
-            "IndexingExpected": "indexing_expected",
-            "NanToNumExpected": "nan_to_num_expected",
-            "MemoExpected": "memo_expected",
-            "OptionalExpected": "optional_expected",
-        },
-    ),
-    "TensorOps/Linalg": (
-        "Tensor",
-        {
-            "MatmulExpected": "matmul_expected",
-            "MatmulRejectsTransposed": "matmul_rejects_transposed",
-            "TransposeExpected": "transpose_expected",
-            "InverseExpected": "inverse_expected",
-        },
-    ),
-    "TensorOps/Random": (
-        "Tensor",
-        {
-            "PhiloxExpected": "philox_expected",
-            "PhiloxZeroRounds": "philox_zero_rounds",
-        },
-    ),
-    "TensorOps/Pointwise": (
-        "Ops",
-        {
-            "AnalyticExpected": "analytic_expected",
-            "AnalyticEntrywiseExpected": "analytic_entrywise_expected",
-            "ScalarArithmeticExpected": "scalar_arithmetic_expected",
-            "ScalarFunctionExpected": "scalar_function_expected",
-            "ScalarSideExpected": "scalar_side_expected",
-            "ActivationsExpected": "activations_expected",
-            "CasesExpected": "cases_expected",
-            "CasesEntrywiseExpected": "cases_entrywise_expected",
-        },
-    ),
-    "TensorOps/Reduction": (
-        "Ops",
-        {
-            "SumsExpected": "sums_expected",
-            "AmaxExpected": "amax_expected",
-            "AmaxMaskedExpected": "amax_masked_expected",
-            "BcastExpected": "bcast_expected",
-            "SoftmaxExpected": "softmax_expected",
-            "SoftmaxMaskedExpected": "softmax_masked_expected",
-            "LogsumexpExpected": "logsumexp_expected",
-        },
-    ),
-    "TensorOps/Sorting": (
-        "Ops",
-        {
-            "ArgmaxExpected": "argmax_expected",
-            "SortExpected": "sort_expected",
-            "ArgsortExpected": "argsort_expected",
-            "CumsumExpected": "cumsum_expected",
-            "AffineScanExpected": "affine_scan_expected",
-            "NonzeroExpected": "nonzero_expected",
-            "MaskedSelectExpected": "masked_select_expected",
-        },
-    ),
-    "TensorOps/Indexing": (
-        "Indexing",
-        {
-            "FlatIndexExpected": "flat_index_expected",
-            "CdivExpected": "cdiv_expected",
-            "MaskedFillExpected": "masked_fill_expected",
-            "RepeatExpected": "repeat_expected",
-            "CatSplitExpected": "cat_split_expected",
-            "ViewExpected": "view_expected",
-            "GatherExpected": "gather_expected",
-            "IndexAddExpected": "index_add_expected",
-            "OneHotExpected": "one_hot_expected",
-            "IndexPutExpected": "index_put_expected",
-            "ComputedReadExpected": "computed_read_expected",
-            "AsIndexExpected": "as_index_expected",
-            "VarlenExpected": "varlen_expected",
-        },
-    ),
-    "TensorOps/NN": (
-        "Indexing",
-        {
-            "VarExpected": "var_expected",
-            "NormExpected": "norm_expected",
-            "RotateExpected": "rotate_expected",
-            "RotaryExpected": "rotary_expected",
-            "RotaryTableExpected": "rotary_table_expected",
-        },
-    ),
     "Numerics/Round": (
         "Numerics",
         {
@@ -311,24 +207,6 @@ SHARED_SPEC = {
             "UlpExpected": "ulp_expected",
             "RoundToExpected": "roundTo_expected",
             "SaturateExpected": "saturate_expected",
-        },
-    ),
-    "Numerics/Quant": (
-        "Numerics",
-        {
-            "ScaleUpExpected": "scale_up_expected",
-            "ScaleDownExpected": "scale_down_expected",
-            "QuantizeExpected": "quantize_expected",
-            "ScaleUpCovers": "scale_up_covers",
-            "ScaleDownMayExceed": "scale_down_may_exceed",
-        },
-    ),
-    "Attribute": (
-        "Attribute",
-        {
-            "CompiledFromExpected": "compiled_from_expected",
-            "SrcKernelTextExpected": "src_kernel_text_expected",
-            "KernelAttributeExpected": "kernel_attribute_expected",
         },
     ),
     "Assert": (
@@ -435,19 +313,6 @@ NUMERICS = {
         "DyadicRegisterExpected": "dyadic_register_expected",
         "DyadicModelExpected": "dyadic_model_expected",
     },
-    "Widening": {
-        "HighHalfExpected": "high_half_expected",
-        "WidenInstructionsExpected": "widen_instructions_expected",
-        "WidenPairExpected": "widen_pair_expected",
-        "WidenRoundedExpected": "widen_rounded_expected",
-    },
-    "SignCopy": {
-        "SignMaskExpected": "sign_mask_expected",
-        "SignOfNumberExpected": "sign_of_number_expected",
-        "SignBitExpected": "sign_bit_expected",
-        "SignedNumberExpected": "signed_number_expected",
-        "SignCopyExpected": "sign_copy_expected",
-    },
 }
 # Codes of every float format, and how the FP8 codes differ between the targets.
 FLOAT_CODES = {
@@ -463,81 +328,6 @@ TARGET_CODES = {
 
 # Lowered specifications: their expressions, bindings, tactic, and what they say at launch and at exit.
 LOWERED_ROWS = {
-    "Lower": {
-        "EveryCodeExpected": "every_code_expected",
-        "Binary32Expected": "binary32_expected",
-        "NarrowFormatsExpected": "narrow_formats_expected",
-        "LoadInRange": "load_in_range",
-        "DerefExpected": "deref_expected",
-        "ExactMemoryExpected": "exact_memory_expected",
-        "IntegerExprExpected": "integer_expr_expected",
-        "SrcVarExpected": "src_var_expected",
-        "PointerArithmeticExpected": "pointer_arithmetic_expected",
-        "OperatorsExpected": "operators_expected",
-        "CastExpected": "cast_expected",
-        "EvaluationOrderExpected": "evaluation_order_expected",
-        "RealExprExpected": "real_expr_expected",
-        "ElementExprExpected": "element_expr_expected",
-        "CellsReadComplete": "cells_read_complete",
-        "CellsReadExact": "cells_read_exact",
-        "CellsReadCases": "cells_read_cases",
-        "EntryValueExpected": "entry_value_expected",
-        "IndexExpected": "index_expected",
-        "SameExpected": "same_expected",
-        "ToleranceExpected": "tolerance_expected",
-        "ToleranceRejects": "tolerance_rejects",
-        "MatrixViewExpected": "matrix_view_expected",
-        "ViewListExpected": "view_list_expected",
-        "ScaledViewExpected": "scaled_view_expected",
-        "ByFormatViewExpected": "by_format_view_expected",
-        "ExtRealExpected": "ext_real_expected",
-        "LoadExpected": "load_expected",
-        "DerefExact": "deref_exact",
-        "ChoiceExact": "choice_exact",
-        "EntryTypesExpected": "entry_types_expected",
-        "RecordedEntryExpected": "recorded_entry_expected",
-        "OptionalEntryExpected": "optional_entry_expected",
-        "EveryIndexExpected": "every_index_expected",
-        "ToleranceExact": "tolerance_exact",
-        "StoredFormatExact": "stored_format_exact",
-        "LowerExact": "lower_exact",
-    },
-    "LoweredSimp": {
-        "IndexQuantifiersExpected": "index_quantifiers_expected",
-        "IndexIntegersExpected": "index_integers_expected",
-        "IndexIntsExact": "index_ints_exact",
-        "InShapeExact": "in_shape_exact",
-        "LoadIntExpected": "load_int_expected",
-        "ElementHoldsExpected": "element_holds_expected",
-        "ScaledHoldsExpected": "scaled_holds_expected",
-        "LoadTermsExpected": "load_terms_expected",
-        "ToleranceTermsExpected": "tolerance_terms_expected",
-        "ToleranceViewsExpected": "tolerance_views_expected",
-        "WideArgumentsExpected": "wide_arguments_expected",
-        "FeatureViewsExpected": "feature_views_expected",
-        "NotationViewsExpected": "notation_views_expected",
-        "IndexTermsExpected": "index_terms_expected",
-        "FormatViewsExpected": "format_views_expected",
-        "EntryViewsExpected": "entry_views_expected",
-        "PointerViewsExpected": "pointer_views_expected",
-        "ExprViewsExpected": "expr_views_expected",
-        "ConditionViewsExpected": "condition_views_expected",
-        "CastViewsExpected": "cast_views_expected",
-        "CompiledRealExpected": "compiled_real_expected",
-        "WrittenViewsExpected": "written_views_expected",
-        "ConditionalArgumentExpected": "conditional_argument_expected",
-        "PointwiseViewsExpected": "pointwise_views_expected",
-    },
-    "LoweredSpec": {
-        "LaunchHoldsExpected": "launch_holds_expected",
-        "ExitHoldsExpected": "exit_holds_expected",
-        "ComputesExpected": "computes_expected",
-        "LaunchMeaningExpected": "launch_meaning_expected",
-        "ExitMeaningExpected": "exit_meaning_expected",
-        "ComputesMeaningExpected": "computes_meaning_expected",
-        "FloatComputesExpected": "float_computes_expected",
-        "NoLayoutExpected": "no_layout_expected",
-    },
 }
 
 

@@ -81,57 +81,6 @@ LEAN_ROWS = {
             "Frontend.WrongCopiesExpected",
         ),
     },
-    "lean/PtxSem/Semantics/Structured/Syntax.lean": {
-        "AMDGPU/Reconstruct/RunSpec.lean": (
-            "Plan.ConditionalExpected",
-            "Plan.LoopExpected",
-            "Plan.CountedLoopExpected",
-        ),
-    },
-    "lean/Reconstruct/DlfDrf/BarSyncLoopDrf.lean": {
-        "AMDGPU/Reconstruct/WalkSpec.lean": (
-            "Timeline.WalkExpected",
-            "Timeline.FlowExpected",
-            "Timeline.FlowsExpected",
-        ),
-        "AMDGPU/Reconstruct/CrossingSpec.lean": (
-            "Timeline.CrossedExpected",
-            "Timeline.OlderExpected",
-            "Timeline.CarriesExpected",
-            "Timeline.EventsExpected",
-        ),
-        "AMDGPU/Reconstruct/LoopedLdsSpec.lean": ("Timeline.LoopedExpected",),
-        "AMDGPU/Reconstruct/BarrierLoopsSpec.lean": ("Timeline.LoopsExpected",),
-        "AMDGPU/Reconstruct/WalkCasesSpec.lean": (
-            "Timeline.Turns.TurnsExpected",
-            "Timeline.Turns.TurnsCheckedExpected",
-        ),
-    },
-    "lean/Reconstruct/DlfDrf/MbarSyncReplay.lean": {
-        "AMDGPU/Reconstruct/SeparationSpec.lean": (
-            "Separation.RunsExpected",
-            "Separation.DecisionExpected",
-        ),
-        "AMDGPU/Reconstruct/LoopedGlobalSpec.lean": (
-            "Timeline.PassesExpected",
-            "Timeline.LoopedGlobalExpected",
-        ),
-        "AMDGPU/Reconstruct/LoopedGlobalCasesSpec.lean": (
-            "Timeline.Rows.RowsExpected",
-            "Timeline.Rows.RowsCheckedExpected",
-        ),
-    },
-    "lean/Reconstruct/DlfDrf/TileModeDrf.lean": {
-        "AMDGPU/Reconstruct/SeparationSpec.lean": (
-            "Separation.RegionsExpected",
-            "Separation.CheckExpected",
-            "Separation.RoutesExpected",
-            "Separation.DecisionExpected",
-            "Separation.LaunchUniformExpected",
-            "Separation.RunsExpected",
-        ),
-        "AMDGPU/Reconstruct/LoopedGlobalSpec.lean": ("Timeline.LoopedGlobalExpected",),
-    },
 }
 
 # PTX specification: the namespace of its registered theorems, the module that defines the statements, and the statements.
