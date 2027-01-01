@@ -703,6 +703,9 @@ def read_program(folder, symbol, target):
 
     AITER's assembly has no launch file and function symbols without a size. Its
     metadata fixes the workgroup, and its host code asks for no dynamic LDS.
+
+    `uses.json` lists the (variant, config) pairs of BwdPreprocessSelect.lean that
+    compile to this object. It becomes the value `places` of the statements.
     """
     binary = (folder / "kernel.hsaco").read_bytes()
     check_elf(binary, target)
@@ -755,6 +758,9 @@ def read_program(folder, symbol, target):
         "num_warps": config["num_warps"],
         "shared": config["shared"],
     }
+    uses = folder / "uses.json"
+    if uses.exists():
+        program["places"] = json.loads(uses.read_text())
     if (
         field(".symbol") != symbol + ".kd"
         # The assembly leaves this entry out. The ELF flags name its target.

@@ -410,8 +410,11 @@ def call_dense(api, observer, head, paddings, queries, heads, batch=2):
     return launches, (out.double() * d_out.double()).sum(-1).transpose(1, 2)
 
 
-def call_packed(api, observer, head, paddings, lengths, heads, skip):
-    """A varlen batch whose offsets start `skip` elements into their storage."""
+def call_packed(
+    api, observer, head, paddings, lengths, heads, skip, longest=None, near=True
+):
+    """A varlen batch whose offsets start `skip` elements into their storage. `longest` is the
+    `max_seqlen_q` of the call. The storage of the offsets has 2^31 bytes or more unless `near`."""
     import torch
 
     rows, keys = sum(lengths), 16 * len(lengths)
@@ -423,12 +426,16 @@ def call_packed(api, observer, head, paddings, lengths, heads, skip):
         torch.tensor([0] * n + [0, *sizes], device="cuda").cumsum(0).int()[n:]
         for n, sizes in ((skip, lengths), (0, [16] * len(lengths)))
     ]
+    if not near:
+        whole = torch.zeros(2**29 + 16, dtype=torch.int32, device="cuda")
+        whole[: offsets[0].numel()] = offsets[0]
+        offsets[0] = whole[: offsets[0].numel()]
     lse = torch.zeros(heads, rows, device="cuda")
     options = (0.0, head**-0.5, False, False, -1, -1, 0.0, False)
     launches = observer.observe(
         lambda: api.varlen_bwd(
             *(d_out, zeros(rows), zeros(keys), zeros(keys), out, lse),
-            *(None, None, None, *offsets, None, max(lengths), 16),
+            *(None, None, None, *offsets, None, longest or max(lengths), 16),
             *options,
         )
     )

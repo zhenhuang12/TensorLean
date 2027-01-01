@@ -243,6 +243,23 @@ class ProgramTests(unittest.TestCase):
                 verify.select_dispatch(bindings, SOURCE, self.data, programs)
 
 
+class UsesTests(unittest.TestCase):
+    """`uses.json` says which variants and configs compile to the code object."""
+
+    def test_uses_belong_to_the_program(self):
+        folder = temporary(self) / "kernel"
+        extract_kernel("fa2-delta-gfx950-git-head.zip", folder)
+        plain, _ = verify.read_program(folder, SYMBOL, "gfx950")
+        self.assertNotIn("places", plain)
+        digests = {verify.program_digest(plain)}
+        for places in ([[2, 0]], [[2, 1]]):
+            (folder / "uses.json").write_text(json.dumps(places))
+            program, _ = verify.read_program(folder, SYMBOL, "gfx950")
+            self.assertEqual(program["places"], places)
+            digests.add(verify.program_digest(program))
+        self.assertEqual(len(digests), 3)
+
+
 class AssemblyTests(unittest.TestCase):
     """AITER's assembly objects have no launch file and no size for the function symbol."""
 

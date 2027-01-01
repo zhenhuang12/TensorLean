@@ -206,12 +206,25 @@ PTX 的缺陷是 `dsoftmax_sum` 的写入回绕，条件是总行数超过 `2^31
 - `Serves` 针对参数大小与代码对象一致的启动，`kernargs` 取自对象的元数据。
 - 启动条件 `Launch.Pre` 中的地址低于 `2^48`。
 
-### 登记前缺少的内容
+### 每个对象的分派记录
 
-- 694 份批量生成的 `Goal.lean` 把内核描述符第 4 个字（入口偏移）写成 0，对象中为 4160、4288 或 4352。加载过程不使用该字，但 `verify.py` 要求相等，会拒绝。
-- 除 `gfx950_9367e91f00`、`gfx942_bcc995a557` 和 `gfx950_6eca7ffa41` 外，没有 `kernel.json`，`verify.py` 无法读取 wave 数和 LDS 大小。
-- 批量生成的定理用 `Shared.EveryLaunch`，两个捕获对象用 `BwdPreprocess.Goal.*`，同一行中的命题因此不同。两个捕获对象的 `Served.lean` 有同一套命题，但合同要求定理所在的模块为 `Goal.lean`。
-- 没有按对象给出的 `/exceeded` 和 `/domain`。
+[capture_variants.py](../../../tools/amdgpu/capture_variants.py) 为 `served` 的 180 个版本各发起一次未改动的 AITER 反向调用。每次调用前清空自动调优的缓存，与新进程的状态相同，因此 Triton 会把 AITER 为该设备列出的配置逐个启动。每个配置启动前 `Delta` 填为 NaN，启动后与 float64 结果比较。`_bwd_preprocess` 之后的 kernel 不启动。
+
+| 目标 | 设备 | 主机 | 用例 | 启动过的配置 | 得到记录的证书 | `Delta` 最大绝对误差 |
+| --- | --- | --- | ---: | --- | ---: | ---: |
+| gfx942 | MI300X，304 CU | smc300x-ccs-aus-a16-40，GPU 7 | 180 | (64,2,2,8)、(64,1,1,4) | 232 / 464 | 3.7e-6 |
+| gfx950 | MI355X | `crusoe-safe:1798787996078`，GPU 7 | 180 | 全部三个，前两个的代码对象相同 | 232 / 232 | 3.7e-6 |
+
+记录在 [captures-gfx942-variants.zip](captures-gfx942-variants.zip) 和 [captures-gfx950-variants.zip](captures-gfx950-variants.zip)，含 `verified_revision`，HSACO 摘要与离线表和证书目录中的一致。复查用 `capture_pack.py --check`。
+
+gfx942 的其余 232 份对应配置 (64,1,1,8) 和 (128,2,1,4)。AITER 只在少于 304 CU 的设备上使用它们，现有的 MI300X 分派不到。完整清单见 [bwd-preprocess-not-launched.tsv](bwd-preprocess-not-launched.tsv)。这些证书没有 `kernel.json`，不得登记。因此 gfx942 的四行目前凑不齐全部代码对象。
+
+### 登记所需的内容
+
+- 描述符第 5 个字取 HSACO 中的真实入口偏移，为 4160、4288 或 4352。
+- 六个声明的命题为 [BwdPreprocessSharedGoal.lean](../../../specs/AMDGPU/AITER/BwdPreprocessSharedGoal.lean) 的命名命题，参数都从代码对象读出。两个捕获对象的 `Goal.lean` 在 `Uniform` 中给出同样的命题，一行因此可以用同一命题登记全部对象。
+- `serves_places` 陈述该对象服务哪些版本和配置。`places` 由证书目录的 `uses.json` 给出，计入合同摘要。两个捕获对象的摘要已交付，没有加这个文件。
+- 合同的 `served` 结果要求每个声明另有 `/exceeded` 和 `/domain`。这些证书没有按对象给出它们。
 
 ## 64 位步长
 

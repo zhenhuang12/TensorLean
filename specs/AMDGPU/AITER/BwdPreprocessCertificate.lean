@@ -1,10 +1,11 @@
 import AMDGPU.AITER.BwdPreprocessLongest
 import AMDGPU.AITER.BwdPreprocessParts
+import AMDGPU.AITER.BwdPreprocessSharedGoal
 
 /-!
 From the checks of a code object to what its certificate exports. `serve_goals` states the six
-declarations of each of the four Goals under names of their own, and `serves` for every variant and config
-that AITER compiles to the code object.
+declarations of each of the four Goals under names of their own, and `serves` and `serves_places` for every
+variant and config that AITER compiles to the code object.
 -/
 
 namespace AMDGPU.AITER.BwdPreprocess.Shared
@@ -20,6 +21,22 @@ def ServesEach (uses : List (Variant × Config)) (target : Target) (words descri
     (kernargs : List (Nat × Nat)) (num_warps shared : Nat) : Prop :=
   ∀ use ∈ uses, use.1 ∈ served ∧ use.2 ∈ allConfigs target ∧
     Serves Launch.Within2GB use.1 use.2 target words descriptor kernargs num_warps shared
+
+/-- The position of a variant in `variants` and of a config in `allConfigs target`. -/
+def placeOf (target : Target) (use : Variant × Config) : Nat × Nat :=
+  (variants.idxOf use.1, (allConfigs target).idxOf use.2)
+
+theorem ServesEach.places {uses : List (Variant × Config)} {target : Target} {words descriptor : List Nat}
+    {kernargs : List (Nat × Nat)} {num_warps shared : Nat} (some : uses ≠ [])
+    (serves : ServesEach uses target words descriptor kernargs num_warps shared) :
+    SharedGoal.ServesPlaces target words descriptor kernargs num_warps shared (uses.map (placeOf target)) := by
+  refine ⟨by simpa using some, fun place member => ?_⟩
+  obtain ⟨use, listed, rfl⟩ := List.mem_map.mp member
+  obtain ⟨known, config, holds⟩ := serves use listed
+  have variant : use.1 ∈ variants := by
+    simp only [served, reachable, List.mem_filter] at known
+    exact known.1.1
+  exact ⟨use.1, use.2, List.getElem?_idxOf variant, known, List.getElem?_idxOf config, holds⟩
 
 /-- The uses are what the shape of the checks stands for. -/
 def usesOk (shape : Shape) (target : Target) (uses : List (Variant × Config)) : Bool :=
@@ -191,23 +208,26 @@ macro "serve_goals " checks:ident shape:ident uses:ident waves:num shared:num : 
     ← `(theorem $(mkIdent `usesOk) : usesOk $shape $(mkIdent `target) $uses = true := by decide +kernel),
     ← `(theorem $(mkIdent `serves) : ServesEach $uses $arguments* :=
       ServesEach.of_checks $accepted $(mkIdent `usesOk)),
+    ← `(theorem $(mkIdent `serves_places) : SharedGoal.ServesPlaces $arguments*
+        (List.map (placeOf $(mkIdent `target)) $uses) :=
+      ServesEach.places (by decide) $(mkIdent `serves)),
     ← `(theorem $parts : Part Launch.Within2GB $arguments* :=
       Part.of_checks (variant := (List.head $uses (by decide)).1) (config := (List.head $uses (by decide)).2)
         $accepted $(mkIdent `usesOk) (List.head_mem (by decide)) (by decide +kernel))]
   for goal in ["d091f5de45", "sm100_2f93d3fb32", "sm100_f64cc1f00b", "sm90_0fe11858d3"] do
     let named (declaration : Name) : Ident := mkIdent (Name.mkSimple goal ++ declaration)
     commands := commands ++ #[
-      ← `(theorem $(named `drf_holds) : EveryLaunch Launch.Within2GB DataRaceFree $arguments* :=
+      ← `(theorem $(named `drf_holds) : SharedGoal.DataRaceFree $arguments* :=
         Part.drf_holds $parts),
-      ← `(theorem $(named `dlf_all_ctas) : EveryLaunch Launch.Within2GB Terminates $arguments* :=
+      ← `(theorem $(named `dlf_all_ctas) : SharedGoal.Terminates $arguments* :=
         Part.dlf_all_ctas $parts),
-      ← `(theorem $(named `writes_land) : EveryLaunch Launch.Within2GB WritesLand $arguments* :=
+      ← `(theorem $(named `writes_land) : SharedGoal.WritesLand $arguments* :=
         Part.writes_land $parts),
-      ← `(theorem $(named `frame_and_footprint) : EveryLaunch Launch.Within2GB FrameAndFootprint $arguments* :=
+      ← `(theorem $(named `frame_and_footprint) : SharedGoal.FrameAndFootprint $arguments* :=
         Part.frame_and_footprint $parts),
-      ← `(theorem $(named `final_values) : FinalValues Launch.Within2GB $arguments* :=
+      ← `(theorem $(named `final_values) : SharedGoal.FinalValues $arguments* :=
         Part.final_values $parts),
-      ← `(theorem $(named `write_fits) : EveryLaunch Launch.Within2GB WriteErrorsFit $arguments* :=
+      ← `(theorem $(named `write_fits) : SharedGoal.WriteErrorsFit $arguments* :=
         Part.write_fits $parts)]
   return ⟨mkNullNode commands⟩
 

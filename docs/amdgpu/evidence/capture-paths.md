@@ -50,6 +50,8 @@ python3 tools/amdgpu/capture_pack.py --check docs/amdgpu/evidence/captures-*.zip
 
 五个对象的 HSACO 与证书目录中的逐字节相同。AITER 的路径写在 Triton 对象的调试字符串中，worktree 必须放在 `/tmp/aiter-clean`，否则机器字相同而 HSACO 摘要不同。gfx942 的 `fa3-bwd-shared-heads` 这次由自动调优选了另一份 `_bwd_preprocess`（`868984f5e1`），原先是 `bcc995a5579e`。
 
+`_bwd_preprocess` 每个版本的分派记录见 [bwd-preprocess-variants.md](bwd-preprocess-variants.md)，由 `capture_variants.py` 采集。
+
 ## 结果
 
 误差为相对 Frobenius 误差。带 `…` 的符号省略了调优参数后缀，全名见 `capture.json`。
