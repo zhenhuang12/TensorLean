@@ -10,18 +10,24 @@ PTX 证书除正确性之外，还证明了 CUDA kernel 的已知缺陷。这些
 
 | 声明 | 内容 |
 | --- | --- |
-| `not_writes_land_issue3162`，预处理 | 总行数超过 `2^31` 的启动把 Delta 写到缓冲区之外 |
+| `not_writes_land_issue3162`，预处理 | 带填充的 Delta 超过 `2^31` 个元素时，偏移回绕，写到缓冲区之外。实际行数可以很少，见下节 |
 | `not_writes_land_issue3162`，前向 | LSE 的 32 位偏移回绕，例如 `B = 2`、`H = 32768`、`Lq = 65536` |
 | `not_read_events_land_issue3162`，反向 | 同样的形状下，读取 LSE 的偏移回绕 |
 | `not_launch_fits_zero_seqlen_k_bwd`，反向的 `BugDisproof.lean` | `Lk = 0` 时 CUDA 的 grid 为 0，无法启动 |
 
 声明在 `proofs/FA2` 下各 Goal 的 `Internal/Structural/Structural.lean` 中，最后一条只有 `cc284c516e` 有。
 
+## 预处理的 PTX 反例
+
+四个 Goal 用同一次启动（[3252–3259](../../../proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Internal/Structural/Structural.lean#L3252)）：`B = 1`、`H = 2`、头维度 128、`cu_seqlens_q = [0, 1]`、`total_q = 2147483520`。这条序列只有 1 行，但 Delta 按 `H * (total_q + 128 * B) = 2^32` 个元素排列。CTA (0, 0, 1) 的线程 0 因此写到 Delta 首地址之前 8 GiB。
+
+首批两份 AMD 证书的代码对象不会收到这次启动：它是变长，Delta 也超过 `2^31 - 1` 字节，由其他代码对象服务。因此两份证书既不能重现、也不能否定这个缺陷。
+
 ## AMD 的结论
 
 | 范围 | AMD 已证明 | 没有对应的部分 |
 | --- | --- | --- |
-| `fa2-delta` | `WritesLand`：存储都不超过 `2^31 - 1` 字节时，每次写入都落在有效的 Delta 元素上 | PTX 的反例需要更大的 Delta。AMD 在更大的 Delta 上也会越界写，证书仓 `work-certs` 分支用 `not_writes_land` 对两个代码对象证明 |
+| `fa2-delta` | `WritesLand`：存储都不超过 `2^31 - 1` 字节时，每个可达状态中，每个未完成的全局存储或原子操作，它的每个至多 4 字节的分块都落在某个有效的 Delta 元素内。LDS 写入不在其中 | 结论方向与 PTX 相反，只在受限的启动上成立。AMD 在更大的 Delta 上也会越界写：另外两个代码对象，gfx950 `5fab3cbf` 和 gfx942 `7b28cda8`，各有一份 `not_writes_land` 证明。它的启动是定长，3 个 batch、1024 个头、每行 `2^20`，Delta 为 12 GiB，写到 Delta 之前 `2^33` 字节 |
 | `fa2-forward` | 固定头数和长度的启动中，全部访问在界内 | PTX 的反例有 32768 个头，由另一个没有证书的代码对象处理，它是否溢出没有查 |
 | `fa2-backward` | 2 个头、每块存储小于 2 GiB 时，全部访问在界内 | 同上。`Lk = 0` 在 AMD 上没有启动错误 |
 

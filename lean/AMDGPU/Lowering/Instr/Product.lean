@@ -72,9 +72,9 @@ theorem item_byte (word : Word) (bits shift byte : Nat) (inside : 8 * byte + 8 �
   congr 1
   omega
 
-/-- The deep products of 8-bit formats. -/
+/-- The deep products of 8-bit floating-point formats. -/
 theorem factor_load_deep (form : MatrixForm) (regs : Nat → Lanes Word) (rows : Nat → Nat) (memory : Memory)
-    (special : form.deep = true ∧ form.itemBits = 8)
+    (special : form.deep = true ∧ form.itemBits = 8) (real : form.format ≠ .i8)
     (loaded : ∀ lane : Fin 64, ∀ word < form.inputRegs, ∀ byte < 4,
       wordByte (regs word)[lane] byte = memory (rows (lane.val % form.side) +
         factorOffset form (lane.val / form.side) word + byte))
@@ -91,6 +91,7 @@ theorem factor_load_deep (form : MatrixForm) (regs : Nat → Lanes Word) (rows :
   obtain ⟨rfl, bits⟩ := special
   cases format with
   | f32 | f32Flush | f16 | bf16 => simp [MatrixForm.itemBits] at bits
+  | i8 => exact absurd rfl real
   | fp8 first second =>
     simp only [MatrixForm.depth, MatrixForm.perLane, MatrixForm.side, MatrixForm.inputRegs, MatrixForm.factor,
       MatrixForm.place, MatrixForm.itemBits, factorOffset, ite_true] at *
@@ -106,17 +107,18 @@ theorem factor_load_deep (form : MatrixForm) (regs : Nat → Lanes Word) (rows :
 
 theorem factor_load_expected : FactorLoadExpected := by
   intro form regs rows memory loaded line row k deep byte small
-  by_cases special : form.deep = true ∧ form.itemBits = 8
-  · rw [special.2] at small ⊢
+  by_cases special : (form.deep = true ∧ form.itemBits = 8) ∧ form.format ≠ .i8
+  · rw [special.1.2] at small ⊢
     obtain rfl : byte = 0 := by omega
-    simpa using factor_load_deep form regs rows memory special loaded line row k deep
-  have plain : form.deep = true → form.itemBits ≠ 8 := fun isDeep isByte => special ⟨isDeep, isByte⟩
+    simpa using factor_load_deep form regs rows memory special.1 special.2 loaded line row k deep
+  have plain : form.deep = true → ∀ first second, form.format ≠ .fp8 first second := fun isDeep first second isByte =>
+    special ⟨⟨isDeep, by simp [MatrixForm.itemBits, isByte]⟩, by simp [isByte]⟩
   have offsets : ∀ part word, factorOffset form part word = part * (4 * form.inputRegs) + 4 * word := by
     intro part word
     unfold factorOffset
     split
     · rename_i format shape
-      exact absurd (by simp [MatrixForm.itemBits, format]) (plain shape)
+      exact absurd format (plain shape _ _)
     · rfl
   simp only [offsets, ← Nat.add_assoc] at loaded
   obtain ⟨size, bits, sizes⟩ : ∃ size, form.itemBits = 8 * size ∧ (size = 1 ∨ size = 2 ∨ size = 4) := by
@@ -126,6 +128,7 @@ theorem factor_load_expected : FactorLoadExpected := by
     · exact ⟨4, rfl, by omega⟩
     · exact ⟨2, rfl, by omega⟩
     · exact ⟨2, rfl, by omega⟩
+    · exact ⟨1, rfl, by omega⟩
     · exact ⟨1, rfl, by omega⟩
   obtain ⟨words, count, full⟩ : ∃ words, form.perLane * size = 4 * words ∧ 0 < words := by
     unfold MatrixForm.perLane
@@ -145,6 +148,10 @@ theorem factor_load_expected : FactorLoadExpected := by
       cases form.deep
       · exact ⟨2, rfl, by omega⟩
       · exact ⟨8, rfl, by omega⟩
+    · obtain rfl : size = 1 := by omega
+      cases form.deep
+      · exact ⟨2, rfl, by omega⟩
+      · exact ⟨4, rfl, by omega⟩
   have input : form.inputRegs = words := by
     unfold MatrixForm.inputRegs
     rw [bits, show form.perLane * (8 * size) = 32 * words by rw [Nat.mul_left_comm, count]; omega]
@@ -162,7 +169,7 @@ theorem factor_load_expected : FactorLoadExpected := by
     unfold MatrixForm.place
     split
     · rename_i format shape
-      exact absurd (by simp [MatrixForm.itemBits, format]) (plain shape)
+      exact absurd format (plain shape _ _)
     · rfl
   have item := Nat.mod_lt k positive
   have split := Nat.div_add_mod k form.perLane

@@ -109,7 +109,7 @@ structure Machine (Group : Type) (waves : Nat) where
 /-- The memory an operation accesses, or reads if it moves words. `deliver` accesses none. -/
 def Pending.space : Pending → Space
   | .sload .. | .deliver .. | .fill _ | .cacheControl _ => .global
-  | .vload space .. | .nload space .. | .store space _ | .nstore space .. | .rmw space .. => space
+  | .vload space .. | .nload space .. | .store space .. | .nstore space .. | .rmw space .. => space
   | .tload .. | .bload _ => .lds
   | .lanewise op => op.space
 

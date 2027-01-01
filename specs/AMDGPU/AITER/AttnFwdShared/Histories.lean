@@ -73,7 +73,7 @@ theorem Object.meets_result (facts : object.Facts) (once : object.StoresOnce) {f
   have wave := starts.wave
   have enters : ∃ launch : Launch L.Group 4, Prepared object L before launch ∧ start.global = launch.global ∧
       start.lds = launch.lds ∧ ∀ c : GroupHistory launch (fun g => (object.runOf g).graph) fun g => (object.runOf g).events,
-        EnteredWith (groupHistoryPlan launch (fun g => (object.runOf g).graph) (fun g => (object.runOf g).events) c.1)
+        EnteredWith (groupHistoryPlan launch (fun g => (object.runOf g).graph) (fun g => (object.runOf g).events) c.1) mixedCells
           (Decode.program object.entries) (object.spec.access ℝ L before) start launch 64 known 100 := by
     cases firmware
     · have fresh (g : L.Group) (i : Fin 4) := fresh_of place (wave g i)
@@ -101,7 +101,7 @@ theorem Object.meets_result (facts : object.Facts) (once : object.StoresOnce) {f
     group_history_nonempty (fun g => (ends g).wf) (fun g => (ends g).time) mixed.words
   obtain ⟨length, outside, unspaced⟩ := facts.spaced
   refine Machine.meets_plans_expected _ _ _ _ _ _ _ _ _ _ _ _ _ _ outside unspaced short family (fun _ _ => rfl)
-    (fun _ _ _ _ joint => absurd rfl joint) fun c => kept launched place ready (history := c.1)
+    (fun _ _ _ _ _ joint => nomatch joint) fun c => kept launched place ready (history := c.1)
 
 /-- The kernel changes only bytes of the outputs. -/
 theorem Object.meets_frame (facts : object.Facts) (once : object.StoresOnce) {firmware : Firmware} {L : Dispatch}
@@ -120,7 +120,7 @@ include facts once pre starts
 
 theorem Object.data_race_free : ∀ m, Machine.Reachable (Decode.program object.entries) start m → ¬m.Race :=
   fun m reached => ((Machine.meets_expected _ _ _ _ _ _ _ _ _ (object.meets_frame facts once pre start starts)).2.2 m
-    reached).2.2.1 (fun _ => id) fun _ _ => id
+    reached).2.2.1 (fun _ => id) fun _ _ _ => id
 
 theorem Object.fault_free : ∀ m, Machine.Reachable (Decode.program object.entries) start m →
     ∀ g i, ¬(m.wave g i).Faulty (Decode.program object.entries) (object.spec.access ℝ L before) :=
@@ -136,9 +136,9 @@ theorem Object.terminates : ∃ bound, (∀ (run : ℕ → Machine L.Group waves
   exact ⟨bound, correct.terminates, correct.progress⟩
 
 theorem Object.frame : ∀ m, Machine.Reachable (Decode.program object.entries) start m → m.Finished →
-    object.spec.frame ℝ L before m.global := by
+    ∀ memory, m.Leaves memory → object.spec.frame ℝ L before memory := by
   obtain ⟨_, -, correct⟩ := object.meets_frame facts once pre start starts
-  exact correct.result
+  exact correct.leaves
 
 end
 

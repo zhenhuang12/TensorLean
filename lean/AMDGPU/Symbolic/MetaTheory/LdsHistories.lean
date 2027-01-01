@@ -66,9 +66,9 @@ theorem once_sound {envs : Fin tables.waves → Env} (start : ∀ i, (envs i).st
             simp only [ldsEventSpares, free, Bool.false_or] at this
             rw [sparesLds_entries this] at memberA
             cases memberA
-          obtain ⟨_, _, offset, data, rfl, word, lane, stored, inData, rfl, site, -⟩ :=
+          obtain ⟨_, _, offset, data, _, rfl, word, lane, stored, inData, rfl, site, -⟩ :=
             op_lane hold (sites interval storing) here memberA
-          obtain ⟨_, _, offset', data', rfl, word', lane', stored', inData', rfl, site', -⟩ :=
+          obtain ⟨_, _, offset', data', _, rfl, word', lane', stored', inData', rfl, site', -⟩ :=
             op_lane hold (sites interval storing) there memberB
           obtain rfl : word = word' := by
             obtain ⟨h1, h2⟩ := coversA
@@ -124,7 +124,7 @@ theorem check_histories (wf : G.Wf) (time : timely G bounds events = true) (ok :
     swap
     · exact (spared listed member).elim
     obtain ⟨op, event, inOp⟩ := (mem_ldsStoresIn rfl time).mp member
-    obtain ⟨_, _, _, _, rfl, word, _, _, _, rfl, site, -⟩ := op_lane (hold lds) (sites interval listed) event inOp
+    obtain ⟨_, _, _, _, _, rfl, word, _, _, _, rfl, site, -⟩ := op_lane (hold lds) (sites interval listed) event inOp
     exact ⟨word, _, rfl, by rw [site]⟩
   refine ⟨fun lds interval i entry member => ?_, fun lds interval i j a memberA b memberB byte coversA coversB => ?_,
     fun i lds => once_sound (envs := fun i => historyEnv launch g i lds) (fun _ => rfl) (hold lds) time spares sites i

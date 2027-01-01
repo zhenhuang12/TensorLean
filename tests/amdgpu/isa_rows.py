@@ -941,7 +941,7 @@ def print_rows(target):
         ["lake", "build", *(f"AMDGPU.Lowering.Instr.{name}Spec" for name in
                             ("ArriveRow", "AsyncCopy", "Bulk", "ByteFloat", "ClusterRows", "ClusterSync", "ConvertFloat", "ConvertOnce", "ConvertSat", "CopyGroups", "CountBarrier",
                              "DivideDouble", "DivideFloat", "Diverge", "DoubleOrder",
-                             "Encodable", "GuardLoop", "HalfOrder", "LaunchRows", "MagnitudeRows", "MathRows", "MatrixRows", "Max3Rows", "Narrow", "OcpBytes", "OnceRows", "PairRows", "Poll",
+                             "Encodable", "GroupProduct", "GuardLoop", "HalfOrder", "LaunchRows", "MagnitudeRows", "MathRows", "MatrixRows", "Max3Rows", "Narrow", "OcpBytes", "OnceRows", "PairRows", "Poll",
                              "QuadBits", "QuadFloat", "QuadHigh", "SharedPoll", "Sites", "SwapLoop", "WarpProductHalf", "WideReduce"))],
         cwd=ROOT / "lean", stdout=subprocess.DEVNULL, check=True,
     )  # fmt: skip

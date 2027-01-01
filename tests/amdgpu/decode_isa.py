@@ -550,7 +550,10 @@ def matrix_form(shape, elements):
         element = f"(AMDGPU.MatrixFormat.fp8 {first} {second})"
     else:
         element = f"AMDGPU.MatrixFormat.{elements}"
-    deep = len(kinds) == 1 and shape in ("16x16x32", "32x32x16")
+    deep_shapes = (
+        ("16x16x64", "32x32x32") if elements == "i8" else ("16x16x32", "32x32x16")
+    )
+    deep = len(kinds) == 1 and shape in deep_shapes
     large = boolean(shape.startswith("32"))
     return record(format=element, large=large, deep=boolean(deep), clamp="false")
 
@@ -989,7 +992,7 @@ def translate(name, base, encoding, this_target, target, operands, found):
         scale = f"(some {vsrc(operands[2])})" if len(operands) == 3 else "none"
         return app("Instr.unpackFp8", this_target, boolean(upper), *map(vector, operands[:2]), scale)  # fmt: skip
     if name.startswith("v_mfma_"):
-        shape, elements = re.fullmatch(r"v_mfma_f32_([0-9x]+)_(\w+)", name).groups()
+        shape, elements = re.fullmatch(r"v_mfma_[fi]32_([0-9x]+)_(\w+)", name).groups()
         if operands[0][0] != operands[3][0] and register(operands[3]):
             raise ValueError("addend and result in different register files")
         addend = operands[3]

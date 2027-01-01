@@ -617,9 +617,44 @@ theorem wheel_ends_expected : WheelEndsExpected := fun _ _ _ _ ok _ small _ begi
 
 theorem wheel_begins_expected : WheelBeginsExpected := fun _ _ _ _ ok _ small => right_starts (Wheel.right_of_check ok small)
 
-theorem accepted_wheels : acceptedWheels.map (·.check 2) = List.replicate 5 true := by decide +kernel
+/-- A check of a list of examples, one evaluation for each. -/
+theorem map_eq_replicate_of_parts {α β : Type} {f : α → β} {value : β} {list : List α} {n : Nat} (length : list.length = n)
+    (parts : ∀ k < n, list[k]?.map f = some value) : list.map f = List.replicate n value := by
+  refine List.ext_getElem? fun k => ?_
+  rw [List.getElem?_map, List.getElem?_replicate]
+  split
+  · exact parts k ‹_›
+  · rw [List.getElem?_eq_none (by omega), Option.map_none]
 
-theorem refused_wheels : refusedWheels.map (·.check 2) = List.replicate 11 false := by decide +kernel
+theorem accepted_wheel_0 : acceptedWheels[0]?.map (·.check 2) = some true := by decide +kernel
+theorem accepted_wheel_1 : acceptedWheels[1]?.map (·.check 2) = some true := by decide +kernel
+theorem accepted_wheel_2 : acceptedWheels[2]?.map (·.check 2) = some true := by decide +kernel
+theorem accepted_wheel_3 : acceptedWheels[3]?.map (·.check 2) = some true := by decide +kernel
+theorem accepted_wheel_4 : acceptedWheels[4]?.map (·.check 2) = some true := by decide +kernel
+
+theorem accepted_wheels : acceptedWheels.map (·.check 2) = List.replicate 5 true := by
+  refine map_eq_replicate_of_parts (by decide +kernel) fun k small => ?_
+  match k, small with
+  | 0, _ => exact accepted_wheel_0
+  | 1, _ => exact accepted_wheel_1
+  | 2, _ => exact accepted_wheel_2
+  | 3, _ => exact accepted_wheel_3
+  | 4, _ => exact accepted_wheel_4
+
+theorem refused_wheels : refusedWheels.map (·.check 2) = List.replicate 11 false := by
+  refine map_eq_replicate_of_parts (by decide +kernel) fun k small => ?_
+  match k, small with
+  | 0, _ => decide +kernel
+  | 1, _ => decide +kernel
+  | 2, _ => decide +kernel
+  | 3, _ => decide +kernel
+  | 4, _ => decide +kernel
+  | 5, _ => decide +kernel
+  | 6, _ => decide +kernel
+  | 7, _ => decide +kernel
+  | 8, _ => decide +kernel
+  | 9, _ => decide +kernel
+  | 10, _ => decide +kernel
 
 theorem wheel_cases_expected : WheelCasesExpected := ⟨accepted_wheels, refused_wheels⟩
 

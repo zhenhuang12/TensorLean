@@ -150,7 +150,7 @@ def touched? (log : Log (Option Nat)) : SymOp → Option Touched
     return ⟨spread mask (← value? log offset) [delta] form.size, []⟩
   | .tload _ _ offset delta | .bload _ _ offset delta => do
     return ⟨spread (2 ^ 64 - 1) (← value? log offset) [delta, delta + 4] 4, []⟩
-  | .store low high (.lds offset) data => do
+  | .store low high (.lds offset) data _ => do
     let mask ← Lanes.mask? (← value? log low) (← value? log high)
     return ⟨[], spread mask (← value? log offset) (data.map Prod.fst) 4⟩
   | .nstore short low high (.lds offset) delta _ => do

@@ -452,8 +452,15 @@ theorem spread_expected : SpreadExpected := by
   obtain ⟨inside, same⟩ := Spread.copy (size := size) h small
   exact ⟨by rw [Spread.act _ (Spread.mem.1 inside), same], by simp only [Spread.plan, same]⟩
 
+/-- The number of ended phases, without a search from the number of arrivals down. -/
+theorem ended_of_totals {ι : Type} [Fintype ι] [DecidableEq ι] {M : Model ι} {s : State ι} {o phases : Nat}
+    (small : phases ≤ M.count s o) (low : M.total o phases ≤ M.count s o) (high : M.count s o < M.total o (phases + 1)) :
+    M.ended s o = phases :=
+  Nat.findGreatest_eq_iff.2 ⟨small, fun _ => low, fun _ more _ =>
+    Nat.not_le.2 (high.trans_le (Model.total_mono o (Nat.succ_le_of_lt more)))⟩
+
 theorem bytes_cases_expected : BytesCasesExpected := by
-  refine ⟨fun o phase => by dsimp only; split <;> decide, ?_⟩
-  decide +kernel
+  refine ⟨fun o phase => by dsimp only; split <;> decide, by decide +kernel, by decide +kernel, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  all_goals exact ended_of_totals (by decide +kernel) (by decide +kernel) (by decide +kernel)
 
 end AMDGPU.Pipeline

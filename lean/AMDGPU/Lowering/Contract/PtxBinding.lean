@@ -39,11 +39,11 @@ theorem ptx_values_expected : PtxValuesExpected := by
         | succ bytes =>
           simp only [PassesVar] at passed
           simp only [Ptx.Launch.value, Ptx.Var.place, passed]
-          cases placement.count param offset (.stride k (bytes + 1)) <;> rfl
+          cases placement.count param offset (.stride k (bytes + 1)) type <;> rfl
       | dim k =>
         simp only [PassesVar] at passed
         simp only [Ptx.Launch.value, Ptx.Var.place, passed]
-        cases placement.count param offset (.dim k) <;> rfl
+        cases placement.count param offset (.dim k) type <;> rfl
     | launch var =>
       cases var <;> simp only [PassesVar] at passed <;>
         simp [Ptx.Launch.value, Ptx.Var.place, Dispatch.value, passed]
@@ -132,14 +132,6 @@ theorem bound_in_file {vars : List (String × Ptx.Var)} {name : String} {var : P
     rcases named with ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ | ⟨_, rfl⟩ <;>
       exact typed rfl
 
-/-- Every type of a PTX binding file has a width. -/
-theorem written_width {type : SrcType} (written : PtxWritten type) : ∃ width, type.width? = some width := by
-  cases written with
-  | float known =>
-    simp only [ptxFormats, List.mem_cons, List.not_mem_nil, or_false] at known
-    rcases known with rfl | rfl | rfl | rfl | rfl | rfl <;> exact ⟨_, rfl⟩
-  | _ => exact ⟨_, rfl⟩
-
 /-- The names that a pointer adds are constants. -/
 theorem element_not_launch {vars : List (String × Ptx.Var)} {name : String} {launch : Ptx.LaunchVar}
     (member : (name, Ptx.Var.launch launch) ∈ vars.flatMap ptxElementNames) : False := by
@@ -159,7 +151,7 @@ theorem ptx_passed_expected : PtxPassedExpected := by
   let placement : Placement :=
     { param := fun name offset => (start name).map (· + offset)
       base := fun name offset => (fieldNumber launch (name, offset, .base)).map fun _ => argument (name, offset, .base)
-      count := fun name offset field =>
+      count := fun name offset field _ =>
         (launch.count name offset field).map fun _ => ⟨argument (name, offset, field), .w64, false⟩
       cluster := launch.cluster }
   let L : Dispatch :=
@@ -168,7 +160,7 @@ theorem ptx_passed_expected : PtxPassedExpected := by
   have count (name : String) (offset : ℕ) (field : Ptx.Field) (type : SrcType) (name' : String)
       (member : (name', Ptx.Var.descriptor name offset field type) ∈ vars) (other : field ≠ .base) :
       (launch.count name offset field).map (fun count => SrcValue.int (𝕜 := 𝕜) count) =
-        (placement.count name offset field).bind fun argument =>
+        (placement.count name offset field type).bind fun argument =>
           argumentValue (𝕜 := 𝕜) L argument.offset (.int argument.width argument.signed) := by
     cases is : launch.count name offset field with
     | none => simp [placement, is]
@@ -471,15 +463,16 @@ def standsFor (target : Target) (json : Json) : Ptx.Var :=
   | none, .ok (.compileTimeString name) => .compileTimeString name
   | _, _ => .compileTime 0
 
-/-- Each field of a descriptor at the argument of the first entry that names it. -/
+/-- Each field of a descriptor at the argument of the first entry that names it, for a stride or an extent with the same type. -/
 def placementOf (target : Target) (written : List (String × Json)) (cluster : Extent) : Placement :=
-  let argument (name : String) (byteOffset : ℕ) (field : Ptx.Field) : Option DescriptorField :=
+  let argument (name : String) (byteOffset : ℕ) (field : Ptx.Field) (type : Option SrcType) : Option DescriptorField :=
     (written.filterMap fun source => descriptorOf target source.2).find? fun descriptor =>
-      decide (descriptor.name = name ∧ descriptor.byteOffset = byteOffset ∧ descriptor.field = field)
+      decide (descriptor.name = name ∧ descriptor.byteOffset = byteOffset ∧ descriptor.field = field ∧
+        ∀ given, type = some given → descriptor.type = given)
   { param := fun _ offset => some offset
-    base := fun name byteOffset => (argument name byteOffset .base).map DescriptorField.offset
-    count := fun name byteOffset field => (argument name byteOffset field).bind fun descriptor =>
-      match descriptor.type with
+    base := fun name byteOffset => (argument name byteOffset .base none).map DescriptorField.offset
+    count := fun name byteOffset field type => (argument name byteOffset field (some type)).bind fun descriptor =>
+      match type.counted with
       | .int width signed => some ⟨descriptor.offset, width, signed⟩
       | _ => none
     cluster }
@@ -488,36 +481,43 @@ theorem descriptor_placed {target : Target} {written : List (String × Json)} (o
     {source : String × Json} (member : source ∈ written) {descriptor : DescriptorField}
     (is : IsDescriptor target source.2 descriptor) :
     (Ptx.Var.descriptor descriptor.name descriptor.byteOffset descriptor.field descriptor.type).place
-      (placementOf target written cluster) = some (.kernarg descriptor.offset descriptor.type) := by
-  have found : ∃ first, (written.filterMap fun source => descriptorOf target source.2).find? (fun other =>
-      decide (other.name = descriptor.name ∧ other.byteOffset = descriptor.byteOffset ∧ other.field = descriptor.field)) =
-        some first ∧ first.offset = descriptor.offset ∧ (first.field = .base ∨ first.type = descriptor.type) ∧
-        first.field = descriptor.field := by
+      (placementOf target written cluster) = some (.kernarg descriptor.offset descriptor.argument) := by
+  have found (type : Option SrcType) (own : ∀ given, type = some given → descriptor.type = given)
+      (kept : descriptor.field = .base ∨ type = some descriptor.type) :
+      ∃ first, (written.filterMap fun source => descriptorOf target source.2).find? (fun other =>
+        decide (other.name = descriptor.name ∧ other.byteOffset = descriptor.byteOffset ∧ other.field = descriptor.field ∧
+          ∀ given, type = some given → other.type = given)) = some first ∧ first.offset = descriptor.offset := by
     have known : descriptor ∈ written.filterMap fun source => descriptorOf target source.2 :=
       List.mem_filterMap.mpr ⟨source, member, (descriptor_iff ..).mpr is⟩
     have some_ := List.find?_isSome (p := fun other : DescriptorField =>
-      decide (other.name = descriptor.name ∧ other.byteOffset = descriptor.byteOffset ∧ other.field = descriptor.field)).mpr
-        ⟨descriptor, known, by simp⟩
+      decide (other.name = descriptor.name ∧ other.byteOffset = descriptor.byteOffset ∧ other.field = descriptor.field ∧
+        ∀ given, type = some given → other.type = given)).mpr
+        ⟨descriptor, known, decide_eq_true ⟨rfl, rfl, rfl, own⟩⟩
     obtain ⟨first, found⟩ := Option.isSome_iff_exists.mp some_
     have keyed := List.find?_some found
     simp only [decide_eq_true_eq] at keyed
-    obtain ⟨name, place, field⟩ := keyed
+    obtain ⟨name, place, field, typed⟩ := keyed
     obtain ⟨other, listed, isFirst⟩ := List.mem_filterMap.mp (List.mem_of_find?_eq_some found)
-    obtain ⟨offset, type⟩ := one other listed source member _ _ ((descriptor_iff ..).mp isFirst) is name place field
-    exact ⟨first, found, offset, type, field⟩
-  obtain ⟨first, found, offset, type, field⟩ := found
-  obtain ⟨name, byteOffset, kind, place, bits⟩ := descriptor
+    exact ⟨first, found, one other listed source member _ _ ((descriptor_iff ..).mp isFirst) is name place field
+      (kept.imp (fun base => field.trans base) fun same => typed _ same)⟩
+  obtain ⟨name, byteOffset, kind, place, type⟩ := descriptor
   have argument := is.1.argument
-  simp only at found offset type field argument ⊢
+  have whole := found none (by simp)
+  have typed := found (some type) (by simp) (.inr rfl)
+  simp only at whole typed argument ⊢
+  have counted : ∃ width signed, type.counted = .int width signed := by cases type <;> exact ⟨_, _, rfl⟩
+  obtain ⟨width, signed, counted⟩ := counted
   cases argument with
-  | base known => simp only [Ptx.Var.place, placementOf, found, Option.map_some, offset]
-  | @stride k elementBytes some_ width signed =>
+  | base known =>
+    obtain ⟨first, found, offset⟩ := whole (.inl rfl)
+    simp only [Ptx.Var.place, placementOf, found, Option.map_some, offset, DescriptorField.argument]
+  | @stride k elementBytes some_ _ known =>
+    obtain ⟨first, found, offset⟩ := typed
     obtain ⟨bytes, rfl⟩ := Nat.exists_eq_succ_of_ne_zero some_
-    have same := type.resolve_left (by simp [field])
-    simp only [Ptx.Var.place, placementOf, found, Option.bind_some, same, Option.map_some, offset]
-  | dim k width signed =>
-    have same := type.resolve_left (by simp [field])
-    simp only [Ptx.Var.place, placementOf, found, Option.bind_some, same, Option.map_some, offset]
+    simp only [Ptx.Var.place, placementOf, found, Option.bind_some, counted, Option.map_some, offset, DescriptorField.argument]
+  | dim k known =>
+    obtain ⟨first, found, offset⟩ := typed
+    simp only [Ptx.Var.place, placementOf, found, Option.bind_some, counted, Option.map_some, offset, DescriptorField.argument]
 
 theorem entry_placed {target : Target} {written : List (String × Json)} (one : OneArgument target written) (cluster : Extent)
     {source : String × Json} (member : source ∈ written) {read : SrcVar} (reads : ReadsVar target source.2 read) :
@@ -536,8 +536,9 @@ theorem entry_placed {target : Target} {written : List (String × Json)} (one : 
     | compileTimeReal mantissa exponent first second =>
       exact ⟨.compileTimeReal (.compileTimeReal mantissa exponent first second), rfl⟩
     | compileTimeString name first second third => exact ⟨.compileTimeString (.compileTimeString name first second third), rfl⟩
-    | tensorMap first second third is =>
-      have other := (descriptor_iff ..).mpr ⟨is, .tensorMap first second third is⟩
+    | tensorMap first second third is argument =>
+      obtain rfl := (argument_iff is.argument _).mp argument
+      have other := (descriptor_iff ..).mpr ⟨is, .tensorMap first second third is argument⟩
       rw [descriptor] at other
       cases other
     | kernarg offset first second third plain place typed type =>
@@ -584,7 +585,8 @@ theorem standsFor_type {target : Target} {json : Json} {var : Ptx.Var} (stands :
     simp only at argument ⊢
     cases argument with
     | base known => exact .pointer known
-    | _ => exact .int _ _
+    | stride _ _ known => exact known
+    | dim _ known => exact known
   | argument lacks reads => cases typed; exact plain lacks _ _ reads
   | _ => cases typed
 

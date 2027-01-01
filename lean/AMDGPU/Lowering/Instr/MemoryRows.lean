@@ -167,7 +167,7 @@ theorem complete_only (m : Machine Group waves) (g : Group) (i : Fin waves) (op 
 /-- The words that a store has, by lane and position. -/
 theorem store_words_entries {r : Regs} {address : Address} {location : Location} {queue : Queue} (count src next : Nat)
     (located : r.locate address = some location) (queued : location.queue = some queue) :
-    ∃ list, (Instr.store count src address).effect r next = .memory queue (.store location.space list) ∧
+    ∃ list, (Instr.store count src address).effect r next = .memory queue (.store location.space list count) ∧
       ∀ entry, entry ∈ list ↔ ∃ index : Fin 64 × Fin count,
         (r.exec[index.1] = true ∧ ((location.address (4 * index.2.val))[index.1]).isSome) ∧
         (((location.address (4 * index.2.val))[index.1]).getD 0, (r.vgpr (src + index.2.val))[index.1]) = entry := by
@@ -200,7 +200,7 @@ theorem store_words_entries {r : Regs} {address : Address} {location : Location}
 theorem store_words_expected : StoreWordsExpected Group waves := by
   intro r address location queue count src next located queued place stores target apart
   obtain ⟨list, effect, entries⟩ := store_words_entries count src next located queued
-  let op : Pending := .store location.space list
+  let op : Pending := .store location.space list count
   refine ⟨op, effect, fun m g i rest result allowed => ?_⟩
   have written : op.written location.space = list := ite_eq_left rfl
   obtain ⟨others, groups⟩ := complete_only m g i op rest result allowed location.space

@@ -89,12 +89,14 @@ def SomeLaunchFails (limit : Launch → Prop) (property : Property) (target : Ta
       Applies limit variant abi firmware kernargs l start ∧ ¬property
         ⟨target, Decode.program entries, l, l.access abi.kernargBytes shared, _, start⟩
 
-/-- Two waves store the same number to one LDS word. The order of such stores shows at most in the bits
-of a NaN. The PTX Goals admit the same case (`BenignSharedOverlap`). -/
+/-- Two waves store the same binary32 numbers to one LDS cell, each with an access of the same address and
+width that covers the byte. The order of such stores shows at most in the bits of a NaN. The PTX Goals
+admit the same case (`BenignSharedOverlap`). -/
 def Benign (a b : Pending) (space : Space) (byte : Nat) : Prop :=
   space = .lds ∧ ¬a.ReadsAt .lds byte ∧ ¬b.ReadsAt .lds byte ∧
-    ∃ x ∈ a.stores .lds, ∃ y ∈ b.stores .lds, x.1 = y.1 ∧ a.size = b.size ∧ (a.size = 4 ∨ a.size = 2) ∧
-      x.1 ≤ byte ∧ byte < x.1 + a.size ∧ SameStored a.size x.2 y.2
+    a.width = b.width ∧ ∃ i j address v w, a.access? i = some (address, v) ∧
+      b.access? j = some (address, w) ∧ address ≤ byte ∧ byte < address + a.width ∧
+      Number.fp32.Same a.width v w
 
 /-- In every reachable state conflicting operations of two waves are benign, and an unfinished
 workgroup can go on. -/
@@ -120,29 +122,32 @@ def WritesLand : Property := fun s =>
         entry.1 + min op.size (4 * part + 4) ≤ s.launch.deltaAddress t + 4
 
 /-- No wave does something undefined, the outstanding operations stay inside the launch's memory, and
-every byte outside the active `Delta` entries has its initial value. Words apart from those entries,
+every byte outside the active `Delta` entries has its initial value, in whatever order the L2 caches are
+written back from there. Words apart from those entries,
 such as the dQ accumulator that the kernel does not receive, are therefore kept. -/
 def FrameAndFootprint : Property := fun s =>
   ∀ m, Machine.Reachable s.program s.start m →
     (∀ g i, ¬(m.wave g i).Faulty s.program s.access) ∧
     (∀ g i, ∀ op ∈ (m.wave g i).outstanding, op.Allowed s.access) ∧
-    (∀ byte, ¬s.launch.Written byte → m.global byte = s.start.global byte) ∧
+    ∀ memory, m.Leaves memory → (∀ byte, ¬s.launch.Written byte → memory byte = s.start.global byte) ∧
     ∀ accumulator count,
       (∀ byte, accumulator ≤ byte → byte < accumulator + 4 * count → ¬s.launch.Written byte) →
-      ∀ k < count, m.global.read (accumulator + 4 * k) = s.start.global.read (accumulator + 4 * k)
+      ∀ k < count, memory.read (accumulator + 4 * k) = s.start.global.read (accumulator + 4 * k)
 
-/-- An entry holds the rounded evaluation of a sum that has each product of the row once. The bits of
-a NaN are left open. The tree is the same for all launches (`FinalValues`). -/
-def HoldsTree (tree : DotTree) : Property := fun s =>
-  ∀ m, Machine.Reachable s.program s.start m → m.Finished →
-    ∀ t, s.launch.Active t → F32.SameNumber (m.global.read (s.launch.deltaAddress t))
-      (tree.eval s.target (s.launch.element (s.launch.outAddress t))
+/-- In what the dispatch leaves in memory, in whatever order the L2 caches are written back after it, an
+entry holds the rounded evaluation of a sum that has each product of the row once. The bits of
+a NaN are left open. The order may depend on the query, since the compiler does not treat all rows of a block
+alike, and is the same for all launches (`FinalValues`). -/
+def HoldsTree (trees : Nat → DotTree) : Property := fun s =>
+  ∀ m, Machine.Reachable s.program s.start m → m.Finished → ∀ memory, m.Leaves memory →
+    ∀ t, s.launch.Active t → F32.SameNumber (memory.read (s.launch.deltaAddress t))
+      ((trees t.query).eval s.target (s.launch.element (s.launch.outAddress t))
         (s.launch.element (s.launch.dOutAddress t)))
 
 def FinalValues (limit : Launch → Prop) (target : Target) (words descriptor : List Nat)
     (kernargs : List (Nat × Nat)) (num_warps shared : Nat) : Prop :=
-  ∃ tree, Reduces tree ∧
-    EveryLaunch limit (HoldsTree tree) target words descriptor kernargs num_warps shared
+  ∃ trees, (∀ query, Reduces (trees query)) ∧
+    EveryLaunch limit (HoldsTree trees) target words descriptor kernargs num_warps shared
 
 /-- The estimate `d_21` of the stores in the four PTX certificates' `Internal/Numerics/WriteFits.lean`,
 after the scaling by `p_dropout = 1`. -/
@@ -152,13 +157,13 @@ def ptxAbsolute : ℚ := 415615587582005 / 2 ^ 57
 /-- For inputs in the specification's range every entry is finite and as close to the exact sum as the
 PTX certificates prove, and within ten roundings of the products' magnitudes. -/
 def WriteErrorsFit : Property := fun s =>
-  ∀ m, Machine.Reachable s.program s.start m → m.Finished → ∀ t, s.launch.Active t →
-    let d := s.launch.call.headDim
+  ∀ m, Machine.Reachable s.program s.start m → m.Finished → ∀ memory, m.Leaves memory →
+    ∀ t, s.launch.Active t → let d := s.launch.call.headDim
     ∀ p q : Fin d → ℚ,
       (∀ k : Fin d, F32.number? (bf16 s.launch.memory (s.launch.outAddress t + 2 * k)) = some (p k)) →
       (∀ k : Fin d, F32.number? (bf16 s.launch.memory (s.launch.dOutAddress t + 2 * k)) = some (q k)) →
       (∀ k, |p k| ≤ Spec.Numerics.sigmaRange ∧ |q k| ≤ Spec.Numerics.sigmaRange) →
-      ∃ result, F32.number? (m.global.read (s.launch.deltaAddress t)) = some result ∧
+      ∃ result, F32.number? (memory.read (s.launch.deltaAddress t)) = some result ∧
         |result - ∑ k, p k * q k| ≤ (10 + 1 / 1000) / 2 ^ 24 * ∑ k, |p k * q k| + 1 / 2 ^ 142 ∧
         |result - ∑ k, p k * q k| ≤ ptxRelative * |∑ k, p k * q k| + ptxAbsolute
 

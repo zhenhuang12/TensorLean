@@ -233,7 +233,7 @@ theorem fused_once (target : Target) (element : Element) (short : element = .f16
 
 set_option maxHeartbeats 800000 in
 theorem divided_once (target : Target) (element : Element) (wide : element ≠ .f64) (sat : Bool) (dst : Nat) (a b : VSrc)
-    (temp p : Nat) (r : Regs) (accurate : ApproximateDouble (device target)) (free : p + 4 ≤ vccReg) (dstApart : dst < temp ∨ temp + 28 ≤ dst)
+    (temp p : Nat) (r : Regs) (free : p + 4 ≤ vccReg) (dstApart : dst < temp ∨ temp + 28 ≤ dst)
     (apart : ∀ index : Nat, b = .vgpr index → index < temp ∨ temp + 28 ≤ index) :
     TypedResult (dividedOnce target element sat dst a b temp p) r dst ((List.range 28).map (temp + ·))
       ([vccReg, vccReg + 1] ++ (List.range 4).map (p + ·))
@@ -246,7 +246,7 @@ theorem divided_once (target : Target) (element : Element) (wide : element ≠ .
   obtain ⟨r₁, run₁, on₁, keeps₁⟩ := widen_element target element temp a (.scalar (.lit 0)) r nofun
   obtain ⟨r₂, run₂, on₂, keeps₂⟩ := widen_element target element (temp + 2) b (.scalar (.lit 0)) r₁ nofun
   obtain ⟨r₃, run₃, on₃, -, keeps₃⟩ := exact_divide_expected target temp temp (temp + 2) (temp + 4) p r₂ (by omega) (by omega) (by omega)
-    (by omega) accurate
+    (by omega)
   have e₁ : r₁.exec = r.exec := keeps₁.sameExec (by simp)
   have e₂ : r₂.exec = r.exec := (keeps₂.sameExec (by simp)).trans e₁
   have e₃ : r₃.exec = r.exec := (keeps₃.sameExec below).trans e₂
@@ -299,7 +299,7 @@ theorem constant_short {element : Element} (short : element = .f16 ∨ element =
   rcases short with rfl | rfl <;> rfl
 
 theorem once_row_expected : OnceRowExpected := by
-  intro op target element sat temp p covers free accurate dst sources r count outside vector scalar
+  intro op target element sat temp p covers free dst sources r count outside vector scalar
   have vcc : @Eq ℕ vccReg 106 := rfl
   have exec_ : @Eq ℕ execReg 126 := rfl
   rw [mem_block] at outside
@@ -312,7 +312,7 @@ theorem once_row_expected : OnceRowExpected := by
     have wide : element ≠ .f64 := by rcases covers with rfl | rfl | ⟨-, rfl⟩ <;> nofun
     match sources, count with
     | [a, b], _ =>
-      exact divided_once target element wide sat dst a b temp p r (accurate rfl) free (by omega) fun index same => vector index (by simp [same])
+      exact divided_once target element wide sat dst a b temp p r free (by omega) fun index same => vector index (by simp [same])
   | fused op =>
     have short : element = .f16 ∨ element = .bf16 := by
       rcases covers with h | h | ⟨h, -⟩
@@ -364,11 +364,11 @@ theorem once_row_expected : OnceRowExpected := by
         exact fused_exact .mul _ _ .nan
 
 theorem pair_divide_expected : PairDivideExpected := by
-  intro target sat dst hold temp p a b r accurate free hold₁ dstApart vector scalar
+  intro target sat dst hold temp p a b r free hold₁ dstApart vector scalar
   have vcc : @Eq ℕ vccReg 106 := rfl
   have exec_ : @Eq ℕ execReg 126 := rfl
   obtain ⟨r', low, high, run, writesLow, writesHigh, values, keeps⟩ := pair_row_expected _ _ _ _ _
-    (once_row_expected .div target .f32 sat temp p (.inr (.inr ⟨rfl, rfl⟩)) free fun _ => accurate)
+    (once_row_expected .div target .f32 sat temp p (.inr (.inr ⟨rfl, rfl⟩)) free)
     (fun index member => by
       simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false, mem_block] at member
       omega)
@@ -401,10 +401,10 @@ theorem shift_step (dst : Nat) (source : VSrc) (r : Regs) :
   exact ⟨r', run, fun lane on => writes.active lane on, keeps⟩
 
 theorem packed_once_expected : PackedOnceExpected := by
-  intro op target element sat dst hold temp p sources r short free accurate count order dstApart vector scalar
+  intro op target element sat dst hold temp p sources r short free count order dstApart vector scalar
   have vcc : @Eq ℕ vccReg 106 := rfl
   have exec_ : @Eq ℕ execReg 126 := rfl
-  have row := once_row_expected op target element sat temp p (by rcases short with h | h <;> simp [OnceOp.Covers, h]) free accurate
+  have row := once_row_expected op target element sat temp p (by rcases short with h | h <;> simp [OnceOp.Covers, h]) free
   have sregs : ∀ index : Nat, index ∈ [vccReg, vccReg + 1] ++ (List.range 4).map (p + ·) → index < execReg := fun index member => by
     simp only [List.mem_append, List.mem_cons, List.not_mem_nil, or_false, mem_block] at member
     omega

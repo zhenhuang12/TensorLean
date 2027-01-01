@@ -404,11 +404,11 @@ theorem depth_whole (form : MatrixForm) (target : Target) (grouping : Grouping)
     subst h <;> norm_num [MatrixForm.depth, MatrixForm.perLane, MatrixForm.side, Grouping.size]
 
 theorem format_chain_expected : FormatChainExpected := by
-  intro target aligned form kept steps init start count pairs size error lengths hinit finite range
+  intro target aligned form kept real steps init start count pairs size error lengths hinit finite range
   cases hg : Factors.grouping target form.format with
   | none =>
     have format : form.format = .f32 := by
-      cases h : form.format <;> simp [h, Factors.grouping] at hg kept ⊢
+      cases h : form.format <;> simp [h, Factors.grouping] at hg kept real ⊢
     have number (word : Word) : codeNumber .fp32 word.toNat = numberOf word := by
       rw [codeNumber, codeNumber?_word]; rfl
     have products : Factors.product target form.format = product := by
@@ -461,17 +461,17 @@ theorem format_chain_expected : FormatChainExpected := by
     exact result.2
 
 theorem format_element_expected : FormatElementExpected := by
-  intro target aligned form kept pairs addend start size error length hstart finite range
+  intro target aligned form kept real pairs addend start size error length hstart finite range
   have single : chainPairs (fun _ => pairs) 1 = pairs := by simp [chainPairs]
-  have := format_chain_expected target aligned form kept (fun _ => pairs) addend start 1 (fun _ _ => length)
+  have := format_chain_expected target aligned form kept real (fun _ => pairs) addend start 1 (fun _ _ => length)
     hstart
   rw [single, length] at this
   exact this finite range
 
 theorem format_product_expected : FormatProductExpected := by
-  intro target aligned form kept a b c reg lane start pairs size error hstart finite range
+  intro target aligned form kept real a b c reg lane start pairs size error hstart finite range
   have length : pairs.length = form.depth := by simp [pairs, formFactors]
-  have := format_element_expected target aligned form kept pairs _ start length hstart finite range
+  have := format_element_expected target aligned form kept real pairs _ start length hstart finite range
   have element : (form.result ((device target).matrix form.format) a b c reg)[lane] =
       (device target).matrix form.format pairs (c reg)[lane] := by
     simp only [MatrixForm.result, Fin.getElem_fin, Vector.getElem_ofFn, Fin.eta]

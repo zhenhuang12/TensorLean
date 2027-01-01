@@ -39,6 +39,7 @@ class SignoffTests(unittest.TestCase):
         for kind in ["lean", "instr", "specs", "lowered", "shared", "goal", "disproof"]:
             with (
                 self.subTest(kind=kind),
+                patch.dict(contracts.CONTRACTS, clear=True),
                 self.assertRaisesRegex(ValueError, "no independent checks"),
             ):
                 contracts.check_contract(record, "gfx950", self.source, kind, [], ROOT)
@@ -101,6 +102,108 @@ class SignoffTests(unittest.TestCase):
                 self.assertRaisesRegex(ValueError, message),
             ):
                 contracts.check_binding(rule, record, "goal", ["thm"], ROOT)
+
+    def test_restricted_declaration_claims_nothing_on_the_rest(self):
+        rule, record = self.split_rule(thm="restricted")
+        found = contracts.check_binding(rule, record, "goal", ["thm"], ROOT)
+        self.assertEqual(found, {"Test.t0"})
+        record["declarations"]["thm"]["outcome"] = "proved"
+        with self.assertRaisesRegex(ValueError, "unapproved statement"):
+            contracts.check_binding(rule, record, "goal", ["thm"], ROOT)
+        for part, outcome in contracts.split_parts("thm").items():
+            rule, record = self.split_rule(**{"thm": "restricted", part: outcome})
+            with self.assertRaisesRegex(ValueError, "does not cover"):
+                contracts.check_binding(rule, record, "goal", ["thm"], ROOT)
+        rule, record = self.split_rule(thm="restricted")
+        rule = replace(rule, module="AMDGPU/Frontend/Launch.lean", capture_sha256=None)
+        record["certificate"] = rule.module
+        with self.assertRaisesRegex(ValueError, "invalid or duplicate"):
+            contracts.check_binding(rule, record, "lean", ["thm"], ROOT)
+
+    def test_evidence_states_how_many_code_objects_are_registered(self):
+        folder = "AMDGPU/gfx950/AITER/_bwd_preprocess"
+        rule, record = self.split_rule(thm="restricted")
+        launch = dict.fromkeys(contracts.LAUNCH_FIELDS, "recorded")
+        launch |= {"symbol": "kernel", "code_object_sha256": "b" * 64}
+        rule = replace(
+            rule,
+            module=f"{folder}/first/Goal.lean",
+            code_object_sha256="b" * 64,
+            descriptor=(0, 8),
+            places=((0, 0),),
+            configs=((64, 2, 2, 8),),
+            archive="capture.zip",
+            ttir_sha256="d" * 64,
+            archive_sha256="c" * 64,
+            launches=(tuple(launch.values()),),
+        )
+        record |= {
+            "certificate": rule.module,
+            "sources": [self.source],
+            "program": {"symbol": "kernel", "descriptor": [0, 8], "places": [[0, 0]]},
+            "launches": [launch],
+        }
+        key = ("gfx950", self.source)
+        count = {folder: {"registered": 1, "required": 232}}
+        rejected = [
+            {},
+            {folder: {"registered": 232, "required": 232}},
+            {folder: {"registered": 1, "required": 1}},
+            count | {"AMDGPU/gfx942/AITER/_bwd_preprocess": count[folder]},
+        ]
+        with patch.dict(contracts.CONTRACTS, {key: rule}):
+            arguments = (*key, "goal", ["thm"], ROOT)
+            contracts.check_contract(record | {"code_objects": count}, *arguments)
+            for stated in rejected:
+                with (
+                    self.subTest(stated=stated),
+                    self.assertRaisesRegex(ValueError, "code_objects must be"),
+                ):
+                    contracts.check_contract(
+                        record | {"code_objects": stated}, *arguments
+                    )
+        for field in (
+            "configs",
+            "ttir_sha256",
+            "archive",
+            "archive_sha256",
+            "launches",
+        ):
+            with (
+                self.subTest(field=field),
+                self.assertRaisesRegex(ValueError, "contract must"),
+            ):
+                contracts.check_binding(
+                    replace(rule, **{field: None}), record, "goal", ["thm"], ROOT
+                )
+        # A second contract for the same certificate does not add a code object.
+        self.assertEqual(contracts.code_objects([rule, rule]), count)
+
+    def test_code_objects_are_those_of_the_proof_repo(self):
+        folder = "AMDGPU/gfx950/AITER/_bwd_preprocess"
+        prefix = folder.replace("/", ".")
+        path = self.root / folder / "all_served/AllServed.lean"
+        rule = contracts.Contract(f"{folder}/first/Goal.lean", {})
+        with patch.dict(contracts.CODE_OBJECTS, {folder: 2}):
+            with self.assertRaisesRegex(ValueError, "missing list"):
+                contracts.check_code_objects(self.root, [rule])
+            path.parent.mkdir(parents=True)
+            for names, message in (
+                (["first.Served"], "lists 1 code objects"),
+                (["first.Served", "first.Goal"], "lists 1 code objects"),
+                (["first.Goal", "second.Goal", "third.Goal"], "lists 3 code objects"),
+                (["second.Goal", "third.Goal"], "does not list"),
+            ):
+                path.write_text("".join(f"import {prefix}.{n}\n" for n in names))
+                with (
+                    self.subTest(names=names),
+                    self.assertRaisesRegex(ValueError, message),
+                ):
+                    contracts.check_code_objects(self.root, [rule])
+            path.write_text(
+                f"import {prefix}.first.Served\nimport {prefix}.second.Goal\n"
+            )
+            contracts.check_code_objects(self.root, [rule])
 
     def test_hardware_must_match_configuration_and_all_launches(self):
         archive = verify.DOCS / "evidence/fa2-delta-gfx950.zip"

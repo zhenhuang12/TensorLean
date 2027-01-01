@@ -12,27 +12,26 @@
 - `final_values` 把每次写出的值表示为 PTX 程序自己的求和式，只有 `flash_bwd_dot_do_o_kernel` 和 `flash_bwd_convert_dq_kernel` 有这一条。
 - `sgrid_frame_and_footprint` 对每个可达状态陈述内存保护，并约束还在途中的异步操作，例如 [1451–1455](../../../proofs/FA2/flash_fwd_kernel/d2d2148642/Internal/Concrete/Concrete.lean#L1451)。
 - `flash_bwd_convert_dq_kernel` 的 `all_structural` 合并七个结论：`view_forms`、`output_places`、`cuts_hold`、`writes_land`、`read_events_land`、`one_writer`、`elements_written`（[3363–3365](../../../proofs/FA2/flash_bwd_convert_dq_kernel/sm90_0a3cf1ea0b/Internal/Structural/Structural.lean#L3363)）。
-- Delta 在规格中的容差是 `.intermediate`（[190](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template.lean#L190)），没有数值要求。误差界来自 PTX 证书。
+- Delta 在规格中的容差是 `.intermediate`（[299](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template.lean#L299)），没有数值要求。误差界来自 PTX 证书。
 
 ## AMD 的实际行为
 
 | 差异 | 涉及的范围 | 内容 |
 | --- | --- | --- |
-| 终态 | 全部 | AMD 命题陈述派发结束后内存中的值。证书同时证明每个输出元素都写出 |
+| 终态 | 全部 | AMD 命题陈述派发结束后内存中的值，对每个活动的输出元素都成立 |
 | 结构结论 | `fa2-convert-gfx950` | `all_structural` 对应的 `WritesLand` 只陈述写入落在 dQ 的行内，相当于七个结论中的 `writes_land` |
-| 求和次序 | `fa2-delta` | `Σ dO * O` 按编译器选定的次序求值，次序随代码对象变化，部分对象还随行号变化。每个乘积恰好出现一次，一条路径上至多 10 次舍入 |
-| 误差界 | `fa2-delta` | 与 PTX 证书相同的界 `33554433 / 2^48 * abs(Σ dO * O) + 415615587582005 / 2^57`，另有按乘积绝对值之和给出的界 |
+| 求和次序 | `fa2-delta` | `Σ dO * O` 按编译器选定的次序求值。登记用的命题对每个登记的版本和配置说存在一种求和次序，它只随行号变化，同一版本和配置的所有启动和两种固件共用，每个乘积恰好出现一次，一条路径上至多 10 次舍入。不同配置的次序可以不同，命题不说它们相同。BF16 输入先精确扩为 binary32，乘加可以合并为一次舍入 |
+| 误差界 | `fa2-delta` | 与 PTX 证书相同的界 `33554433 / 2^48 * abs(Σ dO * O) + 415615587582005 / 2^57`，另有 `10.001 / 2^24 * Σ abs(dO * O) + 1 / 2^142`。前提是该行的输入都有限，绝对值不超过 6，与 PTX 规格的输入范围相同 |
 | NaN 的位 | `fa2-delta` | 结果为 NaN 时只要求是 NaN，不限制它的位 |
 | 非规格化数 | `fa2-convert-gfx950` | 描述符要求 binary32 非规格化数清零，所以绝对误差项为 `2^-126` |
 | BF16 舍入 | `fa2-convert-gfx950` | 误差界以累加区的数在 BF16 可表示范围内为前提 |
 
 `fa2-delta` 的 PTX `final_values` 在 `d091f5de45` 和 `sm90_0fe11858d3` 中另有前提 `SafeFromIssue3162`，AMD 命题没有这一前提，代之以存储大小的范围。
 
-- **内存保护**：登记用的 `FrameAndFootprint` 与 PTX 一样约束每个可达状态，包括在途的操作，并要求输出以外的字节保持初值。这些命题已在合流分支证明，尚未合入 `amdgpu`，所以本页的登记要等合入以后。
-  - 主仓 `a5066445` 加入 `specs/AMDGPU/AITER/AttentionGoal.lean`，`3604f43f` 改为对每种缓存写回结果都成立，定义在第 83 行。
-  - 证书仓 `75d9345` 中，只有两份 `_bwd_preprocess` 和 gfx950 的 `dq_convert` 使用同类命题。6 份 `attn_fwd` 和 gfx950 的 `bwd_kernel_fused_noncausal` 从 `c629443` 起使用，`1ff5c06` 改用写回后的内存。
-  - 较早的 `frame` 和 `sound` 只约束派发结束时的内存，不用于登记。
-- **结构结论**：读取范围由无故障的结论覆盖，元素是否写出由终态的值覆盖。`view_forms`、`output_places`、`cuts_hold` 描述 PTX 程序自己的符号摘要，AMD 没有对应的命题。每个元素只由一个写入者写出（`one_writer`）没有单独陈述。
+- **首批两份 `_bwd_preprocess` 证书**另有一组直接以 kernel 参数为前提的命题，写法不同：求和次序是写定的 `deltaTree`，第二个误差界的系数为 9，并合取一份源规格 `Source.Verified`。登记用的命题没有这三项。
+- **写出与写入者**：只看结束时的值，不能推出某个元素确实被写过，因为初值可能恰好等于结果。也不能推出只有一个写入者，或逐条写指令与 PTX 对齐。两份首批证书的内部引理 `Compiled.stores`（[BwdPreprocessCompiled.lean](../../../specs/AMDGPU/AITER/BwdPreprocessCompiled.lean)）证明 wave 0 的写入计划覆盖本组的每个活动元素。它经 `Valid` 的 `global_covered` 用于直接版的正确性证明，没有单独推出每次执行都有对应的写事件。登记的命题不含它。
+- **内存保护**：命题 `FrameAndFootprint` 约束每个可达状态和在途的操作。它在主仓提交 `0158dc5f` 和其 `proofs` 提交 `5cce6d45` 中，较早的 `frame` 和 `sound` 只约束派发结束时的内存，不用于登记。与 PTX 的其他不同见 [execution-form.md](execution-form.md)。
+- **`dq_convert` 的结构结论**：`view_forms`、`output_places`、`cuts_hold` 描述 PTX 程序自己的符号摘要，AMD 没有对应的命题。读取落点由无故障的结论覆盖。写全和唯一写入者没有单独陈述。这项差异仍在 [unwritten.json](unwritten.json) 的 `dq-convert-structure` 中。
 
 规格写明的容差如下。前向 O 为 `.scaled (5/100) (1/100000)`（[290](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template.lean#L290)），LSE 为 `.allclose (2/100) (13/10000000)`（[297](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_fwd_launch_template.lean#L297)），反向的 dQ 累加区、dK、dV 为 `.scaled (7/100) (1/100000)`（[590](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template.lean#L590)、[601](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template.lean#L601)、[608](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template.lean#L608)）。转换的误差相对规格容差的余量见 [dq-convert.md](../evidence/dq-convert.md#容差余量)。
 

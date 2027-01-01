@@ -626,7 +626,7 @@ theorem listed_proper (element : Element) (words : List Word) (index : Nat) :
 theorem ideal_short_expected : IdealShortExpected := by
   intro op target element sat temp p short free dst sources r arity apart vector scalar
   obtain ⟨r', value, run, writes, correct, keeps⟩ := once_row_expected (.fused op) target element sat temp p
-    (short.elim .inl fun h => .inr (.inl h)) free (fun h => by cases h) dst sources r arity apart vector scalar
+    (short.elim .inl fun h => .inr (.inl h)) free dst sources r arity apart vector scalar
   refine ⟨r', value, run, writes, fun lane on => ?_, keeps⟩
   dsimp only
   rw [← exact_ideal op _ (listed_proper element _ 0) (listed_proper element _ 1)]
@@ -635,7 +635,7 @@ theorem ideal_short_expected : IdealShortExpected := by
 theorem ideal_packed_expected : IdealPackedExpected := by
   intro op target element sat dst hold temp p sources r short free arity order_ apart vector scalar
   obtain ⟨r', value, run, writes, correct, keeps⟩ := packed_once_expected (.fused op) target element sat dst hold temp p sources r
-    short free (fun h => by cases h) arity order_ apart vector scalar
+    short free arity order_ apart vector scalar
   refine ⟨r', value, run, writes, fun lane on high => ?_, keeps⟩
   have proper (index : Nat) :
       Proper ((sources.map fun source => element.value (halfWord (r.vsrc lane source) high) 0).getD index .nan) := by

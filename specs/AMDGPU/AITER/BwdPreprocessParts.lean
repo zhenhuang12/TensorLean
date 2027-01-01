@@ -1,9 +1,10 @@
 import AMDGPU.AITER.BwdPreprocessGoalProof
+import AMDGPU.AITER.BwdPreprocessPlacedGoal
 import AMDGPU.AITER.BwdPreprocessSample
 
 /-!
 `Serves` implies the statement of every declaration of the four Goals on the part of the domain with
-storages of at most `2^31 - 1` bytes. `Part.of_serves` is used for each code object.
+storages of at most `2^31 - 1` bytes. `PartAt.of_serves` is used for each variant and config of a code object.
 -/
 
 namespace AMDGPU.AITER.BwdPreprocess.Shared
@@ -151,37 +152,111 @@ theorem Launch.entry_error (l : Launch) (few : l.call.headDim ≤ 128) {tree : D
 
 /-! ### The declarations -/
 
+/-- An access covers the bytes of its entries. -/
+theorem access_covers {op : Pending} {space : Space} {index byte : Nat} {x : Nat × Word}
+    {address : Nat} {value : BitVec 128} (stored : (op.stores space)[index]? = some x)
+    (found : op.access? index = some (address, value)) (low : x.1 ≤ byte) (high : byte < x.1 + op.size) :
+    address ≤ byte ∧ byte < address + op.width := by
+  unfold Pending.access? at found
+  split at found
+  · obtain ⟨entry, here, same⟩ := Option.map_eq_some_iff.mp found
+    cases same
+    simp only [Pending.stores] at stored
+    split at stored
+    · cases here.symm.trans stored
+      exact ⟨low, by simpa [Pending.size, Pending.width] using high⟩
+    · simp at stored
+  · obtain ⟨entry, here, same⟩ := Option.map_eq_some_iff.mp found
+    cases same
+    simp only [Pending.stores] at stored
+    split at stored
+    · cases here.symm.trans stored
+      exact ⟨low, high⟩
+    · simp at stored
+  · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at found
+    obtain ⟨first, here, second, next, same⟩ := found
+    split at same <;> rename_i follows
+    swap
+    · cases same
+    cases same
+    simp only [Pending.stores] at stored
+    split at stored
+    · simp only [Pending.size, Pending.width] at high ⊢
+      rcases Nat.mod_two_eq_zero_or_one index with even | odd
+      · rw [show index / 2 * 2 = index by omega] at here
+        cases here.symm.trans stored
+        omega
+      · rw [show index / 2 * 2 + 1 = index by omega] at next
+        cases next.symm.trans stored
+        omega
+    · simp at stored
+  · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at found
+    obtain ⟨first, here, second, next, third, after, last, final, same⟩ := found
+    split at same <;> rename_i follows
+    swap
+    · cases same
+    cases same
+    simp only [Pending.stores] at stored
+    split at stored
+    · simp only [Pending.size, Pending.width] at high ⊢
+      have cases : index % 4 = 0 ∨ index % 4 = 1 ∨ index % 4 = 2 ∨ index % 4 = 3 := by omega
+      rcases cases with rest | rest | rest | rest
+      · rw [show index / 4 * 4 = index by omega] at here
+        cases here.symm.trans stored; omega
+      · rw [show index / 4 * 4 + 1 = index by omega] at next
+        cases next.symm.trans stored; omega
+      · rw [show index / 4 * 4 + 2 = index by omega] at after
+        cases after.symm.trans stored; omega
+      · rw [show index / 4 * 4 + 3 = index by omega] at final
+        cases final.symm.trans stored; omega
+    · simp at stored
+  · cases found
+
 /-- What the machine admits is what the declarations admit. -/
-theorem benign_of_sameWord {a b : Pending} {space : Space} {byte : Nat} {joined : Prop}
-    (conflict : a.Conflicts b space byte) (same : space = .lds ∧ joined ∧ a.SameWord b byte) :
-    Benign a b space byte := by
-  obtain ⟨rfl, -, same⟩ := same
+theorem benign_of_sameWord {a b : Pending} {space : Space} {byte : Nat} (conflict : a.Conflicts b space byte)
+    (same : space = .lds ∧ ∃ number, number = .fp32 ∧ a.SameWord b byte number) : Benign a b space byte := by
+  obtain ⟨rfl, _, rfl, same⟩ := same
   obtain ⟨⟨x, hx, lowX, highX⟩, other, -⟩ := conflict
   obtain ⟨y, hy, lowY, highY⟩ := other.resolve_left same.silent.2
-  have storesA := (Pending.plain_land same.plain.1).2 .lds
-  have storesB := (Pending.plain_land same.plain.2).2 .lds
-  rw [storesA] at hx
-  rw [storesB] at hy
-  have value := same.same x hx y hy lowX highX lowY highY
-  exact ⟨rfl, same.silent.1, same.silent.2, x, hx, y, hy, value.1, same.words.1, same.words.2, lowX, highX, value.2⟩
+  rw [(Pending.plain_land same.plain.1).2 .lds] at hx
+  rw [(Pending.plain_land same.plain.2).2 .lds] at hy
+  obtain ⟨i, _, foundX⟩ := List.getElem_of_mem hx
+  obtain ⟨j, _, foundY⟩ := List.getElem_of_mem hy
+  have foundX := List.getElem?_eq_some_iff.mpr ⟨_, foundX⟩
+  have foundY := List.getElem?_eq_some_iff.mpr ⟨_, foundY⟩
+  obtain ⟨address, v, w, left, right, value⟩ := same.same i j x y foundX foundY lowX highX lowY highY
+  have covered := access_covers foundX left lowX highX
+  exact ⟨rfl, same.silent.1, same.silent.2, same.width, i, j, address, v, w, left, right, covered.1, covered.2,
+    value⟩
 
-/-- **All declarations of a Goal** for one code object of the served part. -/
-theorem Part.of_serves {variant : Variant} {config : Config} {target : Target} {words descriptor : List Nat}
-    {kernargs : List (Nat × Nat)} {shared : Nat} (member : variant ∈ served) (listed : config ∈ allConfigs target)
+/-- The declarations of a Goal for the launches of one variant and config. -/
+structure PartAt (target : Target) (words descriptor : List Nat) (kernargs : List (Nat × Nat))
+    (num_warps shared : Nat) (variant : Variant) (config : Config) : Prop where
+  drf_holds : PlacedGoal.EveryLaunch DataRaceFree target words descriptor kernargs num_warps shared variant config
+  dlf_all_ctas : PlacedGoal.EveryLaunch Terminates target words descriptor kernargs num_warps shared variant config
+  writes_land : PlacedGoal.EveryLaunch WritesLand target words descriptor kernargs num_warps shared variant config
+  frame_and_footprint :
+    PlacedGoal.EveryLaunch FrameAndFootprint target words descriptor kernargs num_warps shared variant config
+  final_values : ∃ trees, (∀ query, Reduces (trees query)) ∧
+    PlacedGoal.EveryLaunch (HoldsTree trees) target words descriptor kernargs num_warps shared variant config
+  write_fits : PlacedGoal.EveryLaunch WriteErrorsFit target words descriptor kernargs num_warps shared variant config
+
+theorem PartAt.of_serves {variant : Variant} {config : Config} {target : Target} {words descriptor : List Nat}
+    {kernargs : List (Nat × Nat)} {shared : Nat}
     (serves : Serves Launch.Within2GB variant config target words descriptor kernargs config.numWarps shared)
     (some : ∀ abi, launchAbi descriptor shared = .ok abi → ∀ firmware,
       ∃ (l : Launch) (start : Machine (l.grid config.preBlock).Group config.numWarps),
         Applies Launch.Within2GB variant abi firmware kernargs l start) :
-    Part Launch.Within2GB target words descriptor kernargs config.numWarps shared := by
-  obtain ⟨-, entries, abi, tree, decoded, launchable, reduces, runs⟩ := serves
+    PartAt target words descriptor kernargs config.numWarps shared variant config := by
+  obtain ⟨-, entries, abi, trees, decoded, launchable, reduces, runs⟩ := serves
   have every (property : Property)
       (implied : ∀ (firmware : Firmware) (l : Launch) (start : Machine (l.grid config.preBlock).Group config.numWarps)
         (bound : Nat), Applies Launch.Within2GB variant abi firmware kernargs l start → start.Launched →
         start.CorrectWith (Decode.program entries) (l.access abi.kernargBytes shared) (fun _ => False)
-          (l.IsResult target tree) bound (fun _ _ => True) →
+          (l.IsResult target trees) bound (fun _ _ number => number = .fp32) →
         property ⟨target, Decode.program entries, l, l.access abi.kernargBytes shared, _, start⟩) :
-      EveryLaunch Launch.Within2GB property target words descriptor kernargs config.numWarps shared :=
-    ⟨variant, List.mem_of_mem_filter member, config, listed, rfl, entries, abi, decoded, launchable,
+      PlacedGoal.EveryLaunch property target words descriptor kernargs config.numWarps shared variant config :=
+    ⟨rfl, entries, abi, decoded, launchable,
       fun firmware => ⟨some abi launchable firmware, fun l start applies => by
         obtain ⟨bound, meets⟩ := (runs firmware).2.2 l start applies.selects applies.pre applies.limit
           applies.global applies.starts
@@ -207,16 +282,33 @@ theorem Part.of_serves {variant : Variant} {config : Config} {target : Target} {
       unfold Launch.deltaAddress at low high ⊢
       rcases sizes with size | size | size | size <;> rw [size] at aligned small ⊢ <;> omega
     frame_and_footprint := every FrameAndFootprint fun _ l start _ _ launched correct m reachable => by
-      obtain ⟨inside, kept, -⟩ :=
+      obtain ⟨inside, -, -⟩ :=
         (Plan.outcome_frame_expected _ _ _ _ _ _ _ _ _ launched correct).1 m reachable
-      refine ⟨correct.no_fault m reachable, inside, kept, fun accumulator count apart k small => ?_⟩
+      refine ⟨correct.no_fault m reachable, inside, fun memory left => ?_⟩
+      have kept (byte : Nat) (outside : ¬l.Written byte) : memory byte = start.global byte :=
+        Machine.kept_of_no_fault launched correct.no_fault reachable left outside
+      refine ⟨kept, fun accumulator count apart k small => ?_⟩
       have byte (j : Nat) (lt : j < 4) := kept (accumulator + 4 * k + j) (apart _ (by omega) (by omega))
       simp only [Memory.read, byte 3 (by omega), byte 2 (by omega), byte 1 (by omega),
-        show m.global (accumulator + 4 * k) = _ from byte 0 (by omega), Nat.add_zero]
-    final_values := ⟨tree, reduces, every (HoldsTree tree) fun _ _ _ _ _ _ correct m reachable done =>
-      (correct.result m reachable done).1⟩
-    write_fits := every WriteErrorsFit fun _ l _ _ applies _ correct m reachable done t active p q left right
-        small => Goal.fits_of_eq ((correct.result m reachable done).1 t active)
-      (l.entry_error applies.pre.domain.headDim.2.1 reduces target t p q left right small) }
+        show memory (accumulator + 4 * k) = _ from byte 0 (by omega), Nat.add_zero]
+    final_values := ⟨trees, reduces, every (HoldsTree trees) fun _ _ _ _ _ _ correct m reachable done memory left =>
+      (correct.leaves m reachable done memory left).1⟩
+    write_fits := every WriteErrorsFit fun _ l _ _ applies _ correct m reachable done memory leaves t active p q left right
+        small => Goal.fits_of_eq ((correct.leaves m reachable done memory leaves).1 t active)
+      (l.entry_error applies.pre.domain.headDim.2.1 (reduces _) target t p q left right small) }
+
+/-- **All declarations of a Goal** for one code object of the served part. -/
+theorem Part.of_at {variant : Variant} {config : Config} {target : Target} {words descriptor : List Nat}
+    {kernargs : List (Nat × Nat)} {num_warps shared : Nat} (member : variant ∈ served)
+    (listed : config ∈ allConfigs target)
+    (part : PartAt target words descriptor kernargs num_warps shared variant config) :
+    Part Launch.Within2GB target words descriptor kernargs num_warps shared := by
+  have every {property : Property} (holds : PlacedGoal.EveryLaunch property target words descriptor kernargs
+      num_warps shared variant config) :
+      EveryLaunch Launch.Within2GB property target words descriptor kernargs num_warps shared :=
+    ⟨variant, List.mem_of_mem_filter member, config, listed, holds⟩
+  obtain ⟨trees, reduces, holds⟩ := part.final_values
+  exact ⟨every part.drf_holds, every part.dlf_all_ctas, every part.writes_land, every part.frame_and_footprint,
+    ⟨trees, reduces, every holds⟩, every part.write_fits⟩
 
 end AMDGPU.AITER.BwdPreprocess.Shared

@@ -1,5 +1,5 @@
 """The rows of `isa_rows.py` that a whole wave executes with memory: bulk and tensor copies, reductions, `ldmatrix`,
-`stmatrix`, `mma.sync`, moves of an accumulator, the mbarrier, `bar.warp.sync` and the extents of a launch.
+`stmatrix`, `mma.sync`, `wgmma`, moves of an accumulator, the mbarrier, `bar.warp.sync` and the extents of a launch.
 
 Each workgroup has one wave, 4096 bytes of global memory and 4096 bytes of LDS, all with random contents. A lane has
 operands in `v40` to `v55`, results in `v56` to `v63` and a result predicate. The expected registers and both memories
@@ -8,14 +8,14 @@ are computed here from the PTX rules. Transfers of several lanes take effect in 
 
 import struct
 
-from isa_row_values import decode, order, rounded
+from isa_row_values import decode, decode_ocp, order, rounded
 
 PREFIX = "wave_"
 LANES, WORDS, RESULTS, SIZE = 64, 17, 9, 4096
 OLD = 0xDEADBEEF
 GRID, GROUP = (8, 2, 2), (8, 4, 2)
 BLOCKS = GRID[0] * GRID[1] * GRID[2]
-NO_ADDRESS = ("mma", "tile", "extent", "cluster")
+NO_ADDRESS = ("mma", "wgmma", "tile", "extent", "cluster")
 MASK32, MASK64 = 2**32 - 1, 2**64 - 1
 
 
@@ -234,6 +234,146 @@ def check_product(name, lanes, results):
     return wrong
 
 
+# Element types of `wgmma`. TF32 elements are FP32 words.
+GROUP_BYTES = {"f16": 2, "bf16": 2, "tf32": 4, "e4m3": 1, "e5m2": 1, "s8": 1, "u8": 1}
+
+
+def group_number(kind, code):
+    if kind in ("s8", "u8"):
+        return signed(code, 8) if kind == "s8" else code
+    if kind in ("e4m3", "e5m2"):
+        return order(decode_ocp(kind, code))[1]
+    return value_of("f32" if kind == "tf32" else kind, code)
+
+
+def group_address(low, high, k_major, size, mn, k):
+    """The address of an element, by the layouts and the swizzle of matrix descriptors in the PTX ISA."""
+    start, leading, stride = ((word & 0x3FFF) << 4 for word in (low, low >> 16, high))
+    mode = high >> 30
+    line = (16, 128, 64, 32)[mode]
+    along, across = (k * size, mn) if k_major else (mn * size, k)
+    if mode == 0:
+        group, next_line = (stride, leading) if k_major else (leading, stride)
+        offset = across % 8 * 16 + across // 8 * group + along // 16 * next_line + along % 16  # fmt: skip
+    elif k_major:
+        offset = across % 8 * line + across // 8 * stride + along
+    else:
+        offset = across % 8 * line + across // 8 * stride + along // line * leading + along % line  # fmt: skip
+    address = start + offset
+    return address ^ (address >> 7 & (0, 7, 3, 1)[mode]) << 4
+
+
+def group_row(name):
+    """Types of the factors, options, columns of the first factor and the first accumulator that is stored."""
+    _, a, b, *options = name.split("_")
+    return a, b, options, 32 // GROUP_BYTES[a], 4 if "n24" in options else 0
+
+
+def check_group_product(name, lanes, results, shared):
+    """`wgmma` in the threads of one wave, by the PTX figures for the accumulators and for a first factor in registers."""
+    a, b, options, depth, first = group_row(name)
+    upper = 64 if "upper" in options else 0
+    registers = "regs" in options
+    first_words = lanes[next(k for k in range(LANES) if lanes[k][16])]
+    second = first_words[4:6] if registers else first_words[2:4]
+
+    def left(row, k):
+        size = GROUP_BYTES[a]
+        if registers:
+            half, parts = depth // 2, 4 // size
+            thread = 32 * (row // 16) + 4 * (row % 8) + k % half // parts
+            word = lanes[thread - upper][2 * (k // half) + row % 16 // 8]
+            code = word >> 8 * size * (k % half % parts) & 2 ** (8 * size) - 1
+        else:
+            code = read(shared, group_address(*first_words[:2], "trans" not in options, size, row, k), size)  # fmt: skip
+        return group_number(a, code) * (-1 if "nega" in options else 1)
+
+    def right(column, k):
+        size = GROUP_BYTES[b]
+        k_major = "trans" not in options and "transb" not in options
+        place = group_address(*second, k_major, size, column, k)
+        return group_number(b, read(shared, place, size)) * (-1 if "negb" in options else 1)  # fmt: skip
+
+    wrong = []
+    for lane, words in enumerate(lanes):
+        expected = [OLD] * 8
+        found = results[lane]
+        for register in range(8 if words[16] else 0):
+            item, thread = first + register, upper + lane
+            row = 16 * (thread // 32) + thread % 32 // 4 + 8 * (item // 2 % 2)
+            column = 8 * (item // 4) + 2 * (thread % 4) + item % 2
+            total = sum(left(row, k) * right(column, k) for k in range(depth))
+            start = words[8 + register]
+            if a in ("s8", "u8"):
+                expected[register] = (start * bool(words[6]) + total) % 2**32
+            else:
+                total += value_of("f32", start) if words[6] else 0
+                # Every sum is exact in binary32. The sign of a zero is open.
+                same = value_of("f32", found[register]) == total
+                expected[register] = found[register] if same else small("f32", float(total))  # fmt: skip
+        if found != [*expected, 1]:
+            wrong.append((lane, found, expected))
+    return wrong
+
+
+def group_operands(name, block, lanes, memory, generator):
+    """Operands of `wgmma`, with elements that keep the sums exact. Odd blocks have denormal FP8 elements."""
+    a, b, options, depth, first = group_row(name)
+    tiny = a in ("e4m3", "e5m2") and block % 2
+    exact = []
+    if tiny:
+        exact = [sign | code for sign in (0, 128) for code in range(8)]
+    elif a in ("e4m3", "e5m2"):
+        for code in range(256):
+            values = [decode_ocp(kind, code) for kind in (a, b)]
+            if all(value[0] == "number" and value[2] <= 16 and value[2] * 16 % 1 == 0 for value in values):  # fmt: skip
+                exact.append(code)
+
+    def element():
+        if a in ("s8", "u8"):
+            return generator.getrandbits(8)
+        if exact:
+            return generator.choice(exact)
+        return small("f32" if a == "tf32" else a, generator.randrange(-60, 61))
+
+    size = GROUP_BYTES[a]
+    for place in range(0, 2 * SIZE, size):
+        write(memory, place, size, element())
+
+    def descriptor(k_major, item_size, places):
+        """Random offsets for which all elements are in the memory."""
+        while True:
+            most = generator.choice((8, 32, 128, 256))
+            low = generator.randrange(128) | generator.randrange(most) << 16
+            high = generator.randrange(most) | block // 2 % 4 << 30
+            end = max(group_address(low, high, k_major, item_size, mn, k) for mn in places for k in range(depth))  # fmt: skip
+            if end + item_size <= SIZE:
+                return low, high
+
+    upper = 32 if "upper" in options else 0
+    k_major = "trans" not in options and "transb" not in options
+    second = descriptor(k_major, GROUP_BYTES[b], range(2 * (first + 8)))
+    shared = [0] * 8
+    if "regs" in options:
+        shared[4:6] = second
+    else:
+        shared[0:2] = descriptor("trans" not in options, size, range(upper, upper + 32))
+        shared[2:4] = second
+    # The last bit of a product of denormals has this exponent.
+    unit = sum({"e4m3": -9, "e5m2": -16}[kind] for kind in (a, b)) if tiny else -2
+    shared[6] = generator.choice((0, 1, 2**31))
+    for words in lanes:
+        words[:8] = shared
+        if "regs" in options:
+            for register in range(4):
+                codes = b"".join(element().to_bytes(size, "little") for _ in range(4 // size))  # fmt: skip
+                words[register] = read(codes, 0, 4)
+        for register in range(8, 16):
+            if a not in ("s8", "u8"):
+                number = generator.randrange(-5000, 5001)
+                words[register] = small("f32", number * 2.0**unit)
+
+
 def check_mbarrier(name, lanes, results, before, after):
     """The word holds the parity of the phase and the arrivals so far."""
     wrong = []
@@ -339,6 +479,8 @@ def check(name, block, lanes, results, before, after):
     outside, shared = bytearray(before[:SIZE]), bytearray(before[SIZE:])
     if name.startswith("mma"):
         wrong = check_product(name, lanes, results)
+    elif name.startswith("wgmma"):
+        wrong = check_group_product(name, lanes, results, shared)
     elif name.startswith("mbarrier"):
         wrong = check_mbarrier(name, lanes, results, before[SIZE:], after[SIZE:])
         shared = bytearray(after[SIZE:])
@@ -489,6 +631,8 @@ def random_block(name, block, generator):
             words[6], words[5] = (4 * generator.randrange(LANES) for _ in range(2))
         elif name == "mbarrier_init":
             words[2], words[3] = 8 * slots[lane], 0
+    if kind == "wgmma":
+        group_operands(name, block, lanes, memory, generator)
     if kind == "mbarrier" and name != "mbarrier_init":
         expected = generator.choice((1, 2, 5, 64, 100, 2**20 - 1))
         place = 8 * generator.randrange(SIZE // 8)

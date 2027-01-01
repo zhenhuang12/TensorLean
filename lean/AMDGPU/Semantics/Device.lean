@@ -17,8 +17,13 @@ inductive Fp8Kind | fp8 | bf8
 
 /-- The formats of the factors of a matrix product. `f32Flush` are binary32 factors in a mode that flushes
 their denormals. -/
-inductive MatrixFormat | f32 | f32Flush | f16 | bf16 | fp8 (a b : Fp8Kind)
+inductive MatrixFormat | f32 | f32Flush | f16 | bf16 | fp8 (a b : Fp8Kind) | i8
   deriving DecidableEq, Repr
+
+/-- One element of a product of signed bytes, added to a 32-bit integer. The carry out is dropped (section 7.1.2
+of the CDNA4 manual). -/
+def byteDot (pairs : List (Word × Word)) (addend : Word) : Word :=
+  pairs.foldl (fun sum pair => sum + (pair.1.setWidth 8).signExtend 32 * (pair.2.setWidth 8).signExtend 32) addend
 
 /-- The operations whose NaN results `Device.nan` chooses. -/
 inductive FloatOp
@@ -90,6 +95,8 @@ structure Device where
   dot : List (Half × Half) → Word → Word
   /-- The same for the formats of `Instr.matrix`, on codes extended with zeros. -/
   matrix : MatrixFormat → List (Word × Word) → Word → Word
+  /-- Integer products are exact and do not depend on `MODE` (CDNA3 section 7.3, CDNA4 section 7.4). -/
+  matrixBytes : matrix .i8 = byteDot
   /-- The same with `FP16_OVFL` set, which replaces infinities that result from overflow. The manual does not say
   what happens to one that comes from an operand, or after which additions the test is made. -/
   clampedMatrix : MatrixFormat → List (Word × Word) → Word → Word
@@ -147,8 +154,8 @@ instance : Inhabited Device where
       recip64 := id, squareRoot64 := id, reciprocalSquareRoot64 := id
       division64 := fun _ _ => (0, false)
       divFixupNaN := fun value _ _ => value, tiny := fun _ _ => false, divFlushed := fun _ _ => (0, false)
-      dot := fun _ addend => addend, matrix := fun _ _ addend => addend
-      clampedMatrix := fun _ _ addend => addend, scaledMatrix := fun _ _ _ _ addend => addend
+      dot := fun _ addend => addend, matrix := fun format => match format with | .i8 => byteDot | _ => fun _ addend => addend
+      matrixBytes := rfl, clampedMatrix := fun _ _ addend => addend, scaledMatrix := fun _ _ _ _ addend => addend
       bf16Overflow := fun negative => if negative then 0xff7f else 0x7f7f, fp8NanNegative := fun _ => false, fp8Infinity := fun _ => 0
       transpose16 := fun lane item => (lane, item), transpose8 := fun lane item => (lane, item)
       d16Other := id, atomicAdd := fun _ data => data, atomicAddBf16 := fun _ data => data, scalarOffsetChecked := true, maxTie := false, sharedBase := 1, privateBase := 2 }

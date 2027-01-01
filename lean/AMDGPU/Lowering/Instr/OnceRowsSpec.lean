@@ -109,11 +109,9 @@ def OnceOp.code (op : OnceOp) (target : Target) (element : Element) (sat : Bool)
 def OnceOp.Covers (op : OnceOp) (element : Element) : Prop :=
   element = .f16 ∨ element = .bf16 ∨ op = .div ∧ element = .f32
 
-/-- The result of every row is the exact result rounded once, for all operands. Only `div` depends on the accuracy of
-`V_RCP_F64`. -/
+/-- The result of every row is the exact result rounded once, for all operands. -/
 def OnceRowExpected : Prop :=
   ∀ (op : OnceOp) (target : Target) (element : Element) (sat : Bool) (temp p : Nat), op.Covers element → p + 4 ≤ vccReg →
-    (op = .div → ApproximateDouble (device target)) →
     WordRow (op.code target element sat temp p) op.arity ((List.range 28).map (temp + ·)) ([vccReg, vccReg + 1] ++ (List.range 4).map (p + ·))
       fun operands value => element.Once sat (op.exact (operands.map (element.value · 0))) value
 
@@ -130,7 +128,7 @@ def halvesRow (code : Nat → List VSrc → List Instr) (dst hold : Nat) (source
 /-- `.f16x2` and `.bf16x2`, on both halves. -/
 def PackedOnceExpected : Prop :=
   ∀ (op : OnceOp) (target : Target) (element : Element) (sat : Bool) (dst hold temp p : Nat) (sources : List VSrc) (r : Regs),
-    element = .f16 ∨ element = .bf16 → p + 4 ≤ vccReg → (op = .div → ApproximateDouble (device target)) → sources.length = op.arity →
+    element = .f16 ∨ element = .bf16 → p + 4 ≤ vccReg → sources.length = op.arity →
     hold + 5 ≤ temp → (dst < hold ∨ temp + 28 ≤ dst) →
     (∀ index : Nat, VSrc.vgpr index ∈ sources → index < hold ∨ temp + 28 ≤ index) →
     (∀ index : Nat, VSrc.scalar (.reg index) ∈ sources → index ∉ [vccReg, vccReg + 1] ++ (List.range 4).map (p + ·)) →
@@ -141,7 +139,7 @@ def PackedOnceExpected : Prop :=
 
 /-- `div` of `.f32x2`, on both words. -/
 def PairDivideExpected : Prop :=
-  ∀ (target : Target) (sat : Bool) (dst hold temp p : Nat) (a b : VSrc × VSrc) (r : Regs), ApproximateDouble (device target) →
+  ∀ (target : Target) (sat : Bool) (dst hold temp p : Nat) (a b : VSrc × VSrc) (r : Regs),
     p + 4 ≤ vccReg → hold + 2 ≤ temp → (dst + 1 < hold ∨ temp + 28 ≤ dst) →
     (∀ index : Nat, VSrc.vgpr index ∈ [a.1, b.1, a.2, b.2] → index < hold ∨ temp + 28 ≤ index) →
     (∀ index : Nat, VSrc.scalar (.reg index) ∈ [a.1, b.1, a.2, b.2] → index ∉ [vccReg, vccReg + 1] ++ (List.range 4).map (p + ·)) →

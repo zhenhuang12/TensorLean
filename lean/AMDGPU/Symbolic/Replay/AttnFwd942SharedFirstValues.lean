@@ -290,7 +290,15 @@ def loop : Softmax.NarrowLoop where
     (308, fun _ lane => 4 * (lane ^^^ 32)) :: tables.places⟩
 
 set_option maxHeartbeats 1000000 in
-theorem loop_ok : loop.ok .gfx942 graph = true := by kernel_rfl
+theorem loop_ok : loop.ok .gfx942 graph = true := by
+  refine NarrowLoop.ok_of_parts (by kernel_rfl) (by kernel_rfl) (all_of_chunks 1 6 (by kernel_rfl) fun k small => ?_)
+  match k, small with
+  | 0, _ => show _ = true; kernel_rfl
+  | 1, _ => show _ = true; kernel_rfl
+  | 2, _ => show _ = true; kernel_rfl
+  | 3, _ => show _ = true; kernel_rfl
+  | 4, _ => show _ = true; kernel_rfl
+  | 5, _ => show _ = true; kernel_rfl
 
 theorem numbers_ok : loop.numbersOk graph numbers = true := by kernel_rfl
 

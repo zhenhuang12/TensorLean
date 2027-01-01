@@ -155,45 +155,187 @@ section Plan
 
 variable {flows : Group → Fin waves → Flow} {global : Memory} {first : Group → Memory} {limit : Nat}
 
-theorem stored_size {g : Group} (twinned : Twinned limit fun i => flows g i (flowLds (flows g) (first g)))
-    {interval : Nat} {i : Fin waves} {entry : Stored} (member : entry ∈ flowStores (flows g) (first g) interval i) :
-    entry.size = 4 ∨ entry.size = 2 := by
-  obtain ⟨op, listed, stored⟩ := mem_ldsStoresIn.mp member
-  obtain ⟨pair, inside, rfl⟩ := List.mem_map.mp stored
-  exact (twinned.stores i _ listed (List.ne_nil_of_mem inside)).2
+omit flows global first limit in
+theorem stores_positive {op : Pending} {space : Space} {entry : Nat × Word} (member : entry ∈ op.stores space) :
+    0 < op.size := by
+  cases op with
+  | store => exact Nat.zero_lt_succ 3
+  | nstore _ short => cases short <;> simp [Pending.size]
+  | _ => cases member
 
-theorem joint_shared {g : Group} {interval byte address : Nat}
-    (joint : (flowCells flows first).joint g interval byte = some address) :
+omit flows global first limit in
+/-- An entry is a whole word of its access, or all of it. -/
+theorem access_place {op : Pending} {space : Space} {index : Nat} {x : Nat × Word} {address : Nat} {value : BitVec 128}
+    (stored : (op.stores space)[index]? = some x) (found : op.access? index = some (address, value)) :
+    ∃ m, x.1 = address + 4 * m ∧ 4 * m + op.size ≤ op.width := by
+  unfold Pending.access? at found
+  split at found
+  · obtain ⟨entry, here, same⟩ := Option.map_eq_some_iff.mp found
+    cases same
+    simp only [Pending.stores] at stored
+    split at stored
+    · cases here.symm.trans stored
+      exact ⟨0, rfl, by simp [Pending.size, Pending.width]⟩
+    · simp at stored
+  · obtain ⟨entry, here, same⟩ := Option.map_eq_some_iff.mp found
+    cases same
+    simp only [Pending.stores] at stored
+    split at stored
+    · cases here.symm.trans stored
+      exact ⟨0, rfl, by simp [Pending.width]⟩
+    · simp at stored
+  · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at found
+    obtain ⟨first, here, second, next, same⟩ := found
+    split at same <;> rename_i follows
+    swap
+    · cases same
+    cases same
+    simp only [Pending.stores] at stored
+    split at stored
+    · refine ⟨index % 2, ?_, by simp only [Pending.size, Pending.width]; omega⟩
+      rcases Nat.mod_two_eq_zero_or_one index with even | odd
+      · rw [show index / 2 * 2 = index by omega] at here
+        cases here.symm.trans stored
+        omega
+      · rw [show index / 2 * 2 + 1 = index by omega] at next
+        cases next.symm.trans stored
+        omega
+    · simp at stored
+  · simp only [Option.bind_eq_bind, Option.bind_eq_some_iff] at found
+    obtain ⟨first, here, second, next, third, after, last, final, same⟩ := found
+    split at same <;> rename_i follows
+    swap
+    · cases same
+    cases same
+    simp only [Pending.stores] at stored
+    split at stored
+    · refine ⟨index % 4, ?_, by simp only [Pending.size, Pending.width]; omega⟩
+      have cases : index % 4 = 0 ∨ index % 4 = 1 ∨ index % 4 = 2 ∨ index % 4 = 3 := by omega
+      rcases cases with rest | rest | rest | rest
+      · rw [show index / 4 * 4 = index by omega] at here
+        cases here.symm.trans stored; omega
+      · rw [show index / 4 * 4 + 1 = index by omega] at next
+        cases next.symm.trans stored; omega
+      · rw [show index / 4 * 4 + 2 = index by omega] at after
+        cases after.symm.trans stored; omega
+      · rw [show index / 4 * 4 + 3 = index by omega] at final
+        cases final.symm.trans stored; omega
+    · simp at stored
+  · cases found
+
+omit flows global first limit in
+/-- The access of an entry is the cell at each of its bytes, and the entry is a word of it. -/
+theorem AlignedStores.cell {op : Pending} (whole : AlignedStores op) {index : Nat} {entry : Nat × Word}
+    (stored : (op.stores .lds)[index]? = some entry) {byte : Nat} (covers : At ⟨entry.1, op.size, entry.2⟩ byte) :
+    (∃ value, op.access? index = some ((cellAt op byte).address, value)) ∧ (cellAt op byte).word byte = entry.1 ∧
+      (cellAt op byte).size = op.size ∧ (op.width ≤ 4 ∨ 4 ∣ op.width) := by
+  obtain ⟨address, value, found, aligned⟩ := whole index entry stored
+  obtain ⟨m, place, inside⟩ := access_place stored found
+  obtain ⟨size, widths⟩ := Pending.access?_size found
+  obtain ⟨low, high⟩ := covers
+  dsimp only at low high
+  have positive : 0 < op.width := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at widths
+    omega
+  have here : byte / op.width * op.width = address := by
+    obtain ⟨q, rfl⟩ := Nat.dvd_of_mod_eq_zero aligned
+    rw [Nat.mul_comm op.width q]
+    congr 1
+    refine Nat.div_eq_of_lt_le ?_ ?_
+    · rw [Nat.mul_comm]; omega
+    · rw [Nat.succ_mul, Nat.mul_comm q]; omega
+  have kinds : op.width ≤ 4 ∨ 4 ∣ op.width := by
+    simp only [List.mem_cons, List.not_mem_nil, or_false] at widths
+    omega
+  refine ⟨⟨value, by rw [found]; exact congrArg (fun a => some (a, value)) here.symm⟩, ?_, size.symm, kinds⟩
+  simp only [Joint.word, cellAt, here]
+  omega
+
+omit flows global first limit in
+theorem StoresTo.entry {op : Pending} {byte : Nat} (stores : StoresTo op byte) :
+    ∃ (index : Nat) (entry : Nat × Word), (op.stores .lds)[index]? = some entry ∧
+      At ⟨entry.1, op.size, entry.2⟩ byte := by
+  obtain ⟨_, member, covers⟩ := stores
+  obtain ⟨entry, stored, rfl⟩ := List.mem_map.mp member
+  obtain ⟨index, found⟩ := List.mem_iff_getElem?.mp stored
+  exact ⟨index, entry, found, covers⟩
+
+omit flows global first limit in
+theorem storesTo {op : Pending} {entry : Nat × Word} (member : entry ∈ op.stores .lds) {byte : Nat}
+    (covers : At ⟨entry.1, op.size, entry.2⟩ byte) : StoresTo op byte :=
+  ⟨_, List.mem_map_of_mem member, covers⟩
+
+omit flows global first limit in
+/-- Accesses of one word or less are aligned if the entries are. -/
+theorem aligned_of_single {limit : Nat} {op : Pending} (tidy : Tidy limit op) (stores : op.stores .lds ≠ [])
+    (single : op.width = op.size) : AlignedStores op := by
+  intro index entry found
+  have aligned := (tidy.stores entry (List.mem_of_getElem? found)).1
+  cases op with
+  | store space writes words =>
+    obtain rfl : words = 1 := by simp only [Pending.width, Pending.size] at single; omega
+    cases space with
+    | lds => exact ⟨entry.1, _, congrArg (Option.map _) found, aligned⟩
+    | global => exact absurd rfl stores
+  | nstore space short writes =>
+    cases space with
+    | lds => exact ⟨entry.1, _, congrArg (Option.map _) found, aligned⟩
+    | global => exact absurd rfl stores
+  | _ => exact absurd rfl stores
+
+/-- The one operation that stores to a shared byte in an interval is issued by two waves. -/
+theorem shared_twice {g : Group} (twinned : Twinned limit fun i => flows g i (flowLds (flows g) (first g)))
+    {interval byte : Nat} (shared : Shared (flowStores (flows g) (first g) interval) byte) {i : Fin waves} {op : Pending}
+    (listed : (interval, op) ∈ flows g i (flowLds (flows g) (first g))) (stores : StoresTo op byte) :
+    AlignedStores op ∧ ∀ other, StoresTo op other → Shared (flowStores (flows g) (first g) interval) other := by
+  obtain ⟨j, k, different, ⟨a, inA, atA⟩, ⟨b, inB, atB⟩⟩ := shared
+  obtain ⟨opA, listedA, storedA⟩ := mem_ldsStoresIn.mp inA
+  obtain ⟨opB, listedB, storedB⟩ := mem_ldsStoresIn.mp inB
+  have here := storesAt_of_entry stores
+  obtain rfl := twinned.same listedA listed ⟨byte, .inl ⟨storesAt_entry storedA atA, here⟩⟩
+  obtain rfl := twinned.same listedB listed ⟨byte, .inl ⟨storesAt_entry storedB atB, here⟩⟩
+  refine ⟨(twinned.cross j k different _ listedA _ listedB rfl ⟨byte, .inl ⟨here, here⟩⟩).2.2, ?_⟩
+  rintro other ⟨entry, member, covers⟩
+  exact ⟨j, k, different, ⟨entry, mem_ldsStoresIn.mpr ⟨_, listedA, member⟩, covers⟩,
+    ⟨entry, mem_ldsStoresIn.mpr ⟨_, listedB, member⟩, covers⟩⟩
+
+theorem joint_from {g : Group} {interval byte : Nat} {cell : Joint}
+    (joint : (flowCells flows first).joint g interval byte = some cell) :
     Shared (flowStores (flows g) (first g) interval) byte ∧
-      ∃ i, ∃ entry ∈ flowStores (flows g) (first g) interval i, At entry byte ∧ entry.address = address := by
+      ∃ i op, (interval, op) ∈ flows g i (flowLds (flows g) (first g)) ∧ StoresTo op byte ∧ cell = cellAt op byte := by
   unfold flowCells at joint
   dsimp only at joint
   split at joint
   · rename_i h
-    obtain ⟨shared, ⟨i, member⟩, covers⟩ := h.choose_spec
-    exact ⟨shared, i, _, member, covers, Option.some.inj joint⟩
+    obtain ⟨shared, ⟨i, listed⟩, stores⟩ := h.choose_spec
+    exact ⟨shared, i, _, listed, stores, (Option.some.inj joint).symm⟩
   · cases joint
 
-theorem joint_at {g : Group} {interval : Nat} (alike : Alike (flowStores (flows g) (first g) interval)) {i : Fin waves}
-    {entry : Stored} (member : entry ∈ flowStores (flows g) (first g) interval i) {byte : Nat} (covers : At entry byte)
-    (shared : Shared (flowStores (flows g) (first g) interval) byte) :
-    (flowCells flows first).joint g interval byte = some entry.address := by
-  have h : ∃ entry, Shared (flowStores (flows g) (first g) interval) byte ∧
-      (∃ i, entry ∈ flowStores (flows g) (first g) interval i) ∧ At entry byte := ⟨entry, shared, ⟨i, member⟩, covers⟩
-  obtain ⟨-, ⟨j, member'⟩, covers'⟩ := h.choose_spec
-  exact (dite_eq_left h).trans (congrArg some (alike j i _ member' entry member byte covers' covers).1)
+theorem joint_at {g : Group} (twinned : Twinned limit fun i => flows g i (flowLds (flows g) (first g)))
+    {interval byte : Nat} (shared : Shared (flowStores (flows g) (first g) interval) byte) {i : Fin waves} {op : Pending}
+    (listed : (interval, op) ∈ flows g i (flowLds (flows g) (first g))) (stores : StoresTo op byte) :
+    (flowCells flows first).joint g interval byte = some (cellAt op byte) := by
+  have h : ∃ op, Shared (flowStores (flows g) (first g) interval) byte ∧
+      (∃ i, (interval, op) ∈ flows g i (flowLds (flows g) (first g))) ∧ StoresTo op byte :=
+    ⟨op, shared, ⟨i, listed⟩, stores⟩
+  obtain ⟨-, ⟨j, listed'⟩, stores'⟩ := h.choose_spec
+  refine (dite_eq_left h).trans (congrArg (fun op => some (cellAt op byte)) ?_)
+  exact twinned.same listed' listed ⟨byte, .inl ⟨storesAt_of_entry stores', storesAt_of_entry stores⟩⟩
 
-theorem joint_size {g : Group} {interval : Nat} (alike : Alike (flowStores (flows g) (first g) interval)) {i : Fin waves}
-    {entry : Stored} (member : entry ∈ flowStores (flows g) (first g) interval i)
-    (some : ∀ i, ∀ entry ∈ flowStores (flows g) (first g) interval i, 0 < entry.size) :
-    (flowCells flows first).jointSize g interval entry.address = entry.size := by
-  have h : ∃ other, (∃ i, other ∈ flowStores (flows g) (first g) interval i) ∧ other.address = entry.address :=
-    ⟨entry, ⟨i, member⟩, rfl⟩
-  obtain ⟨⟨j, member'⟩, same⟩ := h.choose_spec
-  refine (dite_eq_left h).trans ?_
-  have large := some j _ member'
-  have large' := some i _ member
-  exact (alike j i _ member' entry member entry.address ⟨by omega, by omega⟩ ⟨by omega, by omega⟩).2.1
+omit flows global first limit in
+/-- Every byte of the access at a byte belongs to an entry, and has the same cell. -/
+theorem AlignedStores.inside {op : Pending} (whole : AlignedStores op) {byte : Nat} (stores : StoresTo op byte) {k : Nat}
+    (small : k < op.width) : StoresTo op ((cellAt op byte).address + k) ∧
+      cellAt op ((cellAt op byte).address + k) = cellAt op byte := by
+  obtain ⟨index, entry, stored, covers⟩ := stores.entry
+  obtain ⟨⟨value, found⟩, -, -, kinds⟩ := whole.cell stored covers
+  constructor
+  · obtain ⟨size, -⟩ := Pending.access?_size found
+    have word := Pending.access?_words stored found (k / 4) (by omega)
+    exact storesTo word ⟨by dsimp only; omega, by dsimp only; omega⟩
+  · have quotient : (byte / op.width * op.width + k) / op.width = byte / op.width := by
+      rw [Nat.add_comm, Nat.add_mul_div_right _ _ (by omega), Nat.div_eq_of_lt small, Nat.zero_add]
+    simp only [cellAt, quotient]
 
 theorem owner_shared {g : Group} {interval byte : Nat} (shared : Shared (flowStores (flows g) (first g) interval) byte) :
     (flowPlan flows global first).ldsOwner g interval byte = none := by
@@ -210,23 +352,28 @@ theorem store_valid {g : Group} (causal : ∀ i, (flows g i).Causal)
     (member : entry ∈ op.stores .lds) :
     (∀ k < op.size, (flowPlan flows global first).Owned g i interval .lds (entry.1 + k) ∧
       (flowPlan flows global first).target g interval .lds (entry.1 + k) = wordByte entry.2 k) ∨
-      (flowCells flows first).Joins g interval op.size entry := by
+      (flowCells flows first).Joins g interval op entry := by
   have alike : Alike (flowStores (flows g) (first g) interval) := twinned.alike interval
   have stored : (⟨entry.1, op.size, entry.2⟩ : Stored) ∈ flowStores (flows g) (first g) interval i :=
     mem_ldsStoresIn.mpr ⟨op, listed, List.mem_map_of_mem member⟩
-  have large : ∀ i, ∀ entry ∈ flowStores (flows g) (first g) interval i, 0 < entry.size := fun i entry member => by
-    have := stored_size twinned member
-    omega
   have covers {k : Nat} (small : k < op.size) : At ⟨entry.1, op.size, entry.2⟩ (entry.1 + k) :=
     ⟨Nat.le_add_right _ _, Nat.add_lt_add_left small _⟩
-  have positive : 0 < op.size := large i _ stored
+  have positive : 0 < op.size := stores_positive member
   have start : At ⟨entry.1, op.size, entry.2⟩ entry.1 := ⟨Nat.le_refl _, Nat.lt_add_of_pos_right positive⟩
   by_cases shared : Shared (flowStores (flows g) (first g) interval) entry.1
   · right
-    have size := joint_size alike stored large
-    refine ⟨size.symm, fun k small => ?_, shared, i, _, stored, rfl, rfl⟩
-    have small : k < op.size := lt_of_lt_of_eq small size
-    exact joint_at alike stored (covers small) (alike.shared stored start shared (covers small))
+    obtain ⟨whole, everywhere⟩ := shared_twice twinned shared listed (storesTo member start)
+    obtain ⟨index, found⟩ := List.mem_iff_getElem?.mp member
+    have same {k : Nat} (small : k < op.size) : cellAt op (entry.1 + k) = cellAt op entry.1 := by
+      obtain ⟨⟨_, first⟩, -⟩ := whole.cell found start
+      obtain ⟨⟨_, second⟩, -⟩ := whole.cell found (covers small)
+      have address := (Prod.mk.inj (Option.some.inj (second.symm.trans first))).1
+      simp only [cellAt] at address ⊢
+      rw [address]
+    refine ⟨cellAt op entry.1, rfl, (whole.cell found start).2.1, fun k small => ?_, ⟨shared, i, _, stored, rfl, rfl⟩,
+      fun index found => (whole.cell found start).1⟩
+    rw [joint_at twinned (everywhere _ (storesTo member (covers small))) listed (storesTo member (covers small)),
+      same small]
   · left
     intro k small
     have alone : ¬Shared (flowStores (flows g) (first g) interval) (entry.1 + k) := fun other =>
@@ -244,7 +391,7 @@ theorem unread {g : Group} (twinned : Twinned limit fun i => flows g i (flowLds 
   obtain rfl := twinned.same listed listed' ⟨byte, .inr (.inr ⟨reads, storesAt_entry inside covers⟩)⟩
   obtain ⟨pair, member, -⟩ := List.mem_map.mp inside
   obtain ⟨read, inReads, -⟩ := reads
-  rw [(twinned.stores i _ listed (List.ne_nil_of_mem member)).1] at inReads
+  rw [twinned.stores i _ listed (List.ne_nil_of_mem member)] at inReads
   cases inReads
 
 theorem flow_valid_expected : FlowValidExpected := by
@@ -282,7 +429,7 @@ theorem flow_valid_expected : FlowValidExpected := by
       | global => exact toGlobal entry stored
       | lds => rw [none] at stored; cases stored
   · right
-    refine ⟨allowed, (twinned.stores i _ listed none).1, fun space entry stored => ?_, late⟩
+    refine ⟨allowed, twinned.stores i _ listed none, fun space entry stored => ?_, late⟩
     cases space with
     | global => exact .inl (toGlobal entry stored)
     | lds => exact (store_valid causal twinned listed stored).imp_right fun joins => .inr (.inr ⟨rfl, joins⟩)
@@ -315,15 +462,22 @@ theorem twins_expected : TwinsExpected := by
     obtain ⟨op, listed, stored⟩ := mem_ldsStoresIn.mp member
     obtain ⟨k, le, here, leaves, recent⟩ := (points g i).passes rfl listed rfl
     exact ⟨i, k, le, here, leaves, op, recent, storesAt_entry stored covers⟩
-  have joint_covers {g t byte} (joint : C.joint g t byte ≠ none) :
-      Shared (flowStores (flows g) (start.lds g) t) byte ∧
-        ∃ i, ∃ entry ∈ flowStores (flows g) (start.lds g) t i, At entry byte ∧
-          C.joint g t byte = some entry.address ∧ C.jointSize g t entry.address = entry.size := by
-    obtain ⟨address, joint⟩ := Option.ne_none_iff_exists'.mp joint
-    obtain ⟨shared, i, entry, member, covers, rfl⟩ := joint_shared joint
-    refine ⟨shared, i, entry, member, covers, joint, joint_size (alike g t) member fun i entry member => ?_⟩
-    have := stored_size (twinned g) member
-    omega
+  have joint_covers {g t byte cell} (joint : C.joint g t byte = some cell) :
+      Shared (flowStores (flows g) (start.lds g) t) byte ∧ ∃ i op, (t, op) ∈ flows g i (P.ldsAt g) ∧ AlignedStores op ∧
+        StoresTo op byte ∧ cell = cellAt op byte ∧
+          ∃ entry ∈ flowStores (flows g) (start.lds g) t i, At entry byte ∧ entry.address = cell.word byte ∧
+            entry.size = cell.size := by
+    obtain ⟨shared, i, op, listed, stores, rfl⟩ := joint_from joint
+    have whole := (shared_twice (twinned g) shared listed stores).1
+    obtain ⟨index, entry, stored, covers⟩ := stores.entry
+    obtain ⟨-, word, size, -⟩ := whole.cell stored covers
+    exact ⟨shared, i, op, listed, whole, stores, rfl, _,
+      mem_ldsStoresIn.mpr ⟨op, listed, List.mem_map_of_mem (List.mem_of_getElem? stored)⟩, covers, word.symm, size.symm⟩
+  have sized {g t} {i : Fin waves} {entry : Stored} (member : entry ∈ flowStores (flows g) (start.lds g) t i) :
+      0 < entry.size := by
+    obtain ⟨op, -, stored⟩ := mem_ldsStoresIn.mp member
+    obtain ⟨pair, inside, rfl⟩ := List.mem_map.mp stored
+    exact stores_positive inside
   have valid : P.ValidWith C program access start ⟨point, count, barriers⟩ := {
     waves_start := fun g i => by
       dsimp only; rw [(points g i).first]
@@ -353,37 +507,57 @@ theorem twins_expected : TwinsExpected := by
       change flowLds (flows g) (start.lds g) (t + 1) byte = _
       rw [flowLds_succ (causal g)]
       exact same
-    joint_apart := fun g t byte joint => owner_shared (joint_covers joint).1
-    joint_size := fun g t address => by
-      by_cases h : ∃ entry, (∃ i, entry ∈ flowStores (flows g) (start.lds g) t i) ∧ entry.address = address
-      · obtain ⟨entry, ⟨i, member⟩, rfl⟩ := h
-        rw [joint_size (alike g t) member fun i entry member => by have := stored_size (twinned g) member; omega]
-        exact stored_size (twinned g) member
-      · classical exact .inl (dite_eq_right h)
-    joint_within := fun g t byte address joint => by
-      obtain ⟨-, i, entry, member, ⟨low, high⟩, joint', size⟩ := joint_covers (by rw [joint]; exact Option.some_ne_none _)
-      cases Option.some.inj (joint'.symm.trans joint)
-      rw [size]
-      exact ⟨low, high⟩
-    joint_same := fun g t address a b ⟨shared, i, x, inX, atX, eqX⟩ ⟨_, j, z, inZ, atZ, eqZ⟩ => by
-      subst eqX eqZ atX
-      have large {i : Fin waves} {entry : Stored} (member : entry ∈ flowStores (flows g) (start.lds g) t i) : 0 < entry.size := by
-        have := stored_size (twinned g) member
+    joint_apart := fun g t byte joint => by
+      obtain ⟨cell, joint⟩ := Option.ne_none_iff_exists'.mp joint
+      exact owner_shared (joint_covers joint).1
+    joint_within := fun g t byte cell joint => by
+      obtain ⟨shared, i, op, listed, whole, stores, rfl, -⟩ := joint_covers joint
+      obtain ⟨index, entry, stored, covers⟩ := stores.entry
+      obtain ⟨⟨value, found⟩, -, -, kinds⟩ := whole.cell stored covers
+      obtain ⟨m, place, inside⟩ := access_place stored found
+      obtain ⟨low, high⟩ := covers
+      dsimp only at low high
+      refine ⟨kinds, by omega, ?_, fun k small => ?_⟩
+      · show byte < (cellAt op byte).address + op.width
         omega
-      have largeX := large inX
-      have largeZ := large inZ
-      obtain ⟨-, -, same⟩ := alike g t i j x inX z inZ x.address ⟨by omega, by omega⟩ ⟨by omega, by omega⟩
-      rw [joint_size (alike g t) inX fun _ _ => large]
-      unfold SameStored
-      split
-      · rename_i whole
-        have : x.value = z.value := word_ext fun k small => same k (by omega)
-        rw [this]
-        exact ⟨rfl, fun _ => rfl⟩
-      · exact same
+      · obtain ⟨there, same⟩ := whole.inside stores small
+        exact (joint_at (twinned g) ((shared_twice (twinned g) shared listed stores).2 _ there) listed there).trans
+          (congrArg some same)
+    joint_same := fun g t byte cell a b joint first second => by
+      obtain ⟨shared, i, op, listed, whole, stores, rfl, -⟩ := joint_covers joint
+      refine ⟨one_dvd _, fun index small => .inl ?_⟩
+      have small : index < op.width := by simpa [Number.bytes, cellAt] using small
+      obtain ⟨-, j, x, inX, atX, valueX⟩ := first (index / 4) (by simp only [cellAt]; omega)
+      obtain ⟨-, k, y, inY, atY, valueY⟩ := second (index / 4) (by simp only [cellAt]; omega)
+      have largeX := sized inX
+      have largeY := sized inY
+      obtain ⟨there, same⟩ := whole.inside (k := 4 * (index / 4)) stores (by omega)
+      obtain ⟨at_, entry, stored, covers⟩ := there.entry
+      obtain ⟨-, word, size, -⟩ := whole.cell stored covers
+      have inside : (⟨entry.1, op.size, entry.2⟩ : Stored) ∈ flowStores (flows g) (start.lds g) t i :=
+        mem_ldsStoresIn.mpr ⟨op, listed, List.mem_map_of_mem (List.mem_of_getElem? stored)⟩
+      obtain ⟨-, sizeX, -⟩ := alike g t i j _ inside x inX _ covers ⟨by omega, by omega⟩
+      obtain ⟨-, -, bytes⟩ := alike g t j k x inX y inY _ ⟨Nat.le_of_eq atX, by omega⟩ ⟨Nat.le_of_eq atY, by omega⟩
+      have within : index % 4 < x.size := by
+        rw [← sizeX, ← size]
+        simp only [Joint.size, cellAt]
+        omega
+      have byte := bytes (index % 4) within
+      rw [valueX, valueY] at byte
+      have part (v : BitVec 128) : wordByte (v.extractLsb' (32 * (index / 4)) 32) (index % 4) =
+          v.extractLsb' (8 * index) 8 := by
+        refine BitVec.eq_of_getLsbD_eq fun n less => ?_
+        simp only [wordByte, BitVec.getLsbD_extractLsb', less, decide_true, Bool.true_and]
+        rw [decide_eq_true (show 8 * (index % 4) + n < 32 by omega), Bool.true_and]
+        congr 1
+        omega
+      rw [part, part] at byte
+      simp only [Number.part, Number.bytes, cellAt, Nat.mul_one]
+      rw [byte]
     joint_unread := fun g i n le op recent byte reads => by
       by_contra joint
-      obtain ⟨-, j, entry, member, covers, -⟩ := joint_covers joint
+      obtain ⟨cell, joint⟩ := Option.ne_none_iff_exists'.mp joint
+      obtain ⟨-, j, -, -, -, -, -, entry, member, covers, -⟩ := joint_covers joint
       dsimp only at recent le
       rcases (points g i).recorded (settled g i) n le op recent with ⟨early, -⟩ | listed
       · cases early
@@ -391,23 +565,23 @@ theorem twins_expected : TwinsExpected := by
     joint_lands := fun g i n less changed op carried => by
       rw [settled g i n less changed] at carried; cases carried
     joint_covered := fun g t _ byte joint => by
-      obtain ⟨-, i, entry, member, covers, -⟩ := joint_covers joint
+      obtain ⟨cell, joint⟩ := Option.ne_none_iff_exists'.mp joint
+      obtain ⟨-, i, -, -, -, -, -, entry, member, covers, -⟩ := joint_covers joint
       exact covered g t member covers }
   refine Machine.meets_plans_expected Group Unit waves (fun _ => P) (fun _ => C) (fun _ => ⟨point, count, barriers⟩)
-    target program length access start (∑ g, ∑ i, count g i) post (fun _ _ => True) outside spaced
+    target program length access start (∑ g, ∑ i, count g i) post (fun _ _ number => number = .bits) outside spaced
     (fun _ g i => ?_) { valid := fun _ => valid, adapts := ?_, joins := ?_ } (fun _ _ => rfl)
-    (fun _ _ _ _ _ => trivial) fun _ => holds
+    (fun _ g t byte cell joint => by obtain ⟨-, -, -, -, -, -, rfl, -⟩ := joint_covers joint; rfl) fun _ => holds
   · exact (Finset.single_le_sum (f := fun i => count g i) (fun _ _ => Nat.zero_le _) (Finset.mem_univ i)).trans
       (Finset.single_le_sum (f := fun g => ∑ i, count g i) (fun _ _ => Nat.zero_le _) (Finset.mem_univ g))
   · rintro _ g i n _ op order _ ⟨_, mixed, _⟩
     exact mixed.elim
   · intro _ g t value _ _ joined
-    refine ⟨(), fun _ _ _ => rfl, fun _ _ => rfl, fun byte address joint => ?_⟩
-    obtain ⟨-, i, entry, member, covers, joint', -⟩ := joint_covers (by rw [joint]; exact Option.some_ne_none _)
-    cases Option.some.inj (joint'.symm.trans joint)
+    refine ⟨(), fun _ _ _ => rfl, fun _ _ => rfl, fun byte cell joint => ?_⟩
+    obtain ⟨-, i, op, -, -, -, -, entry, member, covers, address, -⟩ := joint_covers joint
     obtain ⟨-, j, other, member', same, valued⟩ := joined byte _ joint
-    have large := stored_size (twinned g) member'
-    have large' := stored_size (twinned g) member
+    have large := sized member'
+    have large' := sized member
     obtain ⟨-, size, -⟩ := alike g t i j entry member other member' entry.address ⟨by omega, by omega⟩ ⟨by omega, by omega⟩
     have covers' : At other byte := ⟨by have := covers.1; omega, by have := covers.2; omega⟩
     change flowLds (flows g) (start.lds g) (t + 1) byte = _

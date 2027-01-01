@@ -1,0 +1,25 @@
+{
+  "title": "`_bwd_preprocess` 的启动条件比 PTX 多",
+  "modules": [
+    "AMDGPU/AITER/BwdPreprocessLaunchRange.lean"
+  ],
+  "scopes": {
+    "fa2-delta": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean",
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean"
+      ],
+      "kernels": [
+        "AITER/_bwd_preprocess"
+      ],
+      "included": "batch、头数和最大行数为正。Delta 的指针被 16 整除，cu_seqlens_q 被 4 整除，参数区被 8 整除。Delta 的存储恰好装下全部行。O、dO、cu_seqlens_q 的存储装得下各自的视图。Delta 与这三块存储和参数区不相交。",
+      "excluded": "空的启动。Delta 指针不被 16 整除、cu_seqlens_q 不被 4 整除、参数区不被 8 整除、Delta 存储大于恰好大小、输入视图超出存储，或 Delta 与输入、cu_seqlens_q、参数区重叠的启动。"
+    }
+  }
+}

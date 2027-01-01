@@ -61,7 +61,7 @@ def Graph.isOnes (G : Graph) (id : Id) : Bool :=
 
 /-- The operation stores nothing in LDS. -/
 def SymOp.sparesLds : SymOp → Bool
-  | .store _ _ address _ | .nstore _ _ _ address _ _ => match address with
+  | .store _ _ address _ _ | .nstore _ _ _ address _ _ => match address with
     | .lds _ => false
     | _ => true
   | .rmw .. => false
@@ -75,7 +75,7 @@ def storesOk (G : Graph) (places : Places) (waves bytes : Nat) (events : List Ev
   events.all fun
     | .access at_ op => bif at_.beq interval then
         match op with
-        | .store low high (.lds offset) data => G.isOnes low && (G.isOnes high &&
+        | .store low high (.lds offset) data _ => G.isOnes low && (G.isOnes high &&
           (List.range waves).all fun wave => (List.range 64).all fun lane =>
             force wave fun wave => force lane fun lane =>
               match places.at_ offset wave lane with
@@ -90,7 +90,7 @@ def storesOk (G : Graph) (places : Places) (waves bytes : Nat) (events : List Ev
 /-- The listed stores, given by their address nodes and words, are among those of `interval`. -/
 def listedOk (events : List Event) (stores : List (Id × List (Nat × Id))) (interval : Nat) : Bool :=
   stores.all fun entry => events.any fun
-    | .access at_ (.store _ _ (.lds offset) data) => at_.beq interval && (offset.beq entry.1 &&
+    | .access at_ (.store _ _ (.lds offset) data _) => at_.beq interval && (offset.beq entry.1 &&
         entry.2.all fun word => data.any fun word' => word'.1.beq word.1 && word'.2.beq word.2)
     | _ => false
 
@@ -125,7 +125,7 @@ def ldsEventOk (G : Graph) (places : Places) (waves bytes : Nat) (storing : List
         | some start => ((start + delta) % 8).beq 0 && (start + delta + 8).ble bytes
         | none => false
   | .access _ (.deliver ..) => true
-  | .access interval (.store low high (.lds offset) data) => storing.contains interval &&
+  | .access interval (.store low high (.lds offset) data _) => storing.contains interval &&
       (G.isOnes low && (G.isOnes high && (List.range waves).all fun wave => (List.range 64).all fun lane =>
         match places.at_ offset wave lane with
         | some start => data.all fun entry =>
@@ -146,8 +146,8 @@ def Places.Hold (places : Places) (G : Graph) {waves : Nat} (envs : Fin waves �
 /-- The lane that `canon` picks holds the same values in the nodes that `interval` stores in LDS. -/
 def CanonHolds (G : Graph) (events : List Event) (canon : Nat → Nat) (interval : Nat) {waves : Nat}
     (envs : Fin waves → Env) : Prop :=
-  ∀ (i : Fin waves) (lane : Fin 64) low high offset data,
-    Event.access interval (.store low high (.lds offset) data) ∈ events → ∀ entry ∈ data,
+  ∀ (i : Fin waves) (lane : Fin 64) low high offset data words,
+    Event.access interval (.store low high (.lds offset) data words) ∈ events → ∀ entry ∈ data,
       G.value (envs i) entry.2 (Fin.ofNat 64 (canon lane)) = G.value (envs i) entry.2 lane
 
 /-- What a site stores. -/

@@ -248,6 +248,8 @@ def factorFormats (target : AMDGPU.Target) : MatrixFormat → FloatFormat × Flo
   | .f16 => (.fp16, .fp16)
   | .bf16 => (.bf16, .bf16)
   | .fp8 a b => (small a, small b)
+  -- Integers have no reading as numbers of a format.
+  | .i8 => (.fp32, .fp32)
 where
   small : Fp8Kind → FloatFormat
     | .fp8 => target.fp8
@@ -262,7 +264,7 @@ def MatrixForm.exactFactor (form : MatrixForm) (format : FloatFormat) (args : Li
   let register := reading args (first + bit / 32)
   match form.format with
   | .f32 => (register.exact lane).word
-  | .f32Flush => .undefined
+  | .f32Flush | .i8 => .undefined
   | .bf16 => if bit % 32 = 0 then (register.exact lane).low else (register.exact lane).high
   | .f16 | .fp8 .. => .ofCode format
       (register.bits lane >>> (bit % 32) &&& BitVec.ofNat 32 (2 ^ form.itemBits - 1)).toNat

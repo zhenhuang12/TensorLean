@@ -102,7 +102,7 @@ theorem mixed_group_choices [Fintype Group] {start : Machine Group waves} {code 
     (global : start.global = launch.global) (lds : start.lds = launch.lds)
     (stale : ∀ cache g byte value, ¬start.stale cache g byte value)
     (enter : ∀ c : GroupHistory launch (fun g => (last g).regs.graph) events,
-      EnteredWith (groupHistoryPlan launch (fun g => (last g).regs.graph) events c.1) program access start launch pc
+      EnteredWith (groupHistoryPlan launch (fun g => (last g).regs.graph) events c.1) mixedCells program access start launch pc
         known limit) :
     ∃ steps, ∃ path : GroupHistory launch (fun g => (last g).regs.graph) events → Plan.Path Group waves,
       (∀ c g i, (path c).length g i ≤ steps) ∧
@@ -113,7 +113,8 @@ theorem mixed_group_choices [Fintype Group] {start : Machine Group waves} {code 
   have wf (g) := (ends g).wf
   have finished (g) := (ends g).finished
   have all : ∀ (c : GroupHistory launch (fun g => (last g).regs.graph) events) g i, ∃ count ≤ limit + Finset.univ.sup steps, ∃ silent y,
-      ∃ point : Nat → Point, (∀ entry ∈ silent, ∀ space, entry.2.placed space = []) ∧
+      ∃ point : Nat → Point, (∀ entry ∈ silent, (∀ space, entry.2.placed space = []) ∧
+        ∀ read ∈ entry.2.reads, read.1 ≠ .lds) ∧
       Points ((groupHistoryPlan launch (fun g => (last g).regs.graph) events c.1).NextSettled mixedCells program access g i) count
         { regs := (start.wave g i).regs, pc := (start.wave g i).pc }
         (silent ++ operations (historyEnv launch g i (c.1 g)) (last g).regs.graph (events g)) y point ∧
@@ -192,9 +193,9 @@ theorem mixed_group_choices [Fintype Group] {start : Machine Group waves} {code 
           refine List.pairwise_append.mpr ⟨?_, facts.once g i (c.1 g), fun a first b _ _ byte _ store => ?_⟩
           · refine List.pairwise_of_forall_mem_list fun a first b _ _ byte _ store => ?_
             obtain ⟨entry, stored, _⟩ := store
-            rw [none c g i a first] at stored; cases stored
+            rw [(none c g i a first).1] at stored; cases stored
           · obtain ⟨entry, stored, _⟩ := store
-            rw [none c g i a first] at stored; cases stored
+            rw [(none c g i a first).1] at stored; cases stored
         rw [split] at once
         exact (List.pairwise_append.mp once).2.2 _ listed _ List.mem_cons_self rfl byte stores covers }
   · intro c g i n less op order recent mixed perm
@@ -208,7 +209,7 @@ theorem mixed_group_choices [Fintype Group] {start : Machine Group waves} {code 
         rw [split]; exact List.mem_append_right _ List.mem_cons_self
       refine (List.mem_append.mp this).resolve_left fun silently => ?_
       obtain ⟨entry, stored, _⟩ := stores
-      rw [none c g i _ silently] at stored; cases stored
+      rw [(none c g i _ silently).1] at stored; cases stored
     have perm : order.Perm (op.stores .lds) := by
       obtain ⟨event, -, eq⟩ := List.mem_filterMap.mp listed
       cases event with

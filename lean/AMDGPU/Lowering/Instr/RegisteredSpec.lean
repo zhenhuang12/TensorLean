@@ -6,6 +6,7 @@ import AMDGPU.Lowering.Instr.ClusterRowsSpec
 import AMDGPU.Lowering.Instr.CopyGroupsSpec
 import AMDGPU.Lowering.Instr.CopySpec
 import AMDGPU.Lowering.Instr.CountRunSpec
+import AMDGPU.Lowering.Instr.GroupProductSpec
 import AMDGPU.Lowering.Instr.LaunchRowsSpec
 import AMDGPU.Lowering.Instr.LayoutSpec
 import AMDGPU.Lowering.Instr.MatrixOrderSpec
@@ -41,6 +42,10 @@ def GroupWaitEverywhereExpected : Prop :=
 /-- `GroupedCompleteExpected` for every grid. -/
 def GroupedCompleteEverywhereExpected : Prop :=
   ∀ (Group : Type) [DecidableEq Group] (waves : Nat), GroupedCompleteExpected Group waves
+
+/-- `GroupProductExpected` for every grid. -/
+def GroupProductEverywhereExpected : Prop :=
+  ∀ (Group : Type) [DecidableEq Group] (waves : Nat), GroupProductExpected Group waves
 
 /-- `LoadConvertedExpected` for every grid. -/
 def LoadConvertedEverywhereExpected : Prop :=

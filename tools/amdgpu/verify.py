@@ -36,7 +36,15 @@ ROOT = Path(__file__).resolve().parents[2]
 LINT = ROOT / "scripts/lint"
 sys.path.insert(0, str(LINT))
 from baseline import identities
-from contracts import Skip, capture_digest, proof_records
+from contracts import (
+    LAUNCH_FIELDS,
+    Skip,
+    capture_digest,
+    check_config,
+    check_launches,
+    check_program,
+    proof_records,
+)
 from isa import InstructionIndex
 
 from lean import code_only, imported_modules
@@ -186,6 +194,7 @@ def check_capture(directory, target):
     ):
         raise ValueError("unexpected FA2 Delta sample configuration")
     isa = InstructionIndex(target)
+    data["launch_configs"] = {}
     for row in data["launches"]:
         digest = row["code_object_sha256"]
         if not re.fullmatch("[a-f0-9]{64}", digest):
@@ -195,6 +204,8 @@ def check_capture(directory, target):
         for filename in ("kernel.amdgcn", "kernel.ttir"):
             if not (folder / filename).stat().st_size:
                 raise ValueError(f"empty {filename}")
+        if row["symbol"] == "_bwd_preprocess":
+            data["launch_configs"][row["symbol"]] = launch_config(folder)
     if (
         data.get("source_trees") != SOURCE_TREES[data["revision"]]
         and sha256(directory / "capture.json") != LEGACY_MANIFESTS[target]
@@ -207,6 +218,58 @@ def check_capture(directory, target):
     if data.get("verified_revision") != verified:
         raise ValueError("inconsistent AITER revision evidence")
     return data
+
+
+# A source location of MLIR as Triton prints it. Each form stays within one line.
+LOCATION = (
+    r'loc\((?:unknown|#loc\d*|"[^"\n]*":\d+:\d+|"[^"\n]*"\(#loc\d*\)'
+    r"|callsite\(#loc\d* at #loc\d*\))\)"
+)
+
+
+def plain_ttir(folder):
+    """The Triton module of a kernel without its lines of comment and its source locations.
+
+    Everything else stays, also a comment behind an operation, so that no operation can hide from the digest.
+    """
+    path = folder / "kernel.ttir"
+    if not path.is_file():
+        raise ValueError(f"{folder}: no kernel.ttir to read PRE_BLOCK from")
+    text = path.read_text()
+    if "\\" in text:
+        raise ValueError(f"{path}: escapes are not supported")
+    lines = []
+    for line in text.split("\n"):
+        if re.fullmatch(rf"#loc\d* = {LOCATION}|\s*//.*|\s*", line):
+            continue
+        # A string is matched first and kept, so nothing inside it counts as a location.
+        lines.append(
+            re.sub(rf'("[^"]*")| {LOCATION}', lambda m: m.group(1) or "", line)
+        )
+    return "\n".join(lines)
+
+
+def launch_config(folder):
+    """PRE_BLOCK, waves_per_eu, num_stages and num_warps that `_bwd_preprocess` was compiled with, and a digest.
+
+    The launch file has all but PRE_BLOCK, which is the length of the row range `offs_m` in the source. The digest
+    is that of `plain_ttir`. The contract compares it, so the range is the one that the reviewed module uses.
+    """
+    settings = json.loads((folder / "kernel.json").read_text())
+    names = ("num_ctas", "waves_per_eu", "num_stages", "num_warps")
+    unusual = [name for name in names if type(settings[name]) is not int]
+    if unusual:
+        raise ValueError(f"{folder}: {unusual} must be integers")
+    if settings["num_ctas"] != 1:
+        raise ValueError(f"{folder}: num_ctas is {settings['num_ctas']}, expected 1")
+    module = plain_ttir(folder)
+    blocks = re.findall(
+        r"%offs_m\w* = tt\.make_range \{end = (\d+) : i32, start = 0 : i32\}", module
+    )
+    if len(blocks) != 1:
+        raise ValueError(f"{folder}: expected one row range in kernel.ttir")
+    config = (int(blocks[0]), *(settings[name] for name in names[1:]))
+    return config, hashlib.sha256(module.encode()).hexdigest()
 
 
 def check_locations(ttir, symbol, read):
@@ -650,6 +713,10 @@ def audit_module(contract, cwd, values=None):
                 raise ValueError(
                     f"{check.statement} does not bind the captured program"
                 )
+            if contract.places and "places" not in names:
+                raise ValueError(
+                    f"{check.statement} does not name the variants and configs"
+                )
     return records, owners
 
 
@@ -699,10 +766,21 @@ def executable_code(binary, pc):
 
 
 def read_program(folder, symbol, target):
-    """Read what a launch executes from the HSACO and its Triton launch file."""
+    """Read what a launch executes from the HSACO and its Triton launch file.
+
+    AITER's assembly has no launch file and function symbols without a size. Its
+    metadata fixes the workgroup, and its host code asks for no dynamic LDS.
+
+    `uses.json` lists the (variant, config) pairs of BwdPreprocessSelect.lean that
+    compile to this object. It becomes the value `places` of the statements.
+    """
     binary = (folder / "kernel.hsaco").read_bytes()
     check_elf(binary, target)
-    (pc, _), (descriptor_pc, descriptor) = kernel_symbols(binary, symbol)
+    launch_file = folder / "kernel.json"
+    assembly = not launch_file.exists()
+    (pc, _), (descriptor_pc, descriptor) = kernel_symbols(
+        binary, symbol, unsized=assembly
+    )
     code = executable_code(binary, pc)
     if (
         file_bytes(binary, pc, len(code)) != code
@@ -727,7 +805,12 @@ def read_program(folder, symbol, target):
     )
     if len(arguments) != note.count(".value_kind:"):
         raise ValueError("incomplete kernarg metadata")
-    config = json.loads((folder / "kernel.json").read_text())
+    workgroup = int(field(".max_flat_workgroup_size"))
+    group_bytes = int(field(".group_segment_fixed_size"))
+    if assembly:
+        config = {"num_warps": workgroup // 64, "shared": group_bytes}
+    else:
+        config = json.loads(launch_file.read_text())
     program = {
         "symbol": symbol,
         "target": target,
@@ -736,19 +819,25 @@ def read_program(folder, symbol, target):
         "kernargs": [[int(offset), int(size)] for offset, size, _ in arguments],
         "kernarg_kinds": [kind for _, _, kind in arguments],
         "kernarg_bytes": int(field(".kernarg_segment_size")),
-        "group_bytes": int(field(".group_segment_fixed_size")),
+        "group_bytes": group_bytes,
         "private_bytes": int(field(".private_segment_fixed_size")),
         "wavefront_size": int(field(".wavefront_size")),
         "num_warps": config["num_warps"],
         "shared": config["shared"],
     }
+    uses = folder / "uses.json"
+    if uses.exists():
+        program["places"] = json.loads(uses.read_text())
     if (
         field(".symbol") != symbol + ".kd"
-        or field("amdhsa.target") != "amdgcn-amd-amdhsa--" + target
+        # The assembly leaves this entry out. The ELF flags name its target.
+        or (not assembly or "amdhsa.target:" in note)
+        and field("amdhsa.target") != "amdgcn-amd-amdhsa--" + target
         or program["wavefront_size"] != 64
-        or program["num_warps"] * 64 != int(field(".max_flat_workgroup_size"))
-        or program["descriptor"][:3]
-        != [program[f"{name}_bytes"] for name in ("group", "private", "kernarg")]
+        or program["num_warps"] * 64 != workgroup
+        or program["descriptor"][:2] != [group_bytes, program["private_bytes"]]
+        # The assembly sets no KERNARG_SIZE. Only the metadata gives it.
+        or program["descriptor"][2] != (0 if assembly else program["kernarg_bytes"])
     ):
         raise ValueError(f"inconsistent launch metadata for {symbol}")
     return program, list(struct.unpack(f"<{len(code) // 4}I", code))
@@ -788,9 +877,45 @@ def bound_program(contract, record, proofs):
         raise ValueError(f"captured program differs from the evidence: {changed}")
     if program_digest(program) != contract.capture_sha256:
         raise ValueError("captured program differs from the contract")
+    check_program(contract, program, code_object)
+    if contract.configs is not None:
+        check_config(contract, *launch_config(folder))
+    if contract.archive is not None:
+        check_archive(contract, record, folder, target)
     # `File` in the Lean front end: the size and the bytes as one little-endian number.
     file = {"size": len(binary), "bits": binary[::-1].hex()}
     return {**program, "words": words, "file": file}
+
+
+def check_archive(contract, record, folder, target):
+    """Compare the archived capture with the contract, the evidence and the files of the certificate."""
+    check_launches(contract, record)
+    with tempfile.TemporaryDirectory(prefix="tensorlean-archive-", dir="/tmp") as name:
+        directory = Path(name)
+        if sha256(ROOT / contract.archive) != contract.archive_sha256:
+            raise ValueError("archived capture differs from the contract")
+        with ZipFile(ROOT / contract.archive) as archive:
+            archive.extractall(directory)
+        data = check_capture(directory, target)
+        require_verified_revision(data)
+        launches = tuple(
+            tuple(
+                {
+                    **data,
+                    **row,
+                    "dispatch_log": f"{contract.archive} capture.json launches[{index}]",
+                }[field]
+                for field in LAUNCH_FIELDS
+            )
+            for index, row in enumerate(data["launches"])
+        )
+        if launches != contract.launches:
+            raise ValueError("archived launches differ from the contract")
+        check_config(contract, *data["launch_configs"][record["program"]["symbol"]])
+        for file in ("kernel.hsaco", "kernel.json", "kernel.ttir"):
+            archived = directory / contract.code_object_sha256 / file
+            if (folder / file).read_bytes() != archived.read_bytes():
+                raise ValueError(f"{file} differs from the archived capture")
 
 
 def require_verified_revision(data):
@@ -809,6 +934,8 @@ def match_capture(contract, record, data):
         if not data or capture_digest(data) != contract.capture_sha256:
             raise ValueError("program or launch configuration differs from contract")
         keys.append("code_object_sha256")
+    elif contract.configs is not None:
+        check_config(contract, *data["launch_configs"][record["program"]["symbol"]])
     require_verified_revision(data)
     expected = [tuple(row[k] for k in keys) for row in record["launches"]]
     actual = [tuple({**data, **row}[k] for k in keys) for row in data["launches"]]
@@ -817,15 +944,32 @@ def match_capture(contract, record, data):
 
 
 def select_dispatch(bindings, source, data, programs):
-    """Return the bindings of this run and reject any unregistered program."""
-    registered = {rule.capture_sha256 for rule, _ in bindings}
+    """Return the bindings of this run and reject any unregistered program.
+
+    A run does not show which variants and configs compile to a program. `bound_program` compares those.
+    """
+    registered = {}
+    for rule, item in bindings:
+        digest = rule.capture_sha256
+        if "program" in item:
+            digest = program_digest({**item["program"], "places": None})
+        registered.setdefault(digest, []).append((rule, item))
     symbols = {item["program"]["symbol"] for _, item in bindings if "program" in item}
-    launched = {program_digest(p) for p in programs if p["symbol"] in symbols}
+    launched = {
+        program_digest({**p, "places": None})
+        for p in programs
+        if p["symbol"] in symbols
+    }
     if not symbols:
         launched = {capture_digest(data)} if data else set()
-    if not launched or not launched <= registered:
+    if not launched or not launched <= registered.keys():
         raise ValueError(f"{source}: unregistered dispatch {sorted(launched)}")
-    return [item for item in bindings if item[0].capture_sha256 in launched]
+    return [
+        item
+        for digest in registered
+        if digest in launched
+        for item in registered[digest]
+    ]
 
 
 def audit_bindings(bindings, package, theorems, modules):

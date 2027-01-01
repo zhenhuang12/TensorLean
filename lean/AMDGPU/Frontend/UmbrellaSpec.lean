@@ -32,8 +32,9 @@ def SemanticsUmbrellaExpected : Prop :=
     "AMDGPU.Semantics.FloatRound", "AMDGPU.Semantics.Instr", "AMDGPU.Semantics.Machine",
     "AMDGPU.Semantics.MachineBehaviour", "AMDGPU.Semantics.MachineLaunch",
     "AMDGPU.Semantics.MachineRun", "AMDGPU.Semantics.Matrix", "AMDGPU.Semantics.MemoryBytes",
-    "AMDGPU.Semantics.Ops", "AMDGPU.Semantics.VectorCopy", "AMDGPU.Semantics.WaitStates",
-    "AMDGPU.Semantics.Wave", "AMDGPU.Target"]
+    "AMDGPU.Semantics.Ops", "AMDGPU.Semantics.SameNumber", "AMDGPU.Semantics.VectorCopy",
+    "AMDGPU.Semantics.WaitStates", "AMDGPU.Semantics.WaitStatesNear", "AMDGPU.Semantics.Wave",
+    "AMDGPU.Target"]
 
 /-- `import AMDGPU.ProofCore` brings both, the specifications, the lowering with every instruction row,
 and the replay. -/
@@ -61,6 +62,7 @@ def ProofCoreUmbrellaExpected : Prop :=
     "AMDGPU.Lowering.Instr.ExactDivide", "AMDGPU.Lowering.Instr.ExactDivideRow",
     "AMDGPU.Lowering.Instr.FairRow", "AMDGPU.Lowering.Instr.FieldRows",
     "AMDGPU.Lowering.Instr.FloatRows", "AMDGPU.Lowering.Instr.Gather",
+    "AMDGPU.Lowering.Instr.GroupProduct", "AMDGPU.Lowering.Instr.GroupValue",
     "AMDGPU.Lowering.Instr.Groups", "AMDGPU.Lowering.Instr.GuardLoop",
     "AMDGPU.Lowering.Instr.Half", "AMDGPU.Lowering.Instr.HalfOrder", "AMDGPU.Lowering.Instr.Ideal",
     "AMDGPU.Lowering.Instr.Integer", "AMDGPU.Lowering.Instr.LaneSteps",

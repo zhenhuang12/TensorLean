@@ -76,3 +76,25 @@ fun b i h d => if input.Clear_dQaccum then 0 else state[b, i, h, d]
 5. 与 Delta 组合。两个步骤由不同 kernel 完成时，证明清零不改变 Delta 的输入和输出，Delta 计算不改变累加区。
 
 合并 F2-7 与 F2-9 的 Triton 路径没有累加区。`AMDGPU.AITER.BwdNoncausal` 直接规定最终 `dQ`，其启动前的 `dq` 取值不参与结果，因此主机的 `dq.zero_()` 不是它的前提。这种合并是否算作该行的适配，由合同登记决定。
+
+## `sm90_82bb0af90f` 的反证
+
+`FA2/flash_bwd_dot_do_o_kernel/sm90_82bb0af90f` 同时有 Goal 和 BugDisproof，属 [dispatch-map.md](dispatch-map.md) 的 F2-6 组。源函数为 Dao-AILab/flash-attention `csrc/flash_attn/src/flash_bwd_preprocess_kernel.h` 的 `compute_dot_do_o`，实例参数为 `Clear_dQaccum=true`、`kBlockM=64`、`kHeadDim=128`、bf16。
+
+`BugDisproof.lean` 引用 `not_null_safe_zero_headdim_bwd_crash`。它说明 `head_size=0` 时 `dq_accum_ptr` 为空指针，而 `ctaid=(0,0,0)`、`tid=0` 处的清零存储（`site 448`）无条件执行，写入全局地址 0。同目录的 `not_contiguous_dq_accum_bwd_int32_row_stride_step_overflow` 没有被 `BugDisproof.lean` 引用。
+
+反证依赖于 kernel 自己清零累加区。两个镜像中的官方路径如下。
+
+| 路径 | 由谁清零 | 出处 |
+| --- | --- | --- |
+| Triton `_bwd_preprocess` | 签名没有 `dq_accum`，主机执行 `dq.zero_()` | `interface_v2.py` 268、613 行（`581579ab`） |
+| ASM | 主机 `workspace_alloc(…, zero_init=true)`，即 `torch::zeros`。分派前主机另对 `dq` 执行 `zero_()` | `mha_bwd.cu` 575、595 行，`asm_mha_bwd.cu` 134-136 行，`mha.py` 2847-2848 行（`581579ab`）。`mha_bwd.cu` 628 行，`mha.py` 2536 行（`e7d2453f`） |
+| CK | `DqAccPrezeroKernel` 或主机 `hipMemsetAsync` | 见上文 CK 一节 |
+| FlyDSL 融合构建 `k_delta` | kernel 自己清零 bf16 的最终 `dq` | 见上文。公开分派到不了，且没有 gfx950 版 |
+
+- ASM 的 gfx950 分派条件要求 `hdim_q > 64`（`mha.py` 2811-2814、3675 行，`581579ab`），因此 `head_size=0` 不会选中它。
+- 在 97 至 128 之外的 head size 不会进入四个 F2-7 Goal 所用的 `HEAD_DIM_V=128` 版本。
+- 已采集的产物中没有以空指针清零累加区的代码对象。`DqAccPrezeroKernel` 从内存读取元素数，元素数为 0 时不写，这一条来自源码，未经证明。
+- 没有在设备上运行 `head_size=0`，也没有逐条核对 CK 对该输入的分派条件。
+
+因此，没有找到与该反证对应的 AMD 官方 kernel。最接近的是融合构建的 `k_delta`，只能由直接调用者使用。该格是否记为 skip 由负责人裁定，在此之前保持 `todo`。同实例的 Goal 需要上文「完整证明需要的内容」中 `Clear_dQaccum=true` 的组合证明。

@@ -40,7 +40,7 @@ theorem lengths_possible (call : Call) :
         · simp [lengthsFor]
 
 theorem covers : Covers := by
-  refine ⟨fun call domain _ => ?_, ?_⟩
+  refine ⟨fun call domain => ?_, ?_⟩
   · obtain ⟨headDim, found⟩ := headDim?_isSome domain.headDim
     have selected := congrArg (Option.map fun headDim => ({
       headDim
@@ -139,9 +139,8 @@ theorem oneRow_small {call : Call} (domain : InPtxDomain call) (one : call.lengt
     · simp only [row, decide_false, Lengths.oneRow] at one
       cases one
 
-theorem select_reachable {call : Call} (domain : InPtxDomain call) (fits : call.arguments.Fit)
-    {variant : Variant} (selected : select call = some variant) : variant ∈ reachable := by
-  obtain ⟨other, member, same⟩ := covers.1 call domain.toInDomain fits
+theorem select_reachable {call : Call} (domain : InPtxDomain call) {variant : Variant} (selected : select call = some variant) : variant ∈ reachable := by
+  obtain ⟨other, member, same⟩ := covers.1 call domain.toInDomain
   cases Option.some.inj (selected.symm.trans same)
   refine List.mem_filter.mpr ⟨member, ?_⟩
   unfold select at selected
@@ -181,6 +180,8 @@ instance (call : Call) (pointer : Pointer) (strides : Strides) :
 
 instance (a : Arguments) : Decidable a.Fit := by unfold Arguments.Fit; infer_instance
 
+instance (a : Arguments) : Decidable a.LengthsFit := by unfold Arguments.LengthsFit; infer_instance
+
 /-- `InPtxDomain` as one decidable statement. -/
 def ptxDomainHolds (call : Call) : Bool :=
   decide (96 < call.headDim ∧ call.headDim ≤ 128 ∧ call.headDim % 8 = 0) &&
@@ -191,15 +192,16 @@ def ptxDomainHolds (call : Call) : Bool :=
   decide (∀ s ∈ [call.dOutStrides.batch, call.dOutStrides.head, call.dOutStrides.query],
     0 ≤ s ∧ s % 8 = 0) &&
   decide (call.batch < 2 ^ 16 ∧ call.heads < 2 ^ 16) &&
+  decide (call.longest < 2 ^ 31 ∧ ∀ packed ∈ call.packed, packed.1 < 2 ^ 31) &&
   decide (call.delta.storageBytes = 4 * call.deltaElements) &&
   decide (call.Holds call.out call.outStrides) && decide (call.Holds call.dOut call.dOutStrides) &&
   decide (∀ packed ∈ call.packed, 4 * (call.batch + 1) ≤ packed.2.storageBytes)
 
 theorem ptxDomain_of_holds {call : Call} (holds : ptxDomainHolds call = true) : InPtxDomain call := by
   simp only [ptxDomainHolds, Bool.and_eq_true, decide_eq_true_eq] at holds
-  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨head, grid⟩, aligned⟩, out⟩, dOut⟩, limit⟩, allocated⟩, outHolds⟩, dOutHolds⟩,
+  obtain ⟨⟨⟨⟨⟨⟨⟨⟨⟨⟨head, grid⟩, aligned⟩, out⟩, dOut⟩, limit⟩, lengths⟩, allocated⟩, outHolds⟩, dOutHolds⟩,
     offsets⟩ := holds
-  exact ⟨⟨head, grid, aligned, out, dOut⟩, limit, allocated, outHolds, dOutHolds, offsets⟩
+  exact ⟨⟨head, grid, aligned, out, dOut⟩, limit, lengths, allocated, outHolds, dOutHolds, offsets⟩
 
 theorem ptxExample_works : ∀ variant ∈ reachable,
     (ptxDomainHolds (ptxExample variant) && decide (ptxExample variant).arguments.Fit &&
@@ -207,15 +209,15 @@ theorem ptxExample_works : ∀ variant ∈ reachable,
   decide +kernel
 
 theorem reachable_exact : ReachableExact := by
-  refine fun variant => ⟨fun member => ?_, fun ⟨call, domain, fits, selected⟩ =>
-    select_reachable domain fits selected⟩
+  refine fun variant => ⟨fun member => ?_, fun ⟨call, domain, _, selected⟩ =>
+    select_reachable domain selected⟩
   have works := ptxExample_works variant member
   simp only [Bool.and_eq_true, decide_eq_true_eq] at works
   exact ⟨_, ptxDomain_of_holds works.1.1, works.1.2, works.2⟩
 
 theorem served_exact : ServedExact := by
-  intro call domain fits variant selected
-  have member := select_reachable domain fits selected
+  intro call domain variant selected
+  have member := select_reachable domain selected
   unfold select at selected
   obtain ⟨headDim, _, rfl⟩ := Option.map_eq_some_iff.mp selected
   refine ⟨fun within => ?_, fun within => List.mem_filter.mpr ⟨member, ?_⟩⟩

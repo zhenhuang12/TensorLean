@@ -276,13 +276,13 @@ def toleranceMemSpec (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] [Transcendent
 
 /-- What a certificate of a program proves, on the domains of the PTX certificates. On all of `memSpec`'s
 launches, those without keys included, every execution keeps the wait states of `target`, meets no fault or
-deadlock, ends, and changes no byte outside the outputs. Its waves conflict only by storing one number to one
-LDS address, as PTX admits it (`Pending.SameWord`). On `toleranceMemSpec`'s launches the results are right too. -/
+deadlock, ends, and changes no byte outside the outputs. Its waves conflict only by storing equal bytes to one
+LDS address with one width, as PTX admits it (`Pending.SameWord`). On `toleranceMemSpec`'s launches the results are right too. -/
 structure Certified (target : Target) (program : Program) (entry : ℕ) : Prop where
   safe : ∀ firmware L before, (memSpec ℝ).pre ℝ L before →
     ∀ waves (start : Machine L.Group waves), L.Starts abi firmware entry before start →
     start.Meets target program ((memSpec ℝ).access ℝ L before) (fun _ => False)
-      ((memSpec ℝ).frame ℝ L before) (fun _ _ => True)
+      ((memSpec ℝ).frame ℝ L before) (fun _ _ number => number = .bits)
   results : (toleranceMemSpec ℝ).Verified ℝ target program entry
 
 /-! ### Expected statements -/

@@ -93,6 +93,7 @@ def matrixDot (target : Target) (small : Fp8Kind → FloatFormat) (format : Matr
   | .f16 => alignedGroups .whole (products .fp16 .fp16) addend
   | .bf16 => alignedGroups .whole (products .bf16 .bf16) addend
   | .fp8 a b => alignedGroups (smallGrouping target) (products (small a) (small b)) addend
+  | .i8 => byteDot pairs addend
 
 /-- Matrix products of `target` follow `matrixDot`, up to the bits of a NaN. Nothing is said of binary32 factors
 in a mode that flushes them, because no denormal factor was measured there. -/

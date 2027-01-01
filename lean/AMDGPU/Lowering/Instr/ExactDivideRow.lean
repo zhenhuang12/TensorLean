@@ -107,20 +107,23 @@ theorem exact_magnitude_code (temp : Nat) (r : Regs) :
       List.not_mem_nil, or_false] at member ⊢
     omega
 
+/-- One refinement of the reciprocal in `temp + 2`. -/
+def refineSteps (target : Target) (temp : Nat) : List LaneStep :=
+  [.two (.f64 target .fma (temp + 6) ⟨.vgpr temp, true⟩ ⟨.vgpr (temp + 2), false⟩ ⟨.scalar (.lit 0x3ff0000000000000), false⟩) (temp + 6)
+      fun view => F64Op.fma.eval target (view.pair temp ^^^ 0x8000000000000000) (view.pair (temp + 2)) 0x3ff0000000000000,
+    .two (.f64 target .fma (temp + 2) ⟨.vgpr (temp + 6), false⟩ ⟨.vgpr (temp + 2), false⟩ ⟨.vgpr (temp + 2), false⟩) (temp + 2)
+      fun view => F64Op.fma.eval target (view.pair (temp + 6)) (view.pair (temp + 2)) (view.pair (temp + 2))]
+
 def sequenceSteps (target : Target) (temp p : Nat) : List LaneStep :=
   [.both (.f64Scale target temp p ⟨.vgpr (temp + 14), false⟩ ⟨.vgpr (temp + 14), false⟩ ⟨.vgpr (temp + 12), false⟩) temp p
       fun view => F64.divScale target (view.pair (temp + 14)) (view.pair (temp + 14)) (view.pair (temp + 12)),
-    .two (.f64 target .rcp (temp + 2) ⟨.vgpr temp, false⟩ ⟨.scalar (.lit 0), false⟩ ⟨.scalar (.lit 0), false⟩) (temp + 2)
-      fun view => (device target).recip64 (view.pair temp),
-    .two (.f64 target .fma (temp + 6) ⟨.vgpr temp, true⟩ ⟨.vgpr (temp + 2), false⟩ ⟨.scalar (.lit 0x3ff0000000000000), false⟩) (temp + 6)
-      fun view => F64Op.fma.eval target (view.pair temp ^^^ 0x8000000000000000) (view.pair (temp + 2)) 0x3ff0000000000000,
-    .two (.f64 target .fma (temp + 2) ⟨.vgpr (temp + 6), false⟩ ⟨.vgpr (temp + 2), false⟩ ⟨.vgpr (temp + 2), false⟩) (temp + 2)
-      fun view => F64Op.fma.eval target (view.pair (temp + 6)) (view.pair (temp + 2)) (view.pair (temp + 2)),
-    .two (.f64 target .fma (temp + 6) ⟨.vgpr temp, true⟩ ⟨.vgpr (temp + 2), false⟩ ⟨.scalar (.lit 0x3ff0000000000000), false⟩) (temp + 6)
-      fun view => F64Op.fma.eval target (view.pair temp ^^^ 0x8000000000000000) (view.pair (temp + 2)) 0x3ff0000000000000,
-    .two (.f64 target .fma (temp + 2) ⟨.vgpr (temp + 6), false⟩ ⟨.vgpr (temp + 2), false⟩ ⟨.vgpr (temp + 2), false⟩) (temp + 2)
-      fun view => F64Op.fma.eval target (view.pair (temp + 6)) (view.pair (temp + 2)) (view.pair (temp + 2)),
-    .both (.f64Scale target (temp + 4) vccReg ⟨.vgpr (temp + 12), false⟩ ⟨.vgpr (temp + 14), false⟩ ⟨.vgpr (temp + 12), false⟩) (temp + 4) vccReg
+    .two (.f64 target .add (temp + 2) ⟨.vgpr temp, false⟩ ⟨.scalar (.lit 0x3ff0000000000000), true⟩ ⟨.scalar (.lit 0), false⟩) (temp + 2)
+      fun view => F64Op.add.eval target (view.pair temp) (0x3ff0000000000000 ^^^ 0x8000000000000000) 0,
+    .two (.f64 target .fma (temp + 2) ⟨.vgpr (temp + 2), false⟩ ⟨.scalar (.lit 0x3fe0000000000000), true⟩
+        ⟨.scalar (.lit 0x3ff0000000000000), false⟩) (temp + 2)
+      fun view => F64Op.fma.eval target (view.pair (temp + 2)) (0x3fe0000000000000 ^^^ 0x8000000000000000) 0x3ff0000000000000] ++
+  (refineSteps target temp ++ refineSteps target temp ++ refineSteps target temp ++ refineSteps target temp ++ refineSteps target temp) ++
+  [.both (.f64Scale target (temp + 4) vccReg ⟨.vgpr (temp + 12), false⟩ ⟨.vgpr (temp + 14), false⟩ ⟨.vgpr (temp + 12), false⟩) (temp + 4) vccReg
       fun view => F64.divScale target (view.pair (temp + 12)) (view.pair (temp + 14)) (view.pair (temp + 12)),
     .two (.f64 target .mul (temp + 8) ⟨.vgpr (temp + 4), false⟩ ⟨.vgpr (temp + 2), false⟩ ⟨.scalar (.lit 0), false⟩) (temp + 8)
       fun view => F64Op.mul.eval target (view.pair (temp + 4)) (view.pair (temp + 2)) 0,
@@ -143,24 +146,27 @@ theorem apart_vcc (p : Nat) (free : p + 2 ≤ vccReg) : Apart [p, vccReg] := by
 theorem sequence_code (target : Target) (temp p : Nat) (r : Regs) (free : p + 2 ≤ vccReg) :
     LanesLeave (sequenceCode target temp p) r ((List.range 10).map (temp + ·)) [p, p + 1, vccReg, vccReg + 1] fun r' lane =>
       r'.vsrc64 lane (.vgpr (temp + 6)) =
-        F64.divisionSequence target (r.vsrc64 lane (.vgpr (temp + 12))) (r.vsrc64 lane (.vgpr (temp + 14))) := by
+        F64.divisionFrom target (F64.reciprocalStart target) (r.vsrc64 lane (.vgpr (temp + 12))) (r.vsrc64 lane (.vgpr (temp + 14))) := by
   obtain ⟨r', run, active, idle, keeps⟩ := lanes_run [p, vccReg] (apart_vcc p free) (sequenceSteps target temp p) (by
-    simp only [sequenceSteps, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq, LaneStep.pairs,
-      false_imp_iff, implies_true, and_true, true_or, or_true]
-    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fmas_valid target _ (by simp) _ _ _ _, ?_⟩ <;> exact fun _ _ => rfl) r
+    simp only [sequenceSteps, refineSteps, List.cons_append, List.nil_append, List.mem_cons, List.not_mem_nil, or_false,
+      forall_eq_or_imp, forall_eq, LaneStep.pairs, false_imp_iff, implies_true, and_true, true_or, or_true]
+    refine ⟨?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, fmas_valid target _ (by simp) _ _ _ _, ?_⟩ <;>
+      exact fun _ _ => rfl) r
+  have minusOne : (0x3ff0000000000000 ^^^ 0x8000000000000000 : Double) = 0xbff0000000000000 := by decide
+  have minusHalf : (0x3fe0000000000000 ^^^ 0x8000000000000000 : Double) = 0xbfe0000000000000 := by decide
   refine ⟨r', run, fun lane on => ?_, idle, keeps.mono ?_ ?_⟩
   · refine (congrArg (fun view => view.pair (temp + 6)) (active lane on)).trans ?_
-    simp only [sequenceSteps, runLanes, List.foldl, LaneStep.apply, LaneView.pair, ite_true, ite_false, Nat.add_assoc,
-      Nat.reduceAdd, Nat.add_left_cancel_iff, Nat.reduceEqDiff, Nat.add_eq_left, Nat.left_eq_add, OfNat.ofNat_ne_zero,
+    simp only [sequenceSteps, refineSteps, List.cons_append, List.nil_append, runLanes, List.foldl, LaneStep.apply, LaneView.pair,
+      minusOne, minusHalf, ite_true, ite_false, Nat.add_assoc, Nat.reduceAdd, Nat.add_left_cancel_iff, Nat.reduceEqDiff, Nat.add_eq_left, Nat.left_eq_add, OfNat.ofNat_ne_zero,
       one_ne_zero, pair_code]
     rfl
   · intro index member
-    simp only [sequenceSteps, List.flatMap_cons, List.flatMap_nil, LaneStep.words, List.append_nil, List.mem_append, List.mem_cons,
-      List.not_mem_nil, or_false] at member
+    simp only [sequenceSteps, refineSteps, List.cons_append, List.nil_append, List.flatMap_cons, List.flatMap_nil, LaneStep.words,
+      List.append_nil, List.mem_append, List.mem_cons, List.not_mem_nil, or_false] at member
     rw [mem_block]
     omega
   · intro index member
-    simp only [sequenceSteps, List.flatMap_cons, List.flatMap_nil, LaneStep.pairs, List.append_nil, List.nil_append,
+    simp only [sequenceSteps, refineSteps, List.flatMap_cons, List.flatMap_nil, LaneStep.pairs, List.append_nil, List.nil_append,
       List.cons_append, List.mem_cons, List.not_mem_nil, or_false] at member ⊢
     omega
 
@@ -236,7 +242,7 @@ theorem nearest_code (target : Target) (dst temp p : Nat) (r : Regs) (free : p +
     omega
 
 theorem exact_divide_expected : ExactDivideExpected := by
-  intro target dst a b temp p r free left right out accurate
+  intro target dst a b temp p r free left right out
   have vcc : @Eq ℕ vccReg 106 := rfl
   have exec : @Eq ℕ execReg 126 := rfl
   have pairKept {r r' : Regs} {v s : List Nat} (keeps : Keeps r r' v s) (first : Nat) (low : first ∉ v) (high : first + 1 ∉ v) (lane : Fin 64) :
@@ -261,7 +267,7 @@ theorem exact_divide_expected : ExactDivideExpected := by
     have n₃ := on₃ lane (by rw [e₂]; exact on)
     have n₄ := on₄ lane (by rw [e₃]; exact on)
     have n₅ := on₅ lane (by rw [e₄]; exact on)
-    rw [← F64.exact_quotient_expected target _ _ accurate]
+    rw [← F64.exact_quotient_expected target _ _]
     refine congrArg F64.decode (n₅.trans ?_)
     have block (k : Nat) (h : k < 8 ∨ 18 ≤ k) : temp + k ∉ (List.range 10).map (temp + 8 + ·) := by rw [mem_block]; omega
     have kept₄ (k : Nat) (h : k + 1 < 8 ∨ 18 ≤ k) := pairKept keeps₄ (temp + k) (block k (by omega)) (block (k + 1) (by omega)) lane
@@ -276,7 +282,7 @@ theorem exact_divide_expected : ExactDivideExpected := by
       rw [n₃.2.1, n₂.1, operand]
     have power : (r₄.vgpr temp)[lane] = F64.binary target (r.vsrc64 lane (.vgpr a)) - F64.binary target (r.vsrc64 lane (.vgpr b)) := by
       rw [keeps₄.1 temp (block 0 (by omega)), n₃.2.2, keeps₂.1 temp (by simp), n₁.2, n₂.2, operand]
-    have n₄ : r₄.vsrc64 lane (.vgpr (temp + 14)) = F64.divisionSequence target (r₃.vsrc64 lane (.vgpr (temp + 20)))
+    have n₄ : r₄.vsrc64 lane (.vgpr (temp + 14)) = F64.divisionFrom target (F64.reciprocalStart target) (r₃.vsrc64 lane (.vgpr (temp + 20)))
         (r₃.vsrc64 lane (.vgpr (temp + 22))) := n₄
     rw [four, six, kept₄ 20 (by omega), kept₄ 22 (by omega), n₄, twenty, more, power]
     rfl

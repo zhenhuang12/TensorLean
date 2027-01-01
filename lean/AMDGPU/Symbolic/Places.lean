@@ -19,7 +19,7 @@ def Event.site? (G : Graph) (forms : Log (Option Wide)) (at_ : Coordinates) (buf
   | .access _ op => match op with
     | .vload _ _ _ address deltas => (G.locate forms at_ buffers address deltas).map fun place =>
       ⟨place, false, deltas.map (·, 0)⟩
-    | .store _ _ address data => (G.locate forms at_ buffers address (data.map (·.1))).map fun place =>
+    | .store _ _ address data _ => (G.locate forms at_ buffers address (data.map (·.1))).map fun place =>
       ⟨place, true, data⟩
     | _ => none
   | _ => none

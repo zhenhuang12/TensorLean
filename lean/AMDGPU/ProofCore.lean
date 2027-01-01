@@ -44,6 +44,8 @@ import AMDGPU.Lowering.Instr.FairRow
 import AMDGPU.Lowering.Instr.FieldRows
 import AMDGPU.Lowering.Instr.FloatRows
 import AMDGPU.Lowering.Instr.Gather
+import AMDGPU.Lowering.Instr.GroupProduct
+import AMDGPU.Lowering.Instr.GroupValue
 import AMDGPU.Lowering.Instr.Groups
 import AMDGPU.Lowering.Instr.GuardLoop
 import AMDGPU.Lowering.Instr.Half

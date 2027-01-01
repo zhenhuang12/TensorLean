@@ -24,8 +24,10 @@ theorem keysOnly_words : storesWords keysOnly = true := by kernel_rfl
 theorem queriesOnly_words : storesWords queriesOnly = true := by kernel_rfl
 theorem noKeys_words : storesWords noKeys = true := by kernel_rfl
 
-/-- An operation that stores to memory reads nothing and stores 4 or 2 bytes at a time. -/
-def Whole (op : Pending) : Prop := op.stores .lds ≠ [] → op.reads = [] ∧ (op.size = 4 ∨ op.size = 2)
+/-- An operation is not atomic. If it stores to LDS it reads nothing. -/
+structure Whole (op : Pending) : Prop where
+  plain : op.isLate = false
+  stores : op.stores .lds ≠ [] → op.reads = []
 
 theorem run_whole {run : SymPoint × List Event} (h : storesWords run = true) (env : Env) :
     ∀ entry ∈ operations env run.1.regs.graph run.2, Whole entry.2 := by
@@ -36,12 +38,10 @@ theorem run_whole {run : SymPoint × List Event} (h : storesWords run = true) (e
   | access interval op =>
     obtain rfl := Option.some.inj same
     cases op with
-    | store => exact fun _ => ⟨rfl, .inl rfl⟩
-    | nstore short =>
-      obtain rfl : short = true := here
-      exact fun _ => ⟨rfl, .inr rfl⟩
+    | store => exact ⟨rfl, fun _ => rfl⟩
+    | nstore => exact ⟨rfl, fun _ => rfl⟩
     | rmw => cases here
-    | _ => exact fun stores => (stores rfl).elim
+    | _ => exact ⟨rfl, fun stores => (stores rfl).elim⟩
   | update => cases here
   | readback => cases here
   | _ => cases same
