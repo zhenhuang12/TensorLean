@@ -1,5 +1,5 @@
 import AMDGPU.AITER.BwdPreprocess
-import AMDGPU.AITER.BwdPreprocessSelect
+import AMDGPU.AITER.BwdPreprocessStorage
 import AMDGPU.Semantics.Float32NaN
 import Mathlib.Algebra.BigOperators.Group.Finset.Basic
 import Mathlib.Algebra.Order.Ring.Rat
@@ -123,9 +123,7 @@ structure Pre (kernargs : List (Nat × Nat)) (kernargBytes : Nat) : Prop where
     ¬(l.kernarg.toNat ≤ byte ∧ byte < l.kernarg.toNat + kernargBytes)
 
 /-- The storage limit under which Triton sets `tt.pointer_range`. -/
-def Within2GB : Prop :=
-  l.call.out.storageBytes ≤ 2 ^ 31 - 1 ∧ l.call.dOut.storageBytes ≤ 2 ^ 31 - 1 ∧
-    l.call.delta.storageBytes ≤ 2 ^ 31 - 1
+abbrev Within2GB : Prop := l.call.Within2GB
 
 /-- No element of an active row has an index from `2^31` on. -/
 def NoIndexWrap : Prop :=
