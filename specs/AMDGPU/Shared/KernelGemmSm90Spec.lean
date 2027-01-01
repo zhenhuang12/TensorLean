@@ -66,31 +66,37 @@ def sm90Bf16Inputs : GemmType → ℕ
   | .batched => 0
 
 /-- The kinds of GEMM with a layout, and their places. -/
+abbrev Sm90Bf16Layout (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (t : GemmType) (M N K G : ℕ) (Ks : Fin G → ℕ)
+    (accumulate : Bool)
+    (layout : Shared.LayoutOf (sm90_bf16_gemm.sm90_bf16_gemm_impl_spec (𝕜 := 𝕜) t M N K G Ks accumulate)) : Prop :=
+  let spec := sm90_bf16_gemm.sm90_bf16_gemm_impl_spec (𝕜 := 𝕜) t M N K G Ks accumulate
+  layout.inputs.length = sm90Bf16Inputs t ∧
+    ∀ (env : SourceEnv) (d) (input),
+    let after := spec.f_machine d input
+    GemmArguments layout env d input t.code M N K G ∧
+    Passes layout d input "kWithAccumulation" accumulate ∧
+    OperandsRead layout env d input (some "kMajorA") (if t = .mGroupedMasked then none else some "kMajorB")
+      (sm90Map env "tensor_map_a" "kSwizzleAMode" "BLOCK_M")
+      (sm90Map env "tensor_map_b" "kSwizzleBMode" "BLOCK_N") t input ∧
+    (t = .kGroupedContiguous →
+      Maps layout env (env.value "tensor_map_a") (mapStorage (env.value "kSwizzleAMode")
+        ((env.value "kSwizzleAMode").tdiv 2) (env.value "BLOCK_M") (env.value "BLOCK_K_") [M, K]) ∧
+      Maps layout env (env.value "tensor_map_b") (mapStorage (env.value "kSwizzleBMode")
+        ((env.value "kSwizzleBMode").tdiv 2) (env.value "BLOCK_N") (env.value "BLOCK_K_") [N, K])) ∧
+    ResultInPlace layout env d input ⟨d, input, after, ()⟩ "tensor_map_cd"
+      (fun g m n => resultPlace env false "tensor_map_cd" t M g m n)
+      (mapStorage (env.value "kSwizzleDMode") ((env.value "kSwizzleDMode").tdiv 2)
+        (env.value "BLOCK_N") (env.value "BLOCK_M") (resultSizes false t M N G))
+      { tolerance := some (gemmTolerance accumulate) } d after
+      (some (resultMagnitude accumulate true 1 t input d))
+
 def Sm90Bf16LayoutExpected : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (t : GemmType) (M N K G : ℕ) (Ks : Fin G → ℕ)
     (accumulate : Bool),
     let spec := sm90_bf16_gemm.sm90_bf16_gemm_impl_spec (𝕜 := 𝕜) t M N K G Ks accumulate
     (spec.Layout.isSome ↔ t = .normal ∨ t = .kGroupedContiguous ∨
       accumulate = false ∧ (t = .mGroupedContiguous ∨ t = .mGroupedMasked)) ∧
-    ∀ layout, spec.Layout = some layout → layout.inputs.length = sm90Bf16Inputs t ∧
-      ∀ (env : SourceEnv) (d) (input),
-      let after := spec.f_machine d input
-      GemmArguments layout env d input t.code M N K G ∧
-      Passes layout d input "kWithAccumulation" accumulate ∧
-      OperandsRead layout env d input (some "kMajorA") (if t = .mGroupedMasked then none else some "kMajorB")
-        (sm90Map env "tensor_map_a" "kSwizzleAMode" "BLOCK_M")
-        (sm90Map env "tensor_map_b" "kSwizzleBMode" "BLOCK_N") t input ∧
-      (t = .kGroupedContiguous →
-        Maps layout env (env.value "tensor_map_a") (mapStorage (env.value "kSwizzleAMode")
-          ((env.value "kSwizzleAMode").tdiv 2) (env.value "BLOCK_M") (env.value "BLOCK_K_") [M, K]) ∧
-        Maps layout env (env.value "tensor_map_b") (mapStorage (env.value "kSwizzleBMode")
-          ((env.value "kSwizzleBMode").tdiv 2) (env.value "BLOCK_N") (env.value "BLOCK_K_") [N, K])) ∧
-      ResultInPlace layout env d input ⟨d, input, after, ()⟩ "tensor_map_cd"
-        (fun g m n => resultPlace env false "tensor_map_cd" t M g m n)
-        (mapStorage (env.value "kSwizzleDMode") ((env.value "kSwizzleDMode").tdiv 2)
-          (env.value "BLOCK_N") (env.value "BLOCK_M") (resultSizes false t M N G))
-        { tolerance := some (gemmTolerance accumulate) } d after
-        (some (resultMagnitude accumulate true 1 t input d))
+    ∀ layout, spec.Layout = some layout → Sm90Bf16Layout 𝕜 t M N K G Ks accumulate layout
 
 /-! ### `sm90_fp8_gemm_1d1d_impl` -/
 
@@ -160,37 +166,44 @@ def sm90Fp81d1dInputs : GemmType → ℕ
 
 /-- The codes of a normal GEMM are read through maps, those of a k-grouped one from memory, each group
 a row-major block after the groups before it. The scales have their rows contiguous. -/
+abbrev Sm90Fp81d1dLayout (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (t : GemmType) (M N K G : ℕ) (Ks : Fin G → ℕ)
+    (layout : Shared.LayoutOf (sm90_fp8_gemm_1d1d.sm90_fp8_gemm_1d1d_impl_spec (𝕜 := 𝕜) t M N K G Ks)) : Prop :=
+  let spec := sm90_fp8_gemm_1d1d.sm90_fp8_gemm_1d1d_impl_spec (𝕜 := 𝕜) t M N K G Ks
+  layout.inputs.length = sm90Fp81d1dInputs t ∧
+    ∀ (env : SourceEnv) (d) (input),
+    let after := spec.f_machine d input
+    GemmArguments layout env d input t.code M N K G ∧
+    (match t, input.codes with
+      | .normal, codes => OperandsRead (Ks := Ks) layout env d input none none
+          (sm90Fp8Map env "tensor_map_a_base" "kSwizzleAMode" "BLOCK_M")
+          (sm90Fp8Map env "tensor_map_b_base" "kSwizzleBMode" "BLOCK_N") .normal codes
+      | .kGroupedContiguous, codes =>
+          (∀ (g : Fin G) (m : Fin M) (k : Fin (Ks g)),
+            Reads layout env d input [g, k, m] (codes.a g k m) (env.value "gmem_a_ptr")
+              (kStart Ks g * gemmSize env "SHAPE_M" "shape_m" + m * Ks g + k)) ∧
+          (∀ (g : Fin G) (n : Fin N) (k : Fin (Ks g)),
+            Reads layout env d input [g, k, n] (codes.b g k n) (env.value "gmem_b_ptr")
+              (kStart Ks g * gemmSize env "SHAPE_N" "shape_n" + n * Ks g + k)) ∧
+          ∀ g : Fin G, Derives layout env d input [g] (Ks g) (env.array "grouped_layout" g)
+      | _, _ => False) ∧
+    (∀ m block, Reads layout env d input [m.val, block.val] (input.sfa m block)
+      (env.value "tensor_map_sfa") (m + block * mapStride env "tensor_map_sfa" 1)
+      (scaleStorage env "BLOCK_M" M (tileCount K (env.value "BLOCK_K")))) ∧
+    (∀ n block, Reads layout env d input [n.val, block.val] (input.sfb n block)
+      (env.value "tensor_map_sfb") (n + block * mapStride env "tensor_map_sfb" 1)
+      (scaleStorage env "BLOCK_N" N (tileCount K (env.value "BLOCK_K")))) ∧
+    ResultInPlace layout env d input ⟨d, input, after, ()⟩ "tensor_map_cd"
+      (fun g m n => resultPlace env false "tensor_map_cd" t M g m n)
+      { box := some [env.value "BLOCK_N", 64], swizzle := some 0,
+        extent := some (resultSizes false t M N G) }
+      { tolerance := some (.scaled (2 / 100) (2 / 1000)) } d after
+      (some (resultMagnitude true false 1 t (sm90Fp81d1dOperands t input) d))
+
 def Sm90Fp81d1dLayoutExpected : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (t : GemmType) (M N K G : ℕ) (Ks : Fin G → ℕ),
     let spec := sm90_fp8_gemm_1d1d.sm90_fp8_gemm_1d1d_impl_spec (𝕜 := 𝕜) t M N K G Ks
     (spec.Layout.isSome ↔ t = .normal ∨ t = .kGroupedContiguous) ∧
-    ∀ layout, spec.Layout = some layout → layout.inputs.length = sm90Fp81d1dInputs t ∧
-      ∀ (env : SourceEnv) (d) (input),
-      let after := spec.f_machine d input
-      GemmArguments layout env d input t.code M N K G ∧
-      (match t, input.codes with
-        | .normal, codes => OperandsRead (Ks := Ks) layout env d input none none
-            (sm90Fp8Map env "tensor_map_a_base" "kSwizzleAMode" "BLOCK_M")
-            (sm90Fp8Map env "tensor_map_b_base" "kSwizzleBMode" "BLOCK_N") .normal codes
-        | .kGroupedContiguous, codes => ∀ (g : Fin G) (m : Fin M) (n : Fin N) (k : Fin (Ks g)),
-            Reads layout env d input [g, k, m] (codes.a g k m) (env.value "gmem_a_ptr")
-              (kStart Ks g * gemmSize env "SHAPE_M" "shape_m" + m * Ks g + k) ∧
-            Reads layout env d input [g, k, n] (codes.b g k n) (env.value "gmem_b_ptr")
-              (kStart Ks g * gemmSize env "SHAPE_N" "shape_n" + n * Ks g + k) ∧
-            Derives layout env d input [g] (Ks g) (env.array "grouped_layout" g)
-        | _, _ => False) ∧
-      (∀ m block, Reads layout env d input [m.val, block.val] (input.sfa m block)
-        (env.value "tensor_map_sfa") (m + block * mapStride env "tensor_map_sfa" 1)
-        (scaleStorage env "BLOCK_M" M (tileCount K (env.value "BLOCK_K")))) ∧
-      (∀ n block, Reads layout env d input [n.val, block.val] (input.sfb n block)
-        (env.value "tensor_map_sfb") (n + block * mapStride env "tensor_map_sfb" 1)
-        (scaleStorage env "BLOCK_N" N (tileCount K (env.value "BLOCK_K")))) ∧
-      ResultInPlace layout env d input ⟨d, input, after, ()⟩ "tensor_map_cd"
-        (fun g m n => resultPlace env false "tensor_map_cd" t M g m n)
-        { box := some [env.value "BLOCK_N", 64], swizzle := some 0,
-          extent := some (resultSizes false t M N G) }
-        { tolerance := some (.scaled (2 / 100) (2 / 1000)) } d after
-        (some (resultMagnitude true false 1 t (sm90Fp81d1dOperands t input) d))
+    ∀ layout, spec.Layout = some layout → Sm90Fp81d1dLayout 𝕜 t M N K G Ks layout
 
 /-! ### `sm90_fp8_gemm_1d2d_impl` -/
 
@@ -241,33 +254,38 @@ def sm90Fp81d2dInputs : GemmType → ℕ
 
 /-- The scales of `a` have their rows contiguous, the groups one after another along `K`. Those of `b`
 are a matrix of blocks for each group, row-major unless `kMajorSFB`. -/
+abbrev Sm90Fp81d2dLayout (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (t : GemmType) (M N K G : ℕ)
+    (layout : Shared.LayoutOf (sm90_fp8_gemm_1d2d.sm90_fp8_gemm_1d2d_impl_spec (𝕜 := 𝕜) t M N K G)) : Prop :=
+  let spec := sm90_fp8_gemm_1d2d.sm90_fp8_gemm_1d2d_impl_spec (𝕜 := 𝕜) t M N K G
+  layout.inputs.length = sm90Fp81d2dInputs t ∧
+    ∀ (env : SourceEnv) (d) (input),
+    let after := spec.f_machine d input
+    let blocks (size : ℕ) : ℤ := (size + env.value "BLOCK_K" - 1).tdiv (env.value "BLOCK_K")
+    let map (tolerance : Option Tolerance) := mapStorage (env.value "kSwizzleDMode")
+      ((env.value "kSwizzleDMode").tdiv 2) (env.value "BLOCK_N") (env.value "BLOCK_M")
+      (resultSizes false t M N G) tolerance
+    GemmArguments layout env d input t.code M N K G ∧
+    OperandsRead layout env d input none none
+      (sm90Fp8Map env "tensor_map_a" "kSwizzleAMode" "BLOCK_M")
+      (sm90Fp8Map env "tensor_map_b" "kSwizzleBMode" "BLOCK_N") t input.codes ∧
+    (∀ g m block, Reads layout env d input [g.val, m.val, block.val] (input.sfa g m block)
+      (env.value "tensor_map_sfa") (m + (if t = .mGroupedMasked ∨ t = .batched then
+        (g : ℤ) * blocks K + block else (block : ℤ)) * mapStride env "tensor_map_sfa" 1)
+      (scaleStorage env "BLOCK_M" M
+        (if t = .mGroupedMasked ∨ t = .batched then blocks K * G else blocks K))) ∧
+    (∀ g row block, Reads layout env d input [g.val, row.val, block.val] (input.sfb g row block)
+      (env.value "sfb") ((if t = .normal then 0 else (g : ℤ) * blocks N * blocks K) +
+        if env.value "kMajorSFB" ≠ 0 then (row : ℤ) + (block : ℤ) * blocks N
+          else (row : ℤ) * blocks K + block)) ∧
+    ResultInPlace layout env d input ⟨d, input, after, ()⟩ "tensor_map_d"
+      (fun g m n => resultPlace env false "tensor_map_d" t M g m n) (map none)
+      (map (some (.scaled (3 / 100) (2 / 1000)))) d after
+      (some (resultMagnitude false false 1 t (sm90Fp81d2dOperands t input) d))
+
 def Sm90Fp81d2dLayoutExpected : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (t : GemmType) (M N K G : ℕ),
     let spec := sm90_fp8_gemm_1d2d.sm90_fp8_gemm_1d2d_impl_spec (𝕜 := 𝕜) t M N K G
     (spec.Layout.isSome ↔ t ≠ .kGroupedContiguous) ∧
-    ∀ layout, spec.Layout = some layout → layout.inputs.length = sm90Fp81d2dInputs t ∧
-      ∀ (env : SourceEnv) (d) (input),
-      let after := spec.f_machine d input
-      let blocks (size : ℕ) : ℤ := (size + env.value "BLOCK_K" - 1).tdiv (env.value "BLOCK_K")
-      let map (tolerance : Option Tolerance) := mapStorage (env.value "kSwizzleDMode")
-        ((env.value "kSwizzleDMode").tdiv 2) (env.value "BLOCK_N") (env.value "BLOCK_M")
-        (resultSizes false t M N G) tolerance
-      GemmArguments layout env d input t.code M N K G ∧
-      OperandsRead layout env d input none none
-        (sm90Fp8Map env "tensor_map_a" "kSwizzleAMode" "BLOCK_M")
-        (sm90Fp8Map env "tensor_map_b" "kSwizzleBMode" "BLOCK_N") t input.codes ∧
-      (∀ g m block, Reads layout env d input [g.val, m.val, block.val] (input.sfa g m block)
-        (env.value "tensor_map_sfa") (m + (if t = .mGroupedMasked ∨ t = .batched then
-          (g : ℤ) * blocks K + block else (block : ℤ)) * mapStride env "tensor_map_sfa" 1)
-        (scaleStorage env "BLOCK_M" M
-          (if t = .mGroupedMasked ∨ t = .batched then blocks K * G else blocks K))) ∧
-      (∀ g row block, Reads layout env d input [g.val, row.val, block.val] (input.sfb g row block)
-        (env.value "sfb") ((if t = .normal then 0 else (g : ℤ) * blocks N * blocks K) +
-          if env.value "kMajorSFB" ≠ 0 then (row : ℤ) + (block : ℤ) * blocks N
-            else (row : ℤ) * blocks K + block)) ∧
-      ResultInPlace layout env d input ⟨d, input, after, ()⟩ "tensor_map_d"
-        (fun g m n => resultPlace env false "tensor_map_d" t M g m n) (map none)
-        (map (some (.scaled (3 / 100) (2 / 1000)))) d after
-        (some (resultMagnitude false false 1 t (sm90Fp81d2dOperands t input) d))
+    ∀ layout, spec.Layout = some layout → Sm90Fp81d2dLayout 𝕜 t M N K G layout
 
 end AMDGPU.Shared.Gemm

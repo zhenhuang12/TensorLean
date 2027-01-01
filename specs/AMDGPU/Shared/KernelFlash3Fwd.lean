@@ -80,14 +80,20 @@ theorem combine_launch_expected : CombineLaunchExpected := by
 theorem combine_layout_expected : CombineLayoutExpected := by
   intro B H Dv seqlen_q numSplits
   refine ⟨_, rfl, rfl, ?_⟩
-  intro env state input b s h i e
-  refine ⟨by derives_at 3; rfl, by derives_at 2; rfl, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · reads_at 0; rfl
-  · reads_at 1; simp only [combineStart, batchIndex, mul_one]; rfl
-  · reads_at 31; rfl
-  · reads_at 32; simp only [combineStart, batchIndex, mul_one]; rfl
-  · writes_at 0 scaled by combine_magnitude_expected _ _ _ _ _ input b i h e; rfl
-  · writes_at 1; simp only [combineStart, batchIndex, mul_one]; rfl
+  intro env state input
+  refine ⟨fun b => by derives_at 3; rfl, fun b => by derives_at 2; rfl, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · intro b s h i e
+    reads_at 0; rfl
+  · intro b s h i
+    reads_at 1; simp only [combineStart, batchIndex, mul_one]; rfl
+  · intro b h i e
+    reads_at 31; rfl
+  · intro b h i
+    reads_at 32; simp only [combineStart, batchIndex, mul_one]; rfl
+  · intro b h i e
+    writes_at 0 scaled by combine_magnitude_expected _ _ _ _ _ input b i h e; rfl
+  · intro b h i
+    writes_at 1; simp only [combineStart, batchIndex, mul_one]; rfl
 
 /-! ### Forward -/
 
@@ -284,41 +290,58 @@ theorem forward_launch_expected : ForwardLaunchExpected := by
 theorem forward_layout_expected : ForwardLayoutExpected := by
   intro B Hk G D Dv Ro R2 seqlen_q seqlen_k seqlen_knew numSplits
   refine ⟨_, rfl, rfl, ?_⟩
-  intro env blockM blockN queriesPerKey chunk rowsM rowsN heads chunks state input b s h g i j r d e p c
-  refine ⟨by derives_at 2; rfl, by derives_at 3; rfl, by derives_at 4; rfl, by derives_at 5; rfl,
+  intro env blockM blockN queriesPerKey chunk rowsM rowsN heads chunks state input
+  refine ⟨fun b => by derives_at 2; rfl, fun b => by derives_at 3; rfl, fun b => by derives_at 4; rfl,
+    fun b => by derives_at 5; rfl,
     by passes_at 6, by passes_at 7, by passes_at 9, by passes_at 10, by passes_at 11, by passes_at 12,
     ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
-  · derives_at 0; rfl
-  · refine reads_of 1 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
+  · intro b h i d
+    derives_at 0; rfl
+  · intro b h i e
+    refine reads_of 1 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
     · exact rows_first_entries _ b i h e
     · evaluate_layout; rfl
-  · reads_at 13; rfl
-  · reads_at 14; rfl
-  · refine reads_of 15 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
+  · intro b g r d
+    reads_at 13; rfl
+  · intro b g r e
+    reads_at 14; rfl
+  · intro p c
+    refine reads_of 15 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
     · exact field_entries _ _ p c
     · evaluate_layout; rfl
-  · refine reads_of 16 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
+  · intro p c
+    refine reads_of 16 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
     · exact field_entries _ _ p c
     · evaluate_layout; rfl
   · passes_at 17
-  · refine derives_of 18 rfl rfl (by read_entry) (by read_entry) rfl ?_ ?_
+  · intro b
+    refine derives_of 18 rfl rfl (by read_entry) (by read_entry) rfl ?_ ?_
     · exact field_entries₁ _ _ b
     · evaluate_layout; rfl
-  · derives_at 19; rfl
-  · derives_at 20; rfl
-  · stores_at 1; rfl
-  · stores_at 2; rfl
-  · refine reads_of 21 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl rfl rfl ?_ ?_) <;>
+  · intro b g j d
+    derives_at 19; rfl
+  · intro b g j e
+    derives_at 20; rfl
+  · intro b g j d
+    stores_at 1; rfl
+  · intro b g j e
+    stores_at 2; rfl
+  · intro b s h i e
+    refine reads_of 21 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl rfl rfl ?_ ?_) <;>
       evaluate_layout <;> partial_or_whole env b
-  · refine reads_of 22 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl rfl rfl ?_ ?_) <;>
+  · intro b s h i
+    refine reads_of 22 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl rfl rfl ?_ ?_) <;>
       evaluate_layout <;> partial_or_whole env b
-  · refine writes_of 3 rfl (places_scaled_of rfl rfl (by read_entry) (by read_entry) (by read_entry) (by read_entry)
+  · intro b s h i e
+    refine writes_of 3 rfl (places_scaled_of rfl rfl (by read_entry) (by read_entry) (by read_entry) (by read_entry)
       rfl rfl rfl ((batch_forward_magnitude_expected _ _ _ _ _ _ _ _ _ _ _ input state).1 b s h i e) ?_ ?_) <;>
       evaluate_layout <;> partial_or_whole env b
-  · refine writes_of 4 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl rfl rfl ?_ ?_) <;>
+  · intro b s h i
+    refine writes_of 4 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl rfl rfl ?_ ?_) <;>
       evaluate_layout <;> partial_or_whole env b
   · exact ⟨_, List.mem_of_getElem? (i := 0) rfl, rfl, rfl, rfl⟩
-  · refine derives_of 23 rfl rfl (by read_entry) (by read_entry) rfl rfl ?_
+  · intro b h i j
+    refine derives_of 23 rfl rfl (by read_entry) (by read_entry) rfl rfl ?_
     change (if env.value "Split" ≠ 0 then _ else (0 : ℤ)) = _
     split
     · exact keySplit_value env (by simp [splitBlocks, exprValue]) (by simp [splitBlocks, exprValue])

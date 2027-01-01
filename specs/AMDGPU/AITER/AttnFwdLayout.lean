@@ -150,9 +150,10 @@ theorem sample_score (b h i j) : Sees (sampleInput.problem b) i j ∧
 theorem layout_expected : LayoutExpected := by
   intro B Hk G D Lq Lk
   refine ⟨_, rfl, rfl, ?_⟩
-  intro env input b i j h g d
-  refine ⟨by passes_at 3, by derives_at 4; rfl, by reads_at 0; rfl, by reads_at 1; rfl, by reads_at 2; rfl,
-    ?_, by writes_at 1; rfl⟩
+  intro env input
+  refine ⟨by passes_at 3, by derives_at 4; rfl, fun b i h d => by reads_at 0; rfl,
+    fun b j g d => by reads_at 1; rfl, fun b j g d => by reads_at 2; rfl, fun b i h d => ?_,
+    fun b i h => by writes_at 1; rfl⟩
   writes_at 0 scaled by outputMagnitude_eq _ _ _ h i d
     (visible_expected _ _ _ _ _ (input.problem b) h i); rfl
 

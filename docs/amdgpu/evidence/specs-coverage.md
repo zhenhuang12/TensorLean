@@ -31,10 +31,10 @@
 | `sm100_mqa_logits` | `KernelGemmLogits`：`Sm100Logits`、`Sm100PagedLogits`、`Sm100LogitsPre`、`Sm100PagedLogitsPre`、`Sm100LogitsLaunch`、`Sm100PagedLogitsLaunch`、`Sm100LogitsLayout`、`Sm100PagedLogitsLayout`、`LogitsBuffers` | 329 | 18 | 1 | 0 |
 | `sm90_tf32_hc_prenorm_gemm` | `KernelGemmPrenorm`：`Prenorm`、`PrenormCover`、`PrenormInput`、`PrenormLayout`、`PrenormLaunch`、`LogitsBuffers` | 75 | 5 | 0 | 0 |
 | `sm100_tf32_hc_prenorm_gemm` | `KernelGemmPrenorm`：`Prenorm`、`PrenormCover`、`PrenormInput`、`PrenormLayout`、`PrenormLaunch`、`LogitsBuffers` | 65 | 1 | 0 | 0 |
-| `FA2 flash` | `KernelFlash2`：`Scores`、`Dscores`、`Visible`、`BatchProblem` | 44 | 12 | 0 | 0 |
+| `FA2 flash` | `KernelFlash2`：`Scores`、`ScoresFormula`、`Dscores`、`DscoresFormula`、`Visible`、`BatchProblem` | 44 | 12 | 0 | 0 |
 | `flash_bwd_launch_template` | `KernelFlash2Bwd`：`AccumPlace`、`DotDoO`、`DotDoOState`、`DotDoOPre`、`DotDoOLaunch`、`DotDoOLayout`、`DqAccum`、`DkDv`、`DqDkDvPre`、`DqDkDvLaunch`、`DqDkDvLayout`、`ConvertDq`、`ConvertDqPre`、`ConvertDqLaunch`、`ConvertDqLayout`、`Flash2Buffers` | 547 | 26 | 0 | 0 |
 | `flash_fwd_launch_template` | `KernelFlash2Fwd`：`Forward`、`ForwardPre`、`ForwardLaunch`、`ForwardLayout`、`CacheAppend`、`CacheKeep`、`SplitForward`、`SplitForwardPre`、`SplitForwardLaunch`、`SplitForwardLayout`、`Combine`、`CombinePre`、`CombineLaunch`、`CombineLayout`、`Flash2Buffers` | 716 | 55 | 0 | 0 |
-| `FA3 flash` | `KernelFlash3`：`Scores`、`HostScale`、`Dscores`、`Visible`、`Forward`、`BatchForward`、`ForwardMagnitude`、`BatchForwardMagnitude`、`ForwardValid`、`RotaryFields`、`Grads`、`GradsMagnitude`、`Backward`、`BackwardMagnitude`、`BackwardValid` | 187 | 64 | 3 | 0 |
+| `FA3 flash` | `KernelFlash3`：`Scores`、`HostScale`、`Dscores`、`DscoresValue`、`Visible`、`Forward`、`BatchForward`、`ForwardMagnitude`、`BatchForwardMagnitude`、`ForwardValid`、`RotaryFields`、`Grads`、`GradsMagnitude`、`Backward`、`BackwardMagnitude`、`BackwardValid` | 187 | 64 | 3 | 0 |
 | `flash_bwd_preprocess_kernel` | `KernelFlash3Bwd`：`WarpgroupPlace`、`PreprocessRows`、`PreprocessPadding`、`PreprocessState`、`PreprocessPre`、`PreprocessLaunch`、`PreprocessLayout`、`Flash3Buffers` | 125 | 6 | 0 | 0 |
 | `flash_bwd_kernel_sm90` | `KernelFlash3Bwd`：`GradientsState`、`GradientsPre`、`GradientsLaunch`、`GradientsLayout`、`Flash3Buffers` | 374 | 4 | 0 | 0 |
 | `flash_bwd_postprocess_kernel` | `KernelFlash3Bwd`：`Postprocess`、`PostprocessPre`、`PostprocessLaunch`、`PostprocessLayout`、`Flash3Buffers` | 91 | 0 | 0 | 0 |
@@ -172,7 +172,7 @@
 
 `KernelRegistered` 传递导入的 `AMDGPU.Shared.Kernel*` 和 `AMDGPU.AITER.*` 模块共 43 个。其中 1081 条具名定理（375 条 `_expected`，含按行重述的 202 条）只依赖 `propext`、`Classical.choice` 和 `Quot.sound`。它们的传递 import 不含 `PtxSem`、`Frontend`、`Reconstruct` 和 `ProofCore`。
 
-两个 `bmk` 文件的 `KernelGemmBatched` 在此之后加入。2027-01-01 在 a16-31 上重新核对了 `KernelRegistered`，共 212 条按行登记的定理，逐条与所登记的命题类型一致，公理同上。`KernelGemmBatched` 和 `KernelRegistered` 另通过 `leanchecker`。
+两个 `bmk` 文件的 `KernelGemmBatched` 在此之后加入。2027-01-01 在 a16-31 上重新核对了 `KernelRegistered`，共 215 条按行登记的定理，逐条与所登记的命题类型一致，公理同上。`KernelGemmBatched`、`KernelRegistered` 和 `KernelLayoutRejects` 另通过 `leanchecker`。上表的改动试验在布局命题改为各自量化之前完成，尚未重跑。
 
 ## 缺口
 

@@ -1,3 +1,4 @@
+import Spec.SpecDefinition
 import Spec.Lowering.Layout
 
 /-!
@@ -15,6 +16,9 @@ open Spec Spec.Layout
 structure SourceEnv where
   value : String → ℤ
   array : String → ℤ → ℤ
+
+/-- The layouts that a specification could have. -/
+abbrev LayoutOf {In Out State : Type} (_ : KernelSpec In Out State) : Type 1 := Spec.Layout State In Out
 
 /-- The integer value of a layout expression, as `Spec.Lowering` reads it: division rounds towards
 zero, and a condition is true when it is nonzero. -/

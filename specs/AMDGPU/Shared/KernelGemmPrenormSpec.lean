@@ -69,23 +69,28 @@ def PrenormLayout {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] {M N K S : ℕ} 
     (layout : Spec.Layout Unit (HcPrenormIn 𝕜 M N K S) (HcPrenormOut 𝕜 M N S))
     (f : HcPrenormIn 𝕜 M N K S → HcPrenormOut 𝕜 M N S) : Prop :=
   layout.inputs.length = 9 ∧ layout.outputs.length = 2 ∧
-  ∀ (env : SourceEnv) (input) (m : Fin M) (n : Fin N) (k : Fin K) (s : Fin S) (edge : Fin (S + 1)),
+  ∀ (env : SourceEnv) (input),
     let outcome : Outcome _ _ _ := ⟨(), input, (), f input⟩
     Passes layout () input "shape_m" M ∧ Passes layout () input "SHAPE_N" N ∧
     Passes layout () input "SHAPE_K" K ∧ Passes layout () input "kNumSplits" S ∧
-    Reads layout env () input [m, k] (input.a m k) (env.value "tensor_map_a")
-      (m * env.array "tensor_map_a.stride" 1 + k) (prenormMap 64 (env.value "BLOCK_M") [K, M]) ∧
-    Reads layout env () input [n, k] (input.b n k) (env.value "tensor_map_b")
-      (n * env.array "tensor_map_b.stride" 1 + k) (prenormMap 32 (env.value "BLOCK_N") [K, N]) ∧
-    Derives layout env () input [edge] (input.kSplit.cu edge) (splitStart env edge) ∧
-    Writes layout env outcome [s, m, n] (outcome.output.d s m n) (env.value "tensor_map_d")
-      (n + m * env.array "tensor_map_d.stride" 1 +
-        if env.value "kNumSplits" = 1 then 0 else s * env.array "tensor_map_d.stride" 2)
-      (prenormResult env M N layers)
-      (some (∑ k, if InSplit input.kSplit s k then |input.a m k| * |input.b n k| else 0)) ∧
-    Writes layout env outcome [s, m] (outcome.output.sqr_sum s m) (env.value "sqr_sum")
-      (s * env.value "shape_m" + m) { tolerance := some (.scaled (345 / 1000000) (1 / 2 ^ 109)) }
-      (some (∑ k, if InSplit input.kSplit s k then input.a m k * input.a m k else 0))
+    (∀ (m : Fin M) (k : Fin K),
+      Reads layout env () input [m, k] (input.a m k) (env.value "tensor_map_a")
+        (m * env.array "tensor_map_a.stride" 1 + k) (prenormMap 64 (env.value "BLOCK_M") [K, M])) ∧
+    (∀ (n : Fin N) (k : Fin K),
+      Reads layout env () input [n, k] (input.b n k) (env.value "tensor_map_b")
+        (n * env.array "tensor_map_b.stride" 1 + k) (prenormMap 32 (env.value "BLOCK_N") [K, N])) ∧
+    (∀ edge : Fin (S + 1),
+      Derives layout env () input [edge] (input.kSplit.cu edge) (splitStart env edge)) ∧
+    (∀ (m : Fin M) (n : Fin N) (s : Fin S),
+      Writes layout env outcome [s, m, n] (outcome.output.d s m n) (env.value "tensor_map_d")
+        (n + m * env.array "tensor_map_d.stride" 1 +
+          if env.value "kNumSplits" = 1 then 0 else s * env.array "tensor_map_d.stride" 2)
+        (prenormResult env M N layers)
+        (some (∑ k, if InSplit input.kSplit s k then |input.a m k| * |input.b n k| else 0))) ∧
+    (∀ (m : Fin M) (s : Fin S),
+      Writes layout env outcome [s, m] (outcome.output.sqr_sum s m) (env.value "sqr_sum")
+        (s * env.value "shape_m" + m) { tolerance := some (.scaled (345 / 1000000) (1 / 2 ^ 109)) }
+        (some (∑ k, if InSplit input.kSplit s k then input.a m k * input.a m k else 0)))
 
 /-- The map of sm90's `d` has no dimension for the splits, that of sm100's has. -/
 def PrenormLayoutExpected : Prop :=

@@ -61,29 +61,29 @@ macro "dkv_order " rows:ident columns:ident groups:ident along:ident : tactic =>
 /-! ### Preprocess -/
 
 theorem preprocess_rows_expected : PreprocessRowsExpected := by
-  intro B H D Dv Lq R NM state input b h i row after same inside
+  intro 𝕜 _ _ _ B H D Dv Lq R NM state input b h i row after same inside
   have both : (i : ℕ) < input.seqlen_q[b] ∧ (i : ℕ) < Lq := ⟨inside, same ▸ row.isLt⟩
   have index : (⟨i, both.2⟩ : Fin Lq) = row := Fin.ext same
   refine ⟨?_, fun bottom => ?_, fun lse finite => ?_⟩
   · exact (dite_eq_left both).trans (by rw [index])
   · refine (dite_eq_left both).trans ?_
     rw [index]
-    change (((WithBot.unbotD 0 (input.softmax_lse b h row)) / Real.log 2 : ℝ) : WithTop ℝ) = _
+    change (((WithBot.unbotD 0 (input.softmax_lse b h row)) / log 2 : 𝕜) : WithTop 𝕜) = _
     rw [bottom, WithBot.unbotD_bot, zero_div]
   · refine (dite_eq_left both).trans ?_
     rw [index]
-    change (((WithBot.unbotD 0 (input.softmax_lse b h row)) / Real.log 2 : ℝ) : WithTop ℝ) = _
+    change (((WithBot.unbotD 0 (input.softmax_lse b h row)) / log 2 : 𝕜) : WithTop 𝕜) = _
     rw [finite, WithBot.unbotD_coe]
 
 theorem preprocess_padding_expected : PreprocessPaddingExpected := by
-  intro B H D Dv Lq R NM state input b h i after outside
+  intro 𝕜 _ _ _ B H D Dv Lq R NM state input b h i after outside
   have not_both : ¬ ((i : ℕ) < input.seqlen_q[b] ∧ (i : ℕ) < Lq) := by
     rintro ⟨inside, inside'⟩
     exact outside.elim (not_le.mpr inside) (not_le.mpr inside')
   exact ⟨dite_eq_right not_both, dite_eq_right not_both⟩
 
 theorem preprocess_state_expected : PreprocessStateExpected := by
-  intro B H D Dv Lq R NM state input
+  intro 𝕜 _ _ _ B H D Dv Lq R NM state input
   refine ⟨fun b h i d => ⟨fun clear => ?_, fun keep => ?_⟩, fun absent => ?_, fun old present => ?_⟩
   · simp [FlashAttnBwdPreprocess_spec, clear]
   · simp [FlashAttnBwdPreprocess_spec, keep]
@@ -92,24 +92,36 @@ theorem preprocess_state_expected : PreprocessStateExpected := by
       fun _ _ _ => rfl⟩
 
 theorem preprocess_layout_expected : PreprocessLayoutExpected := by
-  intro B H D Dv Lq R NM
+  intro 𝕜 _ _ _ B H D Dv Lq R NM
   refine ⟨_, rfl, rfl, ?_⟩
-  intro env state input b h i row e d m
-  refine ⟨by passes_at 10, by derives_at 3; rfl, by derives_at 9; rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+  intro env state input
+  refine ⟨by passes_at 10, fun b => by derives_at 3; rfl, by derives_at 9; rfl, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
+    ?_,
     ?_, ?_, ?_⟩
-  · reads_at 0; rfl
-  · reads_at 1; rfl
-  · reads_at 2; rfl
-  · reads_at 4; rfl
-  · reads_at 5; rfl
-  · refine reads_of 7 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
+  · intro b h i e
+    reads_at 0; rfl
+  · intro b h i e
+    reads_at 1; rfl
+  · intro b h i
+    reads_at 2; rfl
+  · intro b h row
+    reads_at 4; rfl
+  · intro b h row
+    reads_at 5; rfl
+  · intro b h m
+    refine reads_of 7 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
     · exact optional_entries₃ _ m b h
     · evaluate_layout; rfl
-  · writes_at 0; rfl
-  · writes_at 1; rfl
-  · reads_at 6; rfl
-  · writes_at 2; rfl
-  · refine writes_of 3 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
+  · intro b h row
+    writes_at 0; rfl
+  · intro b h row
+    writes_at 1; rfl
+  · intro b h row d
+    reads_at 6; rfl
+  · intro b h row d
+    writes_at 2; rfl
+  · intro b h m
+    refine writes_of 3 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
     · exact optional_entries₃ _ m b h
     · evaluate_layout; rfl
 
@@ -123,12 +135,12 @@ macro "backward_conditions" : tactic =>
     try compare_conditions))
 
 theorem preprocess_launch_expected : PreprocessLaunchExpected := by
-  intro B H D Dv Lq R NM
+  intro 𝕜 _ _ _ B H D Dv Lq R NM
   refine ⟨_, rfl, rfl, fun env state input => ?_⟩
   backward_conditions
 
 theorem preprocess_pre_expected : PreprocessPreExpected := by
-  intro B H D Dv Lq R NM state input
+  intro 𝕜 _ _ _ B H D Dv Lq R NM state input
   dsimp only [FlashAttnBwdPreprocess_spec]
   compare_ranges
 
@@ -170,52 +182,68 @@ theorem scratch_of {State In Out : Type} {layout : Spec.Layout State In Out} {en
 theorem gradients_layout_expected : GradientsLayoutExpected := by
   intro B Hk G D Dv NM NN seqlen_q seqlen_k
   refine ⟨_, rfl, rfl, ?_⟩
-  intro env blockM blockN headDim warpgroups atomsM atomsN rowsM rowsN columns groups alongM alongN
-    state input b h g i j d e
+  intro env blockM blockN headDim warpgroups atomsM atomsN rowsM rowsN columns groups alongM alongN state input
   have columns' : env.array "CollectiveMainloop.TileShape_MNK" (2 : ℕ) = headDim := columns
-  refine ⟨by derives_at 3; rfl, by derives_at 4; rfl, by passes_at 5, by passes_at 6, by passes_at 7,
+  refine ⟨fun b => by derives_at 3; rfl, fun b => by derives_at 4; rfl, by passes_at 5, by passes_at 6,
+    by passes_at 7,
     by passes_at 8, by passes_at 9, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_,
     ?_, ?_⟩
-  · reads_map_at 0 box_rows rowsM; rfl
-  · reads_map_at 1 box_rows rowsN; rfl
-  · reads_map_at 2 box_rows rowsN; rfl
-  · reads_map_at 10 box_rows rowsM; rfl
-  · reads_at 11; rfl
-  · reads_at 12; rfl
-  · reads_at 13; dq_order env rowsM columns' groups alongM
-  · writes_at 0 scaled by (backward_magnitude_expected _ _ _ _ _ _ _ state input b).1 h i d
+  · intro b h i d
+    reads_map_at 0 box_rows rowsM; rfl
+  · intro b g j d
+    reads_map_at 1 box_rows rowsN; rfl
+  · intro b g j e
+    reads_map_at 2 box_rows rowsN; rfl
+  · intro b h i e
+    reads_map_at 10 box_rows rowsM; rfl
+  · intro b h i
+    reads_at 11; rfl
+  · intro b h i
+    reads_at 12; rfl
+  · intro b h i d
+    reads_at 13; dq_order env rowsM columns' groups alongM
+  · intro b h i d
+    writes_at 0 scaled by (backward_magnitude_expected _ _ _ _ _ _ _ state input b).1 h i d
     dq_order env rowsM columns' groups alongM
-  · refine reads_of 14 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
+  · intro b g j d
+    refine reads_of 14 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
     · exact heads_first_entries _ b g j d
     · evaluate_layout; dkv_order rowsN columns' groups alongN
-  · refine writes_of 1 rfl (places_scaled_of rfl rfl (by read_entry) (by read_entry) (by read_entry) (by read_entry)
+  · intro b g j d
+    refine writes_of 1 rfl (places_scaled_of rfl rfl (by read_entry) (by read_entry) (by read_entry) (by read_entry)
       rfl rfl ?_ ?_ rfl ?_)
     · exact heads_first_entries _ b g j d
     · exact (heads_first_entries _ b g j d).trans
         ((backward_magnitude_expected _ _ _ _ _ _ _ state input b).2.1 g j d)
     · evaluate_layout; dkv_order rowsN columns' groups alongN
-  · refine reads_of 16 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
+  · intro b g j d
+    refine reads_of 16 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
     · exact rows_first_entries _ b j g d
     · evaluate_layout; rfl
-  · refine reads_of 15 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
+  · intro b g j e
+    refine reads_of 15 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
     · exact heads_first_entries _ b g j e
     · evaluate_layout; dkv_order rowsN columns' groups alongN
-  · refine writes_of 2 rfl (places_scaled_of rfl rfl (by read_entry) (by read_entry) (by read_entry) (by read_entry)
+  · intro b g j e
+    refine writes_of 2 rfl (places_scaled_of rfl rfl (by read_entry) (by read_entry) (by read_entry) (by read_entry)
       rfl rfl ?_ ?_ rfl ?_)
     · exact heads_first_entries _ b g j e
     · exact (heads_first_entries _ b g j e).trans
         ((backward_magnitude_expected _ _ _ _ _ _ _ state input b).2.2.1 g j e)
     · evaluate_layout; dkv_order rowsN columns' groups alongN
-  · refine reads_of 17 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
+  · intro b g j e
+    refine reads_of 17 rfl (places_of rfl (by read_entry) (by read_entry) (by read_entry) rfl rfl ?_ rfl rfl ?_)
     · exact rows_first_entries _ b j g e
     · evaluate_layout; rfl
-  · refine writes_of 3 rfl (places_scaled_of rfl rfl (by read_entry) (by read_entry) (by read_entry) (by read_entry)
+  · intro b g j d
+    refine writes_of 3 rfl (places_scaled_of rfl rfl (by read_entry) (by read_entry) (by read_entry) (by read_entry)
       (atomStorage_of rfl rfl rfl rfl rfl rfl rfl rowsN) rfl ?_ ?_ rfl ?_)
     · exact rows_first_entries _ b j g d
     · exact (rows_first_entries _ b j g d).trans
         ((backward_magnitude_expected _ _ _ _ _ _ _ state input b).2.2.2.1 j g d)
     · evaluate_layout; rfl
-  · refine writes_of 4 rfl (places_scaled_of rfl rfl (by read_entry) (by read_entry) (by read_entry) (by read_entry)
+  · intro b g j e
+    refine writes_of 4 rfl (places_scaled_of rfl rfl (by read_entry) (by read_entry) (by read_entry) (by read_entry)
       (atomStorage_of rfl rfl rfl rfl rfl rfl rfl rowsN) rfl ?_ ?_ rfl ?_)
     · exact rows_first_entries _ b j g e
     · exact (rows_first_entries _ b j g e).trans
@@ -236,21 +264,22 @@ theorem gradients_layout_expected : GradientsLayoutExpected := by
 theorem postprocess_expected : PostprocessExpected := fun _ _ _ _ _ _ _ _ _ _ _ => rfl
 
 theorem postprocess_launch_expected : PostprocessLaunchExpected := by
-  intro B H L D seqlen_q
+  intro 𝕜 _ _ _ B H L D seqlen_q
   refine ⟨_, rfl, rfl, fun env state input => ?_⟩
   backward_conditions
 
 theorem postprocess_pre_expected : PostprocessPreExpected := by
-  intro B H L D seqlen_q state input
+  intro 𝕜 _ _ _ B H L D seqlen_q state input
   dsimp only [FlashAttnBwdPostprocessConvertdQ_spec]
   compare_ranges
 
 theorem postprocess_layout_expected : PostprocessLayoutExpected := by
-  intro B H L D seqlen_q
+  intro 𝕜 _ _ _ B H L D seqlen_q
   refine ⟨_, rfl, rfl, ?_⟩
-  intro env tile rows columns width warpgroups transposed state input b h i d
-  refine ⟨by passes_at 18, by derives_at 19; rfl, ?_, ?_, ?_⟩
-  · reads_at 0
+  intro env tile rows columns width warpgroups transposed state input
+  refine ⟨by passes_at 18, fun b => by derives_at 19; rfl, ?_, ?_, ?_⟩
+  · intro b h i d
+    reads_at 0
     obtain ⟨tileRows, tileColumns, orientation, tileWidth, tileWarpgroups⟩ := tile
     cases orientation
     · have straight : ¬ env.value "dQ_swapAB" ≠ 0 := by simpa using transposed
@@ -259,7 +288,9 @@ theorem postprocess_layout_expected : PostprocessLayoutExpected := by
     · have swapped : env.value "dQ_swapAB" ≠ 0 := by simpa using transposed
       simp only [rows, columns, width, warpgroups, eq_true swapped, ite_true, blockStart]
       accumulator_order
-  · reads_at 20; rfl
-  · writes_at 0; rfl
+  · intro b h i d
+    reads_at 20; rfl
+  · intro b h i d
+    writes_at 0; rfl
 
 end AMDGPU.Shared.Flash3

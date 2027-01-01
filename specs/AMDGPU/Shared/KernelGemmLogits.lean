@@ -51,6 +51,12 @@ theorem pagedMqaLogits_eq {B Nn H D NP BS MB L : ℕ} (input : PagedMqaLogitsIn 
   refine score_eq _ _ _ rfl (funext fun d => getAtOr_block input.kv_cache page row ?_ sameRow d) rfl
   exact (congrArg Int.toNat ((getOr_eq (input.block_table b) slot sameSlot 0).trans samePage)).symm
 
+omit [LinearOrder 𝕜] in
+theorem getAtOr_entry₃ {a b c : ℕ} (x : Tensor 𝕜 [a, b, c]) (i j k : ℕ) :
+    Tensor.getAtOr x [i, j, k] 0 = entry₃ x i j k := by
+  by_cases first : i < a <;> by_cases row : j < b <;> by_cases column : k < c <;>
+    simp [Tensor.getAtOr, entry₃, entry₂, first, row, column]
+
 end Values
 
 theorem logits_expected : LogitsExpected := by
@@ -73,11 +79,11 @@ theorem paged_logits_expected : PagedLogitsExpected := by
     rfl
   rw [value]
   refine ⟨fun slot page row sameSlot sameRow samePage inside => ?_,
-    fun page row first sameRow past inside => ?_, fun past past' => ?_⟩
+    fun past inside => ?_, fun past past' => ?_⟩
   · rw [ite_eq_left inside]
     exact pagedMqaLogits_eq _ b t p slot page row sameSlot sameRow samePage
   · rw [ite_eq_right (Nat.not_lt.mpr past), ite_eq_left inside]
-    exact score_eq _ _ _ rfl (funext fun d => getAtOr_block input.kv_cache page row first sameRow d) rfl
+    exact score_eq _ _ _ rfl (funext fun d => getAtOr_entry₃ input.kv_cache 0 _ d) rfl
   · rw [ite_eq_right (Nat.not_lt.mpr past), ite_eq_right (Nat.not_lt.mpr past')]
 
 theorem sm100_logits_expected : Sm100LogitsExpected := by
@@ -186,12 +192,6 @@ section Magnitudes
 
 variable {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜]
 
-omit [LinearOrder 𝕜] in
-theorem getAtOr_entry₃ {a b c : ℕ} (x : Tensor 𝕜 [a, b, c]) (i j k : ℕ) :
-    Tensor.getAtOr x [i, j, k] 0 = entry₃ x i j k := by
-  by_cases first : i < a <;> by_cases row : j < b <;> by_cases column : k < c <;>
-    simp [Tensor.getAtOr, entry₃, entry₂, first, row, column]
-
 theorem logits_magnitude_eq {Sq H D Skv L : ℕ} (input : MqaLogitsIn 𝕜 Sq H D Skv) (logits : Tensor 𝕜 [Sq, L])
     (i : Fin Sq) (c : Fin L) :
     mqaLogits input.abs (fun i c => |logits i c|) i c = logitsMagnitude input logits i c :=
@@ -231,36 +231,45 @@ macro "maps_at " position:num : tactic =>
 theorem logits_layout_expected : LogitsLayoutExpected := by
   intro 𝕜 _ _ Sq H D Skv L
   refine ⟨_, rfl, rfl, rfl, ?_⟩
-  intro env logits input i h d j c
-  exact ⟨by passes_at 8, by passes_at 9, by passes_at 10, by passes_at 11, by reads_boxes 0; rfl,
-    by dequantizes_at 1, by maps_at 2, by maps_at 3, by reads_boxes 4; rfl, by reads_at 5, by reads_at 6,
-    by reads_at 7, by writes_stored 0 scaled by logits_magnitude_eq input logits i c⟩
+  intro env logits input
+  exact ⟨by passes_at 8, by passes_at 9, by passes_at 10, by passes_at 11,
+    fun i h d => by reads_boxes 0; rfl,
+    fun d j => by dequantizes_at 1, by maps_at 2, by maps_at 3, fun i h => by reads_boxes 4; rfl,
+    fun i => by reads_at 5, fun i => by reads_at 6,
+    fun i c => by reads_at 7, fun i c => by writes_stored 0 scaled by logits_magnitude_eq input logits i c⟩
 
 theorem paged_logits_layout_expected : PagedLogitsLayoutExpected := by
   intro 𝕜 _ _ B Nn H D NP BS MB L S SPLIT
   refine ⟨_, rfl, rfl, rfl, ?_⟩
-  intro env logits input b t h d page j slot worker part p
+  intro env logits input
   exact ⟨by passes_at 9, by passes_at 10, by passes_at 11, by passes_at 12, by passes_at 13,
-    by passes_at 14, by passes_at 15, by reads_boxes 0; rfl, by dequantizes_at 1, by maps_at 2,
-    by maps_at 3, by reads_boxes 4; rfl, by reads_at 5, by reads_at 6, by reads_at 7; rfl, by reads_at 8,
-    by writes_stored 0 scaled by paged_logits_magnitude_eq SPLIT input.toPagedMqaLogitsIn logits b t p⟩
+    by passes_at 14, by passes_at 15, fun b t h d => by reads_boxes 0; rfl,
+    fun d page j => by dequantizes_at 1, by maps_at 2,
+    by maps_at 3, fun b t h => by reads_boxes 4; rfl, fun b t => by reads_at 5,
+    fun b slot => by reads_at 6, fun worker part => by reads_at 7; rfl, fun b t p => by reads_at 8,
+    fun b t p => by writes_stored 0 scaled by paged_logits_magnitude_eq SPLIT input.toPagedMqaLogitsIn logits b t p⟩
 
 theorem sm100_logits_layout_expected : Sm100LogitsLayoutExpected := by
   intro 𝕜 _ _ Sq H D Skv L S NQB R SPLIT BQ
   refine ⟨_, rfl, rfl, rfl, ?_⟩
-  intro env logits input i h d j worker part block r c
+  intro env logits input
   exact ⟨by passes_at 13, by passes_at 14, by passes_at 15, by passes_at 16, by passes_at 17,
     by passes_at 18, by passes_at 19, by passes_at 22, by derives_at 20; rfl, by derives_at 21; rfl,
-    by dequantizes_at 0, by dequantizes_at 1, by maps_at 3, by maps_at 4, by maps_at 5, by maps_at 6,
-    by reads_boxes 2; rfl, by reads_at 7, by reads_at 8, by reads_at 9; rfl, by reads_at 10; rfl, by reads_at 11; rfl, by reads_at 12, by writes_at 0⟩
+    fun i h d => by dequantizes_at 0, fun d j => by dequantizes_at 1, by maps_at 3, by maps_at 4,
+    by maps_at 5, by maps_at 6,
+    fun i h => by reads_boxes 2; rfl, fun i => by reads_at 7, fun i => by reads_at 8,
+    fun worker part => by reads_at 9; rfl, fun worker => by reads_at 10; rfl,
+    fun part block => by reads_at 11; rfl, fun r c => by reads_at 12, fun r c => by writes_at 0⟩
 
 theorem sm100_paged_logits_layout_expected : Sm100PagedLogitsLayoutExpected := by
   intro 𝕜 _ _ Sq H D NP BS MB L S SPLIT
   refine ⟨_, rfl, rfl, rfl, ?_⟩
-  intro env logits input t n h d page j slot worker part p
+  intro env logits input
   exact ⟨by passes_at 12, by passes_at 13, by passes_at 14, by passes_at 15, by passes_at 16,
-    by passes_at 17, by dequantizes_at 0, by dequantizes_at 1, by maps_at 3, by maps_at 4, by maps_at 5,
-    by maps_at 6, by reads_boxes 2; rfl, by reads_at 7,
-    by reads_at 8, by reads_at 9, by reads_at 10; rfl, by reads_at 11, by writes_at 0⟩
+    by passes_at 17, fun t n h d => by dequantizes_at 0, fun d page j => by dequantizes_at 1, by maps_at 3,
+    by maps_at 4, by maps_at 5,
+    by maps_at 6, fun t n h => by reads_boxes 2; rfl, fun t n => by reads_at 7,
+    fun t slot => by reads_at 8, fun t => by reads_at 9, fun worker part => by reads_at 10; rfl,
+    fun t n p => by reads_at 11, fun t n p => by writes_at 0⟩
 
 end AMDGPU.Shared.Gemm

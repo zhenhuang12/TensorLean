@@ -33,4 +33,21 @@ open Classical in
 def attentionLogSumTop {n : ℕ} (sees : Fin n → Prop) (score : Fin n → ℝ) : WithTop ℝ :=
   if ∃ j, sees j then ((Real.log (∑ j, visibleMass sees score j) : ℝ) : WithTop ℝ) else ⊤
 
+/-! The same over any field, with the exponential and logarithm of the specifications. Over `ℝ` they are the
+definitions above. -/
+
+section
+variable {𝕜 : Type} [Field 𝕜] [Spec.Transcendental 𝕜] {n : ℕ} (sees : Fin n → Prop) (score : Fin n → 𝕜)
+
+open Classical in
+def massOver (j : Fin n) : 𝕜 := if sees j then Spec.exp (score j) else 0
+
+def weightOver (j : Fin n) : 𝕜 := massOver sees score j / ∑ k, massOver sees score k
+
+open Classical in
+def logSumOver : WithBot 𝕜 :=
+  if ∃ j, sees j then ((Spec.log (∑ j, massOver sees score j) : 𝕜) : WithBot 𝕜) else ⊥
+
+end
+
 end AMDGPU.Shared

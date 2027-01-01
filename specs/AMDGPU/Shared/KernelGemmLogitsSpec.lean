@@ -59,7 +59,8 @@ def LogitsExpected : Prop :=
 
 /-- The kernel stores whole splits, as many as the last token of the request needs and at least one.
 Within the pages of that token's context a column scores the key of its page. Past them, up to the
-end of the splits, it scores the key at that place of page 0. The other columns keep their values. -/
+end of the splits, it scores the key at that place of page 0, a zero vector when the cache has no page.
+The other columns keep their values. -/
 def PagedLogitsExpected : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (B Nn H D NP BS MB L S SPLIT : ℕ) (logits) (input)
     (b : Fin B) (t last : Fin Nn) (p : Fin L), (last : ℕ) + 1 = Nn →
@@ -70,9 +71,9 @@ def PagedLogitsExpected : Prop :=
     (∀ (slot : Fin MB) (page : Fin NP) (row : Fin BS), (slot : ℕ) = p / BS → (row : ℕ) = p % BS →
       input.block_table b slot = page → (p : ℕ) < pagesEnd →
       after b t p = headScore (input.q b t) (input.kv_cache page row) (input.weights b t)) ∧
-    (∀ (page : Fin NP) (row : Fin BS), (page : ℕ) = 0 → (row : ℕ) = p % BS →
-      pagesEnd ≤ p → (p : ℕ) < splitsEnd →
-      after b t p = headScore (input.q b t) (input.kv_cache page row) (input.weights b t)) ∧
+    (pagesEnd ≤ p → (p : ℕ) < splitsEnd →
+      after b t p =
+        headScore (input.q b t) (fun d => entry₃ input.kv_cache 0 (p % BS) d) (input.weights b t)) ∧
     (pagesEnd ≤ p → splitsEnd ≤ p → after b t p = logits b t p)
 
 /-- As on sm90, for whole blocks of rows. A row past the queries uses the context of the last query
@@ -308,161 +309,212 @@ def keyRows (SPLIT : ℕ) : ℤ := if (SPLIT : ℤ).tmod 256 ≠ 0 then 128 else
 
 /-- Queries head after head, keys as codes times one scale per key, the contexts by row and the logits
 by `stride_logits`, read and written in place. -/
-def LogitsLayoutExpected : Prop :=
-  ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (Sq H D Skv L : ℕ),
-    let spec := sm90_fp8_mqa_logits_spec (𝕜 := 𝕜) Sq H D Skv L
-    ∃ layout, spec.Layout = some layout ∧ layout.inputs.length = 17 ∧ layout.outputs.length = 1 ∧
-      ∀ (env : SourceEnv) (logits) (input) (i : Fin Sq) (h : Fin H) (d : Fin D) (j : Fin Skv) (c : Fin L),
-        let outcome : Outcome _ _ _ := ⟨logits, input, spec.f_machine logits input, ()⟩
-        let place : ℤ := i * env.value "stride_logits" + c
-        Passes layout logits input "seq_len" Sq ∧ Passes layout logits input "seq_len_kv" Skv ∧
-        Passes layout logits input "kNumHeads" H ∧ Passes layout logits input "kHeadDim" D ∧
+abbrev LogitsLayout (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (Sq H D Skv L : ℕ)
+    (layout : Shared.LayoutOf (sm90_fp8_mqa_logits_spec (𝕜 := 𝕜) Sq H D Skv L)) : Prop :=
+  let spec := sm90_fp8_mqa_logits_spec (𝕜 := 𝕜) Sq H D Skv L
+  layout.inputs.length = 17 ∧ layout.outputs.length = 1 ∧
+    ∀ (env : SourceEnv) (logits) (input),
+      let outcome : Outcome _ _ _ := ⟨logits, input, spec.f_machine logits input, ()⟩
+      let place (i : Fin Sq) (c : Fin L) : ℤ := i * env.value "stride_logits" + c
+      Passes layout logits input "seq_len" Sq ∧ Passes layout logits input "seq_len_kv" Skv ∧
+      Passes layout logits input "kNumHeads" H ∧ Passes layout logits input "kHeadDim" D ∧
+      (∀ (i : Fin Sq) (h : Fin H) (d : Fin D),
         Reads layout env logits input [i, h, d] (input.q i h d) (env.value "tensor_map_q")
           ((i * H + h) * env.array "tensor_map_q.stride" 1 + d)
           (boxMap (env.value "kHeadDim") [env.value "kHeadDim", env.value "BLOCK_Q" * env.value "kNumHeads"]
-            [env.value "kHeadDim", env.value "seq_len" * env.value "kNumHeads"]) ∧
+            [env.value "kHeadDim", env.value "seq_len" * env.value "kNumHeads"])) ∧
+      (∀ (d : Fin D) (j : Fin Skv),
         Dequantizes layout env logits input [j, d] (input.kv j d)
           (env.array "tensor_map_kv" (j * env.array "tensor_map_kv.stride" 1 + d) *
-            env.array "tensor_map_kv_scales" j) ∧
-        Maps layout env (env.value "tensor_map_kv")
-          (boxMap (env.value "kHeadDim") [env.value "kHeadDim", env.value "BLOCK_KV"]
-            [env.value "kHeadDim", env.value "seq_len_kv"]) ∧
-        Maps layout env (env.value "tensor_map_kv_scales")
-          (boxMap 0 [env.value "BLOCK_KV", 1] [Shared.roundUp (env.value "seq_len_kv") 4, 1]) ∧
+            env.array "tensor_map_kv_scales" j)) ∧
+      Maps layout env (env.value "tensor_map_kv")
+        (boxMap (env.value "kHeadDim") [env.value "kHeadDim", env.value "BLOCK_KV"]
+          [env.value "kHeadDim", env.value "seq_len_kv"]) ∧
+      Maps layout env (env.value "tensor_map_kv_scales")
+        (boxMap 0 [env.value "BLOCK_KV", 1] [Shared.roundUp (env.value "seq_len_kv") 4, 1]) ∧
+      (∀ (i : Fin Sq) (h : Fin H),
         Reads layout env logits input [i, h] (input.weights i h) (env.value "tensor_map_weights")
           (i * env.array "tensor_map_weights.stride" 1 + h)
           (boxMap 0 [env.value "kNumHeads", env.value "BLOCK_Q"]
-            [env.value "kNumHeads", env.value "seq_len"]) ∧
+            [env.value "kNumHeads", env.value "seq_len"])) ∧
+      (∀ i : Fin Sq,
         Reads layout env logits input [i] (input.cu_seq_len_k_start i) (env.value "cu_seq_len_k_start")
-          i ∧
-        Reads layout env logits input [i] (input.cu_seq_len_k_end i) (env.value "cu_seq_len_k_end") i ∧
-        Reads layout env logits input [i, c] (logits i c) (env.value "logits") place ∧
-        Writes layout env outcome [i, c] (outcome.state i c) (env.value "logits") place
+          i) ∧
+      (∀ i : Fin Sq,
+        Reads layout env logits input [i] (input.cu_seq_len_k_end i) (env.value "cu_seq_len_k_end") i) ∧
+      (∀ (i : Fin Sq) (c : Fin L),
+        Reads layout env logits input [i, c] (logits i c) (env.value "logits") (place i c)) ∧
+      (∀ (i : Fin Sq) (c : Fin L),
+        Writes layout env outcome [i, c] (outcome.state i c) (env.value "logits") (place i c)
           { tolerance := some logitsTolerance,
             allocated := some (env.value "logits",
               Shared.roundUp (env.value "seq_len") (env.value "BLOCK_Q") * env.value "stride_logits") }
-          (some (logitsMagnitude input logits i c))
+          (some (logitsMagnitude input logits i c)))
+
+def LogitsLayoutExpected : Prop :=
+  ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (Sq H D Skv L : ℕ),
+    let spec := sm90_fp8_mqa_logits_spec (𝕜 := 𝕜) Sq H D Skv L
+    ∃ layout, spec.Layout = some layout ∧ LogitsLayout 𝕜 Sq H D Skv L layout
 
 /-- As above with pages of keys, and the schedule as pairs of a request and a split. A box has the queries
 of one token, or of two where the kernel takes them together. -/
-def PagedLogitsLayoutExpected : Prop :=
-  ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (B Nn H D NP BS MB L S SPLIT : ℕ),
-    let spec := sm90_fp8_paged_mqa_logits_spec (𝕜 := 𝕜) B Nn H D NP BS MB L S SPLIT
-    ∃ layout, spec.Layout = some layout ∧ layout.inputs.length = 18 ∧ layout.outputs.length = 1 ∧
-      ∀ (env : SourceEnv) (logits) (input) (b : Fin B) (t : Fin Nn) (h : Fin H) (d : Fin D)
-        (page : Fin NP) (j : Fin BS) (slot : Fin MB) (worker : Fin (S + 1)) (part : Fin 2) (p : Fin L),
-        let outcome : Outcome _ _ _ := ⟨logits, input, spec.f_machine logits input, ()⟩
-        let place : ℤ := (b * Nn + t) * env.value "logits_stride" + p
-        let tokens : ℤ := if env.value "kIsVarlen" = 1 ∨ 2 ≤ env.value "kNextN" then 2 else 1
-        Passes layout logits input "batch_size" B ∧ Passes layout logits input "logits_stride" L ∧
-        Passes layout logits input "SPLIT_KV" SPLIT ∧ Passes layout logits input "kNextN" Nn ∧
-        Passes layout logits input "kNumHeads" H ∧ Passes layout logits input "kHeadDim" D ∧
-        Passes layout logits input "BLOCK_KV" BS ∧
+abbrev PagedLogitsLayout (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (B Nn H D NP BS MB L S SPLIT : ℕ)
+    (layout : Shared.LayoutOf (sm90_fp8_paged_mqa_logits_spec (𝕜 := 𝕜) B Nn H D NP BS MB L S SPLIT)) : Prop :=
+  let spec := sm90_fp8_paged_mqa_logits_spec (𝕜 := 𝕜) B Nn H D NP BS MB L S SPLIT
+  layout.inputs.length = 18 ∧ layout.outputs.length = 1 ∧
+    ∀ (env : SourceEnv) (logits) (input),
+      let outcome : Outcome _ _ _ := ⟨logits, input, spec.f_machine logits input, ()⟩
+      let place (b : Fin B) (t : Fin Nn) (p : Fin L) : ℤ := (b * Nn + t) * env.value "logits_stride" + p
+      let tokens : ℤ := if env.value "kIsVarlen" = 1 ∨ 2 ≤ env.value "kNextN" then 2 else 1
+      Passes layout logits input "batch_size" B ∧ Passes layout logits input "logits_stride" L ∧
+      Passes layout logits input "SPLIT_KV" SPLIT ∧ Passes layout logits input "kNextN" Nn ∧
+      Passes layout logits input "kNumHeads" H ∧ Passes layout logits input "kHeadDim" D ∧
+      Passes layout logits input "BLOCK_KV" BS ∧
+      (∀ (b : Fin B) (t : Fin Nn) (h : Fin H) (d : Fin D),
         Reads layout env logits input [b, t, h, d] (input.q b t h d) (env.value "tensor_map_q")
           (((b * Nn + t) * H + h) * env.array "tensor_map_q.stride" 1 + d)
           (boxMap (env.value "kHeadDim") [env.value "kHeadDim", tokens * env.value "kNumHeads"]
-            [env.value "kHeadDim", env.value "batch_size" * env.value "kNextN" * env.value "kNumHeads"]) ∧
+            [env.value "kHeadDim", env.value "batch_size" * env.value "kNextN" * env.value "kNumHeads"])) ∧
+      (∀ (d : Fin D) (page : Fin NP) (j : Fin BS),
         Dequantizes layout env logits input [page, j, d] (input.kv_cache page j d)
           (env.array "tensor_map_kv" (page * env.array "tensor_map_kv.stride" 2 +
               j * env.array "tensor_map_kv.stride" 1 + d) *
-            env.array "tensor_map_kv_scales" (page * env.array "tensor_map_kv_scales.stride" 1 + j)) ∧
-        Maps layout env (env.value "tensor_map_kv")
-          { box := some [env.value "kHeadDim", env.value "BLOCK_KV", 1],
-            swizzle := some (env.value "kHeadDim") } ∧
-        Maps layout env (env.value "tensor_map_kv_scales")
-          { box := some [env.value "BLOCK_KV", 1], swizzle := some 0 } ∧
+            env.array "tensor_map_kv_scales" (page * env.array "tensor_map_kv_scales.stride" 1 + j))) ∧
+      Maps layout env (env.value "tensor_map_kv")
+        { box := some [env.value "kHeadDim", env.value "BLOCK_KV", 1],
+          swizzle := some (env.value "kHeadDim") } ∧
+      Maps layout env (env.value "tensor_map_kv_scales")
+        { box := some [env.value "BLOCK_KV", 1], swizzle := some 0 } ∧
+      (∀ (b : Fin B) (t : Fin Nn) (h : Fin H),
         Reads layout env logits input [b, t, h] (input.weights b t h) (env.value "tensor_map_weights")
           ((b * Nn + t) * env.array "tensor_map_weights.stride" 1 + h)
           (boxMap 0 [env.value "kNumHeads", tokens]
-            [env.value "kNumHeads", env.value "batch_size" * env.value "kNextN"]) ∧
+            [env.value "kNumHeads", env.value "batch_size" * env.value "kNextN"])) ∧
+      (∀ (b : Fin B) (t : Fin Nn),
         Reads layout env logits input [b, t] (input.context_lens b t) (env.value "context_lens")
-          (b * Nn + t) ∧
+          (b * Nn + t)) ∧
+      (∀ (b : Fin B) (slot : Fin MB),
         Reads layout env logits input [b, slot] (input.block_table b slot) (env.value "block_table")
-          (b * env.value "block_table_stride" + slot) ∧
+          (b * env.value "block_table_stride" + slot)) ∧
+      (∀ (worker : Fin (S + 1)) (part : Fin 2),
         Reads layout env logits input [worker, part] (input.schedule_meta worker part)
-          (env.value "schedule_meta") (worker * 2 + part) ∧
-        Reads layout env logits input [b, t, p] (logits b t p) (env.value "logits") place ∧
-        Writes layout env outcome [b, t, p] (outcome.state b t p) (env.value "logits") place
+          (env.value "schedule_meta") (worker * 2 + part)) ∧
+      (∀ (b : Fin B) (t : Fin Nn) (p : Fin L),
+        Reads layout env logits input [b, t, p] (logits b t p) (env.value "logits") (place b t p)) ∧
+      (∀ (b : Fin B) (t : Fin Nn) (p : Fin L),
+        Writes layout env outcome [b, t, p] (outcome.state b t p) (env.value "logits") (place b t p)
           { tolerance := some logitsTolerance }
-          (some (pagedLogitsMagnitude SPLIT input.toPagedMqaLogitsIn logits b t p))
+          (some (pagedLogitsMagnitude SPLIT input.toPagedMqaLogitsIn logits b t p)))
+
+def PagedLogitsLayoutExpected : Prop :=
+  ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (B Nn H D NP BS MB L S SPLIT : ℕ),
+    let spec := sm90_fp8_paged_mqa_logits_spec (𝕜 := 𝕜) B Nn H D NP BS MB L S SPLIT
+    ∃ layout, spec.Layout = some layout ∧ PagedLogitsLayout 𝕜 B Nn H D NP BS MB L S SPLIT layout
 
 /-- The codes of the queries and keys have one byte of scale for 32 elements. The schedule is the
 starts, then the counts, then from the next even word the spans of the blocks of rows. The kernel has no
 tolerance: the logits are exact. -/
+abbrev Sm100LogitsLayout (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (Sq H D Skv L S NQB R SPLIT BQ : ℕ)
+    (layout : Shared.LayoutOf (sm100_mqa_logits_spec (𝕜 := 𝕜) Sq H D Skv L S NQB R SPLIT BQ)) : Prop :=
+  let spec := sm100_mqa_logits_spec (𝕜 := 𝕜) Sq H D Skv L S NQB R SPLIT BQ
+  layout.inputs.length = 26 ∧ layout.outputs.length = 1 ∧
+    ∀ (env : SourceEnv) (logits) (input),
+      let outcome : Outcome _ _ _ := ⟨logits, input, spec.f_machine logits input, ()⟩
+      let place (r : Fin R) (c : Fin L) : ℤ := r * env.value "logits_stride" + c
+      let blocks : ℤ :=
+        (env.value "num_q_tokens" + env.value "BLOCK_Q" - 1).tdiv (env.value "BLOCK_Q")
+      Passes layout logits input "num_q_tokens" Sq ∧ Passes layout logits input "num_kv_tokens" Skv ∧
+      Passes layout logits input "kNumHeads" H ∧ Passes layout logits input "kHeadDim" D ∧
+      Passes layout logits input "logits_stride" L ∧ Passes layout logits input "SPLIT_KV" SPLIT ∧
+      Passes layout logits input "BLOCK_Q" BQ ∧ Passes layout logits input "kNumSMs" S ∧
+      Derives layout env logits input [] NQB blocks ∧
+      Derives layout env logits input [] R (blocks * env.value "BLOCK_Q") ∧
+      (∀ (i : Fin Sq) (h : Fin H) (d : Fin D),
+        Dequantizes layout env logits input [i, h, d] (input.q i h d)
+          (env.array "tensor_map_q" ((i * H + h) * env.array "tensor_map_q.stride" 1 + d) *
+            byteScale env "tensor_map_sf_q" (i * env.array "tensor_map_sf_q.stride" 1 + h) d)) ∧
+      (∀ (d : Fin D) (j : Fin Skv),
+        Dequantizes layout env logits input [j, d] (input.kv j d)
+          (env.array "tensor_map_kv" (j * env.array "tensor_map_kv.stride" 1 + d) *
+            byteScale env "tensor_map_sf_kv" j d)) ∧
+      Maps layout env (env.value "tensor_map_q") (boxMap D [D, BQ * H] [D, Sq * H]) ∧
+      Maps layout env (env.value "tensor_map_sf_q") (boxMap 0 [H, BQ] [H, Sq]) ∧
+      Maps layout env (env.value "tensor_map_kv") (boxMap D [D, keyRows SPLIT] [D, Skv]) ∧
+      Maps layout env (env.value "tensor_map_sf_kv")
+        (boxMap 0 [keyRows SPLIT, 1] [Shared.roundUp Skv 4, 1]) ∧
+      (∀ (i : Fin Sq) (h : Fin H),
+        Reads layout env logits input [i, h] (input.weights i h) (env.value "tensor_map_weights")
+          (i * env.array "tensor_map_weights.stride" 1 + h) (boxMap 0 [Shared.roundUp H 8, BQ] [H, Sq])) ∧
+      (∀ i : Fin Sq,
+        Reads layout env logits input [i] (input.cu_seq_len_k_start i) (env.value "cu_seq_len_k_start")
+          i) ∧
+      (∀ i : Fin Sq,
+        Reads layout env logits input [i] (input.cu_seq_len_k_end i) (env.value "cu_seq_len_k_end") i) ∧
+      (∀ (worker : Fin S) (part : Fin 2),
+        Reads layout env logits input [worker, part] (input.starts worker part)
+          (env.value "schedule_meta") (worker * 2 + part)) ∧
+      (∀ worker : Fin S,
+        Reads layout env logits input [worker] (input.counts worker) (env.value "schedule_meta")
+          (2 * S + worker)) ∧
+      (∀ (part : Fin 2) (block : Fin NQB),
+        Reads layout env logits input [block, part] (input.spans block part) (env.value "schedule_meta")
+          ((3 * S + 1 : ℤ).tdiv 2 * 2 + block * 2 + part)) ∧
+      (∀ (r : Fin R) (c : Fin L),
+        Reads layout env logits input [r, c] (logits r c) (env.value "logits") (place r c)) ∧
+      (∀ (r : Fin R) (c : Fin L),
+        Writes layout env outcome [r, c] (outcome.state r c) (env.value "logits") (place r c))
+
 def Sm100LogitsLayoutExpected : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (Sq H D Skv L S NQB R SPLIT BQ : ℕ),
     let spec := sm100_mqa_logits_spec (𝕜 := 𝕜) Sq H D Skv L S NQB R SPLIT BQ
-    ∃ layout, spec.Layout = some layout ∧ layout.inputs.length = 26 ∧ layout.outputs.length = 1 ∧
-      ∀ (env : SourceEnv) (logits) (input) (i : Fin Sq) (h : Fin H) (d : Fin D) (j : Fin Skv)
-        (worker : Fin S) (part : Fin 2) (block : Fin NQB) (r : Fin R) (c : Fin L),
-        let outcome : Outcome _ _ _ := ⟨logits, input, spec.f_machine logits input, ()⟩
-        let place : ℤ := r * env.value "logits_stride" + c
-        let blocks : ℤ :=
-          (env.value "num_q_tokens" + env.value "BLOCK_Q" - 1).tdiv (env.value "BLOCK_Q")
-        Passes layout logits input "num_q_tokens" Sq ∧ Passes layout logits input "num_kv_tokens" Skv ∧
-        Passes layout logits input "kNumHeads" H ∧ Passes layout logits input "kHeadDim" D ∧
-        Passes layout logits input "logits_stride" L ∧ Passes layout logits input "SPLIT_KV" SPLIT ∧
-        Passes layout logits input "BLOCK_Q" BQ ∧ Passes layout logits input "kNumSMs" S ∧
-        Derives layout env logits input [] NQB blocks ∧
-        Derives layout env logits input [] R (blocks * env.value "BLOCK_Q") ∧
-        Dequantizes layout env logits input [i, h, d] (input.q i h d)
-          (env.array "tensor_map_q" ((i * H + h) * env.array "tensor_map_q.stride" 1 + d) *
-            byteScale env "tensor_map_sf_q" (i * env.array "tensor_map_sf_q.stride" 1 + h) d) ∧
-        Dequantizes layout env logits input [j, d] (input.kv j d)
-          (env.array "tensor_map_kv" (j * env.array "tensor_map_kv.stride" 1 + d) *
-            byteScale env "tensor_map_sf_kv" j d) ∧
-        Maps layout env (env.value "tensor_map_q") (boxMap D [D, BQ * H] [D, Sq * H]) ∧
-        Maps layout env (env.value "tensor_map_sf_q") (boxMap 0 [H, BQ] [H, Sq]) ∧
-        Maps layout env (env.value "tensor_map_kv") (boxMap D [D, keyRows SPLIT] [D, Skv]) ∧
-        Maps layout env (env.value "tensor_map_sf_kv")
-          (boxMap 0 [keyRows SPLIT, 1] [Shared.roundUp Skv 4, 1]) ∧
-        Reads layout env logits input [i, h] (input.weights i h) (env.value "tensor_map_weights")
-          (i * env.array "tensor_map_weights.stride" 1 + h) (boxMap 0 [Shared.roundUp H 8, BQ] [H, Sq]) ∧
-        Reads layout env logits input [i] (input.cu_seq_len_k_start i) (env.value "cu_seq_len_k_start")
-          i ∧
-        Reads layout env logits input [i] (input.cu_seq_len_k_end i) (env.value "cu_seq_len_k_end") i ∧
-        Reads layout env logits input [worker, part] (input.starts worker part)
-          (env.value "schedule_meta") (worker * 2 + part) ∧
-        Reads layout env logits input [worker] (input.counts worker) (env.value "schedule_meta")
-          (2 * S + worker) ∧
-        Reads layout env logits input [block, part] (input.spans block part) (env.value "schedule_meta")
-          ((3 * S + 1 : ℤ).tdiv 2 * 2 + block * 2 + part) ∧
-        Reads layout env logits input [r, c] (logits r c) (env.value "logits") place ∧
-        Writes layout env outcome [r, c] (outcome.state r c) (env.value "logits") place
+    ∃ layout, spec.Layout = some layout ∧ Sm100LogitsLayout 𝕜 Sq H D Skv L S NQB R SPLIT BQ layout
+
+abbrev Sm100PagedLogitsLayout (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (Sq H D NP BS MB L S SPLIT : ℕ)
+    (layout : Shared.LayoutOf (sm100_paged_mqa_logits_spec (𝕜 := 𝕜) Sq H D NP BS MB L S SPLIT)) : Prop :=
+  let spec := sm100_paged_mqa_logits_spec (𝕜 := 𝕜) Sq H D NP BS MB L S SPLIT
+  layout.inputs.length = 20 ∧ layout.outputs.length = 1 ∧
+    ∀ (env : SourceEnv) (logits) (input),
+      let outcome : Outcome _ _ _ := ⟨logits, input, spec.f_machine logits input, ()⟩
+      let place (t : Fin Sq) (p : Fin L) : ℤ := t * env.value "logits_stride" + p
+      Passes layout logits input "num_q_tokens_total" Sq ∧ Passes layout logits input "kNumHeads" H ∧
+      Passes layout logits input "kHeadDim" D ∧ Passes layout logits input "PAGE_KV" BS ∧
+      Passes layout logits input "SPLIT_KV" SPLIT ∧ Passes layout logits input "logits_stride" L ∧
+      (∀ (t : Fin Sq) (n : Fin 1) (h : Fin H) (d : Fin D),
+        Dequantizes layout env logits input [t, n, h, d] (input.q t n h d)
+          (env.array "tensor_map_q" ((t * H + h) * env.array "tensor_map_q.stride" 1 + d) *
+            byteScale env "tensor_map_sf_q" (t * env.array "tensor_map_sf_q.stride" 1 + h) d)) ∧
+      (∀ (d : Fin D) (page : Fin NP) (j : Fin BS),
+        Dequantizes layout env logits input [page, j, d] (input.kv_cache page j d)
+          (env.array "tensor_map_kv" (page * env.array "tensor_map_kv.stride" 2 +
+              j * env.array "tensor_map_kv.stride" 1 + d) *
+            byteScale env "tensor_map_sf_kv" (page * env.array "tensor_map_sf_kv.stride" 1 + j) d)) ∧
+      Maps layout env (env.value "tensor_map_q")
+        (boxMap D [D, env.value "BLOCK_Q" * H] [D, Sq * H]) ∧
+      Maps layout env (env.value "tensor_map_sf_q") (boxMap 0 [H, env.value "BLOCK_Q"] [H, Sq]) ∧
+      Maps layout env (env.value "tensor_map_kv") (boxMap D [D, BS, 1] [D, BS, NP]) ∧
+      Maps layout env (env.value "tensor_map_sf_kv") (boxMap 0 [BS, 1] [BS, NP]) ∧
+      (∀ (t : Fin Sq) (n : Fin 1) (h : Fin H),
+        Reads layout env logits input [t, n, h] (input.weights t n h) (env.value "tensor_map_weights")
+          (t * env.array "tensor_map_weights.stride" 1 + h)
+          (boxMap 0 [Shared.roundUp H 8, env.value "BLOCK_Q"] [H, Sq])) ∧
+      (∀ (t : Fin Sq) (n : Fin 1),
+        Reads layout env logits input [t, n] (input.context_lens t n) (env.value "context_lens") t) ∧
+      (∀ (t : Fin Sq) (slot : Fin MB),
+        Reads layout env logits input [t, slot] (input.block_table t slot) (env.value "block_table")
+          (t * env.value "block_table_stride" + slot)) ∧
+      (∀ t : Fin Sq,
+        Reads layout env logits input [t] (input.indices t) (env.value "indices") t) ∧
+      (∀ (worker : Fin (S + 1)) (part : Fin 2),
+        Reads layout env logits input [worker, part] (input.schedule_meta worker part)
+          (env.value "schedule_meta") (worker * 2 + part)) ∧
+      (∀ (t : Fin Sq) (n : Fin 1) (p : Fin L),
+        Reads layout env logits input [t, n, p] (logits t n p) (env.value "logits") (place t p)) ∧
+      (∀ (t : Fin Sq) (n : Fin 1) (p : Fin L),
+        Writes layout env outcome [t, n, p] (outcome.state t n p) (env.value "logits") (place t p))
 
 def Sm100PagedLogitsLayoutExpected : Prop :=
   ∀ (𝕜 : Type) [Field 𝕜] [LinearOrder 𝕜] (Sq H D NP BS MB L S SPLIT : ℕ),
     let spec := sm100_paged_mqa_logits_spec (𝕜 := 𝕜) Sq H D NP BS MB L S SPLIT
-    ∃ layout, spec.Layout = some layout ∧ layout.inputs.length = 20 ∧ layout.outputs.length = 1 ∧
-      ∀ (env : SourceEnv) (logits) (input) (t : Fin Sq) (n : Fin 1) (h : Fin H) (d : Fin D)
-        (page : Fin NP) (j : Fin BS) (slot : Fin MB) (worker : Fin (S + 1)) (part : Fin 2) (p : Fin L),
-        let outcome : Outcome _ _ _ := ⟨logits, input, spec.f_machine logits input, ()⟩
-        let place : ℤ := t * env.value "logits_stride" + p
-        Passes layout logits input "num_q_tokens_total" Sq ∧ Passes layout logits input "kNumHeads" H ∧
-        Passes layout logits input "kHeadDim" D ∧ Passes layout logits input "PAGE_KV" BS ∧
-        Passes layout logits input "SPLIT_KV" SPLIT ∧ Passes layout logits input "logits_stride" L ∧
-        Dequantizes layout env logits input [t, n, h, d] (input.q t n h d)
-          (env.array "tensor_map_q" ((t * H + h) * env.array "tensor_map_q.stride" 1 + d) *
-            byteScale env "tensor_map_sf_q" (t * env.array "tensor_map_sf_q.stride" 1 + h) d) ∧
-        Dequantizes layout env logits input [page, j, d] (input.kv_cache page j d)
-          (env.array "tensor_map_kv" (page * env.array "tensor_map_kv.stride" 2 +
-              j * env.array "tensor_map_kv.stride" 1 + d) *
-            byteScale env "tensor_map_sf_kv" (page * env.array "tensor_map_sf_kv.stride" 1 + j) d) ∧
-        Maps layout env (env.value "tensor_map_q")
-          (boxMap D [D, env.value "BLOCK_Q" * H] [D, Sq * H]) ∧
-        Maps layout env (env.value "tensor_map_sf_q") (boxMap 0 [H, env.value "BLOCK_Q"] [H, Sq]) ∧
-        Maps layout env (env.value "tensor_map_kv") (boxMap D [D, BS, 1] [D, BS, NP]) ∧
-        Maps layout env (env.value "tensor_map_sf_kv") (boxMap 0 [BS, 1] [BS, NP]) ∧
-        Reads layout env logits input [t, n, h] (input.weights t n h) (env.value "tensor_map_weights")
-          (t * env.array "tensor_map_weights.stride" 1 + h)
-          (boxMap 0 [Shared.roundUp H 8, env.value "BLOCK_Q"] [H, Sq]) ∧
-        Reads layout env logits input [t, n] (input.context_lens t n) (env.value "context_lens") t ∧
-        Reads layout env logits input [t, slot] (input.block_table t slot) (env.value "block_table")
-          (t * env.value "block_table_stride" + slot) ∧
-        Reads layout env logits input [t] (input.indices t) (env.value "indices") t ∧
-        Reads layout env logits input [worker, part] (input.schedule_meta worker part)
-          (env.value "schedule_meta") (worker * 2 + part) ∧
-        Reads layout env logits input [t, n, p] (logits t n p) (env.value "logits") place ∧
-        Writes layout env outcome [t, n, p] (outcome.state t n p) (env.value "logits") place
+    ∃ layout, spec.Layout = some layout ∧ Sm100PagedLogitsLayout 𝕜 Sq H D NP BS MB L S SPLIT layout
 
 end AMDGPU.Shared.Gemm

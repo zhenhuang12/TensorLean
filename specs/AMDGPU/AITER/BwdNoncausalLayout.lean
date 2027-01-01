@@ -99,8 +99,8 @@ theorem overGroup_eq (g : Fin Hk) (term : Fin (Hk * G) → ℝ) :
 end
 
 theorem result_expected : ResultExpected := by
-  intro B Hk G D Lq Lk input b i j h g d uncapped
-  refine ⟨?_, ?_, ?_⟩
+  intro B Hk G D Lq Lk input b d uncapped
+  refine ⟨fun i h => ?_, fun j g => ⟨?_, ?_⟩⟩
   · exact Finset.sum_congr (s₁ := Finset.univ) rfl fun j _ =>
       congrArg (· * input.k b j (kvHead h) d) (scoreGradient_eq input b h i j uncapped)
   · rw [← overGroup_eq]
@@ -208,7 +208,7 @@ theorem lse_range_alone : LseRangeAlone := by
     fun b j g d => ?_, fun b j h d => ?_, fun small => ?_⟩
   · have gradient : ((spec 1 2 1 128 128 128).f_math () largeInput).dv b j g d =
         128 * (Real.exp 4608 * 6) := by
-      refine (result_expected 1 2 1 128 128 128 largeInput b 0 j (queryHead g 0) g d rfl).2.2.trans ?_
+      refine ((result_expected 1 2 1 128 128 128 largeInput b d rfl).2 j g).2.trans ?_
       rw [← overGroup_eq]
       simp only [large_probability]
       simp [largeInput]
@@ -278,9 +278,11 @@ theorem launch_exists : LaunchExists := by
 theorem layout_expected : LayoutExpected := by
   intro B Hk G D Lq Lk
   refine ⟨_, rfl, rfl, ?_⟩
-  intro env input b i j h g d
-  refine ⟨by passes_at 6, by derives_at 7; rfl, by reads_at 0; rfl, by reads_at 1; rfl, by reads_at 2; rfl,
-    by reads_at 3; rfl, by reads_at 4; rfl, by reads_at 5; rfl, fun uncapped => ⟨?_, ?_, ?_⟩⟩
+  intro env input
+  refine ⟨by passes_at 6, by derives_at 7; rfl, fun b i h d => by reads_at 0; rfl,
+    fun b j g d => by reads_at 1; rfl, fun b j g d => by reads_at 2; rfl, fun b i h d => by reads_at 3; rfl,
+    fun b i h => by reads_at 4; rfl, fun b i h => by reads_at 5; rfl,
+    fun uncapped => ⟨fun b i h d => ?_, fun b j g d => ⟨?_, ?_⟩⟩⟩
   · writes_at 0 scaled by dq_magnitude input b uncapped i h d; rfl
   · writes_at 1 scaled by dk_magnitude input b uncapped j g d; rfl
   · writes_at 2 scaled by dv_magnitude input b j g d; rfl

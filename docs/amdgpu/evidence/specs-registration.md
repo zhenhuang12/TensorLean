@@ -12,7 +12,8 @@
 gfx950 和 gfx942 使用相同的登记项。23 个规格文件的传递 import 不含 PTX 语义，关于它们的命题也不含目标参数。AITER 命题中与目标有关的部分对两个目标一并陈述。
 
 - 登记模块为 `specs/AMDGPU/Shared/KernelRegistered.lean`，构建目标为 `lake -d specs build AMDGPU.Shared.KernelRegistered`。
-- 每行有自己的命名空间 `AMDGPU.Shared.Rows.<Row>`。模块共声明 212 条定理，全名互不重复。
+- 每行有自己的命名空间 `AMDGPU.Shared.Rows.<Row>`。模块共声明 215 条定理，全名互不重复。
+- 布局命题对每个张量、标量、描述符和工作区各自取它自己的索引。某一维为 0 时，其余张量仍须出现在布局中。[KernelLayoutRejects.lean](../../../specs/AMDGPU/Shared/KernelLayoutRejects.lean) 对每个含布局命题、且评审给出反例的行取一个有空维度的启动，把一个 view 换成另一个，证明布局命题为假，共 28 条。
 - 每条登记为 `Check(命题模块, 命题全名, 定理全名)`，三项取自下文「登记项」。
 - `flash_fwd_launch_template` 和 `flash_bwd_launch_template` 两行另含 AITER `attn_fwd` 与 `bwd_kernel_fused_noncausal` 的规格命题。这两组同时陈述 gfx950 和 gfx942 的描述符。
 - gfx942 `attn_fwd` 的描述符要求每个 work-item 180 字节私有段。它的规格是 `AttnFwd.targetMemSpec .gfx942`，与 `memSpec` 只差这一项 ABI，由 `AttnFwd.TargetDescriptorExpected` 和 `AttnFwd.TargetSatisfiableExpected` 陈述。
@@ -238,8 +239,8 @@ gfx950 和 gfx942 使用相同的登记项。23 个规格文件的传递 import 
 | PTX 声明 | 种类 | AMD 命题 | 依据 |
 | --- | --- | --- | --- |
 | `Attn` | 结构 | `Scores`、`Dscores`、`Visible` | 引用 |
-| `scores` | 定义 | `Scores` | 引用 |
-| `dscores` | 定义 | `Dscores` | 引用 |
+| `scores` | 定义 | `Scores`、`ScoresFormula` | 引用 |
+| `dscores` | 定义 | `Dscores`、`DscoresFormula` | 引用 |
 | `visible` | 定义 | `Visible` | 引用 |
 | `BatchAttn` | 结构 | `BatchProblem` | 引用 |
 | `BatchAttn.problem` | 定义 | `BatchProblem` | 错误改动 |
@@ -298,7 +299,7 @@ gfx950 和 gfx942 使用相同的登记项。23 个规格文件的传递 import 
 | --- | --- | --- | --- |
 | `Attn` | 结构 | `Scores`、`Dscores`、`Visible` | 引用 |
 | `scores` | 定义 | `Scores` | 引用 |
-| `dscores` | 定义 | `Dscores` | 引用 |
+| `dscores` | 定义 | `Dscores`、`DscoresValue` | 引用 |
 | `visible` | 定义 | `Visible` | 引用 |
 | `Rotary` | 结构 | `Forward`、`ForwardMagnitude`、`ForwardValid` | 使用者 |
 | `FwdIn` | 结构 | `Forward`、`ForwardMagnitude`、`ForwardValid` | 引用 |
@@ -539,7 +540,9 @@ gfx950 和 gfx942 使用相同的登记项。23 个规格文件的传递 import 
 | 命题 | 命题模块 | 定理 |
 | --- | --- | --- |
 | `AMDGPU.Shared.Flash2.ScoresExpected` | `AMDGPU/Shared/KernelFlash2Spec.lean` | `AMDGPU.Shared.Rows.Flash2Problem.scores_expected` |
+| `AMDGPU.Shared.Flash2.ScoresFormulaExpected` | `AMDGPU/Shared/KernelFlash2Spec.lean` | `AMDGPU.Shared.Rows.Flash2Problem.scores_formula_expected` |
 | `AMDGPU.Shared.Flash2.DscoresExpected` | `AMDGPU/Shared/KernelFlash2Spec.lean` | `AMDGPU.Shared.Rows.Flash2Problem.dscores_expected` |
+| `AMDGPU.Shared.Flash2.DscoresFormulaExpected` | `AMDGPU/Shared/KernelFlash2Spec.lean` | `AMDGPU.Shared.Rows.Flash2Problem.dscores_formula_expected` |
 | `AMDGPU.Shared.Flash2.VisibleExpected` | `AMDGPU/Shared/KernelFlash2Spec.lean` | `AMDGPU.Shared.Rows.Flash2Problem.visible_expected` |
 | `AMDGPU.Shared.Flash2.BatchProblemExpected` | `AMDGPU/Shared/KernelFlash2Spec.lean` | `AMDGPU.Shared.Rows.Flash2Problem.batch_problem_expected` |
 
@@ -637,6 +640,7 @@ gfx950 和 gfx942 使用相同的登记项。23 个规格文件的传递 import 
 | `AMDGPU.Shared.Flash3.ScoresExpected` | `AMDGPU/Shared/KernelFlash3Spec.lean` | `AMDGPU.Shared.Rows.Flash3Problem.scores_expected` |
 | `AMDGPU.Shared.Flash3.HostScaleExpected` | `AMDGPU/Shared/KernelFlash3Spec.lean` | `AMDGPU.Shared.Rows.Flash3Problem.host_scale_expected` |
 | `AMDGPU.Shared.Flash3.DscoresExpected` | `AMDGPU/Shared/KernelFlash3Spec.lean` | `AMDGPU.Shared.Rows.Flash3Problem.dscores_expected` |
+| `AMDGPU.Shared.Flash3.DscoresValueExpected` | `AMDGPU/Shared/KernelFlash3Spec.lean` | `AMDGPU.Shared.Rows.Flash3Problem.dscores_value_expected` |
 | `AMDGPU.Shared.Flash3.VisibleExpected` | `AMDGPU/Shared/KernelFlash3Spec.lean` | `AMDGPU.Shared.Rows.Flash3Problem.visible_expected` |
 | `AMDGPU.Shared.Flash3.ForwardExpected` | `AMDGPU/Shared/KernelFlash3Spec.lean` | `AMDGPU.Shared.Rows.Flash3Problem.forward_expected` |
 | `AMDGPU.Shared.Flash3.BatchForwardExpected` | `AMDGPU/Shared/KernelFlash3Spec.lean` | `AMDGPU.Shared.Rows.Flash3Problem.batch_forward_expected` |

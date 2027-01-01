@@ -199,6 +199,10 @@ end Sm90BmkBnkMn
 -- `flash_attention_2/src/csrc/flash_attn/src/flash.lean`
 namespace Flash2Problem
 theorem scores_expected : Shared.Flash2.ScoresExpected := Shared.Flash2.scores_expected
+theorem scores_formula_expected : Shared.Flash2.ScoresFormulaExpected :=
+  Shared.Flash2.scores_formula_expected
+theorem dscores_formula_expected : Shared.Flash2.DscoresFormulaExpected :=
+  Shared.Flash2.dscores_formula_expected
 theorem dscores_expected : Shared.Flash2.DscoresExpected := Shared.Flash2.dscores_expected
 theorem visible_expected : Shared.Flash2.VisibleExpected := Shared.Flash2.visible_expected
 theorem batch_problem_expected : Shared.Flash2.BatchProblemExpected :=
@@ -332,6 +336,8 @@ end Flash2Forward
 namespace Flash3Problem
 theorem scores_expected : Shared.Flash3.ScoresExpected := Shared.Flash3.scores_expected
 theorem host_scale_expected : Shared.Flash3.HostScaleExpected := Shared.Flash3.host_scale_expected
+theorem dscores_value_expected : Shared.Flash3.DscoresValueExpected :=
+  Shared.Flash3.dscores_value_expected
 theorem dscores_expected : Shared.Flash3.DscoresExpected := Shared.Flash3.dscores_expected
 theorem visible_expected : Shared.Flash3.VisibleExpected := Shared.Flash3.visible_expected
 theorem forward_expected : Shared.Flash3.ForwardExpected := Shared.Flash3.forward_expected

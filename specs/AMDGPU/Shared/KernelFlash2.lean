@@ -13,6 +13,20 @@ theorem scores_expected : ScoresExpected := by
   by_cases uncapped : cap = 0 <;> cases slopes <;>
     simp [flash.scores, score, softcapped, alibiBias, uncapped] <;> rfl
 
+theorem scores_formula_expected : ScoresFormulaExpected := by
+  intro 𝕜 _ _ _ Hk G D Lq Lk params h i j
+  obtain ⟨q, k, v, scale, left, right, cap, slopes⟩ := params
+  by_cases uncapped : cap = 0 <;> cases slopes <;>
+    simp only [flash.scores, uncapped, ite_true, ite_false] <;> rfl
+
+theorem dscores_formula_expected : DscoresFormulaExpected := by
+  intro 𝕜 _ _ _ Hk G D Lq Lk params h i j
+  obtain ⟨q, k, v, scale, left, right, cap, slopes⟩ := params
+  by_cases uncapped : cap = 0
+  · simp [flash.dscores, uncapped]
+  · simp only [flash.dscores, uncapped, ite_false]
+    rfl
+
 theorem dscores_expected : DscoresExpected := by
   intro Hk G D Lq Lk params h i j
   obtain ⟨q, k, v, scale, left, right, cap, slopes⟩ := params
@@ -37,12 +51,12 @@ theorem dscores_expected : DscoresExpected := by
     field_simp
 
 theorem visible_expected : VisibleExpected := by
-  intro Hk G D Lq Lk params h i j
+  intro 𝕜 _ _ _ Hk G D Lq Lk params h i j
   simp only [flash.visible, Sees, decide_eq_true_eq]
   omega
 
 theorem batch_problem_expected : BatchProblemExpected := by
-  intro B Hk G D seqlen_q seqlen_k batch b
+  intro 𝕜 _ _ _ B Hk G D seqlen_q seqlen_k batch b
   refine ⟨fun _ _ _ => rfl, fun _ _ _ => rfl, fun _ _ _ => rfl, rfl, rfl, rfl, rfl, ?_, ?_⟩
   · intro absent
     simp [flash.BatchAttn.problem, absent]

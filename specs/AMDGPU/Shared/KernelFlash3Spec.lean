@@ -4,7 +4,7 @@ import Mathlib.Analysis.Calculus.Deriv.Basic
 
 /-!
 Expected values of the FlashAttention-3 scores, masks, forward and backward, entry by entry over
-`ℝ`, written from the PyTorch attention they implement without importing proofs.
+`𝕜`, written from the PyTorch attention they implement without importing proofs.
 -/
 
 noncomputable section
@@ -13,37 +13,45 @@ namespace AMDGPU.Shared.Flash3
 
 open Spec CUDA.flash_attention_3.src.hopper
 
-variable {Hk G D Dv Lq Lk : ℕ}
+variable {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜] {Hk G D Dv Lq Lk : ℕ}
 
 /-! ### Scores and mask -/
 
 /-- `q @ k.mT`, plus `qv @ v.mT` when `qv` is given, with the key-value heads repeated. -/
-def dotProduct (params : flash.Attn ℝ Hk G D Dv Lq Lk) (h : Fin (Hk * G)) (i : Fin Lq) (j : Fin Lk) :
-    ℝ :=
+def dotProduct (params : flash.Attn 𝕜 Hk G D Dv Lq Lk) (h : Fin (Hk * G)) (i : Fin Lq) (j : Fin Lk) :
+    𝕜 :=
   ∑ d, params.q h i d * params.k (kvHead h) j d +
     match params.qv with
     | some qv => ∑ e, qv h i e * params.v (kvHead h) j e
     | none => 0
 
 /-- The score of a dot product. The kernels work in base 2, hence `log 2`. -/
-def scoreOf (scaleLog2 softcapVal x : ℝ) : ℝ :=
-  Real.log 2 * scaleLog2 * if softcapVal = 0 then x else Real.tanh (softcapVal * x)
+def scoreOf (scaleLog2 softcapVal x : 𝕜) : 𝕜 :=
+  log 2 * scaleLog2 * if softcapVal = 0 then x else tanh (softcapVal * x)
 
-def score (params : flash.Attn ℝ Hk G D Dv Lq Lk) (h : Fin (Hk * G)) (i : Fin Lq) (j : Fin Lk) : ℝ :=
+def score (params : flash.Attn 𝕜 Hk G D Dv Lq Lk) (h : Fin (Hk * G)) (i : Fin Lq) (j : Fin Lk) : 𝕜 :=
   scoreOf params.softmax_scale_log2 params.softcap_val (dotProduct params h i j)
 
 /-- Query `i` may attend key `j`. The window is around the key aligned with the query when both
 sequences end together, a negative width leaving that side open. With chunks, the key must be in the
 chunk of the aligned key. -/
-def Sees (params : flash.Attn ℝ Hk G D Dv Lq Lk) (i : Fin Lq) (j : Fin Lk) : Prop :=
+def Sees (params : flash.Attn 𝕜 Hk G D Dv Lq Lk) (i : Fin Lq) (j : Fin Lk) : Prop :=
   let aligned : ℤ := i + Lk - Lq
   (0 ≤ params.window_size_left → aligned - params.window_size_left ≤ j) ∧
     (0 ≤ params.window_size_right → (j : ℤ) ≤ aligned + params.window_size_right) ∧
     (0 < params.attention_chunk → (j : ℤ) / params.attention_chunk = aligned / params.attention_chunk)
 
 def ScoresExpected : Prop :=
-  ∀ (Hk G D Dv Lq Lk : ℕ) (params : flash.Attn ℝ Hk G D Dv Lq Lk) (h : Fin (Hk * G)) (i : Fin Lq)
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜]
+    (Hk G D Dv Lq Lk : ℕ) (params : flash.Attn 𝕜 Hk G D Dv Lq Lk) (h : Fin (Hk * G)) (i : Fin Lq)
     (j : Fin Lk), flash.scores params h i j = score params h i j
+
+/-- `dscores` for any scale. It leaves `qv` out. -/
+def DscoresValueExpected : Prop :=
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜] (Hk G D Dv Lq Lk : ℕ)
+    (params : flash.Attn 𝕜 Hk G D Dv Lq Lk) (scale : 𝕜) (h : Fin (Hk * G)) (i : Fin Lq) (j : Fin Lk),
+    flash.dscores params scale h i j = scale * (if params.softcap_val = 0 then 1
+      else 1 - tanh (params.softcap_val * ∑ d, params.q h i d * params.k (kvHead h) j d) ^ 2)
 
 /-- With the constants the host computes, `scoreOf` is the scaled product, or the softcapped one. -/
 def HostScaleExpected : Prop :=
@@ -61,7 +69,8 @@ def DscoresExpected : Prop :=
       (flash.dscores params scale h i j) (dotProduct params h i j)
 
 def VisibleExpected : Prop :=
-  ∀ (Hk G D Dv Lq Lk : ℕ) (params : flash.Attn ℝ Hk G D Dv Lq Lk) (h : Fin (Hk * G)) (i : Fin Lq)
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜]
+    (Hk G D Dv Lq Lk : ℕ) (params : flash.Attn 𝕜 Hk G D Dv Lq Lk) (h : Fin (Hk * G)) (i : Fin Lq)
     (j : Fin Lk), flash.visible params h i j = true ↔ Sees params i j
 
 /-! ### Forward -/
@@ -71,7 +80,7 @@ section Forward
 variable {Lc Ln Ro R2 Nsplit : ℕ}
 
 /-- `x` rotated at `offset` positions after the first appended key, unchanged without rotary. -/
-def rotated (rotary : Option (flash.Rotary ℝ Ro R2)) (offset : ℕ) (x : Tensor ℝ [D]) : Tensor ℝ [D] :=
+def rotated (rotary : Option (flash.Rotary 𝕜 Ro R2)) (offset : ℕ) (x : Tensor 𝕜 [D]) : Tensor 𝕜 [D] :=
   match rotary with
   | some table => table.rotate (table.pos + offset) x
   | none => x
@@ -79,8 +88,8 @@ def rotated (rotary : Option (flash.Rotary ℝ Ro R2)) (offset : ℕ) (x : Tenso
 /-- The problem attended after the new keys are appended: the cached keys unchanged, then the new
 keys rotated. The query is rotated at its own position when the mask depends on positions, otherwise
 at the position of the first new key. -/
-def appended (params : flash.FwdIn ℝ Hk G D Dv Lq Lc Ln Ro R2 Nsplit) :
-    flash.Attn ℝ Hk G D Dv Lq (Lc + Ln) :=
+def appended (params : flash.FwdIn 𝕜 Hk G D Dv Lq Lc Ln Ro R2 Nsplit) :
+    flash.Attn 𝕜 Hk G D Dv Lq (Lc + Ln) :=
   { params.toAttn with
     q := fun h i => rotated params.rotary
       (if 0 ≤ params.window_size_left ∨ 0 ≤ params.window_size_right ∨ 0 < params.attention_chunk
@@ -89,29 +98,30 @@ def appended (params : flash.FwdIn ℝ Hk G D Dv Lq Lc Ln Ro R2 Nsplit) :
     v := fun g => Fin.addCases (params.v g) (params.vnew g) }
 
 /-- Query `i` of head `h` sees key `j`, and the key belongs to split `s`. -/
-def SeesInSplit (params : flash.FwdIn ℝ Hk G D Dv Lq Lc Ln Ro R2 Nsplit) (s : Fin Nsplit)
+def SeesInSplit (params : flash.FwdIn 𝕜 Hk G D Dv Lq Lc Ln Ro R2 Nsplit) (s : Fin Nsplit)
     (h : Fin (Hk * G)) (i : Fin Lq) (j : Fin (Lc + Ln)) : Prop :=
   Sees (appended params) i j ∧ params.keySplit h i j = s
 
 /-- Output, log-sum-exp, written rows and cache of the forward. -/
 def ForwardExpected : Prop :=
-  ∀ (Hk G D Dv Lq Lc Ln Ro R2 Nsplit : ℕ) (params : flash.FwdIn ℝ Hk G D Dv Lq Lc Ln Ro R2 Nsplit),
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜]
+    (Hk G D Dv Lq Lc Ln Ro R2 Nsplit : ℕ) (params : flash.FwdIn 𝕜 Hk G D Dv Lq Lc Ln Ro R2 Nsplit),
     let attn := appended params
     let out := flash.forward params
     (∀ g j d, out.k g j d = attn.k g j d) ∧ (∀ g j e, out.v g j e = attn.v g j e) ∧
     ∀ (s : Fin Nsplit) (h : Fin (Hk * G)) (i : Fin Lq),
       (∀ e, out.oaccum s h i e =
-        ∑ j, attentionWeight (SeesInSplit params s h i) (score attn h i) j * attn.v (kvHead h) j e) ∧
-      out.softmax_lseaccum s h i = attentionLogSum (SeesInSplit params s h i) (score attn h i) ∧
+        ∑ j, weightOver (SeesInSplit params s h i) (score attn h i) j * attn.v (kvHead h) j e) ∧
+      out.softmax_lseaccum s h i = logSumOver (SeesInSplit params s h i) (score attn h i) ∧
       (out.written s h i = true ↔ Nsplit ≤ 1 ∨ ∃ j, SeesInSplit params s h i j)
 
 variable {B : ℕ} {seqlen_q seqlen_k seqlen_knew numSplits : Fin B → ℕ}
 
 /-- Problem `b` of a batch, its cached keys read from the state. -/
 def forwardProblem
-    (batch : flash.BatchFwdIn ℝ B Hk G D Dv Ro R2 seqlen_q seqlen_k seqlen_knew numSplits)
-    (state : flash.FwdState ℝ B Hk G D Dv seqlen_q seqlen_k seqlen_knew numSplits) (b : Fin B) :
-    flash.FwdIn ℝ Hk G D Dv (seqlen_q b) (seqlen_k b) (seqlen_knew b) Ro R2 (numSplits b) where
+    (batch : flash.BatchFwdIn 𝕜 B Hk G D Dv Ro R2 seqlen_q seqlen_k seqlen_knew numSplits)
+    (state : flash.FwdState 𝕜 B Hk G D Dv seqlen_q seqlen_k seqlen_knew numSplits) (b : Fin B) :
+    flash.FwdIn 𝕜 Hk G D Dv (seqlen_q b) (seqlen_k b) (seqlen_knew b) Ro R2 (numSplits b) where
   q := fun h i d => batch.q b i h d
   k := fun g j d => state.k b ⟨j, Nat.lt_add_right _ j.isLt⟩ g d
   v := fun g j e => state.v b ⟨j, Nat.lt_add_right _ j.isLt⟩ g e
@@ -135,9 +145,10 @@ open Classical in
 /-- The state after the forward of a batch. With more than one split, a row that sees no key of a
 split keeps what `oaccum` held, while its log-sum-exp is always written. -/
 def BatchForwardExpected : Prop :=
-  ∀ (B Hk G D Dv Ro R2 : ℕ) (seqlen_q seqlen_k seqlen_knew numSplits : Fin B → ℕ)
-    (batch : flash.BatchFwdIn ℝ B Hk G D Dv Ro R2 seqlen_q seqlen_k seqlen_knew numSplits)
-    (state : flash.FwdState ℝ B Hk G D Dv seqlen_q seqlen_k seqlen_knew numSplits) (b : Fin B),
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜]
+    (B Hk G D Dv Ro R2 : ℕ) (seqlen_q seqlen_k seqlen_knew numSplits : Fin B → ℕ)
+    (batch : flash.BatchFwdIn 𝕜 B Hk G D Dv Ro R2 seqlen_q seqlen_k seqlen_knew numSplits)
+    (state : flash.FwdState 𝕜 B Hk G D Dv seqlen_q seqlen_k seqlen_knew numSplits) (b : Fin B),
     let params := forwardProblem batch state b
     let attn := appended params
     let after := flash.batchForward batch state
@@ -145,28 +156,30 @@ def BatchForwardExpected : Prop :=
     ∀ (s : Fin (numSplits b)) (h : Fin (Hk * G)) (i : Fin (seqlen_q b)),
       (∀ e, after.oaccum b s h i e =
         if numSplits b ≤ 1 ∨ ∃ j, SeesInSplit params s h i j then
-          ∑ j, attentionWeight (SeesInSplit params s h i) (score attn h i) j * attn.v (kvHead h) j e
+          ∑ j, weightOver (SeesInSplit params s h i) (score attn h i) j * attn.v (kvHead h) j e
         else state.oaccum b s h i e) ∧
       after.softmax_lseaccum b s h i =
-        attentionLogSum (SeesInSplit params s h i) (score attn h i)
+        logSumOver (SeesInSplit params s h i) (score attn h i)
 
 /-! What the rounding errors of the output are relative to: the values weighted by their magnitudes. -/
 
-def outputMagnitude (params : flash.FwdIn ℝ Hk G D Dv Lq Lc Ln Ro R2 Nsplit) (s : Fin Nsplit)
-    (h : Fin (Hk * G)) (i : Fin Lq) (e : Fin Dv) : ℝ :=
-  ∑ j, attentionWeight (SeesInSplit params s h i) (score (appended params) h i) j *
+def outputMagnitude (params : flash.FwdIn 𝕜 Hk G D Dv Lq Lc Ln Ro R2 Nsplit) (s : Fin Nsplit)
+    (h : Fin (Hk * G)) (i : Fin Lq) (e : Fin Dv) : 𝕜 :=
+  ∑ j, weightOver (SeesInSplit params s h i) (score (appended params) h i) j *
     |(appended params).v (kvHead h) j e|
 
 def ForwardMagnitudeExpected : Prop :=
-  ∀ (Hk G D Dv Lq Lc Ln Ro R2 Nsplit : ℕ) (params : flash.FwdIn ℝ Hk G D Dv Lq Lc Ln Ro R2 Nsplit)
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜]
+    (Hk G D Dv Lq Lc Ln Ro R2 Nsplit : ℕ) (params : flash.FwdIn 𝕜 Hk G D Dv Lq Lc Ln Ro R2 Nsplit)
     (s : Fin Nsplit) (h : Fin (Hk * G)) (i : Fin Lq) (e : Fin Dv),
     flash.forwardScale params s h i e = outputMagnitude params s h i e
 
 /-- Of the state only the outputs have a magnitude. The other fields are the state's own. -/
 def BatchForwardMagnitudeExpected : Prop :=
-  ∀ (B Hk G D Dv Ro R2 : ℕ) (seqlen_q seqlen_k seqlen_knew numSplits : Fin B → ℕ)
-    (batch : flash.BatchFwdIn ℝ B Hk G D Dv Ro R2 seqlen_q seqlen_k seqlen_knew numSplits)
-    (state : flash.FwdState ℝ B Hk G D Dv seqlen_q seqlen_k seqlen_knew numSplits),
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜]
+    (B Hk G D Dv Ro R2 : ℕ) (seqlen_q seqlen_k seqlen_knew numSplits : Fin B → ℕ)
+    (batch : flash.BatchFwdIn 𝕜 B Hk G D Dv Ro R2 seqlen_q seqlen_k seqlen_knew numSplits)
+    (state : flash.FwdState 𝕜 B Hk G D Dv seqlen_q seqlen_k seqlen_knew numSplits),
     (∀ b s h i e, (state.scale batch).oaccum b s h i e =
       outputMagnitude (forwardProblem batch state b) s h i e) ∧
     (state.scale batch).k = state.k ∧ (state.scale batch).v = state.v ∧
@@ -174,14 +187,16 @@ def BatchForwardMagnitudeExpected : Prop :=
 
 /-- The rotary table covers every position it is read at, and rotates something. -/
 def ForwardValidExpected : Prop :=
-  ∀ (Hk G D Dv Lq Lc Ln Ro R2 Nsplit : ℕ) (params : flash.FwdIn ℝ Hk G D Dv Lq Lc Ln Ro R2 Nsplit),
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜]
+    (Hk G D Dv Lq Lc Ln Ro R2 Nsplit : ℕ) (params : flash.FwdIn 𝕜 Hk G D Dv Lq Lc Ln Ro R2 Nsplit),
     params.Valid ↔ ∀ table ∈ params.rotary,
       0 < Ln ∧ 2 * R2 ≤ D ∧ table.pos + Ln ≤ Ro ∧ table.pos + Lq ≤ Ro
 
 /-- The rotary fields a layout reads are those of the table, all absent without it. -/
 def RotaryFieldsExpected : Prop :=
-  ∀ (B Hk G D Dv Ro R2 : ℕ) (seqlen_q seqlen_k seqlen_knew numSplits : Fin B → ℕ)
-    (batch : flash.BatchFwdIn ℝ B Hk G D Dv Ro R2 seqlen_q seqlen_k seqlen_knew numSplits),
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜]
+    (B Hk G D Dv Ro R2 : ℕ) (seqlen_q seqlen_k seqlen_knew numSplits : Fin B → ℕ)
+    (batch : flash.BatchFwdIn 𝕜 B Hk G D Dv Ro R2 seqlen_q seqlen_k seqlen_knew numSplits),
     (batch.rotary = none → batch.rotary_cos = none ∧ batch.rotary_sin = none ∧
       batch.rotary_interleaved = none ∧ batch.rotary_pos = none) ∧
     ∀ table, batch.rotary = some table → batch.rotary_cos = some table.cos ∧
@@ -196,23 +211,24 @@ section Backward
 
 open Classical in
 /-- The attention probability, recovered from the score and the row's base-2 log-sum-exp. -/
-def probability (params : flash.BwdIn ℝ Hk G D Dv Lq Lk) (h : Fin (Hk * G)) (i : Fin Lq)
-    (j : Fin Lk) : ℝ :=
+def probability (params : flash.BwdIn 𝕜 Hk G D Dv Lq Lk) (h : Fin (Hk * G)) (i : Fin Lq)
+    (j : Fin Lk) : 𝕜 :=
   if Sees params.toAttn i j then
-    Real.exp (score params.toAttn h i j - params.softmax_lse_log2 h i * Real.log 2)
+    exp (score params.toAttn h i j - params.softmax_lse_log2 h i * log 2)
   else 0
 
 /-- The loss gradient in one entry of `q @ k.mT`: softmax's gradient, then the score's slope. -/
-def productGradient (params : flash.BwdIn ℝ Hk G D Dv Lq Lk) (h : Fin (Hk * G)) (i : Fin Lq)
-    (j : Fin Lk) : ℝ :=
+def productGradient (params : flash.BwdIn 𝕜 Hk G D Dv Lq Lk) (h : Fin (Hk * G)) (i : Fin Lq)
+    (j : Fin Lk) : 𝕜 :=
   probability params h i j *
     (∑ e, params.dout h i e * params.v (kvHead h) j e - params.dsoftmax_sum h i) *
     (params.softmax_scale * (if params.softcap_val = 0 then 1
-      else 1 - Real.tanh (params.softcap_val * ∑ d, params.q h i d * params.k (kvHead h) j d) ^ 2))
+      else 1 - tanh (params.softcap_val * ∑ d, params.q h i d * params.k (kvHead h) j d) ^ 2))
 
 /-- `dq` leaves out the scale. `dk` and `dv` sum over the query heads of a key-value head. -/
 def GradsExpected : Prop :=
-  ∀ (Hk G D Dv Lq Lk : ℕ) (params : flash.BwdIn ℝ Hk G D Dv Lq Lk),
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜]
+    (Hk G D Dv Lq Lk : ℕ) (params : flash.BwdIn 𝕜 Hk G D Dv Lq Lk),
     let out := flash.grads params
     (∀ h i d, out.dq h i d =
       (∑ j, productGradient params h i j * params.k (kvHead h) j d) / params.softmax_scale) ∧
@@ -222,25 +238,26 @@ def GradsExpected : Prop :=
 
 /-! What the rounding errors are relative to: the same sums with every term by its magnitude. -/
 
-def productMagnitude (params : flash.BwdIn ℝ Hk G D Dv Lq Lk) (h : Fin (Hk * G)) (i : Fin Lq)
-    (j : Fin Lk) : ℝ :=
+def productMagnitude (params : flash.BwdIn 𝕜 Hk G D Dv Lq Lk) (h : Fin (Hk * G)) (i : Fin Lq)
+    (j : Fin Lk) : 𝕜 :=
   probability params h i j *
     (∑ e, |params.dout h i e| * |params.v (kvHead h) j e| + |params.dsoftmax_sum h i|) *
     |params.softmax_scale * (if params.softcap_val = 0 then 1
-      else 1 - Real.tanh (params.softcap_val * ∑ d, params.q h i d * params.k (kvHead h) j d) ^ 2)|
+      else 1 - tanh (params.softcap_val * ∑ d, params.q h i d * params.k (kvHead h) j d) ^ 2)|
 
-def dqMagnitude (params : flash.BwdIn ℝ Hk G D Dv Lq Lk) (h : Fin (Hk * G)) (i : Fin Lq) (d : Fin D) :
-    ℝ :=
+def dqMagnitude (params : flash.BwdIn 𝕜 Hk G D Dv Lq Lk) (h : Fin (Hk * G)) (i : Fin Lq) (d : Fin D) :
+    𝕜 :=
   (∑ j, productMagnitude params h i j * |params.k (kvHead h) j d|) / |params.softmax_scale|
 
-def dkMagnitude (params : flash.BwdIn ℝ Hk G D Dv Lq Lk) (g : Fin Hk) (j : Fin Lk) (d : Fin D) : ℝ :=
+def dkMagnitude (params : flash.BwdIn 𝕜 Hk G D Dv Lq Lk) (g : Fin Hk) (j : Fin Lk) (d : Fin D) : 𝕜 :=
   ∑ h with kvHead h = g, ∑ i, productMagnitude params h i j * |params.q h i d|
 
-def dvMagnitude (params : flash.BwdIn ℝ Hk G D Dv Lq Lk) (g : Fin Hk) (j : Fin Lk) (e : Fin Dv) : ℝ :=
+def dvMagnitude (params : flash.BwdIn 𝕜 Hk G D Dv Lq Lk) (g : Fin Hk) (j : Fin Lk) (e : Fin Dv) : 𝕜 :=
   ∑ h with kvHead h = g, ∑ i, probability params h i j * |params.dout h i e|
 
 def GradsMagnitudeExpected : Prop :=
-  ∀ (Hk G D Dv Lq Lk : ℕ) (params : flash.BwdIn ℝ Hk G D Dv Lq Lk),
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜]
+    (Hk G D Dv Lq Lk : ℕ) (params : flash.BwdIn 𝕜 Hk G D Dv Lq Lk),
     let out := flash.gradsScale params
     (∀ h i d, out.dq h i d = dqMagnitude params h i d) ∧
     (∀ g j d, out.dk g j d = dkMagnitude params g j d) ∧
@@ -249,8 +266,8 @@ def GradsMagnitudeExpected : Prop :=
 variable {B : ℕ} {seqlen_q seqlen_k : Fin B → ℕ}
 
 /-- Problem `b` of a batch. The backward has no `qv` and no chunks. -/
-def backwardProblem (batch : flash.BatchBwdIn ℝ B Hk G D Dv seqlen_q seqlen_k) (b : Fin B) :
-    flash.BwdIn ℝ Hk G D Dv (seqlen_q b) (seqlen_k b) where
+def backwardProblem (batch : flash.BatchBwdIn 𝕜 B Hk G D Dv seqlen_q seqlen_k) (b : Fin B) :
+    flash.BwdIn 𝕜 Hk G D Dv (seqlen_q b) (seqlen_k b) where
   q := fun h i d => batch.q b i h d
   k := fun g j d => batch.k b j g d
   v := fun g j e => batch.v b j g e
@@ -268,9 +285,10 @@ def backwardProblem (batch : flash.BatchBwdIn ℝ B Hk G D Dv seqlen_q seqlen_k)
 /-- The state after the backward: the three accumulators are added to, `dk` and `dv` overwritten, and
 an absent tensor stays absent. -/
 def BackwardExpected : Prop :=
-  ∀ (B Hk G D Dv : ℕ) (seqlen_q seqlen_k : Fin B → ℕ)
-    (state : flash.BwdState ℝ B Hk G D Dv seqlen_q seqlen_k)
-    (batch : flash.BatchBwdIn ℝ B Hk G D Dv seqlen_q seqlen_k),
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜]
+    (B Hk G D Dv : ℕ) (seqlen_q seqlen_k : Fin B → ℕ)
+    (state : flash.BwdState 𝕜 B Hk G D Dv seqlen_q seqlen_k)
+    (batch : flash.BatchBwdIn 𝕜 B Hk G D Dv seqlen_q seqlen_k),
     let after := (flash.backward B Hk G D Dv seqlen_q seqlen_k).f_machine state batch
     let dk := fun b (h : Fin (Hk * G)) j d =>
       ∑ i, productGradient (backwardProblem batch b) h i j * batch.q b i h d
@@ -293,9 +311,10 @@ def BackwardExpected : Prop :=
 
 /-- An accumulator's magnitude includes what it held. -/
 def BackwardMagnitudeExpected : Prop :=
-  ∀ (B Hk G D Dv : ℕ) (seqlen_q seqlen_k : Fin B → ℕ)
-    (state : flash.BwdState ℝ B Hk G D Dv seqlen_q seqlen_k)
-    (batch : flash.BatchBwdIn ℝ B Hk G D Dv seqlen_q seqlen_k) (b : Fin B),
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜]
+    (B Hk G D Dv : ℕ) (seqlen_q seqlen_k : Fin B → ℕ)
+    (state : flash.BwdState 𝕜 B Hk G D Dv seqlen_q seqlen_k)
+    (batch : flash.BatchBwdIn 𝕜 B Hk G D Dv seqlen_q seqlen_k) (b : Fin B),
     let magnitude := state.scale batch
     let params := backwardProblem batch b
     (∀ h i d, magnitude.dq_accum b h i d = |state.dq_accum b h i d| + dqMagnitude params h i d) ∧
@@ -310,9 +329,10 @@ def BackwardMagnitudeExpected : Prop :=
 
 /-- The accumulators are there exactly for grouped-query attention, `dk` and `dv` exactly without. -/
 def BackwardValidExpected : Prop :=
-  ∀ (B Hk G D Dv : ℕ) (seqlen_q seqlen_k : Fin B → ℕ)
-    (state : flash.BwdState ℝ B Hk G D Dv seqlen_q seqlen_k)
-    (batch : flash.BatchBwdIn ℝ B Hk G D Dv seqlen_q seqlen_k),
+  ∀ {𝕜 : Type} [Field 𝕜] [LinearOrder 𝕜] [Transcendental 𝕜]
+    (B Hk G D Dv : ℕ) (seqlen_q seqlen_k : Fin B → ℕ)
+    (state : flash.BwdState 𝕜 B Hk G D Dv seqlen_q seqlen_k)
+    (batch : flash.BatchBwdIn 𝕜 B Hk G D Dv seqlen_q seqlen_k),
     (flash.backward B Hk G D Dv seqlen_q seqlen_k).Pre state batch ↔
       batch.softmax_scale ≠ 0 ∧ state.dk_accum.isSome = decide (1 < G) ∧
         state.dv_accum.isSome = decide (1 < G) ∧ state.dk.isSome = decide (G ≤ 1) ∧
