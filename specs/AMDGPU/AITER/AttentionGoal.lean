@@ -78,17 +78,21 @@ def ReadsLand (S : MemSpec) (program : Program) (L : Dispatch) (before : Memory)
       OutputByte S L before (entry.2 + k) ∨ InputByte S L before (entry.2 + k)
 
 /-- In every reachable state the outstanding operations stay inside the launch's memory, and every byte outside the
-outputs has its initial value. -/
+outputs has its initial value, in every memory that the write-back of the caches may leave. The value of `m.global` is
+one of these (`Machine.leaves_global`). -/
 def FrameAndFootprint (S : MemSpec) (program : Program) (L : Dispatch) (before : Memory) (waves : ℕ)
     (start : Machine L.Group waves) : Prop :=
   ∀ m, Machine.Reachable program start m →
     (∀ g i, ∀ op ∈ (m.wave g i).outstanding, op.Allowed (S.access ℝ L before)) ∧
-    ∀ byte, ¬OutputByte S L before byte → m.global byte = before byte
+    ∀ memory, m.Leaves memory → ∀ byte, ¬OutputByte S L before byte → memory byte = before byte
 
-/-- At the end memory holds the results within the tolerances of the specification. -/
+/-- After the end, every memory that the write-back of the caches may leave holds the results within the tolerances of
+the specification. The release fence of the dispatch writes them back before the host reads (assumption 5 of
+`docs/amdgpu/evidence/memory-model.md`). -/
 def ResultsFit (S : MemSpec) (program : Program) (L : Dispatch) (before : Memory) (waves : ℕ)
     (start : Machine L.Group waves) : Prop :=
-  ∀ m, Machine.Reachable program start m → m.Finished → S.post ℝ L before m.global
+  ∀ m, Machine.Reachable program start m → m.Finished →
+    ∀ memory, m.Leaves memory → S.post ℝ L before memory
 
 end AMDGPU.AITER.AttentionGoal
 
