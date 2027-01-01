@@ -1,6 +1,6 @@
 # 32 位偏移
 
-状态由 `python3 scripts/lint/differences.py` 显示。涉及 54 个 Goal，AMD 侧按本范围的证明尚未开始。合并 kernel 的偏移写在 [combine.md](combine.md)，本页不重复。
+状态由 `python3 scripts/lint/differences.py` 显示。涉及 50 个 Goal，AMD 侧按本范围的证明尚未开始。合并 kernel 的偏移写在 [combine.md](combine.md)，本页不重复。`flash_bwd_dot_do_o_kernel` 中不清零累加区的 4 个 Goal 改用 AITER Triton 的 `_bwd_preprocess`，它的界限是存储大小，也不在本页。
 
 请你审批的是范围：后续只在偏移不超过下面界限的启动上，尝试证明 AMD kernel 满足 PTX 规格。批准后仍可能证不出来。超出界限的启动属于 PTX 规格，AMD 官方 kernel 会读写错误的地址。范围的 Lean 定义是 [OffsetsServed.lean](../../../specs/AMDGPU/Shared/OffsetsServed.lean)。条件都是充分条件，有些比 kernel 实际需要的略严。
 
@@ -66,8 +66,8 @@ PTX 规格的步长是整数变量，偏移按 64 位地址计算，没有 32 �
 | `fa2-forward-asm` | 两者 | 汇编前向 | `b211300add`、`sm100_7e0b7a03f1`、`sm100_ee82cff400`、`sm90_865a5c6c44`、`e222ebdbde`、`sm100_1baba86277`、`sm100_ae8a308958`、`sm90_7a73229ae3` | `Flash2.AsmForwardOffsets` |
 | `fa2-forward-ck` | 两者 | `FmhaFwdKernel` | `d2d2148642`、`sm100_025ad74804`、`sm100_ed948d0176`、`sm90_420008ed0f` | `Flash2.CkForwardOffsets` |
 | `fa2-split` | 两者 | `FmhaFwdSplitKVKernel` | `fd22aafdb1`、`sm100_52e23ef9e4`、`sm100_834ddf47d7`、`sm90_32797a3e78`、`sm100_72990c81bf`、`sm90_48a997bdd5`、`sm100_d50681e4d7`、`sm90_099a264c7d` | `Flash2.CkSplitOffsets` |
-| `fa2-dot-gfx950` | gfx950 | `odo` | `sm100_c606f5f821`、`sm100_eb7de73db1`、`sm90_73490b0a0e`、`sm90_82bb0af90f`、`d091f5de45`、`sm100_2f93d3fb32`、`sm100_f64cc1f00b`、`sm90_0fe11858d3` | `Flash2.DotOffsetsGfx950` |
-| `fa2-dot-gfx942` | gfx942 | `odo` | 同上 8 个 | `Flash2.DotOffsetsGfx942` |
+| `fa2-dot-gfx950` | gfx950 | `odo` | `sm100_c606f5f821`、`sm100_eb7de73db1`、`sm90_73490b0a0e`、`sm90_82bb0af90f` | `Flash2.DotOffsetsGfx950` |
+| `fa2-dot-gfx942` | gfx942 | `odo` | 同上 4 个 | `Flash2.DotOffsetsGfx942` |
 | `fa2-backward` | 两者 | `dqdkdv` | `cc284c516e`、`sm100_007c00fefd`、`sm100_f1c1de48c8`、`sm90_2547bedbce`、`sm100_5be3ae0a6d`、`sm100_c537daee20`、`sm90_1eb1a555e6`、`sm90_4c8bf76e69` | `Flash2.BackwardOffsets` |
 | `fa2-convert` | 两者 | `FmhaBwdConvertQGradKernel` | `sm100_34d799a439`、`sm100_92dafa3090`、`sm90_0a3cf1ea0b`、`sm90_8a6783f887` | `Flash2.ConvertOffsets` |
 | `fa3-dot-gfx950` | gfx950 | `odo` | `e518ceb6a5`、`sm90_86c56b7081` | `Flash3.DotOffsetsGfx950` |

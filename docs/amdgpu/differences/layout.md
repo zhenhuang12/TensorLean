@@ -1,6 +1,6 @@
 # 累加区与 LSE、Delta 的布局
 
-状态由 `python3 scripts/lint/differences.py` 显示。涉及 49 个 Goal，AMD 侧按本范围的证明尚未开始。
+状态由 `python3 scripts/lint/differences.py` 显示。涉及 49 个 Goal，除 `fa2-dot-keep` 外，AMD 侧按本范围的证明尚未开始。
 
 本页有两件事请你审批。
 
@@ -56,6 +56,7 @@
 | CK 的累加区 | `((b * H + h) * 分片数 + s) * Lq + i` 行，每行 `d` 或取整到 128 列 | 序列起点由宿主给出，序列内同左 | [转换 3073–3102](https://github.com/ROCm/composable_kernel/blob/6ea412f8eb7ee27cc0c976d6952a6d4d3e725901/include/ck_tile/ops/fmha/kernel/fmha_bwd_kernel.hpp#L3073-L3102)、[主 kernel 2000–2024](https://github.com/ROCm/composable_kernel/blob/6ea412f8eb7ee27cc0c976d6952a6d4d3e725901/include/ck_tile/ops/fmha/kernel/fmha_bwd_kernel.hpp#L2000-L2024) |
 
 - `dqdkdv` 对 LSE 和 Delta 使用同一个由 `Lq` 和头数算出的偏移，没有另外的步长参数（反汇编，地址见 [offsets.md](offsets.md)）。`odo` 有自己的 Delta 步长参数。因此单独的 `odo` 可以在定长时把 Delta 写到 PTX 的位置，但 `dqdkdv` 读不到（推断）。
+- `fa2-dot-keep` 的证书用 AITER Triton 的 `_bwd_preprocess`。宿主默认分配不取整的 Delta，位置与上表相同（定长 [gfx950 284–286](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/interface_v2.py#L284-L286)、[gfx942 283–285](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/interface_v2.py#L283-L285)，变长 [gfx950 628](https://github.com/ROCm/aiter/blob/581579ab51ca26ddd4a08a6aa6aa983a78aaf276/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/interface_v2.py#L628)、[gfx942 627](https://github.com/ROCm/aiter/blob/e7d2453f25e5aaeea72a3a40b284ba453e026624/aiter/ops/triton/_triton_kernels/flash_attn_triton_amd/interface_v2.py#L627)）。
 - FA3 预处理的 Delta 步长是任意参数，`odo` 可以直接表达，所以该范围只涉及累加区。
 - 定长且 `Lq` 是 128 的倍数时，FA2 的 Delta 位置与 PTX 相同。累加区的位置在任何长度上都不同。
 - F2-8 与 F3-5 的推荐实现是 CK，F2-9 与 F3-6 非确定性行的推荐实现是 AITER 汇编。两者的累加区在变长时不同，AITER 先排头后排序列，CK 先排序列后排头。命题按各 kernel 自己的布局写，不能把这两个证明直接拼成一次反向。

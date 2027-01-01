@@ -1,4 +1,155 @@
 {
+  "`_bwd_preprocess` 的存储超过 2^31 - 1 字节。页面 bwd-preprocess-storage 在证书仓的分支，合流后删去本条": {
+    "targets": [
+      "gfx950",
+      "gfx942"
+    ],
+    "goals": [
+      "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
+      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
+      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean",
+      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean"
+    ]
+  },
+  "`_bwd_preprocess` 步长超出 32 位的启动尚未证明": {
+    "targets": [
+      "gfx950",
+      "gfx942"
+    ],
+    "goals": [
+      "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
+      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
+      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean",
+      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean"
+    ]
+  },
+  "`_bwd_preprocess` 的每个证书只覆盖选中该代码对象的启动，启动到代码对象的对应由编译器实测得出": {
+    "targets": [
+      "gfx950",
+      "gfx942"
+    ],
+    "goals": [
+      "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
+      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
+      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean",
+      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean"
+    ]
+  },
+  "`dq_convert` 一次只转换一个分片，只接受定长，没有比例参数，偏移不得回绕": {
+    "targets": [
+      "gfx950"
+    ],
+    "goals": [
+      "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_34d799a439/Goal.lean",
+      "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_92dafa3090/Goal.lean",
+      "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_0a3cf1ea0b/Goal.lean",
+      "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_8a6783f887/Goal.lean"
+    ]
+  },
+  "Triton `attn_fwd` 的头数、长度、头维度、比例和选项在编译时固定": {
+    "targets": [
+      "gfx950",
+      "gfx942"
+    ],
+    "goals": [
+      "proofs/FA2/flash_fwd_kernel/b211300add/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_7e0b7a03f1/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_ee82cff400/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm90_865a5c6c44/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/e222ebdbde/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_1baba86277/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_ae8a308958/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm90_7a73229ae3/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/d2d2148642/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_025ad74804/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_ed948d0176/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm90_420008ed0f/Goal.lean"
+    ]
+  },
+  "Triton `attn_fwd` 只接受非负且被 16 整除的步长，每块存储小于 2 GiB": {
+    "targets": [
+      "gfx950",
+      "gfx942"
+    ],
+    "goals": [
+      "proofs/FA2/flash_fwd_kernel/b211300add/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_7e0b7a03f1/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_ee82cff400/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm90_865a5c6c44/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/e222ebdbde/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_1baba86277/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_ae8a308958/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm90_7a73229ae3/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/d2d2148642/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_025ad74804/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_ed948d0176/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm90_420008ed0f/Goal.lean"
+    ]
+  },
+  "Triton `attn_fwd` 在没有可见 key 的行上写 0 或 -∞，forward-lse 页只写了汇编和 CK": {
+    "targets": [
+      "gfx950",
+      "gfx942"
+    ],
+    "goals": [
+      "proofs/FA2/flash_fwd_kernel/e222ebdbde/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_1baba86277/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_ae8a308958/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm90_7a73229ae3/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/d2d2148642/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_025ad74804/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm100_ed948d0176/Goal.lean",
+      "proofs/FA2/flash_fwd_kernel/sm90_420008ed0f/Goal.lean"
+    ]
+  },
+  "Triton `bwd_kernel_fused_noncausal` 的头数和选项在编译时固定，长度、步长、指针被 16 整除，每块存储小于 2 GiB": {
+    "targets": [
+      "gfx950",
+      "gfx942"
+    ],
+    "goals": [
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/cc284c516e/Goal.lean",
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_007c00fefd/Goal.lean",
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_f1c1de48c8/Goal.lean",
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_2547bedbce/Goal.lean",
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_5be3ae0a6d/Goal.lean",
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_c537daee20/Goal.lean",
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_1eb1a555e6/Goal.lean",
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean"
+    ]
+  },
+  "Triton `bwd_kernel_fused_noncausal` 直接写已乘比例的 BF16 dQ，没有累加区和分片": {
+    "targets": [
+      "gfx950",
+      "gfx942"
+    ],
+    "goals": [
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/cc284c516e/Goal.lean",
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_007c00fefd/Goal.lean",
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_f1c1de48c8/Goal.lean",
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_2547bedbce/Goal.lean",
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_5be3ae0a6d/Goal.lean",
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_c537daee20/Goal.lean",
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_1eb1a555e6/Goal.lean",
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean"
+    ]
+  },
+  "Triton 反向的误差命题以概率不超过 1025 / 1024 为前提": {
+    "targets": [
+      "gfx950",
+      "gfx942"
+    ],
+    "goals": [
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/cc284c516e/Goal.lean",
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_007c00fefd/Goal.lean",
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_f1c1de48c8/Goal.lean",
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_2547bedbce/Goal.lean",
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_5be3ae0a6d/Goal.lean",
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_c537daee20/Goal.lean",
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_1eb1a555e6/Goal.lean",
+      "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean"
+    ]
+  },
   "设备前提：近似指令的误差、点积和转换的舍入、非规格化数清零、转置载入": {
     "targets": [
       "gfx950",
@@ -29,10 +180,6 @@
       "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_eb7de73db1/Goal.lean",
       "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_73490b0a0e/Goal.lean",
       "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_82bb0af90f/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean",
       "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_34d799a439/Goal.lean",
       "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_92dafa3090/Goal.lean",
       "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_0a3cf1ea0b/Goal.lean",
@@ -294,10 +441,6 @@
       "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_eb7de73db1/Goal.lean",
       "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_73490b0a0e/Goal.lean",
       "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_82bb0af90f/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean",
       "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/cc284c516e/Goal.lean",
       "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_007c00fefd/Goal.lean",
       "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_f1c1de48c8/Goal.lean",
@@ -342,11 +485,7 @@
       "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_c606f5f821/Goal.lean",
       "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_eb7de73db1/Goal.lean",
       "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_73490b0a0e/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_82bb0af90f/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean",
-      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean"
+      "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_82bb0af90f/Goal.lean"
     ]
   },
   "FP8 前向把 P 量化为 FP8，误差界需要重新核对": {

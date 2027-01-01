@@ -62,11 +62,7 @@
         "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_c606f5f821/Goal.lean",
         "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_eb7de73db1/Goal.lean",
         "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_73490b0a0e/Goal.lean",
-        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_82bb0af90f/Goal.lean",
-        "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
-        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
-        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean",
-        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean"
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_82bb0af90f/Goal.lean"
       ],
       "included": "满足 Flash2.DotOffsetsGfx950 的启动：O、dO 的步长小于 2^31 个元素和 2^32 字节，128 行小于 2^32 字节，Delta 的头偏移加行偏移小于 2^32 字节。",
       "excluded": "其余启动，即上述任一项超出界限。"
@@ -79,11 +75,7 @@
         "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_c606f5f821/Goal.lean",
         "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_eb7de73db1/Goal.lean",
         "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_73490b0a0e/Goal.lean",
-        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_82bb0af90f/Goal.lean",
-        "proofs/FA2/flash_bwd_dot_do_o_kernel/d091f5de45/Goal.lean",
-        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_2f93d3fb32/Goal.lean",
-        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm100_f64cc1f00b/Goal.lean",
-        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_0fe11858d3/Goal.lean"
+        "proofs/FA2/flash_bwd_dot_do_o_kernel/sm90_82bb0af90f/Goal.lean"
       ],
       "included": "满足 Flash2.DotOffsetsGfx942 的启动：O、dO、Delta 各自的序列、头、行偏移之和小于 2^32 字节，步长小于 2^31 个元素和 2^32 字节。",
       "excluded": "其余启动，即上述任一项超出界限。"
