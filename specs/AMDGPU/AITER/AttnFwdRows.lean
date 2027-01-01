@@ -32,7 +32,7 @@ structure VerifiedOutside (free : Dispatch → Memory → ℕ → Prop) (target 
   correct : ∀ firmware L before, S.pre 𝕜 L before →
     ∀ waves (start : Machine L.Group waves), L.Starts S.abi firmware entry before start →
     start.Meets target program (S.access 𝕜 L before) (fun _ => False)
-      (fun after => PostOutside S 𝕜 L before (free L before) after ∧ S.frame 𝕜 L before after) (fun _ _ => True)
+      (fun after => PostOutside S 𝕜 L before (free L before) after ∧ S.frame 𝕜 L before after) (fun _ _ _ => True)
 
 end
 
