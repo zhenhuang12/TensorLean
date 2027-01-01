@@ -1,6 +1,8 @@
 import AMDGPU.AITER.DqConvertCompose
 import AMDGPU.AITER.DqConvertCorrect
 import AMDGPU.Semantics.FloatOpsSpec
+import AMDGPU.Shared.AddressServed
+import AMDGPU.Shared.LayoutServed
 
 /-!
 Expected statements for the six declarations that each `Goal.lean` of FA2's
@@ -12,7 +14,7 @@ Expected statements for the six declarations that each `Goal.lean` of FA2's
 | `DLF.dlf_all_ctas` | `Terminates` |
 | `Structural.all_structural` | `WritesLand` |
 | `Concrete.sgrid_frame_and_footprint` | `FrameAndFootprint` |
-| `Functional.final_values` | `FinalValues` |
+| `Functional.final_values` | `FinalValuesFlushed` |
 | `Numerics.write_fits` | `WriteErrorsFit` |
 
 The launches are those of `Pre`: one split, sequences of one length, BF16 and head sizes above 96 up
@@ -83,6 +85,9 @@ def FinalValues (convert : Word → BitVec 16) : Prop :=
         m.global (a.dq.toNat + x.storeExact b h i + 2 * d + 1) ++
           m.global (a.dq.toNat + x.storeExact b h i + 2 * d) =
           convert (start.global.read (a.accumulator.toNat + x.loadExact b h i + 4 * d))
+
+/-- `FinalValues` with the conversion of `target`, which flushes subnormal operands. -/
+def FinalValuesFlushed : Prop := FinalValues target words descriptor (bf16Flushed target)
 
 /-- Every number of the accumulator that BF16 can hold after rounding. -/
 def InRange (x : Input) (a : Args) (memory : Memory) : Prop :=

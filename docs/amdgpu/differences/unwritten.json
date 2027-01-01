@@ -554,5 +554,19 @@
       "AITER/fmha_fwd_hd128_fp8",
       "AITER/fmha_fwd_hd128_fp8_group"
     ]
+  },
+  "PTX 的 all_structural 还陈述视图形式、输出位置、读取落点、唯一写者和元素写全，AMD 的对应命题只陈述写入落在 dQ 的一行内": {
+    "targets": [
+      "gfx950"
+    ],
+    "goals": [
+      "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_34d799a439/Goal.lean",
+      "proofs/FA2/flash_bwd_convert_dq_kernel/sm100_92dafa3090/Goal.lean",
+      "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_0a3cf1ea0b/Goal.lean",
+      "proofs/FA2/flash_bwd_convert_dq_kernel/sm90_8a6783f887/Goal.lean"
+    ],
+    "kernels": [
+      "AITER/fmha_bwd_hd128_dq_convert_bf16"
+    ]
   }
 }

@@ -1,5 +1,10 @@
+import AMDGPU.AITER.BwdPreprocessSelect
 import AMDGPU.AITER.BwdPreprocessSource
+import AMDGPU.AITER.BwdPreprocessStorage
 import AMDGPU.Reconstruct.Numerics.DotProductSpec
+import AMDGPU.Shared.AddressServed
+import AMDGPU.Shared.LayoutServed
+import AMDGPU.Shared.StorageServed
 
 /-!
 Expected statements for the six declarations that each `Goal.lean` of FA2's
@@ -62,7 +67,8 @@ def Terminates : Prop :=
         ∃ m', Machine.Reachable program m m' ∧ m'.Finished
 
 /-- Every four bytes of a global store or atomic stay inside one active `Delta` entry. A 4-byte one is
-therefore at the entry's exact address. The index does not wrap at 32 bits, which is what goes wrong in FlashAttention issue 3162. -/
+therefore at the entry's exact address. The index does not wrap at 32 bits, which is what goes wrong in
+FlashAttention issue 3162. -/
 def WritesLand : Prop :=
   EveryLaunch target words descriptor kernargs num_warps shared
     fun program grid a _ start => ∀ m, Machine.Reachable program start m →

@@ -808,6 +808,7 @@ def run_case(name, target, result_path):
         environment["repository"] = "Dao-AILab/flash-attention"
         environment["revision"] = FLASH_ATTENTION
         environment["revision_method"] = "git-head"
+        environment["verified_revision"] = FLASH_ATTENTION
         checkout = checkout_record(
             "flash_attn", "csrc/composable_kernel", FLASH_ATTENTION
         )
@@ -988,8 +989,7 @@ def check_directory(directory):
     _, _, expected, entry = CASES[data["case"]]
     if data["entry"] != entry or data["target_id"].split(":")[0] != data["target"]:
         raise ValueError("unexpected target or entry")
-    if data["revision_method"] != "git-head":
-        raise ValueError("source revision is not verified")
+    capture_paths.check_revision(data, {"git-head"})
     if SINGLE_TARGET.get(data["case"], data["target"]) != data["target"]:
         raise ValueError("this case does not exist on the target")
     if data["revision"] != REVISIONS.get(data["case"], data["revision"]):

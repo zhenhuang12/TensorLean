@@ -69,7 +69,7 @@ gfx942 的 LDS 地址寄存器没有逐个跟踪。
 | `dlf_all_ctas` | `Goal.Terminates` |
 | `all_structural` | `Goal.WritesLand` |
 | `sgrid_frame_and_footprint` | `Goal.FrameAndFootprint` |
-| `final_values` | `Goal.FinalValues` |
+| `final_values` | `Goal.FinalValuesFlushed` |
 | `write_fits` | `Goal.WriteErrorsFit` |
 
 `WriteErrorsFit` 说明累加区的数在 BF16 可表示范围内时，`ConvertsTo` 成立，因此 gfx950 定长对象满足 `compose_expected` 的转换义务。gfx950 定长的 `storeOffset`、`loadOffset` 不再是未经证明的转写，`Internal/Addresses.lean` 从指令推出相同的地址。变长对象和 gfx942 对象仍依赖手工转写。
@@ -126,7 +126,7 @@ MI300X，GPU 7，直接加载原始代码对象。数据为小整数，不检验
 | 1 × 131072 × 128 | 1074266112 / 2147483648 | 1048576 |
 | 2 × 131072 × 128 | 3221749760 / 4294967296 | 2097152 |
 
-gfx950 尚无实测。dccs 拒绝分配 MI355 分区，crusoe 两次查询均无空闲节点。
+gfx950 的这些边界尚无实测，只有 [固定输入的采集](capture-paths.md#带-verified_revision-的采集)。dccs 拒绝分配 MI355 分区，crusoe 两次查询均无空闲节点。
 
 ## CK `FmhaBwdConvertQGradKernel`
 
