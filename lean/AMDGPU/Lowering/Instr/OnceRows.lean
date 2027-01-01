@@ -10,7 +10,7 @@ open F32 (signed)
 
 /-! ### Steps -/
 
-def sumSteps (target : Target) (temp p : Nat) : List LaneStep :=
+def onceSumSteps (target : Target) (temp p : Nat) : List LaneStep :=
   let read (register : Nat) : FSrc64 := ⟨.vgpr register, false⟩
   let minus (register : Nat) : FSrc64 := ⟨.vgpr register, true⟩
   let zero : FSrc64 := ⟨.scalar (.lit 0), false⟩
@@ -38,15 +38,15 @@ theorem either_bit (a b : Bool) : (if b then 1 else if a then 1 else 0 : Word) =
 
 set_option maxHeartbeats 1600000 in
 theorem sum_code (target : Target) (temp p : Nat) (r : Regs) (free : p + 2 ≤ execReg) :
-    LanesLeave ((sumSteps target temp p).map LaneStep.instr) r ((List.range 14).map (temp + ·)) [p, p + 1] fun r' lane =>
+    LanesLeave ((onceSumSteps target temp p).map LaneStep.instr) r ((List.range 14).map (temp + ·)) [p, p + 1] fun r' lane =>
       let product := F64Op.mul.eval target (r.vsrc64 lane (.vgpr temp)) (r.vsrc64 lane (.vgpr (temp + 8))) 0
       let other := r.vsrc64 lane (.vgpr (temp + 10))
       r'.vsrc64 lane (.vgpr temp) = F64Op.add.eval target product other 0 ∧
       (r'.vgpr (temp + 12))[lane] = (if sumAbove target product other then 1 else 0) ∧
       (r'.vgpr (temp + 13))[lane] = (if sumBelow target product other then 1 else 0) := by
   have bit (r : Regs) (lane : Fin 64) : (viewOf r [p] lane).bit p = r.mask p lane := by simp [viewOf]
-  obtain ⟨r', run, active, idle, keeps⟩ := lanes_run [p] ⟨by simp; omega, by simp⟩ (sumSteps target temp p) (by
-    simp only [sumSteps, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq, LaneStep.pairs,
+  obtain ⟨r', run, active, idle, keeps⟩ := lanes_run [p] ⟨by simp; omega, by simp⟩ (onceSumSteps target temp p) (by
+    simp only [onceSumSteps, List.mem_cons, List.not_mem_nil, or_false, forall_eq_or_imp, forall_eq, LaneStep.pairs,
       false_imp_iff, implies_true, and_true]
     refine ⟨?_, ?_, ?_, ?_, ?_, select_valid _ _ _ _ _ (fun r lane => ?_), ?_, select_valid _ _ _ _ _ (fun r lane => ?_), ?_,
       select_valid _ _ _ _ _ (fun r lane => ?_), ?_, select_valid _ _ _ _ _ (fun r lane => ?_)⟩
@@ -59,17 +59,17 @@ theorem sum_code (target : Target) (temp p : Nat) (r : Regs) (free : p + 2 ≤ e
     have second := congrArg (fun view => view.word (temp + 12)) view
     have third := congrArg (fun view => view.word (temp + 13)) view
     refine ⟨first.trans ?_, second.trans ?_, third.trans ?_⟩ <;>
-      simp only [sumSteps, runLanes, List.foldl, LaneStep.apply, LaneView.pair, ite_true, ite_false, Nat.add_assoc,
+      simp only [onceSumSteps, runLanes, List.foldl, LaneStep.apply, LaneView.pair, ite_true, ite_false, Nat.add_assoc,
         Nat.reduceAdd, Nat.add_left_cancel_iff, Nat.reduceEqDiff, Nat.add_eq_left, Nat.left_eq_add, OfNat.ofNat_ne_zero,
         OfNat.zero_ne_ofNat, zero_ne_one, one_ne_zero, pair_code, either_bit]
     all_goals rfl
   · intro index member
-    simp only [sumSteps, List.flatMap_cons, List.flatMap_nil, LaneStep.words, List.append_nil, List.mem_append, List.mem_cons,
+    simp only [onceSumSteps, List.flatMap_cons, List.flatMap_nil, LaneStep.words, List.append_nil, List.mem_append, List.mem_cons,
       List.not_mem_nil, or_false, List.nil_append] at member
     rw [mem_block]
     omega
   · intro index member
-    simp only [sumSteps, List.flatMap_cons, List.flatMap_nil, LaneStep.pairs, List.append_nil, List.nil_append,
+    simp only [onceSumSteps, List.flatMap_cons, List.flatMap_nil, LaneStep.pairs, List.append_nil, List.nil_append,
       List.cons_append, List.mem_cons, List.not_mem_nil, or_false] at member ⊢
     omega
 
