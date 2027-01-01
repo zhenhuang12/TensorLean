@@ -1,6 +1,6 @@
 import AMDGPU.Lowering.Instr.PollSpec
-import AMDGPU.Reconstruct.NumberedCodeSpec
 import AMDGPU.Reconstruct.TensorAllocSpec
+import AMDGPU.Reconstruct.WordCodeSpec
 
 /-! Expected statements for `tcgen05.alloc`, `tcgen05.dealloc` and `tcgen05.relinquish_alloc_permit` with `.cta_group::2`, which a warp of each
 CTA of a pair does together.
@@ -43,15 +43,14 @@ structure Apart : Prop where
   words : ∀ place ∈ [c.ask, c.answer, c.columns], place < 2 ^ 64
   places : [c.ask, c.answer, c.columns].Pairwise fun a b => a + 4 ≤ b ∨ b + 4 ≤ a
 
+/-- The registers of the code for single words. -/
+def word : WordRegs := ⟨c.blank, c.addr, c.old, c.t, c.want⟩
+
 /-- `addr` gets the address of a word. -/
-def aim (place : Nat) : List Instr :=
-  [.vop1 .mov c.addr (.scalar (.lit (BitVec.ofNat 32 place))), .vop1 .mov (c.addr + 1) (.scalar (.lit (BitVec.ofNat 32 (place / 2 ^ 32))))]
+def aim (place : Nat) : List Instr := c.word.aim .global place
 
 /-- Wait until the word is at least `want`. -/
-def turn : List Instr :=
-  [.atomic .add (some c.old) (.global c.addr 0) c.blank 0, waitAll] ++ [.readfirstlane c.t c.old, .scmp .ltU32 (.reg c.t) (.reg c.want)]
-
-def Awaits (program : Program) (place pc stop : Nat) : Prop := ∃ top, PlacedAt program pc (c.aim place) top ∧ LoopAt program top c.turn stop
+def Awaits (program : Program) (place pc stop : Nat) : Prop := c.word.Waits program place pc stop
 
 /-- Store the column in the SGPR `from'` to the address in LDS. -/
 def deliver (from' : Nat) : List Instr := [.vop1 .mov c.fresh (.scalar (.reg from'))] ++ [.atomic .swap none (.lds c.target 0) c.fresh 0, waitAll]
@@ -99,9 +98,6 @@ structure PairStep (c : PairRegs) (op : AllocOp) (run : Nat → Machine Group wa
   other : op ≠ .relinquish → ∀ byte, byte < c.columns ∨ c.columns + 4 ≤ byte → (run (t + 1)).global byte = (run t).global byte
   both : op ≠ .relinquish → ∀ live, Columns live (columnWord (run t) c.columns) → (op = .dealloc → ∀ rank, (held, n) ∈ live rank) →
     ∃ live', op.Does n held first live live' ∧ Columns live' (columnWord (run (t + 1)) c.columns)
-
-/-- A word of 4 bytes at a place of one of the spaces. -/
-def WordAt (space : Space) (place : Nat) (space' : Space) (byte : Nat) : Prop := space' = space ∧ place ≤ byte ∧ byte < place + 4
 
 /-- What the two warps may assume of each other and of all others. Until the leader is past the operation, only the leader writes `answer` and its
 target. Until the follower is past it, only the follower writes `ask` and its target. Neither of the two words ever decreases, and before the

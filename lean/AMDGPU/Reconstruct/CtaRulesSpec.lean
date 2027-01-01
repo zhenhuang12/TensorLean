@@ -1,11 +1,17 @@
+import AMDGPU.Lowering.Instr.ArriveRowSpec
 import AMDGPU.Lowering.Instr.AsyncCopySpec
 import AMDGPU.Lowering.Instr.BarRowSpec
+import AMDGPU.Lowering.Instr.ClusterRowsSpec
 import AMDGPU.Lowering.Instr.CopyGroupsSpec
 import AMDGPU.Lowering.Instr.TensorRowSpec
 import AMDGPU.Lowering.Instr.WarpBarrierSpec
 import AMDGPU.Lowering.Instr.WarpProductSpec
 import AMDGPU.Reconstruct.HandOffSpec
+import AMDGPU.Reconstruct.NumberedCodeSpec
+import AMDGPU.Reconstruct.PipelineMixedWorkSpec
+import AMDGPU.Reconstruct.RemoteCodeSpec
 import AMDGPU.Reconstruct.StepRulesSpec
+import AMDGPU.Reconstruct.TensorPairSpec
 import AMDGPU.Semantics.MachineSpec
 
 /-! Expected statements for `CTAState` and `CTAStep`: what stands for each part of the state of a CTA, and for each rule.
@@ -14,8 +20,9 @@ The ISA has no mbarrier, no numbered barrier and no copy engine. Their state is 
 sequences of instructions. Each field names the declaration of PTX that it is about. The fields are about the interleaved machine, with any
 steps of other waves in between, unless they are about numbers alone.
 
-Three parts of the state have no sequence yet and no field here: the allocator of tensor memory with its pairs of CTAs (`tmemLive`,
-`tmemClosed`, `pairHalves`), and `clcFailed`, which only marks programs that PTX leaves undefined. -/
+These statements are not those of PTX. A sequence stands for an instruction only for programs that use it as its statement asks: one lane acts for a
+warp that is alone in its wave, and a copy between two workgroups needs code in both. `clcFailed` has no field. It only marks programs that PTX leaves
+undefined. The differences are listed by row in `docs/amdgpu/evidence/machine-rows.md`. -/
 
 namespace AMDGPU.Pipeline
 
@@ -39,8 +46,15 @@ structure CtaStateRow (Group : Type) [DecidableEq Group] (waves : Nat) : Prop wh
   /-- `bars` with a thread count, and without. -/
   bars : NamedBarrierExpected
   barsAll : WarpBarrierExpected
+  /-- `tmemLive`: the live allocations of two CTAs in one word of global memory. `relinquish` leaves it, so `tmemClosed` has no counterpart. -/
+  columns : ColumnsExpected
   /-- `clusterGen`, `clusterWarps`, `clusterArrival`: the rounds of the cluster barrier in one global counter. -/
   cluster : RoundsExpected
+  /-- `Launch.rankOf` and the other cluster registers, and the addresses of `mapa`. -/
+  clusterRank : ClusterRankExpected
+  clusterRegister : ClusterRegisterExpected
+  clusterCount : ClusterCountExpected Group waves
+  mapa : MapaExpected
   /-- `tmem`: each element of an accumulator has its own place in the registers. -/
   tmem : TileHolderExpected
   /-- `Status.exited`: a wave that has ended has nothing outstanding and never changes. -/
@@ -57,12 +71,31 @@ structure CtaStepRow (Group : Type) [DecidableEq Group] (waves : Nat) : Prop whe
   barRow : BarRowExpected Group waves
   /-- `barFire` with a thread count: arrivals in turn, each of which may end the round. -/
   barCount : NamedArrivalsExpected
+  /-- `barFire` without a count: the code of the arrival, of the end of a warp, of the wait, and of all of `barrier.sync`. -/
+  barArrive : ArriveCodeExpected Group waves
+  barLeave : LeaveCodeExpected Group waves
+  barWait : WaitCodeExpected Group waves
+  barSync : NumberedBarrierExpected Group waves
   /-- `clusterFire`: a workgroup arrives in one step, and passes the wait only after all have arrived. -/
   clusterArrive : ArriveExpected Group waves
   clusterFire : PollExpected Group waves
   /-- `thread` for `mbarrier.arrive` and `mbarrier.try_wait`. -/
   arrive : ArriveRowExpected Group waves
   test : TestRowExpected Group waves
+  /-- `completeTx` after the bytes are in memory, where the arrival was announced before. -/
+  announced : AnnouncedArrivalExpected Group waves
+  /-- `s_barrier` and polling in one program. -/
+  mixed : MixedPassedExpected
+  mixedSeparate : MixedSeparateExpected
+  mixedEnds : MixedEndsExpected
+  mixedPolls : MixedPollsExpected
+  sections : SectionsExpected
+  sectionsEnd : SectionsEndExpected
+  sectionsReady : SectionsReadyExpected
+  /-- `allocOp` for one CTA, and for a pair with its two halves. -/
+  alloc : AllocExpected Group waves
+  dealloc : DeallocExpected Group waves
+  paired : PairedExpected Group waves
   /-- Any number of arrivals and waits of any waves: an execution of the machine is a sequence of the rules of PTX. -/
   rules : StepRulesExpected
   enabled : EnabledExpected
@@ -82,7 +115,8 @@ structure CtaStepRow (Group : Type) [DecidableEq Group] (waves : Nat) : Prop whe
   `cpAsyncArrive` and `tcCommit` too. -/
   handOff : HandOffExpected
   owned : OwnedExpected
-  /-- `asyncComplete` for `smemCopy`, through global memory. -/
+  /-- `asyncComplete` for `smemCopy`, through global memory: the code of both workgroups, and the rules for waves that do so repeatedly. -/
+  smemCopy : RemoteCopyExpected Group waves
   remote : RemoteExpected
   addZero : AddZeroExpected
   /-- `CTAGoesWrong`: with a plan no phase gets too many arrivals, and no two waves have conflicting operations outstanding. -/

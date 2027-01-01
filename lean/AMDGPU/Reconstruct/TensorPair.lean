@@ -1,5 +1,6 @@
 import AMDGPU.Reconstruct.TensorAlloc
 import AMDGPU.Reconstruct.TensorPairSpec
+import AMDGPU.Reconstruct.WordCode
 
 /-! Proofs for the operations of the allocator that two warps do together. -/
 
@@ -33,100 +34,27 @@ theorem Ready.keep {r r' : Regs} {n round target : Nat} {vregs sregs : List Nat}
   · rw [keeps.2 _ fun member => apart.want (scalar member)]
     exact ready.want
 
-theorem aim_run (place : Nat) (small : place < 2 ^ 64) (r : Regs) (single : Single r lane) :
-    ∃ r', Run (c.aim place) r r' ∧ wordPlace .global r' c.addr lane = place ∧ Keeps r r' [c.addr, c.addr + 1] [] := by
-  obtain ⟨r₁, run₁, writes₁, keeps₁⟩ := mov_literal c.addr (BitVec.ofNat 32 place) r
-  obtain ⟨r₂, run₂, writes₂, keeps₂⟩ := mov_literal (c.addr + 1) (BitVec.ofNat 32 (place / 2 ^ 32)) r₁
-  refine ⟨r₂, run₁.append run₂, ?_, keeps₁.append keeps₂⟩
-  have low := single.writes writes₁
-  have high := (single.keep keeps₁ (by simp)).writes writes₂
-  have low₂ : (r₂.vgpr c.addr)[lane] = BitVec.ofNat 32 place := (keeps₂.lane _ (by simp) lane).trans low
-  change ((r₂.vgpr (c.addr + 1))[lane] ++ (r₂.vgpr c.addr)[lane]).toNat = place
-  rw [high, low₂, BitVec.toNat_append, BitVec.toNat_ofNat, BitVec.toNat_ofNat, Nat.mod_eq_of_lt (a := place / 2 ^ 32) (by omega),
-    Nat.shiftLeft_eq, Nat.mul_comm, ← Nat.two_pow_add_eq_or_of_lt (Nat.mod_lt _ (by decide)), Nat.mul_comm]
-  omega
+theorem word_apart (apart : c.Apart) : c.word.Apart := by
+  have old := apart.alloc.kept c.old (by simp [AllocRegs.vector])
+  refine ⟨?_, ?_, fun same => apart.want ?_, apart.alloc.below _ (by simp [PairRegs.word, AllocRegs.scalar])⟩
+  · simpa [PairRegs.word] using old
+  · simpa [PairRegs.word] using ⟨apart.blank.1.symm, apart.blank.2.symm⟩
+  · rw [show c.want = c.t from same]
+    simp [AllocRegs.scalar]
 
-theorem place_keep {r r' : Regs} {addr : Nat} {vregs sregs : List Nat} (keeps : Keeps r r' vregs sregs) (low : addr ∉ vregs) (high : addr + 1 ∉ vregs) :
-    wordPlace .global r' addr lane = wordPlace .global r addr lane := by
-  simp only [wordPlace, keeps.1 _ low, keeps.1 _ high]
+theorem aim_run (place : Nat) (small : place < 2 ^ 64) (r : Regs) (single : Single r lane) :
+    ∃ r', Run (c.aim place) r r' ∧ wordPlace .global r' c.addr lane = place ∧ Keeps r r' [c.addr, c.addr + 1] [] :=
+  WordRegs.aim_run (c := c.word) .global place small r single
 
 /-- The wait. The register `t` has the value of the word that ended it, which was seen at step `seen`. -/
 theorem awaits {place pc stop k n round target : Nat} (apart : c.Apart) (small : place < 2 ^ 64) (placed : c.Awaits program place pc stop)
-    (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live own g i run k)
-    (outside : ∀ byte, own .global byte → byte < place ∨ place + 4 ≤ byte) (rests : Rests g i pc (run k))
+    (steps : ∀ k, (run k).Step program (run (k + 1))) (alone : Alone live own g i run k) (rests : Rests g i pc (run k))
     (ready : c.Ready ((run k).wave g i).regs lane n round target) :
     Course program g i run k stop (fun m => Stay live own g run k m) (∃ reached, ∀ j, reached ≤ j → 512 * (round + 1) ≤ counter (run j) place) fun m =>
       Rests g i stop (run m) ∧ Stay live own g run k m ∧ Keeps ((run k).wave g i).regs ((run m).wave g i).regs [c.addr, c.addr + 1, c.old] [c.t] ∧
       ∃ seen, k ≤ seen ∧ seen < m ∧ 512 * (round + 1) ≤ counter (run seen) place ∧
-        (((run m).wave g i).regs.sgpr c.t).toNat = counter (run seen) place := by
-  obtain ⟨top, aim, branch, offset, size, body, fetch, back, rfl⟩ := placed
-  have low := body.rises
-  have temporaries : [c.addr, c.addr + 1, c.old] ⊆ c.vector ∧ [c.t] ⊆ c.toAllocRegs.scalar := by simp [PairRegs.vector, AllocRegs.scalar]
-  obtain ⟨r₁, line, here, keeps₁⟩ := aim_run (c := c) place small ((run k).wave g i).regs ⟨ready.one⟩
-  have old : c.old ≠ c.addr ∧ c.old ≠ c.addr + 1 := by
-    have := apart.alloc.kept c.old (by simp [AllocRegs.vector])
-    exact this.2
-  let late (j : Nat) : Prop := ∀ j', j ≤ j' → 512 * (round + 1) ≤ counter (run j') place
-  let state (j : Nat) : Prop := Rests g i top (run j) ∧ Stay live own g run k j ∧ wordPlace .global ((run j).wave g i).regs c.addr lane = place ∧
-    Keeps ((run k).wave g i).regs ((run j).wave g i).regs [c.addr, c.addr + 1, c.old] [c.t]
-  refine Course.append ((Course.line line steps alone aim rests rfl).weaken (fun _ _ there => there) fun _ _ kept => kept)
-    (by omega) fun k₁ after₁ there => ?_
-  obtain ⟨rests₁, regs₁, kept₁⟩ := there
-  rw [← regs₁] at here keeps₁
-  refine (Course.loop (late := late) (state := state) (fun j after there => ?_) ⟨rests₁, kept₁, here, keeps₁.mono (by simp) (by simp)⟩).weaken
-    (fun _ _ there => there) (fun _ _ kept => kept) fun ⟨reached, all⟩ => ⟨reached, fun j from_ j' later => all j' (from_.trans later)⟩
-  obtain ⟨rests₂, kept₂, here₂, keeps₂⟩ := there
-  have ready₂ := ready.keep apart keeps₂ temporaries.1 temporaries.2
-  obtain ⟨middle, atom, compare⟩ := body.split
-  have low' := compare.rises
-  refine Course.append ((Course.apart (space := .global) (data := c.blank) (compare := 0) (op := .add) (dst := some c.old) steps
-    (alone.later (by omega)) atom rests₂ ready₂.one here₂ outside).weaken (fun _ _ there => there) fun _ _ kept => kept₂.trans kept)
-    (by omega) fun k₃ after₃ there => ?_
-  obtain ⟨rests₃, kept₃, seen, from_, before, -, look, regs₃⟩ := there
-  have keeps₃ := look.keeps
-  have value := look.old _ rfl
-  rw [← regs₃] at keeps₃ value
-  have all₃ := (keeps₂.append keeps₃).mono (v' := [c.addr, c.addr + 1, c.old]) (s' := [c.t]) (by clear * -; intro x; simp) (by simp)
-  have ready₃ := ready.keep apart all₃ temporaries.1 temporaries.2
-  have here₃ : wordPlace .global ((run k₃).wave g i).regs c.addr lane = place := by
-    exact (place_keep keeps₃ (by simpa using old.1.symm) (by simpa using old.2.symm)).trans here₂
-  obtain ⟨r₄, run₄, value₄, keeps₄⟩ := lane_step c.t c.old ((run k₃).wave g i).regs lane ready₃.one
-  obtain ⟨r₅, run₅, flag, keeps₅⟩ := scalar_compare .ltU32 (.reg c.t) (.reg c.want) r₄
-  have kept₃ := kept₂.trans kept₃
-  refine Course.append ((Course.line (run₄.append run₅) steps (alone.later (by omega)) compare rests₃ rfl).weaken (fun _ _ there => there)
-    fun _ _ kept => kept₃.trans kept) (by omega) fun k₅ after₅ there => ?_
-  obtain ⟨rests₅, regs₅, kept₅⟩ := there
-  have kept₅ := kept₃.trans kept₅
-  refine (Course.branch steps (alone.later (by omega)) fetch rests₅).weaken (fun m after₆ there => ?_) fun _ _ kept => kept₅.trans kept
-  obtain ⟨later, rests₆, regs₆, kept₆⟩ := there
-  have kept₆ := kept₅.trans kept₆
-  have wantT : c.want ≠ c.t := fun same => apart.want (by rw [same]; simp [AllocRegs.scalar])
-  have t₅ : ((run m).wave g i).regs.sgpr c.t = (run seen).global.read place := by
-    rw [regs₆, regs₅, keeps₅.2 _ (by simp), value₄, value]
-    rfl
-  have all₅ := (all₃.append (keeps₄.append keeps₅)).mono (v' := [c.addr, c.addr + 1, c.old]) (s' := [c.t]) (by clear * -; intro x; simp)
-    (by clear * -; intro x; simp)
-  rw [← regs₅, ← regs₆] at all₅
-  have want : (r₄.sgpr c.want).toNat = 512 * (round + 1) := by rw [keeps₄.2 _ (by simpa using wantT)]; exact ready₃.want
-  have flag' : ((run k₅).wave g i).regs.scc = true ↔ counter (run seen) place < 512 * (round + 1) := by
-    rw [regs₅, flag]
-    change BitVec.ult (r₄.sgpr c.t) (r₄.sgpr c.want) = true ↔ _
-    rw [ult_nat, want, value₄, value]
-    rfl
-  refine ⟨by omega, ?_⟩
-  cases scc : ((run k₅).wave g i).regs.scc with
-  | false =>
-    rw [scc] at rests₆ flag'
-    refine .inl ⟨rests₆, kept₆, all₅, seen, by omega, by omega, ?_, congrArg BitVec.toNat t₅⟩
-    exact Nat.not_lt.mp fun less => absurd (flag'.mpr less) (by decide)
-  | true =>
-    rw [scc] at rests₆
-    refine .inr ⟨⟨by rw [← back]; exact rests₆, kept₆, ?_, all₅⟩, fun late' => ?_⟩
-    · rw [regs₆, regs₅]
-      exact (place_keep (keeps₄.append keeps₅) (by simp) (by simp)).trans here₃
-    · have := flag'.mp scc
-      have := late' seen (by omega)
-      omega
+        (((run m).wave g i).regs.sgpr c.t).toNat = counter (run seen) place :=
+  WordRegs.waits (c := c.word) (word_apart apart) small placed steps alone rests ⟨ready.one, ready.blank⟩ ready.want
 
 /-- The store of the column to LDS. The bytes of `own` in global memory stay. -/
 theorem delivers {source pc stop k target : Nat} (apart : c.Apart) (placed : PlacedAt program pc (c.deliver source) stop)
@@ -325,7 +253,7 @@ theorem leads {op : AllocOp} {pc stop k n held round target : Nat} (apart : c.Ap
     | relinquish => exact doing.rises
   have rise₂ := answer.rises
   have rise₃ := closing.rises
-  refine Course.append ((awaits apart askSmall wait steps alone (two_apart (by omega)) rests ready).weaken (fun _ _ there => there)
+  refine Course.append ((awaits apart askSmall wait steps alone rests ready).weaken (fun _ _ there => there)
     (fun m _ kept lives => .inl (early m kept lives)) And.left) (by omega) fun k₁ after₁ there => ?_
   obtain ⟨rests₁, kept₁, keeps₁, seen, from₁, before₁, came, -⟩ := there
   have sub₁ : [c.addr, c.addr + 1, c.old] ⊆ c.vector ∧ [c.t] ⊆ c.toAllocRegs.scalar := by simp [PairRegs.vector, AllocRegs.scalar]
@@ -452,7 +380,7 @@ theorem follows {known : Prop} {op : AllocOp} {middle last stop k n round target
   have owns := two_global c.ask target
   have rise := closing.rises
   obtain ⟨top, aim, branch, offset, size, body, fetch, back, last'⟩ := id wait
-  refine Course.append ((awaits apart (apart.words _ (by simp)) wait steps alone (two_apart (by omega)) rests ready).weaken (fun _ _ there => there)
+  refine Course.append ((awaits apart (apart.words _ (by simp)) wait steps alone rests ready).weaken (fun _ _ there => there)
     fun _ _ _ => trivial) rise fun k₁ after₁ there => ?_
   obtain ⟨rests₁, kept₁, keeps₁, seen, from₁, before₁, came, value⟩ := there
   have ask' : known → Lives live k k₁ → counter (run seen) c.ask ≤ 512 * (round + 1) := fun is lives => by
