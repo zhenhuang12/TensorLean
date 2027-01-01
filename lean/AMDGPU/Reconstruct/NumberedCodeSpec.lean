@@ -1,12 +1,13 @@
-import AMDGPU.Lowering.Instr.ArriveRowSpec
 import AMDGPU.Lowering.Instr.WarpBarrierSpec
+import AMDGPU.Reconstruct.WordCodeSpec
 
 /-! Expected statements for the code of `barrier.sync id` and `barrier.arrive id` without a thread count.
 
-Each warp has a word of LDS, as in `WarpBarrierExpected`. A warp that arrives looks at the words of all warps, one after the other. If none is
-below its own, its last round is over and it adds 1 to its word. Else it has arrived in this round before, and its word stays. Then it waits
-until each word is at least its own. A warp that ends first sets all bits of its word. All looks are atomic operations, so they
-do not race with the changes.
+Each warp has a word of LDS: twice the number of rounds in which the warp has arrived, plus 1 once the warp has ended. The words may wrap. A
+warp is behind another if it has not ended and its number is smaller, which the code sees from the sign of the difference of the two words. A warp
+that arrives looks at the words of all warps, one after the other. If none is behind it, its last round is over and it adds 2 to its word. Else it has
+arrived in this round before, and its word stays. Then it waits until no warp is behind it. All looks are atomic operations, so they do not race with
+the changes.
 
 One lane acts for the warp, which is alone in its wave. -/
 
@@ -14,150 +15,173 @@ namespace AMDGPU.Lowering.Rows
 
 variable {Group : Type} [DecidableEq Group] {waves : Nat}
 
-/-- VGPRs: `blank` holds 0, `value` and `addr` are temporaries. SGPRs: `mine` gets the word of the warp, `low` and `s` are temporaries. The
+/-! ### Numbers of rounds -/
+
+/-- No warp that is still there has a smaller number. -/
+def AllAt (warps : Nat) (over : Nat → Prop) (level : Nat → Nat) (ticket : Nat) : Prop := ∀ other < warps, over other ∨ ticket ≤ level other
+
+/-- The number of a warp after it arrives. If the round of its last arrival is still open, it has arrived in this round before, and
+arriving twice changes nothing. -/
+noncomputable def arriveLevel (warps : Nat) (over : Nat → Prop) (level : Nat → Nat) (warp : Nat) : Nat :=
+  open Classical in if AllAt warps over level (level warp) then level warp + 1 else level warp
+
+/-- The numbers stand for the barrier. -/
+structure LevelsStand (warps : Nat) (round : WarpRound) (over : Nat → Prop) (level : Nat → Nat) : Prop where
+  live : ∀ warp < warps, warp ∉ round.ended → ¬over warp ∧ level warp = if warp ∈ round.arrived then round.number + 1 else round.number
+  ended : ∀ warp < warps, warp ∈ round.ended → over warp
+  opened : ¬round.Done warps
+
+/-- For any number of rounds. All numbers begin with 0. An arrival and the end of a warp each change what belongs to the warp. A warp that has arrived
+and then has the number `ticket` finds no warp behind it exactly when the round of its arrival has ended. Until then the numbers of all warps
+that are still there differ from `ticket` by at most 1. -/
+def BarrierLevelsExpected : Prop :=
+  ∀ (warps : Nat), 0 < warps →
+    LevelsStand warps {} (fun _ => False) (fun _ => 0) ∧
+    ∀ (round : WarpRound) (over : Nat → Prop) (level : Nat → Nat), LevelsStand warps round over level → ∀ warp < warps, warp ∉ round.ended →
+      LevelsStand warps (round.arrive warps warp) over (Function.update level warp (arriveLevel warps over level warp)) ∧
+      LevelsStand warps (round.exit warps warp) (fun other => over other ∨ other = warp) level ∧
+      arriveLevel warps over level warp = round.number + 1 ∧
+      ∀ ticket ≤ round.number + 1, (ticket = round.number + 1 → round.arrived ≠ []) →
+        (AllAt warps over level ticket ↔ ticket ≤ round.number) ∧
+          (round.number ≤ ticket → ∀ other < warps, ¬over other → level other ≤ ticket + 1 ∧ ticket ≤ level other + 1)
+
+/-! ### The code -/
+
+/-- `blank`, `addr`, `value` and `t` as in `WordRegs`. The SGPR `want` gets the word of the warp, and `low` and `flag` are temporaries. The
 words start at the constant `base`. -/
-structure WarpRegs where
-  blank : Nat
-  value : Nat
-  addr : Nat
-  mine : Nat
+structure WarpRegs extends WordRegs where
   low : Nat
-  s : Nat
+  flag : Nat
   base : Nat
 
 namespace WarpRegs
 
-structure Apart (c : WarpRegs) : Prop where
-  value : c.value ≠ c.blank
-  addr : c.addr ≠ c.blank
-  words : c.value ≠ c.addr
-  high : c.value ≠ c.addr + 1
-  mine : c.mine < execReg
-  low : c.low < execReg
-  s : c.s < execReg
-  mineLow : c.mine ≠ c.low
-  mineS : c.mine ≠ c.s
-  lowS : c.low ≠ c.s
-
 variable (c : WarpRegs)
+
+def scalar : List Nat := [c.want, c.t, c.low, c.flag]
+
+structure Apart : Prop where
+  words : c.toWordRegs.Apart
+  scalars : c.scalar.Nodup
+  below : ∀ s ∈ c.scalar, s < execReg
 
 /-- The word of a warp. -/
 def place (warp : Nat) : Nat := c.base + 4 * warp
 
-def aim (warp : Nat) : List Instr := [.vop1 .mov c.addr (.scalar (.lit (BitVec.ofNat 32 (c.place warp))))]
+/-- `t` has the word of a warp, and then is negative exactly if that warp is behind `want`. An ended warp has an odd word. -/
+def gap : List Instr :=
+  [.sop2 .andB32 c.flag (.reg c.t) (.lit 1), .sop2 .subU32 c.flag (.reg c.flag) (.lit 1), .sop2 .subU32 c.t (.reg c.t) (.reg c.want),
+    .sop2 .andB32 c.t (.reg c.t) (.reg c.flag)]
 
-/-- `dst` gets the word of a warp. -/
-def look (dst warp : Nat) : List Instr :=
-  c.aim warp ++ ([.atomic .add (some c.value) (.lds c.addr 0) c.blank 0, waitAll] ++ [.readfirstlane dst c.value])
+/-- `t` gets negative exactly if the warp is behind. -/
+def see (other : Nat) : List Instr := c.load .lds (c.place other) ++ ([.readfirstlane c.t c.value] ++ c.gap)
 
-/-- `low` gets the lowest word. -/
-def scan (warps : Nat) : List Instr := (List.range warps).flatMap fun other => c.look c.s other ++ [.sop2 .minU32 c.low (.reg c.low) (.reg c.s)]
+/-- `low` gets negative if the warp is behind. -/
+def look (other : Nat) : List Instr := c.see other ++ [.sop2 .orB32 c.low (.reg c.low) (.reg c.t)]
 
-/-- Add 1 to the word of the warp if `low` is no less than `mine`. -/
+def scan (warps : Nat) : List Instr := (List.range warps).flatMap c.look
+
+/-- Add 2 to the word of the warp if nobody is behind. -/
 def count (warp : Nat) : List Instr :=
-  [.scmp .ltU32 (.reg c.low) (.reg c.mine), .scselect32 c.s (.lit 0) (.lit 1), .sop2 .addU32 c.mine (.reg c.mine) (.reg c.s),
-    .vop1 .mov c.value (.scalar (.reg c.s))] ++ c.aim warp ++ [.atomic .add none (.lds c.addr 0) c.value 0, waitAll]
+  [.scmp .ltI32 (.reg c.low) (.lit 0), .scselect32 c.t (.lit 0) (.lit 2), .sop2 .addU32 c.want (.reg c.want) (.reg c.t),
+    .vop1 .mov c.value (.scalar (.reg c.t))] ++ (c.aim .lds (c.place warp) ++ [.atomic .add none (.lds c.addr 0) c.value 0, waitAll])
 
 def arrive (warps warp : Nat) : List Instr :=
-  c.look c.mine warp ++ ([.smov c.low (.reg c.mine)] ++ (c.scan warps ++ c.count warp))
+  c.load .lds (c.place warp) ++ ([.readfirstlane c.want c.value, .smov c.low (.lit 0)] ++ (c.scan warps ++ c.count warp))
 
 /-- Before the warp ends. -/
 def leave (warp : Nat) : List Instr :=
-  [.vop1 .mov c.value (.scalar (.lit (-1)))] ++ c.aim warp ++ [.atomic .or none (.lds c.addr 0) c.value 0, waitAll]
+  [.vop1 .mov c.value (.scalar (.lit 1))] ++ (c.aim .lds (c.place warp) ++ [.atomic .or none (.lds c.addr 0) c.value 0, waitAll])
 
 /-- One turn of the wait for a warp. -/
-def turn : List Instr :=
-  [.atomic .add (some c.value) (.lds c.addr 0) c.blank 0, waitAll, .readfirstlane c.s c.value, .sop2 .subU32 c.s (.reg c.s) (.lit 0),
-    .scmp .ltU32 (.reg c.s) (.reg c.mine)]
+def watch (other : Nat) : List Instr := c.see other ++ [.scmp .ltI32 (.reg c.t) (.lit 0)]
 
 /-- The wait for the warps of the list is placed from `pc` to `stop`. -/
 def Waits (program : Program) : List Nat → Nat → Nat → Prop
   | [], pc, stop => pc = stop
-  | other :: rest, pc, stop => ∃ top branch offset size, PlacedAt program pc (c.aim other) top ∧ PlacedAt program top c.turn branch ∧
-      program branch = some (.cbranch .scc1 offset, size) ∧ ((branch + size : Nat) + offset).toNat = top ∧
-      Waits program rest (branch + size) stop
+  | other :: rest, pc, stop => ∃ middle, LoopAt program pc (c.watch other) middle ∧ Waits program rest middle stop
 
 /-- The word of a warp in LDS. -/
 def word (m : Machine Group waves) (g : Group) (warp : Nat) : Nat := ((m.lds g).read (c.place warp)).toNat
 
-/-- A lane that acts for the warp. -/
-structure Acts (r : Regs) (lane : Fin 64) : Prop where
-  one : ∀ other : Fin 64, r.exec[other] = decide (other = lane)
-  blank : (r.vgpr c.blank)[lane] = 0
-
 end WarpRegs
 
-/-- Instructions take space, as all decoded ones do. -/
-def Positive (program : Program) : Prop := ∀ pc entry, program pc = some entry → 0 < entry.2
+/-- What the words count. Each step adds at most 1 to a number, and adds nothing once the warp has ended. -/
+structure Levels (c : WarpRegs) (run : Nat → Machine Group waves) (g : Group) (warps : Nat) (over : Nat → Nat → Prop) (level : Nat → Nat → Nat) : Prop where
+  live : ∀ k, ∀ warp < warps, ¬over k warp → c.word (run k) g warp = 2 * level k warp % 2 ^ 32
+  ended : ∀ k, ∀ warp < warps, over k warp → c.word (run k) g warp = (2 * level k warp + 1) % 2 ^ 32
+  rises : ∀ k, ∀ warp < warps, level k warp ≤ level (k + 1) warp ∧ level (k + 1) warp ≤ level k warp + 1
+  stays : ∀ k, ∀ warp < warps, over k warp → over (k + 1) warp ∧ level (k + 1) warp = level k warp
 
-/-- The bytes of a word belong to `own`. -/
-def Owns (own : Space → Nat → Prop) (space : Space) (place : Nat) : Prop := ∀ k < 4, own space (place + k)
+/-- The numbers of all warps that are still there are close to `ticket`. `BarrierLevelsExpected` has that they differ by at most 1. -/
+def CloseTo (warps : Nat) (over : Nat → Prop) (level : Nat → Nat) (ticket : Nat) : Prop :=
+  ∀ other < warps, ¬over other → level other < ticket + 2 ^ 29 ∧ ticket < level other + 2 ^ 29
 
-/-- No step makes a word smaller, as in `WarpBarrierExpected`: a warp only adds 1 to its word or sets all bits. -/
-def Grows (c : WarpRegs) (program : Program) (g : Group) (warps : Nat) (start : Machine Group waves) : Prop :=
-  ∀ m m', start.Reachable program m → m.Step program m' → ∀ warp < warps, c.word m g warp ≤ c.word m' g warp
+/-- In step `t` the warp arrives: it gets the number that it should have by the numbers of all warps at that time. Nothing else changes. -/
+structure WarpArrives (c : WarpRegs) (run : Nat → Machine Group waves) (g : Group) (warps warp : Nat) (over : Nat → Nat → Prop) (level : Nat → Nat → Nat)
+    (t : Nat) : Prop where
+  level : level (t + 1) warp = arriveLevel warps (over t) (level t) warp
+  over : ¬over t warp ∧ ¬over (t + 1) warp
+  other : ∀ byte, byte < c.place warp ∨ c.place warp + 4 ≤ byte → (run (t + 1)).lds g byte = (run t).lds g byte
+  groups : ∀ h, h ≠ g → (run (t + 1)).lds h = (run t).lds h
+  global : (run (t + 1)).global = (run t).global
 
-/-- The arrival, with any steps of others in between. Nobody else writes the word of the warp. In one step, from `before` to `after`, its
-word becomes `arriveWord` of the words at that time, and every other byte of LDS stays. This is the step in which
-`WarpBarrierExpected` has the warp arrive. At the end `mine` has the word. -/
+/-- All four registers of VGPRs and SGPRs that the code writes. -/
+def WarpRegs.Kept (c : WarpRegs) (r r' : Regs) : Prop := Keeps r r' [c.addr, c.addr + 1, c.value] c.scalar
+
+/-- The arrival, with any steps of others in between. Until the warp is past it, nobody else writes its word, and the numbers stay close. -/
 def ArriveCodeExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
-  ∀ (program : Program) (g : Group) (i : Fin waves) (own : Space → Nat → Prop) (start : Machine Group waves) (c : WarpRegs)
-    (warps warp : Nat) (lane : Fin 64), c.Apart → warp < warps → c.place warps ≤ 2 ^ 32 → Owns own .lds (c.place warp) →
-    c.Acts (start.wave g i).regs lane → Grows c program g warps start → c.word start g warp + 1 < 2 ^ 32 →
-    Performs program g i own (c.arrive warps warp) start fun m => ∃ before after, Takes program start m before after ∧
-      c.word before g warp = c.word start g warp ∧ c.word after g warp = arriveWord warps (c.word before g) warp ∧
-      (∀ byte, byte < c.place warp ∨ c.place warp + 4 ≤ byte → after.lds g byte = before.lds g byte) ∧
-      (∀ h, h ≠ g → after.lds h = before.lds h) ∧ after.global = before.global ∧ c.word m g warp = c.word after g warp ∧
-      ((m.wave g i).regs.sgpr c.mine).toNat = c.word after g warp ∧
-      Keeps (start.wave g i).regs (m.wave g i).regs [c.value, c.addr] [c.mine, c.low, c.s]
+  ∀ (program : Program) (g : Group) (i : Fin waves) (run : Nat → Machine Group waves) (c : WarpRegs) (over : Nat → Nat → Prop) (level : Nat → Nat → Nat)
+    (warps warp from' pc stop : Nat) (lane : Fin 64), c.Apart → Positive program → warp < warps → c.place warps ≤ 2 ^ 32 →
+    PlacedAt program pc (c.arrive warps warp) stop → (∀ k, (run k).Step program (run (k + 1))) → Levels c run g warps over level →
+    Rests g i pc (run from') → c.toWordRegs.Ready ((run from').wave g i).regs lane → ¬over from' warp →
+    (∀ k, from' ≤ k → (∀ b, from' < b → b ≤ k → ¬Rests g i stop (run b)) → CloseTo warps (over k) (level k) (level from' warp) ∧
+      ((run (k + 1)).wave g i = (run k).wave g i → OwnSame (WordAt .lds (c.place warp)) g (run k) (run (k + 1)))) →
+    let past (n : Nat) : Prop := Rests g i stop (run n) ∧ c.Kept ((run from').wave g i).regs ((run n).wave g i).regs ∧
+      (((run n).wave g i).regs.sgpr c.want).toNat = 2 * level n warp % 2 ^ 32 ∧
+      ∃ t, from' ≤ t ∧ t < n ∧ level t warp = level from' warp ∧ WarpArrives c run g warps warp over level t ∧ level n warp = level (t + 1) warp
+    (∀ n, from' ≤ n → (∃ b ≤ n, past b) ∨ ((run n).wave g i).status = .running) ∧ (Machine.Fair program run → ∃ n, past n)
 
-/-- The end of a warp. -/
+/-- The end of a warp. In one step its word says that it has ended. -/
 def LeaveCodeExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
-  ∀ (program : Program) (g : Group) (i : Fin waves) (own : Space → Nat → Prop) (start : Machine Group waves) (c : WarpRegs)
-    (warps warp : Nat) (lane : Fin 64), c.Apart → warp < warps → c.place warps ≤ 2 ^ 32 →
-    c.Acts (start.wave g i).regs lane →
-    Performs program g i own (c.leave warp) start fun m => ∃ before after, Takes program start m before after ∧
-      c.word after g warp = endedWord ∧
-      (∀ byte, byte < c.place warp ∨ c.place warp + 4 ≤ byte → after.lds g byte = before.lds g byte) ∧
-      (∀ h, h ≠ g → after.lds h = before.lds h) ∧ after.global = before.global
+  ∀ (program : Program) (g : Group) (i : Fin waves) (run : Nat → Machine Group waves) (c : WarpRegs) (over : Nat → Nat → Prop) (level : Nat → Nat → Nat)
+    (warps warp from' pc stop : Nat) (lane : Fin 64), c.Apart → Positive program → warp < warps → c.place warps ≤ 2 ^ 32 →
+    PlacedAt program pc (c.leave warp) stop → (∀ k, (run k).Step program (run (k + 1))) → Levels c run g warps over level →
+    Rests g i pc (run from') → c.toWordRegs.Ready ((run from').wave g i).regs lane → ¬over from' warp →
+    (∀ k, from' ≤ k → (∀ b, from' < b → b ≤ k → ¬Rests g i stop (run b)) → (run (k + 1)).wave g i = (run k).wave g i →
+      OwnSame (WordAt .lds (c.place warp)) g (run k) (run (k + 1))) →
+    let past (n : Nat) : Prop := Rests g i stop (run n) ∧ ∃ t, from' ≤ t ∧ t < n ∧ over (t + 1) warp ∧ level (t + 1) warp = level from' warp ∧
+      (∀ byte, byte < c.place warp ∨ c.place warp + 4 ≤ byte → (run (t + 1)).lds g byte = (run t).lds g byte) ∧
+      (∀ h, h ≠ g → (run (t + 1)).lds h = (run t).lds h) ∧ (run (t + 1)).global = (run t).global
+    (∀ n, from' ≤ n → (∃ b ≤ n, past b) ∨ ((run n).wave g i).status = .running) ∧ (Machine.Fair program run → ∃ n, past n)
 
-/-- The wave is behind the wait at step `n`, and every word is at least the ticket. -/
-structure Past (c : WarpRegs) (run : Nat → Machine Group waves) (g : Group) (i : Fin waves) (warps ticket from' stop n : Nat) : Prop where
-  after : from' ≤ n
-  rests : Rests g i stop (run n)
-  words : ∀ other < warps, ticket ≤ c.word (run n) g other
-  keeps : Keeps ((run from').wave g i).regs ((run n).wave g i).regs [c.value, c.addr] [c.s]
-
-/-- The wait. The words only grow. The wave never passes before every word is at least its ticket, which by `WarpBarrierExpected`
-is when the round of its arrival has ended. In a fair run it passes once that holds. -/
+/-- The wait. The wave never passes before no warp is behind its ticket, which by `BarrierLevelsExpected` is when the round of its
+arrival has ended. In a fair run it passes once that holds. -/
 def WaitCodeExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
-  ∀ (program : Program) (g : Group) (i : Fin waves) (run : Nat → Machine Group waves) (c : WarpRegs) (warps ticket from' pc stop : Nat)
-    (lane : Fin 64), c.Apart → c.place warps ≤ 2 ^ 32 → c.Waits program (List.range warps) pc stop →
-    (∀ k, (run k).Step program (run (k + 1))) →
-    (∀ k, from' ≤ k → ∀ other < warps, c.word (run k) g other ≤ c.word (run (k + 1)) g other) →
-    Rests g i pc (run from') → c.Acts ((run from').wave g i).regs lane →
-    (((run from').wave g i).regs.sgpr c.mine).toNat = ticket →
-    (∀ n, from' ≤ n → (∃ before ≤ n, Past c run g i warps ticket from' stop before) ∨ ((run n).wave g i).status = .running) ∧
-    (Machine.Fair program run → (∃ reached, ∀ n, reached ≤ n → ∀ other < warps, ticket ≤ c.word (run n) g other) →
-      ∃ n, Past c run g i warps ticket from' stop n)
+  ∀ (program : Program) (g : Group) (i : Fin waves) (run : Nat → Machine Group waves) (c : WarpRegs) (over : Nat → Nat → Prop) (level : Nat → Nat → Nat)
+    (warps ticket from' pc stop : Nat) (lane : Fin 64), c.Apart → Positive program → c.place warps ≤ 2 ^ 32 →
+    c.Waits program (List.range warps) pc stop → (∀ k, (run k).Step program (run (k + 1))) → Levels c run g warps over level →
+    Rests g i pc (run from') → c.toWordRegs.Ready ((run from').wave g i).regs lane →
+    (((run from').wave g i).regs.sgpr c.want).toNat = 2 * ticket % 2 ^ 32 →
+    (∀ k, from' ≤ k → (∀ b, from' < b → b ≤ k → ¬Rests g i stop (run b)) → CloseTo warps (over k) (level k) ticket) →
+    let past (n : Nat) : Prop := from' ≤ n ∧ Rests g i stop (run n) ∧ AllAt warps (over n) (level n) ticket ∧
+      c.Kept ((run from').wave g i).regs ((run n).wave g i).regs
+    (∀ n, from' ≤ n → (∃ b ≤ n, past b) ∨ ((run n).wave g i).status = .running) ∧
+    (Machine.Fair program run → (∃ reached, ∀ n, reached ≤ n → AllAt warps (over n) (level n) ticket) → ∃ n, past n)
 
-/-- The whole of `barrier.sync id`. The wave arrives in one step, from `before` to `after`, and goes on only when every word is at least the
-one that it has then, so when the round of this arrival has ended. In a fair run it goes on once its word is the lowest for good. -/
+/-- The whole of `barrier.sync id`. The wave arrives in one step and goes on only when no warp is behind the number that it has then, so when the round of
+this arrival has ended. In a fair run it goes on once no warp is behind it for good. -/
 def NumberedBarrierExpected (Group : Type) [DecidableEq Group] (waves : Nat) : Prop :=
-  ∀ (program : Program) (g : Group) (i : Fin waves) (own : Space → Nat → Prop) (run : Nat → Machine Group waves) (c : WarpRegs)
-    (warps warp from' pc top stop : Nat) (lane : Fin 64), c.Apart → warp < warps → c.place warps ≤ 2 ^ 32 → Owns own .lds (c.place warp) →
+  ∀ (program : Program) (g : Group) (i : Fin waves) (run : Nat → Machine Group waves) (c : WarpRegs) (over : Nat → Nat → Prop) (level : Nat → Nat → Nat)
+    (warps warp from' pc top stop : Nat) (lane : Fin 64), c.Apart → Positive program → warp < warps → c.place warps ≤ 2 ^ 32 →
     PlacedAt program pc (c.arrive warps warp) top → c.Waits program (List.range warps) top stop →
-    (∀ k, (run k).Step program (run (k + 1))) →
-    (∀ k, from' ≤ k → (run (k + 1)).wave g i = (run k).wave g i → OwnSame own g (run k) (run (k + 1))) →
-    Grows c program g warps (run from') → Rests g i pc (run from') → c.Acts ((run from').wave g i).regs lane →
-    c.word (run from') g warp + 1 < 2 ^ 32 →
-    let behind (n : Nat) : Prop := from' ≤ n ∧ Rests g i stop (run n) ∧
-      Keeps ((run from').wave g i).regs ((run n).wave g i).regs [c.value, c.addr] [c.mine, c.low, c.s] ∧
-      ∃ before after, Takes program (run from') (run n) before after ∧ c.word before g warp = c.word (run from') g warp ∧
-        c.word after g warp = arriveWord warps (c.word before g) warp ∧
-        (∀ byte, byte < c.place warp ∨ c.place warp + 4 ≤ byte → after.lds g byte = before.lds g byte) ∧
-        ∀ other < warps, c.word after g warp ≤ c.word (run n) g other
-    (∀ n, from' ≤ n → (∃ before ≤ n, behind before) ∨ ((run n).wave g i).status = .running) ∧
-    (Machine.Fair program run → (∃ reached, ∀ n, reached ≤ n → ∀ other < warps, c.word (run n) g warp ≤ c.word (run n) g other) → ∃ n, behind n)
+    (∀ k, (run k).Step program (run (k + 1))) → Levels c run g warps over level →
+    Rests g i pc (run from') → c.toWordRegs.Ready ((run from').wave g i).regs lane → ¬over from' warp →
+    (∀ k, from' ≤ k → (∀ b, from' < b → b ≤ k → ¬Rests g i stop (run b)) → CloseTo warps (over k) (level k) (level from' warp) ∧
+      ((run (k + 1)).wave g i = (run k).wave g i → OwnSame (WordAt .lds (c.place warp)) g (run k) (run (k + 1)))) →
+    let past (n : Nat) : Prop := Rests g i stop (run n) ∧ c.Kept ((run from').wave g i).regs ((run n).wave g i).regs ∧
+      ∃ t, from' ≤ t ∧ t < n ∧ level t warp = level from' warp ∧ WarpArrives c run g warps warp over level t ∧ AllAt warps (over n) (level n) (level (t + 1) warp)
+    (∀ n, from' ≤ n → (∃ b ≤ n, past b) ∨ ((run n).wave g i).status = .running) ∧
+    (Machine.Fair program run → (∃ reached, ∀ n, reached ≤ n → AllAt warps (over n) (level n) (level n warp)) → ∃ n, past n)
 
 end AMDGPU.Lowering.Rows

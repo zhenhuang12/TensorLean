@@ -1,4 +1,4 @@
-import AMDGPU.Reconstruct.NumberedCodeSpec
+import AMDGPU.Reconstruct.WordCodeSpec
 import AMDGPU.Reconstruct.OneLane
 
 /-! Pieces of code in one execution, with what holds while the wave is inside them. `Goes` says where the wave is. `Course` also says that

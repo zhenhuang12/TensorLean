@@ -45,7 +45,7 @@ structure CtaStateRow (Group : Type) [DecidableEq Group] (waves : Nat) : Prop wh
   tx : DeferredArrivalExpected
   /-- `bars` with a thread count, and without. -/
   bars : NamedBarrierExpected
-  barsAll : WarpBarrierExpected
+  barsAll : BarrierLevelsExpected
   /-- `tmemLive`: the live allocations of two CTAs in one word of global memory. `relinquish` leaves it, so `tmemClosed` has no counterpart. -/
   columns : ColumnsExpected
   /-- `clusterGen`, `clusterWarps`, `clusterArrival`: the rounds of the cluster barrier in one global counter. -/
@@ -96,6 +96,9 @@ structure CtaStepRow (Group : Type) [DecidableEq Group] (waves : Nat) : Prop whe
   alloc : AllocExpected Group waves
   dealloc : DeallocExpected Group waves
   paired : PairedExpected Group waves
+  /-- `pairEarly`: the first warp goes on, and takes the column at any later time. -/
+  early : EarlyExpected Group waves
+  collect : CollectExpected Group waves
   /-- Any number of arrivals and waits of any waves: an execution of the machine is a sequence of the rules of PTX. -/
   rules : StepRulesExpected
   enabled : EnabledExpected

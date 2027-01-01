@@ -33,7 +33,7 @@ theorem cta_state_expected : CtaStateExpected := fun _ _ _ =>
     mbar := phase_word_expected
     tx := deferred_arrival_expected
     bars := named_barrier_expected
-    barsAll := warp_barrier_expected
+    barsAll := barrier_levels_expected
     columns := columns_expected
     cluster := rounds_expected
     clusterRank := cluster_rank_expected
@@ -68,6 +68,8 @@ theorem cta_step_expected : CtaStepExpected := fun _ _ _ =>
     alloc := alloc_expected
     dealloc := dealloc_expected
     paired := paired_expected
+    early := early_expected
+    collect := collect_expected
     rules := step_rules_expected
     enabled := enabled_expected
     asyncCopy := async_copy_expected

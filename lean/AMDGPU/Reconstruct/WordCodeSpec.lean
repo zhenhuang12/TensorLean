@@ -1,9 +1,16 @@
 import AMDGPU.Lowering.Instr.SwapLoopSpec
-import AMDGPU.Reconstruct.NumberedCodeSpec
+import AMDGPU.Lowering.Instr.ArriveRowSpec
+import AMDGPU.Lowering.Instr.PollSpec
 
 /-! Code of one lane on words at constant addresses, which the sequences between workgroups share. -/
 
 namespace AMDGPU.Lowering.Rows
+
+/-- Instructions take space, as all decoded ones do. -/
+def Positive (program : Program) : Prop := ∀ pc entry, program pc = some entry → 0 < entry.2
+
+/-- The bytes of a word belong to `own`. -/
+def Owns (own : Space → Nat → Prop) (space : Space) (place : Nat) : Prop := ∀ k < 4, own space (place + k)
 
 /-- A byte of the word at a place of one of the spaces. -/
 def WordAt (space : Space) (place : Nat) (space' : Space) (byte : Nat) : Prop := space' = space ∧ place ≤ byte ∧ byte < place + 4
