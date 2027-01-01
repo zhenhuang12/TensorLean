@@ -2,7 +2,7 @@
 
 状态由 `python3 scripts/lint/differences.py` 显示。涉及 1 个 Goal，AMD 侧按本页陈述的证明尚未开始，只针对下表列出的实现。
 
-PTX 的 FP8 输入是 `e4m3`，gfx942 的硬件按 `e4m3fnuz` 解释同一个字节。请你审批的是输入的对应方式：同一批字节，Q、K、V 的 descale 各乘 2，并排除负零字节 `0x80`。Lean 定义是 [Fp8Served.lean](../../../specs/AMDGPU/Shared/Fp8Served.lean) 的 `Fp8Served` 和 `DescaleServed`，`fp8_served` 已对全部 256 个字节证明两边的数值相同。
+PTX 的 FP8 输入是 `e4m3`，gfx942 的硬件按 `e4m3fnuz` 解释同一个字节。请你审批的是输入的对应方式：同一批字节，Q、K、V 的 descale 各乘 2，并排除字节 `0x80`（PTX 的负零）、`0x7f` 和 `0xff`（PTX 的 NaN）。加倍后超出 fp32 的 descale 也被排除。Lean 定义是 [Fp8Served.lean](../../../specs/AMDGPU/Shared/Fp8Served.lean) 的 `Fp8Served` 和 `DescaleServed`，`fp8_served` 已对全部 256 个字节证明两边的数值相同。
 
 gfx950 使用 `e4m3`，没有这项差异。
 

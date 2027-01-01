@@ -35,7 +35,7 @@
         "AITER/fmha_bwd_hd128_dq_convert_bf16"
       ],
       "included": "终态的每个 dQ 元素是累加区元素的一次 BF16 舍入，binary32 非规格化数先变为零。",
-      "excluded": "保留 binary32 非规格化数的舍入。"
+      "excluded": "保留 binary32 非规格化数的舍入。all_structural 七个结论中 writes_land 以外的六个。"
     },
     "fa2-forward": {
       "targets": [
@@ -59,7 +59,7 @@
       "kernels": [
         "AITER/attn_fwd"
       ],
-      "included": "终态的每个 O 和 LSE 元素在规格容差内。",
+      "included": "终态的每个 O 和 LSE 元素在规格容差内。其他字节在终态不变。",
       "excluded": "对每次写出的值单独陈述的误差界。"
     },
     "fa2-backward": {
@@ -80,7 +80,7 @@
       "kernels": [
         "AITER/bwd_kernel_fused_noncausal"
       ],
-      "included": "终态的每个 dQ、dK、dV 元素在规格容差内。",
+      "included": "终态的每个 dQ、dK、dV 元素在容差内。dQ 的比较对象见 dq-scale。其他字节在终态不变。",
       "excluded": "对每次写出的值单独陈述的误差界。"
     }
   }

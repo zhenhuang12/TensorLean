@@ -109,7 +109,7 @@
         "AITER/fmha_bwd_hd128_odo_bf16",
         "AITER/fmha_bwd_hd128_odo_bf16_group"
       ],
-      "included": "全部启动，中间量按 AMD 的布局存放：Delta 在 Workspace.rowPlace，清零的累加区在 Workspace.accumPlace。",
+      "included": "本类不排除启动。中间量按 AMD 的布局存放：Delta 在 Workspace.rowPlace，清零的累加区在 Workspace.accumPlace。",
       "excluded": "把这些中间量放在 PTX 布局的位置，以及 PTX 为取整和间隔多留的行和列。"
     },
     "fa2-dot-keep": {
@@ -128,7 +128,7 @@
         "AITER/fmha_bwd_hd128_odo_bf16_group",
         "AITER/_bwd_preprocess"
       ],
-      "included": "全部启动，中间量按 AMD 的布局存放：Delta 在 Workspace.rowPlace。",
+      "included": "本类不排除启动。中间量按 AMD 的布局存放：Delta 在 Workspace.rowPlace。",
       "excluded": "把这些中间量放在 PTX 布局的位置，以及 PTX 为取整和间隔多留的行和列。"
     },
     "fa2-backward": {
@@ -153,11 +153,31 @@
         "AITER/fmha_bwd_hd128_bf16_a32_rtna",
         "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv",
         "AITER/fmha_bwd_hd128_bf16_a32_rtna_psskddv_group",
-        "AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group",
+        "AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group"
+      ],
+      "included": "本类不排除启动。中间量按 AMD 的布局存放：Delta 在 Workspace.rowPlace，累加区在 Workspace.accumPlace。",
+      "excluded": "把这些中间量放在 PTX 布局的位置，以及 PTX 为取整和间隔多留的行和列。"
+    },
+    "fa2-backward-fused": {
+      "targets": [
+        "gfx950",
+        "gfx942"
+      ],
+      "goals": [
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/cc284c516e/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_007c00fefd/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_f1c1de48c8/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_2547bedbce/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_5be3ae0a6d/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm100_c537daee20/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_1eb1a555e6/Goal.lean",
+        "proofs/FA2/flash_bwd_dq_dk_dv_loop_seqk_parallel_kernel/sm90_4c8bf76e69/Goal.lean"
+      ],
+      "kernels": [
         "AITER/bwd_kernel_fused_noncausal"
       ],
-      "included": "全部启动，中间量按 AMD 的布局存放：Delta 在 Workspace.rowPlace，累加区在 Workspace.accumPlace。",
-      "excluded": "把这些中间量放在 PTX 布局的位置，以及 PTX 为取整和间隔多留的行和列。"
+      "included": "LSE 和 Delta 的行内元素相邻，batch 与头的步长非负且被 16 整除（StepsServed）。位置由步长给出，不限于 Workspace.rowPlace。没有累加区。",
+      "excluded": "LSE 或 Delta 的步长为负，或不被 16 整除。"
     },
     "fa2-convert": {
       "targets": [
@@ -173,7 +193,7 @@
       "kernels": [
         "CK/FmhaBwdConvertQGradKernel"
       ],
-      "included": "全部启动，累加区按 Workspace.splitAccumPlace 存放。",
+      "included": "本类不排除启动。累加区按 Workspace.splitAccumPlace 存放。",
       "excluded": "把这些中间量放在 PTX 布局的位置，以及 PTX 为取整和间隔多留的行和列。"
     },
     "fa2-convert-gfx950": {
@@ -189,7 +209,7 @@
       "kernels": [
         "AITER/fmha_bwd_hd128_dq_convert_bf16"
       ],
-      "included": "全部启动，累加区按 Workspace.accumPlace 存放，分片数为 1。",
+      "included": "本类不排除启动。累加区按 Workspace.accumPlace 存放，分片数为 1。",
       "excluded": "把这些中间量放在 PTX 布局的位置，以及 PTX 为取整和间隔多留的行和列。"
     },
     "fa3-preprocess": {
@@ -205,7 +225,7 @@
         "AITER/fmha_bwd_hd128_odo_bf16",
         "AITER/fmha_bwd_hd128_odo_bf16_group"
       ],
-      "included": "全部启动，清零的累加区在 Workspace.accumPlace。",
+      "included": "本类不排除启动。清零的累加区在 Workspace.accumPlace。",
       "excluded": "把这些中间量放在 PTX 布局的位置，以及 PTX 为取整和间隔多留的行和列。"
     },
     "fa3-backward-asm": {
@@ -231,7 +251,7 @@
         "AITER/fmha_bwd_hd128_bf16_a32_rtna_pssk_group",
         "AITER/fmha_bwd_hd128_bf16_causal_br_a32_rtna_psskddv"
       ],
-      "included": "全部启动，中间量按 AMD 的布局存放：Delta 在 Workspace.rowPlace，反向读取的 LSE 与它位置相同，累加区在 Workspace.accumPlace。",
+      "included": "本类不排除启动。中间量按 AMD 的布局存放：Delta 在 Workspace.rowPlace，反向读取的 LSE 与它位置相同，累加区在 Workspace.accumPlace。",
       "excluded": "把这些中间量放在 PTX 布局的位置，以及 PTX 为取整和间隔多留的行和列。"
     },
     "fa3-backward-ck": {
@@ -248,7 +268,7 @@
       "kernels": [
         "CK/FmhaBwdDQDKDVKernel"
       ],
-      "included": "全部启动，中间量按 AMD 的布局存放：Delta 在 Workspace.rowPlace，反向读取的 LSE 与它位置相同，累加区在 Workspace.splitAccumPlace。",
+      "included": "本类不排除启动。中间量按 AMD 的布局存放：Delta 在 Workspace.rowPlace，反向读取的 LSE 与它位置相同，累加区在 Workspace.splitAccumPlace。",
       "excluded": "把这些中间量放在 PTX 布局的位置，以及 PTX 为取整和间隔多留的行和列。"
     },
     "fa3-convert": {
@@ -264,7 +284,7 @@
       "kernels": [
         "CK/FmhaBwdConvertQGradKernel"
       ],
-      "included": "全部启动，累加区按 Workspace.splitAccumPlace 存放，分片数为 1。",
+      "included": "本类不排除启动。累加区按 Workspace.splitAccumPlace 存放，分片数为 1。",
       "excluded": "把这些中间量放在 PTX 布局的位置，以及 PTX 为取整和间隔多留的行和列。"
     }
   }

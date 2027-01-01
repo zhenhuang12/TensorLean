@@ -2,7 +2,7 @@
 
 状态由 `python3 scripts/lint/differences.py` 显示。涉及 16 个 Goal，AMD 侧按本页陈述的证明尚未开始，只针对下表列出的实现。
 
-请你审批的是：反向主 kernel 的 dQ 命题改为约束「全部分片之和等于 `c * Σ PTX 的分片`」，不再约束每个分片的值。这里的 `c` 是 softmax 的比例。等式两边都是精确值，误差界仍按 PTX 的容差另行证明。Lean 定义是 [BackwardAccumulator.lean](../../../specs/AMDGPU/Shared/BackwardAccumulator.lean) 的 `AccumulatorServed` 和 `OneSplit`。
+请你审批的是：反向主 kernel 的 dQ 命题改为约束「全部分片之和等于 `c * Σ PTX 的分片`」，不再约束每个分片的值。这里的 `c` 是 softmax 的比例。等式两边都是精确值。误差界换算后与 PTX 相同，见下文「容差」。Lean 定义是 [BackwardAccumulator.lean](../../../specs/AMDGPU/Shared/BackwardAccumulator.lean) 的 `AccumulatorServed`、`AccumulatorWithin` 和 `OneSplit`。
 
 改动只影响反向内部传递的中间量。全部步骤合起来的 dQ 与 PTX 相同，因为 PTX 的转换 kernel 会再乘 `c`，AMD 的不会（[parameters.md](parameters.md)）。
 
@@ -12,6 +12,12 @@
 
 - FA2：每次启动给累加区加上 `dQ / c`（[421–429](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template.lean#L421)）。确定性调用有 `gridDim.x` 个分片，第 `j` 个 key 属于分片 `j / kBlockN % gridDim.x`（[513–516](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template.lean#L513)）。
 - FA3：只有一份累加区，加上 `dQ / softmax_scale`（[312](../../../specs/CUDA/flash_attention_3/src/hopper/flash.lean#L312)、[415](../../../specs/CUDA/flash_attention_3/src/hopper/flash.lean#L415)）。
+
+## 容差
+
+PTX 对每个分片的 `dQ / c` 允许误差 `0.07 * 量级 + 1e-5`（FA2 [590](../../../specs/CUDA/flash_attention_2/src/csrc/flash_attn/src/flash_bwd_launch_template.lean#L590)）。AMD 的累加区已乘 `c`，所以命题允许的误差也乘 `c`：全部分片之和与精确值相差不超过 `c * Σ (0.07 * 量级 + 1e-5)`。换算回 `dQ / c` 后，它等于 PTX 各分片允许误差之和，没有放宽。
+
+若把 `1e-5` 直接用在已乘 `c` 的值上，换算后是 `1e-5 / c`，`c < 1` 时更宽。本页没有请求这样的放宽。官方 kernel 能否满足上面的界，要由证明回答，`a16` 对象的 bf16 累加尤其不确定。
 
 ## AMD 的实际行为
 

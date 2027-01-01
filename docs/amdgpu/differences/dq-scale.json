@@ -38,8 +38,8 @@
       "kernels": [
         "AITER/bwd_kernel_fused_noncausal"
       ],
-      "included": "一份累加。kernel 直接写出已乘比例的 BF16 dQ，数值等于从零开始累加再转换的结果。",
-      "excluded": "分片数大于 1。fp32 累加区的初值、终值和写出位置。"
+      "included": "一份累加。kernel 直接写出已乘比例的 BF16 dQ，数值等于从零开始累加再转换的结果。容差 0.07 倍量级加 1e-5 用在已乘比例的 dQ 上。",
+      "excluded": "分片数大于 1。fp32 累加区的初值、终值和写出位置。PTX 梯度 kernel 对未乘比例的累加区的容差：换算后 AMD 的绝对项是 1e-5 / c，c < 1 时更宽。"
     }
   }
 }

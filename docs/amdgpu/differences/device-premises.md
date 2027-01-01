@@ -20,6 +20,8 @@ PTX 的 `write_fits`（[1228](../../../lean/Reconstruct/Numerics/Core.lean#L1228
 
 三条中证据最弱的是 `AlignedDot`。它是由抽样总结的舍入规则，可能的输入有 2^544 种，不能穷举。证书实际只用到由它推出的误差界：至多 128 个有限乘积的结果与精确和相差不超过 `2e-6 * (abs(加数) + Σ abs(x * y)) + 2^-140`。gfx942 的前向还用到「加数为 `-∞` 时结果仍为 `-∞`」，这一情形没有实测。
 
+三条前提可以同时成立：[DevicePremisesSatisfiable.lean](../../../lean/AMDGPU/Semantics/DevicePremisesSatisfiable.lean) 的 `satisfiable` 给出一个满足全部三条的设备模型，所以误差命题不会因为前提矛盾而落空。该模型把三条近似指令的精确结果截断到 24 位，是数学构造，不代表 gfx942 或 gfx950 的实际取值。
+
 实测记录没有写明设备数量，因此不同个体之间是否一致没有证据。逐条的数据和用例见 [device-facts.md](../evidence/device-facts.md)。
 
 ## 官方代码
