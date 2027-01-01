@@ -1,7 +1,7 @@
 {
- "utc": "2026-12-31T23:33:28.539221+00:00",
+ "utc": "2027-01-01T01:22:15.185205+00:00",
  "target_id": "gfx950:sramecc+:xnack-",
- "sequences_sha256": "cbbc67c2a956689e5e162069d96918123280cd2e0c456406480e003e39d97f05",
+ "sequences_sha256": "ddfffac3c33016d3166b02a7936351b1d267f2e9f8e580788e44cf8a714d1e0a",
  "cases": {
   "vote_all": {
    "compared": 1029,
@@ -2988,6 +2988,206 @@
    "errors": 0,
    "first": []
   },
+  "value_once_u128_f32": {
+   "compared": 1850,
+   "errors": 0,
+   "first": []
+  },
+  "value_once_u128_f16": {
+   "compared": 1852,
+   "errors": 0,
+   "first": []
+  },
+  "value_once_u128_bf16": {
+   "compared": 1813,
+   "errors": 0,
+   "first": []
+  },
+  "value_once_u128_f64": {
+   "compared": 1836,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rni_f64_u128": {
+   "compared": 1834,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rni_f32_u128": {
+   "compared": 1852,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rni_f16_u128": {
+   "compared": 1838,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rni_bf16_u128": {
+   "compared": 1839,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rzi_f64_u128": {
+   "compared": 1838,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rzi_f32_u128": {
+   "compared": 1837,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rzi_f16_u128": {
+   "compared": 1844,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rzi_bf16_u128": {
+   "compared": 1829,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rmi_f64_u128": {
+   "compared": 1843,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rmi_f32_u128": {
+   "compared": 1847,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rmi_f16_u128": {
+   "compared": 1823,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rmi_bf16_u128": {
+   "compared": 1822,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rpi_f64_u128": {
+   "compared": 1854,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rpi_f32_u128": {
+   "compared": 1880,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rpi_f16_u128": {
+   "compared": 1839,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rpi_bf16_u128": {
+   "compared": 1843,
+   "errors": 0,
+   "first": []
+  },
+  "value_once_s128_f32": {
+   "compared": 1821,
+   "errors": 0,
+   "first": []
+  },
+  "value_once_s128_f16": {
+   "compared": 1865,
+   "errors": 0,
+   "first": []
+  },
+  "value_once_s128_bf16": {
+   "compared": 1847,
+   "errors": 0,
+   "first": []
+  },
+  "value_once_s128_f64": {
+   "compared": 1867,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rni_f64_s128": {
+   "compared": 1859,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rni_f32_s128": {
+   "compared": 1827,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rni_f16_s128": {
+   "compared": 1848,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rni_bf16_s128": {
+   "compared": 1833,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rzi_f64_s128": {
+   "compared": 1823,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rzi_f32_s128": {
+   "compared": 1832,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rzi_f16_s128": {
+   "compared": 1842,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rzi_bf16_s128": {
+   "compared": 1850,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rmi_f64_s128": {
+   "compared": 1842,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rmi_f32_s128": {
+   "compared": 1823,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rmi_f16_s128": {
+   "compared": 1833,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rmi_bf16_s128": {
+   "compared": 1842,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rpi_f64_s128": {
+   "compared": 1824,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rpi_f32_s128": {
+   "compared": 1847,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rpi_f16_s128": {
+   "compared": 1861,
+   "errors": 0,
+   "first": []
+  },
+  "value_clamp_rpi_bf16_s128": {
+   "compared": 1867,
+   "errors": 0,
+   "first": []
+  },
   "value_integral_rni_f64": {
    "compared": 1882,
    "errors": 0,
@@ -4524,11 +4724,18 @@
    "workgroups": 64,
    "errors": 0
   },
+  "counted_rounds": {
+   "waves": 4,
+   "rounds": 64,
+   "workgroups": 64,
+   "period": 8,
+   "errors": 0
+  },
   "guarded_trap": {
    "lanes_without_trap": 64,
    "status_with_trap": -6,
    "errors": 0
   }
  },
- "lanes_with_old_bytes_after_vector_wait": 815104
+ "lanes_with_old_bytes_after_vector_wait": 816128
 }
