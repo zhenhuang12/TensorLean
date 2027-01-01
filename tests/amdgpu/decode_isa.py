@@ -184,6 +184,8 @@ def fsrc64(text):
 def sign_source(text):
     """An operand with the modifiers of a sign bit."""
     text = text.strip()
+    if wrapped := re.fullmatch(r"neg\((.*)\)", text):
+        return record(source=vsrc(wrapped[1]), absolute="false", negative="true")
     negative = text.startswith("-") and not re.fullmatch(r"-[\d.]+", text)
     text = text[negative:]
     absolute = text.startswith("|")
@@ -1154,7 +1156,7 @@ def translate(name, base, encoding, this_target, target, operands, found):
         )
     if base == "v_cndmask_b32":
         *sources, mask = operands[1:]
-        if any(re.match(r"\||-[vs|]", text) for text in sources):
+        if any(re.match(r"\||-[vs|]|neg\(", text) for text in sources):
             return app(
                 "Instr.cndmaskSign", dst, *map(sign_source, sources), scalar(mask)
             )
@@ -1164,9 +1166,11 @@ def translate(name, base, encoding, this_target, target, operands, found):
         uppers = found.pop("op_sel", [0, 0, 0])
         sources = []
         for text, half, upper in zip(operands[1:], halves, uppers, strict=True):
-            negative = bool(re.match(r"-[vs]", text))
+            # LLVM writes a negated constant as `neg(1.0)`.
+            negated = re.fullmatch(r"-([vs].*)|neg\((.*)\)", text)
+            negative = negated is not None
             chosen = f"(some {boolean(upper)})" if half else "none"
-            source = vsrc(text[negative:])
+            source = vsrc(negated[1] or negated[2] if negated else text)
             sources.append(record(source=source, half=chosen, negative=boolean(negative)))  # fmt: skip
         return app("Instr.fmaMix", this_target, "false", dst, *sources)
     if base == "v_sub_f32":
