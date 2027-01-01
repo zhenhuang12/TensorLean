@@ -47,6 +47,7 @@ RUN = (
 FORMS_END = '(".strtab", 3, [0])]'
 
 IN_MODE = "fun holds => absurd (holds 8 {} {}) (by decide +kernel)"
+SETREG = "fun holds => absurd ((holds .gfx950 {} 0 [] {} (by decide)).1 (by decide +kernel)).2.2.1 (by decide)"
 
 
 def drop(text):
@@ -951,6 +952,28 @@ MUTANTS = {
         ],
         "MarksExpected",
         'fun holds => absurd ((((holds "a.py" 2).2.2 ";# z)".toList []).2 1 (.inr (by decide))).1 (codeLine (by decide +kernel))) (by decide +kernel)',
+    ),
+    "trailing-blanks": (
+        [
+            (
+                "SourceAsserts",
+                "def trim (line : Line) : Line := (trimLeft (trimLeft line).reverse).reverse",
+                "def trim (line : Line) : Line := trimLeft line",
+            )
+        ],
+        "ExampleExpected",
+        "fun holds => absurd (congrArg Except.isOk holds.2) (by decide +kernel)",
+    ),
+    "setreg-wide": (
+        [
+            (
+                "Decode",
+                "offset + width ≤ 8 || offset == 23 && width == 1",
+                "offset + width ≤ 32",
+            )
+        ],
+        "SetregExpected",
+        SETREG.format("0xba000201", "(.setMode 8 1 0 false, 2)"),
     ),
     "flush-fma-kept": (
         [

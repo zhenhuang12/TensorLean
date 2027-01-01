@@ -131,14 +131,15 @@ def ToIntegerExpected : Prop :=
         value = BitVec.ofInt 32 (if negative then width.low signed else width.high signed)) ∧
       (operand = .nan → value = 0)
 
-/-- `cvt.rn` from `.s32` or `.u32` to `.f16` or `.bf16`. It rounds to binary32 and then to the type. Integers of up to 24
-bits are exact in binary32 and round once. -/
+/-- `cvt.rn` from `.s32` or `.u32` to `.f32` or `.f16`. It rounds to binary32 and then to the type. For `.f16` this is the same as
+one rounding: integers of up to 24 bits are exact in binary32, and larger ones overflow. For `.bf16` it is not, as
+`0x80800001` shows, so `FromShortExpected` has that conversion. -/
 def fromIntegerCode (target : Target) (signed : Bool) (result : Element) (dst : Nat) (a : VSrc) (temp p : Nat) : List Instr :=
   .fop1 target (if signed then .cvtF32I32 else .cvtF32U32) temp ⟨a, false⟩ :: storeElement target result dst temp (temp + 1) p
 
 def FromIntegerExpected : Prop :=
   ∀ (target : Target) (signed : Bool) (result : Element) (dst : Nat) (a : VSrc) (temp p : Nat) (r : Regs), result ≠ .f64 →
-    p + 4 ≤ execReg → (dst < temp ∨ temp + 6 ≤ dst) →
+    result ≠ .bf16 → p + 4 ≤ execReg → (dst < temp ∨ temp + 6 ≤ dst) →
     TypedResult (fromIntegerCode target signed result dst a temp p) r dst ((List.range 6).map (temp + ·))
       ((List.range 4).map (p + ·)) fun lane value => ∃ y : Word,
         let exact : ℤ := if signed then (r.vsrc lane a).toInt else (r.vsrc lane a).toNat

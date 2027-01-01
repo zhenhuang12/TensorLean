@@ -1,8 +1,8 @@
 {
- "utc": "2027-01-01T04:51:39.143929+00:00",
+ "utc": "2027-01-01T06:09:44.847912+00:00",
  "target": "gfx950",
  "target_id": "gfx950:sramecc+:xnack-",
- "sequences_sha256": "81930fd931012a3023448f7d2acaf5edbf269dfb207ec50842ae68031fec1bb0",
+ "sequences_sha256": "bab1fcd6e477a948c087260eafda00d46d9910f18586962eb072795f63fced66",
  "cases": {
   "vote_all": {
    "compared": 1029,
@@ -2664,11 +2664,6 @@
    "failure_count": 0,
    "first": []
   },
-  "value_float_u32_bf16": {
-   "compared": 1829,
-   "failure_count": 0,
-   "first": []
-  },
   "value_byte_u8_16": {
    "compared": 1850,
    "failure_count": 0,
@@ -2870,11 +2865,6 @@
    "first": []
   },
   "value_float_s32_f16": {
-   "compared": 1837,
-   "failure_count": 0,
-   "first": []
-  },
-  "value_float_s32_bf16": {
    "compared": 1837,
    "failure_count": 0,
    "first": []
@@ -5064,5 +5054,5 @@
  },
  "failures": [],
  "lanes_with_old_bytes_after_vector_wait": 819200,
- "old_reads_without_writeback": 17357
+ "old_reads_without_writeback": 19879
 }
