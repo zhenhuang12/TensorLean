@@ -7,7 +7,7 @@
 | 状态 | 含义 | 行数 |
 | --- | --- | --- |
 | 已登记 | 命题、证明和设备用例经独立复核，清单为 `pass` | 15 |
-| 待用户审批 | 命题经独立复核，与 PTX 的差异见 [exact-values](../differences/exact-values.md)，清单为 `review` | 9 |
+| 待用户审批 | 命题经独立复核，与 PTX 的差异见 [exact-values](../differences/exact-values.md)，清单为 `review` | 8 |
 | 待复审 | 有命题、证明和设备用例，尚未复核 | 13 |
 | 待登记 | 有命题和证明，复核未通过或尚未复核，或依赖[须修正的内存模型](memory-model.md) | 32 |
 | 部分 | 有证明，仍缺表中所列子义务 | 8 |
@@ -188,7 +188,7 @@ AMD 的矩阵单元按 wave64 组织，由 `v_mfma_*` 从 VGPR 读取，累加�
 
 | 行 | 用例 | 来源 | 时间 |
 | --- | --- | --- | --- |
-| `fbin` | `v_*_f32_e64_clamp` 等指令用例，`value_{add,sub,mul,div,min,max,minabs}_*` | 集群任务 `crusoe-safe:1798802344338`，报告只在提交 `85c1cf33` 中 | 待用户审批 |
+| `fbin` | `v_*_f32_e64_clamp` 等指令用例，`value_{add,sub,mul,div,min,max,minabs}_*` | 集群任务 `crusoe-safe:1798802344338`，报告只在提交 `85c1cf33` 中 | 2027-01-01 UTC，11:40 和 11:49 启动 |
 | `wgmma` | `wave_wgmma_*` | 同上 | 同上 |
 
 该次运行的报告也含其他行的 gfx950 用例，这些用例同样没有使用。两行的 gfx942 用例在本机运行，不受影响。
