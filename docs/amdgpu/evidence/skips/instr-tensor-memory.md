@@ -2,7 +2,7 @@
 
 行：`tcAlloc`、`tcDealloc`、`tcRelinquish`、`tcCommit`、`tcCp`、`tcLd`、`tcSt`、`tcWait`。`tcMma` 有对应的矩阵指令，见 [instr.md](../instr.md#矩阵)。
 
-提案：`tcCommit`、`tcCp`、`tcLd`、`tcSt`、`tcWait` 不跳过。`tcAlloc`、`tcDealloc`、`tcRelinquish` 没有运行时的对应，由负责人决定是否跳过。
+提案：`tcCommit`、`tcCp`、`tcLd`、`tcSt`、`tcWait` 不跳过。`tcAlloc`、`tcDealloc`、`tcRelinquish` 没有运行时的对应，由用户决定如何处理。
 
 ## 检索
 

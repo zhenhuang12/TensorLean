@@ -220,6 +220,7 @@ def text (label : String) : Instr → Option String
       | .cvtF32F16 => "v_cvt_f32_f16" | .cvtF16F32 => "v_cvt_f16_f32" | .cvtF32I32 => "v_cvt_f32_i32"
       | .cvtF32U32 => "v_cvt_f32_u32" | .cvtI32F32 => "v_cvt_i32_f32" | .cvtU32F32 => "v_cvt_u32_f32"
       | .floor => "v_floor_f32" | .ceil => "v_ceil_f32" | .trunc => "v_trunc_f32" | .rndne => "v_rndne_f32"
+      | .cvtF32Bf16 => "v_cvt_f32_bf16"
     some s!"{name} v{dst}, {fsrc a}"
   | .fop2 _ op dst a b => do
     let name ← match op with

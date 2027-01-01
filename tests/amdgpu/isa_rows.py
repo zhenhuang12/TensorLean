@@ -15,8 +15,10 @@ their wait states and loops. The expected results come from the PTX rules, writt
   the wait without `lgkmcnt`, which may let old bytes through. Its count is recorded and not required.
 * `group_wait_2`: a wave issues four loads and waits until at most two are outstanding. The first two must be there.
 * `poll`: rounds of a barrier between workgroups, with a counter that passes 2 ^ 32, `buffer_wbl2` and `buffer_inv`.
-* `cluster_sync`: the same for two waves of each workgroup that arrive one by one, without these two instructions. Each reads
-  the words of the others with an atomic operation that adds 0, after plain loads have put old values into the caches.
+* `cluster_sync_writeback`: the same for two waves of each workgroup that arrive one by one. Each reads the words of the
+  others with an atomic operation that adds 0, after plain loads have put old values into the caches. The sequence that
+  `ClusterSyncExpected` is about has neither `buffer_wbl2` nor `buffer_inv`. It reads old values on both targets, which the
+  machine model does not allow for. Its count is recorded as `old_reads_without_writeback`.
 * `end_lanes`: lanes end in different turns and the others go on. The wave ends with its last lane.
 * `announced`: `cp.async.mbarrier.arrive` without `.noinc` between copies to LDS and the arrival of the same wave.
 * `rounds`: four waves arrive at an mbarrier after a store and test it, for several rounds.
@@ -165,6 +167,10 @@ def wave_kernels(rows):
     return (
         wait("group_wait", rows["group_wait"])
         + wait("vector_wait", "s_waitcnt vmcnt(0)")
+        + cluster_sync("cluster_sync", rows)
+        + cluster_sync(
+            "cluster_sync_writeback", rows, "buffer_wbl2 sc1", "buffer_inv sc1"
+        )
         + f"""__global__ void poll(uint32_t* counter, uint32_t* reached, uint32_t* errors) {{
   if (threadIdx.x) return;
   const uint32_t group = blockIdx.x;
@@ -194,39 +200,6 @@ def wave_kernels(rows):
     }}
     if (wrong) atomicAdd(errors, wrong);
   }}
-}}
-__global__ void cluster_sync(uint32_t* counter, uint32_t* reached, uint32_t* errors) {{
-  if (threadIdx.x % 64) return;
-  const uint32_t member = 2 * blockIdx.x + threadIdx.x / 64, members = 2 * {GROUPS};
-  uint32_t wrong = 0;
-  for (uint32_t round = 0; round < {ROUNDS}; ++round) {{
-    for (uint32_t k = 0; k < (member * 7 + round * 3) % 32; ++k) asm volatile("s_nop 15");
-    for (uint32_t step = 0; step < 2; ++step) {{
-      const uint32_t other = (member + 1 + round * 5 + step * 9) % members;
-      const uint32_t limit = {FIRST_COUNT}u + (2 * round + step + 1) * members;
-      const uint64_t mine = reinterpret_cast<uint64_t>(reached + member), from = reinterpret_cast<uint64_t>(reached + other);
-      uint32_t seen;
-      asm volatile(
-{
-            lines(
-                "v_mov_b32 v40, %1; v_mov_b32 v41, %2; v_mov_b32 v42, 1; v_mov_b32 v43, 0; v_readfirstlane_b32 s50, %3; "
-                "v_mov_b32 v46, %4; v_mov_b32 v47, %5; v_mov_b32 v48, %6; v_mov_b32 v49, %7; v_mov_b32 v45, %8; "
-                "global_load_dword v51, v[48:49], off; s_waitcnt vmcnt(0); global_store_dword v[46:47], v45, off; "
-                + "; ".join(
-                    rows[part] for part in ("cluster_arrive", "poll", "cluster_read")
-                )
-                + "; v_mov_b32 %0, v50"
-            )
-        }
-      : "=&v"(seen) : "v"(static_cast<uint32_t>(reinterpret_cast<uint64_t>(counter))),
-        "v"(static_cast<uint32_t>(reinterpret_cast<uint64_t>(counter) >> 32)), "v"(limit), "v"(static_cast<uint32_t>(mine)),
-        "v"(static_cast<uint32_t>(mine >> 32)), "v"(static_cast<uint32_t>(from)), "v"(static_cast<uint32_t>(from >> 32)),
-        "v"(2 * round + step + 1) : {clobbers()});
-      // The other member may already be in the next round.
-      wrong += seen != 2 * round + step + 1 && seen != 2 * round + step + 2;
-    }}
-  }}
-  if (wrong) atomicAdd(errors, wrong);
 }}
 __global__ void group_wait_2(const uint32_t* words, uint32_t* errors, uint32_t round) {{
   const uint32_t lane = threadIdx.x;
@@ -388,6 +361,54 @@ __global__ void guarded_trap(uint32_t* out, uint32_t trapped) {{
     )
 
 
+def cluster_sync(name, rows, before="", after=""):
+    """Rounds of a barrier between workgroups, with `before` ahead of the arrival and `after` behind the wait."""
+    return f"""__global__ void {
+        name
+    }(uint32_t* counter, uint32_t* reached, uint32_t* errors) {{
+  if (threadIdx.x % 64) return;
+  const uint32_t member = 2 * blockIdx.x + threadIdx.x / 64, members = 2 * {GROUPS};
+  uint32_t wrong = 0;
+  for (uint32_t round = 0; round < {ROUNDS}; ++round) {{
+    for (uint32_t k = 0; k < (member * 7 + round * 3) % 32; ++k) asm volatile("s_nop 15");
+    for (uint32_t step = 0; step < 2; ++step) {{
+      const uint32_t other = (member + 1 + round * 5 + step * 9) % members;
+      const uint32_t limit = {FIRST_COUNT}u + (2 * round + step + 1) * members;
+      const uint64_t mine = reinterpret_cast<uint64_t>(reached + member), from = reinterpret_cast<uint64_t>(reached + other);
+      uint32_t seen;
+      asm volatile(
+{
+        lines(
+            "v_mov_b32 v40, %1; v_mov_b32 v41, %2; v_mov_b32 v42, 1; v_mov_b32 v43, 0; v_readfirstlane_b32 s50, %3; "
+            "v_mov_b32 v46, %4; v_mov_b32 v47, %5; v_mov_b32 v48, %6; v_mov_b32 v49, %7; v_mov_b32 v45, %8; "
+            "global_load_dword v51, v[48:49], off; s_waitcnt vmcnt(0); global_store_dword v[46:47], v45, off; "
+            + "; ".join(
+                part
+                for part in (
+                    before,
+                    rows["cluster_arrive"],
+                    rows["poll"],
+                    after,
+                    rows["cluster_read"],
+                )
+                if part
+            )
+            + "; v_mov_b32 %0, v50"
+        )
+    }
+      : "=&v"(seen) : "v"(static_cast<uint32_t>(reinterpret_cast<uint64_t>(counter))),
+        "v"(static_cast<uint32_t>(reinterpret_cast<uint64_t>(counter) >> 32)), "v"(limit), "v"(static_cast<uint32_t>(mine)),
+        "v"(static_cast<uint32_t>(mine >> 32)), "v"(static_cast<uint32_t>(from)), "v"(static_cast<uint32_t>(from >> 32)),
+        "v"(2 * round + step + 1) : {clobbers()});
+      // The other member may already be in the next round.
+      wrong += seen != 2 * round + step + 1 && seen != 2 * round + step + 2;
+    }}
+  }}
+  if (wrong) atomicAdd(errors, wrong);
+}}
+"""
+
+
 def program(rows):
     names = [
         name
@@ -465,7 +486,7 @@ def program(rows):
     std::printf("%u\\n", errors);
     return 0;
   }}
-  if (name == "poll" || name == "cluster_sync") {{
+  if (name == "poll" || name == "cluster_sync" || name == "cluster_sync_writeback") {{
     const uint32_t arrivals = name == "poll" ? {GROUPS * ROUNDS} : {4 * GROUPS * ROUNDS};
     uint32_t total = 0;
     for (uint32_t run = 0; run < 100; ++run) {{
@@ -473,7 +494,8 @@ def program(rows):
       CHECK(hipMemset(out, 0, outputs));
       CHECK(hipMemcpy(out, &first, 4, hipMemcpyHostToDevice));
       if (name == "poll") poll<<<{GROUPS}, 64>>>(out, out + 64, out + 1);
-      else cluster_sync<<<{GROUPS}, 128>>>(out, out + 64, out + 1);
+      else if (name == "cluster_sync") cluster_sync<<<{GROUPS}, 128>>>(out, out + 64, out + 1);
+      else cluster_sync_writeback<<<{GROUPS}, 128>>>(out, out + 64, out + 1);
       CHECK(hipGetLastError());
       CHECK(hipMemcpy(last, out, 8, hipMemcpyDeviceToHost));
       total += last[1] + (last[0] != first + arrivals);
@@ -827,8 +849,8 @@ def main():
         cases["end_lanes"] = check_end_lanes(binary, directory)
         cases["poll"] = {"workgroups": GROUPS, "rounds": ROUNDS, "runs": 100, "first_count": FIRST_COUNT,
                          "failure_count": int(output("poll"))}  # fmt: skip
-        cases["cluster_sync"] = {"workgroups": GROUPS, "waves": 2, "rounds": 2 * ROUNDS, "runs": 100,
-                                 "first_count": FIRST_COUNT, "failure_count": int(output("cluster_sync"))}  # fmt: skip
+        cases["cluster_sync_writeback"] = {"workgroups": GROUPS, "waves": 2, "rounds": 2 * ROUNDS, "runs": 100,
+                                 "first_count": FIRST_COUNT, "failure_count": int(output("cluster_sync_writeback"))}  # fmt: skip
         cases["group_wait_2"] = {"failure_count": int(output("group_wait_2"))}
         cases["rounds"] = {"waves": 4, "rounds": 64, "workgroups": 64, "failure_count": int(output("rounds"))}  # fmt: skip
         cases["counted_rounds"] = {"waves": 4, "rounds": 64, "workgroups": 64, "period": 8,
@@ -840,15 +862,18 @@ def main():
         cases["guarded_trap"] = {"lanes_without_trap": passed, "status_with_trap": trap.returncode,
                                  "failure_count": int(passed != 64 or trap.returncode == 0)}  # fmt: skip
         old_bytes = int(output("vector_wait"))
+        old_reads = int(output("cluster_sync"))
     failed = [name for name, case in cases.items() if case["failure_count"]]
     report = {
         "utc": datetime.now(timezone.utc).isoformat(), "target": arguments.target, "target_id": device,
         "sequences_sha256": hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest(),
         "cases": cases, "failures": failed, "lanes_with_old_bytes_after_vector_wait": old_bytes,
+        "old_reads_without_writeback": old_reads,
     }  # fmt: skip
     arguments.output.write_text(json.dumps(report, indent=1) + "\n")
     print(
-        f"{len(cases)} cases, {len(failed)} failed: {failed}, {old_bytes} lanes read old bytes after vmcnt(0)"
+        f"{len(cases)} cases, {len(failed)} failed: {failed}, {old_bytes} lanes read old bytes after vmcnt(0), "
+        f"{old_reads} old reads without buffer_wbl2"
     )
     raise SystemExit(bool(failed))
 

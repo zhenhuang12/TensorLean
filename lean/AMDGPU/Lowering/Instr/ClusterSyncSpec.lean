@@ -14,6 +14,10 @@ are counted from the run, so the hypothesis `Counts` of `PollExpected` is proved
 `.release` and `.acquire` are about memory. Before its arrival a member has nothing outstanding, so its stores are in memory. A plain
 load of another workgroup may return an old value of its cache, so a word that another workgroup may have written is read with an atomic
 operation that adds 0. `.relaxed` needs only the first two parts of the statement.
+
+The third part, about memory, does not hold on the devices. The machine has one global memory, and a device with several L2 caches keeps a
+completed plain store in the cache of the writer until `buffer_wbl2`. Assumption 3 of `docs/amdgpu/evidence/memory-model.md` has the
+measured counterexample. The machine has to model this before that part can be used.
 -/
 
 namespace AMDGPU.Lowering.Rows

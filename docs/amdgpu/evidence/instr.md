@@ -11,7 +11,7 @@
 | 待登记 | 有命题和证明，复核未通过或尚未复核 | 2 |
 | 部分 | 有证明，仍缺表中所列子义务 | 9 |
 | 替代 | gfx942 和 gfx950 没有对应机制，该行给证书的保证已有用其他指令实现的命题和证明，尚缺的部分列在表中，依据见 [skips](skips) | 14 |
-| 无对应 | 没有对应机制，也没有给出全部保证的证明，由负责人决定处理方式 | 8 |
+| 无对应 | 没有对应机制，也没有给出全部保证的证明，由用户决定处理方式 | 8 |
 
 登记内容在 [instructions.py](../../../scripts/lint/instructions.py)，清单状态以 `coverage.tsv` 为准。其余 40 行为 `todo`。
 
@@ -41,7 +41,7 @@
 | `cvtaParam` | 参数地址，值不变 | 同上，kernarg 位于 global 地址空间 | 相同 | `MovExpected` | 无 | `s_vmov` | 已登记 |
 | `cvtaShared` | 共享地址加窗口基址 | 高字取 `src_shared_base`，低字为 LDS 偏移 | 相同，操作数 235 | `CvtaSharedExpected` | 命题包含经 `flat` 地址访问所得位置，与 PTX 的 `L.sharedWindow + z` 对应 | `flat_lds` `src_shared_base` | 已登记 |
 | `cvtaToShared` | 窗口内的 generic 地址减基址，窗口外为 UB | 低字复制，高字写 0。LLVM 规定 LDS 窗口为 2^32 字节并按 2^32 对齐 | 相同 | `CvtaToSharedExpected` | PTX 未定义：地址在窗口外 | `flat_lds` | 已登记 |
-| `atom` | 单步读改写，返回旧值。含 add、inc、dec、min、max、and、or、xor、exch、cas | `ds_add_u32`、`ds_add_f32`、`buffer_atomic_*`、`global_atomic_*`。官方例子为 `gemm_a16w16_atomic.py` 与 `mqa_topk_bf16` | opcode 相同 | `AtomValueExpected`、`AtomRowExpected`、`WideAtomRowExpected`、`WideAtomValueExpected`、`SharedFloatAtomExpected`、`SwapLoopExpected`、`SwapShortExpected`、`SwapHalfSumExpected`、`SwapSumExpected` | 32 位与 64 位整数和 f64 用原子指令。8、16 位整数和 f16、bf16、f32 的 `add` 用 `cmpswap` 循环，各 lane 恰好修改一次。`.b128` 的 `exch`、`cas` 没有 128 位原子指令，见 [裁定材料](skips/instr-decisions.md)。PTX 未定义：未对齐 | `atomic_cases` 全部，`wave_swap_global_*` `wave_swap_lds_*` | 部分 |
+| `atom` | 单步读改写，返回旧值。含 add、inc、dec、min、max、and、or、xor、exch、cas | `ds_add_u32`、`ds_add_f32`、`buffer_atomic_*`、`global_atomic_*`。官方例子为 `gemm_a16w16_atomic.py` 与 `mqa_topk_bf16` | opcode 相同 | `AtomValueExpected`、`AtomRowExpected`、`WideAtomRowExpected`、`WideAtomValueExpected`、`SharedFloatAtomExpected`、`SwapLoopExpected`、`SwapShortExpected`、`SwapHalfSumExpected`、`SwapSumExpected` | 32 位与 64 位整数和 f64 用原子指令。8、16 位整数和 f16、bf16、f32 的 `add` 用 `cmpswap` 循环，各 lane 恰好修改一次。`.b128` 的 `exch`、`cas` 没有 128 位原子指令，见 [差异材料](skips/instr-decisions.md)。PTX 未定义：未对齐 | `atomic_cases` 全部，`wave_swap_global_*` `wave_swap_lds_*` | 部分 |
 
 ## 寄存器移动
 
@@ -134,8 +134,8 @@
 
 | 行 | PTX 行为 | AMD 对应 | gfx942 与 gfx950 | 命题 | 缺少与说明 | 硬件用例 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| `clusterArrive` | 到达 cluster barrier | 每个 warp 所在的 wave 执行 `s_waitcnt`，再由一个 lane 对显存计数器做 `global_atomic_add` 加 1 | 两个目标相同 | `ArrivalExpected`、`ClusterSyncExpected`、`ArriveExpected`、`RoundsExpected` | `ClusterSyncExpected` 针对机器的任意执行，计数器等于实际到达次数，不再作为前提。到达时该 wave 没有未完成的访存，因此此前的写入已在显存中（`.release`）。到达不等待同组的其他 warp。计数器须在启动前清零，分组由程序给出。命题没有覆盖某个 warp 已退出而其余 warp 继续使用 barrier 的程序，PTX 把已退出的 warp 视为到达 | `cluster_sync`，16 个 workgroup 各 2 个 wave，24 轮，计数越过 2^32。`poll` | 部分 |
-| `clusterWait` | 等待 cluster barrier | 一个 lane 以加 0 的 `global_atomic_add` 轮询计数器。之后可能由其他 workgroup 写过的字也用加 0 的原子操作读取 | 两个目标相同 | `ClusterSyncExpected`、`PollExpected`、`PollSpacedExpected`、`RoundsExpected` | 离开轮询时各成员都已到达本轮，此后读到的是各成员到达前写入的值（`.acquire`），前提为其间没有其他写入。公平执行下各成员都发出到达后必定离开。普通读取可能返回缓存中的旧值，机器模型没有 `buffer_inv`，因此读取用原子操作。已退出的 warp 同 `clusterArrive` | `cluster_sync` `poll` | 部分 |
+| `clusterArrive` | 到达 cluster barrier | 每个 warp 所在的 wave 执行 `s_waitcnt`，再由一个 lane 对显存计数器做 `global_atomic_add` 加 1 | 两个目标相同 | `ArrivalExpected`、`ClusterSyncExpected`、`ArriveExpected`、`RoundsExpected` | `ClusterSyncExpected` 针对机器的任意执行，计数器等于实际到达次数，不再作为前提。内存交接部分（`.release`）在设备上不成立：缺少 `buffer_wbl2 sc1` 时，其他 workgroup 会读到旧值，见 [内存模型假设 3](memory-model.md#信任假设)。机器模型没有描述多个 L2，须先修正模型，再证明带 `buffer_wbl2` 的序列。到达不等待同组的其他 warp。计数器须在启动前清零，分组由程序给出。命题没有覆盖某个 warp 已退出而其余 warp 继续使用 barrier 的程序，PTX 把已退出的 warp 视为到达 | `cluster_sync_writeback`，16 个 workgroup 各 2 个 wave，24 轮，计数越过 2^32，含 `buffer_wbl2` 和 `buffer_inv`。`poll` | 部分 |
+| `clusterWait` | 等待 cluster barrier | 一个 lane 以加 0 的 `global_atomic_add` 轮询计数器。之后可能由其他 workgroup 写过的字也用加 0 的原子操作读取 | 两个目标相同 | `ClusterSyncExpected`、`PollExpected`、`PollSpacedExpected`、`RoundsExpected` | 离开轮询时各成员都已到达本轮。此后读到各成员到达前写入的值（`.acquire`）这一部分只在模型中成立，设备上的反例同 `clusterArrive`。公平执行下各成员都发出到达后必定离开。普通读取可能返回缓存中的旧值，机器模型没有 `buffer_inv`，因此读取用原子操作。已退出的 warp 同 `clusterArrive` | `cluster_sync_writeback` `poll` | 部分 |
 
 ## 矩阵
 
@@ -154,7 +154,7 @@ AMD 的矩阵单元按 wave64 组织，由 `v_mfma_*` 从 VGPR 读取，累加�
 
 ## 没有同名机制的行
 
-逐行的 PTX 可观测行为、AMD 命题和 ISA 章节见 [裁定材料](skips/instr-decisions.md)。检索依据见 [instr-mbarrier](skips/instr-mbarrier.md)、[instr-bulk-copy](skips/instr-bulk-copy.md)、[instr-tensor-memory](skips/instr-tensor-memory.md)、[instr-cluster](skips/instr-cluster.md)、[instr-cluster-launch](skips/instr-cluster-launch.md)。
+逐行的 PTX 可观测行为、AMD 命题和 ISA 章节见 [差异材料](skips/instr-decisions.md)。检索依据见 [instr-mbarrier](skips/instr-mbarrier.md)、[instr-bulk-copy](skips/instr-bulk-copy.md)、[instr-tensor-memory](skips/instr-tensor-memory.md)、[instr-cluster](skips/instr-cluster.md)、[instr-cluster-launch](skips/instr-cluster-launch.md)。
 
 | 行 | PTX 行为 | AMD 对应 | gfx942 与 gfx950 | 命题 | 缺少与说明 | 硬件用例 | 状态 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -180,6 +180,25 @@ AMD 的矩阵单元按 wave64 组织，由 `v_mfma_*` 从 VGPR 读取，累加�
 | `tcLd` | tensor memory 读到寄存器 | `v_accvgpr_read_b32` | 相同 | `MovExpected`、`TileLayoutExpected`、`TileLoadExpected`、`TileHolderExpected` | 各 lane 按 PTX 的编号取得元素，整行为同一命题 | `v_accvgpr` `wave_tile_load` | 替代 |
 | `tcSt` | 寄存器写到 tensor memory | `v_accvgpr_write_b32` | 相同 | `MovExpected`、`TileLayoutExpected`、`TileStoreExpected`、`TileHolderExpected` | 同 `tcLd` | `v_accvgpr` `wave_tile_store` | 替代 |
 | `tcWait` | 等待读写完成 | 不需要 | 相同 | `WarpSyncExpected`、`PaddedSpacedExpected`、`MatrixOrderExpected` | 无 | `copy_after_mfma` | 替代 |
+
+## 与 PTX 命题的差异
+
+下表列出 AMD 命题比 PTX 规则多出的前提、缩小的输入或改变的结果。每一项都待用户决定，本文不作判断。本表由各命题的现有前提整理，其余行没有为此重新逐条核对。
+
+| 行 | 差异 | 范围 |
+| --- | --- | --- |
+| `fbin` 的 `div`（全部浮点类型） | 前提 `ApproximateDouble` | `v_rcp_f64` 在正规范围内误差不超过 2^29 ULP。依据为两份手册的 `V_RCP_F64` 条目。结果和输入范围与 PTX 缺省形式相同 |
+| `fun1`、`cvt` 中的近似函数 | 前提 `Approximate`、`ApproximateRoot` | `v_exp_f32`、`v_log_f32`、`v_rcp_f32`、`v_sqrt_f32`、`v_rsq_f32` 误差 1 ULP。f64 的 `rcp`、`sqrt`、`rsqrt` 对非正规操作数没有误差界。f64 的 `ex2`、`lg2`、`tanh` 没有命题 |
+| 浮点行的 `.rz`、`.rm`、`.rp`、`.ftz` | AMD 结果为最近舍入并保留非正规数 | 双侧误差界成立，单侧性质不成立。PtxSem 的单步规则忽略这些修饰符 |
+| `ffmaMix` 的 16 位结果 | 多次舍入 | 只有 PtxSem 的构造子可达，解析器拒绝 |
+| `movSReg` 的 cluster 寄存器 | 分组由程序给出，前提 `ClusterSize`，且 `%ctaid` 的 SGPR 仍保有启动值 | 分组某维为 0 或乘积达到 2^32 时没有命题 |
+| `movSReg` 的 `%ntid`、`%nctaid` | 前提为没有 kernel 写 kernarg 段 | 全部取值 |
+| `bar` 带线程数的形式 | 每个 warp 占一个 wave，每个（编号，线程数）对占一个 LDS 字 | 一个 wave 含两个须各自前进的 warp 时不适用 |
+| `clusterArrive`、`clusterWait` | 计数器启动前为 0，cluster 不超过 2^30 个 warp，每个 warp 占一个 wave。其他 workgroup 写过的字用加 0 的原子操作读取 | 内存交接在设备上不成立，须加 `buffer_wbl2` 和 `buffer_inv` 并修正机器模型。没有覆盖某个 warp 已退出、其余 warp 继续使用 barrier 的程序 |
+| `mmaSync`、`wgmma`、`tcMma` | 前提 `AlignedMatrix` | 矩阵单元的舍入方式由设备测量得到，手册没有写明 |
+| `atom` 的 `.b128` | 没有命题 | `exch`、`cas` |
+| 14 个「替代」行 | 用其他指令实现，没有同名机制 | 逐行范围见 [差异材料](skips/instr-decisions.md) |
+| 8 个「无对应」行 | 没有给出全部保证的命题 | 同上 |
 
 ## 需要的机器规则
 
@@ -215,7 +234,7 @@ gfx942、gfx950 手册的指令索引中没有 mbarrier、TMA、cluster 和 tens
 
 ## 硬件对照
 
-用例名取自 [isa_hardware.py](../../../tests/amdgpu/isa_hardware.py)，在 gfx950 有 771 个，在 gfx942 有 730 个。gfx950 的报告尚未包含新增用例。报告为 [isa-gfx950.json](shared/isa-gfx950.json) 和 [isa-gfx942.json](shared/isa-gfx942.json)，`test_isa_hardware.py` 检查报告与当前用例一致。只用于 gfx950 的用例在代码中标为 `only="gfx950"`。
+用例名取自 [isa_hardware.py](../../../tests/amdgpu/isa_hardware.py)，在 gfx950 有 771 个，在 gfx942 有 730 个。报告为 [isa-gfx950.json](shared/isa-gfx950.json) 和 [isa-gfx942.json](shared/isa-gfx942.json)，`test_isa_hardware.py` 检查报告与当前用例一致。只用于 gfx950 的用例在代码中标为 `only="gfx950"`。
 
 各行曾列出的用例对应如下。
 
@@ -249,7 +268,7 @@ gfx942、gfx950 手册的指令索引中没有 mbarrier、TMA、cluster 和 tens
 
 ### 整行序列
 
-[isa_rows.py](../../../tests/amdgpu/isa_rows.py) 运行 `RowsText.lean` 从命题所述的项打印出的序列。[isa_row_values.py](../../../tests/amdgpu/isa_row_values.py) 和 [isa_row_memory.py](../../../tests/amdgpu/isa_row_memory.py) 用 Python 整数和分数独立计算 PTX 结果。报告为 [rows-gfx942.json](shared/rows-gfx942.json) 和 [rows-gfx950.json](shared/rows-gfx950.json)，各 946 例，全部通过。gfx942 在 a16-40 的 GPU 7 上运行，gfx950 在 autopilot-crsuse2-m2m-v3-124 上运行。
+[isa_rows.py](../../../tests/amdgpu/isa_rows.py) 运行 `RowsText.lean` 从命题所述的项打印出的序列。[isa_row_values.py](../../../tests/amdgpu/isa_row_values.py) 和 [isa_row_memory.py](../../../tests/amdgpu/isa_row_memory.py) 用 Python 整数和分数独立计算 PTX 结果。报告为 [rows-gfx942.json](shared/rows-gfx942.json) 和 [rows-gfx950.json](shared/rows-gfx950.json)，各 1011 例，必过用例全部通过。另有一条序列与模型不符，见下文。gfx942 在 a16-40 的 GPU 7 上运行，gfx950 在 autopilot-crsuse2-m2m-v3-156 上运行。
 
 | 用例 | 内容 |
 | --- | --- |
@@ -259,7 +278,7 @@ gfx942、gfx950 手册的指令索引中没有 mbarrier、TMA、cluster 和 tens
 | `st_bulk_*` `cp_async_*` | 大小寄存器高位为随机值的清零，目标重叠且带 `srcSize` 的拷贝 |
 | `group_wait` | 拷入 LDS，等待，过 barrier，由另一 wave 读取 |
 | `arrive` `poll` | 16 个 workgroup 的多轮计数，越过 2^32 |
-| `cluster_sync` | 每个 wave 单独到达和轮询，写普通字，以原子加 0 读取其他成员的字，序列外没有 `buffer_wbl2` 和 `buffer_inv` |
+| `cluster_sync_writeback` | 每个 wave 单独到达和轮询，写普通字，以原子加 0 读取其他成员的字。到达前有 `buffer_wbl2 sc1`，离开轮询后有 `buffer_inv sc1`。这两条指令由测试加入，不在命题的序列中 |
 | `end_lanes` | 各 lane 在不同轮次退出，最后一个退出时 wave 结束 |
 | `announced` | 拷贝到 LDS 后不带 `.noinc` 的到达，由另一 wave 读取 |
 | `group_wait_2` | 四次读取后执行 `vmcnt(2)`，前两次的结果已到 |
@@ -269,6 +288,22 @@ gfx942、gfx950 手册的指令索引中没有 mbarrier、TMA、cluster 和 tens
 | `wave_*` | 整段拷贝、归约、`cmpswap` 循环、`ldmatrix`、`stmatrix`、`mmaSync`、累加器读写、mbarrier、`bar.warp.sync`、隐式参数 |
 
 用例的汇编与编译器生成的代码相接处也须满足等待周期，编译器不检查内联汇编的内容。`counted_rounds` 的初稿以 `v_readfirstlane_b32` 开头，紧跟编译器写同一 VGPR 的指令，在 gfx942 上读到旧值，wave 因此不再退出等待。加一个等待周期后通过。`WaitStates.lean` 已有这条规则，证明的序列不受影响。
+
+### 设备与模型不符的序列
+
+`ClusterSyncExpected` 所述的序列没有 `buffer_wbl2` 和 `buffer_inv`。两个目标都读到旧值，100 次启动中的次数为 16251（gfx942）和 17357（gfx950），记录在报告的 `old_reads_without_writeback`，不计入 `failures`。每次运行共 76800 次读取。gfx942 上另做了变体对照，每种运行两次。
+
+| 变体 | 读到旧值的次数 |
+| --- | --- |
+| 命题所述的序列 | 16352、16635 |
+| 到达前加 `buffer_wbl2 sc1` | 0、0 |
+| 只在轮询后加 `buffer_inv sc1` | 10165、10403 |
+| 两条都加，原子读取 | 0、0 |
+| 两条都加，普通读取 | 0、0 |
+| 只加 `buffer_wbl2 sc1`，普通读取 | 0、0 |
+| 普通写入改为 `global_atomic_swap` | 0、0 |
+| 去掉先前的普通读取 | 14580、14807 |
+| 去掉先前的普通读取，加 `buffer_wbl2 sc1` | 0、0 |
 
 尚无整行设备序列的有 `WarpBarrierExpected` 的逐 warp 字，以及用 `s_store_dword`、`s_load_dword` 交接的标志。
 

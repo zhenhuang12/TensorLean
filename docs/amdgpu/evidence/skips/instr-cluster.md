@@ -2,7 +2,7 @@
 
 行：`cpAsyncBulkCluster`、`mapa`。
 
-提案：gfx942 和 gfx950 都没有对应机制，由负责人决定是否跳过。经显存中转可以得到 `cpAsyncBulkCluster` 的数据结果，尚无完整定理。
+提案：gfx942 和 gfx950 都没有对应机制，由用户决定如何处理。经显存中转可以得到 `cpAsyncBulkCluster` 的数据结果，尚无完整定理。
 
 ## 检索
 
