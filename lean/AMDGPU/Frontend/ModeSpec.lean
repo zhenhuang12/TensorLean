@@ -85,6 +85,15 @@ def ModeRefusalsExpected : Prop :=
       | .matrix _ form .. => form.format
       | _ => .f16) = .ok (some .f32Flush)
 
+/-- `v_add_f32_dpp` with bound control 1 and `v_subrev_f32_dpp` with bound control 0 are operations that flush in a
+mode that flushes. -/
+def DppModeExpected : Prop :=
+  instructions 0x3c0 [0x020206fa, 0xff094302, 0x060206fa, 0xff005502, ends] =
+    .ok [.fop2Dpp .gfx950 true false .add 1 2 3 .rowBcast31,
+      .fop2Dpp .gfx950 true true .subrev 1 2 3 (.quadPerm 1 1 1 1), .endpgm] ∧
+  instructions .standard [0x020206fa, 0xff094302, 0x060206fa, 0xff005502, ends] =
+    .ok [.addDpp .gfx950 1 2 3 .rowBcast31, .fop2Dpp .gfx950 false true .subrev 1 2 3 (.quadPerm 1 1 1 1), .endpgm]
+
 /-! ### VGPR indexing
 
 `s_set_gpr_idx_on s9, gpr_idx(SRC0)`, `v_mov_b32 v7, v2`, `s_nop 0` and `s_set_gpr_idx_off`. -/

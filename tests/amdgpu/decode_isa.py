@@ -950,7 +950,7 @@ def translate(name, base, encoding, this_target, target, operands, found):
             return app("Instr.movDppKeep", dst, vector(operands[1]), select)
         if base in ("v_add_f32", "v_subrev_f32") and not bound:
             operation = f"(AMDGPU.FOp2.{FLOAT_2[base]})"
-            return app("Instr.fop2DppKeep", this_target, operation, dst, *map(vector, operands[1:]), select)  # fmt: skip
+            return app("Instr.fop2Dpp", this_target, "false", "true", operation, dst, *map(vector, operands[1:]), select)  # fmt: skip
         if not bound:
             raise ValueError("DPP without bound control")
         if base == "v_mov_b32":

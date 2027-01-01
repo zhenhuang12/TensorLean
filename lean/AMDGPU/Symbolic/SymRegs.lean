@@ -438,7 +438,7 @@ def effect (instr : Instr) (next : Nat) : SymM SymEffect :=
     let shifted1 ← node (.lanes (.wide (shift64Op op) true)) [low, high, amount, zero]
     let scc ← nonzero64 shifted0 shifted1
     return .regs [.s dst shifted0, .s (dst + 1) shifted1, .scc scc] (.pc next)
-  | .cvtSdwa .. | .vcmpSdwa .. | .cndmaskSign .. | .movDppKeep .. | .fop2DppKeep .. | .fmaMix .. | .indexOn ..
+  | .cvtSdwa .. | .vcmpSdwa .. | .cndmaskSign .. | .movDppKeep .. | .fop2Dpp .. | .fmaMix .. | .indexOn ..
   | .movIndexed .. | .sloadOffset .. | .dsPermute ..
   | .saveexec .. | .cndmaskSdwa .. | .vcmp64 .. | .vcmpSign ..
   | .madConst ..

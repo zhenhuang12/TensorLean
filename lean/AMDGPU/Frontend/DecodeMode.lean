@@ -44,7 +44,8 @@ def flushed : Instr → Result Instr
   | .cvtF64F32 target _ dst a => return .cvtF64F32 target true dst a
   | .vop2 (.cvtPkBf16Clamp _) .. => .error "conversion with flushed denormals and FP16_OVFL"
   | .packFp8 .. | .unpackFp8 .. => .error "FP8 conversion with flushed denormals"
-  | .addDpp .. | .fop2DppKeep .. => .error "DPP addition with flushed denormals"
+  | .addDpp target dst a b select => return .fop2Dpp target true false .add dst a b select
+  | .fop2Dpp target _ keep op dst a b select => return .fop2Dpp target true keep op dst a b select
   -- A binary16 number is no binary32 denormal.
   | .fmaMix target _ dst a b c => return .fmaMix target true dst a b c
   | .atomic (.addF32 _) .. => .error "LDS float addition with flushed denormals"
@@ -128,6 +129,7 @@ def codeInMode (target : Target) (mode : Mode) (words : List Nat) :
   let entries := (← code target words).entries
   let modes := modes mode entries
   let table := modes.toArray
+  let vgprs := namedVgprs entries
   -- Firmware that preloads arguments starts a wave at word 64.
   require (table[64]?.all (· == mode)) "word 64: entered in the mode of the descriptor and in another one"
   (entries.zip modes).zipIdx.mapM fun ((entry, mode), offset) => do
@@ -135,7 +137,7 @@ def codeInMode (target : Target) (mode : Mode) (words : List Nat) :
     if let some distance := distance? instr then
       let next : Int := offset + size + distance
       require (table[next.toNat]?.all (· == mode)) s!"word {offset}: branch into another mode"
-    match inMode (namedVgprs entries) mode instr with
+    match inMode vgprs mode instr with
     | .error message => .error s!"word {offset}: {message}"
     | .ok instr => return some (instr, size)
 

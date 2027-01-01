@@ -1,9 +1,9 @@
 {
-  "utc": "2026-12-31T19:57:44.498576+00:00",
+  "utc": "2026-12-31T23:32:53.774063+00:00",
   "target": "gfx942",
   "target_id": "gfx942:sramecc+:xnack-",
-  "cases_sha256": "51bea5ce330f11e0eb78af4ce08d857be3028c91b32ce64fd22b8fd914e2ca5d",
-  "raw_sha256": "d13d268b88b4bf791339eab7051229054625e9755efaf3b716c1de6269f36083",
+  "cases_sha256": "3bcc247c24f76df15913335c5f87242f181ed8a6ea3508e864530e2b20d2719b",
+  "raw_sha256": "d859842d1e6ed09bc966ca6cad504ea3f29b0bfbb85e7be06dca40f916372dd5",
   "cases": {
     "nan_v_add_f32_a_b": {
       "code": "v_add_f32 v48, v40, v41",
@@ -4582,6 +4582,411 @@
       "failures": [],
       "compared_with_model": 512,
       "with_open_bits": 57
+    },
+    "v_mov_dpp_keep_quad_perm_2_3_0_1": {
+      "code": "v_mov_b32 v48, v41; s_nop 1; v_mov_b32_dpp v48, v40 quad_perm:[2,3,0,1] row_mask:0xf bank_mask:0xf",
+      "lanes": 512,
+      "outputs_sha256": "b8e30c0ce5c4f8d351d16540a1a0c82f6c8fc25e383914542c473da29504d5bb",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_mov_dpp_keep_quad_perm_2_3_0_1_exec": {
+      "code": "v_mov_b32 v48, v41; s_nop 1; s_mov_b32 exec_lo, 0x5a3c0ff1; s_mov_b32 exec_hi, 0x0ff0c3a5; s_nop 4; v_mov_b32_dpp v48, v40 quad_perm:[2,3,0,1] row_mask:0xf bank_mask:0xf; s_mov_b64 exec, -1",
+      "lanes": 512,
+      "outputs_sha256": "ee92a0bdc42d45ec3bf4687cfb6af93510a5b4b0a746b8b902c46928516e21e0",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_mov_dpp_keep_quad_perm_0_0_0_0": {
+      "code": "v_mov_b32 v48, v41; s_nop 1; v_mov_b32_dpp v48, v40 quad_perm:[0,0,0,0] row_mask:0xf bank_mask:0xf",
+      "lanes": 512,
+      "outputs_sha256": "633a4f241aa9bed63e818c0b43cc234b5a9754ae6f93e2b97f9d323e6b0f111d",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_mov_dpp_keep_quad_perm_0_0_0_0_exec": {
+      "code": "v_mov_b32 v48, v41; s_nop 1; s_mov_b32 exec_lo, 0x5a3c0ff1; s_mov_b32 exec_hi, 0x0ff0c3a5; s_nop 4; v_mov_b32_dpp v48, v40 quad_perm:[0,0,0,0] row_mask:0xf bank_mask:0xf; s_mov_b64 exec, -1",
+      "lanes": 512,
+      "outputs_sha256": "2899ff6a96cbba8e2e5458df317db8fea02bbd975f2d0ca2c9672a8af186039f",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_mov_dpp_keep_row_mirror": {
+      "code": "v_mov_b32 v48, v41; s_nop 1; v_mov_b32_dpp v48, v40 row_mirror row_mask:0xf bank_mask:0xf",
+      "lanes": 512,
+      "outputs_sha256": "07a08ddee8510a930f9a2881bc3d1a4a7551b93cc8e6632597ab099b645d5cbf",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_mov_dpp_keep_row_mirror_exec": {
+      "code": "v_mov_b32 v48, v41; s_nop 1; s_mov_b32 exec_lo, 0x5a3c0ff1; s_mov_b32 exec_hi, 0x0ff0c3a5; s_nop 4; v_mov_b32_dpp v48, v40 row_mirror row_mask:0xf bank_mask:0xf; s_mov_b64 exec, -1",
+      "lanes": 512,
+      "outputs_sha256": "b8da7004f64be3682ffb248a8fb0f629933eb5c19795231a4e42562f05413457",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_mov_dpp_keep_row_half_mirror": {
+      "code": "v_mov_b32 v48, v41; s_nop 1; v_mov_b32_dpp v48, v40 row_half_mirror row_mask:0xf bank_mask:0xf",
+      "lanes": 512,
+      "outputs_sha256": "237109f72a3021a5499954d390f118c9010953b7801360acb83d8302b1f13312",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_mov_dpp_keep_row_half_mirror_exec": {
+      "code": "v_mov_b32 v48, v41; s_nop 1; s_mov_b32 exec_lo, 0x5a3c0ff1; s_mov_b32 exec_hi, 0x0ff0c3a5; s_nop 4; v_mov_b32_dpp v48, v40 row_half_mirror row_mask:0xf bank_mask:0xf; s_mov_b64 exec, -1",
+      "lanes": 512,
+      "outputs_sha256": "8eee4143ff628e2bb15fe469c2587fde3518e2834743c38b7a6d87431107e30f",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_mov_dpp_keep_row_bcast_15": {
+      "code": "v_mov_b32 v48, v41; s_nop 1; v_mov_b32_dpp v48, v40 row_bcast:15 row_mask:0xf bank_mask:0xf",
+      "lanes": 512,
+      "outputs_sha256": "c09b9a4ef355f74ae20bc46d7169fcbb9d78d8d9edd4b12d63c2dd4cc8bca45d",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_mov_dpp_keep_row_bcast_15_exec": {
+      "code": "v_mov_b32 v48, v41; s_nop 1; s_mov_b32 exec_lo, 0x5a3c0ff1; s_mov_b32 exec_hi, 0x0ff0c3a5; s_nop 4; v_mov_b32_dpp v48, v40 row_bcast:15 row_mask:0xf bank_mask:0xf; s_mov_b64 exec, -1",
+      "lanes": 512,
+      "outputs_sha256": "584184214570730cc616b45a8c0856b81bedd5dbbcf94d5fc2dd49221a02a003",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_mov_dpp_keep_row_bcast_31": {
+      "code": "v_mov_b32 v48, v41; s_nop 1; v_mov_b32_dpp v48, v40 row_bcast:31 row_mask:0xf bank_mask:0xf",
+      "lanes": 512,
+      "outputs_sha256": "0af5beb4608d7e68abd541fc53dafa8c1d6b92095a87d53645442c9ddd4d513d",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_mov_dpp_keep_row_bcast_31_exec": {
+      "code": "v_mov_b32 v48, v41; s_nop 1; s_mov_b32 exec_lo, 0x5a3c0ff1; s_mov_b32 exec_hi, 0x0ff0c3a5; s_nop 4; v_mov_b32_dpp v48, v40 row_bcast:31 row_mask:0xf bank_mask:0xf; s_mov_b64 exec, -1",
+      "lanes": 512,
+      "outputs_sha256": "13763baa6f304571a19b9d8bcad367c7139c98f08eb960bc5649fa22320a0f3c",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_mov_dpp_keep_row_ror_1": {
+      "code": "v_mov_b32 v48, v41; s_nop 1; v_mov_b32_dpp v48, v40 row_ror:1 row_mask:0xf bank_mask:0xf",
+      "lanes": 512,
+      "outputs_sha256": "1bc89f39aa4708ae49dbb0a05a553edd3f57095944db644c69499a4194678160",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_mov_dpp_keep_row_ror_1_exec": {
+      "code": "v_mov_b32 v48, v41; s_nop 1; s_mov_b32 exec_lo, 0x5a3c0ff1; s_mov_b32 exec_hi, 0x0ff0c3a5; s_nop 4; v_mov_b32_dpp v48, v40 row_ror:1 row_mask:0xf bank_mask:0xf; s_mov_b64 exec, -1",
+      "lanes": 512,
+      "outputs_sha256": "92bf56f46d11ff1667bbbc22b55688d7b4fe29b98647070c22bc42bb2be71b33",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_mov_dpp_keep_row_shr_3": {
+      "code": "v_mov_b32 v48, v41; s_nop 1; v_mov_b32_dpp v48, v40 row_shr:3 row_mask:0xf bank_mask:0xf",
+      "lanes": 512,
+      "outputs_sha256": "50e4d3552557c66a7a1b5a06e3bcc044dcd7e7968268c6d2ab8daa2bca75e479",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_mov_dpp_keep_row_shr_3_exec": {
+      "code": "v_mov_b32 v48, v41; s_nop 1; s_mov_b32 exec_lo, 0x5a3c0ff1; s_mov_b32 exec_hi, 0x0ff0c3a5; s_nop 4; v_mov_b32_dpp v48, v40 row_shr:3 row_mask:0xf bank_mask:0xf; s_mov_b64 exec, -1",
+      "lanes": 512,
+      "outputs_sha256": "9d5d702278fa8e91df2f709d15fc829c6a862d5fb2de3dc4663bf567a34a0e41",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_mov_dpp_row_mirror_exec": {
+      "code": "s_mov_b32 exec_lo, 0x5a3c0ff1; s_mov_b32 exec_hi, 0x0ff0c3a5; s_nop 4; v_mov_b32_dpp v48, v40 row_mirror row_mask:0xf bank_mask:0xf bound_ctrl:1; s_mov_b64 exec, -1",
+      "lanes": 512,
+      "outputs_sha256": "6d1b95171ec29bd2640917a82a7b76abf950a2bb8779d5bc84fb59276e53a00a",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_add_dpp_keep": {
+      "code": "v_mov_b32 v48, v42; s_nop 1; v_add_f32_dpp v48, v40, v41 quad_perm:[2,2,2,2] row_mask:0xf bank_mask:0xf",
+      "lanes": 512,
+      "outputs_sha256": "06a045088394a81e131c97773951606195892ddcb10d0107ee431945cb3d2816",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_add_dpp_keep_exec": {
+      "code": "v_mov_b32 v48, v42; s_nop 1; s_mov_b32 exec_lo, 0x5a3c0ff1; s_mov_b32 exec_hi, 0x0ff0c3a5; s_nop 4; v_add_f32_dpp v48, v40, v41 quad_perm:[2,2,2,2] row_mask:0xf bank_mask:0xf; s_mov_b64 exec, -1",
+      "lanes": 512,
+      "outputs_sha256": "d6b5b77512292fd9aeb8e27deb8bf8d8dfaef27cc1f9947db83053c6bc23734e",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_add_dpp_keep_flush": {
+      "code": "s_setreg_imm32_b32 hwreg(HW_REG_MODE, 4, 2), 0; s_nop 3; v_mov_b32 v48, v42; s_nop 1; s_mov_b32 exec_lo, 0x5a3c0ff1; s_mov_b32 exec_hi, 0x0ff0c3a5; s_nop 4; v_add_f32_dpp v48, v40, v41 quad_perm:[2,2,2,2] row_mask:0xf bank_mask:0xf; s_mov_b64 exec, -1; s_nop 7; s_setreg_imm32_b32 hwreg(HW_REG_MODE, 4, 2), 3; s_nop 3",
+      "lanes": 512,
+      "outputs_sha256": "3acd37d947e28b46ccfaee839f41dd98d9d04c763a18d150cdaaa35500b0840c",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_add_dpp_flush": {
+      "code": "s_setreg_imm32_b32 hwreg(HW_REG_MODE, 4, 2), 0; s_nop 3; s_mov_b32 exec_lo, 0x5a3c0ff1; s_mov_b32 exec_hi, 0x0ff0c3a5; s_nop 4; v_add_f32_dpp v48, v40, v41 quad_perm:[2,2,2,2] row_mask:0xf bank_mask:0xf bound_ctrl:1; s_mov_b64 exec, -1; s_nop 7; s_setreg_imm32_b32 hwreg(HW_REG_MODE, 4, 2), 3; s_nop 3",
+      "lanes": 512,
+      "outputs_sha256": "f94cb3ca2556beb6bd7642d308958d2e16ce5cb7c26164dc6c26b4760a263dd5",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_subrev_dpp_keep": {
+      "code": "v_mov_b32 v48, v42; s_nop 1; v_subrev_f32_dpp v48, v40, v41 quad_perm:[2,2,2,2] row_mask:0xf bank_mask:0xf",
+      "lanes": 512,
+      "outputs_sha256": "54a301639cb59df86fb708be5c0cd5980fb9419c7c39aa5068cef645d6f34690",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_subrev_dpp_keep_exec": {
+      "code": "v_mov_b32 v48, v42; s_nop 1; s_mov_b32 exec_lo, 0x5a3c0ff1; s_mov_b32 exec_hi, 0x0ff0c3a5; s_nop 4; v_subrev_f32_dpp v48, v40, v41 quad_perm:[2,2,2,2] row_mask:0xf bank_mask:0xf; s_mov_b64 exec, -1",
+      "lanes": 512,
+      "outputs_sha256": "58b3168d5167e6d210ce8520b04c3d85690a0fd19a4e7ca4289f9f6a8e6f252a",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_subrev_dpp_keep_flush": {
+      "code": "s_setreg_imm32_b32 hwreg(HW_REG_MODE, 4, 2), 0; s_nop 3; v_mov_b32 v48, v42; s_nop 1; s_mov_b32 exec_lo, 0x5a3c0ff1; s_mov_b32 exec_hi, 0x0ff0c3a5; s_nop 4; v_subrev_f32_dpp v48, v40, v41 quad_perm:[2,2,2,2] row_mask:0xf bank_mask:0xf; s_mov_b64 exec, -1; s_nop 7; s_setreg_imm32_b32 hwreg(HW_REG_MODE, 4, 2), 3; s_nop 3",
+      "lanes": 512,
+      "outputs_sha256": "22ac09cdb22dd6e2a6945a5196b85f3823a5ddc79e93e8531b8d2950134c0b71",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_pack_b32_f16": {
+      "code": "v_pack_b32_f16 v48, v40, v41",
+      "lanes": 512,
+      "outputs_sha256": "ceb8531d344aaa14c4ddab89694281b5a1561c7c96f40e01310bcad0e9236ca3",
+      "failure_count": 0,
+      "failures": [],
+      "signaling_nan": {},
+      "compared_with_model": 512
+    },
+    "v_pack_b32_f16_nan": {
+      "code": "v_pack_b32_f16 v48, v40, v41",
+      "lanes": 512,
+      "outputs_sha256": "006f5f5506a24267958a1ec90a4689a0e5055c93d740de78267e3d7c0319e86e",
+      "failure_count": 0,
+      "failures": [],
+      "signaling_nan": {
+        "quieted": 277
+      },
+      "compared_with_model": 512,
+      "with_open_bits": 239
+    },
+    "v_cndmask_sign_bits": {
+      "code": "s_mov_b32 s40, 0x5a3c0ff1; s_mov_b32 s41, 0x0ff0c3a5; v_cndmask_b32_e64 v48, v40, -v41, s[40:41]; v_cndmask_b32_e64 v49, -|v40|, |v41|, s[40:41]",
+      "lanes": 512,
+      "outputs_sha256": "361f392602e1b3cbc35972ed430670c9dfd36d7d4988aa3201efc69119d44a61",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_cndmask_sign_nan": {
+      "code": "s_mov_b32 s40, 0x5a3c0ff1; s_mov_b32 s41, 0x0ff0c3a5; v_cndmask_b32_e64 v48, v40, -v41, s[40:41]; v_cndmask_b32_e64 v49, -|v40|, |v41|, s[40:41]",
+      "lanes": 512,
+      "outputs_sha256": "8a06e2e37ab2a724965ac97c7fd699168b249992f6806eb509acdbf942f8b8fa",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_cndmask_sign_flush": {
+      "code": "s_setreg_imm32_b32 hwreg(HW_REG_MODE, 4, 2), 0; s_nop 3; s_mov_b32 s40, 0x5a3c0ff1; s_mov_b32 s41, 0x0ff0c3a5; v_cndmask_b32_e64 v48, v40, -v41, s[40:41]; v_cndmask_b32_e64 v49, -|v40|, |v41|, s[40:41]; s_nop 7; s_setreg_imm32_b32 hwreg(HW_REG_MODE, 4, 2), 3; s_nop 3",
+      "lanes": 512,
+      "outputs_sha256": "07fd3753986e8e1aa778ba9ee1f14e1d9411c69e7d44d2882f32896df5d8d688",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_fma_mix_f32": {
+      "code": "v_fma_mix_f32 v48, v40, v41, v42 op_sel:[1,1,0] op_sel_hi:[1,1,0]; v_fma_mix_f32 v49, v40, -v41, v42 op_sel:[0,1,0] op_sel_hi:[1,1,1]; v_fma_mix_f32 v50, v40, v41, -v42",
+      "lanes": 512,
+      "outputs_sha256": "e37277499d4b2eabd59054a142d8038e29df0a29de39da113044fe4d8f91459b",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_fma_mix_f32_flush": {
+      "code": "s_setreg_imm32_b32 hwreg(HW_REG_MODE, 4, 2), 0; s_nop 3; v_fma_mix_f32 v48, v40, v41, v42 op_sel:[1,1,0] op_sel_hi:[1,1,0]; v_fma_mix_f32 v49, v40, -v41, v42 op_sel:[0,1,0] op_sel_hi:[1,1,1]; v_fma_mix_f32 v50, v40, v41, -v42; s_nop 7; s_setreg_imm32_b32 hwreg(HW_REG_MODE, 4, 2), 3; s_nop 3",
+      "lanes": 512,
+      "outputs_sha256": "d528a531892e375cb821bf2883a4aa8fcb0d6f0eca57d860416e225c62630ec6",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_mul_lo_u16": {
+      "code": "v_mul_lo_u16 v48, v40, v41; v_mul_lo_u16_sdwa v49, v40, v41 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:WORD_1 src1_sel:DWORD; v_mul_lo_u16 v50, 0xab, v41",
+      "lanes": 512,
+      "outputs_sha256": "f04b35525a9510f1c99dd05331d327698ae444b06271b1cd15bba6d1b79a22b8",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_sad_u16": {
+      "code": "v_sad_u16 v48, v40, v41, v42",
+      "lanes": 512,
+      "outputs_sha256": "4c238173266f15b3733a4459d2058ceb24af334ef38f62ad40202d5815227769",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_cvt_sdwa": {
+      "code": "v_cvt_f32_f16_sdwa v48, v40 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:WORD_1; v_cvt_f32_u32_sdwa v49, v40 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:WORD_0; v_cvt_f32_u32_sdwa v50, v40 dst_sel:DWORD dst_unused:UNUSED_PAD src0_sel:BYTE_2",
+      "lanes": 512,
+      "outputs_sha256": "6992696899b66ad6f6de5a483108d249b474e6160d612238d09d20b555c46a65",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_cmp_lt_u16": {
+      "code": "v_and_b32 v52, 0x30003, v40; v_and_b32 v53, 0x30003, v41; v_cmp_lt_u16_e64 s[40:41], v40, v41; v_cmp_lt_u16_e64 s[42:43], v52, v53; s_nop 4; v_cndmask_b32_e64 v48, 0, 1, s[40:41]; v_cndmask_b32_e64 v49, 0, 1, s[42:43]",
+      "lanes": 512,
+      "outputs_sha256": "bdfd0c83e6ca3c92fd04f977e32884e71ea91635d61de1f65d422c83cebba685",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_cmp_eq_u16": {
+      "code": "v_and_b32 v52, 0x30003, v40; v_and_b32 v53, 0x30003, v41; v_cmp_eq_u16_e64 s[40:41], v40, v41; v_cmp_eq_u16_e64 s[42:43], v52, v53; s_nop 4; v_cndmask_b32_e64 v48, 0, 1, s[40:41]; v_cndmask_b32_e64 v49, 0, 1, s[42:43]",
+      "lanes": 512,
+      "outputs_sha256": "02eecc7f63b61dffa4c7a14ea0af8b2548a00f71a6f19c7b684b564d0bd84b54",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_cmp_le_u16": {
+      "code": "v_and_b32 v52, 0x30003, v40; v_and_b32 v53, 0x30003, v41; v_cmp_le_u16_e64 s[40:41], v40, v41; v_cmp_le_u16_e64 s[42:43], v52, v53; s_nop 4; v_cndmask_b32_e64 v48, 0, 1, s[40:41]; v_cndmask_b32_e64 v49, 0, 1, s[42:43]",
+      "lanes": 512,
+      "outputs_sha256": "c66a89eec61d038e18c7c22fe781d0bec4e583ce24c719e7efa68aaf52febaa6",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_cmp_gt_u16": {
+      "code": "v_and_b32 v52, 0x30003, v40; v_and_b32 v53, 0x30003, v41; v_cmp_gt_u16_e64 s[40:41], v40, v41; v_cmp_gt_u16_e64 s[42:43], v52, v53; s_nop 4; v_cndmask_b32_e64 v48, 0, 1, s[40:41]; v_cndmask_b32_e64 v49, 0, 1, s[42:43]",
+      "lanes": 512,
+      "outputs_sha256": "3edf90bd6fbbcc276f35927b01cffcc2d530353db67877f150622edb93e76b66",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_cmp_ne_u16": {
+      "code": "v_and_b32 v52, 0x30003, v40; v_and_b32 v53, 0x30003, v41; v_cmp_ne_u16_e64 s[40:41], v40, v41; v_cmp_ne_u16_e64 s[42:43], v52, v53; s_nop 4; v_cndmask_b32_e64 v48, 0, 1, s[40:41]; v_cndmask_b32_e64 v49, 0, 1, s[42:43]",
+      "lanes": 512,
+      "outputs_sha256": "c99be118c088a855cbd7f0cf5932c179f0a87768ac6a0a6f53373e3ea7af4e1e",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_cmp_ge_u16": {
+      "code": "v_and_b32 v52, 0x30003, v40; v_and_b32 v53, 0x30003, v41; v_cmp_ge_u16_e64 s[40:41], v40, v41; v_cmp_ge_u16_e64 s[42:43], v52, v53; s_nop 4; v_cndmask_b32_e64 v48, 0, 1, s[40:41]; v_cndmask_b32_e64 v49, 0, 1, s[42:43]",
+      "lanes": 512,
+      "outputs_sha256": "09cbfa3e90197fd82f769dd4466c25ba60d0c03999911811c0a56bb5a053e8a8",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_cmp_lt_u16_sdwa": {
+      "code": "v_and_b32 v52, 0x30003, v40; v_and_b32 v53, 0x30003, v41; s_mov_b32 exec_lo, 0x5a3c0ff1; s_mov_b32 exec_hi, 0x0ff0c3a5; s_nop 4; v_cmp_lt_u16_sdwa s[40:41], v40, v41 src0_sel:BYTE_0 src1_sel:WORD_1; v_cmp_lt_u16_sdwa s[42:43], v52, v53 src0_sel:DWORD src1_sel:BYTE_2; s_mov_b64 exec, -1; s_nop 4; v_cndmask_b32_e64 v48, 0, 1, s[40:41]; v_cndmask_b32_e64 v49, 0, 1, s[42:43]",
+      "lanes": 512,
+      "outputs_sha256": "cbfd78254aa1b31a6915ee03da25eb4dba951f06f0b81f26ed4fb70af624ded9",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_cmp_gt_u16_sdwa": {
+      "code": "v_and_b32 v52, 0x30003, v40; v_and_b32 v53, 0x30003, v41; s_mov_b32 exec_lo, 0x5a3c0ff1; s_mov_b32 exec_hi, 0x0ff0c3a5; s_nop 4; v_cmp_gt_u16_sdwa s[40:41], v40, v41 src0_sel:BYTE_0 src1_sel:WORD_1; v_cmp_gt_u16_sdwa s[42:43], v52, v53 src0_sel:DWORD src1_sel:BYTE_2; s_mov_b64 exec, -1; s_nop 4; v_cndmask_b32_e64 v48, 0, 1, s[40:41]; v_cndmask_b32_e64 v49, 0, 1, s[42:43]",
+      "lanes": 512,
+      "outputs_sha256": "70f7731b7f2bcb4104da14688a0e97478b738282eb715f9df7d94719c1e51c27",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "s_mov_b64_literal": {
+      "code": "s_mov_b64 s[40:41], 0x80000000; v_mov_b32 v48, s40; v_mov_b32 v49, s41",
+      "lanes": 512,
+      "outputs_sha256": "23124e44be8486a1db4d359882e95f1d199a5e6ff54e934fbe7ba7e8028a872e",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "s_bitset1_b32": {
+      "code": "v_readfirstlane_b32 s40, v40; v_readfirstlane_b32 s41, v41; s_mov_b32 s42, 0x100; s_cmp_eq_u32 s42, 0; s_bitset1_b32 s40, s41; s_bitset1_b32 s42, 0x2f; s_cselect_b32 s43, 1, 0; v_mov_b32 v48, s40; v_mov_b32 v49, s42; v_mov_b32 v50, s43",
+      "lanes": 512,
+      "outputs_sha256": "063de5d25702a89737014e5e9079ca5a16f7745a94832e5470a4a9dbb02775bb",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "v_mov_indexed": {
+      "code": "v_mov_b32 v52, v47; s_mov_b32 m0, -1; s_mov_b32 s40, 0xabcd03; s_set_gpr_idx_on s40, gpr_idx(SRC0); v_mov_b32 v48, v40; v_mov_b32 v49, v44; s_set_gpr_idx_off; s_mov_b32 s41, m0; v_mov_b32 v50, s41; v_mov_b32 v51, v40; s_mov_b32 m0, -1; v_mov_b32 v52, 0",
+      "lanes": 512,
+      "outputs_sha256": "868a59df5875fa29806ed6659ea1861163f9e079c5bd4f378f31da6325692c8d",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "buffer_idxen": {
+      "code": "s_or_b32 s45, s45, 0x100000; s_mov_b32 s46, 48; buffer_store_dword v44, v40, s[44:47], 0 idxen; s_waitcnt vmcnt(0) lgkmcnt(0); buffer_load_dwordx4 v[48:51], v40, s[44:47], 0 idxen; s_waitcnt vmcnt(0) lgkmcnt(0)",
+      "lanes": 512,
+      "outputs_sha256": "813d1297a46f24efdcae6744a4496c0b468306757bb49f27f903071b11f40421",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "buffer_idxen_x4": {
+      "code": "s_or_b32 s45, s45, 0x100000; s_mov_b32 s46, 48; buffer_store_dwordx4 v[44:47], v40, s[44:47], 0 idxen; s_waitcnt vmcnt(0) lgkmcnt(0); buffer_load_dword v48, v40, s[44:47], 0 idxen; s_waitcnt vmcnt(0) lgkmcnt(0)",
+      "lanes": 512,
+      "outputs_sha256": "6aec8be953dec5d521f3ca08eb9350bdab8e882214f0087b3562666a713f173d",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "s_load_register_offset": {
+      "code": "s_mov_b32 s50, 0x23; s_load_dwordx2 s[48:49], s[44:45], s50; s_load_dword s52, s[44:45], s50 offset:0x18; s_waitcnt vmcnt(0) lgkmcnt(0); s_nop 1; v_mov_b32 v48, s48; v_mov_b32 v49, s49; v_mov_b32 v50, s52",
+      "lanes": 512,
+      "outputs_sha256": "9b407e5e2a5f8d80723076e000a750cb0d356bd02bdb991fbd9166fa8b358331",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "ds_permute": {
+      "code": "v_xor_b32 v50, 20, v41; ds_permute_b32 v48, v50, v44 offset:4; s_waitcnt vmcnt(0) lgkmcnt(0); v_and_b32 v50, 0xf0, v41; ds_permute_b32 v49, v50, v44; s_waitcnt vmcnt(0) lgkmcnt(0)",
+      "lanes": 512,
+      "outputs_sha256": "61b2c9d2d3a5ba478b95caca2afc74c1ba8cbe8df53d8e3f460c45c2bec8b4fc",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
+    },
+    "ds_permute_exec": {
+      "code": "v_and_b32 v50, 0xf0, v41; s_mov_b32 exec_lo, 0x5a3c0ff1; s_mov_b32 exec_hi, 0x0ff0c3a5; s_nop 4; ds_permute_b32 v48, v50, v44; s_waitcnt vmcnt(0) lgkmcnt(0); s_mov_b64 exec, -1",
+      "lanes": 512,
+      "outputs_sha256": "c9a6a9738e5b5b28f5cd6708d169157c0f93ba9af14324c92bf4620b1e178b2a",
+      "failure_count": 0,
+      "failures": [],
+      "compared_with_model": 512
     },
     "v_add_f64": {
       "code": "v_add_f64 v[48:49], v[40:41], -v[42:43]",

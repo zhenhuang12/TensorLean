@@ -563,11 +563,11 @@ def vop2 (target : Target) (word : Nat) (extra : Option Nat) : Result Instr :=
     let (register, select, rows, bound) ← dppWord control
     require (rows == 15) "DPP row mask"
     return if bound then .addDpp target dst register second select
-      else .fop2DppKeep target .add dst register second select
+      else .fop2Dpp target false true .add dst register second select
   | 3, 250, some control => do
     let (register, select, rows, bound) ← dppWord control
     require (rows == 15 && !bound) "DPP row mask or bound control"
-    return .fop2DppKeep target .subrev dst register second select
+    return .fop2Dpp target false true .subrev dst register second select
   | op, 249, some control => vop2Sdwa op dst second control
   | op, 249, _ | op, 250, _ => .error s!"SDWA or DPP on VOP2 opcode {op}"
   | 0, _, _ => return .vcndmask dst (← vsrc source extra) b vccReg

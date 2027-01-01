@@ -63,7 +63,7 @@ theorem instructions_expected : InstructionsExpected := by
   change OnlyIf (Rejected instr) (effect instr next)
   cases instr with
   | trap | saveexec
-  | cvtSdwa | vcmpSdwa | cndmaskSign | movDppKeep | fop2DppKeep | fmaMix | indexOn
+  | cvtSdwa | vcmpSdwa | cndmaskSign | movDppKeep | fop2Dpp | fmaMix | indexOn
   | movIndexed | sloadOffset | dsPermute
   | cndmaskSdwa | vcmp64 | vcmpSign | madConst | f64 | f64Scale | f64Fmas
   | cvtF32F64 | cvtF64F32 | vcmpLtF64 | ldsLoad | matrixScaled | unpackFp8

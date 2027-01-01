@@ -63,6 +63,11 @@ INSTRUCTION_MUTANTS = {
     "fp8 half": ["v_cvt_pk_fp8_f32_high"],
     "matrix factors": ["v_mfma_16x16x16_bf16"],
     "matrix addend": ["v_mfma_16x16x16_bf16", "v_mfma_16x16x16_partial_exec"],
+    "zero for a missing lane": ["v_mov_dpp_keep_row_mirror_exec", "v_mov_dpp_keep_row_shr_3"],
+    "halves of a mixed operand": ["v_fma_mix_f32"],
+    "VGPR index": ["v_mov_indexed"],
+    "direction of a permutation": ["ds_permute"],
+    "record of a buffer": ["buffer_idxen_x4"],
 }
 SPREAD = "v_mfma_16x16x16_spread"
 SMALL = "v_mfma_16x16x32_fp8_fp8"

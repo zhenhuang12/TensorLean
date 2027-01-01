@@ -264,6 +264,9 @@ theorem mode_changes_expected : ModeChangesExpected := by
 theorem mode_refusals_expected : ModeRefusalsExpected := by
   unfold ModeRefusalsExpected; decide +kernel
 
+theorem dpp_mode_expected : DppModeExpected := by
+  refine ⟨?_, ?_⟩ <;> decide +kernel
+
 theorem indexing_expected : IndexingExpected := by
   unfold IndexingExpected; decide +kernel
 

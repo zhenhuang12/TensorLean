@@ -332,7 +332,7 @@ theorem effect_sound (instr : Instr) (next : Nat) :
   | sshift64 op dst value amount => exact sshift64_effect _ _ _ _ next
   | movDppRows rows dst src select => exact movDppRows_effect _ _ _ _ next
   | saveexec
-  | cvtSdwa | vcmpSdwa | cndmaskSign | movDppKeep | fop2DppKeep | fmaMix | indexOn
+  | cvtSdwa | vcmpSdwa | cndmaskSign | movDppKeep | fop2Dpp | fmaMix | indexOn
   | movIndexed | sloadOffset | dsPermute
   | cndmaskSdwa | vcmp64 | vcmpSign | madConst | f64 | f64Scale | f64Fmas
   | cvtF32F64 | cvtF64F32 | vcmpLtF64 | ldsLoad | matrixScaled | unpackFp8

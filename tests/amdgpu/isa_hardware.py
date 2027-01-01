@@ -1271,6 +1271,10 @@ def form_cases():
         yield Case(f"v_{name}_dpp_keep", f"v_mov_b32 v48, v42; s_nop 1; {operation}", is_float=True)
         yield Case(f"v_{name}_dpp_keep_exec", f"v_mov_b32 v48, v42; s_nop 1; {some}{operation}{every}",
                    is_float=True)  # fmt: skip
+        yield Case(f"v_{name}_dpp_keep_flush", f"{FLUSH}v_mov_b32 v48, v42; s_nop 1; {some}{operation}{every}{KEEP}",
+                   is_float=True)  # fmt: skip
+        if name == "add":
+            yield Case("v_add_dpp_flush", f"{FLUSH}{some}{operation} bound_ctrl:1{every}{KEEP}", is_float=True)
     for name, inputs in [("v_pack_b32_f16", "bits"), ("v_pack_b32_f16_nan", "half_nan")]:
         yield Case(name, "v_pack_b32_f16 v48, v40, v41", inputs=inputs, measure=packed_halves,
                    open_bits=signaling_halves)  # fmt: skip

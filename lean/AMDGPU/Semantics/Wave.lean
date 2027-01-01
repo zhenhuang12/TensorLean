@@ -910,10 +910,11 @@ def Instr.effect (instr : Instr) (r : Regs) (next : Nat) : Effect :=
   | .movDppKeep dst src select =>
     .regs [vector dst fun lane =>
       if r.fetches select lane then r.fetch select src lane else (r.vgpr dst)[lane]] next
-  | .fop2DppKeep target op dst a b select =>
+  | .fop2Dpp target flushed keep op dst a b select =>
+    let eval (a b : Word) : Word := if flushed then FlushOp.eval target (.two op false) a b 0 else op.eval target a b
     .regs [vector dst fun lane =>
-      if r.fetches select lane then op.eval target (r.fetch select a lane) (r.vgpr b)[lane]
-      else (r.vgpr dst)[lane]] next
+      if keep && !r.fetches select lane then (r.vgpr dst)[lane]
+      else eval (r.fetch select a lane) (r.vgpr b)[lane]] next
   | .pk2 target op dst a b =>
     .regs [vector dst fun lane => op.eval target (r.vgpr a)[lane] (r.vgpr b)[lane],
       vector (dst + 1) fun lane => op.eval target (r.vgpr (a + 1))[lane] (r.vgpr (b + 1))[lane]] next

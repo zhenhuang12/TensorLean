@@ -310,14 +310,16 @@ theorem Instr.effect_congr_reads (instr : Instr) (a b : Regs) (next : Nat)
       funext lane
       simp only [Regs.fetches, exec sm]
     simp only [Instr.effect, exec sm, fetch, fetches, vw dst (by simp)]
-  case fop2DppKeep target op dst x y select =>
+  case fop2Dpp target flush keep op dst x y select =>
     have fetch : a.fetch select x = b.fetch select x := by
       funext lane
       simp only [Regs.fetch, exec sm, vw x (by simp)]
     have fetches : a.fetches select = b.fetches select := by
       funext lane
       simp only [Regs.fetches, exec sm]
-    simp only [Instr.effect, exec sm, fetch, fetches, vw dst (by simp), vw y (by simp)]
+    cases keep with
+    | false => simp only [Instr.effect, exec sm, fetch, Bool.false_and, Bool.false_eq_true, ite_false, vw y (by simp)]
+    | true => simp only [Instr.effect, exec sm, fetch, fetches, vw dst (by simp), vw y (by simp)]
   case cvtSdwa target op dst x =>
     simp only [Instr.effect, Regs.sub, exec sm, vsrc x.source _ vw so]
   case vcmpSdwa op dst x y =>

@@ -31,10 +31,35 @@ PROOFS = [
     "ModeCases",
     "DescriptorCases",
     "LaunchAbiCases",
+    "AlignedAnchorsCases",
+    "CapturedAlignedAnchorsCases",
+    "PlacedAlignedCases",
+    "WrongAlignedAnchorsCases",
 ]
 
 # name: (module, text, replacement). The text occurs once in the module.
 MUTANTS = {
+    # locations of a compilation with some other instructions
+    "aligned-words": (
+        "Anchors",
+        "match alignedDifference k.words other.words parts with",
+        "match (none : Option Nat) with",
+    ),
+    "aligned-order": (
+        "Anchors",
+        "require (alignedFrom k.words.length other.words.length 0 0 parts)",
+        "require true",
+    ),
+    "aligned-place": (
+        "Anchors",
+        "part.start + (start - part.other), part.start + (stop - part.other)",
+        "start, stop",
+    ),
+    "aligned-range": (
+        "Anchors",
+        "let start := max range.start part.other\n",
+        "let start := range.start\n",
+    ),
     # sections
     "section-type": (
         "Elf",
@@ -330,8 +355,8 @@ MUTANTS = {
     "mode-interface": ("LaunchAbi", "mode := d.mode", "mode := .standard"),
     "mode-ignored": (
         "DecodeMode",
-        "match inMode (namedVgprs entries) mode instr with",
-        "match inMode (namedVgprs entries) .standard instr with",
+        "match inMode vgprs mode instr with",
+        "match inMode vgprs .standard instr with",
     ),
     "mode-binary64": ("DecodeMode", "require (field mode 6 2 == 3)", "require true"),
     "mode-rounding": ("DecodeMode", "require (field mode 0 4 == 0)", "require true"),

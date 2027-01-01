@@ -220,12 +220,12 @@ python3 tests/amdgpu/refute_frontend.py --scratch /tmp/refute --jobs 24
 | --- | --- | --- |
 | `moduleIdFree`、`isLocationLine`、`assertedDifferences` | 加入断言后编译出的 PTX 与原 PTX 相同，行号可对应 | 副本不参与编译，被验证的始终是采集件。`recoverSource`、`recover_expected`、`recover_complete_expected`、`marks_expected`、`plain_expected`、`source_line_expected`、`wrong_copies_expected`、`wrong_recovers_expected`：除去断言注释后与采集源码逐行相同，无错误的副本都能还原，否则报出第一处错误的行号。采集源码与采集件的关系见[源码与采集件的对应](#源码与采集件的对应) |
 
-## Anchors（一份采集件未完成）
+## Anchors
 
 | PTX 声明 | 保证 | AMD 对应 |
 | --- | --- | --- |
 | `anchoredSource`、`compileAnchored`、`recordedCommand` | 编译带锚点的副本，由编译器写出变量所在寄存器 | 不编译改动过的源码。用采集镜像中的编译器重新编译采集到的 TTIR，只增加环境变量 `LLVM_EXTRACT_DI_LOCAL_VARIABLES=1`，得到带 DWARF 变量位置的文件，见 [Variables](../../lean/AMDGPU/Frontend/Captures/Variables) |
-| `canonicalModuleNames`、`kernelsOf`、`comparedLine`、`nameTokens`、`NameMap`、`extend`、`commutes`、`matchLines` | 副本与原件只差寄存器名 | `Kernel.anchors`：代码字、descriptor、target 和地址与采集件全部相同才接受。`anchors_expected`、`other_code_rejected` |
+| `canonicalModuleNames`、`kernelsOf`、`comparedLine`、`nameTokens`、`NameMap`、`extend`、`commutes`、`matchLines` | 副本与原件只差寄存器名 | `Kernel.anchors`：代码字、descriptor、target 和地址与采集件全部相同才接受。`anchors_expected`、`other_code_rejected`。代码有少量不同时用 `Kernel.alignedAnchors`，证书列出两份代码的相同片段，逐字核对。`aligned_anchors_expected`、`wrong_parts_rejected` |
 | `Anchor`、`anchorsIn`、`kernelAnchors`、`moduleAnchors` | 变量所在的寄存器 | `Anchor`、`heldAt`、`argument?`、`SourceAssert.places`。`held_at_expected`、`captured_anchors_expected`、`placed_variables_expected`、`wrong_variables_expected`、`unplaced_variable_rejected` |
 
 位置信息是不受信的提示。代码相同只说明寄存器属于这段代码，变量与寄存器的数值关系须由证书自行证明。没有位置的变量报错。预期值由 `llvm-dwarfdump` 的输出算出。
@@ -241,7 +241,12 @@ python3 tests/amdgpu/refute_frontend.py --scratch /tmp/refute --jobs 24
 | `TRITON_DUMP_MIR` | 六份 `.text` 均不同，参数不再预装入 SGPR |
 | `LLVM_IR_ENABLE_DUMP=1` | 在 gfx942 `_bwd_preprocess` 和 `bwd_kernel_fused_noncausal` 上试过，文件相同，可得到寄存器分配后的 machine IR，有源码行号，没有变量名 |
 
-因此 gfx942 `bwd_kernel_fused_noncausal` 没有可用的变量位置，断言在该 kernel 上只能对应到指令。
+gfx942 `bwd_kernel_fused_noncausal` 的两份代码都是 5392 个字，不同处只有三处跳转（采集件的字 3569、3572、3605，另一份多出几条指令）和末尾循环前的 5 个 `s_nop`。`bwdNoncausal942Parts` 列出其余五个相同片段，共 5384 个字。只有这些字上才给出变量位置，寄存器编号取自另一份文件中对应的字。
+
+- `aligned_anchors_expected`：对任意文件和片段成立。片段逐字相同、次序一致，变量在某字有位置当且仅当该字在片段内且另一份代码的对应字上有该位置，所有寄存器已分配。
+- `captured_aligned_anchors_expected`：44 个参数和 15 个变量的全部位置，预期摘要由独立脚本从 `llvm-dwarfdump` 的输出算出。
+- `placed_aligned_expected`：`bwd.py` 第 4316 行的 13 个字位于不同处的前后两侧，`offs_q` 都在 `v62`。
+- `wrong_parts_rejected`：片段包含不同的字、次序错误、重叠、越界或为空，以及另一个 kernel 的文件，都被拒绝。
 
 ## 源码与采集件的对应
 

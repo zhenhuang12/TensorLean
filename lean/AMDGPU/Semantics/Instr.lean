@@ -344,9 +344,10 @@ inductive Instr where
   | vcmpSdwa (op : VCmp) (dst : SReg) (a b : SubSrc)
   /-- `V_CNDMASK_B32` with `ABS` or `NEG`. -/
   | cndmaskSign (dst : VReg) (a b : SignSrc) (mask : SReg)
-  /-- `movDpp` and a float operation with bound control 0: a lane without an active source keeps its value. -/
+  /-- `movDpp` with bound control 0: a lane without an active source keeps its value. -/
   | movDppKeep (dst src : VReg) (select : Dpp)
-  | fop2DppKeep (target : Target) (op : FOp2) (dst a b : VReg) (select : Dpp)
+  /-- A float operation on a DPP operand. With `flush`, denormals are flushed. With `keep`, bound control is 0. -/
+  | fop2Dpp (target : Target) (flush keep : Bool) (op : FOp2) (dst a b : VReg) (select : Dpp)
   /-- `V_FMA_MIX_F32`, which the manuals call `V_MAD_MIX_F32`. With `flush`, binary32 denormals are flushed. -/
   | fmaMix (target : Target) (flush : Bool) (dst : VReg) (a b c : MixSrc)
   /-- `S_SET_GPR_IDX_ON` for the first source operand. It puts the index into `M0`. -/
@@ -488,7 +489,7 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
   | .dsRead32 dst _ _ | .dsBpermute dst _ _ _ | .mbcnt _ dst _ _ | .addCarry _ dst _ _ _ _
   | .cvtF32F64 _ _ dst _ | .flush _ _ dst _ _ _ | .flushScale _ dst _ _ _ _ | .flushFmas _ dst _ _ _
   | .narrowLoad _ dst _ | .packFp8 _ _ _ dst _ _ _ | .sdwa _ dst _ _ _ | .cndmaskSdwa dst _ _ _ | .movDppRows _ dst _ _
-  | .cvtSdwa _ _ dst _ | .cndmaskSign dst _ _ _ | .movDppKeep dst _ _ | .fop2DppKeep _ _ dst _ _ _ | .fmaMix _ _ dst _ _ _
+  | .cvtSdwa _ _ dst _ | .cndmaskSign dst _ _ _ | .movDppKeep dst _ _ | .fop2Dpp _ _ _ _ dst _ _ _ | .fmaMix _ _ dst _ _ _
   | .movIndexed _ dst _ | .dsPermute dst _ _ _ => [dst]
   | .atomic _ result _ _ _ => result.toList
   | .wideAtomic _ result _ _ _ => result.toList.flatMap fun dst => [dst, dst + 1]
@@ -533,7 +534,7 @@ def addendRegs (shape : MfmaShape) : VReg ⊕ Word → List VReg := addendBlock 
   | .movDpp _ src _ => [src]
   -- Lanes outside the rows keep their value.
   | .movDppRows _ dst src _ | .movDppKeep dst src _ => [dst, src]
-  | .fop2DppKeep _ _ dst a b _ => [dst, a, b]
+  | .fop2Dpp _ _ keep _ dst a b _ => (if keep then [dst] else []) ++ [a, b]
   | .addDpp _ _ a b _ | .permlane32Swap a b | .permlane16Swap a b => [a, b]
   | .madU64 _ _ a b c | .madI64 _ _ a b c => c :: (c + 1) :: (srcRegs a ++ srcRegs b)
   | .pk2 _ _ _ a b => [a, a + 1, b, b + 1]

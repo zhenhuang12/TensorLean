@@ -185,6 +185,21 @@ def mutants : List (String × (Instr → Instr)) :=
     ("matrix addend", fun
       | .mfma target shape dst a b _ => .mfma target shape dst a b (.inr 0)
       | .matrix target form dst a b _ => .matrix target form dst a b (.inr 0)
+      | instr => instr),
+    ("zero for a missing lane", fun
+      | .movDppKeep dst src select => .movDpp dst src select
+      | instr => instr),
+    ("halves of a mixed operand", fun
+      | .fmaMix target flush dst a b c => .fmaMix target flush dst { a with half := a.half.map (!·) } b c
+      | instr => instr),
+    ("VGPR index", fun
+      | .movIndexed _ dst src => .vop1 .mov dst (.vgpr src)
+      | instr => instr),
+    ("direction of a permutation", fun
+      | .dsPermute dst addr src offset => .dsBpermute dst addr src offset
+      | instr => instr),
+    ("record of a buffer", fun
+      | .load count dst (.bufferIndex addr resource _) => .load count dst (.buffer addr resource 0)
       | instr => instr)]
 
 /-- `Instr.effect`, with `alignedDot`, `matrixDot` and `transposedItem` in place of what the manual leaves open. -/
@@ -271,8 +286,11 @@ def main (arguments : List String) : IO UInt32 := do
     for line in lines.drop 1 do
       match fields line with
       | "case" :: words =>
-        match Decode.codeInMode target Decode.Mode.standard (words.map hexadecimal) with
+        -- A wave may start at word 64 in the mode of the descriptor, so the case starts there.
+        let entry := List.replicate 64 0xbf800000
+        match Decode.codeInMode target Decode.Mode.standard (entry ++ words.map hexadecimal) with
         | .ok entries =>
+          let entries := entries.drop entry.length
           code := entries.toArray.map (·.map fun (instr, size) => (mutate instr, size))
           let unspaced := Instr.unspaced target (Decode.program entries) entries.length
           unless unspaced = [] do
